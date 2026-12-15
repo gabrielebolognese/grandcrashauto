@@ -2,6 +2,9 @@
 # Every change ships an endpoint update: public/endpoint.md is the contract the video-maker project reads.
 # A commit must stage public/endpoint.md with a higher "Endpoint version: N" and a new Changelog line.
 # (Enabled per clone with: git config core.hooksPath .githooks)
+# Lane branches (lane/T1..T8) commit work in progress freely: scripts/lanes/land.mjs adds the endpoint bump when it
+# squashes their work into ONE commit for main.
+case "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" in lane/*) exit 0 ;; esac
 staged=$(git diff --cached --name-only)
 [ -z "$staged" ] && exit 0
 if ! echo "$staged" | grep -qx 'public/endpoint.md'; then

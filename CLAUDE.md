@@ -1,6 +1,6 @@
 # Coastline — browser 3D city driving sandbox
 
-Read `docs/SPEC.md` (part 1: city driving sandbox), `docs/SPEC-PART2.md` (part 2: airport, flyable planes, engine
+Read `docs/SPEC-PART4.md` (part 4: god mode, endless world, 8 terminals; it OVERRIDES parts 1–3 where they conflict, and its feature specs are in `docs/part4/`) and `docs/SPEC.md` (part 1: city driving sandbox), `docs/SPEC-PART2.md` (part 2: airport, flyable planes, engine
 explosions, breakups, crashes, GPS map) and `docs/SPEC-PART3.md` (part 3: endless terrain, highways, day/night,
 weather, turbo, ramps — it OVERRIDES part 2's island geography) — the sources of truth — before working. This file covers architecture,
 conventions, ownership and how to verify your work.
@@ -8,7 +8,10 @@ conventions, ownership and how to verify your work.
 ## Commands
 - `npm run dev` — dev server on **port 5999** (5173 is taken on this machine). The lead keeps a LIVE preview server
   running on 5999 (the user watches the game build itself) — never kill it, never start another server on 5999.
-- `npm run typecheck` — `tsc` (TypeScript 7, strict). Must stay clean for files you own.
+- `npm run typecheck` — `tsc` (TypeScript 7, strict). Must stay clean (whole project, in your lane worktree).
+  `npm run typecheck` and `npm run build` wait for a machine-wide heavy-job slot (`scripts/lanes/slot.mjs`).
+- Lanes: `node scripts/lanes/land.mjs --title … --changelog …` (land on main), `node scripts/lanes/task.mjs done|blocked|followup|ask`,
+  `node scripts/lanes/status.mjs` (see `docs/LANES.md`).
 - `npm run build` — static build into `dist/` (base `./`, works from any static host/sub-path).
 - `node scripts/smoke.mjs --tag <yourname>` — headless Chromium (SwiftShader) smoke test: builds into a private temp dir,
   loads `?debug&autostart`, drives (W, D, Space), explodes (X), resets (R), screenshots to `.smoke/<tag>/*.png` and prints
@@ -157,30 +160,17 @@ conventions, ownership and how to verify your work.
 - Palette ideas: coral #ff7a6b, peach #ffb38a, sand #f3dcb2, mint #9ee0c8, aqua #5cc8d6, lilac #b8a6e8, butter #ffe39a,
   cream #fff4e0, sky #8fd0ec, sea #2aa3c4, deep sea #146c94, palm green #4f9a5a, asphalt #4a4d57, sidewalk #d9d2c5.
 
-## Ownership (parallel agents — edit ONLY what you own)
-| Module | Owns |
-|---|---|
-| core / lead | `src/core/**`, `src/game/**`, `src/main.ts`, `index.html`, `scripts/**`, `CLAUDE.md`, `README.md`, `CREDITS.md` |
-| world | `src/world/**` except `env/` and `props/` (city gen, roads, buildings, terrain, highway, colliders, streaming) |
-| env | `src/world/env/**` (sky, sun, shadows, fog, clouds, env map, ocean, post/bloom, time of day, distant scenery) |
-| props | `src/world/props/**` (street furniture, knockable props, parked cars) |
-| vehicle | `src/vehicle/**` except `models/` and `customization/` (physics, tuning, damage, explosion debris) |
-| camera | `src/camera/**` |
-| carmodels | `src/vehicle/models/**` |
-| garage | `src/ui/garage/**`, `src/vehicle/customization/**` |
-| npc | `src/npc/**` |
-| fx | `src/fx/**` |
-| audio | `src/audio/**` |
-| ui | `src/ui/**` except `src/ui/garage/` and `src/ui/map/` |
-| planemodels (part 2) | `src/plane/models/**` |
-| flight (part 2) | `src/plane/**` except `models/`, `breakup/` and `types.ts` |
-| breakup (part 2) | `src/plane/breakup/**` |
-| nav (part 2) | `src/nav/**`, `src/ui/map/**` |
-| terrain (part 3) | `src/terrain/**` |
-| highway (part 3) | `src/highway/**` |
-
-Shared files: `src/config.ts` (edit only your section; re-read right before editing — others edit it concurrently),
-`src/game/contracts.ts`, `src/core/events.ts`, `src/world/types.ts`, `src/plane/types.ts` (only ADD optional members/events if you truly need them,
-never change or remove existing ones; mention every such change in your final report).
-Do not run git commands (the lead commits). Do not edit `Game.ts`; if you need a hook there, say so in your report.
-When `npm run typecheck` shows errors in files you don't own, ignore them (another agent is mid-edit).
+## Ownership and workflow (part 4: 8 terminals)
+Part 4 runs **8 terminals in parallel** (`docs/LANES.md`). Ownership by terminal is in `docs/SPEC-PART4.md` §3 and
+REPLACES the old per-module table. Rules in short (full version: `scripts/lanes/lane-system.md`):
+- Edit what your terminal owns plus your own `src/features/<name>/`. Small marked hooks in other terminals' files only
+  when unavoidable (`// <Tn> hook (<ID>): why`, under ~30 lines). Never rewrite or reformat others' code.
+- Shared files are add-only: `src/config.ts` (your section; prefer per-feature config), `src/game/contracts.ts`,
+  `src/core/events.ts` (prefer module augmentation), `src/world/types.ts`, `src/plane/types.ts`.
+- Git: work and commit in your worktree on `lane/<Tn>`; land ONLY with `node scripts/lanes/land.mjs` (it squashes,
+  rebases, typechecks, smokes, bumps the endpoint, fast-forwards main and pushes). Never edit the main checkout, never
+  push, never force-push, never rewrite main's history. Never edit "Endpoint version" or the Changelog by hand: write
+  `docs/endpoint-features/<ID>.md` and pass `--changelog` to land.mjs.
+- In your worktree the WHOLE project must typecheck clean (nobody else edits your worktree).
+- One 15 GB laptop shared by 8 sessions: no subagents, no parallel smoke runs, dev server only on port 600N for
+  terminal TN, never port 5999.

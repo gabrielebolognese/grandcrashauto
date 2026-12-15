@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "vite --port 5999",
     "dev:lan": "vite --host --port 5999",
-    "build": "vite build",
+    "build": "node scripts/lanes/slot.mjs vite build",
     "preview": "vite preview --host",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "node scripts/lanes/slot.mjs tsc -p tsconfig.json",
     "smoke": "node scripts/smoke.mjs",
     "check": "npm run typecheck && npm run build && npm run smoke",
-    "live": "node scripts/live.mjs --port 5999"
+    "live": "node scripts/live.mjs --port 5999",
+    "land": "node scripts/lanes/land.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

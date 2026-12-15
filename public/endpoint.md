@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 14 · 2026-11-26
+Endpoint version: 15 · 2026-12-15
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -478,7 +478,21 @@ about the same. Frames come straight from the 3D view: no buttons, no text panel
 The builder project adds a Changelog entry **with every game change** and raises the version by one. Even a change
 that doesn't touch the commands gets an entry, so you know what's new to film.
 
+## 13. Part 4 features (god mode, endless world)
+
+Part 4 is being built by eight parallel builder terminals over several days, so new features arrive often. Each
+feature below lists what it is, its commands and a filmable scene. This section is generated: it grows with every
+update, so re-read it whenever the version goes up.
+
+<!-- features:begin -->
+
+_Nothing yet._
+
+<!-- features:end -->
+
 ## Changelog (newest first)
+
+- **v15 · 2026-12-15:** part 4 begins (god mode, endless world). No gameplay change in this update. From now on eight builder terminals add features in parallel, so the version will rise often: new features are listed in the new section 13, which is generated. Re-read it whenever the version goes up.
 
 - **v14 · 2026-11-26:** missile exhaust, centred missile cam, WATCH IT.
   - New missile exhaust: a flickering flame plus a continuous smoke trail drawn along the real flight path (one mesh per missile: it looks right at any speed, at no extra cost). Replays show the trails too.
