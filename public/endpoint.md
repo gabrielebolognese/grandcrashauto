@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 147 · 2026-12-16
+Endpoint version: 148 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2256,6 +2256,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v148 · 2026-12-16:** Spawned cars that cruise (fleet spawn taxi x4 ahead 30 ai cruise) switch their headlights on at night, so taxi roof signs glow; sirens keep flashing on top. Try: night; fleet spawn taxi x4 ahead 30 ai cruise speed 14
 
 - **v147 · 2026-12-16:** Every wonder now has its own road: a brown sign at the junction names it, and the road ends at a viewpoint (turning circle, stone parapet, telescopes, bench) facing the wonder. Try it: Tab → World → Roads → "Drive to the nearest wonder viewpoint" (or drive road vista).
 

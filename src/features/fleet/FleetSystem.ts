@@ -3,6 +3,7 @@ import type { CarVisual, FireHandle, GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { Pose } from '../../world/types';
 import { G, groups } from '../../core/Physics';
+import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { activeCap, FLEET, lod0Distance } from './config';
 import { STARTER_DEFS } from './defs';
 import { BIG_DEFS } from './defs/big';
@@ -12,7 +13,7 @@ import { FleetParts } from './FleetParts';
 import { FleetVehicle, type FleetHost } from './FleetVehicle';
 import { GenVisual } from './GenVisual';
 import { defInfo, FleetRenderer, type DefBatch, type DefInfo } from './render/FleetRenderer';
-import { QUIRK, type FleetBatch, type FleetSpawnOpts, type FleetVehicleHandle, type IFleet, type SpecialHook, type VehicleDef } from './types';
+import { LIGHT, QUIRK, type FleetBatch, type FleetSpawnOpts, type FleetVehicleHandle, type IFleet, type SpecialHook, type VehicleDef } from './types';
 import { packDent } from './render/FleetMaterial';
 import { FleetSpecials } from './special';
 
@@ -643,6 +644,13 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   private manage(): void {
     if (!this.vehicles.length) return;
     for (const v of this.vehicles) if (v.awaitGround && v.alive && this.groundBelow(v.position.x, v.position.y, v.position.z)) v.groundReady();
+    // V02: cruising cars drive with their headlights on at night (taxi roof signs glow), parked ones stay dark
+    const night = GLOBAL_UNIFORMS.uNight.value > 0.35;
+    for (const v of this.vehicles) {
+      if (!v.alive || v.dead) continue;
+      const want = night && v.ai === 'cruise' ? v.lights | LIGHT.head : v.lights & ~LIGHT.head;
+      if (want !== v.lights) v.setLights(want);
+    }
     const speed = this.focus(_p);
     const cap = activeCap(this.ctx.quality.level);
     const wake = FLEET.wakeRadius + speed * FLEET.wakeLead;

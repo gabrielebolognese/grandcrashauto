@@ -449,6 +449,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     if (this.frozen) this.unfreeze();
     const b = this.body;
     this.glass = 2;
+    this.lights = 0;
     this.batch.setState(this.slot, { glass: 2, lights: 0 });
     // panels fly
     const pb = this.info.partBox;
@@ -525,7 +526,11 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.still = 0;
   }
 
+  /** LIGHT bits now on (head at night while cruising, beacon while the siren wails). */
+  lights = 0;
+
   setLights(bits: number): void {
+    this.lights = bits;
     this.batch.setState(this.slot, { lights: bits });
   }
 

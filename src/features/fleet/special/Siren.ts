@@ -169,7 +169,7 @@ export class Sirens {
   /** `fleet siren on|off`: the driven one + every service vehicle out there. */
   setAll(on: boolean, vehicles: readonly FleetVehicle[]): number {
     this.allOn = on;
-    for (const v of this.ai) if (v.alive && !v.dead) v.setLights(0);
+    for (const v of this.ai) if (v.alive && !v.dead) v.setLights(v.lights & ~LIGHT.beacon);
     this.ai.length = 0;
     if (on) for (const v of vehicles) this.add(v);
     if (this.drivenDef) this.setDriven(on);
@@ -179,7 +179,7 @@ export class Sirens {
   /** A new / existing vehicle joins the wailing traffic (only while allOn). */
   add(v: FleetVehicle): void {
     if (!this.allOn || !v.alive || v.dead || !hasSiren(v.def) || this.ai.includes(v)) return;
-    v.setLights(LIGHT.beacon);
+    v.setLights(v.lights | LIGHT.beacon);
     this.ai.push(v);
   }
 
