@@ -83,3 +83,8 @@ export function wordCells(word: string, out: number[]): { cols: number; cells: n
   }
   return { cols: col, cells: out.length / 2 };
 }
+
+/** A glyph's 7 rows of 5 cells (row 0 = top), or undefined (T2-N01's wrath words trace them as strokes). */
+export function glyphRows(ch: string): readonly (readonly boolean[])[] | undefined {
+  return GLYPHS.get(ch);
+}

@@ -1,0 +1,220 @@
+/* T2-N01 · Wrath brush: bottom bar (PC) / bottom sheet (phone). Never backdrop-filter over the canvas. */
+.feat-wrath {
+  --pc: #ff7a2a;
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translate(-50%, 18px);
+  z-index: 18;
+  width: min(980px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 10px 12px 8px;
+  border-radius: 16px;
+  background: rgba(26, 16, 22, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4), inset 0 2px 0 color-mix(in srgb, var(--pc) 55%, transparent);
+  color: #fff4e0;
+  font: 600 13px/1.25 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.22s ease;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.feat-wrath.on {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+.feat-wrath .wr-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 2px 6px;
+  font-size: 14px;
+}
+.feat-wrath .wr-blurb {
+  color: var(--pc);
+  font-size: 12px;
+}
+.feat-wrath .wr-stat {
+  margin-left: auto;
+  color: #bfe0ff;
+  font-size: 12px;
+}
+.feat-wrath .wr-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.feat-wrath .wr-row::-webkit-scrollbar {
+  display: none;
+}
+.feat-wrath .wr-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.feat-wrath .wr-chip.sel {
+  background: color-mix(in srgb, var(--pc) 30%, transparent);
+  border-color: var(--pc);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--pc) 60%, transparent);
+}
+.feat-wrath .wr-chip kbd {
+  font: 700 10px/1 system-ui, sans-serif;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  opacity: 0.8;
+}
+.feat-wrath .wr-sliders label {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.feat-wrath .wr-sliders span {
+  color: #d9d2c5;
+  font-size: 12px;
+}
+.feat-wrath .wr-sliders input {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--pc);
+}
+.feat-wrath .wr-sliders b {
+  min-width: 56px;
+  text-align: right;
+  font-size: 12px;
+}
+.feat-wrath .wr-wordrow input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font: 800 15px/1.1 system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.feat-wrath button {
+  font: inherit;
+  color: inherit;
+}
+.feat-wrath .wr-stamp,
+.feat-wrath .wr-btns button {
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+}
+.feat-wrath .wr-btns {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+}
+.feat-wrath .wr-btns .wr-t.sel {
+  border-color: #9ee0c8;
+  color: #9ee0c8;
+}
+.feat-wrath .wr-btns .wr-go {
+  margin-left: auto;
+  padding: 9px 26px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ff4a3a, #c4161c);
+  color: #fff;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  box-shadow: 0 0 18px rgba(255, 60, 40, 0.55);
+}
+.feat-wrath .wr-btns .wr-go:disabled {
+  opacity: 0.4;
+  box-shadow: none;
+}
+.feat-wrath .wr-hint {
+  margin-top: 6px;
+  color: rgba(255, 244, 224, 0.6);
+  font-size: 11px;
+  font-weight: 500;
+}
+/* phone: a bottom sheet ≤ 42 % tall, chunky targets; the word row only when ⌨ is on */
+.feat-wrath.phone {
+  bottom: 0;
+  width: 100vw;
+  max-height: 42vh;
+  overflow-y: auto;
+  border-radius: 16px 16px 0 0;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+}
+.feat-wrath.phone .pc,
+.feat-wrath:not(.phone) .wr-kb {
+  display: none;
+}
+.feat-wrath.phone .wr-wordrow {
+  display: none;
+}
+.feat-wrath.phone.wordon .wr-wordrow {
+  display: flex;
+}
+.feat-wrath.phone .wr-head {
+  margin-bottom: 2px;
+}
+.feat-wrath.phone .wr-blurb {
+  display: none;
+}
+.feat-wrath.phone .wr-chip {
+  padding: 9px 12px;
+}
+.feat-wrath.phone .wr-btns button {
+  padding: 10px 12px;
+}
+.feat-wrath.phone .wr-btns .wr-go {
+  padding: 12px 22px;
+  font-size: 15px;
+}
+/* while the brush is open: the HUD and the touch buttons step aside (the top bar stays) */
+#ui-root.wrath-brush .hud.visible,
+#ui-root.wrath-brush .touch-layer.visible {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+#ui-root.wrath-brush .touch-layer.visible * {
+  pointer-events: none !important;
+}
+/* the Signature caption */
+.feat-wrath-sign {
+  position: absolute;
+  left: 50%;
+  bottom: 12%;
+  transform: translateX(-50%);
+  z-index: 17;
+  color: #fff4e0;
+  font: italic 600 15px/1 Georgia, 'Times New Roman', serif;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+.feat-wrath-sign.on {
+  opacity: 0.92;
+}

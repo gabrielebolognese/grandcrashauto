@@ -13,7 +13,6 @@ const _e = new THREE.Vector3();
  * (shift() on origin shifts).
  */
 export class BrushCam implements CameraOverride {
-  readonly owner = 'crowdbrush';
   blendIn = 0.55;
   blendOut = 0.6;
   shake = false;
@@ -31,7 +30,8 @@ export class BrushCam implements CameraOverride {
   private readonly cf = new THREE.Vector3();
   private fy = 0;
 
-  constructor(private readonly ctx: GameContext) {}
+  /** owner: 'crowdbrush' (G05) or 'wrath' (T2-N01 reuses the same orbit cam). */
+  constructor(private readonly ctx: GameContext, readonly owner: string = 'crowdbrush') {}
 
   /** Start over (x, z) LOCAL, looking the way the camera looks now, from about `dist` m. */
   start(x: number, z: number, dist: number): void {
