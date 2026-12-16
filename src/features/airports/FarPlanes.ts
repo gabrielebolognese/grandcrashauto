@@ -252,12 +252,13 @@ export class FarPlanes {
 
   // ─────────────────────────────── per frame ───────────────────────────────
   update(realDt: number): void {
-    for (const [id, b] of this.burst) {
-      b.t -= realDt;
-      if (b.t > 0) continue;
-      this.burst.delete(id);
-      if (b.n >= 2) this.ctx.events.emit('toast', { text: `🔥 ${b.name}: ${b.n} parked planes cooked off`, ms: 2600 });
-    }
+    if (this.burst.size)
+      for (const [id, b] of this.burst) {
+        b.t -= realDt;
+        if (b.t > 0) continue;
+        this.burst.delete(id);
+        if (b.n >= 2) this.ctx.events.emit('toast', { text: `🔥 ${b.name}: ${b.n} parked planes cooked off`, ms: 2600 });
+      }
     if (!this.dirty) return;
     // one missing plane type per frame (a visual is created, its LOD-2 mesh filtered, then disposed: a few ms)
     for (const s of this.sites.values())
