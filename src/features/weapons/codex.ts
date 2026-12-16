@@ -42,14 +42,16 @@ export function registerWeaponCodex(w: Weapons): void {
   const presets: Record<string, string[] | null> = {
     all: null,
     guns: ['mg', 'minigun', 'laser'],
-    boom: ['rocket', 'homing', 'grenadeLauncher', 'stickyBomb', 'bomb'],
+    boom: ['rocket', 'homing', 'carHoming', 'carSalvo', 'bunkerBuster', 'grenadeLauncher', 'stickyBomb', 'bomb'],
     classic: ['mg', 'rocket'],
+    missiles: ['carHoming', 'carSalvo', 'bunkerBuster', 'mg'],
   };
   const options = [
     { value: 'all', label: 'Everything' },
     { value: 'guns', label: 'Guns + laser' },
     { value: 'boom', label: 'Explosives' },
     { value: 'classic', label: 'MG + rockets' },
+    { value: 'missiles', label: 'Car missiles + MG' },
   ];
   const picked: Record<string, string> = {};
   for (const [host, label, icon] of [['car', 'Car', '🚗'], ['plane', 'Plane', '✈️'], ['foot', 'On foot', '🚶']] as const) {
