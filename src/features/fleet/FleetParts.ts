@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RAPIER, G, groups, BodyInterpolator } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
-import { F_NOWHEELS, F_PART, type DefBatch } from './render/FleetRenderer';
+import { F_NOWHEELS, F_PART, type DefBatch, type FleetRenderer, type LooseWheel } from './render/FleetRenderer';
 
 /**
  * V01 · Detached panels (doors, hood, trunk, bumpers) flying as show-only instances of the SAME vehicle mesh
@@ -21,17 +21,88 @@ interface Flyer {
   life: number;
 }
 
+interface WheelFlyer {
+  body: RAPIER.RigidBody;
+  interp: BodyInterpolator;
+  lw: LooseWheel;
+  r: number;
+  w: number;
+  right: boolean;
+  life: number;
+}
+
 const _o = new THREE.Object3D();
+const _wm4 = new THREE.Matrix4();
+const _ws = new THREE.Vector3();
+const _qFlip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+const _qAxle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
 const _c = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 
 export class FleetParts {
   private list: Flyer[] = [];
+  private wheels: WheelFlyer[] = [];
 
   constructor(private ctx: GameContext) {}
 
   get count(): number {
-    return this.list.length;
+    return this.list.length + this.wheels.length;
+  }
+
+  /** A wheel of vehicle slot `src` (visual wheel index wi) flies off as a loose wheel with its own cylinder body. */
+  spawnWheel(r: FleetRenderer, batch: DefBatch, src: number, wi: number, p: THREE.Vector3, q: THREE.Quaternion, s: number, vel: THREE.Vector3, spin: THREE.Vector3, life: number): boolean {
+    const ws = batch.info.wheels[wi];
+    if (!ws || batch.whHide[src] & (1 << wi)) return false;
+    while (this.wheels.length >= 16) this.removeWheel(0);
+    const dy = batch.wh[(src * batch.nW + wi) * 3] || 0;
+    _c.set(ws.x * s, (ws.r + dy) * s, ws.z * s).applyQuaternion(q).add(p);
+    const { physics } = this.ctx;
+    const body = physics.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(_c.x, _c.y, _c.z)
+        .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+        .setLinvel(vel.x, vel.y, vel.z)
+        .setAngvel({ x: spin.x, y: spin.y, z: spin.z })
+        .setCanSleep(true)
+        .setAngularDamping(0.15),
+    );
+    const col = physics.world.createCollider(
+      RAPIER.ColliderDesc.cylinder((ws.w * s) / 2, ws.r * s)
+        .setRotation({ x: _qAxle.x, y: _qAxle.y, z: _qAxle.z, w: _qAxle.w })
+        .setMass(THREE.MathUtils.clamp(ws.r * ws.r * ws.w * 900, 12, 120) * s * s * s)
+        .setFriction(0.9)
+        .setRestitution(0.35)
+        .setCollisionGroups(groups(G.DEBRIS, G.WORLD | G.PROP | G.PARKED | G.PLAYER | G.DEBRIS)),
+      body,
+    );
+    physics.tag(col, { kind: 'debris', material: 'plastic' });
+    const lw = r.addLoose();
+    lw.rim[0] = batch.rim[src * 3];
+    lw.rim[1] = batch.rim[src * 3 + 1];
+    lw.rim[2] = batch.rim[src * 3 + 2];
+    lw.char = batch.st[src * 4];
+    batch.whHide[src] |= 1 << wi;
+    const interp = new BodyInterpolator();
+    interp.reset(body);
+    const f: WheelFlyer = { body, interp, lw, r: ws.r * s, w: ws.w * s, right: ws.right, life };
+    this.wheels.push(f);
+    this.writeWheel(f, 1);
+    return true;
+  }
+
+  private writeWheel(f: WheelFlyer, alpha: number): void {
+    f.interp.apply(_o, alpha);
+    _q.copy(_o.quaternion);
+    if (f.right) _q.multiply(_qFlip);
+    _wm4.compose(_o.position, _q, _ws.set(f.w, f.r, f.r));
+    f.lw.m.set(_wm4.elements);
+  }
+
+  private removeWheel(i: number): void {
+    const f = this.wheels[i];
+    this.ctx.physics.removeBody(f.body);
+    f.lw.alive = false;
+    this.wheels.splice(i, 1);
   }
 
   /**
@@ -86,6 +157,7 @@ export class FleetParts {
 
   postStep(): void {
     for (const f of this.list) if (!f.body.isSleeping()) f.interp.capture(f.body);
+    for (const f of this.wheels) if (!f.body.isSleeping()) f.interp.capture(f.body);
   }
 
   update(dt: number, alpha: number): void {
@@ -97,6 +169,15 @@ export class FleetParts {
         continue;
       }
       if (!f.body.isSleeping()) this.write(f, alpha);
+    }
+    for (let i = this.wheels.length - 1; i >= 0; i--) {
+      const f = this.wheels[i];
+      f.life -= dt;
+      if (f.life <= 0 || !f.lw.alive) {
+        this.removeWheel(i);
+        continue;
+      }
+      if (!f.body.isSleeping()) this.writeWheel(f, alpha);
     }
   }
 
@@ -117,6 +198,7 @@ export class FleetParts {
 
   clear(): void {
     while (this.list.length) this.remove(this.list.length - 1);
+    while (this.wheels.length) this.removeWheel(this.wheels.length - 1);
   }
 }
 

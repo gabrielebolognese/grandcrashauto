@@ -18,6 +18,13 @@ export interface WheelSpot {
   x: number; z: number; r: number; w: number; axle: number; right: boolean;
 }
 
+export interface LooseWheel {
+  m: Float32Array;
+  rim: [number, number, number];
+  char: number;
+  alive: boolean;
+}
+
 export interface DefInfo {
   def: VehicleDef;
   p: Profile | null;
@@ -382,6 +389,20 @@ export class FleetRenderer {
   private queue: DefBatch[] = [];
   private shadows = true;
   stats = { instances: 0, draws: 0, tris: 0 };
+  /** Loose wheels (flying off explosions): world matrix of the UNIT wheel (scale + right-side flip included), rim colour, char. */
+  readonly loose: LooseWheel[] = [];
+
+  /** A loose wheel entry (reused when free). Write `m` every frame; set alive = false to release it. */
+  addLoose(): LooseWheel {
+    let w = this.loose.find((l) => !l.alive);
+    if (!w) {
+      if (this.loose.length >= 48) w = this.loose[0];
+      else this.loose.push((w = { m: new Float32Array(16), rim: [0.62, 0.65, 0.68], char: 0, alive: false }));
+    }
+    w.alive = true;
+    w.char = 0;
+    return w;
+  }
 
   constructor(scene: THREE.Scene, shadows: boolean) {
     this.root.name = 'fleet';
@@ -543,6 +564,21 @@ export class FleetRenderer {
       }
       L0?.end();
       L1?.end();
+    }
+    for (const l of this.loose) {
+      if (!l.alive) continue;
+      const k = w.pushRaw();
+      if (k < 0) break;
+      const wm = w.matrixArray();
+      for (let i = 0; i < 16; i++) wm[k * 16 + i] = l.m[i];
+      const wc = w.colorArray();
+      wc[k * 3] = l.rim[0];
+      wc[k * 3 + 1] = l.rim[1];
+      wc[k * 3 + 2] = l.rim[2];
+      const wsa = w.stateArray();
+      wsa[k * 4] = l.char;
+      wsa[k * 4 + 1] = wsa[k * 4 + 2] = wsa[k * 4 + 3] = 0;
+      tris += 112;
     }
     w.end();
     for (const f of this.far) f.end();

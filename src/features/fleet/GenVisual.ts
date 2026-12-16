@@ -3,7 +3,7 @@ import type { CarBuild } from '../../vehicle/CarBuild';
 import type { CarDimensions, CarVisual, WheelVisual } from '../../game/contracts';
 import { FLEET } from './config';
 import { packDent } from './render/FleetMaterial';
-import { F_FORCE, F_NOWHEELS, F_PART, type DefBatch, type DefInfo } from './render/FleetRenderer';
+import { F_FORCE, F_NOWHEELS, F_PART, type DefBatch, type DefInfo, type LooseWheel } from './render/FleetRenderer';
 import { LIGHT, PART } from './types';
 
 /**
@@ -34,6 +34,7 @@ const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
 const IDQ = new THREE.Quaternion();
+const FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 let sharedBox: THREE.BoxGeometry | null = null;
 let sharedMat: THREE.MeshBasicMaterial | null = null;
@@ -54,8 +55,10 @@ export class GenVisual implements CarVisual {
   private disposed = false;
   /** Visual wheel spot → controlling wheel (0 FL, 1 FR, 2 RL, 3 RR). */
   private wheelOf: number[] = [];
+  /** Wheel clones thrown by an explosion (vehicle Debris moves them): drawn as loose wheels. */
+  private loose: { obj: THREE.Object3D; lw: LooseWheel; corner: number }[] = [];
 
-  constructor(readonly batch: DefBatch, readonly info: DefInfo, color: THREE.Color, readonly scale: number, seed: number) {
+  constructor(readonly batch: DefBatch, readonly info: DefInfo, color: THREE.Color, readonly scale: number, seed: number, private addLoose: () => LooseWheel) {
     const def = info.def;
     const r = def.body;
     const s = scale;
@@ -83,6 +86,18 @@ export class GenVisual implements CarVisual {
         pivot.position.copy(p);
         const spin = new THREE.Object3D();
         pivot.add(spin);
+        // wheel-sized (invisible) bounds for the debris body when the explosion throws a clone of it
+        const wb = new THREE.Mesh(sharedBox, sharedMat);
+        wb.visible = false;
+        wb.scale.set(a.width * s, a.radius * 2 * s, a.radius * 2 * s);
+        spin.add(wb);
+        const corner = this.wheels.length;
+        const self = this;
+        (spin as unknown as { clone: (r?: boolean) => THREE.Object3D }).clone = function (this: THREE.Object3D, recursive?: boolean) {
+          const c = THREE.Object3D.prototype.clone.call(this, recursive);
+          self.track(c, corner);
+          return c;
+        };
         this.root.add(pivot);
         this.wheels.push({ pivot, spin });
       }
@@ -126,6 +141,15 @@ export class GenVisual implements CarVisual {
     this.headlightPoints = [new THREE.Vector3((W / 2 - 0.3) * s, hlY * s, (L / 2) * s), new THREE.Vector3(-(W / 2 - 0.3) * s, hlY * s, (L / 2) * s)];
     const beltR = p ? p.beltR : H * 0.6;
     this.rearCorners = [new THREE.Vector3((W / 2) * s, beltR * s, (-L / 2) * s), new THREE.Vector3(-(W / 2) * s, beltR * s, (-L / 2) * s)];
+  }
+
+  private track(obj: THREE.Object3D, corner: number): void {
+    const lw = this.addLoose();
+    lw.rim[0] = this.batch.rim[this.slot * 3];
+    lw.rim[1] = this.batch.rim[this.slot * 3 + 1];
+    lw.rim[2] = this.batch.rim[this.slot * 3 + 2];
+    lw.char = 0.5;
+    this.loose.push({ obj, lw, corner });
   }
 
   applyBuild(build: CarBuild): void {
@@ -236,6 +260,21 @@ export class GenVisual implements CarVisual {
       if (!wv.pivot.visible) wh |= 1 << i;
     }
     b.whHide[this.slot] = wh;
+    // thrown wheels: follow their clone while it exists
+    for (let i = this.loose.length - 1; i >= 0; i--) {
+      const l = this.loose[i];
+      if (!l.obj.parent || this.disposed) {
+        l.lw.alive = false;
+        this.loose.splice(i, 1);
+        continue;
+      }
+      l.obj.updateMatrixWorld(true);
+      l.obj.matrixWorld.decompose(_p, _q, _s);
+      if (l.corner % 2 === 1) _q.multiply(FLIP);
+      const ax = this.info.def.axles[l.corner < 2 ? 0 : this.info.def.axles.length - 1];
+      _m.compose(_p, _q, _s.set(ax.width * s, ax.radius * s, ax.radius * s));
+      l.lw.m.set(_m.elements);
+    }
     // parts: pristine → drawn with the body; moved / detached → their own show-only instance
     let hide = 0;
     for (const rec of this.recs) {
@@ -283,6 +322,8 @@ export class GenVisual implements CarVisual {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    for (const l of this.loose) l.lw.alive = false;
+    this.loose.length = 0;
     for (const rec of this.recs) {
       if (rec.extra >= 0) this.batch.remove(rec.extra);
       rec.extra = -1;

@@ -301,7 +301,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     this.renderer!.ensureBuilt(b, 0);
     this.renderer!.ensureBuilt(b, 1);
     _c.set(o.color ?? def.body.palette[0]);
-    return new GenVisual(b, this.info(def), _c, THREE.MathUtils.clamp(o.scale ?? 1, 0.5, 4), o.seed ?? 1);
+    return new GenVisual(b, this.info(def), _c, THREE.MathUtils.clamp(o.scale ?? 1, 0.5, 4), o.seed ?? 1, () => this.renderer!.addLoose());
   }
 
   registerSpecial(id: string, make: (ctx: GameContext, def: VehicleDef) => SpecialHook): void {
@@ -390,6 +390,11 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
       v.hidePart(part);
       this.ctx.events.emit('partDetached', { part: `fleet:${part}`, position: v.position });
     }
+  }
+
+  flyWheel(v: FleetVehicle, wheel: number, vel: THREE.Vector3, spin: THREE.Vector3): void {
+    if (!this.renderer) return;
+    this.parts.spawnWheel(this.renderer, v.batch, v.slot, wheel, v.position, v.quaternion, v.scale, vel, spin, FLEET.partLife);
   }
 
   ignite(v: FleetVehicle): void {

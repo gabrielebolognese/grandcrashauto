@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 59 · 2026-12-16
+Endpoint version: 60 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -974,7 +974,7 @@ hood, doors, bumpers, lamps, wheels and extras (taxi sign, roof racks, light bar
 share one material and draw as instances, so a street full of different cars costs a handful of draw calls. Spawned
 ones are **real physics cars**: they bounce on their suspension, dent where they are hit (4 dents each), crack then
 shatter their glass, **lose doors / hood / trunk / bumpers as flying panels**, and **blow up** (charred, burning,
-panels everywhere) — their blast sets off the cars next to them, so a row of parked cars goes up in a chain.
+panels and wheels bouncing away) — their blast sets off the cars next to them, so a row of parked cars goes up in a chain.
 Every spawned car gets a **seeded personality**: a roof box, a surfboard, stickers, a bike rack, a mismatched door,
 sun-faded paint or an old dent. **Giant mode**: any vehicle spawns (and drives) at scale ×0.5–×4 — a 19 m taxi
 with 1.3 m wheels and 95 t of mass that rolls over parked cars.
@@ -1171,6 +1171,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v60 · 2026-12-16:** Generated cars (fleet rain 20, then fleet explode all) now throw 1–3 wheels that bounce away, and driving one (fleet drive sedan, X) sends its wheels flying like the hero cars.
 
 - **v59 · 2026-12-16:** Mountains now get altiports: a short runway on a ledge that climbs 8 %, so you roll downhill and the strip ends where the mountain drops away (the nearest is ~14 km from the city). Try: "fly bizjet at nearest altiport runway", then full throttle.
 

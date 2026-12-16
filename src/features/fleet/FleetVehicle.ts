@@ -20,6 +20,8 @@ export interface FleetHost {
   readonly ctx: GameContext;
   /** Detach a part as a flying show-only instance with its own body. */
   flyPart(v: FleetVehicle, part: number, vel: THREE.Vector3, spin: THREE.Vector3): void;
+  /** Throw a wheel (visual wheel index) off as a loose wheel. */
+  flyWheel(v: FleetVehicle, wheel: number, vel: THREE.Vector3, spin: THREE.Vector3): void;
   /** Pooled wreck fire. */
   ignite(v: FleetVehicle): void;
   extinguish(v: FleetVehicle): void;
@@ -447,6 +449,18 @@ export class FleetVehicle implements FleetVehicleHandle {
       _v2.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(12);
       this.host.flyPart(this, p, _v, _v2);
     }
+    // one to three wheels bounce away
+    const nW = this.info.wheels.length;
+    const throwN = 1 + Math.floor(Math.random() * Math.min(3, nW));
+    for (let n = 0; n < throwN; n++) {
+      const wi = Math.floor(Math.random() * nW);
+      const ws = this.info.wheels[wi];
+      _l.set(ws.x, 0, ws.z).applyQuaternion(this.quaternion).normalize();
+      _v.copy(_l).multiplyScalar(6 + Math.random() * 7).add(this.preVel);
+      _v.y += 4 + Math.random() * 6;
+      _v2.set(Math.random() * 30 - 15, Math.random() * 6 - 3, Math.random() * 6 - 3);
+      this.host.flyWheel(this, wi, _v, _v2);
+    }
     if (b) {
       const m = this.mass;
       const k = Math.sqrt(this.scale);
@@ -474,6 +488,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     bt.ds.fill(0, o, o + 4);
     bt.setHide(this.slot, 0);
     bt.setState(this.slot, { char: 0, glass: 0 });
+    bt.whHide[this.slot] = 0;
     this.host.extinguish(this);
   }
 

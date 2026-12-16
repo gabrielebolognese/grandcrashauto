@@ -33,6 +33,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   speedo opacity flicker). Command `stall [s|off|status]`, god item Chaos ▸ Lightning ▸ Stall my engine, Codex
   `vehicle.stall`, endpoint `public/endpoint/features/V05-stall.md`.
 
+- **V01 vehicle generator** `src/features/fleet/` → `ctx.fleet` (IFleet; `types.ts` = the FROZEN API V02–V08/R04/S04/Y08 import).
+  - `gen/recipe.ts` (BodyRecipe → Profile: top contour, greenhouse, cowl/roof/rear-glass stations, door zone = slice cuts,
+    bed/box floor with wheel tubs, arch clamp under low hoods), `gen/build.ts` (L0 sliced body + proud doors/hood/trunk
+    over a dark cavity, pillars, bumpers, lamps, extras by name, personality quirk geometry; L1; 6 far classes; unit
+    wheel), `gen/VehGeoBuilder.ts` (aVeh = paintMask, part bit, quirk mask; per-part bounds).
+  - `render/FleetMaterial.ts` (ONE material + depth twin: instanceColor paint, aState char/glass/lights+256·quirks/hide
+    mask (negative = show only), 4 packed dents aDentP/aDentS ±8 m), `render/FleetRenderer.ts` (DefBatch slot store per
+    def = the FleetBatch API, LOCAL matrices shifted on originShift, per-frame pack: L0 <60 m×q, L1 <220 m, class
+    silhouettes <1.2 km, shared wheel layer + loose wheels, ≤1 lazy build/frame, F_FORCE / F_PART / F_NOWHEELS flags).
+  - `FleetVehicle.ts` (dynamic body + raycast wheels per axle side, AI parked/cruise/none, sleep, freeze = FIXED body,
+    D01 destructible: dents / glass 30-60 / parts at 45 dp / char + pop + wheels + fire on death; D01 runs the blast),
+    `FleetParts.ts` (flying panels = show-only instances + cuboid bodies; flying wheels = cylinder bodies + loose
+    wheels), `FleetSystem.ts` (spawn w/ personality, budget manage every 15 frames, despawn, contact → D01 impact
+    damage, fires, specials plumbing `fleet.special` V / `fleet.special2` G, previews, `?fleet=<cmd>` boot link),
+    `GenVisual.ts` (CarVisual over one F_FORCE slot; part proxies with invisible boxes for vehicle Debris; spin.clone
+    override tracks wheels thrown by PlayerVehicle.explode), `playable.ts` (Become fleet.<id>), `agent.ts` (`fleet …`).
+  - PlayerVehicle `spawnDef()` + `resolveParamsDef()` (tuning.ts; final drive solved from topKmh·√s), fields
+    `defId` / `playable`; hooks: ControlManager.active (car → vehicle.playable), carPlayable.enter (despawn a fleet car).
+
 ## Gotchas
 - `DamageSystem` IS the created FeatureSystem (so `ctx.features.damage` = `ctx.damage` = IDamage); it owns `tanks`.
 - Queue slots stay taken while they run, bridge inputs are a 4-deep stack: callbacks may enqueue / emit legacy events.
@@ -44,10 +63,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `bodyPos − root.position`; roots re-base (rewrite settled matrices) once they drift > 4 km.
 - `DamageHit` and the `damage.hit` payload are reused per recursion depth (max 6, deeper applies are deferred).
 
+- Fleet colliders are tagged `parkedCar` (data {fleet: id}), group PARKED: the player wheels ride over them; frozen = FIXED
+  bodies (still solid). Slot matrices are LOCAL and shifted by the fleet on originShift (root is noOriginShift).
+- GenVisual draws nothing itself: PlayerVehicle moves Object3D proxies, GenVisual.update copies them into the batch.
+
 ## Decisions
 - "ahead" for agent commands = the controlled thing (walker / plane / car) else the camera, flattened.
 - `damage blast at X Z` uses ABSOLUTE coordinates.
 - Player impact bridge: closing speed = speed × (0.35 + 0.65 strength), impulse = closing × √(car mass t), r 2.5.
 
 ## Follow-ups
+- V01: R04 traffic still has its own models (`TODO(V01)` in TrafficRender) → T5 can draw through `fleet.batch(defId)`.
+- V01: N-wheel driving (3+ axles) for the player arrives with V03; defs with > 2 axles drive on first + last axle.
+- V01: smoke never exercised spawning (boot link counted frames then); first live look at fleet rain is pending.
 - D02 consumes `createFractureFacadeMaterial`, `debris.spawn({facade})`, `rubble.addPile`, `register({parts})`.
