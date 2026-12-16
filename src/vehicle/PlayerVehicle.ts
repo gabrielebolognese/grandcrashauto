@@ -174,6 +174,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   private wheelbase = 2.6;
   private inertia = new THREE.Vector3(1, 1, 1);
   private massSig = '';
+  /** V08 armour plates: extra kg, zone-threshold multiplier, glass immunity below this many dp (0 = none). */
+  private armour = { mass: 0, hpK: 1, glassMin: 0 };
   private eventThreshold = 0;
   private lastLights = { brake: false, reverse: false, headlights: false, underglow: false };
   private lightsDirty = true;
@@ -308,13 +310,34 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   }
 
   get mass(): number {
-    return this.params.mass;
+    return this.params.mass + this.armour.mass;
   }
 
-  /** DamageHost (V05): zone thresholds × this: hero cars 1, generated vehicles by their hp (a 120 hp sedan = 1). */
+  /** DamageHost (V05): zone thresholds × this: hero cars 1, generated vehicles by their hp (a 120 hp sedan = 1). V08 armour × hpK. */
   get zoneScale(): number {
     const g = this.gen;
-    return g ? clamp(((g.def.hp ?? 120) * Math.pow(g.scale, 1.5)) / 120, 0.6, 8) : 1;
+    return (g ? clamp(((g.def.hp ?? 120) * Math.pow(g.scale, 1.5)) / 120, 0.6, 8) : 1) * this.armour.hpK;
+  }
+
+  /** DamageHost (V08): armour plates over the glass: only huge contact hits crack it. */
+  get glassArmoured(): boolean {
+    return this.armour.glassMin > 0;
+  }
+
+  /**
+   * V08 armour plates (ctx.features.mounts): + `mass` kg on the chassis, zone thresholds × `hpK`, glass immune to D01
+   * hits below `glassMin` dp (and to all but huge contact hits). Off = back to stock.
+   */
+  setArmour(on: boolean, o?: { mass: number; hpK: number; glassMin: number }): void {
+    const a = this.armour;
+    const mass = on ? Math.max(0, o?.mass ?? 300) : 0;
+    const hpK = on ? Math.max(1, o?.hpK ?? 2) : 1;
+    const glassMin = on ? Math.max(0, o?.glassMin ?? 80) : 0;
+    if (a.mass === mass && a.hpK === hpK && a.glassMin === glassMin) return;
+    a.mass = mass;
+    a.hpK = hpK;
+    a.glassMin = glassMin;
+    this.applyMassProps(true);
   }
 
   /** DamageHost (V05): raycast wheels of what is driven. */
@@ -698,10 +721,10 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const C = CONFIG.vehicle.chassis;
     const P = this.params;
     const h = visual.dims.halfExtents;
-    const sig = `${P.mass}|${P.comHeight}|${P.comForward}|${C.inertiaPitch}|${C.inertiaYaw}|${C.inertiaRoll}|${h.x}|${h.y}|${h.z}`;
+    const sig = `${P.mass}|${this.armour.mass}|${P.comHeight}|${P.comForward}|${C.inertiaPitch}|${C.inertiaYaw}|${C.inertiaRoll}|${h.x}|${h.y}|${h.z}`;
     if (!force && sig === this.massSig) return;
     this.massSig = sig;
-    const m = P.mass;
+    const m = P.mass + this.armour.mass;
     const w = 2 * h.x, hh = 2 * h.y, l = 2 * h.z;
     this.inertia.set(
       (m / 12) * (hh * hh + l * l) * C.inertiaPitch,
@@ -2120,8 +2143,10 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (dp >= 12) visual.dent(lp, dirIn, Math.min(1.6, dp / 80));
     if (dp >= 160) this.crumpleAt(lp, dirIn, Math.min(CONFIG.vehicle.damage2.crumpleMax, 0.1 + (dp - 160) * 0.002), 1.2);
     if (kind === 'explosion' || kind === 'beam' || kind === 'crush') {
-      if (dp >= 70) this.damage.breakGlass(2, hit.point);
-      else if (dp >= 25) this.damage.breakGlass(1, hit.point);
+      // V08 armour: the plates take everything below glassMin
+      const gm = this.armour.glassMin;
+      if (dp >= Math.max(70, gm)) this.damage.breakGlass(2, hit.point);
+      else if (dp >= Math.max(25, gm)) this.damage.breakGlass(1, hit.point);
     }
   }
 

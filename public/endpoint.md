@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 335 · 2026-12-16
+Endpoint version: 336 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3945,6 +3945,54 @@ train broken in two: `day; teleport highway; truck roadtrain; gas 8; wait 8; tru
 Limping traffic (~10 s): `day; teleport highway; wait 2; fleet spawn sedan x3 ahead 30 ai cruise speed 18; wait 1;
 fleet smoke 2; fleet smoke 1 fire; wait 8` (white and black smoke trails, flames under one hood, hazards blinking).
 
+### V08 · Vehicle weapon mounts (mounts)
+
+Bolt weapons onto anything that drives: the garage car, any `fleet.<id>` vehicle you Become (bus, pickup, kart…),
+the trucks. Four mount points are found from the vehicle's own shape (roof centre, the hood 0.35 of its length ahead
+of the windscreen, the rear bumper top, the front bumper) and the hardware is scaled to the vehicle. Every piece
+**drops onto its mount** with a bounce, an impact-wrench rattle, a clank and sparks; it is torn off and thrown as hot
+debris when the vehicle explodes, and bolts back on after **R**. Each vehicle keeps its own loadout (saved).
+
+| slot | hardware | what it does |
+|---|---|---|
+| roof | `pod` | X02's roof rack: homing missiles, the 8-rocket salvo, the bunker buster |
+| roof | `turret` | a rotating twin-barrel turret (180°/s, −8…55°) firing the minigun; it follows your crosshair, idles with a slow sweep; **auto** = it tracks the nearest target by itself and, while you hold FIRE, shoots there (you keep your eyes on the road) |
+| hood | `guns` | twin machine guns on the hood (the machine gun fires from the visible barrels; they kick back per shot) |
+| rear | `mines` | the **Mine dropper**: a hatch box on the back bumper; hold FIRE = a proximity mine every 0.4 s (X04 mines: arm in 1.5 s, ignore you until you left them, launch whatever drives over them); ALT sets them all off. Picking the Mine dropper in the weapon wheel folds the box out of ANY car's bumper |
+| front | `plough` | a 35° steel ram wedge (an extra chassis collider, friction 0.05): cars you hit ride up it, get a launch kick (Δv ≈ 0.34 × closing speed, max 14 m/s) and somersault over your roof; ≥ 18 m/s closing = 0.35× slow-mo for a moment + a director beat; the blade deals D01 damage × 1.8 to them |
+| front | `spikes` | a spike bar + hub spikes |
+| wheels | hubs | hub spikes: touch another car's wheel (≤ 0.6 m) and its tyre bursts (D01 bullet 60 dp, grip × 0.25, a yaw kick): it spins out behind you |
+| body | armour | riveted plates on the side windows and doors, a welded windscreen grille, rear-glass slats: +300 kg, damage thresholds × 2, glass ignores hits below 80 dp |
+
+Presets: **interceptor** (hood guns + roof pod), **wasteland** (plough + hub spikes + rear mines + armour),
+**artillery** (roof salvo pod + armour), **sentinel** (auto turret + hood guns). The mounted weapons become the car's
+weapon list (cycle them with the mouse wheel / [ ] / the WEAPON chip); taking everything off restores the list you had.
+
+Controls: Tab ▸ Weapons ▸ Vehicle mounts (pad GOD, phone ☰): a preset, hardware per slot, hub spikes / armour / auto
+toggles, "Take everything off". Then X01's buttons: J / left mouse / pad FIRE / phone FIRE fires (hold = auto, the
+dropper lays a trail), I / right mouse / ALT = alt (lock, detonate mines), wheel / [ ] / WEAPON chip cycles (the chip
+counts your mines out there). Plough, spikes, armour: passive.
+
+Commands:
+- `mount` / `mount list` — what the driven vehicle carries + every slot's options and the presets.
+- `mount preset interceptor|wasteland|artillery|sentinel` (or just `mount wasteland`) — bolt a preset on (selects its
+  headline weapon: carHoming / mineDropper / carSalvo / minigun).
+- `mount set roof pod|turret|none` · `mount set hood guns|none` · `mount set rear mines|none` ·
+  `mount set front plough|spikes|none` · `mount set hubs on|off` · `mount set armour on|off` · `mount set auto on|off`
+  (auto puts a turret on the roof). `mount <slot> <value>` works too.
+- `mount clear` — everything off (the car's previous weapon list comes back).
+- `mount stats` — `{vehicle, loadout, weapons, current, frame{scale, roof, hood, rear, front}, turret{yawDeg, pitchDeg,
+  target}, plough, instances, draws, stats{dropped, launched, bursts, bolts}}`; also `gca.json().features.mounts`.
+- Weapon id `mineDropper` (`weapon mineDropper; trigger 3` lays ~8 mines; `trigger alt 0.2` detonates them).
+- Events: `mounts.changed {key, loadout}`, `mounts.mineDropped {position}`, `mounts.plough {position, speed}`,
+  `mounts.spikes {position}`; a big plough launch announces `bigMoment` (kind `mounts.plough`).
+
+Filmable scenes:
+- Plough (the spec scene): `car; teleport highway; mount preset wasteland; fleet spawn sedan x6 ahead 60; gas 6; turbo 3; wait 3; slowmo 0.3; wait 3`.
+- Mine trail into pursuers: `car; teleport highway; mount set rear mines; gas 8; wait 1; trigger 4; fleet spawn sedan x4 behind 40 ai cruise speed 30; wait 6` (the cars behind hit the armed trail and go up).
+- Sentinel turret on a bus: `become fleet.bus; mount preset sentinel; fleet spawn sedan x3 ahead 40 ai cruise speed 15; trigger 4; wait 4`.
+- Bolt-on reveal (2 s, nice for a cut): `car; mount clear; wait 1; mount preset sentinel; wait 2`.
+
 ### W01 · Forests: the tallest tree, charred blasts
 
 Every pine and round tree outside the city can be found and felled. Lightning goes for the **tallest standing tree**
@@ -4581,6 +4629,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v336 · 2026-12-16:** Bolt hardware onto any car or Become'd vehicle: Tab ▸ Weapons ▸ Vehicle mounts or mount preset wasteland|interceptor|artillery|sentinel. A rotating roof turret, twin hood guns, a rear mine dropper (hold FIRE: a mine every 0.4 s), a ram plough that flips cars over your roof, hub spikes that burst tyres, armour plates.
 
 - **v335 · 2026-12-16:** Flat worlds (flat studio / salt / grid / ice / night) are now truly empty: Earth's traffic, ambient birds, highway gas stations, fallen bridge spans and rest-stop crowds stay behind, and 'drive road halcyon', 'drive road vista', 'airport takeoff' or the map's Take off here bring Earth back first. Try: flat grid, then airport takeoff.
 

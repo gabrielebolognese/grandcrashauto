@@ -85,6 +85,8 @@ export class FleetVehicle implements FleetVehicleHandle {
   readonly wheelDp: Float32Array;
   rearDp = 0;
   wheelsGone = 0;
+  /** V08 spikes: controller wheels with a burst tyre (low grip, rim radius); repair re-inflates them. */
+  flatMask = 0;
   /** V05: split: the body box only covers the front part. */
   shrunk = false;
   /** V05-b: centre of mass z (scaled) while shrunk (a buckled trailer's front half), 0 = the body origin. */
@@ -674,6 +676,34 @@ export class FleetVehicle implements FleetVehicleHandle {
     return true;
   }
 
+  /**
+   * V08 spikes: visual wheel `wi`'s tyre bursts: that corner keeps `gripK` of its grip on a rim (radius × 0.82), the
+   * body snaps toward the burst side (`kick` rad/s of yaw) and usually spins out. false = gone / already flat / dead.
+   */
+  burstTyre(wi: number, gripK: number, kick: number): boolean {
+    const c = this.controller;
+    if (!c || !this.alive || this.dead || wi < 0 || wi >= this.info.wheels.length) return false;
+    const ci = this.wheelOf[wi];
+    if (ci === undefined || (this.wheelsGone | this.flatMask) & (1 << ci)) return false;
+    this.flatMask |= 1 << ci;
+    const w = this.info.wheels[wi];
+    const h = this.def.handling;
+    const front = this.def.axles[w.axle].steer !== 0;
+    c.setWheelFrictionSlip(ci, (front ? h.gripF : h.gripR) * gripK);
+    c.setWheelSideFrictionStiffness(ci, (front ? h.sideF : h.sideR) * gripK);
+    c.setWheelRadius(ci, w.r * this.scale * 0.82);
+    if (this.frozen) this.unfreeze();
+    const b = this.body;
+    if (b) {
+      b.wakeUp();
+      const av = b.angvel(_rv2);
+      // a front tyre pulls the nose to its side, a rear one swings the tail out (the same yaw sign for +X = left)
+      const sgn = (w.x >= 0 ? 1 : -1) * (front ? 1 : -1);
+      b.setAngvel({ x: av.x, y: av.y + sgn * kick, z: av.z }, true);
+    }
+    return true;
+  }
+
   /** V05: the raycast wheel under visual wheel `wi` stops supporting / gripping (no visual change). */
   killWheel(wi: number): void {
     const c = this.controller;
@@ -839,15 +869,16 @@ export class FleetVehicle implements FleetVehicleHandle {
   /** V05: the raycast wheels torn off come back (repair). */
   private restoreWheels(): void {
     const c = this.controller;
-    if (!c || !this.wheelsGone) return;
+    if (!c || !(this.wheelsGone | this.flatMask)) return;
     const s = this.scale;
     const S = CONFIG.vehicle.suspension;
     const h = this.def.handling;
     const g = Math.abs(CONFIG.physics.gravity);
     for (let i = 0; i < this.info.wheels.length; i++) {
       const ci = this.wheelOf[i];
-      if (!(this.wheelsGone & (1 << ci))) continue;
+      if (!((this.wheelsGone | this.flatMask) & (1 << ci))) continue;
       this.wheelsGone &= ~(1 << ci);
+      this.flatMask &= ~(1 << ci);
       const w = this.info.wheels[i];
       const front = this.def.axles[w.axle].steer !== 0;
       c.setWheelSuspensionStiffness(ci, (S.stiffness * h.stiffness) / s);
@@ -857,6 +888,7 @@ export class FleetVehicle implements FleetVehicleHandle {
       c.setWheelRadius(ci, w.r * s);
     }
     this.wheelsGone = 0;
+    this.flatMask = 0;
   }
 
   /**

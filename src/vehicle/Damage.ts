@@ -75,6 +75,8 @@ export interface DamageHost {
   /** Split the car in two at its mid-plane (one huge hit). false = can't (already split, a truck, a wreck…). */
   splitCar(speed: number): boolean;
   readonly isSplit: boolean;
+  /** V08 armour plates over the glass: contact hits only crack it when huge (no accumulation). */
+  readonly glassArmoured?: boolean;
 }
 
 const HARD: ReadonlySet<SurfaceMaterial> = new Set<SurfaceMaterial>(['concrete', 'asphalt', 'metal', 'glass']);
@@ -256,7 +258,8 @@ export class Damage {
 
     if (strength >= D.dentMin) visual.dent(lp, ld, Math.min(1, strength * D.dentScale));
 
-    // Glass: cracked, then shattered
+    // Glass: cracked, then shattered (V08 armour: only a huge single hit gets through the plates)
+    if (this.host.glassArmoured && strength < D.glassShatter * 1.6) return;
     this.glassAccum += strength;
     let level: 0 | 1 | 2 = this.glassLevel;
     if (strength >= D.glassShatter || this.glassAccum >= D.glassShatterAccum) level = 2;
