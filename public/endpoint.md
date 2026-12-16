@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 469 · 2026-12-16
+Endpoint version: 470 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6375,6 +6375,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v470 · 2026-12-16:** Lane notes for the contraption kit (no gameplay change).
 
 - **v469 · 2026-12-16:** Spawn → Contraptions now also has rows of skyscrapers that fall like dominoes, walls of parked cars, a car cannon (cars, barrels, cows or people), neon boost pads and drive-on trampolines (planes bounce too), and loops hold you on the track. Try: kit towerrow ahead 140 count 12, then ram the first tower; or kit boostpad ahead 12 then kit trampoline ahead 30.
 

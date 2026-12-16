@@ -533,7 +533,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   one undo step; finished before PLAY / undo / leaving BUILD). Weapons are never armed in mode 'editor' (no host), so
   raw D-pad ↓ does not fight the weapon wheel.
 
-- **G08 contraption kit (in progress)** (feature `src/features/contraptions/`, name 'contraptions', ids ['G08'], slot
+- **G08 contraption kit (done)** (feature `src/features/contraptions/`, name 'contraptions', ids ['G08'], slot
   postVehicle, `ctx.features.contraptions: KitApi`; config `CONFIG.features.contraptions` (`KIT`); save `contraptions`
   {last: params per type}). Spawnables `kit.<type>` (lowercase ids: the command language lowercases), group
   'Contraptions', with `params` (NEW `SpawnableDef.params?: ParamDef[]`, declared in `src/features/spawn/params.ts` +
@@ -547,6 +547,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `parts/` (towers / car walls / cannon / pads / trampolines / loop assist plug in as makers; types needing a part are
   only registered once their maker exists: NEEDS_PART / PART_TYPES). G04 bookmark lines skip `kit.*` (the 'kit' part
   saves them with params).
+  Slice B/C (parts/, installed by `installParts`: makers in `kit.makers`, shared managers in `kit.subs` = init /
+  fixedUpdate / postStep / update / dispose): `Towers.ts` (ONE InstancedMesh, 960 slots = 6 sections × towers; each
+  tower = fixed body + 6 cuboids + a D03 `collapse.column` kinematic; first knock = contact force ≥ nudgeForce on the
+  2 lower sections → topple along the row axis; `chain()` topples a standing neighbour when a falling top reaches it),
+  `CarWall.ts` (V01 fleet cars broadside, ≤ 8 spawns / frame, asleep; frozen uses a duck-typed `freeze()` the fleet
+  handle may not have), `Cannon.ts` (35° launch solved with the drop, fleet cars with CCD / Pieces.fire for barrels &
+  cows / C03 launch for people; pool 24 per cannon, 30 s life), `Pads.ts` (boost pad + trampoline: fixed hull deck
+  (trampoline only) + a sensor cuboid queried with `intersectionsWithShape` every fixed step, per-body cooldown map;
+  plane = collider tag 'plane'; big bounces hold time 0.35 for 1.1 real s under 'contraptions.tramp'; chevron
+  material = onBeforeCompile glow chase on uTime + aPhase), `LoopAssist.ts` (player chassis only: press + speed top-up
+  + helix drift on the upper loop; no R05 loop assist existed, so it is local).
+  Follow-ups: cannon aims along its heading at `range` (no free target point / editor gizmo); trampoline wing-flex
+  cue for planes is only the `contraptions.bounce` event (plane: true) — P owners could flex wings on it.
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
