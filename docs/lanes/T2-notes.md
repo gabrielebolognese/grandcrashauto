@@ -311,6 +311,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   agent state `codex`, events `codex.tried`, `codex.tour`. Fragment `public/endpoint/features/G11.md`; endpoint §1
   rule "if unsure, try <id>" + §6 try/codex lines.
 
+- **G07 flat worlds** (feature `src/features/flatworld/`, name 'flatworld', ids ['G07'], slot preVehicle,
+  `ctx.features.flatworld: FlatApi` {active, kind, enter(kind), leave(), restoreEarth(), reset(), iceStrike(), centreLocal};
+  config `CONFIG.features.flatworld` + the KINDS table in config.ts). **The floor lives at a FIXED remote spot**
+  (`centre` = ABSOLUTE (0, 30720), 30.7 km south, multiples of 128 → after G02's re-centre you stand at local (0, 0)):
+  city-bound systems (props, people, city traffic, D02 city damage, towers) are simply far away, no hooks needed.
+  Enter / leave = ONE G02 warp: `TeleportOpts.beforeAnchor` (new) swaps the world at full cover before the re-centre
+  + exact placement (speed / heading / height kept; return pose ABSOLUTE like G14's line); `keepFlat` / `coverText`
+  (new); G02.go() hands `flat-*` place ids to the feature; any other teleport while flat calls `restoreEarth()` first.
+  Suspend protocol: event `worldProfile {profile, kind, hours, weather, fog, change 'enter'|'leave'|'kind'}` (declared in
+  flatworld/index.ts) + `terrain.setSuspended` (T3's) + **T2 hooks**: World.setSuspended (root hidden, city body
+  disabled, update skipped), Highways.setSuspended (meshes hidden, bodies dropped, task cancelled), AirportSystem.update
+  (unloads every site while `terrain.suspended`), Environment (`worldProfile` → sea / far sea / island scenery hidden,
+  clock held, weather locked unless the player locked one, fog tinted; 'earth' restores the saved hour), Game.requestReset
+  (`flatworld.reset()`: planes respawn 900 m back, 120 m up). Sky traffic: `CONFIG.missiles.traffic.density` written
+  (NOT the saved setter). `queries.ts` QueryOverride = instance-level own properties on ctx.world / terrain / highways
+  (heightAt, surfaceAt, waterAt, waterInfo, isReady → true, biomeHere → null (no biome skies), findRespawn → the centre,
+  tree / crater writes → no-ops…), restored exactly (own props kept). `ground.ts`: one 64² plane (r^1.2 denser under
+  you, scaled to cam.far, noOriginShift) + MeshStandardMaterial per kind via onBeforeCompile (`uFlatOff` = offset −
+  centre for patterns), cyclorama cylinder (studio sweep / grid line / night haze), instanced lamp posts (40 × 60 m),
+  **FlatMirror** (high quality salt + night: Reflector maths, oblique clip, half-res HalfFloat RT, shadow map reused,
+  rendered in uiUpdate before the main render; its draw calls are not in renderer.info), warm queue = ONE program per
+  frame (10 at once stalled SwiftShader > 30 s). `lamps.ts`: 5 × 5 nearest lamp cylinders (fixed body, re-cut per cell).
+  `IceSheet.ts`: cracks (uIce decals) → 2nd hit (≥ 0.5 s later) = square hole (shader discards a ragged square, black
+  water quads at −0.5, floor colliders = x-slab rectangles around ≤ 4 holes + sea floor at −40, rebuilt on origin
+  shifts), plates = pooled dynamic cuboids (setHalfExtents per use, density 880, per-corner buoyancy + drag, skip
+  sleeping), `flat crack|break [ahead N]`. G04 Spawner clears everything spawned on 'enter' / 'leave' (their ground is
+  gone; kind switches keep the scene). G14 bookmarks: `flat <kind>` first, the G02 line gets ` flat`; the loader waits
+  after flat / earth lines. Nav map skips feature 'flatworld' places; god Teleport tab groups them "Flat worlds".
+  Smoke (v306 code): entered fine (car at local 0,0.1,0), no shader errors.
+
 ## Gotchas
 - Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
@@ -387,6 +417,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   moment). Own feature folder `spawn` instead of the spec's `god/spawn.ts` (own update slot / perf owner / config).
 
 ## Follow-ups
+- **G07 left**: G06 layouts declaring `world: { kind: 'flat', flat }` (when G06 lands: call `features.flatworld.enter`);
+  G05 crowds are G04's `god.crowd*` for now; G10 (T3) should own the clock / weather hold (replace the env hook's
+  `g07` fields); spec's pooled REAL lights for the night lamps not done (shader pools + mirror instead: props' NightLights
+  is T5's); owners may take over the T2 hooks (World / Highways / Env / Airports / Game reset); new world streamers
+  (SH01 ships, C05 herds) must hide while `ctx.terrain.suspended` / on `worldProfile` 'flat'; env's biome particles keep
+  the last biome's (bDef stays when biomeHere is null); the map shows Earth around the remote centre while flat.
 - **G12 (T3's W04 contract, v212)**: far-giant horizon labels can read `ctx.terrain.giants.list(n, ax, az)` / `near(x, z, r)`
   (LOCAL) / `get(id)` → `GiantInfo {id, kind, biome, ax/ay/az ABSOLUTE, height, distance, bearing, state}`; names
   `GIANT_NAMES` (terrain/giants/Giants.ts), icons in features/giants/index.ts; `commands.findTarget` resolves

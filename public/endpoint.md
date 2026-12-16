@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 309 · 2026-12-16
+Endpoint version: 310 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4291,6 +4291,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v310 · 2026-12-16:** Entering a flat world no longer stalls while its floors compile (one look per frame behind the warp); fewer lamp posts on low quality. Try Tab → World → Flat worlds.
 
 - **v309 · 2026-12-16:** Planes, sky traffic, the intercept autopilot, jet blast and sticky bombs no longer create new physics objects every step, so there are fewer GC stutters while flying. Nothing new to press: fly any jet (Become → Jets) or watch busy skies to feel it.
 

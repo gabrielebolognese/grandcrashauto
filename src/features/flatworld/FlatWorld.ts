@@ -327,7 +327,7 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     }
     this.retagFloor();
     this.ground.setVisible(true);
-    this.ground.warmOthers();
+    if (entering) this.ground.warmOthers(this.ice.prepare());
     this.profile(entering ? 'enter' : 'kind');
   }
 

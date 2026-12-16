@@ -25,7 +25,7 @@ export const FLAT = defineFeatureConfig('flatworld', {
   rippleLife: 5,
   /** Night asphalt: lamp posts every N m (grid), drawn within this radius of the camera (m). */
   lampStep: 60,
-  lampRadius: 900,
+  lampRadius: 720,
   /** Ice sheet (slice C). Explosions this big (m radius) or impacts this hard (N·s) crack the ice. */
   ice: {
     crackRadius: 15,

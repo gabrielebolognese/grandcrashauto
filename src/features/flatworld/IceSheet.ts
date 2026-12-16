@@ -340,7 +340,13 @@ export class IceSheet {
   }
 
   // ─────────────────────────────── visuals ───────────────────────────────
-  private ensureMeshes(): void {
+  /** First entry (under the warp): the plate + water meshes exist (hidden); their materials join the warm queue. */
+  prepare(): THREE.Material[] {
+    this.ensureMeshes(false);
+    return [this.mat, this.waterMat].filter((m): m is THREE.MeshStandardMaterial => !!m);
+  }
+
+  private ensureMeshes(warm = true): void {
     if (this.mesh) return;
     const { ctx } = this;
     const pool = this.poolSize();
@@ -366,11 +372,14 @@ export class IceSheet {
     this.water.name = 'flatworld-ice-water';
     this.water.userData.noOriginShift = true;
     this.water.userData.owner = 'flatworld';
+    this.mesh.visible = false;
+    this.water.visible = false;
     ctx.engine.scene.add(this.mesh, this.water);
-    warmMaterials(ctx, [
-      { material: this.mat, instanced: true, shadow: true },
-      { material: this.waterMat, instanced: true },
-    ]);
+    if (warm)
+      warmMaterials(ctx, [
+        { material: this.mat, instanced: true, shadow: true },
+        { material: this.waterMat, instanced: true },
+      ]);
   }
 
   update(realDt: number): void {

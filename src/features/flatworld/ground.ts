@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { warmMaterials } from '../../core/warm';
+import { warmMaterials, type WarmItem } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import { FLAT, FLAT_KINDS, type FlatKind } from './config';
 
@@ -384,6 +384,7 @@ export class FlatGround {
   private mirrorMats: Partial<Record<FlatKind, THREE.MeshStandardMaterial>> = {};
   private mirror: FlatMirror;
   private mirrorOn = false;
+  private warmQ: WarmItem[] = [];
 
   constructor(private ctx: GameContext) {
     // plane: 64 × 64 quads in [-1, 1], pulled toward the middle (r^2.2) so the quads under you are small
@@ -464,7 +465,7 @@ export class FlatGround {
 
   /** Lamp offsets (m) around the snapped cell: every 40 m across, 60 m along, within lampRadius. */
   private lampOffsets(): [number, number][] {
-    const R = FLAT.lampRadius;
+    const R = this.ctx.quality.level === 'low' ? Math.min(FLAT.lampRadius, 420) : FLAT.lampRadius;
     const step = FLAT.lampStep;
     const out: [number, number][] = [];
     for (let i = -Math.ceil(R / 40); i <= Math.ceil(R / 40); i++)
@@ -476,18 +477,24 @@ export class FlatGround {
     return out;
   }
 
-  /** The other kinds compile in the background (the active one compiles behind the warp on its first frame). */
-  warmOthers(): void {
+  /**
+   * The other looks compile ONE program per frame from the first entry on (no 10-program stall): under the warp
+   * cover, which G02 holds until the frames are calm again (≤ 3 s). The active look compiles on its first frame.
+   */
+  warmOthers(extra: THREE.Material[] = []): void {
     if (this.warmed) return;
     this.warmed = true;
     const g = this.mesh.geometry as THREE.BufferGeometry;
-    warmMaterials(this.ctx, [
-      ...FLAT_KINDS.map((k) => ({ material: this.mats[k] as THREE.Material, geometry: g })),
-      ...Object.values(this.mirrorMats).map((m) => ({ material: m as THREE.Material, geometry: g })),
-      { material: this.cycMat },
-      { material: this.poleMat, instanced: true as const, shadow: true },
-      { material: this.headMat, instanced: true as const },
-    ]);
+    const q = this.warmQ;
+    for (const k of FLAT_KINDS) if (k !== this.kind) q.push({ material: this.mats[k], geometry: g });
+    if (this.ctx.quality.level === 'high') for (const m of Object.values(this.mirrorMats)) if (m) q.push({ material: m, geometry: g });
+    q.push({ material: this.cycMat }, { material: this.poleMat, instanced: true, shadow: true }, { material: this.headMat, instanced: true });
+    for (const m of extra) q.push({ material: m, instanced: true, shadow: true });
+  }
+
+  private stepWarm(): void {
+    const it = this.warmQ.shift();
+    if (it) warmMaterials(this.ctx, [it]);
   }
 
   /** The mirror variant on high quality (salt, night), else the plain look. */
@@ -546,7 +553,8 @@ export class FlatGround {
         this.heads.position.set(lx, 0, lz);
       }
     }
-    // the planar mirror (quality can change any time: swap the variant, both are compiled)
+    if (this.warmQ.length) this.stepWarm();
+    // the planar mirror (quality can change any time: swap the variant)
     if (this.wantMirror() !== this.mirrorOn) this.pickMaterial();
     if (this.mirrorOn && this.mesh.visible) this.mirror.render(this.mesh);
   }
