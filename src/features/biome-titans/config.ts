@@ -72,6 +72,26 @@ export const TITANS = defineFeatureConfig('titans', {
     shakeReach: 14000,
   },
   /**
+   * Tremors (ASK-T3-mxpzxcjx): a big landing nearby (W04 `giantImpact`, another titan's `titans.impact`, a big+ F04
+   * `meteorImpact`) shakes every built, standing titan within reach: the ground wave arrives d / waveSpeed s later,
+   * the crown sheds leaves, the trunk groans, up to maxShed loose buildings (edge-most first, mostly on the side facing
+   * the blow) are kicked off their decks at kick m/s and rain down, and a limb already wounded below weakLimb × limbHp
+   * gives way. Reach = clamp(length × reachK, reachMin, reachMax) (giants, titans) or meteor[size] m.
+   */
+  tremor: {
+    on: true,
+    waveSpeed: 1600,
+    reachK: 1.1,
+    reachMin: 600,
+    reachMax: 9000,
+    meteor: { big: 900, giant: 2600, extinction: 9000 } as Record<string, number>,
+    maxShed: 9,
+    kick: 7,
+    weakLimb: 0.45,
+    /** At most this many tremors per titan per second (a domino line lands many trunks in a row). */
+    perSecond: 1,
+  },
+  /**
    * W06 impact scars (`terrain.addModifier`, see scar.ts): where the fallen trunk lies on the ground it ploughs a
    * trench and comes to rest IN it, the crown digs a crater, long limbs that spear in leave pits. Cut `lead` s before
    * the trunk lands (the tiles regenerate meanwhile). Trench half-width = widthK × the trunk radius at 60 % of H, depth

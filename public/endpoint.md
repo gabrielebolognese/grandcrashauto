@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 321 · 2026-12-16
+Endpoint version: 322 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -710,6 +710,14 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
   hinges down at the trunk, tears free, tumbles a kilometre and spears into the forest floor with dust along its
   length, punching a pit (20–90 m) where it goes in; its deck's houses slide off; it often tears the limbs below it
   off too. `mods` (alias `scars`) lists every trench / crater / pit cut so far (`source: titan <name>`).
+- **Tremors:** a big landing near a standing titan shakes it: a W04 giant crashing down or shattering
+  (`giantImpact`), another titan's crown slamming into the forest (`titans.impact`), a big / giant / extinction meteor
+  (`meteorImpact`), or `titans tremor`. The ground wave arrives d / 1.6 km/s later (reach ≈ 1.1 × the fallen
+  giant's height, 0.6–9 km): leaves pour from the crown on the side facing the blow, the trunk groans, up to 9 loose
+  buildings are kicked off the canopy decks facing the blow (edge-most first) and rain a kilometre into the forest,
+  and a limb already wounded below 45 % of its hit points gives way. If you stand on the city you feel it (camera
+  shake); a toast says `🏚 The giant's landing shakes 5 buildings off <name>'s canopy city`. Shaken-off buildings stay
+  gone (the city keeps its gaps) until `titans restore` / a world restore. Tunables: `CONFIG.features.titans.tremor`.
 - **Branch airstrip:** a real S02 airport on the strip limb (kind `branch`): a 1.2 km runway with lights, an apron
   with a prop plane and an airliner (boardable with F), a shed, a windsock. Land on it with normal plane physics (the
   deck has colliders: no fall-through). If its limb snaps or its titan falls, the airport goes down with it.
@@ -765,6 +773,9 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
   deck: on foot on a ring deck's promenade; base: on the floor between the roots.
 - `canopy go [air|deck]` — the nearest canopy city (air = jet facing it, deck = on foot by the rail).
 - `limb snap [nearest|<titan key>] [index]` (also `titans snap`) — snap the limb nearest to you.
+- `titans tremor [city|nearest|<key>] [metres] [meteor]` — a huge blast `metres` (default 900, 100–8000) from the
+  trunk on the camera's side (`meteor` = a giant meteor called onto that spot instead: its impact makes the tremor);
+  the ground wave shakes the canopy city. Default target: the nearest city titan. Aliases `shake`, `quake`, `thump`.
 - `airstrip go [prop|airliner|jumbo|viper|…]` — start on the nearest branch airstrip's runway (default a prop
   plane), lined up along the limb, 1–2 km above the forest.
 - `leafstorm [here]` — shake the leaves loose from the nearest crown (or around you).
@@ -781,7 +792,7 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 - `titans bridge break` · `titans gate break` · `titans arena break [n]` (n wall sections nearest you, default 3).
 - Aim words (`fly … target …`): `fallen bridge` / `titan bridge`, `stump` / `arena`, `root gate`.
 - State: `gca.json().features.titans` → `{ known, reach, near: [{ key, name, state, detached, buildings }], nearest,
-  fallen, cut, dominoes }` (a near titan's state: standing · cracking · falling · down · `top falling` · `cut N m up`). `gca.json().features.world.biome === 'titans'` inside the forest.
+  fallen, cut, dominoes, tremors: { pending, shed } }` (a near titan's state: standing · cracking · falling · down · `top falling` · `cut N m up`). `gca.json().features.world.biome === 'titans'` inside the forest.
 - Places (Teleport → Places): `titans.canopy` (Canopy City), `titans.airstrip` (Branch Airstrip: arrive on final
   approach, 3.5 km out at deck height), `titans.spiral` (Spiral Road: on its foot), `titans.floor` (Titan Floor),
   `titans.eldest` (The Eldest), `titans.bridge` (Fallen titan bridge), `titans.arena` (Hollow stump arena),
@@ -799,6 +810,9 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 - *Canopy crash:* `time 21:00; canopy go air; fly jumbo agl 2600 target canopy in 15; wait 20` (night: lit windows).
 - *Dominoes:* `day; biome go titans agl 1500; titans 6; titans fell nearest e; wait 70`.
 - *Limb snap from the deck:* `canopy go deck; wait 2; limb snap nearest; wait 15`.
+- *Tremor:* `time 17:00; canopy go air; wait 3; titans tremor city 700 meteor; cam director; wait 20` (the rock
+  lands beside the trunk, the wave reaches the city and buildings tumble off the decks facing you). Quicker:
+  `canopy go air; wait 3; titans tremor; wait 12`.
 - *Up the spiral:* `time 18:30; spiral go; wait 1; gas; turbo on` (the lamps come on as you climb into the city).
 - *From the road network into the trunk:* `day; spiral go; wait 1; drive road spur` — or turn around at the foot:
   the access spur behind you runs back to the country roads.
@@ -4425,6 +4439,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v322 · 2026-12-16:** When a W04 giant, another titan or a big meteor lands near a titan tree, the ground wave shakes buildings off its canopy decks and snaps wounded limbs. Try it: canopy go air, then titans tremor (or titans tremor city 700 meteor).
 
 - **v321 · 2026-12-16:** When a bridge span collapses, the cars on its deck now ride it down and are crushed only when it lands, and a falling span no longer drags the next stretch of the same bridge with it. Try: bridge go; bridge break ahead (or collapse spawn bridge ahead 80; collapse topple bridge).
 

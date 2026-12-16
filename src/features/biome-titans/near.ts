@@ -284,7 +284,7 @@ export class NearTitan {
 
   // ─────────────────────────────── build (sliced) ───────────────────────────────
   /** Generator: yields between heavy steps (the host runs it inside ctx.tasks). `fallen` / `snapped` restore state. */
-  *build(fallen: { dirX: number; dirZ: number; theta: number } | null, snapped: ReadonlySet<number>, cutSave: TitanCut | null = null): Generator<void, void, void> {
+  *build(fallen: { dirX: number; dirZ: number; theta: number } | null, snapped: ReadonlySet<number>, cutSave: TitanCut | null = null, shed: ReadonlySet<number> | null = null): Generator<void, void, void> {
     const { ctx } = this.host;
     const s = this.site;
     const L = this.layout;
@@ -448,6 +448,16 @@ export class NearTitan {
     for (const i of snapped) this.hideLimb(i);
     if (fallen) this.setDown(fallen.dirX, fallen.dirZ, fallen.theta);
     else if (cutSave) this.applyCut(cutSave);
+    // buildings a tremor shook off (they lay in the forest: the city keeps its gaps)
+    if (shed && !fallen) {
+      for (const i of shed) {
+        const b = this.blds[i];
+        if (b && !b.gone) {
+          this.hideBld(b);
+          this.shedIdx.add(i);
+        }
+      }
+    }
     // D03: what still stands can be cut
     this.registerD03();
     this.writeAll();
@@ -1507,6 +1517,84 @@ export class NearTitan {
     b.col = null;
   }
 
+  /** Building indices (into the layout's list) a tremor shook off: the host persists them (hidden on a rebuild). */
+  readonly shedIdx = new Set<number>();
+  private shedScore = new Float64Array(0);
+
+  /**
+   * A tremor (ASK-T3-mxpzxcjx: a giant, another titan or a big rock landed nearby). The canopy city sheds up to `n`
+   * loose buildings, edge-most first and mostly on the side facing the blow ((ux, uz) = unit vector from the blow
+   * toward this titan), each kicked outward off its deck at ~`kick` m/s (they rain down like on a fall); a limb already
+   * wounded below `weak` × limbHp gives way. Only while the titan stands whole (a cut stump sheds what it still
+   * carries). Returns the buildings that went.
+   */
+  shed(n: number, ux: number, uz: number, kick: number, weak: number): number {
+    if (!this.ready || !this.mesh || this.st !== ST_STAND || this.cutBlocks > 0) return 0;
+    // wounded limbs first (their houses go with them)
+    const hp = this.handle?.partHp;
+    if (hp && weak > 0) {
+      for (let i = 0; i < this.limbs.length; i++) {
+        const l = this.limbs[i];
+        if (l.st !== 0 || this.layout.limbs[i].strip || l.part >= hp.length) continue;
+        if (hp[l.part] < TITANS.limbHp * weak) this.snap(i);
+      }
+    }
+    if (n <= 0 || !this.blds.length) return 0;
+    if (this.shedScore.length < this.blds.length) this.shedScore = new Float64Array(this.blds.length);
+    const sc = this.shedScore;
+    let cands = 0;
+    for (let i = 0; i < this.blds.length; i++) {
+      const b = this.blds[i];
+      sc[i] = -1;
+      if (b.free || b.gone) continue;
+      if (b.on >= 0 && this.limbs[b.on]?.st !== 0) continue;
+      if (this.cut >= 0 && b.band >= this.cut) continue;
+      const r = len2(b.c.x, b.c.z);
+      if (r < 1) continue;
+      // facing the blow: cos of the angle between the building's side and the direction to the blow (−u)
+      const face = -(b.c.x * ux + b.c.z * uz) / r;
+      sc[i] = r * (1 + 0.6 * face) * (0.75 + 0.5 * Math.random());
+      cands++;
+    }
+    const want = Math.min(n, cands);
+    const b0 = this.base(_v3);
+    let went = 0;
+    for (let k = 0; k < want; k++) {
+      let best = -1;
+      let bs = -1;
+      for (let i = 0; i < this.blds.length; i++) {
+        if (sc[i] > bs) {
+          bs = sc[i];
+          best = i;
+        }
+      }
+      if (best < 0) break;
+      sc[best] = -1;
+      const b = this.blds[best];
+      this.detachBld(b);
+      const f = b.free;
+      if (!f) continue;
+      // off the deck's rim: outward from the trunk, a hop, and toward the blow (the wave jerks the ground away from
+      // it, the decks lag behind)
+      const r = len2(b.c.x, b.c.z) || 1;
+      const sp = kick * (0.6 + 0.8 * Math.random());
+      f.v.x += (b.c.x / r) * sp - ux * kick * 0.25;
+      f.v.z += (b.c.z / r) * sp - uz * kick * 0.25;
+      f.v.y += 1 + 2.5 * Math.random();
+      this.shedIdx.add(best);
+      went++;
+      // dust where it tore off (the nearest few only: the dust pool is shared)
+      if (went <= 4) {
+        _v.copy(f.p).add(b0);
+        this.host.dustAt(_v, Math.max(b.half.x, b.half.y) * 2.2, 3);
+      }
+    }
+    if (went) {
+      this.host.sfx('crack', _v.set(b0.x - ux * this.site.R0 * 2, b0.y + this.site.H * 0.6, b0.z - uz * this.site.R0 * 2), Math.min(this.site.H * 0.3, 200 + went * 60));
+    }
+    return went;
+  }
+
   /** Detached buildings so far (the spec counts ≥ 20 on a fall). */
   get detached(): number {
     let n = 0;
@@ -1695,6 +1783,7 @@ export class NearTitan {
       b.gone = false;
       this.mesh.setVisibleAt(b.id, true);
     }
+    this.shedIdx.clear();
     // colliders: rebuild everything
     this.removeBodies();
     this.buildColliders();

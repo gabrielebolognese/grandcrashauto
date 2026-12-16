@@ -45,6 +45,20 @@ export interface TitanRec extends BandTitan {
   leafTint: THREE.Color;
 }
 
+/** A ground wave on its way to a standing titan (ASK-T3-mxpzxcjx). */
+interface Tremor {
+  key: string;
+  /** Seconds until it arrives. */
+  t: number;
+  /** Buildings to shed, unit vector from the blow toward the titan, strength 0..1. */
+  n: number;
+  ux: number;
+  uz: number;
+  k: number;
+  /** Where it came from (toast). */
+  what: string;
+}
+
 interface Domino {
   key: string;
   at: number;
@@ -64,6 +78,7 @@ const BAND_NEAR = 3;
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
 
 /** Fallen pose about the trunk's edge (same as NearTitan.updatePose): ./fall.ts (shared with the B16-b landmarks). */
 export { fallMatrix };
@@ -77,7 +92,12 @@ export class TitansSystem implements FeatureSystem, NearHost {
   bands: TitanBands | null = null;
   readonly recs = new Map<string, TitanRec>();
   /** Persistent destruction (until a world restore): fallen pose, snapped limbs, a D03 cut (the top lying in the forest). */
-  readonly wrecked = new Map<string, { fallen: { dirX: number; dirZ: number; theta: number } | null; snapped: Set<number>; cut?: TitanCut | null }>();
+  readonly wrecked = new Map<string, { fallen: { dirX: number; dirZ: number; theta: number } | null; snapped: Set<number>; cut?: TitanCut | null; shed?: Set<number> }>();
+  /** Tremors on their way (the ground wave from a big landing to each standing titan; ≤ 8, one per titan). */
+  private readonly tremors: Tremor[] = [];
+  private tremorToastT = 0;
+  /** Buildings shaken off by tremors since boot (gca.json). */
+  tremorShed = 0;
   private dominoes: Domino[] = [];
   private shakes: { t: number; a: number; d: number }[] = [];
   private scanX = NaN;
@@ -143,6 +163,103 @@ export class TitansSystem implements FeatureSystem, NearHost {
     if (restore) this.offs.push(restore);
     this.offs.push(ctx.events.on('qualityChanged', () => (this.scanT = 0)));
     this.offs.push(ctx.events.on('originShift', () => (this.bandsDirty = true)));
+    // tremors (ASK-T3-mxpzxcjx): W04 giants landing / shattering, other titans' crowns, big rocks (positions LOCAL)
+    const T = TITANS.tremor;
+    this.offs.push(ctx.events.on('giantImpact', (e) => this.tremor(e.position, THREE.MathUtils.clamp(e.length * T.reachK, T.reachMin, T.reachMax), Math.min(1, 0.25 + e.length / 1600), 'the giant\'s landing')));
+    this.offs.push(ctx.events.on('titans.impact', (e) => this.tremor(e.position, THREE.MathUtils.clamp(e.length * T.reachK * 0.8, T.reachMin, T.reachMax), Math.min(1, 0.3 + e.length / 3000), `${e.name}'s fall`, e.key)));
+    this.offs.push(ctx.events.on('meteorImpact', (e) => {
+      const reach = T.meteor[e.size] ?? 0;
+      if (reach > 0 && !e.fragment) this.tremor(e.position, reach, e.size === 'big' ? 0.55 : 1, 'the impact');
+    }));
+  }
+
+  // ─────────────────────────────── tremors (ASK-T3-mxpzxcjx) ───────────────────────────────
+  /**
+   * A big landing at a LOCAL point: every built, standing titan within `reach` (trunk surface distance) gets a ground
+   * wave d / waveSpeed s later (stepTremors): leaves, a groan, buildings shaken off the decks facing it, wounded limbs.
+   * `except` = the titan that made it (its own landing). Returns the titans reached.
+   */
+  tremor(pos: THREE.Vector3, reach: number, k: number, what: string, except = ''): number {
+    const T = TITANS.tremor;
+    if (!T.on || !(reach > 0) || !this.recs.size) return 0;
+    const o = this.ctx.origin.offset;
+    let n = 0;
+    for (const r of this.recs.values()) {
+      const t = r.near;
+      if (!t?.ready || r.site.key === except || t.state !== 'standing') continue;
+      const dx = r.site.ax - o.x - pos.x;
+      const dz = r.site.az - o.z - pos.z;
+      const dc = len2(dx, dz);
+      const d = Math.max(0, dc - r.site.R0);
+      if (d > reach) continue;
+      // one wave per titan at a time (a domino line lands trunk after trunk): the stronger one stays
+      const f = 1 - d / reach;
+      const kk = Math.min(1, k * (0.35 + 0.65 * f));
+      let slot: Tremor | null = null;
+      for (const q of this.tremors) if (q.key === r.site.key) slot = q;
+      if (slot && slot.k >= kk) continue;
+      if (!slot) {
+        if (this.tremors.length >= 8) continue;
+        slot = { key: '', t: 0, n: 0, ux: 0, uz: 0, k: 0, what: '' };
+        this.tremors.push(slot);
+      }
+      slot.key = r.site.key;
+      slot.t = d / T.waveSpeed;
+      slot.n = r.site.city ? Math.round(T.maxShed * f * f * k + (f > 0.5 ? Math.random() : 0)) : 0;
+      slot.ux = dc > 1 ? dx / dc : 1;
+      slot.uz = dc > 1 ? dz / dc : 0;
+      slot.k = kk;
+      slot.what = what;
+      r.pin = Math.max(r.pin, slot.t + 6);
+      n++;
+    }
+    return n;
+  }
+
+  private stepTremors(dt: number): void {
+    if (this.tremorToastT > 0) this.tremorToastT -= dt;
+    const list = this.tremors;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const q = list[i];
+      q.t -= dt;
+      if (q.t > 0) continue;
+      list.splice(i, 1);
+      const r = this.recs.get(q.key);
+      const t = r?.near;
+      if (!r || !t?.ready || t.state !== 'standing') continue;
+      this.shake(r, t, q);
+    }
+  }
+
+  /** The wave arrives at a titan: the crown sheds leaves, the trunk groans, the city sheds buildings. */
+  private shake(r: TitanRec, t: NearTitan, q: Tremor): void {
+    const { ctx } = this;
+    const T = TITANS.tremor;
+    const s = r.site;
+    const b0 = t.base(_v2);
+    // the crown shivers: leaves come down on the side facing the blow
+    this.leafBurst(_v.set(b0.x - q.ux * s.R0 * 3, b0.y + TRUNK_TOP * s.H * 0.92, b0.z - q.uz * s.R0 * 3), s.H * (0.04 + 0.05 * q.k), q.k);
+    this.sfx('groan', _v.set(b0.x, b0.y + s.H * 0.45, b0.z), s.H * 0.25 * (0.5 + q.k));
+    const before = t.snappedLimbs(this.snapTmp).length;
+    const went = t.shed(q.n, q.ux, q.uz, T.kick * (0.6 + 0.6 * q.k), T.weakLimb);
+    const limbs = t.snappedLimbs(this.snapTmp).length - before;
+    if (went > 0) {
+      this.tremorShed += went;
+      let w = this.wrecked.get(s.key);
+      if (!w) this.wrecked.set(s.key, (w = { fallen: null, snapped: new Set() }));
+      const set = w.shed ?? (w.shed = new Set());
+      for (const i of t.shedIdx) set.add(i);
+    }
+    // the player on (or right under) this city feels it
+    const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+    const df = len2(f.x - b0.x, f.z - b0.z);
+    if (df < s.R0 + 1500) this.shakes.push({ t: 0, a: 0.25 + 0.5 * q.k, d: 1.2 + q.k });
+    if ((went >= 2 || limbs > 0) && this.tremorToastT <= 0 && df < 9000) {
+      this.tremorToastT = 4;
+      const what = went ? `${went} building${went > 1 ? 's' : ''} off ${s.name}'s canopy city` : '';
+      const lw = limbs ? `${what ? ' and ' : ''}a wounded limb off ${s.name}` : '';
+      ctx.events.emit('toast', { text: `🏚 ${q.what[0].toUpperCase()}${q.what.slice(1)} shakes ${what}${lw}`, ms: 3200 });
+    }
   }
 
   // ─────────────────────────────── scanning ───────────────────────────────
@@ -351,6 +468,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     }
     this.landmarks.update(dt);
     this.stepDominoes();
+    if (this.tremors.length || this.tremorToastT > 0) this.stepTremors(dt);
     this.stepShakes(dt);
     this.dust.update(dt);
     this.leaves.update(ctx.engine.realDt ?? dt);
@@ -502,7 +620,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     r.near = n;
     r.building = true;
     const w = this.wrecked.get(r.site.key);
-    const job = n.build(w?.fallen ?? null, r.snapped, w?.cut ?? null);
+    const job = n.build(w?.fallen ?? null, r.snapped, w?.cut ?? null, w?.shed ?? null);
     const step = (): boolean => {
       if (r.near !== n) return true;
       const t0 = performance.now();
@@ -923,6 +1041,51 @@ export class TitansSystem implements FeatureSystem, NearHost {
     return this.buildNear(r, true);
   }
 
+  /**
+   * `titans tremor`: a huge blast (or a giant rock: `meteor`) `dist` m out from a titan's trunk on the camera's side;
+   * its ground wave shakes the canopy city (buildings off the decks facing you, leaves, wounded limbs).
+   */
+  tremorAt(s: TitanSite, dist: number, how: 'blast' | 'meteor'): string {
+    const { ctx } = this;
+    const n = this.prepare(s, 40);
+    if (!n?.ready) return 'error: the titan is still loading, try again in a second';
+    if (n.state !== 'standing') return `error: ${s.name} is ${n.state}: nothing left up there to shake`;
+    const b0 = n.base(new THREE.Vector3());
+    const cam = ctx.engine.camera.position;
+    let dx = cam.x - b0.x, dz = cam.z - b0.z;
+    const l = len2(dx, dz);
+    if (l > 1) {
+      dx /= l;
+      dz /= l;
+    } else {
+      dx = 1;
+      dz = 0;
+    }
+    const pos = new THREE.Vector3(b0.x + dx * (s.R0 + dist), b0.y, b0.z + dz * (s.R0 + dist));
+    try {
+      pos.y = ctx.world.groundHeightAt(pos.x, pos.z);
+    } catch {
+      /* streaming */
+    }
+    const city = s.city ? `${n.buildings - n.detached} buildings in its canopy city` : 'no city (only leaves and limbs to shake)';
+    if (how === 'meteor') {
+      const m = ctx.features.meteors;
+      if (!m) return 'error: meteors are off';
+      const id = m.drop({ target: pos, size: 'giant', breakup: false, source: 'command' });
+      if (!id) return 'error: the sky is full of rocks already (meteor pool), try again in a few seconds';
+      return `a giant meteor (#${id}) is coming down ${Math.round(dist)} m from ${s.name}'s trunk: its ground wave will shake the titan (${city})`;
+    }
+    if (ctx.fx.blast) {
+      ctx.fx.blast({ position: pos, tier: 'huge', normal: UP, source: 'titans.tremor' });
+    } else {
+      this.landShow(null, pos, 300, 1);
+    }
+    const T = TITANS.tremor;
+    // a test blow: strong whatever the distance (≈ 6 buildings)
+    this.tremor(pos, dist * 4 + 600, 1, 'the blast');
+    return `a huge blast ${Math.round(dist)} m from ${s.name}'s trunk: the ground wave reaches it in ${(dist / T.waveSpeed).toFixed(1)} s (${city})`;
+  }
+
   /** Fell a titan (by site) toward (dx, dz). Builds its full model first. */
   fell(s: TitanSite, dx: number, dz: number): string {
     const n = this.prepare(s, 70);
@@ -970,6 +1133,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     }
     if (!near) this.wrecked.clear();
     this.dominoes.length = 0;
+    this.tremors.length = 0;
     this.bandsDirty = true;
     n += this.landmarks.restoreAll(near, radius);
     return n;
@@ -1087,6 +1251,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
       fallen: [...this.wrecked.values()].filter((w) => w.fallen).length,
       cut: [...this.wrecked.values()].filter((w) => w.cut).length,
       dominoes: this.dominoes.length,
+      tremors: { pending: this.tremors.length, shed: this.tremorShed },
       landmarks: this.landmarks.counts,
     };
   }

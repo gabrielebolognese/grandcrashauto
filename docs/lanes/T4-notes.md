@@ -307,6 +307,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     strip) → `applyCut` on rebuild (static boxes + capsules, D03 only for the stump). bands.ts draws a cut titan as a
     stump segment + the lying top (`cutY`, `top`). Base fell sonic boom: crown tip (max crown blob top) × ω > 340.
     Command `titans cut [target] [low|mid|high|0.xx|N%] [dir]`, event `titans.cut`.
+  - **Tremors** (ASK-T3-mxpzxcjx, config `titans.tremor`): `TitansSystem.tremor(posLOCAL, reach, k, what, except)`
+    listens to W04 `giantImpact`, other titans' `titans.impact` and F04 `meteorImpact` (big+, not fragments). Every
+    BUILT standing titan within reach (trunk-surface distance) gets a ground wave d / 1.6 km/s later (≤ 8 pending,
+    one per titan, the stronger wins): crown leaf burst on the blow's side, groan, `NearTitan.shed(n, ux, uz, kick,
+    weak)` kicks up to 9 buildings (edge-most + facing the blow) off the decks through the normal `detachBld` free
+    fall, and snaps limbs whose D01 hp < 45 % limbHp. Shed building indices persist in `wrecked.shed` (hidden on a
+    rebuild, cleared by restore). Camera shake if you're on / under the city, toast. Command `titans tremor [city|
+    nearest|<key>] [m] [meteor]` (huge F01 blast or a giant meteor with breakup off, on the camera's side).
+    Far/mid-band titans don't react (no per-building data there).
   - The one B16-b smoke run (`--params lmtest --scenario idle --seconds 300`): no page / console errors; forest
     terrain with the landmark shaping generated in the workers; found Braanor's Fall 368 m from the teleport, built,
     broke it; the Root Gate built + broke (director wide shot of the dust wall). The arena steps did not fit in the
@@ -363,7 +372,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - B17 / B19 / B26 defs carry W04's giant rules since W04-b (`giants: [GIANT_RULES.ribGiant | monolith | neonTitan]`,
   src/terrain/giants/models.ts): when building those biomes, keep them, replace them with own rules, or set
-  `giants: []` (the B16 pattern) if the biome draws its own giants. E01 calderas / E05 slide mounds / E09 moonfall:
+  `giants: []` (the B16 pattern) if the biome draws its own giants. W04 does fell / dominoes / shatter / D01 /
+  colliders for rule giants; `registerGiantModel(key, model)` adds a model; `giantCandidates(biomeKey, minX, minZ,
+  maxX, maxZ, seed, out)` (src/terrain/giants/gen.ts, terrain-free) is the height()-safe query for ground shaping
+  around rule giants (B16 uses its own `titanGround` instead). W04 × B16 dominoes both ways live in T3's
+  src/features/giants/titans.ts (never add a W04 rule to B16). E01 calderas / E05 slide mounds / E09 moonfall:
   cut W06 modifiers (see the gotcha).
 - B16: the whole-tree fell stays ours (scars must be planned before the landing; D03 lands blocks with jitter). The
   cuts are D03's. Unverified in a browser (user rule: no smoke): the band seams / heartwood caps, the stump drop
