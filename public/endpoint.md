@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 209 · 2026-12-16
+Endpoint version: 210 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3104,6 +3104,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v210 · 2026-12-16:** no gameplay change. GAME_OVERVIEW.md describes the whole game: stack, controls, cameras and recording, automation, performance, how to add objects, quirks, the top 10 and 80+ scenarios.
 
 - **v209 · 2026-12-16:** Jets fire heat-seekers that growl, lock with a steady tone and curl after the target, then hunt the hottest thing in view when they lose it. Press H (pad D-pad right, phone FLARES) for flares that decoy missiles; hold H 1 s for ANGEL WINGS, 24 flares in two burning arcs (try 'jetweapons incoming 2' then 'flares').
 

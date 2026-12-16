@@ -11,7 +11,9 @@ write the decision down in your lane notes, and keep going.
    HUD slots, god-menu registries), the master control map, perf budgets. It overrides parts 1–3 where they conflict
    (no coast, no world limit).
 3. `docs/lanes/<Tn>-notes.md`: what earlier sessions of your terminal learned (gotchas, where things are, follow-ups).
-4. `CLAUDE.md` (architecture, conventions, floating origin, perf rules). The ownership table in SPEC-PART4 replaces
+4. `CLAUDE.md` (architecture, conventions, floating origin, perf rules).
+   `GAME_OVERVIEW.md` is the player-facing description of the FINISHED game (every feature written as done): never treat
+   it as proof that something exists in the code. The code, your spec and the lane notes are the truth. The ownership table in SPEC-PART4 replaces
    the old one; the old "don't run git" rule is replaced by the git rules below.
 
 ## The work loop
