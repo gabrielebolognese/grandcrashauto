@@ -16,7 +16,10 @@ interface AudioInternals {
 export class SlowMoSound {
   private noise: AudioBuffer | null = null;
   private beatT = 0.35;
+  private dubT = -1;
   private depth = 0;
+  /** Called on every heartbeat (lub: dub = false, dub 0.24 s later: dub = true), with or without audio (pad rumble). */
+  onBeat: ((depth: number, dub: boolean) => void) | null = null;
 
   constructor(private readonly ctx: GameContext) {}
 
@@ -123,11 +126,15 @@ export class SlowMoSound {
     this.depth += (want - this.depth) * Math.min(1, rdt * 4);
     if (this.depth < 0.05) {
       this.beatT = 0.35;
+      this.dubT = -1;
       return;
     }
+    if (this.dubT >= 0 && (this.dubT -= rdt) < 0) this.onBeat?.(this.depth, true);
     this.beatT -= rdt;
     if (this.beatT > 0) return;
     this.beatT = 0.94;
+    this.dubT = 0.24;
+    this.onBeat?.(this.depth, false);
     const o = this.out();
     if (!o) return;
     const { ac, dest } = o;

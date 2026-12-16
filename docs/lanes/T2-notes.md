@@ -13,15 +13,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   dst×rgb + rgb×a), `Chip.ts` + `slowmo.css` (⏱ HUD chip + long-press speed sheet), `Sound.ts` (fallback whoosh /
   heartbeat / snap through the game's AudioContext + sfx bus). Endpoint fragment `public/endpoint/features/F08.md`,
   scenario `scripts/scenarios/f08.mjs` (acceptance 1, 2, 4 passed before the build-don't-test rule).
+- **F08-b pad + haptics** (landed with F08-b): pad SLOWMO tap = toggle on the release, hold `longPressMs` = the ⏱ sheet in
+  pad mode (`Chip.openSheet(true)`: modal via `game.blockInput('slowmo.sheet')`, d-pad ↑/↓ / ←/→ / left stick scrub the
+  speed live with auto-repeat, A keep, B `SlowMo.restore()` snapshot, SLOWMO again keeps, K closes + toggles; closes
+  itself on pad unplug / state change / replay). `CONFIG.features.slowmo.padDpadSpeed` (now true) gates it.
+  `slowmo.toggle` is `ui: true` (K works while input is blocked: missile views, god menu, Codex, the sheet). Haptics
+  (`haptics` + Vibration setting): phone buzz via the `vibrate` event, pad dual-rumble (sag in / hard-stop freeze /
+  snap out) + lub-dub heartbeat from `SlowMoSound.onBeat`, only when bullet time was switched from the pad. Raw pad
+  helpers in `slowmo/pad.ts`.
 - Camera (mine): `CameraRig` listens to `slowmo` (lens −5° crawl / −8° freeze, kick + thump on exit, FOV offset in
   `writeCamera`). `OrbitCam`: an explicit orbit turntables whenever `engine.timeScale < 0.35`.
 
 ## Gotchas
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
-- Until U01: Input's legacy pad edges still put engines / interact on the d-pad, so d-pad speed control is behind
-  `CONFIG.features.slowmo.padDpadSpeed` (false). The ?agent build still binds K to its freeze: SlowMo detects it
-  (`agentOwnsK`, sniffs the agent's onKey source for KeyK) and leaves keyboard K to the agent there; self-heals when
-  U01 moves the freeze to F4. MissileSystem's K (NUKE CAM) also still fires until U01.
+- U01's pad map puts SPECIAL3 (lights / gear / forms) on d-pad ↑ and WHEEL on d-pad ↓ in most modes: raw d-pad
+  speed stepping outside a modal would double-fire, hence the modal pad sheet (decision F08-b).
+- Until U01: View is a legacy pad `reset` edge, so pad SLOWMO (View+←) also resets the car; Z00 chord bindings claim
+  their base button (SLOWMO claims raw d-pad ←: legacy car lights / plane engine 1 on the pad are dead). The ?agent
+  build still binds K to its freeze: SlowMo detects it (`agentOwnsK`, sniffs the agent's onKey source for KeyK) and
+  leaves keyboard K to the agent; self-heals when U01 moves the freeze to F4. MissileSystem's K (NUKE CAM, a window
+  capture listener) still fires next to bullet time until U01.
+- Game.handleTriggers does NOT check `input.enabled`: core / legacy triggers (interact, reset, engines…) still fire
+  while `blockInput` is on (pre-U01 pad edges for sure). G01's pad navigation needs U01 to respect blockInput for
+  every pad edge: check after U01 lands, ask T1 if not.
 - Event payloads of other lanes (`blast`, `meteorImpact`, `bigMoment`, `detonate`) are read duck-typed and never
   declared here, so the owners' module augmentations can't clash.
 - Headless smoke on this Windows box: an idle/locked session lets Chrome mark the page hidden (occlusion): screenshots
@@ -35,7 +49,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - The grade is a WebGL quad (it shows in filmed frames). Desaturation is left to F01's post pass (TODO(F01)).
 
 ## Follow-ups
-- F08-b (queued): after U01, default `padDpadSpeed` to true and check K in ?agent.
+- After U01 lands (any T2 session, 2 min): confirm Agent.onKey has no KeyK (→ K toggles bullet time in ?agent) and
+  MissileSystem.onKey has no KeyK (NUKE CAM via the C cycle); then K during NUKE CAM = bullet time (`ui: true`).
 - F12 (mine): pause the recorder ring while the effective time scale is 0 (spec F08 "Freeze").
 - X04 slow-mo detonation: X in bullet time with charges placed should detonate them all instead of the vehicle (X04 +
   Game's X routing); the freeze-frame side is done.

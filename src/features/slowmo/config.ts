@@ -49,13 +49,20 @@ export const SLOWMO = defineFeatureConfig('slowmo', {
   cameraFov: -5,
   cameraFreezeFov: -8,
   cameraExitKick: 6,
-  /** Pad d-pad ↑/↓ and the speed sheet step through these speeds (0 = freeze). */
+  /** The speed sheet (and the pad's d-pad ↑/↓ in it) steps through these speeds (0 = freeze). */
   presets: [0, 0.05, 0.1, 0.25, 0.5],
-  /** Pad d-pad ↑/↓ changes the speed while bullet time runs. TODO(U01): off until U01 takes the engines / interact
-   * off the d-pad (Input's legacy pad edges), then default true. */
-  padDpadSpeed: false,
-  /** Long-press on the ⏱ chip opens the speed sheet. */
+  /**
+   * Pad speed control (F08-b). Tap SLOWMO = on/off; hold it `longPressMs` = the pad speed sheet: d-pad ↑/↓ (or the left
+   * stick) step the speed live, A keeps it, B cancels. The sheet is modal (gameplay input is blocked while it is open),
+   * so the d-pad's U01 meanings (SPECIAL3 lights / gear / forms, WHEEL weapons) never fire at the same time.
+   * false = SLOWMO toggles on the press and the sheet is touch / mouse only.
+   */
+  padDpadSpeed: true,
+  /** Long-press on the ⏱ chip (and hold on pad SLOWMO) opens the speed sheet. */
   longPressMs: 450,
+  /** Haptics (the Vibration setting still rules): a phone buzz when time sinks / freezes / snaps back; on a pad, a rumble
+   * for each of those plus a faint lub-dub heartbeat while time crawls (only when bullet time was switched from the pad). */
+  haptics: true,
 });
 
 export type SlowMoConfig = typeof SLOWMO;

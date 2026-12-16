@@ -26,7 +26,7 @@ registerCodex({
   feature: NAME,
   controls: {
     pc: 'K bullet time (10 %) · Shift+K freeze ⇄ crawl · Alt + mouse wheel sets the speed 0–50 % while it runs · drag to swing the camera round the moment',
-    pad: 'SLOWMO (hold View + D-pad ←) toggles · with LT held it freezes',
+    pad: 'SLOWMO (View + D-pad ←): tap = on/off · with LT held = freeze ⇄ crawl · hold ½ s = speed sheet (D-pad ↑/↓ or the stick scrub the speed live, A keep, B cancel) · rumble + heartbeat in your hands',
     phone: '⏱ chip in the top bar: tap = on/off, long-press = speed sheet (freeze, 5 %, 10 %, 25 %, 50 %, auto slow-mo)',
   },
   actions: ['slowmo.toggle'],

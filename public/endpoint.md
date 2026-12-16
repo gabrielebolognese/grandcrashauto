@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 35 · 2026-12-16
+Endpoint version: 36 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -626,9 +626,12 @@ plane exploding, a plane crashing into the ground, water or a building, nukes, a
 blasts, meteor impacts and hero finishers. If your own car or plane blows up during bullet time, the first flash
 freezes for a third of a second.
 
-Controls: K on/off · Shift+K freeze ⇄ crawl · Alt + mouse wheel sets the speed (0–50 %) while it runs. Phone: the ⏱
-chip at the top (tap = on/off, hold = speed sheet: freeze, 5, 10, 25, 50 %, auto slow-mo on/off). Gamepad: hold
-View + D-pad ← (SLOWMO); with LT held it freezes.
+Controls: K on/off · Shift+K freeze ⇄ crawl · Alt + mouse wheel sets the speed (0–50 %) while it runs. K also works
+while input is blocked (menus, missile views). Phone: the ⏱ chip at the top (tap = on/off, hold = speed sheet: freeze,
+5, 10, 25, 50 %, auto slow-mo on/off; a short buzz when time sinks or snaps back). Gamepad: SLOWMO (View + D-pad ←):
+tap = on/off, with LT held = freeze ⇄ crawl, hold half a second = the speed sheet (D-pad ↑/↓ or the left stick scrub
+the speed live, A keeps it, B goes back to what ran before; gameplay buttons are paused while it is open). The pad
+rumbles as time sinks, freezes or snaps back, with a faint heartbeat while it crawls.
 
 | Command | Effect |
 |---|---|
@@ -781,6 +784,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v36 · 2026-12-16:** Gamepad: tap SLOWMO (View + D-pad ←) for bullet time, hold it half a second for a speed sheet where the D-pad or stick scrubs the speed live (A keeps, B cancels); the pad rumbles as time sinks, freezes or snaps back, with a heartbeat while it crawls, and phones buzz. K now also works in menus and missile views.
 
 - **v35 · 2026-12-16:** Lane notes for dense traffic (R04); no gameplay change.
 

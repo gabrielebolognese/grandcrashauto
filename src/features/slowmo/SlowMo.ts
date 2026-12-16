@@ -7,6 +7,7 @@ import { Chip } from './Chip';
 import { SLOWMO, type SlowMoConfig } from './config';
 import { Ghosts } from './Ghosts';
 import { Grade } from './Grade';
+import { firstPad, padValue, rumble } from './pad';
 import { SlowMoSound } from './Sound';
 
 declare module '../../core/events' {
@@ -38,13 +39,6 @@ const easeInQuad = (t: number) => t * t;
 const easeInOutSine = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * t);
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const pct = (s: number) => `${Math.round(s * 100)} %`;
-
-/** Raw value of a standard-mapping pad button on the first connected pad (0 when none). */
-const padValue = (i: number): number => {
-  const pads = navigator.getGamepads?.() ?? [];
-  for (const g of pads) if (g && g.connected) return g.buttons[i]?.value ?? 0;
-  return 0;
-};
 
 /** Public API (ctx.features.slowmo): F03 director, G09 sliders, G15 photo mode, X04 detonation, the hero… */
 export interface SlowMoApi {
@@ -113,13 +107,14 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
   private lastOwnStop = -1e9;
   /** The 'slowmo' hold is set (so it is released exactly once). */
   private holding = false;
-  private padPolling = false;
-  private padUp = false;
-  private padDown = false;
+  /** A pad SLOWMO press waits for its release (tap = toggle) or the long-press (pad speed sheet). */
+  private padHold = false;
+  /** Bullet time was last switched from the pad: rumble goes with it. */
+  private padUser = false;
 
   private clock = 0;
   private settings: FeatureSave<SlowMoSettings>;
-  /** TODO(U01): while the ?agent build still binds K to its freeze, K from the keyboard is left to the agent there. */
+  /** While the ?agent build still binds K to its own freeze (until U01 moves it to F4), keyboard K is left to the agent there. */
   private agentOwnsK = false;
   private ghosts: Ghosts;
   private grade: Grade;
@@ -130,13 +125,15 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
   private altUsed = false;
 
   constructor(private readonly ctx: GameContext) {
-    // K; Shift+K (keyboard) or LT held (pad) at the press = the freeze chord, read in update()
-    ctx.input.registerAction(ACTION, { label: 'Slow-mo (Shift+K freeze)', keys: ['KeyK'], pad: ['SLOWMO'], touch: 'chip', modes: 'all' });
+    // K; Shift+K (keyboard) or LT held (pad) at the press = the freeze chord, read in update(). `ui`: it also works
+    // while gameplay input is blocked (missile / NUKE CAM views, god menu, Codex, the pad speed sheet itself).
+    ctx.input.registerAction(ACTION, { label: 'Slow-mo (Shift+K freeze)', keys: ['KeyK'], pad: ['SLOWMO'], touch: 'chip', modes: 'all', ui: true });
     this.settings = ctx.save.feature<SlowMoSettings>('slowmo', { auto: true, scale: SLOWMO.scale });
     this.target = clamp(Number(this.settings.data.scale) || this.cfg.scale, 0.01, this.cfg.maxScale);
     this.ghosts = new Ghosts(ctx, this.cfg);
     this.grade = new Grade(ctx, this.cfg);
     this.sound = new SlowMoSound(ctx);
+    this.sound.onBeat = (depth, dub) => this.beatRumble(depth, dub);
     this.chip = new Chip(ctx, this);
   }
 
@@ -148,7 +145,8 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
     this.chip.init();
     this.bindEvents();
     this.bindWheel();
-    // TODO(U01): the agent's own K handler (freeze) still exists until U01 moves it to F4: detect it, don't fight it
+    // The agent's own K handler (freeze) exists until U01 moves it to F4: detect it, don't fight it. Self-heals: once the
+    // agent's onKey no longer mentions KeyK, K toggles bullet time in ?agent too (F08-b).
     const onKey = (ctx.agent as unknown as { onKey?: unknown } | undefined)?.onKey;
     this.agentOwnsK = typeof onKey === 'function' && /KeyK/.test(String(onKey));
   }
@@ -249,14 +247,23 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
     } else if (turnOn) this.start(v);
   }
 
-  /** Next faster (+1) / slower (-1) preset speed (pad d-pad); below the slowest it freezes. */
-  stepPreset(dir: 1 | -1): void {
+  /** Next faster (+1) / slower (-1) preset speed (the pad sheet's d-pad); below the slowest it freezes. */
+  stepPreset(dir: 1 | -1, toast = true): void {
     const list = [...this.cfg.presets].sort((a, b) => a - b);
     const cur = this.frozen ? 0 : this.target;
     let next = dir > 0 ? list.find((s) => s > cur + 1e-4) : [...list].reverse().find((s) => s < cur - 1e-4);
     if (next === undefined) next = dir > 0 ? list[list.length - 1] : list[0];
     this.setSpeed(next, true);
-    this.ctx.events.emit('toast', { text: next <= 0 ? '🧊 Frozen' : `⏱ ${pct(next)}`, ms: 600 });
+    if (toast) this.ctx.events.emit('toast', { text: next <= 0 ? '🧊 Frozen' : `⏱ ${pct(next)}`, ms: 600 });
+  }
+
+  /** Back to a snapshot of the bullet-time state (B on the pad speed sheet). */
+  restore(r: { on: boolean; frozen: boolean; target: number }): void {
+    const s = clamp(r.target, 0.01, this.cfg.maxScale);
+    this.setSavedScale(s);
+    this.target = s;
+    if (!r.on) this.stop();
+    else this.start(r.frozen ? 0 : s);
   }
 
   setAuto(on: boolean): void {
@@ -277,17 +284,35 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
     this.clock += rdt;
     const playing = ctx.game.state === 'driving';
 
-    // K / Shift+K, pad SLOWMO (+ LT held = freeze); the ⏱ chip calls toggle() itself
-    if (ctx.input.pressed(ACTION)) {
-      const input = ctx.input;
+    // K toggles on the press (snappy); Shift+K = freeze ⇄ crawl. Pad SLOWMO: LT held at the press = freeze ⇄ crawl,
+    // else tap = on/off (decided on the release) and hold = the pad speed sheet. The ⏱ chip calls toggle() itself.
+    const input = ctx.input;
+    if (input.pressed(ACTION)) {
       const fromK = input.isKeyDown('KeyK');
+      this.padHold = false;
       if (playing && !ctx.replay.active && !(fromK && ctx.agent && this.agentOwnsK)) {
         const chord = input.isKeyDown('ShiftLeft') || input.isKeyDown('ShiftRight') || (!fromK && padValue(6) > 0.5);
-        if (chord) this.toggleFreeze();
-        else this.toggle();
+        this.padUser = !fromK && firstPad() !== null;
+        const sheetOpen = this.chip.padSheetOpen;
+        if (sheetOpen) this.chip.closeSheet();
+        if (sheetOpen && !fromK) {
+          // SLOWMO again while the pad sheet is open = keep that speed (K closes it and toggles as usual)
+        } else if (chord) this.toggleFreeze();
+        else if (fromK || !this.padUser || !this.cfg.padDpadSpeed) this.toggle();
+        else this.padHold = true;
       }
     }
-    this.pollPad(playing);
+    if (this.padHold) {
+      if (!playing || ctx.replay.active) this.padHold = false;
+      else if (!input.held(ACTION)) {
+        this.padHold = false;
+        this.toggle();
+      } else if (input.heldFor(ACTION) * 1000 >= this.cfg.longPressMs) {
+        this.padHold = false;
+        this.chip.openSheet(true);
+      }
+    }
+    input.released(ACTION); // release edges are read through held() above: never leave one queued
 
     // `bullettime freeze N`: real-time countdown, then back to what was running before
     if (this.freezeLeft >= 0) {
@@ -331,21 +356,24 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
   }
 
   // ─────────────────────────────── internals ───────────────────────────────
-  /** Pad d-pad ↑/↓ while bullet time runs: step through the preset speeds (only once the logical pad map exists). */
-  private pollPad(playing: boolean): void {
-    if (!this.cfg.padDpadSpeed || !this.on || !playing || this.ctx.replay.active) {
-      this.padPolling = false;
-      return;
-    }
-    const up = padValue(12) > 0.5;
-    const down = padValue(13) > 0.5;
-    if (this.padPolling) {
-      if (up && !this.padUp) this.stepPreset(1);
-      else if (down && !this.padDown) this.stepPreset(-1);
-    }
-    this.padPolling = true; // the first poll only records what is already held
-    this.padUp = up;
-    this.padDown = down;
+  private hapticsOn(): boolean {
+    return !!this.cfg.haptics && this.ctx.settings.values.vibration !== false;
+  }
+
+  /** Time sinks / freezes / snaps back: a phone buzz (UI's `vibrate`) and, when driven from the pad, a rumble. */
+  private haptic(kind: 'in' | 'freeze' | 'out'): void {
+    if (!this.hapticsOn()) return;
+    if (this.ctx.input.lastDevice === 'touch') this.ctx.events.emit('vibrate', { pattern: kind === 'in' ? [16, 60, 30] : kind === 'freeze' ? 55 : 14 });
+    if (!this.padUser) return;
+    if (kind === 'in') rumble(300, 0.7, 0.08); // a deep, slow sag
+    else if (kind === 'freeze') rumble(130, 1, 0.55); // a hard stop
+    else rumble(90, 0.12, 0.75); // a crisp snap
+  }
+
+  /** The heartbeat (Sound) in your hands while bullet time crawls: lub (stronger), dub. Pad only. */
+  private beatRumble(depth: number, dub: boolean): void {
+    if (!this.padUser || !this.on || !this.hapticsOn() || this.ctx.game.state !== 'driving') return;
+    rumble(dub ? 55 : 75, (dub ? 0.2 : 0.32) * depth, 0);
   }
 
   /** Your own car / plane exploding while bullet time crawls: the first flash hangs (impact frame). */
@@ -382,6 +410,7 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
     this.ctx.events.emit('slowmo', { on, scale, freeze: on && this.frozen, auto: false });
     if (on) this.sound.enter(this.frozen);
     else this.sound.exit();
+    this.haptic(!on ? 'out' : this.frozen ? 'freeze' : 'in');
     this.grade.pulse(on);
     this.chip.flash();
     const touch = this.ctx.input.lastDevice === 'touch';
@@ -391,6 +420,8 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
 
   /** Everything back to normal at once (menus, garage, dispose). */
   private release(): void {
+    this.chip.closeSheet();
+    this.padHold = false;
     this.on = false;
     this.frozen = false;
     this.current = 1;
@@ -499,6 +530,7 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
     on('planeSpawned', () => this.endAuto(true));
     on('stateChanged', (e) => {
       const to = (e as { to?: string }).to;
+      if (to !== 'driving') this.chip.closeSheet(); // never leave gameplay input blocked behind the pad sheet
       if (to === 'menu' || to === 'garage' || to === 'title') this.release();
     });
     on('originShift', (e) => {
