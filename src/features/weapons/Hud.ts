@@ -87,7 +87,7 @@ export class WeaponHud {
     this.uiRoot = document.getElementById('ui-root');
     (this.uiRoot ?? document.body).append(root);
     // desktop: the chip itself cycles on click (phone: the WEAPON slot button, see Weapons)
-    this.chip.addEventListener('click', () => this.w.select('next'));
+    this.chip.addEventListener('click', () => this.w.cycle(1));
   }
 
   update(realDt: number, armed: boolean): void {

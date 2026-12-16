@@ -223,7 +223,7 @@ export class Weapons implements IWeapons {
     this.btnWpn = ui.addButton({
       id: 'weapon.weapon', slot: 'weapon', label: 'Weapon', icon: '🔫', modes: 'all', touchOnly: true, longPressMs: WCFG.longPressMs,
       visible: () => this.armed,
-      onPress: () => this.select('next'),
+      onPress: () => this.cycle(1),
       onLongPress: () => this.wheel?.openTouch(this.btnWpn?.el ?? null),
     });
   }
@@ -279,6 +279,37 @@ export class Weapons implements IWeapons {
   /** ALT held right now (keys / mouse, the phone button, the agent's `trigger alt`). X02's bunker-buster mark reads it. */
   altHeld(): boolean {
     return this.wantAlt();
+  }
+
+  /** FIRE held right now (keys / mouse, the phone button, the agent). X05's designator drags its strike line while held. */
+  fireHeld(): boolean {
+    return this.wantFire();
+  }
+
+  /** X05: [ ] / the WEAPON chip tap / the pad WHEEL tap: the current weapon's own cycle (the designator's strike
+   * types), else the next / previous weapon. */
+  cycle(d: 1 | -1): void {
+    const def = this.current;
+    if (def?.onCycle) {
+      try {
+        if (def.onCycle(d)) return;
+      } catch (err) {
+        reportError(`[weapons] onCycle ${def.id} threw`, err);
+      }
+    }
+    this.select(d > 0 ? 'next' : 'prev');
+  }
+
+  private renderHooks: ((t: Tracers, now: number) => void)[] = [];
+
+  /** X05: draw extra glows / beams into the tracer draw call every frame (designator laser, strike previews, the
+   * Sky Lance head): LOCAL coordinates, 0 extra draw calls. Returns the unsubscribe. */
+  addRenderHook(fn: (t: Tracers, now: number) => void): () => void {
+    this.renderHooks.push(fn);
+    return () => {
+      const i = this.renderHooks.indexOf(fn);
+      if (i >= 0) this.renderHooks.splice(i, 1);
+    };
   }
 
   // ───────────────────────────── contract ─────────────────────────────
@@ -407,10 +438,15 @@ export class Weapons implements IWeapons {
 
   clear(): void {
     const P = this.pool;
+    let kept = 0;
     if (P) {
-      for (let i = 0; i < P.hi; i++) if (P.alive[i]) this.kill(i);
+      // X05: airstrike munitions in the air (cruise missiles, shells, bombs) keep coming through a reset
+      for (let i = 0; i < P.hi; i++) if (P.alive[i]) {
+        if (weaponAt(P.def[i])?.projectile.persist) kept++;
+        else this.kill(i);
+      }
     }
-    this.trails?.clear();
+    if (!kept) this.trails?.clear();
     this.stickyQueue.length = 0;
     this.pendingShots = 0;
     this.throwT = -1;
@@ -1899,11 +1935,11 @@ export class Weapons implements IWeapons {
       const wheelOpen = !!this.wheel?.open;
       if (this.input.pressed('weapon.next')) {
         if (wheelOpen) this.wheel!.flip(1);
-        else this.select('next');
+        else this.cycle(1);
       }
       if (this.input.pressed('weapon.prev')) {
         if (wheelOpen) this.wheel!.flip(-1);
-        else this.select('prev');
+        else this.cycle(-1);
       }
       this.syncButtons();
       this.syncCounter();
@@ -2160,6 +2196,15 @@ export class Weapons implements IWeapons {
       T.beam(b.ex, b.ey, b.ez, _d.x, _d.y, _d.z, len, 0.75 * fl, _col.r * 1.3, _col.g * 1.3, _col.b * 1.3);
       T.sprite(_p.x, _p.y, _p.z, 0.9 * fl, _col.r * 2, _col.g * 2, _col.b * 2, now * 7);
       if (b.hit) T.sprite(b.ex, b.ey, b.ez, 2.6 * fl, 2.4, 1.9, 1.3, now * 11);
+    }
+    // X05: other features' glows in the same draw call (designator laser, strike line previews, the Sky Lance head)
+    const hooks = this.renderHooks;
+    for (let k = 0; k < hooks.length; k++) {
+      try {
+        hooks[k](T, now);
+      } catch (err) {
+        reportError('[weapons] render hook threw', err);
+      }
     }
     T.end();
     M.end();

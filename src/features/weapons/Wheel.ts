@@ -187,7 +187,7 @@ export class WeaponWheel {
       if (this.padT > 0.25 && !this.open) this.openAt(window.innerWidth / 2, window.innerHeight / 2, 'pad');
     } else if (this.padWas) {
       if (this.open && this.source === 'pad') this.close(true);
-      else if (this.padT <= 0.25) this.w.select('next');
+      else if (this.padT <= 0.25) this.w.cycle(1); // X05: the designator's strike types
       this.padT = 0;
     }
     this.padWas = down;

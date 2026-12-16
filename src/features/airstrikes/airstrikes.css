@@ -36,3 +36,137 @@
   18% { transform: translate(-50%, -50%) scale(1); }
   100% { transform: translate(-50%, -50%) scale(1.04); }
 }
+
+/* the Sky Lance's light reaching the camera */
+.as-white {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 41;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 45%, #fff 0%, #fffdf4 45%, rgba(255, 246, 225, 0.85) 100%);
+}
+.as-white.on {
+  animation: as-white-flash 1.1s ease-out forwards;
+}
+@keyframes as-white-flash {
+  0% { opacity: var(--as-white, 1); }
+  12% { opacity: calc(var(--as-white, 1) * 0.9); }
+  100% { opacity: 0; }
+}
+
+/* STRIKE CAM tag (top centre) */
+.as-cam {
+  position: fixed;
+  left: 50%;
+  top: max(10px, env(safe-area-inset-top));
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 36;
+  opacity: 0;
+  transition: opacity 0.25s;
+  padding: 4px 12px 4px 10px;
+  border-radius: 999px;
+  background: rgba(20, 16, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #fff4e0;
+  font: 800 12px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+.as-cam.on {
+  opacity: 1;
+}
+.as-cam i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: #ff3b30;
+  box-shadow: 0 0 8px #ff3b30;
+  animation: as-rec 1s steps(2) infinite;
+}
+.as-cam.danger {
+  background: rgba(120, 0, 0, 0.8);
+  border-color: rgba(255, 120, 110, 0.8);
+}
+@keyframes as-rec {
+  50% { opacity: 0.2; }
+}
+
+/* the cruise missile's seeker feed: corner brackets, a reticle, telemetry, SIGNAL LOST static at impact */
+.as-seeker {
+  position: fixed;
+  inset: 6vh 6vw;
+  pointer-events: none;
+  z-index: 35;
+  opacity: 0;
+  transition: opacity 0.2s;
+  color: rgba(235, 255, 235, 0.92);
+  font: 700 clamp(10px, 1.5vw, 14px) / 1.2 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+}
+.as-seeker.on {
+  opacity: 1;
+}
+.as-seeker b {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border: 2px solid rgba(235, 255, 235, 0.85);
+}
+.as-seeker .tl { left: 0; top: 0; border-right: 0; border-bottom: 0; }
+.as-seeker .tr { right: 0; top: 0; border-left: 0; border-bottom: 0; }
+.as-seeker .bl { left: 0; bottom: 0; border-right: 0; border-top: 0; }
+.as-seeker .br { right: 0; bottom: 0; border-left: 0; border-top: 0; }
+.as-seeker .ret {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border: 2px solid rgba(235, 255, 235, 0.8);
+  border-radius: 50%;
+}
+.as-seeker .ret::before,
+.as-seeker .ret::after {
+  content: '';
+  position: absolute;
+  background: rgba(235, 255, 235, 0.85);
+}
+.as-seeker .ret::before { left: 50%; top: -16px; bottom: -16px; width: 2px; margin-left: -1px; }
+.as-seeker .ret::after { top: 50%; left: -16px; right: -16px; height: 2px; margin-top: -1px; }
+.as-seeker .txt {
+  position: absolute;
+  left: 44px;
+  bottom: 8px;
+  right: 44px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.as-seeker .lost {
+  position: absolute;
+  inset: -6vh -6vw;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(16px, 3vw, 30px);
+  letter-spacing: 0.3em;
+  color: #fff;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.16) 0 2px, rgba(0, 0, 0, 0.32) 2px 4px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0 3px, rgba(0, 0, 0, 0.18) 3px 7px),
+    rgba(40, 44, 40, 0.86);
+  animation: as-static 0.09s steps(3) infinite;
+}
+.as-seeker.lost .lost {
+  display: flex;
+}
+@keyframes as-static {
+  0% { background-position: 0 0, 0 0; }
+  50% { background-position: 0 3px, 5px 0; }
+  100% { background-position: 0 1px, 2px 0; }
+}

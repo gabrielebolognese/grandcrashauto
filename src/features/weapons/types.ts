@@ -84,6 +84,8 @@ export interface WeaponDef {
     /** X04: a `sticky` projectile touched something: return true = handled (X04's charge registry takes it over and
      * the projectile goes), false = X01 glues it itself. */
     onStick?: (s: StickInfo) => boolean;
+    /** X05: survives `clear()` (Reset / Become): airstrike munitions already in the air keep coming. */
+    persist?: boolean;
   };
   hit: {
     kind: DamageKind;
@@ -121,6 +123,10 @@ export interface WeaponDef {
   custom?: (w: WeaponFireContext) => void;
   /** X04: an ALT press on an alt 'detonate' weapon calls this instead of X01's own sticky detonation. */
   onAlt?: () => void;
+  /** X05 designator: while this weapon is out, [ ] (weapon.next / prev), the phone WEAPON chip tap, the desktop chip
+   * click and the pad WHEEL tap call this instead of switching weapons (true = handled). The mouse wheel and the
+   * weapon wheel (hold Z / WHEEL / long-press) still switch weapons. */
+  onCycle?: (dir: 1 | -1) => boolean;
   /** X04: a live counter shown instead of the magazine on the chip / the phone WEAPON button ('7/10' charges out).
    * Return the SAME string while nothing changed (it is read every frame). */
   counter?: () => string | null;

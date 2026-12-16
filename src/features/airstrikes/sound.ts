@@ -153,7 +153,232 @@ export class StrikeSound {
     }
   }
 
+  /** A noise burst through a filter: the building block of cracks, rumbles and whooshes. */
+  private noiseHit(g: GainNode, t: number, dur: number, type: BiquadFilterType, f0: number, f1: number, peak: number, attack = 0.005): void {
+    const ac = this.ac!;
+    const src = ac.createBufferSource();
+    src.buffer = this.noise;
+    const f = ac.createBiquadFilter();
+    f.type = type;
+    f.Q.value = 0.9;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const ng = ac.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(peak, t + attack);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f);
+    f.connect(ng);
+    ng.connect(g);
+    // longer than the noise buffer: it loops
+    src.loop = dur > 1.1;
+    src.start(t, Math.random() * 0.2);
+    src.stop(t + dur + 0.05);
+  }
+
+  /** The designator: a short two-tone beep (confirm) or a click (strike type). */
+  beep(confirm: boolean): void {
+    if (!this.ready()) return;
+    const ac = this.ac!;
+    const t = ac.currentTime + 0.01;
+    const g = this.voice(0.22, 0, 0.4);
+    if (!g) return;
+    const n = confirm ? 2 : 1;
+    for (let k = 0; k < n; k++) {
+      const o = ac.createOscillator();
+      o.type = 'square';
+      o.frequency.value = confirm ? (k ? 1760 : 1320) : 2200;
+      const og = ac.createGain();
+      const t0 = t + k * 0.11;
+      og.gain.setValueAtTime(0.0001, t0);
+      og.gain.exponentialRampToValueAtTime(0.35, t0 + 0.005);
+      og.gain.exponentialRampToValueAtTime(0.0001, t0 + (confirm ? 0.09 : 0.03));
+      o.connect(og);
+      og.connect(g);
+      o.start(t0);
+      o.stop(t0 + 0.12);
+    }
+  }
+
+  /** The Sky Lance: a falling scream for `dur` s, the sonic crack `crackS` before the end. `at` = the mark (LOCAL). */
+  lance(at: THREE.Vector3, dur: number, crackS: number): void {
+    if (!this.ready()) return;
+    const { gain, pan } = this.place(at, 600);
+    const ac = this.ac!;
+    const t = ac.currentTime + 0.01;
+    const end = t + Math.max(0.5, dur);
+    const g = this.voice(Math.max(0.25, gain), pan, dur + 0.6);
+    if (!g) return;
+    // the scream: two detuned saws falling from a whistle to a roar
+    for (let k = 0; k < 2; k++) {
+      const o = ac.createOscillator();
+      o.type = k ? 'sawtooth' : 'triangle';
+      o.frequency.setValueAtTime(3400 + k * 37, t);
+      o.frequency.exponentialRampToValueAtTime(220 + k * 9, end);
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(5200, t);
+      lp.frequency.exponentialRampToValueAtTime(900, end);
+      const og = ac.createGain();
+      og.gain.setValueAtTime(0.0001, t);
+      og.gain.exponentialRampToValueAtTime(k ? 0.12 : 0.22, end - 0.05);
+      og.gain.exponentialRampToValueAtTime(0.0001, end + 0.04);
+      o.connect(lp);
+      lp.connect(og);
+      og.connect(g);
+      o.start(t);
+      o.stop(end + 0.06);
+    }
+    // the air tearing underneath, rising to the end
+    this.noiseHit(g, t, dur, 'bandpass', 4000, 500, 0.32, dur * 0.85);
+    // the crack: a sharp N-wave just before it touches down
+    const tc = end - crackS;
+    this.noiseHit(g, tc, 0.18, 'highpass', 2600, 900, 1.2, 0.002);
+    const o = ac.createOscillator();
+    o.frequency.setValueAtTime(120, tc);
+    o.frequency.exponentialRampToValueAtTime(40, tc + 0.25);
+    const og = ac.createGain();
+    og.gain.setValueAtTime(0.0001, tc);
+    og.gain.exponentialRampToValueAtTime(0.9, tc + 0.004);
+    og.gain.exponentialRampToValueAtTime(0.0001, tc + 0.3);
+    o.connect(og);
+    og.connect(g);
+    o.start(tc);
+    o.stop(tc + 0.32);
+  }
+
+  /** The ground heaving: a deep groan under the dome (s). */
+  rumble(at: THREE.Vector3, dur: number): void {
+    if (!this.ready()) return;
+    const { gain, pan } = this.place(at, 500);
+    const ac = this.ac!;
+    const t = ac.currentTime + 0.01;
+    const g = this.voice(Math.max(0.2, gain), pan, dur + 0.4);
+    if (!g) return;
+    this.noiseHit(g, t, dur + 0.3, 'lowpass', 140, 60, 1.1, dur * 0.8);
+    const o = ac.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(34, t);
+    o.frequency.linearRampToValueAtTime(52, t + dur);
+    const lp = ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 160;
+    const og = ac.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.5, t + dur * 0.9);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.25);
+    o.connect(lp);
+    lp.connect(og);
+    og.connect(g);
+    o.start(t);
+    o.stop(t + dur + 0.3);
+  }
+
+  /** A jet / missile passing: a doppler whoosh peaking in `delay` s, `dist` m from the camera at the closest point. */
+  pass(delay: number, dist: number, heavy: boolean): void {
+    if (!this.ready()) return;
+    const gain = 220 / (220 + dist);
+    if (gain < 0.05) return;
+    const ac = this.ac!;
+    const peak = ac.currentTime + Math.max(0.05, delay);
+    const t = Math.max(ac.currentTime + 0.01, peak - 2.2);
+    const end = peak + 2.4;
+    const g = this.voice(gain * (heavy ? 0.9 : 0.6), (Math.random() - 0.5) * 0.8, end - ac.currentTime + 0.2);
+    if (!g) return;
+    const src = ac.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const f = ac.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 0.7;
+    f.frequency.setValueAtTime(heavy ? 700 : 1300, t);
+    f.frequency.exponentialRampToValueAtTime(heavy ? 1600 : 2600, peak);
+    f.frequency.exponentialRampToValueAtTime(heavy ? 260 : 520, end);
+    const ng = ac.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(heavy ? 1 : 0.8, peak);
+    ng.gain.exponentialRampToValueAtTime(0.0001, end);
+    src.connect(f);
+    f.connect(ng);
+    ng.connect(g);
+    src.start(t);
+    src.stop(end + 0.05);
+    if (heavy) {
+      const o = ac.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(95, t);
+      o.frequency.exponentialRampToValueAtTime(140, peak);
+      o.frequency.exponentialRampToValueAtTime(60, end);
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 400;
+      const og = ac.createGain();
+      og.gain.setValueAtTime(0.0001, t);
+      og.gain.exponentialRampToValueAtTime(0.35, peak);
+      og.gain.exponentialRampToValueAtTime(0.0001, end);
+      o.connect(lp);
+      lp.connect(og);
+      og.connect(g);
+      o.start(t);
+      o.stop(end + 0.05);
+    }
+  }
+
+  // ── the cruise missiles' turbojet: one continuous voice, its level follows the nearest missile ──
+  private eng: { g: GainNode; f: BiquadFilterNode; src: AudioBufferSourceNode; o: OscillatorNode } | null = null;
+
+  /** Per frame: `dist` = the nearest cruise missile to the camera (m), Infinity = none (the voice stops). */
+  engine(dist: number): void {
+    if (!Number.isFinite(dist) || dist > 1500) {
+      this.stopEngine();
+      return;
+    }
+    if (!this.ready()) return;
+    const ac = this.ac!;
+    if (!this.eng) {
+      const g = ac.createGain();
+      g.gain.value = 0;
+      g.connect(this.out!);
+      const src = ac.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const f = ac.createBiquadFilter();
+      f.type = 'bandpass';
+      f.Q.value = 1.2;
+      f.frequency.value = 1400;
+      src.connect(f);
+      f.connect(g);
+      const o = ac.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = 210;
+      const og = ac.createGain();
+      og.gain.value = 0.18;
+      o.connect(og);
+      og.connect(g);
+      src.start();
+      o.start();
+      this.eng = { g, f, src, o };
+    }
+    const k = 90 / (90 + dist);
+    this.eng.g.gain.setTargetAtTime(k * 0.9, ac.currentTime, 0.08);
+    this.eng.f.frequency.setTargetAtTime(900 + 1600 * k, ac.currentTime, 0.1);
+  }
+
+  private stopEngine(): void {
+    const e = this.eng;
+    if (!e) return;
+    this.eng = null;
+    try {
+      e.src.stop();
+      e.o.stop();
+      e.g.disconnect();
+    } catch {
+      /* gone */
+    }
+  }
+
   dispose(): void {
+    this.stopEngine();
     try {
       this.out?.disconnect();
     } catch {

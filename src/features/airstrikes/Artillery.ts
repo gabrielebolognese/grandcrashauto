@@ -6,7 +6,7 @@ import { lineLength, pointAlong, type MapPoint } from '../../ui/map/pick';
 import type { WeaponDef } from '../weapons/types';
 import { ACFG } from './config';
 import { StrikeSound } from './sound';
-import './airstrikes.css';
+import { DangerFlash, playerAt, surfaceAt } from './util';
 import { len2 } from '../../core/math';
 
 /**
@@ -24,7 +24,7 @@ const DEG = Math.PI / 180;
 export const SHELL: WeaponDef = {
   id: 'artilleryShell', name: 'Artillery shell', icon: '🎯', hosts: [], category: 'air',
   fire: { mode: 'semi', rate: 1, spreadRad: 0 }, alt: 'none', mag: 1, reloadS: 0,
-  projectile: { kind: 'ballistic', speed: 300, gravity: 1, drag: 0, life: 8, model: 'bomb', streak: 26 },
+  projectile: { kind: 'ballistic', speed: 300, gravity: 1, drag: 0, life: 8, model: 'bomb', streak: 26, persist: true },
   hit: { kind: 'explosion', radius: 12, impulse: 30000, fx: 'big', dp: 380 },
   color: 0xffc290, sound: 'none', blurb: 'A 155 mm round from a battery beyond the horizon (airstrikes).',
 };
@@ -60,7 +60,7 @@ export interface BarrageOpts {
   follow?: { kind: 'ship'; id: string; length: number } | null;
 }
 
-interface Barrage {
+export interface Barrage {
   id: number;
   name: string;
   shells: Shell[];
@@ -74,6 +74,10 @@ interface Barrage {
   n: number;
   key: string;
   done: boolean;
+  /** The ABSOLUTE line (clamped to maxLength). */
+  pts: MapPoint[];
+  /** The line passes within DANGER CLOSE of you (STRIKE CAM ends on your car). */
+  close?: boolean;
 }
 
 export interface ArtilleryInfo {
@@ -91,19 +95,21 @@ const _me = new THREE.Vector3();
 
 export class Artillery {
   private list: Barrage[] = [];
-  private clock = 0;
+  /** Game seconds (slowed with the world). */
+  clock = 0;
   private seq = 0;
-  private sound: StrikeSound;
-  private dangerEl: HTMLDivElement | null = null;
   private lastDanger = -1e9;
   private lastSlowMo = -1e9;
+  /** The barrage called last (STRIKE CAM films it), or null. */
+  last: Barrage | null = null;
+  /** The last barrage's impacts: metres along its line from the start (acceptance log: they walk in order). */
+  private along: number[] = [];
+  private logLine: MapPoint[] | null = null;
   private offs: (() => void)[] = [];
   /** Shells fired since boot (agent state). */
   fired = 0;
 
-  constructor(private ctx: GameContext) {
-    this.sound = new StrikeSound(ctx);
-  }
+  constructor(private ctx: GameContext, private sound: StrikeSound, private danger: DangerFlash) {}
 
   init(): void {
     const W = this.ctx.weapons;
@@ -116,9 +122,6 @@ export class Artillery {
     for (const o of this.offs) o();
     this.offs.length = 0;
     this.cancel();
-    this.sound.dispose();
-    this.dangerEl?.remove();
-    this.dangerEl = null;
   }
 
   get active(): number {
@@ -177,9 +180,12 @@ export class Artillery {
     const h = (pointAlong(pts, 0).heading + 50) * DEG;
     const b: Barrage = {
       id: ++this.seq, name: o.name || 'the line', shells, next: 0, bx: Math.sin(h), bz: -Math.cos(h), follow: o.follow ?? null,
-      lastT: shells[shells.length - 1].t, len, n, key: `airstrikes.arty.${this.seq}`, done: false,
+      lastT: shells[shells.length - 1].t, len, n, key: `airstrikes.arty.${this.seq}`, done: false, pts,
     };
     this.list.push(b);
+    this.last = b;
+    this.along.length = 0;
+    this.logLine = pts;
     this.sound.battery(n);
     this.fired += shells.length;
     // DANGER CLOSE: the line passes near you (the strike still comes)
@@ -190,6 +196,7 @@ export class Artillery {
     }
     const close = near < C.dangerClose;
     if (close) this.flashDanger();
+    b.close = close;
     const eta = (first - now).toFixed(0);
     this.ctx.events.emit('toast', { text: `🎯 "Shot, over." · ${n} rounds on ${b.name}${close ? ' · ⚠ DANGER CLOSE' : ''}`, ms: 2600 });
     this.mark(b, p0.ax, p0.az, n);
@@ -201,6 +208,7 @@ export class Artillery {
     const n = this.list.length;
     for (const b of this.list) this.ctx.features.map?.unmark(b.key);
     this.list.length = 0;
+    this.last = null;
     return n;
   }
 
@@ -233,6 +241,8 @@ export class Artillery {
       if (b.next >= b.shells.length && this.clock > b.lastT + 0.6) {
         this.ctx.features.map?.unmark(b.key);
         this.list.splice(k, 1);
+        b.done = true;
+        if (this.last === b) this.last = null;
         this.ctx.events.emit('toast', { text: `✅ "Rounds complete." · ${b.n} shells on ${b.name}`, ms: 1800 });
       }
     }
@@ -307,6 +317,13 @@ export class Artillery {
     }
     if (weapon !== SHELL.id) return;
     const C = ACFG.artillery;
+    const L = this.logLine;
+    if (L && L.length >= 2 && this.along.length < 64) {
+      const off = this.ctx.origin.offset;
+      const a = L[0], z = L[L.length - 1];
+      const dl = len2(z.ax - a.ax, z.az - a.az) || 1;
+      this.along.push(((pos.x + off.x - a.ax) * (z.ax - a.ax) + (pos.z + off.z - a.az) * (z.az - a.az)) / dl);
+    }
     if (this.playerAt(_me) && _me.distanceTo(pos) < C.dangerClose && this.clock - this.lastDanger > 1.2) this.flashDanger();
     const cam = this.ctx.engine.camera.position;
     if (cam.distanceTo(pos) < C.slowMoNear && this.clock - this.lastSlowMo > 10) {
@@ -317,61 +334,32 @@ export class Artillery {
 
   private flashDanger(): void {
     this.lastDanger = this.clock;
-    let el = this.dangerEl;
-    if (!el) {
-      el = document.createElement('div');
-      el.className = 'as-danger';
-      const t = document.createElement('div');
-      t.className = 'as-danger-text';
-      t.textContent = '⚠ DANGER CLOSE';
-      el.appendChild(t);
-      (document.getElementById('ui-root') ?? document.body).appendChild(el);
-      this.dangerEl = el;
-    }
-    el.classList.remove('on');
-    void el.offsetWidth; // restart the animation
-    el.classList.add('on');
-    this.ctx.events.emit('vibrate', { pattern: [60, 40, 60, 40, 120] });
+    this.danger.flash(0.8);
   }
 
   /** Ground or water height at LOCAL x, z. */
   private groundAt(x: number, z: number): number {
-    let h = 0;
-    try {
-      h = this.ctx.world.groundHeightAt(x, z);
-      if (!Number.isFinite(h)) h = 0;
-    } catch {
-      h = 0;
-    }
-    try {
-      const w = this.ctx.terrain?.waterAt?.(x, z);
-      if (w != null && w > h) h = w;
-    } catch {
-      /* terrain not ready */
-    }
-    return h;
+    return surfaceAt(this.ctx, x, z);
   }
 
   /** You (LOCAL), in any mode. */
   playerAt(out: THREE.Vector3): boolean {
-    const { ctx } = this;
-    try {
-      if (ctx.walker.active && ctx.walker.focus) out.copy(ctx.walker.focus);
-      else if (ctx.game.mode === 'car') {
-        if (!ctx.vehicle.active) return false;
-        out.copy(ctx.vehicle.state.position);
-      } else if (ctx.game.mode === 'plane') {
-        const o = ctx.planes.cameraTarget?.object;
-        if (!o) return false;
-        o.getWorldPosition(out);
-      } else {
-        const p = ctx.control.active?.focus;
-        if (!p) return false;
-        out.copy(p);
-      }
-      return Number.isFinite(out.x) && Number.isFinite(out.z);
-    } catch {
-      return false;
+    return playerAt(this.ctx, out);
+  }
+
+  /** The last barrage's impacts, metres along its line (in landing order). */
+  impacts(): readonly number[] {
+    return this.along;
+  }
+
+  /** STRIKE CAM: the next shell's ABSOLUTE aim (x, z in out.x / out.z, seconds to it in out.y) of barrage b; false = done. */
+  nextShell(b: Barrage, out: THREE.Vector3): boolean {
+    for (let i = Math.max(0, b.next - 1); i < b.shells.length; i++) {
+      const s = b.shells[i];
+      if (s.t < this.clock - 0.3) continue;
+      out.set(s.ax, s.t - this.clock, s.az);
+      return true;
     }
+    return false;
   }
 }

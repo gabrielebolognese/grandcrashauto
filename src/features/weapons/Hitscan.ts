@@ -4,7 +4,7 @@ import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { HitResult } from './types';
 import { CONFIG } from '../../config';
-import { naturalHeightAbs, skySurface } from '../../missiles/ground';
+import { naturalHeightAbs, nearCamera, skySurface } from '../../missiles/ground';
 
 /** What weapon rays hit: world, props, parked cars, people, planes, debris, the player (own body excluded). */
 export const WEAPON_RAY_GROUPS = groups(G.ALL, G.WORLD | G.PROP | G.PARKED | G.NPC | G.PLANE | G.DEBRIS | G.PLAYER);
@@ -97,6 +97,9 @@ export class Hitscan {
     const nat = Math.max(naturalHeightAbs(x + o.x, z + o.z), CONFIG.world.waterLevel);
     // P03: high above the ground (jet cannon rounds at altitude) the natural height is enough even near the camera
     if (y > nat + 90) return nat;
+    // X05: a cruise missile hugging the terrain far from you (25+ m up, > 600 m away) can't touch a carved road: no
+    // exact query (each new 256 m cell would build its highway corridor set on the main thread)
+    if (y > nat + 25 && !nearCamera(this.ctx, x, z, 600)) return nat;
     return this.groundAt(x, z);
   }
 

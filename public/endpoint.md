@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 444 · 2026-12-16
+Endpoint version: 445 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5867,39 +5867,55 @@ Scene "minefield": `car; wait 1; place mine 16 field; wait 2; gas 6; wait 4` (ca
 Scene "sticky on a moving car": `car; wait 1; spawn fleet.random ahead 20; wait 1; weapon stickyBomb; aim nearest car;
 trigger tap; wait 2; detonate`.
 
-### X05 · Airstrikes: artillery barrage (draw a line, shells walk down it)
+### X05 · Airstrikes (laser designator, cruise missiles, artillery, carpet bombing, the Sky Lance)
 
-An **unseen battery beyond the horizon** walks a string of shells down any line you give it. First you hear the guns
-(low distant booms), then a **ranging round** comes in with a falling whistle and lands in a column of **white smoke**
-("Splash, over."), then **FIRE FOR EFFECT**: one shell every 0.5 s, each visibly coming in (a hot streak on a 65°
-dive, its own shriek growing louder), walking the explosions from the line's start to its end. Every shell is a real
-X01 projectile (r 12 m blast, F01 fireball + D01 damage: cars flip, glass bursts, trees go), so it hits whatever is in
-the way first (a tower roof, a bridge deck). A shell landing within 60 m of you flashes **⚠ DANGER CLOSE** (red edge
-glow, phone buzz); the first impact within 320 m of the camera dips into slow-mo. Barrages run in game time (slowed
-with slow-mo / the map's 10 %); Reset (R) does not stop them (shells already in the air vanish with X01's clear).
+Point at something and call down the sky. The **laser designator** (a weapon: wheel → Tools → 🔴) paints a red dot that
+dances on whatever it touches (3 km); pick a strike type and confirm. Four strikes, each with its own cinematic camera
+(**STRIKE CAM**, default on; offered to the director first when it is on) and **⚠ DANGER CLOSE** (red edge flash + buzz)
+when the mark is within 60 m of you: the strike still comes and the last cut is your own car flying.
 
-- **Map (U02)**: draw a line (PC right-drag · phone long-press + drag · pad: A start, A end) → line card **🎯 Artillery
-  · n** (one shell per 17 m, 8–60); a ground pin / place card → **🎯 Artillery here** (24 shells over 400 m centred on
-  the spot, walking away from you); a ship card (SH01) → **🎯 Shell it** (every shell chases the ship's predicted
-  position, stern to bow).
-- **God menu** Chaos → **Airstrikes**: Artillery · where you look · draw the line on the map · tap a spot on the map ·
-  Cease fire. **Spawn** → Airstrikes → Artillery barrage (at the crosshair / on the map).
+| strike | what arrives | timing (from the call) |
+|---|---|---|
+| 🚀 **cruise** | 3 missiles (count 1–6) launched 6 km out (`far` = 15 km) on the bearing with the lowest ground, 270 m/s, hugging the terrain at 50 m (15 m over water), pop-up to 300 m 2 km out, then a dive; aims scattered within 25 m; r 20 blasts | first impact ≈ 25 s (far ≈ 58 s), then every 1.5 s |
+| 💥 **artillery** | a ranging round (white smoke, "Splash, over"), then 24 shells (8–60) walking 400 m (100–3,000) along the heading, ± 10 m | ranging ≈ 3.4 s, first shell ≈ 6.4 s, then every 0.5 s (≈ 18 s in all) |
+| ✈ **carpet** | a flight of three Hammerhead jets screams in 450 m over the run and lays three sticks of bombs walking 1.2 km (300–2,500) from the point along the heading (≤ 48 bombs, r 16) | first impact ≈ 18–22 s |
+| ☄ **lance** | the Sky Lance: a glowing white line drawn from the top of the sky to the mark in 4 s (scream, sonic crack 0.3 s before), it punches in (≤ 30 m, to the bottom of a building), the ground HEAVES into a 120 m dome that lifts everything on it, then bursts: blast r 60, D04 crater r 45. On a summit the top shears off into a landslide; on water a bulge of sea bursts into a spray column. One per 20 s | descent 4 s, heave 0.4 s, blast at 4.4 s |
+
+Cruise missiles are real targets: lock them (heat 0.8) and shoot them down (any blast near one, or 3 rounds of gunfire
+through it). Ships are fair game (map ship card: cruise missiles chase its predicted position, the lance leads it,
+artillery walks stern to bow). Munitions already in the air keep coming through Reset (R); R hands the camera back.
+
+**Controls.** PC: weapon wheel (hold Z) → 🔴 Laser designator · hold I / right mouse = laser · [ ] = strike type (on the
+chip) · J / left mouse = call it on the dot (artillery / carpet: hold and drag the view for the line's heading, release =
+call). Pad: WHEEL hold → designator, ALT hold = laser, WHEEL tap = type, FIRE = call. Phone: WEAPON chip long-press →
+designator, hold MARK = laser, tap the chip = type, FIRE = call. Also: god menu Chaos → **Airstrikes** (each type where
+you look / on the map, equip the designator, STRIKE CAM toggle, Cease fire), Spawn → Airstrikes, the map (a spot or
+a ship card: 🚀 Cruise missiles here · 🎯 Artillery here · ✈ Carpet bomb here · ☄ Sky Lance here; a drawn line:
+🎯 Artillery · n · ✈ Carpet bomb this line). The 🎥 STRIKE CAM chip in the top bar toggles the camera.
 
 | command | what it does |
 |---|---|
-| `strike artillery here [heading 90] [length 500] [count 30]` | from the crosshair along a heading (default: your camera's), 400 m, 24 shells |
-| `strike artillery me` | starts on your own position: DANGER CLOSE |
-| `strike artillery downtown heading 0` / `strike artillery 1200 -800` | from a place / an ABSOLUTE point |
-| `strike artillery line x1 z1 x2 z2 [x3 z3 …]` | down an ABSOLUTE polyline (≤ 3 km used) |
-| `map act artilleryline line 0 -300 600 -300` · `map act artillery 1200 -800` | the map buttons (same path) |
-| `strike cancel` · `strike` | cease fire (shells in the air still land) · status |
+| `strike cruise here` · `strike cruise stadium count 5 far` | cruise missiles on the laser dot / the crosshair (3 km), a place, `x z` (ABSOLUTE), `me`, `nearest building` |
+| `strike artillery here heading 90 length 600 count 30` | a barrage from the point along the heading (default: your camera's) |
+| `strike artillery tome length 400` · `strike carpet tome` | the walk starts `length` m out where you look and comes toward you (DANGER CLOSE) |
+| `strike artillery line 0 -300 600 -300` · `strike carpet line 0 -200 0 -1400` | down an ABSOLUTE line (carpet: first → last point) |
+| `strike carpet downtown heading 0 length 1500` | the jets lay the line from the point along the heading |
+| `strike lance here` · `strike lance nearest building` · `strike lance me` | the Sky Lance (a roof: it stops at the building's bottom; `me` = DANGER CLOSE) |
+| `strike cancel` · `strike` · `strike log` | stop what is still to come · status · the logs (cruise impact distances + min AGL en route, artillery impacts along the line, lance depth / lifted bodies / crater, carpet impacts) |
+| `strikecam on\|off` · `laser on\|off` | the strike camera · the visible designator beam + dot at the crosshair (`strike … here` aims at it) |
+| `weapon designator` · `map act cruise 1200 -800` · `map act lance 1200 -800` · `map act carpetline line 0 -200 0 -1400` | equip it · the map buttons (same path) |
 
-Timing: ranging round ≈ 3.4 s after the call, first FFE shell ≈ 6.4 s, then 0.5 s apart (24 shells ≈ 18 s in all).
-`gca.json().features.airstrikes` = `{ barrages, shellsLeft, nextS, called }`.
+`gca.json().features.airstrikes` = `{ type, laser, dot, aiming, barrages, shellsLeft, nextS, cruise: { strikes, inFlight, next },
+lance: { falling, phase, readyIn }, carpet: { runs, bombsLeft }, cam: { on, filming }, called, shells, missiles, bombs, lances }`.
 
-**Filmable scene**: `day; car; teleport downtown; wait 1; strike artillery here heading 90 length 500; wait 7; slowmo 0.5`
-— the whistles, the smoke marker, then the walk of fireballs down the boulevard. From the map: draw a line toward your
-own parked car and watch it come closer until DANGER CLOSE.
+**Filmable scenes.**
+- *Sky Lance on the stadium*: `sunset; car; teleport stadium; wait 2; laser on; strike lance stadium; wait 8` — the line
+  falls out of the sky, the pitch bulges into a dome with glowing cracks, cars on it rise, then the burst and the crater
+  (STRIKE CAM films it from 300 m, looking up the streak). Downtown instead: `teleport downtown; strike lance nearest building`.
+- *Cruise missiles*: `day; car; teleport downtown; wait 1; laser on; strike cruise here; wait 30` — the seeker feed rides
+  the first missile over the terrain, cuts to the target a second out, three impacts 1.5 s apart.
+- *Danger close*: `car; teleport downtown; wait 1; strike artillery tome length 400; wait 16` — the walk starts 400 m out
+  where you look and comes down the street toward your car, ⚠ DANGER CLOSE, the last cut is your car flying.
 
 ### Z00 · Plug-in infrastructure (the registry)
 
@@ -6002,6 +6018,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v445 · 2026-12-16:** Weapon wheel → Tools → 🔴 Laser designator: hold right mouse / I for the red dot, [ ] picks Cruise · Artillery · Carpet · Sky Lance, left mouse / J calls it (also Tab → Chaos → Airstrikes and the map). Try `strike lance here`: a white line falls from the sky, the ground heaves into a 120 m dome, then it bursts; STRIKE CAM films every strike.
 
 - **v444 · 2026-12-16:** Boarding a plane as Kestrel now keeps the cabin controls from the very first frame. Try: hero; hero board new airliner; hero rip wing left.
 

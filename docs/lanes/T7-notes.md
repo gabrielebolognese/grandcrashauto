@@ -163,19 +163,39 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     count / airports / density / route / info) and `board`; god items World → Sky traffic (density choice, board
     nearest); spawnables `plane.<type>` = pilotless sky planes (adopt); bookmark part; agent state `skytraffic`.
 
-- **X05 slice: ARTILLERY BARRAGE** (answer to T2's U02 map-API ask) `src/features/airstrikes/` (feature `airstrikes`,
-  `ctx.features.airstrikes` = { artillery(BarrageOpts), cancel(), info() }). `Artillery.ts`: barrages keep ABSOLUTE
-  polylines (no originShift handler needed); a ranging round (`artillerySpotter`, white smoke, "Splash, over") then FFE
-  shells (`artilleryShell`, hosts [] = never in a loadout) every `gap` 0.5 s; each shell = X01 `spawnProjectile`
-  ballistic spawned `flightS` 1.6 s before impact on a solved arc (p0 = P − vi·T + ½gT², v0 = vi − gT, arrival 65° /
-  280 m/s, battery bearing = walk heading + 50°). New optional `projectile.streak` (m) in X01 types → hot streak in
-  Weapons.render. `sound.ts`: whistle per shell + distant battery booms (synth on ctx.audio.ac). `weaponHit` listener:
-  spotter smoke, DANGER CLOSE (< 60 m of you: `.as-danger` DOM flash + vibrate), one slow-mo dip / 10 s (< 320 m of
-  the camera). Map: line action `line.artillery` (order 15), point action `strike.artillery` (ground/place/ship; ships
-  follow the SH01 marker's predicted position stern→bow via `mapMarkers.find`), persistent chaos mark per barrage
-  (`map.mark` key `airstrikes.arty.<id>`). God Chaos → Airstrikes (where you look / `pickLine` / `pickPoint` / cease
-  fire), Spawn `strike.artillery`, command `strike` (alias `airstrike`), agent state `airstrikes`, Codex X05,
-  fragment `public/endpoint/features/X05.md`. CONFIG.features.airstrikes.artillery.
+- **X05 AIRSTRIKES** `src/features/airstrikes/` (feature `airstrikes`, slot postVehicle, `ctx.features.airstrikes` =
+  { artillery(BarrageOpts), strike(kind, StrikeOpts ABSOLUTE), cancel(), info(), camOn }). One StrikeSound / DangerFlash /
+  WhiteFlash shared by the sub-systems (util.ts: playerAt, groundAt/surfaceAt, headingOf). Save `airstrikes` {type, cam}.
+  - `Designator.ts`: WeaponDef `designator` (category tool, alt 'mark', aim camera, custom fire, mag 99) + `designate()`
+    (X01 ray → D01 raycast → natural-terrain march 900 m..3 km, skipped when looking > 0.15 up). Laser = beam + dancing dot
+    drawn into X01's tracer batch via the new `Weapons.addRenderHook` (0 draws). Strike type cycles through the new
+    `WeaponDef.onCycle` (X01 `Weapons.cycle(d)`: [ ], phone chip tap, desktop chip click, pad WHEEL tap; the mouse wheel and
+    the weapon wheel still switch weapons). Artillery / carpet: FIRE press anchors, the heading follows the view while FIRE
+    is held (`Weapons.fireHeld()`), release = call (ground preview line in the tracer batch).
+  - `Cruise.ts`: X01 `homing` projectiles (`cruiseMissile`, model `cruise` added to X01 Models in the feature's warmup():
+    features init BEFORE X01 (postVehicle < postCamera), so X01's Models don't exist at our init), `flight` hook = terrain
+    following on natural heights (+ a WORLD-group ray down at the 1 s point every 0.2 s), pop-up, `steer()` dive. Bearing =
+    lowest of 16 × 12 natural samples. Target source `airstrikes.cruise` (lockable 'plane'); blasts within their reach /
+    3 gun rounds through one = shot down (`cruiseDown` def). Ship follow via SH01 map markers. Log: impacts + min AGL.
+  - `Artillery.ts` (as before) now takes the shared sound / danger, keeps `last`, `impacts()` (along-line log), `nextShell()`.
+  - `Carpet.ts`: TODO(P06) adapter: 3 Hammerheads via `skyTraffic.adopt` (one per ctx.tasks slice) + `control()` flying an
+    analytic line; bombs (`carpetBomb`, X01 dropped, merge 12) released where their exact fall lands them on the line.
+    Duck-typed `ctx.features.bomber.run(...)` takes over once P06 exists.
+  - `SkyLance.ts` + `lanceMeshes.ts`: 3 shader meshes (column, shimmer cone, dome with aBase per vertex = ground under
+    it) + head sprites in the tracer batch. Descent profile h = hv·(1 − s^1.8), hv clipped to the camera far plane. Heave =
+    `applyRadialImpulse` (centre 14 m under the ground, up-bias 1), blast = `fx.blast` huge (radius 60, Δv 70, fireball 34),
+    D04 `craters.add` r 45 (summit 70 + dust/rock slides), water = a sea bulge + splash. Cooldown 20 s.
+  - `StrikeCam.ts`: CameraOverride (F03 rig), director offered first. Cruise waits (`tick()`) until the lead missile is
+    inside the streamed terrain (quality terrainViewDistance × 0.85) — terrain only streams around the player.
+    Seeker-feed DOM overlay during the chase (SIGNAL LOST static at the cut). DANGER CLOSE ends on `playerObject` (car /
+    plane), 3 s. carReset → stop. Chip button `airstrikes.cam` (slot chip) toggles.
+  - X01 additions: `projectile.persist` (survives `clear()` = Reset / Become; cruise / shells / carpet bombs), `onCycle`,
+    `cycle()`, `fireHeld()`, `addRenderHook()`; Hitscan.groundFor skips exact queries for projectiles > 25 m over natural
+    ground and > 600 m from the camera.
+  - Impulses scaled (Δv = impulse / 700): cruise 45 000 (spec 80 000), lance Δv 70 (spec 600 000 = 857 m/s), carpet 26 000.
+  - Commands `strike <cruise|artillery|carpet|lance> [here|me|tome|x z|nearest building|place] [heading][length][count][far]`,
+    `strike … line`, `strike cancel|log`, `strikecam on|off`, `laser on|off`; map actions line.artillery, line.carpet,
+    strike.artillery|cruise|lance|carpet; god Chaos → Airstrikes; spawnables strike.<kind>; Codex X05; fragment X05.md.
 
 - **Z02 hitch fixes (T1 ask, hitch tour 2026-12-16)**:
   - Breakup far wrecks: `Assembly.frozen` is a real field now (Fixed body → skipped in fixedUpdate AND postStep:
@@ -646,9 +666,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   nuke.here and my `strike.artillery` "Shell it" already accept 'ship'); SH01/SH05 add Ram / Bomb with
   `registerMapAction({ targets: ['ship'] })`. P06 bomber: `ctx.features.map.pickLine(cb, { maxPoints: 2 })` + a
   `registerMapAction({ targets: ['line'] })` (t.points ABSOLUTE) next to Meteor rain / Strafe run / 🎯 Artillery;
-  X06 laser path: `pickLine` (≤ 64 points); X05 rest: `pickPoint(cb, { title, icon })`, `pickTarget(kinds, cb)`
-  (cb(null) = cancelled; the map closes before cb). X05's carpet type = P06's run; cruise / lance / designator /
-  STRIKE CAM go into `src/features/airstrikes/` next to Artillery (the `strike` command already errors for them).
+  X06 laser path: `pickLine` (≤ 64 points); `pickPoint(cb, { title, icon })`, `pickTarget(kinds, cb)` (cb(null) =
+  cancelled; the map closes before cb).
+- **X05 open** (never seen in a browser: build-don't-test): tune CONFIG.features.airstrikes (cruise agl / look* / popDist /
+  diveDeg / turnRate, lance domeH / heaveDv / dv / fireball, carpet alt / speed / approach, cam chaseBack / sideOff /
+  lanceDist). **P06 must take over the carpet type**: give `ctx.features.bomber` a `run({ ax, az, heading, length, name })`
+  returning a report and Carpet.call routes there (delete the Hammerhead adapter then). The cruise chase cam only starts
+  inside the streamed terrain (≈ 1.5–3.7 km out by quality); the 6 km leg before it stays with your camera.
 - P02 open: handover selects `cannon*` → `minigun` → `mg` (< 600 m) / `aam` → `homing`: P03's ids slot in by prefix;
   P03 gunsight lead pip (the breath beat uses its own 1.2° pipper test, 1 km/s rounds); F11 heartbeat cue (local
   synth now, TODO(F11) in Intercept.thump); F12 auto replay pass on `shootdown.kill`; never flown in a browser (build-don't-test): tune
