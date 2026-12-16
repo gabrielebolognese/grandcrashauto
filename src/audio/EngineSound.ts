@@ -281,6 +281,11 @@ export class EngineSound {
     }
   }
 
+  // T6 hook (stall): engine stall (lightning, vehicle 'vehicle.stall' event) → the engine dies until the next start()
+  stall(): void {
+    this.catchT = -1;
+  }
+
   onGearShift(up: boolean, gear: number): void {
     if (!this.up) return;
     const C = CONFIG.audio.engine;

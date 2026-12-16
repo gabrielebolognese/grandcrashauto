@@ -42,6 +42,7 @@ export class Hud {
   private lastGear = 99;
   private lastRev = -1;
   private lastTurbo = -1;
+  private lastLamp = 1; // T6 hook (stall): dash flicker level
   private lastClock = '';
   private lastWeather = '';
   private wasExploded = false;
@@ -173,6 +174,12 @@ export class Hud {
           this.turboFill.style.transform = `scaleX(${t})`;
         }
         this.speedo.classList.toggle('turbo-on', !!s.turboActive);
+      }
+      // T6 hook (stall): engine stall (lightning) → the dash flickers with the car's electrics (VehicleState.lampLevel)
+      const lamp = (s.stalled ?? 0) > 0 ? Math.round(Math.max(0, Math.min(1, s.lampLevel ?? 1)) * 10) / 10 : 1;
+      if (lamp !== this.lastLamp) {
+        this.lastLamp = lamp;
+        this.speedo.style.opacity = lamp >= 1 ? '' : String(0.1 + 0.9 * lamp);
       }
       // After an explosion, explain how to get back on the road.
       if (s.exploded && !this.wasExploded) {

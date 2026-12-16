@@ -457,6 +457,8 @@ export interface CarVisual {
   readonly rearCorners?: THREE.Vector3[];
   /** Part 3 (carmodels): headlight lamp centres (left, right) in root-local space, facing +Z (spotlight mounts). */
   readonly headlightPoints?: THREE.Vector3[];
+  /** Part 4 (T6): multiplier of every lamp's glow (1 normal, 0 dark, > 1 surge): engine-stall flicker. */
+  setLampLevel?(k: number): void;
 }
 
 export interface ICarFactory extends GameSystem {
@@ -511,6 +513,11 @@ export interface VehicleState {
   airborne3?: { active: boolean; time: number; distance: number; predicted: number; gliding: boolean; rolling: boolean; rolls: number };
   headlights?: 'off' | 'low' | 'high';
   aquaplaning?: boolean;
+  // -- Part 4 (T6, engine stall: IPlayerVehicle.stall) --
+  /** Seconds left of an engine stall (lightning): > 0 = the engine is dead / cranking. 0 or absent = running. */
+  stalled?: number;
+  /** 0..~2 electrical level of the lamps and the dash: 1 normal, flickers / dims during a stall, > 1 = surge. */
+  lampLevel?: number;
 }
 
 export interface IPlayerVehicle extends GameSystem {
@@ -529,6 +536,12 @@ export interface IPlayerVehicle extends GameSystem {
   /** Respawn repaired, upright, still, at the nearest safe road pose (or at `pose` if given). */
   reset(pose?: Pose): void;
   flip(): void;
+  /**
+   * Part 4 (T6): engine cut for `seconds` (a lightning strike): no drive force, no turbo, the rpm dies, the lamps
+   * and the dash flicker, then the starter cranks it and it catches. Again while stalled = extends it (and re-arcs);
+   * 0 = crank it back to life now. Ignored when exploded / not spawned.
+   */
+  stall?(seconds: number): void;
 }
 
 // ─────────────────────────────── camera (src/camera) ─────────────────────────────

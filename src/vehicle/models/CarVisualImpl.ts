@@ -473,12 +473,21 @@ export class CarVisualImpl implements CarVisual {
     this.updateEmissive();
   }
 
+  /** Electrical level of every lamp (engine-stall flicker: 0 dark, 1 normal, > 1 surge). Re-applied only on change. */
+  private lampLevel = 1;
+  setLampLevel(k: number): void {
+    const q = Math.round(Math.max(0, Math.min(3, k)) * 20) / 20;
+    if (q === this.lampLevel || this.disposed) return;
+    this.lampLevel = q;
+    this.updateEmissive();
+  }
+
   private updateEmissive(): void {
     const cfg = CONFIG.carModels;
     const ls = this.lightState;
     const on = 1 - Math.min(1, this.uChar.value * 1.5);
     const night = GLOBAL_UNIFORMS.uNight.value;
-    const k = cfg.lampIntensity * on;
+    const k = cfg.lampIntensity * on * this.lampLevel;
     const hc = _c.set(this.build.extras.headlightColor);
     const E = (this.lod === 'high' ? this.LU : this.TU).uEmis.value;
     const tailBase = ls.headlights ? cfg.tailOn * (1 + night * 0.4) : cfg.tailDay;
@@ -489,14 +498,15 @@ export class CarVisualImpl implements CarVisual {
     E[LT.REVERSE].set(WHITE.r, WHITE.g, WHITE.b).multiplyScalar((ls.reverse ? cfg.reverseOn : 0) * k);
     E[LT.INDICATOR].set(AMBER.r, AMBER.g, AMBER.b).multiplyScalar(0.12 * k);
     const ug = this.build.extras.underglow;
-    const ugOn = !!ug && ls.underglow && on > 0.5;
+    const lit = this.lampLevel > 0.04;
+    const ugOn = !!ug && ls.underglow && on > 0.5 && lit;
     if (ug) {
-      const c = new THREE.Color(ug);
+      const c = _c.set(ug); // (hc above is done with _c)
       E[LT.UNDERGLOW].set(c.r, c.g, c.b).multiplyScalar(ugOn ? 4 * k : 0);
       this.glowMat.color.copy(c);
     } else E[LT.UNDERGLOW].set(0, 0, 0);
     this.underglowMesh.visible = ugOn;
-    this.beamMesh.visible = this.lod === 'low' && cfg.fakeBeam && ls.headlights && on > 0.5 && night > 0.05;
+    this.beamMesh.visible = this.lod === 'low' && cfg.fakeBeam && ls.headlights && on > 0.5 && night > 0.05 && lit;
     this.updateGlow(night);
   }
 
@@ -504,9 +514,9 @@ export class CarVisualImpl implements CarVisual {
     const cfg = CONFIG.carModels;
     if (this.underglowMesh.visible) {
       const ug = this.build.extras.underglow;
-      if (ug) this.glowMat.color.set(ug).multiplyScalar(cfg.underglowDay + (cfg.underglowNight - cfg.underglowDay) * night);
+      if (ug) this.glowMat.color.set(ug).multiplyScalar((cfg.underglowDay + (cfg.underglowNight - cfg.underglowDay) * night) * this.lampLevel);
     }
-    if (this.beamMesh.visible) this.beamMat.color.set(this.build.extras.headlightColor).multiplyScalar(cfg.beamNight * night);
+    if (this.beamMesh.visible) this.beamMat.color.set(this.build.extras.headlightColor).multiplyScalar(cfg.beamNight * night * this.lampLevel);
   }
 
   private lastNight = -1;

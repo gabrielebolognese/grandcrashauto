@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 37 · 2026-12-16
+Endpoint version: 38 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -696,6 +696,26 @@ Variants: `convoy tankers 8; wait 3; gas 6` (ram the convoy: tanker roulette) ·
 (spill the car carriers) · `jam here 1500` then drive the wrong way along it ·
 `cars rush` downtown at 17:30, then a big explosion at an intersection: cars scatter and fly.
 
+### V05 · Engine stall (lightning hits your car)
+
+**Engine stall.** When lightning strikes the player car (E03, first hit) the engine dies for ~3 s: the lamps blaze with
+the surge and go dark, blue arcs crawl over the paint and the tyres spit sparks into the road, the rpm needle falls to
+zero, the engine sound dies with two coughs and the HUD speedometer flickers with the car's electrics. The gas does
+nothing (no turbo either) and the car coasts down hard; brakes and steering still work. In the last half second the
+starter cranks it over (the lamps dim on every stroke), then it catches: a rev blip, a black cough and a flame pop out
+of the exhaust, and the lamps surge back. A second strike while stalled re-arcs it and extends the stall; a second hit
+within 20 s still blows the car up (E03).
+
+Commands (`gca.do("…")`):
+- `stall [seconds]` — kill the engine now (default 3 s, max 30): the same stall the lightning causes, with the jolt.
+- `stall off` — crank it back to life now (the engine catches ~0.5 s later).
+- `stall status` — `{stalled, lamp, rpm}`; also `gca.json().features["vehicle.stall"]`.
+- God menu: Chaos → Lightning → **Stall my engine (3 s)**.
+
+Scene (night storm, the car dies under you, ~10 s):
+`car; time 21:30; weather storm; cam chase; gas 9; wait 3; stall 3; wait 6`.
+With the real bolt: `car; time 21:30; weather storm; gas 9; wait 3; lightning strike car; wait 6`.
+
 ### W01 · Endless world, no coast
 
 What it is: **no world edge.** The world never ends and there is no more "OUT OF MAP" countdown: fly any distance in
@@ -788,6 +808,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v38 · 2026-12-16:** When lightning hits your car the engine dies for ~3 s: lamps blaze then flicker, blue arcs crawl over the paint, the HUD dash flickers, the gas is dead, then the starter cranks it and it catches with a flame pop. Try it: Tab/GOD → Chaos → Stall my engine, or the command stall 3.
 
 - **v37 · 2026-12-16:** No gameplay change: integration health check after the first 18 part-4 lands (desktop and phone boot, drive, explode and reset with no errors). Section 13 now says the god menu (Tab) has not arrived yet: until it does, use each feature's commands (registry lists every god-menu item).
 

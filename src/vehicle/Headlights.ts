@@ -40,10 +40,10 @@ export class Headlights {
   }
 
   /**
-   * Place and drive the lights. `root` = car root (interpolated), halfLength = chassis half length (front of the car).
-   * Returns the effective mode.
+   * Place and drive the lights. `root` = car root (interpolated), halfLength = chassis half length (front of the car),
+   * `level` = electrical level (engine-stall flicker: 0 dark, 1 normal, > 1 surge). Returns the effective mode.
    */
-  update(root: THREE.Object3D | null, halfLength: number, autoOn: boolean, enabled: boolean): BeamMode {
+  update(root: THREE.Object3D | null, halfLength: number, autoOn: boolean, enabled: boolean, level = 1): BeamMode {
     const H = CONFIG.vehicle.headlights;
     const mode: BeamMode = !enabled || !root ? 'off' : (this.override ?? (autoOn ? 'low' : 'off'));
     this.mode = mode;
@@ -62,7 +62,7 @@ export class Headlights {
       const pitch = high ? H.highPitch : H.lowPitch;
       this.v.set(side * H.spread * 0.6, H.height + Math.tan(pitch) * dist, z + dist).applyQuaternion(root.quaternion).add(root.position);
       l.target.position.copy(this.v);
-      l.intensity = high ? H.highIntensity : H.lowIntensity;
+      l.intensity = (high ? H.highIntensity : H.lowIntensity) * Math.max(0, level);
       l.distance = dist * 1.6;
       l.angle = high ? H.highAngle : H.lowAngle;
       l.penumbra = H.penumbra;

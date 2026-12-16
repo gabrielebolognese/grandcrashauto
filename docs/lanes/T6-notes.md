@@ -25,6 +25,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Gas tanks rained with `spawn damage.gastank xN sky` fall and blow up on landing; piles are dressed with static
     debris pieces (`debris.placeStatic(..., owner)`, released with `releaseOwned`).
 
+- **Engine stall** (ask from T4 / E03 lightning) `src/vehicle/Stall.ts` (`EngineStall`) + `PlayerVehicle.stall(s)`
+  (`IPlayerVehicle.stall?`): dead engine (drive 0, turbo cut, coast × `CONFIG.vehicle.stall.coastMul`), rpm spin-down /
+  crank chug, lamp level → `CarVisual.setLampLevel?` + Headlights `level` + `VehicleState.stalled / lampLevel`, jolt on
+  a fresh stall, blue arcs + exhaust cough via the duck-typed fx kit. Event `'vehicle.stall' {phase dead|crank|run}`.
+  Hooks: `src/audio/Audio.ts` + `EngineSound.stall()` (T8: engine dies, starter on crank), `src/ui/hud/Hud.ts` (T1:
+  speedo opacity flicker). Command `stall [s|off|status]`, god item Chaos ▸ Lightning ▸ Stall my engine, Codex
+  `vehicle.stall`, endpoint `public/endpoint/features/V05-stall.md`.
+
 ## Gotchas
 - `DamageSystem` IS the created FeatureSystem (so `ctx.features.damage` = `ctx.damage` = IDamage); it owns `tanks`.
 - Queue slots stay taken while they run, bridge inputs are a 4-deep stack: callbacks may enqueue / emit legacy events.

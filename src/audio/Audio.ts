@@ -98,6 +98,16 @@ export class Audio implements IAudio {
       this.engine?.ensureBaked(e.build.model);
       this.pendingStart = true;
     });
+    // T6 hook (stall): the engine dies on a stall (two dying coughs), the starter cranks it back (src/vehicle/Stall.ts)
+    ev.on('vehicle.stall', (e) => {
+      if (e.phase === 'crank') this.pendingStart = true;
+      if (e.phase !== 'dead') return;
+      this.pendingStart = false;
+      this.engine?.stall();
+      const s = this.live();
+      const p = this.ctx.vehicle.state.position;
+      if (s && this.ac) for (let i = 0; i < 2; i++) s.pop(this.ac.currentTime + 0.08 + i * (0.12 + Math.random() * 0.1), 0.45, p);
+    });
     ev.on('glassBreak', (e) => this.live()?.glassBreak(e));
     ev.on('partDetached', (e) => this.live()?.partDetached(e));
     ev.on('gearShift', (e) => {

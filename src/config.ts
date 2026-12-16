@@ -576,6 +576,24 @@ export const CONFIG = {
       maxTime: 5, // s
       parkSettle: 1.5, // s still in plane mode before the parked car is frozen
     },
+    /** Engine stall (vehicle.stall(s), E03 lightning): dead engine, flickering lamps + dash, then a crank and a catch. */
+    stall: {
+      maxSeconds: 30, // clamp of stall(s)
+      crankTime: 0.55, // s of starter cranking at the end of the stall (matches the audio starter, ~0.5 s)
+      hop: 1.3, // m/s upward kick when the engine dies (the jolt of the strike)
+      twitch: 0.6, // rad/s random yaw kick with the jolt
+      speedCut: 0.12, // fraction of the horizontal speed lost on the jolt
+      coastMul: 1.8, // coasting decel × this while the engine is dead (dragged in gear)
+      spinDown: 3.2, // 1/s rpm decay to 0 after it dies
+      flare: 2.4, // lamp level of the surge on the strike (blazing) …
+      flareTime: 0.22, // … for this long, then the lamps die and stutter
+      slot: 0.045, // s per flicker frame
+      arcTime: 1.7, // s of blue arcs crawling over the body
+      arcRate: 16, // arcs per second at the start (fading out)
+      catchRpm: 0.45, // rpmNorm blip when it catches
+      surge: 1.35, // lamp level when it catches …
+      surgeTime: 0.35, // … easing back to 1 over this
+    },
   },
 
   // ───────────────────────────── camera (owner: src/camera) ─────────────────────

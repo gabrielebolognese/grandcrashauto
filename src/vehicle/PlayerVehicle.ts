@@ -12,6 +12,7 @@ import { Damage, type DamageHost } from './Damage';
 import { Turbo } from './Turbo';
 import { Stunts, type StuntFrame, type StuntHost } from './Stunts';
 import { Headlights } from './Headlights';
+import { EngineStall } from './Stall';
 
 /**
  * The player car (spec §6, §10, part 3 §6–§8b). Owner: src/vehicle.
@@ -78,6 +79,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   private turbo: Turbo;
   private stunts: Stunts;
   private headlights: Headlights | null = null;
+  private engineStall: EngineStall;
   private fire: FireHandle | null = null;
   private flipAnim: FlipAnim | null = null;
   private frozen: Freeze | null = null;
@@ -164,6 +166,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.damage = new Damage(this);
     this.turbo = new Turbo(ctx.events);
     this.stunts = new Stunts(this);
+    this.engineStall = new EngineStall(ctx);
     this.state = {
       position: new THREE.Vector3(),
       quaternion: new THREE.Quaternion(),
@@ -190,6 +193,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       airborne3: this.stunts.info,
       headlights: 'off',
       aquaplaning: false,
+      stalled: 0,
+      lampLevel: 1,
     };
     this.frame = {
       body: null as unknown as RAPIER.RigidBody,
@@ -323,6 +328,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.damage.reset();
     this.turbo.reset();
     this.stunts.reset();
+    this.engineStall.clear();
     this.turboTop = predictTopSpeed(P) * this.turbo.topFactorFor(build.perf.turbo ?? 0);
     this.headlights?.setColor(build.extras.headlightColor);
     this.state.exploded = false;
@@ -338,6 +344,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.flipAnim = null;
     this.frozen = null;
     this.turbo.cut();
+    this.engineStall.clear();
     const parts = this.debris.clear();
     this.fire?.stop();
     this.fire = null;
@@ -449,6 +456,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.stepCount++;
     this.debris.fixedUpdate(dt);
     this.damage.tick(dt);
+    // engine stall timeline (runs through flips / freezes); when it catches, the revs blip
+    if (this.engineStall.step(dt) === 'run') {
+      const P0 = this.params;
+      this.drivetrain.rpm = P0.idleRpm + CONFIG.vehicle.stall.catchRpm * (P0.redlineRpm - P0.idleRpm);
+    }
     const lv = body.linvel(this.rv);
     this.preVelocity.set(lv.x, lv.y, lv.z);
     const input = this.ctx.input;
@@ -517,11 +529,12 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const inBrake = parked ? 0 : inp.brake;
     const inSteer = parked ? 0 : inp.steer;
     const hb = parked ? false : inp.handbrake;
+    const dead = this.engineStall.dead; // stalled engine: no drive, no turbo (brakes + steering still work)
 
     // ── turbo meter / envelope
     const perfTurbo = this.build.perf.turbo ?? 0;
     const rechargeMul = this.onHighway && speed * KMH > V.turbo.highwayRechargeKmh ? V.turbo.highwayRecharge : 1;
-    this.turbo.step(dt, !parked && !this.reverse && inp.turbo, nContact === 0, perfTurbo, rechargeMul, this.restStop);
+    this.turbo.step(dt, !parked && !this.reverse && !dead && inp.turbo, nContact === 0, perfTurbo, rechargeMul, this.restStop);
     const tl = this.turbo.level;
     const T = V.tyres;
     const A = V.assist;
@@ -557,12 +570,14 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       brake = Math.max(brake, drive);
       drive = 0;
     }
+    if (dead) drive = 0; // the gas does nothing while the engine is dead
     this.drivePedal = drive;
     this.brakePedal = brake;
 
     // ── drivetrain
     const clutchIn = hb && P.driveFront < 0.01;
     const driveForce = this.drivetrain.step(dt, P, drive, this.reverse, vF, nContact > 0, clutchIn);
+    if (dead) this.drivetrain.rpm = this.engineStall.rpm; // spun down / chugging on the starter
     const frontF = driveForce * P.driveFront * 0.5;
     const rearF = hb ? 0 : driveForce * (1 - P.driveFront) * 0.5;
 
@@ -625,7 +640,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     // coasting (no pedal): engine braking + rolling drag, total decel (aero included) ≈ coastBase + coastPerSpeed·v
     let engineBrake = 0;
     if (drive < 0.05 && brake < 0.05 && !hb && !parked && nContact > 0 && absV > 1 && tl <= 0) {
-      const target = Math.min(B.coastMax, B.coastBase + B.coastPerSpeed * absV) * P.mass;
+      const target = Math.min(B.coastMax, B.coastBase + B.coastPerSpeed * absV) * P.mass * (dead ? V.stall.coastMul : 1);
       engineBrake = Math.max(0, target - P.drag * absV * absV - P.rolling) * smoothstep(1, 4, absV);
     }
     const absMod = 1 - B.absPulse * (0.5 + 0.5 * Math.sin(this.time * B.absHz * Math.PI * 2));
@@ -896,6 +911,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     s.turboCharge = this.turbo.charge;
     s.turboActive = this.turbo.active && this.turbo.level > 0;
     s.aquaplaning = this.aquaT > 0;
+    s.stalled = this.engineStall.left;
     if (this.frozen) return;
     const lv = body.linvel(this.rv);
     s.velocity.set(lv.x, lv.y, lv.z);
@@ -1037,7 +1053,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const H = CONFIG.vehicle.headlights;
     const autoOn = (this.ctx.env?.nightFactor ?? 0) > H.autoNight || (this.ctx.env?.weather?.fog ?? 0) > H.autoFog || this.inTunnel;
     if (this.ctx.input.consume('lights')) this.headlights?.cycle(autoOn);
-    s.headlights = this.headlights ? this.headlights.update(obj, this.halfLength, autoOn, !s.exploded) : 'off';
+    // engine stall: the electrics flicker (lamps, spots, the HUD dash reads lampLevel) + arcs / cough fx
+    const lamp = this.engineStall.frame(dt, obj, visual, s);
+    s.lampLevel = lamp;
+    s.headlights = this.headlights ? this.headlights.update(obj, this.halfLength, autoOn, !s.exploded, lamp) : 'off';
+    visual.setLampLevel?.(lamp);
     this.updateLights();
     visual.update(dt);
   }
@@ -1151,6 +1171,34 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     return true;
   }
 
+  // ─────────────────────────────── engine stall ───────────────────────────────
+  /**
+   * Part 4 (E03 lightning): engine cut for `seconds` — no drive, no turbo, the rpm dies, lamps + dash flicker, then it
+   * cranks and catches (src/vehicle/Stall.ts). A fresh stall jolts the car (hop, bite out of the speed, yaw twitch);
+   * again while stalled = extended + re-struck; 0 = crank it back to life now.
+   */
+  stall(seconds: number): void {
+    const body = this.chassis;
+    if (!this.active || !body || this.state.exploded) return;
+    if (!(seconds > 0)) {
+      this.engineStall.restart();
+      return;
+    }
+    if (!this.engineStall.start(seconds, this.drivetrain.rpm)) return;
+    this.turbo.cut();
+    this.ctx.events.emit('vibrate', { pattern: [40, 30, 40, 30, 90] });
+    if (this.frozen || this.flipAnim || this.nContact < 2) return;
+    const C = CONFIG.vehicle.stall;
+    const m = this.params.mass;
+    const lv = body.linvel(this.rv);
+    this.imp.set(-lv.x * m * C.speedCut, m * C.hop, -lv.z * m * C.speedCut);
+    body.applyImpulse(this.imp, true);
+    const r = body.rotation(this.rq);
+    this.q.set(r.x, r.y, r.z, r.w);
+    this.v1.set(0, 1, 0).applyQuaternion(this.q).multiplyScalar((Math.random() * 2 - 1) * C.twitch * this.inertia.y);
+    body.applyTorqueImpulse(this.v1, true);
+  }
+
   // ─────────────────────────────── explode / reset / flip ───────────────────────────────
   explode(): void {
     const body = this.chassis;
@@ -1162,6 +1210,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const s = this.state;
     s.exploded = true;
     this.turbo.cut();
+    this.engineStall.clear();
     this.stunts.reset();
     this.setPrompt(false);
     this.stuckT = 0;
@@ -1262,6 +1311,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.damage.reset();
     this.stunts.reset();
     this.turbo.cut();
+    this.engineStall.clear();
     this.state.exploded = false;
     this.charT = 1;
     this.resetRequested = false;
