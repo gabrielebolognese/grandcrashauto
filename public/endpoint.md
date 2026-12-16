@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 54 · 2026-12-16
+Endpoint version: 55 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -854,6 +854,9 @@ and flyable from the first second. Small, loud and absurdly fast next to the jum
   jet holds that bank, past it the wings roll level at 120°/s. Ceiling 12 km.
 - **Mach 1** (1,235 km/h): event `sonicBoom` once per crossing; below 60 m over 1,000 km/h a rooster tail of dust
   (land) or spray (sea) follows the jet.
+- **Stores**: the Viper carries two missiles on its wingtip rails and two rocket pods, the Hammerhead four missiles,
+  two bombs and two cluster bombs on pylons; the Wraith keeps its six stores in internal bays. Weapons fire from these
+  hardpoints (X01 mounts `gun`, `pod*`, `belly*`).
 - **Cook-off**: when a jet explodes or crashes, every loaded store goes off one by one, 0.2–0.8 s apart, along the
   wreck's fall line (Viper 4, Hammerhead 8, Wraith 6 secondary blasts; events `cookOff` + `planeExplosion` kind
   `secondary`).
@@ -1120,6 +1123,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v55 · 2026-12-16:** The Viper now shows missiles on its wingtip rails and rocket pods under the wings, the Hammerhead hangs missiles, bombs and cluster bombs on its pylons (the Wraith keeps its in internal bays); weapons fire from those hardpoints and they all cook off when the jet blows up. Try: Become → Jets → Hammerhead, then X.
 
 - **v54 · 2026-12-16:** Big moments near you now get filmed: mega jumps get a low tracking shot and a lens waiting at the landing, planes diving at a target get a lens beyond it, blasts and crashes get 25 % slow-mo and a cut to an orbit or wide shot, then your camera comes back. O (pad DIRECTOR, 🎬 chip) cycles off / on / on + second angle; C or a drag hands the camera back. Try: director on; fly jumbo target wizard in 10
 

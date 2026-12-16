@@ -3,7 +3,7 @@ import type { PlanePartKind, PlaneTypeId, PlaneBreakModes, PlaneCabin } from '..
 import { CONFIG } from '../../config';
 import { GeoBuilder, PAINT, METAL, MATTE, DARK, VAR, type RGB, rgb, v3, mix } from './builder';
 import { getDesign, type Design, type WingDef, type FanDef, type PropDef, type JetDef, type FinDef } from './designs';
-import { buildJetNozzle, buildIntake, buildSpinePanel, buildRail, buildHook } from './jetparts';
+import { buildJetNozzle, buildIntake, buildSpinePanel, buildRail, buildHook, buildStore } from './jetparts';
 import { loftFuselage, fuselageLines, closeTail, profileAt, fusPoint, type FusProfile } from './fuselage';
 import { buildSurface, stationAt, type WingStation, type TEPiece, type HingeInfo } from './surfaces';
 import { buildNacelle, buildPylon, buildPropeller } from './engines';
@@ -509,6 +509,22 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
       allocSurf('hook', 0, hk.pivot, hk.axis, 1.05);
       // tip with the hook down (swung about the pivot)
       hookTipD = hk.pivot.clone().add(hk.tip.clone().sub(hk.pivot).applyAxisAngle(v3(-1, 0, 0), 1.05));
+    }
+    // external stores on pylons (internal-bay jets keep theirs inside): one per non-gun hardpoint
+    const hpCfg = (CONFIG.planes as unknown as Record<string, { jet?: { hardpoints?: { name: string; part: string; local: number[]; store: string }[] } }>)[type]?.jet?.hardpoints ?? [];
+    if (!X.bays) {
+      for (const h of hpCfg) {
+        if (h.name.startsWith('gun') || !parts.has(h.part)) continue;
+        const c = v3(h.local[0], h.local[1], h.local[2]);
+        const ax = Math.abs(c.x);
+        let topY: number;
+        if (h.part.startsWith('wing')) topY = D.wing.y(ax) - D.wing.thick(ax) * D.wing.chord(ax) * 0.3;
+        else {
+          const pa = profileAt(P, c.z);
+          topY = pa.mid - pa.bot * 0.85;
+        }
+        for (let l = 0; l < 3; l++) buildStore(part(h.part, 'wing').lod[l], h.store, c, topY, l as 0 | 1 | 2);
+      }
     }
     // wingtip launch rails
     if (X.rails) {

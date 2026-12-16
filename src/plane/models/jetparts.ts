@@ -228,3 +228,86 @@ export function buildHook(b: GeoBuilder, pivot: THREE.Vector3, length: number, s
   b.surf = 0;
   return { pivot: pivot.clone(), axis: v3(-1, 0, 0), tip };
 }
+
+const STORE_WHITE: RGB = rgb(0xeceae4);
+const STORE_OLIVE: RGB = rgb(0x6f7560);
+const STORE_DARK: RGB = rgb(0x2c2e33);
+const STORE_BAND: RGB = rgb(0xffd23a);
+
+/**
+ * External store hung at a hardpoint (design space; the store's centre line passes through `c`): pylon blade up to
+ * `topY`, then the store by P03 id — `aam` slim missile with fins, `rocketPod` drum with a dark honeycomb face,
+ * `bomb` / `clusterBomb` / `guidedBomb` fat bodies with tail fins (+ strakes). Unknown ids: a small pod.
+ * P03 replaces / animates these; until then they make the jets read as armed (and the cook-off has something to cook).
+ */
+export function buildStore(b: GeoBuilder, kind: string, c: THREE.Vector3, topY: number, detail: 0 | 1 | 2): void {
+  const seg = detail === 0 ? 12 : detail === 1 ? 7 : 5;
+  const fins = detail < 2;
+  const dims: Record<string, { r: number; L: number; col: RGB }> = {
+    aam: { r: 0.08, L: 2.9, col: STORE_WHITE },
+    rocketPod: { r: 0.22, L: 2.0, col: STORE_OLIVE },
+    bomb: { r: 0.2, L: 2.3, col: STORE_OLIVE },
+    clusterBomb: { r: 0.21, L: 2.4, col: STORE_OLIVE },
+    guidedBomb: { r: 0.18, L: 2.1, col: STORE_OLIVE },
+  };
+  const d = dims[kind] ?? { r: 0.15, L: 1.6, col: STORE_OLIVE };
+  const { r, L } = d;
+  // pylon blade from the store's top to the wing / fuselage underside
+  const top = c.y + r * 0.9;
+  if (topY > top + 0.02) {
+    b.set({ color: STORE_DARK, mat: PAINT });
+    b.box(c.x, (top + topY) / 2, c.z + L * 0.05, 0.035, (topY - top) / 2 + 0.02, L * 0.3);
+  }
+  b.push(new THREE.Matrix4().makeTranslation(c.x, c.y, c.z));
+  b.set({ color: d.col, mat: PAINT });
+  const zt = -L / 2;
+  const zn = L / 2;
+  if (kind === 'rocketPod') {
+    b.lathe([[r * 0.8, zt], [r, zt + 0.12], [r, zn - 0.12], [r * 0.9, zn]], seg);
+    b.set({ color: STORE_DARK, mat: DARK });
+    b.disc(r * 0.88, zn, seg, 1);
+    b.disc(r * 0.78, zt, seg, -1);
+  } else if (kind === 'aam') {
+    b.lathe([[r * 0.7, zt], [r, zt + 0.06], [r, zn - 0.35], [r * 0.6, zn - 0.12], [0.004, zn]], seg);
+    b.set({ color: STORE_DARK, mat: DARK });
+    b.disc(r * 0.7, zt, seg, -1);
+    if (fins) {
+      b.set({ color: STORE_WHITE, mat: PAINT });
+      for (let k = 0; k < 4; k++) {
+        const a = Math.PI / 4 + (k * Math.PI) / 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const p0 = v3(ca * r, sa * r, zt + 0.02), p1 = v3(ca * r, sa * r, zt + 0.32), p2 = v3(ca * r * 2.6, sa * r * 2.6, zt + 0.08), p3 = v3(ca * r * 2.6, sa * r * 2.6, zt + 0.02);
+        b.fquadF(p0, p1, p2, p3, v3(-sa, ca, 0));
+        b.fquadF(p0, p1, p2, p3, v3(sa, -ca, 0));
+        const q0 = v3(ca * r, sa * r, zn - 0.75), q1 = v3(ca * r, sa * r, zn - 0.55), q2 = v3(ca * r * 1.9, sa * r * 1.9, zn - 0.64);
+        b.ftri(q0, q1, q2);
+        b.ftri(q0, q2, q1);
+      }
+      b.set({ color: STORE_BAND, mat: PAINT });
+      b.lathe([[r * 1.01, zn - 0.5], [r * 1.01, zn - 0.44]], seg);
+    }
+  } else {
+    // bombs: ogive nose, cylindrical body, boat tail + fins
+    b.lathe([[r * 0.55, zt], [r * 0.8, zt + 0.25], [r, zt + 0.55], [r, zn - 0.6], [r * 0.75, zn - 0.25], [r * 0.3, zn - 0.05], [0.004, zn]], seg);
+    b.set({ color: STORE_BAND, mat: PAINT });
+    b.lathe([[r * 1.01, zn - 0.5], [r * 1.01, zn - 0.42]], seg);
+    if (kind === 'clusterBomb') b.lathe([[r * 1.01, -0.05], [r * 1.01, 0.03]], seg);
+    if (fins) {
+      b.set({ color: d.col, mat: PAINT });
+      for (let k = 0; k < 4; k++) {
+        const a = Math.PI / 4 + (k * Math.PI) / 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const s = kind === 'guidedBomb' ? 1.9 : 1.7;
+        const p0 = v3(ca * r * 0.55, sa * r * 0.55, zt + 0.02), p1 = v3(ca * r * 0.8, sa * r * 0.8, zt + 0.4), p2 = v3(ca * r * s, sa * r * s, zt + 0.25), p3 = v3(ca * r * s, sa * r * s, zt + 0.02);
+        b.fquadF(p0, p1, p2, p3, v3(-sa, ca, 0));
+        b.fquadF(p0, p1, p2, p3, v3(sa, -ca, 0));
+        if (kind === 'guidedBomb') {
+          const q0 = v3(ca * r, sa * r, zn - 0.9), q1 = v3(ca * r, sa * r, zn - 0.6), q2 = v3(ca * r * 1.6, sa * r * 1.6, zn - 0.8);
+          b.ftri(q0, q1, q2);
+          b.ftri(q0, q2, q1);
+        }
+      }
+    }
+  }
+  b.pop();
+}

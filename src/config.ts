@@ -1294,8 +1294,8 @@ export const CONFIG = {
         qnMax: [1.6, 6, 2.4], dryAccel: 9, abAccel: 7, stealth: { lockTime: 1, detectKm: 20 },
         hardpoints: [
           { name: 'gun', part: 'fuselageFwd', local: [0.55, 0.35, 2.4], store: 'cannon20' },
-          { name: 'podL', part: 'wingL2', local: [4.95, -0.05, -1.6], store: 'aam' },
-          { name: 'podR', part: 'wingR2', local: [-4.95, -0.05, -1.6], store: 'aam' },
+          { name: 'podL', part: 'wingL2', local: [4.62, -0.29, -1.05], store: 'aam' },
+          { name: 'podR', part: 'wingR2', local: [-4.62, -0.29, -1.05], store: 'aam' },
           { name: 'podL2', part: 'wingL1', local: [2.6, -0.45, -0.6], store: 'rocketPod' },
           { name: 'podR2', part: 'wingR1', local: [-2.6, -0.45, -0.6], store: 'rocketPod' },
         ],

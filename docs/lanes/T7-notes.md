@@ -47,7 +47,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `isJet` in `src/plane/types.ts`; `PLANE_TYPES` stays the 4 civil ones for menus/pickers).
   - Models: data in `models/designs.ts` (+ `JetDef` buried engine, `IntakeDef`, `CantedFinDef` twin fins, `vtail`,
     `JetExtras` seat / spine speed brake / hook / rails / bays, `cockpit.single`), pieces in `models/jetparts.ts`
-    (nozzle can with petals / serrated lip, intake duct, spine panel surface, rail, hook surface), AB flame shader
+    (nozzle can with petals / serrated lip, intake duct, spine panel surface, rail, hook surface, `buildStore`:
+    static pylons + aam / rocketPod / bomb shapes at the non-gun hardpoints, skipped for bay jets — P03 replaces them
+    when it draws / fires real stores), AB flame shader
     `models/flame.ts` (1 additive cone per engine, child of engineN, warmed in PlaneFactory.warmup). New SurfRoles
     `ruddervator | speedbrake | hook` (visual.setControls `speedBrake`, `hook`). Canopy = its own part `canopy`
     (joint `cockpit|canopy`, loft option `glass: 'skip' | 'only'`), `visual.seat` / `hookPoint` / `hardpoints` (root).
@@ -65,7 +67,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Feature `src/features/jets/`: Become `plane.<jet>` (group Jets), Spawn `jet.<jet>` (parks the flyable record),
     actions `jets.afterburner` (pad BOOST) + `jets.speedbrake` (pad BRAKE, phone r3), AB chip, red AB zone injected
     into the phone throttle (`.ft-track`), commands `afterburner` (`ab`), `speedbrake`, `hook`, `runway`, agent state
-    `jets`, Codex P01. X01 plane host uses `visual.hardpoints` for jets.
+    `jets`, Codex P01. X01 plane host uses `visual.hardpoints` for jets; X01 player target: stealth 1 − 1/lockTime
+    (Wraith 2/3 → Lock.ts locks 3× slower), heat 1 with the AB lit.
+  - Decisions: speedBrakeCd 0.08 (the spec's 0.035 gave ~3.8 m/s², not its stated ≈ 9 m/s²); the speed push eases off
+    while the brake is out; Mach 1 below 200 m AGL = toast + slow-mo 0.35 for 0.9 s + shake (F15 owns cone/boom fx).
 
 ## Gotchas
 - Weapon blasts without D01: `fx.explosionEx` + `planeExplosion {kind:'missile'}` (NOT the legacy `explosion`
