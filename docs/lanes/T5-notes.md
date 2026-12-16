@@ -236,6 +236,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     basis), caches the far linear paint (`linPaint`), `uploadFirst()` keeps ONE update range per attribute and makes
     its `clearUpdateRanges` a no-op (three's `length = 0` frees the array, the next push allocates).
   - Airports: an on-pad urgent build runs whole only behind a fade (else 6 ms slices).
+  - Traffic (2nd pass, from the browser tour): `Lanes.projectQ(fn(r))` takes its query in `qx qz qR` and hands the
+    hit in `hitS hitL hitD` (obstacles go in through `oX oZ oVX oVZ oHalf oWid`); TrafficPhysics reuses `_tv/_rv`
+    for Rapier; sim refresh sums `inLen` locally and keeps its candidate arrays (`nCand`); refill ≤ 40 cars / step.
+  - Hitch tour 2026-12-16 (GPU, loaded machine, calm p50 50 ms): no highways / airports system hitches left
+    (highways ≤ 7 ms behind the fade, out of the origin-shift top listeners); the tour's 10 s alloc window is JIT
+    warm-up (traffic ~2 MB/s there, ~40 kB/s steady in the node probe); three's renderBufferDirect (T1) leads.
 
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`

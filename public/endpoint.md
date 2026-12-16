@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 229 · 2026-12-16
+Endpoint version: 230 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3311,6 +3311,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v230 · 2026-12-16:** Lane notes only: how the road and traffic streaming stays hitch-free (no gameplay change).
 
 - **v229 · 2026-12-16:** Dense traffic no longer churns memory (fewer GC stutters while driving), a teleport refills the streets over a few frames instead of one, and arriving on an airport pad in view builds it in slices. Try it: drive downtown in heavy traffic, or teleport onto an airport.
 
