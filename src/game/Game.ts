@@ -25,6 +25,8 @@ import { installCoreCommands } from './coreCommands';
 import { installCoreContent } from './coreContent';
 import { installPerfCommands, showPerfHud } from './perfCommands';
 import { installPhysicsCommands } from './physicsCommands';
+import { installDrawCommands } from './drawCommands';
+import { setXray } from '../ui/debug/xray';
 import { registerTestFeature } from './featureTest';
 
 import { World } from '../world/World';
@@ -184,6 +186,7 @@ export class Game implements GameActions {
     installCoreContent();
     installPerfCommands();
     installPhysicsCommands(ctx); // Z05: bodies / cleanup / god item / Codex
+    installDrawCommands(); // Z03: draws / xray
     if (params.has('featuretest')) registerTestFeature(params.get('featuretest') ?? '');
     this.createFeatures();
 
@@ -261,6 +264,7 @@ export class Game implements GameActions {
 
     const params = new URLSearchParams(location.search);
     if (params.has('perfhud')) showPerfHud(ctx, true); // Z01: live perf graph (phones: the manual test tool)
+    if (params.has('xray')) setXray(ctx, true); // Z03: the draw audit as a look (tinted by owner, red = instance me)
     if (params.has('autostart')) {
       this.titleDone();
       this.play();

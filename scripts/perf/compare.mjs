@@ -51,6 +51,28 @@ function readJson(p, d = null) {
   }
 }
 
+/** Z03: perf/audit.json (scripts/perf/audit.mjs): flags per owner over every profile / viewpoint, for the hints. */
+let auditFlags = null;
+function flagsOf(owner) {
+  if (auditFlags === null) {
+    auditFlags = new Map();
+    const a = readJson(join(root, 'perf', 'audit.json'));
+    for (const p of Object.values(a?.profiles ?? {}))
+      for (const v of Object.values(p?.viewpoints ?? {}))
+        for (const f of v?.flags ?? []) {
+          if (f.kind === 'untagged' || f.kind === 'casters') continue;
+          for (const o of String(f.owner).split(', ')) {
+            const name = o.replace(/ ×\d+$/, '');
+            const set = auditFlags.get(name) ?? new Set();
+            set.add(f.kind === 'budget' ? 'over budget' : `${f.kind} me`);
+            auditFlags.set(name, set);
+          }
+        }
+  }
+  const s = auditFlags.get(owner);
+  return s?.size ? ` [audit: ${[...s].join(', ')}]` : '';
+}
+
 /** Owners whose draws / tris grew the most vs the baseline (or the biggest ones when there is no baseline). */
 function ownerHint(last, base, field) {
   const col = field === 'tris' ? 2 : 1;
@@ -59,9 +81,9 @@ function ownerHint(last, base, field) {
   if (base?.owners?.length) {
     const was = new Map(base.owners.map((o) => [o[0], o[col]]));
     const d = [...now].map(([o, v]) => [o, v - (was.get(o) ?? 0)]).filter(([, dv]) => dv > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
-    if (d.length) return `owner: ${d.map(([o, dv]) => `${o} +${k(dv)}`).join(', ')}`;
+    if (d.length) return `owner: ${d.map(([o, dv]) => `${o} +${k(dv)}${flagsOf(o)}`).join(', ')}`;
   }
-  return `top owners: ${[...now].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([o, v]) => `${o} ${k(v)}`).join(', ')}`;
+  return `top owners: ${[...now].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([o, v]) => `${o} ${k(v)}${flagsOf(o)}`).join(', ')}`;
 }
 
 function systemsHint(last, base) {

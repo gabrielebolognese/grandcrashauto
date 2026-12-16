@@ -3,6 +3,7 @@ import { CONFIG } from '../config';
 import type { Perf } from './Perf';
 import { installShadowDepthVariants } from './shadowDepth';
 import { installMaterialVariants } from './materialVariants';
+import { tickPools } from './InstancedPool';
 
 /**
  * Renderer + main loop (spec §14). Owner: core.
@@ -88,6 +89,8 @@ export class Engine {
    * (tone mapping + output colour space), so core/warm.ts compiles with the same kind of target bound.
    */
   sceneTarget: THREE.WebGLRenderTarget | null | undefined = undefined;
+  /** Z03: drawn after every frame (the ?xray overlay; debug only), after stats were read. */
+  afterRender: (() => void) | null = null;
 
   constructor(container: HTMLElement, antialias: boolean) {
     this.canvas = document.createElement('canvas');
@@ -307,11 +310,13 @@ export class Engine {
   }
 
   render(dt = 0): void {
+    tickPools(this.camera); // Z03: InstancedPool uploads / distance bands, right before the frame is drawn
     this.renderer.info.reset();
     if (this.post && this.view.scene === this.scene) this.post.render(dt);
     else this.renderer.render(this.view.scene, this.view.camera);
     this.stats.calls = this.renderer.info.render.calls;
     this.stats.triangles = this.renderer.info.render.triangles;
+    if (this.afterRender !== null) this.afterRender();
   }
 }
 

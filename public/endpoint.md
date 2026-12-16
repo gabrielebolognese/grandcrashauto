@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 542 · 2026-12-16
+Endpoint version: 543 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7222,6 +7222,26 @@ re-select their shader every frame, and the floating-origin shift's core part is
 less garbage collection while driving through busy places. Nothing to do when filming. For the curious:
 `perf json` counters `shadowSubs` (depth shaders in use), `matShadow` / `matAlphaMixed` (should stay 0 or tiny).
 
+### Z03 · Draw-call X-ray (developer tool)
+
+What it is: a look under the hood of the renderer. One audited frame lists every draw call by the feature or module
+that drew it (draws, triangles, shadow draws, shader programs) and flags what wastes them: the same mesh drawn many
+times separately ("instance me"), many small meshes of one material ("merge me"), identical materials that should be
+one ("share me"), too many shadow casters, features over their draw budget. `?xray` (or `xray on`) turns it into a
+look: every object tinted by its owner's colour, its draw count floating over it, and big red boxes around anything
+that should have been instanced. Developer tool: not part of the stable contract, commands may change.
+
+| Command | What it does |
+|---|---|
+| `draws` (alias `drawaudit`) | one audited frame: top 30 owners (draws · triangles · shadow draws · programs · materials · geometries · instanced draws / instances) + the flags |
+| `draws 50 tris` | top 50, sorted by triangles |
+| `draws flags` | only the flags (instance me, merge me, share me, casters, over budget, untagged objects) |
+| `draws json` | the whole report as JSON (`mainDraws`, `shadowDraws`, `programs`, `byOwner`, `flags`, `untagged`) |
+| `xray` / `xray on` / `xray off` | the X-ray look (doubles the draw calls while on; also the `?xray` URL parameter) |
+
+Filmable scene (the X-ray city): `weather clear; time 12; teleport downtown; xray on` then drive or `fly jumbo agl 300`:
+the city breaks into owner colours with floating labels ("traffic · 3 draws · 40k tris"). `xray off` to end.
+
 ### Z05 · Physics budget (wrecks stay, frame rate holds)
 
 What it is: the physics engine keeps a budget, so a 200-object chain reaction keeps its frame rate. Every moving
@@ -7254,6 +7274,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v543 · 2026-12-16:** New developer tools: `draws` lists every draw call by the feature that made it and flags waste (instance me, share me, too many shadow casters, over budget); `xray on` (or ?xray) tints the world by owner with floating draw counts and red boxes around meshes that should be instanced. ?debug panel: new Draws section.
 
 - **v542 · 2026-12-16:** Thousands of people: shop fronts and plazas fill up (far crowds are tiny animated stick people), and explosions now send panic rolling outward as a wave, street after street; the fled walk back 20 s later. God menu → World → People density 0.5–3×, or `people density 3` / `people panic`.
 

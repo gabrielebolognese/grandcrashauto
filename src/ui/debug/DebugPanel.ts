@@ -7,6 +7,7 @@ import { h, isEditable } from '../dom';
 import type { UIHost } from '../host';
 import { copyText, FeatureStateView } from './featureState';
 import { PerfView } from './perfView';
+import { DrawsView } from './drawsView';
 import { len2 } from '../../core/math';
 
 /**
@@ -24,6 +25,8 @@ export class DebugPanel {
   private fstate: FeatureStateView;
   /** Z01: ctx.perf numbers + the per-system owner table. */
   private perfView: PerfView;
+  /** Z03: the draw audit (top owners by draws / tris, flags, X-ray). */
+  private drawsView: DrawsView;
   private open = false;
   private built = false;
   private statT = 0;
@@ -40,6 +43,7 @@ export class DebugPanel {
     this.reg = h('pre', { class: 'dbg-stats dbg-reg' });
     this.fstate = new FeatureStateView(host);
     this.perfView = new PerfView(host);
+    this.drawsView = new DrawsView(host);
     const copy = h('button', { class: 'dbg-btn', type: 'button', text: 'Copy config JSON' });
     copy.addEventListener('click', () => this.copyConfig());
     const reset = h('button', { class: 'dbg-btn', type: 'button', text: 'Reset all to defaults' });
@@ -56,6 +60,7 @@ export class DebugPanel {
       h('div', { class: 'dbg-h' }, h('b', { text: 'Debug' }), h('span', { class: 'dbg-close', text: '×', onClick: () => this.toggle(false) })),
       h('details', { class: 'dbg-sec', open: true }, h('summary', { text: 'Stats' }), this.stats),
       this.perfView.el,
+      this.drawsView.el,
       h('details', { class: 'dbg-sec', open: true }, h('summary', { text: 'Quick actions' }), this.actions),
       this.fstate.el,
       h('details', { class: 'dbg-sec', onToggle: (e: Event) => (e.target as HTMLDetailsElement).open && this.fillRegistry() }, h('summary', { text: 'Registry (features, keys, slots, commands)' }), this.reg),
@@ -91,6 +96,7 @@ export class DebugPanel {
     if (!this.open) return;
     this.fstate.update(dt);
     this.perfView.update(dt);
+    this.drawsView.update(dt);
     this.statT -= dt;
     if (this.statT > 0) return;
     this.statT = 0.25;

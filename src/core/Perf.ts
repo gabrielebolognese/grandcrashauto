@@ -5,6 +5,7 @@ import type { EventBus, EventTimer } from './EventBus';
 import type { GameEvents } from './events';
 import { materialVariantStats, materialVariantsOf } from './materialVariants';
 import { shadowDepthStats } from './shadowDepth';
+import { drawOwnerOf as ownerOf } from './drawAudit';
 import type { Physics } from './Physics';
 
 /**
@@ -899,10 +900,13 @@ export class Perf implements EventTimer {
       e.tris += info.triangles - t0;
       if (scene === null) e.shadow++;
     };
+    const after = this.engine.afterRender; // Z03: the ?xray overlay is not part of the frame
+    this.engine.afterRender = null;
     try {
       this.engine.render(0);
     } finally {
       r.renderBufferDirect = orig;
+      this.engine.afterRender = after;
     }
     return [...map.values()].sort((a, b) => b.draws - a.draws || b.tris - a.tris);
   }
@@ -1129,27 +1133,6 @@ function sign(v: number): string {
 function shortUrl(u: string): string {
   const q = u.split('?')[0];
   return q.slice(q.lastIndexOf('/') + 1) || q;
-}
-
-/** userData.owner (Z03) or perfOwner of the nearest tagged ancestor; untagged = the top-level object's name / type. */
-function ownerOf(o: THREE.Object3D | null): string {
-  let x = o;
-  let below: THREE.Object3D | null = null;
-  while (x) {
-    const u = x.userData;
-    if (u) {
-      if (typeof u.owner === 'string' && u.owner) return u.owner;
-      if (typeof u.perfOwner === 'string' && u.perfOwner !== 'untagged') return u.perfOwner;
-    }
-    if ((x as THREE.Scene).isScene) {
-      const t = below ?? x;
-      const geo = (o as THREE.Mesh | null)?.geometry?.type ?? '';
-      return `untagged:${t.name || t.type}${geo ? '/' + geo : ''}`;
-    }
-    below = x;
-    x = x.parent;
-  }
-  return 'postfx'; // full-screen passes and other meshes outside the scene graph
 }
 
 function pct(sorted: Float32Array, q: number): number {

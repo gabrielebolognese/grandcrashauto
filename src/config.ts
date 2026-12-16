@@ -2257,6 +2257,28 @@ export const CONFIG = {
     prewarmCapMs: 1500, // prewarm(): never wait longer for compileAsync
     materialVariants: true, // Z02-b: main-pass variants per mesh kind / three double pass (core/materialVariants.ts)
     shadowDepth: true, // Z02-c: shadow pass draws three's shared depth material as our own per kind + alphaTest (core/shadowDepth.ts)
+    // Z03 draw audit (core/drawAudit.ts: `draws`, ?debug Draws, ?xray, scripts/perf/audit.mjs)
+    audit: {
+      instanceMin: 4, // same (geometry, material) drawn this many times as separate meshes → "instance me"
+      mergeMin: 12, // one owner draws one material this often over ≥ 6 small geometries → "merge me"
+      maxShadowDraws: 60, // shadow-pass draws over this → "too many casters"
+      // main-pass draw targets per owner at medium quality (Z03 per-kind table); owners not listed have none
+      budgets: {
+        npcs: 6, // people ≤ 1 per LOD band
+        traffic: 16, // cars ≤ 1 per model per LOD
+        props: 24, // parked cars ≤ 1 per model per LOD, props one per kind
+        terrain: 48, // chunk meshes + trees ≤ 3 per LOD band
+        missiles: 6, // far planes 1, missile trails 1
+        fx: 12, // fx pools (4 already)
+        towers: 12,
+        animals: 8, // ≤ 1 per species
+        ragdolls: 4,
+        damage: 8, // debris ≤ 1 per material kind
+        citydamage: 8,
+        highways: 24,
+      } as Record<string, number>,
+    },
+    poolRefillFrames: 6, // Z03 InstancedPool: LOD / distance bands are refilled every N frames
   },
 };
 

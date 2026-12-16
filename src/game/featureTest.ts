@@ -3,6 +3,7 @@ import { BodyInterpolator, G, groups, RAPIER } from '../core/Physics';
 import type { GameContext, PlayerMode } from './contracts';
 import { defineFeatureConfig, registerFeature, type FeatureSystem } from './features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, registerSpawnable, type SpawnHandle } from './registry';
+import { registerZ03Test } from './z03Test';
 
 /**
  * Z00 · `?featuretest`: a tiny feature registered from core, so smoke scenarios (scripts/scenarios/z00.mjs) can prove
@@ -28,6 +29,7 @@ export function registerTestFeature(variant: string): void {
     id: 'core.featuretest', title: 'Feature test', pitch: 'The plug-in plumbing, end to end.', category: 'Debug', feature: 'test',
     controls: { pc: 'F9 ping', pad: '-', phone: 'TEST chip' }, actions: ['test.ping'], tryIt: 'spawn test.cube x5 sky',
   });
+  registerZ03Test(() => (sys ? (p, v) => sys!.spawn(p, v) : null)); // Z03: testdraws / testpool
   if (variant === 'dupes') registerTestDupes();
 }
 

@@ -197,6 +197,22 @@ conventions, ownership and how to verify your work.
   within 450 m of the player (gone beyond 650 m, built through ctx.tasks, a blast builds its radius first, a
   disabled collider is rebuilt disabled). Handles change on rebuild: never keep a streamed collider without
   `world.colliders.contains(c.handle)`. `addStaticLocal` takes a LOCAL aabb.
+- **Draw calls (Z03)** — every kind of thing costs one draw call per LOD band:
+  - Owner convention: what you add to `engine.scene` carries `userData.owner = '<feature | module>'` (core stamps
+    `perfOwner` on adds made while your system / feature / command runs; set `owner` yourself for adds from worker
+    callbacks, promises, timers). Check with `draws` / `draws flags` (one audited frame: draws / tris / shadow / programs
+    per owner + "instance me / merge me / share me / casters / over budget / untagged"), `?xray`, ?debug "Draws",
+    `node scripts/perf/audit.mjs` (3 viewpoints → perf/audit.json; = your one smoke run). Owner budgets:
+    `CONFIG.perf.audit.budgets`.
+  - Crowds of one kind: `new InstancedPool({ owner, geometry, material, capacity, lods?: [{ geometry, distance }],
+    maxDistance?, colors?, castShadow?, ctx })` (src/core/InstancedPool.ts), add `pool.object` to the scene: stable slots,
+    `add / set / setColor / remove` O(1), `promote(slot, out)` = hidden THIS frame + its matrix for the real physics
+    object, `demote(matrix)`, `nearest(x, y, z, r)` / `forEachNear`, origin-shift free (no handler needed), uploads and
+    LOD refills done by core right before the frame. `dispose()` leaves geometry / material to you.
+  - Shared materials (src/core/materials.ts): `libMaterial('vc.flat' | 'vc.smooth' | 'vc.glossy' | 'ic.flat' |
+    'ic.glossy' | 'glass' | 'emissive.neon' | 'foliage', ctx)` (vc = vertex colours, ic = instance colours),
+    `sharedStandard({ color, roughness, metalness, flatShading, … })` / `sharedBasic` / `sharedMaterial(key, make)`:
+    one material per parameter set; their `dispose()` is a no-op (safe inside disposeObject).
 - **Time** `ctx.game.holdTimeScale(owner, scale | null)`: effective = min(holds) × explosion dip. Never write
   `engine.timeScale` directly.
 - **Hitch-free (Z02)** — first-time work is THE hitch source (shader compiles 20–200 ms, big merges, collider batches):
