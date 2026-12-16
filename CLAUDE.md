@@ -13,6 +13,14 @@ conventions, ownership and how to verify your work.
 - Lanes: `node scripts/lanes/land.mjs --title … --changelog …` (land on main), `node scripts/lanes/task.mjs done|blocked|followup|ask`,
   `node scripts/lanes/status.mjs` (see `docs/LANES.md`).
 - `npm run build` — static build into `dist/` (base `./`, works from any static host/sub-path).
+- **Perf (Z01)**: `node scripts/perf/run.mjs --quick` (city-drive, flight-low, chain; `--only a,b`, `--mobile`, `--gpu`)
+  = one build + one headless page through the smoke slot (it IS your one smoke run of the task) → table vs
+  `perf/baseline.json` (budgets: SPEC-PART4 §6), exit 1 on a regression with owner hints. Scenarios: data in
+  `scripts/perf/scenarios.mjs`. Only Z11 runs the full suite / `--accept`. In game: `ctx.perf` (`?perf`, `?perfhud` live
+  graph, `?debug` → panel "Perf" section; command `perf [show|reset|json]`); every system / feature is timed under its
+  name, and what a system / feature / command adds to the scene is its draw-call owner (`userData.perfOwner`; set
+  `userData.owner` yourself to override). Feature sub-timings: `const id = ctx.perf.id("<feature>.<part>")` once, then
+  `ctx.perf.begin(id)` / `end(id)`.
 - `node scripts/smoke.mjs --tag <yourname>` — headless Chromium (SwiftShader) smoke test: builds into a private temp dir,
   loads `?debug&autostart`, drives (W, D, Space), explodes (X), resets (R), screenshots to `.smoke/<tag>/*.png` and prints
   a JSON summary (fps, draw calls, triangles, errors, car position…). **Always use your own `--tag`** (parallel agents).

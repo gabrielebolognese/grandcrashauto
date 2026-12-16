@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 116 · 2026-12-16
+Endpoint version: 117 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1775,9 +1775,26 @@ summary object and `gca.perf.show()` / `gca.perf.reset()` work too.
 
 Example: `perf reset; wait 10; perf` after setting up a heavy scene tells you which feature ate the frames.
 
+**Benchmark Boulevard** (`bench`), the stress test that is also a show: the nearest highway is packed with every
+vehicle kind in four lanes, nose to tail, a crowd lines the hard shoulder, your car parks behind the jam, then a jumbo
+comes in low along the road and ploughs into the middle of it in slow motion. Afterwards a result card shows how the
+game coped (fps, p95 frame time, the worst frame, draw calls, physics bodies); `bench last` repeats it, `bench stop`
+clears everything it spawned. Also in the god menu (Chaos ▸ Showpieces).
+
+| Command | Example |
+|---|---|
+| `bench` | `rec on; bench; wait 16` films the whole thing (impact ≈ 8 s in) |
+| `bench last` | the last run's numbers |
+| `bench stop` | clears the vehicles and the crowd it spawned |
+
+Filmable scene: `rec on; day; weather clear; bench; wait 16` (the jumbo flies over your parked car and dives into
+the jam; the camera rides behind it, the impact plays at 0.3× speed).
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v117 · 2026-12-16:** New showpiece + stress test: type `bench` (or god menu ▸ Chaos ▸ Showpieces) to pack the nearest highway with every vehicle kind and a roadside crowd, then watch a jumbo dive into it in slow motion; a result card shows fps, worst frame and draw calls. Developers: `node scripts/perf/run.mjs --quick` compares 3 perf scenarios with the new baseline.
 
 - **v116 · 2026-12-16:** Weirdness rings are 10x bigger and 10x further apart: realistic land for 40 km around the city, dramatic from 40 km (right across the Halcyon Sea in the south and west), uncanny from 120 km, fantasy from 300 km, absurd beyond 700 km, each biome now tens to hundreds of km wide. Getting there stays instant: Tab -> Teleport -> Biomes (all 27 biomes plus new 'Ring 1-4' entries that drop you just past each border), the map zooms out to ~5,000 km (N, then wheel out or Home), or 'biome go <key>' / 'teleport ring.3'.
 

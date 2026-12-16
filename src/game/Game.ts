@@ -377,6 +377,10 @@ export class Game implements GameActions {
     const core = new Set<string>(['ui', 'garage', 'input', 'focus', 'quality', 'physics']);
     for (const s of this.simSystems) if (!this.perfNames.has(s)) core.add(s.name);
     for (const [sys, name] of this.perfNames) if (core.has(name)) this.perfNames.set(sys, `feature:${name}`);
+    // every sim system and feature is listed in perf().systems from the start (0 ms until it runs)
+    for (const s of this.simSystems) this.perf.id(this.perfNames.get(s) ?? s.name);
+    for (const f of this.features) this.perf.id(this.perfNames.get(f.sys) ?? f.def.name);
+    for (const n of ['physics', 'input', 'focus', 'ui', 'quality']) this.perf.id(n);
   }
 
   private get simulating(): boolean {

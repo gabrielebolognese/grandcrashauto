@@ -79,6 +79,19 @@ export interface PerfCounters {
   heapGrowthMB: number | null;
 }
 
+export interface PerfRecent {
+  frames: number;
+  seconds: number;
+  fps: number;
+  p95FrameMs: number;
+  maxFrameMs: number;
+  over33: number;
+  p95JsMs: number;
+  p95Calls: number;
+  maxCalls: number;
+  maxTris: number;
+}
+
 export interface PerfSummary {
   enabled: boolean;
   /** Frames in the window and their real duration. */
@@ -380,7 +393,39 @@ export class Perf {
     return { p50: r2(pct(s, 0.5)), p95: r2(pct(s, 0.95)), p99: r2(pct(s, 0.99)), max: r2(s[n - 1]), avg: r2(sum / n) };
   }
 
-  /** p50 / p95 / max / avg of every system (last 240 frames), highest p95 first. */
+  /** Numbers of the last `n` frames (≤ the window) without resetting it: the bench's own result card. */
+  recent(n: number): PerfRecent {
+    const N = Math.max(0, Math.min(Math.floor(n), this.count));
+    const out: PerfRecent = { frames: N, seconds: 0, fps: 0, p95FrameMs: 0, maxFrameMs: 0, over33: 0, p95JsMs: 0, p95Calls: 0, maxCalls: 0, maxTris: 0 };
+    if (!N) return out;
+    const s = this.scratch.subarray(0, N);
+    const take = (ring: Float32Array) => {
+      for (let i = 0; i < N; i++) s[i] = this.last(ring, i);
+      s.sort();
+      return s;
+    };
+    let secs = 0;
+    for (let i = 0; i < N; i++) {
+      const ms = this.last(this.frameMs, i);
+      secs += ms / 1000;
+      if (ms > 33.4) out.over33++;
+      if (ms > out.maxFrameMs) out.maxFrameMs = ms;
+      const c = this.last(this.calls, i);
+      if (c > out.maxCalls) out.maxCalls = c;
+      const t = this.last(this.tris, i);
+      if (t > out.maxTris) out.maxTris = t;
+    }
+    out.seconds = r2(secs);
+    out.fps = secs > 0 ? r1(N / secs) : 0;
+    out.maxFrameMs = r1(out.maxFrameMs);
+    out.p95FrameMs = r1(pct(take(this.frameMs), 0.95));
+    out.p95JsMs = r2(pct(take(this.jsMs), 0.95));
+    out.p95Calls = Math.round(pct(take(this.calls), 0.95));
+    return out;
+  }
+
+  /** p50 / p95 / max / avg of every system registered with id() (last 240 frames; 0 = too cheap to see at the
+   * browser's timer resolution), highest p95 first. */
   systemStats(): PerfSystemStat[] {
     const n = this.sysCount;
     const out: PerfSystemStat[] = [];
@@ -388,14 +433,11 @@ export class Perf {
     const s = this.scratch.subarray(0, n);
     for (let i = 0; i < this.names.length; i++) {
       let sum = 0;
-      let any = false;
       for (let f = 0; f < n; f++) {
         const v = this.sysRing[f * MAX_SYS + i];
         s[f] = v;
         sum += v;
-        if (v > 0) any = true;
       }
-      if (!any) continue;
       s.sort();
       out.push({ name: this.names[i], p50: r3(pct(s, 0.5)), p95: r3(pct(s, 0.95)), max: r3(s[n - 1]), avg: r3(sum / n) });
     }

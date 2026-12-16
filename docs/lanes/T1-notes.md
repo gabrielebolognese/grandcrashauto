@@ -105,6 +105,39 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   reports any registered command / alias named like a built-in agent word without `override: true` (it would never
   run: Agent.exec dispatches registered commands first only when override or not built-in).
 
+- **Z01 perf dashboard** (2026-12-16):
+  - `src/core/Perf.ts` = `ctx.perf` (GameContext member; Game creates it, `engine.perf` = same). On with `?perf ?perfhud ?debug`
+    or `perf start`. Rings: 1200 frames (frame / JS / fixed / physics / update / render ms, steps, calls, tris), per system
+    240 frames (one flat Float32Array, `id(name)` index table, cap 160 names → 'other'), counters every 30 frames (bodies,
+    awake via `world.islands.forEachActiveRigidBodyHandle`, colliders, programs, geometries, textures, heap).
+    `summary()` / `text()` / `recent(n)` (last n frames, no reset: the bench) / `systemStats()` / `counters()`.
+    `hitches[]` is empty: Z02 fills it.
+  - Timing: Engine.tick (fixed total, update, render submit, raw unclamped frame interval) → `perf.frame()`; Game.guard
+    times every system call (`perf.sys(owner, t0)`), physics.step (+ `physicsStep`), 'input' (input+triggers+timers),
+    'focus' (streaming focus + origin shift), 'quality'. Features are timed under their folder name; a name that equals a
+    core system's gets `feature:` (src/features/world vs ctx.world → `feature:world`). All names pre-registered
+    (namePerfFeatures) so `systems` lists every sim system + feature even at 0 ms.
+  - Draw-call owners: `perf.owner` = who runs now (guard while recording, every init / warmup, Agent.exec: `cmd:<word>`
+    for built-ins, the feature for registered commands, core spawn: `def.feature`, Game.spawnCar: 'vehicle').
+    `perf.tagAdds(scene, camera)` patches those two objects' `add` to stamp `userData.perfOwner`. `perf.drawOwners()` = one
+    extra render with `renderer.renderBufferDirect` wrapped (instance property in r187): draws / tris / shadow per owner
+    (`userData.owner` (Z03 convention) wins, untagged → `untagged:<name|type>/<geometry>`, outside the scene → 'postfx').
+  - UI: `src/ui/debug/PerfHud.ts` + perf.css (160×44 canvas under the GOD slot: left sl+10, top st+66 (62 when < 400 px
+    tall), pointer-events none, 4 Hz setInterval), `src/ui/debug/perfView.ts` (debug panel Perf section).
+    `src/game/perfCommands.ts`: `perf [start|stop|reset|show|hide|json]`, agent state 'perf', `showPerfHud`.
+    `gca.perf()` (+ start/stop/reset/show/text) in Agent.ts api (only in ?agent).
+  - Scripts: `scripts/perf/scenarios.mjs` (data, CALM prefix, QUICK, BUDGETS), `suite.mjs` (smoke --script; "wait N" =
+    game seconds, polled; "?cmd" optional; missing required word → n/a; gc → reset → measure → summary + drawOwners
+    → gc → shot), `run.mjs` (spawns smoke --tag perf, desktop = quality high, --mobile = phone medium; perf/last.json
+    (git-ignored) + perf/history.jsonl (`merge=union` in .gitattributes) → compare), `compare.mjs` (counters 10 % +
+    abs step, timings 20 % only when last AND baseline are --gpu, heap = budget only; --accept writes the profile's
+    entries with `waived` = budgets already broken (⚠ until they get worse)). smoke.mjs launches with --expose-gc +
+    --enable-precise-memory-info. Z03: plug its audit.json into compare's owner hints when it exists.
+  - `src/features/bench/` = Benchmark Boulevard (`bench [stop|last]`, god item chaos ▸ Showpieces, agent state 'bench'):
+    findRespawn → pack of every vehicle spawnable (groups /car|big|service|truck|…/) 4 lanes × 10 rows + people on the
+    shoulder, car parked 26 m behind, then `fly jumbo target <aim> in 5 from <back along the road> agl 60 speed 95`,
+    slow-mo hold 0.3 within 115 m (4.5 s real), result card from `perf.recent()` 7 game s after.
+
 ## Gotchas
 - Chrome keeps only the LAST `--disable-features` switch and Playwright puts its own list first: a script's own
   `--disable-features=X` silently re-enables Playwright's (PaintHolding, TcpPortRandomizationWin…). Use
@@ -138,6 +171,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
+- Z01 first quick run (2026-12-16 08:12, SwiftShader, quality high, machine busy): 203 s wall, only 3–6 frames per
+  window (0.2–0.6 fps; render submit 3.2 s in city-drive = SwiftShader + shader compiles). Since then non-GPU runs draw
+  at render scale 0.4 (counters don't depend on it), warm-up 4 s, windows 8 s: re-check the wall time (≤ 3 min) and
+  re-accept the baseline (Z11) once a run has ≥ 8 frames per window (until then compare's thin-frame rule turns counter
+  regressions into ⚠). No phone baseline yet: a HEALTH run with `run.mjs --quick --mobile` then `compare.mjs --accept`.
+  `bench` and the other full-suite scenarios have never run (only Z11 runs the full suite): check their setup logs.
+  First numbers: airports = top system in city-drive (p95 128 ms!) and flight-low (17.7 ms) → asked T5.
+  flight-low heap growth 11.2 MB in 10 s (> 8 MB budget, waived in the baseline).
 - U01 leftovers: TopBar 💥 label in part-4 modes; plane / foot phone layouts were reasoned from CSS only (the one
   smoke run showed car phone 844×390 + desktop: clean); `scripts/scenarios/u01.mjs` not written (build-don't-test).
   Done: every mode but car / plane / foot borrows WalkControls (stick + look surface, walker buttons hidden while

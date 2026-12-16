@@ -7,7 +7,7 @@
  *            under SwiftShader's slow frames too). A command word prefixed with "?" is optional (skipped when that
  *            feature has not registered it). A required word nobody registered → the scenario reports "n/a" (8 lanes
  *            land at different times).
- *   seconds  measured window (real time) after the warm-up (default warm-up 5 s, see suite.mjs)
+ *   seconds  measured window (real time) after the warm-up (default warm-up 4 s, see suite.mjs)
  *   profiles which run profiles include it ('desktop' = quality high, 'phone' = medium on a phone UA); default both
  *
  * Every setup starts from a calm, repeatable world (clear noon, no random weather / chaos), so counters (draw calls,
@@ -19,9 +19,9 @@ export const CALM = 'weather clear; time 12; ?chaos off; ?autoslowmo off';
 
 export const SCENARIOS = [
   { name: 'menu-idle', setup: 'menu', seconds: 6 },
-  { name: 'city-drive', setup: 'car; teleport downtown; wait 1.5; gas 20 0.5', seconds: 10 },
+  { name: 'city-drive', setup: 'car; teleport downtown; wait 1.5; gas 20 0.5', seconds: 8 },
   { name: 'highway-drive', setup: 'car; teleport highway; wait 1.5; gas 20 0.85', seconds: 10 },
-  { name: 'flight-low', setup: 'fly jumbo agl 25', seconds: 10 },
+  { name: 'flight-low', setup: 'fly jumbo agl 25', seconds: 8 },
   { name: 'flight-high', setup: 'fly jumbo agl 3000', seconds: 8 },
   { name: 'crowd', setup: 'car; teleport downtown; wait 1.5; char spawn 80 cheer', seconds: 8 },
   { name: 'missiles', setup: 'fly airliner agl 1500 speed 150; wait 2.5; shoot nearest from octo all spread', seconds: 8 },
@@ -32,9 +32,9 @@ export const SCENARIOS = [
   {
     name: 'chain',
     setup: 'car; teleport downtown; wait 1.5; damage tanks 8 ahead 30 spacing 6; spawn fleet.random x8 ahead 28; wait 1; blast medium ahead 30',
-    seconds: 10,
+    seconds: 8,
   },
-  { name: 'bench', setup: 'bench', seconds: 12, warmup: 2 },
+  { name: 'bench', setup: 'bench', seconds: 14, warmup: 3 },
 ];
 
 /** --quick: the three every lane runs (one drive, one flight, one destruction). */

@@ -15,7 +15,7 @@ import { CALM, QUICK, SCENARIOS } from './scenarios.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const env = process.env;
 const OUT = env.GCA_PERF_OUT || resolve(root, '.smoke', 'perf', 'suite.json');
-const WARMUP = Number(env.GCA_PERF_WARMUP || 5);
+const WARMUP = Number(env.GCA_PERF_WARMUP || 4);
 const say = (s) => console.log(`[perf] ${s}`);
 
 function chosen() {
@@ -136,6 +136,19 @@ export default async function (page, h) {
   // the game boots with ?autostart: give it a moment, then make sure the recorder is on
   await page.waitForTimeout(1500);
   await page.evaluate(() => window.__game.ctx.perf.start());
+  // SwiftShader renders on the CPU of a shared laptop (the first baseline got 3 frames in 10 s at full res): counters
+  // (calls, triangles, bodies, programs) do not depend on the resolution, so draw at the minimum render scale there
+  if (!gpu) {
+    await page.evaluate(() => {
+      const c = window.__game.ctx;
+      try {
+        c.settings.set({ dynamicResolution: false });
+      } catch {
+        /* settings */
+      }
+      c.engine.setRenderScale(0.4);
+    });
+  }
   const res = { profile, quality: info.quality, gpu, gpuName: info.gpu, startedAt: new Date().toISOString(), scenarios: {} };
   for (const sc of chosen()) {
     if (sc.unknown) {
@@ -174,7 +187,7 @@ export default async function (page, h) {
         } catch (e) {
           owners = [{ owner: `error: ${e?.message ?? e}`, draws: 0, tris: 0, shadow: 0 }];
         }
-        return { s, owners, state: c.game.state, mode: c.game.mode, playable: c.control?.active?.id ?? null };
+        return { s, owners, state: c.game.state, mode: c.game.mode, playable: c.control?.active?.id ?? null, renderScale: c.engine.stats.renderScale };
       });
       const heap1 = await heapNow(page);
       const m = metricsOf(got.s, heap0, heap1);
@@ -189,6 +202,7 @@ export default async function (page, h) {
         status: setup.errors ? 'warn' : 'ok',
         wallS: Math.round((Date.now() - ts) / 1000),
         state: `${got.state}/${got.mode}${got.playable ? `/${got.playable}` : ''}`,
+        renderScale: got.renderScale,
         metrics: m,
         systems: got.s.systems.slice(0, 15).map((x) => [x.name, x.p95, x.avg]),
         owners: got.owners.map((o) => [o.owner, o.draws, o.tris, o.shadow]),

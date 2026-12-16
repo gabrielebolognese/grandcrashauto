@@ -38,6 +38,8 @@ const SPECS = [
   { key: 'over33Per60s', label: '>33ms/min', kind: 'timing', tol: 0.5, abs: 2, fmt: k },
   { key: 'heapGrowthMB', label: 'heap Δ MB', kind: 'memory', fmt: k },
 ];
+/** Fewer frames than this in the run's or the baseline's window → a counter regression is a warning, not a failure. */
+const MIN_FRAMES = 8;
 /** Columns of the table (the rest only shows up when it fails). */
 const COLS = ['calls', 'tris', 'awakeMax', 'programs', 'geometries', 'jsP95', 'frameP95', 'sysMaxP95', 'heapGrowthMB'];
 
@@ -130,16 +132,19 @@ export function compare({ accept = false, lastPath = join(root, 'perf', 'last.js
       const over = bud !== undefined && v > bud;
       const regress = sp.kind !== 'memory' && baseComparable && bv !== undefined && v > bv * (1 + sp.tol) && v - bv >= sp.abs;
       const known = over && !regress && (b?.waived ?? []).includes(sp.key);
+      // a window of a few frames (SwiftShader on a busy machine) can't tell a 10 % change from noise: warn only
+      const thin = regress && Math.min(s.metrics.frames ?? 99, b?.metrics?.frames ?? 99) < MIN_FRAMES;
       let mark = '✓';
       if (!judged) mark = '·';
-      else if (regress || (over && !known)) mark = '✗';
-      else if (known) mark = '⚠';
+      else if ((regress && !thin) || (over && !known)) mark = '✗';
+      else if (known || thin) mark = '⚠';
       cells.set(sp.key, { v, mark });
       if (mark === '✗' || mark === '⚠') {
         const delta = bv !== undefined ? ` (${v >= bv ? '+' : '−'}${sp.fmt(Math.abs(v - bv))} vs ${sp.fmt(bv)}${bv > 0 ? `, ${v >= bv ? '+' : '−'}${Math.round((Math.abs(v - bv) / bv) * 100)} %` : ''}` : ' (no baseline';
         const budTxt = bud !== undefined ? `, budget ${sp.fmt(bud)} ${profile}` : '';
         const hint = sp.owners ? ownerHint(s, b, sp.owners) : sp.systems ? systemsHint(s, b) : systemsHint(s, b);
-        const line = `${name} ${sp.label} ${sp.fmt(v)}${delta}${budTxt}) ${mark}${known ? ' known since the baseline' : ''}${hint ? ` ${hint}` : ''}`;
+        const why = known ? ' known since the baseline' : thin && mark === '⚠' ? ` few frames (< ${MIN_FRAMES} in a window): re-run, or Z11 re-accepts` : '';
+        const line = `${name} ${sp.label} ${sp.fmt(v)}${delta}${budTxt}) ${mark}${why}${hint ? ` ${hint}` : ''}`;
         (mark === '✗' ? fails : warns).push(line);
       }
     }

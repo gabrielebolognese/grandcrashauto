@@ -1,0 +1,580 @@
+{
+ "note": "Z01 perf baseline. Rewritten only by `node scripts/perf/compare.mjs --accept` (or run.mjs --accept): Z11. waived = budgets already broken when accepted (⚠ until they get worse).",
+ "profiles": {
+  "desktop": {
+   "city-drive": {
+    "date": "2026-12-16T08:12:56.256Z",
+    "commit": "9953ef8+dirty",
+    "gpu": false,
+    "quality": "high",
+    "metrics": {
+     "calls": 207,
+     "callsMax": 207,
+     "tris": 529097,
+     "trisMax": 529097,
+     "awakeMax": 91,
+     "bodiesMax": 434,
+     "colliders": 3211,
+     "programs": 90,
+     "geometries": 295,
+     "textures": 38,
+     "frameP50": 3299.9,
+     "frameP95": 3449.8,
+     "jsP95": 3446.6,
+     "fixedP95": 59.5,
+     "physicsP95": 39.2,
+     "updateP95": 157.3,
+     "renderP95": 3244.8,
+     "sysMaxP95": 128.7,
+     "sysMax": "airports",
+     "over33Per60s": 18.2,
+     "over33": 3,
+     "fps": 0.3,
+     "frames": 3,
+     "seconds": 9.92,
+     "heapGrowthMB": 1.9,
+     "heapMB": 214
+    },
+    "owners": [
+     [
+      "world",
+      50,
+      131427,
+      8
+     ],
+     [
+      "towers",
+      45,
+      3780,
+      0
+     ],
+     [
+      "props",
+      25,
+      102797,
+      7
+     ],
+     [
+      "terrain",
+      22,
+      32958,
+      4
+     ],
+     [
+      "vehicle",
+      20,
+      26806,
+      1
+     ],
+     [
+      "missiles",
+      18,
+      1252,
+      0
+     ],
+     [
+      "airports",
+      16,
+      57436,
+      7
+     ],
+     [
+      "postfx",
+      14,
+      14,
+      0
+     ],
+     [
+      "highways",
+      8,
+      22371,
+      0
+     ],
+     [
+      "traffic",
+      4,
+      58963,
+      1
+     ],
+     [
+      "env",
+      4,
+      58937,
+      0
+     ],
+     [
+      "npcs",
+      4,
+      32356,
+      0
+     ]
+    ],
+    "systems": [
+     [
+      "airports",
+      128.7,
+      54
+     ],
+     [
+      "physics",
+      39.3,
+      23.3
+     ],
+     [
+      "props",
+      20.5,
+      7.367
+     ],
+     [
+      "traffic",
+      18.8,
+      12.033
+     ],
+     [
+      "terrain",
+      7,
+      4.533
+     ],
+     [
+      "world",
+      5.5,
+      4.733
+     ],
+     [
+      "npcs",
+      5.4,
+      4.3
+     ],
+     [
+      "env",
+      4.7,
+      3.7
+     ],
+     [
+      "highways",
+      3.6,
+      1.333
+     ],
+     [
+      "vehicle",
+      2.6,
+      2.033
+     ],
+     [
+      "audio",
+      2.3,
+      1.767
+     ],
+     [
+      "weapons",
+      2.2,
+      1.6
+     ],
+     [
+      "breakup",
+      1.6,
+      1.367
+     ],
+     [
+      "missiles",
+      1.2,
+      1
+     ],
+     [
+      "meteors",
+      0.8,
+      0.333
+     ]
+    ],
+    "waived": []
+   },
+   "flight-low": {
+    "date": "2026-12-16T08:12:56.256Z",
+    "commit": "9953ef8+dirty",
+    "gpu": false,
+    "quality": "high",
+    "metrics": {
+     "calls": 135,
+     "callsMax": 135,
+     "tris": 308933,
+     "trisMax": 308933,
+     "awakeMax": 16,
+     "bodiesMax": 430,
+     "colliders": 2864,
+     "programs": 95,
+     "geometries": 274,
+     "textures": 39,
+     "frameP50": 1400,
+     "frameP95": 3416.6,
+     "jsP95": 81.7,
+     "fixedP95": 37.3,
+     "physicsP95": 16.5,
+     "updateP95": 35.9,
+     "renderP95": 28.9,
+     "sysMaxP95": 17.7,
+     "sysMax": "airports",
+     "over33Per60s": 35.8,
+     "over33": 6,
+     "fps": 0.6,
+     "frames": 6,
+     "seconds": 10.07,
+     "heapGrowthMB": 11.2,
+     "heapMB": 220
+    },
+    "owners": [
+     [
+      "planes",
+      50,
+      99338,
+      24
+     ],
+     [
+      "airports",
+      29,
+      28254,
+      9
+     ],
+     [
+      "missiles",
+      20,
+      8136,
+      0
+     ],
+     [
+      "terrain",
+      19,
+      77370,
+      3
+     ],
+     [
+      "world",
+      15,
+      4800,
+      7
+     ],
+     [
+      "postfx",
+      14,
+      14,
+      0
+     ],
+     [
+      "highways",
+      10,
+      33244,
+      2
+     ],
+     [
+      "env",
+      4,
+      56937,
+      0
+     ],
+     [
+      "traffic",
+      2,
+      840,
+      0
+     ]
+    ],
+    "systems": [
+     [
+      "airports",
+      17.7,
+      6.917
+     ],
+     [
+      "physics",
+      16.5,
+      12.683
+     ],
+     [
+      "npcs",
+      11.5,
+      2.567
+     ],
+     [
+      "planes",
+      7.1,
+      4.183
+     ],
+     [
+      "highways",
+      6.7,
+      4
+     ],
+     [
+      "traffic",
+      6.7,
+      3.317
+     ],
+     [
+      "terrain",
+      5.4,
+      4.05
+     ],
+     [
+      "missiles",
+      3.1,
+      1.283
+     ],
+     [
+      "env",
+      2.9,
+      2.433
+     ],
+     [
+      "vehicle",
+      2.9,
+      1.883
+     ],
+     [
+      "breakup",
+      1.7,
+      1.1
+     ],
+     [
+      "weapons",
+      1.4,
+      1.017
+     ],
+     [
+      "camera",
+      1,
+      0.517
+     ],
+     [
+      "audio",
+      0.9,
+      0.683
+     ],
+     [
+      "agent",
+      0.9,
+      0.583
+     ]
+    ],
+    "waived": [
+     "heapGrowthMB"
+    ]
+   },
+   "chain": {
+    "date": "2026-12-16T08:12:56.256Z",
+    "commit": "9953ef8+dirty",
+    "gpu": false,
+    "quality": "high",
+    "metrics": {
+     "calls": 197,
+     "callsMax": 197,
+     "tris": 761170,
+     "trisMax": 761170,
+     "awakeMax": 132,
+     "bodiesMax": 464,
+     "colliders": 3545,
+     "programs": 100,
+     "geometries": 317,
+     "textures": 39,
+     "frameP50": 4849.7,
+     "frameP95": 5000,
+     "jsP95": 118.8,
+     "fixedP95": 29.9,
+     "physicsP95": 22.6,
+     "updateP95": 89,
+     "renderP95": 25.9,
+     "sysMaxP95": 46.8,
+     "sysMax": "fleet",
+     "over33Per60s": 13,
+     "over33": 3,
+     "fps": 0.2,
+     "frames": 3,
+     "seconds": 13.85,
+     "heapGrowthMB": -0.7,
+     "heapMB": 219
+    },
+    "owners": [
+     [
+      "world",
+      33,
+      129030,
+      8
+     ],
+     [
+      "planes",
+      33,
+      65236,
+      0
+     ],
+     [
+      "props",
+      27,
+      112184,
+      8
+     ],
+     [
+      "airports",
+      22,
+      57488,
+      10
+     ],
+     [
+      "terrain",
+      21,
+      84688,
+      4
+     ],
+     [
+      "vehicle",
+      20,
+      26806,
+      1
+     ],
+     [
+      "fleet",
+      14,
+      34940,
+      6
+     ],
+     [
+      "postfx",
+      14,
+      14,
+      0
+     ],
+     [
+      "damage",
+      10,
+      10840,
+      5
+     ],
+     [
+      "highways",
+      6,
+      17182,
+      0
+     ],
+     [
+      "traffic",
+      4,
+      103315,
+      1
+     ],
+     [
+      "env",
+      4,
+      54297,
+      0
+     ],
+     [
+      "npcs",
+      4,
+      33318,
+      0
+     ],
+     [
+      "missiles",
+      4,
+      10156,
+      0
+     ],
+     [
+      "fx",
+      4,
+      4706,
+      0
+     ],
+     [
+      "citydamage",
+      2,
+      16968,
+      1
+     ],
+     [
+      "slowmo",
+      1,
+      2,
+      0
+     ]
+    ],
+    "systems": [
+     [
+      "fleet",
+      46.8,
+      24.1
+     ],
+     [
+      "world",
+      23.4,
+      12.633
+     ],
+     [
+      "physics",
+      22.6,
+      14.5
+     ],
+     [
+      "fx",
+      10.6,
+      3.8
+     ],
+     [
+      "highways",
+      8,
+      4.7
+     ],
+     [
+      "breakup",
+      7.7,
+      2.833
+     ],
+     [
+      "audio",
+      7.4,
+      4.8
+     ],
+     [
+      "traffic",
+      4.3,
+      3.867
+     ],
+     [
+      "terrain",
+      3.8,
+      3.467
+     ],
+     [
+      "env",
+      2.7,
+      2.367
+     ],
+     [
+      "npcs",
+      2.4,
+      1.733
+     ],
+     [
+      "missiles",
+      2,
+      1.1
+     ],
+     [
+      "weapons",
+      1.8,
+      1.533
+     ],
+     [
+      "props",
+      1.8,
+      0.933
+     ],
+     [
+      "vehicle",
+      1.5,
+      0.9
+     ]
+    ],
+    "waived": []
+   }
+  }
+ },
+ "updated": "2026-12-16T08:12:56.256Z"
+}
