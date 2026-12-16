@@ -241,6 +241,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     fragment W06.md. Giant trench: `maybeTrench` cuts it ~0.45 s BEFORE the block lands (D03 then settles the pieces
     in it; cut after landing they would float), skipped if D03 landed first.
 
+- **ASK-T4 W04 × B16 titans in the giant commands** (2026-12-16): `src/features/giants/titans.ts` reads T4's
+  `ctx.features.titans` (TitansSystem; types via its FeatureMap augmentation, no runtime import of T4 code).
+  `giants` merges W04 sites + `titansAround` (B16's scanned recs + a ≤ 15 km lattice pass, for right after a teleport)
+  by distance; a titan's id = its key `titan-<i>_<j>`. `pick()` in index.ts: titan keys / tree / eldest / canopy →
+  titans only; nearest / titan / names → the nearer of both. `giant fell` on a titan = `titans.fell(site, dir)` (B16
+  builds the near model now; default dir away from the player); `giant go | info`, `giant …` homing target (aim 60 %
+  via `titanAimAt` in our towers.aimAt wrap), places `giant.titan-…`. Cross-kind dominoes (TitanDominoes): new
+  `Giants.sweep` hook (falling axis, ABSOLUTE, from dominoesD03 + the fell.ts fallback) strikes titans when the trunk is
+  ≥ 30 % of the titan's height (sliced `buildNear` + `near.fell` within 8 s, B16's own domino pattern); `titans.fall` →
+  W04 candidates cached once (`G.near`) → per-frame rod test against `near.theta` → new `Giants.strike(id, dir, kick)`.
+  `GiantInfo.radius` added. Giants.find no longer parses 'nearest' / kind words ('tree', 'mushroom') as base-36 ids
+  (they resolved random giants hundreds of km away). The B16 def keeps `giants: []` (T4's ask: never add a rule).
+
 ## Gotchas
 - W04-b: D03 settles every landed piece on its OWN box: keep the top segment's box near the trunk's thickness (a fat
   crown box props its piece up → a step at the joint). D03 drops (instead of toppling) a block whose AABB width × 1.2

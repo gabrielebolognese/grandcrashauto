@@ -47,7 +47,16 @@ export interface GiantInfo {
   distance: number;
   bearing: number;
   state: GState;
+  /** Footprint radius at the base (m): dominoes, aim. */
+  radius: number;
 }
+
+/**
+ * W04 × B16: a falling giant's trunk this frame (the giants feature strikes the titan trees in its path with it). p0 =
+ * pivot, p1 = tip, ABSOLUTE (shared temps: read them, never keep them), half-width of the trunk (m), horizontal fall
+ * direction, trunk length (m), domino kick (1 … 3).
+ */
+export type GiantSweep = (id: string, p0: Readonly<THREE.Vector3>, p1: Readonly<THREE.Vector3>, halfWidth: number, ux: number, uz: number, length: number, kick: number) => void;
 
 /** Public API: `ctx.terrain.giants` (api.ts). */
 export interface GiantsApi {
@@ -61,6 +70,13 @@ export interface GiantsApi {
   aimAt(ax: number, az: number): number | null;
   /** Start a fall (dir = horizontal direction, ABSOLUTE frame; 0, 0 = away from the camera / point). */
   fell(id: string, dirX: number, dirZ: number, fromAx?: number, fromAz?: number): GiantInfo | null;
+  /**
+   * W04 × B16: something huge hit a standing giant (a falling titan tree): dust + a crush hit at its trunk, then it goes
+   * toward dir like a domino (queued while the fall slots are full). False when it is unknown / not standing.
+   */
+  strike(id: string, dirX: number, dirZ: number, kick?: number): boolean;
+  /** W04 × B16: called every frame while a giant's trunk falls (the giants feature sets it; null = nobody). */
+  sweep: GiantSweep | null;
   /** Make sure the giants around an ABSOLUTE point are known now (a teleport: computed on the main thread, ≤ ~30 ms). */
   ensureAround(ax: number, az: number): void;
   /** S01 / W05 / Z04: draw ≤ 600-tri silhouettes of your structure type in the far band (ABSOLUTE poses). */
@@ -243,6 +259,8 @@ export class Giants implements GiantsApi {
   private syncZ = 1e18;
   private farModels: { id: string; mesh: THREE.InstancedMesh; inst: THREE.InstancedBufferAttribute; list: { ax: number; ay: number; az: number; yaw: number; scale: number }[] }[] = [];
   readonly stats = { sites: 0, near: 0, mid: 0, far: 0, culled: 0, glow: 0, colliders: 0, bodies: 0, falling: 0, fallen: 0, jobs: 0, jobMs: 0, drawCalls: 0, tris: 0 };
+  /** W04 × B16: the giants feature's titan sweep (cross-kind dominoes). */
+  sweep: GiantSweep | null = null;
 
   constructor(private ctx: GameContext, private pool: WorkerPool) {
     const G2 = CONFIG.terrain.giants;
@@ -1244,6 +1262,8 @@ export class Giants implements GiantsApi {
     const uz = dz / hl;
     this.maybeTrench(s, g, r, ux, uz, L);
     const myR = Math.max(s.ref.radius * sc, 0.1 * L);
+    // W04 × B16: the titan trees in its path (the giants feature)
+    this.sweep?.(s.id, _p0, _p1, myR, ux, uz, L, 1 + Math.min(2, g.tipV / 150));
     for (const o of this.sites.values()) {
       if (o === s || o.state !== 'standing') continue;
       const ox = o.ax - _p0.x;
@@ -1534,6 +1554,12 @@ export class Giants implements GiantsApi {
     const sinT = Math.sin(f.theta);
     const cosT = Math.cos(f.theta);
     if (sinT < 0.05) return;
+    if (this.sweep) {
+      // W04 × B16: the rod's axis for the titan trees in its path (the giants feature)
+      _p0.set(s.ax, s.ay, s.az);
+      _p1.set(s.ax + f.dirX * L * sinT, s.ay + L * cosT, s.az + f.dirZ * L * sinT);
+      this.sweep(s.id, _p0, _p1, Math.max(s.ref.radius * s.scale, 0.1 * L), f.dirX, f.dirZ, L, 1 + Math.min(2, f.omega * 25));
+    }
     for (const o of this.sites.values()) {
       if (o === s || o.state !== 'standing') continue;
       const rx = o.ax - s.ax;
@@ -1699,6 +1725,7 @@ export class Giants implements GiantsApi {
       distance: Math.hypot(dx, dz),
       bearing: ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360,
       state: s.state,
+      radius: s.ref.radius * s.scale,
     };
   }
 
@@ -1775,8 +1802,10 @@ export class Giants implements GiantsApi {
       }
     }
     if (best) return best;
-    // not loaded: resolve the id from the seed (fell works on any site within the horizon only)
-    const num = parseInt(q, 36);
+    // not loaded: resolve the id from the seed (fell works on any site within the horizon only). Ids are ≥ 7 base-36
+    // digits; 'nearest' and kind words ('tree', 'mushroom' are valid base-36 numbers too) would name a random giant
+    // hundreds of km away
+    const num = !any && /^[0-9a-z]{7,}$/.test(q) && !isKindWord(q) ? parseInt(q, 36) : NaN;
     if (Number.isFinite(num) && num > 0) {
       const rec = giantSite(num, CONFIG.game.seed);
       if (rec) {
@@ -1830,6 +1859,31 @@ export class Giants implements GiantsApi {
     const p = _w.set(s.ax - off.x - (dirX / (Math.hypot(dirX, dirZ) || 1)) * r, s.ay + Math.min(40, r * 0.3), s.az - off.z - (dirZ / (Math.hypot(dirX, dirZ) || 1)) * r);
     this.ctx.fx.explosionEx?.({ position: p, radius: Math.min(80, 12 + r * 0.35), kind: 'secondary', nearSurface: 'ground', light: true });
     return this.breakSite(s, dirX, dirZ, 1) ? this.info(s, fromAx, fromAz) : null;
+  }
+
+  strike(id: string, dirX: number, dirZ: number, kick = 1): boolean {
+    const q = String(id ?? '').toLowerCase().replace(/^giant\./, '');
+    let s: Site | null = null;
+    for (const o of this.sites.values()) {
+      if (o.id === q) {
+        s = o;
+        break;
+      }
+    }
+    if (!s || s.state !== 'standing' || this.pendingFalls.some((p) => p.site === s)) return false;
+    const l = Math.hypot(dirX, dirZ);
+    if (!(l > 1e-6)) return false;
+    const ux = dirX / l;
+    const uz = dirZ / l;
+    // the blow lands on the near side of its trunk, a third of the way up (like a giant's own dominoes)
+    const off = this.ctx.origin.offset;
+    const oR = s.ref.radius * s.scale;
+    const pt = _w.set(s.ax - ux * oR - off.x, s.ay + Math.min(s.height * 0.33, Math.max(20, oR)), s.az - uz * oR - off.z);
+    this.ctx.fx.dust(pt, 2.5);
+    this.ctx.damage?.apply({ position: pt, radius: Math.max(20, oR * 1.5), impulse: 6000, kind: 'crush', source: 'giant.domino' });
+    // queued: it starts as soon as a fall slot is free (D03's limit), never inside someone else's callback
+    if (s.state === 'standing') this.pendingFalls.push({ site: s, dirX: ux, dirZ: uz, kick: Math.max(1, Math.min(3, kick)), delay: 0.05 });
+    return true;
   }
 
   /** Bookkeeping for a far model type registered by another module (S01 / W05 / Z04). */
@@ -1929,3 +1983,11 @@ export const GIANT_NAMES: Record<string, string> = {
   berg: 'Tabular iceberg',
   monolith: 'Monolith',
 };
+
+/** A kind word ('titan', 'tree', 'mushroom', a biome key …), never a display id. */
+function isKindWord(q: string): boolean {
+  for (const k in GIANT_NAMES) if (k.toLowerCase().includes(q) || GIANT_NAMES[k].toLowerCase().includes(q)) return true;
+  if (q === 'titans' || q === 'trees') return true;
+  for (const r of giantRules()) if (r.biomeKey === q) return true;
+  return false;
+}
