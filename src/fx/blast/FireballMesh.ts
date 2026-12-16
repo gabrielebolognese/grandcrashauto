@@ -15,21 +15,7 @@ import type { FxSharedUniforms } from '../ParticlePool';
  * 3 voxel (quantized, stepped) · 4 ash (dark grey, heavy) · 5 crystal (prismatic rim) · 6 storm (white-violet).
  */
 
-const VERT = /* glsl */ `
-uniform float uFxTime;
-uniform float uClear;
-uniform vec2 uCut;
-attribute vec4 aPos;   // centre (fx root space), birth time (fx clock)
-attribute vec4 aParm;  // R, T, seed, style
-attribute vec4 aVel;   // inherited velocity (m/s), rise multiplier
-attribute vec4 aShape; // vertical squash, life scale, heat, rise delay (× T)
-varying vec3 vN;
-varying vec3 vV;
-varying float vNoise;
-varying float vAge;
-varying vec4 vP;       // style, life scale, heat, local height (-1 bottom .. 1 top)
-#include <fog_pars_vertex>
-
+const NOISE = /* glsl */ `
 float fbHash(vec3 p) {
   p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
   p *= 17.0;
@@ -44,6 +30,24 @@ float fbNoise(vec3 x) {
              mix(mix(fbHash(i + vec3(0.0, 0.0, 1.0)), fbHash(i + vec3(1.0, 0.0, 1.0)), f.x),
                  mix(fbHash(i + vec3(0.0, 1.0, 1.0)), fbHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
 }
+`;
+
+const VERT = /* glsl */ `
+uniform float uFxTime;
+uniform float uClear;
+uniform vec2 uCut;
+attribute vec4 aPos;   // centre (fx root space), birth time (fx clock)
+attribute vec4 aParm;  // R, T, seed, style
+attribute vec4 aVel;   // inherited velocity (m/s), rise multiplier
+attribute vec4 aShape; // vertical squash, life scale, heat, rise delay (× T)
+varying vec3 vN;
+varying vec3 vV;
+varying float vNoise;
+varying float vAge;
+varying vec4 vP;       // style, life scale, heat, local height (-1 bottom .. 1 top)
+varying vec3 vObj;     // boiling noise coordinates (per-pixel detail in the fragment)
+#include <fog_pars_vertex>
+${NOISE}
 float fbm(vec3 p) {
   float s = 0.0;
   float a = 0.5;
@@ -66,6 +70,7 @@ void main() {
     vNoise = 0.0;
     vAge = 0.0;
     vP = vec4(0.0);
+    vObj = vec3(0.0);
     #ifdef USE_FOG
       vFogDepth = 0.0;
     #endif
@@ -82,15 +87,16 @@ void main() {
   float seed = aParm.z;
   float style = aParm.w;
   // boiling surface: big lobes + fine boil, scrolling upward
-  vec3 q = n * 1.65 + vec3(seed * 13.1, seed * 7.7 - tn * 0.85, seed * 3.3);
+  vec3 q = n * 1.9 + vec3(seed * 13.1, seed * 7.7 - tn * 0.85, seed * 3.3);
   float f = fbm(q);
+  vObj = q;
   if (style > 2.5 && style < 3.5) f = floor(f * 5.0 + 0.5) / 5.0; // voxel: stepped
   float disp = (f - 0.5) * 2.0;
   // the underside flattens and the top billows as it rises (a rolling cap, not a balloon)
   float lift = smoothstep(0.0, 1.2, tn);
   vec3 dir = n;
   dir.y *= aShape.x * (n.y < 0.0 ? mix(1.0, 0.65, lift) : 1.0);
-  vec3 p = c + dir * r * (1.0 + 0.3 * disp);
+  vec3 p = c + dir * r * (1.0 + 0.38 * disp);
   if (style > 2.5 && style < 3.5) {
     float cell = max(0.4, R * 0.18);
     p = floor(p / cell + 0.5) * cell;
@@ -116,7 +122,9 @@ varying vec3 vV;
 varying float vNoise;
 varying float vAge;
 varying vec4 vP;
+varying vec3 vObj;
 #include <fog_pars_fragment>
+${NOISE}
 
 vec3 blackbody(float t) {
   t = clamp(t, 0.0, 1.0) * 4.0;
@@ -143,27 +151,32 @@ void main() {
   float style = vP.x;
   float L = vP.y;
   float age = vAge;
+  // per-pixel boil on top of the vertex lobes (2 octaves): breaks the colour and the dissolve edge up
+  float pn = fbNoise(vObj * 3.1) * 0.62 + fbNoise(vObj * 7.3 + 4.1) * 0.38;
+  float nz = vNoise * 0.6 + pn * 0.4;
   // dissolve: the threshold rises over [1.2T, 2.4T] (× life scale)
   float diss = smoothstep(1.2 * L, 2.4 * L, age);
-  float edge = vNoise - diss;
+  float edge = nz - diss;
   if (edge < 0.0) discard;
   float a = smoothstep(0.0, 0.07, edge);
   vec3 N = normalize(vN);
   vec3 V = normalize(vV);
   float fres = 1.0 - abs(dot(N, V));
+  // soft, smoky silhouette (no hard mesh edge)
+  a *= 1.0 - smoothstep(0.5, 0.97, fres + 0.25 * (pn - 0.5));
   float temp = 1.0 - age / (1.6 * L);
   // creases (low noise) stay hot, lobes and the rim char first; the base glows longer than the top
-  float crease = 1.0 - smoothstep(0.3, 0.75, vNoise);
-  float t = temp * (0.7 + 0.55 * crease) - 0.45 * fres * fres - 0.12 * vP.w;
+  float crease = 1.0 - smoothstep(0.28, 0.72, nz);
+  float t = temp * (0.5 + 0.85 * crease) - 0.5 * fres * fres - 0.12 * vP.w;
   t = clamp(t, 0.0, 1.0);
   float heat = vP.z;
   float hotMix = smoothstep(0.04, 0.3, t);
-  float emis = (0.45 + 2.6 * smoothstep(0.55, 1.0, t)) * heat;
+  float emis = (0.4 + 1.9 * smoothstep(0.6, 1.0, t)) * heat;
   vec3 rgb;
   float add;
   if (style > 0.5 && style < 1.5) {
     // neon: pure additive light, no soot
-    vec3 c = neonRamp(t, vNoise + 0.3 * fres);
+    vec3 c = neonRamp(t, nz + 0.3 * fres);
     rgb = c * (0.6 + 2.2 * t + 1.2 * fres) * heat * (1.0 - 0.5 * diss);
     add = 1.0;
     a *= smoothstep(0.0, 0.15, temp + 0.15);
@@ -171,10 +184,10 @@ void main() {
     vec3 hot = blackbody(t);
     if (style > 1.5 && style < 2.5) hot = mix(hot, vec3(1.0, 0.72, 0.86), 0.45);      // candy
     else if (style > 5.5) hot = mix(hot, vec3(0.86, 0.82, 1.0), 0.55);               // storm
-    else if (style > 4.5) hot = mix(hot, 0.5 + 0.5 * cos(6.2831 * (fres * 1.4 + vNoise + vec3(0.0, 0.33, 0.67))), 0.35 * fres); // crystal
+    else if (style > 4.5) hot = mix(hot, 0.5 + 0.5 * cos(6.2831 * (fres * 1.4 + nz + vec3(0.0, 0.33, 0.67))), 0.35 * fres); // crystal
     vec3 sootC = style > 3.5 && style < 4.5 ? vec3(0.07, 0.07, 0.075) : (style > 1.5 && style < 2.5 ? vec3(0.42, 0.33, 0.4) : vec3(0.12, 0.105, 0.1));
     float ndl = dot(N, uSunView) * 0.5 + 0.5;
-    vec3 soot = sootC * mix(uAmbient, uSunColor, ndl) * uDim * (0.8 + 0.4 * vNoise);
+    vec3 soot = sootC * mix(uAmbient, uSunColor, ndl) * uDim * (0.7 + 0.6 * nz);
     rgb = mix(soot, hot * emis, hotMix);
     // the tearing edge glows like embers while it dissolves
     rgb += vec3(1.0, 0.38, 0.08) * (1.0 - smoothstep(0.0, 0.05, edge)) * diss * (1.2 - hotMix) * heat;
