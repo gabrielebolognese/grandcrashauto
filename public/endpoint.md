@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 606 · 2026-12-16
+Endpoint version: 607 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7896,6 +7896,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v607 · 2026-12-17:** R06: police cars steer within their tyres' grip at speed, so they stay on your tail at 200+ km/h instead of spinning out. Try: wanted 3 on a highway.
 
 - **v606 · 2026-12-16:** Health check: the BOMBER CAM no longer jumps 128 m when the world re-centres mid-run (try: bomber run downtown); the bombers / stormcrow / clonearmy command aliases are now documented.
 

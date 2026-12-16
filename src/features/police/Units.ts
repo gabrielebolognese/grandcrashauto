@@ -418,7 +418,13 @@ export class Units {
         v.speed = -7;
         continue;
       }
-      if (dx * dx + dz * dz > 0.25) v.heading = Math.atan2(dx, dz);
+      if (dx * dx + dz * dz > 0.25) {
+        // the fleet steers err × 1.6: keep the steer inside the tyres' grip at speed (no spin-outs at 60 m/s)
+        const yaw = Math.atan2(_f.x, _f.z);
+        const lim = Math.min(0.6, 45 / Math.max(1, vF * vF)) / 1.6;
+        const err = Math.max(-lim, Math.min(lim, angDiff(Math.atan2(dx, dz), yaw)));
+        v.heading = yaw + err;
+      }
       v.speed = u.want;
       // stuck against something: back up a little
       if (u.want > 4 && Math.abs(vF) < 1.2) u.stuck += dt;
