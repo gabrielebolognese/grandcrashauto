@@ -4,6 +4,7 @@ import { CARRIER } from './carrier';
 import { CONTAINER, TANKER } from './cargo';
 import { LINER } from './liner';
 import { MEGALINER } from './megaliner';
+import { DRIFTCITY } from './driftcity';
 import { SUPERCARRIER } from './supercarrier';
 import { FERRY, YACHT } from './mid';
 import { JETSKI, SPEEDBOAT, TRAWLER } from './small';
@@ -21,4 +22,5 @@ export const DESIGNS: Record<ShipTypeId, ShipDesign> = {
   carrier: CARRIER,
   megaliner: MEGALINER,
   supercarrier: SUPERCARRIER,
+  driftcity: DRIFTCITY,
 };

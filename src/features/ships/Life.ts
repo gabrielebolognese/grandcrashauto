@@ -17,7 +17,7 @@ const _r = new THREE.Vector3();
 // ─────────────────────────────── horns ───────────────────────────────
 
 /** Horn pitch (Hz) per type: the big ones growl at 60 Hz, the speedboat has an air horn. */
-const HORN_HZ: Record<ShipTypeId, number> = { jetski: 520, speedboat: 410, trawler: 128, yacht: 150, ferry: 96, container: 62, tanker: 57, liner: 66, carrier: 72, megaliner: 44, supercarrier: 58 };
+const HORN_HZ: Record<ShipTypeId, number> = { jetski: 520, speedboat: 410, trawler: 128, yacht: 150, ferry: 96, container: 62, tanker: 57, liner: 66, carrier: 72, megaliner: 44, supercarrier: 58, driftcity: 36 };
 
 /**
  * Ship horns: a small synth on the game's AudioContext (TODO(F11): the audio lane can take `ships.horn` over).

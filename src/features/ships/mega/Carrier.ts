@@ -13,6 +13,7 @@ import { DOMINION } from '../models/designs/supercarrier';
 import type { ShipRec, ShipsSystem } from '../Ships';
 import { SHIPS_CFG } from '../config';
 import './events';
+import type { WeaponHost, WeaponTarget } from '../../weapons/types';
 
 /**
  * SH04 slice B · the Dominion's flight deck (owned by MegaShips as `mega.carrier`):
@@ -140,7 +141,13 @@ export class CarrierDecks {
   private ready = false;
   /** acceptance log: the last catapult shot */
   lastLaunch: { type: string; relSpeed: number; seconds: number; player: boolean } | null = null;
-  readonly counts = { launches: 0, cookoffs: 0, slid: 0, strikes: 0 };
+  readonly counts = { launches: 0, cookoffs: 0, slid: 0, strikes: 0, pdRounds: 0 };
+  /** point defence (toggle, default off): the 4 mounts fire at planes diving at the carrier within 2 km */
+  defence = false;
+  private pdT = 0;
+  private pdHosts: WeaponHost[] = [];
+  private pdTargets: WeaponTarget[] = [];
+  private pdVel = new THREE.Vector3();
 
   constructor(private ctx: GameContext, private sys: ShipsSystem) {}
 
@@ -916,7 +923,72 @@ export class CarrierDecks {
       for (let c = 0; c < 4; c++) d.jbd[c] += Math.max(-dt / 1.2, Math.min(dt / 1.2, d.jbdT[c] - d.jbd[c]));
     }
     this.fallStep(dt);
+    if (this.defence) this.defenceStep(dt);
     this.render();
+  }
+
+  /** 15 Hz per mount: the nearest plane within 2 km closing on the carrier and descending → a lead-computed burst. */
+  private defenceStep(dt: number): void {
+    const w = this.ctx.weapons;
+    if (!w?.fireFrom || !w.targets) return;
+    this.pdT -= dt;
+    if (this.pdT > 0) return;
+    this.pdT = 1 / 15;
+    if (!this.pdHosts.length) {
+      for (let i = 0; i < 4; i++) {
+        const o = new THREE.Object3D();
+        const vel = this.pdVel;
+        this.pdHosts.push({
+          id: `carrier.pd${i}`, kind: 'turret', team: 'carrier', object: o, aim: 'camera',
+          mounts: [{ name: 'gun', local: new THREE.Vector3(0, 2.2, 0), dir: new THREE.Vector3(0, 0, 1) }],
+          velocity: (out) => out.copy(vel),
+        });
+      }
+    }
+    for (const d of this.decks.values()) {
+      const rail = d.rec.rail;
+      if (!rail || d.rec.dead) continue;
+      const list = w.targets(rail.curP, 2000, this.pdTargets);
+      this.pdVel.copy(rail.vel);
+      for (let i = 0; i < DOMINION.turrets.length; i++) {
+        const [tx, ty, tz] = DOMINION.turrets[i];
+        this.rootPt(d.rec, tx, tz, ty - DOMINION.deckY, _w);
+        const at = rail.toWorld(_w, _w);
+        let best: WeaponTarget | null = null;
+        let bd = 2000 * 2000;
+        for (const t of list) {
+          if (t.kind !== 'plane' && t.kind !== 'heli') continue;
+          // diving at the carrier: descending and closing
+          _v.subVectors(rail.curP, t.pos);
+          if (t.vel.y > -3 || _v.dot(t.vel) <= 0 || this.isOurs(t.pos)) continue;
+          const dd = t.pos.distanceToSquared(at);
+          if (dd < bd) {
+            bd = dd;
+            best = t;
+          }
+        }
+        if (!best) continue;
+        const h = this.pdHosts[i];
+        h.object.position.copy(at);
+        h.object.updateMatrixWorld();
+        const lead = Math.sqrt(bd) / 1000;
+        _u.copy(best.pos).addScaledVector(best.vel, lead).addScaledVector(rail.vel, -lead);
+        w.fireFrom(h, 'minigun', { at: _u, target: best });
+        this.counts.pdRounds++;
+      }
+    }
+  }
+
+  /** a target position that is one of our own wing (never shoot our jets) */
+  private isOurs(p: THREE.Vector3): boolean {
+    const sky = this.ctx.skyTraffic;
+    if (!sky) return false;
+    for (const L of this.launches) {
+      if (L.dead || L.player) continue;
+      const q = sky.byId(L.skyId);
+      if (q && q.pos.distanceToSquared(p) < 400) return true;
+    }
+    return false;
   }
 
   /** Past 12° of list the parked jets slide downhill (friction 0.25 g) and go over the edge. */

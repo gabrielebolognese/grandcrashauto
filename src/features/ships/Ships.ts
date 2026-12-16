@@ -1401,7 +1401,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
         }
         continue;
       }
-      if (r.dist > C.farDraw) continue;
+      if (r.dist > (r.type === 'driftcity' ? C.farDrawCity : C.farDraw)) continue; // SH04: the floating city shows from 22 km
       const x = r.ax - off.x;
       const z = r.az - off.z;
       far.put(r.type, x, r.level - tpl.waterlineY, z, r.yaw);

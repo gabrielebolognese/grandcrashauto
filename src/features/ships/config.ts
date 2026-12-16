@@ -15,6 +15,7 @@ export const SHIP_SPECS: Record<ShipTypeId, ShipSpec> = {
   // SH04 · mega ships
   megaliner: { type: 'megaliner', name: 'Colossus Aurelia', kind: 'Mega-liner', icon: '🛳️', L: 450, B: 66, T: 11, deckB: 66, airDraft: 96, displacement: 280000, topSpeed: 44.4, turnDia: 1600, color: '#ffe39a' },
   supercarrier: { type: 'supercarrier', name: 'Dominion', kind: 'Supercarrier', icon: '⚓', L: 420, B: 52, T: 13, deckB: 92, airDraft: 74, displacement: 160000, topSpeed: 63, turnDia: 1400, color: '#8a96a3' },
+  driftcity: { type: 'driftcity', name: 'Driftcity', kind: 'Floating city', icon: '🏙️', L: 1600, B: 600, T: 12, deckB: 600, airDraft: 354, displacement: 10_000_000, topSpeed: 18.5, turnDia: 6000, color: '#b8a6e8' },
 };
 
 export const KN = 0.514444; // m/s per knot
@@ -49,6 +50,7 @@ export const SHIP_DRIVE: Record<ShipTypeId, ShipDriveSpec> = {
   carrier: { a: 90, stop: 600, GM: 3.0, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
   megaliner: { a: 150, stop: 900, GM: 2.5, spool: 14, slew: 7, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
   supercarrier: { a: 100, stop: 750, GM: 3.2, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
+  driftcity: { a: 400, stop: 2000, GM: 40, spool: 30, slew: 4, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.3 },
 };
 
 /**
@@ -64,7 +66,7 @@ export function hullStrengthOf(t: ShipTypeId): number {
  * SH03-b · how many pieces a hull may end in by BENDING (the hull girder): long pieces of these types keep a hull beam
  * after the first break, so a broken tanker / box ship snaps a second time (3 pieces). Everything else breaks in two.
  */
-export const BREAK_INTO: Partial<Record<ShipTypeId, number>> = { tanker: 3, container: 3, megaliner: 3, supercarrier: 3 };
+export const BREAK_INTO: Partial<Record<ShipTypeId, number>> = { tanker: 3, container: 3, megaliner: 3, supercarrier: 3, driftcity: 4 };
 
 /** CONFIG.features.ships (live in ?debug; read at use time). */
 export const SHIPS_CFG = defineFeatureConfig('ships', {
@@ -90,6 +92,8 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   nearPerLPhone: 3,
   /** impostors drawn within (m) */
   farDraw: 16000,
+  /** SH04: Driftcity's skyline is drawn from this far (m) */
+  farDrawCity: 22000,
   /** lane ships sail at this share of the top speed (random in the range) */
   laneSpeedMin: 0.7,
   laneSpeedMax: 0.9,

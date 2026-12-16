@@ -20,7 +20,7 @@ function onShip(r: ShipRec, x: number, z: number): { x: number; z: number } {
   return { x: r.ax + x * c + z * s, z: r.az - x * s + z * c };
 }
 
-function nearestOf(sys: ShipsSystem, ctx: GameContext, type: 'megaliner' | 'supercarrier'): ShipRec | null {
+function nearestOf(sys: ShipsSystem, ctx: GameContext, type: 'megaliner' | 'supercarrier' | 'driftcity'): ShipRec | null {
   const mine = sys.player.rec;
   if (mine && mine.type === type) return mine;
   const o = ctx.origin.offset;
@@ -75,6 +75,22 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
         arrive: { agl: 250, heading: Math.round(yawToHeading(carrier.yaw + A)), speed: 75 },
       });
     }
+    const dc = sys.homeOf('driftcity') ?? nearestOf(sys, ctx, 'driftcity');
+    if (dc) {
+      const p = onShip(dc, 1500, 200);
+      out.push({
+        id: 'ships.driftcity', name: 'Driftcity', icon: '🏙️', category: 'site', feature: NAME, ax: p.x, az: p.z,
+        blurb: 'a 1.6 km floating city in the far seas: 30 towers, a harbour, a runway down its spine',
+        arrive: { agl: 220, heading: Math.round(yawToHeading(dc.yaw + Math.PI / 2)) },
+      });
+      // 5 km out behind the stern on the runway's line, landing toward the bow
+      const a = onShip(dc, 0, -800 - 5000);
+      out.push({
+        id: 'ships.driftcity.approach', name: 'Driftcity (runway approach)', icon: '🛬', category: 'site', feature: NAME, ax: a.x, az: a.z,
+        blurb: 'lined up on Driftcity\'s 1,200 m runway, 5 km out, 350 m up',
+        arrive: { agl: 350, heading: Math.round(yawToHeading(dc.yaw)), speed: 85 },
+      });
+    }
     return out;
   }, { feature: NAME }));
 
@@ -122,9 +138,13 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
       return 'deck park restored: 24 jets';
     }
     if (verb === 'cookoff' || verb === 'fire') return C.ignite(deck);
-    return 'error: carrier launch [n] [viper|hammerhead|wraith] · carrier strike <place> · carrier cookoff · carrier reset · carrier info';
+    if (verb === 'defence' || verb === 'defense') {
+      C.defence = a[1] === 'off' ? false : a[1] === 'on' ? true : !C.defence;
+      return `point defence ${C.defence ? 'ON: the 4 mounts fire at planes diving at her within 2 km' : 'off'}`;
+    }
+    return 'error: carrier launch [n] [viper|hammerhead|wraith] · carrier strike <place> · carrier defence on|off · carrier cookoff · carrier reset · carrier info';
   };
-  registerAgentCommand('carrier', carrierCmd, 'carrier launch [n] [viper|hammerhead|wraith] (AI jets off the catapults, 2 every 8 s, forming a vee that flies past the island) · carrier strike <place> (the vee flies there and dives in) · carrier cookoff (a parked jet catches fire: the deck park cooks off one by one, the deck floods) · carrier reset (24 jets back) · carrier info', { feature: NAME });
+  registerAgentCommand('carrier', carrierCmd, 'carrier launch [n] [viper|hammerhead|wraith] (AI jets off the catapults, 2 every 8 s, forming a vee that flies past the island) · carrier strike <place> (the vee flies there and dives in) · carrier defence on|off (point defence: 4 mounts fire at planes diving at her within 2 km) · carrier cookoff (a parked jet catches fire: the deck park cooks off one by one, the deck floods) · carrier reset (24 jets back) · carrier info', { feature: NAME });
 
   registerAgentCommand('jet', (a, _raw, ctx) => {
     const sys = getSys();
@@ -142,16 +162,25 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
 
   registerGodItem({ id: 'ships.launchAll', tab: 'world', section: 'Ships', label: 'Carrier: launch all (6 jets)', icon: '🛫', feature: NAME, kind: 'button', onPress: () => run('carrier launch 6'), command: 'carrier launch 6' });
   registerGodItem({ id: 'ships.strike', tab: 'world', section: 'Ships', label: 'Carrier strike downtown', icon: '🎯', feature: NAME, kind: 'button', onPress: () => run('carrier strike downtown'), command: 'carrier strike downtown' });
+  registerGodItem({
+    id: 'ships.pd', tab: 'world', section: 'Ships', label: 'Carrier point defence', icon: '🛡️', feature: NAME, kind: 'toggle',
+    get: () => !!getSys()?.mega.carrier.defence,
+    set: (v) => {
+      const s2 = getSys();
+      if (s2) s2.mega.carrier.defence = !!v;
+    },
+    command: 'carrier defence on|off',
+  });
   registerGodItem({ id: 'ships.jetCat', tab: 'world', section: 'Ships', label: 'Me: jet on the catapult', icon: '✈️', feature: NAME, kind: 'button', onPress: () => run('jet catapult'), command: 'jet catapult' });
 
   registerAgentState('mega', () => {
     const sys = getSys();
     if (!sys) return null;
-    const one = (t: 'megaliner' | 'supercarrier') => {
+    const one = (t: 'megaliner' | 'supercarrier' | 'driftcity') => {
       const r = sys.homeOf(t);
       return r ? { id: r.id, ax: Math.round(r.ax), az: Math.round(r.az), heading: Math.round(yawToHeading(r.yaw)), kn: Math.round(r.v / 0.514444), state: sys.stateOf(r) } : null;
     };
-    return { megaliner: one('megaliner'), supercarrier: one('supercarrier'), megahorns: sys.mega.hornCount, searching: sys.homes.busy, carrier: sys.mega.carrier.info() };
+    return { megaliner: one('megaliner'), supercarrier: one('supercarrier'), driftcity: one('driftcity'), megahorns: sys.mega.hornCount, searching: sys.homes.busy, carrier: sys.mega.carrier.info() };
   });
 
   registerCodex({

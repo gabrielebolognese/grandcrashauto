@@ -31,6 +31,8 @@ interface Search {
 const SEEDS: Partial<Record<ShipTypeId, { x: number; z: number; Ls: number; R: number; kn: number }>> = {
   megaliner: { x: 6000, z: 9000, Ls: 5000, R: 950, kn: 20 },
   supercarrier: { x: -6000, z: -3000, Ls: 4500, R: 850, kn: 30 },
+  // the far seas (30–70 km ring): a slow lap at 8 kn
+  driftcity: { x: 20000, z: 36000, Ls: 1500, R: 900, kn: 8 },
 };
 const STEP = 1000;
 const MAX_RING = 18;
