@@ -2,7 +2,8 @@ import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import { hashf } from '../../world/props/GeoBuilder';
 import type { RoadEdge } from '../../world/types';
-import { laneStart, lanesAt, type EdgeRoute } from '../../highway/net/route';
+import { laneStart, laneWOf, lanesAt, type EdgeRoute } from '../../highway/net/route';
+import { isMinor } from '../../highway/net/lattice';
 
 /**
  * R04 lane network: city streets (CityData road graph) + the streamed highway routes, resampled uniformly in
@@ -310,10 +311,11 @@ export class LaneNetwork {
     r.tx.set(rt.tx);
     r.tz.set(rt.tz);
     r.bank = rt.bank;
-    r.laneW = CONFIG.highway.laneW;
-    r.lat0 = laneStart() + r.laneW / 2;
+    // R01: country roads / spurs are two-lane roads (one lane each way, no median, 80 km/h)
+    r.laneW = laneWOf(rt.cls);
+    r.lat0 = laneStart(rt.cls) + r.laneW / 2;
     r.nF = r.nB = Math.max(1, rt.lanes);
-    r.vmax = (rt.desc.ref.cls === 'link' ? 90 : 120) / 3.6;
+    r.vmax = (isMinor(rt.cls) ? 80 : rt.desc.ref.cls === 'link' ? 90 : 120) / 3.6;
     const node = (k: 'a' | 'b') => {
       const m = rt.desc[k];
       // city exits join the city road graph's end node (same place, within a few metres)

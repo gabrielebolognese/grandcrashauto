@@ -72,6 +72,8 @@ export interface EdgeEnd {
   fork: number; // m of fork zone (no median / barriers / markings, flat, unbanked) — junctions only
   lanes: number; // lanes per direction at the node
   exit: boolean; // node is a city exit (world road continues)
+  /** R01: m of the edge start covered by the crossing road (no pavement mesh there: T-junctions / side roads) */
+  trim?: number;
 }
 
 export interface EdgeDesc {

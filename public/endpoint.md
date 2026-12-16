@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 112 · 2026-12-16
+Endpoint version: 113 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1260,6 +1260,18 @@ at turbo speed.
 
 Filmable: `teleport sea` (W01 lists seas) then fly along its shore to find a highway bridge; drive one at turbo.
 
+**Country roads:** between the highways a mesh of two-lane country roads (one 3.4 m lane each way, a dashed butter
+centre line, white edge lines, white guard posts with reflectors, yellow chevron boards on tight curves) winds through
+farmland, forest and canyons on a 1.6 km lattice of junctions. They join the highways at simple T-junctions (no ramps:
+the median and guardrail open up, you can turn straight across six lanes), and where a country road crosses a highway
+elsewhere it climbs over it on an overpass bridge 7 m above the traffic (or ducks under a highway viaduct). Country
+roads bridge rivers and narrow inlets, never tunnel, and have lay-bys (a parking pocket with a bench, a bin and a
+blue P sign) every few km. R04 traffic drives them too (80 km/h, one lane each way): head-on chaos on narrow roads.
+Country roads appear within ~4 km of you (map and directions included) and as a thin far ribbon up to 3 km away.
+
+Filmable: drive off a highway at a T-junction (the median gap), floor it up a country road, launch off the overpass
+hump onto the highway below.
+
 ### R04 · Dense traffic
 
 **Dense traffic.** City streets and highways are full of traffic: hatchbacks, sedans, cruisers, SUVs, taxis, vans,
@@ -1755,6 +1767,8 @@ Example: `perf reset; wait 10; perf` after setting up a heavy scene tells you wh
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v113 · 2026-12-16:** R01: two-lane country roads now wind between the highways on a 1.6 km grid: dashed centre line, guard posts, curve chevrons, lay-bys, traffic. They meet highways at T-junctions (the median opens) and bridge over them elsewhere. Drive off any highway junction to try one.
 
 - **v112 · 2026-12-16:** Tab → Chaos now opens on a live banner (level, next event countdown, what's running) and leads with the director: Chaos level, a new How often slider (0–3× the event rate, = chaos rate 2), then Trigger now cards that climb from Lively to Apocalypse with level badges. The Chaos tab button shows the level while chaos is on.
 

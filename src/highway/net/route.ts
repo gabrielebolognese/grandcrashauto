@@ -1,5 +1,8 @@
+import { CONFIG } from '../../config';
 import { Rng, hashString } from '../../core/rng';
-import { cfg, edgeDesc, type EdgeDesc } from './lattice';
+import { cfg, edgesNearRect, isMinor, netOf, type EdgeClass, type EdgeDesc, type RoadNet } from './lattice';
+import { edgeDescAny } from './net';
+import { countryCellKeys, getCNode } from './country';
 import { H, WATER, checkSeed, onSeedChange, sampleStats, waterLevelAt } from './terrainSample';
 import { placeFeaturesGen, type Features } from './features';
 import { planGen, type PlanOut } from './plan';
@@ -66,12 +69,34 @@ export interface EdgeRoute {
   segs: Float64Array;
   nSegs: number;
   stats: { minRadius: number; maxGrade: number; samples: number; ms: number; windows: number };
+  /** R01: road class (trunk / branch / link = highway, country, spur) and family */
+  cls: EdgeClass;
+  net: RoadNet;
+  /** R01: m at each end covered by the crossing road (no pavement mesh: T-junctions and side roads) */
+  trimA: number;
+  trimB: number;
+  /** R01: station ranges [s0, s1, …] where a bridge must not stand on piers (over a highway it crosses) */
+  noPier: number[];
+  /** R01 · biome road style id at the edge midpoint (W03 `BiomeDef.road`, R02 renders it); '' = default */
+  style: string;
+  /** R01: highway crossings of this (country) edge: station, kind (over / under) */
+  crossings: { s: number; over: boolean }[];
 }
 
 // ───────────────────────────── cross-section helpers ─────────────────────────────
-export function laneStart(): number {
+/** Lateral offset of the first lane from the centreline (highways: median + inner shoulder; country roads: 0). */
+export function laneStart(cls?: EdgeClass): number {
+  if (cls && isMinor(cls)) return 0;
   const C = cfg();
   return C.medianHalf + C.innerShoulder;
+}
+/** Lane width of a road class. */
+export function laneWOf(cls?: EdgeClass): number {
+  return cls && isMinor(cls) ? CONFIG.highway.country.laneW : cfg().laneW;
+}
+/** Outer shoulder of a road class. */
+export function outerOf(cls?: EdgeClass): number {
+  return cls && isMinor(cls) ? CONFIG.highway.country.shoulder : cfg().outerShoulder;
 }
 /** Lanes per direction at station s (tapers from the 2-lane city stubs at exits). */
 export function lanesAt(r: EdgeRoute, s: number): number {
@@ -81,10 +106,10 @@ export function lanesAt(r: EdgeRoute, s: number): number {
   return n;
 }
 export function halfPavedAt(r: EdgeRoute, s: number): number {
-  return laneStart() + lanesAt(r, s) * cfg().laneW + cfg().outerShoulder;
+  return laneStart(r.cls) + lanesAt(r, s) * laneWOf(r.cls) + outerOf(r.cls);
 }
-export function halfPavedMax(lanes: number): number {
-  return laneStart() + lanes * cfg().laneW + cfg().outerShoulder;
+export function halfPavedMax(lanes: number, cls?: EdgeClass): number {
+  return laneStart(cls) + lanes * laneWOf(cls) + outerOf(cls);
 }
 const smooth01 = (t: number) => {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -113,12 +138,20 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   const seed = checkSeed();
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   const calls0 = sampleStats.calls;
-  const d = edgeDesc(key);
+  const d = edgeDescAny(key);
   if (!d) return null;
   const C = cfg();
+  const CC = CONFIG.highway.country;
+  const minor = isMinor(d.ref.cls);
   const rng = Rng.from(seed, hashString(key), 0x726f75);
-  const plan: PlanOut = yield* planGen(d, rng);
+  // R01: country roads keep off the highway formations around them and bridge over the ones they cross;
+  // highways steer around the country junctions (one junction per generator step: main-thread time slicing)
+  const hwNear: EdgeRoute[] = minor ? yield* highwaysAround(d) : [];
+  const plan: PlanOut = yield* planGen(d, rng, minor ? makeAvoid(hwNear) : yield* countryAvoid(d));
   const { n, ds, L, x, z, tx, tz } = plan;
+  // (a T-link starts ON its highway junction: that meeting is the T-junction itself, not a crossing)
+  const tA = (d.endA.trim ?? 0) + 12, tB = L - (d.endB.trim ?? 0) - 12;
+  const crossings = minor ? findCrossings(plan, hwNear).filter((c) => c.s > tA && c.s < tB) : [];
   // ── ground + water (R01: sea, lakes and rivers under the road) ──
   const g = new Float32Array(n + 1);
   const wl = new Float32Array(n + 1).fill(NaN);
@@ -156,7 +189,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     fillBetween(last, n);
   }
   // ── profile ──
-  const G = C.designGrade;
+  const G = minor ? CC.designGrade : C.designGrade;
   const t = new Float64Array(n + 1);
   {
     const hw = Math.max(1, Math.round(42 / ds));
@@ -182,7 +215,8 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     above[i] = Math.max(above[i], above[i + 1] - gs);
   }
   const y = new Float64Array(n + 1);
-  for (let i = 0; i <= n; i++) y[i] = 0.4 * below[i] + 0.6 * above[i]; // ride a little high: viaducts over tunnels
+  const wBelow = minor ? 0.3 : 0.4; // ride a little high: viaducts over tunnels (country roads: no tunnels at all)
+  for (let i = 0; i <= n; i++) y[i] = wBelow * below[i] + (1 - wBelow) * above[i];
   // deck targets over water: seaDeck over sea / lakes, riverDeck over rivers; wide open water (straits, sea
   // channels) climbs to the "sky-high" skyDeck in the middle (ships pass underneath), never steeper than the grade
   const deck = new Float64Array(n + 1).fill(-1e9);
@@ -205,6 +239,28 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     }
     for (let i = 0; i <= n; i++) if (wk[i] === 2) deck[i] = Math.max(deck[i], wl[i] + riverDeck);
   }
+  // overpasses: a country road crossing a highway climbs over it on a bridge (or ducks under a highway viaduct)
+  const forceBridge = new Uint8Array(n + 1);
+  const noPier: number[] = [];
+  const crossOut: { s: number; over: boolean }[] = [];
+  for (const c of crossings) {
+    if (c.kind === K_TUNNEL) continue;
+    const ic = Math.max(0, Math.min(n, Math.round(c.s / ds)));
+    if (c.kind === K_BRIDGE && c.yh - 2.6 - y[ic] >= 5.6) {
+      crossOut.push({ s: c.s, over: false });
+      continue;
+    }
+    const sin = Math.max(0.25, c.sin);
+    const half = Math.min(240, (c.hw + 16) / sin);
+    const i0 = Math.max(0, Math.floor((c.s - half) / ds)), i1 = Math.min(n, Math.ceil((c.s + half) / ds));
+    const target = c.yh + CC.overpass;
+    for (let i = i0; i <= i1; i++) {
+      if (target > deck[i]) deck[i] = target;
+      forceBridge[i] = 1;
+    }
+    noPier.push(c.s - (c.hw + 6) / sin, c.s + (c.hw + 6) / sin);
+    crossOut.push({ s: c.s, over: true });
+  }
   const waterLift = () => {
     const w = new Float64Array(n + 1).fill(-1e9);
     for (let i = 0; i <= n; i++) if (g[i] < 0.3) w[i] = 8.5;
@@ -214,7 +270,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     for (let i = 0; i <= n; i++) if (w[i] > y[i]) y[i] = w[i];
   };
   waterLift();
-  const HW_S = Math.max(2, Math.round(90 / ds));
+  const HW_S = Math.max(2, Math.round((minor ? 40 : 90) / ds));
   const reach = 2 * HW_S * ds + ds;
   const gA = d.endA.grade, gB = d.endB.grade;
   const clampEnds = (extra: number) => {
@@ -239,10 +295,11 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   for (let i = 0; i < n; i++) maxGrade = Math.max(maxGrade, Math.abs(y[i + 1] - y[i]) / ds);
   // ── structures ──
   const kind = new Uint8Array(n + 1);
+  const bridgeDrop = minor ? 14 : C.bridgeDrop;
   for (let i = 0; i <= n; i++) {
     const dd = y[i] - g[i];
-    if (dd > C.bridgeDrop || (g[i] < 0.3 && dd > 2) || (wl[i] === wl[i] && y[i] > wl[i] + 1.5)) kind[i] = K_BRIDGE;
-    else if (dd < -C.tunnelRise) kind[i] = K_TUNNEL;
+    if (forceBridge[i] || dd > bridgeDrop || (g[i] < 0.3 && dd > 2) || (wl[i] === wl[i] && y[i] > wl[i] + 1.5)) kind[i] = K_BRIDGE;
+    else if (!minor && dd < -C.tunnelRise) kind[i] = K_TUNNEL;
   }
   const runs = (k: number): [number, number][] => {
     const out: [number, number][] = [];
@@ -273,13 +330,14 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   const noTunB = Math.ceil((d.endB.fork + (d.endB.exit ? 250 : 120)) / ds);
   for (let i = 0; i <= n; i++) if (kind[i] === K_TUNNEL && (i < noTunA || i > n - noTunB)) kind[i] = K_ROAD;
   tidy(K_TUNNEL, 130, 0);
+  for (let i = 0; i <= n; i++) if (forceBridge[i]) kind[i] = K_BRIDGE;
   for (const [a, b] of runs(K_BRIDGE)) {
     if (a > 0 && kind[a - 1] === K_ROAD) kind[a - 1] = K_BRIDGE;
     if (b < n && kind[b + 1] === K_ROAD) kind[b + 1] = K_BRIDGE;
   }
   // galleries on steep side slopes
   const gallerySide = new Int8Array(n + 1);
-  {
+  if (!minor) {
     const off = halfPavedMax(d.lanes) + 30;
     let i0 = -1, side0 = 0;
     const cand: [number, number, number][] = [];
@@ -303,7 +361,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     }
     if (i0 >= 0) cand.push([i0, n, side0]);
     for (const [a, b, side] of cand) {
-      if ((b - a) * ds < 120 || !rng.chance(C.galleryChance)) continue;
+      if (minor || (b - a) * ds < 120 || !rng.chance(C.galleryChance)) continue;
       const a2 = a + 2, b2 = Math.min(b - 2, a2 + Math.round(420 / ds));
       if (a2 < noTunA || b2 > n - noTunB) continue;
       for (let i = a2; i <= b2; i++) if (kind[i] === K_ROAD) {
@@ -325,7 +383,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   // ── superelevation ──
   const bank = new Float32Array(n + 1);
   {
-    const K = C.bankMax * C.designRadius;
+    const K = C.bankMax * (minor ? CC.designRadius : C.designRadius);
     for (let i = 1; i < n; i++) {
       const cr = tx[i - 1] * tz[i + 1] - tz[i - 1] * tx[i + 1];
       const kap = cr / (2 * ds);
@@ -348,9 +406,10 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   const route: EdgeRoute = {
     key, desc: d, n, ds, L, x, z, tx, tz, y, g, wl, bank, kind, spans,
     forkA: d.endA.fork, forkB: d.endB.fork, exitA: d.endA.exit, exitB: d.endB.exit, lanes: d.lanes,
-    features: { rest: [], kickers: [], megas: [], gantries: [], lightsA: false, lightsB: false },
+    features: { rest: [], kickers: [], megas: [], gantries: [], laybys: [], lightsA: false, lightsB: false },
     minX: 0, minZ: 0, maxX: 0, maxZ: 0, segs: new Float64Array(0), nSegs: 0,
     stats: { minRadius: plan.minRadius, maxGrade, samples: 0, ms: 0, windows: plan.windows },
+    cls: d.ref.cls, net: netOf(d.ref.cls), trimA: d.endA.trim ?? 0, trimB: d.endB.trim ?? 0, noPier, style: '', crossings: crossOut,
   };
   yield;
   // ── features ──
@@ -364,7 +423,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
 
 function buildSegments(r: EdgeRoute): void {
   const segs: number[] = [];
-  const hwPave = halfPavedMax(r.lanes);
+  const hwPave = halfPavedMax(r.lanes, r.cls);
   const hwMain = hwPave + 2.2;
   const STEP = 3;
   // reported height = the LOWEST point of the (banked) formation so terrain never pokes above the low edge
@@ -405,6 +464,7 @@ function buildSegments(r: EdgeRoute): void {
     const lc = rs.side * (rs.lOff + rs.w / 2);
     strip(rs.s0 - 30, rs.s1 + 30, lc, rs.w / 2 + 5, K_ROAD, 0);
   }
+  for (const lb of r.features.laybys) strip(lb.s0, lb.s1, lb.side * (hwPave + lb.w / 2), lb.w / 2 + 2, K_ROAD, 0);
   for (const m of r.features.megas) {
     const lo = Math.min(m.sA, m.sEnd), hi = Math.max(m.sA, m.sEnd);
     const gLo = Math.min(m.sLip, m.sLand0), gHi = Math.max(m.sLip, m.sLand0);
@@ -462,4 +522,139 @@ export function getRoute(key: string): EdgeRoute | null {
   while (!r.done) r = it.next();
   storeRoute(key, r.value);
   return r.value;
+}
+
+// ───────────────────────────── R01: country roads vs highways ─────────────────────────────
+/** Highway routes whose bounding box may meet a country edge (routed inline, time-sliced, when not cached yet). */
+function* highwaysAround(d: EdgeDesc): Generator<void, EdgeRoute[]> {
+  const pad = Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z) * 0.3 + 500;
+  const minX = Math.min(d.a.x, d.b.x) - pad, maxX = Math.max(d.a.x, d.b.x) + pad;
+  const minZ = Math.min(d.a.z, d.b.z) - pad, maxZ = Math.max(d.a.z, d.b.z) + pad;
+  const out: EdgeRoute[] = [];
+  for (const e of edgesNearRect(minX, minZ, maxX, maxZ, 0)) {
+    let r = peekRoute(e.key);
+    if (r === undefined) {
+      r = yield* routeGen(e.key);
+      storeRoute(e.key, r);
+    }
+    if (r && !(r.maxX < minX || r.minX > maxX || r.maxZ < minZ || r.minZ > maxZ)) out.push(r);
+  }
+  return out;
+}
+
+const AV_CELL = 64;
+const avKey = (cx: number, cz: number) => (cx + 1e5) * 2e5 + (cz + 1e5);
+
+/** DP cost: stay off highway formations (a crossing costs a few stations, running along one costs a lot). */
+function makeAvoid(list: EdgeRoute[]): ((x: number, z: number) => number) | undefined {
+  if (!list.length) return undefined;
+  const grid = new Map<number, number[]>();
+  for (const r of list) {
+    const hw = halfPavedMax(r.lanes, r.cls) + 30;
+    for (let i = 0; i <= r.n; i += 3) {
+      if (r.kind[i] === K_TUNNEL) continue;
+      const k = avKey(Math.floor(r.x[i] / AV_CELL), Math.floor(r.z[i] / AV_CELL));
+      let a = grid.get(k);
+      if (!a) grid.set(k, (a = []));
+      a.push(r.x[i], r.z[i], hw);
+    }
+  }
+  return (x: number, z: number) => {
+    const cx = Math.floor(x / AV_CELL), cz = Math.floor(z / AV_CELL);
+    for (let a = -1; a <= 1; a++)
+      for (let b = -1; b <= 1; b++) {
+        const l = grid.get(avKey(cx + a, cz + b));
+        if (!l) continue;
+        for (let k = 0; k < l.length; k += 3) if (Math.hypot(l[k] - x, l[k + 1] - z) < l[k + 2]) return 60;
+      }
+    return 0;
+  };
+}
+
+interface Crossing {
+  /** station on the country edge */
+  s: number;
+  /** highway surface height there (+ banking margin), half width, |sin| of the crossing angle, highway structure kind */
+  yh: number;
+  hw: number;
+  sin: number;
+  kind: number;
+}
+
+/** Where a planned country edge crosses highway routes (polyline intersections; chunked bounding boxes). */
+function findCrossings(p: PlanOut, list: EdgeRoute[]): Crossing[] {
+  const out: Crossing[] = [];
+  if (!list.length) return out;
+  const CH = 16;
+  const nCh = Math.ceil(p.n / CH);
+  const bb = new Float64Array(nCh * 4);
+  let pMinX = Infinity, pMinZ = Infinity, pMaxX = -Infinity, pMaxZ = -Infinity;
+  for (let c = 0; c < nCh; c++) {
+    let a = Infinity, b = Infinity, e = -Infinity, f = -Infinity;
+    for (let i = c * CH; i <= Math.min(p.n, (c + 1) * CH); i++) {
+      a = Math.min(a, p.x[i]);
+      e = Math.max(e, p.x[i]);
+      b = Math.min(b, p.z[i]);
+      f = Math.max(f, p.z[i]);
+    }
+    bb[4 * c] = a;
+    bb[4 * c + 1] = b;
+    bb[4 * c + 2] = e;
+    bb[4 * c + 3] = f;
+    pMinX = Math.min(pMinX, a);
+    pMinZ = Math.min(pMinZ, b);
+    pMaxX = Math.max(pMaxX, e);
+    pMaxZ = Math.max(pMaxZ, f);
+  }
+  for (const r of list) {
+    if (r.maxX < pMinX || r.minX > pMaxX || r.maxZ < pMinZ || r.minZ > pMaxZ) continue;
+    for (let k = 0; k < r.n; k++) {
+      const hx0 = r.x[k], hz0 = r.z[k], hx1 = r.x[k + 1], hz1 = r.z[k + 1];
+      const lx = Math.min(hx0, hx1), ux = Math.max(hx0, hx1), lz = Math.min(hz0, hz1), uz = Math.max(hz0, hz1);
+      if (ux < pMinX || lx > pMaxX || uz < pMinZ || lz > pMaxZ) continue;
+      for (let c = 0; c < nCh; c++) {
+        if (ux < bb[4 * c] || lx > bb[4 * c + 2] || uz < bb[4 * c + 1] || lz > bb[4 * c + 3]) continue;
+        for (let i = c * CH; i < Math.min(p.n, (c + 1) * CH); i++) {
+          const ax = p.x[i], az = p.z[i], bx = p.x[i + 1], bz = p.z[i + 1];
+          const dax = bx - ax, daz = bz - az, dhx = hx1 - hx0, dhz = hz1 - hz0;
+          const den = dax * dhz - daz * dhx;
+          if (Math.abs(den) < 1e-9) continue;
+          const t = ((hx0 - ax) * dhz - (hz0 - az) * dhx) / den;
+          const u = ((hx0 - ax) * daz - (hz0 - az) * dax) / den;
+          if (t < 0 || t >= 1 || u < 0 || u >= 1) continue;
+          const la = Math.hypot(dax, daz) || 1, lh = Math.hypot(dhx, dhz) || 1;
+          const sin = Math.abs(den) / (la * lh);
+          const sh = (k + u) * r.ds;
+          const yh = r.y[k] + (r.y[k + 1] - r.y[k]) * u;
+          const hw = halfPavedAt(r, sh) + 2.5;
+          const bank = Math.abs(r.bank[k]) * hw;
+          out.push({ s: (i + t) * p.ds, yh: yh + bank, hw, sin, kind: r.kind[u < 0.5 ? k : k + 1] });
+        }
+      }
+    }
+  }
+  out.sort((a, b) => a.s - b.s);
+  return out;
+}
+
+/** Highway DP cost: keep ≥ ~110 m off the country junctions near the edge (their side roads need the room). */
+function* countryAvoid(d: EdgeDesc): Generator<void, ((x: number, z: number) => number) | undefined> {
+  if (CONFIG.highway.country.routeRadius <= 0) return undefined;
+  const pad = Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z) * 0.3 + 400;
+  const keys = countryCellKeys(Math.min(d.a.x, d.b.x) - pad, Math.min(d.a.z, d.b.z) - pad, Math.max(d.a.x, d.b.x) + pad, Math.max(d.a.z, d.b.z) + pad);
+  const pts: number[] = [];
+  for (const k of keys) {
+    const n = getCNode(k);
+    if (n) pts.push(n.x, n.z);
+    yield;
+  }
+  if (!pts.length) return undefined;
+  const R = 110;
+  return (x: number, z: number) => {
+    for (let k = 0; k < pts.length; k += 2) {
+      const dx = pts[k] - x, dz = pts[k + 1] - z;
+      if (dx * dx + dz * dz < R * R) return 200;
+    }
+    return 0;
+  };
 }

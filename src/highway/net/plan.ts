@@ -1,6 +1,6 @@
 import { CONFIG } from '../../config';
 import type { Rng } from '../../core/rng';
-import { cfg, type EdgeDesc } from './lattice';
+import { cfg, isMinor, type EdgeDesc } from './lattice';
 import { H, lakeAt } from './terrainSample';
 import { insideAirportPad } from '../../features/airports/gen';
 
@@ -138,10 +138,20 @@ function inForbidden(x: number, z: number): boolean {
   return insideAirportPad(x, z, 160); // S02: route around the airports
 }
 
-export function* planGen(d: EdgeDesc, rng: Rng): Generator<void, PlanOut> {
-  const C = cfg();
+/** Design radius of an edge (country / spur roads: CONFIG.highway.country.designRadius). */
+export function designRadiusOf(d: EdgeDesc): number {
+  if (d.ref.key === 'xW>xA') return 92; // the airport link is a low-speed connector
+  return isMinor(d.ref.cls) ? CONFIG.highway.country.designRadius : cfg().designRadius;
+}
+
+/**
+ * `avoid(x, z)` (optional) adds a cost to lateral-offset candidates — country roads use it to keep off the highway
+ * formations they would otherwise run along (crossings stay possible: they become overpasses).
+ */
+export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) => number): Generator<void, PlanOut> {
   const A = d.a, B = d.b, eA = d.endA, eB = d.endB;
-  const R = d.ref.key === 'xW>xA' ? 92 : C.designRadius; // the airport link is a low-speed connector
+  const minor = isMinor(d.ref.cls);
+  const R = designRadiusOf(d);
   const leadLen = (e: typeof eA) => (d.ref.key === 'xW>xA' ? 25 : e.main ? e.lin + 20 : 40);
   const lA = leadLen(eA), lB = leadLen(eB);
   const Ax = A.x + eA.dir.x * lA, Az = A.z + eA.dir.z * lA;
@@ -179,9 +189,10 @@ export function* planGen(d: EdgeDesc, rng: Rng): Generator<void, PlanOut> {
   };
   yield;
   // ── 2nd-order DP over lateral offsets (state = offset, previous step) ──
-  const K = Math.max(2, Math.round(Lb / 200));
+  const K = Math.max(2, Math.round(Lb / (minor ? 110 : 200)));
   const Mh = 22, M = 2 * Mh + 1, T = 3, NS = 2 * T + 1;
-  const step = Math.max(10, Math.min(44, (0.24 * Lb) / Mh));
+  const step = minor ? Math.max(6, Math.min(18, (0.24 * Lb) / Mh)) : Math.max(10, Math.min(44, (0.24 * Lb) / Mh));
+  const gradeTol = minor ? 0.08 : 0.045;
   const offs = new Float64Array(K + 1);
   if (Lb > 500) {
     const total = lA + Lb + lB;
@@ -216,6 +227,7 @@ export function* planGen(d: EdgeDesc, rng: Rng): Generator<void, PlanOut> {
           if (lk === lk) c += 140;
         }
         if (inForbidden(px, pz)) c += 1e5;
+        if (avoid) c += avoid(px, pz);
         c += 0.25 * (o / 100) * (o / 100);
         nodeC[k * M + m] = c;
       }
@@ -233,7 +245,7 @@ export function* planGen(d: EdgeDesc, rng: Rng): Generator<void, PlanOut> {
       straightBase[k] = Math.abs(Math.atan2(Math.sin(tmp[2] - h0), Math.cos(tmp[2] - h0))) < 0.004 ? 1 : 0;
     }
     const inWin = new Uint8Array(K + 1);
-    const nWin = Math.max(1, Math.floor(Lb / 1700));
+    const nWin = minor ? 0 : Math.max(1, Math.floor(Lb / 1700));
     for (let w = 0; w < nWin; w++) {
       const want = 7;
       const c = Math.round(((w + 0.5) / nWin) * K + rng.range(-2, 2));
@@ -275,7 +287,7 @@ export function* planGen(d: EdgeDesc, rng: Rng): Generator<void, PlanOut> {
             let c = c0 + (k + 1 < K ? nodeC[(k + 1) * M + m2] : 0);
             const h1 = hg[(k + 1) * M + m2];
             const seaPair = (d.ref.sea && (h0 < 0.5 || h1 < 0.5)) || (cross && (wetG[k * M + m] === 1 || wetG[(k + 1) * M + m2] === 1));
-            if (!seaPair) c += 1.5 * Math.max(0, Math.abs(h1 - h0) - 0.045 * seg);
+            if (!seaPair) c += 1.5 * Math.max(0, Math.abs(h1 - h0) - gradeTol * seg);
             c += 0.4 * (dOff / 100) * (dOff / 100) + 0.01 * seg + 0.3 * (dm - dm0) * (dm - dm0);
             const idx = (k + 1) * NSt + m2 * NS + (dm + T);
             if (c < cost[idx]) {
@@ -391,9 +403,9 @@ function buildAndFair(
   d: EdgeDesc, rng: Rng, baseAt: (s: number, out: number[]) => void, Lb: number, offs: Float64Array, K: number, scale: number,
   lA: number, lB: number,
 ): { P: Float64Array; m: number; h: number; worst: number; windows: number } {
-  const C = cfg();
   const A = d.a, B = d.b, eA = d.endA, eB = d.endB;
-  const R = d.ref.key === 'xW>xA' ? 92 : C.designRadius;
+  const minor = isMinor(d.ref.cls);
+  const R = designRadiusOf(d);
   // raw polyline: lead A, offset Dubins base (Catmull-Rom offsets), lead B
   const raw: number[] = [A.x, A.z];
   const nLeadA = Math.max(1, Math.round(lA / 25));
@@ -419,7 +431,7 @@ function buildAndFair(
   const rawCum: number[] = [0];
   for (let k = 2; k < raw.length; k += 2) rawCum.push(rawCum[rawCum.length - 1] + Math.hypot(raw[k] - raw[k - 2], raw[k + 1] - raw[k - 1]));
   const rawLen = rawCum[rawCum.length - 1];
-  const m = Math.max(6, Math.round(rawLen / 50));
+  const m = Math.max(6, Math.round(rawLen / (minor ? 30 : 50)));
   const h = rawLen / m;
   const Q = new Float64Array(2 * (m + 1));
   {
@@ -448,7 +460,7 @@ function buildAndFair(
   // straight windows (kickers / mega jumps)
   const windows: [number, number][] = [];
   const winOf = new Int16Array(m + 1).fill(-1);
-  const nWin = Math.floor(rawLen / 1800);
+  const nWin = minor ? 0 : Math.floor(rawLen / 1800);
   for (let w = 0; w < nWin; w++) {
     const c = ((w + 0.5) / nWin) * rawLen + rng.range(-250, 250);
     const k0 = Math.round((c - 620) / h), k1 = Math.round((c + 620) / h);

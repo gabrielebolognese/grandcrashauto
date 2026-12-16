@@ -48,6 +48,10 @@ export interface RoadEdge {
   laneOffset?: number;
   /** Part 4 (R04 traffic): driving lane width (m). */
   laneW?: number;
+  /** Part 4 (R01): road family of a world-network edge ('highway' 6 lanes, 'country' 2-lane road, 'spur' site access). */
+  net?: 'highway' | 'country' | 'spur';
+  /** Part 4 (R01 → R02): biome road style id. */
+  style?: string;
 }
 
 export interface RoadGraph {

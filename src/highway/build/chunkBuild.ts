@@ -1,8 +1,10 @@
 import type { ColliderKind, SurfaceMaterial } from '../../core/Physics';
 import { hash32 } from '../../core/rng';
 import { CONFIG } from '../../config';
-import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, laneStart, lanesAt, type EdgeRoute } from '../net/route';
-import type { Kicker, MegaJump, RestStop } from '../net/features';
+import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, laneStart, laneWOf, lanesAt, outerOf, type EdgeRoute } from '../net/route';
+import type { Kicker, Layby, MegaJump, RestStop } from '../net/features';
+import { isMinor } from '../net/lattice';
+import { teeDirsAt } from '../net/country';
 import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
 
@@ -44,6 +46,8 @@ export interface ChunkOut {
 // ───────────────────────────── palette (linear RGB) ─────────────────────────────
 const C_ASPH = rgb(0x4a4d57);
 const C_SHOULDER = rgb(0x5b5d66);
+const C_ASPH_C = rgb(0x565962); // R01 country roads: a little lighter, older asphalt
+const C_SHOULDER_C = rgb(0x6a6a6c);
 const C_FORK = rgb(0x50535c);
 const C_LINE = rgb(0xf1efe6);
 const C_LINE_Y = rgb(0xead07a);
@@ -118,6 +122,13 @@ export class ChunkBuilder {
   private a0: number;
   private W: number;
   private salt: number;
+  /** R01: country road / spur (2 lanes, no median, guard posts) */
+  private minor: boolean;
+  private laneW: number;
+  private outer: number;
+  /** R01: sides (bit 1 = +l, bit 2 = −l) where country T-junctions meet this highway at node A / B */
+  private teeA = 0;
+  private teeB = 0;
 
   constructor(r: EdgeRoute, private i0: number, private i1: number, anchor: [number, number, number], private atlas: SignAtlas) {
     this.r = r;
@@ -130,11 +141,37 @@ export class ChunkBuilder {
       cols: [],
       ambient: [],
     };
-    const C = CONFIG.highway;
-    this.a0 = laneStart();
-    this.hw = this.a0 + r.lanes * C.laneW + C.outerShoulder;
+    this.minor = isMinor(r.cls);
+    this.laneW = laneWOf(r.cls);
+    this.outer = outerOf(r.cls);
+    this.a0 = laneStart(r.cls);
+    this.hw = this.a0 + r.lanes * this.laneW + this.outer;
     this.W = this.hw + 0.4;
     this.salt = hash32(r.key.length, r.n, Math.round(r.L));
+    if (!this.minor) {
+      // T-junction gaps (rails / median) only matter for chunks touching a node without a fork zone
+      try {
+        if (i0 === 0 && r.forkA === 0 && !r.exitA) this.teeA = this.teeSides(r.desc.a.key, 0);
+        if (i1 === r.n && r.forkB === 0 && !r.exitB) this.teeB = this.teeSides(r.desc.b.key, r.n);
+      } catch {
+        /* country lattice unavailable: no gaps */
+      }
+    }
+  }
+
+  private teeSides(nodeKey: string, i: number): number {
+    const r = this.r;
+    let m = 0;
+    for (const u of teeDirsAt(nodeKey)) {
+      const side = u.x * -r.tz[i] + u.z * r.tx[i];
+      m |= side >= 0 ? 1 : 2;
+    }
+    return m;
+  }
+  private teeGap(i: number, side: number, reach: number): boolean {
+    if (!this.teeA && !this.teeB) return false;
+    const s = this.sOf(i), bit = side > 0 ? 1 : side < 0 ? 2 : 3;
+    return (s < reach && (this.teeA & bit) !== 0) || (s > this.r.L - reach && (this.teeB & bit) !== 0);
   }
 
   // ───────────────────────────── frame helpers ─────────────────────────────
@@ -142,10 +179,10 @@ export class ChunkBuilder {
     return i * this.r.ds;
   }
   private a2At(i: number): number {
-    return this.a0 + lanesAt(this.r, this.sOf(i)) * CONFIG.highway.laneW + CONFIG.highway.outerShoulder;
+    return this.a0 + lanesAt(this.r, this.sOf(i)) * this.laneW + this.outer;
   }
   private a1At(i: number): number {
-    return this.a0 + lanesAt(this.r, this.sOf(i)) * CONFIG.highway.laneW;
+    return this.a0 + lanesAt(this.r, this.sOf(i)) * this.laneW;
   }
   /** abs point at sample i, lateral l (+ right of +s), height h above the banked surface. */
   private pt(i: number, l: number, h: number, out: number[], o: number): void {
@@ -189,7 +226,7 @@ export class ChunkBuilder {
   }
   private noMedian(i: number): boolean {
     const s = this.sOf(i);
-    return this.inFork(i) || (this.r.exitA && s < 45) || (this.r.exitB && s > this.r.L - 45);
+    return this.inFork(i) || (this.r.exitA && s < 45) || (this.r.exitB && s > this.r.L - 45) || this.teeGap(i, 0, 16);
   }
   private restAt(i: number, side: number): RestStop | null {
     const s = this.sOf(i);
@@ -226,6 +263,17 @@ export class ChunkBuilder {
 
   /** Time-sliced build: yields between phases (the caller checks its frame budget). */
   *buildGen(): Generator<void, ChunkOut> {
+    if (this.minor) {
+      yield* this.countryPavement();
+      yield;
+      this.guardPosts();
+      this.bridges();
+      yield;
+      for (const lb of this.r.features.laybys) if (this.ownsStation((lb.s0 + lb.s1) / 2)) this.layby(lb);
+      this.trimPads();
+      this.roadCollider();
+      return this.out;
+    }
     yield* this.pavement();
     yield;
     this.median();
@@ -371,6 +419,7 @@ export class ChunkBuilder {
     const s = this.sOf(i);
     if ((r.exitA && s < 25) || (r.exitB && s > r.L - 25)) return false;
     if (this.restAt(i, side) || this.megaAt(i, side)) return false;
+    if (this.teeGap(i, side, 14)) return false;
     return true;
   }
 
@@ -477,11 +526,13 @@ export class ChunkBuilder {
         this.cuboidAlong(sa, sb, ea + 0.75, 0.5, 0.6, 0.75, TAG_CONCRETE);
         this.cuboidAlong(sa, sb, -ea - 0.75, 0.5, 0.6, 0.75, TAG_CONCRETE);
       }
-      // piers every ~48 m (not right at the abutments)
+      // piers every ~48 m (not right at the abutments, never on a highway the bridge crosses)
       const s0 = this.sOf(i), s1 = this.sOf(i + 1);
       if (Math.floor(s1 / 48) !== Math.floor(s0 / 48)) {
         const span = r.spans.find((sp) => sp.kind === K_BRIDGE && s0 >= sp.s0 && s1 <= sp.s1 + 1);
-        if (span && s0 - span.s0 > 20 && span.s1 - s1 > 20) this.pier(i);
+        let clear = true;
+        for (let q = 0; q + 1 < r.noPier.length; q += 2) if (s1 > r.noPier[q] && s0 < r.noPier[q + 1]) clear = false;
+        if (span && clear && s0 - span.s0 > 20 && span.s1 - s1 > 20) this.pier(i);
       }
     }
     // abutments at bridge ends
@@ -511,9 +562,9 @@ export class ChunkBuilder {
       const wl = r.wl ? r.wl[i] : NaN;
       const water = r.g[i] < 0.3 || wl === wl;
       const cy = ground + hgt / 2;
-      // twin columns under the carriageways (sky-high crossings get stouter ones)
-      const cw = 1.1 + Math.min(0.9, hgt * 0.012);
-      for (const side of [1, -1]) {
+      // twin columns under the carriageways (sky-high crossings get stouter ones); country bridges: one column
+      const cw = (this.minor ? 0.8 : 1.1) + Math.min(0.9, hgt * 0.012);
+      for (const side of this.minor ? [0] : [1, -1]) {
         const l = side * (e * 0.45);
         const cx = x - fz * l, cz = z + fx * l;
         g.box(cx, cy, cz, fx, fz, cw, hgt / 2, cw, C_PIER);
@@ -1327,6 +1378,168 @@ export class ChunkBuilder {
       const x0 = x + Math.cos(a0) * rad, z0 = z + Math.sin(a0) * rad;
       const x1 = x + Math.cos(a1) * rad, z1 = z + Math.sin(a1) * rad;
       g.tri(x0, y, z0, x, y + h, z, x1, y, z1, c[0] * (0.9 + 0.1 * (k % 2)), c[1], c[2]);
+    }
+  }
+
+  // ───────────────────────────── R01: country roads ─────────────────────────────
+  /** Two-lane pavement: dashed butter centre line, white edge lines, shoulders, gravel verge and a soft skirt. */
+  private *countryPavement(): Generator<void, void> {
+    const r = this.r, P = this.P, g = this.out.main;
+    const a1 = this.a0 + r.lanes * this.laneW, a2 = this.hw;
+    // [l0, l1, h0, h1, colour] per side, centre → out
+    const cols: [number, number, number, number, ArrayLike<number>][] = [
+      [0.07, a1 - 0.13, 0, 0, C_ASPH_C], [a1 - 0.13, a1, 0, 0, C_LINE], [a1, a2, 0, 0, C_SHOULDER_C],
+      [a2, a2 + 0.6, 0, -0.1, C_VERGE], [a2 + 0.6, a2 + 3.2, -0.1, -1.7, C_SKIRT],
+    ];
+    const tA = r.trimA, tB = r.L - r.trimB;
+    for (let i = this.i0; i < this.i1; i++) {
+      if ((i - this.i0) % 16 === 15) yield;
+      const sa = Math.max(this.sOf(i), tA), sb = Math.min(this.sOf(i + 1), tB);
+      if (sb <= sa + 0.01) continue;
+      const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
+      const jit = this.jitter(i, 0);
+      const sm = (sa + sb) / 2;
+      // centre line: 3 m dashes every 9 m
+      this.ptS(sa, -0.07, 0, P, 0);
+      this.ptS(sa, 0.07, 0, P, 3);
+      this.ptS(sb, 0.07, 0, P, 6);
+      this.ptS(sb, -0.07, 0, P, 9);
+      g.quad(P, ((sm % 9) + 9) % 9 < 3 ? C_LINE_Y : mulc(C_ASPH_C, jit));
+      for (const side of [1, -1]) {
+        const lay = this.laybyAt(sm, side);
+        for (let q = 0; q < cols.length; q++) {
+          const [l0, l1, h0, h1, c] = cols[q];
+          if (q >= 3 && (kind === K_BRIDGE || lay)) continue;
+          const A0 = l0 * side, A1 = l1 * side;
+          if (side > 0) {
+            this.ptS(sa, A0, h0, P, 0);
+            this.ptS(sa, A1, h1, P, 3);
+            this.ptS(sb, A1, h1, P, 6);
+            this.ptS(sb, A0, h0, P, 9);
+          } else {
+            this.ptS(sa, A1, h1, P, 0);
+            this.ptS(sa, A0, h0, P, 3);
+            this.ptS(sb, A0, h0, P, 6);
+            this.ptS(sb, A1, h1, P, 9);
+          }
+          g.quad(P, q === 0 || q === 2 ? mulc(c, jit) : c);
+        }
+      }
+    }
+  }
+
+  private laybyAt(s: number, side: number): Layby | null {
+    for (const lb of this.r.features.laybys) if (lb.side === side && s >= lb.s0 && s <= lb.s1) return lb;
+    return null;
+  }
+
+  /** White guard posts with a reflector every 24 m; yellow chevron boards on the outside of tight curves. */
+  private guardPosts(): void {
+    const r = this.r, g = this.out.main;
+    const step = Math.max(1, Math.round(24 / r.ds));
+    for (let i = this.i0; i < this.i1; i++) {
+      if (i % step !== 0 || r.kind[i] !== K_ROAD) continue;
+      const s = this.sOf(i);
+      if (s < r.trimA + 6 || s > r.L - r.trimB - 6) continue;
+      const fx = r.tx[i], fz = r.tz[i];
+      for (const side of [1, -1]) {
+        if (this.laybyAt(s, side)) continue;
+        this.pt(i, side * (this.hw + 0.45), 0.5, this.t3, 0);
+        g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.06, 0.5, 0.06, C_WHITE);
+        g.box(this.t3[0], this.t3[1] + 0.36, this.t3[2], fx, fz, 0.065, 0.07, 0.065, C_BLACK);
+        g.box(this.t3[0], this.t3[1] + 0.22, this.t3[2], fx, fz, 0.068, 0.05, 0.068, side > 0 ? C_ORANGE : C_WHITE);
+      }
+      // tight curve (R < 220 m): chevron boards on the outside, one per direction
+      if (i % (step * 2) === 0 && i > 1 && i < r.n - 1) {
+        const cr = r.tx[i - 1] * r.tz[i + 1] - r.tz[i - 1] * r.tx[i + 1];
+        const kap = cr / (2 * r.ds);
+        if (Math.abs(kap) > 1 / 220) {
+          // positive kap turns toward +l: the outside is −l
+          const out = kap > 0 ? -1 : 1;
+          const l = out * (this.hw + 1.4);
+          this.chevronBoard(s, 1, l);
+          this.chevronBoard(s + 0.3, -1, l);
+        }
+      }
+    }
+  }
+
+  /** A parking pocket beside the lane: tapered asphalt, a bench, a bin and a blue P sign. */
+  private layby(lb: Layby): void {
+    const g = this.out.main, P = this.P;
+    const side = lb.side;
+    const n = Math.max(4, Math.ceil((lb.s1 - lb.s0) / 6));
+    const verts: number[] = [], idx: number[] = [];
+    const wAt = (s: number) => lb.w * Math.min(1, (s - lb.s0) / 14, (lb.s1 - s) / 14);
+    for (let k = 0; k <= n; k++) {
+      const s = lb.s0 + ((lb.s1 - lb.s0) * k) / n;
+      const w = Math.max(0, wAt(s));
+      for (const ll of [this.hw, this.hw + w + 0.01]) {
+        this.ptS(s, side * ll, 0, this.t3, 0);
+        verts.push(this.t3[0], this.t3[1], this.t3[2]);
+      }
+      if (k < n) {
+        upQuad(verts, idx, 2 * k, 2 * k + 1, 2 * k + 3, 2 * k + 2);
+        const s2 = lb.s0 + ((lb.s1 - lb.s0) * (k + 1)) / n;
+        const w2 = Math.max(0, wAt(s2));
+        const bands: [number, number, number, number, ArrayLike<number>][] = [
+          [this.hw, this.hw + w + 0.01, this.hw + w2 + 0.01, 0, C_ASPH_C],
+          [this.hw + w + 0.01, this.hw + w + 0.6, this.hw + w2 + 0.6, -0.1, C_VERGE],
+          [this.hw + w + 0.6, this.hw + w + 3.2, this.hw + w2 + 3.2, -1.7, C_SKIRT],
+        ];
+        for (const [la, lbA, lbB, hOut, c] of bands) {
+          const lb0 = la === this.hw ? this.hw : la, lb02 = la === this.hw ? this.hw : la - (w - w2);
+          const hIn = c === C_SKIRT ? -0.1 : 0;
+          if (side > 0) {
+            this.ptS(s, lb0, hIn, P, 0);
+            this.ptS(s, lbA, c === C_ASPH_C ? 0 : hOut, P, 3);
+            this.ptS(s2, lbB, c === C_ASPH_C ? 0 : hOut, P, 6);
+            this.ptS(s2, lb02, hIn, P, 9);
+          } else {
+            this.ptS(s, -lbA, c === C_ASPH_C ? 0 : hOut, P, 0);
+            this.ptS(s, -lb0, hIn, P, 3);
+            this.ptS(s2, -lb02, hIn, P, 6);
+            this.ptS(s2, -lbB, c === C_ASPH_C ? 0 : hOut, P, 9);
+          }
+          g.quad(P, c);
+        }
+      }
+    }
+    this.out.cols.push({ type: 'trimesh', verts, idx, tag: TAG_ROAD });
+    // furniture: bench, bin, P sign (facing the lay-by)
+    const mid = (lb.s0 + lb.s1) / 2;
+    const [fx, fz] = this.tanS(mid);
+    const lo = side * (this.hw + lb.w + 1.6);
+    this.ptS(mid, lo, 0.45, this.t3, 0);
+    g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.25, 0.05, 1.0, C_WOOD);
+    this.ptS(mid, lo, 0.22, this.t3, 0);
+    g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.06, 0.22, 0.8, C_TRUNK);
+    this.ptS(mid + 4, lo, 0.45, this.t3, 0);
+    g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.25, 0.45, 0.25, C_MINT);
+    const sS = lb.s0 + 8;
+    this.ptS(sS, lo, 1.2, this.t3, 0);
+    g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.05, 1.2, 0.05, C_STEEL);
+    this.ptS(sS, lo, 2.6, this.t3, 0);
+    g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.5, 0.5, 0.04, C_SIGN_BLUE);
+    this.ptS(sS, lo, 2.6, this.t3, 0);
+    g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.2, 0.32, 0.05, C_WHITE);
+  }
+
+  /** Junction ends (side roads, T-junctions): a flat patch just under the crossing road fills the corner gaps. */
+  private trimPads(): void {
+    const r = this.r, P = this.P, g = this.out.main;
+    const w = this.hw + 1.2;
+    for (const [trim, s0, s1, own] of [[r.trimA, 0, r.trimA + 3, this.i0 === 0], [r.trimB, r.L - r.trimB - 3, r.L, this.i1 === r.n]] as [number, number, number, boolean][]) {
+      if (!(trim > 0) || !own) continue;
+      this.ptS(s0, -w, -0.03, P, 0);
+      this.ptS(s0, w, -0.03, P, 3);
+      this.ptS(s1, w, -0.03, P, 6);
+      this.ptS(s1, -w, -0.03, P, 9);
+      const ux = P[3] - P[0], uz = P[5] - P[2], vx = P[6] - P[0], vz = P[8] - P[2];
+      if (uz * vx - ux * vz < 0) {
+        const Q = [P[9], P[10], P[11], P[6], P[7], P[8], P[3], P[4], P[5], P[0], P[1], P[2]];
+        g.quad(Q, C_ASPH_C);
+      } else g.quad(P, C_ASPH_C);
     }
   }
 

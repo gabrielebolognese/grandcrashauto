@@ -4,8 +4,9 @@ import { RAPIER, G, groups } from '../core/Physics';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, IHighways } from '../game/contracts';
 import type { Pose, RoadEdge, RoadGraph, RoadNode, Vec3 } from '../world/types';
-import { EXITS, edgesNearRect, getNode, type MNode } from './net/lattice';
-import { K_GALLERY, K_TUNNEL, laneStart, lanesAt, peekRoute, routeGen, storeRoute, type EdgeRoute } from './net/route';
+import { EXITS, edgesNearRect, isMinor, parseIJ, type MNode } from './net/lattice';
+import { countryCellKeys, getCNode, nodeAny, presentIncidentC } from './net/country';
+import { K_GALLERY, K_TUNNEL, halfPavedAt, laneStart, laneWOf, lanesAt, peekRoute, routeGen, storeRoute, type EdgeRoute } from './net/route';
 import { ChunkBuilder, type ChunkOut, type ColliderSpec } from './build/chunkBuild';
 import { createHighwayMaterials, type HighwayMaterials } from './build/materials';
 import { GeoBuf, rgb } from './build/GeoBuf';
@@ -99,6 +100,9 @@ export class Highways implements IHighways {
   private tmpV = new THREE.Vector3();
   private prevFocus = new THREE.Vector3();
   private jobMax: Record<string, number> = {};
+  /** R01: time-sliced discovery of the country junctions around the focus (one junction per job step) */
+  private cScanJob: Job | null = null;
+  private cScanAt = new THREE.Vector3(1e9, 0, 1e9);
   private stats = { routes: 0, chunks: 0, bodies: 0, jobsMs: 0, routeMs: 0, built: 0, maxJobMs: 0 };
 
   constructor(private ctx: GameContext) {}
@@ -208,7 +212,7 @@ export class Highways implements IHighways {
   }
 
   private edgeDist(a: string, b: string): number {
-    const A = getNode(a), B = getNode(b);
+    const A = nodeAny(a), B = nodeAny(b);
     if (!A || !B) return 1e9;
     const fx = this.focusAbs.x, fz = this.focusAbs.z;
     const dx = B.x - A.x, dz = B.z - A.z, l2 = dx * dx + dz * dz || 1;
@@ -228,17 +232,14 @@ export class Highways implements IHighways {
     this.lastRefreshPos.copy(this.focusAbs);
     const fx = this.focusAbs.x, fz = this.focusAbs.z;
     const RR = C.routeRadius;
-    // 1. routes
-    for (const e of edgesNearRect(fx - RR, fz - RR, fx + RR, fz + RR, 0)) {
-      if (this.routes.has(e.key) || this.routeJobs.has(e.key)) continue;
-      const cached = peekRoute(e.key);
-      if (cached) {
-        this.register(cached);
-        continue;
-      }
-      const job: Job = { pri: this.edgeDist(e.a, e.b), key: 'route:' + e.key, it: this.routeJobIter(e.key) };
-      this.routeJobs.set(e.key, job);
-      this.jobs.push(job);
+    const CR = C.country.routeRadius;
+    // 1. routes (highways within routeRadius; R01 country roads + T-links within country.routeRadius, found by a
+    //    time-sliced scan: building a country junction costs ~25 terrain samples)
+    for (const e of edgesNearRect(fx - RR, fz - RR, fx + RR, fz + RR, 0)) this.wantRoute(e.key, e.a, e.b, 0);
+    if (CR > 0 && !this.cScanJob && (force || Math.hypot(fx - this.cScanAt.x, fz - this.cScanAt.z) > 300)) {
+      this.cScanAt.set(fx, 0, fz);
+      this.cScanJob = { pri: 300, key: 'cscan', it: this.countryScanIter(fx, fz, CR) };
+      this.jobs.push(this.cScanJob);
     }
     // 2. chunks
     const nearR = C.nearRadius * this.qScale();
@@ -246,7 +247,7 @@ export class Highways implements IHighways {
     const altitude = this.focusAbs.y;
     for (const rec of this.routes.values()) {
       const rd = this.boxDist(rec.r.minX, rec.r.minZ, rec.r.maxX, rec.r.maxZ);
-      if (rd > RR * 1.7) {
+      if (rd > (isMinor(rec.r.cls) ? CR : RR) * 1.7) {
         this.unregister(rec);
         continue;
       }
@@ -276,8 +277,9 @@ export class Highways implements IHighways {
     // 3. far ribbon
     const farR = (this.ctx.quality?.current?.terrainViewDistance ?? 2200) + C.farExtra;
     const parts: string[] = [];
+    const farC = Math.min(farR, C.country.farRadius);
     for (const rec of this.routes.values()) {
-      if (this.boxDist(rec.r.minX, rec.r.minZ, rec.r.maxX, rec.r.maxZ) > farR) continue;
+      if (this.boxDist(rec.r.minX, rec.r.minZ, rec.r.maxX, rec.r.maxZ) > (isMinor(rec.r.cls) ? farC : farR)) continue;
       let mask = '';
       for (const c of rec.chunks) mask += c.state === 'built' ? '1' : '0';
       parts.push(rec.key + ':' + mask);
@@ -290,6 +292,49 @@ export class Highways implements IHighways {
       this.jobs.push(this.farJob);
     }
     this.jobs.sort((a, b) => a.pri - b.pri);
+  }
+
+  private wantRoute(key: string, a: string, b: string, extra: number): void {
+    if (this.routes.has(key) || this.routeJobs.has(key)) return;
+    const cached = peekRoute(key);
+    if (cached) {
+      this.register(cached);
+      return;
+    }
+    const job: Job = { pri: this.edgeDist(a, b) + extra, key: 'route:' + key, it: this.routeJobIter(key) };
+    this.routeJobs.set(key, job);
+    this.jobs.push(job);
+  }
+
+  /** R01: build the country junctions around (fx, fz) nearest first, then queue the country edges within CR. */
+  private *countryScanIter(fx: number, fz: number, CR: number): Generator<void, void> {
+    try {
+      const C = CONFIG.highway.country;
+      // every junction a T-link choice may look at (edges within CR + 800 → highway junctions within teeReach →
+      // their candidates within teeReach), so the incidence pass below never builds junctions in one big step
+      const reach = CR + 800 + 2 * C.teeReach + C.cell;
+      const keys = countryCellKeys(fx - reach, fz - reach, fx + reach, fz + reach);
+      const cell = C.cell;
+      const dist = (k: string) => {
+        const p = parseIJ(k.slice(1));
+        return p ? Math.hypot((p[0] + 0.5) * cell - fx, (p[1] + 0.5) * cell - fz) : 1e9;
+      };
+      const ds = keys.map(dist);
+      const order = keys.map((_, i) => i).sort((a, b) => ds[a] - ds[b]);
+      for (const i of order) {
+        if (ds[i] > reach + cell) continue;
+        getCNode(keys[i]);
+        yield;
+      }
+      for (const i of order) {
+        const n = getCNode(keys[i]);
+        if (!n || Math.hypot(n.x - fx, n.z - fz) > CR + 800) continue;
+        for (const e of presentIncidentC(keys[i])) if (this.edgeDist(e.a, e.b) < CR) this.wantRoute(e.key, e.a, e.b, 150);
+        yield;
+      }
+    } finally {
+      this.cScanJob = null;
+    }
   }
 
   private runJobs(budgetMs: number): void {
@@ -344,7 +389,8 @@ export class Highways implements IHighways {
   private register(r: EdgeRoute): void {
     if (this.routes.has(r.key)) return;
     const rec: RouteRec = { key: r.key, r, chunks: [], cells: [] };
-    const per = Math.max(8, Math.round(CONFIG.highway.chunkLen / r.ds));
+    // R01: country roads are light (~7k tris/km): twice the chunk length → half the meshes / draw calls
+    const per = Math.max(8, Math.round((isMinor(r.cls) ? 2 : 1) * CONFIG.highway.chunkLen / r.ds));
     const nChunks = Math.max(1, Math.ceil(r.n / per));
     for (let k = 0; k < nChunks; k++) {
       const i0 = k * per, i1 = Math.min(r.n, (k + 1) * per);
@@ -532,14 +578,16 @@ export class Highways implements IHighways {
     const o0 = this.ctx.origin.offset;
     const ax = Math.round(this.focusAbs.x / 512) * 512, az = Math.round(this.focusAbs.z / 512) * 512;
     const gb = new GeoBuf(ax, 0, az);
-    const cA = rgb(0x50535c), cM = rgb(0xc9c4ba), cB = rgb(0xd8d0c0);
+    const cA = rgb(0x50535c), cM = rgb(0xc9c4ba), cB = rgb(0xd8d0c0), cC = rgb(0x5a5c63);
     const P = new Array(12).fill(0);
     let count = 0;
     const mh = CONFIG.highway.medianHalf;
+    const farC = Math.min(farR, CONFIG.highway.country.farRadius);
     for (const rec of this.routes.values()) {
       const r = rec.r;
-      if (this.boxDist(r.minX, r.minZ, r.maxX, r.maxZ) > farR) continue;
-      const hw = laneStart() + r.lanes * CONFIG.highway.laneW + CONFIG.highway.outerShoulder;
+      const minor = isMinor(r.cls);
+      if (this.boxDist(r.minX, r.minZ, r.maxX, r.maxZ) > (minor ? farC : farR)) continue;
+      const hw = halfPavedAt(r, r.L / 2);
       for (const c of rec.chunks) {
         if (c.state === 'built') continue;
         const step = 4;
@@ -551,7 +599,7 @@ export class Highways implements IHighways {
             P[o + 1] = r.y[k] - r.bank[k] * l + h;
             P[o + 2] = r.z[k] + r.tx[k] * l;
           };
-          const strips: [number, number, number, number[]][] = [[-hw, -mh, 0, cA], [-mh, mh, 0.05, cM], [mh, hw, 0, cA]];
+          const strips: [number, number, number, number[]][] = minor ? [[-hw, hw, 0, cC]] : [[-hw, -mh, 0, cA], [-mh, mh, 0.05, cM], [mh, hw, 0, cA]];
           for (const [l0, l1, h, col] of strips) {
             pt(i, l0, h, 0);
             pt(i, l1, h, 3);
@@ -641,7 +689,7 @@ export class Highways implements IHighways {
   }
 
   private halfAt(r: EdgeRoute, s: number): number {
-    return laneStart() + lanesAt(r, s) * CONFIG.highway.laneW + CONFIG.highway.outerShoulder;
+    return halfPavedAt(r, s);
   }
 
   private hitBuf: Hit[] = [];
@@ -669,6 +717,9 @@ export class Highways implements IHighways {
       const al = Math.abs(h.l);
       for (const rs of r.features.rest) {
         if (rs.side === side && h.s >= rs.s0 && h.s <= rs.s1 && al <= rs.lOff + rs.w) consider(this.surfaceY(r, h.s, side * hw));
+      }
+      for (const lb of r.features.laybys) {
+        if (lb.side === side && h.s >= lb.s0 && h.s <= lb.s1 && al <= hw + lb.w + 0.3) consider(this.surfaceY(r, h.s, side * hw));
       }
       for (const m of r.features.megas) {
         if (m.side !== side) continue;
@@ -742,7 +793,7 @@ export class Highways implements IHighways {
     const lanes = lanesAt(r, s);
     let laneIdx = lanes - 0.5; // right (outer) lane
     for (const k of r.features.kickers) if (k.side === side && Math.abs(k.s - s) < 320) laneIdx = Math.max(0.5, lanes - 1.5);
-    const l = side * (laneStart() + laneIdx * CONFIG.highway.laneW);
+    const l = side * (laneStart(r.cls) + laneIdx * laneWOf(r.cls));
     const px = r.x[i] - r.tz[i] * l, pz = r.z[i] + r.tx[i] * l;
     const y = this.surfaceY(r, s, l);
     return { position: { x: px - o.x, y: y + 0.05, z: pz - o.z }, yaw: side > 0 ? fYaw : fYaw + Math.PI };
@@ -791,9 +842,12 @@ export class Highways implements IHighways {
     if (r.desc.a.kind !== 'exit') A.p.y = r.y[0];
     if (r.desc.b.kind !== 'exit') B.p.y = r.y[r.n];
     const link = r.desc.ref.cls === 'link';
+    const minor = isMinor(r.cls);
+    // R01: country roads / spurs are two-lane roads for the map and nav (kind street2, 90 km/h), tagged `net`
     const e: RoadEdge = {
-      id: this.graph.edges.length, a: A.id, b: B.id, kind: link ? 'ramp' : 'highway', lanes: r.lanes * 2,
-      width: 2 * this.halfAt(r, r.L / 2), sidewalk: 0, points: pts, oneWay: false, speedLimitKmh: link ? 80 : 130,
+      id: this.graph.edges.length, a: A.id, b: B.id, kind: minor ? 'street2' : link ? 'ramp' : 'highway', lanes: r.lanes * 2,
+      width: 2 * this.halfAt(r, r.L / 2), sidewalk: 0, points: pts, oneWay: false, speedLimitKmh: minor ? 90 : link ? 80 : 130,
+      laneOffset: laneStart(r.cls) + laneWOf(r.cls) / 2, laneW: laneWOf(r.cls), net: r.net, style: r.style || undefined,
     };
     this.graph.edges.push(e);
     A.edges.push(e.id);

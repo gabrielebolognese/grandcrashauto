@@ -1,5 +1,5 @@
 import type { CorridorSegment } from '../../core/genTypes';
-import { edgesNearRect } from './lattice';
+import { allEdgesNearRect } from './net';
 import { KIND_NAMES, getRoute } from './route';
 import { checkSeed } from './terrainSample';
 import { airportPadSegments } from '../../features/airports/gen';
@@ -21,7 +21,10 @@ import { airportPadSegments } from '../../features/airports/gen';
 export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: number): CorridorSegment[] {
   checkSeed();
   const out: CorridorSegment[] = [];
-  for (const e of edgesNearRect(minX, minZ, maxX, maxZ, 0)) {
+  // R01: country roads too (terrain carving, map tiles) — except on huge rectangles (zoomed-out map tiles), where
+  // they would be sub-pixel and cost thousands of routes
+  const country = Math.max(maxX - minX, maxZ - minZ) <= 24000;
+  for (const e of allEdgesNearRect(minX, minZ, maxX, maxZ, 0, { country })) {
     const r = getRoute(e.key);
     if (!r) continue;
     if (r.maxX < minX || r.minX > maxX || r.maxZ < minZ || r.minZ > maxZ) continue;

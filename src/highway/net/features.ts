@@ -1,6 +1,6 @@
 import { CONFIG } from '../../config';
 import type { Rng } from '../../core/rng';
-import { cfg, getNode, nodeFrame, otherEnd, presentIncident } from './lattice';
+import { cfg, getNode, isMinor, nodeFrame, otherEnd, presentIncident } from './lattice';
 import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, halfPavedMax, laneStart, type EdgeRoute } from './route';
 
 /**
@@ -65,8 +65,18 @@ export interface Gantry {
   panels: [string, number][];
 }
 
+/** R01: a country-road lay-by (a parking pocket beside the lane, side as RestStop). */
+export interface Layby {
+  s0: number;
+  s1: number;
+  side: 1 | -1;
+  /** pocket width beyond the shoulder (m) */
+  w: number;
+}
+
 export interface Features {
   rest: RestStop[];
+  laybys: Layby[];
   kickers: Kicker[];
   megas: MegaJump[];
   gantries: Gantry[];
@@ -139,9 +149,29 @@ function kindRange(r: EdgeRoute, s0: number, s1: number): { tunnel: boolean; mix
 
 export function* placeFeaturesGen(r: EdgeRoute, rng: Rng): Generator<void, Features> {
   const C = cfg();
-  const f: Features = { rest: [], kickers: [], megas: [], gantries: [], lightsA: false, lightsB: false };
+  const f: Features = { rest: [], kickers: [], megas: [], gantries: [], laybys: [], lightsA: false, lightsB: false };
   const d = r.desc;
   const L = r.L;
+  if (isMinor(d.ref.cls)) {
+    // R01: country roads / spurs get lay-bys (~every laybyEvery m), nothing else
+    const every = CONFIG.highway.country.laybyEvery;
+    if (L > 400 && rng.chance(Math.min(0.9, L / every))) {
+      const target = rng.range(0.25, 0.75) * L;
+      const side: 1 | -1 = rng.chance(0.5) ? 1 : -1;
+      const gr = (s: number) => (yAt(r, s + 6) - yAt(r, s - 6)) / 12;
+      let best = -1, bestD = Infinity;
+      for (let sc = 140; sc < L - 140; sc += 20) {
+        if (Math.abs(sc - target) >= bestD) continue;
+        const kr = kindRange(r, sc - 50, sc + 50);
+        if (kr.mixed || kr.first !== K_ROAD || Math.abs(gr(sc)) > 0.06 || straightness(r, sc, 50, 50, 1) > 6) continue;
+        best = sc;
+        bestD = Math.abs(sc - target);
+      }
+      if (best >= 0) f.laybys.push({ s0: best - 36, s1: best + 36, side, w: 3.6 });
+    }
+    yield;
+    return f;
+  }
   const a2 = halfPavedMax(r.lanes);
   const zoneA = Math.max(r.forkA, r.exitA ? 250 : 0) + 150;
   const zoneB = Math.max(r.forkB, r.exitB ? 250 : 0) + 150;
