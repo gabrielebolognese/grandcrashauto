@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 65 · 2026-12-16
+Endpoint version: 66 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -686,7 +686,8 @@ Scene (6 s, "swallowed": the fireball rolls over the chase cam, the screen burns
 
 An invisible film crew, **on by default**. When something big happens near you, the camera takes over for a few
 seconds and gives it back: a mega jump gets a bumper-height tracking shot alongside the car and a lens waiting at the
-landing; a plane diving at a target gets a lens pre-placed beyond the target, looking back at the plane coming at it;
+landing; a plane diving at a target gets a lens pre-placed beyond the target, looking back at the plane coming at it
+(at the hit that lens does a vertigo dolly-zoom: it zooms in while backing away, the fireball keeps its size);
 blasts, plane crashes, meteors and every feature that announces a big moment get the impact in slow motion (25 % for
 1.2 s, easing back over 0.8 s), one cut to an orbit round the fireball or a wide establishing shot (never crossing the
 line of action), then a 0.8 s glide back to your normal camera. Letterbox bars slide in while it films, a slate names
@@ -1244,6 +1245,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v66 · 2026-12-16:** Director camera docs: the vertigo zoom and the take slate are now described for video makers (send director off for fully manual cameras).
 
 - **v65 · 2026-12-16:** Trees felled by bolts, rockets, car explosions and nukes now topple charcoal-black (singed at the edge) instead of vanishing; small blasts knock over every tree they reach. New command 'trees [radius]' shows the tallest tree near you, the one lightning goes for (terrain.treesNear for F05).
 

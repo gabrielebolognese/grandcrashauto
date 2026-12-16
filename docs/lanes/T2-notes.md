@@ -42,6 +42,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   DIRECTOR cycle off → on → auto, 🎬 chip + sheet (`Chip.ts`), DOM overlays (`Overlay.ts`: letterbox + HUD fade,
   shot slate, witness 9:16 phone frame, lens crack + dirt), save `director` {mode, lastOn, freq, slowmo}, commands
   `director …` + `cam` override (alias camera, old syntax kept, `cam director`), god items World → Camera, Codex F03.
+  Extras: take slate + clapper / cut whip / impact drop (`Sound.ts`, off when F11's `cinesound` exists), impact
+  freeze-frame via `features.slowmo.hitStop(impactFreeze)` for scores ≥ 1.4, vertigo dolly-zoom on the anticipation
+  lens during the hold, proximity range × magnitude (meteors 2 km away still qualify), `weaponFired` = cut back to
+  you (after 0.6 s of a shot) + no take-over within `fireGuard` 0.4 s of a shot fired, foot: right stick / pad CAM / Y
+  / keyboard C cancel. Shot-down sky planes score × 0.7 (user: your camera stays yours).
 
 ## Gotchas
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
