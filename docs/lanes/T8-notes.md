@@ -51,6 +51,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     CPU gate `engulfs()` mirrors the vertex closed form; the shader fades it in 1.05r → 0.7r; alpha 0.06 + 0.6 hotMix).
     `Fx.checkPrograms` drops only the engulf pass if its program fails. `update(now, camera)` takes the camera.
 
+- **F01 slice B** (2026-12-16, task F01 done).
+  - `src/fx/blast/HeatHaze.ts`: ≤ 8 hot-air sources (LOCAL, fx clock, shifted on originShift) projected each frame →
+    ONE distortion pass that also carries the boom's chromatic "lens punch" (F02 should reuse `kit.haze.punch()`).
+    High: `createHeatPass()` ShaderPass after the RenderPass in env's BloomPost (T8 hook in src/world/env/Post.ts:
+    import, field, addPass, `setHeat`, warm, dispose). Medium: `HeatDirect` (scene → screen, framebuffer copy, quad)
+    set as `engine.post` ONLY while a source lives and only if `engine.post === null` (env's turbo keeps priority;
+    env re-picks its post the frame after we release). Low / postFx off: `enabled` false → no sources at all.
+    Programs checked 3 frames after the pass first runs (`HEAT_MATERIALS`): a failed link disables the haze for good.
+  - `src/fx/blast/WhiteOut.ts`: full-screen clip-space quad in the fx root (renderOrder 1e6, HDR white through the
+    tone mapper) — in WebGL on purpose: the recorder reads the canvas (gca.film readPixels), a DOM overlay is not filmed.
+    Nuke ≤ 9 km (less when looking away), huge ≤ 700 m exposure pop. Real time.
+  - Blast.ts: heat source per blast (tier `haze` s; phones ≤ 1.2 s) + legacy `decorate()` gets one too; base surge
+    (2 RING_DUST rings at 0.3/0.8 T + a skirt of low billows) for huge/nuke on the ground; water → `fx.splash` column;
+    tunnel → no column; F02 call `ctx.features.shockwave?.spawn({position, tier, source, airOnly})` (no-op until F02);
+    wave queue → `vehicle.blastWave(strength)` (T8 hook in PlayerVehicle: `damage.crash` = glass burst + roof dent)
+    at d/343 s for huge ≤ 250 m / nuke ≤ 1.5 km; state `nextShakeIn`, `lastShakeLate`, `haze`, `hazeDrawn`, `punch`,
+    `whiteout`.
+  - Explosion.ts styles: voxel = CHIP cells (3 shaded faces read as cubes) in grass/dirt/stone, candy = LEAF sprinkles,
+    crystal = SHARD + GLINT ramp in the glow pool (glitter), neon = light chips + a ground grid (3 RING + 12 SPARK spokes,
+    ground-aligned: `rot = angle − π/2` points a SPARK streak outward), storm = crawling sparks (turb), ash = 2.2× embers.
+  - Spawn → Explosions also has blast.crystal / voxel / candy / storm.
+
 - **F11 slice 1 · angry traffic sound** (2026-12-16, ask from T5: R04 `traffic.honk` / `traffic.crash`).
   - `src/audio/cine/`: `config.ts` = `CONFIG.features.cinesound` (block `traffic`; the rest of F11 adds its blocks HERE,
     never a second 'cinesound' config), `TrafficSounds.ts` (typed-array queue delayed by distance / 343, own cap 48:
@@ -149,9 +171,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   ear-less estimates (build rule): tune in ?debug `cinesound.sirens.level` / `raid.level` if too loud.
 - When Y04 / Y05 land: registerChaosEvent 'ufo' / 'kaiju' (minLevel 4) — see their specs' "Chaos hook" section.
   When R06 lands: it should `attach()` sirens to its units and may set `sirens.respond.enabled = false`.
-- F01 left for its own task: heat haze (HeatHaze.ts + Post.ts setHeat hook), F02 shock ring call, tyres/glass pop
-  near the player car, F11 near-silence, voxel/crystal chip cells, `blast nuke` mushroom polish with F10.
-  One smoke run (2026-12-16) validated the fireball shader compiles; it then got a softer rim + per-pixel boil.
+- F01 open ends: tyres in the wave (asked T6: V05 should burst 1–2 in `blastWave`), X06 switches the missile nuke to
+  `fx.blast({tier:'nuke'})` (in their spec), F02 builds the ring/dust wall/player-car shove (F01 already calls it),
+  F10 the persistent far mushroom. Not done: half-res haze on phones (duration cap only). Nothing of slice B was seen
+  on screen (build rule): if the haze reads too strong, lower `blast.haze.strength` (or 0.07 in the shader); if the
+  white-out is too white, `blast.whiteout.nuke`. One smoke run (2026-12-16, slice A) validated the fireball shader.
 - Asked T7 (X01) to pass impulse / dp / sourceRef / collider / dir / normal through fx.blast (their blast path drops them).
 - Agent.ts logs "💥 car exploded" for EVERY legacy `explosion` (T1's file): misleading now that every blast emits it.
 - C03 slice B (landed after A): Walker player ragdoll (`toRagdoll` on car / plane / prop hits via

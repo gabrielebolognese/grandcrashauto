@@ -114,7 +114,7 @@ export function writeHeat(u: HeatUniforms, src: Float32Array, n: number, chroma:
   const on = n > 0 || chroma > 0.002;
   if (!on) return false;
   const dst = u.uHeat.value as Float32Array;
-  dst.set(src.subarray(0, HEAT_N * 4));
+  for (let i = 0; i < HEAT_N * 4; i++) dst[i] = src[i]; // no subarray view: no per-frame allocation
   u.uHeatN.value = n;
   u.uChroma.value = chroma;
   u.uTime.value = time % 600;

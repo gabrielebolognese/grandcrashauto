@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 131 · 2026-12-16
+Endpoint version: 132 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2086,6 +2086,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v132 · 2026-12-16:** Lane notes for the explosion kit; the heat haze pass no longer allocates per frame.
 
 - **v131 · 2026-12-16:** 29 original vehicles join the fleet: bubble car, hypercar, limo, kart, rally car, cabrio, camper, ice-cream van, police, ambulance, fire truck, tow truck, school bus, double-decker, monster truck, 6x6. Tab > Become > Cars / Trucks, or Tab > World > Vehicles > Line up every vehicle (fleet lineup).
 
