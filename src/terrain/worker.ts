@@ -18,7 +18,7 @@ import './sites/lattice'; // W05: registers the landmark lattice as the giants' 
 type Msg =
   | { type: 'init'; seed: number; config: { world: unknown; terrain: unknown; highway?: unknown } }
   | { type: 'config'; terrain: unknown }
-  | { type: 'mods'; version: number; list: TerrainMod[] }
+  | { type: 'mods'; version: number; list: TerrainMod[]; bake?: [number, Float32Array][] }
   | { type: 'tile'; id: number; level: number; tx: number; tz: number }
   | { type: 'chunk'; id: number; cx: number; cz: number }
   | { type: 'scatter'; id: number; cx: number; cz: number }
@@ -66,7 +66,7 @@ scope.onmessage = (e) => {
       }
       case 'mods': {
         // W06 Slice C: the main thread's runtime modifiers (every job posted after this message is built with them)
-        setMods(m.list, m.version);
+        setMods(m.list, m.version, m.bake);
         return;
       }
       case 'tile': {

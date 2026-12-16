@@ -5,7 +5,7 @@ import { BIOME, CARVE, SURF } from './codes';
 import { genFromInfo, newGen, type TerrainInfo } from './height';
 import { noiseFor, sstep } from './noise';
 import { PAL } from './temperate';
-import { modGlass, modShade, modSlide } from './mods'; // T4 hook (E01): volcano cone shading · (B25) glass craters · (E05) slide deposits
+import { modGlass, modScar, modShade, modSlide } from './mods'; // T4 hook (E01): volcano cone shading · (B25) glass craters · (E05) slide deposits · W06 fresh scars
 
 /**
  * Ground colours, covers and surfaces for terrain vertices. PURE + worker-safe. Colours are sRGB bytes (the terrain
@@ -279,6 +279,12 @@ export function shadeAt(ax: number, az: number, info: TerrainInfo, ny: number, c
   } else if (carve === CARVE.fill) {
     blend(PAL.grass, 0.5);
   }
+  // W06: fresh scars (craters, trenches, calderas, slabs, slides): dark churned earth and broken rock
+  const sc = carve === CARVE.road ? 0 : modScar(ax, az);
+  if (sc > 0.02) {
+    blend(steep > 0.4 ? look.rockDark : SCAR_EARTH, sc * 0.8);
+    if (sc > 0.5) surf = steep > 0.4 ? SURF.rock : SURF.dirt;
+  }
   // T4 hook (E01): a raised volcano cone (W06 mound with `shade`) wears dark basalt on its steep faces, ash elsewhere
   const vs = carve === CARVE.road ? 0 : modShade(ax, az);
   if (vs > 0) {
@@ -367,6 +373,7 @@ const ISLE_RIM: RGB = [128, 76, 58];
 const ISLE_LAWN: RGB = [118, 188, 92];
 const ISLE_STRIP: RGB = [196, 192, 182];
 const VOLC_ROCK: RGB = [58, 52, 50]; // T4 hook (E01)
+const SCAR_EARTH: RGB = [92, 72, 54]; // W06: churned earth in fresh craters / trenches
 const VOLC_ASH: RGB = [104, 97, 92]; // T4 hook (E01)
 const SLIDE_SNOW: RGB = [232, 238, 247]; // T4 hook (E05)
 const SLIDE_RUBBLE: RGB = [118, 96, 76]; // T4 hook (E05)

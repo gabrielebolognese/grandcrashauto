@@ -684,6 +684,8 @@ export class Terrain implements ITerrain {
   /** Cut a crater / trench / mound (ABSOLUTE): workers get the list, stale tiles + chunks regenerate (see api.ts). */
   addModifier(m: TerrainMod): number {
     if (!m || !Number.isFinite(m.ax) || !Number.isFinite(m.az) || !(m.r > 0)) return modsVersion();
+    // flatten: to the ground at its centre unless a level is given
+    if (m.kind === 'flatten' && !Number.isFinite(m.level)) m = { ...m, level: this.heightAbs(m.ax, m.az) };
     const v = addMod(m);
     this.pool.broadcastMods();
     // what stood in the bowl goes down (trees topple, rocks / structures break): every r along a trench

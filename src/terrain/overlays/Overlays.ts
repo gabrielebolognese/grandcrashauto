@@ -19,6 +19,7 @@ import { ARCH_CELL, archAtCell, archCached, type ArchSite } from './sites';
 import { buildArch, type ArchGeometry } from './builders/arch';
 import { hash2 } from '../gen/noise';
 import { Rockfall } from './Rockfall';
+import { Caves } from './Caves';
 
 const ROCK = 0xb5532f;
 const DRAW_MAX = 4;
@@ -101,12 +102,15 @@ export class Overlays {
   readonly stats = { cells: 0, near: 0, drawn: 0, colliders: 0, collapsed: 0, pending: 0 };
   /** Boulder fields on every steep slope (blasts / crashes / quakes within 80 m let them go). */
   readonly rockfall: Rockfall;
+  /** Cave mouths cut into the canyon walls: their rock roofs (the slot itself is in the heightfield). */
+  readonly caves: Caves;
 
   constructor(
     private ctx: GameContext,
     private rockMat: THREE.Material,
   ) {
     this.rockfall = new Rockfall(ctx, rockMat);
+    this.caves = new Caves(ctx, rockMat);
   }
 
   init(): void {
@@ -187,6 +191,7 @@ export class Overlays {
     }
     this.stats.pending = this.pending.length;
     this.sync(focusAx, focusAz, C.archColliderDist);
+    this.caves.update(camAx, camAz, focusAx, focusAz);
   }
 
   private collect(cx: number, cz: number, r: number): void {
@@ -568,6 +573,7 @@ export class Overlays {
     if (on === this.hidden) return;
     this.hidden = on;
     this.rockfall.setHidden(on);
+    this.caves.setHidden(on);
     if (on) {
       for (const rt of this.rts.values()) this.dropRT(rt);
       this.rts.clear();
@@ -580,6 +586,7 @@ export class Overlays {
     for (const f of this.offs) f();
     this.offs.length = 0;
     this.rockfall.dispose();
+    this.caves.dispose();
     for (const rt of this.rts.values()) this.dropRT(rt);
     this.rts.clear();
     if (this.slowT > 0) this.ctx.game.holdTimeScale('terrain.arch', null);

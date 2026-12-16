@@ -5,6 +5,7 @@ import { genFromInfo, newGen, newInfo, resetHeightCaches, sampleTerrain } from '
 import { MEGA, megaMountains } from '../gen/relief';
 import { sstep } from '../gen/noise';
 import { ARCH_CELL, archAtCell } from '../overlays/sites';
+import { CAVES, NOTCH } from '../gen/notchCache';
 
 export async function main(args: string[]): Promise<void> {
   const key = args[0] ?? 'alpine';
@@ -58,6 +59,19 @@ export async function main(args: string[]): Promise<void> {
     }
   }
   const us = ((performance.now() - t0) * 1000) / ((N + 1) * (N + 1));
+  if (args.includes('twice')) {
+    const t1 = performance.now();
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) sampleTerrain(x0 + i * step, z0 + j * step, info);
+    console.log(`second pass ${(((performance.now() - t1) * 1000) / ((N + 1) * (N + 1))).toFixed(2)} µs/sample`);
+    NOTCH.off = true;
+    const t2 = performance.now();
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) sampleTerrain(x0 + i * step, z0 + j * step, info);
+    console.log(`third pass (no notch) ${(((performance.now() - t2) * 1000) / ((N + 1) * (N + 1))).toFixed(2)} µs/sample`);
+    NOTCH.off = false;
+    const t3 = performance.now();
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) sampleTerrain(x0 + i * step, z0 + j * step, info);
+    console.log(`fourth pass (notch) ${(((performance.now() - t3) * 1000) / ((N + 1) * (N + 1))).toFixed(2)} µs/sample`);
+  }
   if (args.includes('parts')) {
     const g = newGen();
     const acc: Record<string, number[]> = { ridge: [], mask: [], valley: [], fade: [], mega: [], c: [] };
@@ -85,6 +99,9 @@ export async function main(args: string[]): Promise<void> {
     const b = Math.floor(h / 500) * 500;
     hist.set(b, (hist.get(b) ?? 0) + 1);
   }
+  let caves = 0;
+  for (const c of CAVES.map.values()) if (c) caves++;
+  if (CAVES.map.size) console.log(`caves: ${caves} of ${CAVES.map.size} cells`);
   console.log(`${key}: ${km} km square @ ${step} m · ${us.toFixed(2)} µs/sample · min ${min.toFixed(0)} · max ${max.toFixed(0)} at ${mx} ${mz}`);
   for (const [b, c] of [...hist].sort((a, b) => a[0] - b[0])) console.log(`  ${String(b).padStart(6)}  ${'#'.repeat(Math.round((c / H.length) * 120))} ${((c / H.length) * 100).toFixed(1)}%`);
   // slopes

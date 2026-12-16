@@ -6,7 +6,7 @@ import { buildTile } from './gen/tile';
 import { buildSeamBlock } from './gen/seam';
 import { buildRiverBlock } from './gen/riverStrip';
 import { giantsAround } from './giants/gen';
-import { modsList, modsVersion } from './gen/mods';
+import { modsBake, modsBakeVersion, modsList, modsVersion } from './gen/mods';
 
 /**
  * Pool of 2–4 terrain generation workers with a de-duplicated, re-prioritised job queue.
@@ -262,9 +262,13 @@ export class WorkerPool {
   }
 
   /** W06 Slice C: send the runtime modifiers to every worker (jobs posted after this are built with them). */
+  private bakeSent = 0;
   broadcastMods(): void {
     if (!this.workers.length) return; // main-thread fallback: the module state is already current
-    const msg = { type: 'mods', version: modsVersion(), list: modsList() };
+    // W06: the settled bake travels only when it changed (up to a few MB)
+    const bv = modsBakeVersion();
+    const msg = { type: 'mods', version: modsVersion(), list: modsList(), bake: bv !== this.bakeSent ? modsBake() : undefined };
+    this.bakeSent = bv;
     for (const { w } of this.workers) w.postMessage(msg);
   }
 

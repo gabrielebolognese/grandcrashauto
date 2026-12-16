@@ -219,7 +219,7 @@ function modsCmd(args: string[], _raw: string, ctx: GameContext): string {
   if (!list.length) return 'no scars in the ground (crater [r] [depth], trench [len] [r] [depth]; felled giants cut trenches)';
   const p = playerAbs(ctx);
   const lines = list.slice(-12).reverse().map((m) => `· ${m.kind} r ${Math.round(m.r)} m, ${Math.round(m.depth)} m deep${m.kind === 'trench' ? `, ${km(m.len ?? 0)} long` : ''} · ${km(len2(m.ax - p.x, m.az - p.z))} ${compass(m.ax - p.x, m.az - p.z)} · ${m.source ?? ''}`);
-  return [`${list.length} scar(s) in the ground (newest first, max 96):`, ...lines].join('\n');
+  return [`${list.length} scar(s) in the ground (newest first; beyond 96 the oldest settle into a baked layer and stay):`, ...lines].join('\n');
 }
 
 registerAgentCommand('crater', craterCmd, 'crater [r=60] [depth=25] · cuts a real crater (heightfield + colliders) just ahead of you, or below you when flying: drive into it, film D04 scenes. Stays until Restore destruction', { feature: NAME });

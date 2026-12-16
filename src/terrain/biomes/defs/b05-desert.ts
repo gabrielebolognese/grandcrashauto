@@ -1,5 +1,6 @@
 import { BIOME, SURF } from '../../gen/codes';
 import { mix, sstep } from '../../gen/noise';
+import { notchShade } from '../../gen/notchCache';
 import { buttes, canyon, plateau, rgb, strataColor, terraces, type RGB } from '../../gen/relief';
 import { defineBiome } from '../define';
 import type { GenSample, ShadeIn, ShadeOut } from '../types';
@@ -110,6 +111,14 @@ export function desertShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
     r *= k * 0.96;
     gg *= k;
     b *= k * (1 + 0.1 * deep);
+  }
+  // W06 cave mouths: the slot walls and floor sink into shadow
+  const cave = notchShade(ax, az, g.seed);
+  if (cave > 0) {
+    const k = 1 - 0.78 * cave;
+    r *= k;
+    gg *= k;
+    b *= k * 1.05;
   }
   out.r = r;
   out.g = gg;

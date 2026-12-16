@@ -340,6 +340,36 @@ function rockfallCmd(_args: string[], _raw: string, ctx: GameContext): string {
 }
 const _rp = new THREE.Vector3();
 
+/** `cave [go [n]]`: the cave mouths cut into the desert canyon walls near you. */
+function caveCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const cv = ctx.terrain?.overlays?.caves;
+  if (!cv) return 'error: terrain overlays not ready';
+  const P = playerPose(ctx).position;
+  const o = ctx.origin.offset;
+  const ax = P.x + o.x;
+  const az = P.z + o.z;
+  let list = cv.near(ax, az, 9000);
+  if (!list.length) {
+    // the canyon place's neighbourhood (the nearest red desert)
+    const c = sys?.canyon();
+    if (c) list = cv.near(c.ax, c.az, 9000);
+  }
+  if (!list.length) return 'no cave mouths within 9 km (they open in the red desert\'s canyon walls: teleport relief.canyon first)';
+  const sub = (args[0] ?? '').toLowerCase();
+  if (sub === 'go') {
+    const n = Math.max(1, Math.min(list.length, Number(args[1]) || 1));
+    const c = list[n - 1];
+    const x = c.ax - c.dx * 45;
+    const z = c.az - c.dz * 45;
+    const heading = ((Math.atan2(c.dx, -c.dz) * 180) / Math.PI + 360) % 360;
+    const r = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} agl 1 heading ${Math.round(heading)}`);
+    return `${r}\n🕳️ a cave mouth ${fmt(c.w)} m wide, ${fmt(c.ceilY - c.floorY)} m high, ${fmt(c.len)} m deep · 45 m ahead of you: drive in (gas)`;
+  }
+  return [`cave mouths (cave go [n] → 45 m in front, facing in):`, ...list.slice(0, 6).map((c, i) => `${i + 1}. ${fmt(c.w)} m wide, ${fmt(c.ceilY - c.floorY)} m high · ${km(len2(c.ax - ax, c.az - az))} ${compass(c.ax - ax, c.az - az)}`)].join('\n');
+}
+
+registerAgentCommand('cave', caveCmd, 'cave [go [n]] · cave mouths cut into the red desert\'s canyon walls (20–40 m wide, 60 m deep, a rock roof 13–22 m up): list / teleport 45 m in front of one facing in (drive inside)', { feature: NAME, aliases: ['caves'] });
+
 registerAgentCommand('rockfall', rockfallCmd, 'rockfall · the nearest steep slope (within 500 m) lets its boulder field go: 10–30 boulders bounce down the fall line, smashing trees and cars (blasts and crashes near rock faces do it too)', { feature: NAME, aliases: ['boulders'] });
 
 registerAgentCommand('arch', archCmd, 'arch [list|go [n|great]|fly [n|great]|collapse [n]] · natural stone arches over the desert canyons: list the nearest, teleport onto the canyon floor facing one, a Viper 40 m up flying at it, bring its keystone down (in the violet forest: its Lavender Arch, see lavender)', { feature: NAME, aliases: ['arches'] });

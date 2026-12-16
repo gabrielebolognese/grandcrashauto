@@ -1,6 +1,7 @@
 import { applyMods } from './mods';
 import { CONFIG } from '../../config';
-import { BIOMES, mixOn } from '../biomes/registry';
+import { BIOMES, biomeIndexOf, mixOn } from '../biomes/registry';
+import { notchCarve, resetCaveSites } from './notch';
 import type { GenSample } from '../biomes/types';
 import { biomeFieldForRect, newBiomeMix, sampleBiome } from './field';
 import { features, newSeaInfo, resetGeoCaches, SHORE_Z, seaSigned } from './geo';
@@ -553,6 +554,8 @@ export function resetHeightCaches(): void {
   resetVioletSites(); // B14-b: walkways / lodges / domes / arches / pillar gardens follow the violet forest
   resetJungleSites(); // B06-rope: rope bridges follow the jungle (its ravines are pure)
   resetIslandCaches(); // O02: island types follow the ring / biome mapping and the seas
+  resetCaveSites(); // W06: cave mouths follow the desert
+  DESERT_IX = -2;
 }
 
 /** Lakes whose influence may touch the absolute rectangle. */
@@ -808,10 +811,22 @@ export function sampleTerrain(ax: number, az: number, out: TerrainInfo, seed = C
   }
   if (PAD_HOOK.fn) h = PAD_HOOK.fn(ax, az, h); // T5 hook (S02): airport pads flatten every LOD (TODO(W05): padsInRect)
   if (LM_PAD.fn && LM_PAD.off === 0) h = LM_PAD.fn(ax, az, h); // W05-b: level pads under wide landmarks
+  // W06 Slice B: cave mouths cut into the desert canyon walls (free unless the desert is in the mix here)
+  if (DESERT_IX === -2) DESERT_IX = biomeIndexOf('desert');
+  if (DESERT_IX >= 0) {
+    NOTCH_SEED = seed;
+    h = notchCarve(h, ax, az, seed, DESERT_IX, out.ba, out.bb, out.bc, NOTCH_RAW);
+  }
   h = applyMods(h, ax, az); // W06 Slice C: runtime craters / trenches / mounds (no-op when none is near)
   out.h = h;
   return h;
 }
+
+// W06: the cave-site search samples the natural height (its own scratch: the caller's `out` is already complete)
+let DESERT_IX = -2;
+let NOTCH_SEED = 0;
+const NOTCH_INFO = newInfo();
+const NOTCH_RAW = (x: number, z: number): number => rawHeight(x, z, NOTCH_INFO, NOTCH_SEED);
 
 // 3×3 lake-cell neighbourhood cache (consecutive samples are almost always in the same cell)
 let nbKey = NaN;
