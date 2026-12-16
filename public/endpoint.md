@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 339 · 2026-12-16
+Endpoint version: 340 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4683,6 +4683,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v340 · 2026-12-16:** Fix: the bolted-on hardware (turret, hood guns, mine dropper, plough, spikes, armour) failed to draw because of a shader error; it shows now. Try: mount preset sentinel (or Tab ▸ Weapons ▸ Vehicle mounts).
 
 - **v339 · 2026-12-16:** Tab → Chaos → Volcano → Erupt nearest: if no volcano is near, one rises 6–9 km ahead, rumbles, blasts, punches a 6–14 km ash column with violet lightning, rains lava bombs and sends pyroclastic flows down its slopes; PAROXYSM blows the summit into a caldera. Try: eruption go air; erupt nearest paroxysm
 
