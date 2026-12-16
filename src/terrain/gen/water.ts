@@ -217,6 +217,11 @@ export interface ActiveBody {
 }
 
 const ACTIVE_SEA: ActiveBody = { id: 'sea', kind: 'sea', level: 0, lake: null };
+/** The sea as the active body (REUSED). */
+export function seaBody(): ActiveBody {
+  ACTIVE_SEA.level = CONFIG.world.waterLevel;
+  return ACTIVE_SEA;
+}
 const ACTIVE_LAKE: ActiveBody = { id: '', kind: 'lake', level: 0, lake: null };
 
 /**

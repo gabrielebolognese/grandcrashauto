@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 193 · 2026-12-16
+Endpoint version: 194 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1521,6 +1521,10 @@ waves, glitter, turquoise shallows, foam) follows you: within 3 km of a sea it i
 3 km) the same water **moves up to the lake's level** (masked to that lake, never over the valley below; distant seas
 keep drawing at 0 m). Lakes always wear the ocean palette (turquoise by day, ink at night, biome tints).
 
+Arriving at a lake (the ocean grid moves up to it) shows a toast once per lake: `🏞️ Heron Tarn · lake at 1,412 m`.
+Quality: low keeps the moving surface on the seas only (lakes flat, rivers flat strips); medium bakes the water mask
+at 128²; high at 256² plus mist and spray drifting off the rapids near the camera.
+
 **Rivers are drawn**: glossy murky-teal water strips (one per 2 km block, the 6 nearest blocks within 2.6 / 4.2 /
 6.5 km by quality) with ripples racing downstream at the current's speed, white rapids streaks (slope > 1.5 %, gorge
 sections of narrow rivers, choppy mouths) and lacy bank foam; they meet the sea at the shoreline.
@@ -2813,6 +2817,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v194 · 2026-12-16:** Arriving at a mountain lake now greets you with its name and altitude, and on high quality mist and spray drift off river rapids near the camera; phones keep the moving water on the seas for speed.
 
 - **v193 · 2026-12-16:** Leave a plane in the air (Become anything, swap planes mid-air, or board another sky plane) and the empty plane flying on is now the one you flew: torn wingtips, black scorch marks and burning engines stay. Try: become plane.jumbo agl 2200; engine 1; wing left far; become foot; ghost watch.
 

@@ -48,6 +48,12 @@ function speedOf(halfWidth: number): number {
   return 6 - 4 * Math.min(1, Math.max(0, t));
 }
 
+/** Seeded rapids sections of narrow (gorge) rivers, 0..1 (the strips and the water feature's mist agree). */
+export function gorgeFoam(n: ReturnType<typeof noiseFor>, ax: number, az: number, halfWidth: number): number {
+  const g = n.n(ax / 240 + 7.7, az / 240 - 3.1);
+  return sstep(0.5, 0.75, g) * (1 - sstep(24, 40, halfWidth)) * CONFIG.terrain.river.gorgeRapids;
+}
+
 const PROBE = newRiverInfo();
 function mayHaveRiver(x0: number, z0: number, x1: number, z1: number, seed: number): boolean {
   for (let j = 0; j < 6; j++) {
@@ -252,8 +258,7 @@ function emitStrip(P: Pt[], x0: number, z0: number, n: ReturnType<typeof noiseFo
     // rapids: level slope over the neighbours, seeded gorge rapids on narrow rivers, choppy mouths
     const slope = Math.abs(b.y - a.y) / tl;
     let foam = sstep(rapids * 0.6, rapids, slope);
-    const g = n.n(p.x / 240 + 7.7, p.z / 240 - 3.1);
-    foam = Math.max(foam, sstep(0.5, 0.75, g) * (1 - sstep(24, 40, p.w)) * CONFIG.terrain.river.gorgeRapids);
+    foam = Math.max(foam, gorgeFoam(n, p.x, p.z, p.w));
     foam = Math.max(foam, 0.35 * (1 - sstep(0, 120, p.c)));
     const w = Math.max(6, p.w);
     const lx = p.x - x0;

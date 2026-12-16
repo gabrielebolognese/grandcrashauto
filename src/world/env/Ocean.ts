@@ -931,7 +931,8 @@ export class Ocean {
       const drift = Math.hypot(camera.position.x - cur.cx, camera.position.z - cur.cz);
       const needs = this.pending !== null || cur.extent === 0 || drift > cur.extent * 0.22 || want > cur.extent * 1.35 || want < cur.extent * 0.6;
       if (needs && !this.baking) {
-        const res = cfg.seabedRes;
+        // O01 quality: high bakes the full depth + body mask (256²), low / medium half (128²: half the bake time)
+        const res = this.detail >= 2 ? cfg.seabedRes : Math.max(64, cfg.seabedRes >> 1);
         const texel = want / res;
         const cx = Math.round(camera.position.x / (texel * 8)) * texel * 8;
         const cz = Math.round(camera.position.z / (texel * 8)) * texel * 8;

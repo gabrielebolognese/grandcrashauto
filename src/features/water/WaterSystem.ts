@@ -7,8 +7,10 @@ import { newWaterInfo } from '../../terrain/gen/water';
 import { applyBuoyancy, bindBuoyancy, type BuoyancyOpts } from './buoyancy';
 import { WATER_HOOK, type WaterFlyStart } from './hook';
 import { pickLake } from './shore';
-import { lakeName } from '../../terrain/gen/water';
-import { riverNear } from '../../terrain/gen/river';
+import { lakeName, riverSpeed } from '../../terrain/gen/water';
+import { newRiverInfo, riverAt, riverNear } from '../../terrain/gen/river';
+import { gorgeFoam } from '../../terrain/gen/riverStrip';
+import { noiseFor } from '../../terrain/gen/noise';
 import type { WaterCfg } from './config';
 import '../../terrain/api';
 import '../../world/env/api';
@@ -100,7 +102,42 @@ export class WaterSystem implements FeatureSystem {
         if (input.kind === 'explosion' || input.radius >= this.cfg.surgeRadius * 1.5) this.damBurst(input.position, input.radius);
       }),
       this.ctx.events.on('explosion', (e) => this.damBurst(e.position, e.radius)),
+      // arriving at a lake: its name and altitude, once per lake per session
+      this.ctx.events.on('waterBody', (e) => {
+        if (e.kind !== 'lake' || this.greeted.has(e.id)) return;
+        this.greeted.add(e.id);
+        this.ctx.events.emit('toast', { text: `🏞️ ${e.name} · lake at ${Math.round(e.level).toLocaleString('en-US')} m` });
+      }),
     );
+  }
+  private greeted = new Set<string>();
+
+  // ─────────────────────────────── high quality: mist + spray over the rapids near the camera ───────────────────────────────
+  private mistT = 0;
+  private mistRi = newRiverInfo();
+  private mist(dt: number): void {
+    const ctx = this.ctx;
+    if (ctx.quality.level !== 'high' || !ctx.fx.spraySheet) return;
+    this.mistT -= dt;
+    if (this.mistT > 0) return;
+    this.mistT = 0.1;
+    const cam = ctx.engine.camera.position;
+    const o = ctx.origin.offset;
+    const R = riverAt(cam.x + o.x, cam.z + o.z, CONFIG.game.seed, this.mistRi);
+    if (R.d >= 1e9 || R.d > 400) return;
+    // a point on the centreline up to ±180 m along the river from the camera's nearest point
+    const px = -R.flowZ;
+    const pz = R.flowX;
+    const s = (Math.random() * 2 - 1) * 180;
+    const ax = cam.x + o.x - px * R.across + R.flowX * s;
+    const az = cam.z + o.z - pz * R.across + R.flowZ * s;
+    const n = noiseFor(CONFIG.game.seed);
+    if (gorgeFoam(n, ax, az, R.halfWidth) < 0.5) return;
+    const across = (Math.random() * 2 - 1) * R.halfWidth * 0.8;
+    _pos.set(ax - o.x + px * across, R.level, az - o.z + pz * across);
+    const v = riverSpeed(R.halfWidth);
+    _vel.set(R.flowX * v * 2.5, 1.5, R.flowZ * v * 2.5);
+    ctx.fx.spraySheet(_pos, _vel, 0.25);
   }
 
   // ─────────────────────────────── dam-burst river ───────────────────────────────
@@ -338,6 +375,7 @@ export class WaterSystem implements FeatureSystem {
       this.ctx.fx.spraySheet?.(_pos, _vel, s.k);
     }
     this.carShallowSpray();
+    this.mist(dt);
     if (++this.scanFrame % this.cfg.scanEvery !== 0) return;
     this.scanBudget = this.cfg.scanMax;
     this.ctx.physics.world.forEachActiveRigidBody(this.scanFn);

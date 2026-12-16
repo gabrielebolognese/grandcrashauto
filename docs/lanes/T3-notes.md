@@ -148,6 +148,35 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `cranes [reset|topple n east|west]`, `ferry [go|board|sink]`, `marina [fuel|sink n|reset]`, `lakecity`;
     places `lakecity.marina|harbour|ferry|farshore`; Codex B01; context button ⛴️ Board the ferry; fragment B01.md.
 
+- **O01 seas, lakes & rivers** (2026-12-16):
+  - Pure `src/terrain/gen/water.ts`: `waterInfoAbs` (sea c < 0 or low beach < 150 m, lake via `lakeAt` when c > 1000,
+    river via `riverAt` only where ground < `riverMaxLevel()` ≈ 8.2 m), `waterLevelAbs/DepthAbs`, `seaDepthAbs`, bodies
+    (`waterBodiesNear`, `lakesNear`, `lakeName`, `lakeId` cached on the Lake), `activeBodyAt` / `seaBody`, shipping
+    (`shippingInRect` lanes per 8 km cell + anchorages + `halcyonAnchorage` + `lakeCityHarbourSite`). `gen/harbour.ts`
+    (leaf: geo + noise only) = harbour sites from the sea field + `harbourDredge` (height.ts sea branch, 20 m basins).
+    Lakes now up to `CONFIG.terrain.lake.maxLevel` 2500 (was 720).
+  - Terrain: `waterInfo(x, z, out?)` (LOCAL, live ground, E04 dips subtracted), `waterAt` = any body, `surfaceAt` →
+    'water' at ≥ 0.2 m, `setActiveWater` hides the active lake's polygon (Features.setHiddenLake), lake material tinted
+    from `WATER_COLORS` (src/world/env/waterColors.ts, Environment writes them), `riverSurge/riverSurges/riverStats`.
+  - Ocean: `setBody({id, level, filter, far, waves})` → the next seabed bake carries the level + membership test (a
+    texel not in the body = land); on completion level/texture swap together (+0.5 s fade only when the level
+    changes). `farMesh` twin (same program, shared uniform objects except uShore/uBody/uDip/uHot) draws the level-0
+    seas from the far mask while a lake is active. `waveHeightAt` (CPU Gerstner, 2 fixed-point steps for the
+    horizontal displacement), `setDip/dipAt` (E04), `addHot/hotSpots` (E07). Seabed res 128 low/medium, 256 high.
+  - Environment: `pickWater` every 0.5 s (`CONFIG.env.ocean.activeRadius` 3 km, low quality = seas only),
+    `activeWater`, `waveHeightAt/setWaterDip/waterDipAt/addHotSpot/rainBurst` (declared in src/world/env/api.ts with
+    the `waterBody` / `waterEntry` events), hot-spot steam.
+  - Rivers (Slice C): worker job 'river' (`gen/riverStrip.ts buildRiverBlock`, KEY_RIVER, gen-tagged keys), 2 km
+    blocks, grid aligned to absolute 24 m so neighbours cut identically at the border; `src/terrain/Rivers.ts` (one
+    Mesh per block, top-level, ≤ `maxBlocks` 6 drawn, surges walked on the CPU along `riverAt`); `createRiverMaterial`
+    in material.ts (+ `RIVER_UNIFORMS.uSurge`), warmed in Terrain.warmup.
+  - Feature `src/features/water/`: WaterSystem (car skip → float → sink → reset, `waterEntry` scan of fast dynamic
+    bodies, sprays, dam-burst on `damage.hit`/`explosion` ≥ 40 m, surge sweep, rapids mist on high, lake toast),
+    `buoyancy.ts applyBuoyancy` (bound to ctx by the feature), `hook.ts WATER_HOOK` (carFloat, flyOver), `shore.ts`,
+    commands `water`, `shore`, `lanes`, `surge`; places lakes / river / harbours / anchorages; Codex O01; fragment O01.md.
+  - Marked hooks: PlayerVehicle (skip the instant deep-water reset while `WATER_HOOK.carFloat`), Fx.waterY(p) (splash /
+    bubbles / blasts at the real level), Agent.cmdFly `over lake|river`.
+
 ## Gotchas
 - Ring distances: never hardcode km; read `CONFIG.terrain.rings.radii` / `biomeSearchKm()`. Float32 shader patterns
   from `vTWorld + uOrigin` quantize to ~6 cm at 700 km (fine for the ground styles; wrap periodic fields on the CPU).
@@ -193,6 +222,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   hay / bushes pop, fences shatter). Fire (kind 'fire') chars instead of felling / flattening.
 
 ## Decisions
+- O01: one ocean grid moves between bodies (sea ↔ the largest lake within 3 km, seas first) instead of one grid per
+  body; other lakes keep their polygons. Body ids are strings ('sea' for every sea: all at level 0). Rivers render as
+  strips at W01's level (≤ ~8 m) — W01's level function has ≤ 0.2 % slope, so "rapids" are mostly the seeded gorge
+  sections (`gorgeFoam`) on narrow rivers + the spec's slope rule. Harbour sites come from the sea field only so the
+  height function can dredge them without a cycle.
 - B01: structures are decks over the water (no terrain pads), the ferry terminal sits at the promenade's end (west of
   the pier, spec said east) so the ramp launch flows from the promenade; dock sections tip kinematically (no dynamic
   body); a falling crane breaks into dynamic segments when it reaches its neighbour (no interpenetrating topple).
@@ -216,7 +250,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   ferry only ~3 m in 10 s (realistic 0.1 m/s² start, the ramp-launch moment needs it): the spec's "≥ 50 m in 10 s"
   would need `CONFIG.features.lakecity.ferryAccel` ≈ 1. Low quality keeps containers in the batch (1 draw anyway).
 - F05 (T4) switches `lightning strike tree` / Targeting to `treesNear` (their files): then no more probe-felling.
-- O01: render river water (riversInRect strips), extend `waterAt` to rivers, mask per body.
+- O01 follow-ups: generic harbours (`harbourOfCell`) have dredged basins but nobody builds their quays / cranes /
+  stacks yet (placements in the record: S05 / B01); B01's ferry lane is not in `shippingInRect` (it lives in
+  biome-lakecity/lane.ts). The nearest river is 8.7 km from the start (W01 placement). F18 reads
+  `CONFIG.env.ocean.biolum` (reserved) and should chain its patch onto `terrain.river` + `terrain.lake` materials.
+  V05 (T6) can drop the hook and call `applyBuoyancy` itself; SH02 uses `env.waveHeightAt(x, z, level)`.
 - W04: far shore visibility (ring haze hides the far Halcyon cliffs at 15+ km).
 - R01 (T5): drop lattice nodes in seas (c < 150) / long sea chords; noise seas start ~13 km out.
 - U02 (T2) / Minimap (T1): don't draw the flight-limit line when planeWarnOffshore ≥ 1e8 (it's off-screen now).

@@ -20,7 +20,7 @@ import { Sky } from './Sky';
 import { Weather } from './Weather';
 import { patchMaterial as patchWet, puddleMask, WET_UNIFORMS, type PatchKind } from './wet';
 import { WATER_COLORS } from './waterColors';
-import { activeBodyAt, lakeName } from '../../terrain/gen/water';
+import { activeBodyAt, lakeName, seaBody } from '../../terrain/gen/water';
 import { lakeAt } from '../../terrain/gen/height';
 import { seaSigned } from '../../terrain/gen/geo';
 import './api';
@@ -216,6 +216,8 @@ export class Environment implements IEnvironment {
     } catch {
       return;
     }
+    // O01 quality: low keeps the ocean grid on the seas (lakes stay flat polygons, rivers flat strips)
+    if (this.qLevel === 0 && b.kind === 'lake') b = seaBody();
     const origin = this.ctx.origin;
     if (b.kind === 'lake' && b.lake) {
       const key = b.lake.key;

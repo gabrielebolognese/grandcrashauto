@@ -1707,7 +1707,7 @@ export const CONFIG = {
       // O01 · river water strips (src/terrain/gen/riverStrip.ts, src/terrain/Rivers.ts)
       block: 2048, // m: strip blocks (absolute grid), one draw call each
       viewDist: [2600, 4200, 6500] as [number, number, number], // m by quality (low / medium / high)
-      maxBlocks: 8, // nearest blocks drawn (draw-call cap)
+      maxBlocks: 6, // nearest blocks drawn (draw-call cap: spec ≤ 6 calls)
       rapidsSlope: 0.015, // level slope that foams white (spec: 1.5 %)
       gorgeRapids: 1, // 0..1 seeded rapids sections on narrow (gorge) rivers
     },
