@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Director, type DirectorApi, type DirectorFreq, type DirectorMode, type DirectorRequest } from '../../camera/director/Director';
 import { groundAt, SHOT_KINDS, type ShotKind } from '../../camera/director/Shots';
+import { PAD } from '../../core/padMap';
 import type { FeatureSave } from '../../core/Save';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
@@ -8,6 +9,7 @@ import { registry } from '../../game/registry';
 import { DirectorChip, type DirectorControls } from './Chip';
 import { DIRECTOR } from './config';
 import { DirectorOverlay } from './Overlay';
+import { DirectorSound } from './Sound';
 
 const ACTION = 'director.toggle';
 
@@ -39,6 +41,7 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
   readonly name = 'director';
   readonly core: Director;
   private readonly overlay: DirectorOverlay;
+  private readonly sound: DirectorSound;
   private readonly chip: DirectorChip;
   private readonly settings: FeatureSave<DirectorSave>;
   private domCleanup: (() => void)[] = [];
@@ -52,7 +55,24 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     this.core.freq = FREQS.includes(s.freq) ? s.freq : 'normal';
     this.core.slowmo = s.slowmo !== false;
     this.overlay = new DirectorOverlay(ctx, DIRECTOR);
-    this.core.view = this.overlay;
+    this.sound = new DirectorSound(ctx);
+    const ov = this.overlay;
+    const snd = this.sound;
+    let lastShot: ShotKind | null = null;
+    this.core.view = {
+      cinematic: (on, instant) => ov.cinematic(on, instant),
+      shot: (k) => {
+        if (k && lastShot) snd.cut();
+        lastShot = k;
+        ov.shot(k);
+      },
+      lensHit: () => ov.lensHit(),
+      take: (n, kind) => {
+        ov.take(n, takeTitle(kind));
+        snd.slate();
+      },
+      impact: () => snd.impact(),
+    };
     this.chip = new DirectorChip(ctx, this, DIRECTOR.longPressMs);
     ctx.director = this;
   }
@@ -67,8 +87,7 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
       if (e.code !== 'KeyC' || e.repeat || !this.core.shot || !this.ctx.walker.active) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      this.core.cancel('camera');
-      this.ctx.cameraRig.setOverride?.(null, DIRECTOR.cancelBlend);
+      this.core.cancel('user');
     };
     window.addEventListener('keydown', key);
     this.domCleanup.push(() => window.removeEventListener('keydown', key));
@@ -76,11 +95,44 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
 
   update(_dt: number): void {
     if (this.ctx.input.pressed(ACTION)) this.cycle();
+    if (this.core.shot && this.ctx.walker.active) {
+      if (this.footLook()) this.core.cancel('user');
+    } else this.padLive = false;
     this.core.update();
   }
 
+  /** On foot the rig never sees the look input: the right stick or the pad's camera button take the camera back. */
+  private padPrev = 0;
+  private padLive = false;
+  private footLook(): boolean {
+    const st = this.ctx.input.state;
+    if (Math.abs(st.lookX ?? 0) > 0.55 || Math.abs(st.lookY ?? 0) > 0.55) return true;
+    let gp: Gamepad | null = null;
+    try {
+      for (const g of navigator.getGamepads?.() ?? []) if (g?.connected) {
+        gp = g;
+        break;
+      }
+    } catch {
+      return false;
+    }
+    if (!gp) return false;
+    // CAM (R3) and the walk camera edge (Y) — U01 finalizes the pad map
+    const now = (gp.buttons[PAD.CAM]?.pressed ? 1 : 0) | (gp.buttons[3]?.pressed ? 2 : 0);
+    if (!this.padLive) {
+      // first look of this shot: a button already held is not a press
+      this.padLive = true;
+      this.padPrev = now;
+      return false;
+    }
+    const edge = now & ~this.padPrev;
+    this.padPrev = now;
+    return edge !== 0;
+  }
+
   uiUpdate(realDt: number): void {
-    if (this.core.shot && this.ctx.game.state !== 'driving') this.core.cancel('state');
+    // pause / menus / a replay (the sim stops, so update() would not notice): cut back at once
+    if (this.core.shot && (this.ctx.game.state !== 'driving' || this.ctx.replay.active)) this.core.cancel('state');
     if (this.ctx.game.state !== 'driving') this.chip.closeSheet();
     this.overlay.update(realDt);
     this.chip.update(realDt);
@@ -319,6 +371,20 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     if (poi) return out.copy(poi.pose.position);
     return `error: no place "${q}" (X Z · ahead N · me · a place: "places" lists them)`;
   }
+}
+
+const TITLES: Record<string, string> = {
+  jump: 'MEGA JUMP', homing: 'INCOMING', explosion: 'EXPLOSION', blast: 'BLAST', planeImpact: 'PLANE CRASH',
+  planeExplosion: 'PLANE DOWN', meteor: 'METEOR', impact: 'IMPACT', crashLanding: 'BAD LANDING', watch: 'STANDING BY',
+  chaos: 'CHAOS', request: 'ACTION',
+};
+
+/** The slate's name for a moment kind. */
+function takeTitle(kind: string): string {
+  if (TITLES[kind]) return TITLES[kind];
+  if (kind.startsWith('shot.')) return "DIRECTOR'S CHOICE";
+  if (kind.startsWith('moment.')) return kind.slice(7).toUpperCase() || 'BIG MOMENT';
+  return kind.toUpperCase();
 }
 
 /** Split "… for S" off a command's words. */

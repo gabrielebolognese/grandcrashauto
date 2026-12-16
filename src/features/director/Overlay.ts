@@ -25,6 +25,7 @@ const MIN_ON_MS = 1200;
 export class DirectorOverlay implements DirectorView {
   private root: HTMLDivElement | null = null;
   private label: HTMLDivElement | null = null;
+  private takeEl: HTMLDivElement | null = null;
   private phone: HTMLDivElement | null = null;
   private stamp: HTMLSpanElement | null = null;
   private crack: HTMLDivElement | null = null;
@@ -52,10 +53,11 @@ export class DirectorOverlay implements DirectorView {
       '<div class="f03-phone"><div class="f03-mask l"></div><div class="f03-mask r"></div><div class="f03-win">' +
       '<div class="f03-rec"><i></i>REC</div><span class="f03-stamp">00:00:00</span><div class="f03-focus"></div>' +
       '<div class="f03-meta">4K · 60 · ×1.0</div></div></div>' +
-      '<div class="f03-crack"></div><div class="f03-label"></div>';
+      '<div class="f03-crack"></div><div class="f03-label"></div><div class="f03-take"></div>';
     host.prepend(root);
     this.root = root;
     this.label = root.querySelector('.f03-label');
+    this.takeEl = root.querySelector('.f03-take');
     this.phone = root.querySelector('.f03-phone');
     this.stamp = root.querySelector('.f03-stamp');
     this.crack = root.querySelector('.f03-crack');
@@ -110,6 +112,16 @@ export class DirectorOverlay implements DirectorView {
     this.phone?.classList.toggle('on', witness);
     this.witnessT = witness ? 0 : -1;
     this.stampShown = -1;
+  }
+
+  /** The slate: TAKE 07 · MEGA JUMP, top left, for two seconds. */
+  take(n: number, title: string): void {
+    const el = this.takeEl;
+    if (!el || !this.cfg.label) return;
+    el.textContent = `● TAKE ${String(n).padStart(2, '0')} · ${title}`;
+    el.classList.remove('show');
+    void el.offsetWidth; // restart the animation
+    el.classList.add('show');
   }
 
   lensHit(): void {
@@ -196,6 +208,7 @@ export class DirectorOverlay implements DirectorView {
     this.apply(false, true);
     this.shot(null);
     this.crack?.classList.remove('hit');
+    this.takeEl?.classList.remove('show');
     this.crackT = -1;
     const u3 = (this.ctx.ui as unknown as { setCinematic?: (owner: string, on: boolean) => void }).setCinematic;
     if (typeof u3 === 'function') u3.call(this.ctx.ui, 'F03', false);

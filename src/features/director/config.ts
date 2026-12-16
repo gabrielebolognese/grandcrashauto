@@ -44,6 +44,8 @@ export const DIRECTOR = defineFeatureConfig('director', {
   /** Your car's own hits score strength × impactMag above impactMin (normal frequency: only "high" takes them). */
   impactMin: 0.6,
   impactMag: 0.9,
+  /** Big impacts (score ≥ 1.4) hang on the flash this long before the slow-mo (F08 hit-stop, real s; 0 = off). */
+  impactFreeze: 0.07,
   /** Lens hits: debris / bodies faster than lensHitSpeed (m/s) within lensHitRadius (m) of a live lens. */
   lensHitRadius: 3,
   lensHitSpeed: 6,

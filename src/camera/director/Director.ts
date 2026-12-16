@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { CONFIG } from '../../config';
 import { reportError } from '../../core/debugOverlay';
 import { G, groups, RAPIER } from '../../core/Physics';
 import type { CameraOverride, CameraOverridePose, GameContext } from '../../game/contracts';
@@ -88,6 +87,7 @@ export interface DirectorTuning {
   landLead: number;
   impactMin: number;
   impactMag: number;
+  impactFreeze: number;
   lensHitRadius: number;
   lensHitSpeed: number;
 }
@@ -97,6 +97,10 @@ export interface DirectorView {
   cinematic(on: boolean, instant?: boolean): void;
   shot(kind: ShotKind | null): void;
   lensHit(): void;
+  /** A take-over starts: take number + the moment's kind (slate, clap). */
+  take?(n: number, kind: string): void;
+  /** The impact slow-mo hits. */
+  impact?(): void;
 }
 
 type Phase = 'idle' | 'pre' | 'hold' | 'post';
@@ -502,7 +506,9 @@ export class Director implements DirectorApi {
     }
     if (this.phase !== 'idle' && !force) return 0;
     const dx = pos.x - this.focus.x, dy = pos.y - this.focus.y, dz = pos.z - this.focus.z;
-    const prox = own || !this.focusOk ? 1 : clamp(1 - Math.sqrt(dx * dx + dy * dy + dz * dz) / Math.max(1, this.cfg.proximityRange), 0, 1);
+    // bigger moments are seen from further away: a meteor 2 km off still gets filmed, a car fire across town doesn't
+    const range = Math.max(1, this.cfg.proximityRange) * Math.max(1, mag);
+    const prox = own || !this.focusOk ? 1 : clamp(1 - Math.sqrt(dx * dx + dy * dy + dz * dz) / range, 0, 1);
     const last = this.novelty.get(kind);
     const nov = last !== undefined && this.clock - last < this.cfg.noveltyWindow ? 0.5 : 1;
     const score = force ? 99 : mag * prox * nov;
@@ -697,6 +703,7 @@ export class Director implements DirectorApi {
     this.lastStart = this.clock;
     this.novelty.set(c.kind, this.clock);
     this.takeovers++;
+    this.view?.take?.(this.takeovers, c.kind);
     this.fresh = true;
     this.followSubject = c.force && this.followHint;
     this.followHint = false;
@@ -769,7 +776,12 @@ export class Director implements DirectorApi {
     }
     if (this.slowmo && cfg.slowScale < 1) {
       if (light) this.startSlow(Math.max(cfg.slowScale, 0.45), 0.5, 0.5);
-      else this.startSlow(cfg.slowScale, cfg.slowHold, cfg.slowOut);
+      else {
+        this.startSlow(cfg.slowScale, cfg.slowHold, cfg.slowOut);
+        // the impact frame: the world hangs for a few frames on the flash before it crawls (F08 hit-stop)
+        if (cfg.impactFreeze > 0 && this.lastScore >= 1.4) this.ctx.features.slowmo?.hitStop(cfg.impactFreeze);
+        this.view?.impact?.();
+      }
     }
     this.queuePost(light);
     const k = this.cur?.kind;
@@ -1015,7 +1027,7 @@ export class Director implements DirectorApi {
     const sc = this.scene;
     sc.hasWitness = false;
     if (ctx.quality.level === 'low') return;
-    let best = 160;
+    let best = 120 + sc.radius;
     const spots = ctx.npcs.crowdSpots?.() ?? null;
     if (spots) {
       for (const s of spots) {
@@ -1025,16 +1037,6 @@ export class Director implements DirectorApi {
           sc.witness.set(s.x, 0, s.z);
           sc.hasWitness = true;
         }
-      }
-    }
-    if (!sc.hasWitness) {
-      const o = ctx.origin.offset;
-      const b = CONFIG.world.cityBounds;
-      const ax = sc.impact.x + o.x;
-      const az = sc.impact.z + o.z;
-      if (ax > b.minX && ax < b.maxX && az > b.minZ && az < b.maxZ) {
-        sc.witness.copy(sc.impact).addScaledVector(sc.sideDir(_v), 30);
-        sc.hasWitness = true;
       }
     }
     if (sc.hasWitness) sc.witness.y = groundAt(ctx, sc.witness.x, sc.witness.z);

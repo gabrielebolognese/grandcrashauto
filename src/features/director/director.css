@@ -56,6 +56,42 @@
   opacity: 0;
 }
 
+/* the slate: TAKE 07 · MEGA JUMP */
+.f03-take {
+  position: absolute;
+  left: 3.5%;
+  top: 2.6%;
+  transform: translateY(-50%);
+  color: rgba(255, 244, 224, 0.9);
+  font: 700 11px/1 var(--font, system-ui, sans-serif);
+  letter-spacing: 0.2em;
+  white-space: nowrap;
+  opacity: 0;
+}
+.f03-take.show {
+  animation: f03-take 2.2s ease-out forwards;
+}
+@keyframes f03-take {
+  0% {
+    opacity: 0;
+    transform: translate(-8px, -50%);
+  }
+  10% {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.f03-overlay.witness .f03-take {
+  opacity: 0;
+  animation: none;
+}
+
 /* HUD fade while the director films: info goes, controls stay findable (they keep working) */
 #ui-root.f03-cine .hud.visible {
   opacity: 0;
