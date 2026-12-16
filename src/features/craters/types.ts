@@ -62,7 +62,7 @@ export interface ICraters {
 
 declare module '../../core/events' {
   interface GameEvents {
-    /** A crater / mark appeared (its ground was sampled). position LOCAL, radius = rc (mark: its radius). */
+    /** A crater / mark appeared (its ground was sampled). position LOCAL (REUSED: copy it), radius = rc (mark: its radius). */
     'craters.added': { id: number; kind: MarkKind; position: THREE.Vector3; radius: number; rim: number; cut: boolean };
   }
 }

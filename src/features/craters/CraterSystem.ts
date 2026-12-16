@@ -183,9 +183,9 @@ export class CraterSystem implements FeatureSystem, ICraters {
       m.raycast = noRaycast; // bounds change all the time: physics rays see the rim hulls instead
       this.root.add(m);
     }
-    this.rimBuf.mesh.renderOrder = 0;
-    this.craterBuf.mesh.renderOrder = 1;
-    this.markBuf.mesh.renderOrder = 2;
+    // ground decals and ponds open the transparent pass: smoke, fire and glass drawn later blend OVER them
+    this.craterBuf.mesh.renderOrder = -30;
+    this.markBuf.mesh.renderOrder = -29;
     const disc = new THREE.CircleGeometry(1, 40);
     disc.rotateX(-Math.PI / 2);
     this.discGeo = disc;
@@ -199,7 +199,7 @@ export class CraterSystem implements FeatureSystem, ICraters {
     }
     ponds.frustumCulled = false;
     ponds.receiveShadow = true;
-    ponds.renderOrder = 3;
+    ponds.renderOrder = -28;
     ponds.visible = false;
     ponds.raycast = noRaycast;
     this.ponds = ponds;
@@ -1125,11 +1125,14 @@ export class CraterSystem implements FeatureSystem, ICraters {
     const near = CRATERS.colliderNear, far = Math.max(near + 50, CRATERS.colliderFar);
     const f = this.focus(_e);
     const off = this.ctx.origin.offset;
+    let builds = 2; // back into a crater field after a teleport: a few per tick, not all in one frame
     for (const r of this.craters) {
       if (!r.hasRim || r.state !== 2) continue;
       const d = len2(r.ax - off.x - f.x, r.az - off.z - f.z);
-      if (!r.body && d < near + r.r * 1.6) this.buildBody(r);
-      else if (r.body && d > far + r.r * 1.6) this.dropBody(r);
+      if (!r.body && builds > 0 && d < near + r.r * 1.6) {
+        this.buildBody(r);
+        builds--;
+      } else if (r.body && d > far + r.r * 1.6) this.dropBody(r);
     }
   }
 

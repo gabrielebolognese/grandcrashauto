@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 357 · 2026-12-16
+Endpoint version: 358 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4964,6 +4964,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v358 · 2026-12-16:** Crater and scorch decals now render before smoke and fire, so plumes rising from a crater are no longer darkened by it; rim colliders build a few at a time after teleports. Try: crater ahead 50 r 20 molten fire.
 
 - **v357 · 2026-12-16:** Tab → Chaos → Volcano → 'Volcanic island: PAROXYSM': an island rises in the nearest sea, blows apart, and its flank slides into the water, launching a tsunami that breaks on your shore (the sea pulls back first) while grey pumice rafts drift for 10 minutes. 'Go to the shore facing the volcanic island' to meet the wave; command: erupt island.
 
