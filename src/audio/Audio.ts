@@ -8,7 +8,9 @@ import type { DistrictId } from '../world/types';
 import { Ambience } from './Ambience';
 import { ConcertSound } from './ConcertSound';
 import { Baker } from './Baker';
+import { CINE } from './cine/config';
 import { registerCineSound } from './cine/register';
+import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
 import { WeaponSounds } from './cine/WeaponSounds';
 import { emptyBank, toBuffer, type BakeKind, type SfxBank } from './bakes';
@@ -66,6 +68,11 @@ export class Audio implements IAudio {
   cineTraffic: TrafficSounds | null = null;
   /** F11 slice 2: X01 weapon sounds (shots, hits, snaps, casings, minigun loop, laser, bomb whistles, lock tone). */
   cineWeapons: WeaponSounds | null = null;
+  /** F11 slice 3: sirens (attachable + unseen responders), F06 chaos levels (air-raid towers, stinger, alert), EMP. */
+  cineSirens: SirenSounds | null = null;
+  /** F11 silence beat: a far huge / nuke flash empties the ambience until its wave arrives (ctx time, depth). */
+  private silenceUntil = -1;
+  private silenceDepth = 1;
   private readonly listener = new Listener();
   private readonly bank: SfxBank = emptyBank();
   private baker: Baker | null = null;
@@ -206,6 +213,12 @@ export class Audio implements IAudio {
     ev.on('weaponClick', (e) => {
       if (this.live()) this.cineWeapons?.click(e.kind);
     });
+    // ── part 4 · F11 slice 3 (T4 ask, F06): the chaos level's sound (air-raid sirens at Apocalypse, alert + stinger on
+    // entry, the all-clear), responders racing to chaos events
+    ev.on('chaos.level', (e) => this.cineSirens?.onLevel(e.level, this.state === 'driving' && !!this.live()));
+    ev.on('chaosEvent', (e) => {
+      if (this.live()) this.cineSirens?.onChaosEvent(e.position, e.level);
+    });
     registerCineSound();
 
     // Any trusted gesture creates / resumes the context (iOS needs touchend/click; Chrome accepts pointerdown/keydown).
@@ -288,6 +301,7 @@ export class Audio implements IAudio {
       this.weather = new WeatherSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineTraffic = new TrafficSounds(this.ctx, this.sfx, this.listener);
       this.cineWeapons = new WeaponSounds(this.ctx, ac, this.mixer, this.sfx, this.listener, this.bank);
+      this.cineSirens = new SirenSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       const low = this.ctx.quality.level === 'low' || this.ctx.quality.isMobile;
       // Bake order: shared noise → engine loops of the current car → everything else (worker; main-thread fallback).
       const seed = (Math.random() * 1e9) | 0;
@@ -437,6 +451,7 @@ export class Audio implements IAudio {
     this.plane?.shift(dx, dz);
     this.cineTraffic?.shift(dx, dz);
     this.cineWeapons?.shift(dx, dz);
+    this.cineSirens?.shift(dx, dz);
     this.oceanT = 0;
   }
 
@@ -450,6 +465,9 @@ export class Audio implements IAudio {
       this.delayed.length = 0;
       this.cineTraffic?.clear();
       this.cineWeapons?.clear();
+      this.cineSirens?.clear();
+      this.silenceUntil = -1;
+      this.silenceDepth = 1;
     }
     if (to === 'paused') this.veh?.hornOff();
     this.applyMix();
@@ -494,6 +512,16 @@ export class Audio implements IAudio {
     const R = e.fireball;
     const camD = this.ctx.engine.camera.position.distanceTo(e.position);
     if (e.tier !== 'small' && camD < Math.max(150, e.radius * 4)) this.explosionT = this.ac.currentTime;
+    // F11 slice 3: the silence beat (seen, not yet heard: the world holds its breath), sirens respond, a nuke's EMP
+    const Sil = CINE.silence;
+    if (Sil.enabled && (e.tier === 'huge' || e.tier === 'nuke') && camD > Sil.minDist) {
+      const now = this.ac.currentTime;
+      const until = now + Math.min(Sil.maxWait, camD / CONFIG.audio.speedOfSound);
+      if (now > this.silenceUntil + Sil.recover) this.silenceDepth = 1;
+      this.silenceUntil = Math.max(this.silenceUntil, until);
+      this.silenceDepth = Math.min(this.silenceDepth, e.tier === 'nuke' ? Sil.nuke : Sil.huge);
+    }
+    this.cineSirens?.onBlast(e.position, e.tier, camD);
     const far = CONFIG.audio.farMaxDistance;
     switch (e.tier) {
       case 'small':
@@ -565,7 +593,18 @@ export class Audio implements IAudio {
     const D = CONFIG.audio.duck;
     const d = ((D as unknown as Record<string, DuckPreset>)[this.state] ?? D.driving) as DuckPreset;
     const since = ac.currentTime - this.explosionT;
-    const extra = since < D.explosionRecover ? lerp(D.explosionAmbience, 1, Math.max(0, since) / D.explosionRecover) : 1;
+    let extra = since < D.explosionRecover ? lerp(D.explosionAmbience, 1, Math.max(0, since) / D.explosionRecover) : 1;
+    if (this.silenceUntil > 0) {
+      // F11 silence beat: hold the dip until the wave arrives, then let the world back in
+      const R = Math.max(0.1, CINE.silence.recover);
+      const now = ac.currentTime;
+      if (now < this.silenceUntil) extra = Math.min(extra, this.silenceDepth);
+      else if (now < this.silenceUntil + R) extra = Math.min(extra, lerp(this.silenceDepth, 1, (now - this.silenceUntil) / R));
+      else {
+        this.silenceUntil = -1;
+        this.silenceDepth = 1;
+      }
+    }
     this.duck.engine = d.engine;
     this.duck.sfx = d.sfx;
     this.duck.ambience = d.ambience;
@@ -662,6 +701,7 @@ export class Audio implements IAudio {
 
     this.cineTraffic?.update(now, rdt);
     this.cineWeapons?.update(now, rdt, this.state === 'driving');
+    this.cineSirens?.update(now, rdt, this.state);
 
     const planeMode = this.ctx.game.mode === 'plane';
     const st = vehicle.state;
@@ -781,6 +821,7 @@ export class Audio implements IAudio {
     this.stopFire();
     this.cineTraffic?.clear();
     this.cineWeapons?.dispose();
+    this.cineSirens?.clear();
     this.pool?.stopAll();
     this.ac?.close().catch(() => {});
     this.ac = null;

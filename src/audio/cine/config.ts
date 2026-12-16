@@ -2,7 +2,8 @@ import { defineFeatureConfig } from '../../game/features';
 
 /**
  * F11 · Cinematic sound: CONFIG.features.cinesound (live in ?debug; read at use time). Slice 1 = traffic (R04
- * 'traffic.honk' / 'traffic.crash'), slice 2 = weapons (X01 events). The rest of F11 (sub layer, pressure duck,
+ * 'traffic.honk' / 'traffic.crash'), slice 2 = weapons (X01 events), slice 3 = sirens + chaos (F06 'chaos.level',
+ * the silence beat, the nuke EMP: `sirens raid stinger alert silence emp`). The rest of F11 (sub layer, pressure duck,
  * stretch, crowd bed…) adds its blocks here, next to `traffic` and `weapons`.
  */
 export const CINE = defineFeatureConfig('cinesound', {
@@ -64,4 +65,57 @@ export const CINE = defineFeatureConfig('cinesound', {
     clicks: { level: 0.5 },
     tone: { level: 0.07 }, // lock-on: seeker beeps speed up with the lock, then a steady tone
   },
+  /**
+   * Slice 3 (T4 ask, F06 chaos director): emergency sirens with Doppler. Attachable to any moving thing
+   * (`ctx.audio.cineSirens.attach`: R06 police / V02 service cars), plus unseen responders racing from far away to
+   * chaos events and huge blasts, more of them as the chaos level rises.
+   */
+  sirens: {
+    enabled: true,
+    level: 0.3, // one siren at its ref distance
+    ref: 45, // m: sirens carry
+    maxDist: 2600,
+    maxLive: { low: 1, medium: 2, high: 3 }, // concurrent emergency sirens (attached ones first, then responders)
+    doppler: 1, // 0 = off, 1 = physical (343 m/s)
+    speed: [24, 33], // m/s: responders race in
+    minPass: 170, // m: an unseen responder never comes closer than this (it "arrives" behind the buildings)
+    respond: {
+      enabled: true, // R06 may switch the unseen responders off once its real ones drive in
+      chance: [0.5, 0.35, 0.6, 0.85, 1], // per chaos level: a chaos event brings responders (calm = a manual trigger)
+      delay: [4, 12], // s before they set off
+      blastDelay: [12, 22], // s after a huge blast (F11 spec: ~20 s)
+      perMinute: [3, 3, 5, 9, 16], // dispatches per minute per chaos level
+      maxDist: 3000, // m: farther events bring nobody you could hear
+      from: [750, 1250], // m: where they start, away from the event
+    },
+    wander: [0, 0, 0, 22, 9], // s between unprompted far sirens per chaos level (0 = none)
+    alarms: [0, 0, 0, 12, 5], // s between far car alarms waking up per chaos level
+  },
+  /** Apocalypse (chaos level 4): civil-defence sirens wind up across the land, wail, and wind down on the all-clear. */
+  raid: {
+    enabled: true,
+    level: 0.42,
+    ref: 260, // m: heard for kilometres
+    maxDist: 7000,
+    towers: { low: 2, medium: 3, high: 3 },
+    dist: [650, 1700], // m from the camera
+    relocate: 3400, // m: a tower left this far behind fades; the next town's siren winds up ahead
+    pitch: [360, 450], // Hz at the top of the wail
+    chord: 1.2, // the second rotor (a minor third up)
+    windUp: 7.5, // s from standstill to full pitch
+    hold: 1.4, // s at the top of each wail
+    fall: 5.2,
+    rise: 4.2,
+    low: 0.56, // bottom of the wail × top
+    rotate: [11, 17], // s per turn of the horn (the swell as it faces you)
+    windDown: 12,
+    allClear: 9, // s of steady tone when the apocalypse ends, then the wind-down
+    stagger: 2.6, // s between towers joining in
+  },
+  stinger: { enabled: true, level: 0.5 }, // the apocalypse entry hit (choir, low brass, timpani, sub drop)
+  alert: { enabled: true, level: 0.05 }, // the emergency-alert tone under F06's EMERGENCY ALERT banner
+  /** The silence beat: a far huge / nuke flash empties the ambience until its wave arrives. */
+  silence: { enabled: true, minDist: 400, huge: 0.22, nuke: 0.05, recover: 2.2, maxWait: 20 },
+  /** A nuke's EMP: electronic sirens glitch out, air-raid motors lose power and spin back up after the rumble. */
+  emp: { enabled: true, radius: 12000, restart: 3.5 },
 });

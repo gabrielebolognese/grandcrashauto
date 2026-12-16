@@ -80,6 +80,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Audio.onExplosion: the car-death branch (engine silence + wreck fire) runs only for `vehicle.state.exploded`
     within 12 m, BEFORE the blast dedupe, once per death (`!fire && fireStartAt < 0`).
 
+- **F11 slice 3 · sirens + chaos levels** (2026-12-16, ask from T4: F06 `chaos.level` / `chaosEvent`).
+  - `src/audio/cine/SirenSounds.ts` = `IAudio.cineSirens`: emergency sirens (one PeriodicWave square-ish osc → clip →
+    horn EQ; police wail+yelp bursts, ambulance hi-lo ↔ wail, fire growl + `trafficHorn` air-horn blasts; pitch
+    patterns scheduled ~2 s ahead on the ctx clock; Doppler = detune from d(dist)/dt, origin-shift safe).
+    `attach(kind, pos, {pattern})` → SirenHandle for R06 / V02 (handle.pos IS the Held pos). Unseen responders:
+    `onChaosEvent` (chance/rate per level), `onBlast` huge/nuke (~12–22 s later), Mayhem+ wander + far car alarms;
+    they start 750–1250 m beyond the target and "arrive" at minPass 170 m from the camera. Air-raid towers
+    (level 4 or `sound raid on`): ConstantSource pitch → 2 saw rotors (×1.2 chord) + pink rotor air band, rotating-horn
+    LFO on level + lowpass, wind-up / wail cycles / all-clear / wind-down; relocate when > 3.4 km behind; 'ambience' bus.
+    EMP (nuke blast): electronic sirens glitch dead, towers power down and restart after the boom + 3.5 s.
+  - `chaosStinger.ts`: `apocalypseStinger` (reverse swell → choir formants on D minor, brass blat, timpani, sub drop,
+    cymbal; 1 voice) + `alertTone` (3 pulses 1040+1170 Hz triangles, ui bus; NOT the real EAS 853/960 pair).
+  - Audio.ts: `chaos.level` → onLevel (stinger/alert only when driving + live), `chaosEvent`, silence beat in
+    `applyMix` (huge/nuke > 400 m: ambience × 0.22 / 0.05 until d/343, recover 2.2 s). Config `CINE.sirens/raid/
+    stinger/alert/silence/emp`. `sound siren|raid|alert|stinger|apocalypse|emp|sirens`, state `audio.sirens`.
+  - Y04 / Y05 / F14 specs got a "Chaos hook" section (registerChaosEvent id 'ufo' / 'kaiju', F14 takes the stinger).
+
 - **C03 ragdolls, slice A** (2026-12-16). `src/features/ragdolls/` (feature 'ragdolls', slot postCamera order −1 so
   its rows ride the characters pool's per-frame LivePoses upload; it calls `live.update()` itself only when
   `ctx.characters` is absent).
@@ -127,7 +144,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - F11 weapons: X01's grenade first bounce calls `sound.impact` directly (no event): silent while F11 owns weapon
   sound (ask T7 for an event if it matters). Rocket motor sound per projectile needs live projectile positions from
   X01. Not listened to (build rule): levels in `CINE.weapons` are by ear-less estimate; tune live in ?debug.
-- F11 rest (spec): sub layer, pressure duck + ring, slow-mo stretch, crowd bed, creaks, sonic booms, stingers.
+- F11 rest (spec): sub layer, pressure duck + ring, slow-mo stretch, crowd bed, creaks, sonic booms, bigMoment
+  stingers. Done in slice 3: distant sirens, silence beat, the nuke "holds its breath" dip. Sirens/raid levels are
+  ear-less estimates (build rule): tune in ?debug `cinesound.sirens.level` / `raid.level` if too loud.
+- When Y04 / Y05 land: registerChaosEvent 'ufo' / 'kaiju' (minLevel 4) — see their specs' "Chaos hook" section.
+  When R06 lands: it should `attach()` sirens to its units and may set `sirens.respond.enabled = false`.
 - F01 left for its own task: heat haze (HeatHaze.ts + Post.ts setHeat hook), F02 shock ring call, tyres/glass pop
   near the player car, F11 near-silence, voxel/crystal chip cells, `blast nuke` mushroom polish with F10.
   One smoke run (2026-12-16) validated the fireball shader compiles; it then got a softer rim + per-pixel boil.

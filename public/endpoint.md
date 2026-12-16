@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 120 · 2026-12-16
+Endpoint version: 121 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1037,7 +1037,40 @@ Filmable scene (jumbo into the Wizard's Spire, orbiting the impact at 8 %):
 `fly jumbo target wizard in 8; wait 7.6; bullettime on 0.08; wait 0.6; cam orbit; wait 0.5; bullettime off`
 (about 15 s of real time. Car version: `car; gas 3; wait 2; bullettime on; explode; wait 0.4; cam orbit; wait 0.5; bullettime off`).
 
-### F11 · Cinematic sound (guns + angry traffic)
+### F11 · Cinematic sound (guns + angry traffic + sirens)
+
+#### Slice 3: sirens & the apocalypse (F06 chaos levels)
+
+**The chaos levels have a sound.** Chaos events bring **emergency sirens racing in from about a kilometre away**
+(police wail with yelp bursts, ambulance two-tone, fire engines growling with air-horn blasts); each one **bends in
+pitch as it closes and passes** (Doppler from its real closing speed) and pulls up behind the buildings, never seen.
+About 20 s after any huge blast within 3 km, a fire engine and a second unit are on their way. At **Mayhem**, far sirens
+criss-cross the land and car alarms wake up in the distance. Entering **Apocalypse**: an emergency-alert tone blares
+under F06's banner, noise rushes up into a **choir hit** with low brass, timpani and a sub drop, then **air-raid sirens
+wind up on far towers one after another**, a growl climbing into a slow wail that swells and dulls as each horn turns.
+Leave Apocalypse and they hold a **steady all-clear**, then groan down. Fly on and the towers left behind fade while
+the next town's siren winds up ahead. **The silence beat:** a huge / nuke flash more than 400 m away empties the world
+of ambience (wind, birds, traffic, sirens) until its wave arrives, then the rumble rolls in. **A nuke's EMP** kills
+every electronic siren at the flash (a glitch, then nothing) and the air-raid motors lose power, groan down and spin
+back up after the rumble has passed. All automatic.
+
+| Command | Effect |
+|---|---|
+| `sound siren police 500` | a siren (`police`, `fire`, `ambulance`; random without a kind) racing in from ~1 km toward a point 500 m ahead (default 400); it stops 170 m from you |
+| `sound raid on` | air-raid sirens on now, whatever the chaos level; `sound raid off` = the all-clear then the wind-down; `sound raid auto` = follow the chaos level (on at Apocalypse) |
+| `sound apocalypse` | the alert tone + the stinger (the hit lands 1.25 s in); `sound alert` / `sound stinger` = one of them |
+| `sound emp 2500` | a nuke's EMP 2500 m away (sirens die, air-raid motors restart ~11 s later); add a real flash with `blast nuke ahead 2500` |
+| `sound sirens` | `{ level, raid, wailing, live, pending, sirens, responders, attached, towers, stingers, alerts, emps, alarms, dropped }`; the same object is `gca.json().features['audio.sirens']` |
+
+Other lanes: `ctx.audio.cineSirens?.attach('police' | 'fire' | 'ambulance', localPos, { pattern? })` returns a
+handle (write `handle.pos` each frame, `handle.pattern = 'wail' | 'yelp' | 'hilo' | 'growl' | 'auto'`, `handle.stop()`,
+`handle.alive`); Doppler included, max 1 / 2 / 3 sirens by quality. `CONFIG.features.cinesound.sirens.respond.enabled = false`
+switches the unseen responders off.
+
+Scene (listen, ~40 s): `chaos apocalypse; wait 30; chaos wild; wait 12`: the alert and the hit, towers joining in one by
+one, sirens racing to every event, then the all-clear.
+
+#### Slice 2: guns
 
 **Guns you can hear.** Every X01 weapon plays through the game's mixer (compressor, reverb, voice cap): baked rifle
 and autocannon reports with a slapback off the walls, rocket launches that roar away, the grenade launcher's hollow
@@ -1844,6 +1877,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v121 · 2026-12-16:** Chaos now has a sound: disasters bring emergency sirens racing in from far away (they bend in pitch as they pass), and Tab → Chaos → Apocalypse blares an alert, lands a choir hit and winds up air-raid sirens across the land (all-clear when it ends); far nuke flashes go silent until the rumble arrives and their EMP kills the sirens. Try: sound apocalypse; sound raid on; sound siren police 500.
 
 - **v120 · 2026-12-16:** Every map card now has action buttons: right-click anywhere (or long-press) and hit ☄️ Meteor here or ☢️ Nuke here, airports get 🛫 Take off here, and tapping a plane in the sky offers Shoot down, Meteor it, Ram, Nuke. F (pad RB) runs the highlighted one; video maker: map act meteor 1200 -800.
 
