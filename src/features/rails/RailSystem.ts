@@ -9,6 +9,7 @@ import type { FeatureSystem } from '../../game/features';
 import type { DestructibleHandle } from '../damage/types';
 import { emitDustRing, emitPuff } from '../heavy/fxkit';
 import { TrainCam } from './Cam';
+import { Crossings } from './Crossings';
 import { RAILS } from './config';
 import { DemoLineBuilder, EARTH_HALF, EARTH_TOP, type Earthworks } from './demoLine';
 import { TrainDriver } from './Driver';
@@ -68,6 +69,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
   private sound: RailSound;
   private renderer: WagonRenderer | null = null;
   private trackMeshes: TrackMesh[] = [];
+  private crossings: Crossings[] = [];
   private builder: DemoLineBuilder | null = null;
   private earth = new Map<string, Earthworks>();
   private beds = new Map<Track, Bed>();
@@ -144,6 +146,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
    * ~1800 ground samples) instead of failing.
    */
   ensureLines(): boolean {
+    this.syncR01();
     if (this.tracks.length) return true;
     const b = this.builder;
     if (!b) return false;
@@ -154,6 +157,30 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     return this.tracks.length > 0;
   }
 
+  /**
+   * R01 (`ctx.rails`, T5) streams rail lines with the road network: mirror them (no mesh / earthworks of ours: R01
+   * draws its track). Lines that vanish take their trains with them (never the one you drive: it keeps its Track).
+   */
+  private r01Version = -1;
+  private syncR01(): void {
+    const rails = this.ctx.rails;
+    if (!rails || rails.version === this.r01Version) return;
+    this.r01Version = rails.version;
+    const lines = rails.lines();
+    const ids = new Set<string>();
+    for (const l of lines) {
+      ids.add(l.id);
+      if (!this.tracks.some((t) => t.line.id === l.id)) this.tracks.push(new Track(l));
+    }
+    for (let i = this.tracks.length - 1; i >= 0; i--) {
+      const T = this.tracks[i];
+      if (ids.has(T.line.id) || this.earth.has(T.line.id)) continue;
+      if (this.driver.train?.track === T) continue;
+      for (const t of [...this.trains]) if (t.track === T) this.despawn(t);
+      this.tracks.splice(i, 1);
+    }
+  }
+
   private addLine(line: RailLine, earth: Earthworks | null): void {
     const t = new Track(line);
     this.tracks.push(t);
@@ -161,6 +188,29 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     const mesh = new TrackMesh(this.ctx, t, earth);
     this.ctx.engine.scene.add(mesh.group);
     this.trackMeshes.push(mesh);
+    if (earth) {
+      const cx = new Crossings(this.ctx, t, earth, mesh, (i0, r) => this.dropBeds(t, i0, r));
+      this.ctx.engine.scene.add(cx.group);
+      this.crossings.push(cx);
+    }
+  }
+
+  /** The line's heights changed around point i0 (a level crossing): its bed colliders are rebuilt where needed. */
+  private dropBeds(T: Track, i0: number, r: number): void {
+    const bed = this.beds.get(T);
+    if (!bed) return;
+    const ph = this.ctx.physics;
+    const k = Math.ceil(r / 10) + 1;
+    let any = false;
+    for (let d = -k; d <= k; d++) {
+      const i = T.idx(i0 + d);
+      const h = bed.cols.get(i);
+      if (h === undefined) continue;
+      ph.removeCollider(ph.world.getCollider(h));
+      bed.cols.delete(i);
+      any = true;
+    }
+    if (any) this.ensureBed(T, T.cum[T.idx(i0)], r);
   }
 
   lines(): readonly RailLine[] {
@@ -182,6 +232,8 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     this.segHandles.clear();
     for (const m of this.trackMeshes) m.dispose();
     this.trackMeshes.length = 0;
+    for (const c of this.crossings) c.dispose();
+    this.crossings.length = 0;
     this.renderer?.dispose();
     this.renderer = null;
     this.sound.stop();
@@ -974,10 +1026,11 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     const r = this.renderer;
     if (!r) return;
     const focus = this.focusAbs(_focus);
-    // 1 Hz: ambient trains, bodies near the focus, beds, rail segments
+    // 1 Hz: R01's lines (when it streams them), ambient trains, bodies near the focus, beds, rail segments
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       this.spawnT = 1;
+      this.syncR01();
       this.ambient(focus);
     }
     this.bodyT -= dt;
@@ -1005,6 +1058,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
       this.syncSegments(focus);
     }
     for (const m of this.trackMeshes) m.update(dt);
+    for (const c of this.crossings) c.update(dt, focus, this.trains);
     // render every train within range
     const off = ctx.origin.offset;
     r.begin();

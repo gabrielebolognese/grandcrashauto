@@ -4,7 +4,7 @@ import type { GameContext } from '../../game/contracts';
 import { box, cyl, GeoBuilder, M } from '../../world/props/GeoBuilder';
 import { RAILS } from './config';
 import { EARTH_HALF, EARTH_TOP, type Earthworks } from './demoLine';
-import { railMesh } from './material';
+import { liveAttr, railMesh } from './material';
 import type { Track } from './Track';
 
 /**
@@ -107,9 +107,11 @@ export class TrackMesh {
   private lastCamZ = 1e18;
   private brokenSeen = 0;
   private readonly count: number;
+  private earthData: Earthworks | null;
 
   constructor(private ctx: GameContext, private track: Track, earth: Earthworks | null) {
     const T = track;
+    this.earthData = earth;
     const n = T.closed ? T.n : T.n - 1;
     this.count = n;
     this.ax = T.px[0];
@@ -247,6 +249,19 @@ export class TrackMesh {
   }
 
   /** A rail segment broke or was repaired: rebuild the matrices of its pieces (and refresh the lists now). */
+  /**
+   * The line's heights changed (a level crossing dipped it to a road): every piece matrix + the earthworks again
+   * (one-time, ~5 ms).
+   */
+  reprofile(): void {
+    this.rebuildBroken();
+    const old = this.earth.geometry;
+    const g = this.earthGeo(this.earthData);
+    g.setAttribute('aLive', liveAttr(1));
+    this.earth.geometry = g;
+    old.dispose();
+  }
+
   rebuildBroken(): void {
     for (let i = 0; i < this.count; i++) {
       this.pieceMatrix(i, _m);

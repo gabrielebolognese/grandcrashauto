@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 543 · 2026-12-16
+Endpoint version: 544 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4662,6 +4662,11 @@ gentle sweeps and four tight curves (≈ 290 m radius). Ambient trains run on it
 by quality tier), all in one direction, keeping their distance and slowing for the curves; they honk when they pass
 near the camera.
 
+**Level crossings:** wherever one of the streamed roads crosses the loop at its level, the line dips to the road and
+a crossing appears: a flush deck between the rails, two crossbuck posts facing the traffic, red lamps that blink and
+striped barrier arms that drop while a train comes (event `rails.crossing`; the drivers sound their horns ~400 m
+out). Park a tanker on one (`train block`) for the classic.
+
 **Consists:** freight (a 120 t art-deco diesel + 12–40 wagons: boxcars 40 t, tank wagons 80 t that **explode**,
 container flats 30 t carrying two 8 t containers, hoppers 70 t), container trains, tank trains, passenger trains (loco
 + coaches, windows lit at night) and the streamlined **express** (8 cars, 400 t, up to 320 km/h; it only reaches that
@@ -7274,6 +7279,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v544 · 2026-12-16:** Where a road crosses the Lakeside Loop the line now dips to the road: a crossing with crossbucks, blinking red lamps and barrier arms that drop when a train comes. Try: train go, then train spawn freight and watch the arms come down.
 
 - **v543 · 2026-12-16:** New developer tools: `draws` lists every draw call by the feature that made it and flags waste (instance me, share me, too many shadow casters, over budget); `xray on` (or ?xray) tints the world by owner with floating draw counts and red boxes around meshes that should be instanced. ?debug panel: new Draws section.
 
