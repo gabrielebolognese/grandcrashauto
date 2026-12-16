@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 527 · 2026-12-16
+Endpoint version: 528 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1104,7 +1104,7 @@ and the glitch). Neighbours: the neon titan forest (B26) and the neon metropolis
 **Storm realm.** A thunderstorm that never ends, ring 4 to the south-east: the sky closes like a lid over black wet
 plains and bolts land every second or two. `storm go agl 1500 jumbo`, `lightning magnet on`.
 
-- **Where:** `biome go storm` or `storm go [agl N] [jumbo|jet|viper|car] [speed S]` (the nearest realm's centre, heading
+- **Where:** `biome go storm` or `storm go [agl N] [jumbo|jet|viper|car] [speed S]` (`stormrealm` = `storm`) (the nearest realm's centre, heading
   south-east). Inside, `env.stormEffective` is 1 (W07 `storm` sky: rain, gale, anvil clouds on the horizon, flashes).
 - **The land:** black glossy plains (±15 m swells), low basalt ridges and black mesas, puddle pans of mirror-black
   water that reflect every flash, fulgurite fields streaked with glass veins, 2–15 m fulgurite sculptures (lightning
@@ -1125,7 +1125,7 @@ plains and bolts land every second or two. `storm go agl 1500 jumbo`, `lightning
   within 6 km it is struck every 2–4 s (a branch tip or its crown): the whole tree flares, current runs down the trunk
   into a ring of light at its foot, the fulgurites around it light up. A big enough hit (a jumbo, a pile of missiles at
   the foot, `storm tree fell`) fells it: a 1 km fall (D03), crushing what it lands on. `storm tree go [air|ground]`
-  (alias `lightningtree go`; `tree` is the tree finder's), Places → the Lightning Tree, `storm tree strike [super]`.
+  (alias `lightningtree go` = `stormtree go`; `tree` is the tree finder's), Places → the Lightning Tree, `storm tree strike [super]`.
 - **Tesla lines:** rows of 4–10 lattice towers 300–600 m tall, 1 km apart, with glowing coil heads. Each one zaps
   whatever comes within 400 m every 2–4 s (your plane takes a real E03 bolt thrown from the head; cars and people a
   D01 'electric' zap) or throws crawling arcs to its neighbour. **Tesla chain:** topple a tower (weapons, a crash,
@@ -3240,7 +3240,7 @@ plays a 3 s **postcard** (letterbox, telephoto drift, its name in big type, a ch
 default; that frame becomes its thumbnail). Labels never show in replays, menus or **recording mode unless `labels on`**.
 
 Commands:
-- `landmarks [kind]`: the nearest of every kind (id, name, distance, bearing, height, ✓ seen, wrecks); with a kind
+- `sights [kind]` (`landmarks <kind>` forwards here; bare `landmarks [n]` is W05's terrain landmark list): the nearest of every kind (id, name, distance, bearing, height, ✓ seen, wrecks); with a kind
   (`arch`, `pyramid`, `sentinel`, `tether`, `ringwall`, `monoliths`, `giant`, `island`, `airport`, `city`, `site`) the
   10 nearest of it. Ids are `wonder-<key>`, `giant.<id>` or place ids.
 - `jet to <id | name | kind> [viper|hammerhead|wraith]`: take me there in a jet (`jet to nearest arch wraith`; the
@@ -6841,7 +6841,7 @@ collides: sweep it through a wall. Release ALT = drop (damping, gravity and CCD 
 |---|---|
 | `grab [nearest] car\|truck\|bus\|person\|piece\|plane\|prop\|any` · `grab cow\|sheep\|pig\|horse\|chicken\|animal` · `grab tree` · `grab sign` | selects the gravity gun and grabs the nearest such thing (2.5× reach) — held until `throw` / `ungrab` (no ALT needed). Heavy objects sway: **allow 1–2 s after `grab`** before throwing |
 | `grab #12` | grab sky plane #12 (real tier; below 400 m AGL) |
-| `grab distance 20` · `grab spin on\|off` · `grab drop` (= `ungrab`) · `grab info` | hold distance 4–40 m · spin · let go · state |
+| `grab distance 20` · `grab spin on\|off` · `grab drop` (= `ungrab` = `letgo`) · `grab info` | hold distance 4–40 m · spin · let go · state |
 | `throw` · `throw charge 2` · `throw at nearest building charge 2` · `throw at 120 40 -800` · `throw at downtown` | throw along the aim / at a target (ABSOLUTE x y z or x z, a place, the nearest building; lofted for the drop) with a charge 0–2 s (aliases `hurl`, `yeet`) |
 | `gravitygun farm` | on foot, gun out, 8 cows 25 m ahead (`animals herd cows 8 ahead 25`) |
 | `gravitygun setup` · `gravitygun info` (aliases `gg`, `x07`) | the Codex demo (on foot, gun out, a bus 16 m and three coupes 30 m ahead) · JSON: state, held thing (mass, offset from the hold point, speed), last throw speed, impacts (last dp, what it hit), punches, settle time + overshoot of the last grab, the restore log |
@@ -6967,7 +6967,7 @@ If physics gets too heavy anyway, the game runs in slight slow motion for a mome
 
 | Command | What it does |
 |---|---|
-| `bodies` (or `physics stats`) | awake bodies vs the cap, asleep, frozen, tracked per owner, physics step ms (p95), the slow-motion guard |
+| `bodies` (or `physics stats` / `physics-stats`) | awake bodies vs the cap, asleep, frozen, tracked per owner, physics step ms (p95), the slow-motion guard |
 | `bodies json` | the same as JSON (`active`, `cap`, `asleep`, `frozen`, `total`, `byOwner`, `stepMs`, `stepP95`, `guardSubSteps` …) |
 | `cleanup` (alias `clean`) | removes wrecks and frozen rubble that their features allow to remove, clears fires and smoke: start a clean take with it |
 | `cleanup <owner>` | only that feature's bodies (owner names as listed by `bodies`) |
@@ -6988,6 +6988,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v528 · 2026-12-16:** The red 'duplicate agent command landmarks' overlay on every load is gone: the wonders catalogue list is now `sights [kind]` (`landmarks arch` still works), `landmarks [n]` lists terrain landmarks.
 
 - **v527 · 2026-12-16:** Roads now take the look of their biome: translucent ice roads with snow poles (tyres slide like on snow), glowing pink/cyan crystal roads with shard clusters, red/white candy-stripe roads with candy canes and lollipop lamps, bone roads under giant ribs, plank roads with chain rails, timber roads with glowing mushroom lamps. Try: god menu World → Roads → 'Drive a biome road style', or drive style candy speed 40.
 

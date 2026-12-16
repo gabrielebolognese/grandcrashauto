@@ -20,6 +20,24 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-16 21:40 UTC · HEALTH-511 · main b14e1b1 (endpoint v526) · RED → fixed
+- Checks: typecheck ok · build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 40 / 28 s at 85 %
+  machine CPU) · page errors none · console: SwiftShader ReadPixels stalls + ONE overlay error on every load:
+  `[registry] duplicate agent command "landmarks" from "landmarks" and "wondersUi"` (G12 `landmarks [kind]` landed
+  21:46 local, W05 `landmarks [n]` at 22:02 loads first → G12's was dead) · static (`--since 0a3e530`, 41 commits):
+  5 FAIL = that duplicate + 4 undocumented aliases (`stormrealm`, `stormtree` B25, `letgo` X07, `physics-stats` Z05)
+  · shared files: 3 changed lines (replay / bridges config, spawnDef signature: widen) · 2 new allocating getters in
+  gravitygun/GravityGun.ts (`translation()` without a target, X07) · ownership: 20 cross-lane edits, all marked, 1
+  over 30 lines (T7 X07 in ragdolls/system.ts +31) · no open alerts.
+- Perf (smoke, quality medium, after reset): desktop 154 calls · 469k tris · ~415 bodies · 316 MB · 134 programs.
+  Phone 153 calls · 410k tris · 415 bodies · 323 MB · 134 programs.
+- Broke: the duplicate command (boot overlay on every load, every lane's smoke since 22:02 local).
+- Action: G12's catalogue is `sights [kind]` now (wonders-ui; `wonders` is S01's); W05's `landmarks` forwards a
+  non-numeric first word to it (`landmarks arch` still works). Aliases documented in the B25 / X07 / Z05 fragments.
+  Static: no FAIL. Note: the smoke car never moves under SwiftShader (speedo 0–1 in every lane's 02/03 shots since
+  at least 16:04): frame rate, not a land.
+- Watch: GravityGun getters (X07) · phone draw calls 153 (budget 150). Next run: `--since b14e1b1`.
+
 ## 2026-12-16 21:05 UTC · HEALTH-470 · main 0a3e530 (endpoint v485) · YELLOW
 - Checks: build ok · smoke desktop ok (drive, explode, wreck, reset; load 58 s at 95 % machine CPU) · smoke phone
   INCONCLUSIVE: the first screenshot starved at 97 % CPU, 1.6 GB free (smoke.mjs "machine saturated"); the page

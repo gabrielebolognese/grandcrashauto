@@ -40,9 +40,11 @@ registerFeature({
 const line = (e: WonderEntry, s: WondersUi) =>
   `${e.id} · ${e.icon} ${e.name} · ${e.kindLabel} · ${kmText(e.d)} ${compassOf(e.bearing)} (${e.bearing}°) · ${Math.round(e.height)} m tall${s.isSeen(e.id) ? ' · ✓ seen' : ''}${s.wrecks(e.id) ? ` · destroyed ${s.wrecks(e.id)}×` : ''}${e.state ? ` · ${e.state}` : ''}`;
 
-const LANDMARKS_DOC = 'landmarks [kind] · the nearest named place of every kind (wonders, giants, islands, airports, towns, sites) with distance / bearing / seen / wrecks; with a kind (arch, pyramid, sentinel, tether, ringwall, monoliths, giant, island, airport, city, site): the 10 nearest of it';
+// T1 hook (HEALTH-511): was 'landmarks', which W05 (src/features/landmarks) also registers (boot error, this one was
+// ignored); now `sights` (`wonders` is S01's), and W05's `landmarks <kind word>` forwards here.
+const LANDMARKS_DOC = 'sights [kind] · the nearest named place of every kind (wonders, giants, islands, airports, towns, sites) with distance / bearing / seen / wrecks; with a kind (arch, pyramid, sentinel, tether, ringwall, monoliths, giant, island, airport, city, site): the 10 nearest of it';
 registerAgentCommand(
-  'landmarks',
+  'sights',
   (args, _raw, ctx) => {
     if (!sys) return 'error: wonders-ui is off';
     sys.catalog.refresh();

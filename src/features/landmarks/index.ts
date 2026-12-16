@@ -134,6 +134,8 @@ function line(t: Target, d: number, bearing: number): string {
 
 function landmarksCmd(args: string[], _raw: string, ctx: GameContext): string {
   if (!sys) return 'error: landmarks not available';
+  // T1 hook (HEALTH-511): a kind word (`landmarks arch`) is G12's catalogue, now the `sights` command
+  if (args[0] && !/^\d+$/.test(args[0]) && ctx.commands.has('sights')) return ctx.commands.exec(`sights ${args.join(' ')}`);
   const n = Math.max(1, Math.min(40, parseInt(args[0] ?? '5', 10) || 5));
   const L = liveList(ctx);
   const rows = L.slice(0, n).map((l) => line(fromLive(l), l.d, l.bearing));

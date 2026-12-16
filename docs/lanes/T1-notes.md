@@ -67,7 +67,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   jobs, open alert in control/alerts.md), static through 8c5f485 (v310); HEALTH-446 = smoked + static feb8503
   (v461), GREEN smoke, fixed `blackout` duplicate (plane one is `avionics` now), 10 undocumented aliases, StrikeCam /
   BrushCam shifts, worker timeouts (NetClient / airports placeClient: 12 s of worker SILENCE, not queue time);
-  HEALTH-458 = GREEN, landed 446's leftovers without the blackout edits; HEALTH-298 static to 8a3b900; HEALTH-470 = desktop GREEN, phone starved (machine), static clean; next run: `--since 0a3e530`. Careful editing alerts.md by script: its header line itself contains "## Handled"
+  HEALTH-458 = GREEN, landed 446's leftovers without the blackout edits; HEALTH-298 static to 8a3b900; HEALTH-470 = desktop GREEN, phone starved (machine), static clean; HEALTH-511 = smoked b14e1b1, fixed `landmarks` duplicate (G12 = `sights` now, W05 forwards kind words) + 4 aliases; next run: `--since b14e1b1`. The smoke car never moves under SwiftShader (all lanes, since 16:04 at least): not a land. Careful editing alerts.md by script: its header line itself contains "## Handled"
   (and it is CRLF). Smoke stall triage (HEALTH-277): compare
   with the other lanes' latest `C:/gca/T*/.smoke/*/summary.json` (same stall on another lane = look at its build's
   base via `git -C C:/gca/Tn reflog lane/Tn`: a base that passed before = the machine, not a land); smoke.mjs now
