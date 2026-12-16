@@ -521,7 +521,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `erupt(id, 'paroxysm')`: E01's own hitParoxysm is 300 m, the 180 m dome only wakes an eruption), cloud hole =
   optional `env.cloudHole?(ax, az, r, s)` declared in hero-orb/types.ts (asked T3). Audio: src/audio/HeroOrbSound.ts.
 
-## Gotchas
+- **H08 Blink & speed** (2026-12-16, landed v481). `src/features/hero-blink/` (feature `heroBlink`, postCamera order
+  −1.3, `ctx.features.heroBlink` = HeroBlinkApi: barrage / dashing / ghostCount / `decoy(out)` (H09: aim at the dodge
+  ghost 0.3 s) / last barrage) = a HeroPower **priority 6** (sees FIRE before H03's 5 only while a barrage runs; V is
+  left to H03 while `heroCombos.state` is not idle/watch → then H01's default blink runs).
+  - `BlinkSystem.ts`: V = barrage when H03's `acquire()` finds a car/person/piece/prop/plane/ship ≤ 60 m in a 4° cone,
+    else `blinkCrosshair` (camera ray hit − 2 m, `safe()` = `projectPoint` solid → back 2.5 m along the ray ×8, then
+    up; vel = look × speed). Dodge = moveX double edge (|x| > 0.6 from < 0.3) within 0.3 s, or Shift press with a
+    side-only stick on foot; ray-clipped 8 m, `ctl.place`, ghost + streak, heroAction 'dodge' (+ `from`). Dash = BOOST
+    held 0.45 s on foot / 0.12 s in the air below 15 m → `hero.overdrive({speed, accel, turnDeg, agl})` every frame;
+    pitch nudges the hug height, pitch > 0.7 or release ends it; commands lock the yaw. Barrage: holdTimeScale
+    'hero.barrage' 0.05, pentagram stops (k·144°) at radiusAlong + 0.7, strike clip frozen mid-swing + `fxs.punch`,
+    one long ghost per stop; resolve on 5 stops / 2 s / 0.9 s idle (REAL clock): D01 per hit (cars explicit dp 40 ×
+    dmg × 1.5), summed Δv on the body, people `ragdollHit`, hitstop + slowMo.
+  - `Ghosts.ts`: ONE InstancedMesh (8) on the C01 hero-LOD geometry (shared buffers like H04's shell) +
+    `makeNpcGhostMaterial` (src/npc/material.ts: additive fresnel, ki colour, slice smear along the motion, scanlines;
+    attrs iGhost / iGhostV). Each slot owns a raw LIVE row (frozen rows upload only 4×/s: too late for 0.6 s ghosts);
+    `characters.snapshot(handle, row, m16, a20)` (NEW, CharacterPool) copies what the hero drew last frame and his live
+    row (`LivePoses.copyRow`, NEW). Any blink emits `heroAction` 'blink' with `from` (HeroSystem.blinkTo) → afterimages.
+  - `Wake.ts`: LOCAL path ring (64 fixed-step samples), segments worked through once older than 0.08 s: ball r 6 every
+    6 m (≤ 5 / step, traffic woken, each body once per s: up 7 + out 4 m/s × (v/340)^0.6, roll about the travel axis),
+    NEW `npcs.ragdollWake` (NpcSystem: people off the line's side), facade side rays every 10 m (building / glass tag →
+    shards + D01 'shake' + glassBreak; > 343 m/s: 8 floors cascade up at 0.05 s + a D01 dent at the foot 1.2 s later),
+    D01 'shake' + `terrain.hitTrees` every 30 m, dust wall puffs every 5 m, water: `fx.spraySheet` + `waterWall` every
+    45 m + small boats capsized (Sea.roll recipe). Keeps working through its queue after the dash ends.
+  - H01 seams: `Controller.od` (overdrive: level flight along the look yaw, turn-limited, speed toward od.speed, floor
+    + 0.15 s look-ahead hug, ground samples skim instead of landing; a ground hero takes off), IHero `overdrive?`,
+    `heroAction.from`. Audio.ts: dodge → heroBlink, speedDash → heroCrack, barrage → soft comboHit, barrageHit →
+    heavy comboHit + bang. Base dash speed 360 (spec 340: so the base form breaks the barrier too).
 - **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
   H01 had peaks of 3–14 with decay 0.08–0.25 (invisible, slots held ~30 s): fixed in H02. VehicleFx still has 7 / 16.
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near
@@ -549,6 +576,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- H08 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `heroBlink.*` (wakeUp/wakeOut/wakeRoll if
+  cars don't flip or fly too far, dashAgl, holdGround, barrageReach/Cone, vehicleDp, ghostSmear). Not done: phone
+  "tap-drag on BLINK picks a spot" (no drag API on HUD buttons), `scripts/scenarios/h08.mjs` (build rule), D06
+  `glass.shatterAlong` (D06 not built: side rays + shards + D01 'shake' instead). If ghosts render wrong (GLSL), the
+  material is `makeNpcGhostMaterial` (PARS shared with the pedestrian material, like the aura shell). If the dash
+  craters on hills, the skim is in Controller.groundSamples (`!this.od.on`).
 - H07 open (nothing seen on screen, build rule): tune live in ?debug `heroOrb.*` (sea.push/roll/heavyK if liners
   flip or dinghies don't, blast.glow, threads.rate). Cloud hole waits on T3 (`env.cloudHole`). If the rail-ship grab
   of a ring-rolled ship misbehaves, gate `Sea.roll` to `isDynamic()` bodies only.
