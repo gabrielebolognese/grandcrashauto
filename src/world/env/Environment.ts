@@ -19,6 +19,11 @@ import { SKY_UNIFORMS } from './shaders';
 import { Sky } from './Sky';
 import { Weather } from './Weather';
 import { patchMaterial as patchWet, puddleMask, WET_UNIFORMS, type PatchKind } from './wet';
+import { WATER_COLORS } from './waterColors';
+import { activeBodyAt, lakeName } from '../../terrain/gen/water';
+import { lakeAt } from '../../terrain/gen/height';
+import { seaSigned } from '../../terrain/gen/geo';
+import './api';
 
 /**
  * Environment (SPEC §5 look/water, PART2 ocean & altitude, PART3 §5 day/night + §6 weather + §7 turbo post).
@@ -106,6 +111,14 @@ export class Environment implements IEnvironment {
   // T4 hook (B23): a biome sky override edits the palette after the weather + biome blend, before anything reads it
   // (the neon realm's perpetual night: src/features/biome-neon/sky.ts). TODO(W07): its SkyOverride replaces this.
   skyHook: ((p: Palette, realDt: number) => void) | null = null;
+  // O01 · the active water body (the ocean grid's level + mask), rain bursts, hot-spot steam
+  private waterT = 0;
+  private water = { id: 'sea', kind: 'sea' as 'sea' | 'lake', level: 0, name: 'Sea' };
+  private pendingLake: import('../../terrain/gen/height').Lake | null = null;
+  private burst = 0;
+  private burstRate = 0;
+  private steamT = 0;
+  private hotTmp = [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()];
 
   // T4 hook (E03): external lightning flashes + scheduler hand-off until W07 lands (same names as the W07 spec)
   suppressAmbientLightning = false;
@@ -153,6 +166,111 @@ export class Environment implements IEnvironment {
     patchWet(material, kind);
   }
 
+  // ─────────────────────────────── O01 · water bodies ───────────────────────────────
+  get activeWater(): { id: string; kind: 'sea' | 'lake'; level: number; name: string } {
+    return this.water;
+  }
+
+  waveHeightAt(x: number, z: number, level?: number): number {
+    const o = this.ocean;
+    if (!o) return 0;
+    if (level !== undefined && level === level && Math.abs(level - o.level) > 0.5) return 0;
+    return o.waveHeightAt(x, z);
+  }
+
+  setWaterDip(x: number, z: number, radius: number, depth: number, slot?: number): number {
+    return this.ocean?.setDip(x, z, radius, depth, slot) ?? 0;
+  }
+
+  waterDipAt(x: number, z: number, level?: number): number {
+    const o = this.ocean;
+    if (!o) return 0;
+    if (level !== undefined && level === level && Math.abs(level - o.level) > 0.5) return 0;
+    return o.dipAt(x, z);
+  }
+
+  addHotSpot(x: number, z: number, r: number, seconds = 20): void {
+    this.ocean?.addHot(x, z, r, seconds);
+  }
+
+  rainBurst(strength: number, seconds: number): void {
+    const s = Math.min(1, Math.max(0, strength));
+    if (s <= this.burst) return;
+    this.burst = s;
+    this.burstRate = s / Math.max(0.5, seconds);
+  }
+
+  /** Every 0.5 s: the body under / nearest the camera within 3 km (seas first, then the largest lake). */
+  private pickWater(realDt: number): void {
+    this.waterT -= realDt;
+    if (this.waterT > 0 || !this.ocean || !this.ctx.origin) return;
+    this.waterT = 0.5;
+    const o = this.ctx.origin.offset;
+    const cam = this.ctx.engine.camera.position;
+    const R = CONFIG.env.ocean.activeRadius ?? 3000;
+    let b: ReturnType<typeof activeBodyAt>;
+    try {
+      b = activeBodyAt(cam.x + o.x, cam.z + o.z, R);
+    } catch {
+      return;
+    }
+    const origin = this.ctx.origin;
+    if (b.kind === 'lake' && b.lake) {
+      const key = b.lake.key;
+      this.pendingLake = b.lake;
+      this.ocean.setBody({
+        id: b.id,
+        level: b.level,
+        far: false,
+        waves: CONFIG.env.ocean.lakeWaves ?? 0.45,
+        filter: (x, z) => lakeAt(x + origin.offset.x, z + origin.offset.z)?.key === key,
+      });
+    } else {
+      this.ocean.setBody({
+        id: 'sea',
+        level: CONFIG.world.waterLevel,
+        far: true,
+        waves: 1,
+        // river beds and low lake bowls below sea level are not the sea
+        filter: (x, z) => seaSigned(x + origin.offset.x, z + origin.offset.z).c < 150,
+      });
+    }
+  }
+
+  private onWaterApplied(id: string): void {
+    const o = this.ocean;
+    if (!o) return;
+    const lake = this.pendingLake && this.pendingLake.id === id ? this.pendingLake : null;
+    this.water = {
+      id,
+      kind: id === 'sea' ? 'sea' : 'lake',
+      level: o.level,
+      name: id === 'sea' ? 'Sea' : lake ? lakeName(lake) : 'Lake',
+    };
+    this.ctx.terrain?.setActiveWater?.(id === 'sea' ? null : id);
+    this.ctx.events.emit('waterBody', { id, kind: this.water.kind, level: o.level, name: this.water.name });
+  }
+
+  /** E07 hot spots steam (fx.steam) and keep the rain burst decaying. */
+  private updateWaterFx(realDt: number): void {
+    this.burst = Math.max(0, this.burst - this.burstRate * realDt);
+    const o = this.ocean;
+    if (!o) return;
+    this.steamT -= realDt;
+    if (this.steamT > 0) return;
+    this.steamT = 0.22;
+    const n = o.hotSpots(this.hotTmp);
+    const fx = this.ctx.fx as { steam?: (p: THREE.Vector3, size: number) => void } | undefined;
+    if (!n || !fx?.steam) return;
+    for (let i = 0; i < n; i++) {
+      const q = this.hotTmp[i];
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * q.z * 0.8;
+      this.v3.set(q.x + Math.cos(a) * r, o.level + 0.3, q.y + Math.sin(a) * r);
+      fx.steam(this.v3, 2 + q.z * 0.12 * q.w);
+    }
+  }
+
   setShadowFocus(pos: THREE.Vector3): void {
     this.focus.copy(pos);
     this.placeShadow();
@@ -182,7 +300,8 @@ export class Environment implements IEnvironment {
 
     const aniso = Math.min(4, engine.renderer.capabilities.getMaxAnisotropy());
     const ocean = (this.ocean = new Ocean(aniso));
-    scene.add(ocean.mesh);
+    scene.add(ocean.mesh, ocean.farMesh);
+    ocean.onBodyApplied = (id) => this.onWaterApplied(id);
     SKY_UNIFORMS.uCloudTex.value = ocean.noiseTexture;
 
     const sky = (this.sky = new Sky());
@@ -289,6 +408,9 @@ export class Environment implements IEnvironment {
 
     // ── seabed sampler (world inits after env) ──
     this.bindSeabed();
+    // ── O01: which water body the ocean grid shows (sea / a lake at any height) ──
+    if (this.seabedReady) this.pickWater(realDt);
+    this.updateWaterFx(realDt);
 
     // ── camera-dependent pieces ──
     const origin = this.ctx.origin?.offset ?? this.v1.set(0, 0, 0);
@@ -401,6 +523,9 @@ export class Environment implements IEnvironment {
     U.uAmbient.value.copy(p.hemiSky).multiplyScalar(p.hemiIntensity);
     U.uAmbientGround.value.copy(p.hemiGround).multiplyScalar(p.hemiIntensity);
     this.ocean?.setColors(p.waterDeep, p.waterMid, p.waterShallow);
+    WATER_COLORS.deep.copy(p.waterDeep);
+    WATER_COLORS.mid.copy(p.waterMid);
+    WATER_COLORS.shallow.copy(p.waterShallow);
     this.bloomPost?.setParams(p.bloomStrength + this.flash * 0.25, CONFIG.env.bloom.radius, p.bloomThreshold);
   }
 
@@ -576,8 +701,9 @@ export class Environment implements IEnvironment {
       }
       this.precip.setGround(gy, this.qLevel >= 1);
     }
-    this.precip?.update(realDt, this.ctx.engine.time, this.ctx.engine.camera, this.camAbs, lowSnowOverlay ? ws.rain : amount, snowFrac, this.wind, this.c1, this.c2);
-    GLOBAL_UNIFORMS.uRain.value = ws.rain;
+    const burst = this.burst; // O01: dam-burst column falling back as rain
+    this.precip?.update(realDt, this.ctx.engine.time, this.ctx.engine.camera, this.camAbs, Math.max(burst, lowSnowOverlay ? ws.rain : amount), burst > amount ? 0 : snowFrac, this.wind, this.c1, this.c2);
+    GLOBAL_UNIFORMS.uRain.value = Math.max(ws.rain, burst);
   }
 
   private updateLightning(realDt: number): void {
@@ -827,7 +953,7 @@ export class Environment implements IEnvironment {
     this.turboPost?.dispose();
     this.bloomPost = null;
     this.turboPost = null;
-    for (const o of [this.sky?.mesh, this.ocean?.mesh, this.clouds?.mesh, this.scenery?.mesh, this.precip?.mesh, this.lightning?.mesh, this.screen?.mesh, this.particles?.mesh, this.hemi, this.sun, this.sun.target]) o?.removeFromParent();
+    for (const o of [this.sky?.mesh, this.ocean?.mesh, this.ocean?.farMesh, this.clouds?.mesh, this.scenery?.mesh, this.precip?.mesh, this.lightning?.mesh, this.screen?.mesh, this.particles?.mesh, this.hemi, this.sun, this.sun.target]) o?.removeFromParent();
     this.particles?.dispose();
     this.sky?.dispose();
     this.ocean?.dispose();

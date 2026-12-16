@@ -9,7 +9,9 @@ import { Features } from './Features';
 import { BIOME, BIOME_NAMES, shadeAt, SURF_NAMES } from './gen/biome';
 import { CorridorSet } from './gen/carve';
 import type { ChunkData } from './gen/chunk';
-import { cityBeach, coastDistance, lakeLevelAt, newInfo, oceanDistanceAbs, rectDist, sampleTerrain, SEA_WALL_Z, SHORE_Z } from './gen/height';
+import { cityBeach, newInfo, oceanDistanceAbs, rectDist, sampleTerrain, SEA_WALL_Z, SHORE_Z } from './gen/height';
+import { newWaterInfo, waterInfoAbs, type WaterInfo } from './gen/water';
+import { WATER_COLORS } from '../world/env/waterColors';
 import { GEO_STATS, halcyonSea, seaSigned, shoreToward } from './gen/geo';
 import { biomeSearchKm, FIELD_STATS, findBiome as findBiomeSite, newBiomeMix, ringOfRadius, sampleBiome, warpedRadius } from './gen/field';
 import { BIOME_FLAGS, biomeIndexOf, BIOMES } from './biomes/registry';
@@ -63,6 +65,9 @@ export class Terrain implements ITerrain {
   private frame = 0;
   private groundUnderCam = 0;
   private info = newInfo();
+  private winfo = newWaterInfo();
+  /** O01: lake polygon material (tinted from the env palette every frame) */
+  private lakeMat: THREE.MeshStandardMaterial | null = null;
   private corrCache = new Map<number, CorridorSet>();
   private camAbs = new THREE.Vector3();
   private uploadMs = 0;
@@ -108,7 +113,7 @@ export class Terrain implements ITerrain {
     const rock = createSolidMaterial(ctx, 'terrain.rock', 'ground', 0.92);
     const solid = createSolidMaterial(ctx, 'terrain.solid', 'building', 0.8);
     const rotor = createRotorMaterial();
-    const water = createWaterMaterial();
+    const water = (this.lakeMat = createWaterMaterial());
     const glow = createGlowMaterial(ctx);
     const glass = createGlassMaterial(ctx);
     this.mats.push(terrainMat, foliage, rock, solid, rotor, water, glow, glass);
@@ -310,6 +315,8 @@ export class Terrain implements ITerrain {
     this.ring.update(camX, camZ, this.viewDist);
     this.tick('ring');
     this.features.update(dt, camX, camZ);
+    // O01: lakes wear the ocean palette (turquoise by day, ink at night, the biome's water tint)
+    if (this.lakeMat) this.lakeMat.color.copy(WATER_COLORS.mid).lerp(WATER_COLORS.deep, 0.35);
     updateTerrainUniforms(cam, this.viewDist, q.terrainViewDistance ?? 2200);
     this.tick('features');
   }
@@ -454,6 +461,9 @@ export class Terrain implements ITerrain {
     const ax = x + off.x;
     const az = z + off.z;
     if (this.inFlat(ax, az)) return az > SEA_WALL_Z + 0.4 ? 'sand' : 'asphalt';
+    // O01: wheels in a river / lake / the sea (≥ 20 cm of water) → 'water' (grip 0.45, heavy drag, splashes)
+    const W = this.waterInfo(x, z, this.winfo);
+    if (W.kind !== 'none' && W.depth > 0.2) return 'water';
     const c = this.codesAbs(ax, az);
     if (c.h > this.snowLine() && c.flat > 0.6) return 'snow';
     return SURF_NAMES[c.surf] as SurfaceMaterial;
@@ -470,17 +480,57 @@ export class Terrain implements ITerrain {
     return BIOME_NAMES[c.biome] ?? 'meadow';
   }
 
+  /** O01 (env): the ocean grid draws this lake now → hide its polygon mesh (null = show every lake mesh). */
+  setActiveWater(bodyId: string | null): void {
+    const key = bodyId && bodyId.startsWith('lake.') ? Number(bodyId.slice(5)) : NaN;
+    this.features?.setHiddenLake(key === key ? key : null);
+  }
+
+  /** O01: still-water level of ANY body (sea, lake at any height, river) at a LOCAL point, else null. */
   waterAt(x: number, z: number): number | null {
+    const I = this.waterInfo(x, z, this.winfo);
+    return I.kind === 'none' ? null : I.level;
+  }
+
+  /**
+   * O01: water at a LOCAL point: level (incl. E04 drawdown dips), depth over the live ground, kind, surface current
+   * (m/s), body id ('sea' | 'lake.<key>' | 'river'). `out` is filled and returned (pass your own to keep it).
+   */
+  waterInfo(x: number, z: number, out: WaterInfo = this.winfo): WaterInfo {
     const off = this.ctx.origin.offset;
     const ax = x + off.x;
     const az = z + off.z;
-    const wl = CONFIG.world.waterLevel;
-    if (this.inFlat(ax, az)) return az > SHORE_Z && this.flatLevel(ax, az) < wl ? wl : null;
-    const h = this.heightAbs(ax, az);
-    const lake = lakeLevelAt(ax, az);
-    if (lake === lake && h < lake) return lake;
-    if (h < wl && coastDistance(ax, az) < 120) return wl;
-    return null;
+    if (this.inFlat(ax, az)) {
+      // the city / airport: only the city beach below the waterline (the sea)
+      out.kind = 'none';
+      out.level = NaN;
+      out.depth = 0;
+      out.flowX = out.flowZ = 0;
+      out.bodyId = '';
+      const g = this.flatLevel(ax, az);
+      out.ground = g;
+      const wl = CONFIG.world.waterLevel;
+      if (az > SHORE_Z && g < wl) {
+        out.kind = 'sea';
+        out.bodyId = 'sea';
+        out.level = wl;
+        out.depth = wl - g;
+      }
+    } else waterInfoAbs(ax, az, out, CONFIG.game.seed, this.heightAbs(ax, az));
+    if (out.kind !== 'none') {
+      const dip = this.ctx.env?.waterDipAt?.(x, z, out.level) ?? 0;
+      if (dip > 0) {
+        out.level -= dip;
+        out.depth -= dip;
+        if (out.depth <= 0) {
+          out.kind = 'none';
+          out.level = NaN;
+          out.depth = 0;
+          out.bodyId = '';
+        }
+      }
+    }
+    return out;
   }
 
   oceanDistance(x: number, z: number): number {

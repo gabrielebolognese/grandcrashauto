@@ -444,6 +444,9 @@ export interface Lake {
   W: number;
   level: number;
   depth: number;
+  /** O01: body id 'lake.<key>' and name, filled lazily on the main thread (gen/water.ts lakeId / lakeName). */
+  id?: string;
+  name?: string;
 }
 const lakeCache = new Map<number, Lake | null>();
 let lakeSeed = NaN;
@@ -497,7 +500,8 @@ export function lakeAtCell(seed: number, ci: number, cj: number): Lake | null {
         if (hk > rimMax) rimMax = hk;
       }
       const level = h0 + 2.2;
-      if (level > 4 && level < 720 && rimMin > level - 3.0 && rimMax - rimMin < 120) {
+      // O01: lakes at any height (4 m … CONFIG.terrain.lake.maxLevel, glacier lakes in the high ranges)
+      if (level > 4 && level < (T.maxLevel ?? 720) && rimMin > level - 3.0 && rimMax - rimMin < 120) {
         res = { key, x, z, R, W: 46 + 0.15 * R, level, depth: 3 + 7 * hash2(seed, ci, cj, 405) };
       }
     }
@@ -772,6 +776,30 @@ function lakeNeighbourhood(seed: number, ax: number, az: number): Lake[] {
     }
   }
   return nbList;
+}
+
+/**
+ * O01: the lake whose shoreline (wobbled radius × `slack`) contains an ABSOLUTE point, or null. Same test as
+ * `lakeLevelAt` (slack 1.05) and the same cached Lake objects (stable identity → body ids).
+ */
+export function lakeAt(ax: number, az: number, seed = CONFIG.game.seed, slack = 1.05): Lake | null {
+  const cell = CONFIG.terrain.lake.cell;
+  const ci = Math.floor(ax / cell);
+  const cj = Math.floor(az / cell);
+  const n = noiseFor(seed);
+  for (let dj = -1; dj <= 1; dj++) {
+    for (let di = -1; di <= 1; di++) {
+      const L = lakeAtCell(seed, ci + di, cj + dj);
+      if (!L) continue;
+      const dx = ax - L.x;
+      const dz = az - L.z;
+      const lim = (L.R + L.W) * 1.3 * slack;
+      if (dx * dx + dz * dz > lim * lim) continue;
+      const re = Math.sqrt(dx * dx + dz * dz) / (L.R * lakeWobble(n, L, ax, az));
+      if (re < slack) return L;
+    }
+  }
+  return null;
 }
 
 /** Lake water level at an absolute point (inside the lake's shoreline), or NaN. */

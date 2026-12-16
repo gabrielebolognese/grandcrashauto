@@ -124,12 +124,27 @@ uniform vec4 uShore;        // westX (local), southZ (local), slope, seabedValid
 uniform sampler2D uLandMask;
 uniform vec4 uMaskBounds;   // minX, minZ, 1/sizeX, 1/sizeZ
 uniform float uMaskValid;
+uniform vec4 uBody;         // O01: far field on (seas) / off (lakes), fade-in, -, -
+uniform vec4 uDip[2];       // O01 · E04 drawdown discs: x, z (local), radius, depth
+float dipAt(vec2 xz) {
+  float s = 0.0;
+  for (int i = 0; i < 2; i++) {
+    vec4 q = uDip[i];
+    if (q.w <= 0.0) continue;
+    vec2 e = xz - q.xy;
+    float w = clamp(1.0 - dot(e, e) / (q.z * q.z), 0.0, 1.0);
+    s += q.w * w * w;
+  }
+  return s;
+}
 float seabedDepth(vec2 xz) {
   // Far field: coarse camera-centred mask of metres offshore (terrain.oceanDistance) — land → no water at all,
   // so the sea never shows inland beyond the loaded terrain. Outside the mask: land (W01: seas are giant lakes).
-  // Fallback without any mask (stub worlds): analytic base coast lines.
+  // Fallback without any mask (stub worlds): analytic base coast lines. O01: a lake body has no far field.
   float d;
-  if (uMaskValid > 0.5) {
+  if (uBody.x < 0.5) {
+    d = -10.0;
+  } else if (uMaskValid > 0.5) {
     d = -10.0;
     vec2 muv = (xz - uMaskBounds.xy) * uMaskBounds.zw;
     if (muv.x > 0.0 && muv.x < 1.0 && muv.y > 0.0 && muv.y < 1.0) {
@@ -167,7 +182,8 @@ varying float vHeight;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec2 xz = wp.xz;
-  float depth = seabedDepth(xz);
+  float dip = dipAt(xz);
+  float depth = seabedDepth(xz) - dip;
   float shoreAtt = clamp(depth / 4.0, 0.18, 1.0);
   float spacing = uGrid.x + uGrid.y * length(position.xz);
   vec3 disp = vec3(0.0);
@@ -183,6 +199,7 @@ void main() {
     disp.xz += a.xy * (b.x * amp * cos(f));
   }
   disp *= shoreAtt;
+  disp.y -= dip;
   wp.xyz += disp;
   vHeight = disp.y * uAmpNorm;
   vWorld = wp.xyz;
@@ -206,6 +223,7 @@ uniform vec3 uWaterShallow;
 uniform vec4 uDepthParams; // shallowDepth, deepDepth, clearDepth, foamWidth
 uniform vec4 uOcean;       // hazeDist, fadeStart, fadeEnd, glitter
 uniform vec2 uOrgMod;      // floating origin mod 1024 (texture continuity)
+uniform vec4 uHot[4];      // O01 · E07 lava hot spots: x, z (local), radius, intensity
 varying vec3 vWorld;
 varying float vHeight;
 
@@ -216,8 +234,8 @@ void main() {
   vec2 dX = dFdx(xz);
   vec2 dY = dFdy(xz);
   float fp = length(abs(dX) + abs(dY)); // pixel footprint in metres
-  float depth = seabedDepth(xz);
-  if (depth < -0.3) discard; // under land
+  float depth = seabedDepth(xz) - dipAt(xz);
+  if (depth < -0.3 || uBody.y < 0.004) discard; // under land (or a body fading in)
   vec3 toCam = cameraPosition - vWorld;
   float dist = length(toCam);
   vec3 V = toCam / dist;
@@ -296,6 +314,19 @@ void main() {
   foam = clamp(foam, 0.0, 1.0) * step(0.0, depth + 0.3);
   vec3 foamCol = (uAmbient * 0.9 + uSunLight * max(L.y, 0.15)) * 0.3183 * 0.92;
   col = mix(col, foamCol, foam * 0.92);
+  // O01 · E07: lava hot spots glow through boiling, steaming water
+  float hot = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 q = uHot[i];
+    if (q.w <= 0.0) continue;
+    float r = length(xz - q.xy) / max(q.z, 1.0);
+    hot = max(hot, q.w * (1.0 - smoothstep(0.35, 1.0, r)));
+  }
+  if (hot > 0.0) {
+    float boil = smoothstep(0.35, 0.8, fn + 0.25 * sin(uScroll2.z * 3.0 + fn * 9.0));
+    col = mix(col, vec3(2.6, 0.75, 0.16) * (0.55 + 0.45 * boil), hot * 0.85);
+    col = mix(col, foamCol * 1.2, hot * boil * 0.35);
+  }
 
   // Transparent shallows (see the sand), opaque further out and at grazing angles.
   float alpha = smoothstep(0.0, uDepthParams.z, depth);
@@ -309,6 +340,7 @@ void main() {
   alpha = mix(alpha, 1.0, haze);
   // No water at all over land that sits at / just above the water level (no fresnel or haze veil on flat ground).
   alpha *= smoothstep(-0.25, 0.03, depth);
+  alpha *= uBody.y;
 
   gl_FragColor = vec4(col, alpha);
   ${GLSL_OUTPUT}
@@ -337,6 +369,10 @@ class SeabedField {
   private hasLand = false;
   private sampler: ((x: number, z: number) => number) | null = null;
   private fallback: ((x: number, z: number) => number) | null = null;
+  /** O01: still level of the body this field was baked for, and its membership test (null = every point). */
+  level = 0;
+  bodyId = 'sea';
+  private filter: ((x: number, z: number) => boolean) | null = null;
 
   constructor(w: number, h: number) {
     this.w = w;
@@ -355,9 +391,12 @@ class SeabedField {
     return this.sampler !== null;
   }
 
-  begin(sampler: (x: number, z: number) => number, fallback: (x: number, z: number) => number, cx: number, cz: number, extent: number): void {
+  begin(sampler: (x: number, z: number) => number, fallback: ((x: number, z: number) => number) | null, cx: number, cz: number, extent: number, level = 0, filter: ((x: number, z: number) => boolean) | null = null, bodyId = 'sea'): void {
     this.sampler = sampler;
     this.fallback = fallback;
+    this.level = level;
+    this.filter = filter;
+    this.bodyId = bodyId;
     this.cx = cx;
     this.cz = cz;
     this.extent = extent;
@@ -381,12 +420,22 @@ class SeabedField {
     this.bounds.y -= dz;
   }
 
+  /** O01: baked water depth at a LOCAL point (nearest texel), NaN outside the field / before it is valid. */
+  depthAt(x: number, z: number): number {
+    if (!this.valid) return NaN;
+    const u = (x - this.minX) / this.sx;
+    const v = (z - this.minZ) / this.sz;
+    if (u < 0 || v < 0 || u >= this.w || v >= this.h) return NaN;
+    return (this.data[(v | 0) * this.w + (u | 0)] / 255) * (DEPTH_MAX - DEPTH_MIN) + DEPTH_MIN;
+  }
+
   /** Bake for up to `budgetMs`; returns true when finished this call. */
   step(budgetMs: number): boolean {
     const fn = this.sampler;
     if (!fn) return false;
     const t0 = performance.now();
-    const wl = CONFIG.world.waterLevel;
+    const wl = this.level;
+    const filter = this.filter;
     const total = this.w * this.h;
     const range = DEPTH_MAX - DEPTH_MIN;
     while (this.next < total) {
@@ -396,6 +445,12 @@ class SeabedField {
         const iz = (i / this.w) | 0;
         const x = this.minX + (ix + 0.5) * this.sx;
         const z = this.minZ + (iz + 0.5) * this.sz;
+        // O01: points of another body (a valley below a mountain lake, a river bed under sea level) are land here
+        if (filter && !filter(x, z)) {
+          this.hasLand = true;
+          this.data[i] = 0;
+          continue;
+        }
         let gh = fn(x, z);
         if (!Number.isFinite(gh)) gh = wl - DEPTH_MAX;
         let d = wl - gh;
@@ -427,9 +482,38 @@ class SeabedField {
   }
 }
 
+/** O01: the body the grid shows (level + near-field membership test + far field on/off). */
+export interface OceanBody {
+  id: string;
+  level: number;
+  /** LOCAL membership test for the near-field bake (null = every point under the level) */
+  filter: ((x: number, z: number) => boolean) | null;
+  /** seas: the far land mask continues the water to the horizon; lakes: nothing beyond the near field */
+  far: boolean;
+  /** wave amplitude multiplier (lakes are calmer) */
+  waves: number;
+}
+
 export class Ocean {
   readonly mesh: THREE.Mesh;
   readonly material: THREE.ShaderMaterial;
+  /** O01: level-0 seas drawn by their far mask only while a lake is the active body (shares geometry + uniforms). */
+  readonly farMesh: THREE.Mesh;
+  private farMaterial: THREE.ShaderMaterial;
+  /** O01: active body (what the grid shows now) and the one being baked. */
+  level = 0;
+  bodyId = 'sea';
+  /** id '' until the env picks a body (the first pick installs the sea's membership test without a fade) */
+  private body: OceanBody = { id: '', level: 0, filter: null, far: true, waves: 1 };
+  private pending: OceanBody | null = null;
+  private fade = 1;
+  private lastTime = -1;
+  /** remaining seconds per hot spot */
+  private hotLife = [0, 0, 0, 0];
+  private hotMax = [1, 1, 1, 1];
+  private nextHot = 0;
+  /** called when a new body has been applied (grid at its level, mask baked) */
+  onBodyApplied: ((id: string) => void) | null = null;
   private geometry: THREE.BufferGeometry;
   private detailTex: THREE.DataTexture;
   private seabed: SeabedField;
@@ -485,6 +569,9 @@ export class Ocean {
         uLandMask: { value: null as THREE.Texture | null },
         uMaskBounds: { value: new THREE.Vector4(0, 0, 1, 1) },
         uMaskValid: { value: 0 },
+        uBody: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uDip: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+        uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -499,6 +586,160 @@ export class Ocean {
     this.mesh.renderOrder = -10; // first among transparents (particles over the sea draw after it)
     this.mesh.matrixAutoUpdate = false;
     this.mesh.userData.noOriginShift = true; // follows the camera every frame
+    // O01: the far seas while a lake is active — same program (identical source), shared uniform objects except
+    // its own near-field switch (off), body flags and dips (none)
+    const u = this.material.uniforms;
+    this.farMaterial = new THREE.ShaderMaterial({
+      name: 'env.ocean',
+      uniforms: {
+        ...u,
+        uShore: { value: new THREE.Vector4(-3800, 350, 0.03, 0) },
+        uBody: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uDip: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+        uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+      },
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      transparent: true,
+      depthWrite: true,
+      fog: false,
+    });
+    this.farMesh = new THREE.Mesh(this.geometry, this.farMaterial);
+    this.farMesh.name = 'env.ocean.far';
+    this.farMesh.frustumCulled = false;
+    this.farMesh.renderOrder = -11;
+    this.farMesh.matrixAutoUpdate = false;
+    this.farMesh.userData.noOriginShift = true;
+    this.farMesh.visible = false;
+  }
+
+  // ─────────────────────────────── O01 · active body, waves on the CPU, dips, hot spots ───────────────────────────────
+
+  /**
+   * Show another body ('sea' at 0 m, 'lake.<key>' at its level). The grid keeps the current body until the new
+   * near-field depth + membership is baked (time-budgeted), then switches level and fades in (0.5 s): no hitch,
+   * never water over a valley below a mountain lake.
+   */
+  setBody(b: OceanBody): void {
+    const cur = this.pending ?? this.body;
+    if (b.id === cur.id && Math.abs(b.level - cur.level) < 0.01) return;
+    if (b.id === this.body.id && Math.abs(b.level - this.body.level) < 0.01) {
+      // back to the shown body before its replacement finished: drop the pending bake
+      this.pending = null;
+      this.baking?.dispose();
+      this.baking = null;
+      return;
+    }
+    this.pending = { ...b };
+    this.baking?.dispose();
+    this.baking = null; // the next update starts a bake for the pending body
+  }
+
+  get activeBody(): Readonly<OceanBody> {
+    return this.body;
+  }
+
+  /** Gerstner displacement at a LOCAL point (m): the vertex shader's sum (true surface, shore attenuation, dips). */
+  waveHeightAt(x: number, z: number): number {
+    const u = this.material.uniforms;
+    const A = u.uWaveA.value as THREE.Vector4[];
+    const B = u.uWaveB.value as THREE.Vector4[];
+    const n = this.vertWaves;
+    // the grid point that lands on (x, z): undo the horizontal Gerstner displacement (2 fixed-point steps)
+    let px = x;
+    let pz = z;
+    for (let it = 0; it < 2; it++) {
+      let dx = 0;
+      let dz = 0;
+      for (let i = 0; i < n; i++) {
+        const a = A[i];
+        const c = Math.cos(a.z * (a.x * px + a.y * pz) + B[i].z) * B[i].x * a.w;
+        dx += a.x * c;
+        dz += a.y * c;
+      }
+      px = x - dx;
+      pz = z - dz;
+    }
+    let y = 0;
+    for (let i = 0; i < n; i++) {
+      const a = A[i];
+      y += a.w * Math.sin(a.z * (a.x * px + a.y * pz) + B[i].z);
+    }
+    const dip = this.dipAt(x, z);
+    let depth = this.seabed.depthAt(x, z);
+    if (depth !== depth) depth = 8;
+    const att = Math.min(1, Math.max(0.18, (depth - dip) / 4));
+    return y * att - dip;
+  }
+
+  /** Total E04 drawdown at a LOCAL point (m ≥ 0). */
+  dipAt(x: number, z: number): number {
+    const D = this.material.uniforms.uDip.value as THREE.Vector4[];
+    let s = 0;
+    for (let i = 0; i < 2; i++) {
+      const q = D[i];
+      if (q.w <= 0) continue;
+      const ex = x - q.x;
+      const ez = z - q.y;
+      const w = Math.min(1, Math.max(0, 1 - (ex * ex + ez * ez) / (q.z * q.z)));
+      s += q.w * w * w;
+    }
+    return s;
+  }
+
+  /** E04: set a drawdown disc (LOCAL). Returns the slot used. */
+  setDip(x: number, z: number, radius: number, depth: number, slot?: number): number {
+    const D = this.material.uniforms.uDip.value as THREE.Vector4[];
+    let k = slot ?? -1;
+    if (k < 0 || k > 1) {
+      // nearest existing dip (same event moving) or a free slot, else the shallower one
+      k = 0;
+      let best = Infinity;
+      for (let i = 0; i < 2; i++) {
+        const q = D[i];
+        const d = q.w <= 0 ? 1e12 : (q.x - x) ** 2 + (q.y - z) ** 2;
+        const score = q.w <= 0 ? 1e11 : d;
+        if (score < best) {
+          best = score;
+          k = i;
+        }
+      }
+      if (best > radius * radius * 4 && D[0].w > 0 && D[1].w > 0) k = D[0].w < D[1].w ? 0 : 1;
+    }
+    if (radius <= 0 || depth <= 0) D[k].set(0, 0, 1, 0);
+    else D[k].set(x, z, radius, Math.min(depth, 60));
+    return k;
+  }
+
+  /** E07: glowing, steaming disc (LOCAL) for `seconds`. */
+  addHot(x: number, z: number, r: number, seconds: number): void {
+    const H = this.material.uniforms.uHot.value as THREE.Vector4[];
+    let k = H.findIndex((q, i) => q.w <= 0 && this.hotLife[i] <= 0);
+    if (k < 0) k = this.nextHot = (this.nextHot + 1) % 4;
+    H[k].set(x, z, Math.max(2, r), 0.01);
+    this.hotLife[k] = Math.max(1, seconds);
+    this.hotMax[k] = this.hotLife[k];
+  }
+
+  /** Live hot spots (LOCAL x, z, radius) for the steam emitter. */
+  hotSpots(out: THREE.Vector4[]): number {
+    const H = this.material.uniforms.uHot.value as THREE.Vector4[];
+    let n = 0;
+    for (const q of H) if (q.w > 0.05 && n < out.length) out[n++].copy(q);
+    return n;
+  }
+
+  private stepHot(dt: number): void {
+    const H = this.material.uniforms.uHot.value as THREE.Vector4[];
+    for (let i = 0; i < 4; i++) {
+      if (this.hotLife[i] <= 0) {
+        H[i].w = 0;
+        continue;
+      }
+      this.hotLife[i] -= dt;
+      const age = this.hotMax[i] - this.hotLife[i];
+      H[i].w = Math.min(1, age / 1.5, Math.max(0, this.hotLife[i]) / 3);
+    }
   }
 
   /** The detail texture doubles as the sky's cloud noise. */
@@ -565,6 +806,7 @@ export class Ocean {
     this.geometry.dispose();
     this.geometry = geo;
     this.mesh.geometry = geo;
+    this.farMesh.geometry = geo;
     this.initWaves();
   }
 
@@ -658,6 +900,15 @@ export class Ocean {
     this.baking?.shift(dx, dz);
     this.mask.shift(dx, dz);
     this.maskBaking?.shift(dx, dz);
+    const u = this.material.uniforms;
+    for (const q of u.uDip.value as THREE.Vector4[]) {
+      q.x -= dx;
+      q.y -= dz;
+    }
+    for (const q of u.uHot.value as THREE.Vector4[]) {
+      q.x -= dx;
+      q.y -= dz;
+    }
   }
 
   /**
@@ -667,14 +918,18 @@ export class Ocean {
   update(camera: THREE.PerspectiveCamera, time: number, origin: THREE.Vector3, windSpeed: number, hazeScale: number): void {
     const cfg = CONFIG.env.ocean;
     const u = this.material.uniforms;
-    const camH = Math.max(0, camera.position.y - CONFIG.world.waterLevel);
+    const dt = this.lastTime < 0 ? 0 : Math.min(0.25, Math.max(0, time - this.lastTime));
+    this.lastTime = time;
+    // O01: the body being baked decides the extent; the grid stays on the shown body until the bake is done
+    const target = this.pending ?? this.body;
+    const camH = Math.max(0, camera.position.y - target.level);
 
     // Camera-following seabed field: re-bake around the camera when it drifts away (or climbs → bigger extent).
     if (this.sampler) {
       const want = Math.min(cfg.seabedExtentMax, Math.max(cfg.seabedExtent, camH * 6));
       const cur = this.baking ?? this.seabed;
       const drift = Math.hypot(camera.position.x - cur.cx, camera.position.z - cur.cz);
-      const needs = cur.extent === 0 || drift > cur.extent * 0.22 || want > cur.extent * 1.35 || want < cur.extent * 0.6;
+      const needs = this.pending !== null || cur.extent === 0 || drift > cur.extent * 0.22 || want > cur.extent * 1.35 || want < cur.extent * 0.6;
       if (needs && !this.baking) {
         const res = cfg.seabedRes;
         const texel = want / res;
@@ -683,11 +938,13 @@ export class Ocean {
         this.baking = new SeabedField(res, res);
         const coast = CONFIG.world.coast;
         const wx = coast.westX - origin.x, sz = coast.southZ - origin.z, slope = cfg.shoreSlope;
-        const analytic = (x: number, z: number) => {
-          const w = wx - x, s = z - sz;
-          return (w > 0 && s > 0 ? Math.hypot(w, s) : Math.max(w, s)) * slope;
-        };
-        this.baking.begin(this.sampler, analytic, cx, cz, want);
+        const analytic = target.far
+          ? (x: number, z: number) => {
+              const w = wx - x, s = z - sz;
+              return (w > 0 && s > 0 ? Math.hypot(w, s) : Math.max(w, s)) * slope;
+            }
+          : null;
+        this.baking.begin(this.sampler, analytic, cx, cz, want, target.level, target.filter, target.id);
       }
       if (this.baking && this.baking.step(cfg.seabedBudgetMs)) {
         const done = this.baking;
@@ -696,8 +953,20 @@ export class Ocean {
         this.seabed = done;
         u.uSeabed.value = done.texture;
         u.uSeabedBounds.value = done.bounds;
+        // O01: a new body is shown from now on (its level + mask arrived together)
+        const p = this.pending;
+        if (p && p.id === done.bodyId) {
+          this.pending = null;
+          if (Math.abs(p.level - this.level) > 0.5) this.fade = 0; // a new level fades in (0.5 s)
+          this.body = p;
+          this.level = p.level;
+          this.bodyId = p.id;
+          this.onBodyApplied?.(p.id);
+        }
       }
     }
+    this.fade = Math.min(1, this.fade + dt / 0.5);
+    this.stepHot(dt);
     // Far land mask (coarse, big): re-bake when the camera drifts or the view range changes a lot.
     if (this.maskSampler) {
       const want = THREE.MathUtils.clamp(camera.far * 2.1, 6000, 30000);
@@ -723,14 +992,27 @@ export class Ocean {
     u.uMaskValid.value = this.mask.valid ? 1 : 0;
     const coast = CONFIG.world.coast;
     u.uShore.value.set(coast.westX - origin.x, coast.southZ - origin.z, cfg.shoreSlope, this.seabed.valid ? 1 : 0);
+    u.uBody.value.set(this.body.far ? 1 : 0, this.fade, 0, 0);
 
     // Follow the camera, snapped to the inner grid spacing (less vertex swimming).
     const snap = this.gridS0 * 2;
-    this.mesh.position.set(Math.round(camera.position.x / snap) * snap, CONFIG.world.waterLevel, Math.round(camera.position.z / snap) * snap);
+    const gx = Math.round(camera.position.x / snap) * snap;
+    const gz = Math.round(camera.position.z / snap) * snap;
+    this.mesh.position.set(gx, this.level, gz);
     this.mesh.updateMatrix();
+    // O01: while a lake is shown, the level-0 seas keep drawing from their far mask (a second call, same program)
+    const farOn = !this.body.far && this.mask.valid;
+    this.farMesh.visible = farOn;
+    if (farOn) {
+      const fu = this.farMaterial.uniforms;
+      fu.uShore.value.set(coast.westX - origin.x, coast.southZ - origin.z, cfg.shoreSlope, 0);
+      fu.uBody.value.set(1, 1, 0, 0);
+      this.farMesh.position.set(gx, CONFIG.world.waterLevel, gz);
+      this.farMesh.updateMatrix();
+    }
 
     // Wave phases in double precision on the CPU, including the floating origin (waves never jump).
-    this.scaleWaves(cfg.waveScale * this.biomeWaves * (0.72 + 0.05 * windSpeed));
+    this.scaleWaves(cfg.waveScale * this.biomeWaves * this.body.waves * (0.72 + 0.05 * windSpeed));
     const A = u.uWaveA.value as THREE.Vector4[];
     const B = u.uWaveB.value as THREE.Vector4[];
     const t = time * cfg.waveSpeed;
@@ -763,6 +1045,7 @@ export class Ocean {
   dispose(): void {
     this.geometry.dispose();
     this.material.dispose();
+    this.farMaterial.dispose();
     this.detailTex.dispose();
     this.seabed.dispose();
     this.baking?.dispose();

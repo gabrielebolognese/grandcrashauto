@@ -15,6 +15,7 @@ import { Stunts, type StuntFrame, type StuntHost } from './Stunts';
 import { Headlights } from './Headlights';
 import { EngineStall } from './Stall';
 import { Tyres } from './Tyres';
+import { WATER_HOOK } from '../features/water/hook'; // T3 hook (O01)
 
 /**
  * The player car (spec §6, §10, part 3 §6–§8b). Owner: src/vehicle.
@@ -1149,7 +1150,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
 
     // Out of the world / deep water → reset (not while the player flies a plane)
     if (!this.resetRequested && carMode) {
-      const deep = this.stepCount % 6 === 0 && t.y < CONFIG.world.waterLevel + 0.6 && this.safeDeepWater(t.x, t.z);
+      // T3 hook (O01): the water feature floats the car 4 s, sinks it 8 s (bubbles), then resets it itself
+      const deep = !WATER_HOOK.carFloat && this.stepCount % 6 === 0 && t.y < CONFIG.world.waterLevel + 0.6 && this.safeDeepWater(t.x, t.z);
       if (t.y < CONFIG.world.killY || deep) {
         this.resetRequested = true;
         this.ctx.game.requestReset();

@@ -97,6 +97,15 @@ declare module '../game/contracts' {
      * point turns into a charred skeleton in place (persistent until the world is restored). Returns how many changed.
      */
     charTrees?(center: THREE.Vector3, radius: number): number;
+    /**
+     * O01: water at a LOCAL point: still level (m, incl. E04 drawdown dips; NaN when dry), depth over the live ground,
+     * kind ('sea' | 'lake' | 'river' | 'none'), surface current flowX/flowZ (m/s, rivers 2–6 downstream), bodyId
+     * ('sea' | 'lake.<key>' | 'river' | ''). Fills `out` (default: a shared object, copy what you keep). ~1–6 µs.
+     * Wave displacement on top: `env.waveHeightAt?(x, z, level)`.
+     */
+    waterInfo?(x: number, z: number, out?: import('./gen/water').WaterInfo): import('./gen/water').WaterInfo;
+    /** O01 (env → terrain): the ocean grid now draws this lake ('lake.<key>') → its polygon mesh hides; null = none. */
+    setActiveWater?(bodyId: string | null): void;
     /** W03-b · scatter colliders near the player: live count, built / removed / broken / wobbles, current radius. */
     scatterInfo?(): { colliders: number; built: number; removed: number; broken: number; wobbles: number; radius: number; hits: number; brokenThings: number } | null;
   }

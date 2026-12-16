@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 177 · 2026-12-16
+Endpoint version: 178 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1454,6 +1454,37 @@ Filmable scene ("ghost projectile"): `become plane.jumbo agl 2500; wait 3; becom
 (2.6 km south of the city centre heading north: it comes down around the city; you stay in a jet beside it). Side by side:
 `become plane.airliner agl 1500; wait 3; become plane.viper; wait 8` (the airliner peels off your left wing).
 
+### O01 · Seas, lakes & rivers
+
+What it is: **water anywhere, at any height**. Seas (the Halcyon Sea next to the city, noise seas further out) sit at
+0 m; **lakes sit at any altitude** (4 m up to the high ranges: glacier lakes, tarns, ponds) and **rivers** (30–140 m
+wide) wind along valley floors at their own level, flowing toward the sea at 2–6 m/s. The ocean surface (Gerstner
+waves, glitter, turquoise shallows, foam) follows you: within 3 km of a sea it is the sea; near a lake (no sea within
+3 km) the same water **moves up to the lake's level** (masked to that lake, never over the valley below; distant seas
+keep drawing at 0 m). Lakes always wear the ocean palette (turquoise by day, ink at night, biome tints).
+
+Water behaves: hit it fast and flat and **the car skips like a stone (2 skips)**, then **floats nose-up for 4 s,
+sinks for 8 s trailing bubbles** and resets (no instant reset any more, any water at any height). Any body (car,
+debris, props, ragdolls) that hits water above 15 m/s throws a splash (size ∝ ∛mass); in shallow water (< 3 m) a
+white **spray wall** (150 km/h into a bay = ~15 m high); driving fast through shallow water throws a rooster tail;
+rivers grip 0.45 and drag. Jets skimming a river throw spray (the river is water now). No new keys.
+
+| Command | What it does / prints |
+|---|---|
+| `water [km]` | `water: Halcyon Sea (sea, level 0 m) 1.2 km S · Heron Tarn (lake, 1,412 m) 9 km N · river (64 m wide, 3.1 m) 2.4 km E` + what you are on (level, depth, river current) + which body the ocean grid shows |
+| `shore sea\|lake\|river [speed N]` | car on the nearest shore of that kind, facing the water, at N m/s (default 25). `lake` picks a high lake (≥ 300 m when one is within 40 km) and its best launch bank (downhill run to the water) |
+| `fly <type> agl 6 over river` | (existing `fly`) skims the nearest river once `over river` lands in the fly command; until then `shore river` + Become a jet |
+
+State: `gca.json().features.water` = `{ here: {kind, level, depth, body} | null, grid: {id, level, name}, car:
+'dry'|'float'|'sink'|'done', entries, lastEntry: {kind, speed, mass, depth} }`. Event `waterEntry {position,
+velocity, mass, depth, kind}` (LOCAL position on the surface) fires once per entry.
+
+Teleport: Tab → Teleport → **Seas & sites** lists the seas (W01), the 5 nearest lakes (on their best bank) and the
+nearest river bank.
+
+Filmable scene — "Lake launch": `day; weather clear; shore lake speed 45; wait 1; turbo on; wait 6` — the car runs
+down the bank, flies off, skips twice across the lake, bobs nose-up, then slides under in a column of bubbles.
+
 ### P01 · Fighter jets (Viper, Hammerhead, Wraith)
 
 Three original fighter jets, parked in three hardened shelters past the jumbo stand at the start airport (noses
@@ -2645,6 +2676,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v178 · 2026-12-16:** Water is everywhere now: mountain lakes at any altitude get the real ocean surface (waves, glitter, turquoise shallows) and rivers count as water. Hit water fast and the car skips like a stone, floats nose-up 4 s, then sinks in bubbles; try 'shore lake speed 45' or the 'water' command.
 
 - **v177 · 2026-12-16:** Teleporting far away no longer stutters when crashed planes or sky traffic are around: far wreck pieces settle where they lie (and wake up again when you come back within ~200 m), and new sky planes are brought in one per frame. Try it: shoot down an airliner, then teleport at 7000 -3000 and back.
 

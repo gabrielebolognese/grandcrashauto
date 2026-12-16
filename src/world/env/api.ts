@@ -1,0 +1,44 @@
+/**
+ * Optional IEnvironment members added by T3 (O01 seas, lakes & rivers) by module augmentation (contracts.ts stays
+ * add-only/untouched). Coordinates LOCAL (absolute = local + ctx.origin.offset).
+ */
+declare module '../../game/contracts' {
+  interface IEnvironment {
+    /**
+     * O01: wave displacement (m, ± around the still level) of the ACTIVE water body's Gerstner waves at a LOCAL point:
+     * the same sum as the ocean vertex shader (shore attenuation, E04 dips included). `level` = the still level of the
+     * water you are on (terrain.waterInfo / waterAt): a body that is not the active one (other lakes, rivers) is
+     * flat → 0. Surface = level + waveHeightAt(x, z, level). ~0.3 µs.
+     */
+    waveHeightAt?(x: number, z: number, level?: number): number;
+    /**
+     * O01 · E04 tsunami drawdown: lower the active body's surface in a smooth disc (LOCAL centre, radius m, depth m).
+     * ≤ 2 dips (the oldest is replaced); depth ≤ 0 or radius ≤ 0 clears that slot. Returns the slot (0/1).
+     * Uniforms only (no recompiles); `waterInfo.level` and `waveHeightAt` include the dips.
+     */
+    setWaterDip?(x: number, z: number, radius: number, depth: number, slot?: number): number;
+    /** O01: how far the dips lower the water at a LOCAL point (m, ≥ 0); `level` = the water's still level. */
+    waterDipAt?(x: number, z: number, level?: number): number;
+    /** O01 · E07 lava: a glowing, steaming disc on the water (LOCAL, radius m) for `seconds` (≤ 4, oldest replaced). */
+    addHotSpot?(x: number, z: number, r: number, seconds?: number): void;
+    /** O01: the water body the ocean grid shows ('sea' | 'lake.<key>') and its level. */
+    readonly activeWater?: { id: string; kind: 'sea' | 'lake'; level: number; name: string };
+    /** O01: a short local rain burst (dam-burst river column falling back as rain): strength 0..1 for `seconds`. */
+    rainBurst?(strength: number, seconds: number): void;
+  }
+}
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** O01: the ocean grid now shows this body (camera came within 3 km of it): 'sea' or 'lake.<key>'. */
+    waterBody: { id: string; kind: 'sea' | 'lake'; level: number; name: string };
+    /**
+     * O01: a dynamic body hit the water faster than 15 m/s (once per entry: the car, debris, props, ragdolls…;
+     * plane parts have Breakup's own splash). LOCAL position (on the surface), velocity at entry, mass (kg), water
+     * depth there (m), body kind. F09 turns big ones into huge impacts; F18 lights up where it happened.
+     */
+    waterEntry: { position: import('three').Vector3; velocity: import('three').Vector3; mass: number; depth: number; kind: 'sea' | 'lake' | 'river' };
+  }
+}
+
+export {};

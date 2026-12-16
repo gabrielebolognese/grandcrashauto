@@ -1,0 +1,316 @@
+import type RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { CONFIG } from '../../config';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import { newWaterInfo } from '../../terrain/gen/water';
+import { applyBuoyancy, bindBuoyancy, type BuoyancyOpts } from './buoyancy';
+import { WATER_HOOK } from './hook';
+import type { WaterCfg } from './config';
+import '../../terrain/api';
+import '../../world/env/api';
+
+/**
+ * O01 runtime: the car's water timeline (stone-skips → floats nose-up 4 s → sinks 8 s trailing bubbles → reset),
+ * `waterEntry` for every fast dynamic body that hits water (splash ∝ ∛mass, a spray wall in the shallows), the car's
+ * rooster tail through shallow water. Slice C adds the dam-burst river surge.
+ */
+
+type CarPhase = 'dry' | 'float' | 'sink' | 'done';
+
+const _t = { x: 0, y: 0, z: 0 };
+const _v = { x: 0, y: 0, z: 0 };
+const _lv = { x: 0, y: 0, z: 0 };
+const _w = { x: 0, y: 0, z: 0 };
+const _pos = new THREE.Vector3();
+const _vel = new THREE.Vector3();
+
+interface Spray {
+  handle: number;
+  left: number;
+  k: number;
+}
+
+export class WaterSystem implements FeatureSystem {
+  readonly name = 'water';
+  // ── car ──
+  phase: CarPhase = 'dry';
+  private phaseT = 0;
+  private skips = 0;
+  private dryT = 99;
+  private skipCool = 0;
+  private bubbleT = 0;
+  private entered = false;
+  private points: THREE.Vector3[] = [];
+  private weights: number[] = [];
+  private pointsFor = '';
+  // ── entries ──
+  entries = 0;
+  lastEntry: { kind: string; speed: number; mass: number; depth: number } | null = null;
+  private wet = new Map<number, number>();
+  private time = 0;
+  private scanFrame = 0;
+  private scanBudget = 0;
+  private pruneT = 0;
+  private sprays: Spray[] = [];
+  private wi = newWaterInfo();
+  private wiScan = newWaterInfo();
+  private unsubs: (() => void)[] = [];
+  private scanFn: (b: RAPIER.RigidBody) => void;
+  private bopts: BuoyancyOpts = { float: 1, weights: undefined, info: undefined, drag: 0.9, angDrag: 1.4 };
+  private doneT = 0;
+
+  constructor(private ctx: GameContext, private cfg: WaterCfg) {
+    bindBuoyancy(ctx);
+    this.scanFn = (b) => this.scanBody(b);
+  }
+
+  init(): void {
+    WATER_HOOK.carFloat = true;
+    this.unsubs.push(
+      this.ctx.events.on('carReset', () => this.resetCar()),
+    );
+  }
+
+  private resetCar(): void {
+    this.phase = 'dry';
+    this.phaseT = 0;
+    this.skips = 0;
+    this.entered = false;
+    this.dryT = 99;
+  }
+
+  // ─────────────────────────────── the car in water ───────────────────────────────
+
+  /** Hull buoys from the chassis box: 4 low corners + 2 high ends; the front carries more (floats nose-up). */
+  private carPoints(): boolean {
+    const v = this.ctx.vehicle;
+    const d = v.visual?.dims;
+    const key = d ? `${d.halfExtents.x},${d.halfExtents.y},${d.halfExtents.z},${d.colliderOffset.y}` : 'default';
+    if (key === this.pointsFor && this.points.length) return true;
+    this.pointsFor = key;
+    const hx = d ? d.halfExtents.x : 0.9;
+    const hy = d ? d.halfExtents.y : 0.6;
+    const hz = d ? d.halfExtents.z : 2.2;
+    const oy = d ? d.colliderOffset.y : 0.6;
+    const oz = d ? d.colliderOffset.z : 0;
+    const nose = this.cfg.noseUp;
+    this.points.length = 0;
+    this.weights.length = 0;
+    for (const sz of [1, -1]) {
+      for (const sx of [1, -1]) {
+        this.points.push(new THREE.Vector3(sx * hx * 0.8, oy - hy * 0.35, oz + sz * hz * 0.8));
+        this.weights.push(sz > 0 ? 1 + nose : 1 - nose);
+      }
+      this.points.push(new THREE.Vector3(0, oy + hy * 0.4, oz + sz * hz * 0.55));
+      this.weights.push(sz > 0 ? 0.8 + nose : 0.8 - nose);
+    }
+    return true;
+  }
+
+  fixedUpdate(dt: number): void {
+    const ctx = this.ctx;
+    const v = ctx.vehicle;
+    const body = v?.chassis;
+    if (this.phase === 'done') {
+      // the reset was requested; if no carReset arrives (mode switch, menu), start over after a moment
+      if ((this.doneT += dt) > 3) this.resetCar();
+      return;
+    }
+    if (!v?.active || !body || (ctx.game.mode ?? 'car') !== 'car') return;
+    const terrain = ctx.terrain;
+    if (!terrain?.waterInfo) return;
+    const t = body.translation(_t as RAPIER.Vector);
+    const I = terrain.waterInfo(t.x, t.z, this.wi);
+    const cfg = this.cfg;
+    const deep = I.kind !== 'none' && I.depth > CONFIG.world.deepWaterDepth;
+    const surf = deep ? I.level + (ctx.env.waveHeightAt?.(t.x, t.z, I.level) ?? 0) : NaN;
+    const inWater = deep && t.y < surf + cfg.wetAbove;
+    this.skipCool = Math.max(0, this.skipCool - dt);
+    if (inWater) this.dryT = 0;
+    else this.dryT += dt;
+    if (this.phase === 'dry' && this.dryT > 1.5) {
+      this.skips = 0;
+      this.entered = false;
+    }
+
+    if (this.phase === 'dry') {
+      if (!inWater || this.skipCool > 0) return;
+      const lv = body.linvel(_v as RAPIER.Vector);
+      const vh = Math.hypot(lv.x, lv.z);
+      // a stone skip: fast, shallow angle, skips left
+      if (vh > cfg.skipSpeed && -lv.y < vh * cfg.skipSlope && this.skips < cfg.skips) {
+        this.skips++;
+        this.skipCool = 0.35;
+        const keep = cfg.skipKeep;
+        _lv.x = lv.x * keep;
+        _lv.y = Math.max(cfg.skipUpMin, -lv.y * cfg.skipBounce + cfg.skipUpMin * 0.5);
+        _lv.z = lv.z * keep;
+        body.setLinvel(_lv, true);
+        const w = body.angvel(_w as RAPIER.Vector);
+        _w.x = w.x * 0.4;
+        _w.y = w.y * 0.6;
+        _w.z = w.z * 0.4;
+        body.setAngvel(_w, true);
+        _pos.set(t.x, I.level, t.z);
+        _vel.set(lv.x, lv.y, lv.z);
+        ctx.fx.splash?.({ position: _pos, velocity: _vel, size: 2.6 + vh * 0.05 });
+        this.spray(body.handle, vh / 50, 0.35);
+        ctx.cameraRig.shake(0.35, 0.35);
+        return;
+      }
+      this.phase = 'float';
+      this.phaseT = 0;
+      this.bubbleT = 0;
+      return;
+    }
+
+    // float → sink → reset
+    this.phaseT += dt;
+    const floatS = cfg.floatS;
+    const sinkS = cfg.sinkS;
+    if (!inWater && this.dryT > 1.0) {
+      // drove / was blown out of the water: back on land
+      this.phase = 'dry';
+      return;
+    }
+    let f: number;
+    if (this.phase === 'float') {
+      const k = Math.min(1, this.phaseT / floatS);
+      f = cfg.floatStart + (cfg.floatEnd - cfg.floatStart) * k;
+      if (this.phaseT >= floatS) {
+        this.phase = 'sink';
+        this.phaseT = 0;
+      }
+    } else {
+      const k = Math.min(1, this.phaseT / sinkS);
+      f = cfg.floatEnd + (cfg.sinkEnd - cfg.floatEnd) * Math.min(1, k * 2.5);
+      if (this.phaseT >= sinkS) {
+        this.phase = 'done';
+        this.doneT = 0;
+        ctx.game.requestReset();
+        return;
+      }
+    }
+    this.carPoints();
+    const m = body.mass();
+    const o = this.bopts;
+    o.float = f;
+    o.weights = this.weights;
+    o.info = I;
+    applyBuoyancy(body, this.points, m / 1000, dt, o);
+    // bubbles: a few while it floats (air escaping), a stream while it sinks
+    this.bubbleT -= dt;
+    if (this.bubbleT <= 0) {
+      this.bubbleT = this.phase === 'sink' ? 0.12 : 0.45;
+      _pos.set(t.x + (Math.random() - 0.5) * 1.6, I.level, t.z + (Math.random() - 0.5) * 2.4);
+      ctx.fx.bubbles?.(_pos, this.phase === 'sink' ? 1.4 : 0.7);
+    }
+  }
+
+  // ─────────────────────────────── entries (every fast dynamic body) ───────────────────────────────
+
+  update(dt: number): void {
+    this.time += dt;
+    // continuous sprays (entry walls, the car's rooster tail)
+    for (let i = this.sprays.length - 1; i >= 0; i--) {
+      const s = this.sprays[i];
+      s.left -= dt;
+      const b = s.left > 0 ? this.ctx.physics.world.getRigidBody(s.handle) : null;
+      if (!b) {
+        this.sprays.splice(i, 1);
+        continue;
+      }
+      const t = b.translation(_t as RAPIER.Vector);
+      const lv = b.linvel(_v as RAPIER.Vector);
+      _pos.set(t.x, this.waterY(t.x, t.z, t.y), t.z);
+      _vel.set(lv.x, lv.y, lv.z);
+      this.ctx.fx.spraySheet?.(_pos, _vel, s.k);
+    }
+    this.carShallowSpray();
+    if (++this.scanFrame % this.cfg.scanEvery !== 0) return;
+    this.scanBudget = this.cfg.scanMax;
+    this.ctx.physics.world.forEachActiveRigidBody(this.scanFn);
+    this.pruneT -= dt;
+    if (this.pruneT <= 0) {
+      this.pruneT = 2;
+      for (const [h, at] of this.wet) if (this.time - at > 5) this.wet.delete(h);
+    }
+  }
+
+  private waterY(x: number, z: number, fallback: number): number {
+    const w = this.ctx.terrain?.waterAt(x, z);
+    return w ?? fallback;
+  }
+
+  private spray(handle: number, k: number, seconds: number): void {
+    if (k <= 0.02) return;
+    const old = this.sprays.find((s) => s.handle === handle);
+    if (old) {
+      old.left = Math.max(old.left, seconds);
+      old.k = Math.max(old.k, k);
+      return;
+    }
+    if (this.sprays.length >= 8) return;
+    this.sprays.push({ handle, left: seconds, k: Math.min(2.5, k) });
+  }
+
+  /** Driving fast through shallow water (wheels wet, < deep): a rooster tail of spray behind the car. */
+  private carShallowSpray(): void {
+    const v = this.ctx.vehicle;
+    const body = v?.chassis;
+    if (!v?.active || !body || this.phase !== 'dry') return;
+    const s = v.state;
+    if (s.speedKmh < 40) return;
+    const I = this.ctx.terrain?.waterInfo?.(s.position.x, s.position.z, this.wiScan);
+    if (!I || I.kind === 'none' || I.depth < 0.12 || s.position.y > I.level + 1.6) return;
+    _pos.set(s.position.x, I.level, s.position.z);
+    this.ctx.fx.spraySheet?.(_pos, s.velocity, Math.min(2, (s.speedKmh / 3.6 / 50) * (0.6 + Math.min(1.5, I.depth))));
+  }
+
+  private scanBody(b: RAPIER.RigidBody): void {
+    if (this.scanBudget <= 0 || !b.isDynamic()) return;
+    const lv = b.linvel(_v as RAPIER.Vector);
+    const sp2 = lv.x * lv.x + lv.y * lv.y + lv.z * lv.z;
+    const min = this.cfg.entrySpeed;
+    if (sp2 < min * min) return;
+    if (b.numColliders() > 0) {
+      const tag = this.ctx.physics.tagOf(b.collider(0).handle);
+      if (tag && (tag.kind === 'plane' || tag.kind === 'wreck')) return; // Breakup splashes plane parts itself
+    }
+    this.scanBudget--;
+    const t = b.translation(_t as RAPIER.Vector);
+    const I = this.ctx.terrain?.waterInfo?.(t.x, t.z, this.wiScan);
+    if (!I || I.kind === 'none' || I.depth < 0.15) return;
+    const surf = I.level + (this.ctx.env.waveHeightAt?.(t.x, t.z, I.level) ?? 0);
+    if (t.y > surf + 1.2 || t.y < surf - 4) return;
+    const h = b.handle;
+    const last = this.wet.get(h);
+    this.wet.set(h, this.time);
+    if (last !== undefined && this.time - last < 1.2) return; // still the same entry
+    this.entry(b, t.x, t.z, I.level, lv, I.depth, I.kind as 'sea' | 'lake' | 'river');
+  }
+
+  private entry(b: RAPIER.RigidBody, x: number, z: number, level: number, lv: { x: number; y: number; z: number }, depth: number, kind: 'sea' | 'lake' | 'river'): void {
+    const ctx = this.ctx;
+    const mass = b.mass();
+    const speed = Math.hypot(lv.x, lv.y, lv.z);
+    this.entries++;
+    this.lastEntry = { kind, speed: Math.round(speed), mass: Math.round(mass), depth: Math.round(depth * 10) / 10 };
+    const position = new THREE.Vector3(x, level, z);
+    const velocity = new THREE.Vector3(lv.x, lv.y, lv.z);
+    ctx.events.emit('waterEntry', { position, velocity, mass, depth, kind });
+    const size = Math.min(14, Math.max(0.6, Math.cbrt(Math.max(1, mass)) * 0.35));
+    ctx.fx.splash?.({ position: _pos.copy(position), velocity: _vel.copy(velocity), size });
+    if (depth < this.cfg.sprayDepth) this.spray(b.handle, speed / 50, 0.45);
+  }
+
+  dispose(): void {
+    WATER_HOOK.carFloat = false;
+    bindBuoyancy(null);
+    for (const u of this.unsubs) u();
+    this.unsubs.length = 0;
+    this.sprays.length = 0;
+    this.wet.clear();
+  }
+}

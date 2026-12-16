@@ -56,6 +56,8 @@ export class Features {
   private beamMat: THREE.ShaderMaterial;
   private colliders: import('@dimforge/rapier3d-compat').Collider[] = [];
   private lakes = new Map<number, THREE.Mesh>();
+  /** O01: the lake the ocean grid draws (its polygon mesh hides) */
+  private hiddenLake: number | null = null;
   private meshes: THREE.Mesh[] = [];
   /** absolute anchors of feature meshes (for distance culling) */
   private anchors: { mesh: THREE.Object3D; ax: number; az: number; range: number }[] = [];
@@ -344,6 +346,11 @@ export class Features {
     }
   }
 
+  /** O01: hide this lake's polygon (the ocean grid shows it with waves, glitter and depth colours). */
+  setHiddenLake(key: number | null): void {
+    this.hiddenLake = key;
+  }
+
   /** W03: forget every lake surface (a forced biome regenerates the land; uploaded tiles report lakes again). */
   clearLakes(): void {
     for (let i = this.anchors.length - 1; i >= 0; i--) {
@@ -367,8 +374,8 @@ export class Features {
     for (let i = this.anchors.length - 1; i >= 0; i--) {
       const a = this.anchors[i];
       const d = Math.hypot(a.ax - camX, a.az - camZ);
-      a.mesh.visible = d < a.range;
       const lake = a.mesh.userData.lake as Lake | undefined;
+      a.mesh.visible = d < a.range && !(lake && lake.key === this.hiddenLake);
       if (lake && d > 12000) {
         this.group.remove(a.mesh);
         (a.mesh as THREE.Mesh).geometry.dispose();

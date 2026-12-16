@@ -147,6 +147,11 @@ export const CONFIG = {
       seabedExtent: 1536, // m covered near the ground (grows with altitude, up to seabedExtentMax)
       seabedExtentMax: 9000,
       seabedBudgetMs: 1.5, // per-frame time budget for baking depth from world.groundHeightAt
+      // O01 · seas, lakes & rivers
+      activeRadius: 3000, // m: the ocean grid moves to the body under / nearest the camera within this (seas first)
+      lakeWaves: 0.45, // wave amplitude on an active lake (× the sea's)
+      biolum: 0, // F18 bioluminescence: 0 = off, 1 = auto, 2 = always (reserved, F18 reads it)
+      biolumColor: 0x4fe0ff,
     },
     clouds: {
       count: 49, // clouds in the field (Medium draws up to 70 % of them; Low has none)
@@ -1635,7 +1640,7 @@ export const CONFIG = {
       particles: { count: [600, 1500, 3000], box: 90 },
     },
     ring: { segments: 160, rings: 9, outer: 16000, rebuildDistance: 700 },
-    lake: { cell: 3200, chance: 0.55 },
+    lake: { cell: 3200, chance: 0.55, maxLevel: 2500 as number }, // O01: lakes at any height 4 … maxLevel m
     islet: { cell: 900, chance: 0.32 },
     // Coast features (ABSOLUTE x on the south coast; seeded jitter is added).
     lighthouseX: 3500,

@@ -426,7 +426,16 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     }
   }
 
-  private waterY(): number {
+  private waterY(p?: THREE.Vector3): number {
+    // T3 hook (O01): water at any height (mountain lakes, rivers) — the level under the effect
+    if (p) {
+      try {
+        const w = this.ctx.terrain?.waterAt?.(p.x, p.z);
+        if (w !== null && w !== undefined) return w;
+      } catch {
+        /* terrain not ready */
+      }
+    }
     return CONFIG.world.waterLevel ?? 0;
   }
 
@@ -665,7 +674,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
         }
       }
     }
-    if (surface === 'water') surfaceY = Math.max(surfaceY, this.waterY());
+    if (surface === 'water') surfaceY = Math.max(surfaceY, this.waterY(p)); // T3 hook (O01): lakes at any height
     // no surface effects when the blast is far above it (~100 m for planes)
     if (surface && p.y - surfaceY > Math.max(CONFIG.fx.explosion.groundMaxHeight * radius, kind === 'car' ? 0 : 100)) surface = null;
     const opts: ExplosionOpts = { x: p.x, y: p.y, z: p.z, vx: vel.x, vy: vel.y, vz: vel.z, radius, kind, surface, surfaceY, light };
@@ -757,7 +766,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     if (!e) return;
     const p = o.position;
     const vel = o.velocity ?? ZERO;
-    const y = o.onWater ? this.waterY() : this.ground(p.x, p.z);
+    const y = o.onWater ? this.waterY(p) : this.ground(p.x, p.z); // T3 hook (O01)
     e.kind = EmKind.FuelFire;
     e.x = p.x;
     e.y = y + 0.02;
@@ -803,7 +812,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   // ─────────────────────────────── part-2 one-shots ───────────────────────────────
   splash(o: { position: THREE.Vector3; velocity: THREE.Vector3; size: number }): void {
     if (!this.ok) return;
-    W.splash(this, o.position, o.velocity ?? ZERO, o.size, this.waterY());
+    W.splash(this, o.position, o.velocity ?? ZERO, o.size, this.waterY(o.position));
   }
 
   spraySheet(position: THREE.Vector3, velocity: THREE.Vector3, intensity: number): void {
@@ -818,7 +827,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
 
   bubbles(position: THREE.Vector3, size: number): void {
     if (!this.ok) return;
-    W.bubbles(this, position, size, this.waterY());
+    W.bubbles(this, position, size, this.waterY(position));
   }
 
   gouge(a: THREE.Vector3, b: THREE.Vector3, width: number): void {
@@ -1031,7 +1040,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
         if (strength >= cfg.impactThreshold * 0.5) this.dust(pos, strength, material === 'sand' ? CONFIG.fx.dust.sand : CONFIG.fx.dust.grass);
         break;
       case 'water':
-        if (strength >= cfg.impactThreshold * 0.5) W.splash(this, pos, inherit, 0.6 + strength, this.waterY());
+        if (strength >= cfg.impactThreshold * 0.5) W.splash(this, pos, inherit, 0.6 + strength, this.waterY(pos)); // T3 hook (O01)
         break;
       default:
         break;
