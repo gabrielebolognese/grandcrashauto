@@ -276,7 +276,7 @@ export default async function (page, h) {
   // ── summary ──
   const mats = await page.evaluate(() => {
     const c = window.__game.ctx.perf.counters();
-    return { families: c.matFamilies ?? null, variants: c.matVariants ?? null, doublePass: c.matDoublePass ?? null, programs: c.programs };
+    return { families: c.matFamilies ?? null, variants: c.matVariants ?? null, doublePass: c.matDoublePass ?? null, shadow: c.matShadow ?? null, alphaMixed: c.matAlphaMixed ?? null, shadowSubs: c.shadowSubs ?? null, programs: c.programs };
   }).catch(() => null);
   const all = done.map((a) => a.res);
   const sum = (k) => all.reduce((s, r) => s + r[k], 0);
@@ -302,6 +302,7 @@ export default async function (page, h) {
   say(`hitch ms by culprit: ${Object.entries(owners).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ') || '-'}`);
   if (alloc) say(`allocation city drive: ${alloc.kbPerS} kB/s (budget < 50)`);
   if (mats) say(`material variants (Z02-b): ${mats.families} materials drawn as several kinds / passes · ${mats.variants} variants · ${mats.doublePass} transparent DoubleSide (three's double pass) · programs ${mats.programs}`);
+  if (mats && mats.shadowSubs != null) say(`shadow pass (Z02-c): ${mats.shadowSubs} depth substitutes (mesh kind × alphaTest > 0) · ${mats.shadow} custom / clone depth materials with kind variants · ${mats.alphaMixed} with casters mixing alphaTest > 0`);
   say(`verdict: ${verdict}${fails.length ? ` · over target: ${fails.join(', ')}` : ''}${shiftOk ? '' : ' · origin shift over 8 ms'} · ${Math.round((Date.now() - t0) / 1000)} s`);
 
   const result = {
@@ -342,6 +343,7 @@ export default async function (page, h) {
       originShiftMs: worstShift?.total ?? null,
       originShiftCoreMs: worstShift ? Math.round((worstShift.total - worstShift.listeners) * 100) / 100 : null,
       matVariants: mats?.variants ?? null,
+      shadowSubs: mats?.shadowSubs ?? null,
       allocKBs: alloc?.kbPerS ?? null,
       fails: fails.length,
       verdict,

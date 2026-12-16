@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 255 · 2026-12-16
+Endpoint version: 256 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3584,9 +3584,16 @@ arrival, wait until `gca.json().features.teleport.busy` is false (or `wait 3`) b
 camera). Under the hood: materials shared by instanced and plain meshes (and transparent double-sided ones) no longer
 re-select their shader every frame, and the floating-origin shift's core part is a flat loop (budget 8 ms).
 
+**Z02-c (steadier shadows):** the sun's shadow pass no longer re-selects its depth shader for every batched object
+(terrain farm buildings, traffic cars, wonders, titan trees, Lake City): one fixed depth shader per kind of mesh, so
+less garbage collection while driving through busy places. Nothing to do when filming. For the curious:
+`perf json` counters `shadowSubs` (depth shaders in use), `matShadow` / `matAlphaMixed` (should stay 0 or tiny).
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v256 · 2026-12-16:** The sun's shadow pass no longer re-selects its depth shader for every batched object (farm buildings, traffic, wonders, titan trees, Lake City): less garbage collection and steadier frames in busy places. Check with perf json: shadowSubs counter.
 
 - **v255 · 2026-12-16:** Light a fireworks factory and its whole stock goes up over ~30 s: peonies, willows, crackles and rings 100–250 m up colouring the valley, ending in a magazine finale and a white flash. Try at night: Tab → Chaos → Night sky show (or: night; chain go fireworks air; chain ignite fireworks; watch chain).
 

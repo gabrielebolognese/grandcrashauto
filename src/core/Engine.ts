@@ -104,8 +104,12 @@ export class Engine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.info.autoReset = false;
-    installShadowDepthVariants(this.renderer); // Z02: no per-frame program switching of three's shared shadow depth material
-    installMaterialVariants(this.renderer); // Z02-b: nor of materials shared by mesh kinds / drawn twice (transparent DoubleSide)
+    // Z02-b: no per-frame program switching of materials shared by mesh kinds / drawn twice (transparent DoubleSide),
+    // nor (Z02-c) of custom / per-caster shadow depth materials …
+    installMaterialVariants(this.renderer);
+    // … nor of three's shared shadow depth material (Z02 / Z02-c). Installed second = the OUTER wrapper: it replaces that
+    // material before materialVariants sees the draw (its substitutes are marked stable there).
+    installShadowDepthVariants(this.renderer);
 
     this.camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
     this.scene.add(this.camera);

@@ -4,6 +4,7 @@ import type { Engine } from './Engine';
 import type { EventBus, EventTimer } from './EventBus';
 import type { GameEvents } from './events';
 import { materialVariantStats, materialVariantsOf } from './materialVariants';
+import { shadowDepthStats } from './shadowDepth';
 import type { Physics } from './Physics';
 
 /**
@@ -133,6 +134,11 @@ export interface PerfCounters {
   matVariants: number;
   /** … of which transparent DoubleSide materials (three's double pass). */
   matDoublePass: number;
+  /** Z02-c: … of which shadow-pass depth materials (custom / per-caster clones) and those whose casters mix alphaTest > 0. */
+  matShadow: number;
+  matAlphaMixed: number;
+  /** Z02-c: shadow-pass substitutes of three's shared depth material (one per mesh kind × alphaTest > 0 seen). */
+  shadowSubs: number;
 }
 
 export interface PerfRecent {
@@ -1000,6 +1006,9 @@ export class Perf implements EventTimer {
       matFamilies: materialVariantStats.families,
       matVariants: materialVariantStats.variants,
       matDoublePass: materialVariantStats.doublePass,
+      matShadow: materialVariantStats.shadowFamilies,
+      matAlphaMixed: materialVariantStats.alphaMixed,
+      shadowSubs: shadowDepthStats.substitutes,
     };
   }
 

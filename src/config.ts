@@ -1992,6 +1992,7 @@ export const CONFIG = {
     taskBudgetFadeMs: 6, // … while the reset / teleport fade covers the screen
     prewarmCapMs: 1500, // prewarm(): never wait longer for compileAsync
     materialVariants: true, // Z02-b: main-pass variants per mesh kind / three double pass (core/materialVariants.ts)
+    shadowDepth: true, // Z02-c: shadow pass draws three's shared depth material as our own per kind + alphaTest (core/shadowDepth.ts)
   },
 };
 
