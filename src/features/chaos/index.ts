@@ -104,7 +104,8 @@ registerCodex({
   feature: 'chaos',
   controls: {
     pc: 'Tab → Chaos → Chaos level: Calm / Lively / Wild / Mayhem / Apocalypse (saved). Trigger now: one button per event (falling plane, gas main, tanker crash, meteor, quake…), placed near you and in view. Everything at once, Stop the chaos, News ticker.',
-    pad: 'GOD → Chaos → Chaos level with the left stick; FIRE on an event in "Trigger now" starts it.',
+    // T2 hook (G01): in the god menu A selects (FIRE = RB switches tabs there)
+    pad: 'GOD → Chaos → Chaos level: left stick to a level, A sets it; A on an event in "Trigger now" starts it.',
     phone: '☰ GOD → Chaos → level + the event grid (tap = trigger now). No HUD button: the ticker at the bottom names every event.',
   },
   tryIt: 'sunset; teleport downtown; wait 2; director on; chaos mayhem; chaos event gasmain ahead 200',

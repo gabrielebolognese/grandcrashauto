@@ -5,11 +5,13 @@
  * SURPRISE ME (first card everywhere) rolls a seeded place + machine + spawn burst, printed as a gca script.
  * See docs/part4/G01.md, GodMenu.ts (controller), GodView.ts (DOM), tabs/* (card sources), surprise.ts.
  */
+import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
 import './config';
 import { GodMenu, type GodApi } from './GodMenu';
 import { isTab, TABS } from './model';
+import { chaosRate, setChaosRate } from './tabs/chaos';
 
 const NAME = 'god';
 
@@ -27,7 +29,16 @@ declare module '../../core/events' {
 }
 
 let sys: GodMenu | null = null;
-registerFeature({ name: NAME, ids: ['G01'], slot: 'postCamera', create: (ctx) => (sys = new GodMenu(ctx)) });
+let gctx: GameContext | null = null;
+registerFeature({
+  name: NAME,
+  ids: ['G01'],
+  slot: 'postCamera',
+  create: (ctx) => {
+    gctx = ctx;
+    return (sys = new GodMenu(ctx));
+  },
+});
 
 registerCodex({
   id: 'G01',
@@ -52,6 +63,13 @@ registerGodItem({
 registerGodItem({
   id: 'god.stayOpen', tab: 'world', section: 'God menu', label: 'Stay open after an action (builders)', icon: '📌', feature: NAME, kind: 'toggle',
   get: () => !!sys?.settings.stayOpen, set: (v) => sys?.setSetting('stayOpen', !!v), command: 'god stay on',
+});
+
+// ── Chaos tab: how often the F06 director fires (its `rateScale`, 0–3; also scales F05's ambient strikes). Session
+// only, like `chaos rate N`. TODO(G09): the Physics page and its presets write the same value (Blockbuster 1.5).
+registerGodItem({
+  id: 'god.chaosRate', tab: 'chaos', section: 'Chaos director', label: 'How often (× event rate)', icon: '⏩', feature: NAME, kind: 'slider',
+  min: 0, max: 3, step: 0.1, get: () => chaosRate(gctx), set: (v) => setChaosRate(gctx, Number(v)), command: 'chaos rate 2',
 });
 
 // ─────────────────────────────── video maker ───────────────────────────────

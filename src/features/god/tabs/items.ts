@@ -1,5 +1,6 @@
 import { registry, type GodItem } from '../../../game/registry';
-import { accentOf, hayOf, type BuildEnv, type Card, type TabId } from '../model';
+import { accentOf, hayOf, SECTION_RANK, type BuildEnv, type Card, type TabId } from '../model';
+import { decorateChaosCard } from './chaos';
 
 /**
  * G01 · Weapons / World / Time & Weather / Chaos: the GodItems other lanes register (`registerGodItem`): buttons,
@@ -18,7 +19,7 @@ export function itemCards(env: BuildEnv, tab: TabId): Card[] {
       tab,
       id: it.id,
       group,
-      groupRank: group === 'General' ? 0 : 10,
+      groupRank: SECTION_RANK[tab]?.[group] ?? (group === 'General' ? 0 : 10),
       icon: it.icon || '✨',
       name: it.label,
       hint: hintOf(it),
@@ -31,9 +32,9 @@ export function itemCards(env: BuildEnv, tab: TabId): Card[] {
       command: () => it.command ?? '',
       run: () => runItem(it),
     };
+    if (tab === 'chaos') decorateChaosCard(card, env.ctx);
     out.push(card);
   }
-  void env;
   return out;
 }
 

@@ -9,9 +9,10 @@ import { registry } from '../../game/registry';
 import { uiSound } from '../../ui/widgets';
 import { GOD } from './config';
 import { GodView, type GodHost } from './GodView';
-import { hayOf, isTab, OPTIONS, SAVE_DEFAULTS, sortCards, TABS, tabDef, type BuildEnv, type Card, type GodSave, type TabId } from './model';
+import { hayOf, isTab, OPTIONS, SAVE_DEFAULTS, sortCards, TABS, tabDef, type BuildEnv, type Card, type GodSave, type TabId, type TabLive } from './model';
 import { pickSurprise, type Surprise } from './surprise';
 import { becomeCards } from './tabs/become';
+import { chaosBadge, chaosLive } from './tabs/chaos';
 import { codexCards } from './tabs/codex';
 import { itemCards } from './tabs/items';
 import { spawnCards } from './tabs/spawn';
@@ -722,6 +723,22 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
 
   timeScale(): number {
     return this.ctx.engine.timeScale;
+  }
+
+  tabLive(tab: TabId): TabLive | null {
+    try {
+      return tab === 'chaos' ? chaosLive(this.ctx) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  tabBadge(tab: TabId): string {
+    try {
+      return tab === 'chaos' ? chaosBadge(this.ctx) : '';
+    } catch {
+      return '';
+    }
   }
 
   // ─────────────────────────────── agent ───────────────────────────────

@@ -54,6 +54,10 @@ export interface Card {
   codexId?: string;
   /** Small badge (ring number, "flies", count…). */
   badge?: string;
+  /** Order inside its group before the name (lower first; default 50). The Chaos tab climbs Lively → Apocalypse. */
+  rank?: number;
+  /** Shown faded: it cannot work here right now (it still runs and says why). */
+  dim?: boolean;
   /** ABSOLUTE position of a place (Teleport): the detail strip's compass needle points at it. */
   at?: { ax: number; az: number };
   /** Accent colour of the card. */
@@ -123,9 +127,26 @@ export function accentOf(group: string): string {
   return PALETTE[Math.abs(h) % PALETTE.length];
 }
 
-/** Sort cards: group rank, group name, then name (stable muscle memory, whoever registers what). */
+/**
+ * Section order of the GodItem tabs (lower first). Unlisted sections rank 10 ('General' 0) and sort by name, so the
+ * main control of a tab leads and the menu's own settings sit at the bottom, whoever registers what.
+ */
+export const SECTION_RANK: Partial<Record<TabId, Record<string, number>>> = {
+  chaos: { 'Chaos director': 1, 'Trigger now': 2 },
+  world: { Physics: 1, 'God menu': 90 },
+};
+
+/** Sort cards: group rank, group name, card rank, then name (stable muscle memory, whoever registers what). */
 export function sortCards(cards: Card[]): Card[] {
-  return cards.sort((a, b) => a.groupRank - b.groupRank || cmp(a.group, b.group) || cmp(a.name, b.name) || cmp(a.id, b.id));
+  return cards.sort((a, b) => a.groupRank - b.groupRank || cmp(a.group, b.group) || (a.rank ?? 50) - (b.rank ?? 50) || cmp(a.name, b.name) || cmp(a.id, b.id));
+}
+
+/** A live line on top of a tab (the Chaos tab: what the director is doing). Refreshed at 4 Hz while open. */
+export interface TabLive {
+  icon: string;
+  title: string;
+  text: string;
+  accent: string;
 }
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

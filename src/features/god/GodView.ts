@@ -3,7 +3,7 @@ import type { CodexEntry } from '../../game/registry';
 import { registry } from '../../game/registry';
 import { GOD } from './config';
 import { fmtNum, readBool, readNum, readStr } from './tabs/items';
-import { OPTIONS, TABS, tabDef, type Card, type TabId } from './model';
+import { OPTIONS, TABS, tabDef, type Card, type TabId, type TabLive } from './model';
 
 /** What the view needs from the menu controller (GodMenu). */
 export interface GodHost {
@@ -30,6 +30,10 @@ export interface GodHost {
   bearingTo(ax: number, az: number): { rel: number; dist: string; words: string } | null;
   /** The world's time scale right now (header chip). */
   timeScale(): number;
+  /** A live banner on top of a tab (null = none). Polled at 4 Hz while open. */
+  tabLive(tab: TabId): TabLive | null;
+  /** A live pill on a tab button ('' = none; search counts replace it while searching). */
+  tabBadge(tab: TabId): string;
 }
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex="0"]';
@@ -65,6 +69,8 @@ export class GodView {
   private lpFired = false;
   private renderT = 0;
   private liveT = 0;
+  /** The active tab's live banner (null: none / searching). */
+  private liveEl: { el: HTMLElement; ic: HTMLElement; tt: HTMLElement; tx: HTMLElement; tab: TabId } | null = null;
 
   constructor(private host: GodHost) {
     this.search = h('input', {
@@ -171,6 +177,7 @@ export class GodView {
     const { host } = this;
     const q = host.query.trim();
     this.cardEls.clear();
+    this.liveEl = null;
     const frag = document.createDocumentFragment();
     const td = tabDef(host.tab);
     this.titleSub.textContent = q ? `Searching “${q}” everywhere` : td.blurb;
@@ -192,10 +199,12 @@ export class GodView {
         frag.append(this.row(`${tabDef(r.tab).icon} ${tabDef(r.tab).label}${more}`, r.cards, 'gm-res'));
       }
     } else {
-      for (const [, t] of this.tabBtns) {
-        t.n.textContent = '';
+      for (const [id, t] of this.tabBtns) {
+        t.n.textContent = host.tabBadge(id);
         t.b.classList.remove('dim');
       }
+      const live = host.tabLive(host.tab);
+      if (live) frag.append(this.liveBanner(live, host.tab));
       const cards = host.cards(host.tab);
       const first = [host.surpriseCard(), ...host.recents(host.tab)];
       frag.append(this.row(first.length > 1 ? 'Recent' : '', first, 'gm-first'));
@@ -224,6 +233,17 @@ export class GodView {
     if (this.page) this.showPage(this.page);
     else this.showDetail(this.selected && this.cardEls.has(this.selected.key) ? this.selected : this.firstCard());
     this.refreshLive(true);
+  }
+
+  /** The live line on top of a tab (not focusable: the pad / arrow nav skips it). */
+  private liveBanner(l: TabLive, tab: TabId): HTMLElement {
+    const ic = h('span', { class: 'gl-ic', text: l.icon });
+    const tt = h('b', { class: 'gl-tt', text: l.title });
+    const tx = h('span', { class: 'gl-tx', text: l.text });
+    const el = h('div', { class: 'gm-live' }, h('span', { class: 'gl-dot' }), ic, tt, tx);
+    el.style.setProperty('--a', l.accent);
+    this.liveEl = { el, ic, tt, tx, tab };
+    return el;
   }
 
   private row(title: string, cards: Card[], cls: string): HTMLElement {
@@ -255,6 +275,7 @@ export class GodView {
       if (c.kind === 'toggle' && it) el.append(h('span', { class: `gc-sw${readBool(it) ? ' on' : ''}` }, h('i')));
     }
     el.style.setProperty('--a', c.accent);
+    if (c.dim) el.classList.add('dim');
     this.cardEls.set(c.key, el);
     this.cardOf.set(el, c);
     return el;
@@ -444,6 +465,7 @@ export class GodView {
     const ts = this.host.timeScale();
     const tt = ts < 0.005 ? '🧊 frozen' : ts < 0.995 ? `⏱ ${Math.round(ts * 100)} %` : '';
     if (this.timeChip.textContent !== tt) this.timeChip.textContent = tt;
+    this.refreshTabLive();
     for (const [, el] of this.cardEls) {
       const c = this.cardOf.get(el);
       const it = c?.item;
@@ -469,6 +491,24 @@ export class GodView {
         }
       }
     }
+  }
+
+  /** The live banner and the tab pills (not while searching: the pills show the match counts then). */
+  private refreshTabLive(): void {
+    const { host } = this;
+    if (host.query.trim()) return;
+    for (const [id, t] of this.tabBtns) {
+      const b = host.tabBadge(id);
+      if (t.n.textContent !== b) t.n.textContent = b;
+    }
+    const L = this.liveEl;
+    if (!L || L.tab !== host.tab) return;
+    const l = host.tabLive(L.tab);
+    if (!l) return;
+    if (L.ic.textContent !== l.icon) L.ic.textContent = l.icon;
+    if (L.tt.textContent !== l.title) L.tt.textContent = l.title;
+    if (L.tx.textContent !== l.text) L.tx.textContent = l.text;
+    if (L.el.style.getPropertyValue('--a') !== l.accent) L.el.style.setProperty('--a', l.accent);
   }
 
   /** Re-mark the stars after a favourite changed (no full render). */

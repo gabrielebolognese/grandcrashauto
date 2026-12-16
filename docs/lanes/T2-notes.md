@@ -82,6 +82,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   registerGodItem, codex → page + `try <id>`). Hooks: Game.handleTriggers drops core triggers while `inputBlocks` is
   non-empty (`// T2 hook (G01)`; also fixes pad Y / D-pad / RB firing behind my F08 pad sheet), PauseMenu "God menu"
   button runs `god open`.
+- **G01 × F06 Chaos tab** (ASK from T4): `model.ts` `SECTION_RANK` (per-tab section order: chaos 'Chaos
+  director' 1, 'Trigger now' 2; world 'Physics' 1, 'God menu' 90; others 10 by name), `Card.rank` (order inside a
+  group before the name, default 50) + `Card.dim` (faded). `tabs/chaos.ts`: `decorateChaosCard` (director controls in
+  a fixed order; `chaos.event.<id>` cards get rank/badge/colour = the event's `minLevel` via `chaosRegistry`, dim when
+  `needs(ctx)` is false), `chaosLive` (banner: level, next event, running, rate; `GodHost.tabLive`), `chaosBadge` (tab
+  pill, `GodHost.tabBadge`). Interim "How often" slider `god.chaosRate` (index.ts) writes `ctx.features.chaos.rateScale`
+  (0–3), session only like `chaos rate N`. Hook: F06's Codex pad line (`// T2 hook (G01)`: A selects in the menu).
 
 ## Gotchas
 - Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
@@ -129,6 +136,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   The 'surprise' card is first in every tab; its command shows the NEXT seed (`surprise 4821`).
 
 ## Follow-ups
+- **G09 (T4's contract):** the chaos slider writes `ctx.features.chaos.rateScale` (0–3, × event rate; F06 also scales
+  F05's ambient strikes with it). The Chaos tab already has `god.chaosRate` (session only): when G09 lands, either
+  keep it and let G09 persist + preset the value (Blockbuster 1.5), or move the item into god-physics. ONE persistence
+  source only (G09's save), else boot order decides. `SECTION_RANK.world.Physics = 1` is ready for G09's section.
+- **Y02 (T4's contract):** `import { registerChaosEvent } from '../chaos/registry'` and register `{ id: 'rain',
+  override: true, title, icon, feature: 'skyrain', weight 1.3, minLevel 3, place: 'land', run → start the timed rain at
+  `where.position` }` to replace F06's fleet-based fallback (src/features/chaos/catalog.ts 'rain'). The override keeps
+  the same "Trigger now" card (`chaos.event.rain`).
 - G02/G03/G04/G11 plug into G01: replace `tabs/teleport.ts` / `become.ts` / `spawn.ts` / `codex.ts` (card builders,
   same Card model), add OPTIONS chips in `model.ts`, add the ids to `index.ts`'s registerFeature. G04's ↻ AGAIN chip
   and G03's quick list are separate HUD pieces. The god menu has no Screen/MenuNav integration (by design).

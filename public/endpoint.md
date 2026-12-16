@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 111 · 2026-12-16
+Endpoint version: 112 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1091,6 +1091,14 @@ Spawn and Codex matches together). A Codex card opens its page (pitch, controls 
 first, TRY IT). Empty tabs say "Coming soon" with the feature IDs that will fill them. Weapons / World / Time & Weather
 / Chaos list every lane's `registerGodItem` buttons, toggles, sliders and choices.
 
+**Chaos tab** (with F06): a live banner on top names the chaos level and says when the next event comes ("Next event
+in 12 s", counted after you close the menu: the director pauses behind it), what is running ("2 running: Meteor, Gas
+main explosion") and the rate. The Chaos director section leads: Chaos level (Calm → Apocalypse), **How often** (0–3 ×
+the event rate, = `chaos rate 2`, also more ambient lightning), Everything at once, Stop the chaos, News ticker. Then
+**Trigger now**: one card per chaos event, climbing Lively → Wild → Mayhem → Apocalypse with a level badge and colour
+(faded = nothing for it to work with here; it still tries and says why). The Chaos tab button shows the level
+("Wild") while chaos is on.
+
 **SURPRISE ME** (the big coral card, first in every tab): one tap picks a place, a machine and a burst of things to
 crash into that fit together (a jet 3 km above an uncanny biome with a dozen propane spheres ahead and a meteor on its
 way; a truck in a fantasy biome facing a wall of cars; you on foot while cars rain down). Each surprise is a seed and
@@ -1747,6 +1755,8 @@ Example: `perf reset; wait 10; perf` after setting up a heavy scene tells you wh
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v112 · 2026-12-16:** Tab → Chaos now opens on a live banner (level, next event countdown, what's running) and leads with the director: Chaos level, a new How often slider (0–3× the event rate, = chaos rate 2), then Trigger now cards that climb from Lively to Apocalypse with level badges. The Chaos tab button shows the level while chaos is on.
 
 - **v111 · 2026-12-16:** ragdoll blast now throws people at ~16 m/s by default so the pile lands inside the blast radius and the next ragdoll blast launches it again (speed 60 for a bigger throw).
 
