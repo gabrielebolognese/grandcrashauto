@@ -11,11 +11,13 @@ import type { StructureSite } from '../structures/types';
 import { WONDERS } from './config';
 import { WonderDust } from './Dust';
 import { aimOf, KIND_ICON, KIND_LABEL, kindOf, WONDER_KINDS, type WonderKind } from './gen';
-import { applyHaze, createWonderMaterial } from './material';
+import { applyHaze, createWonderMaterial, WONDER_UNIFORMS } from './material';
 import type { GroundFn, ModelJob } from './model';
 import { buildArch } from './models/arch';
 import { buildMonoliths } from './models/monoliths';
 import { buildPyramid } from './models/pyramid';
+import { buildRingWall } from './models/ringwall';
+import { buildTether } from './models/tether';
 import { buildSentinels } from './models/sentinel';
 import { installPlan } from './plans';
 import { Wonder, type Sec, type WonderHost } from './Wonder';
@@ -42,6 +44,8 @@ const MODELS: Partial<Record<WonderKind, (site: StructureSite, ground: GroundFn)
   pyramid: (site) => buildPyramid(site),
   sentinel: (site, ground) => buildSentinels(site, ground),
   monoliths: (site, ground) => buildMonoliths(site, ground),
+  tether: (site) => buildTether(site),
+  ringwall: (site, ground) => buildRingWall(site, ground),
 };
 
 export function registerWonderModel(kind: WonderKind, fn: (site: StructureSite, ground: GroundFn) => ModelJob): void {
@@ -148,6 +152,10 @@ export class WondersSystem implements FeatureSystem, WonderHost {
   }
 
   update(dt: number): void {
+    // ribbon pixel floor: ~1.5 px wide at any distance (half-width per metre of distance)
+    const cam = this.ctx.engine.camera;
+    const hPx = Math.max(240, this.ctx.engine.renderer.domElement.height || 720);
+    WONDER_UNIFORMS.uPxK.value = (Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * 2 * 0.75) / hPx;
     for (const w of this.live.values()) w.update(dt);
     this.dust.update(dt);
     for (let k = this.shakes.length - 1; k >= 0; k--) {
@@ -158,7 +166,14 @@ export class WondersSystem implements FeatureSystem, WonderHost {
       this.ctx.cameraRig.shake(s.a, s.d);
     }
     if (!this.wrapped) this.wrapAgent();
+    // ?wondertest (the S01 smoke run): fly in at 3 km facing the nearest arch, then break its keystone
+    if (this.testState === 0 && this.ctx.game.state === 'driving' && typeof location !== 'undefined' && /[?&]wondertest/.test(location.search)) {
+      this.testState = 1;
+      this.ctx.commands.run('wait 2; wonders go arch 3000; wait 7; wonders hit arch; wait 12; wonders hit sentinel');
+    }
   }
+
+  private testState = 0;
 
   // ─────────────────────────────── the show ───────────────────────────────
   landShow(w: Wonder, s: Sec, pos: THREE.Vector3, size: number, k: number): void {
@@ -195,6 +210,20 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     const arch = w.kind === 'arch';
     ctx.director?.request({ position: at.clone(), kind: 'wonders.collapse', prefer: 'wide', score: 2.2, radius: Math.max(400, w.model.radius * 0.8), predictedAt: arch ? WONDERS.fall.archSag : 1.5, duration: 6 });
     if (hit && ctx.engine.camera.position.distanceTo(hit.point) < 3000) ctx.events.emit('bigMoment', { position: at, score: 1.6, kind: 'wonders.collapse', radius: w.model.radius });
+  }
+
+  rollShow(w: Wonder, _s: Sec, pos: THREE.Vector3, radius: number, speed: number): void {
+    const { ctx } = this;
+    ctx.terrain.blastTrees?.(pos, radius * 1.9);
+    this.dust.puff(pos.x, pos.y + radius * 0.3, pos.z, (Math.random() - 0.5) * 10, 6 + Math.random() * 6, (Math.random() - 0.5) * 10, radius * 1.1, radius * 0.06, 16 + Math.random() * 8, 0.55, 0.2, 0.3);
+    try {
+      ctx.damage?.apply({ position: pos.clone(), radius: radius * 1.15, impulse: 20 + speed * 0.8, kind: 'crush', source: 'wonders.roll', sourceRef: w, legacyEvent: ctx.engine.camera.position.distanceTo(pos) < 1500, falloff: 'smooth' });
+    } catch {
+      /* D01 off */
+    }
+    const d = ctx.engine.camera.position.distanceTo(pos);
+    if (d < 2500) ctx.cameraRig.shake(Math.min(0.5, (1 - d / 2500) * (0.15 + speed / 80)), 0.6);
+    if (Math.random() < 0.35) this.sfx('groan', pos, radius * 6);
   }
 
   spill(pos: THREE.Vector3, size: number): void {
@@ -347,6 +376,18 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     const pick = (): Sec | undefined => {
       const n = parseInt(part, 10);
       if (Number.isFinite(n)) return w.secs[n];
+      if (part === '' && w.kind === 'tether') {
+        // "ram the tether 3 km up": the segment nearest 3 km
+        let best: Sec | undefined;
+        for (const s of w.secs) if (s.st === 0 && s.spec.role === 'body' && (!best || Math.abs(s.p.y - 3000) < Math.abs(best.p.y - 3000))) best = s;
+        return best;
+      }
+      if (part === '' && w.kind === 'monoliths') {
+        // the first slab of a domino row (the rows radiate from the centre: it falls outward along its row)
+        const slabs = (w.model as typeof w.model & { slabs?: { secs: number[] }[] }).slabs;
+        const row = slabs?.[1]?.secs[0];
+        if (row !== undefined && w.secs[row]?.st === 0) return w.secs[row];
+      }
       const role = part === '' ? WEAK[w.kind] : part === 'top' ? '' : part;
       if (part === 'top') return w.secs.reduce((a, b) => (b.st === 0 && b.p.y > a.p.y ? b : a), w.secs[0]);
       if (part === 'base' || part === 'foot') return w.secs.find((s) => s.st === 0 && s.spec.rests.includes(-1) && !s.spec.noPart);
@@ -361,7 +402,8 @@ export class WondersSystem implements FeatureSystem, WonderHost {
       dmg.apply({ position: _v.clone(), radius: 8, impulse: 40, kind: 'explosion', source: 'wonders.command', target: w.handle, part: s.part, damage: s.spec.hp * 2 + 10, legacyEvent: false });
     }
     if (s.st === 0) w.breakSection(s.i, null);
-    this.ctx.fx.blast?.({ position: _v.clone(), tier: 'huge', damage: false, legacy: false, chunks: false, fires: false, source: 'wonders.command' });
+    const tier = w.kind === 'sentinel' || w.kind === 'tether' ? 'medium' : 'huge';
+    this.ctx.fx.blast?.({ position: _v.clone(), tier, damage: false, legacy: false, chunks: false, fires: false, source: 'wonders.command' });
     return `${site.name}: ${s.spec.role ?? 'section'} ${s.i} broken — ${w.stateText()}`;
   }
 
@@ -396,4 +438,4 @@ export class WondersSystem implements FeatureSystem, WonderHost {
 const NAME_HINT = /arch|pyramid|sentinel|skyhook|ring|monolith/;
 
 /** The weak spot `wonders hit <wonder>` breaks by default. */
-const WEAK: Record<WonderKind, string> = { arch: 'keystone', pyramid: 'body', sentinel: 'neck', tether: 'body', ringwall: 'gate', monoliths: 'base' };
+const WEAK: Record<WonderKind, string> = { arch: 'keystone', pyramid: 'body', sentinel: 'head', tether: 'body', ringwall: 'gate', monoliths: 'base' };

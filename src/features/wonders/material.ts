@@ -19,6 +19,8 @@ import { WONDERS } from './config';
 export const WONDER_UNIFORMS = {
   /** x = clear-air haze distance (m), y = max haze in clear air, z = haze colour × , w = glow boost */
   uWHaze: { value: new THREE.Vector4(17000, 0.8, 0.93, 1) },
+  /** Ribbon pixel floor: half-width (m) per metre of distance (≈ px size × min px / 2), written per frame. */
+  uPxK: { value: 0.0006 },
 };
 
 function chain(mat: THREE.Material, key: string, fn: (shader: THREE.WebGLProgramParametersWithUniforms) => void): void {
@@ -41,6 +43,7 @@ function chain(mat: THREE.Material, key: string, fn: (shader: THREE.WebGLProgram
 
 const VERT_PARS = /* glsl */ `
 attribute vec2 aMat;
+uniform float uPxK;
 uniform vec3 uTSquash;
 uniform vec4 uTHaze;
 varying vec2 vMat;
@@ -49,9 +52,23 @@ varying vec3 vWWorld;
 varying float vWDist;
 `;
 
+/** Ribbons (aMat.y ≥ 1.5: the tether) never get thinner than ~1.5 px below 16 km of altitude (then fade out of sight). */
+const VERT_RIBBON = /* glsl */ `
+if (aMat.y > 1.5) {
+  vec4 cw = vec4(0.0, transformed.y, transformed.z, 1.0);
+  #ifdef USE_BATCHING
+    cw = batchingMatrix * cw;
+  #endif
+  cw = modelMatrix * cw;
+  float dist = distance(cw.xyz, cameraPosition);
+  float wMin = uPxK * dist * (1.0 - smoothstep(16000.0, 22000.0, cw.y));
+  transformed.x = sign(transformed.x) * max(abs(transformed.x), wMin * abs(transformed.x) / 3.0);
+}
+`;
+
 const VERT_MAIN = /* glsl */ `
 {
-  vMat = aMat;
+  vMat = vec2(aMat.x, aMat.y - 2.0 * step(1.5, aMat.y));
   vWLocal = position;
   vec4 ww = vec4(transformed, 1.0);
   #ifdef USE_BATCHING
@@ -137,7 +154,7 @@ export function createWonderMaterial(ctx: GameContext): THREE.MeshStandardMateri
   } catch {
     /* optional (wetness / snow) */
   }
-  chain(mat, 'wonders-solid-v1', (shader) => {
+  chain(mat, 'wonders-solid-v2', (shader) => {
     const G = GLOBAL_UNIFORMS;
     shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
     shader.uniforms.uTHaze = TERRAIN_UNIFORMS.uTHaze;
@@ -148,8 +165,10 @@ export function createWonderMaterial(ctx: GameContext): THREE.MeshStandardMateri
     shader.uniforms.uSunColor = G.uSunColor;
     shader.uniforms.uNight = G.uNight;
     shader.uniforms.uWHaze = WONDER_UNIFORMS.uWHaze;
+    shader.uniforms.uPxK = WONDER_UNIFORMS.uPxK;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT_PARS)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_RIBBON)
       .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + VERT_MAIN);
     const fs0 = shader.fragmentShader;
     shader.fragmentShader = fs0

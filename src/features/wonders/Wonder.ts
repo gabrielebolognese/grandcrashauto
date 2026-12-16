@@ -25,6 +25,7 @@ export const ST_HINGED = 1;
 export const ST_FALLING = 2;
 export const ST_LANDED = 3;
 export const ST_GONE = 4;
+export const ST_ROLLING = 5;
 
 export interface Sec {
   i: number;
@@ -49,6 +50,18 @@ export interface Sec {
   dirty: boolean;
   /** Seconds since landing (rubble settles). */
   landT: number;
+  /** Gravity × for this piece (the snapped tether top: < 0, it flies up). */
+  gScale: number;
+  /** Rolls on landing with this radius (m), 0 = settles (the Sentinel's head). */
+  rollR: number;
+  /** Rolling centre (mesh frame), distance rolled since the last path effect, time rolling. */
+  rc: THREE.Vector3;
+  rollD: number;
+  rollT: number;
+  /** Rides another section (eyes in the hood): pose = parent ∘ rel. */
+  parent: Sec | null;
+  relP: THREE.Vector3;
+  relQ: THREE.Quaternion;
 }
 
 interface Hinge {
@@ -82,6 +95,8 @@ export interface WonderHost {
   spill(pos: THREE.Vector3, size: number): void;
   sfx(kind: 'groan' | 'crack' | 'land', pos: THREE.Vector3, size: number): void;
   chips(pos: THREE.Vector3, size: number, count: number, dir?: THREE.Vector3 | null): void;
+  /** Every ~40 m a rolling boulder covers: trees flattened, dust, crush. */
+  rollShow(w: Wonder, s: Sec, pos: THREE.Vector3, radius: number, speed: number): void;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -165,6 +180,7 @@ export class Wonder implements StructureInstance {
         i, spec, id, st: ST_INTACT, broken: false, p: spec.pos.clone(), q: spec.quat.clone(), v: new THREE.Vector3(), w: new THREE.Vector3(),
         scale: sc, col: null, colLanded: false, part: -1, sinkLeft: 0, scorch: 0, glow: 0,
         size: 2 * Math.max(spec.half.x * sc.x, spec.half.y * sc.y, spec.half.z * sc.z), dirty: true, landT: 0,
+        gScale: 1, rollR: 0, rc: new THREE.Vector3(), rollD: 0, rollT: 0, parent: null, relP: new THREE.Vector3(), relQ: new THREE.Quaternion(),
       };
       this.secs.push(s);
       this.writeColor(s);
@@ -354,6 +370,11 @@ export class Wonder implements StructureInstance {
       let changed = false;
       for (const s of this.secs) {
         if (sup[s.i] || s.st !== ST_INTACT) continue;
+        if (!s.spec.rests.length) {
+          sup[s.i] = 1; // free riders (pods) are never "unsupported"
+          changed = true;
+          continue;
+        }
         for (const r of s.spec.rests) {
           if (r === -1 || (sup[r] && this.secs[r].st === ST_INTACT)) {
             sup[s.i] = 1;
@@ -423,7 +444,10 @@ export class Wonder implements StructureInstance {
   kindTopple: ((comp: Sec[], dir: THREE.Vector3, pivot: THREE.Vector3) => void) | null = null;
 
   /** Start a hinge group: members rotate about `pivot` so their tops move toward `dir` (horizontal unit). */
-  hinge(members: Sec[], pivot: THREE.Vector3, dir: THREE.Vector3, o: { sag: number; sagAngle: number; release: number[]; kick: number }): void {
+  hinge(members0: Sec[], pivot: THREE.Vector3, dir: THREE.Vector3, o: { sag: number; sagAngle: number; release: number[]; kick: number }): void {
+    const members = members0.filter((s) => !s.parent);
+    if (!members.length) return;
+    if (members.length !== members0.length) o.release = members.map((s) => o.release[members0.indexOf(s)] ?? 0.9);
     const axis = new THREE.Vector3().crossVectors(UP, dir).normalize();
     // CoM lever in the fall plane
     let xc = 0, yc = 0, m = 0, l2 = 0;
@@ -453,7 +477,7 @@ export class Wonder implements StructureInstance {
 
   /** A section becomes a free body. */
   detach(s: Sec, vx: number, vy: number, vz: number, wx: number, wy: number, wz: number): void {
-    if (s.st === ST_FALLING || s.st === ST_LANDED || s.st === ST_GONE) return;
+    if (s.st === ST_FALLING || s.st === ST_LANDED || s.st === ST_GONE || s.st === ST_ROLLING || s.parent) return;
     s.st = ST_FALLING;
     s.v.set(vx, vy, vz);
     s.w.set(wx, wy, wz);
@@ -482,6 +506,30 @@ export class Wonder implements StructureInstance {
     this.host.sfx(kind, pos, size);
   }
 
+  /** `child` rides `parent` from now on (keeps its current offset). */
+  attach(child: Sec, parent: Sec): void {
+    _q.copy(parent.q).invert();
+    child.relP.copy(child.p).sub(parent.p).applyQuaternion(_q);
+    child.relQ.copy(_q).multiply(child.q);
+    child.parent = parent;
+  }
+
+  /** Short pose animation: members turn by `q1` about `pivot` over `dur` s (eased), then `done`. */
+  turn(members: Sec[], pivot: THREE.Vector3, q1: THREE.Quaternion, dur: number, done: () => void): void {
+    const ms = members.filter((s) => !s.parent && (s.st === ST_INTACT || s.st === ST_HINGED));
+    for (const s of ms) {
+      s.st = ST_HINGED;
+      this.dropCollider(s);
+    }
+    this.anims.push({ members: ms, restP: ms.map((s) => s.p.clone()), restQ: ms.map((s) => s.q.clone()), pivot: pivot.clone(), q1: q1.clone(), t: 0, dur, done });
+    this.active = true;
+  }
+
+  private anims: { members: Sec[]; restP: THREE.Vector3[]; restQ: THREE.Quaternion[]; pivot: THREE.Vector3; q1: THREE.Quaternion; t: number; dur: number; done: () => void }[] = [];
+
+  /** Per-frame kind hook (tether climbers), runs while the wonder is loaded. */
+  kindUpdate: ((dt: number) => void) | null = null;
+
   after(t: number, fn: () => void): void {
     this.timers.push({ t, fn });
     this.active = true;
@@ -497,6 +545,7 @@ export class Wonder implements StructureInstance {
     const mesh = this.mesh;
     if (!mesh) return;
     this.age += dt;
+    this.kindUpdate?.(dt);
     if (this.active) this.simulate(dt);
     this.checkT -= dt;
     if (this.checkT <= 0) {
@@ -518,6 +567,25 @@ export class Wonder implements StructureInstance {
     }
     const gEff = 9.81 * F.gravity;
     const maxRate = THREE.MathUtils.degToRad(F.maxRate);
+    // pose animations (a head turning to look at you)
+    for (let k = this.anims.length - 1; k >= 0; k--) {
+      const a = this.anims[k];
+      a.t += dt;
+      const u = Math.min(1, a.t / a.dur);
+      const e = u * u * (3 - 2 * u);
+      _q.identity().slerp(a.q1, e);
+      for (let m = 0; m < a.members.length; m++) {
+        const s = a.members[m];
+        if (s.st !== ST_HINGED) continue;
+        s.p.copy(a.restP[m]).sub(a.pivot).applyQuaternion(_q).add(a.pivot);
+        s.q.copy(_q).multiply(a.restQ[m]);
+        s.dirty = true;
+      }
+      if (u >= 1) {
+        this.anims.splice(k, 1);
+        a.done();
+      }
+    }
     // hinges
     for (let k = this.hinges.length - 1; k >= 0; k--) {
       const h = this.hinges[k];
@@ -574,9 +642,10 @@ export class Wonder implements StructureInstance {
     // free bodies, sinking rubble
     let busy = this.hinges.length > 0 || this.timers.length > 0;
     for (const s of this.secs) {
+      if (s.parent) continue;
       if (s.st === ST_FALLING) {
         busy = true;
-        s.v.y -= gEff * dt;
+        s.v.y -= gEff * s.gScale * dt;
         s.p.addScaledVector(s.v, dt);
         const wl = s.w.length();
         if (wl > 1e-6) {
@@ -584,9 +653,16 @@ export class Wonder implements StructureInstance {
           s.q.premultiply(_q).normalize();
         }
         s.dirty = true;
-        const gap = this.groundGap(s);
-        if (gap <= 0) this.land(s, -gap);
-        else if (s.p.y < -6000) this.vanish(s);
+        if (s.gScale < 0) {
+          if (s.p.y > 42000) this.vanish(s);
+        } else {
+          const gap = this.groundGap(s);
+          if (gap <= 0) this.land(s, -gap);
+          else if (s.p.y < -6000) this.vanish(s);
+        }
+      } else if (s.st === ST_ROLLING) {
+        busy = true;
+        this.stepRoll(s, dt, gEff);
       } else if (s.st === ST_LANDED && s.sinkLeft > 0) {
         busy = true;
         const d = Math.min(s.sinkLeft, (4 + s.size * 0.03) * dt);
@@ -599,6 +675,24 @@ export class Wonder implements StructureInstance {
         s.dirty = false;
       }
     }
+    // riders follow their parent
+    for (const s of this.secs) {
+      const pa = s.parent;
+      if (!pa) continue;
+      if (pa.st === ST_GONE) {
+        this.vanish(s);
+        continue;
+      }
+      if (pa.st !== ST_INTACT && s.st === ST_INTACT) {
+        s.st = ST_HINGED;
+        this.dropCollider(s);
+        this.zeroPart(s);
+      }
+      s.p.copy(s.relP).applyQuaternion(pa.q).add(pa.p);
+      s.q.copy(pa.q).multiply(s.relQ);
+      this.writeMatrix(s);
+    }
+    if (this.anims.length) busy = true;
     if (!busy) {
       this.active = false;
       this.colOn = false; // resync colliders for the landed rubble
@@ -627,6 +721,22 @@ export class Wonder implements StructureInstance {
   private land(s: Sec, pen: number): void {
     const mesh = this.mesh!;
     const speed = s.v.length();
+    if (s.rollR > 0) {
+      this.center(s, s.rc);
+      const gy = this.groundAt(s.rc.x, s.rc.z);
+      s.rc.y = gy + s.rollR * 0.85;
+      // the impact turns part of the fall into forward roll
+      const vy = Math.abs(s.v.y);
+      s.v.y = 0;
+      const hs = Math.hypot(s.v.x, s.v.z);
+      if (hs > 0.1) s.v.multiplyScalar(Math.max(hs * 0.8, vy * 0.26) / hs);
+      s.st = ST_ROLLING;
+      s.rollD = 0;
+      s.rollT = 0;
+      this.center(s, _v).add(mesh.position);
+      this.host.landShow(this, s, _v, s.size, Math.min(1, speed / 110));
+      return;
+    }
     s.p.y += Math.max(0, pen) * 0.6;
     s.st = ST_LANDED;
     s.landT = 0;
@@ -642,6 +752,61 @@ export class Wonder implements StructureInstance {
     _v.y -= ext * 0.6;
     const k = Math.min(1, speed / 110) * Math.min(1, 0.35 + s.size / 500);
     this.host.landShow(this, s, _v, s.size, k);
+  }
+
+  /** Ground height in the mesh frame under a mesh-frame point. */
+  groundAt(x: number, z: number): number {
+    const mesh = this.mesh!;
+    let g = 0;
+    try {
+      g = this.ctx.terrain.heightAt(mesh.position.x + x, mesh.position.z + z);
+    } catch {
+      g = 0;
+    }
+    return (Number.isFinite(g) ? g : 0) - mesh.position.y;
+  }
+
+  /** A boulder rolling downhill (5/7 g along the slope, rolling resistance, drag), flattening what it rolls over. */
+  private stepRoll(s: Sec, dt: number, gEff: number): void {
+    const r = s.rollR;
+    const c = s.rc;
+    const e = 12;
+    const hx = (this.groundAt(c.x + e, c.z) - this.groundAt(c.x - e, c.z)) / (2 * e);
+    const hz = (this.groundAt(c.x, c.z + e) - this.groundAt(c.x, c.z - e)) / (2 * e);
+    s.v.x -= hx * gEff * 0.71 * dt;
+    s.v.z -= hz * gEff * 0.71 * dt;
+    let sp = Math.hypot(s.v.x, s.v.z);
+    if (sp > 1e-3) {
+      const dec = Math.min(sp, (0.02 * gEff + 0.0003 * sp * sp) * dt);
+      s.v.x -= (s.v.x / sp) * dec;
+      s.v.z -= (s.v.z / sp) * dec;
+      sp -= dec;
+    }
+    c.x += s.v.x * dt;
+    c.z += s.v.z * dt;
+    c.y = this.groundAt(c.x, c.z) + r * 0.85;
+    if (sp > 0.05) {
+      _v.set(-s.v.z, 0, s.v.x).multiplyScalar(-1 / sp); // UP × v̂
+      _q.setFromAxisAngle(_v, (sp * dt) / r);
+      s.q.premultiply(_q).normalize();
+    }
+    // section origin from the rolling centre
+    _v.copy(s.spec.boxOff).multiply(s.scale).applyQuaternion(s.q);
+    s.p.copy(c).sub(_v);
+    s.dirty = true;
+    s.rollT += dt;
+    s.rollD += sp * dt;
+    if (s.rollD > 40) {
+      s.rollD = 0;
+      _v2.copy(c).add(this.mesh!.position);
+      _v2.y -= r * 0.8;
+      this.host.rollShow(this, s, _v2, r, sp);
+    }
+    if ((sp < 0.6 && s.rollT > 3) || s.rollT > 70) {
+      s.st = ST_LANDED;
+      s.sinkLeft = r * 0.15;
+      s.v.set(0, 0, 0);
+    }
   }
 
   // ─────────────────────────────── LOD, visibility, colliders ───────────────────────────────
@@ -769,6 +934,7 @@ export class Wonder implements StructureInstance {
     try {
       this.hinges.length = 0;
       this.timers.length = 0;
+      this.anims.length = 0;
       this.active = false;
       this.wrecked = 0;
       for (const s of this.secs) {
@@ -782,6 +948,8 @@ export class Wonder implements StructureInstance {
         s.sinkLeft = 0;
         s.scorch = 0;
         s.glow = 0;
+        s.gScale = 1;
+        s.rollT = 0;
         this.mesh.setVisibleAt(s.id, true);
         this.writeMatrix(s);
         this.writeColor(s);
