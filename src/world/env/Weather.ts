@@ -69,6 +69,8 @@ export class Weather {
   private time = Math.random() * 1000;
   private windAngle = 1.2;
   onChange: ((kind: WeatherKind) => void) | null = null;
+  /** W03: the camera biome's odds per weather kind (null = the global CONFIG.env.weather.weights). */
+  odds: Record<string, number> | null = null;
 
   constructor(initial: WeatherKind) {
     this.state.kind = initial;
@@ -97,8 +99,26 @@ export class Weather {
   }
 
   private pickNext(): WeatherKind {
-    const weights = CONFIG.env.weather.weights as unknown as Record<string, number>;
     const options = NEXT[this.state.kind] ?? ['clear'];
+    // W03: the camera biome's odds (kinds it does not list never come); none of the neighbours allowed → global odds
+    const odds = this.odds;
+    if (odds) {
+      let total = 0;
+      for (const o of options) total += Math.max(0, odds[o] ?? 0);
+      if (total > 0) {
+        let r = Math.random() * total;
+        for (const o of options) {
+          r -= Math.max(0, odds[o] ?? 0);
+          if (r <= 0 && (odds[o] ?? 0) > 0) return o;
+        }
+      } else {
+        // the biome never has any neighbour of today's weather: head for its most likely kind's neighbour chain
+        let best: WeatherKind | null = null;
+        for (const k of Object.keys(odds) as WeatherKind[]) if (NEXT[k] && (!best || odds[k] > odds[best])) best = k;
+        if (best && options.includes(best)) return best;
+      }
+    }
+    const weights = CONFIG.env.weather.weights as unknown as Record<string, number>;
     let total = 0;
     for (const o of options) total += weights[o] ?? 1;
     let r = Math.random() * total;

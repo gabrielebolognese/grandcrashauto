@@ -101,7 +101,7 @@ export default defineBiome({
     },
   ],
   fog: { color: 0xf8d8ec, distanceMul: 0.9 },
-  particles: { kind: 'sprinkles', density: 0.8, color: 0xff9ad5 },
+  particles: { kind: 'sprinkles', density: 0.8 }, // no colour: rainbow sprinkles
   weather: { clear: 50, fewClouds: 30, cloudy: 10, fog: 10 },
   ambience: { bed: ['chimes'], birds: 0.3, insects: 0.2, night: 'crickets', wind: 0.3, music: 'candy' },
   explosionStyle: 'candy',

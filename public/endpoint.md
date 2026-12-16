@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 99 · 2026-12-16
+Endpoint version: 100 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1585,6 +1585,12 @@ burn, melt), fog tint, ambient particles, weather odds, sound mood and explosion
 terrain workers, so the world is the same for the same seed. Biomes that have not received their own look yet still
 render like today's temperate land (the B-specs switch them on one by one).
 
+**Each biome brings its own air.** Its fog tint (and a touch of it on the horizon), view distance (thick jungle air,
+crystal-clear salt flats), water colours, weather odds (the next automatic weather is drawn from the biome you are in)
+and ambient particles drifting with the wind: golden pollen, spores, falling ash, rising embers, snow, rainbow candy
+sprinkles, night-only fireflies, sparks, tumbling leaves, dust (600 / 1,500 / 3,000 by quality). Crossing a border
+blends them over a couple of seconds.
+
 **Everything breaks its own way.** Any explosion, rocket, crash, beam or bullet (every `damage.apply`) breaks the
 scatter it reaches: trees topple charred, crystals shatter into glinting shards, candy and voxel things pop into
 tumbling chips, soft things squash flat, some things burn to charcoal or melt into the ground. Broken things stay
@@ -1681,6 +1687,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v100 · 2026-12-16:** Each biome now tints the fog and water, sets its own view distance and weather odds, and fills the air with its particles (pollen, ash, embers, snow, rainbow sprinkles, fireflies…). Try: biome force testgarden wave, then look around.
 
 - **v99 · 2026-12-16:** God menu (G01): Tab / pad View / ☰ top-left drops the world to 15 % and opens 8 tabs (Teleport, Become, Spawn, Weapons, World, Time & Weather, Chaos, Codex) with search across all of them, recents, ★ favourites and the gca command of every card; 🎲 SURPRISE ME rolls a place + machine + burst (surprise 42 replays one). Also in the pause menu.
 

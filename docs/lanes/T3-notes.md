@@ -52,6 +52,47 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Fallen trees keep the standing tree's instance tint (plane hits too). Command `trees [radius]` (terra feature),
   endpoint fragment `W01-trees.md`.
 
+- **W03 biome framework** (2026-12-16):
+  - Contract `src/terrain/biomes/types.ts` (GenSample, ShadeIn/Out, ModelPart/Recipe, ScatterRule, ClusterRule,
+    BiomeInput → BiomeDef; GiantRule / StructureTypeRef / RoadStyleRef / BiomeSky are loose index-signature
+    placeholders for W04 / W05 / R02 / W07 to narrow). `define.ts` fills the temperate defaults.
+  - `gen/temperate.ts` = today's land/shade/palette/field helpers MOVED verbatim (temperateHeight, temperateShade,
+    TEMPERATE_SCATTER marker = legacy scatter generator). `gen/codes.ts` = BIOME/SURF/CARVE (leaf: no cycles);
+    biome.ts re-exports both for old importers. BIOME covers 16–35 appended (river kept 15), SURF 7–10 appended.
+  - height.ts: TerrainInfo carries cont/valley/wx/wz/hillAmp + the mix (ba/bb/bt/bc/bu); `mixInto` (rect fast path
+    `beginGenRect/endGenRect` around every tile/chunk/scatter build, exact because W02 uniform claims are rigorous),
+    `landOf` (dominant def + differing height fns of the other slots), lakes ×`lakes` at the lake cell centre,
+    rivers weight ×`rivers`; `InfoGrid` (per-vertex info storage, Float32 like before); `resetHeightCaches()`.
+  - registry: `BIOME_FLAGS.needMix` (a PICKABLE def is non-temperate), `BIOME_FLAGS.temperate[i]`, `mixOn()` =
+    needMix || rings.force set. While false: zero cost and byte-identical (`node src/terrain/smoke/w03hash.mjs
+    [forceKey]` hashes chunk/tile/scatter in all rings; baseline = pre-W03, compare legacy count layout).
+  - scatter.ts: per candidate biome (dither hash 499 fine / 2996 coarse); temperate defs → legacy code, others →
+    rule cascade (fine 26×26, coarse 8×8: salts 2999/2998/2997), clusters (≤ 1 per rule per chunk); legacy chunk
+    structures (farms, houses, cabins, turbines, pylons, fences) only where the dominant def is temperate.
+  - scatterTypes.ts: MODEL_KEYS / MODEL_COUNT / MODEL_RECIPES / modelIndex / ST_IS_STRUCTURE (16 legacy + sorted
+    `${key}.${model}`); ScatterData counts length = MODEL_COUNT.
+  - `models/recipe.ts` (primitives → flat-shaded non-indexed geometry, LOD 0/1/2, minor parts, jitter, aGlow) +
+    `models/builders/*.ts` (glob; `defineModelBuilder(name, fn)`; example shardCluster).
+  - Scatter.ts: lazy MBuckets per model (3 LODs or one, growable buffers, ≤ buildsPerFrame), prewarm 3 km ahead,
+    structures BatchedMesh grows (setGeometrySize), `breakAt` / `breakModels` (topple+melt anim pools per type,
+    shatter/pop via `ctx.damage.debris.burst`, squash, burn), broken Map (GONE/SQUASHED/BURNT), `restoreAll` on
+    `damage.restored`, reality-wave pops. Materials: + `createGlowMaterial` (sway + aGlow emissive × night) and
+    `createGlassMaterial` (fresnel rim); hidden warm-up meshes compile them.
+  - Ground styles: `aStyle` (style, weight, snow byte 128 = 600 m / 255 never) in tiles, TileManager dummy, ring;
+    terrain shader `GROUND_STYLE_*` (flat varying vStyle); wet.ts honours `ENV_SNOW_LINE_OFFSET`.
+  - Reality wave: `terrain.forceBiome(key|null, wave)` → rings.force + `biomes.genVersion++` + `pool.reconfigure()`
+    (worker 'config' message) + caches reset; job keys carry gen (`genKey` / `genOf`, KEY_GEN = 2^50);
+    `needsRegen(gen, x, z)` regenerates tiles (same slot), collider chunks (swap in place), scatter behind the front
+    (`biomes.forceWave.radius` grows at 2 km/s); `RealityWave.ts` curtain; `?biome=<key>` URL param forces at boot.
+  - Terrain API (api.ts): breakAt, surfaceInfoAt, biomeDefAt, biomeWeightNear (live modules), forceBiome,
+    forcedBiome, biomeModels; event `biomeForced`. ONE D01 listener (`damage.hit` → breakAt).
+  - Env: `applyBiome` (fog colour/horizon tint, view distance ×, water colours, Weather.odds from the camera biome,
+    `env.biomeSky` for W07), `AmbientParticles.ts` (camera-wrapped instanced quads, 10 kinds).
+  - Feature world: `biome force <key|off> [wave]`, `biome models`, look line in `biome`; God → World → Biomes →
+    "Turn the world into…" (always with the wave + slow-mo + flash); Codex W03; fragment W03.md.
+  - Test def `defs/w03-testgarden.ts` (id W03T, weight 0: only when forced; 3 rules + 1 cluster + height + shade +
+    crystal ground).
+
 ## Gotchas
 - `c` (sea distance) must stay CONTINUOUS: every early-out/gate in geo.ts is either exact or smoothly faded (a gated
   wobble or a fade-to-zero sea field made km jumps in c → terrain cliffs). Check with the bench `check` mode.
@@ -74,7 +115,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - A 2-slot mix (top two minus the third) is continuous but gets steep across ring bands where a Voronoi border meets
   the fading inner ring; hence the 3rd slot. Pair blend widths must be symmetric (no dependence on which biome is
   nearest) or weights jump where the nearest flips: pairwise soft Voronoi Π sstep(−Bw, Bw, dY − dX).
-- `CONFIG.terrain.rings.force` only acts on the main thread until W03 re-sends config to the workers (reality wave).
+- Forcing a biome: always through `terrain.forceBiome` (it re-sends CONFIG.terrain to the workers and resets caches);
+  editing `CONFIG.terrain.rings.force` in ?debug only changes the main thread.
+- W03 byte-identity: keep `temperate.ts` expressions and their evaluation order; Float32 info storage in tiles/chunks
+  is part of the result (shading reads the rounded values). New biome-model types append to `counts` (hash the first
+  16 for legacy comparisons).
+- A def's `height()` must not call baseHeight/sampleTerrain (shared scratch state in rawHeight: RIV, GEN).
+- Ids sort the biome index: non-B test defs use ids that sort after 'B27' (W03T) so B indices never shift.
+- Draw budget: every 3-LOD model = up to 3 draw calls; keep ≤ 3 three-LOD models per biome (≤ 10 calls per biome).
+
+## Decisions (W03)
+- The forced biome stays `CONFIG.terrain.rings.force` (W02's field reads it); `CONFIG.terrain.biomes` holds the
+  W03 knobs + `forceWave` + `genVersion`. God-menu choice always uses the wave (cinematic default).
+- Weight-0 defs don't switch `needMix` on (a test garden must not cost the normal world anything).
+- Structures (recipes `mat: 'solid'` without lods) don't break yet (BatchedMesh); scatter colliders not built yet.
 
 ## Decisions
 - Place ids are `sea.<id>` (Z00 kind.variant), not the spec's `sea:<id>`; `teleport 0_-1` also works (endsWith).
@@ -97,8 +151,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W04: far shore visibility (ring haze hides the far Halcyon cliffs at 15+ km).
 - R01 (T5): drop lattice nodes in seas (c < 150) / long sea chords; noise seas start ~13 km out.
 - U02 (T2) / Minimap (T1): don't draw the flight-limit line when planeWarnOffshore ≥ 1e8 (it's off-screen now).
-- W03: consume the 3-slot mix (height/shade per def, scatter dither a/b/c); per-tile `biomeFieldForRect`; re-send
-  `CONFIG.terrain` to workers for `force`; the sea surface is B01 (lake water) — O01/B01 may read `regionAt`.
+- W03-b (follow-up): ScatterRule `collider` (trunk/box colliders near the player), `ignite` → D05 fire (TODO(D05)
+  in Scatter.breakModels), `seas` multiplier on noise seas, breakable recipe structures, `bounce`.
+- W07: read `env.biomeSky` (TODO(W07) in Environment) and the per-biome horizon tint (applyBiome lerps 0.3).
+- F01 reads `terrain.biomeDefAt(x,z).explosionStyle`; F11/F14 read `BIOMES[...].ambience` on `biomeChanged`; V01 reads
+  `terrain.surfaceInfoAt` (grip/sink); live modules gate on `terrain.biomeWeightNear(key, 3000) > 0`.
+- B-specs: the sea surface is B01 (lake water) — O01/B01 may read `regionAt`.
 - W06: may replace the seam's look (src/terrain/Seam.ts geometry) with its rock spires; placement stays (gen/seam.ts).
 - U02 (T2): colour the map with `biomeColorAt(ax, az)` / rings with `ringAt` (src/terrain/gen/field.ts).
 - Tile cost: geo adds ~0.1–0.5 µs/sample (lattice + memo); land now exists where the old ocean was (more land relief

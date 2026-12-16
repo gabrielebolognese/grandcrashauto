@@ -3,6 +3,9 @@ import { CONFIG } from '../../config';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext, IEnvironment, WeatherKind, WeatherState } from '../../game/contracts';
 import { applyWeather, makePalette, samplePalette, type Palette } from './atmosphere';
+import { AmbientParticles } from './AmbientParticles';
+import { BIOME_FLAGS, biomeIndexOf, BIOMES } from '../../terrain/biomes/registry';
+import type { BiomeDef, BiomeSky } from '../../terrain/biomes/types';
 import { Clock } from './Clock';
 import { Clouds } from './Clouds';
 import { Lightning } from './Lightning';
@@ -27,6 +30,7 @@ import { patchMaterial as patchWet, puddleMask, WET_UNIFORMS, type PatchKind } f
  */
 
 const UP = new THREE.Vector3(0, 1, 0);
+const _col = new THREE.Color();
 
 /** GLSL-style smoothstep that also works for descending edges (THREE.MathUtils.smoothstep does not). */
 function sstep(x: number, e0: number, e1: number): number {
@@ -82,6 +86,21 @@ export class Environment implements IEnvironment {
   private camAbs = new THREE.Vector3();
   private c1 = new THREE.Color();
   private c2 = new THREE.Color();
+  // W03 · the camera biome's fog / water / visibility / particles (smoothed), and its sky data for W07
+  private particles: AmbientParticles | null = null;
+  private bFog = new THREE.Color(0xcfe6f0);
+  private bFogK = 0;
+  private bFar = 1;
+  private bWaterK = 0;
+  private bDeep = new THREE.Color();
+  private bMid = new THREE.Color();
+  private bShallow = new THREE.Color();
+  private bTmp = new THREE.Color();
+  private bTmp2 = new THREE.Color();
+  private bDef: BiomeDef | null = null;
+  private bWeight = 0;
+  /** W03: the camera biome's sky data (W07 applies it: forced night, storm sky, tints). TODO(W07): consume. */
+  biomeSky: BiomeSky | null = null;
 
   // T4 hook (E03): external lightning flashes + scheduler hand-off until W07 lands (same names as the W07 spec)
   suppressAmbientLightning = false;
@@ -177,6 +196,8 @@ export class Environment implements IEnvironment {
     scene.add(this.lightning.mesh);
     this.screen = new ScreenFx();
     scene.add(this.screen.mesh);
+    this.particles = new AmbientParticles();
+    scene.add(this.particles.mesh);
 
     // Clock from the save (legacy timeOfDay presets map onto setTime shortcuts).
     const savedHours = (save.data as { clockHours?: number }).clockHours;
@@ -282,6 +303,8 @@ export class Environment implements IEnvironment {
     }
     this.updatePrecip(realDt);
     this.updateLightning(realDt);
+    // W03: the camera biome's ambient particles (pollen, ash, sprinkles, fireflies…)
+    this.particles?.update(cam, realDt, this.bDef?.particles ?? null, this.bWeight, this.nightFactor);
     // Height above the ground/sea (not sea level): mountain roads must not act like flying.
     let ground = CONFIG.world.waterLevel;
     try {
@@ -304,6 +327,7 @@ export class Environment implements IEnvironment {
     const ws = this.weatherSim.state;
     samplePalette(clk.sunElevation, p);
     applyWeather(p, { cover: ws.cloudCover, rain: ws.rain + ws.snow, storm: ws.storm, fog: ws.fog });
+    this.applyBiome(p, realDt);
 
     // One directional light: the sun by day, the moon by night (swap while its intensity is ~0 at twilight).
     const moonCfg = CONFIG.env.moon;
@@ -372,6 +396,91 @@ export class Environment implements IEnvironment {
     U.uAmbientGround.value.copy(p.hemiGround).multiplyScalar(p.hemiIntensity);
     this.ocean?.setColors(p.waterDeep, p.waterMid, p.waterShallow);
     this.bloomPost?.setParams(p.bloomStrength + this.flash * 0.25, CONFIG.env.bloom.radius, p.bloomThreshold);
+  }
+
+  /**
+   * W03: blend the camera biome into the palette after the weather: fog colour (+ a little of it into the horizon),
+   * view distance multiplier, water colours; pick the next auto weather from the biome's odds; hand its sky data to
+   * W07. Smoothed (τ ≈ 1.5 s) on top of terrain's own smoothed camera biome: borders never pop.
+   */
+  private applyBiome(p: Palette, realDt: number): void {
+    const here = this.ctx.terrain?.biomeHere?.();
+    if (!here) return;
+    const A = BIOMES[biomeIndexOf(here.key)];
+    const B = here.weightB > 0.01 ? BIOMES[biomeIndexOf(here.keyB)] : undefined;
+    const wa = here.weight;
+    const wb = B ? here.weightB : 0;
+    this.bDef = A ?? null;
+    this.bWeight = wa;
+    this.biomeSky = A?.sky ?? null;
+    this.weatherSim.odds = A && !BIOME_FLAGS.temperate[biomeIndexOf(A.key)] ? A.weather : null;
+    // targets
+    let fw = 0;
+    let far = 1 - wa - wb;
+    const tc = this.bTmp.setRGB(0, 0, 0);
+    let ww = 0;
+    const deep = this.c1.setRGB(0, 0, 0);
+    const mid = this.c2.setRGB(0, 0, 0);
+    const shallow = this.bTmp2.setRGB(0, 0, 0);
+    const add = (d: BiomeDef | undefined, w: number) => {
+      if (!d || w <= 0) return;
+      far += w * (d.fog?.distanceMul ?? 1);
+      if (d.fog?.color !== undefined) {
+        _col.set(d.fog.color);
+        tc.r += _col.r * w;
+        tc.g += _col.g * w;
+        tc.b += _col.b * w;
+        fw += w;
+      }
+      if (d.water) {
+        _col.set(d.water.deep);
+        deep.r += _col.r * w;
+        deep.g += _col.g * w;
+        deep.b += _col.b * w;
+        _col.set(d.water.mid);
+        mid.r += _col.r * w;
+        mid.g += _col.g * w;
+        mid.b += _col.b * w;
+        _col.set(d.water.shallow);
+        shallow.r += _col.r * w;
+        shallow.g += _col.g * w;
+        shallow.b += _col.b * w;
+        ww += w;
+      }
+    };
+    add(A, wa);
+    add(B, wb);
+    const k = 1 - Math.exp(-Math.max(0, realDt) / 1.5);
+    if (fw > 0) {
+      tc.multiplyScalar(1 / fw);
+      this.bFog.lerp(tc, this.bFogK < 0.01 ? 1 : k);
+    }
+    this.bFogK += (Math.min(1, fw) - this.bFogK) * k;
+    this.bFar += (Math.max(0.2, far) - this.bFar) * k;
+    if (ww > 0) {
+      deep.multiplyScalar(1 / ww);
+      mid.multiplyScalar(1 / ww);
+      shallow.multiplyScalar(1 / ww);
+      const kk = this.bWaterK < 0.01 ? 1 : k;
+      this.bDeep.lerp(deep, kk);
+      this.bMid.lerp(mid, kk);
+      this.bShallow.lerp(shallow, kk);
+    }
+    this.bWaterK += (Math.min(1, ww) - this.bWaterK) * k;
+    if (this.bFogK > 0.002) {
+      // keep the weather's brightness (night, storms): tint toward the biome hue at the palette's luminance
+      const lum = p.fog.r * 0.3 + p.fog.g * 0.55 + p.fog.b * 0.15;
+      const bl = this.bFog.r * 0.3 + this.bFog.g * 0.55 + this.bFog.b * 0.15;
+      const s = bl > 1e-4 ? lum / bl : 1;
+      this.bTmp.copy(this.bFog).multiplyScalar(Math.min(2.5, s));
+      p.fog.lerp(this.bTmp, this.bFogK * 0.8);
+      p.horizon.lerp(this.bTmp, this.bFogK * 0.3);
+    }
+    if (this.bWaterK > 0.002) {
+      p.waterDeep.lerp(this.bDeep, this.bWaterK);
+      p.waterMid.lerp(this.bMid, this.bWaterK);
+      p.waterShallow.lerp(this.bShallow, this.bWaterK);
+    }
   }
 
   /** Throttled PMREM refresh: every few game minutes, on weather changes, or after setTime. Never per frame. */
@@ -514,6 +623,7 @@ export class Environment implements IEnvironment {
     const hrs = this.clock.hours;
     const dawn = THREE.MathUtils.smoothstep(hrs, 4.6, 5.8) * (1 - THREE.MathUtils.smoothstep(hrs, 7.2, 8.8)) * (1 - Math.min(1, ws.rain + ws.storm)) * (1 - THREE.MathUtils.smoothstep(camH, 150, 600));
     far *= 1 - 0.5 * dawn;
+    far *= this.bFar; // W03: the camera biome's view distance (thick jungle air, crystal-clear salt flats)
     if (dawn > 0.001) this.fog.color.lerp(this.c2.setRGB(0.86, 0.8, 0.84).multiplyScalar(0.25 + 0.75 * (1 - this.nightFactor)), 0.35 * dawn);
     this.dawnMist = dawn;
     // Weather: overcast/rain thicken the haze, fog → ~80 m.
@@ -634,6 +744,7 @@ export class Environment implements IEnvironment {
     if (this.clouds) this.clouds.mesh.visible = q.clouds;
     const wl = THREE.MathUtils.clamp(Math.round(q.weatherLevel ?? this.qLevel), 0, 2);
     this.precip?.setMax(CONFIG.env.weather.drops[wl]);
+    this.particles?.setLevel(wl);
     WET_UNIFORMS.uPuddles.value = wl >= 1 ? 1 : 0;
     this.syncPost();
   }
@@ -703,7 +814,8 @@ export class Environment implements IEnvironment {
     this.turboPost?.dispose();
     this.bloomPost = null;
     this.turboPost = null;
-    for (const o of [this.sky?.mesh, this.ocean?.mesh, this.clouds?.mesh, this.scenery?.mesh, this.precip?.mesh, this.lightning?.mesh, this.screen?.mesh, this.hemi, this.sun, this.sun.target]) o?.removeFromParent();
+    for (const o of [this.sky?.mesh, this.ocean?.mesh, this.clouds?.mesh, this.scenery?.mesh, this.precip?.mesh, this.lightning?.mesh, this.screen?.mesh, this.particles?.mesh, this.hemi, this.sun, this.sun.target]) o?.removeFromParent();
+    this.particles?.dispose();
     this.sky?.dispose();
     this.ocean?.dispose();
     this.clouds?.dispose();
