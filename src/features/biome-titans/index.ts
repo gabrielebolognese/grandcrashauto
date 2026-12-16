@@ -1,0 +1,277 @@
+/**
+ * B16 · Titan trees (feature `titans`, folder biome-titans = the def's `live` module). Due north at 300–700 km: a
+ * forest of 2–4 km trees on buttress roots, limbs a kilometre long, canopy cities on decks around the trunks and along
+ * the limbs, a branch airstrip on a flattened limb. Fell one (bombs / nuke at the base, or `titan fell`): 30 s of
+ * fall, the city sliding off its decks, a dust wall, and the next titan in its path goes too. Snap a limb (a jumbo,
+ * a big missile, `limb snap`). The forest floor is the def (src/terrain/biomes/defs/b16-titans.ts); the pure lattice
+ * and geometry kit live in src/terrain/titans. Commands: `titans`, `titan`, `limb`, `canopy`. Places: Canopy City,
+ * Branch Airstrip, Titan Floor, The Eldest. Codex B16. State: gca.json().features.titans.
+ */
+import type { GameContext } from '../../game/contracts';
+import { registerFeature } from '../../game/features';
+import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
+import type { TitanSite } from '../../terrain/titans/gen';
+import { compass, TitansSystem } from './Titans';
+
+const NAME = 'titans';
+
+declare module '../../game/features' {
+  interface FeatureMap {
+    /** B16: the titan system (list / nearestSite / fell / prepare / restoreAll / state). */
+    titans: TitansSystem;
+  }
+}
+
+let sys: TitansSystem | null = null;
+let ctxRef: GameContext | null = null;
+
+registerFeature({
+  name: NAME,
+  ids: ['B16'],
+  slot: 'postVehicle',
+  order: 3,
+  create(ctx: GameContext) {
+    sys = new TitansSystem(ctx);
+    ctxRef = ctx;
+    return sys;
+  },
+});
+
+// ─────────────────────────────── helpers ───────────────────────────────
+function focusAbs(ctx: GameContext): { x: number; z: number } {
+  const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+  return { x: f.x + ctx.origin.offset.x, z: f.z + ctx.origin.offset.z };
+}
+
+const km = (m: number) => (m < 950 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
+/** Compass heading (deg, 0 = north = −Z, 90 = east) from a to b (ABSOLUTE x/z). */
+const headingTo = (ax: number, az: number, bx: number, bz: number) => (((Math.atan2(bx - ax, -(bz - az)) * 180) / Math.PI) + 360) % 360;
+
+const DIRS: Record<string, [number, number]> = {
+  n: [0, -1], north: [0, -1], ne: [0.7071, -0.7071], e: [1, 0], east: [1, 0], se: [0.7071, 0.7071], s: [0, 1], south: [0, 1],
+  sw: [-0.7071, 0.7071], w: [-1, 0], west: [-1, 0], nw: [-0.7071, -0.7071],
+};
+
+/** A fall direction word (n e s w ne …, a compass bearing in deg, 'away' / none = away from the camera). */
+function dirOf(word: string | undefined, ctx: GameContext, s: TitanSite): [number, number] {
+  if (word && DIRS[word]) return DIRS[word];
+  const deg = word !== undefined ? Number(word) : NaN;
+  if (Number.isFinite(deg)) {
+    const a = (deg * Math.PI) / 180;
+    return [Math.sin(a), -Math.cos(a)];
+  }
+  const c = ctx.engine.camera.position;
+  const o = ctx.origin.offset;
+  const dx = s.ax - (c.x + o.x), dz = s.az - (c.z + o.z);
+  const l = Math.hypot(dx, dz);
+  return l > 1 ? [dx / l, dz / l] : [1, 0];
+}
+
+/** Resolve 'nearest' | 'city' | 'eldest' | a key ('titan-12_-80') to a site near the focus. */
+function resolve(word: string | undefined, ctx: GameContext): TitanSite | null {
+  if (!sys) return null;
+  const p = focusAbs(ctx);
+  if (word && word.startsWith('titan-')) return sys.siteByKey(word);
+  if (word === 'city' || word === 'canopy') return sys.nearestSite(p.x, p.z, (s) => s.city);
+  if (word === 'eldest') return sys.nearestSite(p.x, p.z, (s) => s.eldest, 120);
+  return sys.nearestSite(p.x, p.z);
+}
+
+const isTarget = (w: string) => w === 'nearest' || w === 'city' || w === 'canopy' || w === 'eldest' || w.startsWith('titan-');
+
+/** Teleport words: in the air facing the trunk at canopy height (a jet), on the floor, or onto a deck. */
+function goTo(ctx: GameContext, s: TitanSite, how: string, extra = ''): string {
+  if (!sys) return 'error: titans are off';
+  const L = sys.recOf(s).layout;
+  if (how === 'deck' || how === 'city') {
+    const d = L.decks.find((x) => x.kind === 'ring') ?? L.decks.find((x) => x.kind === 'limb');
+    if (!d) return `error: ${s.name} has no canopy city (try "canopy go deck": it picks the nearest city titan)`;
+    const n = sys.prepare(s, 40);
+    if (!n?.ready) return 'error: the titan is still loading, try again in a second';
+    const base = sys.recOf(s).baseY;
+    let x = s.ax, z = s.az, heading = 0;
+    if (d.kind === 'ring') {
+      const a = s.yaw + 0.4;
+      const r = d.r - 9; // the promenade along the rail, the towers behind you, the forest a kilometre below
+      x = s.ax + Math.sin(a) * r;
+      z = s.az + Math.cos(a) * r;
+      heading = headingTo(x, z, s.ax + Math.sin(a) * (r + 100), s.az + Math.cos(a) * (r + 100));
+    } else {
+      x = s.ax + d.cx;
+      z = s.az + d.cz;
+      heading = headingTo(s.ax, s.az, x, z);
+    }
+    const rep = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} exact y ${(base + d.y + 1.5).toFixed(1)} foot heading ${Math.round(heading)}${extra}`);
+    return rep.startsWith('error') ? rep : `${s.name}'s canopy city, ${km(d.y)} up on a ${d.kind} deck · ${rep}`;
+  }
+  if (how === 'base' || how === 'floor' || how === 'ground') {
+    const a = s.yaw + Math.PI / Math.max(3, L.roots.length);
+    const r = s.R0 * 3.6;
+    const x = s.ax + Math.sin(a) * r, z = s.az + Math.cos(a) * r;
+    const rep = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} exact heading ${Math.round(headingTo(x, z, s.ax, s.az))}${extra}`);
+    return rep.startsWith('error') ? rep : `the floor at ${s.name}'s roots (${(s.H / 1000).toFixed(1)} km above you) · ${rep}`;
+  }
+  // air: 2.2 km out at city height, facing the trunk
+  const back = Math.max(1600, s.H * 0.75);
+  const a = s.yaw + 2.2;
+  const x = s.ax + Math.sin(a) * back, z = s.az + Math.cos(a) * back;
+  const agl = Math.round(s.H * 0.62);
+  const rep = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} agl ${agl} heading ${Math.round(headingTo(x, z, s.ax, s.az))} jet${extra}`);
+  return rep.startsWith('error') ? rep : `${s.name} (${(s.H / 1000).toFixed(1)} km${s.city ? ', canopy city' : ''}) dead ahead, ${km(back)} out at ${km(agl)} · ${rep}`;
+}
+
+// ─────────────────────────────── commands ───────────────────────────────
+registerAgentCommand('titans', (args, _raw, ctx) => {
+  if (!sys) return 'error: titans are off';
+  const n = Math.max(1, Math.min(30, parseInt(args[0] ?? '6', 10) || 6));
+  const p = focusAbs(ctx);
+  let list = sys.list(n);
+  if (!list.length) {
+    const s = sys.nearestSite(p.x, p.z);
+    if (!s) return 'no titan forest within reach (they grow due north, 300–700 km out: "biome go titans")';
+    return `no titan in view · the nearest is ${s.name} (${s.key}) ${km(Math.hypot(s.ax - p.x, s.az - p.z))} away, ${compass(Math.atan2(s.ax - p.x, -(s.az - p.z)))} · "titan go nearest"`;
+  }
+  list = list.slice(0, n);
+  const lines = list.map((r) => {
+    const st = r.near?.state ?? (sys!.wrecked.get(r.site.key)?.fallen ? 'down' : 'standing');
+    return `${r.site.key} · ${r.site.name} · ${(r.site.H / 1000).toFixed(1)} km${r.site.city ? ' · city' : ''}${r.site.eldest ? ' · ELDEST' : ''} · ${km(r.d)} ${compass(Math.atan2(r.site.ax - p.x, -(r.site.az - p.z)))} · ${st}`;
+  });
+  return `${sys.count} titans within ${km(sys.reach)}:\n${lines.join('\n')}`;
+}, 'titans [n] · the nearest titan trees: key, name, height, city, distance, direction, state (standing / cracking / falling / down)', { feature: NAME });
+
+registerAgentCommand('titan', (args, _raw, ctx) => {
+  if (!sys) return 'error: titans are off';
+  const sub = args[0] ?? 'go';
+  const rest = args.slice(1);
+  if (sub === 'fell' || sub === 'fall' || sub === 'down' || sub === 'chop') {
+    const target = rest.find(isTarget);
+    const s = resolve(target, ctx);
+    if (!s) return 'error: no titan within reach ("biome go titans" first)';
+    const dw = rest.find((w) => !isTarget(w));
+    const [dx, dz] = dirOf(dw, ctx, s);
+    return sys.fell(s, dx, dz);
+  }
+  if (sub === 'snap' || sub === 'limb') return snapCmd(rest, ctx);
+  if (sub === 'restore' || sub === 'regrow' || sub === 'reset') {
+    const n = sys.restoreAll();
+    return n ? `${n} titan${n > 1 ? 's' : ''} standing again` : 'every titan already stands';
+  }
+  if (sub === 'go' || sub === 'goto' || sub === 'tp') {
+    const s = resolve(rest.find(isTarget), ctx);
+    if (!s) return 'error: no titan within reach ("biome go titans" first)';
+    const how = rest.find((w) => w === 'air' || w === 'base' || w === 'floor' || w === 'deck' || w === 'city' || w === 'ground') ?? 'air';
+    return goTo(ctx, s, how);
+  }
+  if (sub === 'info' || sub === 'status') {
+    const s = resolve(rest[0], ctx);
+    if (!s) return 'error: no titan within reach';
+    const r = sys.recOf(s);
+    const L = r.layout;
+    return `${s.name} (${s.key}) · ${(s.H / 1000).toFixed(2)} km tall, trunk ${Math.round(s.R0 * 2)} m thick · ${L.limbs.length} limbs, ${L.roots.length} roots · ${s.city ? `canopy city: ${L.decks.length} decks, ${L.buildings.length} buildings${L.strip ? ', branch airstrip' : ''}` : 'no city'} · ${r.near?.state ?? (sys.wrecked.get(s.key)?.fallen ? 'down' : 'standing')}`;
+  }
+  return 'error: titan fell [nearest|city|eldest|<key>] [n|e|s|w|ne…|<deg>|away] · titan go [nearest|city|eldest|<key>] [air|deck|base] · titan snap [nearest] · titan info · titan restore';
+}, 'titan fell [nearest|city|eldest|<key>] [n|e|s|w|ne|…|<deg>] (default: away from the camera; the crown lands in ~30 s, the next titan in its path goes too) · titan go [nearest|city|eldest|<key>] [air|deck|base] · titan snap [nearest] (a limb) · titan info [key] · titan restore (stand them all up again)', { feature: NAME });
+
+function snapCmd(args: string[], ctx: GameContext): string {
+  if (!sys) return 'error: titans are off';
+  const s = resolve(args.find(isTarget), ctx);
+  if (!s) return 'error: no titan within reach';
+  const n = sys.prepare(s, 40);
+  if (!n?.ready) return 'error: the titan is still loading, try again in a second';
+  if (n.falling || n.down) return `error: ${s.name} is ${n.state}`;
+  const idxWord = args.find((w) => /^\d+$/.test(w));
+  const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+  const i = idxWord !== undefined ? parseInt(idxWord, 10) : n.nearestLimb(f);
+  if (i < 0 || !n.snap(i)) return `error: no limb to snap on ${s.name}`;
+  const L = n.layout.limbs[i];
+  return `limb ${i} of ${s.name} snaps at the trunk: ${km(L.len)} of wood ${km(L.y)} up comes down${n.layout.decks.some((d) => d.limb === i) ? ' with its houses' : ''}`;
+}
+
+registerAgentCommand('limb', (args, _raw, ctx) => {
+  const sub = args[0] ?? 'snap';
+  if (sub === 'snap' || sub === 'break' || sub === 'drop') return snapCmd(args.slice(1), ctx);
+  return 'error: limb snap [nearest|<titan key>] [limb index]';
+}, 'limb snap [nearest|<titan key>] [index] · snap a titan limb at the trunk (the one nearest to you): it drops a kilometre with its deck and houses and may tear the limbs below off', { feature: NAME });
+
+registerAgentCommand('canopy', (args, _raw, ctx) => {
+  if (!sys) return 'error: titans are off';
+  const sub = args[0] ?? 'go';
+  if (sub !== 'go' && sub !== 'goto' && sub !== 'tp') return 'error: canopy go [air|deck]';
+  const p = focusAbs(ctx);
+  const s = sys.nearestSite(p.x, p.z, (x) => x.city);
+  if (!s) return 'error: no canopy city within reach';
+  const how = args[1] === 'deck' || args[1] === 'city' ? 'deck' : 'air';
+  return goTo(ctx, s, how);
+}, 'canopy go [air|deck] · the nearest canopy city: air = in a jet 2 km out at city height facing the trunk; deck = on foot on a ring deck among the towers', { feature: NAME });
+
+registerAgentState(NAME, () => sys?.state() ?? null);
+
+// ─────────────────────────────── places ───────────────────────────────
+let placeCache: { x: number; z: number; t: number; list: PlaceDef[] } | null = null;
+registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
+  if (!sys || !ctx.origin) return [];
+  const p = focusAbs(ctx);
+  if (placeCache && Math.hypot(placeCache.x - p.x, placeCache.z - p.z) < 5000) return placeCache.list;
+  const list: PlaceDef[] = [];
+  try {
+    const city = sys.nearestSite(p.x, p.z, (s) => s.city);
+    if (city) {
+      const back = Math.max(1600, city.H * 0.75);
+      const a = city.yaw + 2.2;
+      const x = city.ax + Math.sin(a) * back, z = city.az + Math.cos(a) * back;
+      list.push({
+        id: 'titans.canopy', name: `Canopy City · ${city.name}`, icon: '🏙️', category: 'biome', feature: NAME, ax: x, az: z, ring: 3,
+        blurb: `A city in the crown of a ${(city.H / 1000).toFixed(1)} km titan tree`, arrive: { agl: Math.round(city.H * 0.62), heading: Math.round(headingTo(x, z, city.ax, city.az)) },
+      });
+      const L = sys.recOf(city).layout;
+      if (L.strip) {
+        // a landing approach: 3.5 km out on the runway line, at deck height
+        const yaw = L.strip.yaw;
+        const ax = L.strip.ax - Math.sin(yaw) * 3500, az = L.strip.az - Math.cos(yaw) * 3500;
+        list.push({
+          id: 'titans.airstrip', name: `Branch Airstrip · ${city.name}`, icon: '🛬', category: 'biome', feature: NAME, ax, az, ring: 3,
+          blurb: 'A 1.2 km runway along a flattened limb, a kilometre and a half up: line up and land',
+          arrive: { agl: Math.round(L.strip.y + 120), heading: Math.round(headingTo(ax, az, L.strip.ax, L.strip.az)), speed: 80 },
+        });
+      }
+      const a2 = city.yaw + Math.PI / Math.max(3, L.roots.length);
+      const fx = city.ax + Math.sin(a2) * city.R0 * 3.6, fz = city.az + Math.cos(a2) * city.R0 * 3.6;
+      list.push({
+        id: 'titans.floor', name: `Titan Floor · under ${city.name}`, icon: '🌿', category: 'biome', feature: NAME, ax: fx, az: fz, ring: 3,
+        blurb: 'Green twilight between buttress roots that arch like bridges', arrive: { agl: 0, heading: Math.round(headingTo(fx, fz, city.ax, city.az)) },
+      });
+    }
+    const eld = sys.nearestSite(p.x, p.z, (s) => s.eldest, 120);
+    if (eld) {
+      const back = 3400;
+      const x = eld.ax + Math.sin(eld.yaw) * back, z = eld.az + Math.cos(eld.yaw) * back;
+      list.push({
+        id: 'titans.eldest', name: 'The Eldest', icon: '🌳', category: 'biome', feature: NAME, ax: x, az: z, ring: 3,
+        blurb: 'A 4.5 km titan carrying three canopy cities', arrive: { agl: 2600, heading: Math.round(headingTo(x, z, eld.ax, eld.az)) },
+      });
+    }
+  } catch {
+    /* lattice not ready */
+  }
+  placeCache = { x: p.x, z: p.z, t: 0, list };
+  return list;
+}, { feature: NAME }));
+
+// ─────────────────────────────── codex ───────────────────────────────
+registerCodex({
+  id: 'B16',
+  title: 'Titan trees',
+  pitch: '4 km trees with cities in their crowns: fly between them, crash into them, fell them. Bombs or a nuke at a trunk\'s base bring a titan down in 30 s of fall (and the next one in its path); a jumbo or a big missile snaps a kilometre-long limb with its houses.',
+  category: 'World',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys. Tab → Teleport → Biomes → Titan trees, or Places → Canopy City / Branch Airstrip / Titan Floor / The Eldest. Fire big weapons at a trunk\'s base to fell it.',
+    pad: 'GOD → Teleport → Places → Canopy City. Fire big weapons at a trunk\'s base to fell it.',
+    phone: '☰ GOD → Teleport → Places → Canopy City. Fire big weapons at a trunk\'s base to fell it.',
+  },
+  tryIt: 'time 17:00; canopy go air; wait 2; titan fell nearest e',
+});
+
+export function titansCtx(): GameContext | null {
+  return ctxRef;
+}
