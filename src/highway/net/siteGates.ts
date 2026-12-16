@@ -11,6 +11,7 @@ import '../../features/chain/gen';
 import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
 import { nearHome } from './lattice';
 import { registerSpurSource, type SpurGate, type SpurSource } from './spurs';
+import { len2 } from '../../core/math';
 
 /**
  * R01-c · Structure sites → spur gates (PURE, worker-safe, ABSOLUTE coordinates).
@@ -70,7 +71,7 @@ function gateOfSite(s: StructureSite): SpurGate | null {
   const g = s.gate;
   if (!t?.gate || !g) return null;
   let dx = g.ax - s.ax, dz = g.az - s.az;
-  const L = Math.hypot(dx, dz);
+  const L = len2(dx, dz);
   if (L < 1) return null;
   dx /= L;
   dz /= L;
@@ -147,8 +148,8 @@ export function siteGatesKnownNear(x: number, z: number, r: number, vistaOnly = 
   const j0 = Math.floor((z - r) / SITE_CELL), j1 = Math.floor((z + r) / SITE_CELL);
   for (let j = j0; j <= j1; j++)
     for (let i = i0; i <= i1; i++)
-      for (const g of cells.get(ck(i, j)) ?? []) if ((!vistaOnly || g.vista) && Math.hypot(g.x - x, g.z - z) <= r) out.push(g);
-  out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+      for (const g of cells.get(ck(i, j)) ?? []) if ((!vistaOnly || g.vista) && len2(g.x - x, g.z - z) <= r) out.push(g);
+  out.sort((a, b) => len2(a.x - x, a.z - z) - len2(b.x - x, b.z - z));
   return out;
 }
 

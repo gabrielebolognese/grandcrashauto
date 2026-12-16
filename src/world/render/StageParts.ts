@@ -3,6 +3,7 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { ConcertData } from '../types';
+import { len2 } from '../../core/math';
 
 type Part = NonNullable<ConcertData['parts']>[number];
 
@@ -84,7 +85,7 @@ export class StageParts {
   /** A crash / blast at `pos`: within `reach` m of the stage it collapses (k = violence). */
   hit(pos: THREE.Vector3, vel: THREE.Vector3 | null, reach: number, k: number): void {
     if (this.broken.value) return;
-    const d0 = Math.hypot(pos.x - this.center.x, pos.z - this.center.z);
+    const d0 = len2(pos.x - this.center.x, pos.z - this.center.z);
     if (d0 > reach + 14 || pos.y - this.center.y > reach) return;
     this.broken.value = true;
     // dressing: remember where it hangs relative to its part

@@ -4,6 +4,7 @@ import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
 import type { ConcertData } from '../types';
 import { StageParts } from './StageParts';
+import { len2 } from '../../core/math';
 
 /**
  * Beach concert dressing on top of the solid stage (CityGen.concertGrounds): animated LED wall, sweeping light beams,
@@ -241,7 +242,7 @@ export class ConcertStage {
     if (this.powerOff.value > 0) this.powerOff.value = Math.min(1, this.powerOff.value + dt / 2.5);
     const p = this.group.position;
     const o = this.group.parent?.position; // world root (shifted with the floating origin)
-    this.group.visible = Math.hypot(cam.x - p.x - (o?.x ?? 0), cam.z - p.z - (o?.z ?? 0)) < this.hideDist;
+    this.group.visible = len2(cam.x - p.x - (o?.x ?? 0), cam.z - p.z - (o?.z ?? 0)) < this.hideDist;
   }
 
   /** Floating origin: the group lives under the world root (shifted with it); nothing cached here. */

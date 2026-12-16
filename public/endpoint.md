@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 296 · 2026-12-16
+Endpoint version: 297 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2982,8 +2982,10 @@ pier bursts into concrete chunks and **both spans on it swing down about their o
 end and slamming into the valley or the sea, **cars and trucks riding them down** (traffic on a falling span turns
 physical; the player's car rides the span within 1 km). **Shoot a deck piece**: the span folds in a V about its two
 piers. Lose two neighbouring piers: the span between them drops flat. A falling span can crush the next pier
-(dominoes). Spans plunging into water throw a wall of spray. **Traffic queues at the broken edge** from both sides
-(lanes close over the gap); the road below the gap counts as gone (no respawn on it, the ground is the valley floor).
+(dominoes). Concrete chunks and dust burst off both fracture lines, spans plunging into water throw a wall of spray,
+and when **the deck under your own car goes** the game dips into slow motion for a breath ("⚠️ THE DECK IS GOING").
+**Traffic queues at the broken edge** from both sides (lanes close over the gap), **nav reroutes** around the broken
+road, and the road at the gap counts as gone (no respawn on it, the ground is the valley floor).
 A span cut by a streaming boundary still swings as one. Fallen pieces stay where they landed (you can drive on them)
 until `bridges reset`, Restore destruction, or until that stretch of road streams out (~1.2 km away) and back.
 
@@ -4136,6 +4138,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v297 · 2026-12-16:** When a bridge span falls, the cars on it now ride it down instead of being crushed by it, the game breathes into slow motion if it is your deck, chunks burst off the broken ends, traffic queues at the edge and nav reroutes. Try: bridge go; bridge break ahead.
 
 - **v296 · 2026-12-16:** Every highway and country bridge now breaks: blow a pier and both spans swing down into the valley or sea with the traffic on them, cars queue at the broken edge. Try Tab ▸ World ▸ Bridges ▸ Drive onto the nearest bridge, then Drop the span ahead (or: bridge go; bridge break ahead).
 

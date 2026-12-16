@@ -24,6 +24,7 @@ import type { TaskHandle } from '../core/Tasks';
 import { CELL as AP_CELL, airportCellKnown } from '../features/airports/gen';
 import { chunkRowsOf, bridgePlanOf } from './net/bridgePlan';
 import { BRIDGE_HOOK, type BridgeChunk, type BridgeChunkMesh } from './bridgeHook';
+import { len2 } from '../core/math';
 
 /**
  * Endless highway network (SPEC-PART3 §4, §8). Generation is PURE and ABSOLUTE (src/highway/net — also used by the
@@ -124,7 +125,7 @@ const cellKey = (cx: number, cz: number) => (cx + 50000) * 100000 + (cz + 50000)
 const segDist = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
   const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
-  return Math.hypot(ax + dx * t - px, az + dz * t - pz);
+  return len2(ax + dx * t - px, az + dz * t - pz);
 };
 const strHash = (k: string) => {
   let h = 0x811c9dc5;
@@ -341,7 +342,7 @@ export class Highways implements IHighways {
     this.refreshT -= realDt;
     this.farT -= realDt;
     this.netClient.update(realDt);
-    const moved = Math.hypot(this.focusAbs.x - this.lastRefreshPos.x, this.focusAbs.z - this.lastRefreshPos.z);
+    const moved = len2(this.focusAbs.x - this.lastRefreshPos.x, this.focusAbs.z - this.lastRefreshPos.z);
     if (this.refreshT <= 0 || moved > 60) this.refresh(false);
     // Z02 (ASK from T1's hitch tour): the jobs run as ONE ctx.tasks slice: 2 ms per frame, 6 ms while the reset /
     // teleport fade covers the screen (a teleport used to run 120 ms of jobs in one frame). Arrivals wait for the
@@ -369,13 +370,13 @@ export class Highways implements IHighways {
     const fx = this.focusAbs.x, fz = this.focusAbs.z;
     const dx = B.x - A.x, dz = B.z - A.z, l2 = dx * dx + dz * dz || 1;
     const t = Math.max(0, Math.min(1, ((fx - A.x) * dx + (fz - A.z) * dz) / l2));
-    return Math.hypot(A.x + dx * t - fx, A.z + dz * t - fz);
+    return len2(A.x + dx * t - fx, A.z + dz * t - fz);
   }
 
   private boxDist(minX: number, minZ: number, maxX: number, maxZ: number): number {
     const fx = this.focusAbs.x, fz = this.focusAbs.z;
     const dx = Math.max(minX - fx, 0, fx - maxX), dz = Math.max(minZ - fz, 0, fz - maxZ);
-    return Math.hypot(dx, dz);
+    return len2(dx, dz);
   }
 
   private refresh(force: boolean): void {
@@ -389,7 +390,7 @@ export class Highways implements IHighways {
     //    time-sliced scan: building a country junction costs ~25 terrain samples). Z02: the highway lattice is found by
     //    a sliced scan too (a fresh area = ~120 junctions + their water chords: 30–130 ms that used to land in one
     //    frame); a scan for a place you left (teleport) is dropped and started again here.
-    const scanD = Math.hypot(fx - this.netScanAt.x, fz - this.netScanAt.z);
+    const scanD = len2(fx - this.netScanAt.x, fz - this.netScanAt.z);
     if (scanD > 1500) this.leftArea(fx, fz, RR);
     // (force = the synchronous flushes: re-plan rounds there must not rescan the same spot, or the loop never drains)
     if (!this.netScanJob && ((force && scanD > 50) || scanD > 400)) {
@@ -412,7 +413,7 @@ export class Highways implements IHighways {
     // R01-c · structure sites (S01 wonders, W05 landmarks): the worker places them and returns their spur gates (every
     // gate a spur within SR may start from); the spurs themselves come with spursNearRect above
     if (SR > 0 && CR > 0 && siteGatesOn()) this.requestCells('sites', SITE_CELL, siteGateCellKnown, fx, fz, SR + C.spur.maxLen + 200);
-    const cScanD = Math.hypot(fx - this.cScanAt.x, fz - this.cScanAt.z);
+    const cScanD = len2(fx - this.cScanAt.x, fz - this.cScanAt.z);
     if (this.cScanJob && cScanD > 1500) {
       // Z02: you left (teleport): scan here instead (a job that never started skips its finally: clear by hand)
       this.dropJob(this.cScanJob);
@@ -495,7 +496,7 @@ export class Highways implements IHighways {
       this.dropJob(this.netScanJob);
       this.netScanJob = null; // (a job that never started skips its finally)
     }
-    if (this.farJob && Math.hypot(fx - this.farAx, fz - this.farAz) > 3000) {
+    if (this.farJob && len2(fx - this.farAx, fz - this.farAz) > 3000) {
       this.dropJob(this.farJob);
       this.farJob = null;
     }
@@ -530,7 +531,7 @@ export class Highways implements IHighways {
   /** Distance from the isReady pin (ABSOLUTE) to a chunk's box. */
   private pinDist(c: ChunkRec): number {
     const dx = Math.max(c.minX - this.pinX, 0, this.pinX - c.maxX), dz = Math.max(c.minZ - this.pinZ, 0, this.pinZ - c.maxZ);
-    return Math.hypot(dx, dz);
+    return len2(dx, dz);
   }
 
   /**
@@ -605,7 +606,7 @@ export class Highways implements IHighways {
       const order = (ring: number): number[] => {
         const out: number[] = [];
         for (let j = r.j0 - ring; j <= r.j1 + ring; j++) for (let i = r.i0 - ring; i <= r.i1 + ring; i++) out.push(i, j);
-        const d = (k: number) => Math.hypot(out[k] * C.cell - fx, C.rowZ0 - out[k + 1] * C.cell - fz);
+        const d = (k: number) => len2(out[k] * C.cell - fx, C.rowZ0 - out[k + 1] * C.cell - fz);
         const idx: number[] = [];
         for (let k = 0; k < out.length; k += 2) idx.push(k);
         idx.sort((a, b) => d(a) - d(b));
@@ -664,7 +665,7 @@ export class Highways implements IHighways {
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
           if (known(i, j) || nc.isPending(kind, i, j)) continue;
-          const d = Math.hypot((i + 0.5) * cell - fx, (j + 0.5) * cell - fz);
+          const d = len2((i + 0.5) * cell - fx, (j + 0.5) * cell - fz);
           if (d < bd) {
             bd = d;
             bi = i;
@@ -686,7 +687,7 @@ export class Highways implements IHighways {
       const cell = C.cell;
       const dist = (k: string) => {
         const p = parseIJ(k.slice(1));
-        return p ? Math.hypot((p[0] + 0.5) * cell - fx, (p[1] + 0.5) * cell - fz) : 1e9;
+        return p ? len2((p[0] + 0.5) * cell - fx, (p[1] + 0.5) * cell - fz) : 1e9;
       };
       const ds = keys.map(dist);
       const order = keys.map((_, i) => i).sort((a, b) => ds[a] - ds[b]);
@@ -700,7 +701,7 @@ export class Highways implements IHighways {
       }
       for (const i of order) {
         const n = getCNode(keys[i]);
-        if (!n || Math.hypot(n.x - fx, n.z - fz) > CR + 800) continue;
+        if (!n || len2(n.x - fx, n.z - fz) > CR + 800) continue;
         for (const e of presentIncidentC(keys[i])) if (this.edgeDist(e.a, e.b) < CR) this.wantRoute(e.key, e.a, e.b, 150);
         yield;
       }
@@ -756,7 +757,7 @@ export class Highways implements IHighways {
     // Z02: the airport cells its country junctions / avoid lists will look at, placed by the worker first
     const sg = job.seg;
     if (sg) {
-      const pad = 0.5 * Math.hypot(sg[2] - sg[0], sg[3] - sg[1]) + 2000;
+      const pad = 0.5 * len2(sg[2] - sg[0], sg[3] - sg[1]) + 2000;
       yield* this.airportGate(Math.min(sg[0], sg[2]) - pad, Math.min(sg[1], sg[3]) - pad, Math.max(sg[0], sg[2]) + pad, Math.max(sg[1], sg[3]) + pad);
     }
     const it = routeGen(key);
@@ -1355,7 +1356,7 @@ export class Highways implements IHighways {
       if (bi < 0) continue;
       const tx = r.tx[bi] + (r.tx[bi + 1] - r.tx[bi]) * bu, tz = r.tz[bi] + (r.tz[bi + 1] - r.tz[bi]) * bu;
       const px = r.x[bi] + (r.x[bi + 1] - r.x[bi]) * bu, pz = r.z[bi] + (r.z[bi + 1] - r.z[bi]) * bu;
-      const tl = Math.hypot(tx, tz) || 1;
+      const tl = len2(tx, tz) || 1;
       const l = ((ax - px) * -tz + (az - pz) * tx) / tl;
       out.push({ rec: g.rec, s: (bi + bu) * r.ds, l, d: Math.sqrt(best), i: bi });
     }
@@ -1466,7 +1467,7 @@ export class Highways implements IHighways {
           const dn = r.down; // S08: never respawn on a fallen bridge piece
           for (let i = g.i0; i <= g.i1; i++) {
             if (dn && (dn[Math.min(r.n - 1, i)] || (i > 0 && dn[i - 1]))) continue;
-            const d = Math.hypot(r.x[i] - ax, r.z[i] - az);
+            const d = len2(r.x[i] - ax, r.z[i] - az);
             if (d < R && (!best || d < best.d)) best = { r, i, d };
           }
         }
@@ -1507,7 +1508,7 @@ export class Highways implements IHighways {
     if (n.kind === 'exit' && n.exitTag) {
       const cp = this.cityExit(n.exitTag);
       if (cp) {
-        const d = Math.hypot(cp.x - p.x, cp.z - p.z);
+        const d = len2(cp.x - p.x, cp.z - p.z);
         if (d < 8) p = { x: cp.x, y: cp.y, z: cp.z };
         else if (!this.exitWarned && this.ctx.debug) {
           this.exitWarned = true;
@@ -1540,9 +1541,30 @@ export class Highways implements IHighways {
       laneOffset: laneStart(r.cls) + laneWOf(r.cls) / 2, laneW: laneWOf(r.cls), net: r.net, style: r.style || undefined,
     };
     this.graph.edges.push(e);
+    this.edgeOfRoute.set(r.key, e.id);
     A.edges.push(e.id);
     B.edges.push(e.id);
     for (const n of [A, B]) n.kind = n.edges.length >= 3 ? 'intersection' : n.edges.length === 2 ? 'junction' : 'end';
+    this.graphVersion++;
+  }
+
+  /** S08: graph edge per route key, open speed of the closed ones. */
+  private edgeOfRoute = new Map<string, number>();
+  private openKmh = new Map<number, number>();
+
+  /** S08: a fallen bridge closes its road for nav (A* sees a crawl: it goes round), rebuilt = open again. */
+  setRouteClosed(key: string, closed: boolean): void {
+    const id = this.edgeOfRoute.get(key);
+    const e = id === undefined ? undefined : this.graph.edges[id];
+    if (!e) return;
+    const was = this.openKmh.get(e.id);
+    if (closed && was === undefined) {
+      this.openKmh.set(e.id, e.speedLimitKmh);
+      e.speedLimitKmh = 1;
+    } else if (!closed && was !== undefined) {
+      e.speedLimitKmh = was;
+      this.openKmh.delete(e.id);
+    } else return;
     this.graphVersion++;
   }
 
@@ -1587,7 +1609,7 @@ export class Highways implements IHighways {
       const r = rec.r;
       for (const m of r.features.megas) {
         const i = Math.max(0, Math.min(r.n, Math.round(m.sA / r.ds)));
-        const d = Math.hypot(r.x[i], r.z[i]);
+        const d = len2(r.x[i], r.z[i]);
         if (!best || d < best.d) best = { id: `hw-jump-${r.key}`, d };
       }
     }
@@ -1655,11 +1677,11 @@ export class Highways implements IHighways {
     for (let i = Math.max(0, bi - 3); i < Math.min(r.n, bi + 3); i++) {
       const x0 = r.x[i], z0 = r.z[i], dx = r.x[i + 1] - x0, dz = r.z[i + 1] - z0, l2 = dx * dx + dz * dz || 1;
       const u = Math.max(0, Math.min(1, ((ax - x0) * dx + (az - z0) * dz) / l2));
-      const px = x0 + dx * u, pz = z0 + dz * u, d = Math.hypot(px - ax, pz - az);
+      const px = x0 + dx * u, pz = z0 + dz * u, d = len2(px - ax, pz - az);
       if (d < bdd) {
         bdd = d;
         bs = (i + u) * r.ds;
-        const tl = Math.hypot(dx, dz) || 1;
+        const tl = len2(dx, dz) || 1;
         bl = ((ax - px) * -dz + (az - pz) * dx) / tl;
       }
     }

@@ -82,6 +82,11 @@ export interface StructureSpec {
   debrisLook?: DamageMaterial;
   /** Optional: debris / rubble tint (hex). */
   color?: number;
+  /** T5 hook (S08): structures sharing a group (one bridge split across streamed chunks) never crush / drag each other
+   *  while falling; `riders`: vehicles and people near a falling block ride it (a bridge deck): its sweep doesn't crush
+   *  them (the landing still does). */
+  group?: string;
+  riders?: boolean;
 }
 
 export interface StructureHandle {

@@ -12,6 +12,7 @@ import { PROP_UNIFORMS, makeCarMaterial, makePropMaterial } from './materials';
 import { buildRegistry, carCollider, carLampsFor, disposeRegistry, kindByName, kinds, type KindDef, type VariantOut } from './registry';
 import { F, ItemStore } from './store';
 import { buildTestLayout } from './testLayout';
+import { len2 } from '../../core/math';
 
 /** Placement kind → render kind. Unknown kinds resolve to null (skipped). Extend here for new PropKinds. */
 const RESOLVERS: Record<string, (p: PropPlacement, seats: number | undefined) => string> = {
@@ -152,7 +153,7 @@ export class Props implements IProps {
       store.inst[i * 4 + 2] = 1;
       if (pl.kind === 'bench') {
         for (let k = 0; k < shelterSeats.length; k += 2) {
-          if (Math.hypot(pl.p.x - shelterSeats[k], pl.p.z - shelterSeats[k + 1]) < 1.0) {
+          if (len2(pl.p.x - shelterSeats[k], pl.p.z - shelterSeats[k + 1]) < 1.0) {
             store.flags[i] = F.HIDDEN;
             this.lockedHidden[i] = 1;
           }

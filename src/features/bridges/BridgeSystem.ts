@@ -10,6 +10,8 @@ import { isMinor } from '../../highway/net/lattice';
 import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
 import { BRIDGES } from './config';
 import { StandIns } from './StandIns';
+import { len2 } from '../../core/math';
+import { addUpdateRange } from '../../core/nogc';
 
 /** Segment kinds of a section: a deck piece, a pier (drawn by this chunk), a pier of a neighbour chunk (invisible copy:
  * it breaks when the real one does), a land / pylon support (invisible, never breaks). */
@@ -121,6 +123,8 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
 
   dispose(): void {
     if (BRIDGE_HOOK.h === this) BRIDGE_HOOK.h = null;
+    if (this.slowT > 0) this.ctx.game.holdTimeScale('bridges', null);
+    this.slowT = 0;
     for (const s of [...this.sections]) this.dropSection(s);
     this.sections.length = 0;
     this.piers.clear();
@@ -280,6 +284,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     const name = bridgeName(r, run.a, run.b);
     const h = col.register({
       name, kind: 'bridge', segments, links, mode: 'auto', damageKind: 'structure', debrisLook: 'concrete', color: 0xd8d2c6,
+      group: `${r.key}#${ri}`, riders: true,
       onFall: (s) => this.onFall(sec, s),
       onLand: (p, e) => this.onLand(sec, p, e),
     });
@@ -291,6 +296,10 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     void minY;
     this.sections.push(sec);
     this.stats.sections = this.sections.length;
+    for (const g of segs) {
+      if (g.kind === K_DECK) this.stats.pieces++;
+      else if (g.kind === K_PIER) this.stats.piers++;
+    }
     // copies of piers that are already down elsewhere go now
     for (let i = 0; i < segs.length; i++) {
       if (segs[i].kind !== K_COPY) continue;
@@ -326,6 +335,11 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     const k = this.sections.indexOf(s);
     if (k >= 0) this.sections.splice(k, 1);
     this.stats.sections = this.sections.length;
+    for (const g of s.segs) {
+      if (g.kind === K_DECK) this.stats.pieces--;
+      else if (g.kind === K_PIER) this.stats.piers--;
+      if (g.hidden) this.stats.down = Math.max(0, this.stats.down - 1);
+    }
   }
 
   // ───────────────────────────── D03 → visuals ─────────────────────────────
@@ -391,7 +405,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
             arr[v + 1] = y;
             arr[v + 2] = z;
           }
-          attr.addUpdateRange(s0, n);
+          addUpdateRange(attr, s0, n);
         }
         attr.needsUpdate = true;
         saved.push(buf);
@@ -418,7 +432,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
           const s0 = rr[q] * 3, n = rr[q + 1] * 3;
           arr.set(buf.subarray(w, w + n), s0);
           w += n;
-          attr.addUpdateRange(s0, n);
+          addUpdateRange(attr, s0, n);
         }
         attr.needsUpdate = true;
       }
@@ -508,12 +522,14 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
       if (g && g.kind === K_DECK && !g.hidden) this.hide(sec, g);
     }
     let nDeck = 0;
-    _a.set(0, 0, 0);
     let cx = 0, cy = 0, cz = 0, n = 0;
+    let first = -1, last = -1;
     for (const i of segIdx) {
       const g = sec.segs[i];
       if (!g || g.kind !== K_DECK) continue;
       nDeck++;
+      if (first < 0 || g.r0 < sec.segs[first].r0) first = i;
+      if (last < 0 || g.r0 > sec.segs[last].r0) last = i;
       if (sec.h.segment?.(i, _seg)) {
         cx += _seg.center.x;
         cy += _seg.center.y;
@@ -524,18 +540,40 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     if (!nDeck || !n) return;
     this.stats.falls++;
     _c.set(cx / n, cy / n, cz / n);
-    // traffic on the span: physical, so it rides the span down / drops
+    const reach = Math.max(16, nDeck * 14);
+    // traffic on the span: physical, so it rides the span down / drops (out of physics range: gone)
     const traffic = this.ctx.features.traffic;
     try {
-      traffic?.blast(_c, Math.max(14, nDeck * 14), BRIDGES.trafficKick);
+      if (traffic?.dropCars) traffic.dropCars(_c, reach, BRIDGES.trafficKick);
+      else traffic?.blast(_c, reach, BRIDGES.trafficKick);
     } catch (err) {
       reportError('[bridges] traffic kick failed', err);
+    }
+    // concrete chunks and dust off both fracture lines
+    const dmg = this.ctx.damage;
+    for (const [i, sgn] of [[first, -1], [last, 1]] as const) {
+      if (i < 0 || !sec.h.segment?.(i, _seg)) continue;
+      _b.set(0, 0, sgn * _seg.half.z).applyQuaternion(_seg.quat).add(_seg.center);
+      try {
+        dmg?.debris.burst(_b, { count: 7, size: 1.1, look: 'concrete', color: 0xd8d2c6, speed: 5 });
+        this.ctx.fx.dust(_b, 1.6);
+      } catch {
+        /* pools */
+      }
+    }
+    // the deck under YOU goes: a breath of slow motion
+    const f = this.ctx.control?.active?.focus;
+    if (f && len2(f.x - _c.x, f.z - _c.z) < reach + 10 && Math.abs(f.y - _c.y) < 8 && this.slowT <= 0) {
+      this.slowT = BRIDGES.slowmoS;
+      this.ctx.game.holdTimeScale('bridges', Math.max(0.05, BRIDGES.slowmo));
+      this.ctx.events.emit('toast', { text: '⚠️ THE DECK IS GOING', ms: 1800 });
+      this.ctx.events.emit('vibrate', { pattern: [60, 40, 160] });
     }
     this.ctx.events.emit('bridges.fall', { position: _c, pieces: nDeck, height: sec.height, water: sec.water });
     const o = this.ctx.origin.offset;
     this.marks.ring('collapse', _c.x + o.x, _c.z + o.z, Math.max(40, nDeck * 16), '🌉 Bridge down');
     const cam = this.ctx.engine.camera.position;
-    const d = Math.hypot(cam.x - _c.x, cam.z - _c.z);
+    const d = len2(cam.x - _c.x, cam.z - _c.z);
     if (this.clock - this.toastT > BRIDGES.toastS && d < 2500) {
       this.toastT = this.clock;
       const what = sec.water ? 'into the water' : sec.height > 40 ? `${Math.round(sec.height)} m down` : 'down';
@@ -575,6 +613,18 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
   }
 
   // ───────────────────────────── loop ─────────────────────────────
+  private slowT = 0;
+
+  /** Real time (every state): the slow-motion breath ends. */
+  ui(realDt: number): void {
+    if (this.slowT <= 0) return;
+    this.slowT -= Math.min(0.1, Math.max(0, realDt));
+    if (this.slowT <= 0) {
+      this.slowT = 0;
+      this.ctx.game.holdTimeScale('bridges', null);
+    }
+  }
+
   update(dt: number): void {
     this.clock += dt;
     this.stand.update();
@@ -596,22 +646,21 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     }
     if (this.dirtyRoutes.size) {
       const tr = this.ctx.features.traffic;
+      const hw = this.ctx.highways as unknown as { setRouteClosed?: (key: string, closed: boolean) => void } | undefined;
       for (const r of this.dirtyRoutes) {
         try {
+          // traffic queues at the gap; nav goes round (the whole edge: A* has no idea of half a road)
           tr?.bridgeChanged?.(r);
+          let any = false;
+          const dn = r.down;
+          if (dn) for (let i = 0; i < dn.length && !any; i++) any = dn[i] === 1;
+          hw?.setRouteClosed?.(r.key, any);
         } catch (err) {
-          reportError('[bridges] traffic closure failed', err);
+          reportError('[bridges] road closure failed', err);
         }
       }
       this.dirtyRoutes.clear();
     }
-    let pieces = 0, piers = 0;
-    for (const s of this.sections) for (const g of s.segs) {
-      if (g.kind === K_DECK) pieces++;
-      else if (g.kind === K_PIER) piers++;
-    }
-    this.stats.pieces = pieces;
-    this.stats.piers = piers;
     this.stats.standIns = this.stand.count;
   }
 
@@ -622,7 +671,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     let best: Section | null = null, bd = max;
     for (const s of this.sections) {
       if (!s.alive) continue;
-      const d = Math.hypot(s.ax - o.x - p.x, s.az - o.z - p.z);
+      const d = len2(s.ax - o.x - p.x, s.az - o.z - p.z);
       if (d < bd) {
         bd = d;
         best = s;
@@ -671,7 +720,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     list.sort((a, b) => a.row - b.row);
     const r = s.bc.r, o = this.ctx.origin.offset;
     const first = list[0].row, last = list[list.length - 1].row;
-    const dA = Math.hypot(r.x[first] - o.x - p.x, r.z[first] - o.z - p.z), dB = Math.hypot(r.x[last] - o.x - p.x, r.z[last] - o.z - p.z);
+    const dA = len2(r.x[first] - o.x - p.x, r.z[first] - o.z - p.z), dB = len2(r.x[last] - o.x - p.x, r.z[last] - o.z - p.z);
     if (dB < dA) list.reverse();
     for (let k = 0; k < list.length; k++) this.zip.push({ sec: list[k].sec, i: list[k].i, at: this.clock + 0.15 + k * 0.35 });
     return list.length;
@@ -722,7 +771,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
   describe(s: Section): string {
     const o = this.ctx.origin.offset;
     const c = this.ctx.engine.camera.position;
-    const d = Math.hypot(s.ax - o.x - c.x, s.az - o.z - c.z);
+    const d = len2(s.ax - o.x - c.x, s.az - o.z - c.z);
     let piers = 0, decks = 0, pDown = 0, dDown = 0;
     for (let i = 0; i < s.segs.length; i++) {
       const g = s.segs[i];
@@ -786,7 +835,7 @@ function pierBox(r: EdgeRoute, row: number, ox: number, oz: number): { center: T
 function bridgeName(r: EdgeRoute, a: number, b: number): string {
   const m = (a + b) >> 1;
   const x = r.x[m], z = r.z[m];
-  const km = Math.hypot(x, z) / 1000;
+  const km = len2(x, z) / 1000;
   const dir = Math.abs(x) > Math.abs(z) ? (x > 0 ? 'E' : 'W') : z > 0 ? 'S' : 'N';
   const kind = isMinor(r.cls) ? 'Country bridge' : 'Bridge';
   return `${kind} ${km < 0.5 ? 'downtown' : `${km.toFixed(1)} km ${dir}`} #${(Math.abs(Math.round(x * 7 + z * 13)) % 900) + 100}`;

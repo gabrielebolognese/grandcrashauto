@@ -3,6 +3,7 @@ import type { Rng } from '../../core/rng';
 import { cfg, isMinor, type EdgeDesc } from './lattice';
 import { H, lakeAt } from './terrainSample';
 import { insideAirportPad } from '../../features/airports/gen';
+import { len2 } from '../../core/math';
 
 /**
  * Plan (x/z centreline) of one macro edge — PURE, worker-safe, ABSOLUTE coordinates.
@@ -41,7 +42,7 @@ interface Dubins {
 /** Shortest Dubins path in the (X = x, Y = z) plane; th = math heading (atan2(dz, dx)); L = counter-clockwise. */
 function dubins(x0: number, y0: number, th0: number, x1: number, y1: number, th1: number, rho: number): Dubins[] {
   const dx = x1 - x0, dy = y1 - y0;
-  const D = Math.hypot(dx, dy);
+  const D = len2(dx, dy);
   const d = D / rho;
   const phi = D > 1e-9 ? Math.atan2(dy, dx) : 0;
   const a = mod2pi(th0 - phi), b = mod2pi(th1 - phi);
@@ -164,7 +165,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
   for (const cand of dubins(Ax, Az, th0, Bx, Bz, th1, rho)) {
     const smp = sampleDubins(Ax, Az, th0, cand, rho, 10);
     const ex = smp[smp.length - 3], ez = smp[smp.length - 2];
-    if (Math.hypot(ex - Bx, ez - Bz) < 1.5) {
+    if (len2(ex - Bx, ez - Bz) < 1.5) {
       base = smp;
       break;
     }
@@ -172,7 +173,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
   if (!base) base = [Ax, Az, th0, Bx, Bz, th1];
   const nb = base.length / 3;
   const bcum = new Float64Array(nb);
-  for (let k = 1; k < nb; k++) bcum[k] = bcum[k - 1] + Math.hypot(base[3 * k] - base[3 * k - 3], base[3 * k + 1] - base[3 * k - 2]);
+  for (let k = 1; k < nb; k++) bcum[k] = bcum[k - 1] + len2(base[3 * k] - base[3 * k - 3], base[3 * k + 1] - base[3 * k - 2]);
   const Lb = bcum[nb - 1];
   const baseAt = (s: number, out: number[]) => {
     let lo = 0, hi = nb - 1;
@@ -284,7 +285,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
             if (m2 < 0 || m2 >= M) continue;
             if (k + 1 === K && (m2 !== Mh || dm !== 0)) continue; // arrive tangent to the base
             const dOff = dm * step;
-            const seg = Math.hypot(segLen, dOff);
+            const seg = len2(segLen, dOff);
             let c = c0 + (k + 1 < K ? nodeC[(k + 1) * M + m2] : 0);
             const h1 = hg[(k + 1) * M + m2];
             const seaPair = (d.ref.sea && (h0 < 0.5 || h1 < 0.5)) || (cross && (wetG[k * M + m] === 1 || wetG[(k + 1) * M + m2] === 1));
@@ -357,7 +358,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
   let px = Pc[0], pz = Pc[1], acc = 0;
   for (let k = 1; k <= S * Dd; k++) {
     evalPos(k / Dd, t4);
-    acc += Math.hypot(t4[0] - px, t4[1] - pz);
+    acc += len2(t4[0] - px, t4[1] - pz);
     px = t4[0];
     pz = t4[1];
     tabS[k] = acc;
@@ -376,7 +377,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
     evalPos((j + Math.min(1, Math.max(0, f))) / Dd, t4);
     x[i] = t4[0];
     z[i] = t4[1];
-    const l = Math.hypot(t4[2], t4[3]);
+    const l = len2(t4[2], t4[3]);
     if (l > 1e-6) {
       tx[i] = t4[2] / l;
       tz[i] = t4[3] / l;
@@ -392,7 +393,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
   tz[n] = -eB.dir.z;
   for (let i = 1; i < n; i++) {
     if (tx[i] === 0 && tz[i] === 0) {
-      const l = Math.hypot(x[i + 1] - x[i - 1], z[i + 1] - z[i - 1]) || 1;
+      const l = len2(x[i + 1] - x[i - 1], z[i + 1] - z[i - 1]) || 1;
       tx[i] = (x[i + 1] - x[i - 1]) / l;
       tz[i] = (z[i + 1] - z[i - 1]) / l;
     }
@@ -430,7 +431,7 @@ function buildAndFair(
   for (let q = nLeadB - 1; q >= 1; q--) raw.push(B.x + (eB.dir.x * lB * q) / nLeadB, B.z + (eB.dir.z * lB * q) / nLeadB);
   raw.push(B.x, B.z);
   const rawCum: number[] = [0];
-  for (let k = 2; k < raw.length; k += 2) rawCum.push(rawCum[rawCum.length - 1] + Math.hypot(raw[k] - raw[k - 2], raw[k + 1] - raw[k - 1]));
+  for (let k = 2; k < raw.length; k += 2) rawCum.push(rawCum[rawCum.length - 1] + len2(raw[k] - raw[k - 2], raw[k + 1] - raw[k - 1]));
   const rawLen = rawCum[rawCum.length - 1];
   const m = Math.max(6, Math.round(rawLen / (minor ? 30 : 50)));
   const h = rawLen / m;
@@ -495,7 +496,7 @@ function buildAndFair(
   };
   const reparam = () => {
     const cum = new Float64Array(m + 1);
-    for (let k = 1; k <= m; k++) cum[k] = cum[k - 1] + Math.hypot(P[2 * k] - P[2 * k - 2], P[2 * k + 1] - P[2 * k - 1]);
+    for (let k = 1; k <= m; k++) cum[k] = cum[k - 1] + len2(P[2 * k] - P[2 * k - 2], P[2 * k + 1] - P[2 * k - 1]);
     const hh = cum[m] / m;
     const out = new Float64Array(P.length);
     let seg = 0;
@@ -536,7 +537,7 @@ function buildAndFair(
         const dz = (-(1 - u) * (1 - u) * Pc[o + 1] + (3 * u * u - 4 * u) * Pc[o + 3] + (-3 * u * u + 2 * u + 1) * Pc[o + 5] + u * u * Pc[o + 7]) / 2;
         const ddx = (1 - u) * Pc[o] + (3 * u - 2) * Pc[o + 2] + (-3 * u + 1) * Pc[o + 4] + u * Pc[o + 6];
         const ddz = (1 - u) * Pc[o + 1] + (3 * u - 2) * Pc[o + 3] + (-3 * u + 1) * Pc[o + 5] + u * Pc[o + 7];
-        const sp = Math.hypot(dx, dz);
+        const sp = len2(dx, dz);
         if (sp < h * 0.25) continue;
         const kk = Math.abs(dx * ddz - dz * ddx) / (sp * sp * sp);
         if (kk > kap) {

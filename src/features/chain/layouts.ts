@@ -1,5 +1,6 @@
 import { Rng } from '../../core/rng';
 import { CHAIN_KINDS, SITE_SIZE, type ChainNodeKind, type ChainSiteKind } from './gen';
+import { len2 } from '../../core/math';
 
 /**
  * S07 · Site layouts (pure data, main thread). Site frame: x right, z front (toward the gate), y up from the site
@@ -108,8 +109,8 @@ class LB {
   /** A horizontal / sloped cylinder from a to b (site frame). */
   pipe(ax: number, ay: number, az: number, bx: number, by: number, bz: number, d: number, color: number, node = -1): number {
     const dx = bx - ax, dy = by - ay, dz = bz - az;
-    const hl = Math.hypot(dx, dz);
-    const L = Math.hypot(hl, dy);
+    const hl = len2(dx, dz);
+    const L = len2(hl, dy);
     if (L < 0.01) return -1;
     return this.part(CYL, ax, ay, az, d, L, d, color, node, 0, Math.atan2(dx, dz), Math.PI / 2 - Math.atan2(dy, hl));
   }
@@ -175,7 +176,7 @@ class LB {
   /** A pipe-rack spine from a to b (site frame, ground posts + pipes on top); pipes split into pipe nodes ≈ segLen. */
   rack(ax: number, az: number, bx: number, bz: number, h: number, pipes: number, segLen: number, rng: Rng): number[] {
     const dx = bx - ax, dz = bz - az;
-    const L = Math.hypot(dx, dz);
+    const L = len2(dx, dz);
     const ux = dx / L, uz = dz / L;
     const yaw = Math.atan2(dx, dz);
     const posts = Math.max(2, Math.round(L / 9));

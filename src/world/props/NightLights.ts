@@ -3,6 +3,7 @@ import { CONFIG } from '../../config';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
 import { makeGlowMaterial, makePoolMaterial } from './materials';
+import { setUpdateRange } from '../../core/nogc';
 
 const GLOW_CAP = 900;
 const POOL_CAP = 420;
@@ -162,11 +163,9 @@ export class NightLights {
       m.count = n;
       m.visible = n > 0;
       if (n > 0) {
-        m.instanceMatrix.clearUpdateRanges();
-        m.instanceMatrix.addUpdateRange(0, n * 16);
+        setUpdateRange(m.instanceMatrix, n * 16);
         m.instanceMatrix.needsUpdate = true;
-        attr.clearUpdateRanges();
-        attr.addUpdateRange(0, n * 4);
+        setUpdateRange(attr, n * 4);
         attr.needsUpdate = true;
       }
     }

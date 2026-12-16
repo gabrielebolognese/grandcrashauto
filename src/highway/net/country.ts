@@ -6,6 +6,7 @@ import {
   chordWater, edgesNearRect, getNode, latticeRange, nearHome, nodeFrame, nodeY, otherEnd, parseIJ,
   type EdgeDesc, type EdgeEnd, type EdgeRef, type MNode,
 } from './lattice';
+import { len2 } from '../../core/math';
 
 /**
  * R01 · Country roads (PURE, worker-safe, ABSOLUTE coordinates, order-independent).
@@ -80,7 +81,7 @@ function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz:
   const dx = bx - ax, dz = bz - az;
   const l2 = dx * dx + dz * dz || 1;
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
-  return Math.hypot(ax + dx * t - px, az + dz * t - pz);
+  return len2(ax + dx * t - px, az + dz * t - pz);
 }
 
 // ───────────────────────────── nodes ─────────────────────────────
@@ -114,11 +115,11 @@ function buildCNode(key: string, seed: number): MNode | null {
     for (let b = -2; b <= 2; b++) {
       const px = x0 + (a * R) / 2, pz = z0 + (b * R) / 2;
       const h = H(px, pz);
-      const v = h + 0.05 * Math.hypot(a, b) * (R / 2);
+      const v = h + 0.05 * len2(a, b) * (R / 2);
       if (v >= best || h < 2 || nearHome(px, pz, 800)) continue;
       let ok = true;
       for (const s of hw) {
-        if (Math.hypot(px - s.ax, pz - s.az) < clr || Math.hypot(px - s.bx, pz - s.bz) < clr || segDist(px, pz, s.ax, s.az, s.bx, s.bz) < clr * 0.55) {
+        if (len2(px - s.ax, pz - s.az) < clr || len2(px - s.bx, pz - s.bz) < clr || segDist(px, pz, s.ax, s.az, s.bx, s.bz) < clr * 0.55) {
           ok = false;
           break;
         }
@@ -150,7 +151,7 @@ function latticeEdgeC(i0: number, j0: number, i1: number, j1: number, seed: numb
   if (water > MAX_WATER) return null;
   // never straight through a highway junction (the T-links serve those)
   const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2;
-  const half = Math.hypot(B.x - A.x, B.z - A.z) / 2;
+  const half = len2(B.x - A.x, B.z - A.z) / 2;
   for (const s of hwChords(mx, mz, half + 600)) {
     if (segDist(s.ax, s.az, A.x, A.z, B.x, B.z) < 260 || segDist(s.bx, s.bz, A.x, A.z, B.x, B.z) < 260) return null;
   }
@@ -193,7 +194,7 @@ export function teeLinks(hKey: string): EdgeRef[] {
           const key = ck(i, j);
           const N = getCNode(key);
           if (!N) continue;
-          const dx = N.x - H0.x, dz = N.z - H0.z, d = Math.hypot(dx, dz);
+          const dx = N.x - H0.x, dz = N.z - H0.z, d = len2(dx, dz);
           if (d > R || d < 380) continue;
           const sn = (dx * t.z - dz * t.x) / d;
           if (Math.abs(sn) < 0.5) continue; // too close to the highway's own line
@@ -232,7 +233,7 @@ export function incidentC(key: string): EdgeRef[] {
       for (let ii = r.i0; ii <= r.i1; ii++) {
         const hk = `${ii},${jj}`;
         const Hn = getNode(hk);
-        if (!Hn || Math.hypot(Hn.x - N.x, Hn.z - N.z) > R) continue;
+        if (!Hn || len2(Hn.x - N.x, Hn.z - N.z) > R) continue;
         for (const e of teeLinks(hk)) if (e.b === key) out.push(e);
       }
   }
@@ -304,7 +305,7 @@ export function cNodeY(key: string, round = 3): number {
       const ok = otherEnd(e, key);
       const o = nodeAny(ok);
       if (!o) continue;
-      const d = Math.max(120, Math.hypot(o.x - n.x, o.z - n.z) * 1.02 - 160);
+      const d = Math.max(120, len2(o.x - n.x, o.z - n.z) * 1.02 - 160);
       const yo = isCountryNode(ok) ? cNodeY(ok, round - 1) : nodeY(ok);
       lo = Math.max(lo, yo - G * d);
       hi = Math.min(hi, yo + G * d);
@@ -337,7 +338,7 @@ export function cNodeFrame(key: string): Map<string, EdgeEnd> {
     const ok = otherEnd(e, key);
     const o = nodeAny(ok);
     if (!o) continue;
-    const dx = o.x - n.x, dz = o.z - n.z, l = Math.hypot(dx, dz) || 1;
+    const dx = o.x - n.x, dz = o.z - n.z, l = len2(dx, dz) || 1;
     u.push({ e, ok, x: dx / l, z: dz / l, d: l });
   }
   const end = (x: number, z: number, grade: number, trim = 0): EdgeEnd => ({ dir: { x, z }, grade, lin: LIN + trim, main: true, fork: 0, lanes: 1, exit: false, trim });
@@ -355,7 +356,7 @@ export function cNodeFrame(key: string): Map<string, EdgeEnd> {
       }
     const p = u[bp], q = u[bq];
     let tx = q.x - p.x, tz = q.z - p.z;
-    let tl = Math.hypot(tx, tz);
+    let tl = len2(tx, tz);
     if (tl < 1e-3) {
       tx = -p.z;
       tz = p.x;
@@ -454,7 +455,7 @@ export function countryEdgesNearRect(minX: number, minZ: number, maxX: number, m
   for (const e of seen.values()) {
     const a = nodeAny(e.a), b = nodeAny(e.b);
     if (!a || !b) continue;
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const len = len2(b.x - a.x, b.z - a.z);
     const p = reach + 0.35 * len + 450;
     if (Math.max(a.x, b.x) + p < minX || Math.min(a.x, b.x) - p > maxX) continue;
     if (Math.max(a.z, b.z) + p < minZ || Math.min(a.z, b.z) - p > maxZ) continue;

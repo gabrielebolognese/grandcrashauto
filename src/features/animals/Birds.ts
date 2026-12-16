@@ -12,6 +12,7 @@ import {
 } from './birdMath';
 import { BirdSound } from './sound';
 import type { BirdKindName, FlockInfo, FlockSpawn } from './types';
+import { addUpdateRange } from '../../core/nogc';
 
 /**
  * C05 · Birds. Every bird of every flock is ONE instanced draw (InstancedBufferGeometry, 18 triangles a bird): the
@@ -486,7 +487,7 @@ export class Birds {
     if (this.dHi <= this.dLo) return;
     const off = this.dLo * 4, cnt = (this.dHi - this.dLo) * 4;
     for (const a of [this.aSlot!, this.aKA!, this.aKB!]) {
-      a.addUpdateRange(off, cnt);
+      addUpdateRange(a, off, cnt);
       a.needsUpdate = true;
     }
     this.dLo = CAP;

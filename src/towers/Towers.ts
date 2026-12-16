@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { G, RAPIER, groups } from '../core/Physics';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, GameSystem } from '../game/contracts';
+import { len2 } from '../core/math';
 
 type Kind = 'keep' | 'watch' | 'redroof' | 'wizard' | 'crystal' | 'moon' | 'sky';
 
@@ -135,7 +136,7 @@ export class Towers implements GameSystem {
 
   /** Where to aim a crash at a tower near (ax, az) ABSOLUTE: 60 % of its height (absolute y), else null. */
   aimAt(ax: number, az: number): number | null {
-    for (const t of this.list) if (Math.hypot(t.ax - ax, t.az - az) < 40 && !t.broken) return t.base.y + t.height * 0.6;
+    for (const t of this.list) if (len2(t.ax - ax, t.az - az) < 40 && !t.broken) return t.base.y + t.height * 0.6;
     return null;
   }
 
@@ -347,7 +348,7 @@ export class Towers implements GameSystem {
   /** A crash / blast at `pos` (LOCAL): a tower within `reach` comes down from the height it was hit at. */
   private hit(pos: THREE.Vector3, vel: THREE.Vector3 | null, reach: number): void {
     for (const t of this.list) {
-      const dh = Math.hypot(pos.x - t.base.x, pos.z - t.base.z);
+      const dh = len2(pos.x - t.base.x, pos.z - t.base.z);
       const hy = pos.y - t.base.y;
       if (dh > t.radius + reach || hy < -reach || hy > t.height + reach) continue;
       this.collapse(t, pos, vel, clamp01(hy / t.height));
@@ -409,7 +410,7 @@ export class Towers implements GameSystem {
     if (vis) this.visT = 0.5;
     for (const t of this.list) {
       if (vis) {
-        const d = Math.hypot(cam.x - t.base.x, cam.z - t.base.z);
+        const d = len2(cam.x - t.base.x, cam.z - t.base.z);
         const far = t.def.kind === 'sky' ? 12000 : 5000;
         for (const s of t.segs) s.mesh.visible = d < far;
       }

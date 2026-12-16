@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { len2 } from '../../core/math';
 
 /**
  * Growable merged-geometry builder: position / normal / color / aMat (surface class for the ground shader) + index.
@@ -90,7 +91,7 @@ export class GeoBuilder {
       const ip = closed ? (i - 1 + n) % n : Math.max(0, i - 1);
       const inx = closed ? (i + 1) % n : Math.min(n - 1, i + 1);
       let dx = pts[inx * 2] - pts[ip * 2], dz = pts[inx * 2 + 1] - pts[ip * 2 + 1];
-      const l = Math.hypot(dx, dz) || 1;
+      const l = len2(dx, dz) || 1;
       dx /= l;
       dz /= l;
       const px = -dz * (w / 2), pz = dx * (w / 2);

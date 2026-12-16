@@ -9,6 +9,7 @@ import { TrafficPhysics } from './TrafficPhysics';
 import { TrafficRender } from './TrafficRender';
 import { F_ALIVE, F_CHAR, F_CONVOY, F_HAZARD, F_PHYS, F_SCRIPTED, F_WRECK, TrafficSim } from './TrafficSim';
 import { LiveMarks } from '../../world/liveMarks';
+import { len2 } from '../../core/math';
 
 /** Map labels of a leaking tanker's countdown (prebuilt: no strings per step). */
 const LEAK_LABEL = Array.from({ length: 13 }, (_, s) => `⛽ TANKER ${s} s`);
@@ -48,6 +49,9 @@ export interface TrafficApi {
   blast(pos: THREE.Vector3, radius: number, strength: number): number;
   /** S08: a bridge piece of this route fell / came back (`route.down`): lanes close over the gap or reopen. */
   bridgeChanged?(route: EdgeRoute): void;
+  /** S08: a bridge span starts to fall (LOCAL deck centre, radius): cars on it turn physical (they ride / drop with
+   *  it), the ones out of physics range vanish (no virtual wreck hanging in the air). Returns how many. */
+  dropCars?(pos: THREE.Vector3, radius: number, kick: number): number;
   spawnJam(where: string, length: number): string;
   spawnConvoy(where: string, kind: KindId, n: number): string;
   pileupSetup(): string;
@@ -325,7 +329,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
       this.pileMarkN = size;
       this.pileLabel = `💥 PILEUP ×${size}`;
     }
-    const r = Math.min(600, Math.hypot(sim.pileupX1 - sim.pileupX0, sim.pileupZ1 - sim.pileupZ0) * 0.5 + 40);
+    const r = Math.min(600, len2(sim.pileupX1 - sim.pileupX0, sim.pileupZ1 - sim.pileupZ0) * 0.5 + 40);
     this.marks.set('traffic:pileup', sim.time - sim.pileupT < 8 ? 'chain' : 'blast', (sim.pileupX0 + sim.pileupX1) * 0.5, (sim.pileupZ0 + sim.pileupZ1) * 0.5, r, this.pileLabel);
   }
 
@@ -533,6 +537,23 @@ export class TrafficSystem implements GameSystem, TrafficApi {
 
   bridgeChanged(route: EdgeRoute): void {
     if (this.ready) this.net.bridgeChanged(route);
+  }
+
+  dropCars(pos: THREE.Vector3, radius: number, kick: number): number {
+    if (!this.ready) return 0;
+    const o = this.ctx.origin.offset;
+    const ax = pos.x + o.x, az = pos.z + o.z;
+    const sim = this.sim;
+    let n = 0;
+    for (let i = 0; i < sim.cap; i++) {
+      const f = sim.flags[i];
+      if (!(f & F_ALIVE) || f & F_PHYS || sim.d2[i] <= 420 * 420) continue;
+      const dx = sim.x[i] - ax, dz = sim.z[i] - az;
+      if (dx * dx + dz * dz > radius * radius || Math.abs(sim.y[i] - pos.y) > 10) continue;
+      sim.remove(i);
+      n++;
+    }
+    return n + this.phys.blast(ax, pos.y, az, radius, kick);
   }
 
   blast(pos: THREE.Vector3, radius: number, strength: number): number {

@@ -2,6 +2,7 @@ import { CONFIG } from '../../config';
 import type { Rng } from '../../core/rng';
 import { cfg, getNode, isMinor, nodeFrame, otherEnd, presentIncident } from './lattice';
 import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, halfPavedMax, laneStart, type EdgeRoute } from './route';
+import { len2 } from '../../core/math';
 
 /**
  * Roadside features of one edge (PURE): rest stops, highway kickers (with the landing-zone SAFETY CHECK), mega
@@ -341,7 +342,7 @@ export function* placeFeaturesGen(r: EdgeRoute, rng: Rng): Generator<void, Featu
         const tdx = -arrive.x, tdz = -arrive.z;
         const fx = far.x - node.x, fz = far.z - node.z;
         const cr = tdx * fz - tdz * fx;
-        const dot = (tdx * fx + tdz * fz) / (Math.hypot(fx, fz) || 1);
+        const dot = (tdx * fx + tdz * fz) / (len2(fx, fz) || 1);
         const arrow = dot > 0.8 || inc.length === 1 ? 0 : cr > 0 ? 1 : -1;
         out.push([far.name, arrow]);
       }

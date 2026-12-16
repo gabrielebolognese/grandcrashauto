@@ -9,6 +9,7 @@ import { DiscSet, inRoundRect, type GenCtx, type GridNode } from './ctx';
 import { genBlockBuildings, type BuildingOut } from './buildings';
 import { furnish } from './furnish';
 import { generateAirport, type PavedRect } from './airport';
+import { len2 as nogcLen2 } from '../../core/math';
 
 /**
  * Deterministic city generator (pure data, no three.js). All coordinates are ABSOLUTE (generation frame); the World
@@ -609,7 +610,7 @@ function rasterStrip(hf: HeightField, st: Strip): void {
   for (let i = 0; i + 5 < P.length; i += 3) {
     const ax = P[i], ay = P[i + 1], az = P[i + 2], bx = P[i + 3], by = P[i + 4], bz = P[i + 5];
     const dx = bx - ax, dz = bz - az;
-    const len = Math.hypot(dx, dz) || 1e-6;
+    const len = nogcLen2(dx, dz) || 1e-6;
     const fx = dx / len, fz = dz / len;
     const h = st.halfW + 0.2;
     hf.forCells(Math.min(ax, bx) - h - 1, Math.max(ax, bx) + h + 1, Math.min(az, bz) - h - 1, Math.max(az, bz) + h + 1, (x, z, idx, g, s) => {

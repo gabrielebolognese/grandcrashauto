@@ -11,6 +11,7 @@ import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
 import { PIER_TAG, bridgePlanOf, chunkHasPieces, type BridgePlan } from '../net/bridgePlan';
+import { len2, len3 } from '../../core/math';
 
 /**
  * Builds one streamed highway chunk (samples i0..i1 of an edge route): flat-shaded vertex-coloured geometry for the
@@ -321,7 +322,7 @@ export class ChunkBuilder {
     const i = Math.min(r.n - 1, Math.floor(f));
     const u = f - i;
     let tx = r.tx[i] + (r.tx[i + 1] - r.tx[i]) * u, tz = r.tz[i] + (r.tz[i + 1] - r.tz[i]) * u;
-    const tl = Math.hypot(tx, tz) || 1;
+    const tl = len2(tx, tz) || 1;
     tx /= tl;
     tz /= tl;
     const bank = r.bank[i] + (r.bank[i + 1] - r.bank[i]) * u;
@@ -335,7 +336,7 @@ export class ChunkBuilder {
     const i = Math.min(r.n - 1, Math.floor(f));
     const u = f - i;
     const tx = r.tx[i] + (r.tx[i + 1] - r.tx[i]) * u, tz = r.tz[i] + (r.tz[i + 1] - r.tz[i]) * u;
-    const tl = Math.hypot(tx, tz) || 1;
+    const tl = len2(tx, tz) || 1;
     return [tx / tl, tz / tl];
   }
   private gradeS(s: number): number {
@@ -370,7 +371,7 @@ export class ChunkBuilder {
     this.ptS(sa, l, hc, A, 0);
     this.ptS(sb, l, hc, B, 0);
     const dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2];
-    const hl = Math.hypot(dx, dz);
+    const hl = len2(dx, dz);
     if (hl < 0.05) return;
     this.out.cols.push({ type: 'cuboid', c: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], h: [hr, hy, hl / 2 + 0.06], fx: dx / hl, fz: dz / hl, pitch: dy / hl, tag, ...(seg >= 0 ? { seg } : {}) });
   }
@@ -1655,7 +1656,7 @@ export class ChunkBuilder {
       const c = at(mid + 30, rs.lOff + 22, 0);
       const cx = c[0], cy = c[1], cz = c[2];
       const q = at(mid + 30, rs.lOff + 32, 0);
-      const ol = Math.hypot(q[0] - cx, q[2] - cz) || 1;
+      const ol = len2(q[0] - cx, q[2] - cz) || 1;
       this.out.gas.push({ id: `gas:${rs.id}`, x: cx, y: cy, z: cz, fx, fz, ox: (q[0] - cx) / ol, oz: (q[2] - cz) / ol, name: rs.name });
     }
     // picnic tables + trees on the grass strip
@@ -1691,7 +1692,7 @@ export class ChunkBuilder {
       const A = [0, 0, 0], B = [0, 0, 0];
       flat(sa, la, 0.65, A, 0);
       flat(sb, lb, 0.65, B, 0);
-      const dx = B[0] - A[0], dz = B[2] - A[2], hl = Math.hypot(dx, dz);
+      const dx = B[0] - A[0], dz = B[2] - A[2], hl = len2(dx, dz);
       if (hl < 0.1) return;
       g.box((A[0] + B[0]) / 2, A[1], (A[2] + B[2]) / 2, dx / hl, dz / hl, 0.06, 0.17, hl / 2, C_RAIL);
       this.out.cols.push({ type: 'cuboid', c: [(A[0] + B[0]) / 2, A[1] - 0.2, (A[2] + B[2]) / 2], h: [0.4, 0.75, hl / 2], fx: dx / hl, fz: dz / hl, pitch: 0, tag: TAG_METAL });
@@ -1917,7 +1918,7 @@ export class ChunkBuilder {
     const cx = r.x[0] - tx * VISTA_OFF, cz = r.z[0] - tz * VISTA_OFF;
     // toward the site (≈ −t: the spur leaves the site)
     let sx = v.x - cx, sz = v.z - cz;
-    const sl = Math.hypot(sx, sz) || 1;
+    const sl = len2(sx, sz) || 1;
     sx /= sl;
     sz /= sl;
     // pavement: a fan just under the road surface (the road's own pavement wins where they overlap) + its collider
@@ -2059,17 +2060,17 @@ export class ChunkBuilder {
   /** Prism from A to B (absolute): cross axes p = f made ⟂ to B − A and q = u × p, half sizes hp × hq; sides + end cap. */
   private prism(ax: number, ay: number, az: number, bx: number, by: number, bz: number, fx: number, fz: number, hp: number, hq: number, c: ArrayLike<number>): void {
     const dx = bx - ax, dy = by - ay, dz = bz - az;
-    const L = Math.hypot(dx, dy, dz);
+    const L = len3(dx, dy, dz);
     if (L < 1e-3) return;
     const ux = dx / L, uy = dy / L, uz = dz / L;
     const fu = fx * ux + fz * uz;
     let px = fx - ux * fu, py = -uy * fu, pz = fz - uz * fu;
-    let pl = Math.hypot(px, py, pz);
+    let pl = len3(px, py, pz);
     if (pl < 1e-4) {
       px = -uz;
       py = 0;
       pz = ux;
-      pl = Math.hypot(px, pz) || 1;
+      pl = len2(px, pz) || 1;
     }
     px /= pl;
     py /= pl;

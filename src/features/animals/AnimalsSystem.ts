@@ -8,6 +8,7 @@ import { Rng } from '../../core/rng';
 import { Birds, type Flock } from './Birds';
 import { ANIMALS } from './config';
 import type { AnimalsApi, FlockInfo, FlockSpawn } from './types';
+import { len2 } from '../../core/math';
 
 /**
  * C05 · Animals (feature `animals`, slot postVehicle, `ctx.features.animals`). Birds slice: flocks (Birds.ts) + the
@@ -120,7 +121,7 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
     }
     const c = ctx.engine.camera;
     c.getWorldDirection(_p);
-    const l = Math.hypot(_p.x, _p.z) || 1;
+    const l = len2(_p.x, _p.z) || 1;
     return { x: c.position.x, y: c.position.y, z: c.position.z, fx: _p.x / l, fz: _p.z / l };
   }
 
@@ -137,7 +138,7 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
     for (let i = b.flocks.length - 1; i >= 0; i--) {
       const f = b.flocks[i];
       if (!f.ambient) continue;
-      const d = Math.hypot(f.p.cx - me.x, f.p.cz - me.z);
+      const d = len2(f.p.cx - me.x, f.p.cz - me.z);
       const keep = f.kind === 'pigeon' ? 650 : f.kind === 'starling' ? 2600 : 2200;
       if (d > keep || (f.leaving && d > 1400) || f.age > (f.kind === 'goose' ? 240 : 1e9)) {
         this.cool.set(f.ambient, b.t + (f.alive < f.count * 0.5 ? 240 : 60));
@@ -161,7 +162,7 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
       for (const f of b.flocks) if (f.ambient?.startsWith('pig:')) pigeons++;
       else if (f.ambient?.startsWith('beach:')) beach++;
       const near = data.wanderAreas
-        .map((w) => ({ w, d: Math.hypot((w.minX + w.maxX) / 2 - me.x, (w.minZ + w.maxZ) / 2 - me.z) }))
+        .map((w) => ({ w, d: len2((w.minX + w.maxX) / 2 - me.x, (w.minZ + w.maxZ) / 2 - me.z) }))
         .filter((e) => e.d < 380)
         .sort((a, c) => a.d - c.d);
       for (const { w } of near) {
@@ -204,7 +205,7 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
       if (ready(key) && n >= 200) {
         const sd = GLOBAL_UNIFORMS.uSunDir.value;
         let sx = sd.x, sz = sd.z;
-        const sl = Math.hypot(sx, sz);
+        const sl = len2(sx, sz);
         if (sl < 0.05) {
           sx = me.fx;
           sz = me.fz;
@@ -245,7 +246,7 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
   private leave(f: Flock, me: { x: number; z: number }): void {
     if (f.canLand) return;
     const dx = f.p.cx - me.x, dz = f.p.cz - me.z;
-    const l = Math.hypot(dx, dz) || 1;
+    const l = len2(dx, dz) || 1;
     f.leaving = true;
     f.leaveX = dx / l;
     f.leaveZ = dz / l;

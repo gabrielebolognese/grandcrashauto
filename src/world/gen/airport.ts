@@ -4,6 +4,7 @@ import type { AirportData, CityData, PropKind, StandData, StandType, Vec3 } from
 import { Facade, Mat, type BoxPart, type Cylinder, type Decal, type Island, type Solid } from './model';
 import { ISLAND_TOP } from './layout';
 import type { PedBuilder } from './ped';
+import { len2 } from '../../core/math';
 
 /**
  * Airport (SPEC-PART2 §2, PART3 §2) inside CONFIG.world.airportBounds, west of the city near the west coast.
@@ -111,7 +112,7 @@ export function generateAirport(seed: number, city: CityData, ped: PedBuilder, a
       const P = (u: number, v: number): [number, number] => [ox + ux * (cu + u) + vx * v, oz + uz * (cu + u) + vz * v];
       const bar = (u0: number, v0: number, u1: number, v1: number) => {
         const [ax, az] = P(u0, v0), [bx, bz] = P(u1, v1);
-        const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz);
+        const dx = bx - ax, dz = bz - az, l = len2(dx, dz);
         dec((ax + bx) / 2, (az + bz) / 2, dx / l, dz / l, l / 2 + stroke / 2, stroke / 2, WHITE, y);
       };
       const hw = W / 2 - stroke / 2, hh = H / 2 - stroke / 2;
@@ -171,7 +172,7 @@ export function generateAirport(seed: number, city: CityData, ped: PedBuilder, a
 
   // crosswind runway
   const cA: [number, number] = [-3060, -385], cB: [number, number] = [-1960, -880];
-  const cdx = cB[0] - cA[0], cdz = cB[1] - cA[1], cl = Math.hypot(cdx, cdz);
+  const cdx = cB[0] - cA[0], cdz = cB[1] - cA[1], cl = len2(cdx, cdz);
   const cux = cdx / cl, cuz = cdz / cl, cw = 30;
   const ccx = (cA[0] + cB[0]) / 2, ccz = (cA[1] + cB[1]) / 2;
   rect(ccx, ccz, cux, cuz, cl / 2 + 30, cw / 2 + 5, SHOULDER, Mat.Asphalt, E + 0.018, 'asphalt');
@@ -206,7 +207,7 @@ export function generateAirport(seed: number, city: CityData, ped: PedBuilder, a
   const TW = 23;
   const tz = -180;
   const taxi = (x0: number, z0: number, x1: number, z1: number, lights = true) => {
-    const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
+    const dx = x1 - x0, dz = z1 - z0, l = len2(dx, dz);
     const ux = dx / l, uz = dz / l;
     rect((x0 + x1) / 2, (z0 + z1) / 2, ux, uz, l / 2, TW / 2, TAXI, Mat.Asphalt, E + 0.025, 'asphalt');
     for (let t = 0; t < l; t += 20) {
@@ -279,7 +280,7 @@ export function generateAirport(seed: number, city: CityData, ped: PedBuilder, a
   for (let k = 0; k < 24; k++) {
     const a0 = (k / 24) * Math.PI * 2, a1 = ((k + 1) / 24) * Math.PI * 2, R = 11;
     const xa = heli.x + Math.cos(a0) * R, za = heli.z + Math.sin(a0) * R, xb = heli.x + Math.cos(a1) * R, zb = heli.z + Math.sin(a1) * R;
-    const l = Math.hypot(xb - xa, zb - za);
+    const l = len2(xb - xa, zb - za);
     dec((xa + xb) / 2, (za + zb) / 2, (xb - xa) / l, (zb - za) / l, l / 2 + 0.1, 0.3, k % 2 ? WHITE : YELLOW);
   }
   for (const dx of [-3, 3]) dec(heli.x + dx, heli.z, 0, 1, 4.5, 0.6, WHITE);

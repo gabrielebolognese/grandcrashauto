@@ -15,6 +15,8 @@ import { buildHighwayMeshes } from './render/HighwayMesh';
 import { createGroundMaterial } from './render/materials';
 import { WorldPhysics } from './WorldPhysics';
 import { WorldDebug } from './WorldDebug';
+import { len2 } from '../core/math';
+import { setUpdateRange } from '../core/nogc';
 
 const SURF_NAMES: SurfaceMaterial[] = ['asphalt', 'concrete', 'grass', 'sand', 'water', 'metal'];
 
@@ -245,8 +247,7 @@ export class World implements IWorld {
         n += count;
       }
       this.lodMesh.geometry.setDrawRange(0, n);
-      idx.clearUpdateRanges();
-      idx.addUpdateRange(0, Math.max(1, n));
+      setUpdateRange(idx, Math.max(1, n));
       idx.needsUpdate = true;
       this.lodMesh.visible = n > 0;
     }
@@ -261,7 +262,7 @@ export class World implements IWorld {
         if (this.altitudeMode > 0 || Math.max(Math.abs(cx - fcx), Math.abs(cz - fcz)) <= r) set.add(k);
       }
       const sig = [...set].sort().join('|') + this.altitudeMode;
-      const moved = Math.hypot(this.focusAbs.x - this.sortX, this.focusAbs.z - this.sortZ) > 90;
+      const moved = len2(this.focusAbs.x - this.sortX, this.focusAbs.z - this.sortZ) > 90;
       if (sig !== this.bldKeySig || moved) {
         this.bldKeySig = sig;
         this.sortX = this.focusAbs.x;
@@ -299,7 +300,7 @@ export class World implements IWorld {
       this.focusChunk = '';
     }
     this.refreshDesired();
-    if (Math.hypot(this.focusAbs.x - this.sortX, this.focusAbs.z - this.sortZ) > 90) this.bldDirty = true;
+    if (len2(this.focusAbs.x - this.sortX, this.focusAbs.z - this.sortZ) > 90) this.bldDirty = true;
     // time-sliced chunk building: ≤ 1 chunk per frame (2 if the first one was quick)
     const t0 = performance.now();
     let built = 0;
@@ -458,14 +459,14 @@ export class World implements IWorld {
       if (this.layout.noRespawnEdges.has(e.id)) continue;
       const P = e.points;
       let total = 0;
-      for (let i = 0; i + 1 < P.length; i++) total += Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z);
+      for (let i = 0; i + 1 < P.length; i++) total += len2(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z);
       const clA = clearance(e.a), clB = clearance(e.b);
       if (total < clA + clB + 1) continue;
       let acc = 0;
       for (let i = 0; i + 1 < P.length; i++) {
         const a = P[i], b = P[i + 1];
         const dx = b.x - a.x, dz = b.z - a.z;
-        const len = Math.hypot(dx, dz);
+        const len = len2(dx, dz);
         if (len < 1e-4) continue;
         let t = ((pos.x - a.x) * dx + (pos.z - a.z) * dz) / (len * len);
         t = Math.min(1, Math.max(0, t));

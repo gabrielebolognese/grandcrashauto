@@ -16,6 +16,7 @@ import type { StructureSite } from '../structures/types';
 import { ChainSystem, GONE, INTACT, type ChainApi, type ChainSite } from './Chain';
 import { CHAIN } from './config';
 import { LATTICE_KINDS, SITE_ICON, SITE_LABEL, chainSitesInRect, kindOfType, typeId, type ChainNodeKind, type ChainSiteKind } from './gen';
+import { len2 } from '../../core/math';
 
 const NAME = 'chain';
 
@@ -80,7 +81,7 @@ function latticeNear(ctx: GameContext, r = 60000, cached = true): { site: Struct
   } catch {
     return [];
   }
-  return list.map((site) => ({ site, dist: Math.hypot(site.ax - f.x, site.az - f.z) })).sort((a, b) => a.dist - b.dist);
+  return list.map((site) => ({ site, dist: len2(site.ax - f.x, site.az - f.z) })).sort((a, b) => a.dist - b.dist);
 }
 
 /** A loaded site from a phrase: its id / key, a kind word, 'nearest', or nothing (nearest). */
@@ -394,7 +395,7 @@ registerPlace(
       if (!ctx.origin) return [];
       const now = performance.now();
       const f = focusAbs(ctx);
-      if (now - placeCache.t < 3000 && Math.hypot(f.x - placeCache.x, f.z - placeCache.z) < 2000) return placeCache.list;
+      if (now - placeCache.t < 3000 && len2(f.x - placeCache.x, f.z - placeCache.z) < 2000) return placeCache.list;
       const out: PlaceDef[] = [];
       for (const e of latticeNear(ctx).slice(0, 10)) {
         const s = e.site;

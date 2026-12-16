@@ -17,6 +17,7 @@ import { BOX, TANK, bestStartOf, chainEstimate, chainSchedule, fuelDump, gasStat
 import { ChainPlumes } from './plumes';
 import { ChainRender } from './render';
 import { Shells } from './Shells';
+import { len2 } from '../../core/math';
 
 /**
  * S07 · The chain engine (feature `chain`, slot fx). A site = a layout (parts + nodes) placed at an ABSOLUTE pose;
@@ -289,7 +290,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     root.position.set(ax - this.ctx.origin.offset.x, ay, az - this.ctx.origin.offset.z);
     this.ctx.engine.scene.add(root);
     const s: ChainSite = {
-      key, kind, name, layout, ax, ay, az, yaw, cs: Math.cos(yaw), sn: Math.sin(yaw), radius: Math.hypot(layout.hx, layout.hz),
+      key, kind, name, layout, ax, ay, az, yaw, cs: Math.cos(yaw), sn: Math.sin(yaw), radius: len2(layout.hx, layout.hz),
       slots: new Int32Array(P).fill(-1), char: new Float32Array(P), state: new Uint8Array(P), nodes: [],
       graph: { edgeStart: new Int32Array(1), edges: new Int32Array(0), nearStart: new Int32Array(1), near: new Int32Array(0) },
       edgeStart: new Int32Array(1), edges: new Int32Array(0), nearStart: new Int32Array(1), near: new Int32Array(0),
@@ -1442,7 +1443,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const fx = f.x + o.x, fz = f.z + o.z;
     for (const s of this.list) {
       if (s.hidden || s.disposed) continue;
-      const d = Math.hypot(s.ax - fx, s.az - fz) - s.radius;
+      const d = len2(s.ax - fx, s.az - fz) - s.radius;
       if (d < CHAIN.physRadius && s.phys === 0) this.buildPhysics(s);
       else if (d > CHAIN.physRadius + CHAIN.physHysteresis && s.phys !== 0) this.dropPhysics(s);
     }
@@ -1736,7 +1737,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const out: { site: ChainSite; dist: number }[] = [];
     for (const s of this.sites.values()) {
       if (s.disposed || (filter && !filter(s))) continue;
-      out.push({ site: s, dist: Math.hypot(s.ax - o.x - f.x, s.az - o.z - f.z) });
+      out.push({ site: s, dist: len2(s.ax - o.x - f.x, s.az - o.z - f.z) });
     }
     out.sort((a, b) => a.dist - b.dist);
     return out;

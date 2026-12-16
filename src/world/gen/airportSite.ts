@@ -2,6 +2,7 @@ import { Rng } from '../../core/rng';
 import type { AirportData, AirportKind, RunwayData, StandData, StandType, Vec3 } from '../types';
 import { Facade, Mat } from './model';
 import type { AirportModel, SiteFrame, SiteProfile } from './airport';
+import { len2 } from '../../core/math';
 
 /** Ground height of a site frame at u (m along the runway axis from the pad centre). PURE. */
 export function profileY(elevation: number, prof: SiteProfile | undefined | null, u: number): number {
@@ -177,7 +178,7 @@ class SiteBuilder {
       const bar = (u0: number, v0: number, u1: number, v1: number) => {
         const axp = ox + ux * (cu + u0) + vx * v0, azp = oz + uz * (cu + u0) + vz * v0;
         const bxp = ox + ux * (cu + u1) + vx * v1, bzp = oz + uz * (cu + u1) + vz * v1;
-        const dx = bxp - axp, dz = bzp - azp, l = Math.hypot(dx, dz);
+        const dx = bxp - axp, dz = bzp - azp, l = len2(dx, dz);
         this.dec((axp + bxp) / 2, (azp + bzp) / 2, dx / l, dz / l, l / 2 + stroke / 2, stroke / 2, WHITE, 0.055);
       };
       const hw = Wd / 2 - stroke / 2, hh = H / 2 - stroke / 2;
@@ -236,7 +237,7 @@ class SiteBuilder {
   }
 
   taxi(x0: number, z0: number, x1: number, z1: number, tw = 23, lights = true): void {
-    const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
+    const dx = x1 - x0, dz = z1 - z0, l = len2(dx, dz);
     if (l < 1) return;
     const ux = dx / l, uz = dz / l;
     this.rect((x0 + x1) / 2, (z0 + z1) / 2, ux, uz, l / 2, tw / 2, TAXI, Mat.Asphalt, 0.025, 'asphalt');
@@ -283,7 +284,7 @@ class SiteBuilder {
       for (let k = 0; k < 24; k++) {
         const a0 = (k / 24) * Math.PI * 2, a1 = ((k + 1) / 24) * Math.PI * 2;
         const xa = x + Math.cos(a0) * R, za = z + Math.sin(a0) * R, xb = x + Math.cos(a1) * R, zb = z + Math.sin(a1) * R;
-        const l = Math.hypot(xb - xa, zb - za);
+        const l = len2(xb - xa, zb - za);
         this.dec((xa + xb) / 2, (za + zb) / 2, (xb - xa) / l, (zb - za) / l, l / 2 + 0.1, 0.3, k % 2 ? WHITE : YELLOW);
       }
       this.dec(x - 3, z, 0, 1, 4.5, 0.6, WHITE);

@@ -5,6 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import { F, type ItemStore } from './store';
 import { farCarGeometry, impostorGeometry, kinds, type KindDef } from './registry';
 import type { NightLights } from './NightLights';
+import { setUpdateRange } from '../../core/nogc';
 
 type BatchType = 'lod' | 'impostor' | 'farCar';
 
@@ -382,22 +383,17 @@ export class PropRender {
       b.mesh.count = b.count;
       b.mesh.visible = b.count > 0;
       if (b.count > 0) {
-        im.clearUpdateRanges();
-        im.addUpdateRange(0, b.count * 16);
+        setUpdateRange(im, b.count * 16);
         im.needsUpdate = true;
-        b.aTint.clearUpdateRanges();
-        b.aTint.addUpdateRange(0, b.count * 3);
+        setUpdateRange(b.aTint, b.count * 3);
         b.aTint.needsUpdate = true;
-        b.aInst.clearUpdateRanges();
-        b.aInst.addUpdateRange(0, b.count * 4);
+        setUpdateRange(b.aInst, b.count * 4);
         b.aInst.needsUpdate = true;
       }
     } else if (b.hi >= b.lo) {
-      im.clearUpdateRanges();
-      im.addUpdateRange(b.lo * 16, (b.hi - b.lo + 1) * 16);
+      setUpdateRange(im, (b.hi - b.lo + 1) * 16, b.lo * 16);
       im.needsUpdate = true;
-      b.aInst.clearUpdateRanges();
-      b.aInst.addUpdateRange(b.lo * 4, (b.hi - b.lo + 1) * 4);
+      setUpdateRange(b.aInst, (b.hi - b.lo + 1) * 4, b.lo * 4);
       b.aInst.needsUpdate = true;
     }
     b.lo = Infinity;

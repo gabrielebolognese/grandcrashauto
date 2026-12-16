@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { len3 } from '../../core/math';
 
 /** Item flags. */
 export const F = {
@@ -112,7 +113,7 @@ export class ItemStore {
   /** Displacement of the current pose from the base: [metres, radians of tilt/turn]. */
   displacement(i: number): [number, number] {
     const b = i * 3;
-    const d = Math.hypot(this.pos[b] - this.basePos[b], this.pos[b + 1] - this.basePos[b + 1], this.pos[b + 2] - this.basePos[b + 2]);
+    const d = len3(this.pos[b] - this.basePos[b], this.pos[b + 1] - this.basePos[b + 1], this.pos[b + 2] - this.basePos[b + 2]);
     const q = ItemStore._q.fromArray(this.quat, i * 4);
     const yaw = this.baseYaw[i];
     // angle between current rotation and base yaw rotation

@@ -8,6 +8,7 @@ import { KIND_LABEL, PROFILE, RUNWAYS, SITE_SIZE, headingOfYaw, profileY } from 
 import type { SiteProfile } from '../../world/gen/airport';
 import type { AirportKind } from '../../world/types';
 import { PAD_HOOK, PAD_STATE } from './padHook';
+import { len2 } from '../../core/math';
 
 /**
  * S02 · Where the airports are (PURE, worker-safe, ABSOLUTE coordinates, order-independent).
@@ -108,7 +109,7 @@ const NOUN: Record<AirportKind, string> = {
 const h01 = (...v: number[]) => hash32(...v) / 4294967296;
 
 export function ringOf(ax: number, az: number): number {
-  const r = Math.hypot(ax, az);
+  const r = len2(ax, az);
   const R = CONFIG.terrain.rings.radii; // T3 hook (IN rings ×10): the ring radii live in CONFIG (40/120/300/700 km now)
   return r < R[0] ? 0 : r < R[1] ? 1 : r < R[2] ? 2 : r < R[3] ? 3 : 4;
 }
@@ -119,7 +120,7 @@ export function padDistance(s: { ax: number; az: number; yaw: number; hl: number
   const sn = Math.sin(s.yaw), cs = Math.cos(s.yaw);
   const u = Math.abs(dx * sn + dz * cs) - s.hl, v = Math.abs(-dx * cs + dz * sn) - s.hw;
   if (u <= 0 && v <= 0) return Math.max(u, v);
-  return Math.hypot(Math.max(0, u), Math.max(0, v));
+  return len2(Math.max(0, u), Math.max(0, v));
 }
 
 function runwaysOf(kind: AirportKind, ax: number, az: number, yaw: number): AirportRunwayInfo[] {
@@ -203,7 +204,7 @@ function placeInCell(i: number, j: number, seed: number): AirportSite | null {
     const kind = pickKind(seed, i, j, t, ring, x, z, h0, info.coast);
     const size = SITE_SIZE[kind];
     // the whole pad ≥ 1.5 km from the city and the home airport
-    const rad = Math.hypot(size.hl, size.hw);
+    const rad = len2(size.hl, size.hw);
     if (rectDist(x, z, CONFIG.world.cityBounds) - rad < 1500 || rectDist(x, z, CONFIG.world.airportBounds) - rad < 1500) continue;
     // the pad is levelled to the mean and blended over PAD_BLEND: hill airports get terraces (cuts / embankments)
     const tol = kind === 'hub' || kind === 'military' ? 42 : 52;
@@ -237,7 +238,7 @@ function placeInCell(i: number, j: number, seed: number): AirportSite | null {
     const name = `${PRE[Math.floor(h01(seed, i, j, 0x5a4) * PRE.length)]}${POST[Math.floor(h01(seed, i, j, 0x5a7) * POST.length)]} ${NOUN[kind]}`;
     return {
       id: `${i}_${j}`, kind, name, ax: x, az: z, yaw: bestYaw, elevation: E, hl: size.hl, hw: size.hw, ring, seed: hash32(seed, i, j, 0x5a5),
-      runways: runwaysOf(kind, x, z, bestYaw), reach: Math.hypot(size.hl, size.hw) + PAD_BLEND + 10, blend: PAD_BLEND,
+      runways: runwaysOf(kind, x, z, bestYaw), reach: len2(size.hl, size.hw) + PAD_BLEND + 10, blend: PAD_BLEND,
     };
   }
   return altiportInCell(i, j, seed);
@@ -255,7 +256,7 @@ function altiportInCell(i: number, j: number, seed: number): AirportSite | null 
       if (ringOf(x, z) < 1) continue;
       const h0 = rawHeight(x, z, info, seed);
       if (!(info.mtn > 0.25 && h0 > 100 && info.coast > 300)) continue;
-      const rad = Math.hypot(size.hl, size.hw);
+      const rad = len2(size.hl, size.hw);
       if (rectDist(x, z, CONFIG.world.cityBounds) - rad < 1500 || rectDist(x, z, CONFIG.world.airportBounds) - rad < 1500) continue;
       const fit = altiportFit(x, z, seed, h01(seed, i, j, a, b, 0x5a8) * Math.PI);
       if (!fit || (best && fit.score <= best.score)) continue;
@@ -267,7 +268,7 @@ function altiportInCell(i: number, j: number, seed: number): AirportSite | null 
   return {
     id: `${i}_${j}`, kind: 'altiport', name, ax: best.x, az: best.z, yaw: best.yaw, elevation: Math.round(best.E * 10) / 10, hl: size.hl, hw: size.hw,
     ring: ringOf(best.x, best.z), seed: hash32(seed, i, j, 0x5a5), runways: runwaysOf('altiport', best.x, best.z, best.yaw),
-    reach: Math.hypot(size.hl, size.hw) + ALTI_BLEND + 10, blend: ALTI_BLEND, prof: PROFILE.altiport,
+    reach: len2(size.hl, size.hw) + ALTI_BLEND + 10, blend: ALTI_BLEND, prof: PROFILE.altiport,
   };
 }
 
@@ -376,7 +377,7 @@ function padStats(x: number, z: number, yaw: number, hl: number, hw: number, inf
 
 /** No highway macro edge (straight node-to-node line) within 320 m of the pad (routes detour around pads). */
 function clearOfHighways(x: number, z: number, yaw: number, hl: number, hw: number): boolean {
-  const R = Math.hypot(hl, hw) + 600;
+  const R = len2(hl, hw) + 600;
   let edges;
   try {
     edges = edgesNearRect(x - R, z - R, x + R, z + R, 0);
@@ -387,7 +388,7 @@ function clearOfHighways(x: number, z: number, yaw: number, hl: number, hw: numb
   for (const e of edges) {
     const A = getNode(e.a), B = getNode(e.b);
     if (!A || !B) continue;
-    const L = Math.hypot(B.x - A.x, B.z - A.z);
+    const L = len2(B.x - A.x, B.z - A.z);
     const n = Math.max(1, Math.ceil(L / 90));
     for (let k = 0; k <= n; k++) {
       const px = A.x + ((B.x - A.x) * k) / n, pz = A.z + ((B.z - A.z) * k) / n;
@@ -451,7 +452,7 @@ export function airportsNear(ax: number, az: number, r: number): AirportNear[] {
   list.push(HOME_SITE);
   const out: AirportNear[] = [];
   for (const s of list) {
-    const d = Math.hypot(s.ax - ax, s.az - az);
+    const d = len2(s.ax - ax, s.az - az);
     if (d > r) continue;
     out.push({ id: s.id, type: s.kind, name: s.name, ax: s.ax, az: s.az, elevation: s.elevation, distance: d, runways: s.runways });
   }
@@ -516,7 +517,7 @@ export function airportPadSegments(minX: number, minZ: number, maxX: number, max
   const list = airportSitesInRect(minX - 2200, minZ - 2200, maxX + 2200, maxZ + 2200);
   for (const s of list) {
     if (s.kind === 'branch') continue; // T4 hook (B16): branch strips sit on titan limbs, no ground formation
-    const r = Math.hypot(s.hl, s.hw) + SEG_MARGIN;
+    const r = len2(s.hl, s.hw) + SEG_MARGIN;
     if (s.ax + r < minX || s.ax - r > maxX || s.az + r < minZ || s.az - r > maxZ) continue;
     const hl = s.hl + SEG_MARGIN, hw = s.hw + SEG_MARGIN;
     const N = Math.max(1, Math.ceil(hw / 50)); // parallel strips across the pad, each 2·hs wide

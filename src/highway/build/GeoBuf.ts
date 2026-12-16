@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { len3 } from '../../core/math';
 
 /**
  * Non-indexed flat-shaded triangle accumulator (low-poly look: one normal + one colour per face).
@@ -104,7 +105,7 @@ export class GeoBuf {
     const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0;
     const vx = x2 - x0, vy = y2 - y0, vz = z2 - z0;
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz);
+    const l = len3(nx, ny, nz);
     if (l < 1e-12) return;
     nx /= l;
     ny /= l;
@@ -132,7 +133,7 @@ export class GeoBuf {
     const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0;
     const vx = x2 - x0, vy = y2 - y0, vz = z2 - z0;
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz);
+    const l = len3(nx, ny, nz);
     if (l < 1e-12) return;
     nx /= l;
     ny /= l;

@@ -4,6 +4,7 @@ import type { PedEdgeKind, PropKind } from '../types';
 import * as L from './layout';
 import { Facade, Mat, type Island, type StreetSeg } from './model';
 import { inRoundRect, type GenCtx } from './ctx';
+import { len2 } from '../../core/math';
 
 /** Pedestrian graph, street furniture, benches, bus stops, parked cars, paint and small solids. Pure data. */
 
@@ -436,7 +437,7 @@ export function furnish(ctx: GenCtx, yardSpots: number[]): void {
         const dx = bx - ax, dz = bz - az;
         const l2 = dx * dx + dz * dz || 1;
         const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / l2));
-        d = Math.min(d, Math.hypot(ax + dx * t - x, az + dz * t - z));
+        d = Math.min(d, len2(ax + dx * t - x, az + dz * t - z));
       }
     }
     return d;

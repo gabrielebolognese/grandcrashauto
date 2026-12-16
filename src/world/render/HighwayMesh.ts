@@ -2,6 +2,7 @@ import * as L from '../gen/layout';
 import { deckY, outward } from '../gen/highway';
 import { Mat, type CityLayout, type HwSample, type Strip } from '../gen/model';
 import { GeoBuilder } from './GeoBuilder';
+import { len2, len3 } from '../../core/math';
 
 /**
  * Highway loop (banked deck, jersey barriers, viaduct underside + pillars), ramps, exit stubs and the jump spur.
@@ -129,7 +130,7 @@ export function buildHighwayMeshes(layout: CityLayout, pillarOk: (x: number, z: 
         // face normal: perpendicular to the profile segment, pointing out of the barrier
         const [ox, oz] = outward(a);
         const dt = (t1 - t0), dh = h1 - h0;
-        const len = Math.hypot(dt, dh) || 1;
+        const len = len2(dt, dh) || 1;
         // profile-plane normal (pointing away from the barrier core): (−dh, dt) in (inward-t, height) → map to world
         const inx = -ox * sgn, inz = -oz * sgn; // inward direction (toward road centre)
         const nIn = -dh / len, nUp = dt / len;
@@ -146,7 +147,7 @@ export function buildHighwayMeshes(layout: CityLayout, pillarOk: (x: number, z: 
       const pa = P(a, t), pb = P(b, t);
       const na = deckN(a);
       const dx = pb[0] - pa[0], dy = pb[1] - pa[1], dz = pb[2] - pa[2];
-      const len = Math.hypot(dx, dy, dz);
+      const len = len3(dx, dy, dz);
       cuboids.push({
         cx: (pa[0] + pb[0]) / 2 + na[0] * 0.5, cy: (pa[1] + pb[1]) / 2 + na[1] * 0.5, cz: (pa[2] + pb[2]) / 2 + na[2] * 0.5,
         hx: 0.29, hy: 0.55, hz: len / 2 + 0.05, q: basisQuat(dx / len, dy / len, dz / len, na[0], na[1], na[2]), material: 'concrete',
@@ -200,7 +201,7 @@ function stripGeo(vis: GeoBuilder, phys: GeoBuilder | null, st: Strip): void {
   const dirAt = (i: number): [number, number] => {
     const i0 = Math.max(0, i - 1), i1 = Math.min(m - 1, i + 1);
     const dx = P[i1 * 3] - P[i0 * 3], dz = P[i1 * 3 + 2] - P[i0 * 3 + 2];
-    const l = Math.hypot(dx, dz) || 1;
+    const l = len2(dx, dz) || 1;
     return [dx / l, dz / l];
   };
   const edge = (i: number, t: number, dy = 0): [number, number, number] => {
@@ -209,9 +210,9 @@ function stripGeo(vis: GeoBuilder, phys: GeoBuilder | null, st: Strip): void {
   };
   let dist = 0;
   for (let i = 0; i + 1 < m; i++) {
-    const segLen = Math.hypot(P[(i + 1) * 3] - P[i * 3], P[(i + 1) * 3 + 1] - P[i * 3 + 1], P[(i + 1) * 3 + 2] - P[i * 3 + 2]);
+    const segLen = len3(P[(i + 1) * 3] - P[i * 3], P[(i + 1) * 3 + 1] - P[i * 3 + 1], P[(i + 1) * 3 + 2] - P[i * 3 + 2]);
     const dyy = P[(i + 1) * 3 + 1] - P[i * 3 + 1];
-    const slope = Math.atan2(dyy, Math.hypot(P[(i + 1) * 3] - P[i * 3], P[(i + 1) * 3 + 2] - P[i * 3 + 2]));
+    const slope = Math.atan2(dyy, len2(P[(i + 1) * 3] - P[i * 3], P[(i + 1) * 3 + 2] - P[i * 3 + 2]));
     const [fx, fz] = dirAt(i);
     const nx = -fx * Math.sin(slope), ny = Math.cos(slope), nz = -fz * Math.sin(slope);
     let col = ASPH;
@@ -270,7 +271,7 @@ function yawQuat(yaw: number): [number, number, number, number] {
 function basisQuat(fx: number, fy: number, fz: number, ux: number, uy: number, uz: number): [number, number, number, number] {
   // x = u × f
   let xx = uy * fz - uz * fy, xy = uz * fx - ux * fz, xz = ux * fy - uy * fx;
-  const xl = Math.hypot(xx, xy, xz) || 1;
+  const xl = len3(xx, xy, xz) || 1;
   xx /= xl;
   xy /= xl;
   xz /= xl;

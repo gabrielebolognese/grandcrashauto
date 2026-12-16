@@ -6,6 +6,7 @@ import { hash2 } from '../../terrain/gen/noise';
 import { riverAt } from '../../terrain/gen/river';
 import { nameOf, registerStructureType, sitesInRect } from '../structures/lattice';
 import type { StructureProbe, StructureSite } from '../structures/types';
+import { len2 } from '../../core/math';
 
 /**
  * S07 · Chain-reaction sites: the PURE part (worker-safe: no three.js, no DOM, no main-thread state).
@@ -131,7 +132,7 @@ const H9: number[] = [];
 /** The site's floor height (m), or NaN: dry + flat enough over the footprint, clear of roads, the right water nearby. */
 function acceptSite(kind: LatticeKind, ax: number, az: number, yaw: number, p: StructureProbe): number {
   const S = SITE_SIZE[kind];
-  const R = Math.hypot(S.hx, S.hz);
+  const R = len2(S.hx, S.hz);
   if (nearHome(ax, az, R + 1800)) return NaN;
   const cs = Math.cos(yaw), sn = Math.sin(yaw);
   H9.length = 0;
@@ -223,7 +224,7 @@ export function chainPadSegments(minX: number, minZ: number, maxX: number, maxZ:
       if (!k) continue;
       const S = SITE_SIZE[k];
       const hx = S.hx + PAD_MARGIN, hz = S.hz + PAD_MARGIN;
-      const r = Math.hypot(hx, hz);
+      const r = len2(hx, hz);
       if (s.ax + r < minX || s.ax - r > maxX || s.az + r < minZ || s.az - r > maxZ) continue;
       const cs = Math.cos(s.yaw), sn = Math.sin(s.yaw);
       const N = Math.max(1, Math.ceil(hz / 45));

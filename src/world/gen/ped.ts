@@ -1,5 +1,6 @@
 import type { PedEdge, PedEdgeKind, PedNode } from '../types';
 import type { Island } from './model';
+import { len2 } from '../../core/math';
 
 /** Incremental pedestrian-graph builder: island sidewalk rings, crosswalks, paths, edge splitting. Pure data. */
 
@@ -46,7 +47,7 @@ export class PedBuilder {
   /** Connect a→b, inserting intermediate nodes so no edge is longer than maxLen. */
   chain(a: number, b: number, kind: PedEdgeKind, width: number, maxLen = 30): void {
     const pa = this.nodes[a].p, pb = this.nodes[b].p;
-    const len = Math.hypot(pb.x - pa.x, pb.z - pa.z);
+    const len = len2(pb.x - pa.x, pb.z - pa.z);
     const n = Math.max(1, Math.ceil(len / maxLen));
     let prev = a;
     for (let i = 1; i < n; i++) {
@@ -133,7 +134,7 @@ export class PedBuilder {
   split(edgeId: number, t: number): number {
     const e = this.edges[edgeId];
     const a = this.nodes[e.a].p, b = this.nodes[e.b].p;
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const len = len2(b.x - a.x, b.z - a.z);
     if (t * len < 0.6) return e.a;
     if ((1 - t) * len < 0.6) return e.b;
     const id = this.node(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);

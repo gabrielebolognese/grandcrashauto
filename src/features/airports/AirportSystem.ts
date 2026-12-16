@@ -21,6 +21,7 @@ import type { DestructibleHandle } from '../damage/types';
 import { LiveMarks } from '../../world/liveMarks';
 import type { AirportGeo } from '../../world/render/airportGeo';
 import type { TaskHandle } from '../../core/Tasks';
+import { len2 } from '../../core/math';
 
 /**
  * S02 runtime: streams the airport sites around the focus (pure placement in gen.ts), builds the nearest ones
@@ -216,7 +217,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       this.marks.clear(key);
       return;
     }
-    const r = Math.max(60, Math.hypot(b.x1 - b.x0, b.z1 - b.z0) * 0.5 + 45);
+    const r = Math.max(60, len2(b.x1 - b.x0, b.z1 - b.z0) * 0.5 + 45);
     this.marks.set(key, age < CHAIN_S ? 'chain' : 'fire', (b.x0 + b.x1) * 0.5, (b.z0 + b.z1) * 0.5, r, b.label);
   };
 
@@ -396,7 +397,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   /** Queue the lattice cells within scanRadius (nearest first) whose site isn't known yet. */
   private rescan(): void {
     const { x, z } = this.focusAbs;
-    if (Math.hypot(x - this.scanCx, z - this.scanCz) < 1500 && this.scanQueue.length === 0) {
+    if (len2(x - this.scanCx, z - this.scanCz) < 1500 && this.scanQueue.length === 0) {
       this.chooseLoaded();
       return;
     }
@@ -411,7 +412,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
         const k = `${i}_${j}`;
         if (this.known.has(k) || this.placer.isPending(k)) continue;
         const cx = (i + 0.5) * CELL, cz = (j + 0.5) * CELL;
-        q.push([i, j, Math.hypot(cx - x, cz - z)]);
+        q.push([i, j, len2(cx - x, cz - z)]);
       }
     q.sort((a, b) => a[2] - b[2]);
     this.scanQueue = q.map(([i, j]) => [i, j]);
@@ -474,14 +475,14 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
         const k = `${i}_${j}`;
         const s = this.known.has(k) ? this.known.get(k)! : sync ? this.knowCell(i, j) : null;
         if (!s) continue;
-        const d = Math.hypot(s.ax - x, s.az - z);
+        const d = len2(s.ax - x, s.az - z);
         if (d <= r) out.push({ site: s, d });
       }
-    const dh = Math.hypot(HOME_SITE.ax - x, HOME_SITE.az - z);
+    const dh = len2(HOME_SITE.ax - x, HOME_SITE.az - z);
     if (dh <= r) out.push({ site: HOME_SITE, d: dh });
     // O02 island runways / B16 branch strips (registered pure sources)
     for (const s of externalSitesInRect(x - r, z - r, x + r, z + r, this.extTmp)) {
-      const d = Math.hypot(s.ax - x, s.az - z);
+      const d = len2(s.ax - x, s.az - z);
       if (d <= r) out.push({ site: s, d });
     }
     this.extTmp.length = 0;
@@ -494,7 +495,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     const want = this.sitesNear(AIRPORTS.renderRadius, false).filter((e) => e.site.id !== 'home' && !this.failed.has(e.site.id)).slice(0, AIRPORTS.maxRendered);
     const keep = new Set(want.map((e) => e.site.id));
     for (const [id, rt] of this.sites) {
-      const d = Math.hypot(rt.site.ax - this.focusAbs.x, rt.site.az - this.focusAbs.z);
+      const d = len2(rt.site.ax - this.focusAbs.x, rt.site.az - this.focusAbs.z);
       if (!keep.has(id) && d > AIRPORTS.renderRadius + 1500 && rt !== this.flownSite) {
         this.unload(rt);
         this.sites.delete(id);
@@ -770,7 +771,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       const u0 = cuts[c], u1 = cuts[c + 1];
       if (u1 - u0 < 0.5) continue;
       const y0 = profileY(f.elevation, P, u0), y1 = profileY(f.elevation, P, u1);
-      const len = Math.hypot(u1 - u0, y1 - y0);
+      const len = len2(u1 - u0, y1 - y0);
       const pitch = Math.atan2(y1 - y0, u1 - u0);
       const um = (u0 + u1) / 2, ym = (y0 + y1) / 2;
       // centre 1 m below the surface along the tilted normal
@@ -1045,7 +1046,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
           else if (k === 1) _v.set(-bp.x, bp.y, bp.z);
           else _v.set(0, bp.y, v.dims.length * 0.5 + 5);
           _v.applyQuaternion(root.quaternion).add(root.position);
-          const d = Math.hypot(_v.x - cp.x, _v.z - cp.z);
+          const d = len2(_v.x - cp.x, _v.z - cp.z);
           if (d < reach && d < best) {
             best = d;
             cand = sp;
@@ -1195,14 +1196,14 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
         for (let i = i0; i <= i1; i++) {
           const s = this.knowCell(i, j);
           if (!s || (kind && s.kind !== kind)) continue;
-          const d = Math.hypot(s.ax - ax, s.az - az);
+          const d = len2(s.ax - ax, s.az - az);
           if (d < bd) {
             bd = d;
             best = s;
           }
         }
       if (!kind || kind === 'hub') {
-        const dh = Math.hypot(HOME_SITE.ax - ax, HOME_SITE.az - az);
+        const dh = len2(HOME_SITE.ax - ax, HOME_SITE.az - az);
         if (dh < bd) {
           bd = dh;
           best = HOME_SITE;
@@ -1255,8 +1256,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     const off = this.ctx.origin.offset;
     const w = wind ?? this.ctx.env.wind ?? null;
     // longest runway; direction into the wind (A→B unless the wind blows along A→B)
-    const rw = [...data.runways].sort((a, b) => Math.hypot(b.b.x - b.a.x, b.b.z - b.a.z) - Math.hypot(a.b.x - a.a.x, a.b.z - a.a.z))[0];
-    const len = Math.hypot(rw.b.x - rw.a.x, rw.b.z - rw.a.z);
+    const rw = [...data.runways].sort((a, b) => len2(b.b.x - b.a.x, b.b.z - b.a.z) - len2(a.b.x - a.a.x, a.b.z - a.a.z))[0];
+    const len = len2(rw.b.x - rw.a.x, rw.b.z - rw.a.z);
     let ax = rw.a.x, ay = rw.a.y, az = rw.a.z, dx = (rw.b.x - rw.a.x) / len, dz = (rw.b.z - rw.a.z) / len, des = rw.designatorA;
     if (site.kind === 'altiport') {
       // take off downhill toward the cliff end (A = low end)
@@ -1343,7 +1344,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     });
     if (!ok || (!fade && !(ctx.planes.active && (ctx.planes.currentType ?? ctx.planes.state.type) === type))) return 'error: the plane system is busy (try again in a second)';
     const w = ctx.env.wind;
-    const wk = w ? Math.hypot(w.x, w.z) * 3.6 : 0;
+    const wk = w ? len2(w.x, w.z) * 3.6 : 0;
     const wind = wk > 3 ? ` · wind ${Math.round(wk)} km/h on the nose` : '';
     return `${type} on ${site.name} runway ${rw0.designator} (${Math.round(rw0.length)} m, heading ${Math.round(rw0.heading)}°)${wind}${note} · throttle up to roll`;
   }

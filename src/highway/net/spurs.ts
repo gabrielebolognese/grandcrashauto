@@ -3,6 +3,7 @@ import { airportGate, airportSitesInRect, knownAirportSitesInRect, type AirportS
 import { checkSeed, onSeedChange } from './terrainSample';
 import { chordWater, getNode, latticeRange, type EdgeClass, type EdgeDesc, type EdgeEnd, type EdgeRef, type MNode } from './lattice';
 import { cNodeFrame, cNodeY, ccfg, countryCellKeys, countryHalf, getCNode, hwJunctionTangent, isCountryNode } from './country';
+import { len2 } from '../../core/math';
 
 /**
  * R01 slice C · Spurs (PURE, worker-safe, ABSOLUTE): every structure site with a gate gets an access road from its
@@ -110,7 +111,7 @@ export function spurOf(g: SpurGate): EdgeRef | null {
   const cand: { key: string; n: MNode; d: number }[] = [];
   for (const k of countryCellKeys(g.x - R, g.z - R, g.x + R, g.z + R)) {
     const n = getCNode(k);
-    if (n) cand.push({ key: k, n, d: Math.hypot(n.x - g.x, n.z - g.z) });
+    if (n) cand.push({ key: k, n, d: len2(n.x - g.x, n.z - g.z) });
   }
   const lr = latticeRange(g.x - R, g.z - R, g.x + R, g.z + R);
   for (let j = lr.j0; j <= lr.j1; j++)
@@ -118,12 +119,12 @@ export function spurOf(g: SpurGate): EdgeRef | null {
       const k = `${i},${j}`;
       const n = getNode(k);
       // highway junctions only as a fallback (a country junction is preferred: no guardrail in the way)
-      if (n && (n.kind === 'lattice' || n.kind === 'coast')) cand.push({ key: k, n, d: Math.hypot(n.x - g.x, n.z - g.z) + 1500 });
+      if (n && (n.kind === 'lattice' || n.kind === 'coast')) cand.push({ key: k, n, d: len2(n.x - g.x, n.z - g.z) + 1500 });
     }
   cand.sort((a, b) => a.d - b.d || (a.key < b.key ? -1 : 1));
   let res: EdgeRef | null = null;
   for (const c2 of cand) {
-    const d = Math.hypot(c2.n.x - g.x, c2.n.z - g.z);
+    const d = len2(c2.n.x - g.x, c2.n.z - g.z);
     if (d > R || d < 160) continue;
     // in front of the gate (a spur never wraps around its own site)
     if ((c2.n.x - g.x) * g.dirX + (c2.n.z - g.z) * g.dirZ < -0.2 * d) continue;
@@ -184,7 +185,7 @@ export function spursNearRect(minX: number, minZ: number, maxX: number, maxZ: nu
 /** How a spur joins its junction: a side road off the through road (country) or square off the highway. */
 function joinEnd(target: MNode, g: SpurGate): EdgeEnd {
   let ux = g.x - target.x, uz = g.z - target.z;
-  const ul = Math.hypot(ux, uz) || 1;
+  const ul = len2(ux, uz) || 1;
   ux /= ul;
   uz /= ul;
   let t: { x: number; z: number } | null = null;

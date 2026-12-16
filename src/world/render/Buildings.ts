@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { BoxPart, RoofPart, TankPart } from '../gen/model';
 import { createFacadeMaterial, createRoofMaterial } from './materials';
+import { len3 } from '../../core/math';
+import { setUpdateRange, addUpdateRange } from '../../core/nogc';
 
 /**
  * All buildings as 3 instanced meshes (facade boxes, gable roofs, rooftop tanks). Instances are grouped per 100 m
@@ -194,8 +196,7 @@ export class BuildingRenderer {
     }
     bm.count = n;
     for (const a of [bm.instanceMatrix, ic, aSt, aEx, aAc]) {
-      a.clearUpdateRanges();
-      a.addUpdateRange(0, n * a.itemSize);
+      setUpdateRange(a, n * a.itemSize);
       a.needsUpdate = true;
     }
     this.repackSimple(this.roofMesh, this.roofChunks, loaded);
@@ -226,8 +227,7 @@ export class BuildingRenderer {
       }
     mesh.count = n;
     for (const a of [mesh.instanceMatrix, mesh.instanceColor!]) {
-      a.clearUpdateRanges();
-      a.addUpdateRange(0, Math.max(1, n) * a.itemSize);
+      setUpdateRange(a, Math.max(1, n) * a.itemSize);
       a.needsUpdate = true;
     }
   }
@@ -260,7 +260,7 @@ export class BuildingRenderer {
       }
     }
     if (hi >= 0) {
-      this.boxMesh.instanceMatrix.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
+      addUpdateRange(this.boxMesh.instanceMatrix, lo * 16, (hi - lo + 1) * 16);
       this.boxMesh.instanceMatrix.needsUpdate = true;
     }
     this.repackSimple(this.roofMesh, this.roofChunks, last.loaded);
@@ -287,7 +287,7 @@ function gableGeometry(): THREE.BufferGeometry {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
+    const l = len3(nx, ny, nz) || 1;
     nx /= l;
     ny /= l;
     nz /= l;

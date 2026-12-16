@@ -19,6 +19,7 @@ import { playerPose } from '../../game/coreCommands';
 import { placeOn } from '../roads/place';
 import { BridgeSystem, type Section } from './BridgeSystem';
 import './config';
+import { len2 } from '../../core/math';
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -42,7 +43,13 @@ registerFeature({
   create(ctx) {
     ctxRef = ctx;
     sys = new BridgeSystem(ctx);
-    return Object.assign(sys, { uiUpdate: () => wrapAgent(ctx) });
+    const s = sys;
+    return Object.assign(s, {
+      uiUpdate: (realDt: number) => {
+        wrapAgent(ctx);
+        s.ui(realDt);
+      },
+    });
   },
 });
 
@@ -65,7 +72,7 @@ function listRuns(ctx: GameContext, max = 8): { key: string; secs: Section[]; d:
     let e = runs.get(key);
     if (!e) runs.set(key, (e = { key, secs: [], d: Infinity }));
     e.secs.push(s);
-    e.d = Math.min(e.d, Math.hypot(s.ax - o.x - p.x, s.az - o.z - p.z));
+    e.d = Math.min(e.d, len2(s.ax - o.x - p.x, s.az - o.z - p.z));
   }
   return [...runs.values()].sort((a, b) => a.d - b.d).slice(0, max);
 }
@@ -117,7 +124,7 @@ function cmdBridge(args: string[], _raw: string, ctx: GameContext): string {
     if (!run) return 'error: no breakable bridge streamed near you ("bridge go" drives you onto one)';
     let best: Section = run.secs[0];
     const o = ctx.origin.offset;
-    for (const s of run.secs) if (Math.hypot(s.ax - o.x - p.x, s.az - o.z - p.z) < Math.hypot(best.ax - o.x - p.x, best.az - o.z - p.z)) best = s;
+    for (const s of run.secs) if (len2(s.ax - o.x - p.x, s.az - o.z - p.z) < len2(best.ax - o.x - p.x, best.az - o.z - p.z)) best = s;
     return sys.breakAt(best, p);
   }
   if (sub === 'info' || sub === 'list') return cmdBridges([], '', ctx);
@@ -141,7 +148,7 @@ function bridgeGo(ctx: GameContext, rest: string[]): string {
     for (const run of plan.runs) {
       if (!run.breakable) continue;
       const m = (run.a + run.b) >> 1;
-      const d = Math.hypot(r.x[m] - ax, r.z[m] - az);
+      const d = len2(r.x[m] - ax, r.z[m] - az);
       // prefer real crossings (≥ 120 m long, 12 m up) over little underpass decks
       const big = (run.b - run.a) * r.ds >= 120 && r.y[m] - r.g[m] > 12 ? 0 : 2500;
       if (d + big < 6000 && (!pick || d + big < pick.d)) pick = { r, a: run.a, b: run.b, d: d + big };

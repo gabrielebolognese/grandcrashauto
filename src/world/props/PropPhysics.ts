@@ -4,6 +4,7 @@ import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { F, type ItemStore } from './store';
 import { kinds, type KindDef } from './registry';
+import { len2, len3 } from '../../core/math';
 
 const FILTER = G.WORLD | G.PLAYER | G.DEBRIS | G.PLANE | G.PROP | G.PARKED;
 
@@ -347,7 +348,7 @@ export class PropPhysics {
     const ch = v.chassis;
     if (!ch || !v.active || v.state.exploded) return;
     const lv = ch.linvel();
-    const speed = Math.hypot(lv.x, lv.z);
+    const speed = len2(lv.x, lv.z);
     if (speed < 6) return;
     const t = ch.translation();
     const r = ch.rotation();
@@ -383,7 +384,7 @@ export class PropPhysics {
         if ((qx - cx) * (qx - cx) + (qz - cz) * (qz - cz) < rad * rad) hit = true;
       }
       if (!hit) continue;
-      const dl = Math.hypot(dx, dz) || 1;
+      const dl = len2(dx, dz) || 1;
       const closing = (lv.x * dx + lv.z * dz) / dl;
       if (closing < def.topple * (0.85 + 0.3 * s.hash[i])) continue;
       this.topple(rec, _ev.set(lv.x, 0, lv.z).normalize(), closing);
@@ -446,8 +447,8 @@ export class PropPhysics {
       rec.awakeT += dt;
       const v = b.linvel();
       const dvx = v.x - rec.lv[0], dvy = v.y - rec.lv[1], dvz = v.z - rec.lv[2];
-      const dv = Math.hypot(dvx, dvy, dvz);
-      const speed = Math.hypot(v.x, v.y, v.z);
+      const dv = len3(dvx, dvy, dvz);
+      const speed = len3(v.x, v.y, v.z);
       if (rec.asleep) {
         rec.asleep = false;
         rec.awakeT = 0;
@@ -571,7 +572,7 @@ export class PropPhysics {
     const consider = (i: number) => {
       if (s.flags[i] & F.HIDDEN || s.kind[i] < 0) return;
       const dx = s.pos[i * 3] - center.x, dy = s.pos[i * 3 + 1] - center.y, dz = s.pos[i * 3 + 2] - center.z;
-      const d = Math.hypot(dx, dy * 0.5, dz);
+      const d = len3(dx, dy * 0.5, dz);
       if (d < R) {
         found.push(i);
         dist.push(d);

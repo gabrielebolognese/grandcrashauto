@@ -2,6 +2,7 @@ import { Rng } from '../../core/rng';
 import type { BuildingLot, DistrictId } from '../types';
 import { Facade, type BoxPart, type Island, type RoofPart, type TankPart, type Decal, Mat } from './model';
 import { HUB, ISLAND_TOP } from './layout';
+import { len2 } from '../../core/math';
 
 /** Building lots + instanced render parts per block (pure data). */
 
@@ -318,7 +319,7 @@ export function genBlockBuildings(isl: Island, seed: number, out: BuildingOut, c
   switch (isl.block) {
     case 'tower': {
       const cxB = (x0 + x1) / 2, czB = (z0 + z1) / 2;
-      const dist = Math.hypot(cxB, czB + 80);
+      const dist = len2(cxB, czB + 80);
       const hMax = Math.max(26, 100 - dist * 0.42);
       const lots: [number, number, number, number][] = [];
       const alley = 3;

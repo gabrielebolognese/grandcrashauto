@@ -6,6 +6,7 @@ import { countryCellKeys, getCNode } from './country';
 import { H, WATER, checkSeed, onSeedChange, roadStyleAt, sampleStats, waterLevelAt } from './terrainSample';
 import { placeFeaturesGen, type Features } from './features';
 import { planGen, type PlanOut } from './plan';
+import { len2 } from '../../core/math';
 
 /**
  * Edge routing (PURE, worker-safe, ABSOLUTE coordinates). For one macro edge:
@@ -496,7 +497,7 @@ function buildSegments(r: EdgeRoute): void {
     const u = f - i;
     const px = r.x[i] + (r.x[i + 1] - r.x[i]) * u, pz = r.z[i] + (r.z[i + 1] - r.z[i]) * u;
     const ttx = r.tx[i] + (r.tx[i + 1] - r.tx[i]) * u, ttz = r.tz[i] + (r.tz[i + 1] - r.tz[i]) * u;
-    const tl = Math.hypot(ttx, ttz) || 1;
+    const tl = len2(ttx, ttz) || 1;
     out[0] = px + (-ttz / tl) * l;
     out[1] = pz + (ttx / tl) * l;
     out[2] = r.y[i] + (r.y[i + 1] - r.y[i]) * u - (r.bank[i] + (r.bank[i + 1] - r.bank[i]) * u) * l;
@@ -582,7 +583,7 @@ export function getRoute(key: string): EdgeRoute | null {
 // ───────────────────────────── R01: country roads vs highways ─────────────────────────────
 /** Highway routes whose bounding box may meet a country edge (routed inline, time-sliced, when not cached yet). */
 function* highwaysAround(d: EdgeDesc): Generator<void, EdgeRoute[]> {
-  const pad = Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z) * 0.3 + 500;
+  const pad = len2(d.b.x - d.a.x, d.b.z - d.a.z) * 0.3 + 500;
   const minX = Math.min(d.a.x, d.b.x) - pad, maxX = Math.max(d.a.x, d.b.x) + pad;
   const minZ = Math.min(d.a.z, d.b.z) - pad, maxZ = Math.max(d.a.z, d.b.z) + pad;
   const out: EdgeRoute[] = [];
@@ -620,7 +621,7 @@ function makeAvoid(list: EdgeRoute[]): ((x: number, z: number) => number) | unde
       for (let b = -1; b <= 1; b++) {
         const l = grid.get(avKey(cx + a, cz + b));
         if (!l) continue;
-        for (let k = 0; k < l.length; k += 3) if (Math.hypot(l[k] - x, l[k + 1] - z) < l[k + 2]) return 60;
+        for (let k = 0; k < l.length; k += 3) if (len2(l[k] - x, l[k + 1] - z) < l[k + 2]) return 60;
       }
     return 0;
   };
@@ -677,7 +678,7 @@ function findCrossings(p: PlanOut, list: EdgeRoute[]): Crossing[] {
           const t = ((hx0 - ax) * dhz - (hz0 - az) * dhx) / den;
           const u = ((hx0 - ax) * daz - (hz0 - az) * dax) / den;
           if (t < 0 || t >= 1 || u < 0 || u >= 1) continue;
-          const la = Math.hypot(dax, daz) || 1, lh = Math.hypot(dhx, dhz) || 1;
+          const la = len2(dax, daz) || 1, lh = len2(dhx, dhz) || 1;
           const sin = Math.abs(den) / (la * lh);
           const sh = (k + u) * r.ds;
           const yh = r.y[k] + (r.y[k + 1] - r.y[k]) * u;
@@ -695,7 +696,7 @@ function findCrossings(p: PlanOut, list: EdgeRoute[]): Crossing[] {
 /** Highway DP cost: keep ≥ ~110 m off the country junctions near the edge (their side roads need the room). */
 function* countryAvoid(d: EdgeDesc): Generator<void, ((x: number, z: number) => number) | undefined> {
   if (CONFIG.highway.country.routeRadius <= 0) return undefined;
-  const pad = Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z) * 0.3 + 400;
+  const pad = len2(d.b.x - d.a.x, d.b.z - d.a.z) * 0.3 + 400;
   const keys = countryCellKeys(Math.min(d.a.x, d.b.x) - pad, Math.min(d.a.z, d.b.z) - pad, Math.max(d.a.x, d.b.x) + pad, Math.max(d.a.z, d.b.z) + pad);
   const pts: number[] = [];
   for (const k of keys) {

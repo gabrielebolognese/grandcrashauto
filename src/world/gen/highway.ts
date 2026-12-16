@@ -1,5 +1,6 @@
 import { HW, JUMP, RAMPS, RAMP_HALFW, VIADUCT_PILLARS_X, type RampDef } from './layout';
 import type { Highway, HwSample, Strip } from './model';
+import { len2 } from '../../core/math';
 
 /** Highway loop, ramps and jump spur geometry (pure math). */
 
@@ -15,7 +16,7 @@ interface Piece {
 }
 
 function line(x0: number, z0: number, x1: number, z1: number): Piece {
-  const len = Math.hypot(x1 - x0, z1 - z0);
+  const len = len2(x1 - x0, z1 - z0);
   const fx = (x1 - x0) / len, fz = (z1 - z0) / len;
   return { len, arc: false, at: (u) => ({ x: x0 + (x1 - x0) * u, z: z0 + (z1 - z0) * u, fx, fz }) };
 }
@@ -130,7 +131,7 @@ function bezier(p0: number[], p1: number[], p2: number[], p3: number[], step: nu
   let prev = p0;
   for (let i = 1; i <= 32; i++) {
     const p = bez(p0, p1, p2, p3, i / 32);
-    len += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+    len += len2(p[0] - prev[0], p[1] - prev[1]);
     prev = p;
   }
   const n = Math.max(2, Math.ceil(len / step));

@@ -5,6 +5,7 @@ import type { AirportModel } from '../gen/airport';
 import { islandDetail } from './ChunkBuilder';
 import { BuildingRenderer } from './Buildings';
 import { airportGeoSteps, type AirportGeo, type GeoArrays, type IslandFn } from './airportGeo';
+import { len2 } from '../../core/math';
 
 export interface AirportRenderOpts {
   /** Render origin (ABSOLUTE x/z): geometry is built relative to it (S02 sites far from the world centre keep
@@ -192,11 +193,11 @@ export class AirportRenderer {
       const dx = ax - f.ax, dz = az - f.az;
       const s = Math.sin(f.yaw), c = Math.cos(f.yaw);
       const u = Math.abs(dx * s + dz * c) - f.hl, v = Math.abs(-dx * c + dz * s) - f.hw;
-      return Math.hypot(Math.max(0, u), Math.max(0, v));
+      return len2(Math.max(0, u), Math.max(0, v));
     }
     const AB = this.bounds;
     const dx = Math.max(AB.minX - ax, 0, ax - AB.maxX), dz = Math.max(AB.minZ - az, 0, az - AB.maxZ);
-    return Math.hypot(dx, dz);
+    return len2(dx, dz);
   }
 
   dispose(): void {

@@ -8,6 +8,7 @@ import { ROAD_STYLE_PRESETS, roadStyle, styleWord } from '../../highway/style/st
 import { BIOMES } from '../../terrain/biomes/registry';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { NEON_DISTRICT_ICONS, NEON_DISTRICT_NAMES } from '../../terrain/neon/kit';
+import { len2 } from '../../core/math';
 
 /**
  * R02 · Biome road styles, the player-facing side (feature `roads`): `roadstyle` and `drive style <id> [speed N]`.
@@ -55,7 +56,7 @@ function nearestStyleSite(ctx: GameContext, style: string, ax: number, az: numbe
       s = null;
     }
     if (!s) continue;
-    const d = Math.hypot(s.ax - ax, s.az - az);
+    const d = len2(s.ax - ax, s.az - az);
     if (!best || d < best.d) best = { x: s.ax, z: s.az, d, key };
   }
   return best;
@@ -67,7 +68,7 @@ function nearestRouted(hw: Highways, style: string, ax: number, az: number, maxD
   for (const r of hw.trafficRoutes()) {
     if (r.L < 300 || roadStyle(r.style).id !== style) continue;
     for (let i = 0; i <= r.n; i += 4) {
-      const d = Math.hypot(r.x[i] - ax, r.z[i] - az);
+      const d = len2(r.x[i] - ax, r.z[i] - az);
       if (d < maxD && (!best || d < best.d)) best = { r, s: i * r.ds, d };
     }
   }
@@ -162,7 +163,7 @@ export function driveStyle(ctx: GameContext, hw: Highways, rest: string[], speed
           if (!A || !B) continue;
           const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2;
           if (roadStyle(roadStyleAt(mx, mz)).id !== want) continue;
-          const d = Math.hypot(mx - site.x, mz - site.z);
+          const d = len2(mx - site.x, mz - site.z);
           if (d < pd) {
             pd = d;
             pick = e;
@@ -239,7 +240,7 @@ export function cmdRoadStyle(ctx: GameContext, hw: Highways): string {
     const id = roadStyle(r.style).id;
     const cur = seen.get(id);
     for (let i = 0; i <= r.n; i += 6) {
-      const d = Math.hypot(r.x[i] - ax, r.z[i] - az);
+      const d = len2(r.x[i] - ax, r.z[i] - az);
       if (!cur || d < cur.d) seen.set(id, { d, x: r.x[i], z: r.z[i] });
     }
   }

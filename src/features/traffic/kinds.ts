@@ -3,6 +3,7 @@ import type { GameContext } from '../../game/contracts';
 import type { CarModelId } from '../../vehicle/CarBuild';
 import { buildFallbackCar } from '../../world/props/carModels';
 import { buildBoxTruck, buildBus, buildCarrier, buildFarBox, buildFarCarLow, buildSemi, buildTanker, buildVan, taxiSign } from './models';
+import { len3 } from '../../core/math';
 
 /**
  * Traffic vehicle kinds (R04). Until V01/V03 land (`fleet.batch(defId)`), the cars use the hero models' instancing
@@ -150,7 +151,7 @@ function addEdges(g: THREE.BufferGeometry): void {
     const ux = P[a + 3] - P[a], uy = P[a + 4] - P[a + 1], uz = P[a + 5] - P[a + 2];
     const vx = P[a + 6] - P[a], vy = P[a + 7] - P[a + 1], vz = P[a + 8] - P[a + 2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
+    const l = len3(nx, ny, nz) || 1;
     nor[3 * t] = nx / l;
     nor[3 * t + 1] = ny / l;
     nor[3 * t + 2] = nz / l;

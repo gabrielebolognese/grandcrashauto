@@ -5,6 +5,7 @@ import { insideAirportPad } from '../../features/airports/gen';
 import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
 import { chordWater, nearHome, type EdgeDesc, type EdgeEnd, type EdgeRef, type MNode } from './lattice';
 import { registerSpurSource, type SpurGate, type SpurSource } from './spurs';
+import { len2 } from '../../core/math';
 
 /**
  * R01-b · The Narrows always get a sky-high crossing (PURE, worker-safe, ABSOLUTE coordinates).
@@ -108,7 +109,7 @@ function crossingOf(s: NarrowsSite): NarrowsCrossing | null {
   const id = s.id.replace(/[:>,.]/g, '_');
   const water = chordWater(`nw>${id}`, A, B);
   if (water > (C.maxWaterCrossing ?? 1200)) return null; // the chord wanders over a bay: not a clean crossing
-  const L = Math.hypot(B.x - A.x, B.z - A.z) || 1;
+  const L = len2(B.x - A.x, B.z - A.z) || 1;
   const name = `The ${NAMES[hash32(CONFIG.game.seed, 0x6e77, Math.round(s.x), Math.round(s.z)) % NAMES.length]} Narrows`;
   return {
     id, name, cx: s.x, cz: s.z, width: w, ax: A.x, az: A.z, ay: A.y, bx: B.x, bz: B.z, by: B.y,
@@ -167,8 +168,8 @@ export function narrowsKnownNear(x: number, z: number, r: number): NarrowsCrossi
   const g = narrowsCellRange(x - r, z - r, x + r, z + r);
   const out: NarrowsCrossing[] = [];
   for (let j = g.j0; j <= g.j1; j++)
-    for (let i = g.i0; i <= g.i1; i++) for (const c of cells.get(ck(i, j)) ?? []) if (Math.hypot(c.cx - x, c.cz - z) <= r) out.push(c);
-  out.sort((a, b) => Math.hypot(a.cx - x, a.cz - z) - Math.hypot(b.cx - x, b.cz - z));
+    for (let i = g.i0; i <= g.i1; i++) for (const c of cells.get(ck(i, j)) ?? []) if (len2(c.cx - x, c.cz - z) <= r) out.push(c);
+  out.sort((a, b) => len2(a.cx - x, a.cz - z) - len2(b.cx - x, b.cz - z));
   return out;
 }
 

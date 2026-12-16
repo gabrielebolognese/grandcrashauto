@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { EM, GeoBuilder, M, SF, alongSegment, box, cyl, cylX, cylZ, extrude, extrudeShape, hash3, lathe, soup, tubeAlong, type PartOpts } from './GeoBuilder';
+import { len3 } from '../../core/math';
 
 /**
  * Original procedural prop models (owner: props). Pastel coastal art-deco: stepped plinths, fluted poles, gold bands,
@@ -198,9 +199,9 @@ export function palm(lod: number): THREE.BufferGeometry {
         surf: SF.foliage,
         flat: true,
         jitter: 0.05,
-        sway: (x, y, z) => 1 + Math.min(1, Math.hypot(x - Tc.x, y - Tc.y, z - Tc.z) / 3),
+        sway: (x, y, z) => 1 + Math.min(1, len3(x - Tc.x, y - Tc.y, z - Tc.z) / 3),
         colorFn: (x, y, z, out) => {
-          const t = Math.min(1, Math.hypot(x - Tc.x, y - Tc.y, z - Tc.z) / 3.2);
+          const t = Math.min(1, len3(x - Tc.x, y - Tc.y, z - Tc.z) / 3.2);
           out.copy(green0).lerp(green1, t * t);
         },
       });

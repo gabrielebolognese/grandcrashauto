@@ -13,6 +13,7 @@ import { sitesInRect, structureType } from '../structures/lattice';
 import type { StructureSite } from '../structures/types';
 import { cmdRoadStyle, driveStyle } from './styles';
 import { placeOn } from './place';
+import { len2 } from '../../core/math';
 
 /**
  * R01 · Endless road network — the player-facing side: video-maker commands (`roads`, `drive road …`, `route …`),
@@ -85,7 +86,7 @@ function cmdRoads(args: string[], _raw: string, ctx: GameContext): string {
 function vistaLine(ax: number, az: number): string {
   const parts = siteGatesKnownNear(ax, az, 30000, true)
     .slice(0, 3)
-    .map((g) => `${g.name} · ${km(Math.hypot(g.x - ax, g.z - az))}`);
+    .map((g) => `${g.name} · ${km(len2(g.x - ax, g.z - az))}`);
   return `🔭 viewpoints: ${parts.length ? `${parts.join(' · ')} (drive road vista)` : 'none known yet (drive road vista finds the nearest wonder)'}`;
 }
 
@@ -95,11 +96,11 @@ function skyLine(ax: number, az: number): string {
   const m = megaBridgeFor('halcyon');
   const A = m ? getNode(m.a) : null, B = m ? getNode(m.b) : null;
   if (m && A && B) {
-    const d = Math.min(Math.hypot(A.x - ax, A.z - az), Math.hypot(B.x - ax, B.z - az));
+    const d = Math.min(len2(A.x - ax, A.z - az), len2(B.x - ax, B.z - az));
     parts.push(`${m.name} · ${km(m.len)} over the Halcyon Sea, deck 55 m · nearest end ${km(d)} away (drive road halcyon · teleport bridge-halcyon)`);
   }
   for (const c of narrowsKnownNear(ax, az, 30000).slice(0, 3)) {
-    parts.push(`${c.name} Bridge · ${Math.round(c.width)} m strait, cable-stayed ${Math.round(2 * c.mainHalf)} m main span · ${km(Math.hypot(c.cx - ax, c.cz - az))} away (teleport bridge-${c.id})`);
+    parts.push(`${c.name} Bridge · ${Math.round(c.width)} m strait, cable-stayed ${Math.round(2 * c.mainHalf)} m main span · ${km(len2(c.cx - ax, c.cz - az))} away (teleport bridge-${c.id})`);
   }
   return `🌉 sky-high: ${parts.length ? parts.join(' · ') : 'none known yet'}`;
 }
@@ -202,7 +203,7 @@ function driveSky(ctx: GameContext, hw: Highways, rest: string[], speed: number)
     for (const r of hw.trafficRoutes()) {
       if (!r.desc.ref.sky) continue;
       const sk = r.desc.ref.sky;
-      const d = Math.hypot(sk.x - ax, sk.z - az);
+      const d = len2(sk.x - ax, sk.z - az);
       if (d < bd) {
         bd = d;
         pick = r;
@@ -230,7 +231,7 @@ function driveSky(ctx: GameContext, hw: Highways, rest: string[], speed: number)
       if (!r) return;
       // start from the end nearer the city, 1.2 km onto the deck, facing the far shore
       const A = r.desc.a, B = r.desc.b;
-      const fromA = Math.hypot(A.x, A.z) <= Math.hypot(B.x, B.z);
+      const fromA = len2(A.x, A.z) <= len2(B.x, B.z);
       const s = fromA ? Math.min(r.L / 2, 1200) : Math.max(r.L / 2, r.L - 1200);
       placeOn(ctx, hw, r, s, fromA ? 1 : -1, speed);
     } catch (err) {
@@ -254,7 +255,7 @@ function vistaSites(ax: number, az: number): StructureSite[] {
     const t = structureType(s.type);
     if (s.gate && t?.gate && (t.family === 'wonder' || t.family === 'landmark')) out.push(s);
   }
-  out.sort((a, b) => Math.hypot(a.gate!.ax - ax, a.gate!.az - az) - Math.hypot(b.gate!.ax - ax, b.gate!.az - az));
+  out.sort((a, b) => len2(a.gate!.ax - ax, a.gate!.az - az) - len2(b.gate!.ax - ax, b.gate!.az - az));
   return out;
 }
 
@@ -303,7 +304,7 @@ function driveVista(ctx: GameContext, hw: Highways, speed: number): string {
   ctx.ui.fade(go);
   window.setTimeout(go, 1500);
   const first = sites[0];
-  return `driving to the viewpoint of ${first.name} (or the next wonder whose gate has a road) · gate ${km(Math.hypot(first.gate!.ax - ax, first.gate!.az - az))} from you · ${Math.round(speed)} m/s (${Math.round(speed * 3.6)} km/h) · the road ends at a turning circle facing it`;
+  return `driving to the viewpoint of ${first.name} (or the next wonder whose gate has a road) · gate ${km(len2(first.gate!.ax - ax, first.gate!.az - az))} from you · ${Math.round(speed)} m/s (${Math.round(speed * 3.6)} km/h) · the road ends at a turning circle facing it`;
 }
 
 function cmdRoute(args: string[], _raw: string, ctx: GameContext): string {
@@ -340,14 +341,14 @@ function cmdRoute(args: string[], _raw: string, ctx: GameContext): string {
   ctx.nav.setDestination(hit.id);
   const { ax, az } = me(ctx);
   const len = routeLen(ctx);
-  return `directions to ${hit.name} · straight ${km(Math.hypot(hit.ax - ax, hit.az - az))}${len > 0 ? ` · route ${km(len)} (it extends as the network generates ahead)` : ''} · follow the ribbon / turn card`;
+  return `directions to ${hit.name} · straight ${km(len2(hit.ax - ax, hit.az - az))}${len > 0 ? ` · route ${km(len)} (it extends as the network generates ahead)` : ''} · follow the ribbon / turn card`;
 }
 
 function routeLen(ctx: GameContext): number {
   const r = ctx.nav.route;
   if (!r) return 0;
   let L = 0;
-  for (let i = 1; i < r.length; i++) L += Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z);
+  for (let i = 1; i < r.length; i++) L += len2(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z);
   return L;
 }
 
@@ -477,7 +478,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
     const m = megaBridgeFor('halcyon');
     const A = m ? getNode(m.a) : null, B = m ? getNode(m.b) : null;
     if (m && A && B) {
-      const near = Math.hypot(A.x, A.z) <= Math.hypot(B.x, B.z) ? A : B, far = near === A ? B : A;
+      const near = len2(A.x, A.z) <= len2(B.x, B.z) ? A : B, far = near === A ? B : A;
       out.push({
         id: 'bridge-halcyon', name: `${m.name} (${near.name} end)`, icon: '🌉', category: 'road', feature: NAME, ax: near.x, az: near.z,
         yaw: Math.atan2(far.x - near.x, far.z - near.z), blurb: `${km(m.len)} of six-lane highway 55 m over the Halcyon Sea to ${far.name}`,

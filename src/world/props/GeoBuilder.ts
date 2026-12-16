@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { len2 } from '../../core/math';
 
 /**
  * Tiny merged-geometry builder for the props and parked cars (owner: props).
@@ -179,7 +180,7 @@ export function lathe(profile: number[][], seg: number, smoothDeg = 40, phase = 
   for (let i = 0; i < n - 1; i++) {
     const dr = profile[i + 1][0] - profile[i][0];
     const dy = profile[i + 1][1] - profile[i][1];
-    const l = Math.hypot(dr, dy) || 1;
+    const l = len2(dr, dy) || 1;
     sn.push([dy / l, -dr / l]);
   }
   const cosLim = Math.cos((smoothDeg * Math.PI) / 180);
@@ -190,7 +191,7 @@ export function lathe(profile: number[][], seg: number, smoothDeg = 40, phase = 
     const b = sn[j];
     if (a[0] * b[0] + a[1] * b[1] < cosLim) return a;
     const r = a[0] + b[0], y = a[1] + b[1];
-    const l = Math.hypot(r, y) || 1;
+    const l = len2(r, y) || 1;
     return [r / l, y / l];
   };
   const v: number[][] = [[], [], [], []];

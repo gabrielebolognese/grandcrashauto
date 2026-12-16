@@ -3,6 +3,7 @@ import type { AirportModel, SiteFrame } from '../gen/airport';
 import { profileY } from '../gen/airportSite';
 import { Mat, type Island } from '../gen/model';
 import { GeoBuilder } from './GeoBuilder';
+import { len2 } from '../../core/math';
 
 /**
  * S02 perf · airport geometry as plain typed arrays (PURE and worker-safe: three's math only, no DOM, no materials).
@@ -252,7 +253,7 @@ function arch(gb: GeoBuilder, cx: number, cz: number, w: number, d: number, y: n
     const t = (i / segs) * Math.PI;
     const lx = Math.cos(t) * (w / 2), yy = y + Math.sin(t) * h;
     const nx = Math.cos(t) / (w / 2), ny = Math.sin(t) / h;
-    const l = Math.hypot(nx, ny);
+    const l = len2(nx, ny);
     const wx = (nx / l) * co, wz = (-nx / l) * si;
     const c = i % 2 === 0 ? col : mixHex(col, 0xffffff, 0.12);
     gb.vert(PX(lx, z0), yy, PZ(lx, z0), wx, ny / l, wz, c, Mat.Metal);
@@ -298,7 +299,7 @@ function arch(gb: GeoBuilder, cx: number, cz: number, w: number, d: number, y: n
 
 /** A fence line (25 m panels + posts); yields every 24 panels (a hub's fence runs ~8 km). */
 function* fence(gb: GeoBuilder, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number): Generator<void> {
-  const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
+  const dx = x1 - x0, dz = z1 - z0, l = len2(dx, dz);
   if (l < 0.5) return;
   const ux = dx / l, uz = dz / l;
   const yaw = Math.atan2(ux, uz);

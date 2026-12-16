@@ -1,6 +1,7 @@
 import { CONFIG } from '../../config';
 import { hash32 } from '../../core/rng';
 import { H, checkSeed, coastXAt, coastZAt, dryLand, lakeAt, onSeedChange, seaDist } from './terrainSample';
+import { len2 } from '../../core/math';
 
 /**
  * Macro network topology (PURE, worker-safe, ABSOLUTE coordinates, order-independent).
@@ -235,7 +236,7 @@ function buildNode(key: string, seed: number): MNode | null {
     for (let b = -2; b <= 2; b++) {
       const px = x0 + (a * R) / 2, pz = z0 + (b * R) / 2;
       const h = H(px, pz);
-      const v = h + 0.05 * Math.hypot(a, b) * (R / 2);
+      const v = h + 0.05 * len2(a, b) * (R / 2);
       // never in (or right by) the sea, a lake, a river, the city or the home airport
       if (v >= best || h < 2 || nearHome(px, pz, clear) || !dryLand(px, pz, minSea)) continue;
       best = v;
@@ -259,7 +260,7 @@ function mkEdge(a: string, b: string, cls: EdgeClass, forced: boolean, coastal: 
 export function chordWater(key: string, A: { x: number; z: number }, B: { x: number; z: number }): number {
   const c = waterCache.get(key);
   if (c !== undefined) return c;
-  const L = Math.hypot(B.x - A.x, B.z - A.z);
+  const L = len2(B.x - A.x, B.z - A.z);
   const n = Math.max(2, Math.ceil(L / 50));
   let wet = 0;
   for (let k = 1; k < n; k++) {
@@ -339,7 +340,7 @@ function searchHalcyon(): MegaBridge | null {
     if (!ka || !kb || ka === kb) return;
     const A = getNode(ka), B = getNode(kb);
     if (!A || !B) return;
-    const len = Math.hypot(B.x - A.x, B.z - A.z);
+    const len = len2(B.x - A.x, B.z - A.z);
     if (len > maxLen) return;
     for (let k = 1; k < 100; k++) {
       const t = k / 100;
@@ -527,7 +528,7 @@ export function nodeY(key: string, round = RELAX_ROUNDS): number {
     for (const e of presentIncident(key)) {
       const o = getNode(otherEnd(e, key));
       if (!o) continue;
-      const d = Math.max(200, Math.hypot(o.x - n.x, o.z - n.z) * 1.02 - 480);
+      const d = Math.max(200, len2(o.x - n.x, o.z - n.z) * 1.02 - 480);
       const yo = nodeY(o.key, round - 1);
       lo = Math.max(lo, yo - G * d);
       hi = Math.min(hi, yo + G * d);
@@ -555,7 +556,7 @@ export function nodeFrame(key: string): Map<string, EdgeEnd> {
   const lanesOf = (e: EdgeRef) => (e.cls === 'link' ? 2 : C.lanes);
   const u = edges.map((e) => {
     const o = getNode(otherEnd(e, key))!;
-    const dx = o.x - n.x, dz = o.z - n.z, l = Math.hypot(dx, dz) || 1;
+    const dx = o.x - n.x, dz = o.z - n.z, l = len2(dx, dz) || 1;
     return { e, o, x: dx / l, z: dz / l, d: l };
   });
   if (n.fixedDir) {
@@ -565,7 +566,7 @@ export function nodeFrame(key: string): Map<string, EdgeEnd> {
   } else if (u.length === 2) {
     const [p, q] = u;
     let tx = q.x - p.x, tz = q.z - p.z;
-    let tl = Math.hypot(tx, tz);
+    let tl = len2(tx, tz);
     if (tl < 1e-3) {
       tx = -p.z;
       tz = p.x;
@@ -591,7 +592,7 @@ export function nodeFrame(key: string): Map<string, EdgeEnd> {
       }
     const p = u[bp], q = u[bq];
     let tx = q.x - p.x, tz = q.z - p.z;
-    const tl = Math.hypot(tx, tz) || 1;
+    const tl = len2(tx, tz) || 1;
     tx /= tl;
     tz /= tl;
     const FORK = 260;
@@ -665,7 +666,7 @@ export function edgesNearRect(minX: number, minZ: number, maxX: number, maxZ: nu
   for (const e of seen.values()) {
     const a = getNode(e.a), b = getNode(e.b);
     if (!a || !b) continue;
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const len = len2(b.x - a.x, b.z - a.z);
     const pad = reach + 0.42 * len + 900;
     if (Math.max(a.x, b.x) + pad < minX || Math.min(a.x, b.x) - pad > maxX) continue;
     if (Math.max(a.z, b.z) + pad < minZ || Math.min(a.z, b.z) - pad > maxZ) continue;

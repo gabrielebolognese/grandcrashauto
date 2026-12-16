@@ -5,6 +5,7 @@ import type { RoadEdge } from '../../world/types';
 import { laneStart, laneWOf, lanesAt, type EdgeRoute } from '../../highway/net/route';
 import { isMinor } from '../../highway/net/lattice';
 import { isNeonStyle } from '../../highway/style/styles';
+import { len2 } from '../../core/math';
 
 /**
  * R04 lane network: city streets (CityData road graph) + the streamed highway routes, resampled uniformly in
@@ -195,19 +196,19 @@ export class LaneNetwork {
       if (!this.cityEdgeUsable(e)) continue;
       const pts = e.points;
       let L = 0;
-      for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+      for (let i = 1; i < pts.length; i++) L += len2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
       if (L < 4) continue;
       const n = Math.max(1, Math.round(L / 2));
       const r = this.allocRoad('c:' + e.id, ROAD_CITY, n, L / n);
       // resample by arc length
       let seg = 0, segStart = 0;
-      let segLen = Math.hypot(pts[1].x - pts[0].x, pts[1].z - pts[0].z);
+      let segLen = len2(pts[1].x - pts[0].x, pts[1].z - pts[0].z);
       for (let i = 0; i <= n; i++) {
         const s = Math.min(L, i * r.ds);
         while (seg < pts.length - 2 && s > segStart + segLen) {
           segStart += segLen;
           seg++;
-          segLen = Math.hypot(pts[seg + 1].x - pts[seg].x, pts[seg + 1].z - pts[seg].z);
+          segLen = len2(pts[seg + 1].x - pts[seg].x, pts[seg + 1].z - pts[seg].z);
         }
         const u = segLen > 1e-6 ? Math.min(1, Math.max(0, (s - segStart) / segLen)) : 0;
         const a = pts[seg], b = pts[seg + 1];
@@ -278,7 +279,7 @@ export class LaneNetwork {
     for (let i = 0; i <= r.n; i++) {
       const a = Math.max(0, i - 1), b = Math.min(r.n, i + 1);
       const dx = r.x[b] - r.x[a], dz = r.z[b] - r.z[a];
-      const l = Math.hypot(dx, dz) || 1;
+      const l = len2(dx, dz) || 1;
       r.tx[i] = dx / l;
       r.tz[i] = dz / l;
     }

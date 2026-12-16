@@ -20,4 +20,7 @@ export const BRIDGES = defineFeatureConfig('bridges', {
   ringS: 25,
   /** Splash when a piece lands in water deeper than this (m). */
   splashDepth: 1.5,
+  /** The deck under you goes: time scale and real seconds of the slow-motion breath. */
+  slowmo: 0.35,
+  slowmoS: 1.3,
 });

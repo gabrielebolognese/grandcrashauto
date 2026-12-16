@@ -5,6 +5,7 @@ import type { AnimalsSystem } from './AnimalsSystem';
 import { BIRD_KIND } from './Birds';
 import { ANIMALS } from './config';
 import type { BirdKindName } from './types';
+import { len2 } from '../../core/math';
 
 /** `animals …` (C05 birds slice): spawn / list / knock / scatter / clear flocks. */
 export const ANIMALS_DOC =
@@ -65,7 +66,7 @@ export function runAnimals(sys: AnimalsSystem | null, args: string[], ctx: GameC
     const me = playerPose(ctx);
     for (const f of b.flocks) {
       const i = b.info(f);
-      const d = Math.hypot(f.p.cx - me.position.x, f.p.cz - me.position.z);
+      const d = len2(f.p.cx - me.position.x, f.p.cz - me.position.z);
       lines.push(`  #${i.id} ${i.kind} ${i.alive}/${i.count} · ${Math.round(d)} m away · at ${i.ax} ${i.az} · ${f.state === 'air' ? `${Math.round(f.p.cy)} m up` : f.state}${i.ambient ? ' · ambient' : ''}${f.leaving ? ' · leaving' : ''}`);
     }
     return lines.join('\n');
@@ -96,7 +97,7 @@ export function runAnimals(sys: AnimalsSystem | null, args: string[], ctx: GameC
       // nearest flock
       let best = Infinity;
       for (const f of b.flocks) {
-        const d = Math.hypot(f.p.cx - at.x, f.p.cz - at.z);
+        const d = len2(f.p.cx - at.x, f.p.cz - at.z);
         if (f.alive > 0 && d < best) {
           best = d;
           cx = f.p.cx;

@@ -46,6 +46,8 @@ const _m = new THREE.Matrix4();
 const _one = new THREE.Vector3(1, 1, 1);
 const _axis = new THREE.Vector3();
 const SOLID: readonly DestructibleKind[] = ['building', 'structure', 'wonder', 'train', 'ship'];
+/** T5 hook (S08): what rides a falling bridge deck instead of being crushed by its sweep. */
+const RIDERS: readonly DestructibleKind[] = ['vehicle', 'trailer', 'creature'];
 
 /**
  * D03 · Structural collapse system (`ctx.collapse`). Structures register as segments + links; each one is ONE D01
@@ -968,6 +970,9 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
         const h = out[j];
         const own = h.spec.owner;
         if (h.dead || own === self || (t.st && h === t.st.handle)) continue;
+        // T5 hook (S08): a bridge split across chunk structures never crushes itself; cars riding a deck ride it
+        const tsp = t.st?.spec;
+        if (tsp && ((tsp.group !== undefined && own instanceof Structure && own.spec.group === tsp.group) || (tsp.riders && RIDERS.includes(h.spec.kind)))) continue;
         // is anything of it still standing here? (a lot's handle outlives its chunks, a structure's its segments)
         let solid: boolean | null = null;
         if (own instanceof Structure) solid = this.structSolidNear(own, _v, r);
