@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 74 · 2026-12-16
+Endpoint version: 75 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -887,7 +887,31 @@ Filmable scene (jumbo into the Wizard's Spire, orbiting the impact at 8 %):
 `fly jumbo target wizard in 8; wait 7.6; bullettime on 0.08; wait 0.6; cam orbit; wait 0.5; bullettime off`
 (about 15 s of real time. Car version: `car; gas 3; wait 2; bullettime on; explode; wait 0.4; cam orbit; wait 0.5; bullettime off`).
 
-### F11 · Cinematic sound (slice 1: angry traffic)
+### F11 · Cinematic sound (guns + angry traffic)
+
+**Guns you can hear.** Every X01 weapon plays through the game's mixer (compressor, reverb, voice cap): baked rifle
+and autocannon reports with a slapback off the walls, rocket launches that roar away, the grenade launcher's hollow
+"thoonk", the bomb rack's clunk. **Your minigun spins up, BRRRTs at 40 rounds a second and winds down** with a barrel
+whir after you let go; **brass casings tinkle on the road** behind a car / on-foot burst. Other shooters are heard
+**a beat late** (343 m/s: an AI jet strafing 700 m away is heard 2 s after its tracers), thinned to ~14 shots a second.
+Rounds that pass within ~7 m of the camera **crack past it** (supersonic snap) before the shot arrives; rockets tear
+past with a whoosh. Hits: metal tinks, concrete chips, dirt thups, water plips, and now and then **a ricochet whines
+off**. The laser hums at the muzzle and sizzles where it burns. **Dropped bombs whistle down** along their predicted
+fall (the whistle stops on the blast). Lock-on: seeker beeps speed up and rise with the lock, then a steady tone.
+Switching / empty / reload / overheat have their own handling sounds. Your own car's engine and wreck-fire loop only
+react to YOUR car exploding (no more muted engine when rockets go off around you).
+
+| Command | Effect |
+|---|---|
+| `sound gunfire 16 300` | 16 rounds of machine-gun fire from 300 m ahead, aimed past the camera: the rounds crack past first, the reports arrive 0.9 s late (defaults 12, 300 m) |
+| `sound whistle 5 150` | a bomb whistling down for 5 s onto a point 150 m ahead (no blast: add `blast medium ahead 150` after `wait 5`) |
+| `sound ricochet 30` | a round hitting a wall 30 m ahead and whining off it |
+| `sound weapons` | `{ shots, streams, hits, ricochets, snaps, passbys, casings, whistles, clicks, dropped, pending, minigun, beam, whistling, tone, takeover }`; the same object is `gca.json().features['audio.weapons']` |
+
+Scene (listen, ~10 s): `car; weapon minigun; trigger 2; wait 3; weapon homing; aim nearest car; trigger alt 1.5; trigger tap; wait 2; aim off`:
+spin-up, BRRRT, the barrels winding down, brass tinkling behind you, the seeker beeps racing up to the lock tone.
+
+#### Slice 1: angry traffic
 
 **Traffic you can hear.** A queue stuck behind a wreck honks in a wave that runs back down the jam (R04 flashes the
 headlights, F11 plays the horns): every car has its own horn and pitch (compact beeps, sedan two-tones, vans, truck and
@@ -1345,6 +1369,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v75 · 2026-12-16:** Every weapon now has a real report through the game's mixer: your minigun spins up, BRRRTs and winds down, brass tinkles on the road, far gunfire arrives a beat after its tracers, rounds crack past the camera, ricochets whine, bombs whistle down, and the seeker beeps race up to the lock tone. Your car's engine no longer goes silent when rockets explode near it. Try: weapon minigun, then hold fire (or 'sound gunfire 16 300').
 
 - **v74 · 2026-12-16:** Controls now follow one grammar everywhere. Keyboard: Tab = god menu, N = map, K = slow-mo (NUKE / HIT PLANE CAM moved into the C camera cycle), F8 = recording mode (was U), agent freeze is F4 (was K). Gamepad: RB fire, LB alt, A boost, B brake, X enter, Y explode (hold = reset), D-pad specials, View = god menu with View + D-pad for map / slow-mo / director / Codex; unarmed planes explode the next engine on RB. Phone: MAP top-right, FIRE / ALT above the gas pedal (slide your thumb up from gas onto FIRE: the car keeps full throttle while firing), LIGHTS / HORN / LOOK above the brake, the plane's GEAR / WINGS / WALK / PART / PLANE / REPLAY beside the throttle, slow-mo / day-night chips in the top bar. Try it: keys (or the Codex page Controls).
 

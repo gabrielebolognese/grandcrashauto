@@ -20,13 +20,20 @@ export interface SfxBank {
   thunderFar: AudioBuffer | null;
   rain: AudioBuffer | null;
   roof: AudioBuffer | null;
+  /** F11 weapons: one rifle-calibre round (variants), one autocannon round, the 40 rounds/s minigun loop, a spent
+   * casing bouncing, a bullet snapping past. */
+  gunshot: AudioBuffer[];
+  cannonShot: AudioBuffer | null;
+  minigun: AudioBuffer | null;
+  brass: AudioBuffer[];
+  snap: AudioBuffer | null;
   /** Raw baked data for numeric inspection in ?debug. */
   raw: Record<string, Float32Array>;
   ms: Record<string, number>;
 }
 
 export function emptyBank(): SfxBank {
-  return { white: null, pink: null, brown: null, boom: [], debris: [], fire: null, glass: [], crunch: [], ir: null, tear: [], thunderNear: null, thunderFar: null, rain: null, roof: null, raw: {}, ms: {} };
+  return { white: null, pink: null, brown: null, boom: [], debris: [], fire: null, glass: [], crunch: [], ir: null, tear: [], thunderNear: null, thunderFar: null, rain: null, roof: null, gunshot: [], cannonShot: null, minigun: null, brass: [], snap: null, raw: {}, ms: {} };
 }
 
 export function toBuffer(ac: BaseAudioContext, chans: Float32Array[], sr: number): AudioBuffer {
@@ -37,7 +44,8 @@ export function toBuffer(ac: BaseAudioContext, chans: Float32Array[], sr: number
 
 export type BakeKind =
   | 'white' | 'pink' | 'brown' | 'boom' | 'debris' | 'fire' | 'glass' | 'crunch' | 'rain' | 'roof'
-  | 'tear' | 'thunderNear' | 'thunderFar' | 'ir' | 'engine';
+  | 'tear' | 'thunderNear' | 'thunderFar' | 'ir' | 'engine'
+  | 'gunshot' | 'cannonShot' | 'minigun' | 'brass' | 'snap';
 
 /** Plain-data bake arguments (structured-cloned into the bake worker). */
 export interface BakeArgs {
@@ -85,6 +93,11 @@ export function runBake(kind: BakeKind, a: BakeArgs): Float32Array[] {
     case 'thunderFar': return [bakeThunder(sr, seed, false)];
     case 'ir': return impulseResponse(sr, a.seconds ?? 2, new Rand(seed), a.lowDecay ?? 0.6, a.highDecay ?? 0.2, a.taps ?? 6);
     case 'engine': return [bakeEngineLayer(sr, a.profile!, a.rpm ?? 1000, !!a.onLoad, seed, a.loopSeconds ?? 1.2).data];
+    case 'gunshot': return [bakeGunshot(sr, seed, false)];
+    case 'cannonShot': return [bakeGunshot(sr, seed, true)];
+    case 'minigun': return [bakeMinigun(sr, seed)];
+    case 'brass': return [bakeBrass(sr, seed)];
+    case 'snap': return [bakeSnap(sr, seed)];
   }
 }
 
@@ -403,5 +416,157 @@ export function bakeThunder(sr: number, seed: number, near: boolean): Float32Arr
   const norm = Math.tanh(k);
   for (let i = 0; i < n; i++) a[i] = Math.tanh(k * a[i]) / norm;
   fadeEdges(a, sr, 1, 200);
+  return normalizePeak(a, 0.95);
+}
+
+// ─────────────────────────────── weapons (F11) ───────────────────────────────
+
+/** Adds one round into `a` at sample `at` (circular when `wrap`): N-wave crack, blast body, chest thump, bark. */
+function addRound(a: Float32Array, sr: number, at: number, r: Rand, heavy: boolean, k: number, wrap: boolean): void {
+  const n = a.length;
+  const len = Math.round((heavy ? 0.5 : wrap ? 0.07 : 0.26) * sr);
+  const tmp = new Float32Array(len);
+  // supersonic crack: an N-wave (sudden rise, linear fall through zero, sudden return) + a spit of bright noise
+  const lobe = Math.max(2, Math.round((heavy ? 0.0006 : 0.00035) * sr));
+  for (let i = 0; i < 2 * lobe && i < len; i++) tmp[i] += 0.95 * (1 - i / lobe);
+  addNoiseBurst(tmp, sr, 0, r, 0.8, heavy ? 0.006 : 0.004, new Biquad('highpass', sr, 2200, 0.7), 0.0001);
+  // muzzle blast: brown noise under a lowpass sweeping down
+  const lp = new Biquad();
+  let br = 0;
+  const tauB = heavy ? 0.09 : wrap ? 0.016 : 0.04;
+  const fLo = heavy ? 160 : 300;
+  const fHi = heavy ? 2600 : 3800;
+  const tauF = heavy ? 0.05 : 0.025;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    if ((i & 63) === 0) lp.set('lowpass', sr, fLo + fHi * Math.exp(-t / tauF), 0.8);
+    br = (br + 0.02 * r.bi()) / 1.02;
+    tmp[i] += lp.run(br * 3.5) * Math.min(1, t / 0.0008) * Math.exp(-t / tauB) * (heavy ? 2.2 : 1.8);
+  }
+  // the pressure thump you feel in the chest
+  let ph = 0;
+  const f0 = heavy ? 38 : 55;
+  const f1 = heavy ? 90 : 120;
+  const tauS = heavy ? 0.1 : wrap ? 0.025 : 0.045;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    ph += (2 * Math.PI * (f0 + f1 * Math.exp(-t / (heavy ? 0.03 : 0.02)))) / sr;
+    tmp[i] += Math.sin(ph) * Math.min(1, t / 0.001) * Math.exp(-t / tauS) * (heavy ? 0.95 : 0.7);
+  }
+  // the mid-band bark that makes a gun sound like a gun
+  addNoiseBurst(tmp, sr, 0, r, heavy ? 0.6 : 0.75, heavy ? 0.035 : wrap ? 0.014 : 0.022, new Biquad('bandpass', sr, heavy ? r.range(520, 700) : r.range(950, 1300), 1.3), 0.0003);
+  for (let i = 0; i < len; i++) {
+    const j = at + i;
+    if (j < n) a[j] += tmp[i] * k;
+    else if (wrap) a[j % n] += tmp[i] * k;
+    else break;
+  }
+}
+
+/**
+ * One round (rifle calibre, or `heavy` = autocannon): the round itself, the action cycling a beat later (a bright
+ * clack + ring) and a slapback off nearby walls, all through a hard tanh drive (gunshots clip).
+ */
+export function bakeGunshot(sr: number, seed: number, heavy: boolean): Float32Array {
+  const r = new Rand(seed);
+  const n = Math.round((heavy ? 0.9 : 0.4) * sr);
+  const a = new Float32Array(n);
+  addRound(a, sr, 0, r, heavy, 1, false);
+  const ck = Math.round(r.range(heavy ? 0.035 : 0.016, heavy ? 0.05 : 0.024) * sr);
+  addNoiseBurst(a, sr, ck, r, 0.22, 0.0025, new Biquad('bandpass', sr, heavy ? 2200 : 3600, 3), 0.0001);
+  addPartial(a, sr, ck, r.range(heavy ? 1300 : 2400, heavy ? 1700 : 3200), 0.05, 0.02, r.next() * 6);
+  // slapback: late, dull copies of the blast off the walls around
+  const m = Math.min(n, Math.round(0.12 * sr));
+  const dry = a.slice(0, m);
+  const echo = (delay: number, amp: number, f: number) => {
+    const d = Math.round(delay * sr);
+    const lpE = new Biquad('lowpass', sr, f, 0.7);
+    for (let i = 0; i < m && d + i < n; i++) a[d + i] += lpE.run(dry[i]) * amp;
+  };
+  echo(r.range(0.04, 0.07), 0.22, 1800);
+  echo(r.range(0.1, 0.16), 0.1, 1100);
+  normalizePeak(a, 1);
+  const drive = heavy ? 2.6 : 3.2;
+  const norm = Math.tanh(drive);
+  for (let i = 0; i < n; i++) a[i] = Math.tanh(drive * a[i]) / norm;
+  highpassInPlace(a, sr, heavy ? 25 : 40);
+  fadeEdges(a, sr, 0, 30);
+  return normalizePeak(a, 0.97);
+}
+
+/**
+ * Minigun loop (0.5 s, seamless): 20 rounds at exactly 40 per second, each with its own level and a little timing
+ * jitter, written circularly (the tails wrap into the head) + the belt feed's bright ticks. The 40 Hz periodicity is
+ * the "BRRRT".
+ */
+export function bakeMinigun(sr: number, seed: number): Float32Array {
+  const r = new Rand(seed);
+  const n = Math.round(0.5 * sr);
+  const a = new Float32Array(n);
+  const step = n / 20;
+  for (let k = 0; k < 20; k++) {
+    const at = Math.round(k * step + r.range(-0.0012, 0.0012) * sr + n) % n;
+    addRound(a, sr, at, r, false, r.range(0.75, 1), true);
+    const tick = Math.round(at + r.range(0.008, 0.012) * sr) % n;
+    const bp = new Biquad('bandpass', sr, r.range(3800, 5200), 4);
+    const len = Math.round(0.004 * sr);
+    let env = 0.12;
+    const kk = Math.exp(-1 / (0.0012 * sr));
+    for (let i = 0; i < len; i++) {
+      a[(tick + i) % n] += bp.run(r.bi()) * env;
+      env *= kk;
+    }
+  }
+  normalizePeak(a, 1);
+  const drive = 2.6;
+  const norm = Math.tanh(drive);
+  for (let i = 0; i < n; i++) a[i] = Math.tanh(drive * a[i]) / norm;
+  // DC block, seamless: warm the filter on one pass, write on the second (its state carries over the loop point)
+  const hp = new Biquad('highpass', sr, 35, 0.707);
+  for (let i = 0; i < n; i++) hp.run(a[i]);
+  for (let i = 0; i < n; i++) a[i] = hp.run(a[i]);
+  return normalizePeak(a, 0.95);
+}
+
+/** A spent casing bouncing on hard ground: 3–4 bright inharmonic tinks, each softer and sooner than the last. */
+export function bakeBrass(sr: number, seed: number): Float32Array {
+  const r = new Rand(seed);
+  const n = Math.round(0.6 * sr);
+  const a = new Float32Array(n);
+  const f0 = r.range(3800, 5200);
+  let t = 0;
+  let amp = 0.6;
+  let gap = r.range(0.11, 0.16);
+  for (let k = 0; k < 4 && t < 0.5; k++) {
+    const at = Math.round(t * sr);
+    addPartial(a, sr, at, f0 * r.range(0.98, 1.02), amp, 0.05, r.next() * 6);
+    addPartial(a, sr, at, f0 * 1.52, amp * 0.55, 0.035, r.next() * 6);
+    addPartial(a, sr, at, f0 * 2.33, amp * 0.3, 0.02, r.next() * 6);
+    addPartial(a, sr, at, f0 * 0.48, amp * 0.25, 0.03, r.next() * 6);
+    addNoiseBurst(a, sr, at, r, amp * 0.3, 0.0015, new Biquad('highpass', sr, 5000, 0.7), 0.0001);
+    t += gap;
+    gap *= r.range(0.5, 0.7);
+    amp *= r.range(0.45, 0.6);
+  }
+  fadeEdges(a, sr, 0.05, 30);
+  return normalizePeak(a, 0.9);
+}
+
+/** A bullet passing close: the supersonic crack (a sharp N-wave) and the torn-air whizz sweeping down behind it. */
+export function bakeSnap(sr: number, seed: number): Float32Array {
+  const r = new Rand(seed);
+  const n = Math.round(0.25 * sr);
+  const a = new Float32Array(n);
+  const lobe = Math.max(2, Math.round(0.00025 * sr));
+  for (let i = 0; i < 2 * lobe; i++) a[i] += 1 - i / lobe;
+  addNoiseBurst(a, sr, 0, r, 0.6, 0.003, new Biquad('highpass', sr, 3000, 0.7), 0.0001);
+  const bp = new Biquad();
+  const m = Math.round(0.12 * sr);
+  for (let i = 0; i < m; i++) {
+    const t = i / sr;
+    if ((i & 31) === 0) bp.set('bandpass', sr, 4200 * Math.exp(-t / 0.08) + 900, 2.5);
+    a[i] += bp.run(r.bi()) * 0.5 * Math.min(1, t / 0.002) * Math.exp(-t / 0.035);
+  }
+  fadeEdges(a, sr, 0, 20);
   return normalizePeak(a, 0.95);
 }

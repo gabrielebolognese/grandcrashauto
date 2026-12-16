@@ -2,8 +2,8 @@ import { defineFeatureConfig } from '../../game/features';
 
 /**
  * F11 · Cinematic sound: CONFIG.features.cinesound (live in ?debug; read at use time). Slice 1 = traffic (R04
- * 'traffic.honk' / 'traffic.crash'). The rest of F11 (sub layer, pressure duck, stretch, crowd bed…) adds its blocks
- * here, next to `traffic`.
+ * 'traffic.honk' / 'traffic.crash'), slice 2 = weapons (X01 events). The rest of F11 (sub layer, pressure duck,
+ * stretch, crowd bed…) adds its blocks here, next to `traffic` and `weapons`.
  */
 export const CINE = defineFeatureConfig('cinesound', {
   traffic: {
@@ -39,5 +39,29 @@ export const CINE = defineFeatureConfig('cinesound', {
       max: 3,
       cooldown: 2.2,
     },
+  },
+  /**
+   * Slice 2 (T7 ask): X01's weaponFired / weaponHit / lockTone / weaponClick voiced through the mixer (compressor,
+   * reverb, voice cap, distance delay). While enabled, X01's fallback synth (CONFIG.features.weapons.sound) is off.
+   */
+  weapons: {
+    enabled: true,
+    level: 1, // trim for every weapon sound
+    shot: {
+      mg: 0.55, minigun: 0.6, cannon: 0.8, rocket: 0.7, launcher: 0.6, thump: 0.65, // per flavour (WeaponDef.sound)
+      ref: 14, // m: gunfire is loud
+      maxDist: 1800, // m: distant gunfire still pops (rockets 1500, cannons 2500)
+      farPerSecond: 14, // shots per second from other shooters (far bursts are thinned, never queued 40 a second)
+    },
+    // the player's minigun (40 rounds/s): one looping voice with the barrels spinning up and down
+    stream: { level: 0.62, whir: 0.07, idle: 0.085, spinUp: 0.3, spinDown: 1.7 },
+    hits: { level: 0.5, ref: 8, maxDist: 160, perSecond: 22, ricochet: 0.12, ricochetLevel: 0.32 },
+    snaps: { level: 0.7, radius: 7, perSecond: 8 }, // rounds cracking past the camera (somebody else's line of fire)
+    passby: { level: 0.6, radius: 18 }, // rockets tearing past the camera
+    casings: { level: 0.2, perSecond: 10, delay: [0.28, 0.65] }, // brass tinkling on the road after a burst
+    beam: { level: 0.3, sizzle: 0.22 },
+    whistle: { level: 0.3, minFall: 2.2, max: 3 }, // falling bombs whistle down (fall time ≥ minFall s)
+    clicks: { level: 0.5 },
+    tone: { level: 0.07 }, // lock-on: seeker beeps speed up with the lock, then a steady tone
   },
 });

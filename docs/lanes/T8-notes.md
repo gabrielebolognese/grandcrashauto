@@ -61,6 +61,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Recipes in `Sfx.ts`: `trafficHorn`, `stuckHorn`, `trafficCrash`; `alarm(pos, ref?, maxDist?)`. Wired in Audio.ts
     (events, `onHorn` → `replyTo`, `onOriginShift`, cleared on menu/garage/title, `update`).
 
+- **F11 slice 2 · weapon sounds** (2026-12-16, ask from T7: X01 events + car-death audio).
+  - `src/audio/cine/WeaponSounds.ts` = `IAudio.cineWeapons`: `weaponFired` (shots by `WeaponDef.sound` flavour; yours
+    now at prio 6, others queued by distance / 343 and thinned to `farPerSecond`; twin mounts in one step = one round;
+    YOUR minigun = one Held loop voice + barrel whir spin-up/down; brass casings for ground hosts; straight-line
+    closest approach → bullet snaps within 7 m / rocket whooshes within 18 m of the camera; dropped bombs → a whistle
+    Held voice riding the closed-form drag+gravity fall, stopped by the bomb's `weaponHit` explosion), `weaponHit`
+    (materials from targetKind, null → ground or `world.isDeepWater`; ricochets; beam sizzle Held at the burn;
+    explosions are F01's boom), lock tone POLLED from `ctx.weapons.lock` + `armed` (persistent square osc × square
+    LFO AM → ui bus), `weaponClick`. Typed-array queue (CAP 128), token buckets per class, `sound gunfire|whistle|
+    ricochet|weapons` (in register.ts), agent state `audio.weapons`, Codex F11 now "Cinematic sound: guns & traffic".
+  - Bakes (`bakes.ts`): `gunshot` ×3 (0.4 s, N-wave crack + blast + thump + bark + action clack + slapback, tanh),
+    `cannonShot`, `minigun` (0.5 s seamless loop = 20 rounds at 40/s written circularly), `brass` ×2, `snap`.
+    Recipes in `Sfx.ts` (weapons section): gunShot, rocketLaunch, launcherThump, bombRelease, bulletHit, ricochet,
+    casing, bulletSnap, rocketPass, zap, flameCatch, weaponClick.
+  - `CINE.weapons` (config.ts). `syncFallback()` sets `CONFIG.features.weapons.sound = !CINE.weapons.enabled` on change.
+  - Hook in T7's `src/features/weapons/Sound.ts` `click()`: emits `weaponClick` (declared in WeaponSounds.ts).
+  - Audio.onExplosion: the car-death branch (engine silence + wreck fire) runs only for `vehicle.state.exploded`
+    within 12 m, BEFORE the blast dedupe, once per death (`!fire && fireStartAt < 0`).
+
 ## Gotchas
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near
   you are physical and arrive as `parkedCarHit`. R04 event positions are shared temps: copy them at once.
@@ -81,6 +100,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- F11 weapons: X01's grenade first bounce calls `sound.impact` directly (no event): silent while F11 owns weapon
+  sound (ask T7 for an event if it matters). Rocket motor sound per projectile needs live projectile positions from
+  X01. Not listened to (build rule): levels in `CINE.weapons` are by ear-less estimate; tune live in ?debug.
+- F11 rest (spec): sub layer, pressure duck + ring, slow-mo stretch, crowd bed, creaks, sonic booms, stingers.
 - F01 left for its own task: heat haze (HeatHaze.ts + Post.ts setHeat hook), F02 shock ring call, tyres/glass pop
   near the player car, F11 near-silence, voxel/crystal chip cells, `blast nuke` mushroom polish with F10.
   One smoke run (2026-12-16) validated the fireball shader compiles; it then got a softer rim + per-pixel boil.

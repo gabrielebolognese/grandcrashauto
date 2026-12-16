@@ -10,6 +10,7 @@ import { ConcertSound } from './ConcertSound';
 import { Baker } from './Baker';
 import { registerCineSound } from './cine/register';
 import { TrafficSounds } from './cine/TrafficSounds';
+import { WeaponSounds } from './cine/WeaponSounds';
 import { emptyBank, toBuffer, type BakeKind, type SfxBank } from './bakes';
 import { EngineSound } from './EngineSound';
 import { Mixer, type DuckState } from './Mixer';
@@ -61,6 +62,8 @@ export class Audio implements IAudio {
   private weather: WeatherSounds | null = null;
   /** F11 slice 1: R04 traffic horn waves + pileup crunches (IAudio.cineTraffic: `sound` command, agent state). */
   cineTraffic: TrafficSounds | null = null;
+  /** F11 slice 2: X01 weapon sounds (shots, hits, snaps, casings, minigun loop, laser, bomb whistles, lock tone). */
+  cineWeapons: WeaponSounds | null = null;
   private readonly listener = new Listener();
   private readonly bank: SfxBank = emptyBank();
   private baker: Baker | null = null;
@@ -183,6 +186,16 @@ export class Audio implements IAudio {
     ev.on('traffic.crash', (e) => {
       if (this.live()) this.cineTraffic?.crash(e.position, e.size);
     });
+    // ── part 4 · F11 slice 2 (T7 ask, X01): every weapon through the mixer; X01's fallback synth is switched off
+    ev.on('weaponFired', (e) => {
+      if (this.live()) this.cineWeapons?.fired(e);
+    });
+    ev.on('weaponHit', (e) => {
+      if (this.live()) this.cineWeapons?.hit(e);
+    });
+    ev.on('weaponClick', (e) => {
+      if (this.live()) this.cineWeapons?.click(e.kind);
+    });
     registerCineSound();
 
     // Any trusted gesture creates / resumes the context (iOS needs touchend/click; Chrome accepts pointerdown/keydown).
@@ -264,6 +277,7 @@ export class Audio implements IAudio {
       this.plane = new PlaneSounds(ac, this.mixer, this.sfx, this.listener, this.bank);
       this.weather = new WeatherSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineTraffic = new TrafficSounds(this.ctx, this.sfx, this.listener);
+      this.cineWeapons = new WeaponSounds(this.ctx, ac, this.mixer, this.sfx, this.listener, this.bank);
       const low = this.ctx.quality.level === 'low' || this.ctx.quality.isMobile;
       // Bake order: shared noise → engine loops of the current car → everything else (worker; main-thread fallback).
       const seed = (Math.random() * 1e9) | 0;
@@ -271,6 +285,8 @@ export class Audio implements IAudio {
       const b = this.ctx.vehicle.build;
       this.engine.ensureBaked(b ? b.model : (this.ctx.save?.data?.garage?.current?.model ?? 'coupe'));
       this.queueBakes(ac, [['crunch0', 'crunch'], ['boom0', 'boom'], ['debris0', 'debris'], ['fire', 'fire'], ['glass0', 'glass'], ['crunch1', 'crunch'], ['ir', 'ir'], ['boom1', 'boom'], ['rain', 'rain'], ['roof', 'roof'], ['tear0', 'tear'], ['thunderFar', 'thunderFar'], ['thunderNear', 'thunderNear'], ['glass1', 'glass'], ['crunch2', 'crunch'], ['debris1', 'debris'], ['tear1', 'tear']], seed, low);
+      // F11 weapons (worker bakes, a few ms each): until they land, the shots fall back to live synthesis
+      this.queueBakes(ac, [['gun0', 'gunshot'], ['snap', 'snap'], ['brass0', 'brass'], ['minigun', 'minigun'], ['cannon', 'cannonShot'], ['gun1', 'gunshot'], ['brass1', 'brass'], ['gun2', 'gunshot']], seed + 101, low);
       // iOS unlock idiom: start a silent buffer inside the gesture.
       const s = ac.createBufferSource();
       s.buffer = ac.createBuffer(1, 1, Math.max(22050, ac.sampleRate));
@@ -312,6 +328,11 @@ export class Audio implements IAudio {
           case 'glass': bank.glass.push(buf); break;
           case 'crunch': bank.crunch.push(buf); break;
           case 'tear': bank.tear.push(buf); break;
+          case 'gunshot': bank.gunshot.push(buf); break;
+          case 'cannonShot': bank.cannonShot = buf; break;
+          case 'minigun': bank.minigun = buf; break;
+          case 'brass': bank.brass.push(buf); break;
+          case 'snap': bank.snap = buf; break;
           default: break;
         }
       });
@@ -359,6 +380,7 @@ export class Audio implements IAudio {
     this.veh?.shift(dx, dz);
     this.plane?.shift(dx, dz);
     this.cineTraffic?.shift(dx, dz);
+    this.cineWeapons?.shift(dx, dz);
     this.oceanT = 0;
   }
 
@@ -371,6 +393,7 @@ export class Audio implements IAudio {
       this.plane?.reset();
       this.delayed.length = 0;
       this.cineTraffic?.clear();
+      this.cineWeapons?.clear();
     }
     if (to === 'paused') this.veh?.hornOff();
     this.applyMix();
@@ -392,17 +415,19 @@ export class Audio implements IAudio {
 
   private onExplosion(e: GameEvents['explosion']): void {
     if (!this.live() || !this.ac) return;
-    const b = this.lastBlast;
-    if (performance.now() - b.w < 350 && (e.position.x - b.x) ** 2 + (e.position.z - b.z) ** 2 < 100) return;
     const now = this.ac.currentTime;
-    const camD = this.ctx.engine.camera.position.distanceTo(e.position);
-    if (camD < Math.max(150, (e.radius || 6) * 6)) this.explosionT = now;
-    // only the player's own car blowing up silences its engine and lights the wreck-fire loop (part-4 blasts are everywhere)
+    // Only the player's own car blowing up silences its engine and lights the wreck-fire loop: part-4 blasts are
+    // everywhere (D01 bridges every weapon / F01 blast to 'explosion'; T7 ask). PlayerVehicle.explode() sets
+    // `exploded` before it emits. Checked before the blast dedupe: a car killed by a blast a few frames later still burns.
     const v = this.ctx.vehicle;
-    if (v?.active && v.state.exploded && v.state.position.distanceToSquared(e.position) < 144) {
+    if (v?.active && v.state.exploded && !this.fire && this.fireStartAt < 0 && v.state.position.distanceToSquared(e.position) < 144) {
       this.fireStartAt = now + CONFIG.audio.explosion.fireDelay;
       this.veh?.silence();
     }
+    const b = this.lastBlast;
+    if (performance.now() - b.w < 350 && (e.position.x - b.x) ** 2 + (e.position.z - b.z) ** 2 < 100) return;
+    const camD = this.ctx.engine.camera.position.distanceTo(e.position);
+    if (camD < Math.max(150, (e.radius || 6) * 6)) this.explosionT = now;
     this.later(e.position, (p) => this.sfx?.explosion(p, e.force));
   }
 
@@ -580,6 +605,7 @@ export class Audio implements IAudio {
     }
 
     this.cineTraffic?.update(now, rdt);
+    this.cineWeapons?.update(now, rdt, this.state === 'driving');
 
     const planeMode = this.ctx.game.mode === 'plane';
     const st = vehicle.state;
@@ -698,6 +724,7 @@ export class Audio implements IAudio {
     this.baker?.dispose();
     this.stopFire();
     this.cineTraffic?.clear();
+    this.cineWeapons?.dispose();
     this.pool?.stopAll();
     this.ac?.close().catch(() => {});
     this.ac = null;

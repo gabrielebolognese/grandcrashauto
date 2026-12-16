@@ -173,6 +173,7 @@ export class WeaponSound {
 
   /** UI clicks: switching, empty, overheat. */
   click(kind: 'switch' | 'empty' | 'reload' | 'overheat'): void {
+    this.ctx.events.emit('weaponClick', { kind }); // T8 hook (F11): F11 voices the clicks through the mixer (sound=false)
     if (!this.ready()) return;
     const ac = this.ac!;
     const t = ac.currentTime + 0.002;

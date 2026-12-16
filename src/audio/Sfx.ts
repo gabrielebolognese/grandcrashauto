@@ -1460,6 +1460,249 @@ export class Sfx {
     this.noise(v, d, t + 0.06, 'brown', 'lowpass', 420, 90, 0.7, a * 0.6, 0.05, 1.3);
   }
 
+  // ─────────────────────── weapons (F11 slice 2: X01 weaponFired / weaponHit / weaponClick) ───────────────────────
+  /**
+   * One round: the baked gunshot (rifle calibre, or `heavy` = autocannon) at a jittered rate, or a live fallback in the
+   * first seconds before the bakes land. far 0..1 = how much of it is the city answering (reverb send).
+   */
+  gunShot(pos: Vec3Like, level: number, ref: number, maxDist: number, prio: number, far: number, heavy: boolean): boolean {
+    const v = this.voice('sfx', prio, pos, { send: 0.12 + 0.55 * far, ref, maxDist });
+    if (!v) return false;
+    this.count(heavy ? 'cannonShot' : 'gunShot');
+    const t = this.now + 0.003;
+    const d = v.out;
+    if (!this.play(v, d, t, heavy ? this.bank.cannonShot : pick(this.bank.gunshot), rnd(0.93, 1.07), level)) {
+      this.noise(v, d, t, 'white', 'highpass', 2200, 2200, 0.7, level * 0.8, 0.0003, heavy ? 0.006 : 0.004);
+      this.noise(v, d, t, 'white', 'bandpass', heavy ? 650 : 1150, heavy ? 400 : 700, 1.2, level * 0.9, 0.0005, heavy ? 0.035 : 0.022);
+      this.thump(v, d, t, level * 0.8, heavy ? 120 : 160, heavy ? 38 : 55, heavy ? 0.1 : 0.045);
+    }
+    return true;
+  }
+
+  /** Rocket / missile off the rail: a hard thump, the ignition spit and a motor roar that rises as it tears away. */
+  rocketLaunch(pos: Vec3Like, level: number, ref: number, maxDist: number, prio: number, far: number): boolean {
+    const v = this.voice('sfx', prio, pos, { send: 0.25 + 0.5 * far, ref, maxDist });
+    if (!v) return false;
+    this.count('rocketLaunch');
+    const t = this.now + 0.003;
+    const d = v.out;
+    this.thump(v, d, t, level * 0.9, 95, 34, 0.12);
+    this.noise(v, d, t, 'white', 'highpass', 3200, 2400, 0.7, level * 0.7, 0.0008, 0.035);
+    this.noise(v, d, t + 0.012, 'pink', 'bandpass', 500, 2600, 0.7, level * 0.75, 0.03, 0.35, 0.18);
+    this.noise(v, d, t + 0.02, 'brown', 'lowpass', 900, 300, 0.7, level * 0.6, 0.02, 0.4, 0.1);
+    return true;
+  }
+
+  /** Grenade launcher / thrown charge: the hollow "thoonk" of a tube with its short ring. */
+  launcherThump(pos: Vec3Like, level: number, ref: number, maxDist: number, prio: number, far: number): boolean {
+    const v = this.voice('sfx', prio, pos, { send: 0.2 + 0.4 * far, ref, maxDist });
+    if (!v) return false;
+    this.count('launcherThump');
+    const t = this.now + 0.003;
+    const d = v.out;
+    this.thump(v, d, t, level, 170, 55, 0.09);
+    this.noise(v, d, t, 'white', 'bandpass', 900, 500, 1.2, level * 0.5, 0.0008, 0.03);
+    this.partials(v, d, t, rnd(380, 460), [1, 2.76, 5.4], [1, 0.4, 0.15], [0.07, 0.04, 0.02], level * 0.12);
+    return true;
+  }
+
+  /** Bomb released: the rack's mechanical clunk and the shackles' clack. */
+  bombRelease(pos: Vec3Like, level: number, ref: number, maxDist: number, prio: number): boolean {
+    const v = this.voice('sfx', prio, pos, { send: 0.2, ref, maxDist });
+    if (!v) return false;
+    this.count('bombRelease');
+    const t = this.now + 0.003;
+    const d = v.out;
+    this.thump(v, d, t, level * 0.8, 120, 60, 0.05);
+    this.noise(v, d, t, 'white', 'bandpass', 1800, 1500, 3, level * 0.6, 0.0005, 0.012);
+    this.partials(v, d, t + 0.01, rnd(560, 680), [1, 2.4, 4.1], [1, 0.5, 0.25], [0.08, 0.05, 0.03], level * 0.14);
+    return true;
+  }
+
+  /**
+   * A round hitting. m: 0 metal (cars, planes, ships) · 1 concrete / brick · 2 ground · 3 water · 4 a body (a muffled
+   * slap, no gore) · 5 props (plastic / wood). s 0..1 = heavier rounds ring longer.
+   */
+  bulletHit(pos: Vec3Like, m: number, level: number, ref: number, maxDist: number, s: number): boolean {
+    const v = this.voice('sfx', 3, pos, { send: 0.18, ref, maxDist });
+    if (!v) return false;
+    this.count('bulletHit');
+    const t = this.now + 0.002;
+    const d = v.out;
+    const a = level;
+    switch (m) {
+      case 0:
+        this.partials(v, d, t, rnd(1700, 3400), [1, 1.53, 2.31], [1, 0.6, 0.35], [0.06 + 0.06 * s, 0.04, 0.025], a * 0.28);
+        this.noise(v, d, t, 'white', 'highpass', 3800, 3800, 0.7, a * 0.45, 0.0003, 0.006);
+        this.thump(v, d, t, a * 0.35 * (0.5 + s), 180, 90, 0.03);
+        break;
+      case 1:
+        this.noise(v, d, t, 'white', 'bandpass', 2400, 1600, 1.1, a * 0.7, 0.0003, 0.008);
+        this.noise(v, d, t + 0.003, 'pink', 'lowpass', 1500, 500, 0.7, a * 0.55, 0.002, 0.03 + 0.03 * s);
+        this.thump(v, d, t, a * 0.3, 140, 70, 0.03);
+        break;
+      case 2:
+        this.noise(v, d, t, 'brown', 'lowpass', 900, 300, 0.7, a * 0.8, 0.001, 0.035);
+        this.thump(v, d, t, a * 0.45, 120, 55, 0.04);
+        break;
+      case 3:
+        this.osc(v, d, t, 'sine', 1300, 420, 0.05, a * 0.35, 0.001, 0.03);
+        this.noise(v, d, t + 0.004, 'white', 'highpass', 3200, 2200, 0.7, a * 0.35, 0.003, 0.05);
+        break;
+      case 4:
+        this.thump(v, d, t, a * 0.6, 130, 70, 0.04);
+        this.noise(v, d, t, 'pink', 'lowpass', 1100, 600, 0.7, a * 0.5, 0.001, 0.025);
+        break;
+      default:
+        this.noise(v, d, t, 'white', 'bandpass', 1300, 1000, 1.6, a * 0.8, 0.0005, 0.02);
+        this.osc(v, d, t, 'triangle', 340, 200, 0.04, a * 0.35, 0.001, 0.03);
+    }
+    return true;
+  }
+
+  /** The movie ricochet: a round tumbling off a hard surface, a whining glide with a fast wobble ("pee-yow"). */
+  ricochet(pos: Vec3Like, level: number, ref: number, maxDist: number): boolean {
+    const v = this.voice('sfx', 4, pos, { send: 0.3, ref, maxDist });
+    if (!v) return false;
+    this.count('ricochet');
+    const ac = this.ac;
+    const t = this.now + 0.002;
+    const dur = rnd(0.22, 0.42);
+    const f0 = rnd(2600, 4200);
+    const o = ac.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f0 * rnd(0.28, 0.45), t + dur);
+    const lfo = ac.createOscillator();
+    lfo.frequency.value = rnd(28, 55);
+    const lg = v.add(ac.createGain());
+    lg.gain.value = f0 * 0.025;
+    lfo.connect(lg);
+    lg.connect(o.frequency);
+    const g = v.add(ac.createGain());
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(level * 0.3, t + 0.012);
+    g.gain.setTargetAtTime(0, t + dur * 0.45, dur * 0.25);
+    o.connect(g);
+    g.connect(v.out);
+    v.src(o, t, t + dur + 0.12);
+    v.src(lfo, t, t + dur + 0.12);
+    this.noise(v, v.out, t, 'white', 'highpass', 4000, 4000, 0.7, level * 0.4, 0.0003, 0.006);
+    return true;
+  }
+
+  /** A spent casing bouncing on the road. */
+  casing(pos: Vec3Like, level: number): boolean {
+    const v = this.voice('sfx', 2, pos, { send: 0.08, ref: 4, maxDist: 60 });
+    if (!v) return false;
+    this.count('casing');
+    const t = this.now + 0.002;
+    if (!this.play(v, v.out, t, pick(this.bank.brass), rnd(0.85, 1.25), level)) {
+      this.partials(v, v.out, t, rnd(3800, 5200), [1, 1.52, 2.33], [1, 0.55, 0.3], [0.05, 0.035, 0.02], level * 0.3);
+    }
+    return true;
+  }
+
+  /** A round cracking past your head (the supersonic snap + its whizz). */
+  bulletSnap(pos: Vec3Like, level: number): boolean {
+    const v = this.voice('sfx', 5, pos, { send: 0.1, ref: 3, maxDist: 40 });
+    if (!v) return false;
+    this.count('bulletSnap');
+    const t = this.now + 0.002;
+    if (!this.play(v, v.out, t, this.bank.snap, rnd(0.9, 1.15), level)) {
+      this.noise(v, v.out, t, 'white', 'highpass', 3000, 3000, 0.7, level * 0.9, 0.0002, 0.004);
+      this.noise(v, v.out, t, 'white', 'bandpass', 4200, 1000, 2.5, level * 0.5, 0.002, 0.035);
+    }
+    return true;
+  }
+
+  /** A rocket tearing past: a roaring whoosh sweeping down through the band (Doppler). */
+  rocketPass(pos: Vec3Like, level: number): boolean {
+    const v = this.voice('sfx', 6, pos, { send: 0.22, ref: 10, maxDist: 140 });
+    if (!v) return false;
+    this.count('rocketPass');
+    const t = this.now + 0.002;
+    this.noise(v, v.out, t, 'pink', 'bandpass', 2600, 600, 0.8, level, 0.16, 0.2, 0.04);
+    this.noise(v, v.out, t + 0.05, 'brown', 'lowpass', 500, 220, 0.7, level * 0.7, 0.12, 0.3);
+    return true;
+  }
+
+  /** Electric hit: a crackle of sparks and a short mains buzz. */
+  zap(pos: Vec3Like, level: number, ref: number, maxDist: number): boolean {
+    const v = this.voice('sfx', 4, pos, { send: 0.2, ref, maxDist });
+    if (!v) return false;
+    this.count('zap');
+    const t = this.now + 0.002;
+    const gr: Grain[] = [];
+    let tt = 0;
+    for (let k = 0; k < 8; k++) {
+      gr.push([tt, level * rnd(0.25, 0.6), rnd(0.003, 0.01)]);
+      tt += rnd(0.008, 0.03);
+    }
+    this.grains(v, v.out, t, 'white', 'highpass', 2200, 0.7, gr);
+    this.osc(v, v.out, t, 'sawtooth', 120, 118, 0.1, level * 0.18, 0.004, 0.06, 0.05);
+    return true;
+  }
+
+  /** Fire hit: a whoomp of flame catching. */
+  flameCatch(pos: Vec3Like, level: number, ref: number, maxDist: number): boolean {
+    const v = this.voice('sfx', 4, pos, { send: 0.25, ref, maxDist });
+    if (!v) return false;
+    this.count('flameCatch');
+    const t = this.now + 0.002;
+    this.noise(v, v.out, t, 'pink', 'bandpass', 400, 1400, 0.7, level * 0.8, 0.04, 0.18);
+    this.noise(v, v.out, t, 'brown', 'lowpass', 600, 300, 0.7, level * 0.6, 0.02, 0.22);
+    return true;
+  }
+
+  /**
+   * Weapon handling (centred: it is your gun). cat 0 gun · 1 launcher / explosive / air · 2 beam / weird.
+   * switch: a bolt rack (gun), a heavy clunk + servo (launcher), a rising charge whine (beam) · empty: a dry click ·
+   * reload: magazine out, slide, CLACK · overheat: a steam hiss and a double warning beep.
+   */
+  weaponClick(kind: 'switch' | 'empty' | 'reload' | 'overheat', cat: number, level: number): void {
+    const v = this.voice('sfx', 7, null);
+    if (!v) return;
+    this.count('weaponClick');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = level;
+    switch (kind) {
+      case 'switch':
+        if (cat === 2) {
+          this.osc(v, d, t, 'sine', 300, 1400, 0.32, a * 0.22, 0.02, 0.08, 0.28);
+          this.noise(v, d, t + 0.33, 'white', 'bandpass', 2600, 2600, 4, a * 0.4, 0.0005, 0.006);
+        } else if (cat === 1) {
+          this.thump(v, d, t, a * 0.6, 140, 70, 0.05);
+          this.noise(v, d, t, 'white', 'bandpass', 900, 700, 2, a * 0.5, 0.0008, 0.02);
+          this.osc(v, d, t + 0.06, 'sawtooth', 300, 620, 0.14, a * 0.05, 0.01, 0.05, 0.1);
+          this.noise(v, d, t + 0.22, 'white', 'bandpass', 2000, 2000, 3, a * 0.45, 0.0005, 0.008);
+        } else {
+          this.noise(v, d, t, 'white', 'bandpass', 2200, 2200, 3, a * 0.6, 0.0005, 0.007);
+          this.noise(v, d, t + 0.03, 'white', 'bandpass', 1400, 900, 2, a * 0.25, 0.004, 0.02);
+          this.noise(v, d, t + 0.075, 'white', 'bandpass', 1600, 1600, 3, a * 0.75, 0.0005, 0.009);
+          this.thump(v, d, t + 0.075, a * 0.3, 300, 200, 0.02);
+        }
+        break;
+      case 'empty':
+        this.noise(v, d, t, 'white', 'bandpass', 2800, 2800, 5, a * 0.7, 0.0003, 0.004);
+        this.osc(v, d, t, 'triangle', 900, 700, 0.02, a * 0.08, 0.001, 0.01);
+        break;
+      case 'reload':
+        this.noise(v, d, t, 'white', 'bandpass', 1900, 1900, 3, a * 0.45, 0.0005, 0.008);
+        this.noise(v, d, t + 0.05, 'white', 'bandpass', 2600, 1200, 1.5, a * 0.2, 0.02, 0.03);
+        this.noise(v, d, t + 0.14, 'white', 'bandpass', 1300, 1300, 3, a * 0.8, 0.0004, 0.01);
+        this.thump(v, d, t + 0.14, a * 0.35, 260, 160, 0.025);
+        this.partials(v, d, t + 0.14, rnd(1800, 2300), [1, 1.6, 2.4], [1, 0.5, 0.25], [0.03, 0.02, 0.012], a * 0.1);
+        break;
+      case 'overheat':
+        this.noise(v, d, t, 'white', 'highpass', 3000, 5000, 0.7, a * 0.35, 0.02, 0.3);
+        this.osc(v, d, t + 0.02, 'triangle', 1800, 1800, 0, a * 0.12, 0.003, 0.012, 0.05);
+        this.osc(v, d, t + 0.13, 'triangle', 1800, 1800, 0, a * 0.12, 0.003, 0.012, 0.05);
+        break;
+    }
+  }
+
   // ─────────────────────────────── UI ───────────────────────────────
   ui(kind: 'click' | 'confirm' | 'back' | 'toggle'): void {
     const v = this.voice('ui', 9, null);
