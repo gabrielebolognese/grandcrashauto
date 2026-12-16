@@ -816,3 +816,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   character, the X-ray rim. One smoke run validated the shaders compile and NPCs run (no errors).
 - Not smoked: the fireball engulf pass + per-pixel near fade (GLSL reviewed by eye; a failed program falls back via
   checkPrograms with an overlay error). If the veil reads too strong on phones, lower 0.6 in `a *= vNear.y * (…)`.
+
+## ASK-T1-mxqpad4u · phone-aware static crowd budget (2026-12-16)
+- `NpcSystem.updateCrowds` (per frame, so `qualityChanged` / mobile tier apply next frame): phones =
+  `min(C2.budget[level] × CONFIG.quality.mobileScale.crowd, C2.mobileBudget)` (medium phone: 1300). Not tied to
+  `quality.current.crowdCap` (its desktop values 300/1500/6000 are lower than C2's 1200/2600/4000 on low/medium).
+- `NpcSystem.staticBudget` → `PeopleStats.budget` → `people count` prints `static N/budget`.
+- Gotcha: python text-mode writes on Windows turn LF files into CRLF: strip `\r` afterwards (`sed -i 's/\r$//'`).

@@ -13,6 +13,8 @@ export interface PeopleStats {
   gathering: number;
   /** Materialized crowd sites. */
   sites: number;
+  /** Static-crowd budget in use (per quality; phones × CONFIG.quality.mobileScale.crowd, ≤ mobileBudget). */
+  budget?: number;
 }
 
 /** A dense area for other lanes' builders (S06 stands, S05 towns, B01 beaches): LOCAL coordinates. */

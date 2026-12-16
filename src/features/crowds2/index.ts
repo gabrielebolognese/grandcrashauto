@@ -127,7 +127,7 @@ function people(args: string[], ctx: GameContext): string {
     case 'stats': {
       const st = s.stats();
       const pc = ctx.features.crowdbrush?.count(); // T2 hook (G05): + painted people
-      return `🧍 people: ${st.static} static (${st.sites} crowds) · ${st.dynamic} dynamic · ${st.fleeing} fleeing · ${st.filming} filming · ${st.cheering} cheering · ${st.gathering} gathering · density ${s.density.toFixed(1)}×${pc && pc.painted ? ` · ${pc.standing} painted standing (${pc.down} down)` : ''}`;
+      return `🧍 people: ${st.static}/${st.budget ?? '?'} static (${st.sites} crowds) · ${st.dynamic} dynamic · ${st.fleeing} fleeing · ${st.filming} filming · ${st.cheering} cheering · ${st.gathering} gathering · density ${s.density.toFixed(1)}×${pc && pc.painted ? ` · ${pc.standing} painted standing (${pc.down} down)` : ''}`;
     }
     default:
       return 'error: people density <0.5..3> | panic [x z | place] [r R] | film [place] | cheer | wave | gather [here | place] | count';

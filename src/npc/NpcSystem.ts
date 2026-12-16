@@ -235,6 +235,8 @@ export class NpcSystem implements INpcSystem {
   private cand: CrowdSite[] = [];
   /** People density (god menu World → People, `people density`): spawn targets × this (caps unchanged). */
   userDensity = 1;
+  /** C04/Z07: the static-crowd budget in use (quality level, phones × mobileScale.crowd ≤ C2.mobileBudget). */
+  staticBudget = 0;
   private gathers: Gather[] = Array.from({ length: 4 }, () => ({ on: false, started: false, x: 0, y: 0, z: 0, r: 0, at: 0, until: 0, want: 0 }));
   private gatherT = 0;
   private filmSlot = 0;
@@ -1493,9 +1495,11 @@ export class NpcSystem implements INpcSystem {
   private updateCrowds(): void {
     const lvl = this.ctx.quality.level;
     const C = CONFIG.npc.crowds;
-    // C04: static budgets per quality (phones capped), the concert keeps its own
+    // C04: static budgets per quality, the concert keeps its own. Phones (Z07 mobile tier): × mobileScale.crowd, capped
+    // at C2.mobileBudget. Read every frame, so a quality / mobile-tier change applies on the next frame.
     let budget = (C2.budget as Record<string, number>)[lvl] ?? (C.budget as Record<string, number>)[lvl] ?? 100;
-    if (this.ctx.quality.isMobile) budget = Math.min(budget, C2.mobileBudget);
+    if (this.ctx.quality.isMobile) budget = Math.round(Math.min(budget * (CONFIG.quality.mobileScale?.crowd ?? 1), C2.mobileBudget));
+    this.staticBudget = budget;
     const mob = this.ctx.quality.isMobile ? C.concert.mobile : 1;
     const big = Math.round(((C.concert.budget as Record<string, number>)[lvl] ?? 300) * mob);
     this.crowd.bigMidDist = ((C.concert.midDist as Record<string, number>)[lvl] ?? 12) * mob;
@@ -1954,7 +1958,7 @@ export class NpcSystem implements INpcSystem {
   }
 
   /** C04 `people count`: static (drawn) members, dynamic NPCs, how many run / film / gather right now. */
-  peopleStats(out: { static: number; dynamic: number; fleeing: number; filming: number; cheering: number; gathering: number; sites: number }): void {
+  peopleStats(out: { static: number; dynamic: number; fleeing: number; filming: number; cheering: number; gathering: number; sites: number; budget?: number }): void {
     const t = this.crowdTmp;
     this.crowd.stats(t);
     let flee = 0, film = 0, gather = 0;
@@ -1971,6 +1975,7 @@ export class NpcSystem implements INpcSystem {
     out.cheering = t.cheering;
     out.gathering = gather;
     out.sites = t.sites;
+    out.budget = this.staticBudget;
   }
   private crowdTmp = { static: 0, fleeing: 0, filming: 0, cheering: 0, sites: 0 };
 

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 592 · 2026-12-16
+Endpoint version: 593 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7832,6 +7832,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v593 · 2026-12-16:** Static crowds now scale down on phones with the mobile tier (×0.5, max 1200); 'people count' shows drawn/budget.
 
 - **v592 · 2026-12-16:** Lane notes for the Stormcrow bomber runs (no gameplay change).
 

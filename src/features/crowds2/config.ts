@@ -5,7 +5,7 @@ import { defineFeatureConfig } from '../../game/features';
  * NpcSystem read this block too (T8 owns both), so the static-crowd budgets / LOD distances / panic numbers live here.
  */
 export const C2 = defineFeatureConfig('crowds2', {
-  /** Static (instanced, zero-CPU) crowd members at once, per quality; phones are capped at `mobileBudget`. The concert
+  /** Static (instanced, zero-CPU) crowd members at once, per quality; phones × CONFIG.quality.mobileScale.crowd (Z07), at most `mobileBudget`. The concert
    * keeps its own budget (CONFIG.npc.crowds.concert.budget). */
   budget: { low: 1200, medium: 2600, high: 4000 },
   mobileBudget: 1200,
