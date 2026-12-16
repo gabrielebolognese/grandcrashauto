@@ -34,6 +34,9 @@ export interface WeaponDef {
     spreadRad: number;
     /** Projectiles per shot (shotgun / salvo count). */
     perShot?: number;
+    /** X04 throwables ('semi'): FIRE throws on RELEASE (or once held this many s) with power 0.6..1 by the hold time
+     * (the FIRE ring shows it; agent taps throw at full power). */
+    throwHold?: number;
   };
   /** 'cam' (P03 bombs): ALT held = the BOMB CAM rides the last bomb (the jet feature drives it). 'mark' (X02 bunker
    * buster): ALT held = designate a point (the weapon's feature draws and keeps the mark). */
@@ -78,6 +81,9 @@ export interface WeaponDef {
     flame?: number;
     /** X02 salvo: after dark the flame burns in these colours (round n: colours[n % len]): fireworks fired flat. */
     nightFlares?: number[];
+    /** X04: a `sticky` projectile touched something: return true = handled (X04's charge registry takes it over and
+     * the projectile goes), false = X01 glues it itself. */
+    onStick?: (s: StickInfo) => boolean;
   };
   hit: {
     kind: DamageKind;
@@ -110,6 +116,27 @@ export interface WeaponDef {
   blurb?: string;
   /** Escape hatch for special weapons (X06/X07/X08): called instead of the generic projectile. */
   custom?: (w: WeaponFireContext) => void;
+  /** X04: an ALT press on an alt 'detonate' weapon calls this instead of X01's own sticky detonation. */
+  onAlt?: () => void;
+  /** X04: a live counter shown instead of the magazine on the chip / the phone WEAPON button ('7/10' charges out).
+   * Return the SAME string while nothing changed (it is read every frame). */
+  counter?: () => string | null;
+}
+
+/** X04: a sticky projectile touched something (a REUSED object: copy what you keep). Positions LOCAL. */
+export interface StickInfo {
+  def: WeaponDef;
+  host: WeaponHost | null;
+  /** Contact point, surface normal (out of the surface), travel direction (unit), the projectile's velocity. */
+  readonly point: THREE.Vector3;
+  readonly normal: THREE.Vector3;
+  readonly dir: THREE.Vector3;
+  readonly velocity: THREE.Vector3;
+  /** What it touched (null / -1 = the analytic ground or water). */
+  body: RAPIER.RigidBody | null;
+  collider: number;
+  /** Seconds since launch. */
+  t: number;
 }
 
 /** Lock-on parameters of a `lock` weapon. */
@@ -315,6 +342,8 @@ export interface IWeapons extends GameSystem {
   /** P03: pool index of the projectile spawned last (-1 none) and its sequence number (pool slots are reused). */
   readonly lastSpawned?: number;
   readonly lastSeq?: number;
+  /** X04: a throw being held right now: 0..1 of its hold time (-1 = none). */
+  readonly throwCharge?: number;
 }
 
 // ── ctx.weapons (Z00 rule: optional member by module augmentation, consumers call ctx.weapons?.…) ──

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 266 · 2026-12-16
+Endpoint version: 267 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3601,6 +3601,77 @@ dive; `bustercam off` to film it from the car instead).
 Scene "rear launch": `car; teleport highway; wait 3; gas 6; wait 2; rearlaunch; wait 4` (spawn something behind
 first, e.g. `truck convoy` and drive past it, or let traffic follow you).
 
+### X04 · Bombs & explosives (stick it, place it, throw it, drop it, press one button)
+
+Four charges in the weapon wheel (every controllable: car, truck, ship, plane, jet, heli, on foot, hero) plus the
+grenade launcher and explosive barrels. Hold FIRE to throw farther (0–1 s → 60–100 %): a **dotted arc** shows where it
+will land. Placeable charges show a **pulsing ghost** where FIRE puts them. ALT (I / right mouse / pad ALT / phone BOOM)
+**detonates** that kind in placement order (none of that kind live → every charge). The WEAPON chip counts them
+("C4 3/10").
+
+- **Sticky bombs** `stickyBomb` (8 live, r 8): thrown (24 m/s arc, pitched 12° up from the camera aim). They **thunk
+  onto whatever they hit** and ride it: a moving car, a bus, a bridge pillar, a cow, a person, a low airliner's belly
+  (it re-attaches to the nearest piece when that plane breaks up, else it falls). In a car, look sideways: it leaves
+  the **side window** at the car's speed + 12 m/s sideways + 4 m/s up (look ahead / back: over the roof to the
+  crosshair). From planes / helis everything is **dropped** with your speed.
+- **C4** `c4` (10 live, r 10, part damage 300 on a plane): FIRE places it on the surface under the crosshair within
+  4 m, **under the car** when driving, dropped out of the belly when flying, thrown when nothing is in reach.
+  ALT: they go off **0.08 s apart, in the order you placed them** (game time: slow-mo slows the ripple).
+- **Timed bombs** `timedBomb` (6 live, r 14, the big one): throw or place; a **5 s fuse that beeps faster and faster**
+  (1 → 8 Hz, the LED blinks with it); still in the air at 5 s = an air burst. ALT sets them off early.
+- **Mines** `mine` (20 live, r 7): dropped **behind the car**, placed within reach / at your feet on foot. They
+  **arm with a click after 1.5 s** (amber → green LED), then anything moving over them (car, truck, traffic, person,
+  animal, debris, wreck piece) makes them **pop up and blow**, throwing it UP (your car leaves the road at > 8 m/s).
+  A mine dropped under / beside you waits until you have left it.
+- **Grenade launcher** `grenadeLauncher`: 40 m/s lofted grenades (1.5 a second, 6 a magazine) that bounce once and go
+  off on the next touch or after 2.5 s. Its ALT sets off **every** live charge.
+- **Explosive barrels** (spawnables `explosives.barrel`, `explosives.barrelStack` 8, `explosives.barrelPyramid` 30:
+  4×4 + 3×3 + 2×2 + 1; 64 live, 32 on low): real 80 kg drums. **3 bullet hits** (the first one starts a **leak**: a jet
+  of flame from the hole shoves the barrel around for 2 s, then it blows), a **12 m/s knock** (ram it, drop it), **2 s
+  in a barrel fire** (every barrel leaves a burning puddle) or any blast sets one off; the chain runs through D01 into
+  its neighbours. **ROCKET BARRELS** (the surprise): 20 % of shot / burning barrels blow their lid instead, turn their
+  closed bottom to the sky and fly on a jet of flame, spinning, up to ~60 m, and go off where they land: often in the
+  next stack. Fireballs are batched (≤ 8 per 0.25 s, 4 on low); every barrel still does its damage.
+- **CHAIN CAM**: detonating **5 or more charges at once** drops the game to 0.3× and the camera **cuts from charge to
+  charge as each one fires**, then holds wide on the whole line (C skips it; `chaincam off`).
+
+| Command | Effect |
+|---|---|
+| `weapon stickyBomb` · `weapon c4` · `weapon timedBomb` · `weapon mine` · `weapon grenadeLauncher` | pick one (X01) |
+| `trigger tap` · `trigger 0.6` | throw / place one at full power · hold FIRE 0.6 s then release (a shorter throw) |
+| `trigger alt 0.2` | ALT = detonate (same as the `detonate` command for that kind) |
+| `place c4 6` | 6 charges: around the base of the building / structure / tree under the crosshair, else along the aim line 6 m out (≤ 8 m apart) |
+| `place c4 6 line` · `place c4 4 base` · `place sticky 3 here` · `place mine 16 field` | force the layout: aim line · structure base · ring around you · a minefield ahead |
+| `detonate` · `detonate c4` · `detonate mine` | set them off in placement order (0.08 s apart; 5+ = CHAIN CAM) |
+| `charges` · `charges clear` | live charges (kind, what each rides, its offset in that body's frame, armed, fuse, the last ripple's blast times) · remove all |
+| `barrels pyramid` · `barrels stack` · `barrels one 5` | barrels at the crosshair (≤ 120 m, else 25 m ahead) |
+| `barrels boom` · `barrels clear` · `barrels info` | set off the one nearest the crosshair · remove all · stats (blasts, rockets, leaks, fx per 0.25 s) |
+| `spawn explosives.barrelPyramid` · `spawn explosives.mine x20` · `spawn explosives.barrel x12 sky` | G04 spawns (sky barrels go off where they land) |
+| `chaincam on` · `chaincam off` | the automatic CHAIN CAM |
+| `explosives setup` | the Codex demo: a 30-barrel pyramid 24 m ahead, 3 C4 at its foot, C4 in hand |
+| `explosives info` | everything above as JSON (also `gca.json().features.explosives`) |
+
+`gca.json().features.explosives` = `{ charges { live, by { stickyBomb, c4, timedBomb, mine }, charges [ { kind, on,
+offset, armed?, fuse? } ], lastRipple [s since the ripple started, per blast], mineLaunchVy }, barrels { live, cap,
+leaking, flying, waiting, blasts, rockets, leaks, fx, fxMax250, chainLen }, chainCam { on, active }, last, current }`.
+`lastRipple` logs the C4 timing (6 charges → `[0, 0.083, 0.167, …]`), `mineLaunchVy` the highest vertical speed of your
+car within 0.5 s of a mine going off next to it, `fxMax250` the most barrel fireballs shown in any 0.25 s.
+
+Scene "barrel pyramid" (proven path: spawned on the road ahead, no streaming needed): `car; wait 1; explosives setup;
+wait 1; weapon grenadeLauncher; trigger tap; wait 5` — the pyramid goes up in a 3–4 s chain, rocket barrels arc into
+the street. Or with the C4: `car; wait 1; explosives setup; wait 1; detonate; wait 5`.
+
+Scene "C4 ripple + CHAIN CAM": `car; teleport downtown; wait 3; place c4 6 line; gas 4; wait 2.5; brake; wait 1;
+detonate; wait 4` (6 blasts 0.08 s apart, the camera cuts along them in 0.3× slow-mo).
+
+Scene "bridge drop": `car; teleport highway; place c4 6; gas 4; wait 3; detonate` (on a D03 bridge: `spawn
+collapse.bridge` ahead first, aim at a pier, `place c4 6 base`).
+
+Scene "minefield": `car; wait 1; place mine 16 field; wait 2; gas 6; wait 4` (cars and you go up one after another).
+
+Scene "sticky on a moving car": `car; wait 1; spawn fleet.random ahead 20; wait 1; weapon stickyBomb; aim nearest car;
+trigger tap; wait 2; detonate`.
+
 ### X05 · Airstrikes: artillery barrage (draw a line, shells walk down it)
 
 An **unseen battery beyond the horizon** walks a string of shells down any line you give it. First you hear the guns
@@ -3736,6 +3807,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v267 · 2026-12-16:** New weapons in the wheel: sticky bombs, C4, timed bombs and proximity mines (hold FIRE to throw farther, a dotted arc shows the landing; ALT / right mouse detonates in a ripple, 5+ charges roll a slow-mo CHAIN CAM), plus explosive barrels that leak, chain and sometimes fly as rocket barrels. Try: Tab > Weapons > Explosives > 'Barrel pyramid + 3 C4', or command 'explosives setup'.
 
 - **v266 · 2026-12-16:** Fix: god menu ▸ World ▸ Chain sites ▸ Rebuild (or `chains reset`) now rebuilds only the chain sites; craters, felled giants and trees, the neon realm, Lake City and airport wrecks elsewhere stay as you left them. Health check after 245 lands: boots clean on desktop and phone.
 

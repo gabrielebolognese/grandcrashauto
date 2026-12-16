@@ -1,0 +1,45 @@
+/* X04 CHAIN CAM tag (no backdrop-filter over the canvas: near-opaque background instead). */
+.xp-cam {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--gt, 12px) + 54px);
+  transform: translate(-50%, -8px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 11px;
+  border-radius: 999px;
+  background: rgba(24, 22, 30, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #fff4e0;
+  font: 800 13px/1 var(--font-display, system-ui);
+  letter-spacing: 0.16em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  z-index: 3;
+}
+.xp-cam.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.xp-cam i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff7a6b;
+  box-shadow: 0 0 8px #ff7a6b;
+  animation: xp-rec 0.3s steps(2, jump-none) infinite;
+}
+.xp-cam span {
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #ffd08a;
+  min-width: 3.2em;
+  text-align: right;
+}
+@keyframes xp-rec {
+  to {
+    opacity: 0.15;
+  }
+}

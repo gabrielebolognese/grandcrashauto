@@ -45,9 +45,10 @@ export class Projectiles {
   readonly nx: Float32Array; readonly ny: Float32Array; readonly nz: Float32Array;
   readonly hitT: Float32Array;
   readonly dist: Float32Array;
-  readonly col: Int32Array;
+  /** Rapier handles are bit-cast doubles (index + generation): Float64Array, never an int array (it truncates them to 0). */
+  readonly col: Float64Array;
   // sticky: body handle (-1 = stuck in place) + offset in the body's frame
-  readonly stuckBody: Int32Array;
+  readonly stuckBody: Float64Array;
   readonly lx: Float32Array; readonly ly: Float32Array; readonly lz: Float32Array;
   /** Distance flown since the last smoke puff (rockets without a ribbon). */
   readonly puff: Float32Array;
@@ -79,8 +80,8 @@ export class Projectiles {
     this.hx = f(); this.hy = f(); this.hz = f();
     this.nx = f(); this.ny = f(); this.nz = f();
     this.hitT = f(); this.dist = f();
-    this.col = new Int32Array(cap);
-    this.stuckBody = new Int32Array(cap).fill(-1);
+    this.col = new Float64Array(cap);
+    this.stuckBody = new Float64Array(cap).fill(-1);
     this.lx = f(); this.ly = f(); this.lz = f();
     this.puff = f();
     this.targets = new Array(cap).fill(null);

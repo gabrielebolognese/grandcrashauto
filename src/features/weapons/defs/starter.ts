@@ -48,16 +48,18 @@ export const STARTER_WEAPONS: WeaponDef[] = [
     id: 'grenadeLauncher', name: 'Grenade launcher', icon: '🧨', hosts: ALL, category: 'explosive',
     fire: { mode: 'auto', rate: 1.5, spreadRad: 0.6 * DEG },
     alt: 'none', mag: 6, reloadS: 2.5,
-    projectile: { kind: 'thrown', speed: 42, gravity: 1, drag: 0.02, life: 8, model: 'grenade', fuseS: 2.5, bounce: 0.45 },
-    hit: { kind: 'explosion', radius: 7, impulse: 8000, fx: 'medium', dp: 150 },
+    projectile: { kind: 'thrown', speed: 40, gravity: 1, drag: 0.02, life: 8, model: 'grenade', fuseS: 2.5, bounce: 0.45 },
+    // X04: r 7 / 9 000 (the X04 table's 18 000 halved: Δv = impulse / 700); fx merge so a barrel field stays readable
+    hit: { kind: 'explosion', radius: 7, impulse: 9000, fx: 'medium', dp: 160, merge: 4 },
     color: 0x9fe07a, sound: 'thump', blurb: 'Lobbed arcs that bounce once and go off.',
   },
   {
     id: 'stickyBomb', name: 'Sticky bombs', icon: '🧲', hosts: ALL, category: 'explosive',
     fire: { mode: 'semi', rate: 3, spreadRad: 0.4 * DEG },
     alt: 'detonate', mag: 8, reloadS: 2,
-    projectile: { kind: 'thrown', speed: 26, gravity: 1, drag: 0.02, life: 600, model: 'charge', sticky: true },
-    hit: { kind: 'explosion', radius: 8, impulse: 11000, fx: 'medium', dp: 180 },
+    projectile: { kind: 'thrown', speed: 24, gravity: 1, drag: 0.02, life: 600, model: 'charge', sticky: true },
+    // X04: r 8 / 12 500 (the X04 table's 25 000 halved); X04 takes the stuck charge over (src/features/explosives)
+    hit: { kind: 'explosion', radius: 8, impulse: 12500, fx: 'medium', dp: 220, merge: 3 },
     color: 0xff5a4a, sound: 'thump', blurb: 'Throw up to 8 onto anything (a bus, a plane), ALT blows them all.',
   },
   {

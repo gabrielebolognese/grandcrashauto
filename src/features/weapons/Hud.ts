@@ -42,6 +42,8 @@ export class WeaponHud {
   };
   private hitT = 0;
   private hintT = 6;
+  /** X04: the counter string on the chip (null = the magazine is shown). */
+  private lastCount: string | null = null;
   /** The target the tap-to-lock box shows (phone). */
   private tapTarget: WeaponTarget | null = null;
 
@@ -125,7 +127,16 @@ export class WeaponHud {
       this.chip.classList.add('switch');
     }
     if (def && slot) {
-      if (slot.ammo !== last.ammo || def.mag !== last.mag) {
+      // X04: charges out ('C4 7/10') instead of the magazine
+      const cnt = def.counter ? def.counter() : null;
+      if (cnt !== null) {
+        if (cnt !== this.lastCount) {
+          this.lastCount = cnt;
+          last.ammo = -1;
+          this.chipAmmo.textContent = cnt;
+        }
+      } else if (slot.ammo !== last.ammo || def.mag !== last.mag || this.lastCount !== null) {
+        this.lastCount = null;
         last.ammo = slot.ammo;
         last.mag = def.mag;
         this.chipAmmo.textContent = `${slot.ammo}/${def.mag}`;

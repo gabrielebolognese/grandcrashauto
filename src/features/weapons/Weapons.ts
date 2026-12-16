@@ -26,8 +26,8 @@ import { Lock } from './Lock';
 import { WeaponWheel } from './Wheel';
 
 import type {
-  DamageRequest, FlightStep, HitResult, HostKind, IWeapons, Loadout, LockState, ProjectileSpawn, SlotState, TargetSource,
-  WeaponDef, WeaponHost, WeaponTarget,
+  DamageRequest, FlightStep, HitResult, HostKind, IWeapons, Loadout, LockState, ProjectileSpawn, SlotState, StickInfo,
+  TargetSource, WeaponDef, WeaponHost, WeaponTarget,
 } from './types';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -162,6 +162,15 @@ export class Weapons implements IWeapons {
   private beamFireT = 0;
   private overkillT = -99;
   private store: { readonly data: SavedWeapons; update(fn: (d: SavedWeapons) => void): void } | null = null;
+  /** X04 throwables: seconds FIRE has been held for the throw in progress (-1 = none). */
+  private throwT = -1;
+  /** X04: the reused onStick payload. */
+  private stickInfo: StickInfo = {
+    def: STARTER_WEAPONS[0], host: null, point: new THREE.Vector3(), normal: new THREE.Vector3(), dir: new THREE.Vector3(),
+    velocity: new THREE.Vector3(), body: null, collider: -1, t: 0,
+  };
+  /** X04: the counter string last written to the phone WEAPON button. */
+  private btnCount: string | null = null;
 
   constructor(private ctx: GameContext) {
     for (const d of STARTER_WEAPONS) addWeapon(d);
@@ -214,6 +223,9 @@ export class Weapons implements IWeapons {
   private fireProgress(): number {
     const s = this.slot;
     if (!s) return -1;
+    // X04: a throw being held fills the ring (release = throw)
+    const tc = this.throwCharge;
+    if (tc >= 0) return tc;
     // X02 tube racks: the ring = rounds ready + the tube reloading now
     if (s.def.reloadEach) return s.ammo >= s.def.mag ? -1 : Math.min(1, (s.ammo + (s.reloadT > 0 ? 1 - s.reloadT / Math.max(0.01, s.def.reloadS) : 0)) / Math.max(1, s.def.mag));
     if (s.reloadT > 0) return 1 - s.reloadT / Math.max(0.01, s.def.reloadS);
@@ -226,10 +238,28 @@ export class Weapons implements IWeapons {
     const d = this.current;
     if (!d || d === this.btnDef) return;
     this.btnDef = d;
+    this.btnCount = null; // X04: syncCounter rewrites the label for counter weapons
     this.btnWpn?.setIcon(d.icon);
     this.btnWpn?.setLabel(d.name.split(' ')[0]);
     this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : d.alt === 'cam' ? 'BOMB CAM' : d.alt === 'mark' ? 'MARK' : 'AIM');
     this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : d.alt === 'cam' ? '🎥' : d.alt === 'mark' ? '◉' : '◎');
+  }
+
+  /** X04: the phone WEAPON button shows the live counter of counter weapons ('C4 7/10'); the label is rewritten only
+   * when the counter's string changes (it returns the same string object while nothing changed). */
+  private syncCounter(): void {
+    const d = this.current;
+    const c = d?.counter ? d.counter() : null;
+    if (c === this.btnCount) return;
+    this.btnCount = c;
+    if (d) this.btnWpn?.setLabel(c ? `${d.name.split(' ')[0]} ${c}` : d.name.split(' ')[0]);
+  }
+
+  /** X04: a throw being held right now, 0..1 of the def's throwHold (-1 = none). */
+  get throwCharge(): number {
+    const d = this.current;
+    const h = d?.fire.throwHold ?? 0;
+    return this.throwT >= 0 && h > 0 ? Math.min(1, this.throwT / h) : -1;
   }
 
   /** ALT held right now (keys / mouse, the phone button, the agent's `trigger alt`). X02's bunker-buster mark reads it. */
@@ -315,6 +345,7 @@ export class Weapons implements IWeapons {
     L.current = i;
     this.switchT = WCFG.switchS;
     this.chargeT = 0;
+    this.throwT = -1;
     this.pendingShots = 0;
     this.lockSystem?.reset();
     this.sound.click('switch');
@@ -368,6 +399,7 @@ export class Weapons implements IWeapons {
     this.trails?.clear();
     this.stickyQueue.length = 0;
     this.pendingShots = 0;
+    this.throwT = -1;
     this.chordQueue.length = 0;
     for (const f of this.flashes) f.t0 = -9;
     for (const b of this.beams) b.until = -9;
@@ -643,8 +675,16 @@ export class Weapons implements IWeapons {
     }
     if (this.wheel?.open) return; // choosing: no shots (LB / RB flip pages)
     const def = slot.def;
-    // alt behaviours
-    if (def.alt === 'detonate' && altPress) this.detonateStickies(def);
+    // alt behaviours (X04: its weapons detonate their own charges)
+    if (def.alt === 'detonate' && altPress) {
+      if (def.onAlt) {
+        try {
+          def.onAlt();
+        } catch (err) {
+          reportError(`[weapons] onAlt ${def.id} threw`, err);
+        }
+      } else this.detonateStickies(def);
+    }
     if (def.fire.mode === 'charge' || def.alt === 'charge') {
       if (alt) this.chargeT = Math.min(3, this.chargeT + dt);
       if (altRelease && this.chargeT > 0) {
@@ -671,9 +711,22 @@ export class Weapons implements IWeapons {
         while (slot.cooldownT <= 0 && guard-- > 0) if (!this.tryFire(slot, host, 1, false)) break;
         break;
       }
-      case 'semi':
-        if (firePress) this.tryFire(slot, host, 1, false);
+      case 'semi': {
+        const hold = def.fire.throwHold ?? 0;
+        if (hold > 0) {
+          // X04 throwables: hold FIRE for a longer throw (0..hold s → power 0.6..1), it leaves on release
+          if (firePress && this.throwT < 0 && slot.cooldownT <= 0) this.throwT = 0;
+          if (this.throwT >= 0) {
+            if (fire) this.throwT += dt;
+            if (!fire || this.throwT >= hold) {
+              const k = Math.min(1, this.throwT / hold);
+              this.throwT = -1;
+              this.tryFire(slot, host, 0.6 + 0.4 * k, false);
+            }
+          }
+        } else if (firePress) this.tryFire(slot, host, 1, false);
         break;
+      }
       case 'burst':
       case 'salvo':
         if (firePress && slot.cooldownT <= 0 && this.canFire(slot)) {
@@ -1212,6 +1265,31 @@ export class Weapons implements IWeapons {
     const pr = def.projectile;
     if (kind === PK_THROWN) {
       if (pr.sticky) {
+        // X04: its charge registry takes the projectile over (it follows bodies, beeps, chains)
+        if (pr.onStick) {
+          const S = this.stickInfo;
+          S.def = def;
+          S.host = P.hosts[i];
+          S.point.copy(p);
+          S.normal.copy(n);
+          S.dir.copy(d);
+          S.velocity.set(P.vx[i], P.vy[i], P.vz[i]);
+          S.body = body;
+          S.collider = col;
+          S.t = P.t[i];
+          let taken = false;
+          try {
+            taken = pr.onStick(S);
+          } catch (err) {
+            reportError(`[weapons] onStick ${def.id} threw`, err);
+          }
+          S.body = null;
+          S.host = null;
+          if (taken) {
+            this.kill(i);
+            return;
+          }
+        }
         this.stick(i, p, n, body);
         return;
       }
@@ -1716,6 +1794,7 @@ export class Weapons implements IWeapons {
         else this.select('prev');
       }
       this.syncButtons();
+      this.syncCounter();
       if (this.input.pressed('weapon.fire')) this.fireLatch++;
       if (this.input.pressed('weapon.alt')) this.altLatch++;
       if (this.input.released('weapon.alt')) this.altReleaseLatch++;
