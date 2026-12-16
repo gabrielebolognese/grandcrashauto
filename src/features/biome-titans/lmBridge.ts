@@ -14,8 +14,9 @@ import { frustumHull, transformGeo, type ColSpec, type PartSpec, type V3 } from 
  * the titans' `fallMatrix` (lying, θ = π/2) so its spine is the landmark's design line, spans the gorge buried in the
  * benches on both rims; a 12 m road with bark rails and lamps runs along the spine (rails keep you on it… mostly);
  * dead branch stubs stick out of its flanks, moss curtains hang under it into the gorge; the broken-off root end lies
- * beside the base-side approach with its root plate standing up. Parts: spanA / deckA (base side, s < 0), spanB /
- * deckB (crown side): the span breaks at the gorge centre (destruction), rootEnd (static). Colliders: the lying trunk
+ * beside the base-side approach with its root plate standing up. Parts: rimA / rimB + deckRimA / deckRimB (buried in
+ * the benches: they stay), spanA / deckA (base side, s < 0) and spanB / deckB (crown side) over the gorge: the span
+ * breaks at the gorge centre (destruction), rootEnd (static). Colliders: the lying trunk
  * as frustum hulls (the same 12-gon frusta as a standing titan, posed), the deck as a trimesh with its rails.
  */
 
@@ -58,14 +59,26 @@ export function* buildBridge(L: TitanLandmark): Generator<void, PartSpec[], void
   const yAx = -rG; // the lying axis (landmark frame)
   const P = (s: number, q: number, y: number): V3 => [L.fx * s + L.rx * q, y, L.fz * s + L.rz * q];
 
-  // 1. the span: two halves of the trunk segment meeting at the gorge centre
+  // 1. the trunk: a rim piece buried in each bench + two span pieces over the gorge (they break at its centre)
   for (const side of [-1, 1]) {
-    const ya = side < 0 ? yG - half : yG, yb = side < 0 ? yG : yG + half;
+    const ya = side < 0 ? yG - half : yG + L.wg, yb = side < 0 ? yG - L.wg : yG + half;
     const g = new Geo();
-    trunkSegmentGeo(g, H, R0, ya, yb, 44, 16, seed, [], true, true);
+    trunkSegmentGeo(g, H, R0, ya, yb, 44, 8, seed + 3, [], true, true);
     transformGeo(g, M);
     const cols: ColSpec[] = [];
-    const nH = 5;
+    for (let h = 0; h < 2; h++) {
+      const y0 = ya + ((yb - ya) * h) / 2, y1 = ya + ((yb - ya) * (h + 1)) / 2;
+      cols.push({ t: 'hull', pts: frustumHull(y0, y1, trunkRadius(R0, H, y0), trunkRadius(R0, H, y1), M) });
+    }
+    parts.push({ name: side < 0 ? 'rimA' : 'rimB', geo: g, cols, tag: 'wood' });
+  }
+  for (const side of [-1, 1]) {
+    const ya = side < 0 ? yG - L.wg : yG, yb = side < 0 ? yG : yG + L.wg;
+    const g = new Geo();
+    trunkSegmentGeo(g, H, R0, ya, yb, 44, 10, seed, [], true, true);
+    transformGeo(g, M);
+    const cols: ColSpec[] = [];
+    const nH = 3;
     for (let h = 0; h < nH; h++) {
       const y0 = ya + ((yb - ya) * h) / nH, y1 = ya + ((yb - ya) * (h + 1)) / nH;
       cols.push({ t: 'hull', pts: frustumHull(y0, y1, trunkRadius(R0, H, y0), trunkRadius(R0, H, y1), M) });
@@ -73,7 +86,7 @@ export function* buildBridge(L: TitanLandmark): Generator<void, PartSpec[], void
     // dead branch stubs out of the flanks over the gorge (sideways to hanging), broken at the tip
     const nStub = 2 + Math.floor(rnd() * 2);
     for (let i = 0; i < nStub; i++) {
-      const s = side * (35 + rnd() * Math.max(20, L.wg - 50));
+      const s = side * (35 + rnd() * Math.max(20, L.wg - 70));
       const rr = bridgeRadius(L, s);
       const sgn = rnd() < 0.5 ? -1 : 1;
       const al = sgn * (0.8 + rnd() * 1.4); // around-angle from straight up
@@ -98,7 +111,7 @@ export function* buildBridge(L: TitanLandmark): Generator<void, PartSpec[], void
     }
     // moss curtains hanging under the span into the gorge
     for (let i = 0; i < 14; i++) {
-      const s = side * (10 + rnd() * (L.wg + 30));
+      const s = side * (10 + rnd() * (L.wg - 30));
       const rr = bridgeRadius(L, s);
       const q = (rnd() - 0.5) * 1.3 * rr;
       const yTop = yAx - Math.sqrt(Math.max(0, rr * rr - q * q)) * 0.98;
@@ -110,9 +123,9 @@ export function* buildBridge(L: TitanLandmark): Generator<void, PartSpec[], void
     yield;
   }
 
-  // 2. the deck along the spine (two halves, they ride the span halves)
-  for (const side of [-1, 1]) {
-    const sa = side < 0 ? -L.sD : 0, sb = side < 0 ? 0 : L.sD;
+  // 2. the deck along the spine: on the rims (it stays) and over the gorge (it rides the span pieces)
+  const deckRuns: [string, number, number][] = [['deckRimA', -L.sD, -L.wg], ['deckA', -L.wg, 0], ['deckB', 0, L.wg], ['deckRimB', L.wg, L.sD]];
+  for (const [name, sa, sb] of deckRuns) {
     const n = Math.max(2, Math.ceil((sb - sa) / 6));
     const pts: number[] = [];
     for (let i = 0; i <= n; i++) {
@@ -122,7 +135,7 @@ export function* buildBridge(L: TitanLandmark): Generator<void, PartSpec[], void
     const D = deckPath(pts);
     const g = deckGeo(D, 0, D.n - 1, BRIDGE_DECK);
     const tm = deckTrimesh(D, 0, D.n - 1, BRIDGE_DECK);
-    parts.push({ name: side < 0 ? 'deckA' : 'deckB', geo: g, cols: [{ t: 'tri', verts: tm.verts, idx: tm.idx }], tag: 'road' });
+    parts.push({ name, geo: g, cols: [{ t: 'tri', verts: tm.verts, idx: tm.idx }], tag: 'road' });
   }
   yield;
 

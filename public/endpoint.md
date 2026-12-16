@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 276 · 2026-12-16
+Endpoint version: 277 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -651,6 +651,15 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
     hanging into the gap, glowing fungus shelves (lit at night), the root surfacing again as humps further out.
   - **On the road network:** each landmark's road ends are R01 spur ends (both ends of the bridge deck, the arena's
     entrance road, both ends of the road under the Root Gate), signposted from the junctions with its name.
+  - **They break (D01, impacts ×4):** the bridge's span (70,000 hp: a bomb run, a big missile salvo, a jumbo) snaps
+    at the gorge centre: both halves sag about the rims for ~3 s, tear free and crash 150 m into the gorge — **a car
+    on the deck rides it down** (the deck's colliders move with the span). Each of the stump's 28 wall sections has
+    30,000 hp: it topples outward when the blast came from inside the arena, inward otherwise (the entrance's lintel
+    drops into the tunnel). The Root Gate (60,000 hp) snaps at its crown and both halves topple across the road.
+    Every landing: dust wall, crush, flattened trees, the shake arriving with the sound; slow-mo when it happens
+    within ~700 m of the camera, a director shot, a BREAKING ticker line. Wrecks stay where they fell (rebuilt the same
+    way when you come back) until `titans restore` or a world restore. Event `titans.landmark { key, name, kind,
+    what: span | section | crown, position }`.
 
 **Commands**
 - `titans [n]` — the nearest titans: key, name, height, city, distance, direction, state.
@@ -673,6 +682,7 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 - `titans arena [go|inside|air] [car type]` — a car on the arena's entrance road facing the tunnel (inside = on the
   floor by the wall-ride bowl, facing round it). `stump` works too.
 - `titans gate [go|air] [car type]` — a car on the road 120 m before the Root Gate, facing it.
+- `titans bridge break` · `titans gate break` · `titans arena break [n]` (n wall sections nearest you, default 3).
 - Aim words (`fly … target …`): `fallen bridge` / `titan bridge`, `stump` / `arena`, `root gate`.
 - State: `gca.json().features.titans` → `{ known, reach, near: [{ key, name, state, detached, buildings }], nearest,
   fallen, dominoes }`. `gca.json().features.world.biome === 'titans'` inside the forest.
@@ -698,6 +708,10 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 - *Wall of death:* `titans arena inside; wait 1; gas; turbo on; steer left 14 0.3; wait 15` (round the bowl, up the wall).
 - *Through the Root Gate at night:* `time 22:00; titans gate go; wait 1; gas; wait 10` (fungus glowing overhead).
 - *Under the bridge:* `titans bridge air; wait 1` then fly down into the gorge and under the span.
+- *Bridge out:* `titans bridge go; wait 1; gas; wait 4; titans bridge break; cam director; wait 12` (the car rides
+  the falling deck into the gorge).
+- *Arena collapse:* `titans arena inside; wait 2; titans arena break 6; wait 10`.
+- *Gate across the road:* `titans gate go; wait 2; titans gate break; wait 9` (the halves land on the road ahead).
 
 ### B23 · Neon realm
 
@@ -3923,6 +3937,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v277 · 2026-12-16:** The fallen titan bridge, hollow stump arenas and Root Gates now break: the bridge span snaps and crashes into its gorge (cars on the deck ride it down), stump wall sections topple, the Root Gate falls across the road. Try: titans bridge go, gas, then titans bridge break (or bomb them).
 
 - **v276 · 2026-12-16:** Open the Codex (F1, or ☰ → Codex) after an update and a gold ✨ WHAT'S NEW card plays every page added since your last visit back to back, with title cards and slow-mo on each big hit (codex tour new); the tour chip now shows a progress line per scene.
 

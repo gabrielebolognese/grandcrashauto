@@ -23,6 +23,8 @@ export const TITANS = defineFeatureConfig('titans', {
   /** B16-b landmarks (fallen titan bridge, hollow stump arena, Root Gate): built within this distance (m) per
    * quality, disposed beyond 1.3 ×. */
   lmNear: { low: 4000, medium: 5500, high: 7500 } as Record<string, number>,
+  /** Landmark hit points (D01; impacts × impactResist): the bridge's span, each stump wall section, the Root Gate. */
+  lm: { bridgeHp: 70000, sectionHp: 30000, gateHp: 60000 },
   /** Rescan the lattice after the camera moved this far (m) or every rescanEvery s. */
   rescanMove: 700,
   rescanEvery: 2,

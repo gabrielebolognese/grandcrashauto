@@ -104,7 +104,13 @@ export class TitansSystem implements FeatureSystem, NearHost {
   constructor(readonly ctx: GameContext) {
     this.dust = new WonderDust(ctx);
     this.leaves = new LeafStorm(ctx);
-    this.landmarks = new TitanLandmarks(ctx);
+    this.landmarks = new TitanLandmarks(ctx, {
+      // (the owner only becomes the crush's sourceRef: D01 skips the landmark's own handle)
+      landShow: (pos, size, k, owner) => this.landShow((owner ?? null) as NearTitan | null, pos, size, k),
+      sfx: (kind, pos, size) => this.sfx(kind, pos, size),
+      dustAt: (pos, size, up) => this.dustAt(pos, size, up),
+      leafBurst: (pos, r, k) => this.leafBurst(pos, r, k),
+    });
     this.leafStorm = (pos, r, k) => void this.leaves.burst(pos, r, k);
   }
 
@@ -284,6 +290,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     const { ctx } = this;
     this.time += dt;
     if (!this.wrapped) this.wrapAgent();
+    this.stepLmTest(dt);
     if (this.testRun && this.time > 1.5 && ctx.game.state === 'driving') {
       this.testRun = false;
       console.info('[titans] titantest:', ctx.commands.run('canopy go air; wait 4; titans 4; leafstorm; limb snap nearest; titans fell nearest e; wait 2; spiral go'));
@@ -348,6 +355,34 @@ export class TitansSystem implements FeatureSystem, NearHost {
       this.bandsDirty = false;
       this.writeBands();
     }
+  }
+
+  /** ?lmtest (B16-b's one smoke run): each landmark in turn, built, driven onto and broken; results to the console. */
+  private lmTest = typeof location !== 'undefined' && new URLSearchParams(location.search).has('lmtest') ? 0 : -1;
+  private lmT = 0;
+  private stepLmTest(dt: number): void {
+    if (this.lmTest < 0 || this.time < 1.5 || this.ctx.game.state !== 'driving') return;
+    this.lmT -= dt;
+    if (this.lmT > 0) return;
+    const steps: [string, number][] = [
+      ['titans bridge go', 5], ['titans landmarks', 0.2], ['titans bridge break', 9],
+      ['titans gate go', 4], ['titans gate break', 7],
+      ['titans arena inside', 3], ['titans arena break 4', 6],
+    ];
+    const s = steps[this.lmTest++];
+    if (!s) {
+      this.lmTest = -1;
+      console.warn('[titans] lmtest done', JSON.stringify(this.state()));
+      return;
+    }
+    let rep = '';
+    try {
+      rep = this.ctx.commands.exec(s[0]);
+    } catch (err) {
+      rep = 'threw ' + String(err);
+    }
+    console.warn(`[titans] lmtest ${s[0]} → ${rep}`.slice(0, 580));
+    this.lmT = s[1];
   }
 
   /** ?titantest: the whole chain right after autostart (the one smoke run of B16 draws every titan shader). */
@@ -792,6 +827,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     if (!near) this.wrecked.clear();
     this.dominoes.length = 0;
     this.bandsDirty = true;
+    n += this.landmarks.restoreAll(near, radius);
     return n;
   }
 

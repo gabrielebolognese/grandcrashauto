@@ -239,6 +239,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - The one B16 smoke run (`--params titantest --scenario idle --seconds 100`): booted clean, no page errors, teleported
     ~290 km north; it caught the `titan` command clash with W04 (fixed: verbs under `titans`). Later changes
     (bands → BatchedMesh, lift in the batch, W04 haze) are unverified in a browser.
+  - **B16-b road link:** the spiral road's PATH is pure + sliced now: `src/terrain/titans/road.ts` (`roadPathJob`
+    yields every N terrain probes, `titanRoad` / `titanRoadJob` memoized per thread and per `titanMemoGen`,
+    `spiralFoot`). `src/terrain/titans/spurs.ts` = an R01 `registerSpurSource` (gates `g:titan.<key>` at every city
+    titan's ramp foot, dir = down the ramp; `g:tl.<key>.<a|b>` = landmark road ends). Registered in EVERY thread by a
+    T5 hook line in `src/highway/net/net.ts`. Main thread `known` queries read only memos: `titanCellKnown`,
+    `titanLandmarkCellKnown`, `titanRoadKnown` (the titans scan + `Titans.stepRoads` fill them: ≤ 4 paths per sliced
+    job, city titans within `roadReach` 10 km). NearTitan's build `yield*`s the same job (no more 150 probes in one
+    step); the places list only lists the spiral road once its path is known (placeCache not stored while incomplete).
+  - **B16-b landmarks** (pure: `src/terrain/titans/landmarks.ts`, imports only noise + lattice: the def uses it):
+    they live in the titan lattice's EMPTY cells (no titan candidate; chance 0.45; bridge 0.4 / stump 0.3 / gate 0.3),
+    absolute design level `designLevel()` (the def's slow height terms at the centre). The def (`b16-titans.ts`) calls
+    `landmarkGround(ax, az, seed, hNat)` (bench along the bridge + gorge cut, stump floor + keyhole, gate road strip;
+    blended, × the forest fade), `landmarkClear` (scatter masks) and `landmarkShadeCode` (arena floor colour) + a
+    dedicated glowing-mushroom rule for arena floors. Acceptance (`gen.ts titanLandmarkCell`, worker-safe): titans
+    biome weight ≥ 0.85 at the footprint's extremes + dry (no sea / lake / river). A rejected candidate keeps its
+    harmless ground (a ravine, a clearing). Live: `lmSystem.ts` (records from the titans scan `scanCell`, sliced builds
+    within `lmNear` 4/5.5/7.5 km, `carPose` / `airPose` / `aim`, D01, destruction, persistence `wrecked` by part
+    name → final matrix), builders `lmBridge.ts` (rim + span pieces of a trunk segment posed by `fallMatrix` (now in
+    `fall.ts`), frustum-hull colliders, deck on the spine, stubs, moss, the broken-off root end), `lmStump.ts` (28
+    wall sections = parts, bowl trimesh, kickers, roots, entrance road), `lmGate.ts` (arch halves, braided roots,
+    vines, glow fungus, humps, road), `deck.ts` (road ribbon + trimesh), `lmModel.ts` (one BatchedMesh per landmark,
+    fixed body, per-part colliders, piece bodies), `lmWreck.ts` (Piece: hinge φ'' = 3g/2L·sin(θ0+φ) → tear-off free
+    fall → lands; colliders ride a kinematic body so cars go down with the bridge deck).
+  - Commands: `titans landmarks`, `titans bridge|arena|gate [go|air|inside] [car]`, `titans bridge|gate break`,
+    `titans arena break [n]`; places `titans.bridge|arena|rootgate`; aim words `fallen bridge`, `stump`, `root gate`;
+    event `titans.landmark`; `?lmtest` runs the chain (go + break each).
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
@@ -277,10 +303,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
-- B16: W05 landmarks not built yet (fallen titan bridge, hollow stump arena, Root Gate; The Eldest is a titan variant)
-  → followup B16-b. R01 spur to the spiral road's foot (asked nobody yet). W04 `giant fell` should delegate B16 titans
-  to `ctx.features.titans` (asked T3). `roadPath` probes the terrain ~150× in one task step (~5–8 ms once per city
-  titan): slice it if hitch tours flag 'titans'. D03 `ctx.collapse` could take the rod topple later.
+- B16: W04 `giant fell` should delegate B16 titans to `ctx.features.titans` (asked T3). D03 `ctx.collapse` could take
+  the rod topple (titans + landmark pieces) later. W05: when its `sitesInRect` lands, the def's `landmarks` list names
+  `titans.fallenBridge|stumpArena|rootGate`: either register thin StructureTypes that defer to the titan lattice or
+  keep them out of W05's 3 km guarantee (they already fill the forest's empty cells). Spurs can still route through a
+  neighbouring titan's roots (country roads already can: T5 corridor avoidance of titan trunks would fix both).
+  Landmarks don't check road corridors (a country road may cross an arena: rare, accepted).
 - B23: W07 → delete sky.ts' adapter (it steps aside by itself) and the env hooks; W07 imports the kit/districts.
   R02/R04 (asked T5): neon road style + dark traffic. F14: `features.music.beatPhase()` is read by beat.ts.
   W04/W05 may adopt gen.ts' lattices (far glow points, landmark density). Roads can still cross a pyramid (no pure

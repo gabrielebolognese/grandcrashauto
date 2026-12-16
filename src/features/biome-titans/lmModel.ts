@@ -78,8 +78,12 @@ export class LandmarkModel {
     ctx.engine.scene.add(mesh);
   }
 
-  /** (Re)create a part's colliders from its spec (rest pose). */
-  addColliders(p: LmPart): void {
+  /** Bodies of moving / fallen pieces (destruction): removed with the model. */
+  readonly pieceBodies: RAPIER.RigidBody[] = [];
+
+  /** (Re)create a part's colliders from its spec (rest pose, landmark frame), on the model's fixed body or on a
+   * piece's own body (whose frame is the landmark frame moved rigidly). */
+  addColliders(p: LmPart, body: RAPIER.RigidBody = this.body): void {
     const w = this.ctx.physics.world;
     const grp = groups(G.WORLD, G.ALL);
     for (const c of p.spec.cols) {
@@ -87,7 +91,7 @@ export class LandmarkModel {
       if (!d) continue;
       d.setCollisionGroups(grp).setFriction(p.spec.tag === 'road' ? 1.0 : 0.9).setRestitution(0.05);
       try {
-        const col = w.createCollider(d, this.body);
+        const col = w.createCollider(d, body);
         this.ctx.physics.tag(col, p.spec.tag === 'road' ? { kind: 'road', material: 'asphalt' } : { kind: 'building', material: 'wood' });
         p.cols.push(col);
       } catch {
@@ -118,8 +122,19 @@ export class LandmarkModel {
     return this.parts.find((p) => p.spec.name === name);
   }
 
+  /** A body for a piece that moves as a whole (kinematic) or lies where it fell (fixed), at the landmark origin. */
+  pieceBody(kinematic: boolean): RAPIER.RigidBody {
+    const o = this.mesh.position;
+    const desc = kinematic ? R.RigidBodyDesc.kinematicPositionBased() : R.RigidBodyDesc.fixed();
+    const b = this.ctx.physics.world.createRigidBody(desc.setTranslation(o.x, o.y, o.z));
+    this.pieceBodies.push(b);
+    return b;
+  }
+
   dispose(): void {
     const w = this.ctx.physics.world;
+    for (const b of this.pieceBodies) if (b.isValid()) w.removeRigidBody(b);
+    this.pieceBodies.length = 0;
     if (this.body.isValid()) w.removeRigidBody(this.body);
     for (const p of this.parts) p.cols.length = 0;
     this.mesh.removeFromParent();

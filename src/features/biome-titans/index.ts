@@ -187,7 +187,7 @@ registerAgentCommand('titans', (args, _raw, ctx) => {
     return `${s.name} (${s.key}) · ${(s.H / 1000).toFixed(2)} km tall, trunk ${Math.round(s.R0 * 2)} m thick · ${L.limbs.length} limbs, ${L.roots.length} roots · ${s.city ? `canopy city: ${L.decks.length} decks, ${L.buildings.length} buildings${L.strip ? ', branch airstrip' : ''}` : 'no city'} · ${r.near?.state ?? (sys.wrecked.get(s.key)?.fallen ? 'down' : 'standing')}`;
   }
   return 'error: titans [n] · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne…|<deg>] · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] · titans info · titans restore · titans landmarks · titans bridge|arena|gate [go|air|inside] [car type]';
-}, 'titans [n] (the nearest titan trees: key, name, height, city, distance, direction, state) · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne|…|<deg>] (default: away from the camera; the crown lands in ~30 s, the next titan in its path goes too) · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] (a limb) · titans info [key] · titans restore (stand them all up again) · titans landmarks (the nearest fallen titan bridge, hollow stump arena and Root Gate) · titans bridge|arena|gate [go|air|inside] [car type] (a car on the bridge deck facing across / on the arena\'s entrance road (inside = on the floor by the wall-ride bowl) / on the road before the Root Gate; air = a jet facing it)', { feature: NAME });
+}, 'titans [n] (the nearest titan trees: key, name, height, city, distance, direction, state) · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne|…|<deg>] (default: away from the camera; the crown lands in ~30 s, the next titan in its path goes too) · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] (a limb) · titans info [key] · titans restore (stand them all up again) · titans landmarks (the nearest fallen titan bridge, hollow stump arena and Root Gate) · titans bridge|arena|gate [go|air|inside] [car type] (a car on the bridge deck facing across / on the arena\'s entrance road (inside = on the floor by the wall-ride bowl) / on the road before the Root Gate; air = a jet facing it) · titans bridge|gate break (the span crashes into the gorge / the arch falls across the road) · titans arena break [n] (n wall sections topple, nearest first, default 3)', { feature: NAME });
 
 // ─────────────────────────────── B16-b: landmarks ───────────────────────────────
 function landmarksCmd(ctx: GameContext): string {
@@ -212,6 +212,17 @@ function landmarkGo(ctx: GameContext, kind: LandmarkKind, rest: string[]): strin
   const p = focusAbs(ctx);
   const L = sys.landmarks.nearest(kind, p.x, p.z);
   if (!L) return `error: no ${KIND_LABEL[kind].toLowerCase()} within 40 km (they stand in the titan forest's empty cells: "biome go titans" first)`;
+  if (rest.some((w) => w === 'break' || w === 'smash' || w === 'collapse' || w === 'down' || w === 'blast' || w === 'topple')) {
+    const nw = rest.find((w) => /^\d+$/.test(w));
+    const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+    const rep = sys.landmarks.smash(L, nw ? Math.max(1, Math.min(27, parseInt(nw, 10))) : 3, f);
+    if (rep.startsWith('error')) return rep;
+    const d = Math.hypot(L.ax - p.x, L.az - p.z);
+    const what = kind === KIND_BRIDGE ? 'the span snaps at the gorge centre: both halves sag, tear free and crash 150 m into the gorge (whatever is on the deck goes with them)'
+      : kind === KIND_GATE ? 'the root snaps at its crown: both halves topple across the road'
+      : 'the wall sections nearest you topple (out or in), dust walls';
+    return `${L.name} (${km(d)} away): ${rep === 'broken' ? what : rep}`;
+  }
   const how = rest.includes('air') ? 'air' : rest.includes('inside') || rest.includes('floor') || rest.includes('bowl') ? 'inside' : 'car';
   const car = rest.find((w) => w !== 'go' && w !== 'air' && w !== 'inside' && w !== 'floor' && w !== 'bowl' && w !== 'car' && /^[a-z]+$/.test(w));
   return goLandmark(ctx, L, how, car);
