@@ -20,6 +20,7 @@ import { FireballMesh } from './blast/FireballMesh';
 import { BLAST } from './blast/config';
 import type { BlastHandle, BlastOpts } from './blast/types';
 import { WaterImpacts } from './water/impact';
+import { FarPlumes, type PlumeInfo, type PlumeOpts } from './FarPlumes';
 import type { WaterClass, WaterImpactOpts, WaterRingOpts } from './water/types';
 
 /**
@@ -102,6 +103,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   private kit: BlastKit | null = null;
   /** F09 water impacts (classes, curtains, dome, fish, ring waves). */
   private water: WaterImpacts | null = null;
+  /** F10 far plumes (smoke columns on the horizon). */
+  private far: FarPlumes | null = null;
 
   constructor(private ctx: GameContext) {}
 
@@ -152,6 +155,14 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
         reportError('[fx] water impacts init failed', err);
         this.water = null;
       }
+    }
+
+    try {
+      this.far = new FarPlumes(ctx, this);
+      this.far.init();
+    } catch (err) {
+      reportError('[fx] far plumes init failed', err);
+      this.far = null;
     }
 
     const ev = ctx.events;
@@ -321,6 +332,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.kit = null;
     this.water?.dispose();
     this.water = null;
+    this.far?.dispose();
+    this.far = null;
     this.root.removeFromParent();
     if (!this.main) return;
     this.main.dispose();
@@ -334,6 +347,11 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   // ─────────────────────────────── per frame ───────────────────────────────
   update(dt: number): void {
     this.fallback?.update(dt);
+    try {
+      this.far?.update(dt);
+    } catch (err) {
+      reportError('[fx] far plumes failed', err);
+    }
     if (!this.ok) {
       this.time += dt;
       this.kit?.update();
@@ -594,6 +612,23 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   }
 
   /** The F01 kit (feature folder: commands, state). */
+  /** F10: a far plume (LOCAL base). */
+  plume(o: PlumeOpts): number {
+    return this.far?.add(o) ?? 0;
+  }
+
+  clearPlumes(): number {
+    return this.far?.clear() ?? 0;
+  }
+
+  get plumes(): readonly PlumeInfo[] {
+    return this.far?.plumes() ?? [];
+  }
+
+  get farPlumes(): FarPlumes | null {
+    return this.far;
+  }
+
   get blastKit(): BlastKit | null {
     return this.kit;
   }
@@ -799,6 +834,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     const p = o.position;
     const vel = o.velocity ?? ZERO;
     const y = o.onWater ? this.waterY(p) : this.ground(p.x, p.z); // T3 hook (O01)
+    // F10: a big burning patch (wreck fields, fuel farms, tar pits) raises a column you see from 10 km
+    if (o.size >= 5 && o.duration >= 30) this.far?.add({ position: _v2.set(p.x, y, p.z), kind: 'smoke', height: 140 + o.size * 45, width: 90 + o.size * 24, life: o.duration + 150, glow: 0.8, source: 'fuelFire' });
     e.kind = EmKind.FuelFire;
     e.x = p.x;
     e.y = y + 0.02;

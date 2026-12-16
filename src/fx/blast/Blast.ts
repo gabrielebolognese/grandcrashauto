@@ -99,6 +99,7 @@ const _dir = new THREE.Vector3();
 const _fire = new THREE.Vector3();
 const _chunk = new THREE.Vector3();
 const _cook = new THREE.Vector3();
+const _plume = new THREE.Vector3();
 const _g = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _wv = new THREE.Vector3();
@@ -486,7 +487,9 @@ export class BlastKit {
     }
 
     // lingering fires in the crater (burning slicks on water)
+    let firesLit = false;
     if (o.fires !== false && near && !neon && tc.fires > 0 && Math.random() < tc.fireChance) {
+      firesLit = true;
       const n = tc.fires;
       for (let i = 0; i < n; i++) {
         const ring = tier === 'nuke';
@@ -496,6 +499,9 @@ export class BlastKit {
         host.fuelFire({ position: _fire, size: tc.fireSize * rnd(0.75, 1.2), duration: tc.fireLife * rnd(0.8, 1.15), onWater: surf.surface === 'water' });
       }
     }
+
+    // F10: the column that marks the horizon for minutes (huge / nuke always, medium when its fires stayed)
+    if (!host.replaying && !neon) this.farPlume(p, R, tier, surf, firesLit, onGround);
 
     // hot physical chunks (D01's pooled debris: real bodies that glow molten, then settle into rubble)
     const debris = this.ctx.damage?.debris;
@@ -514,6 +520,35 @@ export class BlastKit {
       } catch (err) {
         reportError('[blast] debris burst failed', err);
       }
+    }
+  }
+
+  /**
+   * F10 · far plume for a blast: nuke → a mushroom over the ground under it (air bursts too), huge on the ground → a
+   * smoke column 400–800 m (steam on water), medium → a 150 m column only when its crater fires stayed. Height ∝ E^¼
+   * (E ∝ R³ → R^¾).
+   */
+  private farPlume(p: THREE.Vector3, R: number, tier: BlastTier, surf: SurfaceOut, firesLit: boolean, onGround: boolean): void {
+    const fx = this.ctx.fx;
+    if (!fx.plume) return;
+    const water = surf.surface === 'water';
+    const T = BLAST.tiers;
+    if (tier === 'nuke') {
+      const k = Math.pow(R / T.nuke.rDefault, 0.75);
+      _plume.set(p.x, surf.surface !== null ? surf.y : this.host.ground(p.x, p.z), p.z);
+      fx.plume({ position: _plume, kind: 'mushroom', height: Math.min(4000, Math.max(2500, 3000 * k)), width: 2000, life: 360, glow: 1, source: 'blast.nuke' });
+      if (water) fx.plume({ position: _plume, kind: 'steam', height: 800, width: 500, life: 200, source: 'blast.nuke' });
+      return;
+    }
+    if (surf.surface === null) return; // air bursts leave no column
+    _plume.set(p.x, surf.y, p.z);
+    if (tier === 'huge') {
+      const k = Math.max(0, Math.min(1, (R - T.huge.rMin) / Math.max(1, T.huge.rMax - T.huge.rMin)));
+      if (water) fx.plume({ position: _plume, kind: 'steam', height: 300 + 400 * k, width: 260, life: 180, source: 'blast.huge' });
+      else fx.plume({ position: _plume, kind: 'smoke', height: 400 + 400 * k, width: 250 + 350 * k, life: 480, glow: 0.9, source: 'blast.huge' });
+    } else if (tier === 'medium' && firesLit && onGround) {
+      const h = 150 * Math.pow(R / T.medium.rDefault, 0.75);
+      fx.plume({ position: _plume, kind: 'smoke', height: Math.max(110, Math.min(260, h)), width: Math.max(80, Math.min(140, h * 0.6)), life: 240, glow: 0.55, source: 'blast.medium' });
     }
   }
 

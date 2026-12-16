@@ -106,6 +106,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     ground-aligned: `rot = angle − π/2` points a SPARK streak outward), storm = crawling sparks (turb), ash = 2.2× embers.
   - Spawn → Explosions also has blast.crystal / voxel / candy / storm.
 
+- **F10 far plumes** (2026-12-17, task F10). `src/fx/FarPlumes.ts` (owned by Fx: `fx.plume(o)` LOCAL base /
+  `clearPlumes()` / `plumes` getter (fresh array) / `farPlumes`; IFx augmentation + `plumeAdded` event in fxApi.ts),
+  config `CONFIG.features.farplumes` (= PLUMES, defined in FarPlumes.ts). ABSOLUTE ax/az, rewritten local every frame
+  (meshes `noOriginShift`, no shift handler). ONE instanced column mesh (12 × 8 open cylinder; vertex shader = column /
+  anvil / mushroom profile, billow, lean `aPB.xy·y^1.5`, W04 squash + clamp 0.95·far) + ONE additive glow-quad mesh
+  (Medium/High desktop) + a private WhiteOut for the soot tint. Per-instance near fade `aPC` (200–400 m for `nearHold`
+  120 s after add / merge, then 40–140 m so a column can be flown into). Merge 150 m per group (smoke+fire share one).
+  Embers / ash = High only (glow / main pools). Survives `fx.clearAll` (reset) on purpose.
+  Callers: Blast.ts `farPlume()` (nuke → mushroom (+steam on water), huge on ground → smoke / steam, medium only when
+  crater fires lit, never neon / replay), `Fx.fuelFire` (size ≥ 5 & ≥ 30 s → smoke: wreck fields), water/impact.ts
+  cataclysm → steam, chain/plumes.ts already hands its columns over (its TODO is done by fx.plume existing),
+  `src/features/farplumes/` listens to citydamage.collapse / collapse.fall / meteorImpact / wildfire.cluster, commands
+  `plume` / `plumes`, states `farplumes` + `farplumes.stats`, god item World → Clear smoke plumes, Codex F10.
+  Follow-ups: U02 map smoke icons (listen to `plumeAdded` / read `fx.plumes`), ash decal on the ground (not built).
+
 - **F11 slice 1 · angry traffic sound** (2026-12-16, ask from T5: R04 `traffic.honk` / `traffic.crash`).
   - `src/audio/cine/`: `config.ts` = `CONFIG.features.cinesound` (block `traffic`; the rest of F11 adds its blocks HERE,
     never a second 'cinesound' config), `TrafficSounds.ts` (typed-array queue delayed by distance / 343, own cap 48:

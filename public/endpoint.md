@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 621 · 2026-12-17
+Endpoint version: 622 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2740,6 +2740,44 @@ Ring waves: 2 on Low quality and phones, 4 Medium, 8 High; no curtain and no fis
 **Scene "Stone skip"**: `sunset; weather clear; skip car speed 45; turbo 4; wait 7` → watch `skipping` count up, then
 `carPhase` go float → sink. **Scene "The lake fights back"**: `day; splash cataclysm in lake; wait 2` (dome + rings),
 `wait 8` (rings still rolling).
+
+### F10 · Smoke on the horizon (visible from 10 km)
+
+Every big crash now **marks the horizon** for minutes. Smoke columns stand over burning sites, fat at the base and
+spreading into an anvil at the top, **leaning downwind**, billowing slowly; the lit side is warm, the shade lavender;
+at night they turn dark blue-grey with an **orange fire glow** at the base. A nuke leaves a **mushroom** 2.5–4 km
+tall with a 2 km cap whose underside glows red for a minute, for 6 minutes. Collapses and meteor impacts raise
+**dust plumes**, sea cataclysms a white **steam column**. They read through haze up to ~12 km and are never cut by
+the far plane: climb to 2 km after a chaos session and count the columns around the city.
+
+Sources: huge blasts (400–800 m column; steam on water), nukes (mushroom), medium blasts whose crater fires stayed
+(150 m), big burning patches (plane wreck fields, fuel farms, tar pits), D02/D03 collapses (dust), F04 meteors
+(dust / smoke / steam; an extinction rock = a mushroom), D05 wildfires over ~0.5 ha (a column per burning area, a
+ground fire glow over 2 ha), chain-reaction sites (refinery ~1.2 km). Two plumes within 150 m merge (the bigger one
+grows). Cap 48 (Medium 32, Low and phones 16); new ones replace the oldest fading ones.
+
+Near the source the real particle smoke is shown: the far plume fades in from 200 to 400 m for its first 2 minutes,
+then from 40–140 m (so you can fly into one). **Flying through a column** darkens the frame with soot for a second and
+shakes the camera. High quality adds **ember storms** (sparks rising up burning columns at night, within 2 km) and
+**ash fall** (grey flakes drifting down within 400 m downwind of a big column).
+
+**Plumes persist after reset (R) and teleports: run `plumes clear` for clean takes.**
+
+| Command | Effect |
+|---|---|
+| `plume smoke ahead 2000` | a smoke column 2 km in front of what you control (default 600 m ahead) |
+| `plume mushroom at downtown` · `plume dust at 1200 -800` · `plume steam here` | at a place (`places`) · at absolute X Z · right here |
+| `plume smoke ahead 3000 height 1200 width 500 life 600` | size (m) and life (s, fade-out included) |
+| `plume fire ahead 1500 width 200` | a ground fire glow only (visible at night, Medium / High) |
+| `plumes` / `plumes list` | every plume: kind, absolute position, height, age, seconds left, distance, source |
+| `plumes clear` | removes them all (also god menu → World → Clear smoke plumes) |
+
+State: `gca.json().features.farplumes = [{ kind, x, z, height, age }]` (ABSOLUTE x / z), `features["farplumes.stats"]`
+(count, drawn, glows, merged, replaced, embers, ash, `inside` = the plume the camera is in, flownThrough).
+
+Filmable scene: `sunset; weather clear; car; blast huge ahead 700; wait 1; plume smoke ahead 2500 height 900; plume
+dust ahead 1500; wait 30; fly airliner agl 1500; wait 10` (columns on the horizon at sunset, the mushroom-free version).
+Night version: `night; plume smoke ahead 4000 height 1100; plume fire ahead 4000 width 250; fly airliner agl 1200`.
 
 ### F11 · Cinematic sound (guns + angry traffic + sirens + falling giants + ships + wildfire)
 
@@ -8125,6 +8163,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v622 · 2026-12-17:** Big blasts, nukes, burning wrecks, collapses, meteors and wildfires now leave smoke columns, mushrooms and dust plumes you can see from 10 km for minutes (they glow at night and persist after reset). Try: plume smoke ahead 2500, then climb; god menu World → Clear smoke plumes or 'plumes clear' removes them.
 
 - **v621 · 2026-12-17:** A 1.6 km floating city sails the far seas: 30 towers, a harbour and a 1,200 m runway you can land on (Tab → Teleport → Driftcity / Driftcity runway approach). Also: the Dominion's point defence (`carrier defence on`, Tab → World → Ships).
 

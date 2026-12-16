@@ -137,6 +137,8 @@ export class WaterImpacts {
         W.column(kit, p, Hc, Math.max(30, Hc * 0.12), y, 900 * half);
         if (lvl !== 'low') W.dome(kit, p, Hc * C.domeK, y, 700 * half, lvl === 'high');
         else W.waterWall(kit, p, _e.set(1, 0, 0), 0, Hc * 0.25, _v, Hc * 0.3, y);
+        // F10: the steam column stands over the sea for minutes
+        this.ctx.fx.plume?.({ position: p, kind: 'steam', height: Hc * 0.9, width: 300, life: 180, source: 'water.cataclysm' });
       }
       // 3 · steam: hot impactors (meteors, burning wrecks, fireballs touching the water)
       if (o.hot && cls !== 'splash') {
