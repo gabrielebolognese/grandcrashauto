@@ -1,3 +1,4 @@
+import type { GameContext } from '../../game/contracts';
 import { defineFeatureConfig } from '../../game/features';
 
 /**
@@ -49,5 +50,27 @@ export const RAILS = defineFeatureConfig('rails', {
   hornGain: 0.5,
   /** Track drawing: pieces within this distance get sleepers (m), farther ones the flat LOD, up to farDist. */
   nearDist: 520,
+  /** Mid LOD (ballast + rail tops) out to here; beyond: 30 m ballast spans (m). */
+  midDist: 1500,
   farDist: 5200,
+  /** Phones / low tier: everything rails draws stops at terrainViewDistance × this (≈ the fog), near + mid × lowNearK. */
+  lowDrawK: 0.85,
+  lowNearK: 0.5,
+  /** Rolling stock: full models within this distance, a livery-coloured box beyond [desktop, phone / low] (m). */
+  trainLod: [700, 300] as number[],
+  bogieDist: [320, 150] as number[],
+  /** Background line survey: ms per frame [desktop, phone / low]. */
+  surveyMs: [1.5, 0.8] as number[],
 });
+
+/** Phones and the low tier get the cheap rails (draw distance, LODs). */
+export function railLowTier(ctx: GameContext): boolean {
+  return ctx.quality.isMobile || ctx.quality.level === 'low';
+}
+
+/** How far rails draws track, viaducts and trains (m, ABSOLUTE distance from the camera). */
+export function railDrawDist(ctx: GameContext): number {
+  if (!railLowTier(ctx)) return RAILS.farDist;
+  const tv = ctx.quality.current.terrainViewDistance || 1400;
+  return Math.min(RAILS.farDist, Math.max(600, tv * RAILS.lowDrawK));
+}

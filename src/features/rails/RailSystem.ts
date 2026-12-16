@@ -10,7 +10,7 @@ import type { DestructibleHandle } from '../damage/types';
 import { emitDustRing, emitPuff } from '../heavy/fxkit';
 import { TrainCam } from './Cam';
 import { Crossings } from './Crossings';
-import { RAILS } from './config';
+import { railDrawDist, railLowTier, RAILS } from './config';
 import { DemoLineBuilder, EARTH_HALF, EARTH_TOP, type Earthworks } from './demoLine';
 import { LINE_DEFS } from './lines';
 import { TrainDriver } from './Driver';
@@ -19,7 +19,7 @@ import { railMaterial } from './material';
 import { WagonRenderer } from './Render';
 import { RailSound, type RailSoundIn } from './sfx';
 import { newPoint, Track } from './Track';
-import { TrackMesh } from './TrackMesh';
+import { TrackDrawer, TrackMesh } from './TrackMesh';
 import { Viaducts, type ViaductHost } from './Viaducts';
 import { LooseContainers } from './Loose';
 import { Car, Train } from './Train';
@@ -76,6 +76,8 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
   /** R03-b: containers that came off their flats (real bodies, the corrugated mesh). */
   private loose: LooseContainers | null = null;
   private trackMeshes: TrackMesh[] = [];
+  /** All lines' track + earthworks (4 draw calls). */
+  private drawer: TrackDrawer | null = null;
   private crossings: Crossings[] = [];
   private builders: DemoLineBuilder[] = [];
   private earth = new Map<string, Earthworks>();
@@ -105,6 +107,8 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
     ctx.engine.scene.add(this.renderer.group);
     this.viaducts = new Viaducts(ctx, this);
     ctx.engine.scene.add(this.viaducts.group);
+    this.drawer = new TrackDrawer(ctx);
+    ctx.engine.scene.add(this.drawer.group);
     this.loose = new LooseContainers(ctx);
     try {
       warmMaterials(ctx, [{ material: railMaterial(), instanced: true, shadow: true, geometry: this.renderer.all[0].geometry }]);
@@ -131,13 +135,20 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
         }
       };
       for (const def of LINE_DEFS) this.builders.push(new DemoLineBuilder(def, height, water));
+      // time-budgeted (terrain.heightAt is slow on phones: a fixed sample count was the #1 JS cost there); the line is
+      // added on a frame of its own
       ctx.tasks.enqueue('rails', () => {
         const b = this.builders[0];
         if (!b) return true;
-        if (!b.step(120)) return false;
-        if (b.line) this.addLine(b.line, b.earth);
-        this.builders.shift();
-        return this.builders.length === 0;
+        if (b.done) {
+          if (b.line) this.addLine(b.line, b.earth);
+          this.builders.shift();
+          return this.builders.length === 0;
+        }
+        const ms = RAILS.surveyMs[railLowTier(ctx) ? 1 : 0] ?? 1;
+        const t0 = performance.now();
+        while (!b.done && performance.now() - t0 < ms) b.step(8);
+        return false;
       });
     }
     this.off.push(ctx.events.on('contact', (e) => this.onContact(e.h1, e.h2, e.tag1, e.tag2, e.force)));
@@ -146,6 +157,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
       ctx.events.on('qualityChanged', () => {
         this.renderer?.setShadows(!!ctx.quality.current.shadows);
         this.viaducts?.setShadows(!!ctx.quality.current.shadows);
+        this.drawer?.setShadows(!!ctx.quality.current.shadows);
       }),
     );
     this.off.push(
@@ -200,8 +212,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
     const t = new Track(line);
     this.tracks.push(t);
     if (earth) this.earth.set(line.id, earth);
-    const mesh = new TrackMesh(this.ctx, t, earth);
-    this.ctx.engine.scene.add(mesh.group);
+    const mesh = new TrackMesh(this.ctx, t, earth, this.drawer!);
     this.trackMeshes.push(mesh);
     if (earth) this.viaducts?.addTrack(t, mesh, earth);
     if (earth) {
@@ -248,6 +259,8 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
     this.segHandles.clear();
     for (const m of this.trackMeshes) m.dispose();
     this.trackMeshes.length = 0;
+    this.drawer?.dispose();
+    this.drawer = null;
     for (const c of this.crossings) c.dispose();
     this.crossings.length = 0;
     this.viaducts?.dispose();
@@ -1233,15 +1246,31 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
       this.segT = 1;
       this.syncSegments(focus);
     }
-    for (const m of this.trackMeshes) m.update(dt);
+    this.drawer?.update(dt);
     this.viaducts?.update(dt, focus);
     for (const c of this.crossings) c.update(dt, focus, this.trains);
     // render every train within range
     const off = ctx.origin.offset;
+    const low = railLowTier(ctx);
+    r.lodDist = RAILS.trainLod[low ? 1 : 0] ?? 700;
+    r.bogieDist = RAILS.bogieDist[low ? 1 : 0] ?? 320;
+    const lim = railDrawDist(ctx);
     r.begin();
     let cars = 0, dyn = 0, nearest = Infinity, nearSpeed = 0, hornD = Infinity, squeal = 0;
     const cam = ctx.engine.camera.position;
     for (const t of this.trains) {
+      if (!t.player && !t.hasBodies && !t.derailed) {
+        // out of draw range (phones / low: the fog): only the loco is posed (its position is read by spawn handles,
+        // targets), nothing drawn, no sound
+        const p = t.track.sample(t.s - t.dir * t.totalLen * 0.5, this.pt);
+        const dx = p.x - off.x - cam.x, dz = p.z - off.z - cam.z;
+        const rr = lim + t.totalLen * 0.5;
+        if (dx * dx + dz * dz > rr * rr) {
+          t.renderLoco(alpha, off.x, off.z);
+          cars += t.cars.length;
+          continue;
+        }
+      }
       t.renderPose(alpha, off.x, off.z, _scratch);
       for (const c of t.cars) {
         r.car(c);

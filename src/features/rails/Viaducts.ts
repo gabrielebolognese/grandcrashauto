@@ -5,7 +5,7 @@ import { setUpdateRange } from '../../core/nogc';
 import type { GameContext } from '../../game/contracts';
 import { box, cyl, GeoBuilder, M } from '../../world/props/GeoBuilder';
 import type { StructureHandle } from '../collapse/types';
-import { RAILS } from './config';
+import { railDrawDist, RAILS } from './config';
 import type { Earthworks } from './demoLine';
 import { railMesh } from './material';
 import type { Track } from './Track';
@@ -112,6 +112,7 @@ export class Viaducts {
   private refreshT = 0;
   private lastX = 1e18;
   private lastZ = 1e18;
+  private lastLim = -1;
   private regT = 0;
   private pending: { r: Run; seg: number; t: number }[] = [];
   private pendingTracks: { T: Track; mesh: TrackMesh; e: Earthworks }[] = [];
@@ -439,18 +440,21 @@ export class Viaducts {
     const cx = cam.x + off.x, cz = cam.z + off.z;
     const moved = (cx - this.lastX) ** 2 + (cz - this.lastZ) ** 2;
     this.refreshT -= this.ctx.engine.realDt;
+    const lim = railDrawDist(this.ctx);
+    if (lim !== this.lastLim) this.dirty = true;
     if (!this.dirty && (moved < 400 || this.refreshT > 0)) return;
+    this.lastLim = lim;
     this.dirty = false;
     this.refreshT = 0.25;
     this.lastX = cx;
     this.lastZ = cz;
-    const fd2 = RAILS.farDist * RAILS.farDist;
+    const fd2 = lim * lim;
     const ga = G0.instanceMatrix.array as Float32Array;
     let n = 0;
     for (let s = 0; s < this.nG; s++) {
       if (this.gGone[s]) continue;
       if ((this.gx[s] - cx) ** 2 + (this.gz[s] - cz) ** 2 > fd2) continue;
-      ga.set(this.gm.subarray(s * 16, s * 16 + 16), n * 16);
+      for (let k = 0; k < 16; k++) ga[n * 16 + k] = this.gm[s * 16 + k];
       n++;
     }
     G0.count = n;
@@ -461,7 +465,7 @@ export class Viaducts {
     for (let s = 0; s < this.nP; s++) {
       if (this.pGone[s]) continue;
       if ((this.px[s] - cx) ** 2 + (this.pz[s] - cz) ** 2 > fd2) continue;
-      pa.set(this.pm.subarray(s * 16, s * 16 + 16), n * 16);
+      for (let k = 0; k < 16; k++) pa[n * 16 + k] = this.pm[s * 16 + k];
       n++;
     }
     P0.count = n;

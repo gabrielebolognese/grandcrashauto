@@ -592,6 +592,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     little); running locos mow trees on the line (4 Hz, box 8 m ahead). Scatter.hitTrees loops every tree of the
     chunks it touches: keep the rates low.
 
+  - **R03 phone perf** (ask T1 · Z07-b: rails was 31 draws / 113k tris on every phone city screen + #1 JS at 22 ms
+    p95): `TrackMesh.ts` = per-line data + ONE `TrackDrawer` for all lines (near sleepered / mid ballast + rail tops
+    `midDist` / far 30 m ballast spans (`spans`, unkinked) + ONE merged earth mesh in 32-piece chunks listed in a
+    dynamic Uint32 index when within the draw distance; shared anchor = first line's first point). `config.ts`
+    `railLowTier` / `railDrawDist` (phones + low: terrainViewDistance × `lowDrawK` 0.85 ≈ fog; desktop farDist):
+    track, viaducts and trains stop there; near/mid × `lowNearK`. `Render.ts` far LOD = `rails.far` livery box per
+    car beyond `trainLod` [700, 300]; bogies `bogieDist` [320, 150]. Trains out of range with no bodies only pose
+    their loco (`Train.renderLoco`), no draw / sound. The survey task is TIME-budgeted (`surveyMs` [1.5, 0.8] ms,
+    `step(8)` loops; `addLine` on a frame of its own) — the fixed 120 samples/frame was the 22 ms p95 (tasks time
+    under 'rails'). Crossings meshes hide at count 0. No smoke run was made for this (BUILD rule).
+
 - **Z05 physics budget hooks** (ask from T1): D01 `DebrisPool.bodyCap` = `ctx.physicsBudget.debrisBodies` (quality ×
   capScale; `DAMAGE.debris.bodies` is only the fallback), pool grows on demand in `spawn()` when the cap rises live;
   `clearLoose()` on `'physicsBudget.cleanup'` (owner null|'damage': ownerless pieces go, pile dressings stay).

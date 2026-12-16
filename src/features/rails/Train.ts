@@ -564,6 +564,11 @@ export class Train {
     }
   }
 
+  /** Only the loco's pose (a train out of draw range, on the rails). */
+  renderLoco(alpha: number, ox: number, oz: number): void {
+    this.poseCar(this.loco, this.sPrev + (this.s - this.sPrev) * alpha, ox, oz);
+  }
+
   /** The loco's travel direction (unit, LOCAL = ABSOLUTE) at the front. */
   heading(out: THREE.Vector3): THREE.Vector3 {
     const p = this.track.sample(this.s, _c);

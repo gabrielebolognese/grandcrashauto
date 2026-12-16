@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 603 · 2026-12-16
+Endpoint version: 604 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4965,6 +4965,9 @@ drag, grade); safe curve speed `√(1.4·R)`, above **2.2×** that the train lea
   crush what they land on; sliding wagons mow down the trees in their way (and a running loco clears any tree that
   stands on the line). Slow-mo + director beat (`bigMoment` kind `derail`). Max 24 dynamic cars (phones 10); the
   rest of a long train stops on the rails.
+- **Drawing / limits**: all lines draw in 4 calls (sleepered track near, ballast + rail tops mid, 30 m ballast
+  spans far, one earthworks mesh); trains beyond 700 m (phones 300 m) are livery-coloured boxes. Phones and the low
+  tier draw rails only within ~the terrain fog (≈ 1.3 km on a medium phone): a train filmed from farther is not drawn.
 
 **Drive a locomotive** (player mode `train`): Tab ▸ Become ▸ Other ▸ Locomotive (or `become rails.loco`, or
 `train ride` = the nearest train's loco). W / S move the lever (power up, below zero the brake), Space / pad B / RT
@@ -7891,6 +7894,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v604 · 2026-12-16:** Railways draw all lines in 4 calls (near / mid / far track LODs + one earthworks mesh), distant trains become simple livery boxes, and phones draw rails only up to the fog; the background line survey is now time-budgeted (no more frame spikes on phones). Try: train go, then fly away and watch the line fade into cheaper LODs.
 
 - **v603 · 2026-12-16:** R06: two police cars slamming into each other near you trigger a PILE-UP slow-mo beat; at wanted 5 roadblocks add a barricade of parked buses. Try: wanted 5, then brake hard in front of the chasing line.
 

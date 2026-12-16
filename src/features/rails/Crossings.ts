@@ -308,6 +308,10 @@ export class Crossings {
     this.posts.count = np;
     this.lamps.count = nl;
     this.arms.count = na;
+    this.deck.visible = nd > 0;
+    this.posts.visible = np > 0;
+    this.lamps.visible = nl > 0;
+    this.arms.visible = na > 0;
     if (nd) setUpdateRange(this.deck.instanceMatrix, nd * 16);
     if (np) setUpdateRange(this.posts.instanceMatrix, np * 16);
     if (nl) setUpdateRange(this.lamps.instanceMatrix, nl * 16);
