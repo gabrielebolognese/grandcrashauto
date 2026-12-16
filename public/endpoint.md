@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 264 · 2026-12-16
+Endpoint version: 265 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3736,6 +3736,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v265 · 2026-12-16:** hero look nearest plane; hero beam charge 2 now tracks that airliner through the whole charge and tears it apart (the beam reaches it up to 6 km); a quick tap of ALT no longer fires a stray ki blast.
 
 - **v264 · 2026-12-16:** Blow up your car, then Become another one (Y quick list, Tab ▸ Become, or 'become car.coupe'): the burnt-out shell stays where it lies, still burning, then smouldering, and your fresh car appears in a free spot beside it. Explode, become, explode again to build a smoking row of wrecks.
 

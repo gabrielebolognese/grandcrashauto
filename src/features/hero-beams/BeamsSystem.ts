@@ -683,9 +683,11 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     this.cmdCharge = -1;
     this.flares?.off(FL.BALL);
     if (!hero?.active || this.chargeT < BEAMS.beam.minHold) {
+      // a tap: nothing fires (X01's own charge release a step later is swallowed by the endedAt window)
       hero?.pose?.(null);
       hero?.hold?.('heroBeams', false);
       this.trackKind = 0;
+      this.endedAt = this.clock;
       return;
     }
     this.fire(this.charge);
@@ -1413,6 +1415,14 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
             this.trackKind = 2;
             this.trackRef = t.ref;
             name = ` at ${t.label}`;
+          } else {
+            // `hero look nearest plane` this same frame: the camera has not turned yet, the look has
+            const id = this.planeAlongLook(6);
+            if (id >= 0) {
+              this.trackKind = 2;
+              this.trackRef = id;
+              name = ` at ${skyPlaneById(this.ctx, id)?.name ?? 'the plane'}`;
+            }
           }
         }
         const si = args.indexOf('sweep');
@@ -1450,6 +1460,29 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       default:
         return null;
     }
+  }
+
+  /** The real sky plane nearest to the hero's look direction within `deg` (-1 = none). */
+  private planeAlongLook(deg: number): number {
+    const hero = this.hero!;
+    const s = hero.state;
+    const cp = Math.cos(s.pitch);
+    _d.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
+    const cosMax = Math.cos(deg * DEG);
+    let best = -1;
+    let bestCos = cosMax;
+    for (const p of skyPlanes(this.ctx)) {
+      if (p.gone || p.down) continue;
+      _a.subVectors(p.pos, s.position);
+      const l = _a.length();
+      if (l < 5 || l > 8000) continue;
+      const c = _a.dot(_d) / l;
+      if (c > bestCos) {
+        bestCos = c;
+        best = p.id;
+      }
+    }
+    return best;
   }
 
   /** `hero slam from N`: placed N m up; the dive starts next step (once agl is measured), the pound on landing. */
