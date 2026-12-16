@@ -707,6 +707,7 @@ varying vec4 vI0;
 varying vec4 vI1;
 varying vec4 vI2;
 varying vec3 vTB;
+varying float vHeart;
 `;
 
 const IMP_VERT = /* glsl */ `
@@ -730,6 +731,7 @@ void main() {
   vI1 = aT1;
   vI2 = aT2;
   vTB = vec3(H, aTB.y, aTr.z);
+  vHeart = aTr.w;
   vW = wp;
   vCol = nfInstCol();
   vFd = nfFade(aTr.xy);
@@ -759,6 +761,18 @@ void main() {
   vec3 em = vec3(0.0);
   vec3 col = vec3(0.0);
   bool hit = false;
+  // the Heart Tree's core: a beacon seen to the horizon (in front of everything of its tree)
+  if (vHeart > 0.5) {
+    vec2 dc = vec2(q.x, q.y - 0.6 * H) / max(120.0, px * 3.0);
+    float rc = dot(dc, dc);
+    if (rc < 1.0) {
+      float beat = pow(0.5 + 0.5 * sin(uTime * 2.6), 6.0);
+      vec3 hc = mix(vCol, vec3(1.0, 0.95, 1.0), 0.6 * (1.0 - rc));
+      gl_FragColor = vec4(nfFinish(vec3(0.02), hc * (3.0 + 2.5 * (1.0 - rc) + 2.0 * beat) * uNFGlow, vDist, vW.y), 1.0);
+${OUT}
+      return;
+    }
+  }
   // canopy tiers: the disc seen from the camera (an ellipse squashed by the elevation angle), petals and glowing rims
   for (int k = 0; k < 6; k++) {
     vec2 tr = impTier(k);

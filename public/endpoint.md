@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 414 · 2026-12-16
+Endpoint version: 415 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5652,6 +5652,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v415 · 2026-12-16:** When a neon titan gives way its trunk bursts in a huge neon blast at the cut before the 30 s fall; the Heart Tree's white-hot core now shows as a beating beacon across the forest and keeps full detail out to 5 km. Try: neonforest goto heart wraith speed 200 and fly into the core.
 
 - **v414 · 2026-12-16:** Under the hood: traffic physics and falling tower sections no longer allocate per frame (smoother with many wrecks around). Nothing new to try.
 

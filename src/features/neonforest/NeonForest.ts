@@ -218,6 +218,7 @@ export class NeonForest implements FeatureSystem {
   private pL1!: Pool;
   private pImp!: Pool;
   petals: Petals | null = null;
+  private pools: Pool[] = [];
   /** Additive pod halos (no-bloom tiers): shares the pod mesh's buffers, +1 draw. */
   private halo: THREE.InstancedMesh | null = null;
   private whipX = NaN;
@@ -275,7 +276,8 @@ export class NeonForest implements FeatureSystem {
     this.pL1 = new Pool('neonforest.lod1', M.lod1Geometry(), mats.lod1, 512, treeAttrs);
     this.pImp = new Pool('neonforest.impostors', M.impostorGeometry(), mats.imp, 4096, treeAttrs);
     this.petals = new Petals(this.ctx, mats.glider);
-    for (const p of [this.pTrunk, this.pRoot, this.pTier, this.pPod, this.pVine, this.pShroom, this.pL1, this.pImp]) this.group.add(p.mesh);
+    this.pools = [this.pTrunk, this.pRoot, this.pTier, this.pPod, this.pVine, this.pShroom, this.pL1, this.pImp];
+    for (const p of this.pools) this.group.add(p.mesh);
     const halo = (this.halo = new THREE.InstancedMesh(this.pPod.mesh.geometry, mats.halo, slots * PB));
     halo.instanceMatrix = this.pPod.mesh.instanceMatrix;
     halo.instanceColor = this.pPod.mesh.instanceColor;
@@ -625,6 +627,9 @@ export class NeonForest implements FeatureSystem {
   }
 
   private flushAll(): void {
+    // empty pools skip the renderer entirely
+    for (const p of this.pools) p.mesh.visible = p.mesh.count > 0;
+    if (this.petals) this.petals.mesh.visible = this.petals.n > 0;
     this.pTrunk.flush();
     this.pRoot.flush();
     this.pTier.flush();
@@ -666,18 +671,21 @@ export class NeonForest implements FeatureSystem {
       if (t.state === ST_FALL) falling++;
       else if (t.state === ST_DOWN) fallen++;
       const in0 = t.slot >= 0 && t.slotOut === 0;
-      if (t.state !== ST_STAND ? t.d < NF.fallenKeep : t.d < lod0 + (in0 ? hy : -hy)) cand.push(t);
+      // the Heart Tree keeps its full model (and its core) out to the low-tree range
+      const r0 = t.s.heart ? lod1 : lod0;
+      if (t.state !== ST_STAND ? t.d < NF.fallenKeep : t.d < r0 + (in0 ? hy : -hy)) cand.push(t);
     }
     this.stats.falling = falling;
     this.stats.fallen = fallen;
-    cand.sort((a, b) => (a.state !== ST_STAND ? -1e9 : 0) + a.d - ((b.state !== ST_STAND ? -1e9 : 0) + b.d));
+    const pri = (t: Tree) => (t.state !== ST_STAND || t.s.heart ? -1e9 : 0) + t.d;
+    cand.sort((a, b) => pri(a) - pri(b));
     let standing = 0;
     let used = 0;
     const want0 = this.want0;
     want0.clear();
     for (const t of cand) {
       if (used >= slotMax) break;
-      if (t.state === ST_STAND) {
+      if (t.state === ST_STAND && !t.s.heart) {
         if (standing >= nearMax) continue;
         standing++;
       }
@@ -738,7 +746,7 @@ export class NeonForest implements FeatureSystem {
     pool.set4('aT1', i, ty(2), tr(2), ty(3), tr(3));
     pool.set4('aT2', i, ty(4), tr(4), ty(5), tr(5));
     pool.set4('aTB', i, s.H, s.R0, t.ph, s.R0 + 280);
-    pool.set4('aTr', i, t0, dir, t.ph, 0);
+    pool.set4('aTr', i, t0, dir, t.ph, s.heart && t.state === ST_STAND ? 1 : 0);
     pool.dirty(i);
   }
 
@@ -1542,6 +1550,16 @@ export class NeonForest implements FeatureSystem {
     t.dmgC = null;
     t.dmgT = null;
     const H = Math.round(t.s.H * (1 - CUTS[from - 1]));
+    // the trunk gives way in a burst of neon at the cut
+    const o = this.ctx.origin.offset;
+    const yc = t.s.ay + 0.5 * (CUTS[from - 1] + CUTS[from]) * t.s.H;
+    if (this.ctx.fx.blast) {
+      try {
+        this.ctx.fx.blast({ position: new THREE.Vector3(t.s.ax - o.x, yc, t.s.az - o.z), radius: Math.max(40, t.s.R0 * 0.9), tier: 'huge', style: 'neon', source: 'neonforest.cut', fires: false });
+      } catch (err) {
+        reportError('[neonforest] cut blast failed', err);
+      }
+    }
     this.ctx.events.emit('toast', { text: `🌠 TIMBER! A ${(H / 1000).toFixed(1)} km neon titan is coming down` });
     this.stats.falling = this.fallingCount();
   }
