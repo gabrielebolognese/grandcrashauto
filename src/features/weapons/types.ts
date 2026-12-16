@@ -35,7 +35,8 @@ export interface WeaponDef {
     /** Projectiles per shot (shotgun / salvo count). */
     perShot?: number;
   };
-  alt: 'zoom' | 'lock' | 'charge' | 'detonate' | 'none';
+  /** 'cam' (P03 bombs): ALT held = the BOMB CAM rides the last bomb (the jet feature drives it). */
+  alt: 'zoom' | 'lock' | 'charge' | 'detonate' | 'none' | 'cam';
   mag: number;
   reloadS: number;
   heatMax?: number;
@@ -77,6 +78,9 @@ export interface WeaponDef {
     dp?: number;
     /** P03: a missile warhead on a sky plane also breaks the joints around the hit (MissileSystem.strike). */
     warhead?: 'small' | 'medium' | 'big';
+    /** P03 (cluster bomblets): blasts within this many m and 0.1 s of a shown one merge into it (damage only, no
+     * second fireball); at most 8 shown per 0.25 s (4 on low). */
+    merge?: number;
   };
   lock?: { range: number; cone: number; time: number; kinds: TargetKind[] };
   aim?: AimMode;
@@ -247,6 +251,9 @@ export interface IWeapons extends GameSystem {
   readonly defs?: readonly WeaponDef[];
   /** Live projectiles. */
   readonly live?: number;
+  /** P03: pool index of the projectile spawned last (-1 none) and its sequence number (pool slots are reused). */
+  readonly lastSpawned?: number;
+  readonly lastSeq?: number;
 }
 
 // ── ctx.weapons (Z00 rule: optional member by module augmentation, consumers call ctx.weapons?.…) ──
@@ -260,7 +267,7 @@ declare module '../../game/contracts' {
 declare module '../../core/events' {
   interface GameEvents {
     /** A weapon fired one shot (per mount). host = the host kind. Vectors are reused: clone to keep. */
-    weaponFired: { weapon: string; host: HostKind; position: THREE.Vector3; dir: THREE.Vector3 };
+    weaponFired: { weapon: string; host: HostKind; position: THREE.Vector3; dir: THREE.Vector3; mount?: string; team?: string };
     /** A projectile / round hit something (or a ricochet, X03). targetKind = what it hit, null = ground / air. */
     weaponHit: { weapon: string; position: THREE.Vector3; kind: DamageKind | 'ricochet'; targetKind: TargetKind | 'ground' | 'water' | null };
     /** Lock-on tone state (F11 / audio play it). */

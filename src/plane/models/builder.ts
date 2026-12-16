@@ -24,6 +24,8 @@ export const VAR = {
   bulkhead: 9,
   /** prop blades: hidden when the prop blur disc shows. */
   blades: 10,
+  /** P03 jet store on non-gun hardpoint slot k (0..7): hidden while fired (uStore). */
+  store: (k: number) => 11 + k,
 } as const;
 
 const _c = new THREE.Color();

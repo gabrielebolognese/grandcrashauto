@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 215 · 2026-12-16
+Endpoint version: 216 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1936,6 +1936,14 @@ damages **the part it hits**: engines catch fire and tear off, wings split, tail
 | `aam` | heat-seeker: hold ALT on a plane (lock cone 2.5°, 8 km, 1 s; the Wraith takes 3×) until the growl turns into a steady tone, fire: 30 → 850 m/s in 0.6 s, 9 m proximity fuse, breaks the joints within 7 m + 160 part damage |
 | `rocketPod` | hold FIRE: 10 rockets a second at 650 m/s (19 per pod, two pods), 6 m blasts, smoke puffs |
 | `bomb` | the 500 kg bomb: drops with your speed, nose follows the velocity, 32 m blast |
+| `clusterBomb` | bursts open 300 m over the ground (or 2.5 s after a low release) into 24 bomblets on a 90 × 40 m ellipse along your track: they bounce once and pop in a rolling carpet (7 m each; blasts within 15 m / 0.1 s share one fireball, ≤ 8 per 0.25 s) |
+| `guidedBomb` | the Wraith's glide bomb: hold ALT on a ground target to lock it (9 km, 6°), or just drop it — it glides (lift up to 0.85 g) and steers 0.25 rad/s to the lock or to its impact cross, straight in for the last 200 m, 38 m blast |
+
+**Bombs**: with a bomb selected the gunsight draws the **CCIP fall line** from your jet down to the **impact cross**
+(drag + gravity arc against the ground) — release when the cross sits on the target. **Hold ALT = BOMB CAM**: the
+camera rides your last bomb down (a cluster: the middle of its carpet), dips into slow motion at the blast and holds
+1.8 s, then comes home (`bombcam`). Fired stores leave their hardpoints and come back after a reload (heat-seeker 6 s,
+an emptied rocket pod 10 s, bombs 8 s); a burning jet cooks off only the stores still hanging on it.
 
 **The gunsight** (jets only, drawn over the game): the gun cross on the nose, the **lead pip** (where the rounds must go
 to meet the target: its speed minus yours over the flight time, plus the drop) with a range bar around it, the target
@@ -1967,6 +1975,7 @@ camera = a slow-motion beat and a callout ("✂ LEFT WINGTIP OFF", "💥 SPLASH 
 | `weapon cannon` · `weapon aam` · `weapon rockets` · `weapon bomb` | pick a jet weapon (`cannon` = this jet's own gun; prefixes and `missile`, `rockets`, `cluster`, `guided` work) |
 | `trigger 2` · `trigger alt 1.2` then `trigger tap` | hold the cannon 2 s · lock a heat-seeker, then launch |
 | `planedamage engine2 40` · `planedamage wingL3 100%` · `planedamage list` | damage one part of the plane you fly (amount = points, or `%` of the part's HP; `damage engine2 40` works too). Jumbo engine HP 140, airliner 100, jets 80 |
+| `weapon clusterBomb; trigger tap` · `bombcam` | drop a cluster bomb, ride it down (`bombcam off` = back) |
 | `flares` · `flares wings` | a flare burst · ANGEL WINGS (any plane you fly; ignores the cooldown) |
 | `jetweapons incoming [n] [m]` | film helper: n (1–4) heat-seekers fired at you from m metres behind (default 1800) — then `flares` |
 | `jetweapons info` | gunsight state: target, range, pip on the cross, heat, live flares, missiles inbound |
@@ -1976,6 +1985,10 @@ camera = a slow-motion beat and a callout ("✂ LEFT WINGTIP OFF", "💥 SPLASH 
 **Filmable scene — the decoy:** `jetweapons setup viper; wait 2; jetweapons incoming 2 1500; wait 1.5; flares; wait 0.4;
 flares wings` → two smoke ribbons close in from behind, the flares fan out like burning wings and both missiles curl
 away after them.
+
+**Filmable scene — the carpet:** `fly hammerhead agl 450 speed 200; wait 1; weapon clusterBomb; trigger tap; bombcam`
+→ the camera rides the canister, it bursts into 24 bomblets that spread into a 90 m carpet and pop down the ground in
+a rolling chain, slow motion at the first blasts.
 
 **Filmable scene — the gun kill:** `jetweapons setup hammerhead; wait 1; weapon cannon; aim #<the airliner's id>;
 trigger 3; wait 2; trigger 3` → golden-red tracers stream into the airliner, sparks and panels walk across the wing,
@@ -3218,6 +3231,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v216 · 2026-12-16:** Jet bombs now show where they will land: a fall line and impact cross in the gunsight. Cluster bombs burst 300 m up into 24 bomblets that carpet 90 m of ground, the Wraith's guided bomb glides to a locked target, and holding ALT with a bomb selected rides the camera down with it (try: fly hammerhead, 'weapon clusterBomb', fire, hold ALT or 'bombcam').
 
 - **v215 · 2026-12-16:** Dense giant forests (mushrooms, crystals) now keep their frame rate: the nearest giants get the detailed model, the rest show their silhouette instead of popping. Try: biome go mushrooms agl 600; giants 10
 

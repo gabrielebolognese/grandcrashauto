@@ -104,6 +104,9 @@ export class Weapons implements IWeapons {
   zoomK = 0;
   /** Total shots fired (tracer cadence, stats). */
   shots = 0;
+  /** P03: the projectile spawned last (pool index, -1 none) and its sequence number. */
+  lastSpawned = -1;
+  lastSeq = -1;
   hits = 0;
   lastHitT = -9;
   /** Lock-on (Slice B) drives these. */
@@ -211,8 +214,8 @@ export class Weapons implements IWeapons {
     this.btnDef = d;
     this.btnWpn?.setIcon(d.icon);
     this.btnWpn?.setLabel(d.name.split(' ')[0]);
-    this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : 'AIM');
-    this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : '◎');
+    this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : d.alt === 'cam' ? 'BOMB CAM' : 'AIM');
+    this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : d.alt === 'cam' ? '🎥' : '◎');
   }
 
   // ───────────────────────────── contract ─────────────────────────────
@@ -421,6 +424,20 @@ export class Weapons implements IWeapons {
         }
       }),
     );
+  }
+
+  /** P03: take a projectile out without any impact (a cluster canister opening). Only if `seq` still matches. */
+  removeProjectile(i: number, seq: number): boolean {
+    const P = this.pool;
+    if (!P || i < 0 || i >= P.cap || !P.alive[i] || P.seq[i] !== seq) return false;
+    this.kill(i);
+    return true;
+  }
+
+  /** P03: is pool slot i still the projectile with sequence `seq`? */
+  isLive(i: number, seq: number): boolean {
+    const P = this.pool;
+    return !!P && i >= 0 && i < P.cap && P.alive[i] === 1 && P.seq[i] === seq;
   }
 
   /** Live projectile cap by quality (160 / 256 / 512): the oldest non-homing one is recycled beyond it. */
@@ -777,7 +794,7 @@ export class Weapons implements IWeapons {
     }
     this.sound.shot(def.sound, _muz, 1);
     this.shots++;
-    ctx.events.emit('weaponFired', { weapon: def.id, host: host.kind, position: _muz, dir: _dir });
+    ctx.events.emit('weaponFired', { weapon: def.id, host: host.kind, position: _muz, dir: _dir, mount: m.name, team: host.team });
   }
 
   /**
@@ -873,6 +890,8 @@ export class Weapons implements IWeapons {
     if (!P) return -1;
     const i = P.alloc((j) => this.onRecycle(j));
     if (i < 0) return -1;
+    this.lastSpawned = i;
+    this.lastSeq = P.seq[i];
     const pr = def.projectile;
     const kind = PK[pr.kind] ?? PK_ROCKET;
     P.kind[i] = kind;
@@ -1320,6 +1339,14 @@ export class Weapons implements IWeapons {
     const core = damageCore(ctx);
     const blast = explosive ? blastFx(ctx) : null;
     const tag = req.collider !== undefined ? ctx.physics.tagOf(req.collider) : null;
+    // P03 cluster carpets: a blast next to one shown a moment ago (or over the per-0.25 s cap) is damage only
+    if (explosive && def?.hit.merge && this.mergeFx(req.position, def.hit.merge)) {
+      if (core) core.apply({ position: req.position, radius, impulse: dv, kind: req.kind, source: req.source, sourceRef: host ?? undefined, collider: req.collider, dir: req.dir, normal: req.normal, damage: def.hit.dp, legacyEvent: false });
+      else this.radialPush(req.position, radius, dv, host?.excludeBody ?? null);
+      ctx.fx.dust(req.position, 0.6);
+      ctx.events.emit('weaponHit', { weapon: def.id, position: req.position, kind: req.kind, targetKind: req.collider === undefined ? 'ground' : tag ? tagTarget(tag.kind) : null });
+      return;
+    }
     let skyHandled = false;
     // a sky plane hit directly (or a homing proximity hit on one). P03: every tracked plane is a D01 destructible, so
     // D01 resolves the hit to the part (breakup.damagePart); without D01 the hit goes straight into the plane.
@@ -1375,6 +1402,35 @@ export class Weapons implements IWeapons {
     }
     const tk = skyId !== undefined ? 'plane' : tag ? tagTarget(tag.kind) : req.collider === undefined ? null : 'ground';
     ctx.events.emit('weaponHit', { weapon: def?.id ?? req.source, position: req.position, kind: req.kind, targetKind: tk });
+  }
+
+  private fxRing = new Float32Array(16 * 4).fill(-99);
+  private fxHead = 0;
+
+  /** True = merge this blast into a recent one (within r m and 0.1 s) or the 0.25 s window is full; else record it. */
+  private mergeFx(p: THREE.Vector3, r: number): boolean {
+    const R = this.fxRing;
+    const now = this.clock;
+    const cap = ((this.ctx.quality.level as string) ?? 'medium') === 'low' ? 4 : 8;
+    let inWindow = 0;
+    for (let k = 0; k < 16; k++) {
+      const o = k * 4;
+      const age = now - R[o + 3];
+      if (age < 0 || age > 0.25) continue;
+      inWindow++;
+      if (age < 0.1) {
+        const dx = R[o] - p.x, dy = R[o + 1] - p.y, dz = R[o + 2] - p.z;
+        if (dx * dx + dy * dy + dz * dz < r * r) return true;
+      }
+    }
+    if (inWindow >= cap) return true;
+    const o = this.fxHead * 4;
+    R[o] = p.x;
+    R[o + 1] = p.y;
+    R[o + 2] = p.z;
+    R[o + 3] = now;
+    this.fxHead = (this.fxHead + 1) % 16;
+    return false;
   }
 
   /** Before P03's per-part HP: explosives break the joints around the hit part; bullets wear a part down until it goes. */

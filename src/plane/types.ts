@@ -168,6 +168,10 @@ export interface PlaneVisual {
   readonly hookPoint?: THREE.Vector3;
   /** P01 jets: weapon hardpoints in root space (X01 mounts: gun* / pod* / belly*), with their default store (P03 ids). */
   readonly hardpoints?: readonly { name: string; part: string; local: THREE.Vector3; store: string }[];
+  /** P03: show / hide the store hanging on a hardpoint (fired → gone until it reloads); repair() shows them all. */
+  setStore?(hardpoint: string, shown: boolean): void;
+  /** P03: is that hardpoint's store on the jet (true for unknown names)? Cook-offs count only these. */
+  storeShown?(hardpoint: string): boolean;
   setEngineDamaged(index: number, damaged: boolean): void;
   setLights(l: { nav: boolean; strobe: boolean; beacon: boolean; landing: boolean }): void;
   setInstruments(i: PlaneInstruments): void;

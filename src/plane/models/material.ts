@@ -31,6 +31,8 @@ export interface PlaneUniforms {
   uWinCol: { value: THREE.Color };
   /** Cabin lights: 1 = normal, 0..1 = emergency (split / torn open: dimmer + flicker). */
   uCabin: { value: number };
+  /** P03: jet stores fired (1 = hidden) per non-gun hardpoint slot 0..7 (geometry variant 11 + slot). */
+  uStore: { value: THREE.Vector4[] };
 }
 
 export interface WindowLayout {
@@ -60,6 +62,7 @@ export function makeUniforms(win: WindowLayout | null): PlaneUniforms {
     uDoors: { value: vec4s(8) },
     uWinCol: { value: new THREE.Color(0x1d2a3a) },
     uCabin: { value: 1 },
+    uStore: { value: vec4s(2) },
   };
   if (win) {
     U.uWin.value.set(win.pitch, win.halfW, win.halfH, win.corner);
@@ -90,6 +93,7 @@ uniform vec4 uFlags;
 uniform vec4 uCrush;
 uniform vec4 uCrushDir;
 uniform float uCrushR;
+uniform vec4 uStore[2];
 vec3 plRot(vec3 v, vec3 k, float a) {
   float c = cos(a), s = sin(a);
   return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
@@ -131,6 +135,7 @@ vec3 planeDeform(vec3 p, inout vec3 n) {
     else if (vi <= 8) hide = 1.0 - step(0.5, uDmg[vi - 5]);
     else if (vi == 9) hide = step(0.5, uFlags.y);
     else if (vi == 10) hide = step(0.5, uFlags.w);
+    else if (vi >= 11 && vi <= 18) { int si = vi - 11; hide = step(0.5, uStore[si >> 2][si & 3]); }
     if (hide > 0.5) rp = merged ? vec3(0.0) : off;
   }
   vPPos = rp;

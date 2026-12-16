@@ -72,7 +72,7 @@ export const STARTER_WEAPONS: WeaponDef[] = [
     // P03 refined it: the 500 kg bomb (drag k 0.02/s, nose follows the velocity, blast r 32, 60 000 impulse, 400 part damage)
     id: 'bomb', name: 'Bombs (500 kg)', icon: '💣', hosts: ['plane', 'jet', 'heli', 'car', 'truck', 'ship', 'hero', 'ai'], category: 'air',
     fire: { mode: 'semi', rate: 1.5, spreadRad: 0 },
-    alt: 'none', mag: 6, reloadS: 3,
+    alt: 'cam', mag: 6, reloadS: 3,
     projectile: { kind: 'dropped', speed: 2, gravity: 1, drag: 0.02, life: 60, model: 'bomb' },
     hit: { kind: 'explosion', radius: 32, impulse: 60000, fx: 'huge', dp: 400 },
     color: 0xffd08a, sound: 'launcher', blurb: 'A 500 kg bomb: wobbles off the pylon with your speed, the HUD line shows where it lands.',

@@ -48,6 +48,32 @@ export const JET_WEAPONS: WeaponDef[] = [
     hit: { kind: 'explosion', radius: 6, impulse: 6000, fx: 'medium', dp: 60 },
     aim: 'boresight', color: 0xffc27a, sound: 'rocket', blurb: 'Hold FIRE: a pod ripples 19 rockets in under two seconds.',
   },
+  {
+    id: 'clusterBomb', name: 'Cluster bomb', icon: '🎆', hosts: AIR, category: 'air',
+    fire: { mode: 'semi', rate: 1, spreadRad: 0 },
+    alt: 'cam', mag: 2, reloadS: 8,
+    projectile: { kind: 'dropped', speed: 2, gravity: 1, drag: 0.02, life: 60, model: 'bomb' },
+    hit: { kind: 'explosion', radius: 14, impulse: 24000, fx: 'big', dp: 260 },
+    color: 0xffd08a, sound: 'launcher', blurb: 'Bursts open 300 m over the ground: 24 bomblets bounce and pop in a rolling 90 m carpet.',
+  },
+  {
+    // the cluster's submunition: never in a loadout (hosts []), spawned by the opening canister (Bombs.ts)
+    id: 'bomblet', name: 'Bomblet', icon: '•', hosts: [], category: 'air',
+    fire: { mode: 'semi', rate: 1, spreadRad: 0 },
+    alt: 'none', mag: 1, reloadS: 0,
+    projectile: { kind: 'thrown', speed: 0, gravity: 1, drag: 0.06, life: 20, model: 'grenade', bounce: 0.3 },
+    hit: { kind: 'explosion', radius: 7, impulse: 7000, fx: 'medium', dp: 90, merge: 15 },
+    color: 0xffb070, sound: 'none',
+  },
+  {
+    id: 'guidedBomb', name: 'Guided bomb', icon: '🛰️', hosts: AIR, category: 'air',
+    fire: { mode: 'semi', rate: 1, spreadRad: 0 },
+    alt: 'lock', mag: 2, reloadS: 8,
+    projectile: { kind: 'dropped', speed: 2, gravity: 1, drag: 0.015, life: 90, model: 'bomb' },
+    hit: { kind: 'explosion', radius: 38, impulse: 70000, fx: 'huge', dp: 450 },
+    lock: { range: 9000, cone: 6 * DEG, time: 0.8, kinds: ['building', 'structure', 'car', 'truck', 'ship', 'prop', 'creature', 'animal', 'person', 'plane'] },
+    color: 0xffe0a0, sound: 'launcher', blurb: 'Hold ALT on something on the ground to lock it (or just drop it on the impact cross): it glides there, steering.',
+  },
 ];
 
 /** The gun of each jet (its loadout swaps to it). */

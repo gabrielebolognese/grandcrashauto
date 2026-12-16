@@ -240,7 +240,8 @@ const STORE_BAND: RGB = rgb(0xffd23a);
  * `bomb` / `clusterBomb` / `guidedBomb` fat bodies with tail fins (+ strakes). Unknown ids: a small pod.
  * P03 replaces / animates these; until then they make the jets read as armed (and the cook-off has something to cook).
  */
-export function buildStore(b: GeoBuilder, kind: string, c: THREE.Vector3, topY: number, detail: 0 | 1 | 2): void {
+export function buildStore(b: GeoBuilder, kind: string, c: THREE.Vector3, topY: number, detail: 0 | 1 | 2, variant = 0): void {
+  const prevVariant = b.variant;
   const seg = detail === 0 ? 12 : detail === 1 ? 7 : 5;
   const fins = detail < 2;
   const dims: Record<string, { r: number; L: number; col: RGB }> = {
@@ -258,6 +259,8 @@ export function buildStore(b: GeoBuilder, kind: string, c: THREE.Vector3, topY: 
     b.set({ color: STORE_DARK, mat: PAINT });
     b.box(c.x, (top + topY) / 2, c.z + L * 0.05, 0.035, (topY - top) / 2 + 0.02, L * 0.3);
   }
+  // P03: the store itself (not its pylon) is a geometry variant: hidden while fired / reloading
+  b.set({ variant });
   b.push(new THREE.Matrix4().makeTranslation(c.x, c.y, c.z));
   b.set({ color: d.col, mat: PAINT });
   const zt = -L / 2;
@@ -310,4 +313,5 @@ export function buildStore(b: GeoBuilder, kind: string, c: THREE.Vector3, topY: 
     }
   }
   b.pop();
+  b.set({ variant: prevVariant });
 }

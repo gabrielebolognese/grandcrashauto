@@ -1999,7 +1999,8 @@ export class PlaneSystem implements IPlaneSystem {
   private startCookOff(): void {
     const visual = this.visual;
     if (!visual || this.cookOffs.length) return;
-    const stores = (visual.hardpoints ?? []).filter((h) => !h.name.startsWith('gun')).length;
+    // P03: only the stores still hanging on the jet (fired ones are gone until they reload)
+    const stores = (visual.hardpoints ?? []).filter((h) => !h.name.startsWith('gun') && (visual.storeShown?.(h.name) ?? true)).length;
     if (!stores) return;
     const span = visual.dims.span;
     let t = 0.15 + Math.random() * 0.25;

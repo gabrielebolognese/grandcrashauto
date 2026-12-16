@@ -513,8 +513,11 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
     // external stores on pylons (internal-bay jets keep theirs inside): one per non-gun hardpoint
     const hpCfg = (CONFIG.planes as unknown as Record<string, { jet?: { hardpoints?: { name: string; part: string; local: number[]; store: string }[] } }>)[type]?.jet?.hardpoints ?? [];
     if (!X.bays) {
+      let slot = -1;
       for (const h of hpCfg) {
-        if (h.name.startsWith('gun') || !parts.has(h.part)) continue;
+        if (h.name.startsWith('gun')) continue;
+        slot++; // P03: the store's slot among the non-gun hardpoints (visual.setStore hides it while fired)
+        if (!parts.has(h.part)) continue;
         const c = v3(h.local[0], h.local[1], h.local[2]);
         const ax = Math.abs(c.x);
         let topY: number;
@@ -523,7 +526,7 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
           const pa = profileAt(P, c.z);
           topY = pa.mid - pa.bot * 0.85;
         }
-        for (let l = 0; l < 3; l++) buildStore(part(h.part, 'wing').lod[l], h.store, c, topY, l as 0 | 1 | 2);
+        for (let l = 0; l < 3; l++) buildStore(part(h.part, 'wing').lod[l], h.store, c, topY, l as 0 | 1 | 2, slot < 8 ? VAR.store(slot) : 0);
       }
     }
     // wingtip launch rails

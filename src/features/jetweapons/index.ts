@@ -115,6 +115,13 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+registerAgentCommand(
+  'bombcam',
+  (args) => (sys ? sys.bombCamCommand(args[0]) : 'error: jet weapons not ready'),
+  'bombcam [off] — BOMB CAM: ride your last bomb down to the ground (a cluster: the middle of its carpet), hold on the blast, back (in game: hold ALT with a bomb selected)',
+  { feature: NAME, aliases: ['bomb-cam'] },
+);
+
 registerAgentState(NAME, () => sys?.info() ?? null);
 
 registerCodex({
@@ -124,9 +131,9 @@ registerCodex({
   category: 'Weapons',
   feature: NAME,
   controls: {
-    pc: 'J / left mouse fire · I / right mouse alt (cannon: zoom · heat-seeker: hold until the growl turns into a steady tone = locked, then fire) · [ ] / wheel / hold Z pick a weapon · put the round pip on the target: the box turns green in range · H flares (hold 1 s = ANGEL WINGS)',
-    pad: 'FIRE · ALT (hold = lock) · WHEEL = weapons · D-pad → flares (hold = angel wings) · line the gun cross up with the pip',
-    phone: 'FIRE (hold = cannon stream) · ALT (hold = lock) · WEAPON (tap = next, hold = wheel) · FLARES (right column; hold = angel wings)',
+    pc: 'J / left mouse fire · I / right mouse alt (cannon: zoom · heat-seeker / guided bomb: hold until locked, then fire · bombs: hold = BOMB CAM) · [ ] / wheel / hold Z pick a weapon · put the round pip on the target (box turns green in range) · bombs land on the impact cross at the end of the fall line · H flares (hold 1 s = ANGEL WINGS)',
+    pad: 'FIRE · ALT (hold = lock / bomb cam) · WHEEL = weapons · D-pad → flares (hold = angel wings) · line the gun cross up with the pip',
+    phone: 'FIRE (hold = cannon stream) · ALT (hold = lock / BOMB CAM) · WEAPON (tap = next, hold = wheel) · FLARES (right column; hold = angel wings)',
   },
   actions: ['weapon.fire', 'weapon.alt', 'weapon.wheel', 'jet.flares', 'jet.flaresPad'],
   tryIt: 'jetweapons setup hammerhead; wait 0.6; weapon cannon',

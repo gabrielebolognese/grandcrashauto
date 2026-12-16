@@ -10,6 +10,8 @@ import type { WeaponDef, WeaponHost, WeaponTarget } from '../weapons/types';
 import type { Weapons } from '../weapons/Weapons';
 import { JCFG } from './config';
 import { CANNON_OF, JET_STORES, JET_WEAPONS } from './defs';
+import { BombCam } from './BombCam';
+import { Bombs } from './Bombs';
 import { Flares } from './Flares';
 import { Gunsight, type SightData } from './Gunsight';
 import { heatSource } from './heat';
@@ -28,6 +30,7 @@ const _up = new THREE.Vector3();
 const _bk = new THREE.Vector3();
 const _kick = new THREE.Vector3();
 const _wq = new THREE.Quaternion();
+const _q2 = new THREE.Vector3();
 
 /** A pending flare pair (bursts and angel wings release in sequence). */
 interface FlareQ {
@@ -86,9 +89,17 @@ export class JetWeapons implements FeatureSystem {
   private flareEv = { position: new THREE.Vector3(), count: 0, wings: false };
   /** The AI launcher of `jetweapons incoming` (a film helper: an AAM fired at you). */
   private aiHost: WeaponHost | null = null;
+  readonly bombs: Bombs;
+  readonly bombCam: BombCam;
+  private ccipLine: THREE.Vector3[] = Array.from({ length: 10 }, () => new THREE.Vector3());
+  private ccipPt = new THREE.Vector3();
 
   constructor(private ctx: GameContext) {
     this.attach();
+    this.bombs = new Bombs(ctx, () => this.w);
+    this.bombCam = new BombCam(ctx, () => this.w);
+    this.bombs.cam = this.bombCam;
+    this.sd.ccipLine = this.ccipLine;
     for (let i = 0; i < 24; i++) this.flareQ.push({ on: false, t: 0, u: 0, wing: false, first: false });
     const inp = ctx.input;
     const P = ctx.planes;
@@ -131,9 +142,12 @@ export class JetWeapons implements FeatureSystem {
       for (const q of this.flareQ) q.on = false;
       this.flareT = -99;
       this.aiHost = null;
+      this.bombs.clear();
+      this.bombCam.stop();
     };
     this.offs.push(
       ctx.events.on('planes.partDamage', (e) => this.onPartDamage(e)),
+      ctx.events.on('weaponFired', (e) => this.bombs.onFired(e)),
       ctx.events.on('planeSpawned', () => {
         this.loadType = null; // a fresh jet: its own cannon again
         this.target = null;
@@ -149,6 +163,9 @@ export class JetWeapons implements FeatureSystem {
         sd.tPos.sub(delta);
         this.lockLive.sub(delta);
         this.flares?.shift(delta.x, delta.z);
+        this.bombs.shift(delta.x, delta.z);
+        this.ccipPt.sub(delta);
+        for (const p of this.ccipLine) p.sub(delta);
         if (this.aiHost) this.aiHost.object.position.sub(delta);
       }),
     );
@@ -188,6 +205,8 @@ export class JetWeapons implements FeatureSystem {
     if (!w) return;
     this.clock += dt;
     this.updateFlares(dt);
+    this.bombs.update(dt);
+    this.updateBombCam();
     const host = w.host;
     if (!host || host.kind !== 'jet') {
       this.loadType = null;
@@ -230,6 +249,20 @@ export class JetWeapons implements FeatureSystem {
     const L = w.lock;
     sd.lockState = L.tone;
     sd.lockPos = L.target ? this.livePos(L.target, this.lockLive, null) : null;
+    // CCIP: a bomb selected → where it would land if released now (the release push of X01's drop included)
+    if (cur && cur.projectile.kind === 'dropped') {
+      host.velocity(_vm);
+      _rv.copy(_vm);
+      const sp = _rv.length();
+      if (sp > 0.5) _rv.multiplyScalar((sp + (cur.projectile.speed ?? 0)) / sp);
+      _rv.y -= 1.5;
+      _d.copy(_o).addScaledVector(_q2.set(0, -1, 0).applyQuaternion(_q), 1.2);
+      sd.ccipN = this.bombs.predict(_d, _rv, cur, this.ccipPt, this.ccipLine);
+      sd.ccip = sd.ccipN > 0 ? this.ccipPt : null;
+    } else {
+      sd.ccip = null;
+      sd.ccipN = 0;
+    }
     if (!T || !T.alive()) {
       this.target = null;
       sd.target = false;
@@ -491,6 +524,32 @@ export class JetWeapons implements FeatureSystem {
     const k = Math.max(1, Math.min(4, n | 0));
     for (let i = 0; i < k; i++) w.fireFrom(h, 'aam', { target: me });
     return `${k} heat-seeker${k > 1 ? 's' : ''} fired at you from ${Math.round(dist)} m behind — flares now (H / "flares")`;
+  }
+
+  // ───────────────────────────── bomb cam ─────────────────────────────
+  /** ALT held with a bomb selected = ride the last bomb; released = back (unless the command latched it). */
+  private updateBombCam(): void {
+    const w = this.w!;
+    const cam = this.bombCam;
+    const cur = w.current;
+    const altHeld = w.armed && cur?.alt === 'cam' && (w.input.held('weapon.alt') || w.uiAlt || w.agentAltT > 0);
+    if (altHeld && !cam.active) {
+      const b = this.bombs.last;
+      if (b.i >= 0 && w.isLive(b.i, b.seq)) cam.start(b.i, b.seq, false);
+    } else if (!altHeld && cam.active && !cam.latched) cam.stop();
+    if (cam.active) this.ctx.cameraRig.lateUpdate?.();
+  }
+
+  /** `bombcam` (latched: until the bomb hits) / `bombcam off`. */
+  bombCamCommand(word: string | undefined): string {
+    const w = this.w;
+    if (word === 'off' || word === 'stop') {
+      this.bombCam.stop();
+      return 'bomb cam off';
+    }
+    const b = this.bombs.last;
+    if (!w || b.i < 0 || !w.isLive(b.i, b.seq)) return 'error: no bomb in the air — "weapon bomb; trigger tap" first';
+    return this.bombCam.start(b.i, b.seq, true) ? 'BOMB CAM: riding your last bomb down (holds on the blast, then back)' : 'error: no camera override available';
   }
 
   /** The gun-kill beat: your cannon takes a wing / tail off → slow-mo, shake, a callout; engine fires get a callout. */

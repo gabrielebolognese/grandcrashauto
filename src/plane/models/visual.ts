@@ -427,6 +427,29 @@ export class PlaneVisualImpl implements PlaneVisual {
     this.applyLod(true);
   }
 
+  /** P03: the store slot (0..7, among the non-gun hardpoints) of a hardpoint, -1 if none. */
+  private storeSlot(hardpoint: string): number {
+    let slot = -1;
+    for (const h of this.hardpoints) {
+      if (h.name.startsWith('gun')) continue;
+      slot++;
+      if (h.name === hardpoint) return slot < 8 ? slot : -1;
+    }
+    return -1;
+  }
+
+  /** P03: show / hide the store on a hardpoint (a fired missile / bomb / empty pod is gone until it reloads). */
+  setStore(hardpoint: string, shown: boolean): void {
+    const s = this.storeSlot(hardpoint);
+    if (s < 0) return;
+    this.mats.uniforms.uStore.value[s >> 2].setComponent(s & 3, shown ? 0 : 1);
+  }
+
+  storeShown(hardpoint: string): boolean {
+    const s = this.storeSlot(hardpoint);
+    return s < 0 || this.mats.uniforms.uStore.value[s >> 2].getComponent(s & 3) < 0.5;
+  }
+
   repair(): void {
     for (const r of this.rt) {
       const o = r.info.object;
@@ -450,6 +473,7 @@ export class PlaneVisualImpl implements PlaneVisual {
     U.uCrushDir.value.w = -1;
     U.uFlags.value.y = 0;
     U.uCabin.value = 1;
+    for (const v of U.uStore.value) v.set(0, 0, 0, 0);
     this.damaged = [false, false, false, false];
     this.broken = false;
     for (const f of this.flames) {
