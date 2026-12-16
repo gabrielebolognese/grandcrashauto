@@ -14,4 +14,5 @@ export default defineBiome({
   weight: 1,
   relief: { min: 0, max: 200 },
   farColor: 0x3c1a5c,
+  sky: { preset: 'neon' }, // T3 hook (W07): B27.md's neon night sky, until T4 fills the def
 });

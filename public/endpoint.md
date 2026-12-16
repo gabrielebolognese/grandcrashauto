@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 283 · 2026-12-16
+Endpoint version: 284 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3644,9 +3644,10 @@ Filmable scenes:
 
 ### W07 · Biome skies & perpetual night
 
-What it is: **some lands bring their own sky, regardless of the clock.** The **Neon Realm** (B23, ring 4 due south)
-is eternal night: ink-violet sky, a hot-pink horizon band, a huge **striped synthwave sun** sitting on the southern
-horizon (it rises out of the haze as you cross in), a **ringed magenta planet** high in the north-north-east,
+What it is: **some lands bring their own sky, regardless of the clock.** The **Neon Realm** (B23, ring 4 due south,
+and the whole neon sector: the neon titan forest B26 on the way in, the neon metropolis B27 beside it) is eternal
+night: ink-violet sky, a hot-pink horizon band, a huge **striped synthwave sun** sitting on the southern horizon (it
+rises out of the haze as you cross in and throbs with the realm beat), a **ringed magenta planet** high in the NNE,
 square stars, a dim violet key light, district-coloured horizon / fog / clouds / rain, and every window, streetlight
 and neon edge below switches on. The world clock still says 12:00. The **Storm Realm** (B25) is a slate-black sky
 with rain, wind, dark anvil clouds on the horizon and lightning **3.5× as often** as a world storm. The **Volcanic
@@ -3992,6 +3993,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v284 · 2026-12-16:** The neon titan forest and the neon metropolis are eternal night too, the retro sun throbs with the realm beat, storm and ash skies fill up with clouds. Try it: biomesky demo neon (or Tab → Time & Weather → Sky → Fly into eternal night).
 
 - **v283 · 2026-12-16:** Smoke columns over burning chain sites now vanish with the rest of the world in flat empty worlds, like the far silhouettes do. Try it: chain burn all, then switch to a flat world from the god menu.
 

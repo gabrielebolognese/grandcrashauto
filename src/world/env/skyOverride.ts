@@ -289,6 +289,8 @@ export class SkyOverride {
   // weather / visibility / precip effects
   fogFarMul = 1;
   cloudsMul = 1;
+  /** Cumulus amount floor (a storm / ash cover floor fills the sky with clouds): Σ S·sstep(0.3, 0.6, floor.cover). */
+  cloudFloor = 0;
   lightningRate = 1;
   stormFloor = 0;
   precipSnowLike = 0;
@@ -550,6 +552,7 @@ export class SkyOverride {
     let storm = 0;
     let snowLike = 0;
     let rain = 0;
+    let cumulus = 0;
     _c2.setRGB(0, 0, 0);
     for (const e of this.entries) {
       const s = e.S;
@@ -559,6 +562,7 @@ export class SkyOverride {
       clouds += s * (p.cloudsMul ?? 1);
       rate += s * Math.max(1, p.lightningMul ?? 1);
       storm += s * (p.weatherFloor?.storm ?? 0);
+      cumulus += s * sstep(p.weatherFloor?.cover ?? 0, 0.3, 0.6);
       const pr = p.precip;
       if (pr && pr.amount > 0) {
         const a = s * pr.amount;
@@ -578,6 +582,7 @@ export class SkyOverride {
     this.cloudsMul = 1 - W + clouds;
     this.lightningRate = 1 - W + rate;
     this.stormFloor = Math.min(1, storm);
+    this.cloudFloor = Math.min(1, cumulus);
     this.precipSnowLike = snowLike;
     this.precipRain = rain;
     if (snowLike > 1e-4) this.precipColor.copy(_c2).multiplyScalar(1 / snowLike);
@@ -620,7 +625,7 @@ export class SkyOverride {
       dFog += s * (bound(raw.fog, f?.fog, c?.fog) - raw.fog);
       dWind += s * (bound(raw.windSpeed, f?.wind, c?.wind) - raw.windSpeed);
       // a realm that always rains is always soaked; a capped one dries with its rain
-      const wet = Math.max(Math.min(raw.wetness, sstep(p, 0, 0.35) + raw.wetness * (1 - sstep(rawP - p, 0, 0.3))), sstep(p, 0.05, 0.35));
+      const wet = p >= rawP ? Math.max(raw.wetness, sstep(p, 0.05, 0.35)) : raw.wetness * (rawP > 1e-4 ? p / rawP : 1);
       dWet += s * (wet - raw.wetness);
     }
     out.cloudCover = clamp01(raw.cloudCover + dCover);

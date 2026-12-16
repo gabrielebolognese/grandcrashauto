@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { NEON_UNIFORMS } from '../../terrain/neon/shader';
 
 /**
  * Shared GLSL + uniform objects for every environment material (sky, ocean, clouds, scenery).
@@ -61,6 +62,8 @@ export const SKY_UNIFORMS = {
   uOvTint2: { value: new THREE.Color(0, 0, 0) },
   /** Colour of the current sky flash (lightning blue-white; `env.addFlash` colours: blasts, bolides). */
   uFlashTint: { value: new THREE.Color(0.75, 0.8, 1.0) },
+  /** B23's realm beat (the SAME uniform object as NEON_UNIFORMS.uNeonBeat): the retro sun throbs with it. */
+  uOvBeat: NEON_UNIFORMS.uNeonBeat,
 };
 
 /** Uniforms every env material gets (globals + sky). Spread into a material's uniforms (keeps object identity). */
@@ -130,6 +133,7 @@ uniform vec3 uOvSunBottom;
 uniform vec3 uOvTint;
 uniform vec3 uOvTint2;
 uniform vec3 uFlashTint;
+uniform float uOvBeat;
 
 float envHash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -203,8 +207,9 @@ vec3 ovRetroSun(vec3 dir, vec3 col, float px) {
   vec3 sc = mix(uOvSunBottom, uOvSunTop, smoothstep(-0.95, 0.9, p.y));
   float halo = exp(-max(r - 1.0, 0.0) * 3.2) * (1.0 - smoothstep(1.05, 2.6, r)) * (1.0 - disc);
   float vis = uOvNeon * smoothstep(-0.035, 0.02, dir.y); // the haze eats its lower edge
-  col = mix(col, sc * 2.2, disc * vis);
-  return col + mix(uOvSunBottom, uOvSunTop, 0.35) * halo * 0.32 * vis;
+  float beat = min(uOvBeat, 2.5);
+  col = mix(col, sc * (2.2 + 0.45 * beat), disc * vis);
+  return col + mix(uOvSunBottom, uOvSunTop, 0.35) * halo * (0.32 + 0.16 * beat) * vis;
 }
 
 // A ringed magenta planet: banded body with a terminator, a tilted banded ring in front of / behind it.
@@ -283,7 +288,7 @@ vec3 skyExtras(vec3 dir, vec3 col, float px) {
   if (uOvPlanet > 0.001) col = ovPlanet(dir, col, px);
   if (uOvNeon > 0.001) {
     col = ovRetroSun(dir, col, px);
-    col += uOvTint * exp(-max(dir.y, 0.0) * 12.0) * uOvNeon * 0.35; // hot horizon band
+    col += uOvTint * exp(-max(dir.y, 0.0) * 12.0) * uOvNeon * (0.35 + 0.2 * min(uOvBeat, 2.5)); // hot horizon band, on the beat
   }
   if (uOvTint2.r + uOvTint2.g + uOvTint2.b > 0.001) col += uOvTint2 * exp(-max(dir.y, 0.0) * 9.0) * 0.45; // lava glow
   if (uOvAnvil > 0.001) col = ovAnvils(dir, col);

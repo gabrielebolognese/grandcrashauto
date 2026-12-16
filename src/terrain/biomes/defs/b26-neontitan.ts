@@ -17,4 +17,5 @@ export default defineBiome({
   farColor: 0x1f3350,
   // W04 rule moved here (W04-b): B26 replaces it (or `giants: []` for its own forest)
   giants: [GIANT_RULES.neonTitan],
+  sky: { preset: 'neon' }, // T3 hook (W07): B26.md's eternal night from the border, until T4 fills the def
 });

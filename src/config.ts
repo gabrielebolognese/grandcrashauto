@@ -206,7 +206,7 @@ export const CONFIG = {
     // features register theirs with registerSkyPreset. force: 'auto' (biome skies) | 'off' (world sky only) | a preset id.
     skyOverride: {
       force: 'auto' as string,
-      tau: 1.2, // s, crossfade of a force (≈ 3.5 s to 95 %)
+      tau: 1.0, // s, crossfade of a force (3 s to 95 %, night ≥ 0.98 within 4 s)
       biomeTau: 0.4, // s, on top of the camera's biome mix (teleports snap)
       altWidenFrom: 1000, // m above the ground: the sky starts to read the biomes around you, R = ringAltGain × agl
       ringAltGain: 1.5,

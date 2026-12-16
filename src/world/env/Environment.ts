@@ -485,7 +485,8 @@ export class Environment implements IEnvironment {
     if (this.clouds && this.clouds.mesh.visible) {
       this.clouds.update(cam, dt, this.wind, origin, ws.cloudCover);
       const frac = this.qLevel >= 2 ? 1 : 0.7;
-      this.clouds.setAmount(Math.max(0.05, this.weatherSim.clouds * frac * this.override.cloudsMul));
+      const cumulus = Math.max(this.weatherSim.clouds, this.override.cloudFloor); // W07: storm / ash skies fill up
+      this.clouds.setAmount(Math.max(0.05, cumulus * frac * this.override.cloudsMul));
       const inside = this.clouds.insideAmount(cam.position);
       this.whiteout += (inside - this.whiteout) * (1 - Math.exp(-realDt * 6));
     } else {
