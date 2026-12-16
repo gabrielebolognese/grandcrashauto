@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { Director, type DirectorApi, type DirectorFreq, type DirectorMode, type DirectorRequest } from '../../camera/director/Director';
+import { Director, type DirectorApi, type DirectorFollow, type DirectorFreq, type DirectorMode, type DirectorOffer, type DirectorRequest } from '../../camera/director/Director';
 import { groundAt, SHOT_KINDS, type ShotKind } from '../../camera/director/Shots';
 import { PAD } from '../../core/padMap';
 import type { FeatureSave } from '../../core/Save';
-import type { GameContext } from '../../game/contracts';
+import type { GameContext, HudButtonHandle } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { registry } from '../../game/registry';
 import { DirectorChip, type DirectorControls } from './Chip';
@@ -74,7 +74,65 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
       impact: () => snd.impact(),
     };
     this.chip = new DirectorChip(ctx, this, DIRECTOR.longPressMs);
+    // G03: a take on offer (WATCH IT your abandoned plane): bottom-centre context button; O / pad DIRECTOR run it
+    this.offerBtn = ctx.ui.addButton({
+      id: 'director.offer', slot: 'context', label: 'WATCH IT', icon: '👁', modes: 'all', priority: 30, action: ACTION,
+      visible: () => this.offerLive() !== null && !this.core.shot,
+    });
     ctx.director = this;
+  }
+
+  // ─────────────────────────────── G03 offers (WATCH IT) ───────────────────────────────
+  private offered: DirectorOffer | null = null;
+  private offerUntil = 0;
+  private offerLabel = '';
+  private offerBtn: HudButtonHandle | null = null;
+
+  /** The live offer (null when none / expired / a shot is running). */
+  private offerLive(): DirectorOffer | null {
+    const o = this.offered;
+    if (!o) return null;
+    if (performance.now() > this.offerUntil) {
+      this.offered = null;
+      return null;
+    }
+    return o;
+  }
+
+  offer(o: DirectorOffer | null, id?: string): void {
+    if (!o) {
+      if (!id || this.offered?.id === id) this.offered = null;
+      return;
+    }
+    const was = this.offerLive() !== null;
+    this.offered = o;
+    this.offerUntil = performance.now() + Math.max(0.5, o.seconds) * 1000;
+    if (this.offerLabel !== o.label + o.icon) {
+      this.offerLabel = o.label + o.icon;
+      this.offerBtn?.setLabel(o.label);
+      this.offerBtn?.setIcon(o.icon);
+    }
+    if (!was) this.offerBtn?.flash();
+  }
+
+  /** Run the live offer (O / pad DIRECTOR / the button). True when there was one. */
+  private runOffer(): boolean {
+    const o = this.offerLive();
+    if (!o || this.core.shot) return false;
+    this.offered = null;
+    let r: string;
+    try {
+      r = o.run();
+    } catch (err) {
+      r = `error: ${(err as Error)?.message ?? err}`;
+    }
+    if (r.startsWith('error')) this.ctx.events.emit('toast', { text: `🎬 ${r.slice(7)}`, ms: 1600 });
+    return true;
+  }
+
+  follow(f: DirectorFollow): string {
+    this.offered = null;
+    return this.core.follow(f);
   }
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
@@ -94,7 +152,7 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
   }
 
   update(_dt: number): void {
-    if (this.ctx.input.pressed(ACTION)) this.cycle();
+    if (this.ctx.input.pressed(ACTION) && !this.runOffer()) this.cycle();
     if (this.core.shot && this.ctx.walker.active) {
       if (this.footLook()) this.core.cancel('user');
     } else this.padLive = false;

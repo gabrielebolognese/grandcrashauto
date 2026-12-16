@@ -39,6 +39,37 @@ export interface DirectorRequest {
   score?: number;
 }
 
+/**
+ * G03 WATCH IT: a subject followed until it hits (your abandoned plane diving into the city). Flyby passes while it
+ * falls, a lens waiting at the predicted impact for the last seconds, the impact in slow motion, then the cut.
+ */
+export interface DirectorFollow {
+  subject: THREE.Object3D;
+  /** Subject length (m): jumbo 70. */
+  size: number;
+  /** Take name (slate, novelty), default 'follow'. */
+  kind?: string;
+  /** Writes the predicted impact (LOCAL) into `out`, returns GAME seconds to it (< 0 = unknown: climbing, level). */
+  predict(out: THREE.Vector3): number;
+  /** False once it hit (or is gone): the impact beat plays where it was. */
+  alive(): boolean;
+  /** Its velocity (LOCAL m/s, game time), or null. */
+  velocity?(out: THREE.Vector3): THREE.Vector3 | null;
+  /** Longest follow (real s), default 90. */
+  maxSeconds?: number;
+}
+
+/** A "watch it" offer (G03 ghost plane): a context button; O / pad DIRECTOR / a tap runs it while it is up. */
+export interface DirectorOffer {
+  id: string;
+  label: string;
+  icon: string;
+  /** Real seconds it stays up. */
+  seconds: number;
+  /** Runs it (report text; "error: …" shows as a toast). */
+  run(): string;
+}
+
 /** ctx.director (optional GameContext member) and ctx.features.director. */
 export interface DirectorApi {
   readonly on: boolean;
@@ -54,6 +85,11 @@ export interface DirectorApi {
    * for big blasts, an orbit otherwise), for `seconds` (real). Works with the director off (one take). Report text.
    */
   cut?(at: THREE.Vector3, o?: { radius?: number; seconds?: number; kind?: ShotKind }): string;
+  /** G03: follow a falling subject down to its impact (works with the director off: one take). Report text. */
+  follow?(f: DirectorFollow): string;
+  /** G03: offer a take for `seconds` (WATCH IT context button; O / pad DIRECTOR run it meanwhile); null = withdraw it
+   * (only if `id` matches the live one when given). */
+  offer?(o: DirectorOffer | null, id?: string): void;
 }
 
 declare module '../../game/contracts' {
@@ -222,6 +258,8 @@ export class Director implements DirectorApi {
   private followSubject = false;
   /** A take-over happened this frame (its subject is already sampled). */
   private fresh = false;
+  /** G03 follow(): the subject falling toward its impact (flyby passes → the waiting lens → the hit). */
+  private fol: DirectorFollow | null = null;
 
   // impact slow-mo ('director' time hold)
   private slowT = -1;
@@ -321,6 +359,7 @@ export class Director implements DirectorApi {
   cancel(reason: CancelReason = 'user'): void {
     if (this.phase === 'idle') return;
     this.phase = 'idle';
+    this.fol = null;
     const kind = this.cur?.kind ?? '';
     this.cur = null;
     this.lastEnd = this.clock;
@@ -858,6 +897,7 @@ export class Director implements DirectorApi {
     if (this.phase === 'idle') return;
     const kind = this.cur?.kind ?? '';
     this.phase = 'idle';
+    this.fol = null;
     this.cur = null;
     this.lastEnd = this.clock;
     this.ctx.cameraRig.setOverride?.(null, blendOut);
@@ -872,6 +912,20 @@ export class Director implements DirectorApi {
     const { ctx } = this;
     const sc = this.scene;
     const ts = Math.max(0.05, ctx.engine.timeScale);
+    const fol = this.fol;
+    if (fol) {
+      // G03 WATCH IT: it hit (or is gone) → the impact beat where it was; else keep the lens on the predicted spot
+      if (!fol.alive()) {
+        this.impactNow(this.readSubject(_p) ? _p : sc.hasSubject ? sc.subject : null, sc.radius, false);
+        return;
+      }
+      const eta = fol.predict(_p);
+      if (eta > 0 && Number.isFinite(_p.x + _p.y + _p.z)) {
+        sc.impact.copy(_p);
+        this.expectAt = this.clock + eta / ts;
+      } else this.expectAt = this.clock + 30; // climbing / level: keep following
+      return;
+    }
     if (this.subjMode === 'car' && this.seqKind === 'jump') {
       const st = ctx.vehicle.state;
       const a = st.airborne3;
@@ -902,7 +956,18 @@ export class Director implements DirectorApi {
     const sc = this.scene;
     const cfg = this.cfg;
     if (this.phase === 'pre') {
-      sc.eta = this.expectAt > 0 && !this.forced ? Math.max(0, this.expectAt - this.clock) : -1;
+      sc.eta = this.expectAt > 0 && (!this.forced || this.fol) ? Math.max(0, this.expectAt - this.clock) : -1;
+      if (this.fol) {
+        // G03 WATCH IT: flyby passes while it falls, then the lens waiting at the impact for the last seconds
+        const k = this.cur?.kind;
+        const near = sc.eta > 0 && sc.eta <= Math.max(cfg.antLead, 2);
+        if (k !== 'anticipation' && near && this.clock - this.shotStart >= 0.6) this.startShot('anticipation');
+        else if (this.cur?.done && k !== 'anticipation') this.startShot(near ? 'anticipation' : 'flyby');
+        if (this.clock - this.seqStart > (this.fol.maxSeconds ?? 90) || (k === 'anticipation' && this.clock > this.expectAt + 4)) this.finish(cfg.blendOut);
+        if ((this.phase as Phase) === 'idle' || !this.cur) return;
+        this.out.copy(this.cur.step(this.ctx, sc, rdt));
+        return;
+      }
       // a long jump: low track first, then cut to a lens waiting at the landing
       if (this.cur?.kind === 'track' && this.seqKind === 'jump' && !this.landingCut && sc.eta > 0 && sc.eta <= cfg.landLead && this.clock - this.shotStart >= cfg.shotMin) {
         this.landingCut = true;
@@ -1003,6 +1068,7 @@ export class Director implements DirectorApi {
     const { ctx } = this;
     if (this.subjMode === 'car' && ctx.vehicle.active) return out.copy(ctx.vehicle.state.velocity);
     if (this.subjMode === 'plane' && ctx.planes.active) return out.copy(ctx.planes.state.velocity);
+    if (this.subjMode === 'object' && this.fol?.velocity) return this.fol.velocity(out);
     return null;
   }
 
@@ -1198,6 +1264,47 @@ export class Director implements DirectorApi {
     this.takeOver(c);
     for (const r of this.ring) r.live = false;
     return `director: watching ${Math.round(at.distanceTo(this.focus))} m away for ${c.dur} s (anything big there gets the slow-mo + cut)`;
+  }
+
+  /**
+   * G03 WATCH IT: follow a falling subject down to its impact. Flyby passes while it falls (the lens ahead on its
+   * path, it roars past), a lens waiting at the predicted impact for the last ~3 s, the hit in slow motion, then
+   * orbit / wide. Works with the director off (a take you asked for). Any camera touch hands the camera back.
+   */
+  follow(f: DirectorFollow): string {
+    const why = this.blocked();
+    if (why) return `error: the director can't take the camera now (${why})`;
+    if (!f?.subject?.parent || !f.alive()) return 'error: nothing to follow (it already hit)';
+    if (this.phase !== 'idle') this.cancel('force');
+    const ts = Math.max(0.05, this.ctx.engine.timeScale);
+    const eta = f.predict(_p);
+    if (!(eta > 0) || !Number.isFinite(_p.x + _p.y + _p.z)) f.subject.getWorldPosition(_p);
+    const c = this.ring[this.ringI];
+    this.ringI = (this.ringI + 1) % RING;
+    c.live = true;
+    c.kind = f.kind || 'follow';
+    c.score = 99;
+    c.pos.copy(_p);
+    // bindSubject: subject size = radius × 0.6 (a jumbo: 70 m long, a 117 m crash)
+    c.radius = clamp(f.size / 0.6, 4, 133);
+    c.own = false;
+    c.subject = f.subject;
+    // unknown (climbing, level): far away → the flyby passes until it starts to fall
+    c.eta = eta > 0 ? Math.max(this.cfg.antMin, eta / ts) : 60;
+    c.prefer = 'flyby';
+    c.sideOn = false;
+    c.dur = -1;
+    c.impact = true;
+    c.force = true;
+    c.at = this.clock;
+    this.fol = f;
+    this.takeOver(c);
+    for (const r of this.ring) r.live = false;
+    if (this.phase === 'idle') {
+      this.fol = null;
+      return 'error: no shot to show';
+    }
+    return `director: following it down${eta > 0 ? ` (impact in ~${Math.round(eta)} s)` : ''} · C / any camera drag hands the camera back`;
   }
 
   private forward(out: THREE.Vector3): THREE.Vector3 {

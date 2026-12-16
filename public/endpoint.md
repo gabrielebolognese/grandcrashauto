@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 153 · 2026-12-16
+Endpoint version: 154 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1209,6 +1209,40 @@ Filmable scene (the menu itself, then the jump it promises):
 (the world crawls at 15 % behind the menu, so `wait 1.5` is about 10 s of real time with it open). Surprise reel:
 `surprise 7; wait 12; surprise 42; wait 12`.
 
+### G03 · Become anything (leave-behind)
+
+`become <id> [agl M] [speed V]` swaps you into anything registered (`car`, `foot`, `plane.jumbo`, `plane.viper`, `fleet.<car>`…) at the
+same place, speed and heading (`become` alone lists them; god menu Tab → Become). **New: the plane you leave keeps
+flying.** Become anything else while you fly (`foot` = you skydive, a car falls, a jet), or `board` another sky plane, and your old
+plane stays in the sky with nobody at the controls (a P04 sky plane named "… · nobody at the controls"): within a few
+seconds its nose drops, one wing goes down, it winds into a steepening spiral dive (≈ 12° → 50° over 16 s, speed
+building up to 1.7× cruise) and ploughs into whatever is below: a real breakup, fire, debris, the crash ring on the map.
+Engines that were burning keep burning. A plane → plane swap (`become plane.viper` in a jumbo) parks the old one off your
+left wing, a little back and down: it peels away and spirals off beside you. Only when it was moving > 20 m/s or > 50 m
+up; at most 3 at once (a 4th sends the oldest straight down); one still flying after 150 s falls.
+
+**WATCH IT:** right after you leave it (9 s), and again when its impact is < 14 s away, a 👁 WATCH IT button shows
+(bottom centre; keyboard O / pad DIRECTOR run it while it shows; phone: tap). The director follows the plane down:
+flyby passes (the lens ahead on its path, the plane roars past), a lens waiting where it will hit for the last ~3 s,
+the impact in slow motion, then a wide (big planes) or an orbit. Works with the director off. C / any camera drag hands
+the camera back.
+
+| Command | Effect |
+|---|---|
+| `ghost` | your planes in the sky: id, altitude, speed, dive angle, impact countdown |
+| `ghost watch [#id]` | WATCH IT: the director follows your newest (or that) plane down to the crash |
+| `ghost drop [#id]` | it falls now (hit: no more flying, gravity) |
+| `ghost on` / `ghost off` | leave-behind on (default) / off (a plane you leave goes back to its stand) |
+
+`gca.json().features.become` = `{ leaveBehind, made, ghosts: [{ id, type, alt, speedKmh, dive, impactIn, falling, down }] }`.
+Ids are sky-traffic ids: `shootdown`, `nuke`, `watch`, `traffic info <id>` work on them too.
+
+Filmable scene ("ghost projectile"): `become plane.jumbo agl 2500; wait 3; become foot; wait 1; ghost watch; wait 30`
+(you skydive while the empty jumbo noses over and spirals into the ground, filmed by the director). Over the city:
+`become plane.jumbo agl 1200; teleport at 0 2600 agl 1200 heading 0; wait 1; become plane.viper; ghost watch; wait 30`
+(2.6 km south of the city centre heading north: it comes down around the city; you stay in a jet beside it). Side by side:
+`become plane.airliner agl 1500; wait 3; become plane.viper; wait 8` (the airliner peels off your left wing).
+
 ### P01 · Fighter jets (Viper, Hammerhead, Wraith)
 
 Three original fighter jets, parked in three hardened shelters past the jumbo stand at the start airport (noses
@@ -2307,6 +2341,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v154 · 2026-12-16:** Become anything else while flying (Tab → Become, or board another plane from the map) and your old plane keeps flying with nobody at the controls, noses over and spirals into the ground. Tap 👁 WATCH IT (or press O) and the director follows it down to the crash; command: ghost watch.
 
 - **v153 · 2026-12-16:** Park on any runway (car, plane, on foot) and arrivals go around ~90 m over you in slow-mo, their wake rocking your car; cruise flights now join airport approach queues and the far sky (impostors, strobes) is finally visible from the ground. Try: traffic block (or Codex → Busy skies → TRY IT).
 
