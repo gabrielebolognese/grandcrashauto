@@ -69,7 +69,7 @@ export function spawnCards(env: BuildEnv): Card[] {
       accent: '#5cc8d6',
       goLabel: 'Again',
       command: () => 'spawn again',
-      run: () => sp.again(),
+      run: () => sp.again(undefined, true),
     };
     const n = sp.alive;
     const clear: Card = {

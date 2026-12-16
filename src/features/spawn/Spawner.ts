@@ -39,8 +39,9 @@ export interface SpawnApi {
   spawnItem(id: string, o?: Omit<SpawnArgs, 'query'>): string;
   /** Run a `spawn …` argument list (the command's words). */
   command(args: string[]): string;
-  /** U / pad View+X / the ↻ AGAIN chip: the last spawn again at the crosshair (or at a LOCAL point: G15 free cam). */
-  again(at?: THREE.Vector3): string;
+  /** U / pad View+X / the ↻ AGAIN chip: the last spawn again at the crosshair (or at a LOCAL point: G15 free cam).
+   *  silent = no toast of its own (the god menu toasts the report). */
+  again(at?: THREE.Vector3, silent?: boolean): string;
   /** Despawn: 'all', the n most recent, or every item of an id. Returns how many went. */
   despawn(which: 'all' | number | string): number;
   /** Spawned things alive now / the cap. */
@@ -53,6 +54,9 @@ export interface SpawnApi {
   log(): readonly SpawnLogEntry[];
   /** Built-in crates / cars / ramps (stats). */
   stats(): Record<string, number>;
+  /** Log something another feature created for the player (G03's leave-behind car twin): it counts toward the cap
+   *  (the oldest spawned thing makes room), `spawned` lists it and `despawn all` clears it. */
+  adopt(id: string, handle: SpawnHandle, o?: { name?: string; icon?: string; yaw?: number }): void;
 }
 
 interface PlanItem {
@@ -186,7 +190,7 @@ export class Spawner implements FeatureSystem, SpawnApi {
     return this.run(a);
   }
 
-  again(at?: THREE.Vector3): string {
+  again(at?: THREE.Vector3, silent = false): string {
     const last = this.lastReq ?? DEFAULT_LAST;
     const a: SpawnArgs = { ...last, how: 'crosshair', at: undefined, ahead: undefined, yaw: undefined, quiet: false };
     if (at) {
@@ -196,7 +200,7 @@ export class Spawner implements FeatureSystem, SpawnApi {
     }
     const r = this.run(a);
     const first = r.split('\n')[0];
-    this.toast(first.startsWith('error:') ? `⚠ ${first.slice(6).trim()}` : `↻ ${first.replace(/^spawn(ed|ing) /, '')}`, 1500);
+    if (!silent) this.toast(first.startsWith('error:') ? `⚠ ${first.slice(6).trim()}` : `↻ ${first.replace(/^spawn(ed|ing) /, '')}`, 1500);
     return r;
   }
 
@@ -256,24 +260,7 @@ export class Spawner implements FeatureSystem, SpawnApi {
       n = cap;
       trimmed = true;
     }
-    this.prune();
-    let alive = this.alive;
-    let evicted = 0;
-    for (let i = 0; i < this.entries.length && alive + n > cap; i++) {
-      const e = this.entries[i];
-      if (!isAlive(e.handle)) continue;
-      try {
-        e.handle.despawn();
-      } catch {
-        /* owner gone */
-      }
-      alive--;
-      evicted++;
-    }
-    if (evicted) {
-      this.evictions += evicted;
-      this.prune();
-    }
+    const evicted = this.makeRoom(n, cap);
     const cost = def.cost ? def.cost.bodies ?? 0 : 1;
     if (cost > 0) {
       const free = maxActiveBodies(ctx) - SPAWN.bodyMargin - activeBodies(ctx);
@@ -308,6 +295,37 @@ export class Spawner implements FeatureSystem, SpawnApi {
     this.finish(job);
     if (!job.made) return `error: ${def.name} could not spawn here${job.failed ? ` (${job.failed} refused)` : ''}`;
     return `spawned ${job.made}× ${def.name} ${job.report}${job.failed ? ` (${job.failed} refused: budget / room)` : ''}${trimmed ? ` · trimmed from ${asked} to stay smooth` : ''}${evicted ? ` · ${evicted} oldest removed (cap ${cap})` : ''}`;
+  }
+
+  /** Despawn the oldest alive entries until `n` more fit under the cap; returns how many went. */
+  private makeRoom(n: number, cap: number): number {
+    this.prune();
+    let alive = this.alive;
+    let evicted = 0;
+    for (let i = 0; i < this.entries.length && alive + n > cap; i++) {
+      const e = this.entries[i];
+      if (!isAlive(e.handle)) continue;
+      try {
+        e.handle.despawn();
+      } catch {
+        /* owner gone */
+      }
+      alive--;
+      evicted++;
+    }
+    if (evicted) {
+      this.evictions += evicted;
+      this.prune();
+    }
+    return evicted;
+  }
+
+  adopt(id: string, handle: SpawnHandle, o: { name?: string; icon?: string; yaw?: number } = {}): void {
+    this.makeRoom(1, this.cap);
+    const def = registry.spawnable(id);
+    this.ver++;
+    this.entries.push({ seq: ++this.seq, id, name: o.name ?? def?.name ?? id, icon: o.icon ?? def?.icon ?? '📦', handle, t: performance.now() / 1000, yaw: o.yaw ?? 0, batch: 0 });
+    if (this.entries.length > SPAWN.logMax) this.prune(true);
   }
 
   /** `map` placement: the map opens in pick mode; the spawn happens at the picked point. */
@@ -680,7 +698,7 @@ export class Spawner implements FeatureSystem, SpawnApi {
   // ─────────────────────────────── per frame ───────────────────────────────
   postStep(dt: number): void {
     this.crates.postStep(dt);
-    this.dumbCars.postStep();
+    this.dumbCars.postStep(dt);
   }
 
   update(dt: number, alpha: number): void {

@@ -201,6 +201,8 @@ export function leaveCarTwin(ctx: GameContext, nextHalf: number): CarTwin | null
   const color = v.defId ? undefined : v.build?.paint?.color;
   const h = fl.spawn(defId!, { position: { x: _pos.x, y: _pos.y, z: _pos.z }, yaw }, { velocity: _vel, scale, color, ai: 'none' });
   if (!h) return null;
+  // G04: the twin counts toward the spawn cap; `despawn all` / Clear spawned removes it too
+  ctx.features.spawn?.adopt(`fleet.${def.id}`, h, { name: `${def.name} (left behind)`, yaw });
   const tb = h.body;
   if (tb) {
     try {

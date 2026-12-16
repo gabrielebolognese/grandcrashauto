@@ -27,6 +27,9 @@ interface DumbCar {
   hpMax: number;
   glass: 0 | 1 | 2;
   center: THREE.Vector3;
+  /** Cruise speed (m/s) for moving / ONCOMING cars; 0 = coasting (a hard hit, a flip or 0.5 hp stops it). */
+  drive: number;
+  mass: number;
 }
 
 const PAINTS = ['#e8574a', '#f2b134', '#4fb6c9', '#3e4a5c', '#9ee0c8', '#b8a6e8', '#ffb38a', '#f4f1ea', '#2a2d36', '#5cc8d6', '#ff7a6b', '#7dbb6e'];
@@ -39,6 +42,8 @@ const _d = new THREE.Vector3();
 const _inv = new THREE.Matrix4();
 const _down = new THREE.Vector3(0, -1, 0);
 const _ray = new THREE.Vector3();
+const _fq = new THREE.Quaternion();
+const _fw = new THREE.Vector3();
 
 export class DumbCars {
   private cars: DumbCar[] = [];
@@ -113,7 +118,8 @@ export class DumbCars {
     ctx.engine.scene.add(vis.root);
     const interp = new BodyInterpolator();
     interp.reset(body);
-    const car: DumbCar = { vis, body, interp, dmg: null, fire: null, alive: true, wrecked: false, waiting: false, hpMax: 240, glass: 0, center: new THREE.Vector3() };
+    const sp = v && !sky ? Math.hypot(v.x, v.z) : 0;
+    const car: DumbCar = { vis, body, interp, dmg: null, fire: null, alive: true, wrecked: false, waiting: false, hpMax: 240, glass: 0, center: new THREE.Vector3(), drive: sp > 2 ? sp : 0, mass };
     const dmg = ctx.damage;
     if (dmg) {
       try {
@@ -164,6 +170,7 @@ export class DumbCars {
       /* visual without dents */
     }
     const k = h.hp / car.hpMax;
+    if (k < 0.5 || amount > 60) car.drive = 0; // hit hard: the "driver" lets go
     const glass: 0 | 1 | 2 = k < 0.35 ? 2 : k < 0.75 ? 1 : 0;
     if (glass > car.glass) {
       car.glass = glass;
@@ -176,6 +183,7 @@ export class DumbCars {
   private wreck(car: DumbCar): void {
     if (!car.alive || car.wrecked) return;
     car.wrecked = true;
+    car.drive = 0;
     const { ctx } = this;
     car.vis.setCharred(1);
     car.vis.setGlassDamage(2);
@@ -229,14 +237,39 @@ export class DumbCars {
     }
   }
 
-  postStep(): void {
+  postStep(dt: number): void {
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
       if (c.waiting) continue;
       const b = c.body;
       if (b.isSleeping()) continue;
       c.interp.capture(b);
+      if (c.drive > 0) this.cruise(c, dt);
     }
+  }
+
+  /** Moving / ONCOMING dumb cars hold their speed along their nose while upright (applied for the next step). */
+  private cruise(c: DumbCar, dt: number): void {
+    const b = c.body;
+    const r = b.rotation();
+    _fq.set(r.x, r.y, r.z, r.w);
+    _fw.set(0, 1, 0).applyQuaternion(_fq);
+    if (_fw.y < 0.6) {
+      c.drive = 0; // on its side / roof: it is a wreck-in-waiting now
+      return;
+    }
+    _fw.set(0, 0, 1).applyQuaternion(_fq);
+    _fw.y = 0;
+    const len = _fw.length();
+    if (len < 1e-3) return;
+    _fw.multiplyScalar(1 / len);
+    const lv = b.linvel();
+    if (Math.abs(lv.y) > 3) return; // in the air (off a ramp, falling): no push until it lands
+    const vF = lv.x * _fw.x + lv.z * _fw.z;
+    const maxF = c.mass * 9.81 * SPAWN.dumbCarDrive;
+    const f = Math.max(-maxF, Math.min(maxF, (c.drive - vF) * c.mass * 1.5));
+    if (Math.abs(f) < 1) return;
+    b.applyImpulse({ x: _fw.x * f * dt, y: 0, z: _fw.z * f * dt }, true);
   }
 
   update(dt: number, alpha: number): void {

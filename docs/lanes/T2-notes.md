@@ -238,6 +238,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `extraVersion(tab)` (bookmarks.version); Teleport tab group "Bookmarks" (rank 3: 📌 Save this moment, ⏸ Save on the
   edge, then the list: Open moment / Copy link (phones: Share first) / Delete).
 
+- **G04 spawn anything** (feature `src/features/spawn/`, name 'spawn', ids ['G04'], slot postCamera, `ctx.features.spawn:
+  SpawnApi` {spawnItem, command, again(at?, silent?), despawn, adopt, alive, cap, last, version, log, stats}; config
+  `CONFIG.features.spawn`; save `spawn` {last}). `Spawner.ts`: `run(SpawnArgs)` = resolve → map pick (`features.map.
+  pickPoint`, god menu closed first) → cap (`budget.spawnedCap`, oldest evicted by `makeRoom`) → body trim
+  (`activeBodies` vs `maxActiveBodies − bodyMargin`, toast "Trimmed to N…") → `plan()` (target: front 25–60 m by
+  footprint / crosshair = physics ray then terrain march / `at` ABSOLUTE; frame yaw; `layout.ts` offsets; ring + front
+  without distance = around YOU; ONCOMING = 150 m out (air 900), line → wall, ring closes in; per-item `surfaceAt`
+  = ground or a deck/roof just under the reference height; sky = 80–160 m + random spin + drop speed; plan items
+  stored ABSOLUTE) → spawn ≤ 4 ms sync, rest via `ctx.tasks` (1.5 ms slices) → log (ring 200, pruned at 2 Hz) → pop /
+  whistle (`sound.ts`), dust puffs, `Markers.ts` INCOMING rings under sky items. Moving fleet handles get
+  `setAi('cruise', speed)` (duck-typed). `resolve.ts`: `parseSpawnArgs` (words; non-option words = the query, so names
+  with spaces work) + `resolveSpawnable` (exact → KIND words car/truck/tanker/plane/crate/… → scored id segments:
+  `truck.tanker` → trucks.ai.tanker). Built-ins `builtins/`: `Crates.ts` (2 InstancedMeshes wood/TNT, `noOriginShift`
+  + own shift, Rapier boxes with CCD when falling/fast, contact-force events → break chance between crateBreakMin/Max,
+  D01 prop/wood (TNT `explodes` → D01 chains), waits disabled until a collider exists below), `crateTexture.ts`
+  (canvas), `DumbCars.ts` (car factory low LOD + chassis box + low-friction wheel block, BodyInterpolator, D01 dents /
+  glass / wreck + fire, cruise for moving ones), `Ramps.ts` (2 convex hulls, G.WORLD 'road', striped vertex colours,
+  D01 structure). Crowds = `npcs.addAmbientSpot` (index.ts). Commands `spawn` (override, registered in create),
+  `spawnables`, `spawned`, `despawn`; bookmark part 'spawn' (≤ 32 `spawn <id> at X Z yaw D quiet`); G03 twins are
+  `adopt`ed (count toward the cap). God tab (`god/tabs/spawn.ts`): chips spCount / spForm / spWhere / spMove (model.ts,
+  TOOLBAR_TABS: phones = one swipe row, the bottom bar skips them), Spawned group (↻ Again, Clear), live banner +
+  tab badge, pad LT/RT = count; GodMenu card cache keys on `spawn.version`.
+
 ## Gotchas
 - Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
@@ -299,6 +322,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - G03: `ctx.control.become()` called directly (G02 teleports, map cuts, surprise) skips the G03 rules / fx / recents on
   purpose (they place you themselves); user-facing Become goes through `features.become.become()` / the command.
 
+- G04: spec said sky = 300–600 m: other lanes' bodies tunnel through heightfields at 80–110 m/s and the chase cam sees
+  nothing for 8 s, so the default rain is 80–160 m (`sky 300` = the long drop). Line = along the heading, but a WALL
+  across it when ONCOMING ("a wall of 10 cars"). Ring in front without a distance = around YOU (the tanker ring
+  moment). Own feature folder `spawn` instead of the spec's `god/spawn.ts` (own update slot / perf owner / config).
+
 ## Follow-ups
 - G03 left: "wreck stays" when you Become a car out of an EXPLODED car (today the wreck is reset into the new car):
   needs a silent dead + charred fleet spawn from T6 (`fleet.spawn(…, { wreck: true })`, asked) → then `leaveCarTwin`
@@ -313,15 +341,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   override: true, title, icon, feature: 'skyrain', weight 1.3, minLevel 3, place: 'land', run → start the timed rain at
   `where.position` }` to replace F06's fleet-based fallback (src/features/chaos/catalog.ts 'rain'). The override keeps
   the same "Trigger now" card (`chaos.event.rain`).
-- G04/G11 plug into G01: replace `tabs/spawn.ts` / `codex.ts` (card builders, same Card model; G03 kept tabs/become.ts), add
-  OPTIONS chips in `model.ts` (+ `TOOLBAR_TABS` for a chip bar on top), add the ids to `index.ts`'s registerFeature
-  (or own feature folders like G02's `teleport`). G04's ↻ AGAIN chip is a separate HUD piece (G03's quick list is
-  done: src/features/become/QuickList.ts, pad AGAIN = View + X is free for G04). The god menu has no Screen/MenuNav integration (by design).
+- G11 plugs into G01: replace `tabs/codex.ts` (card builder, same Card model), OPTIONS chips in `model.ts` (+
+  `TOOLBAR_TABS`), own feature folder like G02's `teleport` / G04's `spawn`. The god menu has no Screen/MenuNav
+  integration (by design).
+- G04 left: Z05 (`ctx.physicsBudget`) / Z07 (`quality.current.spawnedCap`) adapters in `spawn/budget.ts` (TODO): when
+  they land, check `track()` owner 'god' shows in `stats.byOwner.god` and evicted wrecks go to Z05's freeze instead of
+  despawn. G06 / G08 want `SpawnAt.rotation/scale/frozen` + `SpawnHandle.object/setFrozen` (T1 registry, additive).
 - G02 left: when T6 lands `vehicle.invincible`, delete the local shield (`shieldT` / `stepShield`, TODO(G02-b)). When
   Z09 lands, check its boom skips `alt === 'meteor'` and that `control.place` does not prepare a second time. Pad
   D-pad ←/→ for the arrival (spec) is LT/RT instead (D-pad moves the grid focus).
-- G14 rest: spawned objects (G04's spawn log: G04 should `registerBookmarkPart('spawn', …)` emitting `spawn <id> at X
-  Z yaw D` lines, max 32, the loader runs them after the teleport), bookmark pins on the map (PlaceDef.category has no
+- G14 rest: bookmark pins on the map (PlaceDef.category has no
   'bookmark': needs T1 to add it, or 'custom'), thumbnails. `wait` in the agent is game time: during an edge freeze
   use `bookmark load … hold S` or `bookmark unleash` (documented).
 - U02 follow-ups: SH01 registers its ships with `registerMapMarkers` (asked T7); owners should move their adapters out

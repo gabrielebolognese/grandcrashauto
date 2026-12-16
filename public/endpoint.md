@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 234 · 2026-12-16
+Endpoint version: 235 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3370,6 +3370,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v235 · 2026-12-16:** Driverless cars spawned with ▶ At me (Tab → Spawn → Motion) now hold 100 km/h until they hit something; cars left behind by Become count toward the spawn cap and Clear spawned removes them. Try: spawn god.dumb-car.muscle x10 line moving toward.
 
 - **v234 · 2026-12-16:** D03 docs: the collapse API (column, chain, register) is documented for other features (titan trees, bridges, wonders).
 

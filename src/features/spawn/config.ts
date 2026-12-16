@@ -58,8 +58,10 @@ export const SPAWN = defineFeatureConfig('spawn', {
   /** TNT crate blast (radius m, impulse). */
   tntRadius: 14,
   tntImpulse: 34,
-  /** Dumb cars: low-friction box (rolls like a car with its wheels locked straight). */
-  dumbCarFriction: 0.25,
+  /** Dumb cars: low-friction box (rolls like a car with its wheels locked straight); moving ones hold their speed
+   *  (cruise) until a hard hit, a flip or 0.5 hp, with at most dumbCarDrive × g of push. */
+  dumbCarFriction: 0.15,
+  dumbCarDrive: 0.45,
   /** Kicker ramp (m): length, width, height. The mega ramp is ×megaScale. */
   rampLength: 14,
   rampWidth: 7,

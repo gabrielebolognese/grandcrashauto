@@ -205,6 +205,14 @@ export class Crates {
     pool.list.push(c);
     pool.mesh.count = pool.list.length;
     pool.mesh.visible = true;
+    // the matrix now (a spawn after our update this frame must not render the slot's stale matrix)
+    pool.mesh.setMatrixAt(c.slot, _m.compose(c.cp, c.cq, _s.setScalar(size)));
+    if (c.slot < pool.lo) pool.lo = c.slot;
+    if (c.slot > pool.hi) pool.hi = c.slot;
+    const im = pool.mesh.instanceMatrix;
+    im.clearUpdateRanges();
+    im.addUpdateRange(pool.lo * 16, (pool.hi - pool.lo + 1) * 16);
+    im.needsUpdate = true;
     this.writeColor(pool, c);
     this.byCol.set(col.handle, c);
     group.crates.push(c);
