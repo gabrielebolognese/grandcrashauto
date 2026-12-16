@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 644 · 2026-12-17
+Endpoint version: 645 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8588,6 +8588,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v645 · 2026-12-17:** Landmark labels on the horizon now stack instead of piling on top of each other: the nearer one keeps its spot, the others lift above it with a stem down to their landmark. Look toward the mountains while driving to see it.
 
 - **v644 · 2026-12-17:** Pastel Sugarlands comes alive: every lake there fizzes cola, lime or berry and ERUPTS when a car, bomb or plane falls in (5–12 foam columns up to 200 m, throwing cars into the sky); lollipop discs pop off and roll away like wheels; blasts make the candy jiggle. Try: soda go car; gas; wait 4; geyser (or God → Chaos → Pastel Sugarlands).
 

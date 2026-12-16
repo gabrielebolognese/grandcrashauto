@@ -18,6 +18,16 @@ interface Slot {
   x: number;
   y: number;
   text: string;
+  /** Anchor this frame (screen px, the landmark point) and the measured box (px; 0 = measure). */
+  ax: number;
+  ay: number;
+  w: number;
+  h: number;
+  /** Declutter lift (px above the anchor): target this frame and the smoothed value drawn. */
+  liftT: number;
+  lift: number;
+  /** Last --lead written (rounded px). */
+  leadPx: number;
 }
 
 /**
@@ -39,6 +49,9 @@ export class Labels {
   private readonly cand: (WonderEntry | null)[] = new Array(MAXC).fill(null);
   private readonly candA = new Float32Array(MAXC);
   private readonly active: (WonderEntry | null)[] = new Array(POOL).fill(null);
+  /** Declutter order (visible slots, nearest first; preallocated). */
+  private readonly order: (Slot | null)[] = new Array(POOL).fill(null);
+  private padOn = false;
   /** Session override: true = show even in rec mode (`labels on`), false = hidden (`labels off`), null = config. */
   forced: boolean | null = null;
   /** Names on screen (agent state; rebuilt per tick). */
@@ -79,6 +92,13 @@ export class Labels {
         x: -1e4,
         y: -1e4,
         text: '',
+        ax: 0,
+        ay: 0,
+        w: 0,
+        h: 0,
+        liftT: 0,
+        lift: 0,
+        leadPx: 0,
       };
       el.addEventListener('pointerdown', (ev) => ev.stopPropagation());
       el.addEventListener('click', (ev) => {
@@ -107,13 +127,18 @@ export class Labels {
     const dt = Math.min(0.1, Math.max(0, realDt));
     this.now += dt;
     const ok = this.allowed();
-    this.root.classList.toggle('pad', this.ctx.input.lastDevice === 'gamepad');
+    const pad = this.ctx.input.lastDevice === 'gamepad';
+    if (pad !== this.padOn) {
+      this.padOn = pad;
+      this.root.classList.toggle('pad', pad);
+      for (const s of this.slots) s.w = 0; // the MAP chip changes the width: measure again
+    }
     this.tickT -= dt;
     if (this.tickT <= 0) {
       this.tickT = Math.max(0.05, WUI.tickS);
       this.scan(ok);
     }
-    this.place(ok);
+    this.place(ok, dt);
   }
 
   /** The 0.25 s scan: seen accounting (always while driving) + label picks (when allowed). */
@@ -248,6 +273,7 @@ export class Labels {
       if (!s) break;
       s.e = e;
       s.x = s.y = -1e4;
+      s.lift = s.liftT = 0;
     }
     this.shownNames.length = 0;
     for (const s of this.slots) {
@@ -259,6 +285,7 @@ export class Labels {
         s.ic.textContent = s.e.icon;
         s.nm.textContent = s.e.name + seen;
         s.km.textContent = kmText(s.e.d);
+        s.w = 0; // new text: measure in place()
       }
       this.shownNames.push(s.e.name);
     }
@@ -273,12 +300,18 @@ export class Labels {
     }
   }
 
-  /** Per frame: project the visible labels (≤ 3 transform writes). */
-  private place(ok: boolean): void {
+  /**
+   * Per frame: project the visible labels, then the screen-space declutter: nearest first keeps its spot, each next
+   * label that would overlap one already placed is lifted above it (the stem stretches down to its landmark), the
+   * lift eased so labels glide instead of jumping. ≤ 3 labels: O(n²) on a preallocated order, ≤ 3 transform writes.
+   */
+  private place(ok: boolean, dt: number): void {
     const cam = this.ctx.engine.camera;
     const o = this.ctx.origin.offset;
     cam.getWorldDirection(this.fwd);
     const W = window.innerWidth, H = window.innerHeight;
+    const order = this.order;
+    let n = 0;
     for (const s of this.slots) {
       const e = s.e;
       if (!e) continue;
@@ -297,8 +330,59 @@ export class Labels {
         s.el.classList.toggle('on', vis);
       }
       if (!vis) continue;
-      const x = Math.round(((this.v.x + 1) / 2) * W);
-      const y = Math.round(((1 - this.v.y) / 2) * H);
+      s.ax = ((this.v.x + 1) / 2) * W;
+      s.ay = ((1 - this.v.y) / 2) * H;
+      if (s.w <= 0) {
+        // one layout read per new text (≤ 3 per 0.25 s scan); the button is always laid out (opacity fade only)
+        s.w = s.el.offsetWidth || 120;
+        s.h = s.el.offsetHeight || 44;
+      }
+      // insertion by distance (nearest first = keeps its place)
+      let k = n++;
+      while (k > 0 && order[k - 1]!.e!.d > e.d) {
+        order[k] = order[k - 1];
+        k--;
+      }
+      order[k] = s;
+    }
+    // declutter: visual box = the text row (the button's side padding and the 10 px stem padding are slack)
+    const GAP = 4;
+    for (let i = 0; i < n; i++) {
+      const s = order[i]!;
+      const hw = Math.max(20, s.w / 2 - 10);
+      const hh = Math.max(18, s.h - 18);
+      let lift = 0;
+      for (let pass = 0; pass < POOL; pass++) {
+        let moved = false;
+        const bot = s.ay - 10 - lift; // bottom of the text row
+        for (let j = 0; j < i; j++) {
+          const p = order[j]!;
+          const phw = Math.max(20, p.w / 2 - 10);
+          const phh = Math.max(18, p.h - 18);
+          if (Math.abs(s.ax - p.ax) >= hw + phw + GAP) continue;
+          const pbot = p.ay - 10 - p.liftT;
+          const ptop = pbot - phh;
+          if (bot <= ptop - GAP || bot - hh >= pbot + GAP) continue;
+          lift = s.ay - 10 - (ptop - GAP); // sit right on top of it
+          moved = true;
+        }
+        if (!moved) break;
+      }
+      s.liftT = Math.max(0, lift);
+    }
+    const kEase = Math.min(1, dt * 10);
+    for (let i = 0; i < n; i++) {
+      const s = order[i]!;
+      order[i] = null;
+      // first frame of a label: snap; else ease toward the target lift
+      s.lift = s.x < -1e3 ? s.liftT : s.lift + (s.liftT - s.lift) * kEase;
+      const x = Math.round(s.ax);
+      const y = Math.round(s.ay - s.lift);
+      const lead = Math.round(s.lift);
+      if (lead !== s.leadPx) {
+        s.leadPx = lead;
+        s.el.style.setProperty('--lead', `${lead}px`);
+      }
       if (Math.abs(x - s.x) < 1 && Math.abs(y - s.y) < 1) continue;
       s.x = x;
       s.y = y;

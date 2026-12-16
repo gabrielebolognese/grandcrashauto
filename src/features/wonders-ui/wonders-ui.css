@@ -33,10 +33,11 @@
   content: '';
   position: absolute;
   left: 50%;
-  bottom: 0;
+  /* --lead: how far the declutter pass lifted the label above its landmark (the stem reaches down to it) */
+  bottom: calc(-1 * var(--lead, 0px));
   width: 1px;
-  height: 10px;
-  background: linear-gradient(rgba(255, 248, 236, 0.9), rgba(255, 248, 236, 0));
+  height: calc(10px + var(--lead, 0px));
+  background: linear-gradient(rgba(255, 248, 236, 0.9), rgba(255, 248, 236, 0.15) 70%, rgba(255, 248, 236, 0));
 }
 .wui-lb.on {
   opacity: 1;

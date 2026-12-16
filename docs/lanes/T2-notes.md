@@ -991,3 +991,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `crowd film|cheer|panic [X Z|here|ahead N]` (film defaults to the player). T2 hook in T8's `crowds2/index.ts`:
   `people wave` also waves painted crowds, `people count` appends painted standing / down. Marching / looping people
   skip film / cheer / wave (they only break off for panic).
+
+- ASK-T1-mxqrix0f (2026-12-17): G12 horizon labels declutter: `Labels.place()` sorts visible labels nearest first, each
+  next one overlapping an already-placed text row is lifted above it (eased, `s.lift`); the stem `::after` stretches by
+  CSS var `--lead` down to the landmark. Width measured once per text change (`s.w = 0` → offsetWidth), again on the
+  pad MAP-chip toggle. T1 FYI (HEALTH-609): Director.ts carReset also calls `view.cinematic(false, true)` and
+  director/Overlay `cinematic(false, instant)` cuts a running fade-out: T1 hooks, keep them.
