@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 18 · 2026-12-16
+Endpoint version: 19 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -324,13 +324,27 @@ want to cut it short.
 | `panel off` · `panel on` | hide or show the text panel |
 | `menu` | main menu |
 
+**Registry commands** (part 4: work for everything any feature registers, from the moment it lands)
+
+| Command | Effect |
+|---|---|
+| `registry` | lists everything registered (features, Become / Spawn / Teleport entries, Codex pages, commands, keys, HUD buttons), each with the feature that owns it |
+| `become <id>` | become anything registered, at the same place, speed and height: `become car`, `become plane.jumbo` (planes appear at least 120 m up at cruise speed), later `become hero` … Options `agl 300`, `speed 90`. `become` alone lists the ids |
+| `spawn <id> [xN] [ahead M \| sky \| at X Z]` | spawns anything registered in front of you (`ahead 40` = 40 m ahead), raining from the sky around you (`sky`) or at absolute X Z. `x40` = forty of them, spread so they never overlap. `spawn` alone lists the ids |
+| `teleport <place>` | any registered place (part 4) or map place (the old syntax still works). Registered places work from any vehicle |
+| `places` | every place you can teleport to |
+| `try <codexId>` | runs the TRY IT demo of a feature's Codex page (`try H02`) |
+| `keys` · `keys hero` | every key, pad button and phone slot of the current (or a named) mode |
+
+New features add their own commands; `gca.help()` lists them grouped by feature and section 13 documents each one.
+
 **JavaScript API (`window.gca`)**
 
 | Call | What it does |
 |---|---|
 | `gca.do(cmds)` | runs commands (alias `gca.run`) |
 | `gca.state()` | the text view (alias `gca.text()`) |
-| `gca.json()` | the same as data |
+| `gca.json()` | the same as data, plus `control` (`{ playable, mode }`: what you are) and `features` (each feature's live state) |
 | `gca.help()` | the command list |
 | `gca.places()` | the map places |
 | `gca.version` | the endpoint version |
@@ -486,11 +500,33 @@ update, so re-read it whenever the version goes up.
 
 <!-- features:begin -->
 
-_Nothing yet._
+### Z00 · Plug-in infrastructure (the registry)
+
+What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
+registers itself once and is then, automatically, in the god menu (Become / Spawn / Teleport), in the Codex, on a
+key / pad button / phone button, and in the command language. For you it means generic commands that work for
+**every** feature the day it lands:
+
+| Command | Example |
+|---|---|
+| `registry` | what exists right now, with its owner feature |
+| `become <id>` | `become plane.jumbo` · `become car` (from a plane: the car appears where the plane was, with its speed, and falls) |
+| `spawn <id> [xN] [ahead M \| sky \| at X Z]` | `spawn barrel.explosive x40 sky` rains forty of them around you |
+| `teleport <place>` | `teleport city.downtown` (registered places) · `teleport beach` (map places, as before) |
+| `try <codexId>` | `try H02` runs a feature's demo set-up |
+| `keys [mode]` | `keys hero` |
+
+`gca.json()` now also has `control` (`{ playable, mode }`) and `features` (one live block per feature).
+Every part-4 feature documents itself in this section with its own entry (this list grows with each update).
+
+Filmable scene: `rec on; day; weather clear; become plane.jumbo; wait 4; become car; wait 1; cam orbit; wait 5; replay`
+(the jumbo turns into your car in mid-air and it drops out of the sky).
 
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v19 · 2026-12-16:** Part 4 plumbing is in: every new feature now plugs into the game by itself (god-menu data, keys, pad and phone buttons, its own commands). New commands that work for everything as it lands: registry (what exists, with its owner), become <id> (become plane.jumbo / become car at the same place, speed and height: become car in mid-air and the car drops out of the sky), spawn <id> [xN] [ahead M | sky | at X Z], teleport <place> (registered places and the old map places), places, try <codexId>, keys [mode]. gca.json() now has control ({ playable, mode }) and features. Tab no longer opens the map (N does): Tab is reserved for the god menu. Also fixed: steer left|right in a car no longer answers 'not in a control room'.
 
 - **v18 · 2026-12-16:** no gameplay change. The live preview shows what landed since the last reload.
 

@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, normalizeSettings, type Settings } from './Settings';
  * Owner: core. To add persisted data: add a field to SaveData + default in freshSave(), bump SAVE_VERSION,
  * and add a migration step that fills the new field for older saves.
  */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export interface SaveData {
   version: number;
@@ -22,6 +22,14 @@ export interface SaveData {
   /** Part 3: discovered points of interest (ids) for map teleport; last clock time. */
   discovered: string[];
   clockHours: number;
+  /** Part 4 (Z00): one block per feature folder (ctx.save.feature(name, defaults)). */
+  features: Record<string, unknown>;
+}
+
+/** A feature's slice of the save (ctx.save.feature): read `data`, change it inside update() (debounced write). */
+export interface FeatureSave<T> {
+  readonly data: T;
+  update(fn: (d: T) => void): void;
 }
 
 function freshSave(): SaveData {
@@ -33,12 +41,14 @@ function freshSave(): SaveData {
     stats: { explosions: 0, distanceKm: 0 },
     discovered: [],
     clockHours: 10,
+    features: {},
   };
 }
 
 /** migrations[n] upgrades a save from version n to n+1. */
 const migrations: Record<number, (d: any) => any> = {
   // 1: (d) => ({ ...d, newField: default, version: 2 }),
+  1: (d) => ({ ...d, features: {}, version: 2 }), // part 4: per-feature blocks
 };
 
 function migrate(raw: any): SaveData {
@@ -65,6 +75,7 @@ function migrate(raw: any): SaveData {
     },
     discovered: Array.isArray(d.discovered) ? d.discovered.filter((x: unknown) => typeof x === 'string').slice(0, 500) : [],
     clockHours: Number.isFinite(d.clockHours) ? Math.min(24, Math.max(0, d.clockHours)) : 10,
+    features: d.features && typeof d.features === 'object' && !Array.isArray(d.features) ? d.features : {},
   };
 }
 
@@ -106,6 +117,35 @@ export class SaveStore {
       console.warn('[save] write failed', err);
     }
   }
+
+  /**
+   * Part 4 (Z00): a feature's own persisted block, save.data.features[name] (defaults fill missing keys; survives
+   * reloads; wiped with the rest by clear()). Keep it small and plain JSON.
+   */
+  feature<T>(name: string, defaults: T): FeatureSave<T> {
+    const get = (): T => {
+      const all = this.data.features;
+      const cur = all[name];
+      const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+      if (cur === undefined || (plain(defaults) && !plain(cur))) {
+        all[name] = JSON.parse(JSON.stringify(defaults ?? null));
+      } else if (plain(defaults) && plain(cur) && !this.merged.has(name)) {
+        for (const [k, v] of Object.entries(defaults)) if (!(k in cur)) cur[k] = JSON.parse(JSON.stringify(v ?? null));
+      }
+      this.merged.add(name);
+      return all[name] as T;
+    };
+    return {
+      get data() {
+        return get();
+      },
+      update: (fn) => {
+        fn(get());
+        this.scheduleWrite();
+      },
+    };
+  }
+  private merged = new Set<string>();
 
   /** Wipe everything (Settings → reset). */
   clear(): void {

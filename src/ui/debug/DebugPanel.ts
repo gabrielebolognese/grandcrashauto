@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG, type QualityLevel } from '../../config';
 import type { GameContext } from '../../game/contracts';
+import { featureConfigDefaults } from '../../game/features';
 import type { DistrictId, Pose } from '../../world/types';
 import { h } from '../dom';
 import type { UIHost } from '../host';
@@ -15,6 +16,7 @@ export class DebugPanel {
   private stats: HTMLPreElement;
   private actions: HTMLDivElement;
   private config: HTMLDivElement;
+  private reg: HTMLPreElement;
   private open = false;
   private built = false;
   private statT = 0;
@@ -28,11 +30,13 @@ export class DebugPanel {
     this.stats = h('pre', { class: 'dbg-stats' });
     this.actions = h('div', { class: 'dbg-actions' });
     this.config = h('div', { class: 'dbg-config' });
+    this.reg = h('pre', { class: 'dbg-stats dbg-reg' });
     const copy = h('button', { class: 'dbg-btn', type: 'button', text: 'Copy config JSON' });
     copy.addEventListener('click', () => this.copyConfig());
     const reset = h('button', { class: 'dbg-btn', type: 'button', text: 'Reset all to defaults' });
     reset.addEventListener('click', () => {
       deepAssign(CONFIG as unknown as Record<string, unknown>, JSON.parse(JSON.stringify(this.defaults)));
+      deepAssign(CONFIG.features, JSON.parse(JSON.stringify(Object.fromEntries(featureConfigDefaults()))));
       this.config.textContent = '';
       this.buildConfig();
       host.toast('CONFIG reset to defaults');
@@ -43,6 +47,7 @@ export class DebugPanel {
       h('div', { class: 'dbg-h' }, h('b', { text: 'Debug' }), h('span', { class: 'dbg-close', text: '×', onClick: () => this.toggle(false) })),
       h('details', { class: 'dbg-sec', open: true }, h('summary', { text: 'Stats' }), this.stats),
       h('details', { class: 'dbg-sec', open: true }, h('summary', { text: 'Quick actions' }), this.actions),
+      h('details', { class: 'dbg-sec', onToggle: (e: Event) => (e.target as HTMLDetailsElement).open && this.fillRegistry() }, h('summary', { text: 'Registry (features, keys, slots, commands)' }), this.reg),
       h('details', { class: 'dbg-sec', open: true }, h('summary', { text: 'CONFIG (live)' }), h('div', { class: 'dbg-row-btns' }, copy, reset), this.config),
     );
     this.el = h('div', { class: 'dbg' }, tab, this.drawer);
@@ -104,6 +109,16 @@ export class DebugPanel {
     if (sig !== this.actionsSig) this.buildActions();
   }
 
+  /** Part 4 (Z00): every registration with its owner + the key map of the current mode. */
+  private fillRegistry(): void {
+    const c = this.host.ctx;
+    try {
+      this.reg.textContent = `${c.commands.exec('registry')}\n\n${c.commands.exec('keys')}`;
+    } catch (err) {
+      this.reg.textContent = String(err);
+    }
+  }
+
   // ─────────────────────────────── actions ───────────────────────────────
   private buildActions(): void {
     const c = this.host.ctx;
@@ -152,8 +167,9 @@ export class DebugPanel {
     const ts = h('input', { type: 'range', min: 0.05, max: 2, step: 0.05, value: c.engine.timeScale, class: 'dbg-range' }) as HTMLInputElement;
     const tsv = h('span', { class: 'dbg-val', text: c.engine.timeScale.toFixed(2) });
     ts.addEventListener('input', () => {
-      c.engine.timeScale = Number(ts.value);
-      tsv.textContent = Number(ts.value).toFixed(2);
+      const v = Number(ts.value);
+      c.game.holdTimeScale('debug', v === 1 ? null : v);
+      tsv.textContent = v.toFixed(2);
     });
     a.append(h('div', { class: 'dbg-agroup' }, h('div', { class: 'dbg-alabel', text: 'Time scale' }), h('div', { class: 'dbg-num' }, ts, tsv)));
     a.append(
@@ -208,7 +224,9 @@ export class DebugPanel {
     const root = CONFIG as unknown as Record<string, unknown>;
     for (const key of Object.keys(root)) {
       const v = root[key];
-      if (v && typeof v === 'object' && !Array.isArray(v)) this.config.append(this.group(key, v as Record<string, unknown>, (this.defaults[key] ?? {}) as Record<string, unknown>, 0));
+      // feature blocks may be defined after this panel was built: their defaults come from defineFeatureConfig
+      const def = key === 'features' ? Object.fromEntries(featureConfigDefaults()) : this.defaults[key];
+      if (v && typeof v === 'object' && !Array.isArray(v)) this.config.append(this.group(key, v as Record<string, unknown>, (def ?? {}) as Record<string, unknown>, 0));
     }
   }
 
@@ -321,6 +339,7 @@ function deepAssign(target: Record<string, unknown>, src: Record<string, unknown
     const s = src[k];
     const t = target[k];
     if (s && typeof s === 'object' && !Array.isArray(s) && t && typeof t === 'object' && !Array.isArray(t)) deepAssign(t as Record<string, unknown>, s as Record<string, unknown>);
+    else if (Array.isArray(s) && Array.isArray(t)) t.splice(0, t.length, ...s); // keep array identity (features hold refs)
     else target[k] = s;
   }
 }

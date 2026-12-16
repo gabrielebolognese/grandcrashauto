@@ -1,0 +1,125 @@
+import { reportError } from '../../core/debugOverlay';
+import type { GameContext, IControl, PlayerMode } from '../contracts';
+import { registerPlayable, registry, type Handoff, type Playable, type PlayableDef } from '../registry';
+import { blankHandoff, carPlayable } from './carPlayable';
+import { PLANE_CRUISE, PLANE_MIN_AGL, PLANE_TYPES, planePlayable } from './planePlayable';
+
+const tmpH = blankHandoff();
+
+/**
+ * Z00 · ctx.control: who the player controls. The car and the planes are core adapters (carPlayable, planePlayable);
+ * every other controllable (hero, trucks, jets, ships…) is a registered Playable (registry.registerPlayable). Become
+ * swaps the controllable at the same position, velocity and altitude: the previous one exits (parks / despawns),
+ * the next one enters with the hand-off, Game switches the player mode. Owner: T1.
+ */
+export class ControlManager implements IControl {
+  private readonly car: Playable;
+  private readonly planes = new Map<string, Playable>();
+  /** The registered playable in control while the mode is neither car nor plane. */
+  private current: Playable | null = null;
+
+  constructor(private ctx: GameContext) {
+    this.car = carPlayable(ctx);
+    for (const p of PLANE_TYPES) this.planes.set(p.type, planePlayable(ctx, p.type));
+  }
+
+  /** Core playables (Become menu): the car and every plane type. Called once by Game. */
+  registerCore(): void {
+    registerPlayable({ id: 'car', name: 'Your car', icon: '🚗', group: 'Cars', mode: 'car', feature: 'core', get: () => this.car });
+    for (const p of PLANE_TYPES) {
+      registerPlayable({
+        id: `plane.${p.type}`, name: p.name, icon: p.icon, group: 'Planes', mode: 'plane', feature: 'core', air: true,
+        minAgl: PLANE_MIN_AGL, cruise: PLANE_CRUISE[p.type], get: () => this.planes.get(p.type)!,
+      });
+    }
+  }
+
+  get active(): Playable {
+    const { ctx } = this;
+    const m = ctx.game.mode;
+    if (m === 'car') return this.car;
+    if (m === 'plane') return this.planes.get(ctx.planes.currentType ?? 'jumbo') ?? this.car;
+    return this.current ?? this.car;
+  }
+
+  handoff(out?: Handoff): Handoff {
+    return this.active.handoff(out ?? blankHandoff());
+  }
+
+  place(h: Handoff): void {
+    this.active.place(h);
+  }
+
+  become(id: string, opts?: { keepBehind?: boolean; agl?: number; speed?: number }): Promise<string> {
+    return Promise.resolve(this.becomeNow(id, opts));
+  }
+
+  /** Same as become(), synchronous (the command language reports at once). */
+  becomeNow(id: string, opts?: { keepBehind?: boolean; agl?: number; speed?: number }): string {
+    const { ctx } = this;
+    const def = findPlayable(id);
+    if (!def) return `error: nothing called "${id}" to become. Try: ${registry.playables().map((p) => p.id).join(', ')}`;
+    if (ctx.game.state !== 'driving') ctx.game.play();
+    if (ctx.game.state !== 'driving') return 'error: cannot take control now';
+    let next: Playable;
+    try {
+      next = def.get(ctx);
+    } catch (err) {
+      reportError(`[control] ${def.id}.get() threw`, err);
+      return `error: ${def.name} is not available (${(err as Error)?.message ?? err})`;
+    }
+    const prev = this.active;
+    const h = prev.handoff(tmpH);
+    // arrive in the air when it flies (keep altitude + speed), at the asked height / speed
+    if (opts?.agl !== undefined && Number.isFinite(opts.agl)) {
+      h.position.y += opts.agl - h.agl;
+      h.agl = opts.agl;
+      h.grounded = opts.agl <= 0.5;
+    }
+    if (def.air && def.minAgl && h.agl < def.minAgl) {
+      h.position.y += def.minAgl - h.agl;
+      h.agl = def.minAgl;
+      h.grounded = false;
+    }
+    const want = opts?.speed ?? (def.air && def.cruise && h.velocity.length() < def.cruise * 0.6 ? def.cruise : undefined);
+    if (want !== undefined && Number.isFinite(want)) h.velocity.set(Math.sin(h.yaw) * want, h.velocity.y, Math.cos(h.yaw) * want);
+    if (next === prev) {
+      next.place(h);
+      return `already ${def.name}: moved`;
+    }
+    try {
+      if (!opts?.keepBehind || prev.mode === 'plane') prev.exit();
+    } catch (err) {
+      reportError(`[control] ${prev.id}.exit() threw`, err);
+    }
+    this.current = def.mode === 'car' || def.mode === 'plane' ? null : next;
+    try {
+      next.enter(h);
+    } catch (err) {
+      reportError(`[control] ${def.id}.enter() threw`, err);
+      this.current = null;
+      if (ctx.game.mode !== 'car') ctx.game.setMode('car');
+      return `error: ${def.name} failed to start (${(err as Error)?.message ?? err})`;
+    }
+    if (ctx.game.mode !== def.mode) ctx.game.setMode(def.mode);
+    ctx.events.emit('controlChanged', { id: def.id, mode: def.mode });
+    return `you are now ${def.name}${h.grounded ? '' : `, ${Math.round(h.agl)} m up`}`;
+  }
+
+  /** The registered playable of a mode left without its owner (mode switched by someone else): back to the car. */
+  modeChanged(mode: PlayerMode): void {
+    if (mode === 'car' || mode === 'plane') this.current = null;
+  }
+}
+
+/** Exact id, then a unique prefix / name match ("jumbo" → plane.jumbo, "hero" → hero.ki). */
+export function findPlayable(q: string): PlayableDef | undefined {
+  const all = registry.playables();
+  const s = q.toLowerCase().trim();
+  const exact = all.find((p) => p.id === s);
+  if (exact) return exact;
+  const m = all.filter((p) => p.id.endsWith('.' + s) || p.id.startsWith(s + '.') || p.name.toLowerCase() === s);
+  if (m.length >= 1) return m[0];
+  const loose = all.filter((p) => p.id.includes(s) || p.name.toLowerCase().includes(s));
+  return loose.length ? loose[0] : undefined;
+}

@@ -5,6 +5,9 @@ import type { ControlState } from '../core/Input';
 import { G, groups } from '../core/Physics';
 import { clamp, DEG } from '../core/math';
 import type { FlightSnapshot, GameContext, IAgent } from '../game/contracts';
+import type { ICommands } from '../game/commands';
+import { featureList } from '../game/features';
+import { registry } from '../game/registry';
 import type { PlaneTypeId } from '../plane/types';
 import { fallForecast, forecastFlight, wreckG, type FlightForecast, type GhostControls, type GhostView, type GroundSample } from './predict';
 
@@ -73,8 +76,10 @@ const t1 = (n: number) => n.toFixed(1);
 const hdg = (h: number) => `${String(Math.round(((h % 360) + 360) % 360)).padStart(3, '0')}° ${COMPASS[Math.round((((h % 360) + 360) % 360) / 45) % 8]}`;
 const wrap180 = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
 
-export class Agent implements IAgent {
+export class Agent implements IAgent, ICommands {
   readonly name = 'agent';
+  /** Z00: without ?agent the Agent runs headless as ctx.commands (no panel, keys, forecast, window.gca). */
+  readonly headless: boolean;
   frozen = false;
   private simT = 0;
   private runUntil = Infinity;
@@ -99,11 +104,22 @@ export class Agent implements IAgent {
   private groundCacheT = 0;
   private filmBuf: { w: number; h: number; c: HTMLCanvasElement; x: CanvasRenderingContext2D; px: Uint8Array; img: ImageData } | null = null;
 
-  constructor(private ctx: GameContext) {}
+  constructor(private ctx: GameContext, opts?: { headless?: boolean }) {
+    this.headless = !!opts?.headless;
+  }
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
   init(): void {
     const { ctx } = this;
+    if (this.headless) {
+      // ctx.commands without ?agent: only what changes how commands behave
+      ctx.events.on('planeSpawned', () => this.resetFlightAids());
+      ctx.events.on('modeChanged', (e) => {
+        this.holds.clear();
+        if (e.mode === 'car') this.resetFlightAids();
+      });
+      return;
+    }
     ctx.engine.keepRunning();
     // panel
     const root = document.getElementById('ui-root') ?? document.body;
@@ -156,7 +172,7 @@ export class Agent implements IAgent {
       state: () => this.text(),
       text: () => this.text(),
       json: () => this.json(),
-      help: () => HELP,
+      help: () => this.helpText(),
       freeze: (on = true) => this.run(on ? 'freeze' : 'go'),
       step: (s = 1) => this.run(`run ${s}`),
       cancel: () => this.run('cancel'),
@@ -230,6 +246,7 @@ export class Agent implements IAgent {
   }
 
   update(realDt: number): void {
+    if (this.headless) return;
     this.textT -= realDt;
     this.fcT -= realDt;
     if (this.fcT <= 0 || this.fcDirty) {
@@ -433,6 +450,7 @@ export class Agent implements IAgent {
         out.push(`${p} → ${this.exec(p)}`);
       }
     }
+    if (this.headless) return out.join('\n');
     this.fcDirty = false;
     this.computeForecast();
     this.render(true);
@@ -440,7 +458,28 @@ export class Agent implements IAgent {
     return out.join('\n') + fc;
   }
 
-  private exec(raw: string): string {
+  /** ICommands: a command of this name exists (built-in or registered). */
+  has(name: string): boolean {
+    const n = String(name ?? '').toLowerCase().trim();
+    return BUILTIN_COMMANDS.has(n) || !!registry.command(n);
+  }
+
+  /** Help: the built-in language + every registered command, grouped by feature. */
+  helpText(): string {
+    const byFeature = new Map<string, string[]>();
+    for (const c of registry.commands()) byFeature.set(c.feature, [...(byFeature.get(c.feature) ?? []), `${c.name}${c.aliases.length ? ` (${c.aliases.join(', ')})` : ''} · ${c.doc}`]);
+    if (!byFeature.size) return HELP;
+    const lines = [HELP, '', 'REGISTERED (part 4 features: "registry" lists every registration with its owner)'];
+    for (const [f, cmds] of byFeature) {
+      lines.push(`  [${f}]`);
+      for (const c of cmds) lines.push(`    ${c}`);
+    }
+    return lines.join('\n');
+  }
+
+  /** ICommands: run ONE command now. Registered commands with override win over the built-ins; unknown words go to
+   * the registry (part-4 features). */
+  exec(raw: string): string {
     const { ctx } = this;
     const w = raw.toLowerCase().replace(/[,]/g, ' ').split(/\s+/).filter(Boolean);
     const c = w[0] ?? '';
@@ -455,9 +494,11 @@ export class Agent implements IAgent {
     const planes = ctx.planes;
     const flying = this.flying;
     try {
+      const reg = registry.command(c);
+      if (reg && (reg.override || !BUILTIN_COMMANDS.has(c))) return reg.handler(w.slice(1), raw, ctx);
       switch (c) {
         case 'help':
-          return HELP;
+          return this.helpText();
         // ── world ──
         case 'night':
         case 'day':
@@ -536,7 +577,12 @@ export class Agent implements IAgent {
         }
         case 'steer': {
           const M = ctx.missiles;
-          if (!M?.controlling) return 'error: not in a control room';
+          if (!M?.controlling && (w[1] === 'left' || w[1] === 'right')) {
+            // car steering (this case used to shadow the car's "steer left|right")
+            this.hold('steer', (w[1] === 'right' ? 1 : -1) * clamp(num(3, 1), 0.05, 1), num(2, 0.5));
+            return `steer ${w[1]}`;
+          }
+          if (!M?.controlling) return 'error: not in a control room (cars: steer left|right [s] [0..1])';
           M.steer(num(1, 0), num(2, 0));
           return `aim point u ${num(1, 0)} (+ right wing) v ${num(2, 0)} (+ nose)`;
         }
@@ -781,12 +827,6 @@ export class Agent implements IAgent {
         case 'reverse':
           this.hold('brake', 1, num(1, 1));
           return `brake ${t1(num(1, 1))} s`;
-        case 'steer': {
-          const dir = w[1];
-          if (dir !== 'left' && dir !== 'right') return 'error: steer left|right [seconds] [amount 0..1]';
-          this.hold('steer', (dir === 'right' ? 1 : -1) * clamp(num(3, 1), 0.05, 1), num(2, 0.5));
-          return `steer ${dir}`;
-        }
         case 'handbrake':
           this.hold('handbrake', 1, num(1, 0.6));
           return 'handbrake';
@@ -817,7 +857,7 @@ export class Agent implements IAgent {
         }
         case 'timescale': {
           const s = clamp(num(1, 1), 0.05, 2);
-          ctx.engine.timeScale = s;
+          ctx.game.holdTimeScale('agent', s === 1 ? null : s);
           return `time scale ×${s}`;
         }
         case 'freeze':
@@ -855,6 +895,7 @@ export class Agent implements IAgent {
           return `recording mode ${ui.recMode ? 'on' : 'off'}`;
         }
         case 'panel':
+          if (!this.body) return 'error: the panel exists in agent mode (?agent) only';
           this.collapsed = w[1] === 'off' || (w[1] !== 'on' && !this.collapsed);
           this.body.classList.toggle('collapsed', this.collapsed);
           return `panel ${this.collapsed ? 'collapsed' : 'open'}`;
@@ -865,7 +906,7 @@ export class Agent implements IAgent {
           ctx.game.play();
           return 'playing';
         default:
-          return `error: unknown command "${c}" — gca.help()`;
+          return `error: unknown command "${c}" — gca.help()`; // (registered commands were dispatched above)
       }
     } catch (err) {
       return `error: ${(err as Error)?.message ?? err}`;
@@ -1500,9 +1541,26 @@ export class Agent implements IAgent {
       forecast: this.fc ? { points: this.fc.points, impact: this.fc.impact, stop: this.fc.stop && { t: this.fc.stop.t, label: this.fc.stop.label, at: this.fc.stop.at }, stall: this.fc.stall } : null,
       forecastText: this.fcLines,
       events: this.events,
+      /** Part 4: every feature's registerAgentState(key) value. */
+      features: registry.agentState(ctx),
+      /** Part 4: who you control (ctx.control). */
+      control: { playable: ctx.control?.active?.id ?? null, mode: ctx.game.mode },
+      featureNames: featureList().map((f) => f.name),
     };
   }
 }
+
+/** Every built-in command word of exec()'s switch (registered commands may only replace them with override). */
+const BUILTIN_COMMANDS = new Set([
+  'help', 'night', 'day', 'sunset', 'dawn', 'time', 'weather', 'fly', 'plane', 'switch', 'car', 'drive', 'target', 'crash',
+  'traffic', 'sky', 'sites', 'launchers', 'shoot', 'fire', 'steer', 'back', 'watch', 'ram', 'nuke', 'places', 'teleport',
+  'goto', 'pitch', 'nose', 'climb', 'dive', 'bank', 'roll', 'turn', 'yaw', 'rudder', 'hold', 'stick', 'throttle', 'power',
+  'alt', 'agl', 'altitude', 'heading', 'hdg', 'speed', 'level', 'ap', 'autopilot', 'split', 'middle', 'half', 'tail',
+  'engine', 'explode', 'boom', 'wing', 'gear', 'walk', 'pilot', 'interact', 'window', 'view', 'flyagain', 'respawn',
+  'reset', 'retry', 'gas', 'accelerate', 'brake', 'reverse', 'handbrake', 'turbo', 'barrel', 'cam', 'camera', 'replay',
+  'slowmo', 'timescale', 'freeze', 'pause', 'go', 'unfreeze', 'resume', 'run', 'step', 'release', 'center', 'centre',
+  'cancel', 'clear', 'rec', 'record', 'panel', 'menu', 'play', 'wait', 'sleep', 'after',
+]);
 
 function axisName(a: Axis, v: number): string {
   switch (a) {

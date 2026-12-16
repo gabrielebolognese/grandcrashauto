@@ -104,4 +104,9 @@ export interface GameEvents extends Record<string, unknown> {
   turbo: { on: boolean };
   /** A point of interest was discovered (nav → ui toast, save). */
   poiDiscovered: { id: string; name: string };
+
+  // ── Part 4 (Z00). Features declare their own events by module augmentation in their folder:
+  //    declare module '../../core/events' { interface GameEvents { 'hero.transform': { form: 1 | 2 | 3 } } }
+  /** The player became something else (ctx.control.become): playable id + its mode (game). */
+  controlChanged: { id: string; mode: PlayerMode };
 }

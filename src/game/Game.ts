@@ -13,6 +13,11 @@ import type { CarBuild } from '../vehicle/CarBuild';
 import type { Pose } from '../world/types';
 import type { PlaneTypeId } from '../plane/types';
 import type { GameActions, GameContext, GameSystem, PlayerMode } from './contracts';
+import './loadFeatures'; // part 4: discovers src/features/*/index.ts (registerFeature at import time)
+import { featureFilter, featureList, type FeatureDef, type FeatureSlot, type FeatureSystem } from './features';
+import { ControlManager } from './control/ControlManager';
+import { installCoreCommands } from './coreCommands';
+import { registerTestFeature } from './featureTest';
 
 import { World } from '../world/World';
 import { Environment } from '../world/env/Environment';
@@ -57,6 +62,13 @@ export class Game implements GameActions {
   private resetting = false;
   private focus = new THREE.Vector3();
   private hornWasOn = false;
+  /** Part 4: created feature systems in update order. */
+  private features: { def: FeatureDef; sys: FeatureSystem }[] = [];
+  /** Part 4: blockInput owners (god menu, Codex, editor…). */
+  private inputBlocks = new Set<string>();
+  /** Part 4: holdTimeScale owners → scale; effective timeScale = min(holds) × slow-mo dip. */
+  private timeHolds = new Map<string, number>();
+  private dip = 1;
 
   constructor(container: HTMLElement) {
     const params = new URLSearchParams(location.search);
@@ -75,7 +87,8 @@ export class Game implements GameActions {
     const quality = new Quality(engine, settings, save, events);
 
     const origin = new Origin(engine, physics, events);
-    const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug } as unknown as GameContext;
+    input.attachPointer(engine.canvas);
+    const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {} } as unknown as GameContext;
     this.ctx = ctx;
     // Floating origin: CityData is shifted in place before modules get the 'originShift' event.
     origin.beforeEmit = (dx, dz) => {
@@ -100,10 +113,20 @@ export class Game implements GameActions {
     ctx.replay = new Replay(ctx);
     ctx.missiles = new MissileSystem(ctx);
     ctx.towers = new Towers(ctx);
-    if (params.has('agent')) ctx.agent = new Agent(ctx);
+    const agent = params.has('agent') ? new Agent(ctx) : null;
+    if (agent) ctx.agent = agent;
     ctx.fx = new Fx(ctx);
     ctx.audio = new Audio(ctx);
     ctx.garage = new Garage(ctx);
+    // Part 4 (Z00): the command language is always there (headless without ?agent), the control manager, the
+    // core playables + commands, then every feature folder (?only= / ?no= kill switches).
+    ctx.commands = agent ?? new Agent(ctx, { headless: true });
+    const control = new ControlManager(ctx);
+    ctx.control = control;
+    control.registerCore();
+    installCoreCommands();
+    if (params.has('featuretest')) registerTestFeature(params.get('featuretest') ?? '');
+    this.createFeatures();
 
     // Simulation order matters: world/props/npcs, then the car and planes (forces), breakup (water/piece aero),
     // navigation, then the camera that follows them, then fx/audio.
@@ -112,8 +135,10 @@ export class Game implements GameActions {
       ctx.towers, ctx.cameraRig, ctx.walker, ctx.missiles, ctx.fx, ctx.audio, // walker / missiles after the rig: they drive the camera on foot / in a control room
       ctx.replay, // last: records the frame as rendered
     ];
-    // agent first: its latched holds / autopilot / queued commands act before the vehicle and planes step
-    if (ctx.agent) this.simSystems.unshift(ctx.agent);
+    this.spliceFeatures();
+    // commands (the agent) first: its latched holds / autopilot / queued commands act before the vehicle and planes step
+    this.simSystems.unshift(ctx.commands as unknown as GameSystem);
+    events.on('modeChanged', ({ mode }) => control.modeChanged(mode));
 
     if (debug) (window as any).__game = { game: this, ctx, CONFIG };
   }
@@ -148,10 +173,11 @@ export class Game implements GameActions {
       [ctx.replay, 'Loading the tape'],
       ...(ctx.missiles ? [[ctx.missiles, 'Arming the air defence'] as [GameSystem, string]] : []),
       ...(ctx.towers ? [[ctx.towers, 'Raising the towers'] as [GameSystem, string]] : []),
-      ...(ctx.agent ? [[ctx.agent, 'Waking the agent'] as [GameSystem, string]] : []),
+      [ctx.commands as unknown as GameSystem, 'Waking the agent'],
       [ctx.fx, 'Loading effects'],
       [ctx.audio, 'Tuning the engine'],
       [ctx.garage, 'Opening the garage'],
+      ...this.features.map((f) => [f.sys, `Loading ${f.def.name}`] as [GameSystem, string]),
     ];
     for (let i = 0; i < order.length; i++) {
       const [sys, label] = order[i];
@@ -186,7 +212,7 @@ export class Game implements GameActions {
     const { renderer, scene, camera } = ctx.engine;
     const t0 = performance.now();
     ctx.ui.setLoading(0.95, 'Warming up');
-    for (const sys of [ctx.env, ctx.world, ctx.terrain, ctx.highways, ctx.props, ctx.cars, ctx.planeModels, ctx.npcs, ctx.vehicle, ctx.planes, ctx.breakup, ctx.nav, ctx.fx, ctx.audio]) {
+    for (const sys of [ctx.env, ctx.world, ctx.terrain, ctx.highways, ctx.props, ctx.cars, ctx.planeModels, ctx.npcs, ctx.vehicle, ctx.planes, ctx.breakup, ctx.nav, ctx.fx, ctx.audio, ...this.features.map((f) => f.sys)]) {
       if (!sys?.warmup) continue;
       try {
         await sys.warmup();
@@ -264,6 +290,46 @@ export class Game implements GameActions {
     }
   }
 
+  // ─────────────────────────────── part 4: features ───────────────────────────────
+  /** Create every registered feature (sorted by slot, order, name) that the ?only / ?no filters allow. */
+  private createFeatures(): void {
+    const allow = featureFilter();
+    for (const def of featureList()) {
+      if (!allow(def.name)) continue;
+      try {
+        const sys = def.create(this.ctx);
+        if (!sys || typeof sys.init !== 'function') {
+          reportError(`[feature ${def.name}] create() must return a FeatureSystem ({ name, init(), … })`);
+          continue;
+        }
+        this.features.push({ def, sys });
+        (this.ctx.features as Record<string, unknown>)[def.name] = sys;
+      } catch (err) {
+        reportError(`[feature ${def.name}] create failed`, err);
+      }
+    }
+  }
+
+  /** Splice the features into the sim order: preVehicle after the npcs, postVehicle after the towers, postCamera
+   * after the missiles, fx after the effects (before audio; replay stays last). */
+  private spliceFeatures(): void {
+    const { ctx } = this;
+    const sys = this.simSystems;
+    const anchors: Record<FeatureSlot, (GameSystem | undefined)[]> = {
+      preVehicle: [ctx.npcs],
+      postVehicle: [ctx.towers, ctx.nav],
+      postCamera: [ctx.missiles, ctx.walker],
+      fx: [ctx.fx],
+    };
+    for (const slot of ['preVehicle', 'postVehicle', 'postCamera', 'fx'] as FeatureSlot[]) {
+      const list = this.features.filter((f) => f.def.slot === slot).map((f) => f.sys);
+      if (!list.length) continue;
+      const anchor = anchors[slot].find((a) => a && sys.includes(a));
+      const i = anchor ? sys.indexOf(anchor) + 1 : sys.length - 1;
+      sys.splice(i, 0, ...list);
+    }
+  }
+
   private guard(sys: GameSystem, phase: string, fn: () => void): void {
     try {
       fn();
@@ -293,8 +359,8 @@ export class Game implements GameActions {
 
   private update(dt: number, alpha: number, realDt: number): void {
     const { ctx } = this;
-    // the air-defence control room owns the keys (your car / plane gets none while you aim)
-    ctx.input.enabled = this.state === 'driving' && !ctx.missiles?.controlling && !ctx.missiles?.viewing;
+    // the air-defence control room owns the keys (your car / plane gets none while you aim); god menu / Codex block them
+    ctx.input.enabled = this.state === 'driving' && !ctx.missiles?.controlling && !ctx.missiles?.viewing && this.inputBlocks.size === 0;
     ctx.input.mode = this.mode;
     ctx.input.walking = this.mode === 'plane' && ctx.walker.active;
     ctx.input.sensitivity = ctx.settings.values.steerSensitivity;
@@ -308,8 +374,10 @@ export class Game implements GameActions {
     const onFoot = ctx.walker.focus;
     const replayAt = ctx.replay.active ? ctx.replay.focus : null;
     const controlAt = ctx.missiles?.focus ?? null;
+    const playableAt = this.mode !== 'car' && this.mode !== 'plane' ? ctx.control.active.focus : null; // part 4 modes
     if (replayAt) this.focus.copy(replayAt);
     else if (controlAt) this.focus.copy(controlAt);
+    else if (playableAt) this.focus.copy(playableAt);
     else if (onFoot) this.focus.copy(onFoot);
     else if (target) target.getWorldPosition(this.focus);
     else if (ctx.vehicle.active && ctx.vehicle.object) this.focus.copy(ctx.vehicle.state.position);
@@ -343,6 +411,8 @@ export class Game implements GameActions {
     }
     if (this.state === 'garage') this.guard(ctx.garage, 'update', () => ctx.garage.update?.(realDt, alpha));
     this.guard(ctx.ui, 'update', () => ctx.ui.update?.(realDt, alpha));
+    // part 4: feature overlays / menus run in every state
+    for (const f of this.features) if (f.sys.uiUpdate) this.guard(f.sys, 'uiUpdate', () => f.sys.uiUpdate!(realDt));
     if (!ctx.engine.filming) ctx.quality.update(realDt, this.state === 'driving' || this.state === 'menu' || this.state === 'title'); // film: fixed full res
   }
 
@@ -362,7 +432,13 @@ export class Game implements GameActions {
         if (walker.active) walker.toggleView();
         else cameraRig.cycleMode();
       }
-      if (this.mode === 'plane') {
+      if (this.mode !== 'plane' && this.mode !== 'car') {
+        // part 4 modes (hero, foot, truck…): the active playable gets explode / reset / interact
+        if (input.consume('explode')) this.explodeOrReset();
+        if (input.consume('reset')) this.requestReset();
+        if (input.consume('interact')) this.ctx.control.active.interact?.();
+        for (const a of ['flip', 'gear', 'engine1', 'engine2', 'engine3', 'engine4', 'explodeMiddle', 'explodeTail', 'skip', 'switchTarget', 'window', 'barrelLeft', 'barrelRight', 'lights'] as const) input.consume(a);
+      } else if (this.mode === 'plane') {
         if (input.consume('explode')) this.explodeOrReset();
         if (input.consume('reset')) this.requestReset();
         if (input.consume('interact')) {
@@ -403,20 +479,45 @@ export class Game implements GameActions {
   }
 
   private updateTimers(realDt: number): void {
-    const { engine } = this.ctx;
     if (this.slowMoT >= 0) {
       this.slowMoT += realDt;
       const t = Math.min(1, this.slowMoT / this.slowMoDuration);
-      engine.timeScale = this.slowMoScale + (1 - this.slowMoScale) * t * t;
+      this.dip = this.slowMoScale + (1 - this.slowMoScale) * t * t;
       if (t >= 1) {
-        engine.timeScale = 1;
+        this.dip = 1;
         this.slowMoT = -1;
       }
     }
+    this.applyTimeScale();
     if (this.autoResetT >= 0 && this.state === 'driving' && this.mode === 'car') {
       this.autoResetT -= realDt;
       if (this.autoResetT < 0) this.requestReset();
     }
+  }
+
+  /** engine.timeScale = min(holdTimeScale holds) × the explosion slow-mo dip (the only writer). */
+  private applyTimeScale(): void {
+    let hold = Infinity;
+    for (const v of this.timeHolds.values()) if (v < hold) hold = v;
+    this.ctx.engine.timeScale = (hold === Infinity ? 1 : hold) * this.dip;
+  }
+
+  /** End the explosion slow-mo dip at once (reset, teleport, menus). Feature holds stay. */
+  private endSlowMo(): void {
+    this.dip = 1;
+    this.slowMoT = -1;
+    this.applyTimeScale();
+  }
+
+  holdTimeScale(owner: string, scale: number | null): void {
+    if (scale === null || !Number.isFinite(scale)) this.timeHolds.delete(owner);
+    else this.timeHolds.set(owner, Math.max(0, Math.min(4, scale)));
+    this.applyTimeScale();
+  }
+
+  blockInput(owner: string, on: boolean): void {
+    if (on) this.inputBlocks.add(owner);
+    else this.inputBlocks.delete(owner);
   }
 
   private setState(to: GameState): void {
@@ -424,6 +525,7 @@ export class Game implements GameActions {
     if (from === to) return;
     this.state = to;
     this.ctx.input.clearTriggers();
+    this.ctx.input.clearActions();
     this.ctx.events.emit('stateChanged', { from, to });
   }
 
@@ -433,6 +535,7 @@ export class Game implements GameActions {
     this.mode = mode;
     this.ctx.input.mode = mode;
     this.ctx.input.clearTriggers();
+    this.ctx.input.clearActions();
     this.hornWasOn = false;
     this.autoResetT = -1;
     this.ctx.events.emit('modeChanged', { mode });
@@ -442,7 +545,8 @@ export class Game implements GameActions {
     this.slowMoScale = scale;
     this.slowMoDuration = Math.max(0.05, duration);
     this.slowMoT = 0;
-    this.ctx.engine.timeScale = scale;
+    this.dip = scale;
+    this.applyTimeScale();
   }
 
   teleportCar(pose: Pose): void {
@@ -456,8 +560,7 @@ export class Game implements GameActions {
       if (done) return;
       done = true;
       try {
-        ctx.engine.timeScale = 1;
-        this.slowMoT = -1;
+        this.endSlowMo();
         ctx.vehicle.reset(pose);
         ctx.fx.clearAll();
         ctx.cameraRig.setMode('chase');
@@ -483,7 +586,7 @@ export class Game implements GameActions {
     if (this.state === 'title') this.titleDone();
     if (this.state === 'garage') ctx.garage.close();
     if (!ctx.vehicle.active) ctx.vehicle.spawn(ctx.save.data.garage.current, ctx.world.data.spawn);
-    ctx.engine.timeScale = 1;
+    this.endSlowMo();
     if (this.mode === 'car') {
       ctx.cameraRig.setMode('chase');
       ctx.cameraRig.snap();
@@ -499,18 +602,25 @@ export class Game implements GameActions {
     ctx.planes.quickFly?.(type);
   }
 
-  /** Leave plane control cleanly (menus / garage). */
+  /** Leave plane control (and any part-4 playable) cleanly (menus / garage). */
   private leavePlane(): void {
     if (this.mode === 'plane') this.ctx.planes.backToCar();
     if (this.mode === 'plane') this.setMode('car');
+    if (this.mode !== 'car') {
+      try {
+        this.ctx.control.active.exit();
+      } catch (err) {
+        reportError('[control] exit failed', err);
+      }
+      this.setMode('car');
+    }
   }
 
   openGarage(): void {
     const { ctx } = this;
     if (this.state === 'garage') return;
     this.leavePlane();
-    ctx.engine.timeScale = 1;
-    this.slowMoT = -1;
+    this.endSlowMo();
     this.autoResetT = -1;
     ctx.nav.closeMap();
     ctx.vehicle.despawn();
@@ -549,8 +659,7 @@ export class Game implements GameActions {
     ctx.nav.setDestination(null);
     ctx.vehicle.despawn();
     ctx.fx.clearAll();
-    ctx.engine.timeScale = 1;
-    this.slowMoT = -1;
+    this.endSlowMo();
     this.autoResetT = -1;
     ctx.cameraRig.setMode('showcase');
     this.setState('menu');
@@ -559,6 +668,13 @@ export class Game implements GameActions {
   explodeOrReset(): void {
     const { ctx } = this;
     if (this.state !== 'driving') return;
+    if (this.mode !== 'car' && this.mode !== 'plane') {
+      // part 4 modes: the active playable decides (crashed → reset, else explode)
+      const p = ctx.control.active;
+      if (p.crashed && p.reset) p.reset();
+      else p.explode?.();
+      return;
+    }
     if (this.mode === 'plane') {
       if (ctx.planes.crashed) ctx.planes.respawnPlane();
       else ctx.planes.explode();
@@ -578,6 +694,10 @@ export class Game implements GameActions {
   requestReset(): void {
     const { ctx } = this;
     if (this.state !== 'driving') return;
+    if (this.mode !== 'car' && this.mode !== 'plane') {
+      ctx.control.active.reset?.();
+      return;
+    }
     if (this.mode === 'plane') {
       ctx.planes.respawnPlane();
       return;
@@ -591,8 +711,7 @@ export class Game implements GameActions {
       if (done) return;
       done = true;
       try {
-        ctx.engine.timeScale = 1;
-        this.slowMoT = -1;
+        this.endSlowMo();
         ctx.vehicle.reset();
         ctx.fx.clearAll();
         ctx.cameraRig.setMode(ctx.cameraRig.mode === 'cinematic' ? 'chase' : ctx.cameraRig.mode);

@@ -19,6 +19,10 @@ export const CONFIG = {
     slowMoDuration: 0.9, // s (real time) to ramp back to 1
   },
 
+  // ─────────── part 4 feature configs (owner: core; filled by defineFeatureConfig in src/game/features.ts) ──────────
+  // One block per feature folder (CONFIG.features.<name>), live-tunable in ?debug. Never edit by hand here.
+  features: {} as Record<string, Record<string, unknown>>,
+
   // ───────────────────────────── physics (owner: core) ──────────────────────────
   physics: {
     hz: 60,

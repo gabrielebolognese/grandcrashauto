@@ -1,0 +1,146 @@
+import * as THREE from 'three';
+import { BodyInterpolator, G, groups, RAPIER } from '../core/Physics';
+import type { GameContext, PlayerMode } from './contracts';
+import { defineFeatureConfig, registerFeature, type FeatureSystem } from './features';
+import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, registerSpawnable, type SpawnHandle } from './registry';
+
+/**
+ * Z00 · `?featuretest`: a tiny feature registered from core, so smoke scenarios (scripts/scenarios/z00.mjs) can prove
+ * the plumbing end to end: a spawnable (test.cube: falling physics cubes, one instanced draw call), an action + HUD
+ * chip, a config block, a place, a Codex entry, a command and an agent-state key. `?featuretest=dupes` also registers
+ * deliberate duplicates (KeyQ twice in mode hero, slot r1 twice in mode car) to show the boot errors. Owner: T1.
+ */
+export function registerTestFeature(variant: string): void {
+  const cfg = defineFeatureConfig('test', { size: 1.4, color: 0xff7a6b, spin: 5, max: 64 });
+  let sys: TestCubes | null = null;
+  registerFeature({ name: 'test', ids: ['Z00'], slot: 'postVehicle', order: 99, create: (ctx) => (sys = new TestCubes(ctx, cfg)) });
+  registerSpawnable({
+    id: 'test.cube', name: 'Test cube', icon: '🧊', group: 'Test', feature: 'test', footprint: 1, cost: { bodies: 1, draws: 0 },
+    spawn: (at) => sys?.spawn(at.position, at.velocity ?? null) ?? null,
+  });
+  registerAgentState('test', () => ({ cubes: sys?.count ?? 0, pings: sys?.pings ?? 0 }));
+  registerAgentCommand('testping', () => `pong (${sys?.pings ?? 0} pings)`, 'testping · Z00 test command', { feature: 'test' });
+  registerPlace({ id: 'test.plaza', name: 'Test plaza', icon: '🧪', category: 'custom', feature: 'test', ax: 0, az: 0, blurb: 'Z00 test place' });
+  registerCodex({
+    id: 'core.featuretest', title: 'Feature test', pitch: 'The plug-in plumbing, end to end.', category: 'Debug', feature: 'test',
+    controls: { pc: 'F9 ping', pad: '-', phone: 'TEST chip' }, actions: ['test.ping'], tryIt: 'spawn test.cube x5 sky',
+  });
+  if (variant === 'dupes') registerTestDupes();
+}
+
+class TestCubes implements FeatureSystem {
+  readonly name = 'test';
+  count = 0;
+  pings = 0;
+  private mesh: THREE.InstancedMesh | null = null;
+  private cubes: { body: RAPIER.RigidBody; interp: BodyInterpolator; alive: boolean }[] = [];
+  private obj = new THREE.Object3D();
+
+  constructor(private ctx: GameContext, private cfg: { size: number; color: number; spin: number; max: number }) {
+    ctx.input.registerAction('test.ping', { label: 'Test ping', keys: ['F9'], modes: 'all', touch: 'chip' });
+    ctx.ui.addButton({ id: 'test.ping', slot: 'chip', label: 'TEST', icon: '🧪', modes: 'all', action: 'test.ping', priority: -10 });
+  }
+
+  init(): void {
+    const s = this.cfg.size;
+    const geo = new THREE.BoxGeometry(s, s, s);
+    const mat = new THREE.MeshStandardMaterial({ color: this.cfg.color, roughness: 0.45, metalness: 0.1, emissive: 0x401010 });
+    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(8, Math.floor(this.cfg.max)));
+    mesh.count = 0;
+    mesh.castShadow = true;
+    mesh.frustumCulled = false; // instances move anywhere; one tiny draw call
+    mesh.userData.noOriginShift = true; // matrices come from the (already shifted) bodies
+    mesh.name = 'featuretest-cubes';
+    this.ctx.engine.scene.add(mesh);
+    this.mesh = mesh;
+  }
+
+  spawn(p: THREE.Vector3, v: THREE.Vector3 | null): SpawnHandle | null {
+    const { physics } = this.ctx;
+    if (!this.mesh || !physics.world) return null;
+    if (this.cubes.length >= this.mesh.instanceMatrix.count) this.removeAt(0); // recycle the oldest
+    const h = this.cfg.size / 2;
+    const body = physics.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(p.x, p.y + h, p.z)
+        .setLinvel(v?.x ?? 0, v?.y ?? 0, v?.z ?? 0)
+        .setAngvel({ x: (Math.random() - 0.5) * this.cfg.spin, y: (Math.random() - 0.5) * this.cfg.spin, z: (Math.random() - 0.5) * this.cfg.spin }),
+    );
+    const col = physics.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(h, h, h).setDensity(120).setFriction(0.8).setCollisionGroups(groups(G.DEBRIS, G.WORLD | G.PROP | G.PARKED | G.PLAYER | G.DEBRIS | G.PLANE)),
+      body,
+    );
+    physics.tag(col, { kind: 'debris', material: 'plastic' });
+    const interp = new BodyInterpolator();
+    interp.reset(body);
+    const rec = { body, interp, alive: true };
+    this.cubes.push(rec);
+    this.count = this.cubes.length;
+    return {
+      get alive() {
+        return rec.alive;
+      },
+      get position() {
+        if (!rec.alive) return null;
+        const t = rec.body.translation();
+        return new THREE.Vector3(t.x, t.y, t.z);
+      },
+      despawn: () => {
+        const i = this.cubes.indexOf(rec);
+        if (i >= 0) this.removeAt(i);
+      },
+    };
+  }
+
+  private removeAt(i: number): void {
+    const [c] = this.cubes.splice(i, 1);
+    c.alive = false;
+    this.ctx.physics.removeBody(c.body);
+    this.count = this.cubes.length;
+  }
+
+  postStep(): void {
+    for (const c of this.cubes) c.interp.capture(c.body);
+  }
+
+  update(_dt: number, alpha: number): void {
+    if (this.ctx.input.pressed('test.ping')) {
+      this.pings++;
+      this.ctx.events.emit('toast', { text: `🧪 ping ${this.pings}`, ms: 900 });
+    }
+    const m = this.mesh;
+    if (!m) return;
+    for (let i = 0; i < this.cubes.length; i++) {
+      this.cubes[i].interp.apply(this.obj, alpha);
+      this.obj.updateMatrix();
+      m.setMatrixAt(i, this.obj.matrix);
+    }
+    m.count = this.cubes.length;
+    m.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose(): void {
+    while (this.cubes.length) this.removeAt(0);
+    if (this.mesh) {
+      this.mesh.removeFromParent();
+      this.mesh.geometry.dispose();
+      (this.mesh.material as THREE.Material).dispose();
+      this.mesh = null;
+    }
+  }
+}
+
+/** Deliberate duplicates (?featuretest=dupes): both owners must show on the debug overlay. */
+function registerTestDupes(): void {
+  registerFeature({
+    name: 'dupes', slot: 'fx',
+    create: (ctx) => {
+      const hero = 'hero' as PlayerMode;
+      ctx.input.registerAction('test.slam', { label: 'Test slam', keys: ['KeyQ'], modes: [hero] });
+      ctx.input.registerAction('dupe.slam', { label: 'Dupe slam', keys: ['KeyQ'], modes: [hero] });
+      ctx.ui.addButton({ id: 'test.r1', slot: 'r1', label: 'A', icon: '🅰', modes: ['car'] });
+      ctx.ui.addButton({ id: 'dupe.r1', slot: 'r1', label: 'B', icon: '🅱', modes: ['car'] });
+      return { name: 'dupes', init() {} };
+    },
+  });
+}

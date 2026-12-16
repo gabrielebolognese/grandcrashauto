@@ -1,0 +1,336 @@
+import type * as THREE from 'three';
+import { reportError } from '../core/debugOverlay';
+import type { GameContext, PlayerMode } from './contracts';
+
+/**
+ * Z00 · God-menu registries (storage + duplicate checks; the menus are G01 Become/Spawn/Teleport, G11 Codex…).
+ * Features call these at import time or in create(). Plain arrays: zero per-frame cost. Every entry carries its
+ * owner `feature`; a duplicate id is a boot error on the debug overlay (both owners) and the second one is ignored.
+ * Content ids are readable kinds `<kind>.<variant>` (car.coupe, plane.jumbo, jet.viper, barrel.explosive,
+ * city.downtown); Codex ids are feature IDs (H01) or core.<x>. Owner: T1. Names below are FROZEN.
+ */
+
+// ─────────────────────────────── Become (playables) ───────────────────────────────
+/** Position + motion handed from one controllable to the next (LOCAL coordinates). */
+export interface Handoff {
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  yaw: number; // rad, 0 = +Z (CLAUDE.md conventions)
+  pitch: number;
+  agl: number; // m above the ground
+  grounded: boolean;
+}
+
+export interface Playable {
+  readonly id: string;
+  readonly mode: PlayerMode;
+  /** Take control here (spawn / show / wake up). */
+  enter(h: Handoff): void;
+  /** Give control away: hide / park / despawn, and return where it was. */
+  exit(): Handoff;
+  /** Move it (keeps control). */
+  place(h: Handoff): void;
+  /** Where it is now (fills `out`). */
+  handoff(out: Handoff): Handoff;
+  /** Streaming / shadow focus while active. */
+  readonly focus: THREE.Vector3 | null;
+  explode?(): void;
+  reset?(): void;
+  /** F / pad INTERACT: return true when handled. */
+  interact?(): boolean;
+  readonly crashed?: boolean;
+}
+
+export type PlayableGroup = 'Cars' | 'Trucks' | 'Machines' | 'Planes' | 'Jets' | 'Helicopters' | 'Ships' | 'Characters' | 'Other';
+
+export interface PlayableDef {
+  id: string;
+  name: string;
+  icon: string;
+  group: PlayableGroup;
+  mode: PlayerMode;
+  feature: string;
+  /** Becomes airborne (planes, jets, helis, the hero): Become keeps altitude and speed. */
+  air?: boolean;
+  /** Minimum height above ground when becoming it in the air. */
+  minAgl?: number;
+  /** Cruise speed m/s (Become from a standstill in the air). */
+  cruise?: number;
+  get(ctx: GameContext): Playable;
+}
+
+// ─────────────────────────────── Spawn ───────────────────────────────
+export interface SpawnAt {
+  position: THREE.Vector3; // LOCAL
+  yaw: number;
+  velocity?: THREE.Vector3;
+  how: 'front' | 'crosshair' | 'map' | 'sky' | 'command';
+}
+
+export interface SpawnHandle {
+  readonly alive: boolean;
+  readonly position: THREE.Vector3 | null;
+  despawn(): void;
+}
+
+export interface SpawnableDef {
+  id: string;
+  name: string;
+  icon: string;
+  group: string;
+  feature: string;
+  /** Rough cost per instance (perf budget hints in the Spawn menu). */
+  cost?: { bodies?: number; draws?: number };
+  /** Radius (m) it needs; multi-spawns spread by it. */
+  footprint?: number;
+  spawn(at: SpawnAt, ctx: GameContext): SpawnHandle | null;
+}
+
+// ─────────────────────────────── Teleport (places) ───────────────────────────────
+export interface PlaceDef {
+  id: string;
+  name: string;
+  icon: string;
+  category: 'city' | 'airport' | 'biome' | 'wonder' | 'island' | 'tower' | 'site' | 'road' | 'custom';
+  feature: string;
+  /** ABSOLUTE coordinates (absolute = local + ctx.origin.offset). */
+  ax: number;
+  az: number;
+  ay?: number;
+  yaw?: number;
+  /** Distance ring (W01), for the Teleport menu grouping. */
+  ring?: number;
+  blurb?: string;
+  /** How you arrive: in the air (agl m), at a speed, facing a heading (deg, 0 = north). */
+  arrive?: { agl?: number; speed?: number; heading?: number };
+}
+
+// ─────────────────────────────── Codex ───────────────────────────────
+export interface CodexEntry {
+  id: string;
+  title: string;
+  pitch: string;
+  category: string;
+  feature: string;
+  controls: { pc: string; pad: string; phone: string };
+  /** Registered input action ids it uses (the Codex shows their live bindings). */
+  actions?: string[];
+  /** A gca script that sets up a demo (TRY IT): "become hero; wait 1; spawn car.sedan x6 ahead 40". */
+  tryIt?: string;
+}
+
+// ─────────────────────────────── commands + agent state ───────────────────────────────
+/** args = the command's words after its name (lowercased), raw = the whole command as typed. Return a report;
+ * start it with "error:" on failure. */
+export type AgentHandler = (args: string[], raw: string, ctx: GameContext) => string;
+
+export interface AgentCommandOpts {
+  aliases?: string[];
+  /** Owner feature (folder name); default 'core'. */
+  feature?: string;
+  /** Replace an Agent built-in or a core fallback of the same name (teleport, places, become, spawn, try): the old
+   * syntax must keep working (endpoint contract). */
+  override?: true;
+}
+
+export interface AgentCommand {
+  name: string;
+  handler: AgentHandler;
+  doc: string;
+  feature: string;
+  aliases: string[];
+  override: boolean;
+}
+
+// ─────────────────────────────── god menu tabs other lanes fill ───────────────────────────────
+export interface GodItem {
+  id: string;
+  tab: 'weapons' | 'world' | 'time' | 'chaos';
+  section?: string;
+  label: string;
+  icon: string;
+  feature: string;
+  kind: 'button' | 'toggle' | 'slider' | 'choice';
+  get?(): number | boolean | string;
+  set?(v: number | boolean | string): void;
+  onPress?(): void;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: { value: string; label: string }[];
+  /** The gca equivalent, shown for filming. */
+  command?: string;
+}
+
+// ─────────────────────────────── storage ───────────────────────────────
+const playables: PlayableDef[] = [];
+const spawnables: SpawnableDef[] = [];
+const places: PlaceDef[] = [];
+const placeProviders: { fn: (ctx: GameContext) => PlaceDef[]; feature: string }[] = [];
+const codex: CodexEntry[] = [];
+const commands = new Map<string, AgentCommand>(); // name and aliases → command
+const commandList: AgentCommand[] = [];
+const agentState = new Map<string, { read: (ctx: GameContext) => unknown; feature: string }>();
+const godItems: GodItem[] = [];
+const bookmarkParts = new Map<string, (ctx: GameContext) => string>();
+let version = 0;
+
+const ownerOf = (key: string) => (key.includes('.') ? key.slice(0, key.indexOf('.')) : 'core');
+
+function addUnique<T extends { id: string; feature: string }>(list: T[], item: T, what: string): boolean {
+  if (!item || typeof item.id !== 'string' || !item.id) {
+    reportError(`[registry] ${what} without an id`, item);
+    return false;
+  }
+  const prev = list.find((x) => x.id === item.id);
+  if (prev) {
+    reportError(`[registry] duplicate ${what} "${item.id}" from "${prev.feature}" and "${item.feature}": the second one is ignored`);
+    return false;
+  }
+  list.push(item);
+  version++;
+  return true;
+}
+
+export function registerPlayable(d: PlayableDef): void {
+  addUnique(playables, d, 'playable');
+}
+
+export function registerSpawnable(d: SpawnableDef): void {
+  addUnique(spawnables, d, 'spawnable');
+}
+
+/** A fixed place, or a provider of dynamic places (POIs discovered at runtime): providers are asked on every query. */
+export function registerPlace(d: PlaceDef | ((ctx: GameContext) => PlaceDef[])): void {
+  if (typeof d === 'function') {
+    placeProviders.push({ fn: d, feature: (d as { feature?: string }).feature ?? 'provider' });
+    version++;
+    return;
+  }
+  addUnique(places, d, 'place');
+}
+
+export function registerCodex(e: CodexEntry): void {
+  addUnique(codex, e, 'codex entry');
+}
+
+export function registerAgentCommand(name: string, handler: AgentHandler, doc: string, opts?: AgentCommandOpts): void {
+  const feature = opts?.feature ?? 'core';
+  const key = String(name ?? '').toLowerCase().trim();
+  if (!key || /\s/.test(key) || typeof handler !== 'function') {
+    reportError(`[registry] agent command "${name}" (${feature}): needs a one-word name and a handler`);
+    return;
+  }
+  const cmd: AgentCommand = { name: key, handler, doc: doc ?? '', feature, aliases: (opts?.aliases ?? []).map((a) => a.toLowerCase()), override: !!opts?.override };
+  for (const n of [key, ...cmd.aliases]) {
+    const prev = commands.get(n);
+    if (!prev) continue;
+    // a feature may replace core's minimal fallback (become / spawn / teleport / try) with override: true
+    if (prev.feature === 'core' && feature !== 'core' && cmd.override) {
+      removeCommand(prev);
+      continue;
+    }
+    reportError(`[registry] duplicate agent command "${n}" from "${prev.feature}" and "${feature}": the second one is ignored`);
+    return;
+  }
+  for (const n of [key, ...cmd.aliases]) commands.set(n, cmd);
+  commandList.push(cmd);
+  version++;
+}
+
+function removeCommand(c: AgentCommand): void {
+  for (const [n, v] of commands) if (v === c) commands.delete(n);
+  const i = commandList.indexOf(c);
+  if (i >= 0) commandList.splice(i, 1);
+}
+
+/** gca.json().features[key] = read(ctx) (namespaced: 'hero' or 'hero.form'). */
+export function registerAgentState(key: string, read: (ctx: GameContext) => unknown): void {
+  if (agentState.has(key)) {
+    reportError(`[registry] duplicate agent state "${key}" (${agentState.get(key)!.feature} and ${ownerOf(key)}): the second one is ignored`);
+    return;
+  }
+  agentState.set(key, { read, feature: ownerOf(key) });
+  version++;
+}
+
+export function registerGodItem(i: GodItem): void {
+  addUnique(godItems, i, 'god-menu item');
+}
+
+/** G14 bookmarks: each part returns gca command lines that recreate its state ('' = nothing to save). */
+export function registerBookmarkPart(key: string, save: (ctx: GameContext) => string): void {
+  if (bookmarkParts.has(key)) {
+    reportError(`[registry] duplicate bookmark part "${key}": the second one is ignored`);
+    return;
+  }
+  bookmarkParts.set(key, save);
+  version++;
+}
+
+/** Read access for the menus, the command language and the health checks. */
+export const registry = {
+  /** Bumps on every registration (menus rebuild when it changes). */
+  get version(): number {
+    return version;
+  },
+  playables(): readonly PlayableDef[] {
+    return playables;
+  },
+  playable(id: string): PlayableDef | undefined {
+    return playables.find((p) => p.id === id);
+  },
+  spawnables(): readonly SpawnableDef[] {
+    return spawnables;
+  },
+  spawnable(id: string): SpawnableDef | undefined {
+    return spawnables.find((p) => p.id === id);
+  },
+  /** Fixed places + every provider's current places (first id wins). */
+  places(ctx: GameContext): readonly PlaceDef[] {
+    if (!placeProviders.length) return places;
+    const out = places.slice();
+    const seen = new Set(out.map((p) => p.id));
+    for (const pr of placeProviders) {
+      let list: PlaceDef[] = [];
+      try {
+        list = pr.fn(ctx) ?? [];
+      } catch (err) {
+        reportError(`[registry] place provider (${pr.feature}) threw`, err);
+      }
+      for (const p of list) {
+        if (!p || seen.has(p.id)) continue;
+        seen.add(p.id);
+        out.push(p);
+      }
+    }
+    return out;
+  },
+  codex(): readonly CodexEntry[] {
+    return codex;
+  },
+  commands(): readonly AgentCommand[] {
+    return commandList;
+  },
+  /** A command by name or alias. */
+  command(name: string): AgentCommand | undefined {
+    return commands.get(name.toLowerCase());
+  },
+  agentState(ctx: GameContext): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of agentState) {
+      try {
+        out[k] = v.read(ctx);
+      } catch (err) {
+        out[k] = `error: ${(err as Error)?.message ?? err}`;
+      }
+    }
+    return out;
+  },
+  godItems(): readonly GodItem[] {
+    return godItems;
+  },
+  bookmarkParts(): ReadonlyMap<string, (ctx: GameContext) => string> {
+    return bookmarkParts;
+  },
+};

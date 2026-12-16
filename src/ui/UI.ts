@@ -6,7 +6,7 @@ import type { GameState } from '../core/events';
 import type { InputDevice } from '../core/Input';
 import { isMobileDevice } from '../core/Quality';
 import { toggleFullscreen } from '../game/Game';
-import type { GameContext, IUI } from '../game/contracts';
+import type { GameContext, HudButtonHandle, HudButtonSpec, IUI } from '../game/contracts';
 import { DebugPanel } from './debug/DebugPanel';
 import { h, isTouchPrimary } from './dom';
 import { installGestureGuards } from './gestures';
@@ -30,6 +30,7 @@ import { FlightHud } from './hud/FlightHud';
 import { Stunts } from './hud/Stunts';
 import { setWidgetSound } from './widgets';
 import { RecMode } from './RecMode';
+import { HudSlots } from './hud/Slots';
 
 type SubScreen = { kind: 'settings' | 'credits'; parent: GameState };
 
@@ -63,6 +64,8 @@ export class UI implements IUI, UIHost {
   private debugPanel: DebugPanel | null = null;
   private nav!: MenuNav;
   private rec!: RecMode;
+  /** Part 4 (Z00): feature buttons in fixed slots (exists before init: features add buttons in create()). */
+  private slots: HudSlots;
 
   private inited = false;
   private state: GameState = 'boot';
@@ -84,6 +87,17 @@ export class UI implements IUI, UIHost {
   constructor(readonly ctx: GameContext) {
     this.device = isTouchPrimary() || this.isMobile ? 'touch' : 'keyboard';
     this.seenInputDevice = 'keyboard';
+    this.slots = new HudSlots(ctx);
+  }
+
+  /** Part 4 (Z00): a feature button in a fixed HUD slot (see src/ui/hud/Slots.ts). */
+  addButton(spec: HudButtonSpec): HudButtonHandle {
+    return this.slots.add(spec);
+  }
+
+  /** Every feature button (registry dump / debug panel). */
+  hudButtons(): readonly { id: string; slot: string; modes: readonly string[] | 'all'; shown: boolean }[] {
+    return this.slots.list();
   }
 
   // ─────────────────────────────── IUI ───────────────────────────────
@@ -129,6 +143,7 @@ export class UI implements IUI, UIHost {
       this.stunts.el,
       this.flightCtl.el,
       this.touch.el,
+      this.slots.el,
       this.topbar.el,
       this.hud.fps,
       this.toasts.el,
@@ -367,6 +382,7 @@ export class UI implements IUI, UIHost {
     cv.addEventListener('pointerdown', (e) => {
       if (this.state !== 'driving' || this.dragId !== null) return;
       if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+      if (e.pointerType === 'mouse' && this.ctx.input.mouseClaimed(e.button)) return; // a feature's fire / aim button
       this.dragId = e.pointerId;
       this.dragX = e.clientX;
       this.dragY = e.clientY;
@@ -423,6 +439,7 @@ export class UI implements IUI, UIHost {
       const mapOpen = !!this.ctx.nav?.mapOpen;
       this.pause.el.classList.toggle('under-map', mapOpen);
     }
+    this.slots.update(dt, st === 'driving' && !this.rotate?.shown, this.ctx.game.mode, this.touchOn);
     this.hud.updateFps(dt);
     this.rec.update(dt);
     this.debugPanel?.update(dt);
@@ -432,9 +449,10 @@ export class UI implements IUI, UIHost {
   private refreshLayers(): void {
     const driving = this.state === 'driving';
     const plane = driving && this.ctx.game.mode === 'plane';
+    const car = driving && this.ctx.game.mode === 'car'; // part 4 modes bring their own controls
     const touch = this.touchOn && !this.rotate?.shown;
     const planes = this.ctx.planes;
-    this.touch.setVisible(driving && !plane && touch);
+    this.touch.setVisible(car && touch);
     // the replay bar lives in the flight HUD: up during any replay (one started from the control room in the car too)
     this.flightHud.setVisible(plane || (driving && !!this.ctx.replay?.active));
     const walking = plane && !!this.ctx.walker?.active;
@@ -442,11 +460,16 @@ export class UI implements IUI, UIHost {
     this.flightCtl.setVisible(plane && touch && !planes?.crashed && !planes?.inCockpitSequence && !walking && !replay);
     this.walkCtl.setVisible(walking && !replay);
     this.root.classList.toggle('replaying', replay);
-    this.stunts.setVisible(driving && !plane);
+    this.stunts.setVisible(car);
   }
 
   private refreshMode(): void {
-    const plane = this.ctx.game.mode === 'plane';
+    const mode = this.ctx.game.mode;
+    if (this.root.dataset.mode !== mode) {
+      this.root.dataset.mode = mode; // #ui-root[data-mode] lets CSS show per-mode layers
+      this.touch.releaseAll();
+    }
+    const plane = mode === 'plane';
     if (plane === this.planeMode) return;
     this.planeMode = plane;
     this.root.classList.toggle('mode-plane', plane);

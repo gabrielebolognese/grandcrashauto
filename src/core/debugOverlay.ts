@@ -1,16 +1,27 @@
 /** On-screen error overlay for ?debug (spec §14). Owner: core. */
 let overlay: HTMLDivElement | null = null;
 let enabled = false;
+/** Errors reported before the overlay was installed (feature registrations run at import time): replayed on install. */
+const early: [string, unknown][] = [];
 
 export function installDebugOverlay(): void {
+  if (enabled) return;
   enabled = true;
   window.addEventListener('error', (e) => reportError('[window] ' + (e.message || 'error'), e.error));
   window.addEventListener('unhandledrejection', (e) => reportError('[promise] unhandled rejection', e.reason));
+  for (const [label, err] of early.splice(0)) show(label, err);
 }
 
 export function reportError(label: string, err?: unknown): void {
   console.error(label, err);
-  if (!enabled) return;
+  if (!enabled) {
+    if (early.length < 40) early.push([label, err]);
+    return;
+  }
+  show(label, err);
+}
+
+function show(label: string, err?: unknown): void {
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'debug-errors';

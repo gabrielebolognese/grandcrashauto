@@ -14,6 +14,9 @@ import type { CityData, Pose, DistrictId } from '../world/types';
 import type {
   BlastInfo, CrashOutcome, ImpactInfo, PlaneState, PlaneTypeId, PlaneVisual, TrackedPlane, WreckPiece,
 } from '../plane/types';
+import type { FeatureMap } from './features';
+import type { ICommands } from './commands';
+import type { Handoff, Playable } from './registry';
 
 /**
  * MODULE CONTRACTS. Owner: core. Every module implements one interface below in its own directory and is wired in
@@ -81,6 +84,12 @@ export interface GameContext {
   highways: IHighways;
   /** True when ?debug is in the URL. */
   debug: boolean;
+  /** Part 4 (Z00): every created feature system by folder name (typed through the augmentable FeatureMap). */
+  features: Partial<FeatureMap>;
+  /** Part 4 (Z00): the command language of gca.do, ALWAYS present (also without ?agent): Codex TRY IT, bookmarks, attract. */
+  commands: ICommands;
+  /** Part 4 (Z00): who the player controls (car, plane or any registered playable: Become). */
+  control: IControl;
 }
 
 /** High-level game actions (implemented by Game.ts), used by UI / garage. */
@@ -109,9 +118,38 @@ export interface GameActions {
   slowMo(scale: number, duration: number): void;
   /** Teleport the CAR to a pose with a fade (map teleport). Ignored while the car is exploded. */
   teleportCar(pose: Pose): void;
+  /** Part 4 (Z00): an owner blocks gameplay input (god menu, Codex, editor); Game ANDs every block into input.enabled. */
+  blockInput(owner: string, on: boolean): void;
+  /**
+   * Part 4 (Z00): hold a time scale (slow-mo, photo mode, menu backdrop, sliders); null releases the hold.
+   * Effective engine.timeScale = min(all holds) × the explosion slow-mo dip. Nobody writes engine.timeScale directly.
+   */
+  holdTimeScale(owner: string, scale: number | null): void;
 }
 
-export type PlayerMode = 'car' | 'plane';
+/**
+ * Who the player controls in the 'driving' state. Part 4 features add theirs by module augmentation:
+ *   declare module '../../game/contracts' { interface PlayerModes { hero: true } }
+ * Input fills the generic block (moveX/moveY, look, up, down, boost) in every mode except car / plane.
+ */
+export interface PlayerModes {
+  car: true;
+  plane: true;
+  foot: true;
+}
+export type PlayerMode = keyof PlayerModes;
+
+/** Part 4 (Z00): the control manager (src/game/control): Become, hand-offs, placement. */
+export interface IControl {
+  /** What the player controls now (core car / plane adapters, or a registered playable). */
+  readonly active: Playable;
+  /** Become a registered playable at the same position, velocity and altitude. Resolves to a report ('error: …' on failure). */
+  become(id: string, opts?: { keepBehind?: boolean; agl?: number; speed?: number }): Promise<string>;
+  /** Pose + motion of what the player controls now (LOCAL coordinates). */
+  handoff(out?: Handoff): Handoff;
+  /** Move what the player controls to h (LOCAL), keeping it. */
+  place(h: Handoff): void;
+}
 
 // ─────────────────────────────── world (src/world) ───────────────────────────────
 export interface IWorld extends GameSystem {
@@ -588,6 +626,54 @@ export interface IUI extends GameSystem {
   /** Recording mode: every button tiny and gathered in one corner, the rest of the screen clear. */
   setRecMode?(on: boolean): void;
   readonly recMode?: boolean;
+  /**
+   * Part 4 (Z00): a HUD button in a fixed slot (phone buttons never overlap; U01 lays the slots out). Works before
+   * init (features call it in create()). A second button in an exclusive slot for an intersecting mode set is a boot
+   * error (debug overlay) and is not shown.
+   */
+  addButton(spec: HudButtonSpec): HudButtonHandle;
+}
+
+/**
+ * HUD slots: r1..r6 = the mode's own buttons (right thumb columns), fire / alt / weapon = the weapon cluster, god /
+ * map = top corners. Exclusive per mode. chip (max 4 shown, top bar) and context (1 shown, bottom centre) are
+ * priority queues any number of features can post to.
+ */
+export type HudSlot = 'r1' | 'r2' | 'r3' | 'r4' | 'r5' | 'r6' | 'fire' | 'alt' | 'weapon' | 'context' | 'chip' | 'god' | 'map';
+
+export interface HudButtonSpec {
+  /** '<feature>.<thing>', unique. */
+  id: string;
+  slot: HudSlot;
+  label: string;
+  /** Emoji or short glyph. */
+  icon: string;
+  modes: readonly PlayerMode[] | 'all';
+  /** Registered input action: tapped on press ('hold' actions are held while the finger is down); its key shows as a badge. */
+  action?: string;
+  onPress?(): void;
+  onHold?(down: boolean): void;
+  onLongPress?(): void;
+  /** Default 450 ms. With onLongPress, a short tap fires onPress on release. */
+  longPressMs?: number;
+  /** Polled at 5 Hz (DOM writes only on change). */
+  visible?(): boolean;
+  active?(): boolean;
+  /** 0..1 ring (charge, cooldown, reload), polled at 5 Hz; negative hides it. */
+  progress?(): number;
+  /** chip / context: higher wins the visible places. */
+  priority?: number;
+  /** Only on touch screens (desktop players use the key). */
+  touchOnly?: boolean;
+}
+
+export interface HudButtonHandle {
+  readonly el: HTMLElement;
+  setLabel(t: string): void;
+  setIcon(i: string): void;
+  /** Short highlight pulse (something happened). */
+  flash(): void;
+  remove(): void;
 }
 
 // =============================== PART 2: planes, breakup, navigation ===============================

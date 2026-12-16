@@ -1,0 +1,203 @@
+/*
+ * Z00 · HUD slots (src/ui/hud/Slots.ts). Fixed places for feature buttons; U01 owns the final geometry.
+ * Right thumb: FIRE in the corner, ALT above it, WEAPON chip left of FIRE, mode buttons r1–r3 (column A, bottom-up
+ * above ALT) and r4–r6 (column B, inward). Top: GOD left, MAP right, chips centre. CONTEXT above the 💥 button.
+ * In car mode on a touch screen the pedals own the bottom-right corner: the cluster shifts left of them.
+ */
+.hud-slots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+  --u: calc(var(--cs, 1) * 1px);
+  --shift: 0px;
+  --lift: 0px;
+}
+.hud-slots.visible {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.3s ease;
+}
+#ui-root.is-touch[data-mode='car'] .hud-slots {
+  --shift: calc(178 * var(--u));
+}
+#ui-root.replaying .hud-slots,
+#ui-root.ui-hidden .hud-slots {
+  display: none;
+}
+
+.hs-slot {
+  position: absolute;
+  display: flex;
+  gap: calc(8 * var(--u));
+  pointer-events: none;
+}
+.hs-slot:empty {
+  display: none;
+}
+.hs-fire {
+  right: calc(var(--sr) + 18 * var(--u) + var(--shift));
+  bottom: calc(var(--gb) + 14 * var(--u) + var(--lift));
+}
+.hs-alt {
+  right: calc(var(--sr) + 29 * var(--u) + var(--shift));
+  bottom: calc(var(--gb) + 102 * var(--u) + var(--lift));
+}
+.hs-weapon {
+  right: calc(var(--sr) + 104 * var(--u) + var(--shift));
+  bottom: calc(var(--gb) + 36 * var(--u) + var(--lift));
+}
+.hs-r1, .hs-r2, .hs-r3 {
+  right: calc(var(--sr) + 18 * var(--u) + var(--shift));
+}
+.hs-r4, .hs-r5, .hs-r6 {
+  right: calc(var(--sr) + 74 * var(--u) + var(--shift));
+}
+.hs-r1, .hs-r4 { bottom: calc(var(--gb) + 166 * var(--u) + var(--lift)); }
+.hs-r2, .hs-r5 { bottom: calc(var(--gb) + 220 * var(--u) + var(--lift)); }
+.hs-r3, .hs-r6 { bottom: calc(var(--gb) + 274 * var(--u) + var(--lift)); }
+.hs-god {
+  left: calc(var(--sl) + 10 * var(--u));
+  top: calc(var(--st) + 10 * var(--u));
+}
+.hs-map {
+  right: calc(var(--sr) + 10 * var(--u));
+  top: calc(var(--st) + 10 * var(--u));
+}
+.hs-chip {
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--st) + 62 * var(--u));
+}
+.hs-context {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--gb) + 74 * var(--u));
+}
+
+/* ── buttons ── */
+.hs-btn {
+  position: relative;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: calc(48 * var(--u));
+  height: calc(48 * var(--u));
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  background: rgba(22, 26, 44, 0.62); /* no backdrop-filter: over the WebGL canvas it forces a read-back every frame */
+  color: #fff;
+  font: 800 calc(8.5 * var(--u)) / 1 var(--font-display, system-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+.hs-btn[hidden] {
+  display: none;
+}
+.hs-icon {
+  font-size: calc(19 * var(--u));
+  line-height: 1;
+}
+.hs-label {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 3px;
+}
+.hs-kbd {
+  position: absolute;
+  top: calc(-5 * var(--u));
+  right: calc(-5 * var(--u));
+  min-width: calc(15 * var(--u));
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #1d2033;
+  font: 800 calc(8.5 * var(--u)) / 1.2 var(--font-mono, monospace);
+  text-transform: none;
+}
+.hs-kbd[hidden],
+#ui-root.is-touch .hs-kbd {
+  display: none;
+}
+.hs-btn.down {
+  transform: scale(0.92);
+  background: rgba(255, 122, 107, 0.6);
+}
+.hs-btn.active {
+  border-color: #ffe39a;
+  box-shadow: 0 0 0 2px rgba(255, 227, 154, 0.55), 0 0 18px rgba(255, 179, 138, 0.6);
+}
+.hs-btn.has-prog::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  background: conic-gradient(#ffe39a calc(var(--p, 0) * 360deg), transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  pointer-events: none;
+}
+.hs-btn.flash {
+  animation: hs-flash 0.45s ease-out;
+}
+@keyframes hs-flash {
+  0% { box-shadow: 0 0 0 0 rgba(255, 227, 154, 0.9); transform: scale(1.12); }
+  100% { box-shadow: 0 0 0 14px rgba(255, 227, 154, 0); transform: scale(1); }
+}
+
+/* the weapon cluster */
+.hs-in-fire {
+  width: calc(76 * var(--u));
+  height: calc(76 * var(--u));
+  background: rgba(214, 64, 52, 0.62);
+  border-color: rgba(255, 210, 190, 0.7);
+}
+.hs-in-fire .hs-icon {
+  font-size: calc(28 * var(--u));
+}
+.hs-in-alt {
+  width: calc(54 * var(--u));
+  height: calc(54 * var(--u));
+}
+.hs-in-weapon,
+.hs-in-chip,
+.hs-in-context {
+  flex-direction: row;
+  gap: calc(5 * var(--u));
+  width: auto;
+  min-width: calc(60 * var(--u));
+  height: calc(30 * var(--u));
+  padding: 0 calc(10 * var(--u));
+  border-radius: calc(15 * var(--u));
+}
+.hs-in-weapon .hs-icon,
+.hs-in-chip .hs-icon,
+.hs-in-context .hs-icon {
+  font-size: calc(15 * var(--u));
+}
+.hs-in-context {
+  height: calc(38 * var(--u));
+  padding: 0 calc(16 * var(--u));
+  font-size: calc(11 * var(--u));
+  background: rgba(22, 26, 44, 0.7);
+}
+.hs-in-god,
+.hs-in-map {
+  width: calc(44 * var(--u));
+  height: calc(44 * var(--u));
+  border-radius: calc(12 * var(--u));
+}
