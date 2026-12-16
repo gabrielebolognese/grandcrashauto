@@ -1,0 +1,109 @@
+/* Avionics blackout (src/plane/Blackout.ts): an electric tear, a dark scanline vignette and a CRT power-on sweep over
+   the 3D view, and the HUD dying. Plain gradients and opacity only: no backdrop-filter, no blend modes over the canvas. */
+.pbo {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s, visibility 0s linear 0.3s;
+}
+.pbo.on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.06s;
+}
+.pbo > i {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.pbo-scan {
+  opacity: 0;
+  transition: opacity 0.35s;
+  background:
+    radial-gradient(ellipse 78% 72% at 50% 50%, transparent 42%, rgba(3, 6, 16, 0.66) 100%),
+    repeating-linear-gradient(0deg, rgba(150, 215, 255, 0.075) 0 1px, transparent 1px 3px);
+}
+.pbo.zap .pbo-scan,
+.pbo.dead .pbo-scan {
+  opacity: 1;
+  animation: pbo-sputter 1.7s steps(1) infinite;
+}
+.pbo.boot .pbo-scan {
+  opacity: 0.3;
+}
+.pbo-tear {
+  opacity: 0;
+  background:
+    linear-gradient(180deg, transparent 0 17%, rgba(200, 238, 255, 0.5) 17% 18.6%, transparent 18.6% 46%,
+      rgba(255, 255, 255, 0.38) 46% 46.9%, transparent 46.9% 70%, rgba(150, 205, 255, 0.45) 70% 72.4%, transparent 72.4%),
+    radial-gradient(ellipse at 50% 38%, rgba(226, 242, 255, 0.42), rgba(120, 170, 255, 0.1) 62%, transparent 82%);
+}
+.pbo.zap .pbo-tear {
+  animation: pbo-tear 0.4s steps(6) both;
+}
+.pbo > .pbo-line {
+  top: 50%;
+  bottom: auto;
+  height: 2px;
+  opacity: 0;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, transparent, rgba(200, 240, 255, 0.95) 18%, #fff 50%, rgba(200, 240, 255, 0.95) 82%, transparent);
+  box-shadow: 0 0 18px 4px rgba(140, 210, 255, 0.55);
+}
+.pbo.boot .pbo-line {
+  animation: pbo-boot 0.9s ease-out both;
+}
+@keyframes pbo-tear {
+  0% { opacity: 1; transform: translateX(0); }
+  20% { opacity: 0.2; transform: translateX(-3%); }
+  40% { opacity: 0.9; transform: translateX(2%) scaleY(1.04); }
+  60% { opacity: 0.1; transform: translateX(-1%); }
+  80% { opacity: 0.6; transform: translateX(1.5%); }
+  100% { opacity: 0; transform: none; }
+}
+@keyframes pbo-sputter {
+  0%, 100% { opacity: 1; }
+  31% { opacity: 0.55; }
+  33% { opacity: 1; }
+  64% { opacity: 0.72; }
+  66% { opacity: 1; }
+}
+@keyframes pbo-boot {
+  0% { transform: scaleX(0); opacity: 1; }
+  35% { transform: scaleX(1); opacity: 1; }
+  70% { transform: scaleX(1) scaleY(30); opacity: 0.32; }
+  100% { transform: scaleX(1) scaleY(60); opacity: 0; }
+}
+
+/* The HUD dies. The flight HUD markup is FlightHud.ts (T1); it is styled from here off the #ui-root class
+   `pbo-on`, so T1's files stay untouched. Alerts glitch (still readable: RADOME HIT is the message), the stall
+   banner is gone (no stall warning while blind), engine lamps grey out; the weapon crosshair stutters, no lock box. */
+.pbo-on .flight-hud .fl-caution.show {
+  animation: pbo-glitch 0.22s steps(2) infinite;
+}
+.pbo-on .flight-hud .fl-stall {
+  display: none;
+}
+.pbo-on .flight-hud .eng-btn {
+  filter: grayscale(1) brightness(0.55);
+  animation: pbo-dim 1.3s steps(1) infinite;
+}
+.pbo-on .wpn-root .wpn-cross {
+  animation: pbo-dim 0.9s steps(1) infinite;
+}
+.pbo-on .wpn-root .wpn-lock {
+  display: none;
+}
+@keyframes pbo-glitch {
+  0% { transform: translate(-2px, 0); text-shadow: 2px 0 rgba(255, 60, 60, 0.85), -2px 0 rgba(60, 200, 255, 0.85); }
+  50% { transform: translate(2px, 1px); text-shadow: -2px 0 rgba(255, 60, 60, 0.85), 2px 0 rgba(60, 200, 255, 0.85); opacity: 0.72; }
+  100% { transform: none; }
+}
+@keyframes pbo-dim {
+  0%, 100% { opacity: 0.35; }
+  12% { opacity: 0.9; }
+  14% { opacity: 0.2; }
+  55% { opacity: 0.45; }
+}

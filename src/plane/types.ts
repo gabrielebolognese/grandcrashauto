@@ -86,6 +86,8 @@ export interface PlaneInstruments {
   engines: PlaneEngineStatus[];
   stall: boolean;
   flicker: number; // 0..1 (failing electrics)
+  /** Avionics power 0..1 (E03 radome strike blackout): 0 = dark glass, rising = rebooting with red fail flags. Default 1. */
+  power?: number;
 }
 
 /**
@@ -206,6 +208,8 @@ export interface PlaneState {
   outOfMap: { state: 'ok' | 'warning' | 'failing'; countdown: number; distance: number; failed: number; total: number };
   damage: { tailLost: boolean; split: boolean; drag: number };
   canExit: boolean;
+  /** Seconds of avionics blackout left (E03 radome strike: dark PFD, dead flight HUD, no stall warning); 0 = normal. */
+  blackout?: number;
 }
 
 export type CrashOutcome = 'landing' | 'hardLanding' | 'groundCrash' | 'waterCrash' | 'ditching' | 'building';

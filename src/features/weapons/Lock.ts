@@ -48,6 +48,12 @@ export class Lock {
       if (!L.target || !L.target.alive()) this.reset();
       return;
     }
+    // avionics blackout (E03 radome strike): the plane's seeker and lock computer are dead
+    const hk = w.host?.kind;
+    if ((hk === 'plane' || hk === 'jet') && (this.ctx.planes.state.blackout ?? 0) > 0) {
+      if (L.target || L.progress) this.reset();
+      return;
+    }
     const spec = def?.lock;
     const seeking = armed && !!spec && def!.alt === 'lock' && (w.input.held('weapon.alt') || w.uiAlt || w.agentAltT > 0);
     if (!seeking || !spec) {

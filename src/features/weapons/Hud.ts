@@ -113,6 +113,7 @@ export class WeaponHud {
       else if (def.heatMax && slot.heat > def.heatMax * 0.6) state = 'HOT';
       else if (w.lock.locked) state = 'LOCKED';
       else if (def.alt === 'detonate') state = 'ALT = BOOM';
+      if (state !== 'RELOAD' && mode === 'plane' && (ctx.planes.state.blackout ?? 0) > 0) state = 'BLACKOUT'; // E03 radome strike
       if (state !== last.state) {
         last.state = state;
         this.chipState.textContent = state;

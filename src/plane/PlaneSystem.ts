@@ -12,6 +12,7 @@ import {
 import { FlightModel, defaultInputs, planeCfg, speedPush, type FlightInputs, type PlaneCfg } from './FlightModel';
 import { PlaneGear } from './PlaneGear';
 import { TempAirfield, airfieldFromCity, shiftAirfield, type AirfieldInfo } from './airfield';
+import { AvionicsBlackout, registerBlackoutCommands } from './Blackout';
 
 /**
  * Flyable planes (SPEC-PART2 §4–§9, §11 flow; SPEC-PART3 §2/§6 geography, weather, night lights). Owner: flight.
@@ -36,6 +37,7 @@ export function emptyPlaneState(): PlaneState {
     outOfMap: { state: 'ok', countdown: 0, distance: 0, failed: 0, total: 0 },
     damage: { tailLost: false, split: false, drag: 0 },
     canExit: false,
+    blackout: 0,
   };
 }
 
@@ -178,8 +180,12 @@ export class PlaneSystem implements IPlaneSystem {
   private readonly target: PlaneCameraTarget = { object: new THREE.Object3D(), kind: 'plane', size: 10, velocity: new THREE.Vector3() };
   private readonly propAngles: number[] = [];
   private readonly instEngines: PlaneEngineStatus[] = [];
+  /** E03 radome strike: dark glass, dead HUD, no stall warning, then a reboot (`blackout(s)`). */
+  private readonly avionics: AvionicsBlackout;
 
-  constructor(private ctx: GameContext) {}
+  constructor(private ctx: GameContext) {
+    this.avionics = new AvionicsBlackout(ctx);
+  }
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
   /** ms spent in init (debug). */
@@ -203,6 +209,11 @@ export class PlaneSystem implements IPlaneSystem {
       }
     }
     ctx.events.on('originShift', ({ delta }) => this.onOriginShift(delta.x, delta.z));
+    try {
+      registerBlackoutCommands(ctx);
+    } catch (err) {
+      reportError('[planes] blackout commands', err);
+    }
     const params = new URLSearchParams(location.search);
     const p = params.get('plane') as PlaneTypeId | null;
     if (p && (PLANE_TYPES as readonly string[]).includes(p)) this.pending = { type: p, air: params.has('air') };
@@ -211,6 +222,7 @@ export class PlaneSystem implements IPlaneSystem {
 
   dispose(): void {
     this.teardownFlight();
+    this.avionics.dispose();
     for (const rec of this.parked.values()) {
       this.ctx.physics.removeBody(rec.body);
       this.ctx.engine.scene.remove(rec.visual.root);
@@ -773,6 +785,7 @@ export class PlaneSystem implements IPlaneSystem {
     }
     if (this.oom.state !== 'ok') ctx.events.emit('outOfMap', { state: 'ok', countdown: 0 });
     this.oom.state = 'ok';
+    this.avionics.clear();
   }
 
   /** Current plane goes back to its stand (repaired, parked) — the flight is over. */
@@ -1413,6 +1426,23 @@ export class PlaneSystem implements IPlaneSystem {
     }
     ctx.game.slowMo(0.5, 1.0);
     ctx.events.emit('masterCaution', { text: 'FIRE — TAIL', level: 'warning' });
+  }
+
+  /**
+   * Avionics blackout (T4's E03 ask: a bolt into the nose / radome): the cockpit glass goes dark, the flight HUD dies,
+   * the stall warning goes silent and weapon locks drop for `seconds` (a longer one extends it; 0 = power back now),
+   * then the screens reboot with red fail flags clearing one by one.
+   */
+  blackout(seconds: number): void {
+    if (!(seconds > 0)) {
+      this.avionics.clear();
+      this.state.blackout = 0;
+      return;
+    }
+    if (!this.active || !this.visual) return;
+    this.avionics.start(seconds);
+    this.state.blackout = this.avionics.left;
+    this.instT = 0; // the panel goes dark on the next frame
   }
 
   skipSequence(): void {
@@ -2079,9 +2109,10 @@ export class PlaneSystem implements IPlaneSystem {
           /* camera */
         }
       }
+      this.avionics.update(dt);
       this.updateVisual(dt, realDt, visual, night);
       this.fillState();
-    }
+    } else if (this.avionics.left > 0) this.avionics.clear();
     if (this.active) {
       if (this.crashed) this.crashTime += realDt;
       this.updateCameraTarget(realDt);
@@ -2150,10 +2181,11 @@ export class PlaneSystem implements IPlaneSystem {
       this.instT = 1 / 15;
       for (let i = 0; i < this.engines.length; i++) this.instEngines[i] = this.engines[i].st.status;
       const s = this.state;
-      const flicker = this.inCockpitSequence ? 0.5 + Math.random() * 0.5 : this.oom.state === 'failing' ? 0.25 : this.tailLost ? 0.35 : 0;
+      const dark = this.avionics.left > 0; // E03 radome strike: flicker 1 + the glass dark / rebooting
+      const flicker = dark ? 1 : this.inCockpitSequence ? 0.5 + Math.random() * 0.5 : this.oom.state === 'failing' ? 0.25 : this.tailLost ? 0.35 : 0;
       visual.setInstruments({
         airspeedKmh: s.airspeedKmh, altitude: s.altitude, verticalSpeed: s.verticalSpeed, heading: s.heading, throttle: this.throttle,
-        engines: this.instEngines, stall: s.stallWarning, flicker,
+        engines: this.instEngines, stall: s.stallWarning, flicker, power: dark ? this.avionics.power : 1,
       });
     }
     // Fire trails stretch and grow with airspeed.
@@ -2204,7 +2236,7 @@ export class PlaneSystem implements IPlaneSystem {
       s.aoa = model.alpha / DEG;
       s.onGround = this.onGround;
       s.stall = model.stall && !this.onGround;
-      s.stallWarning = model.stallWarning && !this.crashed;
+      s.stallWarning = model.stallWarning && !this.crashed && this.avionics.left <= 0; // blind in a blackout
     } else {
       const obj = this.cameraTarget?.object;
       if (obj) obj.getWorldPosition(s.position);
@@ -2221,6 +2253,7 @@ export class PlaneSystem implements IPlaneSystem {
     s.brake = this.parking || this.ctx.input.state.planeBrake;
     s.canExit = !!body && !this.crashed && this.onGround && s.groundSpeedKmh < CONFIG.planes.exitMaxKmh && !this.busy;
     s.phase = this.split ? 'destroyed' : this.crashed ? 'crashed' : this.onGround ? (this.parking && s.groundSpeedKmh < 1 ? 'parked' : 'ground') : 'flying';
+    s.blackout = this.avionics.left;
     if (s.stallWarning !== this.stallWarnOn) {
       this.stallWarnOn = s.stallWarning;
       this.ctx.events.emit('stallWarning', { on: s.stallWarning });

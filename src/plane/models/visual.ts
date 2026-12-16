@@ -460,7 +460,11 @@ export class PlaneVisualImpl implements PlaneVisual {
         this.panel.draw(this.instr, this.time);
       }
       const fl = this.instr.flicker || 0;
-      const k = fl > 0 ? 1 - fl * (Math.random() < 0.35 ? 0.4 + Math.random() * 0.6 : Math.random() * 0.15) : 1;
+      let k = fl > 0 ? 1 - fl * (Math.random() < 0.35 ? 0.4 + Math.random() * 0.6 : Math.random() * 0.15) : 1;
+      // avionics blackout (E03 radome strike): dark glass that sputters back for a frame now and then; rebooting
+      // screens come up through the flicker
+      const pw = this.instr.power ?? 1;
+      if (pw < 1) k = pw <= 0 ? (Math.random() < 0.07 ? 0.25 + Math.random() * 0.45 : 0.035) : Math.min(k, 0.3 + 0.7 * pw);
       this.instrMat.color.setScalar(k);
     }
   }

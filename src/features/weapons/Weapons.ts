@@ -1322,7 +1322,7 @@ export class Weapons implements IWeapons {
     };
     const part = (req.collider !== undefined ? (this.ctx.physics.tagOf(req.collider)?.data as { part?: string } | undefined)?.part : undefined) ?? 'fuselageCenter';
     if (explosive) {
-      ms.damageSkyPlane(plane, req.position, part, WARHEAD[def?.hit.fx ?? 'medium'] ?? 'medium');
+      ms.strike(plane, req.position, part, WARHEAD[def?.hit.fx ?? 'medium'] ?? 'medium');
       echo();
       return true;
     }
@@ -1330,7 +1330,7 @@ export class Weapons implements IWeapons {
     const hp = (this.skyHp.get(key) ?? 0) + (def?.hit.dp ?? 8);
     if (hp >= WCFG.skyPartHp) {
       this.skyHp.delete(key);
-      ms.damageSkyPlane(plane, req.position, part, 'small');
+      ms.strike(plane, req.position, part, 'small');
       this.ctx.events.emit('toast', { text: `💥 ${plane.name}: ${part.replace(/([A-Z])/g, ' $1').toUpperCase()} HIT`, ms: 1500 });
       echo();
     } else this.skyHp.set(key, hp);

@@ -44,6 +44,8 @@ export class InstrumentPanel {
   }
 
   draw(i: PlaneInstruments, time: number): void {
+    const pw = i.power ?? 1;
+    if (pw <= 0) return this.dead();
     const g = this.g;
     const glass = this.glass;
     g.fillStyle = glass ? '#06090d' : '#1d1f22';
@@ -113,7 +115,72 @@ export class InstrumentPanel {
     g.textAlign = 'center';
     g.font = '800 26px "Segoe UI", Arial, sans-serif';
     g.fillText('STALL', W - 81, by + bh / 2 + 1);
+    if (pw < 1) this.rebooting(pw, time, by, bh);
     this.texture.needsUpdate = true;
+  }
+
+  /** Avionics dead (E03 radome strike): black glass; when it sputters (material brightness) torn scan lines + red crosses. */
+  private dead(): void {
+    const g = this.g;
+    g.fillStyle = '#010203';
+    g.fillRect(0, 0, W, H);
+    for (let k = 0; k < 7; k++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(120, 230, 255, 0.55)' : 'rgba(160, 255, 170, 0.4)';
+      g.fillRect(0, Math.random() * H, W, 1 + Math.random() * 5);
+    }
+    for (let k = 0; k < 4; k++) this.failX(96 + k * 192, 99, 66, '');
+    this.texture.needsUpdate = true;
+  }
+
+  /** Rebooting (power 0..1): a backlight self-test flash, then the gauges come back in turn; red fail flags on the rest. */
+  private rebooting(pw: number, time: number, by: number, bh: number): void {
+    const g = this.g;
+    const labels = ['SPD', 'ALT', 'HDG', 'V/S'];
+    for (let k = 0; k < 4; k++) {
+      if (pw > 0.32 + k * 0.15) continue; // aligned
+      const x = 96 + k * 192;
+      g.fillStyle = '#05070a';
+      g.fillRect(x - 92, 4, 184, 190);
+      this.failX(x, 99, 62, labels[k]);
+    }
+    g.fillStyle = '#05070a';
+    g.fillRect(6, by, W - 12, bh);
+    g.fillStyle = Math.floor(time * 4) % 2 ? '#ffb347' : '#8a5f1c';
+    g.font = '800 24px "Segoe UI", Arial, sans-serif';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText('AVIONICS REBOOT · SELF TEST', 18, by + bh / 2);
+    g.fillStyle = '#1b232c';
+    g.fillRect(W - 250, by + 14, 230, bh - 28);
+    g.fillStyle = '#5ce0a0';
+    g.fillRect(W - 250, by + 14, 230 * pw, bh - 28);
+    if (pw < 0.18) {
+      // backlight test: the whole glass flashes white-blue first
+      g.fillStyle = `rgba(214, 236, 255, ${(0.85 - pw * 4).toFixed(2)})`;
+      g.fillRect(0, 0, W, H);
+    }
+  }
+
+  /** A failed display: red X across it and a red flag (how glass cockpits show lost data). */
+  private failX(x: number, y: number, r: number, label: string): void {
+    const g = this.g;
+    g.strokeStyle = '#ff2a2a';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(x - r, y - r);
+    g.lineTo(x + r, y + r);
+    g.moveTo(x + r, y - r);
+    g.lineTo(x - r, y + r);
+    g.stroke();
+    g.strokeRect(x - r, y - r, r * 2, r * 2);
+    if (!label) return;
+    g.fillStyle = '#000';
+    g.fillRect(x - 40, y - 18, 80, 36);
+    g.fillStyle = '#ff3b3b';
+    g.font = '800 26px "Segoe UI", Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(label, x, y + 1);
   }
 
   private bezel(x: number, y: number, r: number): void {

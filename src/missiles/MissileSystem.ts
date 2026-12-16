@@ -948,10 +948,12 @@ export class MissileSystem implements IMissiles {
   }
 
   /**
-   * Weapon hook (X01; P03 replaces it with per-part HP): a hit on a sky plane at `pos` (LOCAL) near `part` breaks the
-   * joints around it (warhead small 3.5 m · medium 7 m · big 12 m · nuke = total). Returns false if no such plane.
+   * Weapon hook (X01; P03's `strike`): a warhead on a sky plane at `pos` (LOCAL) near `part` breaks the joints around
+   * it (warhead small 3.5 m · medium 7 m · big 12 m · nuke = total). Returns false if no such plane.
+   * NOT named damageSkyPlane: that name is E03's per-part energy hook `damageSkyPlane(id, part, energy)` (P03/P04 add
+   * it over breakup.damagePart; E03 skips its own lightning failure table on sky planes as soon as it exists).
    */
-  damageSkyPlane(plane: SkyPlane | number, pos: THREE.Vector3, part: string, warhead: 'small' | 'medium' | 'big' | 'nuke' = 'medium'): boolean {
+  strike(plane: SkyPlane | number, pos: THREE.Vector3, part: string, warhead: 'small' | 'medium' | 'big' | 'nuke' = 'medium'): boolean {
     const p = typeof plane === 'number' ? this.traffic.planes.find((x) => x.id === plane) : plane;
     if (!p || !this.traffic.planes.includes(p)) return false;
     this.hitPlane(p, pos, part || 'fuselageCenter', warhead);

@@ -790,6 +790,11 @@ export interface IPlaneSystem extends GameSystem {
   flightSnapshot?(): FlightSnapshot | null;
   /** Agent: start in the air at local (x, z), agl m above the ground (wheels), heading (dirX, dirZ), speed m/s. */
   spawnAir?(type: PlaneTypeId, x: number, z: number, agl: number, dirX: number, dirZ: number, speed?: number): void;
+  /**
+   * Avionics blackout (E03 radome strike, T7): the cockpit glass goes dark, the flight HUD dies, no stall warning and
+   * no weapon lock for `seconds` (a longer one extends it), then the screens reboot. `state.blackout` = seconds left.
+   */
+  blackout?(seconds: number): void;
 }
 
 // --------------------------- breakup & crash physics (src/plane/breakup) ---------------------------

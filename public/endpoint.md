@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 38 · 2026-12-16
+Endpoint version: 39 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -588,6 +588,24 @@ a **CHAIN REACTION ×N** callout.
 Scene (20 s, a chain reaction in slow motion, then a racing chain down the street):
 `day; weather clear; teleport downtown; damage tanks 6 ahead 40; wait 1; slowmo 0.4 6; damage blast ahead 40 r 8 power 10; wait 6; damage chain road 300 speed 90`
 
+### E03 · Avionics blackout (radome strike)
+
+A lightning bolt into your plane's nose (E03's `nose` failure) kills the avionics for 4 s. The cockpit glass goes dark
+and sputters, the flight HUD dies (alerts glitch, engine lamps grey out), the stall warning goes silent (you fly
+blind) and weapon locks drop. Then the screens reboot: a backlight flash, red SPD / ALT / HDG / V/S fail flags that
+clear one by one, "AVIONICS REBOOT · SELF TEST" and a two-tone chime. In the chase view an electric tear, a dark
+scanline vignette and a CRT power-on sweep show it; a power-down whine plays on the strike.
+
+Commands (`gca.do("…")`):
+- `blackout [seconds]`: kill your plane's avionics now (default 4, range 0.3–30; a longer one restarts it).
+  `blackout off` brings the power back at once. Only while flying a plane.
+- `gca.json().features['planes.blackout']` = seconds left (0 = normal). God menu: Chaos → Planes → Avionics blackout.
+
+Scene (cockpit blackout in a storm, ~12 s):
+`weather storm; time 19:10; fly airliner agl 900 speed 140; wait 2; cam cockpit; wait 2; lightning strike plane nose nowarn; blackout 4; wait 6`.
+Chase variant (the HUD dying on screen): the same with `cam chase`, plus `weapon homing; trigger alt 3` started just
+before the strike, so the lock box disappears mid-lock.
+
 ### E03 · Lightning vs planes
 
 **Lightning vs planes.** In storms (and constantly in the Storm Realm) bolts target tall things and planes. Each hit
@@ -808,6 +826,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v39 · 2026-12-16:** A bolt in the nose now kills your avionics for 4 s: the cockpit glass goes dark and sputters, the flight HUD glitches out, no stall warning or missile lock, then a reboot with red fail flags and a chime. Try it in any plane: god menu Chaos → Planes → Avionics blackout, or the gca command blackout 4 (lightning on sky planes uses E03's full failure table again).
 
 - **v38 · 2026-12-16:** When lightning hits your car the engine dies for ~3 s: lamps blaze then flicker, blue arcs crawl over the paint, the HUD dash flickers, the gas is dead, then the starter cranks it and it catches with a flame pop. Try it: Tab/GOD → Chaos → Stall my engine, or the command stall 3.
 
