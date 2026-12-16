@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 316 · 2026-12-16
+Endpoint version: 317 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4338,6 +4338,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v317 · 2026-12-16:** The Codex's Trucks page now lists the flatbed rig and its CHAINS function (four steel coils roll off); towing with the tow truck no longer allocates every frame.
 
 - **v316 · 2026-12-16:** Break a pyramid wedge (`wonders hit pyramid`): the face above now crumbles in stages, tier by tier over ~6 s. Falling arch halves and pyramid faces break the sound barrier (vapour cone + boom), and the biggest landings throw a shockwave ring that flips cars, with a slow-motion beat when you're close.
 

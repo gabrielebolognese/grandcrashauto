@@ -63,9 +63,9 @@ for (const kind of AI_KINDS) {
 
 registerCodex({
   id: 'V03', title: 'Trucks', category: 'Vehicles', feature: 'trucks',
-  pitch: 'Semis with real trailers: jackknife them, tear them off the hitch, light the tanker (a 45 m fireball and a river of burning fuel), spill eight cars off the carrier, roll twelve logs down the road, burst a container open, fold a 53 m road train across every lane, tip 60 t of rubble, roll a mixer and watch its drum roll away.',
+  pitch: 'Semis with real trailers: jackknife them, tear them off the hitch, light the tanker (a 45 m fireball and a river of burning fuel), spill eight cars off the carrier, roll twelve logs down the road, burst a container open, send four steel coils rolling off a flatbed, fold a 53 m road train across every lane, tip 60 t of rubble, roll a mixer and watch its drum roll away.',
   controls: {
-    pc: 'Tab ▸ Become ▸ Trucks (tanker, car carrier, logs, container, road train, dump truck, cement mixer) · drive as a car (WASD, Space, Shift) · G hitch / unhitch (reverse the fifth wheel under a loose kingpin) · V truck function (ramps, log stakes, container doors, tip the bed, pour) · brake hard in a bend at speed to jackknife',
+    pc: 'Tab ▸ Become ▸ Trucks (tanker, car carrier, logs, container, flatbed, road train, dump truck, cement mixer) · drive as a car (WASD, Space, Shift) · G hitch / unhitch (reverse the fifth wheel under a loose kingpin) · V truck function (ramps, log stakes, container doors, flatbed chains, tip the bed, pour) · brake hard in a bend at speed to jackknife',
     pad: 'GOD ▸ Become ▸ Trucks · SPECIAL1 hitch / unhitch · SPECIAL2 truck function · the rest like the car',
     phone: '☰ ▸ Become ▸ Trucks · car layout + HITCH and DUMP / RAMP / LOGS / DOORS / POUR (each only when it applies)',
   },

@@ -18,6 +18,9 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _lv = { x: 0, y: 0, z: 0 };
+const _tv = { x: 0, y: 0, z: 0 };
+const _tr = { x: 0, y: 0, z: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
 
 export interface TowHost {
@@ -171,10 +174,10 @@ export class TowHook {
       this.detach('snapped');
       return;
     }
-    const lv = ch.linvel();
-    const tv = t.body.linvel();
+    const lv = ch.linvel(_lv);
+    const tv = t.body.linvel(_tv);
     const rel = len3(lv.x - tv.x, lv.y - tv.y, lv.z - tv.z);
-    const tr = ch.translation();
+    const tr = ch.translation(_tr);
     const far = len3(tr.x - t.position.x, tr.y - t.position.y, tr.z - t.position.z) > 15 + v.state.velocity.length() * 0.1;
     if (rel > 60 || far) this.detach(rel > 60 ? 'snapped' : '');
   }
