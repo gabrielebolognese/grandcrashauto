@@ -5,7 +5,7 @@ import { isMobileDevice } from '../../core/Quality';
 import type { FeatureSave } from '../../core/Save';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import { registry } from '../../game/registry';
+import { registry, type CodexEntry } from '../../game/registry';
 import { uiSound } from '../../ui/widgets';
 import { GOD } from './config';
 import { GodView, type GodHost } from './GodView';
@@ -30,6 +30,8 @@ export interface GodApi {
   open(tab?: TabId): string;
   close(): void;
   surprise(seed?: number): string;
+  /** G11: open on the Codex tab (F1), optionally on one entry's page. */
+  openCodex(id?: string): string;
 }
 
 /**
@@ -110,6 +112,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     if (ctx.game.state !== 'driving') return 'error: the god menu opens while playing';
     if (tab) this.tab = tab;
     if (this.openFlag) {
+      this.syncVisit();
       this.view?.render();
       return this.report();
     }
@@ -126,6 +129,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
       (document.getElementById('ui-root') ?? document.body).append(this.view.el);
     }
     const dev = ctx.input.lastDevice;
+    this.syncVisit();
     this.view.setSearchText(this.query);
     this.view.show(this.phoneLayout());
     this.view.autofocus(dev);
@@ -141,6 +145,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     if (!this.openFlag) return;
     const { ctx } = this;
     this.openFlag = false;
+    this.syncVisit();
     ctx.game.blockInput(OWNER, false);
     if (instant) this.releaseTime();
     else this.ramp(1, Math.max(0.01, GOD.closeRampS));
@@ -160,6 +165,44 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   surprise(seed?: number): string {
     const s = Number.isFinite(seed) ? pickSurprise(this.ctx, Math.floor(Math.abs(seed!))) : this.rollSurprise();
     return this.playSurprise(s);
+  }
+
+  /** G11 · F1 / `codex open <id>`: the menu on the Codex tab (search cleared), optionally on an entry's page. */
+  openCodex(id?: string): string {
+    if (this.query) {
+      this.query = '';
+      this.view?.setSearchText('');
+    }
+    const r = this.open('codex');
+    if (r.startsWith('error')) return r;
+    if (!id) return `Codex open · ${this.cards('codex').length} pages`;
+    const card = this.cards('codex').find((c) => c.codexId === id);
+    if (!card || !this.view) return `error: no Codex page "${id}"`;
+    this.view.showPage(card);
+    return `Codex page ${id} (${card.name}) open`;
+  }
+
+  /** G11 · The Codex is "visited" while the menu shows its tab: NEW badges clear when the visit ends. */
+  private syncVisit(): void {
+    this.ctx.features.codex?.visit(this.openFlag && this.tab === 'codex');
+  }
+
+  /** G11 · What the view needs for a Codex page (live bindings, NEW, the caption TRY IT will show). */
+  codexEnv(): { input: GameContext['input']; isNew(id: string): boolean; caption(e: CodexEntry): string } {
+    const cx = this.ctx.features.codex;
+    return { input: this.ctx.input, isNew: (id) => !!cx?.isNew(id), caption: (e) => cx?.mainControl(e) ?? '' };
+  }
+
+  /** G11 · T / pad X / the page's button: the TRY IT of a Codex card (the menu closes first). */
+  tryCodex(card: Card | null): boolean {
+    if (!card || card.kind !== 'codex' || !card.codexId) return false;
+    const e = registry.codex().find((x) => x.id === card.codexId);
+    if (!e?.tryIt) {
+      this.ctx.events.emit('toast', { text: `${card.name}: no TRY IT scene yet`, ms: 1600 });
+      return true;
+    }
+    this.runCodex(card);
+    return true;
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
@@ -240,6 +283,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   /** Live content a tab shows besides the registries (G14: the saved bookmarks on the Teleport tab). */
   private extraVersion(tab: TabId): number {
     if (tab === 'spawn') return this.ctx.features.spawn?.version ?? 0; // G04: the Again / Clear cards follow the log
+    if (tab === 'codex') return this.ctx.features.codex?.visits ?? 0; // G11: NEW badges per visit
     return tab === 'teleport' ? this.ctx.features.bookmarks?.version ?? 0 : 0;
   }
 
@@ -297,6 +341,9 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     // the coordinates card leads the whole result list
     const i = out.findIndex((r) => r.tab === 'teleport' && r.cards[0]?.id === 'at');
     if (i > 0) out.unshift(out.splice(i, 1)[0]);
+    // G11: searching from the Codex (F1, /) = its pages first
+    const ci = this.tab === 'codex' && i <= 0 ? out.findIndex((r) => r.tab === 'codex') : -1;
+    if (ci > 0) out.unshift(out.splice(ci, 1)[0]);
     return out;
   }
 
@@ -372,6 +419,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
 
   /** SURPRISE ME (first card of every tab): the seed of the next roll is shown in its command. */
   surpriseCard(): Card {
+    if (this.tab === 'codex') return this.tourCard();
     const card: Card = {
       key: 'surprise:me',
       tab: this.tab,
@@ -390,6 +438,32 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
       run: () => this.playSurprise(this.peekSurprise()),
     };
     return card;
+  }
+
+  /** G11 · The Codex tab's first card: SURPRISE TOUR (5 random TRY IT scenes back to back, a trailer of the game). */
+  private tourCard(): Card {
+    const n = 5;
+    return {
+      key: 'surprise:tour',
+      tab: 'codex',
+      id: 'tour',
+      group: 'Surprise',
+      groupRank: -1,
+      icon: '🎬',
+      name: 'SURPRISE TOUR',
+      hint: `${n} random TRY IT scenes, hands off`,
+      detail: `A self-running trailer of the whole game: ${n} random TRY IT scenes back to back, 20 s each, a title card with the feature's name between them and slow motion on the big hit of each. Any key, tap or button gives you the controls back.`,
+      kind: 'surprise',
+      feature: 'codex',
+      hay: hayOf('surprise tour trailer random codex'),
+      accent: '#b8a6e8',
+      goLabel: 'Start the tour',
+      command: () => `codex tour ${n}`,
+      run: () => {
+        const cx = this.ctx.features.codex;
+        return cx ? cx.tour(n) : this.ctx.commands.run(`codex tour ${n}`);
+      },
+    };
   }
 
   private peekSurprise(): Surprise {
@@ -482,16 +556,15 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     else r.then(report, (err) => report(`error: ${(err as Error)?.message ?? err}`));
   }
 
+  /** TRY IT (G11): always closes the menu (the scene needs the screen), then the Codex sets it up. */
   runCodex(card: Card): void {
-    const closing = GOD.closeAfterAction && !this.store.data.stayOpen;
     this.pushRecent(card);
-    if (closing) {
-      this.view?.launch(card);
-      this.close();
-    }
+    this.view?.launch(card);
+    this.close();
     uiSound('confirm');
     const rep = card.run();
-    if (/error:/.test(rep.split('\n')[0] ?? '')) this.ctx.events.emit('toast', { text: `⚠ ${rep.split('\n')[0]}`, ms: 2000 });
+    const first = rep.split('\n')[0] ?? '';
+    if (/error:/.test(first)) this.ctx.events.emit('toast', { text: `⚠ ${first.slice(first.indexOf('error:') + 6).trim()}`, ms: 2000 });
   }
 
   itemChanged(card: Card, closing: boolean): void {
@@ -516,6 +589,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     if (!isTab(t)) return;
     const changed = t !== this.tab || !!this.query;
     this.tab = t;
+    this.syncVisit();
     if (this.query) {
       this.query = '';
       this.view?.setSearchText('');
@@ -587,6 +661,24 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
       if (!e.repeat) this.back(true);
       return;
     }
+    // G11: F1 = the Codex (again on the Codex tab = close) · / outside the search box = search the Codex
+    if (code === 'F1' && !mods) {
+      stop();
+      if (e.repeat) return;
+      if (this.tab === 'codex' && !this.query) {
+        uiSound('back');
+        this.close();
+      } else this.openCodex();
+      return;
+    }
+    if (code === 'Slash' && !mods && e.target !== v.search) {
+      stop();
+      if (e.repeat) return;
+      if (this.tab !== 'codex') this.openCodex();
+      v.search.focus({ preventScroll: true });
+      v.search.select();
+      return;
+    }
     if (mods) return; // browser shortcuts, copy / paste in the search box
     v.setPadMode(false);
     const t = e.target as HTMLElement | null;
@@ -643,6 +735,16 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
         const c = v.focusedCard();
         if (!e.repeat && c) this.toggleFav(c);
         return;
+      }
+      case 'KeyT': {
+        // G11: T = TRY IT on a Codex row / page (elsewhere it types into the search like any letter)
+        const c = v.page ?? v.focusedCard();
+        if (c?.kind === 'codex') {
+          stop();
+          if (!e.repeat) this.tryCodex(c);
+          return;
+        }
+        break;
       }
       case 'Backspace':
         stop();
@@ -731,9 +833,13 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
       if (c) this.toggleFav(c);
     }
     if (edge(2)) {
-      // G14: X = the card's first extra button (bookmarks: copy the link)
-      const c = v.focusedCard() ?? v.selected;
-      if (c?.extra?.length) {
+      // G14: X = the card's first extra button (bookmarks: copy the link) · G11: X = TRY IT on a Codex row / page
+      const c = v.page ?? v.focusedCard() ?? v.selected;
+      if (c?.kind === 'codex') {
+        any = true;
+        this.tryCodex(c);
+        if (!this.openFlag) return;
+      } else if (c?.extra?.length) {
         any = true;
         this.runExtra(c, c.extra[0]);
       }
@@ -819,6 +925,10 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
 
   tabBadge(tab: TabId): string {
     try {
+      if (tab === 'codex') {
+        const n = this.ctx.features.codex?.newCount() ?? 0;
+        return n ? `${n} new` : '';
+      }
       return tab === 'chaos' ? chaosBadge(this.ctx) : tab === 'spawn' ? spawnBadge(this.ctx) : '';
     } catch {
       return '';

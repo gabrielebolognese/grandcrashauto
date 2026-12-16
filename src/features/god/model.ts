@@ -23,7 +23,7 @@ export const TABS: readonly TabDef[] = [
   { id: 'world', label: 'World', icon: '🌐', coming: ['G09', 'U03', 'Z05'], blurb: 'Physics, camera, screen and the world itself.' },
   { id: 'time', label: 'Time & Weather', icon: '⛅', coming: ['G10', 'F08'], blurb: 'Bend the clock, the sky and the speed of time.' },
   { id: 'chaos', label: 'Chaos', icon: '🌋', coming: ['F06', 'E08', 'E01'], blurb: 'Meteors, lightning, disasters: let the world fight back.' },
-  { id: 'codex', label: 'Codex', icon: '📖', coming: ['G11'], blurb: 'How to play everything, with a TRY IT for each.' },
+  { id: 'codex', label: 'Codex', icon: '📖', coming: ['G11'], blurb: 'How to play everything on your device, with a TRY IT for each (F1 · /).' },
 ];
 
 export const tabDef = (id: TabId): TabDef => TABS.find((t) => t.id === id) ?? TABS[0];
@@ -70,6 +70,8 @@ export interface Card {
   rank?: number;
   /** Shown faded: it cannot work here right now (it still runs and says why). */
   dim?: boolean;
+  /** G11: a NEW badge (a Codex page added since your last visit). */
+  fresh?: boolean;
   /** ABSOLUTE position of a place (Teleport): the detail strip's compass needle points at it. */
   at?: { ax: number; az: number };
   /** Accent colour of the card. */

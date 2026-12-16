@@ -1,7 +1,9 @@
 import { h } from '../../ui/dom';
+import type { Input } from '../../core/Input';
 import type { CodexEntry } from '../../game/registry';
 import { registry } from '../../game/registry';
 import { GOD } from './config';
+import { codexPage, iconOf } from './tabs/codex';
 import { fmtNum, readBool, readNum, readStr } from './tabs/items';
 import { OPTIONS, TABS, TOOLBAR_TABS, tabDef, type Card, type CardExtra, type TabId, type TabLive } from './model';
 
@@ -38,6 +40,10 @@ export interface GodHost {
   prefetch?(ax: number, az: number): void;
   /** G14: a card's extra button (Copy link · Share · Delete): run it, toast, rebuild the tab. */
   runExtra?(card: Card, a: CardExtra): void;
+  /** G11: TRY IT of a Codex card (closes the menu). False when the card is no Codex page. */
+  tryCodex?(card: Card | null): boolean;
+  /** G11: what a Codex page needs (live bindings, NEW, the TRY IT caption); null without the Codex feature. */
+  codexEnv?(): { input: Input; isNew(id: string): boolean; caption(e: CodexEntry): string } | null;
 }
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex="0"]';
@@ -187,6 +193,8 @@ export class GodView {
     const frag = document.createDocumentFragment();
     const td = tabDef(host.tab);
     this.titleSub.textContent = q ? `Searching “${q}” everywhere` : td.blurb;
+    // G11: the Codex reads as a book: a list of pages on the left, the page on the right (wider)
+    this.el.classList.toggle('gm-codex', host.tab === 'codex' && !q);
     for (const [id, t] of this.tabBtns) {
       t.b.classList.toggle('on', id === host.tab && !q);
       t.b.setAttribute('aria-selected', id === host.tab && !q ? 'true' : 'false');
@@ -267,6 +275,7 @@ export class GodView {
       h('span', { class: 'gc-ic', text: c.icon }),
       h('span', { class: 'gc-tx' }, h('span', { class: 'gc-nm', text: c.name }), h('span', { class: 'gc-ht', text: c.hint })),
       c.badge ? h('span', { class: 'gc-bd', text: c.badge }) : null,
+      c.fresh ? h('span', { class: 'gc-new', text: 'NEW' }) : null,
       fav ? h('span', { class: 'gc-star', text: '★' }) : null,
     ];
     let el: HTMLElement;
@@ -321,11 +330,13 @@ export class GodView {
     if (c) this.cardEls.get(c.key)?.classList.add('sel');
     this.page = null;
     const d = this.detail;
-    d.classList.remove('page');
+    d.classList.remove('page', 'gx-page');
     if (!c) {
       d.replaceChildren(h('div', { class: 'gd-none', text: 'Pick anything. Everything is unlocked.' }));
       return;
     }
+    // G11: a Codex row shows its whole page beside the list (desktop); phones open it as a sheet on tap
+    if (c.kind === 'codex' && !this.phone && this.renderCodex(c, false)) return;
     const opts = OPTIONS[c.tab] ?? [];
     const favBtn = c.kind === 'surprise' ? null : h('button', { class: `gd-fav${this.host.isFav(c.key) ? ' on' : ''}`, type: 'button', title: 'Favourite (F · pad Y)', text: this.host.isFav(c.key) ? '★' : '☆', onClick: () => this.host.toggleFav(c) });
     const cmd = c.command();
@@ -391,28 +402,43 @@ export class GodView {
     if (code) code.textContent = c.command();
   }
 
-  /** A Codex page in the detail strip (phone: a bottom sheet). */
+  /** A Codex page in the detail strip (phone: a bottom sheet): "opened" = Esc / B come back to the list first. */
   showPage(c: Card): void {
+    if (!this.renderCodex(c, true)) return;
+    // keyboard / pad: the focus goes to TRY IT (Enter again = try it); touch never moves focus (no scroll jumps)
+    const a = document.activeElement;
+    if (this.padFocus || a === this.search || (this.host.lastDevice !== 'touch' && a instanceof HTMLElement && this.sheet.contains(a))) {
+      (this.detail.querySelector('.gx-try') as HTMLElement | null)?.focus({ preventScroll: true });
+    }
+  }
+
+  /** G11 · Fill the detail strip with a Codex page (page mode = opened, else the preview of the focused row). */
+  private renderCodex(c: Card, open: boolean): boolean {
     const e = registry.codex().find((x) => x.id === c.codexId);
-    if (!e) return;
-    this.page = c;
+    if (!e) return false;
+    const env = this.host.codexEnv?.() ?? null;
+    if (!env) return false;
     this.selected = c;
+    this.page = open ? c : null;
+    for (const el of this.main.querySelectorAll('.gc.sel')) el.classList.remove('sel');
+    this.cardEls.get(c.key)?.classList.add('sel');
     const d = this.detail;
-    d.classList.add('page');
-    const dev = this.host.lastDevice;
-    const cols: [string, string, keyof CodexEntry['controls']][] = [['🖥', 'PC', 'pc'], ['🎮', 'Pad', 'pad'], ['📱', 'Phone', 'phone']];
-    const mine = dev === 'gamepad' ? 'pad' : dev === 'touch' ? 'phone' : 'pc';
-    cols.sort((a, b) => (a[2] === mine ? -1 : b[2] === mine ? 1 : 0));
+    d.classList.toggle('page', open);
+    d.classList.add('gx-page');
     d.replaceChildren(
-      ...kids(
-      h('div', { class: 'gd-top' }, h('span', { class: 'gd-ic', text: c.icon }), h('div', { class: 'gd-tt' }, h('div', { class: 'gd-nm', text: e.title }), h('div', { class: 'gd-sub', text: `Codex · ${e.category} · ${e.id}` })), h('button', { class: 'gd-back', type: 'button', text: '✕', title: 'Back (Backspace · B)', onClick: () => this.closePage() })),
-      h('p', { class: 'gd-pitch', text: e.pitch }),
-      h('div', { class: 'gd-ctl' }, ...cols.map(([ic, name, k]) => h('div', { class: `gd-cr${k === mine ? ' mine' : ''}` }, h('b', { text: `${ic} ${name}` }), h('span', { text: e.controls?.[k] || '–' })))),
-      e.tryIt ? h('div', { class: 'gd-cmd' }, h('code', { text: e.tryIt }), h('button', { class: 'gd-copy', type: 'button', title: 'Copy', text: '⧉', onClick: () => copy(e.tryIt ?? '') })) : null,
-      e.tryIt ? h('button', { class: 'gd-go coral', type: 'button', onClick: () => this.host.runCodex(c) }, h('span', { text: 'TRY IT' }), h('b', { text: '▸' })) : null,
-      ),
+      ...codexPage(e, c.icon || iconOf(e), {
+        input: env.input,
+        device: this.host.lastDevice,
+        phone: this.phone,
+        isNew: env.isNew(e.id),
+        caption: env.caption(e),
+        onTry: () => this.host.tryCodex?.(c) ?? this.host.runCodex(c),
+        onBack: open ? () => this.closePage() : null,
+        onCopy: (t) => copy(t),
+      }),
     );
-    if (this.padFocus || document.activeElement === this.search) (d.querySelector('.gd-go') as HTMLElement | null)?.focus({ preventScroll: true });
+    d.scrollTop = 0;
+    return true;
   }
 
   closePage(): boolean {
@@ -672,6 +698,14 @@ export class GodView {
   refreshHints(): void {
     const dev = this.host.lastDevice;
     let t = '';
+    const codex = this.host.tab === 'codex' && !this.host.query.trim();
+    if (codex) {
+      if (this.phone) t = 'Tap a page · TRY IT at the bottom of the page · ✕ or tap outside to close';
+      else if (dev === 'gamepad' || this.padFocus) t = 'D-pad browse · A open · X TRY IT · B back · LB / RB tabs · View + D-pad ↓ closes';
+      else t = 'Type to search · ↑↓ pages · Enter open · T TRY IT · Esc back · F1 closes';
+      if (this.hints.textContent !== t) this.hints.textContent = t;
+      return;
+    }
     if (this.phone) t = 'Tap = do it · long-press = options · ✕ or tap outside to close';
     else if (dev === 'gamepad' || this.padFocus) t = `D-pad / stick move · A go · B back · LB / RB tabs · Y ★ favourite${this.host.tab === 'teleport' ? ' · LT / RT arrival height' : this.host.tab === 'spawn' ? ' · LT / RT count' : ''} · right stick scrolls · View closes`;
     else t = 'Type to search · ↑↓←→ / WASD move · Enter go · Q / E or 1–8 tabs · F ★ · Backspace back · Tab / Esc close';

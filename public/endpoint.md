@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 274 · 2026-12-16
+Endpoint version: 275 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -33,6 +33,8 @@ read the Changelog first. Re-download the recorder too.
 - Put videos in your project's `videos/` folder, which is the recorder's default.
 - Never use `?debug` or internal objects (`gca.raw`) in the scenes you deliver. Stick to the commands below: they are
   the stable contract, and internals can change without notice.
+- **If unsure how to show a feature, `try <id>`** (its Codex TRY IT scene: `try H02`, `try F04`), then vary the
+  script it prints.
 
 ## 2. Quick start (first session, about 5 minutes)
 
@@ -355,7 +357,8 @@ Hits go through the destruction core: anything that can break, breaks.
 | `teleport <place> [alt ground\|500\|3000\|10000\|meteor] [foot]` | any registered place or map place, whatever you are (the old syntax still works). G02: a warp of 1–2 s (`wait 2`), cars roll in at 60 km/h on a road, planes arrive level at cruise, `alt meteor` rides a fireball into the place |
 | `teleport at X Z` | absolute coordinates, whatever you are. Options `alt 300` / `agl 300` (arrive in the air), `heading 90` (0 = north, 90 = east), `speed 120`. A plane arrives flying. Also `teleport biome <key>`, `teleport random [ring N]` |
 | `places [category]` | every place you can teleport to, with ids, by category (cities, airports, biomes, wonders, islands, towers, sites, roads) |
-| `try <codexId>` | runs the TRY IT demo of a feature's Codex page (`try H02`) |
+| `try <codexId>` | runs the TRY IT demo of a feature's Codex page (`try H02`, `try core.split`, or a word of its title: `try split`): the scene is set up behind the warp (`wait 3` after it) and the reply prints the script it ran. **Every part-4 feature id works** (`codex` lists them) |
+| `codex [search]` · `codex tour 5 42` | every Codex page (id, title, NEW) · a SURPRISE TOUR: 5 seeded TRY IT scenes back to back, 20 s each, title cards between (same seed = same reel; see G11 in §13) |
 | `keys` · `keys hero` | every key, pad button and phone slot of the current (or a named) mode |
 | `fstate` · `fstate damage` | every feature's live state as one readable line each (the same data as `gca.json().features`); the filter matches feature keys, else the values inside them (`fstate pileup`) |
 
@@ -1590,8 +1593,8 @@ side, phone: bottom bar) shows the options of the selected card (Teleport: arriv
 · 10 km; Become: Here · 500 m · 3 km · 10 km; Spawn (G04, a chip bar on top of the tab): ×1 · ×5 · ×10 · ×25, Auto ·
 Line · Grid · Ring · Scatter, In front · Crosshair · Map · Sky, Still · Moving · ▶ At me) and **the
 exact gca command the card runs**, in mono, for filming. Search runs across all tabs at once ("jumbo" lists Become,
-Spawn and Codex matches together). A Codex card opens its page (pitch, controls for PC / pad / phone with your device
-first, TRY IT). Empty tabs say "Coming soon" with the feature IDs that will fill them. Weapons / World / Time & Weather
+Spawn and Codex matches together). The Codex tab is G11's manual (F1 opens it directly): a list of pages, the page
+beside it, NEW badges and SURPRISE TOUR first (see G11). Empty tabs say "Coming soon" with the feature IDs that will fill them. Weapons / World / Time & Weather
 / Chaos list every lane's `registerGodItem` buttons, toggles, sliders and choices.
 
 **Chaos tab** (with F06): a live banner on top names the chaos level and says when the next event comes ("Next event
@@ -1865,6 +1868,54 @@ Filmable scenes:
 - ONCOMING: `despawn all; spawn car x10 line moving toward; wait 5`
 - Ring of fire: `teleport biome salt-flats; spawn truck.tanker x25 ring; wait 1; explode`
 - Crate rain: `spawn god.crate x25 sky; wait 5` · TNT chain: `spawn god.tnt-stack ahead 40; wait 1; gas 4`
+
+### G11 · Codex: how to play
+
+The in-game manual that can never go stale: **every feature registers a page next to its code** (title, a one-line
+pitch, controls for PC, gamepad and phone, the input actions it uses, a TRY IT scene). **Every part-4 feature id has
+a page and works with `try <id>`** (`try H02`, `try F04`, `try G03`), plus pages for everything older (`core.split`,
+`core.engines`, `core.nuke`, `core.towers`…). **If unsure how to show a feature, `try <id>` and vary the script it
+prints.**
+
+In the game: **F1 or /** (PC), **View + D-pad ↓** (gamepad), **☰ → Codex** (phone) opens the god menu on its Codex
+tab: a list of pages by category (Basics, God mode, World, Biomes, Places, Roads, Vehicles, Air, Weapons, Destruction,
+Disasters, Hero, People, Spectacle, Camera & time…), each row with its icon, title, pitch and a **NEW** badge for
+pages added since your last visit (the tab says "3 new"; the badges clear when you leave the Codex, and stay gone
+after a reload). The page sits beside the list (phones: a tall sheet): the pitch, **a controls table in three columns
+(PC · Pad · Phone) with the device you use right now highlighted** (first on phones), the **live keys** of its actions
+read from the binding table (`Left click`, `Q`, `RB`, `View+D↓`), a **🎥 Film it** line with the TRY IT script in mono
+(copy button) and a big **TRY IT** button. TRY IT closes the menu, cancels whatever the previous demo still had
+queued, runs the script through the normal teleport path (warp cover) and, once you have arrived, slides in a 2.5 s
+caption with the one control to try ("Press 1–4 to blow an engine").
+
+Keys inside: type to search (Codex pages first) · ↑/↓ pages (the page follows) · Enter opens (focus on TRY IT) ·
+**T = TRY IT** · Esc back, then close · F1 closes. Pad: D-pad browse · A open · **X TRY IT** · B back. Phone: tap a
+page, TRY IT is pinned at the bottom of the sheet.
+
+**SURPRISE TOUR** (🎬, the first card of the Codex tab): n random TRY IT scenes back to back, 20 s each (counted from
+the arrival), a cinematic title card with the feature's name and pitch between them, **slow motion on the big hit of
+each scene** (the first explosion / break / big moment after 1.2 s), a closing card, then the controls are yours.
+Any key, tap or pad button stops it at once (that press does nothing else). A self-running trailer of the whole game,
+different every time; the seed makes it repeatable.
+
+| Command | Effect |
+|---|---|
+| `try <id \| title word>` | runs that page's TRY IT (`try h02` · `try core.split` · `try split`); the reply is `TRY IT · title (id)`, `script: …` and the report of every command. Teleporting scenes take 1–3 s: `wait 3` before filming the action. `try` alone lists every id with a scene |
+| `codex [search]` | every page: id, title, NEW, category (`codex jet` filters) |
+| `codex open <id>` · `codex close` | the page in the god menu (film the manual itself; the world runs at 15 % behind it) |
+| `codex show <id>` | the page as text (controls per device, the caption, the script) |
+| `codex tour [n] [seed]` · `codex stop` | SURPRISE TOUR (default 5 scenes; `codex tour 5 42` = the same reel every time); prints the scene list |
+| `codex new` · `codex missing` | pages added since the last visit · feature ids without a page |
+
+`gca.json().features.codex` = `{ open, entries, new, missing, lastTry, tour: { phase, scene, of, id, seed } | null, tours }`.
+Events for other features: `codex.tried { id, script }`, `codex.tour { on, scene, of, id }`.
+
+Filmable scenes:
+- **The trailer** (~2 min): `rec on; codex tour 5 42` and film it all (title cards + slow-mo hits are part of the reel;
+  `fstate codex` shows the scene). A different seed = a different reel.
+- **The manual itself** (~8 s): `codex open core.split; wait 1` (screenshot the page), then `try core.split; wait 10`
+  (the jumbo skims the trees, noses up and splits in two).
+- **One feature, fast**: `try F04; wait 8` · `try H02; wait 6` · `try X02; wait 6`.
 
 ### G14 · Bookmarks & share links
 
@@ -3867,6 +3918,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v275 · 2026-12-16:** Press F1 or / (pad View + D-pad ↓, phone ☰ → Codex) for the Codex: every feature's page with controls for your device and its live keys, NEW badges for what landed since your last visit, and TRY IT (or T / pad X) that drops you straight into the scene with the key to press. The 🎬 SURPRISE TOUR card plays 5 random TRY IT scenes as a self-running trailer (codex tour 5).
 
 - **v274 · 2026-12-16:** Slow-mo after-images trail the fastest cars again, Kestrel punches cleanly through walls at speed instead of stalling on them, ki blasts shove each car once, and the CHAIN CAM no longer jumps when the world recentres. Try: K for slow-mo in traffic, or fly Kestrel fast into a building. Health check after 257 lands: boots clean on desktop and phone.
 
