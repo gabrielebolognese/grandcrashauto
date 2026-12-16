@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 149 · 2026-12-16
+Endpoint version: 150 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1446,6 +1446,7 @@ has a collider: hit it fast and you vault over toward the wonder.
   nearest wonder within 30 km whose gate has a road, ~480 m before the turning circle, driving in (toast "🔭 <name>
   · viewpoint ahead"). God menu: World → Roads → "Drive to the nearest wonder viewpoint".
 - `roads` gains a line `🔭 viewpoints: <name> · 4.2 km · …` (the viewpoint gates known around you).
+- Rolling into the turning circle shows a card "🔭 Viewpoint · <name>" (once per visit).
 - Recipe "Wonder reveal": `day; drive road vista speed 24; wait 1; director shot track for 12` — the wonder grows in
   the windscreen until the road ends at the parapet. Variant: `turbo on` at 200 m and vault the parapet.
 - Note: the gates come from the structure-site lattice (`sitesInRect`, S01 today, W05 later); the main thread gets
@@ -2256,6 +2257,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v150 · 2026-12-16:** Rolling into a wonder viewpoint's turning circle now shows a "🔭 Viewpoint · name" card. Try it: drive road vista, then drive to the end of the road.
 
 - **v149 · 2026-12-16:** Notes only: no gameplay change.
 

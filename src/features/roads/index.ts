@@ -362,6 +362,8 @@ class RoadsSystem implements FeatureSystem {
   readonly name = NAME;
   private t = 0;
   private lastNode = '';
+  /** R01-c: the vista spur whose arrival card was shown (re-armed once you drive 400 m back up the road) */
+  private lastVista = '';
   private nearCache: { t: number; highway: number; country: number } = { t: -1, highway: -1, country: -1 };
 
   constructor(private ctx: GameContext) {}
@@ -379,6 +381,14 @@ class RoadsSystem implements FeatureSystem {
     if (!hw) return;
     const { ax, az, yaw } = me(ctx);
     const h = hw.nearestRoad(ax, az, 25);
+    // R01-c: rolling into a wonder viewpoint's turning circle → its name card, once per visit
+    if (h?.r.desc.ref.vista) {
+      if (h.s < 40 && this.lastVista !== h.r.key) {
+        this.lastVista = h.r.key;
+        ctx.events.emit('toast', { text: `🔭 Viewpoint · ${h.r.desc.a.name}`, ms: 3200 });
+      } else if (h.s > 400 && this.lastVista === h.r.key) this.lastVista = '';
+      return;
+    }
     if (!h || h.r.net !== 'highway') return;
     const r = h.r;
     const side = sideFor(r, h.s, yaw);

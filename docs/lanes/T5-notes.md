@@ -143,7 +143,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     brown wonders). SignAtlas style 3 = brown.
   - Feature `roads`: `drive road vista|viewpoint|wonder` (nearest wonder within 30 km by gate, gate cell + spur +
     route computed behind the fade, `hw.ensureRoute`, car 480 m out driving in), `roads` 🔭 line, god item
-    World → Roads, Codex `R01c`, endpoint R01.md "Roads to the wonders".
+    World → Roads, Codex `R01c`, endpoint R01.md "Roads to the wonders", arrival card "🔭 Viewpoint · name"
+    (RoadsSystem.update, within 40 m of the gate end, re-armed 400 m back).
 
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
