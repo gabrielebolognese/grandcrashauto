@@ -197,6 +197,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `strike … line`, `strike cancel|log`, `strikecam on|off`, `laser on|off`; map actions line.artillery, line.carpet,
     strike.artillery|cruise|lance|carpet; god Chaos → Airstrikes; spawnables strike.<kind>; Codex X05; fragment X05.md.
 
+- **X06 DOOMSDAY** `src/features/doomsday/` (feature `doomsday`, slot postVehicle order 2, `ctx.features.doomsday` =
+  IDoomsday in `types.ts`: nuke(pos, {size, source, air}), fire(kind, at), laserPath(abs pts), empDim/empLive, endFields).
+  - `Nuke.ts`: staged nuke on GAME time. F01 `fx.blast` tier nuke with `shock:false` + our own F02 `shockwave.spawn` (reach
+    per size, its live wave radius drives tree rings / fires and the logged ring speed); fallback D01 `schedule` annuli. A
+    second D01 apply (dp 1e6, falloff none) inside fullRadius. `MissileSystem.nukeBlast` now delegates here; sky planes =
+    `MissileSystem.nukeSky(pos, R)` (game-time queue `skyQ`, run in update; NO setTimeout left in the nuke path).
+  - `Mushroom.ts`: 1 instanced draw per mushroom, the climb is in the vertex shader (uAge), far-plane squash along the view
+    ray, own haze (`hazeL`). Shared geometry + `warm()` base material (never disposed: clones share its program).
+  - `Emp.ts`: event `emp`, ABSOLUTE fields, `vehicle.stall` / `planes.blackout`, DOM static (`doomsday.css`). Props hook
+    (marked T7 X06) in `src/world/props/NightLights.ts` multiplies lamp dim by `empDim`.
+  - `Canisters.ts`: own 16-slot munition pool (X01 `hitscan` per step + exact surface), 1 InstancedMesh + tracer glows.
+    `Arsenal.ts`: 7 WeaponDefs (category doomsday, custom fire, alt 'mark' = radius ring in the tracer batch, heights
+    sampled with the 10 Hz ray). From plane/jet hosts everything drops.
+  - `OrbitalLaser.ts`: weapon (FIRE held, crosshair-steered ≤ 60 m/s) or path mode; D01 'beam' capsules (tick 0.1 s) +
+    column capsules (0.2 s); trench = 1 instanced ShaderMaterial batch (scene child, aLife born/seed); D04 'molten'
+    craters every 40 m. `laser path A to B` lives in X05's `laser` command (airstrikes/index.ts → doomsday.laserPath).
+  - `Fields.ts`: black hole (kinematic knot ≤ 40, burst = F01 huge + ejection), gravity (G09 `gravityZone`, fallback own
+    scales), freeze (kinematic + instanced ice shells, lake ice disc + fixed collider, shatter on `damage.hit` / movers
+    > 5 m/s / ramming), tornado (F07 spawnable of feature 'tornado' if registered, else own funnel + impulse field).
+    Bodies kept as handles; one module-level query callback (no closure per call).
+  - Commands `doomsday <kind> <where> [heading]`, `doomsday log|end|clear` (alias `doom`); god Chaos → Doomsday; spawnables
+    `doomsday.<kind>`; map actions `doomsday.<kind>` + `line.orbitallaser`; Codex X06; fragment X06.md; agent state.
+
 - **Z02 hitch fixes (T1 ask, hitch tour 2026-12-16)**:
   - Breakup far wrecks: `Assembly.frozen` is a real field now (Fixed body → skipped in fixedUpdate AND postStep:
     Rapier reports a Fixed body as awake, so `isSleeping()` never skipped them — every frozen piece re-queried
@@ -642,6 +665,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- X06 open (never seen in a browser: build-don't-test, no smoke run): tune CONFIG.features.doomsday (mushroom look in
+  Mushroom.ts VS/FS + puffs, laser width / dp / decal look, black-hole k / swirl / knot radius, freeze shell padding,
+  tornado lift / swirl). Not built: C03 ragdolls freezing mid-pose (no C03 freeze API; asked T8), car headlights off by
+  EMP beyond the stall's lamp flicker, per-weapon wheel PAGE (X01 wheel pages by registration order), x06.mjs (lead rule).
+  Black-hole pull of people = C03 impulseAt with negative strength + negative upBias (works with C03 as of today).
 - SH03 open (never seen in a browser: build-don't-test, calibrated offline in `.smoke/t7sink`): tune downflood / sill /
   spillOpen / crossDuct (list vs capsize), breakTrimDeg / hullStrength, the stern sequence (sternRiseS / sternDeg /
   hang*), whirlpool look (FRAG in Whirlpool.ts), lifeboat sizes. Not built: sh03.mjs scenarios (lead rule). The crowd's

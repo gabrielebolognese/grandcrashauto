@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 481 · 2026-12-16
+Endpoint version: 482 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6518,6 +6518,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v482 · 2026-12-16:** People caught by the black-hole bomb are now lifted up into the spinning knot instead of dragged along the ground ('doomsday blackhole here').
 
 - **v481 · 2026-12-16:** Hero (become: hero) gets speed moves: V blinks to the crosshair leaving glowing afterimages, double-tap A/D dodges, holding Shift near the ground = supersonic dash that flips cars and bursts windows in its wake, and V on a car within 60 m = a 5-stop blink barrage that lands every hit at once. Try: hero dash e 6 speed 500 / hero barrage nearest car.
 

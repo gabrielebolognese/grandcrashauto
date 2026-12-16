@@ -265,7 +265,7 @@ class BlackHole {
       }
     }
     // people
-    ctx.ragdolls?.impulseAt(this.c, R, -Math.min(26, k * 0.7), 0.2);
+    ctx.ragdolls?.impulseAt(this.c, R, -Math.min(26, k * 0.7), -0.5);
     // sky planes low enough fall into it
     this.skyT -= step;
     if (this.skyT <= 0) {
