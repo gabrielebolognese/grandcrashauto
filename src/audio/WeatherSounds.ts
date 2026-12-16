@@ -4,6 +4,7 @@ import type { SfxBank } from './bakes';
 import type { Mixer } from './Mixer';
 import type { Sfx } from './Sfx';
 import { keep, setSmooth } from './Voices';
+import { fix } from '../npc/nogc';
 
 export interface WeatherInput {
   rain: number; // 0..1 precipitation
@@ -107,8 +108,8 @@ export class WeatherSounds {
     setSmooth(ac, this.patterG.gain, W.rainLevel * Math.pow(r, 0.8) * (inp.interior ? 0.55 : 1), 0.4, 1e-3);
     const roof = W.roofLevel * Math.pow(r, 0.8) * (inp.interior ? 1 : 0.22);
     setSmooth(ac, this.roofG.gain, roof, 0.3, 1e-3);
-    this.dbg.rain = +r.toFixed(2);
-    this.dbg.roof = +roof.toFixed(3);
+    this.dbg.rain = fix(r, 2);
+    this.dbg.roof = fix(roof, 3);
 
     // wipers (hood view, raining)
     const wipe = inp.wipers && r > 0.1;
@@ -131,6 +132,6 @@ export class WeatherSounds {
     setSmooth(ac, this.howlBp2.frequency, 1100 + 300 * Math.sin(now * 0.19 + 1.3) + 200 * alt, 0.4, 1e-2);
     const gust = (0.5 + 0.5 * Math.sin(now * 1.3) * Math.sin(now * 0.47 + 0.6)) * (windy * 0.6 + storm) * 0.12 * open;
     setSmooth(ac, this.gustG.gain, gust, 0.25, 1e-3);
-    this.dbg.howl = +howl.toFixed(3);
+    this.dbg.howl = fix(howl, 3);
   }
 }

@@ -8,6 +8,7 @@ import { engineLayerRpm, type EngineProfile } from './engineBake';
 import type { Mixer } from './Mixer';
 import type { Sfx } from './Sfx';
 import { audioStats, forgetParam, setSmooth, type Listener, type SpatialResult } from './Voices';
+import { fix } from '../npc/nogc';
 
 interface ModelBake {
   rpm: number[]; // exact baked rpm per point
@@ -326,8 +327,13 @@ export class EngineSound {
     }
     this.dbg.model = this.model ?? '';
     const bk = model ? this.bakes.get(model) : undefined;
-    this.dbg.layersReady = bk ? bk.on.filter(Boolean).length + bk.off.filter(Boolean).length : 0;
-    this.dbg.bakeMs = bk ? +bk.ms.toFixed(1) : 0;
+    let ready = 0; // (filter() made 2 arrays every frame)
+    if (bk) {
+      for (const l of bk.on) if (l) ready++;
+      for (const l of bk.off) if (l) ready++;
+    }
+    this.dbg.layersReady = ready;
+    this.dbg.bakeMs = bk ? fix(bk.ms, 1) : 0;
     if (!this.up) return;
 
     const ac = this.ac;
@@ -364,7 +370,7 @@ export class EngineSound {
     this.load = damp(this.load, thr, thr > this.load ? C.loadAttack : C.loadRelease, dt);
     const Lf = C.idleLoad + (1 - C.idleLoad) * this.load;
     this.dbg.rpm = Math.round(rpm);
-    this.dbg.load = +this.load.toFixed(2);
+    this.dbg.load = fix(this.load, 2);
 
     // ── alive (fade in after the catch; out on explosion / despawn)
     const on = active && !exploded && this.catchT >= 0 && now >= this.catchT;
@@ -418,7 +424,7 @@ export class EngineSound {
     const k = perf >= 2 ? 1.4 : 1;
     this.boostEst = damp(this.boostEst, turbo ? this.load * smoothstep(0.2, 0.75, rn) : 0, this.load > this.boostEst ? 1.6 : 3.5, dt);
     const boost = turbo ? ((st.boost ?? 0) > 0.001 ? clamp(st.boost, 0, 1) : this.boostEst) : 0;
-    this.dbg.boost = +boost.toFixed(2);
+    this.dbg.boost = fix(boost, 2);
     if (turbo) {
       setSmooth(ac, this.whistle.frequency, 2200 + 5200 * boost, 0.05, 2e-3);
       setSmooth(ac, this.whistleG.gain, C.turboWhistle * k * boost * boost, 0.05, 1e-3);
@@ -462,10 +468,10 @@ export class EngineSound {
     this.listener.calc(st.position, this.sp, CONFIG.audio.spatial.refDistance);
     const outG = C.level * p.level * this.alive * Math.min(1.15, this.sp.gain);
     setSmooth(ac, this.out.gain, outG, 0.03, 1e-3);
-    this.dbg.alive = +this.alive.toFixed(2);
-    this.dbg.out = +outG.toFixed(3);
+    this.dbg.alive = fix(this.alive, 2);
+    this.dbg.out = fix(outG, 3);
     this.dbg.active = active;
-    this.dbg.catchIn = +(this.catchT - now).toFixed(2);
+    this.dbg.catchIn = fix(this.catchT - now, 2);
     if (this.pan) setSmooth(ac, this.pan.pan, this.sp.pan, 0.05, 1e-3);
   }
 

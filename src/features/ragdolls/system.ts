@@ -16,6 +16,7 @@ import { clipParticles, particlesFromBones, SKIN_ROW, skinBody, torsoFrameOf, to
 import { C_GROUND, C_PLANE, Solver } from './Solver';
 import { VehicleSweep } from './sweep';
 import type { IRagdolls, RagdollLaunch, RagdollOwner, RagdollReturn, RagdollSource, RagdollStats, Vec3Like } from './types';
+import { len2, len3, fix } from '../../npc/nogc';
 
 /** Body states. */
 const ACTIVE = 0; // simulated in a solver slot, live row
@@ -129,6 +130,10 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   private ball: RAPIER_T.Ball | null = null;
   private queryGroups = groups(G.DEBRIS, G.WORLD | G.PARKED | G.PLAYER | G.PLANE | G.PROP);
   private camPos = new THREE.Vector3();
+  /** Rapier getter targets (linvel / angvel / translation(target) write here: no allocation). */
+  private rbT = { x: 0, y: 0, z: 0 };
+  private rbL = { x: 0, y: 0, z: 0 };
+  private rbA = { x: 0, y: 0, z: 0 };
   private frustum = new THREE.Frustum();
   private proj = new THREE.Matrix4();
   private sphere = new THREE.Sphere();
@@ -231,7 +236,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     // velocity (capped), spin about the centroid, the struck limb leads
     let vx = o.velocity.x, vy = o.velocity.y, vz = o.velocity.z;
     const capV = o.source === 'car' || o.source === 'domino' ? RAG_CFG.capCar : RAG_CFG.capBlast;
-    const sp = Math.hypot(vx, vy, vz);
+    const sp = len3(vx, vy, vz);
     if (sp > capV) {
       const k = capV / sp;
       vx *= k;
@@ -315,7 +320,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     this.refreshGround(b, _c0[0], _c0[1], _c0[2]);
     this.stats.launched++;
     _v.set(_c0[0], _c0[1], _c0[2]);
-    this.ctx.events.emit('ragdollLaunched', { position: _v, speed: Math.hypot(vx, vy, vz), source: b.source });
+    this.ctx.events.emit('ragdollLaunched', { position: _v, speed: len3(vx, vy, vz), source: b.source });
     return b.id;
   }
 
@@ -338,14 +343,14 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
         cz = b.az;
       }
       let dx = cx - center.x, dy = cy - center.y, dz = cz - center.z;
-      const d = Math.hypot(dx, dy, dz);
+      const d = len3(dx, dy, dz);
       if (d > radius) continue;
       if (d < 0.3) {
         dx = this.rng.range(-1, 1);
         dy = 0.5;
         dz = this.rng.range(-1, 1);
       }
-      const l = Math.hypot(dx, dy, dz) || 1;
+      const l = len3(dx, dy, dz) || 1;
       const f = Math.pow(1 - d / radius, 0.7);
       const sp = strength * f + 1.5;
       const vx = (dx / l) * sp, vy = Math.max(0, dy / l) * sp + sp * upBias, vz = (dz / l) * sp;
@@ -409,12 +414,12 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
         _c0[2] = b.az;
       }
       const dx = _c0[0] - center.x, dy = _c0[1] - center.y, dz = _c0[2] - center.z;
-      const d = Math.hypot(dx, dy, dz);
+      const d = len3(dx, dy, dz);
       if (d > radius) continue;
       const f = 1 - (0.5 * d) / radius;
       const l = d || 1;
       const ux = (dx / l) * 3, uz = (dz / l) * 3;
-      const spin = 3 + Math.hypot(vx, vz) * 0.1;
+      const spin = 3 + len2(vx, vz) * 0.1;
       if (b.st === ACTIVE) this.kick(b, vx * f + ux, vy * f, vz * f + uz, spin);
       else if (!this.wake(b, vx * f + ux, vy * f, vz * f + uz, spin)) continue;
       b.conscious = !!b.owner;
@@ -620,7 +625,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       active--;
     }
     this.emaMs += (performance.now() - t0 - this.emaMs) * 0.08;
-    this.stats.solverMs = +this.emaMs.toFixed(3);
+    this.stats.solverMs = fix(this.emaMs, 3);
     this.stats.casts = this.casts;
   }
 
@@ -793,7 +798,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     }
     if (!hit) return;
     const n = hit.normal1;
-    const nl = Math.hypot(n.x, n.y, n.z);
+    const nl = len3(n.x, n.y, n.z);
     if (!(nl > 1e-4)) return;
     // sanity: the contact must touch the swept ball (world-space witness); anything else is ignored, never teleports
     const toi = Math.max(0, Math.min(1, hit.time_of_impact));
@@ -818,7 +823,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     }
     if (!pr) return;
     let nx = _c1[0] - pr.point.x, ny = _c1[1] - pr.point.y, nz = _c1[2] - pr.point.z;
-    const d = Math.hypot(nx, ny, nz);
+    const d = len3(nx, ny, nz);
     if (!pr.isInside && d > 0.6) return;
     if (d < 1e-4) return;
     if (pr.isInside) {
@@ -846,9 +851,9 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     b.carrier = -1;
     const rb = col.parent();
     if (rb && rb.isDynamic()) {
-      const lv = rb.linvel();
-      const av = rb.angvel();
-      const t = rb.translation();
+      const lv = rb.linvel(this.rbL);
+      const av = rb.angvel(this.rbA);
+      const t = rb.translation(this.rbT);
       const rx = px - t.x, ry = py - t.y, rz = pz - t.z;
       S.cvx[s] = lv.x + av.y * rz - av.z * ry;
       S.cvy[s] = lv.y + av.z * rx - av.x * rz;
@@ -870,7 +875,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       let ux = (S.p[q] - S.o[q]) / DT + vx + wy * rz - wz * ry;
       let uy = (S.p[q + 1] - S.o[q + 1]) / DT + vy + wz * rx - wx * rz;
       let uz = (S.p[q + 2] - S.o[q + 2]) / DT + vz + wx * ry - wy * rx;
-      const sp = Math.hypot(ux, uy, uz);
+      const sp = len3(ux, uy, uz);
       if (sp > cap) {
         ux *= cap / sp;
         uy *= cap / sp;
@@ -919,7 +924,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     }
     // air record: the longest take-off → first landing flight of the session
     if (onGround && b.flight > 0.6) {
-      const dist = Math.hypot(_v.x - b.fx0, _v.z - b.fz0);
+      const dist = len2(_v.x - b.fx0, _v.z - b.fz0);
       if (dist > this.stats.record && dist > 25) {
         this.stats.record = dist;
         if (this.recordT <= 0 && b.dist < 400) {
@@ -1226,7 +1231,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     this.impulseAt(pos, radius * 1.15, blastSpeed(radius) * fm, 0.5);
     for (const b of this.bodies) {
       if (b.st === GONE) continue;
-      const d = Math.hypot(b.ax - pos.x, b.az - pos.z);
+      const d = len2(b.ax - pos.x, b.az - pos.z);
       if (d < radius * 1.5) b.soot = Math.max(b.soot, Math.min(1, 1.15 - d / (radius * 1.5)));
     }
   }
@@ -1326,7 +1331,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
         skinBody(_X, 0, b.s, cx, cy, cz, _skin, 0);
         live.writeRaw(b.row, _skin, 0);
       }
-      const d = Math.hypot(b.ax - this.camPos.x, b.ay - this.camPos.y, b.az - this.camPos.z);
+      const d = len3(b.ax - this.camPos.x, b.ay - this.camPos.y, b.az - this.camPos.z);
       b.dist = d;
       if (d < C.heroDist && heroCap > 0) {
         // keep the heroCap nearest distances (insertion, sorted ascending)

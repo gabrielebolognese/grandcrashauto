@@ -3,6 +3,7 @@ import type { Appearance } from '../../npc/appearance';
 import { makeNpcDepthMaterial, makeNpcMaterial } from '../../npc/material';
 import { buildFar, buildHero, buildMid } from '../../npc/model';
 import type { NpcSkin } from '../../npc/skin';
+import { setUpdateRange } from '../../npc/nogc';
 
 interface Lod {
   mesh: THREE.InstancedMesh;
@@ -133,14 +134,8 @@ export class RagdollRender {
       L.mesh.visible = n > 0;
       if (n === 0) continue;
       dc++;
-      for (const a of L.attrs) {
-        a.clearUpdateRanges();
-        a.addUpdateRange(0, n * 4);
-        a.needsUpdate = true;
-      }
-      L.mesh.instanceMatrix.clearUpdateRanges();
-      L.mesh.instanceMatrix.addUpdateRange(0, n * 16);
-      L.mesh.instanceMatrix.needsUpdate = true;
+      for (const a of L.attrs) setUpdateRange(a, n * 4);
+      setUpdateRange(L.mesh.instanceMatrix, n * 16);
     }
     this.drawCalls = dc;
   }

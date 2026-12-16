@@ -6,6 +6,7 @@ import { randomAppearance, type Appearance } from './appearance';
 import { CLIP, type ClipInfo } from './clips';
 import { makeBlobMaterial, makeNpcMaterial, type NpcUniforms } from './material';
 import type { NavSource, PedNav } from './nav';
+import { len2, len3, setUpdateRange } from './nogc';
 
 /**
  * MINI CROWDS: stationary groups of 8–30 people (audiences, chatting clusters, spectators, queues) rendered as pure
@@ -178,7 +179,7 @@ export class CrowdManager {
     s.hd = hd;
     s.tx = tx;
     s.tz = tz;
-    s.radius = Math.hypot(hw, hd) + 0.4;
+    s.radius = len2(hw, hd) + 0.4;
     return s;
   }
 
@@ -244,10 +245,10 @@ export class CrowdManager {
     const sp = data?.spawn.position;
     if (sp) {
       const cands: { x: number; y: number; z: number; d: number; group: boolean }[] = [];
-      for (const g of src.groupSpots) cands.push({ x: g.x, y: g.y, z: g.z, d: Math.hypot(g.x - sp.x, g.z - sp.z), group: true });
+      for (const g of src.groupSpots) cands.push({ x: g.x, y: g.y, z: g.z, d: len2(g.x - sp.x, g.z - sp.z), group: true });
       for (const b of src.busStops) {
         const x = b.p.x - Math.sin(b.yaw) * 1.6, z = b.p.z - Math.cos(b.yaw) * 1.6;
-        cands.push({ x, y: b.p.y, z, d: Math.hypot(x - sp.x, z - sp.z), group: false });
+        cands.push({ x, y: b.p.y, z, d: len2(x - sp.x, z - sp.z), group: false });
       }
       cands.sort((a, b) => a.d - b.d);
       let added = 0;
@@ -270,7 +271,7 @@ export class CrowdManager {
     const ap = data?.airport;
     if (ap) {
       const dx = ap.carPark.position.x - ap.terminal.x, dz = ap.carPark.position.z - ap.terminal.z;
-      const l = Math.hypot(dx, dz) || 1;
+      const l = len2(dx, dz) || 1;
       this.addSite(ap.terminal.x + (dx / l) * 14, ap.terminal.y, ap.terminal.z + (dz / l) * 14, 'cluster', 22, 0, rng.int(1, 1e6));
     }
     if (cc) this.generateConcert(cc);
@@ -299,6 +300,12 @@ export class CrowdManager {
         this.addConcertTile(x, f.y, z, tw / 2, td / 2, Math.min(MAXM - 2, Math.round(per * (0.85 + rng.next() * 0.3))), tx, tz, rng.int(1, 1e6)).prio = back;
       }
     this.addStageBand(cc.stage.x + fx * cc.stage.d * 0.12, cc.stage.top, cc.stage.z + fz * cc.stage.d * 0.12, cc.stage.yaw, 4, rng.int(1, 1e6)).prio = -1;
+  }
+
+  /** Site by id (a loop: `find` allocated a closure per call). */
+  siteById(id: number): CrowdSite | null {
+    for (const s of this.sites) if (s.id === id) return s;
+    return null;
   }
 
   insideAny(x: number, z: number, pad: number): CrowdSite | null {
@@ -447,7 +454,7 @@ export class CrowdManager {
       const d2 = (s.x - focus.x) ** 2 + (s.z - focus.z) ** 2;
       if (s.on && d2 > ((s.big ? RB : R) + 25) ** 2) {
         this.sphere.set(this.tmp.set(s.x, s.y + 1, s.z), s.radius + 1);
-        const camD = Math.hypot(s.x - camPos.x, s.z - camPos.z);
+        const camD = len2(s.x - camPos.x, s.z - camPos.z);
         if (!frustum.intersectsSphere(this.sphere) || camD > farSpawn + 40) this.dematerialize(s);
       }
     }
@@ -473,13 +480,13 @@ export class CrowdManager {
         continue;
       }
       this.sphere.set(this.tmp.set(best.x, best.y + 1, best.z), best.radius + 2);
-      const inView = frustum.intersectsSphere(this.sphere) && Math.hypot(best.x - camPos.x, best.z - camPos.z) < farSpawn * 2.5;
+      const inView = frustum.intersectsSphere(this.sphere) && len2(best.x - camPos.x, best.z - camPos.z) < farSpawn * 2.5;
       this.materialize(best, time, inView, density, isBlocked);
     }
     // visibility + LOD per site
     for (const s of this.sites) {
       if (!s.on) continue;
-      const d = Math.hypot(s.x - camPos.x, s.y - camPos.y, s.z - camPos.z);
+      const d = len3(s.x - camPos.x, s.y - camPos.y, s.z - camPos.z);
       s.d = d;
       this.sphere.set(this.tmp.set(s.x, s.y + 1, s.z), s.radius + 1.2 + d * 0.12);
       const vis = frustum.intersectsSphere(this.sphere);
@@ -493,6 +500,7 @@ export class CrowdManager {
     if (this.dirty) this.rebuild();
   }
   private tmp = new THREE.Vector3();
+  private counts = new Int32Array(2);
 
   markDirty(): void {
     this.dirty = true;
@@ -501,7 +509,8 @@ export class CrowdManager {
   private rebuild(): void {
     this.dirty = false;
     this.rebuilds++;
-    const counts = [0, 0];
+    const counts = this.counts;
+    counts[0] = counts[1] = 0;
     let nb = 0;
     const blobM = this.blob.instanceMatrix.array as Float32Array;
     const blobA = this.blobA.array as Float32Array;
@@ -510,7 +519,9 @@ export class CrowdManager {
       if (!s.on || !s.vis) continue;
       const L = s.lod;
       const mesh = this.meshes[L];
-      const [aA, aB, c0, c1, ex] = this.attrs[L].map((a) => a.array as Float32Array);
+      const at = this.attrs[L]; // animA, animB, col0, col1, extra (no per-rebuild array: Z02)
+      const aA = at[0].array as Float32Array, aB = at[1].array as Float32Array, c0 = at[2].array as Float32Array;
+      const c1 = at[3].array as Float32Array, ex = at[4].array as Float32Array;
       const m = mesh.instanceMatrix.array as Float32Array;
       for (let i = 0; i < s.n; i++) {
         if (!s.alive[i]) continue;
@@ -558,25 +569,15 @@ export class CrowdManager {
       mesh.count = counts[L];
       mesh.visible = counts[L] > 0;
       if (counts[L] > 0) {
-        mesh.instanceMatrix.clearUpdateRanges();
-        mesh.instanceMatrix.addUpdateRange(0, counts[L] * 16);
-        mesh.instanceMatrix.needsUpdate = true;
-        for (const a of this.attrs[L]) {
-          a.clearUpdateRanges();
-          a.addUpdateRange(0, counts[L] * 4);
-          a.needsUpdate = true;
-        }
+        setUpdateRange(mesh.instanceMatrix, counts[L] * 16);
+        for (const a of this.attrs[L]) setUpdateRange(a, counts[L] * 4);
       }
     }
     this.blob.count = nb;
     this.blob.visible = nb > 0;
     if (nb > 0) {
-      this.blob.instanceMatrix.clearUpdateRanges();
-      this.blob.instanceMatrix.addUpdateRange(0, nb * 16);
-      this.blob.instanceMatrix.needsUpdate = true;
-      this.blobA.clearUpdateRanges();
-      this.blobA.addUpdateRange(0, nb);
-      this.blobA.needsUpdate = true;
+      setUpdateRange(this.blob.instanceMatrix, nb * 16);
+      setUpdateRange(this.blobA, nb);
     }
   }
 
@@ -599,7 +600,7 @@ export class CrowdManager {
 
   /** A converted member walks back in: restore it (only if the same materialization is still live). */
   restore(siteId: number, gen: number, i: number): boolean {
-    const s = this.sites.find((q) => q.id === siteId);
+    const s = this.siteById(siteId);
     if (!s || !s.on || s.gen !== gen || i >= s.n || s.alive[i]) return false;
     s.alive[i] = 1;
     this.dirty = true;

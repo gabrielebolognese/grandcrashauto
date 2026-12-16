@@ -6,6 +6,7 @@ import type { SfxBank } from './bakes';
 import type { Mixer } from './Mixer';
 import type { Held, Sfx } from './Sfx';
 import { audioStats, setSmooth, type Listener, type SpatialResult, type Vec3Like, type Voice } from './Voices';
+import { fix } from '../npc/nogc';
 
 type TypeParams = (typeof CONFIG.audio.plane)['prop'];
 
@@ -316,7 +317,7 @@ export class PlaneSounds {
       if (dead) target = e.prop ? clamp(airKmh / 400, 0, 0.3) : 0; // windmilling prop / spooling-down turbine
       e.spool = damp(e.spool, target, dead ? 0.7 : target > e.spool ? 2.5 : 1.6, dt);
       const s = e.spool;
-      S[i] = +s.toFixed(2);
+      S[i] = fix(s, 2);
       const ei = inp.visual?.engines?.[i];
       if (ei && inp.visual) inp.visual.root.localToWorld(e.pos.copy(ei.thrustPoint));
       else e.pos.copy(ps.position);
@@ -363,7 +364,7 @@ export class PlaneSounds {
     if (this.firePan) setSmooth(ac, this.firePan.pan, this.sp.pan, 0.08, 1e-3);
     setSmooth(ac, this.fireLp.frequency, 4500 - 3000 * air01, 0.2, 1e-2);
     if (fireLvl > 0.002) this.fireAm.gain.setTargetAtTime(1 - 0.5 * air01 * Math.random(), now, 0.02);
-    this.dbg.fire = +fireAmt.toFixed(2);
+    this.dbg.fire = fix(fireAmt, 2);
 
     // ── wind (cockpit sequence: strong broadband roar)
     const seq = active && inp.sequence;
@@ -373,7 +374,7 @@ export class PlaneSounds {
     setSmooth(ac, this.windBp.frequency, seq ? 600 : 250 + airKmh * 2, 0.2, 1e-2);
     setSmooth(ac, this.windBp.Q, seq ? 0.35 : 0.6, 0.2, 1e-2);
     setSmooth(ac, this.hissG.gain, active ? P.windLevel * 0.4 * air01 * air01 + (seq ? 0.08 : 0) : 0, 0.15, 1e-3);
-    this.dbg.wind = +wind.toFixed(3);
+    this.dbg.wind = fix(wind, 3);
     this.dbg.seq = seq;
     if (seq) {
       this.seqG.gain.setTargetAtTime(0.25 + Math.random() * 0.35, now, 0.03);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { FxSharedUniforms } from './ParticlePool';
+import { len3 } from '../npc/nogc';
 
 /**
  * Ground ribbons: tyre skid marks (per-wheel strips) and plough/scrape gouges (SPEC-PART2 §11), in ONE dynamic ring
@@ -243,7 +244,7 @@ export class SkidMarks {
     let nx = n.x;
     let ny = n.y;
     let nz = n.z;
-    const nl = Math.hypot(nx, ny, nz);
+    const nl = len3(nx, ny, nz);
     if (nl < 0.5) {
       nx = 0;
       ny = 1;
@@ -269,7 +270,7 @@ export class SkidMarks {
     const dx = px - st.cx;
     const dy = py - st.cy;
     const dz = pz - st.cz;
-    const d = Math.hypot(dx, dy, dz);
+    const d = len3(dx, dy, dz);
     if (d > maxSeg) {
       // teleport / huge frame gap: restart the strip here
       st.cx = px;
@@ -286,7 +287,7 @@ export class SkidMarks {
     let sx = ny * iz - nz * iy;
     let sy = nz * ix - nx * iz;
     let sz = nx * iy - ny * ix;
-    const sl = Math.hypot(sx, sy, sz) || 1;
+    const sl = len3(sx, sy, sz) || 1;
     const hw = width * 0.5;
     sx = (sx / sl) * hw;
     sy = (sy / sl) * hw;

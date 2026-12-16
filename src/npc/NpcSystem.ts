@@ -20,6 +20,7 @@ import { AvatarGroup } from './AvatarGroup';
 import { PART } from './model';
 import { blastSpeed, RAG_CFG } from '../features/ragdolls/config';
 import type { RagdollFrom, RagdollReturn, RagdollSource } from '../features/ragdolls/types';
+import { len2, len3, setUpdateRange } from './nogc';
 
 /**
  * Pedestrian crowd (spec §8): pooled NPCs with a per-NPC state machine on the ped graph, groups, benches, bus stops,
@@ -167,6 +168,13 @@ export class NpcSystem implements INpcSystem {
   private tmpM = new THREE.Matrix4();
   private axisX = new THREE.Vector3(1, 0, 0);
   private axisY = new THREE.Vector3(0, 1, 0);
+  /** Rapier getter targets: translation / rotation / linvel / angvel(target) write here instead of allocating. */
+  private rbT = { x: 0, y: 0, z: 0 };
+  private rbQ = { x: 0, y: 0, z: 0, w: 1 };
+  private rbL = { x: 0, y: 0, z: 0 };
+  private rbA = { x: 0, y: 0, z: 0 };
+  /** spawnTick's kind weights (was a new array per attempt). */
+  private mixW = new Float64Array(5);
   private hit: NearestHit = { edge: -1, t: 0, dist: 0, x: 0, z: 0 };
   private avoidOut: AvoidOut = { x: 0, z: 0, inside: false };
   private seatOut = { x: 0, y: 0, z: 0 };
@@ -176,6 +184,7 @@ export class NpcSystem implements INpcSystem {
   private memberRef: CrowdMemberRef = { x: 0, y: 0, z: 0, yaw: 0, app: null as unknown as CrowdMemberRef['app'], clip: 0, time: 0 };
   private pending: Pending[] = Array.from({ length: 256 }, () => ({ active: false, t: 0, kind: 0, npc: -1, site: -1, member: -1, gen: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, soot: 0 }));
   private pendingCount = 0;
+  private pendingNext = 0;
   private animTime = 0;
   private frameNo = 0;
   private prevCarT = new THREE.Vector3();
@@ -592,13 +601,19 @@ export class NpcSystem implements INpcSystem {
   }
 
   private inView(x: number, y: number, z: number, r: number, margin: number): boolean {
-    const d = Math.hypot(x - this.camPos.x, y - this.camPos.y, z - this.camPos.z);
+    const d = len3(x - this.camPos.x, y - this.camPos.y, z - this.camPos.z);
     this.sphere.center.set(x, y, z);
     this.sphere.radius = r + d * margin;
     return this.frustum.intersectsSphere(this.sphere);
   }
 
   // ═══════════════════════════════════════ spawning ═══════════════════════════════════════
+  /** Ambient spot by id (a loop: `find` allocated a closure per call). */
+  private spotById(id: number): AmbientSpot | null {
+    for (const s of this.spots) if (s.id === id) return s;
+    return null;
+  }
+
   private freeNpc(): Npc | null {
     for (const n of this.npcs) if (!n.active) return n;
     return null;
@@ -612,7 +627,7 @@ export class NpcSystem implements INpcSystem {
     const pop = this.fillT > 0;
     if (!pop && d2 < minR * minR) return -1;
     if (this.crowd.insideAny(x, z, 0.8)) return -1;
-    const camD = Math.hypot(x - this.camPos.x, z - this.camPos.z);
+    const camD = len2(x - this.camPos.x, z - this.camPos.z);
     if (pop) return this.inView(x, y + 0.9, z, 1.2, 0.05) ? 0 : 1;
     if (!this.inView(x, y + 0.9, z, 1.5, 0.45)) return 1;
     if (camD > this.farSpawnNow) return 0; // far in view: dither fade-in
@@ -673,7 +688,7 @@ export class NpcSystem implements INpcSystem {
       n.ragId = -1;
     }
     if (n.spot >= 0) {
-      const s = this.spots.find((sp) => sp.id === n.spot);
+      const s = this.spotById(n.spot);
       if (s) s.members = Math.max(0, s.members - 1);
     }
     n.active = false;
@@ -719,9 +734,13 @@ export class NpcSystem implements INpcSystem {
       const rain = this.hurry > 1.01 ? 0.25 : 1;
       // ambient spots first (they are few and want their count)
       if (this.spots.length && rand() < 0.5 && this.spawnAmbient()) continue;
-      const w = [mix.walker, mix.group * rain, mix.bench * rain, mix.bus, mix.wander * rain];
-      let total = 0;
-      for (const v of w) total += v;
+      const w = this.mixW;
+      w[0] = mix.walker;
+      w[1] = mix.group * rain;
+      w[2] = mix.bench * rain;
+      w[3] = mix.bus;
+      w[4] = mix.wander * rain;
+      const total = w[0] + w[1] + w[2] + w[3] + w[4];
       let r = rand() * total;
       let kind = 0;
       for (; kind < w.length - 1; kind++) {
@@ -783,7 +802,12 @@ export class NpcSystem implements INpcSystem {
     const fade = this.spawnCheck(sp.x, sp.y, sp.z, this.minSpawnR());
     if (fade < 0) return false;
     const count = Math.min(desired - this.activeCount, 2 + Math.floor(rand() * 3));
-    let gi = this.groupsArr.findIndex((g) => !g.active);
+    let gi = -1;
+    for (let k = 0; k < this.groupsArr.length; k++) {
+      if (this.groupsArr[k].active) continue;
+      gi = k;
+      break;
+    }
     if (gi < 0) {
       gi = this.groupsArr.length;
       this.groupsArr.push({ active: false, spot: -1, members: [], speaker: 0, t: 0, x: 0, z: 0 });
@@ -1012,8 +1036,13 @@ export class NpcSystem implements INpcSystem {
 
   // ───────────── staggered reactions ─────────────
   private queue(kind: number, delay: number, npc: number, site: CrowdSite | null, member: number, vx = 0, vy = 0, vz = 0, wx = 0, wy = 0, wz = 0, soot = 0): void {
-    for (const p of this.pending) {
+    // scan from the slot after the last one taken (a big blast queues hundreds in a row: was O(n²) from slot 0)
+    const P = this.pending, N = P.length;
+    for (let k = 0; k < N; k++) {
+      const idx = this.pendingNext + k < N ? this.pendingNext + k : this.pendingNext + k - N;
+      const p = P[idx];
       if (p.active) continue;
+      this.pendingNext = idx + 1 < N ? idx + 1 : 0;
       p.active = true;
       p.t = delay;
       p.kind = kind;
@@ -1047,7 +1076,7 @@ export class NpcSystem implements INpcSystem {
       done++;
       let n: Npc | null = null;
       if (p.site >= 0) {
-        const site = this.crowd.sites.find((s) => s.id === p.site);
+        const site = this.crowd.siteById(p.site);
         if (!site || site.gen !== p.gen) continue;
         site.pend[p.member] = 0;
         n = this.convertMember(site, p.member);
@@ -1207,7 +1236,7 @@ export class NpcSystem implements INpcSystem {
   private pickWanderTarget(n: Npc): void {
     let a: WanderArea | null = null;
     if (n.act === ACT.Wander && n.area >= 0) a = this.nav.wanderAreas[n.area];
-    const s = n.spot >= 0 ? this.spots.find((sp) => sp.id === n.spot) : undefined;
+    const s = n.spot >= 0 ? this.spotById(n.spot) : null;
     for (let k = 0; k < 6; k++) {
       let x: number, z: number;
       if (a) {
@@ -1269,7 +1298,7 @@ export class NpcSystem implements INpcSystem {
   /** Resume the NPC's activity after a stand / stumble / get-up. */
   /** Crowd member taken over by the dynamic system: walk back to its place in the crowd, then idle there. */
   private goHome(n: Npc): void {
-    const d = Math.hypot(n.homeX - n.x, n.homeZ - n.z);
+    const d = len2(n.homeX - n.x, n.homeZ - n.z);
     if (d > 0.9) {
       n.tx = n.homeX;
       n.tz = n.homeZ;
@@ -1327,7 +1356,7 @@ export class NpcSystem implements INpcSystem {
     let count = 0;
     for (const n of this.npcs) {
       if (!n.active) continue;
-      const d = Math.hypot(n.x - pos.x, n.z - pos.z);
+      const d = len2(n.x - pos.x, n.z - pos.z);
       if (d > R || n.st === S.Knocked || n.st === S.Settle || n.st === S.Evade || n.st === S.Lying || n.st === S.GetUp || n.st === S.Ragdoll) continue;
       count++;
       n.lookX = pos.x;
@@ -1485,7 +1514,7 @@ export class NpcSystem implements INpcSystem {
     const rag = this.ctx.ragdolls && RAG_CFG.enabled ? blastSpeed(radius) : 0;
     const blast = (x: number, z: number, npc: number, site: CrowdSite | null, member: number) => {
       const dx = x - pos.x, dz = z - pos.z;
-      const d = Math.hypot(dx, dz) || 0.01;
+      const d = len2(dx, dz) || 0.01;
       const ux = dx / d, uz = dz / d;
       const soot = d < sootR ? Math.min(1, 1.15 - d / sootR) : 0;
       if (d < radius) {
@@ -1515,7 +1544,7 @@ export class NpcSystem implements INpcSystem {
     for (const n of this.npcs) {
       if (!n.active || n.st === S.Knocked || n.st === S.Settle || n.st === S.Ragdoll) continue;
       const cx = n.body ? n.px : n.x, cz = n.body ? n.pz : n.z;
-      const d = Math.hypot(cx - pos.x, cz - pos.z);
+      const d = len2(cx - pos.x, cz - pos.z);
       if (d >= R) continue;
       if (d < sootR) n.soot = Math.max(n.soot, Math.min(1, 1.15 - d / sootR));
       // heads first (light is instant); the close ones then scatter, the rest flinch when the boom arrives
@@ -1532,7 +1561,7 @@ export class NpcSystem implements INpcSystem {
     }
     for (const site of this.crowd.sites) {
       if (!site.on || site.noReact) continue;
-      if (Math.hypot(site.x - pos.x, site.z - pos.z) > flee + site.radius) continue;
+      if (len2(site.x - pos.x, site.z - pos.z) > flee + site.radius) continue;
       for (let i = 0; i < site.n; i++) if (site.alive[i] && !site.pend[i]) blast(site.mx[i], site.mz[i], -1, site, i);
     }
     if (count > 0) this.ctx.events.emit('npcStartled', { position: pos, count, scream: true });
@@ -1546,9 +1575,18 @@ export class NpcSystem implements INpcSystem {
   }
 
   private plowT = 0;
+  /** Last tick's world position per plowing object (allocated once per object, then updated in place). */
   private plowPrev = new WeakMap<THREE.Object3D, THREE.Vector3>();
   private impactT = 0;
   private plowScreamT = 0;
+  // the object plowing right now (plowOne → plowKnock) + the scream position: no per-tick allocations (Z02)
+  private plowP = new THREE.Vector3();
+  private plowV = new THREE.Vector3();
+  private plowAt = new THREE.Vector3();
+  private plowR = 0;
+  private plowSp = 0;
+  private plowCount = 0;
+  private plowHasAt = false;
   /**
    * Planes and wreck pieces plowing through people (user request: the concert crowd must not stay fine): everyone
    * within a mass-scaled radius of a fast, low plane body is knocked flying along its path. 10 Hz.
@@ -1560,49 +1598,63 @@ export class NpcSystem implements INpcSystem {
     if (this.plowT > 0 || this.ctx.game.mode !== 'plane') return;
     this.plowT = 0.1;
     // positions from the visuals (velocity over the last tick) — no physics-body access from here
-    const movers: { o: THREE.Object3D; m: number }[] = [];
+    this.plowCount = 0;
+    this.plowHasAt = false;
     const vis = this.ctx.planes.visual;
-    if (vis && this.ctx.planes.currentTracked?.body) movers.push({ o: vis.root, m: vis.mass });
-    for (const p of this.ctx.breakup.pieces) movers.push({ o: p.object, m: p.mass });
-    let count = 0;
-    let at: THREE.Vector3 | null = null;
-    for (const { o, m } of movers) {
-      if (!o.parent) continue;
-      o.updateWorldMatrix(true, false);
-      const t = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
-      const prev = this.plowPrev.get(o);
-      this.plowPrev.set(o, t.clone());
-      if (!prev || prev.distanceToSquared(t) > 80 * 80) continue;
-      const v = t.clone().sub(prev).divideScalar(0.1);
-      const sp = Math.hypot(v.x, v.y, v.z);
-      if (sp < 6) continue;
-      const r = Math.min(22, Math.max(2.5, 0.25 * Math.cbrt(Math.max(1, m))));
-      if (t.y - this.ground(t.x, t.z) > r + 6) continue;
-      const knock = (x: number, z: number, npc: number, site: CrowdSite | null, member: number) => {
-        const dx = x - t.x, dz = z - t.z;
-        const d = Math.hypot(dx, dz) || 0.01;
-        if (d > r) return;
-        const ux = dx / d, uz = dz / d;
-        const k = Math.min(1.6, sp / 30);
-        this.queue(0, d / 120, npc, site, member, v.x * 0.5 * k + ux * 5, 3 + 4 * k, v.z * 0.5 * k + uz * 5, -uz * rr(3, 8), rr(-3, 3), ux * rr(3, 8));
-        count++;
-      };
-      for (const n of this.npcs) {
-        if (!n.active || n.st === S.Knocked || n.st === S.Settle || n.st === S.Ragdoll) continue;
-        knock(n.body ? n.px : n.x, n.body ? n.pz : n.z, n.i, null, -1);
-      }
-      for (const site of this.crowd.sites) {
-        if (!site.on || Math.hypot(site.x - t.x, site.z - t.z) > r + site.radius) continue;
-        for (let i = 0; i < site.n; i++) if (site.alive[i] && !site.pend[i]) knock(site.mx[i], site.mz[i], -1, site, i);
-      }
-      // C03: bodies already flying / lying in its path are scooped up too
-      this.ctx.ragdolls?.throwAt(t, r + 1, v.x * 0.7, Math.max(3, v.y * 0.5 + 4), v.z * 0.7);
-      if (count && !at) at = new THREE.Vector3(t.x, t.y, t.z);
-    }
-    if (count && at && this.plowScreamT <= 0) {
+    if (vis && this.ctx.planes.currentTracked?.body) this.plowOne(vis.root, vis.mass);
+    for (const p of this.ctx.breakup.pieces) this.plowOne(p.object, p.mass);
+    if (this.plowCount && this.plowHasAt && this.plowScreamT <= 0) {
       this.plowScreamT = 0.8;
-      this.ctx.events.emit('npcStartled', { position: at, count, scream: true });
+      this.ctx.events.emit('npcStartled', { position: this.plowAt, count: this.plowCount, scream: true });
     }
+  }
+
+  /** One plowing object (the plane / a wreck piece) of mass m: knock everyone in its path. */
+  private plowOne(o: THREE.Object3D, m: number): void {
+    if (!o.parent) return;
+    o.updateWorldMatrix(true, false);
+    const t = this.plowP.setFromMatrixPosition(o.matrixWorld);
+    const prev = this.plowPrev.get(o);
+    if (!prev) {
+      this.plowPrev.set(o, t.clone()); // first sight: no velocity yet
+      return;
+    }
+    const jump = prev.distanceToSquared(t) > 80 * 80;
+    const v = this.plowV.subVectors(t, prev).divideScalar(0.1);
+    prev.copy(t);
+    if (jump) return;
+    const sp = len3(v.x, v.y, v.z);
+    if (sp < 6) return;
+    const r = Math.min(22, Math.max(2.5, 0.25 * Math.cbrt(Math.max(1, m))));
+    if (t.y - this.ground(t.x, t.z) > r + 6) return;
+    this.plowR = r;
+    this.plowSp = sp;
+    for (const n of this.npcs) {
+      if (!n.active || n.st === S.Knocked || n.st === S.Settle || n.st === S.Ragdoll) continue;
+      this.plowKnock(n.body ? n.px : n.x, n.body ? n.pz : n.z, n.i, null, -1);
+    }
+    for (const site of this.crowd.sites) {
+      if (!site.on || len2(site.x - t.x, site.z - t.z) > r + site.radius) continue;
+      for (let i = 0; i < site.n; i++) if (site.alive[i] && !site.pend[i]) this.plowKnock(site.mx[i], site.mz[i], -1, site, i);
+    }
+    // C03: bodies already flying / lying in its path are scooped up too
+    this.ctx.ragdolls?.throwAt(t, r + 1, v.x * 0.7, Math.max(3, v.y * 0.5 + 4), v.z * 0.7);
+    if (this.plowCount && !this.plowHasAt) {
+      this.plowAt.copy(t);
+      this.plowHasAt = true;
+    }
+  }
+
+  /** Knock the person at (x, z) if the current plower (plowP / plowV / plowR) reaches it. */
+  private plowKnock(x: number, z: number, npc: number, site: CrowdSite | null, member: number): void {
+    const t = this.plowP, v = this.plowV;
+    const dx = x - t.x, dz = z - t.z;
+    const d = len2(dx, dz) || 0.01;
+    if (d > this.plowR) return;
+    const ux = dx / d, uz = dz / d;
+    const k = Math.min(1.6, this.plowSp / 30);
+    this.queue(0, d / 120, npc, site, member, v.x * 0.5 * k + ux * 5, 3 + 4 * k, v.z * 0.5 * k + uz * 5, -uz * rr(3, 8), rr(-3, 3), ux * rr(3, 8));
+    this.plowCount++;
   }
 
   private startFlee(n: Npc, ux: number, uz: number, dur: number, tx: number, tz: number): void {
@@ -1823,7 +1875,7 @@ export class NpcSystem implements INpcSystem {
     const C = CONFIG.npc;
     // C03: a real ragdoll near the camera when the feature is on (the capsules / analytic tumble below are the fallback)
     if (this.ragdollKnock(n, vx, vy, vz, wx, wy, wz, source ?? (capsule ? 'car' : 'blast'))) return;
-    const sp = Math.hypot(vx, vy, vz);
+    const sp = len3(vx, vy, vz);
     if (sp > C.launchMax) {
       const k = C.launchMax / sp;
       vx *= k;
@@ -1892,7 +1944,7 @@ export class NpcSystem implements INpcSystem {
     if (!rd || !RAG_CFG.enabled) return false;
     const s = n.scale;
     const cx = n.body ? n.px : n.x, cy = n.body ? n.py : n.y + HIP_H * s, cz = n.body ? n.pz : n.z;
-    if (Math.hypot(cx - this.camPos.x, cy - this.camPos.y, cz - this.camPos.z) > RAG_CFG.lodDist) return false;
+    if (len3(cx - this.camPos.x, cy - this.camPos.y, cz - this.camPos.z) > RAG_CFG.lodDist) return false;
     let from: RagdollFrom;
     if (n.body) {
       // pelvis frame (tumbling / settling): model origin = T(pelvis) · R(q) · T(0, −HIP_H·s, 0)
@@ -2019,14 +2071,14 @@ export class NpcSystem implements INpcSystem {
     const out: { d: number; npc: Npc | null; site: CrowdSite | null; m: number; x: number; z: number }[] = [];
     for (const n of this.npcs) {
       if (!n.active || n.st === S.Knocked || n.st === S.Settle || n.st === S.Ragdoll || n.body) continue;
-      const d = Math.hypot(n.x - x, n.z - z);
+      const d = len2(n.x - x, n.z - z);
       if (d <= r) out.push({ d, npc: n, site: null, m: -1, x: n.x, z: n.z });
     }
     for (const site of this.crowd.sites) {
-      if (!site.on || Math.hypot(site.x - x, site.z - z) > r + site.radius) continue;
+      if (!site.on || len2(site.x - x, site.z - z) > r + site.radius) continue;
       for (let i = 0; i < site.n; i++) {
         if (!site.alive[i] || site.pend[i]) continue;
-        const d = Math.hypot(site.mx[i] - x, site.mz[i] - z);
+        const d = len2(site.mx[i] - x, site.mz[i] - z);
         if (d <= r) out.push({ d, npc: null, site, m: i, x: site.mx[i], z: site.mz[i] });
       }
     }
@@ -2041,7 +2093,7 @@ export class NpcSystem implements INpcSystem {
     const list = this.gatherPeople(center.x, center.z, 120, Math.max(1, count));
     for (const p of list) {
       const dx = p.x - center.x, dz = p.z - center.z;
-      const d = Math.hypot(dx, dz) || 1;
+      const d = len2(dx, dz) || 1;
       const ux = d > 0.2 ? dx / d : rr(-1, 1), uz = d > 0.2 ? dz / d : rr(-1, 1);
       const sp = speed * rr(0.85, 1.1);
       this.queue(0, Math.min(0.5, p.d / 90) + rand() * 0.05, p.npc ? p.npc.i : -1, p.site, p.m, ux * sp, sp * rr(0.35, 0.55) + 2, uz * sp, -uz * rr(3, 8), rr(-3, 3), ux * rr(3, 8));
@@ -2056,7 +2108,7 @@ export class NpcSystem implements INpcSystem {
     const list = this.gatherPeople(center.x, center.z, radius, 400);
     for (const p of list) {
       const dx = p.x - center.x, dz = p.z - center.z;
-      const d = Math.hypot(dx, dz) || 1;
+      const d = len2(dx, dz) || 1;
       const ux = d > 0.2 ? dx / d : rr(-1, 1), uz = d > 0.2 ? dz / d : rr(-1, 1);
       const sp = speed * Math.pow(Math.max(0, 1 - p.d / radius), 0.7) + 2;
       this.queue(0, p.d / 90 + rand() * 0.03, p.npc ? p.npc.i : -1, p.site, p.m, ux * sp, sp * rr(0.4, 0.65) + 2, uz * sp, -uz * rr(3, 9), rr(-4, 4), ux * rr(3, 9));
@@ -2087,7 +2139,7 @@ export class NpcSystem implements INpcSystem {
         out[o + 4] = n.scale;
       }
       const dx = n.x - center.x, dz = n.z - center.z;
-      const d = Math.hypot(dx, dz) || 1;
+      const d = len2(dx, dz) || 1;
       const out2 = rr(1, 3);
       n.soot = 1;
       n.xrayT = Math.max(n.xrayT, 0.25);
@@ -2130,7 +2182,7 @@ export class NpcSystem implements INpcSystem {
     const f = this.tmpV2.set(0, 0, 1).applyQuaternion(n.q);
     const gy = this.ground(n.px, n.pz);
     n.gy = gy;
-    const hl = Math.hypot(h.x, h.z);
+    const hl = len2(h.x, h.z);
     n.upright = hl < 0.4 && h.y > 0;
     if (n.upright) {
       n.settleYaw = Math.atan2(f.x, f.z);
@@ -2187,10 +2239,11 @@ export class NpcSystem implements INpcSystem {
       return;
     }
     const C = CONFIG.npc;
-    const t = body.translation();
-    const r = body.rotation();
-    const lv = body.linvel();
-    const speed = Math.hypot(lv.x, lv.y, lv.z);
+    // Rapier getters write into a target without allocating (without one they allocate a vector each call)
+    const t = body.translation(this.rbT);
+    const r = body.rotation(this.rbQ);
+    const lv = body.linvel(this.rbL);
+    const speed = len3(lv.x, lv.y, lv.z);
     const dims = v.visual?.dims;
     const B = this.carBox;
     const inf = C.hitInflate;
@@ -2206,7 +2259,7 @@ export class NpcSystem implements INpcSystem {
       this.prevCarQ.copy(this.curCarQ);
       this.hasPrevCar = true;
     }
-    const move = Math.hypot(t.x - this.prevCarT.x, t.y - this.prevCarT.y, t.z - this.prevCarT.z);
+    const move = len3(t.x - this.prevCarT.x, t.y - this.prevCarT.y, t.z - this.prevCarT.z);
     // teleports (reset) are not swept
     const samples = move > 8 ? 1 : Math.min(6, Math.max(1, Math.ceil(move / 0.3)));
     for (let s = 0; s < samples; s++) {
@@ -2244,11 +2297,11 @@ export class NpcSystem implements INpcSystem {
     }
     if (this.bumpedThisStep > 0) {
       // the car feels a bump (momentum share), never a wall
-      const hs = Math.hypot(lv.x, lv.z);
+      const hs = len2(lv.x, lv.z);
       if (hs > 0.5) {
         const dv = Math.min(C.carBumpMax, C.carBump * hs * Math.min(2.5, this.bumpedThisStep));
         const m = body.mass();
-        body.applyImpulse({ x: (-lv.x / hs) * dv * m, y: 0, z: (-lv.z / hs) * dv * m }, true);
+        body.applyImpulse(this.tmpV2.set((-lv.x / hs) * dv * m, 0, (-lv.z / hs) * dv * m), true);
       }
       this.ctx.events.emit('vibrate', { pattern: 35 });
       if (this.startleT <= 0) {
@@ -2260,14 +2313,14 @@ export class NpcSystem implements INpcSystem {
       }
     }
     this.emaFixed += (performance.now() - t0 - this.emaFixed) * 0.05;
-    this.debug.fixedMs = +this.emaFixed.toFixed(3);
+    this.debug.fixedMs = Math.round(this.emaFixed * 1000) / 1000; // (toFixed allocated a string every step)
   }
 
   /** The car touched pedestrian n: knock it over (fast) or shove it out of the way (slow). */
   private carContact(n: Npc, lying: boolean, speed: number, vx: number, vz: number, cx: number, cy: number, cz: number): void {
     const C = CONFIG.npc;
     if (speed * 3.6 > (lying ? C.hitKmh * 1.6 : C.hitKmh)) {
-      const hs = Math.hypot(vx, vz) || 1;
+      const hs = len2(vx, vz) || 1;
       // push away from the car's centre line (to its left or right) + forward with the car + upward kick + spin
       const fx = vx / hs, fz = vz / hs;
       const side = (n.x - cx) * -fz + (n.z - cz) * fx >= 0 ? 1 : -1; // + = car's left
@@ -2291,7 +2344,7 @@ export class NpcSystem implements INpcSystem {
     if (lying) return;
     // slow contact: nudge out of the car's box + a stumble if it was a real shove
     const ax = n.x - cx, az = n.z - cz;
-    const al = Math.hypot(ax, az) || 1;
+    const al = len2(ax, az) || 1;
     n.x += (ax / al) * 0.08;
     n.z += (az / al) * 0.08;
     if (speed > 0.7 && n.st !== S.Stumble && n.st !== S.Evade) {
@@ -2317,8 +2370,8 @@ export class NpcSystem implements INpcSystem {
   postStep(): void {
     for (const r of this.rags) {
       if (r.npc < 0) continue;
-      const t = r.body.translation();
-      const q = r.body.rotation();
+      const t = r.body.translation(this.rbT);
+      const q = r.body.rotation(this.rbQ);
       r.prev.copy(r.curr);
       r.prevQ.copy(r.currQ);
       r.curr.set(t.x, t.y, t.z);
@@ -2449,7 +2502,7 @@ export class NpcSystem implements INpcSystem {
       if (n.act === ACT.Crowd) {
         // taken-over crowd member: once calm and unseen (or far), it slips back into its static crowd
         const calm = n.st === S.Stand || n.st === S.Approach || n.st === S.Wander;
-        if (n.actT <= 0 && calm && (!n.vis || n.dist > 45) && Math.hypot(n.x - n.homeX, n.z - n.homeZ) < 25) {
+        if (n.actT <= 0 && calm && (!n.vis || n.dist > 45) && len2(n.x - n.homeX, n.z - n.homeZ) < 25) {
           if (this.crowd.restore(n.crowdSite, n.crowdGen, n.crowdMember)) {
             this.despawn(n);
             continue;
@@ -2506,7 +2559,7 @@ export class NpcSystem implements INpcSystem {
     this.debug.pending = this.pendingCount;
     const ms = performance.now() - t0;
     this.emaUpdate += (ms - this.emaUpdate) * 0.05;
-    this.debug.updateMs = +this.emaUpdate.toFixed(3);
+    this.debug.updateMs = Math.round(this.emaUpdate * 1000) / 1000; // (toFixed allocated a string every frame)
   }
 
   private updateCar(): void {
@@ -2521,11 +2574,11 @@ export class NpcSystem implements INpcSystem {
     c.vx = s.velocity.x;
     c.vy = s.velocity.y;
     c.vz = s.velocity.z;
-    c.speed = Math.hypot(c.vx, c.vz);
-    const fl = Math.hypot(s.forward.x, s.forward.z) || 1;
+    c.speed = len2(c.vx, c.vz);
+    const fl = len2(s.forward.x, s.forward.z) || 1;
     c.fx = s.forward.x / fl;
     c.fz = s.forward.z / fl;
-    const av = v.chassis?.angvel();
+    const av = v.chassis?.angvel(this.rbA);
     c.yawRate = av ? av.y : 0;
     const dims = v.visual?.dims;
     if (dims) {
@@ -2641,7 +2694,7 @@ export class NpcSystem implements INpcSystem {
       const site = this.crowd.insideAny(n.x, n.z, 1.2);
       if (site) {
         const dx = n.x - site.x, dz = n.z - site.z;
-        const d = Math.hypot(dx, dz) || 0.01;
+        const d = len2(dx, dz) || 0.01;
         const s = Math.min(3, (site.radius + 1.2 - d) * 1.5 + 0.5);
         ax += (dx / d) * s;
         az += (dz / d) * s;
@@ -2664,7 +2717,7 @@ export class NpcSystem implements INpcSystem {
             s = 3;
           } else {
             const ex = Math.max(qx, 0), ez = Math.max(qz, 0);
-            const d = Math.hypot(ex, ez) || 0.001;
+            const d = len2(ex, ez) || 0.001;
             px = (ex / d) * (Math.sign(lx) || 1);
             pz = (ez / d) * (Math.sign(lz) || 1);
             s = Math.max(0, (look - d) / look) * 1.6;
@@ -2682,7 +2735,7 @@ export class NpcSystem implements INpcSystem {
   /** Steer toward (tx,tz) at `speed`, with separation and avoidance. */
   private steer(n: Npc, tx: number, tz: number, speed: number, dt: number, arrive = 0): number {
     let dx = tx - n.x, dz = tz - n.z;
-    const d = Math.hypot(dx, dz);
+    const d = len2(dx, dz);
     if (d > 1e-4) {
       dx /= d;
       dz /= d;
@@ -2693,7 +2746,7 @@ export class NpcSystem implements INpcSystem {
     this.updateAvoid(n, dt, false);
     let wx = dx * sp + (this.sepOut.x + n.ax) * Math.max(0.6, sp * 0.7);
     let wz = dz * sp + (this.sepOut.z + n.az) * Math.max(0.6, sp * 0.7);
-    const wl = Math.hypot(wx, wz);
+    const wl = len2(wx, wz);
     const maxS = speed * 1.15;
     if (wl > maxS) {
       wx = (wx / wl) * maxS;
@@ -2704,7 +2757,7 @@ export class NpcSystem implements INpcSystem {
     n.vz += (wz - n.vz) * k;
     n.x += n.vx * dt;
     n.z += n.vz * dt;
-    n.speed = Math.hypot(n.vx, n.vz);
+    n.speed = len2(n.vx, n.vz);
     if (n.speed > 0.12) {
       const target = Math.atan2(n.vx, n.vz);
       n.yaw += wrap(target - n.yaw) * Math.min(1, dt * (speed > 3 ? 10 : 7));
@@ -2963,9 +3016,9 @@ export class NpcSystem implements INpcSystem {
             n.lookZ = c.z;
             n.lookT = 2.5;
           }
-          if (c.active && Math.hypot(c.x - n.x, c.z - n.z) < 18 && rand() < 0.7) {
+          if (c.active && len2(c.x - n.x, c.z - n.z) < 18 && rand() < 0.7) {
             const dx = n.x - c.x, dz = n.z - c.z;
-            const l = Math.hypot(dx, dz) || 1;
+            const l = len2(dx, dz) || 1;
             this.startFlee(n, dx / l, dz / l, rr(1.5, 3), c.x, c.z);
           } else this.enterStand(n, rand() < 0.5 ? CLIP.lookAround : CLIP.idle, rr(1, 2.5), 0.3);
         }
@@ -3012,12 +3065,12 @@ export class NpcSystem implements INpcSystem {
       n.vz *= k;
       n.x += n.vx * dt;
       n.z += n.vz * dt;
-      n.speed = Math.hypot(n.vx, n.vz);
+      n.speed = len2(n.vx, n.vz);
     }
     // standing NPCs still get nudged apart / out of obstacles
     this.updateAvoid(n, dt, false);
     if (n.ax !== 0 || n.az !== 0) {
-      const l = Math.hypot(n.ax, n.az);
+      const l = len2(n.ax, n.az);
       if (l > 1.2) {
         n.x += (n.ax / l) * dt * 0.8;
         n.z += (n.az / l) * dt * 0.8;
@@ -3086,7 +3139,7 @@ export class NpcSystem implements INpcSystem {
     const s = (n.x - from.x) * fx + (n.z - from.z) * fz;
     const sc = Math.max(0, Math.min(e.len, s));
     const lx = n.x - (from.x + fx * sc), lz = n.z - (from.z + fz * sc);
-    const d = Math.hypot(lx, lz);
+    const d = len2(lx, lz);
     const lim = hw + 0.3;
     if (d > lim) {
       // allowed if inside the next edge's corridor (turning a corner)
@@ -3095,7 +3148,7 @@ export class NpcSystem implements INpcSystem {
         const na = this.nav.nodes[ne.a];
         let t = (n.x - na.x) * ne.dx + (n.z - na.z) * ne.dz;
         t = Math.max(0, Math.min(ne.len, t));
-        const d2 = Math.hypot(n.x - (na.x + ne.dx * t), n.z - (na.z + ne.dz * t));
+        const d2 = len2(n.x - (na.x + ne.dx * t), n.z - (na.z + ne.dz * t));
         if (d2 < ne.width / 2) return;
       }
       n.x -= (lx / d) * (d - lim);
@@ -3240,7 +3293,7 @@ export class NpcSystem implements INpcSystem {
       }
     }
     // spin (world-space angular velocity)
-    const wl = Math.hypot(n.bwx, n.bwy, n.bwz);
+    const wl = len3(n.bwx, n.bwy, n.bwz);
     if (wl > 1e-4) {
       this.tmpV.set(n.bwx / wl, n.bwy / wl, n.bwz / wl);
       this.tmpQ.setFromAxisAngle(this.tmpV, wl * dt);
@@ -3263,7 +3316,7 @@ export class NpcSystem implements INpcSystem {
       // tip over toward lying flat
       if (Math.abs(h.y) > 0.12) {
         let ax = h.z, az = -h.x;
-        const al = Math.hypot(ax, az);
+        const al = len2(ax, az);
         if (al < 0.05) {
           ax = 1;
           az = 0;
@@ -3307,8 +3360,8 @@ export class NpcSystem implements INpcSystem {
       n.gy = this.ground(n.px, n.pz);
       n.gT = 0.15;
     }
-    const lv = r.body.linvel();
-    const av = r.body.angvel();
+    const lv = r.body.linvel(this.rbL);
+    const av = r.body.angvel(this.rbA);
     const v2 = lv.x * lv.x + lv.y * lv.y + lv.z * lv.z;
     const w2 = av.x * av.x + av.y * av.y + av.z * av.z;
     if (v2 < 0.5 && w2 < 4 && n.py - n.gy < 0.7) n.slowT += dt;
@@ -3362,11 +3415,11 @@ export class NpcSystem implements INpcSystem {
           // C01 rubberneck: look over the shoulder as far as the neck allows, up at a rising fireball
           ty = Math.max(-1.3, Math.min(1.3, rel));
           const headY = n.y + 1.6 * n.scale;
-          tp = Math.max(-0.6, Math.min(0.4, Math.atan2(headY - ly, Math.hypot(dx, dz) + 0.1)));
+          tp = Math.max(-0.6, Math.min(0.4, Math.atan2(headY - ly, len2(dx, dz) + 0.1)));
         } else if (Math.abs(rel) < 2.0) {
           ty = Math.max(-1.2, Math.min(1.2, rel));
           const headY = n.y + 1.6 * n.scale;
-          tp = Math.max(-0.35, Math.min(0.4, Math.atan2(headY - ly, Math.hypot(dx, dz) + 0.1)));
+          tp = Math.max(-0.35, Math.min(0.4, Math.atan2(headY - ly, len2(dx, dz) + 0.1)));
           if (n.clipA === CLIP.phone || n.clipA === CLIP.sitPhone) tp = Math.min(tp, 0) - 0.15;
         }
       }
@@ -3395,7 +3448,7 @@ export class NpcSystem implements INpcSystem {
       const cx = n.body ? n.px : n.x;
       const cy = n.body ? n.py : n.y + 0.9 * n.scale;
       const cz = n.body ? n.pz : n.z;
-      const d = Math.hypot(cx - this.camPos.x, cy - this.camPos.y, cz - this.camPos.z);
+      const d = len3(cx - this.camPos.x, cy - this.camPos.y, cz - this.camPos.z);
       n.dist = d;
       this.sphere.center.set(cx, cy, cz);
       this.sphere.radius = 1.15 * n.scale + d * 0.1;
@@ -3423,26 +3476,16 @@ export class NpcSystem implements INpcSystem {
     for (const L of this.lods) {
       L.mesh.count = L.count;
       if (L.count > 0) {
-        for (const a of L.attrs) {
-          a.clearUpdateRanges();
-          a.addUpdateRange(0, L.count * 4);
-          a.needsUpdate = true;
-        }
-        L.mesh.instanceMatrix.clearUpdateRanges();
-        L.mesh.instanceMatrix.addUpdateRange(0, L.count * 16);
-        L.mesh.instanceMatrix.needsUpdate = true;
+        for (const a of L.attrs) setUpdateRange(a, L.count * 4);
+        setUpdateRange(L.mesh.instanceMatrix, L.count * 16);
       }
       L.mesh.visible = L.count > 0;
     }
     this.blob.count = nb;
     this.blob.visible = nb > 0;
     if (nb > 0) {
-      this.blob.instanceMatrix.clearUpdateRanges();
-      this.blob.instanceMatrix.addUpdateRange(0, nb * 16);
-      this.blob.instanceMatrix.needsUpdate = true;
-      this.blobA.clearUpdateRanges();
-      this.blobA.addUpdateRange(0, nb);
-      this.blobA.needsUpdate = true;
+      setUpdateRange(this.blob.instanceMatrix, nb * 16);
+      setUpdateRange(this.blobA, nb);
     }
     this.debug.visible = nv;
     let dc = this.blob.visible ? 1 : 0;
@@ -3558,7 +3601,7 @@ export class NpcSystem implements INpcSystem {
       gy = n.gy;
       // elongate along the body axis projected on the ground
       const h = this.tmpV.set(0, 1, 0).applyQuaternion(n.q);
-      const hl = Math.hypot(h.x, h.z);
+      const hl = len2(h.x, h.z);
       yaw = Math.atan2(h.x, h.z);
       w = 0.62 * s;
       l = (0.62 + 1.2 * Math.min(1, hl)) * s;

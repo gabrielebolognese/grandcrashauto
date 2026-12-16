@@ -1,4 +1,5 @@
 import type { Bench, BuildingLot, BusStop, CityData, PedEdgeKind, PropKind, PropPlacement, Vec3, WanderArea } from '../world/types';
+import { len2 } from './nogc';
 
 /**
  * Pedestrian navigation data: ped graph with index-based adjacency, a uniform grid over edges (nearest point /
@@ -88,7 +89,7 @@ export class PedNav {
       if (a === undefined || b === undefined || a === b) continue;
       const na = this.nodes[a], nb = this.nodes[b];
       const dx = nb.x - na.x, dz = nb.z - na.z;
-      const len = Math.hypot(dx, dz);
+      const len = len2(dx, dz);
       if (len < 0.05) continue;
       const idx = this.edges.length;
       this.edges.push({ a, b, kind: e.kind, width: Math.max(0.8, e.width), len, dx: dx / len, dz: dz / len, cross: e.kind === 'crosswalk' });
@@ -262,7 +263,7 @@ export class PedNav {
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
     for (let i = 0; i < count; i++) {
       const o = i * 7;
-      const r = this.obs[o] === 0 ? this.obs[o + 3] : Math.hypot(this.obs[o + 3], this.obs[o + 4]);
+      const r = this.obs[o] === 0 ? this.obs[o + 3] : len2(this.obs[o + 3], this.obs[o + 4]);
       minX = Math.min(minX, this.obs[o + 1] - r);
       maxX = Math.max(maxX, this.obs[o + 1] + r);
       minZ = Math.min(minZ, this.obs[o + 2] - r);
@@ -274,7 +275,7 @@ export class PedNav {
     const lists: number[][] = Array.from({ length: this.oN * this.oN }, () => []);
     for (let i = 0; i < count; i++) {
       const o = i * 7;
-      const r = (this.obs[o] === 0 ? this.obs[o + 3] : Math.hypot(this.obs[o + 3], this.obs[o + 4])) + 1;
+      const r = (this.obs[o] === 0 ? this.obs[o + 3] : len2(this.obs[o + 3], this.obs[o + 4])) + 1;
       const x0 = this.oCellX(this.obs[o + 1] - r), x1 = this.oCellX(this.obs[o + 1] + r);
       const z0 = this.oCellZ(this.obs[o + 2] - r), z1 = this.oCellZ(this.obs[o + 2] + r);
       for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) lists[cz * this.oN + cx].push(i);
@@ -315,7 +316,7 @@ export class PedNav {
         const pi = this.obstaclePropIndex[i];
         if (disturbed && pi >= 0 && disturbed(pi)) continue;
         const dx = x - this.obs[o + 1], dz = z - this.obs[o + 2];
-        const d = Math.hypot(dx, dz) || 0.001;
+        const d = len2(dx, dz) || 0.001;
         const rr = this.obs[o + 3] + r;
         if (d < rr + look) {
           const s = d < rr ? (rr - d) * 4 + 1 : (rr + look - d) / look;
@@ -346,7 +347,7 @@ export class PedNav {
             out.inside = true;
           } else {
             const ex = Math.max(qx, 0), ez = Math.max(qz, 0);
-            const d = Math.hypot(ex, ez) || 0.001;
+            const d = len2(ex, ez) || 0.001;
             if (d > look) continue;
             px = (ex / d) * (Math.sign(lx) || 1);
             pz = (ez / d) * (Math.sign(lz) || 1);

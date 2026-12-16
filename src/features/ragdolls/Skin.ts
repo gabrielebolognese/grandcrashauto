@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { evalClip, fkPose, Pose } from '../../npc/clips';
 import { BONE, NUM_BONES, PIVOTS } from '../../npc/rig';
 import { HAND_OFF, HEAD_OFF, MASS, NP, P, P_BONE, REST, TORSO_C, TORSO_MASS } from './body';
+import { len3 } from '../../npc/nogc';
 
 /**
  * C03 · particles ↔ bones.
@@ -30,7 +31,7 @@ const TOE_S = Math.sin(TOE);
 /** Rest directions (unit) of the bone segments: [from particle, to particle]. */
 function restDir(i: number, j: number): [number, number, number] {
   const x = REST[j * 3] - REST[i * 3], y = REST[j * 3 + 1] - REST[i * 3 + 1], z = REST[j * 3 + 2] - REST[i * 3 + 2];
-  const l = Math.hypot(x, y, z) || 1;
+  const l = len3(x, y, z) || 1;
   return [x / l, y / l, z / l];
 }
 const D_UARM_L = restDir(P.shL, P.elbL);
@@ -41,7 +42,7 @@ const D_ULEG_L = restDir(P.hipL, P.kneeL);
 const D_LLEG_L = restDir(P.kneeL, P.footL);
 const D_ULEG_R = restDir(P.hipR, P.kneeR);
 const D_LLEG_R = restDir(P.kneeR, P.footR);
-const HL = Math.hypot(HEAD_OFF[0], HEAD_OFF[1], HEAD_OFF[2]);
+const HL = len3(HEAD_OFF[0], HEAD_OFF[1], HEAD_OFF[2]);
 const D_HEAD: [number, number, number] = [HEAD_OFF[0] / HL, HEAD_OFF[1] / HL, HEAD_OFF[2] / HL];
 
 /** Gram-Schmidt torso frame of 13 particles at X[o..] → R (columns left, up, forward), centroid → c. */

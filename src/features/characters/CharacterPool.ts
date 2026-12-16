@@ -10,6 +10,7 @@ import type { NpcSkin } from '../../npc/skin';
 import { AnimatorImpl, type Animator, type AnimatorHost, type ClipState } from './Animator';
 import { CHAR_CFG } from './config';
 import type { CharacterHandle, CharacterSpec, CharacterStats } from './types';
+import { len2, len3, setUpdateRange } from '../../npc/nogc';
 
 /** Instance caps per LOD mesh: hero (detailed, real shadows), mid (GPU skinned), far (rigid boxes). */
 const CAPS = [16, 256, 256] as const;
@@ -282,7 +283,7 @@ export class CharacterPool {
   goLive(h: Handle): boolean {
     if (h.dist === Infinity) {
       const e = h.matrix.elements;
-      h.dist = Math.hypot(e[12] - this.camPos.x, e[13] + 0.9 - this.camPos.y, e[14] - this.camPos.z);
+      h.dist = len3(e[12] - this.camPos.x, e[13] + 0.9 - this.camPos.y, e[14] - this.camPos.z);
     }
     if (h.dist > this.liveDist() || this.liveNow >= this.liveBudget()) return false;
     const row = this.skin.live.acquire(false);
@@ -308,7 +309,7 @@ export class CharacterPool {
     const sootR = CHAR_CFG.sootRadii * radius;
     for (const h of this.list) {
       const e = h.matrix.elements;
-      const d = Math.hypot(e[12] - pos.x, e[14] - pos.z);
+      const d = len2(e[12] - pos.x, e[14] - pos.z);
       if (d < sootR) h.soot = Math.max(h.soot, Math.min(1, 1.15 - d / sootR));
       if (h.rubberneck && d < range && d > 0.5) {
         h.rnX = pos.x;
@@ -380,7 +381,7 @@ export class CharacterPool {
       const cx = e[12] + e[4] * 0.9 * s;
       const cy = e[13] + e[5] * 0.9 * s;
       const cz = e[14] + e[6] * 0.9 * s;
-      const d = Math.hypot(cx - this.camPos.x, cy - this.camPos.y, cz - this.camPos.z);
+      const d = len3(cx - this.camPos.x, cy - this.camPos.y, cz - this.camPos.z);
       h.dist = d;
       if (d > cull) {
         h.lodNow = -1;
@@ -433,26 +434,16 @@ export class CharacterPool {
       L.mesh.visible = n > 0;
       if (n > 0) {
         dc++;
-        for (const a of L.attrs) {
-          a.clearUpdateRanges();
-          a.addUpdateRange(0, n * 4);
-          a.needsUpdate = true;
-        }
-        L.mesh.instanceMatrix.clearUpdateRanges();
-        L.mesh.instanceMatrix.addUpdateRange(0, n * 16);
-        L.mesh.instanceMatrix.needsUpdate = true;
+        for (const a of L.attrs) setUpdateRange(a, n * 4);
+        setUpdateRange(L.mesh.instanceMatrix, n * 16);
       }
     }
     this.blob.count = nb;
     this.blob.visible = nb > 0;
     if (nb > 0) {
       dc++;
-      this.blob.instanceMatrix.clearUpdateRanges();
-      this.blob.instanceMatrix.addUpdateRange(0, nb * 16);
-      this.blob.instanceMatrix.needsUpdate = true;
-      this.blobA.clearUpdateRanges();
-      this.blobA.addUpdateRange(0, nb);
-      this.blobA.needsUpdate = true;
+      setUpdateRange(this.blob.instanceMatrix, nb * 16);
+      setUpdateRange(this.blobA, nb);
     }
     const st = this.stats;
     st.live = nLive;
@@ -479,7 +470,7 @@ export class CharacterPool {
         const hz = e[14] + e[6] * 1.6 * s;
         const dx = h.rnX - hx;
         const dz = h.rnZ - hz;
-        const hd = Math.hypot(dx, dz);
+        const hd = len2(dx, dz);
         const rel = wrap(Math.atan2(dx, dz) - Math.atan2(e[8], e[10]));
         const env = sstep(0, 0.3, h.rnT) * (1 - sstep(2.3, 2.6, h.rnT));
         const ry = Math.max(-1.3, Math.min(1.3, rel));

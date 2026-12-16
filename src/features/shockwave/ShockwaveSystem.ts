@@ -14,6 +14,7 @@ import type { BlastKit } from '../../fx/blast/Blast';
 import { SHOCK, SHOCK_TIERS, type ShockTierName } from './config';
 import { RING_SEG, RING_VPR, SHELL_CAP, ShockRings, ShockShells } from './RingMesh';
 import type { ShockSpawn, ShockWaveInfo, ShockwaveApi } from './types';
+import { len2, len3 } from '../../npc/nogc';
 
 /**
  * F02 · Shockwaves (`ctx.features.shockwave`). A blast is a wall of air: a ground ring (one ribbon for every wave,
@@ -141,6 +142,9 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
   private readonly qPos = { x: 0, y: 0, z: 0 };
   private readonly imp = { x: 0, y: 0, z: 0 };
   private readonly tor = { x: 0, y: 0, z: 0 };
+  /** Rapier getter targets (translation / angvel(target) write here: no allocation). */
+  private readonly rbT = { x: 0, y: 0, z: 0 };
+  private readonly rbA = { x: 0, y: 0, z: 0 };
   private readonly dmgIn: DamageInput = { position: new THREE.Vector3(), radius: 1, impulse: 0, kind: 'explosion' };
   private realClock = 0;
   private readonly hitD = new Float32Array(24);
@@ -293,7 +297,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
 
   /** 3D distance from the centre of a ground point d m away horizontally. */
   private d3(w: Wave, d: number): number {
-    return w.agl > 0.5 ? Math.hypot(d, w.agl) : d;
+    return w.agl > 0.5 ? len2(d, w.agl) : d;
   }
 
   // ─────────────────────────────── API ───────────────────────────────
@@ -572,8 +576,8 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     const body = collider.parent();
     if (!body || this.seen.has(body.handle)) return true;
     this.seen.add(body.handle);
-    const t = body.translation();
-    const d = Math.hypot(t.x - w.x, t.y - w.y, t.z - w.z);
+    const t = body.translation(this.rbT);
+    const d = len3(t.x - w.x, t.y - w.y, t.z - w.z);
     if (d < w.inner || d > w.reach) return true;
     this.insert(w, collider.handle, d);
     return true;
@@ -722,7 +726,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     e.camHit = false;
     // the visible arc faces the blast
     const dx = w.x - e.x, dz = w.z - e.z;
-    const l = Math.hypot(dx, dz) || 1;
+    const l = len2(dx, dz) || 1;
     e.ax = dx / l;
     e.az = dz / l;
     e.hOut.set(w.hOut);
@@ -747,7 +751,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
       let want = false;
       for (const w of this.ws) if (w.active && !w.planeHit && w.r < w.reach) want = true;
       if (want && b && b.isValid() && b.isDynamic()) {
-        const t = b.translation();
+        const t = b.translation(this.rbT);
         this.planePos.set(t.x, t.y, t.z);
         this.planeOk = true;
       }
@@ -819,9 +823,9 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     const dv = this.dvOf(w, d);
     if (dv < 0.25) return;
     const m = body.mass();
-    const t = body.translation();
+    const t = body.translation(this.rbT);
     let dx = t.x - w.x, dz = t.z - w.z;
-    const l = Math.hypot(dx, dz);
+    const l = len2(dx, dz);
     if (l > 0.01) {
       dx /= l;
       dz /= l;
@@ -831,7 +835,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
       dz = Math.sin(a);
     }
     const up = SHOCK.upBias;
-    const k = (dv * m) / Math.hypot(1, up);
+    const k = (dv * m) / len2(1, up);
     const I = this.imp;
     I.x = dx * k;
     I.y = up * k;
@@ -895,7 +899,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     if (!b || !b.isValid() || !b.isDynamic()) return;
     const t = this.planePos;
     const dx = t.x - w.x, dy = t.y - w.y, dz = t.z - w.z;
-    const d = Math.hypot(dx, dy, dz);
+    const d = len3(dx, dy, dz);
     if (d > w.r) return;
     w.planeHit = true;
     if (d < w.inner * 0.5) return;
@@ -922,7 +926,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
       const p = all[i];
       if (p.hit || p.down) continue;
       const dx = p.pos.x - w.x, dy = p.pos.y - w.y, dz = p.pos.z - w.z;
-      const d = Math.hypot(dx, dy, dz);
+      const d = len3(dx, dy, dz);
       if (d > w.r || d < w.inner * 0.5) continue;
       const dv = this.dvOf(w, d);
       if (dv < SHOCK.skyHitDv) continue;
@@ -953,7 +957,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
       return;
     }
     const s = this.turbK * SHOCK.turb * Math.min(1, this.turbT / Math.max(0.1, SHOCK.turbTime)) * dt * 6;
-    const av = b.angvel();
+    const av = b.angvel(this.rbA);
     const T = this.tor;
     T.x = av.x + (Math.random() - 0.5) * s;
     T.y = av.y + (Math.random() - 0.5) * s * 0.5;
@@ -1221,7 +1225,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     if (w.camHit) return;
     const cp = this.ctx.engine.camera.position;
     const dx = cp.x - w.x, dy = cp.y - w.y, dz = cp.z - w.z;
-    const d = Math.hypot(dx, dy, dz);
+    const d = len3(dx, dy, dz);
     if (d > w.r) return;
     w.camHit = true;
     if (d < w.inner) return; // inside the caller's own blast: its shake already hits there
@@ -1245,7 +1249,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
 
   private lensGust(w: Wave, kit: FxKit, st: number, dx: number, dz: number): void {
     const cp = this.ctx.engine.camera.position;
-    const l = Math.hypot(dx, dz) || 1;
+    const l = len2(dx, dz) || 1;
     const ux = dx / l, uz = dz / l;
     const n = count(SHOCK.lensPuffs * (0.3 + 0.7 * st), kit.q, 48);
     const sp = 16 + 42 * st;

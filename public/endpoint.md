@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 172 · 2026-12-16
+Endpoint version: 173 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2623,6 +2623,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v173 · 2026-12-16:** Pedestrians, ragdolls, the shockwave and engine/weather sound no longer make garbage every frame (Math.hypot, Rapier getters, update ranges), so fewer GC hitches driving through busy downtown. A car explosion's flying-part clanks and screams are now spread over a few frames instead of one: press X downtown and it should no longer stutter.
 
 - **v172 · 2026-12-16:** Trucks (V03): Tab ▸ Become ▸ Trucks ▸ Fuel tanker rig (or `truck tanker`): a 3-axle Ferro Hauler semi pulling a 32 t tanker on a real hitch. Brake hard in a bend to jackknife it, G unhitches, `truck ignite` ruptures the tank: a 45 m fireball and a river of burning fuel running downhill.
 

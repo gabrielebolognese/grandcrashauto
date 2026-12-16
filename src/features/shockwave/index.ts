@@ -12,6 +12,7 @@ import { playerPose } from '../../game/coreCommands';
 import { SHOCK, SHOCK_TIERS, type ShockTierName } from './config';
 import { ShockwaveSystem } from './ShockwaveSystem';
 import './types';
+import { len2 } from '../../npc/nogc';
 
 const NAME = 'shockwave';
 let sys: ShockwaveSystem | null = null;
@@ -131,7 +132,7 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
   const R = reach ?? tc.reach;
   const sp = num('speed') ?? tc.speed;
   const cd = ctx.engine.camera.position.distanceTo(_p);
-  const arrive = api.arrivalAt(_p, Math.hypot(ctx.engine.camera.position.x - _p.x, ctx.engine.camera.position.z - _p.z));
+  const arrive = api.arrivalAt(_p, len2(ctx.engine.camera.position.x - _p.x, ctx.engine.camera.position.z - _p.z));
   return `shockwave ${ring ? `ring ${Math.round(R)} m` : tier} ${where}${air !== undefined ? ` ${Math.round(air)} m up` : ''}: reach ${Math.round(R)} m at ${Math.round(sp)} m/s, ` +
     `${Math.round(cd)} m from the camera${cd < R && arrive !== null ? `, the front reaches it in ${arrive.toFixed(1)} s` : ' (outside the reach)'} · ` +
     'film it wide or high: director shot wide';

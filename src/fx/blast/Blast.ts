@@ -13,6 +13,7 @@ import { FireballMesh, type FireballSpawn } from './FireballMesh';
 import { HeatHaze } from './HeatHaze';
 import { WhiteOut } from './WhiteOut';
 import { BLAST_STYLES, type BlastHandle, type BlastOpts, type BlastStyle, type BlastTier } from './types';
+import { len2 } from '../../npc/nogc';
 
 /**
  * F01 · Cinematic explosion kit (`ctx.fx.blast`), owned by Fx. One call = a layered, film-grade explosion:
@@ -393,7 +394,7 @@ export class BlastKit {
     ex.fireK = shader ? cfg.puffCut : 1;
     ex.streamers = crowded ? 0 : tc.streamers;
     const neon = style === 'neon'; // pure light: no soot column, no sooty crater fires
-    ex.column = onGround && !neon && Math.hypot(vx, vz) < 8 && !this.inTunnel(p) ? tc.column : 0;
+    ex.column = onGround && !neon && len2(vx, vz) < 8 && !this.inTunnel(p) ? tc.column : 0;
     ex.columnScale = tier === 'nuke' ? 0.5 : 1;
     ex.style = sid;
     host.blastParticles(ex, surf.dust);

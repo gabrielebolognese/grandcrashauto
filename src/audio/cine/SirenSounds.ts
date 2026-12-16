@@ -7,6 +7,7 @@ import type { Held, Sfx } from '../Sfx';
 import { setSmooth, type Listener, type Vec3Like } from '../Voices';
 import { alertTone, apocalypseStinger } from './chaosStinger';
 import { CINE } from './config';
+import { len2, len3 } from '../../npc/nogc';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -343,7 +344,7 @@ export class SirenSounds {
         const L = this.listener;
         let fx = L.fwd.x;
         let fz = L.fwd.z;
-        const len = Math.hypot(fx, fz);
+        const len = len2(fx, fz);
         if (len < 1e-4) {
           fx = 0;
           fz = -1;
@@ -529,7 +530,7 @@ export class SirenSounds {
         if (!s.arrived && dt > 0) {
           const dx = s.to.x - p.x;
           const dz = s.to.z - p.z;
-          const rem = Math.hypot(dx, dz);
+          const rem = len2(dx, dz);
           const step = s.speed * dt;
           if (rem <= step || rem < 1) {
             p.copy(s.to);
@@ -650,7 +651,7 @@ export class SirenSounds {
     let sx = x + Math.cos(a) * r;
     let sz = z + Math.sin(a) * r;
     // they come in from the distance: start farther from you than the target
-    if (Math.hypot(sx - L.x, sz - L.z) < Math.hypot(x - L.x, z - L.z) + 150) {
+    if (len2(sx - L.x, sz - L.z) < len2(x - L.x, z - L.z) + 150) {
       sx = x - Math.cos(a) * r;
       sz = z - Math.sin(a) * r;
     }
@@ -715,7 +716,7 @@ export class SirenSounds {
 
   private dist(p: Vec3Like): number {
     const L = this.listener.pos;
-    return Math.hypot(p.x - L.x, p.y - L.y, p.z - L.z);
+    return len3(p.x - L.x, p.y - L.y, p.z - L.z);
   }
 
   // ─────────────────────────────── air-raid towers ───────────────────────────────
@@ -759,7 +760,7 @@ export class SirenSounds {
       if (now >= tw.checkAt) {
         tw.checkAt = now + 1;
         const L = this.listener.pos;
-        if (Math.hypot(tw.h.pos.x - L.x, tw.h.pos.z - L.z) > R.relocate) {
+        if (len2(tw.h.pos.x - L.x, tw.h.pos.z - L.z) > R.relocate) {
           // left behind (flying on): it fades away, the next town's siren winds up ahead
           this.endTower(tw, 0, 4, false);
           this.spawnAhead = true;

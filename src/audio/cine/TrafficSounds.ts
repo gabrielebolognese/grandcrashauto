@@ -4,6 +4,7 @@ import type { GameContext } from '../../game/contracts';
 import type { Held, Sfx } from '../Sfx';
 import type { Listener, Vec3Like } from '../Voices';
 import { CINE } from './config';
+import { len2 } from '../../npc/nogc';
 
 const CAP = 48;
 const K_HORN = 0;
@@ -190,7 +191,7 @@ export class TrafficSounds {
     const L = this.listener;
     let fx = L.fwd.x;
     let fz = L.fwd.z;
-    const len = Math.hypot(fx, fz);
+    const len = len2(fx, fz);
     if (len < 1e-4) {
       fx = 0;
       fz = -1;

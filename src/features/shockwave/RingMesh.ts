@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { setUpdateRange } from '../../npc/nogc';
 
 /** Angular segments of a ground ring (97 vertex columns: the last repeats angle 0 with a continuous u). */
 export const RING_SEG = 96;
@@ -220,11 +221,10 @@ export class ShockRings {
     if (n <= 0) return;
     this.geo.setDrawRange(0, n * RING_SEG * 6);
     const nv = n * RING_VPR;
-    for (const [a, size] of [[this.aPos, 3], [this.aRing, 4], [this.aTint, 3]] as const) {
-      a.clearUpdateRanges();
-      a.addUpdateRange(0, nv * size);
-      a.needsUpdate = true;
-    }
+    // (a literal list of [attr, size] pairs here allocated 4 arrays every frame)
+    setUpdateRange(this.aPos, nv * 3);
+    setUpdateRange(this.aRing, nv * 4);
+    setUpdateRange(this.aTint, nv * 3);
   }
 
   hide(): void {
@@ -302,12 +302,8 @@ export class ShockShells {
     mesh.count = n;
     mesh.visible = n > 0;
     if (n <= 0) return;
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0, n * 16);
-    mesh.instanceMatrix.needsUpdate = true;
-    this.aShell.clearUpdateRanges();
-    this.aShell.addUpdateRange(0, n * 2);
-    this.aShell.needsUpdate = true;
+    setUpdateRange(mesh.instanceMatrix, n * 16);
+    setUpdateRange(this.aShell, n * 2);
   }
 
   dispose(): void {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
+import { len3 } from '../../npc/nogc';
 
 /**
  * C03 · the player's car as a swept, inflated box between two fixed steps: frozen bodies and standing `char` people
@@ -20,6 +21,9 @@ export class VehicleSweep {
   private oz = 0;
   private has = false;
   private l = new THREE.Vector3();
+  private rbT = { x: 0, y: 0, z: 0 };
+  private rbQ = { x: 0, y: 0, z: 0, w: 1 };
+  private rbL = { x: 0, y: 0, z: 0 };
 
   constructor(private ctx: GameContext) {}
 
@@ -32,16 +36,17 @@ export class VehicleSweep {
       this.has = false;
       return;
     }
-    const t = body.translation();
-    const r = body.rotation();
-    const lv = body.linvel();
+    // Rapier getters write into targets without allocating (without one they allocate a vector each call)
+    const t = body.translation(this.rbT);
+    const r = body.rotation(this.rbQ);
+    const lv = body.linvel(this.rbL);
     if (!this.has) this.prev.set(t.x, t.y, t.z);
     else this.prev.copy(this.pos);
     this.pos.set(t.x, t.y, t.z);
     if (this.prev.distanceToSquared(this.pos) > 64) this.prev.copy(this.pos); // teleport / reset: no sweep
     this.has = true;
     this.vel.set(lv.x, lv.y, lv.z);
-    this.speed = Math.hypot(lv.x, lv.y, lv.z);
+    this.speed = len3(lv.x, lv.y, lv.z);
     this.qi.set(r.x, r.y, r.z, r.w).invert();
     const dims = v.visual?.dims;
     this.hx = dims ? dims.halfExtents.x : 0.95;

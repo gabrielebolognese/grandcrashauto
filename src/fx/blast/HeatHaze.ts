@@ -189,28 +189,42 @@ export class HeatDirect implements PostProcessor, HeatSink {
     const r = this.renderer;
     r.render(this.scene, this.camera);
     if (!this.on) return;
-    r.getDrawingBufferSize(this.size);
+    const tex = this.ensureTex();
+    r.copyFramebufferToTexture(tex);
+    this.mat.uniforms.tDiffuse.value = tex;
+    r.render(this.quadScene, this.quadCam);
+  }
+
+  /** The framebuffer copy at the drawing-buffer size (re-made when the size changes). */
+  private ensureTex(): THREE.FramebufferTexture {
+    this.renderer.getDrawingBufferSize(this.size);
     if (!this.fbTex || this.fbTex.image.width !== this.size.x || this.fbTex.image.height !== this.size.y) {
       this.fbTex?.dispose();
       this.fbTex = new THREE.FramebufferTexture(this.size.x, this.size.y);
       this.fbTex.minFilter = THREE.LinearFilter;
       this.fbTex.magFilter = THREE.LinearFilter;
     }
-    r.copyFramebufferToTexture(this.fbTex);
-    this.mat.uniforms.tDiffuse.value = this.fbTex;
-    r.render(this.quadScene, this.quadCam);
+    return this.fbTex;
   }
 
   setSize(): void {
     // the framebuffer texture follows the drawing buffer size lazily in render()
   }
 
-  /** Compile the quad program for the screen target (behind the loading bar, no render). */
-  warm(): void {
+  /** Compile the quad program for the screen target (behind the loading bar, no render); `alloc` = also the copy texture. */
+  warm(alloc = false): void {
     const r = this.renderer;
     const prev = r.getRenderTarget();
     r.setRenderTarget(null);
     r.compile(this.quadScene, this.quadCam);
+    // Z02: one copy now allocates the copy texture's GPU storage (it was a first-blast stall on Medium)
+    if (alloc) {
+      try {
+        r.copyFramebufferToTexture(this.ensureTex());
+      } catch {
+        /* optional: render() makes it on first use */
+      }
+    }
     r.setRenderTarget(prev);
   }
 
@@ -483,7 +497,7 @@ export class HeatHaze {
   warm(): void {
     if (!this.direct || !this.enabled) return;
     try {
-      this.direct.warm();
+      this.direct.warm(this.ctx.engine.post === null); // no bloom chain = this pass is the one that will run
     } catch (err) {
       console.warn('[blast] heat warm-up failed', err);
     }

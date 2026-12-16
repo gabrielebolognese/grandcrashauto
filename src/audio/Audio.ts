@@ -21,6 +21,7 @@ import { Sfx, type Held } from './Sfx';
 import { VehicleSounds } from './VehicleSounds';
 import { Listener, VoicePool, audioStats, type Vec3Like } from './Voices';
 import { WeatherSounds } from './WeatherSounds';
+import { len2 } from '../npc/nogc';
 
 const _rv = new THREE.Vector3();
 
@@ -162,7 +163,7 @@ export class Audio implements IAudio {
       if (s && this.ac) for (let i = 0; i < 2; i++) s.pop(this.ac.currentTime + 0.08 + i * (0.12 + Math.random() * 0.1), 0.45, p);
     });
     ev.on('glassBreak', (e) => this.live()?.glassBreak(e));
-    ev.on('partDetached', (e) => this.live()?.partDetached(e));
+    ev.on('partDetached', (e) => this.queuePart(e));
     ev.on('gearShift', (e) => {
       if (this.live()) this.engine?.onGearShift(e.up, e.gear);
     });
@@ -488,6 +489,10 @@ export class Audio implements IAudio {
       d.pos.x -= dx;
       d.pos.z -= dz;
     }
+    for (const q of this.partQ) {
+      q.position.x -= dx;
+      q.position.z -= dz;
+    }
     this.sfx?.shiftHeld(dx, dz);
     this.veh?.shift(dx, dz);
     this.plane?.shift(dx, dz);
@@ -505,6 +510,8 @@ export class Audio implements IAudio {
       this.veh?.hornOff();
       this.plane?.reset();
       this.delayed.length = 0;
+      this.partN = 0;
+      this.sfx?.clearQueued();
       this.cineTraffic?.clear();
       this.cineWeapons?.clear();
       this.cineSirens?.clear();
@@ -528,6 +535,33 @@ export class Audio implements IAudio {
 
   /** F01: the last fx.blast (x, y, z, performance.now()); its legacy 'explosion' right after must not boom twice. */
   private readonly lastBlast = new THREE.Vector4(0, 0, 0, -1e9);
+
+  /**
+   * Z02: a car explosion throws 6–12 parts in ONE frame and every clank recipe builds ~20 WebAudio nodes (+ the
+   * first-call JIT of each recipe): the burst was most of the audio stall on the first explosion. Parts queue here
+   * (ring of 8, extras dropped: the boom covers them) and play one per frame (≤ 130 ms later, parts don't all land
+   * at once anyway).
+   */
+  private readonly partQ = Array.from({ length: 8 }, () => ({ part: '', position: new THREE.Vector3() }));
+  private partHead = 0;
+  private partN = 0;
+
+  private queuePart(e: GameEvents['partDetached']): void {
+    if (!this.live() || this.partN >= this.partQ.length) return;
+    const q = this.partQ[(this.partHead + this.partN) % this.partQ.length];
+    q.part = e.part;
+    q.position.copy(e.position);
+    this.partN++;
+  }
+
+  /** One queued part clank per frame (see partQ). */
+  private playPart(): void {
+    if (this.partN <= 0) return;
+    const q = this.partQ[this.partHead];
+    this.partHead = (this.partHead + 1) % this.partQ.length;
+    this.partN--;
+    this.live()?.partDetached(q);
+  }
 
   private onExplosion(e: GameEvents['explosion']): void {
     if (!this.live() || !this.ac) return;
@@ -705,7 +739,7 @@ export class Audio implements IAudio {
         if (best < 1e9) break;
       }
       this.ocean.dist = best === 1e9 ? 1e9 : best * 0.8;
-      const n = Math.hypot(sx, sz);
+      const n = len2(sx, sz);
       if (n > 1e-6) {
         this.ocean.dirX = sx / n;
         this.ocean.dirZ = sz / n;
@@ -753,6 +787,8 @@ export class Audio implements IAudio {
       }
     }
 
+    this.playPart();
+    this.sfx.tick();
     this.cineTraffic?.update(now, rdt);
     this.cineWeapons?.update(now, rdt, this.state === 'driving');
     this.cineSirens?.update(now, rdt, this.state);

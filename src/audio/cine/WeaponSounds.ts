@@ -8,6 +8,7 @@ import type { Mixer } from '../Mixer';
 import type { Held, Sfx } from '../Sfx';
 import { keep, setSmooth, type Listener, type Vec3Like } from '../Voices';
 import { CINE } from './config';
+import { len2 } from '../../npc/nogc';
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -492,7 +493,7 @@ export class WeaponSounds {
     const L = this.listener;
     let fx = L.fwd.x;
     let fz = L.fwd.z;
-    const len = Math.hypot(fx, fz);
+    const len = len2(fx, fz);
     if (len < 1e-4) {
       fx = 0;
       fz = -1;

@@ -3,6 +3,7 @@ import type { GameContext } from '../../game/contracts';
 import { C01_CLIPS, clipId, clipLoops } from '../../npc/clips';
 import type { CharacterPool } from './CharacterPool';
 import type { CharacterHandle } from './types';
+import { len2, len3 } from '../../npc/nogc';
 
 /** Clips that read better a little off the ground (flying / falling bodies). */
 const AIRBORNE = new Set(['hover', 'flyFwd', 'skydive', 'flail']);
@@ -298,7 +299,7 @@ export class CharDirector {
     const range = Math.min(1200, 25 * radius);
     let thrown = 0;
     for (const a of this.actors) {
-      const d = Math.hypot(a.x - pos.x, a.z - pos.z);
+      const d = len2(a.x - pos.x, a.z - pos.z);
       if (d > range) continue;
       const toward = Math.atan2(pos.x - a.x, pos.z - a.z);
       // body half-turns toward the flash (the head does the rest), unless flying / sitting
@@ -406,7 +407,7 @@ export class CharDirector {
         const g = this.ctx.world.groundHeightAt(a.x, a.z);
         if (a.y <= g && a.vy < 0) {
           // slam: a thud, then lie there a moment
-          const speed = Math.hypot(a.vx, a.vy, a.vz);
+          const speed = len3(a.vx, a.vy, a.vz);
           a.y = g;
           a.vx = a.vy = a.vz = 0;
           a.react = 'lie';
@@ -534,7 +535,7 @@ export class CharDirector {
     an.aimArmAt('R', _target);
     // head follows the fist: yaw / pitch toward the target in the body frame
     const rel = wrap(Math.atan2(_target.x - a.x, _target.z - a.z) - a.yaw);
-    const pitch = Math.atan2(_target.y - (a.y + 1.6), Math.hypot(_target.x - a.x, _target.z - a.z));
+    const pitch = Math.atan2(_target.y - (a.y + 1.6), len2(_target.x - a.x, _target.z - a.z));
     an.headLook((Math.max(-1.4, Math.min(1.4, rel)) * 180) / Math.PI, (-Math.max(-1, Math.min(1, pitch)) * 180) / Math.PI);
     // turn the body toward the plane when it passes behind the shoulder
     if (Math.abs(rel) > 1.2) a.yaw0 = a.yaw + rel * 0.5;

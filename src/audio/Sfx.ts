@@ -14,6 +14,9 @@ function pick<T>(a: readonly T[]): T | undefined {
 type NoiseColor = 'white' | 'pink' | 'brown';
 type Grain = [dt: number, amp: number, tau: number];
 export type VocalKind = 'whoa' | 'hey' | 'ah' | 'eek' | 'scream' | 'oof';
+const SCREAMS = ['scream', 'eek', 'scream', 'whoa'] as const;
+const SHOUTS = ['whoa', 'hey', 'ah', 'whoa'] as const;
+const _vp = { x: 0, y: 0, z: 0 };
 
 const VOWELS: Record<string, [number, number, number]> = {
   a: [800, 1200, 2500],
@@ -84,6 +87,13 @@ export class Sfx {
   private lastAlarmT = -100;
   private lastStartleT = -1;
   private vocalEnds: number[] = [];
+  /**
+   * Z02: the 2nd / 3rd scream of a startle burst (each vocal builds ~14 WebAudio nodes) is created a frame or two
+   * later by tick(), one per frame, keeping its start time (they start 50–200 ms apart anyway). Ring of 8.
+   */
+  private readonly vq = Array.from({ length: 8 }, () => ({ x: 0, y: 0, z: 0, kind: 'ah' as VocalKind, at: 0, gain: 1 }));
+  private vqHead = 0;
+  private vqN = 0;
   private hornCurve: Float32Array<ArrayBuffer>;
   readonly counts: Record<string, number> = {};
 
@@ -188,6 +198,7 @@ export class Sfx {
       h.pos.x -= dx;
       h.pos.z -= dz;
     }
+    this.shiftVocals(dx, dz);
   }
 
   // ─────────────────────────────── primitives ───────────────────────────────
@@ -728,13 +739,50 @@ export class Sfx {
     if (now - this.lastStartleT < CONFIG.audio.npc.cooldownMs / 1000) return;
     this.lastStartleT = now;
     const n = Math.max(1, Math.min(Math.round(e.count) || 1, e.scream ? 3 : 2, CONFIG.audio.npc.maxConcurrent));
-    const p = { x: 0, y: 0, z: 0 };
     for (let i = 0; i < n; i++) {
-      const kind: VocalKind = e.scream ? pick(['scream', 'eek', 'scream', 'whoa'] as const)! : pick(['whoa', 'hey', 'ah', 'whoa'] as const)!;
-      p.x = e.position.x + rnd(-2, 2);
-      p.y = e.position.y + 1.6;
-      p.z = e.position.z + rnd(-2, 2);
-      this.vocal(p, kind, i * rnd(0.05, 0.2), (i ? 0.8 : 1) * (e.level ?? 1));
+      const kind: VocalKind = e.scream ? pick(SCREAMS)! : pick(SHOUTS)!;
+      const x = e.position.x + rnd(-2, 2), y = e.position.y + 1.6, z = e.position.z + rnd(-2, 2);
+      const delay = i * rnd(0.05, 0.2);
+      const gain = (i ? 0.8 : 1) * (e.level ?? 1);
+      if (i === 0) {
+        _vp.x = x;
+        _vp.y = y;
+        _vp.z = z;
+        this.vocal(_vp, kind, delay, gain);
+      } else if (this.vqN < this.vq.length) {
+        const q = this.vq[(this.vqHead + this.vqN++) % this.vq.length];
+        q.x = x;
+        q.y = y;
+        q.z = z;
+        q.kind = kind;
+        q.at = now + delay;
+        q.gain = gain;
+      }
+    }
+  }
+
+  /** Once per frame (Audio.update): build at most one queued vocal (see `vq`). */
+  tick(): void {
+    if (this.vqN <= 0) return;
+    const q = this.vq[this.vqHead];
+    this.vqHead = (this.vqHead + 1) % this.vq.length;
+    this.vqN--;
+    _vp.x = q.x;
+    _vp.y = q.y;
+    _vp.z = q.z;
+    this.vocal(_vp, q.kind, Math.max(0, q.at - this.now), q.gain);
+  }
+
+  /** Drop the queued vocals (back to the menu / garage). */
+  clearQueued(): void {
+    this.vqN = 0;
+  }
+
+  /** Floating origin: queued vocals keep their place. */
+  private shiftVocals(dx: number, dz: number): void {
+    for (const q of this.vq) {
+      q.x -= dx;
+      q.z -= dz;
     }
   }
 

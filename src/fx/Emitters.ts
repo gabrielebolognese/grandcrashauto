@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { CELL, RAMP } from './textures';
 import { type FxKit, pick, rnd, rndS } from './kit';
+import { len3 } from '../npc/nogc';
 
 const sstep = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -129,7 +130,7 @@ export class FireEmitter {
     const relx = this.vel.x - wind.x;
     const rely = this.vel.y - wind.y;
     const relz = this.vel.z - wind.z;
-    const speed = Math.hypot(relx, rely, relz);
+    const speed = len3(relx, rely, relz);
     const moveBoost = 1 + speed / (5 * S); // distance-based emission so fast trails stay continuous
     const q = kit.q;
     const lv = this.level;
@@ -387,7 +388,7 @@ export class CpuEmitter {
     const dx = this.x - px;
     const dy = this.y - py;
     const dz = this.z - pz;
-    const dist = Math.hypot(dx, dy, dz);
+    const dist = len3(dx, dy, dz);
     // emission by distance travelled (continuous trails), capped per second so plane-scale blasts stay in budget
     const spacing = 0.22 * Math.max(1, S);
     this.acc += dist / spacing;

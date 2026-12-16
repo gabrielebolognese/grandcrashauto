@@ -7,6 +7,7 @@ import type { SfxBank } from './bakes';
 import type { Mixer } from './Mixer';
 import type { Held, Sfx } from './Sfx';
 import { forgetParam, keep, setSmooth, type Listener, type SpatialResult, type Vec3Like } from './Voices';
+import { len2 } from '../npc/nogc';
 
 /**
  * Continuous car-attached layers that live as long as the audio graph: tyre squeal, rolling road noise, off-road
@@ -281,7 +282,7 @@ export class VehicleSounds {
       const v = st.velocity;
       const f = st.forward;
       const along = v.x * f.x + v.z * f.z;
-      const lat = Math.hypot(v.x - f.x * along, v.z - f.z * along);
+      const lat = len2(v.x - f.x * along, v.z - f.z * along);
       slip = smoothstep(2, 9, lat) + (st.handbrake && speed > 5 ? 0.35 : 0);
       n = 4;
       hard = 4;

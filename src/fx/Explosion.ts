@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { CELL, RAMP } from './textures';
 import { type FxKit, count, pick, randDir, randInBall, rnd, rndS } from './kit';
+import { len2 } from '../npc/nogc';
 
 /**
  * The signature moment. A momentum-correct, radius-scaled explosion (car fireball ~6 m … jumbo ~70 m):
@@ -350,7 +351,7 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
     }
     if (o.column !== undefined) {
       if (o.column > 0) sink.addColumn(o.x, gy, o.z, sc * (o.columnScale ?? 1), o.column);
-    } else if (!small && Math.hypot(o.vx, o.vz) < 8) sink.addColumn(o.x, gy, o.z, sc, cfg.columnSeconds * ls);
+    } else if (!small && len2(o.vx, o.vz) < 8) sink.addColumn(o.x, gy, o.z, sc, cfg.columnSeconds * ls);
   } else if (near && o.surface === 'water') {
     // basic spray ring (part 2 extends this)
     const wy = o.surfaceY;

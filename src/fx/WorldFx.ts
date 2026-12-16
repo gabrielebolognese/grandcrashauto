@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { CELL, RAMP } from './textures';
 import { type FxKit, count, pick, randDir, rnd, rndS } from './kit';
+import { len2 } from '../npc/nogc';
 
 /**
  * One-shot world effects for planes / crashes / water (SPEC-PART2 §7, §8, §11, §12). All momentum-aware: they take
@@ -141,7 +142,7 @@ export function spraySheet(kit: FxKit, pos: THREE.Vector3, vel: THREE.Vector3, i
   let n = Math.min(40, Math.floor(acc.v));
   acc.v -= n;
   if (n <= 0) return;
-  const hs = Math.hypot(vel.x, vel.z) || 1;
+  const hs = len2(vel.x, vel.z) || 1;
   const fx = vel.x / hs;
   const fz = vel.z / hs;
   while (n-- > 0) {
