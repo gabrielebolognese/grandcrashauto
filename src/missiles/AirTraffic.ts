@@ -104,6 +104,8 @@ export class AirTraffic {
   ramId: number | null = null;
   /** Hard pins (P02 intercept target): never demoted / recycled while in here. */
   readonly pinned = new Set<number>();
+  /** X07: held in a gravity-gun beam (intact or wreck): never recycled, no wreck timeout, no analytic ground hit. */
+  readonly held = new Set<number>();
   ramAlt = 0;
   readonly ramFrom = new THREE.Vector3();
   readonly ramVel = new THREE.Vector3();
@@ -137,7 +139,7 @@ export class AirTraffic {
 
   /** Pinned, controlled or being rammed: never demoted, never recycled. */
   isPinned(p: SkyPlane): boolean {
-    return this.pinned.has(p.id) || p.pinnedUntil > this.now || !!p.ctrl || p.id === this.ramId;
+    return this.pinned.has(p.id) || this.held.has(p.id) || p.pinnedUntil > this.now || !!p.ctrl || p.id === this.ramId;
   }
 
   /**
@@ -315,7 +317,7 @@ export class AirTraffic {
       if (p.hit) {
         // fell where there are no ground colliders (far from you): the analytic ground catches it — total breakup
         const t = b.translation(_ft);
-        if (!p.down && t.y < this.ground(t.x, t.z) + 2) this.groundHit(p);
+        if (!p.down && !this.held.has(p.id) && t.y < this.ground(t.x, t.z) + 2) this.groundHit(p);
         continue;
       }
       // skyTraffic.control: someone else flies it this step (H05 puppet, C08 dive, P08 dogfight, Y11 formation…)
@@ -466,7 +468,7 @@ export class AirTraffic {
       if (!p.hit && p.flight) continue;
       const d = len2(p.pos.x - cam.x, p.pos.z - cam.z);
       const pinned = this.isPinned(p);
-      const done = p.hit ? p.hitT > T.wreckKeepS || (!pinned && d > T.despawnR * 1.6) : !pinned && d > T.despawnR * 1.3;
+      const done = p.hit ? (p.hitT > T.wreckKeepS && !this.held.has(p.id)) || (!pinned && d > T.despawnR * 1.6) : !pinned && d > T.despawnR * 1.3;
       if (!done) continue;
       this.despawnAt(i);
     }
@@ -482,6 +484,7 @@ export class AirTraffic {
     const p = this.planes[i];
     this.planes.splice(i, 1);
     this.pinned.delete(p.id);
+    this.held.delete(p.id);
     if (this.ramId === p.id) this.ramId = null;
     const intact = !p.hit && !!p.tracked.body && p.tracked.brokenJoints.size === 0;
     this.remove(p, intact);

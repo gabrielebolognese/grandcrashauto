@@ -654,6 +654,37 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     else if (b.st === ACTIVE && this.solver && this.solver.maxSpeed(b.slot, DT) < 2.5 && b.air === 0) this.freeze(b, false);
   }
 
+  // T7 hook (X07): the gravity gun holds a body by its pelvis (limbs dangle) and throws it
+  pin(id: number, tx: number, ty: number, tz: number, rate: number, maxV = 45): boolean {
+    const b = this.byId.get(id);
+    const S = this.solver;
+    if (!b || !S || b.st === GONE || b.st === BLEND) return false;
+    if (b.st !== ACTIVE && !this.wake(b, 0, 1, 0, 0.5)) return false;
+    const base = b.slot * N3;
+    const px = (S.p[base] + S.p[base + 3]) * 0.5, py = (S.p[base + 1] + S.p[base + 4]) * 0.5, pz = (S.p[base + 2] + S.p[base + 5]) * 0.5;
+    let ux = (tx - px) * rate, uy = (ty - py) * rate, uz = (tz - pz) * rate;
+    const sp = len3(ux, uy, uz);
+    if (sp > maxV) (ux *= maxV / sp), (uy *= maxV / sp), (uz *= maxV / sp);
+    for (let q = base; q < base + 6; q += 3) {
+      S.o[q] = S.p[q] - ux * DT;
+      S.o[q + 1] = S.p[q + 1] - uy * DT;
+      S.o[q + 2] = S.p[q + 2] - uz * DT;
+    }
+    b.slow = 0;
+    b.t = Math.min(b.t, 1);
+    b.air = Math.max(b.air, 0.01);
+    return true;
+  }
+
+  // T7 hook (X07): a held body leaves at this velocity (m/s, LOCAL), tumbling
+  fling(id: number, vx: number, vy: number, vz: number, spin = 4): boolean {
+    const b = this.byId.get(id);
+    if (!b || !this.solver || b.st !== ACTIVE) return false;
+    this.kick(b, vx, vy, vz, spin);
+    b.screamed = false;
+    return true;
+  }
+
   alive(id: number): boolean {
     const b = this.byId.get(id);
     return !!b && b.st !== GONE;

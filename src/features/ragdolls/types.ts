@@ -189,6 +189,11 @@ export interface IRagdolls {
   nearest(x: number, y: number, z: number, tol: number, out: RagdollRayHit): number;
   /** X04 mines: is a body moving faster than minSpeed m/s within r m (horizontal, ±2.5 m in height) of the point? */
   movingNear(x: number, y: number, z: number, r: number, minSpeed: number): boolean;
+  /** T7 hook (X07 gravity gun): steer the pelvis toward the LOCAL point (velocity = offset × rate, ≤ maxV m/s; limbs
+   * dangle), waking a lying body. Call every fixed step while held. False when the id is gone. */
+  pin?(id: number, tx: number, ty: number, tz: number, rate: number, maxV?: number): boolean;
+  /** T7 hook (X07): add this velocity (m/s, LOCAL) to an active body with a random tumble (the throw). */
+  fling?(id: number, vx: number, vy: number, vz: number, spin?: number): boolean;
   /** Is this body still simulated / lying around? */
   alive(id: number): boolean;
   /** Get up as soon as possible (the player pressing a key): no lying time once it has settled. */

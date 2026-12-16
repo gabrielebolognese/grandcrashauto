@@ -152,6 +152,10 @@ export class Weapons implements IWeapons {
   private flashHead = 0;
   private fixedDt = 1 / 60;
   private alpha = 0;
+  /** X07: the render interpolation alpha of this frame (render hooks interpolate their own bodies). */
+  get frameAlpha(): number {
+    return this.alpha;
+  }
   private lastFovWritten = -1;
   private rigFov = 60;
   private skyHp = new Map<string, number>();
@@ -188,7 +192,7 @@ export class Weapons implements IWeapons {
     for (const d of STARTER_WEAPONS) addWeapon(d);
     this.input = new WeaponInput(ctx, (d) => {
       if (this.wheel?.open) this.wheel.flip(d);
-      else this.select(d > 0 ? 'next' : 'prev');
+      else if (!this.wheelHook(d)) this.select(d > 0 ? 'next' : 'prev');
     });
     this.hs = new Hitscan(ctx);
     this.sound = new WeaponSound(ctx);
@@ -223,7 +227,7 @@ export class Weapons implements IWeapons {
     this.btnWpn = ui.addButton({
       id: 'weapon.weapon', slot: 'weapon', label: 'Weapon', icon: '🔫', modes: 'all', touchOnly: true, longPressMs: WCFG.longPressMs,
       visible: () => this.armed,
-      onPress: () => this.cycle(1),
+      onPress: () => this.cycle(1, 'touch'),
       onLongPress: () => this.wheel?.openTouch(this.btnWpn?.el ?? null),
     });
   }
@@ -240,6 +244,9 @@ export class Weapons implements IWeapons {
     // X04: a throw being held fills the ring (release = throw)
     const tc = this.throwCharge;
     if (tc >= 0) return tc;
+    // X07: a weapon's own charge (the gravity gun's charged throw)
+    const own = s.def.progress ? s.def.progress() : -1;
+    if (own >= 0) return own;
     // X02 tube racks: the ring = rounds ready + the tube reloading now
     if (s.def.reloadEach) return s.ammo >= s.def.mag ? -1 : Math.min(1, (s.ammo + (s.reloadT > 0 ? 1 - s.reloadT / Math.max(0.01, s.def.reloadS) : 0)) / Math.max(1, s.def.mag));
     if (s.reloadT > 0) return 1 - s.reloadT / Math.max(0.01, s.def.reloadS);
@@ -255,8 +262,8 @@ export class Weapons implements IWeapons {
     this.btnCount = null; // X04: syncCounter rewrites the label for counter weapons
     this.btnWpn?.setIcon(d.icon);
     this.btnWpn?.setLabel(d.name.split(' ')[0]);
-    this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : d.alt === 'cam' ? 'BOMB CAM' : d.alt === 'mark' ? 'MARK' : d.alt === 'spin' ? 'SPIN' : 'AIM');
-    this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : d.alt === 'cam' ? '🎥' : d.alt === 'mark' ? '◉' : d.alt === 'spin' ? '🌀' : '◎');
+    this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : d.alt === 'cam' ? 'BOMB CAM' : d.alt === 'mark' ? 'MARK' : d.alt === 'spin' ? 'SPIN' : d.alt === 'beam' ? 'BEAM' : 'AIM');
+    this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : d.alt === 'cam' ? '🎥' : d.alt === 'mark' ? '◉' : d.alt === 'spin' ? '🌀' : d.alt === 'beam' ? '🧲' : '◎');
   }
 
   /** X04: the phone WEAPON button shows the live counter of counter weapons ('C4 7/10'); the label is rewritten only
@@ -288,16 +295,33 @@ export class Weapons implements IWeapons {
 
   /** X05: [ ] / the WEAPON chip tap / the pad WHEEL tap: the current weapon's own cycle (the designator's strike
    * types), else the next / previous weapon. */
-  cycle(d: 1 | -1): void {
+  cycle(d: 1 | -1, src: 'key' | 'pad' | 'touch' = 'key'): void {
     const def = this.current;
     if (def?.onCycle) {
       try {
-        if (def.onCycle(d)) return;
+        if (def.onCycle(d, src)) return;
       } catch (err) {
         reportError(`[weapons] onCycle ${def.id} threw`, err);
       }
     }
     this.select(d > 0 ? 'next' : 'prev');
+  }
+
+  /** X07: the current weapon's own mouse-wheel meaning (gravity gun hold distance); true = handled. */
+  private wheelHook(d: 1 | -1): boolean {
+    const def = this.current;
+    if (!def?.onWheel) return false;
+    try {
+      return def.onWheel(d);
+    } catch (err) {
+      reportError(`[weapons] onWheel ${def.id} threw`, err);
+      return false;
+    }
+  }
+
+  /** X07: the phone ALT button's element (the gravity gun reads thumb slides on it). */
+  get altButtonEl(): HTMLElement | null {
+    return this.btnAlt?.el ?? null;
   }
 
   private renderHooks: ((t: Tracers, now: number) => void)[] = [];
@@ -752,7 +776,7 @@ export class Weapons implements IWeapons {
       return;
     }
     // the chord: FIRE + ALT pressed together (within 0.35 s) and held — not ALT-locking then firing
-    if (fire && alt && slot.def.alt !== 'spin' && this.chordCool <= 0 && Math.abs(this.fireDownT - this.altDownT) < 0.35) {
+    if (fire && alt && slot.def.alt !== 'spin' && slot.def.alt !== 'beam' && this.chordCool <= 0 && Math.abs(this.fireDownT - this.altDownT) < 0.35) {
       this.chordT += dt;
       if (this.chordT >= WCFG.chordHoldS) {
         this.chordT = 0;

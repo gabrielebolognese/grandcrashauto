@@ -40,7 +40,7 @@ export interface WeaponDef {
   };
   /** 'cam' (P03 bombs): ALT held = the BOMB CAM rides the last bomb (the jet feature drives it). 'mark' (X02 bunker
    * buster): ALT held = designate a point (the weapon's feature draws and keeps the mark). */
-  alt: 'zoom' | 'lock' | 'charge' | 'detonate' | 'none' | 'cam' | 'mark' | 'spin';
+  alt: 'zoom' | 'lock' | 'charge' | 'detonate' | 'none' | 'cam' | 'mark' | 'spin' | 'beam';
   mag: number;
   reloadS: number;
   /** X02 tube racks: the magazine refills ONE round every reloadS (each tube on its own) instead of all at once;
@@ -126,10 +126,15 @@ export interface WeaponDef {
   /** X05 designator: while this weapon is out, [ ] (weapon.next / prev), the phone WEAPON chip tap, the desktop chip
    * click and the pad WHEEL tap call this instead of switching weapons (true = handled). The mouse wheel and the
    * weapon wheel (hold Z / WHEEL / long-press) still switch weapons. */
-  onCycle?: (dir: 1 | -1) => boolean;
+  onCycle?: (dir: 1 | -1, src?: 'key' | 'pad' | 'touch') => boolean;
+  /** X07 gravity gun: the mouse wheel while this weapon is out (dir +1 = wheel down / toward you). true = handled (no
+   * weapon switch). */
+  onWheel?: (dir: 1 | -1) => boolean;
   /** X04: a live counter shown instead of the magazine on the chip / the phone WEAPON button ('7/10' charges out).
    * Return the SAME string while nothing changed (it is read every frame). */
   counter?: () => string | null;
+  /** X07: the FIRE ring (phone) / chip bar 0..1 of this weapon's own charge, -1 = none (read every frame). */
+  progress?: () => number;
 }
 
 /** X03 · a gun's look and feel (GunCore, src/features/guns). */
