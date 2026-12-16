@@ -61,4 +61,29 @@ export const TITANS = defineFeatureConfig('titans', {
     puffs: 90,
     shakeReach: 14000,
   },
+  /**
+   * W06 impact scars (`terrain.addModifier`, see scar.ts): where the fallen trunk lies on the ground it ploughs a
+   * trench and comes to rest IN it, the crown digs a crater, long limbs that spear in leave pits. Cut `lead` s before
+   * the trunk lands (the tiles regenerate meanwhile). Trench half-width = widthK × the trunk radius at 60 % of H, depth
+   * = depthK × that radius (depthMin..depthMax m), rim = rimK × depth; it covers the trunk where its underside comes
+   * within `plough` × depth of the natural ground. Crown crater radius = crownK × the crown cap's radius, depth =
+   * crownDepthK × it (≤ crownDepthMax). Limb pits: limbs longer than limbMinLen m, ≤ limbMax per titan.
+   */
+  scar: {
+    on: true,
+    lead: 0.45,
+    widthK: 1.6,
+    depthK: 0.34,
+    depthMin: 4,
+    depthMax: 30,
+    rimK: 0.45,
+    plough: 0.8,
+    crownK: 0.85,
+    crownDepthK: 0.14,
+    crownDepthMax: 40,
+    limbMinLen: 350,
+    limbMax: 4,
+    limbK: 1.8,
+    limbDepthK: 0.35,
+  },
 });

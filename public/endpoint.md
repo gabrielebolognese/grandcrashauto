@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 290 · 2026-12-16
+Endpoint version: 291 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -614,10 +614,14 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
   flattened, the camera shaking with the delay of sound. While it falls the trunk's colliders sweep through the sky
   (planes in the way get hit). **Dominoes:** a titan standing in the fall line is struck when the trunk reaches it
   (splinters + dust at the contact point) and falls the same way, and so on (2 falling at once at most; the rest wait,
-  cracked). Fallen titans stay down (lying on the forest floor, a drivable bridge) until a world restore.
+  cracked). Fallen titans stay down until a world restore: the butt end propped on its stump, the rest lying flat
+  on the forest floor **in the bed it ploughed** (W06: a furrow 10–25 m deep and 110–220 m wide with dirt rims along
+  the stretch where the trunk hit the ground, and a crater ~400 m across where the crown came down, cut just before
+  the impact so the trunk settles into them; drive along the furrow beside the trunk or down into the crown crater).
 - **Snap a limb:** each limb has its own 60,000 hit points (impacts count ×4: a jumbo snaps one) or `limb snap`. It
   hinges down at the trunk, tears free, tumbles a kilometre and spears into the forest floor with dust along its
-  length; its deck's houses slide off; it often tears the limbs below it off too.
+  length, punching a pit (20–90 m) where it goes in; its deck's houses slide off; it often tears the limbs below it
+  off too. `mods` (alias `scars`) lists every trench / crater / pit cut so far (`source: titan <name>`).
 - **Branch airstrip:** a real S02 airport on the strip limb (kind `branch`): a 1.2 km runway with lights, an apron
   with a prop plane and an airliner (boardable with F), a shed, a windsock. Land on it with normal plane physics (the
   deck has colliders: no fall-through). If its limb snaps or its titan falls, the airport goes down with it.
@@ -694,6 +698,8 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 
 **Filmable scenes**
 - *Titan fall:* `time 17:00; weather clear; canopy go air; wait 3; titans fell nearest e; cam director; wait 35`.
+- *The bed it ploughed:* after a fall, `titans go nearest base; wait 2` then drive out along the fallen trunk: the
+  furrow and its dirt rims run beside it to the crown crater (`mods` gives the crater's position).
 - *Canopy crash:* `time 21:00; canopy go air; fly jumbo agl 2600 target canopy in 15; wait 20` (night: lit windows).
 - *Dominoes:* `day; biome go titans agl 1500; titans 6; titans fell nearest e; wait 70`.
 - *Limb snap from the deck:* `canopy go deck; wait 2; limb snap nearest; wait 15`.
@@ -1249,9 +1255,12 @@ framed before it goes off: `director watch ahead 300 for 10; wait 2; blast huge 
 always in front of the camera unless you pick the direction), grows into a burning boulder wrapped in a white-hot
 plasma sheath, dragging a glowing trail and a long smoke ribbon across the sky. It roars in (the ground under it
 flickers orange from 1.5 km), cracks a **sonic boom** when it passes within 800 m of the camera, and hits: blinding
-flash, fireball, shock ring, a crater (scorched bowl with a glowing molten floor and a rim of drivable rubble heaps
-until D04's real craters land), and **burning ejecta** thrown up to 1.5 km on ballistic arcs that keep raining down for
-~20 s, each one a small blast with its own little crater. A near miss within ~30 m launches your car.
+flash, fireball, shock ring, a crater, and **burning ejecta** thrown up to 1.5 km on ballistic arcs that keep raining
+down for ~20 s, each one a small blast with its own little crater. A near miss within ~30 m launches your car.
+Big, giant and extinction rocks dig a **real bowl into the ground** outside the city (W06 heightfield: drivable,
+collidable, trees in it knocked flat; 9 / 22 / 80 m deep, stays until a world restore, listed by `mods`) with a
+scorched, glowing molten floor and a rim of drivable rubble heaps (in the city: the scorch and rubble only). In a
+shower, at most one big rock per 5 s digs a bowl (6 banked); giant and extinction always do.
 
 | size | rock Ø | lands in (default) | appears at | blast | crater Ø |
 |---|---|---|---|---|---|
@@ -4038,6 +4047,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v291 · 2026-12-16:** A felled titan tree now lies flat on the forest floor in the furrow it ploughs (dirt rims along the trunk, a crater ~400 m across where the crown hits), snapped limbs punch pits, and big / giant meteors dig real drivable craters outside the city. Try: biome go titans agl 1500; titans fell nearest e (then 'mods' lists the scars).
 
 - **v290 · 2026-12-16:** A monster hit on a traffic car (a 180 km/h T-bone, a rocket point blank) now tears it in two behind the cabin: the rear end tumbles away on its own while the front drags its torn edge. Try: fleet spawn sedan ahead 15, wait 1, damage blast ahead 15 r 3 power 14.
 

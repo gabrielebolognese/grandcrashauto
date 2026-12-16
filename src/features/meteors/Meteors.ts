@@ -940,7 +940,9 @@ export class Meteors implements FeatureSystem, MeteorsApi {
         reportError('[meteors] craters.add failed', err);
       }
     }
-    // fallback until D04: a scorched bowl, a glowing molten floor, a ring of drivable rubble heaps for the big ones
+    // fallback until D04: a real bowl in the heightfield (W06, big ones; first: the decals sit on its floor), a
+    // scorched floor, a glowing molten floor, a ring of drivable rubble heaps on its rim
+    this.cutBowl(p, radius, depth, size, frag);
     const k = fxKit(ctx);
     if (k) {
       const gy = groundAt(ctx, p.x, p.z);
@@ -997,6 +999,32 @@ export class Meteors implements FeatureSystem, MeteorsApi {
       }
     } catch (err) {
       reportError('[meteors] rubble rim failed', err);
+    }
+  }
+
+  /** W06 bowl tokens: 'big' rocks spend one (refill 1 per 5 s, ≤ 6) so a shower can't push older scars (titan
+   * furrows, giant trenches) out of the terrain's 96 modifiers; giant / extinction always cut. */
+  private bowlTokens = 6;
+  private bowlT = 0;
+
+  /** A crater in the heightfield (LOCAL p): drivable, collidable, trees in it knocked down (terrain.addModifier). */
+  private cutBowl(p: THREE.Vector3, radius: number, depth: number, size: MeteorSize, frag: boolean): void {
+    const terr = this.ctx.terrain;
+    if (frag || size === 'small' || !terr.addModifier || !(radius > 0) || !(depth > 0)) return;
+    // it hit something standing (a roof, a titan's trunk, a wonder) well above the ground: no bowl under it
+    if (p.y - groundAt(this.ctx, p.x, p.z) > Math.max(6, radius * 0.4)) return;
+    const t = performance.now() / 1000;
+    this.bowlTokens = Math.min(6, this.bowlTokens + (t - this.bowlT) / 5);
+    this.bowlT = t;
+    if (size === 'big') {
+      if (this.bowlTokens < 1) return;
+      this.bowlTokens -= 1;
+    }
+    const o = this.ctx.origin.offset;
+    try {
+      terr.addModifier({ kind: 'crater', ax: p.x + o.x, az: p.z + o.z, r: radius, depth, rim: Math.min(depth * 0.6, radius * 0.15), source: `meteor ${size}` });
+    } catch (err) {
+      reportError('[meteors] terrain crater failed', err);
     }
   }
 

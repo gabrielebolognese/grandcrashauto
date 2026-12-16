@@ -10,6 +10,7 @@ import { TITANS } from './config';
 import { CargoLift, type LiftHost } from './lift';
 import { titanRoadJob } from '../../terrain/titans/road';
 import { roadDistance, SpiralRoad, type RoadPath } from './spiralRoad';
+import { crownCap, cutScar, FALL_N, landTilt, newScarPlan, planScar } from './scar';
 
 /**
  * B16 · One titan at full detail (within ~3 km): ONE BatchedMesh (trunk + crown + ring decks, the roots, every limb
@@ -18,7 +19,8 @@ import { roadDistance, SpiralRoad, type RoadPath } from './spiralRoad';
  * trunk base, parts 1..n = the limbs), and the destruction:
  *  - FELL: a groaning crack, then a rigid-rod topple about the trunk's edge (θ'' = (3g / 2L) sin θ, the start speed
  *    solved so the crown lands in ~30 s), the body turns kinematic (it sweeps through planes), buildings let go past
- *    15° and rain down, the crown slams into the forest (the host's landing show), then it lies there (fixed again);
+ *    15° and rain down, the crown slams into the forest (the host's landing show), then it lies there (fixed again)
+ *    in the bed it ploughed (W06 trench + crown crater: scar.ts);
  *  - SNAP: a limb hinges down at its socket, tears free, tumbles and spears into the forest floor; its deck's
  *    buildings slide off; it may tear the limbs below it off too.
  * Frame: the mesh sits at the titan's base (LOCAL, top-level: core shifts it); every pose is relative to the base.
@@ -105,6 +107,11 @@ const _s = new THREE.Vector3();
 const LP: [number, number, number] = [0, 0, 0];
 const LP2: [number, number, number] = [0, 0, 0];
 const WHITE = new THREE.Color(1, 1, 1);
+const _pit = new THREE.Vector3();
+/** fell(): fall-line samples (horizontal m from the pivot, ground − base, underside depth below the axis). */
+const FALL_X = new Float64Array(FALL_N);
+const FALL_G = new Float64Array(FALL_N);
+const FALL_R = new Float64Array(FALL_N);
 
 export class NearTitan {
   mesh: THREE.BatchedMesh | null = null;
@@ -150,6 +157,10 @@ export class NearTitan {
   };
   private stripDropped = false;
   private groanT = 0;
+  /** W06 scars (scar.ts): the bed + crown crater planned at the fall, cut `scar.lead` s before the landing; limb pits. */
+  private readonly scar = newScarPlan();
+  private scarCut = true;
+  private pits = 0;
 
   constructor(private host: NearHost, readonly site: TitanSite, readonly layout: TitanLayout, readonly baseY: number, readonly tint: THREE.Color, readonly leafTint: THREE.Color) {}
 
@@ -468,23 +479,34 @@ export class NearTitan {
     const H = s.H;
     this.axis.set(this.dirZ, 0, -this.dirX); // up × dir: +θ tilts the top toward dir
     this.pivot.set(this.dirX * s.R0 * 0.75, 0, this.dirZ * s.R0 * 0.75);
-    // where the trunk meets the ground: the first contact along the fall line
+    // where the trunk meets the ground: the first contact along the fall line (hinge geometry: scar.ts)
     const { ctx } = this.host;
     const b0 = this.base(_v3);
-    let land = Math.PI / 2 + 0.05;
-    for (const f of [0.15, 0.3, 0.45, 0.6, 0.75, 0.9]) {
-      const x = f * H;
-      let g = b0.y;
+    const c = s.R0 * 0.75;
+    const px = b0.x + this.pivot.x;
+    const pz = b0.z + this.pivot.z;
+    const by = b0.y;
+    const ground = (x: number): number => {
       try {
-        g = ctx.world.groundHeightAt(b0.x + this.pivot.x + this.dirX * x, b0.z + this.pivot.z + this.dirZ * x);
+        return ctx.world.groundHeightAt(px + this.dirX * x, pz + this.dirZ * x) - by;
       } catch {
-        /* streaming */
+        return 0; // streaming
       }
-      const rr = trunkRadius(s.R0, H, f * H) * 0.8;
-      const th = Math.atan2(x, g + rr - b0.y);
-      if (th < land) land = th;
+    };
+    for (let i = 0; i < FALL_N; i++) {
+      const x = (0.15 + (0.75 * i) / (FALL_N - 1)) * H;
+      FALL_X[i] = x;
+      FALL_G[i] = ground(x);
+      FALL_R[i] = trunkRadius(s.R0, H, x) * 0.8;
     }
-    this.thetaLand = Math.max(1.15, Math.min(Math.PI / 2 + 0.2, land));
+    let land = landTilt(FALL_X, FALL_G, FALL_R, FALL_N, c, null);
+    // W06: the bed it ploughs + the crown crater (planned on that landing), then the landing again with them dug
+    const cap = crownCap(this.layout);
+    const planned = planScar(this.scar, s, FALL_X, FALL_G, FALL_R, FALL_N, c, land, ground(TRUNK_TOP * H + cap * 0.25), cap, !!ctx.terrain.addModifier);
+    if (planned) land = landTilt(FALL_X, FALL_G, FALL_R, FALL_N, c, this.scar);
+    this.scarCut = !planned;
+    this.pits = 0;
+    this.thetaLand = Math.max(1.15, Math.min(Math.PI / 2 + 0.3, land));
     // solve the start speed so the crown lands in T s
     const F = TITANS.fall;
     const T = Math.max(F.tMin, Math.min(F.tMax, F.t0 + (F.tPerKm * H) / 1000));
@@ -533,6 +555,7 @@ export class NearTitan {
     this.thetaLand = theta;
     this.omega = 0;
     this.st = ST_DOWN;
+    this.scarCut = true;
     this.handle?.unregister();
     this.handle = null;
     this.updatePose();
@@ -720,6 +743,8 @@ export class NearTitan {
     } else if (this.st === ST_FALL) {
       this.fellAge += dt;
       this.fallT += dt;
+      // W06: the bed + crown crater go in just before the trunk arrives (it lands IN them)
+      if (!this.scarCut && this.thetaLand - this.theta < Math.max(0, this.omega) * TITANS.scar.lead) this.cutScarNow();
       const k = (3 * 9.81) / (2 * 0.9 * H);
       const n = dt > 0.025 ? 2 : 1;
       const h = dt / n;
@@ -864,6 +889,7 @@ export class NearTitan {
     const l = this.limbs[i];
     const f = l.free!;
     const L = this.layout.limbs[i];
+    _pit.copy(at); // `at` is stepFree's _v: the dust line below reuses it
     const b0 = this.base(_v3);
     // a dust line along the limb
     for (const t of [0.15, 0.5, 0.85]) {
@@ -878,7 +904,7 @@ export class NearTitan {
       _v.y = Math.min(_v.y, g + 10);
       this.host.landShow(this, _v, L.r0 * 5 + L.len * 0.12, t === 0.5 ? 1 : 0.6);
     }
-    void at;
+    this.limbPit(_pit, L.len, L.r0);
     f.v.set(0, 0, 0);
     f.w.set(0, 0, 0);
     // a lying capsule to crash into
@@ -1055,7 +1081,32 @@ export class NearTitan {
     }
   }
 
+  /** Cut the planned bed + crown crater (ABSOLUTE pivot = the site + the pivot offset). */
+  private cutScarNow(): void {
+    this.scarCut = true;
+    cutScar(this.host.ctx.terrain, this.scar, this.site.ax + this.pivot.x, this.site.az + this.pivot.z, this.dirX, this.dirZ, this.site.name);
+  }
+
+  /** A long limb speared in at `at` (LOCAL, its end's axis point): a pit (≤ scar.limbMax per titan). */
+  private limbPit(at: THREE.Vector3, len: number, r0: number): void {
+    const S = TITANS.scar;
+    const { ctx } = this.host;
+    if (!S.on || !ctx.terrain.addModifier || len < S.limbMinLen || this.pits >= S.limbMax) return;
+    let g = at.y;
+    try {
+      g = ctx.world.groundHeightAt(at.x, at.z);
+    } catch {
+      /* streaming */
+    }
+    if (at.y > g + 12) return; // timed out in the air (stuck on something): no pit under it
+    this.pits++;
+    const o = ctx.origin.offset;
+    const depth = Math.max(3, Math.min(14, S.limbDepthK * r0));
+    ctx.terrain.addModifier({ kind: 'crater', ax: at.x + o.x, az: at.z + o.z, r: Math.max(20, Math.min(90, S.limbK * r0)), depth, rim: depth * S.rimK, source: `titan ${this.site.name} limb` });
+  }
+
   private landTrunk(): void {
+    if (!this.scarCut) this.cutScarNow();
     const s = this.site;
     const H = s.H;
     const b0 = this.base(_v3).clone();
@@ -1083,6 +1134,9 @@ export class NearTitan {
     this.theta = 0;
     this.omega = 0;
     this.contacts = 0;
+    // the scars stay in the ground (W06 has no per-modifier removal; a world restore clears them all)
+    this.scarCut = true;
+    this.pits = 0;
     this.stripDropped = false;
     this.updatePose();
     this.syncBody(true);

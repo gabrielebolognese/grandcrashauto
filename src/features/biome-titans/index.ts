@@ -475,7 +475,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
 registerCodex({
   id: 'B16',
   title: 'Titan trees',
-  pitch: '4 km trees with cities in their crowns: fly between them, crash into them, fell them. Bombs or a nuke at a trunk\'s base bring a titan down in 30 s of fall (and the next one in its path); a jumbo or a big missile snaps a kilometre-long limb with its houses. Drive the spiral road up a trunk (the forest roads lead to every ramp), ride the cargo lift to the crown, take off from a branch airstrip, fly through a leaf storm. Between the titans: fallen titan bridges (a road along the spine of a dead giant across a 150 m deep gorge), hollow stump arenas (400 m across, a wall-ride bowl and kickers inside) and Root Gates (a 300 m root arch over the road).',
+  pitch: '4 km trees with cities in their crowns: fly between them, crash into them, fell them. Bombs or a nuke at a trunk\'s base bring a titan down in 30 s of fall: it ploughs a furrow and a crown crater into the forest floor and takes the next one in its path; a jumbo or a big missile snaps a kilometre-long limb with its houses. Drive the spiral road up a trunk (the forest roads lead to every ramp), ride the cargo lift to the crown, take off from a branch airstrip, fly through a leaf storm. Between the titans: fallen titan bridges (a road along the spine of a dead giant across a 150 m deep gorge), hollow stump arenas (400 m across, a wall-ride bowl and kickers inside) and Root Gates (a 300 m root arch over the road).',
   category: 'World',
   feature: NAME,
   controls: {

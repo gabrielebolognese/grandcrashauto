@@ -79,6 +79,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Sounds: `meteors.sfx` {roar | boom | airburst} → Audio/Sfx T4 hook (`meteorRoar`, `meteorBoom`). The boom
     fallback stops once `CONFIG.features.cinesound.sonicBoom` exists (F11 plays the typed `sonicBoom` event).
   - Extra touch: `meteor big on me` hunts you (leads your car, re-aims until 2 s out) + pulsing impact ring. Hunting / plane-aimed rocks never ask the director (you need your camera to dodge).
+  - W06 bowls: while D04 `ctx.craters` is absent, `crater()`'s fallback first cuts a heightfield crater
+    (`cutBowl`: big / giant / extinction, not fragments; 'big' spends a token, 1 per 5 s, ≤ 6) so the decals and
+    rubble sit on its floor / rim. Inside the city / airport flat zones W06 ignores modifiers (decals only).
   - `?meteortest` URL flag drops 3 rocks + a mini shower 1 s after autostart (the F04 smoke run used it: no page /
     shader errors, the director held its "WAITING FOR IT" anticipation shot on the rocks). Far rocks read as white
     points; ribbons + streaks now have pixel-width floors so the trail reads from 5–10 km.
@@ -236,6 +239,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Hooks in T5 files: airports/gen.ts `airportPadSegments` + highway/net/spurs.ts skip kind 'branch' (no ground
     formation / road spur 1.5 km up), AirportSystem `drop` / `undrop`. S02 branch sites come from
     `registerAirportSource` in index.ts (MAIN THREAD only on purpose: workers never see them).
+  - **W06 scars** (ASK-T3-mxq1fr5z, `scar.ts`, config `titans.scar`): `fell()` samples the fall line (8 points), lands
+    the trunk on the natural ground, plans a bed (trench where the underside comes within `plough` × depth, from
+    ≥ 3.4 R0 to the trunk top) + a crown crater (centred 0.9 rc past the trunk top so its rim never props the trunk),
+    then lands it again with them dug; NearTitan cuts them `lead` s before the landing (`terrain.addModifier`,
+    ABSOLUTE pivot = site + pivot). Long limbs punch pits (≤ 4 per titan) in `landLimb`. `titans restore` leaves the
+    scars (no per-modifier removal). **Landing geometry fixed:** the trunk hinges at its front edge (axis c = 0.75 R0
+    above the pivot after the topple) → θ = atan2(x, a + rr) + asin(c / √((a + rr)² + x²)); the old atan2(x, a + rr)
+    stood a fallen titan ~7° nose-up with its crown ~400 m in the air on flat ground. Max tilt π/2 + 0.3.
   - The one B16 smoke run (`--params titantest --scenario idle --seconds 100`): booted clean, no page errors, teleported
     ~290 km north; it caught the `titan` command clash with W04 (fixed: verbs under `titans`). Later changes
     (bands → BatchedMesh, lift in the batch, W04 haze) are unverified in a browser.
@@ -295,7 +306,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - A biome def must never import (directly or not) `terrain/gen/field.ts`: field.ts reads BIOMES at module top level
   and the registry evaluates the defs first → TDZ crash depending on import order. Keep def helpers dependency-free.
 - `titan` is W04's alias of `giant` (src/features/giants): a duplicate command name drops the second registrant's
-  WHOLE command (aliases included).
+  WHOLE command (aliases included). T3 dropped the alias in W04-b, T1's ASK put it back on purpose (v243): it stays,
+  B16 verbs live under `titans …`, and `giant … tree | titan-<i>_<j>` fells B16 titans through T3's
+  src/features/giants/titans.ts (W04 × B16 dominoes both ways).
+- W06 `terrain.addModifier` (crater / trench / mound, ABSOLUTE): profiles SUM where they overlap (two abutting
+  capsules = a pothole at the joint), ≤ 96 live (the oldest goes, silently): rate-limit repeated sources. Main-thread
+  height queries see a cut at once; tiles / collider chunks regenerate in the workers (cut ~0.5 s ahead of an impact).
 - Colours are LINEAR in three.js: a 50–80 % lerp toward a saturated colour still reads pastel after the sRGB
   output. Lerp to (near) 100 % or use absolute dark targets when you want a mood shift (F06 sky.ts).
 - Env writes the sky / fog / hemi / exposure / environmentIntensity every frame in `update` (first in simSystems):
@@ -307,8 +323,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
-- B16: W04 `giant fell` should delegate B16 titans to `ctx.features.titans` (asked T3). D03 `ctx.collapse` could take
-  the rod topple (titans + landmark pieces) later. W05: when its `sitesInRect` lands, the def's `landmarks` list names
+- B17 / B19 / B26 defs carry W04's giant rules since W04-b (`giants: [GIANT_RULES.ribGiant | monolith | neonTitan]`,
+  src/terrain/giants/models.ts): when building those biomes, keep them, replace them with own rules, or set
+  `giants: []` (the B16 pattern) if the biome draws its own giants. E01 calderas / E05 slide mounds / E09 moonfall:
+  cut W06 modifiers (see the gotcha).
+- B16: D03 `ctx.collapse` could take the rod topple (titans + landmark pieces) later (ASK-T6-mxq0t8zz queued); keep
+  scar.ts' plan (the bed must be known before the landing). W05: when its `sitesInRect` lands, the def's `landmarks` list names
   `titans.fallenBridge|stumpArena|rootGate`: either register thin StructureTypes that defer to the titan lattice or
   keep them out of W05's 3 km guarantee (they already fill the forest's empty cells). Spurs can still route through a
   neighbouring titan's roots (country roads already can: T5 corridor avoidance of titan trunks would fix both).
