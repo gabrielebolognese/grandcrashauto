@@ -168,6 +168,7 @@ export class CrowdManager {
       alive: new Uint8Array(MAXM), pend: new Uint8Array(MAXM), app: [],
     };
     this.sites.push(s);
+    this.ixDirty = true;
     return s;
   }
 
@@ -197,6 +198,7 @@ export class CrowdManager {
   removeSite(s: CrowdSite): void {
     const i = this.sites.indexOf(s);
     if (i >= 0) this.sites.splice(i, 1);
+    this.ixDirty = true;
     if (s.on) {
       if (s.big) this.materializedBig -= s.n;
       else this.materialized -= s.n;
@@ -308,10 +310,55 @@ export class CrowdManager {
     return null;
   }
 
+  // insideAny index: sites sorted by x (they only move together, on origin shifts); rebuilt lazily when sites change
+  private ixOrder = new Int32Array(0);
+  private ixX = new Float64Array(0);
+  private ixMaxR = 0;
+  private ixDirty = true;
+
+  private buildIndex(): void {
+    const sites = this.sites;
+    const n = sites.length;
+    if (this.ixOrder.length < n) {
+      this.ixOrder = new Int32Array(Math.max(32, n * 2));
+      this.ixX = new Float64Array(this.ixOrder.length);
+    }
+    const ord = this.ixOrder;
+    for (let i = 0; i < n; i++) ord[i] = i;
+    // rare (sites added / removed / shifted): one comparator closure per rebuild is fine
+    ord.subarray(0, n).sort((a, b) => sites[a].x - sites[b].x);
+    let maxR = 0;
+    for (let i = 0; i < n; i++) {
+      const s = sites[ord[i]];
+      this.ixX[i] = s.x;
+      if (s.radius > maxR) maxR = s.radius;
+    }
+    this.ixMaxR = maxR;
+    this.ixDirty = false;
+  }
+
+  /**
+   * A site whose circle (radius + pad) holds (x, z), or null. Binary search on the x-sorted index, then only the sites
+   * within maxRadius + pad in x (was a scan of every site: ~1500 calls / s from the pedestrians' avoidance).
+   */
   insideAny(x: number, z: number, pad: number): CrowdSite | null {
-    for (const s of this.sites) {
+    if (this.ixDirty) this.buildIndex();
+    const sites = this.sites;
+    const n = sites.length;
+    const xs = this.ixX;
+    const reach = this.ixMaxR + pad;
+    const x0 = x - reach, x1 = x + reach;
+    let lo = 0, hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (xs[mid] < x0) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < n && xs[i] <= x1; i++) {
+      const s = sites[this.ixOrder[i]];
       const r = s.radius + pad;
-      if ((x - s.x) ** 2 + (z - s.z) ** 2 < r * r) return s;
+      const dx = x - s.x, dz = z - s.z;
+      if (dx * dx + dz * dz < r * r) return s;
     }
     return null;
   }
@@ -321,6 +368,7 @@ export class CrowdManager {
       x.x -= dx;
       x.z -= dz;
     }
+    this.ixDirty = true;
     for (const s of this.sites) {
       s.x -= dx;
       s.z -= dz;

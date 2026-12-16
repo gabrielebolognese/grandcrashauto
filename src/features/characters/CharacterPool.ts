@@ -180,6 +180,7 @@ export class CharacterPool {
   private liveNow = 0;
   private visIdx = new Int32Array(64);
   private visKey = new Float32Array(64);
+  private lodCounts = new Int32Array(3);
   private camPos = new THREE.Vector3();
   private frustum = new THREE.Frustum();
   private proj = new THREE.Matrix4();
@@ -403,7 +404,8 @@ export class CharacterPool {
       this.visIdx[j] = i;
     }
     // LOD assignment, live poses, instance writes
-    const counts = [0, 0, 0];
+    const counts = this.lodCounts; // (was a new array every frame)
+    counts[0] = counts[1] = counts[2] = 0;
     let nb = 0;
     let nLive = 0;
     const shadowD = C.shadowDist;

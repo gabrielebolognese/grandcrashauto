@@ -17,6 +17,11 @@ export type VocalKind = 'whoa' | 'hey' | 'ah' | 'eek' | 'scream' | 'oof';
 const SCREAMS = ['scream', 'eek', 'scream', 'whoa'] as const;
 const SHOUTS = ['whoa', 'hey', 'ah', 'whoa'] as const;
 const _vp = { x: 0, y: 0, z: 0 };
+/** Wheel bounce times / amps (partDetached) and the vocal formant Qs / gains: constants, not per-call arrays. */
+const WHEEL_T = [0, 0.38, 0.66, 0.86, 1.0];
+const WHEEL_A = [1, 0.6, 0.38, 0.22, 0.12];
+const VOCAL_Q = [5, 8, 10];
+const VOCAL_G = [3, 1.65, 0.9];
 
 const VOWELS: Record<string, [number, number, number]> = {
   a: [800, 1200, 2500],
@@ -525,9 +530,7 @@ export class Sfx {
     const d = v.out;
     const p = (e.part || '').toLowerCase();
     if (p.includes('wheel') || p.includes('tyre') || p.includes('tire')) {
-      const times = [0, 0.38, 0.66, 0.86, 1.0];
-      const amps = [1, 0.6, 0.38, 0.22, 0.12];
-      for (let k = 0; k < times.length; k++) this.thump(v, d, t + times[k], amp * amps[k], 140, 80, 0.06);
+      for (let k = 0; k < WHEEL_T.length; k++) this.thump(v, d, t + WHEEL_T[k], amp * WHEEL_A[k], 140, 80, 0.06);
       this.partials(v, d, t, rnd(600, 900), [1, 2.4, 3.9], [1, 0.6, 0.3], [0.15, 0.1, 0.06], amp * 0.15);
     } else if (/bumper|spoiler|splitter|skirt|mirror|light|scoop/.test(p)) {
       this.plastic(v, d, t, 0.6, amp);
@@ -702,8 +705,7 @@ export class Sfx {
       v.src(lfo, t, t + dur + 0.05);
     }
     const sum = v.add(ac.createGain());
-    const Q = [5, 8, 10];
-    const G = [3, 1.65, 0.9];
+    const Q = VOCAL_Q, G = VOCAL_G;
     for (let k = 0; k < 3; k++) {
       const bp = v.add(ac.createBiquadFilter());
       bp.type = 'bandpass';

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 175 · 2026-12-16
+Endpoint version: 176 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2643,6 +2643,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v176 · 2026-12-16:** Pedestrians now check only the crowds near them (sorted index) instead of every crowd in the city, and the last per-frame arrays in the people / character code are gone: steadier frame times when you drive through packed sidewalks or a concert crowd.
 
 - **v175 · 2026-12-16:** The Neon realm now has glowing glass pyramids, arches and floating rings, plus the 1.2 km Neon Grand Pyramid, the Sun Gate and the Lightwell (Teleport > Places). Crash a jumbo into one (pyramid go, then fly jumbo target pyramid) and it shatters into thousands of tumbling neon sticks; fly through a ring for a chime.
 

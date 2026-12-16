@@ -165,6 +165,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (cutoff 380 Hz → back over 0.15–1.4 s), alarm chorus (≤ 8), Fx `particleKit` / `dustColorAt` / clearAll → clear.
   - HeatHaze: HEAT_N 10 = 8 haze + 2 shock rings (negative strength = ring: the shell's silhouette refracts, `lens`).
 
+- **Z02 garbage sweep** (2026-12-16, ask ASK-T1-mxpwvmsn, landed v173 + follow-up). City drive: T1 saw NPC sites at
+  ~2.4 MB/s (nav.avoid 1 MB/s, NpcSystem update/render/fixedUpdate 1.4 MB/s); after v173 none of them is in the top 15.
+  - `src/npc/nogc.ts`: `len2/len3` (replace `Math.hypot`), `fix(v, d)` (replace `+v.toFixed(d)` in per-frame debug
+    readouts), `setUpdateRange(attr, count)` (replace `clearUpdateRanges + addUpdateRange`). All of T8's runtime
+    `Math.hypot` calls are gone (npc, characters, ragdolls, shockwave, fx, audio); build-time files (model, clips,
+    textures) still use it (fine).
+  - Rapier getters with targets everywhere per step (`translation(this.rbT)` …), plow() / spawnTick / find() closures
+    allocation-free, pending-reaction queue O(1) insert (`pendingNext`), crowd `insideAny` = binary search on an
+    x-sorted index (`ixDirty` on add / remove / shift).
+  - First explosion: part-detached clanks queue in Audio (`partQ`, one per frame), the 2nd / 3rd startle scream in
+    Sfx (`vq`, `tick()` once per frame from Audio.update); HeatDirect allocates its framebuffer copy at warm-up when
+    there is no bloom chain.
+  - The hitch tour (SwiftShader) first-explosion window is dominated by shader compiles: Game.warmUp SKIPS the
+    compile on software GPUs, so shockwave ring / shell / NPC materials compile on first use THERE only (real GPUs
+    compile them at boot: `userData.warmup` / visible at boot).
+
 ## Gotchas
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near
   you are physical and arrive as `parkedCarHit`. R04 event positions are shared temps: copy them at once.
@@ -177,6 +193,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   then `node .smoke/c01tool/posecheck.mjs clipA,clipB out.png`.
 - Owners of pool handles must call `handle.live()` EVERY frame they want layers (a row is released after 1 s idle).
 - The pool shifts handle matrices on originShift (owners that write every frame simply overwrite).
+- **Per-frame code: never `Math.hypot`** (allocates ~40 B/call in every V8 tier, 19× slower): `len2/len3` from
+  `src/npc/nogc.ts`. Never `+x.toFixed()` per frame (`fix`), never `addUpdateRange` per frame (`setUpdateRange`),
+  Rapier getters always with a target object. `.smoke/t8tool/cpu2.mjs <cpuprofile> <temp build dir> <regex>` resolves a
+  tour CPU profile offline (self + inclusive ms per src site) without another browser run.
+- Allocation profiles on SwiftShader (~1 fps) overstate float-heavy functions: they stay in Maglev longer, which boxes
+  doubles (`node --max-opt=2` check); only TurboFan is allocation-free. Real-GPU numbers are lower for those sites.
 
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
