@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 134 · 2026-12-16
+Endpoint version: 135 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1372,13 +1372,49 @@ Halcyon Sea (the "lakeshore trunk", with the Coastal Bridge) and on east forever
 forever; the west shore highway runs north past the airport. Junctions never sit in the sea, a lake or a river.
 
 **Water crossings:** a highway whose straight line would cross more than 1.2 km of sea or lake is not built (the
-network goes around: south and west of the city the Halcyon Sea is crossed nowhere, roads ring it); shorter
+network goes around: roads ring the Halcyon Sea, crossed only by the Halcyon Bridge below); shorter
 crossings are bridges with the deck 15 m over the water, river crossings are bridges 7 m over the river.
 **Sky-high crossings:** where a bridge spans more than ~320 m of open water (straits, sea channels), the deck climbs
 to 55 m over the middle of the channel on tall stout piers (ships pass underneath) — a long hump you can launch off
 at turbo speed.
 
 Filmable: `teleport sea` (W01 lists seas) then fly along its shore to find a highway bridge; drive one at turbo.
+
+**The Halcyon Bridge (R01-b):** one mega-bridge crosses the home sea: about 16 km of six-lane highway, nearly all of
+it a deck 55 m over the Halcyon Sea, on tall piers. It leaves the west shore highway at a junction ~6.4 km north-west
+of the city, heads due west across the sea to the far west shore (the dramatic biomes beyond the Halcyon) and joins the
+lattice there. Highway kickers sit on the deck (launch at turbo and land on the bridge); R04 traffic drives it.
+It is the "S08 hook" (`megaBridgeFor('halcyon')`: the narrowest crossing ≤ 20 km through the sea's middle between
+two junctions); S08 will later dress it as a suspension bridge.
+
+**The Narrows (R01-b):** every W01 strait (a sea channel ≤ 600 m wide between two land masses, `sea straits` lists
+them) now ALWAYS has a sky-high crossing: a dead-straight two-lane bridge along the strait's axis whose deck climbs
+on viaducts to 55 m over the water, with a cable-stayed main span (220–720 m, no piers) between two cream A-frame
+pylons 50–160 m above the deck (white stay cables fanning to both parapets, a blinking beacon on each crown). Each
+bridgehead joins the nearest country junction, so the crossing is part of the network: map, directions, traffic.
+They are rare (straits are): `roads` lists the known ones.
+
+**Spur T-junctions:** a site spur that joins a highway junction now opens the highway's guardrail and median there,
+like the country T-links.
+
+Commands for the bridges:
+- `drive road halcyon [speed N]` — fade, then the car is on the Halcyon Bridge 1.2 km out from the city-side end,
+  facing the far shore (the deck is streamed behind the fade). God menu: World → Roads → "Drive onto the Halcyon
+  Bridge (16 km over the sea)".
+- `drive road bridge [speed N]` — the nearest Narrows crossing streamed within 12 km (on its ramp ~600 m before the
+  main span), else the Halcyon Bridge. `drive road narrows` = Narrows only (error when none is near). God menu:
+  "Drive the nearest sky-high bridge".
+- `teleport bridge-halcyon` — the shore junction at the Halcyon Bridge's city-side end, facing the sea;
+  `teleport bridge-<id>` — a Narrows bridgehead facing the crossing (ids from `roads` / `places`).
+- `roads` gains a line `🌉 sky-high: Halcyon Bridge · 15.9 km … · nearest end … away · <Name> Narrows Bridge · … m
+  strait, cable-stayed … m main span · … away`.
+- Map pins: 🌉 "Halcyon Bridge" (midpoint) and "<Name> Narrows Bridge" (main span) once streamed.
+
+Recipes:
+- Sea run: `drive road halcyon speed 45; wait 1; turbo on; wait 25` — 55 m over open water; the kickers on the deck
+  throw you over the parapet into the sea if you hit them off-line.
+- Pylon fly-by: `drive road bridge speed 30; wait 3; director shot flyby for 8; turbo on` — through the main span
+  between the A-frames, the stays sweeping past.
 
 **Country roads:** between the highways a mesh of two-lane country roads (one 3.4 m lane each way, a dashed butter
 centre line, white edge lines, white guard posts with reflectors, yellow chevron boards on tight curves) winds through
@@ -2108,6 +2144,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v135 · 2026-12-16:** A 16 km six-lane bridge now crosses the Halcyon Sea 55 m above the water, and every narrow strait has a cable-stayed sky-high crossing with A-frame pylons. Try Tab → World → Roads → 'Drive onto the Halcyon Bridge' (or drive road halcyon / drive road bridge); site spurs now get guardrail gaps at highway junctions.
 
 - **v134 · 2026-12-16:** Megastructures (S01) complete: a space-elevator tether rises 30 km from 14–20 km out (ram it: the top whips into space, the rest falls in coils across 10 km), 600 m ring walls around 12 km of land (breaches spread arc by arc), and Sentinel awakening: hit a statue's hood, its eyes flare, it turns to you, and its head rolls downhill flattening the forest. Try: wonders hit tether · wonders hit sentinel · God → Teleport → Wonders.
 

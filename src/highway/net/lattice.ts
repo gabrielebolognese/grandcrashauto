@@ -61,6 +61,11 @@ export interface EdgeRef {
   h: number;
   /** R01: metres of sea / lake water along the straight node-to-node chord (0 = dry; > 0 → a bridge crossing) */
   water: number;
+  /** R01-b · S08 hook: the mega-bridge across sea `mega` ('halcyon'): an exception to the lattice + water rules */
+  mega?: string;
+  /** R01-b · Narrows: a sky-high crossing (deck skyDeck over the channel centre (x, z) ± half, ramps on viaducts,
+   * straight plan, a cable-stayed main span) */
+  sky?: { x: number; z: number; half: number; main: number; name: string; id: string };
 }
 
 /** How an edge leaves a node. */
@@ -138,6 +143,7 @@ const yCache = new Map<string, number>();
 const frameCache = new Map<string, Map<string, EdgeEnd>>();
 const descCache = new Map<string, EdgeDesc>();
 const waterCache = new Map<string, number>();
+const megaCache = new Map<string, MegaBridge | null>();
 onSeedChange(() => {
   nodeCache.clear();
   incidentCache.clear();
@@ -147,6 +153,7 @@ onSeedChange(() => {
   frameCache.clear();
   descCache.clear();
   waterCache.clear();
+  megaCache.clear();
 });
 function trimCaches(): void {
   // bounded memory for endless travel (workers keep these forever otherwise)
@@ -262,6 +269,102 @@ export function chordWater(key: string, A: { x: number; z: number }, B: { x: num
   return w;
 }
 
+// ───────────────────────────── S08 hook: mega-bridges (R01-b) ─────────────────────────────
+export interface MegaBridge {
+  /** sea id ('halcyon') */
+  sea: string;
+  name: string;
+  /** edge key "a>b" (a < b) and its two lattice junctions */
+  key: string;
+  a: string;
+  b: string;
+  /** chord length and metres of water along it */
+  len: number;
+  water: number;
+}
+
+type Lobe = { x: number; z: number; rx: number; rz: number };
+
+/**
+ * S08 hook · the ONE mega-bridge across a big sea (R01 adds it as an exception to the lattice + water rules): the
+ * narrowest crossing ≤ `megaMaxLen` between two valid lattice junctions whose straight chord runs through the sea's
+ * MIDDLE (lattice columns / rows over the central half of each basin lobe, so never a short hop across a tip), never
+ * through the city or the home airport. PURE, deterministic per seed, memoized (~40 junction builds once).
+ * Only the Halcyon Sea for now (noise seas far away: S08 follow-up, it would need a local search per sea).
+ */
+export function megaBridgeFor(seaId: string): MegaBridge | null {
+  checkSeed();
+  const c = megaCache.get(seaId);
+  if (c !== undefined) return c;
+  megaCache.set(seaId, null); // re-entrancy guard
+  let res: MegaBridge | null = null;
+  try {
+    if (seaId === 'halcyon') res = searchHalcyon();
+  } catch {
+    res = null;
+  }
+  megaCache.set(seaId, res);
+  return res;
+}
+
+/** Every mega-bridge (the list is tiny: one per big sea). */
+export function megaBridges(): MegaBridge[] {
+  const m = megaBridgeFor('halcyon');
+  return m ? [m] : [];
+}
+
+/** From lattice cell (i, j) step (di, dj) over the sea: the first junction that exists (null when the walk hits land
+ * without a junction — the city, the airport, a lake — or the lobe centre itself is land). */
+function seaWalk(i: number, j: number, di: number, dj: number): string | null {
+  const C = cfg();
+  for (let k = 0; k <= 7; k++) {
+    const ii = i + di * k, jj = j + dj * k;
+    const key = ij(ii, jj);
+    if (getNode(key)) return k === 0 ? null : key;
+    if (k > 0 && seaDist(ii * C.cell, C.rowZ0 - jj * C.cell) > 0) return null;
+  }
+  return null;
+}
+
+function searchHalcyon(): MegaBridge | null {
+  const geo = (CONFIG as unknown as { terrain?: { geo?: { homeSouth?: Lobe; homeWest?: Lobe } } }).terrain?.geo;
+  const C = cfg();
+  const maxLen = C.megaMaxLen ?? 20000, minWater = C.megaMinWater ?? 5000;
+  const cell = C.cell;
+  let best: MegaBridge | null = null;
+  const consider = (ka: string | null, kb: string | null) => {
+    if (!ka || !kb || ka === kb) return;
+    const A = getNode(ka), B = getNode(kb);
+    if (!A || !B) return;
+    const len = Math.hypot(B.x - A.x, B.z - A.z);
+    if (len > maxLen) return;
+    for (let k = 1; k < 100; k++) {
+      const t = k / 100;
+      if (nearHome(A.x + (B.x - A.x) * t, A.z + (B.z - A.z) * t, 250)) return;
+    }
+    const a = ka < kb ? ka : kb, b = ka < kb ? kb : ka;
+    const key = `${a}>${b}`;
+    const water = chordWater(key, A, B);
+    if (water < minWater || water < 0.6 * len) return;
+    if (!best || water < best.water || (water === best.water && key < best.key)) best = { sea: 'halcyon', name: 'Halcyon Bridge', key, a, b, len, water };
+  };
+  for (const L of [geo?.homeSouth, geo?.homeWest]) {
+    if (!L) continue;
+    const ic = Math.round(L.x / cell), jc = Math.round((C.rowZ0 - L.z) / cell);
+    // north–south crossings: lattice columns over the lobe's middle half
+    for (let i = Math.ceil((L.x - 0.5 * L.rx) / cell); i <= Math.floor((L.x + 0.5 * L.rx) / cell); i++) consider(seaWalk(i, jc, 0, 1), seaWalk(i, jc, 0, -1));
+    // east–west crossings: lattice rows over the lobe's middle half
+    for (let j = Math.ceil((C.rowZ0 - L.z - 0.5 * L.rz) / cell); j <= Math.floor((C.rowZ0 - L.z + 0.5 * L.rz) / cell); j++) consider(seaWalk(ic, j, 1, 0), seaWalk(ic, j, -1, 0));
+  }
+  return best;
+}
+
+function megaEdge(m: MegaBridge): EdgeRef {
+  const e = mkEdge(m.a, m.b, 'trunk', true, null, false, 0, m.water);
+  e.mega = m.sea;
+  return e;
+}
+
 function latticeEdge(i0: number, j0: number, i1: number, j1: number, seed: number): EdgeRef | null {
   const a = ij(i0, j0), b = ij(i1, j1);
   const A = getNode(a), B = getNode(b);
@@ -338,6 +441,8 @@ export function incident(key: string): EdgeRef[] {
         const e = latticeEdge(i, j - 1, i, j, seed);
         if (e) out.push(e);
       }
+      // R01-b · S08 hook: the mega-bridge across the Halcyon Sea (an exception edge between two far junctions)
+      for (const m of megaBridges()) if (m.a === key || m.b === key) out.push(megaEdge(m));
     }
   }
   incidentCache.set(key, out);
@@ -544,6 +649,14 @@ export function edgesNearRect(minX: number, minZ: number, maxX: number, maxZ: nu
   // specials near the city / south coast
   if (minX - reach < 9000 && maxX + reach > -1500 && minZ - reach < 1500 && maxZ + reach > -3500) {
     for (const k of ['xN', 'xE', 'xCE', 'xW', 'xA', 'jCE', 'bCB']) consider(k);
+  }
+  // R01-b: a mega-bridge whose junctions lie far outside the rectangle still crosses it (the pad filter below decides)
+  for (const m of megaBridges()) {
+    const A = getNode(m.a), B = getNode(m.b);
+    if (!A || !B || seen.has(m.key)) continue;
+    const p = reach + 1500;
+    if (Math.max(A.x, B.x) + p < minX || Math.min(A.x, B.x) - p > maxX || Math.max(A.z, B.z) + p < minZ || Math.min(A.z, B.z) - p > maxZ) continue;
+    consider(m.a);
   }
   const out: EdgeRef[] = [];
   for (const e of seen.values()) {

@@ -94,10 +94,44 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `roads`, `drive road …` (override of the built-in `drive`, plain `drive` = back in the car), `route`;
     god items World → Roads; Codex R01; junction cards on highways; endpoint `public/endpoint/features/R01.md`.
 
+- **R01-b Sky-high bridges, spur rail gaps, country chunk groups** (pure net + Highways + feature `roads`):
+  - S08 hook `megaBridgeFor(seaId)` in `lattice.ts` (PURE, memoized, ~40 junction builds once): the ONE mega-bridge
+    per big sea = narrowest crossing ≤ `megaMaxLen` 20 km through the lobe's MIDDLE half (lattice columns / rows
+    walked from each `CONFIG.terrain.geo` lobe centre over the sea, `seaWalk`), never through home, water ≥ 5 km and
+    ≥ 60 % of the chord. Halcyon only. Seed default: `-1,2>-5,2` (15.9 km chord, 16.3 km route, deck 55 m, 93 %
+    bridge, 8 kickers on it). `incident()` appends it for both junctions (trunk, forced, `EdgeRef.mega`),
+    `edgesNearRect` adds it when its bbox meets the rect. Highways init skips it in the synchronous pre-route.
+  - `narrows.ts` (PURE): every W01 STRAIT (`straitsInRect`, isthmuses skipped) → `NarrowsCrossing` = two bridgeheads on
+    dry land along the axis at D0 = half + 61/(0.85·G) + 170 (+150 m steps), id `nw_i_j_k`, names "The <Bird>
+    Narrows". Bridge edge `g:nw.<id>.a>g:nw.<id>.b` (class country, forced, `EdgeRef.sky` {x, z, half, main}); the
+    bridgeheads are SPUR GATES (`registerSpurSource`, `SpurGate.cls = 'country'` → through road, traffic) so spurs.ts
+    joins each to the nearest junction in front. `net.ts` dispatches `isNarrowsBridgeKey` first; `nodeAnyNet` falls
+    back to `narrowsNode`. Cells (4096 m, W01's) are memoized per thread; main thread = `known` only.
+  - W01's narrows search costs up to ~40 ms per shore cell (1.7 ms avg) → `src/highway/netWorker.ts` +
+    `NetClient.ts` (≤ 2 cells in flight, primes `primeNarrowsCell`, main-thread fallback 1 cell / 0.6 s without
+    workers, idle-closes after 45 s). Highways.refresh asks for cells within `narrows.radius` 7 km, routes the known
+    bridges within CR. TODO(W05): a 'sites' message in the same worker for `sitesInRect` gates.
+  - route.ts: `sky` tent (flat skyDeck over the channel ± half, 0.9·G ramps → viaducts), `EdgeRoute.pylons` (main
+    span = sMid ± main, `noPier` there), plan.ts skips the lateral DP (dead straight). chunkBuild `skyPylons()`:
+    A-frame pylons (lower legs + cuboid colliders, leaning upper legs via `prism()`), fans of stays, cross/mid beams,
+    crown + coral cap + a blinking beacon (`out.flash`). Height `pylonHeightOf` (route.ts) = max(48, 0.22 × span).
+    Far ribbon: sky routes use the highway far radius + slim pylon silhouettes.
+  - Rail gaps: spurs.ts records highway-junction spurs (`hwJoins`, filled in `spurOf`) → `spurDirsAt(hKey)`;
+    chunkBuild `teeSides` ORs them with `teeDirsAt`. Highways.register of a `g:` route ending at a highway junction
+    → `reopenJunction` unloads that junction's built end chunks without a body (they rebuild with the gap).
+  - Country chunk groups: minor chunks keep `geo` arrays (main GeoBuf only; lamp/flash stay per chunk) and draw
+    through `GroupRec` merged meshes per 1024 m cell (anchor = cell centre, y 0). `groupDirty` SPLICES its job at
+    index 1 (never sort `jobs` inside a job: runJobs shifts jobs[0]). Shadows per group (any member < 320 m).
+  - Feature `roads`: `drive road bridge|narrows|halcyon` (`driveSky`/`placeOn`: route computed behind the fade),
+    `roads` 🌉 line, Teleport places `bridge-halcyon` (city-side junction, facing the sea) + `bridge-<id>` (4 nearest
+    known Narrows bridgeheads), god items World → Roads (Halcyon / nearest sky-high), Codex `R01b`, POIs
+    `hw-mega-halcyon` / `hw-narrows-<id>`. Endpoint: R01.md "Halcyon Bridge" / "Narrows" sections.
+
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,
-  entry path must start with `./`). The machine is often heavily loaded: calibrate before trusting ms numbers.
+  entry path must start with `./`). The biome registry now uses `import.meta.glob`: use `.smoke/r01b/build.mjs`
+  (same, plus a glob shim plugin); `.smoke/r01b/mega.ts` probes the mega-bridge + a Narrows route. The machine is often heavily loaded: calibrate before trusting ms numbers.
   S02 probes: `.smoke/s02h/` (`probe.ts` airportsNear + all kinds, `probe2.ts` altiports, `alti.ts`, `prof.ts`).
 - BatchedMesh needs identical attribute sets (position/normal/color/paintMask, Float32, non-indexed): `sanitize()`.
 - RoadEdge got optional `laneOffset` / `laneW` (filled in CityGen.addEdge / makeSegs).
@@ -125,10 +159,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - R04: switch to V01 fleet batches/spawn, D01 registration, F11 honk audio (listen to `traffic.honk`), C08 drivers
   bailing out, V03 semis for "drive against the flow"; country roads use MIX_HIGHWAY (semis on lanes 3.4 m wide).
-- R01-b: W01 Narrows get a guaranteed bridge edge (today only edges whose chord crosses them get the sky hump);
-  S08 `megaBridgeFor(seaId)` across the Halcyon (10 km S / W of the city is open sea: roads ring it); W05 calls
-  `registerSpurSource` with `sitesInRect` gates; spurs joining a HIGHWAY junction need rail gaps (teeDirsAt only
-  knows T-links); merge country chunks into chunk groups (1 draw per group); R02 renders `EdgeRoute.style`.
+- R01-c: W05 (not landed on 2026-12-16) → register `sitesInRect` gates with `registerSpurSource` (pure, in its gen
+  module) and add a 'sites' message to netWorker.ts for the main thread's `known` mode; R02 renders
+  `EdgeRoute.style`. S08: suspension dressing of the Halcyon Bridge (`ref.mega`) and of `ref.sky` crossings,
+  mega-bridges for big noise seas (needs a local search per sea), O01 shipping lanes under the sky decks.
 - S02: O02/B16 call `registerAirportSource`; S09 builds on kind `military`; P05
   parks a heli on `heli` stands / `helipads`; W05 airport tier + `padsInRect` replace the lattice and the height
   hook; U02's `registerMapAction` (slice B) replaces the MapScreen "Take off here" hook; G12 wonder cards can reuse

@@ -1,11 +1,13 @@
 import { edgeDesc, edgesNearRect, type EdgeDesc, type EdgeRef, type MNode } from './lattice';
 import { countryEdgeDesc, countryEdgesNearRect, nodeAny } from './country';
 import { gateNode, spurEdgeDesc, spursNearRect } from './spurs';
+import { isNarrowsBridgeKey, narrowsEdgeDesc, narrowsEdgesNearRect, narrowsNode } from './narrows';
 
 /**
- * R01 · one entry point for every road class (PURE, worker-safe): highway lattice edges, country roads (+ their
- * T-links into highway junctions) and site spurs. Keys: highway "i,j>i,j+1" / "xN>0,1", country "c3,4>c4,4" /
- * "2,1>c5,3" (a T-link from highway junction 2,1), spurs "g:apt.3_-2>c5,3" (gate → junction).
+ * R01 · one entry point for every road class (PURE, worker-safe): highway lattice edges (+ the R01-b mega-bridge),
+ * country roads (+ their T-links into highway junctions), site spurs and (R01-b) the Narrows crossings. Keys: highway
+ * "i,j>i,j+1" / "xN>0,1", country "c3,4>c4,4" / "2,1>c5,3" (a T-link from highway junction 2,1), spurs
+ * "g:apt.3_-2>c5,3" (gate → junction), Narrows bridges "g:nw.<id>.a>g:nw.<id>.b" (their bridgeheads are spur gates).
  */
 
 /** True for country / spur edge keys (they contain a country junction "c…" or start with "g:"). */
@@ -15,20 +17,21 @@ export function isMinorKey(key: string): boolean {
 
 /** Descriptor of any edge key (null when the edge does not exist). */
 export function edgeDescAny(key: string): EdgeDesc | null {
+  if (isNarrowsBridgeKey(key)) return narrowsEdgeDesc(key);
   if (key.startsWith('g:')) return spurEdgeDesc(key);
   if (isMinorKey(key)) return countryEdgeDesc(key);
   return edgeDesc(key);
 }
 
-/** Any network node: highway, country junction or site gate. */
+/** Any network node: highway, country junction, site gate or Narrows bridgehead. */
 export function nodeAnyNet(key: string): MNode | null {
-  return key.startsWith('g:') ? gateNode(key) : nodeAny(key);
+  return key.startsWith('g:') ? gateNode(key) ?? narrowsNode(key) : nodeAny(key);
 }
 
 export interface NetQuery {
   /** include country roads (default true) */
   country?: boolean;
-  /** include site spurs (default true) */
+  /** include site spurs and the Narrows crossings (default true) */
   spurs?: boolean;
   /** spurs: only sites that are already known (main thread: never run a site placement) */
   known?: boolean;
@@ -39,7 +42,10 @@ export function allEdgesNearRect(minX: number, minZ: number, maxX: number, maxZ:
   const out = edgesNearRect(minX, minZ, maxX, maxZ, reach);
   if (q?.country !== false) {
     for (const e of countryEdgesNearRect(minX, minZ, maxX, maxZ, reach)) out.push(e);
-    if (q?.spurs !== false) for (const e of spursNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known)) out.push(e);
+    if (q?.spurs !== false) {
+      for (const e of spursNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known)) out.push(e);
+      for (const e of narrowsEdgesNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known)) out.push(e);
+    }
   }
   return out;
 }

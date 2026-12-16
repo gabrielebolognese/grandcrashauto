@@ -1,16 +1,20 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
 import { blankHandoff } from '../../game/control/carPlayable';
 import { playerPose } from '../../game/coreCommands';
 import type { Highways } from '../../highway/Highways';
-import { laneStart, laneWOf, lanesAt, K_BRIDGE, K_TUNNEL, type EdgeRoute } from '../../highway/net/route';
+import { getNode, megaBridgeFor } from '../../highway/net/lattice';
+import { narrowsKnownNear } from '../../highway/net/narrows';
+import { getRoute, laneStart, laneWOf, lanesAt, K_BRIDGE, K_TUNNEL, type EdgeRoute } from '../../highway/net/route';
 
 /**
  * R01 · Endless road network — the player-facing side: video-maker commands (`roads`, `drive road …`, `route …`),
  * the Codex entry, god-menu shortcuts and the junction cards ("🛣️ Pinecrest junction") while you drive.
  * The network itself is src/highway (pure generation in src/highway/net: lattice.ts highways, country.ts country
- * roads + T-links, spurs.ts site access roads, net.ts the dispatcher).
+ * roads + T-links, spurs.ts site access roads, narrows.ts the sky-high Narrows crossings, net.ts the dispatcher).
+ * R01-b: the Halcyon Bridge (lattice.ts `megaBridgeFor`, the S08 hook) and the Narrows crossings are Teleport places,
+ * `drive road bridge|halcyon` puts the car on one, `roads` lists them.
  */
 
 const NAME = 'roads';
@@ -64,7 +68,23 @@ function cmdRoads(args: string[], _raw: string, ctx: GameContext): string {
       `${NET_ICON[net]} ${net} · ${roadName(r)} · ${km(h.d)} away · ${structAt(r, h.s)} · ${r.lanes} lane${r.lanes > 1 ? 's' : ''} each way · heading ${head}° your way · next: ${next.name || next.key} in ${km(toNext)}${r.style ? ` · style ${r.style}` : ''} · edge ${r.key}`,
     );
   }
+  lines.push(skyLine(ax, az));
   return lines.join('\n');
+}
+
+/** R01-b: the sky-high crossings: the Halcyon Bridge + the Narrows known around you. */
+function skyLine(ax: number, az: number): string {
+  const parts: string[] = [];
+  const m = megaBridgeFor('halcyon');
+  const A = m ? getNode(m.a) : null, B = m ? getNode(m.b) : null;
+  if (m && A && B) {
+    const d = Math.min(Math.hypot(A.x - ax, A.z - az), Math.hypot(B.x - ax, B.z - az));
+    parts.push(`${m.name} · ${km(m.len)} over the Halcyon Sea, deck 55 m · nearest end ${km(d)} away (drive road halcyon · teleport bridge-halcyon)`);
+  }
+  for (const c of narrowsKnownNear(ax, az, 30000).slice(0, 3)) {
+    parts.push(`${c.name} Bridge · ${Math.round(c.width)} m strait, cable-stayed ${Math.round(2 * c.mainHalf)} m main span · ${km(Math.hypot(c.cx - ax, c.cz - az))} away (teleport bridge-${c.id})`);
+  }
+  return `🌉 sky-high: ${parts.length ? parts.join(' · ') : 'none known yet'}`;
 }
 
 function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
@@ -86,6 +106,7 @@ function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
     if (Number.isFinite(v)) speed = rest[si + 2] === 'kmh' || rest[si + 2] === 'km/h' ? v / 3.6 : v;
   }
   speed = Math.max(0, Math.min(140, speed));
+  if (rest.includes('bridge') || rest.includes('halcyon') || rest.includes('narrows')) return driveSky(ctx, hw, rest, speed);
   const pose = me(ctx);
   const compass: Record<string, number> = { north: 0, east: 90, south: 180, west: 270 };
   const cw = rest.find((a) => a in compass);
@@ -131,6 +152,81 @@ function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
   window.setTimeout(go, 1500);
   const next = side > 0 ? r.desc.b : r.desc.a;
   return `driving the ${net} ${roadName(r)} · heading ${deg(yaw)}° · ${Math.round(speed)} m/s (${Math.round(speed * 3.6)} km/h) · next: ${next.name || next.key} in ${km(side > 0 ? r.L - s : s)}`;
+}
+
+/** Fade, then the car on route r at station s, lane side (+1 along +s), at speed (the deck streamed behind the fade). */
+function placeOn(ctx: GameContext, hw: Highways, r: EdgeRoute, s: number, side: 1 | -1, speed: number): void {
+  const lanes = lanesAt(r, s);
+  const laneIdx = Math.max(0.5, Math.min(lanes - 0.5, Math.round(lanes / 2) - 0.5));
+  const l = side * (laneStart(r.cls) + laneIdx * laneWOf(r.cls));
+  const i = Math.max(0, Math.min(r.n, Math.round(s / r.ds)));
+  const o = ctx.origin.offset;
+  const x = r.x[i] - r.tz[i] * l - o.x, z = r.z[i] + r.tx[i] * l - o.z;
+  const y = hw.roadY(r, s, l) + 0.7;
+  const yaw = Math.atan2(r.tx[i] * side, r.tz[i] * side);
+  hw.debugFlush(1500, x, z); // the deck + its colliders there, behind the fade
+  const hd = blankHandoff();
+  hd.position.set(x, y, z);
+  hd.yaw = yaw;
+  hd.grounded = true;
+  hd.agl = 0;
+  hd.velocity.set(Math.sin(yaw) * speed, 0, Math.cos(yaw) * speed);
+  ctx.control.place(hd);
+  ctx.fx.clearAll();
+}
+
+/**
+ * R01-b · `drive road bridge` (nearest sky-high crossing routed within 12 km, else the Halcyon Bridge), `drive road
+ * narrows` (Narrows only), `drive road halcyon`: the car on the ramp ~600 m before the main span / 1.2 km onto the
+ * mega-bridge, facing across. The route is computed behind the fade when it is not streamed yet.
+ */
+function driveSky(ctx: GameContext, hw: Highways, rest: string[], speed: number): string {
+  const { ax, az } = me(ctx);
+  let pick: EdgeRoute | null = null;
+  if (!rest.includes('halcyon')) {
+    let bd = 12000;
+    for (const r of hw.trafficRoutes()) {
+      if (!r.desc.ref.sky) continue;
+      const sk = r.desc.ref.sky;
+      const d = Math.hypot(sk.x - ax, sk.z - az);
+      if (d < bd) {
+        bd = d;
+        pick = r;
+      }
+    }
+    if (!pick && rest.includes('narrows')) return 'error: no Narrows crossing streamed within 12 km (they sit on W01 straits: "sea straits" lists the narrows near you; "teleport bridge-<id>" from "roads")';
+  }
+  const m = pick ? null : megaBridgeFor('halcyon');
+  if (!pick && !m) return 'error: no sky-high bridge in this world';
+  if (ctx.game.state !== 'driving') ctx.game.play();
+  if (ctx.game.mode === 'plane') ctx.planes.backToCar();
+  else if (ctx.game.mode !== 'car') void ctx.control.become('car');
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    try {
+      if (pick) {
+        const r = pick;
+        const s = r.pylons.length ? Math.max(r.trimA + 60, r.pylons[0] - 600) : r.L * 0.3;
+        placeOn(ctx, hw, r, s, 1, speed);
+        return;
+      }
+      const r = getRoute(m!.key);
+      if (!r) return;
+      // start from the end nearer the city, 1.2 km onto the deck, facing the far shore
+      const A = r.desc.a, B = r.desc.b;
+      const fromA = Math.hypot(A.x, A.z) <= Math.hypot(B.x, B.z);
+      const s = fromA ? Math.min(r.L / 2, 1200) : Math.max(r.L / 2, r.L - 1200);
+      placeOn(ctx, hw, r, s, fromA ? 1 : -1, speed);
+    } catch (err) {
+      console.error('[roads] drive road bridge failed', err);
+    }
+  };
+  ctx.ui.fade(go);
+  window.setTimeout(go, 1500);
+  const name = pick ? `${pick.desc.ref.sky!.name} Bridge` : m!.name;
+  return `driving onto ${name} · ${Math.round(speed)} m/s (${Math.round(speed * 3.6)} km/h) · deck 55 m over the water${pick ? ' · cable-stayed main span ahead' : ` · ${km(m!.len)} of bridge ahead`}`;
 }
 
 function cmdRoute(args: string[], _raw: string, ctx: GameContext): string {
@@ -179,7 +275,7 @@ function routeLen(ctx: GameContext): number {
 }
 
 registerAgentCommand('roads', cmdRoads, 'roads [km] · the nearest highway, country road and site spur: name, distance, bridge/tunnel, heading your way, next junction · how many edges are routed around you', { feature: NAME });
-registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25) · plain "drive" = back in the car', { feature: NAME, override: true });
+registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge · plain "drive" = back in the car', { feature: NAME, override: true });
 registerAgentCommand('route', cmdRoute, 'route <place | id | at X Z> · set map directions (ribbon + turn card) to any place: airports, towns, wonders, biomes, coordinates · route off', { feature: NAME });
 
 // ───────────────────────────── junction cards + state ─────────────────────────────
@@ -259,6 +355,58 @@ registerGodItem({
   id: 'roads.country', tab: 'world', section: 'Roads', label: 'Drive the nearest country road', icon: '🌾', feature: NAME, kind: 'button',
   onPress: () => run('drive road country speed 22'),
   command: 'drive road country speed 22',
+});
+
+registerGodItem({
+  id: 'roads.halcyon', tab: 'world', section: 'Roads', label: 'Drive onto the Halcyon Bridge (16 km over the sea)', icon: '🌉', feature: NAME, kind: 'button',
+  onPress: () => run('drive road halcyon speed 35'),
+  command: 'drive road halcyon speed 35',
+});
+registerGodItem({
+  id: 'roads.bridge', tab: 'world', section: 'Roads', label: 'Drive the nearest sky-high bridge', icon: '🌉', feature: NAME, kind: 'button',
+  onPress: () => run('drive road bridge speed 30'),
+  command: 'drive road bridge speed 30',
+});
+
+// R01-b · Teleport: the Halcyon Bridge (its city-side junction, facing the sea) + the Narrows crossings known nearby
+registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
+  const out: PlaceDef[] = [];
+  try {
+    const m = megaBridgeFor('halcyon');
+    const A = m ? getNode(m.a) : null, B = m ? getNode(m.b) : null;
+    if (m && A && B) {
+      const near = Math.hypot(A.x, A.z) <= Math.hypot(B.x, B.z) ? A : B, far = near === A ? B : A;
+      out.push({
+        id: 'bridge-halcyon', name: `${m.name} (${near.name} end)`, icon: '🌉', category: 'road', feature: NAME, ax: near.x, az: near.z,
+        yaw: Math.atan2(far.x - near.x, far.z - near.z), blurb: `${km(m.len)} of six-lane highway 55 m over the Halcyon Sea to ${far.name}`,
+      });
+    }
+    const o = ctx.origin.offset;
+    const p = playerPose(ctx);
+    for (const c of narrowsKnownNear(p.position.x + o.x, p.position.z + o.z, 40000).slice(0, 4)) {
+      out.push({
+        id: `bridge-${c.id}`, name: `${c.name} Bridge`, icon: '🌉', category: 'road', feature: NAME, ax: c.ax, az: c.az, yaw: Math.atan2(c.dx, c.dz),
+        blurb: `sky-high crossing of a ${Math.round(c.width)} m strait: deck 55 m up, cable-stayed ${Math.round(2 * c.mainHalf)} m main span`,
+      });
+    }
+  } catch {
+    /* network not ready */
+  }
+  return out;
+}, { feature: NAME }));
+
+registerCodex({
+  id: 'R01b',
+  title: 'Sky-high bridges',
+  pitch: 'Two kinds of bridge carry you 55 m over the sea. The Halcyon Bridge runs 16 km of six-lane highway straight across the home sea. Every Narrows strait has a cable-stayed crossing with A-frame pylons and a blinking beacon on each crown. The tall ramps make perfect launch humps, and the drop into the water is long.',
+  category: 'World',
+  feature: NAME,
+  controls: {
+    pc: 'Drive as usual · Tab → World → Roads → "Drive onto the Halcyon Bridge" / "Drive the nearest sky-high bridge" · Teleport → bridge-halcyon',
+    pad: 'Drive as usual · GOD → World → Roads → Halcyon Bridge / nearest sky-high bridge',
+    phone: 'Drive as usual · ☰ GOD → World → Roads → Halcyon Bridge / nearest sky-high bridge',
+  },
+  tryIt: 'drive road halcyon speed 40; wait 1; turbo on',
 });
 
 registerCodex({

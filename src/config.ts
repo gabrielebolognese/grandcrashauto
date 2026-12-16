@@ -1758,6 +1758,16 @@ export const CONFIG = {
     riverDeck: 7, // m deck over rivers
     skyDeck: 55, // m: "sky-high crossing" deck over the middle of a wide strait / sea channel
     skyDeckMinSpan: 320, // m of open water under one bridge before it climbs to skyDeck
+    // R01-b · S08 hook: one mega-bridge per big sea (the Halcyon): narrowest crossing through the sea's middle
+    megaMaxLen: 20000, // m chord between its two lattice junctions
+    megaMinWater: 5000, // m of open water along the chord (a short hop is not a mega-bridge)
+    // R01-b · Narrows (W01 straits): a guaranteed sky-high crossing on a straight cable-stayed bridge
+    narrows: {
+      on: true,
+      radius: 7000, // m around the focus the main thread asks its worker for Narrows cells
+      pylonAboveDeck: 0.22, // pylon height above the deck as a fraction of the main span
+      minPylon: 48, // m
+    },
     country: {
       cell: 1600, // m offset lattice (centres at (i + ½)·cell)
       jitter: 0.2,

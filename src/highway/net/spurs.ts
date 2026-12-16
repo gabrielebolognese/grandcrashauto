@@ -1,7 +1,7 @@
 import { CONFIG } from '../../config';
 import { airportGate, airportSitesInRect, knownAirportSitesInRect, type AirportSite } from '../../features/airports/gen';
 import { checkSeed, onSeedChange } from './terrainSample';
-import { chordWater, getNode, latticeRange, type EdgeDesc, type EdgeEnd, type EdgeRef, type MNode } from './lattice';
+import { chordWater, getNode, latticeRange, type EdgeClass, type EdgeDesc, type EdgeEnd, type EdgeRef, type MNode } from './lattice';
 import { cNodeFrame, cNodeY, ccfg, countryCellKeys, countryHalf, getCNode, hwJunctionTangent, isCountryNode } from './country';
 
 /**
@@ -25,6 +25,8 @@ export interface SpurGate {
   dirX: number;
   dirZ: number;
   name: string;
+  /** road class of its access road (default 'spur', a dead end; R01-b Narrows bridgeheads: 'country', a through road) */
+  cls?: EdgeClass;
 }
 
 /** A PURE gate source: push the gates of every site whose gate lies in the ABSOLUTE rectangle. `known` = the main
@@ -55,10 +57,13 @@ sources.push(AIRPORTS);
 const gates = new Map<string, SpurGate>();
 const targets = new Map<string, EdgeRef | null>();
 const descs = new Map<string, EdgeDesc>();
+/** R01-b: highway junction → gate keys of the spurs that join it (their guardrail / median gaps; main thread) */
+const hwJoins = new Map<string, Set<string>>();
 onSeedChange(() => {
   gates.clear();
   targets.clear();
   descs.clear();
+  hwJoins.clear();
 });
 function bound(m: Map<string, unknown>, lim: number): void {
   if (m.size <= lim) return;
@@ -123,12 +128,38 @@ export function spurOf(g: SpurGate): EdgeRef | null {
     const key = `${g.key}>${c2.key}`;
     const water = chordWater(key, g, c2.n);
     if (water > 260) continue;
-    res = { key, a: g.key, b: c2.key, cls: 'spur', forced: true, coastal: null, sea: false, h: 0, water };
+    res = { key, a: g.key, b: c2.key, cls: g.cls ?? 'spur', forced: true, coastal: null, sea: false, h: 0, water };
     break;
   }
   targets.set(g.key, res);
   bound(targets, 4000);
+  if (res && !isCountryNode(res.b)) {
+    let s = hwJoins.get(res.b);
+    if (!s) hwJoins.set(res.b, (s = new Set()));
+    s.add(g.key);
+    bound(hwJoins, 2000);
+  }
   return res;
+}
+
+/**
+ * R01-b · directions (unit, away from the junction) of the spurs known to join HIGHWAY junction hKey: the highway
+ * chunks there open their guardrail / median for them (like the country T-links). Only spurs already resolved here
+ * (main thread: Highways rebuilds the junction's end chunks when a new one registers).
+ */
+export function spurDirsAt(hKey: string): { x: number; z: number }[] {
+  const s = hwJoins.get(hKey);
+  if (!s || !s.size) return [];
+  const n = getNode(hKey);
+  if (!n) return [];
+  const out: { x: number; z: number }[] = [];
+  for (const gk of s) {
+    const g = gates.get(gk);
+    const e = g ? targets.get(gk) : null;
+    if (!g || !e || e.b !== hKey) continue;
+    out.push(joinEnd(n, g).dir);
+  }
+  return out;
 }
 
 /** Spur edges whose gate lies within maxLen of the rectangle (`known`: main thread, never place sites). */

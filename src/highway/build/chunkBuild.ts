@@ -1,10 +1,11 @@
 import type { ColliderKind, SurfaceMaterial } from '../../core/Physics';
 import { hash32 } from '../../core/rng';
 import { CONFIG } from '../../config';
-import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, laneStart, laneWOf, lanesAt, outerOf, type EdgeRoute } from '../net/route';
+import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, laneStart, laneWOf, lanesAt, outerOf, pylonHeightOf, type EdgeRoute } from '../net/route';
 import type { Kicker, Layby, MegaJump, RestStop } from '../net/features';
 import { isMinor } from '../net/lattice';
 import { teeDirsAt } from '../net/country';
+import { spurDirsAt } from '../net/spurs';
 import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
 
@@ -89,6 +90,9 @@ const C_CORAL = rgb(0xff7a6b);
 const C_CREAM = rgb(0xfff4e0);
 const C_GLASS = rgb(0x3d5f7a);
 const C_WOOD = rgb(0xb98a5a);
+const C_PYLON = rgb(0xf1eadc);
+const C_PYLON_SHADE = rgb(0xd9d0bf);
+const C_CABLE = rgb(0xe8edf1);
 const KICK_COL: [number, number, number][] = [rgb(0xcfc8bb), rgb(0x7f8fa6), rgb(0xa07a52), rgb(0xc4935e)];
 const KICK_SIDE: [number, number, number][] = [rgb(0xb4ad9f), rgb(0x5f6d82), rgb(0x86643f), rgb(0x9c7144)];
 const KICK_MAT: SurfaceMaterial[] = ['concrete', 'metal', 'dirt', 'wood'];
@@ -162,10 +166,12 @@ export class ChunkBuilder {
   private teeSides(nodeKey: string, i: number): number {
     const r = this.r;
     let m = 0;
-    for (const u of teeDirsAt(nodeKey)) {
-      const side = u.x * -r.tz[i] + u.z * r.tx[i];
-      m |= side >= 0 ? 1 : 2;
-    }
+    // country T-links + (R01-b) site spurs / Narrows approaches that join this highway junction
+    for (const list of [teeDirsAt(nodeKey), spurDirsAt(nodeKey)])
+      for (const u of list) {
+        const side = u.x * -r.tz[i] + u.z * r.tx[i];
+        m |= side >= 0 ? 1 : 2;
+      }
     return m;
   }
   private teeGap(i: number, side: number, reach: number): boolean {
@@ -268,6 +274,7 @@ export class ChunkBuilder {
       yield;
       this.guardPosts();
       this.bridges();
+      this.skyPylons();
       yield;
       for (const lb of this.r.features.laybys) if (this.ownsStation((lb.s0 + lb.s1) / 2)) this.layby(lb);
       this.trimPads();
@@ -1541,6 +1548,111 @@ export class ChunkBuilder {
         g.quad(Q, C_ASPH_C);
       } else g.quad(P, C_ASPH_C);
     }
+  }
+
+  // ───────────────────────────── R01-b: Narrows cable-stayed main span ─────────────────────────────
+  /**
+   * Two A-frame pylons at the ends of the main span (no piers between them): legs rise from the water outside the
+   * parapets, lean in to a crown hp m over the deck (a blinking beacon on top), a cross beam carries the deck; fans of
+   * stays run from each leg to the parapet line on both sides of the pylon.
+   */
+  private skyPylons(): void {
+    const r = this.r;
+    if (r.pylons.length < 2) return;
+    const g = this.out.main;
+    const hp = pylonHeightOf(r);
+    const main = r.pylons[1] - r.pylons[0];
+    const N = Math.max(4, Math.min(14, Math.round((main / 2 - 24) / 22)));
+    const gap = (main / 2 - 24) / N;
+    const A = [0, 0, 0], B = [0, 0, 0];
+    for (let k = 0; k < 2; k++) {
+      const sP = r.pylons[k];
+      if (!this.ownsStation(sP)) continue;
+      const toMid = k === 0 ? 1 : -1;
+      const [fx, fz] = this.tanS(sP);
+      const i = Math.max(0, Math.min(r.n, Math.round(sP / r.ds)));
+      this.ptS(sP, 0, 0, A, 0);
+      const yD = A[1];
+      const wl = r.wl[i];
+      const foot = Math.min(r.g[i], (wl === wl ? wl : CONFIG.world.waterLevel) - 3) - 2;
+      const yK = yD - 3.4, yT = yD + hp;
+      const lb = this.hw + 2.6, lt = 1.6;
+      const lat = (y: number) => lb + ((lt - lb) * (y - yK)) / (yT - yK);
+      for (const side of [1, -1]) {
+        // lower leg (vertical, out of the water) + its collider
+        this.ptS(sP, side * lb, 0, A, 0);
+        const cx = A[0], cz = A[2];
+        g.box(cx, (foot + yK) / 2, cz, fx, fz, 1.8, (yK - foot) / 2, 2.3, C_PYLON);
+        this.out.cols.push({ type: 'cuboid', c: [cx, (foot + yK) / 2, cz], h: [1.8, (yK - foot) / 2, 2.3], fx, fz, pitch: 0, tag: TAG_CONCRETE });
+        // upper leg, leaning in to the crown
+        this.ptS(sP, side * lt, 0, B, 0);
+        this.prism(cx, yK, cz, B[0], yT, B[2], fx, fz, 2.0, 1.4, side > 0 ? C_PYLON : C_PYLON_SHADE);
+        // stays: a fan on each side of the pylon (the farthest deck anchor to the top of the leg)
+        for (const dir of [toMid, -toMid]) {
+          for (let j = 0; j < N; j++) {
+            const sd = sP + dir * (24 + j * gap);
+            this.ptS(sd, side * (this.hw + 0.4), 1.0, A, 0);
+            const ya = yT - 4 - (N - 1 - j) * ((hp * 0.5) / N);
+            const l = side * lat(ya);
+            this.ptS(sP, l, 0, B, 0);
+            this.prism(A[0], A[1], A[2], B[0], ya, B[2], fx, fz, 0.09, 0.09, C_CABLE);
+          }
+        }
+      }
+      // cross beam under the deck, mid beam, crown (+ the beacon on top: blinking flash material)
+      this.ptS(sP, 0, 0, A, 0);
+      g.box(A[0], yK, A[2], fx, fz, lb + 1.8, 1.5, 2.4, C_PYLON);
+      const ym = yD + hp * 0.42;
+      g.box(A[0], ym, A[2], fx, fz, lat(ym) + 1.2, 1.1, 1.6, C_PYLON_SHADE);
+      g.box(A[0], yT, A[2], fx, fz, lt + 2.2, 2.2, 2.4, C_PYLON);
+      g.box(A[0], yT + 2.6, A[2], fx, fz, 0.9, 0.4, 0.9, C_CORAL);
+      this.out.flash.box(A[0], yT + 3.6, A[2], fx, fz, 0.55, 0.6, 0.55, [1, 0.25, 0.2], 0, false);
+    }
+  }
+
+  /** Prism from A to B (absolute): cross axes p = f made ⟂ to B − A and q = u × p, half sizes hp × hq; sides + end cap. */
+  private prism(ax: number, ay: number, az: number, bx: number, by: number, bz: number, fx: number, fz: number, hp: number, hq: number, c: ArrayLike<number>): void {
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const L = Math.hypot(dx, dy, dz);
+    if (L < 1e-3) return;
+    const ux = dx / L, uy = dy / L, uz = dz / L;
+    const fu = fx * ux + fz * uz;
+    let px = fx - ux * fu, py = -uy * fu, pz = fz - uz * fu;
+    let pl = Math.hypot(px, py, pz);
+    if (pl < 1e-4) {
+      px = -uz;
+      py = 0;
+      pz = ux;
+      pl = Math.hypot(px, pz) || 1;
+    }
+    px /= pl;
+    py /= pl;
+    pz /= pl;
+    const qx = uy * pz - uz * py, qy = uz * px - ux * pz, qz = ux * py - uy * px;
+    const P = this.P;
+    const cs = [hp, hq, -hp, hq, -hp, -hq, hp, -hq];
+    for (let k = 0; k < 4; k++) {
+      const a = cs[2 * k], b = cs[2 * k + 1], a2 = cs[(2 * k + 2) % 8], b2 = cs[(2 * k + 3) % 8];
+      P[0] = ax + px * a + qx * b;
+      P[1] = ay + py * a + qy * b;
+      P[2] = az + pz * a + qz * b;
+      P[3] = ax + px * a2 + qx * b2;
+      P[4] = ay + py * a2 + qy * b2;
+      P[5] = az + pz * a2 + qz * b2;
+      P[6] = bx + px * a2 + qx * b2;
+      P[7] = by + py * a2 + qy * b2;
+      P[8] = bz + pz * a2 + qz * b2;
+      P[9] = bx + px * a + qx * b;
+      P[10] = by + py * a + qy * b;
+      P[11] = bz + pz * a + qz * b;
+      this.out.main.quad(P, c);
+    }
+    for (let k = 0; k < 4; k++) {
+      P[3 * k] = bx + px * cs[2 * k] + qx * cs[2 * k + 1];
+      P[3 * k + 1] = by + py * cs[2 * k] + qy * cs[2 * k + 1];
+      P[3 * k + 2] = bz + pz * cs[2 * k] + qz * cs[2 * k + 1];
+    }
+    this.out.main.quad(P, c);
   }
 
   // ───────────────────────────── road collider ─────────────────────────────

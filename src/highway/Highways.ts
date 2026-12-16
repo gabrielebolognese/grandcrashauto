@@ -5,13 +5,15 @@ import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, IHighways } from '../game/contracts';
 import type { Pose, RoadEdge, RoadGraph, RoadNode, Vec3 } from '../world/types';
 import { EXITS, edgesNearRect, isMinor, parseIJ, type MNode } from './net/lattice';
-import { countryCellKeys, getCNode, presentIncidentC } from './net/country';
+import { countryCellKeys, getCNode, isCountryNode, presentIncidentC } from './net/country';
 import { nodeAnyNet } from './net/net';
 import { spursNearRect } from './net/spurs';
-import { K_GALLERY, K_TUNNEL, halfPavedAt, laneStart, laneWOf, lanesAt, peekRoute, routeGen, storeRoute, type EdgeRoute } from './net/route';
+import { NARROWS_CELL, narrowsCellKnown, narrowsEdgesNearRect } from './net/narrows';
+import { K_GALLERY, K_TUNNEL, halfPavedAt, laneStart, laneWOf, lanesAt, peekRoute, pylonHeightOf, routeGen, storeRoute, type EdgeRoute } from './net/route';
 import { ChunkBuilder, type ChunkOut, type ColliderSpec } from './build/chunkBuild';
 import { createHighwayMaterials, type HighwayMaterials } from './build/materials';
 import { GeoBuf, rgb } from './build/GeoBuf';
+import { NetClient } from './NetClient';
 
 /**
  * Endless highway network (SPEC-PART3 §4, §8). Generation is PURE and ABSOLUTE (src/highway/net — also used by the
@@ -42,6 +44,21 @@ interface ChunkRec {
   ambient: number[];
   ambientSpecs: ChunkOut['ambient'];
   anchor: [number, number, number];
+  /** R01-b: country chunks keep their pavement arrays here and draw through their chunk group's merged mesh */
+  geo: { pos: Float32Array; nor: Float32Array; col: Float32Array } | null;
+  group: GroupRec | null;
+}
+
+/** R01-b · country chunks merged per GROUP m cell: one draw per group (shared road material). */
+interface GroupRec {
+  key: number;
+  ax: number;
+  az: number;
+  members: Set<ChunkRec>;
+  mesh: THREE.Mesh | null;
+  dirty: boolean;
+  queued: boolean;
+  minD: number;
 }
 
 interface RouteRec {
@@ -73,6 +90,8 @@ interface Hit {
 
 const CELL = 64;
 const cellKey = (cx: number, cz: number) => (cx + 50000) * 100000 + (cz + 50000);
+/** R01-b: country chunk group cell (m) */
+const GROUP = 1024;
 
 export class Highways implements IHighways {
   readonly name = 'highways';
@@ -105,6 +124,12 @@ export class Highways implements IHighways {
   /** R01: time-sliced discovery of the country junctions around the focus (one junction per job step) */
   private cScanJob: Job | null = null;
   private cScanAt = new THREE.Vector3(1e9, 0, 1e9);
+  /** R01-b: merged country chunk groups */
+  private groups = new Map<number, GroupRec>();
+  /** R01-b: Narrows cells come from a worker (W01's search is too heavy for the main thread) */
+  private netClient = new NetClient(() => {
+    this.refreshT = Math.min(this.refreshT, 0.05);
+  });
   private stats = { routes: 0, chunks: 0, bodies: 0, jobsMs: 0, routeMs: 0, built: 0, maxJobMs: 0 };
 
   constructor(private ctx: GameContext) {}
@@ -145,8 +170,9 @@ export class Highways implements IHighways {
     this.focusAbs.set(o.x, 0, o.z - 300);
     const near = edgesNearRect(-6500, -9500, 9000, 1500, 0);
     near.sort((a, b) => this.edgeDist(a.a, a.b) - this.edgeDist(b.a, b.b));
-    // fixed set (no time cap) so the Big Jump choice below is deterministic
-    for (const e of near) this.routeNow(e.key);
+    // fixed set (no time cap) so the Big Jump choice below is deterministic (R01-b: the 16 km mega-bridge streams in
+    // as a normal job instead of costing the loading bar)
+    for (const e of near) if (!e.mega) this.routeNow(e.key);
     this.pickBigJump();
     this.stats.routeMs = performance.now() - t0;
     this.ready = true;
@@ -165,10 +191,13 @@ export class Highways implements IHighways {
 
   dispose(): void {
     for (const rec of this.routes.values()) for (const c of rec.chunks) this.unloadChunk(c);
+    for (const g of this.groups.values()) this.dropGroupMesh(g);
+    this.groups.clear();
     if (this.farMesh) {
       this.farMesh.geometry.dispose();
       this.farMesh.removeFromParent();
     }
+    this.netClient.dispose();
   }
 
   setFocus(pos: THREE.Vector3): void {
@@ -191,6 +220,7 @@ export class Highways implements IHighways {
     this.time += realDt;
     this.refreshT -= realDt;
     this.farT -= realDt;
+    this.netClient.update(realDt);
     const moved = Math.hypot(this.focusAbs.x - this.lastRefreshPos.x, this.focusAbs.z - this.lastRefreshPos.z);
     if (this.refreshT <= 0 || moved > 60) this.refresh(false);
     // teleport (map / reset far away): stream the surroundings at once, behind the fade, so the car never lands on
@@ -242,6 +272,12 @@ export class Highways implements IHighways {
     const SR = C.spur.routeRadius;
     // (only between country scans: the scan pre-warms every junction a spur may pick, so this never stalls)
     if (SR > 0 && CR > 0 && !this.cScanJob) for (const e of spursNearRect(fx - SR, fz - SR, fx + SR, fz + SR, true)) this.wantRoute(e.key, e.a, e.b, 200);
+    // R01-b · the Narrows: ask the worker for the cells around you (nearest first), route their sky-high crossings
+    // (their bridgeheads are spur gates: the approaches come with the spurs above)
+    if (C.narrows?.on && CR > 0) {
+      this.requestNarrows(fx, fz, C.narrows.radius);
+      for (const e of narrowsEdgesNearRect(fx - CR, fz - CR, fx + CR, fz + CR, true)) this.wantRoute(e.key, e.a, e.b, 100);
+    }
     if (CR > 0 && !this.cScanJob && (force || Math.hypot(fx - this.cScanAt.x, fz - this.cScanAt.z) > 300)) {
       this.cScanAt.set(fx, 0, fz);
       this.cScanJob = { pri: 300, key: 'cscan', it: this.countryScanIter(fx, fz, CR) };
@@ -251,6 +287,7 @@ export class Highways implements IHighways {
     const nearR = C.nearRadius * this.qScale();
     const physR = C.physRadius;
     const altitude = this.focusAbs.y;
+    for (const g of this.groups.values()) g.minD = Infinity;
     for (const rec of this.routes.values()) {
       const rd = this.boxDist(rec.r.minX, rec.r.minZ, rec.r.maxX, rec.r.maxZ);
       if (rd > (rec.r.cls === 'spur' ? SR : isMinor(rec.r.cls) ? CR : RR) * 1.7) {
@@ -277,15 +314,18 @@ export class Highways implements IHighways {
           } else if (!wantPhys && c.body && d > physR + 150) this.removeBody(c);
           const shadow = d < 320;
           for (const m of c.meshes) if (m.material === this.mats.road) m.castShadow = shadow;
+          if (c.group && d < c.group.minD) c.group.minD = d;
         }
       }
     }
+    for (const g of this.groups.values()) if (g.mesh) g.mesh.castShadow = g.minD < 320;
     // 3. far ribbon
     const farR = (this.ctx.quality?.current?.terrainViewDistance ?? 2200) + C.farExtra;
     const parts: string[] = [];
     const farC = Math.min(farR, C.country.farRadius);
     for (const rec of this.routes.values()) {
-      if (this.boxDist(rec.r.minX, rec.r.minZ, rec.r.maxX, rec.r.maxZ) > (isMinor(rec.r.cls) ? farC : farR)) continue;
+      // (R01-b: a sky-high Narrows crossing is a landmark: its far ribbon reaches as far as a highway's)
+      if (this.boxDist(rec.r.minX, rec.r.minZ, rec.r.maxX, rec.r.maxZ) > (isMinor(rec.r.cls) && !rec.r.desc.ref.sky ? farC : farR)) continue;
       let mask = '';
       for (const c of rec.chunks) mask += c.state === 'built' ? '1' : '0';
       parts.push(rec.key + ':' + mask);
@@ -310,6 +350,28 @@ export class Highways implements IHighways {
     const job: Job = { pri: this.edgeDist(a, b) + extra, key: 'route:' + key, it: this.routeJobIter(key) };
     this.routeJobs.set(key, job);
     this.jobs.push(job);
+  }
+
+  /** R01-b: post the unknown Narrows cells within r of (fx, fz) to the worker, nearest first (≤ 2 in flight). */
+  private requestNarrows(fx: number, fz: number, r: number): void {
+    const nc = this.netClient;
+    const i0 = Math.floor((fx - r) / NARROWS_CELL), i1 = Math.floor((fx + r) / NARROWS_CELL);
+    const j0 = Math.floor((fz - r) / NARROWS_CELL), j1 = Math.floor((fz + r) / NARROWS_CELL);
+    for (let k = 0; k < 2; k++) {
+      if (nc.ok && nc.inFlight >= 2) return;
+      let bi = 0, bj = 0, bd = Infinity;
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          if (narrowsCellKnown(i, j) || nc.isPending(i, j)) continue;
+          const d = Math.hypot((i + 0.5) * NARROWS_CELL - fx, (j + 0.5) * NARROWS_CELL - fz);
+          if (d < bd) {
+            bd = d;
+            bi = i;
+            bj = j;
+          }
+        }
+      if (bd === Infinity || !nc.request(bi, bj) || !nc.ok) return;
+    }
   }
 
   /** R01: build the country junctions around (fx, fz) nearest first, then queue the country edges within CR. */
@@ -413,6 +475,7 @@ export class Highways implements IHighways {
         key: `${r.key}#${k}`, rec, k, i0, i1, minX: minX - pad, minZ: minZ - pad, maxX: maxX + pad, maxZ: maxZ + pad,
         state: 'idle', meshes: [], cols: null, body: null, physQueued: false, ambient: [], ambientSpecs: [],
         anchor: [Math.round(r.x[mi] / 256) * 256, Math.round(r.y[mi]), Math.round(r.z[mi] / 256) * 256],
+        geo: null, group: null,
       });
     }
     // spatial hash
@@ -441,6 +504,21 @@ export class Highways implements IHighways {
     this.stats.routes = this.routes.size;
     this.addToGraph(r);
     this.addPois(r);
+    // R01-b: a site spur / Narrows approach joining a HIGHWAY junction: that junction's end chunks rebuild with a
+    // guardrail + median gap for it (the chunk builder asks spurs.ts which spurs join there)
+    if (r.key.startsWith('g:') && r.desc.b.kind !== 'gate' && !isCountryNode(r.desc.b.key)) this.reopenJunction(r.desc.b.key);
+  }
+
+  /** Unload the built end chunks of the highway routes at node key (they rebuild on the next refresh), unless the
+   * player is on them (their collider stays). */
+  private reopenJunction(key: string): void {
+    for (const rec of this.routes.values()) {
+      if (isMinor(rec.r.cls)) continue;
+      const ends: ChunkRec[] = [];
+      if (rec.r.desc.a.key === key && rec.chunks.length) ends.push(rec.chunks[0]);
+      if (rec.r.desc.b.key === key && rec.chunks.length) ends.push(rec.chunks[rec.chunks.length - 1]);
+      for (const c of ends) if (c.state !== 'idle' && !c.body) this.unloadChunk(c);
+    }
   }
 
   private unregister(rec: RouteRec): void {
@@ -483,7 +561,14 @@ export class Highways implements IHighways {
       this.ctx.engine.scene.add(m);
       c.meshes.push(m);
     };
-    add(out.main, this.mats.road, true);
+    if (isMinor(c.rec.r.cls)) {
+      // R01-b: country pavement joins its chunk group's merged mesh (one draw per group)
+      const gb = out.main;
+      if (gb.triCount > 0) {
+        c.geo = { pos: gb.pos.slice(), nor: gb.nor.slice(), col: gb.col.slice() };
+        this.groupAdd(c);
+      }
+    } else add(out.main, this.mats.road, true);
     add(out.lamp, this.mats.lamp, false);
     add(out.tun, this.mats.tunnel, false);
     add(out.sign, this.mats.sign, false);
@@ -566,6 +651,8 @@ export class Highways implements IHighways {
 
   private unloadChunk(c: ChunkRec): void {
     this.removeBody(c);
+    if (c.group) this.groupRemove(c);
+    c.geo = null;
     for (const m of c.meshes) {
       m.geometry.dispose();
       m.removeFromParent();
@@ -577,6 +664,91 @@ export class Highways implements IHighways {
     c.ambient = [];
     c.state = 'idle';
     c.physQueued = false;
+  }
+
+  // ───────────────────────────── R01-b: country chunk groups ─────────────────────────────
+  private groupAdd(c: ChunkRec): void {
+    const gx = Math.floor(c.anchor[0] / GROUP), gz = Math.floor(c.anchor[2] / GROUP);
+    const key = cellKey(gx, gz);
+    let g = this.groups.get(key);
+    if (!g) {
+      g = { key, ax: (gx + 0.5) * GROUP, az: (gz + 0.5) * GROUP, members: new Set(), mesh: null, dirty: false, queued: false, minD: Infinity };
+      this.groups.set(key, g);
+    }
+    g.members.add(c);
+    c.group = g;
+    this.groupDirty(g);
+  }
+
+  private groupRemove(c: ChunkRec): void {
+    const g = c.group!;
+    c.group = null;
+    g.members.delete(c);
+    this.groupDirty(g);
+  }
+
+  private groupDirty(g: GroupRec): void {
+    g.dirty = true;
+    if (g.queued) return;
+    g.queued = true;
+    // merged right after the running job (never sort here: runJobs shifts jobs[0] when the running job finishes)
+    this.jobs.splice(1, 0, { pri: -1500, key: 'group:' + g.key, it: this.groupJobIter(g) });
+  }
+
+  private dropGroupMesh(g: GroupRec): void {
+    if (!g.mesh) return;
+    g.mesh.geometry.dispose();
+    g.mesh.removeFromParent();
+    g.mesh = null;
+  }
+
+  /** Rebuild one group's merged mesh from its members' arrays (positions re-anchored on the group cell centre). */
+  private *groupJobIter(g: GroupRec): Generator<void, void> {
+    g.queued = false;
+    if (!g.dirty) return;
+    g.dirty = false;
+    let n = 0;
+    for (const c of g.members) if (c.geo) n += c.geo.pos.length;
+    if (n === 0) {
+      this.dropGroupMesh(g);
+      if (g.members.size === 0 && this.groups.get(g.key) === g) this.groups.delete(g.key);
+      return;
+    }
+    const pos = new Float32Array(n), nor = new Float32Array(n), col = new Float32Array(n);
+    let o = 0;
+    for (const c of g.members) {
+      const G = c.geo;
+      if (!G) continue;
+      const dx = c.anchor[0] - g.ax, dy = c.anchor[1], dz = c.anchor[2] - g.az;
+      const p = G.pos;
+      for (let k = 0; k < p.length; k += 3) {
+        pos[o + k] = p[k] + dx;
+        pos[o + k + 1] = p[k + 1] + dy;
+        pos[o + k + 2] = p[k + 2] + dz;
+      }
+      nor.set(G.nor, o);
+      col.set(G.col, o);
+      o += p.length;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.computeBoundingSphere();
+    geo.computeBoundingBox();
+    const oo = this.ctx.origin.offset;
+    if (!g.mesh) {
+      const m = new THREE.Mesh(geo, this.mats.road);
+      m.receiveShadow = true;
+      m.castShadow = g.minD < 320;
+      m.name = 'hw:grp:' + g.key;
+      m.position.set(g.ax - oo.x, 0, g.az - oo.z);
+      this.ctx.engine.scene.add(m);
+      g.mesh = m;
+    } else {
+      g.mesh.geometry.dispose();
+      g.mesh.geometry = geo;
+    }
   }
 
   // ───────────────────────────── far LOD ribbon ─────────────────────────────
@@ -592,7 +764,31 @@ export class Highways implements IHighways {
     for (const rec of this.routes.values()) {
       const r = rec.r;
       const minor = isMinor(r.cls);
-      if (this.boxDist(r.minX, r.minZ, r.maxX, r.maxZ) > (minor ? farC : farR)) continue;
+      if (this.boxDist(r.minX, r.minZ, r.maxX, r.maxZ) > (minor && !r.desc.ref.sky ? farC : farR)) continue;
+      // R01-b: the Narrows pylons read from afar (the chunk that owns a pylon draws the real one when it is built)
+      for (const sp of r.pylons) {
+        const ci = Math.min(rec.chunks.length - 1, Math.floor(Math.round(sp / r.ds) / Math.max(1, rec.chunks[0].i1 - rec.chunks[0].i0)));
+        if (ci < 0 || rec.chunks[ci]?.state === 'built') continue;
+        const i = Math.max(0, Math.min(r.n, Math.round(sp / r.ds)));
+        const hp = pylonHeightOf(r);
+        const e = halfPavedAt(r, sp) + 2.2;
+        for (const side of [-1, 1]) {
+          const lx = r.x[i] - r.tz[i] * side * e, lz = r.z[i] + r.tx[i] * side * e;
+          const tx = r.x[i] - r.tz[i] * side * 1.4, tz = r.z[i] + r.tx[i] * side * 1.4;
+          const yb = Math.min(r.g[i], r.y[i] - 6), yt = r.y[i] + hp;
+          // one slim quad per leg, both faces (base on the outside, top leaning in)
+          P[0] = lx; P[1] = yb; P[2] = lz;
+          P[3] = lx + r.tx[i] * 1.6; P[4] = yb; P[5] = lz + r.tz[i] * 1.6;
+          P[6] = tx + r.tx[i] * 1.6; P[7] = yt; P[8] = tz + r.tz[i] * 1.6;
+          P[9] = tx; P[10] = yt; P[11] = tz;
+          gb.quad(P, cB);
+          P[0] = tx; P[1] = yt; P[2] = tz;
+          P[3] = tx + r.tx[i] * 1.6; P[4] = yt; P[5] = tz + r.tz[i] * 1.6;
+          P[6] = lx + r.tx[i] * 1.6; P[7] = yb; P[8] = lz + r.tz[i] * 1.6;
+          P[9] = lx; P[10] = yb; P[11] = lz;
+          gb.quad(P, cB);
+        }
+      }
       const hw = halfPavedAt(r, r.L / 2);
       for (const c of rec.chunks) {
         if (c.state === 'built') continue;
@@ -876,6 +1072,13 @@ export class Highways implements IHighways {
   private addPois(r: EdgeRoute): void {
     const lane = (side: number) => side * (laneStart() + 1.5 * CONFIG.highway.laneW);
     if (r.desc.b.key === 'bCB') this.addPoi('hw-coastal-bridge', 'Coastal Bridge', '🌉', r, r.L - 30, lane(1), 1);
+    // R01-b: the Halcyon mega-bridge (midpoint, 55 m over the sea) and every Narrows crossing (between its pylons)
+    if (r.desc.ref.mega) this.addPoi(`hw-mega-${r.desc.ref.mega}`, 'Halcyon Bridge', '🌉', r, r.L / 2, lane(1), 1);
+    const sky = r.desc.ref.sky;
+    if (sky) {
+      const sMid = r.pylons.length === 2 ? (r.pylons[0] + r.pylons[1]) / 2 : r.L / 2;
+      this.addPoi(`hw-narrows-${sky.id}`, `${sky.name} Bridge`, '🌉', r, sMid, laneStart(r.cls) + 0.5 * laneWOf(r.cls), 1);
+    }
     for (const m of r.features.megas) this.addPoi(`hw-jump-${r.key}`, 'Mega Jump', '🚀', r, m.sA + m.side * 10, m.laneL, m.side);
     for (const rs of r.features.rest) {
       this.addPoi(`hw-rest-${r.key}`, `Rest Stop ${rs.name}`, '⛽', r, (rs.s0 + rs.s1) / 2, rs.side * (rs.lOff + 7), rs.side);
@@ -982,6 +1185,11 @@ export class Highways implements IHighways {
   debugStats(): Record<string, number> {
     let tris = 0;
     let meshes = 0;
+    for (const g of this.groups.values())
+      if (g.mesh) {
+        meshes++;
+        tris += (g.mesh.geometry.getAttribute('position')?.count ?? 0) / 3;
+      }
     for (const rec of this.routes.values())
       for (const c of rec.chunks)
         for (const m of c.meshes) {

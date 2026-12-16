@@ -189,7 +189,8 @@ export function* placeFeaturesGen(r: EdgeRoute, rng: Rng): Generator<void, Featu
   const g = Math.abs(CONFIG.physics.gravity);
   const forcedMega = r.key === '0,1>0,2';
   const megaP = forcedMega ? 1 : Math.min(0.95, (1.6 * L) / C.megaEvery);
-  if (L > 2000 && d.ref.cls !== 'link' && rng.chance(megaP)) {
+  // (R01-b: no mega jump beside the deck of a mega-bridge 55 m over the sea)
+  if (L > 2000 && d.ref.cls !== 'link' && !d.ref.mega && rng.chance(megaP)) {
     const laneW = 8;
     const laneL0 = a2 + 1.6 + laneW / 2;
     const lipDeg = rng.range(19, 24);

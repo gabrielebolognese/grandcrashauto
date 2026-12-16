@@ -81,6 +81,8 @@ export interface EdgeRoute {
   style: string;
   /** R01: highway crossings of this (country) edge: station, kind (over / under) */
   crossings: { s: number; over: boolean }[];
+  /** R01-b · Narrows: stations of the two cable-stayed pylons (the main span between them has no piers), else [] */
+  pylons: number[];
 }
 
 // ───────────────────────────── cross-section helpers ─────────────────────────────
@@ -107,6 +109,12 @@ export function lanesAt(r: EdgeRoute, s: number): number {
 }
 export function halfPavedAt(r: EdgeRoute, s: number): number {
   return laneStart(r.cls) + lanesAt(r, s) * laneWOf(r.cls) + outerOf(r.cls);
+}
+/** R01-b: cable-stayed pylon height above the deck of a Narrows crossing (0 without pylons), m. */
+export function pylonHeightOf(r: EdgeRoute): number {
+  if (r.pylons.length < 2) return 0;
+  const N = CONFIG.highway.narrows;
+  return Math.max(N.minPylon, (r.pylons[1] - r.pylons[0]) * N.pylonAboveDeck);
 }
 export function halfPavedMax(lanes: number, cls?: EdgeClass): number {
   return laneStart(cls) + lanes * laneWOf(cls) + outerOf(cls);
@@ -239,9 +247,38 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     }
     for (let i = 0; i <= n; i++) if (wk[i] === 2) deck[i] = Math.max(deck[i], wl[i] + riverDeck);
   }
+  // R01-b · the Narrows: a sky-high tent over the whole edge — flat at skyDeck over the channel (± half), down at
+  // 0.9 × the grade both ways (the ramps become viaducts); the main span between the two pylons stands on no piers
+  const pylons: number[] = [];
+  const skyNoPier: number[] = [];
+  if (d.ref.sky) {
+    const sk = d.ref.sky;
+    let im = 0, bd = Infinity;
+    for (let i = 0; i <= n; i++) {
+      const dd = (x[i] - sk.x) * (x[i] - sk.x) + (z[i] - sk.z) * (z[i] - sk.z);
+      if (dd < bd) {
+        bd = dd;
+        im = i;
+      }
+    }
+    let wTop = -Infinity;
+    for (let i = 0; i <= n; i++) if (wk[i] === 1 && wl[i] > wTop) wTop = wl[i];
+    if (wTop === -Infinity) wTop = CONFIG.world.waterLevel;
+    const top = wTop + (C.skyDeck ?? 55);
+    const sMid = im * ds;
+    for (let i = 0; i <= n; i++) {
+      const v = top - 0.9 * G * Math.max(0, Math.abs(i * ds - sMid) - sk.half);
+      if (v > deck[i]) deck[i] = v;
+    }
+    const p0 = sMid - sk.main, p1 = sMid + sk.main;
+    if (p0 > 60 && p1 < L - 60) {
+      pylons.push(p0, p1);
+      skyNoPier.push(p0 - 8, p1 + 8);
+    }
+  }
   // overpasses: a country road crossing a highway climbs over it on a bridge (or ducks under a highway viaduct)
   const forceBridge = new Uint8Array(n + 1);
-  const noPier: number[] = [];
+  const noPier: number[] = skyNoPier;
   const crossOut: { s: number; over: boolean }[] = [];
   for (const c of crossings) {
     if (c.kind === K_TUNNEL) continue;
@@ -410,6 +447,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     minX: 0, minZ: 0, maxX: 0, maxZ: 0, segs: new Float64Array(0), nSegs: 0,
     stats: { minRadius: plan.minRadius, maxGrade, samples: 0, ms: 0, windows: plan.windows },
     cls: d.ref.cls, net: netOf(d.ref.cls), trimA: d.endA.trim ?? 0, trimB: d.endB.trim ?? 0, noPier, style: roadStyleAt(x[n >> 1], z[n >> 1]), crossings: crossOut,
+    pylons,
   };
   yield;
   // ── features ──

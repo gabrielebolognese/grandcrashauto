@@ -194,7 +194,8 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
   const step = minor ? Math.max(6, Math.min(18, (0.24 * Lb) / Mh)) : Math.max(10, Math.min(44, (0.24 * Lb) / Mh));
   const gradeTol = minor ? 0.08 : 0.045;
   const offs = new Float64Array(K + 1);
-  if (Lb > 500) {
+  // (R01-b: a Narrows crossing stays dead straight along the strait's axis — no lateral search)
+  if (Lb > 500 && !d.ref.sky) {
     const total = lA + Lb + lB;
     const sea = d.ref.sea;
     const nodeC = new Float64Array((K + 1) * M);
