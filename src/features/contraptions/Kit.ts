@@ -38,6 +38,15 @@ export interface PrefabPart {
   stats?(): Record<string, number | string>;
 }
 
+/** A shared manager behind some parts (one InstancedMesh for every tower, the pads' materials…). */
+export interface KitSub {
+  init?(): void;
+  fixedUpdate?(dt: number): void;
+  postStep?(dt: number): void;
+  update?(dt: number, real: number): void;
+  dispose(): void;
+}
+
 export interface Prefab {
   seq: number;
   def: KitDef;
@@ -99,6 +108,8 @@ export class Kit implements FeatureSystem, KitApi {
   private hoff: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
   /** Part makers registered by the slice modules (towers, car walls, cannon, pads, trampolines, loop assist). */
   readonly makers = new Map<KitType, (pf: Prefab, kit: Kit) => PrefabPart | null>();
+  /** Their shared managers (installParts adds them; init / per-step / dispose follow the kit's). */
+  readonly subs: KitSub[] = [];
   stats = { spawned: 0, reducedToasts: 0 };
 
   constructor(readonly ctx: GameContext) {
@@ -112,6 +123,7 @@ export class Kit implements FeatureSystem, KitApi {
   init(): void {
     const { ctx } = this;
     this.piecesSys.init();
+    for (const s of this.subs) s.init?.();
     this.offs.push(
       ctx.events.on('originShift', ({ delta }) => {
         for (const pf of this.prefabs) {
@@ -447,17 +459,20 @@ export class Kit implements FeatureSystem, KitApi {
 
   // ─────────────────────────────── per frame ───────────────────────────────
   fixedUpdate(dt: number): void {
+    for (const s of this.subs) s.fixedUpdate?.(dt);
     for (const pf of this.prefabs) if (pf.part && !pf.frozen) pf.part.fixedUpdate?.(dt);
   }
 
   postStep(dt: number): void {
     this.piecesSys.postStep(dt);
+    for (const s of this.subs) s.postStep?.(dt);
   }
 
   update(dt: number, alpha: number): void {
     const real = Math.min(0.1, this.ctx.engine.realDt || dt);
     this.piecesSys.update(dt, alpha);
     updateLooks(this.looks);
+    for (const s of this.subs) s.update?.(dt, real);
     for (let i = this.prefabs.length - 1; i >= 0; i--) {
       const pf = this.prefabs[i];
       pf.part?.update?.(dt, real);
@@ -634,6 +649,7 @@ export class Kit implements FeatureSystem, KitApi {
     this.offs.length = 0;
     this.piecesSys.dispose();
     this.statics.clear();
+    for (const s of this.subs) s.dispose();
     // materials stay alive (warmMaterials compiled their programs); textures follow them
   }
 }

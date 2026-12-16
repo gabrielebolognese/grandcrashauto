@@ -21,7 +21,8 @@ export const KIT = defineFeatureConfig('contraptions', {
   pin: { massK: 60, friction: 0.45, restitution: 0.35, spacing: 0.82 },
   barrel: { radius: 0.32, height: 0.92, mass: 45, blastRadius: 9, impulse: 15, hp: 18 },
   crate: { size: 1.8, mass: 220, hp: 50, forceBreak: 380000 },
-  tower: { sections: 6, widthK: 0.2, minWidth: 14, maxWidth: 42, sectionHp: 140, massPerM: 90000, chainMargin: 4 },
+  /** Tower rows: nudgeForce = contact force (N) on a lower section that topples it (a truck at ~30 km/h). */
+  tower: { sections: 6, widthK: 0.2, minWidth: 14, maxWidth: 42, sectionHp: 140, massPerM: 90000, chainMargin: 4, nudgeForce: 250000 },
   carWall: { gap: 0.5, rowGap: 0.4, maxPhone: 24, maxDesktop: 80 },
   ramp: { width: 8 },
   loop: { width: 8, assist: 1, minSpeed: 9, entrySpeed: 17 },

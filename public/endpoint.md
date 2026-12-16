@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 468 · 2026-12-16
+Endpoint version: 469 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2894,6 +2894,11 @@ the last one at the crosshair with the same settings), and the world editor pale
 | `kit.barrelpyramid` | `levels` 3–10 (6), `explosive` 0–100 % (30) | a tetrahedral stack (levels 10 = 220 barrels); explosive ones (red, hazard band) chain through D01 |
 | `kit.pins` | `height` 2–20 m (10), `color` classic\|gold\|neon\|rainbow | ten bowling pins in a triangle, head pin toward you: you are the ball |
 | `kit.crate` | `blast` 5–60 m (18), `fuse` 0–5 s (1.5) | a hazard crate: any damage (D01 ≥ 50) or a hard knock lights the fuse (it blinks faster and beeps), then an F01 blast; crates light each other |
+| `kit.towerrow` | `count` 3–20 (8), `height` 40–220 m (120), `color` sky\|gold\|mint\|night\|rose | skyscrapers (6 stacked sections, D03 columns) 0.7 × height apart along your heading: ram the first one (a truck at ~30 km/h) or shoot it and they fall into each other to the end of the row; windows glow at night |
+| `kit.carwall` | `rows` 1–4 (2), `cols` 5–40 (12), `mix` random\|sedan\|taxi\|police\|van\|bus\|suv | parked cars broadside across your path, stacked `rows` high (V01 cars, asleep until hit); phones 24, desktop 80 |
+| `kit.cannon` | `range` 30–600 m (120), `rate` 1–60 /min (20), `ammo` car\|barrel\|cow\|person | a carriage cannon firing along its heading at a target `range` m away (35° elevation, speed solved for the drop, ≤ 120 m/s); muzzle blast, recoil, shake; ≤ 24 shots alive, fired things fade after 30 s |
+| `kit.boostpad` | `strength` 20–120 m/s (55) | a slab with chasing neon chevrons: anything crossing it (car, NPC car, kit piece) is shot along the arrows at ≥ `strength` |
+| `kit.trampoline` | `size` 6–60 m (12), `bounce` 0.6–1.6 (1) | a drive-on trampoline: a car flies ~22 m up and keeps bouncing; bigger = higher (up to ×3); planes bounce too (try `scale 10` under a landing jumbo); big bounces dip into slow motion |
 
 Placement: `ahead D` (default by size), `at X Z` (ABSOLUTE; then `yaw D` = absolute heading, 0 = +Z), `here`,
 `crosshair`; `yaw D` with `ahead` = degrees turned from your heading; `scale S` (0.1–10, the whole prefab);
@@ -2902,7 +2907,7 @@ is not a domino tips a domino **away** from it (along the path) and sends a pin 
 
 Caps: 400 live pieces on phones, 1,500 on desktop (big prefabs shrink and say "reduced for your device"); low quality
 halves domino walls over 100. Awake pieces beyond 600 m go to sleep. `gca.json().features.contraptions` = {prefabs,
-byType, pieces, cap, fallen, awake, building, blasts, kinds}.
+byType, pieces, cap, fallen, awake, building, blasts, kinds, parts} (parts = per prefab: towers down, cannon shots fired, trampoline bounces + best up speed, loop rides). The loop holds a fast car onto the track (grip assist).
 
 | Command | Effect |
 |---|---|
@@ -2910,11 +2915,19 @@ byType, pieces, cap, fallen, awake, building, blasts, kinds}.
 | `kit ramp ahead 15 kind kicker lip 18 height 2` | a kicker in front of you |
 | `kit barrelpyramid ahead 30 levels 8 explosive 50` | 120 barrels, half of them explosive |
 | `kit pins ahead 35 height 12` · `kit crate ahead 20 blast 40 fuse 3` | |
+| `kit towerrow ahead 140 count 12 height 160` | twelve 160 m towers in a row: ram the first |
+| `kit cannon ahead 15 range 150 rate 30 ammo car` · `kit barrelpyramid ahead 165 levels 8` | 30 cars a minute into a barrel pyramid |
+| `kit trampoline ahead 30 size 16` · `kit boostpad ahead 12 strength 80` | boost into the trampoline |
+| `kit carwall ahead 40 rows 2 cols 20` | a 2-high wall of 20 parked cars |
 | `kit list` · `kit params dominowall` · `kit reset` · `kit clear [all]` | state + fallen count · the params · stand everything again · remove (all = the editor's too) |
 
 Filmable scene (the TRY IT): `flat salt; wait 1; kit dominowall ahead 45 count 120 path spiral height 5; kit ramp ahead 22
 lip 18 height 2; wait 1; gas 6` then film the spiral collapsing from a chase or orbit camera; `kit list` reports how
 many fell; `kit reset` and drive again for the next take.
+
+Second scene, "Tower dominoes": `flat salt; wait 1; kit towerrow ahead 250 count 12 height 160; wait 2; turbo on; gas 20`
+(film from `cam orbit` or a drone: the row runs for ~20 s). Third: `kit cannon here range 200 rate 40` then turn the
+camera to the target as cars arc in.
 
 ### G09 · Physics sliders
 
@@ -6362,6 +6375,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v469 · 2026-12-16:** Spawn → Contraptions now also has rows of skyscrapers that fall like dominoes, walls of parked cars, a car cannon (cars, barrels, cows or people), neon boost pads and drive-on trampolines (planes bounce too), and loops hold you on the track. Try: kit towerrow ahead 140 count 12, then ram the first tower; or kit boostpad ahead 12 then kit trampoline ahead 30.
 
 - **v468 · 2026-12-16:** Racetracks (12 cars lapping at 200 km/h that pile into anything they touch, two packed grandstands) and demolition-derby bowls (10 cars ramming nonstop: drive in and they come for you). Tab ▸ World ▸ Arenas, or Chaos ▸ Arenas ▸ Wrong way into the race pack (arena go track wrongway / arena go derby).
 
