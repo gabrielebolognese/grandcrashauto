@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 25 · 2026-12-16
+Endpoint version: 26 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -543,6 +543,35 @@ posed on the CPU this frame, budget 32 on phones / 64 on desktop).
 - The concert: `teleport concert; wait 4; explode`: hundreds of heads turn to the fireball in the same frame, the
   near fans are thrown, the far rows flinch a beat later.
 
+### D01 · Everything breaks (destruction core)
+
+One damage system for the whole game. Rockets, crashes, plane impacts, nukes, the hero, disasters: they all hit the
+same things with a falloff, the target's material and its health. Things that die can **explode in turn**, so chain
+reactions run by themselves (a propane sphere going off sets off its neighbours 0.15–0.6 s later). Big blasts throw
+real physical chunks that **glow molten orange** for a few seconds, trail smoke (and hiss as steam in the rain), bounce
+off your car, then freeze into rubble you can drive over. **Destruction stays until `damage restore`**: the car reset
+(R) does not rebuild anything. Wrecked things more than 1.5 km away quietly rebuild after 90 s out of sight.
+
+| Command | Effect |
+|---|---|
+| `damage blast ahead 40 r 14 power 13` | an explosion 40 m in front of what you control, at ground level. `r` = radius in metres, `power` = push in m/s (car blast 13, fuel tanker 30, nuke 80) |
+| `damage blast at X Z r 30 power 25` | the same at absolute map coordinates |
+| `damage blast ahead 30 r 20 power 10 kind shake` | other damage kinds without a fireball: `impact`, `bullet`, `beam`, `fire`, `electric`, `crush`, `lava`, `flood`, `shake` |
+| `damage chain road 400 speed 120` | a racing chain of blasts along the road ahead, one every 15 m (`spacing 15`, `r 8`, `power 10`) |
+| `damage tanks 6 ahead 40` | a zigzag row of six 4 m propane spheres starting 40 m ahead (`spacing 7`) |
+| `spawn damage.gastank x6 ahead 40` | the same spheres through the Spawn registry; `spawn damage.gastank x20 sky` drops them from the sky and each one blows up on landing |
+| `damage debris 30 ahead 20` | throws 30 hot chunks (`size 0.8`, `speed 14`, `look concrete` / `metal` / `glass` / `brick` / `wood` / `ice` / `crystal` / `neon` / `candy`) |
+| `damage pile ahead 20 size 8` | drops a smoking rubble heap (broken blocks on a mound) you can drive over |
+| `damage restore` | rebuilds everything that broke, clears debris and rubble (also: god menu ▸ World ▸ Restore destruction) |
+| `damage stats` | `hits, reached, destroyed, bodies, instances, piles`; the same numbers are in `gca.json().features.damage` |
+
+Budgets: 24 / 48 / 140 flying chunks (low / medium / high quality); past that, cheap non-colliding fragments stand in.
+Big chunks that come to rest stay solid: the car bumps over them. Three or more things blowing each other up shows
+a **CHAIN REACTION ×N** callout.
+
+Scene (20 s, a chain reaction in slow motion, then a racing chain down the street):
+`day; weather clear; teleport downtown; damage tanks 6 ahead 40; wait 1; slowmo 0.4 6; damage blast ahead 40 r 8 power 10; wait 6; damage chain road 300 speed 90`
+
 ### E03 · Lightning vs planes
 
 **Lightning vs planes.** In storms (and constantly in the Storm Realm) bolts target tall things and planes. Each hit
@@ -636,6 +665,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v26 · 2026-12-16:** New destruction core (D01): every explosion, crash, plane impact and nuke now goes through one damage system. Propane spheres (spawn damage.gastank, or damage tanks 6 ahead 40) set each other off in chain reactions with a CHAIN REACTION callout; big blasts throw real chunks that glow molten orange, trail smoke (steam in the rain), bounce off your car and settle into solid rubble you can drive over; rubble heaps; sky-dropped tanks blow up on landing. New damage command (blast, chain, tanks, debris, pile, restore, stats). Destruction stays until damage restore (god menu: World, Restore destruction).
 
 - **v25 · 2026-12-16:** New: Spawn → People (person, dancer, street fighter, marcher, phone filmer, waving and cheering fans; with sky they rain down flailing and get back up). Spawned people half-turn toward any blast, flinch when the boom arrives, cower close by and get thrown by the shock front inside it (they land flat and get up again). Video maker: char lineup (all 20 moves side by side), char spawn N clip [at X Z], char play, char aim (a fist tracks a sky plane), char blast, char clear; gca.json().features.characters. Codex: People of the world.
 
