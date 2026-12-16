@@ -15,6 +15,18 @@ class FBuf {
     a[n] = v0; a[n + 1] = v1; a[n + 2] = v2; a[n + 3] = v3; a[n + 4] = v4; a[n + 5] = v5; a[n + 6] = v6; a[n + 7] = v7; a[n + 8] = v8;
     this.length = n + 9;
   }
+  push4(v0: number, v1: number, v2: number, v3: number): void {
+    if (this.length + 4 > this.a.length) this.grow();
+    const a = this.a, n = this.length;
+    a[n] = v0; a[n + 1] = v1; a[n + 2] = v2; a[n + 3] = v3;
+    this.length = n + 4;
+  }
+  push3(v0: number, v1: number, v2: number): void {
+    if (this.length + 3 > this.a.length) this.grow();
+    const a = this.a, n = this.length;
+    a[n] = v0; a[n + 1] = v1; a[n + 2] = v2;
+    this.length = n + 3;
+  }
   push6(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number): void {
     if (this.length + 6 > this.a.length) this.grow();
     const a = this.a, n = this.length;
@@ -36,12 +48,48 @@ export class GeoBuf {
   nor = new FBuf();
   col = new FBuf();
   uv: FBuf | null;
-  constructor(readonly ax: number, readonly ay: number, readonly az: number, withUv = false) {
+  /** R02 neon roads: per-vertex `aNeon` (s along the route, lateral l, edge-line offset a1, kind code). */
+  ext: FBuf | null;
+  constructor(readonly ax: number, readonly ay: number, readonly az: number, withUv = false, withExt = false) {
     this.uv = withUv ? new FBuf() : null;
+    this.ext = withExt ? new FBuf() : null;
   }
 
   get triCount(): number {
     return this.pos.length / 9;
+  }
+
+  /**
+   * R02: triangle a, b, c of the corner arrays (`p` xyz × n ABSOLUTE, `c` linear rgb × n, `e` aNeon vec4 × n) with
+   * per-vertex colour + ext (the neon road shader interpolates them). CCW seen from the front.
+   */
+  triX(p: ArrayLike<number>, c: ArrayLike<number>, e: ArrayLike<number>, a: number, b: number, d: number): void {
+    const x0 = p[3 * a], y0 = p[3 * a + 1], z0 = p[3 * a + 2];
+    const x1 = p[3 * b], y1 = p[3 * b + 1], z1 = p[3 * b + 2];
+    const x2 = p[3 * d], y2 = p[3 * d + 1], z2 = p[3 * d + 2];
+    const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0;
+    const vx = x2 - x0, vy = y2 - y0, vz = z2 - z0;
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz);
+    if (l < 1e-12) return;
+    nx /= l;
+    ny /= l;
+    nz /= l;
+    this.pos.push9(x0 - this.ax, y0 - this.ay, z0 - this.az, x1 - this.ax, y1 - this.ay, z1 - this.az, x2 - this.ax, y2 - this.ay, z2 - this.az);
+    this.nor.push9(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    this.col.push9(c[3 * a], c[3 * a + 1], c[3 * a + 2], c[3 * b], c[3 * b + 1], c[3 * b + 2], c[3 * d], c[3 * d + 1], c[3 * d + 2]);
+    const x = this.ext;
+    if (x) {
+      x.push4(e[4 * a], e[4 * a + 1], e[4 * a + 2], e[4 * a + 3]);
+      x.push4(e[4 * b], e[4 * b + 1], e[4 * b + 2], e[4 * b + 3]);
+      x.push4(e[4 * d], e[4 * d + 1], e[4 * d + 2], e[4 * d + 3]);
+    }
+  }
+
+  /** R02: quad 0..3 of the corner arrays (two triangles 012, 023), see `triX`. */
+  quadX(p: ArrayLike<number>, c: ArrayLike<number>, e: ArrayLike<number>): void {
+    this.triX(p, c, e, 0, 1, 2);
+    this.triX(p, c, e, 0, 2, 3);
   }
 
   /** Triangle (CCW seen from the front). */
@@ -57,6 +105,22 @@ export class GeoBuf {
     this.pos.push9(x0 - this.ax, y0 - this.ay, z0 - this.az, x1 - this.ax, y1 - this.ay, z1 - this.az, x2 - this.ax, y2 - this.ay, z2 - this.az);
     this.nor.push9(nx, ny, nz, nx, ny, nz, nx, ny, nz);
     this.col.push9(r, g, b, r, g, b, r, g, b);
+    const x = this.ext;
+    if (x) {
+      const e = this.cur;
+      for (let k = 0; k < 3; k++) x.push4(e[0], e[1], e[2], e[3]);
+    }
+  }
+
+  /** R02: the `aNeon` value `tri` / `quad` / `box` write on an ext buffer (one constant per primitive). */
+  private cur = [0, 0, 0, 0];
+  setExt(s: number, l: number, a1: number, code: number): this {
+    const e = this.cur;
+    e[0] = s;
+    e[1] = l;
+    e[2] = a1;
+    e[3] = code;
+    return this;
   }
 
   /** Quad p0..p3 CCW seen from the front (two triangles 012, 023). `p` = flat [x0,y0,z0, …, x3,y3,z3]. */
@@ -116,6 +180,7 @@ export class GeoBuf {
     g.setAttribute('normal', new THREE.BufferAttribute(this.nor.slice(), 3));
     if (this.uv) g.setAttribute('uv', new THREE.BufferAttribute(this.uv.slice(), 2));
     else g.setAttribute('color', new THREE.BufferAttribute(this.col.slice(), 3));
+    if (this.ext) g.setAttribute('aNeon', new THREE.BufferAttribute(this.ext.slice(), 4));
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;

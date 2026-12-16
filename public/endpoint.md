@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 203 · 2026-12-16
+Endpoint version: 204 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2003,6 +2003,36 @@ Recipes:
   then `drive road highway speed 70; turbo on` near it and launch off the 55 m crest.
 - Road trip with directions: `route nearest airport` (or `route <airport id>`), then drive the ribbon.
 
+### R02 · Biome road styles: neon light-trail roads
+
+**Road styles** — roads take the look of the biome they cross (`roadstyle` says which). First style shipped: the
+**neon light-trail road** of the neon realm (B23, and by extension the neon titan forest B26 and the neon metropolis
+B27; the realm is 700 km+ due south). The pavement turns to glossy black glass: the realm's dark sky and the retro
+sun mirror in it. The edge lines, lane dashes and country centre lines glow in the colour of the **colour district**
+you are in (pink, green, cyan, orange, ultraviolet: the same districts as the ground grid, blended at the borders).
+**Light pulses** race along every line and down every lane at 60 m/s, the same way as the traffic on that side, so
+at turbo speed (~250 km/h) they run beside the car like speed lines. Median barriers and guardrails become dark
+glass with a light tube along the top, carrying the same pulses. Bridges are outlined in light: tubes on both
+parapets and a glowing line along each deck edge, plus a glowing band round every pier column. Streetlight heads and
+the country roads' guard-post caps glow in the district colour. From a plane the realm's roads read as lines of light
+(the far roads get glowing edge bands).
+**Reactions:** the lines throb on the realm's kick drum (B23 beat), every explosion sends a bright ring of light
+racing out through the road's lines, and the B23 bass drop (`drop`) ripples the roads at 300 m/s together with the
+ground grid. The shoulders did not move, so T4's laser fences still stand 3.5 m off them.
+
+Commands:
+- `roadstyle` → the style of the road under the car (neon: its colour district, pulse speed, tyre surface), the styles
+  routed around you with distance / compass bearing, and the nearest biome of every other style.
+- `drive style neon [speed N [kmh]]` → the car on the nearest neon road, middle lane, rolling at N m/s (default 30).
+  Within 8 km: straight onto it behind a fade. Further away (the usual case: the realm is far south), it finds the
+  nearest neon biome, routes a neon highway there (a few seconds), then teleports you onto it, arriving in a lane at
+  speed. Words: `neon`, `synthwave`, `lighttrail`, `tron`.
+- God menu: World → Roads → "Neon run" (= `drive style neon speed 70`). Codex R02 "Neon light-trail roads".
+
+Filmable scene, "Neon run": `drive style neon speed 70; wait 4; turbo on; wait 10` (the realm is always night, the
+pulses stream past, lines throb with the beat), then `explode` or `drop boom` to watch the ring of light run out
+through the road. From the air: `fly viper` over the realm, the roads are glowing lines in five colours.
+
 ### R04 · Dense traffic
 
 **Dense traffic.** City streets and highways are full of traffic: hatchbacks, sedans, cruisers, SUVs, taxis, vans,
@@ -2933,6 +2963,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v204 · 2026-12-16:** Roads in the neon realm are now black glass: edge lines glow in the colour district you are in, light pulses race along every lane at 60 m/s with the traffic, barriers and bridges carry light tubes, and blasts send a ring of light through the road. Try it: god menu World → Roads → Neon run, or drive style neon speed 70 (roadstyle tells you what you drive on).
 
 - **v203 · 2026-12-16:** Your car can now be invincible: blast waves, crash landings, dents and tyre bursts bounce off a shimmering cyan hex shield that ripples where each hit lands (a meteor arrival gives you 2 s of it). Try Tab → Chaos → Vehicles → Invincible car, or the command 'invincible 20'; X still blows the car up.
 

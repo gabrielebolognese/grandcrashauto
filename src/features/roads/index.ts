@@ -11,6 +11,7 @@ import { SITE_CELL, siteGateCellCompute, siteGatesKnownNear } from '../../highwa
 import { gatesInRect, spurOf, type SpurGate } from '../../highway/net/spurs';
 import { sitesInRect, structureType } from '../structures/lattice';
 import type { StructureSite } from '../structures/types';
+import { cmdRoadStyle, driveStyle } from './styles';
 
 /**
  * R01 · Endless road network — the player-facing side: video-maker commands (`roads`, `drive road …`, `route …`),
@@ -103,6 +104,12 @@ function skyLine(ax: number, az: number): string {
 }
 
 function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
+  // R02: `drive style neon [speed N]`
+  if (args[0] === 'style') {
+    const hwS = hwOf(ctx);
+    if (!hwS) return 'error: no road network';
+    return driveStyle(ctx, hwS, args.slice(1), speedArg(args.slice(1), 30), placeOn);
+  }
   // `drive` / `car` without "road": the Agent's built-in (back in the car)
   if (args[0] !== 'road') {
     if (ctx.game.state !== 'driving') ctx.game.play();
@@ -168,6 +175,17 @@ function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
   window.setTimeout(go, 1500);
   const next = side > 0 ? r.desc.b : r.desc.a;
   return `driving the ${net} ${roadName(r)} · heading ${deg(yaw)}° · ${Math.round(speed)} m/s (${Math.round(speed * 3.6)} km/h) · next: ${next.name || next.key} in ${km(side > 0 ? r.L - s : s)}`;
+}
+
+/** `speed N [kmh]` in a word list (m/s, clamped 0..140), else def. */
+function speedArg(rest: string[], def: number): number {
+  let speed = def;
+  const si = rest.indexOf('speed');
+  if (si >= 0) {
+    const v = parseFloat(rest[si + 1] ?? '');
+    if (Number.isFinite(v)) speed = rest[si + 2] === 'kmh' || rest[si + 2] === 'km/h' ? v / 3.6 : v;
+  }
+  return Math.max(0, Math.min(140, speed));
 }
 
 /** Fade, then the car on route r at station s, lane side (+1 along +s), at speed (the deck streamed behind the fade). */
@@ -354,7 +372,11 @@ function routeLen(ctx: GameContext): number {
 }
 
 registerAgentCommand('roads', cmdRoads, 'roads [km] · the nearest highway, country road and site spur: name, distance, bridge/tunnel, heading your way, next junction · how many edges are routed around you', { feature: NAME });
-registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon|vista] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge, vista = the access road of the nearest wonder / landmark, ~480 m before its viewpoint, driving in · plain "drive" = back in the car', { feature: NAME, override: true });
+registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon|vista] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge, vista = the access road of the nearest wonder / landmark, ~480 m before its viewpoint, driving in · drive style <neon> [speed N [kmh]] = onto the nearest road of that biome style (R02; the neon realm is 700 km+ south: routed + teleported there, arriving in a lane at speed) · plain "drive" = back in the car', { feature: NAME, override: true });
+registerAgentCommand('roadstyle', (_a, _r, ctx) => {
+  const hw = hwOf(ctx);
+  return hw ? cmdRoadStyle(ctx, hw) : 'error: no road network';
+}, 'roadstyle · R02 biome road styles: the style of the road under the car (neon: its colour district + pulse speed), the styles routed around you with distance / bearing, and the nearest biome of every other style (the neon realm is 700 km+ due south: drive style neon)', { feature: NAME, aliases: ['roadstyles'] });
 registerAgentCommand('route', cmdRoute, 'route <place | id | at X Z> · set map directions (ribbon + turn card) to any place: airports, towns, wonders, biomes, coordinates · route off', { feature: NAME });
 
 // ───────────────────────────── junction cards + state ─────────────────────────────
@@ -419,7 +441,7 @@ let sys: RoadsSystem | null = null;
 
 registerFeature({
   name: NAME,
-  ids: ['R01'],
+  ids: ['R01', 'R02'],
   slot: 'postVehicle',
   create(ctx: GameContext) {
     ctxRef = ctx;
@@ -452,6 +474,11 @@ registerGodItem({
   command: 'drive road vista speed 22',
 });
 
+registerGodItem({
+  id: 'roads.neon', tab: 'world', section: 'Roads', label: 'Neon run: a light-trail road in the neon realm (250 km/h)', icon: '🌃', feature: NAME, kind: 'button',
+  onPress: () => run('drive style neon speed 70'),
+  command: 'drive style neon speed 70',
+});
 registerGodItem({
   id: 'roads.halcyon', tab: 'world', section: 'Roads', label: 'Drive onto the Halcyon Bridge (16 km over the sea)', icon: '🌉', feature: NAME, kind: 'button',
   onPress: () => run('drive road halcyon speed 35'),
@@ -489,6 +516,20 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   }
   return out;
 }, { feature: NAME }));
+
+registerCodex({
+  id: 'R02',
+  title: 'Neon light-trail roads',
+  pitch: 'In the neon realm the roads turn to black glass. Their edge lines glow in the colour of the district you are in, and pulses of light race along every lane at 60 m/s, the same way as the traffic. At turbo speed they run beside you. The lines throb to the realm\'s beat, and every blast sends a ring of light racing out through the road.',
+  category: 'World',
+  feature: NAME,
+  controls: {
+    pc: 'Drive as usual · Shift turbo to race the pulses · Tab → World → Roads → "Neon run" · roadstyle tells you what you drive on',
+    pad: 'Drive as usual · A turbo · GOD → World → Roads → Neon run',
+    phone: 'Drive as usual · TURBO · ☰ GOD → World → Roads → Neon run',
+  },
+  tryIt: 'drive style neon speed 70; wait 3; turbo on',
+});
 
 registerCodex({
   id: 'R01b',

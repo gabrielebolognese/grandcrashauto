@@ -6,6 +6,8 @@ import type { Kicker, Layby, MegaJump, RestStop } from '../net/features';
 import { isMinor } from '../net/lattice';
 import { teeDirsAt } from '../net/country';
 import { spurDirsAt } from '../net/spurs';
+import { NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_TUBE, NEON_MINOR, roadStyle, type RoadStyle } from '../style/styles';
+import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
 
@@ -40,6 +42,8 @@ export interface ChunkOut {
   tun: GeoBuf;
   sign: GeoBuf;
   flash: GeoBuf;
+  /** R02 neon roads: glass pavement + light tubes + neon lamps (the `neon` material, per-vertex `aNeon`); empty otherwise */
+  neon: GeoBuf;
   cols: ColliderSpec[];
   ambient: AmbientSpotSpec[];
 }
@@ -98,6 +102,52 @@ const KICK_COL: [number, number, number][] = [rgb(0xcfc8bb), rgb(0x7f8fa6), rgb(
 const KICK_SIDE: [number, number, number][] = [rgb(0xb4ad9f), rgb(0x5f6d82), rgb(0x86643f), rgb(0x9c7144)];
 const KICK_MAT: SurfaceMaterial[] = ['concrete', 'metal', 'dirt', 'wood'];
 
+// ───────────────────────────── R02 · per-style palette ─────────────────────────────
+type C3 = [number, number, number];
+/** The colours a road style changes (structures, pavement patches). Default = the C_ constants themselves (the
+ * builders compare some of them by identity). */
+interface Pal {
+  asphC: C3;
+  shoulder: C3;
+  verge: C3;
+  skirt: C3;
+  jersey: C3;
+  jerseyTop: C3;
+  rail: C3;
+  railDark: C3;
+  post: C3;
+  white: C3;
+  parapet: C3;
+  fascia: C3;
+  fasciaSea: C3;
+  deckUnder: C3;
+  pier: C3;
+  pierWet: C3;
+  steel: C3;
+}
+const PAL_DEFAULT: Pal = {
+  asphC: C_ASPH_C, shoulder: C_SHOULDER, verge: C_VERGE, skirt: C_SKIRT, jersey: C_JERSEY, jerseyTop: C_JERSEY_TOP,
+  rail: C_RAIL, railDark: C_RAIL_DARK, post: C_POST, white: C_WHITE, parapet: C_PARAPET, fascia: C_FASCIA,
+  fasciaSea: C_FASCIA_SEA, deckUnder: C_DECK_UNDER, pier: C_PIER, pierWet: C_PIER_WET, steel: C_STEEL,
+};
+const palMemo = new Map<string, Pal>();
+function palOf(st: RoadStyle): Pal {
+  if (st.markings !== 'neon') return PAL_DEFAULT;
+  let p = palMemo.get(st.id);
+  if (p) return p;
+  const s = rgb(st.structure), s2 = mulc(s, 1.35), s3 = mulc(s, 0.7);
+  p = {
+    asphC: rgb(st.pavement[0]), shoulder: rgb(st.pavement[1]), verge: rgb(st.verge), skirt: rgb(st.skirt),
+    jersey: s, jerseyTop: s2, rail: s2, railDark: s3, post: s3, white: s, parapet: s, fascia: s3, fasciaSea: s3,
+    deckUnder: s3, pier: s, pierWet: s3, steel: s3,
+  };
+  palMemo.set(st.id, p);
+  return p;
+}
+const DQ = newNeonDistrict();
+/** sRGB 0..1 → linear */
+const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+
 const TAG_ROAD: ColTag = { kind: 'road', material: 'asphalt' };
 const TAG_CONCRETE: ColTag = { kind: 'staticProp', material: 'concrete' };
 const TAG_METAL: ColTag = { kind: 'staticProp', material: 'metal' };
@@ -134,6 +184,15 @@ export class ChunkBuilder {
   /** R01: sides (bit 1 = +l, bit 2 = −l) where country T-junctions meet this highway at node A / B */
   private teeA = 0;
   private teeB = 0;
+  /** R02: the edge's road style, its palette, neon look (glass + light tubes in `out.neon`) */
+  private style: RoadStyle;
+  private pal: Pal;
+  private neon: boolean;
+  /** R02 neon: district colour (linear rgb) per sample row of this chunk, NaN = not computed yet */
+  private dcol: Float32Array | null = null;
+  private NP = new Array(12).fill(0);
+  private NC = new Array(12).fill(0);
+  private NE = new Array(16).fill(0);
 
   constructor(r: EdgeRoute, private i0: number, private i1: number, anchor: [number, number, number], private atlas: SignAtlas) {
     this.r = r;
@@ -143,9 +202,14 @@ export class ChunkBuilder {
       tun: new GeoBuf(anchor[0], anchor[1], anchor[2]),
       sign: new GeoBuf(anchor[0], anchor[1], anchor[2], true),
       flash: new GeoBuf(anchor[0], anchor[1], anchor[2]),
+      neon: new GeoBuf(anchor[0], anchor[1], anchor[2], false, true),
       cols: [],
       ambient: [],
     };
+    this.style = roadStyle(r.style);
+    this.neon = this.style.markings === 'neon';
+    this.pal = palOf(this.style);
+    if (this.neon) this.dcol = new Float32Array((i1 - i0 + 1) * 3).fill(NaN);
     this.minor = isMinor(r.cls);
     this.laneW = laneWOf(r.cls);
     this.outer = outerOf(r.cls);
@@ -271,7 +335,7 @@ export class ChunkBuilder {
   /** Time-sliced build: yields between phases (the caller checks its frame budget). */
   *buildGen(): Generator<void, ChunkOut> {
     if (this.minor) {
-      yield* this.countryPavement();
+      yield* this.neon ? this.neonCountryPavement() : this.countryPavement();
       yield;
       this.guardPosts();
       this.bridges();
@@ -286,7 +350,7 @@ export class ChunkBuilder {
       this.roadCollider();
       return this.out;
     }
-    yield* this.pavement();
+    yield* this.neon ? this.neonPavement() : this.pavement();
     yield;
     this.median();
     this.guardrails();
@@ -391,11 +455,198 @@ export class ChunkBuilder {
     }
   }
 
+  // ───────────────────────────── R02 · neon roads ─────────────────────────────
+  /** District colour (linear rgb) of sample row i into out[o..o+2] (memoized per chunk; B23 colour districts). */
+  private dist(i: number, out: number[], o: number): void {
+    const d = this.dcol;
+    if (!d) {
+      out[o] = out[o + 1] = out[o + 2] = 1;
+      return;
+    }
+    const j = Math.max(this.i0, Math.min(this.i1, i));
+    const k = (j - this.i0) * 3;
+    if (d[k] !== d[k]) {
+      const e = this.style.edges;
+      if (e === 'district') {
+        const q = neonDistrictAt(this.r.x[j], this.r.z[j], DQ);
+        d[k] = lin(q.r);
+        d[k + 1] = lin(q.g);
+        d[k + 2] = lin(q.b);
+      } else {
+        d[k] = lin(((e >> 16) & 255) / 255);
+        d[k + 1] = lin(((e >> 8) & 255) / 255);
+        d[k + 2] = lin((e & 255) / 255);
+      }
+    }
+    out[o] = d[k];
+    out[o + 1] = d[k + 1];
+    out[o + 2] = d[k + 2];
+  }
+
+  /** Neon corner k at sample i, lateral l, height h; `lc` = the lateral the shader reads (side, lines). */
+  private nCorner(k: number, i: number, l: number, h: number, lc: number, code: number): void {
+    this.pt(i, l, h, this.NP, 3 * k);
+    this.dist(i, this.NC, 3 * k);
+    const e = this.NE, o = 4 * k;
+    e[o] = this.sOf(i);
+    e[o + 1] = lc;
+    e[o + 2] = this.a1At(i);
+    e[o + 3] = code;
+  }
+  /** Same at station s (country roads: trimmed junction ends). */
+  private nCornerS(k: number, s: number, l: number, code: number): void {
+    this.ptS(s, l, 0, this.NP, 3 * k);
+    this.dist(Math.round(s / this.r.ds), this.NC, 3 * k);
+    const e = this.NE, o = 4 * k;
+    e[o] = s;
+    e[o + 1] = l;
+    e[o + 2] = this.a0 + this.r.lanes * this.laneW;
+    e[o + 3] = code;
+  }
+
+  /** A dark verge / skirt strip (main mesh) between samples i, i+1 on one side: l0 → l1, heights h0 → h1. */
+  private vergeQuad(i: number, side: number, l0A: number, l1A: number, l0B: number, l1B: number, h0: number, h1: number, c: ArrayLike<number>): void {
+    const P = this.P;
+    if (side > 0) {
+      this.pt(i, l0A, h0, P, 0);
+      this.pt(i, l1A, h1, P, 3);
+      this.pt(i + 1, l1B, h1, P, 6);
+      this.pt(i + 1, l0B, h0, P, 9);
+    } else {
+      this.pt(i, -l1A, h1, P, 0);
+      this.pt(i, -l0A, h0, P, 3);
+      this.pt(i + 1, -l0B, h0, P, 6);
+      this.pt(i + 1, -l1B, h1, P, 9);
+    }
+    this.out.main.quad(P, c);
+  }
+
+  /**
+   * Neon highway pavement: per side ONE black-glass quad from the centreline to the paved edge (each side's
+   * cross-section is planar, so this is the asphalt surface exactly): the shader draws every line, dash and pulse from
+   * the lateral coordinate. Dark verge + skirt stay in the main mesh.
+   */
+  private *neonPavement(): Generator<void, void> {
+    const r = this.r, nb = this.out.neon, pal = this.pal;
+    for (let i = this.i0; i < this.i1; i++) {
+      if ((i - this.i0) % 32 === 31) yield;
+      const fork = this.inFork(i) || this.inFork(i + 1);
+      const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
+      const code = NEON_KIND_PAVE + (fork ? NEON_FORK : 0);
+      const a2A = this.a2At(i), a2B = this.a2At(i + 1);
+      for (const side of [1, -1]) {
+        if (side > 0) {
+          this.nCorner(0, i, 0, 0, 0, code);
+          this.nCorner(1, i, a2A, 0, a2A, code);
+          this.nCorner(2, i + 1, a2B, 0, a2B, code);
+          this.nCorner(3, i + 1, 0, 0, 0, code);
+        } else {
+          this.nCorner(0, i, -a2A, 0, -a2A, code);
+          this.nCorner(1, i, 0, 0, -0.001, code);
+          this.nCorner(2, i + 1, 0, 0, -0.001, code);
+          this.nCorner(3, i + 1, -a2B, 0, -a2B, code);
+        }
+        nb.quadX(this.NP, this.NC, this.NE);
+        const rest = this.restAt(i, side) || this.restAt(i + 1, side);
+        const mega = this.megaAt(i, side) || this.megaAt(i + 1, side);
+        if (kind === K_BRIDGE || kind === K_TUNNEL || kind === K_GALLERY || rest || mega) continue;
+        this.vergeQuad(i, side, a2A, a2A + 0.7, a2B, a2B + 0.7, 0, -0.12, pal.verge);
+        this.vergeQuad(i, side, a2A + 0.7, a2A + 3.6, a2B + 0.7, a2B + 3.6, -0.12, -2.3, pal.skirt);
+      }
+    }
+  }
+
+  /** Neon country road / spur: glass per side, centre line + edge lines + pulses from the shader, dark verge. */
+  private *neonCountryPavement(): Generator<void, void> {
+    const r = this.r, P = this.P, nb = this.out.neon, g = this.out.main, pal = this.pal;
+    const a2 = this.hw;
+    const tA = r.trimA, tB = r.L - r.trimB;
+    const code = NEON_KIND_PAVE + NEON_MINOR;
+    for (let i = this.i0; i < this.i1; i++) {
+      if ((i - this.i0) % 32 === 31) yield;
+      const sa = Math.max(this.sOf(i), tA), sb = Math.min(this.sOf(i + 1), tB);
+      if (sb <= sa + 0.01) continue;
+      const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
+      const sm = (sa + sb) / 2;
+      for (const side of [1, -1]) {
+        if (side > 0) {
+          this.nCornerS(0, sa, 0, code);
+          this.nCornerS(1, sa, a2, code);
+          this.nCornerS(2, sb, a2, code);
+          this.nCornerS(3, sb, 0, code);
+        } else {
+          this.nCornerS(0, sa, -a2, code);
+          this.nCornerS(1, sa, -0.001, code);
+          this.nCornerS(2, sb, -0.001, code);
+          this.nCornerS(3, sb, -a2, code);
+        }
+        nb.quadX(this.NP, this.NC, this.NE);
+        if (kind === K_BRIDGE || this.laybyAt(sm, side)) continue;
+        // verge a2 → a2 + 0.6 (0 → −0.1), skirt → a2 + 3.2 (→ −1.7)
+        for (let q = 0; q < 2; q++) {
+          const l0 = q === 0 ? a2 : a2 + 0.6, l1 = q === 0 ? a2 + 0.6 : a2 + 3.2;
+          const h0 = q === 0 ? 0 : -0.1, h1 = q === 0 ? -0.1 : -1.7;
+          if (side > 0) {
+            this.ptS(sa, l0, h0, P, 0);
+            this.ptS(sa, l1, h1, P, 3);
+            this.ptS(sb, l1, h1, P, 6);
+            this.ptS(sb, l0, h0, P, 9);
+          } else {
+            this.ptS(sa, -l1, h1, P, 0);
+            this.ptS(sa, -l0, h0, P, 3);
+            this.ptS(sb, -l0, h0, P, 6);
+            this.ptS(sb, -l1, h1, P, 9);
+          }
+          g.quad(P, q === 0 ? pal.verge : pal.skirt);
+        }
+      }
+    }
+  }
+
+  /**
+   * R02 neon: a light tube (top + both side faces, the `neon` material: district colour, pulses running with the
+   * traffic of its side) along samples ia..ib at lateral `lat` (a number or per sample), height h, half width w,
+   * half height t.
+   */
+  private neonTube(ia: number, ib: number, lat: number | ((i: number) => number), h: number, w: number, t: number, kind = NEON_KIND_TUBE): void {
+    const nb = this.out.neon, NP = this.NP, NC = this.NC, NE = this.NE;
+    const code = kind + (this.minor ? NEON_MINOR : 0);
+    for (let i = ia; i < ib; i++) {
+      const lA = typeof lat === 'number' ? lat : lat(i), lB = typeof lat === 'number' ? lat : lat(i + 1);
+      // top
+      this.nCorner(0, i, lA - w, h + t, lA, code);
+      this.nCorner(1, i, lA + w, h + t, lA, code);
+      this.nCorner(2, i + 1, lB + w, h + t, lB, code);
+      this.nCorner(3, i + 1, lB - w, h + t, lB, code);
+      nb.quadX(NP, NC, NE);
+      // face toward −l
+      this.nCorner(0, i, lA - w, h - t, lA, code);
+      this.nCorner(1, i, lA - w, h + t, lA, code);
+      this.nCorner(2, i + 1, lB - w, h + t, lB, code);
+      this.nCorner(3, i + 1, lB - w, h - t, lB, code);
+      nb.quadX(NP, NC, NE);
+      // face toward +l
+      this.nCorner(0, i, lA + w, h + t, lA, code);
+      this.nCorner(1, i, lA + w, h - t, lA, code);
+      this.nCorner(2, i + 1, lB + w, h - t, lB, code);
+      this.nCorner(3, i + 1, lB + w, h + t, lB, code);
+      nb.quadX(NP, NC, NE);
+    }
+  }
+
+  /** R02 neon: a glowing box (lamp heads, post caps, pier bands) in the district colour of sample i. */
+  private neonBox(i: number, l: number, cx: number, cy: number, cz: number, fx: number, fz: number, hr: number, hy: number, hf: number): void {
+    const c = this.NC;
+    this.dist(i, c, 0);
+    this.out.neon.setExt(this.sOf(i), l, this.a1At(i), NEON_KIND_LAMP + (this.minor ? NEON_MINOR : 0)).box(cx, cy, cz, fx, fz, hr, hy, hf, c, 0, false);
+  }
+
   // ───────────────────────────── median barrier ─────────────────────────────
   private median(): void {
     const r = this.r, P = this.P, g = this.out.main;
     const prof: [number, number][] = [[-0.3, 0], [-0.13, 0.24], [-0.09, 0.84], [0.09, 0.84], [0.13, 0.24], [0.3, 0]];
-    const cols = [C_JERSEY, C_JERSEY, C_JERSEY_TOP, C_JERSEY, C_JERSEY];
+    const pal = this.pal;
+    const cols = [pal.jersey, pal.jersey, pal.jerseyTop, pal.jersey, pal.jersey];
     const start = this.i0 - (this.i0 % 2);
     for (let i = start; i < this.i1; i += 2) {
       const ia = Math.max(this.i0, i), ib = Math.min(this.i1, i + 2);
@@ -420,6 +671,7 @@ export class ChunkBuilder {
         this.pt(ib, prof[q][0], prof[q][1], P, 9);
         g.quad(P, cols[q]);
       }
+      if (this.neon) this.neonTube(ia, ib, 0, 0.875, 0.055, 0.035); // R02: a light tube along the barrier top
       this.cuboidAlong(this.sOf(ia), this.sOf(ib), 0, 0.5, 0.32, 0.55, TAG_CONCRETE);
     }
   }
@@ -446,7 +698,8 @@ export class ChunkBuilder {
         const ga = this.a2At(ia) + 0.3, gb = this.a2At(ib) + 0.3;
         // rail: inner face, top, outer face (profile left→right over the top)
         const prof = side > 0 ? [[0, 0.48], [0, 0.82], [0.12, 0.82], [0.12, 0.48]] : [[-0.12, 0.48], [-0.12, 0.82], [0, 0.82], [0, 0.48]];
-        const colr = side > 0 ? [C_RAIL, C_RAIL_DARK, C_RAIL_DARK] : [C_RAIL_DARK, C_RAIL_DARK, C_RAIL];
+        const pal = this.pal;
+        const colr = side > 0 ? [pal.rail, pal.railDark, pal.railDark] : [pal.railDark, pal.railDark, pal.rail];
         for (let q = 0; q < 3; q++) {
           this.pt(ia, side * ga + prof[q][0], prof[q][1], P, 0);
           this.pt(ia, side * ga + prof[q + 1][0], prof[q + 1][1], P, 3);
@@ -454,9 +707,11 @@ export class ChunkBuilder {
           this.pt(ib, side * gb + prof[q][0], prof[q][1], P, 9);
           g.quad(P, colr[q]);
         }
+        // R02 neon: a light tube along the rail top (pulses run with this side's traffic)
+        if (this.neon) this.neonTube(ia, ib, (k) => side * (this.a2At(k) + 0.36), 0.855, 0.05, 0.03);
         // post
         this.pt(ia, side * (ga + 0.2), 0.36, this.t3, 0);
-        g.box(this.t3[0], this.t3[1], this.t3[2], this.r.tx[ia], this.r.tz[ia], 0.07, 0.4, 0.07, C_POST);
+        g.box(this.t3[0], this.t3[1], this.t3[2], this.r.tx[ia], this.r.tz[ia], 0.07, 0.4, 0.07, pal.post);
         this.cuboidAlong(this.sOf(ia), this.sOf(ib), side * (ga + 0.55), 0.45, 0.55, 0.75, TAG_METAL);
       }
     }
@@ -464,6 +719,7 @@ export class ChunkBuilder {
 
   private reflectors(): void {
     const g = this.out.main;
+    if (this.neon) return; // R02: the light tubes mark the edge
     for (let i = this.i0; i < this.i1; i++) {
       if (i % 8 !== 0) continue;
       for (const side of [1, -1]) {
@@ -482,15 +738,16 @@ export class ChunkBuilder {
   private bridges(): void {
     const r = this.r, P = this.P, g = this.out.main;
     const sea = r.desc.ref.sea || r.desc.ref.coastal !== null;
-    const fascia = sea ? C_FASCIA_SEA : C_FASCIA;
+    const pal = this.pal;
+    const fascia = sea ? pal.fasciaSea : pal.fascia;
     for (let i = this.i0; i < this.i1; i++) {
       if (r.kind[i] !== K_BRIDGE || r.kind[i + 1] !== K_BRIDGE) continue;
       const ea = this.a2At(i), eb = this.a2At(i + 1);
       const prof = (e: number): [number, number, number[]][] => [
-        [-e - 0.65, -2.2, C_DECK_UNDER as unknown as number[]],
+        [-e - 0.65, -2.2, pal.deckUnder as unknown as number[]],
         [-e - 0.65, 1.0, fascia as unknown as number[]],
-        [-e - 0.15, 1.0, C_PARAPET as unknown as number[]],
-        [-e - 0.15, 0.0, C_PARAPET as unknown as number[]],
+        [-e - 0.15, 1.0, pal.parapet as unknown as number[]],
+        [-e - 0.15, 0.0, pal.parapet as unknown as number[]],
       ];
       // left parapet + fascia (bottom → up → top → inner face)
       const pa = prof(ea), pb = prof(eb);
@@ -504,7 +761,7 @@ export class ChunkBuilder {
       // right parapet (inner face → top → fascia down)
       const ra: [number, number][] = [[ea + 0.15, 0], [ea + 0.15, 1.0], [ea + 0.65, 1.0], [ea + 0.65, -2.2]];
       const rb: [number, number][] = [[eb + 0.15, 0], [eb + 0.15, 1.0], [eb + 0.65, 1.0], [eb + 0.65, -2.2]];
-      const rc = [C_PARAPET, C_PARAPET, fascia];
+      const rc = [pal.parapet, pal.parapet, fascia];
       for (let q = 0; q < 3; q++) {
         this.pt(i, ra[q][0], ra[q][1], P, 0);
         this.pt(i, ra[q + 1][0], ra[q + 1][1], P, 3);
@@ -526,14 +783,21 @@ export class ChunkBuilder {
           this.pt(i + 1, l0b, 0, P, 6);
           this.pt(i + 1, l1b, 0, P, 9);
         }
-        g.quad(P, C_SHOULDER);
+        g.quad(P, pal.shoulder);
       }
       // underside (faces down: right → left)
       this.pt(i, ea + 0.65, -2.2, P, 0);
       this.pt(i, -ea - 0.65, -2.2, P, 3);
       this.pt(i + 1, -eb - 0.65, -2.2, P, 6);
       this.pt(i + 1, eb + 0.65, -2.2, P, 9);
-      g.quad(P, C_DECK_UNDER);
+      g.quad(P, pal.deckUnder);
+      if (this.neon) {
+        // R02 neon: light tubes on both parapet tops + a glowing line along each deck edge (viaducts drawn in light)
+        this.neonTube(i, i + 1, (k) => this.a2At(k) + 0.4, 1.035, 0.07, 0.035);
+        this.neonTube(i, i + 1, (k) => -this.a2At(k) - 0.4, 1.035, 0.07, 0.035);
+        this.neonTube(i, i + 1, (k) => this.a2At(k) + 0.68, 0.2, 0.03, 0.06);
+        this.neonTube(i, i + 1, (k) => -this.a2At(k) - 0.68, 0.2, 0.03, 0.06);
+      }
       if (i % 2 === 0) {
         const sa = this.sOf(i), sb = this.sOf(Math.min(r.n, i + 2));
         this.cuboidAlong(sa, sb, ea + 0.75, 0.5, 0.6, 0.75, TAG_CONCRETE);
@@ -556,20 +820,20 @@ export class ChunkBuilder {
         if (i < this.i0 || i > this.i1 || (i === this.i1 && i !== r.n)) continue;
         this.pt(i, 0, -2.6, this.t3, 0);
         const e = this.a2At(i);
-        g.box(this.t3[0], this.t3[1] - 1.5, this.t3[2], r.tx[i], r.tz[i], e + 1.2, 2.2, 1.6, C_PIER, this.gradeS(s), false);
+        g.box(this.t3[0], this.t3[1] - 1.5, this.t3[2], r.tx[i], r.tz[i], e + 1.2, 2.2, 1.6, pal.pier, this.gradeS(s), false);
       }
     }
   }
 
   private pier(i: number): void {
-    const r = this.r, g = this.out.main;
+    const r = this.r, g = this.out.main, pal = this.pal;
     const e = this.a2At(i);
     const top = r.y[i] - 2.2;
     const ground = Math.min(r.g[i], top - 1) - 1.5;
     const fx = r.tx[i], fz = r.tz[i];
     const x = r.x[i], z = r.z[i];
     // cap beam
-    g.box(x, top - 0.7, z, fx, fz, e - 0.5, 0.7, 1.4, C_PIER);
+    g.box(x, top - 0.7, z, fx, fz, e - 0.5, 0.7, 1.4, pal.pier);
     const hgt = top - 1.4 - ground;
     if (hgt > 1) {
       const wl = r.wl ? r.wl[i] : NaN;
@@ -580,8 +844,10 @@ export class ChunkBuilder {
       for (const side of this.minor ? [0] : [1, -1]) {
         const l = side * (e * 0.45);
         const cx = x - fz * l, cz = z + fx * l;
-        g.box(cx, cy, cz, fx, fz, cw, hgt / 2, cw, C_PIER);
-        if (water) g.box(cx, Math.max(ground + 1, (wl === wl ? wl : CONFIG.world.waterLevel) - 0.6), cz, fx, fz, cw + 0.08, 1.2, cw + 0.08, C_PIER_WET);
+        g.box(cx, cy, cz, fx, fz, cw, hgt / 2, cw, pal.pier);
+        // R02 neon: a glowing band round each column under the cap
+        if (this.neon && hgt > 6) this.neonBox(i, 0, cx, cy + hgt / 2 - 1.1, cz, fx, fz, cw + 0.05, 0.14, cw + 0.05);
+        if (water) g.box(cx, Math.max(ground + 1, (wl === wl ? wl : CONFIG.world.waterLevel) - 0.6), cz, fx, fz, cw + 0.08, 1.2, cw + 0.08, pal.pierWet);
         this.out.cols.push({ type: 'cuboid', c: [cx, cy, cz], h: [cw, hgt / 2, cw], fx, fz, pitch: 0, tag: TAG_CONCRETE });
       }
     }
@@ -859,7 +1125,7 @@ export class ChunkBuilder {
 
   // ───────────────────────────── streetlights ─────────────────────────────
   private streetlights(): void {
-    const r = this.r, g = this.out.main, lamp = this.out.lamp;
+    const r = this.r, g = this.out.main, lamp = this.out.lamp, steel = this.pal.steel;
     const f = r.features;
     for (let i = this.i0; i < this.i1; i++) {
       if (i % 8 !== 4) continue;
@@ -869,22 +1135,24 @@ export class ChunkBuilder {
       const fx = r.tx[i], fz = r.tz[i];
       if (!this.noMedian(i)) {
         this.pt(i, 0, 6.3, this.t3, 0);
-        g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.13, 5.5, 0.13, C_STEEL);
+        g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.13, 5.5, 0.13, steel);
         for (const side of [1, -1]) {
           this.pt(i, side * 2.4, 11.6, this.t3, 0);
-          g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 2.4, 0.07, 0.07, C_STEEL);
+          g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 2.4, 0.07, 0.07, steel);
           this.pt(i, side * 4.7, 11.45, this.t3, 0);
-          lamp.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.5, 0.1, 0.25, [1, 1, 1], 0, false);
+          if (this.neon) this.neonBox(i, side * 4.7, this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.55, 0.09, 0.3); // R02: neon head
+          else lamp.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.5, 0.1, 0.25, [1, 1, 1], 0, false);
         }
       } else {
         for (const side of [1, -1]) {
           const lp = side * (this.a2At(i) + 1.6);
           this.pt(i, lp, 5.6, this.t3, 0);
-          g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.13, 5.6, 0.13, C_STEEL);
+          g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.13, 5.6, 0.13, steel);
           this.pt(i, lp - side * 1.6, 11.2, this.t3, 0);
-          g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 1.6, 0.07, 0.07, C_STEEL);
+          g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 1.6, 0.07, 0.07, steel);
           this.pt(i, lp - side * 3.1, 11.05, this.t3, 0);
-          lamp.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.5, 0.1, 0.25, [1, 1, 1], 0, false);
+          if (this.neon) this.neonBox(i, lp - side * 3.1, this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.55, 0.09, 0.3); // R02: neon head
+          else lamp.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.5, 0.1, 0.25, [1, 1, 1], 0, false);
         }
       }
     }
@@ -1458,6 +1726,12 @@ export class ChunkBuilder {
       for (const side of [1, -1]) {
         if (this.laybyAt(s, side)) continue;
         this.pt(i, side * (this.hw + 0.45), 0.5, this.t3, 0);
+        if (this.neon) {
+          // R02 neon post: dark glass with a glowing cap in the district colour
+          g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.06, 0.5, 0.06, this.pal.white);
+          this.neonBox(i, side * (this.hw + 0.45), this.t3[0], this.t3[1] + 0.56, this.t3[2], fx, fz, 0.075, 0.07, 0.075);
+          continue;
+        }
         g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.06, 0.5, 0.06, C_WHITE);
         g.box(this.t3[0], this.t3[1] + 0.36, this.t3[2], fx, fz, 0.065, 0.07, 0.065, C_BLACK);
         g.box(this.t3[0], this.t3[1] + 0.22, this.t3[2], fx, fz, 0.068, 0.05, 0.068, side > 0 ? C_ORANGE : C_WHITE);
@@ -1479,7 +1753,7 @@ export class ChunkBuilder {
 
   /** A parking pocket beside the lane: tapered asphalt, a bench, a bin and a blue P sign. */
   private layby(lb: Layby): void {
-    const g = this.out.main, P = this.P;
+    const g = this.out.main, P = this.P, pal = this.pal;
     const side = lb.side;
     const n = Math.max(4, Math.ceil((lb.s1 - lb.s0) / 6));
     const verts: number[] = [], idx: number[] = [];
@@ -1496,23 +1770,23 @@ export class ChunkBuilder {
         const s2 = lb.s0 + ((lb.s1 - lb.s0) * (k + 1)) / n;
         const w2 = Math.max(0, wAt(s2));
         const bands: [number, number, number, number, ArrayLike<number>][] = [
-          [this.hw, this.hw + w + 0.01, this.hw + w2 + 0.01, 0, C_ASPH_C],
-          [this.hw + w + 0.01, this.hw + w + 0.6, this.hw + w2 + 0.6, -0.1, C_VERGE],
-          [this.hw + w + 0.6, this.hw + w + 3.2, this.hw + w2 + 3.2, -1.7, C_SKIRT],
+          [this.hw, this.hw + w + 0.01, this.hw + w2 + 0.01, 0, pal.asphC],
+          [this.hw + w + 0.01, this.hw + w + 0.6, this.hw + w2 + 0.6, -0.1, pal.verge],
+          [this.hw + w + 0.6, this.hw + w + 3.2, this.hw + w2 + 3.2, -1.7, pal.skirt],
         ];
         for (const [la, lbA, lbB, hOut, c] of bands) {
           const lb0 = la === this.hw ? this.hw : la, lb02 = la === this.hw ? this.hw : la - (w - w2);
-          const hIn = c === C_SKIRT ? -0.1 : 0;
+          const hIn = c === pal.skirt ? -0.1 : 0;
           if (side > 0) {
             this.ptS(s, lb0, hIn, P, 0);
-            this.ptS(s, lbA, c === C_ASPH_C ? 0 : hOut, P, 3);
-            this.ptS(s2, lbB, c === C_ASPH_C ? 0 : hOut, P, 6);
+            this.ptS(s, lbA, c === pal.asphC ? 0 : hOut, P, 3);
+            this.ptS(s2, lbB, c === pal.asphC ? 0 : hOut, P, 6);
             this.ptS(s2, lb02, hIn, P, 9);
           } else {
-            this.ptS(s, -lbA, c === C_ASPH_C ? 0 : hOut, P, 0);
+            this.ptS(s, -lbA, c === pal.asphC ? 0 : hOut, P, 0);
             this.ptS(s, -lb0, hIn, P, 3);
             this.ptS(s2, -lb02, hIn, P, 6);
-            this.ptS(s2, -lbB, c === C_ASPH_C ? 0 : hOut, P, 9);
+            this.ptS(s2, -lbB, c === pal.asphC ? 0 : hOut, P, 9);
           }
           g.quad(P, c);
         }
@@ -1551,8 +1825,8 @@ export class ChunkBuilder {
       const ux = P[3] - P[0], uz = P[5] - P[2], vx = P[6] - P[0], vz = P[8] - P[2];
       if (uz * vx - ux * vz < 0) {
         const Q = [P[9], P[10], P[11], P[6], P[7], P[8], P[3], P[4], P[5], P[0], P[1], P[2]];
-        g.quad(Q, C_ASPH_C);
-      } else g.quad(P, C_ASPH_C);
+        g.quad(Q, this.pal.asphC);
+      } else g.quad(P, this.pal.asphC);
     }
   }
 

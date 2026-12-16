@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createNeonRoadMaterial } from '../style/neonMaterial';
 
 /**
  * Shared highway materials (created once at init — never new variants mid-game) + the sign text atlas.
@@ -8,6 +9,7 @@ import * as THREE from 'three';
  *  - sign:     gantry / roadside text panels (atlas map + emissive at night)
  *  - flash:    ramp warning arrows (blink)
  *  - far:      low-detail far ribbons (no polygon offset games, cheaper)
+ *  - neon:     R02 neon roads (black glass + district-coloured light lines / tubes / pulses, per-vertex aNeon)
  */
 export interface HighwayMaterials {
   road: THREE.MeshStandardMaterial;
@@ -16,6 +18,7 @@ export interface HighwayMaterials {
   tunnel: THREE.MeshBasicMaterial;
   sign: THREE.MeshStandardMaterial;
   flash: THREE.MeshBasicMaterial;
+  neon: THREE.MeshStandardMaterial;
   atlas: SignAtlas;
 }
 
@@ -125,5 +128,6 @@ export function createHighwayMaterials(): HighwayMaterials {
   sign.name = 'highway-sign';
   const flash = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 1.0, 0.15) });
   flash.name = 'highway-flash';
-  return { road, far, lamp, tunnel, sign, flash, atlas };
+  const neon = createNeonRoadMaterial();
+  return { road, far, lamp, tunnel, sign, flash, neon, atlas };
 }

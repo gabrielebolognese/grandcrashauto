@@ -15,6 +15,10 @@ import { createHighwayMaterials, type HighwayMaterials } from './build/materials
 import { GeoBuf, rgb } from './build/GeoBuf';
 import { NetClient, type NetCellKind } from './NetClient';
 import { SITE_CELL, siteGateCellKnown, siteGatesOn } from './net/siteGates';
+import { NEON_KIND_TUBE, NEON_MINOR, isNeonStyle, roadStyle } from './style/styles';
+import { NeonRoadFx, initNeonRoadUniforms, neonWarmGeometry } from './style/neonMaterial';
+import { neonDistrictAt, newNeonDistrict } from '../terrain/neon/districts';
+import { warmMaterials } from '../core/warm';
 
 /**
  * Endless highway network (SPEC-PART3 §4, §8). Generation is PURE and ABSOLUTE (src/highway/net — also used by the
@@ -90,6 +94,9 @@ interface Hit {
 }
 
 const CELL = 64;
+/** R02: far-ribbon district lookups (sRGB → linear) */
+const FAR_DQ = newNeonDistrict();
+const linC = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 const cellKey = (cx: number, cz: number) => (cx + 50000) * 100000 + (cz + 50000);
 /** R01-b: country chunk group cell (m) */
 const GROUP = 1024;
@@ -109,6 +116,10 @@ export class Highways implements IHighways {
   private lastRefreshPos = new THREE.Vector3(1e9, 0, 1e9);
   private refreshT = 0;
   private farMesh: THREE.Mesh | null = null;
+  /** R02: glowing edge lines of far neon roads (the neon material) */
+  private farNeon: THREE.Mesh | null = null;
+  /** R02: neon road uniforms (pulses, blast ripples, the beat) */
+  private neonFx: NeonRoadFx | null = null;
   private farSig = '';
   private farT = 0;
   private farJob: Job | null = null;
@@ -157,6 +168,10 @@ export class Highways implements IHighways {
     this.warmGroup.visible = false;
     this.warmGroup.name = 'highway-warmup';
     engine.scene.add(this.warmGroup);
+    // R02: the neon road material (its own attribute set) compiles behind the loading bar too
+    initNeonRoadUniforms();
+    this.neonFx = new NeonRoadFx(this.ctx);
+    warmMaterials(this.ctx, [{ material: this.mats.neon, geometry: neonWarmGeometry() }]);
 
     events.on('originShift', ({ delta }) => this.onOriginShift(delta.x, delta.z));
     // traffic: R04 (src/features/traffic) reads the routed edges through trafficRoutes()
@@ -198,6 +213,11 @@ export class Highways implements IHighways {
       this.farMesh.geometry.dispose();
       this.farMesh.removeFromParent();
     }
+    if (this.farNeon) {
+      this.farNeon.geometry.dispose();
+      this.farNeon.removeFromParent();
+    }
+    this.neonFx?.clear();
     this.netClient.dispose();
   }
 
@@ -246,6 +266,7 @@ export class Highways implements IHighways {
     this.mats.sign.emissiveIntensity = 0.1 + night * 0.55;
     const on = Math.sin(this.time * Math.PI * 2 * CONFIG.highway.flashHz) > -0.2;
     this.mats.flash.color.setRGB(on ? 1.9 : 0.12, on ? 1.05 : 0.07, on ? 0.15 : 0.02);
+    this.neonFx?.update(realDt);
   }
 
   // ───────────────────────────── streaming ─────────────────────────────
@@ -570,7 +591,7 @@ export class Highways implements IHighways {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(c.anchor[0] - o.x, c.anchor[1], c.anchor[2] - o.z);
       m.castShadow = shadow;
-      m.receiveShadow = mat === this.mats.road;
+      m.receiveShadow = mat === this.mats.road || mat === this.mats.neon;
       m.matrixAutoUpdate = true;
       m.name = 'hw:' + c.key;
       this.ctx.engine.scene.add(m);
@@ -588,6 +609,7 @@ export class Highways implements IHighways {
     add(out.tun, this.mats.tunnel, false);
     add(out.sign, this.mats.sign, false);
     add(out.flash, this.mats.flash, false);
+    add(out.neon, this.mats.neon, false); // R02: neon glass + light tubes (empty for other styles)
     c.cols = out.cols;
     c.ambientSpecs = out.ambient;
     c.state = 'built';
@@ -773,6 +795,12 @@ export class Highways implements IHighways {
     const gb = new GeoBuf(ax, 0, az);
     const cA = rgb(0x50535c), cM = rgb(0xc9c4ba), cB = rgb(0xd8d0c0), cC = rgb(0x5a5c63);
     const P = new Array(12).fill(0);
+    // R02 neon roads from afar: dark glass ribbons + a glowing band along each edge (the neon material: district
+    // colour, pulses) so the realm's roads read as lines of light from a plane
+    const gbN = new GeoBuf(ax, 0, az, false, true);
+    const NC = new Array(12).fill(0), NE = new Array(16).fill(0), NP = new Array(12).fill(0);
+    const nStyle = roadStyle('neon');
+    const cN = rgb(nStyle.pavement[0]), cNM = rgb(nStyle.structure);
     let count = 0;
     const mh = CONFIG.highway.medianHalf;
     const farC = Math.min(farR, CONFIG.highway.country.farRadius);
@@ -805,6 +833,8 @@ export class Highways implements IHighways {
         }
       }
       const hw = halfPavedAt(r, r.L / 2);
+      const neon = isNeonStyle(r.style);
+      const nCode = NEON_KIND_TUBE + (minor ? NEON_MINOR : 0);
       for (const c of rec.chunks) {
         if (c.state === 'built') continue;
         const step = 4;
@@ -816,7 +846,30 @@ export class Highways implements IHighways {
             P[o + 1] = r.y[k] - r.bank[k] * l + h;
             P[o + 2] = r.z[k] + r.tx[k] * l;
           };
-          const strips: [number, number, number, number[]][] = minor ? [[-hw, hw, 0, cC]] : [[-hw, -mh, 0, cA], [-mh, mh, 0.05, cM], [mh, hw, 0, cA]];
+          const strips: [number, number, number, number[]][] = neon
+            ? minor ? [[-hw, hw, 0, cN]] : [[-hw, -mh, 0, cN], [-mh, mh, 0.05, cNM], [mh, hw, 0, cN]]
+            : minor ? [[-hw, hw, 0, cC]] : [[-hw, -mh, 0, cA], [-mh, mh, 0.05, cM], [mh, hw, 0, cA]];
+          if (neon) {
+            for (const side of [1, -1]) {
+              const lo = side * (hw - 1.4), hi = side * hw;
+              const ls = side > 0 ? [lo, hi, hi, lo] : [hi, lo, lo, hi];
+              for (let q = 0; q < 4; q++) {
+                const k = q === 0 || q === 1 ? i : j;
+                NP[3 * q] = r.x[k] - r.tz[k] * ls[q];
+                NP[3 * q + 1] = r.y[k] - r.bank[k] * ls[q] + 0.12;
+                NP[3 * q + 2] = r.z[k] + r.tx[k] * ls[q];
+                const dq = neonDistrictAt(r.x[k], r.z[k], FAR_DQ);
+                NC[3 * q] = linC(dq.r);
+                NC[3 * q + 1] = linC(dq.g);
+                NC[3 * q + 2] = linC(dq.b);
+                NE[4 * q] = k * r.ds;
+                NE[4 * q + 1] = side * hw;
+                NE[4 * q + 2] = 0;
+                NE[4 * q + 3] = nCode;
+              }
+              gbN.quadX(NP, NC, NE);
+            }
+          }
           for (const [l0, l1, h, col] of strips) {
             pt(i, l0, h, 0);
             pt(i, l1, h, 3);
@@ -852,6 +905,22 @@ export class Highways implements IHighways {
       this.farMesh.geometry.dispose();
       this.farMesh.removeFromParent();
       this.farMesh = null;
+    }
+    if (this.farNeon) {
+      this.farNeon.geometry.dispose();
+      this.farNeon.removeFromParent();
+      this.farNeon = null;
+    }
+    const geoN = gbN.toGeometry();
+    if (geoN) {
+      const o = this.ctx.origin.offset;
+      const m = new THREE.Mesh(geoN, this.mats.neon);
+      m.position.set(ax - o.x, 0, az - o.z);
+      m.receiveShadow = false;
+      m.castShadow = false;
+      m.name = 'hw:farNeon';
+      this.ctx.engine.scene.add(m);
+      this.farNeon = m;
     }
     if (geo) {
       const o = this.ctx.origin.offset;
