@@ -1121,7 +1121,7 @@ export class ScatterRenderer {
   }
 
   /** A bouncy thing hit softly squashes and stretches for `scatter.colliders.wobble` s (strength 0..0.35). */
-  wobbleInstance(cx: number, cz: number, t: number, i: number, strength: number): void {
+  wobbleInstance(cx: number, cz: number, t: number, i: number, strength: number, cap = 24): void {
     const c = this.chunks.get(ck(cx, cz));
     const D = c?.data;
     if (!c || !D || i >= D.counts[t]) return;
@@ -1135,10 +1135,36 @@ export class ScatterRenderer {
         return;
       }
     }
-    if (this.wobbles.length >= 24) return;
+    if (this.wobbles.length >= cap) return;
     const base = new Float32Array(16);
     base.set(D.mats.subarray(o, o + 16));
     this.wobbles.push({ c, data: D, t, i, age: 0, dur: Math.max(0.1, CONFIG.terrain.scatter.colliders.wobble), amp, base });
+  }
+
+  // T4 hook (B18): the jelly wobble: standing instances of type t within radius of a LOCAL point jiggle (strength fades
+  // with distance, ≤ max new, ≤ 64 wobbling at once). Returns how many started.
+  wobbleNear(t: number, center: THREE.Vector3, radius: number, strength: number, max: number, offX: number, offZ: number): number {
+    if (!(radius > 0) || t < 0) return 0;
+    const ax = center.x + offX, az = center.z + offZ;
+    const c0 = Math.floor((ax - radius) / CH), c1 = Math.floor((ax + radius) / CH);
+    const r0 = Math.floor((az - radius) / CH), r1 = Math.floor((az + radius) / CH);
+    let n = 0;
+    for (let cz = r0; cz <= r1 && n < max; cz++) {
+      for (let cx = c0; cx <= c1 && n < max; cx++) {
+        const D = this.chunks.get(ck(cx, cz))?.data;
+        if (!D || t >= D.counts.length) continue;
+        const cnt: number = D.counts[t];
+        const off: number = D.offsets[t];
+        for (let i = 0; i < cnt && n < max; i++) {
+          const o = (off + i) * ST_MAT;
+          const d = len2(cx * CH + D.mats[o + 12] - ax, cz * CH + D.mats[o + 14] - az);
+          if (d > radius || this.broken.has(cx + ',' + cz + ',' + t + ',' + i)) continue;
+          this.wobbleInstance(cx, cz, t, i, strength * (1 - d / radius) + 0.04, 64);
+          n++;
+        }
+      }
+    }
+    return n;
   }
 
   /** Put a wobbling instance back to its rest matrix (before it breaks). */

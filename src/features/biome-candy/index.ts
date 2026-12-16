@@ -1,0 +1,415 @@
+/**
+ * B18 · Pastel Sugarlands (T4) — the live module of the def src/terrain/biomes/defs/b18-candy.ts (Codex 'B18'). East-
+ * south-east in ring 3 the world melts into sugar: this module fizzes the soda lakes (`soda.ts`), erupts them into
+ * foam geysers that throw cars and boats into the sky (`geysers.ts`), pops lollipop discs off their sticks as rolling
+ * wheels (`lolly.ts`), makes the squashy world jiggle after every blast (`jelly.ts`) and owns the candy sounds
+ * (`sound.ts`). Feature `candy` = `ctx.features.candy`.
+ */
+import * as THREE from 'three';
+import { CONFIG } from '../../config';
+import { len2 } from '../../core/math';
+import { warmMaterials } from '../../core/warm';
+import type { GameContext } from '../../game/contracts';
+import { registerFeature, type FeatureSystem } from '../../game/features';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
+import { CAKE_CELL, SODA, cakesInRect, tierR, type CakeSite } from '../../terrain/candy/kit';
+import { lakeWobble } from '../../terrain/gen/height';
+import { noiseFor } from '../../terrain/gen/noise';
+import { CC } from './config';
+import { Geysers } from './geysers';
+import { JellyWobble } from './jelly';
+import { LollyDiscs } from './lolly';
+import { SodaLakes, candyAt, type SodaLake } from './soda';
+import { CandySound } from './sound';
+
+const NAME = 'candy';
+
+declare module '../../game/features' {
+  interface FeatureMap {
+    candy: CandySystem;
+  }
+}
+
+const _v = new THREE.Vector3();
+
+export class CandySystem implements FeatureSystem {
+  readonly name = NAME;
+  readonly sound: CandySound;
+  readonly soda: SodaLakes;
+  readonly geysers: Geysers;
+  readonly discs: LollyDiscs;
+  readonly jelly: JellyWobble;
+  /** The sugarlands are within 9 km (checked every second). */
+  near = false;
+  private nearT = 0;
+  private offs: (() => void)[] = [];
+
+  constructor(readonly ctx: GameContext) {
+    this.sound = new CandySound(ctx);
+    this.soda = new SodaLakes(ctx);
+    this.geysers = new Geysers(ctx, this.soda, this.sound);
+    this.discs = new LollyDiscs(ctx, this.sound);
+    this.jelly = new JellyWobble(ctx, this.sound);
+  }
+
+  init(): void {
+    const ctx = this.ctx;
+    ctx.engine.scene.add(this.soda.mesh, this.geysers.mesh, this.discs.mesh);
+    this.discs.hook();
+    const ev = ctx.events;
+    this.offs.push(
+      ev.on('blast', (e) => {
+        if (!this.near) return;
+        this.jelly.onBlast(e.position, e.radius);
+        this.sodaHit(e.position, e.tier === 'small' ? 0.6 : 1);
+      }),
+      ev.on('explosion', (e) => {
+        if (this.near) this.sodaHit(e.position, 1);
+      }),
+      ev.on('waterEntry', (e) => {
+        if (!this.near || e.kind !== 'lake') return;
+        if (e.mass < 200 && e.velocity.length() < 12) return;
+        this.sodaHit(e.position, 1, true);
+      }),
+      ev.on('planeImpact', (e) => {
+        if (this.near && !e.replay) this.sodaHit(e.position, 1, true);
+      }),
+      ev.on('originShift', () => this.soda.onOriginShift()),
+      ev.on('physicsBudget.cleanup', () => this.discs.clear()),
+    );
+  }
+
+  warmup(): void {
+    warmMaterials(this.ctx, [
+      { material: this.soda.material },
+      { material: this.geysers.material, instanced: 'color', geometry: this.geysers.mesh.geometry },
+      { material: this.discs.mesh.material as THREE.Material, instanced: 'color', geometry: this.discs.mesh.geometry },
+    ]);
+  }
+
+  /** Something hit the water / blew up at a LOCAL point: a soda lake there erupts (cooldown unless `water`). */
+  private sodaHit(p: THREE.Vector3, k: number, water = false): void {
+    const lake = this.soda.lakeAtLocal(p.x, p.z);
+    if (!lake) return;
+    if (!water && p.y > lake.level + CC.blastHeight * k) return;
+    const o = this.ctx.origin.offset;
+    this.geysers.erupt(lake, p.x + o.x, p.z + o.z);
+  }
+
+  update(dt: number): void {
+    const ctx = this.ctx;
+    const realDt = ctx.engine.realDt ?? dt;
+    if ((this.nearT -= realDt) <= 0) {
+      this.nearT = 1;
+      let w = 0;
+      try {
+        w = ctx.terrain?.biomeWeightNear?.(NAME, 9000) ?? 0;
+      } catch {
+        w = 0;
+      }
+      this.near = w > 0;
+      this.discs.hook();
+    }
+    const suspended = !!(ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
+    this.soda.update(dt, this.near && !suspended);
+    this.geysers.update(dt);
+    this.discs.update(dt);
+  }
+
+  status(): Record<string, unknown> {
+    return {
+      near: this.near,
+      sodaLakes: [...this.soda.lakes.values()].map((l) => `${l.name} ${Math.round(l.r0 * 2)} m`),
+      soda: { ...this.soda.stats },
+      geysers: { ...this.geysers.stats, columns: this.geysers.active },
+      discs: { ...this.discs.stats },
+      jelly: { ...this.jelly.stats },
+    };
+  }
+
+  dispose(): void {
+    for (const f of this.offs) f();
+    this.offs.length = 0;
+    this.geysers.dispose();
+    this.discs.dispose();
+    this.soda.dispose();
+    this.sound.dispose();
+  }
+}
+
+let sys: CandySystem | null = null;
+registerFeature({ name: NAME, ids: ['B18'], slot: 'postVehicle', order: 7, create: (ctx) => (sys = new CandySystem(ctx)) });
+
+// ─────────────────────────────── helpers ───────────────────────────────
+
+function focusAbs(ctx: GameContext): { x: number; y: number; z: number } {
+  const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+  return { x: f.x + ctx.origin.offset.x, y: f.y, z: f.z + ctx.origin.offset.z };
+}
+
+const deg = (dx: number, dz: number) => (((Math.atan2(dx, -dz) * 180) / Math.PI) % 360 + 360) % 360;
+
+function say(ctx: GameContext, text: string): void {
+  ctx.events.emit('toast', { text: text.startsWith('error: ') ? text.slice(7) : text });
+}
+
+function numAfter(w: string[], key: string): number {
+  const i = w.indexOf(key);
+  const v = i >= 0 ? parseFloat(w[i + 1] ?? '') : NaN;
+  return Number.isFinite(v) ? v : NaN;
+}
+
+function vehicleOf(w: string[]): string {
+  if (w.includes('car')) return ' as car';
+  if (w.includes('jumbo')) return ' as plane.jumbo';
+  if (w.includes('wraith') || w.includes('jet')) return ' as plane.wraith';
+  if (w.includes('viper')) return ' as plane.viper';
+  if (w.includes('hammerhead')) return ' as plane.hammerhead';
+  return '';
+}
+
+const isAir = (w: string[]) => w.includes('air') || w.some((x) => x === 'viper' || x === 'jet' || x === 'wraith' || x === 'jumbo' || x === 'hammerhead' || x === 'plane');
+
+/** Teleport to an ABSOLUTE point (air: agl + heading [+ speed]; ground: alt ground). */
+function go(ctx: GameContext, x: number, z: number, heading: number, w: string[], defAgl: number, ground: boolean): string {
+  const agl = numAfter(w, 'agl');
+  const speed = numAfter(w, 'speed');
+  const as = vehicleOf(w);
+  const spd = Number.isFinite(speed) ? speed : as.includes('plane') && !ground ? 180 : 0;
+  return ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} ${ground ? 'alt ground' : `agl ${Math.round(Number.isFinite(agl) ? agl : defAgl)}`} heading ${Math.round(heading)}${spd > 0 ? ` speed ${Math.round(spd)}` : ''}${as}`);
+}
+
+/** Where to search: the player when in the sugarlands, else the nearest candy site (W02). */
+function searchFrom(ctx: GameContext): { x: number; z: number; far: boolean } | null {
+  const p = focusAbs(ctx);
+  if (candyAt(p.x, p.z) || (ctx.terrain?.biomeWeightNear?.(NAME, 6000) ?? 0) > 0) return { x: p.x, z: p.z, far: false };
+  const s = ctx.terrain?.findBiome?.(NAME, p.x, p.z);
+  return s ? { x: s.ax, z: s.az, far: true } : null;
+}
+
+// ─────────────────────────────── soda lakes ───────────────────────────────
+
+/** The nearest soda lake (around you, else around the nearest sugarlands). */
+function findSoda(ctx: GameContext): { lake: SodaLake; far: boolean } | null {
+  const S = sys;
+  const from = searchFrom(ctx);
+  if (!S || !from) return null;
+  const lake = S.soda.nearest(from.x, from.z, from.far ? 20000 : 14000);
+  return lake ? { lake, far: from.far } : null;
+}
+
+/** On the shore facing the lake (55 m out of the water, on the side toward `from`). */
+function sodaShore(lake: SodaLake, fromX: number, fromZ: number, back = 55): { x: number; z: number; heading: number } {
+  let dx = fromX - lake.ax;
+  let dz = fromZ - lake.az;
+  const l = len2(dx, dz);
+  if (l < 1) {
+    dx = 0;
+    dz = 1;
+  } else {
+    dx /= l;
+    dz /= l;
+  }
+  const n = noiseFor(CONFIG.game.seed);
+  const px = lake.ax + dx * lake.r0;
+  const pz = lake.az + dz * lake.r0;
+  const wob = lakeWobble(n, lake.L, px, pz);
+  const r = lake.r0 * wob + back;
+  return { x: lake.ax + dx * r, z: lake.az + dz * r, heading: deg(-dx, -dz) };
+}
+
+function sodaCommand(w: string[], ctx: GameContext): string {
+  const f = findSoda(ctx);
+  if (!f) return 'error: no soda lake found (the sugarlands are ring 3, east-south-east: biome go candy first)';
+  const { lake } = f;
+  const p = focusAbs(ctx);
+  const from = f.far ? { x: lake.ax + 1, z: lake.az + 400 } : p;
+  const air = isAir(w);
+  const s = sodaShore(lake, from.x, from.z, air ? 900 : 55);
+  const rep = go(ctx, s.x, s.z, s.heading, w, 70, !air);
+  if (rep.startsWith('error')) return rep;
+  return `🥤 ${lake.name}: ${Math.round(lake.r0 * 2)} m of fizzing ${SODA[lake.flavour].name.toLowerCase()} soda ahead · drive in, drop a bomb or crash a plane into it and it erupts (geyser)`;
+}
+
+function geyserCommand(_w: string[], ctx: GameContext): string {
+  const S = sys;
+  if (!S) return 'error: the sugarlands are not running';
+  const p = focusAbs(ctx);
+  const lake = S.soda.nearest(p.x, p.z, 7000);
+  if (!lake) return 'error: no soda lake within 7 km (soda go first)';
+  const n = S.geysers.erupt(lake, NaN, NaN, true);
+  return `🌋🥤 ${lake.name} erupts: ${n} foam columns up to ${CC.heightMax} m for ${CC.eruption} s · anything within ${CC.pushR} m of a column goes up at ${CC.pushMin}–${CC.pushMax} m/s`;
+}
+
+// ─────────────────────────────── cake mountains ───────────────────────────────
+
+function findCake(ctx: GameContext, great: boolean): { cake: CakeSite; far: boolean } | null {
+  const from = searchFrom(ctx);
+  if (!from) return null;
+  const seed = CONFIG.game.seed;
+  for (const R of [CAKE_CELL * 2, CAKE_CELL * 5]) {
+    const list = cakesInRect(seed, from.x - R, from.z - R, from.x + R, from.z + R, []).filter((c) => candyAt(c.ax, c.az));
+    let best: CakeSite | null = null;
+    let bv = -Infinity;
+    for (const c of list) {
+      const v = (great && c.great ? 1e9 : 0) - len2(c.ax - from.x, c.az - from.z);
+      if (v > bv) {
+        bv = v;
+        best = c;
+      }
+    }
+    if (best && (!great || best.great || R > CAKE_CELL * 2)) return { cake: best, far: from.far };
+  }
+  return null;
+}
+
+function cakeName(c: CakeSite): string {
+  return c.great ? 'the Great Layer Cake' : `a ${c.n}-tier cake mountain`;
+}
+
+function cakeCommand(w: string[], ctx: GameContext): string {
+  const great = w.includes('great') || w.includes('biggest');
+  const f = findCake(ctx, great);
+  if (!f) return 'error: no cake mountain found (biome go candy first)';
+  const c = f.cake;
+  const p = focusAbs(ctx);
+  let dx = (f.far ? c.ax + 1 : p.x) - c.ax;
+  let dz = (f.far ? c.az + 1 : p.z) - c.az;
+  const l = Math.max(1, len2(dx, dz));
+  dx /= l;
+  dz /= l;
+  if (w.includes('top')) {
+    const r = tierR(c, c.n - 1) * 0.45;
+    const rep = go(ctx, c.ax + dx * r, c.az + dz * r, deg(-dx, -dz), w, 3, true);
+    return rep.startsWith('error') ? rep : `🎂 on top of ${cakeName(c)}, ${Math.round(c.H)} m above the dunes${c.great ? ' beside the cherry' : ''}`;
+  }
+  const air = isAir(w);
+  const back = air ? c.R + 2600 : c.R * 1.45;
+  const rep = go(ctx, c.ax + dx * back, c.az + dz * back, deg(-dx, -dz), w, Math.round(c.H * 0.75), !air);
+  if (rep.startsWith('error')) return rep;
+  return `🎂 ${cakeName(c)}: ${Math.round(c.H)} m, ${c.n} tiers of sponge and cream, ${Math.round(c.R * 2)} m across · cake go top · blast its bottom tier`;
+}
+
+// ─────────────────────────────── commands ───────────────────────────────
+
+const DOC_CANDY = 'candy [status | go [air|car] | soda [car|air] | geyser | cake [great] [air|top] | restore] — B18 Pastel Sugarlands';
+
+function candyCommand(args: string[], ctx: GameContext): string {
+  const S = sys;
+  if (!S) return 'error: the sugarlands are not running';
+  const sub = args[0] ?? 'status';
+  const w = args.slice(1);
+  if (sub === 'status' || sub === 'info') return JSON.stringify(S.status());
+  if (sub === 'go' || sub === 'goto') {
+    const p = focusAbs(ctx);
+    const site = ctx.terrain?.findBiome?.(NAME, p.x, p.z);
+    if (!site) return 'error: no sugarlands within reach (biome go candy)';
+    const rep = go(ctx, site.ax, site.az, 120, w, 400, w.includes('ground') || w.includes('car'));
+    if (rep.startsWith('error')) return rep;
+    return `🍭 Pastel Sugarlands · ${Math.round(len2(site.ax - p.x, site.az - p.z) / 1000)} km away · ${rep}`;
+  }
+  if (sub === 'soda' || sub === 'lake') return sodaCommand(w[0] === 'go' ? w.slice(1) : w, ctx);
+  if (sub === 'geyser' || sub === 'erupt' || sub === 'fizz') return geyserCommand(w, ctx);
+  if (sub === 'cake') return cakeCommand(w[0] === 'go' ? w.slice(1) : w, ctx);
+  if (sub === 'restore' || sub === 'stop') {
+    S.geysers.stopAll();
+    S.discs.clear();
+    return '🍭 geysers off, rolling lollipop discs cleared';
+  }
+  if (sub === 'wobble' || sub === 'jiggle') {
+    const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+    const n = S.jelly.onBlast(_v.copy(f), 40);
+    return `🍮 ${n} squashy things around you jiggle`;
+  }
+  return `error: candy ${sub}? (${DOC_CANDY})`;
+}
+
+registerAgentCommand('candy', (a, _r, ctx) => candyCommand(a, ctx), DOC_CANDY, { feature: NAME, aliases: ['sugarlands'] });
+registerAgentCommand('soda', (a, _r, ctx) => sodaCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'soda go [car|truck|air|viper] — the nearest soda lake of the Pastel Sugarlands: on its shore facing the fizz (car: drive in and it erupts)', { feature: NAME });
+registerAgentCommand('geyser', (a, _r, ctx) => geyserCommand(a, ctx), 'geyser — the nearest soda lake (≤ 7 km) erupts now: 5–12 foam columns 80–200 m high for 8 s, throwing cars, boats and planes within 15 m into the air', { feature: NAME, aliases: ['sodageyser'] });
+registerAgentCommand('cake', (a, _r, ctx) => cakeCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'cake go [great] [air|top] [viper|car] — the nearest cake mountain of the sugarlands (great = the Great Layer Cake, 1.2 km, 6 tiers, a cherry on top): at its foot, 2.6 km out in the air, or on top', { feature: NAME, aliases: ['cakemountain'] });
+
+registerAgentState(NAME, () => (sys ? { near: sys.near, sodaLakes: sys.soda.stats.lakes, geysers: sys.geysers.active, eruptions: sys.geysers.stats.eruptions, launched: sys.geysers.stats.launched, discs: sys.discs.stats.rolling, popped: sys.discs.stats.popped, wobbled: sys.jelly.stats.wobbled } : null));
+
+// ─────────────────────────────── places, targets ───────────────────────────────
+
+let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
+registerPlace(
+  Object.assign((ctx: GameContext): PlaceDef[] => {
+    if (!sys || !ctx.game || !ctx.origin || !ctx.terrain?.findBiome) return [];
+    const p = focusAbs(ctx);
+    if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 10000) return placeCache.list;
+    const list: PlaceDef[] = [];
+    try {
+      const f = findSoda(ctx);
+      if (f) {
+        const from = f.far ? { x: f.lake.ax + 1, z: f.lake.az + 400 } : p;
+        const s = sodaShore(f.lake, from.x, from.z);
+        list.push({ id: 'candy.soda', name: `Pastel Sugarlands · ${f.lake.name}`, icon: '🥤', category: 'biome', feature: NAME, ax: s.x, az: s.z, ring: 3, blurb: 'A fizzing soda lake. Drive in, drop a bomb or crash a plane into it: foam geysers 200 m high throw everything into the sky.', arrive: { agl: 3, speed: 0, heading: s.heading } });
+      }
+      const c = findCake(ctx, true);
+      if (c) {
+        const k = c.cake;
+        list.push({ id: 'candy.cake', name: `Pastel Sugarlands · ${k.great ? 'The Great Layer Cake' : 'Cake Mountain'}`, icon: '🎂', category: 'biome', feature: NAME, ax: k.ax, az: k.az + k.R + 2600, ring: 3, blurb: `${k.n} tiers of sponge and cream rising ${Math.round(k.H)} m, icing dripping over every edge${k.great ? ', a cherry the size of a stadium on top' : ''}.`, arrive: { agl: Math.round(k.H * 0.75), speed: 0, heading: 0 } });
+      }
+    } catch {
+      /* no terrain yet */
+    }
+    placeCache = { x: p.x, z: p.z, list };
+    return list;
+  }, { feature: NAME }),
+);
+
+registerTargetProvider((words, ctx) => {
+  if (!sys || !words.length) return null;
+  const w0 = words[0];
+  if (w0 === 'soda' || w0 === 'fizz' || (w0 === 'soda' && words[1] === 'lake')) {
+    const f = findSoda(ctx);
+    return f ? { x: f.lake.ax, z: f.lake.az, name: f.lake.name } : null;
+  }
+  if (w0 === 'cake' || w0 === 'layer' || (w0 === 'great' && words[1] === 'cake')) {
+    const f = findCake(ctx, true);
+    return f ? { x: f.cake.ax, z: f.cake.az, name: cakeName(f.cake) } : null;
+  }
+  return null;
+}, NAME);
+
+// ─────────────────────────────── god menu, Codex ───────────────────────────────
+
+const GOD: { id: string; label: string; icon: string; command: string }[] = [
+  { id: 'candy.geyser', label: 'Erupt the nearest soda lake', icon: '🥤', command: 'geyser' },
+  { id: 'candy.soda', label: 'Drive into a soda lake', icon: '🚗', command: 'soda go car' },
+  { id: 'candy.cake', label: 'Fly to the Great Layer Cake', icon: '🎂', command: 'cake go great air viper speed 160' },
+  { id: 'candy.wobble', label: 'Jiggle the candy around you', icon: '🍮', command: 'candy wobble' },
+];
+for (const g of GOD) {
+  registerGodItem({
+    id: g.id,
+    tab: 'chaos',
+    section: 'Pastel Sugarlands',
+    label: g.label,
+    icon: g.icon,
+    feature: NAME,
+    kind: 'button',
+    command: g.command,
+    onPress: () => {
+      const ctx = sys?.ctx;
+      if (ctx) say(ctx, ctx.commands.exec(g.command));
+    },
+  });
+}
+
+registerCodex({
+  id: 'B18',
+  title: 'Candy pastel land',
+  pitch:
+    'Pink dunes, cake mountains and soda lakes: everything squishes and sprinkles fly. East-south-east in the fantasy ring the world melts into sugar: pink sugar dunes and pastel meadows, lollipop groves, gumdrop bushes, candy-cane posts, marshmallow boulders, wobbling jelly cubes, cupcake cottages and cotton-candy farms under a candy-floss sky. Cake mountains rise in 3 to 6 tiers of sponge and cream, icing dripping over every edge (the Great Layer Cake stands 1.2 km tall with a cherry the size of a stadium on top). Soda lakes fizz cola, lime and berry: drive in, drop a bomb or crash a plane into one and it erupts, a dozen foam columns up to 200 m high that throw cars and boats into the sky. Plough through a lollipop grove and the discs pop off their sticks and roll away like wheels; every blast makes the squashy world jiggle, and explosions throw sprinkles and pastel smoke instead of soot. Chocolate rivers wind between the cakes; powdered sugar dusts the tops.',
+  category: 'World',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys. Tab → Teleport → Biomes → Pastel Sugarlands, or Places → Soda Lake / Cake Mountain. Tab → Chaos → Pastel Sugarlands → Erupt the nearest soda lake, Drive into a soda lake, Fly to the Great Layer Cake.',
+    pad: 'GOD → Teleport → Places → Soda Lake · GOD → Chaos → Pastel Sugarlands.',
+    phone: '☰ GOD → Teleport → Places → Soda Lake · ☰ → Chaos → Pastel Sugarlands.',
+  },
+  tryIt: 'day; soda go car; gas; wait 4; geyser',
+});

@@ -574,6 +574,13 @@ export class Terrain implements ITerrain {
     return this.scatter.near(MODEL_KEYS.indexOf(model), center, radius, out, max, off.x, off.z);
   }
 
+  // T4 hook (B18): jelly wobble of a scatter model's standing instances near a LOCAL point (Scatter.wobbleNear).
+  scatterWobble(model: string, center: THREE.Vector3, radius: number, strength: number, max = 32): number {
+    if (!this.scatter || this.suspended) return 0;
+    const off = this.ctx.origin.offset;
+    return this.scatter.wobbleNear(MODEL_KEYS.indexOf(model), center, radius, strength, max, off.x, off.z);
+  }
+
   /** B14 · re-tint standing instances of a scatter model near a LOCAL point (see ITerrain.scatterRetint). */
   scatterRetint(model: string, center: THREE.Vector3, radius: number, r: number, g: number, b: number, max = 64): number {
     if (!this.scatter || this.suspended) return 0;

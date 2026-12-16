@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 643 · 2026-12-17
+Endpoint version: 644 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1164,6 +1164,52 @@ down. `ribs go air viper speed 190`, `skeleton collapse nearest`.
   - *Toll unpaid:* `time 17:30; tollgate smash; wait 8`.
   - *The skull sobs:* `time 19:30; weepingskull go air; wait 4; weepingskull sob; wait 10`.
   - *Skull derby:* `bones derby; wait 12`.
+
+### B18 · Candy pastel land (Pastel Sugarlands)
+
+**Pastel Sugarlands.** Ring 3, east-south-east: the world melts into sugar. Pink dunes, cake mountains and soda lakes:
+everything squishes and sprinkles fly. `soda go car; gas; wait 4; geyser`.
+
+- **Where:** `biome go candy [agl N]` or `candy go [air|car]` (the nearest sugarlands' centre). Places → Pastel
+  Sugarlands · <Flavour> Lake (the nearest soda lake's shore) / The Great Layer Cake (or Cake Mountain).
+- **The land:** pink sugar dunes (smooth swells 10–60 m), pastel sugar meadows (mint, lemon, lavender, baby blue),
+  sprinkles on the ground, fizzy foam lines on the lake shores, chocolate-brown banks along the rivers (the rivers
+  and the far seas are chocolate). Sky candy-floss pink and blue, pink-white clouds, rainbow sprinkles drifting in
+  the air, powdered sugar on everything above 900 m. Explosions here are the `candy` style: pastel smoke, sprinkle
+  chips, no soot.
+- **Cake mountains** (one per 7 km cell): 3–6 stacked tiers of sponge (vanilla, chocolate, strawberry, lemon) with
+  cream and jam fillings in the walls, icing dripping over every tier edge, sprinkled icing on every ledge, gumdrops
+  on the ledges, a cream slump at the foot. 400–1,100 m tall. **The Great Layer Cake** (1 in ~6): 1.2 km, 6 tiers, a
+  cherry the size of a stadium on top. `cake go [great] [air|top] [viper|car]`. Some cake tops hold a little soda pool.
+- **Scatter:** lollipop trees 6–18 m (swirled discs that glow softly at night), gumdrop bushes, candy-cane posts,
+  marshmallow boulders and jelly cubes 2–8 m (bouncy: cars bounce off them), cupcake cottages, cotton-candy trees;
+  sugar villages (cupcake cottages round a gumball machine, a gingerbread-style hall, a candy factory with pipes and
+  tanks, wafer fences) and cotton-candy farms. Roads are the candy-stripe style (red / white stripes, candy-cane rails).
+- **Lollipop pops:** ram, shoot or blast a lollipop tree and its disc pops off the stick and **rolls away like a
+  wheel** (a real physics body, 7–15 m/s along the hit, bowling over what it meets; ≤ 16 at once, gone after ~24 s),
+  with a burst of candy chips. A monster truck through a grove = a stampede of rolling candy.
+- **Jelly wobble:** every blast in the sugarlands makes the squashy things around it (gumdrops, marshmallows, jelly
+  cubes, cupcakes, cotton candy, lollipops) jiggle for ~1.5 s, out to 2.6× the blast's reach (≤ 64 at once), with a
+  rubbery squeak. `candy wobble` jiggles everything around you.
+- **Soda lakes** (lakes ×2.5): every lake in the sugarlands is soda: **cola**, **lime** or **berry**, fizzing
+  (bubbles rising and popping, a foam line at the shore). `soda go [car|air|viper]` puts you on the shore facing it.
+- **Soda geysers (the surprise):** anything that falls into a soda lake (a car, a bomb, a plane crash) or a blast on
+  it sets the lake off: **5–12 foam columns 80–200 m high** burst across it over ~1.5 s and stand for 8 s (crowned
+  with splashes, the whole lake boiling white), then collapse into falling foam. Everything within 15 m of a column
+  in its first 2 s is thrown straight up at 25–40 m/s: cars, boats, planes. Cooldown 45 s per lake for the automatic
+  trigger; `geyser` erupts the nearest soda lake (≤ 7 km) any time.
+- **Commands:** `candy [status|go|soda|geyser|cake|wobble|restore]`, `soda go [car|air]`, `geyser`,
+  `cake go [great] [air|top]`. Target words for `fly … target`: `soda`, `cake`. `gca.json().features.candy`:
+  `{ near, sodaLakes, geysers, eruptions, launched, discs, popped, wobbled }`; `gca.json().features.world.biome` is
+  `'candy'` inside.
+- **God menu:** Chaos → Pastel Sugarlands → Erupt the nearest soda lake · Drive into a soda lake · Fly to the Great
+  Layer Cake · Jiggle the candy around you.
+- **Filmable scenes:**
+  - *Soda launch:* `day; soda go car; gas; wait 4; geyser; cam director; wait 10` — the car rolls into a cola lake
+    and the lake erupts under it, flinging it 100 m up between the foam columns.
+  - *Cake flyby:* `day; weather clear; cake go great air viper speed 160; wait 12` — the Great Layer Cake and its
+    cherry fill the windscreen.
+  - *Lollipop stampede:* `day; biome go candy agl 3; wait 3; gas; wait 8` through a grove, or a rocket into one.
 
 ### B23 · Neon realm
 
@@ -8542,6 +8588,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v644 · 2026-12-17:** Pastel Sugarlands comes alive: every lake there fizzes cola, lime or berry and ERUPTS when a car, bomb or plane falls in (5–12 foam columns up to 200 m, throwing cars into the sky); lollipop discs pop off and roll away like wheels; blasts make the candy jiggle. Try: soda go car; gas; wait 4; geyser (or God → Chaos → Pastel Sugarlands).
 
 - **v643 · 2026-12-17:** Planes above ~2.2 km leave contrails that hang for 90 s (pink at sunset), hard pulls in humid air spin wingtip vortices, jets near Mach 1 wear a vapour cone and the boom's ground carpet shatters windows and knocks people flat on low passes. Try: boompass 45 1.3 on a downtown street, smoke rainbow, or GOD → World → Air → Smoke trails.
 
