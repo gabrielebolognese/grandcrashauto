@@ -133,6 +133,7 @@ const _tq = { x: 0, y: 0, z: 0 };
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const _bt = { x: 0, y: 0, z: 0 } as RAPIER_T.Vector3;
 const _bv = { x: 0, y: 0, z: 0 } as RAPIER_T.Vector3;
+const _ct = { x: 0, y: 0, z: 0 } as RAPIER_T.Vector3; // T1 hook (HEALTH-538): collider translation target
 const _quat = new THREE.Quaternion();
 const _half = new THREE.Vector3();
 const _vel = new THREE.Vector3();
@@ -616,7 +617,7 @@ export class TornadoSystem implements FeatureSystem, TornadoApi {
         if (!tag || tag.kind !== 'prop' || tag.id === undefined) continue;
         const col = world.getCollider(qTopple[i]);
         if (!col) continue;
-        const t = col.translation();
+        const t = col.translation(_ct); // T1 hook (HEALTH-538): no per-call Vector
         const dx = t.x - lx, dz = t.z - lz;
         if (dx * dx + dz * dz > c.rc * c.rc * 1.4) continue;
         const r = Math.sqrt(dx * dx + dz * dz) || 1;

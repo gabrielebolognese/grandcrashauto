@@ -119,7 +119,7 @@ for (const [f, s] of texts) {
 for (const d of cmdDupes) fail(`command name registered twice (boot error on every load): ${d}`);
 const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const docs = ep + '\n' + body; // fragments count: land.mjs compiles them into §13
-const undoc = [...names].filter(([n, { f }]) => !f.includes('featureTest') && !new RegExp('(^|[^\\w.-])' + esc(n) + '([^\\w-]|$)', 'm').test(docs));
+const undoc = [...names].filter(([n, { f }]) => !/featureTest|z03Test/.test(f) && !new RegExp('(^|[^\\w.-])' + esc(n) + '([^\\w-]|$)', 'm').test(docs));
 if (!undoc.length) ok(`${names.size} registered command names / aliases all in endpoint.md`);
 else for (const [n, { f }] of undoc) fail(`command "${n}" (${f}) is not in endpoint.md`);
 

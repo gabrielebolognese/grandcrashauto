@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 557 · 2026-12-16
+Endpoint version: 558 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3529,7 +3529,7 @@ sweep). X / R / C / P / Tab keep their usual meaning in free cam.
 
 | Command | Effect |
 |---|---|
-| `freecam on` · `freecam off` | free cam (time 10 % unless `photo time` set it first) · back to the game camera, time 100 %, HUD back |
+| `freecam on` · `freecam off` (alias `fcam`) | free cam (time 10 % unless `photo time` set it first) · back to the game camera, time 100 %, HUD back |
 | `freecam at <X Y Z \| X Z \| ahead N \| me \| place> [up H] [look <…>] [fov F] [roll D] [snap]` | place the camera (X / Z absolute, Y = height; `up H` = metres over the ground, default 10; look default 12) |
 | `freecam look <point>` · `freecam speed 60` | aim the camera · base speed (m/s) |
 | `freecam move 0 10 -50 over 4` · `freecam move forward 80 up 15 over 5` | smooth camera move (world offsets, or along the view) over S real seconds |
@@ -3541,7 +3541,7 @@ sweep). X / R / C / P / Tab keep their usual meaning in free cam.
 | `photo time 0` · `photo time 0.25` | photo time scale (0 = frozen). **`wait` counts game time: nothing queued runs while frozen** (use separate calls) |
 | `photo exposure 0.5` · `photo vignette 0.6` · `photo grain 0.4` · `photo reset` | grading · reset the look |
 | `drone on` · `drone radius 40 height 15` · `drone off` | the orbiting drone (you keep driving / flying) |
-| `sweep` | bullet-time sweep around the nearest explosion (else the crosshair / you) |
+| `sweep` (alias `bulletsweep`) | bullet-time sweep around the nearest explosion (else the crosshair / you) |
 | `shot` · `shot 2x` · `shot nosave` | screenshot (downloads a PNG; `nosave` only measures it) |
 
 `gca.json().features.photomode` = `{ on, mode: off|free|drone, fov, time, filter, pos: [X, Y, Z] absolute, roll, speed,
@@ -7466,6 +7466,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v558 · 2026-12-16:** Integration health check: free-cam aliases fcam and bulletsweep are now documented; small tornado allocation fix.
 
 - **v557 · 2026-12-16:** A just-for-fun dollar tally of your wreckage: rolling slot-machine digits, cars/buildings/planes/people/cows tickers, CHAIN ×n, fanfare + confetti at $1M/$1B/$1T and an itemized receipt with adjuster stamps. Turn it on in Tab → World → Damage counter, or `counter on`.
 
