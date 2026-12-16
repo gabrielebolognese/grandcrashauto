@@ -1,0 +1,14 @@
+/* P03 gunsight: one canvas under the HUD (never backdrop-filter over the game canvas). */
+.gsight {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+
+/* the gunsight draws the jet's gun cross: X01's DOM crosshair steps aside while it is up */
+#ui-root.gsight-on .wpn-cross {
+  opacity: 0;
+}

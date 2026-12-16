@@ -9,6 +9,8 @@ import type { BlastInfo, CrashOutcome, ImpactInfo, ImpactSurface, PlaneTypeId, T
 import { Assembly, PieceImpl } from './assembly';
 import { ForceModel } from './forces';
 import { components, computeMassProps, getStructure, newMassProps, type MassProps, type Structure } from './structure';
+import { PartDamage } from './partDamage';
+import type { PartDamageOpts } from '../types';
 
 /**
  * BREAKUP & CRASH PHYSICS (SPEC-PART2 §8, §10–§12). Owner: breakup.
@@ -187,8 +189,12 @@ export class Breakup implements IBreakup {
   private tNear = new THREE.Vector3();
   private tAtt = new THREE.Vector3();
   private impVel = new THREE.Vector3();
+  /** P03 · per-part HP, thresholds and the D01 registration of every tracked plane. */
+  private pd: PartDamage;
 
-  constructor(private ctx: GameContext) {}
+  constructor(private ctx: GameContext) {
+    this.pd = new PartDamage(ctx, this);
+  }
 
   init(): void {
     const ev = this.ctx.events;
@@ -232,6 +238,7 @@ export class Breakup implements IBreakup {
 
   dispose(): void {
     this.clear();
+    this.pd.clearAll();
     for (const off of this.offs) off();
     this.offs = [];
     this.ctx.tasks?.cancel('breakup');
@@ -300,6 +307,7 @@ export class Breakup implements IBreakup {
       rt.liftK[i] = rnd(0.85, 1.15);
     }
     this.planes.push(rt);
+    this.pd.track(plane);
     const body = plane.body;
     if (!body) return;
     // Which parts are on the body? (colliders tagged { data: { part } }; fallback: nearest box centre)
@@ -377,6 +385,35 @@ export class Breakup implements IBreakup {
 
   private prunePlanes(): void {
     this.planes = this.planes.filter((rt) => rt.registered || rt.asms.length > 0 || rt.fires.length > 0);
+    this.syncDamage();
+  }
+
+  /** P03: part-damage states (and their D01 handles) live as long as the plane is registered here. */
+  private syncDamage(): void {
+    this.pd.sync((p) => {
+      for (const rt of this.planes) if (rt.plane === p && rt.registered) return true;
+      return false;
+    });
+  }
+
+  // ═══════════════════════════════════ P03 · per-part damage ═══════════════════════════════════
+
+  damagePart(plane: TrackedPlane, part: string, amount: number, o: PartDamageOpts): void {
+    this.pd.damagePart(plane, part, amount, o);
+  }
+
+  partDamage(plane: TrackedPlane, part: string): number {
+    return this.pd.partDamage(plane, part);
+  }
+
+  /** P03: a part's HP in damage points (0 when unknown). */
+  partHp(plane: TrackedPlane, part: string): number {
+    return this.pd.partHp(plane, part);
+  }
+
+  /** P03: an engine that already burns (G03 hand-over) counts as on fire: the next hits don't blow it again. */
+  markBurning(plane: TrackedPlane, part: string): void {
+    this.pd.markBurning(plane, part);
   }
 
   // ═══════════════════════════════════ public API ═══════════════════════════════════
@@ -591,6 +628,7 @@ export class Breakup implements IBreakup {
     this.pieces = [];
     this.focusPiece = null;
     for (const rt of keep) this.track(rt.plane);
+    this.syncDamage();
     this.syncPieces();
   }
 
@@ -755,6 +793,7 @@ export class Breakup implements IBreakup {
     if (this.focusT <= 0) this.updateFocus(false);
     this.harness?.update?.(dt, alpha);
     if (this.planes.length && this.planes.every((rt) => !rt.registered && rt.asms.length === 0 && rt.fires.length === 0)) this.prunePlanes();
+    this.pd.update();
   }
 
   // ═══════════════════════════════════ far wrecks (Z02: hitch-free) ═══════════════════════════════════
@@ -1253,6 +1292,7 @@ export class Breakup implements IBreakup {
       physics.tag(col, { kind: 'wreck', material: 'metal', data: { part: pd.name } });
       asm.colliders[p] = col;
       this.colliderMap.set(col.handle, { rt, asm, part: p });
+      this.pd.bindCollider(rt.plane, col.handle);
       rt.owner[p] = asm;
       // re-parent: every assembly uses the root frame as body frame → local transform unchanged
       group.add(pd.info.object);

@@ -213,6 +213,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   = retire + forget hidden + null owners of the main asm; the shed records are budgeted in `PlaneSystem.shed` (wreck keep).
   Also fixed: teardown ends Infinity stub fires of a re-parked (repaired) plane; retireWreck resets `rec.lod`.
 
+- **P03 jet weapons** (feature `src/features/jetweapons/`, slot postCamera order 5 = after X01; spec said postVehicle:
+  the gunsight + lead need this frame's camera and X01's aim).
+  - Per-part damage = `src/plane/breakup/partDamage.ts` (`PartDamage`, owned by Breakup: `breakup.damagePart / partDamage
+    / partHp / markBurning`). HP table per TrackedPlane (index = visual.parts order), thresholds route the player's plane
+    through PlaneSystem flows (explodeEngine / breakWing / explodeTail / explodeMiddle / explode), others through
+    breakJoints / explodeTotal; `TrackedPlane.onPartDamage(part, 'fire'|'torn'|'break'|'total', side)` (AirTraffic: limp 1
+    on fire / torn, markHit + death roll on break). Every tracked plane is a D01 destructible (hp Infinity, noTarget, resist
+    bullet 2 / electric 2/3 so dp lands 1:1); resolver ignores `plane.*` sources (own bridged blasts / crashes), own X01
+    blasts 30 %. Event `planes.partDamage` (reused payload, `first` = first structural break). MissileSystem listens (pin
+    60 s + lastHit = HIT PLANE CAM), X01 overkill (explosive weapons only), JetWeapons kill beat (cannon: slow-mo + "✂ …").
+  - `skyTraffic.damage(id, part, energy, kind?)` / `missiles.damageSkyPlane` (kind electric) → damagePart 1:1 (old P04
+    failure model kept as `damagePartLegacy`, only without damagePart).
+  - X01 changes: plane host kind = 'jet' in jets (own 'jet' loadout), `WeaponMount.store` (fire a store from its
+    hardpoints; drops without belly mounts → the lowest mount), ballistic rounds honour `tracerEvery` (F_TRACER + streak
+    only on tracers), `seek.fuse`, `hit.warhead` (→ MissileSystem.strike on sky planes), `Weapons.assist/assistDeg/
+    aimAssisted` (gunsight lead point; fireDef adds no own lead then), override sky targets refreshed live,
+    `Hitscan.groundFor` natural height first (> 90 m above it = no exact query, also near the camera), `weapon` command
+    resolves aliases / prefixes (`weapon cannon` = the jet's own gun). Starter `bomb` refined to the P03 500 kg bomb.
+  - Cannons are BALLISTIC rounds (not hitscan): the spec's LCOS pip only makes sense with time of flight.
+  - Commands `jetweapons setup|info` (alias jw), `planedamage` (aliases hurt, pdamage; D01's `damage <part> <n>` routes
+    there through a marked T7 hook in src/features/damage/agent.ts).
+
 ## Gotchas
 - P04: sky planes used to fly with the GEAR DOWN (the visual's rest pose; AirTraffic never called setControls):
   `AirTraffic.setGear` now sets gear / flaps / landing lights, only on change.

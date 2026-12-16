@@ -14,6 +14,29 @@ const KINDS: Record<string, TargetKind> = {
 };
 
 const _t = new THREE.Vector3();
+/** Words → weapon ids (the first one the current host can use wins). */
+const ALIAS: Record<string, string[]> = {
+  missile: ['aam', 'homing'], missiles: ['aam', 'homing'], heatseeker: ['aam', 'homing'], seeker: ['aam', 'homing'],
+  rockets: ['rocketPod', 'rocket'], pod: ['rocketPod'], pods: ['rocketPod'], cluster: ['clusterBomb'], guided: ['guidedBomb'],
+  gun: ['cannon', 'mg'], guns: ['cannon', 'mg'],
+};
+
+/** An id, an alias or a prefix: `weapon cannon` in a jet = that jet's own cannon (the loadout first, then every def). */
+function findWeaponId(w: Weapons, word: string): string | undefined {
+  const host = w.loadout?.host;
+  for (const cand of ALIAS[word] ?? [word]) {
+    const lo = cand.toLowerCase();
+    const ok = (d: { id: string; hosts: readonly string[] }) => !host || d.hosts.includes(host);
+    const exact = weaponDefs().find((d) => d.id.toLowerCase() === lo);
+    if (exact && ok(exact)) return exact.id;
+    const own = w.loadout?.slots.find((s) => s.def.id.toLowerCase().startsWith(lo));
+    if (own) return own.def.id;
+    const any = weaponDefs().find((d) => d.id.toLowerCase().startsWith(lo) && ok(d));
+    if (any) return any.id;
+    if (exact) return exact.id;
+  }
+  return undefined;
+}
 const f1 = (n: number) => (Math.round(n * 10) / 10).toString();
 
 /** Video-maker commands: weapon · trigger · aim · loadout (+ gca.json().features.weapons). */
@@ -32,13 +55,13 @@ export function registerWeaponCommands(w: Weapons): void {
       if (!L) return `weapons: ${weaponDefs().map((d) => d.id).join(', ')} (no armed controllable right now)`;
       return `${L.host}: ${L.slots.map((s, i) => `${i === L.current ? '▶' : ''}${s.def.id} (${s.def.name})`).join(', ')}`;
     }
-    const id = a === 'next' || a === 'prev' ? a : weaponDefs().find((d) => d.id.toLowerCase() === a)?.id;
+    const id = a === 'next' || a === 'prev' ? a : findWeaponId(w, a);
     if (!id) return `error: unknown weapon "${a}" — ${weaponDefs().map((d) => d.id).join(', ')}`;
     if (!w.loadout) return 'error: nothing armed right now (car, plane or on foot)';
     if (!w.select(id)) return `error: ${a} is not available for ${w.loadout.host}`;
     w.switchT = 0; // commands switch instantly (films)
     return describe();
-  }, 'weapon [list | <id> | next | prev] — pick a weapon (mg, rocket, minigun, homing, grenadeLauncher, stickyBomb, bomb…)', { feature: 'weapons' });
+  }, 'weapon [list | <id> | next | prev] — pick a weapon (mg, rocket, minigun, homing, grenadeLauncher, stickyBomb, laser, bomb; jets: cannon, aam, rocketPod, clusterBomb, guidedBomb — a prefix or missile / rockets / cluster / guided works too)', { feature: 'weapons' });
 
   registerAgentCommand('trigger', (args) => {
     const a = (args[0] ?? '').toLowerCase();

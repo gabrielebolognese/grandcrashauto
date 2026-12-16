@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { PlaneTypeId } from './types';
+import type { PlaneTypeId, TrackedPlane } from './types';
 
 /**
  * P01 · fighter-jet events (module augmentation of GameEvents; T7). Vectors are fresh copies (safe to keep).
@@ -17,6 +17,15 @@ declare module '../core/events' {
     sonicBoom: { position: THREE.Vector3; velocity: THREE.Vector3 };
     cookOff: { position: THREE.Vector3 };
     'planes.leftBehind': { skyId: number; type: PlaneTypeId };
+    /**
+     * P03 · a part of a tracked plane took damage (breakup.damagePart). REUSED payload (copy what you keep).
+     * what = 'hit' for plain damage, else the threshold crossed. frac = the part's damage fraction now. skyId = the
+     * sky-traffic id (sky planes), first = the plane's first structural break ('break' / 'total').
+     */
+    'planes.partDamage': {
+      plane: TrackedPlane; part: string; amount: number; frac: number; kind: string; source: string;
+      what: 'hit' | 'fire' | 'torn' | 'break' | 'total'; position: THREE.Vector3; skyId: number | null; first: boolean;
+    };
   }
 }
 

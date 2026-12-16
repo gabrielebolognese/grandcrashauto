@@ -283,6 +283,26 @@ export interface TrackedPlane {
   onSplit(pieces: WreckPiece[], cockpit: WreckPiece | null): void;
   /** Breakup → plane system: crash outcome classified (for camera/UI/slow-mo flow). */
   onCrash(outcome: CrashOutcome, info: ImpactInfo): void;
+  /**
+   * P03 · breakup.damagePart crossed a threshold on this plane: an engine caught fire ('fire') or tore off ('torn'), a
+   * wing / tail / fuselage section broke ('break'), or the whole plane went up ('total'). side = +1 left, -1 right,
+   * 0 centre. Sky traffic limps on fires, falls (death roll toward `side`) on breaks.
+   */
+  onPartDamage?(part: string, what: 'fire' | 'torn' | 'break' | 'total', side: number): void;
+}
+
+/** P03 · per-part damage kinds (X01's six): electric ×1.5 on engines, fire ×0.5. */
+export type PartDamageKind = 'bullet' | 'explosion' | 'impact' | 'electric' | 'beam' | 'fire';
+
+/** P03 · options of `breakup.damagePart`. */
+export interface PartDamageOpts {
+  kind: PartDamageKind;
+  /** LOCAL point of the hit (fx, splash centre); default = the part's centre. */
+  at?: THREE.Vector3;
+  /** Splash radius (m): every other part within it takes amount × (1 − d/r) too (explosive hits). */
+  radius?: number;
+  /** Who did it ('weapons.cannon20', 'e03', 'sky'…): `planes.partDamage` carries it. */
+  source?: string;
 }
 
 export interface BlastInfo {

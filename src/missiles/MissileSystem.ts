@@ -5,7 +5,7 @@ import { clamp } from '../core/math';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, IMissiles, LauncherInfo, SkyPlaneInfo } from '../game/contracts';
 import { planeCfg } from '../plane/FlightModel';
-import { isJet, type JetTypeId, type PlaneVisual, type TrackedPlane } from '../plane/types';
+import { isJet, type JetTypeId, type PartDamageKind, type PlaneVisual, type TrackedPlane } from '../plane/types';
 import { AirTraffic, type SkyPlane } from './AirTraffic';
 import { Launchers, missileModel, type Launcher } from './Launchers';
 import { MissileFx, type MissileTrail } from './MissileFx';
@@ -147,7 +147,7 @@ export class MissileSystem implements IMissiles {
     this.launchers = new Launchers(ctx);
     this.interceptor = new Intercept(ctx, this);
     this.flights = new SkyFlights(ctx, this.traffic, {
-      damage: (p, part, energy) => this.damagePart(p, part, energy),
+      damage: (p, part, energy, kind) => this.damagePart(p, part, energy, kind),
       beforeBoard: () => this.beforeBoard(),
       chain: (p, depth) => this.debrisRain(p, depth),
     });
@@ -182,6 +182,14 @@ export class MissileSystem implements IMissiles {
       const other = a ? e.tag2 : e.tag1;
       if (!other || (other.kind !== 'plane' && other.kind !== 'wreck')) return;
       this.collide(p, a ? e.h1 : e.h2);
+    });
+    // P03: a sky plane your weapons are chewing on stays real (pinned) and is the HIT PLANE CAM's subject
+    ctx.events.on('planes.partDamage', (e) => {
+      if (e.skyId === null || !e.source.startsWith('weapons.')) return;
+      const p = this.traffic.byId(e.skyId);
+      if (!p || p.gone) return;
+      if (!this.lastHit || this.lastHit.p !== p) this.lastHit = { p, t: this.clock };
+      p.pinnedUntil = Math.max(p.pinnedUntil, this.traffic.now + 60);
     });
     window.addEventListener('keydown', (e) => this.onKey(e, true), true);
     window.addEventListener('keyup', (e) => this.onKey(e, false), true);
@@ -219,9 +227,10 @@ export class MissileSystem implements IMissiles {
     return this.flights.board(planeId);
   }
 
-  /** P04 / E03 / meteors / H05: per-part damage on a sky plane (energy units), = ctx.skyTraffic.damage. */
+  /** E03 / meteors / H05: per-part damage on a sky plane (energy = damage points 1:1, kind 'electric': × 1.5 on
+   * engines) through P03's breakup.damagePart; ctx.skyTraffic.damage is the same path with kind 'impact'. */
   damageSkyPlane(id: number, part: string, energy: number): void {
-    this.flights.damage(id, part, energy);
+    this.flights.damage(id, part, energy, 'electric');
   }
 
   /** A real sky plane by id after pinning it (P04: actions promote far flights on demand), else null. */
@@ -1143,14 +1152,24 @@ export class MissileSystem implements IMissiles {
   }
 
   /**
-   * P04 · per-part damage on a sky plane (ctx.skyTraffic.damage / damageSkyPlane): energy units — an E03 bolt ≈ 40
-   * (engine 64, superbolt 100), a small meteor 900. Every CONFIG.missiles.skyPartHp is a failure: an engine catches
-   * fire on the first (smoke + fire trail, the plane limps on: slower, sinking) and tears off on the third; skin and
-   * structure char and smoke on the first and break (the joints around the part) on the second. A huge hit breaks at once.
+   * P04 → P03 · per-part damage on a sky plane (ctx.skyTraffic.damage / damageSkyPlane): energy = damage points 1:1
+   * into `breakup.damagePart` (an E03 bolt ≈ 40, engine 64 (× 1.5 electric), superbolt 100, a bird strike 79, a small
+   * meteor 900): an engine catches fire at 35 % of its HP (100 × type size) and tears off at 100 %; wings, tail and
+   * fuselage break at 100 % of theirs; the plane limps on fires and falls on structural breaks (AirTraffic.onPartDamage).
    */
-  private damagePart(p: SkyPlane, part: string, energy: number): void {
-    const { ctx } = this;
+  private damagePart(p: SkyPlane, part: string, energy: number, kind: PartDamageKind = 'impact'): void {
     if (p.gone || p.down || !(energy > 0)) return;
+    const B = this.ctx.breakup;
+    if (B.damagePart) {
+      B.damagePart(p.tracked, part, energy, { kind, source: kind === 'electric' ? 'e03' : 'sky' });
+      return;
+    }
+    this.damagePartLegacy(p, part, energy);
+  }
+
+  /** P04's failure-count model (only without P03's breakup.damagePart). */
+  private damagePartLegacy(p: SkyPlane, part: string, energy: number): void {
+    const { ctx } = this;
     const vis = p.visual;
     const info = vis.partByName[part] ?? vis.partByName.fuselageCenter ?? vis.parts[0];
     if (!info) return;

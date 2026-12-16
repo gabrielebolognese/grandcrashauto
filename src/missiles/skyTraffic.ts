@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
-import type { PlaneTypeId, PlaneVisual, TrackedPlane } from '../plane/types';
+import type { PartDamageKind, PlaneTypeId, PlaneVisual, TrackedPlane } from '../plane/types';
 import type { SkyPlane } from './AirTraffic';
 
 /**
@@ -58,9 +58,10 @@ export interface ISkyTraffic {
   control(id: number, ctrl: SkyCtrl | null): boolean;
   /** It was hit: it stops flying and falls with its momentum (= AirTraffic.markHit). */
   markHit(p: SkyPlane): void;
-  /** Per-part damage in energy units (E03 lightning charge × 100, meteors 900 / 8000): engines catch fire, then
-   * parts break; a damaged plane limps on trailing smoke until a structural break. */
-  damage(id: number, part: string, energy: number): void;
+  /** Per-part damage = P03 breakup.damagePart, energy = damage points 1:1 (E03 lightning charge × 100, meteors
+   * 900 / 8000; part HP = 100 × part factor × type size): engines catch fire (35 %) then tear off, structure breaks at
+   * 100 %; a damaged plane limps on trailing smoke until a structural break. kind default 'impact'. */
+  damage(id: number, part: string, energy: number, kind?: PartDamageKind): void;
   /** Take it out of the sky (H06 boarding): its LOCAL pose, or null. */
   remove(id: number): { type: PlaneTypeId; pos: THREE.Vector3; quat: THREE.Quaternion; vel: THREE.Vector3 } | null;
   /** Put a plane into the sky (keeps its damage). Returns its id. */

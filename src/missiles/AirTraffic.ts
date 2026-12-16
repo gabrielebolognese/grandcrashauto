@@ -65,6 +65,7 @@ export const SKY_SPEED: Record<PlaneTypeId, number> = { prop: 58, bizjet: 165, a
 
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _w = new THREE.Vector3();
 
 /** Options of AirTraffic.spawnAt. */
 export interface SpawnOpts {
@@ -208,6 +209,17 @@ export class AirTraffic {
         this.markHit(p);
         p.down = true;
       },
+      // P03 per-part damage: an engine fire / a lost engine limps on (−3 m/s, slower, trailing smoke); a structural
+      // break (wing, tail, fuselage) ends the flight — a death roll toward the broken side
+      onPartDamage: (_part, what, side) => {
+        if (what === 'fire' || what === 'torn') {
+          p.limp = Math.max(p.limp, 1);
+          return;
+        }
+        const was = p.hit;
+        this.markHit(p);
+        if (!was && what === 'break') this.deathRoll(p, side);
+      },
     };
     p.tracked = t;
     p.interp.reset(body);
@@ -247,6 +259,18 @@ export class AirTraffic {
       b.enableCcd(true);
     }
     p.visual.setLights({ nav: false, strobe: false, beacon: false, landing: false });
+  }
+
+  /** P03: a wing / tail just broke: it rolls toward the broken side (side +1 = left wing, the +X side) and noses down. */
+  private deathRoll(p: SkyPlane, side: number): void {
+    const b = this.body(p);
+    if (!b) return;
+    const r = b.rotation();
+    _q.set(r.x, r.y, r.z, r.w);
+    const s = side || (Math.random() < 0.5 ? 1 : -1);
+    // body frame: +Z nose, +X left wing: a negative spin about +Z drops the left wing, a positive one about +X the nose
+    _w.set(0.1 + Math.random() * 0.1, (Math.random() - 0.5) * 0.12, -s * (0.5 + Math.random() * 0.4)).applyQuaternion(_q);
+    b.setAngvel(_w, true);
   }
 
   /** The plane's live body (null once split / removed). */

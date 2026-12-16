@@ -59,10 +59,11 @@ export interface WeaponDef {
     sticky?: boolean;
     /** Restitution 0..1 for bouncing projectiles. */
     bounce?: number;
-    seek?: { cone: number; range: number; turnRate: number; terminal: number };
+    seek?: { cone: number; range: number; turnRate: number; terminal: number; fuse?: number };
     /** Hitscan range (m), default 1500. */
     range?: number;
-    /** Ballistic / thrown / dropped: a hot streak this long (m) behind it, tinted `color` (X05 artillery shells). */
+    /** Ballistic / thrown / dropped: a hot streak this long (m) behind it, tinted `color` (X05 artillery shells).
+     * With tracerEvery (P03 jet cannons: ballistic rounds) only every n-th round draws it. */
     streak?: number;
   };
   hit: {
@@ -73,6 +74,8 @@ export interface WeaponDef {
     fx: HitFx;
     /** Damage points per hit for D01 (default: derived from the impulse). */
     dp?: number;
+    /** P03: a missile warhead on a sky plane also breaks the joints around the hit (MissileSystem.strike). */
+    warhead?: 'small' | 'medium' | 'big';
   };
   lock?: { range: number; cone: number; time: number; kinds: TargetKind[] };
   aim?: AimMode;
@@ -91,6 +94,8 @@ export interface WeaponMount {
   local: THREE.Vector3;
   /** Local forward. */
   dir: THREE.Vector3;
+  /** P03: the store hanging here (a weapon id: 'aam', 'rocketPod', 'bomb'…): that weapon fires from these mounts first. */
+  store?: string;
 }
 
 export interface WeaponHost {

@@ -16,6 +16,7 @@ import type { CityData, Pose, DistrictId } from '../world/types';
 import type {
   BlastInfo, CrashOutcome, ImpactInfo, PlaneState, PlaneTypeId, PlaneVisual, TrackedPlane, WreckPiece, AutopilotFn,
 } from '../plane/types';
+import type { PartDamageOpts } from '../plane/types';
 import type { FeatureMap } from './features';
 import type { ICommands } from './commands';
 import type { Handoff, Playable } from './registry';
@@ -1020,6 +1021,17 @@ export interface IBreakup extends GameSystem {
    * it already shed (and their fires) stay as retired wreckage (dropRetired() removes them); its hidden parts stay hidden.
    */
   handOver?(plane: TrackedPlane): void;
+  /**
+   * P03 · damage `amount` points to one part of a tracked plane (yours or a sky plane). Part HP = 100 × part factor
+   * (engine 1, wing tip 1.2 / mid 2 / root 3.5, fin / tailplane 1.5, tail cone 2, fuselage 4, cockpit 2.5) × type size
+   * (prop 0.4, bizjet 0.7, jets 0.8, airliner 1, jumbo 1.4). Engine ≥ 35 % = fire, 100 % = torn off; a wing / tail /
+   * fuselage section at 100 % breaks; all parts summed > 250 % = total explosion. Your plane goes through the plane
+   * system's own flows (explodeEngine, breakWing, explodeTail, explodeMiddle, explode). Every hit chars the part.
+   * The path for E03 lightning, H05 punches and every weapon (D01 hits on planes resolve here).
+   */
+  damagePart?(plane: TrackedPlane, part: string, amount: number, o: PartDamageOpts): void;
+  /** P03 · damage fraction of a part (0 intact, ≥ 0.35 engine fire, ≥ 1 broken / torn); 0 when unknown. */
+  partDamage?(plane: TrackedPlane, part: string): number;
 }
 
 // --------------------------- navigation + map screen (src/nav, src/ui/map) ---------------------------

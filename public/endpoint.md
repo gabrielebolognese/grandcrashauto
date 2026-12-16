@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 206 · 2026-12-16
+Endpoint version: 207 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1792,6 +1792,50 @@ slow, autopilot, cineT, handT, lock, kills }` while it runs (`phase`: `pursue` �
 Proven scene, "Shoot it down": `fly wraith agl 1800 speed 900 kmh; wait 1; shootdown nearest; wait 45; trigger 2.5;
 wait 2; watch hit` (poll `fstate intercept` and fire as soon as `phase` is `yours`; ≈ 60–80 s of footage).
 
+### P03 · Jet weapons (cannons, heat-seekers, rocket pods, bombs · per-part plane damage)
+
+The three fighter jets fight. Flying a Viper, Hammerhead or Wraith, the weapon list is the **jet loadout**: the jet's
+own cannon first, then its own stores (the Viper's rails and pods, the Hammerhead's bombs…), then every other jet store
+and the X01 weapons. Everything is available in every jet (god mode). Every hit on a plane — yours or a sky plane —
+damages **the part it hits**: engines catch fire and tear off, wings split, tails come off, fuselages break in two.
+
+| Weapon id | What it does |
+|---|---|
+| `cannon20` (Viper) · `cannon25` (Wraith) · `cannon30` (Hammerhead) | real 1,050 m/s rounds (+ your speed, gravity drop): 50 / 33 / 20 rounds per second, 6 / 9 / 16 damage each, a golden / orange / red tracer every 3rd round, 2 km. Overheats after 6 s of fire |
+| `aam` | heat-seeker: hold ALT on a plane (lock cone 2.5°, 8 km, 1 s; the Wraith takes 3×) until the growl turns into a steady tone, fire: 30 → 850 m/s in 0.6 s, 9 m proximity fuse, breaks the joints within 7 m + 160 part damage |
+| `rocketPod` | hold FIRE: 10 rockets a second at 650 m/s (19 per pod, two pods), 6 m blasts, smoke puffs |
+| `bomb` | the 500 kg bomb: drops with your speed, nose follows the velocity, 32 m blast |
+
+**The gunsight** (jets only, drawn over the game): the gun cross on the nose, the **lead pip** (where the rounds must go
+to meet the target: its speed minus yours over the flight time, plus the drop) with a range bar around it, the target
+box (red far · amber in range · **green** = under 1,200 m with the pip on the cross → "IN RANGE"), an edge arrow for
+targets off screen, a heat arc around the cross. With the pip inside 2.5° of the cross the cannon fires **at the pip**
+(aim assist), so lining up the pip = hits. The heat-seeker shows its 2.5° seeker circle and a diamond on what it hears.
+
+**Part damage** (`planedamage`, also what lightning, punches and every weapon use): part HP = 100 × part (engine 1 ·
+wing tip 1.2 · mid wing 2 · wing root 3.5 · fin / tailplane 1.5 · tail cone 2 · fuselage 4 · cockpit 2.5) × size
+(prop 0.4 · bizjet 0.7 · jets 0.8 · airliner 1 · jumbo 1.4). Engine ≥ 35 % → **fire** (your plane: the same flow as
+key 1–4; a sky plane trails fire and smoke, limps on and sinks 3 m/s), engine 100 % → **torn off**; a wing segment at
+100 % breaks the joint inboard of it (your plane: tip = wingtip lost, mid / root = wing torn in half), fin / tailplane /
+tail cone → **tail off**, centre fuselage → **broken in two**; all parts summed past 250 % → total explosion. A sky plane
+whose wing / tail / fuselage breaks starts a **death roll** toward the broken side. Bullets char the skin and peel
+panels off; explosions splash every part within their radius. Your cannon taking a wing off within 2.6 km of the
+camera = a slow-motion beat and a callout ("✂ LEFT WINGTIP OFF", "💥 SPLASH ONE").
+
+| Command | Effect |
+|---|---|
+| `jetweapons setup [viper\|hammerhead\|wraith]` | the demo: your jet (default Hammerhead) 600 m behind an airliner 1,500 m up, a second airliner 3 km ahead |
+| `weapon cannon` · `weapon aam` · `weapon rockets` · `weapon bomb` | pick a jet weapon (`cannon` = this jet's own gun; prefixes and `missile`, `rockets`, `cluster`, `guided` work) |
+| `trigger 2` · `trigger alt 1.2` then `trigger tap` | hold the cannon 2 s · lock a heat-seeker, then launch |
+| `planedamage engine2 40` · `planedamage wingL3 100%` · `planedamage list` | damage one part of the plane you fly (amount = points, or `%` of the part's HP; `damage engine2 40` works too). Jumbo engine HP 140, airliner 100, jets 80 |
+| `jetweapons info` | gunsight state: target, range, pip on the cross, heat |
+
+`gca.json().features.jetweapons` = `{ jet, target: { label, skyId, range, inRange, pipOnCross } | null, assist, heat }`.
+
+**Filmable scene — the gun kill:** `jetweapons setup hammerhead; wait 1; weapon cannon; aim #<the airliner's id>;
+trigger 3; wait 2; trigger 3` → golden-red tracers stream into the airliner, sparks and panels walk across the wing,
+an engine bursts into fire, then the wing folds away in slow motion and the airliner rolls into its death dive.
+
 ### P04 · The plane you leave keeps its damage (G03 hand-over)
 
 When you leave a plane in the air (Become anything else, `become plane.<other>` / the flight HUD's plane picker /
@@ -3001,6 +3045,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v207 · 2026-12-16:** Fighter jets now have their own cannons (Viper 20 mm, Wraith 25 mm, Hammerhead 30 mm) with a lead-computing gunsight: put the round pip on a plane until the box turns green. Every hit damages the exact part it hits: engines catch fire and tear off, wings split, tails come off (try: Codex › Jet weapons, or 'jetweapons setup' then 'weapon cannon').
 
 - **v206 · 2026-12-16:** In the neon realm every car, bus and truck on the light-trail roads is now dark glass with glowing outlines (body, windows, wheel rims) in the colour of the district it drives through, and the nearest ones cast pools of coloured light on the road. Try it: drive style neon speed 40, then cars rush.
 

@@ -3,7 +3,7 @@ import { CONFIG } from '../config';
 import { Rng, hashString } from '../core/rng';
 import type { GameContext, SkyPlaneInfo } from '../game/contracts';
 import type { TaskHandle } from '../core/Tasks';
-import { type PlaneTypeId, JET_TYPES } from '../plane/types';
+import { type PartDamageKind, type PlaneTypeId, JET_TYPES } from '../plane/types';
 import { airportSiteById } from '../features/airports/gen';
 import { SKY_ALT, SKY_LABEL, SKY_SPEED, type AirTraffic, type SkyPlane } from './AirTraffic';
 import type { ISkyTraffic, SkyAdopt, SkyCtrl, SkyFlightInfo } from './skyTraffic';
@@ -309,7 +309,7 @@ export class SkyFlights implements ISkyTraffic {
     private ctx: GameContext,
     private traffic: AirTraffic,
     /** Damage, board and mid-air chains need the missile system (strike, modes, fx); set by MissileSystem. */
-    private hooks: { damage(p: SkyPlane, part: string, energy: number): void; beforeBoard(): void; chain(p: SkyPlane, depth: number): void },
+    private hooks: { damage(p: SkyPlane, part: string, energy: number, kind?: PartDamageKind): void; beforeBoard(): void; chain(p: SkyPlane, depth: number): void },
   ) {
     this.flyover = new SkyFlyover(ctx);
   }
@@ -2036,10 +2036,10 @@ export class SkyFlights implements ISkyTraffic {
     this.traffic.markHit(p);
   }
 
-  damage(id: number, part: string, energy: number): void {
+  damage(id: number, part: string, energy: number, kind?: PartDamageKind): void {
     const p = this.pin(id, 60);
     if (!p || p.gone || p.down) return;
-    this.hooks.damage(p, part, energy);
+    this.hooks.damage(p, part, energy, kind);
   }
 
   remove(id: number): { type: PlaneTypeId; pos: THREE.Vector3; quat: THREE.Quaternion; vel: THREE.Vector3 } | null {
@@ -2080,13 +2080,15 @@ export class SkyFlights implements ISkyTraffic {
     });
     if (o.tracked && o.tracked.brokenJoints.size) p.limp = 0.6;
     if (o.burning?.length) {
-      // G03: engines that burned on your plane burn on (their fires came with the visual): one failure each
+      // G03: engines that burned on your plane burn on (their fires came with the visual): P03 counts them as on fire
       const HP = CONFIG.missiles.skyPartHp;
       const dmg = (p.dmg ??= new Map<string, number>());
+      const B = this.ctx.breakup as unknown as { markBurning?: (t: SkyPlane['tracked'], part: string) => void };
       for (const k of o.burning) {
         const info = p.visual.partByName[`engine${k}`];
         if (!info || info.object.parent !== p.visual.root) continue;
         dmg.set(info.name, Math.max(dmg.get(info.name) ?? 0, HP * 1.05));
+        B.markBurning?.(p.tracked, info.name);
         p.limp = Math.max(p.limp, 0.5);
       }
     }

@@ -87,6 +87,11 @@ export class Weapons implements IWeapons {
   readonly cross = { x: 0, y: 0, on: false };
   /** Agent / autopilot aim override. */
   override: WeaponTarget | THREE.Vector3 | null = null;
+  /** P03 gunsight: the cannon's lead point (LOCAL) this frame, or null. Boresight aim within assistDeg of it fires at it. */
+  assist: THREE.Vector3 | null = null;
+  assistDeg = 2.5;
+  /** The aim point IS the assist (lead) point this frame: fireDef adds no lead of its own. */
+  aimAssisted = false;
   /** Hold state from the UI (touch) and the agent. */
   uiFire = false;
   uiAlt = false;
@@ -368,6 +373,13 @@ export class Weapons implements IWeapons {
     this.store = ctx.save.feature<SavedWeapons>('weapons', { v: 1, loadouts: {} });
     // D01 (when present): a single shot destroying something far bigger than its blast → the overkill echo
     this.offs.push(ctx.events.on('damage.destroyed', (e) => this.onDestroyed(e as { position?: THREE.Vector3; size?: number; source?: string })));
+    // P03: a missile / rocket / bomb that breaks a plane ten times its blast (the first structural break) → the echo
+    this.offs.push(ctx.events.on('planes.partDamage', (e) => {
+      if (!e.first || !e.source.startsWith('weapons.')) return;
+      const def = weaponDef(e.source.slice(8));
+      if (!def || def.hit.radius < 2) return;
+      if (e.plane.visual.dims.span >= WCFG.overkill.ratio * def.hit.radius) this.overkill(e.position);
+    }));
     const ev = ctx.events;
     this.offs.push(
       ev.on('originShift', ({ delta }) => {
@@ -674,14 +686,26 @@ export class Weapons implements IWeapons {
     const { ctx } = this;
     const ms = host.mounts;
     if (!ms.length) return;
-    // pick the mount: guns alternate gun*, launchers alternate pod*, drops use the belly
+    // pick the mount: P03 jets fire a store from the hardpoints that carry it; else guns alternate gun*, launchers
+    // alternate pod*, drops use the belly (no belly: the lowest mount)
     const prefix = def.category === 'gun' ? 'gun' : def.projectile.kind === 'dropped' ? 'belly' : 'pod';
     let mi = -1;
     let count = 0;
-    for (let k = 0; k < ms.length; k++) if (ms[k].name.startsWith(prefix)) count++;
-    if (count) {
-      let want = this.mountCursor++ % count;
-      for (let k = 0; k < ms.length; k++) if (ms[k].name.startsWith(prefix) && want-- === 0) { mi = k; break; }
+    let stores = 0;
+    for (let k = 0; k < ms.length; k++) if (ms[k].store === def.id) stores++;
+    if (stores) {
+      let want = this.mountCursor++ % stores;
+      for (let k = 0; k < ms.length; k++) if (ms[k].store === def.id && want-- === 0) { mi = k; break; }
+    } else {
+      for (let k = 0; k < ms.length; k++) if (ms[k].name.startsWith(prefix)) count++;
+      if (count) {
+        let want = this.mountCursor++ % count;
+        for (let k = 0; k < ms.length; k++) if (ms[k].name.startsWith(prefix) && want-- === 0) { mi = k; break; }
+      }
+    }
+    if (mi < 0 && def.projectile.kind === 'dropped') {
+      let lo = Infinity;
+      for (let k = 0; k < ms.length; k++) if (ms[k].local.y < lo) { lo = ms[k].local.y; mi = k; }
     }
     if (mi < 0) mi = 0;
     if (def.projectile.kind === 'beam') {
@@ -711,7 +735,7 @@ export class Weapons implements IWeapons {
       else if (at) {
         _dir.copy(at).sub(_muz);
         const kind = def.projectile.kind;
-        if (target && kind !== 'hitscan') {
+        if (target && kind !== 'hitscan' && !(at === this.aimPoint && this.aimAssisted)) {
           // lead a moving target (relative to the launcher's velocity) by the time of flight
           const tof = _dir.length() / Math.max(30, def.projectile.speed);
           _dir.addScaledVector(target.vel, tof * 0.9).addScaledVector(_hv, -tof * (kind === 'rocket' ? 1 : 0.5));
@@ -895,6 +919,9 @@ export class Weapons implements IWeapons {
       return i;
     }
     const iv = inherit ?? _v3.set(0, 0, 0);
+    // P03 jet cannons fly real ballistic rounds: every n-th one is a tracer (the rest are invisible)
+    const every = pr.tracerEvery ?? 0;
+    if (every > 0 && this.shots % every === 0) P.flags[i] |= F_TRACER;
     if (kind === PK_ROCKET || kind === PK_HOMING) {
       P.ix[i] = iv.x;
       P.iy[i] = iv.y;
@@ -979,8 +1006,8 @@ export class Weapons implements IWeapons {
             GUIDE.turnRate = pr.seek?.turnRate ?? 2.4;
             GUIDE.terminal = pr.seek?.terminal ?? 45;
             steer(_d, _p, own, tgt.pos, tgt.vel, dist, dt, GUIDE);
-            // close enough: proximity fuse
-            if (dist < Math.max(3, tgt.radius * 0.6) + own * dt) {
+            // close enough: proximity fuse (P03 heat-seekers: 9 m)
+            if (dist < Math.max(pr.seek?.fuse ?? 3, tgt.radius * 0.6) + own * dt) {
               P.px[i] = tgt.pos.x;
               P.py[i] = tgt.pos.y;
               P.pz[i] = tgt.pos.z;
@@ -1282,10 +1309,18 @@ export class Weapons implements IWeapons {
     const blast = explosive ? blastFx(ctx) : null;
     const tag = req.collider !== undefined ? ctx.physics.tagOf(req.collider) : null;
     let skyHandled = false;
-    // a sky plane hit directly (or a homing proximity hit on one): its parts break — until P03 registers planes in D01
+    // a sky plane hit directly (or a homing proximity hit on one). P03: every tracked plane is a D01 destructible, so
+    // D01 resolves the hit to the part (breakup.damagePart); without D01 the hit goes straight into the plane.
     const skyId = (tag?.data as { sky?: number } | undefined)?.sky ?? target?.skyId;
-    if (skyId !== undefined && (!core || !core.byCollider?.(req.collider ?? -1))) {
-      skyHandled = this.hitSkyPlane(skyId, req, def, explosive);
+    if (skyId !== undefined) {
+      if (!core || (!ctx.breakup.damagePart && !core.byCollider?.(req.collider ?? -1))) skyHandled = this.hitSkyPlane(skyId, req, def, explosive);
+      else skyHandled = true;
+      // a missile warhead also breaks the joints around the hit (MissileSystem.strike: HIT PLANE CAM, replays)
+      const wh = def?.hit.warhead;
+      if (wh) {
+        const part = (tag?.data as { part?: string } | undefined)?.part ?? 'fuselageCenter';
+        missileSystem(ctx)?.strike(skyId, req.position, part, wh);
+      }
     }
     if (explosive) {
       const vel = target ? target.vel : null;
@@ -1342,6 +1377,13 @@ export class Weapons implements IWeapons {
       if (!wasHit && plane.hit && plane.visual.dims.span >= WCFG.overkill.ratio * Math.max(1, def?.hit.radius ?? 1)) this.overkill(req.position);
     };
     const part = (req.collider !== undefined ? (this.ctx.physics.tagOf(req.collider)?.data as { part?: string } | undefined)?.part : undefined) ?? 'fuselageCenter';
+    // P03: per-part HP through the breakup system (engines burn, wings split, tails come off)
+    const B = this.ctx.breakup;
+    if (B.damagePart) {
+      B.damagePart(plane.tracked, part, def?.hit.dp ?? (explosive ? 160 : 8), { kind: req.kind, at: req.position, radius: explosive ? req.radius : 0, source: req.source });
+      echo();
+      return true;
+    }
     if (explosive) {
       ms.strike(plane, req.position, part, WARHEAD[def?.hit.fx ?? 'medium'] ?? 'medium');
       echo();
@@ -1498,13 +1540,25 @@ export class Weapons implements IWeapons {
     if (ov) {
       const tp = (ov as WeaponTarget).key !== undefined ? (ov as WeaponTarget).pos : (ov as THREE.Vector3);
       if ((ov as WeaponTarget).key !== undefined && !(ov as WeaponTarget).alive()) this.override = null;
+      // a sky plane moves every frame: its target object only refreshes when someone collects targets
+      const sid = (ov as WeaponTarget).skyId;
+      if (sid !== undefined) {
+        const sp = missileSystem(ctx)?.traffic.byId(sid);
+        if (sp && !sp.gone) {
+          tp.copy(sp.pos);
+          (ov as WeaponTarget).vel.copy(sp.vel);
+        }
+      }
       this.aimOrigin.setFromMatrixPosition(host.object.matrixWorld);
-      this.aimPoint.copy(tp);
-      this.aimDir.copy(tp).sub(this.aimOrigin).normalize();
-      this.aimDist = this.aimOrigin.distanceTo(tp);
+      // P03: a cannon aimed at a moving target by the agent fires at its lead point (the gunsight tracks the override)
+      this.aimAssisted = !!this.assist && (ov as WeaponTarget).key !== undefined;
+      this.aimPoint.copy(this.aimAssisted ? this.assist! : tp);
+      this.aimDir.copy(this.aimPoint).sub(this.aimOrigin).normalize();
+      this.aimDist = this.aimOrigin.distanceTo(this.aimPoint);
       this.project();
       return;
     }
+    this.aimAssisted = false;
     const aimMode = this.current?.aim ?? host.aim;
     if (aimMode === 'camera') {
       this.aimOrigin.copy(cam.position);
@@ -1531,6 +1585,20 @@ export class Weapons implements IWeapons {
           const lim = THREE.MathUtils.degToRad(WCFG.hybridLockDeg);
           if (a > 1e-4) this.aimDir.lerp(_v2, Math.min(1, lim / a)).normalize();
         }
+      }
+    }
+    // P03 gunsight: the lead pip inside the gun cone → the rounds go to the pip (1 km/s rounds need the lead)
+    const as = this.assist;
+    if (as && aimMode === 'boresight') {
+      _v2.copy(as).sub(this.aimOrigin);
+      const d = _v2.length();
+      if (d > 5 && this.aimDir.angleTo(_v2.multiplyScalar(1 / d)) < THREE.MathUtils.degToRad(this.assistDeg)) {
+        this.aimDir.copy(_v2);
+        this.aimDist = d;
+        this.aimPoint.copy(as);
+        this.aimAssisted = true;
+        this.project();
+        return;
       }
     }
     const hit = this.hs.cast(this.aimOrigin, this.aimDir, WCFG.aimRange, ex, true);
@@ -1621,7 +1689,7 @@ export class Weapons implements IWeapons {
         const spin = P.flags[i] & F_STUCK ? 0 : P.t[i] * 14;
         M.put(model, x, y, z, P.dx[i], P.dy[i], P.dz[i], spin);
         const st = def.projectile.streak ?? 0;
-        if (st > 0 && !(P.flags[i] & F_STUCK)) {
+        if (st > 0 && !(P.flags[i] & F_STUCK) && (!def.projectile.tracerEvery || P.flags[i] & F_TRACER)) {
           // incoming shells: a hot streak behind them (the shell itself is a blur at 300 m/s)
           _col.setHex(def.color ?? 0xffc290);
           T.streak(x, y, z, P.dx[i], P.dy[i], P.dz[i], st, 0.55, _col.r * 1.5 * night, _col.g * 1.2 * night, _col.b * 0.9 * night);

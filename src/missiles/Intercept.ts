@@ -614,6 +614,12 @@ export class Intercept {
         const defs = W.defs ?? [];
         let done = false;
         for (const pre of prefs) {
+          // P03: this jet's own cannon (the loadout) before any other def with the prefix
+          const own = W.loadout?.slots.find((s) => s.def.id === pre || s.def.id.startsWith(pre));
+          if (own && W.select(own.def.id)) {
+            done = true;
+            break;
+          }
           for (const d of defs) {
             if (d.id !== pre && !d.id.startsWith(pre)) continue;
             if (W.select(d.id)) {

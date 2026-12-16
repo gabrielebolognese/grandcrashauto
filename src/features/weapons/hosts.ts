@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
+import { isJet } from '../../plane/types';
 import type { WeaponHost, WeaponMount } from './types';
 
 /**
@@ -40,12 +41,14 @@ export function planeHostProvider(ctx: GameContext): () => WeaponHost | null {
     const p = ctx.planes;
     if (ctx.game.mode !== 'plane' || ctx.walker.active || !p.active || p.crashed || !p.visual) return null;
     const vis = p.visual;
+    // P03: a fighter jet is its own host kind (cannon, heat-seekers, pods, bombs: the 'jet' loadout)
+    host.kind = isJet(p.currentType ?? null) ? 'jet' : 'plane';
     if (sizedFor !== vis) {
       sizedFor = vis;
       const hp = vis.hardpoints;
       if (hp && hp.length) {
         // P01 jets: the real hardpoints (cannon `gun`, rails / pylons `pod*`, bomb stations `belly*`)
-        host.mounts = hp.map((m) => mount(m.name, m.local.x, m.local.y, m.local.z));
+        host.mounts = hp.map((m) => ({ ...mount(m.name, m.local.x, m.local.y, m.local.z), store: m.store }));
       } else {
         // civil planes: guns at the wingtips, launchers mid-wing, drops under the belly
         if (host.mounts !== civil) host.mounts = civil;

@@ -3,6 +3,7 @@ import type { GameContext } from '../../game/contracts';
 import type { DamageSystem } from './DamageSystem';
 import type { GasTanks } from './GasTank';
 import type { DamageKind, DebrisLook } from './types';
+import { partDamageCommand } from '../../plane/breakup/partDamage'; // T7 hook (P03): damage <part> <amount>
 
 /** Where "ahead" is measured from: the thing the player controls (car, plane, on foot) or the camera. */
 export function focusPose(ctx: GameContext, pos: THREE.Vector3, fwd: THREE.Vector3): void {
@@ -153,6 +154,8 @@ export function runDamageCommand(ctx: GameContext, sys: DamageSystem, tanks: Gas
       return id >= 0 ? `rubble pile ${size} m at ${fmtAbs(ctx, at)} (drivable)` : 'error: rubble not ready';
     }
     default:
+      // T7 hook (P03): `damage engine2 40` = per-part damage on the plane you fly (the P03 film helper)
+      if (/^(engine|wing|fin|tail|fuselage|cockpit|nose|canopy|gear|strut|left|right|middle|center|rear|front)/.test(sub)) return partDamageCommand(ctx, args);
       return `error: unknown "damage ${sub}". ${DAMAGE_DOC}`;
   }
 }
