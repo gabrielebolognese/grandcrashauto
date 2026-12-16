@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 475 · 2026-12-16
+Endpoint version: 476 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1154,6 +1154,8 @@ Filmable scenes: `neonforest goto pink air 400; fly wraith; speed 280; wait 8; f
 `neonforest goto cyan ground car; fell nearest towards road; wait 35` (a 1–2 km tree across the highway, then drive
 along the glowing log) · `neonforest goto heart wraith speed 200` (fly straight into the core).
 
+Alias: `neontitans` = `neonforest`.
+
 ### B27 · Neon metropolis
 
 **Neon metropolis.** A city of light towers, holograms and light-trail expressways in eternal night. Everything
@@ -1249,6 +1251,8 @@ into the jet's path between the towers, the screen tears as you pass through it,
 Billboard burst: `neoncity goto plaza air 120 viper` then fly through one of the giant plaza screens.
 Topple: `neoncity goto expressway; wait 4; neoncity topple tallest; cam director; wait 18` — a 1 km needle falls across
 the river of light trails you are driving in.
+
+Alias: `holo` = `hologram`.
 
 ### C01 · People of the world (character system)
 
@@ -1784,6 +1788,8 @@ Commands:
 Filmable scene (≈ 45 s): `time 21:00; craterdive jumbo nearest 450; cam chase; wait 25; cam director; wait 20`
 — the glowing crater ahead at night, the orange shimmer as the jumbo noses over the rim, the lava crown, the mountain
 waking 3–6 s later and throwing the burning halves back into the sky among the lava bombs.
+
+Alias: `volcanodive` = `craterdive`.
 
 ### E03 · Avionics blackout (radome strike)
 
@@ -2767,6 +2773,8 @@ Bookmarks (G14) keep painted crowds exactly.
 | Marching column vs truck | `become fleet.semi; crowd here 400 march; wait 6; gas 10` | 20 s | a column marching away in step, then the truck catches up and ploughs through it |
 | Panic ring | `crowd here 150 panic circle; wait 4; explode` | 12 s | a ring of people running in circles, then the blast throws the inner ones and the rest scatter and film |
 
+Alias: `crowdbrush` = `crowd`.
+
 ### G06 · World editor
 
 **Build any crash scene, play it, rewind, play again.** A build mode with a free-fly camera: the HUD folds away, a soft
@@ -2938,6 +2946,8 @@ Second scene, "Tower dominoes": `flat salt; wait 1; kit towerrow ahead 250 count
 (film from `cam orbit` or a drone: the row runs for ~20 s). Third: `kit cannon here range 200 rate 40` then turn the
 camera to the target as cars arc in.
 
+Aliases: `contraption`, `contraptions` = `kit`.
+
 ### G09 · Physics sliders
 
 Change how the **whole world** behaves, live: **gravity** from the Moon (0.17 g) to 3 g, **time** (0.1–2×),
@@ -2995,6 +3005,8 @@ Scenes:
 - **Antigravity jam** (~20 s): `car; teleport city.downtown; wait 2; gravityzone ahead 60 scale -0.1 radius 120; wait 12; gravityzone off; wait 6`
   (cars, people and debris rise slowly, then everything comes down at once).
 - **Rubber World jumbo** (~15 s): `physics preset rubber; fly jumbo 300; wait 2; split; wait 12; physics preset earth`.
+
+Aliases: `phys` = `physics`; `gzone`, `gravzone` = `gravityzone`.
 
 ### G11 · Codex: how to play
 
@@ -5674,6 +5686,8 @@ Filmable scenes:
 - Sentinel turret on a bus: `become fleet.bus; mount preset sentinel; fleet spawn sedan x3 ahead 40 ai cruise speed 15; trigger 4; wait 4`.
 - Bolt-on reveal (2 s, nice for a cut): `car; mount clear; wait 1; mount preset sentinel; wait 2`.
 
+Aliases: `mounts`, `v08` = `mount`.
+
 ### W01 · Forests: the tallest tree, charred blasts
 
 Every pine and round tree outside the city can be found and felled. Lightning goes for the **tallest standing tree**
@@ -6319,6 +6333,8 @@ wait 1.5; slowmo 0.3; wait 4; slowmo off; wait 20` — the flash, the silence, t
 and the mushroom climbing over the skyline. At night the EMP blackout of the streetlights reads best: `night; car;
 teleport downtown; doomsday nuke 1500 -1500; wait 30`.
 
+Alias: `doom` = `doomsday`.
+
 ### Z00 · Plug-in infrastructure (the registry)
 
 What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
@@ -6420,6 +6436,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v476 · 2026-12-16:** Integration health run: strike and crowd-brush cameras stay put across long flights (origin shift), highway/airport workers no longer give up under load, and the doom / holo / volcanodive / crowdbrush aliases are documented.
 
 - **v475 · 2026-12-16:** Internal notes for the neon metropolis polish (no gameplay change).
 

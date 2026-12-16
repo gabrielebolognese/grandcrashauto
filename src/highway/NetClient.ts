@@ -28,6 +28,8 @@ export class NetClient {
   private airportsInFlight = 0;
   private idle = 0;
   private timeouts = 0;
+  /** T1 hook (HEALTH-446): last worker reply (ms): a queued request only times out while the worker is SILENT. */
+  private lastReply = 0;
   private fallbackT = 0;
   readonly stats = { cells: 0, sites: 0, airports: 0, avgMs: 0, maxMs: 0, errors: 0, restarts: 0, mainThread: 0 };
 
@@ -107,6 +109,7 @@ export class NetClient {
   private handle(m: { type?: string; i: number; j: number; seed: number; list: unknown; error?: string; ms: number }): void {
     if (!m || (m.type !== 'narrows' && m.type !== 'sites' && m.type !== 'airport')) return;
     const kind: NetCellKind = m.type;
+    this.lastReply = performance.now();
     if (this.pending.delete(`${kind}:${m.i}_${m.j}`) && kind === 'airport') this.airportsInFlight--;
     if (m.seed !== CONFIG.game.seed) return; // another world meanwhile: the streamer asks again
     if (kind === 'airport') {
@@ -141,7 +144,8 @@ export class NetClient {
     if (this.pending.size) {
       const now = performance.now();
       for (const [k, t] of this.pending)
-        if (now - t > 12000) {
+        // T1 hook (HEALTH-446): a busy worker on a saturated CPU answers its queue slowly but steadily: not a hang
+        if (now - Math.max(t, this.lastReply) > 12000) {
           this.pending.delete(k);
           if (k.startsWith('airport:')) this.airportsInFlight--;
           if (++this.timeouts >= 3) {

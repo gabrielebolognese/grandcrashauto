@@ -21,6 +21,8 @@ export class PlaceClient {
   private builds = new Map<string, number>();
   private idle = 0;
   private timeouts = 0;
+  /** T1 hook (HEALTH-446): last worker reply (ms): a queued request only times out while the worker is SILENT. */
+  private lastReply = 0;
   readonly stats = { placed: 0, avgMs: 0, maxMs: 0, errors: 0, restarts: 0, built: 0, buildAvgMs: 0, buildMaxMs: 0 };
 
   constructor(
@@ -105,6 +107,7 @@ export class PlaceClient {
   }
 
   private handle(m: { type?: string; i: number; j: number; seed: number; site: AirportSite | null; error?: string; ms: number; id?: string; model?: AirportModel | null; geo?: AirportGeo | null }): void {
+    this.lastReply = performance.now();
     if (!m) return;
     if (m.type === 'build') {
       const id = m.id ?? '';
@@ -149,7 +152,7 @@ export class PlaceClient {
     if (this.pending.size) {
       const now = performance.now();
       for (const [k, t] of this.pending)
-        if (now - t > 12000) {
+        if (now - Math.max(t, this.lastReply) > 12000) { // T1 hook (HEALTH-446): slow but answering ≠ stuck
           this.pending.delete(k);
           if (++this.timeouts >= 3) {
             reportError('[airports] placement worker stopped answering: placing on the main thread');

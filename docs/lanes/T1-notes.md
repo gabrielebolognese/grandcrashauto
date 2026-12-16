@@ -64,8 +64,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   it WARNs a class with `shift(dx: number, …)` that no holder calls (3 cameras had it: PuppetCam, BombCam,
   BusterCam; 0 false positives then: a new WARN is probably real). Last runs: HEALTH-257 = smoked 9558e28 (v272),
   static through ed04291 (v273); HEALTH-277 = smoke INCONCLUSIVE on dfbc916 (v292: machine saturated by non-lane
-  jobs, open alert in control/alerts.md), static through 8c5f485 (v310); next run: `--since 8c5f485`, and it MUST
-  smoke (v273+ never seen on screen; close the alert when a smoke passes). Smoke stall triage (HEALTH-277): compare
+  jobs, open alert in control/alerts.md), static through 8c5f485 (v310); HEALTH-446 = smoked + static feb8503
+  (v461), GREEN smoke, fixed `blackout` duplicate (plane one is `avionics` now), 10 undocumented aliases, StrikeCam /
+  BrushCam shifts, worker timeouts (NetClient / airports placeClient: 12 s of worker SILENCE, not queue time);
+  HEALTH-458 = GREEN, landed 446's leftovers without the blackout edits; next run: `--since 150181e`. Careful editing alerts.md by script: its header line itself contains "## Handled"
+  (and it is CRLF). Smoke stall triage (HEALTH-277): compare
   with the other lanes' latest `C:/gca/T*/.smoke/*/summary.json` (same stall on another lane = look at its build's
   base via `git -C C:/gca/Tn reflog lane/Tn`: a base that passed before = the machine, not a land); smoke.mjs now
   prints the machine CPU / RAM in the stall reason and `machine` per run. A feature with an explicit `ids: []` is a host service: health.mjs only asks it

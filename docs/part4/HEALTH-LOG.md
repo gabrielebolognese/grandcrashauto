@@ -20,6 +20,41 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-16 20:50 UTC · HEALTH-458 · main 150181e (endpoint v473) · GREEN
+- Checks: build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 74 / 27 s, machine 83 % CPU, 2 GB
+  free) · page errors none · overlay none · endpoint ok (v473 head) · commands FAIL → fixed: X06 alias `doom` was
+  undocumented · registry ok · static (--since feb8503): shared files add-only, no new backdrop-filter / lights.
+- Perf (smoke, quality medium, desktop / phone) vs HEALTH-446: calls 158 → 158 / 146 → 146 · triangles 533k → 534k
+  / 463k → 461k · bodies 419 → 416 / 416 → 422 · heap 293 → 294 / 288 → 289 MB · programs 119 → 119. Flat.
+- Action: landed HEALTH-446's leftovers (alias docs, StrikeCam / BrushCam shift hooks, worker-silence timeouts,
+  health.mjs skips) WITHOUT its blackout edits (T4's `powercut` fix stands), + X06 `doom` alias line.
+- Watch: hero-orb Sea.ts ship roll uses target-less `linvel()/angvel()` (one-shot per ship per wave, not per frame:
+  fine); bodies ~420 vs the 400 desktop budget (Z05); phone triangles 461k vs 300k (Z07).
+
+## 2026-12-16 20:40 UTC · HEALTH-446 · main feb8503 (endpoint v461) · YELLOW
+First smoke since v272 that ran the full scenario (HEALTH-277 was inconclusive): 151 commits since 8c5f485 (v310).
+- Checks: typecheck ok · build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 68 / 37 s with the
+  machine at 92–95 % CPU, 1.6 GB free) · page errors none · overlay FAIL → fixed: `blackout` registered twice (B27
+  neoncity v451 vs E03 planes avionics; the plane one was silently dead) and `[highways] network worker stopped
+  answering` (desktop: the 12 s timeout counted QUEUE time, so a saturated CPU tripped it while the worker still
+  answered → main-thread fallback = hitches) · endpoint ok (v461 head, chain contiguous, §13 = 98 fragments) ·
+  commands FAIL → fixed (10 undocumented aliases: contraption(s), volcanodive, crowdbrush, phys, gzone, gravzone, v08,
+  holo, neontitans) · registry ok · CSS 112 `@keyframes` unique · no new backdrop-filter / lights · ownership: 29
+  cross-lane code edits, all marked · originShift: X05 StrikeCam and G05 BrushCam never shifted (fixed); ShipCam
+  (empty body) and the biome-violet structures (called through `VStructure`) were false positives (health.mjs skips
+  both shapes now).
+- Perf (smoke, quality medium, desktop / phone) vs HEALTH-257 (v272): calls 149 → 158 / 146 → 146 · triangles 532k
+  → 533k / 457k → 463k · bodies 283 → 419 / 290 → 416 · heap 237 → 293 / 238 → 288 MB · programs 90 → 119.
+- Action: NOT LANDED (task blocked): T4 fixed the `blackout` duplicate in parallel (e2aefc4: neon = `powercut`, plane
+  keeps `blackout`); my commit's blackout edits (src/plane/Blackout.ts, src/features/neoncity/index.ts,
+  E03-blackout.md) must be dropped before landing, the rest stands. Planned in the commit: plane command renamed `avionics` (B27's `blackout` forwards `blackout <s>`, and a bare
+  / `off` one in a plane, to it; E03 fragment updated), alias lines in 7 fragments, StrikeCam / BrushCam shift hooks,
+  NetClient + airports placeClient time out only after 12 s of worker SILENCE, health.mjs false-positive skips.
+- Watch: bodies +136 in 190 lands (Z05: who holds them at the spawn?), shader programs +29 (Z02 warm-up coverage),
+  heap +56 MB, desktop draw calls 158 (> 150 phone budget, phone 146). 5 new per-call Rapier getters without a target
+  (arenas Match, biome-titans near, editor Placed ×2, towns TownSystem): check none is per frame. Next run:
+  `--since feb8503`.
+
 ## 2026-12-16 13:00 UTC · HEALTH-277 · main dfbc916 (endpoint v292) · YELLOW
 Lands since HEALTH-257 (smoked v272, static through v273): G11 Codex manual / WHAT'S NEW reel / F1 ×3 (T2), B16-b
 titan landmarks come down + fallen titans plough their bed (T4), W07 biome skies ×3 (T3), S07-b far chain sites ×2

@@ -142,6 +142,8 @@ class AirstrikesFeature implements FeatureSystem, AirstrikesApi {
         this.designator.clear();
       }),
       ctx.events.on('controlChanged', () => this.designator.clear()),
+      // T1 hook (HEALTH-446): the strike camera keeps LOCAL pos / aim / fixed points: shift them with the world
+      ctx.events.on('originShift', ({ delta }) => this.cam.shift(delta.x, delta.z)),
     );
   }
 

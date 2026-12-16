@@ -1151,6 +1151,7 @@ export class Brush {
     this.cursor.x -= dx;
     this.cursor.z -= dz;
     this.previewDirty = true;
+    this.cam.shift(dx, dz); // T1 hook (HEALTH-446): BrushCam's focus / smoothed frame are LOCAL too
   }
 
   dispose(): void {
