@@ -137,6 +137,8 @@ export interface BoxPart {
   /** Lit-window fraction at night (0..1). */
   lit: number;
   tower: boolean;
+  /** T6 hook (D02): id of the building lot this part belongs to (destructible cities); absent = no lot. */
+  lot?: number;
 }
 
 export interface RoofPart {
@@ -148,6 +150,8 @@ export interface RoofPart {
   h: number;
   yaw: number;
   color: number;
+  /** T6 hook (D02): owning building lot id. */
+  lot?: number;
 }
 
 export interface TankPart {
@@ -157,6 +161,8 @@ export interface TankPart {
   r: number;
   h: number;
   color: number;
+  /** T6 hook (D02): owning building lot id. */
+  lot?: number;
 }
 
 export interface HwSample {

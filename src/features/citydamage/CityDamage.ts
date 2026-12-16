@@ -1,0 +1,684 @@
+import * as THREE from 'three';
+import { reportError } from '../../core/debugOverlay';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import { DAMAGE } from '../damage/config';
+import type { DamageHit, DestructiblePart } from '../damage/types';
+import type { SliderCtx } from '../damage/DamageSystem';
+import { CITY } from './config';
+import { ChunkMesh } from './ChunkMesh';
+import { RoofMesh } from './RoofMesh';
+import { DustWall } from './DustWall';
+import { LiveBuilding, PendingHit, resistOf, type LiveHost } from './LiveBuilding';
+import { LotRec, type SetRec } from './lots';
+import { citySet } from './cityset';
+import type { BuildingSetSpec, CityDamageStats, ICityDamage, SectionLike } from './types';
+
+const PENDING_CAP = 256;
+const _p = new THREE.Vector3();
+const _p2 = new THREE.Vector3();
+
+/**
+ * D02 · Destructible cities. Registers every building lot of every registered set with D01 (one oriented box, hp ∞,
+ * one part per slab); a hit that would break something swaps the lot for a LiveBuilding (instances only, ≤ 1.5 ms),
+ * hides the generator's instances and its lot collider; hits are queued (positions ABSOLUTE) and re-evaluated per
+ * chunk a frame later; a failing slab pancakes the floors above into a rubble pile with a rolling dust wall. Budgets
+ * by quality (live buildings, chunk instances): the oldest settled live building is baked to ruin when room is
+ * needed; a strong hit with no room left brings the building down at once. D01 restore puts everything back.
+ */
+export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
+  readonly name = 'citydamage';
+  readonly stats: CityDamageStats = { live: 0, chunks: 0, collapsed: 0, ruins: 0, registered: 0, activations: 0 };
+  readonly chunks: ChunkMesh;
+  readonly roofs: RoofMesh;
+  readonly dust: DustWall;
+  /** Game clock (s), advanced by fixed steps. */
+  clock = 0;
+  private sets = new Map<string, SetRec>();
+  private live: LiveBuilding[] = [];
+  private pool: LiveBuilding[] = [];
+  private pending: PendingHit[] = [];
+  private nPending = 0;
+  private offs: (() => void)[] = [];
+  private ready = false;
+  private cityTries = 0;
+  /** Office paper still drifting out of the dust after a building is down: ax, az, y, height, until, timer. */
+  private paperJobs = new Float64Array(8 * 6);
+
+  constructor(readonly ctx: GameContext) {
+    this.chunks = new ChunkMesh(ctx);
+    this.roofs = new RoofMesh(ctx);
+    this.dust = new DustWall(ctx);
+    for (let i = 0; i < PENDING_CAP; i++) this.pending.push(new PendingHit());
+  }
+
+  // ─────────────────────────────── lifecycle ───────────────────────────────
+  init(): void {
+    this.chunks.init();
+    this.roofs.init();
+    this.dust.init();
+    // the three roots move together with the origin; roofs share the chunk mesh's root-relative frame
+    this.roofs.root.position.copy(this.chunks.root.position);
+    const ev = this.ctx.events;
+    this.offs.push(
+      ev.on('qualityChanged', () => {
+        const sh = !!this.ctx.quality.current.shadows;
+        this.chunks.setShadows(sh);
+        this.roofs.setShadows(sh);
+      }),
+    );
+    const dmg = this.ctx.damage;
+    if (dmg) this.offs.push(dmg.onRestore((o) => this.onRestoreAll(o)));
+    this.ready = true;
+    this.tryCity();
+  }
+
+  /** Register the start city (the world hook may arrive after us in init order: retry a few frames). */
+  private tryCity(): void {
+    if (this.sets.has('city') || this.cityTries > 120) return;
+    this.cityTries++;
+    if (!this.ctx.damage) return;
+    try {
+      const spec = citySet(this.ctx);
+      if (spec && spec.lots.length) this.registerSet(spec);
+    } catch (err) {
+      reportError('[citydamage] city registration failed', err);
+      this.cityTries = 1e9;
+    }
+  }
+
+  dispose(): void {
+    for (const off of this.offs) off();
+    this.offs.length = 0;
+    for (const s of [...this.sets.values()]) this.unregisterSet(s);
+    this.chunks.dispose();
+    this.roofs.dispose();
+    this.dust.dispose();
+    this.ready = false;
+  }
+
+  // ─────────────────────────────── registry ───────────────────────────────
+  registerSet(spec: BuildingSetSpec): () => void {
+    const dmg = this.ctx.damage;
+    if (!dmg || !spec?.name) return () => {};
+    const prev = this.sets.get(spec.name);
+    if (prev) this.unregisterSet(prev);
+    const set: SetRec = { spec, name: spec.name, lots: new Map() };
+    this.sets.set(spec.name, set);
+    const o = this.ctx.origin.offset;
+    for (const ls of spec.lots) {
+      if (!ls || !ls.sections?.length) continue;
+      let lot: LotRec;
+      try {
+        lot = new LotRec(set, ls, o.x, o.z);
+      } catch (err) {
+        reportError(`[citydamage] lot ${spec.name}/${ls.id} failed`, err);
+        continue;
+      }
+      const H = lot.top;
+      const parts: DestructiblePart[] = [];
+      for (let j = 0; j < lot.nSlabs; j++) {
+        const a = lot.slabY[j], b = lot.slabY[j + 1];
+        parts.push({ offset: new THREE.Vector3(0, (a + b) / 2 - H / 2, 0), half: new THREE.Vector3(lot.w / 2, Math.max(0.1, (b - a) / 2), lot.d / 2), hp: Infinity });
+      }
+      lot.handle = dmg.register({
+        kind: 'building',
+        material: lot.material,
+        center: _p.set(lot.ax - o.x, lot.y + H / 2, lot.az - o.z),
+        half: new THREE.Vector3(lot.w / 2, H / 2, lot.d / 2),
+        yaw: lot.yaw,
+        hp: Infinity,
+        height: H,
+        parts,
+        owner: lot,
+        onHit: (_h, hit) => this.onHit(lot, hit),
+        onRestore: () => this.restoreLot(lot),
+      });
+      set.lots.set(lot.id, lot);
+      this.stats.registered++;
+    }
+    return () => {
+      if (this.sets.get(spec.name) === set) this.unregisterSet(set);
+    };
+  }
+
+  private unregisterSet(set: SetRec): void {
+    for (const lot of set.lots.values()) {
+      if (lot.live || lot.ruined) this.restoreLot(lot);
+      lot.handle?.unregister();
+      lot.handle = null;
+      this.stats.registered--;
+    }
+    set.lots.clear();
+    this.sets.delete(set.name);
+  }
+
+  lotOf(set: string, id: number): LotRec | null {
+    return this.sets.get(set)?.lots.get(id) ?? null;
+  }
+
+  /** Every registered lot (agent commands; allocates). */
+  lots(): LotRec[] {
+    const out: LotRec[] = [];
+    for (const s of this.sets.values()) for (const l of s.lots.values()) out.push(l);
+    return out;
+  }
+
+  // ─────────────────────────────── hits ───────────────────────────────
+  /** D01 onHit: copy what we need (the hit is reused), decide activation, queue. */
+  private onHit(lot: LotRec, hit: DamageHit): void {
+    if (!this.ready || lot.ruined) return;
+    const inp = hit.input;
+    const kind = inp.kind;
+    const exSl = kind === 'explosion' ? (this.ctx as SliderCtx).physicsSliders?.values?.explosion : undefined;
+    const exP = typeof exSl === 'number' && Number.isFinite(exSl) ? Math.max(0, exSl) : 1;
+    const power = (Number.isFinite(DAMAGE.powerScale) ? Math.max(0, DAMAGE.powerScale) : 1) * exP;
+    const kScale = (DAMAGE.kindScale as Record<string, number>)[kind] ?? 1;
+    const base = (inp.damage ?? Math.max(0, inp.impulse) * kScale) * power;
+    if (!(base > 0)) return;
+    const direct = inp.target === lot.handle || (inp.collider !== undefined && this.isOurs(lot, inp.collider));
+    const f = direct ? 1 : Math.max(0, hit.falloff);
+    // the strongest chunk damage this hit could do (most fragile chunk material of the lot)
+    const frag = lot.fragile === 2 ? resistOf('glass', kind) : lot.fragile === 1 ? resistOf('brick', kind) : resistOf('concrete', kind);
+    const est = base * f * Math.max(frag, resistOf('concrete', kind));
+    if (!lot.live) {
+      const hp = CITY.hp;
+      const minHp = lot.fragile === 2 ? Math.min(hp.storefront, hp.glass) : lot.fragile === 1 ? hp.brick : hp.concrete;
+      if (est < minHp) return; // nothing would break: stay one cheap instance
+      if (kind !== 'explosion' && est < CITY.activateDp) return;
+    }
+    if (this.nPending >= PENDING_CAP) return;
+    const p = this.pending[this.nPending++];
+    const o = this.ctx.origin.offset;
+    p.lot = lot;
+    p.ax = inp.position.x + o.x;
+    p.y = inp.position.y;
+    p.az = inp.position.z + o.z;
+    p.radius = Math.max(0, inp.radius) * (exP !== 1 ? Math.cbrt(exP) : 1);
+    p.base = base;
+    p.impulse = Math.max(0, inp.impulse) * power;
+    p.kind = kind;
+    p.inner = Math.max(0, inp.innerRadius ?? 0);
+    p.mode = inp.falloff === 'smooth' ? 1 : inp.falloff === 'none' ? 2 : 0;
+    const d = inp.dir;
+    const dl = d ? Math.hypot(d.x, d.y, d.z) : 0;
+    p.hasDir = dl > 1e-6;
+    p.dx = p.hasDir ? d!.x / dl : 0;
+    p.dy = p.hasDir ? d!.y / dl : 0;
+    p.dz = p.hasDir ? d!.z / dl : 0;
+    p.len = inp.length !== undefined && inp.length > 0 && p.hasDir ? inp.length : 0;
+    p.direct = direct;
+    p.part = inp.part ?? -1;
+    p.hot = est;
+    p.car = false;
+    if (inp.source === 'vehicle' && kind === 'impact') {
+      const pv = (this.ctx.vehicle as unknown as { preVelocity?: THREE.Vector3 }).preVelocity;
+      if (pv) {
+        p.car = true;
+        p.cvx = pv.x;
+        p.cvy = pv.y;
+        p.cvz = pv.z;
+      }
+    }
+  }
+
+  /** The car broke through: give it back part of its pre-impact speed so it drives into the hole. */
+  private punchThrough(p: PendingHit): void {
+    const ch = this.ctx.vehicle?.chassis;
+    if (!ch || !this.ctx.vehicle.active) return;
+    const k = Math.max(0, Math.min(1, CITY.punch));
+    const tx = p.cvx * k, tz = p.cvz * k;
+    try {
+      const lv = ch.linvel();
+      if (lv.x * lv.x + lv.z * lv.z >= tx * tx + tz * tz) return;
+      ch.setLinvel({ x: tx, y: lv.y, z: tz }, true);
+    } catch {
+      /* body gone */
+    }
+  }
+
+  private isOurs(lot: LotRec, collider: number): boolean {
+    const tag = this.ctx.physics.tagOf(collider);
+    return !!tag && tag.kind === 'building' && tag.id === lot.id;
+  }
+
+  private processPending(): void {
+    let kept = 0;
+    let acts = 0;
+    const maxActs = Math.max(1, CITY.activationsPerFrame);
+    for (let k = 0; k < this.nPending; k++) {
+      const p = this.pending[k];
+      const lot = p.lot;
+      if (!lot || lot.ruined) continue;
+      if (!lot.live) {
+        if (acts >= maxActs) {
+          // spread a big blast's city over a few frames
+          if (kept !== k) {
+            const t = this.pending[kept];
+            this.pending[kept] = p;
+            this.pending[k] = t;
+          }
+          kept++;
+          continue;
+        }
+        acts++;
+        if (!this.activateLot(lot)) {
+          // no room: a strong hit brings it down at once (dust + rubble), a weak one is lost
+          if (p.hot >= CITY.hp.core) this.ruinLot(lot, true);
+          continue;
+        }
+      }
+      try {
+        const broken = lot.live!.applyHit(p, this.clock);
+        if (broken > 0 && p.car) this.punchThrough(p);
+      } catch (err) {
+        reportError('[citydamage] hit failed', err);
+      }
+    }
+    for (let k = kept; k < this.nPending; k++) this.pending[k].lot = null;
+    this.nPending = kept;
+  }
+
+  // ─────────────────────────────── activation / ruin / restore ───────────────────────────────
+  private get level(): string {
+    return this.ctx.quality?.level ?? 'medium';
+  }
+
+  activateLot(lot: LotRec): boolean {
+    if (lot.live) return true;
+    if (lot.ruined || !this.chunks.mesh) return false;
+    const maxLive = Math.max(1, CITY.live[this.level] ?? 6);
+    const maxChunks = Math.max(100, CITY.chunks[this.level] ?? 2500);
+    const need = Math.max(1, lot.nChunks || 400);
+    let guard = 0;
+    while ((this.live.length >= maxLive || this.chunks.used + need > maxChunks) && guard++ < 16) {
+      const v = this.pickVictim();
+      if (!v) return false;
+      this.ruinLot(v.lot, false);
+    }
+    let slot0 = this.chunks.alloc(need);
+    while (slot0 < 0 && guard++ < 16) {
+      const v = this.pickVictim();
+      if (!v) break;
+      this.ruinLot(v.lot, false);
+      slot0 = this.chunks.alloc(need);
+    }
+    if (slot0 < 0) return false;
+    const nr = Math.min(16, lot.roofs.length + lot.tanks.length);
+    const rSlot0 = nr > 0 ? this.roofs.alloc(nr) : -1;
+    const b = this.pool.pop() ?? new LiveBuilding(this);
+    b.cap = need;
+    try {
+      b.build(lot, slot0, rSlot0, this.clock);
+    } catch (err) {
+      reportError('[citydamage] activation failed', err);
+      b.release();
+      this.pool.push(b);
+      return false;
+    }
+    lot.live = b;
+    this.live.push(b);
+    try {
+      lot.set.spec.hide(lot.id, true);
+    } catch (err) {
+      reportError('[citydamage] hide failed', err);
+    }
+    this.lotCollider(lot)?.setEnabled(false);
+    this.stats.activations++;
+    const o = this.ctx.origin.offset;
+    this.ctx.events.emit('citydamage.activated', { set: lot.set.name, lot: lot.id, position: _p.set(lot.ax - o.x, lot.y, lot.az - o.z), height: lot.top });
+    return true;
+  }
+
+  /** The oldest settled (not collapsing) live building, farther ones first. */
+  private pickVictim(): LiveBuilding | null {
+    const cam = this.ctx.engine.camera.position;
+    const o = this.ctx.origin.offset;
+    let best: LiveBuilding | null = null, bestS = -Infinity;
+    for (const b of this.live) {
+      if (b.collapsing) continue;
+      const dist = Math.hypot(b.lot.ax - o.x - cam.x, b.lot.az - o.z - cam.z);
+      const s = this.clock - b.lastHitT + dist / 40;
+      if (s > bestS) {
+        bestS = s;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  private lotCollider(lot: LotRec) {
+    if (lot.lotCol === undefined) {
+      try {
+        lot.lotCol = lot.set.spec.collider?.(lot.id) ?? null;
+      } catch {
+        lot.lotCol = null;
+      }
+    }
+    const c = lot.lotCol;
+    if (c && !this.ctx.physics.world.colliders.contains(c.handle)) {
+      lot.lotCol = undefined;
+      return null;
+    }
+    return c;
+  }
+
+  private freeLive(lot: LotRec): void {
+    const b = lot.live;
+    if (!b) return;
+    b.release();
+    const i = this.live.indexOf(b);
+    if (i >= 0) this.live.splice(i, 1);
+    this.pool.push(b);
+    lot.live = null;
+  }
+
+  /** LiveHost: the collapse reached the ground. */
+  buildingDown(b: LiveBuilding): void {
+    this.stats.collapsed++;
+    this.ruinLot(b.lot, true);
+  }
+
+  /** Rubble only (original hidden, no colliders, pile): a collapse's end, a budget bake or an instant collapse. */
+  ruinLot(lot: LotRec, dramatic: boolean): void {
+    if (lot.ruined) return;
+    const o = this.ctx.origin.offset;
+    const cx = lot.ax - o.x, cz = lot.az - o.z;
+    this.freeLive(lot);
+    lot.ruined = true;
+    try {
+      lot.set.spec.hide(lot.id, true);
+    } catch {
+      /* generator gone */
+    }
+    this.lotCollider(lot)?.setEnabled(false);
+    const R = CITY.rubble;
+    const dmg = this.ctx.damage;
+    const height = Math.min(R.hMax, Math.max(R.hMin, lot.top * R.hK));
+    try {
+      dmg?.rubble.addPile({ center: _p.set(cx, lot.y, cz), halfX: (lot.w / 2) * R.foot, halfZ: (lot.d / 2) * R.foot, height, yaw: lot.yaw, look: 'concrete', color: lot.wall, smoke: R.smoke });
+    } catch (err) {
+      reportError('[citydamage] rubble failed', err);
+    }
+    if (dramatic) {
+      this.dustWall(lot);
+      if (lot.top >= CITY.paperMinH) this.addPaper(lot);
+    }
+    this.stats.ruins++;
+    this.ctx.events.emit('citydamage.down', { set: lot.set.name, lot: lot.id, position: _p.set(cx, lot.y, cz), height: lot.top });
+    const h = lot.handle;
+    if (h && !h.dead) {
+      try {
+        h.kill();
+      } catch (err) {
+        reportError('[citydamage] kill failed', err);
+      }
+    }
+  }
+
+  /** The ground dust wall: grows to `grow` × the footprint radius in `time` s, billows, a shock ring, debris. */
+  private dustWall(lot: LotRec): void {
+    const o = this.ctx.origin.offset;
+    const cx = lot.ax - o.x, cz = lot.az - o.z;
+    const R = 0.5 * Math.hypot(lot.w, lot.d);
+    const D = CITY.dust;
+    const lvl = this.level;
+    const n = lvl === 'low' ? 14 : lvl === 'medium' ? 24 : 36;
+    // reach (grow - 1) R further in `time` s with drag 0.55: v0 ≈ dist × k / (1 - e^-k t)
+    const dist = Math.max(1, (D.grow - 1) * R);
+    const k = 0.55;
+    const v0 = (dist * k) / (1 - Math.exp(-k * Math.max(0.5, D.time)));
+    const big = Math.min(2.2, 0.8 + lot.top / 60);
+    this.dust.ring(cx, lot.y + 2, cz, R, n, v0, R * 0.45 * big, R * 1.15 * big, 9 + Math.random() * 3, 0.85, lot.y, 0.4);
+    this.dust.ring(cx, lot.y + Math.min(30, lot.top * 0.3), cz, R * 0.6, Math.round(n * 0.4), v0 * 0.35, R * 0.6 * big, R * 1.5 * big, 11, 0.7, lot.y, 2.5);
+    try {
+      this.ctx.fx.dust(_p.set(cx, lot.y + 1, cz), 2);
+      this.ctx.fx.smoke(_p.set(cx, lot.y + 2, cz), 2);
+    } catch {
+      /* fx */
+    }
+    // F02 shock ring (small tier) when it exists
+    const sw = (this.ctx.features as unknown as Record<string, { spawn?: (o: Record<string, unknown>) => number } | undefined>).shockwave;
+    try {
+      sw?.spawn?.({ position: _p.set(cx, lot.y + 0.5, cz), tier: 'small', source: 'citydamage' });
+    } catch {
+      /* optional */
+    }
+    // a few big chunks tumble out of the dust
+    try {
+      this.ctx.damage?.debris.burst(_p2.set(cx, lot.y + 2, cz), { count: Math.min(8, 3 + Math.round(lot.top / 15)), size: 1.2, look: 'concrete', color: lot.wall, speed: 9 });
+    } catch {
+      /* pool */
+    }
+  }
+
+  private addPaper(lot: LotRec): void {
+    const J = this.paperJobs;
+    let slot = 0, oldest = Infinity;
+    for (let i = 0; i < 8; i++) {
+      if (J[i * 6 + 4] < oldest) {
+        oldest = J[i * 6 + 4];
+        slot = i;
+      }
+    }
+    const o = slot * 6;
+    J[o] = lot.ax;
+    J[o + 1] = lot.az;
+    J[o + 2] = lot.y;
+    J[o + 3] = lot.top;
+    J[o + 4] = this.clock + CITY.paperTime * 0.7;
+    J[o + 5] = 0;
+  }
+
+  private updatePaper(dt: number): void {
+    const fx = this.ctx.fx;
+    if (!fx.debrisBurst) return;
+    const J = this.paperJobs;
+    const off = this.ctx.origin.offset;
+    for (let i = 0; i < 8; i++) {
+      const o = i * 6;
+      if (J[o + 4] <= this.clock) continue;
+      J[o + 5] -= dt;
+      if (J[o + 5] > 0) continue;
+      J[o + 5] = 0.6 + Math.random() * 0.5;
+      const a = Math.random() * 6.283, r = 6 + Math.random() * 14;
+      _p.set(J[o] - off.x + Math.cos(a) * r, J[o + 2] + 4 + Math.random() * Math.min(40, J[o + 3] * 0.4), J[o + 1] - off.z + Math.sin(a) * r);
+      _p2.set(Math.cos(a) * 2, 2 + Math.random() * 2, Math.sin(a) * 2);
+      try {
+        fx.debrisBurst({ position: _p, velocity: _p2, count: 28, size: 0.3, kind: 'paper' });
+      } catch {
+        /* fx */
+      }
+    }
+  }
+
+  restoreLot(lot: LotRec): void {
+    const wasRuined = lot.ruined;
+    this.freeLive(lot);
+    if (wasRuined) {
+      lot.ruined = false;
+      const o = this.ctx.origin.offset;
+      try {
+        this.ctx.damage?.rubble.removeNear(_p.set(lot.ax - o.x, lot.y, lot.az - o.z), 0.1);
+      } catch {
+        /* rubble */
+      }
+    }
+    try {
+      lot.set.spec.hide(lot.id, false);
+    } catch {
+      /* generator gone */
+    }
+    this.lotCollider(lot)?.setEnabled(true);
+  }
+
+  private onRestoreAll(o?: { near?: THREE.Vector3; radius?: number }): void {
+    const near = o?.near;
+    const r2 = (o?.radius ?? Infinity) ** 2;
+    const off = this.ctx.origin.offset;
+    for (const set of this.sets.values())
+      for (const lot of set.lots.values()) {
+        if (!lot.live && !lot.ruined) continue;
+        if (near) {
+          const dx = lot.ax - off.x - near.x, dz = lot.az - off.z - near.z;
+          if (dx * dx + dz * dz > r2) continue;
+        }
+        this.restoreLot(lot);
+      }
+    if (!near) {
+      this.dust.clear();
+      this.paperJobs.fill(0);
+      for (let k = 0; k < this.nPending; k++) this.pending[k].lot = null;
+      this.nPending = 0;
+    }
+  }
+
+  // ─────────────────────────────── ICityDamage ───────────────────────────────
+  activate(set: string, lotId: number): boolean {
+    const lot = this.lotOf(set, lotId);
+    return lot ? this.activateLot(lot) : false;
+  }
+
+  collapse(set: string, lotId: number, slab?: number): void {
+    const lot = this.lotOf(set, lotId);
+    if (!lot || lot.ruined) return;
+    if (!lot.live && !this.activateLot(lot)) {
+      this.ruinLot(lot, true);
+      return;
+    }
+    const b = lot.live!;
+    if (b.collapsing) return;
+    const k = slab === undefined || !Number.isFinite(slab) ? Math.floor(lot.nSlabs / 3) : Math.max(0, Math.min(lot.nSlabs - 1, Math.round(slab)));
+    this.startCollapse(b, k);
+  }
+
+  private startCollapse(b: LiveBuilding, k: number): void {
+    b.startCollapse(k, this.clock);
+    const lot = b.lot;
+    const o = this.ctx.origin.offset;
+    this.ctx.events.emit('citydamage.collapse', { set: lot.set.name, lot: lot.id, position: _p.set(lot.ax - o.x, lot.y + lot.slabY[k], lot.az - o.z), height: lot.top, lean: b.leanMax > 0 });
+    this.ctx.events.emit('vibrate', { pattern: [60, 40, 120, 40, 200] });
+  }
+
+  slabs(set: string, lotId: number): number {
+    return this.lotOf(set, lotId)?.nSlabs ?? 0;
+  }
+
+  private secTmp: SectionLike = { cx: 0, cz: 0, y: 0, w: 1, h: 1, d: 1, yaw: 0, style: 0, color: 0, accent: 0, seed: 0, floorH: 3, baseOff: 0, groundH: 0, lit: 0 };
+
+  forEachSection(center: THREE.Vector3, radius: number, fn: (set: string, lotId: number, s: SectionLike, i: number, live: boolean) => void): void {
+    const o = this.ctx.origin.offset;
+    const ax = center.x + o.x, az = center.z + o.z;
+    const t = this.secTmp;
+    for (const set of this.sets.values())
+      for (const lot of set.lots.values()) {
+        if (lot.ruined) continue;
+        const rr = radius + 0.5 * Math.hypot(lot.w, lot.d);
+        if ((lot.ax - ax) ** 2 + (lot.az - az) ** 2 > rr * rr) continue;
+        for (let i = 0; i < lot.secs.length; i++) {
+          const s = lot.secs[i];
+          t.cx = s.ax - o.x;
+          t.cz = s.az - o.z;
+          t.y = s.y;
+          t.w = s.w;
+          t.h = s.h;
+          t.d = s.d;
+          t.yaw = s.yaw;
+          t.style = s.style;
+          t.color = s.color;
+          t.accent = s.accent;
+          t.seed = s.seed;
+          t.floorH = s.floorH;
+          t.baseOff = s.baseOff;
+          t.groundH = s.groundH;
+          t.lit = s.lit;
+          t.tower = s.tower === 1;
+          fn(set.name, lot.id, t, i, !!lot.live);
+        }
+      }
+  }
+
+  // ─────────────────────────────── loop ───────────────────────────────
+  fixedUpdate(dt: number): void {
+    if (!this.ready) return;
+    this.clock += dt;
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const b = this.live[i];
+      if (!b) continue;
+      try {
+        if (b.collapsing) b.stepCollapse(dt, this.clock);
+        else if (b.supportDirty) {
+          b.supportDirty = false;
+          const k = b.failingSlab();
+          if (k >= 0) this.startCollapse(b, k);
+        }
+      } catch (err) {
+        reportError('[citydamage] collapse step failed', err);
+        b.collapsing = false;
+      }
+    }
+  }
+
+  /** ?city=blast nearest floor 2 power 40 (deep link / smoke): runs `city <that>` once, 1.5 s after driving starts. */
+  private bootCmd: string | null = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('city') : null;
+  private bootT = 0;
+  private bootCommand(realDt: number): void {
+    if (!this.bootCmd || this.ctx.game.state !== 'driving') return;
+    this.bootT += Math.min(0.1, realDt || 0);
+    if (this.bootT < 1.5) return;
+    const c = this.bootCmd;
+    this.bootCmd = null;
+    try {
+      const cmds = this.ctx.commands;
+      // city sub-commands first (blast / collapse are also global commands), then any other command, else city …
+      const SUBS = ['blast', 'boom', 'hit', 'collapse', 'drop', 'fell', 'activate', 'list', 'stats', 'restore'];
+      const line = c.split(';').map((x) => {
+        const w0 = (x.trim().split(/\s+/)[0] ?? '').toLowerCase();
+        return SUBS.includes(w0) || !(w0 === 'wait' || cmds.has(w0)) ? 'city ' + x.trim() : x;
+      }).join(';');
+      console.info('[citydamage] boot command:', line, '→', cmds.run(line));
+    } catch (err) {
+      console.error('[citydamage] boot command failed', err);
+    }
+  }
+
+  uiUpdate(realDt: number): void {
+    if (this.bootCmd) this.bootCommand(realDt);
+  }
+
+  update(dt: number, alpha: number): void {
+    if (!this.ready) return;
+    if (!this.sets.has('city') && this.cityTries <= 120) this.tryCity();
+    if (this.nPending > 0) this.processPending();
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      try {
+        this.live[i]?.frame(alpha, this.clock, dt);
+      } catch (err) {
+        reportError('[citydamage] frame failed', err);
+      }
+    }
+    this.dust.update(dt);
+    this.updatePaper(dt);
+    this.rebaseIfFar();
+    this.chunks.flush();
+    this.roofs.flush();
+    const st = this.stats;
+    st.live = this.live.length;
+    st.chunks = this.chunks.used;
+  }
+
+  /** The roots drift with the floating origin: past 4 km, move them back to 0 and rewrite the live matrices. */
+  private rebaseIfFar(): void {
+    const r = this.chunks.root.position;
+    if (Math.abs(r.x) < 4000 && Math.abs(r.z) < 4000) return;
+    const dx = r.x, dz = r.z;
+    this.chunks.rootAbsX -= dx;
+    this.chunks.rootAbsZ -= dz;
+    // every root-relative position moves by +(dx, dz) when the root goes back to 0
+    for (const b of this.live) b.rebase(dx, dz);
+    r.set(0, 0, 0);
+    this.roofs.root.position.set(0, 0, 0);
+    this.dust.root.position.set(0, 0, 0);
+    this.dust.clear();
+  }
+}

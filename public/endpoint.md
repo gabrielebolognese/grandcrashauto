@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 88 · 2026-12-16
+Endpoint version: 89 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -594,6 +594,35 @@ a **CHAIN REACTION ×N** callout.
 
 Scene (20 s, a chain reaction in slow motion, then a racing chain down the street):
 `day; weather clear; teleport downtown; damage tanks 6 ahead 40; wait 1; slowmo 0.4 6; damage blast ahead 40 r 8 power 10; wait 6; damage chain road 300 speed 90`
+
+### D02 · Destructible cities
+
+Every building in the city is one cheap piece until something really hits it. Then it turns into a **pre-sliced
+fracture set** (bays of about 6 m by one to three floors, wrapped round a concrete core per floor) drawn with the same
+facade, so the windows, shop signs and lit night windows line up exactly. Chunks break where you hit them and fly as
+real debris (a car through a shop window takes the bays above down with it), facades **peel off in sheets** next to a
+blast, and when a floor loses its support **the floors above pancake one by one**: the top of the tower comes down
+into a crush front of dust, every floor throws facade pieces out, a **rolling dust wall** spreads to 2.5 × the
+footprint and swallows the camera, and a smoking rubble hill is left that you can drive over. At night the lit
+windows **flicker and die floor by floor, top to bottom**, and towers over 40 m release a storm of office paper that
+drifts out of the dust for 10 s. Off-centre damage makes the falling block lean toward the missing side.
+
+| Command | Effect |
+|---|---|
+| `city blast tallest floor 3 power 40` | an explosion at the 3rd floor of the tallest building within 1.5 km, on the side facing the camera. `power` = push in m/s (40 drops a tower, 15 punches a hole), `r` = radius (default power × 0.6). Targets: `tallest`, `nearest`, or a lot id from `city list` |
+| `city collapse tallest floor 3` | that floor fails at once: everything above pancakes (no explosion) |
+| `city activate nearest` | turns a building into its fracture set without damage (look at it before you hit it) |
+| `city list` | the 8 tallest buildings near you with their ids, heights, slab counts and distances |
+| `city stats` | `live, chunks, collapsed, ruins` (+ rubble piles, registered lots); also `gca.json().features.citydamage` |
+| `city restore` | the whole skyline back, rubble and debris cleared (same as `damage restore` / god menu ▸ World ▸ Restore destruction) |
+| `?city=blast nearest floor 2 power 40` | URL deep link: runs that `city …` command 1.5 s after driving starts |
+
+Anything that hurts buildings works too: crash into them, shoot them (rockets punch holes, enough of them drop a
+floor), `damage blast`, `blast huge`, meteors, a jet or a jumbo flown into the skyline (`fly jumbo target city`).
+Budgets: 3 / 6 / 12 live buildings (low / medium / high quality); past that the oldest damaged one turns into rubble.
+
+Scene (12 s, a night pancake with dust wall and dying lights):
+`night; teleport downtown; wait 2; city blast tallest floor 3 power 40; wait 1; slowmo 0.5 6; wait 6`
 
 ### E03 · Avionics blackout (radome strike)
 
@@ -1493,6 +1522,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v89 · 2026-12-16:** Every city building now breaks for real: crash through a shop window and the bays above fall on you, rockets punch holes and peel facades, and a floor that loses its support brings the whole tower down floor by floor into a rolling dust wall and a rubble hill (lights die floor by floor at night). Try: city blast tallest floor 3 power 40 (restore: Tab ▸ World ▸ Restore destruction).
 
 - **v88 · 2026-12-16:** The world now attacks itself around you: Tab → Chaos → Chaos level (Calm / Lively / Wild / Mayhem / Apocalypse) schedules falling planes, gas-main chains walking down the street, tanker fires, meteors, quakes, raining cars and pileups near you and in view, a BREAKING news ticker names each one, and at Apocalypse the sky turns red. Try: chaos mayhem, or chaos event gasmain ahead 200.
 

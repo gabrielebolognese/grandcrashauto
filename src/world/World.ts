@@ -4,7 +4,7 @@ import type { SurfaceMaterial } from '../core/Physics';
 import type { GameContext, IWorld } from '../game/contracts';
 import type { CityData, DistrictId, Pose } from './types';
 import { generateCity } from './gen/CityGen';
-import type { CityLayout } from './gen/model';
+import type { BoxPart, CityLayout, RoofPart, TankPart } from './gen/model';
 import * as Lay from './gen/layout';
 import { HeightField, SURF } from './HeightField';
 import { ChunkBuilder, keyOf } from './render/ChunkBuilder';
@@ -301,6 +301,36 @@ export class World implements IWorld {
     this.applyStreamingChanges();
     this.airport?.update(this.focusAbs.x, this.focusAbs.z, this.ctx.engine.size.height);
     this.concert?.update(this.ctx.engine.camera.position);
+  }
+
+  // ── T6 hook (D02): destructible cities (src/features/citydamage) read a lot's render parts and hide its instances ──
+  private lotIndex: Map<number, { p: number[]; r: number[]; t: number[] }> | null = null;
+
+  /** One building lot's render parts, LOCAL copies (cx/cz minus the origin offset); null = unknown lot. */
+  buildingLot(lotId: number): { parts: BoxPart[]; roofs: RoofPart[]; tanks: TankPart[] } | null {
+    const L = this.layout;
+    if (!L) return null;
+    if (!this.lotIndex) {
+      const idx = new Map<number, { p: number[]; r: number[]; t: number[] }>();
+      const get = (id: number) => idx.get(id) ?? (idx.set(id, { p: [], r: [], t: [] }), idx.get(id)!);
+      L.boxParts.forEach((p, i) => p.lot !== undefined && p.lot >= 0 && get(p.lot).p.push(i));
+      L.roofs.forEach((p, i) => p.lot !== undefined && p.lot >= 0 && get(p.lot).r.push(i));
+      L.tanks.forEach((p, i) => p.lot !== undefined && p.lot >= 0 && get(p.lot).t.push(i));
+      this.lotIndex = idx;
+    }
+    const e = this.lotIndex.get(lotId);
+    if (!e) return null;
+    const ox = this.ox(), oz = this.oz();
+    return {
+      parts: e.p.map((i) => ({ ...L.boxParts[i], cx: L.boxParts[i].cx - ox, cz: L.boxParts[i].cz - oz })),
+      roofs: e.r.map((i) => ({ ...L.roofs[i], cx: L.roofs[i].cx - ox, cz: L.roofs[i].cz - oz })),
+      tanks: e.t.map((i) => ({ ...L.tanks[i], cx: L.tanks[i].cx - ox, cz: L.tanks[i].cz - oz })),
+    };
+  }
+
+  /** Hide / show a lot's building instances (a live destructible building or its rubble stands in for it). */
+  setBuildingHidden(lotId: number, hidden: boolean): void {
+    this.buildings?.setLotHidden(lotId, hidden);
   }
 
   /** S02: ground / facade / roof materials shared with the remote airport sites (same shaders, no recompiles). */

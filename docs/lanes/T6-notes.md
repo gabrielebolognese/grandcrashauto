@@ -52,7 +52,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - PlayerVehicle `spawnDef()` + `resolveParamsDef()` (tuning.ts; final drive solved from topKmh·√s), fields
     `defId` / `playable`; hooks: ControlManager.active (car → vehicle.playable), carPlayable.enter (despawn a fleet car).
 
+- **D02 destructible cities** `src/features/citydamage/` → `ctx.cityDamage` (ICityDamage in `types.ts`: registerSet /
+  activate / collapse / slabs / forEachSection / stats; events `citydamage.activated|collapse|crush|down`).
+  - World hook (T5 files, marked `T6 hook (D02)`): `BoxPart/RoofPart/TankPart.lot` set in `gen/buildings.ts lot()`;
+    `BuildingRenderer.hiddenLots` + `setLotHidden` (in-place zero of the lot's instances, roofs/tanks re-pack; show =
+    full rebuild); `World.buildingLot(id)` (LOCAL copies) + `World.setBuildingHidden`; IWorld augmented in types.ts.
+  - `lots.ts` (LotRec = one D01 handle, hp ∞, one part per slab; slab layout: storefront floor then k floors per slab,
+    ≤ 24 slabs, ≤ 400 chunks), `LiveBuilding.ts` (pooled SoA fracture set: perimeter bays + core per section×slab
+    layer, trims = attachment chunks; merged-run colliders per layer on one fixed body; applyHit = D01 formula per chunk,
+    sag cascade, facade peel, core → 4 slabs; support solve → startCollapse: crush-down through the stump, crush-up of
+    the stack, cosmetic lean, dying lights, paper), `ChunkMesh.ts` (ONE InstancedMesh, fracture facade material +
+    env wet patch, contiguous slot ranges, root-relative = ABSOLUTE − rootAbs), `RoofMesh.ts` (gable+tank merged
+    geometry, `aWhich` selects), `DustWall.ts` (own billboard puffs, 1 draw), `CityDamage.ts` (registry, pending
+    hits ABSOLUTE processed in update, ≤ 2 activations/frame, budgets, ruin = rubble + kill handle, punch-through,
+    paper jobs, re-base > 4 km), `cityset.ts` (start city set; lot collider found by intersectionsWithPoint + tag id),
+    `agent.ts` (`city …`, `?city=<cmd>` deep link), endpoint `public/endpoint/features/D02.md`.
+  - D01 change: `onRestore(fn)` hooks now receive restoreAll's options (partial restores near a point).
+
 ## Gotchas
+- D02: a lot's D01 handle has hp ∞ → never "damaged" for D01; live buildings are restored by the global onRestore
+  hook, ruined ones by the handle's own onRestore (they are killed → D01 auto-restore brings them back far away).
+- D02: hits are queued (D01's DamageHit is reused) and processed next update; colliders are rebuilt BEFORE debris
+  spawns (else bodies spawn inside a stale cuboid and explode out). InstancedMesh slots start as identity → zeroed.
+- D02 deep link: city sub-commands must be prefixed with `city` even when a global command has the same name (blast).
 - `DamageSystem` IS the created FeatureSystem (so `ctx.features.damage` = `ctx.damage` = IDamage); it owns `tanks`.
 - Queue slots stay taken while they run, bridge inputs are a 4-deep stack: callbacks may enqueue / emit legacy events.
 - F01 contract: D01 calls `fx.blast({ damage: false })` AFTER its own apply and expects F01 to emit the legacy
@@ -73,6 +95,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Player impact bridge: closing speed = speed × (0.35 + 0.65 strength), impulse = closing × √(car mass t), r 2.5.
 
 ## Follow-ups
+- D02: D03 topple hand-off (unbalanced failures only lean now: `LiveBuilding.leanX/leanZ/leanMax`, block transform
+  `blockFor`/`R`/`bt`); D06 glass via `forEachSection`; "per-chunk colliders only for the N nearest" not done
+  (merged runs for all live buildings); S05 towns / B16 / B27 / S02 terminals must call `ctx.cityDamage?.registerSet`.
+- D02: the collapse was never seen on screen (the one smoke run's deep link hit the F01 `blast` name clash, fixed).
 - V01: R04 traffic still has its own models (`TODO(V01)` in TrafficRender) → T5 can draw through `fleet.batch(defId)`.
 - V01: N-wheel driving (3+ axles) for the player arrives with V03; defs with > 2 axles drive on first + last axle.
 - V01: smoke never exercised spawning (boot link counted frames then); first live look at fleet rain is pending.

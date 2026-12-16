@@ -1,0 +1,45 @@
+import { defineFeatureConfig } from '../../game/features';
+
+/** D02 tunables (CONFIG.features.citydamage, live in ?debug). Read at use time. */
+export const CITY = defineFeatureConfig('citydamage', {
+  /** A hit activates an intact building when it deals at least this many dp at the wall (explosions: any reach). */
+  activateDp: 30,
+  /** Fracture grid: bay width (m) and max bays per side; slabs ≤ maxSlabs; ≤ maxChunks per building. */
+  bay: 6,
+  maxBays: 8,
+  maxSlabs: 24,
+  maxChunks: 400,
+  /** Chunk hit points by kind (D01 material resist applies on top). */
+  hp: { concrete: 60, brick: 45, storefront: 25, glass: 30, core: 220, attach: 40 },
+  /** A slab fails below this share of its support (perimeter chunks 70 %, cores 30 %). */
+  supportFail: 0.4,
+  coreShare: 0.3,
+  /** Broken chunk → D01 debris: velocity = dir × impulse × falloff × k + up; life (s). */
+  debrisK: 0.6,
+  debrisUp: 3,
+  debrisLife: 8,
+  /** Excess damage handed to the chunk above a broken one (sag cascade: storefront hits bring the bays above down). */
+  sag: 0.5,
+  /** The player's car keeps this share of its pre-impact velocity when it breaks through a wall (drives into the hole). */
+  punch: 0.55,
+  /** Facade peel: chunks facing a blast at this falloff drop a skin slab (m) without losing support; max per hit. */
+  peel: { fMin: 0.25, fMax: 0.6, depth: 0.4, max: 6 },
+  /** Pancake: gravity, min time between crushes, velocity kept per crush, rubble rise per crushed slab (× slab height). */
+  pancake: { g: 14, stagger: 0.12, keep: 0.9, rise: 0.15, balance: 0.3, leanMax: 0.2, leanTime: 2.2, crushDown: 3 },
+  /** End state: rubble pile footprint × foot, height clamp(h × hK, hMin, hMax), smoke s. */
+  rubble: { foot: 1.15, hK: 0.12, hMin: 3, hMax: 18, smoke: 20 },
+  /** Dust wall: grows to `grow` × footprint radius in `time` s. */
+  dust: { grow: 2.5, time: 4, puffs: { low: 64, medium: 128, high: 256 } as Record<string, number> },
+  /** Office paper drifting out of collapsing towers taller than this (m), for paperTime s. */
+  paperMinH: 40,
+  paperTime: 10,
+  /** Lights die slab by slab, top to bottom: delay between slabs (s), flicker time (s). */
+  lights: { step: 0.07, flicker: 0.6 },
+  /** Budgets by quality. */
+  live: { low: 3, medium: 6, high: 12 } as Record<string, number>,
+  chunks: { low: 1200, medium: 2500, high: 6000 } as Record<string, number>,
+  /** Activations processed per frame (a nuke spreads its city over a few frames). */
+  activationsPerFrame: 2,
+  /** Camera shake per crush within this many building heights. */
+  shakeReach: 2.5,
+});

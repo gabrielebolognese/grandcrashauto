@@ -80,7 +80,8 @@ export interface IDamage extends GameSystem {
   raycast(origin: THREE.Vector3, dir: THREE.Vector3, max: number): { handle: DestructibleHandle; part: number; dist: number } | null;
   byCollider(handle: number): DestructibleHandle | null;
   readonly debris: IDebrisPool; readonly rubble: IRubble;
-  onRestore(fn: () => void): () => void; restoreAll(o?: { near?: THREE.Vector3; radius?: number }): void;
+  /** Hooks run after every restoreAll (o = its options: a partial restore near a point). */
+  onRestore(fn: (o?: { near?: THREE.Vector3; radius?: number }) => void): () => void; restoreAll(o?: { near?: THREE.Vector3; radius?: number }): void;
   readonly stats: { hits: number; reached: number; destroyed: number; registered: number; bodies: number; instances: number; piles: number };
 }
 

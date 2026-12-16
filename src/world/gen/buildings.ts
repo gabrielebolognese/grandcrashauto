@@ -34,6 +34,10 @@ interface Ctx {
   chunkOf: (x: number, z: number) => number;
   blocked: (x0: number, x1: number, z0: number, z1: number) => boolean;
   y: number;
+  /** T6 hook (D02): first part / roof / tank index not yet tagged with a lot id. */
+  p0?: number;
+  r0?: number;
+  t0?: number;
 }
 
 /** Local building frame → world. */
@@ -48,7 +52,16 @@ function part(ctx: Ctx, bx: number, bz: number, yaw: number, lx: number, lz: num
 }
 
 function lot(ctx: Ctx, x: number, z: number, w: number, d: number, h: number, yaw: number, style: number): void {
-  ctx.out.lots.push({ id: ctx.out.lots.length, x, z, w, d, h, yaw, y: ctx.y, district: ctx.district, style, chunk: ctx.chunkOf(x, z) });
+  const id = ctx.out.lots.length;
+  ctx.out.lots.push({ id, x, z, w, d, h, yaw, y: ctx.y, district: ctx.district, style, chunk: ctx.chunkOf(x, z) });
+  // T6 hook (D02): every part / roof / tank pushed since the previous lot belongs to this one (destructible cities)
+  const o = ctx.out;
+  for (let i = ctx.p0 ?? o.parts.length; i < o.parts.length; i++) o.parts[i].lot = id;
+  for (let i = ctx.r0 ?? o.roofs.length; i < o.roofs.length; i++) o.roofs[i].lot = id;
+  for (let i = ctx.t0 ?? o.tanks.length; i < o.tanks.length; i++) o.tanks[i].lot = id;
+  ctx.p0 = o.parts.length;
+  ctx.r0 = o.roofs.length;
+  ctx.t0 = o.tanks.length;
 }
 
 function rooftop(ctx: Ctx, bx: number, bz: number, yaw: number, w: number, d: number, top: number, tanks: boolean): void {
@@ -298,7 +311,7 @@ function hotel(ctx: Ctx, bx: number, bz: number, yaw: number, w: number, d: numb
 
 export function genBlockBuildings(isl: Island, seed: number, out: BuildingOut, chunkOf: (x: number, z: number) => number, blocked: Ctx['blocked']): void {
   const rng = Rng.from(seed, 0xb17d, isl.id);
-  const ctx: Ctx = { out, rng, district: isl.district, chunkOf, blocked, y: isl.top };
+  const ctx: Ctx = { out, rng, district: isl.district, chunkOf, blocked, y: isl.top, p0: out.parts.length, r0: out.roofs.length, t0: out.tanks.length }; // T6 hook (D02): p0/r0/t0
   const [sn, se, ss, sw] = isl.sw;
   const x0 = isl.minX + sw, x1 = isl.maxX - se, z0 = isl.minZ + sn, z1 = isl.maxZ - ss;
   const W = x1 - x0, D = z1 - z0;

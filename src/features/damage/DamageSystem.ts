@@ -112,7 +112,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   private queued = 0;
   private emittingLegacy = false;
   private bridging = false;
-  private restoreHooks = new Set<() => void>();
+  private restoreHooks = new Set<(o?: { near?: THREE.Vector3; radius?: number }) => void>();
   private offs: (() => void)[] = [];
   private ball: RAPIER.Ball | null = null;
   private pushStamp = 1;
@@ -378,7 +378,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     return this.rayOut;
   }
 
-  onRestore(fn: () => void): () => void {
+  onRestore(fn: (o?: { near?: THREE.Vector3; radius?: number }) => void): () => void {
     this.restoreHooks.add(fn);
     return () => this.restoreHooks.delete(fn);
   }
@@ -791,7 +791,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     }
     for (const fn of this.restoreHooks) {
       try {
-        fn();
+        fn(o);
       } catch (err) {
         reportError('[damage] restore hook threw', err);
       }

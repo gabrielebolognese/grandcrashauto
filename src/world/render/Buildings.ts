@@ -24,6 +24,9 @@ interface Packed {
   cz: Float32Array;
   tower: Uint8Array;
   count: number;
+  /** T6 hook (D02): lot id per part (-1 = none) + its instance slot after the last rebuild (-1 = not drawn). */
+  lot: Int32Array;
+  slot: Int32Array;
 }
 
 const chunkKeyOf = (x: number, z: number, cs: number) => `${Math.floor(x / cs)},${Math.floor(z / cs)}`;
@@ -37,8 +40,12 @@ export class BuildingRenderer {
   readonly roofMat: THREE.MeshStandardMaterial;
   readonly tankMat: THREE.MeshStandardMaterial;
   private boxChunks = new Map<string, Packed>();
-  private roofChunks = new Map<string, { m: Float32Array; c: Float32Array; count: number }>();
-  private tankChunks = new Map<string, { m: Float32Array; c: Float32Array; count: number }>();
+  private roofChunks = new Map<string, { m: Float32Array; c: Float32Array; count: number; lot?: Int32Array }>();
+  private tankChunks = new Map<string, { m: Float32Array; c: Float32Array; count: number; lot?: Int32Array }>();
+  /** T6 hook (D02): lots replaced by destructible-city live buildings / rubble (skipped by rebuild). */
+  readonly hiddenLots = new Set<number>();
+  private lotParts = new Map<number, Packed[]>();
+  private last: { loaded: Set<string>; x: number; z: number } | null = null;
   private towerKeys = new Set<string>();
   private order: Int32Array;
   private dist: Float32Array;
@@ -69,7 +76,7 @@ export class BuildingRenderer {
     }
     for (const [k, list] of byChunk) {
       const n = list.length;
-      const pk: Packed = { m: new Float32Array(n * 16), c: new Float32Array(n * 3), st: new Float32Array(n * 4), ex: new Float32Array(n * 4), ac: new Float32Array(n * 3), cx: new Float32Array(n), cz: new Float32Array(n), tower: new Uint8Array(n), count: n };
+      const pk: Packed = { m: new Float32Array(n * 16), c: new Float32Array(n * 3), st: new Float32Array(n * 4), ex: new Float32Array(n * 4), ac: new Float32Array(n * 3), cx: new Float32Array(n), cz: new Float32Array(n), tower: new Uint8Array(n), count: n, lot: new Int32Array(n).fill(-1), slot: new Int32Array(n).fill(-1) };
       list.forEach((p, i) => {
         tmpQ.setFromAxisAngle(UP, p.yaw);
         tmpM.compose(tmpP.set(p.cx, p.y, p.cz), tmpQ, tmpS.set(p.w, p.h, p.d));
@@ -84,6 +91,12 @@ export class BuildingRenderer {
         pk.cz[i] = p.cz;
         pk.tower[i] = p.tower ? 1 : 0;
         if (p.tower) this.towerKeys.add(k);
+        if (p.lot !== undefined && p.lot >= 0) {
+          pk.lot[i] = p.lot; // T6 hook (D02)
+          const l = this.lotParts.get(p.lot);
+          if (!l) this.lotParts.set(p.lot, [pk]);
+          else if (!l.includes(pk)) l.push(pk);
+        }
       });
       this.boxChunks.set(k, pk);
     }
@@ -107,7 +120,7 @@ export class BuildingRenderer {
         tmpC.setHex(r.color);
         c.set([tmpC.r, tmpC.g, tmpC.b], i * 3);
       });
-      this.roofChunks.set(k, { m, c, count: list.length });
+      this.roofChunks.set(k, { m, c, count: list.length, lot: Int32Array.from(list, (r) => r.lot ?? -1) });
     }
 
     const tankGeo = tankGeometry();
@@ -127,7 +140,7 @@ export class BuildingRenderer {
         tmpC.setHex(t.color);
         c.set([tmpC.r, tmpC.g, tmpC.b], i * 3);
       });
-      this.tankChunks.set(k, { m, c, count: list.length });
+      this.tankChunks.set(k, { m, c, count: list.length, lot: Int32Array.from(list, (t) => t.lot ?? -1) });
     }
 
     for (const mesh of [this.boxMesh, this.roofMesh, this.tankMesh]) {
@@ -147,15 +160,19 @@ export class BuildingRenderer {
     const aEx = geo.getAttribute('aExtra') as THREE.InstancedBufferAttribute;
     const aAc = geo.getAttribute('aAccent') as THREE.InstancedBufferAttribute;
     const ic = bm.instanceColor!;
+    this.last = { loaded, x: focusX, z: focusZ };
+    const hid = this.hiddenLots.size > 0;
     // gather candidates
     const srcs: { pk: Packed; i: number }[] = [];
     let n = 0;
     for (const [k, pk] of this.boxChunks) {
+      pk.slot.fill(-1);
       const full = loaded.has(k);
       if (!full && !this.towerKeys.has(k)) continue;
       for (let i = 0; i < pk.count; i++) {
         if (!full && !pk.tower[i]) continue;
         if (this.detail > 0 && pk.st[i * 4] === 4 && pk.m[i * 16 + 5] < 3) continue; // tiny trims at altitude
+        if (hid && this.hiddenLots.has(pk.lot[i])) continue; // T6 hook (D02)
         srcs.push({ pk, i });
         this.dist[n] = (pk.cx[i] - focusX) ** 2 + (pk.cz[i] - focusZ) ** 2;
         this.order[n] = n;
@@ -168,6 +185,7 @@ export class BuildingRenderer {
     const S = aSt.array as Float32Array, E = aEx.array as Float32Array, A = aAc.array as Float32Array;
     for (let o = 0; o < n; o++) {
       const { pk, i } = srcs[ord[o]];
+      pk.slot[i] = o;
       M.set(pk.m.subarray(i * 16, i * 16 + 16), o * 16);
       C.set(pk.c.subarray(i * 3, i * 3 + 3), o * 3);
       S.set(pk.st.subarray(i * 4, i * 4 + 4), o * 4);
@@ -184,13 +202,24 @@ export class BuildingRenderer {
     this.repackSimple(this.tankMesh, this.tankChunks, loaded, this.detail > 0);
   }
 
-  private repackSimple(mesh: THREE.InstancedMesh, chunks: Map<string, { m: Float32Array; c: Float32Array; count: number }>, loaded: Set<string>, skip = false): void {
+  private repackSimple(mesh: THREE.InstancedMesh, chunks: Map<string, { m: Float32Array; c: Float32Array; count: number; lot?: Int32Array }>, loaded: Set<string>, skip = false): void {
     let n = 0;
     const M = mesh.instanceMatrix.array as Float32Array;
     const C = mesh.instanceColor!.array as Float32Array;
+    const hid = this.hiddenLots;
     if (!skip)
       for (const [k, ch] of chunks) {
         if (!loaded.has(k)) continue;
+        if (hid.size && ch.lot) {
+          // T6 hook (D02): item by item, skipping hidden lots
+          for (let j = 0; j < ch.count; j++) {
+            if (hid.has(ch.lot[j])) continue;
+            for (let q = 0; q < 16; q++) M[n * 16 + q] = ch.m[j * 16 + q];
+            for (let q = 0; q < 3; q++) C[n * 3 + q] = ch.c[j * 3 + q];
+            n++;
+          }
+          continue;
+        }
         M.set(ch.m, n * 16);
         C.set(ch.c, n * 3);
         n += ch.count;
@@ -201,6 +230,41 @@ export class BuildingRenderer {
       a.addUpdateRange(0, Math.max(1, n) * a.itemSize);
       a.needsUpdate = true;
     }
+  }
+
+  /**
+   * T6 hook (D02): hide / show one lot's instances (a destructible-city live building or its rubble replaces it).
+   * Hiding zeroes the lot's box instances in place (no re-pack: activation stays cheap) and re-packs the small
+   * roof / tank layers; showing re-packs everything. Later rebuilds keep skipping hidden lots.
+   */
+  setLotHidden(lot: number, hidden: boolean): void {
+    if (hidden === this.hiddenLots.has(lot)) return;
+    if (hidden) this.hiddenLots.add(lot);
+    else this.hiddenLots.delete(lot);
+    const last = this.last;
+    if (!last) return;
+    if (!hidden) {
+      this.rebuild(last.loaded, last.x, last.z);
+      return;
+    }
+    const M = this.boxMesh.instanceMatrix.array as Float32Array;
+    let lo = Infinity, hi = -1;
+    for (const pk of this.lotParts.get(lot) ?? []) {
+      for (let i = 0; i < pk.count; i++) {
+        const o = pk.slot[i];
+        if (o < 0 || pk.lot[i] !== lot) continue;
+        for (let q = 0; q < 12; q++) M[o * 16 + q] = 0; // zero scale/rotation, keep the translation: degenerate
+        pk.slot[i] = -1;
+        if (o < lo) lo = o;
+        if (o > hi) hi = o;
+      }
+    }
+    if (hi >= 0) {
+      this.boxMesh.instanceMatrix.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
+      this.boxMesh.instanceMatrix.needsUpdate = true;
+    }
+    this.repackSimple(this.roofMesh, this.roofChunks, last.loaded);
+    this.repackSimple(this.tankMesh, this.tankChunks, last.loaded, this.detail > 0);
   }
 
   dispose(materials = true): void {
