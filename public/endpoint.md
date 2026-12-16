@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 26 · 2026-12-16
+Endpoint version: 27 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -638,6 +638,39 @@ Filmable scene (jumbo into the Wizard's Spire, orbiting the impact at 8 %):
 `fly jumbo target wizard in 8; wait 7.6; bullettime on 0.08; wait 0.6; cam orbit; wait 0.5; bullettime off`
 (about 15 s of real time. Car version: `car; gas 3; wait 2; bullettime on; explode; wait 0.4; cam orbit; wait 0.5; bullettime off`).
 
+### R04 · Dense traffic
+
+**Dense traffic.** City streets and highways are full of traffic: hatchbacks, sedans, cruisers, SUVs, taxis, vans,
+city buses, delivery trucks, semis, tankers and car carriers. Cars follow their lanes (right-hand traffic), keep their
+distance, change lanes, stop at red lights (the same lights you see), queue at stop signs, turn at intersections and
+flow on and off the highways. Far away they are cheap instanced shapes (visible to ~1.5 km); within ~60–120 m of you
+every one is solid; hit one (or blast it) and it becomes a real physics car that slides, spins and flips. Brake lights,
+indicators, hazard blinkers and headlights at night / in fog. In fog, rain and snow drivers see less and react later:
+a stopped car on a fast road starts a **chain-reaction pileup** that keeps growing. Explosions within 150 m make
+drivers panic: they brake, swerve to the shoulder, some reverse and turn back; cars near a blast fly. Wrecks near you
+stay physical; far ones settle into static wrecks (towed away after a few minutes out of sight). Traffic near a wreck
+slows down to look (rubbernecking). Huge hits blow cars up; a tanker hit hard goes up in a big fireball.
+
+Commands (`gca.do("…")`):
+- `cars off|light|normal|rush|jam` — density (cars per km per lane: 0 / 4 / 9 / 18 / 60; `jam` = everybody crawls at
+  ≤ 15 km/h). Normal is ×1.8 at rush hour (07–09 h and 17–19 h on the game clock). `cars` / `cars stats` = counts;
+  `cars clear` tows every wreck. (The word `traffic` still lists the sky planes.)
+- `jam [here|highway|at X Z] [length 1500]` — a traffic jam ahead of you on your road (all lanes, a broken-down truck
+  with hazard lights at its head); `at X Z` = absolute map coordinates.
+- `convoy <tankers|trucks|carriers|buses|vans> [6] [here|at highway]` — 3–8 trucks, 25 m apart, in the right lane ahead
+  of you on the nearest highway.
+- `pileup setup` — fog, rush-hour traffic on your highway and a jackknifed tanker across all lanes 400 m ahead: the
+  cars behind can't stop in time.
+- State: `gca.json().features.traffic` = `{ cars, kinematic, physical, wrecks, pileup: { size }, density, near, simMs, draws }`.
+
+God menu: Tab → World → Traffic density / Tow every wreck; Tab → Spawn → Traffic: Traffic jam here, Tanker / Truck /
+Car-carrier convoy, Pileup setup.
+
+Scene (the foggy highway pileup, film ~30 s):
+`car; teleport highway; cars rush; pileup setup; wait 2; gas 8` — then hold the camera on the chain reaction.
+Variants: `convoy tankers 8; wait 3; gas 6` (ram the convoy) · `jam here 1500` then drive the wrong way along it ·
+`cars rush` downtown at 17:30, then a big explosion at an intersection: cars scatter and fly.
+
 ### Z00 · Plug-in infrastructure (the registry)
 
 What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
@@ -665,6 +698,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v27 · 2026-12-16:** Roads come alive (R04): city streets and highways full of cars, taxis, vans, buses, semis, tankers and car carriers that follow lanes, stop at the red lights you see, queue at stop signs, change lanes and flow onto the highways. Near you every car is solid; ram one or blast it and it flies as a real physics car. Fog/rain make drivers see less and react later: chain-reaction pileups. Explosions make drivers panic (brake, swerve, reverse, U-turn). New commands: cars off|light|normal|rush|jam|stats|clear, jam, convoy, pileup setup; gca.json().features.traffic. God menu: World → Traffic density, Spawn → Traffic.
 
 - **v26 · 2026-12-16:** New destruction core (D01): every explosion, crash, plane impact and nuke now goes through one damage system. Propane spheres (spawn damage.gastank, or damage tanks 6 ahead 40) set each other off in chain reactions with a CHAIN REACTION callout; big blasts throw real chunks that glow molten orange, trail smoke (steam in the rain), bounce off your car and settle into solid rubble you can drive over; rubble heaps; sky-dropped tanks blow up on landing. New damage command (blast, chain, tanks, debris, pile, restore, stats). Destruction stays until damage restore (god menu: World, Restore destruction).
 

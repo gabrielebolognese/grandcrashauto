@@ -44,6 +44,10 @@ export interface RoadEdge {
   points: Vec3[];
   oneWay: boolean;
   speedLimitKmh: number;
+  /** Part 4 (R04 traffic): centre of the inner driving lane, metres right of the centreline (per direction). */
+  laneOffset?: number;
+  /** Part 4 (R04 traffic): driving lane width (m). */
+  laneW?: number;
 }
 
 export interface RoadGraph {

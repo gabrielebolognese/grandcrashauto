@@ -1,0 +1,541 @@
+import { CONFIG } from '../../config';
+import type { GameContext } from '../../game/contracts';
+import { hashf } from '../../world/props/GeoBuilder';
+import type { RoadEdge } from '../../world/types';
+import { laneStart, lanesAt, type EdgeRoute } from '../../highway/net/route';
+
+/**
+ * R04 lane network: city streets (CityData road graph) + the streamed highway routes, resampled uniformly in
+ * ABSOLUTE coordinates (Float64) so the floating origin never touches them. A Road has lanes in both directions
+ * (right-hand traffic); a Lane keeps its cars sorted by progress p (distance travelled along the lane).
+ * Junctions join road ends (city node ids, highway lattice node keys; city exits merge both).
+ */
+
+export const ROAD_CITY = 0;
+export const ROAD_HIGHWAY = 1;
+
+export interface Lane {
+  id: number;
+  road: Road;
+  dir: 1 | -1;
+  idx: number;
+  /** lateral offset of the lane centre, right of the travel direction (m) */
+  lat: number;
+  /** car ids sorted by progress (ascending) */
+  ids: Int32Array;
+  n: number;
+  /** obstacles ahead (rebuilt every step): progress, speed, half length */
+  obsP: Float32Array;
+  obsV: Float32Array;
+  obsH: Float32Array;
+  nObs: number;
+  /** permanent closures [p0, p1] (kickers, lane tapers), progress coordinates */
+  closures: number[];
+}
+
+export interface Road {
+  id: number;
+  key: string;
+  kind: number;
+  n: number;
+  ds: number;
+  L: number;
+  x: Float64Array;
+  z: Float64Array;
+  y: Float64Array;
+  tx: Float32Array;
+  tz: Float32Array;
+  bank: Float32Array | null;
+  laneW: number;
+  lat0: number;
+  nF: number;
+  nB: number;
+  /** speed limit m/s */
+  vmax: number;
+  jA: Junction;
+  jB: Junction;
+  lanes: Lane[];
+  minX: number;
+  minZ: number;
+  maxX: number;
+  maxZ: number;
+  alive: boolean;
+  route: EdgeRoute | null;
+  /** length of this road within the simulated radius (refreshed ~1 Hz) */
+  inLen: number;
+}
+
+export interface JEnd {
+  road: Road;
+  atB: boolean;
+}
+
+export interface Junction {
+  key: string;
+  x: number;
+  z: number;
+  signal: boolean;
+  /** stop-sign / give-way intersection (city, ≥ 3 arms, no light) */
+  yieldAll: boolean;
+  cityNode: number;
+  /** turning-curve reach (m) from the node centre along each arm */
+  box: number;
+  ends: JEnd[];
+  phaseBase: number;
+  /** reservation (unsignalled): lane id currently crossing, until (game time), since */
+  holdLane: number;
+  holdUntil: number;
+  holdSince: number;
+  deniedAt: number;
+}
+
+const _tmp = { x: 0, z: 0, y: 0, tx: 0, tz: 0, bank: 0, grade: 0 };
+export type Sample = typeof _tmp;
+
+export class LaneNetwork {
+  roads: Road[] = [];
+  lanes: Lane[] = [];
+  junctions = new Map<string, Junction>();
+  private byKey = new Map<string, Road>();
+  private freeRoadIds: number[] = [];
+  private freeLaneIds: number[] = [];
+  /** spatial hash of road samples (absolute 48 m cells): cell → flat [roadId, i0, i1, …] */
+  private grid = new Map<number, number[]>();
+  version = 0;
+  cityBuilt = false;
+
+  constructor(private ctx: GameContext) {}
+
+  // ───────────────────────────── building ─────────────────────────────
+  private junction(key: string, x: number, z: number): Junction {
+    let j = this.junctions.get(key);
+    if (!j) {
+      j = { key, x, z, signal: false, yieldAll: false, cityNode: -1, box: 0, ends: [], phaseBase: 0, holdLane: -1, holdUntil: -1, holdSince: 0, deniedAt: -1 };
+      this.junctions.set(key, j);
+    }
+    return j;
+  }
+
+  private allocRoad(key: string, kind: number, n: number, ds: number): Road {
+    const id = this.freeRoadIds.length ? this.freeRoadIds.pop()! : this.roads.length;
+    const r: Road = {
+      id, key, kind, n, ds, L: n * ds,
+      x: new Float64Array(n + 1), z: new Float64Array(n + 1), y: new Float64Array(n + 1),
+      tx: new Float32Array(n + 1), tz: new Float32Array(n + 1), bank: null,
+      laneW: 3.5, lat0: 1.75, nF: 1, nB: 1, vmax: 13, jA: null!, jB: null!, lanes: [],
+      minX: 0, minZ: 0, maxX: 0, maxZ: 0, alive: true, route: null, inLen: 0,
+    };
+    this.roads[id] = r;
+    this.byKey.set(key, r);
+    return r;
+  }
+
+  private makeLanes(r: Road): void {
+    const mk = (dir: 1 | -1, idx: number): Lane => {
+      const id = this.freeLaneIds.length ? this.freeLaneIds.pop()! : this.lanes.length;
+      const l: Lane = {
+        id, road: r, dir, idx, lat: r.lat0 + idx * r.laneW, ids: new Int32Array(16), n: 0,
+        obsP: new Float32Array(8), obsV: new Float32Array(8), obsH: new Float32Array(8), nObs: 0, closures: [],
+      };
+      this.lanes[id] = l;
+      return l;
+    };
+    for (let k = 0; k < r.nF; k++) r.lanes.push(mk(1, k));
+    for (let k = 0; k < r.nB; k++) r.lanes.push(mk(-1, k));
+  }
+
+  lane(r: Road, dir: number, idx: number): Lane | null {
+    if (dir > 0) return idx >= 0 && idx < r.nF ? r.lanes[idx] : null;
+    return idx >= 0 && idx < r.nB ? r.lanes[r.nF + idx] : null;
+  }
+
+  lanesIn(r: Road, dir: number): number {
+    return dir > 0 ? r.nF : r.nB;
+  }
+
+  private finishRoad(r: Road): void {
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i <= r.n; i++) {
+      if (r.x[i] < minX) minX = r.x[i];
+      if (r.x[i] > maxX) maxX = r.x[i];
+      if (r.z[i] < minZ) minZ = r.z[i];
+      if (r.z[i] > maxZ) maxZ = r.z[i];
+    }
+    const pad = r.lat0 + Math.max(r.nF, r.nB) * r.laneW + 2;
+    r.minX = minX - pad;
+    r.minZ = minZ - pad;
+    r.maxX = maxX + pad;
+    r.maxZ = maxZ + pad;
+    this.makeLanes(r);
+    this.index(r);
+    this.version++;
+  }
+
+  /** City streets from CityData (absolute = local + origin offset at build time). */
+  buildCity(): void {
+    const data = this.ctx.world?.data;
+    if (!data?.roads) return;
+    this.cityBuilt = true;
+    const o = this.ctx.origin.offset;
+    const ox = o.x, oz = o.z;
+    const nodes = data.roads.nodes;
+    const seed = CONFIG.game.seed;
+    const T = CONFIG.props.traffic;
+    const cycle = 2 * (T.green + T.amber + T.allRed);
+    for (const e of data.roads.edges) {
+      if (!this.cityEdgeUsable(e)) continue;
+      const pts = e.points;
+      let L = 0;
+      for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+      if (L < 4) continue;
+      const n = Math.max(1, Math.round(L / 2));
+      const r = this.allocRoad('c:' + e.id, ROAD_CITY, n, L / n);
+      // resample by arc length
+      let seg = 0, segStart = 0;
+      let segLen = Math.hypot(pts[1].x - pts[0].x, pts[1].z - pts[0].z);
+      for (let i = 0; i <= n; i++) {
+        const s = Math.min(L, i * r.ds);
+        while (seg < pts.length - 2 && s > segStart + segLen) {
+          segStart += segLen;
+          seg++;
+          segLen = Math.hypot(pts[seg + 1].x - pts[seg].x, pts[seg + 1].z - pts[seg].z);
+        }
+        const u = segLen > 1e-6 ? Math.min(1, Math.max(0, (s - segStart) / segLen)) : 0;
+        const a = pts[seg], b = pts[seg + 1];
+        r.x[i] = a.x + (b.x - a.x) * u + ox;
+        r.z[i] = a.z + (b.z - a.z) * u + oz;
+        r.y[i] = a.y + (b.y - a.y) * u;
+      }
+      this.tangents(r);
+      // lanes: the world gen stores the inner-lane offset + lane width (optional fields); fall back by kind
+      const lanes = Math.max(1, e.lanes);
+      const per = e.oneWay ? lanes : Math.max(1, Math.floor(lanes / 2));
+      r.laneW = e.laneW ?? (e.kind === 'highway' ? 3.6 : e.kind === 'boulevard' ? 3.3 : 3.25);
+      r.lat0 = e.oneWay ? -((per - 1) * r.laneW) / 2 : e.laneOffset ?? r.laneW / 2;
+      r.nF = per;
+      r.nB = e.oneWay ? 0 : per;
+      r.vmax = Math.max(15, e.speedLimitKmh) / 3.6;
+      // banked / elevated decks: lateral slope from the world's surface (viaduct loop arcs are banked)
+      if (e.kind === 'highway' || e.kind === 'ramp') this.sampleBank(r);
+      const na = nodes[e.a], nb = nodes[e.b];
+      r.jA = this.junction('n' + e.a, na.p.x + ox, na.p.z + oz);
+      r.jB = this.junction('n' + e.b, nb.p.x + ox, nb.p.z + oz);
+      for (const [j, nd] of [[r.jA, na], [r.jB, nb]] as const) {
+        j.cityNode = nd.id;
+        j.signal = nd.trafficLight;
+        j.phaseBase = hashf((nd.id + 1) * 0.731 + seed * 0.01) * cycle;
+      }
+      r.jA.ends.push({ road: r, atB: false });
+      r.jB.ends.push({ road: r, atB: true });
+      this.finishRoad(r);
+    }
+    // junction boxes (turning curves) and give-way intersections
+    for (const j of this.junctions.values()) {
+      if (j.cityNode < 0) continue;
+      const n = nodes[j.cityNode];
+      let maxW = 0;
+      for (const eid of n.edges) maxW = Math.max(maxW, data.roads.edges[eid].width);
+      const arms = j.ends.length;
+      j.box = arms >= 3 ? Math.min(14, maxW * 0.5 + 0.5) : arms === 2 ? 4 : 0;
+      j.yieldAll = arms >= 3 && !j.signal && n.kind === 'intersection';
+    }
+  }
+
+  private cityEdgeUsable(e: RoadEdge): boolean {
+    if (e.kind === 'lot') return false;
+    if (e.kind === 'ramp' && e.oneWay) return false; // the jump spur
+    return e.points.length >= 2;
+  }
+
+  private sampleBank(r: Road): void {
+    const w = this.ctx.world;
+    if (!w?.groundHeightNear) return;
+    const o = this.ctx.origin.offset;
+    const bank = new Float32Array(r.n + 1);
+    const off = r.lat0 + r.laneW;
+    for (let i = 0; i <= r.n; i++) {
+      const rx = -r.tz[i], rz = r.tx[i];
+      const lx = r.x[i] - o.x, lz = r.z[i] - o.z;
+      const yR = w.groundHeightNear(lx + rx * off, r.y[i] + 0.8, lz + rz * off);
+      const yL = w.groundHeightNear(lx - rx * off, r.y[i] + 0.8, lz - rz * off);
+      // surface at lateral l (+ = right of +s) is y − bank·l
+      const b = (yL - yR) / (2 * off);
+      bank[i] = Number.isFinite(b) && Math.abs(b) < 0.35 ? b : 0;
+    }
+    r.bank = bank;
+  }
+
+  private tangents(r: Road): void {
+    for (let i = 0; i <= r.n; i++) {
+      const a = Math.max(0, i - 1), b = Math.min(r.n, i + 1);
+      const dx = r.x[b] - r.x[a], dz = r.z[b] - r.z[a];
+      const l = Math.hypot(dx, dz) || 1;
+      r.tx[i] = dx / l;
+      r.tz[i] = dz / l;
+    }
+  }
+
+  /** Highway routes (absolute already). Returns true when something changed. */
+  syncHighways(routes: Iterable<EdgeRoute>): boolean {
+    const seen = new Set<string>();
+    let changed = false;
+    for (const rt of routes) {
+      const key = 'h:' + rt.key;
+      seen.add(key);
+      if (this.byKey.has(key)) continue;
+      this.addHighway(rt, key);
+      changed = true;
+    }
+    for (const r of [...this.byKey.values()]) {
+      if (r.kind !== ROAD_HIGHWAY || seen.has(r.key)) continue;
+      this.removeRoad(r);
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** Called by the sim before a road disappears (its cars must go first). */
+  onRemoveRoad: ((r: Road) => void) | null = null;
+
+  private addHighway(rt: EdgeRoute, key: string): void {
+    const r = this.allocRoad(key, ROAD_HIGHWAY, rt.n, rt.ds);
+    r.L = rt.L;
+    r.route = rt;
+    r.x.set(rt.x);
+    r.z.set(rt.z);
+    r.y.set(rt.y);
+    r.tx.set(rt.tx);
+    r.tz.set(rt.tz);
+    r.bank = rt.bank;
+    r.laneW = CONFIG.highway.laneW;
+    r.lat0 = laneStart() + r.laneW / 2;
+    r.nF = r.nB = Math.max(1, rt.lanes);
+    r.vmax = (rt.desc.ref.cls === 'link' ? 90 : 120) / 3.6;
+    const node = (k: 'a' | 'b') => {
+      const m = rt.desc[k];
+      // city exits join the city road graph's end node (same place, within a few metres)
+      if (m.kind === 'exit' && m.exitTag) {
+        const data = this.ctx.world?.data;
+        const ex = data?.exits?.find((e) => e.tag === m.exitTag);
+        if (ex && this.junctions.has('n' + ex.node)) {
+          const j = this.junctions.get('n' + ex.node)!;
+          j.box = Math.max(j.box, 14);
+          return j;
+        }
+      }
+      return this.junction('h' + m.key, m.x, m.z);
+    };
+    r.jA = node('a');
+    r.jB = node('b');
+    r.jA.ends.push({ road: r, atB: false });
+    r.jB.ends.push({ road: r, atB: true });
+    this.finishRoad(r);
+    // closures: lanes that end where the carriageway tapers (city exit stubs) + kicker ramps in a lane
+    for (const lane of r.lanes) {
+      for (let s = 0; s < r.L; s += 20) {
+        if (lanesAt(rt, s) < lane.idx + 0.85) {
+          const p = lane.dir > 0 ? s : r.L - s;
+          lane.closures.push(Math.max(0, p - 12), p + 12);
+        }
+      }
+      for (const k of rt.features.kickers) {
+        if (k.side !== lane.dir) continue;
+        const lk = Math.abs(k.l);
+        if (Math.abs(lk - lane.lat) > (k.w / 2 + r.laneW / 2 - 0.3)) continue;
+        const pToe = lane.dir > 0 ? k.s : r.L - k.s;
+        lane.closures.push(Math.max(0, pToe - 25), pToe + k.len + 25);
+      }
+      mergeClosures(lane.closures);
+    }
+  }
+
+  removeRoad(r: Road): void {
+    this.onRemoveRoad?.(r);
+    this.unindex(r);
+    for (const j of [r.jA, r.jB]) {
+      const k = j.ends.findIndex((e) => e.road === r);
+      if (k >= 0) j.ends.splice(k, 1);
+      if (j.ends.length === 0 && j.cityNode < 0) this.junctions.delete(j.key);
+    }
+    for (const l of r.lanes) {
+      l.n = 0;
+      this.freeLaneIds.push(l.id);
+      (this.lanes as (Lane | undefined)[])[l.id] = undefined;
+    }
+    r.lanes = [];
+    r.alive = false;
+    this.byKey.delete(r.key);
+    (this.roads as (Road | undefined)[])[r.id] = undefined;
+    this.freeRoadIds.push(r.id);
+    this.version++;
+  }
+
+  // ───────────────────────────── spatial index ─────────────────────────────
+  private static cell(cx: number, cz: number): number {
+    return (cx + 1048576) * 2097152 + (cz + 1048576);
+  }
+
+  private index(r: Road): void {
+    const C = 48;
+    const ranges = new Map<number, [number, number]>();
+    for (let i = 0; i <= r.n; i++) {
+      const k = LaneNetwork.cell(Math.floor(r.x[i] / C), Math.floor(r.z[i] / C));
+      const g = ranges.get(k);
+      if (g) {
+        g[0] = Math.min(g[0], i);
+        g[1] = Math.max(g[1], i);
+      } else ranges.set(k, [i, i]);
+    }
+    for (const [k, [a, b]] of ranges) {
+      let arr = this.grid.get(k);
+      if (!arr) this.grid.set(k, (arr = []));
+      arr.push(r.id, Math.max(0, a - 1), Math.min(r.n, b + 1));
+    }
+  }
+
+  private unindex(r: Road): void {
+    for (const [k, arr] of this.grid) {
+      for (let q = arr.length - 3; q >= 0; q -= 3) if (arr[q] === r.id) arr.splice(q, 3);
+      if (arr.length === 0) this.grid.delete(k);
+    }
+  }
+
+  /**
+   * Project an absolute point onto nearby roads (within maxD): calls fn(road, s, signedLateral (+ right of +s), dist)
+   * once per road with its nearest point. No allocation.
+   */
+  project(ax: number, az: number, maxD: number, fn: (r: Road, s: number, l: number, d: number) => void): void {
+    const C = 48;
+    const touched = this.seen;
+    touched.length = 0;
+    if (this.bestD.length < this.roads.length) {
+      const n = Math.max(64, this.roads.length * 2);
+      this.bestD = new Float64Array(n).fill(Infinity);
+      this.bestI = new Int32Array(n);
+      this.bestU = new Float32Array(n);
+    }
+    const bestD = this.bestD, bestI = this.bestI, bestU = this.bestU;
+    const reach = Math.max(1, Math.ceil(maxD / C));
+    const cx0 = Math.floor(ax / C), cz0 = Math.floor(az / C);
+    for (let dx = -reach; dx <= reach; dx++)
+      for (let dz = -reach; dz <= reach; dz++) {
+        const arr = this.grid.get(LaneNetwork.cell(cx0 + dx, cz0 + dz));
+        if (!arr) continue;
+        for (let q = 0; q < arr.length; q += 3) {
+          const rid = arr[q];
+          const r = this.roads[rid];
+          if (!r || !r.alive) continue;
+          const i1 = Math.min(r.n, arr[q + 2]);
+          for (let i = arr[q + 1]; i < i1; i++) {
+            const x0 = r.x[i], z0 = r.z[i];
+            const ddx = ax - x0, ddz = az - z0;
+            const sx = r.x[i + 1] - x0, sz = r.z[i + 1] - z0;
+            const l2 = sx * sx + sz * sz || 1;
+            const u = Math.max(0, Math.min(1, (ddx * sx + ddz * sz) / l2));
+            const ex = x0 + sx * u - ax, ez = z0 + sz * u - az;
+            const d2 = ex * ex + ez * ez;
+            if (d2 < bestD[rid]) {
+              if (bestD[rid] === Infinity) touched.push(rid);
+              bestD[rid] = d2;
+              bestI[rid] = i;
+              bestU[rid] = u;
+            }
+          }
+        }
+      }
+    const max2 = maxD * maxD;
+    for (let t = 0; t < touched.length; t++) {
+      const rid = touched[t];
+      const d2 = bestD[rid];
+      bestD[rid] = Infinity;
+      if (d2 > max2) continue;
+      const r = this.roads[rid];
+      const bi = bestI[rid], bu = bestU[rid];
+      const s = (bi + bu) * r.ds;
+      const px = r.x[bi] + (r.x[bi + 1] - r.x[bi]) * bu, pz = r.z[bi] + (r.z[bi + 1] - r.z[bi]) * bu;
+      const l = (ax - px) * -r.tz[bi] + (az - pz) * r.tx[bi];
+      fn(r, s, l, Math.sqrt(d2));
+    }
+  }
+  private bestD = new Float64Array(0);
+  private bestI = new Int32Array(0);
+  private bestU = new Float32Array(0);
+  private seen: number[] = [];
+
+  // ───────────────────────────── geometry queries ─────────────────────────────
+  /** Centreline sample at arc length s (absolute). */
+  sample(r: Road, s: number, out: Sample): Sample {
+    const f = Math.max(0, Math.min(r.n - 1e-6, s / r.ds));
+    const i = Math.floor(f), u = f - i;
+    out.x = r.x[i] + (r.x[i + 1] - r.x[i]) * u;
+    out.z = r.z[i] + (r.z[i + 1] - r.z[i]) * u;
+    out.y = r.y[i] + (r.y[i + 1] - r.y[i]) * u;
+    let tx = r.tx[i] + (r.tx[i + 1] - r.tx[i]) * u, tz = r.tz[i] + (r.tz[i + 1] - r.tz[i]) * u;
+    const tl = Math.hypot(tx, tz) || 1;
+    tx /= tl;
+    tz /= tl;
+    out.tx = tx;
+    out.tz = tz;
+    out.bank = r.bank ? r.bank[i] + (r.bank[i + 1] - r.bank[i]) * u : 0;
+    out.grade = (r.y[i + 1] - r.y[i]) / r.ds;
+    // extrapolate past the ends (turning curves start before s = 0 / after L)
+    if (s < 0) {
+      out.x += r.tx[0] * s;
+      out.z += r.tz[0] * s;
+    } else if (s > r.L) {
+      out.x += r.tx[r.n] * (s - r.L);
+      out.z += r.tz[r.n] * (s - r.L);
+    }
+    return out;
+  }
+
+  /** Lane-centre point for (lane, progress p, extra lateral) → out (x, z, y, heading tangent tx/tz in travel dir). */
+  lanePoint(lane: Lane, p: number, extraLat: number, out: Sample): Sample {
+    const r = lane.road;
+    const s = lane.dir > 0 ? p : r.L - p;
+    this.sample(r, s, out);
+    const l = lane.dir * (lane.lat + extraLat); // signed lateral in the +s frame
+    out.x += -out.tz * l;
+    out.z += out.tx * l;
+    out.y -= out.bank * l;
+    out.tx *= lane.dir;
+    out.tz *= lane.dir;
+    out.grade *= lane.dir;
+    out.bank *= lane.dir;
+    return out;
+  }
+
+  /** Signal state for a car arriving at junction j travelling along (ax, az): 0 green, 1 amber, 2 red. Uses the
+   * props' traffic-light phase (same hash + clock as the lights you see). */
+  signalState(j: Junction, ax: number, az: number, time: number): number {
+    const T = CONFIG.props.traffic;
+    const cycle = 2 * (T.green + T.amber + T.allRed);
+    const cross = Math.abs(ax) > Math.abs(az);
+    let t = (time + j.phaseBase + (cross ? cycle / 2 : 0)) % cycle;
+    if (t < 0) t += cycle;
+    if (t < T.green) return 0;
+    if (t < T.green + T.amber) return 1;
+    return 2;
+  }
+
+  clear(): void {
+    for (const r of [...this.byKey.values()]) this.removeRoad(r);
+    this.junctions.clear();
+    this.grid.clear();
+    this.cityBuilt = false;
+  }
+}
+
+function mergeClosures(c: number[]): void {
+  if (c.length <= 2) return;
+  const pairs: [number, number][] = [];
+  for (let i = 0; i < c.length; i += 2) pairs.push([c[i], c[i + 1]]);
+  pairs.sort((a, b) => a[0] - b[0]);
+  const out: number[] = [];
+  for (const [a, b] of pairs) {
+    if (out.length && a <= out[out.length - 1] + 1) out[out.length - 1] = Math.max(out[out.length - 1], b);
+    else out.push(a, b);
+  }
+  c.length = 0;
+  c.push(...out);
+}

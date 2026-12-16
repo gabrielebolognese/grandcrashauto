@@ -9,7 +9,6 @@ import { K_GALLERY, K_TUNNEL, laneStart, lanesAt, peekRoute, routeGen, storeRout
 import { ChunkBuilder, type ChunkOut, type ColliderSpec } from './build/chunkBuild';
 import { createHighwayMaterials, type HighwayMaterials } from './build/materials';
 import { GeoBuf, rgb } from './build/GeoBuf';
-import { Traffic } from './Traffic';
 
 /**
  * Endless highway network (SPEC-PART3 §4, §8). Generation is PURE and ABSOLUTE (src/highway/net — also used by the
@@ -79,7 +78,6 @@ export class Highways implements IHighways {
   pois: { id: string; name: string; icon: string; pose: Pose }[] = [];
 
   private mats!: HighwayMaterials;
-  private traffic: Traffic | null = null;
   private routes = new Map<string, RouteRec>();
   private routeJobs = new Map<string, Job>();
   private jobs: Job[] = [];
@@ -129,15 +127,7 @@ export class Highways implements IHighways {
     engine.scene.add(this.warmGroup);
 
     events.on('originShift', ({ delta }) => this.onOriginShift(delta.x, delta.z));
-    // optional traffic (settings.traffic, off by default)
-    try {
-      this.traffic = new Traffic(this.ctx, () => this.routeList());
-      this.traffic.setEnabled(!!this.ctx.settings?.values?.traffic);
-      events.on('settingsChanged', ({ settings }) => this.traffic?.setEnabled(!!settings.traffic));
-    } catch (err) {
-      console.error('[highways] traffic init failed', err);
-      this.traffic = null;
-    }
+    // traffic: R04 (src/features/traffic) reads the routed edges through trafficRoutes()
     events.on('qualityChanged', () => {
       this.farSig = '';
       this.lastRefreshPos.set(1e9, 0, 1e9);
@@ -180,21 +170,17 @@ export class Highways implements IHighways {
     this.focusAbs.set(pos.x + o.x, pos.y, pos.z + o.z);
   }
 
-  fixedUpdate(dt: number): void {
-    if (this.ready) this.traffic?.fixedUpdate(dt, this.focusAbs);
-  }
-
   private *routeListGen(): Generator<EdgeRoute> {
     for (const rec of this.routes.values()) yield rec.r;
   }
 
-  private routeList(): Iterable<EdgeRoute> {
+  /** R04 traffic: every routed edge currently registered (absolute coordinates). */
+  trafficRoutes(): Iterable<EdgeRoute> {
     return { [Symbol.iterator]: () => this.routeListGen() };
   }
 
-  update(_dt: number, alpha: number): void {
+  update(_dt: number, _alpha: number): void {
     if (!this.ready) return;
-    this.traffic?.update(alpha);
     const realDt = this.ctx.engine.realDt;
     this.time += realDt;
     this.refreshT -= realDt;
@@ -877,7 +863,6 @@ export class Highways implements IHighways {
     for (const n of this.graph.nodes) sh(n.p);
     for (const e of this.graph.edges) for (const p of e.points) sh(p);
     for (const p of this.pois) sh(p.pose.position);
-    this.traffic?.shift(dx, dz);
     void EXITS;
     // meshes (top-level) and bodies are shifted by core; absolute caches need nothing
   }
@@ -894,7 +879,7 @@ export class Highways implements IHighways {
         }
     if (this.farMesh) tris += (this.farMesh.geometry.getAttribute('position')?.count ?? 0) / 3;
     for (const [k, v] of Object.entries(this.jobMax)) (this.stats as Record<string, number>)['max_' + k] = Math.round(v * 10) / 10;
-    return { ...this.stats, traffic: this.traffic?.activeCount ?? 0, meshes, tris: Math.round(tris), jobs: this.jobs.length, gridCells: this.grid.size, graphNodes: this.graph.nodes.length, graphEdges: this.graph.edges.length, pois: this.pois.length };
+    return { ...this.stats, meshes, tris: Math.round(tris), jobs: this.jobs.length, gridCells: this.grid.size, graphNodes: this.graph.nodes.length, graphEdges: this.graph.edges.length, pois: this.pois.length };
   }
 
   /** Debug: route/sample info for smoke scripts (absolute coords). */

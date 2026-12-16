@@ -71,7 +71,7 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
   };
   const addEdge = (a: number, b: number, kind: RoadKind, lanes: number, width: number, sidewalk: number, points: Vec3[], oneWay: boolean, speed: number, laneOff: number): number => {
     const id = R.edges.length;
-    R.edges.push({ id, a, b, kind, lanes, width, sidewalk, points, oneWay, speedLimitKmh: speed });
+    R.edges.push({ id, a, b, kind, lanes, width, sidewalk, points, oneWay, speedLimitKmh: speed, laneOffset: laneOff, laneW: kind === 'highway' ? L.HW.laneW : 2 * laneOff });
     R.nodes[a].edges.push(id);
     R.nodes[b].edges.push(id);
     layout.edgeLaneOffset.set(id, laneOff);
@@ -148,6 +148,7 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
       const A = pts[k], B = pts[k + 1];
       const P = (t: number) => (axis === 'x' ? v3(c, L.ROAD_Y, t) : v3(t, L.ROAD_Y, c));
       const edge = addEdge(A.node, B.node, prof.kind, prof.lanes, 2 * L.halfW(prof), prof.sw, [P(A.at), P(B.at)], false, prof.speed, L.innerLaneOffset(prof));
+      R.edges[edge].laneW = prof.laneW;
       const boxOf = (g: GridNode | null) => (g ? (axis === 'x' ? g.hz : g.hx) : 0);
       const swOf = (g: GridNode | null) => (g ? (axis === 'x' ? g.swZ : g.swX) : 0);
       layout.segs.push({
