@@ -585,6 +585,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `scripts/scenarios/f07.mjs` + the G13 `tornado-farm` preset run skipped (user rule); the funnel / wall-cloud shaders
     and the acceptance numbers (car > 100 m in 10 s, lands > 400 m away) are unmeasured.
 
+- **E05 Avalanches & landslides** — `src/features/slides/` (feature `slides`, fx slot order 4, ids ['E05'];
+  `ctx.features.slides` = SlidesSystem: `start / face / status / stopAll / tryIt`).
+  - `Slide.ts` (pool of 5, all arrays allocated once, everything ABSOLUTE): crown (33 pts, crack strip), front (16 pts:
+    fall line blended with heading, a = g(sinθ − μcosθ) − 0.0015v², 12 Hz, speed coherence + min spacing, stops flat /
+    friction / water / 4 km / 150 s). The PATH is recorded every 0.25 s (Float32, relative to the crown); the slab is
+    SEEDED as synthetic snapshots before t = 0 (crown → toe at seedSpeed), so a block is just (lateral u, lag τ) and
+    sits at path(t − τ): no per-block ground queries; after the stop it rests at `restTime(b)` (pile-up on the lobe,
+    `blift` lifts it onto the new mound).
+  - `Slides.ts`: triggers (D01 `damage.hit` ground explosion ≥ 8 / impact ≥ 8 → 5×5 slope fit; ≥ 60 m → `face()`;
+    `shake` ≥ 120 m, `heavy.quake`, `eruptionStage` unrest/blast → 15 % rolls), crack → release (whoomp, director /
+    bigMoment, face slow-mo) → flow (puffs via a 2nd E01 AshPuffs instance: new `brown` tint channel aR.w, roar via
+    `meteors.sfx`, shake) → damage every 0.2 s (D01 crush with `innerRadius: 0.5` so D04 doesn't dent the slope,
+    one cached RAPIER.Ball push scan: bodies carried + tumbled, traffic wake, props topple, ragdolls/animals via the
+    F07 `vortex` hooks) → stop: W06 mounds `slide: 1|2` (T4 hook in T3's terrain/gen/mods.ts `modSlide` + biome.ts:
+    packed snow / rubble look, covers roads), D01 rubble piles for rock, burial (dome mesh, fixedUpdate holds the car on
+    the surface, 3 s throttle digs out, R / modeChanged frees). Physical boulders (≤ 8/4/0, phones 2) promoted from
+    rock blocks within 260 m, removed after 25 s / 700 m (frozen in place as a drawn block). Whiteout DOM + 30 %
+    engine flame-out for planes in the powder. Water entry → splashes + `eruption.tsunami()` (E04 or E01's ring).
+  - Draws: blocks 1 (E01 rock shader, now exported from eruption/Slide.ts), puffs 1, crack 1 (+ dome while buried).
+  - Commands `slide …` (aliases slides / avalanche / landslide), spawnables `slides.avalanche|landslide`, chaos event
+    `avalanche` (own placer: steepest of 40 probes in the band), god items Chaos → Avalanches & landslides, Codex E05
+    (TRY IT `slide try snow`: sliced ctx.tasks search near you, else findBiome alpine/arctic; car 700 m below; face 6 s).
+  - Unverified in a browser (user rule, no smoke): the look of the crack strip / blocks / powder, the acceptance numbers
+    (1 km run, car ≥ 30 m) on real alpine slopes (B04 hasn't landed: its def is still W03 defaults, so steep snow faces
+    depend on the generic relief). `scripts/scenarios/e05.mjs` skipped (user rule).
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -636,6 +662,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- E05: when B04 lands (alpine def, `biome-alpine/avalanche.ts`, cable cars): its cable-car cables could snap on a
+  `slide` event (B04 hook, optional); TRY IT could teleport to its pass road. F11 should replace the re-triggered
+  `meteors.sfx` roar of slides with a proper rumble loop. E04: `eruption.tsunami()` already prefers `tsunami.spawn`.
 - B17 / B19 / B26 defs carry W04's giant rules since W04-b (`giants: [GIANT_RULES.ribGiant | monolith | neonTitan]`,
   src/terrain/giants/models.ts): when building those biomes, keep them, replace them with own rules, or set
   `giants: []` (the B16 pattern) if the biome draws its own giants. W04 does fell / dominoes / shatter / D01 /

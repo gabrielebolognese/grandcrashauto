@@ -37,6 +37,8 @@ export interface TerrainMod {
   glass?: boolean;
   /** T4 hook (E01): mounds only: 0..1 volcanic shading of the footprint (dark basalt / ash, see `modShade`). */
   shade?: number;
+  /** T4 hook (E05): mounds only: avalanche / landslide deposit look (1 = packed snow, 2 = brown rubble), see `modSlide`. */
+  slide?: number;
   /** Who cut it ('giant', 'command', 'D04'…), for the `terrain mods` listing. */
   source?: string;
 }
@@ -112,6 +114,8 @@ function rebuildBins(): void {
   BINS.clear();
   SHADED = 0; // T4 hook (E01)
   for (const R of MODS) if (R.kind === K_MOUND && (R.m.shade ?? 0) > 0) SHADED++;
+  SLID = 0; // T4 hook (E05)
+  for (const R of MODS) if (R.kind === K_MOUND && (R.m.slide ?? 0) > 0) SLID++;
   GLASSED = 0; // T4 hook (B25)
   for (const R of MODS) if (R.kind === K_CRATER && R.m.glass) GLASSED++;
   GX0 = GZ0 = Infinity;
@@ -211,6 +215,27 @@ export function modShade(ax: number, az: number): number {
     const dx = ax - R.ax, dz = az - R.az;
     const u2 = (dx * dx + dz * dz) / (R.r * R.r);
     if (u2 < 1) s = Math.max(s, sh * Math.min(1, (1 - u2) * 1.6));
+  }
+  return s;
+}
+
+// T4 hook (E05): avalanche / landslide deposits (mounds with `slide`): biome.ts blends toward snow / rubble.
+let SLID = 0;
+/** Signed 0..1 deposit weight at an ABSOLUTE point: > 0 packed snow, < 0 rubble, 0 none (full inside 0.7 r). */
+export function modSlide(ax: number, az: number): number {
+  if (SLID === 0 || ax < GX0 || ax > GX1 || az < GZ0 || az > GZ1) return 0;
+  const list = BINS.get(binKey(Math.floor(ax / BIN), Math.floor(az / BIN)));
+  if (!list) return 0;
+  let s = 0;
+  for (let k = 0; k < list.length; k++) {
+    const R = list[k];
+    const sl = R.kind === K_MOUND ? (R.m.slide ?? 0) : 0;
+    if (sl <= 0) continue;
+    const dx = ax - R.ax, dz = az - R.az;
+    const u2 = (dx * dx + dz * dz) / (R.r * R.r);
+    if (u2 >= 1) continue;
+    const w = Math.min(1, (1 - u2) * 2.2);
+    if (w > Math.abs(s)) s = sl === 1 ? w : -w;
   }
   return s;
 }

@@ -5,7 +5,7 @@ import { BIOME, CARVE, SURF } from './codes';
 import { genFromInfo, newGen, type TerrainInfo } from './height';
 import { noiseFor, sstep } from './noise';
 import { PAL } from './temperate';
-import { modGlass, modShade } from './mods'; // T4 hook (E01): volcano cone shading · (B25) glass craters
+import { modGlass, modShade, modSlide } from './mods'; // T4 hook (E01): volcano cone shading · (B25) glass craters · (E05) slide deposits
 
 /**
  * Ground colours, covers and surfaces for terrain vertices. PURE + worker-safe. Colours are sRGB bytes (the terrain
@@ -285,6 +285,12 @@ export function shadeAt(ax: number, az: number, info: TerrainInfo, ny: number, c
     blend(steep > 0.35 ? VOLC_ROCK : VOLC_ASH, vs);
     if (vs > 0.5) surf = SURF.rock;
   }
+  // T4 hook (E05): an avalanche / landslide deposit buries everything (roads too): packed snow or brown rubble
+  const sd = modSlide(ax, az);
+  if (sd !== 0) {
+    blend(sd > 0 ? SLIDE_SNOW : SLIDE_RUBBLE, Math.abs(sd));
+    if (Math.abs(sd) > 0.5) surf = sd > 0 ? SURF.snow : SURF.dirt;
+  }
   // T4 hook (B25): a superbolt's glass crater: deep blue glass → pale edge, crystal glints (W06 `glass` craters)
   const gu = carve === CARVE.road ? 9 : modGlass(ax, az);
   if (gu < 1.15) {
@@ -362,6 +368,8 @@ const ISLE_LAWN: RGB = [118, 188, 92];
 const ISLE_STRIP: RGB = [196, 192, 182];
 const VOLC_ROCK: RGB = [58, 52, 50]; // T4 hook (E01)
 const VOLC_ASH: RGB = [104, 97, 92]; // T4 hook (E01)
+const SLIDE_SNOW: RGB = [232, 238, 247]; // T4 hook (E05)
+const SLIDE_RUBBLE: RGB = [118, 96, 76]; // T4 hook (E05)
 const GLASS_C: RGB = [58, 122, 255]; // T4 hook (B25): scratch (glass crater colour)
 
 function finish(jit: number, biome: number, surf: number, amount: number): Shade {

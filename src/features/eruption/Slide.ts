@@ -25,7 +25,7 @@ import { groundAbs } from './volcanoes';
 const CAP = 112;
 const NPMAX = 160;
 
-const ROCK_VS = /* glsl */ `
+export const ROCK_VS = /* glsl */ `
 attribute vec4 aRock; // albedo rgb, heat
 varying vec3 vN;
 varying vec3 vObj;
@@ -48,7 +48,7 @@ void main() {
   gl_Position = projectionMatrix * farSquash(mv);
 }`;
 
-const ROCK_FS = /* glsl */ `
+export const ROCK_FS = /* glsl */ `
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform float uNight;
@@ -96,7 +96,7 @@ void main() {
 }`;
 
 /** A lumpy block, radius ≈ 1 (scaled per chunk into a slab piece), flat-shaded facets (80 triangles). */
-function blockGeometry(): THREE.BufferGeometry {
+export function blockGeometry(): THREE.BufferGeometry {
   const g = new THREE.IcosahedronGeometry(1, 1);
   const pos = g.attributes.position as THREE.BufferAttribute;
   const v = new THREE.Vector3();

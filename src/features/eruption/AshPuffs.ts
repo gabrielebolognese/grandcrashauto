@@ -25,7 +25,7 @@ const MAXP = 4;
 const VERT = /* glsl */ `
 attribute vec4 aP; // centre (local), size
 attribute vec4 aQ; // alpha, seed, rotation, darkness
-attribute vec4 aR; // heat, additive, flash, -
+attribute vec4 aR; // heat, additive, flash, brown (E05 dust tint)
 uniform vec3 uTSquash;
 uniform vec4 uTHaze;
 varying vec2 vUv;
@@ -36,6 +36,7 @@ varying float vDist;
 varying float vHeat;
 varying float vAdd;
 varying float vFlash;
+varying float vBrown;
 void main() {
   vUv = position.xy;
   vec4 mv = modelViewMatrix * vec4(aP.xyz, 1.0);
@@ -48,6 +49,7 @@ void main() {
   vHeat = aR.x;
   vAdd = aR.y;
   vFlash = aR.z;
+  vBrown = aR.w;
   // puffs the camera is inside fade (no screen-filling layers: phone fill-rate)
   vAlpha = aQ.x * smoothstep(0.1 * aP.w, 0.5 * aP.w, d);
   if (uTHaze.z > 0.5 && d > uTSquash.x) {
@@ -77,6 +79,7 @@ varying float vDist;
 varying float vHeat;
 varying float vAdd;
 varying float vFlash;
+varying float vBrown;
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -111,6 +114,7 @@ void main() {
   float up = dot(nrm, uUpView);
   float sunD = dot(nrm, uSunView);
   vec3 base = mix(vec3(0.95, 0.95, 0.97), vec3(0.22, 0.2, 0.19), vDark);
+  base = mix(base, vec3(0.46, 0.34, 0.23) * (1.0 - 0.45 * vDark), vBrown); // E05 landslide dust
   vec3 amb = mix(vec3(0.3, 0.26, 0.3), vec3(0.6, 0.64, 0.78), 0.5 + 0.5 * up) * (0.2 + 0.8 * day);
   vec3 col = base * (amb + uSunColor * max(0.0, sunD * 0.62 + 0.38) * day * 0.95);
   col *= 0.8 + 0.32 * n;
@@ -192,6 +196,8 @@ export class AshPuffs {
   private drag: Float32Array;
   private buoy: Float32Array;
   private fadeIn: Float32Array;
+  /** E05: 0..1 brown dust tint. */
+  private brown: Float32Array;
   private kind: Uint8Array;
   private plume: Uint8Array;
   // column puffs: azimuth, radial fraction, height above the vent, umbrella distance (< 0 = in the column), umbrella age, umbrella height share
@@ -239,6 +245,7 @@ export class AshPuffs {
     this.drag = new Float32Array(C);
     this.buoy = new Float32Array(C);
     this.fadeIn = new Float32Array(C);
+    this.brown = new Float32Array(C);
     this.kind = new Uint8Array(C);
     this.plume = new Uint8Array(C);
     this.ca = new Float32Array(C);
@@ -344,7 +351,7 @@ export class AshPuffs {
   }
 
   /** A free puff (LOCAL). grow = m/s, buoy = vertical accel (m/s²), dark 0 steam … 1 black ash, heat = underglow. */
-  puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, life: number, alpha: number, dark: number, heat = 0, drag = 0.25, buoy = 0.6, fadeIn = 1.2): boolean {
+  puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, life: number, alpha: number, dark: number, heat = 0, drag = 0.25, buoy = 0.6, fadeIn = 1.2, brown = 0): boolean {
     const i = this.slot();
     if (i < 0) return false;
     this.base(i, size, life, alpha, dark, heat);
@@ -359,6 +366,7 @@ export class AshPuffs {
     this.drag[i] = drag;
     this.buoy[i] = buoy;
     this.fadeIn[i] = fadeIn;
+    this.brown[i] = brown;
     return true;
   }
 
@@ -397,6 +405,7 @@ export class AshPuffs {
     this.dark[i] = dark;
     this.heat[i] = heat;
     this.add[i] = 0;
+    this.brown[i] = 0;
   }
 
   /** The plume ends: its puffs become free puffs drifting with the wind aloft (they keep their place and look). */
@@ -581,7 +590,7 @@ export class AshPuffs {
       R[o] = this.kind[i] === 1 && this.cu[i] < 0 ? this.heat[i] * Math.max(0, 1 - this.ch[i] / 1800) : this.heat[i];
       R[o + 1] = this.add[i];
       R[o + 2] = fl * 2.4;
-      R[o + 3] = 0;
+      R[o + 3] = this.brown[i];
     }
     // fixed glows last (additive: order doesn't matter)
     const D = this.fixedData;
@@ -634,6 +643,7 @@ export class AshPuffs {
     this.drag[i] = this.drag[j];
     this.buoy[i] = this.buoy[j];
     this.fadeIn[i] = this.fadeIn[j];
+    this.brown[i] = this.brown[j];
     this.kind[i] = this.kind[j];
     this.plume[i] = this.plume[j];
     this.ca[i] = this.ca[j];
