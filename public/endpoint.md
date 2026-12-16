@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 98 · 2026-12-16
+Endpoint version: 99 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1037,6 +1037,53 @@ add sound in editing. The commands need the page to have been clicked / tapped o
 Scene (listen, ~20 s): `car; cars rush; teleport highway; pileup setup; wait 2; gas 8`: the chain reaction ahead
 crunches late, the queue behind the wreck honks in waves; press H in the jam and the cars around you answer.
 
+### G01 · God menu
+
+One button and the whole game is yours. **Everything is unlocked from the first second**: no progression, no
+"discover first". Tab (PC), View tap (gamepad) or ☰ top-left (phone) drops the world into slow motion (15 %), dims
+it and slides in eight tabs: **Teleport, Become, Spawn, Weapons, World, Time & Weather, Chaos, Codex**. Every card is
+big, colourful and does its thing in one tap; the menu closes so you see it happen. Each tab has a Recent row (last 8)
+and a ★ Favourites row (saved), then the groups in a stable order (group, then name). The detail strip (desktop: right
+side, phone: bottom bar) shows the options of the selected card (Teleport: arrival height Auto · Ground · 500 m · 3 km
+· 10 km; Become: Here · 500 m · 3 km · 10 km; Spawn: ×1 · ×5 · ×10 · ×25, in front · 150 m · from the sky) and **the
+exact gca command the card runs**, in mono, for filming. Search runs across all tabs at once ("jumbo" lists Become,
+Spawn and Codex matches together). A Codex card opens its page (pitch, controls for PC / pad / phone with your device
+first, TRY IT). Empty tabs say "Coming soon" with the feature IDs that will fill them. Weapons / World / Time & Weather
+/ Chaos list every lane's `registerGodItem` buttons, toggles, sliders and choices.
+
+**SURPRISE ME** (the big coral card, first in every tab): one tap picks a place, a machine and a burst of things to
+crash into that fit together (a jet 3 km above an uncanny biome with a dozen propane spheres ahead and a meteor on its
+way; a truck in a fantasy biome facing a wall of cars; you on foot while cars rain down). Each surprise is a seed and
+a printed gca script: `surprise 42` brings that exact one back.
+
+Controls: PC: Tab opens / closes (Esc closes too) · type to search (the box has focus) · ↓ / arrows / WASD move ·
+Enter go · Q / E or 1–8 switch tabs · F star a favourite · Backspace back · R closes and resets · N closes and opens
+the map. Gamepad: View tap opens / closes · D-pad / left stick move · A go · B back · LB / RB tabs · Y star · right
+stick scrolls · Menu closes. Phone: ☰ top-left · full-screen sheet · tabs scroll sideways · two rows of big tiles per
+group that swipe sideways · tap = do it · long-press = select (options + command) · ✕ or tap outside to close. The
+pause menu has a God menu button. While the menu is open gameplay input is blocked (holding W does nothing) and the
+world crawls; World → God menu has "Freeze the world while this menu is open" and "Stay open after an action".
+
+| Command | Effect |
+|---|---|
+| `god open` · `god open become` | open the menu (on a tab: `teleport become spawn weapons world time chaos codex`; starts playing / resumes first) |
+| `god close` | close it (time back to 1 within 0.2 s) |
+| `god search jumbo` | open on the search results; prints the matches per tab |
+| `god` | state: open / closed, tab, time scale, cards per tab |
+| `god freeze on` · `god stay on` | world frozen (not 15 %) while open · stay open after an action |
+| `surprise` · `surprise 42` | SURPRISE ME: prints the seed, the title and the script it runs (same seed = same script) |
+
+`gca.json().features.god` = `{ open, tab, search, timeScale, stayOpen, freeze, favourites }` (`timeScale` 0.15 while
+open, 1 after closing).
+
+What the cards run (all plain gca commands you can also send yourself): Teleport `map go <place id> [ground | 500 |
+3000 | 10000]`, Become `become <id> [agl N]`, Spawn `spawn <id> [xN] [ahead 150 | sky]`, Codex `try <id>`.
+
+Filmable scene (the menu itself, then the jump it promises):
+`rec off; god open become; wait 1.5; god close; become plane.jumbo agl 3000; wait 6`
+(the world crawls at 15 % behind the menu, so `wait 1.5` is about 10 s of real time with it open). Surprise reel:
+`surprise 7; wait 12; surprise 42; wait 12`.
+
 ### P01 · Fighter jets (Viper, Hammerhead, Wraith)
 
 Three original fighter jets, parked in three hardened shelters past the jumbo stand at the start airport (noses
@@ -1634,6 +1681,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v99 · 2026-12-16:** God menu (G01): Tab / pad View / ☰ top-left drops the world to 15 % and opens 8 tabs (Teleport, Become, Spawn, Weapons, World, Time & Weather, Chaos, Codex) with search across all of them, recents, ★ favourites and the gca command of every card; 🎲 SURPRISE ME rolls a place + machine + burst (surprise 42 replays one). Also in the pause menu.
 
 - **v98 · 2026-12-16:** R01: the 6-lane highways now run in every direction forever (south and west too, ringing the Halcyon Sea); junctions never sit in water, short sea/lake crossings are bridges and wide straits get 55 m sky-high humps. Drive out of the city any way and keep going.
 

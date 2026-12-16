@@ -45,6 +45,8 @@ export class PauseMenu implements Screen {
       },
     }));
     const map = button('Map', { icon: 'map', onClick: () => ctx.nav?.openMap?.() });
+    // T2 hook (G01): the god menu from the pause menu (the command resumes and opens it)
+    const god = button('God menu', { icon: 'star', sound: 'confirm', onClick: () => ctx.commands?.exec('god open') });
     const world = button('Time & weather', { icon: 'sunset', onClick: () => host.openSettings('world') });
     const settings = button('Settings', { icon: 'settings', onClick: () => host.openSettings() });
     const menu = button('Main menu', { icon: 'home', variant: 'ghost', sound: 'back', onClick: () => g.toMainMenu() });
@@ -62,7 +64,7 @@ export class PauseMenu implements Screen {
       h(
         'div',
         { class: 'pm-wrap' },
-        h('div', { class: 'panel pm-panel' }, decoTitle('Paused'), h('div', { class: 'pm-grid' }, resume, garage, reset, map, world, settings, menu), this.stats),
+        h('div', { class: 'panel pm-panel' }, decoTitle('Paused'), h('div', { class: 'pm-grid' }, resume, god, garage, reset, map, world, settings, menu), this.stats),
         this.hints,
       ),
     );

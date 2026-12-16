@@ -1,0 +1,744 @@
+import './god.css';
+import { isMobileDevice } from '../../core/Quality';
+import type { FeatureSave } from '../../core/Save';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import { registry } from '../../game/registry';
+import { uiSound } from '../../ui/widgets';
+import { GOD } from './config';
+import { GodView, type GodHost } from './GodView';
+import { hayOf, isTab, OPTIONS, SAVE_DEFAULTS, sortCards, TABS, tabDef, type BuildEnv, type Card, type GodSave, type TabId } from './model';
+import { pickSurprise, type Surprise } from './surprise';
+import { becomeCards } from './tabs/become';
+import { codexCards } from './tabs/codex';
+import { itemCards } from './tabs/items';
+import { spawnCards } from './tabs/spawn';
+import { teleportCards } from './tabs/teleport';
+
+const OWNER = 'god';
+export const ACTION = 'god.menu';
+/** GodItems of the menu itself: they never close it. */
+const STAY_IDS = new Set(['god.stayOpen', 'god.freeze']);
+
+/** Public API (ctx.features.god): other features open the menu on a tab, ask if it is up, roll a surprise. */
+export interface GodApi {
+  readonly isOpen: boolean;
+  readonly tab: TabId;
+  open(tab?: TabId): string;
+  close(): void;
+  surprise(seed?: number): string;
+}
+
+/**
+ * G01 · God menu controller: Tab / pad View tap / ☰ toggles it in the driving state. Opening holds the world at
+ * CONFIG.features.god.menuTimeScale (ramped in real time over openMs), blocks gameplay input ('god' owner) and shows
+ * the view; closing ramps time back to 1 within closeRampS and unblocks. Keys go through a window capture listener
+ * while open (type to search, WASD / arrows, Enter, Q/E / 1–8, F star, R reset, N map), the pad is polled here (the
+ * Game hook drops core triggers while a menu blocks input). Every card is a gca command; the view shows it.
+ */
+export class GodMenu implements FeatureSystem, GodHost, GodApi {
+  readonly name = 'god';
+  private view: GodView | null = null;
+  private openFlag = false;
+  tab: TabId = 'teleport';
+  query = '';
+  private store: FeatureSave<GodSave>;
+  private cache = new Map<TabId, { v: number; open: number; cards: Card[] }>();
+  private opens = 0;
+  // time-scale ramp (real time)
+  private tCur = 1;
+  private tFrom = 1;
+  private tTo = 1;
+  private tT = 0;
+  private tDur = 0;
+  private holding = false;
+  // pad
+  private padPrev: boolean[] = [];
+  private padDir: 'up' | 'down' | 'left' | 'right' | null = null;
+  private padRepeat = 0;
+  private surpriseNext: Surprise | null = null;
+  private offs: (() => void)[] = [];
+  private keyBound = false;
+
+  constructor(private ctx: GameContext) {
+    this.store = ctx.save.feature<GodSave>('god', SAVE_DEFAULTS);
+    const last = this.store.data.lastTab;
+    this.tab = isTab(last) ? last : 'teleport';
+    ctx.input.registerAction(ACTION, { label: 'God menu', keys: ['Tab'], pad: ['GOD'], touch: 'god', modes: 'all', ui: true });
+    ctx.ui.addButton({ id: ACTION, slot: 'god', icon: '☰', label: 'GOD', modes: 'all', action: ACTION });
+  }
+
+  init(): void {
+    const { ctx } = this;
+    if (!this.keyBound) {
+      this.keyBound = true;
+      window.addEventListener('keydown', this.onKey, true);
+    }
+    this.offs.push(
+      ctx.events.on('stateChanged', ({ to }) => {
+        if (to !== 'driving' && this.openFlag) this.close(true);
+      }),
+    );
+  }
+
+  // ─────────────────────────────── GodApi ───────────────────────────────
+  get isOpen(): boolean {
+    return this.openFlag;
+  }
+
+  get lastDevice(): 'keyboard' | 'touch' | 'gamepad' {
+    return this.ctx.input.lastDevice;
+  }
+
+  /** Open (starting play / resuming first), optionally on a tab. Returns a report for the agent. */
+  open(tab?: TabId): string {
+    const { ctx } = this;
+    const st = ctx.game.state;
+    if (st === 'paused') {
+      if (ctx.nav?.mapOpen) {
+        const n = ctx.nav as { dismissMap?: () => void };
+        if (n.dismissMap) n.dismissMap();
+        else ctx.nav.closeMap();
+      }
+      if (ctx.game.state === 'paused') ctx.game.resume();
+    } else if (st === 'title' || st === 'menu') ctx.game.play();
+    if (ctx.game.state !== 'driving') return 'error: the god menu opens while playing';
+    if (tab) this.tab = tab;
+    if (this.openFlag) {
+      this.view?.render();
+      return this.report();
+    }
+    if (ctx.replay?.active) ctx.replay.stop();
+    if (ctx.nav?.mapOpen) ctx.nav.closeMap();
+    this.openFlag = true;
+    this.opens++;
+    ctx.game.blockInput(OWNER, true);
+    ctx.input.clearActions();
+    this.ramp(this.targetScale(), GOD.openMs / 1000);
+    this.surpriseNext = null;
+    if (!this.view) {
+      this.view = new GodView(this);
+      (document.getElementById('ui-root') ?? document.body).append(this.view.el);
+    }
+    const dev = ctx.input.lastDevice;
+    this.view.setSearchText(this.query);
+    this.view.show(this.phoneLayout());
+    this.view.autofocus(dev);
+    this.padPrev = [];
+    this.padDir = null;
+    uiSound('confirm');
+    ctx.events.emit('vibrate', { pattern: 12 });
+    ctx.events.emit('god.opened', { tab: this.tab });
+    return this.report();
+  }
+
+  close(instant = false): void {
+    if (!this.openFlag) return;
+    const { ctx } = this;
+    this.openFlag = false;
+    ctx.game.blockInput(OWNER, false);
+    if (instant) this.releaseTime();
+    else this.ramp(1, Math.max(0.01, GOD.closeRampS));
+    this.view?.hide();
+    ctx.input.clearActions();
+    this.store.update((d) => (d.lastTab = this.tab));
+    ctx.events.emit('god.closed', {});
+  }
+
+  toggle(): void {
+    if (this.openFlag) {
+      uiSound('back');
+      this.close();
+    } else this.open();
+  }
+
+  surprise(seed?: number): string {
+    const s = Number.isFinite(seed) ? pickSurprise(this.ctx, Math.floor(Math.abs(seed!))) : this.rollSurprise();
+    return this.playSurprise(s);
+  }
+
+  // ─────────────────────────────── per frame ───────────────────────────────
+  update(): void {
+    /* everything runs in uiUpdate (real time, every state) */
+  }
+
+  uiUpdate(realDt: number): void {
+    const { ctx } = this;
+    if (ctx.input.pressed(ACTION)) {
+      if (this.openFlag) {
+        uiSound('back');
+        this.close();
+      } else if (ctx.game.state === 'driving' || ctx.game.state === 'paused') this.open();
+    }
+    if (this.holding) this.stepTime(realDt);
+    if (!this.openFlag || !this.view) return;
+    this.pollPad(realDt);
+    this.view.refreshLive(false, realDt);
+  }
+
+  private targetScale(): number {
+    return this.store.data.freeze ? 0 : Math.max(0, Math.min(1, Number(GOD.menuTimeScale) || 0));
+  }
+
+  private ramp(to: number, dur: number): void {
+    this.tFrom = this.tCur;
+    this.tTo = to;
+    this.tT = 0;
+    this.tDur = Math.max(0.001, dur);
+    this.holding = true;
+    this.stepTime(0);
+  }
+
+  private stepTime(dt: number): void {
+    this.tT += dt;
+    const k = Math.min(1, this.tT / this.tDur);
+    const e = 1 - (1 - k) * (1 - k);
+    this.tCur = this.tFrom + (this.tTo - this.tFrom) * e;
+    if (k >= 1 && !this.openFlag && this.tTo >= 1) {
+      this.releaseTime();
+      return;
+    }
+    this.ctx.game.holdTimeScale(OWNER, this.tCur);
+  }
+
+  private releaseTime(): void {
+    this.holding = false;
+    this.tCur = 1;
+    this.ctx.game.holdTimeScale(OWNER, null);
+  }
+
+  /** The freeze option changed while open: glide to the new target. */
+  refreshTime(): void {
+    if (this.openFlag) this.ramp(this.targetScale(), 0.15);
+  }
+
+  private phoneLayout(): boolean {
+    const small = window.innerWidth < 760 || window.innerHeight < 470;
+    return small || this.ctx.input.lastDevice === 'touch' || (isMobileDevice() && this.ctx.input.lastDevice !== 'gamepad');
+  }
+
+  // ─────────────────────────────── cards ───────────────────────────────
+  private env(): BuildEnv {
+    const { ctx } = this;
+    let x = 0;
+    let z = 0;
+    try {
+      const h = ctx.control.handoff();
+      x = h.position.x + ctx.origin.offset.x;
+      z = h.position.z + ctx.origin.offset.z;
+    } catch {
+      /* not playing */
+    }
+    return { ctx, opt: (k) => this.opt(k), here: { x, z }, units: ctx.settings.values.units };
+  }
+
+  cards(tab: TabId): Card[] {
+    const c = this.cache.get(tab);
+    if (c && c.v === registry.version && c.open === this.opens) return c.cards;
+    const env = this.env();
+    let cards: Card[] = [];
+    try {
+      if (tab === 'teleport') cards = teleportCards(env);
+      else if (tab === 'become') cards = becomeCards(env);
+      else if (tab === 'spawn') cards = spawnCards(env);
+      else if (tab === 'codex') cards = codexCards(env);
+      else cards = itemCards(env, tab);
+    } catch (err) {
+      console.error(`[god] ${tab} cards failed`, err);
+    }
+    sortCards(cards);
+    this.cache.set(tab, { v: registry.version, open: this.opens, cards });
+    return cards;
+  }
+
+  private find(key: string): Card | null {
+    const tab = key.slice(0, key.indexOf(':'));
+    if (!isTab(tab)) return null;
+    return this.cards(tab).find((c) => c.key === key) ?? null;
+  }
+
+  searchAll(q: string): { tab: TabId; cards: Card[]; total: number }[] {
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return [];
+    const out: { tab: TabId; cards: Card[]; total: number }[] = [];
+    const per = Math.max(4, Math.round(Number(GOD.searchPerTab) || 24));
+    for (const t of TABS) {
+      const hits: { c: Card; s: number }[] = [];
+      for (const c of this.cards(t.id)) {
+        let ok = true;
+        for (const w of terms) if (!c.hay.includes(w)) {
+          ok = false;
+          break;
+        }
+        if (!ok) continue;
+        const n = c.name.toLowerCase();
+        const s = n.startsWith(terms[0]) ? 0 : n.includes(terms[0]) ? 1 : c.id.includes(terms[0]) ? 2 : 3;
+        hits.push({ c, s });
+      }
+      if (!hits.length) continue;
+      hits.sort((a, b) => a.s - b.s);
+      out.push({ tab: t.id, cards: hits.slice(0, per).map((x) => x.c), total: hits.length });
+    }
+    return out;
+  }
+
+  recents(tab: TabId): Card[] {
+    const out: Card[] = [];
+    const max = Math.max(1, Math.round(Number(GOD.recentMax) || 8));
+    for (const k of this.store.data.recent) {
+      if (!k.startsWith(`${tab}:`)) continue;
+      const c = this.find(k);
+      if (c) out.push(c);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+
+  favs(tab: TabId): Card[] {
+    const out: Card[] = [];
+    for (const k of this.store.data.fav) {
+      if (!k.startsWith(`${tab}:`)) continue;
+      const c = this.find(k);
+      if (c) out.push(c);
+    }
+    return out;
+  }
+
+  isFav(key: string): boolean {
+    return this.store.data.fav.includes(key);
+  }
+
+  toggleFav(card: Card): void {
+    if (card.kind === 'surprise') return;
+    const on = !this.isFav(card.key);
+    this.store.update((d) => {
+      d.fav = d.fav.filter((k) => k !== card.key);
+      if (on) d.fav.unshift(card.key);
+    });
+    uiSound('toggle');
+    this.ctx.events.emit('toast', { text: on ? `★ ${card.name} (favourite)` : `☆ ${card.name}`, ms: 900 });
+    if (this.view) {
+      this.view.markFav(card);
+      if (!this.query) this.rerenderKeepFocus();
+    }
+  }
+
+  opt(key: string): string {
+    const v = this.store.data.opts[key];
+    if (v !== undefined) return v;
+    for (const sets of Object.values(OPTIONS)) for (const s of sets ?? []) if (s.key === key) return s.def;
+    return '';
+  }
+
+  setOpt(key: string, v: string): void {
+    this.store.update((d) => (d.opts[key] = v));
+    uiSound('click');
+  }
+
+  /** SURPRISE ME (first card of every tab): the seed of the next roll is shown in its command. */
+  surpriseCard(): Card {
+    const card: Card = {
+      key: 'surprise:me',
+      tab: this.tab,
+      id: 'surprise',
+      group: 'Surprise',
+      groupRank: -1,
+      icon: '🎲',
+      name: 'SURPRISE ME',
+      hint: 'a place, a machine and a burst of chaos',
+      detail: 'One tap: a random place, a random machine and a burst of things to crash into, all at once. Every surprise is a seed: the command below brings this exact one back.',
+      kind: 'surprise',
+      feature: 'god',
+      hay: hayOf('surprise random dice'),
+      accent: '#ff7a6b',
+      command: () => `surprise ${this.peekSurprise().seed}`,
+      run: () => this.playSurprise(this.peekSurprise()),
+    };
+    return card;
+  }
+
+  private peekSurprise(): Surprise {
+    if (!this.surpriseNext) this.surpriseNext = this.rollSurprise();
+    return this.surpriseNext;
+  }
+
+  private rollSurprise(): Surprise {
+    const n = this.store.data.rolls + 1;
+    this.store.update((d) => (d.rolls = n));
+    // a fresh, short, readable seed each time (1–99999)
+    const seed = 1 + (Math.floor(Math.random() * 99991) + n * 7919) % 99999;
+    return pickSurprise(this.ctx, seed);
+  }
+
+  private playSurprise(s: Surprise): string {
+    const { ctx } = this;
+    this.surpriseNext = null;
+    if (this.openFlag) this.close();
+    if (ctx.game.state === 'paused') ctx.game.resume();
+    else if (ctx.game.state !== 'driving') ctx.game.play();
+    ctx.events.emit('toast', { text: `🎲 ${s.title}`, ms: 2600 });
+    console.info(`[god] surprise ${s.seed}: ${s.script}`);
+    const rep = ctx.commands.run(s.script);
+    return `surprise ${s.seed}: ${s.title}\nscript: ${s.script}\n${rep}`;
+  }
+
+  // ─────────────────────────────── actions ───────────────────────────────
+  activate(card: Card): void {
+    const { ctx } = this;
+    if (card.kind === 'codex') {
+      this.view?.showPage(card);
+      uiSound('click');
+      return;
+    }
+    if (card.kind === 'slider' || card.kind === 'choice') return;
+    if (card.kind === 'surprise') {
+      uiSound('confirm');
+      card.run();
+      return;
+    }
+    const closing = this.shouldClose(card);
+    this.pushRecent(card);
+    if (closing) this.close();
+    let rep = '';
+    try {
+      rep = card.run();
+    } catch (err) {
+      rep = `error: ${(err as Error)?.message ?? err}`;
+      console.error(`[god] ${card.key} failed`, err);
+    }
+    uiSound(card.kind === 'toggle' ? 'toggle' : 'confirm');
+    const first = String(rep ?? '').split('\n')[0];
+    const err = /(^|→ )error:/.exec(first);
+    if (err) ctx.events.emit('toast', { text: `⚠ ${first.slice(first.indexOf('error:') + 6).trim()}`, ms: 2200 });
+    else if (card.tab === 'spawn' || card.tab === 'teleport') ctx.events.emit('toast', { text: `${card.icon} ${card.tab === 'teleport' ? card.name : first.replace(/^.*→ /, '')}`, ms: 1600 });
+    if (!closing && this.view) {
+      this.view.flash(card);
+      this.view.refreshLive(true);
+      if (!this.query) this.rerenderKeepFocus();
+    }
+  }
+
+  runCodex(card: Card): void {
+    const closing = GOD.closeAfterAction && !this.store.data.stayOpen;
+    this.pushRecent(card);
+    if (closing) this.close();
+    uiSound('confirm');
+    const rep = card.run();
+    if (/error:/.test(rep.split('\n')[0] ?? '')) this.ctx.events.emit('toast', { text: `⚠ ${rep.split('\n')[0]}`, ms: 2000 });
+  }
+
+  itemChanged(card: Card, closing: boolean): void {
+    this.pushRecent(card);
+    uiSound('click');
+    if (closing && this.shouldClose(card)) this.close();
+  }
+
+  private shouldClose(card: Card): boolean {
+    if (card.kind === 'slider' || STAY_IDS.has(card.id)) return false;
+    return !!GOD.closeAfterAction && !this.store.data.stayOpen;
+  }
+
+  private pushRecent(card: Card): void {
+    if (card.kind === 'surprise') return;
+    this.store.update((d) => {
+      d.recent = [card.key, ...d.recent.filter((k) => k !== card.key)].slice(0, 64);
+    });
+  }
+
+  setTab(t: TabId): void {
+    if (!isTab(t)) return;
+    const changed = t !== this.tab || !!this.query;
+    this.tab = t;
+    if (this.query) {
+      this.query = '';
+      this.view?.setSearchText('');
+    }
+    if (changed) {
+      uiSound('click');
+      this.view?.render();
+      if (this.view && document.activeElement !== this.view.search) this.view.focusFirstResult();
+    }
+  }
+
+  stepTab(d: number): void {
+    const i = TABS.findIndex((t) => t.id === this.tab);
+    this.setTab(TABS[(i + d + TABS.length) % TABS.length].id);
+  }
+
+  setQuery(q: string): void {
+    if (q === this.query) return;
+    this.query = q;
+    this.view?.render();
+  }
+
+  /** Esc: a Codex page closes first, then the menu. Backspace / pad B: page → search text → menu. */
+  back(esc: boolean): void {
+    const v = this.view;
+    if (v?.closePage()) return;
+    if (!esc && this.query) {
+      this.query = '';
+      v?.setSearchText('');
+      v?.render();
+      return;
+    }
+    uiSound('back');
+    this.close();
+  }
+
+  private rerenderKeepFocus(): void {
+    const v = this.view;
+    if (!v) return;
+    const a = document.activeElement as HTMLElement | null;
+    const key = a?.closest<HTMLElement>('[data-key]')?.dataset.key;
+    const scroll = (v.el.querySelector('.gm-main') as HTMLElement | null)?.scrollTop ?? 0;
+    v.render();
+    const main = v.el.querySelector('.gm-main') as HTMLElement | null;
+    if (main) main.scrollTop = scroll;
+    if (key) (v.el.querySelector(`[data-key="${CSS.escape(key)}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
+  }
+
+  // ─────────────────────────────── keyboard ───────────────────────────────
+  private onKey = (e: KeyboardEvent): void => {
+    if (!this.openFlag || !this.view) return;
+    const v = this.view;
+    const code = e.code;
+    const mods = e.ctrlKey || e.metaKey || e.altKey;
+    const stop = () => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    if (code === 'Tab' && !mods) {
+      stop();
+      if (!e.repeat) {
+        uiSound('back');
+        this.close();
+      }
+      return;
+    }
+    if (code === 'Escape') {
+      stop();
+      if (!e.repeat) this.back(true);
+      return;
+    }
+    if (mods) return; // browser shortcuts, copy / paste in the search box
+    v.setPadMode(false);
+    const t = e.target as HTMLElement | null;
+    if (t === v.search) {
+      switch (code) {
+        case 'ArrowDown':
+          stop();
+          v.focusFirstResult();
+          return;
+        case 'ArrowUp':
+          stop();
+          return;
+        case 'Enter':
+        case 'NumpadEnter':
+          stop();
+          if (!e.repeat) v.activateFirst();
+          return;
+        case 'Backspace':
+          if (!v.search.value) {
+            stop();
+            if (!e.repeat) this.back(false);
+          } else e.stopPropagation();
+          return;
+        default:
+          e.stopPropagation(); // typing stays in the box
+          return;
+      }
+    }
+    const onRange = t?.tagName === 'INPUT' && (t as HTMLInputElement).type === 'range';
+    const dir = code === 'ArrowUp' || code === 'KeyW' ? 'up' : code === 'ArrowDown' || code === 'KeyS' ? 'down' : code === 'ArrowLeft' || code === 'KeyA' ? 'left' : code === 'ArrowRight' || code === 'KeyD' ? 'right' : null;
+    if (dir) {
+      stop();
+      if (onRange && (dir === 'left' || dir === 'right')) v.nudge(t as HTMLInputElement, dir === 'left' ? -1 : 1);
+      else v.move(dir);
+      return;
+    }
+    switch (code) {
+      case 'Enter':
+      case 'NumpadEnter':
+      case 'Space':
+        stop();
+        if (!e.repeat) v.activateFocused();
+        return;
+      case 'KeyQ':
+        stop();
+        if (!e.repeat) this.stepTab(-1);
+        return;
+      case 'KeyE':
+        stop();
+        if (!e.repeat) this.stepTab(1);
+        return;
+      case 'KeyF': {
+        stop();
+        const c = v.focusedCard();
+        if (!e.repeat && c) this.toggleFav(c);
+        return;
+      }
+      case 'Backspace':
+        stop();
+        if (!e.repeat) this.back(false);
+        return;
+      case 'KeyR':
+        // reset while open: the menu closes first
+        stop();
+        if (!e.repeat) {
+          this.close();
+          this.ctx.game.requestReset();
+        }
+        return;
+      case 'KeyN':
+        // the map and the menu are mutually exclusive
+        stop();
+        if (!e.repeat) {
+          this.close(true);
+          this.ctx.nav?.openMap();
+        }
+        return;
+    }
+    if (/^Digit[1-8]$/.test(code)) {
+      stop();
+      if (!e.repeat) this.setTab(TABS[Number(code.slice(5)) - 1].id);
+      return;
+    }
+    if (e.key.length === 1 && e.key !== ' ') {
+      stop();
+      v.typeChar(e.key);
+    }
+  };
+
+  // ─────────────────────────────── gamepad ───────────────────────────────
+  private pollPad(dt: number): void {
+    const v = this.view;
+    if (!v) return;
+    const pads = navigator.getGamepads?.() ?? [];
+    let gp: Gamepad | null = null;
+    for (const g of pads) if (g && g.connected) {
+      gp = g;
+      break;
+    }
+    if (!gp) {
+      this.padPrev = [];
+      this.padDir = null;
+      return;
+    }
+    const btn = (i: number) => gp!.buttons[i]?.pressed ?? false;
+    const edge = (i: number) => {
+      const now = btn(i);
+      const was = this.padPrev[i] ?? true; // held when the menu opened = not a press
+      this.padPrev[i] = now;
+      return now && !was;
+    };
+    const view = btn(8); // View held = a chord (map / slow-mo / director / Codex), not menu navigation
+    const ax = gp.axes[0] ?? 0;
+    const ay = gp.axes[1] ?? 0;
+    const dir = view ? null : btn(12) || ay < -0.55 ? 'up' : btn(13) || ay > 0.55 ? 'down' : btn(14) || ax < -0.55 ? 'left' : btn(15) || ax > 0.55 ? 'right' : null;
+    let any = false;
+    if (dir !== this.padDir) {
+      this.padDir = dir;
+      this.padRepeat = 0.38;
+      if (dir) {
+        this.padMove(dir);
+        any = true;
+      }
+    } else if (dir) {
+      this.padRepeat -= dt;
+      if (this.padRepeat <= 0) {
+        this.padRepeat = 0.12;
+        this.padMove(dir);
+      }
+    }
+    if (edge(0)) {
+      any = true;
+      v.activateFocused();
+    }
+    if (edge(1)) {
+      any = true;
+      this.back(false);
+    }
+    if (edge(3)) {
+      any = true;
+      const c = v.focusedCard();
+      if (c) this.toggleFav(c);
+    }
+    if (edge(4)) {
+      any = true;
+      this.stepTab(-1);
+    }
+    if (edge(5)) {
+      any = true;
+      this.stepTab(1);
+    }
+    if (edge(9)) {
+      this.close();
+      return;
+    }
+    const ry = gp.axes[3] ?? 0;
+    if (Math.abs(ry) > 0.2) v.scrollBy(ry * 1100 * dt);
+    if (any) v.setPadMode(true);
+  }
+
+  private padMove(dir: 'up' | 'down' | 'left' | 'right'): void {
+    const v = this.view;
+    if (!v) return;
+    const a = document.activeElement as HTMLElement | null;
+    if (a && a.tagName === 'INPUT' && (a as HTMLInputElement).type === 'range' && (dir === 'left' || dir === 'right')) {
+      v.nudge(a as HTMLInputElement, dir === 'left' ? -1 : 1);
+      return;
+    }
+    v.move(dir);
+  }
+
+  // ─────────────────────────────── agent ───────────────────────────────
+  report(): string {
+    const counts = TABS.map((t) => `${t.id} ${this.cards(t.id).length}`).join(' · ');
+    return `god menu ${this.openFlag ? 'open' : 'closed'} on ${tabDef(this.tab).label}${this.query ? ` (search "${this.query}")` : ''} · time ×${this.ctx.engine.timeScale.toFixed(2)} · ${counts}`;
+  }
+
+  json(): Record<string, unknown> {
+    return {
+      open: this.openFlag,
+      tab: this.tab,
+      search: this.query,
+      timeScale: Math.round(this.ctx.engine.timeScale * 1000) / 1000,
+      stayOpen: this.store.data.stayOpen,
+      freeze: this.store.data.freeze,
+      favourites: this.store.data.fav.length,
+    };
+  }
+
+  /** `god search <text>`: open on the results and list them. */
+  searchCmd(q: string): string {
+    const r = this.open();
+    if (r.startsWith('error')) return r;
+    this.query = q;
+    this.view?.setSearchText(q);
+    this.view?.render();
+    const res = this.searchAll(q);
+    if (!res.length) return `nothing matches "${q}"`;
+    return res.map((x) => `${tabDef(x.tab).label} → ${x.cards.slice(0, 8).map((c) => c.name).join(', ')}${x.total > 8 ? ` (+${x.total - 8})` : ''}`).join('\n');
+  }
+
+  get settings(): GodSave {
+    return this.store.data;
+  }
+
+  setSetting(k: 'stayOpen' | 'freeze', on: boolean): void {
+    this.store.update((d) => (d[k] = on));
+    if (k === 'freeze') this.refreshTime();
+  }
+
+  dispose(): void {
+    if (this.openFlag) this.close(true);
+    if (this.holding) this.releaseTime();
+    window.removeEventListener('keydown', this.onKey, true);
+    this.keyBound = false;
+    for (const off of this.offs) off();
+    this.offs.length = 0;
+    this.view?.dispose();
+    this.view = null;
+  }
+}
+

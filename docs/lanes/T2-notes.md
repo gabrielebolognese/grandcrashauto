@@ -64,6 +64,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   long-press (touch only) / P / pad A on empty = pin, 🌍 (Home) world view, 🎲 surprise. Feature
   `src/features/map/` (Codex U02, command `map …`, agent state `map`), fragment `public/endpoint/features/U02.md`.
 
+- **G01 god menu** (`src/features/god/`, feature 'god', slot postCamera, `ctx.features.god: GodApi`): `index.ts`
+  (registerFeature ids ['G01'] — add G02/G03/G04/G11/G14 to `ids` when those land, health checks every id; Codex G01,
+  commands `god …` + `surprise [seed]`, agent state `god`, World → "God menu" items freeze / stay open), `config.ts`
+  (`GOD` = CONFIG.features.god), `model.ts` (TABS, Card, OPTIONS chips, GodSave), `GodMenu.ts` (controller: action
+  `god.menu` Tab / pad GOD / ☰ HUD slot `god`, ui: true; open = `blockInput('god')` + 'god' time hold ramped to 0.15 in
+  real time; window capture keydown while open; own pad polling; recents / favourites / opts in `save.feature('god')`),
+  `GodView.ts` (DOM `.feat-god[data-feature=god]`, only the active tab or the search results in the DOM, geometric
+  focus nav, detail strip with option chips + the gca command, Codex pages, phone sheet), `god.css`, `surprise.ts`
+  (seeded place + playable + burst → script; places = biome sites searched with the PURE `findBiome` from (0,0), not
+  terrain's cache keyed by the player), `tabs/*` (card sources: teleport = `nav.entries()` → `map go <id> [alt]`,
+  become → `become <id> [agl N]`, spawn → `spawn <id> [xN] [ahead 150|sky]`, items = registerGodItem, codex → `try <id>`).
+  Hooks: Game.handleTriggers drops core triggers while `inputBlocks` is non-empty (`// T2 hook (G01)`), PauseMenu
+  "God menu" button runs `god open`.
+
 ## Gotchas
 - Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.

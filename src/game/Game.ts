@@ -433,6 +433,12 @@ export class Game implements GameActions {
       return;
     }
     if (this.state === 'driving') {
+      // T2 hook (G01): a menu that blocks input (god menu, Codex, pad sheets) owns the keys and the pad; core triggers
+      // (explode, reset, pause, barrel rolls, engines on pad Y / D-pad / RB…) are dropped instead of firing behind it
+      if (this.inputBlocks.size) {
+        input.clearTriggers();
+        return;
+      }
       if (input.consume('pause')) this.pause();
       if (input.consume('map')) nav.openMap();
       if (input.consume('camera')) this.cycleCamera();
