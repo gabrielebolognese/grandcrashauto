@@ -1927,6 +1927,56 @@ export class Sfx {
     this.osc(v, d, t + 0.05, 'triangle', 950, 1300, 0.08, 0.06, 0.002, 0.18);
   }
 
+  // ──────────── H03 rush combos ────────────
+  /**
+   * A combo hit: a meaty thud whose pitch climbs with the chain (n = 1, 2, 3…), a slap of air, a crunch; the uppercut
+   * (heavy) adds a rising whoosh. Escalation is the point: by the 8th hit it rings.
+   */
+  comboHit(pos: Vec3Like, n: number, power: number, heavy: boolean): void {
+    const v = this.voice('sfx', 8, pos, { send: 0.25, ref: 16, maxDist: 1000 });
+    if (!v) return;
+    this.count('comboHit');
+    const t = this.now + 0.003;
+    const d = v.out;
+    const up = Math.pow(1.06, Math.min(24, Math.max(0, n - 1)));
+    const a = clamp(0.55 + 0.45 * power, 0.35, 1.2) * (heavy ? 1.15 : 0.95);
+    this.thump(v, d, t, a, (heavy ? 105 : 125) * up, (heavy ? 36 : 50) * up, heavy ? 0.15 : 0.085);
+    this.noise(v, d, t, 'brown', 'lowpass', 1500 * up, 420, 0.7, a * 0.85, 0.001, heavy ? 0.14 : 0.07);
+    this.noise(v, d, t, 'white', 'highpass', 2800, 2800, 0.7, a * 0.6, 0.0004, 0.02);
+    this.osc(v, d, t + 0.004, 'triangle', 760 * up, 360 * up, 0.1, a * 0.08, 0.002, 0.09);
+    this.play(v, d, t + 0.008, pick(this.bank.crunch), rnd(1.2, 1.5) * Math.min(1.5, up), a * 0.25 * power, 5200);
+    if (heavy) this.noise(v, d, t + 0.02, 'pink', 'bandpass', 300, 2400, 1.3, a * 0.5, 0.04, 0.26, 0.04);
+  }
+
+  /** Storm Rush: one of 30 light blows (cheap: 2 nodes), slightly random pitch so the burst reads as a roll. */
+  rushTick(pos: Vec3Like, k: number): void {
+    const v = this.voice('sfx', 5, pos, { send: 0.15, ref: 12, maxDist: 600 });
+    if (!v) return;
+    this.count('rushTick');
+    const t = this.now + 0.002;
+    const d = v.out;
+    const a = clamp(0.35 + 0.4 * k, 0.2, 0.9);
+    this.thump(v, d, t, a, rnd(140, 190), rnd(60, 80), 0.05);
+    this.noise(v, d, t, 'white', 'bandpass', rnd(1800, 2600), 900, 1.2, a * 0.5, 0.0005, 0.025);
+  }
+
+  /** The hammer-fist meets the ground: a crack, a long sub boom, the street caving in, debris raining back. */
+  comboHammer(pos: Vec3Like, k: number): void {
+    const s = clamp(k, 0.3, 1.6);
+    const v = this.voice('sfx', 11, pos, { send: 0.65, ref: 30 + 30 * s, maxDist: CONFIG.audio.farMaxDistance });
+    if (!v) return;
+    this.count('comboHammer');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = CONFIG.audio.plane.boomLevel * (0.6 + 0.4 * s);
+    this.noise(v, d, t, 'white', 'highpass', 1500, 1500, 0.7, a * 0.75, 0.0004, 0.03);
+    this.thump(v, d, t, a * 1.05, 64, 18, 0.45 + 0.2 * s);
+    this.osc(v, d, t, 'sine', 120, 30, 0.8, a * 0.55, 0.004, 0.7);
+    if (!this.play(v, d, t, pick(this.bank.boom), rnd(0.75, 0.9), a * 0.9)) this.noise(v, d, t, 'brown', 'lowpass', 1400, 120, 0.7, a, 0.003, 0.9);
+    this.play(v, d, t + 0.03, pick(this.bank.crunch), rnd(0.45, 0.6), a * 0.8, 4500);
+    this.play(v, d, t + 0.35, pick(this.bank.debris), rnd(0.75, 0.9), a * 0.55);
+  }
+
   // ──────────── creaks & giant falls (F11 slice 4: W04 giantFall / giantImpact, D03 collapse.*, D02) ────────────
   /**
    * The F11 far-sound filter: lowpass 9 kHz at 500 m → 300 Hz at 8 km (exponential), on top of the listener's own

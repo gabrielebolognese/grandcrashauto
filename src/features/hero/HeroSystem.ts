@@ -222,8 +222,23 @@ export class HeroSystem implements FeatureSystem, IHero {
     // the aura flares while ki gathers (H01 trail reads `charging`)
     this.ctl.state.charging = clip === 'charge' || clip === 'raiseOrb' || clip === 'fireBeam';
   }
-  strike(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut'): void {
-    if (this.active) this.body.hit(kind, this.ctl.state.yaw);
+  strike(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer', faceYaw?: number): void {
+    if (this.active) this.body.hit(kind, faceYaw ?? this.ctl.state.yaw);
+  }
+  settle(within = 1.6): void {
+    const s = this.ctl.state;
+    if (!this.active || this.ctl.external) return;
+    const feet = s.position.y - HIP;
+    const g = this.ctl.supportAt(s.position.x, feet, s.position.z);
+    if (feet - g < within && feet - g > -1.5) {
+      // no place(): it resets the interpolation (prev = curr) only, the camera keeps its smoothing (no snap)
+      this.ctl.place(s.position, null, false);
+    } else if (s.mode === 'ground') this.ctl.toAir();
+  }
+  floorAt(x: number, z: number, nearY?: number): number {
+    const g = this.ctl.floorAt(x, z, nearY);
+    const w = this.ctl.waterAt(x, z);
+    return w === w && w > g ? w : g;
   }
   hold(owner: string, on: boolean): void {
     if (on) this.stances.add(owner);

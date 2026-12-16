@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 354 · 2026-12-16
+Endpoint version: 355 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -425,6 +425,7 @@ New features add their own commands; `gca.help()` lists them grouped by feature 
 | Night crash into the Sky Citadel | `night; fly jumbo target sky citadel in 14` | 25 s | the glowing 210 m spire lit up at night, the jumbo slices through it |
 | Jumbo into the concert | `fly jumbo target concert in 12` | 20 s | in from the sea, slams into the beach concert: the stage collapses, the crowd is thrown, the band falls |
 | Tail off over the city | `fly airliner agl 250 over city; wait 4; tail; wait 1; cam` | 20 s | the tail goes, and the plane falls into the city |
+| Bus juggle (H03, new: not filmed yet) | `day; hero at park agl 2; hero combo nearest car; wait 4; slowmo 0.4` | 10 s | Kestrel lunges, chains four punches with white impact frames, the uppercut throws the car and everything near it up, he blinks above it in slow-mo and hammer-fists it into a crater |
 
 The forest start is the same spot every time (a fixed search), so a scene looks almost the same on every take.
 
@@ -2554,6 +2555,62 @@ across the towers from left to right, tops sliding off, a molten trench glowing 
 (Looking at a place you stand right above aims straight down: stand off to the side.)
 **Scene "Airliner down":** `day; hero at airport agl 300; wait 2; hero look nearest plane; hero beam charge 2; wait 5`.
 **Scene "Pancakes":** `day; teleport downtown; hero; wait 1; hero slam from 250; wait 5` (every car in a 50 m ring flips).
+
+### H03 · Rush combos (punch chains, launch, blink, hammer-fist, Storm Rush)
+
+**Rush combat that works on anything** (become the hero first: `hero`). Tap FIRE near a target and **Kestrel lunges to
+it** (70 m/s × form speed, a blur for long lunges) and chains **jab, jab, hook, uppercut**: every hit **freezes the
+world for a few frames** (hit-stop 60 ms, 90 ms on the 4th, 160 ms on the hammer-fist), the camera kicks, a **white
+anime impact frame** pops at the fist (a ring racing out with radial speed lines), and the punch thud **climbs in pitch
+with the count**. A **×N counter** with a rank word (**CLEAN ×4, BRUTAL ×8, STORM ×30**) sits right of centre (phones:
+next to FIRE, never over FIRE / ALT).
+
+- **Rhythm**: each hit opens a 0.35 s window; tap inside it and the chain goes on, miss it and it starts over. Taps
+  sooner than the strike allows are buffered. W / S, UP or DOWN between hits = step out of the fight.
+- **Target**: what the crosshair is on (≤ 30 m), else the nearest person / car / sky plane within 30 m in a 35° cone
+  (phones: wider, "in view"). Nothing there = FIRE is the old punch / ki blast.
+- **The uppercut launches** it: people 30 m/s up, cars 24, trucks / buses 14, small boats 12 (lifted out of the water).
+  **Surprise: collateral juggle**: the uppercut's shock lifts everything within 6 m (people, bins, cones, parked cars,
+  bikes) a few metres into the air, in slow-mo: one launch throws the whole bus stop.
+- **Blink behind** (V / pad D-pad → / phone BLINK within 1.2 s of a launch): he vanishes and reappears 3 m above-behind
+  the climbing target, looking down at it, time at 0.35 for 0.5 s.
+- **Hammer-fist** (FIRE from above; FIRE after a launch without the blink = a ki dash up to it first): both fists come
+  down, the target is **driven into the street at 80 m/s**: a crater (W06 bowl outside the city, a ring of broken slabs
+  + flying asphalt in it), a D01 impact r 8, a dust wall, a ground ring, **cars around hop and flip**, a deep boom and
+  a beat of slow-mo. A hammered car lands crushed (D01 crush damage).
+- **Storm Rush** (hold FIRE 0.6 s on a target): he hovers and lands **30 punches in 1.5 s** (each 0.3×), **8 ghost fists**
+  in his ki colour hammer in around it, the target shudders; then a **4× punch sends it flying along the camera**
+  (cars 90 m/s, people 60): a car flies hundreds of metres down the avenue and **explodes where it stops**.
+- **Shift / BOOST + FIRE** = the uppercut at once.
+- **On anything**: people (C03 ragdolls), cars / trucks / buses (impulses + D01 dents), **sky planes** (each hit breaks
+  the joints around the fist: parts tear off, engines burn; the uppercut pitches an intact plane's nose up; the
+  hammer-fist **splits it in half** and drives the front section down), **ships** (holes that flood, small boats lifted
+  by the uppercut and **snapped in two** by the hammer-fist, decks under 60 m snap), **buildings** (D01 dents; the 4th
+  hit punches clean through a facade), **volcanoes** (a hammer-fist or Storm Rush on a cone **wakes it: it erupts**).
+- Time always comes back to 1 (every slow / freeze is released on real time).
+
+Controls: PC left mouse / J (tap in rhythm; hold = Storm Rush) · Shift + click uppercut · V blink behind · click from
+above = hammer-fist. Pad FIRE (tap / hold) · BOOST + FIRE · D-pad → (SPECIAL2) · FIRE. Phone FIRE taps / hold · BLINK.
+
+| Command | Effect |
+|---|---|
+| `hero combo` · `hero combo nearest car` | the full chain on the nearest car (≤ 400 m): lunge, jab, jab, hook, uppercut (launch + juggle), blink behind, hammer-fist into the street |
+| `hero combo nearest person` · `… nearest plane` · `… nearest ship` · `hero combo target` | same on the nearest person (≤ 300 m), the nearest real sky plane (≤ 8 km: he blinks next to it first), the nearest ship (≤ 6 km), or what the crosshair is on. Things that can't be launched (big ships, planes, buildings) get 8 hits instead |
+| `hero uppercut nearest car` | lunge + uppercut at once (launch + collateral juggle) |
+| `hero rush nearest car` | lunge + Storm Rush: 30 hits, ghost fists, then the car flies along the camera and explodes |
+| `hero hammer` | a launched target in the air: blink + hammer-fist now; else launches what is within 12 m first (uppercut → blink → hammer); nothing near: both fists into the street at his feet |
+| `hero status` | adds `{ combo, rank, comboState, comboTarget, comboBest, hammers, rushes, lastRushDistance }` |
+
+`gca.json().features.heroCombos` = `{ state, chain, rank, target, lastRushDistance, timeHolds, chains, hits, best,
+hammers, rushes, launches }`; `gca.json().features.hero.lastRushDistance` = metres the last Storm Rush sent its target
+(grows while it flies). Combo commands typed during a teleport warp wait for it to land.
+
+**Scene "Bus juggle" (10 s, not filmed yet):** `day; hero at park agl 2; hero combo nearest car; wait 4; slowmo 0.4`
+— the lunge, the chain with white impact frames, the uppercut throwing the car and everything around it up, the blink
+above it in slow-mo, the hammer-fist and the crater, cars hopping around it.
+**Scene "Storm Rush":** `day; hero at downtown; wait 2; hero rush nearest car; wait 6` — ghost fists, then the car flies
+down the street and explodes (`hero status` → `lastRushDistance`).
+**Scene "Jumbo brawl":** `day; hero at airport agl 300; wait 2; hero combo nearest plane; wait 8`.
 
 ### H05 · Hero vs planes & ships: grab, throw, ride, punch through, PUPPET, lift ships
 
@@ -4875,6 +4932,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v355 · 2026-12-16:** As the hero (become hero), tap FIRE / left mouse near a car, person, plane or ship: Kestrel lunges in and chains jab-jab-hook-uppercut with hit-stop and white impact frames; V right after the launch blinks above it, FIRE again hammer-fists it into a crater. Hold FIRE 0.6 s for the Storm Rush (30 hits, then it flies and explodes). Try: hero combo nearest car
 
 - **v354 · 2026-12-16:** Cows, horses, pigs, sheep and chickens on every farm, deer, striders, leapers and oxen in the wild: they graze, stampede when you honk (H) or speed past (fences break), and cartwheel away when you hit them. Try god menu World → Animals → Herd of 40 cows ahead, or the command animals herd cows 40.
 

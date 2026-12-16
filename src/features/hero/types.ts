@@ -135,8 +135,9 @@ export interface IHero {
   lookWords?(words: string[], out?: THREE.Vector3): string | null;
   /** Refresh the crosshair target now (12 Hz otherwise) and return it. */
   aimNow?(): HeroTarget | null;
-  /** A strike one-shot clip ('jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut') facing the look (ki blasts thrust a palm). */
-  strike?(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut'): void;
+  /** A strike one-shot clip ('jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer') facing the look, or faceYaw (rad)
+   *  when given (H03 combos face their target; ki blasts thrust a palm). */
+  strike?(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer', faceYaw?: number): void;
   /** A stance: movement input off while any owner holds it; the look (mouse, stick, drag, keyboard A/D turn) stays free. */
   hold?(owner: string, on: boolean): void;
   // ── H05 helpers (optional) ──
@@ -161,6 +162,12 @@ export interface IHero {
   flyTo?(p: THREE.Vector3 | null, speed?: number, arriveR?: number, onArrive?: (() => void) | null): void;
   /** The rendered (interpolated) body centre → out (cameras of powers). */
   centerOf?(out: THREE.Vector3): THREE.Vector3;
+  // ── H03 helpers (optional) ──
+  /** After a power moved him (external): stand on the floor when it is within `within` m under the feet (no camera
+   *  snap), else hover where he is. */
+  settle?(within?: number): void;
+  /** Floor height (feet, LOCAL y) under x/z: analytic ground, raised by a roof / deck near `nearY`, or water. */
+  floorAt?(x: number, z: number, nearY?: number): number;
 }
 
 declare module '../../game/contracts' {

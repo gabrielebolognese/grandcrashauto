@@ -41,7 +41,7 @@ export function kestrelLook(): Appearance {
   };
 }
 
-type Strike = 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut';
+type Strike = 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer';
 
 /**
  * H01 · the hero's body: one C01 pooled character (shared LOD meshes: +0–1 draw call) posed every frame. On foot:
@@ -105,7 +105,7 @@ export class HeroBody {
   hit(kind: Strike, faceYaw?: number): void {
     this.strike = kind;
     this.strikeYaw = faceYaw ?? null;
-    this.strikeT = kind === 'kick' ? 0.42 : kind === 'uppercut' ? 0.4 : 0.26;
+    this.strikeT = kind === 'kick' ? 0.42 : kind === 'uppercut' || kind === 'hammer' ? 0.4 : kind === 'hook' ? 0.34 : 0.26;
     this.handle?.play(kind, 0.05, 1.25, true);
     this.clip = kind;
   }

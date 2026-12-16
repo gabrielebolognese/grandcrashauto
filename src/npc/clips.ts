@@ -73,6 +73,8 @@ export const CLIP = {
   guard: 52,
   // H01 the ki hero
   heroLand: 53,
+  // H03 combos: the two-handed hammer-fist finisher
+  hammer: 54,
 } as const;
 export type ClipId = (typeof CLIP)[keyof typeof CLIP];
 export type ClipName = keyof typeof CLIP;
@@ -1381,6 +1383,50 @@ function buildHeroLand(): PoseFn {
   ]);
 }
 
+/**
+ * H03 hammer-fist: both fists clasped and raised overhead (rising on the toes, chest arched back), then driven
+ * straight down in front of the hips with the whole body folding into it (deep crouch, head down), recover. 0.4 s.
+ */
+function buildHammer(): PoseFn {
+  return keyed([
+    { t: 0, build: (p) => guard(p) },
+    {
+      t: 0.13,
+      build: (p) => {
+        guard(p);
+        p.root[1] = HIP_H + 0.02;
+        p.set(BONE.Pelvis, -4, -6, 0).set(BONE.Spine, -8, -2, 0).set(BONE.Chest, -10, -2, 0).set(BONE.Head, -14, 6, 0);
+        p.ankle(0, AY + 0.03, 0.16, 18).ankle(1, AY + 0.04, -0.14, 22);
+        reachW(p, 0, 0.05, 2.02, 0.02, 1, 0.3, -0.3);
+        reachW(p, 1, -0.05, 2.02, 0.02, -1, 0.3, -0.3);
+      },
+    },
+    {
+      t: 0.23,
+      build: (p) => {
+        guard(p);
+        p.root[1] = HIP_H - 0.16;
+        p.root[2] += 0.04;
+        p.set(BONE.Pelvis, 14, -4, 0).set(BONE.Spine, 16, -2, 0).set(BONE.Chest, 18, -2, 0).set(BONE.Head, 16, 4, 0);
+        p.ankle(0, AY, 0.22).ankle(1, AY, -0.16, 8);
+        reachW(p, 0, 0.05, 0.86, 0.52, 1, 0.2, 0.2);
+        reachW(p, 1, -0.05, 0.86, 0.52, -1, 0.2, 0.2);
+      },
+    },
+    {
+      t: 0.3,
+      build: (p) => {
+        guard(p);
+        p.root[1] = HIP_H - 0.13;
+        p.set(BONE.Pelvis, 12, -6, 0).set(BONE.Spine, 12, -3, 0).set(BONE.Chest, 12, -3, 0).set(BONE.Head, 10, 8, 0);
+        reachW(p, 0, 0.07, 0.92, 0.48, 1, 0.1, 0.2);
+        reachW(p, 1, -0.07, 0.92, 0.48, -1, 0.1, 0.2);
+      },
+    },
+    { t: 0.4, build: (p) => guard(p) },
+  ]);
+}
+
 /** Roundhouse with the rear (right) leg: pivot, the shin whips round horizontally, recoil. */
 function buildRoundhouse(): PoseFn {
   const chamber = (yaw: number) => (p: Pose) => {
@@ -1629,6 +1675,7 @@ function defs(): ClipDef[] {
     { id: CLIP.cower, name: 'cower', duration: 2, loop: true, fps: 15, fn: cower },
     { id: CLIP.guard, name: 'guard', duration: 1.25, loop: true, fps: 20, fn: guardLoop },
     { id: CLIP.heroLand, name: 'heroLand', duration: 1.3, loop: false, fps: 30, fn: buildHeroLand() },
+    { id: CLIP.hammer, name: 'hammer', duration: 0.4, loop: false, fps: 50, fn: buildHammer() },
   ];
 }
 

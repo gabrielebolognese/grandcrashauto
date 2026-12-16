@@ -309,18 +309,20 @@ export class HeroFx {
   }
 
   /** Superhero landing: crater, dust wall, chips, rubble rim, ring push of radius 10 + v / 8, D01 + F02. */
-  landing(at: THREE.Vector3, n: THREE.Vector3, speed: number, sourceRef: unknown): void {
+  landing(at: THREE.Vector3, n: THREE.Vector3, speed: number, sourceRef: unknown, o?: { damage?: boolean; source?: string }): void {
     const ctx = this.ctx;
     const v = Math.max(0, speed);
     const R = 10 + v / 8;
     const crater = Math.min(26, 1.6 + v / 28);
     const k = kit(ctx);
     const col = dustColor(ctx, at.x, at.z);
-    // D01 first (dents, cracks, broken things), then the ring push and the wave
-    try {
-      ctx.damage?.apply({ position: at, radius: Math.min(40, 3 + v / 25), impulse: Math.min(60, 6 + v / 12), kind: 'impact', source: 'hero.land', sourceRef, normal: n });
-    } catch (err) {
-      reportError('[hero] landing damage failed', err);
+    // D01 first (dents, cracks, broken things), then the ring push and the wave (H03's hammer-fist applies its own)
+    if (o?.damage !== false) {
+      try {
+        ctx.damage?.apply({ position: at, radius: Math.min(40, 3 + v / 25), impulse: Math.min(60, 6 + v / 12), kind: 'impact', source: o?.source ?? 'hero.land', sourceRef, normal: n });
+      } catch (err) {
+        reportError('[hero] landing damage failed', err);
+      }
     }
     this.ringPush(at, R, Math.min(26, 5 + v / 18), 0.55);
     try {
@@ -332,7 +334,7 @@ export class HeroFx {
     const sw = ctx.features.shockwave;
     if (sw && v > 70) {
       try {
-        sw.spawn({ position: at, tier: v > 220 ? 'medium' : 'small', strength: Math.min(1.4, 0.5 + v / 500), inner: R, source: 'hero.land', pure: true, damage: false });
+        sw.spawn({ position: at, tier: v > 220 ? 'medium' : 'small', strength: Math.min(1.4, 0.5 + v / 500), inner: R, source: o?.source ?? 'hero.land', pure: true, damage: false });
       } catch (err) {
         reportError('[hero] landing wave failed', err);
       }

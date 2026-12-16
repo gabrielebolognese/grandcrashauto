@@ -1,0 +1,106 @@
+/*
+ * H03 combo counter: "×N" + a rank word, right of centre on desktop, left of the FIRE / ALT cluster on phones (the
+ * position is written from the FIRE slot's rect). No backdrop-filter over the canvas.
+ */
+.hero-combo {
+  position: absolute;
+  right: 7vw;
+  top: 38%;
+  pointer-events: none;
+  z-index: 3;
+  text-align: right;
+  font-family: var(--font-display);
+  color: #fffdf8;
+  text-shadow: 0 2px 3px rgba(20, 28, 48, 0.8), 0 0 10px rgba(20, 28, 48, 0.4);
+  opacity: 0;
+  transform: scale(0.9);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.hero-combo.on {
+  opacity: 1;
+  transform: scale(1);
+}
+.hero-combo .hc-n {
+  display: block;
+  font-size: 46px;
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: 0.01em;
+  font-style: italic;
+}
+.hero-combo .hc-n b {
+  font-size: 26px;
+  font-weight: 800;
+  margin-right: 2px;
+  opacity: 0.9;
+}
+.hero-combo .hc-rank {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  background: rgba(255, 253, 248, 0.92);
+  color: #22263a;
+  text-shadow: none;
+}
+.hero-combo .hc-rank.off {
+  display: none;
+}
+.hero-combo .hc-rank.brutal {
+  background: #ff7a6b;
+  color: #fffdf8;
+}
+.hero-combo .hc-rank.storm {
+  background: #8ff5ea;
+  color: #14303a;
+}
+.hero-combo .hc-bar {
+  display: block;
+  margin: 5px 0 0 auto;
+  width: 84px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 253, 248, 0.25);
+  overflow: hidden;
+}
+.hero-combo .hc-bar i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: #fffdf8;
+  transform-origin: right center;
+}
+.hero-combo.pop .hc-n {
+  animation: hc-pop 0.16s ease-out;
+}
+@keyframes hc-pop {
+  0% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+/* phones: smaller, anchored by the script left of the weapon cluster */
+.is-touch .hero-combo {
+  top: auto;
+  right: auto;
+}
+.is-touch .hero-combo .hc-n {
+  font-size: 34px;
+}
+.is-touch .hero-combo .hc-n b {
+  font-size: 19px;
+}
+.is-touch .hero-combo .hc-rank {
+  font-size: 11px;
+}
+.is-touch .hero-combo .hc-bar {
+  width: 64px;
+}
+.hero-combo.rec {
+  display: none;
+}

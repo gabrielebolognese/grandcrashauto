@@ -9,7 +9,7 @@ const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const CAMS: readonly HeroCamMode[] = ['chase', 'far', 'shoulder', 'front', 'orbit'];
 const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
-const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound', 'grab', 'throw', 'drag', 'ride', 'snap', 'release', 'lift', 'puppet']);
+const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound', 'grab', 'throw', 'drag', 'ride', 'snap', 'release', 'lift', 'puppet', 'combo', 'uppercut', 'rush', 'hammer']);
 
 /** `hero …` sub-commands wait for a running teleport (G02 warp) to land first (in order). */
 const pending: { args: string[]; raw: string }[] = [];
@@ -20,7 +20,8 @@ export const HERO_DOC =
   'hero form base|gold|blue|violet · hero burst · hero blink · hero slam [from <agl>] · ' +
   'hero blast [n] [at <target>] · hero beam [charge 0.4–2.5] [at <target>] [sweep left|right <deg>] · hero pound · ' +
   'hero grab [nearest plane|<id>|nearest ship|ship <id>] · hero throw [at <target>] · hero drag down · hero slam (holding a ship) · hero snap · hero ride [wing left|wing right|tail] · ' +
-  'hero punch engine <n>|wing left|wing right|through|tail · hero lift · hero release · hero puppet [send|nearest to <target>] · hero status';
+  'hero punch engine <n>|wing left|wing right|through|tail · hero lift · hero release · hero puppet [send|nearest to <target>] · ' +
+  'hero combo [nearest car|nearest person|nearest plane|nearest ship|target] · hero uppercut <target> · hero rush <target> · hero hammer · hero status';
 
 /** The number after `key` in args (NaN = absent). */
 function numAfter(args: readonly string[], key: string): number {

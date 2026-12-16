@@ -73,6 +73,8 @@ export class Audio implements IAudio {
   private heroBeam: HeroBeamSound | null = null;
   /** H02: beam bites crack at most every 0.45 s (the roar carries the rest). */
   private beamHitAt = -1;
+  /** H03 Storm Rush: last rush tick (ctx time): ≤ ~28 per second. */
+  private rushTickAt = -1;
   private weather: WeatherSounds | null = null;
   /** F11 slice 1: R04 traffic horn waves + pileup crunches (IAudio.cineTraffic: `sound` command, agent state). */
   cineTraffic: TrafficSounds | null = null;
@@ -217,6 +219,27 @@ export class Audio implements IAudio {
         this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now());
         this.later(e.position, (p) => this.sfx?.kiPound(p, 0.4 + (e.power ?? 0.4)));
       }
+      // H03 rush combos: escalating hits, the launch, the hammer-fist boom, the Storm Rush roll
+      else if (e.kind === 'combo') s.comboHit(e.position, e.n ?? 1, e.power ?? 0.6, false);
+      else if (e.kind === 'uppercut') {
+        s.comboHit(e.position, e.n ?? 4, 1, true);
+        s.heroCrack(e.position, 0.6);
+      } else if (e.kind === 'hammer') s.heroCrack(e.position, 0.9);
+      else if (e.kind === 'hammerHit') {
+        this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now());
+        this.later(e.position, (p) => this.sfx?.comboHammer(p, e.power ?? 1));
+      } else if (e.kind === 'rush') s.kiString('take', 0.9);
+      else if (e.kind === 'rushHit') {
+        const now = this.ac?.currentTime ?? 0;
+        if (now - this.rushTickAt > 0.035) {
+          this.rushTickAt = now;
+          s.rushTick(e.position, e.power ?? 0.5);
+        }
+      } else if (e.kind === 'rushEnd') {
+        s.comboHit(e.position, 12, 1, true);
+        s.heroCrack(e.position, 1.1);
+      } else if (e.kind === 'comboLunge') s.heroCrack(e.position, 0.35 + 0.4 * (e.power ?? 0.5));
+      else if (e.kind === 'comboBlink') s.heroBlink(e.position);
       // H05: catching / throwing / riding / tearing planes apart
       else if (e.kind === 'grab') {
         s.heroPunch(e.position, 1, true);

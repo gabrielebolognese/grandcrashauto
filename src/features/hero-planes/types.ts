@@ -87,7 +87,11 @@ export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppe
   | 'drag' | 'snap' | 'planeSmash' | 'enginePunch' | 'wingBreak'
   // H05 slice D (ships): he takes a ship (size = length m, power = mass share) · throws it · tears it in two · a thrown /
   // snapped ship lands (size 1 = on the sea)
-  | 'shipGrab' | 'shipThrow' | 'shipSnap' | 'shipSmash';
+  | 'shipGrab' | 'shipThrow' | 'shipSnap' | 'shipSmash'
+  // H03 combos: a chain hit (n = the hit count, power 0..1) · the launching uppercut · the hammer-fist swing / its
+  // impact on the ground (power = speed / 80) · a Storm Rush started (rush) / one of its 30 hits (rushHit, n) / the
+  // final punch (rushEnd) · the lunge whoosh (comboLunge) · blinking behind a launched target (comboBlink)
+  | 'combo' | 'uppercut' | 'hammer' | 'hammerHit' | 'rush' | 'rushHit' | 'rushEnd' | 'comboLunge' | 'comboBlink';
 
 declare module '../../game/features' {
   interface FeatureMap {
@@ -98,6 +102,6 @@ declare module '../../game/features' {
 declare module '../../core/events' {
   interface GameEvents {
     /** A hero move happened (audio, director, stats). `position` LOCAL, shared temp: copy it. size = plane span (m). */
-    heroAction: { kind: HeroActionKind; position: THREE.Vector3; id?: number; size?: number; distance?: number; power?: number };
+    heroAction: { kind: HeroActionKind; position: THREE.Vector3; id?: number; size?: number; distance?: number; power?: number; n?: number };
   }
 }
