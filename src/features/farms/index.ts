@@ -16,7 +16,8 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerGodIte
 import { findBiome } from '../../terrain/gen/field';
 import type { Farm } from './Farm';
 import { FarmSystem } from './FarmSystem';
-import { farmsInRect, fieldFuelAt, type FarmSite } from './gen';
+import { farmByKey, farmsInRect, fieldFuelAt, guaranteedFarmSite, type FarmSite } from './gen';
+import { len2 } from '../../core/math';
 
 const NAME = 'farms';
 
@@ -91,7 +92,14 @@ function pick(ctx: GameContext, arg: string | undefined): { site: FarmSite; dist
   const n = parseInt(arg, 10);
   if (Number.isFinite(n) && String(n) === arg) return list[Math.max(0, Math.min(list.length - 1, n - 1))] ?? null;
   const id = arg.startsWith('farm-') ? arg : `farm-${arg}`;
-  return list.find((e) => e.site.key === id) ?? null;
+  const hit = list.find((e) => e.site.key === id);
+  if (hit) return hit;
+  // any farm by id (pure lattice lookup: settles that cell now)
+  const s = farmByKey(id);
+  if (!s || !sys) return null;
+  sys.known.set(s.key, s);
+  const f = sys.focusAbs({ x: 0, z: 0 });
+  return { site: s, dist: len2(s.ax - f.x, s.az - f.z), farm: sys.farms.get(s.key) ?? null };
 }
 
 // ─────────────────────────────── command ───────────────────────────────
@@ -222,8 +230,11 @@ registerPlace(
       const now = performance.now();
       if (now - placeCache.t < 2000 && placeCache.n === sys.known.size) return placeCache.list;
       const out: PlaceDef[] = [];
-      for (const e of sys.knownNearest(8)) {
-        const s = e.site;
+      const near = sys.knownNearest(8).map((e) => e.site);
+      // the farm by the city (farm-g) is always on the list
+      const g = guaranteedFarmSite(undefined, true);
+      if (g && !near.includes(g)) near.push(g);
+      for (const s of near) {
         const g = s.gate;
         out.push({
           id: s.key, name: s.name, icon: '🚜', category: 'site', feature: NAME,

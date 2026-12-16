@@ -326,6 +326,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `bridges`, `bridge break [ahead|nearest|n]`, `bridge unzip [n]`, `bridge go [speed N]`, `bridges reset`;
     findTarget `bridge|viaduct|pier`; god World → Bridges; Codex S08; state `features.bridges`; endpoint S08.md.
 
+- **S03 Big farms** (`src/features/farms/`, feature `farms`, slot postVehicle, `ctx.features.farms` = FarmsApi):
+  - `gen.ts` PURE: OWN 1.2 km lattice (`farmAtCell`, `farmCellJob` sliced, `farmsInRect`, `farmByKey`, guaranteed
+    `farm-g` 3–6 km from the centre), `StructureSite` shape + `kind` big / ranch (types `farm.big` / `farm.ranch`, NOT
+    registered with S01: its streamer settles every type to 72 km and its memo caps at 30k). Weights: farmland 1,
+    savanna 0.5 (ranch), lakecity 0.3. `settle`: dry, ≤ 10 m over ±85 m, farm mask, no river, airport pads, S01 sites
+    (±7 km), highway chords ≥ 430 m / country ≥ 240 m (LAST); faces the nearest country chord, dirt `track` ≤ 900 m.
+    Neighbours < 520 m: lower rank wins. `layoutFarm` (site frame +Z = front): barn, 2–4 silos, house, shed, wind pump,
+    troughs, lamps, coop, machines, pens (species + counts), fence polylines, bales in wheat / fallow drifts.
+    `farmPadSegments` → `highway/net/corridors.ts` (level gravel yard + track; main thread cachedOnly, rects > 6 km skip).
+    `fieldFuelAt` (D05 data: yard = 0, else B02's table). Main-thread `warmDeps`: waits ≤ 4 s for airport cells (worker),
+    settles S01 cells via `cellSiteJob` before a settle; `farmJobWaiting()` (read-and-clear) ends the slice.
+  - `models.ts` procedural geometry (Geo builder; windings checked: beam v = d × u, wheels / bales outward), `render.ts`
+    ONE BatchedMesh (28 geometries incl. LOD boxes; far squash + haze via chain's `patchChainMaterial`; perObject
+    culling OFF), `Glows.ts` ONE additive draw (embers ring buffer, GPU ballistic with drag + wind; static lamp slots ×
+    uNight), `Bales.ts` InstancedMesh + ≤ 160 sleeping bodies within 300 m (D01 `pushBody`, burn ~20 s, burst),
+    `Fences.ts` InstancedMesh panels (no colliders: player sweep ≥ 7 m/s, `damage.hit` blasts, `breakFences` API).
+  - `Farm.ts`: LOD instances far, full detail < 950 m (stays detailed while broken), D03 structures registered for
+    every LOADED farm (barn 12 segs + links, house 4, shed 5, silo 3-seg columns hp ∞, wind pump 2 segs + crown), silo
+    D01 handles (hp 600 → fuse 0.6–1.8 s → `fx.blast` dp 900 r 30, roof flies (own ballistic), `topple` toward the
+    next silo 65 %, embers, field ring of fires 5.5 s later), machines D01 (static) or V04 spawn (`fleet.tractor` /
+    `fleet.combine` when they exist, within 420 m), colliders < 420 m (tag 'building': car impacts become D01 hits),
+    prep job (bale / fence ground heights sliced), herds via `ctx.features.animals.addHerd?` (C05), night glows.
+  - `FarmSystem.ts`: scan + builds + prep in ONE ctx.tasks job 'farms' (1.5 / 6 ms); slow-mo + `SILO CHAIN ×n` toast +
+    LiveMarks `farm:<key>`; `fieldRing` (ctx.fire?.ignite duck-typed, else fx.fuelFire + D01 fire pulses + bales).
+  - Commands `farms [go|ignite|reset|find]` (alias `farm`), targets `farm|silo|barn|farm-<id>` (findTarget + towers.aimAt
+    wrappers; re-wraps once if B02 wrapped later), places `farm-<i>_<j>` + `farm-g` (🚜, category site), god World →
+    Farms + Chaos → Harvest moon, Codex S03, state `features.farms`, events `farms.fall`, `farms.silo`.
+
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,
@@ -369,6 +397,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S08: never call D03 (`breakSegment`) from inside a `write` callback (its pending array is mid-processing): queue it
   (BridgeSystem.propagate) and flush in update.
 
+- S03: D03 segment frames already carry the quat you registered (no extra yaw in `write`); D03 never writes at
+  register (a write = something changed → Farm switches to full detail). Shift your own LOCAL caches (silo tops, crown).
+- S03: corridorsInRect runs in every terrain worker per tile: keep farm settle memoized + its S01 / airport queries
+  bounded; the main thread must never settle a farm cell synchronously (height fallback → cachedOnly).
+
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
 - Pileup setup forces fog sight 70 m + slow reactions for 90 s (the weather itself fades in slowly).
@@ -380,6 +413,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   3–15 ms per cell on desktop ≈ 3× on phones, and a jet crosses a cell every 13 s. Same pure code + seed + config
   snapshot as the terrain workers → identical sites; sync callers (nearest, resolve, list) still place on demand.
 - S02-b: our own fade around P01's startAt (not its `opts.fade`): the pose must be computed at full black.
+
+- S03: fences are the farm's own instanced panels, not `props.addPlacements` (the props store is a fixed CSR of city
+  data; a dynamic store would be a risky rewrite). Farms are not S01 types (own lattice, same site shape), no R01 spur
+  (a corridor dirt track to the nearest country chord instead).
 
 ## Follow-ups
 - S07: S05 towns call `ctx.features.chain.addGasStation(key, spec)`; S03 silos / S09 ammo dumps / S12 tank farm reuse
@@ -406,3 +443,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   parks a heli on `heli` stands / `helipads`; W05 airport tier + `padsInRect` replace the lattice and the height
   hook; U02's `registerMapAction` (slice B) replaces the MapScreen "Take off here" hook; G12 wonder cards can reuse
   `ctx.airports.takeOff`. Far silhouettes at night could blink beacons (one more instanced draw).
+- S03 → C05 (next task): implement `addHerd / removeHerd / herdCount` in src/features/animals (types.ts has the
+  `HerdSpawn` contract: pen rect or pasture circle, species, count, seed, coop point); farms already call them when a
+  farm enters full detail; stampedes call `ctx.features.farms.breakFences(p, r, vel)`. D05 (T6): `ctx.fire.ignite` is
+  used duck-typed by the silo field ring; `fieldFuelAt` / `farms.fieldFuelAt` is the fuel data. V04 (T6): spawnables
+  `fleet.tractor` / `fleet.combine` are picked up automatically.

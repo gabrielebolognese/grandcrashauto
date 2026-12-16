@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 329 · 2026-12-16
+Endpoint version: 330 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4507,6 +4507,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v330 · 2026-12-16:** Teleport → 🚜 always lists the farm by the city (farm-g), and farms go <id> / teleport farm-<id> now reach any farm, even far away.
 
 - **v329 · 2026-12-16:** At night farmhouse windows and the lantern over the barn door glow warm and the yard lamps light the silos; they go dark when the building comes down. Barn roofs spill a golden cloud of hay when they fall. Try: night; farms go; farms ignite.
 
