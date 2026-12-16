@@ -8,6 +8,12 @@ import { LaneNetwork, ROAD_HIGHWAY, type Lane, type Road } from './Lanes';
 import { TrafficPhysics } from './TrafficPhysics';
 import { TrafficRender } from './TrafficRender';
 import { F_ALIVE, F_CHAR, F_CONVOY, F_HAZARD, F_PHYS, F_SCRIPTED, F_WRECK, TrafficSim } from './TrafficSim';
+import { LiveMarks } from '../../world/liveMarks';
+
+/** Map labels of a leaking tanker's countdown (prebuilt: no strings per step). */
+const LEAK_LABEL = Array.from({ length: 13 }, (_, s) => `⛽ TANKER ${s} s`);
+/** Pileup sizes that get a toast + slow-mo beat. */
+const PILEUP_STEPS = [10, 25, 50, 100, 200];
 
 /**
  * R04 · Dense traffic: the public service (`ctx.traffic` / `ctx.features.traffic`). Owns the lane network, the SoA
@@ -66,7 +72,11 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   private fogUntil = -1;
 
   /** tanker roulette: leaking tankers (fire trail, then the big one) */
-  private leaks: { car: number; t: number; dur: number; proxy: THREE.Object3D; fire: FireHandle | null; trailT: number }[] = [];
+  private leaks: { car: number; t: number; dur: number; proxy: THREE.Object3D; fire: FireHandle | null; trailT: number; key: string }[] = [];
+  /** U02 chaos layer: leaking tankers count down on the map, a growing pileup glows with its count. */
+  private marks: LiveMarks;
+  private pileMarkN = -1;
+  private pileLabel = '';
   private proxies: THREE.Object3D[] = [];
   /** secondary explosions (cars wrecked past 100 % damage), game time */
   private pendingBoom: { car: number; at: number }[] = [];
@@ -78,7 +88,9 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   private honkZ = 0;
   private milestone = 0;
 
-  constructor(private ctx: GameContext) {}
+  constructor(private ctx: GameContext) {
+    this.marks = new LiveMarks(ctx, 3, 3);
+  }
 
   get density(): TrafficDensity {
     return TRAFFIC.density;
@@ -150,6 +162,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   dispose(): void {
     for (const off of this.offs) off();
     this.offs = [];
+    this.marks.clearAll();
     if (!this.ready) return;
     this.sim.clearAll();
     this.phys.dispose();
@@ -280,8 +293,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     // pileup milestones: a slow-mo beat and a counter when it happens around you
     const size = this.sim.pileupSize;
     if (size < 5) this.milestone = 0;
-    const steps = [10, 25, 50, 100, 200];
-    const next = steps[this.milestone];
+    const next = PILEUP_STEPS[this.milestone];
     if (next !== undefined && size >= next) {
       this.milestone++;
       if (this.sim.time - this.sim.pileupT < 3 && this.ctx.game.state === 'driving') {
@@ -289,6 +301,26 @@ export class TrafficSystem implements GameSystem, TrafficApi {
         if (this.milestone <= 2) this.ctx.game.slowMo(0.35, 1.4);
       }
     }
+    this.markPileup(size);
+    this.marks.update();
+  }
+
+  /** The current pileup on the map (≥ 5 cars): a red glow over its crashes with the live count, gone 40 s after the last. */
+  private markPileup(size: number): void {
+    const sim = this.sim;
+    if (size < 5 || sim.time - sim.pileupT > 40) {
+      if (this.pileMarkN >= 0) {
+        this.pileMarkN = -1;
+        this.marks.clear('traffic:pileup');
+      }
+      return;
+    }
+    if (size !== this.pileMarkN) {
+      this.pileMarkN = size;
+      this.pileLabel = `💥 PILEUP ×${size}`;
+    }
+    const r = Math.min(600, Math.hypot(sim.pileupX1 - sim.pileupX0, sim.pileupZ1 - sim.pileupZ0) * 0.5 + 40);
+    this.marks.set('traffic:pileup', sim.time - sim.pileupT < 8 ? 'chain' : 'blast', (sim.pileupX0 + sim.pileupX1) * 0.5, (sim.pileupZ0 + sim.pileupZ1) * 0.5, r, this.pileLabel);
   }
 
   // ───────────────────────────── destruction ─────────────────────────────
@@ -376,7 +408,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     } catch {
       fire = null;
     }
-    this.leaks.push({ car: i, t: 0, dur: 4 + Math.random() * 4, proxy, fire, trailT: 0 });
+    this.leaks.push({ car: i, t: 0, dur: 4 + Math.random() * 4, proxy, fire, trailT: 0, key: `tanker:${i}` });
     this.ctx.events.emit('toast', { text: '🔥 Tanker leaking!', ms: 1400 });
   }
 
@@ -385,6 +417,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     if (k < 0) return;
     const l = this.leaks[k];
     this.leaks.splice(k, 1);
+    this.marks.clear(l.key);
     l.fire?.stop();
     l.proxy.position.set(0, -800, 0);
     const sim = this.sim;
@@ -417,6 +450,8 @@ export class TrafficSystem implements GameSystem, TrafficApi {
         _v.set(l.proxy.position.x, sim.y[i] + 0.1, l.proxy.position.z);
         this.ctx.fx.fuelFire?.({ position: _v, size: 2.2 + Math.random(), duration: 10 + Math.random() * 6, onWater: false });
       }
+      // the map counts it down, following the truck (the blast ring takes over when it goes)
+      this.marks.set(l.key, 'fire', sim.x[i], sim.z[i], 32, LEAK_LABEL[Math.min(12, Math.max(0, Math.ceil(l.dur - l.t)))]);
       if (l.t >= l.dur) this.endLeak(i, true);
     }
   }

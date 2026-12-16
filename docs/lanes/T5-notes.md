@@ -146,6 +146,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     World → Roads, Codex `R01c`, endpoint R01.md "Roads to the wonders", arrival card "🔭 Viewpoint · name"
     (RoadsSystem.update, within 40 m of the gate end, re-armed 400 m back).
 
+- **Live map marks (ASK from T2, U02 chaos layer)**: `src/world/liveMarks.ts` `LiveMarks(ctx, hz, keep)`: keyed glow +
+  label on `ctx.features.map.mark` (`set(key, kind, ax, az, r, label)` cheap any time, pushed on change at ≤ hz and
+  refreshed before `keep` s expire; `clear(key)`, `clearAll()` on dispose/restore, `ring()` one-off; call `update()`
+  per frame). Users: AirportSystem (`airport:<id>`: bounds of what went up, label `Name · ⛽3 ✈️5 🚚1`, 'chain' 6 s
+  after the last blast, then 'fire' to 110 s; fed by ApronLife `onBurn`, `wreckStatic`, FarPlanes `onWreck(…, ax, az)`;
+  cleared on D01 restore / unload; state `airports.burning`), TrafficSystem (`tanker:<i>` 'fire' countdown
+  `⛽ TANKER 4 s` following the truck; `traffic:pileup` ≥ 5 cars, 'chain' → 'blast' 8 s after the last crash, gone at
+  40 s; TrafficSim keeps ABSOLUTE `pileupX0/Z0/X1/Z1`, crashes > 500 m off the centre don't grow it).
+  **S07 / S12 must use it:** chain sites `chain:<siteKey>` ('chain' while nodes explode, 'fire' while burning,
+  label `Refinery · 12/40`); launch sites `rocket:<siteKey>` kind 'rocket', label `T-42` (countdown from T-60) /
+  `LIFT-OFF` / climbing; explosions themselves already ring on the map (explosion / blast / damage.destroyed events).
+
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,

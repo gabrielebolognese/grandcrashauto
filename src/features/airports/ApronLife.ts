@@ -70,7 +70,16 @@ export class ApronLife {
   private meshes: THREE.InstancedMesh[] = [];
   private finaleT = -1e9;
 
-  constructor(private ctx: GameContext, model: AirportModel, private body: RAPIER_T.RigidBody, private ox: number, private oz: number, private siteName: string) {
+  constructor(
+    private ctx: GameContext,
+    model: AirportModel,
+    private body: RAPIER_T.RigidBody,
+    private ox: number,
+    private oz: number,
+    private siteName: string,
+    /** A tank / fuel truck went up (ABSOLUTE x/z): the live map mark of the burning airport. */
+    private onBurn?: (what: 'tank' | 'vehicle', ax: number, az: number) => void,
+  ) {
     const S = getShared();
     this.group.name = 'airport-apron';
     const tanks = model.tanks ?? [];
@@ -176,6 +185,7 @@ export class ApronLife {
     } else if (it.kind === 'fuelTruck') {
       this.ctx.fx.fuelFire?.({ position: _c, size: 5, duration: 60, onWater: false });
     }
+    if (it.kind === 'tank' || it.kind === 'fuelTruck') this.onBurn?.(it.kind === 'tank' ? 'tank' : 'vehicle', it.lx + this.ox, it.lz + this.oz);
   }
 
   private revive(it: Item): void {

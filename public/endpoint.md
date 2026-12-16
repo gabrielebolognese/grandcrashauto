@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 151 · 2026-12-16
+Endpoint version: 152 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1505,6 +1505,8 @@ backwards down the jam. Cars torn apart by a blast go up a moment later (chain r
 car carrier hard and its 7 cars tumble off the decks, every one a physics car. **Tanker roulette:** a badly damaged
 tanker starts leaking, drags a burning fuel trail for a few seconds, then goes up in a huge fireball that throws the
 cars around it. Big pileups near you get a slow-motion beat and a "💥 PILEUP ×N" counter (10, 25, 50, 100, 200).
+On the map (N) a leaking tanker counts down where it drives (`⛽ TANKER 4 s`, then the blast ring), and a pileup of
+5+ cars glows red over its crashes with the live count (`💥 PILEUP ×37`), orange once it stops growing.
 At night on high quality the nearest cars light the road with headlight beams.
 
 Commands (`gca.do("…")`):
@@ -1620,6 +1622,10 @@ in turn and left as a charred, broken, burning wreck on its belly. Everything is
 come back later. **Far airports burn too:** the far silhouettes are destructible, so a meteor, a missile, an airstrike
 or a nuke on an airport 3–12 km away cooks its parked planes off one by one (a fireball each, smoke columns, a toast
 "🔥 <airport>: N parked planes cooked off"); fly there and the wrecks are still charred on their stands.
+**Burning airports on the map:** open the map (N) during a chain and the airport glows on the chaos layer with a live
+count, e.g. `Alder Intl · ⛽3 ✈️5` (tanks · planes · fuel trucks gone): red while blasts keep coming, orange while it
+burns (~2 min), then gone. Tap it for a director cut; `map events` lists it as `live`; state:
+`gca.json().features.airports.burning` = `[{ id, name, tanks, vehicles, planes, chain }]`.
 
 Commands (`gca.do("…")`):
 - `airports [km] [kind]` — airports around you, nearest first: `id · kind · name · distance bearing · elevation ·
@@ -2276,6 +2282,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v152 · 2026-12-16:** The map's chaos layer now shows T5 chaos live: a burning airport glows with a live count (⛽ tanks ✈️ planes, red while the chain runs, orange while it burns), a leaking tanker counts down where it drives (⛽ TANKER 4 s), a pileup of 5+ cars glows with its count (💥 PILEUP ×37). Try: airport ignite, then N.
 
 - **v151 · 2026-12-16:** Chaos 'Falling plane' now takes a real flight from the busy skies (or stages an airliner just out of view): an engine catches fire, tears off half way, the crew fights it with gear down and landing lights flickering, and it hits the marked field exactly on time, then a river of burning fuel and the tanks going off down the skid. Try Tab → Chaos → Falling plane, or the command chaos event plane staged ahead 650 (near = it crosses your road low).
 

@@ -83,7 +83,8 @@ export class FarPlanes {
   constructor(
     private ctx: GameContext,
     private known: (t: string) => t is PlaneTypeId,
-    private onWreck: (siteId: string, idx: number, wrecked: boolean) => void,
+    /** A stand's plane was wrecked / restored (ABSOLUTE x/z of the stand: the burning airport's live map mark). */
+    private onWreck: (siteId: string, idx: number, wrecked: boolean, ax: number, az: number) => void,
   ) {}
 
   private material(): THREE.MeshStandardMaterial {
@@ -167,7 +168,7 @@ export class FarPlanes {
   private wreck(fp: FarPlane): void {
     if (fp.wrecked || !this.sites.has(fp.siteId)) return;
     fp.wrecked = true;
-    this.onWreck(fp.siteId, fp.idx, true);
+    this.onWreck(fp.siteId, fp.idx, true, fp.ax, fp.az);
     this.dirty = true;
     const s = this.sites.get(fp.siteId)!;
     // the far wreck burns: a smoke column you can see from the next valley (≤ 3 fires per airport)
@@ -192,7 +193,7 @@ export class FarPlanes {
   private unwreck(fp: FarPlane): void {
     if (!fp.wrecked) return;
     fp.wrecked = false;
-    this.onWreck(fp.siteId, fp.idx, false);
+    this.onWreck(fp.siteId, fp.idx, false, fp.ax, fp.az);
     this.dirty = true;
   }
 

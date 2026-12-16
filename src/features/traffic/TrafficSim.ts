@@ -142,6 +142,11 @@ export class TrafficSim {
   wrecks = 0;
   pileupSize = 0;
   pileupT = -999;
+  /** ABSOLUTE bounds of the current pileup's crashes (the map's live mark); crashes > 500 m off its centre don't grow it. */
+  pileupX0 = 0;
+  pileupZ0 = 0;
+  pileupX1 = 0;
+  pileupZ1 = 0;
   /** reaction delay multiplier (clear weather 0.55, fog / rain / snow 1) */
   reactScale = 1;
   crashes = 0;
@@ -1015,6 +1020,16 @@ export class TrafficSim {
     const now = this.time;
     if (now - this.pileupT > 45) this.pileupSize = 0;
     this.pileupT = now;
+    const cx = this.x[i], cz = this.z[i];
+    if (this.pileupSize === 0) {
+      this.pileupX0 = this.pileupX1 = cx;
+      this.pileupZ0 = this.pileupZ1 = cz;
+    } else if (Math.abs(cx - (this.pileupX0 + this.pileupX1) * 0.5) < 500 && Math.abs(cz - (this.pileupZ0 + this.pileupZ1) * 0.5) < 500) {
+      this.pileupX0 = Math.min(this.pileupX0, cx);
+      this.pileupZ0 = Math.min(this.pileupZ0, cz);
+      this.pileupX1 = Math.max(this.pileupX1, cx);
+      this.pileupZ1 = Math.max(this.pileupZ1, cz);
+    }
     this.pileupSize++;
     // near the player: real physics
     if (this.d2[i] < 380 * 380) {

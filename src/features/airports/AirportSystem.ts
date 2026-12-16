@@ -18,6 +18,7 @@ import { ApronLife } from './ApronLife';
 import { FarPlanes, STATIC_DMG } from './FarPlanes';
 import { PlaceClient } from './placeClient';
 import type { DestructibleHandle } from '../damage/types';
+import { LiveMarks } from '../../world/liveMarks';
 
 /**
  * S02 runtime: streams the airport sites around the focus (pure placement in gen.ts), builds the nearest ones
@@ -108,6 +109,24 @@ interface SiteRt {
   wrecked: Set<number>;
 }
 
+/** A burning airport on the map's chaos layer: what went up, where (ABSOLUTE bounds), when (game seconds). */
+interface Burn {
+  name: string;
+  tanks: number;
+  vehicles: number;
+  planes: number;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  last: number;
+  label: string;
+}
+
+/** Seconds (game) a burning airport reads as a live chain reaction after its last blast, then as burning. */
+const CHAIN_S = 6;
+const FIRE_S = 110;
+
 const newRt = (site: AirportSite, dist: number): SiteRt => ({
   site, model: null, renderer: null, body: null, statics: [], apron: null, near: false, job: null, jobKind: null, rendered: false, dist, wrecked: new Set(),
 });
@@ -154,13 +173,31 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   private lastFlownType = '';
   /** S02-b: lattice cells are placed in a worker (main-thread fallback in scanStep). */
   private placer: PlaceClient;
+  /** U02 chaos layer: burning airports glow on the map ("Alder Intl · ⛽3 ✈️5"), chain → burning → gone. */
+  private marks: LiveMarks;
+  private burns = new Map<string, Burn>();
+  private clock = 0;
+  private burnSweepT = 0;
+  private readonly sweepBurn = (b: Burn, id: string): void => {
+    const key = `airport:${id}`;
+    const age = this.clock - b.last;
+    if (age > FIRE_S) {
+      this.burns.delete(id);
+      this.marks.clear(key);
+      return;
+    }
+    const r = Math.max(60, Math.hypot(b.x1 - b.x0, b.z1 - b.z0) * 0.5 + 45);
+    this.marks.set(key, age < CHAIN_S ? 'chain' : 'fire', (b.x0 + b.x1) * 0.5, (b.z0 + b.z1) * 0.5, r, b.label);
+  };
 
   constructor(private ctx: GameContext) {
-    this.far = new FarPlanes(ctx, KNOWN_TYPES, (id, idx, wrecked) => {
+    this.marks = new LiveMarks(ctx, 2, 4);
+    this.far = new FarPlanes(ctx, KNOWN_TYPES, (id, idx, wrecked, ax, az) => {
       const rt = this.sites.get(id);
       if (!rt) return;
       if (wrecked) rt.wrecked.add(idx);
       else rt.wrecked.delete(idx);
+      if (wrecked) this.burn(id, 'plane', ax, az);
     });
     this.placer = new PlaceClient((i, j, site) => {
       const k = `${i}_${j}`;
@@ -212,6 +249,16 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     this.updateBoard();
     this.far.update(ctx.engine.realDt || dt);
     this.placer.update(ctx.engine.realDt || dt);
+    // burning airports on the map: chain (red) while blasts keep coming, then burning (orange), then gone
+    this.clock += dt;
+    if (this.burns.size) {
+      this.burnSweepT -= ctx.engine.realDt || dt;
+      if (this.burnSweepT <= 0) {
+        this.burnSweepT = 0.25;
+        this.burns.forEach(this.sweepBurn);
+      }
+    }
+    this.marks.update();
     // "Take off here" remembers the last plane you flew
     const ps = ctx.planes;
     const cur = ps.active ? (ps.currentType ?? ps.state.type ?? '') : '';
@@ -226,6 +273,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     this.sites.clear();
     this.far.dispose();
     this.placer.dispose();
+    this.marks.clearAll();
+    this.burns.clear();
     for (const off of this.offs) off();
     this.offs.length = 0;
   }
@@ -245,6 +294,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   /** D01 restoreAll: the far silhouettes and the statics that were wrecked before they were built come back. */
   private onDamageRestore(): void {
     this.far.restoreAll();
+    this.marks.clearAll();
+    this.burns.clear();
     for (const rt of this.sites.values()) {
       for (const sp of rt.statics) {
         if (!sp.destroyed || sp.handle || sp.hidden || !sp.visual) continue;
@@ -488,7 +539,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     this.buildPhysics(rt);
     rt.near = true;
     yield;
-    if (rt.body) rt.apron = new ApronLife(this.ctx, rt.model, rt.body, rt.site.ax, rt.site.az, rt.site.name);
+    const sid = rt.site.id;
+    if (rt.body) rt.apron = new ApronLife(this.ctx, rt.model, rt.body, rt.site.ax, rt.site.az, rt.site.name, (what, ax, az) => this.burn(sid, what, ax, az));
     yield;
     // the silhouettes give way stand by stand: hidden once the first real plane is in (≤ 1 frame of overlap)
     let first = true;
@@ -523,6 +575,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
 
   private unload(rt: SiteRt): void {
     rt.job = null;
+    if (this.burns.delete(rt.site.id)) this.marks.clear(`airport:${rt.site.id}`);
     this.far.removeSite(rt.site.id);
     rt.rendered = false;
     this.dropNear(rt);
@@ -775,6 +828,29 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     _v.copy(root.position);
     _v.y += v.dims.height * 0.2;
     this.ctx.fx.fuelFire?.({ position: _v, size: Math.max(4, v.dims.span * 0.32), duration: 90, onWater: false });
+    const off = this.ctx.origin.offset;
+    this.burn(sp.siteId, 'plane', root.position.x + off.x, root.position.z + off.z);
+  }
+
+  /** Something went up at an airport (ABSOLUTE x/z): its live map mark grows to cover the fire, the count ticks up. */
+  private burn(siteId: string, what: 'tank' | 'vehicle' | 'plane', ax: number, az: number): void {
+    const rt = this.sites.get(siteId);
+    if (!rt || !Number.isFinite(ax) || !Number.isFinite(az)) return;
+    let b = this.burns.get(siteId);
+    if (!b) {
+      b = { name: rt.site.name, tanks: 0, vehicles: 0, planes: 0, x0: ax, z0: az, x1: ax, z1: az, last: this.clock, label: '' };
+      this.burns.set(siteId, b);
+    }
+    if (what === 'tank') b.tanks++;
+    else if (what === 'plane') b.planes++;
+    else b.vehicles++;
+    b.x0 = Math.min(b.x0, ax);
+    b.z0 = Math.min(b.z0, az);
+    b.x1 = Math.max(b.x1, ax);
+    b.z1 = Math.max(b.z1, az);
+    b.last = this.clock;
+    b.label = `${b.name} ·${b.tanks ? ` ⛽${b.tanks}` : ''}${b.planes ? ` ✈️${b.planes}` : ''}${b.vehicles ? ` 🚚${b.vehicles}` : ''}`;
+    this.sweepBurn(b, siteId);
   }
 
   private updateBoard(): void {
@@ -1165,6 +1241,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       types,
       loaded: [...this.sites.values()].filter((r) => r.rendered).map((r) => ({ id: r.site.id, type: r.site.kind, near: r.near, parked: r.statics.filter((s) => !s.hidden).length, wrecked: r.wrecked.size })),
       far: { ...this.far.stats },
+      burning: [...this.burns.entries()].map(([id, b]) => ({ id, name: b.name, tanks: b.tanks, vehicles: b.vehicles, planes: b.planes, chain: this.clock - b.last < CHAIN_S })),
       takeOffType: this.takeOffType,
       placement: { worker: this.placer.ok, inFlight: this.placer.inFlight, queued: this.scanQueue.length, placed: this.placer.stats.placed, avgMs: +this.placer.stats.avgMs.toFixed(1), maxMs: +this.placer.stats.maxMs.toFixed(1) },
     };
