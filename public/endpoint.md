@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 87 · 2026-12-16
+Endpoint version: 88 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -849,6 +849,70 @@ Scene (night storm at the concert, ~20 s):
 Highway variant (clear sky): `lightning around on rate 20; wait 30`.
 Forest scene (~15 s, any terrain forest outside the city): `night; weather storm; lightning strike tree; wait 4; lightning strike tree super; wait 6`.
 
+### F06 · Chaos director
+
+**A slider from Calm to Apocalypse that makes the world attack itself around you.** Every event happens near you and
+in view (150–900 m away on the ground, 300–2500 m when flying, 70 % inside the camera's forward 100° cone, never
+within 40 m of you), and a **news ticker** at the bottom names it ("● BREAKING  Gas main explodes under Coral Avenue
+↗ 420 m · WILD"). The director camera (F03) films each one when it is on. The level is saved; R never changes it (R
+drops the pending events, the running ones play out). The clock pauses in the god menu, the editor and replays.
+
+| level | events/min | max at once | min gap | what joins |
+|---|---|---|---|---|
+| calm | 0 | 0 | – | nothing |
+| lively | 0.6 | 1 | 45 s | lightning strikes, falling planes, gas mains |
+| wild | 1.5 | 2 | 18 s | + tanker crashes, meteors, lightning bursts (+ tornadoes, sinkholes when F07/F13 land) |
+| mayhem | 4 | 4 | 6 s | + meteor showers, earthquakes, raining cars, highway pileups |
+| apocalypse | 10 | 8 | 2 s | + planes falling everywhere, a distant nuclear flash; **the sky goes red** (+ UFO, kaiju, eruption, tsunami as they land) |
+
+Phones cap Mayhem / Apocalypse at 2 / 4 events at once and double the min gap. The rate is × `chaos rate` (G09's
+chaos slider, 0–3). The sky also crackles more as chaos rises (F05 strikes around you: +1 / 3 / 6 / 12 per minute).
+
+The events (`chaos list`; each delegates to the feature that owns it):
+- `lightning` — a bolt into the tallest thing near the point (E03/F05). Variant `super`.
+- `storm` — a burst of strikes all around you (F05).
+- `meteor` — a rock from space on the point (F04); size by level, variant `small|big|giant|extinction`.
+- `shower` — a meteor shower over an area for 22 s (F04).
+- `plane` — the best-placed sky-traffic airliner loses an engine and dives, burning, into the field (it lands exactly
+  on the point, then blows apart).
+- `skyfall` — three airliners at once (Apocalypse).
+- `gasmain` — manholes pop one after another **walking along the street** (25 m apart, every 0.4 s): blast, the
+  manhole cover flies 40 m up, a flame jet, a fire that keeps burning. Variant = number of manholes (2–16).
+- `tanker` — a truck slews across the lanes and goes up: huge blast, traffic thrown, a river of burning fuel, two
+  secondary blasts.
+- `rain` — 5–18 cars fall out of the sky onto the point.
+- `pileup` — a jam forms on the highway and cars slam into each other down the lanes.
+- `quake` — the ground splits (a dark fissure), 6–10 s of shaking: buildings take damage, cars and props jump, your car
+  bucks, dust everywhere; under the city the gas mains rupture too.
+- `nuke` — a nuclear flash 2–3 km away (Apocalypse only, never near you).
+
+**Chaos favours you:** 1 event in 8 aims at your surroundings (the road ahead of your car, what you fly toward): a
+falling plane crossing your road 200 m ahead, a meteor that hunts you (ticker tag HEADS UP). **Combos** when two events
+overlap: a meteor into a tanker fire / a pileup sets off another tanker; lightning near a falling plane goes for the
+plane; a plane coming down on a burning street ruptures more gas mains (ticker tag COMBO).
+
+Commands (`gca.do("…")`):
+- `chaos calm|lively|wild|mayhem|apocalypse` (or `chaos 0..4`) — set the level.
+- `chaos event <id> [variant] [ahead N | at X Z | at <place> | here | near | crosshair]` — start one now (any level).
+  Without a place the director places it as it would. Examples: `chaos event gasmain ahead 200`,
+  `chaos event meteor giant ahead 600`, `chaos event plane near`, `chaos event quake at 300 -150`.
+- `chaos list` (ids, availability, cooldowns) · `chaos all` (one of everything, 0.75 s apart: the E08 button calls
+  this) · `chaos stop` (end running + pending events) · `chaos off` (= calm + stop) · `chaos rate <0..3>` · `chaos status`.
+- `chaos ticker on|off` or `ticker on|off` — hide the ticker for clean footage (it also hides in recording mode).
+- `gca.json().features.chaos` = `{ level, name, running: [{ id, x, z, t }], next, paused, rateScale, ticker, started, failed, combos, sky }`
+  (x / z ABSOLUTE, t = seconds since it started, next = seconds to the next scheduled event).
+
+Chaos is random: for reproducible scenes use `chaos event <id> …` at fixed places.
+
+Filmable scene: `sunset; teleport city.downtown; wait 3; director on; ticker off; chaos event gasmain ahead 220; wait 6; chaos event tanker ahead 400; wait 8`
+(then for the wide shot: `chaos apocalypse; fly airliner agl 600; wait 60` and pick the best minute).
+
+For other lanes: `import { registerChaosEvent } from '../chaos/registry'` and register
+`{ id, title, icon, feature, weight, minLevel, cooldown, needs?, place?: 'any'|'ground'|'land'|'water'|'road'|'street'|'highway'|fn, range?, run(ctx, where, o) → { duration } | null }`;
+`registerChaosCombo({ id, a, b, title, run })` for combos. API `ctx.features.chaos`: `level`, `setLevel`, `rateScale`,
+`trigger(id, { at, near, variant })`, `fireAll()`, `stopAll()`, `news(text, tag)` (Y13 live news shares the ticker).
+Events: `chaosEvent { id, position, level }`, `chaos.level { level, name }`, `chaos.combo { id, position }`.
+
 ### F08 · Slow-mo (bullet time)
 
 Bullet time anywhere. The world sinks to 10 % speed in a quarter of a second while the camera keeps full speed, so you
@@ -1429,6 +1493,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v88 · 2026-12-16:** The world now attacks itself around you: Tab → Chaos → Chaos level (Calm / Lively / Wild / Mayhem / Apocalypse) schedules falling planes, gas-main chains walking down the street, tanker fires, meteors, quakes, raining cars and pileups near you and in view, a BREAKING news ticker names each one, and at Apocalypse the sky turns red. Try: chaos mayhem, or chaos event gasmain ahead 200.
 
 - **v87 · 2026-12-16:** Walking an airliner's cabin now uses the on-foot pad buttons: A sprints, B grabs a seat, RT jumps, D-pad ← goes to the window. The flight meanings come back when you take the controls again. Try it: fly the jumbo and press F (pad X) to get up and walk.
 

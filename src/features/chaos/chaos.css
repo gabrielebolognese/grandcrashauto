@@ -1,0 +1,82 @@
+/* F06 · chaos news ticker: one line at the bottom, no backdrop-filter (it would sit over the canvas) */
+.f06-ticker {
+  position: absolute;
+  left: 50%;
+  bottom: max(14px, 3.4vh);
+  z-index: 6;
+  display: flex;
+  align-items: stretch;
+  max-width: min(86vw, 860px);
+  transform: translate(-50%, 140%);
+  opacity: 0;
+  pointer-events: none;
+  font: 700 14px/1 var(--font, system-ui, sans-serif);
+  color: #fff4e0;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 6px 22px rgba(30, 6, 4, 0.45);
+  transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.25, 1.15), opacity 0.3s ease;
+}
+.f06-ticker.show {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+.f06-tag {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px 8px 10px;
+  background: linear-gradient(180deg, #ff3b2e, #c8160f);
+  letter-spacing: 0.16em;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.f06-tag i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff4e0;
+  animation: f06-blink 0.9s steps(2, start) infinite;
+}
+.f06-text {
+  padding: 8px 12px;
+  background: rgba(18, 12, 22, 0.86);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: 0.01em;
+}
+.f06-meta {
+  padding: 8px 10px;
+  background: rgba(255, 179, 138, 0.92);
+  color: #3a1208;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.f06-meta:empty {
+  display: none;
+}
+@keyframes f06-blink {
+  to {
+    visibility: hidden;
+  }
+}
+/* phones: smaller, between the drive stick and the right thumb buttons */
+#ui-root.is-touch .f06-ticker {
+  bottom: 8px;
+  max-width: 58vw;
+  font-size: 11px;
+}
+#ui-root.is-touch .f06-tag {
+  padding: 6px 8px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+#ui-root.is-touch .f06-text,
+#ui-root.is-touch .f06-meta {
+  padding: 6px 8px;
+}
+#ui-root.is-touch .f06-meta {
+  font-size: 10px;
+}
