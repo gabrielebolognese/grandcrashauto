@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 48 · 2026-12-16
+Endpoint version: 49 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -758,6 +758,31 @@ Filmable scene (jumbo into the Wizard's Spire, orbiting the impact at 8 %):
 `fly jumbo target wizard in 8; wait 7.6; bullettime on 0.08; wait 0.6; cam orbit; wait 0.5; bullettime off`
 (about 15 s of real time. Car version: `car; gas 3; wait 2; bullettime on; explode; wait 0.4; cam orbit; wait 0.5; bullettime off`).
 
+### F11 · Cinematic sound (slice 1: angry traffic)
+
+**Traffic you can hear.** A queue stuck behind a wreck honks in a wave that runs back down the jam (R04 flashes the
+headlights, F11 plays the horns): every car has its own horn and pitch (compact beeps, sedan two-tones, vans, truck and
+bus air horns that swell up to pitch with a hiss), and a jam that keeps honking gets angrier (impatient stutters,
+drivers leaning on the horn). Far pileups crunch **a beat after you see them** (sound travels at 343 m/s: 1.5 s late at
+500 m): a heavy body thump, crumpling metal, a sprinkle of glass, a debris tail for big ones. The aftermath: sometimes a
+wreck's horn stays stuck on (a driver slumped on the wheel) and drones on for seconds before the battery gives out,
+and car alarms wake up around the pileup. **Honk at the drivers around you (H) and they honk back**, angrier every time.
+All automatic, nothing to unlock.
+
+| Command | Effect |
+|---|---|
+| `sound honk 8 150` | a horn wave of 8 cars starting 150 m ahead of the camera, running away from you (defaults 6, 120 m) |
+| `sound crash 12 400` | a pileup crunch (pileup size 1–200 → heavier) 400 m ahead, plus the chance of a stuck horn / alarm (defaults 8, 350 m) |
+| `sound stuck 8 80` | a wreck's horn stuck on for 8 s, 80 m ahead |
+| `sound reply` | as if you honked: the traffic within 70 m honks back |
+| `sound stats` | `{ horns, crunches, stuck, alarms, replies, dropped, pending, anger, stuckOn }`; the same object is `gca.json().features['audio.traffic']` |
+
+Audio only: **recorded videos are silent** (the recorder mutes the tab), so film the visuals (`pileup setup`, `jam`) and
+add sound in editing. The commands need the page to have been clicked / tapped once (browsers start audio on a gesture).
+
+Scene (listen, ~20 s): `car; cars rush; teleport highway; pileup setup; wait 2; gas 8`: the chain reaction ahead
+crunches late, the queue behind the wreck honks in waves; press H in the jam and the cars around you answer.
+
 ### R04 · Dense traffic
 
 **Dense traffic.** City streets and highways are full of traffic: hatchbacks, sedans, cruisers, SUVs, taxis, vans,
@@ -910,6 +935,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v49 · 2026-12-16:** Jams stuck behind a wreck now honk in a wave down the queue (every car its own horn, trucks with air horns, angrier the longer it lasts), far pileups crunch a beat after you see them, a wreck's horn can stay stuck on, and when you honk (H) the drivers around you honk back. Try: pileup setup, or 'sound honk 8' / 'sound crash 12'.
 
 - **v48 · 2026-12-16:** Health check after 30 lands: all green. A car blast's fireball now thins out when the chase camera sits right at it, so the cooling soot shell no longer covers the screen (press X, watch the wreck); goto is listed as teleport's alias.
 

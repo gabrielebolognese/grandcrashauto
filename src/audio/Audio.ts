@@ -8,6 +8,8 @@ import type { DistrictId } from '../world/types';
 import { Ambience } from './Ambience';
 import { ConcertSound } from './ConcertSound';
 import { Baker } from './Baker';
+import { registerCineSound } from './cine/register';
+import { TrafficSounds } from './cine/TrafficSounds';
 import { emptyBank, toBuffer, type BakeKind, type SfxBank } from './bakes';
 import { EngineSound } from './EngineSound';
 import { Mixer, type DuckState } from './Mixer';
@@ -57,6 +59,8 @@ export class Audio implements IAudio {
   private stageV = new THREE.Vector3();
   private plane: PlaneSounds | null = null;
   private weather: WeatherSounds | null = null;
+  /** F11 slice 1: R04 traffic horn waves + pileup crunches (IAudio.cineTraffic: `sound` command, agent state). */
+  cineTraffic: TrafficSounds | null = null;
   private readonly listener = new Listener();
   private readonly bank: SfxBank = emptyBank();
   private baker: Baker | null = null;
@@ -166,6 +170,15 @@ export class Audio implements IAudio {
     });
     ev.on('stunt', (e) => this.onStunt(e));
 
+    // ── part 4 · F11 slice 1 (T5 ask, R04): horn waves down stuck queues, distant pileup crunches (delayed by distance)
+    ev.on('traffic.honk', (e) => {
+      if (this.live()) this.cineTraffic?.honk(e.position, e.count);
+    });
+    ev.on('traffic.crash', (e) => {
+      if (this.live()) this.cineTraffic?.crash(e.position, e.size);
+    });
+    registerCineSound();
+
     // Any trusted gesture creates / resumes the context (iOS needs touchend/click; Chrome accepts pointerdown/keydown).
     const onGesture = () => this.onGesture();
     for (const t of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const) {
@@ -244,6 +257,7 @@ export class Audio implements IAudio {
       this.concert = new ConcertSound(ac, this.mixer, this.listener, this.bank);
       this.plane = new PlaneSounds(ac, this.mixer, this.sfx, this.listener, this.bank);
       this.weather = new WeatherSounds(ac, this.mixer, this.sfx, this.bank);
+      this.cineTraffic = new TrafficSounds(this.ctx, this.sfx, this.listener);
       const low = this.ctx.quality.level === 'low' || this.ctx.quality.isMobile;
       // Bake order: shared noise → engine loops of the current car → everything else (worker; main-thread fallback).
       const seed = (Math.random() * 1e9) | 0;
@@ -338,6 +352,7 @@ export class Audio implements IAudio {
     this.sfx?.shiftHeld(dx, dz);
     this.veh?.shift(dx, dz);
     this.plane?.shift(dx, dz);
+    this.cineTraffic?.shift(dx, dz);
     this.oceanT = 0;
   }
 
@@ -349,6 +364,7 @@ export class Audio implements IAudio {
       this.veh?.hornOff();
       this.plane?.reset();
       this.delayed.length = 0;
+      this.cineTraffic?.clear();
     }
     if (to === 'paused') this.veh?.hornOff();
     this.applyMix();
@@ -362,6 +378,7 @@ export class Audio implements IAudio {
     const v = this.ctx.vehicle;
     if (!this.live() || !v.active || v.state.exploded || this.ctx.game.mode === 'plane') return;
     this.veh?.hornOn(pos, (v.build?.model ?? null) as CarModelId | null);
+    this.cineTraffic?.replyTo(pos); // the drivers around you honk back
   }
 
   /** F01: the last fx.blast (x, y, z, performance.now()); its legacy 'explosion' right after must not boom twice. */
@@ -556,6 +573,8 @@ export class Audio implements IAudio {
       }
     }
 
+    this.cineTraffic?.update(now, rdt);
+
     const planeMode = this.ctx.game.mode === 'plane';
     const st = vehicle.state;
     const active = vehicle.active && !!vehicle.object && this.state !== 'garage' && !planeMode;
@@ -672,6 +691,7 @@ export class Audio implements IAudio {
   dispose(): void {
     this.baker?.dispose();
     this.stopFire();
+    this.cineTraffic?.clear();
     this.pool?.stopAll();
     this.ac?.close().catch(() => {});
     this.ac = null;

@@ -45,7 +45,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Legacy paths (car `explosion`, explosionEx kind plane/car) get a shader fireball via `kit.decorate`.
   - `src/features/blast/`: Spawn → Explosions (blast.small/medium/huge/nuke/neon), `blast` command, state, Codex F01.
 
+- **F11 slice 1 · angry traffic sound** (2026-12-16, ask from T5: R04 `traffic.honk` / `traffic.crash`).
+  - `src/audio/cine/`: `config.ts` = `CONFIG.features.cinesound` (block `traffic`; the rest of F11 adds its blocks HERE,
+    never a second 'cinesound' config), `TrafficSounds.ts` (typed-array queue delayed by distance / 343, own cap 48:
+    keeps horn spam out of `Audio.later`'s 24 slots; horn kinds compact/sedan/van/air + patterns tap/double/stutter/
+    lean, `anger` escalation, crash token bucket, stuck horn = Held voice, far alarms, honk-back through
+    `ctx.features.traffic.queryNear` on the player's horn), `register.ts` (`sound` command, agent state
+    `audio.traffic`, Codex **F11** (extend it, don't register another), `IAudio.cineTraffic` augmentation).
+  - Recipes in `Sfx.ts`: `trafficHorn`, `stuckHorn`, `trafficCrash`; `alarm(pos, ref?, maxDist?)`. Wired in Audio.ts
+    (events, `onHorn` → `replyTo`, `onOriginShift`, cleared on menu/garage/title, `update`).
+
 ## Gotchas
+- R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near
+  you are physical and arrive as `parkedCarHit`. R04 event positions are shared temps: copy them at once.
 - Python edits on Windows: open with `newline=''` or files flip to CRLF.
 - Euler order is ZXY (twist, pitch, roll). For arms raised past horizontal, rz flips its lateral meaning: author
   arms with `reach()`/`aim()`, not raw angles. `keyed()` interpolates raw angles: keep keys' decompositions close.
@@ -65,6 +77,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - F01 left for its own task: heat haze (HeatHaze.ts + Post.ts setHeat hook), F02 shock ring call, tyres/glass pop
   near the player car, F11 near-silence, voxel/crystal chip cells, `blast nuke` mushroom polish with F10.
+  One smoke run (2026-12-16) validated the fireball shader compiles; it then got a softer rim + per-pixel boil.
+- Asked T7 (X01) to pass impulse / dp / sourceRef / collider / dir / normal through fx.blast (their blast path drops them).
+- Agent.ts logs "💥 car exploded" for EVERY legacy `explosion` (T1's file): misleading now that every blast emits it.
 - C03 ragdolls: use `ctx.characters.acquireRow()/writeRow()` + `handle.useRow(row)`; replace the director's
   ballistic "thrown" actors with real ragdolls; frozen rows for settled bodies.
 - Not verified visually (lead rule 2026-12-16: build, don't test): the lineup spacing, the aim IK on a live

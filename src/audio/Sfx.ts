@@ -529,10 +529,10 @@ export class Sfx {
     }
   }
 
-  /** Original car-alarm pattern: two-tone → sweeps → pulses. */
-  alarm(pos: Vec3Like): void {
+  /** Original car-alarm pattern: two-tone → sweeps → pulses. ref / maxDist: far alarms (traffic pileups). */
+  alarm(pos: Vec3Like, ref = 10, maxDist?: number): void {
     const C = CONFIG.audio.impacts;
-    const v = this.voice('sfx', 4, pos, { send: 0.2, ref: 10 });
+    const v = this.voice('sfx', 4, pos, { send: 0.2, ref, maxDist });
     if (!v) return;
     this.lastAlarmT = this.now;
     this.count('alarm');
@@ -1276,6 +1276,164 @@ export class Sfx {
       this.play(v, d, t, pick(this.bank.crunch), rnd(0.8, 1), a * 0.8, 9000);
       this.partials(v, d, t + 0.03, rnd(3500, 5500), [1, 1.47, 2.1], [1, 0.6, 0.35], [0.05, 0.03, 0.02], a * 0.15);
     }
+  }
+
+  // ─────────────────────── traffic (F11 slice 1: R04 horn waves + pileups) ───────────────────────
+  /**
+   * One driver on the horn. kind 0 compact beep · 1 sedan two-tone · 2 van · 3 truck/bus air horn (a major chord
+   * that swells up to pitch with a pneumatic hiss); pattern 0 tap · 1 double · 2 impatient stutter · 3 leaning on it;
+   * pitch = this car's own multiplier. Returns the end time (ctx s), -1 when inaudible or refused by the voice cap.
+   */
+  trafficHorn(pos: Vec3Like, kind: number, pattern: number, pitch: number, level: number, ref: number, maxDist: number): number {
+    const air = kind === 3;
+    if (air && pattern === 2) pattern = 1; // truckers don't stutter
+    const v = this.voice('sfx', air ? 3 : 2, pos, { send: 0.16, ref: air ? ref * 1.5 : ref, maxDist });
+    if (!v) return -1;
+    this.count('trafficHorn');
+    const ac = this.ac;
+    const t = this.now + 0.005;
+    const L = level * (air ? 1.2 : kind === 0 ? 0.8 : 1);
+    const pre = v.add(ac.createGain());
+    pre.gain.value = air ? 0.32 : 0.5;
+    const shaper = v.add(ac.createWaveShaper());
+    shaper.curve = this.hornCurve;
+    const bp = v.add(ac.createBiquadFilter());
+    bp.type = 'bandpass';
+    bp.frequency.value = air ? 650 : kind === 0 ? 1700 : kind === 2 ? 950 : 1150;
+    bp.Q.value = air ? 0.5 : kind === 0 ? 0.9 : 0.6;
+    const lp = v.add(ac.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = air ? 2800 : 4200;
+    const env = v.add(ac.createGain());
+    const g = env.gain;
+    g.setValueAtTime(0, t);
+    const atk = air ? 0.06 : 0.01;
+    const rel = air ? 0.09 : 0.03;
+    const honks = pattern === 1 ? 2 : pattern === 2 ? 3 + Math.floor(Math.random() * 3) : 1;
+    let tt = t;
+    for (let k = 0; k < honks; k++) {
+      const on =
+        pattern === 3 ? rnd(0.75, 1.5) * (air ? 1.35 : 1) : pattern === 2 ? rnd(0.06, 0.09) : pattern === 1 ? rnd(0.1, 0.16) * (air ? 1.8 : 1) : rnd(0.13, 0.24) * (air ? 2.2 : 1);
+      g.setValueAtTime(0, tt);
+      g.linearRampToValueAtTime(L, tt + atk);
+      g.setValueAtTime(L, tt + on);
+      g.linearRampToValueAtTime(0, tt + on + rel);
+      tt += on + (pattern === 2 ? rnd(0.05, 0.07) : rnd(0.08, 0.13)) + (air ? 0.06 : 0);
+    }
+    const end = tt + 0.05;
+    const base = (air ? rnd(160, 195) : kind === 0 ? rnd(470, 560) : kind === 2 ? rnd(290, 340) : rnd(350, 430)) * pitch;
+    const r2 = kind === 0 ? 1.19 : kind === 2 ? 1.335 : pick([1.2, 1.25, 1.26])!;
+    const n = air ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const f = base * (i === 0 ? 1 : i === 1 ? r2 : 1.5);
+      const o = ac.createOscillator();
+      o.type = kind === 0 ? 'square' : 'sawtooth';
+      o.detune.value = (i - 0.5) * 6 + rnd(-3, 3);
+      // air horns swell up to pitch as the tank pressure hits the reeds; electric horns chirp in
+      o.frequency.setValueAtTime(f * (air ? 0.82 : 0.96), t);
+      o.frequency.exponentialRampToValueAtTime(f, t + (air ? 0.16 : 0.03));
+      o.connect(pre);
+      v.src(o, t, end);
+    }
+    if (air) this.noise(v, v.out, t, 'white', 'bandpass', 2400, 1600, 0.9, L * 0.18, 0.004, 0.06);
+    pre.connect(shaper);
+    shaper.connect(bp);
+    bp.connect(lp);
+    lp.connect(env);
+    env.connect(v.out);
+    return end;
+  }
+
+  /**
+   * A wreck's horn stuck on (the driver slumped on the wheel): a steady two-tone drone that sags and cuts out as the
+   * battery dies. Held: re-spatialized every frame while you drive past it.
+   */
+  stuckHorn(pos: Vec3Like, f1: number, f2: number, dur: number, level: number, ref: number, maxDist: number): Held | null {
+    const h = this.holdVoice('sfx', 3, pos, { send: 0.2, ref, maxDist });
+    if (!h) return null;
+    this.count('stuckHorn');
+    const ac = this.ac;
+    const v = h.v;
+    const t = this.now + 0.005;
+    dur = Math.max(3, dur);
+    const end = t + dur;
+    const pre = v.add(ac.createGain());
+    pre.gain.value = 0.55;
+    const shaper = v.add(ac.createWaveShaper());
+    shaper.curve = this.hornCurve;
+    const bp = v.add(ac.createBiquadFilter());
+    bp.type = 'bandpass';
+    bp.frequency.value = 1100;
+    bp.Q.value = 0.6;
+    const lp = v.add(ac.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 4000;
+    const env = v.add(ac.createGain());
+    const g = env.gain;
+    // full drone, then the battery gives out: weaker, three dropouts, gone
+    const fade = Math.min(1.6, dur * 0.35);
+    const f0 = end - fade;
+    g.setValueAtTime(0, t);
+    g.linearRampToValueAtTime(level, t + 0.02);
+    g.setValueAtTime(level, f0);
+    g.linearRampToValueAtTime(level * 0.7, f0 + fade * 0.3);
+    const c1 = f0 + fade * 0.35;
+    const c2 = f0 + fade * 0.62;
+    const c3 = f0 + fade * 0.82;
+    g.setValueAtTime(0, c1);
+    g.setValueAtTime(level * 0.6, c1 + 0.06);
+    g.setValueAtTime(0, c2);
+    g.setValueAtTime(level * 0.45, c2 + 0.1);
+    g.setValueAtTime(0, c3);
+    g.setValueAtTime(level * 0.3, c3 + 0.14);
+    g.linearRampToValueAtTime(0, end);
+    for (let i = 0; i < 2; i++) {
+      const f = i ? f2 : f1;
+      const o = ac.createOscillator();
+      o.type = 'sawtooth';
+      o.detune.value = i ? 4 : -3;
+      o.frequency.setValueAtTime(f * 0.95, t);
+      o.frequency.exponentialRampToValueAtTime(f, t + 0.05);
+      o.frequency.setValueAtTime(f, f0);
+      o.frequency.exponentialRampToValueAtTime(f * 0.9, end);
+      o.connect(pre);
+      v.src(o, t, end + 0.03);
+    }
+    pre.connect(shaper);
+    shaper.connect(bp);
+    bp.connect(lp);
+    lp.connect(env);
+    env.connect(v.out);
+    return h;
+  }
+
+  /**
+   * A traffic crash heard from afar (R04 pileups are mostly 400–700 m away: you see it, then hear it): a heavy body
+   * thump, the baked crunch pitched down, a metal ring, a sprinkle of glass; bigger pileups add a debris tail.
+   * s = severity 0..1, far = 0..1 (far crashes are mostly reverb).
+   */
+  trafficCrash(pos: Vec3Like, s: number, far: number, level: number, ref: number, maxDist: number): boolean {
+    const v = this.voice('sfx', 4 + s * 3, pos, { send: 0.18 + 0.45 * far, ref: ref * (1 + s), maxDist });
+    if (!v) return false;
+    this.count('trafficCrash');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = level * (0.55 + 0.45 * s);
+    this.thump(v, d, t, a, 74 - 18 * s, 30, 0.13 + 0.17 * s);
+    if (!this.play(v, d, t, pick(this.bank.crunch), rnd(0.78, 0.95) - 0.16 * s, a * 0.85)) {
+      this.noise(v, d, t, 'brown', 'lowpass', 1400, 300, 0.7, a * 0.8, 0.003, 0.12 + 0.1 * s);
+    }
+    const k = 1 + s;
+    this.partials(v, d, t + 0.004, rnd(150, 260) - 50 * s, [1, 2.2, 3.4], [1, 0.55, 0.3], [0.3 * k, 0.2 * k, 0.12 * k], a * 0.1);
+    const gr: Grain[] = [];
+    let tt = rnd(0.04, 0.08);
+    for (let i = 3 + Math.floor(s * 5); i > 0; i--) {
+      gr.push([tt, a * rnd(0.12, 0.3), rnd(0.008, 0.02)]);
+      tt += rnd(0.025, 0.09);
+    }
+    this.grains(v, d, t, 'white', 'bandpass', rnd(4200, 6200), 2.5, gr);
+    if (s > 0.3) this.play(v, d, t + 0.09, pick(this.bank.debris), rnd(0.75, 0.9), a * 0.55 * s);
+    return true;
   }
 
   // ─────────────────────────────── UI ───────────────────────────────
