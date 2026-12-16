@@ -628,6 +628,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `step(8)` loops; `addLine` on a frame of its own) — the fixed 120 samples/frame was the 22 ms p95 (tasks time
     under 'rails'). Crossings meshes hide at count 0. No smoke run was made for this (BUILD rule).
 
+- **D08 gas mains & pipelines** (landed, all 3 slices) `src/features/gasmains/` → `ctx.features.gasmains` (GasApi in
+  `types.ts`: ignite / leak / nearestNode / restore / showLines / stats; events `gasBlast {kind manhole|pipeline|sphere|
+  leak|meter}`, `gasmains.ignite`). Config `CONFIG.features.gasmains` (`config.ts`).
+  - `Network.ts` `GasNet`: ONE node SoA (ABSOLUTE ax/az + y, kind K_MAN/VALVE/METER/PIPE/STATION/JUNC, state bits
+    BURNT/DAMAGED/LEAK/HIDDEN/HELD, `next` = pipe span successor / meter lot id, `aux` = frame ground y / sphere R),
+    32 m grid (`nearest`, `within`) + 256 m coarse grid (streaming). `buildCity` generator (ctx.tasks): mains per
+    CityData road edge (no highway/ramp/lot), hub node per road node (30 % valves at ≥ 3-way), meters on lot facades.
+    `HighwayIngest`: highway graph edges as they stream (generator, ≤ 24 terrain samples per slice): town streets
+    (`street2` with sidewalk) = mains; `highway` edges = pipeline 25 m right of a→b, nodes every 18 m, hidden over
+    water / in the city or airport / steep cuts, junction nodes K_JUNC at road nodes, station (2–3 spheres) with p = L/5000.
+  - `Render.ts` `GasDraw`: 7 InstancedPools (covers, valves, meters, pipes + LOD, frames, spheres, flyers) with only
+    the nodes near the camera holding slots (`consider`/`unshow`, radii per kind), hooks show/hide = D01 handles
+    (valves r 0.7, pipe spans yawed boxes, spheres hp 600 → onDestroyed ignites). `GasXRay`: one LineSegments,
+    depthTest off, absolute coords around an anchor (noOriginShift, position = anchor − offset), rebuilt ≤ 3 Hz.
+  - `GasSystem.ts`: front = min-heap on GAME time (`Heap`), ignitions (budget 1.2 / 6 km, speed 80 / 150), straightest
+    branch always continues, others p 0.75, intact valve = stop (S_HELD). Pops: manhole (cover, geyser, fx.blast small
+    r 6, `flip` = Rapier ball query → linvel up + tumble, glass 25 m, D04 scorch, fx.gouge cracks, fuelFire, traffic
+    panic), meter (15 % → facade blast + D05 fire), pipe (fireball every 30 m, D01 cylinder debris ≤ 8, jet fire at
+    origin), station (`bleve`: huge blast + `GasFx.column` mushroom + F02 ring 600 m + rubble + shells + slow-mo).
+    Own sources (`gasmains*`) never ignite nodes (onDamage + onNodeHit filter) — else every span hit restarts a front.
+    Per-pop temp vectors (`_pm/_pp/_pt/_pf/_pb`): a pop's blast re-enters through damage.hit → leak detonation.
+  - `Covers.ts` (≤ 24/16/8 pooled cylinder bodies, rest ballistic), `Effects.ts` `GasFx` (geysers / jets / BLEVE
+    column on the fx kit, ABSOLUTE), `Leaks.ts` (n×n 8 m cells, 10 Hz diffusion + upwind wind, BFS detonation).
+  - Hooks: `src/agent/Agent.ts` (T1) `case 'gas'`: a non-numeric word routes to the `gasmain` command; F06
+    `chaos/catalog.ts gasChain()` (T4) lights the real network when `ctx.features.gasmains` exists; chaos event
+    'gasmain' overridden in `index.ts create()`. Commands `gas …`/`gasmain …`, `pipeline …`; spawnable
+    `gasmains.leak`; god items World ▸ Gas & pipelines (lines toggle, rupture pipeline, leak ahead); Codex D08.
+
 - **Z05 physics budget hooks** (ask from T1): D01 `DebrisPool.bodyCap` = `ctx.physicsBudget.debrisBodies` (quality ×
   capScale; `DAMAGE.debris.bodies` is only the fallback), pool grows on demand in `spawn()` when the cap rises live;
   `clearLoose()` on `'physicsBudget.cleanup'` (owner null|'damage': ownerless pieces go, pile dressings stay).
@@ -785,16 +813,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - V05 tyres: X03 bullets → `ctx.vehicle.burstTyre(i, 'bullet')` when a hit lands within 0.5 m of `state.wheels[i]`
   (needs the D01 player registration of V05 slice A); fleet-driven cars (GenVisual) get no squash (the batch packs
   only pivot y / steer / spin) → the wheel sinks 0.2 r; `wreck` = the V05 command, extend it there (zones, leak, split).
-- **D08 must REPLACE F06's gas-main fallback** (ASK-T4-mxpuabxa): from `src/features/gasmains/`, `import { registerChaosEvent }
-  from '../chaos/registry'` and register `{ id: 'gasmain', override: true, feature: 'gasmains', title, icon, weight 2,
-  minLevel 1, cooldown 25, place: 'street', range [140,700], rangeFlying [300,1500], headline, needs, run }` inside
-  `create()` (the catalog's base entry must exist first; a 2nd 'gasmain' without `override` = boot error; override keeps
-  the Tab → Chaos button). `run(ctx, where, o)`: `where.position` is LOCAL → ignite the nearest D08 node, honour
-  `o.variant` (manhole count: `chaos event gasmain 8`) and `o.power`, return `{ duration }` or null (the director tries
-  another entry). The quake (`chaos/catalog.ts` ~l.731) and the `plane-gasmain` combo (~l.930) call the exported
-  fallback `gasChain()` directly: reroute them with a marked `// T6 hook (D08)` at the top of `gasChain` (if
-  `ctx.features.gasmains` → ignite at the first chain point) or ask T4. Contract: `public/endpoint/features/F06.md`
-  bottom + `ChaosEventDef` in `src/features/chaos/types.ts`.
+- D08 NEVER SEEN IN A BROWSER (the one smoke run booted clean, no gasmains errors, but the `?fleet=` boot link never
+  fired on a saturated machine). First live look: `teleport city.downtown; gas lines on; gas ignite nearest; wait 6`
+  (geyser height, cover arcs, flip strength `flipUp`, x-ray colours), `pipeline go; wait 4; pipeline ignite nearest;
+  cam director; wait 15` (zipper look, sphere scale / legs, BLEVE column), `gas leak ahead 30; wait 8; gas spark`
+  (shimmer visibility: RAMP.HEAT alpha 0.1–0.28 may be too faint). Watch: meters' facade placement on rotated lots,
+  pipelines crossing ramps / interchanges (offset 25 m + half width, right of a→b: two directions of one highway may
+  give two pipes), station spheres on slopes. Ideas: water mains (out of scope), hiss audio (no sfx yet: steam puff
+  only), D03 `collapse.chain` for the frames (spans are simply hidden + thrown now).
 - D03: NEVER SEEN IN A BROWSER. The one smoke run (`--scenario idle --seconds 14 --params "city=director on; topple tallest
   toward nearest; spawn collapse.chimney ahead 70; wait 0.5; topple chimney"`) booted clean (no D03 errors, brick shader
   compiled) but the `?city=` deep link never logged within the 14 s: the 26 s SwiftShader load probably put `driving` too

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 637 · 2026-12-17
+Endpoint version: 638 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2057,6 +2057,59 @@ Scene (25 s, the "oops": a lopsided layout, the tower topples onto its neighbour
 `teleport downtown ground; walk; demo target nearest; demo preset topple E; demo arm; cam director; wait 25`
 
 Scene (30 s, the skyline wave): `teleport downtown; demo chain 6; demo arm; wait 30`
+
+### D08 · Gas mains & pipelines
+
+**Gas mains & pipelines.** Explosions on manholes / valves run along the gas network under the streets (fire geysers,
+flying covers, flipped cars) and along countryside pipelines to the storage spheres. `gas ignite nearest`,
+`gas leak crosshair`, `pipeline ignite nearest`, `gas lines on`.
+
+- **Under every street** (the city and every town street) runs a gas main: manhole covers every 40–70 m (both sides
+  of wide streets), one at every intersection, yellow shutoff valve boxes at 30 % of the intersections, a yellow gas
+  meter on the wall of most buildings.
+- **The front**: a blast (radius ≥ 3 m within ~4 m of a manhole / valve), a crash ≥ 25 m/s into a valve box or meter,
+  or a lightning strike lights the network. The explosion races along the mains at **80 m/s**: every manhole it
+  reaches blows its cover 20–30 m into the air (the nearest ones are real spinning physics discs), shoots an 8–15 m
+  fire geyser for 2–4 s, flips the cars parked above it (+7–12 m/s up with a tumble), blows out shop windows within
+  25 m, scorches and cracks the asphalt along the main, and leaves the hole open. It splits at junctions (each side
+  branch 75 %), an **intact shutoff valve stops it** (a damaged one doesn't), and one ignition burns at most 1.2 km of
+  main. Gas meters it reaches spark; 15 % blow out one floor of the building's facade and set it on fire.
+- **Countryside pipelines**: a fat Ø 1.2 m silver pipe on steel H-frames runs 25 m beside every highway, with a
+  pumping station of 2–3 white **storage spheres** (Ø 20–30 m) about every 5 km. Rupture it (any blast on it,
+  `pipeline ignite`) and a **zipper of fireballs** runs along it at **150 m/s** (one every 30 m, pipe spans thrown,
+  burning ground, wildfire in dry grass, a 30 s jet fire at the rupture) for up to 6 km. Shooting the pipe starts an
+  8 s jet-fire leak, then it ruptures.
+- **Storage sphere BLEVE**: when the zipper reaches a station (or you destroy a sphere), each sphere goes up one after
+  the other: an 80 m fireball rolling up into a mushroom, white-hot shell fragments rocketing hundreds of metres, a
+  600 m shock ring that knocks cars over, a burning rubble heap, slow-mo if you are within 1.5 km.
+- **Gas leaks**: shoot a valve box (or `gas leak`) and gas pours into the street: a faint heat shimmer drifting with
+  the wind over 8 m cells (16 × 16 on high). ANY spark inside the cloud (an explosion, fire, a bullet, a car scraping a
+  wall, turbo, lightning, the gas front itself) detonates every connected cell within 0.3 s: a **fuel-air explosion**
+  (one fireball per cell, ≤ 40, one combined shock), and the valve's main lights up after it.
+- **X-ray**: `gas lines on` (Tab ▸ World ▸ Gas & pipelines ▸ Show gas lines) draws the network through everything:
+  cyan mains, amber pipelines, magenta valve crosses, and the burnt lines turn red as the front runs.
+- Restore: Tab ▸ World ▸ Restore destruction / `damage restore` / `gas restore` re-seats covers, repairs pipes and
+  spheres and clears leaks. R resets only you.
+
+Commands (`gas <seconds>` still holds the throttle; any other `gas …` word is the gas network, also `gasmain …`):
+- `gas ignite [nearest | here | crosshair | ahead 60 | <X> <Z>] [max M]` — light the nearest main (X Z absolute).
+- `gas leak [here | crosshair | ahead 40] [small | big]` — a leak (big fills a block in ~5–10 s) · `gas spark` — a
+  spark where you are.
+- `gas lines on|off` · `gas mark ahead 40` (pulsing ring over the nearest manhole, 30 s) · `gas restore`.
+- `gas status` → `{nodes, burning, frontM, covers, leaks:[{cells, maxConc}], manholes, valves, meters, pipelineKm,
+  stations, lines}` (also `gca.json().features.gasmains`).
+- `pipeline ignite nearest` — ruptures the pipeline ~1.1–1.6 km up from the storage station nearest to you, so the
+  zipper reaches the spheres in ~10 s · `pipeline ignite here` (the nearest pipe) · `pipeline sphere` (BLEVE the
+  nearest sphere now) · `pipeline go` (teleport next to the nearest station) · `pipeline status`.
+- Spawn menu: **Gas leak** (`spawn gasmains.leak`). Chaos: the **Gas main explosion** event now lights the real network
+  (`chaos event gasmain 8` = up to 8 manholes' worth of main).
+
+Filmable scenes:
+- `teleport city.downtown alt 150; fly heli; gas lines on; gas ignite nearest; cam director; wait 25` — lines of fire
+  geysers racing down the streets, covers in the air, cars flipping.
+- `pipeline go; wait 3; fly jet; pipeline ignite nearest; cam director; wait 20` — the zipper and the sphere BLEVE.
+- `teleport city.downtown; car; gas leak ahead 30; wait 10; gas 4` (drive in, scrape a wall or `turbo 1`) — the
+  whole block detonates.
 
 ### E01 · Volcano eruption
 
@@ -8391,6 +8444,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v638 · 2026-12-17:** The streets hide gas mains: blow up a manhole and a line of fire geysers races down the boulevard, covers flying, cars flipping; countryside pipelines zip fireballs to storage spheres that BLEVE. Try: gas lines on, gas ignite nearest, pipeline go then pipeline ignite nearest, or Tab > Spawn > Gas leak and scrape a wall.
 
 - **v637 · 2026-12-17:** Tab → World → Alpine puts your car on the ski jump's gate, cuts the cable car or sets off an avalanche on the pass. The jump's landing hill now has distance lines every 50 m (the 300 m line is red) and its side walls show from the deck.
 

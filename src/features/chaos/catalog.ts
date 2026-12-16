@@ -388,6 +388,12 @@ function chainPoints(w: ChaosWhere, n: number, spacing: number, start: number): 
 
 /** n manholes 25 m apart walking along the road away from you, one every 0.4 s (after `delay`, from `start` m). */
 export function gasChain(ctx: GameContext, w: ChaosWhere, o: ChaosRunOpts, n: number, delay = 0, start = 0): number {
+  // T6 hook (D08): the real gas network takes over (quake aftershock, plane-gasmain combo): light its nearest node there
+  const gm = ctx.features.gasmains;
+  if (gm) {
+    o.after(delay, w.position.clone().addScaledVector(w.dir, start), (q) => void gm.ignite(q, 160));
+    return n;
+  }
   const got = chainPoints(w, n, 25, start);
   for (let i = 0; i < got; i++) {
     const at = _pts[i].clone();

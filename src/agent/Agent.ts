@@ -930,6 +930,11 @@ export class Agent implements IAgent, ICommands {
         // ── car ──
         case 'gas':
         case 'accelerate':
+          // T6 hook (D08): `gas ignite|leak|lines|status…` = the gas mains (gasmain command); `gas <seconds>` stays the throttle
+          if (c === 'gas' && w[1] && !Number.isFinite(parseFloat(w[1])) && registry.command('gasmain')) {
+            const gm = registry.command('gasmain')!;
+            return ctx.perf.run(gm.feature, () => gm.handler(w.slice(1), raw, ctx));
+          }
           this.hold('throttle', clamp(num(2, 1), 0, 1), num(1, 1));
           return `gas ${t1(num(1, 1))} s`;
         case 'brake':
