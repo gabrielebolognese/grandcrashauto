@@ -235,17 +235,19 @@ export default defineBiome({
   ],
   // W04: the Mother Tree, a 140 m glowing giant (late: placed after every older rule, their ids stay)
   giants: [{ model: 'motherTree', cell: 6000, chance: 0.6, scale: [0.85, 1.2], collider: 'segments', breaks: 'fell', hp: 90000, glow: VIOLET.glowPink, slope: 0.45, late: true }],
-  // W05 (data until W05 lands): the Mother Tree is the giant above; arch, lake and pillar garden are data
+  // W05 (data until W05 lands): the Mother Tree is the giant above; the Lavender Arch and the Pillar Garden are built by
+  // the live module (B14-b: src/features/biome-violet/structures/landmarks.ts, sites gen/violetSites.ts)
   landmarks: [
     { type: 'motherTree', weight: 2 },
     { type: 'lavenderArch', weight: 1 },
     { type: 'violetLake', weight: 1 },
     { type: 'pillarGarden', weight: 1 },
   ],
+  // B14-b: built by the live module's local streamer (src/features/biome-violet/structures/*, sites gen/violetSites.ts)
   structures: [
-    { id: 'violet.lodge', family: 'B14', note: 'glass-walled forest lodge by a lake (S01 / W05)' },
-    { id: 'violet.walkway', family: 'B14', note: 'tree-top walkway in a lantern grove: rope bridges between trunks (B06 verlet bridge); groves = gen/violet.ts' },
-    { id: 'violet.dome', family: 'B14', note: 'pollen research dome (S01 / W05)' },
+    { id: 'violet.lodge', family: 'B14', note: 'glass lodge on a violet lake (structures/lodge.ts)' },
+    { id: 'violet.walkway', family: 'B14', note: 'tree-top walkway in a lantern grove, verlet rope bridges (structures/walkway.ts + rope.ts)' },
+    { id: 'violet.dome', family: 'B14', note: 'pollen research dome (structures/dome.ts)' },
   ],
   // R02 (T5): dark asphalt with lilac lines that glow faintly at night, fallen petals on the shoulders, lantern-pod lights
   road: { id: 'violet', surface: VIOLET.road, line: VIOLET.roadLine, lineGlow: 0.5, shoulder: 'petals', petals: VIOLET.petals, lights: 'lanternPod', lightColor: VIOLET.glowGold },

@@ -22,7 +22,7 @@ import { grovesNear, type GroveSite } from '../../terrain/gen/violet';
 import { lakesNear, type WaterBody } from '../../terrain/gen/water';
 import type { ScatterBreak } from '../../terrain/Scatter';
 import { installVioletSites } from '../../terrain/gen/violetSitesSampler';
-import type { DomeSite, LodgeSite, VioletSiteKind, VioletSiteRef, WalkwaySite } from '../../terrain/gen/violetSites';
+import type { ArchSite, DomeSite, GardenSite, LodgeSite, VioletSiteKind, VioletSiteRef, WalkwaySite } from '../../terrain/gen/violetSites';
 import { CFG } from './config';
 import { LANTERN, Pods } from './pods';
 import { PollenTrail } from './pollenTrail';
@@ -32,6 +32,7 @@ import type { VStructure } from './structures/types';
 import { Walkway, walkwayDriveIn, walkwayHubSpot } from './structures/walkway';
 import { Lodge, lodgeApproach } from './structures/lodge';
 import { Dome, domeView } from './structures/dome';
+import { Arch, archView, Garden, gardenView } from './structures/landmarks';
 
 const NAME = 'violet';
 /** Scatter models of the violet forest (`${biomeKey}.${model}`): their breaks stir up glowing pollen. */
@@ -86,6 +87,8 @@ class Violet implements FeatureSystem {
     St.register('walkway', (ref) => new Walkway(ctx, ref.site as WalkwaySite, this.pods));
     St.register('lodge', (ref) => new Lodge(ctx, ref.site as LodgeSite, this.pods));
     St.register('dome', (ref) => new Dome(ctx, ref.site as DomeSite, this.pods, this.trail));
+    St.register('arch', (ref) => new Arch(ctx, ref.site as ArchSite));
+    St.register('garden', (ref) => new Garden(ctx, ref.site as GardenSite, this.pods));
     const T = ctx.terrain;
     for (const m of MODELS) T?.scatterIntercept?.(m, (b) => this.onBreak(b));
     const ev = ctx.events;
@@ -577,6 +580,65 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+registerAgentCommand(
+  'arch',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the violet module is not running';
+    const sub = args[0] ?? '';
+    if (sub === '' || sub === 'info') return structureLine(ctx, 'arch');
+    const n = nearestStructure(ctx, 'arch');
+    if (!n) return 'error: no Lavender Arch found (biome go violet first)';
+    const site = n.ref.site as ArchSite;
+    if (sub === 'go' || sub === 'fly' || sub === 'view') {
+      const air = sub === 'fly';
+      const a = archView(site, air);
+      S.structures.expect(n.ref);
+      if (air && ctx.control?.active?.mode !== 'plane') ctx.commands.exec('become viper');
+      const res = ctx.commands.exec(`teleport at ${a.x.toFixed(1)} ${a.z.toFixed(1)} agl ${a.agl} heading ${Math.round(a.heading)}${air ? ' speed 110' : ''}`);
+      if (res.startsWith('error')) return res;
+      return air
+        ? `🌈 Lavender Arch ${site.key}: a Viper 1.4 km out, level with the middle of the ${Math.round(site.height)} m arch, flying at it: thread the opening (${Math.round(site.span)} m span)`
+        : `🌈 Lavender Arch ${site.key}: ${Math.round(site.span)} m span, ${Math.round(site.height)} m tall, 420 m ahead · arch fly = thread it in a jet · arch collapse = break the keystone`;
+    }
+    const A = builtOf<Arch>(n.ref);
+    if (!A) return 'error: the Lavender Arch is not built yet (arch go first, then wait a second)';
+    if (sub === 'collapse' || sub === 'fall' || sub === 'break') return A.collapse() ? '💥 the keystone breaks: both shoulders crash down in stages (dust walls, the woods flattened), the legs stay standing as two horns' : 'error: the keystone is already down (Tab → World → Restore destruction)';
+    return 'error: arch [go|fly|collapse]';
+  },
+  'arch [go|fly|collapse] · the Lavender Arch, a natural arch of banded lavender stone (170–260 m span, 95–245 m tall, glowing crystal veins and veils at night): distance / state · go = on the ground 420 m in front of the opening · fly = a Viper 1.4 km out level with the opening, flying at it · collapse = break the keystone (staged D03 fall; a broken leg brings its half down too)',
+  { feature: NAME },
+);
+
+registerAgentCommand(
+  'pillars',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the violet module is not running';
+    const sub = args[0] ?? '';
+    if (sub === '' || sub === 'info') return structureLine(ctx, 'garden');
+    const n = nearestStructure(ctx, 'garden');
+    if (!n) return 'error: no Pillar Garden found (biome go violet first)';
+    const site = n.ref.site as GardenSite;
+    if (sub === 'go' || sub === 'view') {
+      const a = gardenView(site);
+      S.structures.expect(n.ref);
+      const res = ctx.commands.exec(`teleport at ${a.x.toFixed(1)} ${a.z.toFixed(1)} agl ${a.agl} heading ${a.heading}`);
+      if (res.startsWith('error')) return res;
+      return `🗿 Pillar Garden ${site.key}: ${site.pillars.length} lavender stone pillars ahead (28–85 m, crowned with hanging gardens and cyan crystals) · pillars topple = fell the outermost one into the others`;
+    }
+    const Gd = builtOf<Garden>(n.ref);
+    if (!Gd) return 'error: the Pillar Garden is not built yet (pillars go first, then wait a second)';
+    if (sub === 'topple' || sub === 'domino' || sub === 'dominoes') {
+      const i = Gd.topple();
+      return i >= 0 ? `🗿 pillar ${i} falls toward the heart of the garden: where it lands the next one goes (dominoes)` : 'error: every pillar is already down (Tab → World → Restore destruction)';
+    }
+    return 'error: pillars [go|topple]';
+  },
+  'pillars [go|topple] · the Pillar Garden of the violet forest (16–24 lavender stone pillars 28–85 m tall in a 150–200 m grove, crowned with glowing hanging gardens or cyan crystals): distance / state · go = 35 m up at its edge, facing its heart · topple = fell the outermost pillar toward the heart: each one knocks over the next where it lands (D03 dominoes)',
+  { feature: NAME },
+);
+
 registerAgentState(NAME, (ctx) => ({
   active: sys?.active ?? false,
   night: +GLOBAL_UNIFORMS.uNight.value.toFixed(2),
@@ -651,6 +713,12 @@ registerPlace(
         } else if (kind === 'dome') {
           const a = domeView(ref.site as DomeSite);
           out.push({ id: 'violet.dome', name: 'Pollen Dome', icon: '🔮', category: 'site', feature: NAME, ax: a.x, az: a.z, ring: 2, blurb: 'a glass research dome with a glowing specimen: breach it for a golden pollen storm', arrive: { agl: a.agl, heading: Math.round(a.heading) } });
+        } else if (kind === 'arch') {
+          const a = archView(ref.site as ArchSite, false);
+          out.push({ id: 'violet.arch', name: 'Lavender Arch', icon: '🌈', category: 'site', feature: NAME, ax: a.x, az: a.z, ring: 2, blurb: 'a natural stone arch 100–250 m tall: fly under it, or bring it down', arrive: { agl: a.agl, heading: Math.round(a.heading) } });
+        } else if (kind === 'garden') {
+          const a = gardenView(ref.site as GardenSite);
+          out.push({ id: 'violet.pillars', name: 'Pillar Garden', icon: '🗿', category: 'site', feature: NAME, ax: a.x, az: a.z, ring: 2, blurb: 'a grove of lavender stone pillars with hanging gardens: slalom through, or topple them like dominoes', arrive: { agl: a.agl, heading: a.heading } });
         }
       }
       return out;
@@ -662,13 +730,13 @@ registerPlace(
 registerCodex({
   id: 'B14-b',
   title: 'Violet forest structures',
-  pitch: 'Rope bridges in the lantern canopy, a glass lodge you can drive straight through, a dome full of golden pollen.',
+  pitch: 'Rope bridges in the lantern canopy, a glass lodge to drive through, a dome of golden pollen, a stone arch and pillar dominoes.',
   category: 'Biomes',
   feature: NAME,
   controls: {
-    pc: 'No new keys: Tab → Teleport → Places → Lantern Walk puts your car at the foot of a spiral ramp winding up a lantern tree; drive up and across the sagging rope bridges (or walk them on foot). Shoot a rope (left mouse / J) and that side lets go; blast a bridge and its halves swing down. Places → Glass Lodge: floor it through the glass house and into the lake. Places → Pollen Dome: shoot out its glass or hit its glowing core and it breaches in a golden pollen storm.',
-    pad: 'No new buttons: GOD → Teleport → Places → Lantern Walk / Glass Lodge / Pollen Dome, then FIRE at ropes, panes and the core.',
-    phone: 'No new buttons: ☰ GOD → Teleport → Places → Lantern Walk / Glass Lodge / Pollen Dome, then FIRE at ropes, panes and the core.',
+    pc: 'No new keys: Tab → Teleport → Places → Lantern Walk puts your car at the foot of a spiral ramp winding up a lantern tree; drive up and across the sagging rope bridges (or walk them on foot). Shoot a rope (left mouse / J) and that side lets go; blast a bridge and its halves swing down. Places → Glass Lodge: floor it through the glass house and into the lake. Places → Pollen Dome: shoot out its glass or hit its glowing core and it breaches in a golden pollen storm. Places → Lavender Arch: fly under it, then bring the keystone down. Places → Pillar Garden: hit one pillar and they fall like dominoes.',
+    pad: 'No new buttons: GOD → Teleport → Places → Lantern Walk / Glass Lodge / Pollen Dome / Lavender Arch / Pillar Garden, then FIRE at ropes, panes, cores and stone.',
+    phone: 'No new buttons: ☰ GOD → Teleport → Places → Lantern Walk / Glass Lodge / Pollen Dome / Lavender Arch / Pillar Garden, then FIRE at ropes, panes, cores and stone.',
   },
   tryIt: 'time 21:30; walkway walk; wait 4; walkway pods; wait 5; walkway cut',
 });
