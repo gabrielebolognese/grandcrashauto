@@ -52,7 +52,8 @@ const _alarmPos = new THREE.Vector3();
 const _glassPos = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 
-type GlassLike = { shatterSphere?(center: THREE.Vector3, radius: number, o?: { speed?: number }): number };
+/** D06 (`ctx.glass`, T6, not landed yet): windows pop in a ring at `speed` m/s. TODO(D06): import IGlass once it lands. */
+type GlassLike = { shatterSphere?(center: THREE.Vector3, radius: number, o?: { speed?: number; chance?: number; source?: string }): number };
 
 class Wave implements ShockWaveInfo {
   active = false;
@@ -486,7 +487,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     if ((tierName === 'huge' || tierName === 'nuke') && !w.air && !this.mobile && lvl === 'high' && SHOCK.echo.enabled) this.findWalls(w);
     // D06 windows burst in order (TODO(D06): ctx.glass lands with the glass feature)
     try {
-      (this.ctx as unknown as { glass?: GlassLike }).glass?.shatterSphere?.(_c.set(p.x, p.y, p.z), reach * Math.max(0.3, tc.lamps), { speed: w.v0 });
+      (this.ctx as unknown as { glass?: GlassLike }).glass?.shatterSphere?.(_c.set(p.x, p.y, p.z), Math.min(1200, reach * Math.max(0.3, tc.lamps)), { speed: w.v0, source: 'shockwave' });
     } catch (err) {
       reportError('[shockwave] glass.shatterSphere threw', err);
     }

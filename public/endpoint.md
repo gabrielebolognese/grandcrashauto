@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 161 · 2026-12-16
+Endpoint version: 162 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2411,6 +2411,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v162 · 2026-12-16:** Shockwaves now hand their front to the upcoming glass system so building windows will pop in a ring as the wave races out; nothing to try yet beyond shockwave huge ahead 300.
 
 - **v161 · 2026-12-16:** Big shockwaves now refract the view along the edge of their air bubble, burst the windows of parked cars as the ring hits them, carry tumbling leaves and chips, and knock airliners caught inside a huge or nuke shell out of the sky. Try shockwave huge ahead 300 from a car park or a plane.
 
