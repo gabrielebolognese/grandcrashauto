@@ -691,6 +691,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   removal; its visual is never pooled again (graveyard keeps its per-ship material + cap geometries). Cleanup event
   removes free 'wreck' records (not driven / held / the player's).
 
+- **P06 BOMBER RUNS** (feature `src/features/bomber/`, slot postVehicle order 3, `ctx.features.bomber` = { run (X05
+  Carpet's duck type: X05 carpet = the bomber now), call(RunOpts ABSOLUTE A→B), cancel, camOn }).
+  - Plane type `'bomber'` = `AiPlaneTypeId` / `AI_PLANE_TYPES` (types.ts; NOT in ALL_PLANE_TYPES: never parked, never
+    in pickers), `EVERY_PLANE_TYPE` = flyable + AI (PlaneFactory warmup builds it). Every `Record<PlaneTypeId,…>` has a
+    `bomber` key (incl. marked hooks in Agent.ts, planePlayable.ts, FlightHud.ts, hero-planes/Carry.ts typeKey →
+    airliner). SKY_TYPES includes it (impostor from the horizon; random traffic never picks it: MIX). Design
+    `bomberDesign()` (designs.ts: high swept wing via wing.y, 4 wing fans, glazed nose rects, `Design.bay`), bay doors
+    = `buildBayDoor` (jetparts.ts) on fuselageCenter, SurfRole `'bay'`, `setControls({ bay })`, a dark well rect under
+    them. Atlas: no free region → fin maps to the white strip (y 2..20). CONFIG.planes.bomber (+ `bay` block),
+    lodDistance / breakup.maxBodies / audio.plane keys. Offline template check: `.smoke/t7bomber` (rolldown, node).
+  - PlaneSystem: `recOf(type)` creates AI records lazily (out of the scene); `placeParked` of an AI type removes it from
+    the scene; parked loops / board candidates skip out-of-scene records; respawn of an AI type = air start;
+    `bayDoors` (0..1) passed to setControls. TrackedPlane `bayOpen` → partDamage ×bayHitMul on fuselageCenter.
+  - AirTraffic `kinematicStep(p, body, turn, alt, speed, dt, climbMax, bankExtra)` (exported). `route.ts`: `RouteCtrl`
+    (ABSOLUTE waypoints, cross-track correction, onWaypoint, altAdd) + `SlotFollower` (escort slots) for
+    skyTraffic.control — reusable by P08 / Y11.
+  - `BomberRun.ts`: geometry / height / bombs (fall = X01 dropped integrator at 60 Hz, drag incl., cached per 5 m),
+    releases in the bomber's ctrl step at the exact along-line release point, ghost (analytic) bomber without sky
+    traffic, FULL BAY (fx.blast 2× explosionRadius + rings of bomb250 blasts via a pending queue), escorts (Vipers),
+    event `bomber.run`. `Dud.ts` (merged mesh + lamp, ticking beeps, DUD_BLAST). `BomberCam.ts` (approach → bay → walk
+    → after → dud; crash shot). `Become.ts`: X01 def `bombBay` (hosts plane, custom fire, alt 'detonate' + onAlt =
+    doors), phone r1 BAY; P03 sight/CCIP shows for host 'plane' + bombBay (JetWeapons hook).
+  - Decisions: spawn 5 km before the release start (spec 12 km = 60 s inbound vs its own "≈ 25 s"); bomb impulse
+    30 000 (spec 40 000 = Δv 57); "here" / me / x z = line START, a place = line CENTRED on it.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -763,6 +788,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- P06 open (never seen in a browser; one smoke boot OK): tune the bomber's look (designs.ts bomberDesign: wing y /
+  sweep, nacelle positions, glazing rects), BOMBER CAM framing (config cam.*, BomberCam.compose), escort slot feel.
+  Not built: BOMBER CAM in the C camera cycle (U01 spectator rule), r2 BOMBER CAM while Become-played, Y11 formation
+  slots for escorts (own SlotFollower), scripts/scenarios/p06.mjs (lead rule). The fx cap is X01's merge ring (bomb250
+  merge 15 m): ~1 fireball per bomb (≤ 60 per run, spec says ≤ 32: raise merge to ~31 m if it's too much).
 - P05 open (never flown in a browser: build-don't-test; the one smoke run booted to driving with no heli errors): tune
   CONFIG.features.heli (attOmega / yawGain / cyclicAccel / drift gains / downwashShove, crash thresholds), the models'
   proportions (models.ts stations), disc look (visual.ts DISC_FS), NEWS CAM zoom speed (NewsCam.update `push`, 0.45
