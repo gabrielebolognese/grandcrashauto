@@ -523,6 +523,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     callers (FuelTrail, FireRiver, WaterCannon, CraterSystem) now use the typed `ctx.fire` (optional calls kept: B03's
     stand-in, if it ever installs, has only `ignite`).
 
+- **R03 railways & trains** (landed v536 + v544 + this) `src/features/rails/` → `ctx.features.rails` (IRailsFeature in
+  `types.ts`; also declares the OPTIONAL `ctx.rails?: IRails` contract for R01 and player mode `train`).
+  - No R01 rail lines exist (R01 lists railways out of scope) → `demoLine.ts` = the **Lakeside Loop** (9.1 km closed,
+    ABS centre 2600,−2600, r 1400 + 2 harmonics + 2 bulges → four ~290 m curves at s ≈ 0.14 / 0.58 of the loop;
+    gentlest stretch s ≈ 0.248 = `train go` / place `rails.lakeside`). Surveyed in `ctx.tasks` slices (phase 0 ground
+    under each 10 m point, phase 1 the ground at both slope feet); `RailSystem.ensureLines()` finishes it on demand
+    (a command / Become that arrives early). Profile = max-filter ±100 m → mean ±100 m + 0.6 → raise-only 2 % grade
+    (never below ground: embankments, no cuttings); fill > 7 m = `line.bridges` (viaducts). `syncR01()` mirrors
+    `ctx.rails` lines if T5 ever ships them (no mesh / earth of ours for those).
+  - `Track.ts` (arc-length sampler, signed curvature + = turns toward +X-left, `ahead(a,b,dir)` on closed loops,
+    `broken` per 50 m), `Train.ts` (Car + Train: consist builder, 1D dynamics `accel()` with RAILS.arcade traction,
+    `poseCar` from two bogie samples + cant, kinematic bodies `makeBodies` (G.PARKED, tag kind 'misc' data {rails,car}),
+    `derail()` → dynamic + spherical couplers (angle / seeded life), `postStep` capture + snap), `RailSystem.ts` (hub:
+    spawner/ambient, AI `aiControl` + `limits` (curves ahead, train ahead `gapLimit`, obstacles), `trainVsTrain` (1D
+    contacts: derail both > 8 m/s), `scan` (intersectionsWithShape box ahead — records in the callback, acts AFTER:
+    never mutate the world inside a Rapier query), `hitHeavy` (≥ 20 t → crush + derail) / `launch` (< 20 t), derail
+    orchestration (cap 24 / phone 10 dynamic, tail stops at 9 m/s², loco dig-in impulse 1.4 s, tank cook-off timers,
+    container spill timers), `wreckStep` (containers off > 60° roll or on their timer, cook-offs, ground guard, freeze
+    after settleS), contact-force crush (threshold 1.6 g on dynamic cars), bed colliders (`ensureBed`: convex hulls of the
+    embankment crown + slopes, bridge deck boxes; near the focus every 2 s, around derails / blocks; `trimBeds`), D01:
+    one handle per car (`registerCar`, tank `explodes` r 35) + 50 m rail segments near the focus (`syncSegments`, hp
+    300, destroyed → `breakSegment`), `block()` (V03 `spawnAi(…, snap=false)` = tanker rig across the rails),
+    `rerail()`, D01 restore), `Driver.ts` (Playable `rails.loco`, lever / e-brake / horn / runaway input, buttons r3–r6,
+    get off → car beside the loco), `Cam.ts` (rig mode chase/hood/orbit → chase/cab/wheel-side), `Render.ts` (one
+    InstancedMesh per wagon kind + bogies ≤ 320 m), `wagonGeo.ts` (WAGONS specs + generated stock), `material.ts` (ONE
+    shared material: aMat tint/emit/surf + per-instance aLive livery/char; even the earth mesh is a 1-instance
+    InstancedMesh so it shares the program), `TrackMesh.ts` (anchor-relative near/far pieces at 4 Hz, merged earthworks,
+    bridge bays, kinked broken rails, `reprofile()`), `Crossings.ts` (runtime level crossings: sliced scan of
+    `highways.roadHeightAt` near the focus, re-checked when `graphVersion` changes; the line dips to the road ±3.5 %,
+    deck + crossbucks + blinking lamps + barrier arms, `rails.crossing`), `hud.ts` (+ css), `sfx.ts` (horn chord,
+    rumble, clickety-clack, squeal, diesel), `agent.ts` (`train …`, `loopSpot`), `index.ts`. Endpoint `R03.md`.
+
 ## Gotchas
 - Fleet hide masks live in a Float32 state: `-1 >>> 1` rounds to 2^31 and hides NOTHING in the shader (RigidRigs had
   it); "hide everything" = `0xffff`. Negative = show only those bits.
@@ -580,6 +612,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - X01's car host is ONE cached object: features move its mount locals in place (X02 pods, V08 guns) and may push / splice
   their own mounts (V08 `tur.L/R`, `drop` with `store`); a `store` mount makes that weapon fire only from there.
 
+- R03: Rapier queries (`intersectionsWithShape`, castRay…) run their callback INSIDE wasm: setBodyType / applyImpulse /
+  createCollider from the callback = "recursive use of an object" panic. Record handles, act after the query.
+- R03: `new RAPIER.Cuboid(...)` at module level may run before RAPIER.init(): create shapes lazily.
+- R03: kinematic train bodies only exist within RAILS.bodyRadius (1.4 km); a derail far away just stops the train.
+
 ## Decisions
 - "ahead" for agent commands = the controlled thing (walker / plane / car) else the camera, flattened.
 - `damage blast at X Z` uses ABSOLUTE coordinates.
@@ -588,7 +625,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   cuboid per chunk, fewer colliders, no seams for wheels to catch); chunk ids are not needed (hits re-evaluate every
   chunk from the hit position).
 
+- R03: ambient radius 2.5 km (spec says 4 km: the city is ~2.2 km from the loop, so trains still run when you are at
+  the east edge, without paying for them downtown). Runaway = brakes cut AND the lever jammed at full power (the loop
+  is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
+
 ## Follow-ups
+- **R03: NEVER SEEN IN A BROWSER** (the one smoke run booted clean with no rails errors, but its boot link fired
+  `train go` before the survey finished, so nothing was filmed; `ensureLines()` fixes that). First live look: `train go;
+  wait 3; train spawn freight cars 24 speed 110; wait 1; train block 600; cam orbit; wait 22` (derail pile-up, tank
+  cook-offs, containers), `train ride; gas 3` (cab HUD, lever), C cycle (cab eye position `Cam.ts` cab offsets), `train
+  stats` (how many viaducts / crossings the loop got), night (lit coach windows, lamps). Tune live in ?debug
+  `CONFIG.features.rails` (arcade, derailK, couplerLife, groundFriction, cam). Watch: wagon pivot heights vs the rails
+  (body bottoms at y 0.9–1.2, bogie wheels r 0.46 on y 0), embankment colours vs farmland, kinematic tail vs pile.
+- R03 ideas: D03 viaduct collapse (register each `line.bridges` run as `ctx.collapse.chain`, draw the deck through
+  `write`, bind the bridge bed colliders, derail the cars on a falling span), a straight high-speed line for the express
+  to really hit 300 km/h (+ a mountain line with real grades for gravity runaways), loose containers drawn with the
+  corrugated container mesh instead of D01 paint boxes, trees knocked over by derailed cars (`terrain.hitTrees`),
+  stations, R04 traffic stopping at `rails.crossing`, F11 Doppler horn (`rails.horn`), scenario `scripts/scenarios/
+  r03.mjs` (user rule: not written).
 - D05: NEVER SEEN ON SCREEN. The one smoke run (`--scenario idle --seconds 60 --params "fleet=burn wind 10;biome go
   forest car;wait 6;burn ahead 45 r 40;wait 12;burn whirl"`): boot clean, no page errors, no wildfire shader errors (its
   3 programs compile in the boot warm-up); SwiftShader was still inside the 13 km `biome go` teleport at the end, so no

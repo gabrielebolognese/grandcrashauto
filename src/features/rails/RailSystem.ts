@@ -16,7 +16,7 @@ import { TrainDriver } from './Driver';
 import { RailHud } from './hud';
 import { railMaterial } from './material';
 import { WagonRenderer } from './Render';
-import { RailSound } from './sfx';
+import { RailSound, type RailSoundIn } from './sfx';
 import { newPoint, Track } from './Track';
 import { TrackMesh } from './TrackMesh';
 import { Car, Train } from './Train';
@@ -664,8 +664,9 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     for (let i = 0; i < n; i++) {
       const c = t.cars[i];
       if (c.handle && c.body) c.handle.spec.pushBody = c.body;
-      // tank wagons go off one after another
+      // tank wagons go off one after another; containers fly off like dice
       if (c.kind === 'tank' && speed > 10 && t.rng.next() < 0.8) c.cook = 0.9 + i * 0.45 + t.rng.next() * 1.6;
+      if (c.kind === 'flat' && speed > 12 && t.rng.next() < 0.75) c.spill = 0.2 + i * 0.1 + t.rng.next() * 0.7;
     }
     this.stats.derails++;
     const lp = t.loco.pos;
@@ -699,8 +700,12 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
       const b = c.body;
       const r = b.rotation(_q);
       _w.set(0, 1, 0).applyQuaternion(r as THREE.Quaternion);
-      // containers free themselves above 60° of roll
+      // containers free themselves above 60° of roll, or fly off like dice in a fast derail
       if (c.containers > 0 && _w.y < 0.5) this.freeContainers(t, c);
+      else if (c.containers > 0 && c.spill >= 0 && t.derailT >= c.spill) {
+        c.spill = -1;
+        this.freeContainers(t, c, true);
+      }
       // tank wagon cook-off
       if (c.cook >= 0 && t.derailT >= c.cook) {
         c.cook = -1;
@@ -730,23 +735,30 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     c.frozen = true;
   }
 
-  private freeContainers(t: Train, c: Car): void {
+  /** The containers come off as 8 t D01 debris boxes; `dice` (a fast derail): thrown sideways, spinning, some burst. */
+  private freeContainers(t: Train, c: Car, dice = false): void {
     const dmg = this.ctx.damage;
     const b = c.body;
     if (!b) return;
     const C = WAGONS.container;
     const lv = b.linvel(_w);
-    const burst = t.v > 0 || lv.x * lv.x + lv.z * lv.z > 18 * 18;
+    const sp2 = lv.x * lv.x + lv.z * lv.z;
+    const burst = dice || sp2 > 18 * 18;
     for (let k = 0; k < c.containers; k++) {
       _p.set(0, 1.52 + C.h / 2, k === 0 ? 3.12 : -3.12).applyQuaternion(c.quat).add(c.pos);
       if (dmg) {
-        _v.set(lv.x + (Math.random() - 0.5) * 3, lv.y + 1.5 + Math.random() * 2, lv.z + (Math.random() - 0.5) * 3);
+        const side = t.rng.next() < 0.5 ? -1 : 1;
+        const kick = dice ? 3 + t.rng.next() * 5 : 1.5;
+        _l.set(side, 0, 0).applyQuaternion(c.quat);
+        _v.set(lv.x + _l.x * kick, lv.y + (dice ? 2.5 + t.rng.next() * 3.5 : 1.5), lv.z + _l.z * kick);
+        const spin = dice ? 5 : 2;
         dmg.debris.spawn({
           position: _p, quaternion: c.quat, half: _l.set(C.w / 2, C.h / 2, C.len / 2), shape: 'box', look: 'paint',
           color: c.cColors[k].getHex(), velocity: _v, mass: C.mass * 1000, life: 45,
-          angular: _f.set((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2),
+          angular: _f.set((t.rng.next() - 0.5) * spin, (t.rng.next() - 0.5) * spin, (t.rng.next() - 0.5) * spin * 1.4),
         });
-        if (burst && Math.random() < 0.6) dmg.debris.burst(_p, { count: 10, size: 0.55, look: 'wood', velocity: _v, speed: 5 });
+        // burst open: a spill of crates
+        if (burst && t.rng.next() < 0.45) dmg.debris.burst(_p, { count: 10, size: 0.55, look: 'wood', velocity: _v, speed: 5 });
       }
     }
     c.containers = 0;
@@ -814,6 +826,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
       c.char = 0;
       c.dead = false;
       c.cook = -1;
+      c.spill = -1;
       c.containers = c.kind === 'flat' ? 2 : 0;
     }
     for (let i = this.trains.length - 1; i >= 0; i--) {
@@ -1098,10 +1111,17 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     this.stats.dynamic = dyn;
     this.stats.horn = hornD < Infinity ? 1 : 0;
     const drv = this.driver.train;
-    this.sound.update(dt, {
-      dist: nearest, speed: nearSpeed, hornDist: hornD, squeal,
-      drive: drv && ctx.game.mode === 'train' && !drv.derailed ? { lever: drv.runaway ? 1 : drv.notch, speed: drv.v } : null,
-    });
+    const si = this.soundIn;
+    si.dist = nearest;
+    si.speed = nearSpeed;
+    si.hornDist = hornD;
+    si.squeal = squeal;
+    if (drv && ctx.game.mode === 'train' && !drv.derailed) {
+      this.driveIn.lever = drv.runaway ? 1 : drv.notch;
+      this.driveIn.speed = drv.v;
+      si.drive = this.driveIn;
+    } else si.drive = null;
+    this.sound.update(dt, si);
     this.driver.frame(ctx.engine.realDt);
     // the camera (postCamera slot: after the rig ran)
     if (drv && ctx.game.mode === 'train') {
@@ -1114,6 +1134,9 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
       }
     }
   }
+
+  private readonly driveIn = { lever: 0, speed: 0 };
+  private readonly soundIn: RailSoundIn = { dist: Infinity, speed: 0, hornDist: Infinity, squeal: 0, drive: null };
 
   /** Wheel sparks under braking / runaway trains (fx kit glow pool via fx.sparks). */
   private sparkT = 0;

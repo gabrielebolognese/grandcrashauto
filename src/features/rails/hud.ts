@@ -30,7 +30,7 @@ export class RailHud {
   private hintEl: HTMLDivElement;
   private shown = false;
   private textT = 0;
-  private last = { name: '', kmh: '', lever: '', tags: '', lim: '', hint: '' };
+  private last = { name: '', kmh: '', lever: -1, tags: '', lim: '', hint: '' };
 
   constructor() {
     const div = (cls: string, text = '') => {
@@ -72,7 +72,7 @@ export class RailHud {
     if (!this.shown) return;
     const L = this.last;
     const n = Math.max(-1, Math.min(1, s.runaway ? 1 : s.notch));
-    const lever = `${Math.round(n * 8)}|${s.ebrake ? 1 : 0}|${s.runaway ? 1 : 0}`;
+    const lever = (Math.round(n * 8) + 8) * 4 + (s.ebrake ? 2 : 0) + (s.runaway ? 1 : 0);
     if (lever !== L.lever) {
       L.lever = lever;
       this.fill.style.height = `${Math.abs(n) * 50}%`;

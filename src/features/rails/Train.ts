@@ -43,6 +43,8 @@ export class Car {
   dead = false;
   /** Pending cook-off (s, game time) for tank wagons, < 0 = none. */
   cook = -1;
+  /** Pending container spill (s after the derail), < 0 = none. */
+  spill = -1;
   /** Next allowed contact crush (s). */
   crushT = 0;
   /** Render pose (LOCAL) + bogie poses, written every frame. */

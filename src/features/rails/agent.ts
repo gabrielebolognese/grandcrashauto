@@ -127,7 +127,7 @@ export function runCommand(sys: RailSystem, args: string[]): string {
     default: {
       const t = sys.focusTrain();
       const s = sys.stats;
-      const lines = sys.tracks.map((T) => `${T.line.name ?? T.line.id} ${(T.length / 1000).toFixed(1)} km`).join(', ');
+      const lines = sys.tracks.map((T) => `${T.line.name ?? T.line.id} ${(T.length / 1000).toFixed(1)} km (${T.line.bridges.length} viaducts, ${T.line.crossings.length} level crossings)`).join(', ');
       return `lines: ${lines} · trains ${s.trains} (${s.cars} cars, ${s.dynamic} dynamic) · derails ${s.derails} · launched ${s.launched}` +
         (t ? ` · nearest: ${t.kind} ${t.length} cars ${Math.round(t.v * 3.6)} km/h${t.derailed ? ' DERAILED' : ''}${t.runaway ? ' RUNAWAY' : ''}${t.player ? ' (you)' : ''}` : '');
     }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Handoff, Playable } from '../../game/registry';
+import type { RailHudState } from './hud';
 import type { RailSystem } from './RailSystem';
 import type { Train } from './Train';
 
@@ -17,6 +18,7 @@ export class TrainDriver {
   /** `train ride` / Become onto an existing train: taken by the next enter(). */
   pendingAdopt: Train | null = null;
   private ebrakeTouch = false;
+  private hudName = '';
   private hornWas = false;
   private playableObj: Playable | null = null;
 
@@ -95,6 +97,7 @@ export class TrainDriver {
     const prev = this.train;
     if (prev && prev !== t) this.release(prev);
     this.train = t;
+    this.hudName = `${t.kind} · ${this.sys.lineName(t)}`;
     t.player = true;
     t.ai = false;
     t.notch = t.v > 1 ? 0.4 : 0;
@@ -244,18 +247,23 @@ export class TrainDriver {
       ctx.events.emit('rails.horn', { position: _p.copy(t.loco.pos), on: t.horn });
     }
     const pc = ctx.quality.isMobile;
-    this.sys.hud.update(dt, {
-      name: `${t.kind} · ${this.sys.lineName(t)}`,
-      kmh: t.derailed ? 0 : t.v * 3.6,
-      notch: t.notch,
-      ebrake: t.ebrake,
-      runaway: t.runaway,
-      derailed: t.derailed,
-      obstacle: t.obstacle,
-      limitKmh: t.nextLimit * 3.6,
-      limitAt: t.nextLimitAt,
-      cars: t.length,
-      hint: pc ? '' : 'W/S lever · Space e-brake · H horn · V runaway · C camera · F off · R re-rail',
-    });
+    const h = this.hs;
+    h.name = this.hudName;
+    h.kmh = t.derailed ? 0 : t.v * 3.6;
+    h.notch = t.notch;
+    h.ebrake = t.ebrake;
+    h.runaway = t.runaway;
+    h.derailed = t.derailed;
+    h.obstacle = t.obstacle;
+    h.limitKmh = t.nextLimit * 3.6;
+    h.limitAt = t.nextLimitAt;
+    h.cars = t.length;
+    h.hint = pc ? '' : 'W/S lever · Space e-brake · H horn · V runaway · C camera · F off · R re-rail';
+    this.sys.hud.update(dt, h);
   }
+
+  /** Reused HUD state (no per-frame object). */
+  private readonly hs: RailHudState = {
+    name: '', kmh: 0, notch: 0, ebrake: false, runaway: false, derailed: false, obstacle: Infinity, limitKmh: Infinity, limitAt: 0, cars: 0, hint: '',
+  };
 }
