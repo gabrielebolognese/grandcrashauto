@@ -643,6 +643,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
       if (id === 'miner' || id === 'behemoth') {
         const c = pv.raycast ?? null;
         this.crush.step(dt, c, null, ctx.vehicle);
+        this.crush.sweep(dt, c, ctx.vehicle.chassis, (ctx.vehicle as unknown as { mass?: number }).mass ?? (id === 'miner' ? 220000 : 80000), ctx.vehicle);
         if (id === 'behemoth') this.quakeStep(dt, c);
       }
     }

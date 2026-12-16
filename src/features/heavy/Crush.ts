@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type RAPIER from '@dimforge/rapier3d-compat';
+import { G, groups, RAPIER } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { FleetSystem } from '../fleet/FleetSystem';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
@@ -11,6 +11,12 @@ const _p = new THREE.Vector3();
 const _rv = { x: 0, y: 0, z: 0 };
 const _imp = { x: 0, y: 0, z: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
+const _q = new THREE.Quaternion();
+const _w = new THREE.Vector3();
+const _rt = { x: 0, y: 0, z: 0 };
+const _rq = { x: 0, y: 0, z: 0, w: 1 };
+const _rc = { x: 0, y: 0, z: 0 };
+const SWEEP_GROUPS = groups(G.ALL, G.PARKED);
 
 /**
  * V04 · Wheel / track crush (miner, behemoth, tank, dozer…): every other fixed step, the raycast wheels of a heavy
@@ -31,8 +37,79 @@ export class Crush {
   private cool = new Map<number, number>();
   private time = 0;
   count = 0;
+  private sweepT = 0;
+  private shape = new RAPIER.Cuboid(1, 1, 1);
+  private found = new Float64Array(MAXC);
+  private nFound = 0;
+  private readonly onFound = (c: RAPIER.Collider): boolean => {
+    if (this.nFound < MAXC) {
+      for (let k = 0; k < this.nFound; k++) if (this.found[k] === c.handle) return true;
+      this.found[this.nFound++] = c.handle;
+    }
+    return true;
+  };
 
   constructor(private ctx: GameContext) {}
+
+  /**
+   * Big tyres (behemoth, miner): a raycast wheel is one thin line, so 10 times a second the VOLUME of every tyre (its
+   * width × the lower half of its height × 1.5 r long) is searched for vehicles: whatever is under a tyre and lighter
+   * than 2/3 of that wheel's share of the truck is crushed flat.
+   */
+  sweep(dt: number, c: RAPIER.DynamicRayCastVehicleController | null, body: RAPIER.RigidBody | null, massKg: number, sourceRef: unknown): void {
+    if (!c || !body) return;
+    this.sweepT += dt;
+    if (this.sweepT < 0.1) return;
+    this.sweepT = 0;
+    const nW = c.numWheels();
+    if (!nW) return;
+    const t = body.translation(_rt);
+    const r = body.rotation(_rq);
+    _q.set(r.x, r.y, r.z, r.w);
+    const share = massKg / nW / 1000;
+    const fleet = this.ctx.fleet as FleetSystem | undefined;
+    if (!fleet) return;
+    const w = this.ctx.physics.world;
+    for (let i = 0; i < nW; i++) {
+      const cp = c.wheelChassisConnectionPointCs(i, _rc);
+      const rad = c.wheelRadius(i) ?? 0;
+      if (!cp || rad < 1) continue;
+      const len = c.wheelSuspensionLength(i) ?? 0;
+      _w.set(cp.x, cp.y - len - rad * 0.45, cp.z).applyQuaternion(_q);
+      _w.x += t.x;
+      _w.y += t.y;
+      _w.z += t.z;
+      const he = this.shape.halfExtents;
+      he.x = rad * 0.36;
+      he.y = rad * 0.55;
+      he.z = rad * 0.75;
+      this.nFound = 0;
+      try {
+        w.intersectionsWithShape(_w, _q, this.shape, this.onFound, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, SWEEP_GROUPS, undefined, body);
+      } catch {
+        continue;
+      }
+      for (let k = 0; k < this.nFound; k++) {
+        const h = this.found[k];
+        const v = fleet.colliders.get(h) as FleetVehicle | undefined;
+        if (!v || !v.alive || v.dead || share < Math.max(HEAVY.crush.minLoadT, (1.5 * v.mass) / 1000)) continue;
+        const until = this.cool.get(h);
+        if (until !== undefined && until > this.time) continue;
+        this.cool.set(h, this.time + 30);
+        v.crush();
+        _p.copy(v.position);
+        this.hit(_p, share, 'fleet', sourceRef);
+        const vb = v.body;
+        if (vb) {
+          vb.wakeUp();
+          _imp.x = 0;
+          _imp.y = -v.mass * 3;
+          _imp.z = 0;
+          vb.applyImpulse(_imp, true);
+        }
+      }
+    }
+  }
 
   /** One step for a controller (the driven machine / big truck). `self` = its own fleet vehicle (never crushed). */
   step(dt: number, c: RAPIER.DynamicRayCastVehicleController | null, self: unknown, sourceRef: unknown): void {

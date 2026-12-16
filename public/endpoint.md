@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 396 · 2026-12-16
+Endpoint version: 397 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5489,6 +5489,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v397 · 2026-12-16:** The 20 m Rook Behemoth and the Ferro Colossus now flatten every car (and bus) under the full width of their giant tyres, not just under the wheel's centre line. Try: teleport highway; fleet spawn sedan x4 ahead 30; machine behemoth; gas 6
 
 - **v396 · 2026-12-16:** Voxel town buildings burst into tumbling cubes when rammed, shot or blasted (try: towns go voxel, then drive into a house); shop windows shatter onto the sidewalk when a town shop breaks; neon and candy town lamps glow in their own colours at night.
 
