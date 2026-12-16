@@ -20,8 +20,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `src/features/characters/`: `LivePoses` (row textures, per-row uploads), `Animator` (crossfade + lean, aimArm
     2-bone IK post-FK, headLook, hitSpring 6 Hz, breathe), `CharacterPool` (3 LOD InstancedMeshes 16/256/256 + blobs,
     ≤ 4 draw calls, rubberneck/soot/x-ray per handle), `director.ts` (`char` commands: lineup/spawn/play/aim/blast/
-    clear, actors turn/flinch/cower/fall/get up), `system.ts` (CharactersSystem = `ctx.characters`, lazy pool),
-    `types.ts` (API + GameContext augmentation), `config.ts`.
+    clear; actors half-turn toward blasts, flinch at the boom, cower, get THROWN inside r (ballistic, tumble/flail,
+    slam + npcHit, lie, get up), `fight` pseudo-clip = random strikes), `system.ts` (CharactersSystem =
+    `ctx.characters` = `ctx.features.characters`, lazy pool), `types.ts` (API + GameContext augmentation),
+    `config.ts` (`CONFIG.features.characters`), `index.ts` (feature 'characters' slot postCamera, `char` command,
+    agent state 'characters', Codex C01, Spawn → People: person.idle/dancer/fighter/marcher/filmer/waver/cheerer,
+    `sky` drops them).
   - NpcSystem: rubberneck within 25 r (≤ 1200 m) at the flash, flinch (pending kind 5) at d/343 s, soot within 1.5 r
     (carried through crowd conversion via `Pending.soot`), `npcs.xray(center, r, s)` (NPCs + crowds + pool).
 
@@ -42,7 +46,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
-- Z00 not landed when C01 started: `src/features/characters/index.ts` (registerFeature + `char` command + agent
-  state + Codex) is added once `src/game/features.ts` / `registry.ts` are on main. Then switch `config.ts` to
-  `defineFeatureConfig('characters', …)`.
-- `ctx.damage` (D01) used through a cast in director.ts `blast()` (TODO(D01)).
+- `ctx.damage` (D01) used through a cast in director.ts `blast()` (TODO(D01)): switch to the typed API when it lands.
+- C03 ragdolls: use `ctx.characters.acquireRow()/writeRow()` + `handle.useRow(row)`; replace the director's
+  ballistic "thrown" actors with real ragdolls; frozen rows for settled bodies.
+- Not verified visually (lead rule 2026-12-16: build, don't test): the lineup spacing, the aim IK on a live
+  character, the X-ray rim. One smoke run validated the shaders compile and NPCs run (no errors).

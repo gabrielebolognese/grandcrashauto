@@ -8,6 +8,11 @@ import type { CharacterHandle } from './types';
 const AIRBORNE = new Set(['hover', 'flyFwd', 'skydive', 'flail']);
 /** One-shot strikes are replayed from the fighting stance every ~1.2 s so the lineup keeps moving. */
 const STRIKES = new Set(['jabL', 'jabR', 'hook', 'uppercut', 'kick', 'roundhouse']);
+/** 'fight' = a street fighter: random strikes from the fighting stance. */
+const FIGHT = ['jabL', 'jabR', 'jabL', 'hook', 'uppercut', 'kick', 'roundhouse'];
+const fighter = (clip: string) => clip === 'fight' || STRIKES.has(clip);
+/** A clip name the director accepts (real clips + 'fight'). */
+const known = (clip: string) => clip === 'fight' || clipId(clip) >= 0;
 const TAU = Math.PI * 2;
 const wrap = (a: number) => {
   a = (a + Math.PI) % TAU;
@@ -15,7 +20,8 @@ const wrap = (a: number) => {
   return a - Math.PI;
 };
 
-type React = 'none' | 'flinch' | 'cower' | 'fall' | 'lie' | 'getup';
+type React = 'none' | 'flinch' | 'cower' | 'air' | 'lie' | 'getup';
+const GRAVITY = 13.5; // m/s²: a touch heavier than real for snappy cartoon arcs
 
 interface Actor {
   h: CharacterHandle;
@@ -32,6 +38,12 @@ interface Actor {
   react: React;
   reactAt: number;
   reactT: number;
+  /** Ballistic flight (thrown by a blast / dropped from the sky). */
+  vx: number;
+  vy: number;
+  vz: number;
+  spin: number;
+  front: boolean;
 }
 
 const _v = new THREE.Vector3();
@@ -75,7 +87,7 @@ export class CharDirector {
       case 'clear':
         return this.clear();
       case 'clips':
-        return `clips: ${C01_CLIPS.join(' ')} · also idle walk run flee talk phone lookAround armsCrossed sit cheer clap jump sway flinch tumble lieBack …`;
+        return `clips: ${C01_CLIPS.join(' ')} fight (random strikes) · also idle walk run flee talk phone lookAround armsCrossed sit cheer clap jump sway flinch tumble lieBack …`;
       case 'stats':
       case '': {
         const s = this.pool.stats;
@@ -106,9 +118,9 @@ export class CharDirector {
     const y = ground + (AIRBORNE.has(clip) ? 0.7 : 0);
     const yaw = Math.atan2(lookFrom.x - x, lookFrom.z - z);
     h.setPose(x, y, z, yaw);
-    const a: Actor = { h, clip, x, y, z, yaw0: yaw, yaw, turnTo: null, turnT: 0, t: Math.random() * 1.2, react: 'none', reactAt: 0, reactT: 0 };
+    const a: Actor = { h, clip, x, y, z, yaw0: yaw, yaw, turnTo: null, turnT: 0, t: Math.random() * 1.2, react: 'none', reactAt: 0, reactT: 0, vx: 0, vy: 0, vz: 0, spin: 0, front: false };
     this.actors.push(a);
-    if (STRIKES.has(clip)) h.play('guard', 0);
+    if (fighter(clip)) h.play('guard', 0);
     return a;
   }
 
@@ -156,7 +168,7 @@ export class CharDirector {
         if (Number.isFinite(ax) && Number.isFinite(az)) at = { x: ax, z: az };
         i += 2;
       } else if (/^x?\d+$/.test(w)) n = Number(w.replace('x', ''));
-      else if (clipId(w) >= 0) clip = w;
+      else if (known(w)) clip = w;
       else return `error: unknown clip "${w}" (char clips lists them)`;
     }
     n = Math.max(1, Math.min(200, n));
@@ -191,11 +203,11 @@ export class CharDirector {
   }
 
   private playAll(clip: string): string {
-    if (clipId(clip) < 0) return `error: unknown clip "${clip}"`;
+    if (!known(clip)) return `error: unknown clip "${clip}" (char clips lists them)`;
     for (const a of this.actors) {
       a.clip = clip;
       a.react = 'none';
-      a.h.play(STRIKES.has(clip) ? 'guard' : clip, 0.3);
+      a.h.play(fighter(clip) ? 'guard' : clip, 0.3);
     }
     return `ok: ${this.actors.length} characters → ${clip}`;
   }
@@ -233,6 +245,38 @@ export class CharDirector {
     return `ok: blast r=${r} m, ${d} m from the people`;
   }
 
+  /** Throw an actor (ballistic, flailing / tumbling, lands flat, gets up). delay = shock-front travel time. */
+  private launch(a: Actor, vx: number, vy: number, vz: number, delay: number): void {
+    a.react = 'air';
+    a.reactAt = delay;
+    a.reactT = 0;
+    a.vx = vx;
+    a.vy = vy;
+    a.vz = vz;
+    a.spin = (Math.random() - 0.5) * 6;
+    a.turnTo = null;
+    a.turnT = 0;
+  }
+
+  /**
+   * One person for the Spawn menu (`spawn person.<move>`): at a LOCAL position, facing the camera, playing a clip.
+   * sky = dropped from that height (falls flailing, slams, gets up).
+   */
+  spawnOne(clip: string, pos: THREE.Vector3, sky: boolean): CharacterHandle | null {
+    if (this.pool.count >= 520) return null;
+    const cam = this.ctx.engine.camera;
+    cam.updateMatrixWorld();
+    _v.setFromMatrixPosition(cam.matrixWorld);
+    const a = this.add(clip, pos.x, pos.z, _v, 9000 + this.pool.count * 13);
+    if (sky) {
+      const g = this.ctx.world.groundHeightAt(pos.x, pos.z);
+      a.y = Math.max(pos.y, g + 2);
+      a.h.setPose(a.x, a.y, a.z, a.yaw);
+      this.launch(a, (Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2, 0);
+    }
+    return a.h;
+  }
+
   clear(): string {
     const n = this.actors.length;
     for (const a of this.actors) a.h.dispose();
@@ -246,6 +290,7 @@ export class CharDirector {
   /** Blast reactions (LOCAL position): turn toward it at the flash, flinch / cower / fall when the boom arrives. */
   onBlast(pos: THREE.Vector3, radius: number): void {
     const range = Math.min(1200, 25 * radius);
+    let thrown = 0;
     for (const a of this.actors) {
       const d = Math.hypot(a.x - pos.x, a.z - pos.z);
       if (d > range) continue;
@@ -256,11 +301,23 @@ export class CharDirector {
         a.turnTo = a.yaw0 + Math.max(-1.1, Math.min(1.1, rel * 0.6));
         a.turnT = 2.6;
       }
-      a.reactAt = d / 343 + Math.random() * 0.1;
+      if (a.react === 'air' || a.react === 'lie' || a.react === 'getup') continue; // already down / flying
       a.reactT = 0;
-      a.react = d < radius ? 'fall' : d < radius * 2.2 ? 'cower' : 'flinch';
-      if (AIRBORNE.has(a.clip) && a.react !== 'fall') a.react = 'none';
+      if (d < radius) {
+        // thrown by the shock front: away from the blast, up, spinning, flailing
+        const f = 1 - d / radius;
+        const ux = (a.x - pos.x) / (d || 1);
+        const uz = (a.z - pos.z) / (d || 1);
+        const sp = 5 + 11 * f;
+        this.launch(a, ux * sp, 5 + 9 * f, uz * sp, d / 90);
+        thrown++;
+        continue;
+      }
+      a.reactAt = d / 343 + Math.random() * 0.1;
+      a.react = d < radius * 2.2 ? 'cower' : 'flinch';
+      if (AIRBORNE.has(a.clip)) a.react = 'none';
     }
+    if (thrown > 0) this.ctx.events.emit('npcStartled', { position: pos, count: thrown, scream: true });
   }
 
   onOriginShift(dx: number, dz: number): void {
@@ -280,24 +337,29 @@ export class CharDirector {
         continue;
       }
       a.t += dt;
-      // body turn toward a blast and back
-      if (a.turnT > 0) {
-        a.turnT -= dt;
-        const goal = a.turnT > 0 && a.turnTo !== null ? a.turnTo : a.yaw0;
-        a.yaw += wrap(goal - a.yaw) * Math.min(1, dt * 6);
-        if (a.turnT <= 0) a.turnTo = null;
-      } else if (Math.abs(wrap(a.yaw0 - a.yaw)) > 0.002) a.yaw += wrap(a.yaw0 - a.yaw) * Math.min(1, dt * 3);
-      a.h.setPose(a.x, a.y, a.z, a.yaw);
+      const down = a.react === 'air' || a.react === 'lie' || a.react === 'getup';
+      // body turn toward a blast and back (not while thrown / lying)
+      if (!down) {
+        if (a.turnT > 0) {
+          a.turnT -= dt;
+          const goal = a.turnT > 0 && a.turnTo !== null ? a.turnTo : a.yaw0;
+          a.yaw += wrap(goal - a.yaw) * Math.min(1, dt * 6);
+          if (a.turnT <= 0) a.turnTo = null;
+        } else if (Math.abs(wrap(a.yaw0 - a.yaw)) > 0.002) a.yaw += wrap(a.yaw0 - a.yaw) * Math.min(1, dt * 3);
+      }
       if (a.react !== 'none') {
         this.react(a, dt);
+        a.h.setPose(a.x, a.y, a.z, a.yaw);
         continue;
       }
+      a.h.setPose(a.x, a.y, a.z, a.yaw);
       // keep strikes going: fighting stance, strike, back to the stance
-      if (STRIKES.has(a.clip)) {
-        if (a.h.clip === 'guard' && a.t > 1.1) {
+      if (fighter(a.clip)) {
+        const isFight = a.clip === 'fight';
+        if (a.h.clip === 'guard' && a.t > (isFight ? 0.55 + (a.h.id % 5) * 0.12 : 1.1)) {
           a.t = 0;
-          a.h.play(a.clip, 0.06, 1, true);
-        } else if (a.h.clip === a.clip && a.h.clipDone) a.h.play('guard', 0.12);
+          a.h.play(isFight ? FIGHT[(Math.random() * FIGHT.length) | 0] : a.clip, 0.06, 1, true);
+        } else if (a.h.clip !== 'guard' && a.h.clipDone) a.h.play('guard', 0.12);
       } else if (!clipLoops(clipId(a.clip)) && a.h.clipDone && a.t > 1.5) {
         a.t = 0;
         a.h.play(a.clip, 0.2, 1, true);
@@ -320,27 +382,42 @@ export class CharDirector {
         if (a.reactT <= dt) h.play('cower', 0.15, 1, true);
         else if (a.reactT > 2.4) this.back(a);
         break;
-      case 'fall':
-        if (a.reactT <= dt) {
-          if (AIRBORNE.has(a.clip)) {
-            a.y = this.ctx.world.groundHeightAt(a.x, a.z);
-          }
-          h.play('fallBack', 0.05, 1.3, true);
-        } else if (h.clipDone) {
+      case 'air': {
+        if (a.reactT <= dt) h.play(a.vy > 2 ? 'tumble' : 'flail', 0.12, 1, true);
+        a.vy -= GRAVITY * dt;
+        a.x += a.vx * dt;
+        a.y += a.vy * dt;
+        a.z += a.vz * dt;
+        a.yaw += a.spin * dt;
+        const g = this.ctx.world.groundHeightAt(a.x, a.z);
+        if (a.y <= g && a.vy < 0) {
+          // slam: a thud, then lie there a moment
+          const speed = Math.hypot(a.vx, a.vy, a.vz);
+          a.y = g;
+          a.vx = a.vy = a.vz = 0;
           a.react = 'lie';
           a.reactT = 0;
-          h.play('lieBack', 0.2);
+          a.front = Math.random() < 0.45;
+          h.play(a.front ? 'lieFront' : 'lieBack', 0.1, 1, true);
+          _v.set(a.x, g + 0.3, a.z);
+          this.ctx.events.emit('npcHit', { position: _v, speed });
         }
         break;
+      }
       case 'lie':
-        if (a.reactT > 1.6) {
+        if (a.reactT > 1.4 + (a.h.id % 7) * 0.12) {
           a.react = 'getup';
           a.reactT = 0;
-          h.play('getUpBack', 0.2, 1, true);
+          h.play(a.front ? 'getUpFront' : 'getUpBack', 0.2, 1, true);
         }
         break;
       case 'getup':
         if (h.clipDone) {
+          // the get-up clips end standing a little away from the origin: move the origin there (no pop)
+          const dz = (a.front ? -0.3 : 0.42) * a.h.appearance.scale;
+          a.x += Math.sin(a.yaw) * dz;
+          a.z += Math.cos(a.yaw) * dz;
+          a.yaw0 = a.yaw;
           if (AIRBORNE.has(a.clip)) a.y = this.ctx.world.groundHeightAt(a.x, a.z) + 0.7;
           this.back(a);
         }
@@ -351,7 +428,7 @@ export class CharDirector {
   private back(a: Actor): void {
     a.react = 'none';
     a.t = 0;
-    a.h.play(STRIKES.has(a.clip) ? 'guard' : a.clip, 0.3, 1, true);
+    a.h.play(fighter(a.clip) ? 'guard' : a.clip, 0.3, 1, true);
   }
 
   private updateAim(dt: number): void {

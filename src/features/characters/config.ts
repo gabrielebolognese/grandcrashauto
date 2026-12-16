@@ -1,8 +1,7 @@
-/**
- * C01 · character system tunables. TODO(Z00): register with defineFeatureConfig('characters', …) once Z00 lands
- * (CONFIG.features.characters, live sliders in ?debug); until then a plain object read at use time.
- */
-export const CHAR_CFG = {
+import { defineFeatureConfig } from '../../game/features';
+
+/** C01 · character system tunables: CONFIG.features.characters (live sliders in ?debug; read at use time). */
+export const CHAR_CFG = defineFeatureConfig('characters', {
   /** m: characters are posed live on the CPU within this camera distance (baked clips beyond). */
   liveDist: 60,
   liveDistLow: 40,
@@ -17,4 +16,4 @@ export const CHAR_CFG = {
   sootRadii: 1.5,
   /** s for soot to fade out completely. */
   sootFade: 60,
-};
+});

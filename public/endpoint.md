@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 24 · 2026-12-16
+Endpoint version: 25 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -503,27 +503,45 @@ update, so re-read it whenever the version goes up.
 
 ### C01 · People of the world (character system)
 
-Every person in the game (pedestrians, the concert crowd, cabin passengers, the player on foot) is a little
-low-poly human on one shared skeleton, and now they react like people:
+Every person in the game (pedestrians, the concert crowd, cabin passengers, the player on foot, and the people you
+spawn) is a little low-poly human on one shared skeleton, and they react like people:
 
 - **Rubberneck.** When something blows up, every head within 25× the blast radius (up to 1.2 km) snaps toward the
-  fireball at the flash, in the same instant, the whole concert included. People close to it then scatter; everyone
-  else **flinches when the boom arrives** (sound travels at 343 m/s, so a crowd 700 m away flinches 2 s after the
-  flash). Heads hold on the fireball for about 2 s, then life goes on.
-- **Soot.** Anyone within 1.5× the blast radius comes out blackened (skin and clothes up to 60 % darker); it fades
-  over a minute.
-- **Blinking.** Everyone blinks now, each at their own rhythm.
-- **20 new moves** baked in for the next features (hero, fights, skydiving): hover, fly, fighting stance, jabs,
-  hook, uppercut, front kick, roundhouse, energy charge, beam, orb lift, skydive, flail, pilot seat, phone filming,
-  dance, march, wave, cower.
+  fireball at the flash, in the same instant, the whole concert included. People close to it scatter; everyone else
+  **flinches when the boom arrives** (sound travels at 343 m/s, so a crowd 700 m away flinches 2 s after the flash).
+  Heads hold on the fireball for about 2 s, then life goes on. Spawned people also half-turn their bodies toward it.
+- **Thrown.** Spawned people inside a blast are thrown by the shock front, flailing and spinning, slam into the
+  ground, lie there a moment and get back up (inside 2.2× the radius they cower instead).
+- **Soot.** Anyone within 1.5× the blast radius comes out blackened (up to 60 % darker); it fades over a minute.
+- **Blinking.** Everyone blinks, each at their own rhythm. Lightning X-rays people as dark silhouettes with an
+  electric rim.
+- **20 moves:** hover, flyFwd, guard (fighting stance), jabL, jabR, hook, uppercut, kick, roundhouse, charge,
+  fireBeam, raiseOrb, skydive, flail, sitPilot, phoneFilm, dance, march, wave, cower (plus the 33 older ones:
+  idle, walk, run, flee, talk, phone, cheer, clap, jump, sway, flinch, tumble, lieBack…). `fight` = a street fighter
+  throwing random strikes from the guard.
 
-**Commands:** nothing new yet: the `char` commands (lineup of every move, spawn groups, blast test) come with the next
-C01 update. Every existing explosion command already triggers the reactions.
+**Spawn → People** (god menu, or `spawn <id> [xN] [sky]`): `person.idle`, `person.dancer`, `person.fighter`,
+`person.marcher`, `person.filmer`, `person.waver`, `person.cheerer`. With `sky` they rain down flailing, slam into
+the ground and get back up: `spawn person.dancer x20 sky`.
 
-**Filmable scene:** `teleport concert; wait 4; explode` with the camera on the crowd: your car goes off at the edge
-of the concert, hundreds of heads whip round to the fireball in the same frame, the near fans are thrown, the far
-rows flinch a beat later when the sound reaches them. The proven scene "Jumbo into the concert"
-(`fly jumbo target concert in 12`) gets the same reactions.
+| Command | What it does |
+|---|---|
+| `char lineup` | every move side by side 12 m in front of the camera, facing it (two rows when 3 m spacing does not fit the view) |
+| `char spawn 10 dance` · `char spawn 5 flail at 0 40` | n people playing a clip, ahead of the camera or around absolute X Z (`fight` works too) |
+| `char play <clip>` | every `char` person switches to that clip |
+| `char aim [s]` | the nearest one points a fist at the nearest sky plane and tracks it (default 6 s) |
+| `char blast [m] [radius]` | a small blast m metres from them (default 60 m, radius 6): heads turn, the boom makes them flinch; use a short distance (`char blast 4 8`) to throw them |
+| `char clear` | removes the `char` people · `char clips` lists the clips · `char stats` prints the pool |
+
+`gca.json().features.characters` = `{ live, rows, frozenRows, instances, drawn, drawCalls, actors }` (live = people
+posed on the CPU this frame, budget 32 on phones / 64 on desktop).
+
+**Filmable scenes:**
+- Turntable of the move set: `day; char lineup; cam orbit` (12 s).
+- Rubberneck: `char lineup; wait 3; char blast 60`: twenty heads whip round together, then the flinch on the boom.
+- Rag-doll comedy: `char spawn 30 fight; wait 2; char blast 5 9`: the fighters fly, land flat and get back up swinging.
+- The concert: `teleport concert; wait 4; explode`: hundreds of heads turn to the fireball in the same frame, the
+  near fans are thrown, the far rows flinch a beat later.
 
 ### E03 · Lightning vs planes
 
@@ -618,6 +636,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v25 · 2026-12-16:** New: Spawn → People (person, dancer, street fighter, marcher, phone filmer, waving and cheering fans; with sky they rain down flailing and get back up). Spawned people half-turn toward any blast, flinch when the boom arrives, cower close by and get thrown by the shock front inside it (they land flat and get up again). Video maker: char lineup (all 20 moves side by side), char spawn N clip [at X Z], char play, char aim (a fist tracks a sky plane), char blast, char clear; gca.json().features.characters. Codex: People of the world.
 
 - **v24 · 2026-12-16:** New: bullet time (F08). K (phone: the ⏱ chip, pad: hold View + D-pad ←) sinks the world to 10 % in a quarter second while the camera keeps full speed; Shift+K (or the chip's long-press sheet) freezes it completely, Alt + mouse wheel sets 0–50 %. While time crawls, fast things leave ghostly after-images, the frame cools under a soft vignette, a ripple runs out from the centre and the lens tightens; leaving snaps it all back with a kick. Huge moments near the camera (whole-plane explosions, plane crashes, nukes) get an automatic 25 % dip (once per 5 s), and your own car or plane blowing up in bullet time freezes on the first flash. Commands: bullettime on|off [0.01–0.5], bullettime freeze [seconds], autoslowmo on|off; state in gca.json().features.slowmo. wait counts game time, so it stretches in slow motion and stops during a freeze.
 
