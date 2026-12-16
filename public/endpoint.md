@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 180 · 2026-12-16
+Endpoint version: 181 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1393,7 +1393,7 @@ How you arrive:
   on foot you skydive; the hero hovers.
 - **☄ Meteor**: you ride an F04 re-entry fireball from 3 km on a 50° dive (the camera on its back, sonic boom, trail),
   it slams into the place (F01 blast, crater, everything within 40 m knocked flat, bullet time), and you stand in
-  the crater, untouched (a plane bursts out of the smoke 150 m up).
+  the crater, untouched: no dent, no burst tyre, 2 s of invincibility (a plane bursts out of the smoke 150 m up).
 - **As on foot**: you step out at the destination (your car stays where you left it: `become car` brings it).
 
 Places (`places` lists them with ids): **Cities** (`city.downtown city.beach city.park city.garage city.concert`),
@@ -2701,6 +2701,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v181 · 2026-12-16:** ☄ meteor arrivals (Tab → Teleport → ☄ chip, or teleport city.downtown alt meteor) no longer dent the car or pop a tyre after you land in the crater: you wait out of the blast wave and get 2 s of invincibility.
 
 - **v180 · 2026-12-16:** Three new rigs (Tab ▸ Become ▸ Trucks, or `truck carrier|logs|container`): crash the car carrier and its 8 cars somersault over the cab, tip the log truck (or press V) and 12 logs roll down the road, hit anything at speed with the container rig and it flies off, bursting open.
 

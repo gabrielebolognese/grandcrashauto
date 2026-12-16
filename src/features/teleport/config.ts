@@ -31,8 +31,14 @@ export const TP = defineFeatureConfig('teleport', {
   meteorSize: 'big',
   meteorRadius: 40,
   meteorImpulse: 18,
-  /** Where you wait during the ride (m to the side of the impact: outside the near-miss launch). */
+  /**
+   * Where you wait during the ride (m to the side of the impact: outside the near-miss launch). Never closer than F01's
+   * glass range + 30 m: a huge blast queues its pressure wave for the car by the distance at the flash, and it would
+   * land (dents, a burst tyre) after you were put in the crater.
+   */
   meteorAnchor: 220,
+  /** Seconds you take no damage after you climb out of the crater (spec invincibleS; T6's vehicle.invincible). */
+  invincibleS: 2,
   /** Real seconds the camera holds on the crater after the hit before it blends home. */
   meteorAfter: 1.8,
 });

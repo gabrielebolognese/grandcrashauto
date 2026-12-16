@@ -96,6 +96,29 @@ export interface GameContext {
   perf: Perf;
   /** Part 4 (Z02): frame-budgeted job queue (2 ms / frame; 6 ms behind the fade): enqueue(owner, fn, priority). */
   tasks: Tasks;
+  /** Part 4 (Z09, T1): fast teleport streaming. Optional until Z09 lands; G02 teleports / the god menu / the map call it. */
+  streaming?: IStreaming;
+}
+
+/**
+ * Part 4 · Z09 (T1 builds it: src/core/Streaming.ts; declared here by T2 · G02-b so both sides compile against the
+ * spec signature, docs/part4/Z09.md). How G02 (src/features/teleport/Teleporter.ts) calls it today:
+ *  - `prepare(ax, az, { radius: 160, air })` ONCE per teleport, at full warp cover, with ABSOLUTE coordinates, AFTER G02
+ *    re-centred the floating origin itself (> 1 km: origin.shift by the target rounded to originShiftStep), so Z09's
+ *    own re-centre finds the target within 1 km (no second shift). Right after, G02 parks the player at the target
+ *    with `control.place` (if Z09 makes control.place prepare too, keep it a no-op while `busy` for the same spot).
+ *  - The promise resolving (ready OR timed out) is G02's "ready" signal; G02 still holds the cover ≥ 0.55 s and gives
+ *    up after 3 s. G02 owns the warp cover (WarpCover, src/features/teleport): Z09 adds no second cover for it.
+ *  - G02 emits `teleport.arrived { position (LOCAL), id, ax, az, alt, kind, ms }` at the reveal: Z09's arrival boom
+ *    should LISTEN to it (skip `alt === 'meteor'`: G02 already blew a 40 m crater there) rather than emit its own.
+ *  - `prepare(ax, az, { prefetch: true })`: the god menu (a place card focused / hovered 300 ms) and the map (a place
+ *    card shown 300 ms) warm a destination up: no origin shift, no boost, low priority; rejections are swallowed.
+ */
+export interface IStreaming {
+  prepare(ax: number, az: number, o?: { radius?: number; air?: boolean; prefetch?: boolean }): Promise<{ ms: number; timedOut: boolean }>;
+  /** Boosted budgets (uploads × 3, collider builds 4 / frame, tasks 6 ms) while a cover hides the screen. */
+  boost(on: boolean): void;
+  readonly busy: boolean;
 }
 
 /** High-level game actions (implemented by Game.ts), used by UI / garage. */
@@ -590,6 +613,14 @@ export interface IPlayerVehicle extends GameSystem {
   burstTyre?(wheel: number, cause?: string, delay?: number): boolean;
   /** Part 4 (T6 · V05 tyres): re-inflate every tyre now (no reset). */
   repairTyres?(): void;
+  /**
+   * Part 4 (asked of T6 by T2 · G02-b; spec G02 `invincibleS: 2`): for `seconds` of game time the player's car / truck
+   * takes no damage: F01 blast waves (blastWave), crash landings (no dent, no explosion), contact dents and tyre bursts
+   * (except cause 'command') are ignored. explode() itself still works (X / 💥, scripted kills). Again while active =
+   * extends it; 0 = end now. G02's ☄ meteor arrival calls it with 2 s when it puts you in the crater (until it exists,
+   * a local shield in the teleporter re-inflates the tyres there).
+   */
+  invincible?(seconds: number): void;
   /**
    * Part 4 (T6, V01): drive a GENERATED vehicle (a ctx.fleet def, any scale 0.5–4) instead of a garage build; same
    * physics / HUD / camera / reset / explode. `playable` = the Become entry that owns it (ctx.control.active).

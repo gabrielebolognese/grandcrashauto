@@ -123,6 +123,8 @@ export class MapScreen {
   private savedView: RenderView | null = null;
   private blankScene: THREE.Scene | null = null;
   private blankTimer = 0;
+  /** G02 / Z09: a place card shown for 300 ms warms its destination up (ctx.streaming prefetch). */
+  private prefetchTimer = 0;
   // ── U02 slice C ──
   private saved: FeatureSave<MapSave>;
   /** `map time X` (session): the world speed while open, null = CONFIG.nav.mapTimeScale. */
@@ -434,6 +436,8 @@ export class MapScreen {
     this.raf = 0;
     clearTimeout(this.pressTimer);
     this.pressTimer = 0;
+    clearTimeout(this.prefetchTimer);
+    this.prefetchTimer = 0;
     this.pressFired = false;
     this.pointers.clear();
     this.pinch = null;
@@ -1028,7 +1032,24 @@ export class MapScreen {
     if (p !== prev) this.acts.reset(); // a new target: focus on its primary action again
     if (p && p !== prev) this.setAlt(this.defaultAltIndex(p), false);
     if (p) this.fillCard(p, true);
+    if (p !== prev) this.schedulePrefetch(p);
     this.markDirty();
+  }
+
+  /** Z09 prefetch: the card stays up 300 ms → streaming starts warming that place (ABSOLUTE; no shift, no boost). */
+  private schedulePrefetch(p: NavPoi | null): void {
+    clearTimeout(this.prefetchTimer);
+    this.prefetchTimer = 0;
+    if (!p || !this.ctx.streaming) return;
+    this.prefetchTimer = window.setTimeout(() => {
+      this.prefetchTimer = 0;
+      if (!this.isOpen || this.renderer?.selected !== p) return;
+      try {
+        this.ctx.streaming?.prepare(p.ax, p.az, { prefetch: true }).catch(() => undefined);
+      } catch {
+        /* streaming */
+      }
+    }, 300);
   }
 
   /** The chip nearest the place's own arrival height (biomes 400 m → 500 m, POIs → ground). */

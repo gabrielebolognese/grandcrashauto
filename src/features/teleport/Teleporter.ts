@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { reportError } from '../../core/debugOverlay';
+import { BLAST } from '../../fx/blast/config';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { registry, type Handoff } from '../../game/registry';
@@ -62,7 +63,7 @@ const altText = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m % 1000 ? 1 :
  * destination while terrain / roads stream in (≤ 3 s) → the arrival pose for what you are: cars rolling at 60 km/h on
  * the nearest road, planes level at cruise (2 km back, facing the place, when high up), the hero hovering, on foot
  * standing / skydiving, ground vehicles at altitude falling with their speed (crash-first) → camera snap → reveal +
- * caption. ☄ meteor: you wait 400 m aside while the camera rides an F04 rock down a 50° dive into the target, then
+ * caption. ☄ meteor: you wait ~280 m aside while the camera rides an F04 rock down a 50° dive into the target, then
  * you stand in the crater. Nothing is gated: no discovery, no mode restrictions.
  */
 export class Teleporter implements FeatureSystem, TeleportApi {
@@ -85,6 +86,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private roadTried = false;
   /** Z09's ctx.streaming.prepare() resolved for the current anchor (when Z09 exists). */
   private zReady = false;
+  /** Seconds left of the local no-damage shield after a ☄ arrival (until T6's vehicle.invincible exists). */
+  private shieldT = 0;
   private zSeq = 0;
   private waiters: ((s: string) => void)[] = [];
   private blocked = false;
@@ -204,6 +207,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   update(dt: number): void {
     // ground arrival: a car keeps its 60 km/h for the first second (the driver has not touched the pedals yet)
     if (this.holdT > 0) this.stepHold(dt);
+    if (this.shieldT > 0) this.stepShield(dt);
     if (this.phase === 'ride') {
       // nobody composes the rig override without the director feature: do it here (once per frame anyway)
       if (!this.ctx.features.director) this.ctx.cameraRig.lateUpdate?.();
@@ -284,7 +288,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.road = null;
     this.roadTried = false;
     this.roadT = 0;
-    this.prepareZ09(d.ax, d.az);
+    this.prepareStreaming(d.ax, d.az);
     try {
       ctx.fx.clearAll(); // the old place's fires and smoke would hang in the air here
     } catch {
@@ -306,24 +310,21 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     }
   }
 
-  /** Z09 (when it lands): boosted, prioritised streaming at the target; its promise is one more "ready" signal. */
-  private prepareZ09(ax: number, az: number): void {
+  /**
+   * Z09 (`ctx.streaming`, contract IStreaming in game/contracts.ts): boosted, prioritised streaming at the target. Called
+   * once per teleport at full cover, AFTER our own origin re-centre (Z09's finds the target within 1 km: no second
+   * shift); its promise (ready or timed out) is one more "ready" signal next to terrain.isReady.
+   */
+  private prepareStreaming(ax: number, az: number): void {
     this.zReady = false;
-    const s = (this.ctx as unknown as { streaming?: { prepare?(ax: number, az: number, o?: { radius?: number; air?: boolean }): Promise<unknown> | unknown } }).streaming;
-    if (!s?.prepare) return;
+    const s = this.ctx.streaming;
+    if (!s) return;
     const seq = ++this.zSeq;
+    const done = (): void => {
+      if (seq === this.zSeq) this.zReady = true;
+    };
     try {
-      const r = s.prepare(ax, az, { radius: TP.readyRadius, air: this.kind === 'plane' || this.alt > 0.5 });
-      if (r && typeof (r as Promise<unknown>).then === 'function') {
-        (r as Promise<unknown>).then(
-          () => {
-            if (seq === this.zSeq) this.zReady = true;
-          },
-          () => {
-            if (seq === this.zSeq) this.zReady = true;
-          },
-        );
-      }
+      s.prepare(ax, az, { radius: TP.readyRadius, air: this.kind === 'plane' || this.alt > 0.5 }).then(done, done);
     } catch {
       /* streaming */
     }
@@ -435,7 +436,12 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private arrive(): void {
     const { ctx } = this;
     const d = this.dest!;
-    if (this.meteor && this.startRide()) return;
+    if (this.meteor) {
+      if (this.startRide()) return;
+      // no F04 rock to ride: the blast goes off first, while you still wait aside (out of its pressure wave), then
+      // you stand at its centre in the smoke, shielded
+      this.boomHere(false);
+    }
     const h = this.h;
     let roll = 0;
     if (this.kind === 'plane' || (this.kind === 'air' && this.alt > 0.5)) this.airPose(h);
@@ -450,7 +456,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       const sp = this.opts.speed ?? this.speed0;
       h.velocity.set(Math.sin(this.yaw) * sp, 0, Math.cos(this.yaw) * sp);
     } else if (this.kind === 'vehicle') {
-      const p = d.road && d.ay !== undefined && d.yaw !== undefined ? null : this.road ?? (this.roadTried ? null : this.findRoad());
+      const p = this.meteor || (d.road && d.ay !== undefined && d.yaw !== undefined) ? null : this.road ?? (this.roadTried ? null : this.findRoad());
       roll = Math.max(0, this.opts.speed ?? (d.speed && d.speed > 0 ? d.speed : this.meteor ? 0 : TP.groundSpeed));
       if (p) {
         this.yaw = p.yaw;
@@ -465,7 +471,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       this.holdT = TP.holdS;
       this.holdSpeed = roll;
     }
-    if (this.meteor) this.boomHere(false); // no F04 rock to ride: the impact happens as you land
+    if (this.meteor) this.protect();
     this.reveal();
   }
 
@@ -502,6 +508,34 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const vf = v.x * f.x + v.z * f.z;
     const k = this.holdSpeed - vf;
     if (k > 0.05) b.setLinvel({ x: v.x + f.x * k, y: v.y, z: v.z + f.z * k }, true);
+  }
+
+  /**
+   * Spec `invincibleS`: you take no damage for a moment after a ☄ arrival. T6's `vehicle.invincible(s)` when it
+   * exists (asked), else a local shield: the tyres re-inflate while it lasts. Planes / characters: nothing there can
+   * hurt them (the walker is invincible).
+   */
+  private protect(): void {
+    const { ctx } = this;
+    this.shieldT = 0;
+    if (ctx.game.mode !== 'car') return;
+    try {
+      ctx.vehicle.repairTyres?.();
+      if (ctx.vehicle.invincible) ctx.vehicle.invincible(TP.invincibleS);
+      else this.shieldT = TP.invincibleS; // TODO(G02-b): T6's vehicle.invincible replaces this shield
+    } catch (err) {
+      reportError('[teleport] arrival shield failed', err);
+    }
+  }
+
+  private stepShield(dt: number): void {
+    const v = this.ctx.vehicle;
+    this.shieldT -= dt;
+    if (this.ctx.game.mode !== 'car' || v.state.exploded) {
+      this.shieldT = 0;
+      return;
+    }
+    if (v.state.flatTyres) v.repairTyres?.();
   }
 
   private reveal(fromRide = false): void {
@@ -557,9 +591,11 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   }
 
   // ─────────────────────────────── ☄ meteor arrival ───────────────────────────────
-  /** A spot 400 m to the side of the impact, on dry land when possible. */
+  /** A spot ~280 m to the side of the impact, on dry land when possible. */
   private anchorAside(): { x: number; z: number } {
-    const r = TP.meteorAnchor;
+    // beyond F01's glass range: the wave of the impact is queued by the distance at the flash and would hit you in
+    // the crater otherwise (a dent + a burst tyre right after you climbed out)
+    const r = Math.max(TP.meteorAnchor, (BLAST.glassRange || 0) + 30);
     const sx = Math.cos(this.yaw);
     const sz = -Math.sin(this.yaw);
     const cands = [
@@ -644,10 +680,10 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     } else this.standAt(h, this.tx, this.tz, 0);
     try {
       ctx.control.place(h);
-      ctx.vehicle.repairTyres?.();
     } catch (err) {
       reportError('[teleport] crater placement failed', err);
     }
+    this.protect();
   }
 
   private endRide(): void {

@@ -764,11 +764,10 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     }
   }
 
-  /** G02: hovering a place card for 300 ms lets streaming start there. TODO(Z09): ctx.streaming.prepare lands with Z09. */
+  /** G02: a place card hovered / focused for 300 ms lets streaming start there (Z09 prefetch; ABSOLUTE ax/az). */
   prefetch(ax: number, az: number): void {
-    const s = (this.ctx as unknown as { streaming?: { prepare?(ax: number, az: number, o: { prefetch: boolean }): unknown } }).streaming;
     try {
-      s?.prepare?.(ax, az, { prefetch: true });
+      this.ctx.streaming?.prepare(ax, az, { prefetch: true }).catch(() => undefined);
     } catch {
       /* streaming */
     }
