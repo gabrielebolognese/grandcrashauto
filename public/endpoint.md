@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 399 · 2026-12-16
+Endpoint version: 400 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3808,7 +3808,10 @@ the street and settle in a heap; ram one fast enough and the car keeps going str
 single cubes off the walls. `R` (or `damage restore`) stands the houses back up. **Storefront glass:** when a shop,
 the diner or the gas-station shop breaks (D02), its whole window line bursts out onto the sidewalk. **Neon lamps:**
 street lamps glow, pool and light the street in their own colour (neon tubes in neon towns, lollipops in candy towns).
-Main streets never get an R01 lay-by.
+Main streets never get an R01 lay-by. **Road signs:** highway gantries before a junction add a panel for the nearest
+town reachable through that junction's country roads (`ASHFORD 4` with an arrow toward it), and a town's own country
+road has green `ASHFORD · 1.2 km` boards 40 m in from each end for the drivers heading in (towns the scan has already
+seen: from a cold start the first gantries may still be blank).
 
 **Blackout:** when a town's gas station starts its chain (or the flood hits the
 street) the town loses power 1–2 s later: windows, shop neon, signs and street lamps go dark (`⚡ BLACKOUT` toast at
@@ -5495,6 +5498,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v400 · 2026-12-16:** Highway gantries now point to the nearest town through the next junction (e.g. ASHFORD 4 with an arrow), and every town road has green ASHFORD · 1.2 km boards at both ends; drive any highway near a town (towns go, then head out) to see them.
 
 - **v399 · 2026-12-16:** Switching from one heavy machine straight into another no longer spawns it on top of the one you left; at most 4 parked machines are spawned at once (2 on phones). Try: machine tank; machine dozer
 

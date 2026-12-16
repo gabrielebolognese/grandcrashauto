@@ -216,6 +216,18 @@ export function teeLinks(hKey: string): EdgeRef[] {
   return out;
 }
 
+/** S05-b: memo hit only (main-thread sign lookups never place a junction): T-links of a highway junction or null. */
+export function teeLinksCached(hKey: string): EdgeRef[] | null {
+  checkSeed();
+  return tees.get(hKey) ?? null;
+}
+
+/** S05-b: memo hit only: present country edges at a country junction or null. */
+export function presentIncidentCCached(key: string): EdgeRef[] | null {
+  checkSeed();
+  return cPresent.get(key) ?? null;
+}
+
 /** All potential country edges at a country junction (lattice neighbours + T-links from highway junctions). */
 export function incidentC(key: string): EdgeRef[] {
   const seed = checkSeed();

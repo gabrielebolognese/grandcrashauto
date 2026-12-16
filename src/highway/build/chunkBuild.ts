@@ -12,7 +12,7 @@ import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
 import { PIER_TAG, bridgePlanOf, chunkHasPieces, type BridgePlan } from '../net/bridgePlan';
 import { len2, len3 } from '../../core/math';
-import { townWindowForRoute } from '../../features/towns/gen';
+import { townNearJunction, townSiteForRoute, townWindowForRoute } from '../../features/towns/gen';
 
 /**
  * Builds one streamed highway chunk (samples i0..i1 of an edge route): flat-shaded vertex-coloured geometry for the
@@ -401,6 +401,7 @@ export class ChunkBuilder {
         this.vistaEnd();
         this.siteSign();
       }
+      if (this.r.cls === 'country') this.townBoards(); // S05-b
       this.roadCollider();
       return this.out;
     }
@@ -1149,12 +1150,13 @@ export class ChunkBuilder {
       this.ptS(s, lc, 7.45, this.t3, 0);
       g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, (a2 + 1.3 - 0.75) / 2 + 0.3, 0.42, 0.32, C_STEEL);
       // panels facing the approaching traffic (traffic travels side·f → panel front faces −side·f)
-      const np = gt.panels.length;
+      const panels = this.townPanel(gt.panels, side, i);
+      const np = panels.length;
       const lane0 = this.a0, lane1 = a1;
       const pw = (lane1 - lane0) / np;
       const sP = s - side * 0.45;
       for (let k = 0; k < np; k++) {
-        const [name, arrow] = gt.panels[k];
+        const [name, arrow] = panels[k];
         const lm0 = lane0 + k * pw + 0.25, lm1 = lane0 + (k + 1) * pw - 0.25;
         const lmid = side * (lm0 + lm1) / 2;
         const half = (lm1 - lm0) / 2;
@@ -1169,6 +1171,53 @@ export class ChunkBuilder {
       }
     }
     this.setTag(-1);
+  }
+
+  /**
+   * S05-b: town names on the gantries: the nearest town reachable through the junction ahead (its country T-links)
+   * gets a panel "ASHFORD 4" with an arrow toward it (memoized verdicts only: none until the towns scan saw the area).
+   */
+  private townPanel(panels: [string, number][], side: number, i: number): [string, number][] {
+    if (panels.length >= 3) return panels;
+    const r = this.r;
+    const node = side > 0 ? r.desc.b : r.desc.a;
+    let town: ReturnType<typeof townNearJunction> = null;
+    try {
+      town = townNearJunction(node.key, node.x, node.z);
+    } catch {
+      town = null;
+    }
+    if (!town) return panels;
+    const name = town.name.toUpperCase();
+    for (const p of panels) if (p[0].toUpperCase() === name) return panels;
+    const gx = r.x[Math.max(0, Math.min(r.n, i))], gz = r.z[Math.max(0, Math.min(r.n, i))];
+    const km = Math.max(1, Math.round(len2(town.ax - gx, town.az - gz) / 1000));
+    // arrow: the town seen from the junction vs the travel direction (same rule as the destination panels)
+    const tdx = r.tx[Math.max(0, Math.min(r.n, i))] * side, tdz = r.tz[Math.max(0, Math.min(r.n, i))] * side;
+    const fx = town.ax - node.x, fz = town.az - node.z;
+    const fl = len2(fx, fz) || 1;
+    const dot = (tdx * fx + tdz * fz) / fl;
+    const cr = tdx * fz - tdz * fx;
+    const arrow = dot > 0.8 ? 0 : cr > 0 ? 1 : -1;
+    return [...panels, [`${name} ${km}`, arrow]];
+  }
+
+  /** S05-b: "ASHFORD · 1.2 km" boards on a town's country road, 40 m in from each end, facing the drivers heading in. */
+  private townBoards(): void {
+    const r = this.r;
+    let t: ReturnType<typeof townSiteForRoute> = null;
+    try {
+      t = townSiteForRoute(r);
+    } catch {
+      t = null;
+    }
+    if (!t) return;
+    const sc = (t.s0 + t.s1) / 2;
+    const name = t.site.name.toUpperCase();
+    const sA = r.trimA + 40, sB = r.L - r.trimB - 40;
+    const plain = (s: number) => r.kind[Math.max(0, Math.min(r.n, Math.round(s / r.ds)))] === K_ROAD;
+    if (sA < t.s0 - 120 && this.ownsStation(sA) && plain(sA)) this.board(sA, `${name} · ${((sc - sA) / 1000).toFixed(1)} km`, 0, 1);
+    if (sB > t.s1 + 120 && this.ownsStation(sB) && plain(sB)) this.board(sB, `${name} · ${((sB - sc) / 1000).toFixed(1)} km`, 0, -1);
   }
 
   /** Textured sign quad at station s facing −side·f, centred at lateral lc, half width hw, from h0 to h1. */
@@ -1986,18 +2035,18 @@ export class ChunkBuilder {
     this.board(sS, `${name} · ${(sS / 1000).toFixed(1)} km`, r.desc.ref.vista ? 3 : 1);
   }
 
-  /** A roadside board on the right of drivers travelling −s (toward the gate), facing them: two posts + panel. */
-  private board(s: number, text: string, style: number): void {
+  /** A roadside board on the right of drivers travelling dir·s (−1: toward the gate), facing them: two posts + panel. */
+  private board(s: number, text: string, style: number, dir = -1): void {
     const g = this.out.main;
-    const l = -(this.hw + 2.6);
+    const l = dir * (this.hw + 2.6);
     const [fx, fz] = this.tanS(s);
     for (const dl of [-1.7, 1.7]) {
       this.ptS(s, l + dl, 1.15, this.t3, 0);
       g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.07, 1.15, 0.07, C_STEEL);
     }
     this.ptS(s, l, 2.25, this.t3, 0);
-    g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 2.05, 0.6, 0.05, style === 3 ? C_SIGN_BROWN : C_SIGN_BLUE);
-    this.signQuad(s + 0.08, -1, l, 1.95, 1.72, 2.78, this.atlas.slot(text, style));
+    g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 2.05, 0.6, 0.05, style === 3 ? C_SIGN_BROWN : style === 0 ? C_SIGN_GREEN : C_SIGN_BLUE);
+    this.signQuad(s - dir * 0.08, dir, l, 1.95, 1.72, 2.78, this.atlas.slot(text, style));
   }
 
   // ───────────────────────────── R01-b: Narrows cable-stayed main span ─────────────────────────────

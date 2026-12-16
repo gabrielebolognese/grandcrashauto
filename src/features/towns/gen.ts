@@ -1,7 +1,7 @@
 import type { CorridorSegment } from '../../core/genTypes';
 import { CONFIG } from '../../config';
 import { hash32, hashString } from '../../core/rng';
-import { cEdgeByKey, countryEdgesNearRect, isCountryNode, nodeAny, presentIncidentC } from '../../highway/net/country';
+import { cEdgeByKey, countryEdgesNearRect, isCountryNode, nodeAny, presentIncidentC, presentIncidentCCached, teeLinksCached } from '../../highway/net/country';
 import { nearHome, parseIJ, type EdgeRef } from '../../highway/net/lattice';
 import { K_ROAD, getRoute, halfPavedAt, peekRoute, type EdgeRoute } from '../../highway/net/route';
 import { H, checkSeed, onSeedChange } from '../../highway/net/terrainSample';
@@ -251,12 +251,17 @@ const byKey = new Map<string, TownSite>();
 const layouts = new Map<string, TownLayout | null>();
 const MIX = newBiomeMix();
 const winMemo = new Map<string, [number, number] | null>();
+/** S05-b: route key → its town (with a window), highway junction key → the nearest town through its T-links. */
+const siteOfRoute = new Map<string, TownSite>();
+const nearJ = new Map<string, TownSite | null>();
 onSeedChange(() => {
   cand.clear();
   kept.clear();
   byKey.clear();
   layouts.clear();
   winMemo.clear();
+  siteOfRoute.clear();
+  nearJ.clear();
 });
 function trim(): void {
   if (cand.size > 20000) {
@@ -1358,13 +1363,77 @@ export function townWindowForRoute(r: EdgeRoute): [number, number] | null {
         const w = townWindow(s, r);
         if (w) out = [w.s0, w.s1];
       }
+      if (out) siteOfRoute.set(r.key, s);
     }
   } catch {
     out = null;
   }
   winMemo.set(r.key, out);
-  if (winMemo.size > 4000) winMemo.clear();
+  if (winMemo.size > 4000) {
+    winMemo.clear();
+    siteOfRoute.clear();
+  }
   return out;
+}
+
+/** S05-b: the town on a routed country edge with its main-street window (road signs), or null. */
+export function townSiteForRoute(r: EdgeRoute): { site: TownSite; s0: number; s1: number } | null {
+  const w = townWindowForRoute(r);
+  if (!w) return null;
+  const site = siteOfRoute.get(r.key);
+  return site ? { site, s0: w[0], s1: w[1] } : null;
+}
+
+/** Memo-only verdict of a country edge: the kept town, null = none, undefined = not decided yet. */
+function townOfEdgeCached(key: string): TownSite | null | undefined {
+  const c = cand.get(key);
+  if (c === undefined) return undefined;
+  if (!c) return null;
+  const k = kept.get(c.edge);
+  if (k === undefined) return undefined;
+  return k ? c : null;
+}
+
+/**
+ * S05-b (highway gantries): the nearest town reachable through a highway junction's country T-links (on a T-link
+ * itself or on another edge of its country junction), from memoized verdicts only: the main thread never places a
+ * junction here. Memoized once decided; null while the scan hasn't seen the area (a later chunk build asks again).
+ */
+export function townNearJunction(hKey: string, hx: number, hz: number): TownSite | null {
+  checkSeed();
+  const got = nearJ.get(hKey);
+  if (got !== undefined) return got;
+  const tees = teeLinksCached(hKey);
+  if (!tees) return null;
+  let best: TownSite | null = null, bd = Infinity, unknown = false;
+  const keys: string[] = [];
+  for (const e of tees) {
+    keys.push(e.key);
+    const inc = presentIncidentCCached(e.b);
+    if (!inc) {
+      unknown = true;
+      continue;
+    }
+    for (const e2 of inc) if (e2.key !== e.key) keys.push(e2.key);
+  }
+  for (const k of keys) {
+    const s = townOfEdgeCached(k);
+    if (s === undefined) {
+      unknown = true;
+      continue;
+    }
+    if (!s) continue;
+    const d = (s.ax - hx) ** 2 + (s.az - hz) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = s;
+    }
+  }
+  if (best || !unknown) {
+    nearJ.set(hKey, best);
+    if (nearJ.size > 2000) nearJ.clear();
+  }
+  return best;
 }
 
 // S05-b: R01 places no lay-by inside a main street (features.ts asks through the hook: no import cycle)
