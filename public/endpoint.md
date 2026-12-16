@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 68 · 2026-12-16
+Endpoint version: 69 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1265,6 +1265,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v69 · 2026-12-16:** Lane notes for the airports feature (no gameplay change).
 
 - **v68 · 2026-12-16:** Meteors: 'meteor big on me' (or Tab → Chaos → Meteors → Meteor hunting me) sends a rock that leads your car and re-aims until 2 s before impact; a red ring pulses where it will land. Swerve late and the near miss launches you instead.
 
