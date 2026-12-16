@@ -28,7 +28,8 @@ export function makeSplitUniforms(): SplitUniforms {
 }
 
 const SPLIT_VERT_DECL = '\nuniform mat4 uSplitM;\nvarying vec3 vSplitP;';
-const SPLIT_VERT = '\nvSplitP = (uSplitM * (modelMatrix * vec4(transformed, 1.0))).xyz;';
+// Z03: wheels are instanced (one InstancedMesh per car): the instance matrix is part of the car-space position
+const SPLIT_VERT = '\n#ifdef USE_INSTANCING\nvSplitP = (uSplitM * (modelMatrix * (instanceMatrix * vec4(transformed, 1.0)))).xyz;\n#else\nvSplitP = (uSplitM * (modelMatrix * vec4(transformed, 1.0))).xyz;\n#endif';
 const SPLIT_FRAG_DECL = '\nuniform vec4 uSplit; uniform float uSplitSide; varying vec3 vSplitP;';
 /** The cut: a plane torn by a little noise (both halves use the same function: no gap, no overlap). */
 const SPLIT_FRAG = `

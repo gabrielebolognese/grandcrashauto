@@ -50,6 +50,83 @@ const _c = new THREE.Color();
 const RED = new THREE.Color(1, 0.012, 0.006);
 const AMBER = new THREE.Color(1, 0.45, 0.05);
 const WHITE = new THREE.Color(1, 1, 1);
+const ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0);
+
+/**
+ * Z03 draw saver: one InstancedMesh (4) per wheel part per car (tyres, rims / the low-LOD wheel) instead of a Mesh per
+ * wheel. Instance i = wheel i's pivot × spin × its own (hidden) per-wheel mesh, refreshed in updateMatrixWorld (the
+ * renderer calls it right before drawing, after the vehicle wrote steer / spin). The per-wheel meshes stay under the
+ * spin objects (1-instance InstancedMeshes: same programs, no compile when one flies off): hidden while attached,
+ * shown when the pivot leaves the car (detached wheel debris), and the instance collapses to zero scale.
+ */
+class WheelSet extends THREE.InstancedMesh {
+  constructor(
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    private car: THREE.Object3D,
+    private wheels: WheelVisual[],
+    private solos: THREE.InstancedMesh[],
+    sphere: THREE.Sphere,
+  ) {
+    super(geo, mat, 4);
+    this.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.boundingSphere = sphere ?? null; // (undefined when three's clone() calls the constructor bare)
+    this.receiveShadow = true;
+    this.sync();
+  }
+
+  override updateMatrixWorld(force?: boolean): void {
+    super.updateMatrixWorld(force);
+    this.sync();
+  }
+
+  private sync(): void {
+    if (!this.wheels || !this.solos) return; // a bare clone: static copy
+    const arr = this.instanceMatrix.array as Float32Array;
+    let changed = false;
+    for (let i = 0; i < 4; i++) {
+      const w = this.wheels[i];
+      const solo = this.solos[i];
+      if (!w || !solo) continue;
+      const on = w.pivot.parent === this.car;
+      if (solo.visible === on) solo.visible = !on;
+      let m = ZERO_M;
+      if (on && w.pivot.visible && w.spin.visible) {
+        w.pivot.updateMatrix();
+        w.spin.updateMatrix();
+        m = _m.multiplyMatrices(w.pivot.matrix, w.spin.matrix).multiply(solo.matrix);
+      }
+      const e = m.elements;
+      const o = i * 16;
+      for (let k = 0; k < 16; k++) {
+        if (arr[o + k] !== e[k]) {
+          arr[o + k] = e[k];
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** spin.clone (thrown wheels: PlayerVehicle.wheelOff / explode): the copy shows its per-wheel meshes. */
+function cloneSpinShown(this: THREE.Object3D, recursive?: boolean): THREE.Object3D {
+  const c = THREE.Object3D.prototype.clone.call(this, recursive);
+  for (const ch of c.children) ch.visible = true;
+  return c;
+}
+
+/** A hidden 1-instance wheel part under a spin object (identity instance: the mesh's own transform places it). */
+function soloWheel(geo: THREE.BufferGeometry, mat: THREE.Material, name: string, right: boolean): THREE.InstancedMesh {
+  const m = new THREE.InstancedMesh(geo, mat, 1);
+  m.setMatrixAt(0, _m.identity());
+  m.name = name;
+  if (right) m.rotation.y = Math.PI;
+  m.updateMatrix();
+  m.receiveShadow = true;
+  m.visible = false;
+  return m;
+}
 
 interface DeformData {
   pos: Float32Array;
@@ -84,7 +161,7 @@ export class CarVisualImpl implements CarVisual {
   private PU: PaintUniforms;
   private TU: DetailUniforms; // trim / low detail
   private LU: DetailUniforms; // lamps
-  private RU: DetailUniforms; // rims
+  private RU: DetailUniforms; // rims (= LU on high LOD, TU on low: one carDetail material, Z03)
   private paintStd: THREE.MeshStandardMaterial | null = null;
   private paintPearl: THREE.MeshStandardMaterial | null = null;
   private paintPhysical = true;
@@ -108,6 +185,7 @@ export class CarVisualImpl implements CarVisual {
   private lightState = { brake: false, reverse: false, headlights: false, underglow: true };
   private glassLevel: 0 | 1 | 2 = 0;
   private wheelKey = '';
+  private wheelSets: WheelSet[] = [];
   private kitKey = '';
   private disposed = false;
 
@@ -128,12 +206,14 @@ export class CarVisualImpl implements CarVisual {
     this.PU = makePaintUniforms(this.uChar);
     this.TU = makeDetailUniforms(this.uChar);
     this.LU = makeDetailUniforms(this.uChar);
-    this.RU = makeDetailUniforms(this.uChar);
+    // Z03: rims share a detail material: lamps never tint (aMat.z 0) and rims never glow (aMat.w 0 = LT.NONE), and the
+    // low LOD's trim is the same unmapped variant.
+    this.RU = lod === 'high' ? this.LU : this.TU;
     this.atlas = createTrimAtlas('');
     this.glass = createGlassMaterial(this.uChar, this.SU);
     this.trimMat = createDetailMaterial(this.TU, lod === 'high' ? this.atlas : null, this.SU);
     this.lampMat = createDetailMaterial(this.LU, null, this.SU);
-    this.rimMat = createDetailMaterial(this.RU, null, this.SU);
+    this.rimMat = lod === 'high' ? this.lampMat : this.trimMat;
     this.tyreMat = createTyreMaterial(this.uChar, this.SU);
     if (!unitPlane) unitPlane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.glowMat = new THREE.MeshBasicMaterial({ map: getGlowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, color: 0x000000 });
@@ -206,6 +286,7 @@ export class CarVisualImpl implements CarVisual {
       const pivot = new THREE.Object3D();
       pivot.name = WHEEL_NAMES[i];
       const spin = new THREE.Object3D();
+      (spin as unknown as { clone: typeof cloneSpinShown }).clone = cloneSpinShown;
       pivot.add(spin);
       this.root.add(pivot);
       this.wheels.push({ pivot, spin });
@@ -246,6 +327,7 @@ export class CarVisualImpl implements CarVisual {
     this.plateChildren.clear();
     this.meshes.clear();
     this.deform.clear();
+    this.clearWheelSets();
     for (const w of this.wheels) w.pivot.removeFromParent();
     this.wheels.length = 0;
     this.shadowMesh?.removeFromParent();
@@ -323,6 +405,20 @@ export class CarVisualImpl implements CarVisual {
     }
   }
 
+  private clearWheelSets(): void {
+    for (const ws of this.wheelSets) {
+      ws.removeFromParent();
+      ws.dispose(); // instance buffer only (geometry = shared wheel cache, materials = this visual's)
+    }
+    this.wheelSets.length = 0;
+    for (const w of this.wheels) {
+      for (const c of [...w.spin.children]) {
+        w.spin.remove(c);
+        (c as THREE.InstancedMesh).dispose?.();
+      }
+    }
+  }
+
   private applyWheels(b: CarBuild): void {
     const key = `${b.wheels.rim}|${b.wheels.size}|${b.wheels.tyre}`;
     if (key === this.wheelKey) return;
@@ -337,27 +433,38 @@ export class CarVisualImpl implements CarVisual {
       [s.halfTrack, s.axleR],
       [-s.halfTrack, s.axleR],
     ];
+    this.clearWheelSets();
+    const tyreGeo = this.lod === 'high' ? getTyre(R, sw, s.wheelW) : getLowWheel(R, sw, s.wheelW);
+    const tyreMat = this.lod === 'high' ? this.tyreMat : this.rimMat;
+    const rimGeo = this.lod === 'high' ? getRim(b.wheels.rim, R - sw, s.wheelW) : null;
+    const tyres: THREE.InstancedMesh[] = [];
+    const rims: THREE.InstancedMesh[] = [];
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
       this.dims.wheelPositions[i].set(pos[i][0], R, pos[i][1]);
       w.pivot.position.copy(this.dims.wheelPositions[i]);
       this.home.set(WHEEL_NAMES[i], { p: w.pivot.position.clone(), q: w.pivot.quaternion.clone(), s: w.pivot.scale.clone() });
-      for (const c of [...w.spin.children]) w.spin.remove(c);
       const right = pos[i][0] < 0;
-      if (this.lod === 'high') {
-        const tyre = new THREE.Mesh(getTyre(R, sw, s.wheelW), this.tyreMat);
-        const rim = new THREE.Mesh(getRim(b.wheels.rim, R - sw, s.wheelW), this.rimMat);
-        tyre.name = 'tyre';
-        rim.name = 'rim';
-        if (right) tyre.rotation.y = rim.rotation.y = Math.PI;
-        tyre.receiveShadow = rim.receiveShadow = true;
-        w.spin.add(tyre, rim);
-      } else {
-        const m = new THREE.Mesh(getLowWheel(R, sw, s.wheelW), this.rimMat);
-        if (right) m.rotation.y = Math.PI;
-        w.spin.add(m);
+      const tyre = soloWheel(tyreGeo, tyreMat, this.lod === 'high' ? 'tyre' : 'wheel', right);
+      tyres.push(tyre);
+      w.spin.add(tyre);
+      if (rimGeo) {
+        const rim = soloWheel(rimGeo, this.rimMat, 'rim', right);
+        rims.push(rim);
+        w.spin.add(rim);
       }
     }
+    // one sphere around all four wheels (steer / suspension / spin stay inside it)
+    const sphere = new THREE.Sphere(new THREE.Vector3(0, R, (s.axleF + s.axleR) / 2), Math.abs(s.axleF - s.axleR) / 2 + s.halfTrack + R + 0.4);
+    const tyreSet = new WheelSet(tyreGeo, tyreMat, this.root, this.wheels, tyres, sphere);
+    tyreSet.name = this.lod === 'high' ? 'wheelTyres' : 'wheelsLow';
+    this.wheelSets.push(tyreSet);
+    if (rimGeo) {
+      const rimSet = new WheelSet(rimGeo, this.rimMat, this.root, this.wheels, rims, sphere.clone());
+      rimSet.name = 'wheelRims';
+      this.wheelSets.push(rimSet);
+    }
+    for (const ws of this.wheelSets) this.root.add(ws);
   }
 
   // ───────────────────────────── materials ─────────────────────────────
@@ -753,6 +860,8 @@ export class CarVisualImpl implements CarVisual {
     }
     this.root.remove(obj);
     this.detached.add(name);
+    const wi = WHEEL_NAMES.indexOf(name);
+    if (wi >= 0 && this.wheels[wi]) for (const c of this.wheels[wi].spin.children) c.visible = true; // Z03: leaves the instanced set
     return obj;
   }
 
@@ -775,6 +884,8 @@ export class CarVisualImpl implements CarVisual {
         this.plateChildren.delete(name);
       }
       this.root.add(obj);
+      const wi = WHEEL_NAMES.indexOf(name);
+      if (wi >= 0 && this.wheels[wi]) for (const c of this.wheels[wi].spin.children) c.visible = false; // back in the set
     }
     this.detached.clear();
     if (this.lod === 'high') {
@@ -842,7 +953,6 @@ export class CarVisualImpl implements CarVisual {
     }
     const trim = createDetailMaterial(det(this.TU), this.lod === 'high' ? this.atlas : null, SU);
     const lamp = createDetailMaterial(det(this.LU), null, SU);
-    const rim = createDetailMaterial(det(this.RU), null, SU);
     const glass = createGlassMaterial(uChar, SU);
     glass.mat.color.copy(this.glass.mat.color);
     glass.mat.opacity = this.glass.mat.opacity;
@@ -850,8 +960,7 @@ export class CarVisualImpl implements CarVisual {
     const tyre = createTyreMaterial(uChar, SU);
     const map = new Map<THREE.Material, THREE.Material>([
       [this.trimMat, trim],
-      [this.lampMat, lamp],
-      [this.rimMat, rim],
+      [this.lampMat, lamp], // (= this.rimMat on high LOD, trimMat on low: Z03)
       [this.glass.mat, glass.mat],
       [this.tyreMat, tyre],
     ]);
@@ -886,7 +995,8 @@ export class CarVisualImpl implements CarVisual {
         const cm = ch as THREE.Mesh;
         const mat = cm.isMesh ? map.get(cm.material as THREE.Material) : undefined;
         if (!mat) continue;
-        const c = new THREE.Mesh(cm.geometry, mat);
+        // Z03: the car's wheel programs are the instanced ones: a 1-instance mesh reuses them (no compile on split)
+        const c = new THREE.InstancedMesh(cm.geometry, mat, 1);
         c.rotation.copy(cm.rotation);
         c.receiveShadow = cm.receiveShadow;
         spin.add(c);
@@ -903,7 +1013,7 @@ export class CarVisualImpl implements CarVisual {
       colliderOffset: this.dims.colliderOffset.clone(),
       mass: this.dims.mass,
     };
-    const half = new SplitHalf(root, dims, wheels, SU, uChar, glass.U, [paint, trim, lamp, rim, glass.mat, tyre]);
+    const half = new SplitHalf(root, dims, wheels, SU, uChar, glass.U, [paint, trim, lamp, glass.mat, tyre]);
     half.setGlassDamage(this.glassLevel);
     return half;
   }
@@ -917,8 +1027,7 @@ export class CarVisualImpl implements CarVisual {
     this.paintPearl?.dispose();
     this.glass.mat.dispose();
     this.trimMat.dispose();
-    this.lampMat.dispose();
-    this.rimMat.dispose();
+    this.lampMat.dispose(); // (rimMat is lampMat or trimMat)
     this.tyreMat.dispose();
     this.glowMat.dispose();
     this.beamMat.dispose();

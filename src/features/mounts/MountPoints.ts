@@ -22,7 +22,7 @@ const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const ray = new THREE.Raycaster();
 /** Hardware other features hang on the root (never part of the body). */
-const SKIP_NAMES = new Set(['carmissiles-rack', 'carmissiles-pod']);
+const SKIP_NAMES = new Set(['carmissiles-rack', 'carmissiles-pod', 'wheelTyres', 'wheelRims', 'wheelsLow']); // T6 hook (ASK-T1 Z03): the car's instanced wheel sets are wheels
 
 export function newFrame(): MountFrame {
   return {

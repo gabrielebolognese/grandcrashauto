@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 573 · 2026-12-16
+Endpoint version: 574 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7632,6 +7632,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v574 · 2026-12-16:** Every car's four wheels now draw as two instanced meshes (tyres + rims) instead of eight, and lamps share the rim material: about 6 fewer draw calls per car. Try 'draws vehicle' or 'xray on'; wheels still fly off on 'wreck wheel'.
 
 - **v573 · 2026-12-16:** Sunbathers and a volleyball game now fill every Halcyon beach outside the city: the promenade east and west, Ferry Cove, Harbour Sands and the far-shore landing. They film when a crane falls or a ferry sinks. Try: teleport beach (or the beaches command, 'beaches go far').
 

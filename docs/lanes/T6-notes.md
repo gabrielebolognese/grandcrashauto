@@ -762,3 +762,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   F11 may voice `fleet.siren` (the fallback stays). Cruising fleet cars use headlights at night (`FleetVehicle.lights`).
 - V01: smoke never exercised spawning (boot link counted frames then); first live look at fleet rain is pending.
 - D02 consumes `createFractureFacadeMaterial`, `debris.spawn({facade})`, `rubble.addPile`, `register({parts})`.
+- ASK-T1-mxqojmvo (Z03 car draws): `CarVisualImpl` wheels = per car one `WheelSet` (InstancedMesh 4) for tyres + one
+  for rims (low LOD: one for the merged wheel), instance i = pivot × spin × the hidden per-wheel 1-instance mesh still
+  under each spin (shown when the pivot leaves the root: detachPart / `spin.clone` override for thrown wheels; same
+  instanced programs → no compile when a wheel flies). Synced in `WheelSet.updateMatrixWorld` (render time). Rims
+  share the lamp material on high LOD (`RU = LU`) and the trim material on low (`RU = TU`): lamps never tint, rims never
+  glow. SPLIT_VERT applies `instanceMatrix` (USE_INSTANCING). MountPoints SKIP_NAMES hook skips the sets. −6 draws per
+  high car, −3 per low car. Not seen in a browser (check `draws vehicle`, `xray on`, `wreck wheel`, car split).
