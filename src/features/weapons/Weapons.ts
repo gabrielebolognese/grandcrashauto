@@ -1,0 +1,1687 @@
+import * as THREE from 'three';
+import type RAPIER_T from '@dimforge/rapier3d-compat';
+import { CONFIG } from '../../config';
+import { G, RAPIER, groups } from '../../core/Physics';
+import { reportError } from '../../core/debugOverlay';
+import type { GameContext, HudButtonHandle } from '../../game/contracts';
+import { steer, type GuidanceCfg } from '../../missiles/guidance';
+import { WCFG } from './config';
+import { STARTER_WEAPONS } from './defs/starter';
+import { blastFx, damageCore, explosionScale, missileSystem } from './compat';
+import { Hitscan } from './Hitscan';
+import { carHostProvider, footHostProvider, planeHostProvider } from './hosts';
+import { WeaponInput } from './input';
+import { Models } from './Models';
+import {
+  F_BOUNCED, F_STUCK, F_TRACER, PK, PK_BALLISTIC, PK_DROPPED, PK_HITSCAN, PK_HOMING, PK_ROCKET, PK_THROWN, Projectiles,
+} from './Projectiles';
+import { addWeapon, weaponAt, weaponDef, weaponDefs, weaponIndex, weaponsFor } from './registry';
+import { WeaponSound } from './Sound';
+import { buildingSource, parkedSource, skySource } from './targets';
+import { Tracers } from './Tracers';
+import { Trails } from './Trails';
+import { WeaponHud } from './Hud';
+import { Lock } from './Lock';
+import { WeaponWheel } from './Wheel';
+
+import type {
+  DamageRequest, HitResult, HostKind, IWeapons, Loadout, LockState, ProjectileSpawn, SlotState, TargetSource,
+  WeaponDef, WeaponHost, WeaponTarget,
+} from './types';
+
+const UP = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _muz = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _fwd = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _hv = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const _d = new THREE.Vector3();
+const _vel = new THREE.Vector3();
+const _col = new THREE.Color();
+const GUIDE: GuidanceCfg = { terminal: 45, turnRate: 2.4, closeTurn: 5, closeRange: 600, lead: 0.9, minSpeed: 60 };
+const FX_FIREBALL: Record<string, number> = { sparks: 0, none: 0, small: 3.2, medium: 5, big: 8.5, huge: 18 };
+const WARHEAD: Record<string, 'small' | 'medium' | 'big' | 'nuke'> = { sparks: 'small', none: 'small', small: 'small', medium: 'medium', big: 'big', huge: 'big' };
+
+interface Beam { obj: THREE.Object3D | null; lx: number; ly: number; lz: number; ex: number; ey: number; ez: number; until: number; color: number; hit: boolean }
+interface SavedWeapons extends Record<string, unknown> { v: number; loadouts: Record<string, { ids: string[]; current: string }> }
+
+interface Flash { obj: THREE.Object3D | null; lx: number; ly: number; lz: number; dx: number; dy: number; dz: number; t0: number; size: number; color: number }
+
+/**
+ * X01 · WEAPON SYSTEM (`ctx.weapons`). Whatever the player controls has a loadout; FIRE / ALT / cycle / wheel act on
+ * the current weapon; projectiles live in one pooled SoA buffer; every hit goes through `damage()` (D01 when
+ * present, fallbacks before). Rendering: tracers + flames 1 draw call, one instanced mesh per model, smoke ribbons
+ * 1 draw call. See docs/part4/X01.md.
+ */
+export class Weapons implements IWeapons {
+  readonly name = 'weapons';
+  host: WeaponHost | null = null;
+  loadout: Loadout | null = null;
+  readonly lock: LockState = { target: null, progress: 0, locked: false, tone: 'none' };
+  readonly input: WeaponInput;
+  readonly hs: Hitscan;
+  readonly sound: WeaponSound;
+  pool: Projectiles | null = null;
+  tracers: Tracers | null = null;
+  models: Models | null = null;
+  trails: Trails | null = null;
+  /** Game-time clock (s). */
+  clock = 0;
+  /** Aim (LOCAL): where the shots converge, valid after the first update. */
+  readonly aimPoint = new THREE.Vector3();
+  readonly aimOrigin = new THREE.Vector3();
+  readonly aimDir = new THREE.Vector3(0, 0, 1);
+  aimDist = 0;
+  /** Screen-space crosshair (CSS px) and whether it is on screen. */
+  readonly cross = { x: 0, y: 0, on: false };
+  /** Agent / autopilot aim override. */
+  override: WeaponTarget | THREE.Vector3 | null = null;
+  /** Hold state from the UI (touch) and the agent. */
+  uiFire = false;
+  uiAlt = false;
+  agentFireT = 0;
+  agentAltT = 0;
+  agentTaps = 0;
+  switchT = 0;
+  overheatT = 0;
+  chargeT = 0;
+  zoomK = 0;
+  /** Total shots fired (tracer cadence, stats). */
+  shots = 0;
+  hits = 0;
+  lastHitT = -9;
+  /** Lock-on (Slice B) drives these. */
+  lockSystem: Lock | null = null;
+  hud: WeaponHud | null = null;
+  wheel: WeaponWheel | null = null;
+
+  private providers = new Map<string, () => WeaponHost | null>();
+  private sources: TargetSource[] = [];
+  private loadouts = new Map<HostKind, Loadout>();
+  private fireLatch = 0;
+  private altLatch = 0;
+  private altReleaseLatch = 0;
+  private fireHeldPrev = false;
+  private altHeldPrev = false;
+  private pendingShots = 0;
+  private pendingGap = 0;
+  private pendingT = 0;
+  private chordT = 0;
+  private chordCool = 0;
+  private chordQueue: number[] = [];
+  private chordNextT = 0;
+  private fireDownT = -9;
+  private altDownT = -9;
+  private castCursor = 0;
+  private flashes: Flash[] = [];
+  private flashHead = 0;
+  private fixedDt = 1 / 60;
+  private alpha = 0;
+  private lastFovWritten = -1;
+  private rigFov = 60;
+  private skyHp = new Map<string, number>();
+  private offs: (() => void)[] = [];
+  private inited = false;
+  private tmpTargets: WeaponTarget[] = [];
+  private stickyQueue: number[] = [];
+  private stickyNextT = 0;
+  /** Continuous beams (laser): one record per mount slot, drawn until `until`. */
+  private beams: Beam[] = [];
+  private beamLevel = 0;
+  private beamFireT = 0;
+  private overkillT = -99;
+  private store: { readonly data: SavedWeapons; update(fn: (d: SavedWeapons) => void): void } | null = null;
+
+  constructor(private ctx: GameContext) {
+    for (const d of STARTER_WEAPONS) addWeapon(d);
+    this.input = new WeaponInput(ctx, (d) => {
+      if (this.wheel?.open) this.wheel.flip(d);
+      else this.select(d > 0 ? 'next' : 'prev');
+    });
+    this.hs = new Hitscan(ctx);
+    this.sound = new WeaponSound(ctx);
+    this.registerHostProvider('car', carHostProvider(ctx));
+    this.registerHostProvider('plane', planeHostProvider(ctx));
+    this.registerHostProvider('foot', footHostProvider(ctx));
+    this.registerTargetSource(skySource(ctx));
+    this.registerTargetSource(parkedSource(ctx));
+    this.registerTargetSource(buildingSource(ctx));
+    const inp = this.input;
+    inp.registerAction('weapon.fire', { label: 'Fire', keys: ['Mouse0', 'KeyJ'], pad: ['FIRE'], touch: 'fire', modes: 'all', kind: 'hold' });
+    inp.registerAction('weapon.alt', { label: 'Alt fire (aim / lock / charge / detonate)', keys: ['Mouse2', 'KeyI'], pad: ['ALT'], touch: 'alt', modes: 'all', kind: 'hold' });
+    inp.registerAction('weapon.next', { label: 'Next weapon (also mouse wheel)', keys: ['BracketRight'], modes: 'all' });
+    inp.registerAction('weapon.prev', { label: 'Previous weapon (also mouse wheel)', keys: ['BracketLeft'], modes: 'all' });
+    inp.registerAction('weapon.wheel', { label: 'Weapon wheel (hold)', keys: ['KeyZ'], pad: ['WHEEL'], touch: 'weapon', modes: 'all', kind: 'hold' });
+    // phone: FIRE (hold = auto), ALT above it, the WEAPON chip beside FIRE (tap = next, long-press = wheel)
+    const ui = ctx.ui;
+    this.btnFire = ui.addButton({
+      id: 'weapon.fire', slot: 'fire', label: 'FIRE', icon: '✸', modes: 'all', action: 'weapon.fire', touchOnly: true,
+      visible: () => this.armed, progress: () => this.fireProgress(),
+    });
+    this.btnAlt = ui.addButton({
+      id: 'weapon.alt', slot: 'alt', label: 'AIM', icon: '◎', modes: 'all', action: 'weapon.alt', touchOnly: true,
+      visible: () => this.armed && (this.current?.alt ?? 'none') !== 'none', active: () => this.lock.locked,
+      progress: () => (this.lock.target && !this.lock.locked ? this.lock.progress : -1),
+    });
+    this.btnWpn = ui.addButton({
+      id: 'weapon.weapon', slot: 'weapon', label: 'Weapon', icon: '🔫', modes: 'all', touchOnly: true, longPressMs: WCFG.longPressMs,
+      visible: () => this.armed,
+      onPress: () => this.select('next'),
+      onLongPress: () => this.wheel?.openTouch(this.btnWpn?.el ?? null),
+    });
+  }
+
+  private btnFire: HudButtonHandle | null = null;
+  private btnAlt: HudButtonHandle | null = null;
+  private btnWpn: HudButtonHandle | null = null;
+  private btnDef: WeaponDef | null = null;
+
+  /** FIRE ring: reload progress, else heat (overheat = full), else hidden. */
+  private fireProgress(): number {
+    const s = this.slot;
+    if (!s) return -1;
+    if (s.reloadT > 0) return 1 - s.reloadT / Math.max(0.01, s.def.reloadS);
+    if (s.def.heatMax && s.heat > 0) return Math.min(1, s.heat / s.def.heatMax);
+    return -1;
+  }
+
+  /** Phone buttons follow the current weapon (icon, short name, ALT meaning). */
+  private syncButtons(): void {
+    const d = this.current;
+    if (!d || d === this.btnDef) return;
+    this.btnDef = d;
+    this.btnWpn?.setIcon(d.icon);
+    this.btnWpn?.setLabel(d.name.split(' ')[0]);
+    this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : 'AIM');
+    this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : '◎');
+  }
+
+  // ───────────────────────────── contract ─────────────────────────────
+  get current(): WeaponDef | null {
+    const L = this.loadout;
+    return L ? (L.slots[L.current]?.def ?? null) : null;
+  }
+  get defs(): readonly WeaponDef[] {
+    return weaponDefs();
+  }
+  get live(): number {
+    return this.pool?.n ?? 0;
+  }
+  get slot(): SlotState | null {
+    const L = this.loadout;
+    return L ? (L.slots[L.current] ?? null) : null;
+  }
+  /** The player can fire right now (driving, a host with a loadout, input not taken by a control room). */
+  get armed(): boolean {
+    return this.input.armed;
+  }
+
+  registerWeapon(def: WeaponDef): void {
+    if (!addWeapon(def)) return;
+    // new weapons join every existing loadout that can use them
+    for (const L of this.loadouts.values()) if (def.hosts.includes(L.host) && !L.slots.some((s) => s.def === def)) L.slots.push(this.newSlot(def));
+  }
+
+  registerHostProvider(mode: string, p: () => WeaponHost | null): void {
+    this.providers.set(mode, p);
+  }
+
+  registerTargetSource(src: TargetSource): void {
+    const i = this.sources.findIndex((s) => s.id === src.id);
+    if (i >= 0) this.sources[i] = src;
+    else this.sources.push(src);
+  }
+
+  targets(center: THREE.Vector3, radius: number, out: WeaponTarget[]): WeaponTarget[] {
+    out.length = 0;
+    for (const s of this.sources) {
+      try {
+        s.collect(center, radius, out);
+      } catch (err) {
+        reportError(`[weapons] target source ${s.id} threw`, err);
+      }
+    }
+    return out;
+  }
+
+  setLoadout(host: HostKind, ids: string[]): void {
+    const defs = ids.map((id) => weaponDef(id)).filter((d): d is WeaponDef => !!d);
+    if (!defs.length) return;
+    const L = this.loadoutFor(host);
+    const cur = L.slots[L.current]?.def;
+    L.slots = defs.map((d) => L.slots.find((s) => s.def === d) ?? this.newSlot(d));
+    L.current = Math.max(0, L.slots.findIndex((s) => s.def === cur));
+    this.persist(L);
+    if (this.loadout === L) this.ctx.events.emit('weaponSwitched', { id: L.slots[L.current].def.id });
+  }
+
+  select(id: string | 'next' | 'prev'): boolean {
+    const L = this.loadout ?? (this.host ? this.loadoutFor(this.host.kind) : null);
+    if (!L || !L.slots.length) return false;
+    let i = L.current;
+    if (id === 'next') i = (L.current + 1) % L.slots.length;
+    else if (id === 'prev') i = (L.current - 1 + L.slots.length) % L.slots.length;
+    else {
+      i = L.slots.findIndex((s) => s.def.id === id);
+      if (i < 0) {
+        const d = weaponDef(id);
+        if (!d || !d.hosts.includes(L.host)) return false;
+        L.slots.push(this.newSlot(d));
+        i = L.slots.length - 1;
+      }
+    }
+    if (i === L.current) return true;
+    L.current = i;
+    this.switchT = WCFG.switchS;
+    this.chargeT = 0;
+    this.pendingShots = 0;
+    this.lockSystem?.reset();
+    this.sound.click('switch');
+    this.persist(L);
+    this.ctx.events.emit('weaponSwitched', { id: L.slots[i].def.id });
+    return true;
+  }
+
+  trigger(fire: boolean, alt?: boolean): void {
+    this.uiFire = fire;
+    if (alt !== undefined) this.uiAlt = alt;
+  }
+
+  aimAt(t: WeaponTarget | THREE.Vector3 | null): void {
+    this.override = t ? ((t as WeaponTarget).key !== undefined ? t : (t as THREE.Vector3).clone()) : null;
+  }
+
+  lockTarget(t: WeaponTarget | null): void {
+    this.lockSystem?.force(t);
+  }
+
+  fireFrom(host: WeaponHost, id: string, o?: { target?: WeaponTarget; dir?: THREE.Vector3; at?: THREE.Vector3 }): void {
+    const def = weaponDef(id);
+    if (!def) return;
+    host.object.updateWorldMatrix(true, false);
+    const at = o?.at ?? o?.target?.pos ?? null;
+    if (at) this.fireDef(def, host, null, 1, at, o?.target ?? null, null);
+    else if (o?.dir) this.fireDef(def, host, null, 1, null, o?.target ?? null, o.dir);
+    else {
+      _fwd.set(0, 0, 1).applyQuaternion(host.object.getWorldQuaternion(_q));
+      this.fireDef(def, host, null, 1, null, o?.target ?? null, _fwd);
+    }
+  }
+
+  spawnProjectile(o: ProjectileSpawn): number {
+    const def = typeof o.weapon === 'string' ? weaponDef(o.weapon) : o.weapon;
+    if (!def || !this.pool) return -1;
+    _dir.copy(o.dir).normalize();
+    return this.spawn(def, o.host ?? null, o.position, _dir, o.inherit ?? null, o.target ?? null, o.power ?? 1, o.exclude ?? o.host?.excludeBody ?? null, o.speed);
+  }
+
+  hitscan(origin: THREE.Vector3, dir: THREE.Vector3, range: number, exclude?: RAPIER_T.RigidBody | null): HitResult | null {
+    return this.hs.cast(origin, dir, range, exclude ?? null, true);
+  }
+
+  clear(): void {
+    const P = this.pool;
+    if (P) {
+      for (let i = 0; i < P.hi; i++) if (P.alive[i]) this.kill(i);
+    }
+    this.trails?.clear();
+    this.stickyQueue.length = 0;
+    this.pendingShots = 0;
+    this.chordQueue.length = 0;
+    for (const f of this.flashes) f.t0 = -9;
+    for (const b of this.beams) b.until = -9;
+    this.agentFireT = this.agentAltT = 0;
+    this.agentTaps = 0;
+    this.lockSystem?.reset();
+  }
+
+  // ───────────────────────────── lifecycle ─────────────────────────────
+  init(): void {
+    if (this.inited) return;
+    this.inited = true;
+    const { ctx } = this;
+    const scene = ctx.engine.scene;
+    this.pool = new Projectiles(Math.max(64, (WCFG.pool as Record<string, number>).high ?? 512));
+    this.applyQuality();
+    this.tracers = new Tracers(scene, Math.max(64, WCFG.tracerCap));
+    this.models = new Models(scene, 128);
+    this.trails = new Trails(scene, 8);
+    this.hud = new WeaponHud(ctx, this);
+    this.lockSystem = new Lock(ctx, this);
+    this.wheel = new WeaponWheel(ctx, this);
+    for (let i = 0; i < 24; i++) this.flashes.push({ obj: null, lx: 0, ly: 0, lz: 0, dx: 0, dy: 0, dz: 1, t0: -9, size: 0, color: 0 });
+    for (let i = 0; i < 4; i++) this.beams.push({ obj: null, lx: 0, ly: 0, lz: 0, ex: 0, ey: 0, ez: 0, until: -9, color: 0, hit: false });
+    this.store = ctx.save.feature<SavedWeapons>('weapons', { v: 1, loadouts: {} });
+    // D01 (when present): a single shot destroying something far bigger than its blast → the overkill echo
+    this.offs.push(ctx.events.on('damage.destroyed', (e) => this.onDestroyed(e as { position?: THREE.Vector3; size?: number; source?: string })));
+    const ev = ctx.events;
+    this.offs.push(
+      ev.on('originShift', ({ delta }) => {
+        this.pool?.shift(delta.x, delta.z);
+        this.trails?.shift(delta.x, delta.z);
+        this.aimPoint.sub(delta);
+        this.aimOrigin.sub(delta);
+        if (this.override && !(this.override as WeaponTarget).key) (this.override as THREE.Vector3).sub(delta);
+        for (const f of this.flashes) if (!f.obj) {
+          f.lx -= delta.x;
+          f.lz -= delta.z;
+        }
+        for (const b of this.beams) {
+          b.ex -= delta.x;
+          b.ez -= delta.z;
+          if (!b.obj) {
+            b.lx -= delta.x;
+            b.lz -= delta.z;
+          }
+        }
+      }),
+      ev.on('qualityChanged', () => this.applyQuality()),
+      ev.on('carReset', () => this.clear()),
+      ev.on('planeSpawned', () => this.clear()),
+      ev.on('controlChanged', () => this.clear()), // Become: projectiles and charges go, loadouts stay
+      ev.on('modeChanged', () => {
+        this.input.releaseAll();
+        this.uiFire = this.uiAlt = false;
+        this.lockSystem?.reset();
+      }),
+      ev.on('stateChanged', ({ to }) => {
+        if (to !== 'driving') {
+          this.input.releaseAll();
+          this.input.armed = false;
+          this.uiFire = this.uiAlt = false;
+          this.wheel?.close(false);
+          this.hud?.update(0, false);
+          this.sound.tone('none');
+        }
+      }),
+    );
+  }
+
+  /** Live projectile cap by quality (160 / 256 / 512): the oldest non-homing one is recycled beyond it. */
+  private applyQuality(): void {
+    const lvl = (this.ctx.quality.level as string) ?? 'medium';
+    if (this.pool) this.pool.limit = Math.min(this.pool.cap, (WCFG.pool as Record<string, number>)[lvl] ?? 256);
+  }
+
+  /** Pre-compile the materials (tracers, models, ribbons) behind the loading screen. */
+  warmup(): void {
+    for (const o of [this.tracers?.mesh, this.trails?.mesh]) if (o) o.userData.warmup = true;
+  }
+
+  dispose(): void {
+    for (const f of this.offs) f();
+    this.offs = [];
+    this.clear();
+    this.tracers?.dispose();
+    this.models?.dispose();
+    this.trails?.dispose();
+    this.hud?.dispose();
+    this.wheel?.dispose();
+    this.btnFire?.remove();
+    this.btnAlt?.remove();
+    this.btnWpn?.remove();
+    this.input.dispose();
+    this.sound.dispose();
+  }
+
+  // ───────────────────────────── loadouts ─────────────────────────────
+  private newSlot(def: WeaponDef): SlotState {
+    return { def, ammo: def.mag, reloadT: 0, heat: 0, cooldownT: 0 };
+  }
+
+  loadoutFor(kind: HostKind): Loadout {
+    let L = this.loadouts.get(kind);
+    if (!L) {
+      // the last loadout of this host (saved), else every weapon it can use
+      const saved = this.store?.data.loadouts?.[kind];
+      const defs = saved?.ids?.map((id) => weaponDef(id)).filter((d): d is WeaponDef => !!d && d.hosts.includes(kind)) ?? [];
+      const list = defs.length ? defs : weaponsFor(kind);
+      L = { host: kind, slots: list.map((d) => this.newSlot(d)), current: 0 };
+      if (saved?.current) L.current = Math.max(0, L.slots.findIndex((s) => s.def.id === saved.current));
+      this.loadouts.set(kind, L);
+    }
+    return L;
+  }
+
+  /** Remember the loadout + current weapon of a host (Save, one versioned key, via Z00's save.feature). */
+  private persist(L: Loadout): void {
+    this.store?.update((d) => {
+      d.loadouts ??= {};
+      d.loadouts[L.host] = { ids: L.slots.map((s) => s.def.id), current: L.slots[L.current]?.def.id ?? '' };
+    });
+  }
+
+  /** The controllable now: provider for the current mode (on foot is 'foot' while the walker is out). */
+  private resolveHost(): WeaponHost | null {
+    const { ctx } = this;
+    if (ctx.game.state !== 'driving') return null;
+    const mode = ctx.game.mode === 'plane' && ctx.walker.active ? 'foot' : (ctx.game.mode as string);
+    const p = this.providers.get(mode);
+    if (!p) return null;
+    try {
+      return p();
+    } catch (err) {
+      reportError(`[weapons] host provider ${mode} threw`, err);
+      return null;
+    }
+  }
+
+  // ───────────────────────────── per fixed step ─────────────────────────────
+  fixedUpdate(dt: number): void {
+    const { ctx } = this;
+    this.fixedDt = dt;
+    if (ctx.game.state !== 'driving' || ctx.replay?.active) return;
+    this.clock += dt;
+    this.hs.casts = 0;
+    if (this.loadout && this.host) this.stepFire(dt);
+    this.stepSticky();
+    this.stepProjectiles(dt);
+  }
+
+  private wantFire(): boolean {
+    return this.input.held('weapon.fire') || this.uiFire || this.agentFireT > 0;
+  }
+
+  private wantAlt(): boolean {
+    return this.input.held('weapon.alt') || this.uiAlt || this.agentAltT > 0;
+  }
+
+  private stepFire(dt: number): void {
+    const L = this.loadout!;
+    const host = this.host!;
+    if (this.agentFireT > 0) this.agentFireT = Math.max(0, this.agentFireT - dt);
+    if (this.agentAltT > 0) {
+      this.agentAltT = Math.max(0, this.agentAltT - dt);
+      if (this.agentAltT === 0) this.altReleaseLatch++;
+    }
+    const slot = L.slots[L.current];
+    for (const s of L.slots) {
+      if (s.cooldownT > 0) s.cooldownT = Math.max(-0.05, s.cooldownT - dt);
+      else if (s.cooldownT < 0) s.cooldownT = 0;
+      if (s.reloadT > 0) {
+        s.reloadT -= dt;
+        if (s.reloadT <= 0) {
+          s.reloadT = 0;
+          s.ammo = s.def.mag;
+          if (s === slot) this.sound.click('reload');
+        }
+      }
+    }
+    if (this.overheatT > 0) this.overheatT = Math.max(0, this.overheatT - dt);
+    if (this.chordCool > 0) this.chordCool -= dt;
+    const fire = this.wantFire();
+    const alt = this.wantAlt();
+    if (!fire && !(slot.def.alt === 'charge' && alt)) {
+      for (const s of L.slots) if (s.heat > 0) s.heat = Math.max(0, s.heat - (s.def.coolPerS ?? 0) * dt);
+    } else for (const s of L.slots) if (s !== slot && s.heat > 0) s.heat = Math.max(0, s.heat - (s.def.coolPerS ?? 0) * dt);
+    // edges
+    const firePress = this.fireLatch > 0 || (fire && !this.fireHeldPrev);
+    const altPress = this.altLatch > 0 || (alt && !this.altHeldPrev);
+    if (firePress) this.fireDownT = this.clock;
+    if (altPress) this.altDownT = this.clock;
+    const altRelease = this.altReleaseLatch > 0 || (!alt && this.altHeldPrev);
+    this.fireLatch = this.altLatch = this.altReleaseLatch = 0;
+    this.fireHeldPrev = fire;
+    this.altHeldPrev = alt;
+    if (this.agentTaps > 0 && this.switchT <= 0) {
+      this.agentTaps--;
+      this.tryFire(slot, host, 1, true);
+    }
+
+    // "everything at once": FIRE + ALT held 1 s → every slot fires one salvo, 0.12 s apart
+    if (this.chordQueue.length) {
+      this.chordNextT -= dt;
+      if (this.chordNextT <= 0) {
+        const i = this.chordQueue.shift()!;
+        const s = L.slots[i];
+        if (s) this.fireSlotOnce(s, host);
+        this.chordNextT = WCFG.chordGapS;
+      }
+      return;
+    }
+    // the chord: FIRE + ALT pressed together (within 0.35 s) and held — not ALT-locking then firing
+    if (fire && alt && this.chordCool <= 0 && Math.abs(this.fireDownT - this.altDownT) < 0.35) {
+      this.chordT += dt;
+      if (this.chordT >= WCFG.chordHoldS) {
+        this.chordT = 0;
+        this.chordCool = WCFG.chordCooldownS + L.slots.length * WCFG.chordGapS;
+        for (let i = 0; i < L.slots.length; i++) this.chordQueue.push(i);
+        this.chordNextT = 0;
+        this.ctx.events.emit('toast', { text: '💥 EVERYTHING AT ONCE', ms: 1400 });
+        this.ctx.cameraRig.shake(0.5, 0.5);
+        return;
+      }
+    } else this.chordT = 0;
+
+    if (this.switchT > 0) {
+      this.switchT -= dt;
+      return;
+    }
+    if (this.wheel?.open) return; // choosing: no shots (LB / RB flip pages)
+    const def = slot.def;
+    // alt behaviours
+    if (def.alt === 'detonate' && altPress) this.detonateStickies(def);
+    if (def.fire.mode === 'charge' || def.alt === 'charge') {
+      if (alt) this.chargeT = Math.min(3, this.chargeT + dt);
+      if (altRelease && this.chargeT > 0) {
+        const p = THREE.MathUtils.clamp((this.chargeT - 0.2) / 2.8, 0, 1);
+        this.chargeT = 0;
+        this.tryFire(slot, host, 0.25 + 0.75 * p, true);
+      }
+      if (def.fire.mode === 'charge') return;
+    }
+    // queued burst / salvo shots
+    if (this.pendingShots > 0) {
+      this.pendingT -= dt;
+      while (this.pendingShots > 0 && this.pendingT <= 0) {
+        this.pendingShots--;
+        this.pendingT += this.pendingGap;
+        this.fireShot(slot, host, 1);
+      }
+      return;
+    }
+    switch (def.fire.mode) {
+      case 'auto': {
+        if (!fire) break;
+        let guard = 4;
+        while (slot.cooldownT <= 0 && guard-- > 0) if (!this.tryFire(slot, host, 1, false)) break;
+        break;
+      }
+      case 'semi':
+        if (firePress) this.tryFire(slot, host, 1, false);
+        break;
+      case 'burst':
+      case 'salvo':
+        if (firePress && slot.cooldownT <= 0 && this.canFire(slot)) {
+          const n = def.fire.mode === 'burst' ? (def.fire.burst ?? 3) : (def.fire.perShot ?? 6);
+          this.pendingShots = n;
+          this.pendingGap = def.fire.mode === 'burst' ? 1 / Math.max(1, def.fire.rate) : (def.fire.salvoS ?? 1) / n;
+          this.pendingT = 0;
+          slot.cooldownT = this.pendingGap * n + 1 / Math.max(0.1, def.fire.rate);
+        }
+        break;
+    }
+  }
+
+  private canFire(slot: SlotState): boolean {
+    if (this.overheatT > 0) return false;
+    if (slot.reloadT > 0) return false;
+    if (slot.ammo <= 0) {
+      slot.reloadT = slot.def.reloadS;
+      this.sound.click('empty');
+      return false;
+    }
+    return true;
+  }
+
+  /** One shot of the current weapon if the gun allows it (cooldown, ammo, heat). */
+  private tryFire(slot: SlotState, host: WeaponHost, power: number, ignoreCooldown: boolean): boolean {
+    if (!ignoreCooldown && slot.cooldownT > 0) return false;
+    if (!this.canFire(slot)) return false;
+    this.fireShot(slot, host, power);
+    slot.cooldownT += 1 / Math.max(0.1, slot.def.fire.rate);
+    if (slot.cooldownT < 0) slot.cooldownT = 0;
+    return true;
+  }
+
+  /** Chord: one shot / salvo per slot, ignoring cooldowns once. */
+  private fireSlotOnce(slot: SlotState, host: WeaponHost): void {
+    const d = slot.def;
+    if (d.alt === 'detonate') {
+      this.fireShot(slot, host, 1);
+      return;
+    }
+    const n = d.category === 'gun' ? 8 : d.fire.mode === 'salvo' ? (d.fire.perShot ?? 4) : 1;
+    for (let k = 0; k < n; k++) this.fireShot(slot, host, 1);
+  }
+
+  private fireShot(slot: SlotState, host: WeaponHost, power: number): void {
+    const def = slot.def;
+    // god mode: reserve ammo is infinite (magazines + reloads are rhythm); "bottomless" skips reloads too
+    if (!WCFG.bottomless) {
+      slot.ammo = Math.max(0, slot.ammo - 1);
+      if (slot.ammo <= 0) slot.reloadT = def.reloadS;
+    }
+    if (def.heatMax) {
+      slot.heat += 1;
+      if (slot.heat >= def.heatMax) {
+        this.overheatT = WCFG.overheatLockS;
+        this.sound.click('overheat');
+      }
+    }
+    const target = this.lock.locked ? this.lock.target : (this.override as WeaponTarget | null)?.key ? (this.override as WeaponTarget) : null;
+    this.fireDef(def, host, slot, power, this.aimPoint, target, null);
+  }
+
+  private mountCursor = 0;
+
+  /** Fire `def` from `host` toward `at` (or along `dirOverride`). */
+  private fireDef(def: WeaponDef, host: WeaponHost, slot: SlotState | null, power: number, at: THREE.Vector3 | null, target: WeaponTarget | null, dirOverride: THREE.Vector3 | null): void {
+    const { ctx } = this;
+    const ms = host.mounts;
+    if (!ms.length) return;
+    // pick the mount: guns alternate gun*, launchers alternate pod*, drops use the belly
+    const prefix = def.category === 'gun' ? 'gun' : def.projectile.kind === 'dropped' ? 'belly' : 'pod';
+    let mi = -1;
+    let count = 0;
+    for (let k = 0; k < ms.length; k++) if (ms[k].name.startsWith(prefix)) count++;
+    if (count) {
+      let want = this.mountCursor++ % count;
+      for (let k = 0; k < ms.length; k++) if (ms[k].name.startsWith(prefix) && want-- === 0) { mi = k; break; }
+    }
+    if (mi < 0) mi = 0;
+    if (def.projectile.kind === 'beam') {
+      // a beam stays on one mount (no alternation flicker)
+      mi = Math.max(0, ms.findIndex((x) => x.name.startsWith(prefix)));
+    }
+    const m = ms[mi];
+    host.object.updateWorldMatrix(true, false);
+    _muz.copy(m.local).applyMatrix4(host.object.matrixWorld);
+    host.velocity(_hv);
+    if (def.projectile.kind === 'beam') {
+      this.beamTick(def, host, mi, at, dirOverride);
+      return;
+    }
+    if (def.custom) {
+      _dir.copy(at ?? _v.copy(_muz).add(dirOverride ?? _fwd.set(0, 0, 1).applyQuaternion(host.object.quaternion))).sub(_muz).normalize();
+      try {
+        def.custom({ ctx, weapons: this, def, host, slot: slot ?? this.newSlot(def), muzzle: _muz, dir: _dir, aim: at ?? this.aimPoint, target, power });
+      } catch (err) {
+        reportError(`[weapons] custom fire ${def.id} threw`, err);
+      }
+      return;
+    }
+    const n = def.fire.mode === 'salvo' ? 1 : (def.fire.perShot ?? 1);
+    for (let k = 0; k < n; k++) {
+      if (dirOverride) _dir.copy(dirOverride).normalize();
+      else if (at) {
+        _dir.copy(at).sub(_muz);
+        const kind = def.projectile.kind;
+        if (target && kind !== 'hitscan') {
+          // lead a moving target (relative to the launcher's velocity) by the time of flight
+          const tof = _dir.length() / Math.max(30, def.projectile.speed);
+          _dir.addScaledVector(target.vel, tof * 0.9).addScaledVector(_hv, -tof * (kind === 'rocket' ? 1 : 0.5));
+        }
+        const len = _dir.length();
+        if (len < 0.5) _fwd.set(0, 0, 1).applyQuaternion(host.object.getWorldQuaternion(_q)), _dir.copy(_fwd);
+        else _dir.multiplyScalar(1 / len);
+        if ((kind === 'thrown' || kind === 'ballistic') && len > 0.5) this.loft(_dir, at, def.projectile.speed * (0.6 + 0.4 * power), def.projectile.gravity ?? 1);
+      } else _dir.set(0, 0, 1).applyQuaternion(host.object.getWorldQuaternion(_q));
+      if (def.projectile.kind === 'dropped') {
+        // released: the host's velocity, nose along it, a small push down
+        _dir.copy(_hv).normalize();
+        if (_dir.lengthSq() < 0.5) _dir.set(0, -1, 0);
+      }
+      jitter(_dir, def.fire.spreadRad);
+      this.spawn(def, host, _muz, _dir, _hv, target, power, host.excludeBody ?? null);
+    }
+    // muzzle flash, smoke, light, sound, shake, event
+    const big = def.category !== 'gun';
+    const fl = this.flashes[this.flashHead];
+    this.flashHead = (this.flashHead + 1) % this.flashes.length;
+    fl.obj = host.object;
+    fl.lx = m.local.x;
+    fl.ly = m.local.y;
+    fl.lz = m.local.z + (big ? 0.4 : 0.3);
+    _v.copy(_dir).applyQuaternion(_q.copy(host.object.getWorldQuaternion(_q)).invert());
+    fl.dx = _v.x;
+    fl.dy = _v.y;
+    fl.dz = _v.z;
+    fl.t0 = this.clock;
+    fl.size = def.category === 'gun' ? 0.9 : 1.8;
+    fl.color = def.color ?? 0xffd9a0;
+    if (big) {
+      if (def.projectile.kind === 'rocket' || def.projectile.kind === 'homing') {
+        ctx.fx.flash?.(_muz.x, _muz.y, _muz.z, 18, 0.12, 14);
+        ctx.fx.smoke(_muz, 0.25);
+      }
+      if (host.team === 'player') ctx.cameraRig.shake(0.12, 0.18);
+    }
+    this.sound.shot(def.sound, _muz, 1);
+    this.shots++;
+    ctx.events.emit('weaponFired', { weapon: def.id, host: host.kind, position: _muz, dir: _dir });
+  }
+
+  /**
+   * One beam tick (rate Hz while held): a ray from the mount toward the aim point, damage at the hit (kind 'beam'),
+   * scorch marks and small fires where it cuts, and the visual beam held until the next tick.
+   */
+  private beamTick(def: WeaponDef, host: WeaponHost, mi: number, at: THREE.Vector3 | null, dirOverride: THREE.Vector3 | null): void {
+    const { ctx } = this;
+    const m = host.mounts[mi];
+    if (dirOverride) _dir.copy(dirOverride).normalize();
+    else if (at) _dir.copy(at).sub(_muz).normalize();
+    else _dir.set(0, 0, 1).applyQuaternion(host.object.getWorldQuaternion(_q));
+    const range = def.projectile.range ?? 1200;
+    const hit = this.hs.cast(_muz, _dir, range, host.excludeBody ?? null, true);
+    const b = this.beams[mi % this.beams.length];
+    b.obj = host.object;
+    b.lx = m.local.x;
+    b.ly = m.local.y;
+    b.lz = m.local.z;
+    if (hit) b.ex = hit.point.x, b.ey = hit.point.y, b.ez = hit.point.z;
+    else b.ex = _muz.x + _dir.x * range, b.ey = _muz.y + _dir.y * range, b.ez = _muz.z + _dir.z * range;
+    b.until = this.clock + 1.6 / Math.max(1, def.fire.rate);
+    b.color = def.color ?? 0x7ff0ff;
+    b.hit = !!hit;
+    this.beamFireT = this.clock;
+    this.shots++;
+    if (hit) {
+      _p.copy(hit.point);
+      _n.copy(hit.normal);
+      this.damage({ position: _p, radius: def.hit.radius, impulse: def.hit.impulse, kind: 'beam', source: `weapons.${def.id}`, collider: hit.collider >= 0 ? hit.collider : undefined, dir: _dir, normal: _n }, def, host, null);
+      if (host.team === 'player') this.lastHitT = this.clock;
+    }
+    ctx.events.emit('weaponFired', { weapon: def.id, host: host.kind, position: _muz, dir: _dir });
+  }
+
+  /** Beam hits: white-hot sparks, scorch lines on walls, the ground left burning (rate-limited). */
+  private beamFx(req: DamageRequest, kind: string | null, material: string | null): void {
+    const { ctx } = this;
+    const p = req.position;
+    const n = req.normal ?? UP;
+    if (material === 'water' || (req.collider === undefined && this.hs.waterAt(p.x, p.z))) {
+      if (this.shots % 3 === 0) ctx.fx.steam?.(p, 1.2);
+      return;
+    }
+    ctx.fx.sparks(p, n, 0.35);
+    if (this.shots % 3 === 0 && (kind === 'building' || Math.abs(n.y) < 0.6)) ctx.fx.scorch?.(p, n, 0.5);
+    if (this.shots % 10 === 0) {
+      if (kind === 'building' || kind === 'parkedCar' || kind === 'plane') ctx.fx.smoke(p, 0.4);
+      else ctx.fx.fuelFire?.({ position: p, size: 0.8, duration: 3.5, onWater: false });
+    }
+  }
+
+  /** D01's 'damage.destroyed': a weapon shot that took down something ≥ 10× its blast → the overkill echo. */
+  private onDestroyed(e: { position?: THREE.Vector3; size?: number; source?: string }): void {
+    if (!e?.source?.startsWith('weapons.') || !e.position) return;
+    const def = weaponDef(e.source.slice(8));
+    const r = def ? Math.max(1, def.hit.radius) : 1;
+    if ((e.size ?? 0) >= WCFG.overkill.ratio * r) this.overkill(e.position);
+  }
+
+  /**
+   * OVERKILL ECHO (X01's touch): one shot drops something ten times bigger than its own blast → 1.2 s at 0.25×,
+   * a toast, a long camera shake (the boom arrives late with the audio's distance delay).
+   */
+  private overkill(at: THREE.Vector3): void {
+    const { ctx } = this;
+    if (this.clock - this.overkillT < 6) return;
+    this.overkillT = this.clock;
+    const O = WCFG.overkill;
+    ctx.game.slowMo(O.scale, O.seconds);
+    const d = ctx.engine.camera.position.distanceTo(at);
+    ctx.events.emit('toast', { text: `☄ OVERKILL · ${d < 1000 ? `${d.toFixed(0)} m` : `${(d / 1000).toFixed(1)} km`}`, ms: 1600 });
+    ctx.cameraRig.shake(0.35, 1.4);
+  }
+
+  /** Elevate a unit direction so a ballistic shot at `speed` lands on `at` (low arc; 45° when out of reach). */
+  private loft(dir: THREE.Vector3, at: THREE.Vector3, speed: number, gk: number): void {
+    const g = Math.abs(CONFIG.physics.gravity) * gk;
+    _v.copy(at).sub(_muz);
+    const h = _v.y;
+    const d = Math.hypot(_v.x, _v.z);
+    if (d < 1 || g <= 0) return;
+    const v2 = speed * speed;
+    const disc = v2 * v2 - g * (g * d * d + 2 * h * v2);
+    const ang = disc >= 0 ? Math.atan((v2 - Math.sqrt(disc)) / (g * d)) : Math.PI / 4;
+    const hx = _v.x / d, hz = _v.z / d;
+    dir.set(hx * Math.cos(ang), Math.sin(ang), hz * Math.cos(ang));
+  }
+
+  // ───────────────────────────── projectiles ─────────────────────────────
+  private spawn(def: WeaponDef, host: WeaponHost | null, pos: THREE.Vector3, dir: THREE.Vector3, inherit: THREE.Vector3 | null, target: WeaponTarget | null, power: number, exclude: RAPIER_T.RigidBody | null, speedOverride?: number): number {
+    const P = this.pool;
+    if (!P) return -1;
+    const i = P.alloc((j) => this.onRecycle(j));
+    if (i < 0) return -1;
+    const pr = def.projectile;
+    const kind = PK[pr.kind] ?? PK_ROCKET;
+    P.kind[i] = kind;
+    P.def[i] = weaponIndex(def);
+    P.power[i] = power;
+    P.targets[i] = target;
+    P.exclude[i] = exclude;
+    P.hosts[i] = host;
+    P.px[i] = P.ox[i] = P.cx[i] = pos.x;
+    P.py[i] = P.oy[i] = P.cy[i] = pos.y;
+    P.pz[i] = P.oz[i] = P.cz[i] = pos.z;
+    P.dx[i] = dir.x;
+    P.dy[i] = dir.y;
+    P.dz[i] = dir.z;
+    const speed = speedOverride ?? pr.speed;
+    P.speed[i] = speed;
+    P.life[i] = pr.life;
+    if (kind === PK_HITSCAN) {
+      P.sx[i] = pos.x;
+      P.sy[i] = pos.y;
+      P.sz[i] = pos.z;
+      const range = pr.range ?? 1500;
+      const hit = this.hs.cast(pos, dir, range, exclude, true);
+      const dist = hit ? hit.distance : range;
+      const vis = Math.max(speed, dist / Math.max(0.05, WCFG.hitscanMaxDelay));
+      P.speed[i] = vis;
+      P.dist[i] = dist;
+      if (hit) {
+        P.hx[i] = hit.point.x;
+        P.hy[i] = hit.point.y;
+        P.hz[i] = hit.point.z;
+        P.nx[i] = hit.normal.x;
+        P.ny[i] = hit.normal.y;
+        P.nz[i] = hit.normal.z;
+        P.col[i] = hit.collider;
+        P.hitT[i] = dist / vis;
+      } else {
+        P.col[i] = -2;
+        P.hitT[i] = -1;
+        P.life[i] = Math.min(pr.life, dist / vis);
+      }
+      const every = pr.tracerEvery ?? 0;
+      if (every > 0 && this.shots % every === 0) P.flags[i] |= F_TRACER;
+      return i;
+    }
+    const iv = inherit ?? _v3.set(0, 0, 0);
+    if (kind === PK_ROCKET || kind === PK_HOMING) {
+      P.ix[i] = iv.x;
+      P.iy[i] = iv.y;
+      P.iz[i] = iv.z;
+      P.vx[i] = iv.x + dir.x * Math.min(speed, 40);
+      P.vy[i] = iv.y + dir.y * Math.min(speed, 40);
+      P.vz[i] = iv.z + dir.z * Math.min(speed, 40);
+      // a smoke ribbon while the quality cap allows, else puffs
+      const lvl = (this.ctx.quality.level as string) ?? 'medium';
+      if (def.projectile.trail !== 'none' && this.trails) P.ribbon[i] = this.trails.start(this.clock, (WCFG.ribbons as Record<string, number>)[lvl] ?? 8);
+    } else {
+      const s = kind === PK_DROPPED ? speed : speed * (0.6 + 0.4 * power);
+      P.vx[i] = iv.x + dir.x * s;
+      P.vy[i] = iv.y + dir.y * s - (kind === PK_DROPPED ? 1.5 : 0);
+      P.vz[i] = iv.z + dir.z * s;
+    }
+    return i;
+  }
+
+  private onRecycle(i: number): void {
+    const P = this.pool!;
+    if (P.ribbon[i] >= 0) this.trails?.stop(P.ribbon[i], this.clock);
+  }
+
+  private kill(i: number): void {
+    const P = this.pool!;
+    if (P.ribbon[i] >= 0) this.trails?.stop(P.ribbon[i], this.clock);
+    P.ribbon[i] = -1;
+    P.release(i);
+  }
+
+  private stepProjectiles(dt: number): void {
+    const P = this.pool;
+    if (!P || P.n === 0) return;
+    const budget = Math.max(8, WCFG.raycastsPerStep | 0);
+    const g = CONFIG.physics.gravity;
+    const hi = P.hi;
+    // round-robin start so far projectiles all get rays when over budget
+    const start = this.castCursor % Math.max(1, hi);
+    for (let k = 0; k < hi; k++) {
+      const i = (start + k) % hi;
+      if (!P.alive[i]) continue;
+      P.t[i] += dt;
+      const t = P.t[i];
+      const kind = P.kind[i];
+      const def = weaponAt(P.def[i]);
+      if (!def) {
+        this.kill(i);
+        continue;
+      }
+      if (kind === PK_HITSCAN) {
+        if (P.hitT[i] >= 0 && t >= P.hitT[i]) {
+          _p.set(P.hx[i], P.hy[i], P.hz[i]);
+          _n.set(P.nx[i], P.ny[i], P.nz[i]);
+          _d.set(P.dx[i], P.dy[i], P.dz[i]);
+          this.impact(i, def, _p, _n, _d, P.col[i]);
+          this.kill(i);
+        } else if (t >= P.life[i]) this.kill(i);
+        continue;
+      }
+      if (P.flags[i] & F_STUCK) {
+        // sticky charge riding its body (or lying where it stuck)
+        if (t > P.life[i]) this.explodeAt(i, def);
+        continue;
+      }
+      P.ox[i] = P.px[i];
+      P.oy[i] = P.py[i];
+      P.oz[i] = P.pz[i];
+      if (kind === PK_ROCKET || kind === PK_HOMING) {
+        const pr = def.projectile;
+        const boost = pr.boostS ?? 0.3;
+        const s0 = Math.min(P.speed[i], 40);
+        const own = s0 + (P.speed[i] - s0) * Math.pow(Math.min(1, t / Math.max(0.01, boost)), 1.3);
+        _d.set(P.dx[i], P.dy[i], P.dz[i]);
+        const tg = P.targets[i];
+        if (kind === PK_HOMING && t > 0.15) {
+          let tgt = tg && tg.alive() ? tg : null;
+          if (!tgt && pr.seek && (this.clock * 60 + i) % 15 < 1) tgt = P.targets[i] = this.seekTarget(i, pr.seek.cone, pr.seek.range);
+          if (tgt) {
+            _p.set(P.px[i], P.py[i], P.pz[i]);
+            const dist = _p.distanceTo(tgt.pos);
+            GUIDE.turnRate = pr.seek?.turnRate ?? 2.4;
+            GUIDE.terminal = pr.seek?.terminal ?? 45;
+            steer(_d, _p, own, tgt.pos, tgt.vel, dist, dt, GUIDE);
+            // close enough: proximity fuse
+            if (dist < Math.max(3, tgt.radius * 0.6) + own * dt) {
+              P.px[i] = tgt.pos.x;
+              P.py[i] = tgt.pos.y;
+              P.pz[i] = tgt.pos.z;
+              this.proximityHit(i, def, tgt);
+              continue;
+            }
+          }
+          // the inherited launch velocity fades: the seeker flies its own line
+          const fade = Math.max(0, 1 - dt * 1.5);
+          P.ix[i] *= fade;
+          P.iy[i] *= fade;
+          P.iz[i] *= fade;
+        }
+        P.dx[i] = _d.x;
+        P.dy[i] = _d.y;
+        P.dz[i] = _d.z;
+        P.vx[i] = P.ix[i] + _d.x * own;
+        P.vy[i] = P.iy[i] + _d.y * own;
+        P.vz[i] = P.iz[i] + _d.z * own;
+      } else {
+        const pr = def.projectile;
+        const gk = pr.gravity ?? (kind === PK_BALLISTIC ? 1 : 0);
+        P.vy[i] += g * gk * dt;
+        const drag = Math.max(0, 1 - (pr.drag ?? 0) * dt);
+        P.vx[i] *= drag;
+        P.vy[i] *= drag;
+        P.vz[i] *= drag;
+        const sp = Math.hypot(P.vx[i], P.vy[i], P.vz[i]);
+        if (sp > 0.5) {
+          if (kind === PK_DROPPED) {
+            // the nose follows the velocity with a little lag (a falling bomb)
+            const k2 = Math.min(1, dt * 2.5);
+            _d.set(P.dx[i], P.dy[i], P.dz[i]).lerp(_v.set(P.vx[i] / sp, P.vy[i] / sp, P.vz[i] / sp), k2).normalize();
+            P.dx[i] = _d.x;
+            P.dy[i] = _d.y;
+            P.dz[i] = _d.z;
+          } else {
+            P.dx[i] = P.vx[i] / sp;
+            P.dy[i] = P.vy[i] / sp;
+            P.dz[i] = P.vz[i] / sp;
+          }
+        }
+      }
+      P.px[i] += P.vx[i] * dt;
+      P.py[i] += P.vy[i] * dt;
+      P.pz[i] += P.vz[i] * dt;
+      // fuse / end of life
+      const fuse = def.projectile.fuseS ?? 0;
+      if (fuse > 0 && t >= fuse && kind === PK_THROWN && !def.projectile.sticky) {
+        this.explodeAt(i, def);
+        continue;
+      }
+      if (t >= P.life[i]) {
+        if (def.hit.kind === 'bullet') this.kill(i);
+        else this.explodeAt(i, def);
+        continue;
+      }
+      // collision: the segment since the last ray (round-robin budget)
+      if (this.hs.casts < budget) this.collide(i, def, kind, dt);
+    }
+    this.castCursor = (start + 7) % Math.max(1, hi);
+  }
+
+  private collide(i: number, def: WeaponDef, kind: number, dt: number): void {
+    const P = this.pool!;
+    _v.set(P.cx[i], P.cy[i], P.cz[i]);
+    _d.set(P.px[i] - P.cx[i], P.py[i] - P.cy[i], P.pz[i] - P.cz[i]);
+    const len = _d.length();
+    if (len < 1e-4) return;
+    _d.multiplyScalar(1 / len);
+    const excl = P.t[i] < WCFG.selfHitS ? P.exclude[i] : null;
+    const hit = this.hs.cast(_v, _d, len, excl, false);
+    P.cx[i] = P.px[i];
+    P.cy[i] = P.py[i];
+    P.cz[i] = P.pz[i];
+    if (hit) {
+      _p.copy(hit.point);
+      _n.copy(hit.normal);
+      this.onContact(i, def, kind, _p, _n, _d, hit.collider, hit.body, dt);
+      return;
+    }
+    // analytic ground / water (beyond streamed colliders)
+    const gy = this.hs.groundAt(P.px[i], P.pz[i]);
+    if (P.py[i] < gy) {
+      _p.set(P.px[i], gy, P.pz[i]);
+      _n.set(0, 1, 0);
+      this.onContact(i, def, kind, _p, _n, _d, -1, null, dt);
+    }
+  }
+
+  /** A moving projectile touched something. */
+  private onContact(i: number, def: WeaponDef, kind: number, p: THREE.Vector3, n: THREE.Vector3, d: THREE.Vector3, col: number, body: RAPIER_T.RigidBody | null, _dt: number): void {
+    const P = this.pool!;
+    const pr = def.projectile;
+    if (kind === PK_THROWN) {
+      if (pr.sticky) {
+        this.stick(i, p, n, body);
+        return;
+      }
+      if ((pr.bounce ?? 0) > 0 && !(P.flags[i] & F_BOUNCED)) {
+        // first bounce: reflect, lose energy, keep flying (it goes off on the next contact or the fuse)
+        P.flags[i] |= F_BOUNCED;
+        const vn = P.vx[i] * n.x + P.vy[i] * n.y + P.vz[i] * n.z;
+        const e = pr.bounce ?? 0.4;
+        P.vx[i] = (P.vx[i] - (1 + e) * vn * n.x) * 0.8;
+        P.vy[i] = (P.vy[i] - (1 + e) * vn * n.y) * 0.8;
+        P.vz[i] = (P.vz[i] - (1 + e) * vn * n.z) * 0.8;
+        P.px[i] = P.cx[i] = p.x + n.x * 0.12;
+        P.py[i] = P.cy[i] = p.y + n.y * 0.12;
+        P.pz[i] = P.cz[i] = p.z + n.z * 0.12;
+        this.ctx.fx.dust(p, 0.15);
+        this.sound.impact(p, false);
+        return;
+      }
+    }
+    P.px[i] = p.x;
+    P.py[i] = p.y;
+    P.pz[i] = p.z;
+    this.impact(i, def, p, n, d, col);
+    this.kill(i);
+  }
+
+  /** Sticky charge: glue it to the body it touched (follows it) or to the world. */
+  private stick(i: number, p: THREE.Vector3, n: THREE.Vector3, body: RAPIER_T.RigidBody | null): void {
+    const P = this.pool!;
+    P.flags[i] |= F_STUCK;
+    P.vx[i] = P.vy[i] = P.vz[i] = 0;
+    P.px[i] = P.ox[i] = p.x + n.x * 0.06;
+    P.py[i] = P.oy[i] = p.y + n.y * 0.06;
+    P.pz[i] = P.oz[i] = p.z + n.z * 0.06;
+    P.dx[i] = n.x;
+    P.dy[i] = n.y;
+    P.dz[i] = n.z;
+    P.life[i] = P.t[i] + 600;
+    if (body && !body.isFixed()) {
+      P.stuckBody[i] = body.handle;
+      const t = body.translation();
+      const r = body.rotation();
+      _q.set(r.x, r.y, r.z, r.w).invert();
+      _v.set(P.px[i] - t.x, P.py[i] - t.y, P.pz[i] - t.z).applyQuaternion(_q);
+      P.lx[i] = _v.x;
+      P.ly[i] = _v.y;
+      P.lz[i] = _v.z;
+      _v.set(n.x, n.y, n.z).applyQuaternion(_q);
+      P.nx[i] = _v.x;
+      P.ny[i] = _v.y;
+      P.nz[i] = _v.z;
+    } else P.stuckBody[i] = -1;
+    this.ctx.events.emit('weaponHit', { weapon: weaponAt(P.def[i])?.id ?? '', position: p, kind: 'impact', targetKind: null });
+    this.sound.click('empty');
+  }
+
+  /** Stuck charges ride their bodies; the detonation queue goes off one by one. */
+  private stepSticky(): void {
+    const P = this.pool;
+    if (!P) return;
+    const world = this.ctx.physics.world;
+    for (let i = 0; i < P.hi; i++) {
+      if (!P.alive[i] || !(P.flags[i] & F_STUCK) || P.stuckBody[i] < 0) continue;
+      const b = world.getRigidBody(P.stuckBody[i]);
+      if (!b) {
+        P.stuckBody[i] = -1;
+        continue;
+      }
+      const t = b.translation();
+      const r = b.rotation();
+      _q.set(r.x, r.y, r.z, r.w);
+      _v.set(P.lx[i], P.ly[i], P.lz[i]).applyQuaternion(_q);
+      P.ox[i] = P.px[i];
+      P.oy[i] = P.py[i];
+      P.oz[i] = P.pz[i];
+      P.px[i] = t.x + _v.x;
+      P.py[i] = t.y + _v.y;
+      P.pz[i] = t.z + _v.z;
+      _v.set(P.nx[i], P.ny[i], P.nz[i]).applyQuaternion(_q);
+      P.dx[i] = _v.x;
+      P.dy[i] = _v.y;
+      P.dz[i] = _v.z;
+    }
+    if (this.stickyQueue.length) {
+      this.stickyNextT -= this.fixedDt;
+      while (this.stickyQueue.length && this.stickyNextT <= 0) {
+        const i = this.stickyQueue.shift()!;
+        const def = weaponAt(P.def[i]);
+        if (P.alive[i] && def) this.explodeAt(i, def);
+        this.stickyNextT += 0.08;
+      }
+    }
+  }
+
+  /** ALT on a detonate weapon: every charge of it goes off in placement order, 0.08 s apart. */
+  detonateStickies(def?: WeaponDef): number {
+    const P = this.pool;
+    if (!P) return 0;
+    const idx = def ? weaponIndex(def) : -1;
+    const list: number[] = [];
+    for (let i = 0; i < P.hi; i++) if (P.alive[i] && P.kind[i] === PK_THROWN && (idx < 0 || P.def[i] === idx) && weaponAt(P.def[i])?.projectile.sticky) list.push(i);
+    list.sort((a, b) => P.seq[a] - P.seq[b]);
+    for (const i of list) if (!this.stickyQueue.includes(i)) this.stickyQueue.push(i);
+    if (list.length && this.stickyNextT <= 0) this.stickyNextT = 0;
+    return list.length;
+  }
+
+  private explodeAt(i: number, def: WeaponDef): void {
+    const P = this.pool!;
+    _p.set(P.px[i], P.py[i], P.pz[i]);
+    _n.set(0, 1, 0);
+    _d.set(P.dx[i], P.dy[i], P.dz[i]);
+    this.impact(i, def, _p, _n, _d, -2);
+    this.kill(i);
+  }
+
+  private proximityHit(i: number, def: WeaponDef, tgt: WeaponTarget): void {
+    const P = this.pool!;
+    _p.set(P.px[i], P.py[i], P.pz[i]);
+    _d.set(P.dx[i], P.dy[i], P.dz[i]);
+    _n.copy(_d).negate();
+    // a sky plane: find the collider nearest to the hit point so the part breaks
+    let col = -2;
+    if (tgt.skyId !== undefined) {
+      const ms = missileSystem(this.ctx);
+      const sp = ms?.traffic.planes.find((x) => x.id === tgt.skyId);
+      if (sp && ms) {
+        let best = Infinity;
+        for (const h of sp.collHandles) {
+          const c = this.ctx.physics.world.getCollider(h);
+          if (!c) continue;
+          const t = c.translation();
+          const dd = (t.x - _p.x) ** 2 + (t.y - _p.y) ** 2 + (t.z - _p.z) ** 2;
+          if (dd < best) {
+            best = dd;
+            col = h;
+          }
+        }
+      }
+    }
+    this.impact(i, def, _p, _n, _d, col, tgt);
+    this.kill(i);
+  }
+
+  /** The best seeker candidate for a homing projectile without a target (within cone / range of its nose). */
+  private seekTarget(i: number, cone: number, range: number): WeaponTarget | null {
+    const P = this.pool!;
+    _p.set(P.px[i], P.py[i], P.pz[i]);
+    _d.set(P.dx[i], P.dy[i], P.dz[i]);
+    const list = this.targets(_p, range, this.tmpTargets);
+    const cc = Math.cos(cone);
+    let best: WeaponTarget | null = null;
+    let bs = -Infinity;
+    for (const t of list) {
+      if (t.kind === 'building' || !t.alive()) continue;
+      _v.copy(t.pos).sub(_p);
+      const d = _v.length();
+      if (d < 1) continue;
+      const c = _v.dot(_d) / d;
+      if (c < cc) continue;
+      const s = c * 2 - d / range + t.heat * 0.5 - t.stealth;
+      if (s > bs) {
+        bs = s;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  // ───────────────────────────── hits & damage ─────────────────────────────
+  /** A projectile (index i, or -1) of `def` hit at p (normal n, travel dir d), collider handle col (-1 ground, -2 air). */
+  private impact(i: number, def: WeaponDef, p: THREE.Vector3, n: THREE.Vector3, d: THREE.Vector3, col: number, target?: WeaponTarget): void {
+    const P = this.pool!;
+    const power = i >= 0 ? P.power[i] : 1;
+    const host = i >= 0 ? P.hosts[i] : null;
+    const h = def.hit;
+    this.hits++;
+    if (host?.team === 'player') this.lastHitT = this.clock;
+    const tag = col >= 0 ? this.ctx.physics.tagOf(col) : null;
+    const explosive = h.kind === 'explosion' || h.radius >= 2;
+    this.damage({
+      position: p, radius: h.radius * (explosive ? Math.cbrt(Math.max(0.2, power)) : 1), impulse: h.impulse * power,
+      kind: h.kind, source: `weapons.${def.id}`, collider: col >= 0 ? col : undefined, dir: d, normal: n,
+    }, def, host, target ?? null, tag?.kind === 'plane' ? 'plane' : null);
+  }
+
+  /**
+   * The one damage path for every weapon hit (spec "Damage routing"): explosives through F01's fx.blast when present
+   * (it calls D01 itself), else D01 apply + explosionEx; before D01: the legacy plane-explosion event (props, NPCs,
+   * towers, audio react), radial impulses, camera shake; a direct hit on a sky plane breaks its parts.
+   */
+  damage(req: DamageRequest, def?: WeaponDef, host?: WeaponHost | null, target?: WeaponTarget | null, _tk?: string | null): void {
+    const { ctx } = this;
+    const k = explosionScale(ctx);
+    const explosive = req.kind === 'explosion' || req.radius >= 2;
+    const radius = explosive ? req.radius * Math.cbrt(k) : req.radius;
+    const impulse = req.impulse * k;
+    const dv = impulse / Math.max(1, WCFG.impulsePerDv);
+    const fxTier = def?.hit.fx ?? (explosive ? 'medium' : 'sparks');
+    const core = damageCore(ctx);
+    const blast = explosive ? blastFx(ctx) : null;
+    const tag = req.collider !== undefined ? ctx.physics.tagOf(req.collider) : null;
+    let skyHandled = false;
+    // a sky plane hit directly (or a homing proximity hit on one): its parts break — until P03 registers planes in D01
+    const skyId = (tag?.data as { sky?: number } | undefined)?.sky ?? target?.skyId;
+    if (skyId !== undefined && (!core || !core.byCollider?.(req.collider ?? -1))) {
+      skyHandled = this.hitSkyPlane(skyId, req, def, explosive);
+    }
+    if (explosive) {
+      const vel = target ? target.vel : null;
+      if (blast) blast({ position: req.position, velocity: vel ?? undefined, radius, damage: true, source: req.source });
+      else {
+        if (core) core.apply({ position: req.position, radius, impulse: dv, kind: req.kind, source: req.source, sourceRef: host ?? undefined, collider: req.collider, dir: req.dir, normal: req.normal, damage: def?.hit.dp, legacyEvent: true });
+        const fb = FX_FIREBALL[fxTier] ?? 5;
+        ctx.fx.explosionEx?.({ position: req.position, velocity: vel ?? undefined, radius: fb * Math.cbrt(k), kind: fb > 7 ? 'plane' : 'engine', light: true });
+        if (!core) {
+          // TODO(D01): legacy reactions (props scatter, people knocked over, towers, sound with distance delay)
+          ctx.events.emit('planeExplosion', { position: req.position, velocity: vel ?? _vel.set(0, 0, 0), radius: radius * 1.2, kind: 'missile' });
+          this.radialPush(req.position, radius, dv, host?.excludeBody ?? null);
+          const terrain = ctx.terrain as { blastTrees?: (c: THREE.Vector3, r: number) => number };
+          if (radius >= 6) terrain.blastTrees?.(req.position, radius * 0.6);
+        }
+      }
+      if (req.normal && Math.abs(req.normal.y) < 0.5 && tag?.kind === 'building') ctx.fx.scorch?.(req.position, req.normal, radius * 0.5);
+      // camera: blasts near the camera shake it
+      const camD = ctx.engine.camera.position.distanceTo(req.position);
+      const reach = radius * WCFG.shakeRadii + 20;
+      if (camD < reach && !blast) ctx.cameraRig.shake(THREE.MathUtils.clamp(0.9 * (1 - camD / reach), 0.05, 0.9) * Math.min(1.5, radius / 7), 0.5);
+      ctx.events.emit('vibrate', { pattern: [40, 30, 70] });
+    } else {
+      if (core) core.apply({ position: req.position, radius: req.radius, impulse: dv, kind: req.kind, source: req.source, sourceRef: host ?? undefined, collider: req.collider, dir: req.dir, normal: req.normal, damage: def?.hit.dp ?? 8, legacyEvent: false, push: false });
+      if (req.kind === 'beam') this.beamFx(req, tag?.kind ?? null, tag?.material ?? null);
+      else this.bulletFx(req, tag?.kind ?? null, tag?.material ?? null, def);
+      if (!skyHandled) this.bulletPush(req, impulse);
+    }
+    const tk = skyId !== undefined ? 'plane' : tag ? tagTarget(tag.kind) : req.collider === undefined ? null : 'ground';
+    ctx.events.emit('weaponHit', { weapon: def?.id ?? req.source, position: req.position, kind: req.kind, targetKind: tk });
+  }
+
+  /** Before P03's per-part HP: explosives break the joints around the hit part; bullets wear a part down until it goes. */
+  private hitSkyPlane(skyId: number, req: DamageRequest, def: WeaponDef | undefined, explosive: boolean): boolean {
+    const ms = missileSystem(this.ctx);
+    if (!ms) return false;
+    const plane = ms.traffic.planes.find((x) => x.id === skyId);
+    if (!plane || plane.down) return false;
+    const wasHit = plane.hit;
+    const echo = () => {
+      // a whole airliner brought down by one shot: the overkill echo
+      if (!wasHit && plane.hit && plane.visual.dims.span >= WCFG.overkill.ratio * Math.max(1, def?.hit.radius ?? 1)) this.overkill(req.position);
+    };
+    const part = (req.collider !== undefined ? (this.ctx.physics.tagOf(req.collider)?.data as { part?: string } | undefined)?.part : undefined) ?? 'fuselageCenter';
+    if (explosive) {
+      ms.damageSkyPlane(plane, req.position, part, WARHEAD[def?.hit.fx ?? 'medium'] ?? 'medium');
+      echo();
+      return true;
+    }
+    const key = `${skyId}:${part}`;
+    const hp = (this.skyHp.get(key) ?? 0) + (def?.hit.dp ?? 8);
+    if (hp >= WCFG.skyPartHp) {
+      this.skyHp.delete(key);
+      ms.damageSkyPlane(plane, req.position, part, 'small');
+      this.ctx.events.emit('toast', { text: `💥 ${plane.name}: ${part.replace(/([A-Z])/g, ' $1').toUpperCase()} HIT`, ms: 1500 });
+      echo();
+    } else this.skyHp.set(key, hp);
+    if (this.skyHp.size > 256) this.skyHp.clear();
+    return true;
+  }
+
+  private bulletFx(req: DamageRequest, kind: string | null, material: string | null, def?: WeaponDef): void {
+    const { ctx } = this;
+    const p = req.position;
+    const n = req.normal ?? UP;
+    if (material === 'water' || (req.collider === undefined && this.hs.waterAt(p.x, p.z))) {
+      ctx.fx.splash?.({ position: p, velocity: _vel.set(0, -40, 0), size: 0.35 });
+      return;
+    }
+    const metal = material === 'metal' || kind === 'plane' || kind === 'parkedCar' || kind === 'player' || kind === 'wreck';
+    if (metal) {
+      ctx.fx.sparks(p, n, 0.45);
+    } else if (material === 'glass') {
+      ctx.fx.glassShards(p, 4);
+      ctx.fx.sparks(p, n, 0.2);
+    } else if (material === 'flesh' || kind === 'npc') {
+      ctx.fx.dust(p, 0.25, 0xb8a89a);
+    } else {
+      const col = material === 'grass' || material === 'foliage' ? 0x8a8a5a : material === 'sand' ? 0xe6d3a8 : material === 'snow' ? 0xf4f6f8 : material === 'dirt' ? 0x8b6b4a : 0xc8c2b8;
+      ctx.fx.dust(p, 0.22, col);
+      if (material === 'concrete' || material === 'rock' || material === 'asphalt' || kind === 'building') ctx.fx.sparks(p, n, 0.12);
+      if (kind === 'building' && this.shots % 3 === 0 && Math.abs(n.y) < 0.6) ctx.fx.scorch?.(p, n, 0.28);
+    }
+    this.sound.impact(p, metal);
+    void def;
+  }
+
+  /** A bullet shoves the dynamic body it hit (light props fly, cars rock). */
+  private bulletPush(req: DamageRequest, impulse: number): void {
+    if (req.collider === undefined || !req.dir) return;
+    try {
+      const c = this.ctx.physics.world.getCollider(req.collider);
+      const b = c?.parent();
+      if (!b || !b.isDynamic()) return;
+      const m = b.mass();
+      const j = Math.min(impulse * 0.5, m * 4);
+      b.applyImpulseAtPoint({ x: req.dir.x * j, y: req.dir.y * j + j * 0.15, z: req.dir.z * j }, req.position, true);
+    } catch {
+      /* body gone */
+    }
+  }
+
+  /** Radial Δv push for every dynamic body in the blast (your own vehicle at 30 %). */
+  private radialPush(c: THREE.Vector3, radius: number, dv: number, own: RAPIER_T.RigidBody | null): void {
+    const world = this.ctx.physics.world;
+    if (!world || !(radius > 0) || !(dv > 0)) return;
+    try {
+      const filter = G.PROP | G.PARKED | G.DEBRIS | G.NPC | G.PLAYER; // planes break through the breakup system instead
+      const seen = this.seenBodies;
+      seen.clear();
+      world.intersectionsWithShape(c, { x: 0, y: 0, z: 0, w: 1 }, this.ball(radius), (collider) => {
+        const body = collider.parent();
+        if (!body || !body.isDynamic() || seen.has(body.handle)) return true;
+        seen.add(body.handle);
+        const p = body.translation();
+        const dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z;
+        const dist = Math.hypot(dx, dy, dz) || 0.001;
+        const fall = Math.max(0, 1 - dist / radius);
+        let imp = Math.min(dv, 40) * fall * body.mass();
+        if (own && body.handle === own.handle) imp *= WCFG.selfBlastShare;
+        body.applyImpulse({ x: (dx / dist) * imp, y: (Math.max(0, dy / dist) + 0.45) * imp, z: (dz / dist) * imp }, true);
+        body.applyTorqueImpulse({ x: (Math.random() - 0.5) * imp * 0.2, y: (Math.random() - 0.5) * imp * 0.2, z: (Math.random() - 0.5) * imp * 0.2 }, true);
+        return true;
+      }, undefined, groups(G.ALL, filter));
+    } catch (err) {
+      reportError('[weapons] radial push failed', err);
+    }
+  }
+
+  private seenBodies = new Set<number>();
+  private ballShape: RAPIER_T.Ball | null = null;
+  private ball(r: number): RAPIER_T.Ball {
+    if (!this.ballShape) this.ballShape = new RAPIER.Ball(r);
+    else this.ballShape.radius = r;
+    return this.ballShape;
+  }
+
+  // ───────────────────────────── per frame ─────────────────────────────
+  update(dt: number, alpha: number): void {
+    const { ctx } = this;
+    this.alpha = alpha;
+    const driving = ctx.game.state === 'driving' && !ctx.replay?.active;
+    this.input.update(ctx.engine.realDt);
+    // host + loadout
+    const host = driving ? this.resolveHost() : null;
+    if (host !== this.host) {
+      this.host = host;
+      this.lockSystem?.reset();
+    }
+    const L = host ? this.loadoutFor(host.kind) : null;
+    if (L !== this.loadout) {
+      this.loadout = L;
+      this.switchT = 0;
+      if (L) this.ctx.events.emit('weaponSwitched', { id: L.slots[L.current]?.def.id ?? '' });
+    }
+    const armed = !!(host && L && L.slots.length && ctx.input.enabled && !ctx.missiles?.controlling && !ctx.missiles?.viewing);
+    this.input.armed = armed;
+    if (!armed) {
+      this.input.clearEdges();
+      if (!host) {
+        this.uiFire = this.uiAlt = false;
+      }
+    } else {
+      const wheelOpen = !!this.wheel?.open;
+      if (this.input.pressed('weapon.next')) {
+        if (wheelOpen) this.wheel!.flip(1);
+        else this.select('next');
+      }
+      if (this.input.pressed('weapon.prev')) {
+        if (wheelOpen) this.wheel!.flip(-1);
+        else this.select('prev');
+      }
+      this.syncButtons();
+      if (this.input.pressed('weapon.fire')) this.fireLatch++;
+      if (this.input.pressed('weapon.alt')) this.altLatch++;
+      if (this.input.released('weapon.alt')) this.altReleaseLatch++;
+      this.input.released('weapon.fire');
+    }
+    this.wheel?.update(ctx.engine.realDt, armed);
+    if (host && L) this.computeAim(host);
+    this.lockSystem?.update(dt, armed);
+    this.applyZoom(ctx.engine.realDt, armed);
+    this.render(alpha);
+    this.hud?.update(ctx.engine.realDt, armed);
+    this.sound.tone(armed ? this.lock.tone : 'none');
+    const beamOn = armed && this.clock - this.beamFireT < 0.12 ? 1 : 0;
+    this.beamLevel += (beamOn - this.beamLevel) * Math.min(1, ctx.engine.realDt * 12);
+    if (this.beamLevel > 0.01 || beamOn) this.sound.beam(this.beamLevel);
+  }
+
+  /** Aim: where the shots converge (camera ray / boresight / hybrid, the agent's override). */
+  private computeAim(host: WeaponHost): void {
+    const { ctx } = this;
+    const cam = ctx.engine.camera;
+    host.object.updateWorldMatrix(true, false);
+    const ex = host.excludeBody ?? null;
+    const ov = this.override;
+    if (ov) {
+      const tp = (ov as WeaponTarget).key !== undefined ? (ov as WeaponTarget).pos : (ov as THREE.Vector3);
+      if ((ov as WeaponTarget).key !== undefined && !(ov as WeaponTarget).alive()) this.override = null;
+      this.aimOrigin.setFromMatrixPosition(host.object.matrixWorld);
+      this.aimPoint.copy(tp);
+      this.aimDir.copy(tp).sub(this.aimOrigin).normalize();
+      this.aimDist = this.aimOrigin.distanceTo(tp);
+      this.project();
+      return;
+    }
+    const aimMode = this.current?.aim ?? host.aim;
+    if (aimMode === 'camera') {
+      this.aimOrigin.copy(cam.position);
+      cam.getWorldDirection(this.aimDir);
+    } else {
+      this.aimOrigin.setFromMatrixPosition(host.object.matrixWorld);
+      _fwd.set(0, 0, 1).applyQuaternion(host.object.getWorldQuaternion(_q)).normalize();
+      this.aimDir.copy(_fwd);
+      if (aimMode === 'hybrid') {
+        // car / truck: the nose, a touch up (never into the road just ahead), bent ≤ 8° toward where the camera looks
+        this.aimDir.y += 0.03;
+        cam.getWorldDirection(_v);
+        const yawCam = Math.atan2(_v.x, _v.z), yawFwd = Math.atan2(_fwd.x, _fwd.z);
+        let dy = yawCam - yawFwd;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        const bend = THREE.MathUtils.degToRad(WCFG.hybridBendDeg);
+        if (Math.abs(dy) < Math.PI * 0.6) this.aimDir.applyAxisAngle(UP, THREE.MathUtils.clamp(dy, -bend, bend));
+        this.aimDir.normalize();
+        // and up to 6° toward a locked / soft-locked target
+        const t = this.lock.target;
+        if (t) {
+          _v2.copy(t.pos).sub(this.aimOrigin).normalize();
+          const a = this.aimDir.angleTo(_v2);
+          const lim = THREE.MathUtils.degToRad(WCFG.hybridLockDeg);
+          if (a > 1e-4) this.aimDir.lerp(_v2, Math.min(1, lim / a)).normalize();
+        }
+      }
+    }
+    const hit = this.hs.cast(this.aimOrigin, this.aimDir, WCFG.aimRange, ex, true);
+    this.aimDist = hit ? hit.distance : WCFG.aimFallback;
+    this.aimPoint.copy(this.aimOrigin).addScaledVector(this.aimDir, this.aimDist);
+    // camera aim: never converge behind the muzzle (a wall right behind you)
+    this.project();
+  }
+
+  private project(): void {
+    const cam = this.ctx.engine.camera;
+    cam.updateMatrixWorld();
+    _v.copy(this.aimPoint).project(cam);
+    const on = _v.z < 1 && Math.abs(_v.x) < 1.2 && Math.abs(_v.y) < 1.2;
+    const el = this.ctx.engine.renderer.domElement;
+    const w = el.clientWidth || window.innerWidth, h = el.clientHeight || window.innerHeight;
+    this.cross.on = on;
+    this.cross.x = (_v.x * 0.5 + 0.5) * w;
+    this.cross.y = (-_v.y * 0.5 + 0.5) * h;
+  }
+
+  /** Alt = zoom: FOV × 0.5 while held (written after the camera rig each frame). */
+  private applyZoom(realDt: number, armed: boolean): void {
+    const cam = this.ctx.engine.camera;
+    if (cam.fov !== this.lastFovWritten) this.rigFov = cam.fov;
+    const want = armed && this.current?.alt === 'zoom' && this.wantAlt() && !this.wheel?.open ? 1 : 0;
+    this.zoomK += (want - this.zoomK) * Math.min(1, realDt * 10);
+    if (this.zoomK < 0.002 && want === 0) {
+      this.zoomK = 0;
+      this.lastFovWritten = -1;
+      return;
+    }
+    cam.fov = this.rigFov * (1 + (WCFG.zoomFov - 1) * this.zoomK);
+    cam.updateProjectionMatrix();
+    this.lastFovWritten = cam.fov;
+  }
+
+  // ───────────────────────────── render ─────────────────────────────
+  private render(alpha: number): void {
+    const P = this.pool, T = this.tracers, M = this.models, R = this.trails;
+    if (!P || !T || !M || !R) return;
+    const cam = this.ctx.engine.camera;
+    T.begin();
+    M.begin();
+    const now = this.clock + alpha * this.fixedDt;
+    const night = 1 + 0.6 * ((this.ctx.env?.nightFactor as number) ?? 0);
+    const tl = WCFG.tracerLen, tw = WCFG.tracerWidth;
+    const puffEvery = WCFG.puffEvery;
+    for (let i = 0; i < P.hi; i++) {
+      if (!P.alive[i]) continue;
+      const kind = P.kind[i];
+      const def = weaponAt(P.def[i]);
+      if (!def) continue;
+      if (kind === PK_HITSCAN) {
+        if (!(P.flags[i] & F_TRACER)) continue;
+        const tt = P.t[i] + alpha * this.fixedDt;
+        const s = Math.min(P.dist[i], tt * P.speed[i]);
+        const hx = P.sx[i] + P.dx[i] * s, hy = P.sy[i] + P.dy[i] * s, hz = P.sz[i] + P.dz[i] * s;
+        const len = Math.min(tl * (P.speed[i] > 1500 ? 1.6 : 1), s);
+        _col.setHex(def.color ?? 0xffe9b0);
+        T.streak(hx, hy, hz, P.dx[i], P.dy[i], P.dz[i], len, tw, _col.r * 2.2 * night, _col.g * 2 * night, _col.b * 1.8 * night);
+        continue;
+      }
+      const a = P.flags[i] & F_STUCK ? 1 : alpha;
+      const x = P.ox[i] + (P.px[i] - P.ox[i]) * a;
+      const y = P.oy[i] + (P.py[i] - P.oy[i]) * a;
+      const z = P.oz[i] + (P.pz[i] - P.oz[i]) * a;
+      const model = def.projectile.model ?? 'rocket';
+      if (kind === PK_ROCKET || kind === PK_HOMING) {
+        M.put(model, x, y, z, P.dx[i], P.dy[i], P.dz[i], P.t[i] * 9);
+        // flame + glow behind the nozzle (in the tracer draw call)
+        const k = model === 'missile' ? 1.15 : 0.8;
+        const nzx = x - P.dx[i] * k, nzy = y - P.dy[i] * k, nzz = z - P.dz[i] * k;
+        const fl = 1.2 + 0.25 * Math.sin(now * 61 + i);
+        T.streak(nzx, nzy, nzz, P.dx[i], P.dy[i], P.dz[i], 1.6 * fl * k, 0.5 * k, 3, 1.7, 0.7);
+        T.sprite(nzx, nzy, nzz, 1.3 * k * fl, 1.6, 1.0, 0.55, i);
+        const r = P.ribbon[i];
+        if (r >= 0) R.push(r, nzx, nzy, nzz, now);
+        else {
+          P.puff[i] += Math.hypot(P.px[i] - P.ox[i], P.py[i] - P.oy[i], P.pz[i] - P.oz[i]);
+          if (P.puff[i] > puffEvery) {
+            P.puff[i] = 0;
+            _p.set(nzx, nzy, nzz);
+            this.ctx.fx.smoke(_p, 0.15);
+          }
+        }
+      } else if (kind === PK_THROWN || kind === PK_BALLISTIC || kind === PK_DROPPED) {
+        const spin = P.flags[i] & F_STUCK ? 0 : P.t[i] * 14;
+        M.put(model, x, y, z, P.dx[i], P.dy[i], P.dz[i], spin);
+        if (def.projectile.sticky || (def.projectile.fuseS ?? 0) > 0) {
+          // blinking light: faster as the fuse runs out
+          const f = def.projectile.fuseS ? 2 + 10 * Math.min(1, P.t[i] / def.projectile.fuseS) : 2.2;
+          if (Math.sin(now * f * Math.PI * 2) > 0.2) T.sprite(x + P.dx[i] * 0.12, y + P.dy[i] * 0.12 + 0.08, z + P.dz[i] * 0.12, 0.45, 2.4, 0.25, 0.15);
+        }
+      }
+    }
+    // muzzle flashes (follow their host)
+    for (const f of this.flashes) {
+      const age = now - f.t0;
+      if (age < 0 || age > 0.06) continue;
+      const k = 1 - age / 0.06;
+      if (f.obj) {
+        _p.set(f.lx, f.ly, f.lz).applyMatrix4(f.obj.matrixWorld);
+        _d.set(f.dx, f.dy, f.dz).transformDirection(f.obj.matrixWorld);
+      } else {
+        _p.set(f.lx, f.ly, f.lz);
+        _d.set(f.dx, f.dy, f.dz);
+      }
+      _col.setHex(f.color);
+      T.sprite(_p.x, _p.y, _p.z, f.size * (0.7 + 0.5 * k), _col.r * 2.5 * k, _col.g * 2.1 * k, _col.b * 1.6 * k, f.t0 * 37);
+      T.streak(_p.x + _d.x * f.size * 1.1, _p.y + _d.y * f.size * 1.1, _p.z + _d.z * f.size * 1.1, _d.x, _d.y, _d.z, f.size * 1.3, f.size * 0.5, 2.4 * k, 1.8 * k, 1.0 * k);
+    }
+    // overheated barrel glow on the current gun
+    const slot = this.slot;
+    if (this.host && slot?.def.heatMax && slot.heat > slot.def.heatMax * 0.55) {
+      const hk = (slot.heat / slot.def.heatMax - 0.55) / 0.45;
+      for (const m of this.host.mounts) {
+        if (!m.name.startsWith('gun')) continue;
+        _p.copy(m.local).applyMatrix4(this.host.object.matrixWorld);
+        T.sprite(_p.x, _p.y, _p.z, 0.35 + 0.3 * hk, 1.6 * hk, 0.35 * hk, 0.08 * hk);
+      }
+    }
+    // beams (laser): a white-hot core inside a coloured glow, a flare where it cuts
+    for (const b of this.beams) {
+      if (b.until < now || !b.obj) continue;
+      _p.set(b.lx, b.ly, b.lz).applyMatrix4(b.obj.matrixWorld);
+      _d.set(b.ex - _p.x, b.ey - _p.y, b.ez - _p.z);
+      const len = _d.length();
+      if (len < 0.5) continue;
+      _d.multiplyScalar(1 / len);
+      _col.setHex(b.color);
+      const fl = 0.85 + 0.15 * Math.sin(now * 90);
+      T.beam(b.ex, b.ey, b.ez, _d.x, _d.y, _d.z, len, 0.13 * fl, 2.6, 2.8, 2.9);
+      T.beam(b.ex, b.ey, b.ez, _d.x, _d.y, _d.z, len, 0.75 * fl, _col.r * 1.3, _col.g * 1.3, _col.b * 1.3);
+      T.sprite(_p.x, _p.y, _p.z, 0.9 * fl, _col.r * 2, _col.g * 2, _col.b * 2, now * 7);
+      if (b.hit) T.sprite(b.ex, b.ey, b.ez, 2.6 * fl, 2.4, 1.9, 1.3, now * 11);
+    }
+    T.end();
+    M.end();
+    R.draw(now, cam);
+  }
+}
+
+function tagTarget(kind: string): 'plane' | 'car' | 'building' | 'person' | 'prop' | 'ground' | null {
+  switch (kind) {
+    case 'plane':
+    case 'wreck':
+      return 'plane';
+    case 'parkedCar':
+    case 'player':
+      return 'car';
+    case 'building':
+      return 'building';
+    case 'npc':
+      return 'person';
+    case 'prop':
+    case 'staticProp':
+      return 'prop';
+    case 'ground':
+    case 'road':
+      return 'ground';
+    default:
+      return null;
+  }
+}
+
+/** Random direction inside a cone of half-angle `a` around the unit vector `d` (in place). */
+function jitter(d: THREE.Vector3, a: number): void {
+  if (!(a > 0)) return;
+  // a perpendicular basis
+  const ux = Math.abs(d.y) < 0.9 ? 0 : 1, uy = Math.abs(d.y) < 0.9 ? 1 : 0;
+  _v.set(ux, uy, 0).cross(d).normalize();
+  _v2.crossVectors(d, _v);
+  const r = Math.sqrt(Math.random()) * Math.tan(a);
+  const t = Math.random() * Math.PI * 2;
+  d.addScaledVector(_v, Math.cos(t) * r).addScaledVector(_v2, Math.sin(t) * r).normalize();
+}

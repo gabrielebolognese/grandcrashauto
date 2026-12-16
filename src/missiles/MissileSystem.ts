@@ -10,6 +10,7 @@ import { AirTraffic, type SkyPlane } from './AirTraffic';
 import { Launchers, missileModel, type Launcher } from './Launchers';
 import { MissileFx, type MissileTrail } from './MissileFx';
 import { LAUNCHER_TYPES, type LauncherType } from './types';
+import { steer, type GuidanceCfg } from './guidance';
 
 interface Missile {
   obj: THREE.Group;
@@ -51,6 +52,8 @@ const _v3 = new THREE.Vector3();
 const _v4 = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
+/** The air-defence guidance law (src/missiles/guidance.ts, shared with X01's homing weapons). */
+const GUIDE: GuidanceCfg = { terminal: 140, turnRate: 1.4, closeTurn: 6, closeRange: 900, lead: 0.9, minSpeed: 60 };
 const ENERGY: Record<string, number> = { small: 500, medium: 1600, big: 4200, nuke: 30000 };
 const JOINT_R: Record<string, number> = { small: 3.5, medium: 7, big: 12, nuke: 999 };
 
@@ -894,17 +897,8 @@ export class MissileSystem implements IMissiles {
       m.dir.lerp(UP, Math.min(1, dt * 2)).normalize();
     } else {
       // lead pursuit with a turn-rate limit; inside the terminal basket it flies straight at the aim point (never misses)
-      const tgo = dist / Math.max(60, m.speed);
-      const lead = _v2.copy(tp);
-      if (m.target) lead.addScaledVector(m.target.vel, tgo * 0.9);
-      const want = lead.sub(m.pos).normalize();
-      if (dist < CONFIG.missiles.terminal) m.dir.copy(want);
-      else {
-        const maxTurn = (1.4 + 6 * clamp(1 - dist / 900, 0, 1)) * dt;
-        const ang = m.dir.angleTo(want);
-        if (ang <= maxTurn) m.dir.copy(want);
-        else m.dir.lerp(want, maxTurn / ang).normalize();
-      }
+      GUIDE.terminal = CONFIG.missiles.terminal;
+      steer(m.dir, m.pos, m.speed, tp, m.target ? m.target.vel : null, dist, dt, GUIDE);
     }
     const step = m.speed * dt;
     if (dist <= Math.max(6, step * 1.2) || m.t > 45) {
@@ -951,6 +945,17 @@ export class MissileSystem implements IMissiles {
       this.camSet = false;
     }
     ctx.events.emit('vibrate', { pattern: [60, 30, 90] });
+  }
+
+  /**
+   * Weapon hook (X01; P03 replaces it with per-part HP): a hit on a sky plane at `pos` (LOCAL) near `part` breaks the
+   * joints around it (warhead small 3.5 m · medium 7 m · big 12 m · nuke = total). Returns false if no such plane.
+   */
+  damageSkyPlane(plane: SkyPlane | number, pos: THREE.Vector3, part: string, warhead: 'small' | 'medium' | 'big' | 'nuke' = 'medium'): boolean {
+    const p = typeof plane === 'number' ? this.traffic.planes.find((x) => x.id === plane) : plane;
+    if (!p || !this.traffic.planes.includes(p)) return false;
+    this.hitPlane(p, pos, part || 'fuselageCenter', warhead);
+    return true;
   }
 
   /** A warhead on a sky plane: the joints around the hit part break, it falls burning. */

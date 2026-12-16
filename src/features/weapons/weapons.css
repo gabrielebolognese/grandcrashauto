@@ -1,0 +1,384 @@
+/*
+ * X01 weapon HUD: crosshair, lock box, weapon chip, phone FIRE / ALT / WEAPON, the weapon wheel.
+ * Pastel coastal look: cream glass, ink text, coral accents; readable on a phone (sizes scale with --cs).
+ */
+.wpn-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s ease, visibility 0s linear 0.25s;
+  font-family: var(--font-display);
+}
+.wpn-root.on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.25s ease;
+}
+
+/* ── crosshair ── */
+.wpn-cross {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+  --c: rgba(255, 253, 248, 0.95);
+  filter: drop-shadow(0 0 1.5px rgba(20, 28, 48, 0.85)) drop-shadow(0 1px 2px rgba(20, 28, 48, 0.4));
+  transition: opacity 0.15s;
+}
+.wpn-cross.off {
+  opacity: 0;
+}
+.wpn-cross .wpn-tick {
+  position: absolute;
+  background: var(--c);
+  border-radius: 2px;
+  transition: transform 0.08s ease-out, background 0.1s;
+}
+.wpn-cross .wpn-tick.t,
+.wpn-cross .wpn-tick.b {
+  width: 2px;
+  height: 9px;
+  left: -1px;
+}
+.wpn-cross .wpn-tick.t {
+  top: -16px;
+}
+.wpn-cross .wpn-tick.b {
+  top: 7px;
+}
+.wpn-cross .wpn-tick.l,
+.wpn-cross .wpn-tick.r {
+  height: 2px;
+  width: 9px;
+  top: -1px;
+}
+.wpn-cross .wpn-tick.l {
+  left: -16px;
+}
+.wpn-cross .wpn-tick.r {
+  left: 7px;
+}
+.wpn-cross .wpn-dot {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.wpn-cross .wpn-ring {
+  position: absolute;
+  left: -22px;
+  top: -22px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 253, 248, 0.35);
+  box-sizing: border-box;
+  transition: transform 0.12s ease-out, border-color 0.12s;
+}
+.wpn-cross.hit {
+  --c: #ffd07a;
+}
+.wpn-cross.hit .wpn-tick.t { transform: translateY(-4px); }
+.wpn-cross.hit .wpn-tick.b { transform: translateY(4px); }
+.wpn-cross.hit .wpn-tick.l { transform: translateX(-4px); }
+.wpn-cross.hit .wpn-tick.r { transform: translateX(4px); }
+.wpn-cross.hit .wpn-ring {
+  transform: scale(1.25);
+  border-color: rgba(255, 208, 122, 0.9);
+}
+.wpn-cross.hot {
+  --c: #ff8a5c;
+}
+.wpn-cross.zoom .wpn-ring {
+  transform: scale(0.6);
+  border-color: rgba(255, 253, 248, 0.8);
+}
+
+/* ── lock box ── */
+.wpn-lock {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 40px;
+  height: 40px;
+  opacity: 0;
+  will-change: transform;
+  --lc: #ffc65c;
+  transition: opacity 0.12s;
+}
+.wpn-lock.on {
+  opacity: 1;
+}
+.wpn-lock.locked {
+  --lc: #6ff0a8;
+}
+.wpn-lock .c {
+  position: absolute;
+  width: 26%;
+  height: 26%;
+  border: 2.5px solid var(--lc);
+  filter: drop-shadow(0 0 2px rgba(20, 28, 48, 0.7));
+}
+.wpn-lock .tl { left: 0; top: 0; border-right: 0; border-bottom: 0; border-radius: 4px 0 0 0; }
+.wpn-lock .tr { right: 0; top: 0; border-left: 0; border-bottom: 0; border-radius: 0 4px 0 0; }
+.wpn-lock .bl { left: 0; bottom: 0; border-right: 0; border-top: 0; border-radius: 0 0 0 4px; }
+.wpn-lock .br { right: 0; bottom: 0; border-left: 0; border-top: 0; border-radius: 0 0 4px 0; }
+.wpn-lock.locked .c {
+  animation: wpn-pulse 0.5s ease-in-out infinite alternate;
+}
+.wpn-lock-label {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font: 800 11px/1 var(--font);
+  letter-spacing: 0.08em;
+  color: var(--lc);
+  text-shadow: 0 1px 2px rgba(20, 28, 48, 0.9);
+}
+@keyframes wpn-pulse {
+  to {
+    filter: drop-shadow(0 0 6px var(--lc));
+  }
+}
+
+/* ── weapon chip (desktop: bottom-right info card; click cycles) ── */
+.wpn-chip {
+  position: absolute;
+  right: calc(var(--gr) + 4px);
+  bottom: calc(var(--gb) + 74px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 190px;
+  padding: 8px 14px 12px 10px;
+  border-radius: 16px;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-sm);
+  color: var(--c-ink);
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  overflow: hidden;
+}
+.wpn-chip.switch {
+  animation: wpn-switch 0.25s var(--ease-back);
+}
+@keyframes wpn-switch {
+  from {
+    transform: translateY(8px) scale(0.94);
+    opacity: 0.4;
+  }
+}
+.wpn-chip-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+.wpn-chip-text {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: baseline;
+}
+.wpn-chip-name {
+  grid-column: 1 / 3;
+  font: 800 14px/1.1 var(--font-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.wpn-chip-ammo {
+  font: 700 12px/1 var(--font);
+  color: var(--c-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.wpn-chip-state {
+  font: 900 10px/1 var(--font);
+  letter-spacing: 0.12em;
+  color: var(--c-coral-d);
+}
+.wpn-chip[data-state='locked'] .wpn-chip-state {
+  color: var(--c-mint-d);
+}
+.wpn-chip-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--c-ink-faint);
+  overflow: hidden;
+}
+.wpn-chip-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--c-coral), var(--c-peach));
+  transform-origin: 0 50%;
+  transition: transform 0.08s linear;
+}
+.wpn-chip[data-state='reload'] .wpn-chip-bar i {
+  background: var(--c-aqua);
+}
+.wpn-chip[data-state='overheat'] .wpn-chip-bar i,
+.wpn-chip[data-state='hot'] .wpn-chip-bar i {
+  background: linear-gradient(90deg, #ff6b3d, #ffb000);
+}
+.wpn-hint {
+  position: absolute;
+  right: calc(var(--gr) + 4px);
+  bottom: calc(var(--gb) + 136px);
+  font: 700 11px/1.3 var(--font);
+  color: #fffdf8;
+  text-shadow: 0 1px 2px rgba(20, 28, 48, 0.85);
+  max-width: 260px;
+  text-align: right;
+  transition: opacity 1s;
+}
+.wpn-hint.gone {
+  opacity: 0;
+}
+
+/* ── touch: the phone buttons are Z00 HUD slots; the desktop chip and hint hide ── */
+.wpn-root.touch .wpn-chip,
+.wpn-root.touch .wpn-hint {
+  display: none;
+}
+.wpn-root.rec .wpn-chip,
+.wpn-root.rec .wpn-hint {
+  opacity: 0.35;
+  transform: scale(0.8);
+  transform-origin: 100% 100%;
+}
+
+/* ── weapon wheel ── */
+.wpn-wheel {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease, visibility 0s linear 0.12s;
+  font-family: var(--font-display);
+}
+.wpn-wheel.open {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.12s ease;
+}
+.wpn-wheel-shade {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at var(--wx) var(--wy), rgba(20, 28, 48, 0.12) 0, rgba(20, 28, 48, 0.45) 340px);
+}
+.wpn-wheel-ring {
+  position: absolute;
+  left: var(--wx);
+  top: var(--wy);
+  width: 0;
+  height: 0;
+  transform: scale(0.85);
+  transition: transform 0.16s var(--ease-back);
+}
+.wpn-wheel.open .wpn-wheel-ring {
+  transform: scale(1);
+}
+.wpn-wheel-sec {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 92px;
+  height: 68px;
+  margin: -34px 0 0 -46px;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: var(--glass);
+  box-shadow: var(--shadow-sm);
+  color: var(--c-ink);
+  transform: translate(var(--x), var(--y));
+  transition: transform 0.12s var(--ease-out), background 0.1s, box-shadow 0.1s;
+}
+.wpn-wheel-sec .ic {
+  font-size: 25px;
+  line-height: 1;
+}
+.wpn-wheel-sec .nm {
+  font: 800 10px/1.05 var(--font);
+  letter-spacing: 0.03em;
+  text-align: center;
+  text-transform: uppercase;
+  max-width: 86px;
+}
+.wpn-wheel-sec.cur {
+  box-shadow: inset 0 0 0 2px var(--c-mint-d), var(--shadow-sm);
+}
+.wpn-wheel-sec.hot {
+  background: linear-gradient(180deg, #fff6e8, #ffd9c4);
+  box-shadow: inset 0 0 0 2.5px var(--c-coral), 0 0 22px rgba(255, 122, 107, 0.7);
+  transform: translate(calc(var(--x) * 1.08), calc(var(--y) * 1.08)) scale(1.12);
+}
+.wpn-wheel-sec.empty {
+  opacity: 0.25;
+}
+.wpn-wheel-mid {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 170px;
+  margin-left: -85px;
+  transform: translateY(-50%);
+  text-align: center;
+  color: #fffdf8;
+  text-shadow: 0 1px 3px rgba(20, 28, 48, 0.9);
+}
+.wpn-wheel-mid b {
+  display: block;
+  font: 900 15px/1.1 var(--font-display);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.wpn-wheel-mid span {
+  display: block;
+  margin-top: 4px;
+  font: 600 10.5px/1.3 var(--font);
+}
+.wpn-wheel-mid em {
+  display: block;
+  margin-top: 6px;
+  font: 800 9.5px/1 var(--font);
+  font-style: normal;
+  letter-spacing: 0.12em;
+  opacity: 0.8;
+}
+@media (max-height: 420px) {
+  .wpn-wheel-sec {
+    width: 76px;
+    height: 58px;
+    margin: -29px 0 0 -38px;
+  }
+  .wpn-wheel-sec .ic {
+    font-size: 21px;
+  }
+  .wpn-wheel-sec .nm {
+    font-size: 9px;
+  }
+  .wpn-wheel-mid span {
+    display: none;
+  }
+}

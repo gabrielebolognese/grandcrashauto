@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 29 · 2026-12-16
+Endpoint version: 30 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -315,6 +315,17 @@ want to cut it short.
 | `freeze` · `go` | stop the world · resume |
 | `run 2` | play 2 s, then freeze |
 | `cancel` | clears queued commands |
+
+**Weapons** (part 4, X01: details in §13)
+
+| Command | Effect |
+|---|---|
+| `weapon rocket` · `weapon list` · `weapon next` | pick a weapon of what you control: `mg rocket minigun homing grenadeLauncher stickyBomb laser bomb` |
+| `trigger 2` · `trigger tap` · `trigger alt 1.5` · `trigger both 1.4` | hold FIRE 2 s · one shot · hold ALT (zoom / lock / detonate) · FIRE + ALT = everything at once |
+| `aim nearest car` · `aim nearest plane` · `aim #3` · `aim X Y Z` · `aim off` | point every weapon at a target / point, until `aim off` |
+| `loadout car mg,rocket,homing` | the weapons of a host (car, plane, foot, …) |
+
+Hits go through the destruction core: anything that can break, breaks.
 
 **Interface** (live play only)
 
@@ -671,6 +682,43 @@ Scene (the foggy highway pileup, film ~30 s):
 Variants: `convoy tankers 8; wait 3; gas 6` (ram the convoy) · `jam here 1500` then drive the wrong way along it ·
 `cars rush` downtown at 17:30, then a big explosion at an intersection: cars scatter and fly.
 
+### X01 · Weapons (fire, cycle, the wheel)
+
+Whatever you control has a loadout: the car, the plane you fly, you on foot (later: trucks, jets, helis, ships, the
+hero). A crosshair sits where the shots converge, a weapon chip shows the current weapon (bottom-right; on a phone it
+is the WEAPON chip beside FIRE). Every weapon is available from the first second, ammo is infinite (magazines and
+reloads are rhythm only). Hits go through the destruction core, so whatever can break, breaks: parked cars fly,
+people get knocked over, towers topple, sky planes lose wings and engines.
+
+Weapon ids: `mg` (machine gun, tracers) · `rocket` · `minigun` · `homing` (seeker missiles, lock with ALT) ·
+`grenadeLauncher` (bounces once, then goes off) · `stickyBomb` (sticks to anything, ALT = detonate all) · `laser`
+(continuous heat beam: cuts, scorches, leaves the ground burning) · `bomb` (dropped from under you, vehicles only).
+
+| Command | Effect |
+|---|---|
+| `weapon list` · `weapon rocket` · `weapon next` | the loadout of what you control · pick a weapon (returns its name + magazine) |
+| `trigger 2` · `trigger tap` · `trigger tap 3` | hold FIRE 2 s · one shot · three shots |
+| `trigger alt 1.5` | hold ALT: zoom, lock-on (`homing`), detonate (`stickyBomb`) |
+| `trigger both 1.4` | FIRE + ALT held together for 1 s = **everything at once**: every weapon of the loadout fires one salvo |
+| `aim nearest car` · `aim nearest plane` · `aim nearest building` | every mount points at that target (prefers what is ahead) until `aim off` |
+| `aim #3` · `aim X Y Z` · `aim X Z` · `aim off` | a sky plane by id (see `traffic`) · an absolute point · the ground there · back to the player's aim |
+| `loadout car mg,rocket,homing` · `loadout car` | set / show the weapons of a host (`car`, `plane`, `foot`, `jet`, `heli`, `ship`, `hero`, `truck`) |
+
+`gca.json().features.weapons` = `{ host, current, live, ammo, mag, reloading, overheated, lock, aim, loadout, shots, hits }`.
+
+Keys (after a click on the game): left mouse or J fire · right mouse or I alt · mouse wheel or [ ] cycle · hold Z
+for the weapon wheel (point at a sector, release; Esc cancels; the world slows to 30 % while it is open, except in
+agent mode). Alt + mouse wheel still zooms the camera.
+
+Touch: a one-shot kill of something ten times bigger than the blast (one rocket bringing down an airliner) drops into
+a 1.2 s slow-motion "overkill" moment.
+
+Scene "drive-by rocket": `car; weather clear; weapon rocket; gas 3; wait 1.5; aim nearest car; trigger tap; wait 0.6; slowmo 0.3 2; trigger tap 2; wait 3; aim off; weapon mg; trigger 2`.
+
+Scene "airliner duel": `traffic` (pick a plane id N), then `fly jumbo at X Z agl 1500 heading H` close behind it,
+`weapon mg; aim #N; trigger 4; wait 4; weapon homing; trigger tap 2` (MG tracers walk across the airliner, parts
+break off, then two seekers finish it).
+
 ### Z00 · Plug-in infrastructure (the registry)
 
 What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
@@ -698,6 +746,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v30 · 2026-12-16:** New: whatever you control is armed (car, plane, on foot). Left mouse / J fires, right mouse / I is alt (zoom, lock-on, detonate), mouse wheel or [ ] cycles, hold Z for the weapon wheel (the world slows to 30 % while you pick; Alt + wheel still zooms the camera). Eight weapons from the first second: machine gun with tracers, rocket launcher, minigun, seeker missiles (hold ALT until the box turns green), grenade launcher, sticky bombs (ALT blows them all), a heat laser that leaves the ground burning, and bombs. FIRE + ALT held together for 1 s = everything at once. Sky planes lose parts to gunfire; one shot that downs an airliner drops into an OVERKILL slow-mo. Phones: FIRE, ALT and a WEAPON chip (tap = next, long-press = wheel). Video maker: weapon, trigger, aim, loadout and gca.json().features.weapons (section 13, X01).
 
 - **v29 · 2026-12-16:** No gameplay change: builder notes for the character system.
 
