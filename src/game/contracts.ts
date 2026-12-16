@@ -710,6 +710,12 @@ export interface ICameraRig extends GameSystem {
    * composes it over whatever drove the camera this frame (chase, plane, walker, hero…) in lateUpdate().
    */
   setOverride?(o: CameraOverride | null, blendOut?: number): void;
+  /**
+   * Part 4 (G06, T2): a full-time camera owner (the editor's free-fly camera) asks the rig to stop computing its
+   * chase / hood / plane views underneath (saves the work, no smoothing state to fight). lateUpdate still composes the
+   * override. Owners stack; off for the last one = the rig snaps behind the car on its next frame.
+   */
+  yield?(owner: string, on: boolean): void;
   /** The live override (null while none, or while only blending home). */
   readonly override?: CameraOverride | null;
   /**

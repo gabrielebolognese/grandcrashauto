@@ -1,0 +1,358 @@
+/* G06 · World editor: left panel (PC) / bottom sheet (phone), status pill, PLAY chip, pad crosshair.
+   Never backdrop-filter over the canvas. */
+.feat-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 17;
+  pointer-events: none;
+  color: #fff4e0;
+  font: 600 13px/1.25 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  display: none;
+}
+.feat-editor.on {
+  display: block;
+}
+.feat-editor .ed-status {
+  position: absolute;
+  top: 10px;
+  left: 322px;
+  max-width: calc(100vw - 420px);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(22, 24, 44, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #bfe0ff;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.3);
+}
+.feat-editor.play .ed-status {
+  display: none;
+}
+.feat-editor .ed-panel {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  bottom: 10px;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  box-sizing: border-box;
+  border-radius: 16px;
+  background: rgba(22, 24, 44, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  opacity: 0;
+  transform: translateX(-24px);
+  transition: opacity 0.18s ease, transform 0.22s ease;
+  visibility: hidden;
+}
+.feat-editor.build .ed-panel {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+}
+.feat-editor .ed-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.feat-editor .ed-title {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.feat-editor .ed-btn,
+.feat-editor .ed-tool,
+.feat-editor .ed-chip,
+.feat-editor .ed-item,
+.feat-editor .ed-playchip {
+  font: inherit;
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.feat-editor .ed-btn {
+  padding: 6px 9px;
+  white-space: nowrap;
+}
+.feat-editor .ed-btn:hover,
+.feat-editor .ed-tool:hover,
+.feat-editor .ed-chip:hover,
+.feat-editor .ed-item:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.feat-editor .ed-btn.on,
+.feat-editor .ed-tool.on,
+.feat-editor .ed-chip.on,
+.feat-editor .ed-item.on {
+  background: rgba(92, 200, 214, 0.35);
+  border-color: #5cc8d6;
+  color: #ffffff;
+}
+.feat-editor .ed-playbtn {
+  background: linear-gradient(180deg, #ff7a6b, #e0523f);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font-weight: 800;
+  padding: 7px 14px;
+}
+.feat-editor .ed-playbtn:hover {
+  background: linear-gradient(180deg, #ff8d80, #ea5d49);
+}
+.feat-editor .ed-x {
+  padding: 6px 9px;
+}
+.feat-editor .ed-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.3);
+  color: #fff4e0;
+  font: inherit;
+  outline: none;
+}
+.feat-editor .ed-search:focus {
+  border-color: #5cc8d6;
+}
+.feat-editor .ed-tools,
+.feat-editor .ed-starts,
+.feat-editor .ed-cats,
+.feat-editor .ed-row {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.feat-editor .ed-tool {
+  flex: 1;
+  padding: 7px 8px;
+}
+.feat-editor .ed-chip {
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 999px;
+}
+.feat-editor .ed-cats {
+  max-height: 58px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.feat-editor .ed-items {
+  flex: 1;
+  min-height: 80px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  align-content: start;
+  scrollbar-width: thin;
+}
+.feat-editor .ed-group {
+  grid-column: 1 / -1;
+  margin: 6px 2px 0;
+  font-size: 11px;
+  color: #9ee0c8;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.feat-editor .ed-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  text-align: left;
+  min-height: 34px;
+}
+.feat-editor .ed-ic {
+  font-size: 17px;
+  flex: none;
+}
+.feat-editor .ed-nm {
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.feat-editor .ed-empty {
+  grid-column: 1 / -1;
+  opacity: 0.6;
+  padding: 10px;
+}
+.feat-editor .ed-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.feat-editor .ed-row .ed-btn {
+  flex: 1;
+}
+.feat-editor .ed-small {
+  font-size: 11px;
+  padding: 5px 6px;
+}
+.feat-editor .ed-playchip {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(22, 24, 44, 0.86);
+  border-color: rgba(108, 255, 154, 0.6);
+  color: #6cff9a;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  pointer-events: auto;
+  display: none;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+}
+.feat-editor.play .ed-playchip {
+  display: block;
+}
+.feat-editor .ed-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 244, 224, 0.85);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  display: none;
+}
+.feat-editor .ed-cross::after {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 11px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff4e0;
+}
+.feat-editor.build .ed-cross.on {
+  display: block;
+}
+/* the rewind flash between PLAY and BUILD */
+.feat-editor .ed-rewind {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.07) 0 2px, rgba(0, 0, 0, 0) 2px 5px),
+    radial-gradient(ellipse at center, rgba(92, 200, 214, 0.15), rgba(10, 12, 30, 0.55));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 900 42px/1 system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 0 18px rgba(92, 200, 214, 0.9);
+}
+.feat-editor .ed-rewind.go {
+  animation: ed-rewind 0.75s ease-out;
+}
+@keyframes ed-rewind {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  70% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+/* the HUD folds away while building */
+#ui-root.g06-editor .hud.visible,
+#ui-root.g06-editor .topbar.visible,
+#ui-root.g06-editor .minimap {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* ── phone: bottom sheet (➕), status at the top ── */
+.feat-editor.phone .ed-panel {
+  left: 8px;
+  right: 8px;
+  top: auto;
+  bottom: 8px;
+  width: auto;
+  height: min(62vh, 420px);
+  transform: translateY(110%);
+  opacity: 1;
+  visibility: hidden;
+}
+.feat-editor.phone.build.sheet .ed-panel {
+  transform: none;
+  visibility: visible;
+}
+.feat-editor.phone.build:not(.sheet) .ed-panel {
+  visibility: hidden;
+}
+.feat-editor.phone .ed-items {
+  grid-template-columns: repeat(3, 1fr);
+}
+.feat-editor.phone .ed-item {
+  min-height: 44px;
+}
+.feat-editor.phone .ed-btn {
+  padding: 9px 8px;
+}
+.feat-editor.phone .ed-status {
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 150px);
+  font-size: 11px;
+}
+.feat-editor.phone .ed-playchip {
+  top: 62px;
+}
+.feat-editor .ed-stick {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 42vw;
+  height: 55vh;
+  pointer-events: auto;
+  touch-action: none;
+  display: none;
+}
+.feat-editor.phone.build:not(.sheet) .ed-stick {
+  display: block;
+}
+.feat-editor .ed-stick .ed-base {
+  position: absolute;
+  width: 116px;
+  height: 116px;
+  margin: -58px 0 0 -58px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 244, 224, 0.35);
+  background: rgba(22, 24, 44, 0.25);
+  left: 90px;
+  top: calc(100% - 100px);
+}
+.feat-editor .ed-stick .ed-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 50px;
+  height: 50px;
+  margin: -25px 0 0 -25px;
+  border-radius: 50%;
+  background: rgba(255, 244, 224, 0.55);
+}

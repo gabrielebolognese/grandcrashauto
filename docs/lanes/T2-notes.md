@@ -474,6 +474,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   boots to driving, no shader / page errors (screenshot starved: machine at 100 %); it showed the mid-mesh triangle cost → LOD
   per quality since.
 
+- **G06 world editor** (feature `src/features/editor/`, name 'editor', ids ['G06'], slot postCamera order -10, player mode
+  'editor' (PlayerModes augmentation), `ctx.features.editor: EditorApi`; config `CONFIG.features.editor` (`ED`)). The
+  editor is a registered PLAYABLE `editor` (Become routes streaming focus / X / R / F to it; `become editor` works too).
+  `Editor.ts`: session state off → build ⇄ play; BUILD = `control.becomeNow('editor')` (enter = camera + UI, respawn
+  the layout frozen, time-sliced ≤ `respawnMs` 4 ms/frame, nearest first); PLAY = snapshot + `becomeNow(start playable)`
+  with the start hand-off fed through the editor playable's `handoff()` (`nextHandoff`; exit() → `leaveBuild(true)`:
+  bodies unfrozen, effects (G04 `isEffectSpawnable`: meteors / blasts / strikes) fire after `o.delay` or `effectDelay`);
+  BUILD again = `becomeNow('editor')` with `rewinding` → `applyLayout(snapshot)` (despawn all, respawn), `fx.clearAll`,
+  camera from `camSave` (ABSOLUTE), car parked + repaired at the last PLAY start (`playStart`), ghost ribbon of the run
+  (12 Hz ABSOLUTE samples). R in PLAY = back to that start (carReset listener). `Placed.ts`: spawns through G04's
+  registry with a CAPTURE (world.createRigidBody + scene.add wrapped for the synchronous spawn call) → freeze = DYNAMIC
+  bodies `setEnabled(false)` (fixed ramps stay solid), bounds = meshes of captured roots in the yaw frame (InstancedMesh
+  roots skipped, sanity vs footprint), else `defaultHalf` by group; module augmentation of SpawnAt (rotation, scale,
+  params, frozen, owner) / SpawnHandle (object, setPose, setFrozen, scaled): owners that implement them are used
+  first. Gizmo = three's TransformControls on a proxy (rotate = yaw only unless a handle has setPose); drag preview moves
+  captured bodies by the rigid delta, mouseUp = history op + respawn. `EditorCamera.ts` = free-fly CameraOverride
+  (exported for G05 / G15), composed by calling `cameraRig.lateUpdate()` itself + NEW `ICameraRig.yield(owner, on)`
+  (CameraRig.update returns early while yielded); Director.blocked() refuses in mode 'editor'. Overlay = 3 draws
+  (instanced outline boxes, grid quad, ghost ribbon). Palette DOM (`.feat-editor`, left panel / phone sheet + own stick:
+  `ui.setMoveStick('editor', false)`). Commands `editor …`, `put` (NOT `place`: X04 owns `place c4 6`), `undo`, `redo`,
+  `build`, `play` (override of the Agent built-in: outside a session = the old `game.play()`). Keys: registered actions
+  (1/2/3, G, Q/E, Delete, B, pad D-pad / X / B) + a window capture listener for Ctrl+Z/Y/D, Enter, Esc (drops the
+  tool first, else pause) and ` (toggle; swallows ?debug's panel key during a session). Pad RB / LB / D-pad ↓ are read
+  raw (weapons own FIRE / ALT / WHEEL in every mode). Smoke (v4xx code, the task's one run): editor opened from a
+  bookmark script, 16 objects placed, gizmo + outlines + grid drawn, PLAY put the car on the placed ramp.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

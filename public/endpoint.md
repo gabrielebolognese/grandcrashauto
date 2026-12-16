@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 423 · 2026-12-16
+Endpoint version: 424 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2579,6 +2579,49 @@ Bookmarks (G14) keep painted crowds exactly.
 | Domino row | `crowd here 200 domino line; wait 2; crowd poke` | 12 s | a row of 200 across your view, the push, a clack that speeds up, the first seconds in slow motion |
 | Marching column vs truck | `become fleet.semi; crowd here 400 march; wait 6; gas 10` | 20 s | a column marching away in step, then the truck catches up and ploughs through it |
 | Panic ring | `crowd here 150 panic circle; wait 4; explode` | 12 s | a ring of people running in circles, then the blast throws the inner ones and the rest scatter and film |
+
+### G06 · World editor
+
+**Build any crash scene, play it, rewind, play again.** A build mode with a free-fly camera: the HUD folds away, a soft
+grid follows the cursor, a palette lists **everything the game can spawn** (cars, trucks, machines, jets, ships,
+people, animals, barrels, TNT, structures, ramps, meteors, airstrikes…). Place, move, rotate, duplicate and delete
+with gizmos, grid snap (1 · 5 · 0.5 m · off) and undo (200 steps). In BUILD everything placed is **frozen** exactly
+where you put it (stacks don't settle, cars don't roll). **▶ PLAY** drops you in as the start playable (your car by
+default, or a jet / the hero / on foot) at the 🚩 start marker (or under the camera) and everything goes **live**:
+physical, destructible (D01), AI on; one-shot effects (meteors, blasts, lightning, strikes) fire on PLAY (+`delay`).
+**⏸ BUILD** (`` ` `` from anywhere, or `build`) despawns every live thing and respawns the snapshot in under a second,
+the camera exactly where you left it, your car repaired at the start, and **the last run as a glowing ghost trail** so
+you can aim the next take. Up to 2000 objects (phones 300).
+
+Controls (PC): Tab → World → **World editor** (or `editor on`) · WASD fly · Space / Ctrl up / down · Shift ×4 · wheel =
+fly speed · hold right mouse = look · middle drag = pan · pick a palette item, left click places it (stays armed; Esc
+drops it) · left click selects (Shift adds) · 1 move · 2 rotate · 3 scale gizmo · Q / E turn 15° · G snap · Ctrl+D
+duplicate · Delete · Ctrl+Z / Ctrl+Shift+Z · Enter or F = PLAY · `` ` `` = BUILD ⇄ PLAY. Pad: left stick fly, right stick
+look, RT / LT up / down, A fast, RB place / select at the centre ring, D-pad ↓ next item, LB move → rotate → scale →
+fly (the left stick drags the selection), B drop, D-pad ← duplicate, → delete, ↑ undo (hold = redo), X PLAY.
+Phone: left stick fly, drag look, pinch dolly, two fingers pan, tap select / place, right column ➕ palette · gizmo ·
+copy · delete · undo (hold = redo) · ▶ PLAY; ⏸ BUILD at the top.
+
+Coordinates: `at X Z` / `X Y Z` are **absolute** (like `teleport at`); `ahead D` = D m along the editor camera's view
+(or your heading when the editor is closed). Yaw: degrees to the right of your view.
+
+| Command | Effect |
+|---|---|
+| `editor on` / `editor off` | open BUILD (starts a layout here) / close it (the build stays in the world, live) |
+| `put <type> [ahead D \| at X Z \| at X Y Z] [yaw Y] [scale S] [count N] [spacing M] [wall\|line\|grid\|ring\|spiral] [delay S]` (= `editor place …`; `place` itself is X04's charges) | add to the layout (opens the editor). count N = a wall across the view (line = along it); spiral = a spiral around the point; delay = seconds after PLAY (effects) |
+| `put start [ahead D \| at X Z] [yaw Y]` | the 🚩 start marker (where PLAY drops you) |
+| `editor start as <playable>` · `editor start speed V [kmh]` · `editor start off` | start as car / plane.viper / hero.ki / foot…, rolling at a speed, or under the camera |
+| `play` | PLAY (in an editor session; again = rewind + a fresh take). Outside the editor it still starts the game from the menu |
+| `build` | back to BUILD: everything snaps back exactly, camera where you left it, ghost trail of the run |
+| `undo` / `redo` | BUILD edits |
+| `editor select all\|none\|start\|<ids>` · `editor delete [all\|<ids>]` · `editor duplicate` | selection edits (ids: `editor status`) |
+| `editor snap 1\|5\|0.5\|off` · `editor gizmo move\|rotate\|scale` · `editor speed V` | tools |
+| `editor cam X Y Z [yaw D] [pitch D]` · `editor look X Z` | place / aim the free camera (ABSOLUTE) |
+| `editor status` | JSON: state, objects, selection, start, camera (also `gca.json().features.editor`) |
+
+Filmable scene, "Tanker spiral": `flat salt; wait 2; editor on; put truck.tanker ahead 70 count 30 spacing 12 spiral;
+put ramp ahead 22; put start ahead 4; editor start speed 90 kmh; play; turbo on; wait 12; build` — then `play`
+again for take two (the ghost of take one shows where you went).
 
 ### G07 · Flat worlds
 
@@ -5773,6 +5816,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v424 · 2026-12-16:** New World editor (G06): Tab → World → World editor (or `editor on`). Fly with WASD + right mouse, pick anything from the palette and click to place it (1/2/3 move/rotate/scale, Q/E turn, Ctrl+Z undo), Enter = PLAY to drive into it, ` = BUILD rewinds the whole scene exactly with a ghost trail of your last run. Video maker: `put <type> ahead 30 count 10`, `play`, `build`.
 
 - **v423 · 2026-12-16:** Small performance cleanup in the neon titan forest's level-of-detail pass (no garbage while you fly through it).
 

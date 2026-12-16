@@ -536,9 +536,20 @@ export class CameraRig implements ICameraRig {
   }
 
   // ───────────────────────────── per frame ─────────────────────────────
+  /** G06: owners that drive the camera full time (the editor's free-fly camera): the rig's own views are skipped. */
+  private readonly yields = new Set<string>();
+
+  yield(owner: string, on: boolean): void {
+    const had = this.yields.size > 0;
+    if (on) this.yields.add(owner);
+    else this.yields.delete(owner);
+    if (had && !this.yields.size) this.snapPending = true; // back home behind the car, no blend from a stale pose
+  }
+
   update(_dt: number, _alpha: number): void {
     const ctx = this.ctx;
     this.lateDone = false; // F03: lateUpdate() composes an override once after everything drove the camera
+    if (this.yields.size) return; // G06: the editor's free-fly camera owns the view (composed in lateUpdate)
     // the car is whole again (reset / respawn / new car): its next death gets the cinematic again
     if (this.deathCine && !ctx.vehicle?.state?.exploded) this.deathCine = false;
     // the control room / NUKE CAM / HIT PLANE CAM own the camera (they snap() it back when they let go): writing the
