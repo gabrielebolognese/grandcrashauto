@@ -55,6 +55,8 @@ const rr = (a: number, b: number) => a + Math.random() * (b - a);
 
 type Move = 'jabL' | 'jabR' | 'hook' | 'uppercut' | 'hammer';
 const CHAIN: readonly Move[] = ['jabL', 'jabR', 'hook', 'uppercut'];
+/** Game seconds from the swing to the contact (the clips' extension frames: src/npc/clips.ts jab / hook / uppercut / hammer). */
+const CONTACT: Record<Move, number> = { jabL: 0.075, jabR: 0.075, hook: 0.14, uppercut: 0.19, hammer: 0.17 };
 
 const enum St {
   Idle = 0,
@@ -104,6 +106,11 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
   private readonly fly = new ComboTarget();
   private n = 0;
   private mi = 0;
+  /** The strike swinging now (contact at pendingAt, game time), '' = none. */
+  private pending: Move | '' = '';
+  private pendingAt = 0;
+  /** V pressed while the uppercut swings: blink as soon as it launches. */
+  private blinkQ = false;
   private queued = 0;
   private queuedUpper = false;
   /** Real-time clock (rhythm, hit-stop) and game-time clock (lunges, launches, the auto chain). */
@@ -316,10 +323,26 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       return this.st !== St.Idle && this.st !== St.Watch;
     }
     if (a === 'blink' && ph === 'press') {
-      if ((this.st === St.Launched || this.st === St.Follow) && this.clock - this.launchT <= HC.blinkWindow + (this.st === St.Follow ? 9 : 0)) {
-        if (this.st === St.Launched) this.blinkBehind(sys);
-        return true;
+      switch (this.st) {
+        case St.Launched:
+          if (this.clock - this.launchT > HC.blinkWindow) break;
+          this.blinkBehind(sys);
+          return true;
+        case St.Follow:
+        case St.Rush:
+          return true;
+        case St.Fight:
+          // V while the uppercut swings: blink the moment it launches
+          if (this.pending === 'uppercut' || this.queuedUpper) {
+            this.blinkQ = true;
+            return true;
+          }
+          break;
+        default:
+          break;
       }
+      // a normal blink (to the crosshair) ends the fight first
+      if (this.st !== St.Idle) this.endFight();
       return false;
     }
     return false;
@@ -344,7 +367,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       if (!acquire(ctx, sys, this.target, HC.reach, touch ? HC.touchConeDeg : HC.coneDeg)) return false;
       this.begin(sys);
     }
-    if (this.moving) {
+    if (this.moving || this.pending) {
       if (this.queued < 2) this.queued++;
       if (upper) this.queuedUpper = true;
       return true;
@@ -439,6 +462,8 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.queued = 0;
     this.queuedUpper = false;
     this.hammerAt = -1;
+    this.pending = '';
+    this.blinkQ = false;
     this.st = St.Idle;
     this.autoCmd = false;
     this.keepSide = false;
@@ -479,7 +504,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.pickSide(sys);
     this.standoff(sys, _g);
     const dist = s.position.distanceTo(_g);
-    const sp = HC.lungeSpeed * Math.sqrt(Math.max(1, sys.powerScale()));
+    const sp = HC.lungeSpeed * Math.max(1, sys.powerScale());
     // commands close any distance in ≤ 0.7 s (a lunge from 300 m reads as a blur, not a commute)
     const fast = this.autoCmd ? Math.max(sp, dist / 0.7) : sp;
     this.moveDur = THREE.MathUtils.clamp(dist / fast, 0.08, this.autoCmd ? 0.7 : 0.6);
@@ -493,25 +518,49 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
   }
 
   // ───────────────────────────── hits ─────────────────────────────
-  private hit(sys: HeroSystem, upper: boolean): void {
+  /** Toward the target (flat for ground fights) → _d, the fist on its near surface at the fight's chest height → _f. */
+  private aimAt(sys: HeroSystem): number {
     const t = this.target;
-    if (!t.on) return;
     const s = sys.ctl.state;
-    const move: Move = upper ? 'uppercut' : CHAIN[this.mi % 4];
-    this.mi = upper ? 0 : this.mi + 1;
-    this.n++;
-    this.stats.hits++;
-    if (this.n > this.stats.best) this.stats.best = this.n;
-    // toward the target (flat for ground fights)
     _d.subVectors(t.pos, s.position);
     if (this.standFlat) _d.y = 0;
     if (_d.lengthSq() < 1e-4) _d.copy(this.standDir).multiplyScalar(-1);
     _d.normalize();
-    const faceYaw = Math.atan2(_d.x, _d.z);
-    // the fist meets the near surface, at chest height of the fight
     _f.copy(t.pos).addScaledVector(_d, -t.radiusAlong(this.ctx, -_d.x, -_d.z));
     const chest = t.kind === 'person' ? t.pos.y + 0.3 : t.pos.y + (t.kind === 'car' ? 0.15 : 0);
     _f.y = THREE.MathUtils.clamp(chest, s.position.y - 0.8, s.position.y + 1);
+    return Math.atan2(_d.x, _d.z);
+  }
+
+  /**
+   * A chain strike: the clip starts now (the fist IK reaches for the target), the contact lands on the clip's
+   * extension frame (CONTACT s of game time later) and THEN the world freezes: the punch visibly connects.
+   */
+  private hit(sys: HeroSystem, upper: boolean): void {
+    const t = this.target;
+    if (!t.on || this.pending) return;
+    const move: Move = upper ? 'uppercut' : CHAIN[this.mi % 4];
+    this.mi = upper ? 0 : this.mi + 1;
+    const faceYaw = this.aimAt(sys);
+    sys.strike(move, faceYaw, _f);
+    this.pending = move;
+    this.pendingAt = this.clock + CONTACT[move];
+    const now = this.rclock;
+    this.lastHitT = now;
+    this.nextHitAt = now + HC.minGap + (move === 'uppercut' ? 0.12 : move === 'hook' ? 0.05 : 0);
+    this.windowEnd = this.nextHitAt + HC.window;
+  }
+
+  /** The pending strike connects: damage / impulses / launch, the white frame, sparks, hit-stop, the camera kick. */
+  private contact(sys: HeroSystem): void {
+    const move = this.pending;
+    this.pending = '';
+    const t = this.target;
+    if (!move || !t.on) return;
+    this.n++;
+    this.stats.hits++;
+    if (this.n > this.stats.best) this.stats.best = this.n;
+    const faceYaw = this.aimAt(sys);
     const k = Math.sqrt(Math.max(1, sys.powerScale()));
     const mult = move === 'hook' ? HC.hook : move === 'uppercut' ? HC.upper : HC.jab;
     // hit direction: jabs straight in, the hook sideways (a right hook throws it to his left), the uppercut up
@@ -525,8 +574,6 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     } catch (err) {
       reportError(`[heroCombos] ${move} failed`, err);
     }
-    // feel: the strike, the white frame, sparks, hit-stop, a camera kick
-    sys.strike(move, faceYaw);
     const big = move === 'uppercut';
     const sz = (t.kind === 'plane' || t.kind === 'ship' ? 2.2 : 1) * (big ? 4.6 : move === 'hook' ? 3.4 : 2.6);
     this.rings?.spawn(_f, sz, big ? 0.24 : 0.17, WHITE, big ? 1.4 : 1);
@@ -535,13 +582,16 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     sys.shake(HC.shake * (big ? 2 : move === 'hook' ? 1.4 : 1));
     sys.fovPunch(HC.fov * (big ? 2.5 : 1));
     this.emit(big ? 'uppercut' : 'combo', _f, Math.min(1, 0.45 + 0.15 * mult), this.n);
-    const now = this.rclock;
-    this.lastHitT = now;
-    this.nextHitAt = now + HC.minGap + (big ? 0.12 : move === 'hook' ? 0.04 : 0);
-    this.windowEnd = this.nextHitAt + HC.window;
+    // the rhythm window runs from the impact the player sees
+    this.windowEnd = Math.max(this.windowEnd, this.rclock + HC.window);
     if (big) {
       this.juggle(sys, t.pos);
-      if (launched) this.toLaunched(sys);
+      if (!launched) this.blinkQ = false;
+      if (launched) {
+        this.toLaunched(sys);
+        // scripted chains: a beat to watch it climb before the blink
+        this.autoNext = Math.max(this.autoNext, this.clock + 0.3);
+      }
     }
   }
 
@@ -731,8 +781,10 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.st = St.Follow;
     _d.subVectors(t.pos, s.position);
     const faceYaw = Math.atan2(_d.x, _d.z);
-    sys.strike('hammer', faceYaw);
-    this.hammerAt = this.clock + 0.13;
+    _f.copy(t.pos);
+    _f.y += t.radius + 0.2;
+    sys.strike('hammer', faceYaw, _f);
+    this.hammerAt = this.clock + CONTACT.hammer;
     this.emit('hammer', s.position, 1);
   }
 
@@ -1094,6 +1146,8 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.rushT = 0;
     this.rushN = 0;
     this.queued = 0;
+    this.pending = '';
+    this.blinkQ = false;
     this.stats.rushes++;
     this.ghosts?.color(sys.kiColor);
     sys.fxs.flare(sys.ctl.state.position, 0.8, sys.kiColor);
@@ -1299,6 +1353,11 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     // glued at the standoff (a knocked car drags him along), the stick escapes the window
     this.standoff(sys, _g);
     this.glue(sys, _g, dt, 16);
+    if (this.pending) {
+      if (this.clock >= this.pendingAt) this.contact(sys);
+      return;
+    }
+    if (this.st !== St.Fight) return;
     const inp = this.ctx.input.state;
     if (!this.autoCmd && (Math.abs(inp.moveY) > 0.6 || inp.up > 0.5 || inp.down > 0.5) && this.queued === 0) {
       this.endFight();
@@ -1348,6 +1407,11 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     }
     this.setHero(sys, this.hoverAt, dt);
     const age = this.clock - this.launchT;
+    if (this.blinkQ && age > 0.12) {
+      this.blinkQ = false;
+      this.blinkBehind(sys);
+      return;
+    }
     // it came back down without a finisher (or flew off): the chain ends
     const floor = sys.floorAt(t.pos.x, t.pos.z, t.pos.y);
     if (age > HC.launchS || (age > 0.4 && t.vel.y <= 0 && t.pos.y - floor < 1.6)) this.endFight();
@@ -1500,7 +1564,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
 
   /** `hero combo …` scripted chains (one action per beat, game time). */
   private stepAuto(sys: HeroSystem): void {
-    if (!this.autoQ.length || this.clock < this.autoNext || this.moving || this.hammerAt >= 0) return;
+    if (!this.autoQ.length || this.clock < this.autoNext || this.moving || this.hammerAt >= 0 || this.pending) return;
     if (this.st === St.Rush) return;
     const a = this.autoQ.shift() ?? '';
     this.autoCmd = true;

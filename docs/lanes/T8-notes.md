@@ -343,6 +343,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Audio: `HeroBeamSound.ts` (held hum / roar, built on demand, torn down after 2 s idle), Sfx `kiBlast`,
     `novaRelease`, `kiPound`; Audio stamps `lastBlast` on blastHit / beamHit / pound (their legacy booms are skipped).
 
+- **H03 Rush combos** (2026-12-16, landed v355+). `src/features/hero-combos/` (feature `heroCombos`, postCamera order
+  −1.4, `ctx.features.heroCombos`) = a HeroPower of priority 5 (after H05's 10, before H02's 0) that claims FIRE when
+  `targets.ts acquire()` finds something (crosshair ≤ 30 m, else nearest person / car / sky plane in a 35° cone, 58°
+  on touch); nothing → H01 melee / H02 blasts as before. Fresh press = `pressHandled` (cleared by the 'fire' release
+  or in uiUpdate when FIRE is up); held ≥ 0.6 s = Storm Rush (checked per frame in uiUpdate).
+  - `Combo.ts` (ComboSystem): ALL logic in the FEATURE fixedUpdate (runs after the hero's step: `setPose` lands in the
+    same step). States Idle / Fight / Launched / Follow / Watch / Rush. The hero is `external('heroCombos')` + pose
+    'guard' for the whole fight (glued at a standoff with the target's velocity carried, ≤ 90 m/s correction), lunges
+    = eased external moves (70 m/s × form). Hits are SWING (clip + fist IK via `strike(kind, yaw, at)`) then CONTACT
+    after `CONTACT[move]` game s (clip extension frame), THEN hit-stop: the freeze holds the extended fist.
+  - Watchers independent of the hero: `drive` (hammered target falling: ray + analytic floor → `hammerImpact`), `fly`
+    (rush-punched target: `lastRushDistance`, explodes via `fx.blast` when it stops / hits hard), `toss` (small ship
+    held kinematic by `ships.grab`, ballistic, hammered back down → split + splash).
+  - Crater: `ctx.craters?.add` (D04, absent) → W06 `terrain.addModifier` outside cityBounds (≤ 1 per 2.5 s) → in the
+    city 5 D01 rubble piles + debris burst. Hammer visuals = `HeroFx.landing(…, { damage: false })` (new option).
+  - Time holds `heroCombos.hitstop|blink|juggle|impact`, all timed in uiUpdate on REAL time (released on pause too).
+  - `ImpactRings.ts` (16 billboard frames, real-time clock: they pop DURING the freeze, 1 draw call), `GhostFists.ts`
+    (8 arms built in the vertex shader from elbow → fist, additive fresnel, 1 draw call, rush only), `ComboHud.ts` +
+    combo.css (counter; on touch it picks a spot that overlaps no shown slot rect: FIRE / ALT / WEAPON / r1–r6 / context).
+  - H01 grew: `strike(kind, faceYaw?, at?)` (+ 'hammer'), `settle(within)`, `floorAt()`, HeroBody fist IK
+    (`strikeAt/strikeArm/strikeAimT`), HeroFx.landing `o.damage/source`. NEW baked clip `hammer` (id 54, clips.ts).
+    hero/agent.ts QUEUED has combo / uppercut / rush / hammer. Audio: Sfx `comboHit` (pitch × 1.06^n), `rushTick`,
+    `comboHammer`; heroAction kinds combo / uppercut / hammer / hammerHit / rush / rushHit / rushEnd / comboLunge /
+    comboBlink (+ optional `n`). Commands `hero combo|uppercut|rush|hammer`; scripted rush picks the clearest street
+    (16 rays) and fights from the far side so the car flies ≥ 150 m.
+
 ## Gotchas
 - **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
   H01 had peaks of 3–14 with decay 0.08–0.25 (invisible, slots held ~30 s): fixed in H02. VehicleFx still has 7 / 16.
@@ -371,6 +397,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- H03 (nothing seen on screen, build rule; the `hammer` clip was checked offline: bakes, no NaN): tune live in ?debug
+  `heroCombos.*` (CONTACT timings are consts in Combo.ts; reach / cone, launch speeds, rush numbers, juggle). Not done:
+  H04 damage scale (uses √form speed), H08 blink (own teleport), V05 crumple (D01 crush damage instead), the
+  `scripts/scenarios/h03.mjs` acceptance script (build rule). If the hero hovers 1 m above the street after a fight,
+  look at `HeroSystem.settle` (supportAt). If hits land before the fist, raise CONTACT; if the camera fights the
+  mouse, `heroFrame` backs off 0.7 s after any look input.
 - H02 (nothing seen on screen, build rule; GLSL reviewed against three's prefix, no smoke: SwiftShader skips warm-up
   compiles): tune live in ?debug `heroBeams.*` (beam.glow, r0/r1, dp0/dp1, blast.shake, pound.carUp). Ships: blasts /
   beam only reach hulls through D01 until SH03 (`ctx.ships.damage`, TODO(SH03) in blastImpact). Volcano: E01 reads the

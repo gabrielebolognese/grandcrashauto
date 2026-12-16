@@ -136,8 +136,8 @@ export interface IHero {
   /** Refresh the crosshair target now (12 Hz otherwise) and return it. */
   aimNow?(): HeroTarget | null;
   /** A strike one-shot clip ('jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer') facing the look, or faceYaw (rad)
-   *  when given (H03 combos face their target; ki blasts thrust a palm). */
-  strike?(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer', faceYaw?: number): void;
+   *  when given (H03 combos face their target; ki blasts thrust a palm); `at` (LOCAL) = the fist IK reaches for it. */
+  strike?(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer', faceYaw?: number, at?: THREE.Vector3): void;
   /** A stance: movement input off while any owner holds it; the look (mouse, stick, drag, keyboard A/D turn) stays free. */
   hold?(owner: string, on: boolean): void;
   // ── H05 helpers (optional) ──

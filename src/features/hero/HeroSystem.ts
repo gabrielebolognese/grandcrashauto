@@ -222,8 +222,8 @@ export class HeroSystem implements FeatureSystem, IHero {
     // the aura flares while ki gathers (H01 trail reads `charging`)
     this.ctl.state.charging = clip === 'charge' || clip === 'raiseOrb' || clip === 'fireBeam';
   }
-  strike(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer', faceYaw?: number): void {
-    if (this.active) this.body.hit(kind, faceYaw ?? this.ctl.state.yaw);
+  strike(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer', faceYaw?: number, at?: THREE.Vector3): void {
+    if (this.active) this.body.hit(kind, faceYaw ?? this.ctl.state.yaw, at);
   }
   settle(within = 1.6): void {
     const s = this.ctl.state;

@@ -54,6 +54,10 @@ export class HeroBody {
   private strike: Strike | null = null;
   private strikeT = 0;
   private strikeYaw: number | null = null;
+  /** H03: the striking fist(s) reach for this LOCAL point (IK over the clip) while strikeAimT > 0: 0 L, 1 R, 2 both. */
+  private readonly strikeAt = new THREE.Vector3();
+  private strikeArm = -1;
+  private strikeAimT = 0;
   /** A held pose that wins over the movement clips (charging, the Sky Orb, beams): null = automatic. */
   holdClip: string | null = null;
   /** H02: while a pose is held, the body turns to the look yaw (beams, charging). */
@@ -101,13 +105,18 @@ export class HeroBody {
     if (this.handle) this.handle.visible = on;
   }
 
-  /** Play a strike one-shot (melee), facing faceYaw (default: the aim). */
-  hit(kind: Strike, faceYaw?: number): void {
+  /** Play a strike one-shot (melee), facing faceYaw (default: the aim); `at` = where the fist(s) should land (LOCAL). */
+  hit(kind: Strike, faceYaw?: number, at?: THREE.Vector3): void {
     this.strike = kind;
     this.strikeYaw = faceYaw ?? null;
     this.strikeT = kind === 'kick' ? 0.42 : kind === 'uppercut' || kind === 'hammer' ? 0.4 : kind === 'hook' ? 0.34 : 0.26;
     this.handle?.play(kind, 0.05, 1.25, true);
     this.clip = kind;
+    if (at && kind !== 'kick') {
+      this.strikeAt.copy(at);
+      this.strikeArm = kind === 'jabL' ? 0 : kind === 'hammer' ? 2 : 1;
+      this.strikeAimT = this.strikeT * 0.75;
+    } else this.strikeAimT = 0;
   }
 
   update(dt: number, center: THREE.Vector3, s: Readonly<HeroState>, ctl: HeroController): void {
@@ -119,6 +128,7 @@ export class HeroBody {
     const hs = len2(v.x, v.z);
     // ── clip ──
     if (this.strikeT > 0) this.strikeT -= dt;
+    if (this.strikeAimT > 0) this.strikeAimT -= dt;
     let want: string;
     let rate = 1;
     if (ctl.tumble > 0) want = 'flail';
@@ -202,8 +212,10 @@ export class HeroBody {
         a.aimArmAt(0, this.armsAt);
         a.aimArmAt(1, this.armsAt);
       } else {
-        a.aimArmAt(0, null);
-        a.aimArmAt(1, null);
+        // H03: the striking fist reaches for the contact point over the clip (the IK weight eases in / out)
+        const sa = this.strikeAimT > 0 ? this.strikeArm : -1;
+        a.aimArmAt(0, sa === 0 || sa === 2 ? this.strikeAt : null);
+        a.aimArmAt(1, sa === 1 || sa === 2 ? this.strikeAt : null);
       }
     }
     void _v;
