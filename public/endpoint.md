@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 232 · 2026-12-16
+Endpoint version: 233 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3370,6 +3370,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v233 · 2026-12-16:** D03 fix: a blast that destroys several segments of a chimney or column at once now fells the part above the highest break as one block (no floating hinge), and staged structures bring down everything resting on a failing section.
 
 - **v232 · 2026-12-16:** Tab → Spawn now has chips for count (×1–×25), shape (line · grid · ring · scatter), where (in front · crosshair · map · sky) and motion (▶ At me = a wall of cars driving straight at you). New toys: crate stacks that splinter, TNT crates that chain-explode, kicker and mega ramps, dumb cars. U (pad View+X, phone ↻ AGAIN) repeats the last spawn at the crosshair; try spawn god.tnt-stack ahead 40.
 

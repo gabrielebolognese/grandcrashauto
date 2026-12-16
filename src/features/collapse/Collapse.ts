@@ -276,40 +276,69 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     p.omega0 = omega0 ?? NaN;
   }
 
+  /**
+   * Every queued break first (a blast that takes out three segments marks all three), then ONE support solve per
+   * structure with its strongest hit (the falling block starts above the highest destroyed segment).
+   */
   private processPending(): void {
     const n = this.nPend;
     this.nPend = 0;
+    const solveSt = this.solveSt, solveP = this.solveP;
+    solveSt.length = 0;
+    solveP.length = 0;
     for (let k = 0; k < n; k++) {
       const p = this.pend[k];
       const st = p.st;
       p.st = null;
       if (!st || !st.registered) continue;
       try {
-        this.breakNow(st, p);
+        if (!this.breakNow(st, p)) continue;
+        const j = solveSt.indexOf(st);
+        if (j < 0) {
+          solveSt.push(st);
+          solveP.push(p);
+        } else if (p.impulse >= solveP[j].impulse || (p.hasDir && !solveP[j].hasDir)) solveP[j] = p;
       } catch (err) {
         reportError('[collapse] break failed', err);
       }
     }
+    for (let j = 0; j < solveSt.length; j++) {
+      const st = solveSt[j];
+      if (!st.registered) continue;
+      try {
+        this.solve(st, solveP[j]);
+      } catch (err) {
+        reportError('[collapse] support solve failed', err);
+      }
+    }
+    solveSt.length = 0;
+    solveP.length = 0;
   }
 
-  /** Segment p.seg is destroyed: hide + debris, then the support solve (intact segments) or a shatter (landed). */
-  private breakNow(st: Structure, p: Pending): void {
+  private solveSt: Structure[] = [];
+  private solveP: Pending[] = [];
+
+  /**
+   * Segment p.seg is destroyed: hide + debris (+ a landed piece's collider). Returns true when the support solve must
+   * run (an intact or doomed segment went).
+   */
+  private breakNow(st: Structure, p: Pending): boolean {
     const i = p.seg;
     const s0 = st.state[i];
-    if (s0 === S_BROKEN) return;
+    if (s0 === S_BROKEN) return false;
     st.state[i] = S_BROKEN;
     if (s0 === S_INTACT) st.nOff++;
     st.block[i] = 0;
     st.writeSeg(i, null);
     st.setColliders(i, false);
     this.burstSegment(st, i, s0 === S_LANDED ? 0.6 : 1);
-    if (s0 === S_FALLING) return; // part of a falling block: it just shatters in the air
+    if (s0 === S_FALLING) return false; // part of a falling block: it just shatters in the air
     if (s0 === S_LANDED) {
       st.landed--;
       this.rebuildLandColliders(st);
-      return;
+      return false;
     }
-    this.solve(st, p);
+    return true;
   }
 
   /** Hidden segment → D01 debris + dust at its pose. */
@@ -387,8 +416,31 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
         }
       }
       if (!F.length) continue;
-      // the dependents of the falling group doom in turn (their own delays)
-      this.solveStaged(st);
+      // what rested on the failing group comes down with it (no floating stages)
+      const fail = COLLAPSE.supportFail;
+      let changed = true;
+      let guard = 0;
+      while (changed && guard++ < st.n + 2) {
+        changed = false;
+        for (let b = 0; b < st.n; b++) {
+          const sb = st.state[b];
+          if (sb !== S_INTACT && sb !== S_DOOMED) continue;
+          const a0 = st.inOff[b], a1 = st.inOff[b + 1];
+          if (a0 === a1) continue;
+          let sup = 0;
+          for (let q = a0; q < a1; q++) {
+            const l = st.inL[q];
+            const a = st.la[l];
+            if (a < 0 || st.state[a] === S_INTACT || st.state[a] === S_DOOMED) sup += st.ls[l];
+          }
+          if (sup >= fail) continue;
+          if (sb === S_INTACT) st.nOff++;
+          st.state[b] = S_FALLING;
+          st.doomAt[b] = Infinity;
+          F.push(b);
+          changed = true;
+        }
+      }
       const p = this.stagedPend;
       p.st = st;
       p.seg = F[0];
@@ -399,27 +451,6 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
 
   /** The "hit" of a staged failure: no direction, no kick (reused). */
   private stagedPend: Pending = { st: null, seg: 0, hasDir: false, dx: 0, dz: 0, impulse: 0, tilt0: NaN, omega0: NaN };
-
-  /** Staged re-solve: intact segments that lost their support doom with seeded delays. */
-  private solveStaged(st: Structure): void {
-    const fail = COLLAPSE.supportFail;
-    const [d0, d1] = st.spec.stageDelay ?? [0.5, 6];
-    for (let b = 0; b < st.n; b++) {
-      if (st.state[b] !== S_INTACT) continue;
-      const a0 = st.inOff[b], a1 = st.inOff[b + 1];
-      if (a0 === a1) continue;
-      let sup = 0;
-      for (let q = a0; q < a1; q++) {
-        const l = st.inL[q];
-        const a = st.la[l];
-        if (a < 0 || st.state[a] === S_INTACT || st.state[a] === S_DOOMED) sup += st.ls[l];
-      }
-      if (sup >= fail) continue;
-      st.nOff++;
-      st.state[b] = S_DOOMED;
-      st.doomAt[b] = this.clock + Math.max(0, d0 + (d1 - d0) * hashUnit(st.salt, b, this.serial + 7));
-    }
-  }
 
   /** Split the failed set into connected blocks (links between two failed segments) and start each one. */
   private startBlocks(st: Structure, F: number[], p: Pending): void {
