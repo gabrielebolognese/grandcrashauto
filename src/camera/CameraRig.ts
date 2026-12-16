@@ -82,6 +82,12 @@ export class CameraRig implements ICameraRig {
   /** F08 bullet time: FOV offset (deg) easing toward its target; tighter while time crawls, snaps back on exit. */
   private slowFov = 0;
   private slowFovTarget = 0;
+  /** The current car death already got its cinematic; cleared as soon as the car is whole again. */
+  private deathCine = false;
+  /** Near-miss recoil: world-space offset (m) + velocity of a critically damped spring, added in writeCamera. */
+  private readonly push = new THREE.Vector3();
+  private readonly pushVel = new THREE.Vector3();
+  private pushOn = false;
 
   constructor(private readonly ctx: GameContext) {
     this.show = new Showcase(ctx);
@@ -94,7 +100,7 @@ export class CameraRig implements ICameraRig {
     this.flash.init();
     this.plane.init();
     this.unsubs.push(
-      events.on('explosion', (e) => this.onExplosion(e.position, e.force)),
+      events.on('explosion', (e) => this.onExplosion(e.position, e.force, e.radius)),
       events.on('impact', (e) => this.onImpact(e.strength)),
       events.on('stateChanged', ({ to }) => {
         // The showcase overlay must never linger over the garage or the drive.
@@ -182,6 +188,7 @@ export class CameraRig implements ICameraRig {
     this.snapPending = true;
     this.cutNext = true;
     this.blendFrom = null;
+    this.clearPush();
     if (this.planeMode()) {
       this.plane.snap();
       return;
@@ -219,6 +226,7 @@ export class CameraRig implements ICameraRig {
     this.blendFrom = null;
     this.lookBack = 0;
     this.shakeFx.reset();
+    this.clearPush();
     this.flash.clear();
     this.show.start();
   }
@@ -236,6 +244,7 @@ export class CameraRig implements ICameraRig {
     this.chase.snap(f);
     this.hood.snap();
     this.shakeFx.reset();
+    this.clearPush();
     this.lookBack = 0;
     this.blendFrom = null;
     this.chase.update(this.ctx, f, 0, 0);
@@ -306,6 +315,8 @@ export class CameraRig implements ICameraRig {
   // ───────────────────────────── per frame ─────────────────────────────
   update(_dt: number, _alpha: number): void {
     const ctx = this.ctx;
+    // the car is whole again (reset / respawn / new car): its next death gets the cinematic again
+    if (this.deathCine && !ctx.vehicle?.state?.exploded) this.deathCine = false;
     // the control room / NUKE CAM / HIT PLANE CAM own the camera (they snap() it back when they let go): writing the
     // rig's FOV + pose under them every frame made their zoom pump (the missile "flicker")
     if (ctx.missiles?.controlling || ctx.missiles?.viewing) return;
@@ -377,6 +388,7 @@ export class CameraRig implements ICameraRig {
     else if (this.active === 'hood') scale = c.hoodShake;
     else if (this.active === 'plane' && this.plane.isMounted && !ctx.planes?.inCockpitSequence) scale = c.planeCockpitShake;
     this.shakeFx.sample(dt, vib, scale);
+    if (this.pushOn) this.stepPush(dt);
     // bullet time: lens tightens slowly as time sinks, releases fast when it snaps back
     const tighten = this.slowFovTarget < this.slowFov;
     this.slowFov += (this.slowFovTarget - this.slowFov) * (1 - Math.exp(-dt * (tighten ? 3.2 : 9)));
@@ -412,6 +424,7 @@ export class CameraRig implements ICameraRig {
       _v.set(s.x, s.y, s.z).applyQuaternion(cam.quaternion);
       cam.position.add(_v);
       kick = s.fovKick;
+      if (this.pushOn) cam.position.addScaledVector(this.push, Math.min(1, shakeScale));
     }
     let dirty = false;
     const fov = this.aspectFov(this.out.fov + kick + this.slowFov, cam.aspect);
@@ -487,16 +500,80 @@ export class CameraRig implements ICameraRig {
     } else if (kind === 'crashLanding') this.shakeFx.add(0.5, 0.8);
   }
 
-  private onExplosion(pos: THREE.Vector3, force: number): void {
+  private onExplosion(pos: THREE.Vector3, force: number, radius: number): void {
+    if (!pos) return;
+    // The death cinematic is for the player's OWN car only, once per death: every weapon blast reaches this event
+    // too (D01 bridge). The vehicle sets state.exploded right before it emits its own blast, so the first blast
+    // seen while the car is dead is its death (latched even on foot / in a plane, so coming back to the wreck
+    // never replays it). Rockets, sticky bombs, tankers and the wreck's chain reactions only shake (+ shove).
+    const v = this.ctx.vehicle;
+    const ownDeath = !this.deathCine && !!v?.active && !!v.state?.exploded;
+    if (ownDeath) this.deathCine = true;
     if (this._mode === 'showcase' || this.ctx.game?.state !== 'driving' || this.planeMode()) return;
     const c = CONFIG.camera;
     const d = this.ctx.engine.camera.position.distanceTo(pos);
     const k = clamp(1 - d / Math.max(1, c.explosionShakeRange), 0.15, 1) * clamp(Number.isFinite(force) && force > 0 ? force : 1, 0.4, 1.5);
     this.shakeFx.add(c.explosionShake * k, c.explosionShakeTime);
     this.shakeFx.kick(c.fovKick * k);
-    // The player's own car blowing up → cinematic. (Far-away blasts only shake.)
-    const own = !this.frame.active || this.frame.pivot.distanceTo(pos) < 12;
-    if (own && c.cineEnabled > 0) this.startCinematic(pos, c.cineDuration);
+    if (ownDeath && this.ctx.game?.mode === 'car' && c.cineEnabled > 0) {
+      // a chain reaction can reach us first (nested emits): then orbit the wreck, not the neighbour's blast
+      const car = v.state.position;
+      this.startCinematic(car.distanceTo(pos) < 8 ? pos : car, c.cineDuration);
+      return;
+    }
+    if (this._mode !== 'cinematic') this.blastPush(pos, d, radius, force);
+  }
+
+  /** Near-miss recoil: a blast close to the camera shoves it away from the fireball (a quick, critically damped
+   *  spring on real time: peaks after ~70 ms, settles in ~0.5 s). Stacked blasts are capped at twice the peak. */
+  private blastPush(pos: THREE.Vector3, d: number, radius: number, force: number): void {
+    const c = CONFIG.camera;
+    if (!(c.blastPushPeak > 0)) return;
+    const r = Number.isFinite(radius) && radius > 0 ? radius : 6;
+    const range = clamp(r * c.blastPushRangeK, c.blastPushRangeMin, Math.max(c.blastPushRangeMin, c.blastPushRangeMax));
+    if (!(d < range)) return;
+    const cam = this.ctx.engine.camera.position;
+    let dx = cam.x - pos.x;
+    let dz = cam.z - pos.z;
+    const h = Math.hypot(dx, dz);
+    if (h > 1e-3) {
+      dx /= h;
+      dz /= h;
+    } else {
+      dx = dz = 0; // straight above / below: just a lift
+    }
+    const w = Math.PI * 2 * Math.max(0.5, c.blastPushFreq);
+    const near = 1 - d / range;
+    const f = clamp(Number.isFinite(force) && force > 0 ? force : 1, 0.6, 1.4);
+    // critically damped impulse response x(t) = v0·t·e^(−wt) peaks at v0 / (w·e)
+    const v0 = c.blastPushPeak * near * f * w * Math.E;
+    this.pushVel.x += dx * v0;
+    this.pushVel.y += 0.35 * v0;
+    this.pushVel.z += dz * v0;
+    const cap = 2 * c.blastPushPeak * w * Math.E;
+    if (this.pushVel.lengthSq() > cap * cap) this.pushVel.setLength(cap);
+    this.pushOn = true;
+  }
+
+  /** Exact critically damped step (stable for any dt): x'' = −w²x − 2w·x'. */
+  private stepPush(dt: number): void {
+    if (dt <= 0) return;
+    const w = Math.PI * 2 * Math.max(0.5, CONFIG.camera.blastPushFreq);
+    const e = Math.exp(-w * dt);
+    const p = this.push;
+    const v = this.pushVel;
+    const cx = v.x + w * p.x;
+    const cy = v.y + w * p.y;
+    const cz = v.z + w * p.z;
+    p.set((p.x + cx * dt) * e, (p.y + cy * dt) * e, (p.z + cz * dt) * e);
+    v.set((v.x - w * cx * dt) * e, (v.y - w * cy * dt) * e, (v.z - w * cz * dt) * e);
+    if (p.lengthSq() < 1e-8 && v.lengthSq() < 1e-6) this.clearPush();
+  }
+
+  private clearPush(): void {
+    this.push.set(0, 0, 0);
+    this.pushVel.set(0, 0, 0);
+    this.pushOn = false;
   }
 
   private onImpact(strength: number): void {

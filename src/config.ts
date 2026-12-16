@@ -685,6 +685,12 @@ export const CONFIG = {
     explosionShakeTime: 1.6, // s for that trauma to decay
     fovKick: 9, // degrees punched out by a point-blank blast
     fovKickDecay: 4, // 1/s
+    // near-miss recoil: a blast close to the camera (anything but your own car's death) shoves it away
+    blastPushPeak: 0.42, // m peak offset for a point-blank blast (0 = off)
+    blastPushFreq: 2.4, // Hz of the critically damped spring (higher = snappier shove)
+    blastPushRangeK: 2.5, // × blast radius where the shove fades out…
+    blastPushRangeMin: 10, // …but at least this far (m)
+    blastPushRangeMax: 30, // …and at most this far (m), so nukes far away only shake
     impactShake: 0.55, // trauma per unit impact strength
     impactMin: 0.06, // ignore weaker impacts
     landingShake: 0.4, // trauma for a hard landing

@@ -23,6 +23,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   helpers in `slowmo/pad.ts`.
 - Camera (mine): `CameraRig` listens to `slowmo` (lens −5° crawl / −8° freeze, kick + thump on exit, FOV offset in
   `writeCamera`). `OrbitCam`: an explicit orbit turntables whenever `engine.timeScale < 0.35`.
+- **Car death cinematic gate** (ASK from T7): `CameraRig.onExplosion` starts the cinematic only for the first
+  `explosion` event seen while `ctx.vehicle.state.exploded` (the vehicle sets it right before emitting), once per
+  death (`deathCine` latch, cleared in `update()` when the car is whole; latched even on foot / in a plane), and only
+  in car mode. Other blasts: shake + **near-miss shove** (`blastPush`: world-space critically damped spring, exact
+  step, real time, cleared on snap/showcase; `CONFIG.camera.blastPush*`).
 
 ## Gotchas
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.

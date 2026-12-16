@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 39 · 2026-12-16
+Endpoint version: 40 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -99,6 +99,11 @@ ffmpeg -i ref.mp4 -vf "fps=2,scale=480:-2,tile=4x4" -frames:v 1 ref-sheet.jpg
 - **The camera is automatic and cinematic after a crash.** It follows the pieces, swings to the most interesting
   one (often the rear half), then rises into an aerial view of the wreck. Usually the best footage comes from
   leaving it alone.
+- **In the car, only your own car's death cuts to the crash cinematic** (`explode`, or a blast that kills it), once
+  per death. Rockets, sticky bombs, tankers and chain reactions around you, even right next to the car or the
+  wreck, never cut away: the camera shakes and is **shoved away from the fireball** for half a second (the closer
+  and bigger the blast, the harder), so near misses read on screen. Filmable: drive past a car and blow it up with a
+  sticky bomb or a rocket at 5–10 m; the shot stays on you and flinches.
 - **Sky traffic:** jumbos, airliners, private jets and a few prop planes always fly across the area in different directions, at their own heights. They show on the map, and each one is a real plane that breaks apart, falls and crashes when hit.
 - **Missiles and nukes:** 6 air-defence **turrets**, all up in the mountains north and east of the city (none in the city), each a teleport place. A turret is a pedestal with a rotating head and a launcher box:
   - **Twin turret:** 2 big missiles side by side; S fires one, ALL fires both.
@@ -826,6 +831,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v40 · 2026-12-16:** Only your own car blowing up cuts to the crash cinematic now; rockets, sticky bombs and tankers going off next to you just shake the camera and shove it away from the fireball. Try it: blow up a car 5-10 m away with a sticky bomb or rocket while driving.
 
 - **v39 · 2026-12-16:** A bolt in the nose now kills your avionics for 4 s: the cockpit glass goes dark and sputters, the flight HUD glitches out, no stall warning or missile lock, then a reboot with red fail flags and a chime. Try it in any plane: god menu Chaos → Planes → Avionics blackout, or the gca command blackout 4 (lightning on sky planes uses E03's full failure table again).
 
