@@ -76,9 +76,9 @@ export interface IPhysicsSliders {
   /** Set some sliders (clamped to their ranges). tween = ease over CONFIG tweenS (default: immediate). */
   set(p: Partial<SliderValues>, tween?: boolean): void;
   /** Apply a preset by id or alias ('moon', 'glass city', 'heavy metal'…), eased in. Returns false when unknown. */
-  preset(name: string): boolean;
+  preset(name: string, quiet?: boolean): boolean;
   /** Back to the boot values, zones off. */
-  resetEarth(): void;
+  resetEarth(quiet?: boolean): void;
   /**
    * A bubble of scaled gravity: bodies inside get gravity scale × `scale` (stored and restored exactly on exit /
    * removal), C03 ragdolls and the walker read it through gravityAt. `center` is LOCAL (scene coordinates; stored

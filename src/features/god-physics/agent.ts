@@ -44,7 +44,7 @@ function physicsCmd(args: string[], ctx: GameContext, sys: PhysicsSliders | null
   if (sub === 'json') return JSON.stringify(sys.json());
   if (sub === 'presets' || sub === 'list') return PRESETS.map((p) => `${p.icon} ${p.id} (${p.name}): ${p.blurb}`).join('\n');
   if (sub === 'reset' || sub === 'earth' || sub === 'default') {
-    sys.resetEarth();
+    sys.resetEarth(quiet);
     toast('🌍 Earth: every physics value back to stock');
     return 'physics: Earth (every boot value, zones off)';
   }
@@ -52,8 +52,8 @@ function physicsCmd(args: string[], ctx: GameContext, sys: PhysicsSliders | null
     const q = sub === 'preset' ? a.slice(1).join(' ') : a.join(' ');
     const P = findPreset(q);
     if (!P) return `error: physics preset ${PRESETS.map((p) => p.id).join('|')}`;
-    if (P.id === 'earth') sys.resetEarth();
-    else sys.preset(P.id);
+    if (P.id === 'earth') sys.resetEarth(quiet);
+    else sys.preset(P.id, quiet);
     toast(`${P.icon} ${P.name}: ${P.blurb}`);
     return `physics preset ${P.id}: ${P.blurb}`;
   }

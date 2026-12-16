@@ -50,10 +50,11 @@ interface Dome {
   k: number;
   dir: number;
   zone: Zone | null;
-  /** ABSOLUTE centre (kept while it fades out after its zone ended). */
+  /** ABSOLUTE centre + radius (kept while it fades out after its zone ended). */
   ax: number;
   ay: number;
   az: number;
+  r: number;
 }
 
 const VERT = /* glsl */ `
@@ -145,7 +146,7 @@ export class Zones {
       mesh.userData.noOriginShift = true; // placed from its ABSOLUTE centre every frame
       mesh.userData.perfOwner = 'physicsSliders';
       this.ctx.engine.scene.add(mesh);
-      this.domes.push({ mesh, mat, k: 0, dir: 0, zone: null, ax: 0, ay: 0, az: 0 });
+      this.domes.push({ mesh, mat, k: 0, dir: 0, zone: null, ax: 0, ay: 0, az: 0, r: 1 });
       mats.push(mat);
     }
     // domes appear long after boot: compile the program behind the loading bar (one program for all of them)
@@ -266,13 +267,25 @@ export class Zones {
       if (!d.mesh.visible) continue;
       if (d.dir !== 0) {
         d.k = Math.max(0, Math.min(1, d.k + (d.dir * realDt) / fade));
-        d.mat.uniforms.uK.value = d.k * d.k * (3 - 2 * d.k);
+        const e = d.k * d.k * (3 - 2 * d.k);
+        if (d.dir > 0) {
+          // the bubble blooms out from 70 % of its size
+          d.mat.uniforms.uK.value = e;
+          d.mesh.scale.setScalar(d.r * (0.7 + 0.3 * e));
+        } else {
+          // it collapses: a bright flash as it shrinks away
+          d.mat.uniforms.uK.value = e * (1 + 3 * d.k * (1 - d.k));
+          d.mesh.scale.setScalar(d.r * (0.72 + 0.28 * d.k));
+        }
         if (d.dir < 0 && d.k <= 0) {
           d.dir = 0;
           d.mesh.visible = false;
           continue;
         }
-        if (d.dir > 0 && d.k >= 1) d.dir = 0;
+        if (d.dir > 0 && d.k >= 1) {
+          d.dir = 0;
+          d.mesh.scale.setScalar(d.r);
+        }
       }
       d.mesh.position.set(d.ax - off.x, d.ay, d.az - off.z);
     }
@@ -288,9 +301,10 @@ export class Zones {
     d.ax = zone.ax;
     d.ay = zone.ay;
     d.az = zone.az;
+    d.r = zone.r;
     d.mat.uniforms.uK.value = 0;
     d.mesh.visible = true;
-    d.mesh.scale.setScalar(zone.r);
+    d.mesh.scale.setScalar(zone.r * 0.7);
     const off = this.ctx.origin.offset;
     d.mesh.position.set(zone.ax - off.x, zone.ay, zone.az - off.z);
     d.mat.uniforms.uR.value = zone.r;

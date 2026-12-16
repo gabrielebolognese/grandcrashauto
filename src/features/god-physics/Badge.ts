@@ -4,8 +4,8 @@ import type { PresetId, SliderValues } from './types';
 
 /**
  * G09 · the top-bar chip that tells you the world is not normal ("🌙 0.17 g", "💥 ×2.5", "🎬 Blockbuster"): the most
- * unusual value, or the preset while it is untouched. Tap = God menu → World (the Physics page leads it). Hidden on
- * Earth. Label writes only when the text changes (the UI polls visible() at 5 Hz).
+ * unusual value, or the preset while it is untouched. Tap = God menu → World (the Physics page leads it), long-press =
+ * straight back to Earth. Hidden on Earth. Label writes only when the text changes (the UI polls visible() at 5 Hz).
  */
 
 export interface BadgeHost {
@@ -17,6 +17,7 @@ export interface BadgeHost {
   readonly version: number;
   zoneScale(): number;
   summary(): string;
+  resetEarth(): void;
 }
 
 const fmt = (v: number): string => {
@@ -74,6 +75,12 @@ export class Badge {
         priority: 3,
         visible: () => !this.host.earth,
         onPress: () => this.open(),
+        // long-press: straight back to Earth (no menu)
+        onLongPress: () => {
+          this.host.resetEarth();
+          ctx.events.emit('toast', { text: '🌍 Earth: every physics value back to stock', ms: 2200 });
+        },
+        longPressMs: 650,
       });
     } catch {
       this.handle = null;

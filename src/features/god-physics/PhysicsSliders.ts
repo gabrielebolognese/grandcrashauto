@@ -7,6 +7,7 @@ import { Badge, type BadgeHost } from './Badge';
 import { PHYS } from './config';
 import { Knobs } from './knobs';
 import { EARTH, findPreset, NO_EXTRAS, presetDef, PRESETS, sameExtras, sameValues, SLIDER_KEYS } from './presets';
+import { PhysicsSound } from './Sound';
 import { Tuner } from './Tuner';
 import type { GravityZoneInfo, GravityZoneOpts, IPhysicsSliders, PhysicsExtras, PresetId, SliderKey, SliderValues } from './types';
 import { Zones } from './Zones';
@@ -46,6 +47,8 @@ export class PhysicsSliders implements FeatureSystem, IPhysicsSliders, BadgeHost
   private readonly tuner: Tuner;
   private readonly zonesSys: Zones;
   private readonly badgeUi: Badge;
+  private readonly sound: PhysicsSound;
+  private zoneOffT = 0;
   private store: FeatureSave<SaveShape> | null = null;
   private saveT = -1;
   private chaosT = 0;
@@ -64,6 +67,7 @@ export class PhysicsSliders implements FeatureSystem, IPhysicsSliders, BadgeHost
     this.tuner = new Tuner(ctx, (kind) => this.defaultRestitution(kind));
     this.zonesSys = new Zones(ctx);
     this.badgeUi = new Badge(ctx, this);
+    this.sound = new PhysicsSound(ctx);
   }
 
   // ─────────────────────────────── API ───────────────────────────────
@@ -129,7 +133,7 @@ export class PhysicsSliders implements FeatureSystem, IPhysicsSliders, BadgeHost
     else this.changed();
   }
 
-  preset(name: string): boolean {
+  preset(name: string, quiet = false): boolean {
     const P = findPreset(name);
     if (!P) return false;
     this.curPreset = P.id;
@@ -137,12 +141,13 @@ export class PhysicsSliders implements FeatureSystem, IPhysicsSliders, BadgeHost
     for (const k of SLIDER_KEYS) this.target[k] = P.values[k];
     this.startTween();
     this.badgeUi.flash();
+    if (!quiet) this.sound.preset(P.id);
     return true;
   }
 
-  resetEarth(): void {
+  resetEarth(quiet = false): void {
     this.zonesSys.clear();
-    this.preset('earth');
+    this.preset('earth', quiet);
   }
 
   gravityZone(center: THREE.Vector3, radius: number, scale: number, seconds?: number, opts?: GravityZoneOpts): number {
@@ -257,9 +262,18 @@ export class PhysicsSliders implements FeatureSystem, IPhysicsSliders, BadgeHost
     };
     const offA = this.ctx.events.on('resetRequested', onReset);
     const offB = this.ctx.events.on('carReset', onReset);
+    // zones hum in and collapse with a whump (one whump when several end together)
+    const offC = this.ctx.events.on('physicsSliders.zone', (e) => {
+      if (e.on) this.sound.zoneOn(e.scale);
+      else if (this.zoneOffT <= 0) {
+        this.zoneOffT = 0.25;
+        this.sound.zoneOff();
+      }
+    });
     this.offReset = () => {
       offA();
       offB();
+      offC();
     };
   }
 
@@ -272,6 +286,7 @@ export class PhysicsSliders implements FeatureSystem, IPhysicsSliders, BadgeHost
     if (this.tweenT >= 0) this.stepTween(realDt);
     this.tuner.update(realDt);
     this.zonesSys.updateDomes(realDt);
+    if (this.zoneOffT > 0) this.zoneOffT -= realDt;
     this.badgeUi.update();
     // adopt rate changes made elsewhere (`chaos rate N`, the Chaos tab slider, G13 snapshots): one persistence source
     this.chaosT -= realDt;

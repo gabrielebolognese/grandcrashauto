@@ -50,9 +50,9 @@ registerCodex({
   category: 'God mode',
   feature: NAME,
   controls: {
-    pc: 'Tab → World → Physics · drag a slider (arrows nudge the focused one) · tap a preset chip · Gravity zone at the crosshair (×0.17 · ×0 · ×−0.1 · ×3) · Reset to Earth · the top-bar chip opens the page',
+    pc: 'Tab → World → Physics · drag a slider (arrows nudge the focused one) · click a preset chip · Gravity zone at the crosshair (×0.17 · ×0 · ×−0.1 · ×3) · Reset to Earth · the top-bar chip opens the page (hold it = back to Earth)',
     pad: 'GOD → World → Physics · D-pad ↑/↓ pick a slider, ←/→ adjust (hold = fast) · A on a preset chip or a zone chip',
-    phone: '☰ GOD → World → Physics · full-width sliders, preset chips in a row · the top-bar chip (🌙 0.17 g) opens the page',
+    phone: '☰ GOD → World → Physics · full-width sliders, preset chips in a row · the top-bar chip (🌙 0.17 g) opens the page, long-press it = back to Earth',
   },
   tryIt: 'physics preset moon; car; teleport jump; wait 1; turbo 3; gas 5; wait 6; barrel left',
   caption: { pc: 'Moon gravity: floor it off the ramp', pad: 'Moon gravity: floor it off the ramp', phone: 'Moon gravity: floor it off the ramp' },

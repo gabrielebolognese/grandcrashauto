@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 366 · 2026-12-16
+Endpoint version: 367 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2314,7 +2314,9 @@ everything comes back down at once.
 God menu: Tab → **World → Physics** (pad GOD → World, phone ☰ → World): the preset chip row, seven sliders (drag;
 arrows / pad ←→ nudge the focused one), **Gravity zone at the crosshair** (×0.17 · ×0 · ×−0.1 · ×3 · Off) and
 **Reset to Earth**. A **top-bar chip** ("🌙 0.17 g", "🎬 Blockbuster", "💥 ×2.5") shows while the world is not
-normal; tap it to open the page. Planes keep their gravity ratio (a jumbo on the Moon needs far less lift), the
+normal; tap it to open the page, long-press it to snap back to Earth. Every preset lands with its own sound (a
+boing for Rubber World, a deep metal thud for Heavy Metal); a zone blooms in with a hum and collapses with a flash and
+a whump. Planes keep their gravity ratio (a jumbo on the Moon needs far less lift), the
 walker, ragdolls, ships, building collapses and every effect fall with the same gravity.
 
 **Values persist across reloads** (a session keeps its world): end every scene with `physics preset earth`.
@@ -5020,6 +5022,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v367 · 2026-12-16:** Every physics preset now lands with its own sound (a boing for Rubber World, a metal thud for Heavy Metal, an airy rise for Moon), gravity-zone bubbles bloom in with a hum and collapse with a flash and a whump, and long-pressing the physics chip in the top bar snaps the world back to Earth. Try: physics preset rubber.
 
 - **v366 · 2026-12-16:** Housekeeping for the animals feature (no gameplay change). Try a herd with animals herd cows 40.
 
