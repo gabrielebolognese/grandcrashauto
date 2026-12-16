@@ -164,6 +164,7 @@ export class JetWeapons implements FeatureSystem {
         this.lockLive.sub(delta);
         this.flares?.shift(delta.x, delta.z);
         this.bombs.shift(delta.x, delta.z);
+        this.bombCam.shift(delta.x, delta.z); // T1 hook (HEALTH-277): BombCam.shift was never called (the cam lurched / held a stale spot)
         this.ccipPt.sub(delta);
         for (const p of this.ccipLine) p.sub(delta);
         if (this.aiHost) this.aiHost.object.position.sub(delta);

@@ -20,6 +20,39 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-16 13:00 UTC · HEALTH-277 · main dfbc916 (endpoint v292) · YELLOW
+Lands since HEALTH-257 (smoked v272, static through v273): G11 Codex manual / WHAT'S NEW reel / F1 ×3 (T2), B16-b
+titan landmarks come down + fallen titans plough their bed (T4), W07 biome skies ×3 (T3), S07-b far chain sites ×2
+(T5), H05 Kestrel vs planes ×3 (T8), V05 cars split in two ×2 (T6), exact Rapier handle lookups + nogc sweep (T1).
+v293–v310 (V05-b ×3, G07 flat worlds / ice sheet / salt flat ×4, meteor impact winter, S08 bridges that fall ×3,
+B02 farmland ×3, SH01 ships ×2, H05-b, NOGC-T7) landed during the run: static checks + typecheck, not smoked.
+- Checks: typecheck ok (through v310) · build ok (smoke build 7.7 s) · smoke desktop + phone INCONCLUSIVE: the first
+  screenshot timed out on both ("page visible, no backdrop-filter: renderer too slow or stuck"), loads 77 / 52 s
+  (HEALTH-257: 47 / 33) · no other page error · error overlay empty on both · state driving, car at the spawn, not a
+  wreck · T7's SH01 smoke 2 min later failed the same way on 9558e28 + SH01, and 9558e28 (v272) passed HEALTH-257 at
+  11:58 → no land did this: non-lane jobs saturated the laptop (CPU 100 % on all 16 cores, ~2 GB RAM free; open alert
+  in control/alerts.md) · endpoint ok (v303 = changelog head, v1–v303 contiguous, §13 = the 68 fragments) · commands
+  FAIL → fixed (SH01's `boat` alias was undocumented; now 176 names / aliases) · registry ok (every feature: Codex,
+  command / state, fragment) · CSS scoped, 94 `@keyframes` unique (health.mjs read `@media a, b` as a selector list:
+  false WARN on codex.css, fixed) · shared files add-only · no new backdrop-filter / lights · ownership: every
+  cross-lane edit marked · floating origin: three cameras never shifted (Broke) · S08 bridges ok (stand-in batch is
+  root-relative and rebased, root shifted by core) · G07 flat worlds ok (own handler, `noOriginShift` ground).
+- Perf: NOT comparable (info read at the spawn 31 s after boot, never driven; trend row marked `inconclusive`):
+  desktop 132 calls · 394k tris · 183 bodies · 236 MB · 80 programs; phone 118 · 338k · 220 · 223 MB · 80.
+- Broke: `originShift` never reached three cameras (the class of HEALTH-257's ChainCam): H05 PuppetCam (T8: side /
+  hold shots keep a fixed `shot` point → the camera jumps ≥ 128 m when the origin shifts mid-shot), P03 BombCam (T7:
+  smoothed `pos` + held impact point; a jet crosses the 2 km shift distance every ~8 s, so a bomb cam often lurches or
+  holds the aftermath on a stale spot), X02 BusterCam (T7: same pattern on the bunker-buster blast hold). Repro
+  (static): `node scripts/health.mjs --static` on dfbc916 with this run's health.mjs lists the three.
+- Action: fixed in this run (marked T1 hooks, 1 line each: Puppet.ts, JetWeapons.ts, CarMissiles.ts); `boat` added to
+  the SH01 fragment. health.mjs: new contracts check (a class with `shift(dx: number, …)` that no holder calls =
+  WARN; on this tree it flags exactly the three, 0 false positives). smoke.mjs: a stalled screenshot now names the
+  machine CPU / RAM (≥ 90 % busy or < 1 GB free → "machine saturated, not proof of a game bug") and every run records
+  `machine` (CPU % during the boot).
+- Watch: the next health run must smoke again (v273+ has never been seen on screen) and close the alert once a smoke
+  passes · phone budgets (last comparable: 146 calls / 457k tris) · nogc info line 811 → 317 hypot sites (land-time
+  sweep working).
+
 ## 2026-12-16 12:00 UTC · HEALTH-257 · main 9558e28 (endpoint v272) · YELLOW
 Lands since HEALTH-245 (smoked v260, static through v265): X04 bombs & explosives ×2 (T7), B16-b titan forest
 landmarks (T4), V05 traffic-car Damage 2.0 (T6), auto-reset + no-blur menus + HEALTH-245 (T1); S07-b far chain sites

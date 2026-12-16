@@ -60,9 +60,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   [--all|--json]` (lane = land footer / landed.log / the lane/Tn branch for unlanded commits; a file belongs to the
   lane that CREATED it, else feature folder creator, biome def BNN, §3 dirs; WARN = unmarked or > 30 lines).
   It is the seed of Z11's `scripts/health.mjs` (`--quick/--full` steps still to build). Since HEALTH-257 it also
-  FAILs a Rapier `.handle` stored in an Int* / Uint* typed array (WARN on a bare `h` / `handle`). Last runs:
-  HEALTH-245 = smoked ad4e23d (v260), static through 5441dfb (v265); HEALTH-257 = smoked 9558e28 (v272), static
-  through ed04291 (v273); next run: `--since ed04291`. A feature with an explicit `ids: []` is a host service: health.mjs only asks it
+  FAILs a Rapier `.handle` stored in an Int* / Uint* typed array (WARN on a bare `h` / `handle`). Since HEALTH-277
+  it WARNs a class with `shift(dx: number, …)` that no holder calls (3 cameras had it: PuppetCam, BombCam,
+  BusterCam; 0 false positives then: a new WARN is probably real). Last runs: HEALTH-257 = smoked 9558e28 (v272),
+  static through ed04291 (v273); HEALTH-277 = smoke INCONCLUSIVE on dfbc916 (v292: machine saturated by non-lane
+  jobs, open alert in control/alerts.md), static through 8c5f485 (v310); next run: `--since 8c5f485`, and it MUST
+  smoke (v273+ never seen on screen; close the alert when a smoke passes). Smoke stall triage (HEALTH-277): compare
+  with the other lanes' latest `C:/gca/T*/.smoke/*/summary.json` (same stall on another lane = look at its build's
+  base via `git -C C:/gca/Tn reflog lane/Tn`: a base that passed before = the machine, not a land); smoke.mjs now
+  prints the machine CPU / RAM in the stall reason and `machine` per run. A feature with an explicit `ids: []` is a host service: health.mjs only asks it
   for a command / state. Lands keep arriving during a run: commit, `git rebase main`, re-run `--static --since <smoked
   hash>` + typecheck before writing the log entry, AND re-check any fix of another lane's file against the new
   lands (HEALTH-224: T4 resolved the `titan` duplicate its own way in v243 while T1 was fixing it in T3's file; the
@@ -287,7 +293,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   bodies / colliders / joints `get()` exact (`exactHandleLookup` in src/core/Physics.ts: found `.handle === h` or null).
   Never "fix" a lane's handle lookup by comparing generations yourself: core already does.
 - A feature's `shift()` method is not proof it is called: check the `originShift` handler lists every sub-system
-  (HEALTH-257: X04 ChainCam.shift was never called).
+  (HEALTH-257: X04 ChainCam.shift was never called; HEALTH-277: H05 PuppetCam, P03 BombCam, X02 BusterCam; health.mjs
+  checks it now, heuristically: holders in the defining file + importers of the class or its module).
 - Chrome keeps only the LAST `--disable-features` switch and Playwright puts its own list first: a script's own
   `--disable-features=X` silently re-enables Playwright's (PaintHolding, TcpPortRandomizationWin…). Use
   `disableFeatures()` from scripts/chromeArgs.mjs (list copied from playwright-core 1.65; update it if Playwright moves).

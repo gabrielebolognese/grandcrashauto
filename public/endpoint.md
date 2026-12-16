@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 312 · 2026-12-16
+Endpoint version: 313 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3134,6 +3134,7 @@ catapults, wires, elevators, deck lights).
 | `ship look <id\|nearest\|type>` | slow orbit camera around it (C ends it) |
 | `ship horn [id] [long\|2]` · `ship info [id]` · `ship clear` · `ship despawn <id>` | horn / details / remove spawned / remove one |
 | `ship lights on\|off\|auto` · `ship visor\|ramp open\|close [ferry id]` | nav lights · the ferry's bow visor / stern ramp |
+| `boat …` | alias of `ship` (e.g. `boat spawn speedboat ahead 200`) |
 
 `gca.json().features.ships` = { traffic, ships, near, far, spawned, lanes, nearest: [5 lines] }. `ctx.ships` (IShips:
 list / get / spawn / despawn / nearest) is the API SH02–SH05 build on.
@@ -4292,6 +4293,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v313 · 2026-12-16:** Health check after 277 lands: the jet bomb cam, the bunker-buster missile cam and Kestrel's puppet cam no longer jump 100+ m when the world recentres mid-shot. Try it: fly a jet far out of town, pick bombs, drop one and hold ALT (BOMB CAM), or run the bombcam command.
 
 - **v312 · 2026-12-16:** As Kestrel on a phone, long-press POWER with nothing in the sights, tap a plane (or ship) on screen, then tap what it should crash into. The crosshair now names ships, and ki blasts / the Nova Beam are wired to hole and cut ships as soon as the fleet supports it.
 

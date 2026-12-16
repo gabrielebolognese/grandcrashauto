@@ -125,6 +125,7 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
       ev.on('originShift', ({ delta }) => {
         this.onShift(delta.x, delta.z);
         this.link.shift(delta.x, delta.z);
+        this.cam.shift(delta.x, delta.z); // T1 hook (HEALTH-277): PuppetCam.shift was never called (side / hold shots jumped)
       }),
       ev.on('stateChanged', ({ to }) => {
         if (to === 'menu' || to === 'title' || to === 'garage') {

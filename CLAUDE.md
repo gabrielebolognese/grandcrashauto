@@ -35,7 +35,8 @@ conventions, ownership and how to verify your work.
   Options: `--mobile` (adds a 844×390 touch phone run), `--mobile-only`, `--scenario idle|menu|garage|none`,
   `--params "seed=7&foo"`, `--quality low|medium|high`, `--seconds N`, `--script my-scenario.mjs` (see header of smoke.mjs).
   View screenshots with the Read tool. A timed-out screenshot says why in the summary (page hidden by Windows
-  occlusion → retried once; `backdrop-filter` over the canvas → the culprit elements). Chrome flags: `scripts/chromeArgs.mjs`.
+  occlusion → retried once; `backdrop-filter` over the canvas → the culprit elements; machine CPU ≥ 90 % / < 1 GB free
+  → "machine saturated": SwiftShader starves, NOT proof of a game bug; each run also records `machine`). Chrome flags: `scripts/chromeArgs.mjs`.
   SwiftShader is a slow CPU renderer: fps numbers in smoke runs are NOT representative,
   but draw calls / triangles are. Don't loop smoke runs back-to-back; the machine is shared by several agents.
   **Part 4 (user rule): BUILD, don't test.** The check is `npm run typecheck`; at most one smoke run per task, no

@@ -192,6 +192,7 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
       ctx.events.on('originShift', ({ delta }) => {
         const dx = delta.x, dz = delta.z;
         this.mark?.shift(dx, dz);
+        this.cam.shift(dx, dz); // T1 hook (HEALTH-277): BusterCam.shift was never called (the blast hold drifted from a stale spot)
         this.salvo.aim.x -= dx;
         this.salvo.aim.z -= dz;
         for (const b of this.bust) {

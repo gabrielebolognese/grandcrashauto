@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile, rm, stat } from 'node:fs/promises';
 import { existsSync, openSync, writeSync, closeSync, unlinkSync, readFileSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, cpus, freemem, totalmem } from 'node:os';
 import { join, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { headlessStabilityArgs } from './chromeArgs.mjs';
@@ -175,6 +175,25 @@ function within(p, ms) {
   return Promise.race([Promise.resolve(p).catch(() => null), new Promise((r) => (t = setTimeout(r, ms, null)))]).finally(() => clearTimeout(t));
 }
 
+/** Summed CPU times of every logical core (machine-wide: all processes, this browser included). */
+function cpuTimes() {
+  let idle = 0;
+  let total = 0;
+  for (const c of cpus()) {
+    const t = c.times;
+    idle += t.idle;
+    total += t.user + t.nice + t.sys + t.idle + t.irq;
+  }
+  return { idle, total };
+}
+/** Machine load since `from` (a cpuTimes()): busy % of all cores + free RAM. HEALTH-277: other jobs on the shared
+ * laptop (not lanes) held the CPU at 100 %; SwiftShader renders on the CPU, so screenshots starved while the game ran. */
+function machineSince(from) {
+  const to = cpuTimes();
+  const dt = to.total - from.total;
+  return { cpuPct: dt > 0 ? Math.round(100 * (1 - (to.idle - from.idle) / dt)) : null, freeGB: +(freemem() / 1073741824).toFixed(1), totalGB: +(totalmem() / 1073741824).toFixed(1) };
+}
+
 /** Why page.screenshot() timed out: the two known causes, so the summary says it instead of a bare timeout. */
 async function stallReason(page) {
   const r = await within(
@@ -193,7 +212,13 @@ async function stallReason(page) {
   if (!r) return { hidden: false, text: 'page not responding (main thread busy or renderer hung)' };
   if (r.visibility !== 'visible') return { hidden: true, text: `page ${r.visibility}: no frames (Windows occlusion on an idle/locked session?)` };
   if (r.blur.length) return { hidden: false, text: `backdrop-filter over the WebGL canvas forces a read-back every frame, drop it: ${r.blur.slice(0, 6).join(' ')}` };
-  return { hidden: false, text: 'page visible, no backdrop-filter: the renderer is too slow or stuck' };
+  const c0 = cpuTimes();
+  await new Promise((res) => setTimeout(res, 1000));
+  const m = machineSince(c0);
+  const load = `machine CPU ${m.cpuPct} % busy (all processes), free RAM ${m.freeGB} of ${m.totalGB} GB`;
+  if ((m.cpuPct ?? 0) >= 90 || m.freeGB < 1)
+    return { hidden: false, text: `page visible, no backdrop-filter, ${load}: the machine is saturated and SwiftShader renders on the CPU, so the screenshot starved. Not proof of a game bug: read pageErrors (others), errorOverlay and info.state first; a smoke from a quieter moment decides` };
+  return { hidden: false, text: `page visible, no backdrop-filter, ${load}: the renderer is too slow or stuck` };
 }
 
 async function run(name, contextOpts) {
@@ -241,6 +266,7 @@ async function run(name, contextOpts) {
   const url = `http://127.0.0.1:${port}/?${params.toString().replace(/=(&|$)/g, '$1')}`;
   summary.url = url;
   const t0 = Date.now();
+  const cpu0 = cpuTimes();
   await page.goto(url);
   let loaded = true;
   try {
@@ -253,6 +279,8 @@ async function run(name, contextOpts) {
     errors.push('timeout: game never left boot state');
   }
   const loadMs = Date.now() - t0;
+  // machine load DURING the boot (all processes, this browser included): a slow load + ~100 % = contention, not the game
+  const machine = machineSince(cpu0);
   try {
     if (loaded) {
       if (opt('script')) {
@@ -327,7 +355,7 @@ async function run(name, contextOpts) {
     })
     .catch(() => null);
   const errorOverlay = await page.evaluate(() => document.getElementById('debug-errors')?.innerText ?? null).catch(() => null);
-  summary.runs.push({ name, loadMs, info, pageErrors: errors, consoleErrors: logs.slice(0, 30), errorOverlay, shots, ...(notes.length ? { notes } : {}) });
+  summary.runs.push({ name, loadMs, machine, info, pageErrors: errors, consoleErrors: logs.slice(0, 30), errorOverlay, shots, ...(notes.length ? { notes } : {}) });
   if (errors.length) summary.ok = false;
   await context.close();
 }

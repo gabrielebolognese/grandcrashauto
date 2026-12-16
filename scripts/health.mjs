@@ -156,7 +156,9 @@ for (const p of walk(featRoot, /\.css$/)) {
   const css = readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const bad = [];
   for (const m of css.matchAll(/(^|[{}])\s*([^{}]+)\{/g)) {
-    const sels = m[2].split(',').map((x) => x.trim()).filter((x) => x && !x.startsWith('@') && !/^(from|to|[\d.]+%)$/.test(x));
+    // an at-rule prelude is no selector list: `@media (a), (b)` split on commas gave "(b)" (HEALTH-277 false WARN)
+    if (m[2].trim().startsWith('@')) continue;
+    const sels = m[2].split(',').map((x) => x.trim()).filter((x) => x && !/^(from|to|[\d.]+%)$/.test(x));
     // scoped = starts with a class / attribute / #ui-root.<class> (a feature class), not a bare element or :root
     for (const s of sels) if (!/^(\.|\[data-feature|#ui-root\.)/.test(s)) bad.push(s);
   }
@@ -202,6 +204,45 @@ for (const p of walk(join(root, 'src'), /\.ts$/)) {
   });
 }
 if (!handleHits) ok('no Rapier handle stored in an int / float32 typed array (bit-cast f64s)');
+// Origin-shift forwarding (HEALTH-257 X04 ChainCam, HEALTH-277 H05 PuppetCam + P03 BombCam + X02 BusterCam): a class
+// with a `shift(dx: number, …)` method promises that its owner forwards 'originShift' to it; nobody calling it =
+// cameras / effects that jump ≥ 128 m on a shift. Users = the defining file + files importing the class or its module;
+// holders = their fields / variables typed, `new`-ed or held in a container (`Map<…, X>`, `X[]`) as the class;
+// "called" = an argument-taking `.shift(` on a line of a user that mentions a holder or within the 6 lines after it
+// (`const S = this.solver; … S.shift(…)`, `for (const b of this.batches.values()) b.shift(…)`), or the class calling
+// `this.shift(…)` itself. Abstract classes are skipped (their subclasses are held). Heuristic: WARN only.
+{
+  const text = new Map(walk(join(root, 'src'), /\.ts$/).filter((p) => !p.includes('_template')).map((p) => [p, readFileSync(p, 'utf8')]));
+  const orphans = [];
+  for (const [p, t] of text) {
+    for (const m of t.matchAll(/(?:^|\n)(?:export\s+)?(abstract\s+)?class\s+(\w+)[^{\n]*\{/g)) {
+      const name = m[2];
+      const rest = t.slice(m.index + m[0].length);
+      const end = rest.search(/\n(?:export\s+)?(?:abstract\s+)?class\s+\w+/);
+      const body = end < 0 ? rest : rest.slice(0, end);
+      if (m[1] || !/\n\s+(?:public\s+)?shift\s*\(\s*\w+\s*:\s*number\s*,/.test(body) || /\bthis\.shift\s*\(\s*[\w.$-]/.test(body)) continue;
+      const base = p.replace(/^.*[\\/]/, '').replace(/\.ts$/, '');
+      const impName = new RegExp('import[^;]*\\b' + name + '\\b[^;]*from');
+      const impMod = new RegExp('from\\s+[\'"][^\'"]*/' + base + '[\'"]');
+      const holderRe = new RegExp('(\\w+)\\s*(?:\\??:\\s*[^=;\\n]*\\b' + name + '\\b|=\\s*new\\s+(?:' + name + '\\s*[(<]|\\w+<[^;\\n]*\\b' + name + '\\b))', 'g');
+      const users = [...text].filter(([q, u]) => q === p || (u.includes(name) && impName.test(u)) || (base !== 'index' && impMod.test(u)));
+      const hs = [...new Set(users.flatMap(([, u]) => [...u.matchAll(holderRe)].map((h) => h[1])))].map((h) => new RegExp('\\b' + h + '\\b'));
+      if (!hs.length) continue;
+      let called = false;
+      for (const [, u] of users) {
+        const lines = u.split('\n');
+        for (let i = 0; i < lines.length && !called; i++) {
+          if (!hs.some((h) => h.test(lines[i]))) continue;
+          for (let j = i; j < Math.min(lines.length, i + 7); j++) if (/\.shift\s*\(\s*[\w.$-]/.test(lines[j])) (called = true);
+        }
+        if (called) break;
+      }
+      if (!called) orphans.push(`${rel(p)}: ${name}.shift() is never called: forward 'originShift' to it (cameras / effects jump ≥ 128 m on a shift)`);
+    }
+  }
+  if (!orphans.length) ok('every class with a shift(dx, dz) method is called on originShift (heuristic)');
+  else for (const o of orphans) warn(o);
+}
 
 // ── nogc (ASK-T8-mxpxvlfy): what the land-time sweep has not reached yet + the manual sites ──
 console.log('nogc');
