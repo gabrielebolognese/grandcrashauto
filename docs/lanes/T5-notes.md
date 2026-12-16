@@ -144,6 +144,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   lattice.ts or airports/gen.ts (cycle). Highway junction frames must never depend on country roads.
 - Building a country junction costs ~25 terrain samples + dryLand + insideAirportPad (may place an airport cell):
   on the main thread only inside time-sliced jobs (the scan) — never in a synchronous query loop.
+- R01-b: terrain workers now run W01's narrows search through the spur gate source (rect ± maxLen ± 1.9 km ≈ 9
+  cells, 1.7 ms avg / ≤ 40 ms per shore cell, memoized per worker): the first tile in a new coastal area pays it
+  once. If terrain streaming lags at coasts, shrink the gate rect for the narrows source first.
+- Never `jobs.sort()` (or reorder) inside a running Highways job: runJobs shifts jobs[0] when it finishes.
 
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
