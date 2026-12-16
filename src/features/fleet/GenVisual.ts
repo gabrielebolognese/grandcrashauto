@@ -1,0 +1,293 @@
+import * as THREE from 'three';
+import type { CarBuild } from '../../vehicle/CarBuild';
+import type { CarDimensions, CarVisual, WheelVisual } from '../../game/contracts';
+import { FLEET } from './config';
+import { packDent } from './render/FleetMaterial';
+import { F_FORCE, F_NOWHEELS, F_PART, type DefBatch, type DefInfo } from './render/FleetRenderer';
+import { LIGHT, PART } from './types';
+
+/**
+ * V01 Slice C · CarVisual of a generated vehicle for the PLAYER car (src/vehicle/PlayerVehicle drives it like the hero
+ * cars). Nothing is drawn by Object3Ds: `root`, wheel pivots and part proxies are plain transforms whose world
+ * matrices feed one always-L0 batch slot (+ the shared wheel instances); a detached / hung part is a show-only
+ * instance of the same mesh following its proxy (the vehicle Debris system moves the proxy). Dents, glass, char and
+ * lights write the slot's per-instance attributes.
+ */
+
+const PART_NAMES: [string, number][] = [
+  ['hood', PART.hood], ['trunk', PART.trunk], ['doorL', PART.doorL], ['doorR', PART.doorR], ['doorL2', PART.doorL2],
+  ['doorR2', PART.doorR2], ['bumperF', PART.bumperF], ['bumperR', PART.bumperR],
+];
+
+interface PartRec {
+  name: string;
+  bit: number;
+  proxy: THREE.Object3D;
+  home: THREE.Vector3;
+  extra: number; // show-only slot or -1
+}
+
+const _m = new THREE.Matrix4();
+const _m2 = new THREE.Matrix4();
+const _p = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+const _c = new THREE.Color();
+const IDQ = new THREE.Quaternion();
+
+let sharedBox: THREE.BoxGeometry | null = null;
+let sharedMat: THREE.MeshBasicMaterial | null = null;
+
+export class GenVisual implements CarVisual {
+  readonly root = new THREE.Group();
+  readonly dims: CarDimensions;
+  readonly wheels: WheelVisual[] = [];
+  readonly parts: Record<string, THREE.Object3D> = {};
+  readonly exhaustPoints: THREE.Vector3[];
+  readonly rearCorners: THREE.Vector3[];
+  readonly headlightPoints: THREE.Vector3[];
+  readonly slot: number;
+  private recs: PartRec[] = [];
+  private hide = 0;
+  private lights = 0;
+  private lampK = 1;
+  private disposed = false;
+  /** Visual wheel spot → controlling wheel (0 FL, 1 FR, 2 RL, 3 RR). */
+  private wheelOf: number[] = [];
+
+  constructor(readonly batch: DefBatch, readonly info: DefInfo, color: THREE.Color, readonly scale: number, seed: number) {
+    const def = info.def;
+    const r = def.body;
+    const s = scale;
+    this.root.name = `fleet.${def.id}`;
+    this.slot = batch.add(_m.identity(), color, seed);
+    batch.flags[this.slot] |= F_FORCE;
+    batch.owner[this.slot] = this;
+    // the anchor keeps the shared proxy box in the car's resource set (PlayerVehicle disposes unused orphans)
+    sharedBox ??= new THREE.BoxGeometry(1, 1, 1);
+    sharedMat ??= new THREE.MeshBasicMaterial({ visible: false });
+    const anchor = new THREE.Mesh(sharedBox, sharedMat);
+    anchor.visible = false;
+    anchor.scale.setScalar(0.01);
+    this.root.add(anchor);
+
+    // wheels: FL, FR, RL, RR = first axle and last axle (4-wheel driving here; N wheels arrive in V03)
+    const ax = def.axles;
+    const front = ax[0], rear = ax[ax.length - 1];
+    const pos: THREE.Vector3[] = [];
+    for (const a of [front, rear]) {
+      for (const sgn of [1, -1]) {
+        const p = new THREE.Vector3(sgn * a.halfTrack * s, a.radius * s, a.z * s);
+        pos.push(p);
+        const pivot = new THREE.Object3D();
+        pivot.position.copy(p);
+        const spin = new THREE.Object3D();
+        pivot.add(spin);
+        this.root.add(pivot);
+        this.wheels.push({ pivot, spin });
+      }
+    }
+    for (const w of info.wheels) {
+      const axle = def.axles[w.axle];
+      const isFront = axle === front || (axle !== rear && axle.steer !== 0);
+      this.wheelOf.push((isFront ? 0 : 2) + (w.right ? 1 : 0));
+    }
+    const H = info.centerY * 2;
+    const bottom = r.ground + 0.08;
+    this.dims = {
+      wheelPositions: pos,
+      wheelRadius: front.radius * s,
+      wheelWidth: front.width * s,
+      halfExtents: new THREE.Vector3((r.width / 2) * s, ((H - bottom) / 2) * s, (r.length / 2) * s),
+      colliderOffset: new THREE.Vector3(0, ((H + bottom) / 2) * s, 0),
+      mass: def.mass * s * s * s,
+    };
+    // part proxies (debris bounds = an invisible box of the part's size)
+    const pb = info.partBox;
+    for (const [name, bit] of PART_NAMES) {
+      const o = bit * 6;
+      if (Number.isNaN(pb[o])) continue;
+      const proxy = new THREE.Object3D();
+      proxy.name = name;
+      const home = new THREE.Vector3(pb[o] * s, pb[o + 1] * s, pb[o + 2] * s);
+      proxy.position.copy(home);
+      const box = new THREE.Mesh(sharedBox, sharedMat);
+      box.visible = false;
+      box.scale.set(pb[o + 3] * 2 * s, pb[o + 4] * 2 * s, pb[o + 5] * 2 * s);
+      proxy.add(box);
+      this.root.add(proxy);
+      this.parts[name] = proxy;
+      this.recs.push({ name, bit, proxy, home, extra: -1 });
+    }
+    const p = info.p;
+    const W = r.width, L = r.length;
+    const hlY = p ? Math.max(r.ground + 0.22, (p.oneBox ? Math.min(p.noseH, p.belt) : p.noseH) - 0.12) : 0.6;
+    this.exhaustPoints = [new THREE.Vector3((W / 2 - 0.35) * s, (r.ground + 0.1) * s, (-L / 2 - 0.05) * s)];
+    this.headlightPoints = [new THREE.Vector3((W / 2 - 0.3) * s, hlY * s, (L / 2) * s), new THREE.Vector3(-(W / 2 - 0.3) * s, hlY * s, (L / 2) * s)];
+    const beltR = p ? p.beltR : H * 0.6;
+    this.rearCorners = [new THREE.Vector3((W / 2) * s, beltR * s, (-L / 2) * s), new THREE.Vector3(-(W / 2) * s, beltR * s, (-L / 2) * s)];
+  }
+
+  applyBuild(build: CarBuild): void {
+    _c.set(build.paint.color);
+    this.batch.setColor(this.slot, _c);
+  }
+
+  setLights(st: { brake: boolean; reverse: boolean; headlights: boolean; underglow: boolean }): void {
+    this.lights = (st.headlights ? LIGHT.head : 0) | (st.brake ? LIGHT.brake : 0) | (st.reverse ? LIGHT.reverse : 0);
+    this.writeLights();
+  }
+
+  setLampLevel(k: number): void {
+    if (Math.abs(k - this.lampK) < 0.05) return;
+    this.lampK = k;
+    this.writeLights();
+  }
+
+  private writeLights(): void {
+    this.batch.setState(this.slot, { lights: this.lampK < 0.45 ? 0 : this.lights });
+  }
+
+  dent(localPoint: THREE.Vector3, _localDir: THREE.Vector3, strength: number): void {
+    if (this.disposed) return;
+    const b = this.batch;
+    const o = this.slot * 4;
+    const s = this.scale;
+    const x = localPoint.x / s, y = localPoint.y / s, z = localPoint.z / s;
+    let best = -1;
+    let bestD = 0.55;
+    let weakest = 0;
+    for (let i = 0; i < 4; i++) {
+      if (b.ds[o + i] < b.ds[o + weakest]) weakest = i;
+      if (b.ds[o + i] <= 0) continue;
+      const pk = b.dp[o + i];
+      const zz = Math.floor(pk / 65536);
+      const rr = pk - zz * 65536;
+      const yy = Math.floor(rr / 256);
+      const xx = rr - yy * 256;
+      const d = Math.hypot((xx / 255) * 16 - 8 - x, (yy / 255) * 16 - 8 - y, (zz / 255) * 16 - 8 - z);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    const i = best >= 0 ? best : weakest;
+    if (best < 0) {
+      b.dp[o + i] = packDent(x, y, z);
+      b.ds[o + i] = 0;
+    }
+    b.ds[o + i] = Math.min(FLEET.dentMax, b.ds[o + i] + Math.max(0, strength) * 0.11);
+  }
+
+  setGlassDamage(level: 0 | 1 | 2): void {
+    this.batch.setState(this.slot, { glass: level });
+  }
+
+  setCharred(amount: number): void {
+    this.batch.setState(this.slot, { char: amount });
+  }
+
+  detachPart(name: string): THREE.Object3D | null {
+    const rec = this.recs.find((r) => r.name === name);
+    if (!rec || rec.proxy.parent !== this.root) return null;
+    this.root.remove(rec.proxy);
+    return rec.proxy;
+  }
+
+  repair(): void {
+    for (const rec of this.recs) {
+      if (rec.proxy.parent !== this.root) {
+        rec.proxy.removeFromParent();
+        this.root.add(rec.proxy);
+      }
+      rec.proxy.position.copy(rec.home);
+      rec.proxy.quaternion.identity();
+      rec.proxy.scale.set(1, 1, 1);
+      if (rec.extra >= 0) this.batch.remove(rec.extra);
+      rec.extra = -1;
+    }
+    this.hide = 0;
+    const b = this.batch;
+    const o = this.slot * 4;
+    b.ds.fill(0, o, o + 4);
+    b.setHide(this.slot, 0);
+    b.setState(this.slot, { char: 0, glass: 0 });
+    b.whHide[this.slot] = 0;
+  }
+
+  update(_dt: number): void {
+    if (this.disposed) return;
+    const b = this.batch;
+    const s = this.scale;
+    this.root.updateMatrixWorld(true);
+    // body: root world × S(s)
+    _m.copy(this.root.matrixWorld).decompose(_p, _q, _s);
+    b.setPose(this.slot, _p.x, _p.y, _p.z, _q.x, _q.y, _q.z, _q.w, s);
+    // wheels: pivot y (suspension), steer, spin; hidden when the pivot is hidden (explosion)
+    const nW = b.nW;
+    let wh = 0;
+    for (let i = 0; i < nW; i++) {
+      const wv = this.wheels[this.wheelOf[i]];
+      const o = (this.slot * nW + i) * 3;
+      const base = this.dims.wheelPositions[this.wheelOf[i]];
+      b.wh[o] = (wv.pivot.position.y - base.y) / s;
+      b.wh[o + 1] = wv.pivot.rotation.y;
+      b.wh[o + 2] = wv.spin.rotation.x;
+      if (!wv.pivot.visible) wh |= 1 << i;
+    }
+    b.whHide[this.slot] = wh;
+    // parts: pristine → drawn with the body; moved / detached → their own show-only instance
+    let hide = 0;
+    for (const rec of this.recs) {
+      const px = rec.proxy;
+      const pristine = px.parent === this.root && px.position.distanceToSquared(rec.home) < 1e-6 && px.quaternion.angleTo(IDQ) < 1e-3;
+      if (pristine) {
+        if (rec.extra >= 0) {
+          b.remove(rec.extra);
+          rec.extra = -1;
+        }
+        continue;
+      }
+      hide |= 1 << rec.bit;
+      if (!px.parent) {
+        if (rec.extra >= 0) {
+          b.remove(rec.extra);
+          rec.extra = -1;
+        }
+        continue;
+      }
+      if (rec.extra < 0) {
+        _c.setRGB(b.col[this.slot * 3], b.col[this.slot * 3 + 1], b.col[this.slot * 3 + 2]);
+        rec.extra = b.add(_m2.identity(), _c, 0);
+        b.flags[rec.extra] |= F_PART | F_NOWHEELS | F_FORCE;
+        b.owner[rec.extra] = this;
+        b.setHide(rec.extra, -(1 << rec.bit));
+      }
+      const e = rec.extra;
+      b.st[e * 4] = b.st[this.slot * 4];
+      b.st[e * 4 + 1] = b.st[this.slot * 4 + 1];
+      b.dp.set(b.dp.subarray(this.slot * 4, this.slot * 4 + 4), e * 4);
+      b.ds.set(b.ds.subarray(this.slot * 4, this.slot * 4 + 4), e * 4);
+      // the proxy sits at the part centre: slot origin = proxy world × T(−home)
+      px.updateMatrixWorld(true);
+      _m2.makeTranslation(-rec.home.x, -rec.home.y, -rec.home.z);
+      _m.multiplyMatrices(px.matrixWorld, _m2).decompose(_p, _q, _s);
+      b.setPose(e, _p.x, _p.y, _p.z, _q.x, _q.y, _q.z, _q.w, s);
+    }
+    if (hide !== this.hide) {
+      this.hide = hide;
+      b.setHide(this.slot, hide);
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const rec of this.recs) {
+      if (rec.extra >= 0) this.batch.remove(rec.extra);
+      rec.extra = -1;
+    }
+    this.batch.remove(this.slot);
+    this.root.removeFromParent();
+  }
+}

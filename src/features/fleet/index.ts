@@ -1,0 +1,98 @@
+/**
+ * V01 · Vehicle generator (feature `fleet`): one parametric recipe → any car, van, bus or truck, rendered as
+ * instances in one material, spawned as physics vehicles that dent, lose panels and blow up, drivable through Become,
+ * at any scale ×0.5–×4 (giant mode) with a seeded personality per car. ctx.fleet (types.ts = the frozen API).
+ */
+import * as THREE from 'three';
+import { registerFeature } from '../../game/features';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable, type SpawnAt } from '../../game/registry';
+import type { GameContext } from '../../game/contracts';
+import { FLEET } from './config';
+import { spawnGroup } from './defs';
+import { FleetSystem } from './FleetSystem';
+import { fleetCommand } from './agent';
+import { fleetPlayable } from './playable';
+import type { Playable } from '../../game/registry';
+import type { VehicleDef } from './types';
+
+let sys: FleetSystem | null = null;
+const playables = new Map<string, Playable>();
+const _vel = new THREE.Vector3();
+
+function spawnAt(defId: string, at: SpawnAt): ReturnType<FleetSystem['spawn']> {
+  if (!sys) return null;
+  const sky = at.how === 'sky';
+  const scale = FLEET.spawnScale !== 1 ? FLEET.spawnScale : undefined;
+  const h = sys.spawn(defId, { position: at.position, yaw: at.yaw }, { velocity: at.velocity ? _vel.copy(at.velocity) : undefined, scale });
+  if (h && sky) h.body?.setAngvel({ x: (Math.random() - 0.5) * 1.4, y: (Math.random() - 0.5), z: (Math.random() - 0.5) * 1.4 }, true);
+  return h;
+}
+
+function registerDefContent(d: VehicleDef): void {
+  const big = d.cls === 'bus' || d.cls === 'truck' || d.cls === 'trailer' || d.cls === 'machine';
+  registerSpawnable({
+    id: `fleet.${d.id}`, name: d.name, icon: d.icon, group: spawnGroup(d), feature: 'fleet',
+    cost: { bodies: 1, draws: 0 }, footprint: Math.max(2.2, d.body.length * 0.55),
+    spawn: (at) => spawnAt(d.id, at),
+  });
+  registerPlayable({
+    id: `fleet.${d.id}`, name: d.name, icon: d.icon, group: big ? 'Trucks' : 'Cars', mode: 'car', feature: 'fleet',
+    get: (ctx: GameContext) => {
+      let p = playables.get(d.id);
+      if (!p) {
+        p = fleetPlayable(ctx, d.id);
+        playables.set(d.id, p);
+      }
+      return p;
+    },
+  });
+}
+
+registerFeature({
+  name: 'fleet',
+  ids: ['V01'],
+  slot: 'postVehicle',
+  create: (ctx) => {
+    sys = new FleetSystem(ctx);
+    ctx.fleet = sys;
+    for (const d of sys.defs) registerDefContent(d);
+    sys.onDef = registerDefContent;
+    return sys;
+  },
+});
+
+registerSpawnable({
+  id: 'fleet.random', name: 'Random car', icon: '🎲', group: 'Cars', feature: 'fleet', cost: { bodies: 1, draws: 0 }, footprint: 3,
+  spawn: (at) => spawnAt('random', at),
+});
+
+registerCodex({
+  id: 'V01', title: 'Vehicle generator', category: 'Vehicles', feature: 'fleet',
+  pitch: 'Every car, van, bus and truck in the world, built from one recipe — spawn any of them, any size. Each one gets its own personality: roof boxes, surfboards, a mismatched door, stickers, sun-faded paint.',
+  controls: {
+    pc: 'Tab ▸ Spawn ▸ Cars / Big (spawn scale slider: Tab ▸ World ▸ Vehicles), U repeats · Tab ▸ Become ▸ Cars to drive one (WASD, Space, Shift as always) · V / G vehicle specials when the car has one',
+    pad: 'GOD ▸ Spawn / Become · car controls unchanged · D-pad →/← vehicle specials',
+    phone: '☰ ▸ Spawn / Become · the car layout is unchanged',
+  },
+  actions: ['fleet.special', 'fleet.special2'],
+  tryIt: 'teleport city.downtown; fleet rain 20; wait 3; fleet spawn taxi scale 3 ahead 25',
+});
+
+registerAgentCommand('fleet', (args, raw, ctx) => (sys ? fleetCommand(sys, args, raw, ctx) : 'error: fleet not created'),
+  'fleet list · fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed V] · fleet rain [N] [id] · fleet drive <id> [scale S] (= become fleet.<id>) · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S',
+  { feature: 'fleet' });
+
+registerAgentState('fleet', () => (sys ? { ...sys.stats, ...sys.extraStats, spawnScale: FLEET.spawnScale } : null));
+
+registerGodItem({
+  id: 'fleet.scale', tab: 'world', section: 'Vehicles', label: 'Spawn / Become scale (giant mode)', icon: '📏', feature: 'fleet', kind: 'slider',
+  min: 0.5, max: 4, step: 0.25, get: () => FLEET.spawnScale, set: (v) => (FLEET.spawnScale = THREE.MathUtils.clamp(Number(v) || 1, 0.5, 4)), command: 'fleet scale 3',
+});
+registerGodItem({
+  id: 'fleet.rain', tab: 'chaos', section: 'Vehicles', label: 'Rain 20 cars', icon: '🌧️', feature: 'fleet', kind: 'button',
+  onPress: () => sys?.ctx.commands.exec('fleet rain 20'), command: 'fleet rain 20',
+});
+registerGodItem({
+  id: 'fleet.clear', tab: 'world', section: 'Vehicles', label: 'Clear spawned vehicles', icon: '🧹', feature: 'fleet', kind: 'button',
+  onPress: () => sys?.clear(), command: 'fleet clear',
+});

@@ -1,0 +1,587 @@
+import * as THREE from 'three';
+import type { CarVisual, FireHandle, GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import type { Pose } from '../../world/types';
+import { activeCap, FLEET, lod0Distance } from './config';
+import { STARTER_DEFS } from './defs';
+import { FleetParts } from './FleetParts';
+import { FleetVehicle, type FleetHost } from './FleetVehicle';
+import { GenVisual } from './GenVisual';
+import { defInfo, FleetRenderer, type DefBatch, type DefInfo } from './render/FleetRenderer';
+import { QUIRK, type FleetBatch, type FleetSpawnOpts, type FleetVehicleHandle, type IFleet, type SpecialHook, type VehicleDef } from './types';
+import { packDent } from './render/FleetMaterial';
+
+/**
+ * V01 · ctx.fleet: the vehicle generator service. Owns the defs, the instanced renderer, spawned physics vehicles
+ * (budget: active bodies per quality tier, the rest frozen into fixed bodies, woken by proximity / hits), flying
+ * panels, wreck fires, contact → crash damage (through D01), the specials of the driven def, previews.
+ */
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const _c = new THREE.Color();
+const _v = new THREE.Vector3();
+const _pt = new THREE.Vector3();
+const _rv = { x: 0, y: 0, z: 0 };
+const _fade = new THREE.Color(0.82, 0.8, 0.76);
+const UP = new THREE.Vector3(0, 1, 0);
+
+interface Fire {
+  v: FleetVehicle;
+  h: FireHandle;
+  proxy: THREE.Object3D;
+  t: number;
+}
+
+/** mulberry32 */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
+  readonly name = 'fleet';
+  readonly defs: VehicleDef[] = [];
+  readonly colliders = new Map<number, FleetVehicle>();
+  readonly vehicles: FleetVehicle[] = [];
+  renderer: FleetRenderer | null = null;
+  parts: FleetParts;
+  /** Called by index.ts for every def (spawnables, playables). */
+  onDef: ((d: VehicleDef) => void) | null = null;
+  private infos = new Map<string, DefInfo>();
+  private fires: Fire[] = [];
+  private specials = new Map<string, (ctx: GameContext, def: VehicleDef) => SpecialHook>();
+  private hook: SpecialHook | null = null;
+  private hookDef: string | null = null;
+  private frame = 0;
+  private time = 0;
+  private hitCd = new Map<number, number>();
+  private cand: FleetVehicle[] = [];
+  private paintMaskGeos = new Map<string, THREE.BufferGeometry>();
+  private spawnedTotal = 0;
+  private lastSpawn: { defId: string; o: FleetSpawnOpts } | null = null;
+  private btnLabels: ((t: string) => void)[] = [];
+
+  constructor(readonly ctx: GameContext) {
+    this.parts = new FleetParts(ctx);
+    for (const d of STARTER_DEFS) this.registerDef(d);
+    // one binding for every vehicle special (V02 sirens, V03 dump beds, V07 chutes…): visible only when the driven def has one
+    ctx.input.registerAction('fleet.special', { label: 'Vehicle special', keys: ['KeyV'], pad: ['SPECIAL2'], touch: 'r5', modes: ['car'] });
+    ctx.input.registerAction('fleet.special2', { label: 'Vehicle special 2', keys: ['KeyG'], pad: ['SPECIAL1'], touch: 'r4', modes: ['car'] });
+    const b1 = ctx.ui.addButton({ id: 'fleet.special', slot: 'r5', label: 'Special', icon: '✦', modes: ['car'], action: 'fleet.special', visible: () => !!this.hook?.onSpecial });
+    const b2 = ctx.ui.addButton({ id: 'fleet.special2', slot: 'r4', label: 'Special 2', icon: '✧', modes: ['car'], action: 'fleet.special2', visible: () => !!this.hook?.onSpecial2 });
+    this.btnLabels = [(t) => b1.setLabel(t), (t) => b2.setLabel(t)];
+  }
+
+  // ─────────────────────────────── defs ───────────────────────────────
+  registerDef(d: VehicleDef): void {
+    if (!d || !d.id || this.defs.some((x) => x.id === d.id)) return;
+    this.defs.push(d);
+    this.onDef?.(d);
+  }
+
+  def(id: string): VehicleDef | null {
+    const s = id.toLowerCase().replace(/^fleet\./, '');
+    return this.defs.find((d) => d.id === s) ?? this.defs.find((d) => d.name.toLowerCase() === s) ?? null;
+  }
+
+  info(def: VehicleDef): DefInfo {
+    let i = this.infos.get(def.id);
+    if (!i) {
+      i = defInfo(def);
+      this.infos.set(def.id, i);
+    }
+    return i;
+  }
+
+  randomDef(r: () => number = Math.random): VehicleDef {
+    // cars more often than big vehicles
+    const pool = this.defs.filter((d) => d.cls !== 'trailer' && d.cls !== 'machine');
+    const w = pool.map((d) => (d.cls === 'bus' || d.cls === 'truck' ? 0.35 : 1));
+    let t = r() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < pool.length; i++) if ((t -= w[i]) <= 0) return pool[i];
+    return pool[0];
+  }
+
+  private batchOf(def: VehicleDef): DefBatch {
+    return this.renderer!.batchFor(this.info(def));
+  }
+
+  // ─────────────────────────────── lifecycle ───────────────────────────────
+  init(): void {
+    const { ctx } = this;
+    this.renderer = new FleetRenderer(ctx.engine.scene, !!ctx.quality.current.shadows);
+    ctx.events.on('qualityChanged', () => this.renderer?.setShadows(!!this.ctx.quality.current.shadows));
+    ctx.events.on('originShift', ({ delta }) => {
+      if (!this.renderer) return;
+      for (const b of this.renderer.batches.values()) b.shift(delta.x, delta.z);
+      for (const v of this.vehicles) {
+        v.position.x -= delta.x;
+        v.position.z -= delta.z;
+      }
+    });
+    ctx.events.on('contact', (e) => {
+      if (!this.colliders.size) return;
+      const a = this.colliders.get(e.h1);
+      const b = this.colliders.get(e.h2);
+      if (a) this.onContact(a, e.h2, b ?? null);
+      if (b) this.onContact(b, e.h1, a ?? null);
+    });
+    // a D01 blast nearby wakes frozen vehicles first, so its push moves them
+    ctx.events.on('damage.hit', ({ input }) => {
+      if (!this.vehicles.length || input.radius <= 0) return;
+      const r2 = (input.radius + 4) * (input.radius + 4);
+      for (const v of this.vehicles) if (v.frozen && v.position.distanceToSquared(input.position) < r2) v.unfreeze();
+    });
+  }
+
+  warmup(): void {
+    const r = this.renderer;
+    if (!r) return;
+    for (const d of STARTER_DEFS) {
+      const b = this.batchOf(d);
+      r.ensureBuilt(b, 1);
+      if (d.id === 'sedan' || d.id === 'van' || d.id === 'bus') r.ensureBuilt(b, 0);
+    }
+    r.prewarm();
+  }
+
+  fixedUpdate(dt: number): void {
+    for (const v of this.vehicles) v.fixedUpdate(dt);
+    const hook = this.hook;
+    const ch = this.ctx.vehicle.chassis;
+    if (hook?.fixedUpdate && ch && this.ctx.game.mode === 'car' && this.hookDef) {
+      const def = this.def(this.hookDef);
+      if (def) hook.fixedUpdate(dt, { body: ch, def, input: this.ctx.input.state });
+    }
+  }
+
+  postStep(): void {
+    for (const v of this.vehicles) v.postStep();
+    this.parts.postStep();
+  }
+
+  update(dt: number, alpha: number): void {
+    const r = this.renderer;
+    if (!r) return;
+    this.frame++;
+    this.time += dt;
+    for (const v of this.vehicles) v.update(dt, alpha);
+    this.parts.update(dt, alpha);
+    this.updateFires(dt);
+    this.updateSpecials();
+    this.bootCommand(this.ctx.engine.realDt);
+    if (this.frame % 15 === 0) this.manage();
+    const now = performance.now() / 1000;
+    if (this.frame % 60 === 30) this.despawnFar(now);
+    r.pack(this.ctx.engine.camera, lod0Distance(this.ctx.quality.level), FLEET.lod1, FLEET.far, now);
+  }
+
+  dispose(): void {
+    this.clear();
+    this.hook?.dispose?.();
+    this.hook = null;
+    this.renderer?.dispose();
+    this.renderer = null;
+    for (const g of this.paintMaskGeos.values()) g.dispose();
+    this.paintMaskGeos.clear();
+  }
+
+  // ─────────────────────────────── spawning ───────────────────────────────
+  spawn(defId: string, pose: Pose, o: FleetSpawnOpts = {}): FleetVehicleHandle | null {
+    if (!this.renderer) return null;
+    const seed = o.seed ?? ((Math.random() * 2 ** 31) | 0);
+    const R = rng(seed);
+    const def = defId === 'random' ? this.randomDef(R) : this.def(defId);
+    if (!def) return null;
+    while (this.vehicles.length >= FLEET.maxSpawned) this.vehicles.shift()?.despawn();
+    const info = this.info(def);
+    const batch = this.batchOf(def);
+    const s = THREE.MathUtils.clamp(o.scale ?? 1, 0.5, 4);
+    // colour + personality
+    const pal = def.body.palette;
+    _c.set(o.color ?? pal[Math.floor(R() * pal.length) % pal.length]);
+    let quirks = 0;
+    let faded = false;
+    let dented = false;
+    if (!o.color && R() < FLEET.quirkChance) {
+      const pick = R();
+      if (pick < 0.2) quirks |= QUIRK.roofBox;
+      else if (pick < 0.36) quirks |= QUIRK.surfboard;
+      else if (pick < 0.52) quirks |= QUIRK.stickers;
+      else if (pick < 0.68) quirks |= QUIRK.oddDoor;
+      else if (pick < 0.8) quirks |= QUIRK.bikeRack;
+      else if (pick < 0.9) faded = true;
+      else dented = true;
+      if (R() < 0.25) quirks |= QUIRK.stickers;
+    }
+    if (faded) _c.lerp(_fade, 0.35);
+    const x = pose.position.x, z = pose.position.z;
+    const y = pose.position.y + (o.velocity && o.velocity.y < -1 ? 0 : 0.12 * s);
+    _q.setFromAxisAngle(UP, pose.yaw);
+    _m.compose(_p.set(x, y, z), _q, _s.set(s, s, s));
+    const slot = batch.add(_m, _c, R());
+    batch.setQuirks(slot, quirks);
+    if (dented && def.body.length < 6) {
+      const sx = R() < 0.5 ? 1 : -1;
+      const o4 = slot * 4;
+      batch.dp[o4] = packDent(sx * def.body.width * 0.5, def.body.ground + 0.45, -def.body.length * 0.32);
+      batch.ds[o4] = 0.11;
+    }
+    const v = new FleetVehicle(this, def, info, batch, slot, s);
+    v.spawnT = this.time;
+    v.position.set(x, y, z);
+    v.quaternion.copy(_q);
+    if (o.physics !== false) {
+      v.createBody(x, y, z, pose.yaw, o.velocity ?? null);
+      v.register();
+    }
+    v.setAi(o.ai ?? 'parked', o.speed);
+    if (o.ai === 'cruise') v.heading = pose.yaw;
+    this.vehicles.push(v);
+    this.spawnedTotal++;
+    this.lastSpawn = { defId: def.id, o: { ...o, seed: undefined } };
+    return v;
+  }
+
+  /** Last spawn again (U repeats it at the crosshair). */
+  get last(): { defId: string; o: FleetSpawnOpts } | null {
+    return this.lastSpawn;
+  }
+
+  near(center: THREE.Vector3, radius: number, out: FleetVehicleHandle[]): number {
+    out.length = 0;
+    const r2 = radius * radius;
+    for (const v of this.vehicles) if (v.alive && v.position.distanceToSquared(center) <= r2) out.push(v);
+    return out.length;
+  }
+
+  batch(defId: string): FleetBatch {
+    const def = this.def(defId) ?? this.defs[0];
+    return this.batchOf(def);
+  }
+
+  instancingGeometry(defId: string): THREE.BufferGeometry | null {
+    const def = this.def(defId);
+    if (!def || !this.renderer) return null;
+    let g = this.paintMaskGeos.get(def.id);
+    if (g) return g;
+    const b = this.batchOf(def);
+    this.renderer.ensureBuilt(b, 0);
+    const src = b.layer0!.geo;
+    g = new THREE.BufferGeometry();
+    g.setAttribute('position', src.getAttribute('position'));
+    g.setAttribute('normal', src.getAttribute('normal'));
+    g.setAttribute('color', src.getAttribute('color'));
+    const veh = src.getAttribute('aVeh') as THREE.BufferAttribute;
+    const pm = new Float32Array(veh.count);
+    for (let i = 0; i < veh.count; i++) {
+      const v = veh.getX(i);
+      pm[i] = v > 0.12 && v < 0.2 ? 0.25 : v; // beacons read as lamp lenses elsewhere
+      if (veh.getZ(i) > 0.5) pm[i] = -1; // quirk geometry: callers without quirks should drop it
+    }
+    g.setAttribute('paintMask', new THREE.BufferAttribute(pm, 1));
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    this.paintMaskGeos.set(def.id, g);
+    return g;
+  }
+
+  createVisual(defId: string, o: FleetSpawnOpts = {}): CarVisual {
+    const def = this.def(defId) ?? this.defs[0];
+    const b = this.batchOf(def);
+    this.renderer!.ensureBuilt(b, 0);
+    this.renderer!.ensureBuilt(b, 1);
+    _c.set(o.color ?? def.body.palette[0]);
+    return new GenVisual(b, this.info(def), _c, THREE.MathUtils.clamp(o.scale ?? 1, 0.5, 4), o.seed ?? 1);
+  }
+
+  registerSpecial(id: string, make: (ctx: GameContext, def: VehicleDef) => SpecialHook): void {
+    this.specials.set(id, make);
+    this.hookDef = null; // re-resolve the driven def's hook
+  }
+
+  createPreview(defId: string, color: string, scale = 1): THREE.Object3D {
+    const def = this.def(defId) ?? this.defs[0];
+    const b = this.batchOf(def);
+    const r = this.renderer!;
+    r.ensureBuilt(b, 0);
+    const group = new THREE.Group();
+    group.name = `fleetPreview.${def.id}`;
+    const mk = (src: THREE.BufferGeometry, n: number) => {
+      const g = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal', 'color', 'aVeh']) g.setAttribute(k, src.getAttribute(k));
+      g.setAttribute('aState', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4));
+      g.setAttribute('aDentP', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4));
+      g.setAttribute('aDentS', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4));
+      g.boundingSphere = src.boundingSphere?.clone() ?? null;
+      const m = new THREE.InstancedMesh(g, r.material, n);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.customDepthMaterial = r.depth;
+      return m;
+    };
+    const body = mk(b.layer0!.geo, 1);
+    _c.set(color);
+    body.setMatrixAt(0, _m.makeScale(scale, scale, scale));
+    body.setColorAt(0, _c);
+    group.add(body);
+    const info = this.info(def);
+    const wheelSrc = (r as unknown as { wheels: { geo: THREE.BufferGeometry } }).wheels.geo;
+    const wheels = mk(wheelSrc, info.wheels.length);
+    info.wheels.forEach((w, i) => {
+      _q.setFromAxisAngle(UP, w.right ? Math.PI : 0);
+      _m.compose(_p.set(w.x * scale, w.r * scale, w.z * scale), _q, _s.set(w.w * scale, w.r * scale, w.r * scale));
+      wheels.setMatrixAt(i, _m);
+      wheels.setColorAt(i, _c.setRGB(0.62, 0.65, 0.68));
+    });
+    group.add(wheels);
+    group.userData.dispose = () => {
+      body.geometry.dispose();
+      wheels.geometry.dispose();
+      body.dispose();
+      wheels.dispose();
+    };
+    return group;
+  }
+
+  clear(): void {
+    for (const v of this.vehicles) v.despawn();
+    this.vehicles.length = 0;
+    this.parts.clear();
+    for (const f of this.fires) this.stopFire(f);
+    this.fires.length = 0;
+    this.colliders.clear();
+    this.hitCd.clear();
+  }
+
+  get stats(): { defs: number; live: number; physics: number; instances: number; draws: number } {
+    let physics = 0;
+    for (const v of this.vehicles) if (v.active) physics++;
+    return {
+      defs: this.defs.length,
+      live: this.vehicles.length,
+      physics,
+      instances: this.renderer?.stats.instances ?? 0,
+      draws: this.renderer?.stats.draws ?? 0,
+    };
+  }
+
+  get extraStats(): { frozen: number; parts: number; fires: number; tris: number; spawnedTotal: number } {
+    let frozen = 0;
+    for (const v of this.vehicles) if (v.frozen) frozen++;
+    return { frozen, parts: this.parts.count, fires: this.fires.length, tris: this.renderer?.stats.tris ?? 0, spawnedTotal: this.spawnedTotal };
+  }
+
+  // ─────────────────────────────── FleetHost ───────────────────────────────
+  flyPart(v: FleetVehicle, part: number, vel: THREE.Vector3, spin: THREE.Vector3): void {
+    if (v.hideMask & (1 << part)) return;
+    const q = this.ctx.quality.level;
+    const cap = Math.round(FLEET.maxParts * (q === 'low' ? 0.35 : q === 'medium' ? 0.6 : 1));
+    if (this.parts.spawn(v.batch, v.slot, part, v.position, v.quaternion, v.scale, vel, spin, cap, FLEET.partLife)) {
+      v.hidePart(part);
+      this.ctx.events.emit('partDetached', { part: `fleet:${part}`, position: v.position });
+    }
+  }
+
+  ignite(v: FleetVehicle): void {
+    if (this.fires.some((f) => f.v === v)) return;
+    while (this.fires.length >= FLEET.maxFires) this.stopFire(this.fires.shift()!);
+    const proxy = new THREE.Object3D();
+    proxy.position.copy(v.position);
+    this.ctx.engine.scene.add(proxy);
+    const h = this.ctx.fx.attachFire(proxy, _v.set(0, v.colY * 0.9, 0), Math.max(0.8, v.scale) * (v.def.body.length > 6 ? 1.6 : 1));
+    this.fires.push({ v, h, proxy, t: FLEET.fireTime });
+  }
+
+  extinguish(v: FleetVehicle): void {
+    const i = this.fires.findIndex((f) => f.v === v);
+    if (i < 0) return;
+    this.stopFire(this.fires[i]);
+    this.fires.splice(i, 1);
+  }
+
+  private stopFire(f: Fire): void {
+    f.h.stop();
+    f.proxy.removeFromParent();
+  }
+
+  private updateFires(dt: number): void {
+    for (let i = this.fires.length - 1; i >= 0; i--) {
+      const f = this.fires[i];
+      f.t -= dt;
+      if (f.t <= 0 || !f.v.alive) {
+        this.stopFire(f);
+        this.fires.splice(i, 1);
+        continue;
+      }
+      f.proxy.position.copy(f.v.position);
+      f.proxy.quaternion.copy(f.v.quaternion);
+    }
+  }
+
+  // ─────────────────────────────── crashes → damage ───────────────────────────────
+  private onContact(v: FleetVehicle, otherHandle: number, otherFleet: FleetVehicle | null): void {
+    if (!v.alive || v.dead) return;
+    const cd = this.hitCd.get(v.id) ?? -1;
+    if (this.time < cd) return;
+    const world = this.ctx.physics.world;
+    const other = world.getCollider(otherHandle);
+    const ob = other?.parent() ?? null;
+    let ovx = 0, ovy = 0, ovz = 0;
+    let oMass = 1e6;
+    const chassis = this.ctx.vehicle.chassis;
+    if (otherFleet) {
+      ovx = otherFleet.preVel.x;
+      ovy = otherFleet.preVel.y;
+      ovz = otherFleet.preVel.z;
+      oMass = otherFleet.mass;
+    } else if (ob && chassis && ob.handle === chassis.handle) {
+      const pv = (this.ctx.vehicle as { preVelocity?: THREE.Vector3 }).preVelocity;
+      if (pv) (ovx = pv.x), (ovy = pv.y), (ovz = pv.z);
+      oMass = (this.ctx.vehicle as { mass?: number }).mass ?? 1400;
+    } else if (ob && ob.isDynamic()) {
+      const lv = ob.linvel();
+      ovx = lv.x;
+      ovy = lv.y;
+      ovz = lv.z;
+      oMass = ob.mass();
+    }
+    if (v.frozen) v.unfreeze();
+    const closing = Math.hypot(v.preVel.x - ovx, v.preVel.y - ovy, v.preVel.z - ovz);
+    if (closing < FLEET.impactMinSpeed) return;
+    this.hitCd.set(v.id, this.time + 0.3);
+    const massK = THREE.MathUtils.clamp(oMass / v.mass, 0.35, 3);
+    const amount = (closing - FLEET.impactMinSpeed) * FLEET.impactDp * massK * 1.6;
+    // contact point
+    let n = 0;
+    _pt.set(0, 0, 0);
+    if (other && v.collider) {
+      world.contactPair(v.collider, other, (manifold) => {
+        const c = manifold.numSolverContacts();
+        for (let i = 0; i < c; i++) {
+          const p = manifold.solverContactPoint(i, _rv);
+          if (p) {
+            _pt.x += p.x;
+            _pt.y += p.y;
+            _pt.z += p.z;
+            n++;
+          }
+        }
+      });
+    }
+    if (n > 0) _pt.multiplyScalar(1 / n);
+    else _pt.copy(v.position).addScaledVector(UP, v.colY);
+    const dmg = this.ctx.damage;
+    if (dmg && v.destructible) {
+      dmg.apply({ position: _pt, radius: 0.6, impulse: 0, damage: amount, kind: 'impact', target: v.destructible, source: 'fleet.crash', push: false });
+    }
+    const isPlayer = !!(ob && chassis && ob.handle === chassis.handle);
+    if (!isPlayer && closing > 9) this.ctx.events.emit('parkedCarHit', { position: _pt, speed: closing });
+  }
+
+  // ─────────────────────────────── budget / freeze / despawn ───────────────────────────────
+  private focus(out: THREE.Vector3): number {
+    const f = this.ctx.control?.active?.focus;
+    if (f) out.copy(f);
+    else out.copy(this.ctx.engine.camera.position);
+    return this.ctx.game.mode === 'car' ? Math.abs(this.ctx.vehicle.state.speed) : 0;
+  }
+
+  private manage(): void {
+    if (!this.vehicles.length) return;
+    const speed = this.focus(_p);
+    const cap = activeCap(this.ctx.quality.level);
+    const wake = FLEET.wakeRadius + speed * FLEET.wakeLead;
+    const w2 = wake * wake;
+    let active = 0;
+    for (const v of this.vehicles) {
+      if (!v.body) continue;
+      if (v.frozen && v.position.distanceToSquared(_p) < w2) v.unfreeze();
+      if (v.active) active++;
+    }
+    if (active <= cap) return;
+    const c = this.cand;
+    c.length = 0;
+    for (const v of this.vehicles) if (v.active && v.settled && v.position.distanceToSquared(_p) > w2) c.push(v);
+    c.sort((a, b) => b.position.distanceToSquared(_p) - a.position.distanceToSquared(_p));
+    for (const v of c) {
+      if (active <= cap) break;
+      v.freeze();
+      active--;
+    }
+    c.length = 0;
+  }
+
+  private despawnFar(now: number): void {
+    this.focus(_p);
+    const d2 = FLEET.despawnDist * FLEET.despawnDist;
+    for (let i = this.vehicles.length - 1; i >= 0; i--) {
+      const v = this.vehicles[i];
+      if (!v.alive) {
+        this.vehicles.splice(i, 1);
+        continue;
+      }
+      if (v.position.distanceToSquared(_p) > d2 && now - v.batch.seen[v.slot] > FLEET.despawnUnseen) {
+        v.despawn();
+        this.vehicles.splice(i, 1);
+      }
+    }
+  }
+
+  despawnVehicle(v: FleetVehicle): void {
+    v.despawn();
+    const i = this.vehicles.indexOf(v);
+    if (i >= 0) this.vehicles.splice(i, 1);
+  }
+
+  /** ?fleet=rain 20 (deep link / smoke): runs `fleet <that>` once, 1.5 s after driving starts. */
+  private bootCmd: string | null = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('fleet') : null;
+  private bootT = 0;
+  private bootCommand(realDt: number): void {
+    if (!this.bootCmd || this.ctx.game.state !== 'driving') return;
+    this.bootT += Math.min(0.1, realDt || 0);
+    if (this.bootT < 1.5) return;
+    const c = this.bootCmd;
+    this.bootCmd = null;
+    try {
+      console.info('[fleet] boot command:', c, '→', this.ctx.commands.run(c.split(';').map((x) => { const w = x.trim().split(/\s+/)[0] ?? ''; return w === 'wait' || this.ctx.commands.has(w) ? x : 'fleet ' + x.trim(); }).join(';')));
+    } catch (err) {
+      console.error('[fleet] boot command failed', err);
+    }
+  }
+
+  // ─────────────────────────────── specials of the driven def ───────────────────────────────
+  private updateSpecials(): void {
+    const id = (this.ctx.vehicle as { defId?: string | null }).defId ?? null;
+    const drivenId = this.ctx.game.mode === 'car' ? id : null;
+    if (drivenId !== this.hookDef) {
+      this.hook?.dispose?.();
+      this.hook = null;
+      this.hookDef = drivenId;
+      const def = drivenId ? this.def(drivenId) : null;
+      const make = def?.special ? this.specials.get(def.special) : undefined;
+      if (def && make) {
+        try {
+          this.hook = make(this.ctx, def);
+        } catch (err) {
+          console.error('[fleet] special hook failed', err);
+        }
+      }
+      const lab = this.hook?.label;
+      this.btnLabels[0]?.(lab?.[0] ?? 'Special');
+      this.btnLabels[1]?.(lab?.[1] ?? 'Special 2');
+    }
+    if (this.ctx.input.pressed('fleet.special')) this.hook?.onSpecial?.();
+    if (this.ctx.input.pressed('fleet.special2')) this.hook?.onSpecial2?.();
+  }
+}
+

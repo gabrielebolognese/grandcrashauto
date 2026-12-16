@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 57 · 2026-12-16
+Endpoint version: 58 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -967,6 +967,46 @@ Scenes:
   left as you roll.
 - Military: `fly bizjet at nearest military; throttle max; wait 18` over the shelters.
 
+### V01 · Vehicle generator (fleet)
+
+One parametric recipe builds every generated car, van, bus and truck: side profile with wheel arches, glasshouse,
+hood, doors, bumpers, lamps, wheels and extras (taxi sign, roof racks, light bars, beds, box bodies). All of them
+share one material and draw as instances, so a street full of different cars costs a handful of draw calls. Spawned
+ones are **real physics cars**: they bounce on their suspension, dent where they are hit (4 dents each), crack then
+shatter their glass, **lose doors / hood / trunk / bumpers as flying panels**, and **blow up** (charred, burning,
+panels everywhere) — their blast sets off the cars next to them, so a row of parked cars goes up in a chain.
+Every spawned car gets a **seeded personality**: a roof box, a surfboard, stickers, a bike rack, a mismatched door,
+sun-faded paint or an old dent. **Giant mode**: any vehicle spawns (and drives) at scale ×0.5–×4 — a 19 m taxi
+with 1.3 m wheels and 95 t of mass that rolls over parked cars.
+
+Ids come from `fleet list` (now: `sedan`, `taxi`, `hatch`, `wagon`, `suv`, `pickup`, `sports`, `micro`, `van`,
+`bus`, `boxtruck`; more arrive with later features).
+
+| Command | Effect |
+|---|---|
+| `fleet list` | every vehicle id with its name and class |
+| `fleet spawn sedan x6 ahead 30` | six sedans side by side across the road, 30 m ahead (`random` = a different car each) |
+| `fleet spawn taxi scale 4 ahead 25` | giant mode: a 19 m taxi (scale 0.5–4; mass × s³) |
+| `fleet spawn bus ahead 20 color #ff7a6b` | any colour (`#hex` or a CSS name) |
+| `fleet spawn random x10 sky` | ten random cars dropped from the sky |
+| `fleet spawn sedan x6 ahead 40 ai cruise speed 18` | they drive off holding speed and heading (`ai parked` / `cruise` / `none`) |
+| `fleet rain 20` | twenty random cars tumble down from ~55 m, 26 m in front of you (`fleet rain 15 bus` = buses) |
+| `fleet drive bus` | become a generated vehicle (= `become fleet.bus`); `fleet drive taxi scale 3` drives a giant one. Normal car controls, HUD and camera; R resets it, X explodes it, `become car` gives your own car back |
+| `fleet explode 3` / `fleet explode all` | blows up the nearest 3 / every spawned vehicle |
+| `fleet ai cruise 20` | every spawned vehicle drives off at 20 m/s |
+| `fleet repair` · `fleet clear` | repair them all · remove them all |
+| `fleet scale 3` | default scale for the Spawn menu and Become (god menu ▸ World ▸ Vehicles slider) |
+| `fleet stats` | `defs, live, physics, instances, draws, frozen, parts, fires, tris`; also `gca.json().features.fleet` |
+| `spawn fleet.random x20 sky` · `become fleet.taxi` | the same through the Spawn / Become registries (`fleet.<id>`) |
+
+Deep link: `?fleet=rain 20` runs that fleet command 1.5 s after you start driving.
+Physics budget: 8 / 16 / 40 simulated vehicles (low / medium / high); the rest freeze into solid parked cars and
+wake up when you get within ~25 m or something hits them. Spawned vehicles more than 1.5 km away and unseen for 30 s
+are removed (160 max; the oldest go first).
+
+Scene (25 s, raining cars then a giant taxi): `teleport city.downtown; day; fleet rain 25; wait 4; fleet spawn taxi scale 4 ahead 20; wait 1; fleet drive taxi; gas 4`
+Scene (chain): `fleet spawn sedan x6 ahead 30; wait 2; damage blast ahead 30 r 6 power 8; slowmo 0.4 5`
+
 ### V05 · Engine stall (lightning hits your car)
 
 **Engine stall.** When lightning strikes the player car (E03, first hit) the engine dies for ~3 s: the lamps blaze with
@@ -1131,6 +1171,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v58 · 2026-12-16:** Sedan, taxi, hatch, wagon, SUV, pickup, sports car, micro, van, city bus and box truck built from one recipe: they dent, shed doors and hoods, and blow up in chains. Try fleet rain 20, Tab ▸ Spawn ▸ Cars / Big, or fleet drive taxi scale 3 for a giant taxi; every car gets its own quirk (roof box, surfboard, odd door, stickers).
 
 - **v57 · 2026-12-16:** biome go <key> (and Teleport → Biomes jumps from the command) now puts you in the Viper fighter, 400 m up, heading deeper into the weirdness.
 

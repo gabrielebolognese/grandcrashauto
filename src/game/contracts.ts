@@ -542,6 +542,15 @@ export interface IPlayerVehicle extends GameSystem {
    * 0 = crank it back to life now. Ignored when exploded / not spawned.
    */
   stall?(seconds: number): void;
+  /**
+   * Part 4 (T6, V01): drive a GENERATED vehicle (a ctx.fleet def, any scale 0.5–4) instead of a garage build; same
+   * physics / HUD / camera / reset / explode. `playable` = the Become entry that owns it (ctx.control.active).
+   */
+  spawnDef?(defId: string, pose: Pose, o?: { scale?: number; color?: string; seed?: number }, playable?: Playable | null): boolean;
+  /** Part 4 (T6, V01): the fleet def being driven, null = a garage build. */
+  readonly defId?: string | null;
+  /** Part 4 (T6, V01): the registered playable that owns the current car (fleet.<id>), null = the core car. */
+  readonly playable?: Playable | null;
 }
 
 // ─────────────────────────────── camera (src/camera) ─────────────────────────────

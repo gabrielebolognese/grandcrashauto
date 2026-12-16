@@ -151,6 +151,70 @@ export function resolveParams(build: CarBuild, dims?: { mass: number; wheelRadiu
   return out;
 }
 
+/** The slice of a V01 VehicleDef the player physics needs (src/features/fleet/types.ts VehicleDef fits it). */
+export interface GenPhysicsDef {
+  mass: number;
+  axles: { radius: number; drive: number }[];
+  engine: { torquePerT: number; redline: number; finalDrive: number; topKmh: number; drag: number; brake: number; turbo?: number };
+  handling: { gripF: number; gripR: number; sideF: number; sideR: number; comH: number; steerMax: number; stiffness: number; damping: number };
+}
+
+/**
+ * V01 Slice C: physics parameters of a GENERATED vehicle (fleet def) at scale s: dims × s, mass × s³, torque × s³,
+ * drag × s² (frontal area: top speed × √s), suspension rest/travel × s (stiffness / s keeps the sag proportional).
+ * The final drive is solved so the top gear reaches the def's top speed (× √s) at the redline.
+ */
+export function resolveParamsDef(def: GenPhysicsDef, model: CarModelId, scale: number, out: VehicleParams = createParams()): VehicleParams {
+  const V = CONFIG.vehicle;
+  const E = V.engine;
+  const S = V.suspension;
+  const g = Math.abs(CONFIG.physics.gravity);
+  const s = Math.max(0.25, scale);
+  const mass = def.mass * s * s * s;
+  const tons = mass / 1000;
+  const h = def.handling;
+  const e = def.engine;
+  out.model = model;
+  out.mass = mass;
+  out.wheelRadius = (def.axles[0]?.radius ?? 0.33) * s;
+  out.peakTorque = e.torquePerT * tons;
+  out.idleRpm = Math.min(E.idleRpm, e.redline * 0.3);
+  out.redlineRpm = e.redline;
+  out.launchRpm = Math.min(E.launchRpm, e.redline * 0.7);
+  out.turbo = e.turbo ?? 0;
+  for (let i = 0; i < 5; i++) out.gears[i] = E.gears[i] ?? 1;
+  out.reverseRatio = E.reverseRatio;
+  const vTop = Math.max(5, (e.topKmh / 3.6) * Math.sqrt(s) * 1.06);
+  out.finalDrive = ((e.redline / 60) * 2 * Math.PI * out.wheelRadius) / (Math.max(0.3, out.gears[4]) * vTop);
+  out.efficiency = E.efficiency;
+  out.maxReverseSpeed = E.maxReverseKmh / 3.6;
+  out.drag = e.drag * (def.mass / 1000) * s * s;
+  out.rolling = V.aero.rolling * mass * g;
+  out.downforce = V.aero.downforce * 0.6 * tons;
+  out.engineBraking = E.engineBraking * mass;
+  out.brakeForce = V.brakes.decel * e.brake * mass;
+  out.brakeFrontBias = V.brakes.frontBias;
+  out.gripFront = h.gripF;
+  out.gripRear = h.gripR;
+  out.sideFront = h.sideF;
+  out.sideRear = h.sideR;
+  out.rideOffset = 0;
+  out.restLength = S.restLength * s;
+  out.travel = Math.min(S.travel * s, out.restLength - 0.04);
+  out.stiffness = (S.stiffness * h.stiffness) / s;
+  out.compression = S.compression * h.damping;
+  out.relaxation = S.relaxation * h.damping;
+  out.maxSuspForce = S.maxForceG * mass * g;
+  out.rollAssist = 1;
+  out.comHeight = h.comH * s;
+  out.comForward = V.chassis.comForward * s;
+  let total = 0;
+  for (const a of def.axles) total += a.drive;
+  out.driveFront = total > 0 ? Math.min(1, (def.axles[0]?.drive ?? 0) / total) : 0;
+  out.steerMax = h.steerMax;
+  return out;
+}
+
 /** Normalised engine torque (0..1) at rpm/redline = n. */
 export function torqueFactor(n: number): number {
   const c = CONFIG.vehicle.engine.torqueCurve;

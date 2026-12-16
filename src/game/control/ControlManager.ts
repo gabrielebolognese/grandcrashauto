@@ -41,7 +41,7 @@ export class ControlManager implements IControl {
   get active(): Playable {
     const { ctx } = this;
     const m = ctx.game.mode;
-    if (m === 'car') return this.car;
+    if (m === 'car') return ctx.vehicle.playable ?? this.car; // T6 hook (V01): a generated fleet car is its own playable
     if (m === 'plane') {
       // T7 hook (P01): jets (and any later plane type) get their adapter on first use, never the car's
       const t = ctx.planes.currentType ?? 'jumbo';

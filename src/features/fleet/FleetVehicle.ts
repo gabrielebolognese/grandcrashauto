@@ -1,0 +1,525 @@
+import * as THREE from 'three';
+import { CONFIG } from '../../config';
+import { RAPIER, G, groups, BodyInterpolator } from '../../core/Physics';
+import type { FireHandle, GameContext } from '../../game/contracts';
+import type { DamageHit, DestructibleHandle } from '../damage/types';
+import { FLEET } from './config';
+import { packDent } from './render/FleetMaterial';
+import type { DefBatch, DefInfo } from './render/FleetRenderer';
+import { PART, type FleetVehicleHandle, type VehicleDef } from './types';
+
+/**
+ * V01 · One spawned vehicle: a dynamic Rapier body (round cuboid from the recipe, mass × s³), a
+ * DynamicRayCastVehicleController with one raycast wheel per axle side, AI (parked: brakes + sleep · cruise: hold
+ * speed + heading · none: free rolling), a D01 destructible (dents in 4 slots, glass 30/60 dp, parts fly off at 45 dp,
+ * char + pop on death; D01 runs the blast → chains). Rendered through its def's batch slot. Frozen = FIXED body:
+ * still solid, no simulation (budget), woken by proximity or a hit.
+ */
+
+export interface FleetHost {
+  readonly ctx: GameContext;
+  /** Detach a part as a flying show-only instance with its own body. */
+  flyPart(v: FleetVehicle, part: number, vel: THREE.Vector3, spin: THREE.Vector3): void;
+  /** Pooled wreck fire. */
+  ignite(v: FleetVehicle): void;
+  extinguish(v: FleetVehicle): void;
+  colliders: Map<number, FleetVehicle>;
+}
+
+const DETACHABLE = [PART.hood, PART.trunk, PART.doorL, PART.doorR, PART.doorL2, PART.doorR2, PART.bumperF, PART.bumperR];
+const _q = new THREE.Quaternion();
+const _qi = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _l = new THREE.Vector3();
+const _rv = { x: 0, y: 0, z: 0 };
+const _rq = { x: 0, y: 0, z: 0, w: 1 };
+const _rv2 = { x: 0, y: 0, z: 0 };
+const UP = new THREE.Vector3(0, 1, 0);
+let nextId = 1;
+
+export class FleetVehicle implements FleetVehicleHandle {
+  readonly id = nextId++;
+  body: RAPIER.RigidBody | null = null;
+  collider: RAPIER.Collider | null = null;
+  controller: RAPIER.DynamicRayCastVehicleController | null = null;
+  destructible: DestructibleHandle | null = null;
+  readonly position = new THREE.Vector3();
+  readonly quaternion = new THREE.Quaternion();
+  readonly preVel = new THREE.Vector3();
+  alive = true;
+  dead = false;
+  frozen = false;
+  ai: 'parked' | 'cruise' | 'none' = 'parked';
+  speed = 0;
+  heading = 0;
+  still = 0;
+  spawnT = 0;
+  lastSeen = 0;
+  mass: number;
+  half = new THREE.Vector3();
+  colY = 0;
+  dp = 0;
+  char = 0;
+  glass = 0;
+  hideMask = 0;
+  readonly partDmg = new Float32Array(16);
+  private interp = new BodyInterpolator();
+  private pose = new THREE.Object3D();
+  /** Controller wheel per visual wheel spot (dual inner tyres follow the outer one). */
+  private wheelOf: number[] = [];
+  private nCtl = 0;
+  private spin: Float32Array;
+  private restLen = 0.3;
+  private hardY: number[] = [];
+  private wheelGroups = groups(G.ALL, G.WORLD | G.PARKED | G.PLAYER);
+  private predicate = (c: RAPIER.Collider) => c.parent()?.handle !== this.body?.handle;
+  fire: FireHandle | null = null;
+  fireT = 0;
+
+  constructor(
+    private host: FleetHost,
+    readonly def: VehicleDef,
+    readonly info: DefInfo,
+    readonly batch: DefBatch,
+    readonly slot: number,
+    readonly scale: number,
+  ) {
+    this.mass = def.mass * scale * scale * scale;
+    this.spin = new Float32Array(info.wheels.length);
+    batch.owner[slot] = this;
+  }
+
+  // ─────────────────────────────── physics ───────────────────────────────
+  createBody(x: number, y: number, z: number, yaw: number, vel: THREE.Vector3 | null): void {
+    const { physics } = this.host.ctx;
+    const s = this.scale;
+    const r = this.def.body;
+    const H = this.info.centerY * 2;
+    const yBot = (r.ground + 0.06) * s;
+    const yTop = Math.max(yBot + 0.4 * s, (H - 0.02) * s);
+    this.half.set((r.width / 2) * s, (yTop - yBot) / 2, (r.length / 2) * s);
+    this.colY = (yTop + yBot) / 2;
+    _q.setFromAxisAngle(UP, yaw);
+    const body = physics.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(x, y, z)
+        .setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w })
+        .setCanSleep(true)
+        .setCcdEnabled(!!vel && vel.lengthSq() > 100)
+        .setAngularDamping(0.5)
+        .setLinearDamping(0.04),
+    );
+    const br = Math.min(0.12 * s, this.half.y * 0.4, this.half.x * 0.4);
+    const col = physics.world.createCollider(
+      RAPIER.ColliderDesc.roundCuboid(this.half.x - br, this.half.y - br, this.half.z - br, br)
+        .setTranslation(0, this.colY, 0)
+        .setDensity(0)
+        .setFriction(0.55)
+        .setRestitution(0.12)
+        .setCollisionGroups(groups(G.PARKED, G.ALL))
+        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+        .setContactForceEventThreshold(this.mass * 160),
+      body,
+    );
+    physics.tag(col, { kind: 'parkedCar', material: 'metal', data: { fleet: this.id } });
+    this.body = body;
+    this.collider = col;
+    this.host.colliders.set(col.handle, this);
+    this.applyMass();
+    // raycast wheels: one per axle side
+    const c = physics.world.createVehicleController(body);
+    c.indexUpAxis = 1;
+    c.setIndexForwardAxis = 2;
+    const S = CONFIG.vehicle.suspension;
+    this.restLen = S.restLength * s;
+    const g = Math.abs(CONFIG.physics.gravity);
+    const k = (S.stiffness * this.def.handling.stiffness) / s;
+    const sag = Math.min(S.travel * s * 0.9, g / (4 * Math.max(1, k)));
+    const ctlOf = new Map<string, number>();
+    this.wheelOf = [];
+    this.hardY = [];
+    for (const w of this.info.wheels) {
+      const key = `${w.axle}:${w.right ? 1 : 0}`;
+      let ci = ctlOf.get(key);
+      if (ci === undefined) {
+        ci = this.nCtl++;
+        ctlOf.set(key, ci);
+        const hy = (w.r * s) + this.restLen - sag;
+        this.hardY.push(hy);
+        c.addWheel({ x: w.x * s, y: hy, z: w.z * s }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, this.restLen, w.r * s);
+        const front = this.def.axles[w.axle].steer !== 0;
+        const h = this.def.handling;
+        c.setWheelSuspensionStiffness(ci, k);
+        c.setWheelSuspensionCompression(ci, S.compression * h.damping);
+        c.setWheelSuspensionRelaxation(ci, S.relaxation * h.damping);
+        c.setWheelMaxSuspensionForce(ci, S.maxForceG * this.mass * g);
+        c.setWheelMaxSuspensionTravel(ci, S.travel * s);
+        c.setWheelFrictionSlip(ci, front ? h.gripF : h.gripR);
+        c.setWheelSideFrictionStiffness(ci, front ? h.sideF : h.sideR);
+      }
+      this.wheelOf.push(ci);
+    }
+    this.controller = c;
+    if (vel) body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true);
+    this.interp.reset(body);
+    this.heading = yaw;
+  }
+
+  private applyMass(): void {
+    const body = this.body;
+    if (!body) return;
+    const m = this.mass;
+    const w = this.half.x * 2, h = this.half.y * 2, l = this.half.z * 2;
+    body.setAdditionalMassProperties(
+      m,
+      { x: 0, y: this.def.handling.comH * this.scale, z: 0 },
+      { x: (m / 12) * (h * h + l * l), y: (m / 12) * (w * w + l * l), z: (m / 12) * (w * w + h * h) },
+      { x: 0, y: 0, z: 0, w: 1 },
+      true,
+    );
+  }
+
+  /** Budget freeze: a FIXED body (still solid), no controller. */
+  freeze(): void {
+    const b = this.body;
+    if (!b || this.frozen) return;
+    this.frozen = true;
+    b.setLinvel({ x: 0, y: 0, z: 0 }, false);
+    b.setAngvel({ x: 0, y: 0, z: 0 }, false);
+    b.setBodyType(RAPIER.RigidBodyType.Fixed, false);
+  }
+
+  unfreeze(): void {
+    const b = this.body;
+    if (!b || !this.frozen) return;
+    this.frozen = false;
+    b.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    this.applyMass();
+    this.still = 0;
+    this.interp.reset(b);
+  }
+
+  get active(): boolean {
+    return !!this.body && !this.frozen;
+  }
+
+  get settled(): boolean {
+    return !this.body || this.frozen || this.body.isSleeping() || this.still > FLEET.settleTime;
+  }
+
+  fixedUpdate(dt: number): void {
+    const b = this.body, c = this.controller;
+    if (!b || this.frozen) return;
+    const lv = b.linvel(_rv);
+    this.preVel.set(lv.x, lv.y, lv.z);
+    if (b.isSleeping()) return;
+    const av = b.angvel(_rv2);
+    const moving = this.preVel.lengthSq() > 0.02 || av.x * av.x + av.y * av.y + av.z * av.z > 0.01;
+    this.still = moving ? 0 : this.still + dt;
+    if (!c || this.dead) return;
+    const r = b.rotation(_rq);
+    _q.set(r.x, r.y, r.z, r.w);
+    const fwd = _v.set(0, 0, 1).applyQuaternion(_q);
+    const vF = this.preVel.dot(fwd);
+    const g = Math.abs(CONFIG.physics.gravity);
+    let engine = 0;
+    let brake = 0;
+    let steer = 0;
+    if (this.ai === 'parked') {
+      brake = this.mass * g * 0.22 * dt;
+    } else if (this.ai === 'cruise') {
+      const e = this.def.engine;
+      const maxF = this.mass * Math.min(4.5, (e.torquePerT * e.finalDrive * 2.2) / (1000 * Math.max(0.2, this.def.axles[0]?.radius ?? 0.33)));
+      engine = THREE.MathUtils.clamp((this.speed - vF) * this.mass * 1.2, -maxF, maxF);
+      if (engine < 0 && vF > 0) {
+        brake = (-engine * dt) / Math.max(1, this.nCtl);
+        engine = 0;
+      }
+      const yaw = Math.atan2(fwd.x, fwd.z);
+      let err = this.heading - yaw;
+      err = Math.atan2(Math.sin(err), Math.cos(err));
+      steer = THREE.MathUtils.clamp(err * 1.6, -this.def.handling.steerMax * 0.6, this.def.handling.steerMax * 0.6);
+    }
+    let driveShare = 0;
+    for (const a of this.def.axles) driveShare += a.drive * 2;
+    driveShare = Math.max(0.5, driveShare);
+    let ci = 0;
+    for (let i = 0; i < this.info.wheels.length; i++) {
+      if (this.wheelOf[i] !== ci) continue;
+      const w = this.info.wheels[i];
+      const a = this.def.axles[w.axle];
+      c.setWheelSteering(ci, steer * a.steer);
+      c.setWheelEngineForce(ci, (engine * a.drive) / driveShare);
+      c.setWheelBrake(ci, brake);
+      ci++;
+    }
+    c.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, this.wheelGroups, this.predicate);
+    // parked + settled on its wheels: let Rapier put it to sleep (a contact wakes it)
+    if (this.ai === 'parked' && this.still > FLEET.settleTime) b.sleep();
+  }
+
+  postStep(): void {
+    if (this.body && !this.frozen) this.interp.capture(this.body);
+  }
+
+  /** Interpolated pose → batch slot + wheels. */
+  update(dt: number, alpha: number): void {
+    const b = this.body;
+    if (!b) return;
+    const bt = this.batch;
+    if (!this.frozen && !b.isSleeping()) {
+      this.interp.apply(this.pose, alpha);
+      this.position.copy(this.pose.position);
+      this.quaternion.copy(this.pose.quaternion);
+    } else {
+      const t = b.translation();
+      const r = b.rotation(_rq);
+      this.position.set(t.x, t.y, t.z);
+      this.quaternion.set(r.x, r.y, r.z, r.w);
+    }
+    const p = this.position, q = this.quaternion;
+    bt.setPose(this.slot, p.x, p.y, p.z, q.x, q.y, q.z, q.w, this.scale);
+    // wheels: suspension travel, steering, spin
+    const c = this.controller;
+    if (c && !this.dead) {
+      const nW = bt.nW;
+      const fwd = _v.set(0, 0, 1).applyQuaternion(q);
+      const vF = this.preVel.dot(fwd);
+      for (let i = 0; i < nW; i++) {
+        const ci = this.wheelOf[i];
+        const w = this.info.wheels[i];
+        const o = (this.slot * nW + i) * 3;
+        const len = this.frozen || b.isSleeping() ? null : c.wheelSuspensionLength(ci);
+        if (len !== null && len !== undefined) bt.wh[o] = (this.hardY[ci] - len - w.r * this.scale) / this.scale;
+        bt.wh[o + 1] = c.wheelSteering(ci) ?? 0;
+        this.spin[i] = (this.spin[i] + (vF / (w.r * this.scale)) * dt) % (Math.PI * 2);
+        bt.wh[o + 2] = this.spin[i];
+      }
+    }
+    // char fades in after death
+    if (this.dead && this.char < 1) {
+      this.char = Math.min(1, this.char + dt * 0.9);
+      bt.setState(this.slot, { char: this.char });
+    }
+    // D01 pose (moving only)
+    const d = this.destructible;
+    if (d && !b.isSleeping() && !this.frozen) {
+      _v2.set(0, this.colY, 0).applyQuaternion(q).add(p);
+      d.setPose(_v2, Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x)));
+    }
+  }
+
+  // ─────────────────────────────── damage ───────────────────────────────
+  register(): void {
+    const dmg = this.host.ctx.damage;
+    const b = this.body;
+    if (!dmg || !b) return;
+    const s = this.scale;
+    const t = b.translation();
+    const ex = this.def.explodes ?? { radius: FLEET.explodeRadius, impulse: FLEET.explodeImpulse };
+    this.destructible = dmg.register({
+      kind: 'vehicle',
+      material: 'metal',
+      center: _v.set(t.x, t.y + this.colY, t.z),
+      half: this.half.clone(),
+      yaw: this.heading,
+      hp: this.def.hp * Math.pow(s, 1.5),
+      explodes: { radius: ex.radius * Math.sqrt(s), impulse: ex.impulse * Math.sqrt(s) },
+      pushBody: b,
+      owner: this,
+      colliders: this.collider ? [this.collider.handle] : undefined,
+      onHit: (_h, hit) => this.onHit(hit),
+      onDestroyed: (_h, hit) => this.onDestroyed(hit),
+      onRestore: () => this.repair(),
+    });
+  }
+
+  /** World point → model space (unscaled) of this vehicle. */
+  private toModel(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    _qi.copy(this.quaternion).invert();
+    return out.copy(p).sub(this.position).applyQuaternion(_qi).multiplyScalar(1 / this.scale);
+  }
+
+  onHit(hit: DamageHit): void {
+    if (!this.alive) return;
+    if (this.frozen) this.unfreeze();
+    this.body?.wakeUp();
+    const amount = hit.amount;
+    this.dp += amount;
+    const lp = this.toModel(hit.point, _l);
+    this.dent(lp, amount);
+    // glass
+    const gl = this.dp >= FLEET.glassShatter ? 2 : this.dp >= FLEET.glassCrack ? 1 : 0;
+    if (gl > this.glass) {
+      this.glass = gl;
+      this.batch.setState(this.slot, { glass: gl });
+      if (gl === 2) this.host.ctx.fx.glassShards(hit.point, 14);
+    }
+    // the part under the hit
+    if (!this.dead) {
+      const part = this.nearestPart(lp);
+      if (part >= 0) {
+        this.partDmg[part] += amount;
+        if (this.partDmg[part] >= FLEET.partDetach) {
+          _v.copy(hit.dir).multiplyScalar(4 + amount * 0.08).add(this.preVel);
+          _v.y += 2.5;
+          _v2.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(8);
+          this.host.flyPart(this, part, _v, _v2);
+        }
+      }
+    }
+  }
+
+  dent(lp: THREE.Vector3, amount: number): void {
+    const bt = this.batch;
+    const o = this.slot * 4;
+    // deepen a dent close by, else take the shallowest slot
+    let best = -1;
+    let bestD = 0.6;
+    let weakest = 0;
+    for (let i = 0; i < 4; i++) {
+      const s = bt.ds[o + i];
+      if (s < bt.ds[o + weakest]) weakest = i;
+      if (s <= 0) continue;
+      const pk = bt.dp[o + i];
+      const z = Math.floor(pk / 65536);
+      const rr = pk - z * 65536;
+      const y = Math.floor(rr / 256);
+      const x = rr - y * 256;
+      const d = Math.hypot((x / 255) * 16 - 8 - lp.x, (y / 255) * 16 - 8 - lp.y, (z / 255) * 16 - 8 - lp.z);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    const i = best >= 0 ? best : weakest;
+    if (best < 0) {
+      bt.dp[o + i] = packDent(lp.x, lp.y, lp.z);
+      bt.ds[o + i] = 0;
+    }
+    bt.ds[o + i] = Math.min(FLEET.dentMax, bt.ds[o + i] + amount * FLEET.dentPerDp);
+  }
+
+  private nearestPart(lp: THREE.Vector3): number {
+    const pb = this.info.partBox;
+    let best = -1;
+    let bd = 1.2;
+    for (const p of DETACHABLE) {
+      if (this.hideMask & (1 << p)) continue;
+      const o = p * 6;
+      if (Number.isNaN(pb[o])) continue;
+      // distance to the part box
+      const dx = Math.max(0, Math.abs(lp.x - pb[o]) - pb[o + 3]);
+      const dy = Math.max(0, Math.abs(lp.y - pb[o + 1]) - pb[o + 4]);
+      const dz = Math.max(0, Math.abs(lp.z - pb[o + 2]) - pb[o + 5]);
+      const d = Math.hypot(dx, dy, dz);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** Hide a part on the body (the flying copy is another instance). */
+  hidePart(part: number): void {
+    this.hideMask |= 1 << part;
+    this.batch.setHide(this.slot, this.hideMask);
+  }
+
+  onDestroyed(_hit: DamageHit | null): void {
+    if (!this.alive || this.dead) return;
+    this.dead = true;
+    if (this.frozen) this.unfreeze();
+    const b = this.body;
+    this.glass = 2;
+    this.batch.setState(this.slot, { glass: 2, lights: 0 });
+    // panels fly
+    const pb = this.info.partBox;
+    for (const p of DETACHABLE) {
+      if (this.hideMask & (1 << p) || Number.isNaN(pb[p * 6])) continue;
+      if (Math.random() < 0.35) continue;
+      _l.set(pb[p * 6], pb[p * 6 + 1], pb[p * 6 + 2]).multiplyScalar(this.scale).applyQuaternion(this.quaternion);
+      _l.y = Math.max(0.2, _l.y);
+      _v.copy(_l).normalize().multiplyScalar(7 + Math.random() * 6).add(this.preVel);
+      _v.y += 6 + Math.random() * 5;
+      _v2.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(12);
+      this.host.flyPart(this, p, _v, _v2);
+    }
+    if (b) {
+      const m = this.mass;
+      const k = Math.sqrt(this.scale);
+      b.wakeUp();
+      b.applyImpulse({ x: (Math.random() - 0.5) * 2 * m, y: (5 + Math.random() * 3) * m * k, z: (Math.random() - 0.5) * 2 * m }, true);
+      b.applyTorqueImpulse({ x: (Math.random() - 0.5) * m * 2.5, y: (Math.random() - 0.5) * m, z: (Math.random() - 0.5) * m * 2.5 }, true);
+    }
+    for (let i = 0; i < this.nCtl; i++) {
+      this.controller?.setWheelEngineForce(i, 0);
+      this.controller?.setWheelBrake(i, 0);
+    }
+    this.host.ignite(this);
+  }
+
+  /** D01 restore / fleet repair: like new. */
+  repair(): void {
+    this.dead = false;
+    this.dp = 0;
+    this.char = 0;
+    this.glass = 0;
+    this.hideMask = 0;
+    this.partDmg.fill(0);
+    const bt = this.batch;
+    const o = this.slot * 4;
+    bt.ds.fill(0, o, o + 4);
+    bt.setHide(this.slot, 0);
+    bt.setState(this.slot, { char: 0, glass: 0 });
+    this.host.extinguish(this);
+  }
+
+  explode(): void {
+    if (!this.alive || this.dead) return;
+    const d = this.destructible;
+    if (d && !d.dead) d.kill();
+    else this.onDestroyed(null);
+  }
+
+  setAi(ai: 'parked' | 'cruise' | 'none', speed?: number): void {
+    this.ai = ai;
+    if (speed !== undefined) this.speed = speed;
+    if (ai !== 'parked') {
+      if (this.frozen) this.unfreeze();
+      this.body?.wakeUp();
+      const q = this.quaternion;
+      this.heading = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    }
+    this.still = 0;
+  }
+
+  setLights(bits: number): void {
+    this.batch.setState(this.slot, { lights: bits });
+  }
+
+  despawn(): void {
+    if (!this.alive) return;
+    this.alive = false;
+    const { physics } = this.host.ctx;
+    this.host.extinguish(this);
+    if (this.destructible) {
+      try {
+        this.destructible.unregister();
+      } catch {
+        /* damage system gone */
+      }
+      this.destructible = null;
+    }
+    if (this.collider) this.host.colliders.delete(this.collider.handle);
+    if (this.controller) physics.world.removeVehicleController(this.controller);
+    physics.removeBody(this.body);
+    this.controller = null;
+    this.body = null;
+    this.collider = null;
+    this.batch.remove(this.slot);
+  }
+}
+

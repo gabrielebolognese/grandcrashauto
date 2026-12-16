@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { RAPIER, G, groups, BodyInterpolator, type SurfaceMaterial } from '../core/Physics';
 import { KMH, approach, clamp, damp, lerp, smoothstep } from '../core/math';
-import type { CarBuild } from './CarBuild';
+import { stockBuild, type CarBuild, type CarModelId } from './CarBuild';
 import type { CarVisual, FireHandle, GameContext, IPlayerVehicle, VehicleState, WheelState } from '../game/contracts';
+import type { Playable } from '../game/registry';
 import type { Pose } from '../world/types';
-import { createParams, predictTopSpeed, resolveParams } from './tuning';
+import { createParams, predictTopSpeed, resolveParams, resolveParamsDef, type GenPhysicsDef } from './tuning';
 import { Drivetrain } from './Drivetrain';
 import { DebrisSystem } from './Debris';
 import { Damage, type DamageHost } from './Damage';
@@ -65,6 +66,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   chassis: RAPIER.RigidBody | null = null;
   chassisCollider: RAPIER.Collider | null = null;
   build: CarBuild | null = null;
+  /** V01: the generated (fleet) def being driven, else null (garage build). */
+  defId: string | null = null;
+  /** V01: the Become entry that owns the car (fleet.<id>), null = the core car. */
+  playable: Playable | null = null;
+  private gen: { def: GenPhysicsDef; scale: number; model: CarModelId } | null = null;
   readonly state: VehicleState;
   /** Chassis velocity before the current physics step (impact speeds). */
   readonly preVelocity = new THREE.Vector3();
@@ -279,14 +285,45 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   // ─────────────────────────────── lifecycle ───────────────────────────────
   spawn(build: CarBuild, pose: Pose): void {
     this.despawn();
+    this.spawnWith(build, pose, this.ctx.cars.create(build));
+  }
+
+  /**
+   * V01 Slice C: drive a GENERATED vehicle (ctx.fleet def) at scale 0.5–4. A synthesized stock build (paint = the
+   * def colour) keeps the headlight / turbo / audio code paths; the physics come from the def (resolveParamsDef).
+   */
+  spawnDef(defId: string, pose: Pose, o?: { scale?: number; color?: string; seed?: number }, playable?: Playable | null): boolean {
+    const fleet = this.ctx.fleet;
+    const def = fleet?.def(defId);
+    if (!fleet || !def) return false;
+    this.despawn();
+    const scale = clamp(o?.scale ?? 1, 0.5, 4);
+    const color = o?.color ?? def.body.palette[0] ?? '#ff7a6b';
+    const model: CarModelId = def.sound === 'v8' ? 'muscle' : def.sound === 'small' ? 'hatch' : def.sound === 'v6' ? 'coupe' : 'suv';
+    const build = stockBuild(model);
+    build.paint.color = color;
+    this.gen = { def, scale, model };
+    this.defId = def.id;
+    this.spawnWith(build, pose, fleet.createVisual(def.id, { color, scale, seed: o?.seed }));
+    this.playable = playable ?? null;
+    return true;
+  }
+
+  /** Physics parameters of what is driven now (garage build or generated def). */
+  private resolve(dims: { mass: number; wheelRadius: number } | null): ReturnType<typeof resolveParams> {
+    const g = this.gen;
+    return g ? resolveParamsDef(g.def, g.model, g.scale, this.params) : resolveParams(this.build!, dims, this.params);
+  }
+
+  private spawnWith(build: CarBuild, pose: Pose, visual: CarVisual): void {
     const { physics, engine } = this.ctx;
     const V = CONFIG.vehicle;
     this.build = build;
-    const visual = (this.visual = this.ctx.cars.create(build));
+    this.visual = visual;
     engine.scene.add(visual.root);
     this.object = visual.root;
     const d = visual.dims;
-    const P = resolveParams(build, d, this.params);
+    const P = this.resolve(d);
     this.halfLength = d.halfExtents.z;
     this.updateWheelbase();
 
@@ -366,11 +403,21 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.visual = null;
     this.object = null;
     this.active = false;
+    this.gen = null;
+    this.defId = null;
+    this.playable = null;
   }
 
   applyBuild(build: CarBuild): void {
     if (!this.active || !this.visual || !this.chassis) {
       this.build = build;
+      return;
+    }
+    if (this.gen) {
+      // a generated car keeps its def: only the paint follows the build
+      this.build = build;
+      this.visual.applyBuild(build);
+      this.lightsDirty = true;
       return;
     }
     if (this.build && build.model !== this.build.model) {
@@ -422,13 +469,12 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const visual = this.visual;
     if (!c || !visual) return;
     const P = this.params;
-    const S = CONFIG.vehicle.suspension;
     const g = Math.abs(CONFIG.physics.gravity);
     const sag = Math.min(P.travel * 0.9, g / (4 * Math.max(1, P.stiffness)));
     for (let i = 0; i < 4; i++) {
       const wp = visual.dims.wheelPositions[i];
       // Hard point chosen so the wheel sits exactly at the modelled position at static sag (stock ride height).
-      const hy = wp.y + S.restLength - sag;
+      const hy = wp.y + (P.restLength - P.rideOffset) - sag;
       if (Math.abs(hy - this.hardY[i]) > 1e-5) {
         this.hardY[i] = hy;
         this.rv.x = wp.x;
@@ -478,7 +524,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     if (this.state.exploded) return;
 
     const V = CONFIG.vehicle;
-    const P = resolveParams(this.build, this.visual.dims, this.params);
+    const P = this.resolve(this.visual.dims);
     this.syncSetup();
     const g = Math.abs(CONFIG.physics.gravity);
     if (this.stepCount % 60 === 0) this.turboTop = predictTopSpeed(P) * this.turbo.topFactorFor(this.build.perf.turbo ?? 0);

@@ -1,0 +1,158 @@
+import * as THREE from 'three';
+import type { GameContext } from '../../game/contracts';
+import { playerPose } from '../../game/coreCommands';
+import { FLEET } from './config';
+import type { FleetSystem } from './FleetSystem';
+import { setNextBecome } from './playable';
+import type { FleetSpawnOpts } from './types';
+
+/**
+ * V01 · `fleet` command (video maker): list · spawn <id|random> [xN] [ahead M | sky | at X Z] [scale S] [color #hex]
+ * [ai cruise|parked|none] [speed V] · rain [N] [id] · drive <id> [scale S] [color #hex] · explode [all|N] · ai <mode>
+ * [speed] · repair · clear · stats · scale S.
+ */
+
+const num = (s: string | undefined) => (s === undefined ? NaN : parseFloat(s));
+const _f = new THREE.Vector3();
+const _r = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const _v = new THREE.Vector3();
+
+function groundAt(ctx: GameContext, x: number, z: number): number {
+  try {
+    const g = ctx.world.groundHeightAt(x, z);
+    return Number.isFinite(g) ? g : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function opt(args: string[], key: string): string | undefined {
+  const i = args.indexOf(key);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+
+export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx: GameContext): string {
+  const sub = args[0] ?? 'list';
+  if (sub === 'list' || sub === 'help') {
+    return `fleet defs (${sys.defs.length}): ${sys.defs.map((d) => `${d.id} (${d.name}, ${d.cls})`).join(' · ')}\n` +
+      'fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed 20] · fleet rain [N] [id] · fleet drive <id> [scale S] · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S';
+  }
+  if (sub === 'stats') return JSON.stringify({ ...sys.stats, ...sys.extraStats });
+  if (sub === 'clear') {
+    const n = sys.vehicles.length;
+    sys.clear();
+    return `cleared ${n} spawned vehicles`;
+  }
+  if (sub === 'scale') {
+    const s = num(args[1]);
+    if (!Number.isFinite(s)) return `spawn scale is ${FLEET.spawnScale}`;
+    FLEET.spawnScale = THREE.MathUtils.clamp(s, 0.5, 4);
+    return `spawn scale ${FLEET.spawnScale} (Spawn menu, become)`;
+  }
+  if (sub === 'repair') {
+    let n = 0;
+    for (const v of sys.vehicles) {
+      if (v.destructible) v.destructible.restore();
+      v.repair();
+      n++;
+    }
+    return `repaired ${n} vehicles`;
+  }
+  if (sub === 'ai') {
+    const mode = (args[1] ?? 'cruise') as 'parked' | 'cruise' | 'none';
+    if (mode !== 'parked' && mode !== 'cruise' && mode !== 'none') return 'error: fleet ai parked|cruise|none [speed m/s]';
+    const sp = Number.isFinite(num(args[2])) ? num(args[2]) : mode === 'cruise' ? 16 : 0;
+    for (const v of sys.vehicles) v.setAi(mode, sp);
+    return `${sys.vehicles.length} vehicles: ai ${mode}${mode === 'cruise' ? ` at ${sp} m/s` : ''}`;
+  }
+  if (sub === 'explode') {
+    const me = playerPose(ctx);
+    const list = sys.vehicles.filter((v) => v.alive && !v.dead).sort((a, b) => a.position.distanceToSquared(me.position) - b.position.distanceToSquared(me.position));
+    const n = args[1] === 'all' ? list.length : Math.max(1, Math.min(list.length, Number.isFinite(num(args[1])) ? num(args[1]) : 1));
+    for (let i = 0; i < n; i++) list[i].explode();
+    return n ? `exploded ${n} vehicles` : 'error: no spawned vehicles to explode (fleet spawn … first)';
+  }
+  if (sub === 'drive') {
+    const id = args[1] ?? 'sedan';
+    const def = id === 'random' ? sys.randomDef() : sys.def(id);
+    if (!def) return `error: unknown vehicle "${id}" — fleet list`;
+    const s = num(opt(args, 'scale'));
+    const col = rawColor(raw);
+    setNextBecome(Number.isFinite(s) ? THREE.MathUtils.clamp(s, 0.5, 4) : 0, col ?? '');
+    return ctx.commands.exec(`become fleet.${def.id}`);
+  }
+  if (sub === 'rain') {
+    const n = Math.max(1, Math.min(60, Number.isFinite(num(args[1])) ? num(args[1]) : 20));
+    const id = args.find((a, i) => i >= 1 && !/^\d/.test(a) && a !== 'scale') ?? 'random';
+    const s = num(opt(args, 'scale'));
+    const me = playerPose(ctx);
+    _f.copy(me.forward);
+    const base = _p.copy(me.position).addScaledVector(_f, 26);
+    let ok = 0;
+    const GOLD = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < n; i++) {
+      const r = 4.2 * Math.sqrt(i + 0.5);
+      const a = i * GOLD;
+      const x = base.x + Math.cos(a) * r, z = base.z + Math.sin(a) * r;
+      const g = groundAt(ctx, x, z);
+      const y = Math.max(g, me.position.y) + FLEET.rainHeight * (0.75 + ((i * 7.31) % 1) * 0.6);
+      const h = sys.spawn(id, { position: { x, y, z }, yaw: Math.random() * Math.PI * 2 }, { velocity: _v.set(0, -6 - Math.random() * 4, 0), scale: Number.isFinite(s) ? s : undefined });
+      if (!h) continue;
+      ok++;
+      h.body?.setAngvel({ x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.5) * 1.2, z: (Math.random() - 0.5) * 1.6 }, true);
+    }
+    return ok ? `raining ${ok} vehicles ${Math.round(FLEET.rainHeight)} m above ${Math.round(base.distanceTo(me.position))} m ahead` : 'error: nothing spawned';
+  }
+  if (sub === 'spawn' || sys.def(sub) || sub === 'random') {
+    const a = sub === 'spawn' ? args.slice(1) : args;
+    const id = a[0] ?? 'random';
+    if (id !== 'random' && !sys.def(id)) return `error: unknown vehicle "${id}" — fleet list`;
+    const o: FleetSpawnOpts = {};
+    const s = num(opt(a, 'scale'));
+    if (Number.isFinite(s)) o.scale = THREE.MathUtils.clamp(s, 0.5, 4);
+    else if (FLEET.spawnScale !== 1) o.scale = FLEET.spawnScale;
+    const col = rawColor(raw);
+    if (col) o.color = col;
+    const ai = opt(a, 'ai');
+    if (ai === 'cruise' || ai === 'parked' || ai === 'none') o.ai = ai;
+    const sp = num(opt(a, 'speed'));
+    if (Number.isFinite(sp)) o.speed = sp;
+    if (o.ai === 'cruise' && o.speed === undefined) o.speed = 16;
+    const xa = a.find((t) => /^x\d+$/.test(t));
+    const n = Math.max(1, Math.min(60, xa ? parseInt(xa.slice(1), 10) : 1));
+    const sky = a.includes('sky');
+    const me = playerPose(ctx);
+    _f.copy(me.forward);
+    _r.set(-_f.z, 0, _f.x); // right of the forward direction
+    const def = id === 'random' ? null : sys.def(id);
+    const width = (def?.body.width ?? 2) * (o.scale ?? 1) + 1.4;
+    const len = (def?.body.length ?? 5) * (o.scale ?? 1);
+    const aheadI = a.indexOf('ahead');
+    const at = a.indexOf('at');
+    const base = _p;
+    const off = ctx.origin.offset;
+    if (at >= 0 && Number.isFinite(num(a[at + 1])) && Number.isFinite(num(a[at + 2]))) base.set(num(a[at + 1]) - off.x, 0, num(a[at + 2]) - off.z);
+    else base.copy(me.position).addScaledVector(_f, aheadI >= 0 && Number.isFinite(num(a[aheadI + 1])) ? num(a[aheadI + 1]) : 8 + len);
+    let ok = 0;
+    for (let i = 0; i < n; i++) {
+      // a row across the road (side by side), sky = spread + high
+      const k = i - (n - 1) / 2;
+      const x = base.x + _r.x * k * width * (sky ? 1.3 : 1);
+      const z = base.z + _r.z * k * width * (sky ? 1.3 : 1);
+      const g = groundAt(ctx, x, z);
+      const y = sky ? Math.max(g, me.position.y) + 25 + (i % 5) * 6 : g;
+      if (sky) o.velocity = _v.set(0, -4, 0);
+      const h = sys.spawn(id, { position: { x, y, z }, yaw: me.yaw }, o);
+      if (h) ok++;
+    }
+    return ok ? `spawned ${ok}× ${def?.name ?? 'random vehicles'}${o.scale && o.scale !== 1 ? ` at scale ${o.scale}` : ''}` : 'error: could not spawn';
+  }
+  return `error: unknown fleet command "${sub}" — fleet help`;
+}
+
+/** The colour as typed (args are lowercased; '#ff7a6b' survives but keep the raw spelling). */
+function rawColor(raw: string): string | undefined {
+  const m = raw.match(/(?:color|colour)\s+(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}|[a-zA-Z]+)/);
+  return m ? m[1] : undefined;
+}

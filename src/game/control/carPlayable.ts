@@ -27,6 +27,7 @@ export function carPlayable(ctx: GameContext): Playable {
     id: 'car',
     mode: 'car',
     enter(h) {
+      if (ctx.vehicle.playable) ctx.vehicle.despawn(); // T6 hook (V01): from a generated fleet car back to your own car
       put(h);
       try {
         ctx.cameraRig.setMode('chase');
