@@ -13,6 +13,7 @@ import { SKY_LABEL, SKY_SPEED } from '../../missiles/AirTraffic';
 import type { MissileSystem } from '../../missiles/MissileSystem';
 import { ALL_PLANE_TYPES, type PlaneTypeId } from '../../plane/types';
 import { registerMapAction } from '../../ui/map/actions';
+import { len3, len2 } from '../../core/math';
 
 const NAME = 'skytraffic';
 
@@ -97,7 +98,7 @@ function nearestId(ctx: GameContext, type?: PlaneTypeId): number | null {
   let best: number | null = null, bd = Infinity;
   for (const p of ms.sky) {
     if (p.hit || (type && p.type !== type)) continue;
-    const d = Math.hypot(p.ax - me.x, p.az - me.z, (p.alt - me.y) * 0.5);
+    const d = len3(p.ax - me.x, p.az - me.z, (p.alt - me.y) * 0.5);
     if (d < bd) {
       bd = d;
       best = p.id;
@@ -114,7 +115,7 @@ function listTraffic(ctx: GameContext, n: number, onlyReal: boolean): string {
   const me = meAbs(ctx);
   const rows = ms.sky
     .filter((p) => !onlyReal || p.real)
-    .map((p) => ({ p, d: Math.hypot(p.ax - me.x, p.az - me.z) }))
+    .map((p) => ({ p, d: len2(p.ax - me.x, p.az - me.z) }))
     .sort((a, b) => a.d - b.d)
     .slice(0, n);
   if (!rows.length) return 'no planes in the sky (traffic density 1 brings them back)';
@@ -169,7 +170,7 @@ registerAgentCommand(
           const q = s.final[0];
           if (!q) continue;
           const i = sky.info(q.id);
-          const d = i ? Math.hypot(i.ax - me.x, i.az - me.z) : Infinity;
+          const d = i ? len2(i.ax - me.x, i.az - me.z) : Infinity;
           if (d < bd) {
             bd = d;
             best = q.id;

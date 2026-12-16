@@ -12,6 +12,7 @@ import type { SkyPlane } from '../../missiles/AirTraffic';
 import type { MissileSystem } from '../../missiles/MissileSystem';
 import { JET_TYPES, type JetTypeId } from '../../plane/types';
 import { ShootdownSystem } from './Shootdown';
+import { len2 } from '../../core/math';
 
 const NAME = 'shootdown';
 
@@ -67,7 +68,7 @@ function setup(ctx: GameContext, type: JetTypeId): string {
   const p = nearest(ctx, (q) => q.type === 'airliner') ?? nearest(ctx, (q) => q.type === 'jumbo') ?? nearest(ctx);
   if (!p) return 'error: no sky traffic yet — try again in a second';
   let fx = p.vel.x, fz = p.vel.z;
-  const fl = Math.hypot(fx, fz);
+  const fl = len2(fx, fz);
   if (fl < 5) {
     fx = Math.sin(p.yaw);
     fz = Math.cos(p.yaw);

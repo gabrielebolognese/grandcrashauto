@@ -4,6 +4,7 @@ import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { BlastInfo, CrashOutcome, ImpactInfo, PlaneTypeId, PlaneVisual, TrackedPlane, WreckPiece } from '../types';
 import type { Breakup } from './Breakup';
+import { len2, len3 } from '../../core/math';
 
 /**
  * Debug harness (?debug only): `window.__breakup` drives the breakup system without the flight module.
@@ -393,8 +394,8 @@ export function installHarness(bk: Breakup, ctx: GameContext): void {
             position: new THREE.Vector3(tr.x, ground, tr.z),
             velocity: new THREE.Vector3(v.x, v.y, v.z),
             normalSpeed: Math.max(0, -v.y),
-            tangentSpeed: Math.hypot(v.x, v.z),
-            angleDeg: (Math.atan2(-v.y, Math.hypot(v.x, v.z)) * 180) / Math.PI,
+            tangentSpeed: len2(v.x, v.z),
+            angleDeg: (Math.atan2(-v.y, len2(v.x, v.z)) * 180) / Math.PI,
             part: 'gearL',
             energy: 0.5 * b.mass() * (v.x * v.x + v.y * v.y + v.z * v.z),
             surface: 'runway',
@@ -540,7 +541,7 @@ export function installHarness(bk: Breakup, ctx: GameContext): void {
         const c = p.body.worldCom();
         const v = p.body.linvel();
         const w = p.body.angvel();
-        return { id: p.id, parts: p.parts.join('+'), mass: Math.round(p.mass), y: +c.y.toFixed(1), z: +c.z.toFixed(1), x: +c.x.toFixed(1), speed: +Math.hypot(v.x, v.y, v.z).toFixed(1), spin: +Math.hypot(w.x, w.y, w.z).toFixed(2), burning: +p.burning.toFixed(2) };
+        return { id: p.id, parts: p.parts.join('+'), mass: Math.round(p.mass), y: +c.y.toFixed(1), z: +c.z.toFixed(1), x: +c.x.toFixed(1), speed: +len3(v.x, v.y, v.z).toFixed(1), spin: +len3(w.x, w.y, w.z).toFixed(2), burning: +p.burning.toFixed(2) };
       }),
     bk,
   };

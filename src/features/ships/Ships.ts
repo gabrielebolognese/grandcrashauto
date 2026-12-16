@@ -146,6 +146,20 @@ export class ShipsSystem implements FeatureSystem, IShips {
     ctx.events.on('ships.horn', ({ position }) => this.gulls?.scare(position, 260));
   }
 
+  /** Behind the loading bar (like PlaneFactory.warmup): every ship template (26–80 ms each), no title-screen hitches. */
+  warmup(): void {
+    const f = this.factory;
+    if (!f) return;
+    for (const t of SHIP_TYPES) {
+      try {
+        f.template(t);
+      } catch (err) {
+        console.error(`[ships] template ${t} failed`, err);
+      }
+    }
+    this.ready = true;
+  }
+
   dispose(): void {
     this.ctx.tasks.cancel('ships');
     for (const r of [...this.recs]) this.remove(r);

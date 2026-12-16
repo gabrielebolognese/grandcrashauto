@@ -4,6 +4,7 @@ import { seaDepthAbs, shippingInRect, type Anchorage, type ShipLane } from '../.
 import { lakeLayout } from '../biome-lakecity/gen';
 import { SHIP_SPECS } from './config';
 import type { ShipTypeId } from './types';
+import { len2 } from '../../core/math';
 
 /**
  * SH01 · sea lanes → ship loops (pure, ABSOLUTE metres, deterministic from the seed).
@@ -214,7 +215,7 @@ export class LaneGatherer {
 
   /** Start a new sweep if the camera moved (ABSOLUTE) or the radius changed. */
   want(ax: number, az: number, radius: number, force = false): void {
-    const d = Math.hypot(ax - this.cx, az - this.cz);
+    const d = len2(ax - this.cx, az - this.cz);
     if (!force && this.busy) return;
     if (!force && d < 1500 && Math.abs(radius - this.radius) < 1) return;
     this.cx = ax;
@@ -251,7 +252,7 @@ export class LaneGatherer {
         if (!this.lanes.has(L.id)) this.lanes.set(L.id, L);
       }
       for (const A of S.anchorages) {
-        if (Math.hypot(A.ax - this.cx, A.az - this.cz) > r) continue;
+        if (len2(A.ax - this.cx, A.az - this.cz) > r) continue;
         this.seenAnc.add(A.id);
         if (!this.anchorages.has(A.id)) this.anchorages.set(A.id, A);
       }

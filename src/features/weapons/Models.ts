@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { missileModel } from '../../missiles/Launchers';
 import { LAUNCHER_TYPES } from '../../missiles/types';
+import { setUpdateRange } from '../../core/nogc';
 
 /**
  * Projectile meshes: ONE InstancedMesh per model (rocket, missile, grenade, bomb, charge), written from the pool's
@@ -141,8 +142,7 @@ export class Models {
       m.mesh.count = m.n;
       m.mesh.visible = m.n > 0;
       if (m.n) {
-        m.mesh.instanceMatrix.clearUpdateRanges();
-        m.mesh.instanceMatrix.addUpdateRange(0, m.n * 16);
+        setUpdateRange(m.mesh.instanceMatrix, m.n * 16);
         m.mesh.instanceMatrix.needsUpdate = true;
       }
     }

@@ -13,6 +13,7 @@ import { partDamageCommand } from '../../plane/breakup/partDamage';
 import type { JetTypeId } from '../../plane/types';
 import { missileSystem } from '../weapons/compat';
 import { JetWeapons } from './JetWeapons';
+import { len2 } from '../../core/math';
 
 const NAME = 'jetweapons';
 
@@ -52,7 +53,7 @@ function setup(ctx: GameContext, type: JetTypeId): string {
   const cam = ctx.engine.camera;
   const dir = cam.getWorldDirection(new THREE.Vector3());
   let fx = dir.x, fz = dir.z;
-  const fl = Math.hypot(fx, fz);
+  const fl = len2(fx, fz);
   if (fl < 1e-3) {
     fx = 0;
     fz = -1;

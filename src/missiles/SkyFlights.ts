@@ -9,6 +9,7 @@ import { SKY_ALT, SKY_LABEL, SKY_SPEED, type AirTraffic, type SkyPlane } from '.
 import type { ISkyTraffic, SkyAdopt, SkyCtrl, SkyFlightInfo } from './skyTraffic';
 import { SkyFlyover } from './SkyFlyover';
 import { nearCamera, naturalHeightAbs } from './ground';
+import { len2, len3 } from '../core/math';
 
 /** Route points per flight (departure, ≤ 2 doglegs, destination; a circuit: here, upwind, crosswind, base, fix, join). */
 const MAXP = 6;
@@ -419,7 +420,7 @@ export class SkyFlights implements ISkyTraffic {
       f.cl[i] = L;
       if (i < n - 1) {
         const dx = this.wx[i + 1] - this.wx[i], dz = this.wz[i + 1] - this.wz[i];
-        const l = Math.max(1, Math.hypot(dx, dz));
+        const l = Math.max(1, len2(dx, dz));
         f.dx[i] = dx / l;
         f.dz[i] = dz / l;
         f.yaw[i] = Math.atan2(dx, dz);
@@ -495,7 +496,7 @@ export class SkyFlights implements ISkyTraffic {
     // the home airport is always known (pure constant: determinism of the first flights)
     if (!this.home) {
       this.home = { id: 'home', x: -2250, z: -250, name: 'Coastline International', elev: 1.2, kind: 'hub' };
-      if (Math.hypot(this.home.x - fx, this.home.z - fz) < 80000) this.apts.push(this.home);
+      if (len2(this.home.x - fx, this.home.z - fz) < 80000) this.apts.push(this.home);
     }
   }
 
@@ -514,9 +515,9 @@ export class SkyFlights implements ISkyTraffic {
     const L1 = r.range(l0, l1), L2 = r.range(l0, l1);
     const A = this.snap(Px - ux * L1, Pz - uz * L1, r, homeOnly, this.A);
     let B = this.snap(Px + ux * L2, Pz + uz * L2, r, homeOnly, this.B);
-    if (Math.hypot(B.x - A.x, B.z - A.z) < 8000) B = this.synth(Px + ux * (L2 + CELL), Pz + uz * (L2 + CELL), this.B);
+    if (len2(B.x - A.x, B.z - A.z) < 8000) B = this.synth(Px + ux * (L2 + CELL), Pz + uz * (L2 + CELL), this.B);
     const ABx = B.x - A.x, ABz = B.z - A.z;
-    const ABl = Math.hypot(ABx, ABz);
+    const ABl = len2(ABx, ABz);
     if (ABl < 6000) return false;
     // 0–2 gentle doglegs (≤ 7 % of the length sideways)
     const nd = r.int(0, 2);
@@ -577,7 +578,7 @@ export class SkyFlights implements ISkyTraffic {
       if (ok && !initial) {
         // replacements appear beyond the real tier (no plane pops into existence next to you)
         this.evalAt(f, f.s0);
-        if (Math.hypot(f.x - fx, f.z - fz) < CONFIG.missiles.traffic.demoteR) ok = false;
+        if (len2(f.x - fx, f.z - fz) < CONFIG.missiles.traffic.demoteR) ok = false;
       }
     }
     if (!ok) {
@@ -597,7 +598,7 @@ export class SkyFlights implements ISkyTraffic {
       w.flightNo = f.flightNo.replace(/-1$/, '-2');
       const n = f.n;
       const ABx = f.px[n - 1] - f.px[0], ABz = f.pz[n - 1] - f.pz[0];
-      const l = Math.max(1, Math.hypot(ABx, ABz));
+      const l = Math.max(1, len2(ABx, ABz));
       // right of the direction of travel (forward (sin, cos) → right (−cos, sin) = (−uz, ux))
       const rx = -ABz / l, rz = ABx / l;
       for (let i = 0; i < n; i++) {
@@ -723,7 +724,7 @@ export class SkyFlights implements ISkyTraffic {
         if (p.limp === 0) p.alt = this.targetAlt(f, f.s);
         // P04-b: its airport ahead: it joins the approach queue (vectored + kinematic from here on)
         if (f.arrApt && !f.joinTried && f.len - f.s < (f.type === 'prop' ? JOIN_AT_PROP : JOIN_AT) && p.limp === 0 && !p.ctrl && !p.pilotless && p.id !== this.traffic.ramId) {
-          f.v = Math.max(30, Math.hypot(p.vel.x, p.vel.z));
+          f.v = Math.max(30, len2(p.vel.x, p.vel.z));
           f.bank = p.bank;
           // from the physics pose (p.pos is last frame's interpolated visual): the kinematic driver takes over seamlessly
           const b = this.traffic.body(p);
@@ -803,7 +804,7 @@ export class SkyFlights implements ISkyTraffic {
     const L = this.live;
     for (let i = L.length - 1; i >= 0; i--) {
       const f = L[i];
-      f.dist = Math.hypot(f.x - fx, f.z - fz);
+      f.dist = len2(f.x - fx, f.z - fz);
       if (!f.real && f.dist > R * 1.2 && !this.pinnedF(f)) this.kill(f);
     }
     // demote: intact, undamaged, unpinned real planes beyond demoteR. Z02: promotions / demotions run in ctx.tasks
@@ -1125,7 +1126,7 @@ export class SkyFlights implements ISkyTraffic {
     const near = this.nearApts;
     near.length = 0;
     for (const a of this.apts) {
-      const dd = Math.hypot(a.x - fx, a.z - fz);
+      const dd = len2(a.x - fx, a.z - fz);
       if (dd < T.streamR) near.push({ a, d: dd });
     }
     near.sort((x, y) => x.d - y.d);
@@ -1169,7 +1170,7 @@ export class SkyFlights implements ISkyTraffic {
       if (this.t >= rw.nextDep) {
         rw.nextDep = this.t + (45 + 55 * ((rw.n * 0.618) % 1)) / Math.max(0.5, d);
         // not on top of you: a jumbo popping up on the runway next to the camera
-        const camD = Math.hypot(rw.tx - off.x - cam.x, rw.tz - off.z - cam.z);
+        const camD = len2(rw.tx - off.x - cam.x, rw.tz - off.z - cam.z);
         if (camD > 1200 && this.runwayClear(rw)) this.spawnDeparture(rw);
       }
     }
@@ -1438,7 +1439,7 @@ export class SkyFlights implements ISkyTraffic {
     if (f.mode !== 2 || f.s < f.len - 0.5) return;
     if (f.parkT < 0) {
       const off = this.ctx.origin.offset, cam = this.ctx.engine.camera.position;
-      if (Math.hypot(f.x - off.x - cam.x, f.y - cam.y, f.z - off.z - cam.z) < 800) {
+      if (len3(f.x - off.x - cam.x, f.y - cam.y, f.z - off.z - cam.z) < 800) {
         f.parkT = this.t + 60;
         return;
       }
@@ -1611,7 +1612,7 @@ export class SkyFlights implements ISkyTraffic {
     const ang = f.hdg + r.range(-0.7, 0.7);
     const far = r.range(20000, 45000);
     let B = this.snap(f.x + Math.sin(ang) * far, f.z + Math.cos(ang) * far, r, false, this.B);
-    if (Math.hypot(B.x - f.x, B.z - f.z) < 8000) B = this.synth(f.x + Math.sin(ang) * (far + CELL), f.z + Math.cos(ang) * (far + CELL), this.B);
+    if (len2(B.x - f.x, B.z - f.z) < 8000) B = this.synth(f.x + Math.sin(ang) * (far + CELL), f.z + Math.cos(ang) * (far + CELL), this.B);
     this.wx[0] = f.x;
     this.wz[0] = f.z;
     this.wx[1] = B.x;
@@ -1694,7 +1695,7 @@ export class SkyFlights implements ISkyTraffic {
     }
     this.stamp++;
     const off = this.ctx.origin.offset, cam = this.ctx.engine.camera.position;
-    const camD = Math.hypot(f.x - off.x - cam.x, f.z - off.z - cam.z);
+    const camD = len2(f.x - off.x - cam.x, f.z - off.z - cam.z);
     this.ctx.events.emit('skytraffic.goAround', { id: f.id, type: f.type, flightNo: f.flightNo, why, byPlayer: why === 'blocked' && rw.byPlayer, divert: f.jEnd === 1, ax: f.x, az: f.z });
     if (why === 'blocked' && rw.byPlayer && camD < 12000 && this.t - this.gaToastT > 6) {
       this.gaToastT = this.t;
@@ -1750,7 +1751,7 @@ export class SkyFlights implements ISkyTraffic {
         const aE = Math.max(-fa, Math.min(rw.len + 3500, a));
         const ex = rw.tx + dx * aE + nx * side * W, ez = rw.tz + dz * aE + nz * side * W;
         const bx = rw.tx - dx * fa + nx * side * W, bz = rw.tz - dz * fa + nz * side * W;
-        if (Math.hypot(ex - bx, ez - bz) > 1500) {
+        if (len2(ex - bx, ez - bz) > 1500) {
           this.wx[n] = ex;
           this.wz[n] = ez;
           n++;
@@ -1874,7 +1875,7 @@ export class SkyFlights implements ISkyTraffic {
     const off = this.ctx.origin.offset;
     const cam = this.ctx.engine.camera.position;
     const mx = rw.tx + rw.dx * rw.len * 0.5 - off.x, mz = rw.tz + rw.dz * rw.len * 0.5 - off.z;
-    if (Math.hypot(mx - cam.x, mz - cam.z) > rw.len * 0.5 + 5000) return;
+    if (len2(mx - cam.x, mz - cam.z) > rw.len * 0.5 + 5000) return;
     if (this.meOk) this.blockAt(rw, this.me.x, this.me.y, this.me.z, true);
     const P = this.ctx.planes as { forEachParked?: (fn: (x: number, y: number, z: number) => void) => void };
     P.forEachParked?.((x, y, z) => this.blockAt(rw, x, y, z, false));
@@ -1923,7 +1924,7 @@ export class SkyFlights implements ISkyTraffic {
     let best: Runway | null = null, bd = Infinity;
     for (const rw of this.runways.values()) {
       if (!rw) continue;
-      const d = Math.hypot(rw.tx - fx, rw.tz - fz);
+      const d = len2(rw.tx - fx, rw.tz - fz);
       if (d < bd) {
         bd = d;
         best = rw;
@@ -2073,7 +2074,7 @@ export class SkyFlights implements ISkyTraffic {
     const id = this.nextId++;
     _p.set(0, 0, 1).applyQuaternion(o.quat);
     const yaw = Math.atan2(_p.x, _p.z);
-    const speed = Math.max(30, Math.hypot(o.vel.x, o.vel.z) || SKY_SPEED[o.type]);
+    const speed = Math.max(30, len2(o.vel.x, o.vel.z) || SKY_SPEED[o.type]);
     const p = this.traffic.spawnAt(o.type, o.pos, yaw, speed, o.pos.y, id, {
       name: `${SKY_LABEL[o.type]} · ${o.pilotless ? 'nobody at the controls' : 'adrift'}`,
       visual: o.visual, quat: o.quat, vel: o.vel, brokenJoints: o.tracked?.brokenJoints, pilotless: o.pilotless,
@@ -2104,7 +2105,7 @@ export class SkyFlights implements ISkyTraffic {
     if (f && !f.real) return { type: f.type, x: f.x - off.x, y: f.y, z: f.z - off.z, yaw: f.hdg, speed: Math.max(30, spdOf(f)), hit: false, name: f.name };
     const p = f?.real ?? this.traffic.byId(id);
     if (!p || p.gone) return null;
-    const hs = Math.hypot(p.vel.x, p.vel.z);
+    const hs = len2(p.vel.x, p.vel.z);
     return { type: p.type, x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: hs > 5 ? Math.atan2(p.vel.x, p.vel.z) : p.yaw, speed: hs > 5 ? hs : p.speed, hit: p.hit, name: p.name };
   }
 
@@ -2235,7 +2236,7 @@ export class SkyFlights implements ISkyTraffic {
   /** Agent "traffic": the nearest n (any tier) to an ABSOLUTE point, `*` = real. */
   nearest(ax: number, az: number, n: number): { id: number; d: number }[] {
     const out: { id: number; d: number }[] = [];
-    for (const o of this.list()) out.push({ id: o.id, d: Math.hypot(o.ax - ax, o.az - az) });
+    for (const o of this.list()) out.push({ id: o.id, d: len2(o.ax - ax, o.az - az) });
     out.sort((a, b) => a.d - b.d);
     return out.slice(0, n);
   }

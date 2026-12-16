@@ -8,6 +8,7 @@ import type { PlaneTypeId } from '../plane/types';
 import { TERRAIN_UNIFORMS } from '../terrain/material';
 import type { SkyPlane } from './AirTraffic';
 import { SKY_TYPES, type SkyFlights } from './SkyFlights';
+import { setUpdateRange } from '../core/nogc';
 
 /** Light sprites per impostor plane: left tip (red + strobe), right tip (green + strobe), beacon (red pulse), tail,
  * + the landing light at the nose while it takes off / lands (gear down). */
@@ -264,11 +265,9 @@ export class SkyImpostors {
       m.visible = rt.n > 0;
       if (rt.n > 0) {
         const im = m.instanceMatrix;
-        im.clearUpdateRanges();
-        im.addUpdateRange(0, rt.n * 16);
+        setUpdateRange(im, rt.n * 16);
         im.needsUpdate = true;
-        rt.gd.clearUpdateRanges();
-        rt.gd.addUpdateRange(0, rt.n * 2);
+        setUpdateRange(rt.gd, rt.n * 2);
         rt.gd.needsUpdate = true;
       }
     }
@@ -278,8 +277,7 @@ export class SkyImpostors {
     if (this.lights) this.lights.visible = li > 0;
     if (li > 0) {
       for (const [a, w] of [[this.iPos, 4], [this.iCol, 4], [this.iPh, 1]] as [THREE.InstancedBufferAttribute, number][]) {
-        a.clearUpdateRanges();
-        a.addUpdateRange(0, li * w);
+        setUpdateRange(a, li * w);
         a.needsUpdate = true;
       }
       // world size of one CSS pixel at 1 m: the sprites stay ≥ 2–3 px at any distance

@@ -1,6 +1,7 @@
 import type { GameContext } from '../../game/contracts';
 import { WCFG } from './config';
 import type { Weapons } from './Weapons';
+import { len2 } from '../../core/math';
 
 const PER_PAGE = 8;
 
@@ -193,7 +194,7 @@ export class WeaponWheel {
     if (!this.open) return;
     if (this.source === 'pad' && gp) {
       const ax = gp.axes[2] ?? 0, ay = gp.axes[3] ?? 0;
-      if (Math.hypot(ax, ay) > 0.5) this.pickFrom(ax, ay, 0);
+      if (len2(ax, ay) > 0.5) this.pickFrom(ax, ay, 0);
       for (const [i, b] of [[0, 4], [1, 5]] as const) {
         const p = !!gp.buttons[b]?.pressed;
         if (p && !this.padPage[i]) this.flip(i ? 1 : -1);
@@ -220,7 +221,7 @@ export class WeaponWheel {
 
   /** Highlight the sector in direction (dx, dy) if it is farther than dead px from the centre. */
   private pickFrom(dx: number, dy: number, dead: number): void {
-    if (Math.hypot(dx, dy) < dead) return;
+    if (len2(dx, dy) < dead) return;
     const a = Math.atan2(dy, dx); // 0 = right, clockwise in screen space
     let k = Math.round((a + Math.PI / 2) / (Math.PI / 4));
     k = ((k % PER_PAGE) + PER_PAGE) % PER_PAGE;

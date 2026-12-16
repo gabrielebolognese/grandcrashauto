@@ -5,6 +5,7 @@ import { K_C4, K_MINE } from './Charges';
 import { XCFG } from './config';
 import { kindIndex, type Explosives } from './Explosives';
 import { EXPLOSIVE_KINDS } from './types';
+import { len2 } from '../../core/math';
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 const _o = new THREE.Vector3();
@@ -76,7 +77,7 @@ export function placeCommand(ctx: GameContext, x: Explosives, args: string[]): s
     if (r && (k === 'building' || k === 'structure' || k === 'wonder' || k === 'tree' || k === 'ship' || k === 'train')) {
       const spec = r.handle.spec;
       const c = spec.center;
-      const R = spec.half ? Math.min(40, Math.hypot(spec.half.x, spec.half.z)) : Math.min(40, spec.radius ?? 3);
+      const R = spec.half ? Math.min(40, len2(spec.half.x, spec.half.z)) : Math.min(40, spec.radius ?? 3);
       let gy = c.y;
       try {
         gy = ctx.world.groundHeightAt(c.x, c.z);

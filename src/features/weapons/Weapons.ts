@@ -29,6 +29,7 @@ import type {
   DamageRequest, FlightStep, HitResult, HostKind, IWeapons, Loadout, LockState, ProjectileSpawn, SlotState, StickInfo,
   TargetSource, WeaponDef, WeaponHost, WeaponTarget,
 } from './types';
+import { len2, len3 } from '../../core/math';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
@@ -971,7 +972,7 @@ export class Weapons implements IWeapons {
     const g = Math.abs(CONFIG.physics.gravity) * gk;
     _v.copy(at).sub(_muz);
     const h = _v.y;
-    const d = Math.hypot(_v.x, _v.z);
+    const d = len2(_v.x, _v.z);
     if (d < 1 || g <= 0) return;
     const v2 = speed * speed;
     const disc = v2 * v2 - g * (g * d * d + 2 * h * v2);
@@ -1196,7 +1197,7 @@ export class Weapons implements IWeapons {
         P.vx[i] *= drag;
         P.vy[i] *= drag;
         P.vz[i] *= drag;
-        const sp = Math.hypot(P.vx[i], P.vy[i], P.vz[i]);
+        const sp = len3(P.vx[i], P.vy[i], P.vz[i]);
         if (sp > 0.5) {
           if (kind === PK_DROPPED) {
             // the nose follows the velocity with a little lag (a falling bomb)
@@ -1703,7 +1704,7 @@ export class Weapons implements IWeapons {
         seen.add(body.handle);
         const p = body.translation();
         const dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z;
-        const dist = Math.hypot(dx, dy, dz) || 0.001;
+        const dist = len3(dx, dy, dz) || 0.001;
         const fall = Math.max(0, 1 - dist / radius);
         let imp = Math.min(dv, 40) * fall * body.mass();
         if (own && body.handle === own.handle) imp *= WCFG.selfBlastShare;
@@ -1731,7 +1732,7 @@ export class Weapons implements IWeapons {
         if (!body || !body.isDynamic() || seen.has(body.handle)) return true;
         seen.add(body.handle);
         const p = body.translation();
-        const dist = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+        const dist = len3(p.x - c.x, p.y - c.y, p.z - c.z);
         const fall = Math.max(0, 1 - dist / (radius * 1.15));
         const m = body.mass();
         let j = Math.min(dvUp, 14) * fall * m;
@@ -1740,7 +1741,7 @@ export class Weapons implements IWeapons {
         body.applyImpulse({ x: 0, y: j, z: 0 }, true);
         // roll it about the axis across the blast direction: it tips over away from the hit
         const dx = p.x - c.x, dz = p.z - c.z;
-        const hl = Math.hypot(dx, dz) || 1;
+        const hl = len2(dx, dz) || 1;
         const tq = j * 0.12;
         body.applyTorqueImpulse({ x: (dz / hl) * tq, y: (Math.random() - 0.5) * tq * 0.3, z: (-dx / hl) * tq }, true);
         return true;
@@ -1977,7 +1978,7 @@ export class Weapons implements IWeapons {
         const r = P.ribbon[i];
         if (r >= 0) R.push(r, nzx, nzy, nzz, now);
         else {
-          P.puff[i] += Math.hypot(P.px[i] - P.ox[i], P.py[i] - P.oy[i], P.pz[i] - P.oz[i]);
+          P.puff[i] += len3(P.px[i] - P.ox[i], P.py[i] - P.oy[i], P.pz[i] - P.oz[i]);
           if (P.puff[i] > puffEvery) {
             P.puff[i] = 0;
             _p.set(nzx, nzy, nzz);

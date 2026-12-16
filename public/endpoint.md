@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 302 · 2026-12-16
+Endpoint version: 303 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4262,6 +4262,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v303 · 2026-12-16:** The nine ship models are now built behind the loading bar, so the first ships on the horizon appear without a stutter. Try Tab → Spawn → Ships.
 
 - **v302 · 2026-12-16:** Crash a container rig hard (or rocket its trailer) and the trailer buckles at the middle: it folds on a hinge for a second, the roof tears open and the cargo erupts, then the halves part and drag in sparks. Try: truck container, gas 6, truck buckle (or Tab, Chaos, Vehicles, Buckle a container trailer).
 

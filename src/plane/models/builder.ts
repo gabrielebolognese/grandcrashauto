@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { len2 } from '../../core/math';
 
 /**
  * Geometry accumulator for the procedural planes. Every plane geometry shares ONE vertex format so parts, caps,
@@ -236,7 +237,7 @@ export class GeoBuilder {
       // normal = rotate tangent (dr, dz) by -90° in (r,z): (dz, -dr)
       let nr = dz;
       let nz = -dr;
-      const l = Math.hypot(nr, nz) || 1;
+      const l = len2(nr, nz) || 1;
       nr /= l;
       nz /= l;
       pn.push(opts.flip ? [-nr, -nz] : [nr, nz]);

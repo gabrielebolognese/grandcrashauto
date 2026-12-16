@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../config';
-import { clamp, lerp, smoothstep, DEG } from '../core/math';
+import { clamp, lerp, smoothstep, DEG, len3 } from '../core/math';
 import { isJet, type PlaneTypeId, type PlaneVisual } from './types';
 
 /**
@@ -586,7 +586,7 @@ export class FlightModel {
     this.pitch = Math.asin(clamp(_fwd.y, -1, 1));
     this.bank = Math.atan2(-_right.y, _up.y);
     this.heading = Math.atan2(_fwd.x, -_fwd.z);
-    const gs = Math.hypot(lv.x, lv.y, lv.z);
+    const gs = len3(lv.x, lv.y, lv.z);
     this.gamma = gs > 1 ? Math.asin(clamp(lv.y / gs, -1, 1)) : 0;
     this.alpha = V > 1 ? Math.atan2(-_vl.y, _vl.z) : 0;
     this.beta = V > 1 ? Math.asin(clamp(-_vl.x / V, -1, 1)) : 0;

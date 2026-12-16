@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { Design, FinDef, WingDef } from './designs';
 import type { RGB } from './builder';
+import { len3 } from '../../core/math';
 
 /**
  * P04 sky impostors: a ~150–300 triangle plane built from the design curves (fuselage tube from the profile, wing /
@@ -185,7 +186,7 @@ export function buildImpostorGeometry(D: Design, com: THREE.Vector3): THREE.Buff
   };
   const strut = (A: number[], B: number[], r: number, k: RGB, gear: number) => {
     const ax = B[0] - A[0], ay = B[1] - A[1], az = B[2] - A[2];
-    const L = Math.hypot(ax, ay, az) || 1;
+    const L = len3(ax, ay, az) || 1;
     const ux = ax / L, uy = ay / L, uz = az / L;
     // two unit vectors across the strut
     let px = 0, py = uz, pz = -uy;
@@ -194,7 +195,7 @@ export function buildImpostorGeometry(D: Design, com: THREE.Vector3): THREE.Buff
       py = 0;
       pz = ux;
     }
-    const pl = Math.hypot(px, py, pz) || 1;
+    const pl = len3(px, py, pz) || 1;
     px /= pl;
     py /= pl;
     pz /= pl;

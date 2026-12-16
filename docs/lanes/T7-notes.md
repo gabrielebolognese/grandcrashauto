@@ -319,7 +319,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     part (`ranges`) for SH03 pieces; joints, hull table, instanced cargo / vehicles), `visual.ts` (ShipVisualImpl: 3 LOD
     meshes, per-ship material uniforms: part hide / soot / surfaces radar spin, ferry visor + ramp), `material.ts` (ONE
     ship program, procedural windows by style, night lit share, W04 far squash + aerial haze like the ocean; nav-light
-    glow shader with squash; wake shader), `ShipFactory.ts` (templates prebuilt one per ctx.tasks slice at init).
+    glow shader with squash; wake shader), `ShipFactory.ts` (all templates built in `ShipsSystem.warmup()` behind the
+    loading bar like PlaneFactory; a ctx.tasks prebuild in init is only the fallback).
   - Measured (node bundle of template.ts, `.smoke/t7tpl/`): L / B / T on spec (yacht L +2.6 % = swim platform), waterline
     exact; LOD tris liner 7.7k / container 3.9k + 1,805 boxes (10 tris) / LOD2 ≤ 1.8k; build 26–78 ms per type.
   - Traffic `ShipTraffic.ts`: O01 `shippingInRect` lanes gathered one 8 km cell per task slice (`LaneGatherer`), each lane

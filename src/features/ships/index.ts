@@ -15,6 +15,7 @@ import { registerMapAction } from '../../ui/map/actions';
 import { KN, SHIP_SPECS, SHIPS_CFG } from './config';
 import { ShipsSystem, headingToYaw, yawToHeading, type ShipRec } from './Ships';
 import { SHIP_TYPES, type ShipTypeId } from './types';
+import { len2 } from '../../core/math';
 
 const NAME = 'ships';
 let sys: ShipsSystem | null = null;
@@ -59,7 +60,7 @@ function playerAbs(ctx: GameContext): { x: number; z: number } {
 function line(ctx: GameContext, r: ShipRec): string {
   const p = playerAbs(ctx);
   const spec = SHIP_SPECS[r.type];
-  const d = Math.hypot(r.ax - p.x, r.az - p.z);
+  const d = len2(r.ax - p.x, r.az - p.z);
   const st = r.rail ? 'near' : r.spawned ? 'spawned' : r.kind === 'anchored' ? 'anchored' : 'far';
   return `#${r.id} ${r.type} "${spec.name}" ${km(d)} ${compass(r.ax - p.x, r.az - p.z)}, hdg ${Math.round(yawToHeading(r.yaw))}, ${Math.round(r.v / KN)} kn${r.kind === 'anchored' || r.aground ? ' (anchored)' : ''} · ${st}`;
 }
@@ -70,7 +71,7 @@ function sortedRecs(ctx: GameContext): ShipRec[] {
   const p = playerAbs(ctx);
   return s.recs
     .filter((r) => !r.dead && (r.spawned || SHIPS_CFG.traffic > 0))
-    .sort((a, b) => Math.hypot(a.ax - p.x, a.az - p.z) - Math.hypot(b.ax - p.x, b.az - p.z));
+    .sort((a, b) => len2(a.ax - p.x, a.az - p.z) - len2(b.ax - p.x, b.az - p.z));
 }
 
 function findRec(ctx: GameContext, w: string | undefined): ShipRec | null {
@@ -165,7 +166,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
       let bd = Infinity;
       for (const r of s.recs) {
         if (r.dead || r.spawned || r.type !== type) continue;
-        const d = Math.hypot(r.ax - p.x, r.az - p.z);
+        const d = len2(r.ax - p.x, r.az - p.z);
         if (d < bd) {
           bd = d;
           best = r;

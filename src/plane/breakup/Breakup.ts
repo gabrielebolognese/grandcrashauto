@@ -11,6 +11,7 @@ import { ForceModel } from './forces';
 import { components, computeMassProps, getStructure, newMassProps, type MassProps, type Structure } from './structure';
 import { PartDamage } from './partDamage';
 import type { PartDamageOpts } from '../types';
+import { len2 } from '../../core/math';
 
 /**
  * BREAKUP & CRASH PHYSICS (SPEC-PART2 §8, §10–§12). Owner: breakup.
@@ -2007,7 +2008,7 @@ export class Breakup implements IBreakup {
     }
     a.wetT += dt;
     // skimming: spray sheet along the skid path
-    const vh = Math.hypot(a.vel.x, a.vel.z);
+    const vh = len2(a.vel.x, a.vel.z);
     if (vh > 10 && res.wetFrac < 0.35 && this.budgetSpray-- > 0) {
       this.v1.set(res.deepest.x, wy, res.deepest.z);
       this.ctx.fx.spraySheet?.(this.v1, a.vel, THREE.MathUtils.clamp((vh / 50) * Math.min(1.5, 0.4 + a.radius * 0.05), 0.15, 1.5));
@@ -2036,7 +2037,7 @@ export class Breakup implements IBreakup {
     const cfg = CONFIG.breakup;
     const speed = vel.length();
     const vn = Math.max(0, -vel.y);
-    const vh = Math.hypot(vel.x, vel.z);
+    const vh = len2(vel.x, vel.z);
     const angle = (Math.atan2(vn, Math.max(0.01, vh)) * 180) / Math.PI;
     const fx = this.ctx.fx;
     const pos = this.v3.set(point.x, wy, point.z);

@@ -19,6 +19,7 @@ import { mapMarkers } from '../../ui/map/live';
 import { lineLength, type MapPoint } from '../../ui/map/pick';
 import { Artillery, type ArtilleryInfo, type BarrageOpts } from './Artillery';
 import { ACFG } from './config';
+import { len2 } from '../../core/math';
 
 const NAME = 'airstrikes';
 const DEG = Math.PI / 180;
@@ -103,7 +104,7 @@ function lookPoint(ctx: GameContext): MapPoint {
   const hit = ctx.weapons?.hitscan(_o, _f, 3000, ctx.weapons.host?.excludeBody ?? null);
   const off = ctx.origin.offset;
   if (hit) return { ax: hit.point.x + off.x, az: hit.point.z + off.z };
-  const h = Math.hypot(_f.x, _f.z) || 1;
+  const h = len2(_f.x, _f.z) || 1;
   return { ax: _o.x + (_f.x / h) * 250 + off.x, az: _o.z + (_f.z / h) * 250 + off.z };
 }
 
@@ -124,7 +125,7 @@ function headingFromYou(ctx: GameContext, p: MapPoint): number {
   if (sys?.arty.playerAt(_me)) {
     const dx = p.ax - (_me.x + off.x);
     const dz = p.az - (_me.z + off.z);
-    if (Math.hypot(dx, dz) > 5) return ((Math.atan2(dx, -dz) / DEG) % 360 + 360) % 360;
+    if (len2(dx, dz) > 5) return ((Math.atan2(dx, -dz) / DEG) % 360 + 360) % 360;
   }
   return camHeading(ctx);
 }

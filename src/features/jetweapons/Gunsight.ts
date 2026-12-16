@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { JCFG } from './config';
+import { len2 } from '../../core/math';
 
 /** What the gunsight draws this frame (filled by JetWeapons; LOCAL world points). */
 export interface SightData {
@@ -225,7 +226,7 @@ export class Gunsight {
           ax = -ax;
           ay = -ay;
         }
-        const l = Math.hypot(ax, ay) || 1;
+        const l = len2(ax, ay) || 1;
         ax /= l;
         ay /= l;
         const k = Math.min((W * 0.5 - 40) / Math.max(1e-3, Math.abs(ax)), (H * 0.5 - 40) / Math.max(1e-3, Math.abs(ay)));

@@ -5,6 +5,7 @@ import { RAPIER, G, groups } from '../core/Physics';
 import { reportError } from '../core/debugOverlay';
 import type { GameContext } from '../game/contracts';
 import type { PlaneEngineInfo, PlaneEngineState } from './types';
+import { len3 } from '../core/math';
 
 /**
  * P01 · Jet blast: near the ground the exhaust of a working jet is a hurricane. A cone behind the thrust-weighted
@@ -151,7 +152,7 @@ export class JetBlast {
     const along = rx * _axis.x + ry * _axis.y + rz * _axis.z;
     if (along < -1 || along > this.len) return true;
     const px = rx - _axis.x * along, py = ry - _axis.y * along, pz = rz - _axis.z * along;
-    const perp = Math.hypot(px, py, pz);
+    const perp = len3(px, py, pz);
     const w = this.w0 + B.spread * Math.max(0, along);
     if (perp > w) return true;
     const fall = Math.pow(1 - Math.max(0, along) / this.len, 1.2) * (1 - 0.6 * (perp / w));

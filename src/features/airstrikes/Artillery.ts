@@ -7,6 +7,7 @@ import type { WeaponDef } from '../weapons/types';
 import { ACFG } from './config';
 import { StrikeSound } from './sound';
 import './airstrikes.css';
+import { len2 } from '../../core/math';
 
 /**
  * X05 · ARTILLERY BARRAGE (slice: artillery + the U02 map entry points). An unseen battery beyond the horizon walks
@@ -133,7 +134,7 @@ export class Artillery {
     for (const q of o.points) {
       if (!Number.isFinite(q.ax) || !Number.isFinite(q.az)) continue;
       const l = pts[pts.length - 1];
-      if (!l || Math.hypot(q.ax - l.ax, q.az - l.az) > 0.5) pts.push({ ax: q.ax, az: q.az });
+      if (!l || len2(q.ax - l.ax, q.az - l.az) > 0.5) pts.push({ ax: q.ax, az: q.az });
     }
     if (!pts.length) return 'error: no target';
     if (pts.length === 1) pts.push({ ax: pts[0].ax + 0.5, az: pts[0].az });
@@ -144,7 +145,7 @@ export class Artillery {
       let acc = 0;
       let k = 1;
       for (; k < pts.length; k++) {
-        acc += Math.hypot(pts[k].ax - pts[k - 1].ax, pts[k].az - pts[k - 1].az);
+        acc += len2(pts[k].ax - pts[k - 1].ax, pts[k].az - pts[k - 1].az);
         if (acc >= C.maxLength) break;
       }
       pts.length = Math.min(pts.length, k);
@@ -185,7 +186,7 @@ export class Artillery {
     let near = Infinity;
     if (this.playerAt(_me)) {
       const off = this.ctx.origin.offset;
-      for (const s of shells) near = Math.min(near, Math.hypot(s.ax - off.x - _me.x, s.az - off.z - _me.z));
+      for (const s of shells) near = Math.min(near, len2(s.ax - off.x - _me.x, s.az - off.z - _me.z));
     }
     const close = near < C.dangerClose;
     if (close) this.flashDanger();

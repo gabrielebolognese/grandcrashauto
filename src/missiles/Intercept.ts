@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { clamp, DEG, smoothstep } from '../core/math';
+import { clamp, DEG, smoothstep, len2 } from '../core/math';
 import type { GameContext } from '../game/contracts';
 import { planeCfg } from '../plane/FlightModel';
 import { isJet, type AutopilotCmd } from '../plane/types';
@@ -286,7 +286,7 @@ export class Intercept {
     if (sp > 5) _fT.copy(_vT).divideScalar(sp);
     else _fT.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
     let fx = _fT.x, fz = _fT.z;
-    const fh = Math.hypot(fx, fz);
+    const fh = len2(fx, fz);
     if (fh < 1e-3) {
       fx = Math.sin(p.yaw);
       fz = Math.cos(p.yaw);
@@ -316,7 +316,7 @@ export class Intercept {
     const along = _rel.x * fx + _rel.z * fz; // − = behind it
     const inCone = r > 1 && -_rel.dot(_fT) / r > Math.cos(C.coneDeg * DEG);
     // how well my (horizontal) flight path follows its line: 1 = same way, −1 = head-on
-    const aligned = (_vm.x * fx + _vm.z * fz) / Math.max(1, Math.hypot(_vm.x, _vm.z));
+    const aligned = (_vm.x * fx + _vm.z * fz) / Math.max(1, len2(_vm.x, _vm.z));
     this.range = r;
     this.lastE = e;
     this.dv = vM - sp;
@@ -358,7 +358,7 @@ export class Intercept {
         v = r > C.farR && along < 0 ? top : clamp(sp + C.convPlus, 1.4 * stall, C.convTopFrac * top);
       }
       bank = this.bankTo(_aim, C.kHdg, C.bankMax * DEG);
-      gamma = clamp(Math.atan2(_aim.y - _me.y, Math.max(1, Math.hypot(_aim.x - _me.x, _aim.z - _me.z))), -0.45, 0.45);
+      gamma = clamp(Math.atan2(_aim.y - _me.y, Math.max(1, len2(_aim.x - _me.x, _aim.z - _me.z))), -0.45, 0.45);
       const dV = Math.max(0, vM - sp);
       const rClose = Math.max(C.closeR, (dV * dV) / (2 * aDec) + 1000);
       // into the braking run only once roughly on its heading (a conversion can end inside the cone, still turning)
@@ -383,9 +383,9 @@ export class Intercept {
       carrot(_ps, _fT, e, L, _k);
       // far off its heading (after a break-off, a wide conversion): turn onto the carrot first, the sideways law after
       if (aligned < 0.3 && this.phase !== 'cine') bank = this.bankTo(_k, C.kHdg, C.bankMax * DEG);
-      gamma = clamp(Math.atan2(_k.y - _me.y, Math.max(50, Math.hypot(_k.x - _me.x, _k.z - _me.z))), -0.45, 0.45);
+      gamma = clamp(Math.atan2(_k.y - _me.y, Math.max(50, len2(_k.x - _me.x, _k.z - _me.z))), -0.45, 0.45);
       // speed: the braking curve onto the slot (+ the sideways part), a lead on the speed error, a slow integral
-      let vd = Math.hypot(sp + profileSpeed(e, aDec), ydd);
+      let vd = len2(sp + profileSpeed(e, aDec), ydd);
       if (e < -60) {
         vd = sp - 40; // overshot: drop back
         brake = 1;

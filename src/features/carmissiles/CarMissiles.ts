@@ -14,6 +14,7 @@ import { Rack, RIPPLE } from './Rack';
 import { MissileSound } from './sound';
 import { fleetSource, trafficSource } from './targets';
 import './carmissiles.css';
+import { len2 } from '../../core/math';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -642,7 +643,7 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
       const L = this.log.salvo;
       _v.copy(p).sub(S.aim);
       const along = _v.dot(S.fwd), across = _v.dot(S.side);
-      const off = Math.hypot(along, across);
+      const off = len2(along, across);
       L.hits++;
       // inside the 40 × 30 m carpet ellipse (+ 4 m: a rocket that lands on a car roof / kerb at its edge)
       if ((along / (CM.salvo.length * 0.5 + 4)) ** 2 + (across / (CM.salvo.width * 0.5 + 4)) ** 2 <= 1) L.inside40++;

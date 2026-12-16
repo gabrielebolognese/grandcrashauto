@@ -7,6 +7,7 @@ import type { PlaneTypeId, PlaneVisual, TrackedPlane } from '../plane/types';
 import type { Flight } from './SkyFlights';
 import type { SkyCtrl } from './skyTraffic';
 import { naturalHeightAbs, skyGround } from './ground';
+import { len3, len2 } from '../core/math';
 
 export interface SkyPlane {
   id: number;
@@ -341,7 +342,7 @@ export class AirTraffic {
       let speed = p.speed * (1 - 0.18 * p.limp);
       if (p.id === this.ramId) {
         // unaware, it drifts onto a collision course with you (spectacle over realism: a ram should connect)
-        const dist = Math.hypot(this.ramFrom.x - t.x, this.ramFrom.y - t.y, this.ramFrom.z - t.z);
+        const dist = len3(this.ramFrom.x - t.x, this.ramFrom.y - t.y, this.ramFrom.z - t.z);
         const near = dist < 2500;
         // lead you: where you will be when it gets there
         const tgo = near ? dist / Math.max(60, p.speed + this.ramVel.length()) : 0;
@@ -458,7 +459,7 @@ export class AirTraffic {
     for (let i = this.planes.length - 1; i >= 0; i--) {
       const p = this.planes[i];
       if (!p.hit && p.flight) continue;
-      const d = Math.hypot(p.pos.x - cam.x, p.pos.z - cam.z);
+      const d = len2(p.pos.x - cam.x, p.pos.z - cam.z);
       const pinned = this.isPinned(p);
       const done = p.hit ? p.hitT > T.wreckKeepS || (!pinned && d > T.despawnR * 1.6) : !pinned && d > T.despawnR * 1.3;
       if (!done) continue;

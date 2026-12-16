@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { setUpdateRange } from '../../core/nogc';
 
 /**
  * ONE draw call for every bright weapon streak: tracers (velocity-stretched axial billboards), rocket flames,
@@ -68,8 +69,7 @@ void main() {
 }`;
 
 function upload(a: THREE.InstancedBufferAttribute, count: number): void {
-  a.clearUpdateRanges();
-  a.addUpdateRange(0, count);
+  setUpdateRange(a, count);
   a.needsUpdate = true;
 }
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../config';
 import { RAPIER, G, groups, BodyInterpolator } from '../core/Physics';
-import { approach, clamp, damp, DEG, lerp, smoothstep } from '../core/math';
+import { approach, clamp, damp, DEG, lerp, smoothstep, len3, len2 } from '../core/math';
 import { reportError } from '../core/debugOverlay';
 import type { FlightSnapshot, GameContext, IPlaneSystem, PlaneCameraTarget, TrailHandle } from '../game/contracts';
 import {
@@ -713,7 +713,7 @@ export class PlaneSystem implements IPlaneSystem {
     if (!ctx.physics.world.bodies.contains(body.handle)) return false;
     const B = CONFIG.features.become ?? {};
     const lv = this.frozenAt?.lv ?? body.linvel();
-    const speed = Math.hypot(lv.x, lv.y, lv.z);
+    const speed = len3(lv.x, lv.y, lv.z);
     return this.agl >= 6 && (speed >= cfgNum(B.minSpeed, 20) || this.agl >= cfgNum(B.minAgl, 50));
   }
 
@@ -1056,7 +1056,7 @@ export class PlaneSystem implements IPlaneSystem {
     if (!this.active || !this.state.canExit || this.busy || !this.body || !this.rec || !this.visual) return false;
     const car = ctx.vehicle;
     const bt = this.body.translation();
-    const far = car.active && Math.hypot(car.state.position.x - bt.x, car.state.position.z - bt.z) > CONFIG.planes.carTeleportDist;
+    const far = car.active && len2(car.state.position.x - bt.x, car.state.position.z - bt.z) > CONFIG.planes.carTeleportDist;
     const doExit = () => {
       if (!this.body || !this.rec || !this.visual) return;
       const t = this.body.translation();
@@ -1073,7 +1073,7 @@ export class PlaneSystem implements IPlaneSystem {
       const cz = t.z + local.z;
       this.teardownFlight();
       const dep = this.departure;
-      if (dep && dep.remote && dep.type === rec.type && Math.hypot(t.x - dep.p.x, t.z - dep.p.z) < 30) {
+      if (dep && dep.remote && dep.type === rec.type && len2(t.x - dep.p.x, t.z - dep.p.z) < 30) {
         // left on the remote stand it came from: the caller's static copy shows there again, this one flies home
         const st = this.standFor(rec.type);
         rec.pos.copy(st.p);
@@ -1393,7 +1393,7 @@ export class PlaneSystem implements IPlaneSystem {
     const ax = p.x + off.x, az = p.z + off.z;
     try {
       const site = ap.nearest(ax, az);
-      return site && Math.hypot(site.ax - ax, site.az - az) < 5000 ? site.name : null;
+      return site && len2(site.ax - ax, site.az - az) < 5000 ? site.name : null;
     } catch {
       return null;
     }
@@ -1411,7 +1411,7 @@ export class PlaneSystem implements IPlaneSystem {
     const ax = dep.p.x + off.x, az = dep.p.z + off.z;
     try {
       const site = ap.nearest(ax, az);
-      if (!site || site.id === 'home' || Math.hypot(site.ax - ax, site.az - az) > 5000) return null;
+      if (!site || site.id === 'home' || len2(site.ax - ax, site.az - az) > 5000) return null;
       const rw = ap.runwayFor(site.id);
       if (!rw) return null;
       const dir = rw.dir.clone().setY(0);
@@ -1493,7 +1493,7 @@ export class PlaneSystem implements IPlaneSystem {
     } else if (this.onGround) {
       // lifted off the ground: give it flight
       const v = body.linvel();
-      const speed = Math.max(Math.hypot(v.x, v.z), 1.3 * model.vStall);
+      const speed = Math.max(len2(v.x, v.z), 1.3 * model.vStall);
       this.placeAirborne(x, Math.max(t.y + up, groundRoot + 3), z, dir, speed, Math.min(this.flaps, 0.5), 0.7);
     } else {
       // in the air: keep everything, never below ground/water + clearance
@@ -2120,7 +2120,7 @@ export class PlaneSystem implements IPlaneSystem {
     const t = body.translation();
     const lv = body.linvel();
     const vyPre = lv.y;
-    const gs = Math.hypot(lv.x, lv.z);
+    const gs = len2(lv.x, lv.z);
     const inp = ctx.input.state;
     const controllable = !this.crashed && ctx.game.mode === 'plane' && ctx.game.state === 'driving';
     const assisted = this.walking || ctx.settings.values.flightAssisted !== false;
@@ -2415,7 +2415,7 @@ export class PlaneSystem implements IPlaneSystem {
       fi.bankCmd = clamp(err * 1.6, -lim, lim) * DEG;
       fi.roll = 0;
       fi.pitch = 0;
-      model.gammaHold = clamp(Math.atan2(ram.y - t.y, Math.max(1, Math.hypot(dx, dz))), -0.6, 0.45);
+      model.gammaHold = clamp(Math.atan2(ram.y - t.y, Math.max(1, len2(dx, dz))), -0.6, 0.45);
       // fast, not flat out: at 1050 km/h the two planes close too fast to meet (≈ 1.3 × cruise, as rams always flew)
       // (WATCH IT asks for the speed that keeps its distance)
       this.throttle = this.throttleForSpeed(this.ramSpeed?.() ?? (1.3 * cfg.cruiseKmh) / KMH);
@@ -2451,7 +2451,7 @@ export class PlaneSystem implements IPlaneSystem {
       if (a > 0 && this.speedBrake > 0) a *= 1 - this.speedBrake; // P01: the speed push never fights the speed brake
       if (a !== 0) {
         const v = body.linvel();
-        const V = Math.hypot(v.x, v.y, v.z);
+        const V = len3(v.x, v.y, v.z);
         if (V > 1) {
           const k = (a * body.mass()) / V;
           body.addForce({ x: v.x * k, y: v.y * k, z: v.z * k }, true);
@@ -2495,7 +2495,7 @@ export class PlaneSystem implements IPlaneSystem {
     const t = body.translation();
     const v = body.linvel();
     const vel = new THREE.Vector3(v.x, v.y, v.z);
-    const h = Math.hypot(v.x, v.z);
+    const h = len2(v.x, v.z);
     return {
       position: at ? at.clone() : new THREE.Vector3(t.x, t.y, t.z),
       velocity: vel,
@@ -2811,7 +2811,7 @@ export class PlaneSystem implements IPlaneSystem {
       s.forward.set(0, 0, 1).applyQuaternion(s.quaternion);
       s.airspeed = model.airspeed;
       s.airspeedKmh = model.airspeed * KMH;
-      s.groundSpeedKmh = Math.hypot(v.x, v.z) * KMH;
+      s.groundSpeedKmh = len2(v.x, v.z) * KMH;
       s.altitude = s.position.y;
       s.altitudeAgl = this.agl;
       s.verticalSpeed = v.y;
@@ -2861,7 +2861,7 @@ export class PlaneSystem implements IPlaneSystem {
   private pieceSpeed(p: WreckPiece): number {
     try {
       const v = p.body.linvel();
-      return Math.hypot(v.x, v.y, v.z);
+      return len3(v.x, v.y, v.z);
     } catch {
       return 0;
     }
@@ -3213,7 +3213,7 @@ export class PlaneSystem implements IPlaneSystem {
         if (k < 2) _v.set(k === 0 ? bp.x : -bp.x, bp.y, bp.z);
         else _v.set(0, bp.y, dims.length * 0.5 + 5);
         _v.applyQuaternion(root.quaternion).add(root.position);
-        const d = Math.hypot(_v.x - cp.x, _v.z - cp.z);
+        const d = len2(_v.x - cp.x, _v.z - cp.z);
         if (d < reach && d < best) {
           best = d;
           pick = rec;
@@ -3233,7 +3233,7 @@ export class PlaneSystem implements IPlaneSystem {
     const v = body.linvel();
     return {
       t: +this.simTime.toFixed(3), x: t.x, y: t.y, z: t.z, vx: v.x, vy: v.y, vz: v.z,
-      kmh: m.airspeed * KMH, gs: Math.hypot(v.x, v.z) * KMH, agl: this.agl, pitch: m.pitch / DEG, bank: m.bank / DEG,
+      kmh: m.airspeed * KMH, gs: len2(v.x, v.z) * KMH, agl: this.agl, pitch: m.pitch / DEG, bank: m.bank / DEG,
       heading: m.heading / DEG, aoa: m.alpha / DEG, beta: m.beta / DEG, gamma: m.gamma / DEG, onGround: this.onGround, stall: m.stall,
       stallWarn: m.stallWarning, flaps: this.flaps, gear: this.gearPos, throttle: this.throttle, thrust: this.engines.reduce((a, e) => a + e.st.thrust, 0),
       de: m.controls.elevator, da: m.controls.aileron, dr: m.controls.rudder, crashed: this.crashed, oom: this.oom.state, failed: this.oom.failed,

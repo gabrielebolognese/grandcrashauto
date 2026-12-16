@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import './missiles.css';
 import { CONFIG } from '../config';
-import { clamp } from '../core/math';
+import { clamp, len2, len3 } from '../core/math';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, IMissiles, LauncherInfo, SkyPlaneInfo } from '../game/contracts';
 import { planeCfg } from '../plane/FlightModel';
@@ -286,7 +286,7 @@ export class MissileSystem implements IMissiles {
     this.launchers.pivot(l, _v);
     _v2.subVectors(p.pos, _v);
     l.aimYaw = Math.atan2(_v2.x, _v2.z) + 0.25;
-    l.aimPitch = clamp(Math.atan2(_v2.y, Math.hypot(_v2.x, _v2.z)) - 0.08, 0.05, 1.45);
+    l.aimPitch = clamp(Math.atan2(_v2.y, len2(_v2.x, _v2.z)) - 0.08, 0.05, 1.45);
     this.inputWasEnabled = ctx.input.enabled;
     ctx.input.enabled = false;
     if (ctx.game.mode === 'plane') (ctx.planes as { freeze?: (on: boolean) => void }).freeze?.(true);
@@ -655,7 +655,7 @@ export class MissileSystem implements IMissiles {
     this.launchers.pivot(l, _v);
     _v2.subVectors(c.target.pos, _v);
     l.aimYaw = Math.atan2(_v2.x, _v2.z);
-    l.aimPitch = clamp(Math.atan2(_v2.y, Math.hypot(_v2.x, _v2.z)), 0.02, 1.5);
+    l.aimPitch = clamp(Math.atan2(_v2.y, len2(_v2.x, _v2.z)), 0.02, 1.5);
   }
 
   private locked(c: Control): boolean {
@@ -847,7 +847,7 @@ export class MissileSystem implements IMissiles {
       const R = this.watchR;
       // its flight line (horizontal) and the side of it you are on (no crossing in front of it)
       let fx = p.vel.x, fz = p.vel.z;
-      const fl = Math.hypot(fx, fz);
+      const fl = len2(fx, fz);
       if (fl < 5) {
         fx = Math.sin(p.yaw);
         fz = Math.cos(p.yaw);
@@ -870,7 +870,7 @@ export class MissileSystem implements IMissiles {
       const type = this.ctx.planes.currentType;
       const cfg = type ? planeCfg(type) : null;
       const vLow = cfg ? (cfg.stallKmh * CONFIG.planes.speedResponse.minStall * 0.85 + cfg.topKmh * 0.15) / 3.6 : 0;
-      const slow = Math.hypot(p.vel.x, p.vel.z) < vLow;
+      const slow = len2(p.vel.x, p.vel.z) < vLow;
       if (this.watchAlong < -R && !nukeOn && slow) this.watchLoop = true;
       else if (this.watchAlong > -0.3 * R || nukeOn) this.watchLoop = false;
       if (this.watchLoop) {
@@ -893,7 +893,7 @@ export class MissileSystem implements IMissiles {
   private watchSpeed(): number | null {
     const p = this.watched();
     if (!p || p.hit) return null;
-    const vs = Math.hypot(p.vel.x, p.vel.z);
+    const vs = len2(p.vel.x, p.vel.z);
     // a nuke on its way and you are too close: flat out, sideways (watchPoint turns you away)
     if (this.watchNuke && this.watchLat > 150) return 400;
     // still turning onto its heading: its own speed (slower turns tighter); lined up: catch up / drop back
@@ -951,7 +951,7 @@ export class MissileSystem implements IMissiles {
     const I = this.interceptor;
     const P = ctx.planes;
     let fx = p.vel.x, fz = p.vel.z;
-    const fl = Math.hypot(fx, fz);
+    const fl = len2(fx, fz);
     if (fl < 5) {
       fx = Math.sin(p.yaw);
       fz = Math.cos(p.yaw);
@@ -1275,7 +1275,7 @@ export class MissileSystem implements IMissiles {
     const near: number[] = [];
     for (const f of this.flights.live) {
       if (f.real) continue;
-      if (Math.hypot(f.x - off.x - pos.x, f.y - pos.y, f.z - off.z - pos.z) < N.skyRadius) near.push(f.id);
+      if (len3(f.x - off.x - pos.x, f.y - pos.y, f.z - off.z - pos.z) < N.skyRadius) near.push(f.id);
     }
     for (const id of near) this.flights.pin(id, 60);
     // the shock wave: sky planes (and you) within reach break up, a moment later the further you are
@@ -1592,7 +1592,7 @@ export class MissileSystem implements IMissiles {
       el.mark.classList.toggle('lock', locked || !!c.first?.target);
       el.mlabel.textContent = `${locked && aiming ? 'LOCKED · ' : ''}${p.name.split(' · ')[0]} · ${(d / 1000).toFixed(1)} km`;
       // aiming without a lock: a dashed line from the reticle to the box (drag / steer along it)
-      const gx = sx - W / 2, gy = sy - H / 2, gl = Math.hypot(gx, gy);
+      const gx = sx - W / 2, gy = sy - H / 2, gl = len2(gx, gy);
       if (aiming && !locked && gl > rPx + 4) {
         el.guide.style.display = 'block';
         el.guide.style.width = `${Math.round(gl - rPx - box / 2)}px`;
