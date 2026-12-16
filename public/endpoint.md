@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 55 · 2026-12-16
+Endpoint version: 56 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -671,8 +671,16 @@ the car's own explosion (X) and plane crashes get the shader fireball too. Damag
 `pendingShakes` > 0 means a shake is still travelling to the camera; `sinceShake` resets when it lands (read it to
 prove "the boom arrives late"). At night huge blasts and nukes light the sky orange.
 
+**The fireball swallows the camera.** When a fireball grows over the camera (a blast right next to you, flying or
+walking through one), its far wall veils the whole view in fire: blinding white-orange while it is hot, clearing to a
+faint smoky dimming as it cools, never a dark wall. Its near side thins out by the lens (hot fire reaches closer than
+its soot). Easiest shot: `blast medium here visual` (or `blast huge here visual` for a long, deep engulf).
+
 Scene (12 s, "the boom arrives late": the flash, 2 s of silent fireball, then the shake hits):
 `sunset; weather clear; car; teleport highway; wait 2; blast huge ahead 700; wait 8; blast medium ahead 120`
+
+Scene (6 s, "swallowed": the fireball rolls over the chase cam, the screen burns, then clears on the car):
+`sunset; weather clear; car; teleport highway; wait 2; blast medium here visual; wait 4`
 
 ### F03 · Director camera
 
@@ -1123,6 +1131,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v56 · 2026-12-16:** A fireball that rolls over the camera now fills the view with fire while it's hot, then clears to a faint smoky haze instead of a dark wall. Fireballs are also smoother (4x finer mesh). Try: blast medium here visual
 
 - **v55 · 2026-12-16:** The Viper now shows missiles on its wingtip rails and rocket pods under the wings, the Hammerhead hangs missiles, bombs and cluster bombs on its pylons (the Wraith keeps its in internal bays); weapons fire from those hardpoints and they all cook off when the jet blows up. Try: Become → Jets → Hammerhead, then X.
 

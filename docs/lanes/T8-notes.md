@@ -44,6 +44,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     only the player's own car explosion now silences the engine / starts the wreck-fire loop (was: any explosion).
   - Legacy paths (car `explosion`, explosionEx kind plane/car) get a shader fireball via `kit.decorate`.
   - `src/features/blast/`: Spawn → Explosions (blast.small/medium/huge/nuke/neon), `blast` command, state, Codex F01.
+  - ASK-T1 (HEALTH-30) adopted + refined: no `boom` alias (built-in agent word; registry.ts now errors on shadowed
+    names without `override`). FireballMesh: IcosahedronGeometry detail 7 (= 1280 tris; detail 3 was 320 = the faceted
+    dome T1 saw), exact per-pixel near fade (`length(vV)`, vV unnormalized; soot 0.6+0.6R m, hot fire half that),
+    **engulf pass** `inner` (child mesh, BackSide, depthTest off, `FB_INSIDE` define, own program compiled at warm-up;
+    CPU gate `engulfs()` mirrors the vertex closed form; the shader fades it in 1.05r → 0.7r; alpha 0.06 + 0.6 hotMix).
+    `Fx.checkPrograms` drops only the engulf pass if its program fails. `update(now, camera)` takes the camera.
 
 - **F11 slice 1 · angry traffic sound** (2026-12-16, ask from T5: R04 `traffic.honk` / `traffic.crash`).
   - `src/audio/cine/`: `config.ts` = `CONFIG.features.cinesound` (block `traffic`; the rest of F11 adds its blocks HERE,
@@ -84,3 +90,5 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   ballistic "thrown" actors with real ragdolls; frozen rows for settled bodies.
 - Not verified visually (lead rule 2026-12-16: build, don't test): the lineup spacing, the aim IK on a live
   character, the X-ray rim. One smoke run validated the shaders compile and NPCs run (no errors).
+- Not smoked: the fireball engulf pass + per-pixel near fade (GLSL reviewed by eye; a failed program falls back via
+  checkPrograms with an overlay error). If the veil reads too strong on phones, lower 0.6 in `a *= vNear.y * (…)`.

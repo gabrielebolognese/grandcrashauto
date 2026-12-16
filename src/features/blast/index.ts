@@ -162,7 +162,8 @@ function state(ctx: GameContext) {
   };
 }
 
-// T1 hook (HEALTH-30): no 'boom' alias: it is the legacy agent word for explode (Agent.ts), which always won
+// No 'boom' alias (T1, HEALTH-30): 'boom' is a built-in agent word (= explode, Agent.ts BUILTIN_COMMANDS) and
+// built-ins win without { override }, so it never reached blast; registry.ts now reports such shadowed names at boot.
 registerAgentCommand(NAME, command, DOC, { feature: NAME });
 registerAgentState(NAME, (ctx) => state(ctx));
 

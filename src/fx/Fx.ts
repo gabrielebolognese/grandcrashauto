@@ -239,6 +239,14 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
         this.kit?.disableFireballs();
       }
     }
+    const fbs = this.kit?.fireballs;
+    if (fbs?.inner) {
+      const prog = (r.properties.get(fbs.innerMat) as { currentProgram?: { diagnostics?: { runnable: boolean } } }).currentProgram;
+      if (prog?.diagnostics && prog.diagnostics.runnable === false) {
+        reportError('[fx] fireball engulf pass failed on this device - shells only', new Error(fbs.innerMat.name));
+        fbs.disableInside();
+      }
+    }
     const mats: THREE.Material[] = [...this.materials, this.skid.mesh.material as THREE.Material];
     for (const m of mats) {
       const prog = (r.properties.get(m) as { currentProgram?: { diagnostics?: { runnable: boolean } } }).currentProgram;

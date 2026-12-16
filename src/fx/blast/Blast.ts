@@ -537,7 +537,7 @@ export class BlastKit {
   // ─────────────────────────────── per frame ───────────────────────────────
   update(): void {
     const host = this.host;
-    this.fireballs?.update(host.time);
+    this.fireballs?.update(host.time, this.ctx.engine.camera);
     if (host.replaying) return;
     this.realClock += Math.min(0.25, Math.max(0, this.ctx.engine.realDt || 0));
     this.runShakes();
