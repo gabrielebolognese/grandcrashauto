@@ -224,14 +224,18 @@ export class MeteorMesh {
   private iLook: THREE.InstancedBufferAttribute;
   private nRock = 0;
   private nSheath = 0;
+  /** Instances per draw (rocks and sheaths). */
+  readonly cap: number;
 
-  constructor() {
+  /** `cap` rocks / sheaths at most; `name` = mesh / material prefix (perf owner). E01 lava bombs: own instance. */
+  constructor(cap = ROCK_CAP, name = 'meteors') {
+    const CAP = (this.cap = Math.max(1, cap | 0));
     // ── rocks ──
     this.rockGeo = makeRockGeometry();
-    this.heat = new THREE.InstancedBufferAttribute(new Float32Array(ROCK_CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.heat = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.rockGeo.setAttribute('aHeat', this.heat);
     this.rockMat = new THREE.ShaderMaterial({
-      name: 'meteors.rock',
+      name: `${name}.rock`,
       uniforms: {
         uSunDir: GLOBAL_UNIFORMS.uSunDir,
         uSunColor: GLOBAL_UNIFORMS.uSunColor,
@@ -248,8 +252,8 @@ export class MeteorMesh {
       depthTest: true,
       fog: false,
     });
-    const rocks = (this.rocks = new THREE.InstancedMesh(this.rockGeo, this.rockMat, ROCK_CAP));
-    rocks.name = 'meteors.rocks';
+    const rocks = (this.rocks = new THREE.InstancedMesh(this.rockGeo, this.rockMat, CAP));
+    rocks.name = `${name}.rocks`;
     rocks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     rocks.frustumCulled = false;
     rocks.renderOrder = 5;
@@ -287,15 +291,15 @@ export class MeteorMesh {
     sg.setAttribute('aSide', new THREE.Float32BufferAttribute(side, 1));
     sg.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
     sg.setIndex(idx);
-    this.iPos = new THREE.InstancedBufferAttribute(new Float32Array(ROCK_CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.iDir = new THREE.InstancedBufferAttribute(new Float32Array(ROCK_CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.iLook = new THREE.InstancedBufferAttribute(new Float32Array(ROCK_CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.iPos = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.iDir = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.iLook = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
     sg.setAttribute('iPos', this.iPos);
     sg.setAttribute('iDir', this.iDir);
     sg.setAttribute('iLook', this.iLook);
     sg.instanceCount = 0;
     this.sheathMat = new THREE.ShaderMaterial({
-      name: 'meteors.sheath',
+      name: `${name}.sheath`,
       uniforms: { uTime: GLOBAL_UNIFORMS.uTime, uNight: GLOBAL_UNIFORMS.uNight, uPix: { value: 0.0009 } },
       vertexShader: SHEATH_VS,
       fragmentShader: SHEATH_FS,
@@ -307,7 +311,7 @@ export class MeteorMesh {
       fog: false,
     });
     const sheath = (this.sheath = new THREE.Mesh(sg, this.sheathMat));
-    sheath.name = 'meteors.sheath';
+    sheath.name = `${name}.sheath`;
     sheath.frustumCulled = false;
     sheath.renderOrder = 8;
     sheath.visible = false;
@@ -334,7 +338,7 @@ export class MeteorMesh {
   /** One rock: centre, orientation, radius, travel direction (unit) and heat 0..1.5. */
   rock(p: THREE.Vector3, q: THREE.Quaternion, r: number, dx: number, dy: number, dz: number, heat: number): void {
     const i = this.nRock;
-    if (i >= ROCK_CAP) return;
+    if (i >= this.cap) return;
     _s.set(r, r, r);
     _m.compose(p, q, _s);
     this.rocks.setMatrixAt(i, _m);
@@ -352,7 +356,7 @@ export class MeteorMesh {
    */
   streak(p: THREE.Vector3, r: number, bx: number, by: number, bz: number, len: number, halfW: number, head: number, heat: number, seed: number): void {
     const i = this.nSheath;
-    if (i >= ROCK_CAP) return;
+    if (i >= this.cap) return;
     const P = this.iPos.array as Float32Array, D = this.iDir.array as Float32Array, L = this.iLook.array as Float32Array;
     const o = i * 4;
     P[o] = p.x;

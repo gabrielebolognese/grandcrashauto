@@ -103,6 +103,11 @@ export interface StormStrikeApi {
   arc(from: THREE.Vector3, to: THREE.Vector3, width?: number, life?: number): boolean;
   /** Where the player is (plane, on foot, car, playable focus, else the camera), LOCAL. */
   playerPos(out: THREE.Vector3): THREE.Vector3;
+  /**
+   * E01 volcanic lightning: a violet-white bolt inside an ash column (cloud-to-cloud crawler) or down onto a flank
+   * (`ground`: flash, shake and thunder like a bolt, no target outcomes). Leaves one slot for storms; false if none.
+   */
+  ashBolt(from: THREE.Vector3, to: THREE.Vector3, ground?: boolean, width?: number): boolean;
 }
 
 interface Pending {
@@ -143,6 +148,7 @@ const COL_BOLT = new THREE.Color(4.6, 5.3, 8.4);
 const COL_SUPER = new THREE.Color(6.5, 3.6, 11);
 const COL_CRAWL = new THREE.Color(4.2, 4.6, 8.8);
 const COL_SPRITE = new THREE.Color(9, 1.1, 1.4);
+const COL_ASH = new THREE.Color(6.2, 4.1, 10.5); // E01: violet-white volcanic lightning
 const rr = (a: number, b: number) => a + Math.random() * (b - a);
 
 export class StormStrike implements FeatureSystem, StormStrikeApi {
@@ -593,10 +599,10 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
     return true;
   }
 
-  private build(kind: BoltKind, from: THREE.Vector3, to: THREE.Vector3, superbolt: boolean, att: { attach: THREE.Object3D; local: THREE.Vector3; exitFrom?: THREE.Vector3; exitTo?: THREE.Vector3 } | null, width?: number, lifeS?: number): number {
+  private build(kind: BoltKind, from: THREE.Vector3, to: THREE.Vector3, superbolt: boolean, att: { attach: THREE.Object3D; local: THREE.Vector3; exitFrom?: THREE.Vector3; exitTo?: THREE.Vector3 } | null, width?: number, lifeS?: number, color?: THREE.Color): number {
     const arc = kind === 'arc';
     const w = width ?? (kind === 'sprite' ? rr(40, 90) : kind === 'crawler' ? this.width(to, false) * 0.55 : this.width(to, superbolt));
-    _col.copy(kind === 'sprite' ? COL_SPRITE : kind === 'crawler' ? COL_CRAWL : superbolt ? COL_SUPER : COL_BOLT);
+    _col.copy(color ?? (kind === 'sprite' ? COL_SPRITE : kind === 'crawler' ? COL_CRAWL : superbolt ? COL_SUPER : COL_BOLT));
     const slot = this.pool.build({
       from,
       to,
@@ -627,6 +633,18 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
       return this.build('arc', from, to, false, null, width, life) >= 0;
     } catch (err) {
       reportError('[stormstrike] arc failed', err);
+      return false;
+    }
+  }
+
+  /** E01 volcanic lightning (see StormStrikeApi.ashBolt). */
+  ashBolt(from: THREE.Vector3, to: THREE.Vector3, ground = false, width?: number): boolean {
+    if (this.pool.alive >= this.pool.maxBolts - 1) return false;
+    try {
+      const w = width ?? (ground ? rr(2.6, 4.2) : rr(1.8, 3.2));
+      return this.build(ground ? 'bolt' : 'crawler', from, to, false, null, w, ground ? rr(0.35, 0.6) : rr(0.28, 0.5), COL_ASH) >= 0;
+    } catch (err) {
+      reportError('[stormstrike] ashBolt failed', err);
       return false;
     }
   }

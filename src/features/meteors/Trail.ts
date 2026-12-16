@@ -11,10 +11,18 @@ import { setUpdateRange } from '../../core/nogc';
  * Positions are LOCAL; shift() follows the floating origin (the mesh itself is flagged noOriginShift).
  */
 
-const RIB = 20; // ribbons alive at once (meteors + fragments; a finished one keeps fading)
-const MAXP = 256; // path points per ribbon
-const NPER = 96; // vertex pairs drawn per ribbon at most
-const PAIRS = RIB * (NPER + 2);
+/** Capacity of one Trail mesh (F04 defaults: 20 ribbons × 256 path points, ≤ 96 vertex pairs drawn per ribbon). */
+export interface TrailCaps {
+  /** Ribbons alive at once (a finished one keeps fading). */
+  rib: number;
+  /** Path points per ribbon. */
+  maxp: number;
+  /** Vertex pairs drawn per ribbon at most. */
+  nper: number;
+  /** Mesh / material name prefix (perf owner). */
+  name: string;
+}
+const METEOR_TRAIL: TrailCaps = { rib: 20, maxp: 256, nper: 96, name: 'meteors' };
 
 const VS = /* glsl */ `
 attribute vec4 aCol;
@@ -87,24 +95,28 @@ export class Trail {
   private pos: Float32Array;
   private col: Float32Array;
   private hot: Float32Array;
+  private readonly RIB: number;
+  private readonly MAXP: number;
+  private readonly NPER: number;
+  private readonly PAIRS: number;
   // per ribbon
-  private used = new Uint8Array(RIB);
-  private n = new Int32Array(RIB);
-  private endT = new Float64Array(RIB);
-  private bornT = new Float64Array(RIB);
+  private used: Uint8Array;
+  private n: Int32Array;
+  private endT: Float64Array;
+  private bornT: Float64Array;
   private looks: RibbonLook[] = [];
-  private headX = new Float32Array(RIB);
-  private headY = new Float32Array(RIB);
-  private headZ = new Float32Array(RIB);
-  private hasHead = new Uint8Array(RIB);
-  // path points (ribbon r, point i at r * MAXP + i)
-  private px = new Float32Array(RIB * MAXP);
-  private py = new Float32Array(RIB * MAXP);
-  private pz = new Float32Array(RIB * MAXP);
-  private pt = new Float64Array(RIB * MAXP);
-  private dx = new Float32Array(RIB * MAXP);
-  private dy = new Float32Array(RIB * MAXP);
-  private dz = new Float32Array(RIB * MAXP);
+  private headX: Float32Array;
+  private headY: Float32Array;
+  private headZ: Float32Array;
+  private hasHead: Uint8Array;
+  // path points (ribbon r, point i at r * this.MAXP + i)
+  private px: Float32Array;
+  private py: Float32Array;
+  private pz: Float32Array;
+  private pt: Float64Array;
+  private dx: Float32Array;
+  private dy: Float32Array;
+  private dz: Float32Array;
   private v = 0; // vertex pairs written this frame
   private shade = 0.86;
   /** World size of one pixel at 1 m (ribbons never get thinner than ~3 px: a far meteor's trail still reads). */
@@ -112,7 +124,26 @@ export class Trail {
   /** Ribbons off (low quality): alloc() returns -1. */
   enabled = true;
 
-  constructor() {
+  constructor(caps: TrailCaps = METEOR_TRAIL) {
+    const RIB = (this.RIB = Math.max(1, caps.rib | 0));
+    const MAXP = (this.MAXP = Math.max(4, caps.maxp | 0));
+    const NPER = (this.NPER = Math.max(4, caps.nper | 0));
+    const PAIRS = (this.PAIRS = RIB * (NPER + 2));
+    this.used = new Uint8Array(RIB);
+    this.n = new Int32Array(RIB);
+    this.endT = new Float64Array(RIB);
+    this.bornT = new Float64Array(RIB);
+    this.headX = new Float32Array(RIB);
+    this.headY = new Float32Array(RIB);
+    this.headZ = new Float32Array(RIB);
+    this.hasHead = new Uint8Array(RIB);
+    this.px = new Float32Array(RIB * MAXP);
+    this.py = new Float32Array(RIB * MAXP);
+    this.pz = new Float32Array(RIB * MAXP);
+    this.pt = new Float64Array(RIB * MAXP);
+    this.dx = new Float32Array(RIB * MAXP);
+    this.dy = new Float32Array(RIB * MAXP);
+    this.dz = new Float32Array(RIB * MAXP);
     this.pos = new Float32Array(PAIRS * 2 * 3);
     this.col = new Float32Array(PAIRS * 2 * 4);
     this.hot = new Float32Array(PAIRS * 2);
@@ -134,7 +165,7 @@ export class Trail {
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.setDrawRange(0, 0);
     this.mat = new THREE.ShaderMaterial({
-      name: 'meteors.ribbon',
+      name: `${caps.name}.ribbon`,
       uniforms: { uFogColor: GLOBAL_UNIFORMS.uFogColor, uFogFar: GLOBAL_UNIFORMS.uFogFar },
       vertexShader: VS,
       fragmentShader: FS,
@@ -148,7 +179,7 @@ export class Trail {
       fog: false,
     });
     const mesh = (this.mesh = new THREE.Mesh(geo, this.mat));
-    mesh.name = 'meteors.ribbons';
+    mesh.name = `${caps.name}.ribbons`;
     mesh.frustumCulled = false;
     mesh.matrixAutoUpdate = false;
     mesh.renderOrder = 7;
@@ -163,7 +194,7 @@ export class Trail {
     if (!this.enabled) return -1;
     let slot = -1;
     let oldest = Infinity;
-    for (let r = 0; r < RIB; r++) {
+    for (let r = 0; r < this.RIB; r++) {
       if (!this.used[r]) {
         slot = r;
         break;
@@ -188,23 +219,23 @@ export class Trail {
     if (slot < 0 || !this.used[slot]) return;
     const n = this.n[slot];
     const L = this.looks[slot];
-    const o = slot * MAXP;
+    const o = slot * this.MAXP;
     if (n > 0) {
       const i = o + n - 1;
       const dd = (x - this.px[i]) ** 2 + (y - this.py[i]) ** 2 + (z - this.pz[i]) ** 2;
       if (dd < L.seg * L.seg) return;
     }
-    if (n >= MAXP) {
+    if (n >= this.MAXP) {
       // full: drop the oldest half (it has faded the most) and keep recording
-      const h = MAXP >> 1;
-      this.px.copyWithin(o, o + h, o + MAXP);
-      this.py.copyWithin(o, o + h, o + MAXP);
-      this.pz.copyWithin(o, o + h, o + MAXP);
-      this.pt.copyWithin(o, o + h, o + MAXP);
-      this.dx.copyWithin(o, o + h, o + MAXP);
-      this.dy.copyWithin(o, o + h, o + MAXP);
-      this.dz.copyWithin(o, o + h, o + MAXP);
-      this.n[slot] = MAXP - h;
+      const h = this.MAXP >> 1;
+      this.px.copyWithin(o, o + h, o + this.MAXP);
+      this.py.copyWithin(o, o + h, o + this.MAXP);
+      this.pz.copyWithin(o, o + h, o + this.MAXP);
+      this.pt.copyWithin(o, o + h, o + this.MAXP);
+      this.dx.copyWithin(o, o + h, o + this.MAXP);
+      this.dy.copyWithin(o, o + h, o + this.MAXP);
+      this.dz.copyWithin(o, o + h, o + this.MAXP);
+      this.n[slot] = this.MAXP - h;
       this.record(slot, x, y, z, t);
       return;
     }
@@ -239,7 +270,7 @@ export class Trail {
 
   get active(): number {
     let c = 0;
-    for (let r = 0; r < RIB; r++) c += this.used[r];
+    for (let r = 0; r < this.RIB; r++) c += this.used[r];
     return c;
   }
 
@@ -248,7 +279,7 @@ export class Trail {
     this.v = 0;
     this.pix = pix;
     this.shade = 0.88 - 0.6 * night;
-    for (let r = 0; r < RIB; r++) {
+    for (let r = 0; r < this.RIB; r++) {
       if (!this.used[r]) continue;
       const L = this.looks[r];
       if (t - this.endT[r] > L.life) {
@@ -274,7 +305,7 @@ export class Trail {
 
   private drawOne(r: number, t: number, cam: THREE.Camera): void {
     const L = this.looks[r];
-    const o = r * MAXP;
+    const o = r * this.MAXP;
     const n = this.n[r];
     if (n < 1) return;
     const hi = o + n - 1;
@@ -283,9 +314,9 @@ export class Trail {
     if (t - this.pt[hi] >= L.life) return;
     const head = this.hasHead[r] === 1;
     const avail = hi - lo + 1;
-    const room = NPER - (head ? 1 : 0);
+    const room = this.NPER - (head ? 1 : 0);
     const stride = Math.max(1, Math.ceil(avail / room));
-    if (this.v + Math.min(avail, room) + 4 > PAIRS) return;
+    if (this.v + Math.min(avail, room) + 4 > this.PAIRS) return;
     // collapsed pair at the start (zero-area joint with the previous ribbon)
     const first = head ? _p1.set(this.headX[r], this.headY[r], this.headZ[r]) : this.at(hi, t, _p1);
     this.collapsed(first);
@@ -374,9 +405,9 @@ export class Trail {
   }
 
   shift(dx: number, dz: number): void {
-    for (let r = 0; r < RIB; r++) {
+    for (let r = 0; r < this.RIB; r++) {
       if (!this.used[r]) continue;
-      const o = r * MAXP;
+      const o = r * this.MAXP;
       for (let i = 0; i < this.n[r]; i++) {
         this.px[o + i] -= dx;
         this.pz[o + i] -= dz;

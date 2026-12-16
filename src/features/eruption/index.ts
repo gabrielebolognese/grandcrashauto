@@ -1,0 +1,235 @@
+import * as THREE from 'three';
+import type { GameContext } from '../../game/contracts';
+import { registerFeature } from '../../game/features';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerSpawnable } from '../../game/registry';
+import { registerChaosEvent } from '../chaos/registry';
+import { ERUPT_DOC, ERUPTION_DOC, eruptCommand, eruptionCommand } from './commands';
+import { EC } from './config';
+import { EruptionSystem } from './Eruption';
+import './types';
+
+/**
+ * E01 · Volcano eruption (T4): wake a volcano: unrest, the blast, a 12 km ash column with violet lightning, a lava
+ * fountain, lava bombs, pyroclastic flows down the fall lines, and the paroxysm that blows the summit apart into a
+ * caldera. Tab → Chaos → Volcano; Spawn → Volcano (U repeats); `erupt` / `eruption` commands. Volcanoes come from B09
+ * (ctx.features.volcanoes) or, until it lands, rise out of the ground (W06 cones). API: ctx.features.eruption.
+ */
+
+let sys: EruptionSystem | null = null;
+
+registerFeature({
+  name: 'eruption',
+  ids: ['E01'],
+  slot: 'fx',
+  order: 3,
+  create(ctx: GameContext) {
+    sys = new EruptionSystem(ctx);
+    return sys;
+  },
+});
+
+const say = (ctx: GameContext, r: string): void => {
+  ctx.events.emit('toast', { text: r.startsWith('error') ? r.replace(/^error:\s*/, '⚠ ') : r.replace(/^ok:\s*/, '🌋 '), ms: 2600 });
+};
+
+// ── Tab → Chaos → Volcano ──
+const GOD: { id: string; label: string; icon: string; cmd: string }[] = [
+  { id: 'eruption.puff', label: 'Erupt nearest: puff (lava fountain)', icon: '🌋', cmd: 'erupt nearest puff' },
+  { id: 'eruption.eruption', label: 'Erupt nearest: ERUPTION', icon: '🌋', cmd: 'erupt nearest eruption' },
+  { id: 'eruption.paroxysm', label: 'Erupt nearest: PAROXYSM (blow it apart)', icon: '💥', cmd: 'erupt nearest paroxysm' },
+  { id: 'eruption.raise', label: 'Raise a volcano ahead', icon: '⛰️', cmd: 'eruption raise big' },
+  { id: 'eruption.raiseHuge', label: 'Raise a HUGE volcano ahead', icon: '🗻', cmd: 'eruption raise huge' },
+  { id: 'eruption.go', label: 'Fly to the nearest volcano', icon: '✈️', cmd: 'eruption go air' },
+  { id: 'eruption.stop', label: 'Calm the volcanoes', icon: '🧯', cmd: 'eruption stop' },
+];
+for (const g of GOD) {
+  registerGodItem({
+    id: g.id,
+    tab: 'chaos',
+    section: 'Volcano',
+    label: g.label,
+    icon: g.icon,
+    feature: 'eruption',
+    kind: 'button',
+    onPress: () => {
+      const ctx = sys?.ctx;
+      if (!ctx) return;
+      const w = g.cmd.split(' ');
+      say(ctx, w[0] === 'erupt' ? eruptCommand(sys, w.slice(1)) : eruptionCommand(sys, w.slice(1), ctx));
+    },
+    command: g.cmd,
+  });
+}
+
+// ── Spawn → Volcano (at the crosshair / a map point; U repeats) ──
+const off = (ctx: GameContext, p: THREE.Vector3) => ({ ax: p.x + ctx.origin.offset.x, az: p.z + ctx.origin.offset.z });
+registerSpawnable({
+  id: 'volcano.raise',
+  name: 'Volcano (rises here)',
+  icon: '⛰️',
+  group: 'Volcano',
+  feature: 'eruption',
+  cost: { bodies: 0, draws: 0 },
+  footprint: EC.raise.big[0],
+  spawn(at, ctx) {
+    const S = sys;
+    if (!S) return null;
+    const a = off(ctx, at.position);
+    const rec = S.raise(a.ax, a.az, 'big');
+    if (!rec) {
+      ctx.events.emit('toast', { text: '⚠ No room for a volcano there (city, airport or another cone)', ms: 2400 });
+      return null;
+    }
+    const p = new THREE.Vector3();
+    return {
+      get alive() {
+        return !!S.local.get(rec.id);
+      },
+      get position() {
+        return S.local.get(rec.id) ? p.set(rec.ax - ctx.origin.offset.x, rec.peakY, rec.az - ctx.origin.offset.z) : null;
+      },
+      despawn() {
+        S.stop(rec.id);
+      },
+    };
+  },
+});
+registerSpawnable({
+  id: 'volcano.wake',
+  name: 'Wake volcano (erupt at the crosshair)',
+  icon: '🌋',
+  group: 'Volcano',
+  feature: 'eruption',
+  cost: { bodies: 8, draws: 4 },
+  footprint: 6000,
+  spawn(at, ctx) {
+    const S = sys;
+    if (!S) return null;
+    const a = off(ctx, at.position);
+    const rec = S.volcanoes(a.ax, a.az, 12000)[0] ?? S.raise(a.ax, a.az, 'big');
+    if (!rec) {
+      ctx.events.emit('toast', { text: '⚠ No volcano there and no room to raise one', ms: 2400 });
+      return null;
+    }
+    say(ctx, S.erupt(rec.id, 'eruption'));
+    const id = rec.id;
+    const p = new THREE.Vector3();
+    return {
+      get alive() {
+        return S.status().some((s) => s.id === id);
+      },
+      get position() {
+        return p.set(rec.ax - ctx.origin.offset.x, rec.rimY, rec.az - ctx.origin.offset.z);
+      },
+      despawn() {
+        S.stop(id);
+      },
+    };
+  },
+});
+
+// ── F06 chaos: a dormant volcano within 20 km wakes up; at Mayhem+ a new one may rise out of the ground ──
+const near = (ctx: GameContext, r: number) => {
+  const c = ctx.engine.camera.position;
+  return sys ? sys.volcanoes(c.x + ctx.origin.offset.x, c.z + ctx.origin.offset.z, r).filter((v) => sys!.rested(v.id) && v.state !== 'erupting') : [];
+};
+registerChaosEvent({
+  id: 'eruption',
+  title: 'Volcano eruption',
+  icon: '🌋',
+  feature: 'eruption',
+  weight: 1,
+  minLevel: 1,
+  cooldown: 480,
+  favour: false,
+  needs: (ctx) => !!sys && near(ctx, 20000).length > 0,
+  place(ctx, _req, out) {
+    const v = near(ctx, 20000)[0];
+    if (!v) return false;
+    const o = ctx.origin.offset;
+    out.position.set(v.ax - o.x, v.rimY, v.az - o.z);
+    const c = ctx.engine.camera.position;
+    out.dir.set(out.position.x - c.x, 0, out.position.z - c.z);
+    out.dist = out.dir.length();
+    out.dir.normalize();
+    out.road = null;
+    out.water = false;
+    out.near = false;
+    out.label = `on ${v.name}`;
+    return true;
+  },
+  headline: (w) => `Eruption ${w.label}: evacuate the slopes`,
+  run(ctx, w, o) {
+    const S = sys;
+    if (!S) return null;
+    const off = ctx.origin.offset;
+    const v = S.volcanoes(w.position.x + off.x, w.position.z + off.z, 2000)[0];
+    if (!v) return null;
+    const scale = o.variant === 'puff' || o.variant === 'paroxysm' ? o.variant : o.level >= 4 && Math.random() < 0.35 ? 'paroxysm' : o.level >= 2 ? 'eruption' : 'puff';
+    const r = S.erupt(v.id, scale);
+    if (r.startsWith('error')) return null;
+    const id = v.id;
+    return { duration: scale === 'puff' ? 40 : 170, alive: () => S.status().some((s) => s.id === id), cancel: () => S.stop(id) };
+  },
+});
+registerChaosEvent({
+  id: 'volcanobirth',
+  title: 'A volcano rises',
+  icon: '⛰️',
+  feature: 'eruption',
+  weight: 0.5,
+  minLevel: 3,
+  cooldown: 900,
+  favour: false,
+  needs: (ctx) => !!sys && !!ctx.terrain?.addModifier && (sys?.active ?? 1) === 0,
+  place(ctx, _req, out) {
+    const spot = sys?.raiseSpot('big');
+    if (!spot) return false;
+    const o = ctx.origin.offset;
+    out.position.set(spot.ax - o.x, 0, spot.az - o.z);
+    const c = ctx.engine.camera.position;
+    out.dir.set(out.position.x - c.x, 0, out.position.z - c.z);
+    out.dist = out.dir.length();
+    out.dir.normalize();
+    out.road = null;
+    out.water = false;
+    out.near = false;
+    out.label = `${(out.dist / 1000).toFixed(0)} km ahead`;
+    return true;
+  },
+  headline: (w) => `A VOLCANO IS RISING ${w.label}`,
+  run(ctx, w) {
+    const S = sys;
+    if (!S) return null;
+    const off = ctx.origin.offset;
+    const rec = S.raise(w.position.x + off.x, w.position.z + off.z, Math.random() < 0.3 ? 'huge' : 'big');
+    if (!rec) return null;
+    S.erupt(rec.id, 'eruption', 4);
+    const id = rec.id;
+    return { duration: 180, alive: () => S.status().some((s) => s.id === id) || !S.status().length, cancel: () => S.stop(id) };
+  },
+});
+
+// ── video maker ──
+registerAgentCommand('erupt', (w) => eruptCommand(sys, w), ERUPT_DOC, { feature: 'eruption' });
+registerAgentCommand('eruption', (w, _raw, ctx) => eruptionCommand(sys, w, ctx), ERUPTION_DOC, { feature: 'eruption', aliases: ['eruptions'] });
+registerAgentState('eruption', (ctx) => {
+  if (!sys) return null;
+  const c = ctx.engine.camera.position;
+  const v = sys.volcanoes(c.x + ctx.origin.offset.x, c.z + ctx.origin.offset.z, 30000);
+  return { eruptions: sys.status(), volcanoesNear: v.length, nearest: v[0] ? { id: v[0].id, name: v[0].name, state: v[0].state } : null, source: sys.b09.available ? 'b09' : 'raised' };
+});
+
+registerCodex({
+  id: 'E01',
+  title: 'Volcano eruption',
+  pitch: 'Wake a volcano: lava bombs, ash lightning, burning avalanches, and if you push it, the whole mountain blows apart.',
+  category: 'Disasters',
+  feature: 'eruption',
+  controls: {
+    pc: 'Tab → Chaos → Volcano → Erupt nearest (puff / ERUPTION / PAROXYSM), Raise a volcano ahead, Fly to the nearest volcano, Calm the volcanoes. Tab → Spawn → Volcano → "Volcano (rises here)" or "Wake volcano" at the crosshair; U repeats. Or drop a big bomb / meteor / jumbo into a crater.',
+    pad: 'GOD → Chaos → Volcano → Erupt nearest; GOD → Spawn → Volcano, FIRE confirms the crosshair point.',
+    phone: '☰ GOD → Chaos → Volcano → Erupt nearest (no HUD button); ☰ → Spawn → Volcano, then tap the screen or a map point.',
+  },
+  tryIt: 'eruption go air; wait 4; erupt nearest eruption',
+});

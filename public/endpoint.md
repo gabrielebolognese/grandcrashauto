@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 338 · 2026-12-16
+Endpoint version: 339 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1171,6 +1171,60 @@ Scene (10 s, a viaduct losing its middle pier, cars on it): `collapse spawn brid
 
 Scene (domino of chimneys, 16 s): `collapse spawn chimney ahead 80; collapse spawn chimney ahead 170; wait 1.5; collapse topple chimney toward nearest; wait 14`
 (the nearest chimney falls onto the second one, which breaks and topples on: "DOMINO ×2").
+
+### E01 · Volcano eruption
+
+**Wake a volcano: lava bombs, ash lightning, burning avalanches, and if you push it, the whole mountain blows apart.**
+Volcanoes come from the volcanic lands (B09) once they exist; until then (and anywhere, any time: god mode) a volcano
+**rises out of the ground**: a real 1.5 km stratovolcano cone with a crater, cut into the terrain (drivable, collidable,
+trees on it knocked flat), 6–9 km ahead of you. `erupt nearest` raises one by itself when none is within 30 km.
+
+Stages (game time, slow-mo slows the mountain):
+1. **Unrest** (12–25 s): the ground trembles (camera shake ramping up within 8 km), steam jets hiss from the flank
+   vents, dust shakes off the slopes, boulders break off the rim and bounce down, the crater glow triples, deep groans.
+2. **Blast**: a white flash and an ash-style F01 blast at the crater, a shock ring racing 2 km over the land (8 km for a
+   paroxysm), slow-mo when you are within 10 km, the director's wide shot when it is on (O).
+3. **Plinian**: the ash column punches up at ~240 → 100 m/s to `clamp(4 × height, 6, 14 km)`, mushrooms into a
+   6 km umbrella sheared downwind, with **violet lightning** crawling inside it every 0.5–2 s (a quarter of the bolts
+   hit the flanks; thunder arrives with the distance delay). A 300–600 m **lava fountain** glows in the crater.
+   **Lava bombs** (60; 150 for a paroxysm; 2–9 m) arc out on burning smoke trails and blow up where they land (a
+   blast 4 × their size, fires, D04 craters); bombs landing within 400 m of you leave **real glowing boulders** that
+   roll down the slope into cars (≤ 8, phones 3). Under the umbrella the sky turns into the red-brown **ash sky** (W07
+   `volcanic`: ash falls, the light goes red).
+4. **Collapse** (35–60 s after the blast): 3–6 grey-brown **pyroclastic flows** pour down the fall lines at up to
+   160 m/s, 300 → 900 m wide, up to 10 km out: everything in them burns and breaks (D01 lava), forests go flat, people
+   fly, your car is shoved and rolled like a leaf, a plane inside for 1.5 s loses an engine. Over water they run on as a
+   white steam surge.
+5. **Waning** → the column thins, the umbrella drifts away; the volcano rests 8–15 min before chaos may wake it again.
+
+**Paroxysm**: 3 s of silence, the crater glow swells white, a **white-out**, then the summit detonates (nuke-tier blast,
+an 8 km shock ring): the top of the mountain is gone, a **caldera** ~1 km wide and hundreds of metres deep is left
+(raised cones: a W06 caldera; B09 volcanoes: their 8 summit sectors slide down the flanks), 40 car-park-sized
+**ejecta chunks** (20–90 m) fly kilometres and crash down as blasts with rolling dust rings and rubble mounds you can
+crash into, and a ring of collapse dust rolls down every flank. The column keeps going for 3 minutes.
+Triggers: the god menu, the Spawn menu, a big blast / meteor / plane crash **inside a crater** (radius ≥ 45 m wakes
+it, nuke-sized → paroxysm), F06 chaos (Lively+: a rested volcano within 20 km wakes; Mayhem+: **a new volcano rises**
+ahead of you and erupts).
+
+Controls: Tab → Chaos → Volcano (Erupt nearest: puff / ERUPTION / PAROXYSM, Raise a volcano ahead, Raise a HUGE
+volcano, Fly to the nearest volcano, Calm the volcanoes) · Tab → Spawn → Volcano ("Volcano (rises here)", "Wake
+volcano" at the crosshair; U repeats) · Gamepad GOD → Chaos → Volcano · Phone ☰ → Chaos → Volcano (no HUD button).
+
+Commands:
+- `erupt <id|nearest> [puff|eruption|paroxysm] [delayS]` — e.g. `erupt nearest paroxysm 4`. On an erupting volcano,
+  `paroxysm` escalates it (silence → detonation).
+- `eruption status` → JSON list `[{id, volcano, stage, scale, t, columnTop, flows, flowRun, bombs, bombsLanded,
+  physical, blastTrees, km}]`; stages `unrest | silence | blast | plinian | collapse | waning | cooldown`.
+- `eruption volcanoes` (list with distance), `eruption raise [small|big|huge] [ahead <m> | at <x> <z>]` (ABSOLUTE x z),
+  `eruption go [air|rim|base] [id|nearest] [jet|car|foot]` (air: 5+ km out in a jet facing it; rim: on the crater rim;
+  base: at the foot facing away, for the flow chase), `eruption bomb [n]`, `eruption stop [id|all]`,
+  `eruption restore [id|all]` (ends everything; God → World → Restore also heals the terrain: raised cones go).
+- State: `gca.json().features.eruption` → `{eruptions: [...status], volcanoesNear, nearest, source: 'raised'|'b09'}`.
+
+Filmable scene: `eruption go air; wait 4; director on; erupt nearest paroxysm 4; wait 70` — the unrest, the white-out,
+the summit blowing apart, ejecta raining around the jet, the column with lightning, flows filling the valleys.
+Chase: `eruption go base car; erupt nearest eruption; wait 50` then drive away from the mountain with the flow in the
+mirror.
 
 ### E03 · Avionics blackout (radome strike)
 
@@ -4629,6 +4683,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v339 · 2026-12-16:** Tab → Chaos → Volcano → Erupt nearest: if no volcano is near, one rises 6–9 km ahead, rumbles, blasts, punches a 6–14 km ash column with violet lightning, rains lava bombs and sends pyroclastic flows down its slopes; PAROXYSM blows the summit into a caldera. Try: eruption go air; erupt nearest paroxysm
 
 - **v338 · 2026-12-16:** Notes only: what the Try this! presets are made of and what is left for them (stadium, AI dogfights, tornado / UFO / kaiju / volcano cards).
 
