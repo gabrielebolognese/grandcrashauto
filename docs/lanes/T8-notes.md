@@ -119,6 +119,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     stinger/alert/silence/emp`. `sound siren|raid|alert|stinger|apocalypse|emp|sirens`, state `audio.sirens`.
   - Y04 / Y05 / F14 specs got a "Chaos hook" section (registerChaosEvent id 'ufo' / 'kaiju', F14 takes the stinger).
 
+- **F11 slice 4 · creaks & giant falls** (2026-12-16, ask from T3: W04 `giantFall` / `giantImpact`; landed v237).
+  - `src/audio/cine/Creaks.ts` = `IAudio.cineCreaks` (CreakSounds): 6 preallocated Fall slots (src 0 W04 giant · 1 D03
+    topple · 2 groan only: D02 `citydamage.collapse`, D03 'drop', `sound creak`), each simulating the W04 rod
+    (θ'' = 1.5g/L·sinθ, CONFIG.terrain.giants.fall θ0/ω0/gravityMul) three times: `truth` (now), `rb` (retarded at the
+    base: groan), `rc` (retarded at the crown 0.82 L: roar, 1 fixed-point step per frame). Forward-only rods.
+    Domino kick estimated like W04 (1 + min(2, ω·25) of the fall whose line passes the new base).
+  - Wavefront queue (typed arrays, cap 64, GAME time): an entry fires when c × age ≥ distance to the listener NOW
+    (flying toward a fall meets it sooner). Kinds: crack (starts the groan + bird burst/hush), grain (rolling impact,
+    3/5/7 along the trunk, `first` = nearest → sub layer + ground roll for sz > 0.5), sub, tail (debris, canopy-town
+    glass + alarms within 900/500 m), boom (D03 `collapse.boom` → Sfx.sonicBoom).
+  - Held voices: groan (2 detuned saws at the stick-slip rate → 2 body bandpasses + brown grind + white pops, creaks
+    scheduled ≤ 1.2 s ahead) and roar (pink band + brown whoom + leaf-storm hiss with an LFO for wood/soft; Doppler
+    1 − w/c on rates/bands, w = d(dist of the HEARD crown)/dt). Both cut when the retarded time passes the landing.
+    `maxFalls` per quality hold voices; the rest are one-shots. Crown tip ≥ 290 m/s (titans > ~3.4 km) → a sonic boom.
+  - Sfx.ts recipes: `structCrack`, `structImpact`, `subRumble`, `debrisTail`, `farLp` (F11 far lowpass 9 kHz → 300 Hz
+    at 8 km, `farCutoff()` exported), type `CreakMat`. Audio.ts: events, `ambienceK()` in applyMix (silence beat of a
+    far landing ≤ 20 s, birds hush), update with GAME dt only while driving, `later()` queue 24 → 48 (spec).
+  - IHero `shake?(k)` (HeroSystem) for the ground roll in hero mode. Config `CINE.creaks`. `sound giant [MAT] [H] [D]`,
+    `sound topple …`, `sound creak …`, `sound creaks`; agent state `audio.creaks`; Codex F11 retitled (TRY IT = giant fell).
+  - giantImpact has no kind: matched to the tracked fall (base within 0.8 L + 60 of the impact); unmatched (shatter,
+    or a fall from before audio started) → `terrain.giants.near()` for the kind. D03 events near a tracked giant are
+    ignored (in case T3 later routes giants through D03). D03/D02 events: token bucket 2.5/s, burst 4.
+
 - **C03 ragdolls, slice A** (2026-12-16). `src/features/ragdolls/` (feature 'ragdolls', slot postCamera order −1 so
   its rows ride the characters pool's per-frame LivePoses upload; it calls `live.update()` itself only when
   `ctx.characters` is absent).
@@ -273,8 +296,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - F11 weapons: X01's grenade first bounce calls `sound.impact` directly (no event): silent while F11 owns weapon
   sound (ask T7 for an event if it matters). Rocket motor sound per projectile needs live projectile positions from
   X01. Not listened to (build rule): levels in `CINE.weapons` are by ear-less estimate; tune live in ?debug.
-- F11 rest (spec): sub layer, pressure duck + ring, slow-mo stretch, crowd bed, creaks, sonic booms, bigMoment
-  stingers. Done in slice 3: distant sirens, silence beat, the nuke "holds its breath" dip. Sirens/raid levels are
+- F11 rest (spec): sub layer per blast tier (slice 4 has `subRumble` ready: wire it into onBlast), ear ring voice,
+  slow-mo stretch (F08 exists), crowd bed, F15 sonic booms, bigMoment stingers, D01 `damage.destroyed` creaks (skipped:
+  D03/D02 already speak for falling structures, risk of doubles), D05 wildfire bed. Done: distant sirens, silence beat,
+  the nuke "holds its breath" dip (slice 3), creaks & giant falls (slice 4). Slice 4 not heard (build rule): levels in
+  `CINE.creaks` are estimates; the crown-boom VISUAL (vapour cone at a > 3.4 km titan's crown) is not built (audio only). Sirens/raid levels are
   ear-less estimates (build rule): tune in ?debug `cinesound.sirens.level` / `raid.level` if too loud.
 - When Y04 / Y05 land: registerChaosEvent 'ufo' / 'kaiju' (minLevel 4) — see their specs' "Chaos hook" section.
   When R06 lands: it should `attach()` sirens to its units and may set `sirens.respond.enabled = false`.

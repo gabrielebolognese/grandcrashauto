@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 237 · 2026-12-16
+Endpoint version: 238 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3403,6 +3403,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v238 · 2026-12-16:** Notes only: no game change.
 
 - **v237 · 2026-12-16:** Giants and towers sound their size: the base cracks a beat after you see it, the trunk groans as it leans, the crown roars through the sky and the landing rolls toward you along the trunk with a sub rumble and a ground shake (D03 chimneys and D02 towers groan too). Try it: fly to a titan and run giant fell nearest, or type sound giant 3000 2500 to hear one.
 
