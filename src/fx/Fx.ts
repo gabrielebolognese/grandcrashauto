@@ -1258,6 +1258,27 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.rpClock = fxClock;
   }
 
+  // T5 hook (R06): firefighters' water puts out attached fires and burning fuel patches within radius (LOCAL).
+  extinguish(center: THREE.Vector3, radius: number): number {
+    const r2 = radius * radius;
+    let n = 0;
+    for (const f of this.fires) {
+      if (!f.active || f.stopping || !f.hasPrev || f.cur.distanceToSquared(center) > r2) continue;
+      f.stopping = true;
+      n++;
+    }
+    for (const e of this.emitters) {
+      if (e.kind !== EmKind.FuelFire || e.life - e.age < 1.6) continue;
+      const pr = radius + e.scale * 0.5;
+      if (e.patchPos(_v).distanceToSquared(center) > pr * pr) continue;
+      // jump into the fade-out tail (level → 0 over the last 35 % of life): gone in 1.5 s
+      e.age = 0.65 * (1.5 / 0.35);
+      e.life = 1.5 / 0.35;
+      n++;
+    }
+    return n;
+  }
+
   // ─────────────────────────────── reset ───────────────────────────────
   clearAll(): void {
     this.fallback?.clear();

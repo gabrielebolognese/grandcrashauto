@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 587 · 2026-12-16
+Endpoint version: 588 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5114,6 +5114,33 @@ Filmable scenes:
 - "Loop": `ramp loop speed 25; wait 6` (upside down at the top ~4 s in, out upright).
 - "Rigged": `ramp rigged speed 85; turbo on; wait 3` (look back: the ramp blows up behind you, slow-mo).
 
+### R06 · Police & emergency
+
+**Police** — cause chaos and the city answers: sirens, red-blue light bars, cruisers that chase and ram you. Nobody
+arrests you: they just chase and crash. `wanted 3` sets the level directly.
+
+- **Wanted level 0–5** (5 siren dots under the top bar, hidden in rec mode). Crashing into traffic / parked cars,
+  knocking people over, blasts (huge = +2), Y13 damage dollars (> $50k per 10 s = +1, > $1M = +2), hitting a police
+  car (+1) or destroying one (+2) raise it; −1 every 25 s without new chaos; out of their sight for 20 s after they
+  had you = they give up. `wanted N` holds N for 60 s before it may decay.
+- **Units by level:** 1 = one cruiser following ~20 m behind · 2 = three cruisers, the two nearest try PIT rams at
+  your rear wheel (6 s cooldown each) · 3 = 4 units in a tight domino line (one brakes, the next rear-ends it) ·
+  4 = 6 units + 2 tactical vans (Corvan Bastion) that overtake and brake in front of you · 5 = 8 units + the armoured
+  Ferro Rampart ram truck. Units spawn 260–420 m away on the road network, out of view, drive the lanes (overtaking
+  traffic) and leave them for an intercept once you are in sight within ~120 m. They are real fleet cars with full
+  damage: they dent, lose panels, burn and blow up. Caps: 14 units desktop high, 8 medium, 4 low / phones.
+- New fleet vehicles (also in Spawn / Become): `fleet.policesuv` (Corvan Warden), `fleet.swatvan` (Corvan Bastion),
+  `fleet.armored` (Ferro Rampart).
+
+Commands:
+- `police on|off|max|clear|status` → mode (max = always level 5), clear = every unit home + heat 0.
+- `wanted 0..5` (alias `heat`) → set the wanted level.
+
+State: `gca.json().features.police = { heat, heatValue, mode, units: [{ kind, role, d }], cap }` (role chase /
+block / respond / parked / leave, d = metres from you).
+
+Scene (chase, ~30 s): `night; teleport downtown; become fleet.muscle2; wanted 3; wait 2; turbo 3; gas 10`.
+
 ### S01 · Megastructures (wonders)
 
 **Wonders** — `wonders` lists arches, pyramids, sentinels, tethers, ring walls, monoliths; each is a place and a
@@ -7794,6 +7821,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v588 · 2026-12-16:** R06: cause chaos (crash into traffic, run people over, blow things up) and police cruisers with flashing light bars and sirens chase you; level 2+ they PIT-ram your rear wheel, level 4 vans box you in, level 5 an armoured truck rams. Try: wanted 3 (or Tab → World → Police / Wanted level); siren dots under the top bar.
 
 - **v587 · 2026-12-16:** Jump out of anything: F at the door of a flying airliner/jumbo (passengers jump with you in a ring), or 'jump agl 3000'. Space = wingsuit (fly close to the rock for close passes, ram a car = human missile), Space/G = chute, S flares, X cuts away, F = a plane again; walk off any roof to base jump.
 
