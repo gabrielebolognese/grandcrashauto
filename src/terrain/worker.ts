@@ -4,6 +4,7 @@ import { buildRing } from './gen/ring';
 import { buildScatter } from './gen/scatter';
 import { buildSeamBlock } from './gen/seam';
 import { buildTile } from './gen/tile';
+import { resetHeightCaches } from './gen/height';
 
 /**
  * Terrain generation worker (Vite module worker). Pure generation code only; results are transferred back.
@@ -12,6 +13,7 @@ import { buildTile } from './gen/tile';
 
 type Msg =
   | { type: 'init'; seed: number; config: { world: unknown; terrain: unknown; highway?: unknown } }
+  | { type: 'config'; terrain: unknown }
   | { type: 'tile'; id: number; level: number; tx: number; tz: number }
   | { type: 'chunk'; id: number; cx: number; cz: number }
   | { type: 'scatter'; id: number; cx: number; cz: number }
@@ -47,6 +49,13 @@ scope.onmessage = (e) => {
         if (m.config.highway && cfg.highway) assignDeep(cfg.highway, m.config.highway as Record<string, unknown>);
         return;
       }
+      case 'config': {
+        // W03: a forced biome / live tuning: new terrain config, forget caches that depend on the biome mapping
+        const cfg = CONFIG as unknown as Record<string, Record<string, unknown>>;
+        if (m.terrain) assignDeep(cfg.terrain, m.terrain as Record<string, unknown>);
+        resetHeightCaches();
+        return;
+      }
       case 'tile': {
         const r = buildTile(m.level, m.tx, m.tz, seed);
         scope.postMessage({ type: 'tile', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.colors.buffer, r.normals.buffer, r.snow.buffer, r.style.buffer, r.index.buffer]);
@@ -69,7 +78,7 @@ scope.onmessage = (e) => {
       }
       case 'ring': {
         const r = buildRing(m.cx, m.cz, m.rIn, m.rOut, m.segments, m.rings, seed);
-        scope.postMessage({ type: 'ring', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.colors.buffer, r.index.buffer]);
+        scope.postMessage({ type: 'ring', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.colors.buffer, r.style!.buffer, r.index.buffer]);
         return;
       }
     }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 90 · 2026-12-16
+Endpoint version: 91 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1505,6 +1505,43 @@ Filmable scenes:
 - "Across the Halcyon": `day; weather clear; fly jumbo at 0 2000 agl 300 speed 230 heading s; wait 70` — the far
   shore is already ring 1 (savanna / jungle: "ENTERING RING 1 · DRAMATIC").
 
+### W03 · Biomes (one file each) and the reality wave
+
+What it is: **every biome is ONE definition file** (`src/terrain/biomes/defs/bNN-<key>.ts`): its height shape,
+ground colours, ground style (standard, mirror, grid, voxel, gloss, lava, ice, crystal, ash, veins), snow line,
+shores, lakes / rivers, the trees / rocks / props it scatters (and how each one BREAKS: topple, shatter, pop, squash,
+burn, melt), fog tint, ambient particles, weather odds, sound mood and explosion style. The same files run in the
+terrain workers, so the world is the same for the same seed. Biomes that have not received their own look yet still
+render like today's temperate land (the B-specs switch them on one by one).
+
+**Everything breaks its own way.** Any explosion, rocket, crash, beam or bullet (every `damage.apply`) breaks the
+scatter it reaches: trees topple charred, crystals shatter into glinting shards, candy and voxel things pop into
+tumbling chips, soft things squash flat, some things burn to charcoal or melt into the ground. Broken things stay
+broken until Tab → World → Restore destruction.
+
+**The surprise: the reality wave.** Tab → World → Turn the world into… (or `biome force <key> wave`): a shimmering
+curtain of light races outward from you at **2 km/s**. Behind it, terrain, colours, trees and colliders regenerate as
+the chosen biome and every old tree / rock / prop the front passes pops. A breath of slow-mo and a flash where you
+stand when it starts. "Normal" (`biome force off wave`) sends a wave back the other way.
+
+| Command | Example / what it prints |
+|---|---|
+| `biome` | where you are + the biome's look: `look: ground crystal · snow line never · 3 scatter rules · models shard, lolly, cube, stone · clusters stoneRing · explosions candy · particles sprinkles` |
+| `biome force <key\|off> [wave]` | `biome force testgarden wave` → `the whole world is now Test garden · reality wave racing out at 2.0 km/s (full view in ~3 s)` · `biome force off` back to normal (without `wave` everything regenerates as it streams) |
+| `biome models` | biome models built so far: `testgarden.shard · 412 drawn · 3 buckets · 96k tris` (instances drawn now, LOD buckets, triangles) |
+| `biome <key>` | one biome: ring, home bearing, nearest site, and its look line |
+
+`biome force testgarden` is the framework's test biome (crystal clusters that shatter, glowing lollipops that pop,
+voxel blocks that tumble, rings of standing stones, a sparkling pastel ground). It is never placed in the normal world;
+force it to see the framework at work. `gca.json().features.world` adds `forced` (the forced key or null), `wave`
+(the front's radius in m while it runs, else null) and `look` (`{ ground, snowLine, explosions, live }` of the biome
+under you).
+
+Filmable scene · "Reality wave": `day; weather clear; fly viper at 0 -600 agl 350 heading n; wait 3; biome force testgarden wave; wait 6`
+— the curtain races away from the jet across the city's hills, the land behind it turning pastel and sparkling, the
+forests popping into crystal clusters and lollipops. Then `biome force off wave; wait 6` rolls it back. For the
+destruction beat: `biome force testgarden; teleport at 2000 -2500 agl 40; wait 4; damage blast ahead 60 r 25 power 40`.
+
 ### X01 · Weapons (fire, cycle, the wheel)
 
 Whatever you control has a loadout: the car, the plane you fly, you on foot (later: trucks, jets, helis, ships, the
@@ -1573,6 +1610,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v91 · 2026-12-16:** Tab → World → Turn the world into… (or biome force testgarden wave): a shimmering wave races out from you at 2 km/s and rewrites terrain, trees and colliders behind it, popping everything it passes. Biome things now break their own way: crystals shatter, candy pops, voxels tumble.
 
 - **v90 · 2026-12-16:** SHOOT DOWN (P02): in a fighter jet look at a plane (yellow diamond) and press L (pad D-pad ←, phone SHOOT DOWN, or map card ✈ Shoot down): the autopilot converts onto its tail, brakes into a firing slot 250 m behind it, plays a letterboxed CINE past your canopy, then hands you the stick with the target locked. Try `shootdown setup` then L, or `shootdown nearest`.
 

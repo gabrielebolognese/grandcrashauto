@@ -15,6 +15,17 @@ export interface BiomeRegion extends BiomeMix {
   keyB: string;
 }
 
+/** W03: ground under a point for vehicles (V01): surface name, the biome's grip / sink, cover name, biome key. */
+export interface SurfaceInfo {
+  surf: string;
+  /** Grip multiplier (1 = normal; ice < 1). */
+  grip: number;
+  /** Wheel sink depth (m; mud > 0). */
+  sink: number;
+  cover: string;
+  biome: string;
+}
+
 /** W02: the smoothed camera biome (τ 2.5 s). */
 export interface BiomeHere {
   id: string;
@@ -62,6 +73,24 @@ declare module '../game/contracts' {
      * (≈ 30 µs for 250 m in a dense forest): fine per strike, don't call it per frame over hundreds of metres.
      */
     treesNear?(center: THREE.Vector3, radius: number, out: THREE.Vector3, distWeight?: number): number;
+    /**
+     * W03: break scatter around a LOCAL point by each thing's BreakMode (trees topple charred, crystals shatter,
+     * candy pops, voxels tumble, mud huts squash, lava rock melts). kind = a D01 DamageKind (default 'explosion'),
+     * energy = impact speed (m/s) or impulse. Every `ctx.damage.apply` already reaches it (one D01 listener).
+     */
+    breakAt?(center: THREE.Vector3, radius: number, kind?: string, energy?: number): number;
+    /** W03: ground under a LOCAL point for vehicles: surface, biome grip / sink (mud, ice), cover, biome key. REUSED. */
+    surfaceInfoAt?(x: number, z: number): SurfaceInfo;
+    /** W03: the biome def dominant at a LOCAL point (F01 explosionStyle, F11/F14 ambience, W07 sky). */
+    biomeDefAt?(x: number, z: number): import('./biomes/types').BiomeDef;
+    /** W03: max weight (0..1) of a biome at the camera and on a ring of `radius` m around it (live modules: 3000). */
+    biomeWeightNear?(key: string, radius?: number): number;
+    /** W03: the whole world becomes one biome (null / 'off' = normal); wave = the 2 km/s reality wave from the camera. */
+    forceBiome?(key: string | null, wave?: boolean): { ok: boolean; key: string; name: string; error?: string };
+    /** W03: the forced biome key ('' = normal). */
+    readonly forcedBiome?: string;
+    /** W03: biome models built so far with their drawn instances / triangles. */
+    biomeModels?(): { key: string; instances: number; buckets: number; tris: number }[];
   }
 }
 

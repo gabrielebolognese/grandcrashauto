@@ -6,6 +6,7 @@ import { buildChunk } from '../gen/chunk';
 import { buildScatter } from '../gen/scatter';
 import { buildTile } from '../gen/tile';
 import { BIOME_FLAGS } from '../biomes/registry';
+import { MODEL_KEYS } from '../gen/scatterTypes';
 
 function hash(...arrs: ArrayBufferView[]): string {
   let x = 2166136261 >>> 0;
@@ -28,7 +29,9 @@ export async function main(argv: string[]): Promise<void> {
     const c = buildChunk(cx, cz, seed);
     out[`chunk ${cx},${cz}`] = hash(c.heights, c.surf, c.biome, c.flat);
     const s = buildScatter(cx, cz, seed);
-    out[`scatter ${cx},${cz}`] = hash(s.counts, s.mats, s.cols, s.ranks);
+    // legacy layout: the first 16 type counts (biome model types appended after them are all 0 unless forced)
+    out[`scatter ${cx},${cz}`] = hash(force ? s.counts : s.counts.subarray(0, 16), s.mats, s.cols, s.ranks);
+    if (force) out[`models ${cx},${cz}`] = Array.from(s.counts).map((n, i) => (n ? `${MODEL_KEYS[i]}:${n}` : '')).filter(Boolean).join(' ');
   }
   const tiles: [number, number, number][] = [[1, 14, -20], [0, 30, -48], [2, 10, -40], [3, 20, -20], [4, 40, -10], [2, 120, 10]];
   for (const [l, tx, tz] of tiles) {

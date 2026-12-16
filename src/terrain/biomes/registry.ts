@@ -1,3 +1,4 @@
+import { CONFIG } from '../../config';
 import { TEMPERATE_SCATTER, temperateHeight, temperateShade } from '../gen/temperate';
 import type { BiomeDef, Ring } from './types';
 
@@ -89,14 +90,20 @@ function isTemperate(d: BiomeDef): boolean {
 
 /**
  * W03 generator flags (identical in every worker: computed from the same files at import).
- * `needMix`: some def differs from the temperate default, so generators look up the biome mix per sample (with the
- * per-rect fast path); while false the world is byte-identical to the pre-W03 land at zero extra cost.
+ * `needMix`: some def a site can pick (weight > 0, or the centre) differs from the temperate default, so generators
+ * look up the biome mix per sample (with the per-rect fast path); while false the world is byte-identical to the
+ * pre-W03 land at zero extra cost. Weight-0 defs (test gardens) only appear when forced: see `mixOn()`.
  */
 export const BIOME_FLAGS = {
-  needMix: BIOMES.some((d) => !isTemperate(d)),
+  needMix: BIOMES.some((d) => (d.weight > 0 || d.centre) && !isTemperate(d)),
   /** Per biome: renders like the temperate default. */
   temperate: BIOMES.map(isTemperate),
 };
+
+/** Generators sample the biome mix: some pickable def is not temperate, or a biome is forced (`biome force`). */
+export function mixOn(): boolean {
+  return BIOME_FLAGS.needMix || CONFIG.terrain.rings.force !== '';
+}
 
 const ringCache: (readonly BiomeDef[])[] = [];
 

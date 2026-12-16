@@ -3,7 +3,7 @@ import { CONFIG } from '../config';
 import { G, groups, RAPIER as R, type Physics, type SurfaceMaterial } from '../core/Physics';
 import { CHUNK, CHUNK_CELL, CHUNK_V, type ChunkData } from './gen/chunk';
 import { SURF_NAMES } from './gen/biome';
-import { KEY_CHUNK, type WorkerPool } from './WorkerPool';
+import { genKey, genOf, KEY_CHUNK, needsRegen, type WorkerPool } from './WorkerPool';
 
 /**
  * 128 m query/collider chunks (2 m samples, identical to the L0 render tiles). Heightfield colliders (G.WORLD, tagged
@@ -18,6 +18,8 @@ interface ChunkRec {
   collider: RAPIER.Collider | null;
   lastWanted: number;
   lastUsed: number;
+  /** W03: generation version of the data (reality wave). */
+  gen: number;
 }
 
 const ck = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
@@ -35,6 +37,8 @@ export class ColliderChunks {
   stats = { chunks: 0, colliders: 0, created: 0, removed: 0, buildMsMax: 0 };
   /** 1 per frame in game (smooth), more during warm-up */
   maxBuildsPerFrame = 1;
+  private offX = 0;
+  private offZ = 0;
 
   constructor(private physics: Physics, private pool: WorkerPool) {}
 
@@ -45,6 +49,8 @@ export class ColliderChunks {
   /** Request + build colliders around the focus (ABSOLUTE coords). */
   update(focusX: number, focusZ: number, offsetX: number, offsetZ: number, deadline: number, priorityBoost = 0): void {
     this.frame++;
+    this.offX = offsetX;
+    this.offZ = offsetZ;
     const T = CONFIG.terrain;
     const rad = T.colliderRadius;
     this.want(focusX, focusZ, rad, -1e6 + priorityBoost);
@@ -119,7 +125,8 @@ export class ColliderChunks {
         const r = this.get(cx, cz);
         r.lastWanted = this.frame;
         r.lastUsed = this.frame;
-        if (!r.data) this.pool.wantJob(KEY_CHUNK + ck(cx, cz), basePriority + d, 'chunk', cx, cz);
+        // W03: missing, or an older generation the reality wave has passed (the collider swaps when it arrives)
+        if (!r.data || needsRegen(r.gen, chunkCx(r), chunkCz(r))) this.pool.wantJob(genKey(KEY_CHUNK + ck(cx, cz), CONFIG.terrain.biomes.genVersion), basePriority + d, 'chunk', cx, cz);
       }
     }
   }
@@ -128,16 +135,28 @@ export class ColliderChunks {
     const k = ck(cx, cz);
     let r = this.recs.get(k);
     if (!r) {
-      r = { cx, cz, data: null, collider: null, lastWanted: -1, lastUsed: -1 };
+      r = { cx, cz, data: null, collider: null, lastWanted: -1, lastUsed: -1, gen: CONFIG.terrain.biomes.genVersion };
       this.recs.set(k, r);
     }
     return r;
   }
 
-  onChunk(data: ChunkData): void {
+  onChunk(data: ChunkData, key = -1): void {
     const r = this.recs.get(ck(data.cx, data.cz));
     if (!r) return;
+    const gen = key >= 0 ? genOf(key, CONFIG.terrain.biomes.genVersion) : CONFIG.terrain.biomes.genVersion;
+    if (r.data && gen < r.gen) return; // an older generation never replaces a newer one
+    const swap = !!r.data && gen !== r.gen && !!r.collider;
     r.data = data;
+    r.gen = gen;
+    if (this.lastRec === r) this.lastKey = -1;
+    if (swap) {
+      // W03 reality wave: the ground changes under you, collider swapped in place at once
+      this.physics.removeCollider(r.collider!);
+      r.collider = null;
+      this.colliderCount--;
+      if (!data.inside) this.build(r, this.offX, this.offZ);
+    }
   }
 
   private build(r: ChunkRec, ox: number, oz: number): void {
@@ -220,7 +239,7 @@ export class ColliderChunks {
   }
 
   /** Nearest-sample codes (surface, biome, flatness 0..255) or null. ABSOLUTE. */
-  sampleCodes(ax: number, az: number): { surf: number; biome: number; flat: number } | null {
+  sampleCodes(ax: number, az: number): { surf: number; biome: number; flat: number; region: number; style: number } | null {
     const r = this.rec(ax, az);
     if (!r || !r.data) return null;
     let i = Math.round((ax - r.cx * CHUNK) / CHUNK_CELL);
@@ -231,6 +250,8 @@ export class ColliderChunks {
     CODES.surf = r.data.surf[v];
     CODES.biome = r.data.biome[v];
     CODES.flat = r.data.flat[v];
+    CODES.region = r.data.region?.[v] ?? -1;
+    CODES.style = r.data.style?.[v] ?? 0;
     return CODES;
   }
 
@@ -253,7 +274,7 @@ export class ColliderChunks {
   }
 }
 
-const CODES = { surf: 0, biome: 0, flat: 255 };
+const CODES = { surf: 0, biome: 0, flat: 255, region: -1, style: 0 };
 const chunkCx = (r: ChunkRec) => r.cx * CHUNK + CHUNK / 2;
 const chunkCz = (r: ChunkRec) => r.cz * CHUNK + CHUNK / 2;
 function dist2(r: ChunkRec, x: number, z: number): number {

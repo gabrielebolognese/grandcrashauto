@@ -1,3 +1,6 @@
+import { BIOME_FLAGS, BIOMES, mixOn } from '../biomes/registry';
+import { GROUND_STYLES } from '../biomes/types';
+import { snowByte } from './biome';
 import { newInfo, sampleTerrain } from './height';
 import { sstep } from './noise';
 
@@ -24,7 +27,9 @@ export function buildRing(cx: number, cz: number, rIn: number, rOut: number, seg
   const nV = segments * (rings + 1);
   const positions = new Float32Array(nV * 3);
   const colors = new Uint8Array(nV * 3);
+  const style = new Uint8Array(nV * 3);
   const hs = new Float32Array(nV);
+  const mixed = mixOn();
   for (let r = 0; r <= rings; r++) {
     // geometric radial spacing (finer near the inner edge)
     const t = r / rings;
@@ -58,6 +63,39 @@ export function buildRing(cx: number, cz: number, rIn: number, rOut: number, seg
         cg = 205;
         cb = 165;
       }
+      // W03: the weird biomes tint the distant ring with their far colour (temperate ones keep the pastel palette)
+      style[v * 3 + 1] = 255;
+      style[v * 3 + 2] = 128;
+      if (mixed) {
+        const wa = 1 - INFO.bt - INFO.bu;
+        let tr = 0;
+        let tg = 0;
+        let tb = 0;
+        let tw = 0;
+        const add = (bi: number, w: number) => {
+          const d = BIOMES[bi];
+          if (!d || w <= 0 || BIOME_FLAGS.temperate[bi]) return;
+          tr += ((d.farColor >> 16) & 255) * w;
+          tg += ((d.farColor >> 8) & 255) * w;
+          tb += (d.farColor & 255) * w;
+          tw += w;
+        };
+        add(INFO.ba, wa);
+        add(INFO.bb, INFO.bt);
+        add(INFO.bc, INFO.bu);
+        if (tw > 0 && !low) {
+          const k = 0.75 * tw * (1 - snow * 0.6);
+          cr += (tr / tw - cr) * k;
+          cg += (tg / tw - cg) * k;
+          cb += (tb / tw - cb) * k;
+        }
+        const A = BIOMES[INFO.ba];
+        if (A) {
+          style[v * 3] = Math.max(0, GROUND_STYLES.indexOf(A.groundStyle));
+          style[v * 3 + 1] = Math.round(wa * 255);
+          style[v * 3 + 2] = snowByte(A.snowLine);
+        }
+      }
       colors[v * 3] = cr;
       colors[v * 3 + 1] = cg;
       colors[v * 3 + 2] = cb;
@@ -84,5 +122,5 @@ export function buildRing(cx: number, cz: number, rIn: number, rOut: number, seg
       index[ic++] = c;
     }
   }
-  return { cx, cz, rIn, rOut, positions, colors, index: index.slice(0, ic), indexCount: ic };
+  return { cx, cz, rIn, rOut, positions, colors, style, index: index.slice(0, ic), indexCount: ic };
 }

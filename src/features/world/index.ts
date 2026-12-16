@@ -9,9 +9,10 @@ import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import { playerPose } from '../../game/coreCommands';
 import { defineFeatureConfig, registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, registry, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registry, type PlaceDef } from '../../game/registry';
 import { BIOMES, biomeIndexOf } from '../../terrain/biomes/registry';
-import { RING_WORDS } from '../../terrain/biomes/types';
+import { RING_WORDS, type BiomeDef } from '../../terrain/biomes/types';
+import * as THREE from 'three';
 import { findBiome, nearestBorderPoint, newBiomeMix, ringOfRadius, sampleBiome, warpedRadius } from '../../terrain/gen/field';
 import '../../terrain/events';
 import { BiomeCard } from './card';
@@ -24,6 +25,9 @@ const CFG = defineFeatureConfig(NAME, {
   cardMs: 3600,
   /** Default arrival height of `biome go` / Teleport → Biomes (m above the ground). */
   arriveAgl: 400,
+  /** W03 reality wave start: slow-mo scale and how long it holds (real s). */
+  waveSlowmo: 0.35,
+  waveSlowmoS: 0.9,
 });
 
 // ─────────────────────────────── helpers ───────────────────────────────
@@ -69,6 +73,8 @@ class WorldSystem implements FeatureSystem {
   private pending: { key: string; geoRing: number } | null = null;
   private geoRing = -1;
   private cardRing = -1;
+  private slowT = 0;
+  private v = new THREE.Vector3();
   last: { key: string; prev: string | null; ring: number; at: number } | null = null;
 
   constructor(readonly ctx: GameContext) {}
@@ -85,6 +91,7 @@ class WorldSystem implements FeatureSystem {
       ctx.events.on('ringChanged', (e) => {
         this.geoRing = e.ring;
       }),
+      ctx.events.on('biomeForced', (e) => this.onForced(e.key, e.name, e.wave)),
       ctx.events.on('stateChanged', (e) => {
         if (e.to === 'driving' && this.pending) {
           const p = this.pending;
@@ -124,9 +131,32 @@ class WorldSystem implements FeatureSystem {
     }
   }
 
+  /** W03: the reality wave starts: a breath of slow-mo, a flash where you stand, a headline. */
+  private onForced(key: string, name: string, wave: boolean): void {
+    const d = key ? BIOMES[biomeIndexOf(key)] : null;
+    const text = d ? `${d.icon} REALITY REWRITE → ${d.name.toUpperCase()}` : '🌍 REALITY RESTORED';
+    this.ctx.events.emit('toast', { text, ms: 3200 });
+    if (!wave) return;
+    const cam = this.ctx.engine.camera.position;
+    this.ctx.fx.flash?.(cam.x, cam.y, cam.z, 3, 0.8, 900);
+    this.ctx.fx.dust(this.v.set(cam.x, Math.max(0, cam.y - 20), cam.z), 3, d ? d.farColor : 0x9ee0c8);
+    if (CFG.waveSlowmo < 1) {
+      this.ctx.game.holdTimeScale('world.wave', CFG.waveSlowmo);
+      this.slowT = CFG.waveSlowmoS;
+    }
+  }
+
+  uiUpdate(realDt: number): void {
+    if (this.slowT > 0) {
+      this.slowT -= realDt;
+      if (this.slowT <= 0) this.ctx.game.holdTimeScale('world.wave', null);
+    }
+  }
+
   update(): void {}
 
   dispose(): void {
+    if (this.slowT > 0) this.ctx.game.holdTimeScale('world.wave', null);
     for (const f of this.offs) f();
     this.offs.length = 0;
     this.card?.dispose();
@@ -176,7 +206,53 @@ function here(ctx: GameContext): string {
   const others = [m.t > 0.005 && B && B !== A ? `${Math.round(m.t * 100)} % ${B.name}` : '', m.u > 0.005 && Cc && Cc !== B ? `${Math.round(m.u * 100)} % ${Cc.name}` : ''].filter(Boolean);
   const share = others.length ? `${Math.round((1 - m.t - m.u) * 100)} % (${others.join(', ')})` : '100 %';
   const stray = A.ring > geo ? ` · an outlier from ring ${A.ring} inside ring ${geo}` : '';
-  return `biome: ${A.name} (${A.id}) · ring ${A.ring} ${ringWord(A.ring)} · ${share} · ${km(Math.hypot(p.x, p.z))} from the city${stray}`;
+  const forced = CONFIG.terrain.rings.force ? ` · FORCED (biome force off)` : '';
+  return `biome: ${A.name} (${A.id}) · ring ${A.ring} ${ringWord(A.ring)} · ${share} · ${km(Math.hypot(p.x, p.z))} from the city${stray}${forced}\n${look(A)}`;
+}
+
+/** W03: the def's look in one line (ground style, snow line, models, live module, sky / weather hints). */
+function look(d: BiomeDef): string {
+  const models = Object.keys(d.models ?? {});
+  const scatter = d.scatter.length ? `${d.scatter.length} scatter rules` : 'temperate scatter';
+  const parts = [
+    `ground ${d.groundStyle}`,
+    `snow line ${d.snowLine === null ? 'never' : `${d.snowLine} m`}`,
+    scatter,
+    models.length ? `models ${models.join(', ')}` : '',
+    d.clusters.length ? `clusters ${d.clusters.map((c) => c.id).join(', ')}` : '',
+    `explosions ${d.explosionStyle}`,
+    d.particles ? `particles ${d.particles.kind}` : '',
+    d.live ? `live module ${d.live}` : '',
+  ].filter(Boolean);
+  return `look: ${parts.join(' · ')}`;
+}
+
+/** W03: biome force <key|off> [wave] */
+function force(args: string[], ctx: GameContext): string {
+  const t = ctx.terrain;
+  if (!t?.forceBiome) return 'error: terrain has no biome forcing';
+  const q = args[0];
+  const wave = args.includes('wave');
+  if (!q) return `forced: ${CONFIG.terrain.rings.force || 'off'} · biome force <key|off> [wave]`;
+  const off = q === 'off' || q === 'normal' || q === 'none';
+  const idx = off ? -1 : findDef(q);
+  if (!off && idx < 0) return `error: no biome "${q}". Known: ${BIOMES.map((d) => d.key).join(', ')}`;
+  const r = t.forceBiome(off ? null : BIOMES[idx].key, wave);
+  if (!r.ok) return `error: ${r.error}`;
+  const W = CONFIG.terrain.biomes.wave;
+  return off
+    ? `the world is normal again${wave ? ` · reality wave at ${(W.speed / 1000).toFixed(1)} km/s` : ''}`
+    : `the whole world is now ${r.name}${wave ? ` · reality wave racing out at ${(W.speed / 1000).toFixed(1)} km/s (full view in ~${Math.round(6000 / W.speed)} s)` : ' (regenerating as it streams)'} · biome force off to undo`;
+}
+
+/** W03: biome models — model keys built so far, instances drawn now. */
+function models(ctx: GameContext): string {
+  const list = ctx.terrain?.biomeModels?.() ?? [];
+  if (!list.length) return 'biome models: none built yet (temperate scatter only). Try: biome force testgarden wave';
+  const drawn = list.filter((m) => m.instances > 0);
+  const lines = [`biome models: ${list.length} built, ${drawn.length} drawn now`];
+  for (const m of list) lines.push(`${m.key} · ${m.instances} drawn · ${m.buckets} bucket${m.buckets === 1 ? '' : 's'} · ${Math.round(m.tris / 1000)}k tris`);
+  return lines.join('\n');
 }
 
 function list(ctx: GameContext): string {
@@ -231,14 +307,16 @@ function biomeCmd(args: string[], _raw: string, ctx: GameContext): string {
   if (!sub || sub === 'here') return here(ctx);
   if (sub === 'list' || sub === 'all') return list(ctx);
   if (sub === 'go' || sub === 'goto' || sub === 'tp' || sub === 'teleport') return go(args.slice(1), ctx);
+  if (sub === 'force' || sub === 'turn') return force(args.slice(1), ctx);
+  if (sub === 'models' || sub === 'model') return models(ctx);
   const idx = findDef(sub);
   if (idx >= 0) {
     const d = BIOMES[idx];
     const p = playerAbs(ctx);
     const s = siteOf(ctx, d.key, p.x, p.z, d.ring >= 4 ? 220 : 150);
-    return `${d.icon} ${d.name} (${d.id}, ${d.key}) · ring ${d.ring} ${ringWord(d.ring)} · home bearing ${deg3(d.homeBearingDeg)}° · ${s ? `nearest ${km(Math.hypot(s.ax - p.x, s.az - p.z))} at ${deg3(bearing(s.ax - p.x, s.az - p.z))}° (abs ${Math.round(s.ax)} ${Math.round(s.az)})` : 'none within reach'} · biome go ${d.key}`;
+    return `${d.icon} ${d.name} (${d.id}, ${d.key}) · ring ${d.ring} ${ringWord(d.ring)} · home bearing ${deg3(d.homeBearingDeg)}° · ${s ? `nearest ${km(Math.hypot(s.ax - p.x, s.az - p.z))} at ${deg3(bearing(s.ax - p.x, s.az - p.z))}° (abs ${Math.round(s.ax)} ${Math.round(s.az)})` : d.weight > 0 ? 'none within reach' : 'never placed (force it)'} · biome go ${d.key}\n${look(d)}`;
   }
-  return 'error: biome [list | go <key|id> [agl N] [jet|car|hero] | <key>]';
+  return 'error: biome [list | go <key|id> [agl N] [jet|car|hero] | force <key|off> [wave] | models | <key>]';
 }
 
 function ringCmd(_args: string[], _raw: string, ctx: GameContext): string {
@@ -258,7 +336,7 @@ function ringCmd(_args: string[], _raw: string, ctx: GameContext): string {
   return parts.join(' · ');
 }
 
-registerAgentCommand('biome', biomeCmd, 'biome [list | go <key|id> [agl N] [jet|car|hero] | <key>] · where you are in the weirdness rings, the 27 biomes with their nearest site, and a jump to any of them (default: 400 m up in a jet)', { feature: NAME, aliases: ['biomes'] });
+registerAgentCommand('biome', biomeCmd, 'biome [list | go <key|id> [agl N] [jet|car|hero] | force <key|off> [wave] | models | <key>] · where you are in the weirdness rings (and the biome\'s look), the 27 biomes with their nearest site, a jump to any of them (default: 400 m up in a jet), turning the whole world into one biome (wave = the 2 km/s reality wave) and the biome models drawn now', { feature: NAME, aliases: ['biomes'] });
 registerAgentCommand('ring', ringCmd, 'ring · your distance ring (0 realistic … 4 absurd) and the nearest borders', { feature: NAME, aliases: ['rings'] });
 
 registerAgentState(NAME, (ctx) => {
@@ -278,7 +356,32 @@ registerAgentState(NAME, (ctx) => {
     camera: cam ? { biome: cam.key, weight: +cam.weight.toFixed(2) } : null,
     lastChange: sys?.last ?? null,
     seam: (ctx.terrain as { seamInfo?: () => unknown } | undefined)?.seamInfo?.() ?? null,
+    forced: CONFIG.terrain.rings.force || null,
+    wave: CONFIG.terrain.biomes.forceWave.radius >= 0 ? Math.round(CONFIG.terrain.biomes.forceWave.radius) : null,
+    look: A ? { ground: A.groundStyle, snowLine: A.snowLine, explosions: A.explosionStyle, live: A.live ?? null } : null,
   };
+});
+
+// ─────────────────────────────── W03 · God → World → Turn the world into… ───────────────────────────────
+
+registerGodItem({
+  id: 'world.turnInto',
+  tab: 'world',
+  section: 'Biomes',
+  label: 'Turn the world into…',
+  icon: '🌀',
+  feature: NAME,
+  kind: 'choice',
+  options: [{ value: '', label: '🌍 Normal' }, ...BIOMES.map((d) => ({ value: d.key, label: `${d.icon} ${d.name}` }))],
+  get: () => CONFIG.terrain.rings.force,
+  set: (v) => {
+    const ctx = sys?.ctx;
+    const t = ctx?.terrain;
+    if (!t?.forceBiome) return;
+    const key = String(v ?? '');
+    t.forceBiome(key || null, true); // the cinematic way: always with the reality wave
+  },
+  command: 'biome force <key|off> wave',
 });
 
 // ─────────────────────────────── Codex ───────────────────────────────
@@ -295,4 +398,18 @@ registerCodex({
     phone: 'No new buttons · ☰ GOD → Teleport → Biomes · the map colours the ground by biome',
   },
   tryIt: 'day; weather clear; biome go B14 agl 300',
+});
+
+registerCodex({
+  id: 'W03',
+  title: 'Biomes',
+  pitch: '27 worlds, each with its own look, sound and way to break: crystals shatter, candy pops, voxel forests tumble. And the surprise: turn the whole world into any biome and watch a shimmering reality wave race out from you at 2 km/s, popping everything it rewrites.',
+  category: 'World',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys · Tab → World → Turn the world into… (pick a biome, or Normal)',
+    pad: 'No new buttons · GOD → World → Turn the world into…',
+    phone: 'No new buttons · ☰ GOD → World → Turn the world into… (list with biome icons)',
+  },
+  tryIt: 'day; biome force testgarden wave; fly viper agl 200 speed 200',
 });

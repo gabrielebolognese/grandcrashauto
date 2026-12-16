@@ -1542,6 +1542,36 @@ export const CONFIG = {
       blastChar: 1,
       blastSmashMin: 16,
     },
+    // W03 · biome framework (src/terrain/biomes): lazy model buckets, breaks, ambient particles, the reality wave.
+    // The forced biome itself is `rings.force` (W02 field); `biome force <key> wave` sets both.
+    biomes: {
+      /** Prewarm: every `prewarmEvery` s sample the biome this far ahead of the camera and build its models. */
+      prewarmAhead: 3000,
+      prewarmEvery: 2,
+      /** Lazy model bucket builds per frame (each ≤ ~2 ms). */
+      buildsPerFrame: 1,
+      /** Initial / max instances of a lazily built model bucket (near / mid / far LOD or single). */
+      capStart: 256,
+      capMax: { near: 3000, mid: 9000, far: 14000, single: 8000 },
+      /** Draw radius × this on low quality. */
+      lowRadiusMul: 0.7,
+      /** Break FX per break call (debris bursts / dust puffs), the rest just vanish. */
+      fxBursts: 10,
+      fxDust: 14,
+      /** Impacts break things above this speed (m/s); explosions reach 0.8 × their radius. */
+      impactSpeed: 12,
+      explosionReach: 0.8,
+      /** Melting things sink this fast (m/s). */
+      meltSpeed: 0.5,
+      /** The reality wave: front speed (m/s), max radius (m), old scatter pops per frame. */
+      wave: { speed: 2000, maxRadius: 16000, popsPerFrame: 24 },
+      /** Set by `biome force … wave` (absolute centre, start in engine seconds); radius < 0 = no wave running. */
+      forceWave: { cx: 0, cz: 0, start: 0, radius: -1 },
+      /** Generation version (bumped by every force change: worker jobs and caches key on it). */
+      genVersion: 0,
+      /** Ambient particles (pollen, ash, snow…): instance count per weather level 0/1/2, box size (m). */
+      particles: { count: [600, 1500, 3000], box: 90 },
+    },
     ring: { segments: 160, rings: 9, outer: 16000, rebuildDistance: 700 },
     lake: { cell: 3200, chance: 0.55 },
     islet: { cell: 900, chance: 0.32 },

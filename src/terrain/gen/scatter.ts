@@ -1,5 +1,5 @@
 import { CONFIG } from '../../config';
-import { BIOME_FLAGS, BIOMES } from '../biomes/registry';
+import { BIOMES, mixOn } from '../biomes/registry';
 import type { BiomeDef, ClusterRule, GenSample, ScatterRule } from '../biomes/types';
 import { climate, cropOf, CROP_FALLOW, CROP_PASTURE, CROP_WHEAT, farmMaskAt, FIELD_BLOCK, fieldAt, fieldBlock, forestAt, type FieldBlock } from './biome';
 import { CorridorSet } from './carve';
@@ -339,7 +339,7 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
   const n = noiseFor(seed);
   const S = CONFIG.terrain.scatter;
   const corr = CorridorSet.forRect(x0 - 30, z0 - 30, x0 + CH + 30, z0 + CH + 30);
-  const mixed = BIOME_FLAGS.needMix;
+  const mixed = mixOn();
 
   // ── natural cover: jittered candidate grid ──
   const G = FINE;

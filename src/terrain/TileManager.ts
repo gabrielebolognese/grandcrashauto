@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { TileMesh } from './gen/tile';
 import { tileSize } from './gen/tile';
-import type { WorkerPool } from './WorkerPool';
+import { genKey, genOf, needsRegen, type WorkerPool } from './WorkerPool';
 
 /**
  * Render tiles: a quadtree of LOD levels (level L = 2·2^L m cells, 32×32 cells per tile), selected by distance from
@@ -24,6 +24,8 @@ interface TileRec {
   lastDrawn: number;
   lastWanted: number;
   lakes: TileMesh['lakes'] | null;
+  /** W03: generation version of the data shown (reality wave). */
+  gen: number;
 }
 
 const OFF = 1 << 20;
@@ -166,7 +168,7 @@ export class TileManager {
       if (level >= 2) {
         const ir = this.getRec(level, tx, tz);
         ir.lastWanted = this.frame;
-        if (ir.slot < 0 && !ir.data) this.pool.wantJob(ir.key, d + 420 - level * 60, 'tile', level, tx, tz);
+        if ((ir.slot < 0 && !ir.data) || (ir.slot >= 0 && this.stale(ir))) this.pool.wantJob(genKey(ir.key, CONFIG.terrain.biomes.genVersion), d + 420 - level * 60, 'tile', level, tx, tz);
       }
       const l = level - 1;
       this.visit(l, tx * 2, tz * 2, cx, cy, cz, dyCam, viewDist, lod0);
@@ -178,18 +180,25 @@ export class TileManager {
     const r = this.getRec(level, tx, tz);
     r.lastWanted = this.frame;
     this.leafList.push(r);
-    if (r.slot < 0 && !r.data) {
+    if ((r.slot < 0 && !r.data) || (r.slot >= 0 && this.stale(r))) {
       // nearer + coarser first (coarse tiles give quick coverage)
       const pr = d + level * -25;
-      this.pool.wantJob(r.key, pr, 'tile', level, tx, tz);
+      this.pool.wantJob(genKey(r.key, CONFIG.terrain.biomes.genVersion), pr, 'tile', level, tx, tz);
     }
+  }
+
+  /** W03: shown data of an older generation that the reality wave has reached. */
+  private stale(r: TileRec): boolean {
+    if (r.data) return false; // the new one is already waiting for upload
+    const size = tileSize(r.level);
+    return needsRegen(r.gen, r.tx * size + size / 2, r.tz * size + size / 2);
   }
 
   private getRec(level: number, tx: number, tz: number): TileRec {
     const k = tileKey(level, tx, tz);
     let r = this.recs.get(k);
     if (!r) {
-      r = { key: k, level, tx, tz, slot: -1, data: null, minY: 0, maxY: 0, lastDrawn: -1, lastWanted: -1, lakes: null };
+      r = { key: k, level, tx, tz, slot: -1, data: null, minY: 0, maxY: 0, lastDrawn: -1, lastWanted: -1, lakes: null, gen: CONFIG.terrain.biomes.genVersion };
       this.recs.set(k, r);
     }
     return r;
@@ -235,7 +244,10 @@ export class TileManager {
   onTile(key: number, data: TileMesh): void {
     const r = this.recs.get(tileKey(data.level, data.tx, data.tz));
     if (!r) return;
-    void key;
+    // W03: results carry the generation they were requested with; an older one never replaces a newer one
+    const gen = genOf(key, CONFIG.terrain.biomes.genVersion);
+    if (r.slot >= 0 && gen < r.gen) return;
+    r.gen = gen;
     r.data = data;
     r.minY = data.minY;
     r.maxY = data.maxY;
@@ -253,7 +265,7 @@ export class TileManager {
         r.data = null; // not needed any more
         continue;
       }
-      const slot = this.allocSlot();
+      const slot = r.slot >= 0 ? r.slot : this.allocSlot(); // W03: a regenerated tile reuses its slot in place
       if (slot < 0) {
         this.stats.overflow++;
         r.data = null;

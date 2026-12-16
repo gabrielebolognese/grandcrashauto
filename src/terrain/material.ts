@@ -115,10 +115,12 @@ export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMater
   } catch (err) {
     console.warn('[terrain] env.patchMaterial failed', err);
   }
-  chain(mat, 'terrain-ground-v2', (shader) => {
+  chain(mat, 'terrain-ground-v3', (shader) => {
     const G = GLOBAL_UNIFORMS;
     shader.uniforms.uSnowLine = G.uSnowLine;
     shader.uniforms.uSnow = G.uSnow;
+    shader.uniforms.uTime = G.uTime;
+    shader.uniforms.uOrigin = G.uOrigin;
     shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
     shader.uniforms.uTSnowJitter = TERRAIN_UNIFORMS.uTSnowJitter;
     shader.vertexShader = shader.vertexShader
@@ -132,7 +134,10 @@ uniform float uSnow;
 uniform float uTSnowJitter;
 uniform vec3 uTSquash;
 uniform vec4 uTHaze;
-varying float vSnowAmt;`,
+varying float vSnowAmt;
+flat varying float vStyle;
+varying float vStyleW;
+varying float vSnowOff;`,
       )
       .replace(
         '#include <color_vertex>',
@@ -150,6 +155,10 @@ varying float vSnowAmt;`,
   float lineOff = sb > 254.5 ? 1e5 : (sb - 128.0) * 32.0;
   float line = uSnowLine + lineOff - uSnow * 420.0 + (aSnow.y - 0.5) * uTSnowJitter;
   vSnowAmt = smoothstep(line - 14.0, line + 14.0, vTWorld.y) * smoothstep(0.3, 0.8, aSnow.x);
+  vSnowOff = lineOff;
+  // W03 ground style (flat: a border triangle takes one style; its weight fades the effect toward the border)
+  vStyle = floor(aStyle.x * 255.0 + 0.5);
+  vStyleW = aStyle.y;
   float d = vTDist;
   if (uTHaze.z > 0.5 && d > uTSquash.x) {
     float d2 = uTSquash.x + (uTSquash.y - uTSquash.x) * (1.0 - exp(-(d - uTSquash.x) / uTSquash.z));
@@ -159,16 +168,127 @@ varying float vSnowAmt;`,
 }
 `,
     );
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vSnowAmt;')
+    const fs0 = shader.fragmentShader;
+    const decl = (u: string) => (fs0.includes(u) ? '' : u + '\n'); // the env wet patch may already declare them
+    shader.fragmentShader = fs0
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying float vSnowAmt;
+flat varying float vStyle;
+varying float vStyleW;
+varying float vSnowOff;
+#define ENV_SNOW_LINE_OFFSET vSnowOff
+${decl('uniform float uTime;')}${decl('uniform vec3 uOrigin;')}`,
+      )
+      .replace('void main() {', GROUND_STYLE_FNS + '\nvoid main() {')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.98), vSnowAmt);`,
-      );
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.98), vSnowAmt);
+${GROUND_STYLE_COLOR}`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (stRough >= 0.0) roughnessFactor = mix(roughnessFactor, stRough, stW);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (stMetal >= 0.0) metalnessFactor = mix(metalnessFactor, stMetal, stW);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + GROUND_STYLE_NORMAL)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += stEmit;');
   });
   return mat;
 }
+
+/**
+ * W03 ground styles (per-vertex aStyle → vStyle): 0 standard · 1 mirror · 2 grid · 3 voxel · 4 gloss · 5 lava ·
+ * 6 ice · 7 crystal · 8 ash · 9 veins. ONE program for every biome (compiled at warm-up); patterns from ABSOLUTE
+ * positions (vTWorld + uOrigin) so they never jump on an origin shift.
+ */
+const GROUND_STYLE_FNS = /* glsl */ `
+float stHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float stNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(stHash(i), stHash(i + vec2(1.0, 0.0)), f.x), mix(stHash(i + vec2(0.0, 1.0)), stHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+`;
+const GROUND_STYLE_COLOR = /* glsl */ `
+float stW = clamp(vStyleW, 0.0, 1.0);
+int st = int(vStyle + 0.5);
+vec3 stEmit = vec3(0.0);
+float stRough = -1.0;
+float stMetal = -1.0;
+if (st != 0 && stW > 0.01) {
+  vec2 stP = vTWorld.xz + uOrigin.xz;
+  vec3 stBase = diffuseColor.rgb;
+  if (st == 1) {
+    // mirror: a polished plain reflecting the sky (env map)
+    stRough = 0.04;
+    stMetal = 0.9;
+    diffuseColor.rgb = mix(stBase, stBase * 0.5 + 0.45, stW * 0.6);
+  } else if (st == 2) {
+    // grid: dark ground, glowing lines every 32 m (fine 8 m lines fainter), brighter at night
+    vec2 g = abs(fract(stP / 32.0 - 0.5) - 0.5) * 32.0;
+    vec2 g2 = abs(fract(stP / 8.0 - 0.5) - 0.5) * 8.0;
+    float ln = 1.0 - smoothstep(0.12, 0.8, min(g.x, g.y));
+    float ln2 = (1.0 - smoothstep(0.04, 0.3, min(g2.x, g2.y))) * 0.3;
+    diffuseColor.rgb = mix(stBase, stBase * 0.22, stW * 0.8);
+    stEmit = stBase * (ln + ln2) * (0.7 + 2.6 * uNight) * 1.6 * stW;
+    stRough = 0.35;
+    stMetal = 0.35;
+  } else if (st == 3) {
+    // voxel: 2 m colour cells (normals snapped below)
+    float h = stHash(floor(stP / 2.0));
+    diffuseColor.rgb *= mix(1.0, 0.86 + 0.28 * h, stW);
+  } else if (st == 4) {
+    stRough = 0.2;
+    stMetal = 0.06;
+  } else if (st == 5) {
+    // lava: black crust, slowly flowing glowing cracks
+    float n1 = stNoise(stP * 0.035 + vec2(uTime * 0.02, uTime * 0.013));
+    float n2 = stNoise(stP * 0.11 - vec2(uTime * 0.03, 0.0));
+    float crack = smoothstep(0.6, 0.76, n1 * 0.7 + n2 * 0.3);
+    diffuseColor.rgb = mix(stBase, vec3(0.07, 0.055, 0.05), stW * 0.8);
+    stEmit = vec3(1.0, 0.3, 0.05) * crack * (1.6 + 0.6 * sin(uTime * 1.7 + n2 * 9.0)) * stW;
+    stRough = 0.92;
+  } else if (st == 6) {
+    // ice: pale glossy sheet with white crack lines
+    float cr = 1.0 - smoothstep(0.0, 0.03, abs(stNoise(stP * 0.06) - 0.5));
+    diffuseColor.rgb = mix(stBase, vec3(0.78, 0.9, 0.98), stW * 0.55);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), cr * 0.55 * stW);
+    stRough = 0.1;
+    stMetal = 0.12;
+  } else if (st == 7) {
+    // crystal: twinkling glints
+    float h = stHash(floor(stP * 1.3));
+    float tw = step(0.93, h) * (0.5 + 0.5 * sin(uTime * 3.0 + h * 50.0));
+    stEmit = vec3(0.8, 0.95, 1.0) * tw * (0.6 + 1.6 * uNight) * stW;
+    stRough = 0.22;
+    stMetal = 0.2;
+  } else if (st == 8) {
+    // ash: matte, darker, embers winking at night
+    float h = stHash(floor(stP * 0.7) + floor(uTime * 0.25));
+    diffuseColor.rgb = mix(stBase, stBase * 0.55, stW);
+    stEmit = vec3(1.0, 0.38, 0.08) * step(0.985, h) * uNight * 1.6 * stW;
+    stRough = 1.0;
+  } else if (st == 9) {
+    // veins: thin glowing lines in the ground colour
+    float v = abs(stNoise(stP * 0.02) - 0.5) + 0.35 * abs(stNoise(stP * 0.07 + 3.1) - 0.5);
+    float ln = 1.0 - smoothstep(0.0, 0.03, v);
+    stEmit = stBase * 2.6 * ln * (0.35 + 1.8 * uNight) * stW;
+  }
+}
+`;
+const GROUND_STYLE_NORMAL = /* glsl */ `
+if (st == 3 && stW > 0.5) {
+  vec3 stWN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+  vec3 stA = abs(stWN);
+  vec3 stSN = stA.y >= stA.x && stA.y >= stA.z ? vec3(0.0, sign(stWN.y), 0.0) : stA.x >= stA.z ? vec3(sign(stWN.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(stWN.z));
+  normal = normalize((viewMatrix * vec4(stSN, 0.0)).xyz);
+}
+`;
 
 /** Trees / bushes: vertex + instance colours, wind sway, haze. */
 export function createFoliageMaterial(ctx: GameContext): THREE.MeshStandardMaterial {
@@ -180,6 +300,15 @@ export function createFoliageMaterial(ctx: GameContext): THREE.MeshStandardMater
     /* optional */
   }
   chain(mat, 'terrain-foliage-v1', (shader) => {
+    addSway(shader);
+    addHaze(shader);
+  });
+  return mat;
+}
+
+/** Foliage wind sway (instanced, height-weighted, phase from the ABSOLUTE instance position). */
+function addSway(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  {
     const G = GLOBAL_UNIFORMS;
     shader.uniforms.uTime = G.uTime;
     shader.uniforms.uWind = G.uWind;
@@ -206,7 +335,61 @@ export function createFoliageMaterial(ctx: GameContext): THREE.MeshStandardMater
 }
 #endif`,
       );
+  }
+}
+
+/**
+ * W03 glow models (violet canopies, lantern pods, neon flora): foliage sway + emissive = vertex colour × instance tint
+ * × aGlow × night (a faint glow by day). Shared by every biome: no per-biome material, compiled at warm-up.
+ */
+export function createGlowMaterial(ctx: GameContext): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0, fog: false });
+  mat.name = 'terrain.glow';
+  try {
+    ctx.env.patchMaterial?.(mat, 'foliage');
+  } catch {
+    /* optional */
+  }
+  chain(mat, 'terrain-glow-v1', (shader) => {
+    addSway(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
     addHaze(shader);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGlow;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+totalEmissiveRadiance += vColor.rgb * vGlow * (0.16 + 2.4 * smoothstep(0.15, 0.75, uNight));
+#endif`,
+      );
+  });
+  return mat;
+}
+
+/** W03 glass / crystal models: glossy, env-reflective, a fresnel rim that glows a little (more at night). */
+export function createGlassMaterial(ctx: GameContext): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.07, metalness: 0.3, fog: false, envMapIntensity: 1.8 });
+  mat.name = 'terrain.glass';
+  try {
+    ctx.env.patchMaterial?.(mat, 'building');
+  } catch {
+    /* optional */
+  }
+  chain(mat, 'terrain-glass-v1', (shader) => {
+    addHaze(shader);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+{
+  float fr = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);
+  totalEmissiveRadiance += vColor.rgb * (0.1 + 0.7 * fr) * (0.45 + 0.9 * uNight);
+}
+#endif`,
+    );
   });
   return mat;
 }

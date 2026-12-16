@@ -149,7 +149,11 @@ ${GLSL_NOISE}`,
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.7, envPuddle);
     // Snow: above the snow line on up-facing faces (ragged edge), plus settled snow while it snows.
     float envSnowEdge = (envVN(envPA * 0.045) - 0.5) * 70.0;
-    float envAlt = smoothstep(uSnowLine - 45.0, uSnowLine + 25.0, vEnvWorld.y + envSnowEdge) * ${f(k[3])};
+    float envLine = uSnowLine;
+    #ifdef ENV_SNOW_LINE_OFFSET
+    envLine += ENV_SNOW_LINE_OFFSET; // W03: per-biome snow line (terrain ground)
+    #endif
+    float envAlt = smoothstep(envLine - 45.0, envLine + 25.0, vEnvWorld.y + envSnowEdge) * ${f(k[3])};
     float envSet = uSnow * ${f(k[4])} * smoothstep(0.25, 0.65, envVN(envPA * 0.37 + 3.0) + uSnow * 0.5);
     float envSnow = max(envAlt, envSet) * smoothstep(${f(k[5])}, ${f(Math.min(0.99, k[5] + 0.2))}, envUp) * (1.0 - envPuddle);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 1.0), envSnow);

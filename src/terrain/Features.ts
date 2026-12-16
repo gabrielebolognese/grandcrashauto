@@ -344,6 +344,18 @@ export class Features {
     }
   }
 
+  /** W03: forget every lake surface (a forced biome regenerates the land; uploaded tiles report lakes again). */
+  clearLakes(): void {
+    for (let i = this.anchors.length - 1; i >= 0; i--) {
+      const a = this.anchors[i];
+      if (!a.mesh.userData.lake) continue;
+      this.group.remove(a.mesh);
+      (a.mesh as THREE.Mesh).geometry.dispose();
+      this.anchors.splice(i, 1);
+    }
+    this.lakes.clear();
+  }
+
   /** Per frame: lighthouse beam + lamp, distance culling, lake pruning. cam* ABSOLUTE. */
   update(dt: number, camX: number, camZ: number): void {
     const night = GLOBAL_UNIFORMS.uNight.value;

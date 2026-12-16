@@ -1,5 +1,5 @@
 import { CONFIG } from '../../config';
-import { BIOME_FLAGS, BIOMES } from '../biomes/registry';
+import { BIOMES, mixOn } from '../biomes/registry';
 import type { GenSample } from '../biomes/types';
 import { biomeFieldForRect, newBiomeMix, sampleBiome } from './field';
 import { features, newSeaInfo, SHORE_Z, seaSigned } from './geo';
@@ -207,7 +207,7 @@ let rectA = 0;
  */
 export function beginGenRect(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed): void {
   rectOn = false;
-  if (!BIOME_FLAGS.needMix) return;
+  if (!mixOn()) return;
   const rf = biomeFieldForRect(minX, minZ, maxX, maxZ, seed);
   if (!rf.uniform) return;
   rectOn = true;
@@ -223,7 +223,7 @@ export function endGenRect(): void {
 
 /** The biome mix at a point into info.ba…bu (all 0 while every def is the temperate default: nothing to choose). */
 export function mixInto(ax: number, az: number, seed: number, out: TerrainInfo): void {
-  if (!BIOME_FLAGS.needMix) {
+  if (!mixOn()) {
     out.ba = out.bb = out.bc = 0;
     out.bt = out.bu = 0;
     return;
@@ -459,7 +459,7 @@ export function lakeAtCell(seed: number, ci: number, cj: number): Lake | null {
   let res: Lake | null = null;
   const T = CONFIG.terrain.lake;
   let chance = T.chance;
-  if (BIOME_FLAGS.needMix) {
+  if (mixOn()) {
     // W03: per-biome lake multiplier (violet × 1.3, desert 0…) from the mix at the cell centre
     mixInto((ci + 0.5) * T.cell, (cj + 0.5) * T.cell, seed, LAKE_MIX);
     chance *= waterMul(LAKE_MIX, 'lakes');
@@ -608,7 +608,7 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
     out.hillAmp = hillAmp;
     // W01 rivers: the channel field (independent of the land, so the defs can read g.river); carved further down
     riverField(n, ax, az, wx, wz, c, flat, hillAmp, relief, S.old, RIV);
-    if (RIV.d < 1e9 && BIOME_FLAGS.needMix) {
+    if (RIV.d < 1e9 && mixOn()) {
       const rm = waterMul(out, 'rivers'); // W03: dry biomes have no rivers, fading over their border band
       if (rm <= 0) RIV.d = 1e9;
       else RIV.weight *= rm;
@@ -674,7 +674,7 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
       const cont = n.fbm(ax / 11000 + 13.7, az / 11000 - 4.1, 3);
       const hillAmp = (9 + 78 * sstep(300, 4200, cont * 1400)) * relief;
       riverField(n, ax, az, rwx, rwz, c, flat, hillAmp, relief, S.old, RIV);
-      if (RIV.d < 1e9 && BIOME_FLAGS.needMix) {
+      if (RIV.d < 1e9 && mixOn()) {
         const rm = waterMul(out, 'rivers');
         if (rm <= 0) RIV.d = 1e9;
         else RIV.weight *= rm;

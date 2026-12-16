@@ -9,6 +9,8 @@ declare module '../core/events' {
     biomeChanged: { key: string; name: string; ring: number; prev: string | null };
     /** The camera crossed into another distance ring (0 realistic … 4 absurd). */
     ringChanged: { ring: number; prev: number };
+    /** W03: the world was forced into one biome (key '' = back to normal), with or without the reality wave. */
+    biomeForced: { key: string; name: string; wave: boolean };
   }
 }
 

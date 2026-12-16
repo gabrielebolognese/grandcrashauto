@@ -29,6 +29,28 @@ export const KEY_SCATTER = 2 ** 47;
 export const KEY_RING = 2 ** 48;
 /** W02 ring-border seam blocks: KEY_SEAM + border·1e6 + block. */
 export const KEY_SEAM = 2 ** 49;
+/** W03: every key above is < 2^50; the generation version (mod 4) rides on top (a forced biome = new jobs). */
+export const KEY_GEN = 2 ** 50;
+/** A job key tagged with a generation version. */
+export const genKey = (key: number, gen: number): number => key + (gen & 3) * KEY_GEN;
+/** The generation a result key belongs to: the newest version ≤ `current` with the same tag. */
+export function genOf(key: number, current: number): number {
+  const g4 = Math.floor(key / KEY_GEN) & 3;
+  return current - ((current - g4) & 3);
+}
+/**
+ * W03 reality wave: does something built with generation `gen` at ABSOLUTE (x, z) need regenerating now? Yes once
+ * the wave front (CONFIG.terrain.biomes.forceWave) has passed it, or at once when no wave runs.
+ */
+export function needsRegen(gen: number, x: number, z: number): boolean {
+  const B = CONFIG.terrain.biomes;
+  if (gen === B.genVersion) return false;
+  const W = B.forceWave;
+  if (W.radius < 0) return true;
+  const dx = x - W.cx;
+  const dz = z - W.cz;
+  return dx * dx + dz * dz < W.radius * W.radius;
+}
 
 const MAX_IN_FLIGHT = 3;
 
@@ -84,7 +106,16 @@ export class WorkerPool {
     }
   }
 
-  /** Request (or refresh) a job. */
+  /**
+   * W03: send the current CONFIG.terrain to every worker (a forced biome, live def tuning). Workers apply it before
+   * any job posted after this call; earlier jobs finish with the old config (their keys carry the old generation).
+   */
+  reconfigure(): void {
+    if (!this.workers.length) return;
+    const terrain = JSON.parse(JSON.stringify(CONFIG.terrain));
+    for (const { w } of this.workers) w.postMessage({ type: 'config', terrain });
+  }
+
   /** Allocation-free request for tile / chunk / scatter jobs (tile: a=level, b=tx, c=tz; others: a=cx, b=cz). */
   wantJob(key: number, priority: number, type: JobType, a: number, b: number, c = 0): void {
     if (this.inFlightKeys.has(key)) return;

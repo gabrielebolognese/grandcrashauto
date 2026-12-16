@@ -43,6 +43,13 @@ export class MountainRing {
     this.mesh.castShadow = false;
   }
 
+  /** W03: rebuild at the next update (a forced biome changed the land). */
+  invalidate(): void {
+    this.cx = 1e18;
+    this.cz = 1e18;
+    this.pendingStr = '';
+  }
+
   /** cam ABSOLUTE; request a rebuild when needed. */
   update(camX: number, camZ: number, viewDist: number): void {
     const R = CONFIG.terrain.ring;

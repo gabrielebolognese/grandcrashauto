@@ -12,15 +12,18 @@ import type { ChunkData } from './gen/chunk';
 import { cityBeach, coastDistance, lakeLevelAt, newInfo, oceanDistanceAbs, rectDist, sampleTerrain, SEA_WALL_Z, SHORE_Z } from './gen/height';
 import { GEO_STATS, halcyonSea, seaSigned, shoreToward } from './gen/geo';
 import { FIELD_STATS, findBiome as findBiomeSite, newBiomeMix, ringOfRadius, sampleBiome, warpedRadius } from './gen/field';
-import { BIOMES } from './biomes/registry';
-import type { BiomeHere, BiomeRegion } from './api';
+import { BIOME_FLAGS, biomeIndexOf, BIOMES } from './biomes/registry';
+import type { BiomeDef } from './biomes/types';
+import type { BiomeHere, BiomeRegion, SurfaceInfo } from './api';
+import { resetHeightCaches } from './gen/height';
+import { RealityWave } from './RealityWave';
 import './events';
 import type { RingMesh } from './gen/ring';
 import type { ScatterData } from './gen/scatterTypes';
 import { buildChunk } from './gen/chunk';
 import { buildScatter } from './gen/scatter';
 import { buildTile, type TileMesh } from './gen/tile';
-import { createFoliageMaterial, createRotorMaterial, createSolidMaterial, createTerrainMaterial, createWaterMaterial, updateTerrainUniforms } from './material';
+import { createFoliageMaterial, createGlassMaterial, createGlowMaterial, createRotorMaterial, createSolidMaterial, createTerrainMaterial, createWaterMaterial, updateTerrainUniforms } from './material';
 import { MountainRing } from './MountainRing';
 import { SpireSeam } from './Seam';
 import type { SeamBlockData } from './gen/seam';
@@ -70,6 +73,11 @@ export class Terrain implements ITerrain {
   private region: BiomeRegion = { a: 0, b: 0, t: 0, c: 0, u: 0, ring: 0, ringT: 0, margin: 0, id: '', key: '', name: '', keyB: '' };
   private here: BiomeHere = { id: '', key: '', name: '', ring: 0, weight: 0, keyB: '', weightB: 0, mix: { a: 0, b: 0, t: 0, c: 0, u: 0 }, rw: 0, dist: 0 };
   private findCache = new Map<string, { x: number; z: number; maxKm: number; res: { ax: number; az: number; ring: number } | null }>();
+  // W03 · reality wave + queries
+  private wave!: RealityWave;
+  private surfInfo: SurfaceInfo = { surf: 'grass', grip: 1, sink: 0, cover: 'meadow', biome: '' };
+  private nearCache = new Map<string, { frame: number; w: number }>();
+  private nearMix = newBiomeMix();
   /** decaying per-section maxima (ms) for profiling */
   private prof: Record<string, number> = { pump: 0, select: 0, upload: 0, vis: 0, colliders: 0, scatter: 0, ring: 0, features: 0 };
   private profT = 0;
@@ -95,14 +103,24 @@ export class Terrain implements ITerrain {
     const solid = createSolidMaterial(ctx, 'terrain.solid', 'building', 0.8);
     const rotor = createRotorMaterial();
     const water = createWaterMaterial();
-    this.mats.push(terrainMat, foliage, rock, solid, rotor, water);
+    const glow = createGlowMaterial(ctx);
+    const glass = createGlassMaterial(ctx);
+    this.mats.push(terrainMat, foliage, rock, solid, rotor, water, glow, glass);
 
+    // W03: ?biome=<key> starts with the whole world forced into one biome (filming, tests)
+    try {
+      const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('biome') : null;
+      const i = q ? biomeIndexOf(q) : -1;
+      if (i >= 0) (CONFIG.terrain.rings as { force: string }).force = BIOMES[i].key;
+    } catch {
+      /* no URL */
+    }
     this.pool = new WorkerPool((type, key, data, ms) => this.onResult(type, key, data, ms));
     this.pool.start(CONFIG.game.seed);
     this.tiles = new TileManager(terrainMat, this.pool);
     this.tiles.onLakes = (lakes) => this.features.addLakes(lakes, ctx.origin.offset.x, ctx.origin.offset.z);
     this.colliders = new ColliderChunks(ctx.physics, this.pool);
-    this.scatter = new ScatterRenderer(ctx, this.pool, { foliage, rock, solid, rotor });
+    this.scatter = new ScatterRenderer(ctx, this.pool, { foliage, rock, solid, rotor, glow, glass });
     this.ring = new MountainRing(terrainMat, this.pool);
     this.features = new Features(ctx.physics, solid, water);
     this.features.build(ctx.origin.offset.x, ctx.origin.offset.z);
@@ -112,6 +130,16 @@ export class Terrain implements ITerrain {
 
     const scene = ctx.engine.scene;
     scene.add(this.tiles.mesh, this.ring.mesh, this.scatter.group, this.features.group);
+    this.wave = new RealityWave();
+    scene.add(this.wave.mesh);
+    // W03: ONE D01 listener: every damage.apply breaks scatter (trees topple, crystals shatter, candy pops…)
+    ctx.events.on('damage.hit', ({ input }) => {
+      if (this.suspended) return;
+      const v = input.velocity;
+      const energy = input.kind === 'impact' && v ? Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) : input.impulse;
+      this.breakAt(input.position, input.radius, input.kind, energy);
+    });
+    ctx.events.on('damage.restored', () => this.scatter.restoreAll());
 
     ctx.events.on('originShift', ({ delta }) => {
       this.tiles.onOriginShift(delta.x, delta.z);
@@ -209,6 +237,7 @@ export class Terrain implements ITerrain {
     const t0 = performance.now();
     this.step(dt, this.ctx.engine.camera, CONFIG.terrain.uploadBudgetMs);
     this.trackBiome(this.ctx.engine.realDt);
+    this.updateWave();
     this.seam.update(dt);
     const ms = performance.now() - t0;
     this.uploadMs = this.uploadMs * 0.95 + ms * 0.05;
@@ -263,8 +292,8 @@ export class Terrain implements ITerrain {
   private onResult(type: JobType, key: number, data: unknown, _ms: number): void {
     const off = this.ctx.origin.offset;
     if (type === 'tile') this.tiles.onTile(key, data as TileMesh);
-    else if (type === 'chunk') this.colliders.onChunk(data as ChunkData);
-    else if (type === 'scatter') this.scatter.onScatter(data as ScatterData);
+    else if (type === 'chunk') this.colliders.onChunk(data as ChunkData, key);
+    else if (type === 'scatter') this.scatter.onScatter(data as ScatterData, key);
     else if (type === 'ring') this.ring.onRing(key, data as RingMesh, off.x, off.z);
     else if (type === 'seam') this.seam.onBlock(key, data as SeamBlockData);
   }
@@ -446,6 +475,137 @@ export class Terrain implements ITerrain {
     return BIOMES.map((d) => ({ id: d.id, key: d.key, name: d.name, ring: d.ring, farColor: d.farColor }));
   }
 
+  // ─────────────────────────────── W03 · biome framework ───────────────────────────────
+
+  /**
+   * W03: break scatter around a LOCAL point (trees topple charred, crystals shatter, candy pops, voxels tumble…).
+   * kind = a D01 DamageKind ('explosion', 'impact', 'bullet', 'beam', 'fire', 'lava', 'crush'…); energy = impact
+   * speed (m/s) for impacts, else the impulse. Returns the number of things broken.
+   */
+  breakAt(center: THREE.Vector3, radius: number, kind = 'explosion', energy = 60): number {
+    if (!this.ready || kind === 'shake' || kind === 'flood') return 0;
+    const off = this.ctx.origin.offset;
+    return this.scatter.breakAt(center, radius, kind, energy, off.x, off.z);
+  }
+
+  /** W03: the biome def dominant at a LOCAL point (F01 reads explosionStyle, F11/F14 ambience). */
+  biomeDefAt(x: number, z: number): BiomeDef {
+    const off = this.ctx.origin.offset;
+    const m = sampleBiome(x + off.x, z + off.z, CONFIG.game.seed, this.regionMix);
+    return BIOMES[m.a] ?? BIOMES[0];
+  }
+
+  /**
+   * W03: ground under a LOCAL point for vehicles (V01): surface name, grip / sink of the biome (mud, ice), cover name,
+   * biome key. Exact near the player (collider chunk samples), field lookup elsewhere. REUSED object.
+   */
+  surfaceInfoAt(x: number, z: number): SurfaceInfo {
+    const off = this.ctx.origin.offset;
+    const ax = x + off.x;
+    const az = z + off.z;
+    const S = this.surfInfo;
+    S.surf = this.surfaceAt(x, z);
+    S.cover = this.biomeAt(x, z);
+    const c = this.ready ? this.colliders.sampleCodes(ax, az) : null;
+    let def: BiomeDef | undefined;
+    if (c && c.region >= 0 && BIOME_FLAGS.needMix) def = BIOMES[c.region];
+    if (!def) def = BIOMES[sampleBiome(ax, az, CONFIG.game.seed, this.regionMix).a];
+    S.grip = def?.surface?.grip ?? 1;
+    S.sink = def?.surface?.sink ?? 0;
+    S.biome = def?.key ?? '';
+    return S;
+  }
+
+  /**
+   * W03: the highest weight of a biome (key / id) at the camera and on a ring of `radius` m around it (0..1). Live
+   * biome modules (`def.live`) run while this is > 0 for radius 3000. Cached per frame and key.
+   */
+  biomeWeightNear(key: string, radius = 3000): number {
+    const idx = biomeIndexOf(key);
+    if (idx < 0) return 0;
+    const ck = `${idx}:${radius}`;
+    const hit = this.nearCache.get(ck);
+    if (hit && hit.frame === this.frame) return hit.w;
+    const ax = this.camAbs.x;
+    const az = this.camAbs.z;
+    let best = 0;
+    for (let k = -1; k < 8 && best < 1; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const px = k < 0 ? ax : ax + Math.cos(a) * radius;
+      const pz = k < 0 ? az : az + Math.sin(a) * radius;
+      const m = sampleBiome(px, pz, CONFIG.game.seed, this.nearMix);
+      let w = 0;
+      if (m.a === idx) w += 1 - m.t - m.u;
+      if (m.b === idx && m.t > 0) w += m.t;
+      if (m.c === idx && m.u > 0) w += m.u;
+      if (w > best) best = w;
+    }
+    if (this.nearCache.size > 64) this.nearCache.clear();
+    this.nearCache.set(ck, { frame: this.frame, w: best });
+    return best;
+  }
+
+  /** W03: the forced biome key ('' = the normal world). */
+  get forcedBiome(): string {
+    return CONFIG.terrain.rings.force;
+  }
+
+  /**
+   * W03: turn the whole world into one biome (key / id), or back to normal (null / '' / 'off'). With `wave`, a
+   * shimmering front races outward from the camera at `biomes.wave.speed` (2 km/s): behind it tiles, colliders and
+   * scatter regenerate as the new biome and the old things pop; without, everything regenerates as it streams.
+   */
+  forceBiome(key: string | null, wave = false): { ok: boolean; key: string; name: string; error?: string } {
+    if (!this.ready) return { ok: false, key: '', name: '', error: 'terrain not ready' };
+    const k = key && key !== 'off' && key !== 'normal' && key !== 'none' ? key : '';
+    const idx = k ? biomeIndexOf(k) : -1;
+    if (k && idx < 0) return { ok: false, key: k, name: '', error: `no biome "${k}"` };
+    const next = idx >= 0 ? BIOMES[idx].key : '';
+    const R = CONFIG.terrain.rings as { force: string };
+    const name = idx >= 0 ? BIOMES[idx].name : 'the normal world';
+    if (next === R.force && !wave) return { ok: true, key: next, name };
+    R.force = next;
+    const B = CONFIG.terrain.biomes;
+    B.genVersion++;
+    const cam = this.camAbs;
+    if (wave) {
+      B.forceWave.cx = cam.x;
+      B.forceWave.cz = cam.z;
+      B.forceWave.start = this.ctx.engine.time;
+      B.forceWave.radius = 0;
+      const col = idx >= 0 ? BIOMES[idx].farColor : 0x9ee0c8;
+      this.wave.start(cam.x, cam.z, this.groundUnderCam, col);
+    } else B.forceWave.radius = -1;
+    // everything that depends on the mapping: worker config, main-thread caches, the distant ring, lakes, finds
+    resetHeightCaches();
+    this.pool.reconfigure();
+    this.scatter.newGeneration();
+    this.ring.invalidate();
+    this.features.clearLakes();
+    this.findCache.clear();
+    if (idx >= 0) this.scatter.queueBiome(idx);
+    this.lastCam.ok = false; // the camera biome snaps (title card, env) instead of easing for seconds
+    this.ctx.events.emit('biomeForced', { key: next, name, wave });
+    return { ok: true, key: next, name };
+  }
+
+  /** The reality wave's radius grows at wave.speed; past maxRadius it ends (the rest regenerates as it streams). */
+  private updateWave(): void {
+    const B = CONFIG.terrain.biomes;
+    const W = B.forceWave;
+    const off = this.ctx.origin.offset;
+    if (W.radius >= 0) {
+      W.radius = (this.ctx.engine.time - W.start) * B.wave.speed;
+      if (W.radius > B.wave.maxRadius) W.radius = -1;
+    }
+    this.wave.update(W.radius, off.x, off.z);
+  }
+
+  /** W03 `biome models`: biome model keys built so far with their drawn instances / triangles. */
+  biomeModels(): { key: string; instances: number; buckets: number; tris: number }[] {
+    return this.ready ? this.scatter.modelReport() : [];
+  }
+
   /**
    * W02: smooth the camera's biome mix (τ camTau), announce a new biome once it holds > enterWeight for enterHold s
    * (hysteresis: no flapping on borders), and the distance ring with a 150 m dead band. A camera jump > 1.5 km
@@ -609,6 +769,7 @@ export class Terrain implements ITerrain {
     this.ring?.dispose();
     this.features?.dispose();
     this.seam?.dispose();
+    this.wave?.dispose();
     for (const m of this.mats) m.dispose();
   }
 }
