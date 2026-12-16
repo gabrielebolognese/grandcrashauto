@@ -190,6 +190,13 @@ export class Cruise {
     this.offs.push(
       ev.on('weaponHit', (e) => this.onBlast(e.weapon, e.position)),
       ev.on('weaponFired', (e) => this.onShot(e.weapon, e.position, e.dir, e.team)),
+      // the last-known LOCAL positions (impact log, the cam's range test) move with the world
+      ev.on('originShift', ({ delta }) => {
+        for (const m of this.missiles) {
+          m.lx -= delta.x;
+          m.lz -= delta.z;
+        }
+      }),
     );
   }
 
