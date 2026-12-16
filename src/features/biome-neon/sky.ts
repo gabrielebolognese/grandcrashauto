@@ -250,7 +250,10 @@ export class NeonSky {
 
   /** Per frame (after env's update): weight, district tint, the retro sun and the sky glow toward it. */
   update(realDt: number, time: number, beat: number): void {
-    if (this.stepAside()) return;
+    if (this.stepAside()) {
+      this.followW07(realDt); // T3 hook (W07)
+      return;
+    }
     const mode = String(NEON_CFG.sky);
     const wi = mode === 'on' ? 1 : mode === 'off' ? 0 : this.instantWeight();
     const t = wi <= 0.38 ? 0 : wi >= 0.62 ? 1 : (wi - 0.38) / 0.24;
@@ -308,6 +311,21 @@ export class NeonSky {
     const sk = SKY_UNIFORMS.uSkySun.value;
     this.v.set(Math.sin(az), Math.max(0.02, Math.sin(THREE.MathUtils.degToRad(NEON_CFG.sunElevation))), -Math.cos(az)).normalize();
     sk.lerp(this.v, Math.min(1, w * 1.2)).normalize();
+  }
+
+  // T3 hook (W07): W07's `neon` preset owns the sky now (retro sun, planet, palette, district rain); the realm (beat,
+  // trails, fences, motes, drops: realm.ts) keeps reading `weight` / `district`, so mirror W07's neon weight here.
+  private followW07(realDt: number): void {
+    const env = this.ctx.env as unknown as { sky?: { weights?: Record<string, number> } };
+    this.weight = env.sky?.weights?.neon ?? 0;
+    this.target = this.weight;
+    const cam = this.ctx.engine.camera;
+    const o = this.ctx.origin.offset;
+    const d = neonDistrictAt(cam.position.x + o.x, cam.position.z + o.z, this.D, CONFIG.game.seed);
+    this.district = d.index;
+    this.districtEdge = d.edge;
+    this.tmp.setRGB(d.r, d.g, d.b, THREE.SRGBColorSpace);
+    this.tint.lerp(this.tmp, 1 - Math.exp(-Math.max(0, realDt) / 1.2));
   }
 
   /** Env rain hook: glowing streaks in the district colour. */

@@ -52,8 +52,11 @@ void main() {
     float hs = envHash13(ip);
     if (hs > 0.991 - 0.007 * mw * uMilky) {
       vec3 c = vec3(envHash13(ip + 1.7), envHash13(ip + 3.1), envHash13(ip + 5.3)) * 0.6 + 0.2;
-      float d = length(fp - c);
-      float b = 1.0 - smoothstep(spx * 0.3, spx * 1.05, d);
+      // W07: B23's square-ish stars (Chebyshev distance in the star cell, a touch bigger)
+      vec3 q = abs(fp - c);
+      float d = mix(length(fp - c), max(max(q.x, q.y), q.z) * 1.05, uStarSquare);
+      float sz = 1.0 + 0.8 * uStarSquare;
+      float b = 1.0 - smoothstep(spx * 0.3 * sz, spx * 1.05 * sz, d);
       float tw = 0.65 + 0.35 * sin(uTime * (1.5 + hs * 4.0) + hs * 91.0);
       float mag = clamp((hs - 0.991) / 0.009, 0.0, 1.0);
       vec3 sc = mix(vec3(1.0, 0.85, 0.7), vec3(0.75, 0.85, 1.0), envHash13(ip + 9.9));
@@ -88,6 +91,9 @@ void main() {
     moonCol += vec3(0.35, 0.45, 0.75) * pow(mc, 90.0) * 0.5;
     moonCol *= uMoon * horizonCut;
   }
+
+  // W07 biome sky extras (retro sun, ringed planet, aurora, anvils, lava glow), behind the clouds.
+  col = skyExtras(dir, col, spx / 190.0);
 
   // Weather cloud deck in front of everything.
   vec3 deckCol;

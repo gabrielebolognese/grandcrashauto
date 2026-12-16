@@ -1,3 +1,6 @@
+import type { WeatherState } from '../../game/contracts';
+import type { SkyOverrideHandle, SkyStateView } from './skyOverride';
+
 /**
  * Optional IEnvironment members added by T3 (O01 seas, lakes & rivers) by module augmentation (contracts.ts stays
  * add-only/untouched). Coordinates LOCAL (absolute = local + ctx.origin.offset).
@@ -27,6 +30,29 @@ declare module '../../game/contracts' {
     rainBurst?(strength: number, seconds: number): void;
     /** W04: the camera biome's fog distance multiplier (smoothed; thick jungle air < 1, clear salt flats > 1). */
     readonly biomeDistanceMul?: number;
+
+    // ── W07 · biome skies & perpetual night (src/world/env/skyOverride.ts) ──
+    /** W07: the raw world weather sim (`weather` is the EFFECTIVE local state: biome-sky floors / ceilings applied). */
+    readonly worldWeather?: WeatherState;
+    /** W07: max(world storm, Σ preset weight × its storm floor): drives the lightning schedulers (E03, B25). */
+    readonly stormEffective?: number;
+    /** W07: strike-rate multiplier of the active sky presets (the storm sky: 3.5 = "constant lightning"). */
+    readonly lightningRate?: number;
+    /** W07: true = E03 owns ambient storm lightning (env's own scheduler stays quiet). */
+    suppressAmbientLightning?: boolean;
+    /**
+     * W07: an external flash (strike, bolide, blast) brightens sky, clouds, sun and hemi like a lightning flash:
+     * flash = max(own, external), decaying over `decayS`; `color` tints it (default lightning blue-white).
+     */
+    addFlash?(peak: number, decayS?: number, color?: import('three').ColorRepresentation): void;
+    /** W07: push a registered sky preset anywhere (weight 0..1, fade-in seconds); null when the preset is unknown. */
+    pushSkyOverride?(id: string, weight?: number, fadeS?: number): SkyOverrideHandle | null;
+    /** W07: fade a pushed override out (seconds). */
+    releaseSkyOverride?(handle: SkyOverrideHandle | null | undefined, fadeS?: number): void;
+    /** W07: is this sky preset registered? */
+    hasSkyPreset?(id: string): boolean;
+    /** W07: the sky you see: dominant preset (≥ 0.5), live weights per preset, their sum. */
+    readonly sky?: SkyStateView;
   }
 }
 

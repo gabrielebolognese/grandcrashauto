@@ -254,6 +254,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `GiantInfo.radius` added. Giants.find no longer parses 'nearest' / kind words ('tree', 'mushroom') as base-36 ids
   (they resolved random giants hundreds of km away). The B16 def keeps `giants: []` (T4's ask: never add a rule).
 
+- **W07 biome skies & perpetual night** (2026-12-16):
+  - `src/world/env/skyTypes.ts` (PURE: SkyPreset, BiomeSky — W03 types.ts re-exports BiomeSky), `skyOverride.ts`
+    (registry `registerSkyPreset` / `hasSkyPreset` / `skyPresetIds`, re-registering an id REPLACES it; `SkyOverride`
+    runtime). Built-in presets live in `CONFIG.env.skyOverride.presets` (neon replace, storm / volcanic / aurora tint),
+    registered by reference (live-tunable). Biome skies resolve once per registry version: a def naming a preset with
+    only implied shorthands (B23: forceNight + its fx) shares the preset entry ('neon'); look data of its own → inline
+    entry `biome.<key>` (B08 arctic, B16 titans).
+  - Weights: S = max(F, (1 − fk)·max((1 − off)·B, E)); B from `biomeHere().mix` (instant, 3 slots) + 8 `regionAt`
+    ring samples above 1 km agl, sharpened per preset (`edge`), τ 0.4 s, snap on camera jumps > 1.5 km; F = force
+    (τ 1.2); E = handles (τ = fadeS / 3). Env: palette P_w → `override.apply` (≤ 3 presets: replace samples its sun
+    elevation, tint the clock; weather (floor/ceil) applied BEFORE the preset colours so they are the final look;
+    tint colours × night dim) → W03 applyBiome → world light → replace-preset light mix (dirW / litW sums) → glow dir.
+  - `env.weather` = EFFECTIVE weather (`eff`), `env.worldWeather` = raw sim; `stormEffective`, `lightningRate`,
+    `addFlash(peak, decay, color)` (uFlashTint), `pushSkyOverride` / `releaseSkyOverride` / `hasSkyPreset`, `env.sky`
+    (live view: T4's neon realm reads `sky.weights.neon`). The dome field is `skyDome` now.
+  - Shaders: SKY_UNIFORMS uOv* + `skyExtras(dir, col, px)` in GLSL_ENV_PARS (retro sun, planet, aurora, anvils, lava
+    glow), called by Sky.ts (dome + PMREM capture) and Ocean (reflection); ash deck in cloudDeck; cumulus underglow.
+  - Lightning: env's own scheduler × rate when E03 is absent; with E03 (`suppressAmbientLightning`) W07 adds
+    (rate − 1)× extra bolts through `features.stormstrike.strike({to, source:'sky'})`; a storm dominant strikes on
+    frame one. B25's realm scheduler (`features.biomeStorm.realmWeight > 0.5`) is respected.
+  - Feature `src/features/biomesky/`: `biomesky status|list|force|push|release|border|go|demo`, places
+    `sky.<neon|storm|volcanic|aurora>-border` (bisection on the realm weight from the nearest site, cached 20 km),
+    God → Time & Weather → Sky (choice with a live `options` getter) + "Fly into eternal night", Codex W07,
+    gca.json().features.sky, toast on forced / pushed skies. Fragment W07.md.
+  - Marked hooks: biome-neon/sky.ts `followW07` (T4's adapter steps aside when `pushSkyOverride` exists; the realm's
+    weight / district now mirror W07), b25-storm.ts `sky: { preset: 'storm' }`. T4's `neon sky on|off` still works
+    (W07 reads `CONFIG.features.neon.sky`).
+
 ## Gotchas
 - W04-b: D03 settles every landed piece on its OWN box: keep the top segment's box near the trunk's thickness (a fat
   crown box props its piece up → a step at the joint). D03 drops (instead of toppling) a block whose AABB width × 1.2
@@ -299,6 +327,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - A def's `height()` must not call baseHeight/sampleTerrain (shared scratch state in rawHeight: RIV, GEN).
 - Ids sort the biome index: non-B test defs use ids that sort after 'B27' (W03T) so B indices never shift.
 - Draw budget: every 3-LOD model = up to 3 draw calls; keep ≤ 3 three-LOD models per biome (≤ 10 calls per biome).
+- W07: district tints must rotate HUE (HSL, shorter arc) at constant luminance: a linear RGB lerp pink → toxic green
+  reads khaki (the smoke run's horizon). Python edits on Windows: open with `newline=''` or files turn CRLF.
 
 ## Decisions (W03)
 - The forced biome stays `CONFIG.terrain.rings.force` (W02's field reads it); `CONFIG.terrain.biomes` holds the
@@ -359,7 +389,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - D05 (T6): `ctx.fire.ignite` is duck-typed in Scatter.ignite (TODO(D05)); `terrain.charTrees?(center, r)` exists for
   its burnt cells. Until D05 lands, ignitions are rate-limited `fx.fuelFire` patches (`scatter.fallbackFires`/s).
 - B12 / B18 / B13: rules set `collider` / `bounce` / `ignite`; giants (W04) need their own colliders (segments).
-- W07: read `env.biomeSky` (TODO(W07) in Environment) and the per-biome horizon tint (applyBiome lerps 0.3).
+- W07 follow-ups: B26 / B27 defs (T4) should name `sky: { preset: 'neon' }`; G10 registers bloodRed / eclipse and
+  writes `CONFIG.env.skyOverride.force`; E01 pushes `volcanic`; F16 replaces ovAurora; storm cloud base 400 m not done.
 - F01 reads `terrain.biomeDefAt(x,z).explosionStyle`; F11/F14 read `BIOMES[...].ambience` on `biomeChanged`; V01 reads
   `terrain.surfaceInfoAt` (grip/sink); live modules gate on `terrain.biomeWeightNear(key, 3000) > 0`.
 - B-specs: the sea surface is B01 (lake water) — O01/B01 may read `regionAt`.

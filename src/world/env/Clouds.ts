@@ -68,7 +68,8 @@ void main() {
   float back = pow(max(dot(-V, L), 0.0), 5.0);
   col += uCloudLit * rim * (0.12 + 1.3 * back);
   col *= 1.4;
-  col += vec3(0.7, 0.75, 1.0) * uLightning * 0.9 * (0.4 + vH);
+  col += uFlashTint * uLightning * 0.85 * (0.4 + vH);
+  col += uOvTint2 * (1.0 - vH) * 1.4; // W07: cloud bases lit from below (lava glow)
   float haze = 1.0 - exp(-vTrueDist / uCloudHaze);
   col = envHaze(col, -V, haze * 0.92);
   gl_FragColor = vec4(col, 1.0);

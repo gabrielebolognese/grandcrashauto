@@ -278,9 +278,11 @@ void main() {
 
   vec3 L = uSunDir;
   vec3 R = reflect(-V, N);
-  vec3 refl = skyColor(normalize(vec3(R.x, abs(R.y) + 0.2, R.z)));
+  vec3 Rs = normalize(vec3(R.x, abs(R.y) + 0.2, R.z));
+  vec3 refl = skyColor(Rs);
+  refl = skyExtras(Rs, refl, 0.004); // W07: the retro sun / planet / aurora mirrored in the water
   refl = mix(refl, mix(uCloudLit, uCloudShade, 0.55), smoothstep(0.3, 1.0, uCover) * 0.85);
-  refl += vec3(0.7, 0.75, 1.0) * uLightning * 1.5;
+  refl += uFlashTint * uLightning * 1.4;
   float NdV = clamp(dot(N, V), 0.0, 1.0);
   float fres = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
 

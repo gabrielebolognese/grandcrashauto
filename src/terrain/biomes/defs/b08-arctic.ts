@@ -17,4 +17,7 @@ export default defineBiome({
   farColor: 0xdde8f2,
   // B08 tabular bergs 300–600 m (W04 giants, shatter)
   giants: [GIANT_RULES.berg],
+  // W07 (B08 sky data): a low sun all day (≤ 18°: long golden-pink light), pink horizon, crisp air, more stars, aurora
+  // curtains every night
+  sky: { fx: ['aurora'], clampSunElevation: [-90, 18], zenith: 0x7fa8e0, horizon: 0xf4c6d0, haze: 0xdce8f4, fogFarMul: 1.2, starsMul: 1.4, tintStrength: 0.7, edge: 0.6 },
 });

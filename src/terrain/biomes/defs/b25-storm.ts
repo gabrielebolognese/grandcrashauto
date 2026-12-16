@@ -14,4 +14,5 @@ export default defineBiome({
   weight: 1,
   relief: { min: 0, max: 300 },
   farColor: 0x1e2230,
+  sky: { preset: 'storm' }, // T3 hook (W07): B25.md's sky (storm floor, anvils, constant lightning) until T4 fills the def
 });

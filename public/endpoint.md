@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 278 · 2026-12-16
+Endpoint version: 279 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3635,6 +3635,54 @@ Filmable scenes:
 - "Giant trench": `day; biome go mushrooms agl 300; wait 3; giant fell nearest e; cam director; wait 20; mods`
 - "Scarred valley": `day; fly jumbo at 0 3000 agl 300; crater 120 40; wait 2; trench 800 35 18; wait 3`
 
+### W07 · Biome skies & perpetual night
+
+What it is: **some lands bring their own sky, regardless of the clock.** The **Neon Realm** (B23, ring 4 due south)
+is eternal night: ink-violet sky, a hot-pink horizon band, a huge **striped synthwave sun** sitting on the southern
+horizon (it rises out of the haze as you cross in), a **ringed magenta planet** high in the north-north-east,
+square stars, a dim violet key light, district-coloured horizon / fog / clouds / rain, and every window, streetlight
+and neon edge below switches on. The world clock still says 12:00. The **Storm Realm** (B25) is a slate-black sky
+with rain, wind, dark anvil clouds on the horizon and lightning **3.5× as often** as a world storm. The **Volcanic
+Lands** (B09) burn under a red ash sky: swollen dim red sun, an ash deck lit orange from below, falling ash. The
+**arctic tundra** (B08) keeps a low golden sun all day and gets **aurora curtains** every clear night. Fly back out
+and the true time of day returns through a dusk. Above 1 km the sky reads the land around you (R = 1.5 × altitude),
+so it turns before you reach a border far below. A teleport into a realm is a hard cut (the storm realm strikes on
+frame one). Precedence: **forced sky > event skies / biome skies > world weather**. One sun light, one hemisphere
+light, no new lights, no shader recompiles: everything is a palette blend. Reset (R) changes nothing.
+
+`env.weather` is now the weather you SEE where you are (biome floors / ceilings applied: grip, wipers, rain sound
+follow it); the world clock and world weather keep running underneath (`time`, `weather` still set them).
+
+| Command | Example / what it prints |
+|---|---|
+| `biomesky` / `biomesky status` | `{"dominant":"neon","weights":{"neon":1},"total":1,"night":1,"clockHours":12,"stormEffective":0.15,"lightningRate":1,"force":"auto","pushed":0}` |
+| `biomesky force <preset>` | `biomesky force neon` · `storm` · `volcanic` · `aurora` (any registered preset, anywhere; ~3 s crossfade) |
+| `biomesky force auto` / `off` | back to biome skies / world sky only (no biome skies at all) |
+| `biomesky push <preset> [weight 0..1] [fadeS]` | `biomesky push volcanic 1 3` → red ash sky in ~3 s (like an eruption would) |
+| `biomesky release <preset\|all> [fadeS]` | `biomesky release volcanic 4` → back to the world palette |
+| `biomesky list` | registered presets (mode, label) and which biome uses which sky |
+| `biomesky border [preset]` | the start point 3 km outside the nearest realm of that sky (absolute x z, heading in) |
+| `biomesky go [preset] [wraith\|viper\|hammerhead]` | a jet 3 km outside that realm's border, 300 m up, 250 m/s, heading in |
+| `biomesky demo [preset]` | same, at world noon first (the Codex TRY IT) |
+| `teleport sky.neon-border` | also `sky.storm-border`, `sky.volcanic-border`, `sky.aurora-border` (Teleport → Biomes, arrive 300 m up at 250 m/s facing in) |
+
+God menu: Tab / pad GOD / phone ☰ → **Time & Weather → Sky**: Auto (biome skies) · World only · Neon night ·
+Storm sky · Ash sky · Aurora night (+ presets other features register), and **Fly into eternal night** (the demo).
+`gca.json().features.sky` = `{ dominant, weights, night, stormEffective, force }`.
+Event `skyOverride {dominant, previous, label, source}` when the dominant sky changes (crosses 0.5).
+
+For other features (code): `registerSkyPreset({ id, mode: 'replace'|'tint', colors, numbers, light, weatherFloor,
+features: { retroSun, ringedPlanet, ash, aurora, anvils }, … })` (src/world/env/skyOverride.ts),
+`ctx.env.pushSkyOverride(id, weight, fadeS) → handle`, `releaseSkyOverride(handle, fadeS)`, `hasSkyPreset(id)`,
+`env.sky {dominant, weights, total}`, `env.addFlash(peak, decayS, color)`, `env.stormEffective`, `env.worldWeather`.
+
+Filmable scene (day to eternal night in one take):
+```
+biomesky demo neon; wait 20
+```
+or by hand: `day; teleport sky.neon-border; wait 20` (in whatever you are). Storm cut: `day; biomesky force storm;
+wait 6` (rain, black sky, anvils, lightning within seconds), then `biomesky force auto`.
+
 ### X01 · Weapons (fire, cycle, the wheel)
 
 Whatever you control has a loadout: the car, the plane you fly, you on foot (later: trucks, jets, helis, ships, the
@@ -3937,6 +3985,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v279 · 2026-12-16:** Cross into the Neon Realm and it is night forever (striped retro sun, ringed planet, square stars, lit city) while the clock says noon; the Storm Realm turns slate black with constant lightning, the Volcanic Lands get a red ash sky, the tundra aurora curtains. Try it: Tab → Time & Weather → Sky (force Neon / Storm / Volcanic / Aurora) or 'Fly into eternal night'; commands biomesky force neon / biomesky demo neon.
 
 - **v278 · 2026-12-16:** F1 and Tab now open the Codex / god menu every time (a key released inside the search box no longer swallows the next press). TRY IT on the god tools (slow-mo, director, map, teleport, Become, spawn, bookmarks) now captions the exact key to press on your device.
 

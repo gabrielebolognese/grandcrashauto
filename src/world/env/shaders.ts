@@ -34,6 +34,33 @@ export const SKY_UNIFORMS = {
   /** Ambient irradiance (hemisphere sky colour × intensity). */
   uAmbient: { value: new THREE.Color(1, 1, 1) },
   uAmbientGround: { value: new THREE.Color(0.5, 0.5, 0.6) },
+  // ── W07 · biome sky extras (src/world/env/skyOverride.ts writes them; 0 = off, uniform-gated branches) ──
+  /** Retro synthwave sun + neon horizon band weight. */
+  uOvNeon: { value: 0 },
+  /** Ringed planet weight. */
+  uOvPlanet: { value: 0 },
+  /** Ash deck weight (volcanic). */
+  uOvAsh: { value: 0 },
+  /** Aurora curtains (× night). F16 upgrades them. */
+  uOvAurora: { value: 0 },
+  /** Cumulonimbus anvil silhouettes on the horizon (storm), lit by the flashes. */
+  uOvAnvil: { value: 0 },
+  /** Square-ish stars (B23) 0..1. */
+  uStarSquare: { value: 0 },
+  uRetroSunDir: { value: new THREE.Vector3(0, 0.05, 1).normalize() },
+  uPlanetDir: { value: new THREE.Vector3(0.2, 0.6, -0.8).normalize() },
+  /** Where the planet is lit from (the retro sun, else the preset light). */
+  uPlanetLight: { value: new THREE.Vector3(0, 0.05, 1).normalize() },
+  /** x = retro sun radius, y = planet radius (radians). */
+  uOvSizes: { value: new THREE.Vector2(0.122, 0.061) },
+  uOvSunTop: { value: new THREE.Color(1, 0.8, 0.07) },
+  uOvSunBottom: { value: new THREE.Color(1, 0.03, 0.63) },
+  /** Neon horizon band colour (the mixed horizon). */
+  uOvTint: { value: new THREE.Color() },
+  /** Underglow (lava-lit cloud bases, horizon glow): colour × strength. */
+  uOvTint2: { value: new THREE.Color(0, 0, 0) },
+  /** Colour of the current sky flash (lightning blue-white; `env.addFlash` colours: blasts, bolides). */
+  uFlashTint: { value: new THREE.Color(0.75, 0.8, 1.0) },
 };
 
 /** Uniforms every env material gets (globals + sky). Spread into a material's uniforms (keeps object identity). */
@@ -88,6 +115,21 @@ uniform float uWhiteout;
 uniform vec3 uSunLight;
 uniform vec3 uAmbient;
 uniform vec3 uAmbientGround;
+uniform float uOvNeon;
+uniform float uOvPlanet;
+uniform float uOvAsh;
+uniform float uOvAurora;
+uniform float uOvAnvil;
+uniform float uStarSquare;
+uniform vec3 uRetroSunDir;
+uniform vec3 uPlanetDir;
+uniform vec3 uPlanetLight;
+uniform vec2 uOvSizes;
+uniform vec3 uOvSunTop;
+uniform vec3 uOvSunBottom;
+uniform vec3 uOvTint;
+uniform vec3 uOvTint2;
+uniform vec3 uFlashTint;
 
 float envHash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -125,8 +167,127 @@ float cloudDeck(vec3 dir, out vec3 deckCol) {
   float dens = smoothstep(0.35, 1.0, n) * uCover;
   deckCol = mix(uCloudLit, uCloudShade, 0.35 + 0.5 * dens);
   deckCol += uGlow * uGlowStrength * pow(sd, 6.0) * (1.0 - dens) * 0.6;
-  deckCol += vec3(0.75, 0.8, 1.0) * uLightning * 1.1 * (0.4 + n);
+  deckCol += uFlashTint * uLightning * 1.1 * (0.4 + n);
+  if (uOvAsh > 0.001) {
+    // W07 ash deck: dark brown-grey, lit from below by the lava glow toward the horizon
+    deckCol = mix(deckCol, vec3(0.042, 0.023, 0.018), uOvAsh * 0.55);
+    deckCol += uOvTint2 * (0.35 + 0.65 * (1.0 - smoothstep(0.0, 0.5, hp))) * (0.5 + 0.5 * dens);
+  }
   return c * smoothstep(-0.02, 0.12, dir.y);
+}
+
+// ── W07 · biome sky extras: sky dome, its env-map capture and the ocean's reflection all call skyExtras() ──
+// Frame around a sky direction d: right (horizontal) and up, for small-angle disc coordinates.
+vec3 ovRight(vec3 d) {
+  return normalize(vec3(-d.z, 0.0, d.x) + vec3(1e-5, 0.0, 0.0));
+}
+
+// The striped synthwave sun sitting on the horizon (px = angular pixel size, radians).
+vec3 ovRetroSun(vec3 dir, vec3 col, float px) {
+  vec3 d = uRetroSunDir;
+  if (dot(dir, d) < 0.8) return col;
+  vec3 rt = ovRight(d);
+  vec3 up = cross(rt, d);
+  float R = uOvSizes.x;
+  vec2 p = vec2(dot(dir, rt), dot(dir, up)) / R;
+  float r = length(p);
+  if (r > 2.6) return col;
+  float aa = max(px / R, 0.004) * 1.5;
+  float disc = 1.0 - smoothstep(1.0 - aa, 1.0, r);
+  // 7 cut stripes from just above the middle, wider toward the bottom, drifting down
+  float t = clamp((0.25 - p.y) / 1.25, 0.0, 1.0);
+  float s = fract((p.y + uTime * 0.035) * 5.6);
+  float duty = t * 0.55;
+  float cut = (1.0 - smoothstep(duty - aa * 5.6, duty, s)) * step(0.001, t);
+  disc *= 1.0 - cut;
+  vec3 sc = mix(uOvSunBottom, uOvSunTop, smoothstep(-0.95, 0.9, p.y));
+  float halo = exp(-max(r - 1.0, 0.0) * 3.2) * (1.0 - smoothstep(1.05, 2.6, r)) * (1.0 - disc);
+  float vis = uOvNeon * smoothstep(-0.035, 0.02, dir.y); // the haze eats its lower edge
+  col = mix(col, sc * 2.2, disc * vis);
+  return col + mix(uOvSunBottom, uOvSunTop, 0.35) * halo * 0.32 * vis;
+}
+
+// A ringed magenta planet: banded body with a terminator, a tilted banded ring in front of / behind it.
+vec3 ovPlanet(vec3 dir, vec3 col, float px) {
+  vec3 d = uPlanetDir;
+  if (dot(dir, d) < 0.8) return col;
+  vec3 rt = ovRight(d);
+  vec3 up = cross(rt, d);
+  float R = uOvSizes.y;
+  vec2 p = vec2(dot(dir, rt), dot(dir, up)) / R;
+  float r = length(p);
+  if (r > 2.5) return col;
+  float aa = max(px / R, 0.004) * 1.5;
+  float disc = 1.0 - smoothstep(1.0 - aa, 1.0, r);
+  float ang = -0.38;
+  vec2 pr = vec2(cos(ang) * p.x - sin(ang) * p.y, sin(ang) * p.x + cos(ang) * p.y);
+  float rq = length(vec2(pr.x, pr.y / 0.27));
+  float ring = smoothstep(1.42, 1.5, rq) * (1.0 - smoothstep(2.12, 2.26, rq)) * (0.55 + 0.45 * sin(rq * 21.0))
+    * (1.0 - 0.6 * smoothstep(1.8, 1.86, rq) * (1.0 - smoothstep(1.9, 1.96, rq)));
+  vec3 n = vec3(p, sqrt(max(0.0, 1.0 - r * r)));
+  vec3 Lf = vec3(dot(uPlanetLight, rt), dot(uPlanetLight, up), -dot(uPlanetLight, d));
+  float lit = clamp(dot(n, normalize(Lf + vec3(0.0, 0.0, 1e-4))), 0.0, 1.0);
+  float bands = 0.82 + 0.18 * sin(p.y * 13.0 + 1.7 * sin(p.x * 3.0 + uTime * 0.02));
+  vec3 body = mix(vec3(0.09, 0.01, 0.16), vec3(1.0, 0.22, 0.78), lit) * bands * 1.6;
+  vec3 ringCol = vec3(1.0, 0.62, 0.95) * 1.5;
+  float w = uOvPlanet * smoothstep(-0.02, 0.03, dir.y);
+  float rb = ring * step(0.0, pr.y) * (1.0 - disc);
+  col = mix(col, ringCol * 0.9, rb * 0.85 * w);
+  col = mix(col, body, disc * w);
+  float rf = ring * step(pr.y, 0.0) * (0.35 + 0.65 * smoothstep(0.0, 0.25, -pr.y + 0.02));
+  col = mix(col, ringCol * (0.6 + 0.6 * lit), rf * 0.85 * w);
+  float halo = exp(-max(r - 1.0, 0.0) * 8.0) * (1.0 - disc) * 0.55;
+  return col + vec3(1.0, 0.3, 0.9) * (smoothstep(0.72, 1.0, r) * disc * 0.5 + halo) * w;
+}
+
+// Aurora curtains between ~15° and 60° elevation: a wandering hem, folds and vertical rays (F16 upgrades them).
+vec3 ovAurora(vec3 dir, vec3 col) {
+  float h = dir.y;
+  if (h < 0.2) return col;
+  float el = asin(min(h, 1.0));
+  float u = atan(dir.x, -dir.z) / 6.2831853; // one texture period per turn: seamless
+  float t = uTime * 0.012;
+  float n1 = textureLod(uCloudTex, vec2(u * 3.0 + t, 0.17), 0.0).b;
+  float fold = textureLod(uCloudTex, vec2(u * 7.0 - t * 1.7, 0.53), 0.0).b;
+  float rays = textureLod(uCloudTex, vec2(u * 23.0 + t * 0.6, 0.71), 0.0).b;
+  float base = 0.42 + 0.32 * (n1 - 0.5);
+  float above = el - base;
+  float curtain = smoothstep(-0.02, 0.02, above) * exp(-max(above, 0.0) * (5.0 - 2.5 * fold));
+  curtain *= (0.45 + 0.75 * smoothstep(0.35, 0.8, rays)) * smoothstep(0.26, 0.4, el) * (1.0 - smoothstep(0.85, 1.05, el));
+  vec3 ac = mix(vec3(0.12, 0.95, 0.42), vec3(0.45, 0.2, 0.95), smoothstep(0.05, 0.3, above));
+  return col + ac * curtain * uOvAurora * 0.9;
+}
+
+// Cumulonimbus anvils on the horizon: dark towers with flat spreading tops, lit from inside by the flashes.
+vec3 ovAnvils(vec3 dir, vec3 col) {
+  float h = dir.y;
+  if (h > 0.42 || h < -0.08) return col;
+  float u = atan(dir.x, -dir.z) / 6.2831853;
+  float n = textureLod(uCloudTex, vec2(u * 5.0, 0.37), 0.0).b;
+  float cell = smoothstep(0.42, 0.62, n);
+  float detail = textureLod(uCloudTex, vec2(u * 31.0, 0.81), 0.0).b;
+  float top = (0.05 + 0.22 * cell) * (0.85 + 0.3 * detail);
+  float plate = smoothstep(0.4, 0.58, textureLod(uCloudTex, vec2(u * 5.0 + 0.013, 0.37), 2.0).b);
+  float pTop = 0.075 + 0.23 * plate;
+  float inTower = cell * (1.0 - smoothstep(top - 0.012, top + 0.004, h));
+  float inPlate = plate * smoothstep(pTop - 0.04, pTop - 0.022, h) * (1.0 - smoothstep(pTop - 0.004, pTop + 0.008, h));
+  float a = clamp(max(inTower, inPlate), 0.0, 1.0) * smoothstep(-0.08, -0.02, h);
+  vec3 dark = mix(vec3(0.012, 0.014, 0.02), uHorizon * 0.45, 0.35);
+  dark += uFlashTint * uLightning * (0.25 + 0.75 * detail) * 0.9;
+  return mix(col, dark, a * uOvAnvil);
+}
+
+// Everything above in one call (uniform branches: ~5 tests when every weight is 0). px = angular pixel size (rad).
+vec3 skyExtras(vec3 dir, vec3 col, float px) {
+  if (uOvAurora > 0.001) col = ovAurora(dir, col);
+  if (uOvPlanet > 0.001) col = ovPlanet(dir, col, px);
+  if (uOvNeon > 0.001) {
+    col = ovRetroSun(dir, col, px);
+    col += uOvTint * exp(-max(dir.y, 0.0) * 12.0) * uOvNeon * 0.35; // hot horizon band
+  }
+  if (uOvTint2.r + uOvTint2.g + uOvTint2.b > 0.001) col += uOvTint2 * exp(-max(dir.y, 0.0) * 9.0) * 0.45; // lava glow
+  if (uOvAnvil > 0.001) col = ovAnvils(dir, col);
+  return col;
 }
 
 // Aerial perspective: blend toward the sky colour at the horizon in that direction.

@@ -1,4 +1,5 @@
 import type { Noise2 } from '../gen/noise';
+import type { BiomeSky } from '../../world/env/skyTypes';
 
 /**
  * W02 + W03 · Biome definitions: the contract every `defs/bNN-<key>.ts` file fills. PURE (no three.js, no DOM):
@@ -258,11 +259,8 @@ export interface RoadStyleRef {
   id?: string;
   [k: string]: unknown;
 }
-/** W07's sky override (a preset name and/or inline colours). W07 owns the real type. */
-export interface BiomeSky {
-  preset?: string;
-  [k: string]: unknown;
-}
+/** W07's sky override (a preset name and/or inline colours): W07 owns the type (src/world/env/skyTypes.ts, pure). */
+export type { BiomeSky } from '../../world/env/skyTypes';
 
 export type ParticleKind = 'pollen' | 'spores' | 'ash' | 'embers' | 'snow' | 'sprinkles' | 'fireflies' | 'sparks' | 'leaves' | 'dust';
 export const PARTICLE_KINDS: readonly ParticleKind[] = ['pollen', 'spores', 'ash', 'embers', 'snow', 'sprinkles', 'fireflies', 'sparks', 'leaves', 'dust'];

@@ -202,6 +202,81 @@ export const CONFIG = {
         snow: { cover: 0.94, rain: 0.6, storm: 0, fog: 0.32, wind: 5, clouds: 1, snowAll: 1 },
       },
     },
+    // W07 · biome skies & perpetual night (src/world/env/skyOverride.ts). Presets are live-tunable here; other
+    // features register theirs with registerSkyPreset. force: 'auto' (biome skies) | 'off' (world sky only) | a preset id.
+    skyOverride: {
+      force: 'auto' as string,
+      tau: 1.2, // s, crossfade of a force (≈ 3.5 s to 95 %)
+      biomeTau: 0.4, // s, on top of the camera's biome mix (teleports snap)
+      altWidenFrom: 1000, // m above the ground: the sky starts to read the biomes around you, R = ringAltGain × agl
+      ringAltGain: 1.5,
+      sampleEvery: 4, // frames between the 8 widened samples
+      refreshDelta: 0.12, // PMREM refresh when a preset weight moved this much (still ≤ 1 per 1.5 s)
+      presets: {
+        neon: {
+          label: '🌌 Neon night',
+          mode: 'replace' as const,
+          sunElevation: -16,
+          edge: 0.24,
+          colors: {
+            zenith: '#05030e', skyMid: '#1a0830', horizon: '#ff3aa0', glow: '#ffb03a', fog: '#2a0a3a', ground: '#0b0518',
+            hemiSky: '#7a4dff', hemiGround: '#1d0a3a', cloudLit: '#ff6ad5', cloudShade: '#2a0b4f',
+            waterDeep: '#0a0326', waterMid: '#1a0846', waterShallow: '#3a1a7a', sunColor: '#6a4aff',
+          },
+          numbers: { glowStrength: 1.2, sunDisk: 0, hemiIntensity: 0.75, envIntensity: 0.85, exposure: 1.12, bloomStrength: 0.95, bloomThreshold: 0.8, stars: 1, night: 1 },
+          light: { azimuthDeg: 215, elevationDeg: 38, color: '#6a4aff', intensity: 0.25, shadow: 0.45 },
+          glowDir: { azimuthDeg: 180, elevationDeg: 3 },
+          weatherCeil: { cover: 0.4 },
+          fogFarMul: 0.9,
+          cloudsMul: 0.3,
+          starSquare: 1,
+          districtTint: 0.6,
+          features: { retroSun: 1, ringedPlanet: 1 },
+          retroSun: { azimuthDeg: 180, elevationDeg: 3, radiusDeg: 7, top: '#ffe84a', bottom: '#ff2fd0' },
+          planet: { azimuthDeg: 20, elevationDeg: 38, radiusDeg: 3.5 },
+        },
+        storm: {
+          label: '⛈️ Storm sky',
+          mode: 'tint' as const,
+          tintStrength: 0.85,
+          nightDim: 0.45,
+          edge: 0.4,
+          colors: { zenith: '#0a0e18', skyMid: '#141a26', horizon: '#2a3448', fog: '#1a2030', ground: '#10131b', cloudLit: '#454e63', cloudShade: '#0d1018' },
+          weatherFloor: { cover: 1, rain: 1, storm: 1, fog: 0.25, wind: 25 },
+          weatherKind: 'storm',
+          fogFarMul: 0.5,
+          lightningMul: 3.5,
+          features: { anvils: 1 },
+        },
+        volcanic: {
+          label: '🌋 Ash sky',
+          mode: 'tint' as const,
+          tintStrength: 0.75,
+          nightDim: 0.3,
+          edge: 0.6,
+          colors: {
+            zenith: '#5a2a2a', skyMid: '#8a3e30', horizon: '#c25a3a', fog: '#7a3e32', ground: '#3a1e1a', glow: '#ff3a0a',
+            sunColor: '#ff9a5a', cloudLit: '#c47a62', cloudShade: '#3a1410', hemiSky: '#c88068', hemiGround: '#4a2420',
+          },
+          mul: { sunIntensity: 0.6, sunSize: 2.4, stars: 0.3 },
+          underglow: '#ff6a2a',
+          weatherFloor: { cover: 0.7, fog: 0.3 },
+          fogFarMul: 0.75,
+          precip: { kind: 'ash' as const, amount: 0.5, color: '#8a827a' },
+          features: { ash: 1 },
+        },
+        aurora: {
+          label: '🌠 Aurora night',
+          mode: 'tint' as const,
+          tintStrength: 0.3,
+          nightOnly: true,
+          colors: { zenith: '#03121a', skyMid: '#0a2a32', horizon: '#1d4a52', hemiSky: '#3a8a7a' },
+          numbers: { stars: 1 },
+          fogFarMul: 1.3,
+          features: { aurora: 1 },
+        },
+      },
+    },
     // Sky / light keyframes by SUN ELEVATION (deg), blended smoothly; weather is applied on top.
     keys: [
       {
