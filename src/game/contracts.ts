@@ -574,6 +574,8 @@ export interface VehicleState {
   lampLevel?: number;
   /** Part 4 (T6 · V05 tyres): bit i = tyre i is flat (FL FR RL RR = bits 0..3). 0 or absent = all inflated. */
   flatTyres?: number;
+  /** Part 4 (T6 · G02-b): game seconds of invincibility left (IPlayerVehicle.invincible). 0 or absent = takes damage. */
+  invincible?: number;
   /**
    * Part 4 (T6 · V03): length / height (m) of what is driven when it is bigger than a car: a generated vehicle's body,
    * a semi + its trailer (front bumper to the trailer's tail). Absent = measure the visual (hero cars). F03's chase

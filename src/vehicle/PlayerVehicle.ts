@@ -15,6 +15,7 @@ import { Stunts, type StuntFrame, type StuntHost } from './Stunts';
 import { Headlights } from './Headlights';
 import { EngineStall } from './Stall';
 import { Tyres } from './Tyres';
+import { Shield } from './Shield';
 import { WATER_HOOK } from '../features/water/hook'; // T3 hook (O01)
 
 /**
@@ -104,6 +105,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   private engineStall: EngineStall;
   private fire: FireHandle | null = null;
   private tyres: Tyres;
+  /** G02-b: invincibility timer + the hex bubble (IPlayerVehicle.invincible). */
+  private shield: Shield;
   /** F01 blast waves: the last huge / nuke flashes, so blastWave knows which side the wave hits (ring of 4). */
   private blastSrc: BlastSource[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, t: -1e9, nuke: false }));
   private blastHead = 0;
@@ -215,6 +218,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.stunts = new Stunts(this);
     this.engineStall = new EngineStall(ctx);
     this.tyres = new Tyres(ctx);
+    this.shield = new Shield(ctx);
     this.state = {
       position: new THREE.Vector3(),
       quaternion: new THREE.Quaternion(),
@@ -243,6 +247,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       aquaplaning: false,
       stalled: 0,
       lampLevel: 1,
+      invincible: 0,
     };
     this.frame = {
       body: null as unknown as RAPIER.RigidBody,
@@ -265,6 +270,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
 
   get mass(): number {
     return this.params.mass;
+  }
+
+  /** DamageHost (G02-b): invincible right now (Damage skips dents / glass / bumpers / crash()). */
+  get invulnerable(): boolean {
+    return this.shield.left > 0;
   }
 
   /** Live numbers for tuning / tests (not part of the contract). */
@@ -296,6 +306,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   init(): void {
     if (this.ctx.debug) (window as unknown as { __RAPIER: typeof RAPIER }).__RAPIER = RAPIER; // test scripts build tracks
     this.headlights = new Headlights(this.ctx.engine.scene);
+    this.shield.init();
     this.ctx.events.on('contact', (e) => {
       const col = this.chassisCollider;
       if (!this.active || !col) return;
@@ -478,6 +489,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.pristine.clear();
     this.setPrompt(false);
     this.headlights?.update(null, 0, false, false);
+    this.shield.hide();
     this.controller = null;
     this.chassis = null;
     this.chassisCollider = null;
@@ -667,6 +679,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
 
   // ─────────────────────────────── simulation ───────────────────────────────
   fixedUpdate(dt: number): void {
+    // G02-b: invincibility runs on game time, car or not (it covers the next car when set before a spawn)
+    if (this.shield.left > 0) {
+      this.shield.step(dt);
+      this.state.invincible = this.shield.left;
+    }
     const body = this.chassis;
     const c = this.controller;
     if (!this.active || !body || !c || !this.build || !this.visual) return;
@@ -1289,6 +1306,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     visual.setLampLevel?.(lamp);
     this.updateLights();
     visual.update(dt);
+    this.shield.frame(dt, obj, visual, !s.exploded);
   }
 
   private updateLights(): void {
@@ -1340,6 +1358,18 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   blastWave(strength: number): void {
     if (this.state.exploded || !this.chassis) return;
     const k = Math.min(1, Math.max(0, strength));
+    if (this.shield.left > 0) {
+      // G02-b invincible: the wave breaks on the shield, on the side facing the blast (no glass, dents or tyres)
+      const src = this.waveSource();
+      let dir: THREE.Vector3 | null = null;
+      if (src) {
+        const o = this.ctx.origin.offset;
+        const p = this.state.position;
+        dir = this.v2.set(src.x - o.x - p.x, src.y - p.y, src.z - o.z - p.z).applyQuaternion(this.qb.copy(this.state.quaternion).invert());
+      }
+      this.shield.absorb('blast', k, dir, this.object, this.visual);
+      return;
+    }
     this.damage.crash(k);
     const src = this.waveSource();
     const near = (k - 0.85) / 0.15; // fx.blast: strength = 0.85 + 0.15 × (1 − d / range)
@@ -1402,6 +1432,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     if (!this.active || !visual || !body || this.state.exploded || i < 0 || i >= this.nW || this.tyres.flat[i]) return false;
     const s = this.state;
     const wp = visual.dims.wheelPositions[i];
+    if (this.shield.left > 0 && cause !== 'command') {
+      // G02-b invincible: only explicit commands (`wreck tyre`, the god button) still pop a tyre
+      this.shield.absorb('tyre', 0.5, this.v1.copy(wp).sub(visual.dims.colliderOffset), this.object, visual);
+      return false;
+    }
     const up = this.v2.set(0, 1, 0).applyQuaternion(s.quaternion);
     const hub = this.hub.copy(s.wheels[i].position).addScaledVector(up, this.params.wheelRadius * this.radiusK[i] * this.tyres.radius[i]);
     const lr = wp.x >= 0 ? 1 : -1; // +X = the car's left
@@ -1453,6 +1488,12 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   crashLanding(impactSpeed: number): void {
     if (this.state.exploded) return;
     const S = CONFIG.vehicle.stunts;
+    if (this.shield.left > 0) {
+      // G02-b invincible: no dent, no explosion: the landing ripples the shield from below
+      this.ctx.events.emit('vibrate', { pattern: [40, 30, 60] });
+      this.shield.absorb('landing', Math.min(1, impactSpeed / Math.max(1, S.crashExplodeSpeed)), null, this.object, this.visual);
+      return;
+    }
     this.damage.crash(Math.min(1, Math.max(0.3, impactSpeed / S.crashExplodeSpeed)) * S.crashDamage);
     this.ctx.events.emit('vibrate', { pattern: [60, 30, 90] });
     if (impactSpeed > S.crashExplodeSpeed) {
@@ -1515,6 +1556,29 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.debris.spawn(obj, 'part', /bumper|spoiler|wing/i.test(name) ? 'plastic' : 'metal', linvel, angvel);
     this.ctx.events.emit('partDetached', { part: name, position: obj.position });
     return true;
+  }
+
+  // ─────────────────────────────── invincible (G02-b) ───────────────────────────────
+  /**
+   * Part 4 (asked by T2 · G02 ☄ meteor arrival): for `seconds` of game time blast waves, crash landings, contact
+   * dents / glass / bumpers and tyre bursts (except cause 'command') bounce off a hex shield. explode() still works.
+   * Again while up = extends it (the longer one wins); 0 = drop it now. Set without a car = covers the next one.
+   */
+  invincible(seconds: number): void {
+    this.shield.set(seconds);
+    this.state.invincible = this.shield.left;
+  }
+
+  /** DamageHost (G02-b): a contact hit bounced off the shield (`point` LOCAL world, at the contact). */
+  onShielded(point: THREE.Vector3, strength: number): void {
+    const body = this.chassis;
+    const visual = this.visual;
+    if (!body || !visual) return;
+    const t = body.translation(this.rv);
+    const r = body.rotation(this.rq);
+    this.qb.set(r.x, r.y, r.z, r.w).invert();
+    const local = this.v2.set(point.x - t.x, point.y - t.y, point.z - t.z).applyQuaternion(this.qb).sub(visual.dims.colliderOffset);
+    this.shield.absorb('contact', strength, local, this.object, visual);
   }
 
   // ─────────────────────────────── engine stall ───────────────────────────────

@@ -618,6 +618,24 @@ export const CONFIG = {
       volume: 0.8, // bang + hiss loudness (sfx bus)
       blastNear: 0.45, // huge blast: closer than this fraction of its range (0..1 = edge..centre) → 2 tyres, else 1; nuke → 2
     },
+    /**
+     * Invincible car (T6 · G02-b, src/vehicle/Shield.ts): vehicle.invincible(s) (☄ meteor arrival 2 s), command
+     * `invincible`, god toggle. Blast waves, crash landings, dents and non-command tyre bursts bounce off a hex bubble.
+     */
+    invincible: {
+      maxSeconds: 3600, // longest run one call sets (`invincible on` / the god toggle)
+      bubble: 1, // hex bubble brightness (0 = no bubble: the car is still invincible)
+      pad: 1.38, // bubble radii = chassis half extents × this + 0.2 m (length / width) …
+      padY: 1.75, // … and height (from the ground to over the roof)
+      upTime: 0.45, // s the bubble takes to rise from the ground when it comes up
+      idle: 0.34, // rim brightness while it is up …
+      idleLong: 0.1, // … settling to this after ~5 s (long runs: mostly the hits flare)
+      endTime: 0.5, // s of flicker before it drops
+      flareMin: 0.12, // contact strength (0..1) that ripples the bubble
+      hexSize: 0.34, // m across one hex cell
+      color: '#86e6ff',
+      volume: 0.5, // ping / hum loudness (sfx bus)
+    },
   },
 
   // ───────────────────────────── camera (owner: src/camera) ─────────────────────

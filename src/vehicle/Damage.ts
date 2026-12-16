@@ -20,6 +20,10 @@ export interface DamageHost {
   detachBumper(end: 'F' | 'R'): void;
   /** The chassis body touched something (belly = landing/bottoming on the ground). */
   onChassisHit?(belly: boolean, strength: number): void;
+  /** G02-b: true while invincible: no dents / glass / bumpers (impact events still go out). */
+  readonly invulnerable?: boolean;
+  /** G02-b: a contact hit bounced off the shield (`point` = LOCAL world, strength 0..1). */
+  onShielded?(point: THREE.Vector3, strength: number): void;
 }
 
 const HARD: ReadonlySet<SurfaceMaterial> = new Set<SurfaceMaterial>(['concrete', 'asphalt', 'metal', 'glass']);
@@ -153,6 +157,10 @@ export class Damage {
     if (strength > I.vibrateMin) ctx.events.emit('vibrate', { pattern: Math.round(20 + 70 * strength) });
 
     if (this.host.exploded || belly) return;
+    if (this.host.invulnerable) {
+      if (strength >= CONFIG.vehicle.invincible.flareMin) this.host.onShielded?.(point, strength);
+      return;
+    }
     this.applyDamage(point, normal, strength, t);
   }
 
@@ -197,7 +205,7 @@ export class Damage {
   /** Crash landing / big tumble: dent the roof area and break glass (no contact data needed). */
   crash(strength: number): void {
     const body = this.host.chassis;
-    if (!body || this.host.exploded) return;
+    if (!body || this.host.exploded || this.host.invulnerable) return;
     const t = body.translation();
     const r = body.rotation();
     this.q.set(r.x, r.y, r.z, r.w);

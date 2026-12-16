@@ -42,6 +42,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   events (ABSOLUTE, ring of 4) and picks the one whose wave is due (|age − d/343| min). Config `CONFIG.vehicle.tyreBurst`.
   Command `wreck tyre fl|fr|rl|rr|front|rear|left|right|all|random [n]` / `wreck fix` / `wreck stats` (alias `tyre`),
   god item Chaos ▸ Vehicles ▸ Blow two of my tyres, Codex `vehicle.tyres`, endpoint `V05-tyres.md`.
+- **Invincible car** (ask T2 · G02-b, ☄ meteor arrival `invincibleS 2`) `src/vehicle/Shield.ts` (`Shield`: `left` game s,
+  ticked at the top of PlayerVehicle.fixedUpdate even without a car; hex bubble = ONE IcosahedronGeometry(1,5) additive
+  ShaderMaterial mesh, top-level, re-placed on the car every frame, warmed at boot; absorb() = ripple uniform + fx kit
+  flash / glints + WebAudio ping) + PlayerVehicle `invincible(s)` (max(left, s); 0 ends), `invulnerable` / `onShielded`
+  (DamageHost: Damage.onContact skips applyDamage, crash() no-op), gates in `blastWave` (ripple on the blast side),
+  `crashLanding` (no dent / explode), `burstTyre` (cause ≠ 'command'). `VehicleState.invincible` = s left. Event
+  `vehicle.invincible {phase on|off|absorb}`. Not reset by reset() / respawn (callers set it right after placing).
+  Command `invincible [s|on|off|status]`, god toggle Chaos ▸ Vehicles ▸ Invincible car, Codex `vehicle.invincible`,
+  config `CONFIG.vehicle.invincible`, endpoint `G02-b-invincible.md`.
 - **V01 vehicle generator** `src/features/fleet/` → `ctx.fleet` (IFleet; `types.ts` = the FROZEN API V02–V08/R04/S04/Y08 import).
   - `gen/recipe.ts` (BodyRecipe → Profile: top contour, greenhouse, cowl/roof/rear-glass stations, door zone = slice cuts,
     bed/box floor with wheel tubs, arch clamp under low hoods), `gen/build.ts` (L0 sliced body + proud doors/hood/trunk
@@ -194,6 +203,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   chunk from the hit position).
 
 ## Follow-ups
+- Invincible (G02-b): the bubble was never seen in a screenshot (tune `CONFIG.vehicle.invincible` idle / pad / hexSize
+  live in ?debug). A V03 truck's trailer is a separate fleet D01 handle: NOT covered (ok for G02: the crater blast
+  fires before you are placed). T2 can delete Teleporter's local `shieldT` fallback (TODO(G02-b)); G03 Become / G14
+  bookmarks can call `ctx.vehicle.invincible?.(s)` after placing the car.
 - V05 tyres: X03 bullets → `ctx.vehicle.burstTyre(i, 'bullet')` when a hit lands within 0.5 m of `state.wheels[i]`
   (needs the D01 player registration of V05 slice A); fleet-driven cars (GenVisual) get no squash (the batch packs
   only pivot y / steer / spin) → the wheel sinks 0.2 r; `wreck` = the V05 command, extend it there (zones, leak, split).
