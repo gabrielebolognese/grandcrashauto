@@ -101,6 +101,21 @@ export class LivePoses {
     }
   }
 
+  /** H08: copy one row's texels into another (live or frozen, global indices). False when either is out of range. */
+  copyRow(src: number, dst: number): boolean {
+    const total = this.liveRows + this.frozenRows;
+    if (src < 0 || dst < 0 || src >= total || dst >= total || src === dst) return false;
+    const sd = src < this.liveRows ? this.liveData : this.frozenData;
+    const so = (src < this.liveRows ? src : src - this.liveRows) * SKIN_ROW_FLOATS;
+    const dd = dst < this.liveRows ? this.liveData : this.frozenData;
+    const d0 = (dst < this.liveRows ? dst : dst - this.liveRows) * SKIN_ROW_FLOATS;
+    if (sd === dd) dd.copyWithin(d0, so, so + SKIN_ROW_FLOATS);
+    else for (let i = 0; i < SKIN_ROW_FLOATS; i++) dd[d0 + i] = sd[so + i];
+    if (dst < this.liveRows) this.markLive(dst);
+    else this.markFrozen(dst - this.liveRows);
+    return true;
+  }
+
   /** Write precomputed skin texels (SKIN_ROW_FLOATS floats: per bone rows 0..2 of world · T(-pivot)). */
   writeRaw(row: number, src: Float32Array, srcOffset = 0): void {
     if (row < 0) return;

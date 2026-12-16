@@ -971,7 +971,22 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.fxs.flare(_bt, 0.5, this.kiColor);
     this.cam.snap();
     this.cam.punch(o?.punch ?? 7);
-    this.emitAction('blink', _bt, 1);
+    // H08 reads `from` (afterimages along the path)
+    this.ctx.events.emit('heroAction', { kind: 'blink', position: _bt, power: 1, from: _bf });
+  }
+
+  /** H08 super-speed dash: fly level at the floor (Controller.od) while set; null = back to normal flight. */
+  overdrive(o: { speed: number; accel: number; turnDeg: number; agl: number } | null): void {
+    const od = this.ctl.od;
+    if (!o) {
+      od.on = false;
+      return;
+    }
+    od.on = true;
+    od.speed = o.speed;
+    od.accel = o.accel;
+    od.turn = o.turnDeg;
+    od.agl = o.agl;
   }
 
   /** 1 / 2 / 3, pad SPECIAL3, POWER: forms (H01: the ki colour + a speed multiplier; H04 stages the rest and calls

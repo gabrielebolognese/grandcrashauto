@@ -211,6 +211,15 @@ export class Audio implements IAudio {
       else if (e.kind === 'burst') s.bang(e.position, 10);
       else if (e.kind === 'slam') s.slam(e.position, 1.1, true);
       else if (e.kind === 'blink') s.heroBlink(e.position);
+      // H08: the dodge zip, the super-speed launch crack, a stored barrage blow (soft) and all of them landing at once
+      else if (e.kind === 'dodge') s.heroBlink(e.position);
+      else if (e.kind === 'speedDash') s.heroCrack(e.position, 0.9 + 0.4 * (e.power ?? 0.3));
+      else if (e.kind === 'barrage') s.comboHit(e.position, e.n ?? 1, 0.35, false);
+      else if (e.kind === 'barrageHit') {
+        this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now());
+        s.comboHit(e.position, 12, 1, true);
+        s.bang(e.position, 4 + 2 * (e.n ?? 1));
+      }
       else if (e.kind === 'aura') s.kiString('take', 0.5 + 0.4 * (e.power ?? 0.5));
       // H02: ki blasts, the Nova Beam, the ground pound (their legacy booms are this sound: stamped like F01 blasts)
       else if (e.kind === 'blast') s.kiBlast(e.position);

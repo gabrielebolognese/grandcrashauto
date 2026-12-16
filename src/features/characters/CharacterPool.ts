@@ -600,6 +600,41 @@ export class CharacterPool {
     return sh;
   }
 
+  /** H08: the hero-LOD geometry (afterimage meshes share its buffers like a shell; never dispose them). */
+  get geometry0(): THREE.BufferGeometry {
+    return this.lods[0].mesh.geometry;
+  }
+
+  /**
+   * H08 afterimages: copy what `target` drew last frame (instance matrix → m16, attributes iAnimA, iAnimB, iCol0, iCol1,
+   * iExtra → a20). A live-posed target's pose row is copied into `row` (a raw acquireRow) and a20's iAnimA points at
+   * it, so the copy stays frozen in that pose. False = it was not drawn.
+   */
+  snapshot(target: CharacterHandle, row: number, m16: Float32Array, a20: Float32Array): boolean {
+    const h = target instanceof Handle ? target : null;
+    if (!h || !h.alive || h.lodNow < 0 || h.slot < 0) return false;
+    const L = this.lods[h.lodNow];
+    const src = L.mesh.instanceMatrix.array as Float32Array;
+    const o = h.slot * 16;
+    for (let i = 0; i < 16; i++) m16[i] = src[o + i];
+    const q = h.slot * 4;
+    for (let a = 0; a < 5; a++) {
+      const sa = L.attrs[a].array as Float32Array;
+      a20[a * 4] = sa[q];
+      a20[a * 4 + 1] = sa[q + 1];
+      a20[a * 4 + 2] = sa[q + 2];
+      a20[a * 4 + 3] = sa[q + 3];
+    }
+    if (a20[0] < -0.5 && row >= 0 && this.skin.live.copyRow(-a20[0] - 1, row)) {
+      a20[0] = -row - 1;
+      a20[1] = a20[2] = a20[3] = 0;
+    }
+    // no dither fade, no crossfade
+    a20[4] = a20[5] = a20[6] = 0;
+    a20[7] = 1;
+    return true;
+  }
+
   /** Internal: forget a disposed shell. */
   removeShell(sh: Shell): void {
     const i = this.shells.indexOf(sh);

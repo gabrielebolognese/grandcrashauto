@@ -106,7 +106,10 @@ export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppe
   | 'board' | 'cabinPunch' | 'smashOut' | 'burstUp' | 'ripWing' | 'nosedive' | 'blinkOut' | 'bowl' | 'rescue'
   // H07 Sky Orb: the gather began (power 0) · thrown (power = charge, n 1 = dropped) · it burst (size = dome radius m,
   // n 1 = on water) · released too early: it fizzles
-  | 'orb' | 'orbThrow' | 'orbBlast' | 'orbFizzle';
+  | 'orb' | 'orbThrow' | 'orbBlast' | 'orbFizzle'
+  // H08 blink & speed: a sidestep (afterimage dodge) · the super-speed dash began (power = form) · a stored barrage
+  // punch (n = stop 1..5) · the barrage resolved (n = hits, power 0..1)
+  | 'dodge' | 'speedDash' | 'barrage' | 'barrageHit';
 
 declare module '../../game/features' {
   interface FeatureMap {
@@ -117,6 +120,6 @@ declare module '../../game/features' {
 declare module '../../core/events' {
   interface GameEvents {
     /** A hero move happened (audio, director, stats). `position` LOCAL, shared temp: copy it. size = plane span (m). */
-    heroAction: { kind: HeroActionKind; position: THREE.Vector3; id?: number; size?: number; distance?: number; power?: number; n?: number };
+    heroAction: { kind: HeroActionKind; position: THREE.Vector3; id?: number; size?: number; distance?: number; power?: number; n?: number; /** H08: 'blink' / 'dodge' start point (LOCAL, shared temp). */ from?: THREE.Vector3 };
   }
 }

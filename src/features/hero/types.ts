@@ -201,6 +201,9 @@ export interface IHero {
    * (`heroAction` 'blink'). THE one blink path (V to the crosshair, H03 blink-behind, commands): H08's afterimages go here.
    */
   blinkTo?(to: THREE.Vector3, o?: HeroBlinkOpts): void;
+  /** H08 super-speed dash: level flight hugging the floor at `agl` m, toward `speed` m/s (accel m/s², turn ≤ turnDeg
+   *  deg/s along the look yaw); ground contact skims. null = normal flight again (it brakes as usual). */
+  overdrive?(o: { speed: number; accel: number; turnDeg: number; agl: number } | null): void;
   /** H03: move the swinging strike's fist IK target (LOCAL) without restarting the clip (a moving target). */
   strikeAim?(at: THREE.Vector3): void;
   // ── H04 seams (optional) ──

@@ -98,6 +98,12 @@ export class CharactersSystem implements ICharacters {
   shell(material: THREE.Material): CharacterShell {
     return this.ensure().addShell(material);
   }
+  skinGeometry(): THREE.BufferGeometry {
+    return this.ensure().geometry0;
+  }
+  snapshot(target: CharacterHandle, row: number, m16: Float32Array, a20: Float32Array): boolean {
+    return this.poolRef ? this.poolRef.snapshot(target, row, m16, a20) : false;
+  }
   get uniforms(): NpcUniforms | undefined {
     this.ensure();
     return this.skin?.uniforms;

@@ -2511,6 +2511,49 @@ export class NpcSystem implements INpcSystem {
     return n;
   }
 
+  /**
+   * H08 super-speed wake: standing people within r of the horizontal LOCAL segment s → e (feet band around y) are spun
+   * off their feet sideways AWAY from the line at `side` m/s (+ up, + `along` m/s in the travel direction). ≤ max.
+   */
+  ragdollWake(sx: number, sz: number, ex: number, ez: number, y: number, r: number, side: number, up: number, along: number, max = 24): number {
+    const vx = ex - sx, vz = ez - sz;
+    const vv = vx * vx + vz * vz;
+    if (!(vv > 1e-6)) return 0;
+    const inv = 1 / Math.sqrt(vv);
+    const dx = vx * inv, dz = vz * inv;
+    const r2 = r * r;
+    const x0 = Math.min(sx, ex) - r, x1 = Math.max(sx, ex) + r, z0 = Math.min(sz, ez) - r, z1 = Math.max(sz, ez) + r;
+    let n = 0;
+    for (const o of this.npcs) {
+      if (n >= max) break;
+      if (!o.active || o.body || o.hitCd > 0 || o.st === S.Knocked || o.st === S.Settle || o.st === S.Ragdoll || o.st === S.Lying || o.st === S.GetUp) continue;
+      if (o.x < x0 || o.x > x1 || o.z < z0 || o.z > z1 || Math.abs(o.y - y) > 12) continue;
+      if (segD2(o.x, 0, o.z, sx, 0, sz, vx, 0, vz, vv) > r2) continue;
+      this.wakeThrow(o, sx, sz, dx, dz, side, up, along);
+      n++;
+    }
+    for (const site of this.crowd.sites) {
+      if (n >= max) break;
+      if (!site.on || site.noReact || site.x + site.radius < x0 || site.x - site.radius > x1 || site.z + site.radius < z0 || site.z - site.radius > z1) continue;
+      if (Math.abs(site.y - y) > 12) continue;
+      for (let i = 0; i < site.n && n < max; i++) {
+        if (!site.alive[i] || site.pend[i] || segD2(site.mx[i], 0, site.mz[i], sx, 0, sz, vx, 0, vz, vv) > r2) continue;
+        const o = this.convertMember(site, i);
+        if (!o) continue;
+        this.wakeThrow(o, sx, sz, dx, dz, side, up, along);
+        n++;
+      }
+    }
+    if (n) this.ctx.events.emit('npcStartled', { position: this.tmpV.set(ex, y, ez), count: n, scream: true });
+    return n;
+  }
+
+  /** ragdollWake: one person off the line's side (sign of the cross product), spinning. */
+  private wakeThrow(o: Npc, sx: number, sz: number, dx: number, dz: number, side: number, up: number, along: number): void {
+    const sg = (o.x - sx) * dz - (o.z - sz) * dx >= 0 ? 1 : -1;
+    this.knock(o, dz * side * sg + dx * along, up, -dx * side * sg + dz * along, rr(-8, 8), rr(-6, 6), rr(-8, 8), false, 'hero');
+  }
+
   private beginSettle(n: Npc): void {
     if (n.rag >= 0) this.releaseRag(n.rag);
     n.body = true;

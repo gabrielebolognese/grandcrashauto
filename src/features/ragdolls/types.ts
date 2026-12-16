@@ -210,6 +210,8 @@ declare module '../../game/contracts' {
     ragdollHit?(x: number, y: number, z: number, r: number, vx: number, vy: number, vz: number): number;
     /** H02 Nova Beam: standing people within r of the LOCAL segment s → e fly along it at `speed` m/s, sooty. */
     ragdollBeam?(sx: number, sy: number, sz: number, ex: number, ey: number, ez: number, r: number, speed: number, max?: number): number;
+    /** H08 super-speed wake: standing people within r of the horizontal segment s → e (y = feet band) spin off sideways away from the line. */
+    ragdollWake?(sx: number, sz: number, ex: number, ez: number, y: number, r: number, side: number, up: number, along: number, max?: number): number;
     /** H01: nearest standing person within r inside a horizontal cone (cosMin <= -1 = any); feet → out; distance or -1. */
     nearestPerson?(x: number, y: number, z: number, r: number, dirX: number, dirZ: number, cosMin: number, out: THREE.Vector3): number;
     /**

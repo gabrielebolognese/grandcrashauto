@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 480 · 2026-12-16
+Endpoint version: 481 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3683,6 +3683,41 @@ he throws it down: it drifts onto downtown dragging cars up into orbit, the whit
 ring races out and the towers come down; a glowing bowl with embers rising is left.
 **Scene "Orb into the harbour":** `day; ship liner at sea heading e speed 18; wait 4; hero; wait 1; hero fly s agl 300 speed 120; wait 4; hero stop; hero orb drop; wait 12`.
 
+### H08 · Blink & speed moves (blink, afterimage dodge, super-speed dash, blink barrage)
+
+**Speed as a weapon** (become the hero first: `hero`). Every blink now leaves **afterimages**: glowing ki-coloured
+copies of Kestrel frozen in his pose along the line, their horizontal slices smearing back as they fade (0.6 s).
+
+- **Blink** (V / pad D-pad → / phone BLINK): to the crosshair's hit point pulled back 2 m (range 600 m × form speed,
+  max 3 km), or 300 m along the look when nothing is hit. Never ends inside a building or under the ground. His speed
+  is kept along the new look (blink out of a dash and keep flying). FOV punch +8°. ≤ 6 blinks per second.
+- **Afterimage dodge** (double-tap A / D, flick the stick sideways twice, or A / D + Shift on foot): an 8 m sidestep
+  (stopped by walls), a ghost left standing where he was (it is the decoy rivals aim at for 0.3 s).
+- **Super-speed dash** (hold Shift / BOOST within 15 m of the ground or water): he drops to ~3.5 m over the street and
+  accelerates to **360 m/s in 1.2 s** (× form: Violet ≈ 1260), hugging the terrain, steering ≤ 60°/s (look down = lower,
+  look up hard = climb out, release = brake). Past 343 m/s: the sonic boom + vapour cone. **Behind him a corridor of
+  chaos** rolls along: cars and trucks within 6 m somersault up and out of his wake, people spin off their feet
+  sideways, windows burst down the street, trees and props topple, a **dust wall** rises; over water a wall of spray
+  and **small boats capsize**. Walls in the way are smashed through.
+- **Surprise: sonic glass rain**: past Mach 1 a glass facade beside him shatters **floor by floor** in the order he
+  passes, and the glass rains down behind him, denting the cars below.
+- **Blink barrage** (V on a car / person / prop / plane / ship within 60 m): the world drops to 0.05 speed and he
+  blinks round it up to **5 times in 2 s** (V or FIRE at each stop), a punch frozen mid-swing at each stop with a
+  ghost left behind; then time snaps back and **every hit lands in the same frame** from its own side (summed
+  impulse, 1.5× damage): a truck goes up in one blast.
+
+Commands:
+- `hero blink` (crosshair) · `hero blink forward 300` · `hero blink up 80` · `hero blink nearest car` / `<place>`
+- `hero dodge left|right`
+- `hero dash <n|e|s|w|deg|to place> [seconds] [speed N]`, e.g. `hero dash e 6 speed 500` (a bare `hero dash [s]` is
+  still the H01 air dash)
+- `hero barrage <target>`, e.g. `hero barrage nearest car` (5 scripted stops, then all hits at once)
+- `hero status` → `blink: { blinks, dodges, ghosts, dashing, dashPeak, wakeBodies, wakePeople, windows, boats,
+  barrage, lastBarrage: { hits, kind, frame } }`
+
+Filmable scene (12 s, "highway sonic dash"): `day; hero at highway agl 3; hero look e; wait 1; hero dash e 6 speed 500; wait 2; cam far`
+— a wave of flipped cars behind a supersonic Kestrel. Barrage: `hero at downtown; wait 2; hero barrage nearest car; wait 3`.
+
 ### O01-glow · Liquid light: glowing rivers & lakes
 
 What it is: biomes whose water glows (`BiomeDef.water.glow` 0..3: the Neon titan forest B26 = 3, pink and violet;
@@ -6483,6 +6518,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v481 · 2026-12-16:** Hero (become: hero) gets speed moves: V blinks to the crosshair leaving glowing afterimages, double-tap A/D dodges, holding Shift near the ground = supersonic dash that flips cars and bursts windows in its wake, and V on a car within 60 m = a 5-stop blink barrage that lands every hit at once. Try: hero dash e 6 speed 500 / hero barrage nearest car.
 
 - **v480 · 2026-12-16:** Doomsday page complete: an orbital laser that carves a molten trench, a black-hole bomb that swallows cars and spits them back out, a gravity bomb (everything floats), a freeze bomb (hit a frozen car and it shatters; lakes turn to ice) and a tornado launcher. Weapon wheel (hold Z) or 'laser path airport to beach', 'doomsday blackhole here'.
 

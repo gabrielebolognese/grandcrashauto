@@ -99,6 +99,11 @@ export interface ICharacters {
   readonly stats: CharacterStats;
   /** H04: draw one character again with `material` (an aura shell sharing the skinning): +1 draw call while drawn. */
   shell?(material: THREE.Material): CharacterShell;
+  /** H08: the hero-LOD skinned geometry (share its buffers like a shell; never dispose them). */
+  skinGeometry?(): THREE.BufferGeometry;
+  /** H08: copy what `target` drew last frame (matrix → m16, iAnimA/iAnimB/iCol0/iCol1/iExtra → a20); a live pose is
+   *  copied into `row` (acquireRow) so the copy stays frozen. False = not drawn. */
+  snapshot?(target: CharacterHandle, row: number, m16: Float32Array, a20: Float32Array): boolean;
   /** The uniforms every pedestrian material shares (H04 sets uNpcAura, the ki-hair glow). */
   readonly uniforms?: NpcUniforms;
 }

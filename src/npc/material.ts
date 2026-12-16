@@ -513,3 +513,67 @@ void main() {
   mat.name = 'npc-aura-shell';
   return mat;
 }
+
+/**
+ * H08 · afterimage ghosts: the SAME GPU skinning as the pedestrian material (frozen copies of the hero, rows written by
+ * CharacterPool.snapshot), drawn additive with a fresnel rim in the ki colour of each instance. Per instance `iGhost`
+ * = (r, g, b, alpha) and `iGhostV` = (motion dir xyz world, smear m): horizontal slices of the body slide back along the
+ * motion (a speed glitch), more as the ghost fades. No depth write, no shadow, no fog. One draw call for all ghosts.
+ */
+export function makeNpcGhostMaterial(uniforms: NpcUniforms): THREE.ShaderMaterial {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { ...uniforms } as unknown as Record<string, THREE.IUniform>,
+    defines: { NPC_LIVE_ROWS: `${LIVE_ROWS}.0` },
+    vertexShader: /* glsl */ `
+${PARS}
+attribute vec4 iGhost;
+attribute vec4 iGhostV;
+varying vec3 vGN;
+varying vec3 vGV;
+varying vec4 vGC;
+varying float vGS;
+void main() {
+  vec3 sp;
+  vec3 sn;
+  npcSkin(sp, sn);
+  npcColor();
+  mat3 im = mat3(instanceMatrix);
+  vec3 dirM = transpose(im) * iGhostV.xyz;
+  float dl = length(dirM);
+  dirM = dl > 1e-4 ? dirM / dl : vec3(0.0);
+  float slice = fract(sin(floor(sp.y * 9.0) * 91.7) * 43758.5453);
+  float fadeK = 1.0 - clamp(iGhost.w, 0.0, 1.0);
+  vec3 pp = sp - dirM * iGhostV.w * slice * (0.25 + fadeK) + sn * 0.02;
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(pp, 1.0);
+  vGN = normalize(normalMatrix * (im * sn));
+  vGV = -mv.xyz;
+  vGC = vec4(mix(vNpcColor, iGhost.rgb, 0.65), iGhost.w);
+  vGS = slice;
+  gl_Position = projectionMatrix * mv;
+}`,
+    fragmentShader: /* glsl */ `
+varying vec3 vGN;
+varying vec3 vGV;
+varying vec4 vGC;
+varying float vGS;
+void main() {
+  float fres = 1.0 - abs(dot(normalize(vGN), normalize(vGV)));
+  float rim = pow(fres, 1.8);
+  float a = clamp(vGC.a, 0.0, 1.0);
+  // scanline shimmer that thins out as it fades
+  float scan = 0.65 + 0.35 * sin(gl_FragCoord.y * 1.7 + vGS * 6.283);
+  vec3 col = vGC.rgb * (0.18 + 2.6 * rim) * scan * a;
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    fog: false,
+  });
+  mat.name = 'npc-ghost';
+  mat.customProgramCacheKey = () => 'npc-ghost';
+  return mat;
+}

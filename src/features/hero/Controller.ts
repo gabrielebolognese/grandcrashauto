@@ -157,6 +157,12 @@ export class HeroController {
   ignoreSky = -1;
   /** H05 slice D: this ship's colliders are ignored by the sweeps (held over his head / just thrown), '' = none. */
   ignoreShip = '';
+  /**
+   * H08 super-speed dash (overdrive): while `on`, the air step flies level along the look yaw toward `speed` m/s
+   * (accel m/s², turn ≤ `turn` deg/s), hugging the floor `agl` m under the feet (look-ahead), and ground contact
+   * skims instead of landing. A ground hero takes off on the next step.
+   */
+  readonly od = { on: false, speed: 340, accel: 280, turn: 60, agl: 4 };
   private readonly keep = (col: RAPIER_T.Collider): boolean => {
     const h = col.handle;
     for (let i = 0; i < 8; i++) if (this.thru[i] === h) return false;
@@ -300,6 +306,7 @@ export class HeroController {
       this.toPending = false;
       return;
     }
+    if (this.od.on && s.mode === 'ground' && this.tumble <= 0) this.takeOff(4);
     if (s.mode === 'ground') this.stepGround(dt, intent, scale);
     else this.stepAir(dt, intent, scale);
     // ceiling (absolute y = local y: the origin never shifts vertically)
@@ -444,7 +451,8 @@ export class HeroController {
     }
     s.boosting = want > HERO.cruise * scale * 1.05;
     this.downHeld = it.down > 0.5 && this.tumble <= 0;
-    if (this.tumble <= 0) this.steer(dt, _d, want, scale);
+    if (this.od.on && this.tumble <= 0 && !ap.on) this.overdrive(dt);
+    else if (this.tumble <= 0) this.steer(dt, _d, want, scale);
     // over water: a hover floor (no swimming); landing on ground happens in the sweep / samples
     _disp.copy(v).add(this.drift).multiplyScalar(dt);
     this.sweep(_disp, true);
@@ -487,6 +495,38 @@ export class HeroController {
     const rate = Math.min(HERO.turnSlow + (HERO.turnFast - HERO.turnSlow) * k, this.limitTurn) * DEG;
     rotateToward(_u, d, rate * dt);
     v.copy(_u).multiplyScalar(nsp);
+  }
+
+  /** H08 overdrive: level flight along the look yaw (turn-limited), speed toward od.speed, the height glued to the floor. */
+  private overdrive(dt: number): void {
+    const s = this.state;
+    const v = s.velocity;
+    const od = this.od;
+    const p = s.position;
+    const hs = len2(v.x, v.z);
+    let hd = hs > 3 ? Math.atan2(v.x, v.z) : s.yaw;
+    let dy = s.yaw - hd;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    const mt = Math.min(od.turn, this.limitTurn) * DEG * dt;
+    hd += dy > mt ? mt : dy < -mt ? -mt : dy;
+    const top = Math.min(od.speed, this.limitSpeed);
+    const nsp = Math.max(0, hs + clampAbs(top - hs, (top > hs ? od.accel : HERO.brake * 2) * dt));
+    const sx = Math.sin(hd), sz = Math.cos(hd);
+    v.x = sx * nsp;
+    v.z = sz * nsp;
+    // follow the floor: the higher of here and 0.15 s ahead (hills come at you fast), water counts
+    const la = Math.max(6, nsp * 0.15);
+    let g = this.floorAt(p.x, p.z);
+    const ga = this.floorAt(p.x + sx * la, p.z + sz * la);
+    if (ga > g) g = ga;
+    const w = this.waterAt(p.x, p.z);
+    if (w === w && w > g) g = w;
+    const ty = g + Math.max(1, od.agl) + HIP;
+    const lim = 10 + nsp * 0.45;
+    const vy = (ty - p.y) * 7;
+    v.y = vy > lim ? lim : vy < -lim ? -lim : vy;
+    s.boosting = true;
   }
 
   /** Autopilot desired direction (out) and speed. */
@@ -573,7 +613,7 @@ export class HeroController {
       p.set(x, g + HIP * 0.6 + 0.02, z);
       if (water) {
         this.ev.water = w;
-        if (into > HERO.landSpeed) {
+        if (into > HERO.landSpeed && !this.od.on) {
           // a splash-down: stop on the surface and hover (no swimming)
           this.ev.landed = true;
           this.ev.landSpeed = into;
@@ -585,7 +625,7 @@ export class HeroController {
         p.y = w + HIP + 0.4;
         return;
       }
-      if (into > HERO.landSpeed) {
+      if (into > HERO.landSpeed && !this.od.on) {
         this.land(_p.set(x, g, z), _n, into);
         return;
       }
