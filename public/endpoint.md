@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 442 · 2026-12-16
+Endpoint version: 443 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3347,7 +3347,7 @@ Three from three sides: `puppet spawn airliner to downtown in 14 from n; puppet 
 (he plunges in, the hull rises from the sea in a waterfall, he hurls it end over end, the throw cam rides it to the
 towers: fireball, shock ring, slow motion). Or out at sea: `… hero grab nearest ship; wait 9; hero slam; wait 8` (the water wall).
 
-### H06 · Inside the plane: board it, smash out, burst up, rip a wing off, take the controls
+### H06 · Inside the plane: board it, smash out, burst up, rip a wing off, bowl the seat rows, take the controls
 
 **Kestrel (the ki hero, `hero`) gets INTO a flying plane and takes it apart from inside.** Any airliner, jumbo or
 private jet in the sky (P04 traffic, a ghost you left behind, a fresh one with `hero board new jumbo`) that is still
@@ -3370,6 +3370,14 @@ noses over into a jammed 25° dive and he gets up to watch it from the aisle; F 
 a flash, he is 25 m beside it with its speed while it flies on as a ghost (G03). **R** = out beside it, hovering. Thrown
 out by anything else (X, a split, the crash of his own dive) he comes out as the hero too: the plane is never a trap.
 
+**SEAT-ROW BOWLING.** A shoulder dash up an aisle above 9 m/s **tears every seat row it touches out of the floor**
+(both sides of the aisle; whoever sits there flies with it) and keeps going while it hits rows: the torn seats tumble
+ahead of him, ploughed along, and **pile up against the front bulkhead** in a jumble. Reach the front wall after 3+
+rows and **the cockpit's joint snaps: the nose falls away in front of you** (slow motion, the door and panels blown
+out, the pile spilling into the sky), then the open end sucks him out. **RESCUE:** while the plane is breaking up (a
+joint gone, a wing failure, his nosedive), **hold E 0.5 s on a passenger** (phone 🫂 RESCUE): he blinks out under
+the plane with them under one arm, flies down to the ground and sets them on their feet; they cheer, then wave.
+
 | Command | Effect |
 |---|---|
 | `hero board nearest` · `hero board 42` · `hero board new jumbo` | into the nearest cabin plane (any distance; far ones are made real) / sky plane #42 / a fresh airliner \| jumbo \| bizjet 300 m ahead, 1.5 km up — straight in through a window (no swoop) |
@@ -3379,12 +3387,16 @@ out by anything else (X, a split, the crash of his own dive) he comes out as the
 | `hero pilot` · `hero walk` | to the cockpit and into the seat (mode `plane`, the hero flies) · up again into the aisle |
 | `hero nosedive` | the yoke shoved forward: the assists hold a 25° dive, he gets up and walks back to watch |
 | `hero blink out` · `hero blink out hover` | 25 m beside the plane with its speed / hovering (works from the aisle, a seat, the cockpit, mid-decompression) |
-| `hero cabin` | `{inside, pilot, phase, section, plane, candidate, overWing, nosedive, aboard, boarded, punches, smashOuts, burstUps, wings, blinks, dives, thrown}` (also `gca.json().features.heroCabin` and `hero status` → `cabin`) |
+| `hero bowl` | from the rear of the cabin, dashing up the busiest aisle: the rows go, the pile slams into the front bulkhead, the nose snaps off |
+| `hero rescue` | the nearest passenger under his arm: out under the plane, down to the ground, set down cheering |
+| `hero cabin` | `{inside, pilot, phase, section, plane, candidate, overWing, nosedive, aboard, pile, noseGone, carrying, boarded, punches, smashOuts, burstUps, wings, blinks, dives, thrown, seatsTorn, noses, rescued}` (also `gca.json().features.heroCabin` and `hero status` → `cabin`) |
 
 After `hero smash out` / `hero burst up` / `hero blink out`: `gca.json().mode === 'hero'` and the plane is still a
 sky plane (`traffic` lists it: falling after a smash / burst, flying on empty after a blink).
 
 **Scene "Inside job" (16 s, not filmed yet):** `day; fly jumbo agl 1200; wait 1; hero; wait 1; hero board nearest; wait 4; hero smash out; wait 3; hero beam charge 2 at nearest plane; wait 5`
+**Scene "Bowling" (12 s):** `day; hero board new jumbo; wait 2; hero bowl; wait 4; hero blink out; wait 1; hero beam charge 2 at nearest plane; wait 4`
+(the rows tear loose and tumble ahead of him, the pile hits the bulkhead, the nose falls away in front of him; out in a blink, the beam).
 (you leave your jumbo as the hero, it flies on as a ghost; he swoops to its window and crashes into the aisle among
 screaming passengers; the hull bursts, the decompression drags him out, the jumbo splits behind him; the Nova Beam
 finishes it). **Scene "Rip it off":** `sunset; hero board new airliner; wait 3; hero rip wing left; wait 8` (the
@@ -5990,6 +6002,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v443 · 2026-12-16:** Inside a plane as Kestrel, a shoulder dash (Shift twice) up the aisle tears every seat row loose and piles them on the front bulkhead until the nose snaps off in front of you; while it breaks up, hold E on a passenger to carry them down to the ground, where they cheer. Try: hero board new jumbo; hero bowl.
 
 - **v442 · 2026-12-16:** Pad players in the World editor: holding D-pad ↓ while flying no longer picks a wheel slot by accident; a stick you were already pushing only counts after it returns to centre.
 

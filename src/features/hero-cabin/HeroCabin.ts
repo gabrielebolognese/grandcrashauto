@@ -13,8 +13,10 @@ import { HIP } from '../hero/Controller';
 import { kestrelLook } from '../hero/HeroBody';
 import { skyPlanes } from '../hero/planeHit';
 import type { HeroCameraFn, HeroPower, IHero } from '../hero/types';
+import type { CharacterHandle } from '../characters/types';
 import { HC } from './config';
 import { CabinHint } from './hint';
+import { SeatPile } from './SeatPile';
 import type { HeroCabinApi } from './types';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -27,6 +29,8 @@ const _e = new THREE.Vector3();
 const _qi = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _rq = { x: 0, y: 0, z: 0, w: 1 };
+/** A body lying face down along +Z (the carried passenger): its up (+Y) turned to +Z. */
+const _mx = new THREE.Matrix4().makeRotationX(Math.PI / 2);
 const _rt = { x: 0, y: 0, z: 0 };
 const _rv = { x: 0, y: 0, z: 0 };
 
@@ -121,13 +125,31 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
   private camT = 0;
   private camAbove = false;
   private readonly camAt = new THREE.Vector3();
+  // seat-row bowling: the torn seats (hidden in the interior, tumbling as one instanced pile) and this run's rows
+  private readonly pile: SeatPile;
+  private readonly bowlRows = new Set<number>();
+  private bowlWas = false;
+  private bowlScript = false;
+  private bowlSoundT = 0;
+  private noseGone = false;
+  private seatsFor = -1;
+  private pileFront = 0;
+  private pileOpen = false;
+  // rescue: the passenger under his arm (a C01 character), then set down on the ground, cheering
+  private rescueWho = -1;
+  private rescueT = 0;
+  private carried: CharacterHandle | null = null;
+  private carryPhase: 'none' | 'carry' | 'cheer' = 'none';
+  private carryT = 0;
+  private readonly carryAt = new THREE.Vector3();
   // time holds (real time)
   private slowT = 0;
   private slowOwner = '';
   private hintT = 0;
-  stats = { boarded: 0, punches: 0, smashOuts: 0, burstUps: 0, wings: 0, blinks: 0, dives: 0, thrown: 0 };
+  stats = { boarded: 0, punches: 0, smashOuts: 0, burstUps: 0, wings: 0, blinks: 0, dives: 0, thrown: 0, seatsTorn: 0, noses: 0, rescued: 0 };
 
   constructor(private readonly ctx: GameContext) {
+    this.pile = new SeatPile(ctx);
     const inp = ctx.input;
     // inside the cabin (input actionMode 'foot'): V / pad D-pad → = blink out. Q = burst up comes through the walker's
     // window key (core 'cabin': Q / pad D-pad ←), E = rip / rescue through the walker's grab (E / pad B).
@@ -169,7 +191,10 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
       }),
       ev.on('originShift', ({ delta }) => {
         this.camAt.sub(delta);
+        this.carryAt.sub(delta);
       }),
+      // the plane system flies a visual we tore seats out of again (repaired): the seats come back
+      ev.on('planeSpawned', () => this.pile.onPlaneSpawned()),
       // R inside: out beside the plane, hovering (the hero's own reset is told to skip this one)
       ev.on('resetRequested', () => {
         if (!this.cabinOn && !this.pilotOn) return;
@@ -197,6 +222,7 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
       this.power = hero.addPower(power);
     }
     this.hint = new CabinHint(ctx);
+    this.pile.init();
     this.addButtons();
   }
 
@@ -213,6 +239,9 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
     this.releaseSlow();
     this.hint?.dispose();
     this.hint = null;
+    this.pile.dispose();
+    this.carried?.dispose();
+    this.carried = null;
   }
 
   // ─────────────────────────────── phone buttons ───────────────────────────────
@@ -229,6 +258,10 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
     add(ui.addButton({
       id: 'heroCabin.rip', slot: 'r3', label: 'RIP WING', icon: '🪽', modes: P, touchOnly: true, priority: 5,
       visible: () => inCab() && this.ripSide !== null, onHold: (d) => (this.ripHeld = d), progress: () => (this.ripT > 0 ? this.ripT / HC.ripHold : -1),
+    }));
+    add(ui.addButton({
+      id: 'heroCabin.rescue', slot: 'r3', label: 'RESCUE', icon: '🫂', modes: P, touchOnly: true, priority: 4,
+      visible: () => inCab() && this.ripSide === null && this.rescueWho >= 0, onHold: (d) => (this.ripHeld = d), progress: () => (this.rescueT > 0 ? this.rescueT / HC.rescueHold : -1),
     }));
     add(ui.addButton({ id: 'heroCabin.blinkOut', slot: 'r4', label: 'BLINK OUT', icon: '✦', modes: P, touchOnly: true, priority: 5, visible: () => this.cabinOn, action: 'heroCabin.blink', onPress: () => this.toast(this.blinkOut()) }));
     add(ui.addButton({ id: 'heroCabin.controls', slot: 'r5', label: 'CONTROLS', icon: '✈', modes: P, touchOnly: true, priority: 5, visible: () => inCab() && !!this.walker?.canTakeControls, onPress: () => this.walker?.interact() }));
@@ -278,6 +311,9 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
     const w = this.walker;
     this.punchCd = Math.max(0, this.punchCd - dt);
     if (this.camT > 0) this.camT -= dt;
+    this.bowlSoundT -= dt;
+    this.pile.tick(dt);
+    if (this.carryPhase !== 'none') this.stepCarry(dt);
     // the hero outside: boarding candidates (5 Hz) and the swoop
     const hero = this.hero;
     if (hero?.active) {
@@ -300,6 +336,10 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
       this.stepInside(w, dt);
     } else {
       if (w) w.touchJump = false;
+      // the pile keeps falling out of a plane he left
+      this.pile.update(dt, this.pileFront, this.pileOpen, null, null);
+      this.bowlScript = false;
+      this.rescueWho = -1;
       if (this.phase === 'inside' || this.phase === 'breach' || this.phase === 'rip') {
         // thrown out of the plane by something else (X, a split, a crash): out comes the hero
         if (w && w.hero && (w.mode === 'fall' || w.mode === 'ground')) this.exitFall(w);
@@ -336,14 +376,24 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
     const P = ctx.planes;
     const cab = P.visual?.cabin ?? null;
     if (!pose || !cab) return;
-    // a crash with him inside: he bursts out of the wreck
+    // a crash with him inside: he bursts out of the wreck (a split high up: the decompression / the fall get him out,
+    // and if he is still in there 4 s later he bursts out anyway)
     if (P.crashed) {
       if (this.crashT < 0) this.crashT = 0;
       this.crashT += dt;
-      if (this.crashT >= HC.crashDelay) this.exitCrash(w);
-      return;
-    }
-    this.crashT = -1;
+      let g = 0;
+      try {
+        const gg = ctx.world.groundHeightAt(pose.world.x, pose.world.z);
+        g = Number.isFinite(gg) ? gg : 0;
+      } catch {
+        g = 0;
+      }
+      const low = pose.world.y - g < 40;
+      if ((low && this.crashT >= HC.crashDelay) || this.crashT > 4) {
+        this.exitCrash(w);
+        return;
+      }
+    } else this.crashT = -1;
     // the entry: once the passengers exist (built on the walker's first frame), they scream, brace and get shoved
     if (this.entryFrames > 0) {
       const people = w.cabinPeople;
@@ -378,6 +428,218 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
       this.ripT += dt;
       if (this.ripT >= HC.ripHold) this.popWindow(w, cab, this.ripSide);
     } else this.ripT = Math.max(0, this.ripT - dt * 2);
+    if (this.phase !== 'inside') return;
+    // seat-row bowling: a fast shoulder dash tears the rows it touches loose; the front wall: the nose goes
+    const vis = P.visual!;
+    if (this.pile.planeVisual !== vis) {
+      this.pile.begin(vis, cab);
+      this.noseGone = false;
+      this.bowlRows.clear();
+    }
+    if (this.seatsFor !== w.startSerial) {
+      // the walker forgets torn seats at every start: they stay gone (up from the pilot seat, F again)
+      this.seatsFor = w.startSerial;
+      this.pile.forEachTorn((k) => w.tearSeat(k));
+    }
+    const dashing = w.dashing > 0;
+    if (dashing && !this.bowlWas) this.bowlRows.clear();
+    this.bowlWas = dashing;
+    if (this.bowlScript) {
+      if (this.noseGone || pose.openFront) this.bowlScript = false;
+      else if (!dashing && pose.p.z < pose.zMax - 1.5) w.heroDash();
+    }
+    if (dashing && len2(pose.v.x, pose.v.z) >= HC.bowlSpeed) this.bowl(w, cab, pose);
+    this.pileFront = pose.front === 0 ? cab.frontZ : pose.zMax;
+    this.pileOpen = pose.openFront;
+    this.pile.update(dt, this.pileFront, this.pileOpen, pose.p, pose.v);
+    // the rescue: hold E on a passenger while the plane is breaking: he carries them out under one arm
+    const breaking = (P.currentTracked?.brokenJoints.size ?? 0) > 0 || !!P.wingFailure || this.diveOn;
+    if (breaking && !this.ripSide) {
+      const cp = Math.cos(pose.pitch);
+      const fist = _a.set(Math.sin(pose.yaw) * cp, Math.sin(pose.pitch), Math.cos(pose.yaw) * cp).multiplyScalar(0.8).add(pose.p);
+      fist.y += pose.floating ? 0.9 : 1.4;
+      this.rescueWho = w.cabinPeople.nearest(fist, HC.passengerReach + 0.4);
+      if (this.rescueWho >= 0 && grab) {
+        this.rescueT += dt;
+        if (this.rescueT >= HC.rescueHold) this.rescue(w, this.rescueWho);
+      } else this.rescueT = 0;
+    } else {
+      this.rescueWho = -1;
+      this.rescueT = 0;
+    }
+  }
+
+  /** The dash tears the seats beside / ahead of him out of their rows (and the people in them go too). */
+  private bowl(w: Walker, cab: PlaneCabin, pose: CabinPose): void {
+    const ctx = this.ctx;
+    const S = cab.seats;
+    const p = pose.p, v = pose.v;
+    const dirZ = Math.sign(v.z) || 1;
+    let torn = 0;
+    for (let k = 0; k < S.length; k++) {
+      const s = S[k];
+      if (Math.abs(s.z - p.z) > 0.62 || Math.abs(s.x - p.x) > 1.85) continue;
+      if ((s.z - p.z) * dirZ < -0.35 || s.z > pose.zMax || s.z < pose.zMin || w.seatTorn(k)) continue;
+      w.tearSeat(k);
+      _c.set(v.x * 0.8, 0, v.z * 1.02);
+      this.pile.tear(k, _c);
+      // whoever sits there flies with the row
+      const who = w.cabinPeople.nearest(_b.set(s.x, s.y + 0.75, s.z), 0.6, true);
+      if (who >= 0) {
+        _c.set(v.x * 0.9 + (Math.random() - 0.5) * 2, 2.5 + Math.random() * 2, v.z * 1.05);
+        w.cabinPeople.throwPerson(who, _c);
+        this.stats.thrown++;
+      }
+      this.bowlRows.add(Math.round(s.z * 4));
+      torn++;
+    }
+    if (!torn) return;
+    this.stats.seatsTorn += torn;
+    w.extendDash(0.16);
+    w.shake(0.6, 0.3);
+    if (this.bowlSoundT <= 0) {
+      this.bowlSoundT = 0.12;
+      w.rootToWorld(_b.set(p.x, p.y + 0.6, p.z + dirZ * 0.8), _e);
+      ctx.events.emit('heroAction', { kind: 'bowl', position: _e, power: 1, n: this.bowlRows.size });
+      w.cabinPeople.startle(_b, 2, 1.1);
+    }
+    // the front bulkhead after a real run: the nose separates in front of him
+    if (!this.noseGone && this.bowlRows.size >= 3 && pose.front === 0 && !pose.openFront && p.z > cab.frontZ - 1.4 && dirZ > 0) this.breakNose(w, cab, pose);
+  }
+
+  /** The cockpit's joint to the front cabin section breaks (the player's plane splits): the nose falls away. */
+  private breakNose(w: Walker, cab: PlaneCabin, pose: CabinPose): void {
+    const ctx = this.ctx;
+    const P = ctx.planes;
+    const vis = P.visual;
+    const tracked = P.currentTracked;
+    const s0 = cab.sections[0]?.part;
+    if (!vis || !tracked || !s0) return;
+    const j = vis.joints.find((x) => (x.a === 'cockpit' && x.b === s0) || (x.b === 'cockpit' && x.a === s0));
+    if (!j || tracked.brokenJoints.has(j.id)) return;
+    this.noseGone = true;
+    this.bowlScript = false;
+    this.stats.noses++;
+    const door = w.rootToWorld(_b.set(0, cab.floorY + 1, cab.frontZ), new THREE.Vector3());
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(pose.partQ);
+    const v = new THREE.Vector3().copy(pose.frameVel).addScaledVector(fwd, 9);
+    try {
+      ctx.fx.debrisBurst?.({ position: door, velocity: v, count: 34, size: 0.4, kind: 'panel' });
+      ctx.fx.debrisBurst?.({ position: door, velocity: v, count: 22, size: 0.3, kind: 'metal' });
+      ctx.fx.debrisBurst?.({ position: door, velocity: v, count: 26, size: 0.16, kind: 'paper' });
+      ctx.fx.glassShards(door, 30);
+      ctx.fx.mist?.(door, pose.frameVel, 6);
+      ctx.fx.sparks(door, fwd, 1.5);
+      ctx.breakup.breakJoints(tracked, [j.id], { center: door.clone(), energy: 450, kind: 'impact' });
+    } catch (err) {
+      reportError('[heroCabin] the nose break failed', err);
+    }
+    this.pile.spill(7);
+    w.shake(1.2, 1.1);
+    this.slow(0.3, 1.1, 'heroCabin.nose');
+    ctx.events.emit('heroAction', { kind: 'bowl', position: door, power: 1, n: 0 });
+    ctx.events.emit('vibrate', { pattern: [140, 40, 200] });
+    ctx.events.emit('toast', { text: '💥 The nose snapped off in front of you', ms: 2000 });
+  }
+
+  // ─────────────────────────────── rescue ───────────────────────────────
+  /** Kestrel takes passenger i under one arm and gets out of the breaking plane with them. */
+  private rescue(w: Walker, i: number): void {
+    const ctx = this.ctx;
+    const chars = ctx.characters;
+    this.rescueT = 0;
+    if (!chars || this.carried || !w.cabinPeople.take(i)) return;
+    const pose = w.cabinPose(this.pose);
+    if (!pose) return;
+    try {
+      this.carried = chars.create({ look: 'passenger', seed: 1000 + i * 7 + this.stats.rescued, shadow: true, rubberneck: false, clip: 'flail' });
+    } catch {
+      this.carried = null;
+    }
+    const at = new THREE.Vector3().copy(pose.world);
+    ctx.events.emit('heroAction', { kind: 'rescue', position: at, power: 1, n: 0 });
+    const r = this.blinkOut(false, true);
+    if (r.startsWith('error') || !this.hero?.active) {
+      this.carried?.dispose();
+      this.carried = null;
+      return;
+    }
+    this.carryPhase = 'carry';
+    this.carryT = 0;
+    this.stats.rescued++;
+    ctx.events.emit('toast', { text: '🫂 Kestrel carries a passenger out: down to the ground', ms: 2000 });
+  }
+
+  /** Per frame while carrying: the passenger under his arm, he flies down; on the ground they are set down, cheering. */
+  private stepCarry(dt: number): void {
+    const ctx = this.ctx;
+    const hero = this.hero;
+    const h = this.carried;
+    this.carryT += dt;
+    if (!h || !h.alive) {
+      this.carryPhase = 'none';
+      this.carried = null;
+      return;
+    }
+    if (this.carryPhase === 'cheer') {
+      // cheering where he set them down; gone after a while (or when far away)
+      if (this.carryT > 2 && h.clip !== 'wave' && this.carryT < 3) h.play('wave', 0.4);
+      const far = ctx.engine.camera.position.distanceToSquared(this.carryAt) > 600 * 600;
+      if (this.carryT > 30 || far) {
+        h.dispose();
+        this.carried = null;
+        this.carryPhase = 'none';
+      }
+      return;
+    }
+    if (!hero?.active) {
+      // he became something else on the way: they land safe where they are
+      this.setDown(h, null);
+      return;
+    }
+    const s = hero.state;
+    const c = hero.centerOf ? hero.centerOf(_c) : _c.copy(s.position);
+    const yaw = s.speed > 3 ? Math.atan2(s.velocity.x, s.velocity.z) : s.yaw;
+    // under his left arm (+X = left at yaw 0): lying across his hip, face down, feet behind
+    const lx = Math.cos(yaw), lz = -Math.sin(yaw);
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    _m.makeRotationY(yaw).multiply(_mx);
+    _m.setPosition(c.x + lx * 0.42 - fx * 0.85, c.y - 0.15, c.z + lz * 0.42 - fz * 0.85);
+    h.setMatrix(_m);
+    // down to the ground below him, slowing to a touch-down
+    const g = hero.floorAt ? hero.floorAt(c.x, c.z, c.y) : 0;
+    const tgt = _d.set(c.x + s.velocity.x * 0.15, g + HIP + 0.4, c.z + s.velocity.z * 0.15);
+    const dist = c.distanceTo(tgt);
+    if (c.y - HIP - g < 1.6 || this.carryT > 20) {
+      hero.flyTo?.(null);
+      hero.settle?.(2);
+      this.setDown(h, hero);
+      return;
+    }
+    hero.flyTo?.(tgt, clamp(dist * 0.9, 8, 160), 1.2, null);
+  }
+
+  /** On the ground beside him (or right below where they are), facing him, cheering. */
+  private setDown(h: CharacterHandle, hero: IHero | null): void {
+    const ctx = this.ctx;
+    const c = hero?.centerOf ? hero.centerOf(_c) : _c.setFromMatrixPosition(h.matrix);
+    const yaw = hero ? hero.state.yaw : 0;
+    const x = c.x + Math.cos(yaw) * 1.1, z = c.z - Math.sin(yaw) * 1.1;
+    let g = c.y - HIP;
+    try {
+      const gg = hero?.floorAt ? hero.floorAt(x, z, c.y) : ctx.world.groundHeightAt(x, z);
+      if (Number.isFinite(gg)) g = gg;
+    } catch {
+      /* ground */
+    }
+    h.setPose(x, g, z, Math.atan2(c.x - x, c.z - z));
+    h.play('cheer', 0.3);
+    this.carryAt.set(x, g, z);
+    this.carryPhase = 'cheer';
+    this.carryT = 0;
+    ctx.events.emit('heroAction', { kind: 'rescue', position: this.carryAt, power: 1, n: 1 });
+    ctx.events.emit('npcStartled', { position: this.carryAt, count: 1, scream: false });
+    ctx.events.emit('toast', { text: '🙌 Set down safe: they cheer', ms: 1800 });
   }
 
   /** The window side of the over-wing seats he faces ('L' = +X), or null. */
@@ -752,7 +1014,7 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
   }
 
   /** Blink out: a flash, he is 25 m beside the plane outside with its speed (hover: none). */
-  blinkOut(hover = false): string {
+  blinkOut(hover = false, below = false): string {
     const ctx = this.ctx;
     const w = this.walker;
     const P = ctx.planes;
@@ -797,8 +1059,8 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
     sideW.y = 0;
     if (sideW.lengthSq() < 1e-4) sideW.set(1, 0, 0);
     sideW.normalize();
-    const to = _b.copy(c).addScaledVector(sideW, Math.max(HC.blinkSide, span * 0.15)).addScaledVector(UP, HC.blinkUp);
-    const v = hover ? _c.set(0, 0, 0) : _c.copy(vel);
+    const to = _b.copy(c).addScaledVector(sideW, Math.max(HC.blinkSide, span * 0.15)).addScaledVector(UP, below ? -HC.blinkUp * 2 : HC.blinkUp);
+    const v = hover ? _c.set(0, 0, 0) : below ? _c.copy(vel).multiplyScalar(0.35) : _c.copy(vel);
     if (hero.blinkTo) hero.blinkTo(to, { vel: v, punch: 9 });
     else hero.teleport(to, v);
     this.stats.blinks++;
@@ -1169,6 +1431,11 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
   private hintText(): string | null {
     if (this.pilotOn) return this.diveOn ? null : '⚡ KESTREL AT THE CONTROLS · Q shove the yoke (nosedive) · F get up · V blink out';
     if (this.phase === 'rip') return '🪽 THE WING GOES…';
+    if (this.rescueWho >= 0 && !this.ripSide) {
+      const k = clamp(this.rescueT / HC.rescueHold, 0, 1);
+      const n = Math.round(k * 8);
+      return `🫂 It's breaking up · hold E: carry this passenger out  ${'▮'.repeat(n)}${'▯'.repeat(8 - n)}`;
+    }
     if (this.ripSide) {
       const k = clamp(this.ripT / HC.ripHold, 0, 1);
       const n = Math.round(k * 8);
@@ -1191,6 +1458,9 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
       overWing: this.ripSide,
       nosedive: this.diveOn,
       aboard: this.cabinOn && w ? w.cabinPeople.aboard : 0,
+      pile: this.pile.torn,
+      noseGone: this.noseGone,
+      carrying: this.carryPhase,
       ...this.stats,
     };
   }
@@ -1223,6 +1493,10 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
       case 'blink':
         if (a1 !== 'out') return null; // H01's blink to the crosshair
         return this.blinkOut(args[2] === 'hover');
+      case 'bowl':
+        return this.cmdBowl();
+      case 'rescue':
+        return this.cmdRescue();
       case 'cabin':
         return JSON.stringify(this.status());
       default:
@@ -1336,6 +1610,45 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
     if (!w.canTakeControls) return 'error: the cockpit cannot be reached (the nose is gone?)';
     w.interact();
     return '✈ Kestrel takes the controls: mode plane, the hero is the pilot (hero walk gets him up)';
+  }
+
+  /** `hero bowl`: from the rear of the cabin, dashing up the aisle until the nose goes. */
+  private cmdBowl(): string {
+    const ctx = this.ctx;
+    const w = this.walker;
+    const cab = ctx.planes.visual?.cabin;
+    if (!w || !this.cabinOn || !cab) return 'error: not inside a plane (hero board nearest)';
+    if (this.phase !== 'inside') return 'error: busy';
+    const pose = w.cabinPose(this.pose);
+    if (!pose) return 'error: no cabin';
+    // the aisle with the most seats beside it (the nearest one to the centre on a tie)
+    let aisle = cab.aisles[0] ?? 0;
+    let best = -1;
+    for (const a of cab.aisles) {
+      let n = 0;
+      for (const s of cab.seats) if (Math.abs(s.x - a) < 1.85 && s.z >= pose.zMin && s.z <= pose.zMax) n++;
+      if (n > best || (n === best && Math.abs(a) < Math.abs(aisle))) {
+        best = n;
+        aisle = a;
+      }
+    }
+    w.placeAt(_a.set(aisle, cab.floorY, pose.zMin + 1.2), 0);
+    w.heroDash();
+    this.bowlScript = true;
+    this.bowlRows.clear();
+    return '🎳 Shoulder dash up the aisle: the seat rows go, the nose at the end';
+  }
+
+  /** `hero rescue`: the nearest passenger, carried out and set down on the ground. */
+  private cmdRescue(): string {
+    const w = this.walker;
+    if (!w || !this.cabinOn) return 'error: not inside a plane (hero board nearest)';
+    const pose = w.cabinPose(this.pose);
+    if (!pose) return 'error: no cabin';
+    const who = w.cabinPeople.nearest(_a.copy(pose.p).setY(pose.p.y + 1), 60);
+    if (who < 0) return 'error: nobody left aboard';
+    this.rescue(w, who);
+    return this.carried ? '🫂 Carrying a passenger out: down to the ground, where they cheer' : 'error: could not take them';
   }
 
   /** `hero walk`: up from the pilot seat, back into the cabin as the hero. */

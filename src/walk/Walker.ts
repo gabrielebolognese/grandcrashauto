@@ -168,6 +168,8 @@ export class Walker implements IWalker {
   heroHooks: WalkerHeroHooks | null = null;
   /** H06: the phone's JUMP slot button (the walk layer's own JUMP is hidden in hero mode). */
   touchJump = false;
+  /** H06: +1 at every start() (torn seats are re-applied by H06 after a restart). */
+  startSerial = 0;
   private clock = 0;
   private runPrev = false;
   private lastRunT = -9;
@@ -304,6 +306,7 @@ export class Walker implements IWalker {
     this.setHero(hero);
     if (hero) this.heroSerial = this.flightSerial;
     this.seatGone = cab.seats.length ? new Uint8Array(cab.seats.length) : null;
+    this.startSerial++;
     const aisle = cab.aisles.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a), cab.aisles[0] ?? 0);
     if (opts?.at) this.p.copy(opts.at);
     else this.p.set(aisle, cab.floorY, cab.frontZ - 1.1);
@@ -351,6 +354,11 @@ export class Walker implements IWalker {
     this.shakeK = Math.max(this.shakeK, 0.35);
     this.ctx.events.emit('vibrate', { pattern: 30 });
     return true;
+  }
+
+  /** H06: a dash that hits seats keeps going (bowling momentum): + s seconds, at most 3 s left. */
+  extendDash(s: number): void {
+    if (this.dashT > 0) this.dashT = Math.min(3, this.dashT + s);
   }
 
   /** H06: decompression toward a root-space point (a punched-out hole): k m/s² for `seconds`. */
