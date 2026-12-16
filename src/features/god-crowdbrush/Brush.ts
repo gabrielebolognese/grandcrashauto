@@ -33,6 +33,7 @@ const _m = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const FLAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 const COUNT_STEPS = [10, 25, 50, 100, 150, 200, 300, 400, 500];
+const FACES = ['auto', 'you', 'along', 'random', 'in', 'out'];
 
 const BEH_COLOR: Record<Behaviour, number> = {
   stand: 0xfff4e0,
@@ -314,6 +315,13 @@ export class Brush {
     this.toast(`${l.icon} Looks: ${l.label}`);
   }
 
+  private cycleFace(): void {
+    const f = (this.cb.settings.face + 1) % FACES.length;
+    this.cb.setting('face', f);
+    this.previewDirty = true;
+    this.toast(`🧭 Facing: ${FACES[f]}`);
+  }
+
   private cycleShape(): void {
     const k = SHAPES.findIndex((s) => s.id === this.cb.settings.shape);
     const s = SHAPES[(k + 1) % SHAPES.length];
@@ -351,6 +359,11 @@ export class Brush {
   }
 
   private sizeLabel(): string {
+    const f = this.cb.settings.face;
+    return f ? `${this.shapeSize()} · facing ${FACES[f]}` : this.shapeSize();
+  }
+
+  private shapeSize(): string {
     const s = this.cb.settings;
     switch (s.shape) {
       case 'line':
@@ -621,6 +634,9 @@ export class Brush {
     } else if (c === 'BracketLeft' || c === 'BracketRight') this.sizeStep(c === 'BracketRight' ? 1 : -1);
     else if (c === 'Equal' || c === 'NumpadAdd' || c === 'Minus' || c === 'NumpadSubtract') this.countStep(c === 'Equal' || c === 'NumpadAdd' ? 1 : -1, e.shiftKey);
     else if (c === 'Delete' && e.shiftKey) this.toast(this.cb.clear());
+    else if (c === 'KeyV' && !ctrl) {
+      if (!e.repeat) this.cycleFace();
+    }
     else if (/^(Key[WASDQERF]|Arrow(Up|Down|Left|Right)|PageUp|PageDown)$/.test(c) && !ctrl) this.keys.add(c);
     else used = false;
     if (used) {
@@ -670,7 +686,7 @@ export class Brush {
     d.beh = s.beh;
     d.look = s.look;
     d.seed = this.dragSeed;
-    d.face = 0;
+    d.face = (Math.max(0, Math.min(5, Math.round(s.face))) as StrokeDef['face']);
     d.word = '';
     d.rot = this.dragYaw;
     d.n = s.count;
@@ -836,7 +852,7 @@ export class Brush {
     if (!this.hintText) {
       this.hintText = this.padMode
         ? 'RB/A hold paint · R-stick cursor · L-stick pan · LB shape (hold + L-stick orbit/zoom) · D-pad ↓ behaviour ↑ look ←/→ size · LT undo · RT redo · Y count · X poke · B done'
-        : 'Left drag paint · 1–5 shape · wheel size · Ctrl+wheel or +/− count · B behaviour · L look · Ctrl+Z/Y undo/redo · right drag orbit · Shift+wheel zoom · WASD pan · P poke dominoes · Esc done';
+        : 'Left drag paint · 1–5 shape · wheel size · Ctrl+wheel or +/− count · B behaviour · L look · V facing · Ctrl+Z/Y undo/redo · right drag orbit · Shift+wheel zoom · WASD pan · P poke dominoes · Esc done';
     }
     return this.hintText;
   }

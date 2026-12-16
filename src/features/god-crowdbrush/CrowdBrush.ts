@@ -25,6 +25,8 @@ export interface BrushSave {
   cell: number;
   /** Circle rows (1–3) or 0 = a filled disc. */
   rows: number;
+  /** Facing: 0 auto · 1 toward you · 2 along the shape · 3 random · 4 in · 5 out (V cycles). */
+  face: number;
   word: string;
   slowmo: boolean;
 }
@@ -40,6 +42,7 @@ export const BRUSH_DEFAULTS: BrushSave = {
   sprayR: 6,
   cell: 2.5,
   rows: 2,
+  face: 0,
   word: 'HI MOM',
   slowmo: true,
 };
@@ -98,8 +101,14 @@ export class CrowdBrush implements FeatureSystem {
     this.crowd.init();
     this.hits.init();
     this.crowd.onTopple = (x, y, z, k) => this.sound.clack(x, y, z, k);
-    this.crowd.onChainStart = () => {
+    this.crowd.onChainStart = (x, y, z, rt) => {
       if (this.settings.slowmo && CB.domino.slowmo) this.slowPulse();
+      // the director films the row going down (a wide on the whole stroke)
+      const r = rt ? Math.sqrt((rt.x1 - rt.x0) ** 2 + (rt.z1 - rt.z0) ** 2) / 2 : 20;
+      this.ctx.events.emit('bigMoment', { position: new THREE.Vector3(rt ? (rt.x0 + rt.x1) / 2 : x, y, rt ? (rt.z0 + rt.z1) / 2 : z), score: 1.7, kind: 'crowd.domino', radius: Math.max(12, r) });
+    };
+    this.crowd.onPlow = (x, y, z, n) => {
+      this.ctx.events.emit('bigMoment', { position: new THREE.Vector3(x, y, z), score: Math.min(2.2, 1 + n / 40), kind: 'crowd.plow', radius: 14 });
     };
     this.brush.init();
     this.wrapTargets();
@@ -123,6 +132,26 @@ export class CrowdBrush implements FeatureSystem {
     this.hits.update(realDt);
     this.brush.uiUpdate(realDt);
     this.stepSlow(realDt);
+    this.ambience(realDt);
+  }
+
+  private screamT = 0;
+  /** Panicking strokes near the camera keep screaming (the audio's crowd reactions), a few times a minute. */
+  private ambience(realDt: number): void {
+    this.screamT -= realDt;
+    if (this.screamT > 0) return;
+    this.screamT = 2.2 + Math.random() * 1.6;
+    if (this.ctx.game.state !== 'driving') return;
+    const cam = this.ctx.engine.camera.position;
+    for (const s of this.crowd.strokes) {
+      if (s.gone || s.def.beh !== 'panic') continue;
+      const x = (s.x0 + s.x1) / 2;
+      const z = (s.z0 + s.z1) / 2;
+      if ((x - cam.x) ** 2 + (z - cam.z) ** 2 > 110 * 110) continue;
+      _o.set(x, (s.y0 + s.y1) / 2, z);
+      this.ctx.events.emit('npcStartled', { position: _o, count: Math.min(24, Math.max(4, Math.round(s.count / 6))), scream: true, level: 0.55 });
+      return;
+    }
   }
 
   // ───────────────────────────── strokes ─────────────────────────────

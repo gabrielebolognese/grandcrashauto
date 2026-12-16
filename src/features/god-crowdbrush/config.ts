@@ -11,9 +11,14 @@ export const CB = defineFeatureConfig('crowdbrush', {
   strokeDefault: 150,
   /** Undo / redo depth (strokes). */
   undoDepth: 20,
-  /** LOD by camera distance to a chunk's edge (m): full mesh, box mesh, stick mesh beyond; nothing past cull. Phones × 0.7. */
-  midDist: 40,
-  farDist: 140,
+  /**
+   * LOD by camera distance to a chunk's edge (m), per quality: the full mesh (1780 tris) only this close and for at most
+   * midCap people (nearest chunks first), the box mesh (288 tris) to farDist, sticks (84 tris) beyond; nothing past
+   * cull. Phones: distances × 0.7, mid × 0.5.
+   */
+  midDist: { low: 0, medium: 12, high: 22 },
+  midCap: { low: 0, medium: 64, high: 160 },
+  farDist: { low: 60, medium: 110, high: 160 },
   cullDist: 2200,
   /** Blob shadows under people within this distance (m). */
   shadowDist: 70,

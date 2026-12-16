@@ -56,7 +56,7 @@ registerCodex({
   category: 'God mode',
   feature: NAME,
   controls: {
-    pc: 'Tab → Spawn → Crowd brush · left drag = paint · 1 line · 2 block · 3 circle · 4 spray · 5 text (type the word) · wheel = size / spacing · Ctrl+wheel or +/− = people · B = behaviour · L = look · Ctrl+Z / Ctrl+Y = undo / redo · right drag = orbit · Shift+wheel = zoom · WASD = pan · P = poke the dominoes · Esc or Enter = done',
+    pc: 'Tab → Spawn → Crowd brush · left drag = paint · 1 line · 2 block · 3 circle · 4 spray · 5 text (type the word) · wheel = size / spacing · Ctrl+wheel or +/− = people · B = behaviour · L = look · V = facing (you / along / random / in / out) · Ctrl+Z / Ctrl+Y = undo / redo · right drag = orbit · Shift+wheel = zoom · WASD = pan · P = poke the dominoes · Esc or Enter = done',
     pad: 'GOD → Spawn → Crowd brush · right stick = cursor · left stick = pan · RB (FIRE) or A hold = paint · LB (ALT) = next shape (hold + left stick = orbit / zoom) · D-pad ↓ (WHEEL) = behaviour · ↑ = look · ←/→ = size · LT (DOWN) = undo · RT = redo · Y = people · X = poke · B or View (GOD) = done',
     phone: '☰ GOD → Spawn → Crowd brush · one finger paints · two fingers pan / pinch-zoom / twist · bottom sheet: shape chips, people slider (the word in text mode), behaviour chips, look chips, UNDO, DONE',
   },

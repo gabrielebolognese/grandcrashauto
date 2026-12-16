@@ -176,8 +176,13 @@ export class PaintedCrowd {
 
   /** Sound / camera hooks (CrowdBrush wires them). */
   onTopple: ((x: number, y: number, z: number, k: number) => void) | null = null;
-  onChainStart: ((x: number, y: number, z: number) => void) | null = null;
+  onChainStart: ((x: number, y: number, z: number, stroke: StrokeRt | null) => void) | null = null;
   onKnock: ((x: number, y: number, z: number, speed: number) => void) | null = null;
+  /** Many painted people knocked within a second (a car / plane ploughing through a block): once per 8 s. */
+  onPlow: ((x: number, y: number, z: number, n: number) => void) | null = null;
+  private plowN = 0;
+  private plowT = 0;
+  private plowCd = 0;
 
   constructor(private readonly ctx: GameContext) {}
 
@@ -836,8 +841,10 @@ export class PaintedCrowd {
     _proj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_proj);
     const k = this.mobile ? 0.7 : 1;
-    const mid = CB.midDist * k;
-    const far = CB.farDist * k;
+    const lv = this.ctx.quality.level;
+    const mid = (CB.midDist[lv] ?? 12) * (this.mobile ? 0.5 : 1);
+    let midLeft = (CB.midCap[lv] ?? 64) * (this.mobile ? 0.5 : 1);
+    const far = (CB.farDist[lv] ?? 110) * k;
     const cull = CB.cullDist * k;
     for (const s of this.strokes) {
       for (let c = 0; c < s.chunks; c++) {
@@ -846,7 +853,15 @@ export class PaintedCrowd {
         _sphere.center.set(s.cb[o4], s.cb[o4 + 1], s.cb[o4 + 2]);
         _sphere.radius = r;
         const d = _sphere.center.distanceTo(_cam) - r;
-        const lod = d < mid ? 0 : d < far ? 1 : d < cull ? 2 : 3;
+        let lod = d < far ? 1 : d < cull ? 2 : 3;
+        if (d < mid) {
+          // the 1780-triangle mesh only for the nearest few dozen people
+          const n = Math.min(CH, s.count - c * CH);
+          if (n <= midLeft) {
+            midLeft -= n;
+            lod = 0;
+          }
+        }
         const vis = lod < 3 && _frustum.intersectsSphere(_sphere) ? 1 : 0;
         if (vis !== s.vis[c] || (vis && lod !== s.lod[c])) {
           s.vis[c] = vis;
@@ -1135,10 +1150,21 @@ export class PaintedCrowd {
       const dir = vx * fx + vz * fz >= 0 ? 1 : -1;
       this.chain[i] = 1;
       this.queueTopple(i, dir, 1, now);
-      this.onChainStart?.(p.x, p.y, p.z);
+      this.onChainStart?.(p.x, p.y, p.z, this.strokeOf(i));
     }
     const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
     this.onKnock?.(p.x, p.y, p.z, sp);
+    if (src !== SRC_DOMINO && src !== SRC_BLAST) {
+      const tr = performance.now();
+      if (tr - this.plowT > 1000) {
+        this.plowT = tr;
+        this.plowN = 0;
+      }
+      if (++this.plowN === 12 && tr > this.plowCd) {
+        this.plowCd = tr + 8000;
+        this.onPlow?.(p.x, p.y, p.z, this.plowN);
+      }
+    }
     const rag = this.ctx.ragdolls;
     const camD = this.ctx.engine.camera.position.distanceTo(this.v3.set(p.x, p.y, p.z));
     let id = -1;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 401 · 2026-12-16
+Endpoint version: 402 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2410,7 +2410,7 @@ lie for ~14 s, then get up where they fell and film. **Reset (R) keeps painted c
 
 Brush (PC): Tab → **Spawn → Crowd brush**, or `crowd brush`. Left drag paints · 1 line · 2 block · 3 circle · 4 spray ·
 5 text (type the word in the bar) · wheel = size (spacing / density / rows / radius / letter cell) · Ctrl+wheel or
-+/− = people per stroke · B behaviour · L look · Ctrl+Z / Ctrl+Y undo / redo · right drag orbit · Shift+wheel zoom ·
++/− = people per stroke · B behaviour · L look · V facing (auto / you / along / random / in / out) · Ctrl+Z / Ctrl+Y undo / redo · right drag orbit · Shift+wheel zoom ·
 WASD pan · P poke the dominoes · Esc / Enter done. Pad: right stick cursor, left stick pan, RB or A hold = paint, LB
 next shape, D-pad ↓ behaviour / ↑ look / ←→ size, LT undo, RT redo, X poke, B or View done. Phone: one finger
 paints, two fingers pan / pinch / twist, bottom sheet = shapes · people · behaviours · looks · UNDO · DONE. Looks:
@@ -2434,8 +2434,8 @@ Coordinates are **absolute** `X Z` (like `target`), or `here` (you) / `ahead N` 
 | `crowd slowmo on \| off` | the domino slow-mo (default on) |
 | `target painted` · `target word` · `target dominoes` · `target column` | your newest painted stroke (of that kind) is a target: `fly jumbo target word in 14` |
 
-Behaviours: `stand` `cheer` `dance` `film` `march` `panic` `domino`. Looks: `random` `me` `teams` `uniform` (any word
-after the numbers, in any order). `gca.json().features.crowdbrush` = painted / standing / down / strokes / draws.
+Behaviours: `stand` `cheer` `dance` `film` `march` `panic` `domino`. Looks: `random` `me` `teams` `uniform`. Facing:
+`face you|along|random|in|out` (any word after the numbers, in any order). `gca.json().features.crowdbrush` = painted / standing / down / strokes / draws.
 Bookmarks (G14) keep painted crowds exactly.
 
 **Filmable scenes**
@@ -5498,6 +5498,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v402 · 2026-12-16:** In the crowd brush, V now cycles which way painted people face (you / along / random / in / out). Panic crowds scream, a falling domino row (P) gets a director shot, and big painted crowds stay light on phones.
 
 - **v401 · 2026-12-16:** A snapping ship now plays one clean steel-tearing break through the sound mix instead of a doubled tear. Try: ship spawn tanker ahead 900 anchored; ship split tanker.
 

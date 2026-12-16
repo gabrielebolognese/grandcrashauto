@@ -443,6 +443,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (fireball × p^⅓ when the caller passed no fireball, after the damage radius is derived). Fragment
   `public/endpoint/features/G09.md`.
 
+- **G05 crowd brush** (feature `src/features/god-crowdbrush/`, name 'crowdbrush', ids ['G05'], slot fx, `ctx.features.crowdbrush:
+  CrowdBrushApi`; config `CONFIG.features.crowdbrush` (`CB`); save `crowdbrush` = brush settings). `Crowd.ts` = G05's OWN
+  static crowd (TODO(C04) adapter; C04's spec has no addPainted): T8's skin (`acquireNpcSkin`) + `makeNpcMaterial(…, true)`
+  wrapped by `material.ts` (GLSL `pdMove` injected right after T8's `npcSkin(npcP, objectNormal); npcColor();` → if T8
+  rewrites that line the people stop moving, reportError once): per-instance `iMoveA/iMoveB` = march ping-pong · ellipse
+  loop (panic, parade ring; instance origin = stroke centre, rotation = ellipse frame) · run (flee / dodge); `evalPos` =
+  the same maths on the CPU. Meshes: mid (1780 tris, only ≤ 12/22 m and ≤ 64/160 people per quality), far boxes (288),
+  own stick LOD `buildStick` (84) + moving blob shadows = ≤ 4 draws. Members = SoA slots contiguous per stroke, chunks of
+  64 (cull + LOD), instance buffers rebuilt only on change; compaction on removal (pending queue remapped). Pending queue:
+  launch / flee / run end / canned fall → lie → get up / domino topple (≤ 8 launches per frame). Hits: `take()` = C03
+  `ragdolls.launch` (owner kind 'none' + onReturn: they get up where they fell and film) when < 170 m and C03 has room,
+  else a canned dive/fallBack → lie → get up (clips only). Dominoes: the first push sets the chain direction (dot with
+  facing), chain speed ramps 5 → 24 m/s, clack sound, slow-mo pulse (`holdTimeScale('crowdbrush')`), bigMoment
+  'crowd.domino'. `Hits.ts`: T8's `VehicleSweep` (player car, + bump), a 20 Hz Rapier query (EXCLUDE_FIXED) over the
+  strokes near the camera for any other fast body (cuboid OBB or sphere, kinematic velocity from cached positions),
+  blasts (explosion / planeExplosion / planeImpact / strike / F02 `shock`), **instance wrappers on ctx.npcs** (ragdollHit,
+  ragdollBlast, ragdollBeam, zap, knockNearest, nearestPerson, shock: restored on dispose) so the hero, beams, lightning and
+  C03's flying bodies hit painted people; anticipation 4 Hz (heads turn 3 s out, `dodge` = the people in the path run
+  sideways ~1 s out, then film). `CrowdBrush.ts`: strokes ABSOLUTE (`StrokeDef`, seeded), undo/redo 20, cap 2000 / 600
+  (oldest strokes fade), `restore`, `poke`, `serialize` (G14 part: `crowd clear now; crowd stroke …`), findTarget wrapper
+  (`target painted|word|dominoes|column`), panic scream ambience (`npcStartled`), bigMoment 'crowd.plow' (≥ 12 knocked in 1 s).
+  `Brush.ts` (modal): blockInput 'crowdbrush', `#ui-root.g05-brush` hides the HUD, `BrushCam` = F03 rig override (the rig
+  shifts it), time hold 'crowdbrush.brush' 0.05 only while flying / > 8 m/s, window-capture keys (ignored while the god
+  menu is open or a text box has focus), canvas pointer capture (touch: 1 finger paints after 90 ms, 2 = pan / pinch /
+  twist), raw pad poll; preview = ONE instanced quad mesh (dots + dashed ring, partial uploads). `Panel.ts` +
+  `crowdbrush.css` (phone = 6 controls). `Shapes.ts` + `font.ts` (5 × 7 glyphs, column-major cells, k × k people per cell).
+  `commands.ts` (`crowd …`, alias crowdbrush), `godCards.ts` (Spawn tab group "Crowd brush", hooked in god/tabs/spawn.ts +
+  GodMenu.extraVersion). Codex G05, fragment `public/endpoint/features/G05.md`. Smoke (v395 code, the task's one run):
+  boots to driving, no shader / page errors (screenshot starved: machine at 100 %); it showed the mid-mesh triangle cost → LOD
+  per quality since.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -533,6 +564,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Highway Interchange pose (358, −120) = `preset pileup` ran from the boot bookmark. Flow past that unverified.
 
 ## Follow-ups
+- **G05 left**: X04 bullets (`npcs.personRay` / `peopleNear`) are not wrapped: guns don't hit painted people (wrap them in
+  Hits.ts like ragdollHit). C02 "me" look (`Crowd.playerLook` copies NpcSystem.createAvatar's rule: TODO(C02)). G06/G15
+  free cam for the brush (BrushCam TODO) and G06 layouts storing strokes (`serialize`). If C04 ever offers
+  `CrowdManager.addPainted`, Crowd.ts is the only file to swap. Marching on curved lines marches each person straight
+  along their own tangent (spec: waypoint paths are later).
 - **G13 left (verify when they land, any T2 session, ~5 min each)**: `preset stadium-meteor` with S06 (does a place
   match /stadium/ at the pitch? the vantage clear?), `hero-jets` / `violet-dogfight` with P08 (`dogfight X Z size N alt
   A`, `join red|blue`, does Blue hunt the hero?), `tornado-farm` (F07), `ufo` (Y04), `kaiju` (Y05), `volcano` (B09 /

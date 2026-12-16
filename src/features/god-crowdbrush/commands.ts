@@ -18,7 +18,7 @@ export const CROWD_DOC =
   'crowd text "WORD" X Z [cell M] [yaw D|heading D] [behaviour] · crowd here <n> <behaviour> [block|circle|line] · ' +
   '(X Z = absolute, or here / ahead N) · crowd poke [last] · crowd undo|redo|clear|restore|count · ' +
   'crowd brush [open|close] [shape] [n] [behaviour] [look] [at X Z|ahead N] · crowd slowmo on|off · ' +
-  'behaviours: stand cheer dance film march panic domino · looks: random me teams uniform';
+  'behaviours: stand cheer dance film march panic domino · looks: random me teams uniform · face you|along|random|in|out';
 
 const num = (s: string | undefined): number | null => {
   if (s === undefined) return null;
@@ -57,8 +57,12 @@ function parseOpts(words: string[]): Opts {
     else if (w === 'rows' && num(words[k + 1]) !== null) o.rows = num(words[++k]);
     else if (w === 'ring') o.rows = o.rows ?? 1;
     else if (w === 'fill' || w === 'filled' || w === 'disc') o.rows = 0;
-    else if (w === 'in') o.face = 4;
-    else if (w === 'out') o.face = 5;
+    else if (w === 'in' || w === 'inward') o.face = 4;
+    else if (w === 'out' || w === 'outward') o.face = 5;
+    else if (w === 'face' && words[k + 1]) {
+      const f = words[++k];
+      o.face = f === 'camera' || f === 'you' || f === 'me' ? 1 : f === 'along' ? 2 : f === 'random' ? 3 : f === 'in' ? 4 : f === 'out' ? 5 : 0;
+    }
     else if (w === 'seed' && num(words[k + 1]) !== null) o.seed = num(words[++k])! | 0;
     else if (w === 'quiet') o.quiet = true;
   }
