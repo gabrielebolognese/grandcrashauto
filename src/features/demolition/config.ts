@@ -1,5 +1,8 @@
 import { defineFeatureConfig } from '../../game/features';
 
+/** Hard cap of charges per building (config maxPerBuilding is clamped to it). */
+export const PER_CAP = 64;
+
 /** D07 tunables (CONFIG.features.demolition, live in ?debug). Read at use time. */
 export const DEMO = defineFeatureConfig('demolition', {
   /** Charge limits: per building, in the world, placements per second. */

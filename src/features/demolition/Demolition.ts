@@ -11,7 +11,7 @@ import { halfAlong } from '../collapse/buildingTopple';
 import type { Spawn } from '../../fx/ParticlePool';
 import { CELL, RAMP } from '../../fx/textures';
 import type { HostKind, WeaponDef } from '../weapons/types';
-import { DEMO } from './config';
+import { DEMO, PER_CAP } from './config';
 import { DemoHud } from './Hud';
 import { Planner, anchorOf, compass, newChargeSet, newPlan, orderSteps, sideOf, type ChargeSet, type Outcome, type Plan } from './Planner';
 import { CHARGE_CAP, DemoRender, OV_BAY, OV_CHARGED, OV_CORE, OV_GHOST, OV_HOVER, OV_TRIM } from './Render';
@@ -20,8 +20,6 @@ import { demoCommand } from './agent';
 
 export const WEAPON_ID = 'demolitionCharges';
 const MAX_TARGETS = 24;
-/** Hard cap of charges per building (config maxPerBuilding is clamped to it). */
-export const PER_CAP = 64;
 const HOSTS: HostKind[] = ['foot', 'hero', 'car', 'truck', 'heli'];
 
 /** Sequence phases of the whole system. */
@@ -152,6 +150,9 @@ export class Demolition implements FeatureSystem {
   private lastOutcome: { lot: number; outcome: Outcome | null; dir: string; perfect: boolean; predicted: Outcome | null; match: boolean; domino: number } | null = null;
   private seqDomino = 0;
   private mark = new Uint8Array(512);
+  /** Spectators behind the tape (C04 crowd brush): ABSOLUTE centre, facing (unit, toward the building), ground y,
+   *  the tape until (real s), the dust wall's arrival (game s left, -1 = none). */
+  private crowd = { on: false, ax: 0, az: 0, fx: 0, fz: 1, y: 0, until: 0, scatterT: -1, lot: null as LotRec | null };
   private keyDown = (e: KeyboardEvent) => {
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.shift = true;
   };
@@ -567,6 +568,7 @@ export class Demolition implements FeatureSystem {
     this.previewUntil = 0;
     this.sound.startSiren(this.cdT + 0.4);
     const first = list[0];
+    this.spectators(first);
     this.ctx.events.emit('demolition', { phase: 'armed', lotId: first.id, count: list.length });
     this.ctx.events.emit('toast', { text: `🚨 DEMOLITION ARMED · ${list.length > 1 ? `${list.length} buildings` : first.name} · ${Math.round(this.cdT)} s`, ms: 1800 });
     this.ctx.events.emit('vibrate', { pattern: [40, 60, 40] });
@@ -863,6 +865,101 @@ export class Demolition implements FeatureSystem {
     }
   }
 
+  // ─────────────────────────────── spectators (surprise) ───────────────────────────────
+  /**
+   * 40 spectators behind police tape at 1.5 × the height, on the camera's side, facing the tower and cheering (C04
+   * crowd brush, when present). The dust wall reaching them scatters them (the front rows fly: the crowd's own blast
+   * reaction, C03 ragdolls).
+   */
+  private spectators(t: Target): void {
+    const C = DEMO.crowd;
+    const n = Math.round(C.n);
+    if (n <= 0 || !this.ctx.features.crowdbrush || !this.ctx.commands?.has?.('crowd')) return;
+    const lot = t.lot;
+    const o = this.ctx.origin.offset;
+    const cam = this.ctx.engine.camera.position;
+    let dx = cam.x + o.x - lot.ax, dz = cam.z + o.z - lot.az;
+    const l = len2(dx, dz);
+    if (l < 1) {
+      dx = 0;
+      dz = 1;
+    } else {
+      dx /= l;
+      dz /= l;
+    }
+    const half = halfAlong(lot, dx, dz);
+    const dist = Math.max(half + 18, Math.max(0.5, C.k) * lot.top);
+    const ax = lot.ax + dx * dist, az = lot.az + dz * dist;
+    // facing the tower: game yaw, forward = (sin yaw, cos yaw)
+    const yaw = (Math.atan2(-dx, -dz) * 180) / Math.PI;
+    let r = '';
+    try {
+      r = this.ctx.commands.exec(`crowd block ${ax.toFixed(1)} ${az.toFixed(1)} 18 5 ${n} cheer yaw ${yaw.toFixed(0)} quiet`);
+    } catch {
+      return;
+    }
+    if (typeof r === 'string' && r.startsWith('error')) return;
+    const c = this.crowd;
+    c.on = true;
+    c.ax = ax;
+    c.az = az;
+    c.fx = -dx;
+    c.fz = -dz;
+    let gy = lot.y;
+    try {
+      gy = this.ctx.world.groundHeightAt(ax - o.x, az - o.z);
+    } catch {
+      /* world */
+    }
+    c.y = Number.isFinite(gy) ? gy : lot.y;
+    c.until = this.rt + Math.max(30, DEMO.countdown + 40);
+    c.scatterT = -1;
+    c.lot = lot;
+  }
+
+  /** Schedule the scatter when the dust (or the falling block) reaches the spectators. */
+  private scatterIn(t: Target, extra: number): void {
+    const c = this.crowd;
+    if (!c.on || c.lot !== t.lot || c.scatterT >= 0) return;
+    const d = len2(c.ax - t.lot.ax, c.az - t.lot.az) - 0.5 * len2(t.lot.w, t.lot.d);
+    c.scatterT = Math.max(0, extra) + Math.max(0, d) / Math.max(5, DEMO.dustWall.speed);
+  }
+
+  private scatter(): void {
+    const c = this.crowd;
+    const hits = (this.ctx.features.crowdbrush as unknown as { hits?: { onBlast?: (p: THREE.Vector3, r: number, f: number, sooty: boolean) => void } } | undefined)?.hits;
+    if (!hits?.onBlast) return;
+    const o = this.ctx.origin.offset;
+    // the front rows (tower side) are knocked flat, the rest run
+    _b.set(c.ax - o.x + c.fx * 6, c.y + 1, c.az - o.z + c.fz * 6);
+    try {
+      hits.onBlast(_b, 7, 0.7, true);
+    } catch (err) {
+      reportError('[demolition] spectators scatter failed', err);
+    }
+  }
+
+  /** Red / white police tape in front of the spectators (the wires mesh). */
+  private drawTape(): void {
+    const c = this.crowd;
+    if (!c.on || this.rt > c.until) return;
+    const o = this.ctx.origin.offset;
+    const R = this.render;
+    const px = -c.fz, pz = c.fx;
+    const fx = c.ax - o.x + c.fx * 4, fz = c.az - o.z + c.fz * 4;
+    const n = 22, half = 11;
+    for (const h of [0.95, 1.02]) {
+      for (let k = 0; k < n; k++) {
+        const u0 = -half + (k * 2 * half) / n, u1 = -half + ((k + 1) * 2 * half) / n;
+        const red = (k & 1) === 0;
+        R.seg(fx + px * u0, c.y + h, fz + pz * u0, fx + px * u1, c.y + h, fz + pz * u1, 1, red ? 0.15 : 1, red ? 0.1 : 1);
+      }
+    }
+    // the two posts
+    R.seg(fx - px * half, c.y, fz - pz * half, fx - px * half, c.y + 1.1, fz - pz * half, 0.9, 0.9, 0.9);
+    R.seg(fx + px * half, c.y, fz + pz * half, fx + px * half, c.y + 1.1, fz + pz * half, 0.9, 0.9, 0.9);
+  }
+
   // ─────────────────────────────── outcome (D02 / D03 events) ───────────────────────────────
   private onCollapse(set: string, lotId: number): void {
     const t = this.targetOf(set, lotId);
@@ -885,6 +982,8 @@ export class Demolition implements FeatureSystem {
     const kink = t.failSlab >= 0 && t.failSlab < lot.nSlabs && lot.slabY[t.failSlab] >= Math.max(0, DEMO.kinkK) * lot.top;
     t.outcome = kink ? 'KINK' : t.topple ? 'TOPPLE' : 'IMPLOSION';
     this.label(t);
+    // a toppled block lands a few seconds later (the dust follows the impact)
+    if (t.topple) this.scatterIn(t, 3);
     // the breath before the fall: slow-mo on the first failure of the sequence
     if (this.slowUntil < 0) {
       this.ctx.game.holdTimeScale('demolition', Math.max(0.05, Math.min(1, DEMO.slowmo.scale)));
@@ -907,6 +1006,7 @@ export class Demolition implements FeatureSystem {
       if (t.perfect) this.hud.showBanner('PERFECT IMPLOSION ✔', `${t.name} dropped into its own footprint`, this.rt, 4);
       this.dustWall(t);
     }
+    this.scatterIn(t, 0);
   }
 
   /** IMPLOSION: an F02 dust wall rolling through the streets, radius k × the height. */
@@ -1033,6 +1133,16 @@ export class Demolition implements FeatureSystem {
       }
     }
     if (this.phase !== 'plan') this.stepSequence(dt);
+    const c = this.crowd;
+    if (c.scatterT >= 0) {
+      c.scatterT -= dt;
+      if (c.scatterT < 0) {
+        c.scatterT = -1;
+        c.on = c.on && this.rt < c.until;
+        this.scatter();
+        c.until = Math.min(c.until, this.rt + 6);
+      }
+    }
     this.drawCharges();
   }
 
@@ -1133,6 +1243,7 @@ export class Demolition implements FeatureSystem {
         R.seg(_p.x, _p.y, _p.z, _a.x, _a.y, _a.z, 0.95, 0.85, 0.2);
       }
     }
+    this.drawTape();
     // preview ghost arrow
     const show = this.phase === 'plan' && this.previewUntil > this.rt ? (this.hoverLot ? this.targetOf(this.hoverLot.set.name, this.hoverLot.id) : this.current) : null;
     if (show && show.cs.n > 0) this.drawArrow(show);

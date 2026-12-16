@@ -281,8 +281,11 @@ export class Planner {
       if (st.state[i] !== ST_ALIVE || st.slabState[st.slab[i]] !== SL_STAND) continue;
       const si = st.sec[i];
       const qx = this.slx[si], qy = this.sly[si], qz = this.slz[si];
+      const y0 = st.py[i], y1 = y0 + st.sy[i];
+      // out of reach vertically (same result as the full test below, cheaper: most chunks are on other floors)
+      if (qy < y0 - r - 0.6 || qy > y1 + r + 0.6) continue;
       const hx = st.sx[i] / 2, hz = st.sz[i] / 2;
-      const cx = st.px[i], cz = st.pz[i], y0 = st.py[i], y1 = y0 + st.sy[i];
+      const cx = st.px[i], cz = st.pz[i];
       const kx = qx < cx - hx ? cx - hx : qx > cx + hx ? cx + hx : qx;
       const ky = qy < y0 ? y0 : qy > y1 ? y1 : qy;
       const kz = qz < cz - hz ? cz - hz : qz > cz + hz ? cz + hz : qz;

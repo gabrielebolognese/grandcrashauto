@@ -4,12 +4,12 @@ import { len2 } from '../../core/math';
 import { F_NX, F_NZ, F_PX, F_PZ, K_CORE, K_PERIM } from '../citydamage/LiveBuilding';
 import type { LotRec } from '../citydamage/lots';
 import { compass, sideOf } from './Planner';
-import { DEMO } from './config';
+import { DEMO, PER_CAP } from './config';
 import type { Demolition, Target } from './Demolition';
 
 export const DEMO_DOC =
   'demo target <nearest | tallest | ahead | crosshair | <lotId> [set S]> · demo place <slab N | low | mid | top | kink | all | floor N> <core | ring | corners | all | side N|E|S|W> · ' +
-  'demo preset implode | topple <N|E|S|W> | kink · demo chain <n> (the n nearest towers, implosions, a left-to-right wave) · demo preview · demo arm · demo abort · demo status · demo clear · demo overlay on|off|auto';
+  'demo preset implode | topple <N|E|S|W|nearest> | kink · demo chain <n> (the n nearest towers, implosions, a left-to-right wave) · demo preview · demo arm · demo abort · demo status · demo clear · demo overlay on|off|auto';
 
 const _v = new THREE.Vector3();
 
@@ -77,9 +77,11 @@ export function pickLot(ctx: GameContext, sys: Demolition, words: string[]): Lot
   if (q === 'nearest' || q === 'near' || q === 'tower') {
     const any = words.includes('any');
     let best: LotRec | null = null, bd = Infinity;
-    for (const pass of any ? [12] : [30, 12]) {
+    // slender towers first (tall enough to topple: D03 wants the stack ≥ 1.1 × its width), then any tower, then anything
+    for (const pass of any ? [12] : [-30, 30, 12]) {
       for (const l of lots) {
-        if (!ok(l) || l.top < pass) continue;
+        if (!ok(l) || l.top < Math.abs(pass)) continue;
+        if (pass < 0 && l.top < 1.3 * Math.max(l.w, l.d)) continue;
         const d = len2(l.ax - fx, l.az - fz);
         if (d < bd && d < 1500) {
           bd = d;
@@ -125,13 +127,18 @@ function kinkSlab(lot: LotRec): number {
 
 /**
  * Put charges on a target: slabs × pattern. core = the cores of those slabs; ring = every perimeter bay; corners;
- * side (dir) = the bays on that half (centre projects ≥ −1 m along dir) + the cores; all = ring + core. Returns placed.
+ * side (dir) = the bays on that half (centre projects ≥ −1 m along dir) + the cores; all = ring + core. At most
+ * `budget` charges: cores first, then the bays; when the bays don't all fit they are picked evenly round the building
+ * (by angle), so what is left still stands balanced (an implosion stays an implosion). Returns placed.
  */
-export function placePattern(sys: Demolition, t: Target, slabs: number[], pattern: string, dir: { x: number; z: number } | null): number {
+export function placePattern(sys: Demolition, t: Target, slabs: number[], pattern: string, dir: { x: number; z: number } | null, budget = 1e9): number {
   sys.refresh(t, true);
   const g = t.lay;
   const lot = t.lot;
   let placed = 0;
+  // never past the limits (the even pick below needs to know the real room)
+  budget = Math.min(budget, Math.min(PER_CAP, Math.round(DEMO.maxPerBuilding)) - t.cs.n, Math.round(DEMO.maxTotal) - sys.total);
+  if (budget <= 0) return 0;
   const camWant = (si: number) => {
     // a core charge sits on the core face toward the camera
     const s = lot.secs[si];
@@ -146,51 +153,94 @@ export function placePattern(sys: Demolition, t: Target, slabs: number[], patter
     const lx = s.cos * dir.x - s.sin * dir.z, lz = s.sin * dir.x + s.cos * dir.z;
     return Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? F_PX : F_NX) : lz > 0 ? F_PZ : F_NZ;
   };
-  // cores first (the sequence fires them first too), then bays
-  for (const pass of [K_CORE, K_PERIM]) {
+  const put = (i: number, want: number): boolean => {
+    if (placed >= budget) return false;
+    const r = sys.add(t, i, want, false);
+    if (r === 'ok') placed++;
+    return !(r.startsWith('error') && r.includes('limit'));
+  };
+  // cores first (the sequence fires them first too)
+  if (pattern === 'core' || pattern === 'all' || pattern === 'side') {
     for (let i = 0; i < g.n; i++) {
-      if (g.kind[i] !== pass || !g.alive(i) || !slabs.includes(g.slab[i])) continue;
+      if (g.kind[i] !== K_CORE || !g.alive(i) || !slabs.includes(g.slab[i])) continue;
       const si = g.sec[i];
-      const s = lot.secs[si];
-      let take = false;
-      let want = 0;
-      if (pass === K_CORE) {
-        take = pattern === 'core' || pattern === 'all' || pattern === 'side';
-        want = pattern === 'side' ? dirWant(si) || camWant(si) : camWant(si);
-      } else if (pattern === 'ring' || pattern === 'all') {
-        take = true;
-      } else if (pattern === 'corners') {
-        const ex = g.gx[i] === 0 || g.gx[i] === s.nx - 1, ez = g.gz[i] === 0 || g.gz[i] === s.nz - 1;
-        take = ex && ez;
-      } else if (pattern === 'side' && dir) {
-        const px = g.px[i], pz = g.pz[i];
-        const x = s.ax + s.cos * px + s.sin * pz, z = s.az - s.sin * px + s.cos * pz;
-        take = (x - lot.ax) * dir.x + (z - lot.az) * dir.z >= -1;
-        const w = dirWant(si);
-        want = w && g.face[i] & w ? w : 0;
-      }
-      if (!take) continue;
-      if (pass === K_PERIM && !want) want = sideOf(g, i, 0);
-      const r = sys.add(t, i, want, false);
-      if (r === 'ok') placed++;
-      else if (r.startsWith('error') && r.includes('limit')) return placed;
+      if (!put(i, pattern === 'side' ? dirWant(si) || camWant(si) : camWant(si))) return placed;
     }
+  }
+  if (pattern === 'core') return placed;
+  // then the bays
+  const cand: number[] = [];
+  const want: number[] = [];
+  const ang: number[] = [];
+  for (let i = 0; i < g.n; i++) {
+    if (g.kind[i] !== K_PERIM || !g.alive(i) || !slabs.includes(g.slab[i])) continue;
+    const si = g.sec[i];
+    const s = lot.secs[si];
+    const px = g.px[i], pz = g.pz[i];
+    const x = s.ax + s.cos * px + s.sin * pz, z = s.az - s.sin * px + s.cos * pz;
+    let w = 0;
+    if (pattern === 'corners') {
+      const ex = g.gx[i] === 0 || g.gx[i] === s.nx - 1, ez = g.gz[i] === 0 || g.gz[i] === s.nz - 1;
+      if (!(ex && ez)) continue;
+    } else if (pattern === 'side') {
+      if (!dir || (x - lot.ax) * dir.x + (z - lot.az) * dir.z < -1) continue;
+      const dw = dirWant(si);
+      w = dw && g.face[i] & dw ? dw : 0;
+    } else if (pattern !== 'ring' && pattern !== 'all') continue;
+    cand.push(i);
+    want.push(w || sideOf(g, i, 0));
+    ang.push(Math.atan2(z - lot.az, x - lot.ax) + g.slab[i] * 0.01);
+  }
+  const room = Math.max(0, budget - placed);
+  if (cand.length <= room) {
+    for (let k = 0; k < cand.length; k++) if (!put(cand[k], want[k])) return placed;
+    return placed;
+  }
+  // evenly round the building
+  const idx = cand.map((_, k) => k).sort((a, b) => ang[a] - ang[b]);
+  for (let j = 0; j < room; j++) {
+    const k = idx[Math.floor((j * idx.length) / room)];
+    if (!put(cand[k], want[k])) return placed;
   }
   return placed;
 }
 
-/** Presets: implode (slab 0 core + every bay, the cores of the next 4 slabs), topple <dir> (slab 0's half + core), kink. */
-export function preset(sys: Demolition, t: Target, kind: string, dirW?: string): string {
+/** Toward the nearest real neighbour within reach of the fall (the domino setup), null = none. */
+function neighbourDir(sys: Demolition, lot: LotRec): { x: number; z: number } | null {
+  const cd = sys.cityDamage;
+  if (!cd) return null;
+  let best: LotRec | null = null, bd = Infinity;
+  for (const l of cd.lots()) {
+    if (l === lot || l.ruined || l.top < 12) continue;
+    const d = len2(l.ax - lot.ax, l.az - lot.az);
+    if (d < 4 || d > Math.max(60, lot.top * 1.1)) continue;
+    const sc = d - Math.min(20, l.top * 0.15);
+    if (sc < bd) {
+      bd = sc;
+      best = l;
+    }
+  }
+  if (!best) return null;
+  const dx = best.ax - lot.ax, dz = best.az - lot.az;
+  const l = len2(dx, dz) || 1;
+  return { x: dx / l, z: dz / l };
+}
+
+/**
+ * Presets: implode (slab 0 core + every bay, then the cores of the next 4 slabs: the pops running up the building),
+ * topple <dir | nearest> (slab 0's half + core), kink. `budget` = max charges (chains share the world limit).
+ */
+export function preset(sys: Demolition, t: Target, kind: string, dirW?: string, budget = 1e9): string {
   sys.clearTarget(t);
   const lot = t.lot;
   const ns = lot.nSlabs;
   if (kind === 'implode' || kind === 'implosion') {
-    placePattern(sys, t, [0], 'all', null);
+    const n0 = placePattern(sys, t, [0], 'all', null, budget);
     const ups: number[] = [];
     for (let j = 1; j < Math.min(ns, 5); j++) ups.push(j);
-    if (ups.length) placePattern(sys, t, ups, 'core', null);
+    if (ups.length && n0 < budget) placePattern(sys, t, ups, 'core', null, budget - n0);
   } else if (kind === 'topple') {
-    const d = dirOf(dirW) ?? dirOf('e')!;
+    const d = dirOf(dirW) ?? neighbourDir(sys, lot) ?? dirOf('e')!;
     placePattern(sys, t, [0], 'side', d);
     // still standing in the preview? take the same half one slab up too
     if (sys.planOf(t, true).outcome === 'FIZZLE' && ns > 2) placePattern(sys, t, [1], 'side', d);
@@ -198,7 +248,7 @@ export function preset(sys: Demolition, t: Target, kind: string, dirW?: string):
     const k = kinkSlab(lot);
     placePattern(sys, t, [k], 'all', null);
     if (k + 1 < ns) placePattern(sys, t, [k + 1], 'core', null);
-  } else return `error: preset implode | topple <N|E|S|W> | kink`;
+  } else return `error: preset implode | topple <N|E|S|W|nearest> | kink`;
   const p = sys.planOf(t, true);
   sys.current = t;
   return `${t.name} (${Math.round(lot.top)} m, ${ns} slabs): ${t.cs.n} charges · predicted ${p.outcome}${p.topple ? ' → ' + compass(p.dx, p.dz) : ''}${p.failSlab >= 0 ? ` (slab ${p.failSlab} fails at step ${p.failStep + 1}/${p.steps})` : ''}`;
@@ -267,11 +317,14 @@ export function demoCommand(ctx: GameContext, sys: Demolition, args: string[]): 
       pick.sort((a, b) => (a.ax * rx + a.az * rz) - (b.ax * rx + b.az * rz));
       const out: string[] = [];
       let k = 0;
+      // the world limit shared out (an evenly trimmed ring still implodes)
       for (const lot of pick) {
         const t = sys.targetFor(lot);
         if (!t) break;
         t.order = 1000 + k++;
-        out.push(preset(sys, t, 'implode').split(':')[0] + ` (${t.cs.n})`);
+        const left = pick.length - (k - 1);
+        const budget = Math.max(4, Math.floor((DEMO.maxTotal - sys.total + t.cs.n) / Math.max(1, left)));
+        out.push(preset(sys, t, 'implode', undefined, budget).split(':')[0] + ` (${t.cs.n})`);
         if (sys.total >= DEMO.maxTotal) break;
       }
       sys.selectWeapon();

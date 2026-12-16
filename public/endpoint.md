@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 425 · 2026-12-16
+Endpoint version: 426 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5816,6 +5816,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v426 · 2026-12-16:** Arming a demolition now gathers 40 cheering spectators behind red-white police tape at 1.5× the tower's height; the dust wall scatters them. demo preset topple nearest fells the tower onto its closest neighbour (DOMINO), and demo chain 6 shares the 120-charge limit evenly so every tower still implodes.
 
 - **v425 · 2026-12-16:** Rounds landing near people make them bolt and the crowd scatter, traffic brakes and swerves under fire, and every tracer leaves a glowing ember where it lands (best at night). Try: Tab > Weapons > Guns > Minigun on a rooftop (night), then hold J / left mouse on the street below.
 
