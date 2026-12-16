@@ -5,7 +5,7 @@
  * burning fuel river downhill. ctx.trucks (TruckSystem).
  */
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerPlayable } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerPlayable, registerSpawnable } from '../../game/registry';
 import type { Playable } from '../../game/registry';
 import { RIG_KINDS, TRUCK_DOC, truckCommand } from './agent';
 import { rigPlayable } from './playable';
@@ -38,6 +38,19 @@ for (const kind of RIG_KINDS) {
   registerPlayable({
     id: `trucks.${kind}`, name, icon, group: 'Trucks', mode: 'car', feature: 'trucks',
     get: (ctx) => (p ??= rigPlayable(ctx, kind, () => sys)),
+  });
+}
+
+// Spawn ▸ Trucks: an AI rig cruising along the nearest road (the convoy one at a time)
+for (const kind of RIG_KINDS) {
+  const [name, icon] = NAMES[kind] ?? [kind, '🚛'];
+  registerSpawnable({
+    id: `trucks.ai.${kind}`, name: `${name} (AI)`, icon, group: 'Trucks', feature: 'trucks', cost: { bodies: 2, draws: 0 }, footprint: 9,
+    spawn: (at) => {
+      const r = sys?.spawnAi(kind, at.position, at.yaw, at.how === 'sky' ? 0 : 18);
+      const fv = r?.tractor;
+      return fv ? { get alive() { return fv.alive; }, get position() { return fv.alive ? fv.position : null; }, despawn: () => fv.despawn() } : null;
+    },
   });
 }
 

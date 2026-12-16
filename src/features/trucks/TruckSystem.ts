@@ -4,6 +4,7 @@ import type { FeatureSystem } from '../../game/features';
 import type { FleetSystem } from '../fleet/FleetSystem';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
 import type { SpecialHook } from '../fleet/types';
+import { AiRig } from './AiRig';
 import type { Cargo } from './cargo/Cargo';
 import { CarrierCargo } from './cargo/Carrier';
 import { ContainerCargo } from './cargo/Container';
@@ -79,6 +80,9 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   readonly river: FireRiver;
   /** Every log of every log trailer (one instanced draw), made in init. */
   logs: LogField | null = null;
+  /** AI rigs (convoys): ≤ 3 (phone 1) with physics; the oldest goes first. */
+  readonly ai: AiRig[] = [];
+  private focusV = new THREE.Vector3();
   readonly stats = { trailers: 0, jackknifes: 0, unhitches: 0, tankers: 0, spills: 0, rivers: 0 };
   /** Next become snaps the rig onto the nearest road (the `truck <kind>` command). */
   snapToRoad = false;
@@ -360,6 +364,90 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     }
     this.river.update(dt);
     if (this.frame % 20 === 0) this.setRigLength();
+    if (this.ai.length) this.updateAi(dt);
+  }
+
+  // ─────────────────────────────── AI rigs ───────────────────────────────
+  private aiCap(): number {
+    return this.ctx.quality.level === 'low' || this.ctx.quality.level === 'medium' ? 1 : 3;
+  }
+
+  /**
+   * An AI semi + `kind` trailer at `pose` (snapped onto the road along it), cruising at `speed` m/s (0 = parked).
+   * Over the cap the oldest AI rig is let go (it stays as parked wrecks / trucks for the fleet to clean up).
+   */
+  spawnAi(kind: RigKind, at: THREE.Vector3, yaw: number, speed: number): AiRig | null {
+    const fleet = this.fleetSys;
+    const spec = trailerFor(kind);
+    if (!fleet || !spec) return null;
+    let pos = at;
+    try {
+      const p = this.ctx.world.findRespawn(at, yaw);
+      pos = _p.set(p.position.x, p.position.y, p.position.z);
+      yaw = p.yaw;
+    } catch {
+      /* no road: where asked */
+    }
+    while (this.ai.length >= this.aiCap()) this.letGo(this.ai[0]);
+    const h = fleet.spawn(SEMI_ID, { position: { x: pos.x, y: pos.y, z: pos.z }, yaw }, { ai: speed > 0 ? 'cruise' : 'parked', speed, physics: true });
+    const tractor = h as FleetVehicle | null;
+    if (!tractor || !tractor.body) return null;
+    tractor.pinned = true;
+    tractor.heading = yaw;
+    const rig = new AiRig(this.ctx, tractor, speed);
+    // the trailer behind it
+    const back = (SEMI.hitch.z - spec.kingpin.z) * tractor.scale;
+    const th = fleet.spawn(spec.defId, { position: { x: pos.x + Math.sin(yaw) * back, y: pos.y, z: pos.z + Math.cos(yaw) * back }, yaw }, { ai: 'none', scale: tractor.scale, physics: true });
+    if (th) {
+      const tr = this.adopt(th as FleetVehicle, spec, rig.link);
+      rig.trailer = tr;
+      tr.want();
+      tr.rehitch();
+    }
+    if (speed > 0 && tractor.body) tractor.body.setLinvel({ x: Math.sin(yaw) * speed, y: 0, z: Math.cos(yaw) * speed }, true);
+    if (rig.trailer?.fv.body && speed > 0) rig.trailer.fv.body.setLinvel({ x: Math.sin(yaw) * speed, y: 0, z: Math.cos(yaw) * speed }, true);
+    this.ai.push(rig);
+    return rig;
+  }
+
+  /** `n` AI rigs ahead of the player on the road, 40 m apart, cruising at `speed`. */
+  convoy(n: number, kind: RigKind | 'mix', speed = 22): number {
+    const h = this.ctx.control.handoff();
+    const f = _u.set(Math.sin(h.yaw), 0, Math.cos(h.yaw));
+    const kinds: RigKind[] = ['tanker', 'carrier', 'logs', 'container'];
+    let made = 0;
+    const count = Math.min(n, this.aiCap());
+    for (let i = 0; i < count; i++) {
+      const at = _v.copy(h.position).addScaledVector(f, 70 + i * 42);
+      const k = kind === 'mix' ? kinds[(i + Math.floor(Math.random() * 4)) % 4] : kind;
+      if (this.spawnAi(k, at, h.yaw, speed)) made++;
+    }
+    return made;
+  }
+
+  /** Stop managing an AI rig: tractor + trailer become ordinary (unpinned) fleet vehicles. */
+  private letGo(r: AiRig): void {
+    const i = this.ai.indexOf(r);
+    if (i >= 0) this.ai.splice(i, 1);
+    r.trailer?.release();
+    r.tractor.pinned = false;
+    if (r.tractor.alive && !r.tractor.dead) r.tractor.setAi('parked');
+  }
+
+  private updateAi(dt: number): void {
+    const f = this.ctx.control.active.focus;
+    const focus = f ? this.focusV.copy(f) : this.focusV.copy(this.ctx.engine.camera.position);
+    for (let i = this.ai.length - 1; i >= 0; i--) {
+      const r = this.ai[i];
+      if (!r.alive) {
+        r.trailer?.release();
+        this.ai.splice(i, 1);
+        continue;
+      }
+      r.update(dt, focus);
+      // a burnt-out rig is handed to the fleet (wrecks are cleaned up with the others)
+      if (r.deadT > 20 || r.tractor.position.distanceToSquared(focus) > 1500 * 1500) this.letGo(r);
+    }
   }
 
   /** Adopt loose trailers spawned from the menu (legs down, G-hitchable); drop rigs whose trailer is gone. */
@@ -408,6 +496,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   }
 
   dispose(): void {
+    this.ai.length = 0;
     for (const r of this.rigs) r.dispose();
     this.rigs.length = 0;
     this.player = null;

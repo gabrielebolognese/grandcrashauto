@@ -229,6 +229,40 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.interp.reset(b);
   }
 
+  /**
+   * V03: a trailer's kingpin rests on this vehicle (an AI semi): `kg` of static load at body z (0 = none). The axles
+   * around it get proportionally stiffer springs (same sag), more force and damping, like PlayerVehicle.setHitchLoad.
+   */
+  setLoad(kg: number, z: number): void {
+    const c = this.controller;
+    if (!c) return;
+    const s = this.scale;
+    const S = CONFIG.vehicle.suspension;
+    const h = this.def.handling;
+    const g = Math.abs(CONFIG.physics.gravity);
+    const k = (S.stiffness * h.stiffness) / s;
+    let zf = 0, nf = 0, zr = 0, nr = 0;
+    for (const a of this.def.axles) {
+      if (a.steer !== 0) (zf += a.z * s), nf++;
+      else (zr += a.z * s), nr++;
+    }
+    const rearShare = nf && nr ? THREE.MathUtils.clamp((zf / nf - z) / Math.max(0.5, zf / nf - zr / nr), 0, 1.2) : 1;
+    const own = this.mass / Math.max(1, this.nCtl);
+    const done = new Set<number>();
+    for (let i = 0; i < this.info.wheels.length; i++) {
+      const ci = this.wheelOf[i];
+      if (done.has(ci)) continue;
+      done.add(ci);
+      const front = this.def.axles[this.info.wheels[i].axle].steer !== 0;
+      const extra = kg > 0 && nf && nr ? (front ? (kg * (1 - rearShare)) / (nf * 2) : (kg * rearShare) / (nr * 2)) : 0;
+      const lk = Math.max(0.4, 1 + extra / own);
+      c.setWheelSuspensionStiffness(ci, k * lk);
+      c.setWheelMaxSuspensionForce(ci, S.maxForceG * this.mass * g * lk);
+      c.setWheelSuspensionCompression(ci, S.compression * h.damping * Math.sqrt(lk));
+      c.setWheelSuspensionRelaxation(ci, S.relaxation * h.damping * Math.sqrt(lk));
+    }
+  }
+
   /** V03: put the body at a pose now (a trailer behind its tractor): no interpolation streak. */
   teleport(p: THREE.Vector3, q: THREE.Quaternion, vel?: THREE.Vector3): void {
     const b = this.body;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 181 · 2026-12-16
+Endpoint version: 182 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2284,7 +2284,7 @@ the lanes, folds into the cab and **tears off** (past 110° at speed, 80 damage 
 tractor explodes). The **fuel tanker** (12.5 m, 32 t) dies in two stages: a 20 m rupture, 0.4 s later a 45 m huge
 fireball, then a **river of burning fuel** runs downhill along the road for 40 s (6 patches, 8 m apart, laid one after
 another) and cooks off every car it reaches (D01 fire, chain reactions). Camera: the chase cam pulls back over the
-whole rig. Mixer, dump truck, road train and AI convoys follow.
+whole rig. Mixer, dump truck and road train follow.
 
 Trailers (all `Haulwell`, coupled the same way; Become ▸ Trucks, `truck <kind>`; loose ones spawn as `fleet.<id>`):
 
@@ -2307,10 +2307,13 @@ where it burns). Become: Tab ▸ Become ▸ Trucks ▸ Fuel tanker rig (`trucks.
 
 Commands:
 - `truck tanker|carrier|logs|container` — become the semi with that trailer on the nearest road, along it.
+- `truck convoy [N] [tanker|carrier|logs|container] [speed V [kmh]]` — N AI rigs (max 3, phone 1; default a mix at
+  80 km/h) 70 m ahead on the road, 42 m apart, keeping their lane. They jackknife, spill and burn like yours; far
+  away (> 450 m) they freeze. Spawn menu: Spawn ▸ Trucks ▸ `trucks.ai.<kind>` (one AI rig on the nearest road).
 - `truck detach` — unhitch (slowly: legs down; at speed: it rolls on alone). `truck hitch` — couple the loose trailer.
 - `truck ignite` — blow the trailer now (tanker: rupture → fireball → fire river; the others spill as they burn).
 - `truck dump` — the trailer's function (carrier ramps, log stakes, container doors).
-- `truck stats` — `{kind, hitched, angleDeg, legsDown, trailer{def, alive, dp, cargo}, looseLogs, rigs, fireRiver, trailers, jackknifes, unhitches, tankers, spills, rivers}`.
+- `truck stats` — `{kind, hitched, angleDeg, legsDown, trailer{def, alive, dp, cargo}, looseLogs, rigs, aiRigs, fireRiver, trailers, jackknifes, unhitches, tankers, spills, rivers}`.
 - `gca.json().features.trucks` — `{kind, hitched, angle, rigs, river, …stats}`.
 - Events: `trucks.jackknife {position, angle}`, `trucks.unhitch {position, why}`, `trucks.spill {kind, count}`; a
   jackknife and the tanker fireball also announce `bigMoment` (the director / auto slow-mo film them).
@@ -2320,6 +2323,7 @@ Filmable scene (jackknife, then the fire river):
 (or end with `truck ignite`). Second scene (the car carrier into a jam):
 `teleport highway; fleet spawn bus ahead 120; truck carrier; gas 8; wait 9` — the decks spill on impact.
 Log scene: `teleport highway; truck logs; gas 6; wait 4; truck dump; wait 3`.
+Convoy scene: `teleport highway; truck convoy 3 tanker; car; gas 9; wait 8` — ram the last tanker of the convoy.
 
 ### V05 · Engine stall (lightning hits your car)
 
@@ -2701,6 +2705,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v182 · 2026-12-16:** AI big rigs: `truck convoy 3 tanker` (or Tab ▸ Spawn ▸ Trucks) puts up to 3 semis with real trailers ahead of you, keeping their lane at 80 km/h. Ram one: tankers burst into a fire river, carriers spill their cars.
 
 - **v181 · 2026-12-16:** ☄ meteor arrivals (Tab → Teleport → ☄ chip, or teleport city.downtown alt meteor) no longer dent the car or pop a tyre after you land in the crater: you wait out of the blast wave and get 2 s of invincibility.
 
