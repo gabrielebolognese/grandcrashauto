@@ -7,6 +7,7 @@ import { RING_COLORS } from '../../terrain/biomes/types';
 import { noiseFor } from '../../terrain/gen/noise';
 import { temperateShade } from '../../terrain/gen/temperate';
 import { corridorsInRect } from '../../highway/net/corridors';
+import { PAD_STATE } from '../../features/airports/padHook'; // T3 hook (IN rings ×10): no airport pads on far tiles
 
 /**
  * PURE, worker-safe map tile generator (nav owns). A tile at `level` covers (size · 2^level) metres square in
@@ -19,8 +20,9 @@ import { corridorsInRect } from '../../highway/net/corridors';
  * U02 · biome map: the land is painted with the W02 biome field (each biome's `farColor`, blended where biomes meet):
  * barely at street zoom (the detailed palette stays), dominant when zoomed out and everywhere in the weird rings
  * (ring ≥ 1), with a few biome signatures drawn in absolute coordinates (neon grid, voxel checker, candy stripes, salt
- * polygons, crystal sparkles, lava veins) and the ring borders (warped radius = 4 / 12 / 30 / 70 km) as dashed
- * lines in the ring colours. Uniform 16-sample blocks skip the per-sample biome lookup (biomeFieldForRect).
+ * polygons, crystal sparkles, lava veins) and the ring borders (warped radius = CONFIG.terrain.rings.radii, 40 / 120
+ * / 300 / 700 km since the ×10 rings) as dashed lines in the ring colours. Uniform 16-sample blocks skip the per-sample
+ * biome lookup (biomeFieldForRect).
  */
 
 export interface TileRequest {
@@ -368,20 +370,28 @@ export function genTerrainTile(req: TileRequest): Uint8ClampedArray {
   const G = size + 2;
   const hgt = new Float32Array(G * G);
   const fields = K ? new Float32Array(G * G * K) : null;
-  for (let j = 0; j < G; j++) {
-    const az = z0 + (j - 0.5) * mpp;
-    for (let i = 0; i < G; i++) {
-      const ax = x0 + (i - 0.5) * mpp;
-      let h: number;
-      if (sample && info) {
-        h = sample(ax, az, info, seed);
-        if (fields) {
-          const o = (j * G + i) * K;
-          for (let k = 0; k < K; k++) fields[o + k] = info[keys[k]];
-        }
-      } else h = base ? base(ax, az, seed) : 0;
-      hgt[j * G + i] = Number.isFinite(h) ? h : 0;
+  // T3 hook (IN rings ×10): from 1 km per pixel the airport pads are sub-pixel, and the pad hook places the airports of
+  // every 9 km cell around each sample (thousands per 130–2,100 km tile at the ×10 world zoom): natural ground there
+  const noPads = level >= 10;
+  if (noPads) PAD_STATE.off++;
+  try {
+    for (let j = 0; j < G; j++) {
+      const az = z0 + (j - 0.5) * mpp;
+      for (let i = 0; i < G; i++) {
+        const ax = x0 + (i - 0.5) * mpp;
+        let h: number;
+        if (sample && info) {
+          h = sample(ax, az, info, seed);
+          if (fields) {
+            const o = (j * G + i) * K;
+            for (let k = 0; k < K; k++) fields[o + k] = info[keys[k]];
+          }
+        } else h = base ? base(ax, az, seed) : 0;
+        hgt[j * G + i] = Number.isFinite(h) ? h : 0;
+      }
     }
+  } finally {
+    if (noPads) PAD_STATE.off--;
   }
   let bio: BiomeGrid | null = null;
   try {

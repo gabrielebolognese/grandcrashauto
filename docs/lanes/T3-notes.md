@@ -119,10 +119,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Teleport → Biomes gained `ring.1..4` (just past the nearest border, cached until you move 20 km). Marked hooks:
   CONFIG.nav.mapMinPpm 0.0002 + mapPlacePpm.biome, MapScreen.showWorld, features/map world view, airports/gen ringOf
   (CONFIG radii). AmbientParticles wraps the origin mod the box on the CPU (float32 jitter at 700 km).
+  Follow-up audit (IN-mxpvfyj05): MapRenderer `MAP_MAX_LEVEL` 11 → 14 (the clamped level put ~800 tiles on screen at
+  the 5,000 km zoom > the 320-tile LRU) + `MAP_ROADS_MAX_LEVEL` 9 (no highway corridors on 130 km+ tiles); tileGen
+  skips airport pads from level 10 (`PAD_STATE.off`, the pad hook placed thousands of airport cells per far tile).
+  SPEC-PART4 / INDEX / W02 spec now say 40 / 120 / 300 / 700 km. S02 fragment: altiports + desert bases are ring 1+
+  (40 km+): `biome go alpine` first. Checked, no change needed: sky traffic (focus-relative), highways / R01 (no
+  rings), wonders (ring ranges scale; guarantees keep one of each 7–26 km from the city on purpose), structures lattice.
 
 ## Gotchas
 - Ring distances: never hardcode km; read `CONFIG.terrain.rings.radii` / `biomeSearchKm()`. Float32 shader patterns
   from `vTWorld + uOrigin` quantize to ~6 cm at 700 km (fine for the ground styles; wrap periodic fields on the CPU).
+- Map tiles at level ≥ 10 (≥ 1 km/px) must stay per-sample cheap: anything rect-based (corridors, pads, sites) per
+  tile scales with the tile area (130–2,100 km). Terrain chunk keys (`ck`, 16 bits/axis × 128 m) alias beyond
+  ±4,194 km; harmless while the caches only hold local chunks.
 - `c` (sea distance) must stay CONTINUOUS: every early-out/gate in geo.ts is either exact or smoothly faded (a gated
   wobble or a fade-to-zero sea field made km jumps in c → terrain cliffs). Check with the bench `check` mode.
 - Noise-sea distance = (thr − f)/√(|∇f|²+g₀²) near shores, linear proxy (thr − f)/g_T beyond ~2 km: the 6 km domain

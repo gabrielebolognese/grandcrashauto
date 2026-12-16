@@ -280,7 +280,7 @@ export class MapRenderer {
         const prio = Math.hypot(cxw, czw) * this.view.ppm;
         if (c) {
           g.drawImage(c, X, Y, S2, S3);
-          this.tiles.needRoads(L, tx, tz, prio);
+          if (L <= MAP_ROADS_MAX_LEVEL) this.tiles.needRoads(L, tx, tz, prio); // T3 hook (IN rings ×10)
           continue;
         }
         this.tiles.need(L, tx, tz, prio);
@@ -382,7 +382,7 @@ export class MapRenderer {
   /**
    * The ring borders are drawn in the tiles (exact, dashed in the ring colours); here each visible border gets its
    * name: a pill on the border at the bearing that points at the view centre (else the nearest on-screen bearing),
-   * "UNCANNY · 12 km" = crossing outward enters ring 2.
+   * "UNCANNY · 120 km" = crossing outward enters ring 2.
    */
   private drawRings(): void {
     if (!CONFIG.nav.mapRingLabels) return;
@@ -879,8 +879,17 @@ export class MapRenderer {
   }
 }
 
-/** Coarsest tile level (2 km per tile pixel: 262 km per tile, the U02 zoomed-out world). */
-export const MAP_MAX_LEVEL = 11;
+/**
+ * Coarsest tile level (16 km per tile pixel: 2,100 km per tile). T3 hook (IN rings ×10): was 11 (262 km tiles) for a
+ * 500 km world; the ×10 rings zoom out to ~5,000 km (CONFIG.nav.mapMinPpm 0.0002 → level 12, + 2 for the coarse cover),
+ * and a clamped level put ~800 tiles on screen (more than the LRU holds: the map never finished).
+ */
+export const MAP_MAX_LEVEL = 14;
+/**
+ * T3 hook (IN rings ×10): seeded highway corridors only on tiles up to 512 m per pixel (65 km tiles, the old
+ * zoomed-out world). Coarser tiles span 130–2,100 km: thousands of routed edges each, all sub-pixel.
+ */
+export const MAP_ROADS_MAX_LEVEL = 9;
 
 /** Tile level for a zoom (CSS px per metre): level L = 2^L metres per tile pixel. */
 export function mapLevel(ppm: number): number {

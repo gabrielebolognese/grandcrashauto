@@ -11,7 +11,9 @@ limit anymore). Feature specs: `docs/part4/<ID>.md`; index: `docs/part4/INDEX.md
 - **Endless world**, generated on the go. **No coast, no world limit**: seas are giant lakes, plus islands, including
   custom easter-egg islands. **Realistic at the centre, stranger with distance**, at **MASSIVE scale** (trees 4 km
   tall with cities on top, megastructures that are not cities). Rings, by absolute distance from world centre (0,0),
-  the start city: 0–4 km realistic · 4–12 km dramatic nature · 12–30 km uncanny · 30–70 km fantasy · 70 km+ absurd.
+  the start city: 0–40 km realistic · 40–120 km dramatic nature · 120–300 km uncanny · 300–700 km fantasy · 700 km+
+  absurd (10× the original 4 / 12 / 30 / 70 km, user request 2026-12-16: older specs' ring distances are ×10 too;
+  code reads `CONFIG.terrain.rings.radii` and `biomeSearchKm()`, never hardcoded km).
   27 biomes. Roads connect everything.
 - **Everything destructible**: cities fully, trees, structures, vehicles, planes, ships, volcanoes. **Cinematic, never
   basic**: layered explosions, shockwaves, massive camera work, slow-mo, meteorites, lightning that tears planes apart.

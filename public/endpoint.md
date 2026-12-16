@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 132 · 2026-12-16
+Endpoint version: 133 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1508,7 +1508,8 @@ bridges, control tower, hangars, fuel farm, 2 helipads), **regional field** (1.4
 hangar), **desert air base** (2.8 km runway, sand ground, 4 hangars, jet shelters), **military air base** (3 km runway,
 hardened jet shelters, an alert line of jets, barracks, helipads), **mountain altiport** (a 900 m strip on a ledge
 climbing +8 %: you take off DOWNHILL and the runway ends where the mountain drops away; a prop, a bizjet and the jets
-on the flat apron at the top); island and tree-branch airstrips follow. Every airport has full runway paint (designators match the real heading), edge / threshold /
+on the flat apron at the top); island and tree-branch airstrips follow. Desert air bases and altiports belong to the
+weird rings (ring 1+, from 40 km out since the rings grew 10×): hop there first (`biome go alpine`, `biome go desert`). Every airport has full runway paint (designators match the real heading), edge / threshold /
 approach / taxiway lights that glow at night (visible ~15 km away at night), a windsock, a fence and a car park with
 a gate. Planes are parked on every stand (jumbos, airliners, bizjets, props and the three fighter jets Viper,
 Hammerhead and Wraith in their shelters): drive up and press F / BOARD to take one. Airports 3–12 km away show their
@@ -1565,8 +1566,9 @@ Scenes:
   the burning wrecks.
 - Map take-off (the command does what the map pill does): `airport takeoff nearest military wraith; wait 1; throttle max;
   wait 12`.
-- Altiport cliff launch: `fly wraith at nearest altiport runway; throttle max; wait 14` — rolls downhill and drops off
-  the ledge (an altiport's `airport-<id>-rwy` place is the TOP end, facing down the slope).
+- Altiport cliff launch: `biome go alpine; wait 6; fly wraith at nearest altiport runway; throttle max; wait 14` — rolls
+  downhill and drops off the ledge (an altiport's `airport-<id>-rwy` place is the TOP end, facing down the slope).
+  Altiports are ring-1+ airports (40 km+ from the city): `airports 30 altiport` lists the ones around you.
 
 ### U01 · One control scheme
 
@@ -1633,7 +1635,7 @@ the colours of its 27 biomes (W02): lilac violet forests, white salt flats, pink
 glowing pink/cyan grid, voxel lands as a checkerboard, crystal fields that sparkle, volcanic land with lava veins.
 Up close the city and countryside keep their detailed colours; out in the weird rings the biome colour always shows.
 The four **ring borders** (40 · 120 · 300 · 700 km, wobbly) are dashed glowing lines in the ring colours (mint, peach,
-lilac, coral, neon pink), each named on the map: `RING 2 · UNCANNY · 12 km` means crossing outward enters ring 2.
+lilac, coral, neon pink), each named on the map: `RING 2 · UNCANNY · 120 km` means crossing outward enters ring 2.
 
 Every place is a pin and **nothing is locked**: the nearest site of each of the 27 biomes (ring-coloured pins),
 airports, named seas, towers, air-defence sites and the city places, discovered or not. The places panel (L) is a
@@ -1641,7 +1643,7 @@ teleport list: your pin, nearby, airports, seas & sites, then **Biomes by ring**
 first; every row has a teleport button. **Drop a pin anywhere**: right-click (P = at the centre), long-press on a
 phone, pad A on empty ground: its card names the biome and ring under it with the distance and direction.
 
-Two buttons in the map's right column: **🌍 the whole world** (Home: zooms out until the 70 km border fits) and
+Two buttons in the map's right column: **🌍 the whole world** (Home: zooms out until the 700 km border fits) and
 **🎲 surprise me** (a random biome, the weird rings three times as likely, never the one you are in: you drop in 500 m
 above its nearest site, facing deeper into the weirdness, and its title card greets you).
 
@@ -2086,6 +2088,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v133 · 2026-12-16:** Follow-up to the 10x weirdness rings: the map zoomed all the way out (N, then Home or wheel out) now loads the whole 40/120/300/700 km ring world in a few big tiles instead of stalling on hundreds. Altiports and desert air bases sit in ring 1+ now (40 km+): 'biome go alpine' then 'fly wraith at nearest altiport runway'.
 
 - **v132 · 2026-12-16:** Lane notes for the explosion kit; the heat haze pass no longer allocates per frame.
 
