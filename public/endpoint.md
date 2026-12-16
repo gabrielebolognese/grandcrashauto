@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 431 · 2026-12-16
+Endpoint version: 432 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5818,6 +5818,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v432 · 2026-12-16:** Jungle rope bridges: the ravine walls keep catching the falling halves after long drives (floating-origin fix) and the gate guy ropes and stakes draw correctly. Try 'ropebridge go', drive half way, then 'ropebridge cut'.
 
 - **v431 · 2026-12-16:** Fixed a rare mis-aimed round when the minigun keeps more than 128 rounds in the air at once (a ricochet could steal the next round's hit point). Nothing to try: just hold fire.
 

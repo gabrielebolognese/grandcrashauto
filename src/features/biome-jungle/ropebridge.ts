@@ -331,15 +331,17 @@ export class JungleBridge implements SiteStructure {
       // lintel + sign
       this.put(k++, down ? null : beamM(tops[0], py + LINTEL_Y, tops[2], tops[3], py + LINTEL_Y, tops[5], 0.32, 0.3), LINTEL_C);
       this.put(k++, down ? null : beamM(px - sx * 1.1, py + LINTEL_Y - 0.55, pz - sz * 1.1, px + sx * 1.1, py + LINTEL_Y - 0.55, pz + sz * 1.1, 0.08, 0.55), SIGN_C);
-      // guy ropes to stakes behind the gate
-      for (let sd = -1, q = 0; sd <= 1; sd += 2, q += 3) {
+      // guy ropes to stakes behind the gate (instances g0, g0 + 1 = ropes; g0 + 2, g0 + 3 = stakes)
+      const g0 = k;
+      k += 4;
+      for (let q = 0; q < 2; q++) {
+        const sd = q ? 1 : -1;
         const gx = px + lx * 5.5 + sx * sd * (hw + 1.8);
         const gz = pz + lz * 5.5 + sz * sd * (hw + 1.8);
         const gy = this.groundRel(gx + o.x, gz + o.z, py, o.y);
-        this.put(k++, down ? null : beamM(tops[q], py + GATE_H - 0.25, tops[q + 2], gx, gy + 0.45, gz, 0.06, 0.06), JUNGLE_LOOK.rope);
-        this.put(k + 1, beamM(gx, gy - 0.35, gz, gx, gy + 0.6, gz, 0.14, 0.14), STAKE_C);
+        this.put(g0 + q, down ? null : beamM(tops[q * 3], py + GATE_H - 0.25, tops[q * 3 + 2], gx, gy + 0.45, gz, 0.06, 0.06), JUNGLE_LOOK.rope);
+        this.put(g0 + 2 + q, beamM(gx, gy - 0.35, gz, gx, gy + 0.6, gz, 0.14, 0.14), STAKE_C);
       }
-      k += 2;
       // landing planks on the ground behind the deck end
       for (let q = 0; q < LANDING; q++) {
         const d = 0.6 + q * 0.62;

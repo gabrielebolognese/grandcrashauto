@@ -397,6 +397,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `pillars [go|topple]`; places violet.walkway / lodge / dome / arch / pillars (searched only within 6 km of violet,
     cached); Codex B14-b; gca.json().features.violet.structures; fragment B14-b.md. Smoke `?biome=violet` clean.
 
+- **B06-rope jungle ravines + rope bridges, W02-b biome homes, B14-b felled walkway trees** (2026-12-16, v416/v429):
+  - W02-b (field.ts): a pickable biome that lands nowhere (findBiome's test over its lattice + the inner ring's
+    outliers) gets a HOME SITE (`homeForce`: the ring-k cell under its home bearing at the ring's middle warped radius,
+    never taking the only site of another biome). Seed 1337 had NO jungle (`biome go jungle` failed): now B06 sits at
+    ≈ (−20.7, 82.1) km. Built lazily in `ensure()` (~50–100 ms once per thread, skipped while a biome is forced);
+    `homeSites()` lists them. Everything else byte-identical.
+  - Pure `src/terrain/gen/jungleSites.ts` (noise only; salts 5110–5139): `ravineOf(ci, cj)` (≤ 1 per 1.5 km cell,
+    hashed: 520–840 m long, 70–190 m across, 34–72 m deep, S-bend, rim wobble, flat floor, steep upper walls, stays in
+    its cell), `ravineCarve` (fades near rivers / coasts / city flats, floor ≥ 4 m) used by the B06 def's
+    `jungleHeight` (= temperateHeight − ravine). `ropeBridgeAt(ci, cj)`: middle cross-section first (±0.16 L if it
+    fails), best anchor pair by profile (air ≥ 8 m in the middle third with a car's sag, grade ≤ 16 %, `behind` 5 m),
+    ~1–3 ms per ravine cell, memoized; `JUNGLE_STATS`. `jungleClear` (scatter strip under each bridge + 28 m approach)
+    is called from gen/scatter.ts `excluded()` only in chunks whose centre mix contains the jungle (`JUNGLE_CHUNK`).
+    Sampler `jungleSitesSampler.ts` (probe / height / biome weight; NO highway corridor test: corridorsInRect costs
+    ~500 ms in a cold region, the live bridge checks `highways.isOnHighway` at its gates instead).
+    Bench: `node src/terrain/smoke/junglebench.mjs sites --r 9000 [set=key:value,…]` (≈ 1 bridge per 10 km²).
+  - rope.ts options (violet defaults unchanged): `look` (RopeLook: colours, planks per segment, seeded gaps, hangers
+    every node), iterations, `tethers` (long-range attachments, no stretch on 200 m spans), `floor` (RopeFloor: the
+    ground profile per rope; nodes project onto the 2-D polyline, `onSlap`), `colStride` 1, nodeMass, tagData;
+    `strain`, `segmentNear`, `rayHit` (aimed hitscan vs rope / hand rope), `railPoint`, `popPlank` / `plankNear` /
+    `plankCenter`; shift() moves the floor origin too.
+  - Live module `src/features/biome-jungle/` (feature `jungle`): `streamer.ts` = GENERIC SiteStreamer (source-driven,
+    multi-kind; B06 temples / falls plug in as kinds), `ropebridge.ts` JungleBridge (gates with posts / lintel / sign /
+    guy ropes / landing planks as static instances in the bridge's own InstancedMesh, lantern InstancedMesh (M.pod),
+    ravine floor, D01 span + per-gate handles (hp 220 → `dropEnd`), loads by mode (`CFG.bridge.mass`), overload
+    fraying > 9 t, plank pops > 22 m/s, plank rain + slow-mo on the first cut), commands `ropebridge
+    [info|go|walk|cut|drop|list|stats]`, `ravine [go]`, place `jungle.ropebridge` (background showcase search via
+    uiUpdate), God → World → Jungle (3 buttons), Codex B06-rope, fragment B06-rope.md, gca.json().features.jungle.
+  - B14-b walkway: each tree = a D03 column (3 trunk pieces + crown = deck and above; batch pieces 4i … 4i + 3, colliders
+    per segment); onFall releases the tree's bridge ends + pops its pods; `walkway fell [i]` (topple from segment 1:
+    the stump stays). deckAt skips felled trees.
+
 - **IN boot order** (2026-12-16, lead FYI after v356): builders import `models/parts.ts` (LEAF: defineModelBuilder,
   partsGeometry, randFor; three + types only), never recipe.ts → the recipe ↔ builders cycle is gone. recipe.ts keeps
   the lazy `builders()` map + re-exports the old names (compat). Shared constants live in leaves beside it, never in
@@ -461,7 +493,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Ids sort the biome index: non-B test defs use ids that sort after 'B27' (W03T) so B indices never shift.
 - Draw budget: every 3-LOD model = up to 3 draw calls; keep ≤ 3 three-LOD models per biome (≤ 10 calls per biome).
 - W07: district tints must rotate HUE (HSL, shorter arc) at constant luminance: a linear RGB lerp pink → toxic green
-  reads khaki (the smoke run's horizon). Python edits on Windows: open with `newline=''` or files turn CRLF.
+  reads khaki (the smoke run's horizon). Python edits on Windows: open with `newline=''` (or files turn CRLF) AND `encoding='utf-8'` (cp1252 breaks every non-ASCII character you insert: rolldown / Vite refuse the file).
 - B02: never run the farmland shade / scatter code paths for temperate defs: every B02 branch is gated on
   `CDEFS[..].fields` / FieldOptions values whose neutral values reproduce today's expressions exactly (x × 1, w === 1
   → `farmMaskAt`). Companion pairing relies on equal ranks: a rule with `attach` places rank 0 (structures ignore the
@@ -504,10 +536,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
-- B14-b: B06 jungle rope bridges = `biome-violet/structures/rope.ts` (RopeBridge + bridgeInstanceCount; owner draws
-  one InstancedMesh, calls step / writeMatrices / beginLoads+addLoad / hit / shift). Walkway trees are static (D03
-  column per tree → bridges `release(end)` when a platform goes: not done). W05 should take the violet sites into its
-  lattice + far silhouettes for the arch (built within 7 km only today). Lodge deck lamps ignore D01 blasts on the deck
+- B06 (the full biome task): keep `jungleHeight` (ravines) and add tower karst / terraces on top; tower-karst gaps make
+  more bridge sites if `ropeBridgeAt` gets a second candidate source (pure profile search: `evaluate()` takes any
+  axis). B06's own scatter (kapok, canopy, palms) must call `jungleClear` in its rule masks (the legacy path does it
+  in `excluded()`). Temples / falls = more SiteStreamer kinds in src/features/biome-jungle. The violet streamer could
+  move onto the generic SiteStreamer (identical logic). W05 should take the violet + jungle sites into its lattice +
+  far silhouettes for the arch (built within 7 km only today). Lodge deck lamps ignore D01 blasts on the deck
   (rays / touch / onFall only). The dome is solid (hull) until it breaches: nobody walks inside.
 - B14: F18 (T3) should make B14's lakes glow violet at night (def `water.glow` 0.8 is data nobody reads yet). The B14
   structures + arch / pillar garden are built (B14-b, above). R02 (T5) reads `road`

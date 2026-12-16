@@ -1014,6 +1014,11 @@ export class RopeBridge {
     this.maxX -= dx;
     this.minZ -= dz;
     this.maxZ -= dz;
+    // B06-rope: the floor profile's origin is LOCAL too
+    if (this.floor) {
+      this.floor.ox -= dx;
+      this.floor.oz -= dz;
+    }
   }
 
   dispose(): void {
