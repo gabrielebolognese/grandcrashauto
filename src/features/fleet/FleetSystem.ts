@@ -10,6 +10,8 @@ import { BIG_DEFS } from './defs/big';
 import { CAR_DEFS } from './defs/cars';
 import { SERVICE_DEFS } from './defs/service';
 import { FleetParts } from './FleetParts';
+import { FleetDamage } from './damage/FleetDamage';
+import type { DamageHit } from '../damage/types';
 import { FleetVehicle, type FleetHost } from './FleetVehicle';
 import { GenVisual } from './GenVisual';
 import { defInfo, FleetRenderer, type DefBatch, type DefInfo } from './render/FleetRenderer';
@@ -30,6 +32,7 @@ const _s = new THREE.Vector3();
 const _c = new THREE.Color();
 const _v = new THREE.Vector3();
 const _pt = new THREE.Vector3();
+const _relV = new THREE.Vector3();
 const _rv = { x: 0, y: 0, z: 0 };
 const _fade = new THREE.Color(0.82, 0.8, 0.76);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -68,6 +71,8 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   readonly vehicles: FleetVehicle[] = [];
   renderer: FleetRenderer | null = null;
   parts: FleetParts;
+  /** V05: swinging panels, thrown wheels, fuel leaks of fleet vehicles. */
+  readonly damage2: FleetDamage;
   /** Called by index.ts for every def (spawnables, playables). */
   onDef: ((d: VehicleDef) => void) | null = null;
   private infos = new Map<string, DefInfo>();
@@ -93,6 +98,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
 
   constructor(readonly ctx: GameContext) {
     this.parts = new FleetParts(ctx);
+    this.damage2 = new FleetDamage(ctx, this);
     // V02's 29 cars first: they replace V01's starter defs of the same id (registerDef keeps the first of an id)
     for (const d of [...CAR_DEFS, ...SERVICE_DEFS, ...BIG_DEFS]) this.registerDef(d);
     for (const d of STARTER_DEFS) this.registerDef(d);
@@ -187,6 +193,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
 
   fixedUpdate(dt: number): void {
     for (const v of this.vehicles) v.fixedUpdate(dt);
+    this.damage2.fixedUpdate(dt);
     const hook = this.hook;
     const ch = this.ctx.vehicle.chassis;
     if (hook?.fixedUpdate && ch && this.ctx.game.mode === 'car' && this.hookDef) {
@@ -206,6 +213,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     this.frame++;
     this.time += dt;
     for (const v of this.vehicles) v.update(dt, alpha);
+    this.damage2.update(dt);
     this.parts.update(dt, alpha);
     this.updateFires(dt);
     this.updateSpecials(dt);
@@ -456,6 +464,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
 
   clear(): void {
     this.jobs?.tow.detach('');
+    this.damage2.clear();
     for (const v of this.vehicles) v.despawn();
     this.vehicles.length = 0;
     this.parts.clear();
@@ -489,6 +498,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
 
   // ─────────────────────────────── FleetHost ───────────────────────────────
   flyPart(v: FleetVehicle, part: number, vel: THREE.Vector3, spin: THREE.Vector3): void {
+    if (this.damage2.tear(v, part, vel, spin)) return; // V05: a swinging panel flies from its open pose
     if (v.hideMask & (1 << part)) return;
     const q = this.ctx.quality.level;
     const cap = Math.round(FLEET.maxParts * (q === 'low' ? 0.35 : q === 'medium' ? 0.6 : 1));
@@ -496,6 +506,26 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
       v.hidePart(part);
       this.ctx.events.emit('partDetached', { part: `fleet:${part}`, position: v.position });
     }
+  }
+
+  /** V05 FleetDamageHost: a flying copy of `part` from pose p / q (a swinging panel's open pose). */
+  spawnFlyer(v: FleetVehicle, part: number, p: THREE.Vector3, q: THREE.Quaternion, vel: THREE.Vector3, spin: THREE.Vector3): boolean {
+    const ql = this.ctx.quality.level;
+    const cap = Math.round(FLEET.maxParts * (ql === 'low' ? 0.35 : ql === 'medium' ? 0.6 : 1));
+    if (!this.parts.spawn(v.batch, v.slot, part, p, q, v.scale, vel, spin, cap, FLEET.partLife)) return false;
+    v.hidePart(part);
+    this.ctx.events.emit('partDetached', { part: `fleet:${part}`, position: v.position });
+    return true;
+  }
+
+  /** V05 FleetHost: after a D01 hit. */
+  damage2Hit(v: FleetVehicle, hit: DamageHit, lp: THREE.Vector3, part: number): void {
+    this.damage2.onHit(v, hit, lp, part);
+  }
+
+  /** V05 FleetHost: repaired / restored. */
+  repaired(v: FleetVehicle): void {
+    this.damage2.forget(v);
   }
 
   flyWheel(v: FleetVehicle, wheel: number, vel: THREE.Vector3, spin: THREE.Vector3): void {
@@ -651,7 +681,9 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     else _pt.copy(v.position).addScaledVector(UP, v.colY);
     const dmg = this.ctx.damage;
     if (dmg && v.destructible) {
-      dmg.apply({ position: _pt, radius: 0.6, impulse: 0, damage: amount, kind: 'impact', target: v.destructible, source: 'fleet.crash', push: false });
+      // V05: the hit's relative velocity (wheels come off only in fast corner hits)
+      _relV.set(v.preVel.x - ovx, v.preVel.y - ovy, v.preVel.z - ovz);
+      dmg.apply({ position: _pt, radius: 0.6, impulse: 0, damage: amount, kind: 'impact', target: v.destructible, source: 'fleet.crash', push: false, velocity: _relV });
     }
     const isPlayer = !!(ob && chassis && ob.handle === chassis.handle);
     if (!isPlayer && closing > 9) this.ctx.events.emit('parkedCarHit', { position: _pt, speed: closing });

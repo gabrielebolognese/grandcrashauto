@@ -28,6 +28,10 @@ export interface FleetHost {
   colliders: Map<number, FleetVehicle>;
   /** V02: this vehicle was just destroyed (specials: sprinkle bomb, dummies). */
   died?(v: FleetVehicle): void;
+  /** V05: after every D01 hit while alive (lp = model space, unscaled; part = the nearest part or −1). */
+  damage2Hit?(v: FleetVehicle, hit: DamageHit, lp: THREE.Vector3, part: number): void;
+  /** V05: repaired / restored (its swinging panels and leak end). */
+  repaired?(v: FleetVehicle): void;
 }
 
 const DETACHABLE = [PART.hood, PART.trunk, PART.doorL, PART.doorR, PART.doorL2, PART.doorR2, PART.bumperF, PART.bumperR];
@@ -69,6 +73,12 @@ export class FleetVehicle implements FleetVehicleHandle {
   glass = 0;
   hideMask = 0;
   readonly partDmg = new Float32Array(16);
+  /** V05: parts hidden on the body because they swing open as their own instance (still attached). */
+  sprungMask = 0;
+  /** V05: damage points per visual wheel corner, rear-half damage (fuel tank), controller wheels torn off. */
+  readonly wheelDp: Float32Array;
+  rearDp = 0;
+  wheelsGone = 0;
   private interp = new BodyInterpolator();
   private pose = new THREE.Object3D();
   /** Controller wheel per visual wheel spot (dual inner tyres follow the outer one). */
@@ -105,6 +115,7 @@ export class FleetVehicle implements FleetVehicleHandle {
   ) {
     this.mass = def.mass * scale * scale * scale;
     this.spin = new Float32Array(info.wheels.length);
+    this.wheelDp = new Float32Array(Math.max(4, info.wheels.length));
     batch.owner[slot] = this;
   }
 
@@ -457,6 +468,8 @@ export class FleetVehicle implements FleetVehicleHandle {
           this.host.flyPart(this, part, _v, _v2);
         }
       }
+      // V05: hinged panels spring open, corner hits throw wheels, rear damage ruptures the tank
+      this.host.damage2Hit?.(this, hit, lp, part);
     }
     this.onHitCb?.(hit);
   }
@@ -496,7 +509,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     let best = -1;
     let bd = 1.2;
     for (const p of DETACHABLE) {
-      if (this.hideMask & (1 << p)) continue;
+      if (this.hideMask & ~this.sprungMask & (1 << p)) continue; // gone (a swinging panel still takes hits)
       const o = p * 6;
       if (Number.isNaN(pb[o])) continue;
       // distance to the part box
@@ -542,8 +555,8 @@ export class FleetVehicle implements FleetVehicleHandle {
     // panels fly
     const pb = this.info.partBox;
     for (const p of DETACHABLE) {
-      if (this.hideMask & (1 << p) || Number.isNaN(pb[p * 6])) continue;
-      if (Math.random() < 0.35) continue;
+      if (this.hideMask & ~this.sprungMask & (1 << p) || Number.isNaN(pb[p * 6])) continue;
+      if (!(this.sprungMask & (1 << p)) && Math.random() < 0.35) continue; // swinging panels always go
       _l.set(pb[p * 6], pb[p * 6 + 1], pb[p * 6 + 2]).multiplyScalar(this.scale).applyQuaternion(this.quaternion);
       _l.y = Math.max(0.2, _l.y);
       _v.copy(_l).normalize().multiplyScalar(7 + Math.random() * 6).add(this.preVel);
@@ -622,13 +635,71 @@ export class FleetVehicle implements FleetVehicleHandle {
     if (d && !d.dead) d.kill(undefined, { silent: true });
   }
 
+  /**
+   * V05: wheel `wi` (visual index) torn off: thrown as a loose wheel, its raycast wheel (and a dual tyre on it) stops
+   * supporting and gripping: that corner drops onto the body. false = already gone.
+   */
+  dropWheel(wi: number): boolean {
+    const c = this.controller;
+    const bt = this.batch;
+    if (!this.alive || this.dead || wi < 0 || wi >= this.info.wheels.length || bt.whHide[this.slot] & (1 << wi)) return false;
+    const w = this.info.wheels[wi];
+    _l.set(w.x, 0, w.z).applyQuaternion(this.quaternion).normalize();
+    _v.copy(_l).multiplyScalar(5 + Math.random() * 4).add(this.preVel);
+    _v.y += 3 + Math.random() * 3;
+    _v2.set(Math.random() * 20 - 10, Math.random() * 6 - 3, Math.random() * 6 - 3);
+    this.host.flyWheel(this, wi, _v, _v2);
+    const ci = this.wheelOf[wi];
+    for (let j = 0; j < this.wheelOf.length; j++) if (this.wheelOf[j] === ci) bt.whHide[this.slot] |= 1 << j;
+    if (c && ci !== undefined && !(this.wheelsGone & (1 << ci))) {
+      this.wheelsGone |= 1 << ci;
+      c.setWheelSuspensionStiffness(ci, 0);
+      c.setWheelMaxSuspensionForce(ci, 0);
+      c.setWheelFrictionSlip(ci, 0);
+      c.setWheelSideFrictionStiffness(ci, 0);
+      c.setWheelRadius(ci, 0.05);
+    }
+    if (this.frozen) this.unfreeze();
+    this.body?.wakeUp();
+    this.host.ctx.fx.sparks(_v2.set(w.x, w.r, w.z).multiplyScalar(this.scale).applyQuaternion(this.quaternion).add(this.position), _l, 0.9);
+    return true;
+  }
+
+  /** V05: the raycast wheels torn off come back (repair). */
+  private restoreWheels(): void {
+    const c = this.controller;
+    if (!c || !this.wheelsGone) return;
+    const s = this.scale;
+    const S = CONFIG.vehicle.suspension;
+    const h = this.def.handling;
+    const g = Math.abs(CONFIG.physics.gravity);
+    for (let i = 0; i < this.info.wheels.length; i++) {
+      const ci = this.wheelOf[i];
+      if (!(this.wheelsGone & (1 << ci))) continue;
+      this.wheelsGone &= ~(1 << ci);
+      const w = this.info.wheels[i];
+      const front = this.def.axles[w.axle].steer !== 0;
+      c.setWheelSuspensionStiffness(ci, (S.stiffness * h.stiffness) / s);
+      c.setWheelMaxSuspensionForce(ci, S.maxForceG * this.mass * g);
+      c.setWheelFrictionSlip(ci, front ? h.gripF : h.gripR);
+      c.setWheelSideFrictionStiffness(ci, front ? h.sideF : h.sideR);
+      c.setWheelRadius(ci, w.r * s);
+    }
+    this.wheelsGone = 0;
+  }
+
   /** D01 restore / fleet repair: like new. */
   repair(): void {
+    this.host.repaired?.(this);
     this.dead = false;
     this.dp = 0;
     this.char = 0;
     this.glass = 0;
     this.hideMask = 0;
+    this.sprungMask = 0;
+    this.wheelDp.fill(0);
+    this.rearDp = 0;
+    this.restoreWheels();
     this.partDmg.fill(0);
     const bt = this.batch;
     const o = this.slot * 4;

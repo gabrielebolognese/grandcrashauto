@@ -34,6 +34,14 @@ export const FLEET = defineFeatureConfig('fleet', {
   glassCrack: 30,
   glassShatter: 60,
   partDetach: 45,
+  /** V05: a door / hood / trunk springs open (and swings on its hinge) at this part damage; ≤ hingeCars vehicles with
+   *  swinging panels, the hingeSim nearest simulated. */
+  partOpen: 20,
+  hingeCars: 24,
+  hingeSim: 16,
+  /** V05 fuel: rear-half damage points that rupture a fleet tank (≥, and ≥ the scaled leakDp); a tanker at this many dp. */
+  leakMin: 25,
+  tankerRupture: 120,
   /** Dent depth (m) per damage point, max per slot. */
   dentPerDp: 0.006,
   dentMax: 0.32,

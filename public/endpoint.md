@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 268 · 2026-12-16
+Endpoint version: 269 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3220,6 +3220,13 @@ destruction core too (rockets also push it).
   ~45 km/h and you outrun it; stop and you blow up. Burning fuel heats what stands in it (D01 fire).
 - R / RESET / ↺ repairs everything. Generated vehicles you drive (fleet, trucks) use the same model, with thresholds
   scaled by their hit points (a bus or a semi is much tougher).
+- **Fleet cars** (traffic, spawned, parked) get it too: a door / hood / trunk that takes 20 dp springs open and swings
+  on its hinge while the car keeps driving (the 16 nearest simulate; drawn as instances of the same batch: no new draw
+  calls), 45 dp throws it off from its open pose; a fast corner hit (> 18 m/s) or a close blast throws a wheel and the
+  corner drops onto the body; rear damage (≥ 25 dp) or a blast ruptures the tank and the car draws its own fuel line
+  (the flame reaching it blows it up). A **tanker** trailer past 120 dp ruptures AND catches fire: its fire lights its
+  own trail behind it and the flame chases the rig. Try: `fleet spawn sedan ahead 12; wait 1; damage blast ahead 12 r
+  5 power 6` (doors and hood fly as instances); a tanker to rupture: `truck convoy 1 tanker`, then shoot / ram its trailer.
 
 Events: `vehicle.zone {zone, dp, total, position, what}` (`what` = what broke this hit: `doorL:open`, `hood:off`,
 `bumperF:hang`, `wheel:2`, …), `partDetached` for every flying part. State: `gca.json().features["vehicle.damage"]`
@@ -3837,6 +3844,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v269 · 2026-12-16:** Fleet and traffic cars now crumple like yours: doors and hoods spring open and swing as they drive on, fast corner hits throw wheels, rear hits rupture tanks that draw a fuel line the flame can chase, and a tanker past 120 dp ruptures and burns. Try: fleet spawn sedan ahead 12, then damage blast ahead 12 r 5 power 6.
 
 - **v268 · 2026-12-16:** Between the titans: fallen titan bridges (a road along a dead giant's spine over a 150 m gorge), hollow stump arenas (400 m across, wall-ride bowl, kickers) and Root Gates (a 300 m root arch over the road), all joined to the road network. Try: titans landmarks, then titans bridge go / titans arena inside / titans gate go (or Teleport → Places).
 

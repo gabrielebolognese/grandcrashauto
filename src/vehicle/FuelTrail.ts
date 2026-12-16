@@ -41,6 +41,8 @@ interface Chain {
   caught: (() => void) | null;
   /** Owner's tank point now (LOCAL) for the catch distance, or null. */
   tank: (() => THREE.Vector3 | null) | null;
+  /** Width multiplier of its segments (a ruptured tanker draws a river). */
+  widthK: number;
 }
 
 /** D05's fire API (duck-typed until it lands). TODO(D05): replace with the typed ctx.fire. */
@@ -74,6 +76,7 @@ export class FuelTrail {
   private s1 = new Float32Array(N);
   private chainOf = new Int32Array(N).fill(-1);
   private born = new Float32Array(N);
+  private wk = new Float32Array(N).fill(1);
   private burnAt = new Float32Array(N).fill(WET);
   private lit = new Uint8Array(N);
   private head = 0;
@@ -140,9 +143,9 @@ export class FuelTrail {
 
   // ─────────────────────────────── chains ───────────────────────────────
   /** A source starts leaking: a new chain. `caught` runs once when the flame reaches `tank()` (≤ catchR m). */
-  begin(caught: (() => void) | null, tank: (() => THREE.Vector3 | null) | null): number {
+  begin(caught: (() => void) | null, tank: (() => THREE.Vector3 | null) | null, widthK = 1): number {
     const id = this.nextChain++;
-    this.chains.set(id, { id, front: Infinity, headS: 0, last: new THREE.Vector3(), hasLast: false, active: true, caught, tank });
+    this.chains.set(id, { id, front: Infinity, headS: 0, last: new THREE.Vector3(), hasLast: false, active: true, caught, tank, widthK });
     return id;
   }
 
@@ -192,6 +195,7 @@ export class FuelTrail {
     this.s1[i] = c.headS + d;
     c.headS += d;
     this.chainOf[i] = id;
+    this.wk[i] = c.widthK;
     this.born[i] = this.time;
     this.lit[i] = 0;
     // a burning chain: the new segment takes the forward front's time (a car faster than the flame outruns it)
@@ -387,7 +391,7 @@ export class FuelTrail {
     _p.set((this.ax[i] + this.bx[i]) * 0.5, (this.ay[i] + this.by[i]) * 0.5 + 0.03, (this.az[i] + this.bz[i]) * 0.5);
     _e.set(-Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)), Math.atan2(dx, dz), 0);
     _q.setFromEuler(_e);
-    const w = F.width * (0.75 + 0.5 * ((i * 0.618) % 1));
+    const w = F.width * this.wk[i] * (0.75 + 0.5 * ((i * 0.618) % 1));
     _s.set(w, 1, len + w * 0.6);
     _m.compose(_p, _q, _s);
     this.mesh.setMatrixAt(i, _m);
