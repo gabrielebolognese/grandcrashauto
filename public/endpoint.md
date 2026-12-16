@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 81 · 2026-12-16
+Endpoint version: 82 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1046,8 +1046,10 @@ hardened jet shelters, an alert line of jets, barracks, helipads), **mountain al
 climbing +8 %: you take off DOWNHILL and the runway ends where the mountain drops away; a prop, a bizjet and the jets
 on the flat apron at the top); island and tree-branch airstrips follow. Every airport has full runway paint (designators match the real heading), edge / threshold /
 approach / taxiway lights that glow at night (visible ~15 km away at night), a windsock, a fence and a car park with
-a gate. Planes are parked on every stand (jumbos, airliners, bizjets, props; the three fighter jets Viper, Hammerhead
-and Wraith get shelters at every airport as soon as they are in the game): drive up and press F / BOARD to take one.
+a gate. Planes are parked on every stand (jumbos, airliners, bizjets, props and the three fighter jets Viper,
+Hammerhead and Wraith in their shelters): drive up and press F / BOARD to take one. Airports 3–12 km away show their
+parked planes too (instanced silhouettes, one draw call per plane type for all far airports): from the air you see the
+jumbos lined up at the next airport before you get there.
 The home airport west of the city is `home` (now with 3 jet shelters and a helipad). The terrain levels itself under
 each airport (hill airports sit on terraces).
 
@@ -1056,26 +1058,34 @@ parked jumbos, plus fuel trucks and baggage carts. Everything parked is destruct
 hard, crash a plane on the apron, or blast it, and it cooks off. A tank going up slows the world down for a beat
 ("⛽ FUEL FARM — … is going up!"), and the blasts walk down the line of parked jumbos and airliners, each one exploding
 in turn and left as a charred, broken, burning wreck on its belly. Everything is repaired on reset (R) or when you
-come back later.
+come back later. **Far airports burn too:** the far silhouettes are destructible, so a meteor, a missile, an airstrike
+or a nuke on an airport 3–12 km away cooks its parked planes off one by one (a fireball each, smoke columns, a toast
+"🔥 <airport>: N parked planes cooked off"); fly there and the wrecks are still charred on their stands.
 
 Commands (`gca.do("…")`):
 - `airports [km] [kind]` — airports around you, nearest first: `id · kind · name · distance bearing · elevation ·
-  jets ready · parked`. Kinds: hub regional desert military altiport (island branch later). Default 30 km.
+  jets ready · parked`. Kinds: hub regional desert military altiport (island branch when their islands / trees exist). Default 30 km.
 - `fly <type> at <id | nearest [kind] | home> [stand]` — start lined up on that airport's runway (into the wind),
   brakes on; `throttle max` to roll. `stand` = in the parked plane on its stand instead. Types: prop, bizjet,
-  airliner, jumbo (viper, hammerhead, wraith when the jets land; until then they fall back to the bizjet).
+  airliner, jumbo, viper, hammerhead, wraith.
   Examples: `fly airliner at nearest hub`, `fly prop at 2_0`, `fly jumbo at home`.
 - `airport go <id | nearest [kind]>` — teleport (car) to that airport's car park, facing the apron.
 - `airport fly <type> <id | nearest [kind]> [stand]` — same as `fly … at …`.
 - `airport board <type>` — board the nearest parked plane of that type at a loaded airport (fade, then you are in it
   on its stand).
 - `airport info <id | nearest>` — kind, elevation, runways, active runway, stands.
+- `airport takeoff [<id | nearest [kind] | home>] [type]` — fade, then lined up on that airport's active runway (into
+  the wind) in the take-off plane (default: the last plane you flew, else the Viper; or give a type). The same as the
+  map: N → tap / click an airport pin (✈️ 🛩️ 🏜️ 🛡️ 🏔️ — every airport within 40 km is on the map) → **🛫 Take off here**
+  (keyboard F, pad RB inside the map). God menu: Tab → World → Airports (take off at the nearest, pick the plane).
+  Examples: `airport takeoff nearest hub wraith`, `airport takeoff home jumbo`.
 - `airport ignite` — the nearest LOADED airport's fuel farm blows up (start the chain on demand; be within ~3 km).
   God menu: Tab → Chaos → Airports → Fuel farm finale.
 - Teleport places: `airport-<id>` (car park) and `airport-<id>-rwy` (runway threshold, lined up), e.g.
   `teleport airport-home-rwy`. Tab → Teleport → Airports lists them.
 - State: `gca.json().features.airports` = `{ nearest: { id, type, name, km, bearing, stands }, within30km, types,
-  loaded: [{ id, type, near, parked }] }`.
+  loaded: [{ id, type, near, parked, wrecked }], far: { airports, planes, wrecked, draws, tris }, takeOffType }`
+  (`far` = the silhouettes of airports 3–12 km away).
 
 Scenes:
 - Night departure: `night; fly airliner at nearest hub; throttle max; wait 25` (runway lights streaming past).
@@ -1085,6 +1095,12 @@ Scenes:
 - Fuel farm finale (~25 s): `airport go nearest hub; wait 3; airport ignite; wait 20` — or from the air:
   `fly jumbo target airport-<hub id> in 14` dives into the apron next to the farm. Variant: `fly airliner at nearest hub stand; wait 2;
   airport ignite` and watch the line of planes go up from the cockpit.
+- Far airport strike (~20 s): `fly viper agl 600 speed 250`, `airports` → pick one 4–8 km ahead, then
+  `meteor giant at airport-<id>` (or `meteors shower at airport-<id> count 14 radius 500`, any missile, a nuke) and
+  watch the horizon: the parked silhouettes go up one after the other; then `fly viper at <id>` to roll out between
+  the burning wrecks.
+- Map take-off (the command does what the map pill does): `airport takeoff nearest military wraith; wait 1; throttle max;
+  wait 12`.
 - Altiport cliff launch: `fly wraith at nearest altiport runway; throttle max; wait 14` — rolls downhill and drops off
   the ledge (an altiport's `airport-<id>-rwy` place is the TOP end, facing down the slope).
 
@@ -1411,6 +1427,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v82 · 2026-12-16:** Airports 3–12 km away now show their parked jumbos, airliners and jets, and they cook off if you hit them from afar (meteor, missile, nuke). Open the map (N), tap any airport pin and press 🛫 Take off here (F / pad RB) to start on its runway into the wind; Tab → World → Airports picks the plane.
 
 - **v81 · 2026-12-16:** Lane notes for the biome map (no gameplay change).
 

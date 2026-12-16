@@ -15,6 +15,7 @@ import type { PlaneTypeId, PlaneVisual } from '../../plane/types';
 import { CELL, HOME_SITE, airportSiteAtCell, airportSiteById, externalSitesInRect, padDistance, type AirportSite } from './gen';
 import { AIRPORTS } from './config';
 import { ApronLife } from './ApronLife';
+import { FarPlanes, STATIC_DMG } from './FarPlanes';
 import type { DestructibleHandle } from '../damage/types';
 
 /**
@@ -64,10 +65,19 @@ export interface AirportsApi {
   resolve(ref: string): AirportSite | null;
   /** Site data of a loaded airport (ABSOLUTE). */
   data(id: string): AirportData | null;
+  /** Map card "Take off here": the button label for a map POI id ('airport' = home, 'airport-<id>'), else null. */
+  takeOffLabel(poiId: string): string | null;
+  /** Fade, then line up on that airport's active runway (into the wind) in the take-off plane. Returns a report. */
+  takeOff(ref: string, type?: string): string;
+  /** The plane "Take off here" uses (the last one you flew; god menu World → Airports changes it). */
+  takeOffType: string;
 }
 
 interface StaticPlane {
   stand: StandData;
+  /** Index in the site's stands (wrecked-stand memory) and the owning site. */
+  idx: number;
+  siteId: string;
   type: PlaneTypeId;
   visual: PlaneVisual | null;
   body: RAPIER_T.RigidBody | null;
@@ -78,12 +88,6 @@ interface StaticPlane {
   handle: DestructibleHandle | null;
   destroyed: boolean;
 }
-
-/** Parked-plane HP and secondary blast radius per type (blasts reach the next stand: the chain walks the line). */
-const STATIC_DMG: Record<string, { hp: number; r: number }> = {
-  prop: { hp: 40, r: 24 }, bizjet: { hp: 60, r: 36 }, airliner: { hp: 90, r: 62 }, jumbo: { hp: 120, r: 80 },
-  viper: { hp: 55, r: 34 }, hammerhead: { hp: 60, r: 38 }, wraith: { hp: 55, r: 34 },
-};
 
 interface SiteRt {
   site: AirportSite;
@@ -99,7 +103,21 @@ interface SiteRt {
   jobKind: 'far' | 'near' | null;
   rendered: boolean;
   dist: number;
+  /** Stand indices whose plane is a wreck (far silhouettes and near statics share it; cleared on unload). */
+  wrecked: Set<number>;
 }
+
+const newRt = (site: AirportSite, dist: number): SiteRt => ({
+  site, model: null, renderer: null, body: null, statics: [], apron: null, near: false, job: null, jobKind: null, rendered: false, dist, wrecked: new Set(),
+});
+
+export const PLANE_LABEL: Record<string, string> = {
+  prop: 'Prop', bizjet: 'Bizjet', airliner: 'Airliner', jumbo: 'Jumbo', viper: 'Viper', hammerhead: 'Hammerhead', wraith: 'Wraith',
+};
+/** Map card button labels (prebuilt: the card refreshes every frame while the map is open). */
+const TAKEOFF_LABEL: Record<string, string> = Object.fromEntries(Object.entries(PLANE_LABEL).map(([k, v]) => [k, `🛫 Take off here · ${v}`]));
+
+export const KIND_ICON: Record<AirportKind, string> = { hub: '✈️', regional: '🛩️', desert: '🏜️', altiport: '🏔️', island: '🏝️', branch: '🌳', military: '🛡️' };
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
@@ -128,8 +146,20 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   private flownWait = 0;
   private mats: { ground: THREE.Material; facade: THREE.Material; roof: THREE.Material } | null = null;
   private failed = new Set<string>();
+  /** S02-b: instanced silhouettes on the stands of airports drawn beyond the near radius. */
+  private far: FarPlanes;
+  private offs: (() => void)[] = [];
+  private save: { data: { takeOffType: string }; update(fn: (d: { takeOffType: string }) => void): void } | null = null;
+  private lastFlownType = '';
 
-  constructor(private ctx: GameContext) {}
+  constructor(private ctx: GameContext) {
+    this.far = new FarPlanes(ctx, KNOWN_TYPES, (id, idx, wrecked) => {
+      const rt = this.sites.get(id);
+      if (!rt) return;
+      if (wrecked) rt.wrecked.add(idx);
+      else rt.wrecked.delete(idx);
+    });
+  }
 
   init(): void {
     const { ctx } = this;
@@ -142,6 +172,19 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       if (c && cand && c.visual && cand.type === c.type && cand.name === c.visual.name && !c.hidden) return this.boardStatic(c, true);
       return orig();
     };
+    try {
+      this.save = ctx.save.feature('airports', { takeOffType: '' });
+    } catch {
+      this.save = null;
+    }
+    this.offs.push(ctx.events.on('qualityChanged', () => this.far.markDirty()));
+    // D01 restore (reset / restoreAll): far wrecks and pre-wrecked near statics (no live handle) come back too
+    const off = ctx.damage?.onRestore(() => this.onDamageRestore());
+    if (off) this.offs.push(off);
+  }
+
+  warmup(): void {
+    this.far.warmup();
   }
 
   // ─────────────────────────────── loop ───────────────────────────────
@@ -160,11 +203,48 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     this.updateStatics(dt);
     this.updateFlown(this.ctx.engine.realDt || dt);
     this.updateBoard();
+    this.far.update(ctx.engine.realDt || dt);
+    // "Take off here" remembers the last plane you flew
+    const ps = ctx.planes;
+    const cur = ps.active ? (ps.currentType ?? ps.state.type ?? '') : '';
+    if (cur && cur !== this.lastFlownType && KNOWN_TYPES(cur)) {
+      this.lastFlownType = cur;
+      this.takeOffType = cur;
+    }
   }
 
   dispose(): void {
     for (const rt of this.sites.values()) this.unload(rt);
     this.sites.clear();
+    this.far.dispose();
+    for (const off of this.offs) off();
+    this.offs.length = 0;
+  }
+
+  get takeOffType(): string {
+    const t = this.save?.data.takeOffType || AIRPORTS.takeOffDefault;
+    return KNOWN_TYPES(t) ? t : 'airliner';
+  }
+
+  set takeOffType(t: string) {
+    if (!KNOWN_TYPES(t) || !this.save || this.save.data.takeOffType === t) return;
+    this.save.update((d) => {
+      d.takeOffType = t;
+    });
+  }
+
+  /** D01 restoreAll: the far silhouettes and the statics that were wrecked before they were built come back. */
+  private onDamageRestore(): void {
+    this.far.restoreAll();
+    for (const rt of this.sites.values()) {
+      for (const sp of rt.statics) {
+        if (!sp.destroyed || sp.handle || sp.hidden || !sp.visual) continue;
+        sp.destroyed = false;
+        this.placeStatic(sp);
+        this.registerStatic(sp);
+      }
+      rt.wrecked.clear();
+    }
   }
 
   private computeFocus(): void {
@@ -271,7 +351,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     for (const { site, d } of want) {
       let rt = this.sites.get(site.id);
       if (!rt) {
-        rt = { site, model: null, renderer: null, body: null, statics: [], apron: null, near: false, job: null, jobKind: null, rendered: false, dist: d };
+        rt = newRt(site, d);
         this.sites.set(site.id, rt);
       }
       rt.dist = d;
@@ -363,7 +443,14 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     r.group.position.set(s.ax - off.x, 0, s.az - off.z);
     this.ctx.engine.scene.add(r.group);
     rt.rendered = true;
+    if (!rt.near) this.showFar(rt);
     this.ctx.events.emit('airports.loaded', { id: s.id, kind: s.kind, data: rt.model.data });
+  }
+
+  /** Far: the stands get instanced silhouettes (FarPlanes). */
+  private showFar(rt: SiteRt): void {
+    if (!rt.model || !rt.rendered || rt.near) return;
+    this.far.addSite({ id: rt.site.id, name: rt.site.name, stands: rt.model.data.stands, wrecked: rt.wrecked });
   }
 
   private *buildNear(rt: SiteRt): Generator<void> {
@@ -373,14 +460,23 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     yield;
     if (rt.body) rt.apron = new ApronLife(this.ctx, rt.model, rt.body, rt.site.ax, rt.site.az, rt.site.name);
     yield;
-    for (const st of rt.model.data.stands) {
+    // the silhouettes give way stand by stand: hidden once the first real plane is in (≤ 1 frame of overlap)
+    let first = true;
+    const stands = rt.model.data.stands;
+    for (let idx = 0; idx < stands.length; idx++) {
+      const st = stands[idx];
       if (!KNOWN_TYPES(st.type)) continue;
-      const sp = this.createStatic(rt, st);
+      const sp = this.createStatic(rt, st, idx);
       if (sp) {
         rt.statics.push(sp);
+        if (first) {
+          first = false;
+          this.far.removeSite(rt.site.id);
+        }
         yield;
       }
     }
+    this.far.removeSite(rt.site.id);
   }
 
   private dropNear(rt: SiteRt): void {
@@ -392,11 +488,15 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     rt.body = null;
     rt.near = false;
     if (this.injected && !rt.statics.includes(this.injected)) this.injected = null;
+    this.showFar(rt);
   }
 
   private unload(rt: SiteRt): void {
     rt.job = null;
+    this.far.removeSite(rt.site.id);
+    rt.rendered = false;
     this.dropNear(rt);
+    rt.wrecked.clear();
     if (rt.renderer) {
       rt.renderer.dispose();
       rt.renderer = null;
@@ -450,7 +550,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   }
 
   // ─────────────────────────────── parked planes ───────────────────────────────
-  private createStatic(rt: SiteRt, st: StandData): StaticPlane | null {
+  private createStatic(rt: SiteRt, st: StandData, idx: number): StaticPlane | null {
     const { ctx } = this;
     const type = st.type as PlaneTypeId;
     let visual: PlaneVisual;
@@ -459,7 +559,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     } catch {
       return null;
     }
-    const sp: StaticPlane = { stand: st, type, visual, body: null, hidden: false, lod: -1, length: Math.max(8, visual.dims.length), handle: null, destroyed: false };
+    const sp: StaticPlane = { stand: st, idx, siteId: rt.site.id, type, visual, body: null, hidden: false, lod: -1, length: Math.max(8, visual.dims.length), handle: null, destroyed: false };
     visual.root.name = `airport-${rt.site.id}-${type}`;
     try {
       visual.setLights({ nav: false, strobe: false, beacon: false, landing: false });
@@ -468,7 +568,9 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     }
     ctx.engine.scene.add(visual.root);
     this.placeStatic(sp);
-    this.registerStatic(sp);
+    // cooked off while it was a far silhouette: arrives as a wreck (its fire is still burning in fx), no live handle
+    if (rt.wrecked.has(idx)) this.wreckStatic(sp, true);
+    else this.registerStatic(sp);
     return sp;
   }
 
@@ -549,9 +651,12 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
 
   /** The static copy hides while its type is being flown from it; shown (repaired) again after the flight. */
   private updateFlown(realDt: number): void {
+    const ps = this.ctx.planes;
+    // the site you took off from stays loaded only while you are around it (then it streams like any other)
+    const fs = this.flownSite;
+    if (fs && ((!ps.active && !this.flown) || padDistance(fs.site, this.focusAbs.x, this.focusAbs.z) > AIRPORTS.nearRadius + 1000)) this.flownSite = null;
     const sp = this.flown;
     if (!sp) return;
-    const ps = this.ctx.planes;
     const cur = ps.currentType ?? ps.state.type;
     if (ps.active && cur === sp.type) {
       this.flownWait = 0;
@@ -561,13 +666,18 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       this.flownWait -= realDt;
       return;
     }
+    this.releaseFlown();
+  }
+
+  /** The flown static copy comes back on its stand, repaired (flight over, or another plane taken). */
+  private releaseFlown(): void {
+    const sp = this.flown;
     this.flown = null;
-    this.flownSite = null;
-    if (sp.visual) {
-      sp.destroyed = false;
-      this.placeStatic(sp);
-      this.registerStatic(sp);
-    }
+    if (!sp?.visual) return;
+    sp.destroyed = false;
+    this.sites.get(sp.siteId)?.wrecked.delete(sp.idx);
+    this.placeStatic(sp);
+    this.registerStatic(sp);
   }
 
   // ─────────────────────────────── parked planes as destructibles (D01) ───────────────────────────────
@@ -585,6 +695,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
         if (sp.destroyed && sp.visual && !sp.hidden) {
           sp.destroyed = false;
           this.placeStatic(sp);
+          this.sites.get(sp.siteId)?.wrecked.delete(sp.idx);
         }
       },
     });
@@ -596,10 +707,11 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   }
 
   /** A parked plane cooked off: charred, torn (fin / a wingtip / an engine gone), slumped on its belly, burning. */
-  private wreckStatic(sp: StaticPlane): void {
+  private wreckStatic(sp: StaticPlane, quiet = false): void {
     const v = sp.visual;
     if (!v || sp.destroyed || sp.hidden) return;
     sp.destroyed = true;
+    this.sites.get(sp.siteId)?.wrecked.add(sp.idx);
     if (this.injected === sp) this.injected = null;
     const lose = ['fin', Math.random() < 0.5 ? 'wingL3' : 'wingR3', Math.random() < 0.5 ? 'engine1' : 'engine2', Math.random() < 0.4 ? 'tailplaneL' : 'tailplaneR'];
     const gone = new Set(lose.filter((n) => !!v.partByName[n]));
@@ -629,6 +741,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       this.ctx.physics.tag(this.ctx.physics.world.createCollider(desc, body), { kind: 'staticProp', material: 'metal', data: { parkedPlane: sp.type, part: part.name, airport: true, wreck: true } });
     }
     sp.body = body;
+    if (quiet) return;
     _v.copy(root.position);
     _v.y += v.dims.height * 0.2;
     this.ctx.fx.fuelFire?.({ position: _v, size: Math.max(4, v.dims.span * 0.32), duration: 90, onWater: false });
@@ -706,46 +819,62 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
 
   /** Board a static plane: the plane system's record of that type moves here and the flight starts on the stand. */
   boardStatic(sp: StaticPlane, fade: boolean): boolean {
-    const off = this.ctx.origin.offset;
-    const pose = { pos: new THREE.Vector3(sp.stand.p.x - off.x, sp.stand.p.y, sp.stand.p.z - off.z), yaw: sp.stand.yaw };
+    const pose = () => {
+      // the site may have dropped during the fade (static disposed): nothing to board then
+      if (!sp.visual || sp.destroyed) return null;
+      const off = this.ctx.origin.offset;
+      return { pos: new THREE.Vector3(sp.stand.p.x - off.x, sp.stand.p.y, sp.stand.p.z - off.z), yaw: sp.stand.yaw };
+    };
     const ok = this.startAt(sp.type, pose, fade, () => this.hideStatic(sp));
     if (!ok) return false;
+    if (this.flown && this.flown !== sp) this.releaseFlown();
     this.flown = sp;
     this.flownWait = 2.5;
-    for (const rt of this.sites.values()) if (rt.statics.includes(sp)) this.flownSite = rt;
+    this.flownSite = this.sites.get(sp.siteId) ?? null;
     this.injected = null;
     return true;
   }
 
   /**
-   * Start a ground flight of `type` at a LOCAL pose. P01's IPlaneSystem.startAt when present, else a local adapter.
-   * `before` runs right before the flight starts (hide the static copy so the flown plane doesn't hit it).
+   * Start a ground flight of `type` at a LOCAL pose through P01's `IPlaneSystem.startAt` (the type's flyable record
+   * moves there). `before` runs right before the flight starts (hide the static copy so the flown plane doesn't hit
+   * it); `fade` wraps it in the UI fade (F-boarding, map take-off). False when the plane system can't start one now.
    */
-  private startAt(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number }, fade: boolean, before?: () => void): boolean {
-    const ps = this.ctx.planes as IPlaneSystem & { startAt?: (t: PlaneTypeId, p: { pos: THREE.Vector3; yaw: number }, where: 'ground') => void };
-    if (typeof ps.startAt === 'function') {
-      // T7 hook (P01): startAt boards through the fade (the static copy hides under the black); false = busy
-      return ps.startAt(type, pose, 'ground', { fade, before });
-    }
-    // TODO(P01): replace with IPlaneSystem.startAt(type, pose, 'ground') — this adapter moves the plane system's parked
-    // record of that type to the pose and starts it there (the 'parked' start reads rec.pos / rec.yaw).
-    const any = ps as unknown as {
-      parked?: Map<string, { pos: THREE.Vector3; yaw: number }>;
-      startFlight?: (t: string, where: string) => void;
-      fadeThen?: (cb: () => void) => void;
-      busy?: boolean;
-    };
-    const rec = any.parked?.get(type);
-    if (!rec || typeof any.startFlight !== 'function' || any.busy) return false;
+  private startAt(type: PlaneTypeId, pose: () => { pos: THREE.Vector3; yaw: number } | null, fade: boolean, before?: () => void, after?: () => void): boolean {
+    const ps = this.ctx.planes;
+    if (typeof ps.startAt !== 'function' || !KNOWN_TYPES(type)) return false;
+    let started = false;
     const go = () => {
-      before?.();
-      rec.pos.copy(pose.pos);
-      rec.yaw = pose.yaw;
-      any.startFlight!.call(ps, type, 'parked');
+      // LOCAL pose computed at full black (an origin shift may have happened during the fade: a jet covers 2 km in 3 s)
+      const p = pose();
+      if (!p) return;
+      // P01 (T7): `before` runs right before the plane appears; R / respawn return to this pose; false = busy (nothing ran)
+      started = ps.startAt!(type, p, 'ground', { before }) !== false;
+      if (started) after?.();
     };
-    if (fade && typeof any.fadeThen === 'function') any.fadeThen.call(ps, go);
+    if (fade) this.fadeThen(go);
     else go();
-    return true;
+    return fade || started;
+  }
+
+  /** Fade to black, run cb at full black, fade back (the 1.5 s timer runs it if the fade never calls back). */
+  private fadeThen(cb: () => void): void {
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      try {
+        cb();
+      } catch (err) {
+        reportError('[airports] start failed', err);
+      }
+    };
+    try {
+      this.ctx.ui.fade(run);
+    } catch {
+      run();
+    }
+    window.setTimeout(run, 1500);
   }
 
   // ─────────────────────────────── API ───────────────────────────────
@@ -865,7 +994,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     };
   }
 
-  flyAt(typeIn: string, ref: string, extra: string[] = []): string {
+  flyAt(typeIn: string, ref: string, extra: string[] = [], fade = false): string {
     const { ctx } = this;
     const ALIAS: Record<string, string> = {
       prop: 'prop', small: 'prop', cessna: 'prop', jet: 'bizjet', bizjet: 'bizjet', private: 'bizjet', airliner: 'airliner', liner: 'airliner', jumbo: 'jumbo', '747': 'jumbo',
@@ -877,15 +1006,18 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       note = ` (${typeIn} isn't in the hangar yet: bizjet instead)`;
       type = 'bizjet';
     }
+    const ptype = type as PlaneTypeId;
     const site = this.resolve(ref);
     if (!site) return `error: no airport "${ref}" (try: airports)`;
+    if (typeof ctx.planes.startAt !== 'function') return 'error: the plane system cannot start at airports (P01 startAt missing)';
     if (ctx.game.state !== 'driving') ctx.game.play();
     if (ctx.game.state !== 'driving') return 'error: cannot start a flight now';
-    // load the airport now (colliders + parked planes) so the plane stands on it
-    if (site.id !== 'home') {
+    // load the airport now (colliders + parked planes) so the plane stands on it (under the fade when there is one)
+    const prepare = (): SiteRt | null => {
+      if (site.id === 'home') return null;
       let rt = this.sites.get(site.id);
       if (!rt) {
-        rt = { site, model: null, renderer: null, body: null, statics: [], apron: null, near: false, job: null, jobKind: null, rendered: false, dist: 0 };
+        rt = newRt(site, 0);
         this.sites.set(site.id, rt);
       }
       try {
@@ -894,33 +1026,66 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
         reportError('[airports] fly-at build failed', err);
       }
       this.flownSite = rt;
+      return rt;
+    };
+    const rw0 = this.runwayFor(site.id);
+    if (!rw0) return `error: ${site.name} has no runway`;
+    if (extra.includes('stand') || extra.includes('parked')) {
+      const sp = prepare()?.statics.find((s) => s.type === type && !s.hidden && !s.destroyed);
+      if (sp) return this.boardStatic(sp, fade) ? `boarding the ${sp.visual?.name ?? type} on its stand at ${site.name}${note}` : 'error: the plane system is busy';
     }
-    const rw = this.runwayFor(site.id);
-    if (!rw) return `error: ${site.name} has no runway`;
-    const atStand = extra.includes('stand') || extra.includes('parked');
     const visualLen = type === 'jumbo' ? 70 : type === 'airliner' ? 40 : 20;
-    if (atStand) {
-      const rt = this.sites.get(site.id);
-      const sp = rt?.statics.find((s) => s.type === type && !s.hidden && !s.destroyed);
-      if (sp) {
-        return this.boardStatic(sp, false) ? `boarding the ${sp.visual?.name ?? type} on its stand at ${site.name}${note}` : 'error: the plane system is busy';
-      }
-    }
-    const pose = { pos: rw.start.clone().addScaledVector(rw.dir, visualLen * 0.5 + 30), yaw: Math.atan2(rw.dir.x, rw.dir.z) };
-    pose.pos.y = Math.max(rw.start.y, ctx.world.groundHeightAt(pose.pos.x, pose.pos.z));
-    const where = `runway ${rw.designator} (${Math.round(rw.length)} m, heading ${Math.round(rw.heading)}°)`;
     // the static copy of this type at that airport steps aside while you fly it
-    const rt = this.sites.get(site.id);
-    const sp = rt?.statics.find((s) => s.type === type && !s.hidden && !s.destroyed) ?? null;
-    const ok = this.startAt(type as PlaneTypeId, pose, false, () => {
+    let sp: StaticPlane | null = null;
+    const pose = () => {
+      const rt = prepare();
+      const rw = this.runwayFor(site.id) ?? rw0; // LOCAL now (after any origin shift during the fade)
+      sp = rt?.statics.find((s) => s.type === type && !s.hidden && !s.destroyed) ?? null;
+      const p = { pos: rw.start.clone().addScaledVector(rw.dir, visualLen * 0.5 + 30), yaw: Math.atan2(rw.dir.x, rw.dir.z) };
+      p.pos.y = Math.max(rw.start.y, ctx.world.groundHeightAt(p.pos.x, p.pos.z));
+      return p;
+    };
+    const ok = this.startAt(ptype, pose, fade, () => {
+      if (this.flown && this.flown !== sp) this.releaseFlown();
       if (sp) this.hideStatic(sp);
+    }, () => {
+      if (sp) {
+        this.flown = sp;
+        this.flownWait = 2.5;
+      }
     });
-    if (!ok) return 'error: the plane system is busy (try again in a second)';
-    if (sp) {
-      this.flown = sp;
-      this.flownWait = 2.5;
+    if (!ok || (!fade && !(ctx.planes.active && (ctx.planes.currentType ?? ctx.planes.state.type) === type))) return 'error: the plane system is busy (try again in a second)';
+    const w = ctx.env.wind;
+    const wk = w ? Math.hypot(w.x, w.z) * 3.6 : 0;
+    const wind = wk > 3 ? ` · wind ${Math.round(wk)} km/h on the nose` : '';
+    return `${type} on ${site.name} runway ${rw0.designator} (${Math.round(rw0.length)} m, heading ${Math.round(rw0.heading)}°)${wind}${note} · throttle up to roll`;
+  }
+
+  // ─────────────────────────────── map: pins + "Take off here" ───────────────────────────────
+  /** The airport behind a map POI / place id ('airport' = home pin, 'airport-<id>', 'airport-<id>-rwy'). */
+  private poiSite(poiId: string): AirportSite | null {
+    if (poiId === 'airport' || poiId === 'airport-home' || poiId === 'airport-home-rwy') return HOME_SITE;
+    if (!poiId.startsWith('airport-')) return null;
+    const id = poiId.slice(8).replace(/-rwy$/, '');
+    return this.known.get(id) ?? airportSiteById(id);
+  }
+
+  takeOffLabel(poiId: string): string | null {
+    if (poiId !== 'airport' && !poiId.startsWith('airport-')) return null;
+    return TAKEOFF_LABEL[this.takeOffType] ?? TAKEOFF_LABEL.viper;
+  }
+
+  takeOff(ref: string, type?: string): string {
+    const site = this.poiSite(ref) ?? this.resolve(ref || 'nearest');
+    let r: string;
+    if (!site) r = `error: no airport "${ref}" (try: airports)`;
+    else {
+      const t = type || this.takeOffType;
+      r = this.flyAt(t, site.id, [], true);
+      if (!r.startsWith('error')) r = `🛫 Cleared for take-off · ${r}`;
     }
-    return `${type} on ${site.name} ${where}${note} · throttle up to roll`;
+    this.ctx.events.emit('toast', { text: r.startsWith('error: ') ? r.slice(7) : r, ms: 3200 });
+    return r;
   }
 
   // ─────────────────────────────── places / state ───────────────────────────────
@@ -968,7 +1133,9 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       nearest: n ? { id: n.id, type: n.kind, name: n.name, km: +(n.distance / 1000).toFixed(2), bearing: Math.round(n.bearing), stands: n.ready } : null,
       within30km: list.length,
       types,
-      loaded: [...this.sites.values()].filter((r) => r.rendered).map((r) => ({ id: r.site.id, type: r.site.kind, near: r.near, parked: r.statics.filter((s) => !s.hidden).length })),
+      loaded: [...this.sites.values()].filter((r) => r.rendered).map((r) => ({ id: r.site.id, type: r.site.kind, near: r.near, parked: r.statics.filter((s) => !s.hidden).length, wrecked: r.wrecked.size })),
+      far: { ...this.far.stats },
+      takeOffType: this.takeOffType,
     };
   }
 }

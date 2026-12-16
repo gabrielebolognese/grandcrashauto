@@ -14,4 +14,8 @@ export const AIRPORTS = defineFeatureConfig('airports', {
   scanRadius: 30000,
   /** ms per frame for building airports (time-sliced). */
   budgetMs: 3,
+  /** S02-b: low quality draws far parked-plane silhouettes only for types at least this long (m): airliner, jumbo. */
+  farMinLengthLow: 25,
+  /** S02-b: map card "Take off here" / god menu: the plane you take off in when none was flown yet. */
+  takeOffDefault: 'viper',
 });

@@ -3,7 +3,7 @@ import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
 import type { AirportData, AirportKind } from '../../world/types';
 import { KIND_LABEL } from '../../world/gen/airportSite';
-import { AirportSystem, type AirportsApi } from './AirportSystem';
+import { AirportSystem, KIND_ICON, PLANE_LABEL, type AirportsApi } from './AirportSystem';
 import { AIRPORTS } from './config';
 
 /**
@@ -51,8 +51,6 @@ registerFeature({
     return sys;
   },
 });
-
-const KIND_ICON: Record<AirportKind, string> = { hub: '✈️', regional: '🛩️', desert: '🏜️', altiport: '🏔️', island: '🏝️', branch: '🌳', military: '🛡️' };
 
 // ── Teleport → Airports: the car park, and "on the runway" (G02/G03 start there) ──
 registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
@@ -110,6 +108,13 @@ registerAgentCommand('airport', (args, _raw, ctx) => {
     return ctx.commands.exec(`teleport at ${p.ax.toFixed(1)} ${p.az.toFixed(1)} heading ${(((heading % 360) + 360) % 360).toFixed(0)}`) + ` · ${site.name} car park`;
   }
   if (sub === 'ignite' || sub === 'burn' || sub === 'finale') return sys.ignite();
+  if (sub === 'takeoff' || sub === 'take-off' || sub === 'depart') {
+    // airport takeoff [<id|nearest [kind]>] [type]: fade, lined up on the active runway (map card "Take off here")
+    const types = Object.keys(PLANE_LABEL).concat(['fighter', 'striker', 'stealth', 'liner', 'jet']);
+    const rest = args.slice(1);
+    const type = rest.find((a) => types.includes(a));
+    return sys.takeOff(rest.filter((a) => a !== type).join(' ') || 'nearest', type);
+  }
   if (sub === 'board') {
     // board the nearest parked plane of a type at a loaded airport (the car drives there by teleport first)
     const type = args[1] ?? 'airliner';
@@ -120,7 +125,25 @@ registerAgentCommand('airport', (args, _raw, ctx) => {
   const rw = sys.runwayFor(site.id);
   const d = sys.data(site.id);
   return `${site.id} · ${site.kind} · ${site.name} · elevation ${Math.round(site.elevation)} m · runways ${site.runways.map((r) => `${Math.round(r.length)}×${r.width} m hdg ${Math.round(r.headingDeg)}°`).join(', ')}${rw ? ` · active ${rw.designator}` : ''}${d ? ` · stands ${d.stands.map((s) => s.type).join(' ')}` : ' · not loaded'}`;
-}, 'airport [info|go|fly|board|ignite] … · airport go <id|nearest [kind]> (car park) · airport fly <type> <id|nearest [kind]> [stand] (runway or stand) · airport board <type> (nearest parked one) · airport ignite (the nearest loaded fuel farm blows; the fire walks down the parked planes)', { feature: 'airports' });
+}, 'airport [info|go|fly|board|ignite|takeoff] … · airport go <id|nearest [kind]> (car park) · airport fly <type> <id|nearest [kind]> [stand] (runway or stand) · airport board <type> (nearest parked one) · airport ignite (the nearest loaded fuel farm blows; the fire walks down the parked planes) · airport takeoff [<id|nearest [kind]>] [type] (fade, lined up on the active runway into the wind in the take-off plane: the map card\'s "Take off here")', { feature: 'airports' });
+
+registerGodItem({
+  id: 'airports.takeoff', tab: 'world', section: 'Airports', label: 'Take off at the nearest airport', icon: '🛫', feature: 'airports', kind: 'button',
+  onPress: () => {
+    sys?.takeOff('nearest');
+  },
+  command: 'airport takeoff nearest',
+});
+
+registerGodItem({
+  id: 'airports.takeoffType', tab: 'world', section: 'Airports', label: 'Take-off plane (map "Take off here")', icon: '✈️', feature: 'airports', kind: 'choice',
+  options: Object.entries(PLANE_LABEL).map(([value, label]) => ({ value, label })),
+  get: () => sys?.takeOffType ?? 'viper',
+  set: (v) => {
+    if (sys) sys.takeOffType = String(v);
+  },
+  command: 'airport takeoff nearest <type>',
+});
 
 registerGodItem({
   id: 'airports.ignite', tab: 'chaos', section: 'Airports', label: 'Fuel farm finale (nearest airport)', icon: '⛽', feature: 'airports', kind: 'button',
@@ -140,9 +163,9 @@ registerCodex({
   category: 'Places',
   feature: 'airports',
   controls: {
-    pc: 'Drive up to a parked plane and press F to board · Tab → Teleport → Airports (car park or "runway")',
-    pad: 'INTERACT next to a parked plane boards it · GOD → Teleport → Airports',
-    phone: 'BOARD button next to a parked plane · ☰ GOD → Teleport → Airports',
+    pc: 'Drive up to a parked plane and press F to board · Tab → Teleport → Airports (car park or "runway") · N map → click an airport pin → 🛫 Take off here (or F) · Tab → World → Airports picks the plane',
+    pad: 'INTERACT next to a parked plane boards it · GOD → Teleport → Airports · MAP → A selects an airport pin → RB takes off there · GOD → World → Airports',
+    phone: 'BOARD button next to a parked plane · ☰ GOD → Teleport → Airports · MAP → tap an airport pin → 🛫 Take off here',
   },
   tryIt: 'sunset; fly wraith at nearest hub',
 });

@@ -59,6 +59,8 @@ export class MapScreen {
   private pressTimer = 0;
   private pressId = -1;
   private pressFired = false;
+  // T5 hook (S02-b): airport pins get "🛫 Take off here". TODO(U02): a registerMapAction({ targets: ['place'] }) replaces it
+  private toBtn: HTMLButtonElement | null = null;
   // sky plane card (missiles): SHOOT → pick a site, RAM (flying), NUKE
   private sky!: HTMLDivElement;
   private skyName!: HTMLDivElement;
@@ -189,6 +191,19 @@ export class MapScreen {
     this.tpBtn = this.bigBtn('teleport', 'Teleport', 'btn btn-primary', () => this.onTeleport());
     cb.append(this.dirBtn, this.tpBtn);
     this.card.append(this.cardIc, ct, cb);
+    // T5 hook (S02-b): a pill above the card: fade, lined up on that airport's runway into the wind
+    this.toBtn = el('button', 'btn btn-primary');
+    this.toBtn.type = 'button';
+    this.toBtn.style.cssText = 'display:none;position:absolute;right:10px;bottom:calc(100% + 8px);min-height:46px;padding:0 1.2em;font-size:14px;letter-spacing:.05em;white-space:nowrap';
+    this.toBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const p = this.renderer.selected;
+      if (!p || !this.ctx.airports) return;
+      this.click();
+      this.nav.dismissMap();
+      this.ctx.airports.takeOff(p.id);
+    });
+    this.card.append(this.toBtn);
 
     // selected sky plane card
     this.sky = el('div', 'nm-card nm-sky panel');
@@ -636,6 +651,7 @@ export class MapScreen {
     this.renderer.selected = p;
     this.root.classList.toggle('has-sel', !!p);
     if (p && p !== prev) this.setAlt(this.defaultAltIndex(p), false);
+    if (!p && this.toBtn) this.toBtn.style.display = 'none'; // T5 hook (S02-b): the pill leaves with the card
     if (p) this.fillCard(p);
     this.markDirty();
   }
@@ -702,6 +718,12 @@ export class MapScreen {
     this.dirBtn.classList.toggle('btn-primary', false);
     this.dirBtn.classList.toggle('btn-mint', !isDest);
     this.dirBtn.classList.toggle('btn-ghost', isDest);
+    // T5 hook (S02-b): airport pins show "Take off here" (label names the plane)
+    const to = this.ctx.airports?.takeOffLabel(p.id) ?? null;
+    if (this.toBtn) {
+      if (this.toBtn.style.display !== (to ? '' : 'none')) this.toBtn.style.display = to ? '' : 'none';
+      if (to && this.toBtn.textContent !== to) this.toBtn.textContent = to;
+    }
   }
 
   private onDirections(): void {
@@ -1053,6 +1075,10 @@ export class MapScreen {
         stop();
         if (!e.repeat) this.dropPin(this.renderer.view.cx, this.renderer.view.cz);
         return;
+      case 'KeyF': // T5 hook (S02-b): F = the "Take off here" pill when it shows
+        stop();
+        if (!e.repeat && this.toBtn?.style.display === '') this.toBtn.click();
+        return;
       case 'KeyC':
         stop();
         this.recenter();
@@ -1130,6 +1156,7 @@ export class MapScreen {
     // d-pad ←/→: arrival height (Ground · 500 m · 3 km · 10 km) of the selected place
     if (edge(14) && this.renderer.selected) this.setAlt(this.alt - 1);
     if (edge(15) && this.renderer.selected) this.setAlt(this.alt + 1);
+    if (edge(5) && this.toBtn?.style.display === '') this.toBtn.click(); // T5 hook (S02-b): RB = Take off here
     return res;
   }
 
