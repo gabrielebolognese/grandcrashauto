@@ -136,6 +136,15 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
         arrive: { agl: 120, heading: 180 },
       });
     }
+    if (g.road) {
+      // dropped onto the deck (5 m up) heading east along the ring, rolling
+      list.push({
+        id: 'neon.ringRoad', name: 'Neon Ring Road', icon: '⭕', category: 'biome', feature: NAME,
+        ax: g.road.ax, az: g.road.az + g.road.size, ay: g.road.ay + 5, ring: 4,
+        blurb: 'A 3 km ring road floating 55 m above the glass on glowing pylons: drive it, blow a gap in it, jump it',
+        arrive: { heading: 90, speed: 25 },
+      });
+    }
     if (g.well) {
       list.push({
         id: 'neon.lightwell', name: 'Lightwell', icon: '🔦', category: 'biome', feature: NAME,
@@ -234,7 +243,15 @@ const _pt = new THREE.Vector3();
 function crosshair(ctx: GameContext, out: THREE.Vector3): THREE.Vector3 {
   const cam = ctx.engine.camera;
   cam.getWorldDirection(_fw);
-  for (let d = 20; d <= 4000; d += d < 400 ? 10 : 40) {
+  // solid things first (the Ring Road's deck, pyramids, buildings), then the terrain
+  let solid = Infinity;
+  try {
+    const hit = ctx.physics.raycast(cam.position, _fw, 4000);
+    if (hit && hit.toi > 15) solid = hit.toi;
+  } catch {
+    /* physics not ready */
+  }
+  for (let d = 20; d <= Math.min(4000, solid); d += d < 400 ? 10 : 40) {
     out.copy(cam.position).addScaledVector(_fw, d);
     let g = -1e9;
     try {
@@ -247,6 +264,7 @@ function crosshair(ctx: GameContext, out: THREE.Vector3): THREE.Vector3 {
       return out;
     }
   }
+  if (solid < Infinity) return out.copy(cam.position).addScaledVector(_fw, solid);
   out.copy(cam.position).addScaledVector(_fw.setY(0).normalize(), 400);
   try {
     out.y = ctx.world.groundHeightAt(out.x, out.z);

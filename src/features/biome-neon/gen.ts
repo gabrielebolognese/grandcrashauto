@@ -25,7 +25,8 @@ export const KIND_RING = 2;
 export const KIND_GRAND = 3;
 export const KIND_GATE = 4;
 export const KIND_WELL = 5;
-export const KIND_NAMES = ['pyramid', 'arch', 'ring', 'grand pyramid', 'sun gate', 'lightwell'] as const;
+export const KIND_RINGROAD = 6;
+export const KIND_NAMES = ['pyramid', 'arch', 'ring', 'grand pyramid', 'sun gate', 'lightwell', 'ring road'] as const;
 
 export interface NeonItem {
   kind: number;
@@ -97,6 +98,8 @@ export interface NeonGrand {
   grand: NeonItem;
   gate: NeonItem | null;
   well: NeonItem | null;
+  /** The Ring Road: centre 6.5 km south of the grand pyramid; size = radius, ay = deck top height (m). */
+  road: NeonItem | null;
 }
 
 const grandMemo = new Map<number, NeonGrand | null>();
@@ -140,7 +143,26 @@ export function neonGrandAt(gi: number, gj: number, seed = CONFIG.game.seed): Ne
       const wy = settle(wx, wz, 60, 40, seed);
       if (wy === wy) well = { kind: KIND_WELL, key: `L${gi}_${gj}`, ax: wx, az: wz, ay: wy, yaw: 0, size: 5000, size2: 0, district: 2, seed: s + 2 };
     }
-    out = { grand, gate, well };
+    // the Ring Road: a 3 km floating ring 55 m above the glass, 6.5 km south (beyond it from the grand's north view)
+    let road: NeonItem | null = null;
+    {
+      const rx = ax;
+      const rz = az + 6500;
+      const R = 1500;
+      let hi = -1e9;
+      let ok = neonAt(rx, rz, seed) && !nearFlatZone(rx, rz, R);
+      for (let k = 0; k < 16 && ok; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        const px = rx + Math.sin(a) * R;
+        const pz = rz + Math.cos(a) * R;
+        if (!neonAt(px, pz, seed, 0.6)) ok = false;
+        const lk = lakeLevelAt(px, pz, seed);
+        if (lk === lk) ok = false;
+        hi = Math.max(hi, baseHeight(px, pz, seed));
+      }
+      if (ok && hi < 1e8) road = { kind: KIND_RINGROAD, key: `R${gi}_${gj}`, ax: rx, az: rz, ay: hi + 55, yaw: 0, size: R, size2: 26, district: 0, seed: s + 3 };
+    }
+    out = { grand, gate, well, road };
   }
   grandMemo.set(key, out);
   return out;

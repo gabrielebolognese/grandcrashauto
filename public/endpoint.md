@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 184 · 2026-12-16
+Endpoint version: 185 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -626,7 +626,15 @@ shader compile). The world clock keeps running: `time 12:00` in the realm still 
 - **Landmarks** (one set per ~24 km of realm): the **Neon Grand Pyramid** (1.2 km, five colour tiers stacked pink →
   green → cyan → orange → ultraviolet, a white-hot spike on top), the **Sun Gate** 4 km west of it (a 460 m nested
   pink/orange/gold arch: from its viewpoint 1.3 km north you look south through it at the retro sun) and the
-  **Lightwell** 4 km east (a white beam 5 km into the sky).
+  **Lightwell** 4 km east (a white beam 5 km into the sky), and the **Neon Ring Road** 6.5 km south: a 3 km ring
+  road floating 55 m above the glass on glowing pylons, its deck dark glass with edges in all five district colours,
+  dashed lanes and light pulses racing along it at 60 m/s. It is drivable (solid deck + edge walls within 3 km) and
+  breakable: a blast on or under the deck knocks segments out — they fall as glass slabs and crash on the plain 55 m
+  below — so you can blow a gap and jump it.
+- **Laser fences** line the realm's roads (posts every 24 m a few metres off both shoulders, three glowing laser beams
+  per span in the district colour). Drive through one and the span snaps: the beams whip apart into glowing sticks,
+  sparks spray, an electric arc jumps between the two posts. Blasts snap every span they reach.
+- In the sky: a **ringed magenta planet** hangs high in the north (7° wide), lit from the retro sun's side.
 
 Commands:
 - `district` → the colour district you are in. `district <pink|green|cyan|orange|uv> [agl N]` → teleport into the
@@ -647,8 +655,12 @@ Commands:
 - State: `gca.json().features.neon` → `{ sky, district, beat, bpm, drops, wave, burns, skyMode }`;
   `gca.json().features.world.biome === 'neon'` and `.district` = the colour under you (`'pink'` …).
 - Places (Teleport → Places/Biomes): `neon.district.pink|green|cyan|orange|uv` ("Neon realm · Synth Pink district" …),
-  `neon.grandPyramid` (Neon Grand Pyramid), `neon.sunGate` (Sun Gate), `neon.lightwell` (Lightwell).
-- `gca.json().features.neon.whales` (drawn) / `.whaleGlitches`; `gca.json().features.neon.kit` → `{ items, tubes, bodies, rings, solid, broken, shattered, sticks, ringPasses }`.
+  `neon.grandPyramid` (Neon Grand Pyramid), `neon.sunGate` (Sun Gate), `neon.lightwell` (Lightwell),
+  `neon.ringRoad` (Neon Ring Road: you arrive ON the deck, heading east along it at 25 m/s — in a car, just drive).
+- `gca.json().features.neon.whales` (drawn) / `.whaleGlitches`; `gca.json().features.neon.kit` → `{ items, tubes, bodies, rings, solid, broken, shattered, sticks, ringPasses,
+  ringRoads, deckBreaks }`; `.fenceSnaps`.
+- Filmable scene — "The gap": `teleport neon.ringRoad; wait 3; drop boom; wait 1; turbo; wait 8` (in a car: the
+  blast ahead knocks out deck segments, the slabs fall, you fly the gap or follow them down).
 
 Filmable scene — "Border snap at noon": `time 12:00; weather clear; biome go neon agl 400; wait 4; district pink;
 wait 3; drop boom; wait 6` (noon sky turns to eternal night, then a pink district, a neon blast, the grid rippling out
@@ -2719,6 +2731,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v185 · 2026-12-16:** The Neon realm gains a 3 km Ring Road floating 55 m up (Teleport > Places > Neon Ring Road drops you on it): drive it, then drop boom to blast a gap and watch the deck fall. Laser fences line the realm roads and snap with sparks when you drive through, and a ringed magenta planet hangs in the night sky.
 
 - **v184 · 2026-12-16:** Teleports and resets keep their cover until the new place renders smoothly (arrival streaming happens behind it), shared materials stop re-picking shaders every frame and origin shifts got cheaper. Try it: Tab → Teleport somewhere far, or 'teleport at 60000 -55000'.
 

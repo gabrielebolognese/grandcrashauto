@@ -10,6 +10,7 @@ import { NeonBeat } from './beat';
 import { NeonBurn } from './burn';
 import { NEON_CFG } from './config';
 import { NeonGlitch } from './glitch';
+import { NeonFences } from './fences';
 import { NeonKit } from './kit';
 import { NeonTrails } from './trails';
 import { NeonWhales } from './whales';
@@ -55,10 +56,13 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
   readonly kit: NeonKit;
   readonly whales: NeonWhales;
   readonly trails: NeonTrails;
+  readonly fences: NeonFences;
   drops = 0;
   /** The realm is within ~9 km (structures stream in): refreshed every second. */
   near = false;
   private nearT = 0;
+  private lastAx = 0;
+  private lastAz = 0;
   /** Runs once on the first update (index.ts wraps the target resolvers there). */
   onFirst: (() => void) | null = null;
   time = 0;
@@ -78,6 +82,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     this.kit = new NeonKit(ctx);
     this.whales = new NeonWhales(ctx);
     this.trails = new NeonTrails(ctx);
+    this.fences = new NeonFences(ctx, this.kit.sticks);
     this.isNeonSky = BIOMES.map((d) => (d.sky as { preset?: string } | undefined)?.preset === 'neon');
     this.isGrid = BIOMES.map((d) => d.groundStyle === 'grid');
   }
@@ -96,6 +101,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     this.kit.init();
     this.whales.init();
     this.trails.init();
+    this.fences.init();
     const ev = this.ctx.events;
     this.offs.push(
       ev.on('blast', (e) => this.onBlast(e.position, e.radius, e.tier === 'nuke' ? 1 : e.tier === 'huge' ? 0.95 : e.tier === 'medium' ? 0.8 : 0.6, true)),
@@ -147,6 +153,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     }
     if (this.sky.weight < 0.05 && !this.realmAt(pos.x, pos.z)) return;
     if (radius >= 15) this.whales.blastAt(pos, radius);
+    this.fences.blastAt(pos, radius);
     // grid burn: blasts near the ground
     let ground = pos.y;
     try {
@@ -210,6 +217,15 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     this.sky.update(realDt, this.time, this.beat.pulse + this.beat.surge);
     this.burn.update();
     this.nearT -= realDt;
+    {
+      // a teleport: decide "near the realm" right away (the kit then rescans for a few frames)
+      const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+      const ax = f.x + this.ctx.origin.offset.x;
+      const az = f.z + this.ctx.origin.offset.z;
+      if ((ax - this.lastAx) * (ax - this.lastAx) + (az - this.lastAz) * (az - this.lastAz) > 400 * 400) this.nearT = 0;
+      this.lastAx = ax;
+      this.lastAz = az;
+    }
     if (this.nearT <= 0) {
       this.nearT = 1;
       let w = 0;
@@ -218,12 +234,14 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
       } catch {
         w = 0;
       }
-      this.near = w > 0 || this.sky.weight > 0.01 || NEON_CFG.sky === 'on';
+      const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+      this.near = w > 0 || this.sky.weight > 0.01 || NEON_CFG.sky === 'on' || this.realmAt(f.x, f.z);
     }
     const active = this.near || this.sky.weight > 0.01;
     this.kit.update(dt, active, this.beat.surge);
     this.whales.update(dt, active, this.kit.viewDistance());
     this.trails.update(dt, this.sky.weight > 0.3);
+    this.fences.update(dt, this.sky.weight > 0.3);
     this.tintMotes();
     // grid pattern phase: origin offset mod 3200 m in doubles (exact across shifts, no float32 loss far out)
     const o = this.ctx.origin.offset;
@@ -273,6 +291,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
       kit: this.kit.stats(),
       whales: this.whales.list.length,
       whaleGlitches: this.whales.glitches,
+      fenceSnaps: this.fences.snaps,
       skyMode: NEON_CFG.sky,
       seed: CONFIG.game.seed,
     };
@@ -288,6 +307,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     this.kit.dispose();
     this.whales.dispose();
     this.trails.dispose();
+    this.fences.dispose();
     NEON_UNIFORMS.uGridWave.value.w = 0;
   }
 }

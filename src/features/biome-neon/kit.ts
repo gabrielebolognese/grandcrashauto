@@ -2,15 +2,16 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { G, groups, RAPIER as R } from '../../core/Physics';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import type { DestructibleHandle } from '../damage/types';
 import { NEON_DISTRICT_COLORS, NEON } from '../../terrain/neon/kit';
 import { NEON_CFG } from './config';
 import {
-  KIND_ARCH, KIND_GATE, KIND_GRAND, KIND_PYRAMID, KIND_RING, KIND_WELL, neonGrandsInRect, neonItemsInRect,
+  KIND_ARCH, KIND_GATE, KIND_GRAND, KIND_PYRAMID, KIND_RING, KIND_RINGROAD, KIND_WELL, neonGrandsInRect, neonItemsInRect,
   type NeonGrand, type NeonItem,
 } from './gen';
-import { createBodyMaterial, createPyramidGeometry, createRingMaterial, createTubeGeometry, createTubeMaterial, KIT_UNIFORMS } from './materials';
+import { createBodyMaterial, createDeckMaterial, createPyramidGeometry, createRingMaterial, createTubeGeometry, createTubeMaterial, KIT_UNIFORMS } from './materials';
 import { StickPool, type StickSpawn } from './sticks';
 
 /**
@@ -27,6 +28,10 @@ import { StickPool, type StickSpawn } from './sticks';
 const MAX_TUBES = 6000;
 const MAX_BODIES = 600;
 const MAX_RINGS = 160;
+/** Ring Road: segments around the ring, deck width (m), max deck instances. */
+const ROAD_SEG = 120;
+const ROAD_W = 26;
+const MAX_DECKS = 260;
 const RING_TUBE = 0.03;
 const COLLIDER_DIST = 2500;
 
@@ -82,6 +87,18 @@ export class NeonKit {
   private readonly ringSide = new Map<string, number>();
   private readonly ringFlash: number[] = [];
   private readonly live = new Map<string, Live>();
+  readonly decks: THREE.InstancedMesh;
+  private readonly deckGeo: THREE.BoxGeometry;
+  private readonly deckAlong: THREE.InstancedBufferAttribute;
+  private nDecks = 0;
+  /** Ring Roads drawn now + their colliders (3 per segment: deck + two edge walls). */
+  private readonly roads: NeonItem[] = [];
+  private readonly roadCols = new Map<string, (RAPIER.Collider | null)[]>();
+  deckBreaks = 0;
+  private lastFx = 0;
+  private lastFz = 0;
+  /** Frames left to rescan every frame after a teleport. */
+  private rescan = 0;
   private readonly dense: NeonItem[] = [];
   private readonly grandTmp: NeonGrand[] = [];
   private readonly spin: THREE.InstancedBufferAttribute;
@@ -142,11 +159,33 @@ export class NeonKit {
     this.halos.renderOrder = 2;
     this.ringHalos.renderOrder = 2;
     this.sticks = new StickPool(ctx, 1500);
+    // the Ring Road deck (dark glass slabs, edges / lanes / pulses in the shader)
+    this.deckGeo = new THREE.BoxGeometry(1, 1, 1);
+    this.deckAlong = new THREE.InstancedBufferAttribute(new Float32Array(MAX_DECKS), 1);
+    this.deckAlong.setUsage(THREE.DynamicDrawUsage);
+    this.deckGeo.setAttribute('aAlong', this.deckAlong);
+    this.deckGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
+    const deckMat = createDeckMaterial(2 * 1500 * Math.sin(Math.PI / ROAD_SEG));
+    this.mats.push(deckMat);
+    this.decks = new THREE.InstancedMesh(this.deckGeo, deckMat, MAX_DECKS);
+    this.decks.setColorAt(0, _c.setRGB(1, 1, 1));
+    this.decks.frustumCulled = false;
+    this.decks.count = 0;
+    this.decks.visible = false;
+    this.decks.name = 'neon.ringRoad';
+    this.decks.userData.perfOwner = 'neon';
+    this.decks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.decks.receiveShadow = true;
   }
 
   init(): void {
     const scene = this.ctx.engine.scene;
-    scene.add(this.bodies, this.tubes, this.halos, this.rings, this.ringHalos, this.sticks.mesh);
+    scene.add(this.bodies, this.tubes, this.halos, this.rings, this.ringHalos, this.sticks.mesh, this.decks);
+    // Z02: every neon program compiles behind the loading bar (the realm is 700 km away: no hitch on arrival)
+    warmMaterials(this.ctx, [
+      ...this.mats.map((material) => ({ material, instanced: 'color' as const })),
+      { material: this.sticks.mesh.material as THREE.Material },
+    ]);
     const ev = this.ctx.events;
     this.offs.push(
       ev.on('blast', (e) => this.onBlast(e.position, e.radius)),
@@ -189,8 +228,17 @@ export class NeonKit {
     this.sticks.setCap(NEON_CFG.sticks[this.qIndex()] ?? 1000);
     this.sticks.update(dt);
     this.scanT -= this.ctx.engine.realDt ?? dt;
-    if (this.scanT <= 0 || this.pending) {
+    // a teleport / big jump: rescan now (the Ring Road's deck must be solid before a dropped car lands on it)
+    const f = this.ctx.control?.active?.focus ?? cam.position;
+    const ox = this.ctx.origin.offset;
+    const jx = f.x + ox.x - this.lastFx;
+    const jz = f.z + ox.z - this.lastFz;
+    if (jx * jx + jz * jz > 400 * 400) this.rescan = 4;
+    this.lastFx = f.x + ox.x;
+    this.lastFz = f.z + ox.z;
+    if (this.scanT <= 0 || this.pending || this.rescan > 0) {
       this.scanT = 0.5;
+      if (this.rescan > 0) this.rescan--;
       if (active || this.nTubes + this.nBodies + this.nRings > 0) this.scan(active);
     }
     if (this.nRings) this.ringPass(dt);
@@ -226,7 +274,9 @@ export class NeonKit {
 
   private rebuild(fx: number, fz: number, V: number): void {
     const o = this.ctx.origin.offset;
-    for (const m of [this.tubes, this.halos, this.bodies, this.rings, this.ringHalos]) m.position.set(0, 0, 0);
+    for (const m of [this.tubes, this.halos, this.bodies, this.rings, this.ringHalos, this.decks]) m.position.set(0, 0, 0);
+    this.nDecks = 0;
+    this.roads.length = 0;
     this.items.length = 0;
     this.grands.length = 0;
     this.ringItems.length = 0;
@@ -270,7 +320,17 @@ export class NeonKit {
           this.tube(wx + Math.cos(a0) * 90, g.well.ay + 1, wz + Math.sin(a0) * 90, wx + Math.cos(a1) * 90, g.well.ay + 1, wz + Math.sin(a1) * 90, 3, linColor(NEON.cyan, 3, _c));
         }
       }
+      if (g.road) {
+        this.items.push(g.road);
+        this.roads.push(g.road);
+        this.addRingRoad(g.road, g.road.ax - o.x, g.road.az - o.z);
+      }
     }
+    this.decks.count = this.nDecks;
+    this.decks.visible = this.nDecks > 0;
+    this.decks.instanceMatrix.needsUpdate = true;
+    if (this.decks.instanceColor) this.decks.instanceColor.needsUpdate = true;
+    this.deckAlong.needsUpdate = true;
     const n = this.nTubes;
     this.tubes.count = n;
     this.halos.count = n;
@@ -523,6 +583,7 @@ export class NeonKit {
   // ─────────────────────────────── solid pyramids ───────────────────────────────
 
   private syncColliders(fx: number, fz: number): void {
+    this.syncRoads(fx, fz);
     // drop far / broken ones
     for (const [key, l] of this.live) {
       if (this.broken.has(key) || Math.hypot(l.item.ax - fx, l.item.az - fz) > COLLIDER_DIST + 600) this.dropLive(key, l);
@@ -626,6 +687,7 @@ export class NeonKit {
 
   /** Big blasts / plane impacts inside a pyramid shatter it (with or without D01). */
   private onBlast(pos: THREE.Vector3, radius: number): void {
+    if (pos && radius >= 8 && this.roads.length) this.blastRoads(pos, radius);
     if (!pos || !(radius >= 18) || !this.items.length) return;
     for (let k = this.items.length - 1; k >= 0; k--) {
       const it = this.items[k];
@@ -783,6 +845,217 @@ export class NeonKit {
     return true;
   }
 
+  // ─────────────────────────────── the Ring Road ───────────────────────────────
+
+  /** Segment k of a ring road: LOCAL centre of its deck top → out, returns its yaw (local +Z = the tangent). */
+  private segPose(road: NeonItem, k: number, out: THREE.Vector3): number {
+    const o = this.ctx.origin.offset;
+    const th = ((k + 0.5) / ROAD_SEG) * Math.PI * 2;
+    out.set(road.ax - o.x + road.size * Math.sin(th), road.ay, road.az - o.z + road.size * Math.cos(th));
+    return Math.atan2(Math.cos(th), -Math.sin(th));
+  }
+
+  private addRingRoad(road: NeonItem, cx: number, cz: number): void {
+    const R = road.size;
+    const N = ROAD_SEG;
+    const L = 2 * R * Math.sin(Math.PI / N);
+    const y = road.ay;
+    const along = this.deckAlong.array as Float32Array;
+    for (let k = 0; k < N; k++) {
+      if (this.broken.has(`${road.key}:${k}`)) continue;
+      const district = Math.floor((k / N) * 5) % 5;
+      const yaw = this.segPose(road, k, _p);
+      if (this.nDecks < MAX_DECKS) {
+        _q.setFromAxisAngle(_up, yaw);
+        _m.compose(_a.set(_p.x, y - 0.6, _p.z), _q, _sc.set(ROAD_W, 1.2, L + 1.2));
+        this.decks.setMatrixAt(this.nDecks, _m);
+        this.decks.setColorAt(this.nDecks, linColor(NEON_DISTRICT_COLORS[district], 1.8, _c));
+        along[this.nDecks] = k * L;
+        this.nDecks++;
+      }
+      const th0 = (k / N) * Math.PI * 2;
+      const th1 = ((k + 1) / N) * Math.PI * 2;
+      linColor(NEON_DISTRICT_COLORS[district], 2.6, _c);
+      for (const side of [-ROAD_W * 0.5, ROAD_W * 0.5]) {
+        const rr = R + side;
+        this.tube(cx + rr * Math.sin(th0), y + 0.95, cz + rr * Math.cos(th0), cx + rr * Math.sin(th1), y + 0.95, cz + rr * Math.cos(th1), 0.32, _c);
+      }
+      if (k % 6 === 0) {
+        // a pylon down into the glass + a beam under the deck
+        const th = th0;
+        const px = cx + R * Math.sin(th);
+        const pz = cz + R * Math.cos(th);
+        this.tube(px, y - 130, pz, px, y - 1.25, pz, 3.4, linColor(0x2a1850, 1, _c));
+        this.tube(px, y - 22, pz, px, y - 18, pz, 4.4, linColor(NEON_DISTRICT_COLORS[district], 2.4, _c));
+        this.tube(cx + (R - 14) * Math.sin(th), y - 1.6, cz + (R - 14) * Math.cos(th), cx + (R + 14) * Math.sin(th), y - 1.6, cz + (R + 14) * Math.cos(th), 0.9, linColor(NEON_DISTRICT_COLORS[district], 1.6, _c));
+      }
+    }
+  }
+
+  /** Solid decks + edge walls for the ring roads within 3 km (all at once: the teleport drops cars on them). */
+  private syncRoads(fx: number, fz: number): void {
+    for (const key of Array.from(this.roadCols.keys())) {
+      const r = this.roads.find((x) => x.key === key);
+      if (!r || Math.hypot(r.ax - fx, r.az - fz) > r.size + 4200) this.dropRoad(key);
+    }
+    for (const r of this.roads) {
+      if (this.roadCols.has(r.key) || Math.hypot(r.ax - fx, r.az - fz) > r.size + 3000) continue;
+      const cols: (RAPIER.Collider | null)[] = [];
+      for (let k = 0; k < ROAD_SEG; k++) {
+        if (this.broken.has(`${r.key}:${k}`)) {
+          cols.push(null, null, null);
+          continue;
+        }
+        this.makeSegCols(r, k, cols);
+      }
+      this.roadCols.set(r.key, cols);
+    }
+  }
+
+  private makeSegCols(r: NeonItem, k: number, cols: (RAPIER.Collider | null)[]): void {
+    const L = 2 * r.size * Math.sin(Math.PI / ROAD_SEG);
+    const yaw = this.segPose(r, k, _p);
+    const qy = Math.sin(yaw / 2);
+    const qw = Math.cos(yaw / 2);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    const make = (x: number, y: number, z: number, hx: number, hy: number, hz: number, road: boolean): RAPIER.Collider | null => {
+      try {
+        const d = R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation({ x: 0, y: qy, z: 0, w: qw }).setCollisionGroups(groups(G.WORLD)).setFriction(road ? 1 : 0.4);
+        const c = this.ctx.physics.world.createCollider(d);
+        this.ctx.physics.tag(c, road ? { kind: 'road', material: 'asphalt' } : { kind: 'building', material: 'glass' });
+        return c;
+      } catch {
+        return null;
+      }
+    };
+    cols.push(make(_p.x, r.ay - 0.6, _p.z, ROAD_W * 0.5, 0.6, L * 0.5 + 0.6, true));
+    const w = ROAD_W * 0.5 - 0.25;
+    cols.push(make(_p.x + rx * w, r.ay + 0.55, _p.z + rz * w, 0.25, 0.55, L * 0.5 + 0.6, false));
+    cols.push(make(_p.x - rx * w, r.ay + 0.55, _p.z - rz * w, 0.25, 0.55, L * 0.5 + 0.6, false));
+  }
+
+  private dropRoad(key: string): void {
+    const cols = this.roadCols.get(key);
+    if (!cols) return;
+    for (const c of cols) {
+      if (!c) continue;
+      try {
+        this.ctx.physics.removeCollider(c);
+      } catch {
+        /* gone */
+      }
+    }
+    this.roadCols.delete(key);
+  }
+
+  /** Blasts on / under the deck break its segments: they fall as glass slabs, their edges burst into sticks. */
+  private blastRoads(p: THREE.Vector3, radius: number): void {
+    const o = this.ctx.origin.offset;
+    for (const r of this.roads) {
+      const cx = r.ax - o.x;
+      const cz = r.az - o.z;
+      const d2 = Math.hypot(p.x - cx, p.z - cz);
+      if (Math.abs(d2 - r.size) > radius + ROAD_W || Math.abs(p.y - r.ay) > radius + 12) continue;
+      const reach = Math.max(ROAD_W * 0.7, radius * 0.85);
+      for (let k = 0; k < ROAD_SEG; k++) {
+        const key = `${r.key}:${k}`;
+        if (this.broken.has(key)) continue;
+        this.segPose(r, k, _p);
+        if (Math.hypot(_p.x - p.x, _p.y - p.y, _p.z - p.z) > reach) continue;
+        this.breakSeg(r, k, key, p);
+      }
+    }
+  }
+
+  private breakSeg(r: NeonItem, k: number, key: string, blast: THREE.Vector3): void {
+    this.broken.add(key);
+    this.deckBreaks++;
+    const cols = this.roadCols.get(r.key);
+    if (cols) {
+      for (let c = 0; c < 3; c++) {
+        const col = cols[k * 3 + c];
+        if (col) {
+          try {
+            this.ctx.physics.removeCollider(col);
+          } catch {
+            /* gone */
+          }
+        }
+        cols[k * 3 + c] = null;
+      }
+    }
+    const L = 2 * r.size * Math.sin(Math.PI / ROAD_SEG);
+    const yaw = this.segPose(r, k, _p);
+    const district = Math.floor((k / ROAD_SEG) * 5) % 5;
+    // three glass slabs fall (D01 debris: physical, they crash on the ground 55 m below)
+    const D = this.ctx.damage;
+    if (D) {
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      for (let s = -1; s <= 1; s++) {
+        const x = _p.x + fx * s * (L / 3);
+        const z = _p.z + fz * s * (L / 3);
+        const away = new THREE.Vector3(x - blast.x, 0, z - blast.z);
+        const al = away.length() || 1;
+        away.multiplyScalar(6 / al).setY(-2 + Math.random() * 3);
+        try {
+          D.debris.spawn({
+            position: new THREE.Vector3(x, r.ay - 0.6, z),
+            quaternion: new THREE.Quaternion().setFromAxisAngle(_up, yaw),
+            half: new THREE.Vector3(ROAD_W * 0.5, 0.6, L / 6),
+            shape: 'slab', look: 'neon', color: NEON_DISTRICT_COLORS[district],
+            velocity: away, angular: new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 1.2),
+            mass: 20000, life: 25, collide: 'full', settle: 'fade', hot: 0.4,
+          });
+        } catch {
+          /* pool full */
+        }
+      }
+    }
+    // the edge lines burst into sticks
+    const pool = this.sticks;
+    const o = this.ctx.origin.offset;
+    pool.begin(_p.x + o.x, _p.z + o.z);
+    _c.set(NEON_DISTRICT_COLORS[district]).multiplyScalar(2.6);
+    const th0 = (k / ROAD_SEG) * Math.PI * 2;
+    const th1 = ((k + 1) / ROAD_SEG) * Math.PI * 2;
+    const cx = r.ax - o.x;
+    const cz = r.az - o.z;
+    for (const side of [-ROAD_W * 0.5, ROAD_W * 0.5]) {
+      const rr = r.size + side;
+      const ax = cx + rr * Math.sin(th0);
+      const az = cz + rr * Math.cos(th0);
+      const bx = cx + rr * Math.sin(th1);
+      const bz = cz + rr * Math.cos(th1);
+      const n = 10;
+      for (let i = 0; i < n; i++) {
+        const u = (i + 0.5) / n;
+        SPAWN.x = ax + (bx - ax) * u;
+        SPAWN.y = r.ay + 0.95;
+        SPAWN.z = az + (bz - az) * u;
+        SPAWN.vx = (SPAWN.x - blast.x) * 0.15 + (Math.random() - 0.5) * 8;
+        SPAWN.vy = 4 + Math.random() * 10;
+        SPAWN.vz = (SPAWN.z - blast.z) * 0.15 + (Math.random() - 0.5) * 8;
+        const dl = Math.hypot(bx - ax, bz - az) || 1;
+        SPAWN.dx = (bx - ax) / dl;
+        SPAWN.dy = 0;
+        SPAWN.dz = (bz - az) / dl;
+        SPAWN.len = (dl / n) * 0.85;
+        SPAWN.thick = 0.35;
+        SPAWN.ground = r.ay - 56;
+        SPAWN.gravity = 9.8;
+        SPAWN.r = _c.r;
+        SPAWN.g = _c.g;
+        SPAWN.b = _c.b;
+        SPAWN.life = 4 + Math.random() * 2;
+        pool.spawn(SPAWN);
+      }
+    }
+    this.sig = -1;
+    this.scanT = 0;
+  }
+
   /** Find a drawn item by key. */
   itemByKey(key: string): NeonItem | null {
     for (const it of this.items) if (it.key === key) return it;
@@ -800,6 +1073,8 @@ export class NeonKit {
       shattered: this.shattered,
       sticks: this.sticks.alive ? this.sticks.cap : 0,
       ringPasses: this.ringPasses,
+      ringRoads: this.roads.length,
+      deckBreaks: this.deckBreaks,
     };
   }
 
@@ -807,7 +1082,9 @@ export class NeonKit {
     for (const off of this.offs) off();
     this.offs = [];
     for (const [k, l] of Array.from(this.live)) this.dropLive(k, l);
-    for (const m of [this.tubes, this.halos, this.bodies, this.rings, this.ringHalos]) m.removeFromParent();
+    for (const k of Array.from(this.roadCols.keys())) this.dropRoad(k);
+    for (const m of [this.tubes, this.halos, this.bodies, this.rings, this.ringHalos, this.decks]) m.removeFromParent();
+    this.deckGeo.dispose();
     this.sticks.dispose();
     this.tubeGeo.dispose();
     this.bodyGeo.dispose();

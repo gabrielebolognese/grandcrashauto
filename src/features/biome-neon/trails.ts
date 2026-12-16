@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
+import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { NEON_UNIFORMS } from '../../terrain/neon/shader';
@@ -149,6 +150,7 @@ export class NeonTrails {
 
   init(): void {
     this.ctx.engine.scene.add(this.mesh);
+    warmMaterials(this.ctx, [{ material: this.mat }]);
     this.offs.push(this.ctx.events.on('originShift', (e) => this.shift(e.delta.x, e.delta.z)));
   }
 

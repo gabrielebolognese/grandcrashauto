@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
+import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
@@ -85,6 +86,44 @@ void main() {
 }
 `;
 
+const PLANET_FRAG = /* glsl */ `
+uniform float uAlpha;
+uniform float uTime;
+varying vec2 vUv;
+void main() {
+  vec2 p = vUv * 2.4; // the quad spans ±2.4 planet radii (the rings)
+  float r = length(p);
+  float aa = fwidth(r) * 1.5;
+  float disc = 1.0 - smoothstep(1.0 - aa, 1.0, r);
+  // tilted ring plane: an ellipse annulus with fine bands
+  float ang = -0.38;
+  vec2 pr = vec2(cos(ang) * p.x - sin(ang) * p.y, sin(ang) * p.x + cos(ang) * p.y);
+  float rq = length(vec2(pr.x, pr.y / 0.27));
+  float ring = smoothstep(1.42, 1.5, rq) * (1.0 - smoothstep(2.12, 2.26, rq)) * (0.55 + 0.45 * sin(rq * 21.0)) * (1.0 - 0.6 * smoothstep(1.8, 1.86, rq) * (1.0 - smoothstep(1.9, 1.96, rq)));
+  vec3 ringCol = vec3(1.0, 0.62, 0.95);
+  // the body: lit from the retro sun's side (below), banded, a hot rim
+  vec3 n = vec3(p, sqrt(max(0.0, 1.0 - r * r)));
+  float lit = clamp(dot(n, normalize(vec3(-0.25, -0.62, 0.74))), 0.0, 1.0);
+  float bands = 0.82 + 0.18 * sin(p.y * 13.0 + 1.7 * sin(p.x * 3.0 + uTime * 0.02));
+  vec3 body = mix(vec3(0.09, 0.01, 0.16), vec3(1.0, 0.22, 0.78), lit) * bands;
+  vec3 c = vec3(0.0);
+  float a = 0.0;
+  float rb = ring * step(0.0, pr.y) * (1.0 - disc);
+  c += ringCol * rb * 0.9;
+  a = max(a, rb * 0.85);
+  c = mix(c, body, disc);
+  a = max(a, disc);
+  float rf = ring * step(pr.y, 0.0) * (0.35 + 0.65 * smoothstep(0.0, 0.25, -pr.y + 0.02));
+  c = mix(c, ringCol * (0.6 + 0.6 * lit), rf * 0.85);
+  a = max(a, rf * 0.85);
+  float halo = exp(-max(r - 1.0, 0.0) * 8.0) * (1.0 - disc) * 0.55;
+  c += vec3(1.0, 0.3, 0.9) * (smoothstep(0.72, 1.0, r) * disc * 0.5 + halo);
+  gl_FragColor = vec4(c * 1.6 * uAlpha, a * uAlpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
 export class NeonSky {
   /** Smoothed realm sky weight 0..1 (1 = full neon night). */
   weight = 0;
@@ -97,6 +136,8 @@ export class NeonSky {
   districtEdge = 0;
   private readonly sun: THREE.Mesh;
   private readonly sunMat: THREE.ShaderMaterial;
+  private readonly planet: THREE.Mesh;
+  private readonly planetMat: THREE.ShaderMaterial;
   private readonly isNeon: boolean[];
   private readonly D = newNeonDistrict();
   private readonly tmp = new THREE.Color();
@@ -134,10 +175,32 @@ export class NeonSky {
     this.sun.visible = false;
     this.sun.userData.noOriginShift = true;
     this.sun.userData.perfOwner = 'neon';
+    // W07's extra: a ringed magenta planet high in the north
+    this.planetMat = new THREE.ShaderMaterial({
+      name: 'neon.planet',
+      uniforms: { uAlpha: { value: 0 }, uTime: { value: 0 } },
+      vertexShader: SUN_VERT,
+      fragmentShader: PLANET_FRAG,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      fog: false,
+    });
+    this.planet = new THREE.Mesh(this.sun.geometry, this.planetMat);
+    this.planet.name = 'neon.planet';
+    this.planet.frustumCulled = false;
+    this.planet.visible = false;
+    this.planet.userData.noOriginShift = true;
+    this.planet.userData.perfOwner = 'neon';
   }
 
   init(): void {
-    this.ctx.engine.scene.add(this.sun);
+    this.ctx.engine.scene.add(this.sun, this.planet);
+    // Z02: compiled behind the loading bar, not at the first border crossing
+    warmMaterials(this.ctx, [{ material: this.sunMat }, { material: this.planetMat }]);
   }
 
   /** W07 landed: its preset owns the sky (this adapter goes quiet for good). */
@@ -206,6 +269,7 @@ export class NeonSky {
     const w = this.weight;
     const sun = this.sun;
     sun.visible = w > 0.01;
+    this.planet.visible = sun.visible;
     if (!sun.visible) return;
     const az = THREE.MathUtils.degToRad(NEON_CFG.sunBearing);
     const el = THREE.MathUtils.degToRad(NEON_CFG.sunElevation - 11 * (1 - Math.min(1, w * 1.25)));
@@ -217,6 +281,20 @@ export class NeonSky {
     const half = 1.6 * dist * Math.tan(THREE.MathUtils.degToRad(NEON_CFG.sunRadius));
     sun.scale.set(half, half, 1);
     sun.updateMatrixWorld();
+    // the planet: 7° wide, bearing 20°, 38° up
+    {
+      const pa = THREE.MathUtils.degToRad(20);
+      const pe = THREE.MathUtils.degToRad(38);
+      this.v.set(Math.sin(pa) * Math.cos(pe), Math.sin(pe), -Math.cos(pa) * Math.cos(pe));
+      const pd = cam.far * 0.87;
+      const pl = this.planet;
+      pl.position.copy(cam.position).addScaledVector(this.v, pd);
+      pl.lookAt(cam.position);
+      const ph = 2.4 * pd * Math.tan(THREE.MathUtils.degToRad(3.5));
+      pl.scale.set(ph, ph, 1);
+      this.planetMat.uniforms.uAlpha.value = Math.min(1, w * 1.1);
+      this.planetMat.uniforms.uTime.value = time;
+    }
     const U = this.sunMat.uniforms;
     U.uAlpha.value = Math.min(1, w * 1.15);
     U.uTime.value = time;
@@ -265,7 +343,9 @@ export class NeonSky {
   dispose(): void {
     this.uninstall();
     this.sun.removeFromParent();
+    this.planet.removeFromParent();
     this.sun.geometry.dispose();
     this.sunMat.dispose();
+    this.planetMat.dispose();
   }
 }

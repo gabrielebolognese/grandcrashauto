@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import { baseHeight } from '../../terrain/gen/height';
 import { hash2 } from '../../terrain/gen/noise';
@@ -238,6 +239,7 @@ export class NeonWhales {
 
   init(): void {
     this.ctx.engine.scene.add(this.mesh);
+    warmMaterials(this.ctx, [{ material: this.mat, line: true }]);
   }
 
   /** The whale of cell (i, j) (null when its home isn't neon), memoized. */

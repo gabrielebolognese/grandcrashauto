@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import { NEON_CFG } from './config';
 
@@ -98,6 +99,7 @@ export class NeonGlitch {
 
   init(): void {
     this.ctx.engine.scene.add(this.mesh);
+    warmMaterials(this.ctx, [{ material: this.mat }]);
   }
 
   get active(): boolean {

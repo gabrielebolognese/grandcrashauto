@@ -308,3 +308,75 @@ export function createPyramidGeometry(): THREE.BufferGeometry {
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
   return g;
 }
+
+const DECK_VERT = /* glsl */ `
+${COMMON_VERT}
+attribute float aAlong;
+uniform float uSegLen;
+varying vec3 vWorld;
+varying vec3 vL;
+varying vec3 vCol;
+varying float vDist;
+varying float vAlong;
+void main() {
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vWorld = wp.xyz;
+  vL = position;
+  vec3 c = vec3(1.0);
+  #ifdef USE_INSTANCING_COLOR
+    c = instanceColor;
+  #endif
+  vCol = c;
+  vDist = length(wp.xyz - cameraPosition);
+  vAlong = aAlong + (position.z + 0.5) * uSegLen;
+  gl_Position = neonProject(wp.xyz);
+}
+`;
+
+const DECK_FRAG = /* glsl */ `
+${COMMON_FRAG}
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform float uTime;
+uniform float uNeonBeat;
+uniform float uSurge;
+varying vec3 vWorld;
+varying vec3 vL;
+varying vec3 vCol;
+varying float vDist;
+varying float vAlong;
+void main() {
+  vec3 N = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  vec3 V = normalize(cameraPosition - vWorld);
+  if (dot(N, V) < 0.0) N = -N;
+  vec3 R = reflect(-V, N);
+  vec3 sky = mix(uHorizon, uZenith, smoothstep(-0.02, 0.55, R.y)) * mix(0.15, 1.0, smoothstep(-0.25, 0.0, R.y));
+  float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
+  vec3 col = vec3(0.004, 0.0035, 0.009) + sky * (0.05 + 0.5 * fres);
+  // the top: glowing edges, dashed lane lines, light pulses racing along at 60 m/s
+  float top = step(0.45, vL.y);
+  float ax = abs(vL.x);
+  float edge = smoothstep(0.43, 0.485, ax);
+  float lane = (1.0 - smoothstep(0.0, 0.01, abs(ax - 0.17))) * step(0.5, fract(vAlong / 12.0));
+  float ph = fract((vAlong - uTime * 60.0) / 420.0) - 0.5;
+  float pulse = exp(-ph * ph * 300.0);
+  float side = (1.0 - top) * 0.25 * (1.0 + uSurge * 2.0);
+  vec3 glow = vCol * ((edge * (0.9 + 0.6 * uNeonBeat) + lane * 0.55 + pulse * (0.35 + 1.4 * edge)) * top + side);
+  float hz = neonHaze(vDist);
+  col = mix(col, uFogColor, hz) + glow * (1.0 - 0.7 * hz);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** The Ring Road's deck: dark glass slabs with glowing edges, lane dashes and light pulses running along. */
+export function createDeckMaterial(segLen: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'neon.deck',
+    uniforms: { ...shared(), uZenith: SKY_UNIFORMS.uZenith, uHorizon: SKY_UNIFORMS.uHorizon, uSegLen: { value: segLen } },
+    vertexShader: DECK_VERT,
+    fragmentShader: DECK_FRAG,
+    fog: false,
+  });
+}
