@@ -377,10 +377,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `Game.requestReset` emits `resetRequested {mode}` (declared in core/events.ts), `DirectorApi.setMode?/freq?/setFreq?`.
   Command `preset` (aliases presets, trythis), agent state `trythis`, Codex G13, fragment `public/endpoint/features/G13.md`.
   Aftermath card (Countdown `.tt-end`): 5 s after the last bigMoment, ≥ 10 s after GO, "That was … 💥 ×N" + ↻ Again /
-  🔀 Remix (pointerdown buttons; any input hides it; never in recMode). 16 runnable presets (launch 6 + storm-concert,
+  🔀 Remix (pointerdown buttons; any input hides it; never in recMode). 17 runnable presets (launch 6 + storm-concert,
   meteor-hunt, neon-rush, fireworks, skyfall, apocalypse, roadtrain, nuke-jam, crown-fire (B03 forest), silo-chain
-  (S03 farms)) + 4 dormant. Remix rule: PLACE-bound actions belong in `scene` (fireworks ignite, skyfall, chaos all,
+  (S03 farms), cow-stampede (C05)) + 4 dormant. Remix rule: PLACE-bound actions belong in `scene` (fireworks ignite, skyfall, chaos all,
   farms ignite), only what follows YOU goes in `vehicle` (it is dropped when the preset is the first of a fusion).
+- **G13 cow-stampede** (ASK from T5, C05 animals): `cowField()` in presets.ts = nearest registry place `farm-*`
+  (feature 'farms', ax/az = the gate viewpoint 34 m out of the yard, `arrive.heading` = facing the yard; heading 0 =
+  north, dir (sin h, −cos h)) backed off 250 / 215 / 180 m along the approach (first where start + herd are not
+  `isDeepWater`), else the gate; no farm = `teleport farmland`. `as: 'fleet.semi'` (THE Ferro Hauler bobtail: there is
+  no `trucks.semi`; G02 needs an exact playable id), exact, 20 m/s; scene `farms reset` + 40 cows (phones 26) `ahead
+  COW_AHEAD` 180; go `gas 10`; climax stampede → launch 20 → `farms ignite`. Remix half = Kestrel 60 m over 40 sheep,
+  climax `hero slam from 160` (heroLand ring). silo-chain / tornado-farm scenes got `farms reset` too (Again).
+  `PresetRunner.clearHerds()` in the clean slate removes `owner === 'command'` herds (animals herd …), pens/wild stay.
 - **G13-b, deps wired before they land** (none of S06 / P08 / F07 / Y04 / Y05 / B09 / E02 existed): presets.ts
   `cmds` (gca commands the scripts use; all must exist, else hidden / greyed with `dep` "F07 tornadoes") + `upgrades`
   (`{label, when(ctx), patch}`: the first that holds is merged over the preset by `live()`; `catalogue(ctx)` = all

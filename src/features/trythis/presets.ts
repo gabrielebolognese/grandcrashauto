@@ -261,6 +261,68 @@ const STADIUM_PATCH: Upgrade['patch'] = {
   aim: 'Mid-match, the stands are full. Look up over the pitch: a giant meteor lands in 10 seconds',
 };
 
+// ── C05 animals + S03 farms (T5): the cow field on a farm's approach ──
+/** The nearest S03 farm gate, ABSOLUTE (registry place `farm-*`: 34 m out of the yard, `arrive.heading` = facing it). */
+function nearestFarmGate(ctx: GameContext): { x: number; z: number; heading: number } | null {
+  const o = ctx.origin.offset;
+  const cam = ctx.engine.camera.position;
+  const px = cam.x + o.x;
+  const pz = cam.z + o.z;
+  let list: readonly PlaceDef[] = [];
+  try {
+    list = registry.places(ctx);
+  } catch {
+    list = [];
+  }
+  let best: { x: number; z: number; heading: number } | null = null;
+  let bd = Infinity;
+  for (const p of list) {
+    if (p.feature !== 'farms' || !p.id.startsWith('farm-')) continue;
+    const h = p.arrive?.heading;
+    if (h === undefined || !Number.isFinite(h) || !Number.isFinite(p.ax) || !Number.isFinite(p.az)) continue;
+    const d = (p.ax - px) * (p.ax - px) + (p.az - pz) * (p.az - pz);
+    if (d < bd) {
+      bd = d;
+      best = { x: p.ax, z: p.az, heading: h };
+    }
+  }
+  return best;
+}
+
+/** How far the herd grazes ahead of the truck (the scene's `ahead`), and the truck's back-offs from the gate (m): the
+ * first whose start and herd are both dry wins. 250 m out puts the herd ~70 m in front of the gate, the yard behind. */
+const COW_AHEAD = 180;
+const COW_BACK = [250, 215, 180];
+
+/**
+ * Out on the nearest farm's approach (its dirt track when it has one), facing the yard: forty cows graze between you
+ * and the gate, the yard (lamps, tractors, the barn, the silo row) is right behind them. No farm: open farmland.
+ */
+function cowField(ctx: GameContext): string {
+  const f = nearestFarmGate(ctx);
+  if (!f) return 'teleport farmland';
+  const r = (f.heading * Math.PI) / 180;
+  // heading 0 = north (-Z), 90 = east (+X): the direction you face
+  const dx = Math.sin(r);
+  const dz = -Math.cos(r);
+  const o = ctx.origin.offset;
+  const wet = (ax: number, az: number) => {
+    try {
+      return ctx.world.isDeepWater(ax - o.x, az - o.z);
+    } catch {
+      return false;
+    }
+  };
+  for (const b of COW_BACK) {
+    const ax = f.x - dx * b;
+    const az = f.z - dz * b;
+    if (wet(ax, az) || wet(ax + dx * COW_AHEAD, az + dz * COW_AHEAD)) continue;
+    return `teleport at ${Math.round(ax)} ${Math.round(az)} heading ${Math.round(f.heading)}`;
+  }
+  // water all along the approach: the gate itself (the herd lands in the yard: still a stampede)
+  return `teleport at ${Math.round(f.x)} ${Math.round(f.z)} heading ${Math.round(f.heading)}`;
+}
+
 // ── P08 AI dogfights (T7): real fighters that hunt you instead of a pilotless formation, the day `dogfight` exists ──
 const hasDogfight = (ctx: GameContext) => hasCmd(ctx, 'dogfight');
 
@@ -657,11 +719,47 @@ export const PRESETS: readonly Preset[] = [
     alt: 'ground',
     exact: true,
     speed: 12,
-    scene: 'wait 2.5; farms ignite',
+    // farms reset: Again comes back to standing silos (the last run blew them)
+    scene: 'farms reset; wait 2.5; farms ignite',
     climax: 'meteor big ahead 150 in 5; wait 1; gas 6; turbo 3',
     climaxText: 'Something is falling on the farm',
     aim: 'The silo row is about to blow: drive through the embers',
     remix: { who: 'a muscle car at a farm gate', as: 'car.muscle', alt: 'ground', climax: 'farms ignite; wait 2; gas 6; turbo 3', climaxText: 'The silos blow' },
+  },
+  {
+    // C05 animals (ASK from T5): forty cows grazing on a farm's approach, a 9 t Ferro Hauler semi tractor coming at
+    // them at full throttle, the yard (lamps, tractors, the barn) right behind the herd. Big hits = the animals'
+    // slow-mo + a bigMoment for the director. The climax stampedes every herd within 450 m (the pens too: their fences
+    // go flat), throws the nearest herd into the air, then lights the silo row. As the second half of a remix: Kestrel
+    // over a flock of sheep, ending in a dive slam (the heroLand ring throws the sheep)
+    id: 'cow-stampede',
+    title: 'Cow stampede',
+    blurb: 'Morning on the farm, a 9-tonne semi at full throttle, forty cows in its way',
+    icon: '🐄',
+    gradient: ['#a8e063', '#7b3f00'],
+    tags: ['animals', 'cows', 'farm', 'truck', 'stampede'],
+    needs: ['animals', 'trucks'],
+    cmds: ['animals'],
+    where: 'in a cow field by a farm',
+    length: 30,
+    time: 8.3,
+    weather: 'clear',
+    place: cowField,
+    as: 'fleet.semi',
+    alt: 'ground',
+    exact: true,
+    speed: 20,
+    scene: `farms reset; @desk animals herd cows 40 ahead ${COW_AHEAD}; @phone animals herd cows 26 ahead ${COW_AHEAD}`,
+    go: 'gas 10',
+    climax: 'animals stampede; wait 2; animals launch 20; wait 4; farms ignite',
+    climaxText: 'STAMPEDE!',
+    aim: 'Floor it through the herd: cows somersault over the cab (big hits trigger slow-mo)',
+    remix: {
+      who: 'Kestrel over a flock of sheep', as: 'hero', alt: 60, exact: true, speed: 0,
+      scene: 'animals herd sheep 40 here',
+      climax: 'animals herd sheep 24 here; wait 0.5; hero slam from 160',
+      climaxText: 'GROUND POUND: a ring of flying sheep',
+    },
   },
 
   // ── dormant until their lanes land: written against the specs' commands, hidden while a command is missing
@@ -687,7 +785,7 @@ export const PRESETS: readonly Preset[] = [
     alt: 'ground',
     exact: true,
     speed: 10,
-    scene: 'tornado big ahead 650 chase',
+    scene: 'farms reset; tornado big ahead 650 chase',
     climax: 'farms ignite; wait 3; tornado monster ahead 320 chase fire',
     climaxText: 'The silos blow: FIRENADO',
     escalateAfter: 14,

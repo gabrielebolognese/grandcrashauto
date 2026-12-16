@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 370 · 2026-12-16
+Endpoint version: 371 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2504,7 +2504,8 @@ dogfight"}, soon: [ids], remix: {seed, title} | null, runs }`. Events:
 | `roadtrain` | 17:36 rush hour in a 53 m road train. Climax: full throttle, a hard bend and a brake: the jackknife | ~30 s |
 | `nuke-jam` | the tail of a 3 km jam in a coupe. Climax (8 s): a nuclear flash 1.6 km ahead | ~25 s |
 | `crown-fire` | 21:30 in the forest on foot, a 220 m fire front racing at you through the crowns. Climax (14 s): a burning jumbo falls into the fire, a 400 m front | ~40 s |
-| `silo-chain` | 21:00 at a lamp-lit farm gate in a muscle car, the silo row lit 2.5 s after the warp. Climax: a meteor on the farm, then you floor it | ~30 s |
+| `silo-chain` | 21:00 at a lamp-lit farm gate in a muscle car, the silo row lit 2.5 s after the warp (the farm is rebuilt first, so `preset again` works). Climax: a meteor on the farm, then you floor it | ~30 s |
+| `cow-stampede` | 08:20 on the nearest farm's approach, 250 m out facing the yard, in a 9 t Ferro Hauler semi tractor at 72 km/h; full throttle for 10 s after GO. Forty cows (phones: 26) graze 180 m ahead, between you and the gate; the yard (lamps, tractors, the barn) is right behind them. Big hits: slow-mo, cows somersault over the cab, the director films it. Climax (~12 s without input): every herd within 450 m stampedes (the pens' fences go flat), the nearest herd is thrown into the air, 4 s later the silo row blows. As a remix's second half: Kestrel hovering 60 m over a flock of sheep, ending in a 160 m dive slam (a ring of flying sheep). Words: `preset cows`, `preset stampede` | ~30 s |
 
 **Arriving with their features** (hidden until the command exists; `preset list` shows them under "coming soon"):
 
@@ -2516,7 +2517,10 @@ dogfight"}, soon: [ids], remix: {seed, title} | null, runs }`. Events:
 | `volcano` | B09 `volcano` + `volcanoes` | 21:00 over a volcano, a jumbo on autopilot into the lava lake (E02's `craterdive` when present, else B09's homing dive). Climax (20 s): the volcano answers (E01 `erupt nearest paroxysm`, else `volcano blow`). Place-bound: a remix's first half only | ~40 s |
 
 Filmable scene (complete clip, the preset's own director shots): `preset stadium-meteor; wait 16` — or
-`rec on; preset pileup; wait 30` (do nothing: the brakes fail at ~12 s and the tanker ploughs into the pileup).
+`rec on; preset pileup; wait 30` (do nothing: the brakes fail at ~12 s and the tanker ploughs into the pileup) — or
+`rec on; preset cow-stampede; wait 26` (do nothing: the semi hits the herd at ~7 s, the stampede and the flying cows
+at ~12 s, the silos at ~18 s). A clean slate under every warp also removes the herds an earlier scene made with
+`animals herd …` (the farms' pens and the wild herds stay).
 `wait` counts game time and the countdown runs at ×0.2: the 3-2-1 is ~0.4 s of game time.
 
 ### G14 · Bookmarks & share links
@@ -5102,6 +5106,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v371 · 2026-12-16:** New Try this! preset 'Cow stampede': a 9-tonne semi at full throttle on a farm's approach, forty cows grazing in its way, the yard right behind them. Do nothing and the whole farm stampedes, a herd flies and the silos blow. Tab / GOD / ☰ → Chaos → Try this! → 🐄, or the command 'preset cow-stampede'.
 
 - **v370 · 2026-12-16:** Lantern groves in the violet forest now hold a tree-top walkway: glowing lantern trees with decks 11-24 m up, joined by swaying verlet rope bridges and a spiral ramp you can drive up. Shoot a rope and the bridge flips or swings down; the lanterns pop in chains. Teleport > Places > Lantern Walk, or walkway go / walkway walk / walkway cut.
 

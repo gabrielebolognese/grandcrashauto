@@ -216,7 +216,10 @@ export class PresetRunner {
     const s = this.spec;
     if (!s) return;
     if (this.applied && this.snap) restore(ctx, this.snap, true);
-    if (TRY.cleanSlate) for (const c of ['target off', 'meteors cancel', 'chaos stop', 'strike cancel', 'despawn all']) this.execLine(c, true);
+    if (TRY.cleanSlate) {
+      for (const c of ['target off', 'meteors cancel', 'chaos stop', 'strike cancel', 'despawn all']) this.execLine(c, true);
+      this.clearHerds();
+    }
     if (s.time !== undefined && ctx.env.setTime) {
       ctx.env.setTime(s.time);
       holdClock(ctx, true); // G10 hold: the preset's hour for lockS, then the clock runs on from it
@@ -230,6 +233,21 @@ export class PresetRunner {
     }
     this.applied = true;
     this.appliedNow = true;
+  }
+
+  /**
+   * C05: herds a previous scene asked for (`animals herd …`, owner 'command'; `spawn animals.herd.*` already went with
+   * despawn all) leave with the clean slate, so Again does not land on the last stampede's dazed cows (+ the budget
+   * stays free for the new herd). The farms' pens and the wild herds stay.
+   */
+  private clearHerds(): void {
+    const A = this.ctx.features.animals;
+    if (!A?.herds || !A.removeHerd) return;
+    try {
+      for (const h of A.herds()) if (h.owner === 'command') A.removeHerd(h.id);
+    } catch (err) {
+      reportError('[trythis] clearing herds failed', err);
+    }
   }
 
   /** At full cover, you are placed: the director, the scene, your machine. */
