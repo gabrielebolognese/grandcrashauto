@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 326 · 2026-12-16
+Endpoint version: 327 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4499,6 +4499,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v327 · 2026-12-16:** Notes only: how Kestrel's ship lifting is wired and what to tune.
 
 - **v326 · 2026-12-16:** As Kestrel press E on a ship: he plunges in and lifts it out of the sea in a waterfall (base form 600 t, Gold 20 kt, Blue/Violet any ship). E throws it (water wall on the sea, fireball on land), Ctrl slams it down, hold right mouse snaps it in two, G then G at a coast makes a ship ram it. Try: 'hero grab nearest ship' or god menu Chaos > Puppet strings.
 

@@ -240,11 +240,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     flyTo (ap.brake false) / centerOf`, HeroPower `priority`, HeroTarget `part` (engine sniping: Targeting snaps a
     real plane's soft lock ≤ 3 km to the engine nearest the ray; H02 blasts home on it, `bte[]`, fuse 7 m).
   - Audio.ts heroAction kinds grab / throw / drag / ride / enginePunch / wingBreak / snap / punchThrough.
-  - **Slice D ships (H05-b, 2026-12-16)**, built against T7's SH01 (landed v29x: kinematic rail ships, tags
-    `data.ship = id`) + hooks ASKED of T7 (ASK in their queue): `grab(id) → {id, visual, body, massT, release(v, w)}`,
-    `split(id, 0.5) → piece ids`, `damage(id, {point, area, energy})`, `ram(id, ax, az)`. `shipLink.ts` = structural
-    adapter (`shipsOf(ctx)` via an `unknown` cast: never augment `GameContext.ships`, T7 owns it), dims from part
-    boxes (WeakMap), form caps (base 600 t / gold 20 kt / blue+violet any), per-type moves in `HP.ships.types`.
+  - **Slice D ships (H05-b, 2026-12-16, live v326)** on T7's fleet + the hooks T7 built for it (v324, ships/types.ts
+    `ShipHold`): `grab(id) → {id, visual, body, massT, active, release(v, w)}`, `split(id, at) → [stern = id, bow]`,
+    `damage(id, {point, area, energy})`, `ram(id, ax, az)`. `shipLink.ts` = aliases of T7's types + `shipsOf(ctx)`
+    (never augment `GameContext.ships`: T7 owns it), dims from part boxes (WeakMap), form caps (base 600 t / gold
+    20 kt / blue+violet any), per-type moves in `HP.ships.types`.
     `ShipLift.ts`: grab → LIFT phase (hero `external`, posed under the keel, ship rises at the lift speed, waterfall)
     → CARRY (keel on his hands + `HP.ships.hands`, broom-balance sway, bow/stern swings into the flight, floor clamp)
     → throw (stays HELD: the feature fixedUpdate flies it ballistically, kinematic next-pose or dynamic linvel, until
@@ -361,11 +361,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   windLevel). If the `heroLand` clip pose looks off, it is `buildHeroLand()` in src/npc/clips.ts (keyed reachW/legToW).
   Not done: ships in the soft lock (SH01), ragdoll-ish 'knocked' mode (H09), a real Sky Orb (H07), boarding (H06).
 
-- H05 open: slice D waits for T7's hooks (`grab`, `split`, `damage`, `ram`; TODO(H05-b) in ShipLift / HeroLink):
-  when they land, check `hero status` → `ships.api`, then the lift / throw / snap / ram flows once (one smoke run).
-  If T7's `release` of a rail ship snaps it back to its lane, ask them to re-seat the record at the release pose.
-  H06 cabin drop on a punch-through (TODO(H06) in Ride.punchThrough), screen-tap plane picking on phones (the
-  crosshair + map flows work). Nothing of A/B was seen on screen (build rule): tune live in ?debug `heroPlanes.grab.*` (swing rates, sag,
+- H05 open: nothing of slice D was seen on screen (build rule; no smoke run: it is inert until E / G / commands):
+  tune live in ?debug `heroPlanes.ships.*` (lift / carry / throw per type, hands, sway, drainRate, letGo, dive*,
+  rBase/rK/rMax) and `heroBeams.beam.ship*`. If a lifted ship jitters against his hands, suspect the 1-step lag of
+  T7's held-visual interpolation vs `ShipLift.stepCarry` (the hero moves first, then we write the next kinematic
+  pose). The ship cams ('ship' / 'shipThrow' in HeroLink) are first guesses (back 0.62 L + 30, up 0.1 L + 8).
+  F09 should reuse `waterWall()` (src/fx/WorldFx.ts) for its curtains; F11 can voice T7's ships.split / beached /
+  sunk / released. H06 cabin drop on a punch-through (TODO(H06) in Ride.punchThrough). Nothing of A/B was seen on screen (build rule): tune live in ?debug `heroPlanes.grab.*` (swing rates, sag,
   gap, throw speeds), `heroPlanes.ride.*` (camBack / camUp / camFov, streaks, passengers). If a carried jumbo jitters,
   suspect the reel / the ground guard in Carry.step; if the rider slides on the wing, Ride.place (postStep order).
 - **P04 `ctx.skyTraffic` landed (T7, v128; ask ASK-T7-mxpv5m4z)**: H05 puppet/carry = `control(id, ctrl)` (+
