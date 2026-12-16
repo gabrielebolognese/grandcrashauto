@@ -30,7 +30,8 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const UPV = new THREE.Vector3(0, 1, 0);
 
-class G {
+/** Flat-shaded vertex-coloured geometry from triangles, quads, square beams and boxes (lookouts, logging camps). */
+export class BeamGeo {
   pos: number[] = [];
   nor: number[] = [];
   col: number[] = [];
@@ -100,7 +101,7 @@ const corner = (k: number, y: number) => {
 
 /** 'stump' = below the hinge, 'top' = above it, 'all' = the whole tower (model space, base at y = 0). */
 export function lookoutGeometry(part: 'stump' | 'top' | 'all' = 'all'): THREE.BufferGeometry {
-  const g = new G();
+  const g = new BeamGeo();
   const S = LOOKOUT.split;
   const lo = part === 'top' ? S : 0;
   const hi = part === 'stump' ? S : LOOKOUT.deck;

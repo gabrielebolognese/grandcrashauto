@@ -44,7 +44,7 @@ export function resetForestSites(): void {
 
 export const FOREST_SITES = {
   lookout: { cell: 2500, chance: 0.85, salt: 4101, minH: 90, clear: 14 },
-  camp: { cell: 4000, chance: 0.9, salt: 4201, clear: 46, chuteLen: 66, chuteHalfW: 5, chuteStart: 7 },
+  camp: { cell: 4000, chance: 0.9, salt: 4201, clear: 46, chuteLen: 66, chuteHalfW: 9, chuteStart: 5 },
 } as const;
 
 export interface LookoutSite {
@@ -84,6 +84,14 @@ function trim(m: Map<number, unknown>): void {
 function probe(ax: number, az: number, road = false): SiteProbe {
   SAMPLER!(ax, az, P, road);
   return P;
+}
+
+/** Already computed? undefined = not yet (the main thread computes ≤ 1 new cell per frame), else the site or null. */
+export function peekLookout(i: number, j: number): LookoutSite | null | undefined {
+  return SAMPLER ? LOOK.get(ck(i, j)) : null;
+}
+export function peekCamp(i: number, j: number): CampSite | null | undefined {
+  return SAMPLER ? CAMPS.get(ck(i, j)) : null;
 }
 
 /** The lookout of cell (i, j), or null. */
@@ -286,6 +294,6 @@ export function campYard(ax: number, az: number, seed: number): number {
   const s = Math.sin(cp.yaw), co = Math.cos(cp.yaw);
   const lx = dx * co - dz * s;
   const lz = dx * s + dz * co;
-  if (lz > 0 && lz < L + 4) v = Math.max(v, 1 - Math.max(0, (Math.abs(lx) - 3) / 4));
+  if (lz > 0 && lz < L + 4) v = Math.max(v, 1 - Math.max(0, (Math.abs(lx) - (CC.chuteHalfW - 1)) / 4));
   return Math.min(1, Math.max(0, v));
 }
