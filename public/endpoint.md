@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 216 · 2026-12-16
+Endpoint version: 217 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3231,6 +3231,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v217 · 2026-12-16:** Seas seen from high up no longer flicker where the ocean meets the far horizon ring. Try: horizon 90; fly jumbo agl 3000 over sea
 
 - **v216 · 2026-12-16:** Jet bombs now show where they will land: a fall line and impact cross in the gunsight. Cluster bombs burst 300 m up into 24 bomblets that carpet 90 m of ground, the Wraith's guided bomb glides to a locked target, and holding ALT with a bomb selected rides the camera down with it (try: fly hammerhead, 'weapon clusterBomb', fire, hold ALT or 'bombcam').
 

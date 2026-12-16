@@ -115,7 +115,7 @@ export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMater
   } catch (err) {
     console.warn('[terrain] env.patchMaterial failed', err);
   }
-  chain(mat, 'terrain-ground-v4', (shader) => {
+  chain(mat, 'terrain-ground-v5', (shader) => {
     const G = GLOBAL_UNIFORMS;
     shader.uniforms.uSnowLine = G.uSnowLine;
     shader.uniforms.uSnow = G.uSnow;
@@ -164,7 +164,13 @@ varying float vSnowOff;`,
   vStyleW = aStyle.y;
   // W04 FAR_SQUASH (src/terrain/horizon.ts). Without the horizon ring the ocean isn't squashed: keep sea-bed vertices
   // where they are (hidden behind it); with it the ocean squashes alike, so everything does (depth order kept).
-  if (uTHaze.z > 0.5 && vTDist > uTSquash.x && (vTWorld.y > -0.8 || uHHaze.w > 0.5)) gl_Position = projectionMatrix * farSquash(mvPosition);
+  if (uTHaze.z > 0.5 && vTDist > uTSquash.x && (vTWorld.y > -0.8 || uHHaze.w > 0.5)) {
+    vec4 tsq = farSquash(mvPosition);
+    // underwater (seabed, the ring's seas): 0.3 % farther along the ray, so the squashed ocean always wins the depth
+    // test (their gap shrinks below 24-bit depth resolution far away)
+    if (vTWorld.y < -0.8) tsq.xyz *= 1.003;
+    gl_Position = projectionMatrix * tsq;
+  }
 }
 `,
     );

@@ -9,7 +9,7 @@ import { hash2, sstep } from './noise';
  * tiles, tucked under them) to rMid (today's mountain ring: `rings` geometric rings) and on to rOut = the horizon
  * distance (`outerRings` more). Heights from the natural terrain; colours from the same per-biome `shadeAt` as the
  * tiles (no seam where the tiles end) with the biome far colour fading in with distance; snow by the biome snow line
- * (shader). Seas are no longer skipped: sea cells are flattened just below y = 0 (the squashed ocean stays in front
+ * (shader). Seas are no longer skipped: sea cells are flattened 3 m below y = 0 (the squashed ocean stays in front
  * where it exists) and coloured with the biome water tint in the glossy ground style, so seas read from 10 km up;
  * lakes become flat glossy patches at their level. Back-to-front index order.
  */
@@ -31,7 +31,7 @@ export interface RingMesh {
 
 const INFO = newInfo();
 /** Ring sea level: just below the ocean surface (the ocean draws over it wherever its grid reaches). */
-const SEA_Y = -1.2;
+const SEA_Y = -3;
 const GLOSS = Math.max(0, GROUND_STYLES.indexOf('gloss'));
 // default sea colours (sRGB): deep sea #146c94 · sea #2aa3c4
 const SEA_DEEP = 0x146c94;
@@ -73,7 +73,7 @@ export function buildRing(cx: number, cz: number, rIn: number, rMid: number, rOu
       if (INFO.flat >= 0 && h < -0.25 && INFO.coast < 60) k = 1;
       else if (INFO.lake === INFO.lake && h < INFO.lake - 0.1) k = 2;
       kind[v] = k;
-      hs[v] = k === 1 ? SEA_Y : k === 2 ? INFO.lake - 0.6 : h;
+      hs[v] = k === 1 ? SEA_Y : k === 2 ? INFO.lake - 2 : h;
       positions[v * 3] = x;
       positions[v * 3 + 2] = z;
     }
