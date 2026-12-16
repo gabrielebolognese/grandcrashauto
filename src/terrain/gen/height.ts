@@ -14,7 +14,7 @@ import { harbourDredge, resetHarbourCaches } from './harbour';
 import { resetForestSites } from './forestSites';
 import { resetVioletSites } from './violetSites';
 import { resetJungleSites } from './jungleSites';
-import { islandSample, newIsleHit, resetIslandCaches } from './islands';
+import { islandSample, newIsleHit, quayCarve, resetIslandCaches } from './islands';
 import { len2 } from '../../core/math';
 
 /**
@@ -751,6 +751,7 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
       out.cliff = ISH.cliff;
       out.dune = ISH.dune;
     }
+    if (ISH.quay) h = quayCarve(ISH.quay, ax, az, h, ISH.coast); // O02-b: ferry quay deck + its 20 m basin
   }
   // B01: the Lake City waterfront's dredged basins (harbour 14 m, marina 4 m, ferry channel 9 m); sea points only
   if (c < -5) {

@@ -517,6 +517,7 @@ export function airportPadSegments(minX: number, minZ: number, maxX: number, max
   const list = airportSitesInRect(minX - 2200, minZ - 2200, maxX + 2200, maxZ + 2200);
   for (const s of list) {
     if (s.kind === 'branch') continue; // T4 hook (B16): branch strips sit on titan limbs, no ground formation
+    if (s.kind === 'island') continue; // T3 hook (O02-b): islands.ts shapes the resort pad itself (no road pad into the sea)
     const r = len2(s.hl, s.hw) + SEG_MARGIN;
     if (s.ax + r < minX || s.ax - r > maxX || s.az + r < minZ || s.az - r > maxZ) continue;
     const hl = s.hl + SEG_MARGIN, hw = s.hw + SEG_MARGIN;

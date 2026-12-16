@@ -6,7 +6,7 @@ import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import { newInfo, sampleTerrain } from '../../terrain/gen/height';
-import { islandsNear, type Island } from '../../terrain/gen/islands';
+import { islandsNear, QUAY_FACE, QUAY_IN, RESORT_PAD, type Island } from '../../terrain/gen/islands';
 import { FAR_SQUASH_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
 import { makeBeamGeometry, makeBeamMaterial } from '../../terrain/Features';
 import type { SegmentDef, LinkDef, StructureHandle } from '../collapse/types';
@@ -463,6 +463,7 @@ export class IslandStructures {
     this.part(b, 0, S, ST.facade, 0xfaf6ee, 0, 1.8, -9.5, 10, 3.6, 6, 0);
     this.part(b, 0, S, ST.roof, 0xc86450, 0, 4.0, -9.5, 10.6, 0.8, 6.6, 0);
     this.writeStatic(b, IslandStructures.frame(_m2, lx, baseY, lz, yaw));
+    this.quay(b, I, false); // O02-b: the ferry landing at the cliff foot
     // colliders: one fixed body, a cylinder per section + the crown, a cuboid for the cottage
     const body = this.fixedBody(lx, baseY, lz);
     b.bodies.push(body);
@@ -589,18 +590,20 @@ export class IslandStructures {
     const toAbs = (u: number, v: number) => ({ x: I.ax + u * cr - v * sr, z: I.az + u * sr + v * cr });
     const axisYaw = Math.atan2(-sr, cr); // unit X → (cr, sr)
     const side = I.hillV >= 0 ? 1 : -1;
-    // ── runway: asphalt + markings, edge lights ──
+    // ── runway: S02 builds the island airport on the pad (O02-b); this asphalt + lights only stand in without it ──
     const half = I.runHalf;
-    {
+    if (!ctx.airports) {
       const c = toAbs(0, 0);
       const f = IslandStructures.frame(_m2, c.x - o.x, I.top + 0.02, c.z - o.z, axisYaw);
       const S = -1;
-      this.part(b, 0, S, ST.runway, 0x3c3f47, 0, 0, 0, half * 2, 0.3, 45);
-      if (!low) for (let k = -half; k <= half + 1; k += 60) for (const sgn of [-1, 1]) this.part(b, 0, S, ST.lamp, 0xfff0c0, k, 0.35, sgn * 24, 0.5, 0.4, 0.5);
+      this.part(b, 0, S, ST.runway, 0x3c3f47, 0, 0, 0, half * 2, 0.3, 30);
+      if (!low) for (let k = -half; k <= half + 1; k += 60) for (const sgn of [-1, 1]) this.part(b, 0, S, ST.lamp, 0xfff0c0, k, 0.35, sgn * 17, 0.5, 0.4, 0.5);
       // threshold lights (green / red)
-      for (const e of [-1, 1]) for (let w = -20; w <= 20; w += 5) this.part(b, 0, S, ST.lamp, e < 0 ? 0x7dffb0 : 0xff7a6b, e * (half + 4), 0.35, w, 0.6, 0.4, 0.6);
+      for (const e of [-1, 1]) for (let w = -15; w <= 15; w += 5) this.part(b, 0, S, ST.lamp, e < 0 ? 0x7dffb0 : 0xff7a6b, e * (half + 4), 0.35, w, 0.6, 0.4, 0.6);
       this.writeStatic(b, f);
     }
+    // ── the ferry quay (terrain deck: this is its concrete, bollards, lamps and kiosk) ──
+    this.quay(b, I, true);
     // ── hotels along the hill side ──
     const count = 3 + rng.int(0, 3);
     const body = this.fixedBody(I.ax - o.x, 0, I.az - o.z);
@@ -610,11 +613,11 @@ export class IslandStructures {
     for (let k = 0; k < count + 3 && made < count; k++) {
       const t = count === 1 ? 0 : (made / (count - 1)) * 2 - 1;
       const u = t * span + rng.range(-40, 40);
-      const v = side * (0.33 + rng.range(-0.05, 0.08)) * B;
-      if (Math.abs(v) < 130) continue;
       const w = rng.range(20, 32);
       const d = rng.range(13, 18);
       const H = rng.range(20, 60);
+      // behind the airport's fence: the pad reaches v = side·110 (+ its level margin), the hotels stand past it
+      const v = side * Math.max((0.33 + rng.range(-0.05, 0.08)) * B, -RESORT_PAD.runZ + RESORT_PAD.margin + 15 + d / 2);
       const p = toAbs(u, v);
       // footprint: lowest corner (sink 0.8 m) so no side floats; skip if it is not dry land
       let gmin = Infinity;
@@ -680,6 +683,37 @@ export class IslandStructures {
       this.cuboid(body, len / 2, 0.25, 2.5, lx - bp.x, 1.6 - bp.y, lz - bp.z, axisYaw + Math.PI / 2, 'wood');
     }
     return b;
+  }
+
+  /**
+   * O02-b · The ferry quay's dressing (static parts; the deck itself is terrain, islands.ts `quayRaise`): concrete
+   * slab + face wall into the water, a yellow edge line, bollards, lamp posts, a ticket kiosk (resorts).
+   */
+  private quay(b: Built, I: Island, kiosk: boolean): void {
+    const Q = I.harbour;
+    if (!Q) return;
+    const o = this.ctx.origin.offset;
+    const low = this.ctx.quality.level === 'low';
+    const f = IslandStructures.frame(_m2, Q.ax - o.x, Q.deck, Q.az - o.z, Math.atan2(Q.nx, Q.nz)); // +Z = seaward
+    const S = -1;
+    const L = Q.len;
+    const mid = (QUAY_IN + QUAY_FACE) / 2;
+    this.part(b, 0, S, ST.plain, 0xc9c3b8, 0, -0.78, mid, L, 1.6, QUAY_FACE - QUAY_IN);
+    this.part(b, 0, S, ST.plain, 0x8f8a82, 0, -3.9, QUAY_FACE - 0.6, L, 7.8, 1.2); // the face wall down into the basin
+    this.part(b, 0, S, ST.plain, 0xf2c84b, 0, 0.03, QUAY_FACE - 2.5, L, 0.04, 0.3);
+    if (!low) {
+      for (let x = -L / 2 + 8; x <= L / 2 - 8; x += 16) this.part(b, 1, S, ST.plain, 0x2d3440, x, 0.35, QUAY_FACE - 1.2, 0.35, 0.7, 0.35);
+      for (const x of [-L / 2 + 20, 0, L / 2 - 20]) {
+        this.part(b, 1, S, ST.plain, 0x4a4f58, x, 2.6, QUAY_IN + 3, 0.15, 5.2, 0.15);
+        this.part(b, 0, S, ST.lamp, 0xffe6b0, x, 5.3, QUAY_IN + 3, 0.7, 0.35, 0.7);
+      }
+    }
+    if (kiosk) {
+      const kx = L / 2 - 14;
+      this.part(b, 0, S, ST.facade, 0x9ee0c8, kx, 1.6, QUAY_IN + 5, 9, 3.2, 6);
+      this.part(b, 0, S, ST.roof, 0xff7a6b, kx, 3.5, QUAY_IN + 5, 10.4, 0.6, 7.4);
+    }
+    this.writeStatic(b, f);
   }
 
   /** One hotel tower: D03 segments of ~3 floors (lobby = segment 0), a roof plant box on top. */

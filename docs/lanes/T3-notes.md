@@ -549,10 +549,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
       `land [sandbar|resort|name] [plane]` command; `island <…> topple`.
     - Scenery.ts (env) fake islands are skipped while `CONFIG.terrain.islands.on` (T3 hook); `cityClear` 3500 → 2600
       (still no island within 6 km of the city on seed 1337: the ferry clear + airport climb-out cover the front).
-  - O02 NOT done (follow-up O02-b): S02 island airport registration for the resort runway (`registerAirportSource`
-    must run in a worker-safe gen file; kind 'island' would also make `airportPadSegments` carve a 2 × 0.44 km road
-    pad into the sea: skip 'island' there like 'branch' or give the site an exact pad); O01 harbour records for resort /
-    cliff islands + ferry places; causeways (R01 / S08, chance 0.3 within 1.5 km); U02 Map island names (T2).
+  - O02 still NOT done: causeways (R01 / S08, chance 0.3 within 1.5 km); U02 Map island names (T2).
+- **O02-b resort airports + ferry quays** (2026-12-16):
+  - islands.ts: `RESORT_PAD` (= SITE_SIZE.island / RUNWAYS.island, hardcoded: airportSite.ts isn't a terrain import)
+    + `Island.pad` {ax, az, yaw, elevation (top + 0.3 PAD_SINK), vc}: runway on the long axis (v = 0), pad centre at
+    v = −side·110 so the landside (+z') faces AWAY from the hotel hill. resort(): level inside the pad box + 30 m, own
+    beach (70 m) → lagoon shelf, max with the ellipse (hill fades in over 80 m); k = 1 runway band, 0.3 rest of the pad
+    (palms off, pale tint), pad coast/q override. Resorts need room ≥ the pad corner (MIN_LAND 1195, A 1000–1300;
+    the pad pokes out as a tab when A < 1100) → resorts are a bit rarer. clearOfMainland probes the pad corners.
+  - Ferry quays `Island.harbour` (IslandQuay) for resort (hill side, u = side·0.3A) + cliff (city side) islands:
+    `pickQuay` tries 9 rays (±step) → `quayFrom` (waterline, re-squared to the profile's downhill normal) → accept when
+    the berths are in water and the deck corners aren't inside a wall. Deck = TERRAIN (`quayRaise`, 1.8 m, a = −8..14 m
+    from the waterline + ramp from −30) so teleports / cars stand on it unbuilt; the 20 m basin is carved by
+    `quayCarve` in height.ts AFTER the max with the seabed (`IsleHit.quay`; the island flank is often below the seabed).
+    Face fade: straight out of the face the basin starts at the face (coast fade only on the flanks).
+  - `islandHarbourSite` / `islandHarboursInRect` → O01 records `harbour.isl.<key>` ("<name> Ferry Quay", 2 berths,
+    no cranes) appended by water.ts `shippingInRect`; water places sort harbours by distance.
+  - Feature islands: `registerAirportSource` (main thread, site cache per key:seed, id `isl.<key>`, name "<name>
+    Airstrip"), places `island.<key>.ferry` (4 nearest), verbs `island … ferry|quay|airstrip|airport`. Structures:
+    own runway box only when `ctx.airports` is absent; hotels at |v| ≥ 155 + d/2; `quay()` dressing (slab, face wall,
+    edge line, bollards, lamps, resort kiosk) for resorts + lighthouses.
+  - Marked hooks: airports/gen.ts `airportPadSegments` and highway/net/spurs.ts skip kind 'island' (no road pad / spur
+    into the sea). Bench: `node src/terrain/smoke/islandbench.mjs --pads [--r 60000] [--seed 7]` (pads level, quays
+    ≥ 18 m; seed 1337 + 7: 0 bad).
+
 
 - **W05 landmark density guarantee** (2026-12-16, v497+):
   - Pure `src/terrain/sites/`: `types.ts` (LandmarkType: model / noun / rings / radius / slope / water / waterOnly /

@@ -19,6 +19,45 @@ export async function main(argv: string[]): Promise<void> {
   const R = arg(argv, 'r', 25000);
   const cx = arg(argv, 'cx', 0);
   const cz = arg(argv, 'cz', 0);
+  if (argv.includes('--pads')) {
+    // O02-b: every resort pad level + on land (sampleTerrain over the 2 × 0.44 km site frame), quays ≥ 18 m deep
+    const list = islandsNear(cx, cz, R, 400, seed);
+    let bad = 0;
+    for (const { island: I, dist } of list) {
+      if (I.pad) {
+        const P = I.pad;
+        const th = P.yaw - Math.PI / 2, c = Math.cos(th), sn = Math.sin(th);
+        let lo = 1e9, hi = -1e9;
+        for (let x = -1000; x <= 1000; x += 25)
+          for (let z = -220; z <= 220; z += 20) {
+            const h = sampleTerrain(P.ax + x * c + z * sn, P.az - x * sn + z * c, INFO, seed);
+            if (h < lo) lo = h;
+            if (h > hi) hi = h;
+          }
+        const ok = lo > 1 && hi - lo < 0.05 && Math.abs(lo - (P.elevation - 0.3)) < 0.05;
+        if (!ok) bad++;
+        console.log(`${ok ? 'ok ' : 'BAD'} resort ${I.key} ${I.name} ${Math.round(dist)} m · pad ${lo.toFixed(2)}..${hi.toFixed(2)} (elev ${P.elevation.toFixed(2)}) · A ${Math.round(I.R * I.elong)} B ${Math.round(I.R)}`);
+      }
+      const Q = I.harbour;
+      if (Q) {
+        const tx = -Q.nz, tz = Q.nx;
+        const deck = sampleTerrain(Q.ax + Q.nx * -2, Q.az + Q.nz * -2, INFO, seed);
+        let dmin = 1e9;
+        for (const s of [-45, 45]) dmin = Math.min(dmin, -sampleTerrain(Q.ax + tx * s + Q.nx * 28, Q.az + tz * s + Q.nz * 28, INFO, seed));
+        const ok = Math.abs(deck - Q.deck) < 0.1 && dmin >= 18;
+        if (!ok) {
+          bad++;
+          const H = newIsleHit();
+          const bx = Q.ax + Q.nx * 28, bz = Q.az + Q.nz * 28;
+          const ih = islandSample(bx, bz, seed, H);
+          console.log(`   isle ${ih.toFixed(1)} quay ${!!H.quay} coast ${H.coast.toFixed(0)} raw ${rawHeight(bx, bz, INFO, seed).toFixed(1)} c ${seaSigned(bx, bz, seed).c.toFixed(0)}`);
+        }
+        console.log(`${ok ? 'ok ' : 'BAD'} quay ${I.type} ${I.key} · deck ${deck.toFixed(2)} · berth depth ${dmin.toFixed(1)}`);
+      }
+    }
+    console.log(`${bad} bad`);
+    return;
+  }
   const ki = argv.indexOf('--key');
   if (ki >= 0) {
     const I = islandByKey(argv[ki + 1], seed);

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 598 · 2026-12-16
+Endpoint version: 599 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4277,7 +4277,15 @@ kinds, one candidate per 4 km of open sea (≥ 1.2 km from any shore; a sea poin
   out on impact, steam and a 40 m splash. Restore destruction puts it back;
 - **resort** — a low lawn island with a white beach ring, palms, 3–6 pastel **hotel towers** 20–60 m tall (glass
   lobbies, balconies, windows lit at night) that topple or pancake like any D03 tower, pools that glow aqua after dusk,
-  a marina pier with a T-head and moored boats, and a 1.4 km **asphalt runway** with markings and edge lights.
+  a marina pier with a T-head and moored boats, and a **real S02 island airport**: a 1.6 km runway on a level 2 × 0.44 km
+  pad (it pokes out into the lagoon as a reclaimed tab on shorter islands), taxiway, apron with a bizjet, an airliner and
+  the three fighter jets, a small terminal, tower, hangar and fence — every resort island is in `airports` (id
+  `isl.<key>`, type `island`), so `airport go`, `airport takeoff`, `airport fly` and the sky traffic use it.
+
+**Ferry quays** (resort + cliff islands): a 180 m concrete quay with bollards, lamps (and a ticket kiosk on resorts) at
+the waterline — on the hotel side of a resort, at the foot of the cliffs on the city side of a cliff island — with two
+90 m berths in a basin dredged to 20 m. They are O01 harbour records (`lanes` lists them as `harbour.isl.<key>`, "<name>
+Ferry Quay") and Teleport places (`island.<key>.ferry`, standing on the deck facing the berths).
 
 The structures appear on the islands within 8 km of you (3 lighthouses + 3 resorts at most). The painted islands off
 the city beach are gone: every island you see is real ground.
@@ -4291,6 +4299,8 @@ Teleport → Islands (`island.<key>`), so every island is also a `fly … target
 | `island [key\|name\|type\|nearest] [info]` | one island: type, size, peak, ring / biome, centre (ABSOLUTE), where `go` puts you |
 | `island <…> go` / `air` | teleport to its arrival pose (black-sand beach under a volcano, a resort's runway threshold, the end of a sandbar looking along it, a cliff top facing the sea, an islet beach) / 500 m above it; alias `isle` |
 | `land [sandbar\|resort\|name] [prop\|jet\|airliner\|jumbo]` (= `island land …`) | a plane on final approach to the nearest sandbar (default) or resort runway: 900 m out, 26 m above the water, gear down, idle; `gear` raises it for a belly slide |
+| `island <resort\|cliff\|key\|name> ferry` | on that island's ferry quay deck, facing the sea (resort / cliff islands) |
+| `island <resort\|key\|name> airstrip` | its S02 airport: id, runway length / heading, pad elevation (then `airport go isl.<key>` = the car park, `airport takeoff isl.<key>` = lined up on the runway) |
 | `island <lighthouse\|cliff\|resort\|key> topple` | the cliff lighthouse falls toward the open sea / the tallest hotel of a resort falls (needs the island within 8 km) |
 | `teleport island.<key>` | any listed island (Teleport → Islands) |
 
@@ -4311,6 +4321,8 @@ Filmable scenes:
 - "Hotel lobby": `day; island resort air; wait 4; fly airliner target hotel in 12; wait 16`
 - "Into the crater": `day; fly jumbo target island volcanic in 16; cam director; wait 18`
 - "Island hopping": `day; island resort go; wait 2; islands`
+- "Island airport departure": `day; island resort airstrip; airport takeoff isl.<key> airliner; wait 20` (key from `islands 5 resort`)
+- "Ferry quay": `sunset; island resort ferry; wait 3; cam orbit` — or drive off the end of the quay into the 20 m basin
 - "The volcano wakes": `day; island volcanic air; wait 3; erupt island`
 
 ### P01 · Fighter jets (Viper, Hammerhead, Wraith)
@@ -7834,6 +7846,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v599 · 2026-12-16:** Every resort island now has a real airport (1.6 km runway on a level pad, apron with jets, terminal, tower): 'island resort airstrip', then 'airport takeoff isl.<key>'. Resort and cliff islands get a 20 m deep ferry quay: Teleport → Islands → '<name> ferry quay' or 'island resort ferry'.
 
 - **v598 · 2026-12-16:** On phones the sky traffic keeps half as many real planes and swaps them for impostors beyond ~2.5 km (desktop unchanged); a quality drop now trims the real-plane tier at once.
 

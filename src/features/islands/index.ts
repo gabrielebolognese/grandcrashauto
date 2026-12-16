@@ -16,7 +16,11 @@ import { playerPose } from '../../game/coreCommands';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { newInfo, sampleTerrain } from '../../terrain/gen/height';
-import { homeVolcano, ISLAND_ICONS, ISLAND_TYPES, islandByKey, islandsNear, type Island, type IslandType } from '../../terrain/gen/islands';
+import { homeVolcano, ISLAND_ICONS, ISLAND_TYPES, islandByKey, islandHarbourSite, islandsInRect, islandsNear, QUAY_IN, type Island, type IslandType } from '../../terrain/gen/islands';
+import { CONFIG } from '../../config';
+import { len2 } from '../../core/math';
+import { RUNWAYS, SITE_SIZE, headingOfYaw } from '../../world/gen/airportSite';
+import { registerAirportSource, type AirportSite } from '../airports/gen';
 import '../../terrain/api';
 import '../../world/env/api';
 import { VolcanoPlumes } from './Plumes';
@@ -53,9 +57,9 @@ function sizeText(I: Island): string {
     case 'sandbar':
       return `${km(I.R * 2)} long, ${Math.round(I.width * 2)} m wide, 1.5 m high`;
     case 'cliff':
-      return `cliffs ${Math.round(I.top)} m high`;
+      return `cliffs ${Math.round(I.top)} m high${I.harbour ? ', ferry quay at the foot' : ''}`;
     case 'resort':
-      return `${km(I.R * I.elong * 2)} long, runway ${km(I.runHalf * 2)}`;
+      return `${km(I.R * I.elong * 2)} long, airstrip ${km(I.runHalf * 2)}, ferry quay`;
     default:
       return `${(I.islets?.length ?? 0) / 4} islets over ${km(I.R * 2)}`;
   }
@@ -241,6 +245,71 @@ class IslandsFeature implements FeatureSystem {
 let feature: IslandsFeature | null = null;
 registerFeature({ name: NAME, ids: ['O02'], slot: 'postVehicle', create: (ctx) => (feature = new IslandsFeature(ctx)) });
 
+// ─────────────────────────────── S02 · resort island airstrips (O02-b) ───────────────────────────────
+
+/**
+ * Every resort island is an S02 'island' airport: islands.ts levels the pad (2 × 0.44 km, runway on the long axis,
+ * apron + terminal on the side away from the hotels) and S02 builds the airstrip, stands and planes there. Main-thread
+ * source (like B16's branch strips): the island lattice is memoized, a site record is built once per island.
+ */
+const SITES = new Map<string, AirportSite>();
+const ISL_TMP: Island[] = [];
+function islandAirport(I: Island): AirportSite | null {
+  const P = I.pad;
+  if (!P) return null;
+  const key = `${I.key}:${I.seed}`;
+  let site = SITES.get(key);
+  if (site) return site;
+  const size = SITE_SIZE.island;
+  const th = P.yaw - Math.PI / 2;
+  const c = Math.cos(th);
+  const sn = Math.sin(th);
+  site = {
+    id: `isl.${I.key}`, kind: 'island', name: `${I.name} Airstrip`, ax: P.ax, az: P.az, yaw: P.yaw, elevation: P.elevation,
+    hl: size.hl, hw: size.hw, ring: I.ring, seed: I.seed,
+    runways: RUNWAYS.island.map((r) => ({ ax: P.ax + (r.x ?? 0) * c + r.z * sn, az: P.az - (r.x ?? 0) * sn + r.z * c, headingDeg: headingOfYaw(P.yaw), length: r.len, width: r.w })),
+    reach: len2(size.hl, size.hw) + 10, blend: 0,
+  };
+  if (SITES.size > 400) SITES.clear();
+  SITES.set(key, site);
+  return site;
+}
+registerAirportSource((minX, minZ, maxX, maxZ, out) => {
+  if (!CONFIG.terrain.islands.on) return;
+  const R = 200; // the pad centre sits 110 m off the island centre
+  ISL_TMP.length = 0;
+  for (const I of islandsInRect(minX - R, minZ - R, maxX + R, maxZ + R, CONFIG.game.seed, ISL_TMP)) {
+    const P = I.pad;
+    if (!P || P.ax < minX || P.ax > maxX || P.az < minZ || P.az > maxZ) continue;
+    const s = islandAirport(I);
+    if (s) out.push(s);
+  }
+  ISL_TMP.length = 0;
+});
+
+// ─────────────────────────────── ferry quays (O01 harbour records) ───────────────────────────────
+
+/** Teleport place on a resort / cliff island's ferry quay: on the deck, facing the berths and the open sea. */
+function ferryPlaceOf(I: Island): PlaceDef | null {
+  const Q = I.harbour;
+  const H = islandHarbourSite(I);
+  if (!Q || !H) return null;
+  const a = QUAY_IN + 4; // on the deck (terrain), 4 m in from its landward edge
+  return {
+    id: `island.${I.key}.ferry`,
+    name: `${I.name} ferry quay`,
+    icon: '⛴️',
+    category: 'island',
+    feature: NAME,
+    ax: Q.ax + Q.nx * a,
+    az: Q.az + Q.nz * a,
+    yaw: Math.atan2(Q.nx, Q.nz),
+    ring: I.ring,
+    blurb: `${I.type} island ferry quay · ${H.berths.length} berths, ${Q.depth} m deep · facing the sea`,
+    arrive: { heading: headingOf(Q.nx, Q.nz) },
+  };
+}
+
 // ─────────────────────────────── targets (`fly jumbo target lighthouse in 10`) ───────────────────────────────
 
 registerTargetProvider((words, ctx) => {
@@ -289,7 +358,7 @@ function islandsCmd(args: string[], _raw: string, ctx: GameContext): string {
 }
 
 function islandCmd(args: string[], _raw: string, ctx: GameContext): string {
-  const VERBS = ['go', 'goto', 'tp', 'teleport', 'air', 'fly', 'info', 'land', 'approach', 'topple'];
+  const VERBS = ['go', 'goto', 'tp', 'teleport', 'air', 'fly', 'info', 'land', 'approach', 'topple', 'ferry', 'quay', 'airport', 'airstrip'];
   let verb = 'info';
   const words: string[] = [];
   for (const a of args) {
@@ -313,6 +382,18 @@ function islandCmd(args: string[], _raw: string, ctx: GameContext): string {
     return `${ISLAND_ICONS[I.type]} ${I.name} · ${I.type} island #${I.key} · ${km(d)} ${compass(I.ax - p.x, I.az - p.z)} · ${sizeText(I)} · peak ${Math.round(I.peak)} m · ring ${I.ring} (${I.biome})${I.home ? ' · the home volcano' : ''} · centre ${Math.round(I.ax)} ${Math.round(I.az)} · arrival ${P.what}`;
   }
   if (verb === 'land' || verb === 'approach') return landCmd(ctx, I, planeType);
+  if (verb === 'ferry' || verb === 'quay') {
+    const f = ferryPlaceOf(I);
+    if (!f) return `error: ${I.name} is a ${I.type} island: ferry quays are on resort and cliff islands`;
+    const r = ctx.commands.exec(`teleport at ${Math.round(f.ax)} ${Math.round(f.az)} agl 0 heading ${f.arrive?.heading ?? 0}`);
+    return r.startsWith('error') ? r : `${r} · ${f.name}: on the deck, ${f.blurb}`;
+  }
+  if (verb === 'airport' || verb === 'airstrip') {
+    const s = islandAirport(I);
+    if (!s) return `error: ${I.name} is a ${I.type} island: only resort islands have an airstrip`;
+    const r0 = s.runways[0];
+    return `🛫 ${s.name} · S02 island airport #${s.id} · runway ${Math.round(r0.length)} m heading ${Math.round(r0.headingDeg)}° · pad at ${Math.round(s.elevation)} m · "airport go ${s.id}" (car park) · "airport takeoff ${s.id}" · "island land resort"`;
+  }
   if (verb === 'topple') {
     if (I.type !== 'cliff' && I.type !== 'resort') return `error: ${I.name} is a ${I.type} island: topple works on cliff lighthouses and resort hotels`;
     return feature?.structures?.topple(I.key) ?? 'error: islands not ready';
@@ -380,7 +461,7 @@ registerAgentCommand('islands', islandsCmd, 'islands [n] [type] · the nearest i
 registerAgentCommand(
   'island',
   islandCmd,
-  'island [key|name|type|nearest] [info|go|air|topple|land [prop|jet|airliner|jumbo]] · topple = the cliff lighthouse / the tallest resort hotel falls toward the sea (D03), go = the arrival pose (black-sand beach under a volcano, runway threshold, the end of a sandbar, a cliff top, an islet beach), air = 500 m above it, land = a plane on final to the nearest sandbar / resort strip, gear down, idle ("gear" then raises it: belly slide)',
+  'island [key|name|type|nearest] [info|go|air|ferry|airstrip|topple|land [prop|jet|airliner|jumbo]] · ferry = on the ferry quay deck of a resort / cliff island (O01 harbour record, 2 berths 20 m deep), airstrip = its S02 island airport (every resort island has one), topple = the cliff lighthouse / the tallest resort hotel falls toward the sea (D03), go = the arrival pose (black-sand beach under a volcano, runway threshold, the end of a sandbar, a cliff top, an islet beach), air = 500 m above it, land = a plane on final to the nearest sandbar / resort strip, gear down, idle ("gear" then raises it: belly slide)',
   { feature: NAME, aliases: ['isle'] },
 );
 
@@ -390,7 +471,18 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   if (!ctx.game || !ctx.origin) return [];
   try {
     const p = playerAbs(ctx);
-    const out = islandsNear(p.x, p.z, REACH, 12).map((e) => placeOf(e.island));
+    const near = islandsNear(p.x, p.z, REACH, 12);
+    const out = near.map((e) => placeOf(e.island));
+    // O02-b: the ferry quays of the 4 nearest resort / cliff islands
+    let fq = 0;
+    for (const e of near) {
+      if (fq >= 4) break;
+      const f = ferryPlaceOf(e.island);
+      if (f) {
+        out.push(f);
+        fq++;
+      }
+    }
     // the home volcano is always listed (E01's island eruption)
     const hv = homeVolcano();
     if (hv) {
@@ -433,7 +525,7 @@ registerCodex({
   id: 'O02',
   title: 'Islands everywhere',
   pitch:
-    'Every sea is dotted with islands to land on, crash into or blow up: strings of palm islets threaded by channels a liner fits through, dark volcanic cones with a crater on top, white sandbars kilometres long and 1.5 m high, sheer cliff islands, and resort islands with pastel hotel towers, glowing pools, a marina and a runway. They are real ground: drive them, belly-land on them, plough into them. Hit a cliff-island lighthouse and it falls into the sea with its beam still turning; hotels topple like any tower. The volcano south-west of the city erupts on cue (E01: erupt island).',
+    'Every sea is dotted with islands to land on, crash into or blow up: strings of palm islets threaded by channels a liner fits through, dark volcanic cones with a crater on top, white sandbars kilometres long and 1.5 m high, sheer cliff islands, and resort islands with pastel hotel towers, glowing pools, a marina, a ferry quay and a real island airport (runway, apron, terminal, parked jets: take off from it like any airport). Cliff islands get a ferry quay at the foot of the cliffs. They are real ground: drive them, belly-land on them, plough into them. Hit a cliff-island lighthouse and it falls into the sea with its beam still turning; hotels topple like any tower. The volcano south-west of the city erupts on cue (E01: erupt island).',
   category: 'World',
   feature: NAME,
   controls: {

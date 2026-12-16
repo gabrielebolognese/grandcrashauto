@@ -3,6 +3,7 @@ import { BIOMES } from '../biomes/registry';
 import { newBiomeMix, sampleBiome } from './field';
 import { newSeaInfo, SHORE_Z, seaSigned } from './geo';
 import { hash2, noiseFor, smin, sstep, type Noise2 } from './noise';
+import type { HarbourSite } from './harbour';
 
 /**
  * O02 · Islands everywhere. PURE + worker-safe, ABSOLUTE coordinates, seeded by CONFIG.game.seed.
@@ -87,6 +88,13 @@ export interface Island {
   runHalf: number;
   /** Archipelago islets: x, z (ABSOLUTE), R, H per islet; null otherwise. */
   islets: number[] | null;
+  /**
+   * O02-b · Resort: the S02 'island' airport pad (site frame: centre ABSOLUTE, runway heading `yaw` A→B, ground
+   * `elevation` incl. S02's PAD_SINK; `vc` = the pad centre's offset across the island axis, m). Null otherwise.
+   */
+  pad: IslandPad | null;
+  /** O02-b · Resort / cliff: the ferry quay (O01 harbour record source). Null otherwise. */
+  harbour: IslandQuay | null;
   /** internal: cos / sin of rot, noise offsets */
   cr: number;
   sr: number;
@@ -95,6 +103,37 @@ export interface Island {
   o3: number;
   o4: number;
 }
+
+/** O02-b · A resort island's S02 airport pad (see `Island.pad`). */
+export interface IslandPad {
+  ax: number;
+  az: number;
+  yaw: number;
+  elevation: number;
+  vc: number;
+}
+
+/** O02-b · An island's ferry quay: waterline centre (ABSOLUTE), unit normal toward the sea, length, depth at the berths. */
+export interface IslandQuay {
+  ax: number;
+  az: number;
+  nx: number;
+  nz: number;
+  len: number;
+  depth: number;
+  /** Deck height (m above sea level). */
+  deck: number;
+}
+
+/**
+ * O02-b · The S02 'island' pad in the island frame (= SITE_SIZE.island / RUNWAYS.island in world/gen/airportSite.ts:
+ * hl 1000 along the runway, hw 220 across, runway centreline at z' −110, 1,600 × 30 m). The pad is level out to
+ * `margin`, then its own beach falls to −1.2 m over `shore` and joins the resort's lagoon shelf; `blend` = the hill
+ * fade beyond the margin. The landside (+z': apron, terminal, car park) faces away from the hotel hill.
+ */
+export const RESORT_PAD = { hl: 1000, hw: 220, runZ: -110, runHalf: 800, margin: 30, shore: 70, blend: 80, sink: 0.3 } as const;
+/** Ferry quay: deck height, face offset (m off the waterline), berths × length, depth. */
+const QUAY = { deck: 1.8, berths: 2, berthLen: 90, depth: 20 } as const;
 
 /** What `islandSample` found at a point (REUSED: copy what you keep). */
 export interface IsleHit {
@@ -111,10 +150,12 @@ export interface IsleHit {
   /** Type extra 0..1: volcanic crater, resort runway strip, sandbar crest. */
   k: number;
   island: Island | null;
+  /** O02-b: a ferry quay whose basin may reach this point (height.ts carves it AFTER the max with the seabed). */
+  quay: IslandQuay | null;
 }
 
 export function newIsleHit(): IsleHit {
-  return { code: 0, h: -1e9, q: 9, coast: -1e9, cliff: 0, dune: 0, k: 0, island: null };
+  return { code: 0, h: -1e9, q: 9, coast: -1e9, cliff: 0, dune: 0, k: 0, island: null, quay: null };
 }
 
 export const ISLAND_STATS = { cells: 0, islands: 0, samples: 0, evaluated: 0 };
@@ -255,8 +296,8 @@ function candAt(ci: number, cj: number, seed: number): Cand {
 }
 
 // type tables (index = code − 1): minimum / maximum land half-extent (m)
-const MIN_LAND = [760, 720, 760, 280, 960];
-const MAX_LAND = [1650, 2050, 2080, 1000, 1350];
+const MIN_LAND = [760, 720, 760, 280, 1195]; // resort: the S02 pad's corner (O02-b)
+const MAX_LAND = [1650, 2050, 2080, 1000, 1500];
 const TALL = [false, true, false, true, false];
 
 /** The island of a cell (memoized), or null. */
@@ -368,7 +409,148 @@ function clearOfMainland(I: Island, seed: number): boolean {
     const z = I.az + u * I.sr + v * I.cr;
     if (seaSigned(x, z, seed, SEA).c > -half) return false;
   }
+  const P = I.pad;
+  if (P) {
+    // O02-b: the pad's corners (it may poke out of the ellipse)
+    const ue = RESORT_PAD.hl + RESORT_PAD.margin + RESORT_PAD.shore;
+    const ve = RESORT_PAD.hw + RESORT_PAD.margin + RESORT_PAD.shore;
+    for (let k = 0; k < 4; k++) {
+      const u = k & 1 ? ue : -ue;
+      const v = P.vc + (k & 2 ? ve : -ve);
+      if (seaSigned(I.ax + u * I.cr - v * I.sr, I.az + u * I.sr + v * I.cr, seed, SEA).c > -half) return false;
+    }
+  }
   return true;
+}
+
+const QHIT = newIsleHit();
+
+/**
+ * O02-b · The first quay (rays turned by ±step from (dx, dz), nearest first) whose two berths lie in open water and
+ * whose deck ends are not buried in a cliff: tight cliff corners and headlands are skipped.
+ */
+function pickQuay(I: Island, seed: number, x0: number, z0: number, dx: number, dz: number, step: number): IslandQuay | null {
+  const n = noiseFor(seed);
+  const at = (x: number, z: number) => (I.code === 4 ? cliffIsle(I, n, x, z, x - I.ax, z - I.az, QHIT) : resort(I, n, x, z, x - I.ax, z - I.az, QHIT));
+  for (let k = 0; k < 9; k++) {
+    const a = (k & 1 ? 1 : -1) * Math.ceil(k / 2) * step;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const Q = quayFrom(I, seed, x0, z0, dx * c - dz * sn, dx * sn + dz * c);
+    if (!Q) continue;
+    const tx = -Q.nz;
+    const tz = Q.nx;
+    let ok = true;
+    for (const s of [-Q.len / 2, -Q.len / 4, Q.len / 4, Q.len / 2]) {
+      const half = s === -Q.len / 2 || s === Q.len / 2;
+      // berths (half way out each side) in natural water (≥ 4 m under cliffs; the resort lagoon is dredged); the deck's
+      // outer corners not inside a wall
+      const h = half ? at(Q.ax + tx * s + Q.nx * QUAY_FACE, Q.az + tz * s + Q.nz * QUAY_FACE) : at(Q.ax + tx * s + Q.nx * (QUAY_FACE + 14), Q.az + tz * s + Q.nz * (QUAY_FACE + 14));
+      if (half ? h > 3 : h > (I.code === 4 ? -4 : -0.3)) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return Q;
+  }
+  return null;
+}
+
+/**
+ * O02-b · The ferry quay of a resort / cliff island: march from (x0, z0) along (dx, dz) to the waterline of the
+ * island's own profile (no dredge yet: `harbour` is still null), facing out along the march.
+ */
+function quayFrom(I: Island, seed: number, x0: number, z0: number, dx: number, dz: number): IslandQuay | null {
+  const n = noiseFor(seed);
+  const at = (x: number, z: number) => (I.code === 4 ? cliffIsle(I, n, x, z, x - I.ax, z - I.az, QHIT) : resort(I, n, x, z, x - I.ax, z - I.az, QHIT));
+  // march out to the waterline, then turn the quay square to the real shore (the profile's downhill direction there)
+  // and snap again along that normal: a quay at a grazing angle would leave its berths in the shallows
+  for (let pass = 0; pass < 2; pass++) {
+    let px = x0;
+    let pz = z0;
+    let hit = false;
+    for (let k = 0; k < 500; k++) {
+      const nx = px + dx * 4;
+      const nz = pz + dz * 4;
+      if (at(nx, nz) < 0) {
+        hit = true;
+        break;
+      }
+      px = nx;
+      pz = nz;
+    }
+    if (!hit) return null;
+    const wx = px + dx * 2;
+    const wz = pz + dz * 2;
+    if (pass === 1) return { ax: wx, az: wz, nx: dx, nz: dz, len: QUAY.berths * QUAY.berthLen, depth: QUAY.depth, deck: QUAY.deck };
+    const e = 8;
+    const gx = at(wx + e, wz) - at(wx - e, wz);
+    const gz = at(wx, wz + e) - at(wx, wz - e);
+    const gl = Math.sqrt(gx * gx + gz * gz);
+    if (gl > 1e-4 && -(gx * dx + gz * dz) / gl > 0.3) {
+      dx = -gx / gl;
+      dz = -gz / gl;
+    }
+    x0 = wx - dx * 60;
+    z0 = wz - dz * 60;
+    if (at(x0, z0) < 0) return { ax: wx, az: wz, nx: dx, nz: dz, len: QUAY.berths * QUAY.berthLen, depth: QUAY.depth, deck: QUAY.deck };
+  }
+  return null;
+}
+
+/** Quay frame (m along the normal from the waterline): the deck runs from QUAY_IN to the face, a ramp up from QUAY_RAMP. */
+export const QUAY_FACE = 14;
+export const QUAY_IN = -8;
+export const QUAY_RAMP = -30;
+
+/**
+ * The quay itself is terrain (so cars and the teleport stand on it without the structure being built): a level deck
+ * at `deck` from QUAY_IN to the face, a ramp down to the beach behind it (raise only: the cliff wall stays).
+ */
+function quayRaise(Q: IslandQuay, ax: number, az: number, h: number): number {
+  const rx = ax - Q.ax;
+  const rz = az - Q.az;
+  const a = rx * Q.nx + rz * Q.nz;
+  if (a > QUAY_FACE || a < QUAY_RAMP) return h;
+  const t = -rx * Q.nz + rz * Q.nx;
+  if ((t < 0 ? -t : t) > Q.len / 2) return h;
+  const top = a >= QUAY_IN ? Q.deck : (Q.deck * (a - QUAY_RAMP)) / (QUAY_IN - QUAY_RAMP);
+  return h > top ? h : top;
+}
+
+/**
+ * O02-b · height.ts calls this on the FINAL sea height (after the max with the seabed, which is often shallower than
+ * the island's flank): the basin dredged in front of the face, then the deck raised again over it.
+ */
+export function quayCarve(Q: IslandQuay, ax: number, az: number, h: number, coast: number): number {
+  if (h < 0) h = quayDredge(Q, ax, az, h, coast);
+  return quayRaise(Q, ax, az, h);
+}
+
+/** Basin in front of a quay face (lower only): 220 m out, quay + 60 m either side, faded over 90 m and the first 30 m offshore. */
+function quayDredge(Q: IslandQuay, ax: number, az: number, h: number, coast: number): number {
+  const floor = -Q.depth;
+  if (h <= floor) return h;
+  const cx = Q.ax + Q.nx * (QUAY_FACE + 110);
+  const cz = Q.az + Q.nz * (QUAY_FACE + 110);
+  const dx = ax - cx;
+  const dz = az - cz;
+  const al = dx * -Q.nz + dz * Q.nx;
+  const ac = dx * Q.nx + dz * Q.nz;
+  const along = (al < 0 ? -al : al) - (Q.len / 2 + 60);
+  const across = (ac < 0 ? -ac : ac) - 110;
+  const ox = along > 0 ? along : 0;
+  const oz = across > 0 ? across : 0;
+  const dist = Math.sqrt(ox * ox + oz * oz);
+  if (dist >= 90) return h;
+  const t = dist / 90;
+  // the shore fade keeps the beaches either side; straight out from the face the basin starts at the face itself
+  const fa = dx * Q.nx + dz * Q.nz + 110; // m from the face (the basin centre is 110 m out from it)
+  const face = (al < 0 ? -al : al) <= Q.len / 2 + 10 && fa >= 0 ? 1 : 0;
+  const sh0 = coast < -30 ? 1 : (-5 - coast) / 25;
+  const sh = face > sh0 ? face : sh0;
+  const k = (1 - t * t * (3 - 2 * t)) * sh * sh * (3 - 2 * sh);
+  return h + k * (floor - h);
 }
 
 function base(type: number, ci: number, cj: number, seed: number, K: Cand, ring: number, biome: string, forced: boolean): Island {
@@ -406,6 +588,8 @@ function base(type: number, ci: number, cj: number, seed: number, K: Cand, ring:
     runway: null,
     runHalf: 0,
     islets: null,
+    pad: null,
+    harbour: null,
     cr: Math.cos(rot),
     sr: Math.sin(rot),
     o1: 37.1 + (s % 997) * 0.173,
@@ -452,6 +636,9 @@ function shape(type: number, ci: number, cj: number, seed: number, K: Cand, room
       I.peak = I.top * 1.04;
       I.land = L * 1.14;
       I.ext = I.land + 180;
+      // O02-b: the ferry quay at the cliff foot on the side you sail in from (the lighthouse looks the other way)
+      const cl = Math.sqrt(K.x * K.x + K.z * K.z) || 1;
+      I.harbour = pickQuay(I, seed, K.x, K.z, -K.x / cl, -K.z / cl, 0.5);
       break;
     }
     case 'sandbar': {
@@ -468,9 +655,12 @@ function shape(type: number, ci: number, cj: number, seed: number, K: Cand, room
       break;
     }
     case 'resort': {
-      // R 500–900 m (short semi-axis), stretched along a 1,400 m runway strip, beach ring, a hill for the hotels
-      const A = clampN(880 + 320 * h1, 880, room / 1.09);
-      if (A < 880) return null;
+      // R 500–900 m (short semi-axis), stretched along the S02 runway (O02-b: a 2 × 0.44 km level pad, which pokes out
+      // of the ellipse as a reclaimed tab when the island is shorter), beach ring, a hill for the hotels
+      const P = RESORT_PAD;
+      const corner = Math.sqrt((P.hl + P.margin + P.shore) ** 2 + (P.hw - P.runZ + P.margin + P.shore) ** 2);
+      if (room < corner + 10) return null;
+      const A = clampN(1000 + 300 * h1, 1000, Math.max(1000, room / 1.09));
       const B = clampN(A / (1.3 + 0.35 * h2), 500, 900);
       I.R = B;
       I.elong = A / B;
@@ -479,11 +669,24 @@ function shape(type: number, ci: number, cj: number, seed: number, K: Cand, room
       I.hillU = (hash2(seed, ci, cj, 6114) - 0.5) * 0.6 * A;
       I.hillV = (hash2(seed, ci, cj, 6115) < 0.5 ? -1 : 1) * 0.56 * B;
       I.peak = I.top + I.hill;
-      I.land = A * 1.09;
+      I.land = Math.min(room, Math.max(A * 1.09, corner + 10));
       I.ext = I.land + 970;
-      const half = Math.min(720, 0.82 * A);
+      const half = P.runHalf;
       I.runHalf = half;
-      I.runway = { ax0: I.ax - I.cr * half, az0: I.az - I.sr * half, ax1: I.ax + I.cr * half, az1: I.az + I.sr * half, halfWidth: 45 };
+      I.runway = { ax0: I.ax - I.cr * half, az0: I.az - I.sr * half, ax1: I.ax + I.cr * half, az1: I.az + I.sr * half, halfWidth: 15 };
+      // the pad: runway on the long axis (v = 0), landside (+z') away from the hill (the hotels keep their side)
+      const side = I.hillV >= 0 ? 1 : -1;
+      const vc = side * P.runZ; // = −side·110: the pad centre sits 110 m to the landside of the runway
+      I.pad = { ax: I.ax - vc * I.sr, az: I.az + vc * I.cr, yaw: Math.atan2(-side * I.cr, -side * I.sr), elevation: I.top + P.sink, vc };
+      // the ferry quay on the hotel side, past the hotels (march out along the ellipse normal to the waterline)
+      const uq = side * 0.3 * A;
+      const vq = side * 0.95 * B;
+      let nu = uq / (A * A);
+      let nv = vq / (B * B);
+      const nl = Math.sqrt(nu * nu + nv * nv) || 1;
+      nu /= nl;
+      nv /= nl;
+      I.harbour = pickQuay(I, seed, I.ax + uq * I.cr - side * 0.3 * B * I.sr, I.az + uq * I.sr + side * 0.3 * B * I.cr, nu * I.cr - nv * I.sr, nu * I.sr + nv * I.cr, 0.22);
       break;
     }
     case 'archipelago': {
@@ -589,6 +792,60 @@ export function islandByKey(key: string, seed = CONFIG.game.seed): Island | null
 
 const HIT = newIsleHit();
 
+// ─────────────────────────────── O02-b · ferry quays as O01 harbour records ───────────────────────────────
+
+const HARBOURS = new WeakMap<Island, HarbourSite>();
+
+/**
+ * The O01 harbour record of a resort / cliff island's ferry quay (null for other types): quay pose at the waterline,
+ * 2 berths 90 m long in a basin dredged to 20 m (`quayDredge`), no cranes / stacks (a ferry landing). Cached.
+ */
+export function islandHarbourSite(I: Island): HarbourSite | null {
+  const Q = I.harbour;
+  if (!Q) return null;
+  let H = HARBOURS.get(I);
+  if (H) return H;
+  const tx = -Q.nz;
+  const tz = Q.nx;
+  const shipYaw = Math.atan2(tx, tz);
+  H = {
+    id: `harbour.isl.${I.key}`,
+    name: `${I.name} Ferry Quay`,
+    ax: Q.ax,
+    az: Q.az,
+    yaw: Math.atan2(Q.nx, Q.nz),
+    nx: Q.nx,
+    nz: Q.nz,
+    tx,
+    tz,
+    quayLen: Q.len,
+    depth: Q.depth,
+    berths: [],
+    cranes: [],
+    stacks: [],
+    basin: { cx: Q.ax + Q.nx * (QUAY_FACE + 110), cz: Q.az + Q.nz * (QUAY_FACE + 110), halfL: Q.len / 2 + 60, halfW: 110, floor: -Q.depth, blend: 90 },
+  };
+  const bl = Q.len / QUAY.berths;
+  for (let b = 0; b < QUAY.berths; b++) {
+    const s = (b + 0.5) * bl - Q.len / 2;
+    H.berths.push({ id: `${H.id}.b${b + 1}`, ax: Q.ax + tx * s + Q.nx * (QUAY_FACE + 14), az: Q.az + tz * s + Q.nz * (QUAY_FACE + 14), yaw: shipYaw, len: bl - 8, depth: Q.depth });
+  }
+  HARBOURS.set(I, H);
+  return H;
+}
+
+/** Harbour records of the islands whose quay lies in the ABSOLUTE rectangle. */
+export function islandHarboursInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed, out: HarbourSite[] = []): HarbourSite[] {
+  const R = 2600; // a quay is within ~land of its island's centre
+  for (const I of islandsInRect(minX - R, minZ - R, maxX + R, maxZ + R, seed)) {
+    const Q = I.harbour;
+    if (!Q || Q.ax < minX || Q.ax > maxX || Q.az < minZ || Q.az > maxZ) continue;
+    const H = islandHarbourSite(I);
+    if (H) out.push(H);
+  }
+  return out;
+}
+
 /**
  * The island whose land (or shallows within `reach` m of its shore) holds an ABSOLUTE point, or null. Fills `out`
  * when given (the surface there).
@@ -660,6 +917,7 @@ export function islandSample(ax: number, az: number, seed: number, out: IsleHit)
   out.dune = 0;
   out.k = 0;
   out.island = null;
+  out.quay = null;
   if (!CONFIG.terrain.islands.on) return -1e9;
   ISLAND_STATS.samples++;
   const list = neighbourhood(ax, az, seed);
@@ -671,6 +929,8 @@ export function islandSample(ax: number, az: number, seed: number, out: IsleHit)
     const dz = az - I.az;
     if (dx * dx + dz * dz >= I.ext * I.ext) continue;
     ISLAND_STATS.evaluated++;
+    const Q = I.harbour;
+    if (Q && (ax - Q.ax) * (ax - Q.ax) + (az - Q.az) * (az - Q.az) < 420 * 420) out.quay = Q;
     let h: number;
     switch (I.code) {
       case 2:
@@ -764,6 +1024,7 @@ function cliffIsle(I: Island, n: Noise2, ax: number, az: number, dx: number, dz:
     h = -(0.9 * s + 70 * sstep(0, 160, s));
     o.cliff = 1;
   }
+  if (I.harbour) h = quayRaise(I.harbour, ax, az, h);
   o.q = q;
   o.coast = (1 - q) * Rray;
   o.dune = 0;
@@ -781,30 +1042,69 @@ function resort(I: Island, n: Noise2, ax: number, az: number, dx: number, dz: nu
   const re = Math.sqrt(eu * eu + ev * ev);
   const inv = re > 1e-6 ? 1 / re : 0;
   const wob = 1 + 0.07 * n.n(eu * inv * 1.6 + I.o1, ev * inv * 1.6 + I.o2) + 0.03 * n.n(ax / 90 + I.o3, az / 90 + I.o4);
-  const q = re / wob;
+  let q = re / wob;
   const rm = Math.sqrt(dx * dx + dz * dz);
   const Rray = q > 1e-3 ? rm / q : B * wob;
   let h: number;
   let k = 0;
+  const P = I.pad;
   if (q < 1) {
     const hu = u - I.hillU;
     const hv = v - I.hillV;
     const hs = 0.3 * B;
     let hin = I.top + I.hill * Math.exp(-(hu * hu + hv * hv) / (hs * hs)) + 0.5 * n.n(ax / 60 + I.o2, az / 60 + I.o3);
-    // the runway strip along the long axis stays level
-    const half = I.runHalf;
-    const av = v < 0 ? -v : v;
-    const au = u < 0 ? -u : u;
-    k = (1 - sstep(45, 75, av)) * (1 - sstep(half, half + 40, au));
-    if (k > 0) hin += (I.top - hin) * k;
+    if (!P) {
+      // (no pad) the runway strip along the long axis stays level
+      const half = I.runHalf;
+      const av = v < 0 ? -v : v;
+      const au = u < 0 ? -u : u;
+      k = (1 - sstep(45, 75, av)) * (1 - sstep(half, half + 40, au));
+      if (k > 0) hin += (I.top - hin) * k;
+    }
     h = hin * (1 - sstep(0.8, 1, q));
   } else {
     // a turquoise lagoon shelf, then the dive below the deepest seabed before `ext` ends
     const s = (q - 1) * Rray;
     h = -(0.03 * s + 26 * sstep(120, 700, s) + 180 * sstep(650, 950, s));
   }
+  let coast = (1 - q) * Rray;
+  if (P) {
+    // O02-b · the S02 pad: level to `margin` past the pad box, its own beach beyond (the ellipse wins where it is
+    // higher: the hill fades in over `blend`), so the airport always stands on flat dry land
+    const R = RESORT_PAD;
+    const pv = v - P.vc;
+    const bu = (u < 0 ? -u : u) - R.hl;
+    const bv = (pv < 0 ? -pv : pv) - R.hw;
+    const d = bu > 0 ? (bv > 0 ? Math.sqrt(bu * bu + bv * bv) : bu) : bv > 0 ? bv : bu > bv ? bu : bv;
+    const M = R.margin;
+    if (d <= M) {
+      h = I.top;
+      // the runway band (pale prepared strip under the asphalt) + the rest of the pad (kept clear of palms)
+      const av = v < 0 ? -v : v;
+      const au = u < 0 ? -u : u;
+      const kr = (1 - sstep(30, 55, av)) * (1 - sstep(R.runHalf + 20, R.runHalf + 60, au));
+      k = kr > 0.3 ? kr : 0.3 * (1 - sstep(M - 10, M, d));
+      if (k < 0.06 && d < M - 4) k = 0.06;
+    } else {
+      let hp: number;
+      const s = d - M - R.shore;
+      if (s < 0) hp = I.top + (-1.2 - I.top) * sstep(0, R.shore, d - M);
+      else hp = -(1.2 + 0.03 * s + 26 * sstep(120, 700, s) + 180 * sstep(650, 950, s));
+      const out = h > hp ? h : hp;
+      h = I.top + (out - I.top) * sstep(M, M + R.blend, d);
+      k = 0;
+    }
+    // the pad's own shoreline (~70 % down its beach): signed shore distance + q for the shading / scatter
+    const cp = M + 0.7 * R.shore - d;
+    if (cp > coast) {
+      coast = cp;
+      const qp = cp > 0 ? 1 - (cp < 150 ? cp : 150) / 150 : 1 - cp / 300;
+      if (qp < q || q >= 1) q = qp;
+    }
+  }
+  if (I.harbour) h = quayRaise(I.harbour, ax, az, h);
   o.q = q;
-  o.coast = (1 - q) * Rray;
+  o.coast = coast;
   o.cliff = 0;
   o.dune = 0;
   o.k = k;

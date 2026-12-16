@@ -5,6 +5,7 @@ import { halcyonSea, newSeaInfo, seasNear, seaSigned } from './geo';
 import { harbourOfCell, type Berth, type HarbourSite } from './harbour';
 import { baseHeight, lakeAt, lakesInRect, type Lake } from './height';
 import { hash2 } from './noise';
+import { islandHarboursInRect } from './islands';
 import { newRiverInfo, riverAt, riverNear } from './river';
 import { len2 } from '../../core/math';
 
@@ -484,6 +485,7 @@ export function shippingInRect(minX: number, minZ: number, maxX: number, maxZ: n
       }
     }
   }
+  islandHarboursInRect(minX, minZ, maxX, maxZ, seed, out.harbours); // O02-b: resort / cliff island ferry quays
   const lc = lakeCityHarbourSite(seed);
   if (inRect(lc.ax, lc.az)) out.harbours.unshift(lc);
   const ha = halcyonAnchorage(seed);

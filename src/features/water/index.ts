@@ -181,7 +181,8 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
     if (r) out.push({ id: 'river.near', name: 'Nearest river', icon: '🏞️', category: 'site', feature: NAME, ax: r.x, az: r.z, blurb: 'on the bank, facing the water', arrive: { heading: r.heading } });
     // harbours (on the quay, facing the sea) + anchorages (the carrier spots, seen from 150 m up)
     const S = shippingInRect(p.x - 16000, p.z - 16000, p.x + 16000, p.z + 16000);
-    for (const H of S.harbours.slice(0, 4)) {
+    const hbs = S.harbours.slice().sort((a, b) => len2(a.ax - p.x, a.az - p.z) - len2(b.ax - p.x, b.az - p.z)); // O02-b: island quays mixed in
+    for (const H of hbs.slice(0, 4)) {
       out.push({ id: H.id, name: H.name, icon: '⚓', category: 'site', feature: NAME, ax: H.ax - H.nx * 25, az: H.az - H.nz * 25, yaw: H.yaw, blurb: `harbour · ${H.berths.length} berths, ${H.depth} m deep at the quay`, arrive: { heading: headingOf(H.nx, H.nz) } });
     }
     for (const A of S.anchorages.slice(0, 4)) {
