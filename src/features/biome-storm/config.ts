@@ -35,6 +35,9 @@ export const BS = defineFeatureConfig('biomeStorm', {
   glassCap: 40,
   /** No new glass crater within this many metres of another one (the strike polishes the old one instead). */
   glassSpacing: 60,
+  // ── tesla lines ──
+  /** D01 hit points of each D03 section of a tower (≈ a jet crash or ~10 missiles at the foot topples it). */
+  teslaSegHp: 6000,
   // ── targets offered to E03 ──
   /** Score multipliers (score = height × mul − 0.5 × distance). */
   rodMul: 1.4,
