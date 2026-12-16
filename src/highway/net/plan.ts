@@ -1,7 +1,7 @@
 import { CONFIG } from '../../config';
 import type { Rng } from '../../core/rng';
 import { cfg, type EdgeDesc } from './lattice';
-import { H } from './terrainSample';
+import { H, lakeAt } from './terrainSample';
 import { insideAirportPad } from '../../features/airports/gen';
 
 /**
@@ -188,6 +188,10 @@ export function* planGen(d: EdgeDesc, rng: Rng): Generator<void, PlanOut> {
     const sea = d.ref.sea;
     const nodeC = new Float64Array((K + 1) * M);
     const hg = new Float64Array((K + 1) * M);
+    const wetG = new Uint8Array((K + 1) * M);
+    // R01: a sanctioned water crossing (≤ maxWaterCrossing m of sea / lake on the chord) may bridge any water at a
+    // flat cost (it still prefers the narrowest crossing); every other edge keeps out of seas and lakes
+    const cross = !sea && d.ref.water > 0;
     const tmp = [0, 0, 0];
     for (let k = 1; k < K; k++) {
       const s = (k / K) * Lb;
@@ -199,12 +203,17 @@ export function* planGen(d: EdgeDesc, rng: Rng): Generator<void, PlanOut> {
         const px = tmp[0] + nx * o, pz = tmp[1] + nz * o;
         const h = H(px, pz);
         hg[k * M + m] = h;
+        const lk = lakeAt(px, pz);
+        const wet = h < 1.5 || lk === lk;
+        if (wet) wetG[k * M + m] = 1;
         let c: number;
         if (sea && h < 0.5) c = 0;
+        else if (cross && wet) c = 30;
         else {
           const dh = h - href;
           c = Math.abs(dh) + 0.5 * Math.max(0, dh);
           if (!sea && h < 1.5) c += 80 + (1.5 - h) * 3;
+          if (lk === lk) c += 140;
         }
         if (inForbidden(px, pz)) c += 1e5;
         c += 0.25 * (o / 100) * (o / 100);
@@ -265,7 +274,7 @@ export function* planGen(d: EdgeDesc, rng: Rng): Generator<void, PlanOut> {
             const seg = Math.hypot(segLen, dOff);
             let c = c0 + (k + 1 < K ? nodeC[(k + 1) * M + m2] : 0);
             const h1 = hg[(k + 1) * M + m2];
-            const seaPair = d.ref.sea && (h0 < 0.5 || h1 < 0.5);
+            const seaPair = (d.ref.sea && (h0 < 0.5 || h1 < 0.5)) || (cross && (wetG[k * M + m] === 1 || wetG[(k + 1) * M + m2] === 1));
             if (!seaPair) c += 1.5 * Math.max(0, Math.abs(h1 - h0) - 0.045 * seg);
             c += 0.4 * (dOff / 100) * (dOff / 100) + 0.01 * seg + 0.3 * (dm - dm0) * (dm - dm0);
             const idx = (k + 1) * NSt + m2 * NS + (dm + T);

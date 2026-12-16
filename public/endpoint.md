@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 97 · 2026-12-16
+Endpoint version: 98 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1149,6 +1149,22 @@ slow, autopilot, cineT, handT, lock, kills }` while it runs (`phase`: `pursue` �
 Proven scene, "Shoot it down": `fly wraith agl 1800 speed 900 kmh; wait 1; shootdown nearest; wait 45; trigger 2.5;
 wait 2; watch hit` (poll `fstate intercept` and fire as soon as `phase` is `yours`; ≈ 60–80 s of footage).
 
+### R01 · Endless road network
+
+**Roads** — the 6-lane highways now run in EVERY direction, forever: a jittered 4 km lattice of junctions covers the
+whole endless world (not only north and east any more). The Lake City shore highway still runs east along the
+Halcyon Sea (the "lakeshore trunk", with the Coastal Bridge) and on east forever; the mountain highway runs north
+forever; the west shore highway runs north past the airport. Junctions never sit in the sea, a lake or a river.
+
+**Water crossings:** a highway whose straight line would cross more than 1.2 km of sea or lake is not built (the
+network goes around: south and west of the city the Halcyon Sea is crossed nowhere, roads ring it); shorter
+crossings are bridges with the deck 15 m over the water, river crossings are bridges 7 m over the river.
+**Sky-high crossings:** where a bridge spans more than ~320 m of open water (straits, sea channels), the deck climbs
+to 55 m over the middle of the channel on tall stout piers (ships pass underneath) — a long hump you can launch off
+at turbo speed.
+
+Filmable: `teleport sea` (W01 lists seas) then fly along its shore to find a highway bridge; drive one at turbo.
+
 ### R04 · Dense traffic
 
 **Dense traffic.** City streets and highways are full of traffic: hatchbacks, sedans, cruisers, SUVs, taxis, vans,
@@ -1618,6 +1634,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v98 · 2026-12-16:** R01: the 6-lane highways now run in every direction forever (south and west too, ringing the Halcyon Sea); junctions never sit in water, short sea/lake crossings are bridges and wide straits get 55 m sky-high humps. Drive out of the city any way and keep going.
 
 - **v97 · 2026-12-16:** Sustained gunfire now cracks buildings open: a few bullets burst a shop window or a glass-tower bay into shards, concrete shrugs bullets off (use rockets). Try: shoot a glass tower downtown with J / left mouse.
 

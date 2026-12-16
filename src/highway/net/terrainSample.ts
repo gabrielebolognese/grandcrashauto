@@ -1,7 +1,9 @@
 import { CONFIG } from '../../config';
 import * as TH from '../../terrain/gen/height';
+import { seaC } from '../../terrain/gen/geo';
+import { newRiverInfo, riverAt } from '../../terrain/gen/river';
 import { PAD_STATE } from '../../features/airports/padHook';
-const { baseHeight } = TH;
+const { baseHeight, lakeLevelAt } = TH;
 
 /**
  * Natural terrain sampling for the PURE highway generator (worker-safe: no three.js, no DOM).
@@ -18,6 +20,51 @@ export function H(ax: number, az: number): number {
   } finally {
     PAD_STATE.off--;
   }
+}
+
+// ───────────────────────────── water (R01: W01 seas, lakes, rivers) ─────────────────────────────
+
+/** Signed inland distance to the nearest sea (m): > 0 land, < 0 offshore (W01 `seaC`). */
+export function seaDist(ax: number, az: number): number {
+  return seaC(ax, az);
+}
+
+/** Lake water level at (ax, az) when the point is inside a lake, else NaN. */
+export function lakeAt(ax: number, az: number): number {
+  return lakeLevelAt(ax, az);
+}
+
+const RIV = newRiverInfo();
+/** River water level when (ax, az) is within `pad` m of a river channel, else NaN. */
+export function riverWater(ax: number, az: number, pad = 4): number {
+  const r = riverAt(ax, az, CONFIG.game.seed, RIV);
+  return r.d < r.halfWidth + pad && r.level === r.level ? r.level : NaN;
+}
+
+/**
+ * Water surface under a road sample (sea, lake or river), NaN when dry. `g` = natural ground at the point (the sea is
+ * wherever the ground is below ~sea level near a shore).
+ */
+export function waterLevelAt(ax: number, az: number, g: number): number {
+  WATER.kind = 1;
+  if (g < 0.3) return CONFIG.world.waterLevel;
+  const l = lakeLevelAt(ax, az);
+  if (l === l) return l;
+  WATER.kind = 2;
+  const r = riverWater(ax, az);
+  if (r !== r) WATER.kind = 0;
+  return r;
+}
+/** Kind of the last waterLevelAt() hit: 1 sea / lake, 2 river, 0 dry. */
+export const WATER = { kind: 0 };
+
+/** True when (ax, az) is dry land a road junction may sit on: ≥ minSea m from any sea, not in a lake or a river. */
+export function dryLand(ax: number, az: number, minSea: number): boolean {
+  if (seaC(ax, az) < minSea) return false;
+  const l = lakeLevelAt(ax, az);
+  if (l === l) return false;
+  const r = riverWater(ax, az, 40);
+  return r !== r; // NaN: no river here
 }
 
 let cacheSeed = NaN;

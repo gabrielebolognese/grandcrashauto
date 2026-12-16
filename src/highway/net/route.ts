@@ -1,6 +1,6 @@
 import { Rng, hashString } from '../../core/rng';
 import { cfg, edgeDesc, type EdgeDesc } from './lattice';
-import { H, checkSeed, onSeedChange, sampleStats } from './terrainSample';
+import { H, WATER, checkSeed, onSeedChange, sampleStats, waterLevelAt } from './terrainSample';
 import { placeFeaturesGen, type Features } from './features';
 import { planGen, type PlanOut } from './plan';
 
@@ -46,6 +46,8 @@ export interface EdgeRoute {
   y: Float64Array;
   /** natural ground */
   g: Float32Array;
+  /** R01: water surface under the sample (sea / lake / river), NaN when dry */
+  wl: Float32Array;
   /** superelevation: surface height at lateral l (+ = right of +s) is y − bank·l */
   bank: Float32Array;
   kind: Uint8Array;
@@ -117,19 +119,41 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   const rng = Rng.from(seed, hashString(key), 0x726f75);
   const plan: PlanOut = yield* planGen(d, rng);
   const { n, ds, L, x, z, tx, tz } = plan;
-  // ── ground ──
+  // ── ground + water (R01: sea, lakes and rivers under the road) ──
   const g = new Float32Array(n + 1);
+  const wl = new Float32Array(n + 1).fill(NaN);
+  const wk = new Uint8Array(n + 1); // 0 dry, 1 sea / lake, 2 river
   const PS = 3;
   let last = -1;
+  const sampleWater = (i: number) => {
+    const w = waterLevelAt(x[i], z[i], g[i]);
+    if (w === w) {
+      wl[i] = w;
+      wk[i] = WATER.kind === 2 ? 2 : 1;
+    }
+  };
+  const fillBetween = (a: number, b: number) => {
+    for (let k = a + 1; k < b; k++) {
+      g[k] = g[a] + ((g[b] - g[a]) * (k - a)) / (b - a);
+      // conservative: a sample next to a wet one is wet (bridges start on the bank)
+      const wa = wl[a], wb = wl[b];
+      if (wa === wa || wb === wb) {
+        wl[k] = wa === wa && wb === wb ? Math.max(wa, wb) : wa === wa ? wa : wb;
+        wk[k] = Math.max(wk[a], wk[b]);
+      }
+    }
+  };
   for (let i = 0; i <= n; i += PS) {
     g[i] = H(x[i], z[i]);
-    if (last >= 0) for (let k = last + 1; k < i; k++) g[k] = g[last] + ((g[i] - g[last]) * (k - last)) / (i - last);
+    sampleWater(i);
+    if (last >= 0) fillBetween(last, i);
     last = i;
     if (i % 90 === 0) yield;
   }
   if (last !== n) {
     g[n] = H(x[n], z[n]);
-    for (let k = last + 1; k < n; k++) g[k] = g[last] + ((g[n] - g[last]) * (k - last)) / (n - last);
+    sampleWater(n);
+    fillBetween(last, n);
   }
   // ── profile ──
   const G = C.designGrade;
@@ -143,6 +167,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
       t[i] = (pre[b + 1] - pre[a]) / (b - a + 1);
       if (d.ref.coastal) t[i] = Math.max(t[i], C.coastMinY * 0.75);
       if (g[i] < 0.3) t[i] = Math.max(t[i], 10);
+      if (wl[i] === wl[i]) t[i] = Math.max(t[i], wl[i] + 6);
       t[i] = Math.max(t[i], 2.5);
     }
   }
@@ -158,9 +183,32 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   }
   const y = new Float64Array(n + 1);
   for (let i = 0; i <= n; i++) y[i] = 0.4 * below[i] + 0.6 * above[i]; // ride a little high: viaducts over tunnels
+  // deck targets over water: seaDeck over sea / lakes, riverDeck over rivers; wide open water (straits, sea
+  // channels) climbs to the "sky-high" skyDeck in the middle (ships pass underneath), never steeper than the grade
+  const deck = new Float64Array(n + 1).fill(-1e9);
+  {
+    const seaDeck = C.seaDeck ?? 8.5, riverDeck = C.riverDeck ?? 7, sky = C.skyDeck ?? seaDeck, minSpan = C.skyDeckMinSpan ?? 1e9;
+    let a = -1;
+    for (let i = 0; i <= n + 1; i++) {
+      const on = i <= n && wk[i] === 1;
+      if (on && a < 0) a = i;
+      if (!on && a >= 0) {
+        const b = i - 1;
+        const span = (b - a) * ds;
+        for (let k = a; k <= b; k++) {
+          let dk = seaDeck;
+          if (span >= minSpan && !d.ref.sea) dk = Math.min(sky, seaDeck + 0.9 * G * Math.min(k - a, b - k) * ds);
+          deck[k] = wl[k] + dk;
+        }
+        a = -1;
+      }
+    }
+    for (let i = 0; i <= n; i++) if (wk[i] === 2) deck[i] = Math.max(deck[i], wl[i] + riverDeck);
+  }
   const waterLift = () => {
     const w = new Float64Array(n + 1).fill(-1e9);
     for (let i = 0; i <= n; i++) if (g[i] < 0.3) w[i] = 8.5;
+    for (let i = 0; i <= n; i++) if (deck[i] > w[i]) w[i] = deck[i];
     for (let i = 1; i <= n; i++) w[i] = Math.max(w[i], w[i - 1] - gs);
     for (let i = n - 1; i >= 0; i--) w[i] = Math.max(w[i], w[i + 1] - gs);
     for (let i = 0; i <= n; i++) if (w[i] > y[i]) y[i] = w[i];
@@ -193,7 +241,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   const kind = new Uint8Array(n + 1);
   for (let i = 0; i <= n; i++) {
     const dd = y[i] - g[i];
-    if (dd > C.bridgeDrop || (g[i] < 0.3 && dd > 2)) kind[i] = K_BRIDGE;
+    if (dd > C.bridgeDrop || (g[i] < 0.3 && dd > 2) || (wl[i] === wl[i] && y[i] > wl[i] + 1.5)) kind[i] = K_BRIDGE;
     else if (dd < -C.tunnelRise) kind[i] = K_TUNNEL;
   }
   const runs = (k: number): [number, number][] => {
@@ -298,7 +346,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     }
   }
   const route: EdgeRoute = {
-    key, desc: d, n, ds, L, x, z, tx, tz, y, g, bank, kind, spans,
+    key, desc: d, n, ds, L, x, z, tx, tz, y, g, wl, bank, kind, spans,
     forkA: d.endA.fork, forkB: d.endB.fork, exitA: d.endA.exit, exitB: d.endB.exit, lanes: d.lanes,
     features: { rest: [], kickers: [], megas: [], gantries: [], lightsA: false, lightsB: false },
     minX: 0, minZ: 0, maxX: 0, maxZ: 0, segs: new Float64Array(0), nSegs: 0,

@@ -1,17 +1,21 @@
 import { CONFIG } from '../../config';
 import { hash32 } from '../../core/rng';
-import { H, checkSeed, coastXAt, coastZAt, onSeedChange } from './terrainSample';
+import { H, checkSeed, coastXAt, coastZAt, dryLand, lakeAt, onSeedChange, seaDist } from './terrainSample';
 
 /**
  * Macro network topology (PURE, worker-safe, ABSOLUTE coordinates, order-independent).
  *
  * A jittered lattice of junction nodes (one per `cell` km², placed at local low points) with sparse seeded edges,
- * plus fixed trunks:
- *  - row j = 0 (i ≥ 1): south-coast nodes chained east forever (coastal highway, with the Coastal Bridge node `bCB`)
- *  - column i = −1 (j ≥ 1): west-coast nodes chained north forever (coastal highway west of the airport)
+ * in EVERY direction (R01: no coast, no world limit), plus fixed trunks:
+ *  - row j = 0 (i ≥ 1): the Lake City shore highway (lakeshore trunk along the Halcyon Sea, with the Coastal Bridge
+ *    node `bCB`), continuing east forever as the east trunk
+ *  - column i = −1 (j ≥ 1): the west shore highway past the airport, continuing north forever
  *  - column i = 0 (j ≥ 1): the mountain highway north of the city (exit `xN` → (0,1) → (0,2) → …)
  *  - (−1,1)–(0,1): the coastal highway west, passing north of the airport
  *  - city exits `xE` → junction `jCE` → (1,0) (coastal highway east) and the beach-boulevard link `xCE` → `jCE`.
+ * W01 water rules: a junction needs dry land (≥ nodeMinSea m from any sea, not in a lake / river) else it does not
+ * exist; an edge whose chord crosses more than `maxWaterCrossing` m of sea / lake does not exist (the rescue rule
+ * then picks another neighbour), shorter crossings become bridges (deck seaDeck, skyDeck over wide channels).
  * Every function here is a pure function of (seed, key) with memo caches (cleared when the seed changes).
  */
 
@@ -19,9 +23,14 @@ export interface V2 {
   x: number;
   z: number;
 }
-export type NodeKind = 'exit' | 'junction' | 'coast' | 'lattice' | 'bridge';
-export type EdgeClass = 'trunk' | 'branch' | 'link';
+export type NodeKind = 'exit' | 'junction' | 'coast' | 'lattice' | 'bridge' | 'country' | 'gate';
+/** trunk / branch / link = highways (6 lanes, ramps); country = 2-lane country road; spur = a site's access road. */
+export type EdgeClass = 'trunk' | 'branch' | 'link' | 'country' | 'spur';
 export type CoastKind = 'south' | 'west' | null;
+/** R01 · the road family of an edge class (graph tag `net`, map style, cross-section). */
+export type RoadNet = 'highway' | 'country' | 'spur';
+export const netOf = (cls: EdgeClass): RoadNet => (cls === 'country' ? 'country' : cls === 'spur' ? 'spur' : 'highway');
+export const isMinor = (cls: EdgeClass): boolean => cls === 'country' || cls === 'spur';
 
 export interface MNode {
   key: string;
@@ -50,6 +59,8 @@ export interface EdgeRef {
   sea: boolean;
   /** optional-edge hash in [0,1) */
   h: number;
+  /** R01: metres of sea / lake water along the straight node-to-node chord (0 = dry; > 0 → a bridge crossing) */
+  water: number;
 }
 
 /** How an edge leaves a node. */
@@ -104,21 +115,27 @@ export function parseIJ(key: string): [number, number] | null {
 
 const ij = (i: number, j: number) => `${i},${j}`;
 
+/** The Lake City shore keeps its part-3 coastal nodes on row 0 up to this column / on column −1 up to this row. */
+const SHORE_I1 = 2;
+const SHORE_J1 = 2;
+
+/** True when lattice junction (i, j) exists (dry land, clear of the city / home airport; memoized). */
 export function nodeExistsIJ(i: number, j: number): boolean {
-  return (j >= 1 && i >= -1) || (j === 0 && i >= 1);
+  return getNode(ij(i, j)) !== null;
 }
 
 /** Lattice column of the coastal-bridge edge (row 0). */
 const bridgeCol = () => Math.max(1, Math.floor(cfg().bridgeCenterX / cfg().cell));
 
 // ───────────────────────────── caches ─────────────────────────────
-const nodeCache = new Map<string, MNode>();
+const nodeCache = new Map<string, MNode | null>();
 const incidentCache = new Map<string, EdgeRef[]>();
 const rescueCache = new Map<string, Set<string>>();
 const presentCache = new Map<string, EdgeRef[]>();
 const yCache = new Map<string, number>();
 const frameCache = new Map<string, Map<string, EdgeEnd>>();
 const descCache = new Map<string, EdgeDesc>();
+const waterCache = new Map<string, number>();
 onSeedChange(() => {
   nodeCache.clear();
   incidentCache.clear();
@@ -127,11 +144,12 @@ onSeedChange(() => {
   yCache.clear();
   frameCache.clear();
   descCache.clear();
+  waterCache.clear();
 });
 function trimCaches(): void {
   // bounded memory for endless travel (workers keep these forever otherwise)
-  const lim = 6000;
-  for (const m of [nodeCache, incidentCache, rescueCache, presentCache, yCache, frameCache, descCache] as Map<string, unknown>[]) {
+  const lim = 12000;
+  for (const m of [nodeCache, incidentCache, rescueCache, presentCache, yCache, frameCache, descCache, waterCache] as Map<string, unknown>[]) {
     if (m.size > lim) {
       let n = m.size - lim * 0.75;
       for (const k of m.keys()) {
@@ -146,10 +164,18 @@ function trimCaches(): void {
 export function getNode(key: string): MNode | null {
   const seed = checkSeed();
   const c = nodeCache.get(key);
-  if (c) return c;
+  if (c !== undefined) return c;
   const n = buildNode(key, seed);
-  if (n) nodeCache.set(key, n);
+  nodeCache.set(key, n); // invalid junctions (sea, lake, city) are cached too: they cost 25 terrain samples
+  if (nodeCache.size > 12000) trimCaches();
   return n;
+}
+
+/** Inside the city / home-airport rectangles grown by m. */
+export function nearHome(x: number, z: number, m: number): boolean {
+  const cb = CONFIG.world.cityBounds, ab = CONFIG.world.airportBounds;
+  if (x > cb.minX - m && x < cb.maxX + m && z > cb.minZ - m && z < cb.maxZ + m) return true;
+  return x > ab.minX - m && x < ab.maxX + m && z > ab.minZ - m && z < ab.maxZ + m;
 }
 
 function buildNode(key: string, seed: number): MNode | null {
@@ -170,17 +196,18 @@ function buildNode(key: string, seed: number): MNode | null {
     return { key, x, z, baseY: H(x, z), kind: 'junction', name: 'Seaview Junction', i: NaN, j: NaN, fixedDir: null, fixedY: null };
   }
   const p = parseIJ(key);
-  if (!p) return null;
+  if (!p || key.charCodeAt(0) === 99 /* 'c' */) return null;
   const [i, j] = p;
-  if (!nodeExistsIJ(i, j)) return null;
+  if (!Number.isFinite(i) || !Number.isFinite(j) || (i === 0 && j === 0)) return null; // (0,0) is the city
   const cell = C.cell;
   const name = PLACE_NAMES[hash32(seed, 0x4e41, i, j) % PLACE_NAMES.length];
-  if (j === 0) {
+  // the Lake City shore: the part-3 coastal nodes (the old coastlines are kept exactly around the city by W01)
+  if (j === 0 && i >= 1 && i <= SHORE_I1) {
     const x = i * cell + (hash01(seed, 21, i) * 2 - 1) * 0.08 * cell;
     const z = coastZAt(x) - C.coastInland;
     return { key, x, z, baseY: H(x, z), kind: 'coast', name, i, j, fixedDir: null, fixedY: null };
   }
-  if (i === -1) {
+  if (i === -1 && j >= 1 && j <= SHORE_J1) {
     const z = C.rowZ0 - j * cell + (hash01(seed, 22, j) * 2 - 1) * 0.08 * cell;
     const x = coastXAt(z) + C.coastInland;
     return { key, x, z, baseY: H(x, z), kind: 'coast', name, i, j, fixedDir: null, fixedY: null };
@@ -190,41 +217,65 @@ function buildNode(key: string, seed: number): MNode | null {
   let x0 = i * cell + (hash01(seed, 11, i, j) * 2 - 1) * jit * cell;
   let z0 = C.rowZ0 - j * cell + (hash01(seed, 12, i, j) * 2 - 1) * jit * cell;
   const R = C.lowSearch * (i === 0 && j === 1 ? 0.5 : 1);
+  const minSea = C.nodeMinSea ?? 150, clear = C.nodeClear ?? 1000;
   let best = Infinity, bx = x0, bz = z0, by = 0;
   for (let a = -2; a <= 2; a++) {
     for (let b = -2; b <= 2; b++) {
       const px = x0 + (a * R) / 2, pz = z0 + (b * R) / 2;
       const h = H(px, pz);
-      let v = h + 0.05 * Math.hypot(a, b) * (R / 2);
-      if (h < 2) v += 2000; // never in the sea / a lake bed
-      if (v < best) {
-        best = v;
-        bx = px;
-        bz = pz;
-        by = h;
-      }
+      const v = h + 0.05 * Math.hypot(a, b) * (R / 2);
+      // never in (or right by) the sea, a lake, a river, the city or the home airport
+      if (v >= best || h < 2 || nearHome(px, pz, clear) || !dryLand(px, pz, minSea)) continue;
+      best = v;
+      bx = px;
+      bz = pz;
+      by = h;
     }
   }
+  if (best === Infinity) return null; // no dry land around this junction: it does not exist (W01)
   x0 = bx;
   z0 = bz;
   return { key, x: x0, z: z0, baseY: by, kind: 'lattice', name, i, j, fixedDir: null, fixedY: null };
 }
 
 // ───────────────────────────── edges ─────────────────────────────
-function mkEdge(a: string, b: string, cls: EdgeClass, forced: boolean, coastal: CoastKind, sea: boolean, h: number): EdgeRef {
-  return { key: `${a}>${b}`, a, b, cls, forced, coastal, sea, h };
+function mkEdge(a: string, b: string, cls: EdgeClass, forced: boolean, coastal: CoastKind, sea: boolean, h: number, water = 0): EdgeRef {
+  return { key: `${a}>${b}`, a, b, cls, forced, coastal, sea, h, water };
+}
+
+/** Metres of sea / lake along the straight chord a → b (sampled every 50 m; memoized per edge key). */
+export function chordWater(key: string, A: { x: number; z: number }, B: { x: number; z: number }): number {
+  const c = waterCache.get(key);
+  if (c !== undefined) return c;
+  const L = Math.hypot(B.x - A.x, B.z - A.z);
+  const n = Math.max(2, Math.ceil(L / 50));
+  let wet = 0;
+  for (let k = 1; k < n; k++) {
+    const x = A.x + ((B.x - A.x) * k) / n, z = A.z + ((B.z - A.z) * k) / n;
+    const l = lakeAt(x, z);
+    if (seaDist(x, z) < 0 || l === l) wet++;
+  }
+  const w = (wet * L) / n;
+  waterCache.set(key, w);
+  return w;
 }
 
 function latticeEdge(i0: number, j0: number, i1: number, j1: number, seed: number): EdgeRef | null {
-  if (!nodeExistsIJ(i0, j0) || !nodeExistsIJ(i1, j1)) return null;
   const a = ij(i0, j0), b = ij(i1, j1);
+  const A = getNode(a), B = getNode(b);
+  if (!A || !B) return null;
   const h = hash01(seed, 0x5eed, i0, j0, i1, j1);
   const horiz = j0 === j1;
-  if (horiz && j0 === 0) return mkEdge(a, b, 'trunk', true, 'south', false, h); // south coast chain
-  if (!horiz && i0 === -1) return mkEdge(a, b, 'trunk', true, 'west', false, h); // west coast chain
-  if (horiz && i0 === -1 && j0 === 1) return mkEdge(a, b, 'trunk', true, null, false, h); // coastal west past the airport
-  if (!horiz && i0 === 0 && j0 >= 1) return mkEdge(a, b, 'trunk', true, null, false, h); // mountain highway north
-  return mkEdge(a, b, 'branch', false, null, false, h);
+  const key = `${a}>${b}`;
+  // W01 water rule: long crossings don't exist (the rescue rule picks another neighbour), short ones are bridges
+  const water = chordWater(key, A, B);
+  if (water > (cfg().maxWaterCrossing ?? 1200)) return null;
+  const shore = A.kind === 'coast' && B.kind === 'coast';
+  if (horiz && j0 === 0 && i0 >= 1) return mkEdge(a, b, 'trunk', true, shore ? 'south' : null, false, h, water); // lakeshore trunk → east
+  if (!horiz && i0 === -1 && j0 >= 1) return mkEdge(a, b, 'trunk', true, shore ? 'west' : null, false, h, water); // west shore → north
+  if (horiz && i0 === -1 && j0 === 1) return mkEdge(a, b, 'trunk', true, null, false, h, water); // coastal west past the airport
+  if (!horiz && i0 === 0 && j0 >= 1) return mkEdge(a, b, 'trunk', true, null, false, h, water); // mountain highway north
+  return mkEdge(a, b, 'branch', false, null, false, h, water);
 }
 
 /** All potential edges touching a node (present or not). */
@@ -259,7 +310,7 @@ export function incident(key: string): EdgeRef[] {
       break;
     default: {
       const p = parseIJ(key);
-      if (!p || !nodeExistsIJ(p[0], p[1])) break;
+      if (!p || !getNode(key)) break;
       const [i, j] = p;
       // right
       if (j === 0 && i === ib) out.push(mkEdge(key, 'bCB', 'trunk', true, 'south', true, 0));
@@ -380,7 +431,7 @@ export function nodeY(key: string, round = RELAX_ROUNDS): number {
 }
 
 // ───────────────────────────── node frames ─────────────────────────────
-const CLASS_RANK: Record<EdgeClass, number> = { trunk: 2, branch: 1, link: 0 };
+const CLASS_RANK: Record<EdgeClass, number> = { trunk: 2, branch: 1, link: 0, country: -1, spur: -2 };
 
 /** Departure direction/grade/linear-zone of every present edge at a node. */
 export function nodeFrame(key: string): Map<string, EdgeEnd> {
@@ -486,8 +537,8 @@ export function edgesNearRect(minX: number, minZ: number, maxX: number, maxZ: nu
   const consider = (key: string) => {
     for (const e of presentIncident(key)) if (!seen.has(e.key)) seen.set(e.key, e);
   };
-  for (let j = Math.max(0, r.j0); j <= r.j1; j++)
-    for (let i = Math.max(-1, r.i0); i <= r.i1; i++) if (nodeExistsIJ(i, j)) consider(ij(i, j));
+  for (let j = r.j0; j <= r.j1; j++)
+    for (let i = r.i0; i <= r.i1; i++) if (nodeExistsIJ(i, j)) consider(ij(i, j));
   // specials near the city / south coast
   if (minX - reach < 9000 && maxX + reach > -1500 && minZ - reach < 1500 && maxZ + reach > -3500) {
     for (const k of ['xN', 'xE', 'xCE', 'xW', 'xA', 'jCE', 'bCB']) consider(k);

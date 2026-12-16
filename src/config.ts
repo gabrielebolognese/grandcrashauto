@@ -1703,6 +1703,33 @@ export const CONFIG = {
     buildBudgetMs: 2.5, // main-thread generation/upload budget per frame
     flashHz: 2.2, // ramp warning arrows
     traffic: { perKm: 2.2, speedKmh: [95, 140], maxCars: 26, radius: 900 },
+    // R01 · endless road network (all directions, W01 water rules, country roads, spurs)
+    nodeMinSea: 150, // m: a junction needs this much land to the nearest sea (W01 signed distance)
+    nodeClear: 1000, // m: lattice junctions stay this far from the city / home-airport rectangles
+    maxWaterCrossing: 1200, // m of sea / lake along an edge chord: more → the edge is dropped (rescue picks another)
+    seaDeck: 15, // m deck over sea / lake water
+    riverDeck: 7, // m deck over rivers
+    skyDeck: 55, // m: "sky-high crossing" deck over the middle of a wide strait / sea channel
+    skyDeckMinSpan: 320, // m of open water under one bridge before it climbs to skyDeck
+    country: {
+      cell: 1600, // m offset lattice (centres at (i + ½)·cell)
+      jitter: 0.2,
+      lowSearch: 220,
+      edgeChance: 0.55,
+      lanes: 1,
+      laneW: 3.4,
+      shoulder: 1.0,
+      designRadius: 110,
+      minRadius: 90,
+      designGrade: 0.095,
+      routeRadius: 4000, // m country edges routed around the focus
+      farRadius: 3000, // m far-ribbon reach for country roads
+      teeReach: 2400, // m: a highway junction links to country nodes this close (T-junctions)
+      hwClear: 520, // m: country nodes keep this far from highway junctions / chords
+      overpass: 7.2, // m clearance of a country overpass over a highway
+      laybyEvery: 3000, // m between lay-bys
+    },
+    spur: { maxLen: 3000, routeRadius: 3000 },
   },
 
   // ───────────────────────────── navigation / map (owner: src/nav) ──────────────

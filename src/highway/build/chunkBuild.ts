@@ -508,15 +508,17 @@ export class ChunkBuilder {
     g.box(x, top - 0.7, z, fx, fz, e - 0.5, 0.7, 1.4, C_PIER);
     const hgt = top - 1.4 - ground;
     if (hgt > 1) {
-      const water = r.g[i] < 0.3;
+      const wl = r.wl ? r.wl[i] : NaN;
+      const water = r.g[i] < 0.3 || wl === wl;
       const cy = ground + hgt / 2;
-      // twin columns under the carriageways
+      // twin columns under the carriageways (sky-high crossings get stouter ones)
+      const cw = 1.1 + Math.min(0.9, hgt * 0.012);
       for (const side of [1, -1]) {
         const l = side * (e * 0.45);
         const cx = x - fz * l, cz = z + fx * l;
-        g.box(cx, cy, cz, fx, fz, 1.1, hgt / 2, 1.1, C_PIER);
-        if (water) g.box(cx, Math.max(ground + 1, CONFIG.world.waterLevel - 0.6), cz, fx, fz, 1.18, 1.2, 1.18, C_PIER_WET);
-        this.out.cols.push({ type: 'cuboid', c: [cx, cy, cz], h: [1.1, hgt / 2, 1.1], fx, fz, pitch: 0, tag: TAG_CONCRETE });
+        g.box(cx, cy, cz, fx, fz, cw, hgt / 2, cw, C_PIER);
+        if (water) g.box(cx, Math.max(ground + 1, (wl === wl ? wl : CONFIG.world.waterLevel) - 0.6), cz, fx, fz, cw + 0.08, 1.2, cw + 0.08, C_PIER_WET);
+        this.out.cols.push({ type: 'cuboid', c: [cx, cy, cz], h: [cw, hgt / 2, cw], fx, fz, pitch: 0, tag: TAG_CONCRETE });
       }
     }
   }
