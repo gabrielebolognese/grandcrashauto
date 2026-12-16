@@ -10,6 +10,7 @@ import { NeonBeat } from './beat';
 import { NeonBurn } from './burn';
 import { NEON_CFG } from './config';
 import { NeonGlitch } from './glitch';
+import { NeonKit } from './kit';
 import { NeonSky } from './sky';
 
 /**
@@ -46,7 +47,13 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
   readonly beat: NeonBeat;
   readonly glitch: NeonGlitch;
   readonly burn: NeonBurn;
+  readonly kit: NeonKit;
   drops = 0;
+  /** The realm is within ~9 km (structures stream in): refreshed every second. */
+  near = false;
+  private nearT = 0;
+  /** Runs once on the first update (index.ts wraps the target resolvers there). */
+  onFirst: (() => void) | null = null;
   time = 0;
   private lastDrop = -99;
   private lastBlastAt = -99;
@@ -61,6 +68,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     this.beat = new NeonBeat(ctx);
     this.glitch = new NeonGlitch(ctx);
     this.burn = new NeonBurn(ctx);
+    this.kit = new NeonKit(ctx);
     this.isNeonSky = BIOMES.map((d) => (d.sky as { preset?: string } | undefined)?.preset === 'neon');
     this.isGrid = BIOMES.map((d) => d.groundStyle === 'grid');
   }
@@ -76,6 +84,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
   init(): void {
     this.sky.init();
     this.glitch.init();
+    this.kit.init();
     const ev = this.ctx.events;
     this.offs.push(
       ev.on('blast', (e) => this.onBlast(e.position, e.radius, e.tier === 'nuke' ? 1 : e.tier === 'huge' ? 0.95 : e.tier === 'medium' ? 0.8 : 0.6, true)),
@@ -165,9 +174,30 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
   update(dt: number): void {
     const realDt = this.ctx.engine.realDt ?? dt;
     this.time += realDt;
+    if (this.onFirst) {
+      const f = this.onFirst;
+      this.onFirst = null;
+      try {
+        f();
+      } catch {
+        /* optional */
+      }
+    }
     this.beat.update(realDt, this.sky.weight);
     this.sky.update(realDt, this.time, this.beat.pulse + this.beat.surge);
     this.burn.update();
+    this.nearT -= realDt;
+    if (this.nearT <= 0) {
+      this.nearT = 1;
+      let w = 0;
+      try {
+        w = this.ctx.terrain?.biomeWeightNear?.('neon', 9000) ?? 0;
+      } catch {
+        w = 0;
+      }
+      this.near = w > 0 || this.sky.weight > 0.01 || NEON_CFG.sky === 'on';
+    }
+    this.kit.update(dt, this.near || this.sky.weight > 0.01, this.beat.surge);
     // grid pattern phase: origin offset mod 3200 m in doubles (exact across shifts, no float32 loss far out)
     const o = this.ctx.origin.offset;
     NEON_UNIFORMS.uNeonOrigin.value.set(((o.x % 3200) + 3200) % 3200, ((o.z % 3200) + 3200) % 3200);
@@ -201,6 +231,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
       drops: this.drops,
       wave: this.wave.on ? Math.round(this.wave.t * NEON_CFG.waveSpeed) : null,
       burns: this.burn.count,
+      kit: this.kit.stats(),
       skyMode: NEON_CFG.sky,
       seed: CONFIG.game.seed,
     };
@@ -213,6 +244,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     this.glitch.dispose();
     this.burn.dispose();
     this.beat.dispose();
+    this.kit.dispose();
     NEON_UNIFORMS.uGridWave.value.w = 0;
   }
 }

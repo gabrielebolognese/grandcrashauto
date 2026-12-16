@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 174 · 2026-12-16
+Endpoint version: 175 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -605,6 +605,18 @@ shader compile). The world clock keeps running: `time 12:00` in the realm still 
 - **Grid burns:** blasts burn dark craters into the grid that stay: charred glass, broken flickering line stubs and
   sparks around the rim (up to 96 remembered craters).
 - Explosions here use F01's `neon` style. Palms pop, pylons fall over, shards shatter when hit.
+- **Neon pyramids** (100–600 m, one in ~40 % of the 1.5 km cells): dark mirror-glass bodies with blazing district-
+  coloured edge tubes, scan lines climbing their faces on the beat; a soft halo shell around every tube, so they glow
+  on every quality tier (bloom or not), and far edges stay visible as thin glowing lines 10+ km away. They are solid
+  (crash into them) and destructible: a big blast or a plane hitting one **shatters** it — its edges and scan bands
+  burst into up to 1,500 tumbling glowing sticks (6 s), a huge magenta neon fireball with a shock ring, the bass drop,
+  a burnt crater in the grid, and a moment of slow-mo when you are close. Also **neon arches** (300 m) and
+  **floating rings** (200 m, slowly turning, 120–320 m up): fly through a ring and it flares white with a chime
+  (`💫 RING ×n`).
+- **Landmarks** (one set per ~24 km of realm): the **Neon Grand Pyramid** (1.2 km, five colour tiers stacked pink →
+  green → cyan → orange → ultraviolet, a white-hot spike on top), the **Sun Gate** 4 km west of it (a 460 m nested
+  pink/orange/gold arch: from its viewpoint 1.3 km north you look south through it at the retro sun) and the
+  **Lightwell** 4 km east (a white beam 5 km into the sky).
 
 Commands:
 - `district` → the colour district you are in. `district <pink|green|cyan|orange|uv> [agl N]` → teleport into the
@@ -612,11 +624,19 @@ Commands:
   the retro sun. Example: `district green`.
 - `drop` → force a bass drop at the crosshair (where the camera looks, ≤ 4 km); `drop boom` adds a huge neon blast
   there (which also burns the grid).
+- `pyramid` → the nearest neon pyramid + what is drawn; `pyramid go` → a viewpoint in front of the biggest pyramid
+  within 4 km, approached from the north (retro sun behind it); `pyramid go grand` → 4.5 km north of the Grand
+  Pyramid, 600 m up; `pyramid break [grand]` → shatter it now.
+- Targets for `fly … target …` / `target …` (when a neon realm is within ~30 km): `pyramid` (the biggest one within
+  4 km, aimed at a third of its height), `grand pyramid`, `sun gate`, `lightwell`, `ring`. Example (the jumbo strike):
+  `biome go neon agl 600; district pink; fly jumbo agl 300 speed 160 target pyramid in 12; cam director; wait 20`.
 - `neon` → realm status (district, sky weight, beat, drops, burns); `neon sky on|off|auto` (on = eternal night
   anywhere, for filming), `neon bpm <30..240>`, `neon burns clear`.
 - State: `gca.json().features.neon` → `{ sky, district, beat, bpm, drops, wave, burns, skyMode }`;
   `gca.json().features.world.biome === 'neon'` and `.district` = the colour under you (`'pink'` …).
-- Places (Teleport → Places/Biomes): `neon.district.pink|green|cyan|orange|uv` ("Neon realm · Synth Pink district" …).
+- Places (Teleport → Places/Biomes): `neon.district.pink|green|cyan|orange|uv` ("Neon realm · Synth Pink district" …),
+  `neon.grandPyramid` (Neon Grand Pyramid), `neon.sunGate` (Sun Gate), `neon.lightwell` (Lightwell).
+- `gca.json().features.neon.kit` → `{ items, tubes, bodies, rings, solid, broken, shattered, sticks, ringPasses }`.
 
 Filmable scene — "Border snap at noon": `time 12:00; weather clear; biome go neon agl 400; wait 4; district pink;
 wait 3; drop boom; wait 6` (noon sky turns to eternal night, then a pink district, a neon blast, the grid rippling out
@@ -2623,6 +2643,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v175 · 2026-12-16:** The Neon realm now has glowing glass pyramids, arches and floating rings, plus the 1.2 km Neon Grand Pyramid, the Sun Gate and the Lightwell (Teleport > Places). Crash a jumbo into one (pyramid go, then fly jumbo target pyramid) and it shatters into thousands of tumbling neon sticks; fly through a ring for a chime.
 
 - **v174 · 2026-12-16:** Teleporting a plane to 500 m / 3 km / 10 km now measures the height over the ground under you; teleport wonder.stone-arch / teleport violet / teleport biome neon resolve by kind, name or biome key (places lists every id). Hover a Teleport card and the destination starts streaming (once Z09 lands).
 
