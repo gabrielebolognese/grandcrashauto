@@ -12,7 +12,6 @@ const GRAV = 9.81;
 const ZERO = { x: 0, y: 0, z: 0 };
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _q = new THREE.Quaternion();
-const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _lw = new THREE.Vector3();
 const _lv = { x: 0, y: 0, z: 0 };
@@ -21,6 +20,36 @@ const smooth01 = (x: number) => {
   const t = clamp(x, 0, 1);
   return t * t * (3 - 2 * t);
 };
+
+/** What nobody at the controls changes each step: flight-path angle, heading, speed, bank (a Ghost is one too). */
+interface Drift {
+  gamma: number;
+  heading: number;
+  speed: number;
+  bank: number;
+}
+/** The predictor's copy (no allocation per prediction). */
+const _sim: Drift = { gamma: 0, heading: 0, speed: 0, bank: 0 };
+
+/**
+ * One step of the ghost controller (`age` = game s since you left it; fly() and predict() share it). The nose drops
+ * into a dive that steepens over diveRamp s (sooner and steeper when hurt), one wing goes down and the turn tightens
+ * into a spiral (a torn / dead side rolls it harder and further: asym), gravity winds the speed up.
+ */
+function drift(g: Ghost, s: Drift, age: number, dt: number): void {
+  const C = BECOME;
+  const a = Math.abs(g.asym);
+  const ramp = Math.max(1, C.diveRamp * (1 - 0.6 * g.hurt));
+  const dmax = Math.min(1.3, C.diveMax + 0.3 * g.hurt);
+  const want = Math.min(g.gamma0, -(C.diveMin + (dmax - C.diveMin) * smooth01(age / ramp)));
+  s.gamma += clamp(want - s.gamma, -C.pitchRate * dt, C.pitchRate * dt);
+  s.speed = clamp(s.speed + (-GRAV * Math.sin(s.gamma) * 0.85 - (s.speed - g.cruise) * 0.03) * dt, g.cruise * C.speedMin, g.cruise * C.speedMax);
+  const bw = g.spiral * Math.min(Math.min(1.35, C.bankMax + 0.45 * a), C.bank0 + 0.3 * a + age * C.bankRate * (1 + 3 * a));
+  const rr = C.rollRate * (1 + 2 * a) * dt;
+  s.bank += clamp(bw - s.bank, -rr, rr);
+  // coordinated turn: left wing down (+) = yaw grows (toward +X, a left turn)
+  s.heading += ((GRAV * Math.tan(s.bank)) / Math.max(30, s.speed)) * C.turnK * dt;
+}
 
 /** A plane you left in the air: a sky plane (ctx.skyTraffic) flown by the ghost controller below. */
 export interface Ghost {
@@ -40,6 +69,10 @@ export interface Ghost {
   bank: number;
   spiral: 1 | -1;
   cruise: number;
+  /** Its damage at the hand-over: asym −1..1 (+ = the LEFT side lost more: torn left wing, dead left engines → it
+   * rolls left, harder) and hurt 0..1 (how much sooner and steeper it dives). A whole airframe = 0, 0. */
+  asym: number;
+  hurt: number;
   /** Predicted impact (LOCAL) and game seconds to it when predicted at `predAt` (< 0 = not descending yet). */
   readonly impact: THREE.Vector3;
   eta: number;
@@ -53,14 +86,15 @@ export interface Ghost {
 /**
  * G03 LEAVE-BEHIND (T2): the plane you leave in the air does not go back to its stand any more. Become anything else
  * (hero, car, jet…) or board another sky plane while flying, and your old plane stays in the sky with nobody at the
- * controls (P04 `ctx.skyTraffic.adopt`, pilotless): its nose drops, a wing goes down, it winds into a steepening
- * spiral dive and ploughs into whatever is below, a real breakup. Burning engines keep burning. The director offers
- * WATCH IT (follow it down to the impact). A plane → plane swap moves the old one aside so the two never touch.
+ * controls: its nose drops, a wing goes down, it winds into a steepening spiral dive and ploughs into whatever is below,
+ * a real breakup. The director offers WATCH IT (follow it down to the impact).
  *
- * The pose is captured every frame while you fly (no hook in the plane system: when `controlChanged` /
- * `skytraffic.boarded` arrive, the flight is already torn down) and extrapolated by the physics steps since.
- * TODO(G03): hand over the real airframe (its damage: torn wings, broken joints) once the plane system can release it
- * (asked T7: `planes.release()` → `skyTraffic.adopt({ visual, tracked })`); a fresh airframe of the same type for now.
+ * The plane system (T7) decides and does the hand-over: it gives the REAL airframe (torn parts, broken joints,
+ * charring, burning engines and their fires) to the sky as a pilotless plane (`skyTraffic.adopt`), moves it aside on a
+ * plane → plane swap, and emits 'planes.leftBehind' {skyId} synchronously (gate: CONFIG.features.become.leaveBehind +
+ * this session switch through `ctx.features.become.leaveBehind`, minSpeed / minAgl, intact and airborne). Here: the
+ * ghost controller that flies it down (shaped by its damage: a torn wing / dead engines on one side roll it into that
+ * side, harder and sooner), the impact prediction, the map mark and WATCH IT.
  */
 export class LeaveBehind {
   readonly ghosts: Ghost[] = [];
@@ -69,33 +103,17 @@ export class LeaveBehind {
   /** Ghost planes made this session. */
   made = 0;
   private clock = 0;
-  private sinceCap = 0;
   private predT = 0;
   private unsubs: (() => void)[] = [];
-  private readonly cap = {
-    ok: false,
-    type: 'jumbo' as PlaneTypeId,
-    pos: new THREE.Vector3(),
-    quat: new THREE.Quaternion(),
-    vel: new THREE.Vector3(),
-    agl: 0,
-    span: 30,
-    length: 30,
-    fires: [false, false, false, false],
-  };
 
   constructor(private readonly ctx: GameContext) {}
 
   init(): void {
     const ev = this.ctx.events;
     this.unsubs.push(
-      ev.on('controlChanged', (e) => this.onSwap(e.mode === 'plane')),
-      ev.on('skytraffic.boarded', () => this.onSwap(true)),
-      // T7 (asked): the plane system hands the REAL airframe (its damage) to the sky itself and says which id
-      (ev as unknown as { on(n: string, f: (e: unknown) => void): () => void }).on('planes.leftBehind', (e) => this.onHanded(e)),
+      // the plane system handed your airframe to the sky (Become away, a mid-air swap, boarding a sky plane)
+      ev.on('planes.leftBehind', (e) => this.onHanded(e.skyId)),
       ev.on('originShift', ({ delta }) => {
-        this.cap.pos.x -= delta.x;
-        this.cap.pos.z -= delta.z;
         for (const g of this.ghosts) {
           g.impact.x -= delta.x;
           g.impact.z -= delta.z;
@@ -120,105 +138,23 @@ export class LeaveBehind {
     this.ctx.director?.offer?.(null, 'become.ghost');
   }
 
-  /** Physics steps since the last capture (the swap extrapolates the pose by them). */
-  postStep(dt: number): void {
-    this.sinceCap += dt;
-  }
-
   update(dt: number): void {
     this.clock += dt;
-    this.capture();
-    this.sinceCap = 0;
     if (this.ghosts.length) this.tend(dt);
   }
 
-  // ─────────────────────────────── capture + swap ───────────────────────────────
-  /** Where your plane is right now, while you fly it intact (cheap: copies, no allocation). */
-  private capture(): void {
-    const { ctx } = this;
-    const P = ctx.planes;
-    const c = this.cap;
-    c.ok = false;
-    if (ctx.game.mode !== 'plane' || !P.active || P.crashed || P.wrecked === true || !P.currentType) return;
-    const s = P.state;
-    const root = P.visual?.root;
-    if (!root || s.onGround) return;
-    root.getWorldPosition(c.pos);
-    root.getWorldQuaternion(c.quat);
-    if (!Number.isFinite(c.pos.x + c.pos.y + c.pos.z)) return;
-    c.vel.copy(s.velocity);
-    c.agl = s.altitudeAgl;
-    c.type = P.currentType;
-    c.span = P.visual?.dims.span ?? 30;
-    c.length = P.visual?.dims.length ?? 30;
-    for (let i = 0; i < 4; i++) {
-      const e = s.engines[i];
-      c.fires[i] = !!e && (e.status === 'fire' || e.status === 'destroyed');
-    }
-    c.ok = true;
-  }
-
-  /** You just swapped (Become) or boarded a sky plane: was the old controllable a plane in the air? */
-  private onSwap(newIsPlane: boolean): void {
-    const c = this.cap;
-    if (!c.ok) return;
-    c.ok = false; // one ghost per flight
-    if (!this.enabled || !BECOME.leaveBehind) return;
-    const sky = this.ctx.skyTraffic;
-    if (!sky) return;
-    if (c.agl < 6 || (c.vel.length() < BECOME.minSpeed && c.agl < BECOME.minAgl)) return;
-    try {
-      this.leave(sky, newIsPlane);
-    } catch (err) {
-      reportError('[become] leave-behind failed', err);
-    }
-  }
-
-  /** The plane system handed your airframe to the sky (sky id): fly it like a ghost, no fresh copy. */
-  private onHanded(e: unknown): void {
-    const id = Number((e as { skyId?: unknown } | null)?.skyId);
+  // ─────────────────────────────── hand-over ───────────────────────────────
+  /** The plane system handed your airframe to the sky (sky id): the ghost controller flies it down. */
+  private onHanded(id: number): void {
     const sky = this.ctx.skyTraffic;
     const p = Number.isFinite(id) && sky ? sky.byId(id) : null;
     if (!sky || !p || p.gone || p.hit || this.ghosts.some((g) => g.id === id)) return;
-    this.cap.ok = false;
     if (!this.enabled || !BECOME.leaveBehind) return;
     try {
-      this.attach(sky, p, p.vel, p.visual.root.quaternion, p.visual.dims.length, p.visual.dims.span);
+      this.attach(sky, p);
     } catch (err) {
       reportError('[become] leave-behind (handed) failed', err);
     }
-  }
-
-  private leave(sky: ISkyTraffic, newIsPlane: boolean): void {
-    const { ctx } = this;
-    const c = this.cap;
-    const pos = _v.copy(c.pos).addScaledVector(c.vel, Math.min(this.sinceCap, 0.1));
-    // someone already handed it to the sky (H06 vacating it…): one plane, not two
-    for (const p of sky.all()) {
-      if (!p.gone && !p.hit && p.type === c.type && p.pos.distanceToSquared(pos) < 900) return;
-    }
-    // a plane → plane swap: the new plane sits right here → the old one moves aside (left), back and down
-    const hl = Math.hypot(c.vel.x, c.vel.z);
-    const fx = hl > 1 ? c.vel.x / hl : 0;
-    const fz = hl > 1 ? c.vel.z / hl : 1;
-    if (newIsPlane && ctx.game.mode === 'plane' && ctx.planes.active) {
-      const np = ctx.planes.state.position;
-      const need = (c.span + (ctx.planes.visual?.dims.span ?? c.span)) * 0.5 + BECOME.swapGap;
-      if (np.distanceToSquared(pos) < need * need * 1.6) {
-        // left = (fz, 0, -fx) (CLAUDE.md: right = (-cos yaw, 0, sin yaw))
-        pos.x += fz * need - fx * c.length * 0.3;
-        pos.z += -fx * need - fz * c.length * 0.3;
-        pos.y -= BECOME.swapDrop;
-      }
-    }
-    this.makeRoom(sky);
-    const id = sky.adopt({ type: c.type, pos, quat: c.quat, vel: c.vel, pilotless: true });
-    const p = sky.byId(id);
-    if (!p) return;
-    const g = this.attach(sky, p, c.vel, c.quat, c.length, c.span);
-    // burning engines burn on (TODO(G03): the real airframe keeps its own damage once T7 hands it over)
-    const hp = CONFIG.missiles.skyPartHp;
-    for (let i = 0; i < 4; i++) if (c.fires[i]) sky.damage(g.id, `engine${i + 1}`, hp * 1.05);
   }
 
   /** Too many ghosts: the oldest goes straight down. */
@@ -232,17 +168,67 @@ export class LeaveBehind {
   }
 
   /** Take the sky plane over with the ghost controller, tell everyone, offer WATCH IT. */
-  private attach(sky: ISkyTraffic, p: SkyPlane, vel: THREE.Vector3, quat: THREE.Quaternion, length: number, span: number): Ghost {
+  private attach(sky: ISkyTraffic, p: SkyPlane): Ghost {
     const { ctx } = this;
     this.makeRoom(sky);
-    const g = this.makeGhost(p.id, p.type, length, span, vel, quat);
+    const g = this.makeGhost(p.id, p.type, p.visual.dims.length, p.visual.dims.span, p.vel, p.visual.root.quaternion);
+    this.assess(g, p);
     sky.control(p.id, g.ctrl);
     this.ghosts.push(g);
     this.made++;
     ctx.events.emit('become.leftBehind', { id: p.id, type: p.type, position: p.pos.clone() });
-    ctx.events.emit('toast', { text: `👻 Your ${SKY_LABEL[p.type] ?? p.type} flies on with nobody at the controls`, ms: 2400 });
+    const name = SKY_LABEL[p.type] ?? p.type;
+    const side = g.asym > 0 ? 'left' : 'right';
+    const text =
+      Math.abs(g.asym) >= 0.25
+        ? `👻 Your ${name} rolls into its crippled ${side} side, nobody at the controls`
+        : g.hurt >= 0.25
+          ? `👻 Your ${name} limps on, hurt, with nobody at the controls`
+          : `👻 Your ${name} flies on with nobody at the controls`;
+    ctx.events.emit('toast', { text, ms: 2400 });
     this.offer(g, BECOME.offerSeconds);
     return g;
+  }
+
+  /**
+   * How the real airframe is hurt (once, at the hand-over): wing area lost and engines dead per side. A torn left wing
+   * drops the left side, a dead left engine yaws the nose left (asymmetric thrust): both roll it into a left spiral,
+   * harder the worse it is (asym); losses on both sides make it dive sooner and steeper (hurt). Root space: LEFT = +X.
+   */
+  private assess(g: Ghost, p: SkyPlane): void {
+    const v = p.visual;
+    const hp = CONFIG.missiles.skyPartHp;
+    let wl = 0, wr = 0, lostL = 0, lostR = 0, el = 0, er = 0, deadL = 0, deadR = 0, eAll = 0, eDead = 0;
+    for (const part of v.parts) {
+      const side = part.com.x > 0.5 ? 1 : part.com.x < -0.5 ? -1 : 0;
+      const on = part.object.parent === v.root;
+      if (part.kind === 'wing' && side) {
+        const a = part.liftArea ?? part.halfExtents.x * part.halfExtents.z * 4;
+        if (side > 0) {
+          wl += a;
+          if (!on) lostL += a;
+        } else {
+          wr += a;
+          if (!on) lostR += a;
+        }
+      } else if (part.kind === 'engine') {
+        const dead = !on || (p.dmg?.get(part.name) ?? 0) >= hp;
+        eAll++;
+        if (dead) eDead++;
+        if (side > 0) {
+          el++;
+          if (dead) deadL++;
+        } else if (side < 0) {
+          er++;
+          if (dead) deadR++;
+        }
+      }
+    }
+    const wingL = wl > 0 ? lostL / wl : 0, wingR = wr > 0 ? lostR / wr : 0;
+    const engL = el ? deadL / el : 0, engR = er ? deadR / er : 0;
+    g.asym = clamp((wingL - wingR) * 1.6 + (engL - engR) * 0.45, -1, 1);
+    g.hurt = clamp((wingL + wingR) * 0.9 + (eAll ? (eDead / eAll) * 0.35 : 0) + (p.tracked?.brokenJoints.size ? 0.15 : 0) + p.limp * 0.2, 0, 1);
+    if (Math.abs(g.asym) > 0.05) g.spiral = g.asym > 0 ? 1 : -1;
   }
 
   private makeGhost(id: number, type: PlaneTypeId, length: number, span: number, vel: THREE.Vector3, quat: THREE.Quaternion): Ghost {
@@ -261,6 +247,8 @@ export class LeaveBehind {
       bank,
       spiral: Math.abs(bank) > 0.08 ? (bank > 0 ? 1 : -1) : id % 2 ? 1 : -1,
       cruise,
+      asym: 0,
+      hurt: 0,
       impact: new THREE.Vector3(),
       eta: -1,
       predAt: 0,
@@ -275,27 +263,18 @@ export class LeaveBehind {
 
   // ─────────────────────────────── the ghost controller (fixed step, from AirTraffic) ───────────────────────────────
   /**
-   * Nobody at the controls: the nose drops into a dive that steepens over diveRamp s (a plane left diving keeps
-   * diving, one left climbing arcs over), one wing goes down and the turn tightens into a spiral, gravity winds the
-   * speed up. Ends on the ground: near you the colliders and the breakup do it (a real crash), far away the analytic
-   * ground does (like the sky's own planes).
+   * Nobody at the controls (`drift`: a plane left diving keeps diving, one left climbing arcs over). Ends on the
+   * ground: near you the colliders and the breakup do it (a real crash), far away the analytic ground does (like the
+   * sky's own planes).
    */
   private fly(g: Ghost, p: SkyPlane, b: RAPIER_T.RigidBody, dt: number): void {
-    const C = BECOME;
     g.t += dt;
     const t = b.translation();
     if (t.y < this.groundY(t.x, t.z) + 1.5) {
       this.crash(g, p);
       return;
     }
-    const want = Math.min(g.gamma0, -(C.diveMin + (C.diveMax - C.diveMin) * smooth01(g.t / Math.max(1, C.diveRamp))));
-    g.gamma += clamp(want - g.gamma, -C.pitchRate * dt, C.pitchRate * dt);
-    g.speed += (-GRAV * Math.sin(g.gamma) * 0.85 - (g.speed - g.cruise) * 0.03) * dt;
-    g.speed = clamp(g.speed, g.cruise * C.speedMin, g.cruise * C.speedMax);
-    const bw = g.spiral * Math.min(C.bankMax, C.bank0 + g.t * C.bankRate);
-    g.bank += clamp(bw - g.bank, -C.rollRate * dt, C.rollRate * dt);
-    // coordinated turn: left wing down (+) = yaw grows (toward +X, a left turn)
-    g.heading += ((GRAV * Math.tan(g.bank)) / Math.max(30, g.speed)) * C.turnK * dt;
+    drift(g, g, g.t, dt);
     const cg = Math.cos(g.gamma);
     _lv.x = Math.sin(g.heading) * cg * g.speed;
     _lv.y = Math.sin(g.gamma) * g.speed;
@@ -416,19 +395,17 @@ export class LeaveBehind {
       }
       return;
     }
-    const C = BECOME;
-    let gam = g.gamma, hd = g.heading, sp = g.speed, bk = g.bank, tt = 0;
+    const s = _sim;
+    s.gamma = g.gamma;
+    s.heading = g.heading;
+    s.speed = g.speed;
+    s.bank = g.bank;
+    let tt = 0;
     const step = 0.5;
     for (let k = 0; k < 40; k++) {
-      const age = g.t + tt;
-      const want = Math.min(g.gamma0, -(C.diveMin + (C.diveMax - C.diveMin) * smooth01(age / Math.max(1, C.diveRamp))));
-      gam += clamp(want - gam, -C.pitchRate * step, C.pitchRate * step);
-      sp = clamp(sp + (-GRAV * Math.sin(gam) * 0.85 - (sp - g.cruise) * 0.03) * step, g.cruise * C.speedMin, g.cruise * C.speedMax);
-      const bw = g.spiral * Math.min(C.bankMax, C.bank0 + age * C.bankRate);
-      bk += clamp(bw - bk, -C.rollRate * step, C.rollRate * step);
-      hd += ((GRAV * Math.tan(bk)) / Math.max(30, sp)) * C.turnK * step;
-      const cg = Math.cos(gam);
-      const nx = x + Math.sin(hd) * cg * sp * step, ny = y + Math.sin(gam) * sp * step, nz = z + Math.cos(hd) * cg * sp * step;
+      drift(g, s, g.t + tt, step);
+      const cg = Math.cos(s.gamma);
+      const nx = x + Math.sin(s.heading) * cg * s.speed * step, ny = y + Math.sin(s.gamma) * s.speed * step, nz = z + Math.cos(s.heading) * cg * s.speed * step;
       tt += step;
       const gy = this.groundY(nx, nz);
       if (ny <= gy) {
@@ -443,9 +420,10 @@ export class LeaveBehind {
       z = nz;
     }
     // still in the air after 20 s: straight on from there
-    const vy = Math.sin(gam) * sp;
+    const vy = Math.sin(s.gamma) * s.speed;
     if (vy > -1) return;
-    const vh = Math.cos(gam) * sp;
+    const vh = Math.cos(s.gamma) * s.speed;
+    const hd = s.heading;
     let gy = this.groundY(x, z);
     let t2 = 0;
     for (let k = 0; k < 3; k++) {
@@ -514,7 +492,7 @@ export class LeaveBehind {
   }
 
   /** Agent state / commands: one row per ghost (allocates: readers only). */
-  rows(): { id: number; type: PlaneTypeId; alt: number; speedKmh: number; dive: number; impactIn: number; falling: boolean; down: boolean }[] {
+  rows(): { id: number; type: PlaneTypeId; alt: number; speedKmh: number; dive: number; bank: number; hurt: number; impactIn: number; falling: boolean; down: boolean }[] {
     const sky = this.ctx.skyTraffic;
     return this.ghosts.map((g) => {
       const p = sky?.byId(g.id);
@@ -525,6 +503,8 @@ export class LeaveBehind {
         alt: Math.round(p?.pos.y ?? 0),
         speedKmh: Math.round((p?.vel.length() ?? 0) * 3.6),
         dive: Math.round((-g.gamma * 180) / Math.PI),
+        bank: Math.round((g.bank * 180) / Math.PI),
+        hurt: +g.hurt.toFixed(2),
         impactIn: e > 0 ? +e.toFixed(1) : -1,
         falling: !!p?.hit,
         down: g.down,

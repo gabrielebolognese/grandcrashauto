@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 197 · 2026-12-16
+Endpoint version: 198 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1486,7 +1486,10 @@ flying.** Become anything else while you fly (`foot` = you skydive, a car falls,
 plane stays in the sky with nobody at the controls (a P04 sky plane named "… · nobody at the controls"): within a few
 seconds its nose drops, one wing goes down, it winds into a steepening spiral dive (≈ 12° → 50° over 16 s, speed
 building up to 1.7× cruise) and ploughs into whatever is below: a real breakup, fire, debris, the crash ring on the map.
-Engines that were burning keep burning. A plane → plane swap (`become plane.viper` in a jumbo) parks the old one off your
+It is the REAL airframe with all its damage: torn wing tips, lost engines, charring, broken joints, burning engines
+and their fires stay on it. A crippled one flies like it: a torn wing or dead engines on one side roll it into that
+side, harder and further (up to ~75° of bank, a tight corkscrew), and a badly hurt one noses over sooner and dives
+steeper (toast "… rolls into its crippled left side"). A plane → plane swap (`become plane.viper` in a jumbo) parks the old one off your
 left wing, a little back and down: it peels away and spirals off beside you. Only when it was moving > 20 m/s or > 50 m
 up; at most 3 at once (a 4th sends the oldest straight down); one still flying after 150 s falls.
 
@@ -1499,12 +1502,13 @@ the camera back.
 
 | Command | Effect |
 |---|---|
-| `ghost` (alias `leavebehind`) | your planes in the sky: id, altitude, speed, dive angle, impact countdown |
+| `ghost` (alias `leavebehind`) | your planes in the sky: id, altitude, speed, dive and bank angles, damage (hurt %), impact countdown |
 | `ghost watch [#id]` | WATCH IT: the director follows your newest (or that) plane down to the crash |
 | `ghost drop [#id]` | it falls now (hit: no more flying, gravity) |
 | `ghost on` / `ghost off` | leave-behind on (default) / off (a plane you leave goes back to its stand) |
 
-`gca.json().features.become` = `{ leaveBehind, made, ghosts: [{ id, type, alt, speedKmh, dive, impactIn, falling, down }] }`.
+`gca.json().features.become` = `{ leaveBehind, made, ghosts: [{ id, type, alt, speedKmh, dive, bank, hurt, impactIn, falling, down }] }`
+(`bank` degrees, + = left wing down; `hurt` 0..1).
 Ids are sky-traffic ids: `shootdown`, `nuke`, `watch`, `traffic info <id>` work on them too.
 
 Filmable scene ("ghost projectile"): `become plane.jumbo agl 2500; wait 3; become foot; wait 1; ghost watch; wait 30`
@@ -1512,6 +1516,9 @@ Filmable scene ("ghost projectile"): `become plane.jumbo agl 2500; wait 3; becom
 `become plane.jumbo agl 1200; teleport at 0 2600 agl 1200 heading 0; wait 1; become plane.viper; ghost watch; wait 30`
 (2.6 km south of the city centre heading north: it comes down around the city; you stay in a jet beside it). Side by side:
 `become plane.airliner agl 1500; wait 3; become plane.viper; wait 8` (the airliner peels off your left wing).
+Crippled corkscrew: `become plane.jumbo agl 2500; wait 2; engine 1; wait 1; engine 2; wait 2; become foot; wait 1; ghost watch; wait 30`
+(the jumbo's left pair of engines blown, then you jump: the burning jumbo rolls hard into its dead left side and
+corkscrews down, filmed by the director).
 
 ### G14 · Bookmarks & share links
 
@@ -2857,6 +2864,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v198 · 2026-12-16:** A plane you leave in the air (become anything else while flying) is now always the real airframe with its damage, and flies like it: blow the left engines (1, 2) of a jumbo, then become foot: it rolls hard into its dead side and corkscrews down. 'ghost' shows bank and damage; 'ghost watch' films it.
 
 - **v197 · 2026-12-16:** Log trucks no longer stutter the first time their load comes off (the log material is prepared while the game loads).
 

@@ -130,21 +130,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   pill, `GodHost.tabBadge`). Interim "How often" slider `god.chaosRate` (index.ts) writes `ctx.features.chaos.rateScale`
   (0–3), session only like `chaos rate N`. Hook: F06's Codex pad line (`// T2 hook (G01)`: A selects in the menu).
 
-- **G03 slice 1, leave-behind** (ASK from T7 after P04, landed v154 + v158). Feature `src/features/become/` (name
-  'become', `ids: []` until G03 is complete, slot postVehicle, `ctx.features.become: BecomeApi` {ghosts, watch, watchSoon,
-  drop, leaveBehind}; config `CONFIG.features.become`). `LeaveBehind.ts`: captures your plane's pose every frame while you
-  fly intact in the air (visual root world pos/quat, state velocity, engine fires; `postStep` counts physics steps since
-  → extrapolation); on `controlChanged` (any Become) or `skytraffic.boarded` it `skyTraffic.adopt`s a FRESH pilotless
-  airframe there (dedupe: skip if a same-type sky plane is within 30 m; plane → plane swaps park it off your left wing,
-  back and down so the two never touch; burning engines re-applied with `skyTraffic.damage`) and flies it with
-  `skyTraffic.control` = ghost controller (nose drops: dive diveMin → diveMax over diveRamp s, spiral bank, gravity speed
-  in [0.5, 1.7] × cruise; analytic ground ends it far from you, colliders + breakup near you). Max 3 (a 4th `markHit`s
-  the oldest), ghostLife 150 s. Predicts the impact at 4 Hz (simulates its controller 20 s ahead, else straight on;
-  ballistic once hit) → map mark `become.ghost.<id>` (glow + `👻 N s`) + WATCH IT re-offer under 14 s. Already listens
-  (duck-typed) for T7's future `planes.leftBehind { skyId }` (asked: hand over the REAL airframe with its damage).
-  Command `ghost [watch|drop|on|off]` (alias leavebehind), agent state `become`, Codex G03 (partial), god Become tab
-  group "Leave-behind" (switch + watch card, built in `god/tabs/become.ts`, not GodItems: GodItem.tab has no 'become').
-  Fragment `public/endpoint/features/G03.md` (leave-behind part).
+- **G03 slice 1, leave-behind** (ASK from T7 after P04, landed v154 + v158; real airframe since T7's v193). Feature
+  `src/features/become/` (name 'become', `ids: []` until G03 is complete, slot postVehicle, `ctx.features.become:
+  BecomeApi` {ghosts, watch, watchSoon, drop, leaveBehind}; config `CONFIG.features.become`). **The plane system (T7)
+  decides and does the hand-over** (`PlaneSystem.canLeaveBehind` / `leaveInSky`: gate = `features.become.leaveBehind`
+  + our minSpeed / minAgl, intact + airborne; the REAL airframe with its damage + fires → `skyTraffic.adopt` pilotless,
+  moved aside by our swapGap / swapDrop on plane → plane swaps; emits typed `'planes.leftBehind' {skyId, type}`
+  (src/plane/jetEvents.ts) synchronously for Become exits, switchType swaps and boarding while flying). `LeaveBehind.ts`
+  only listens to that (no pose capture, no fresh airframe any more) and flies it with `skyTraffic.control` = the ghost
+  controller: `drift()` (pure, shared by fly() and predict(): nose drops diveMin → diveMax over diveRamp s, spiral bank,
+  gravity speed in [0.5, 1.7] × cruise; analytic ground ends it far from you, colliders + breakup near you), shaped by
+  `assess()` at the hand-over: `asym` −1..1 (wing area lost + dead engines per side, root +X = left → spiral side,
+  bank up to 1.35 rad, faster roll) and `hurt` 0..1 (dives sooner / steeper). Max 3 (a 4th `markHit`s the oldest),
+  ghostLife 150 s. Predicts the impact at 4 Hz (20 s of drift, else straight on; ballistic once hit) → map mark
+  `become.ghost.<id>` (glow + `👻 N s`) + WATCH IT re-offer under 14 s. Command `ghost [watch|drop|on|off]` (alias
+  leavebehind), agent state `become` (rows + bank, hurt), Codex G03 (partial), god Become tab group "Leave-behind"
+  (switch + watch card, built in `god/tabs/become.ts`, not GodItems: GodItem.tab has no 'become'). Fragment
+  `public/endpoint/features/G03.md` (leave-behind part).
 - F03 additions: `Director.follow(DirectorFollow)` (subject Object3D + predict(out) → game s + alive() + velocity?):
   forced 'pre' sequence of flyby passes, cut to the anticipation lens when eta ≤ antLead, impact via alive() false or an
   event near the predicted point, then wide / orbit; `DirectorFeature.offer(o | null, id?)` = context HUD button
@@ -267,8 +269,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - G03 rest: quick list (Y / View+Y / long-press ☰), `become.ts` rules (applyRules + altitude chips → ControlManager),
   swap flash / FOV punch, car leave-behind (V01 `fleet.*` cars: spawn their twin with the car's velocity), `become …
-  keep|drop` override, then `ids: ['G03']` in `features/become/index.ts`. When T7 lands `planes.leftBehind`, delete the
-  fresh-airframe path in `LeaveBehind.leave()` (keep the capture only as a fallback) and the engine-fire re-apply.
+  keep|drop` override, then `ids: ['G03']` in `features/become/index.ts`. (T7's real-airframe hand-over is done: v193.)
 - **G09 (T4's contract):** the chaos slider writes `ctx.features.chaos.rateScale` (0–3, × event rate; F06 also scales
   F05's ambient strikes with it). The Chaos tab already has `god.chaosRate` (session only): when G09 lands, either
   keep it and let G09 persist + preset the value (Blockbuster 1.5), or move the item into god-physics. ONE persistence

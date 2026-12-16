@@ -1,7 +1,8 @@
 /**
  * G03 · Become anything (T2), runtime side. Slice 1 = LEAVE-BEHIND: the plane you leave in the air (Become anything
- * else, or board another sky plane) stays in the sky with nobody at the controls and spirals down into whatever is
- * below; the director offers WATCH IT (O / pad DIRECTOR / the bottom-centre button) and follows it down to the impact.
+ * else, or board another sky plane) stays in the sky with nobody at the controls (the plane system hands over the
+ * REAL airframe with its damage: 'planes.leftBehind') and spirals down into whatever is below, rolling into a torn
+ * side; the director offers WATCH IT (O / pad DIRECTOR / the bottom-centre button) and follows it down to the impact.
  * The Become menu itself is the god menu's Become tab (src/features/god/tabs/become.ts); the quick list (Y), the rules
  * module and the playable adapters land with the rest of G03 (then `ids: ['G03']`). See docs/part4/G03.md.
  */
@@ -53,10 +54,6 @@ class BecomeFeature implements FeatureSystem, BecomeApi {
 
   init(): void {
     this.lb.init();
-  }
-
-  postStep(dt: number): void {
-    this.lb.postStep(dt);
   }
 
   update(dt: number): void {
@@ -111,7 +108,7 @@ function ghostList(): string {
   const head = `leave-behind ${lb.enabled && BECOME.leaveBehind ? 'on' : 'off'} · ${lb.made} left this session`;
   if (!rows.length) return `${head} · no plane of yours in the sky (fly, then "become hero": your plane flies on empty)`;
   return `${head}\n${rows
-    .map((r) => `#${r.id} ${r.type} · ${r.down ? 'CRASHED' : `${r.alt} m · ${r.speedKmh} km/h · ${r.falling ? 'falling' : `dive ${r.dive}°`}${r.impactIn > 0 ? ` · impact in ${r.impactIn} s` : ''}`}`)
+    .map((r) => `#${r.id} ${r.type} · ${r.down ? 'CRASHED' : `${r.alt} m · ${r.speedKmh} km/h · ${r.falling ? 'falling' : `dive ${r.dive}° · bank ${r.bank}°`}${r.hurt > 0 ? ` · hurt ${Math.round(r.hurt * 100)} %` : ''}${r.impactIn > 0 ? ` · impact in ${r.impactIn} s` : ''}`}`)
     .join('\n')}`;
 }
 
