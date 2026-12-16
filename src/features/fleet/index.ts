@@ -89,10 +89,10 @@ registerCodex({
 });
 
 registerAgentCommand('fleet', (args, raw, ctx) => (sys ? fleetCommand(sys, args, raw, ctx) : 'error: fleet not created'),
-  'fleet list · fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed V] · fleet rain [N] [id] · fleet drive <id> [scale S] (= become fleet.<id>) · fleet lineup (every vehicle in 3 rows facing the camera) · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S',
+  'fleet list · fleet spawn <id|random> [xN] [ahead M | behind M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed V] · fleet rain [N] [id] · fleet drive <id> [scale S] (= become fleet.<id>) · fleet lineup (every vehicle in 3 rows facing the camera) · fleet siren [on|off] · fleet tow (tow truck: hook / unhook) · fleet spray [s] (water cannon at the crosshair) · fleet sprinkle (sprinkle bomb ahead) · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S',
   { feature: 'fleet' });
 
-registerAgentState('fleet', () => (sys ? { ...sys.stats, ...sys.extraStats, spawnScale: FLEET.spawnScale } : null));
+registerAgentState('fleet', () => (sys ? { ...sys.stats, ...sys.extraStats, spawnScale: FLEET.spawnScale, ...(sys.jobs?.stats ?? {}) } : null));
 
 registerGodItem({
   id: 'fleet.scale', tab: 'world', section: 'Vehicles', label: 'Spawn / Become scale (giant mode)', icon: '📏', feature: 'fleet', kind: 'slider',

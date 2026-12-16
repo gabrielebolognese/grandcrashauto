@@ -52,6 +52,9 @@ export class GenVisual implements CarVisual {
   private hide = 0;
   private lights = 0;
   private lampK = 1;
+  /** V02: extra light bits (siren beacons) and hidden parts (the ice-cream van's cone after the blast). */
+  private extraLights = 0;
+  private extraHide = 0;
   private disposed = false;
   /** Visual wheel spot → controlling wheel (0 FL, 1 FR, 2 RL, 3 RR). */
   private wheelOf: number[] = [];
@@ -169,7 +172,20 @@ export class GenVisual implements CarVisual {
   }
 
   private writeLights(): void {
-    this.batch.setState(this.slot, { lights: this.lampK < 0.45 ? 0 : this.lights });
+    this.batch.setState(this.slot, { lights: (this.lampK < 0.45 ? 0 : this.lights) | this.extraLights });
+  }
+
+  /** V02: OR these LIGHT bits in (LIGHT.beacon = the light bar flashes red / blue). */
+  setExtraLights(bits: number): void {
+    if (bits === this.extraLights) return;
+    this.extraLights = bits;
+    this.writeLights();
+  }
+
+  /** V02: keep these PART bits hidden (until repair). */
+  setExtraHide(mask: number): void {
+    this.extraHide = mask;
+    this.batch.setHide(this.slot, this.hide | mask);
   }
 
   dent(localPoint: THREE.Vector3, _localDir: THREE.Vector3, strength: number): void {
@@ -231,6 +247,7 @@ export class GenVisual implements CarVisual {
       rec.extra = -1;
     }
     this.hide = 0;
+    this.extraHide = 0;
     const b = this.batch;
     const o = this.slot * 4;
     b.ds.fill(0, o, o + 4);
@@ -315,7 +332,7 @@ export class GenVisual implements CarVisual {
     }
     if (hide !== this.hide) {
       this.hide = hide;
-      b.setHide(this.slot, hide);
+      b.setHide(this.slot, hide | this.extraHide);
     }
   }
 

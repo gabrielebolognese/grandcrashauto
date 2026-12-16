@@ -26,6 +26,8 @@ export interface FleetHost {
   ignite(v: FleetVehicle): void;
   extinguish(v: FleetVehicle): void;
   colliders: Map<number, FleetVehicle>;
+  /** V02: this vehicle was just destroyed (specials: sprinkle bomb, dummies). */
+  died?(v: FleetVehicle): void;
 }
 
 const DETACHABLE = [PART.hood, PART.trunk, PART.doorL, PART.doorR, PART.doorL2, PART.doorR2, PART.bumperF, PART.bumperR];
@@ -474,6 +476,7 @@ export class FleetVehicle implements FleetVehicleHandle {
       this.controller?.setWheelBrake(i, 0);
     }
     this.host.ignite(this);
+    this.host.died?.(this);
   }
 
   /** D01 restore / fleet repair: like new. */

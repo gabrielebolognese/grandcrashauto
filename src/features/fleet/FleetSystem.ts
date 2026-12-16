@@ -13,6 +13,7 @@ import { GenVisual } from './GenVisual';
 import { defInfo, FleetRenderer, type DefBatch, type DefInfo } from './render/FleetRenderer';
 import { QUIRK, type FleetBatch, type FleetSpawnOpts, type FleetVehicleHandle, type IFleet, type SpecialHook, type VehicleDef } from './types';
 import { packDent } from './render/FleetMaterial';
+import { FleetSpecials } from './special';
 
 /**
  * V01 · ctx.fleet: the vehicle generator service. Owns the defs, the instanced renderer, spawned physics vehicles
@@ -73,6 +74,9 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   private spawnedTotal = 0;
   private lastSpawn: { defId: string; o: FleetSpawnOpts } | null = null;
   private btnLabels: ((t: string) => void)[] = [];
+  /** V02 specials (sirens, tow, dummies, ice cream, water cannon); created in init. */
+  jobs: FleetSpecials | null = null;
+  private fireCd = new Map<number, number>();
 
   constructor(readonly ctx: GameContext) {
     this.parts = new FleetParts(ctx);
@@ -126,6 +130,8 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   init(): void {
     const { ctx } = this;
     this.renderer = new FleetRenderer(ctx.engine.scene, !!ctx.quality.current.shadows);
+    this.jobs = new FleetSpecials(this);
+    this.jobs.init();
     ctx.events.on('qualityChanged', () => this.renderer?.setShadows(!!this.ctx.quality.current.shadows));
     ctx.events.on('originShift', ({ delta }) => {
       if (!this.renderer) return;
@@ -134,6 +140,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
         v.position.x -= delta.x;
         v.position.z -= delta.z;
       }
+      this.jobs?.shift(delta.x, delta.z);
     });
     ctx.events.on('contact', (e) => {
       if (!this.colliders.size) return;
@@ -187,7 +194,8 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     for (const v of this.vehicles) v.update(dt, alpha);
     this.parts.update(dt, alpha);
     this.updateFires(dt);
-    this.updateSpecials();
+    this.updateSpecials(dt);
+    this.jobs?.update(dt, this.ctx.engine.realDt);
     this.bootCommand(this.ctx.engine.realDt);
     if (this.frame % 15 === 0) this.manage();
     const now = performance.now() / 1000;
@@ -195,10 +203,20 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     r.pack(this.ctx.engine.camera, lod0Distance(this.ctx.quality.level), FLEET.lod1, FLEET.far, now);
   }
 
+  /** Every frame in every state: specials go quiet while paused / in the garage. */
+  uiUpdate(realDt: number): void {
+    const st = this.ctx.game.state;
+    if (st !== 'paused' && st !== 'garage') return;
+    this.jobs?.uiUpdate(realDt);
+    this.hook?.update?.(0);
+  }
+
   dispose(): void {
     this.clear();
     this.hook?.dispose?.();
     this.hook = null;
+    this.jobs?.dispose();
+    this.jobs = null;
     this.renderer?.dispose();
     this.renderer = null;
     for (const g of this.paintMaskGeos.values()) g.dispose();
@@ -258,6 +276,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     if (o.ai === 'cruise') v.heading = pose.yaw;
     this.vehicles.push(v);
     this.spawnedTotal++;
+    this.jobs?.onSpawn(v);
     this.lastSpawn = { defId: def.id, o: { ...o, seed: undefined } };
     return v;
   }
@@ -364,6 +383,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   }
 
   clear(): void {
+    this.jobs?.tow.detach('');
     for (const v of this.vehicles) v.despawn();
     this.vehicles.length = 0;
     this.parts.clear();
@@ -417,6 +437,31 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     this.fires.push({ v, h, proxy, t: FLEET.fireTime });
   }
 
+  /** V01 FleetHost: a spawned vehicle was destroyed (V02 specials: sprinkle bomb, dummies). */
+  died(v: FleetVehicle): void {
+    this.jobs?.onDeath(v);
+  }
+
+  /** V02 water cannon: put out the wreck fires within r of p (LOCAL); returns how many. */
+  extinguishNear(p: THREE.Vector3, r: number): number {
+    let n = 0;
+    const r2 = r * r;
+    for (let i = this.fires.length - 1; i >= 0; i--) {
+      const f = this.fires[i];
+      if (f.v.position.distanceToSquared(p) > r2) continue;
+      this.stopFire(f);
+      this.fires.splice(i, 1);
+      n++;
+    }
+    return n;
+  }
+
+  /** Is this vehicle a burning wreck right now? */
+  burning(v: FleetVehicle): boolean {
+    for (const f of this.fires) if (f.v === v) return true;
+    return false;
+  }
+
   extinguish(v: FleetVehicle): void {
     const i = this.fires.findIndex((f) => f.v === v);
     if (i < 0) return;
@@ -445,6 +490,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
 
   // ─────────────────────────────── crashes → damage ───────────────────────────────
   private onContact(v: FleetVehicle, otherHandle: number, otherFleet: FleetVehicle | null): void {
+    if (v.alive && v.dead && this.fires.length) this.spreadFire(v, otherHandle, otherFleet);
     if (!v.alive || v.dead) return;
     const cd = this.hitCd.get(v.id) ?? -1;
     if (this.time < cd) return;
@@ -501,6 +547,26 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     }
     const isPlayer = !!(ob && chassis && ob.handle === chassis.handle);
     if (!isPlayer && closing > 9) this.ctx.events.emit('parkedCarHit', { position: _pt, speed: closing });
+  }
+
+  /** V02: a burning wreck (towed through traffic…) sets fire to what it hits: D01 'fire' damage, ≤ 2 / s per wreck. */
+  private spreadFire(v: FleetVehicle, otherHandle: number, otherFleet: FleetVehicle | null): void {
+    if (!this.burning(v)) return;
+    const cd = this.fireCd.get(v.id) ?? -1;
+    if (this.time < cd) return;
+    this.fireCd.set(v.id, this.time + 0.5);
+    const dmg = this.ctx.damage;
+    if (!dmg) return;
+    if (otherFleet && otherFleet.alive && !otherFleet.dead && otherFleet.destructible) {
+      dmg.apply({ position: otherFleet.position, radius: 1, impulse: 0, damage: 35, kind: 'fire', target: otherFleet.destructible, source: 'fleet.fire', push: false });
+      if (otherFleet.dp > otherFleet.def.hp * 0.5) this.ignite(otherFleet);
+      return;
+    }
+    const other = this.ctx.physics.world.getCollider(otherHandle);
+    if (!other) return;
+    const t = other.translation();
+    _pt.set((t.x + v.position.x) / 2, (t.y + v.position.y) / 2 + 0.5, (t.z + v.position.z) / 2);
+    dmg.apply({ position: _pt, radius: 2.5, impulse: 0, damage: 18, kind: 'fire', source: 'fleet.fire', sourceRef: v, push: false });
   }
 
   // ─────────────────────────────── budget / freeze / despawn ───────────────────────────────
@@ -575,7 +641,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   }
 
   // ─────────────────────────────── specials of the driven def ───────────────────────────────
-  private updateSpecials(): void {
+  private updateSpecials(dt: number): void {
     const id = (this.ctx.vehicle as { defId?: string | null }).defId ?? null;
     const drivenId = this.ctx.game.mode === 'car' ? id : null;
     if (drivenId !== this.hookDef) {
@@ -597,6 +663,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     }
     if (this.ctx.input.pressed('fleet.special')) this.hook?.onSpecial?.();
     if (this.ctx.input.pressed('fleet.special2')) this.hook?.onSpecial2?.();
+    this.hook?.update?.(dt);
   }
 }
 

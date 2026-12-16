@@ -40,6 +40,7 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
   }
   if (sub === 'stats') return JSON.stringify({ ...sys.stats, ...sys.extraStats });
   if (sub === 'lineup') return lineup(sys, ctx);
+  if (sub === 'siren' || sub === 'tow' || sub === 'spray' || sub === 'sprinkle') return sys.jobs ? sys.jobs.command(sub, args) : 'error: fleet not initialised';
   if (sub === 'clear') {
     const n = sys.vehicles.length;
     sys.clear();
@@ -130,10 +131,12 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
     const width = (def?.body.width ?? 2) * (o.scale ?? 1) + 1.4;
     const len = (def?.body.length ?? 5) * (o.scale ?? 1);
     const aheadI = a.indexOf('ahead');
+    const behindI = a.indexOf('behind');
     const at = a.indexOf('at');
     const base = _p;
     const off = ctx.origin.offset;
     if (at >= 0 && Number.isFinite(num(a[at + 1])) && Number.isFinite(num(a[at + 2]))) base.set(num(a[at + 1]) - off.x, 0, num(a[at + 2]) - off.z);
+    else if (behindI >= 0) base.copy(me.position).addScaledVector(_f, -(Number.isFinite(num(a[behindI + 1])) ? num(a[behindI + 1]) : 8 + len));
     else base.copy(me.position).addScaledVector(_f, aheadI >= 0 && Number.isFinite(num(a[aheadI + 1])) ? num(a[aheadI + 1]) : 8 + len);
     let ok = 0;
     for (let i = 0; i < n; i++) {
