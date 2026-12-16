@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 544 · 2026-12-16
+Endpoint version: 545 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7129,6 +7129,40 @@ From a hero: `become hero; wait 1; weapon gravityGun; grab nearest car; wait 1; 
 **Scene: lumberjack** (8 s) — `become foot; wait 1; weapon gravityGun; grab tree; wait 1.5; throw charge 1` in a forest
 (the pine rips out with a spray of soil and leaves, swings on the beam, then spears away).
 
+### Y02 · It's raining cars
+
+**Absurd weather.** For 15 / 30 / 60 s it rains **cars**, **cows**, **grand pianos** or **explosive barrels** (or a
+**mix**) within 120 m of you: the sky turns cloudy, a rush builds overhead, then they tumble down end over end from
+220–350 m (≈ 5 s fall, ~70 m/s at the bottom). A **dark shadow grows on the ground** where each one is about to land
+(roofs, bridges and car roofs included), and the closest ones whistle down at you. Around you, the rain **follows you
+and lands ahead of you** (your speed × 4 s), one in five aimed right at you. Cars land as real V01 vehicles (crumpled,
+glass everywhere, one in four bursts into flames, one in twelve blows up), cows as C05 ragdolls (mooing all the way
+down), barrels go off where they land, pianos hit with a horrible **KLANG** and burst into keys, legs, lid and
+splinters. Everything deals impact damage to what it lands on. **The finale** (3 s before the end, at the centre): a
+giant burning double-decker (cars), a 20 m inflatable cow that bounces three times then deflates (cows), a concert
+grand the size of a house (pianos), a fuel tank (barrels → huge blast). Something landing on your car roof =
+**🎯 BULLSEYE** (witness cam + hit-stop). Max live objects: 60 (phones 18, rate halved); landed things fade after 60 s.
+R stops the rain (landed things stay). God menu: Tab / GOD / ☰ → **Time & Weather** → **It's raining…** (a kind,
+duration, area "around me / at the crosshair", Finale now, Stop); U / pad AGAIN repeats the last rain at the
+crosshair (they are also G04 spawnables `skyrain.cars|cows|pianos|barrels|mix`, group Weather). Chaos level 3+ may
+start one over a spot near you.
+
+| Command | Effect |
+|---|---|
+| `rain cars` · `rain cows for 60` · `rain pianos for 15` · `rain mix` | rain that kind around you (follows you), default 30 s |
+| `rain barrels here` · `rain cars ahead 120` | over a fixed spot: where you are / N m ahead |
+| `rain pianos at concert` · `rain cows at 1200 -3400` · `rain cars at downtown radius 60` | over a place (any `target` phrase) or ABSOLUTE x z; radius in m (default 120) |
+| `rain finale now` | drop the finale object now (at the centre, or ahead of you) |
+| `rain stop` · `rain` | stop (landed things stay) · status |
+
+`gca.json().features.skyrain = { kind, t, live, landed, falling, cap, chords, blasts, bullseyes, finales }` (`kind`
+null when dry; `chords` counts piano KLANGs, `blasts` barrel / car blasts). Events: `skyRain {kind, on}`,
+`skyrain.bullseye`, `skyrain.finale`, and `bigMoment` at the finale's impact (the director films it).
+
+**Scene (35 s):** `day; teleport downtown; director on; rain cars for 30` — falling cars + shadows at +5 s, crushed cars
+on the street at +12 s, the giant double-decker drops at 27 s and lands ≈ 32 s. Also: `sunset; teleport concert; wait
+2; rain pianos for 30 here`, or `become fleet.sports; rain mix` and drive at full speed through it.
+
 ### Z00 · Plug-in infrastructure (the registry)
 
 What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
@@ -7279,6 +7313,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v545 · 2026-12-16:** Cars, cows, grand pianos or explosive barrels rain from the sky for 15-60 s, with growing landing shadows and a giant finale object. Tab → Time & Weather → It's raining…, or the command: rain pianos for 30.
 
 - **v544 · 2026-12-16:** Where a road crosses the Lakeside Loop the line now dips to the road: a crossing with crossbucks, blinking red lamps and barrier arms that drop when a train comes. Try: train go, then train spawn freight and watch the arms come down.
 
