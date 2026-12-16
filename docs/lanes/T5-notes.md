@@ -640,6 +640,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     add on load / deleteGeometry on unload, full → optimize → grow ×2). `loaded` maps key → geometry id (-1 empty).
   - `sharedPropMaterial()` (`world/props/materials.ts`, sharedMaterial 'world.prop') used by Props + ApronLife.
 
+- **S09 Military bases** (`src/features/bases/`, feature `bases`, slot postVehicle, `ctx.features.bases`):
+  - DECISION: a base = every S02 `military` airport (no own S01 type / lattice / pad / spur): the airport already has
+    the 3 km runway, shelters, apron, tower, barracks, fuel farm, helipads, fence, gate + R01 spur. Default seed:
+    Brightvale (cell -1_-1) 7.8 km north of the start = the "within 20 km" base. airportSite.ts military layout now has
+    5 shelters, 1 alert jet, 3 jet stands inside the S09 hangars (`MIL_HANGARS` / `MIL_HANGAR`, west apron x' −1520…
+    −760) and the tank park pad (x' 30…330, z' 200…300 by the gate).
+  - `gen.ts` PURE layout in the site frame (positions in tables at the top) → ABSOLUTE poses. `kit.ts` = 6 shared
+    InstancedPools (box prism arch half dish cyl, 'ic.flat' + instance colours) = 6 draws for all bases; Piece = an
+    instance in a frame (frame × local). `Base.ts`: D03 hangars (walls, hidden ribs 3..8, roof 9..14: a lost section
+    breaks its neighbours' ribs after 0.3–0.75 s = the fold; a lost side wall caves the whole roof in; the first lost
+    section crushes the jet stand with a D01 'crush' 5000), watchtowers (3 segs, toppled outward by the final blast's
+    ring), radars (dish seg 2 turns: write × Ry(ang); shot off a standing mast → own tumbling `Loose`). D01 things:
+    bunkers (20k hp, resist), dumps (CHAIN_KINDS.ammo hp, ignite at ≥ 25 % / fire → `cookoff.ts`), turrets (track
+    sky planes / you once `alerted`; dead → head flies), bladders, gatehouse. Colliders: one `ctx.colliders.addStatic`
+    entry per thing, segment-aware enable (`syncColliders`). Tanks: real fleet 'tank' (ai parked) within 1.3 km.
+  - `cookoff.ts`: tracers + mortars in ABSOLUTE Float64 buffers, drawn through X03's `weapons.addRenderHook` (0
+    draws), ≤ 2 blasts / s; final blast in Base.dumpFinal (huge r90 + 3 rising visual blasts = mushroom + tower ring).
+  - Boarding: `ctx.carInteract` wrapped in BaseSystem.init (chains to the S04 showroom hook), T5 hook in
+    `src/game/control/footPlayable.ts`, context button TAKE THE TANK; boarding = `control.become('heavy.tank')` (V04
+    takes the parked tank within 16 m). Commands `bases [go|ignite|reset|alert]`, `tank at`, targets, places
+    `base-<id>` (⭐), god World/Chaos → Military bases, Codex S09, state `features.bases`, endpoint S09.md.
+
 ## Gotchas
 - Minified stack from a smoke run (e.g. another lane's ASK): the build stays in `%TEMP%/crashgame-smoke-<tag>/assets/
   index-*.js`; slice line:col there to map the frames back to source (how ASK-T4-mxqbfyts was found in minutes).
@@ -736,6 +758,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S06: FleetVehicle cruise AI reads public `heading` / `speed` every fixed step: negative speed reverses.
 
 ## Follow-ups
+- S09 left: live turrets (slice C) need `ctx.missiles.addSite?(site)` / `removeSite?` from the missiles owner (asked);
+  the airport fence is not breakable; no far LOD of the base kit beyond the airport render radius; untested in a
+  browser (user rule): tune hangar roof fold / tower topple / mushroom by eye.
 - Causeways (untested in a browser: user rule): the humpback is a crest, not a jump (no kicker); a real rock-fill
   embankment (terrain raised under the road) would need a terrain hook; terrain workers now evaluate island cells
   within ~5.3 km of every corridor rect (memoized per worker): if coastal tiles lag, shrink `cellRange`'s reach.

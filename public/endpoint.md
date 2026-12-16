@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 634 · 2026-12-17
+Endpoint version: 635 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6076,6 +6076,57 @@ Scene "Valley flood": `dam go; wait 6; dam break nearest; wait 4; watch flood; w
 `gca.json().features.dams` = { known, built, cracks, breaches, nearest {id, name, distance, height, width, state},
 flood {front, height, length, lakeDrop, pushes, trees} | null }.
 
+### S09 · Military bases
+
+**Military bases** — `bases` lists them; hangars, radars, bunkers and ammo dumps are targets; ammo dumps cook off for
+20 s; `tank at nearest` puts you in a parked tank. Every military airfield (one ~8 km north of the start city, about
+one per 20–30 km beyond) is a fenced fort named "Fort <name>" on a level 3.4 × 0.64 km pad: the 3 km runway with its
+taxiway, **5 hardened jet shelters** with a fighter in each, an alert jet on the apron, helicopters on the pads, the
+tower, barracks and the fuel farm, plus the base compound around it:
+
+- **3 arched hangars** on a west apron, a fighter (Viper / Hammerhead / Wraith) parked inside each. Each roof is 6
+  barrel sections on hidden ribs: a bomb or rocket that takes one section makes its neighbours **fold in one after
+  another** (0.3–0.75 s apart) onto the jet below, which is crushed and wrecked; knock a side wall out and the whole
+  roof caves in.
+- **10 parked battle tanks** (V04 Rook, 4 on low quality) in two rows in the tank park right by the gate. Real
+  vehicles within ~1.3 km: shoot them, ram them, or walk / drive up and press **F** (pad INTERACT, phone **TAKE THE
+  TANK**) to climb in. A tank you drive off stays where you leave it until `bases reset`.
+- **2 radars**: red-and-white masts with a dish turning 0.6 rad/s. The dish (500 hp) shot off its mast tumbles to the
+  ground; break the mast and the whole thing topples.
+- **4 air-defence turrets** (twin launcher pods): they track the nearest sky-traffic plane within 6 km (scanning when
+  none), and swing onto YOU once you damage the base ("🚨 Fort … is on alert"). They do not fire yet (static,
+  destructible: a kill blows the head off).
+- **2 bunkers** (20 000 hp, earth-covered): only big explosives / a bunker buster crack them: they sink, scorch and
+  blow out with an inner blast and a rubble pile.
+- **3 bermed ammo dumps** east of the gate (the first ~450 m from the tank park). A hard hit (≥ 150 dp), fire or
+  their destruction lights one: it **cooks off for 20 s**: tracer bursts in every direction (4–8 / s), a mortar shell
+  lobbed every ~0.8 s that lands 80–600 m away as a small explosion (radius 12 m: it can light the next dump or the
+  fuel farm), pops at the dump, fire; then the **mushroom**: a huge blast (90 m reach), a rising stem and cap of
+  fire, a shock ring that **topples every watchtower of the base** as it reaches them (slow motion if you are within
+  1.5 km).
+- **6 watchtowers** along the fence (they topple when hit), **3 fuel bladders** (blast + burning fuel), a gatehouse
+  at the barrier gate.
+
+Commands:
+- `bases` → known bases nearest first: id (`base-<i>_<j>`), distance, bearing, intact hangars / ammo dumps / tanks /
+  radars / bunkers / watchtowers / turrets, alert.
+- `bases go [n|id] [air]` → teleport inside the gate (air: 120 m up).
+- `tank at nearest|<id|n>` → teleport next to the tank parked nearest the gate and climb in; the turret swings onto
+  the nearest ammo dump (`machine fire` to shoot).
+- `bases ignite [all]` → light the nearest ammo dump (or all of them) of the nearest loaded base.
+- `bases reset` → rebuild everything (D01 / D03 restore around the base), tanks back on their spots.
+- `bases alert on|off`.
+- Targets: `target ammo dump`, `target hangar`, `target radar`, `target bunker`, `target watchtower`,
+  `target military base`. Places: `base-<id>` (Teleport ▸ Bases, ⭐ pins on the map).
+- State: `gca.json().features.bases` → loaded, known, cooking, shells, nearest {id, name, dist, alert, hangars,
+  hangarsIntact, ammo, ammoIntact, cooking, tanks, tanksParked, radarsUp, bunkersIntact, towersUp, turretsUp}.
+
+Filmable scenes:
+- **Cook-off from the air:** `bases go air; wait 3; fly hammerhead agl 300 target ammo dump in 12; wait 25`.
+- **Tank vs ammo dump:** `tank at nearest; wait 6; machine fire; wait 25` (the dump cooks off, the ring flattens the
+  watchtowers).
+- **Hangar fold:** `bases go; wait 3; fly hammerhead agl 200 target hangar in 10; wait 8`.
+
 ### SH01 · Ships (eight real-scale ships + a jet ski, sea traffic on the lanes)
 
 The seas are alive. Nine original ships, built in code at **real proportions**, each with a silhouette you can tell
@@ -8339,6 +8390,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v635 · 2026-12-17:** Every military airfield is now a fort: tanks to steal by the gate (F / TAKE THE TANK), jets in arched hangars whose roofs fold in, turning radars, bunkers, and ammo dumps that cook off for 20 s before a mushroom fireball flattens the watchtowers. Try: Tab ▸ World ▸ Military bases, or the command 'tank at nearest'.
 
 - **v634 · 2026-12-17:** Ring 3 east-south-east is now Pastel Sugarlands: pink sugar dunes, stacked layer-cake mountains with dripping icing (the Great Layer Cake has a cherry on top), lollipop groves, gumdrops, candy canes, marshmallow boulders, jelly cubes, cupcake villages and cotton-candy farms. Try: biome go candy (or Teleport → Biomes).
 

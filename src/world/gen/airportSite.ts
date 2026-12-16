@@ -375,6 +375,11 @@ class SiteBuilder {
 /** Every airport parks all three fighter jets. */
 const JETS: StandType[] = ['viper', 'hammerhead', 'wraith'];
 
+/** S09 · military bases: the arched hangars (site frame centres; door toward −z'), drawn by src/features/bases. */
+export const MIL_HANGARS: readonly { x: number; z: number }[] = [{ x: -1450, z: 150 }, { x: -1300, z: 150 }, { x: -1150, z: 150 }];
+/** Hangar size: width along x', depth along z', wall height, arch rise (m). */
+export const MIL_HANGAR = { w: 56, d: 44, wallH: 6, rise: 11 };
+
 /**
  * Generate one airport site. ax, az = pad centre (ABSOLUTE); yaw = runway heading A→B; elevation = ground level.
  * Same inputs → same model (pure).
@@ -541,14 +546,22 @@ export function generateAirportSite(kind: AirportKind, ax: number, az: number, y
     for (const x of [-L / 2 + 40, -750, 0, 750, L / 2 - 40]) b.connector(x, -110, -200, 50);
     b.box2(-760, 760, -98, 70, 0xa3a59c, Mat.Concrete, 0.03, 'concrete');
     for (let x = -760; x < 760; x += 25) b.dec(x + 12.5, -97.6, 1, 0, 12.5, 0.12, YELLOW, 0.05);
-    // 3 jets in shelters + an alert line of 4 more on the apron
-    JETS.forEach((t, i) => {
-      const x = -560 + i * 60;
+    // 5 jets in hardened shelters + an alert jet on the apron (S09: 3 more jets inside the base's arched hangars)
+    const SHELTERED: StandType[] = ['hammerhead', 'wraith', ...JETS];
+    SHELTERED.forEach((t, i) => {
+      const x = -680 + i * 60;
       b.stand(t, x, 120, Math.PI, '', null);
       b.shelter(x, 120, Math.PI, 26, 32);
     });
-    const alert: StandType[] = ['viper', 'hammerhead', 'wraith', 'viper'];
-    alert.forEach((t, i) => b.stand(t, -150 + i * 36, 20, Math.PI, String(i + 1), null));
+    b.stand('viper', -150, 20, Math.PI, '1', null);
+    // S09 · the base's arched hangars (drawn + collapsed by src/features/bases): an apron west of the main one, a jet
+    // parked inside each, nose out toward the taxiway
+    b.box2(-1520, -760, -98, 128, 0xa3a59c, Mat.Concrete, 0.03, 'concrete');
+    for (let x = -1520; x < -760; x += 25) b.dec(x + 12.5, -97.6, 1, 0, 12.5, 0.12, YELLOW, 0.05);
+    MIL_HANGARS.forEach((h, i) => b.stand(JETS[i % 3], h.x, h.z - 4, Math.PI, '', null));
+    // S09 · the tank park by the gate (the tanks are V04 fleet vehicles)
+    b.box2(30, 330, 200, 300, 0x9c9d92, Mat.Concrete, 0.028, 'concrete');
+    for (let x = 35; x < 330; x += 60) b.dec(x + 25, 250, 1, 0, 25, 0.15, YELLOW, 0.05);
     b.stand('heli', 300, 20, 0, '', null);
     b.stand('heli', 340, 20, 0, '', null);
     b.stand('airliner', 520, 10, 0, '9', -98); // a transport on the cargo ramp
