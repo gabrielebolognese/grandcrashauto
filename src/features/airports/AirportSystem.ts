@@ -716,6 +716,21 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     rt.model = null;
   }
 
+  // T4 hook (B16): a branch airstrip goes down with its titan limb (snapped / felled): unload it and keep it unloaded
+  // until `undrop` (world restore). Called duck-typed from src/features/biome-titans (ctx.airports.drop?.(id)).
+  drop(id: string): boolean {
+    this.failed.add(id);
+    const rt = this.sites.get(id);
+    if (!rt) return false;
+    this.unload(rt);
+    this.sites.delete(id);
+    return true;
+  }
+
+  undrop(id: string): boolean {
+    return this.failed.delete(id);
+  }
+
   /**
    * One fixed body at the pad centre: ground slab (top = elevation), buildings, solids, tanks. S02 perf: colliders
    * in batches of 24 (a hub has ~150: several ms in one frame on a phone); the slab comes first.

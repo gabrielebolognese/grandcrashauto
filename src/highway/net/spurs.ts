@@ -47,6 +47,7 @@ const clean = (s: string) => s.replace(/[>,]/g, '_');
 const AIRPORTS: SpurSource = (minX, minZ, maxX, maxZ, out, known) => {
   const list: AirportSite[] = known ? knownAirportSitesInRect(minX - 2500, minZ - 2500, maxX + 2500, maxZ + 2500) : airportSitesInRect(minX - 2500, minZ - 2500, maxX + 2500, maxZ + 2500);
   for (const s of list) {
+    if (s.kind === 'branch') continue; // T4 hook (B16): no road spur up to a branch airstrip on a titan limb
     const g = airportGate(s);
     const x = g.x + g.dirX * 14, z = g.z + g.dirZ * 14; // just outside the gate arm
     if (x < minX || x > maxX || z < minZ || z > maxZ) continue;

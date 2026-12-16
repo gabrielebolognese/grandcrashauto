@@ -298,7 +298,8 @@ function buildLayout(site: TitanSite): TitanLayout {
         const c = tr + 20 + hl;
         const dx = Math.sin(l.az), dz = Math.cos(l.az);
         const y = l.y + l.r0 * 0.85 + 4;
-        decks.push({ kind: 'strip', y, r: 0, cx: dx * c, cz: dz * c, az: l.az, hl, hw: STRIP.hw + STRIP.margin, limb: i });
+        // the deck sits 0.35 m under S02's pad surface (its runway / apron meshes and slab collider: no z-fighting)
+        decks.push({ kind: 'strip', y: y - 0.35, r: 0, cx: dx * c, cz: dz * c, az: l.az, hl, hw: STRIP.hw + STRIP.margin, limb: i });
         strip = { ax: site.ax + dx * c, az: site.az + dz * c, yaw: l.az, y, limb: i };
       }
     });
@@ -360,4 +361,18 @@ export function limbPoint(l: TitanLimb, t: number, out: V3): number {
   out[1] = a * l.p0[1] + b * cy + c * l.p2[1];
   out[2] = a * l.p0[2] + b * cz + c * l.p2[2];
   return t < 0.5 ? l.r0 + (l.r1 - l.r0) * (t / 0.5) : l.r1 + (l.r2 - l.r1) * ((t - 0.5) / 0.5);
+}
+
+/**
+ * Can a titan stand anywhere in this ABSOLUTE rectangle? (ring 3 only, with the warp and border bands; the forced
+ * titans biome = everywhere, another forced biome = nowhere). Cheap gate before any lattice work.
+ */
+export function titansPossibleInRect(minX: number, minZ: number, maxX: number, maxZ: number): boolean {
+  const R = CONFIG.terrain.rings;
+  const f = (R.force ?? '').toLowerCase();
+  if (f) return f === KEY || f === 'b16';
+  const nx = Math.max(minX, Math.min(0, maxX)), nz = Math.max(minZ, Math.min(0, maxZ));
+  const near = Math.hypot(nx, nz);
+  const far = Math.hypot(Math.max(Math.abs(minX), Math.abs(maxX)), Math.max(Math.abs(minZ), Math.abs(maxZ)));
+  return far > R.radii[2] - R.warpMax - R.widths[2] && near < R.radii[3] + R.warpMax + R.widths[3];
 }

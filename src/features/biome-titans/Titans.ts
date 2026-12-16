@@ -5,13 +5,14 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { warmMaterials } from '../../core/warm';
 import { buildingGeo } from '../../terrain/titans/city';
-import { TITAN, titanByKey, titanCell, titanLayout, titanMemoGen, TRUNK_TOP, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
+import { TITAN, titanByKey, titanCell, titanLayout, titanMemoGen, titansPossibleInRect, TRUNK_TOP, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
 import { baseHeight } from '../../terrain/gen/height';
 import { Geo, trunkGeo } from '../../terrain/titans/mesh';
 import { WonderDust } from '../wonders/Dust';
 import { TitanBands, type BandTitan } from './bands';
 import { TITANS } from './config';
 import { createTitanMaterial } from './material';
+import { LeafStorm } from './leaves';
 import { NearTitan, type NearHost } from './near';
 
 /**
@@ -79,6 +80,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
   material!: THREE.MeshStandardMaterial;
   recipes: THREE.BufferGeometry[] = [];
   readonly dust: WonderDust;
+  readonly leaves: LeafStorm;
   bands: TitanBands | null = null;
   readonly recs = new Map<string, TitanRec>();
   /** Persistent destruction (until a world restore): fallen pose, snapped limbs. */
@@ -107,6 +109,8 @@ export class TitansSystem implements FeatureSystem, NearHost {
 
   constructor(readonly ctx: GameContext) {
     this.dust = new WonderDust(ctx);
+    this.leaves = new LeafStorm(ctx);
+    this.leafStorm = (pos, r, k) => void this.leaves.burst(pos, r, k);
   }
 
   init(): void {
@@ -115,6 +119,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     for (let r = 0; r < 6; r++) this.recipes.push(buildingGeo(r, 0));
     this.bands = new TitanBands(ctx.engine.scene, this.material);
     this.dust.init();
+    this.leaves.init();
     // warm-up: the instanced program (bands) and a tiny hidden BatchedMesh (near models, shadow depth too)
     const g = new Geo();
     trunkGeo(g, 1, 0.045, [], 5, 3, 1);
@@ -161,11 +166,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
 
   /** Can any titan be within `reach` of this ABSOLUTE point? (ring 3 only, unless the titans biome is forced) */
   private possible(x: number, z: number, reach: number): boolean {
-    const R = CONFIG.terrain.rings;
-    const f = (R.force ?? '').toLowerCase();
-    if (f) return f === 'titans' || f === 'b16';
-    const r = Math.hypot(x, z);
-    return r + reach > R.radii[2] - R.warpMax - R.widths[2] && r - reach < R.radii[3] + R.warpMax + R.widths[3];
+    return titansPossibleInRect(x - reach, z - reach, x + reach, z + reach);
   }
 
   private startScan(): void {
@@ -332,9 +333,31 @@ export class TitansSystem implements FeatureSystem, NearHost {
     this.stepDominoes();
     this.stepShakes(dt);
     this.dust.update(dt);
+    this.leaves.update(ctx.engine.realDt ?? dt);
+    this.crownFlyThrough(dt);
     if (this.bandsDirty && this.bands) {
       this.bandsDirty = false;
       this.writeBands();
+    }
+  }
+
+  private crownT = 0;
+  /** A plane flying through a crown cluster: leaves burst around it (and plaster the windscreen). */
+  private crownFlyThrough(dt: number): void {
+    this.crownT -= dt;
+    const { ctx } = this;
+    if (this.crownT > 0 || ctx.game.mode !== 'plane' || !ctx.planes.active) return;
+    this.crownT = 0.25;
+    const f = ctx.control?.active?.focus;
+    if (!f) return;
+    for (const r of this.recs.values()) {
+      const n = r.near;
+      if (!n?.ready || r.d > r.site.H * 1.2) continue;
+      if (n.inCrown(f)) {
+        this.leaves.burst(f, 70, 0.18);
+        this.crownT = 1.2;
+        return;
+      }
     }
   }
 
@@ -668,6 +691,16 @@ export class TitansSystem implements FeatureSystem, NearHost {
     return search(site.ax, site.az, maxKm) ?? best;
   }
 
+  /** The branch airstrip of this titan went down (the tree fell or its strip limb snapped). */
+  stripDown(key: string): boolean {
+    const w = this.wrecked.get(key);
+    if (!w) return false;
+    if (w.fallen) return true;
+    const r = this.recs.get(key);
+    const si = r?.layout.strip?.limb ?? -1;
+    return si >= 0 && w.snapped.has(si);
+  }
+
   siteByKey(key: string): TitanSite | null {
     return titanByKey(key, CONFIG.game.seed);
   }
@@ -820,6 +853,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     this.bands?.dispose();
     this.bands = null;
     this.dust.dispose();
+    this.leaves.dispose();
     for (const g of this.recipes) g.dispose();
     this.recipes.length = 0;
     for (const o of this.warm) {

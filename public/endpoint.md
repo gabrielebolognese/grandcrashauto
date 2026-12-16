@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 226 · 2026-12-16
+Endpoint version: 227 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -615,7 +615,13 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 - **Snap a limb:** each limb has its own 60,000 hit points (impacts count ×4: a jumbo snaps one) or `limb snap`. It
   hinges down at the trunk, tears free, tumbles a kilometre and spears into the forest floor with dust along its
   length; its deck's houses slide off; it often tears the limbs below it off too.
-- Big hits in the canopy shake loose leaves (the leaf storm, next slice).
+- **Branch airstrip:** a real S02 airport on the strip limb (kind `branch`): a 1.2 km runway with lights, an apron
+  with a prop plane and an airliner (boardable with F), a shed, a windsock. Land on it with normal plane physics (the
+  deck has colliders: no fall-through). If its limb snaps or its titan falls, the airport goes down with it.
+- **Leaf storm (the surprise):** any big hit in a canopy, a snapped limb or a crown hitting the ground shakes loose up
+  to 300 house-sized leaves (120 on Low) that spiral down for ~60 s, tumbling, lit through by the sun, then lie on
+  the forest floor. A plane flying through them (or through a crown cluster) takes leaf hits and gets its windscreen
+  plastered with leaves for a moment.
 
 **Commands**
 - `titans [n]` — the nearest titans: key, name, height, city, distance, direction, state.
@@ -625,6 +631,9 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
   deck: on foot on a ring deck's promenade; base: on the floor between the roots.
 - `canopy go [air|deck]` — the nearest canopy city (air = jet facing it, deck = on foot by the rail).
 - `limb snap [nearest|<titan key>] [index]` (also `titan snap`) — snap the limb nearest to you.
+- `airstrip go [prop|airliner|jumbo|viper|…]` — start on the nearest branch airstrip's runway (default a prop
+  plane), lined up along the limb, 1–2 km above the forest.
+- `leafstorm [here]` — shake the leaves loose from the nearest crown (or around you).
 - `titan info [key]` · `titan restore` (every titan stands again; a world restore does the same).
 - State: `gca.json().features.titans` → `{ known, reach, near: [{ key, name, state, detached, buildings }], nearest,
   fallen, dominoes }`. `gca.json().features.world.biome === 'titans'` inside the forest.
@@ -637,6 +646,8 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 - *Canopy crash:* `time 21:00; canopy go air; fly jumbo agl 2600 target canopy in 15; wait 20` (night: lit windows).
 - *Dominoes:* `day; biome go titans agl 1500; titans 6; titan fell nearest e; wait 70`.
 - *Limb snap from the deck:* `canopy go deck; wait 2; limb snap nearest; wait 15`.
+- *Take-off from a branch:* `time 07:30; airstrip go prop; wait 1; gas` (the runway ends in a 1.5 km drop).
+- *Leaf storm fly-through:* `canopy go air; leafstorm; fly viper target canopy in 8; wait 12`.
 
 ### B23 · Neon realm
 
@@ -3300,6 +3311,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v227 · 2026-12-16:** Every canopy city titan now has a branch airstrip on a flattened limb (airstrip go, or Places → Branch Airstrip) with planes to board; big hits in a canopy shake loose 300 house-sized leaves that spiral down for a minute (leafstorm) and plaster your windscreen.
 
 - **v226 · 2026-12-16:** D03: knock out one side of a tower's lower floors and it now leans, hinges over and slams into its neighbour, which can fall on in turn (DOMINO ×N toast); try Tab ▸ World ▸ Topple the tallest tower or 'collapse topple tallest toward nearest' downtown. Falls under 120 m near you are real rigid bodies after 28° (they shove cars and bounce off stumps).
 

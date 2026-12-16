@@ -7,10 +7,15 @@
  * and geometry kit live in src/terrain/titans. Commands: `titans`, `titan`, `limb`, `canopy`. Places: Canopy City,
  * Branch Airstrip, Titan Floor, The Eldest. Codex B16. State: gca.json().features.titans.
  */
+import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
-import type { TitanSite } from '../../terrain/titans/gen';
+import { CONFIG } from '../../config';
+import { baseHeight } from '../../terrain/gen/height';
+import { titanLayout, titansInRect, titansPossibleInRect, type TitanSite } from '../../terrain/titans/gen';
+import { headingOfYaw, RUNWAYS, SITE_SIZE } from '../../world/gen/airportSite';
+import { externalSitesInRect, registerAirportSource, type AirportSite } from '../airports/gen';
 import { compass, TitansSystem } from './Titans';
 
 const NAME = 'titans';
@@ -204,7 +209,75 @@ registerAgentCommand('canopy', (args, _raw, ctx) => {
   return goTo(ctx, s, how);
 }, 'canopy go [air|deck] · the nearest canopy city: air = in a jet 2 km out at city height facing the trunk; deck = on foot on a ring deck among the towers', { feature: NAME });
 
+registerAgentCommand('airstrip', (args, _raw, ctx) => {
+  if (!sys) return 'error: titans are off';
+  const sub = args[0] ?? 'go';
+  if (sub !== 'go' && sub !== 'goto' && sub !== 'tp') return 'error: airstrip go [prop|airliner|jumbo|viper|…]';
+  const p = focusAbs(ctx);
+  const s = sys.nearestSite(p.x, p.z, (x) => x.city && !sys!.stripDown(x.key));
+  if (!s) return 'error: no standing branch airstrip within reach';
+  const L = sys.recOf(s).layout;
+  if (!L.strip) return 'error: that titan has no airstrip';
+  const air = ctx.airports;
+  const type = args[1] ?? 'prop';
+  // the deck + its colliders first, then S02 knows the site and puts you on its runway
+  const n = sys.prepare(s, 60);
+  if (!n?.ready) return 'error: the titan is still loading, try again in a second';
+  if (!air) return goTo(ctx, s, 'air');
+  externalSitesInRect(L.strip.ax - 50, L.strip.az - 50, L.strip.ax + 50, L.strip.az + 50, []);
+  const rep = air.flyAt(type, `br.${s.key}`);
+  return rep.startsWith('error') ? rep : `${s.name} Branch Airstrip, ${km(L.strip.y)} up on a titan limb · ${rep}`;
+}, 'airstrip go [plane type] · start on the nearest titan branch airstrip\'s runway (a 1.2 km runway along a flattened limb, ~1.5 km up), default a prop plane', { feature: NAME });
+
+registerAgentCommand('leafstorm', (args, _raw, ctx) => {
+  if (!sys) return 'error: titans are off';
+  const p = focusAbs(ctx);
+  const s = sys.nearestSite(p.x, p.z);
+  if (args[0] === 'here' || !s) {
+    const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+    const n = sys.leaves.burst(new THREE.Vector3(f.x, f.y + 160, f.z), 220, 1);
+    return `${n} leaves come down around you`;
+  }
+  const r = sys.recOf(s);
+  const o = ctx.origin.offset;
+  const c = r.layout.blobs.reduce((a, b) => (b.r > a.r ? b : a));
+  const n = sys.leaves.burst(new THREE.Vector3(s.ax - o.x + c.x, r.baseY + c.y, s.az - o.z + c.z), c.r * 1.2, 1);
+  return `${s.name}'s crown sheds ${n} house-sized leaves: 60 s of leaf storm`;
+}, 'leafstorm [here] · shake 300 house-sized leaves loose from the nearest titan crown (or around you): they spiral down for 60 s; planes flying through get leaf hits and a plastered windscreen', { feature: NAME });
+
 registerAgentState(NAME, () => sys?.state() ?? null);
+
+// ─────────────────────────────── S02: the branch airstrips ───────────────────────────────
+/** Base height per titan key (one terrain probe each). */
+const stripBase = new Map<string, number>();
+const STRIP_TMP: TitanSite[] = [];
+registerAirportSource((minX, minZ, maxX, maxZ, out) => {
+  const R = 2700;
+  if (!titansPossibleInRect(minX - R, minZ - R, maxX + R, maxZ + R)) return;
+  const seed = CONFIG.game.seed;
+  STRIP_TMP.length = 0;
+  for (const s of titansInRect(minX - R, minZ - R, maxX + R, maxZ + R, seed, STRIP_TMP)) {
+    if (!s.city) continue;
+    const st = titanLayout(s).strip;
+    if (!st || st.ax < minX || st.ax > maxX || st.az < minZ || st.az > maxZ) continue;
+    if (sys?.stripDown(s.key)) continue;
+    let by = stripBase.get(s.key);
+    if (by === undefined) {
+      by = sys?.recs.get(s.key)?.baseY ?? baseHeight(s.ax, s.az, seed);
+      if (stripBase.size > 500) stripBase.clear();
+      stripBase.set(s.key, by);
+    }
+    const size = SITE_SIZE.branch;
+    const th = st.yaw - Math.PI / 2, c = Math.cos(th), sn = Math.sin(th);
+    const site: AirportSite = {
+      id: `br.${s.key}`, kind: 'branch', name: `${s.name} Branch Airstrip`, ax: st.ax, az: st.az, yaw: st.yaw, elevation: by + st.y,
+      hl: size.hl, hw: size.hw, ring: 3, seed: s.seed,
+      runways: RUNWAYS.branch.map((r) => ({ ax: st.ax + (r.x ?? 0) * c + r.z * sn, az: st.az - (r.x ?? 0) * sn + r.z * c, headingDeg: headingOfYaw(st.yaw), length: r.len, width: r.w })),
+      reach: Math.hypot(size.hl, size.hw) + 10, blend: 0,
+    };
+    out.push(site);
+  }
+});
 
 // ─────────────────────────────── places ───────────────────────────────
 let placeCache: { x: number; z: number; t: number; list: PlaceDef[] } | null = null;

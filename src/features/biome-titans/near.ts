@@ -135,6 +135,7 @@ export class NearTitan {
   /** Seconds since the fall began (crack included) — dominoes time against it. */
   fellAge = 0;
   private colliderMode: 'fixed' | 'kinematic' = 'fixed';
+  private stripDropped = false;
   private groanT = 0;
 
   constructor(private host: NearHost, readonly site: TitanSite, readonly layout: TitanLayout, readonly baseY: number, readonly tint: THREE.Color, readonly leafTint: THREE.Color) {}
@@ -511,11 +512,7 @@ export class NearTitan {
     const l = this.limbs[i];
     if (!this.ready || !l || l.st !== 0) return false;
     const L = this.layout.limbs[i];
-    if (L.strip) {
-      // the strip limb carries S02's airport: let it go too (T5 hook `drop`, when present)
-      const air = this.host.ctx.airports as unknown as { drop?: (id: string) => boolean } | undefined;
-      air?.drop?.(`br.${this.site.key}`);
-    }
+    if (L.strip) this.dropStrip();
     l.st = 1;
     l.phi = 0;
     l.om = 0.05;
@@ -540,6 +537,25 @@ export class NearTitan {
       this.limbs[k].snapIn = Math.sqrt((2 * Math.max(30, L.y - o.y)) / 9.81) * 1.15 + TITANS.limb.hinge;
     }
     return true;
+  }
+
+  /** The strip limb carries S02's airport: let it go too (T5 hook `drop`, when present). */
+  private dropStrip(): void {
+    const air = this.host.ctx.airports as unknown as { drop?: (id: string) => boolean } | undefined;
+    air?.drop?.(`br.${this.site.key}`);
+  }
+
+  /** Is a LOCAL point inside one of the crown clusters still on the tree? */
+  inCrown(p: THREE.Vector3): boolean {
+    if (!this.ready || this.st === ST_DOWN) return false;
+    const b0 = this.base(_v3);
+    for (const c of this.layout.blobs) {
+      if (c.limb >= 0 && this.limbs[c.limb]?.st !== 0) continue;
+      _v.set(c.x, c.y, c.z).applyMatrix4(this.pose).add(b0);
+      const dx = (p.x - _v.x) / c.r, dy = (p.y - _v.y) / (c.r * c.sy), dz = (p.z - _v.z) / c.r;
+      if (dx * dx + dy * dy + dz * dz < 0.8) return true;
+    }
+    return false;
   }
 
   private hideLimb(i: number): void {
@@ -660,6 +676,11 @@ export class NearTitan {
       }
       this.updatePose();
       dirty = true;
+      // the branch airstrip (S02's airport on the strip limb) goes with the tree
+      if (!this.stripDropped && this.theta > 0.05 && this.layout.strip) {
+        this.stripDropped = true;
+        this.dropStrip();
+      }
       // the city lets go
       if (this.theta > F.detachTilt) {
         this.detachAcc += dt * (1.5 + 3 * (this.theta - F.detachTilt));
@@ -966,6 +987,7 @@ export class NearTitan {
     this.theta = 0;
     this.omega = 0;
     this.contacts = 0;
+    this.stripDropped = false;
     this.updatePose();
     this.syncBody(true);
     for (let i = 0; i < this.limbs.length; i++) {
