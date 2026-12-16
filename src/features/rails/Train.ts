@@ -54,7 +54,7 @@ export class Car {
   readonly bogB = new THREE.Vector3();
   readonly qA = new THREE.Quaternion();
   readonly qB = new THREE.Quaternion();
-  constructor(readonly kind: WagonKind, readonly index: number) {
+  constructor(readonly kind: WagonKind, public index: number) {
     this.spec = WAGONS[kind];
     this.len = this.spec.len;
     this.mass = this.spec.mass * 1000;
@@ -135,6 +135,10 @@ export class Train {
   runT = 0;
   /** Last time the train announced a crossing / honked at the camera. */
   honkCd = 0;
+  /** R03-b: seconds stopped at the end of an open line (the AI shuttles back after a dwell). */
+  dwell = 0;
+  /** R03-b: speed (m/s) at which the front hit the end of an open line this step (0 = no). */
+  hitEnd = 0;
 
   constructor(readonly ctx: GameContext, readonly track: Track, readonly kind: ConsistKind, o: TrainOpts) {
     this.rng = Rng.from(o.seed, 7331);
@@ -199,6 +203,40 @@ export class Train {
     return out;
   }
 
+  /**
+   * R03-b · Turn back at the end of an open line (stopped, on the rails, no bodies: the caller rebuilds them): the
+   * old tail becomes the front, every car keeps its place (flip toggled). The express has a head at each end; a
+   * loco-hauled train runs its loco round to the new front (done off-camera at the buffer stop).
+   */
+  reverse(): void {
+    if (this.derailed || this.hasBodies) return;
+    this.s -= this.dir * this.totalLen;
+    this.sPrev = this.s;
+    this.dir = this.dir > 0 ? -1 : 1;
+    this.cars.reverse();
+    for (const c of this.cars) c.flip = !c.flip;
+    const last = this.cars[this.cars.length - 1];
+    if (last.kind === 'loco' && this.cars.length > 1) {
+      this.cars.pop();
+      last.flip = false;
+      this.cars.unshift(last);
+    }
+    let off = 0;
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      c.index = i;
+      c.off = off;
+      off += c.len + COUPLER;
+    }
+    this.massLoco = this.cars[0].mass;
+    this.dwell = 0;
+    this.v = 0;
+    this.notch = 0;
+    this.ebrake = false;
+    this.obstacle = Infinity;
+    this.aiT = 0;
+  }
+
   get loco(): Car {
     return this.cars[0];
   }
@@ -248,6 +286,7 @@ export class Train {
       const headRoom = this.dir > 0 ? L - this.s : this.s;
       if (headRoom < 0) {
         this.s = this.dir > 0 ? L : 0;
+        this.hitEnd = this.v;
         this.v = 0;
       }
     }

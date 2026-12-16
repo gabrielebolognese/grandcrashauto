@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { setUpdateRange } from '../../core/nogc';
 import type { GameContext } from '../../game/contracts';
-import { box, cyl, GeoBuilder, M } from '../../world/props/GeoBuilder';
+import { box, GeoBuilder, M } from '../../world/props/GeoBuilder';
 import { RAILS } from './config';
 import { EARTH_HALF, EARTH_TOP, type Earthworks } from './demoLine';
 import { liveAttr, railMesh } from './material';
@@ -10,7 +10,7 @@ import type { Track } from './Track';
 /**
  * R03 · Drawing of a line R03 owns (the fallback Lakeside Loop): 10 m track pieces as instances — sleepers + rails +
  * ballast within RAILS.nearDist of the camera, a flat LOD (ballast + two rail strips) out to farDist — plus earth
- * embankments (scaled per piece to the fill under it) and bridge bays (girder + a pier sunk deep into the ground).
+ * embankments (scaled per piece to the fill under it); viaduct girders + piers are Viaducts.ts (D03).
  * Matrices are built once relative to an ANCHOR (the line's first point, ABSOLUTE); the group sits at anchor − origin
  * every frame (noOriginShift), so origin shifts cost nothing. LOD lists refresh at ~4 Hz. ≤ 4 draw calls.
  * Broken rail segments (50 m) are drawn kinked: the pieces of a broken segment get a twisted matrix.
@@ -47,22 +47,6 @@ function farGeo(): THREE.BufferGeometry {
 }
 
 
-/** Bridge bay (30 m): box girder under the ballast, parapets, and a pier at z = 0 sunk 70 m down. */
-function bayGeo(): THREE.BufferGeometry {
-  const b = new GeoBuilder('prop', 0, 0);
-  const L = 30.1;
-  b.add(box(4.6, 1.5, L), 0xd9d2c5, { surf: 0, jitter: 0.04 }, M(0, -1.55, L / 2 - 0.05));
-  b.add(box(3.4, 0.4, L), 0xcfc7b8, { surf: 0 }, M(0, -2.45, L / 2 - 0.05));
-  for (const e of [-1, 1]) {
-    b.add(box(0.25, 0.9, L), 0xe8e1d4, { surf: 0 }, M(e * 2.3, -0.4, L / 2 - 0.05));
-    b.add(box(0.08, 0.08, L), 0x7d838a, { surf: 2 }, M(e * 2.3, 0.1, L / 2 - 0.05));
-  }
-  // pier: cap + tapered column
-  b.add(box(5.4, 0.9, 2.8), 0xcfc7b8, { surf: 0 }, M(0, -3.1, 0));
-  b.add(cyl(1.25, 1.9, 70, 8).rotateY(Math.PI / 8), 0xd4ccbd, { surf: 0, jitter: 0.05 }, M(0, -3.5 - 35, 0, 0, 0, 0, 1.4, 1, 1));
-  return b.build();
-}
-
 /** Trapezoid prism along z (centred), top width wt at y0, bottom wb at y1; sides + top only. */
 function trapezoid(wt: number, wb: number, y0: number, y1: number, len: number): THREE.BufferGeometry {
   const t = wt / 2, w = wb / 2, h = len / 2;
@@ -94,7 +78,8 @@ export class TrackMesh {
   private near: THREE.InstancedMesh;
   private far: THREE.InstancedMesh;
   private earth: THREE.InstancedMesh;
-  private bays: THREE.InstancedMesh | null = null;
+  /** R03-b: pieces not drawn (on a fallen viaduct span). */
+  private hidden: Uint8Array;
   /** Piece matrices relative to the anchor (16 floats each) + piece centres (ABSOLUTE x, z). */
   private mats: Float32Array;
   private cx: Float64Array;
@@ -130,34 +115,16 @@ export class TrackMesh {
     this.earth.setMatrixAt(0, _m.identity());
     this.earth.count = 1;
     this.earth.instanceMatrix.needsUpdate = true;
-    let bays = 0;
-    for (let i = 0; i < n; i += 3) if (this.onBridge(T.cum[i])) bays++;
-    if (bays) this.bays = railMesh(bayGeo(), bays, 'rails.track.bays');
-    let bi = 0;
+    this.hidden = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
       this.pieceMatrix(i, _m);
       _m.toArray(this.mats, i * 16);
       this.cx[i] = (T.px[i] + T.px[T.idx(i + 1)]) / 2;
       this.cz[i] = (T.pz[i] + T.pz[T.idx(i + 1)]) / 2;
-      if (this.bays && i % 3 === 0 && this.onBridge(T.cum[i])) {
-        // pitched along the bay (its girder follows the grade), from point i toward point i + 3
-        const j = T.idx(i + 3);
-        _z.set(T.px[j] - T.px[i], T.py[j] - T.py[i], T.pz[j] - T.pz[i]).normalize();
-        _x.set(0, 1, 0).cross(_z).normalize();
-        _y.copy(_z).cross(_x);
-        _m.makeBasis(_x, _y, _z).setPosition(T.px[i] - this.ax, T.py[i] - this.ay, T.pz[i] - this.az);
-        this.bays.setMatrixAt(bi++, _m);
-      }
-    }
-    if (this.bays) {
-      this.bays.count = bi;
-      this.bays.instanceMatrix.needsUpdate = true;
     }
     this.group.add(this.far, this.near, this.earth);
-    if (this.bays) this.group.add(this.bays);
     const shadows = !!ctx.quality.current.shadows;
     this.near.receiveShadow = this.far.receiveShadow = this.earth.receiveShadow = shadows;
-    if (this.bays) this.bays.castShadow = this.bays.receiveShadow = shadows;
   }
 
   /**
@@ -248,6 +215,12 @@ export class TrackMesh {
     return out;
   }
 
+  /** R03-b · Pieces [iA, iB) on a fallen viaduct span stop drawing (or come back). */
+  hidePieces(iA: number, iB: number, on: boolean): void {
+    for (let i = Math.max(0, iA); i < Math.min(this.count, iB); i++) this.hidden[i] = on ? 1 : 0;
+    this.lastCamX = 1e18;
+  }
+
   /** A rail segment broke or was repaired: rebuild the matrices of its pieces (and refresh the lists now). */
   /**
    * The line's heights changed (a level crossing dipped it to a road): every piece matrix + the earthworks again
@@ -297,6 +270,7 @@ export class TrackMesh {
     const src = this.mats;
     let nn = 0, nf = 0;
     for (let i = 0; i < this.count; i++) {
+      if (this.hidden[i]) continue;
       const dx = this.cx[i] - camX, dz = this.cz[i] - camZ;
       const d2 = dx * dx + dz * dz;
       if (d2 > fd2) continue;
@@ -318,8 +292,7 @@ export class TrackMesh {
 
   dispose(): void {
     this.group.removeFromParent();
-    for (const m of [this.near, this.far, this.earth, this.bays]) {
-      if (!m) continue;
+    for (const m of [this.near, this.far, this.earth]) {
       m.geometry.dispose();
       m.dispose();
     }

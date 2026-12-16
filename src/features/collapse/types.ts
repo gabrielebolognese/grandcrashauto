@@ -135,6 +135,8 @@ export interface ChainOpts {
   name?: string;
   onLand?(p: THREE.Vector3, energy: number): void;
   onRestore?(): void;
+  /** Optional: a block starts falling (segment indices; reused array). R03-b: rail viaducts hide the track on it. */
+  onFall?(segments: number[]): void;
   /** Optional: StructureSpec.riders / group (cars on a falling deck ride it down; the landing still crushes them). */
   riders?: boolean;
   group?: string;

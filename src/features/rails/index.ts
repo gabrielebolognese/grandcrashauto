@@ -16,7 +16,7 @@ import {
   registerSpawnable,
   type PlaceDef,
 } from '../../game/registry';
-import { loopSpot, TRAIN_DOC } from './agent';
+import { lineSpot, TRAIN_DOC } from './agent';
 import { RailSystem } from './RailSystem';
 import type { ConsistKind } from './types';
 import './config';
@@ -72,14 +72,14 @@ for (const [kind, name, icon, cars, kmh] of SPAWN) {
 
 registerCodex({
   id: 'R03', title: 'Railways & trains', category: 'Vehicles', feature: 'rails',
-  pitch: 'Drive a locomotive, block the crossing, break the rail: carriages concertina and roll. Freight trains of 30 boxcars, tank wagons, container flats and hoppers, passenger trains and a streamlined express run the 9 km Lakeside Loop. Too fast into a curve, a truck on the rails or a blown rail and the train leaves the line: the loco digs in, the cars pile up behind it in a zigzag, couplers snap, containers tumble like dice and the tank wagons go off one after another. Cut the brakes (V) and it is a runaway: lever jammed, horn stuck on, sparks from every wheel.',
+  pitch: 'Drive a locomotive, block the crossing, break the rail: carriages concertina and roll. Freight trains of 30 boxcars, tank wagons, container flats and hoppers, passenger trains and a streamlined express run the 9 km Lakeside Loop, the dead-straight 13 km Express Line (300 km/h over long viaducts) and the Summit Railway spiralling up the mountain at 4 %. Blow a viaduct pier and the spans swing down with the wagons on them. Too fast into a curve, a truck on the rails or a blown rail and the train leaves the line: the loco digs in, the cars pile up behind it in a zigzag, couplers snap, containers tumble like dice and the tank wagons go off one after another. Cut the brakes (V) and it is a runaway: lever jammed, horn stuck on, sparks from every wheel.',
   controls: {
-    pc: 'Tab ▸ Become ▸ Other ▸ Locomotive · W / S lever (below zero = brake) · Space emergency brake · H horn · V runaway · C camera (chase / cab / wheel-side) · F get off when stopped · X blow the loco · R back on the rails · Tab ▸ Spawn ▸ Trains',
+    pc: 'Tab ▸ Become ▸ Other ▸ Locomotive · W / S lever (below zero = brake) · Space emergency brake · H horn · V runaway · C camera (chase / cab / wheel-side) · F get off when stopped · X blow the loco · R back on the rails · Tab ▸ Spawn ▸ Trains · Tab ▸ Chaos ▸ Trains (Express at 300 km/h, Mountain runaway, Viaduct collapse)',
     pad: 'GOD ▸ Become ▸ Other ▸ Locomotive · left stick up / down = lever · B (BRAKE) or RT = emergency brake · L3 (HORN) · D-pad → (SPECIAL2) runaway · INTERACT get off',
     phone: '☰ ▸ Become ▸ Other ▸ Locomotive · left stick up / down = lever · HORN · RUNAWAY · E-BRAKE · GET OFF (when stopped)',
   },
   actions: ['rails.horn', 'rails.runaway'],
-  tryIt: 'train go; wait 3; train spawn freight cars 20 speed 100; wait 1; train block 450; cam orbit; wait 18',
+  tryIt: 'train viaduct; wait 12',
 });
 
 registerAgentCommand('train', (args) => (sys ? sys.command(args) : 'error: railways not created'), TRAIN_DOC, { feature: 'rails', aliases: ['trains', 'rail'] });
@@ -103,14 +103,29 @@ registerGodItem({ id: 'rails.drive', tab: 'chaos', section: 'Trains', label: 'Dr
 registerGodItem({ id: 'rails.block', tab: 'chaos', section: 'Trains', label: 'Freight vs tanker truck', icon: '🛢️', feature: 'rails', kind: 'button', onPress: god('train go; wait 2; train spawn freight cars 24 speed 110; wait 1; train block 600'), command: 'train spawn freight cars 24 speed 110; train block 600' });
 registerGodItem({ id: 'rails.runaway', tab: 'chaos', section: 'Trains', label: 'Runaway train', icon: '🔥', feature: 'rails', kind: 'button', onPress: god('train runaway'), command: 'train runaway' });
 registerGodItem({ id: 'rails.break', tab: 'chaos', section: 'Trains', label: 'Break the rail ahead of a train', icon: '⚡', feature: 'rails', kind: 'button', onPress: god('train break 300'), command: 'train break 300' });
+registerGodItem({ id: 'rails.express300', tab: 'chaos', section: 'Trains', label: 'Express at 300 km/h', icon: '🚄', feature: 'rails', kind: 'button', onPress: god('train express'), command: 'train express' });
+registerGodItem({ id: 'rails.mountain', tab: 'chaos', section: 'Trains', label: 'Mountain runaway (watch)', icon: '⛰️', feature: 'rails', kind: 'button', onPress: god('train mountain'), command: 'train mountain' });
+registerGodItem({ id: 'rails.mountainRide', tab: 'chaos', section: 'Trains', label: 'Mountain runaway (ride it)', icon: '🎢', feature: 'rails', kind: 'button', onPress: god('train mountain ride'), command: 'train mountain ride' });
+registerGodItem({ id: 'rails.viaduct', tab: 'chaos', section: 'Trains', label: 'Viaduct collapse under a train', icon: '🌉', feature: 'rails', kind: 'button', onPress: god('train viaduct'), command: 'train viaduct' });
 registerGodItem({ id: 'rails.derail', tab: 'chaos', section: 'Trains', label: 'Derail the nearest train', icon: '💥', feature: 'rails', kind: 'button', onPress: god('train derail'), command: 'train derail' });
 
+const PLACE: Record<string, [string, string, string]> = {
+  lakeside: ['rails.lakeside', 'Lakeside Loop (railway)', '9 km rail loop · freight, passenger and express trains'],
+  express: ['rails.express', 'Express Line (300 km/h)', '13 km dead-straight high-speed line on long viaducts · the express at 300 km/h'],
+  summit: ['rails.summit', 'Summit Railway', 'mountain line spiralling up the Summit at 4 % · gravity runaways'],
+};
 registerPlace(
   Object.assign(
     (): PlaceDef[] => {
       if (!sys || !sys.tracks.length) return [];
-      const g = loopSpot(sys);
-      return [{ id: 'rails.lakeside', name: 'Lakeside Loop (railway)', icon: '🚂', category: 'site', feature: 'rails', ax: g.ax, az: g.az, arrive: { heading: g.heading }, blurb: '9 km rail loop · freight, passenger and express trains' }];
+      const out: PlaceDef[] = [];
+      for (const T of sys.tracks) {
+        const p = PLACE[T.line.id];
+        if (!p) continue;
+        const g = lineSpot(sys, T);
+        out.push({ id: p[0], name: p[1], icon: T.line.id === 'summit' ? '⛰️' : T.line.id === 'express' ? '🚄' : '🚂', category: 'site', feature: 'rails', ax: g.ax, az: g.az, arrive: { heading: g.heading }, blurb: p[2] });
+      }
+      return out;
     },
     { feature: 'rails' },
   ),

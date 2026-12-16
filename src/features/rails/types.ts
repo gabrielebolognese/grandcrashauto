@@ -20,6 +20,9 @@ export interface RailLine {
   crossings: number[];
   /** Display name (optional). */
   name?: string;
+  /** R03-b: line speed for its ambient express (km/h) and its character (ambient consists, places). */
+  speedKmh?: number;
+  style?: 'loop' | 'highspeed' | 'mountain';
 }
 
 export interface IRails {

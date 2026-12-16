@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 562 · 2026-12-16
+Endpoint version: 563 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4738,12 +4738,29 @@ Filmable scenes:
 
 ### R03 · Railways & trains (rails)
 
-Long trains run on rail lines, from the first second. Until the road network streams real rail lines, the railway is
-the **Lakeside Loop**: a 9.1 km closed loop through the farmland north-east of the city (absolute centre ≈ 2600,
-−2600; teleport place `rails.lakeside`, or `train go`), on embankments and over viaducts where the ground dips, with
-gentle sweeps and four tight curves (≈ 290 m radius). Ambient trains run on it whenever you are within 2.5 km (1 / 2 / 3
-by quality tier), all in one direction, keeping their distance and slowing for the curves; they honk when they pass
+Long trains run on rail lines, from the first second. Until the road network streams real rail lines, R03 builds
+three lines of its own (surveyed at boot; a `train …` command that arrives early finishes the survey at once):
+- **Lakeside Loop**: a 9.1 km closed loop through the farmland north-east of the city (absolute centre ≈ 2600,
+  −2600; place `rails.lakeside`, or `train go`), on embankments and over viaducts where the ground dips, with gentle
+  sweeps and four tight curves (≈ 290 m radius).
+- **Express Line**: a dead-straight 13 km high-speed line north of the loop (absolute ≈ 700, −4750 → 13700, −5350;
+  place `rails.express`, `train go express`) on long viaducts over every dip. Its express cruises at **300 km/h** and
+  shuttles between the buffer stops at both ends (it stops, waits 6 s, turns back). Anything that reaches a buffer
+  stop faster than 30 km/h goes off the end of the line.
+- **Summit Railway**: a 12 km mountain line spiralling up the Summit's flank at ~4 % (place `rails.summit`, `train go
+  summit`), ~500 m of climb with kinked curves: a train with its brakes cut picks up speed by gravity alone until a
+  curve throws it off.
+Ambient trains run on every line within 2.5 km of you (the loop: 1 / 2 / 3 by quality tier, all one direction; the
+open lines: one shuttling train each), keeping their distance and slowing for the curves; they honk when they pass
 near the camera.
+
+**Viaducts come down (D03):** every viaduct is 30 m spans on piers. Near you each one is a D03 structure: blow a pier
+(any blast / weapon / crash) and both spans on it swing down about their other pier, blow two neighbours and the span
+between them drops flat. The track on a falling span goes with it, the rails there are broken (the AI stops short of
+the gap with the horn on; a train that arrives too fast plunges in), and every train with cars over the span leaves
+the rails and rides it down. `train viaduct [loop|express|summit] [here] [empty]` = you are put 70 m beside the
+nearest viaduct, an 18-car freight rolls onto it at 45 km/h and its middle pier goes 2.5 s later (+ the next pier
+0.7 s after). D01 restore (`restore`) rebuilds it all.
 
 **Level crossings:** wherever one of the streamed roads crosses the loop at its level, the line dips to the road and
 a crossing appears: a flush deck between the rails, two crossbuck posts facing the traffic, red lamps that blink and
@@ -4778,6 +4795,10 @@ RUNAWAY, E-BRAKE, GET OFF. The cab HUD shows speed, the lever, the next curve's 
 fast), OBSTACLE / RUNAWAY / DERAILED tags. Embankments are solid near you: drive up onto the rails and park on them.
 
 Commands:
+- `train express` — you beside the Express Line, an express 2.3 km away coming past at 300 km/h.
+- `train mountain [ride] [cars N]` — a 16-car freight at the top of the Summit Railway with its brakes cut, heading
+  down (`ride` = you are in its cab; else you watch from beside the line 2.2 km below the top).
+- `train viaduct …` — see above. `train go [loop|express|summit]` — teleport beside that line.
 - `train spawn freight|passenger|express|container|tanker [cars N] [speed KMH] [ahead M]` — on the nearest line,
   M m (default 650) ahead of the camera along the line, rolling toward the camera.
 - `train …` commands act on the train you drive, else the one you last spawned, else the nearest.
@@ -4789,7 +4810,8 @@ Commands:
   `train stats`.
 - Driving: `gas S` / `brake S` move the lever (W / S) in the locomotive.
 - Spawn ▸ Trains: `spawn rails.freight|rails.passenger|rails.express|rails.container|rails.tanker`.
-- God menu ▸ Chaos ▸ Trains: Drive a locomotive, Freight vs tanker truck, Runaway train, Break the rail, Derail.
+- God menu ▸ Chaos ▸ Trains: Drive a locomotive, Freight vs tanker truck, Runaway train, Break the rail, Express at
+  300 km/h, Mountain runaway (watch / ride it), Viaduct collapse under a train, Derail.
 - Events `rails.derail {position, speed, cars}`, `rails.horn {position, on}`, `rails.crossing`.
 - `gca.json().features.rails` → `{ lines, trains, cars, derails, dynamic, launched, horn, nearest: { kind, cars, kmh,
   derailed, runaway, you } }`.
@@ -4799,6 +4821,10 @@ wait 22` — the freight comes round the bend at 110 km/h, honks, brakes in a sh
 (fireball), leaves the rails and folds into an accordion of boxcars while the tank wagons go off one by one.
 Runaway: `train go; wait 3; train spawn freight cars 12 speed 60 ahead 300; wait 1; train ride; wait 1; train
 runaway; wait 25`.
+Viaduct collapse (≈ 12 s): `train viaduct; wait 1; cam orbit; wait 11` — a freight rolls onto the viaduct, the middle
+pier crumbles, two spans swing down with the wagons on them and slam into the field below. Express fly-by: `train
+express; wait 24`. Gravity runaway: `train mountain ride; wait 60` (cab view down the mountain until a curve throws
+it off).
 
 ### R04 · Dense traffic
 
@@ -7472,6 +7498,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v563 · 2026-12-16:** Railway viaducts now come down (D03): blow a pier and the spans swing down with the wagons on them (Tab ▸ Chaos ▸ Trains ▸ Viaduct collapse, or train viaduct). Two new lines: the straight 13 km Express Line where the express hits 300 km/h (train express) and the Summit Railway climbing the mountain at 4 % (train mountain ride = a gravity runaway).
 
 - **v562 · 2026-12-16:** Lane notes for bookmarks on the map.
 

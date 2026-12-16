@@ -12,6 +12,7 @@ import { TrainCam } from './Cam';
 import { Crossings } from './Crossings';
 import { RAILS } from './config';
 import { DemoLineBuilder, EARTH_HALF, EARTH_TOP, type Earthworks } from './demoLine';
+import { LINE_DEFS } from './lines';
 import { TrainDriver } from './Driver';
 import { RailHud } from './hud';
 import { railMaterial } from './material';
@@ -19,6 +20,7 @@ import { WagonRenderer } from './Render';
 import { RailSound, type RailSoundIn } from './sfx';
 import { newPoint, Track } from './Track';
 import { TrackMesh } from './TrackMesh';
+import { Viaducts, type ViaductHost } from './Viaducts';
 import { Car, Train } from './Train';
 import type { ConsistKind, IRailsFeature, RailLine } from './types';
 import { WAGONS } from './wagonGeo';
@@ -57,7 +59,7 @@ interface Bed {
   cols: Map<number, number>;
 }
 
-export class RailSystem implements FeatureSystem, IRailsFeature {
+export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
   readonly name = 'rails';
   readonly tracks: Track[] = [];
   readonly trains: Train[] = [];
@@ -68,9 +70,11 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
   readonly stats = { trains: 0, cars: 0, derails: 0, dynamic: 0, launched: 0, horn: 0 };
   private sound: RailSound;
   private renderer: WagonRenderer | null = null;
+  /** R03-b: viaducts that come down (D03). */
+  viaducts: Viaducts | null = null;
   private trackMeshes: TrackMesh[] = [];
   private crossings: Crossings[] = [];
-  private builder: DemoLineBuilder | null = null;
+  private builders: DemoLineBuilder[] = [];
   private earth = new Map<string, Earthworks>();
   private beds = new Map<Track, Bed>();
   private spawnT = 0;
@@ -96,43 +100,50 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     this.seed = CONFIG.game.seed;
     this.renderer = new WagonRenderer(ctx);
     ctx.engine.scene.add(this.renderer.group);
+    this.viaducts = new Viaducts(ctx, this);
+    ctx.engine.scene.add(this.viaducts.group);
     try {
       warmMaterials(ctx, [{ material: railMaterial(), instanced: true, shadow: true, geometry: this.renderer.all[0].geometry }]);
     } catch {
       /* best effort */
     }
-    // lines: R01's when it exists, else the fallback loop (surveyed in background slices: ~900 ground samples)
+    // lines: R01's when it exists, else ours (the Lakeside Loop, the Express Line, the Summit Railway), surveyed in
+    // background slices one after another (~3800 ground samples in all)
     if (!ctx.rails) {
       const off = ctx.origin.offset;
       const terrain = ctx.terrain;
-      this.builder = new DemoLineBuilder(
-        (ax, az) => {
-          try {
-            return terrain ? terrain.heightAt(ax - off.x, az - off.z) : ctx.world.groundHeightAt(ax - off.x, az - off.z);
-          } catch {
-            return 0;
-          }
-        },
-        (ax, az) => {
-          try {
-            return terrain ? terrain.waterAt(ax - off.x, az - off.z) : null;
-          } catch {
-            return null;
-          }
-        },
-      );
+      const height = (ax: number, az: number): number => {
+        try {
+          return terrain ? terrain.heightAt(ax - off.x, az - off.z) : ctx.world.groundHeightAt(ax - off.x, az - off.z);
+        } catch {
+          return 0;
+        }
+      };
+      const water = (ax: number, az: number): number | null => {
+        try {
+          return terrain ? terrain.waterAt(ax - off.x, az - off.z) : null;
+        } catch {
+          return null;
+        }
+      };
+      for (const def of LINE_DEFS) this.builders.push(new DemoLineBuilder(def, height, water));
       ctx.tasks.enqueue('rails', () => {
-        const b = this.builder;
+        const b = this.builders[0];
         if (!b) return true;
         if (!b.step(120)) return false;
         if (b.line) this.addLine(b.line, b.earth);
-        this.builder = null;
-        return true;
+        this.builders.shift();
+        return this.builders.length === 0;
       });
     }
     this.off.push(ctx.events.on('contact', (e) => this.onContact(e.h1, e.h2, e.tag1, e.tag2, e.force)));
     this.off.push(ctx.events.on('originShift', (e) => this.cam.shift(e.delta.x, e.delta.z)));
-    this.off.push(ctx.events.on('qualityChanged', () => this.renderer?.setShadows(!!ctx.quality.current.shadows)));
+    this.off.push(
+      ctx.events.on('qualityChanged', () => {
+        this.renderer?.setShadows(!!ctx.quality.current.shadows);
+        this.viaducts?.setShadows(!!ctx.quality.current.shadows);
+      }),
+    );
     this.off.push(
       ctx.events.on('damage.restored', (e) => {
         if (e.near) return;
@@ -147,12 +158,12 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
    */
   ensureLines(): boolean {
     this.syncR01();
-    if (this.tracks.length) return true;
-    const b = this.builder;
-    if (!b) return false;
-    for (let guard = 0; guard < 8 && !b.step(1e6); guard++);
-    if (b.line) this.addLine(b.line, b.earth);
-    this.builder = null;
+    if (!this.builders.length) return this.tracks.length > 0;
+    for (const b of this.builders) {
+      for (let guard = 0; guard < 8 && !b.step(1e6); guard++);
+      if (b.line) this.addLine(b.line, b.earth);
+    }
+    this.builders.length = 0;
     this.ctx.tasks.cancel('rails');
     return this.tracks.length > 0;
   }
@@ -188,6 +199,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     const mesh = new TrackMesh(this.ctx, t, earth);
     this.ctx.engine.scene.add(mesh.group);
     this.trackMeshes.push(mesh);
+    if (earth) this.viaducts?.addTrack(t, mesh, earth);
     if (earth) {
       const cx = new Crossings(this.ctx, t, earth, mesh, (i0, r) => this.dropBeds(t, i0, r));
       this.ctx.engine.scene.add(cx.group);
@@ -234,6 +246,8 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     this.trackMeshes.length = 0;
     for (const c of this.crossings) c.dispose();
     this.crossings.length = 0;
+    this.viaducts?.dispose();
+    this.viaducts = null;
     this.renderer?.dispose();
     this.renderer = null;
     this.sound.stop();
@@ -299,6 +313,13 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     t.ai = !player;
     t.player = player;
     t.notch = v > 1 ? 0.3 : 0;
+    // open lines: the whole train fits between the buffer stops
+    if (!track.closed) {
+      const L = track.length;
+      if (t.dir > 0) t.s = Math.min(L - 20, Math.max(t.s, t.totalLen + 20));
+      else t.s = Math.max(20, Math.min(t.s, L - t.totalLen - 20));
+      t.sPrev = t.s;
+    }
     // clear the stretch it occupies (+ 60 m of air at both ends)
     for (let i = this.trains.length - 1; i >= 0; i--) {
       const o = this.trains[i];
@@ -379,7 +400,17 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     const d: 1 | -1 = _v.x * tp.tx + _v.z * tp.tz >= 0 ? 1 : -1;
     // front 650 m ahead along the line in the view direction, driving back toward the camera
     const v = speedKmh / 3.6;
-    const t = this.spawnTrain(T, kind, cars, near.s + d * aheadM, d === 1 ? -1 : 1, v, speedKmh);
+    // the express runs at its line speed where the line has one (the Express Line: 300 km/h)
+    const lineV = T.line.speedKmh ?? 0;
+    const cruise = kind === 'express' && lineV > speedKmh ? lineV : speedKmh;
+    const t = this.spawnTrain(T, kind, cars, near.s + d * aheadM, d === 1 ? -1 : 1, v, cruise);
+    this.lastSpawned = t;
+    return t;
+  }
+
+  /** A train on line T with its front at s (`train express` / `train mountain`); becomes the command target. */
+  spawnOn(T: Track, kind: ConsistKind, cars: number, s: number, dir: 1 | -1, kmh: number, cruiseKmh: number): Train | null {
+    const t = this.spawnTrain(T, kind, cars, s, dir, kmh / 3.6, cruiseKmh);
     this.lastSpawned = t;
     return t;
   }
@@ -397,6 +428,13 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
       if (t.ai && !t.derailed) this.aiControl(t, dt);
       else if (t.player) this.limits(t, dt);
       t.step(dt);
+      if (t.hitEnd > RAILS.crashSpeed && !t.derailed) {
+        // into the buffer stop at speed: off the end of the line
+        t.v = t.hitEnd;
+        this.derailTrain(t, 'buffer stop');
+      }
+      t.hitEnd = 0;
+      if (!t.track.closed && t.ai && !t.derailed) this.shuttle(t, dt);
       if (!t.derailed) {
         // too fast for the curve → off the rails; a broken rail; the end of an open line
         const k = t.curveAtFront();
@@ -414,6 +452,22 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     }
     this.trainVsTrain();
     for (const t of this.trains) if (t.hasBodies) t.driveBodies(off.x, off.z);
+  }
+
+  /** R03-b · Open lines: an AI train stopped at the buffer stop waits, then turns back (bodies rebuilt reversed). */
+  private shuttle(t: Train, dt: number): void {
+    const T = t.track;
+    const room = t.dir > 0 ? T.length - t.s : t.s;
+    if (t.v > 0.3 || room > 140) {
+      t.dwell = 0;
+      return;
+    }
+    t.dwell += dt;
+    if (t.dwell < 6) return;
+    const had = t.hasBodies;
+    if (had) t.removeBodies();
+    t.reverse();
+    if (had) this.ensureBodies(t);
   }
 
   postStep(dt: number): void {
@@ -462,7 +516,8 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     const K = RAILS.aiCurveK;
     let lim = Infinity, tight = Infinity, tightAt = 0;
     const step = 10;
-    const n = Math.floor(RAILS.aiLookahead / step);
+    // far enough to stop from this speed (an express at 300 km/h needs ~4 km for a buffer stop / a fallen span)
+    const n = Math.floor(Math.max(RAILS.aiLookahead, (t.v * t.v) / (2 * a) + 300) / step);
     for (let i = 0; i <= n; i++) {
       const d = i * step;
       const p = T.sample(t.s + t.dir * d, this.pt);
@@ -646,7 +701,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     return n;
   }
 
-  derailTrain(t: Train, cause: string): void {
+  derailTrain(t: Train, cause: string, minDyn = 0): void {
     if (t.derailed) return;
     const ctx = this.ctx;
     const off = ctx.origin.offset;
@@ -660,7 +715,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     const speed = t.v;
     // the bed under the track (+ the embankment top / bridge deck) where the cars will land
     this.ensureBed(t.track, t.s - t.dir * Math.min(t.totalLen, 400) * 0.5, Math.min(t.totalLen, 400) * 0.5 + 200);
-    const n = t.derail(cap, off.x, off.z);
+    const n = t.derail(Math.max(cap, minDyn), off.x, off.z);
     for (let i = 0; i < n; i++) {
       const c = t.cars[i];
       if (c.handle && c.body) c.handle.spec.pushBody = c.body;
@@ -881,6 +936,53 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
     }
   }
 
+  // ─────────────────────────────── viaducts (D03) ───────────────────────────────
+  /** A viaduct span over [sA, sB] of T starts falling: the trains on it leave the rails and ride it down. */
+  spanFalls(T: Track, sA: number, sB: number): void {
+    const off = this.ctx.origin.offset;
+    for (const t of this.trains) {
+      if (t.track !== T) continue;
+      if (!t.derailed) {
+        let last = -1;
+        for (const c of t.cars) {
+          const cs = T.wrap(t.carCenterS(c, t.s));
+          if (cs >= sA - c.len / 2 && cs <= sB + c.len / 2) last = c.index;
+        }
+        if (last < 0) continue;
+        this.ensureBodies(t);
+        if (t.v < 2) t.v = 2;
+        this.derailTrain(t, 'viaduct', last + 1);
+        continue;
+      }
+      // a wreck lying on the span: its frozen cars thaw and go down with it
+      for (const c of t.cars) {
+        if (!c.body || !c.frozen) continue;
+        T.nearest(c.pos.x + off.x, c.pos.z + off.z, _near);
+        if (_near.s < sA - 5 || _near.s > sB + 5 || _near.d2 > 49) continue;
+        c.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+        c.frozen = false;
+        c.still = 0;
+      }
+    }
+    const p = T.sample((sA + sB) / 2, this.pt);
+    const cam = this.ctx.engine.camera.position;
+    if ((p.x - off.x - cam.x) ** 2 + (p.z - off.z - cam.z) ** 2 < 600 * 600) this.sound.crunch(1.2);
+  }
+
+  /** Bed colliders of T on points [iA, iB) go: a registered viaduct's own colliders replace them. */
+  dropBedRange(T: Track, iA: number, iB: number): void {
+    const bed = this.beds.get(T);
+    if (!bed) return;
+    const ph = this.ctx.physics;
+    for (let i = iA; i < iB; i++) {
+      const h = bed.cols.get(i);
+      if (h === undefined) continue;
+      const c = ph.world.getCollider(h);
+      if (c) ph.removeCollider(c);
+      bed.cols.delete(i);
+    }
+  }
+
   // ─────────────────────────────── bed colliders ───────────────────────────────
   /**
    * Fixed colliders under the track pieces within `r` m of arc length `s`: on embankments a convex hull of the crown
@@ -904,6 +1006,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
       const j = T.idx(i + 1);
       let col: RAPIER.Collider | null = null;
       if (this.onBridge(T, T.cum[i])) {
+        if (this.viaducts?.covers(T, i)) continue; // the D03 viaduct's own deck colliders
         _f.set(T.px[j] - T.px[i], T.py[j] - T.py[i], T.pz[j] - T.pz[i]);
         const len = _f.length() || 10;
         _f.multiplyScalar(1 / len);
@@ -1071,6 +1174,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
       this.syncSegments(focus);
     }
     for (const m of this.trackMeshes) m.update(dt);
+    this.viaducts?.update(dt, focus);
     for (const c of this.crossings) c.update(dt, focus, this.trains);
     // render every train within range
     const off = ctx.origin.offset;
@@ -1178,24 +1282,39 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
       if (_near.d2 > R * R) continue;
       let have = 0;
       for (const t of this.trains) if (t.track === T && t.ai && !t.derailed) have++;
-      if (have >= want) continue;
+      // one train per open line (they shuttle end to end: two would meet head-on and wait for each other forever)
+      if (have >= (T.closed ? want : 1)) continue;
       // a deterministic slot: kind / length / speed from the line + slot number; placed away from the camera
       const slot = this.slotSeq + 1;
       const rng = Rng.from(this.seed, hashString(T.line.id), slot);
-      const kind: ConsistKind = rng.weighted(['freight', 'passenger', 'express', 'container', 'tanker'] as ConsistKind[], [0.42, 0.24, 0.14, 0.12, 0.08]);
-      const cars = kind === 'express' ? 8 : kind === 'passenger' ? 4 + rng.int(0, 4) : 12 + rng.int(0, 16);
-      const dir: 1 | -1 = 1; // ambient trains share one direction on a single track (no head-ons unless you make one)
+      const style = T.line.style ?? 'loop';
+      const kind: ConsistKind = style === 'highspeed'
+        ? 'express'
+        : style === 'mountain'
+          ? rng.weighted(['freight', 'passenger', 'container', 'tanker'] as ConsistKind[], [0.4, 0.25, 0.15, 0.2])
+          : rng.weighted(['freight', 'passenger', 'express', 'container', 'tanker'] as ConsistKind[], [0.42, 0.24, 0.14, 0.12, 0.08]);
+      const cars = kind === 'express' ? 8 : kind === 'passenger' ? 4 + rng.int(0, 4) : style === 'mountain' ? 10 + rng.int(0, 10) : 12 + rng.int(0, 16);
+      let dir: 1 | -1 = 1; // ambient trains share one direction on a single track (no head-ons unless you make one)
       let s = -1;
       for (let k = 0; k < 12; k++) {
-        const cand = _near.s + (0.25 + rng.next() * 0.5) * T.length * (rng.next() < 0.5 ? 1 : -1);
+        let cand: number;
+        if (T.closed) cand = _near.s + (0.25 + rng.next() * 0.5) * T.length * (rng.next() < 0.5 ? 1 : -1);
+        else {
+          dir = rng.next() < 0.5 ? 1 : -1;
+          cand = 300 + (T.length - 600) * rng.next();
+          if (dir > 0 && cand < 200 + cars * 20) continue;
+          if (dir < 0 && cand > T.length - 200 - cars * 20) continue;
+        }
         const p = T.sample(cand, this.pt);
         const d2 = (p.x - focus.x) ** 2 + (p.z - focus.z) ** 2;
         if (d2 < 900 * 900) continue;
         let clash = false;
         for (const o of this.trains) {
           if (o.track !== T) continue;
-          const lo = o.dir > 0 ? o.s - o.totalLen : o.s;
-          if (T.ahead(lo - 600, cand, 1) < o.totalLen + 1200) clash = true;
+          if (T.closed) {
+            const lo = o.dir > 0 ? o.s - o.totalLen : o.s;
+            if (T.ahead(lo - 600, cand, 1) < o.totalLen + 1200) clash = true;
+          } else if (Math.abs(cand - o.s) < o.totalLen + 1500) clash = true;
         }
         if (!clash) {
           s = cand;
@@ -1203,7 +1322,8 @@ export class RailSystem implements FeatureSystem, IRailsFeature {
         }
       }
       if (s < 0) continue;
-      const cruise = kind === 'express' ? 220 : kind === 'passenger' ? 130 : 100 + rng.int(0, 15);
+      const lineV = T.line.speedKmh ?? 0;
+      const cruise = kind === 'express' ? (lineV || 220) : style === 'mountain' ? 70 + rng.int(0, 20) : kind === 'passenger' ? 130 : 100 + rng.int(0, 15);
       this.spawnTrain(T, kind, cars, s, dir, (cruise / 3.6) * 0.8, cruise);
     }
   }
