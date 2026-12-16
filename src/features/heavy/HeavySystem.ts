@@ -2,19 +2,25 @@ import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import type { Handoff, Playable } from '../../game/registry';
+import type { Handoff, Playable, SpawnAt } from '../../game/registry';
 import type { FleetSystem } from '../fleet/FleetSystem';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
 import type { WeaponDef, WeaponHost } from '../weapons/types';
 import '../weapons/types';
 import { HEAVY } from './config';
-import { DEF_ID, MACHINE_DEFS, NAMES } from './defs';
+import { BEHEMOTH_SCALE, DEF_ID, MACHINE_DEFS, NAMES } from './defs';
 import { emitDustRing } from './fxkit';
 import { TANK } from './geo';
 import { Machine } from './Machine';
 import { MachineCam } from './MachineCam';
 import { Shells } from './Shells';
 import { heavyCommand } from './agent';
+import { bigTruckPlayable } from './bigtruck';
+import { Crush } from './Crush';
+import { alarms, rumble } from './sfx';
+import { G } from '../../core/Physics';
+import { LIGHT } from '../fleet/types';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import type { HeavyKind, IHeavy, MachineKind } from './types';
 
 const _p = new THREE.Vector3();
@@ -23,6 +29,10 @@ const _q = new THREE.Quaternion();
 const _sight = new THREE.Vector3();
 const _aim = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const _rv = { x: 0, y: 0, z: 0 };
+const _wp = { x: 0, y: 0, z: 0 };
+const _tr = { x: 0, y: 0, z: 0 };
+const _near: import('../fleet/types').FleetVehicleHandle[] = [];
 
 const yawOf = (q: THREE.Quaternion) => Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
 
@@ -50,9 +60,17 @@ export class HeavySystem implements FeatureSystem, IHeavy {
   private time = 0;
   private dying = 0;
   readonly counters = { crushed: 0, quakes: 0 };
+  readonly crush: Crush;
+  private bigPlayables = new Map<string, Playable>();
+  /** Behemoth landing detection: seconds airborne, vertical speed of the last airborne step. */
+  private airT = 0;
+  private lastVy = 0;
+  /** Fleet cars blinking their hazards after a quake (lights off again at t). */
+  private alarmed: { v: FleetVehicle; t: number }[] = [];
 
   constructor(readonly ctx: GameContext) {
     this.cam = new MachineCam(ctx);
+    this.crush = new Crush(ctx);
   }
 
   // ─────────────────────────────── IHeavy ───────────────────────────────
@@ -67,7 +85,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
 
   get stats() {
     const s = this.shells?.stats;
-    return { shells: s?.fired ?? 0, penetrations: s?.penetrations ?? 0, crushed: this.counters.crushed, quakes: this.counters.quakes, chunks: this.ctx.cityDamage?.stats.chunks ?? 0 };
+    return { shells: s?.fired ?? 0, penetrations: s?.penetrations ?? 0, crushed: this.crush.count, quakes: this.counters.quakes, chunks: this.ctx.cityDamage?.stats.chunks ?? 0 };
   }
 
   become(kind: HeavyKind): string {
@@ -179,6 +197,30 @@ export class HeavySystem implements FeatureSystem, IHeavy {
       },
     };
     this.playables.set(kind, p);
+    return p;
+  }
+
+  /** Spawn ▸ Machines: a parked machine (a plain fleet vehicle at its true scale). */
+  spawnParked(kind: HeavyKind, at: SpawnAt): FleetVehicle | null {
+    const fleet = this.ctx.fleet;
+    const def = fleet?.def(DEF_ID[kind]);
+    if (!fleet || !def) return null;
+    const pal = def.body.palette;
+    const vel = at.velocity && at.velocity.lengthSq() > 0.5 ? _v.copy(at.velocity) : undefined;
+    return fleet.spawn(def.id, { position: at.position, yaw: at.yaw }, { ai: 'parked', scale: kind === 'behemoth' ? BEHEMOTH_SCALE : 1, color: pal[Math.floor(Math.random() * pal.length)], velocity: vel }) as FleetVehicle | null;
+  }
+
+  /** The mining truck / the monster truck (mode 'car', PlayerVehicle). */
+  bigPlayable(kind: 'miner' | 'behemoth'): Playable {
+    let p = this.bigPlayables.get(kind);
+    if (!p) {
+      p = bigTruckPlayable(this.ctx, kind, () => {
+        const s = this.snapToRoad;
+        this.snapToRoad = false;
+        return s;
+      });
+      this.bigPlayables.set(kind, p);
+    }
     return p;
   }
 
@@ -380,13 +422,110 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     ctx.events.emit('toast', { text: `${NAMES[m.kind][1]} destroyed · R for a new one`, ms: 2600 });
   }
 
+  /** Behemoth: airborne > 0.25 s, then a touchdown faster than quake.minSpeed = a small earthquake. */
+  private quakeStep(dt: number, c: RAPIER.DynamicRayCastVehicleController | null): void {
+    const b = this.ctx.vehicle.chassis;
+    if (!b || !c) return;
+    let contact = false;
+    for (let i = 0; i < c.numWheels(); i++) {
+      if (c.wheelIsInContact(i)) {
+        contact = true;
+        break;
+      }
+    }
+    const vy = b.linvel(_rv).y;
+    if (!contact) {
+      this.airT += dt;
+      this.lastVy = vy;
+      return;
+    }
+    if (this.airT > 0.25 && -this.lastVy > HEAVY.quake.minSpeed) {
+      const t = b.translation(_tr);
+      this.quake(_p.set(t.x, this.groundAt(t.x, t.z), t.z), -this.lastVy, c);
+    }
+    this.airT = 0;
+  }
+
+  /** The ground shakes: D01 shake (windows pop), a crush dent under every wheel, cars bounce and wail, dust ring. */
+  quake(p: THREE.Vector3, speed: number, c: RAPIER.DynamicRayCastVehicleController | null): void {
+    const ctx = this.ctx;
+    const Q = HEAVY.quake;
+    const k = Math.min(2.2, speed / Math.max(1, Q.minSpeed));
+    const R = Q.radius * Math.min(1.6, 0.6 + 0.4 * k);
+    const dmg = ctx.damage;
+    dmg?.apply({ position: p, radius: R, impulse: Q.impulse * k, kind: 'shake', source: 'heavy.quake', sourceRef: ctx.vehicle, push: false });
+    // a dent under every wheel (D04 cuts a little crater for each)
+    if (c && dmg) {
+      for (let i = 0; i < c.numWheels(); i++) {
+        if (!c.wheelIsInContact(i)) continue;
+        const cp = c.wheelContactPoint(i, _wp);
+        if (!cp) continue;
+        _v.set(cp.x, cp.y, cp.z);
+        dmg.apply({ position: _v, radius: 4.5, impulse: 4 * k, damage: 160 * k, kind: 'crush', source: 'heavy.quake', sourceRef: ctx.vehicle });
+      }
+    }
+    // everything loose bounces; fleet cars blink their hazards and their alarms go off
+    try {
+      ctx.physics.applyRadialImpulse(p, R, 2.6 * k, G.PARKED | G.PROP | G.DEBRIS, 1.4);
+    } catch {
+      /* physics */
+    }
+    const fleet = ctx.fleet;
+    let n = 0;
+    if (fleet) {
+      fleet.near(p, R, _near);
+      for (const h of _near) {
+        const v = h as FleetVehicle;
+        if (!v.alive || v.dead || v.pinned) continue;
+        v.setLights(LIGHT.hazard);
+        this.alarmed.push({ v, t: this.time + 6 + Math.random() * 3 });
+        n++;
+      }
+      _near.length = 0;
+    }
+    emitDustRing(ctx, p, 16, 44, 15, 0.7, 3.2);
+    try {
+      ctx.fx.dust(p, 2.2);
+    } catch {
+      /* fx */
+    }
+    rumble(ctx, p, Math.min(1.4, 0.6 + k * 0.4));
+    alarms(ctx, p, n, 7);
+    ctx.cameraRig.shake(Math.min(1, 0.45 + 0.25 * k), 1.1);
+    if (speed > 18) ctx.game.slowMo(0.45, 0.9);
+    this.counters.quakes++;
+    ctx.events.emit('heavy.quake', { position: p, speed, radius: R });
+    ctx.events.emit('vibrate', { pattern: [120, 60, 200] });
+  }
+
+  private alarmStep(): void {
+    for (let i = this.alarmed.length - 1; i >= 0; i--) {
+      const a = this.alarmed[i];
+      if (a.t > this.time && a.v.alive) continue;
+      if (a.v.alive && !a.v.dead && a.v.lights === LIGHT.hazard) a.v.setLights(0);
+      this.alarmed.splice(i, 1);
+    }
+  }
+
   // ─────────────────────────────── per step / frame ───────────────────────────────
   fixedUpdate(dt: number): void {
     const ctx = this.ctx;
     this.time += dt;
     this.shells?.fixedUpdate(dt);
+    // the big trucks (mode 'car'): wheel crush, the behemoth's landing quake
+    if (ctx.game.mode === 'car' && ctx.game.state === 'driving') {
+      const pv = ctx.vehicle as unknown as { raycast?: RAPIER.DynamicRayCastVehicleController | null; defId?: string | null };
+      const id = pv.defId;
+      if (id === 'miner' || id === 'behemoth') {
+        const c = pv.raycast ?? null;
+        this.crush.step(dt, c, null, ctx.vehicle);
+        if (id === 'behemoth') this.quakeStep(dt, c);
+      }
+    }
+    if (this.alarmed.length) this.alarmStep();
     const m = this.machine;
     if (!m) return;
+    if (m.alive) this.crush.step(dt, m.fv.controller, m.fv, m.fv);
     const driving = ctx.game.state === 'driving' && ctx.game.mode === 'machine';
     const st = ctx.input.state;
     const on = driving && ctx.input.enabled;

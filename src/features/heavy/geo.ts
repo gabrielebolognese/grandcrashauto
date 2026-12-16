@@ -22,6 +22,7 @@ const GLASS = 0x1d2b38;
 const HEAD = 0xfff3d9;
 const TAIL = 0xe2251f;
 const LAMP = 0.25;
+const CHROME_L = 0xc9ced3;
 
 /** Side profile [z, y][] extruded across the width (x), centred. */
 function sideX(pts: number[][], width: number, bevel = 0.02): THREE.BufferGeometry {
@@ -164,5 +165,76 @@ export function buildTank(lod: 0 | 1): THREE.BufferGeometry {
   b.add(cylZ(0.2, 0.6, lod ? 8 : 14), GUNMETAL, { part: G }, M(0, ty, 3.8));
   b.add(cylZ(0.12, 1.48, lod ? 8 : 12), PAINT, { paint: 1, part: G }, M(0, ty, 4.84));
   b.add(cylZ(0.148, 0.2, lod ? 8 : 12), DARK, { part: G }, M(0, ty, T.muzzleZ - 0.1));
+  return b.build();
+}
+
+// ─────────────────────────────── Ferro Colossus (220 t mining truck) ───────────────────────────────
+/** Haul truck layout (model m, true size: 15 × 9 × 7.5 m). Cab on the left upper deck, the bed's canopy over it. */
+export const MINER = {
+  L: 15, W: 9, H: 7.5,
+  frontZ: 4.3, rearZ: -2.9, wheelR: 1.75, frontTrack: 3.35, rearTrack: 3.55, frontW: 1.25, rearW: 1.12,
+  deckY: 4.3, bedY: 3.1, bedTop: 6.9, bedZ0: -7.45, bedZ1: 4.45,
+};
+
+export function buildMiner(lod: 0 | 1): THREE.BufferGeometry {
+  const S = MINER;
+  const b = new VehGeoBuilder(0.35, 0.2);
+  const YEL = PAINT;
+  // ── frame + front: radiator housing, the wide upper deck, bumper, stairs
+  for (const s of [-1, 1]) b.add(box(0.5, 0.9, 12.6), DARK, { part: PART.misc }, M(s * 0.95, 2.1, -0.4));
+  b.add(box(3.0, 2.9, 2.3), YEL, { paint: 1, part: PART.front }, M(0, 2.85, 6.1));
+  b.add(box(2.6, 2.2, 0.08), DARK, { part: PART.front }, M(0, 3.0, 7.27));
+  for (let i = 0; i < 9; i++) b.add(box(2.5, 0.06, 0.05), GUNMETAL, { part: PART.front }, M(0, 2.05 + i * 0.24, 7.32));
+  b.add(box(8.8, 0.22, 3.2), YEL, { paint: 1, part: PART.mid }, M(0, S.deckY, 5.85));
+  b.add(box(8.9, 0.9, 0.45), DARK, { part: PART.bumperF }, M(0, 1.9, 7.25));
+  for (const s of [-1, 1]) {
+    // deck railing
+    b.add(box(0.06, 1.0, 3.1), DARK, { part: PART.extras }, M(s * 4.38, S.deckY + 0.6, 5.85));
+    b.add(box(0.06, 0.06, 3.1), DARK, { part: PART.extras }, M(s * 4.38, S.deckY + 1.1, 5.85));
+    // headlight pods on the deck front
+    b.add(box(0.9, 0.36, 0.12), HEAD, { paint: LAMP, part: PART.front }, M(s * 2.6, S.deckY + 0.42, 7.38));
+    b.add(box(1.0, 0.46, 0.2), DARK, { part: PART.front }, M(s * 2.6, S.deckY + 0.42, 7.28));
+    // front fenders over the steered wheels
+    b.add(box(1.6, 0.2, 3.9), YEL, { paint: 1, part: PART.bumperF }, M(s * S.frontTrack, 3.85, S.frontZ));
+    // rear tail lamps under the bed lip
+    b.add(box(0.5, 0.3, 0.1), TAIL, { paint: LAMP, part: PART.rear }, M(s * 1.6, 2.4, -6.9));
+  }
+  // diagonal access stairs (front left), handrail
+  for (let k = 0; k < 7; k++) b.add(box(1.0, 0.06, 0.4), STEEL, { part: PART.extras }, M(3.1, 1.25 + k * 0.45, 7.55 - k * 0.32));
+  b.add(box(0.06, 0.06, 3.2), DARK, { part: PART.extras }, M(3.6, 3.1, 6.6, 0.95));
+  // ── cab on the left of the upper deck (glass bands), the engine air cleaners on the right
+  b.add(box(2.4, 2.4, 2.3), YEL, { paint: 1, part: PART.mid }, M(2.75, S.deckY + 1.32, 5.75));
+  b.add(box(2.42, 0.95, 1.6), GLASS, { paint: 0.5, part: PART.glass }, M(2.75, S.deckY + 1.9, 5.85));
+  b.add(box(2.0, 0.95, 0.05), GLASS, { paint: 0.5, part: PART.glass }, M(2.75, S.deckY + 1.9, 6.92));
+  for (const z of [4.9, 6.3]) b.add(cyl(0.38, 0.38, 1.6, 12), GUNMETAL, { part: PART.mid }, M(-2.4, S.deckY + 0.9, z));
+  // ── the bed (PART.box): floor, sloped sides, front wall, canopy over the cab, ribs, dump lip
+  const B = PART.box;
+  const z0 = S.bedZ0, z1 = S.bedZ1;
+  b.add(box(8.6, 0.32, z1 - z0), YEL, { paint: 1, part: B }, M(0, S.bedY + 0.16, (z0 + z1) / 2));
+  for (const s of [-1, 1]) {
+    b.add(sideX([[z0, S.bedY], [z1, S.bedY], [z1, S.bedTop + 0.3], [z0 + 2.2, S.bedTop], [z0, S.bedY + 1.1]], 0.26, 0.03).translate(s * 4.4, 0, 0), YEL, { paint: 1, part: B });
+    if (!lod) for (let k = 0; k < 7; k++) {
+      const z = z0 + 1.2 + k * 1.6;
+      b.add(box(0.2, S.bedTop - S.bedY - 0.4, 0.22), YEL, { paint: 1, part: B }, M(s * 4.6, (S.bedTop + S.bedY) / 2 - 0.1, z));
+    }
+    b.add(box(0.3, 0.3, z1 - z0), CAMO, { paint: 1, part: B }, M(s * 4.62, S.bedTop - 0.15, (z0 + z1) / 2));
+  }
+  b.add(box(9.0, S.bedTop + 0.6 - S.bedY, 0.32), YEL, { paint: 1, part: B }, M(0, (S.bedTop + 0.6 + S.bedY) / 2, z1 + 0.05));
+  b.add(box(9.2, 0.26, 3.3), YEL, { paint: 1, part: B }, M(0, S.bedTop + 0.6, z1 + 1.55));
+  b.add(box(0.5, 0.3, 0.5), 0xff9a2a, { paint: LAMP, part: B }, M(-3.6, S.bedTop + 0.88, z1 + 2.8)); // beacon
+  // a load of rock heaped in the bed
+  if (!lod) {
+    for (let k = 0; k < 9; k++) {
+      const x = ((k % 3) - 1) * 2.6, z = z0 + 2.2 + Math.floor(k / 3) * 3.2;
+      b.add(new THREE.DodecahedronGeometry(1.5 + (k % 2) * 0.4, 0), 0x8e8576, { part: B, flat: true }, M(x, S.bedY + 1.0 + (k % 3 === 1 ? 0.5 : 0), z, k, k * 2, 0, 1.3, 0.8, 1.2));
+    }
+  }
+  // hoist cylinders (frame → bed)
+  for (const s of [-1, 1]) b.add(cyl(0.22, 0.22, 2.0, 10), CHROME_L, { part: PART.misc }, M(s * 1.4, 2.6, 0.8, 0.5));
+  if (lod) {
+    b.add(cylX(S.wheelR, S.frontW, 8), TRACK, { part: PART.misc, ao: false }, M(S.frontTrack, S.wheelR, S.frontZ));
+    b.add(cylX(S.wheelR, S.frontW, 8), TRACK, { part: PART.misc, ao: false }, M(-S.frontTrack, S.wheelR, S.frontZ));
+    for (const s of [-1, 1]) b.add(cylX(S.wheelR, S.rearW * 2 + 0.06, 8), TRACK, { part: PART.misc, ao: false }, M(s * (S.rearTrack - S.rearW / 2), S.wheelR, S.rearZ));
+  }
   return b.build();
 }

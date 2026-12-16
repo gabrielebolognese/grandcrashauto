@@ -1,0 +1,130 @@
+import * as THREE from 'three';
+import type RAPIER from '@dimforge/rapier3d-compat';
+import type { GameContext } from '../../game/contracts';
+import type { FleetSystem } from '../fleet/FleetSystem';
+import type { FleetVehicle } from '../fleet/FleetVehicle';
+import { HEAVY } from './config';
+import { crunch } from './sfx';
+
+const MAXC = 16;
+const _p = new THREE.Vector3();
+const _rv = { x: 0, y: 0, z: 0 };
+const _imp = { x: 0, y: 0, z: 0 };
+const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * V04 · Wheel / track crush (miner, behemoth, tank, dozer…): every other fixed step, the raycast wheels of a heavy
+ * machine that stand on a vehicle sum their suspension load per collider (the controller already computed the
+ * contacts: no extra rays). A fleet vehicle under more than max(8 t, 1.5 × its own mass) is crushed flat (V05 crushed
+ * state: body at 35 % height, glass out, tyres flat, silent: crushed cars don't explode) and D01 'crush' hits whatever
+ * else is under the wheel; a props parked car is slammed down. A bus (11 t) needs the miner, the behemoth or the tank.
+ */
+export class Crush {
+  private handles = new Float64Array(MAXC);
+  private loads = new Float32Array(MAXC);
+  private px = new Float32Array(MAXC);
+  private py = new Float32Array(MAXC);
+  private pz = new Float32Array(MAXC);
+  private n = 0;
+  private tick = 0;
+  /** Collider handle → game time it may be crushed again. */
+  private cool = new Map<number, number>();
+  private time = 0;
+  count = 0;
+
+  constructor(private ctx: GameContext) {}
+
+  /** One step for a controller (the driven machine / big truck). `self` = its own fleet vehicle (never crushed). */
+  step(dt: number, c: RAPIER.DynamicRayCastVehicleController | null, self: unknown, sourceRef: unknown): void {
+    this.time += dt;
+    if (!c || (this.tick++ & 1)) return;
+    const C = HEAVY.crush;
+    const phys = this.ctx.physics;
+    this.n = 0;
+    const nW = c.numWheels();
+    for (let i = 0; i < nW; i++) {
+      if (!c.wheelIsInContact(i)) continue;
+      const col = c.wheelGroundObject(i);
+      if (!col) continue;
+      const tag = phys.tagOf(col.handle);
+      if (!tag || tag.kind !== 'parkedCar') continue;
+      const f = c.wheelSuspensionForce(i) ?? 0;
+      if (!(f > 0)) continue;
+      const cp = c.wheelContactPoint(i, _rv);
+      const h = col.handle;
+      let k = 0;
+      while (k < this.n && this.handles[k] !== h) k++;
+      if (k === this.n) {
+        if (this.n >= MAXC) continue;
+        this.handles[k] = h;
+        this.loads[k] = 0;
+        this.px[k] = cp ? cp.x : 0;
+        this.py[k] = cp ? cp.y : 0;
+        this.pz[k] = cp ? cp.z : 0;
+        this.n++;
+      }
+      this.loads[k] += f;
+    }
+    if (!this.n) return;
+    const g = Math.abs(phys.world.gravity.y) || 9.81;
+    const fleet = this.ctx.fleet as FleetSystem | undefined;
+    for (let k = 0; k < this.n; k++) {
+      const h = this.handles[k];
+      const loadT = this.loads[k] / g / 1000;
+      if (loadT < C.minLoadT) continue;
+      const until = this.cool.get(h);
+      if (until !== undefined && until > this.time) continue;
+      _p.set(this.px[k], this.py[k], this.pz[k]);
+      const v = fleet?.colliders.get(h) as FleetVehicle | undefined;
+      if (v) {
+        if (v === self || !v.alive) continue;
+        if (loadT < Math.max(C.minLoadT, (1.5 * v.mass) / 1000)) continue;
+        this.cool.set(h, this.time + 30);
+        if (!v.dead) {
+          v.crush();
+          this.hit(_p, loadT, 'fleet', sourceRef);
+        }
+        // squash it down onto the road
+        const b = v.body;
+        if (b) {
+          b.wakeUp();
+          _imp.x = 0;
+          _imp.y = -v.mass * 3;
+          _imp.z = 0;
+          b.applyImpulse(_imp, true);
+        }
+        continue;
+      }
+      // a props parked car (or anything else parked): slammed down, D01 crush under the wheel
+      this.cool.set(h, this.time + C.cooldown * 4);
+      const col = phys.world.getCollider(h);
+      const b = col?.parent();
+      if (b && b.isDynamic()) {
+        _imp.x = 0;
+        _imp.y = -b.mass() * C.propDown;
+        _imp.z = 0;
+        b.applyImpulse(_imp, true);
+      }
+      this.hit(_p, loadT, 'parked', sourceRef);
+    }
+    // forget old cooldowns now and then
+    if (this.cool.size > 64) for (const [hh, t] of this.cool) if (t < this.time) this.cool.delete(hh);
+  }
+
+  private hit(p: THREE.Vector3, loadT: number, what: 'fleet' | 'parked', sourceRef: unknown): void {
+    const ctx = this.ctx;
+    const C = HEAVY.crush;
+    this.count++;
+    ctx.damage?.apply({ position: p, radius: 2.4, impulse: 2, damage: C.dp, kind: 'crush', source: 'heavy.crush', sourceRef, falloff: 'smooth' });
+    try {
+      ctx.fx.glassShards(p, 18);
+      ctx.fx.dust(p, 0.9);
+      ctx.fx.sparks(p, UP, 0.6);
+    } catch {
+      /* fx */
+    }
+    crunch(ctx, p, Math.min(1.3, 0.6 + loadT / 60));
+    ctx.events.emit('heavy.crush', { position: p, load: loadT, what });
+    ctx.events.emit('vibrate', { pattern: [40, 20, 60] });
+  }
+}

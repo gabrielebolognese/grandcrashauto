@@ -340,6 +340,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.applyMassProps(true);
   }
 
+  /** V04: the raycast-wheel controller of what is driven (wheel crush reads ground objects + suspension forces). */
+  get raycast(): RAPIER.DynamicRayCastVehicleController | null {
+    return this.controller;
+  }
+
   /** DamageHost (V05): raycast wheels of what is driven. */
   get wheelCount(): number {
     return this.nW;

@@ -5,7 +5,7 @@
  */
 import { registerFeature } from '../../game/features';
 import type { GameContext } from '../../game/contracts';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable } from '../../game/registry';
 import { HEAVY_DOC } from './agent';
 import { NAMES } from './defs';
 import { HeavySystem } from './HeavySystem';
@@ -39,6 +39,27 @@ for (const kind of MACHINE_KINDS) {
   });
 }
 
+for (const kind of ['miner', 'behemoth'] as const) {
+  const [name, icon] = NAMES[kind];
+  registerPlayable({
+    id: `heavy.${kind}`, name, icon, group: 'Machines', mode: 'car', feature: 'heavy',
+    get: () => {
+      if (!sys) throw new Error('heavy machines not created');
+      return sys.bigPlayable(kind);
+    },
+  });
+}
+
+// Spawn ▸ Machines: parked machines (shoot them, crush them, or climb into one with `machine <kind>`)
+for (const kind of ['tank', 'miner', 'behemoth'] as const) {
+  const [name, icon] = NAMES[kind];
+  registerSpawnable({
+    id: `heavy.${kind}`, name, icon, group: 'Machines', feature: 'heavy', cost: { bodies: 1, draws: 0 },
+    footprint: kind === 'behemoth' ? 12 : kind === 'miner' ? 9 : 5,
+    spawn: (at) => sys?.spawnParked(kind, at) ?? null,
+  });
+}
+
 registerCodex({
   id: 'V04', title: 'Heavy machines', category: 'Vehicles', feature: 'heavy',
   pitch: 'A 60-tonne battle tank whose shells punch clean through a building and out the other side in a line of dust and glass, then through the next one, before they go off. The turret follows your aim at 40°/s, the hull rocks back with every shot, the muzzle blast flattens everything in front of it.',
@@ -49,6 +70,17 @@ registerCodex({
   },
   actions: ['weapon.fire', 'weapon.alt'],
   tryIt: 'teleport city.downtown; machine tank; wait 1; machine aim tallest; wait 2; slowmo 0.4; machine fire; wait 4; slowmo off',
+});
+
+registerCodex({
+  id: 'V04-crush', title: 'Monster crush', category: 'Vehicles', feature: 'heavy',
+  pitch: 'The Rook Behemoth (a 20 m monster truck on 10 m wheels with 3 m of suspension, 80 t, 110 km/h) and the Ferro Colossus (a 220 t mining truck the size of a house) roll over cars and buses and crush them flat with a crunch: roof down to the sills, glass out, tyres burst. The tank does it too. Jump the Behemoth off a ramp: its landing is a small earthquake that pops windows, dents the ground under every wheel and makes every parked car bounce with its alarm wailing.',
+  controls: {
+    pc: 'Tab ▸ Become ▸ Machines ▸ Rook Behemoth / Ferro Colossus · drive like a car (WASD, Space, Shift turbo) · Tab ▸ Spawn ▸ Machines for parked ones',
+    pad: 'GOD ▸ Become ▸ Machines · the car controls',
+    phone: '☰ ▸ Become ▸ Machines · the car layout',
+  },
+  tryIt: 'teleport highway; fleet spawn sedan x4 ahead 30; machine behemoth; wait 1; gas 6',
 });
 
 registerAgentCommand('machine', (args) => (sys ? sys.command(args) : 'error: heavy machines not created'), HEAVY_DOC, { feature: 'heavy', aliases: ['machines', 'heavy'] });
