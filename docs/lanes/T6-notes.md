@@ -578,6 +578,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     little); running locos mow trees on the line (4 Hz, box 8 m ahead). Scatter.hitTrees loops every tree of the
     chunks it touches: keep the rates low.
 
+- **Z05 physics budget hooks** (ask from T1): D01 `DebrisPool.bodyCap` = `ctx.physicsBudget.debrisBodies` (quality ×
+  capScale; `DAMAGE.debris.bodies` is only the fallback), pool grows on demand in `spawn()` when the cap rises live;
+  `clearLoose()` on `'physicsBudget.cleanup'` (owner null|'damage': ownerless pieces go, pile dressings stay).
+  `src/vehicle/Debris.ts`: every piece `track()`ed (owner 'vehicle', parts 1 / split half 4, onRemove → retire).
+  NOT `bury: true` with the real mesh: car geometry + materials are per-visual and disposed with it (clearModel /
+  dispose, split-clip uniforms) → `onFreeze` flags the item, next fixedUpdate buries a charred stand-in box (one shared
+  BoxGeometry + sharedStandard = one graveyard pool for every car part) and retires the piece. Fleet: bodies tracked
+  (owner 'fleet', priority 6); `despawnFar` keeps the newest `FLEET.keepWrecks` (48) wrecks (world remembers); cleanup
+  (owner null|'fleet') despawns every wreck except editor / pinned. D02 LiveBuilding has no dynamic mesh bodies
+  (chunks fly as D01 facade debris), so (1) covers it.
+
 ## Gotchas
 - Fleet hide masks live in a Float32 state: `-1 >>> 1` rounds to 2^31 and hides NOTHING in the shader (RigidRigs had
   it); "hide everything" = `0xffff`. Negative = show only those bits.

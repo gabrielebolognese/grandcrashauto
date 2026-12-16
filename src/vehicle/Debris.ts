@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { RAPIER, G, groups, BodyInterpolator, type SurfaceMaterial } from '../core/Physics';
 import type { GameContext } from '../game/contracts';
+import { sharedStandard } from '../core/materials';
 
 /**
  * Physics debris for detached car parts (bumpers, hood, doors, wheels). Owner: src/vehicle.
@@ -9,6 +10,11 @@ import type { GameContext } from '../game/contracts';
  *  - 'part' pieces came from CarVisual.detachPart() (we own them until the next reset decides whether repair() took them
  *    back); 'clone' pieces are clones sharing geometry/materials with the car (wheels) — nothing to dispose.
  *  - Fresh debris doesn't collide with the player car for a moment (it spawns overlapping the chassis).
+ *  - Z05: every body is tracked by the physics budget (owner 'vehicle', parts priority 1, a split half 4). A piece that
+ *    settles away from the player (the budget's freeze, > 60 m) is BURIED: a charred stand-in box of its collider
+ *    (shared geometry + shared material: the car's own geometry / materials die with its visual) goes to the
+ *    graveyard for the session, the body and mesh go. Over the budget's body cap / on 'Clean up world' the budget
+ *    removes pieces itself (onRemove).
  */
 export type DebrisKind = 'part' | 'clone';
 
@@ -20,7 +26,21 @@ interface DebrisItem {
   interp: BodyInterpolator;
   age: number;
   playerCollides: boolean;
+  /** Collider box (object frame, scaled): the graveyard stand-in. */
+  hx: number;
+  hy: number;
+  hz: number;
+  cx: number;
+  cy: number;
+  cz: number;
+  /** Settled away from the player (budget freeze): buried on the next fixed step. */
+  bury: boolean;
 }
+
+/** Graveyard stand-in for buried car parts: a unit box + one charred material, shared by every buried piece. */
+let buryBox: THREE.BoxGeometry | null = null;
+const buryRoot = new THREE.Group();
+let buryMesh: THREE.Mesh | null = null;
 
 const DEBRIS_FILTER = G.WORLD | G.PROP | G.PARKED | G.DEBRIS;
 
@@ -105,11 +125,35 @@ export class DebrisSystem {
     physics.tag(collider, { kind: 'debris', material });
     const interp = new BodyInterpolator();
     interp.reset(body);
-    this.items.push({ body, collider, obj, kind, interp, age: 0, playerCollides: false });
+    const it: DebrisItem = {
+      body, collider, obj, kind, interp, age: 0, playerCollides: false,
+      hx, hy, hz, cx: center.x, cy: center.y, cz: center.z, bury: false,
+    };
+    this.items.push(it);
+    this.ctx.physicsBudget?.track(body, {
+      owner: 'vehicle',
+      priority: big ? 4 : 1,
+      mesh: obj,
+      // settled far from the player: bury a stand-in next step (never touch the world inside the budget's pass)
+      onFreeze: () => {
+        it.bury = true;
+        return false;
+      },
+      // over the body cap / cleanup: the budget removes the body right after
+      onRemove: () => {
+        const i = this.items.indexOf(it);
+        if (i >= 0) this.retire(i, false);
+      },
+    });
   }
 
   fixedUpdate(dt: number): void {
     const t = CONFIG.vehicle.explosion.debrisNoPlayerTime;
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      if (!this.items[i].bury) continue;
+      this.buryStandIn(this.items[i]);
+      this.retire(i);
+    }
     for (const it of this.items) {
       it.age += dt;
       if (!it.playerCollides && it.age > t) {
@@ -127,12 +171,36 @@ export class DebrisSystem {
     for (const it of this.items) it.interp.apply(it.obj, alpha);
   }
 
-  private retire(index: number): void {
+  private retire(index: number, removeBody = true): void {
     const it = this.items[index];
     this.items.splice(index, 1);
-    this.ctx.physics.removeBody(it.body);
+    if (removeBody && this.ctx.physics.world.bodies.get(it.body.handle)) this.ctx.physics.removeBody(it.body);
     it.obj.removeFromParent();
     if (it.kind === 'part') this.retired.push(it.obj);
+  }
+
+  /** The graveyard keeps a charred box where the piece came to rest (static, one draw call for every car part). */
+  private buryStandIn(it: DebrisItem): void {
+    const budget = this.ctx.physicsBudget;
+    if (!budget) return;
+    if (!buryBox) buryBox = new THREE.BoxGeometry(1, 1, 1);
+    if (!buryMesh) {
+      buryMesh = new THREE.Mesh(buryBox, sharedStandard({ color: 0x3a3532, roughness: 0.8, metalness: 0.35 }));
+      buryMesh.castShadow = true;
+      buryMesh.receiveShadow = true;
+      buryRoot.add(buryMesh);
+    }
+    const p = it.body.translation();
+    const r = it.body.rotation();
+    buryRoot.position.set(p.x, p.y, p.z);
+    buryRoot.quaternion.set(r.x, r.y, r.z, r.w);
+    buryMesh.position.set(it.cx, it.cy, it.cz);
+    buryMesh.scale.set(it.hx * 2, it.hy * 2, it.hz * 2);
+    try {
+      budget.bury(buryRoot, { owner: 'vehicle' });
+    } catch (err) {
+      console.warn('[vehicle] debris bury failed', err);
+    }
   }
 
   /** Remove every debris body and mesh. Returns the 'part' objects (the caller decides whether they must be disposed). */

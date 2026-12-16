@@ -170,6 +170,16 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
       if (a) this.onContact(a, e.h2, b ?? null);
       if (b) this.onContact(b, e.h1, a ?? null);
     });
+    // Z05 'Clean up world' (cleanup command / god menu): every wreck goes (editor placements and rig parts stay)
+    ctx.events.on('physicsBudget.cleanup', ({ owner }) => {
+      if (owner && owner !== 'fleet') return;
+      for (let i = this.vehicles.length - 1; i >= 0; i--) {
+        const v = this.vehicles[i];
+        if (!v.alive || !v.dead || v.editor || v.pinned) continue;
+        v.despawn();
+        this.vehicles.splice(i, 1);
+      }
+    });
     // a D01 blast nearby wakes frozen vehicles first, so its push moves them
     ctx.events.on('damage.hit', ({ input }) => {
       if (!this.vehicles.length || input.radius <= 0) return;
@@ -774,12 +784,14 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   private despawnFar(now: number): void {
     this.focus(_p);
     const d2 = FLEET.despawnDist * FLEET.despawnDist;
+    let wrecks = 0; // newest first: the world remembers the latest keepWrecks wrecks (Z05)
     for (let i = this.vehicles.length - 1; i >= 0; i--) {
       const v = this.vehicles[i];
       if (!v.alive) {
         this.vehicles.splice(i, 1);
         continue;
       }
+      if (v.dead && wrecks++ < FLEET.keepWrecks) continue;
       if (!v.pinned && !v.editor && v.position.distanceToSquared(_p) > d2 && now - v.batch.seen[v.slot] > FLEET.despawnUnseen) {
         v.despawn();
         this.vehicles.splice(i, 1);

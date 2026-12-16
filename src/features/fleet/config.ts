@@ -24,6 +24,9 @@ export const FLEET = defineFeatureConfig('fleet', {
   /** Despawn: spawned vehicles farther than this (m) and unseen for despawnUnseen s. */
   despawnDist: 1500,
   despawnUnseen: 30,
+  /** Z05 'the world remembers': the newest wrecks this many are never despawned for distance (the physics budget
+   * freezes them when they settle far away); older far wrecks go. 'Clean up world' removes them all. */
+  keepWrecks: 48,
   /** Default damage when a def has no explodes block. */
   explodeRadius: 10,
   explodeImpulse: 12,

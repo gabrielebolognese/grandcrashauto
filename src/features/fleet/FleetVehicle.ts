@@ -192,6 +192,8 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.body = body;
     this.collider = col;
     this.applyMass();
+    // Z05: owner 'fleet', car priority (the budget freezes settled ones far away; fleet's own budget still runs)
+    this.host.ctx.physicsBudget?.track(body, { owner: 'fleet', priority: 6 });
     // raycast wheels: one per axle side
     const c = physics.world.createVehicleController(body);
     c.indexUpAxis = 1;

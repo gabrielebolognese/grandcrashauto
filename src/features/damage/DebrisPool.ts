@@ -229,8 +229,10 @@ export class DebrisPool implements IDebrisPool {
     return this.ctx.quality?.level ?? 'medium';
   }
 
+  /** Z05: the physics budget's debris cap (quality × capScale); D01's own table only before the budget exists. */
   private get bodyCap(): number {
-    return Math.max(0, DAMAGE.debris.bodies[this.level] ?? 48);
+    const b = this.ctx.physicsBudget?.debrisBodies;
+    return Math.max(0, Math.min(1024, typeof b === 'number' && b > 0 ? b : DAMAGE.debris.bodies[this.level] ?? 48));
   }
 
   private get staticCap(): number {
@@ -266,6 +268,10 @@ export class DebrisPool implements IDebrisPool {
     this.ready = true;
     this.offs.push(
       ctx.events.on('qualityChanged', () => this.onQuality()),
+      // Z05 'Clean up world' (cleanup command / god menu): loose debris goes; owned pile dressings stay with their piles
+      ctx.events.on('physicsBudget.cleanup', (e) => {
+        if (!e.owner || e.owner === 'damage') this.clearLoose();
+      }),
     );
   }
 
@@ -408,6 +414,8 @@ export class DebrisPool implements IDebrisPool {
   // ─────────────────────────────── spawning ───────────────────────────────
   spawn(s: DebrisSpawn): number {
     if (!this.ready || !s?.position || !s.half) return -1;
+    // the budget's cap can rise live (capScale, G09 Heavy Metal): grow the pool on demand
+    if (this.freeBodies.length === 0 && this.pool.length < this.bodyCap) this.growPool();
     if (this.activeBodies >= this.bodyCap || this.freeBodies.length === 0) {
       this.standIn(s);
       return -1;
@@ -547,6 +555,21 @@ export class DebrisPool implements IDebrisPool {
       p.state = S_SHRINK;
       p.shrinkT = 0;
       this.shrinking.push(p);
+    }
+  }
+
+  /** Z05 cleanup: every free (ownerless) piece goes: flying ones at once, settled ones shrink away. */
+  clearLoose(): void {
+    if (!this.ready) return;
+    for (const p of this.pieces) {
+      if (!p.active || p.owner) continue;
+      if (p.state === S_DYNAMIC) this.freePiece(p);
+      else if (p.state === S_SETTLED) {
+        this.detachStatic(p);
+        p.state = S_SHRINK;
+        p.shrinkT = 0;
+        this.shrinking.push(p);
+      }
     }
   }
 

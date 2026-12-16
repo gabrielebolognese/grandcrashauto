@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 579 · 2026-12-16
+Endpoint version: 580 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7636,6 +7636,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v580 · 2026-12-16:** Car parts left behind now settle into charred rubble that stays for the session, burnt-out traffic wrecks are no longer despawned, and debris follows the shared physics budget. God menu 'Clean up world' (or the cleanup command) clears debris, car-part rubble and wrecks.
 
 - **v579 · 2026-12-16:** Phones now run half the traffic caps (cars, physical/kinematic bodies, detailed cars) to fit the mobile budget; see the limits in use with 'fstate traffic' (caps).
 

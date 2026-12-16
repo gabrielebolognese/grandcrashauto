@@ -65,6 +65,7 @@ export const DAMAGE = defineFeatureConfig('damage', {
    */
   shiftSyncRadius: 768,
   debris: {
+    /** Fallback only: the body cap is `ctx.physicsBudget.debrisBodies` (Z05: quality × capScale). */
     bodies: { low: 24, medium: 48, high: 140 } as Record<string, number>,
     instances: { low: 600, medium: 1500, high: 4000 } as Record<string, number>,
     /** G09 slider (2–60 s): max flight time before a piece freezes into rubble. */
