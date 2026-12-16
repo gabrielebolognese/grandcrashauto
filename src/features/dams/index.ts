@@ -147,7 +147,7 @@ registerCodex({
   category: 'Destruction',
   feature: NAME,
   controls: {
-    pc: 'Mountain lakes above valleys are held by huge concrete arch dams. Missile the blocks (or crash a jumbo into them): the crest cracks, water jets out, the centre gives way and the lake floods the valley. Tab ▸ Teleport ▸ Bridges & dams, or Tab ▸ World ▸ Dams.',
+    pc: 'Mountain lakes above valleys are held by huge concrete arch dams. Missile the blocks (or crash a jumbo into them): the crest cracks, water jets out, the centre gives way and the lake floods the valley (real water: cars float and get swept down it). Tab ▸ Teleport ▸ Bridges & dams, or Tab ▸ World ▸ Dams.',
     pad: 'FIRE at the dam wall. GOD ▸ World ▸ Dams: go there, burst it, ride the flood.',
     phone: 'FIRE at the dam wall. ☰ ▸ World ▸ Dams: go there, burst it, ride the flood. 🏞️ pins on the Map.',
   },

@@ -26,6 +26,8 @@ declare module '../../core/events' {
   interface GameEvents {
     /** S08: a bridge span (pieces = deck pieces in the falling block) starts to fall. LOCAL position. */
     'bridges.fall': { position: THREE.Vector3; pieces: number; height: number; water: boolean };
+    /** S08-b / SH05: a ship rammed a bridge pier (LOCAL point of the hit). */
+    'bridges.ram': { position: THREE.Vector3; shipId: string; bridge: string };
   }
 }
 
@@ -105,6 +107,7 @@ function cmdBridge(args: string[], _raw: string, ctx: GameContext): string {
     return n ? `🌉 ${n} bridge section${n > 1 ? 's' : ''} rebuilt` : 'every bridge is standing';
   }
   if (sub === 'go' || sub === 'drive') return bridgeGo(ctx, args.slice(1));
+  if (sub === 'ram' || sub === 'ship') return bridgeRam(ctx, args.slice(1));
   if (sub === 'unzip' || sub === 'all') {
     const run = pickRun(ctx, args[1]);
     if (!run) return 'error: no breakable bridge streamed near you ("bridge go" first)';
@@ -136,6 +139,46 @@ function cmdBridge(args: string[], _raw: string, ctx: GameContext): string {
   }
   if (sub === 'info' || sub === 'list') return cmdBridges([], '', ctx);
   return 'error: bridge break [ahead|nearest|n] · bridge unzip [n] · bridge go [speed N] · bridges reset';
+}
+
+/**
+ * SH05 · `bridge ram [ship type]`: the nearest ship (≤ 3 km, or a new one of that type ~400 m off the bridge, broadside
+ * to it) steams at OVERDRIVE into the nearest pier standing in water; the pier goes over, the spans above follow.
+ */
+function bridgeRam(ctx: GameContext, rest: string[]): string {
+  const ships = ctx.ships;
+  if (!sys) return 'error: bridges not ready';
+  if (!ships?.ram) return 'error: no ships in this build';
+  const { p } = viewer(ctx);
+  const t = sys.waterPier(p);
+  if (!t) return `error: no breakable bridge pier standing in water streamed near you ("drive road narrows" or "bridge go" near a lake / the sea)${flatHint(ctx)}`;
+  const o = ctx.origin.offset;
+  const ax = t.c.x + o.x, az = t.c.z + o.z;
+  const want = rest.find((w) => w in ships.specs) as keyof typeof ships.specs | undefined;
+  let info = want ? null : ships.nearest(ax, az, 3000);
+  if (info && (info.state === 'sinking' || info.state === 'beached' || info.state === 'held')) info = null;
+  if (!info) {
+    const type = want ?? 'container';
+    const spec = ships.specs[type];
+    // broadside to the bridge, from the deeper side
+    let nx = -t.tz, nz = t.tx;
+    const back = (spec?.L ?? 200) * 0.5 + 380;
+    const depth = (sx: number, sz: number): number => {
+      const I = ctx.terrain?.waterInfo?.(t.c.x + sx * back, t.c.z + sz * back);
+      return I && I.kind !== 'none' ? I.depth : -1;
+    };
+    if (depth(-nx, -nz) > depth(nx, nz)) {
+      nx = -nx;
+      nz = -nz;
+    }
+    const at = new THREE.Vector3(t.c.x + nx * back, 0, t.c.z + nz * back);
+    info = ships.spawn(type, { position: at, yaw: Math.atan2(-nx, -nz), speedKn: (spec?.topSpeed ?? 40) * 0.54 });
+    if (!info) return `error: could not put a ${type} on the water there (${ships.lastError || 'no water'})`;
+  }
+  const id = info.id;
+  if (!ships.ram(id, ax, az)) return `error: #${id} won't answer the helm`;
+  const d = len2(info.ax - ax, info.az - az);
+  return `🚢 #${id} ${info.name} rams the pier of ${t.sec.name} at OVERDRIVE · ${Math.round(d)} m to go ("cam" it from the bridge: "watch" / "target bridge")`;
 }
 
 /** The car on the road 300 m before the nearest breakable bridge (routed within 6 km), driving onto it. */
@@ -188,7 +231,7 @@ registerAgentCommand('bridges', cmdBridges, 'bridges · the breakable bridges ne
 registerAgentCommand(
   'bridge',
   cmdBridge,
-  'bridge break [ahead|nearest|pylon|n] · blow a pier (pylon: the nearest Narrows / Halcyon cable-stayed tower): both spans on it swing down (cars ride them) · bridge unzip [n] · every pier of that bridge, one after another · bridge go [speed N] · the car 300 m before the nearest breakable bridge, driving onto it · bridge reset',
+  'bridge break [ahead|nearest|pylon|n] · blow a pier (pylon: the nearest Narrows / Halcyon cable-stayed tower): both spans on it swing down (cars ride them) · bridge unzip [n] · every pier of that bridge, one after another · bridge ram [ship type] · the nearest ship (or a new container ship) rams the nearest pier in the water at OVERDRIVE · bridge go [speed N] · the car 300 m before the nearest breakable bridge, driving onto it · bridge reset',
   { feature: NAME },
 );
 
@@ -201,9 +244,9 @@ registerCodex({
   category: 'Destruction',
   feature: NAME,
   controls: {
-    pc: 'Every highway and country bridge is built of spans on piers. Shoot a pier (J / left mouse with missiles, X beside it, crash a plane into it): both spans on it swing down about their other pier, cars riding them. Shoot a deck: the span folds. The pylons of the sky-high sea crossings break too: the tower topples with its stays and the main span drops into the sea. Tab ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip a whole viaduct, topple a pylon, rebuild.',
-    pad: 'FIRE at a pier (or EXPLODE next to it). GOD ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip, rebuild.',
-    phone: 'FIRE at a pier, or 💥 next to it. ☰ ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip, rebuild.',
+    pc: 'Every highway and country bridge is built of spans on piers. Shoot a pier (J / left mouse with missiles, X beside it, crash a plane into it): both spans on it swing down about their other pier, cars riding them. Shoot a deck: the span folds. The towers of the sky-high sea crossings break too: the tower topples, its main span unzips piece by piece into the sea and the cut cables of a suspension bridge whip. Ships can ram the piers. Tab ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip a whole viaduct, topple a tower, ram a pier with a ship, rebuild.',
+    pad: 'FIRE at a pier (or EXPLODE next to it). GOD ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip, topple a tower, ram a pier with a ship, rebuild.',
+    phone: 'FIRE at a pier, or 💥 next to it. ☰ ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip, topple a tower, ram a pier with a ship, rebuild.',
   },
   tryIt: 'bridge go speed 22; wait 5; bridge break ahead; wait 8',
 });
@@ -214,6 +257,7 @@ for (const it of [
   { id: 'unzip', label: 'Unzip the nearest bridge', icon: '🧨', cmd: 'bridge unzip' },
   { id: 'narrows', label: 'Drive onto a sky-high crossing', icon: '🌁', cmd: 'drive road narrows' },
   { id: 'pylon', label: 'Topple the nearest pylon', icon: '🗼', cmd: 'bridge break pylon' },
+  { id: 'ram', label: 'Ram a pier with a ship', icon: '🚢', cmd: 'bridge ram' },
   { id: 'reset', label: 'Rebuild every bridge', icon: '🏗️', cmd: 'bridges reset' },
 ]) {
   registerGodItem({

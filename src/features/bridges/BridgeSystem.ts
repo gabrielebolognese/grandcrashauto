@@ -4,13 +4,16 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { LiveMarks } from '../../world/liveMarks';
 import { BRIDGE_HOOK, type BridgeChunk, type BridgeHooks } from '../../highway/bridgeHook';
-import { PIER_TAG, SUP_PIER } from '../../highway/net/bridgePlan';
+import { CABLE_TAG, PIER_TAG, SUP_PIER, type BridgePlan, type BridgeRun } from '../../highway/net/bridgePlan';
 import { halfPavedAt, isSuspension, pylonHeightOf, type EdgeRoute } from '../../highway/net/route';
 import { CONFIG } from '../../config';
 import { isMinor } from '../../highway/net/lattice';
 import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
+import type { DamageHit } from '../damage/types';
+import type { ShipInfo } from '../ships/types';
 import { BRIDGES } from './config';
 import { StandIns } from './StandIns';
+import { ROPE_N, Ropes } from './Ropes';
 import { len2 } from '../../core/math';
 import { addUpdateRange } from '../../core/nogc';
 import { earthHidden } from '../../world/flat';
@@ -34,6 +37,10 @@ interface Seg {
   /** water surface under it (NaN = dry) and its last written centre height (splash when it crosses the surface) */
   wl: number;
   lastY: number;
+  /** S08-b: a deck piece of a pylon-to-pylon main span: held by its hangers / stays (not by its neighbours) */
+  hang: boolean;
+  /** deck: index of the support on its left in run.supRow */
+  span: number;
 }
 
 export interface Section {
@@ -60,6 +67,8 @@ interface ChunkUser {
   runs: Map<number, number[][]>;
   /** tag → original positions per chunk mesh while hidden */
   saved: Map<number, (Float32Array | null)[]>;
+  /** S08-b: cable tags hidden in this chunk (a suspension tower went: ropes whip in their place) */
+  cables: Set<number>;
 }
 
 /** Pier propagation: every registered segment standing for pier `routeKey|pierId` (one real, copies elsewhere). */
@@ -98,6 +107,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
   readonly name = 'bridges';
   readonly sections: Section[] = [];
   readonly stand: StandIns;
+  readonly ropes: Ropes;
   private pending = new Set<BridgeChunk>();
   private piers = new Map<string, PierEntry[]>();
   /** pier keys whose real pier just went (their copies break in update: never re-enter D03 from its own write) */
@@ -107,10 +117,11 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
   private toastT = 0;
   private momentT = 0;
   private clock = 0;
-  readonly stats = { sections: 0, pieces: 0, piers: 0, down: 0, falls: 0, splashes: 0, standIns: 0 };
+  readonly stats = { sections: 0, pieces: 0, piers: 0, down: 0, falls: 0, splashes: 0, standIns: 0, ropes: 0, snaps: 0, rams: 0 };
 
   constructor(private ctx: GameContext) {
     this.stand = new StandIns(ctx);
+    this.ropes = new Ropes(ctx);
     this.marks = new LiveMarks(ctx, 1, 6);
     // chunks built at warm-up (before init) are queued: the hook must be in place before the first chunk builds
     BRIDGE_HOOK.h = this;
@@ -118,6 +129,9 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
 
   init(): void {
     this.stand.init();
+    this.ropes.init();
+    this.ctx.events.on('originShift', (e) => this.ropes.onOriginShift(e.delta.x, e.delta.z));
+    this.ctx.events.on('shipImpact', (e) => this.onShipImpact(e.shipId, e.position, e.velocity, e.energy));
     this.ready = true;
     for (const bc of this.pending) this.attach(bc);
     this.pending.clear();
@@ -132,6 +146,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     this.piers.clear();
     this.marks.clearAll();
     this.stand.dispose();
+    this.ropes.dispose();
     this.ready = false;
   }
 
@@ -163,7 +178,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
   private attach(bc: BridgeChunk): void {
     const col = this.ctx.collapse;
     if (!col || bc.user) return;
-    const cu: ChunkUser = { sections: [], runs: scanRuns(bc), saved: new Map() };
+    const cu: ChunkUser = { sections: [], runs: scanRuns(bc), saved: new Map(), cables: new Set() };
     bc.user = cu;
     const plan = bc.plan;
     const list: number[] = [];
@@ -227,7 +242,8 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
       });
       const mid = (p0 + p1) >> 1;
       const wl = r.wl ? r.wl[mid] : NaN;
-      segs.push({ kind: K_DECK, tag: k, hidden: false, geoId: -1, inst: -1, r0: p0, r1: p1, wl, lastY: Infinity });
+      const sp = plan.pSpan[k];
+      segs.push({ kind: K_DECK, tag: k, hidden: false, geoId: -1, inst: -1, r0: p0, r1: p1, wl, lastY: Infinity, hang: mainSpan(plan, run, sp), span: sp });
       len += L;
       for (const i of [p0, mid, p1]) {
         const below = r.wl && r.wl[i] === r.wl[i] ? Math.max(r.g[i], r.wl[i]) : r.g[i];
@@ -259,7 +275,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
           hp: real ? (pylon ? BRIDGES.pylonHp : BRIDGES.pierHp) : Infinity,
           material: 'concrete', write,
         });
-        segs.push({ kind: real ? K_PIER : K_COPY, tag: PIER_TAG + pj, hidden: false, geoId: -1, inst: -1, r0: row, r1: row, wl: r.wl ? r.wl[row] : NaN, lastY: Infinity });
+        segs.push({ kind: real ? K_PIER : K_COPY, tag: PIER_TAG + pj, hidden: false, geoId: -1, inst: -1, r0: row, r1: row, wl: r.wl ? r.wl[row] : NaN, lastY: Infinity, hang: false, span: -1 });
         const key = r.key + '|' + pj;
         let l = this.piers.get(key);
         if (!l) this.piers.set(key, (l = []));
@@ -271,7 +287,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
           center: new THREE.Vector3(r.x[row] - o.x, r.y[row] - 2.7, r.z[row] - o.z), half: new THREE.Vector3(0.5, 0.5, 0.5), quat: _qy.clone(),
           mass: 1, hp: Infinity, material: 'concrete', write,
         });
-        segs.push({ kind: K_ABUT, tag: -1, hidden: false, geoId: -1, inst: -1, r0: row, r1: row, wl: NaN, lastY: Infinity });
+        segs.push({ kind: K_ABUT, tag: -1, hidden: false, geoId: -1, inst: -1, r0: row, r1: row, wl: NaN, lastY: Infinity, hang: false, span: -1 });
       }
       supSeg.set(u, idx);
       links.push({ a: -1, b: idx, strength: 1 });
@@ -280,6 +296,11 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     //     so a lost pier or a shot-out piece fails the span (a hole in the middle folds it in a V about its piers)
     for (let d = 0; d < pieces.length; d++) {
       const k = pieces[d], sp = plan.pSpan[k];
+      if (segs[d].hang) {
+        // S08-b: hung from the cables / stays: it only goes when they do (towerDown unzips it) or when it is shot out
+        links.push({ a: -1, b: d, strength: 1 });
+        continue;
+      }
       const prev = d > 0 && plan.pSpan[pieces[d - 1]] === sp && plan.p1[pieces[d - 1]] === plan.p0[k];
       const next = d + 1 < pieces.length && plan.pSpan[pieces[d + 1]] === sp && plan.p0[pieces[d + 1]] === plan.p1[k];
       links.push({ a: prev ? d - 1 : supSeg.get(sp)!, b: d, strength: 0.4 });
@@ -382,9 +403,14 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     g.hidden = true;
     sec.down++;
     this.stats.down++;
-    const cu = sec.cu, bc = sec.bc;
-    const runs = cu.runs.get(g.tag);
-    if (runs && !cu.saved.has(g.tag)) {
+    this.hideTag(sec.cu, sec.bc, g.tag);
+    if (g.kind === K_DECK) this.markRows(sec.bc.r, g, 1);
+  }
+
+  /** Degenerate every vertex of `tag` in the chunk meshes (originals kept in cu.saved). */
+  private hideTag(cu: ChunkUser, bc: BridgeChunk, tag: number): void {
+    const runs = cu.runs.get(tag);
+    if (runs && !cu.saved.has(tag)) {
       const saved: (Float32Array | null)[] = [];
       for (let mi = 0; mi < bc.meshes.length; mi++) {
         const rr = runs[mi];
@@ -414,17 +440,22 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
         attr.needsUpdate = true;
         saved.push(buf);
       }
-      cu.saved.set(g.tag, saved);
+      cu.saved.set(tag, saved);
     }
-    if (g.kind === K_DECK) this.markRows(bc.r, g, 1);
   }
 
   private unhide(sec: Section, g: Seg): void {
     g.hidden = false;
     sec.down = Math.max(0, sec.down - 1);
     this.stats.down = Math.max(0, this.stats.down - 1);
-    const cu = sec.cu, bc = sec.bc;
-    const runs = cu.runs.get(g.tag), saved = cu.saved.get(g.tag);
+    this.unhideTag(sec.cu, sec.bc, g.tag);
+    if (g.kind === K_DECK) this.markRows(sec.bc.r, g, 0);
+    // a suspension tower stands again: its cables are back too (and the unzip of its span stops)
+    else if (g.kind === K_PIER && this.isPylonSeg(sec, g)) this.restoreCables(sec.bc.r);
+  }
+
+  private unhideTag(cu: ChunkUser, bc: BridgeChunk, tag: number): void {
+    const runs = cu.runs.get(tag), saved = cu.saved.get(tag);
     if (runs && saved) {
       for (let mi = 0; mi < bc.meshes.length; mi++) {
         const rr = runs[mi], buf = saved[mi];
@@ -441,8 +472,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
         attr.needsUpdate = true;
       }
     }
-    cu.saved.delete(g.tag);
-    if (g.kind === K_DECK) this.markRows(bc.r, g, 0);
+    cu.saved.delete(tag);
   }
 
   private markRows(r: EdgeRoute, g: Seg, v: number): void {
@@ -519,6 +549,15 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
 
   // ───────────────────────────── falls ─────────────────────────────
   private onFall(sec: Section, segIdx: number[]): void {
+    // S08-b: a cable-stayed / suspension tower went: its span unzips outward, cut cables whip
+    for (const i of segIdx) {
+      if (!this.isPylon(sec, i)) continue;
+      try {
+        this.towerDown(sec, i);
+      } catch (err) {
+        reportError('[bridges] tower fall failed', err);
+      }
+    }
     // the falling pieces leave the road NOW: D03 samples the ground under them on its very next step, and the ground
     // there must be the valley / sea floor, not their own deck (World.groundHeightAt asks Highways.roadHeightAt)
     for (const i of segIdx) {
@@ -635,13 +674,21 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     const flat = earthHidden(this.ctx);
     if (this.stand.root.visible === flat) this.stand.root.visible = !flat;
     this.stand.update();
+    this.ropes.update(dt);
+    this.stats.ropes = this.ropes.count;
+    this.pollShips(dt);
+    if (this.rams.length) {
+      const list = this.rams.splice(0, this.rams.length);
+      for (const r of list) this.ram(r);
+    }
     this.marks.update();
     // `bridge unzip`: the queued piers go one by one
     for (let k = this.zip.length - 1; k >= 0; k--) {
       const z = this.zip[k];
       if (z.at > this.clock) continue;
       this.zip.splice(k, 1);
-      this.blow(z.sec, z.i);
+      if (z.snap) this.snap(z.sec, z.i);
+      else this.blow(z.sec, z.i);
     }
     if (this.propagate.length) {
       const keys = this.propagate.splice(0, this.propagate.length);
@@ -716,6 +763,301 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     return best;
   }
 
+  // ───────────────────────────── S08-b: towers, hangers, cables ─────────────────────────────
+  private isPylonSeg(s: Section, g: Seg): boolean {
+    return g.kind === K_PIER && (s.bc.plan.pierPylon[g.tag - PIER_TAG] ?? -1) >= 0;
+  }
+
+  /**
+   * Tower i of s fell: the main-span pieces it carried go one by one from the tower outward (`unzipS` apart: hangers /
+   * stays snapping), the whole span on a suspension bridge (its cables are cut), the tower's half on a cable-stayed one
+   * (the other pylon's stays keep theirs).
+   */
+  private towerDown(sec: Section, i: number): void {
+    const g = sec.segs[i];
+    const r = sec.bc.r, run = sec.bc.plan.runs[sec.run];
+    const pj = g.tag - PIER_TAG;
+    const row = g.r0;
+    const susp = isSuspension(r);
+    const list: { sec: Section; i: number; d: number }[] = [];
+    for (const t of this.sections) {
+      if (!t.alive || t.bc.r !== r || t.run !== sec.run) continue;
+      for (let k = 0; k < t.segs.length; k++) {
+        const q = t.segs[k];
+        if (q.kind !== K_DECK || !q.hang || !t.h.alive(k)) continue;
+        const a = run.supPier[q.span], b = run.supPier[q.span + 1];
+        if (a !== pj && b !== pj) continue;
+        const other = a === pj ? run.supRow[q.span + 1] : run.supRow[q.span];
+        const mid = (q.r0 + q.r1) * 0.5;
+        const d = Math.abs(mid - row);
+        if (!susp && d > Math.abs(mid - other)) continue;
+        if (this.zip.some((z) => z.sec === t && z.i === k)) continue;
+        list.push({ sec: t, i: k, d });
+      }
+    }
+    list.sort((x, y) => x.d - y.d);
+    const step = Math.max(0.05, BRIDGES.unzipS);
+    for (let k = 0; k < list.length; k++) this.zip.push({ sec: list[k].sec, i: list[k].i, at: this.clock + 0.25 + k * step, snap: true });
+    if (susp) this.cutCables(sec, pj);
+  }
+
+  /** A hung main-span piece lets go (its hangers snap): straight down, sparks off the hanger heads. */
+  private snap(s: Section, i: number): void {
+    if (!s.alive || !s.h.alive(i)) return;
+    if (s.h.segment?.(i, _seg)) {
+      try {
+        _b.set(_seg.half.x, 1.2, 0).applyQuaternion(_seg.quat).add(_seg.center);
+        this.ctx.fx.sparks(_b, UP, 0.7);
+        _b.set(-_seg.half.x, 1.2, 0).applyQuaternion(_seg.quat).add(_seg.center);
+        this.ctx.fx.sparks(_b, UP, 0.7);
+      } catch {
+        /* fx */
+      }
+    }
+    this.stats.snaps++;
+    s.h.breakSegment(i);
+  }
+
+  // ───────────────────────────── SH05: ships ram piers ─────────────────────────────
+  private shipT = 0;
+  private rams: { sec: Section; i: number; id: string; dx: number; dz: number; e: number; px: number; py: number; pz: number }[] = [];
+  private readonly ramHit = {
+    input: { position: new THREE.Vector3(), radius: 14, impulse: 0, kind: 'impact', dir: new THREE.Vector3(), source: 'bridges.ram' },
+    seq: 0, amount: 1e9, falloff: 1, point: new THREE.Vector3(), dir: new THREE.Vector3(), part: 0,
+  };
+
+  /** A pier whose box (grown by `m` m) holds LOCAL point (x, y, z): its section + segment, else null. */
+  private pierAt(x: number, y: number, z: number, m: number): { sec: Section; i: number } | null {
+    for (const s of this.sections) {
+      if (!s.alive || !s.water) continue;
+      for (let i = 0; i < s.segs.length; i++) {
+        const g = s.segs[i];
+        if (g.kind !== K_PIER || !s.h.alive(i) || !s.h.segment?.(i, _seg)) continue;
+        const c = _seg.center, h = _seg.half;
+        if (Math.abs(x - c.x) > h.x + h.z + m || Math.abs(z - c.z) > h.x + h.z + m) continue;
+        _qi.copy(_seg.quat).invert();
+        _d.set(x - c.x, y - c.y, z - c.z).applyQuaternion(_qi);
+        if (Math.abs(_d.x) <= h.x + m && Math.abs(_d.z) <= h.z + m && Math.abs(_d.y) <= h.y + m) return { sec: s, i };
+      }
+    }
+    return null;
+  }
+
+  /** SH02 contact: a free / driven hull hit something hard near a pier (≥ shipRamJ): that pier goes. */
+  private onShipImpact(id: string, p: THREE.Vector3, v: THREE.Vector3, energy: number): void {
+    if (!this.sections.length || energy < BRIDGES.shipRamJ) return;
+    const hit = this.pierAt(p.x, p.y, p.z, 8);
+    if (!hit) return;
+    const l = len2(v.x, v.z) || 1;
+    this.queueRam(hit.sec, hit.i, id, v.x / l, v.z / l, energy, p.x, p.y, p.z);
+  }
+
+  private queueRam(sec: Section, i: number, id: string, dx: number, dz: number, e: number, px: number, py: number, pz: number): void {
+    if (this.rams.some((r) => r.sec === sec && r.i === i)) return;
+    this.rams.push({ sec, i, id, dx, dz, e, px, py, pz });
+  }
+
+  /** 4 Hz: ships off their lanes (ramming, driven, adrift) whose bow reaches a pier of a sea / river bridge. */
+  private pollShips(dt: number): void {
+    this.shipT -= dt;
+    if (this.shipT > 0) return;
+    this.shipT = 0.25;
+    const ships = this.ctx.ships;
+    if (!ships || !this.sections.length) return;
+    let wet = false;
+    for (const s of this.sections) if (s.alive && s.water) wet = true;
+    if (!wet) return;
+    const o = this.ctx.origin.offset;
+    let list: readonly ShipInfo[];
+    try {
+      list = ships.list();
+    } catch {
+      return;
+    }
+    for (const si of list) {
+      if (si.state !== 'ramming' && si.state !== 'driven' && si.state !== 'adrift' && si.state !== 'spawned') continue;
+      if (si.speedKn < 2) continue;
+      const L = ships.specs[si.type]?.L ?? 60;
+      const h = (si.heading * Math.PI) / 180;
+      const fx = Math.sin(h), fz = -Math.cos(h);
+      // bow, and a point a quarter-length back (a fast ship can step over a thin pier between two polls)
+      for (const k of [0.48, 0.25]) {
+        const x = si.ax + fx * L * k - o.x, z = si.az + fz * L * k - o.z;
+        let y = CONFIG.world.waterLevel + 2;
+        try {
+          const I = this.ctx.terrain?.waterInfo?.(x, z);
+          if (I && I.kind !== 'none') y = I.level + 2;
+        } catch {
+          /* terrain */
+        }
+        const hit = this.pierAt(x, y, z, 2 + Math.min(12, si.speedKn * 0.25));
+        if (!hit) continue;
+        const sp = this.ctx.ships?.specs[si.type];
+        const mT = sp?.displacement ?? 2000;
+        const v = si.speedKn * 0.5144;
+        this.queueRam(hit.sec, hit.i, si.id, fx, fz, 0.5 * mT * 1000 * v * v, x, y, z);
+        break;
+      }
+    }
+  }
+
+  /** The ram: the pier goes over away from the bow, the hull is holed, concrete and spray everywhere, a breath of slow-mo. */
+  private ram(r: { sec: Section; i: number; id: string; dx: number; dz: number; e: number; px: number; py: number; pz: number }): void {
+    const { sec, i } = r;
+    if (!sec.alive || !sec.h.alive(i)) return;
+    this.stats.rams++;
+    const H = this.ramHit;
+    H.input.position.set(r.px, r.py, r.pz);
+    H.point.copy(H.input.position);
+    H.input.dir.set(r.dx, 0, r.dz);
+    H.dir.copy(H.input.dir);
+    H.input.impulse = Math.min(5e7, r.e * 0.02);
+    H.part = i;
+    sec.h.breakSegment(i, H as unknown as DamageHit);
+    const p = _c.set(r.px, r.py, r.pz);
+    const dmg = this.ctx.damage;
+    try {
+      dmg?.debris.burst(p, { count: 14, size: 1.6, look: 'concrete', color: 0xd8d2c6, speed: 12 });
+      this.ctx.fx.dust(p, 2.2);
+      this.ctx.fx.sparks(p, UP, 1.4);
+      this.splash(r.px, r.py - 2, r.pz, 1.8);
+    } catch {
+      /* fx */
+    }
+    const ships = this.ctx.ships;
+    const info = ships?.get(r.id) ?? null;
+    try {
+      ships?.damage?.(r.id, { point: p.clone(), area: 18 + Math.min(40, r.e / 5e7), energy: r.e });
+    } catch {
+      /* ships */
+    }
+    this.ctx.events.emit('collapse.impact', { position: p.clone(), energy: Math.min(4000, r.e / 1e6), size: 40, kind: 'concrete' });
+    this.ctx.events.emit('bridges.ram', { position: p.clone(), shipId: r.id, bridge: sec.name });
+    const cam = this.ctx.engine.camera.position;
+    const d = cam.distanceTo(p);
+    if (d < 2500) {
+      this.ctx.cameraRig.shake(Math.max(0.2, 0.8 - d / 3000), 0.8);
+      this.ctx.events.emit('toast', { text: `🚢 ${info ? info.name.toUpperCase() : 'A SHIP'} RAMMED ${sec.name.toUpperCase()}`, ms: 2800 });
+      this.ctx.events.emit('bigMoment', { position: p.clone(), score: 2.2, kind: 'collapse', radius: 60, predictedAt: 0 });
+      if (this.slowT <= 0) {
+        this.slowT = 1.4;
+        this.ctx.game.holdTimeScale('bridges', 0.3);
+      }
+    }
+  }
+
+  /** `bridge ram`: the nearest standing pier over water (LOCAL p) → LOCAL centre, its run tangent, a name. */
+  waterPier(p: THREE.Vector3): { sec: Section; i: number; c: THREE.Vector3; tx: number; tz: number; d: number } | null {
+    let best: { sec: Section; i: number; c: THREE.Vector3; tx: number; tz: number; d: number } | null = null;
+    for (const s of this.sections) {
+      if (!s.alive || !s.water) continue;
+      for (let i = 0; i < s.segs.length; i++) {
+        const g = s.segs[i];
+        if (g.kind !== K_PIER || !(g.wl === g.wl) || !s.h.alive(i) || !s.h.segment?.(i, _seg)) continue;
+        const r = s.bc.r;
+        if (g.wl - r.g[g.r0] < 5) continue; // a ship needs water under its keel
+        const d = len2(_seg.center.x - p.x, _seg.center.z - p.z);
+        if (best && d >= best.d) continue;
+        best = { sec: s, i, c: _seg.center.clone(), tx: r.tx[g.r0], tz: r.tz[g.r0], d };
+      }
+    }
+    return best;
+  }
+
+  /** The main cables of route r (both halves) vanish from the chunk meshes; four verlet ropes whip in their place. */
+  private cutCables(sec: Section, pjDown: number): void {
+    const r = sec.bc.r, plan = sec.bc.plan;
+    if (r.pylons.length < 2) return;
+    let any = false;
+    const seen = new Set<ChunkUser>();
+    for (const t of this.sections) {
+      if (!t.alive || t.bc.r !== r || seen.has(t.cu)) continue;
+      seen.add(t.cu);
+      for (const pj of plan.pylonPier) {
+        if (pj < 0) continue;
+        const tag = CABLE_TAG + pj;
+        if (!t.cu.runs.has(tag) || t.cu.cables.has(tag)) continue;
+        this.hideTag(t.cu, t.bc, tag);
+        t.cu.cables.add(tag);
+        any = true;
+      }
+    }
+    if (!any) return;
+    const o = this.ctx.origin.offset;
+    const hp = pylonHeightOf(r);
+    const sMid = (r.pylons[0] + r.pylons[1]) / 2;
+    const hw = halfPavedAt(r, sMid);
+    const lb = hw + 3.2;
+    const iMid = Math.max(0, Math.min(r.n, Math.round(sMid / r.ds)));
+    const wl = r.wl ? r.wl[iMid] : NaN;
+    let floor = Infinity;
+    for (const s of [r.pylons[0], sMid, r.pylons[1]]) floor = Math.min(floor, r.g[Math.max(0, Math.min(r.n, Math.round(s / r.ds)))]);
+    floor = (floor === Infinity ? 0 : floor) + 0.6;
+    const pts = this.ropePts;
+    for (let k = 0; k < 2; k++) {
+      const sP = r.pylons[k];
+      const pj = plan.pylonPier[k] ?? -1;
+      const standing = pj !== pjDown && this.pylonStanding(r.key, pj);
+      routePt(r, sP, 0, _a);
+      const yD = _a.y, yC = yD + hp + 2.4;
+      for (const side of [1, -1]) {
+        for (let j = 0; j < ROPE_N; j++) {
+          const t = j / (ROPE_N - 1);
+          const s = sP + (sMid - sP) * t;
+          routePt(r, s, side * (hw + 0.6), _b);
+          const u = (s - sMid) / (sP - sMid);
+          const y = _b.y + 3 + (yC - (yD + 3)) * u * u;
+          routePt(r, s, side * (lb + (hw + 0.6 - lb) * t), _b);
+          pts[j * 3] = _b.x - o.x;
+          pts[j * 3 + 1] = y;
+          pts[j * 3 + 2] = _b.z - o.z;
+        }
+        const ax = pts[0], ay = pts[1], az = pts[2];
+        this.ropes.spawn(pts, standing, BRIDGES.ropeRadius, floor, wl, (j, out) => {
+          const t = j / (ROPE_N - 1);
+          const x = pts[j * 3], y = pts[j * 3 + 1], z = pts[j * 3 + 2];
+          const dx = ax - x, dy = ay - y, dz = az - z;
+          const L = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+          // the cut end recoils toward its saddle (tension let go) and flicks up: the whip
+          const v = (standing ? 42 : 12) * Math.pow(t, 1.4);
+          out.set((dx / L) * v, (dy / L) * v + (standing ? 10 : 2) * t, (dz / L) * v);
+        });
+      }
+    }
+    // the snap at mid-span: sparks, a crack of steel, the camera feels it
+    routePt(r, sMid, 0, _c);
+    _c.set(_c.x - o.x, _c.y + 4, _c.z - o.z);
+    try {
+      this.ctx.fx.sparks(_c, UP, 1.6);
+      this.ctx.events.emit('collapse.impact', { position: _c.clone(), energy: 60, size: 30, kind: 'steel' });
+      const cam = this.ctx.engine.camera.position;
+      if (cam.distanceTo(_c) < 1500) this.ctx.cameraRig.shake(0.45, 0.6);
+      if (this.clock - this.toastT > 1) this.ctx.events.emit('toast', { text: '🪢 CABLES SNAPPED · the deck is unzipping', ms: 2400 });
+    } catch {
+      /* fx */
+    }
+  }
+
+  private readonly ropePts = new Float64Array(ROPE_N * 3);
+
+  /** Is the real pylon pier pj of route `key` standing (true when its chunk is not loaded)? */
+  private pylonStanding(key: string, pj: number): boolean {
+    if (pj < 0) return true;
+    const l = this.piers.get(key + '|' + pj);
+    const e = l?.find((x) => x.real && x.sec.alive);
+    return e ? e.sec.h.alive(e.i) : true;
+  }
+
+  /** A tower of route r stands again (restore): the hidden cables come back, the queued snaps stop. */
+  private restoreCables(r: EdgeRoute): void {
+    for (const t of this.sections) {
+      if (t.bc.r !== r || !t.cu.cables.size) continue;
+      for (const tag of t.cu.cables) this.unhideTag(t.cu, t.bc, tag);
+      t.cu.cables.clear();
+    }
+    for (let k = this.zip.length - 1; k >= 0; k--) if (this.zip[k].sec.bc.r === r && this.zip[k].snap) this.zip.splice(k, 1);
+  }
+
   /** S08-b: is segment i of s a cable-stayed pylon (Narrows / Halcyon)? */
   isPylon(s: Section, i: number): boolean {
     const g = s.segs[i];
@@ -749,11 +1091,11 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     const first = list[0].row, last = list[list.length - 1].row;
     const dA = len2(r.x[first] - o.x - p.x, r.z[first] - o.z - p.z), dB = len2(r.x[last] - o.x - p.x, r.z[last] - o.z - p.z);
     if (dB < dA) list.reverse();
-    for (let k = 0; k < list.length; k++) this.zip.push({ sec: list[k].sec, i: list[k].i, at: this.clock + 0.15 + k * 0.35 });
+    for (let k = 0; k < list.length; k++) this.zip.push({ sec: list[k].sec, i: list[k].i, at: this.clock + 0.15 + k * 0.35, snap: false });
     return list.length;
   }
 
-  private zip: { sec: Section; i: number; at: number }[] = [];
+  private zip: { sec: Section; i: number; at: number; snap: boolean }[] = [];
 
   /** Break the pier nearest to LOCAL point p on section s (or its middle deck piece when it has no pier). */
   breakAt(s: Section, p: THREE.Vector3 | null): string {
@@ -785,6 +1127,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
   /** Every section's pieces back (D03 restore = our write → unhide). */
   resetAll(): number {
     this.zip.length = 0;
+    this.ropes.clear();
     let n = 0;
     for (const s of this.sections) {
       if (!s.alive || !s.h.broken) continue;
@@ -871,6 +1214,26 @@ function pylonBox(r: EdgeRoute, row: number, ox: number, oz: number): { center: 
     half: new THREE.Vector3(e + (isSuspension(r) ? 6 : 4.4), hgt / 2, isSuspension(r) ? 3.4 : 2.4),
     quat: q,
   };
+}
+
+/** S08-b: is span sp of the run a pylon-to-pylon main span (pieces hung from cables / stays)? */
+function mainSpan(plan: BridgePlan, run: BridgeRun, sp: number): boolean {
+  if (sp < 0 || sp + 1 >= run.supKind.length) return false;
+  if (run.supKind[sp] !== SUP_PIER || run.supKind[sp + 1] !== SUP_PIER) return false;
+  return (plan.pierPylon[run.supPier[sp]] ?? -1) >= 0 && (plan.pierPylon[run.supPier[sp + 1]] ?? -1) >= 0;
+}
+
+/** chunkBuild.ptS: ABSOLUTE point at station s, lateral l (right of travel = −l… as chunkBuild), on the banked deck. */
+function routePt(r: EdgeRoute, s: number, l: number, out: THREE.Vector3): THREE.Vector3 {
+  const f = Math.max(0, Math.min(r.n, s / r.ds));
+  const i = Math.min(r.n - 1, Math.floor(f));
+  const u = f - i;
+  let tx = r.tx[i] + (r.tx[i + 1] - r.tx[i]) * u, tz = r.tz[i] + (r.tz[i + 1] - r.tz[i]) * u;
+  const tl = len2(tx, tz) || 1;
+  tx /= tl;
+  tz /= tl;
+  const bank = r.bank[i] + (r.bank[i + 1] - r.bank[i]) * u;
+  return out.set(r.x[i] + (r.x[i + 1] - r.x[i]) * u - tz * l, r.y[i] + (r.y[i + 1] - r.y[i]) * u - bank * l, r.z[i] + (r.z[i + 1] - r.z[i]) * u + tx * l);
 }
 
 /** "Viaduct 3.2 km E of Lake City" style name: the run's ABSOLUTE midpoint. */

@@ -10,7 +10,7 @@ import { NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_TUBE, NEON_MINOR, 
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
-import { PIER_TAG, bridgePlanOf, chunkHasPieces, type BridgePlan } from '../net/bridgePlan';
+import { CABLE_TAG, PIER_TAG, bridgePlanOf, chunkHasPieces, type BridgePlan } from '../net/bridgePlan';
 import { len2, len3 } from '../../core/math';
 import { townNearJunction, townSiteForRoute, townWindowForRoute } from '../../features/towns/gen';
 
@@ -242,6 +242,7 @@ export class ChunkBuilder {
       this.out.main.enableTags();
       this.out.neon.enableTags();
       this.out.lamp.enableTags();
+      this.out.flash.enableTags(); // S08-b: tower beacons fall with their tower
     }
     this.style = roadStyle(r.style);
     this.neon = this.style.markings === 'neon';
@@ -294,6 +295,7 @@ export class ChunkBuilder {
     this.out.main.tag = t;
     this.out.neon.tag = t;
     this.out.lamp.tag = t;
+    this.out.flash.tag = t;
   }
   private rowTag(i: number): void {
     if (this.bp) this.setTag(this.pieceOf(i));
@@ -2160,6 +2162,9 @@ export class ChunkBuilder {
         g.box(A[0], yT + 1.6, A[2], fx, fz, 2.8, 1.6, 2.4, C_PYLON); // saddle
         // main cable (parabola, tower top → 3 m over the deck at mid-span) + hangers every 12 m
         const yC = yT + 2.4;
+        // S08-b: the main cable + its hangers carry their own tag (both halves vanish when either tower goes: verlet
+        // ropes whip in their place)
+        if (ptag >= 0) this.setTag(CABLE_TAG + pj);
         const cableY = (s: number): number => {
           this.ptS(s, side * (this.hw + 0.6), 0, B, 0);
           const t = (s - sMid) / (sP - sMid);
@@ -2182,6 +2187,7 @@ export class ChunkBuilder {
           this.ptS(s, side * (this.hw + 0.6), 0.6, B, 0);
           this.prism(B[0], B[1], B[2], B[0], y, B[2], fx, fz, 0.08, 0.08, C_CABLE);
         }
+        this.setTag(ptag);
         // back-stay: tower top down to the deck 0.35 × span outside (self-anchored), with its own hangers
         const back = Math.min(span * 0.35, 260);
         const sA = sP + out * back;

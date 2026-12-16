@@ -16,6 +16,8 @@ export const DAMS = defineFeatureConfig('dams', {
   buildR: 6000,
   dropR: 7500,
   scanR: 22000,
+  /** S08-b: far LOD silhouettes (not built) out to farR m (the 16 nearest). */
+  farR: 20000,
   /** Lake drawdown: seconds (by lake size), refill seconds on reset. */
   drainMinS: 60,
   drainMaxS: 90,

@@ -12,7 +12,7 @@ export interface BridgeChunkMesh {
   mesh: THREE.Mesh;
   /** per-vertex tag (bridgePlan: piece k = k, pier j = PIER_TAG + j, −1 = static) */
   tags: Int32Array;
-  kind: 'main' | 'neon' | 'lamp';
+  kind: 'main' | 'neon' | 'lamp' | 'flash';
 }
 
 export interface BridgeChunk {

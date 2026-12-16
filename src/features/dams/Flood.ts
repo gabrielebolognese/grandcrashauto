@@ -16,6 +16,8 @@ import type { CameraOverride, CameraOverridePose } from '../../game/contracts';
 import { patchChainMaterial } from '../chain/farMaterial';
 import { DAMS } from './config';
 import type { FloodPath } from './gen';
+import type { WaterInfo } from '../../terrain/gen/water';
+import { FLOOD_HOOK } from './floodHook';
 
 const TRAIL_ROWS = 72;
 const FRONT_ROWS = 54;
@@ -181,6 +183,16 @@ export class Flood {
   private readonly dmgPos = new THREE.Vector3();
   private readonly dmgDir = new THREE.Vector3();
   readonly cam: FloodCam;
+  /** current front speed (m/s) */
+  v = 0;
+  /** S08-b raster: nearest path sample per cell (ABSOLUTE grid over the path's swathe), −1 = outside */
+  private gIdx: Int16Array | null = null;
+  private gD: Float32Array | null = null;
+  private gx0 = 0;
+  private gz0 = 0;
+  private gc = 48;
+  private gw = 0;
+  private gh = 0;
 
   constructor(private ctx: GameContext) {
     this.tex = new THREE.DataTexture(this.data, TEX_W, 2, THREE.RGBAFormat, THREE.FloatType);
@@ -212,6 +224,147 @@ export class Flood {
     this.mesh.userData.owner = 'dams';
     ctx.engine.scene.add(this.mesh);
     this.cam = new FloodCam(this);
+    FLOOD_HOOK.fn = (x, z, out) => this.waterAt(x, z, out);
+  }
+
+  /** The swathe raster (once per flood): every path sample stamps the cells within its valley width. */
+  private raster(P: FloodPath): void {
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity, maxW = 0;
+    for (let i = 0; i < P.n; i++) {
+      minX = Math.min(minX, P.x[i]);
+      maxX = Math.max(maxX, P.x[i]);
+      minZ = Math.min(minZ, P.z[i]);
+      maxZ = Math.max(maxZ, P.z[i]);
+      maxW = Math.max(maxW, P.wl[i], P.wr[i]);
+    }
+    const pad = maxW + P.ds + 20;
+    minX -= pad;
+    minZ -= pad;
+    maxX += pad;
+    maxZ += pad;
+    let c = 48;
+    while (((maxX - minX) / c + 1) * ((maxZ - minZ) / c + 1) > 160000) c *= 1.4;
+    const gw = Math.ceil((maxX - minX) / c) + 1, gh = Math.ceil((maxZ - minZ) / c) + 1;
+    const N = gw * gh;
+    if (!this.gIdx || this.gIdx.length < N) {
+      this.gIdx = new Int16Array(N);
+      this.gD = new Float32Array(N);
+    }
+    const I = this.gIdx, D = this.gD!;
+    I.fill(-1, 0, N);
+    D.fill(Infinity, 0, N);
+    this.gx0 = minX;
+    this.gz0 = minZ;
+    this.gc = c;
+    this.gw = gw;
+    this.gh = gh;
+    for (let i = 0; i < P.n; i++) {
+      const R = Math.max(P.wl[i], P.wr[i]) + P.ds * 0.75 + c;
+      const i0 = Math.max(0, Math.floor((P.x[i] - R - minX) / c)), i1 = Math.min(gw - 1, Math.ceil((P.x[i] + R - minX) / c));
+      const j0 = Math.max(0, Math.floor((P.z[i] - R - minZ) / c)), j1 = Math.min(gh - 1, Math.ceil((P.z[i] + R - minZ) / c));
+      for (let j = j0; j <= j1; j++) {
+        const dz = minZ + (j + 0.5) * c - P.z[i];
+        for (let k = i0; k <= i1; k++) {
+          const dx = minX + (k + 0.5) * c - P.x[i];
+          const d2 = dx * dx + dz * dz;
+          if (d2 > R * R) continue;
+          const q = j * gw + k;
+          if (d2 < D[q]) {
+            D[q] = d2;
+            I[q] = i;
+          }
+        }
+      }
+    }
+  }
+
+  private floatN = 0;
+  private floatTick = 0.1;
+  private skipH = -1;
+  private readonly wi: WaterInfo = { level: NaN, depth: 0, kind: 'none', flowX: 0, flowZ: 0, bodyId: '', ground: 0 };
+  private readonly ft = { x: 0, y: 0, z: 0 };
+  private readonly fv = { x: 0, y: 0, z: 0 };
+  /** One active dynamic body: in the flood → lift toward the surface + drag toward the current (≤ 48 per tick). */
+  private readonly floatFn = (b: import('@dimforge/rapier3d-compat').RigidBody): void => {
+    if (this.floatN >= 48 || !b.isDynamic() || b.handle === this.skipH) return;
+    const m = b.mass();
+    if (m < 40 || m > 9e4) return;
+    const t = b.translation(this.ft as never) as unknown as { x: number; y: number; z: number };
+    const I = this.ctx.terrain?.waterInfo?.(t.x, t.z, this.wi);
+    if (!I || I.bodyId !== 'flood') return;
+    const sub = Math.min(1, Math.max(0, (I.level - t.y + 0.8) / 2));
+    if (sub <= 0) return;
+    this.floatN++;
+    const k = this.floatTick;
+    const v = b.linvel(this.fv as never) as unknown as { x: number; y: number; z: number };
+    const a = Math.min(1, 2.5 * k * sub);
+    this.fv.x = v.x + (I.flowX - v.x) * a;
+    this.fv.y = v.y + 9.81 * 1.3 * sub * k - v.y * Math.min(1, 3 * k * sub);
+    this.fv.z = v.z + (I.flowZ - v.z) * a;
+    b.setLinvel(this.fv, true);
+  };
+
+  /** Wave height over the bed at dB m behind the front (the vertex shader's fH). */
+  private fH(dB: number, trail: number): number {
+    if (dB < 0) {
+      const k = Math.min(1, -dB / 12);
+      return this.height + (-4 - this.height) * k * k;
+    }
+    return trail + (this.height - trail) * Math.exp(-dB / 70);
+  }
+
+  /**
+   * S08-b (FLOOD_HOOK): raise a terrain.waterInfo answer at LOCAL (x, z) to the flood surface where the wave is (the
+   * same surface the shader draws): kind 'river', bodyId 'flood', the current = the front speed near the wall.
+   */
+  waterAt(x: number, z: number, out: WaterInfo): void {
+    const P = this.path, G = this.gIdx;
+    if (!this.active || !P || !G || P.n < 2) return;
+    const o = this.ctx.origin.offset;
+    const ax = x + o.x, az = z + o.z;
+    const cx = Math.floor((ax - this.gx0) / this.gc), cz = Math.floor((az - this.gz0) / this.gc);
+    if (cx < 0 || cz < 0 || cx >= this.gw || cz >= this.gh) return;
+    const i = G[cz * this.gw + cx];
+    if (i < 0) return;
+    let best = Infinity, bk = 0, bt = 0;
+    for (let k = Math.max(0, i - 1); k <= Math.min(P.n - 2, i); k++) {
+      const x0 = P.x[k], z0 = P.z[k], ex = P.x[k + 1] - x0, ez = P.z[k + 1] - z0;
+      const L2 = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((ax - x0) * ex + (az - z0) * ez) / L2));
+      const dx = x0 + ex * t - ax, dz = z0 + ez * t - az;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < best) {
+        best = d2;
+        bk = k;
+        bt = t;
+      }
+    }
+    const k = bk, t = bt;
+    const fdB = this.front - (k + t) * P.ds;
+    if (fdB < -14) return;
+    let hx = P.hx[k] + (P.hx[k + 1] - P.hx[k]) * t, hz = P.hz[k] + (P.hz[k + 1] - P.hz[k]) * t;
+    const hl = Math.sqrt(hx * hx + hz * hz) || 1;
+    hx /= hl;
+    hz /= hl;
+    const lat = (ax - (P.x[k] + (P.x[k + 1] - P.x[k]) * t)) * hz - (az - (P.z[k] + (P.z[k + 1] - P.z[k]) * t)) * hx;
+    const w = lat < 0 ? P.wl[k] + (P.wl[k + 1] - P.wl[k]) * t : P.wr[k] + (P.wr[k + 1] - P.wr[k]) * t;
+    if (w <= 0 || Math.abs(lat) > w) return;
+    const dr = Math.max(0, this.drain);
+    const trail = 7 * dr * (0.35 + 0.65 * Math.exp(-Math.max(fdB, 0) / 2500)) - (1 - dr) * 3;
+    const q = lat / w;
+    const h = this.fH(fdB, trail) * (1 - 0.3 * q * q);
+    if (h <= 0.05) return;
+    const level = P.y[k] + (P.y[k + 1] - P.y[k]) * t + h;
+    if (out.kind !== 'none' && out.level >= level) return;
+    const g = out.ground;
+    if (!(level > g + 0.05)) return;
+    out.kind = 'river';
+    out.bodyId = 'flood';
+    out.level = level;
+    out.depth = level - g;
+    const cur = fdB < 250 ? this.v : Math.max(2.5, this.v * Math.exp(-(fdB - 250) / 1500));
+    out.flowX = hx * cur;
+    out.flowZ = hz * cur;
   }
 
   get material(): THREE.Material {
@@ -259,6 +412,8 @@ export class Flood {
     this.pushes = this.trees = 0;
     this.height = DAMS.flood.h0;
     this.active = true;
+    this.v = DAMS.flood.speed;
+    this.raster(path);
     this.upload();
     this.mesh.visible = path.n > 1;
   }
@@ -310,6 +465,7 @@ export class Flood {
       const k = Math.min(1, this.front / 15000);
       const v = F.speed * Math.max(0.35, 1 - F.speedDecay * k) * (0.4 + 0.6 * starve);
       this.front = Math.min(L, this.front + v * dt);
+      this.v = v;
       this.height = (F.h1 + (F.h0 - F.h1) * Math.pow(1 - k, 1.5)) * starve;
       if (this.front >= L - 0.5) {
         this.arrived = true;
@@ -319,6 +475,7 @@ export class Flood {
       // pooled at the end (a basin / the sea): the wall slumps
       this.endT += dt;
       this.height = Math.max(0, this.height - dt * 2.5);
+      this.v = Math.max(0, this.v - dt * 3);
     }
     // gone when the lake is empty and the wave starved / pooled
     if (this.drain <= 0 && (starve <= 0 || (this.arrived && this.endT > 30))) {
@@ -366,6 +523,15 @@ export class Flood {
       } catch {
         /* terrain */
       }
+      // S08-b: whatever is in the water floats and rides the current (the player's car: the water feature does it)
+      this.floatN = 0;
+      this.floatTick = F.tick;
+      this.skipH = ctx.vehicle?.chassis?.handle ?? -1;
+      try {
+        ctx.physics.world.forEachActiveRigidBody(this.floatFn);
+      } catch {
+        /* physics busy */
+      }
     }
     this.dmgT -= dt;
     if (this.dmgT <= 0) {
@@ -411,6 +577,7 @@ export class Flood {
   }
 
   dispose(): void {
+    if (FLOOD_HOOK.fn) FLOOD_HOOK.fn = null;
     this.cam.stop();
     this.ctx.engine.scene.remove(this.mesh);
     this.mesh.geometry.dispose();

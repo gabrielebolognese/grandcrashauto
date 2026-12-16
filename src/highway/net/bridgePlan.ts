@@ -18,6 +18,8 @@ export const SUP_PIER = 1;
 export const SUP_ANCHOR = 2;
 /** Tag of pier j = PIER_TAG + j (deck piece k = k). */
 export const PIER_TAG = 1 << 20;
+/** S08-b: tag of the suspension main cable + hangers hung from pylon pier j = CABLE_TAG + j. */
+export const CABLE_TAG = 1 << 22;
 
 export interface BridgeRun {
   /** first / last row of the K_BRIDGE run (land abutments) */

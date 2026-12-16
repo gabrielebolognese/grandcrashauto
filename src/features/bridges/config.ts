@@ -25,4 +25,10 @@ export const BRIDGES = defineFeatureConfig('bridges', {
   /** The deck under you goes: time scale and real seconds of the slow-motion breath. */
   slowmo: 0.35,
   slowmoS: 1.3,
+  /** S08-b: a fallen tower's main span lets go piece by piece from the tower outward, this many s apart. */
+  unzipS: 0.3,
+  /** S08-b: radius of the whipping cut cables (m; the drawn main cable is 0.42). */
+  ropeRadius: 0.6,
+  /** SH05: a ship hull hitting a pier with this much energy (J, ½ μ v²) takes it out (a trawler at 4 kn does it). */
+  shipRamJ: 2e6,
 });

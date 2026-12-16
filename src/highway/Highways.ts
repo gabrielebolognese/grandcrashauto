@@ -934,7 +934,7 @@ export class Highways implements IHighways {
     const lampMesh = add(out.lamp, this.mats.lamp, false);
     add(out.tun, this.mats.tunnel, false);
     add(out.sign, this.mats.sign, false);
-    add(out.flash, this.mats.flash, false);
+    const flashMesh = add(out.flash, this.mats.flash, false);
     const neonMesh = add(out.neon, this.mats.neon, false); // R02: neon glass + light tubes (empty for other styles)
     if (breakable) {
       const list: BridgeChunkMesh[] = [];
@@ -945,6 +945,7 @@ export class Highways implements IHighways {
       push(mainMesh, out.main, 'main');
       push(neonMesh, out.neon, 'neon');
       push(lampMesh, out.lamp, 'lamp');
+      push(flashMesh, out.flash, 'flash'); // S08-b: tower beacons
       c.bridge = { key: c.key, r: c.rec.r, i0: c.i0, i1: c.i1, plan: bridgePlanOf(c.rec.r), meshes: list, cols: null, user: null };
     }
     c.cols = out.cols;

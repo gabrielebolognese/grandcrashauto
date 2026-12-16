@@ -15,7 +15,7 @@ import { earthHidden } from '../../world/flat';
 import { len2 } from '../../core/math';
 import { DAMS } from './config';
 import { Dam, damBlockGeometry, R_LOW, R_UP, type DamKit } from './Dam';
-import { damOfLakeSteps, floodPathSteps, newFloodPath, type DamSite, type FloodPath } from './gen';
+import { DAM_GEN, damOfLakeSteps, floodPathSteps, newFloodPath, type DamSite, type FloodPath } from './gen';
 import { Flood } from './Flood';
 import { patchChainMaterial } from '../chain/farMaterial';
 
@@ -29,6 +29,14 @@ declare module '../../core/events' {
 
 const _p = new THREE.Vector3();
 const _v = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+const _c = new THREE.Color();
+const _UP = new THREE.Vector3(0, 1, 0);
+/** S08-b far LOD: dams drawn as silhouettes (one instance per column) */
+const FAR_DAMS = 16;
+const FAR_CAP = FAR_DAMS * 32;
 
 export class DamSystem implements FeatureSystem {
   readonly name = 'dams';
@@ -52,7 +60,13 @@ export class DamSystem implements FeatureSystem {
   pendingBreak: number | null = null;
   private pendingBreakT = 0;
   private hidden = false;
-  stats = { known: 0, built: 0, cracks: 0, breaches: 0, scanned: 0 };
+  /** S08-b: far LOD (every known dam that is not built, within farR): ONE InstancedMesh of full-height columns */
+  private far: THREE.InstancedMesh | null = null;
+  private farGeo: THREE.BufferGeometry | null = null;
+  private farT = 0;
+  private farDirty = true;
+  private farList: DamSite[] = [];
+  stats = { known: 0, built: 0, cracks: 0, breaches: 0, scanned: 0, far: 0 };
 
   constructor(private ctx: GameContext) {}
 
@@ -68,6 +82,19 @@ export class DamSystem implements FeatureSystem {
     patchChainMaterial(kit.water, 's08-res');
     this.kit = kit;
     this.flood = new Flood(this.ctx);
+    // far LOD: the same concrete (warmed instanced + colour program), one column = one full-height prism
+    this.farGeo = damBlockGeometry(DAM_GEN.TOP, 0.68, 0.96, true);
+    const far = new THREE.InstancedMesh(this.farGeo, kit.mat, FAR_CAP);
+    far.name = 'dams.far';
+    far.userData.owner = 'dams';
+    far.userData.noOriginShift = true; // instances are rewritten after a shift
+    far.frustumCulled = false;
+    far.count = 0;
+    far.visible = false;
+    _c.setRGB(1, 1, 1);
+    for (let i = 0; i < FAR_CAP; i++) far.setColorAt(i, _c);
+    this.ctx.engine.scene.add(far);
+    this.far = far;
     try {
       warmMaterials(this.ctx, [
         { material: kit.mat, instanced: 'color', shadow: true, geometry: kit.lower },
@@ -77,7 +104,10 @@ export class DamSystem implements FeatureSystem {
     } catch {
       /* warm-up is best effort */
     }
-    this.ctx.events.on('originShift', () => this.flood?.onOriginShift());
+    this.ctx.events.on('originShift', () => {
+      this.flood?.onOriginShift();
+      this.farDirty = true;
+    });
   }
 
   /** Focus (ABSOLUTE): the player. */
@@ -168,6 +198,57 @@ export class DamSystem implements FeatureSystem {
       }
     }
     this.stats.built = this.built.size;
+  }
+
+  /**
+   * S08-b far LOD (> buildR, up to farR): the nearest FAR_DAMS known dams that are not built, each column one
+   * full-height trapezoid prism at its rest pose (LOCAL; rewritten after origin shifts, re-picked every farEvery s).
+   */
+  private updateFar(dt: number): void {
+    const far = this.far;
+    if (!far) return;
+    this.farT -= dt;
+    if (this.farT > 0 && !this.farDirty) return;
+    this.farT = 1.5;
+    this.farDirty = false;
+    const { ax, az } = this.foc;
+    const R = DAMS.farR;
+    const L = this.farList;
+    L.length = 0;
+    for (const s of this.known.values()) {
+      if (this.built.has(s.lakeKey)) continue;
+      const d = len2(s.ax - ax, s.az - az);
+      if (d > R) continue;
+      L.push(s);
+    }
+    L.sort((a, b) => len2(a.ax - ax, a.az - az) - len2(b.ax - ax, b.az - az));
+    const o = this.ctx.origin.offset;
+    let n = 0;
+    for (let q = 0; q < L.length && q < FAR_DAMS; q++) {
+      const s = L[q];
+      const cols = s.cols;
+      if (n + cols > FAR_CAP) break;
+      const px = s.dz, pz = -s.dx;
+      const colW = (s.rArc * 2 * s.half) / cols;
+      for (let k = 0; k < cols; k++) {
+        const th = -s.half + ((k + 0.5) / cols) * 2 * s.half;
+        const cs = Math.cos(th), sn = Math.sin(th);
+        const qx = s.ox + s.rArc * (-s.dx * cs + px * sn);
+        const qz = s.oz + s.rArc * (-s.dz * cs + pz * sn);
+        const rx = (s.ox - qx) / s.rArc, rz = (s.oz - qz) / s.rArc;
+        const H = s.crest - s.base[k];
+        const T = s.thick[k];
+        if (H <= 0.5) continue;
+        _q.setFromAxisAngle(_UP, Math.atan2(rx, rz));
+        _p.set(qx + rx * T * 0.5 - o.x, s.base[k] + H / 2, qz + rz * T * 0.5 - o.z);
+        _m.compose(_p, _q, _s.set(colW * 1.004, H, T));
+        far.setMatrixAt(n++, _m);
+      }
+    }
+    far.count = n;
+    far.visible = n > 0;
+    if (n) far.instanceMatrix.needsUpdate = true;
+    this.stats.far = Math.min(L.length, FAR_DAMS);
   }
 
   private unbuild(key: number, d: Dam): void {
@@ -397,11 +478,16 @@ export class DamSystem implements FeatureSystem {
     if (hide !== this.hidden) {
       this.hidden = hide;
       if (hide) for (const [k, d] of [...this.built]) this.unbuild(k, d);
+      if (this.far) this.far.visible = false;
+      this.farDirty = true;
     }
     if (hide) return;
     this.focus();
     this.scanStep(1);
+    const nb = this.built.size;
     this.plan();
+    if (this.built.size !== nb) this.farDirty = true;
+    this.updateFar(dt);
     for (const d of this.built.values()) this.stepDam(d, dt);
     // flood path job (≤ 2 ms per frame)
     if (this.pathJob && this.pathDam) {
@@ -475,6 +561,13 @@ export class DamSystem implements FeatureSystem {
     for (const [k, d] of [...this.built]) this.unbuild(k, d);
     this.flood?.dispose();
     this.flood = null;
+    if (this.far) {
+      this.far.removeFromParent();
+      this.far.dispose();
+      this.far = null;
+    }
+    this.farGeo?.dispose();
+    this.farGeo = null;
     if (this.kit) {
       this.kit.lower.dispose();
       this.kit.upper.dispose();
