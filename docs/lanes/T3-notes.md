@@ -530,12 +530,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     haze, lava underglow at night, view 14/24/36 km). B01 lane.ts always tries the deg-0 lane before the blind fallback.
   - Bench: `node src/terrain/smoke/islandbench.mjs [--map --size 90 --step 250 --cx --cz] [--key 3_-7] [--r 25000]`
     (seed 1337: 16 islands within 25 km, all 5 types, land check 0 bad).
-  - O02 task still to do: cliff-island lighthouse (D03 column topple, beam), resort hotels / pools / marina dock + S02
-    runway (`registerAirportSource` from a worker-safe gen file: airports/gen.ts imports height.ts → do it from a leaf
-    or the airports side, else a cycle), causeways (R01 / S08, chance 0.3 within 1.5 km), Map names (U02), the shipping
-    lanes now stop at islands (they sample baseHeight: no island ever sits on a lane), Scenery.ts fake islands kept (the
-    city's sea view; O02 islands start 3.5 km out), `land sandbar` = `island land sandbar` (autopilot-free glide, tune
-    `APPROACH_SPEED` / 900 m / 26 m if it falls short).
+  - **O02 slice 3 (structures)**: `src/features/islands/Structures.ts` = ONE InstancedMesh of unit boxes + ONE of unit
+    cylinders (shared `islands.struct` standard material, `aStyle` per instance: facade / lobby / pool / runway / wood /
+    plain / lamp / roof, patterns in object metres = position × instance scale, windows + pools glow with uNight,
+    farSquash) + one beam per lighthouse (Features.ts now exports `makeBeamMaterial` / `makeBeamGeometry`). Streams the
+    ≤ 3 nearest cliff + ≤ 3 resort islands within 8 km of the CAMERA (one build per 1 s scan, drop > 10 km). Parts
+    follow D03 segment frames (`writeSeg`), statics are written once (seg −1 → frozen −2). Root = top-level group,
+    re-based past 4 km like D03's chimneys (beam crown frames too).
+    - Lighthouse: `lighthouseSpot(I)` (cached in SPOTS: march seaward from the centre to top × 0.85, back 16 m),
+      `ctx.collapse.column` 6 sections + crown (gallery, lamp, roof, finial), fixed body cylinders; onFall = slow-mo
+      0.45 (camera ≤ 1.8 km) + toast; onLand = lamp flicker-out + sparks, splash 40 + steam if over water; onRestore
+      relights. Without D03 it just stands.
+    - Resort: asphalt runway box (markings in the shader) + edge / threshold lights, 3–6 hotels (D03 `register`, kind
+      'tower', ~10 m segments, glass lobby seg 0, roof plant) between the runway and the hill, pool + deck + loungers
+      on the sea side (not on low), marina pier + T-head + pilings + 4 boats (not on low) with a deck cuboid collider.
+    - index.ts: Z00 `registerTargetProvider` (replaced the findTarget wrap: `lighthouse`, `hotel`, `island …`,
+      `sandbar`, `archipelago`) + `registerAimProvider` (lighthouse 40 % up, hotels lower floors, unbuilt spots +13 m);
+      `land [sandbar|resort|name] [plane]` command; `island <…> topple`.
+    - Scenery.ts (env) fake islands are skipped while `CONFIG.terrain.islands.on` (T3 hook); `cityClear` 3500 → 2600
+      (still no island within 6 km of the city on seed 1337: the ferry clear + airport climb-out cover the front).
+  - O02 NOT done (follow-up O02-b): S02 island airport registration for the resort runway (`registerAirportSource`
+    must run in a worker-safe gen file; kind 'island' would also make `airportPadSegments` carve a 2 × 0.44 km road
+    pad into the sea: skip 'island' there like 'branch' or give the site an exact pad); O01 harbour records for resort /
+    cliff islands + ferry places; causeways (R01 / S08, chance 0.3 within 1.5 km); U02 Map island names (T2).
 
 - **W05 landmark density guarantee** (2026-12-16, v497+):
   - Pure `src/terrain/sites/`: `types.ts` (LandmarkType: model / noun / rings / radius / slope / water / waterOnly /

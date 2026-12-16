@@ -12,15 +12,15 @@
  * E01 (T4) wraps the volcanic islands through `ctx.terrain.islandsInRect` (erupt island → a flank into the sea).
  */
 import type { GameContext } from '../../game/contracts';
-import type { ICommands } from '../../game/commands';
 import { playerPose } from '../../game/coreCommands';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { newInfo, sampleTerrain } from '../../terrain/gen/height';
 import { homeVolcano, ISLAND_ICONS, ISLAND_TYPES, islandByKey, islandsNear, type Island, type IslandType } from '../../terrain/gen/islands';
 import '../../terrain/api';
 import '../../world/env/api';
 import { VolcanoPlumes } from './Plumes';
+import { IslandStructures } from './Structures';
 
 const NAME = 'islands';
 /** Places / targets reach (m). */
@@ -66,7 +66,7 @@ function typeWord(w: string): IslandType | null {
   const s = w.toLowerCase().replace(/s$/, '');
   if (s === 'volcano' || s === 'volcanic' || s === 'volcanoe' || s === 'cone') return 'volcanic';
   if (s === 'sandbar' || s === 'bar' || s === 'shoal' || s === 'sand') return 'sandbar';
-  if (s === 'cliff' || s === 'rock' || s === 'stack' || s === 'plateau') return 'cliff';
+  if (s === 'cliff' || s === 'rock' || s === 'stack' || s === 'plateau' || s === 'lighthouse') return 'cliff';
   if (s === 'resort' || s === 'hotel' || s === 'runway' || s === 'key') return 'resort';
   if (s === 'archipelago' || s === 'islet' || s === 'atoll' || s === 'palm') return 'archipelago';
   return (ISLAND_TYPES as readonly string[]).includes(s) ? (s as IslandType) : null;
@@ -200,20 +200,27 @@ function placeOf(I: Island): PlaceDef {
   };
 }
 
-// ─────────────────────────────── feature (target wrap, state) ───────────────────────────────
+// ─────────────────────────────── feature ───────────────────────────────
 
 class IslandsFeature implements FeatureSystem {
   readonly name = NAME;
-  private wrapped = false;
   /** Steam plumes over the nearest volcanic islands (one draw). */
   plumes: VolcanoPlumes | null = null;
+  /** Cliff lighthouses (D03 topple) + resort hotels / pools / marina / runway (src/features/islands/Structures.ts). */
+  structures: IslandStructures | null = null;
   constructor(readonly ctx: GameContext) {}
   init(): void {
-    this.wrap();
     this.plumes = new VolcanoPlumes(this.ctx);
+    this.structures = new IslandStructures(this.ctx);
   }
   update(dt: number): void {
-    if (!this.wrapped) this.wrap();
+    const S = this.structures;
+    if (S) {
+      // the camera is the streaming focus (no per-frame allocation; structures are what you see)
+      const c = this.ctx.engine.camera.position;
+      const o = this.ctx.origin.offset;
+      S.update(dt, c.x + o.x, c.z + o.z);
+    }
     const P = this.plumes;
     if (!P) return;
     if (this.ctx.env?.worldProfile?.profile === 'flat') {
@@ -226,34 +233,40 @@ class IslandsFeature implements FeatureSystem {
     poses.clear();
     this.plumes?.dispose();
     this.plumes = null;
-  }
-
-  /** TODO(Z00): a target registry. Until then wrap `commands.findTarget` (like the giants / wonders). */
-  private wrap(): void {
-    const { ctx } = this;
-    const cmds = ctx.commands as (ICommands & { __o02?: boolean }) | undefined;
-    if (!cmds || typeof cmds.findTarget !== 'function') return;
-    if (!cmds.__o02) {
-      const orig = cmds.findTarget.bind(cmds);
-      cmds.findTarget = (words: readonly string[]) => {
-        const w0 = (words[0] ?? '').toLowerCase();
-        let I: Island | null = null;
-        if (w0 === 'island' || w0 === 'isle' || w0 === 'islands') I = pick(ctx, words.slice(1));
-        else if (w0 === 'sandbar' || w0 === 'archipelago' || w0.startsWith('island.')) I = pick(ctx, words);
-        if (I) {
-          // a volcano: into the crater · a resort: the runway's middle · else the island's highest point area
-          return { x: I.ax, z: I.az, name: `${I.name} (${I.type} island)` };
-        }
-        return orig(words);
-      };
-      cmds.__o02 = true;
-    }
-    this.wrapped = true;
+    this.structures?.dispose();
+    this.structures = null;
   }
 }
 
 let feature: IslandsFeature | null = null;
 registerFeature({ name: NAME, ids: ['O02'], slot: 'postVehicle', create: (ctx) => (feature = new IslandsFeature(ctx)) });
+
+// ─────────────────────────────── targets (`fly jumbo target lighthouse in 10`) ───────────────────────────────
+
+registerTargetProvider((words, ctx) => {
+  const w0 = words[0] ?? '';
+  if (w0 === 'lighthouse' || w0 === 'hotel' || (w0 === 'island' && (words[1] === 'lighthouse' || words[1] === 'hotel'))) {
+    const what = w0 === 'island' ? words[1] : w0;
+    const p = playerAbs(ctx);
+    // the nearest cliff / resort island within 30 km: its lighthouse spot / tallest hotel (built or not: the spot is pure)
+    const I = islandsNear(p.x, p.z, REACH, 64).find((e) => e.island.type === (what === 'lighthouse' ? 'cliff' : 'resort'))?.island;
+    if (!I) return null;
+    if (what === 'lighthouse') {
+      const s = IslandStructures.lighthouseSpot(I);
+      return { x: s.x, z: s.z, name: `${I.name} lighthouse` };
+    }
+    const b = feature?.structures?.built.get(I.key);
+    let best: { ax: number; az: number; H: number } | null = null;
+    for (const h of b?.hotels ?? []) if (!best || h.H > best.H) best = h;
+    return best ? { x: best.ax, z: best.az, name: `${I.name} hotel (${Math.round(best.H)} m)` } : { x: I.ax, z: I.az, name: `${I.name} (resort)` };
+  }
+  let I: Island | null = null;
+  if (w0 === 'island' || w0 === 'isle' || w0 === 'islands') I = pick(ctx, words.slice(1));
+  else if (w0 === 'sandbar' || w0 === 'archipelago' || w0.startsWith('island.')) I = pick(ctx, words);
+  return I ? { x: I.ax, z: I.az, name: `${I.name} (${I.type} island)` } : null;
+}, NAME);
+
+registerAimProvider((ax, az) => feature?.structures?.aimAt(ax, az) ?? null, NAME);
 
 // ─────────────────────────────── commands ───────────────────────────────
 
@@ -276,7 +289,7 @@ function islandsCmd(args: string[], _raw: string, ctx: GameContext): string {
 }
 
 function islandCmd(args: string[], _raw: string, ctx: GameContext): string {
-  const VERBS = ['go', 'goto', 'tp', 'teleport', 'air', 'fly', 'info', 'land', 'approach'];
+  const VERBS = ['go', 'goto', 'tp', 'teleport', 'air', 'fly', 'info', 'land', 'approach', 'topple'];
   let verb = 'info';
   const words: string[] = [];
   for (const a of args) {
@@ -300,6 +313,10 @@ function islandCmd(args: string[], _raw: string, ctx: GameContext): string {
     return `${ISLAND_ICONS[I.type]} ${I.name} · ${I.type} island #${I.key} · ${km(d)} ${compass(I.ax - p.x, I.az - p.z)} · ${sizeText(I)} · peak ${Math.round(I.peak)} m · ring ${I.ring} (${I.biome})${I.home ? ' · the home volcano' : ''} · centre ${Math.round(I.ax)} ${Math.round(I.az)} · arrival ${P.what}`;
   }
   if (verb === 'land' || verb === 'approach') return landCmd(ctx, I, planeType);
+  if (verb === 'topple') {
+    if (I.type !== 'cliff' && I.type !== 'resort') return `error: ${I.name} is a ${I.type} island: topple works on cliff lighthouses and resort hotels`;
+    return feature?.structures?.topple(I.key) ?? 'error: islands not ready';
+  }
   const P = poseOf(I);
   const agl = verb === 'air' || verb === 'fly' ? 500 : 0;
   const r = ctx.commands.exec(`teleport at ${Math.round(P.x)} ${Math.round(P.z)} agl ${agl} heading ${headingOf(P.fx, P.fz)}`);
@@ -352,11 +369,18 @@ function landCmd(ctx: GameContext, I: Island, type: string): string {
   return `${type} on final to ${I.name} (${I.type}): ${back} m out, 26 m above the water, gear down, idle · "gear" raises it for a belly slide`;
 }
 
+registerAgentCommand(
+  'land',
+  (args, raw, ctx) => islandCmd(['land', ...(args.length ? args : ['sandbar'])], raw, ctx),
+  'land [sandbar|resort|<island name>] [prop|jet|airliner|jumbo] · a plane on final approach to the nearest sandbar (default) / resort runway: 900 m out, 26 m above the water, gear down, idle; "gear" then raises the gear for a belly slide',
+  { feature: NAME },
+);
+
 registerAgentCommand('islands', islandsCmd, 'islands [n] [type] · the nearest islands: #key name type distance bearing size (types: archipelago volcanic sandbar cliff resort)', { feature: NAME });
 registerAgentCommand(
   'island',
   islandCmd,
-  'island [key|name|type|nearest] [info|go|air|land [prop|jet|airliner|jumbo]] · go = the arrival pose (black-sand beach under a volcano, runway threshold, the end of a sandbar, a cliff top, an islet beach), air = 500 m above it, land = a plane on final to the nearest sandbar / resort strip, gear down, idle ("gear" then raises it: belly slide)',
+  'island [key|name|type|nearest] [info|go|air|topple|land [prop|jet|airliner|jumbo]] · topple = the cliff lighthouse / the tallest resort hotel falls toward the sea (D03), go = the arrival pose (black-sand beach under a volcano, runway threshold, the end of a sandbar, a cliff top, an islet beach), air = 500 m above it, land = a plane on final to the nearest sandbar / resort strip, gear down, idle ("gear" then raises it: belly slide)',
   { feature: NAME, aliases: ['isle'] },
 );
 
@@ -399,6 +423,7 @@ registerAgentState(NAME, (ctx) => {
     nearest: n0 ? { key: n0.island.key, name: n0.island.name, type: n0.island.type, dist: Math.round(n0.dist) } : null,
     on: on ? { key: on.key, name: on.name, type: on.type } : null,
     smoking: feature?.plumes?.info2().plumes ?? [],
+    built: feature?.structures?.info() ?? null,
   };
   stateAt = { x: p.x, z: p.z, t: now };
   return stateCache;
@@ -408,7 +433,7 @@ registerCodex({
   id: 'O02',
   title: 'Islands everywhere',
   pitch:
-    'Every sea is dotted with islands to land on, crash into or blow up: strings of palm islets threaded by channels a liner fits through, dark volcanic cones with a crater on top, white sandbars kilometres long and 1.5 m high, sheer cliff islands, and resort islands with lawns, beaches and a runway strip. They are real ground: drive them, belly-land on them, plough into them. The volcano south-west of the city erupts on cue (E01: erupt island).',
+    'Every sea is dotted with islands to land on, crash into or blow up: strings of palm islets threaded by channels a liner fits through, dark volcanic cones with a crater on top, white sandbars kilometres long and 1.5 m high, sheer cliff islands, and resort islands with pastel hotel towers, glowing pools, a marina and a runway. They are real ground: drive them, belly-land on them, plough into them. Hit a cliff-island lighthouse and it falls into the sea with its beam still turning; hotels topple like any tower. The volcano south-west of the city erupts on cue (E01: erupt island).',
   category: 'World',
   feature: NAME,
   controls: {
@@ -416,7 +441,7 @@ registerCodex({
     pad: 'No new buttons · GOD → Teleport → Islands',
     phone: 'No new buttons · ☰ GOD → Teleport → Islands',
   },
-  tryIt: 'island land sandbar; wait 3; gear',
+  tryIt: 'land sandbar; wait 3; gear',
 });
 
 export { feature as islandsFeature };

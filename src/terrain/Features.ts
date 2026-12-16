@@ -51,6 +51,33 @@ void main() {
   gl_FragColor = vec4(vec3(1.0, 0.93, 0.75) * a, a);
 }`;
 
+/** The lighthouse beam material (additive, night only through uNight): shared look for the coast + O02 island lighthouses. */
+export function makeBeamMaterial(): THREE.ShaderMaterial {
+  const m = new THREE.ShaderMaterial({
+    vertexShader: BEAM_VERT,
+    fragmentShader: BEAM_FRAG,
+    uniforms: { uNight: GLOBAL_UNIFORMS.uNight, uFogColor: GLOBAL_UNIFORMS.uFogColor },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  m.name = 'terrain.beam';
+  return m;
+}
+
+/** One beam cone along +X (apex at the origin, uv.y = 0 at the apex → 1 at the far end). */
+export function makeBeamGeometry(length = 320, radius = 26): THREE.BufferGeometry {
+  const cone = new THREE.ConeGeometry(radius, length, 16, 1, true);
+  cone.translate(0, -length / 2, 0);
+  cone.rotateZ(Math.PI / 2);
+  const uv = cone.getAttribute('uv');
+  const pos = cone.getAttribute('position');
+  for (let i = 0; i < uv.count; i++) uv.setY(i, Math.min(1, Math.abs(pos.getX(i)) / length));
+  return cone;
+}
+
 export class Features {
   readonly group = new THREE.Group();
   readonly pois: TerrainPoi[] = [];
@@ -71,17 +98,7 @@ export class Features {
     this.group.name = 'terrain.features';
     this.lampMat = new THREE.MeshBasicMaterial({ color: 0xfff1c8, fog: false, toneMapped: false });
     this.lampMat.name = 'terrain.lamp';
-    this.beamMat = new THREE.ShaderMaterial({
-      vertexShader: BEAM_VERT,
-      fragmentShader: BEAM_FRAG,
-      uniforms: { uNight: GLOBAL_UNIFORMS.uNight, uFogColor: GLOBAL_UNIFORMS.uFogColor },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      fog: false,
-    });
-    this.beamMat.name = 'terrain.beam';
+    this.beamMat = makeBeamMaterial();
   }
 
   /** Build everything for the current seed (absolute → local with the given offset). */
@@ -129,12 +146,7 @@ export class Features {
       mesh.add(lamp);
       this.lamp = lamp;
       // beam: two long open cones rotating about the lantern
-      const cone = new THREE.ConeGeometry(26, 320, 16, 1, true);
-      cone.translate(0, -160, 0);
-      cone.rotateZ(Math.PI / 2); // along +X, apex at the origin
-      const uv = cone.getAttribute('uv');
-      const pos = cone.getAttribute('position');
-      for (let i = 0; i < uv.count; i++) uv.setY(i, Math.min(1, Math.abs(pos.getX(i)) / 320));
+      const cone = makeBeamGeometry(320, 26);
       const beam = new THREE.Mesh(cone, this.beamMat);
       const beam2 = new THREE.Mesh(cone, this.beamMat);
       beam2.rotation.y = Math.PI;

@@ -347,7 +347,7 @@ registerAgentCommand(
     return lines.join('\n');
   },
   'beaches [go n|name | off | on] · B01 beach crowds on the Halcyon shore (C04 sunbathers + volleyball): list the strips, teleport onto one (east, west, cove, sands, far), or empty them',
-  { feature: NAME, aliases: ['beach'] },
+  { feature: NAME }, // no 'beach' alias: SH02's ship verb owns `beach`
 );
 
 registerAgentCommand(

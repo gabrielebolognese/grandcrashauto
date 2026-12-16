@@ -1993,7 +1993,7 @@ export const CONFIG = {
       minOffshore: 1200,
       gap: 600,
       neighbourGap: 300,
-      cityClear: 3500, // m from the city's sea front (the start area's sea view keeps the env's own islands)
+      cityClear: 2600, // m from the city's sea front (land keeps cityClear − 1.5 km clear: the beach view gets real islands)
       ferryClear: 1500, // m either side of Lake City's straight ferry line (due south from the terminal)
       airport: { len: 14000, width: 3000, disc: 6000 }, // no tall island (volcanic / cliff) in the home airport's west climb-out
       weights: [

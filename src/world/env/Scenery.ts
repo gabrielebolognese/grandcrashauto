@@ -256,7 +256,9 @@ export class Scenery {
   constructor(shoreZ: number) {
     const b = new GeoBuilder();
     const cfg = CONFIG.env.scenery;
-    for (const isl of cfg.islands) {
+    // T3 hook (O02): the real terrain islands (src/terrain/gen/islands.ts) replace these painted ones (no colliders:
+    // planes flew through them); they come back only with CONFIG.terrain.islands.on = false. Boats stay until SH01.
+    for (const isl of CONFIG.terrain.islands?.on ? [] : cfg.islands) {
       const top = addIsland(b, isl.x, isl.z, isl.radius, isl.height, isl.elong, isl.seed);
       if (isl.lighthouse) addLighthouse(b, top.x, top.y - 0.5, top.z);
     }
