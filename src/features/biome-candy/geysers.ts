@@ -47,6 +47,7 @@ interface Column {
   seed: number;
   splashT: number;
   slot: number;
+  flavour: number;
 }
 
 interface Eruption {
@@ -84,7 +85,7 @@ export class Geysers {
     private soda: SodaLakes,
     private sound: CandySound,
   ) {
-    for (let i = 0; i < MAXC; i++) this.cols.push({ on: false, ax: 0, az: 0, y0: 0, H: 1, r: 1, t: 0, life: 1, push: 30, seed: 0, splashT: 0, slot: -1 });
+    for (let i = 0; i < MAXC; i++) this.cols.push({ on: false, ax: 0, az: 0, y0: 0, H: 1, r: 1, t: 0, life: 1, push: 30, seed: 0, splashT: 0, slot: -1, flavour: 0 });
     for (let i = 0; i < SODA_ERUPT_SLOTS; i++) this.erupts.push({ lake: null, t: 0 });
     // the column: a slightly waisted shaft, a churning crown on top, a skirt at the foot (unit height, unit radius)
     const acc = new Acc();
@@ -190,6 +191,7 @@ export class Geysers {
       c.seed = Math.random() * 100;
       c.splashT = 0;
       c.slot = slot;
+      c.flavour = lake.flavour;
       made++;
     }
     this.stats.eruptions++;
@@ -202,6 +204,49 @@ export class Geysers {
     if (d < 900) this.ctx.cameraRig.shake(0.45 * (1 - d / 900), 1.2);
     this.ctx.events.emit('bigMoment', { kind: 'geyser', position: new THREE.Vector3(lake.ax - o.x, lake.level + 60, lake.az - o.z), score: 0.8, radius: lake.r0 });
     return made;
+  }
+
+  /** A small spout on a geyser field (no eruption slot, a gentle push). */
+  private spout(lake: SodaLake): void {
+    let live = 0;
+    for (const c of this.cols) if (c.on && c.slot < 0) live++;
+    if (live >= 3) return;
+    const c = this.free();
+    if (!c) return;
+    const a = Math.random() * Math.PI * 2;
+    const rr = lake.r0 * 0.6 * Math.sqrt(Math.random());
+    c.on = true;
+    c.ax = lake.ax + Math.cos(a) * rr;
+    c.az = lake.az + Math.sin(a) * rr;
+    c.y0 = lake.level;
+    c.H = 22 + Math.random() * 40;
+    c.r = 2.2 + Math.random() * 1.8;
+    c.t = 0;
+    c.life = 1.8 + Math.random() * 1.4;
+    c.push = 14;
+    c.seed = Math.random() * 100;
+    c.splashT = 0;
+    c.slot = -1;
+    c.flavour = lake.flavour;
+  }
+
+  /** Geyser fields (Fizz Lakes) within 3 km of the camera spout and erupt on their own. */
+  fields(dt: number, lakes: Iterable<SodaLake>): void {
+    const o = this.ctx.origin.offset;
+    const cam = this.ctx.engine.camera.position;
+    for (const L of lakes) {
+      if (!L.field) continue;
+      const d = Math.sqrt((L.ax - o.x - cam.x) ** 2 + (L.az - o.z - cam.z) ** 2);
+      if (d > 3000) continue;
+      if ((L.spoutT -= dt) <= 0) {
+        L.spoutT = 1.2 + Math.random() * 2.2;
+        this.spout(L);
+      }
+      if ((L.bigT -= dt) <= 0) {
+        L.bigT = 50 + Math.random() * 30;
+        if (L.cool <= 0) this.erupt(L);
+      }
+    }
   }
 
   private free(): Column | null {
@@ -253,7 +298,7 @@ export class Geysers {
       _s.set(r, h, r);
       _m.compose(_p, _q, _s);
       mesh.setMatrixAt(n, _m);
-      _c.setHex(SODA[this.erupts[c.slot]?.lake?.flavour ?? 0].foam);
+      _c.setHex(SODA[c.flavour].foam);
       mesh.setColorAt(n, _c);
       n++;
       // crowns: splash bursts at the top every ~0.45 s while it stands

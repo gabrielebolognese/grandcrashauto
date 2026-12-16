@@ -25,6 +25,7 @@ import { SodaLakes, candyAt, type SodaLake } from './soda';
 import { CandySound } from './sound';
 
 const NAME = 'candy';
+const TEST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('candytest');
 
 declare module '../../game/features' {
   interface FeatureMap {
@@ -47,6 +48,7 @@ export class CandySystem implements FeatureSystem {
   near = false;
   private nearT = 0;
   private offs: (() => void)[] = [];
+  private testT = TEST ? 0 : -1;
 
   constructor(readonly ctx: GameContext) {
     this.sound = new CandySound(ctx);
@@ -138,10 +140,16 @@ export class CandySystem implements FeatureSystem {
     }
     const suspended = !!(ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
     this.soda.update(dt, this.near && !suspended);
+    if (this.near && !suspended) this.geysers.fields(dt, this.soda.lakes.values());
     this.geysers.update(dt);
     this.discs.update(dt);
     this.globe.update(dt, realDt, this.near && !suspended);
     this.cake.update(dt, realDt);
+    // ?candytest: the chain after autostart (the one smoke run)
+    if (this.testT >= 0 && ctx.game.state === 'driving' && (this.testT += realDt) > 1.5) {
+      this.testT = -1;
+      console.warn('[candy] candytest:', ctx.commands.run('day; soda go car; wait 8; geyser; wait 5; globe go air; wait 8; gumballs; wait 10; cake go air; wait 8; cake collapse; wait 10; candy status'));
+    }
   }
 
   status(): Record<string, unknown> {
@@ -223,11 +231,12 @@ function searchFrom(ctx: GameContext): { x: number; z: number; far: boolean } | 
 // ─────────────────────────────── soda lakes ───────────────────────────────
 
 /** The nearest soda lake (around you, else around the nearest sugarlands). */
-function findSoda(ctx: GameContext): { lake: SodaLake; far: boolean } | null {
+function findSoda(ctx: GameContext, quick = false, field = false): { lake: SodaLake; far: boolean } | null {
   const S = sys;
   const from = searchFrom(ctx);
   if (!S || !from) return null;
-  const lake = S.soda.nearest(from.x, from.z, from.far ? 20000 : 14000);
+  // the place list (quick) stays within 3 lattice rings: a cold cell costs ~17 terrain samples
+  const lake = S.soda.nearest(from.x, from.z, quick ? 9600 : from.far ? 20000 : 14000, field);
   return lake ? { lake, far: from.far } : null;
 }
 
@@ -252,7 +261,7 @@ function sodaShore(lake: SodaLake, fromX: number, fromZ: number, back = 55): { x
 }
 
 function sodaCommand(w: string[], ctx: GameContext): string {
-  const f = findSoda(ctx);
+  const f = findSoda(ctx, false, w.includes('fizz') || w.includes('field'));
   if (!f) return 'error: no soda lake found (the sugarlands are ring 3, east-south-east: biome go candy first)';
   const { lake } = f;
   const p = focusAbs(ctx);
@@ -261,7 +270,7 @@ function sodaCommand(w: string[], ctx: GameContext): string {
   const s = sodaShore(lake, from.x, from.z, air ? 900 : 55);
   const rep = go(ctx, s.x, s.z, s.heading, w, 70, !air);
   if (rep.startsWith('error')) return rep;
-  return `🥤 ${lake.name}: ${Math.round(lake.r0 * 2)} m of fizzing ${SODA[lake.flavour].name.toLowerCase()} soda ahead · drive in, drop a bomb or crash a plane into it and it erupts (geyser)`;
+  return `🥤 ${lake.name}: ${Math.round(lake.r0 * 2)} m of fizzing ${SODA[lake.flavour].name.toLowerCase()} soda ahead${lake.field ? ' · a geyser field: it spouts all the time and erupts on its own about once a minute' : ''} · drive in, drop a bomb or crash a plane into it and it erupts (geyser)`;
 }
 
 function geyserCommand(_w: string[], ctx: GameContext): string {
@@ -409,7 +418,7 @@ function candyCommand(args: string[], ctx: GameContext): string {
 }
 
 registerAgentCommand('candy', (a, _r, ctx) => candyCommand(a, ctx), DOC_CANDY, { feature: NAME, aliases: ['sugarlands'] });
-registerAgentCommand('soda', (a, _r, ctx) => sodaCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'soda go [car|truck|air|viper] — the nearest soda lake of the Pastel Sugarlands: on its shore facing the fizz (car: drive in and it erupts)', { feature: NAME });
+registerAgentCommand('soda', (a, _r, ctx) => sodaCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'soda go [fizz] [car|truck|air|viper] — the nearest soda lake of the Pastel Sugarlands (fizz = the nearest Fizz Lake geyser field): on its shore facing the fizz (car: drive in and it erupts)', { feature: NAME });
 registerAgentCommand('geyser', (a, _r, ctx) => geyserCommand(a, ctx), 'geyser — the nearest soda lake (≤ 7 km) erupts now: 5–12 foam columns 80–200 m high for 8 s, throwing cars, boats and planes within 15 m into the air', { feature: NAME, aliases: ['sodageyser'] });
 registerAgentCommand('cake', (a, _r, ctx) => cakeCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'cake go [great] [air|top] [viper|car] — the nearest cake mountain of the sugarlands (great = the Great Layer Cake, 1.2 km, 6 tiers, a cherry on top): at its foot, 2.6 km out in the air, or on top · cake collapse — the nearest standing cake (≤ 9 km) slumps toward you like a dropped cake, a frosting avalanche rolls into the valley', { feature: NAME, aliases: ['cakemountain'] });
 
@@ -428,11 +437,16 @@ registerPlace(
     if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 10000) return placeCache.list;
     const list: PlaceDef[] = [];
     try {
-      const f = findSoda(ctx);
+      const f = findSoda(ctx, true);
       if (f) {
         const from = f.far ? { x: f.lake.ax + 1, z: f.lake.az + 400 } : p;
         const s = sodaShore(f.lake, from.x, from.z);
         list.push({ id: 'candy.soda-lake', name: `Pastel Sugarlands · ${f.lake.name}`, icon: '🥤', category: 'biome', feature: NAME, ax: s.x, az: s.z, ring: 3, blurb: 'A fizzing soda lake. Drive in, drop a bomb or crash a plane into it: foam geysers 200 m high throw everything into the sky.', arrive: { agl: 3, speed: 0, heading: s.heading } });
+      }
+      const fz = [...(sys?.soda.lakes.values() ?? [])].filter((l) => l.field).sort((a, b) => len2(a.ax - p.x, a.az - p.z) - len2(b.ax - p.x, b.az - p.z))[0];
+      if (fz) {
+        const s = sodaShore(fz, p.x, p.z, 120);
+        list.push({ id: 'candy.fizz-lake', name: `Pastel Sugarlands · ${fz.name}`, icon: '⛲', category: 'biome', feature: NAME, ax: s.x, az: s.z, ring: 3, blurb: 'The geyser field: a soda lake that spouts foam all the time and erupts on its own about once a minute.', arrive: { agl: 3, speed: 0, heading: s.heading } });
       }
       const c = findCake(ctx, true);
       if (c) {

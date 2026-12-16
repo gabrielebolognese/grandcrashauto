@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 652 · 2026-12-17
+Endpoint version: 653 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1216,6 +1216,10 @@ everything squishes and sprinkles fly. `soda go car; gas; wait 4; geyser`.
   are real physics balls that hit your car), then freeze as a candy-coloured pile (≤ 35 s for all). The globe stays
   broken until a world restore (`candy restore` brings it back; `gumballs` again on a broken globe restores and
   shatters it anew).
+- **Fizz Lakes (geyser fields):** 1 soda lake in 5 is a geyser field: within 3 km of you it keeps throwing small
+  spouts (20–60 m, up to 3 at once) and erupts on its own every 50–80 s. `soda go fizz [car|air]`, Places → Fizz Lake.
+- **Licorice arches:** red twisted licorice arches 25–50 m tall stand alone on the dunes (1 per ~40 ha): fly or drive
+  through them; blasts shatter them into candy chips.
 - **Commands:** `candy [status|go|soda|geyser|cake|globe|gumballs|wobble|restore]`, `soda go [car|air]`, `geyser`,
   `cake go [great] [air|top]`, `cake collapse`, `globe go [air]`, `gumballs`. Target words for `fly … target`: `soda`, `cake`,
   `globe` / `gumball` (aims at the middle of the glass). `gca.json().features.candy`: `{ cakesCollapsed, near, sodaLakes, geysers,
@@ -8649,6 +8653,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v653 · 2026-12-17:** Pastel Sugarlands gets geyser fields: 1 soda lake in 5 is a Fizz Lake that spouts foam constantly and erupts on its own every minute, plus giant twisted licorice arches to fly through. Try: soda go fizz air (or Teleport → Places → Fizz Lake).
 
 - **v652 · 2026-12-17:** Bomb the foot of a cake mountain in Pastel Sugarlands and it goes like a dropped cake: the bottom tier squishes, the tiers slide off one another crushing everything, and a frosting avalanche rolls into the valley. Try: cake go great air viper; cake collapse (or God → Chaos → Pastel Sugarlands).
 

@@ -300,6 +300,7 @@ export default defineBiome({
     wafer: { mat: 'solid', height: 1.5, breaks: 'shatter', collider: 'box', parts: wafer },
     hall: { mat: 'solid', height: 10.2, breaks: 'collapse', collider: 'box', tough: 4, parts: hall },
     factory: { mat: 'solid', height: 16, breaks: 'collapse', collider: 'box', tough: 5, parts: factory },
+    arch: { builder: 'licoriceArch', mat: 'glass', lods: 3, height: 32, breaks: 'shatter', collider: 'none', tough: 6, parts: pal(0xe02838, 0x8a1020, 0xfff4fa) },
   },
   scatter: [
     // 0 · lollipop trees 6–18 m in groves (pop: the disc detaches and rolls)
@@ -318,6 +319,8 @@ export default defineBiome({
     { model: 'cotton', density: 1.6, mask: cottonMask, scale: [0.8, 1.6], tints: [0xffffff, 0xe8d8ff, 0xd8f0ff, 0xfff0f8], radius: 800, breaks: 'topple', collider: 'trunk', shadow: true, slope: [0.78, 1.01] },
     // 7 · gumdrops on the cake ledges (decorations)
     { model: 'gumdrop', grid: 'coarse', density: 3, mask: ledgeMask, scale: [2.5, 6], tints: [0xff5a6a, 0x7ad87a, 0xffd84a, 0x6ab8ff], radius: 1400, breaks: 'squash', collider: 'box', bounce: 0.6, slope: [0.85, 1.01] },
+    // 8 · licorice arches 25–50 m (fly / drive through them; they shatter into candy chips)
+    { model: 'arch', grid: 'coarse', density: 0.025, mask: dunesMask, scale: [0.8, 1.55], tints: [0xffffff, 0xffd0d8, 0xd8c0ff], radius: 2600, breaks: 'shatter', collider: 'none', shadow: true, slope: [0.9, 1.01], clear: 14 },
   ],
   clusters: [
     // the sugar village: cupcake cottages round a gumball machine, a gingerbread-style hall, a candy factory, canes, wafer fences

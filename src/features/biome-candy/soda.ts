@@ -4,7 +4,7 @@ import { len2 } from '../../core/math';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
 import { biomeIndexOf } from '../../terrain/biomes/registry';
-import { SODA, sodaFlavour } from '../../terrain/candy/kit';
+import { SODA, fizzField, sodaFlavour } from '../../terrain/candy/kit';
 import { sampleBiome } from '../../terrain/gen/field';
 import { lakeAt, lakeAtCell, lakeWobble, type Lake } from '../../terrain/gen/height';
 import { noiseFor } from '../../terrain/gen/noise';
@@ -32,6 +32,11 @@ export interface SodaLake {
   name: string;
   /** Game-time seconds until an automatic eruption may fire again. */
   cool: number;
+  /** Fizz Lake: a geyser field (small spouts all the time, a big eruption on its own every ~minute). */
+  field: boolean;
+  /** Geyser field timers (s): next spout, next big eruption. */
+  spoutT: number;
+  bigT: number;
 }
 
 const SEG = 48;
@@ -154,7 +159,8 @@ totalEmissiveRadiance += diffuseColor.rgb * 0.18 * uNight;`,
     if (s) return s;
     const seed = CONFIG.game.seed;
     const flavour = sodaFlavour(seed, L.key);
-    s = { key: L.key, L, flavour, ax: L.x, az: L.z, r0: L.R + 0.5 * L.W, level: L.level, name: `${SODA[flavour].name} Lake`, cool: 0 };
+    const field = fizzField(seed, L.key);
+    s = { key: L.key, L, flavour, ax: L.x, az: L.z, r0: L.R + 0.5 * L.W, level: L.level, name: field ? `Fizz Lake (${SODA[flavour].name.toLowerCase()})` : `${SODA[flavour].name} Lake`, cool: 0, field, spoutT: 1 + Math.random() * 2, bigT: 20 + Math.random() * 40 };
     if (this.recs.size > 256) {
       for (const [k, v] of this.recs) if (v.cool <= 0 && !this.lakes.has(k)) this.recs.delete(k);
     }
@@ -176,7 +182,7 @@ totalEmissiveRadiance += diffuseColor.rgb * 0.18 * uNight;`,
   }
 
   /** The nearest soda lake to an ABSOLUTE point within maxR (m): synchronous lattice walk (commands only). */
-  nearest(ax: number, az: number, maxR = 16000): SodaLake | null {
+  nearest(ax: number, az: number, maxR = 16000, fieldOnly = false): SodaLake | null {
     const cell = CONFIG.terrain.lake.cell;
     const seed = CONFIG.game.seed;
     const ci = Math.floor(ax / cell);
@@ -191,6 +197,7 @@ totalEmissiveRadiance += diffuseColor.rgb * 0.18 * uNight;`,
           if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== k) continue;
           const L = lakeAtCell(seed, i, j);
           if (!L || !this.isSoda(L)) continue;
+          if (fieldOnly && !this.record(L).field) continue;
           const d = len2(L.x - ax, L.z - az);
           if (d < bd) {
             bd = d;
@@ -239,8 +246,10 @@ totalEmissiveRadiance += diffuseColor.rgb * 0.18 * uNight;`,
       c.active = true;
       this.found.clear();
     }
-    let budget = 8;
-    while (budget-- > 0 && c.active) {
+    // time-budgeted: a cold lake cell runs ~17 terrain samples
+    const t0 = performance.now();
+    let k = 0;
+    while (c.active && (k++ === 0 || performance.now() - t0 < 0.6)) {
       const L = lakeAtCell(seed, c.i, c.j);
       if (L && this.isSoda(L)) this.found.set(L.key, L);
       if (++c.i > c.i1) {

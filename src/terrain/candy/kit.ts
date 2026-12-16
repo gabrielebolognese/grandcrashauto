@@ -51,6 +51,11 @@ export function sodaFlavour(seed: number, lakeKey: number): number {
   return Math.floor(hash2(seed, lakeKey, 7, SALT_SODA) * 3) % 3;
 }
 
+/** Is this soda lake a geyser field (Fizz Lake: spouts all the time, erupts on its own)? 1 lake in 5. */
+export function fizzField(seed: number, lakeKey: number): boolean {
+  return hash2(seed, lakeKey, 11, SALT_SODA + 1) < 0.2;
+}
+
 /** The slow plain level of the sugarlands (no dunes / cakes): pads read it at their centre. */
 export function plainLevel(n: Noise2, ax: number, az: number): number {
   return 26 + 46 * n.fbm(ax / 15000 + 4.4, az / 15000 - 2.7, 3);
