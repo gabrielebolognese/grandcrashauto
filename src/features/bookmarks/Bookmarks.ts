@@ -9,6 +9,7 @@ import { h } from '../../ui/dom';
 import { destAt } from '../teleport/places';
 import { codeOf, decode, decodeSync, encode, encodeSync, MAX_CODE, type BookmarkPayload } from './codec';
 import { BM } from './config';
+import { len2 } from '../../core/math';
 
 /** One saved moment (ctx.save.feature('bookmarks').list, newest first). */
 export interface BookmarkEntry {
@@ -371,7 +372,7 @@ export class Bookmarks implements FeatureSystem, BookmarksApi {
     const ax = hh.position.x + o.x;
     const az = hh.position.z + o.z;
     const heading = ((((Math.PI - hh.yaw) * 180) / Math.PI) % 360 + 360) % 360;
-    const speed = Math.hypot(hh.velocity.x, hh.velocity.z);
+    const speed = len2(hh.velocity.x, hh.velocity.z);
     let g = hh.position.y - hh.agl;
     try {
       const gg = ctx.world.groundHeightAt(hh.position.x, hh.position.z);

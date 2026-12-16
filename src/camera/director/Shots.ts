@@ -3,6 +3,7 @@ import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import { CamPose, noise1, smooth01, smoothDamp, smoothDampVec3, type SpringState } from '../camMath';
 import { castSolid, Occluder } from '../Occluder';
+import { len2 } from '../../core/math';
 
 /**
  * F03 · Director camera: the shot library (T2). Every shot is a lens with a grammar: where it stands, what it looks
@@ -311,7 +312,7 @@ export class TrackShot extends Shot {
 
   private desired(ctx: GameContext, sc: ShotScene, out: THREE.Vector3): THREE.Vector3 {
     sc.sideDir(_a);
-    const speed = Math.hypot(sc.subjectVel.x, sc.subjectVel.z);
+    const speed = len2(sc.subjectVel.x, sc.subjectVel.z);
     out.copy(sc.subject).addScaledVector(_a, this.off).addScaledVector(sc.line, -(2 + speed * 0.06));
     // bumper height, but never so far below a jumping car that it becomes a dot
     out.y = Math.max(groundAt(ctx, out.x, out.z) + 1.2, sc.subject.y - 18);

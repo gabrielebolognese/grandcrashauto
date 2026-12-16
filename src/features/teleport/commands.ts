@@ -4,6 +4,7 @@ import type { Nav } from '../../nav/Nav';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { CATEGORIES, biomeDest, destAt, distanceLabel, hereAbs, randomDest, ringAt } from './places';
 import type { AltChoice, TeleportOpts, Teleporter } from './Teleporter';
+import { len2 } from '../../core/math';
 
 /** G02 · the `teleport` / `places` commands (they replace core's: the old syntax keeps working). */
 
@@ -174,7 +175,7 @@ export function placesCommand(args: string[], ctx: GameContext): string {
     if (want && c.id !== want) continue;
     const list = all
       .filter((p) => p.category === c.id && (want === 'airport' || !p.id.endsWith('-rwy')))
-      .map((p) => ({ p, d: Math.hypot(p.ax - here.x, p.az - here.z) }))
+      .map((p) => ({ p, d: len2(p.ax - here.x, p.az - here.z) }))
       .sort((a, b) => a.d - b.d);
     if (!list.length) continue;
     const shown = list.slice(0, per).map(({ p }) => {

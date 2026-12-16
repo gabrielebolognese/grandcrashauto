@@ -11,6 +11,7 @@ import { TP } from './config';
 import { MeteorRide } from './MeteorRide';
 import { destAt, destOfPlace, distanceLabel, hereAbs, ringWord, resolvePlace, type Dest } from './places';
 import { WarpCover } from './WarpCover';
+import { len2 } from '../../core/math';
 
 /** Arrival height: the place's own ('auto'), on the ground, metres above the ground, or as a meteor. */
 export type AltChoice = 'auto' | 'ground' | 'meteor' | number;
@@ -195,7 +196,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     if (this.phase === 'ride') this.endRide();
     const here = hereAbs(ctx);
     const hh = ctx.control.handoff(this.h);
-    this.speed0 = Math.min(60, Math.hypot(hh.velocity.x, hh.velocity.z));
+    this.speed0 = Math.min(60, len2(hh.velocity.x, hh.velocity.z));
     const dx = dest.ax - here.x;
     const dz = dest.az - here.z;
     const travel = dx * dx + dz * dz > 1 ? Math.atan2(dx, dz) : hh.yaw;
@@ -320,7 +321,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     let o = ctx.origin.offset;
     let tx = d.ax - o.x;
     let tz = d.az - o.z;
-    if (Math.hypot(tx, tz) > TP.recentreDist) {
+    if (len2(tx, tz) > TP.recentreDist) {
       const step = CONFIG.world.originShiftStep || 128;
       const sx = Math.round(tx / step) * step;
       const sz = Math.round(tz / step) * step;

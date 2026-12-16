@@ -137,11 +137,16 @@ const SURFACE: Record<FlatKind, string> = {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.26, 0.38), max(crack * 0.7, fine * 0.35));
       roughnessFactor = mix(0.05, 0.55, frost);
       metalnessFactor = mix(0.25, 0.0, frost);
-      // impact cracks (slice C): radial fracture lines around each decal, open water where it broke
+      // impact cracks: radial fracture lines around each decal; broken = a square hole with a ragged edge (the
+      // floor is cut away: black water and the floating plates show through)
       for (int i = 0; i < 12; i++) {
         vec4 c = uIce[i];
         if (c.w <= 0.0) continue;
         vec2 d = p - c.xy;
+        if (c.w > 1.5) {
+          float edge = c.z + (flatNoise(p * 0.45 + c.xy) - 0.5) * 1.6 + (flatNoise(p * 2.1) - 0.5) * 0.4;
+          if (max(abs(d.x), abs(d.y)) < edge) discard;
+        }
         float r = length(d);
         if (r > c.z * 1.6) continue;
         float ang = atan(d.y, d.x);
@@ -151,7 +156,6 @@ const SURFACE: Record<FlatKind, string> = {
         float lines = max(spokes, rings * 0.6) * k;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.16, 0.26), lines * 0.85);
         roughnessFactor = mix(roughnessFactor, 0.7, lines);
-        if (c.w > 1.5 && r < c.z) { diffuseColor.rgb = vec3(0.01, 0.03, 0.05); roughnessFactor = 0.03; metalnessFactor = 0.0; }
       }
     }
   `,

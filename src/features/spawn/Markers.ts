@@ -3,6 +3,7 @@ import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import type { SpawnHandle } from '../../game/registry';
 import { SPAWN } from './config';
+import { setUpdateRange } from '../../core/nogc';
 
 /**
  * G04 · INCOMING: under every item of a sky drop, a glowing target ring on the ground that tightens and brightens
@@ -108,13 +109,11 @@ export class Markers {
     mesh.count = n;
     mesh.visible = n > 0;
     if (n) {
-      mesh.instanceMatrix.clearUpdateRanges();
-      mesh.instanceMatrix.addUpdateRange(0, n * 16);
+      setUpdateRange(mesh.instanceMatrix, n * 16);
       mesh.instanceMatrix.needsUpdate = true;
       const ic = mesh.instanceColor;
       if (ic) {
-        ic.clearUpdateRanges();
-        ic.addUpdateRange(0, n * 3);
+        setUpdateRange(ic, n * 3);
         ic.needsUpdate = true;
       }
     }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 297 · 2026-12-16
+Endpoint version: 298 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1917,13 +1917,20 @@ back behind the warp). Any other teleport while flat also brings Earth back firs
 | `flat studio` | infinite seamless white, a white cyclorama sweep on the horizon (product-photo set) | concrete · 1.0 | noon, clear, white haze |
 | `flat salt` | white hexagonal salt crust with a water film: mirror patches reflect the sky | concrete · 1.0 | sunset 18:36, few clouds |
 | `flat grid` | dark teal floor, glowing 10 m / 100 m neon lines to a glowing horizon; **every explosion sends a neon ring rolling across the floor** | asphalt · 1.0 | late dusk 20:54 |
-| `flat ice` | blue-white ice with cracks and frost | snow · 0.5 (slippery) | morning 10:30, clear |
-| `flat night` | wet black tarmac with puddles, dashed lane paint every 40 m, double yellow every 240 m, lamp posts (40 × 60 m grid) with sodium pools to the horizon | asphalt · 1.0 | 23:30, clear |
+| `flat ice` | blue-white ice with cracks and frost; **breaks up** (below) | snow · 0.5 (slippery) | morning 10:30, clear |
+| `flat night` | wet black tarmac with puddles, dashed lane paint every 40 m, double yellow every 240 m, lamp posts (40 × 60 m grid, the near ones are solid: crash into them) with sodium pools to the horizon | asphalt · 1.0 | 23:30, clear |
+
+**Ice sheet breakup:** a blast ≥ 15 m radius (or a hard impact, or a plane hitting the ice) **cracks** it: radial
+fracture lines. A **second hit inside the crack breaks it open**: a square hole (20–52 m) with a ragged edge, black
+water 40 m deep, and **4–12 ice plates (6–18 m) burst out**, tumble, crash back and float (they bob and tip under
+weight; cars slide off them into the water and sink). ≤ 4 holes (the oldest freezes over), ≤ 48 plates (24 on low).
+`flat crack [ahead N]` / `flat break [ahead N]` do it without explosives (N m ahead, default 30).
 
 | Command | Effect |
 |---|---|
 | `flat <kind>` | enter (from Earth: a G02 warp, ~1–2 s; in a script `wait N` after it counts from the arrival) · already flat: switches the look at once (short fade) |
 | `flat` · `flat list` | where you are / the kinds |
+| `flat crack [ahead N]` · `flat break [ahead N]` | ice sheet only: crack the ice / open a hole with floating plates N m ahead (default 30) |
 | `earth` (or `flat off`) | back to Earth where you left |
 | `teleport flat-studio` … | the flat worlds are also places (`flat-studio`, `flat-salt`, `flat-grid`, `flat-ice`, `flat-night`; Tab → Teleport → Flat worlds) |
 | `teleport … flat` | (bookmarks) a teleport that stays inside the flat world |
@@ -1937,6 +1944,8 @@ back behind the warp). Any other teleport while flat also brings Earth back firs
 
 **Filmable scene · "Studio strike":** `flat studio; wait 1; spawn god.crowd.big x3 ahead 120; wait 2; fly jumbo
 target crowd in 12` → a jumbo at crowd height into 120 people, every body silhouetted against pure white.
+**"Ice breakup":** `flat ice; wait 1; spawn car x6 ahead 40; wait 2; flat break ahead 45` → the floor shatters under
+six cars, plates tip and they slide into black water.
 **"Neon shockwaves":** `flat grid; wait 1; spawn tanker x10 ring; wait 2; spawn meteor ahead 150` → each blast rolls
 a glowing ring across the grid.
 
@@ -4138,6 +4147,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v298 · 2026-12-16:** On the flat ice (`flat ice`), a big blast cracks the floor and a second hit breaks it open: 4–12 ice plates burst out and float on black water, tipping cars into the sea (`flat break ahead 40` does it without bombs). Night asphalt lamp posts are now solid.
 
 - **v297 · 2026-12-16:** When a bridge span falls, the cars on it now ride it down instead of being crushed by it, the game breathes into slow motion if it is your deck, chunks burst off the broken ends, traffic queues at the edge and nav reroutes. Try: bridge go; bridge break ahead.
 

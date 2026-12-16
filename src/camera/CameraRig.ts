@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { reportError } from '../core/debugOverlay';
-import { clamp, DEG } from '../core/math';
+import { clamp, DEG, len2 } from '../core/math';
 import type { CameraMode, CameraOverride, GameContext, ICameraRig } from '../game/contracts';
 import { blendPoses, CamPose, smooth01, smoother01 } from './camMath';
 import { CarFrame } from './CarFrame';
@@ -766,7 +766,7 @@ export class CameraRig implements ICameraRig {
     const cam = this.ctx.engine.camera.position;
     let dx = cam.x - pos.x;
     let dz = cam.z - pos.z;
-    const h = Math.hypot(dx, dz);
+    const h = len2(dx, dz);
     if (h > 1e-3) {
       dx /= h;
       dz /= h;

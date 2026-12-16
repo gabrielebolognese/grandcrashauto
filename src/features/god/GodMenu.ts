@@ -17,6 +17,7 @@ import { codexCards } from './tabs/codex';
 import { itemCards } from './tabs/items';
 import { spawnBadge, spawnCards, spawnLive } from './tabs/spawn';
 import { coordCard, teleportCards } from './tabs/teleport';
+import { len2 } from '../../core/math';
 
 const OWNER = 'god';
 export const ACTION = 'god.menu';
@@ -918,7 +919,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     const o = ctx.origin.offset;
     const dx = ax - o.x - cam.position.x;
     const dz = az - o.z - cam.position.z;
-    const d = Math.hypot(dx, dz);
+    const d = len2(dx, dz);
     if (!Number.isFinite(d)) return null;
     cam.getWorldDirection(this.tmpDir);
     const camYaw = Math.atan2(this.tmpDir.x, this.tmpDir.z);

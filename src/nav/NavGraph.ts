@@ -1,4 +1,5 @@
 import type { RoadGraph } from '../world/types';
+import { len2 } from '../core/math';
 
 /**
  * Combined navigation graph (city roads + generated highway network) in ABSOLUTE coordinates, so it never needs to
@@ -268,13 +269,13 @@ export class NavGraph {
       this.pointAt(i, look, p);
       let sx = p.x - e.pts[0];
       let sz = p.z - e.pts[2];
-      let l = Math.hypot(sx, sz) || 1;
+      let l = len2(sx, sz) || 1;
       sx /= l;
       sz /= l;
       this.pointAt(i, e.len - look, p);
       let ex = e.pts[n - 3] - p.x;
       let ez = e.pts[n - 1] - p.z;
-      l = Math.hypot(ex, ez) || 1;
+      l = len2(ex, ez) || 1;
       ex /= l;
       ez /= l;
       this.dFrom[k] = e.a;
@@ -365,7 +366,7 @@ export class NavGraph {
             const px = ax + dx * t;
             const pz = az + dz * t;
             const py = ay + (by - ay) * t;
-            const d = Math.hypot(px - x, pz - z);
+            const d = len2(px - x, pz - z);
             if (d > maxR) continue;
             let sc = d;
             if (nearY !== undefined) sc += Math.max(0, Math.abs(py - nearY) - 2) * 3;
@@ -383,11 +384,11 @@ export class NavGraph {
 
   /** Heading-aware snap for the car: prefers roads aligned with the heading, and the legal direction of one-ways. */
   snapStart(x: number, z: number, y: number, fx: number, fz: number, near: number, far: number): Snap | null {
-    const fl = Math.hypot(fx, fz);
+    const fl = len2(fx, fz);
     const hx = fl > 1e-6 ? fx / fl : 0;
     const hz = fl > 1e-6 ? fz / fl : 0;
     const s = this.nearest(x, z, near, undefined, y, (e, _seg, dx, dz) => {
-      const l = Math.hypot(dx, dz);
+      const l = len2(dx, dz);
       if (l < 1e-6 || fl < 1e-6) return 0;
       const dot = (dx * hx + dz * hz) / l;
       let p = (1 - Math.abs(dot)) * 6; // crossing roads at a junction: prefer the aligned one
@@ -482,7 +483,7 @@ export class NavGraph {
       if (n === T) return 0;
       const x = n === S ? start.x : this.nodeX[n];
       const z = n === S ? start.z : this.nodeZ[n];
-      return Math.hypot(x - tx, z - tz) / vmax;
+      return len2(x - tx, z - tz) / vmax;
     };
     const heapN = this.heapN;
     const heapF = this.heapF;
@@ -549,7 +550,7 @@ export class NavGraph {
       }
       if (++exp > maxExp) break;
       if (!goal) {
-        const d = Math.hypot(this.nodeX[u] - destX, this.nodeZ[u] - destZ);
+        const d = len2(this.nodeX[u] - destX, this.nodeZ[u] - destZ);
         if (d < bestD) {
           bestD = d;
           bestNode = u;
@@ -666,7 +667,7 @@ export class NavGraph {
     this.pointAt(ei, Math.min(e.len, s + h), b);
     const dx = b.x - a.x;
     const dz = b.z - a.z;
-    const l = Math.hypot(dx, dz) || 1;
+    const l = len2(dx, dz) || 1;
     return { x: dx / l, z: dz / l };
   }
 
@@ -682,7 +683,7 @@ export class NavGraph {
       this.pointAt(bi, this.dRev[d] ? e.len - s : s, p);
       const dx = p.x - this.nodeX[n];
       const dz = p.z - this.nodeZ[n];
-      const l = Math.hypot(dx, dz);
+      const l = len2(dx, dz);
       if (l > 0.5) res.push({ x: dx / l, z: dz / l });
     }
     return res;

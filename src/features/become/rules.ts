@@ -1,5 +1,6 @@
 import type { Handoff, PlayableDef } from '../../game/registry';
 import { BECOME } from './config';
+import { len2 } from '../../core/math';
 
 /**
  * G03 · The Become rules (spec table), applied to the hand-off BEFORE the new playable's enter():
@@ -38,7 +39,7 @@ export function minAglOf(d: PlayableDef): number {
  * chip in m above the ground (null = here).
  */
 export function applyRules(h: Handoff, to: PlayableDef, chip: number | null, out: RuleOut): RuleOut {
-  const vh = Math.hypot(h.velocity.x, h.velocity.z);
+  const vh = len2(h.velocity.x, h.velocity.z);
   const chipOn = chip !== null && Number.isFinite(chip);
   let agl = chipOn ? Math.max(0, chip!) : h.agl;
   out.agl = chipOn ? agl : undefined;

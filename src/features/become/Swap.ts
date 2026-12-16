@@ -10,6 +10,7 @@ import { halfLengthOf, halfWidthOf, heightOver, leaveCarTwin, leaveWreck, spotBe
 import { BECOME } from './config';
 import { applyRules, RULE_TEXT, type RuleKind, type RuleOut } from './rules';
 import { SwapFx } from './SwapFx';
+import { len3 } from '../../core/math';
 
 /**
  * G03 · Become anything, the swap. One path for the command, the god menu's Become tab and the quick list:
@@ -469,7 +470,7 @@ export class Swapper {
       }
       const b = hd.body;
       const lv = b ? b.linvel(_lv) : null;
-      const sp = lv ? Math.hypot(lv.x, lv.y, lv.z) : 0;
+      const sp = lv ? len3(lv.x, lv.y, lv.z) : 0;
       t.still = sp < 0.8 ? t.still + dt : 0;
       if (t.still > 2) {
         hd.setAi('parked');

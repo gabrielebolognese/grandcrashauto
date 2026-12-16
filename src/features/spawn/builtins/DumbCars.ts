@@ -7,6 +7,7 @@ import { stockBuild, type CarModelId } from '../../../vehicle/CarBuild';
 import type { DestructibleHandle } from '../../damage/types';
 import { track, untrack } from '../budget';
 import { SPAWN } from '../config';
+import { len2 } from '../../../core/math';
 
 /**
  * G04 · `god.dumb-car.<model>`: the car factory's low-LOD visual on ONE dynamic box body (chassis box + a low-friction
@@ -118,7 +119,7 @@ export class DumbCars {
     ctx.engine.scene.add(vis.root);
     const interp = new BodyInterpolator();
     interp.reset(body);
-    const sp = v && !sky ? Math.hypot(v.x, v.z) : 0;
+    const sp = v && !sky ? len2(v.x, v.z) : 0;
     const car: DumbCar = { vis, body, interp, dmg: null, fire: null, alive: true, wrecked: false, waiting: false, hpMax: 240, glass: 0, center: new THREE.Vector3(), drive: sp > 2 ? sp : 0, mass };
     const dmg = ctx.damage;
     if (dmg) {

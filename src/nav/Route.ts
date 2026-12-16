@@ -1,4 +1,5 @@
 import type { NavGraph, RawPath } from './NavGraph';
+import { len2 } from '../core/math';
 
 export type TurnDir = 'left' | 'right' | 'straight' | 'uturn' | 'arrive';
 
@@ -60,7 +61,7 @@ export class Route {
       this.y[i] = raw.pts[i * 3 + 1];
       this.z[i] = raw.pts[i * 3 + 2];
       this.offroad[i] = raw.offroad[i] ? 1 : 0;
-      if (i > 0) this.cum[i] = this.cum[i - 1] + Math.hypot(this.x[i] - this.x[i - 1], this.z[i] - this.z[i - 1]);
+      if (i > 0) this.cum[i] = this.cum[i - 1] + len2(this.x[i] - this.x[i - 1], this.z[i] - this.z[i - 1]);
     }
     this.length = n > 0 ? this.cum[n - 1] : 0;
     this.partial = raw.partial;
@@ -192,7 +193,7 @@ export class Route {
     this.pointAt(Math.min(this.length, s1), b);
     const dx = b.x - a.x;
     const dz = b.z - a.z;
-    const l = Math.hypot(dx, dz);
+    const l = len2(dx, dz);
     return l > 0.5 ? { x: dx / l, z: dz / l } : null;
   }
 
@@ -207,7 +208,7 @@ export class Route {
    */
   track(ax: number, az: number): number {
     if (this.n < 2) {
-      this.off = Math.hypot(ax - (this.x[0] ?? ax), az - (this.z[0] ?? az));
+      this.off = len2(ax - (this.x[0] ?? ax), az - (this.z[0] ?? az));
       return this.off;
     }
     const lo = Math.max(0, this.seg - 4);
@@ -238,7 +239,7 @@ export class Route {
     this.s = this.cum[bs] + (this.cum[bs + 1] - this.cum[bs]) * bt;
     const p = { x: 0, y: 0, z: 0 };
     this.lerpSeg(bs, this.s, p);
-    this.off = Math.hypot(p.x - ax, p.z - az);
+    this.off = len2(p.x - ax, p.z - az);
     return this.off;
   }
 

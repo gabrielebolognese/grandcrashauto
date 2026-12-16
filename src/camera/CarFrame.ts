@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { clamp, wrapAngle } from '../core/math';
+import { clamp, wrapAngle, len2 } from '../core/math';
 import type { GameContext } from '../game/contracts';
 import { expK } from './camMath';
 
@@ -102,12 +102,12 @@ export class CarFrame {
     this.pivot.copy(this.center).applyQuaternion(this.quat).add(this.pos);
     this.vel.copy(s.velocity);
 
-    const fh = Math.hypot(this.fwd.x, this.fwd.z);
+    const fh = len2(this.fwd.x, this.fwd.z);
     this.yawValid = fh > 0.3;
     const prevYaw = this.yaw;
     if (this.yawValid) this.yaw = Math.atan2(this.fwd.x, this.fwd.z);
 
-    this.hSpeed = Math.hypot(this.vel.x, this.vel.z);
+    this.hSpeed = len2(this.vel.x, this.vel.z);
     if (this.hSpeed > 0.3) this.velYaw = Math.atan2(this.vel.x, this.vel.z);
     else this.velYaw = this.yaw;
     this.slip = wrapAngle(this.velYaw - this.yaw);

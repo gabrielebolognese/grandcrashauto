@@ -8,6 +8,7 @@ import type { DestructibleHandle } from '../../damage/types';
 import { track, untrack } from '../budget';
 import { SPAWN } from '../config';
 import { crateTexture } from './crateTexture';
+import { setUpdateRange } from '../../../core/nogc';
 
 /**
  * G04 · Built-in crates: `god.crate`, `god.crate-tnt`, `god.crate-stack` (a 10 m pyramid wall of 15) and
@@ -210,8 +211,7 @@ export class Crates {
     if (c.slot < pool.lo) pool.lo = c.slot;
     if (c.slot > pool.hi) pool.hi = c.slot;
     const im = pool.mesh.instanceMatrix;
-    im.clearUpdateRanges();
-    im.addUpdateRange(pool.lo * 16, (pool.hi - pool.lo + 1) * 16);
+    setUpdateRange(im, (pool.hi - pool.lo + 1) * 16, pool.lo * 16);
     im.needsUpdate = true;
     this.writeColor(pool, c);
     this.byCol.set(col.handle, c);
@@ -421,8 +421,7 @@ export class Crates {
       }
       if (pool.hi >= pool.lo) {
         const a = mesh.instanceMatrix;
-        a.clearUpdateRanges();
-        a.addUpdateRange(pool.lo * 16, (pool.hi - pool.lo + 1) * 16);
+        setUpdateRange(a, (pool.hi - pool.lo + 1) * 16, pool.lo * 16);
         a.needsUpdate = true;
         pool.lo = Infinity;
         pool.hi = -1;

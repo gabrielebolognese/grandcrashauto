@@ -26,6 +26,7 @@ import { EVENT_STYLE, gatherMarkers, mapEvents, mapHooks, mapMarkers, type MapEv
 import { LAYER_IDS, type MapLayers } from '../../ui/map/MapRenderer';
 import type { MapPickKind, MapPickOptions, MapPoint, PickLineCb, PickPointCb, PickTargetCb } from '../../ui/map/pick';
 import './builtins';
+import { len2 } from '../../core/math';
 
 const NAME = 'map';
 
@@ -289,7 +290,7 @@ class MapFeature implements FeatureSystem, MapApi {
     const f = n.focusAbs();
     const dx = e.ax - f.x;
     const dz = e.az - f.z;
-    const d = Math.hypot(dx, dz);
+    const d = len2(dx, dz);
     const st = EVENT_STYLE[e.kind] ?? EVENT_STYLE.blast;
     const label = e.label || st.word;
     n.dismissMap();
@@ -418,7 +419,7 @@ function findSky(ctx: GameContext, w: string): SkyPlaneInfo | null {
   let bd = Infinity;
   for (const q of sky) {
     if (q.hit || !(any || q.type === w || q.name.toLowerCase().includes(w) || (q.flightNo ?? '').toLowerCase().replace(/\s+/g, '') === w)) continue;
-    const d = Math.hypot(q.ax - fx, q.az - fz);
+    const d = len2(q.ax - fx, q.az - fz);
     if (d < bd) {
       bd = d;
       best = q;
@@ -442,7 +443,7 @@ function findMarker(ctx: GameContext, kind: 'ship' | 'vehicle', w: string): MapM
   let bd = Infinity;
   for (const m of list) {
     if (m.hit || !(w === '' || w === 'nearest' || w === kind || m.name.toLowerCase().includes(w))) continue;
-    const d = Math.hypot(m.ax - f.x, m.az - f.z);
+    const d = len2(m.ax - f.x, m.az - f.z);
     if (d < bd) {
       bd = d;
       best = m;
@@ -668,7 +669,7 @@ function eventsCmd(ctx: GameContext): string {
   if (!list.length) return 'map events: nothing has blown up yet (explosions, meteors, crashes and chaos events show here as rings)';
   const f = nav(ctx).focusAbs();
   const now = mapEvents.now();
-  return ['map events (newest first; map cut <#> films one):', ...list.slice(0, 20).map((e) => `  #${e.seq} ${EVENT_STYLE[e.kind]?.icon ?? '💥'} ${e.label || EVENT_STYLE[e.kind]?.word || e.kind} · ${Math.round(e.ax)} ${Math.round(e.az)} · r ${Math.round(e.r)} m · ${(Math.hypot(e.ax - f.x, e.az - f.z) / 1000).toFixed(1)} km · ${Math.round(now - e.t0)} s ago${e.glow ? ' · live' : ''}`)].join('\n');
+  return ['map events (newest first; map cut <#> films one):', ...list.slice(0, 20).map((e) => `  #${e.seq} ${EVENT_STYLE[e.kind]?.icon ?? '💥'} ${e.label || EVENT_STYLE[e.kind]?.word || e.kind} · ${Math.round(e.ax)} ${Math.round(e.az)} · r ${Math.round(e.r)} m · ${(len2(e.ax - f.x, e.az - f.z) / 1000).toFixed(1)} km · ${Math.round(now - e.t0)} s ago${e.glow ? ' · live' : ''}`)].join('\n');
 }
 
 function pickCmd(ctx: GameContext, sys: MapFeature, args: string[]): string {

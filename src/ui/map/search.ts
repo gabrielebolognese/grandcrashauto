@@ -3,6 +3,7 @@ import type { Nav } from '../../nav/Nav';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { RING_WORDS } from '../../terrain/biomes/types';
 import { gatherMarkers, type MapMarker } from './live';
+import { len2 } from '../../core/math';
 
 /** U02 slice C · one search result: a map entry, a biome, a flight or a ship. */
 export interface SearchHit {
@@ -41,7 +42,7 @@ export function searchMap(ctx: GameContext, nav: Nav, query: string, limit = 10)
   const fx = f.x;
   const fz = f.z;
   const out: SearchHit[] = [];
-  const dist = (ax: number, az: number) => (Number.isFinite(ax) ? Math.hypot(ax - fx, az - fz) : 1e9);
+  const dist = (ax: number, az: number) => (Number.isFinite(ax) ? len2(ax - fx, az - fz) : 1e9);
   for (const p of nav.entries()) {
     const s = match(q, p.name, `${p.cat ?? ''} ${p.id}`);
     if (s < 0) continue;

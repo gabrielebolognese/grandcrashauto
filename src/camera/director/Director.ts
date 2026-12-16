@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
-import { len2 } from '../../core/math';
+import { len2, len3 } from '../../core/math';
 import { G, groups, RAPIER } from '../../core/Physics';
 import type { CameraOverride, CameraOverridePose, GameContext } from '../../game/contracts';
 import { CamPose, easeInOutSine } from '../camMath';
@@ -685,7 +685,7 @@ export class Director implements DirectorApi {
       const a = st.airborne3;
       if (!a?.active || st.exploded || this.clock - this.lastJumpAt < 3) return;
       const eta = a.predicted / ts;
-      const flight = Math.hypot(st.velocity.x, st.velocity.z) * a.predicted + a.distance;
+      const flight = len2(st.velocity.x, st.velocity.z) * a.predicted + a.distance;
       if (eta < cfg.antMin || flight < cfg.jumpMinDist) return;
       this.landingPoint(_p);
       this.lastJumpAt = this.clock;
@@ -734,7 +734,7 @@ export class Director implements DirectorApi {
     const r = Number((e as { radius?: unknown }).radius);
     const R = Number.isFinite(r) && r > 0 ? r : 6;
     const v = this.ctx.vehicle;
-    const own = this.ctx.game.mode === 'car' && v.active && v.state.exploded && Math.hypot(p.x - v.state.position.x, p.z - v.state.position.z) < 10;
+    const own = this.ctx.game.mode === 'car' && v.active && v.state.exploded && len2(p.x - v.state.position.x, p.z - v.state.position.z) < 10;
     this.intake('explosion', p, clamp(0.3 + R / 12, 0.3, 3) * (own ? 1.5 : 1), R, own);
   }
 
@@ -747,7 +747,7 @@ export class Director implements DirectorApi {
     const mag = kind === 'nuke' ? 3 : kind === 'total' ? 1.6 : kind === 'middle' || kind === 'tail' ? 1 : kind === 'missile' ? 0.9 : 0.55;
     const r = Number(m.radius);
     const ps = this.ctx.planes.state;
-    const own = this.ctx.game.mode === 'plane' && Math.hypot(p.x - ps.position.x, p.y - ps.position.y, p.z - ps.position.z) < 120;
+    const own = this.ctx.game.mode === 'plane' && len3(p.x - ps.position.x, p.y - ps.position.y, p.z - ps.position.z) < 120;
     // planes you shoot down only take over when they fall right next to you (user: your camera stays yours)
     this.intake('planeExplosion', p, own || kind === 'nuke' ? mag : mag * 0.7, Number.isFinite(r) && r > 0 ? r : 25, own);
   }
@@ -765,7 +765,7 @@ export class Director implements DirectorApi {
     else if (outcome === 'hardLanding') mag = 0.6;
     if (!mag) return;
     const ps = this.ctx.planes.state;
-    const own = this.ctx.game.mode === 'plane' && Math.hypot(p.x - ps.position.x, p.y - ps.position.y, p.z - ps.position.z) < 150;
+    const own = this.ctx.game.mode === 'plane' && len3(p.x - ps.position.x, p.y - ps.position.y, p.z - ps.position.z) < 150;
     this.intake('planeImpact', p, mag, clamp(8 + (lg - 6) * 8, 10, 45), own);
   }
 
@@ -995,7 +995,7 @@ export class Director implements DirectorApi {
     this.trackSubject(0);
     // line of action: where the subject is going, else the viewer's axis toward the moment
     const vel = this.subjectPhysVel(_v);
-    if (sc.hasSubject && vel && Math.hypot(vel.x, vel.z) > 3) sc.line.set(vel.x, 0, vel.z);
+    if (sc.hasSubject && vel && len2(vel.x, vel.z) > 3) sc.line.set(vel.x, 0, vel.z);
     else sc.line.set(c.pos.x - ctx.engine.camera.position.x, 0, c.pos.z - ctx.engine.camera.position.z);
     if (sc.line.lengthSq() < 1e-4) sc.line.set(0, 0, 1);
     sc.line.normalize();
@@ -1425,7 +1425,7 @@ export class Director implements DirectorApi {
     const spots = ctx.npcs.crowdSpots?.() ?? null;
     if (spots) {
       for (const s of spots) {
-        const d = Math.hypot(s.x - sc.impact.x, s.z - sc.impact.z);
+        const d = len2(s.x - sc.impact.x, s.z - sc.impact.z);
         if (d < best) {
           best = d;
           sc.witness.set(s.x, 0, s.z);

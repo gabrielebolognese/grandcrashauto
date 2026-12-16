@@ -14,6 +14,7 @@ import { decodeDiscovered, encodeDiscovered, iconFor, makePoi, type NavPoi, type
 import { Ribbon } from './Ribbon';
 import { Route, type TurnDir } from './Route';
 import { TurnCard } from './TurnCard';
+import { len2 } from '../core/math';
 
 type NextTurn = { direction: TurnDir; distance: number };
 
@@ -362,7 +363,7 @@ export class Nav implements INav {
       /* no biome field */
     }
     const f = this.focusAbs();
-    const dist = Math.hypot(ax - f.x, az - f.z);
+    const dist = len2(ax - f.x, az - f.z);
     const units = this.ctx.settings.values.units;
     const blurb = `ring ${ring} · ${RING_WORDS[Math.max(0, Math.min(4, ring))]} · ${formatDistance(dist, units)} ${compassOf(ax - f.x, az - f.z)} of you · ${Math.round(ax)} ${Math.round(az)}`;
     return { name, icon, ring, key, blurb };
@@ -581,8 +582,8 @@ export class Nav implements INav {
           const n = raw.pts.length / 3;
           const ex = raw.pts[n * 3 - 3];
           const ez = raw.pts[n * 3 - 1];
-          const endD = Math.hypot(ex - dest.ax, ez - dest.az);
-          if (raw.partial && Math.hypot(car.x - dest.ax, car.z - dest.az) <= endD + 20) {
+          const endD = len2(ex - dest.ax, ez - dest.az);
+          if (raw.partial && len2(car.x - dest.ax, car.z - dest.az) <= endD + 20) {
             raw = null; // already closer than anything the network reaches: head straight for it
           } else if (endD > C.arriveRadius * 0.6) {
             // last bit off the network (POI away from the road, or network not generated toward it yet)
@@ -667,7 +668,7 @@ export class Nav implements INav {
     if (r && this.destination && driving && carMode && ctx.vehicle.active) {
       const car = this.carState();
       const dest = this.destination;
-      if (Math.hypot(car.x - dest.ax, car.z - dest.az) < C.arriveRadius) {
+      if (len2(car.x - dest.ax, car.z - dest.az) < C.arriveRadius) {
         this.arrive();
       } else if (this.forceRecalc) {
         this.forceRecalc = false;
@@ -677,7 +678,7 @@ export class Nav implements INav {
         const onTail = r.offroad[Math.min(r.n - 1, r.seg)] === 1 && r.seg > 0;
         this.offT = off > (onTail ? 150 : C.offRouteDistance) ? this.offT + dt : 0;
         const v = ctx.vehicle.state.velocity;
-        const sp = Math.hypot(v.x, v.z);
+        const sp = len2(v.x, v.z);
         const dir = r.dirAt(r.s);
         this.wrongT = sp > 6 && (v.x * dir.x + v.z * dir.z) / sp < -0.5 && !onTail ? this.wrongT + dt : 0;
         const now = performance.now();
@@ -845,7 +846,7 @@ export class Nav implements INav {
     window.setTimeout(go, 1500);
     this.forceRecalc = true;
     const units = ctx.settings.values.units;
-    const dist = formatDistance(Math.hypot(t.ax - f.x, t.az - f.z), units);
+    const dist = formatDistance(len2(t.ax - f.x, t.az - f.z), units);
     return `teleporting to ${t.name} (${dist} ${compassOf(t.ax - f.x, t.az - f.z)})${finalAgl > 0.5 ? `, ${Math.round(finalAgl)} m up` : ''}${flyIn ? ` in the ${registry.playable(flyIn)?.name ?? 'jet'}` : ''} · control in ~1 s`;
   }
 

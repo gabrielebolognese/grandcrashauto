@@ -1,5 +1,6 @@
 import { Rng } from '../../core/rng';
 import type { Formation } from './resolve';
+import { len2 } from '../../core/math';
 
 /**
  * G04 · Formation offsets (pure). Frame: `along` = metres along the formation heading (+ = away from you), `across` =
@@ -46,7 +47,7 @@ export function layout(o: LayoutOpts, out: Float32Array): LayoutResult {
     out[i * 3 + 1] = along;
     out[i * 3 + 2] = face;
     if (along < minAlong) minAlong = along;
-    const r = Math.hypot(across, along);
+    const r = len2(across, along);
     if (r > radius) radius = r;
   };
   if (n === 1) {

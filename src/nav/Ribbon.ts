@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { TRACK_STEP, type Route } from './Route';
+import { setUpdateRange } from '../core/nogc';
+import { len2 } from '../core/math';
 
 const MAX_SAMPLES = Math.ceil(420 / TRACK_STEP) + 6;
 
@@ -158,7 +160,7 @@ export class Ribbon {
       const nx = (k + 2) * 5;
       let dx = T[nx] - T[pv];
       let dz = T[nx + 2] - T[pv + 2];
-      const l = Math.hypot(dx, dz) || 1;
+      const l = len2(dx, dz) || 1;
       dx /= l;
       dz /= l;
       // on the travel lanes: offset to the right of travel (right of (dx, dz) is (-dz, dx))
@@ -195,11 +197,9 @@ export class Ribbon {
     }
     const pa = this.geo.getAttribute('position') as THREE.BufferAttribute;
     const ua = this.geo.getAttribute('aUv') as THREE.BufferAttribute;
-    pa.clearUpdateRanges();
-    pa.addUpdateRange(0, count * 6);
+    setUpdateRange(pa, count * 6);
     pa.needsUpdate = true;
-    ua.clearUpdateRanges();
-    ua.addUpdateRange(0, count * 4);
+    setUpdateRange(ua, count * 4);
     ua.needsUpdate = true;
     this.geo.setDrawRange(0, (count - 1) * 6);
     const u = this.mat.uniforms;

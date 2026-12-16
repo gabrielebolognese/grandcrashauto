@@ -7,6 +7,7 @@ import { iconFor, type NavPoi } from '../../nav/pois';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { RING_WORDS } from '../../terrain/biomes/types';
 import { biomeSearchKm, findBiome as findBiomeSite, sampleBiome } from '../../terrain/gen/field';
+import { len2 } from '../../core/math';
 
 /**
  * G02 · Teleport places. Adapters that put what exists today into the Z00 places registry (ABSOLUTE coordinates,
@@ -205,7 +206,7 @@ export function hereAbs(ctx: GameContext): { x: number; z: number } {
 export function distanceLabel(ctx: GameContext, ax: number, az: number, from = hereAbs(ctx)): string {
   const dx = ax - from.x;
   const dz = az - from.z;
-  const d = Math.hypot(dx, dz);
+  const d = len2(dx, dz);
   return d < 60 ? 'you are here' : `${formatDistance(d, ctx.settings.values.units)} ${compassOf(dx, dz)}`;
 }
 
@@ -300,7 +301,7 @@ export function randomDest(ctx: GameContext, ring?: number): Dest | null {
     all = [];
   }
   const here = hereAbs(ctx);
-  const pool = all.filter((p) => !p.id.endsWith('-rwy') && Math.hypot(p.ax - here.x, p.az - here.z) > 500 && (ring === undefined || (p.ring ?? ringAt(p.ax, p.az)) === ring));
+  const pool = all.filter((p) => !p.id.endsWith('-rwy') && len2(p.ax - here.x, p.az - here.z) > 500 && (ring === undefined || (p.ring ?? ringAt(p.ax, p.az)) === ring));
   if (pool.length) return destOfPlace(pool[Math.floor(Math.random() * pool.length)]);
   // nothing listed in that ring: a biome of that ring
   const bs = BIOMES.filter((d) => !d.centre && (ring === undefined || d.ring === ring));

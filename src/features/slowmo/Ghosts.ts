@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { GameContext } from '../../game/contracts';
 import type { SlowMoConfig } from './config';
+import { len3 } from '../../core/math';
 
 const SAMPLES = 4; // ring of trail samples per tracked object (3 segments between head and the 3 older points)
 const SEGS = 3;
@@ -235,7 +236,7 @@ export class Ghosts {
       const m = b.mass();
       free.size = Math.min(14, Math.max(0.3, 0.55 * Math.cbrt(Math.max(1, m) / 100)));
       const v = b.linvel();
-      const sp = Math.max(1, Math.hypot(v.x, v.y, v.z));
+      const sp = Math.max(1, len3(v.x, v.y, v.z));
       free.step = Math.min(0.2, Math.max(0.025, (free.size * 3.2 * this.cfg.ghostSpacing) / sp));
       free.acc = free.step; // sample right away
     }
@@ -244,10 +245,10 @@ export class Ghosts {
   private consider(b: RAPIER.RigidBody): void {
     if (!b.isDynamic() || b.isSleeping()) return;
     const v = b.linvel();
-    const sp = Math.hypot(v.x, v.y, v.z);
+    const sp = len3(v.x, v.y, v.z);
     if (sp < this.cfg.ghostSpeed) return;
     const p = b.translation();
-    const d = Math.hypot(p.x - this.camPos.x, p.y - this.camPos.y, p.z - this.camPos.z);
+    const d = len3(p.x - this.camPos.x, p.y - this.camPos.y, p.z - this.camPos.z);
     if (d > 1200) return;
     const score = sp / (1 + d / 150);
     const cap = Math.min(this.candH.length, this.tracks.length);

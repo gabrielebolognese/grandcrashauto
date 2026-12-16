@@ -7,6 +7,7 @@ import { RING_COLORS, RING_WORDS } from '../../terrain/biomes/types';
 import { radiusAlong } from '../../terrain/gen/field';
 import { EVENT_STYLE, gatherMarkers, mapEvents, type MapEvent, type MapMarker } from './live';
 import type { TileCache } from './TileCache';
+import { len2 } from '../../core/math';
 
 /** U02 slice C · the map's layer switches (keys 1–6, chips along the top; saved). */
 export interface MapLayers {
@@ -170,7 +171,7 @@ export class MapRenderer {
     let bd = 22;
     for (let i = 0; i < this.skyHitN; i++) {
       const h = this.skyHits[i];
-      const d = Math.hypot(h.x - x, h.y - y);
+      const d = len2(h.x - x, h.y - y);
       if (d < bd) {
         bd = d;
         best = h.id;
@@ -185,7 +186,7 @@ export class MapRenderer {
     let bd = Infinity;
     for (let i = 0; i < this.clusterN; i++) {
       const c = this.clusters[i];
-      const d = Math.hypot(c.x - x, c.y - y);
+      const d = len2(c.x - x, c.y - y);
       if (d < c.r + 8 && d < bd) {
         bd = d;
         best = c;
@@ -202,7 +203,7 @@ export class MapRenderer {
     let bd = 24;
     for (let i = 0; i < this.markHitN; i++) {
       const h = this.markHits[i];
-      const d = Math.hypot(h.x - x, h.y - y);
+      const d = len2(h.x - x, h.y - y);
       if (d < bd) {
         bd = d;
         best = h.m;
@@ -217,7 +218,7 @@ export class MapRenderer {
     let bd = Infinity;
     for (let i = 0; i < this.eventHitN; i++) {
       const h = this.eventHits[i];
-      const d = Math.hypot(h.x - x, h.y - y);
+      const d = len2(h.x - x, h.y - y);
       if (d < Math.max(30, h.r) && d < bd) {
         bd = d;
         best = h.seq;
@@ -371,7 +372,7 @@ export class MapRenderer {
       const cx = sx / m;
       const cy = sy / m;
       let spread = 0;
-      for (let k = head[c]; k >= 0; k = this.nextI[k]) spread = Math.max(spread, Math.hypot(this.px[k] - cx, this.py[k] - cy));
+      for (let k = head[c]; k >= 0; k = this.nextI[k]) spread = Math.max(spread, len2(this.px[k] - cx, this.py[k] - cy));
       const r = 12 + Math.min(10, 3 * Math.log2(m));
       let cl = this.clusters[this.clusterN];
       if (!cl) this.clusters[this.clusterN] = cl = { x: 0, y: 0, r: 0, n: 0, spread: 0 };
@@ -470,7 +471,7 @@ export class MapRenderer {
       g.font = `700 12px ${FONT}`;
       g.textAlign = 'center';
       g.textBaseline = 'top';
-      const label = `${s.kind} · ${s.ready}/${s.tubes} · ${(Math.hypot(s.ax - tax, s.az - taz) / 1000).toFixed(1)} km`;
+      const label = `${s.kind} · ${s.ready}/${s.tubes} · ${(len2(s.ax - tax, s.az - taz) / 1000).toFixed(1)} km`;
       g.lineWidth = 4;
       g.strokeStyle = 'rgba(0,0,0,0.7)';
       g.strokeText(label, x, y + 34);
@@ -825,7 +826,7 @@ export class MapRenderer {
     let best: NavPoi | null = null;
     let bd = Infinity;
     for (const h of this.hits) {
-      const d = Math.hypot(h.x - x, h.y - y);
+      const d = len2(h.x - x, h.y - y);
       if (d < h.r + 10 && d < bd) {
         bd = d;
         best = h.p;
@@ -891,7 +892,7 @@ export class MapRenderer {
         const c = this.tiles.get(L, tx, tz);
         const cxw = (tx + 0.5) * tw - this.view.cx;
         const czw = (tz + 0.5) * tw - this.view.cz;
-        const prio = Math.hypot(cxw, czw) * this.view.ppm;
+        const prio = len2(cxw, czw) * this.view.ppm;
         if (c) {
           g.drawImage(c, X, Y, S2, S3);
           if (L <= MAP_ROADS_MAX_LEVEL) this.tiles.needRoads(L, tx, tz, prio); // T3 hook (IN rings ×10)
@@ -1004,7 +1005,7 @@ export class MapRenderer {
     if (!R?.radii?.length) return;
     const g = this.g;
     const v = this.view;
-    const c0 = Math.hypot(v.cx, v.cz);
+    const c0 = len2(v.cx, v.cz);
     const base = c0 > 50 ? ((Math.atan2(v.cx, -v.cz) * 180) / Math.PI + 360) % 360 : 45;
     const mx = 70;
     const myTop = 80;
@@ -1016,7 +1017,7 @@ export class MapRenderer {
     for (let k = 0; k < R.radii.length && k < 4; k++) {
       // quick reject: the whole ring band (± max warp) misses the view
       const rMax = R.radii[k] + (R.warpMax ?? 5000) + 3000;
-      const halfDiag = Math.hypot(this.W, this.H) / 2 / v.ppm;
+      const halfDiag = len2(this.W, this.H) / 2 / v.ppm;
       if (c0 - halfDiag > rMax || c0 + halfDiag < R.radii[k] - (R.warpMax ?? 5000) - 3000) continue;
       let px = NaN;
       let py = NaN;

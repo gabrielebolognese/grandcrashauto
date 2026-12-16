@@ -7,6 +7,7 @@ import { SKY_LABEL, SKY_SPEED, type SkyPlane } from '../../missiles/AirTraffic';
 import type { ISkyTraffic } from '../../missiles/skyTraffic';
 import type { PlaneTypeId } from '../../plane/types';
 import { BECOME } from './config';
+import { len2 } from '../../core/math';
 
 const GRAV = 9.81;
 const ZERO = { x: 0, y: 0, z: 0 };
@@ -232,7 +233,7 @@ export class LeaveBehind {
   }
 
   private makeGhost(id: number, type: PlaneTypeId, length: number, span: number, vel: THREE.Vector3, quat: THREE.Quaternion): Ghost {
-    const hs = Math.hypot(vel.x, vel.z);
+    const hs = len2(vel.x, vel.z);
     const cruise = SKY_SPEED[type] ?? 120;
     // the bank it had (left wing down = +): the left wing is the airframe's +X
     _lw.set(1, 0, 0).applyQuaternion(quat);

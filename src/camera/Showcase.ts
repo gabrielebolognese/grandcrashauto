@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { clamp, lerp } from '../core/math';
+import { clamp, lerp, len2 } from '../core/math';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext } from '../game/contracts';
 import type { BuildingLot, CityData, RoadEdge, RoadKind } from '../world/types';
@@ -65,7 +65,7 @@ class BuildingIndex {
     for (const b of list) {
       if (!b || !(b.w > 0) || !(b.d > 0)) continue;
       maxH = Math.max(maxH, b.y + b.h);
-      const r = 0.5 * Math.hypot(b.w, b.d);
+      const r = 0.5 * len2(b.w, b.d);
       const x0 = Math.floor((b.x - r) / this.cell);
       const x1 = Math.floor((b.x + r) / this.cell);
       const z0 = Math.floor((b.z - r) / this.cell);
@@ -455,13 +455,13 @@ export class Showcase {
     const nodes = d.roads?.nodes ?? [];
     for (let k = 0; k < towers.length; k++) {
       const b = towers[(cyc + k) % towers.length];
-      const halfDiag = 0.5 * Math.hypot(b.w, b.d);
+      const halfDiag = 0.5 * len2(b.w, b.d);
       const cands: V[] = [];
       for (const n of nodes) {
-        const dist = Math.hypot(n.p.x - b.x, n.p.z - b.z);
+        const dist = len2(n.p.x - b.x, n.p.z - b.z);
         if (dist > halfDiag + 6 && dist < halfDiag + 55) cands.push(v3(n.p.x, n.p.y, n.p.z));
       }
-      cands.sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z));
+      cands.sort((p, q) => len2(p.x - b.x, p.z - b.z) - len2(q.x - b.x, q.z - b.z));
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2 + cyc * 0.7;
         const r = halfDiag + 14;
@@ -742,7 +742,7 @@ export class Showcase {
     cx /= stands.length;
     cz /= stands.length;
     let r = 40;
-    for (const s of stands) r = Math.max(r, Math.hypot(s.p.x - cx, s.p.z - cz) + 45);
+    for (const s of stands) r = Math.max(r, len2(s.p.x - cx, s.p.z - cz) + 45);
     // Swing in from the airside (away from the terminal) so the planes face the lens.
     const t = ap.terminal;
     const away = t ? Math.atan2(cx - t.x, cz - t.z) : cyc * 1.3;

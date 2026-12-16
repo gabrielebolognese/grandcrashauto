@@ -1,4 +1,5 @@
 import type { MapTarget, MapTargetKind } from './actions';
+import { len2 } from '../../core/math';
 
 /**
  * U02 slice C · pick modes for other features (X05 airstrikes, P06 bomber line, X06 laser path, H05 puppet aim, G04
@@ -63,7 +64,7 @@ export function simplifyLine(xy: readonly number[], max: number, tol = 3): numbe
       const ay = xy[a * 2 + 1];
       const dx = xy[b * 2] - ax;
       const dy = xy[b * 2 + 1] - ay;
-      const len = Math.hypot(dx, dy) || 1;
+      const len = len2(dx, dy) || 1;
       let best = -1;
       let bd = t;
       for (let i = a + 1; i < b; i++) {
@@ -89,7 +90,7 @@ export function simplifyLine(xy: readonly number[], max: number, tol = 3): numbe
 /** Length of an ABSOLUTE polyline (m). */
 export function lineLength(pts: readonly MapPoint[]): number {
   let s = 0;
-  for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i].ax - pts[i - 1].ax, pts[i].az - pts[i - 1].az);
+  for (let i = 1; i < pts.length; i++) s += len2(pts[i].ax - pts[i - 1].ax, pts[i].az - pts[i - 1].az);
   return s;
 }
 
@@ -100,7 +101,7 @@ export function pointAlong(pts: readonly MapPoint[], d: number): { ax: number; a
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
     const b = pts[i];
-    const seg = Math.hypot(b.ax - a.ax, b.az - a.az);
+    const seg = len2(b.ax - a.ax, b.az - a.az);
     const hdg = ((Math.atan2(b.ax - a.ax, -(b.az - a.az)) * 180) / Math.PI + 360) % 360;
     if (left <= seg || i === pts.length - 1) {
       const k = seg > 1e-6 ? Math.min(1, left / seg) : 0;

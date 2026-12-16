@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { lerp } from '../core/math';
+import { lerp, len2 } from '../core/math';
 import type { GameContext } from '../game/contracts';
 import { CamPose, easeInOutSine, smooth01, smoothDampVec3 } from './camMath';
 import type { CarFrame } from './CarFrame';
@@ -101,7 +101,7 @@ export class CinematicCam {
     this.focusT.copy(this.blast).lerp(wreck, 0.5);
     this.focusT.y = this.blast.y;
     smoothDampVec3(this.center, this.focusT, this.centerVel, 0.5, dt);
-    const sep = Math.hypot(wreck.x - this.blast.x, wreck.z - this.blast.z);
+    const sep = len2(wreck.x - this.blast.x, wreck.z - this.blast.z);
     const r = Math.max(lerp(c.cineRadius, c.cineRadiusEnd, e), sep * 1.1 + 6);
     const h = lerp(c.cineHeight, c.cineHeightEnd, e) + Math.max(0, wreck.y - this.blast.y) * 0.25;
     const a = this.a0 + this.dir * c.cineSpin * this.t;

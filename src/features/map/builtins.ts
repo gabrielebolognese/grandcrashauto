@@ -17,6 +17,7 @@ import type { GameContext, SkyPlaneInfo } from '../../game/contracts';
 import type { Nav } from '../../nav/Nav';
 import { registerMapAction, type MapTarget } from '../../ui/map/actions';
 import { lineLength, pointAlong } from '../../ui/map/pick';
+import { len2 } from '../../core/math';
 
 const FEATURE = 'map';
 const nav = (ctx: GameContext) => ctx.nav as unknown as Nav;
@@ -169,7 +170,7 @@ registerMapAction({
     let best: string | null = null;
     let bd = Infinity;
     for (const s of M.sites) {
-      const d = Math.hypot(s.ax - p.ax, s.az - p.az) * (s.ready > 0 ? 1 : 10);
+      const d = len2(s.ax - p.ax, s.az - p.az) * (s.ready > 0 ? 1 : 10);
       if (d < bd) {
         bd = d;
         best = s.id;

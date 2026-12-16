@@ -100,11 +100,16 @@ registerAgentCommand(
     }
     if (w === 'list') return FLAT_KINDS.map((k) => `${KINDS[k].icon} flat ${k}: ${KINDS[k].name}, ${KINDS[k].blurb}`).join('\n');
     if (w === 'off' || w === 'earth' || w === 'back' || w === 'leave') return sys.leave();
+    if (w === 'crack' || w === 'break') {
+      const ai = args.indexOf('ahead');
+      const n = ai >= 0 ? Number(args[ai + 1]) : NaN;
+      return sys.iceStrike(w === 'break', Number.isFinite(n) ? Math.max(0, Math.min(400, n)) : 30);
+    }
     const k = kindOf(w);
     if (!k) return `error: flat ${KIND_WORDS} (or "earth")`;
     return sys.enter(k);
   },
-  `flat ${KIND_WORDS} · swaps the world for an empty endless floor (G07): white studio void, mirror salt flat (sunset), green neon grid (blasts send rings across it), ice sheet (blasts crack it, a second hit breaks it into floating plates over black water), wet night asphalt with lamps to the horizon. You arrive at its centre in what you are, keeping speed, heading and height (a jet keeps its altitude). Already flat: switches the look at once. R = back at the centre. "earth" (or flat off) = back where you left · flat list`,
+  `flat ${KIND_WORDS} · swaps the world for an empty endless floor (G07): white studio void, mirror salt flat (sunset), green neon grid (blasts send rings across it), ice sheet (blasts crack it, a second hit breaks it into floating plates over black water), wet night asphalt with lamps to the horizon (the near posts are solid). You arrive at its centre in what you are, keeping speed, heading and height (a jet keeps its altitude). Already flat: switches the look at once. R = back at the centre. "earth" (or flat off) = back where you left · flat list · flat crack|break [ahead N] (ice: crack it / open a hole with floating plates N m ahead, default 30)`,
   { feature: NAME },
 );
 registerAgentCommand('earth', () => sys?.leave() ?? 'error: flat worlds are off', 'earth · leave a flat world: back on Earth exactly where you left (position, height, heading, speed)', {

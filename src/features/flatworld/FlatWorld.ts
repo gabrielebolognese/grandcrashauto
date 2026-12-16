@@ -9,7 +9,8 @@ import type { Pose } from '../../world/types';
 import type { Dest } from '../teleport/places';
 import { FLAT, KINDS, type FlatKind } from './config';
 import { FLAT_UNIFORMS, FlatGround } from './ground';
-import { IceSheet } from './IceSheet';
+import { ICE_DEEP, IceSheet } from './IceSheet';
+import { LampColliders } from './lamps';
 import { QueryOverride, type FlatAnswers } from './queries';
 
 /** Where you were on Earth (ABSOLUTE), how you moved: `earth` / Back to Earth lands you there exactly (G02 exact). */
@@ -41,6 +42,8 @@ export interface FlatApi {
   restoreEarth(): void;
   /** Game's R hook: planes respawn over the centre; false = the normal reset (cars / characters: findRespawn = centre). */
   reset(): boolean;
+  /** Ice sheet: crack / break the ice N m ahead of you (video maker). */
+  iceStrike(breakIt: boolean, ahead: number): string;
   /** The centre, LOCAL (into `out`). */
   centreLocal(out: THREE.Vector3): THREE.Vector3;
 }
@@ -80,8 +83,9 @@ export class FlatWorld implements FeatureSystem, FlatApi {
   private ground: FlatGround | null = null;
   private q = new QueryOverride();
   private ice: IceSheet;
+  private lamps: LampColliders;
   private body: RAPIER.RigidBody | null = null;
-  private collider: RAPIER.Collider | null = null;
+  private colliders: RAPIER.Collider[] = [];
   private ret: ReturnPose | null = null;
   private earthHour: number | undefined;
   private skyDensity: number | null = null;
@@ -96,28 +100,37 @@ export class FlatWorld implements FeatureSystem, FlatApi {
 
   private readonly answers: FlatAnswers = {
     height: (x, z) => this.ice.heightAt(x, z),
-    surface: (x, z) => (this.ice.waterAt(x, z) !== null ? 'water' : this.surfaceNow()),
+    // in an ice hole your wheels are on a floating plate (the water system handles the swim)
+    surface: (x, z) => (this.ice.waterAt(x, z) !== null ? 'snow' : this.surfaceNow()),
     water: (x, z) => this.ice.waterAt(x, z),
-    grip: (x, z) => (this.ice.waterAt(x, z) !== null ? 0.45 : this.kind === 'ice' ? 0.5 : 1),
+    grip: () => (this.kind === 'ice' ? 0.5 : 1),
     respawn: (yaw) => this.respawnPose(yaw),
     highway: () => this.kind === 'night',
   };
 
   constructor(private ctx: GameContext) {
     this.ice = new IceSheet(ctx, this);
+    this.lamps = new LampColliders(ctx);
   }
 
   init(): void {
     const { ctx } = this;
     this.offs.push(
       ctx.events.on('originShift', () => {
-        // the floor is uniform: re-centring it under the new local origin (= near you) is invisible
-        if (this.body) this.body.setTranslation({ x: 0, y: -1, z: 0 }, true);
+        // the floor is uniform: re-centring it under the new local origin (= near you) is invisible (ice holes are
+        // re-cut at their absolute spots)
+        if (!this.body) return;
+        this.body.setTranslation({ x: 0, y: -1, z: 0 }, true);
+        if (this.ice.hasHoles) this.rebuildFloor();
       }),
       ctx.events.on('explosion', (e) => this.onBlast(e.position, e.radius)),
       ctx.events.on('planeExplosion', (e) => this.onBlast(e.position, e.radius)),
       ctx.events.on('impact', (e) => {
         if (this.active && this.kind === 'ice' && e.force > 0) this.ice.onImpact(e.position, e.force);
+      }),
+      // heavy things break through: a plane hitting the ice cracks it, its next impact (or a blast) breaks it open
+      ctx.events.on('planeImpact', (e) => {
+        if (this.active && this.kind === 'ice') this.ice.onImpact(e.position, FLAT.ice.crackImpulse * 2);
       }),
       ctx.events.on('stateChanged', ({ to }) => {
         // the title / main menu showcase is Earth's: leave quietly (no warp there)
@@ -220,6 +233,14 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     return '🌍 back to Earth, right where you left';
   }
 
+  /** `flat crack|break [ahead N]`: the ice at a point N m in front of you (default 30). */
+  iceStrike(breakIt: boolean, ahead: number): string {
+    if (!this.active || this.kind !== 'ice') return 'error: only on the ice sheet (flat ice first)';
+    const hh = this.ctx.control.handoff(this.h);
+    const p = this.tmp.set(hh.position.x + Math.sin(hh.yaw) * ahead, 0, hh.position.z + Math.cos(hh.yaw) * ahead);
+    return this.ice.strike(p, breakIt);
+  }
+
   restoreEarth(): void {
     if (!this.active) return;
     this.deactivate();
@@ -300,8 +321,8 @@ export class FlatWorld implements FeatureSystem, FlatApi {
       }
       this.q.install(ctx, this.answers);
       this.suspend(true);
-      this.makeFloor();
       this.ice.reset();
+      this.makeFloor();
     }
     this.retagFloor();
     this.ground.setVisible(true);
@@ -317,6 +338,7 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     this.active = false;
     this.q.restore();
     this.removeFloor();
+    this.lamps.clear();
     this.ice.reset();
     this.ground?.setVisible(false);
     this.suspend(false);
@@ -356,8 +378,8 @@ export class FlatWorld implements FeatureSystem, FlatApi {
       this.kind = kind;
       this.ground?.setKind(kind);
       this.ground?.setVisible(true);
-      this.retagFloor();
       this.ice.reset();
+      this.rebuildFloor(); // ice holes close, the new surface tag
       this.profile();
     });
   }
@@ -394,23 +416,46 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     const { ctx } = this;
     if (this.body) return;
     const c = this.centreLocal(this.tmp);
+    this.body = ctx.physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(c.x, -1, c.z));
+    this.rebuildFloor();
+  }
+
+  /**
+   * The floor's colliders: one cuboid (16 km square, top at y 0), or, with ice holes, the ice around them (x-slab
+   * rectangles) + the sea floor 40 m down. The body sits at local (0, −1, 0) after every origin shift.
+   */
+  rebuildFloor(): void {
+    const { ctx } = this;
+    const body = this.body;
+    if (!body) return;
     const world = ctx.physics.world;
-    this.body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(c.x, -1, c.z));
+    for (const c of this.colliders) world.removeCollider(c, false);
+    this.colliders.length = 0;
     const half = FLAT.floorHalf;
-    const desc = RAPIER.ColliderDesc.cuboid(half, 1, half).setCollisionGroups(groups(G.WORLD, G.ALL)).setFriction(0.9);
-    this.collider = world.createCollider(desc, this.body);
+    const t = body.translation();
+    const rects = this.ice.floorRects(half, t.x, t.z);
+    const add = (cx: number, cy: number, cz: number, hx: number, hz: number) => {
+      const desc = RAPIER.ColliderDesc.cuboid(hx, 1, hz).setTranslation(cx, cy, cz).setCollisionGroups(groups(G.WORLD, G.ALL)).setFriction(0.9);
+      this.colliders.push(world.createCollider(desc, body));
+    };
+    if (!rects.length) add(0, 0, 0, half, half);
+    else {
+      for (const r of rects) add(r[0], 0, r[1], r[2], r[3]);
+      add(0, ICE_DEEP, 0, half, half);
+    }
     this.retagFloor();
   }
 
   private retagFloor(): void {
-    if (this.collider) this.ctx.physics.tag(this.collider, { kind: 'ground', material: this.surfaceNow() });
+    const mat = this.surfaceNow();
+    for (const c of this.colliders) this.ctx.physics.tag(c, { kind: 'ground', material: mat });
   }
 
   private removeFloor(): void {
     if (!this.body) return;
     this.ctx.physics.removeBody(this.body);
     this.body = null;
-    this.collider = null;
+    this.colliders.length = 0;
   }
 
   private respawnPose(yaw: number): Pose {
@@ -429,9 +474,12 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     } else if (this.kind === 'ice') this.ice.onBlast(pos, radius);
   }
 
+  fixedUpdate(dt: number): void {
+    if (this.active) this.ice.fixedUpdate(dt);
+  }
+
   update(dt: number): void {
-    if (!this.active) return;
-    this.ice.update(dt);
+    if (this.ground) this.ice.update(dt);
   }
 
   uiUpdate(realDt: number): void {
@@ -444,6 +492,9 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     U.uFlatTime.value = this.time;
     U.uRipK.value.set(FLAT.rippleSpeed, FLAT.rippleLife);
     this.ground.update(U.uFlatOff.value);
+    const ctx = this.ctx;
+    const focus = ctx.game.mode === 'car' && ctx.vehicle.active ? ctx.vehicle.state.position : ctx.engine.camera.position;
+    this.lamps.update(this.kind === 'night', focus, U.uFlatOff.value);
   }
 
   /** Where the camera / you are, for the agent state. */
@@ -465,6 +516,7 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     for (const f of this.offs) f();
     this.offs = [];
     if (this.active) this.deactivate();
+    this.lamps.clear();
     this.ice.dispose();
     this.ground?.dispose();
     this.ground = null;

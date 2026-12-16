@@ -17,6 +17,7 @@ import { LAYER_IDS, MAP_MAX_LEVEL, MapRenderer, mapLevel, type MapLayers } from 
 import { lineLength, simplifyLine, type MapPickKind, type MapPickOptions, type MapPoint, type PickState } from './pick';
 import { searchMap, type SearchHit } from './search';
 import { TileCache } from './TileCache';
+import { len2 } from '../../core/math';
 
 /** "Ground", "500 m", "3 km", "10 km". */
 const altLabel = (m: number): string => (m < 0.5 ? 'Ground' : m < 1000 ? `${Math.round(m)} m` : `${+(m / 1000).toFixed(1)} km`);
@@ -495,7 +496,7 @@ export class MapScreen {
       const tw = size * Math.pow(2, lv);
       for (let tz = Math.floor((f.z - halfH) / tw); tz <= Math.floor((f.z + halfH) / tw); tz++)
         for (let tx = Math.floor((f.x - halfW) / tw); tx <= Math.floor((f.x + halfW) / tw); tx++)
-          tiles.need(lv, tx, tz, (lv === L ? 1e5 : 0) + Math.hypot((tx + 0.5) * tw - f.x, (tz + 0.5) * tw - f.z));
+          tiles.need(lv, tx, tz, (lv === L ? 1e5 : 0) + len2((tx + 0.5) * tw - f.x, (tz + 0.5) * tw - f.z));
     }
     tiles.flush();
   }
@@ -719,7 +720,7 @@ export class MapScreen {
     for (const [key, title, color] of order) {
       const items = groups.get(key);
       if (!items?.length) continue;
-      items.sort((a, b) => Math.hypot(a.ax - fx, a.az - fz) - Math.hypot(b.ax - fx, b.az - fz));
+      items.sort((a, b) => len2(a.ax - fx, a.az - fz) - len2(b.ax - fx, b.az - fz));
       const h = el('div', 'nm-sec');
       if (color) {
         const dot = el('i');
@@ -739,7 +740,7 @@ export class MapScreen {
     const ic = el('span', 'nm-item-ic', p.icon);
     if (p.cat === 'biome' && p.ring !== undefined) ic.style.boxShadow = `inset 0 0 0 2.5px ${RING_COLORS[Math.max(0, Math.min(4, p.ring))]}`;
     const t = el('span', 'nm-item-t');
-    const d = Math.hypot(p.ax - fx, p.az - fz);
+    const d = len2(p.ax - fx, p.az - fz);
     const where = `${formatDistance(d, units)} ${d > 30 ? compassOf(p.ax - fx, p.az - fz) : ''}`.trim();
     const extra = p.source === 'place' || p.source === 'pin' ? '' : p.discovered ? ' · ✓ been there' : '';
     t.append(el('span', 'nm-item-n', p.name), el('span', 'nm-item-m', `${where}${extra}`));
@@ -795,7 +796,7 @@ export class MapScreen {
     let best: string | null = null;
     let bd = 34;
     for (const s of this.ctx.missiles?.sites ?? []) {
-      const d = Math.hypot(R.sx(s.ax) - x, R.sy(s.az) - y);
+      const d = len2(R.sx(s.ax) - x, R.sy(s.az) - y);
       if (d < bd) {
         bd = d;
         best = s.id;
@@ -862,7 +863,7 @@ export class MapScreen {
     if (this.skyName.textContent !== name) this.skyName.textContent = name;
     // P04 (T7): the card reads like a news ticker (people on board, where it is going)
     const ph = p.phase && p.phase !== 'cruise' ? PHASE_WORD[p.phase] ?? '' : '';
-    const meta = `${ph}${p.pax ? `👥 ${p.pax} on board · ` : ''}${p.dest ? `to ${p.dest} · ` : ''}${Math.round(p.alt)} m up · ${Math.round(p.speed * 3.6)} km/h · ${formatDistance(Math.hypot(p.ax - f.x, p.az - f.z), units)} away`;
+    const meta = `${ph}${p.pax ? `👥 ${p.pax} on board · ` : ''}${p.dest ? `to ${p.dest} · ` : ''}${Math.round(p.alt)} m up · ${Math.round(p.speed * 3.6)} km/h · ${formatDistance(len2(p.ax - f.x, p.az - f.z), units)} away`;
     if (this.skyMeta.textContent !== meta) this.skyMeta.textContent = meta;
     const t = this.skyActs.target;
     t.kind = 'plane';
@@ -915,7 +916,7 @@ export class MapScreen {
     const f = this.nav.focusAbs();
     const units = this.ctx.settings.values.units;
     if (this.skyName.textContent !== m.name) this.skyName.textContent = m.name;
-    const meta = `${m.sub ? `${m.sub} · ` : ''}${m.speed !== undefined ? `${Math.round(m.speed * 1.944)} kn · ` : ''}${formatDistance(Math.hypot(m.ax - f.x, m.az - f.z), units)} away`;
+    const meta = `${m.sub ? `${m.sub} · ` : ''}${m.speed !== undefined ? `${Math.round(m.speed * 1.944)} kn · ` : ''}${formatDistance(len2(m.ax - f.x, m.az - f.z), units)} away`;
     if (this.skyMeta.textContent !== meta) this.skyMeta.textContent = meta;
     const t = this.skyActs.target;
     t.kind = m.kind;
@@ -1085,7 +1086,7 @@ export class MapScreen {
     this.cardIc.style.boxShadow = ringCol ? `inset 0 0 0 3px ${ringCol}, var(--shadow-sm)` : '';
     if (this.cardName.textContent !== p.name) this.cardName.textContent = p.name;
     this.card.classList.remove('locked');
-    const d = Math.hypot(p.ax - f.x, p.az - f.z);
+    const d = len2(p.ax - f.x, p.az - f.z);
     const dist = `${formatDistance(d, units)}${d > 30 ? ` ${compassOf(p.ax - f.x, p.az - f.z)}` : ''}`;
     const metaSig = `${dist}|${p.discovered}|${p.ring ?? ''}|${p.source}`;
     if (this.cardMeta.dataset.sig !== metaSig) {
@@ -1515,7 +1516,7 @@ export class MapScreen {
 
   private strokeLength(xy: number[]): number {
     let s = 0;
-    for (let i = 2; i < xy.length; i += 2) s += Math.hypot(xy[i] - xy[i - 2], xy[i + 1] - xy[i - 1]);
+    for (let i = 2; i < xy.length; i += 2) s += len2(xy[i] - xy[i - 2], xy[i + 1] - xy[i - 1]);
     return s;
   }
 
@@ -1745,7 +1746,7 @@ export class MapScreen {
         this.pressId = e.pointerId;
         this.pressTimer = window.setTimeout(() => {
           const ptr = this.pointers.get(this.pressId);
-          if (!ptr || this.pointers.size !== 1 || Math.hypot(ptr.x - ptr.sx, ptr.y - ptr.sy) > 8) return;
+          if (!ptr || this.pointers.size !== 1 || len2(ptr.x - ptr.sx, ptr.y - ptr.sy) > 8) return;
           this.pressFired = true;
           this.vel.x = this.vel.y = 0;
           this.dropPin(this.renderer.wx(ptr.x), this.renderer.wz(ptr.y));
@@ -1765,7 +1766,7 @@ export class MapScreen {
       const dr = this.stroke;
       if (dr && dr.id === e.pointerId) {
         const n = dr.xy.length;
-        if (Math.hypot(p.x - dr.xy[n - 2], p.y - dr.xy[n - 1]) > 4 && n < 2000) {
+        if (len2(p.x - dr.xy[n - 2], p.y - dr.xy[n - 1]) > 4 && n < 2000) {
           dr.xy.push(p.x, p.y);
           if (this.pick?.kind === 'line' || this.strokeLength(dr.xy) > minPx()) this.previewStroke(dr.xy);
         }
@@ -1780,7 +1781,7 @@ export class MapScreen {
       if (!ptr) return;
       // the long-press dropped a pin: moving on draws a line from there
       const arm = this.drawArm;
-      if (arm && arm.id === e.pointerId && Math.hypot(p.x - arm.x, p.y - arm.y) > 14) {
+      if (arm && arm.id === e.pointerId && len2(p.x - arm.x, p.y - arm.y) > 14) {
         this.drawArm = null;
         this.stroke = { id: e.pointerId, xy: [arm.x, arm.y, p.x, p.y], mouse: false };
         ptr.x = p.x;
@@ -1796,14 +1797,14 @@ export class MapScreen {
       const dy = p.y - ptr.y;
       ptr.x = p.x;
       ptr.y = p.y;
-      if (this.pressTimer && Math.hypot(ptr.x - ptr.sx, ptr.y - ptr.sy) > 8) {
+      if (this.pressTimer && len2(ptr.x - ptr.sx, ptr.y - ptr.sy) > 8) {
         clearTimeout(this.pressTimer);
         this.pressTimer = 0;
       }
       const v = this.renderer.view;
       if (this.pointers.size >= 2 && this.pinch) {
         const [a, b] = Array.from(this.pointers.values());
-        const d = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+        const d = Math.max(10, len2(a.x - b.x, a.y - b.y));
         const mx = (a.x + b.x) / 2;
         const my = (a.y + b.y) / 2;
         v.ppm = Math.min(CONFIG.nav.mapMaxPpm, Math.max(CONFIG.nav.mapMinPpm, (this.pinch.ppm * d) / this.pinch.d));
@@ -1874,7 +1875,7 @@ export class MapScreen {
         return;
       }
       const now = performance.now();
-      const moved = Math.hypot(ptr.x - ptr.sx, ptr.y - ptr.sy);
+      const moved = len2(ptr.x - ptr.sx, ptr.y - ptr.sy);
       if (this.pointers.size < 2) this.pinch = null;
       if (this.pointers.size === 1) {
         // continue panning with the remaining finger without a jump
@@ -1884,7 +1885,7 @@ export class MapScreen {
       if (now - this.lastMove > 90) this.vel.x = this.vel.y = 0; // finger rested before release: no fling
       if (e.type === 'pointerup' && moved < 8 && now - ptr.t < 450 && !this.pointers.size) {
         this.vel.x = this.vel.y = 0;
-        const dbl = now - this.lastTap.t < 320 && Math.hypot(ptr.x - this.lastTap.x, ptr.y - this.lastTap.y) < 30;
+        const dbl = now - this.lastTap.t < 320 && len2(ptr.x - this.lastTap.x, ptr.y - this.lastTap.y) < 30;
         this.lastTap = { t: now, x: ptr.x, y: ptr.y };
         this.onTap(ptr.x, ptr.y, dbl);
       }
@@ -1924,7 +1925,7 @@ export class MapScreen {
     const [a, b] = Array.from(this.pointers.values());
     const mx = (a.x + b.x) / 2;
     const my = (a.y + b.y) / 2;
-    this.pinch = { d: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), ppm: this.renderer.view.ppm, mx, my, ax: this.renderer.wx(mx), az: this.renderer.wz(my) };
+    this.pinch = { d: Math.max(10, len2(a.x - b.x, a.y - b.y)), ppm: this.renderer.view.ppm, mx, my, ax: this.renderer.wx(mx), az: this.renderer.wz(my) };
     this.vel.x = this.vel.y = 0;
     if (this.stroke) {
       this.stroke = null; // a second finger: pan / zoom, not a stroke

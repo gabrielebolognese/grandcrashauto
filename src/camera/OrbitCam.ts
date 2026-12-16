@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { clamp } from '../core/math';
+import { clamp, len3 } from '../core/math';
 import type { GameContext } from '../game/contracts';
 import { CamPose, expK } from './camMath';
 import type { CarFrame } from './CarFrame';
@@ -31,7 +31,7 @@ export class OrbitCam {
     const dx = fromPos.x - pivot.x;
     const dy = fromPos.y - pivot.y;
     const dz = fromPos.z - pivot.z;
-    const d = Math.max(2, Math.hypot(dx, dy, dz));
+    const d = Math.max(2, len3(dx, dy, dz));
     this.yaw = this.yawT = Math.atan2(dx, dz);
     this.pitch = this.pitchT = clamp(Math.asin(clamp(dy / d, -1, 1)), c.orbitPitchMin, c.orbitPitchMax);
     this.dist = d;

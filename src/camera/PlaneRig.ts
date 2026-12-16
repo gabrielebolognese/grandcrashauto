@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { clamp, lerp } from '../core/math';
+import { clamp, lerp, len2 } from '../core/math';
 import type { CameraMode, GameContext, PlaneCameraTarget } from '../game/contracts';
 import type { CrashOutcome, WreckPiece } from '../plane/types';
 import {
@@ -476,7 +476,7 @@ export class PlaneRig {
     const st = this.ctx.planes?.state;
     const tumbling = this.kind !== 'plane';
     const v = this.vel;
-    const hs = Math.hypot(v.x, v.z);
+    const hs = len2(v.x, v.z);
     const sp = v.length();
     const speedN = clamp(sp / Math.max(1, c.planeSpeedRef), 0, 1);
     const tailLost = !!st?.damage?.tailLost && !tumbling;
@@ -485,7 +485,7 @@ export class PlaneRig {
     let yawT: number;
     let pitchT: number;
     let rollT: number;
-    const fh = Math.hypot(this.fwd.x, this.fwd.z);
+    const fh = len2(this.fwd.x, this.fwd.z);
     if (!tumbling) {
       yawT = fh > 0.2 ? Math.atan2(this.fwd.x, this.fwd.z) : hs > 3 ? Math.atan2(v.x, v.z) : this.yaw;
       // A tail-less plane yaws and flat-spins: track the flight path instead of the nose.
@@ -509,7 +509,7 @@ export class PlaneRig {
       let dy = yawW - yawT;
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       yawT += dy * this.watchW;
-      pitchT += (clamp(Math.atan2(wy, Math.hypot(wx, wz)), -0.6, 0.45) * 0.5 - pitchT) * this.watchW;
+      pitchT += (clamp(Math.atan2(wy, len2(wx, wz)), -0.6, 0.45) * 0.5 - pitchT) * this.watchW;
       rollT *= 1 - this.watchW;
     }
 
@@ -710,7 +710,7 @@ export class PlaneRig {
   private startCrash(pos: THREE.Vector3, vel: THREE.Vector3, outcome: CrashOutcome, cut: boolean): void {
     if (this.cockpitLock()) return; // staying in the cockpit
     const c = CONFIG.camera;
-    const hs = Math.hypot(vel.x, vel.z);
+    const hs = len2(vel.x, vel.z);
     const water = outcome === 'waterCrash' || outcome === 'ditching';
     this.crashShot = water ? 'water' : outcome === 'groundCrash' && hs > 35 ? 'low' : 'wide';
     const R = clamp(this.size * 1.6, 25, 90);

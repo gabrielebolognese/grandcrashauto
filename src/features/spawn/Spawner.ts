@@ -14,6 +14,7 @@ import { layout } from './layout';
 import { Markers } from './Markers';
 import { isAirSpawnable, isEffectSpawnable, parseSpawnArgs, resolveSpawnable, type Formation, type SpawnArgs } from './resolve';
 import { SpawnSound } from './sound';
+import { len2 } from '../../core/math';
 
 export const AGAIN_ACTION = 'god.spawnLast';
 const OWNER = 'spawn';
@@ -613,7 +614,7 @@ export class Spawner implements FeatureSystem, SpawnApi {
       pos.copy(h.position);
       yaw = h.yaw;
       airborne = !h.grounded && h.agl > 25;
-      speed = Math.hypot(h.velocity.x, h.velocity.z);
+      speed = len2(h.velocity.x, h.velocity.z);
     } else {
       const cam = ctx.engine.camera;
       cam.getWorldPosition(pos);
