@@ -2,14 +2,8 @@ import { defineFeatureConfig } from '../../game/features';
 
 /** B23 · Neon realm live config: CONFIG.features.neon (live in ?debug; read at use time). */
 export const NEON_CFG = defineFeatureConfig('neon', {
-  /** Sky adapter (TODO(W07): its `neon` preset replaces it): 'auto' (the neon biomes) | 'on' (everywhere) | 'off'. */
+  /** W07's `neon` sky (read by env's skyOverride.ts): 'auto' (the neon biomes) | 'on' (everywhere) | 'off'. */
   sky: 'auto' as string,
-  /** Seconds of the night crossfade (τ of the realm weight; ≈ 3.5 τ to 95 %). */
-  skyTau: 0.5,
-  /** Retro sun: bearing (deg, 180 = south), centre elevation (deg), angular radius (deg). */
-  sunBearing: 180,
-  sunElevation: 4,
-  sunRadius: 7,
   /** Realm beat (beats per minute) when F14's music isn't there. */
   bpm: 100,
   /** The built-in pulse sound on the beat (a soft kick + an offbeat tick) and its volume. */

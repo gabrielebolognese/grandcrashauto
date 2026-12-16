@@ -18,7 +18,7 @@ import { NEON_DISTRICT_COLORS } from '../../terrain/neon/kit';
 import { NeonSky } from './sky';
 
 /**
- * B23 · The neon realm's live module (feature `neon`, fx slot): the perpetual-night sky adapter (sky.ts), the realm
+ * B23 · The neon realm's live module (feature `neon`, fx slot): W07's neon sky weight + the district (sky.ts), the realm
  * beat (beat.ts), the bass drop (flash + grid ripple + glitch, glitch.ts) on every explosion ≥ `dropRadius` inside a
  * neon-sky biome, grid burns (burn.ts). Works anywhere the neon biomes are (incl. `biome force neon`).
  */
@@ -98,7 +98,6 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
   }
 
   init(): void {
-    this.sky.init();
     this.glitch.init();
     this.kit.init();
     this.whales.init();
@@ -220,8 +219,8 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
         /* optional */
       }
     }
+    this.sky.update();
     this.beat.update(realDt, this.sky.weight);
-    this.sky.update(realDt, this.time, this.beat.pulse + this.beat.surge);
     this.burn.update();
     this.nearT -= realDt;
     {
@@ -307,7 +306,6 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
   dispose(): void {
     for (const off of this.offs) off();
     this.offs = [];
-    this.sky.dispose();
     this.glitch.dispose();
     this.burn.dispose();
     this.beat.dispose();

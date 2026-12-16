@@ -32,9 +32,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     fulgurite (fx decal pool) + trees split & burning (`terrain.blastTrees` + `fx.fuelFire`), radial shock;
     `case 'tree'`: crown sparks, ground effects at the foot (F05 takes the felling via TOOK.TREES).
   - `commands.ts`: `lightning strike|magnet|rate|sprite|status`; agent words arrive lowercased (part names mapped back).
-  - Hooks in other lanes' files: `src/world/env/Environment.ts` (`addFlash`, `stormEffective`,
-    `suppressAmbientLightning` — the W07 names; T3 replaces them with W07), `src/npc/NpcSystem.ts` (`strike` event
-    knocks people flying via `onExplosion`).
+  - Env members it uses are W07's now (`stormEffective` = max(world storm, sky-preset storm floor), `addFlash`,
+    `suppressAmbientLightning`, `lightningRate`; T3 replaced the old T4 hook, no T4 code left in src/world/env). W07
+    adds (lightningRate − 1)× extra bolts through `strike({ source: 'sky' })` unless `biomeStorm.realmWeight > 0.5`.
+    Hook in another lane's file: `src/npc/NpcSystem.ts` (`strike` event knocks people flying via `onExplosion`).
 
 - **F05 Lightning strikes** — `src/features/lightning/` (order 1 in the fx slot: after stormstrike).
   - Installs itself as E03's outcome **layer** (`stormstrike.layer`): runs on every ground impact BEFORE E03's
@@ -70,6 +71,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     fallback (scorch decals + molten glow + D01 rubble rim piles for big+), `fx.plume?` (F10), water fallback
     (`fx.splash/steam` unless `CONFIG.features.waterfx`), ejecta (SoA, 64, ballistic; small blast ≤ 6/s + mini crater),
     car launch on near miss, `meteorImpact`. Airburst (big/giant only, random drops): fragments = free-flight rocks.
+  - `skies.ts` (W07 presets, registered on import): `meteorSky` (replace, sun el 2°) = an extinction rock's last
+    `skyOrangeS` s; `aimMeteorSky(dir)` rewrites the preset's `light` / `glowDir` az/el EVERY FRAME (W07 reads preset
+    fields at use time: registered by reference) → the rock is the key light, shadows sweep away from it. Weight =
+    skyK through W07's `env.skyOverride.setHandleWeight` (duck-typed, throttled Δ 0.01: W07's lookup is a find()).
+    `impactWinter` (tint: ash lid, dim orange sun ×0.18 disk, ash precip 0.6, weatherCeil wind 3.5) via `ImpactWinter`
+    (one handle, max weight, hold extends, release 25 s): extinction [1, 80 s], giant [0.4, 18 s] (`MC.winter`), API
+    `meteors.winter(s, w)` (E08 aftermath / E09 should call it), command `meteors winter [S] [weight W] | off`, god item.
+    The old fallback sky-glow dome is gone (W07 is core: the push always works).
   - `MeteorMesh.ts` (rocks InstancedMesh + sheath instanced streak/head + extinction sky-glow dome), `Trail.ts` (all
     ribbons in ONE mesh, collapsed pairs between ribbons). Everything depth-clamped (`clip.z ≤ w`) and drawn in the
     transparent pass so 10 km rocks are never clipped nor painted over by the sky.
@@ -120,9 +129,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     frame (`p.down` / under ground + 5 / 40 s) → huge blast at the impact height, fire river + scorch down the skid,
     D04 crater (duck-typed), 2 delayed tank blasts (ABSOLUTE queue). Variants: plane type | staged | flight.
     `effects.ts`: `boom`, `scorch`, `quality` shared by catalog + fallingPlane (no import cycle).
-  - `sky.ts` Apocalypse red sky: tints what env wrote THIS frame (SKY_UNIFORMS, fog, hemi, sun, GLOBAL_UNIFORMS) —
-    our update runs after env in simSystems, so it never compounds; TODO(W07) pushSkyOverride('apocalypse') when the
-    preset exists (E08 should register it). `mood.ts`: embers + ash around the camera (fx pools), EMERGENCY ALERT.
+  - `sky.ts`: registers W07's `apocalypse` preset on import (tint 0.92, E08's colours, `clampSunElevation [-90, 9]` =
+    a low blood-red sun all day, fire underglow, ash 0.3) and pushes it at weight `CC.skyTint` while the level is
+    Apocalypse (`k` τ 2.5 s still drives mood.ts). Leaving the level after ≥ `CC.aftermath[1]` s (while driving) →
+    `meteors.winter(CC.aftermath[0] = 45, 0.85)`. `mood.ts`: embers + ash around the camera (fx pools), EMERGENCY ALERT.
   - `Ticker.ts` + `chaos.css`: one DOM line, queue of 4, hidden in rec mode / `chaos ticker off`; phones: under the
     top bar (the bottom centre is the RESET button).
   - The one F06 smoke run (`--params chaos=all --mobile`): no page errors on desktop or phone, ticker + director
@@ -186,9 +196,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Live module `src/features/biome-neon/` (feature `neon`, fx slot order 5):
   - `realm.ts` system: blasts ≥ 30 m in a neon-sky biome → the drop (flash + ripple + glitch + surge + sfx); every
     ground blast burns the grid; `near` (biomeWeightNear 9 km, refreshed 1 s and on teleports) gates the kit.
-  - `sky.ts`: W07 adapter via the T4 hook `env.skyHook` (palette after weather + biome blend) + `env.rainHook`; retro
-    sun + ringed planet billboards (0.88 × far, premultiplied); `stepAside()` when W07's `pushSkyOverride` exists or
-    the hook disappears. Weight = neon-sky biomes in the camera's INSTANT mix, smoothstep 0.38..0.62, τ 0.5 s.
+  - `sky.ts` NeonSky: W07 owns the neon night (env preset `neon`: palette, retro sun pulsing on `NEON_UNIFORMS.uNeonBeat`,
+    ringed planet, square stars, district tint + rain; reads `CONFIG.features.neon.sky` on|off|auto). NeonSky only
+    mirrors `env.sky.weights.neon` (biome, forced or pushed: `biomesky force neon` wakes the realm anywhere) + the
+    camera district for realm.ts. The billboards / palette adapter / env hooks were deleted (ASK-T3-mxq3gqdz).
   - `gen.ts`: pure lattice — dense 1.5 km cells (pyramid 40 % / arch 12 % / ring 20 %, footprint inside the cell),
     landmark 24 km cells (Grand Pyramid; Sun Gate 4 km W; Lightwell 4 km E; Ring Road 6.5 km S, R 1.5 km, deck 55 m up).
   - `kit.ts` + `materials.ts`: instanced tubes (core + additive halo, pixel-width floor), glass bodies (fake sky
@@ -314,8 +325,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   height queries see a cut at once; tiles / collider chunks regenerate in the workers (cut ~0.5 s ahead of an impact).
 - Colours are LINEAR in three.js: a 50–80 % lerp toward a saturated colour still reads pastel after the sRGB
   output. Lerp to (near) 100 % or use absolute dark targets when you want a mood shift (F06 sky.ts).
-- Env writes the sky / fog / hemi / exposure / environmentIntensity every frame in `update` (first in simSystems):
-  a feature updating later in the same frame can tint them once without compounding.
+- Sky moods go through W07 presets now (`registerSkyPreset` from src/world/env/skyOverride.ts + `env.pushSkyOverride`):
+  never tint env's uniforms after the fact. Preset objects are read every frame by reference (mutate `light` /
+  `glowDir` for a moving light). Agent words + the God-menu sky choice are lowercased: camelCase ids resolve through
+  the T4 hook `presetId()` in T3's src/features/biomesky/index.ts.
 
 ## Decisions
 - Lead rule (2026-12-16): build, don't test — typecheck is the gate, ≤ 1 smoke per task, land with `--no-smoke`.
@@ -334,8 +347,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   neighbouring titan's roots (country roads already can: T5 corridor avoidance of titan trunks would fix both).
   Landmarks don't check road corridors (a country road may cross an arena: rare, accepted). Landmarks have no far
   LOD (built within 4 / 5.5 / 7.5 km, nothing beyond): a W04 `registerFarModel` silhouette would stop the pop-in.
-- B23: W07 → delete sky.ts' adapter (it steps aside by itself) and the env hooks; W07 imports the kit/districts.
-  R02/R04 (asked T5): neon road style + dark traffic. F14: `features.music.beatPhase()` is read by beat.ts.
+- B23: R02/R04 (asked T5): neon road style + dark traffic. F14: `features.music.beatPhase()` is read by beat.ts.
   W04/W05 may adopt gen.ts' lattices (far glow points, landmark density). Roads can still cross a pyramid (no pure
   corridor query is cheap on the main thread). Hologram palm flicker shader + halo shells for scatter recipes would
   need Scatter.ts support (T3). `scripts/scenarios/b23.mjs` skipped (user rule: no scenario scripts).
@@ -348,13 +360,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   boxes to `terrain.giants?.registerFarModel` + use its horizon haze. W05: adopt its `sitesInRect` (keep the
   StructureSite shape) and let the terrain flatten `pad`s (pyramid has one declared). R01: road spurs to the gates.
 
-- When W07 lands: delete the E03 hook in Environment.ts if W07 provides the same names (it should).
+- E08: push `apocalypse` (registered in chaos/sky.ts) at the omen, `meteors.winter(60)` for the aftermath; the spec's
+  black sun with a white corona needs a sky-shader feature (F16's `eclipse` when it lands, else ask T3 for one).
+  E09: register `moonfall` itself; `impactWinter` already exists (meteors/skies.ts) → `meteors.winter(180)`.
+  B25: keep T3's `sky: { preset: 'storm' }` line; expose `realmWeight` on `ctx.features.biomeStorm` (W07 + E03 defer).
+  B26 / B27: keep `sky: { preset: 'neon' }`.
 - Asked T7 for `planes.blackout?(s)` (nose strike) and T6 for `vehicle.stall?(s)` (car strike); E03 already calls them.
 - F05: T6 `vehicle.zap?(s)` still pending (treesNear landed and is used: Targeting + `lightning strike tree`).
 - B25 calls `strike({ superbolt })` and should expose `realmWeight` on its feature API for the hand-off.
 - F06 follow-ups: F07 tornado / F13 sinkhole+quake / E01 / E04 / E05 register their own chaos entries (+ combos:
-  tornado × fire = firenado, lightning × tornado debris); E08 registers the W07 'apocalypse' sky preset and calls
-  `chaos.fireAll()`.
+  tornado × fire = firenado, lightning × tornado debris); E08 calls `chaos.fireAll()`.
 - F04 waits on: D04 `ctx.craters` (then the fallback crater code goes quiet by itself), F10 `fx.plume`, F09
-  (`CONFIG.features.waterfx` → our water fallback stops), W07 `pushSkyOverride('meteorSky')` (needs a preset named
-  so; until then our own sky-glow dome), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).
+  (`CONFIG.features.waterfx` → our water fallback stops), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).

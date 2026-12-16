@@ -11,6 +11,8 @@ import type { PlaneVisual } from '../../plane/types';
 import { MC, METEOR_SIZES, type MeteorSize, type MeteorSizeCfg } from './config';
 import type { DropOptions, FlyingInfo, MeteorsApi, MeteorsStatus, ShowerOptions } from './events';
 import { MeteorMesh } from './MeteorMesh';
+import { aimMeteorSky, canSetSkyWeight, ImpactWinter, setSkyWeight } from './skies';
+import type { SkyOverrideHandle } from '../../world/env/skyOverride';
 import { Trail } from './Trail';
 import { clamp, fxKit, groundAt, headingDir, qLevel, rr, waterAt } from './util';
 
@@ -20,20 +22,16 @@ import { clamp, fxKit, groundAt, headingDir, qLevel, rr, waterAt } from './util'
  * the ground / water heights, ONE physics ray (buildings, bridges, towers…), the sky planes + your plane and the
  * player on foot. Impact = F01 blast (+ F02 ring through it) + D04 crater (or a scorch/molten/rubble fallback) +
  * F10 plume + burning ejecta on ballistic arcs (each a small blast + mini crater) + a launched car on a near miss.
- * Big+ rocks may airburst at 2 km into burning fragments; an extinction rock turns the sky orange. Draw calls: rocks,
- * sheaths, ribbons (+1 sky glow for extinction), 0 when idle. Particles go into the fx pools.
+ * Big+ rocks may airburst at 2 km into burning fragments. An extinction rock becomes the sun for its last seconds (W07
+ * `meteorSky`: the key light, the sky glow and the orange horizon swing toward it), then an impact winter (W07
+ * `impactWinter`: ash lid, dim orange sun, ash fall; giants a lighter one) settles over everything. Draw calls: rocks,
+ * sheaths, ribbons, 0 when idle. Particles go into the fx pools.
  */
 
 /** Optional APIs of other lanes, duck-typed until they land. */
 /** TODO(D04): ctx.craters. */
 interface CratersLike {
   add?(o: { position: THREE.Vector3; radius: number; kind?: string; rim?: number; fire?: boolean; depth?: number; source?: string }): number;
-}
-/** TODO(W07): sky overrides; E03's env hook has addFlash today. */
-interface EnvSkyLike {
-  pushSkyOverride?(id: string, weight: number, fadeS: number): unknown;
-  releaseSkyOverride?(h: unknown, fadeS: number): void;
-  addFlash?(peak: number, decayS?: number, color?: THREE.ColorRepresentation): void;
 }
 /** TODO(F10): far plumes. */
 interface PlumeFxLike {
@@ -155,11 +153,13 @@ export class Meteors implements FeatureSystem, MeteorsApi {
   private rumbleT = 0;
   private ejectaBlastT = 0;
   private ejectaBlasts = 0;
-  // extinction sky
+  // extinction sky (W07 meteorSky) + the impact winter after big impacts (W07 impactWinter)
   private skyK = 0;
   private skyTarget = 0;
-  private skyHandle: unknown = null;
-  private skyFrom = new THREE.Vector3(0, 1, 0);
+  private skyHandle: SkyOverrideHandle | null = null;
+  /** The weight last given to skyHandle (re-weighed only when skyK moved: W07's lookup is a find()). */
+  private skyW = 0;
+  private readonly winterSky: ImpactWinter;
   // ── ejecta (SoA) ──
   private eA = new Uint8Array(EJ); // 0 free, 1 waiting to launch, 2 flying
   private eX = new Float32Array(EJ);
@@ -187,6 +187,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
 
   constructor(readonly ctx: GameContext) {
     for (let i = 0; i < MAXM; i++) this.ms.push(newMeteor());
+    this.winterSky = new ImpactWinter(ctx);
   }
 
   // ───────────────────────────── lifecycle ─────────────────────────────
@@ -246,6 +247,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     for (const o of this.offs) o();
     this.offs.length = 0;
     this.releaseSky();
+    this.winterSky.dispose();
     this.mesh.dispose();
     this.trail.dispose();
     this.proxies.removeFromParent();
@@ -520,6 +522,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
       flying, impacts: this.impacts, ejecta: ej,
       shower: sh.on ? { on: true, left: sh.loop ? -1 : sh.left, total: sh.total, radius: Math.round(sh.radius), follow: sh.follow } : null,
       last: this.last, airbursts: this.airbursts, planesHit: this.planesHit,
+      winter: this.winterSky.left > 0 ? { left: Math.round(this.winterSky.left), weight: +this.winterSky.weight.toFixed(2) } : null,
     };
   }
 
@@ -903,6 +906,9 @@ export class Meteors implements FeatureSystem, MeteorsApi {
       this.skyTarget = 0;
       ctx.game.slowMo(0.25, 2.2);
     }
+    // the aftermath: dust and ash close the sky (the rock's orange glow fades into it)
+    const wi = m.frag ? null : m.size === 'extinction' ? MC.winter.extinction : m.size === 'giant' ? MC.winter.giant : null;
+    if (wi && wi[0] > 0 && wi[1] > 0) this.winterSky.start(wi[0], wi[1], m.size === 'extinction' ? 4 : 8);
   }
 
   /** F01 blast when the kit exists, else the fx fireball + legacy event + D01. */
@@ -1090,7 +1096,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     // the flash: the whole sky lights up, a ring of shock, a bang that arrives late
     const k = fxKit(ctx);
     ctx.fx.flash?.(P.x, P.y, P.z, 4000 + fragR * 900, 2.5, 2500 + fragR * 120);
-    (ctx.env as unknown as EnvSkyLike).addFlash?.(m.size === 'big' ? 0.35 : 0.7, 0.9, 0xffb060);
+    ctx.env.addFlash?.(m.size === 'big' ? 0.35 : 0.7, 0.9, 0xffb060);
     if (k) {
       const s = k.s.reset().pos(P);
       s.cell = CELL.GLOW;
@@ -1516,41 +1522,43 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     }
   }
 
-  /** Extinction: the sky turns orange toward the rock for its last seconds (W07 override when it exists). */
+  /**
+   * Extinction: for its last `skyOrangeS` seconds the rock becomes the sun (W07 `meteorSky`, weight = skyK: the one key
+   * light, the sky glow and the orange horizon follow it; shadows sweep away from it). After the impact the orange
+   * fades slowly (the fireball) into the impact winter.
+   */
   private updateSky(ext: Meteor | null, dt: number): void {
     const { ctx } = this;
-    const env = ctx.env as unknown as EnvSkyLike;
     if (ext) {
       this.skyTarget = clamp(1 - this.etaOf(ext) / MC.skyOrangeS, 0, 1) * 0.9 + 0.1;
-      _skyDir.subVectors(ext.pos, ctx.engine.camera.position).normalize();
-      this.skyFrom.copy(_skyDir);
+      aimMeteorSky(_skyDir.subVectors(ext.pos, ctx.engine.camera.position).normalize());
     }
     const tgt = ext ? this.skyTarget : 0;
     this.skyK += (tgt - this.skyK) * Math.min(1, dt * (tgt > this.skyK ? 1.5 : 0.25));
-    if (env.pushSkyOverride) {
-      if (this.skyK > 0.02 && !this.skyHandle) {
-        try {
-          this.skyHandle = env.pushSkyOverride('meteorSky', 1, 3) ?? null;
-        } catch {
-          this.skyHandle = null;
-        }
-      } else if (this.skyK <= 0.02) this.releaseSky();
-      if (this.skyHandle) {
-        this.mesh.setSky(0, null, 1000);
-        return;
-      }
-    }
-    const far = ctx.engine.camera.far || 1500;
-    this.mesh.setSky(this.skyK * 0.55, this.skyFrom, far * 0.84);
+    if (this.skyK > 0.02) {
+      if (!this.skyHandle) {
+        // the weight follows skyK when W07's runtime can re-weigh a handle; else a full push over the last seconds
+        const live = canSetSkyWeight(ctx);
+        this.skyHandle = ctx.env.pushSkyOverride?.('meteorSky', live ? this.skyK : 1, live ? 0.6 : MC.skyOrangeS * 0.6) ?? null;
+        this.skyW = this.skyK;
+      } else if (Math.abs(this.skyK - this.skyW) > 0.01 && setSkyWeight(ctx, this.skyHandle, this.skyK)) this.skyW = this.skyK;
+    } else this.releaseSky();
+    this.winterSky.update(this.time);
   }
 
   private releaseSky(): void {
     if (!this.skyHandle) return;
-    try {
-      (this.ctx.env as unknown as EnvSkyLike).releaseSkyOverride?.(this.skyHandle, 4);
-    } catch {
-      /* env */
-    }
+    this.ctx.env.releaseSkyOverride?.(this.skyHandle, 2.5);
     this.skyHandle = null;
+  }
+
+  /** Impact winter (W07 `impactWinter`) for `seconds` at `weight` 0..1; seconds ≤ 0 clears it (E08 aftermath, E09). */
+  winter(seconds: number, weight = 1): void {
+    if (!(seconds > 0)) this.winterSky.stop(6);
+    else this.winterSky.start(weight, seconds);
+  }
+
+  get winterLeft(): number {
+    return this.winterSky.left;
   }
 }

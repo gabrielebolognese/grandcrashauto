@@ -140,6 +140,22 @@ registerGodItem({
   command: 'meteor big on me',
 });
 registerGodItem({
+  id: 'meteors.winter',
+  tab: 'chaos',
+  section: 'Meteors',
+  label: 'Impact winter (ash sky, 60 s)',
+  icon: '🌫️',
+  feature: 'meteors',
+  kind: 'button',
+  onPress: () => {
+    const ctx = sys?.ctx;
+    if (!ctx || !sys) return;
+    sys.winter(60);
+    ctx.events.emit('toast', { text: '🌫️ Impact winter: the sky closes, ash falls for a minute', ms: 2200 });
+  },
+  command: 'meteors winter 60',
+});
+registerGodItem({
   id: 'meteors.cancel',
   tab: 'chaos',
   section: 'Meteors',
@@ -164,7 +180,7 @@ registerCodex({
   category: 'Disasters',
   feature: 'meteors',
   controls: {
-    pc: 'Tab → Spawn → Meteors → small / big / giant / EXTINCTION, placed at the crosshair (or a map point); U repeats it. Tab → Chaos → Meteors: Meteor shower toggle (count, radius sliders), Extinction event, Clear the sky. R cancels the rocks in the sky.',
+    pc: 'Tab → Spawn → Meteors → small / big / giant / EXTINCTION, placed at the crosshair (or a map point); U repeats it. Tab → Chaos → Meteors: Meteor shower toggle (count, radius sliders), Extinction event (the rock becomes the sun, then an impact winter ashes the sky), Impact winter, Clear the sky. R cancels the rocks in the sky.',
     pad: 'GOD → Spawn → Meteors → pick a size, FIRE confirms the crosshair point; MAP → pick a point → Meteor. GOD → Chaos → Meteor shower.',
     phone: '☰ GOD → Spawn → Meteors → pick a size, then tap the screen or a map point. Shower: ☰ → Chaos → Meteor shower.',
   },

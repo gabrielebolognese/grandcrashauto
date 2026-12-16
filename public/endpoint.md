@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 294 · 2026-12-16
+Endpoint version: 295 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1271,7 +1271,11 @@ shower, at most one big rock per 5 s digs a bowl (6 banked); giant and extinctio
 
 Extras: big / giant rocks from showers and the Spawn menu **airburst** at ~2 km 30 % of the time (a flash that lights
 the sky, a bang, 3–7 burning fragments fanning out, each its own impact; scripted `meteor` commands only do it with the
-word `breakup`). An **extinction** rock turns the sky orange toward it for its last 6 s and its ejecta rain lasts 40 s.
+word `breakup`). An **extinction** rock **becomes the sun** for its last 6 s: the sky turns orange toward it and the
+world's one key light swings onto it, so every shadow sweeps away from the rock as it comes down (W07 sky preset
+`meteorSky`). Its ejecta rain lasts 40 s and an **impact winter** follows: 80 s of a brown-grey ash lid, a dim orange
+coin of a sun, ash falling like grey snow, the wind dropping (W07 preset `impactWinter`; a giant leaves 18 s of a
+lighter one; overlapping impacts extend it).
 Meteors hit what is in their way first: buildings, bridges, towers, **planes** (a sky plane is marked hit and falls;
 big+ rocks blow it apart; your own plane breaks), the hero / you on foot. On water: a steam blast + spray (F09/E04
 take over when they land). R (reset) cancels every rock in the sky and the pending ejecta.
@@ -1290,16 +1294,20 @@ Commands (`gca.do("…")`):
   (default 24 in 30 s within 1.2 km, 15 % big, around you and following you; never within 60 m of you; at most 2
   impacts per second). `meteors shower loop [count N] [radius R]` = endless (the god-menu toggle). `meteors off` stops
   the shower, `meteors cancel` removes every rock in the sky, `meteors status`.
+- `meteors winter [S] [weight W]` — the impact-winter sky for S seconds (default 60, weight 0..1, default 1) without a
+  rock; `meteors winter off` clears it over 6 s. Also `biomesky force meteorsky|impactwinter` / `biomesky push …` (W07).
 - Spawn: `spawn meteor.small|meteor.big|meteor.giant|meteor.extinction [ahead N | at X Z]`.
 - `gca.json().features.meteors` = `{ flying: [{ id, size, eta, x, z, agl, tx, tz, fragment, homing }], impacts, ejecta,
-  shower: { on, left, total, radius, follow } | null, last: { size, x, z, onWater, what, t } | null, airbursts, planesHit }`
+  shower: { on, left, total, radius, follow } | null, last: { size, x, z, onWater, what, t } | null, airbursts, planesHit,
+  winter: { left, weight } | null }`
   (x/z/tx/tz absolute; `eta` counts down to the impact in game seconds).
 - Events for other features: `meteorIncoming { id, position, from, eta, size, source }`, `meteorImpact { id, position,
   size, energy (J), onWater, source, fragment, radius }`, plus `bigMoment { kind: 'meteor', predictedAt: eta }` when called.
 
 God menu: Tab / GOD / ☰ → Spawn → Meteors → size (placed at the crosshair / map point; U repeats). Tab → Chaos →
 Meteors: Meteor shower (toggle), meteors per 30 s, shower radius, Extinction event (3 km ahead), Meteor hunting me
-(outrun it), Clear the sky. Every called rock shows a pulsing ring where it will land for its last 5 s.
+(outrun it), Impact winter (ash sky, 60 s), Clear the sky. Every called rock shows a pulsing ring where it will land
+for its last 5 s. Tab → Time & Weather → Sky also lists ☄️ Meteor sky and 🌫️ Impact winter (force them anywhere).
 
 Scenes:
 - **The streak** (~14 s): `sunset; weather clear; car; teleport highway; wait 2; meteor big ahead 600 from w in 8; wait 12`
@@ -1309,6 +1317,9 @@ Scenes:
 - **Shower on the highway** (~30 s): `teleport highway; wait 2; meteors shower count 20 for 20 radius 600; wait 28`.
 - **Outrun it** (~12 s): `car; teleport highway; wait 2; meteor big on me in 9; wait 11` (drive straight = hit; turn hard at −2 s = launched).
 - **Plane kill** (~12 s): `meteor giant on nearest plane in 8; wait 10` (the camera should look up / follow the plane).
+- **The rock becomes the sun** (~30 s): `time 12:00; weather clear; car; teleport highway; wait 2; meteor extinction ahead 3000 from w in 12; wait 25`
+  — noon turns orange, the shadows swing toward you as it comes down, white-out, then the ash closes the sky and grey
+  flakes fall (film the last 8 s from a wide shot: the sun gone dim and orange behind the ash).
 
 ### F05 · Lightning strikes
 
@@ -1377,7 +1388,7 @@ drops the pending events, the running ones play out). The clock pauses in the go
 | lively | 0.6 | 1 | 45 s | lightning strikes, falling planes, gas mains |
 | wild | 1.5 | 2 | 18 s | + tanker crashes, meteors, lightning bursts (+ tornadoes, sinkholes when F07/F13 land) |
 | mayhem | 4 | 4 | 6 s | + meteor showers, earthquakes, raining cars, highway pileups |
-| apocalypse | 10 | 8 | 2 s | + planes falling everywhere, a distant nuclear flash; **the sky goes red**, embers and ash drift down, an EMERGENCY ALERT flashes (+ UFO, kaiju, eruption, tsunami as they land) |
+| apocalypse | 10 | 8 | 2 s | + planes falling everywhere, a distant nuclear flash; **the sky goes red** (W07 preset `apocalypse`: a blood-red sun that never climbs above 9°, long red shadows, fire-lit cloud bases), embers and ash drift down, an EMERGENCY ALERT flashes (+ UFO, kaiju, eruption, tsunami as they land). Turning the level down after 20+ s of it: 45 s of impact-winter ash sky, the aftermath |
 
 Phones cap Mayhem / Apocalypse at 2 / 4 events at once and double the min gap. The rate is × `chaos rate` (G09's
 chaos slider, 0–3). The sky also crackles more as chaos rises (F05 strikes around you: +1 / 3 / 6 / 12 per minute).
@@ -4095,6 +4106,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v295 · 2026-12-16:** An extinction meteor now becomes the sun for its last seconds (shadows swing toward it as it falls), then ash closes the sky for 80 s; the Apocalypse chaos level paints a blood-red sky with a low sun and leaves an ash aftermath. Try Tab → Chaos → Meteors → Extinction event or Impact winter; Tab → Time & Weather → Sky lists Apocalypse, Meteor sky and Impact winter.
 
 - **v294 · 2026-12-16:** Tab → World → Flat worlds (or `flat studio|salt|grid|ice|night`): the city, terrain and roads give way to a white studio void, a mirror salt flat at sunset, a neon grid (blasts roll glowing rings across it), an ice sheet or wet night asphalt with lamps to the horizon. You keep your vehicle, speed and height; Back to Earth (`earth`) returns you exactly where you left.
 

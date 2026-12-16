@@ -97,8 +97,10 @@ export const MC = defineFeatureConfig('meteors', {
   glowFrom: 1500,
   /** The incoming roar starts this many seconds before impact (when close enough to hear). */
   roarLead: 4.5,
-  /** Extinction: the sky turns orange for its last N seconds. */
+  /** Extinction: the rock becomes the sun (W07 `meteorSky`: light, glow, orange sky toward it) for its last N seconds. */
   skyOrangeS: 6,
+  /** The impact winter after a big impact (W07 `impactWinter`: ash lid, dim orange sun, ash fall): [weight 0..1, seconds]. */
+  winter: { extinction: [1, 80] as number[], giant: [0.4, 18] as number[] },
   /** Called rocks show a pulsing ring where they will hit for their last N seconds (within 2.5 km of the camera). */
   markerLead: 5,
   /** A rock hunting you ("meteor … on me") stops re-aiming this many seconds before impact: swerve late and live. */

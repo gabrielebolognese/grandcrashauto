@@ -205,33 +205,6 @@ void main() {
 }
 `;
 
-const SKY_VS = /* glsl */ `
-uniform float uR;
-varying vec3 vDir;
-void main() {
-  vDir = normalize(position);
-  vec3 wp = cameraPosition + position * uR;
-  vec4 clip = projectionMatrix * viewMatrix * vec4(wp, 1.0);
-  clip.z = min(clip.z, clip.w * 0.999999);
-  gl_Position = clip;
-}
-`;
-
-const SKY_FS = /* glsl */ `
-uniform vec3 uToward;
-uniform float uK;
-varying vec3 vDir;
-void main() {
-  float d = max(0.0, dot(normalize(vDir), uToward));
-  float hor = 1.0 - smoothstep(0.0, 0.55, abs(vDir.y));
-  float I = uK * (0.22 + 0.35 * hor + 1.4 * pow(d, 6.0) + 0.5 * pow(d, 2.0));
-  vec3 col = mix(vec3(1.0, 0.38, 0.08), vec3(1.0, 0.72, 0.35), pow(d, 8.0));
-  gl_FragColor = vec4(col * I, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}
-`;
-
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
@@ -240,7 +213,6 @@ const _p = new THREE.Vector3();
 export class MeteorMesh {
   readonly rocks: THREE.InstancedMesh;
   readonly sheath: THREE.Mesh;
-  readonly sky: THREE.Mesh;
   private rockGeo: THREE.BufferGeometry;
   private rockMat: THREE.ShaderMaterial;
   private heat: THREE.InstancedBufferAttribute;
@@ -249,8 +221,6 @@ export class MeteorMesh {
   private iPos: THREE.InstancedBufferAttribute;
   private iDir: THREE.InstancedBufferAttribute;
   private iLook: THREE.InstancedBufferAttribute;
-  private skyGeo: THREE.SphereGeometry;
-  private skyMat: THREE.ShaderMaterial;
   private nRock = 0;
   private nSheath = 0;
 
@@ -343,33 +313,10 @@ export class MeteorMesh {
     sheath.matrixAutoUpdate = false;
     sheath.userData.noOriginShift = true;
     sheath.userData.warmup = true;
-
-    // ── extinction sky: an orange glow dome inside the far plane (only while an extinction rock comes in) ──
-    this.skyGeo = new THREE.SphereGeometry(1, 24, 12);
-    this.skyMat = new THREE.ShaderMaterial({
-      name: 'meteors.skyglow',
-      uniforms: { uR: { value: 1000 }, uToward: { value: new THREE.Vector3(0, 1, 0) }, uK: { value: 0 } },
-      vertexShader: SKY_VS,
-      fragmentShader: SKY_FS,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      depthTest: true,
-      side: THREE.BackSide,
-      fog: false,
-    });
-    const sky = (this.sky = new THREE.Mesh(this.skyGeo, this.skyMat));
-    sky.name = 'meteors.skyglow';
-    sky.frustumCulled = false;
-    sky.renderOrder = 2;
-    sky.visible = false;
-    sky.matrixAutoUpdate = false;
-    sky.userData.noOriginShift = true;
-    sky.userData.warmup = true;
   }
 
   addTo(scene: THREE.Scene): void {
-    scene.add(this.rocks, this.sheath, this.sky);
+    scene.add(this.rocks, this.sheath);
   }
 
   /** World size of one pixel at 1 m this frame. */
@@ -446,16 +393,6 @@ export class MeteorMesh {
     }
   }
 
-  /** Extinction sky glow: k 0..1 toward world direction `toward` (unit), dome radius r (inside the far plane). */
-  setSky(k: number, toward: THREE.Vector3 | null, r: number): void {
-    this.sky.visible = k > 0.003;
-    if (!this.sky.visible) return;
-    const u = this.skyMat.uniforms;
-    u.uK.value = k;
-    u.uR.value = r;
-    if (toward) u.uToward.value.copy(toward);
-  }
-
   /** A rock orientation from a spin axis + angle (scratch quaternion; copy it if you keep it). */
   static spin(ax: number, ay: number, az: number, angle: number): THREE.Quaternion {
     _p.set(ax, ay, az);
@@ -466,13 +403,10 @@ export class MeteorMesh {
   dispose(): void {
     this.rocks.removeFromParent();
     this.sheath.removeFromParent();
-    this.sky.removeFromParent();
     this.rocks.dispose();
     this.rockGeo.dispose();
     this.rockMat.dispose();
     this.sheathGeo.dispose();
     this.sheathMat.dispose();
-    this.skyGeo.dispose();
-    this.skyMat.dispose();
   }
 }

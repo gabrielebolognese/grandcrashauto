@@ -202,9 +202,16 @@ function status(ctx: GameContext): Record<string, unknown> {
   };
 }
 
+// T4 hook (W07 presets): agent words and setForce are lowercased; camelCase ids (impactWinter, meteorSky, bloodRed) resolve
+function presetId(s: string): string {
+  if (hasSkyPreset(s)) return s;
+  const l = String(s ?? '').toLowerCase();
+  return skyPresetIds().find((id) => id.toLowerCase() === l) ?? s;
+}
+
 function setForce(v: string): string {
   const s = String(v ?? '').toLowerCase().trim();
-  const val = s === '' || s === 'none' || s === 'auto' ? 'auto' : s === 'off' || s === 'world' ? 'off' : s;
+  const val = s === '' || s === 'none' || s === 'auto' ? 'auto' : s === 'off' || s === 'world' ? 'off' : presetId(s); // T4 hook (W07 presets)
   if (val !== 'auto' && val !== 'off' && !hasSkyPreset(val)) return `error: no sky preset "${s}" (${skyPresetIds().join(', ')}, auto, off)`;
   CONFIG.env.skyOverride.force = val;
   return val;
@@ -226,7 +233,7 @@ function biomeskyCmd(args: string[], _raw: string, ctx: GameContext): string {
     return r === 'auto' ? 'sky: auto (biome skies, world clock elsewhere)' : r === 'off' ? 'sky: world only (no biome skies)' : `sky forced: ${skyPreset(r)?.label ?? r} (crossfade ~3 s; biomesky force auto to hand back)`;
   }
   if (sub === 'push') {
-    const id = args[1] ?? '';
+    const id = presetId(args[1] ?? ''); // T4 hook (W07 presets)
     if (!hasSkyPreset(id)) return `error: biomesky push <${skyPresetIds().join('|')}> [weight 0..1] [fade s]`;
     const w = args[2] !== undefined ? parseFloat(args[2]) : 1;
     const f = args[3] !== undefined ? parseFloat(args[3]) : 3;
@@ -239,7 +246,7 @@ function biomeskyCmd(args: string[], _raw: string, ctx: GameContext): string {
     return `pushed ${id} at ${r2(w)} over ${r2(f)} s (biomesky release ${id})`;
   }
   if (sub === 'release') {
-    const id = args[1] ?? 'all';
+    const id = args[1] === undefined || args[1] === 'all' ? 'all' : presetId(args[1]); // T4 hook (W07 presets)
     const f = args[2] !== undefined ? parseFloat(args[2]) : 3;
     const fade = Number.isFinite(f) ? Math.max(0.1, f) : 3;
     let n = 0;
@@ -255,7 +262,7 @@ function biomeskyCmd(args: string[], _raw: string, ctx: GameContext): string {
     return n ? `released ${id === 'all' ? `${n} override(s)` : id} over ${r2(fade)} s` : `error: nothing pushed for ${id}`;
   }
   if (sub === 'border' || sub === 'demo' || sub === 'go') {
-    const id = args[1] && !/^\d/.test(args[1]) ? args[1] : 'neon';
+    const id = args[1] && !/^\d/.test(args[1]) ? presetId(args[1]) : 'neon'; // T4 hook (W07 presets)
     if (!hasSkyPreset(id)) return `error: biomesky ${sub} <${BORDER_PRESETS.join('|')}>`;
     const p = playerAbs(ctx);
     const b = borderOf(ctx, id, p.x, p.z);

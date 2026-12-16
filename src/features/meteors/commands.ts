@@ -5,7 +5,7 @@ import { registry } from '../../game/registry';
 import { playerPose } from '../../game/coreCommands';
 import { DEFAULT_AHEAD, MC, METEOR_SIZES, type MeteorSize } from './config';
 import type { Meteors } from './Meteors';
-import { groundAt, parseHeading } from './util';
+import { clamp, groundAt, parseHeading } from './util';
 
 const _p = new THREE.Vector3();
 const num = (s: string | undefined): number => (s === undefined ? NaN : parseFloat(s));
@@ -18,7 +18,9 @@ export const METEOR_DOC =
 
 export const METEORS_DOC =
   'meteors shower [count N] [radius R] [for S] [at <place> | at X Z] [big P] [loop] · rain meteors over the area (default 24 in 30 s within 1.2 km of you, ' +
-  'never within 60 m of you) · meteors off (stop the shower) · meteors cancel (every rock in the sky) · meteors status';
+  'never within 60 m of you) · meteors off (stop the shower) · meteors cancel (every rock in the sky) · meteors status · ' +
+  'meteors winter [S] [weight W] | off · the impact-winter sky for S s (default 60): ash lid, dim orange sun, ash falling, the wind drops ' +
+  '(an extinction impact starts 80 s of it by itself, a giant 18 s at 0.4)';
 
 /** Resolve `here | ahead N | at <place> | at X Z` into a LOCAL point (y = 0). Returns a label or an "error:". */
 function where(ctx: GameContext, w: string[], size: MeteorSize, out: THREE.Vector3): string {
@@ -131,6 +133,20 @@ export function meteorsCommand(sys: Meteors | null, w: string[], ctx: GameContex
   if (a0 === 'off' || a0 === 'stop') {
     sys.stopShower();
     return 'meteor shower off (rocks already in the sky still land; "meteors cancel" removes them)';
+  }
+  if (a0 === 'winter') {
+    const a1 = w[1] ?? '';
+    if (a1 === 'off' || a1 === 'stop' || a1 === 'clear') {
+      sys.winter(0);
+      return 'impact winter clearing (6 s)';
+    }
+    const s = num(a1);
+    const secs = Number.isFinite(s) && s > 0 ? Math.min(900, s) : 60;
+    const wi = w.indexOf('weight');
+    const wv = wi >= 0 ? num(w[wi + 1]) : NaN;
+    const weight = Number.isFinite(wv) ? clamp(wv > 1 ? wv / 100 : wv, 0.05, 1) : 1;
+    sys.winter(secs, weight);
+    return `impact winter for ${secs} s at ${weight}: ash lid, dim orange sun, ash falling, the wind drops (meteors winter off clears it)`;
   }
   if (a0 === 'cancel' || a0 === 'clear') {
     const n = sys.flyingCount;

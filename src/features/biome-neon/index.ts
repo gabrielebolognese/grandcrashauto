@@ -295,7 +295,7 @@ function dropCmd(args: string[], _raw: string, ctx: GameContext): string {
   return `💥 bass drop ${km(d)} ahead${boom ? ' with a neon blast' : ''} · the grid ripples out at ${NEON_CFG.waveSpeed} m/s${sys.weight < 0.5 ? ' (outside the realm: no grid to ripple; biome go neon)' : ''}`;
 }
 
-registerAgentCommand('neon', neonCmd, 'neon [status | sky on|off|auto | bpm N | pulse on|off | burns clear] · the neon realm (B23): where it is, your colour district, the sky (eternal night adapter), the beat, bass drops and grid burns', { feature: NAME });
+registerAgentCommand('neon', neonCmd, 'neon [status | sky on|off|auto | bpm N | pulse on|off | burns clear] · the neon realm (B23): where it is, your colour district, the sky (the W07 eternal neon night), the beat, bass drops and grid burns', { feature: NAME });
 registerAgentCommand('district', districtCmd, 'district [pink|green|cyan|orange|uv] [agl N] · the neon realm\'s colour districts: no argument = the one you are in; a colour = teleport into it, 300 m up, facing the retro sun', { feature: NAME, aliases: ['districts'] });
 registerAgentCommand('drop', dropCmd, 'drop [boom] · force a neon bass drop at the crosshair: white-magenta flash, the grid ripples out at 300 m/s, everything pulses, the screen glitches (boom = with a huge neon blast)', { feature: NAME });
 

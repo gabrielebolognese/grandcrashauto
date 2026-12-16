@@ -1,132 +1,90 @@
-import * as THREE from 'three';
-import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
-import { SKY_UNIFORMS } from '../../world/env/shaders';
+import { registerSkyPreset, type SkyOverrideHandle, type SkyPreset } from '../../world/env/skyOverride';
 import { CC } from './config';
 
-/** TODO(W07): sky overrides (pushSkyOverride with a registered 'apocalypse' preset, E08 registers it). */
-interface EnvSkyLike {
-  pushSkyOverride?(id: string, weight: number, fadeS: number): unknown;
-  releaseSkyOverride?(h: unknown, fadeS: number): void;
-  hasSkyPreset?(id: string): boolean;
-}
-
-const SKY = {
-  zenith: new THREE.Color('#240504'),
-  skyMid: new THREE.Color('#7c1607'),
-  horizon: new THREE.Color('#ff5a1c'),
-  ground: new THREE.Color('#3a0e08'),
-  glow: new THREE.Color('#ff9a3a'),
-  cloudLit: new THREE.Color('#ff7a3e'),
-  cloudShade: new THREE.Color('#3e0c0a'),
+/**
+ * W07 `apocalypse` sky preset (registered on import, so it is also in God → Time & Weather → Sky and `biomesky force`;
+ * F06's Apocalypse level pushes it, E08's omen will push the same id). The sky bleeds red from the horizon down from an
+ * ink-red zenith, a low blood-red sun that never climbs above 9° (long red shadows all day), cloud bases lit from below
+ * by the fires, ash drifting down, a smokier, dimmer world. Colours sRGB.
+ */
+export const APOCALYPSE_SKY: SkyPreset = {
+  id: 'apocalypse',
+  label: '🔥 Apocalypse',
+  mode: 'tint',
+  // linear colours: a partial lerp toward red still reads pastel (the F06 smoke run), so near-full strength
+  tintStrength: 0.92,
+  nightDim: 0.5,
+  colors: {
+    zenith: '#2a0606',
+    skyMid: '#7c1607',
+    horizon: '#ff2a14',
+    fog: '#5a1408',
+    ground: '#3a0e08',
+    glow: '#ff8a2a',
+    sunColor: '#ff5a24',
+    hemiSky: '#ff6e3e',
+    hemiGround: '#5a1a12',
+    cloudLit: '#ff6a30',
+    cloudShade: '#3e0c0a',
+    waterDeep: '#1e0604',
+    waterMid: '#4a1208',
+    waterShallow: '#7a2a12',
+  },
+  numbers: { exposure: 0.95, envIntensity: 0.32, glowStrength: 1.7, sunDisk: 3, stars: 0, bloomStrength: 0.55 },
+  mul: { sunIntensity: 0.7, sunSize: 2.2, hemiIntensity: 0.9 },
+  clampSunElevation: [-90, 9],
+  underglow: '#ff4a14',
+  weatherFloor: { cover: 0.62, fog: 0.12, wind: 9 },
+  fogFarMul: 0.72,
+  precip: { kind: 'ash', amount: 0.3, color: '#6a5a52' },
+  features: { ash: 0.45 },
 };
-/** Absolute haze target (linear-space lerps toward a hue-preserving bright colour read as salmon pink). */
-const FOG = new THREE.Color('#8e3416');
-const HUE = {
-  fog: new THREE.Color('#b0461f'),
-  hemiSky: new THREE.Color('#ff6e3e'),
-  hemiGround: new THREE.Color('#5a1a12'),
-  sun: new THREE.Color('#ff6424'),
-};
-const _c = new THREE.Color();
 
-const lum = (c: THREE.Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-
-/** Shift a colour's hue toward `to` keeping its brightness (lights, fog: the scene keeps its exposure). */
-function hueShift(c: THREE.Color, to: THREE.Color, w: number, gain = 1): void {
-  const l = lum(c);
-  const lt = lum(to) || 1;
-  _c.copy(to).multiplyScalar((l / lt) * gain);
-  c.lerp(_c, w);
-}
+registerSkyPreset(APOCALYPSE_SKY);
 
 /**
- * F06 Apocalypse mood: the sky goes red. With W07 (sky overrides) it pushes the 'apocalypse' preset; until then it
- * tints what Environment wrote THIS frame (the chaos director updates after env in the sim order, so the tint is
- * applied once per env write, never compounded): sky gradient, clouds, fog, hemisphere light, sun colour and the
- * shader globals. 0 draw calls, no material changes. Smoothly in and out (τ 2.5 s).
+ * F06 Apocalypse mood: W07's `apocalypse` preset at weight `CC.skyTint` while the level is Apocalypse (fade in 4 s,
+ * out 5 s). `k` (τ 2.5 s) drives mood.ts (embers, ash, EMERGENCY ALERT). Leaving the level after `CC.aftermath[1]`+ s
+ * of it: the red sky gives way to an impact winter (F04's `meteors.winter`: ash lid, dim orange sun) for
+ * `CC.aftermath[0]` s, the aftermath.
  */
 export class ApocalypseSky {
   k = 0;
-  private hemi: THREE.HemisphereLight | null = null;
-  private hemiLooked = false;
-  private handle: unknown = null;
+  private handle: SkyOverrideHandle | null = null;
+  private liveS = 0;
 
-  constructor(private ctx: GameContext) {}
+  constructor(private readonly ctx: GameContext) {}
 
-  /** Call from the director's update (after env). target 0..1. */
+  /** Call from the director's update. target 0..1. */
   update(target: number, realDt: number): void {
     const { ctx } = this;
     this.k += (target - this.k) * (1 - Math.exp(-realDt / 2.5));
     if (target === 0 && this.k < 0.004) this.k = 0;
-    const env = ctx.env as unknown as EnvSkyLike;
-    // W07 path: a registered preset does it properly (light direction, precip, palette mix)
-    if (env.pushSkyOverride && env.hasSkyPreset?.('apocalypse')) {
-      if (target > 0 && !this.handle) {
-        try {
-          this.handle = env.pushSkyOverride('apocalypse', 1, 3) ?? null;
-        } catch {
-          this.handle = null;
-        }
-      } else if (target === 0 && this.handle) this.release();
-      if (this.handle) return;
+    const w = Math.max(0, Math.min(1, CC.skyTint));
+    if (target > 0 && w > 0) {
+      this.liveS += realDt;
+      if (!this.handle) this.handle = ctx.env.pushSkyOverride?.('apocalypse', w, 4) ?? null;
+      return;
     }
-    // colours are linear: reach the full target at k ≈ 0.85 (a partial linear lerp still reads pastel)
-    const w = Math.min(1, this.k * 1.18) * Math.max(0, Math.min(1, CC.skyTint));
-    if (w <= 0.001) return;
-    const day = 0.3 + 0.7 * (1 - Math.max(0, Math.min(1, ctx.env.nightFactor)));
-    const U = SKY_UNIFORMS;
-    U.uZenith.value.lerp(_c.copy(SKY.zenith).multiplyScalar(day), w);
-    U.uSkyMid.value.lerp(_c.copy(SKY.skyMid).multiplyScalar(day), w);
-    U.uHorizon.value.lerp(_c.copy(SKY.horizon).multiplyScalar(day), w);
-    U.uSkyGround.value.lerp(_c.copy(SKY.ground).multiplyScalar(day), w);
-    U.uGlow.value.lerp(SKY.glow, w);
-    U.uCloudLit.value.lerp(_c.copy(SKY.cloudLit).multiplyScalar(day), w);
-    U.uCloudShade.value.lerp(_c.copy(SKY.cloudShade).multiplyScalar(day), w);
-    hueShift(U.uSunLight.value, HUE.sun, w * 0.85);
-    hueShift(U.uAmbient.value, HUE.hemiSky, w * 0.9, 0.85);
-    hueShift(U.uAmbientGround.value, HUE.hemiGround, w * 0.9, 0.85);
-    const scene = ctx.engine.scene;
-    _c.copy(FOG).multiplyScalar(day);
-    const fog = scene.fog as { color?: THREE.Color } | null;
-    if (fog?.color) fog.color.lerp(_c, w * 0.9);
-    GLOBAL_UNIFORMS.uFogColor.value.lerp(_c, w * 0.9);
-    const bg = scene.background as THREE.Color | null;
-    if (bg && (bg as THREE.Color).isColor) bg.copy(U.uHorizon.value);
-    hueShift(ctx.env.sun.color, HUE.sun, w * 0.8);
-    hueShift(GLOBAL_UNIFORMS.uSunColor.value, HUE.sun, w * 0.8);
-    const hemi = this.findHemi();
-    if (hemi) {
-      hueShift(hemi.color, HUE.hemiSky, w * 0.9, 0.85);
-      hueShift(hemi.groundColor, HUE.hemiGround, w * 0.9, 0.85);
+    if (!this.handle) {
+      this.liveS = 0;
+      return;
     }
-    // the blue image-based light would keep the scene cool: dim it, and a touch less exposure (smoke-dark day)
-    scene.environmentIntensity *= 1 - 0.4 * w;
-    ctx.engine.renderer.toneMappingExposure *= 1 - 0.1 * w;
+    this.release(5);
+    // the aftermath (only when you turned the level down while playing, not on a quit to the menu)
+    const [secs, after] = CC.aftermath;
+    if (target === 0 && secs > 0 && this.liveS >= after && ctx.game.state === 'driving') ctx.features.meteors?.winter(secs, 0.85);
+    this.liveS = 0;
   }
 
-  private findHemi(): THREE.HemisphereLight | null {
-    if (this.hemiLooked) return this.hemi;
-    this.hemiLooked = true;
-    const own = (this.ctx.env as unknown as { hemi?: unknown }).hemi;
-    if (own instanceof THREE.HemisphereLight) this.hemi = own;
-    else this.ctx.engine.scene.traverse((o) => {
-      if (!this.hemi && o instanceof THREE.HemisphereLight) this.hemi = o;
-    });
-    return this.hemi;
-  }
-
-  private release(): void {
+  private release(fadeS: number): void {
     if (!this.handle) return;
-    try {
-      (this.ctx.env as unknown as EnvSkyLike).releaseSkyOverride?.(this.handle, 4);
-    } catch {
-      /* env */
-    }
+    this.ctx.env.releaseSkyOverride?.(this.handle, fadeS);
     this.handle = null;
   }
 
   dispose(): void {
-    this.release();
+    this.release(2);
   }
 }

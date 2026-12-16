@@ -77,6 +77,8 @@ export interface MeteorsStatus {
   last: { size: MeteorSize; x: number; z: number; onWater: boolean; what: string; t: number } | null;
   airbursts: number;
   planesHit: number;
+  /** The impact-winter sky (seconds left, weight) or null. */
+  winter: { left: number; weight: number } | null;
 }
 
 /** Public API: ctx.features.meteors (F06 chaos, E09 moonfall, F16 bolides, E08 apocalypse use it). */
@@ -94,6 +96,11 @@ export interface MeteorsApi {
   status(): MeteorsStatus;
   /** Live meteor position (LOCAL) by id, or null once it landed. */
   positionOf(id: number): THREE.Vector3 | null;
+  /**
+   * The impact winter (W07 `impactWinter` sky: ash lid, dim orange sun, ash fall, the wind drops) for `seconds` at
+   * `weight` 0..1 (default 1); seconds ≤ 0 clears it. Big impacts start it by themselves; E08's aftermath, E09.
+   */
+  winter(seconds: number, weight?: number): void;
 }
 
 declare module '../../game/features' {

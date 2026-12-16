@@ -29,7 +29,7 @@ declare module '../../core/events' {
   }
 }
 
-/** W07 env hooks (stormEffective / addFlash / suppressAmbientLightning) — optional until W07 lands. */
+/** W07 env members (stormEffective = max(world storm, sky-preset storm floor) / addFlash / suppressAmbientLightning). */
 interface EnvExt {
   stormEffective?: number;
   addFlash?(peak: number, decayS?: number, color?: THREE.ColorRepresentation): void;

@@ -34,8 +34,10 @@ export const CC = defineFeatureConfig('chaos', {
   /** News ticker. */
   ticker: true,
   tickerSeconds: 6.5,
-  /** Apocalypse: red sky tint strength (0 = off, 1 = the full apocalypse palette). */
+  /** Apocalypse: weight of W07's `apocalypse` red sky (0 = off, 1 = the full apocalypse palette). */
   skyTint: 1,
+  /** Leaving Apocalypse after ≥ [1] s of it: an impact-winter aftermath sky for [0] s (0 = none). */
+  aftermath: [45, 20] as number[],
   /** Seconds a running event counts when its entry gives no duration. */
   defaultRunS: 12,
 });
