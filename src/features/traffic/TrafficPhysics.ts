@@ -28,6 +28,11 @@ const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _tv = { x: 0.5, y: 0.5, z: 0.5 };
 const _rv = { x: 0.5, y: 0.5, z: 0.5, w: 1 };
 const _v = new THREE.Vector3();
+/** Z02: targets for the per-step Rapier getters (no new object per call) */
+const _pt = { x: 0.5, y: 0.5, z: 0.5 };
+const _pv = { x: 0.5, y: 0.5, z: 0.5 };
+const _pa = { x: 0.5, y: 0.5, z: 0.5 };
+const _pr = { x: 0.5, y: 0.5, z: 0.5, w: 1 };
 
 export class TrafficPhysics {
   private slots: Slot[] = [];
@@ -245,7 +250,7 @@ export class TrafficPhysics {
     // kinematic targets + predictive wake (the player about to ram a car)
     const v = this.ctx.vehicle;
     const pc = v?.active && v.chassis ? v.chassis : null;
-    const pt = pc?.translation(), pv = pc?.linvel();
+    const pt = pc?.translation(_pt), pv = pc?.linvel(_pv);
     const o = this.ctx.origin.offset;
     for (let k = 0; k < this.slots.length; k++) {
       const s = this.slots[k];
@@ -457,7 +462,7 @@ export class TrafficPhysics {
       const s = this.slots[k];
       if (!s.dynamic) continue;
       const i = s.car;
-      const t = s.body.translation(), r = s.body.rotation();
+      const t = s.body.translation(_pt), r = s.body.rotation(_pr);
       sim.px[i] = sim.x[i];
       sim.py[i] = sim.y[i];
       sim.pz[i] = sim.z[i];
@@ -473,7 +478,7 @@ export class TrafficPhysics {
       this.qz[i] = r.z;
       this.qw[i] = r.w;
       s.age += dt;
-      const lv = s.body.linvel(), av = s.body.angvel();
+      const lv = s.body.linvel(_pv), av = s.body.angvel(_pa);
       const still = s.body.isSleeping() || (lv.x * lv.x + lv.y * lv.y + lv.z * lv.z < 0.09 && av.x * av.x + av.y * av.y + av.z * av.z < 0.09);
       s.rest = still ? s.rest + dt : 0;
       if (t.y < -400) {

@@ -51,6 +51,9 @@ interface Tower {
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _c = new THREE.Color();
+/** Z02: targets for the per-frame Rapier getters of falling sections */
+const _bt = { x: 0, y: 0, z: 0 };
+const _br = { x: 0, y: 0, z: 0, w: 1 };
 
 // ── geometry helpers: non-indexed, vertex-coloured, merged per segment (1 draw call each) ──
 function paint(g: THREE.BufferGeometry, hex: number, vary: number, seed: number): THREE.BufferGeometry {
@@ -428,7 +431,7 @@ export class Towers implements GameSystem {
       t.settleT += dt;
       for (const s of t.segs) {
         if (!s.body.isDynamic() || s.body.isSleeping()) continue;
-        const p = s.body.translation(), q = s.body.rotation();
+        const p = s.body.translation(_bt), q = s.body.rotation(_br);
         s.mesh.position.set(p.x, p.y, p.z);
         s.mesh.quaternion.set(q.x, q.y, q.z, q.w);
         // far from you there are no ground colliders: rest on the analytic ground, then freeze

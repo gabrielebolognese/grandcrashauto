@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 413 · 2026-12-16
+Endpoint version: 414 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5652,6 +5652,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v414 · 2026-12-16:** Under the hood: traffic physics and falling tower sections no longer allocate per frame (smoother with many wrecks around). Nothing new to try.
 
 - **v413 · 2026-12-16:** Kestrel transforms: press 1 / 2 / 3 as the hero (pad D-pad up, phone POWER or its long-press radial) for a slow-mo low orbit shot, glowing street cracks, rising rocks, an aura shell and floating glowing hair, then a burst that throws cars and people and shatters windows; Violet adds six lightning bolts and a cloud vortex overhead. X = aura burst; same key again = back to base.
 
