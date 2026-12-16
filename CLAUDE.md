@@ -220,6 +220,9 @@ conventions, ownership and how to verify your work.
 - **Never add/remove lights at runtime** (it recompiles every shader → hitches). Pre-create pooled lights at init and toggle
   `intensity`/`visible`. Avoid changing material `defines`/features at runtime for the same reason.
 - No per-frame allocations in hot paths (reuse `THREE.Vector3` temps). Pool particles, NPCs, debris.
+  `Math.hypot` ALLOCATES on every call in V8 (~40 B, ~19× slower than sqrt): use `len2` / `len3` from `core/math`.
+  Rapier getters take a target: `body.translation(tmp)`, `linvel(tmp)`, `rotation(tmpQ)` (no target = a new object).
+  three's `addUpdateRange` pushes a new object per call: set `attr.updateRanges` entries yourself in hot paths.
 - Dispose geometries/materials/textures you create when removing them (`disposeObject` in core/Engine; careful with shared
   materials). Explode→Reset 50× must not grow memory.
 - Respect `ctx.quality.current` (shadows, bloom, npcCount, viewDistance, chunkRadius, propDensity, particleScale, clouds,

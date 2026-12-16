@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { EventBus } from './EventBus';
 import type { GameEvents } from './events';
+import { len3 } from './math';
 
 export { RAPIER };
 
@@ -158,7 +159,7 @@ export class Physics {
       seen.add(body.handle);
       const p = body.translation();
       const dx = p.x - center.x, dy = p.y - center.y, dz = p.z - center.z;
-      const dist = Math.hypot(dx, dy, dz) || 0.001;
+      const dist = len3(dx, dy, dz) || 0.001;
       const falloff = Math.max(0, 1 - dist / radius);
       const imp = strength * falloff * body.mass();
       body.applyImpulse({ x: (dx / dist) * imp, y: (Math.max(0, dy / dist) + upBias) * imp, z: (dz / dist) * imp }, true);

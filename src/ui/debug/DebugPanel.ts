@@ -7,6 +7,7 @@ import { h, isEditable } from '../dom';
 import type { UIHost } from '../host';
 import { copyText, FeatureStateView } from './featureState';
 import { PerfView } from './perfView';
+import { len2 } from '../../core/math';
 
 /**
  * ?debug panel: collapsible drawer with live stats, quick actions (teleports, time of day, explode, presets) and
@@ -405,7 +406,7 @@ function teleportTargets(c: GameContext): { label: string; pose: Pose }[] {
         }
         if (did !== id) continue;
       }
-      const dist = cnt ? Math.hypot(p.x - sx / cnt, p.z - sz / cnt) : 0;
+      const dist = cnt ? len2(p.x - sx / cnt, p.z - sz / cnt) : 0;
       if (dist < bestD) {
         bestD = dist;
         tmp.set(q.x - p.x, 0, q.z - p.z);

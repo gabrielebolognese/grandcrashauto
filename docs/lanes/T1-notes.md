@@ -186,6 +186,35 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     SwiftShader fallback. Tour BEFORE line in perf/history.jsonl (commit 5eef869): 38 actions, >100 ms 35 frames, max
     450, origin shift 11.2 ms, alloc 50.8 MB/s (rapier remap ~21 MB/s of it).
 
+- **Z02-b core leftovers + AFTER tour** (2026-12-16, v184 + final land):
+  - `src/core/materialVariants.ts` (Engine installs it after shadowDepth): main pass (scene !== null) draws a VARIANT
+    per (mesh kind, pass) = `Object.create(original)` (props live through the prototype; own: id, `_listeners`,
+    managed `version`, `side` for the double pass, forwarding `uniformsNeedUpdate`). Kinds: instanced (± colour /
+    morph), skinned, batched (± colour), RGBA vertex colours. Pass: three draws transparent DoubleSide materials twice
+    (BackSide/FrontSide + needsUpdate each = getProgram ×2 per object per frame); learned from the first Back→Front pair
+    of one (material, object). Variants reuse the original's programs (same cache key). Hook families (built-in
+    material + onBeforeCompile) share one uniforms object (three's own semantics). Original 'dispose' disposes them.
+    `materialVariantsOf(m)` (Perf's shader-owner walk), `materialVariantStats` → `perf.counters()` matFamilies /
+    matVariants / matDoublePass. Kill switch CONFIG.perf.materialVariants (live).
+  - Origin shift core: `b.translation(this.v)` (Rapier getters take a target), `shiftData.ts` = deduped point list built
+    once (`prepareCityDataShift` after Game.warmUp) and revalidated per shift (array identity + length, Σ polyline
+    points, airport singles); `invalidateCityDataShift()` if anyone ever replaces points in place.
+    BodyInterpolator registry sweeps dead WeakRefs when it doubles. `origin.warm()` (Game, after warmUp): CityData walk +
+    every 'originShift' listener once with a zero delta (no move / count / cost): the first real shift is not cold.
+  - Engine: in-loop step budget (a step that suddenly got expensive is not followed by 3 more: 4 × 24 ms frames);
+    `calmFrames` (consecutive frames < max(CONFIG.ui.fadeSettleMs, 1.8 × `paceMs`)).
+  - Covers: `Fader` (src/ui/overlays.ts) holds after the swap until 3 calm frames (min 50 / max 1200 ms,
+    CONFIG.ui.fadeHold*), sunburst turns slowly while on. `ui.fadeFull` (opaque now), `ui.holdCover(owner, on)` (IUI:
+    a feature's own opaque cover → ctx.tasks 6 ms + perf flags). T1 hook in src/features/teleport/Teleporter.ts (T2,
+    FYI ASK sent): holdCover while 'stream', ready() also waits for calmFrames ≥ 3 (≤ TP.maxWaitS).
+  - Perf: `covered` ring (Uint8Array, 1 = covered at both ends of the interval), hitch `covered` → "· behind the fade".
+  - Tour: visible frames judged, covered ones reported apart (`c100`, `cmax`, ~ in lists); strict threshold =
+    max(33.4, 1.6 × the first drive's visible p50) (shared iGPU: 25–35 ms is its normal); worst shift names its
+    action; mats line (variant counts); playables / spawnables from the core `registry` dump; culprit totals charge
+    'browser' / 'gc' records to their kind, not to the busiest system.
+  - `len2` / `len3` in core/math (Math.hypot allocates: T8's ASK-T8-mxpxvlfy finding; T1 code swept, CLAUDE.md perf
+    rules updated: hypot, Rapier targets, addUpdateRange). Input probes getGamepads 1×/s until a pad is seen.
+
 ## Gotchas
 - Chrome keeps only the LAST `--disable-features` switch and Playwright puts its own list first: a script's own
   `--disable-features=X` silently re-enables Playwright's (PaintHolding, TcpPortRandomizationWin…). Use
@@ -214,6 +243,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   target), geometry attributes (normals!), instancing, fog; disposing a material deletes programs nobody else uses.
 
 ## Decisions
+- Z02-b: the hitch tour judges what the player SEES: frames under a full cover (ui.fade hold, G02 warp via holdCover)
+  are reported apart, and the strict 33 ms is relative to the machine's calm pace. A run on a contended machine
+  (other sessions + the 5999 preview share one iGPU) is informative only: re-run before calling PASS / FAIL.
 - Tab no longer opens the map (N does): reserved for `god.menu` (U01 decision, done in Z00).
 - Legacy car keys Q/E/L (barrel rolls, lights) only fire in mode `car` (were `!plane`), so part-4 modes get them free.
 - Pad: registered actions vs registered = boot error; registered vs LEGACY pad meaning = the registered action wins
@@ -225,12 +257,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
-- Z02: AFTER numbers of the hitch tour: the next HEALTH / Z11 run `node scripts/perf/hitch-tour.mjs --gpu` (before =
-  5eef869 line). Main pass: materials shared by instanced + plain meshes still switch program every frame (lanes: one
-  material per kind). Origin shift 11.2 ms: highways
-  listener 4.8 (asked T5), core part ~4 (shiftCityData Set, BodyInterpolator WeakRef sweep). Asked (with numbers): T5
-  highways 125–135 ms on arrival + traffic 2.4 MB/s, T7 breakup 101–125 ms after teleports + missiles 38–77 ms, T4 S01
-  structures 270 ms at 60 km (+ ids), T8 npc 2.4 MB/s + first-explosion audio 12 ms. Teleport arrival streaming → Z09.
+- Z02-b AFTER tour (2026-12-16 10:59Z, main 11c251c + lane, GPU, history line commit 97d0751): FAIL on a busy
+  machine (calm drive p50 50 ms vs ~28 in BEFORE; 1653 frames in 161 s). Visible >100 ms 293, behind the fade 42
+  (max 400), worst shift 23 ms = the first (cold; then 8 / 14.8 / 11.4 / 5.5; core part 1.6–5.6 with 760–810 bodies vs
+  450), alloc 12.1 MB/s (BEFORE 50.8). By kind: browser/GPU 18.8 s · gc 9.1 s · physics 6.2 s · traffic 1.3 · S01 1.0 ·
+  breakup 0.8 · highways 0.7. Main-pass getParameters / join gone from the alloc top 15 (8 families, 13 variants, 2
+  double-pass). All asks answered: T5 (v223-v230), T7, T8 (v173), T4 (v201); T2 adopted the holdCover hooks (v202).
+  Since then: `origin.warm()` at boot (cold first shift), tour parser reads the core `registry` dump (G03 changed the
+  `become` listing: that run had 0 playables = no Become actions), culprit totals by kind. Asked T6 (damage shift
+  listener 0.9–2.7 ms, top in 4/5 shifts), T3 (duplicate 'titan' alias = boot overlay).
+  Next: re-run `node scripts/perf/hitch-tour.mjs --gpu` when the machine is calm (HEALTH run; ideally the 5999 preview
+  idle): the PASS verdict can't be judged under that contention. Remaining alloc top: three uniform setters ~1.7 MB/s
+  (boxed doubles per draw: fewer draws / material switches), traffic ~1.3 MB/s on that run (T5 measured ~40 kB/s:
+  Maglev boxing on slow frames?), highway plan.ts ~0.4, NPC ~0.3, plane visual.ts:486 0.25, shadow-pass getParameters
+  ~0.24 (Z02-c). Physics 800 bodies, 4–13 ms per step → Z05.
 - Z01 first quick run (2026-12-16 08:12, SwiftShader, quality high, machine busy): 203 s wall, only 3–6 frames per
   window (0.2–0.6 fps; render submit 3.2 s in city-drive = SwiftShader + shader compiles). Since then non-GPU runs draw
   at render scale 0.4 (counters don't depend on it), warm-up 4 s, windows 8 s: re-check the wall time (≤ 3 min) and

@@ -1,5 +1,5 @@
 import { CONFIG } from '../../config';
-import { clamp, damp } from '../../core/math';
+import { clamp, damp, len2 } from '../../core/math';
 import type { GameContext } from '../../game/contracts';
 import type { CityData, DistrictId, RoadEdge, RoadKind } from '../../world/types';
 import { h } from '../dom';
@@ -556,7 +556,7 @@ export class Minimap {
     const sn = Math.sin(rot);
     const x = (dx * c - dz * sn) * scale;
     const y = (dx * sn + dz * c) * scale;
-    if (Math.hypot(x, y) > W / 2 - 10 * this.dpr) return;
+    if (len2(x, y) > W / 2 - 10 * this.dpr) return;
     const g = this.g;
     g.setTransform(this.dpr, 0, 0, this.dpr, W / 2 + x, W / 2 + y);
     g.beginPath();
@@ -575,7 +575,7 @@ export class Minimap {
     let x = (dx * c - dz * sn) * scale;
     let y = (dx * sn + dz * c) * scale;
     const rim = W / 2 - 12 * this.dpr;
-    const dist = Math.hypot(x, y);
+    const dist = len2(x, y);
     if (dist > rim) {
       if (!clampToRim) return;
       x *= rim / dist;

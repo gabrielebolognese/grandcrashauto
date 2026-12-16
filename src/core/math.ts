@@ -25,3 +25,11 @@ export const MPH = 2.23694; // m/s -> mph
 /** World convention: yaw 0 faces +Z. forward = (sin yaw, 0, cos yaw). right = (-cos yaw, 0, sin yaw). */
 export const yawForward = (yaw: number) => ({ x: Math.sin(yaw), z: Math.cos(yaw) });
 export const yawFromDir = (dx: number, dz: number) => Math.atan2(dx, dz);
+
+/**
+ * Z02-b: lengths without Math.hypot. V8's Math.hypot ALLOCATES on every call (a FixedDoubleArray for its arguments +
+ * a boxed result, ~40 B) and is ~19× slower than sqrt; TurboFan never inlines it (T8's finding). Use these in
+ * anything that runs per frame / per object. (No overflow guard: fine for game-scale numbers.)
+ */
+export const len2 = (x: number, y: number): number => Math.sqrt(x * x + y * y);
+export const len3 = (x: number, y: number, z: number): number => Math.sqrt(x * x + y * y + z * z);

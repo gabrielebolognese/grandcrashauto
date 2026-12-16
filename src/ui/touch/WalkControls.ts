@@ -1,6 +1,6 @@
 import './walk.css';
 import { CONFIG } from '../../config';
-import { clamp } from '../../core/math';
+import { clamp, len2 } from '../../core/math';
 import { h, setText, setVisible } from '../dom';
 import type { UIHost } from '../host';
 import { uiSound } from '../widgets';
@@ -159,7 +159,7 @@ export class WalkControls {
   private moveStick(x: number, y: number): void {
     const R = 52;
     let dx = x - this.cx, dy = y - this.cy;
-    const d = Math.hypot(dx, dy);
+    const d = len2(dx, dy);
     if (d > R) {
       dx *= R / d;
       dy *= R / d;

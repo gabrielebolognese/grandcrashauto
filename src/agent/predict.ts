@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../config';
-import { approach, DEG } from '../core/math';
+import { approach, DEG, len3, len2 } from '../core/math';
 import type { FlightSnapshot } from '../game/contracts';
 import { speedPush, type FlightInputs, type FlightModel } from '../plane/FlightModel';
 
@@ -274,7 +274,7 @@ export function fallForecast(
   let vx = vel.x, vy = vel.y, vz = vel.z;
   const dt = 0.02;
   for (let t = dt; t <= maxT; t += dt) {
-    const sp = Math.hypot(vx, vy, vz);
+    const sp = len3(vx, vy, vz);
     vx -= drag * vx * sp * dt;
     vz -= drag * vz * sp * dt;
     vy += (-gAt(t) - drag * vy * sp) * dt;
@@ -282,7 +282,7 @@ export function fallForecast(
     y += vy * dt;
     z += vz * dt;
     const g = ground(x, z);
-    if (y <= g.y) return { t, speed: Math.hypot(vx, vy, vz), x, z, water: g.water, dist: Math.hypot(x - pos.x, z - pos.z) };
+    if (y <= g.y) return { t, speed: len3(vx, vy, vz), x, z, water: g.water, dist: len2(x - pos.x, z - pos.z) };
   }
   return null;
 }

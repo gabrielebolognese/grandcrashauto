@@ -3,7 +3,7 @@ import './agent.css';
 import { CONFIG } from '../config';
 import type { ControlState } from '../core/Input';
 import { G, groups } from '../core/Physics';
-import { clamp, DEG } from '../core/math';
+import { clamp, DEG, len3, len2 } from '../core/math';
 import type { FlightSnapshot, GameContext, IAgent } from '../game/contracts';
 import type { CommandTarget, HomingTarget, ICommands } from '../game/commands';
 import { featureList } from '../game/features';
@@ -412,7 +412,7 @@ export class Agent implements IAgent, ICommands {
     const v = b.linvel();
     const ps = this.ctx.planes.state;
     return {
-      t: 0, x: t.x, y: t.y, z: t.z, vx: v.x, vy: v.y, vz: v.z, V: Math.hypot(v.x, v.y, v.z), agl: ps.altitudeAgl,
+      t: 0, x: t.x, y: t.y, z: t.z, vx: v.x, vy: v.y, vz: v.z, V: len3(v.x, v.y, v.z), agl: ps.altitudeAgl,
       pitch: ps.pitch, bank: ps.bank, heading: ps.heading, rest: snap.rest, throttle: snap.throttle,
     };
   }
@@ -449,7 +449,7 @@ export class Agent implements IAgent, ICommands {
       // homing: point the flight path straight at the target (bearing + glide angle), so it crashes right there
       const o = this.ctx.origin.offset;
       const dx = ap.target.x - o.x - v.x, dz = ap.target.z - o.z - v.z;
-      const dist = Math.max(1, Math.hypot(dx, dz));
+      const dist = Math.max(1, len2(dx, dz));
       const brg = Math.atan2(dx, -dz) / DEG;
       const err = wrap180(brg - v.heading);
       roll = clamp(err * 1.4, -40, 40) / CONFIG.planes.assist.bankLimitDeg;
@@ -643,7 +643,7 @@ export class Agent implements IAgent, ICommands {
           if (!M) return 'error: no sky traffic';
           const o = ctx.origin.offset;
           const me = this.flying ? ctx.planes.state.position : ctx.engine.camera.position;
-          return M.sky.map((p) => `#${p.id} ${p.name} · ${p.hit ? 'SHOT DOWN' : `${f0(p.alt)} m · hdg ${f0(p.heading)}° · ${f0(p.speed * 3.6)} km/h`} · ${(Math.hypot(p.ax - o.x - me.x, p.az - o.z - me.z) / 1000).toFixed(1)} km`).join('\n') || 'no planes yet';
+          return M.sky.map((p) => `#${p.id} ${p.name} · ${p.hit ? 'SHOT DOWN' : `${f0(p.alt)} m · hdg ${f0(p.heading)}° · ${f0(p.speed * 3.6)} km/h`} · ${(len2(p.ax - o.x - me.x, p.az - o.z - me.z) / 1000).toFixed(1)} km`).join('\n') || 'no planes yet';
         }
         case 'sites':
         case 'launchers':
@@ -661,7 +661,7 @@ export class Agent implements IAgent, ICommands {
             const p = M.sky.find((q) => q.id === id);
             if (!p) return `error: no plane #${id}`;
             const sites = [...M.sites].filter((s) => s.ready > 0 && (!want || s.id === want || s.id.includes(want) || s.kind.toLowerCase().includes(want) || s.name.toLowerCase().includes(want)));
-            sites.sort((a, b) => Math.hypot(a.ax - p.ax, a.az - p.az) - Math.hypot(b.ax - p.ax, b.az - p.az));
+            sites.sort((a, b) => len2(a.ax - p.ax, a.az - p.az) - len2(b.ax - p.ax, b.az - p.az));
             if (!sites.length) return 'error: no ready site matches';
             const err = M.enterControl(sites[0].id, id);
             if (err) return `error: ${err}`;
@@ -1089,7 +1089,7 @@ export class Agent implements IAgent, ICommands {
     this.holds.delete('pitch');
     this.holds.delete('roll');
     const p = this.ctx.planes.state.position;
-    const d = Math.hypot(t.x - o.x - p.x, t.z - o.z - p.z);
+    const d = len2(t.x - o.x - p.x, t.z - o.z - p.z);
     return `homing on ${t.name}, ${f0(d)} m away — it will crash there (target off to stop)`;
   }
 
@@ -1114,7 +1114,7 @@ export class Agent implements IAgent, ICommands {
     for (const p of M.sky) {
       if (p.hit) continue;
       for (const q of pts) {
-        const d = Math.hypot(p.ax - q.x, p.az - q.z);
+        const d = len2(p.ax - q.x, p.az - q.z);
         if (d < bd) {
           bd = d;
           best = p.id;
@@ -1461,7 +1461,7 @@ export class Agent implements IAgent, ICommands {
     const b = snap.body;
     const t = b.translation();
     const lv = b.linvel();
-    const sp = Math.hypot(lv.x, lv.y, lv.z);
+    const sp = len3(lv.x, lv.y, lv.z);
     if (sp > 5) {
       const hit = ctx.physics.raycast(_p.set(t.x, t.y, t.z), _v.set(lv.x / sp, lv.y / sp, lv.z / sp), sp * 8, groups(G.ALL, G.WORLD), b);
       if (hit) lines.push(`  ‼ OBSTACLE straight ahead (${hit.tag?.kind ?? 'solid'}) in ${f0(hit.toi)} m = ${t1(hit.toi / sp)} s on this path`);
@@ -1483,7 +1483,7 @@ export class Agent implements IAgent, ICommands {
       const name = p.hasCockpit ? 'front section (cockpit)' : has('tail') || has('fin') ? 'rear section (tail)' : has('fuselageCenter') ? 'middle section (wings)' : has('wing') ? 'wing piece' : has('engine') ? 'engine' : `piece (${p.parts[0]})`;
       const g = this.ground(t.x, t.z);
       const h = t.y - g.y;
-      const sp = Math.hypot(v.x, v.y, v.z);
+      const sp = len3(v.x, v.y, v.z);
       if (h < 4) {
         lines.push(`  ${name}: on the ${g.water ? 'water' : 'ground'}${sp > 3 ? `, sliding at ${f0(sp)} m/s` : ', stopped'}`);
         continue;
@@ -1614,7 +1614,7 @@ export class Agent implements IAgent, ICommands {
     if (this.ap.speed !== null) ap.push(`speed ${f0(this.ap.speed)} m/s`);
     if (this.ap.target) {
       const p = ctx.planes.state.position;
-      const d = Math.hypot(this.ap.target.x - o.x - p.x, this.ap.target.z - o.z - p.z);
+      const d = len2(this.ap.target.x - o.x - p.x, this.ap.target.z - o.z - p.z);
       ap.push(`HOMING on ${this.ap.target.name} (${f0(d)} m, ≈ ${t1(d / Math.max(1, ctx.planes.state.airspeed))} s)`);
     }
     if (ctx.game.mode === 'plane') L.push(`AUTO    ${ap.length ? ap.join(' · ') : 'off'}`);

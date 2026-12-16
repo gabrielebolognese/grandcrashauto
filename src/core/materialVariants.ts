@@ -168,6 +168,7 @@ export function installMaterialVariants(renderer: THREE.WebGLRenderer): void {
     const ver = material.version;
     const d = ver - f.seen;
     f.seen = ver;
+    if (d !== 0 && f.mats.length !== 0) f.hook = hasHook(material); // a hook set later takes effect with a recompile
     const side = material.side;
     let pass = 0;
     if (side !== THREE.DoubleSide && material.transparent === true && material.forceSinglePass === false) {

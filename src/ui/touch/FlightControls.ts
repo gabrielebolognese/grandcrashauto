@@ -1,4 +1,4 @@
-import { clamp } from '../../core/math';
+import { clamp, len2 } from '../../core/math';
 import { h, setText, setVisible } from '../dom';
 import type { UIHost } from '../host';
 import { icon } from '../icons';
@@ -130,7 +130,7 @@ export class FlightControls {
     const R = this.radius();
     let dx = x - this.cx;
     let dy = y - this.cy;
-    const d = Math.hypot(dx, dy);
+    const d = len2(dx, dy);
     if (d > R) {
       dx *= R / d;
       dy *= R / d;

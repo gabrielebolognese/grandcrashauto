@@ -99,6 +99,22 @@ export class Origin {
     return true;
   }
 
+  /**
+   * Z02-b: run the CityData walk and every 'originShift' listener once with a zero delta (Game: at boot, behind the
+   * loading bar). Lazy compilation + first-call inline caches of ~40 listeners made the first real shift the slowest
+   * (AFTER tour: 23 ms cold vs 5–15 ms later), and the first one is often visible (crossing 2 km while driving).
+   * Nothing moves: no bodies, no scene, no offset, no shift count / cost / mark.
+   */
+  warm(): void {
+    try {
+      this.beforeEmit?.(0, 0);
+      this.delta.set(0, 0, 0);
+      this.events.emit('originShift', { delta: this.delta, offset: this.offset });
+    } catch (err) {
+      console.warn('[origin] warm-up shift failed', err);
+    }
+  }
+
   /** Move the world by -(dx, 0, dz). Prefer maybeShift(); exposed for tests/teleports. */
   shift(dx: number, dz: number): void {
     const t0 = performance.now();

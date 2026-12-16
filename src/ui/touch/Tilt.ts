@@ -1,5 +1,5 @@
 import { CONFIG } from '../../config';
-import { clamp, damp, DEG } from '../../core/math';
+import { clamp, damp, DEG, len2 } from '../../core/math';
 
 /**
  * Tilt steering from DeviceOrientation (spec §9). Works for both "steering wheel" (phone upright) and "tray"
@@ -88,7 +88,7 @@ export class Tilt {
       (screen.orientation?.angle ?? (window as unknown as { orientation?: number }).orientation ?? 0) * DEG;
     const sx = ux * Math.cos(angle) - uy * Math.sin(angle); // up · screen-right
     const sy = ux * Math.sin(angle) + uy * Math.cos(angle); // up · screen-up
-    const roll = Math.atan2(-sx, Math.hypot(sy, uz)) / DEG; // rotate the phone clockwise → positive (steer right)
+    const roll = Math.atan2(-sx, len2(sy, uz)) / DEG; // rotate the phone clockwise → positive (steer right)
     this.raw = roll;
     this.lastSample = performance.now();
     if (!this.available) {

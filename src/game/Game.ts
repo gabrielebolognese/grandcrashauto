@@ -239,6 +239,7 @@ export class Game implements GameActions {
     }
     await this.warmUp();
     prepareCityDataShift(ctx.world?.data); // Z02-b: the deduped CityData point list, so the first origin shift is cheap
+    ctx.origin.warm(); // Z02-b: every originShift listener runs once (delta 0): the first real shift is not a cold one
     ctx.ui.setLoading(1, 'Ready');
 
     ctx.engine.onFixed = (dt) => this.fixed(dt);

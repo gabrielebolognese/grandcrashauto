@@ -235,6 +235,9 @@ export class Input {
   private whenErr = new Set<string>();
   // U01 pad machine: physical buttons → logical states (padMap.ts), all preallocated (no per-frame allocations)
   private padLive = false;
+  /** Z02-b: a pad was seen (gamepadconnected / a probe): until then getGamepads() (a new array per call) runs 1×/s. */
+  private padSeen = false;
+  private padProbeT = 0;
   private padRaw: boolean[] = new Array<boolean>(NPAD).fill(false);
   private padPrev: boolean[] = new Array<boolean>(NPAD).fill(false);
   /** A chord partner pressed while View was held: its own meaning stays off until it is released. */
@@ -254,6 +257,12 @@ export class Input {
   private pulseReset = 0;
 
   constructor() {
+    window.addEventListener('gamepadconnected', () => {
+      this.padSeen = true;
+    });
+    window.addEventListener('gamepaddisconnected', () => {
+      this.padSeen = false;
+    });
     window.addEventListener('keydown', (e) => this.onKey(e, true));
     window.addEventListener('keyup', (e) => this.onKey(e, false));
     window.addEventListener('blur', () => {
@@ -719,9 +728,21 @@ export class Input {
   }
 
   private pollGamepad(dt: number): void {
+    if (!this.padSeen && !this.padLive) {
+      this.padProbeT -= dt;
+      if (this.padProbeT > 0) return;
+      this.padProbeT = 1;
+    }
     const pads = navigator.getGamepads?.() ?? [];
     let gp: Gamepad | null = null;
-    for (const g of pads) if (g && g.connected) { gp = g; break; }
+    for (let i = 0; i < pads.length; i++) {
+      const g = pads[i];
+      if (g && g.connected) {
+        gp = g;
+        break;
+      }
+    }
+    if (gp) this.padSeen = true;
     const p = this.pad;
     if (!gp) {
       if (this.padLive) this.padGone();

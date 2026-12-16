@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 238 · 2026-12-16
+Endpoint version: 239 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3403,6 +3403,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v239 · 2026-12-16:** The first 2 km boundary crossing no longer stutters (every world-shift listener is warmed at boot), Math.hypot is gone from core code (it allocated every call), and the hitch tour now reports what you actually see. Try it: fly a jet fast ('fly viper agl 250 speed 300') and watch for a smooth crossing.
 
 - **v238 · 2026-12-16:** Notes only: no game change.
 

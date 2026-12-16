@@ -120,20 +120,21 @@ const measure = (page, start) =>
     return { frames: n, o33, o50, o100, o200, max: Math.round(max * 10) / 10, p50, slow, c100, cmax: Math.round(cmax), hitches, shift: c ? { ...c, at: window.__game.ctx.origin.shifts } : null, state: `${window.__game.game.state}/${window.__game.game.mode}` };
   }, start);
 
-/** The playables and spawnables registered right now (parsed from the core commands' listings). */
+/**
+ * The playables and spawnables registered right now. Z02-b: read from the core `registry` dump ("PLAYABLES id (feature)
+ * · …", T1's own format): the `become` / `spawn` listings belong to features (G03 regroups them) and change shape.
+ */
 async function lists(page) {
   const raw = await page.evaluate(() => {
     const c = window.__game.ctx.commands;
-    return { become: c.exec('become'), spawn: c.exec('spawn'), blast: c.has('blast') };
+    return { dump: c.exec('registry'), blast: c.has('blast') };
   });
-  const become = [...raw.become.matchAll(/(?:^|·\s|:\s)([a-z0-9_.:-]+) \(/g)].map((m) => m[1]).filter((id) => id !== 'become' && id !== 'car');
-  const spawnIds = [];
-  for (const line of raw.spawn.split('\n').slice(1)) {
-    const i = line.indexOf(':');
-    if (i < 0) continue;
-    for (const id of line.slice(i + 1).split('·')) if (id.trim()) spawnIds.push(id.trim());
-  }
-  return { become: [...new Set(become)], spawn: [...new Set(spawnIds)], blast: raw.blast };
+  const ids = (head) => {
+    const line = raw.dump.split('\n').find((l) => l.startsWith(`${head} `)) ?? '';
+    return [...line.slice(head.length + 1).matchAll(/(?:^|·\s)([a-z0-9_.:-]+) \(/g)].map((m) => m[1]);
+  };
+  const become = ids('PLAYABLES').filter((id) => id !== 'car');
+  return { become: [...new Set(become)], spawn: [...new Set(ids('SPAWNABLES'))], blast: raw.blast };
 }
 
 function fmtRow(a) {
@@ -252,7 +253,7 @@ export default async function (page, h) {
     }
     const over = (ms) => (a.res.slow ?? []).filter((x) => x > ms).length;
     a.fail = gpu && (over(TH.ever) > 0 || over(TH.action) > 1 || (!!a.strict && over(strictMs) > 0));
-    if (a.res.shift && (!worstShift || a.res.shift.total > worstShift.total)) worstShift = a.res.shift;
+    if (a.res.shift && (!worstShift || a.res.shift.total > worstShift.total)) worstShift = { ...a.res.shift, action: a.label };
     say(fmtRow(a));
     for (const hh of a.res.hitches.slice(0, 4)) {
       const owner = ownerOf(hh.top?.[0]?.[0], features);
@@ -283,7 +284,9 @@ export default async function (page, h) {
   for (const r of all) for (const x of r.hitches) kinds[x.kind] = (kinds[x.kind] ?? 0) + 1;
   const owners = {};
   for (const r of all) for (const x of r.hitches) {
-    const o = x.kind === 'shader' ? `shader ${(x.owners ?? x.programs ?? ['?']).slice(0, 2).join(', ')}` : ownerOf(x.top?.[0]?.[0], features) || x.kind;
+    // Z02-b: a 'browser' (time outside the game loop: GPU / other processes) or 'gc' record is not its top owner's
+    // fault: charging the whole frame to the busiest system made physics look like 23 s of hitches on a busy machine
+    const o = x.kind === 'shader' ? `shader ${(x.owners ?? x.programs ?? ['?']).slice(0, 2).join(', ')}` : x.kind === 'browser' ? 'browser (GPU / outside the loop)' : x.kind === 'gc' ? 'gc (all allocators)' : ownerOf(x.top?.[0]?.[0], features) || x.kind;
     owners[o] = (owners[o] ?? 0) + x.ms;
   }
   const fails = done.filter((a) => a.fail).map((a) => a.label);
@@ -295,7 +298,7 @@ export default async function (page, h) {
   say('');
   say(`behind the full-screen fade (invisible, still worth fixing): ${sum('c100')} frames > 100 ms · worst ${Math.max(0, ...all.map((r) => r.cmax ?? 0))} ms (marked ~ above)`);
   say(`frames ${sum('frames')} · >33 ms ${sum('o33')} · >50 ms ${sum('o50')} · >100 ms ${sum('o100')} · hitch records ${Object.values(kinds).reduce((s, v) => s + v, 0)} (${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none'})`);
-  say(`origin shift: ${worstShift ? `worst ${worstShift.total} ms (budget 8) · bodies ${worstShift.bodies} (${worstShift.bodyCount}) · colliders ${worstShift.colliders} (${worstShift.colliderCount} parentless) · scene ${worstShift.scene} · CityData ${worstShift.data} · listeners ${worstShift.listeners}: ${worstShift.top.slice(0, 4).map((x) => `${x[0]} ${x[1]}`).join(', ')}` : 'none crossed'}`);
+  say(`origin shift: ${worstShift ? `worst ${worstShift.total} ms (budget 8) · bodies ${worstShift.bodies} (${worstShift.bodyCount}) · colliders ${worstShift.colliders} (${worstShift.colliderCount} parentless) · scene ${worstShift.scene} · CityData ${worstShift.data} · listeners ${worstShift.listeners}: ${worstShift.top.slice(0, 4).map((x) => `${x[0]} ${x[1]}`).join(', ')} (during "${worstShift.action}")` : 'none crossed'}`);
   say(`hitch ms by culprit: ${Object.entries(owners).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ') || '-'}`);
   if (alloc) say(`allocation city drive: ${alloc.kbPerS} kB/s (budget < 50)`);
   if (mats) say(`material variants (Z02-b): ${mats.families} materials drawn as several kinds / passes · ${mats.variants} variants · ${mats.doublePass} transparent DoubleSide (three's double pass) · programs ${mats.programs}`);
