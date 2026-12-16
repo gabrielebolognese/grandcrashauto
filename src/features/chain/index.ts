@@ -370,7 +370,8 @@ registerAgentState('chains', () => {
     const c = sys!.counts(e.site);
     return { id: sys!.idOf(e.site), kind: e.site.kind, name: e.site.name, dist: Math.round(e.dist), nodes: e.site.nodes.length, ...c, active: e.site.active };
   });
-  return { ...sys.stats, loaded: sys.stats.sites, sites };
+  const sh = sys.shells as { active?: number; launched?: number; bursts?: number } | null;
+  return { ...sys.stats, loaded: sys.stats.sites, sites, shells: sh ? { flying: sh.active ?? 0, launched: sh.launched ?? 0, bursts: sh.bursts ?? 0 } : null };
 });
 
 registerSpawnable({
@@ -423,7 +424,7 @@ registerGodItem({
 });
 registerGodItem({
   id: 'chain.skyshow', tab: 'chaos', section: 'Chain reactions', label: 'Night sky show (fireworks factory)', icon: '🎆', feature: NAME, kind: 'button',
-  onPress: () => gctx && gctx.commands.run('night; chain go fireworks air; wait 7; chain ignite fireworks magazine; wait 1; watch chain'),
+  onPress: () => gctx && gctx.commands.run('night; chain go fireworks air; wait 7; chain ignite fireworks; wait 1; watch chain'),
   command: 'night; chain go fireworks air; wait 7; chain ignite fireworks; watch chain',
 });
 registerGodItem({

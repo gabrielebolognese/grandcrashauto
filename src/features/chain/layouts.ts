@@ -249,7 +249,7 @@ function depot(seed: number): Layout {
   b.rack(-150, 38, 150, 38, 5.5, 4, 60, rng);
   b.rack(70, -100, 70, 36, 5.5, 3, 50, rng);
   // truck loading rack: canopy + 4 pump nodes
-  const rx = 60, rz = S.hz - 38;
+  const rx = 60, rz = 52;
   b.box(rx, 6.2, rz, 46, 0.7, 16, CREAM, -1, 0);
   b.box(rx, 6.9, rz, 46.4, 0.4, 16.4, CORAL, -1, 0);
   for (const px of [-21, 21]) for (const pz of [-6.5, 6.5]) b.box(rx + px, -0.3, rz + pz, 0.6, 6.6, 0.6, STEEL, -1, 1);
@@ -285,12 +285,12 @@ function refinery(seed: number): Layout {
   // main spine (east-west) + a cross spine (north-south) between the units
   b.rack(-265, 0, 250, 0, 7, 5, 64, rng);
   b.rack(-80, -185, -80, 150, 7, 4, 60, rng);
-  // tank farm on the east: 3 rows × 4
-  b.tankRow(95, 275, -150, 4, rng, 26, 36, 14, 19, [WHITE, WHITE, 0xeef3f4, WHITE]);
-  b.tankRow(95, 275, -78, 4, rng, 24, 32, 13, 18, [WHITE, 0xeef3f4, WHITE]);
-  b.tankRow(95, 275, 70, 4, rng, 22, 30, 12, 17, [WHITE, WHITE, 0xf0ebdf]);
-  // LPG spheres on the west
-  for (let k = 0; k < 4; k++) b.sphere(-250 + (k % 2) * 30, -165 + Math.floor(k / 2) * 32, 16);
+  // tank farm on the east: 3 rows × 4 south of the spine (the nearest row is fed by it)
+  b.tankRow(95, 275, -160, 4, rng, 26, 34, 14, 19, [WHITE, WHITE, 0xeef3f4, WHITE]);
+  b.tankRow(95, 275, -100, 4, rng, 24, 32, 13, 18, [WHITE, 0xeef3f4, WHITE]);
+  b.tankRow(95, 275, -40, 4, rng, 22, 30, 12, 17, [WHITE, WHITE, 0xf0ebdf]);
+  // LPG spheres in a row north of the spine
+  for (let k = 0; k < 4; k++) b.sphere(110 + k * 40, 42, 16);
   // flare stack with its constant flame (NW corner)
   b.cyl(-262, -0.5, 150, 3.2, 86, STEEL_L, -1, 2);
   for (let k = 1; k < 6; k++) b.cyl(-262, k * 14, 150, 3.5, 3, k % 2 ? RED : WHITE, -1, 0);
@@ -313,25 +313,25 @@ function fireworks(seed: number): Layout {
   const b = new LB('fireworks');
   const rng = Rng.from(seed, 0xf14e);
   entrance(b, S.hz, LILAC);
-  // the magazine bunker at the back: earth-covered concrete (the finale)
-  const mg = b.node('magazine', 0, 3, -78, 12, 3.5, 7);
-  b.box(0, -0.4, -78, 24, 6.5, 14, CONCRETE, mg, 1);
-  b.part(PRISM, 0, 6, -78, 28, 4, 18, GREEN, mg, 0);
-  b.box(0, -0.3, -70.6, 5, 4.2, 0.4, RED, mg, 0);
+  // the magazine bunker at the back: earth-covered concrete (the finale: every shell left goes up at once)
+  const mg = b.node('magazine', 0, 3, -75, 12, 3.5, 7);
+  b.box(0, -0.4, -75, 24, 6.5, 14, CONCRETE, mg, 1);
+  b.part(PRISM, 0, 6, -75, 28, 4, 18, GREEN, mg, 0);
+  b.box(0, -0.3, -67.6, 5, 4.2, 0.4, RED, mg, 0);
   // five sheds in a row (each a node with stock inside)
   const shedCols = [BUTTER, PEACH, MINT, CREAM, LILAC];
   for (let k = 0; k < 5; k++) {
     const x = -88 + k * 44;
-    const n = b.node('shed', x, 3.5, -38, 12, 3.5, 8);
-    b.shed(x, -38, 24, 6.5, 15, shedCols[k], CORAL, n);
-    b.box(x, -0.3, -30.3, 4.5, 4.2, 0.3, DARK, n, 0);
+    const n = b.node('shed', x, 3.5, -45, 12, 3.5, 8);
+    b.shed(x, -45, 24, 6.5, 15, shedCols[k], CORAL, n);
+    b.box(x, -0.3, -37.3, 4.5, 4.2, 0.3, DARK, n, 0);
   }
-  // the yard: 30 crate stacks (60 crates) on pallets, in loose rows
+  // the yard: 30 crate stacks (60 crates) on pallets, 6 columns × 5 rows
   let c = 0;
   for (let row = 0; row < 5; row++) {
     for (let k = 0; k < 6; k++) {
-      const x = -80 + k * 32 + rng.range(-5, 5);
-      const z = -6 + row * 13 + rng.range(-2, 2);
+      const x = -75 + k * 30 + rng.range(-3, 3);
+      const z = -22 + row * 12 + rng.range(-1.5, 1.5);
       const n = b.node('crate', x, 1.6, z, 1.6, 1.6, 1.8);
       b.box(x, -0.1, z, 2.8, 0.25, 3.2, WOOD, n, 0);
       b.box(x, 0.15, z, 2.4, 1.5, 2.8, CRATE_COLORS[c % 7], n, 1);
@@ -339,10 +339,10 @@ function fireworks(seed: number): Layout {
       c++;
     }
   }
-  // mortar racks (decor) by the sheds, the office
+  // mortar racks (decor) between the sheds and the yard, the office
   for (let k = 0; k < 4; k++)
-    for (let t = 0; t < 6; t++) b.cyl(-70 + k * 46 + t * 1.2, -0.2, -58, 0.7, 2.2, DARK, -1, 0);
-  b.building(70, S.hz - 26, 26, 7, 14, CREAM, LILAC);
+    for (let t = 0; t < 6; t++) b.cyl(-70 + k * 46 + t * 1.2, -0.2, -31, 0.7, 2.2, DARK, -1, 0);
+  b.building(80, S.hz - 26, 26, 7, 14, CREAM, LILAC);
   b.box(0, -0.45, S.hz - 20, 2 * S.hx - 20, 0.6, 22, ASPHALT, -1, 0);
   b.aim = { x: 0, y: 8, z: -20 };
   return b.out(S.hx, S.hz);
@@ -354,37 +354,44 @@ function power(seed: number): Layout {
   const b = new LB('power');
   const rng = Rng.from(seed, 0x90e5);
   entrance(b, S.hz, BUTTER);
-  // two cooling towers on the west (they collapse)
-  for (const z of [-80, 45]) {
-    const n = b.node('tower', -165, 60, z, 46, 60, 46);
-    b.part(TOWER, -165, -1, z, 92, 121, 92, 0xe6e1d6, n, 2);
+  // two cooling towers on the west (they collapse when the boiler goes)
+  for (const z of [-75, 40]) {
+    const n = b.node('tower', -130, 60, z, 46, 60, 46);
+    b.part(TOWER, -130, -1, z, 92, 121, 92, 0xe6e1d6, n, 2);
   }
-  // turbine hall + boiler house + chimney
-  b.building(30, -70, 130, 28, 46, CREAM, STEEL);
-  const boiler = b.node('boiler', 120, 26, -70, 22, 26, 22);
-  b.building(120, -70, 44, 52, 44, PEACH, DARK, boiler);
-  b.cyl(175, -0.5, -110, 9, 160, WHITE, -1, 2);
-  for (let k = 0; k < 4; k++) b.cyl(175, 120 + k * 10, -110, 9.3, 5, k % 2 ? RED : WHITE, -1, 0);
-  // fuel-oil tanks behind the boiler
-  for (let k = 0; k < 3; k++) b.tank(200 + (k % 2) * 30, -160 + k * 26, 18, rng.range(11, 14), 0xeef3f4);
-  // transformer yard (north-east): 4 × 3 transformers between gantries
+  // turbine hall + boiler house (the plant's big blast: it reaches everything) + chimney
+  b.building(-5, -20, 130, 28, 46, CREAM, STEEL);
+  const boiler = b.node('boiler', 95, 26, -20, 22, 26, 22);
+  b.building(95, -20, 44, 52, 44, PEACH, DARK, boiler);
+  b.cyl(40, -0.5, -72, 9, 160, WHITE, -1, 2);
+  for (let k = 0; k < 4; k++) b.cyl(40, 120 + k * 10, -72, 9.3, 5, k % 2 ? RED : WHITE, -1, 0);
+  // fuel-oil tanks south of the boiler
+  for (let k = 0; k < 3; k++) b.tank(70 + k * 32, -95 - (k % 2) * 6, 18, rng.range(11, 14), 0xeef3f4);
+  // transformer yard right beside the boiler house: 4 × 3, sparking from one to the next
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < 3; j++) {
-      const x = 60 + i * 38, z = 60 + j * 34;
+      const x = 137 + i * 22, z = -40 + j * 20;
       const n = b.node('transformer', x, 3, z, 4, 3, 3);
       b.box(x, -0.3, z, 7.5, 5.8, 5.5, 0x7f8c8d, n, 1);
       for (let t = -1; t <= 1; t++) b.cyl(x + t * 2.2, 5.5, z, 0.5, 3.2, 0xd0c8b8, n, 0);
       b.box(x + 4.3, -0.3, z, 0.6, 4.2, 4.5, DARK, n, 0);
     }
   for (let i = 0; i <= 4; i++) {
-    const x = 41 + i * 38;
-    b.box(x, -0.3, 75, 0.7, 18, 0.7, STEEL_L, -1, 1);
-    b.box(x, 17.5, 94, 0.5, 0.5, 46, STEEL_L, -1, 0);
-    b.box(x, -0.3, 113, 0.7, 18, 0.7, STEEL_L, -1, 1);
+    const x = 126 + i * 22;
+    b.box(x, -0.3, -54, 0.7, 18, 0.7, STEEL_L, -1, 1);
+    b.box(x, 17.5, -21, 0.5, 0.5, 66, STEEL_L, -1, 0);
+    b.box(x, -0.3, 12, 0.7, 18, 0.7, STEEL_L, -1, 1);
+  }
+  // coal yard + a line of pylons leaving the plant (scenery)
+  for (let k = 0; k < 3; k++) b.part(PRISM, -20 + k * 34, -0.4, 95, 28, 9, 40, 0x34363c, -1, 0);
+  for (let k = 0; k < 4; k++) {
+    const x = 150 + k * 18, z = 70 + k * 28;
+    b.box(x, -0.3, z, 1.2, 30, 1.2, STEEL_L, -1, 1);
+    b.box(x, 26, z, 12, 0.5, 0.6, STEEL_L, -1, 0, 0.6);
   }
   b.box(0, -0.45, S.hz - 22, 2 * S.hx - 30, 0.6, 26, ASPHALT, -1, 0);
   b.building(-60, S.hz - 36, 30, 8, 14, CREAM, BUTTER);
-  b.aim = { x: -40, y: 40, z: 0 };
+  b.aim = { x: -10, y: 40, z: -20 };
   return b.out(S.hx, S.hz);
 }
 
@@ -460,4 +467,95 @@ export function meanFuse(L: Layout): number {
     n++;
   }
   return n ? s / n : 2;
+}
+
+// ─────────────────────────────── ignition graph (pure) ───────────────────────────────
+/** Distance (m) from a site-frame point to a node's oriented box. */
+function boxDist(px: number, py: number, pz: number, n: NodeSpec): number {
+  const dx = px - n.x, dy = py - n.y, dz = pz - n.z;
+  const c = Math.cos(n.yaw), s = Math.sin(n.yaw);
+  const lx = dx * c - dz * s, lz = dx * s + dz * c;
+  const ex = Math.max(0, Math.abs(lx) - n.hx), ey = Math.max(0, Math.abs(dy) - n.hy), ez = Math.max(0, Math.abs(lz) - n.hz);
+  return Math.sqrt(ex * ex + ey * ey + ez * ez);
+}
+
+/** Approximate box-to-box gap: the source sampled along its long axis (pipes), each sample to the target box. */
+export function nodeGap(a: NodeSpec, b: NodeSpec): number {
+  const long = a.hz > 2 * Math.max(a.hx, a.hy);
+  const ux = Math.sin(a.yaw), uz = Math.cos(a.yaw);
+  let best = Infinity;
+  const steps = long ? 4 : 0;
+  for (let k = -steps; k <= steps; k++) {
+    const t = steps ? (k / steps) * a.hz : 0;
+    const d = boxDist(a.x + ux * t, a.y, a.z + uz * t, b);
+    if (d < best) best = d;
+  }
+  // the source's own size: measured from its surface (≈ its smaller half extent)
+  return Math.max(0, best - Math.min(a.hx, a.hz));
+}
+
+export interface IgnitionGraph {
+  /** CSR: i → nodes within its igniteR (box gap). */
+  edgeStart: Int32Array;
+  edges: Int32Array;
+  /** CSR: i → nodes within `gap` m (fire catches). */
+  nearStart: Int32Array;
+  near: Int32Array;
+}
+
+export function ignitionGraph(L: Layout, gap: number): IgnitionGraph {
+  const N = L.nodes.length;
+  const eStart = new Int32Array(N + 1), nStart = new Int32Array(N + 1);
+  const e: number[] = [], nr: number[] = [];
+  for (let i = 0; i < N; i++) {
+    const a = L.nodes[i];
+    const da = CHAIN_KINDS[a.kind];
+    eStart[i] = e.length;
+    nStart[i] = nr.length;
+    for (let j = 0; j < N; j++) {
+      if (j === i) continue;
+      const g = nodeGap(a, L.nodes[j]);
+      if (da.igniteR > 0 && g < da.igniteR) e.push(j);
+      if (da.fire > 0 && g < gap) nr.push(j);
+    }
+  }
+  eStart[N] = e.length;
+  nStart[N] = nr.length;
+  return { edgeStart: eStart, edges: Int32Array.from(e), nearStart: nStart, near: Int32Array.from(nr) };
+}
+
+/**
+ * Expected length (s) of a chain lit at `start` with pacing 1: shortest fuse paths (each node burns its mean fuse,
+ * then lights its graph neighbours), the last node to blow. `depth` = BFS hops of the farthest reached node.
+ */
+export function chainEstimate(L: Layout, g: IgnitionGraph, start: number): { seconds: number; depth: number; reach: number } {
+  const N = L.nodes.length;
+  const t = new Float64Array(N).fill(Infinity);
+  const hop = new Int16Array(N).fill(-1);
+  const done = new Uint8Array(N);
+  t[start] = 0;
+  hop[start] = 0;
+  let seconds = 0, depth = 0, reach = 0;
+  for (;;) {
+    let i = -1, bt = Infinity;
+    for (let k = 0; k < N; k++) if (!done[k] && t[k] < bt) {
+      bt = t[k];
+      i = k;
+    }
+    if (i < 0) break;
+    done[i] = 1;
+    reach++;
+    const f = CHAIN_KINDS[L.nodes[i].kind].fuse;
+    const end = t[i] + (f[0] + f[1]) / 2;
+    if (end > seconds) seconds = end;
+    if (hop[i] > depth) depth = hop[i];
+    for (let k = g.edgeStart[i]; k < g.edgeStart[i + 1]; k++) {
+      const j = g.edges[k];
+      if (!done[j] && end < t[j]) {
+        t[j] = end;
+        hop[j] = hop[i] + 1;
+      }
+    }
+  }
+  return { seconds, depth, reach };
 }

@@ -241,6 +241,15 @@ export class Audio implements IAudio {
         });
       } else this.later(e.position, (p) => this.sfx?.bang(p, e.radius));
     });
+    // T5 hook (S07): fireworks over a burning fireworks factory — burst booms and crackle pops (distance-delayed)
+    ev.on('chain.sfx', (e) => {
+      if (e.kind === 'burst') this.later(e.position, (p) => this.sfx?.bang(p, e.size), CONFIG.audio.farMaxDistance * 1.2);
+      else
+        this.later(e.position, (p) => {
+          const s = this.live();
+          if (s) for (let k = 0; k < 7; k++) s.pop(s.now + 0.4 + k * 0.05 + Math.random() * 0.07, e.size * (0.25 + Math.random() * 0.4), p);
+        });
+    });
     // T4 hook (F04): meteors — the incoming roar and the sonic boom (distance-delayed), the airburst bang
     ev.on('meteors.sfx', (e) => {
       if (e.kind === 'roar') this.live()?.meteorRoar(e.seconds, e.gain, e.big);

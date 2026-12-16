@@ -11,8 +11,9 @@ import type { StructureInstance } from '../structures/Streamer';
 import type { StructureSite } from '../structures/types';
 import { CHAIN } from './config';
 import { CHAIN_KINDS, SITE_LABEL, SITE_SIZE, kindOfType, type ChainKindDef, type ChainNodeKind, type ChainSiteKind } from './gen';
-import { BOX, CYL, SPH, TANK, TOWER, fuelDump, gasStation, meanFuse, siteLayout, type Layout, type NodeSpec } from './layouts';
+import { BOX, TANK, chainEstimate, fuelDump, gasStation, ignitionGraph, siteLayout, type IgnitionGraph, type Layout, type NodeSpec } from './layouts';
 import { ChainRender } from './render';
+import { Shells } from './Shells';
 
 /**
  * S07 · The chain engine (feature `chain`, slot fx). A site = a layout (parts + nodes) placed at an ABSOLUTE pose;
@@ -98,6 +99,7 @@ export interface ChainSite {
   /** per part: 0 normal, 1 hidden, 2 wreck (custom matrix) */
   state: Uint8Array;
   nodes: ChainNode[];
+  graph: IgnitionGraph;
   edgeStart: Int32Array;
   edges: Int32Array;
   nearStart: Int32Array;
@@ -198,6 +200,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
 
   init(): void {
     this.render.init();
+    this.shells = new Shells(this.ctx);
     const off = this.ctx.damage?.onRestore?.((o) => this.onDamageRestore(o));
     if (off) this.offs.push(off);
   }
@@ -225,6 +228,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const s: ChainSite = {
       key, kind, name, layout, ax, ay, az, yaw, cs: Math.cos(yaw), sn: Math.sin(yaw), radius: Math.hypot(layout.hx, layout.hz),
       slots: new Int32Array(P).fill(-1), char: new Float32Array(P), state: new Uint8Array(P), nodes: [],
+      graph: { edgeStart: new Int32Array(1), edges: new Int32Array(0), nearStart: new Int32Array(1), near: new Int32Array(0) },
       edgeStart: new Int32Array(1), edges: new Int32Array(0), nearStart: new Int32Array(1), near: new Int32Array(0),
       active: false, t0: 0, pacing: 1, firstBig: false, lastBlast: -1e9, exploded: 0, burning: 0, bigN: 0, columnT: 0,
       phys: 0, cols: new Array(P).fill(null), physGen: 0, flare: null, flareAnchor: null, root, hidden: false, disposed: false, source, site,
@@ -284,60 +288,28 @@ export class ChainSystem implements FeatureSystem, ChainApi {
   }
 
   private buildGraph(s: ChainSite): void {
-    const N = s.nodes.length;
-    const eStart = new Int32Array(N + 1), nStart = new Int32Array(N + 1);
-    const e: number[] = [], nr: number[] = [];
-    const gap = CHAIN.fireGap;
-    for (let i = 0; i < N; i++) {
-      const a = s.nodes[i];
-      eStart[i] = e.length;
-      nStart[i] = nr.length;
-      for (let j = 0; j < N; j++) {
-        if (j === i) continue;
-        const b = s.nodes[j];
-        const d = Math.hypot(a.ax - b.ax, a.ay - b.ay, a.az - b.az);
-        if (a.def.igniteR > 0 && d - b.r < a.def.igniteR) e.push(j);
-        if (a.def.fire > 0 && d - a.r - b.r < gap) nr.push(j);
-      }
-    }
-    eStart[N] = e.length;
-    nStart[N] = nr.length;
-    s.edgeStart = eStart;
-    s.edges = Int32Array.from(e);
-    s.nearStart = nStart;
-    s.near = Int32Array.from(nr);
+    const g = ignitionGraph(s.layout, CHAIN.fireGap);
+    s.graph = g;
+    s.edgeStart = g.edgeStart;
+    s.edges = g.edges;
+    s.nearStart = g.nearStart;
+    s.near = g.near;
   }
 
-  /** BFS depth over the ignition graph from node `start` (hops). */
+  /** BFS depth (hops) of the farthest node a chain lit at `start` reaches. */
   depthFrom(s: ChainSite, start: number): number {
-    const N = s.nodes.length;
-    const lvl = new Int16Array(N).fill(-1);
-    const q = new Int32Array(N);
-    let h = 0, t = 0, max = 0;
-    lvl[start] = 0;
-    q[t++] = start;
-    while (h < t) {
-      const i = q[h++];
-      for (let k = s.edgeStart[i]; k < s.edgeStart[i + 1]; k++) {
-        const j = s.edges[k];
-        if (lvl[j] >= 0) continue;
-        lvl[j] = lvl[i] + 1;
-        if (lvl[j] > max) max = lvl[j];
-        q[t++] = j;
-      }
-    }
-    return max;
+    return chainEstimate(s.layout, s.graph, start).depth;
   }
 
-  /** The node whose ignition walks the longest (max BFS depth; big nodes first). */
+  /** The node whose ignition walks the longest (max depth, then the longest estimated chain). */
   bestStart(s: ChainSite): number {
-    let best = 0, bd = -1;
+    let best = 0, bd = -1, bs = -1;
     for (let i = 0; i < s.nodes.length; i++) {
-      const d = s.nodes[i].def;
-      if (d.blastR <= 0) continue;
-      const v = this.depthFrom(s, i) * 2 + (d.big ? 1 : 0);
-      if (v > bd) {
-        bd = v;
+      if (s.nodes[i].def.blastR <= 0) continue;
+      const e = chainEstimate(s.layout, s.graph, i);
+      if (e.depth > bd || (e.depth === bd && e.seconds > bs)) {
+        bd = e.depth;
+        bs = e.seconds;
         best = i;
       }
     }
@@ -548,6 +520,12 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     n.bi = this.burning.length;
     this.burning.push(n);
     this.startFire(n);
+    // fireworks stock starts going up while it burns (the rest goes with the blast)
+    if (n.def.shells > 0 && n.spec.kind !== 'magazine' && this.shells) {
+      const q = CHAIN.shellScale[this.ctx.quality.level ?? 'medium'] ?? 0.6;
+      const k = Math.round(n.def.shells * q * 0.3);
+      if (k > 0) this.shells.launch(n, k, false);
+    }
     // neighbours within the fire gap catch after a while (fire within 8 m)
     for (let k = s.nearStart[n.i]; k < s.nearStart[n.i + 1]; k++) {
       const m = s.nodes[s.near[k]];
@@ -563,9 +541,10 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     s.t0 = this.clock;
     s.firstBig = false;
     s.bigN = 0;
-    const depth = Math.max(1, this.depthFrom(s, first.i));
+    // fuses scale so the whole walk (shortest fuse paths from this node) lasts the site's target (~30 s)
+    const est = chainEstimate(s.layout, s.graph, first.i);
     const target = SITE_SIZE[s.kind].target;
-    s.pacing = Math.min(CHAIN.pacingMax, Math.max(CHAIN.pacingMin, target / (depth * meanFuse(s.layout))));
+    s.pacing = Math.min(CHAIN.pacingMax, Math.max(CHAIN.pacingMin, target / Math.max(1, est.seconds)));
     s.columnT = 1.5;
     const p = this.toLocal(s, s.layout.aim.x, 0, s.layout.aim.z, this.evPos);
     this.ctx.events.emit('chain.started', { site: s.key, kind: s.kind, name: s.name, position: p });
@@ -714,8 +693,10 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     }
     if (d.shells > 0 && this.shells) {
       const q = CHAIN.shellScale[ctx.quality.level ?? 'medium'] ?? 0.6;
-      this.shells.launch(n, Math.max(1, Math.round(d.shells * q)), n.spec.kind === 'magazine');
+      const finale = n.spec.kind === 'magazine';
+      this.shells.launch(n, Math.max(1, Math.round(d.shells * q * (finale ? 1 : 0.7))), finale);
     }
+    if (n.spec.kind === 'magazine') this.finale(n);
     if (d.big && !s.firstBig) {
       s.firstBig = true;
       try {
@@ -727,6 +708,20 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     }
     s.lastBlast = this.clock;
     this.updateMark(s);
+  }
+
+  /** The fireworks magazine: a white flash over the valley and the whole factory goes at once. */
+  private finale(n: ChainNode): void {
+    const s = n.site, ctx = this.ctx, o = ctx.origin.offset;
+    try {
+      const kit = (ctx.fx as unknown as { particleKit?: { flash(x: number, y: number, z: number, p: number, d: number, r: number, delay?: number, cr?: number, cg?: number, cb?: number): void } | null }).particleKit;
+      kit?.flash(n.ax - o.x, n.ay + 40, n.az - o.z, 900000, 1.6, 3000, 0, 1, 1, 1);
+    } catch {
+      /* fx not ready */
+    }
+    for (const m of s.nodes) if (m !== n && m.state !== GONE) this.igniteNode(m, true);
+    ctx.events.emit('toast', { text: `🎆 ${s.name}: FINALE!`, ms: 2600 });
+    ctx.events.emit('bigMoment', { position: this.evPos.set(n.ax - o.x, n.ay + 60, n.az - o.z), score: 2, kind: 'chain.finale', radius: 300 });
   }
 
   /** D08-style: the blast races along the pipe (D01 chain: a small blast every 9 m at 40 m/s). */

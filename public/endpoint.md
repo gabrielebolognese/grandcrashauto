@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 254 · 2026-12-16
+Endpoint version: 255 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2656,6 +2656,13 @@ cooling towers telescoping down into their own dust. The first big blast dips in
 over the site. Burnt sites stay burnt (charred wrecks) while loaded; `chains reset`, Reset destruction or leaving the
 area rebuilds them.
 
+**Night sky show (fireworks factory):** every burning crate stack and shed sends its stored shells up (~600 over the
+30 s chain on high, ~360 medium, ~150 low): peonies, gold willows, crackles, rings, chrysanthemums with gold tails and
+two-colour bursts 100–250 m up, each lighting the valley in its colour (pooled flash lights, no new lights), with
+booms and crackle pops delayed by distance. Some shells skitter low over the yard and set more crates off. When the
+earth-covered magazine goes, every shell left launches at once, the rest of the factory detonates and a white flash
+lights everything for kilometres ("🎆 … FINALE!"). It works by day too; at night (`night`) it is the show.
+
 Commands:
 - `chains` → nearest sites first: `id · name · distance · nodes: intact / burning / exploded` (+ not-loaded lattice
   sites with their key). State: `gca.json().features.chains.sites` = `[{ id, kind, name, dist, nodes, intact, burning, exploded, active }]`.
@@ -2669,6 +2676,9 @@ Commands:
 - Targets: `target refinery`, `fly hammerhead target refinery in 12`, `target fireworks`, `target gas station`,
   `target power plant` (aim = the next intact big node).
 - Map: a burning site glows on the chaos layer, e.g. `Refinery · 12/40`.
+
+Filmable scene — "Fireworks finale": `night; chain go fireworks air; wait 8; chain ignite fireworks; wait 1; watch chain`,
+film 35 s (state: `gca.json().features.chains.shells` = `{ flying, launched, bursts }`).
 
 Filmable scene — "Refinery unzips": `chain go refinery air; wait 8; chain ignite refinery; wait 1; watch chain`,
 film 40 s. Or by hand: `fly hammerhead target refinery in 12` and fire a missile into the first tank.
@@ -3577,6 +3587,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v255 · 2026-12-16:** Light a fireworks factory and its whole stock goes up over ~30 s: peonies, willows, crackles and rings 100–250 m up colouring the valley, ending in a magazine finale and a white flash. Try at night: Tab → Chaos → Night sky show (or: night; chain go fireworks air; chain ignite fireworks; watch chain).
 
 - **v254 · 2026-12-16:** Every city titan's spiral road is now joined to the road network: an access spur from the nearest country road ends at the ramp's foot (signposted '<titan> Spiral Road'). Try: biome go titans, then spiral go and drive back down the spur, or follow the signs from any forest road.
 
