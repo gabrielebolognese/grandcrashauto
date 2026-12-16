@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 529 · 2026-12-16
+Endpoint version: 530 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7034,6 +7034,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v530 · 2026-12-16:** Lane notes for tornadoes (no gameplay change).
 
 - **v529 · 2026-12-16:** F07: tornadoes touch down out of a green-grey storm, suck up cars (yours too), debris, people and cows, and fling them hundreds of metres; firenado over fires, waterspout over water. Tab → Spawn → Tornadoes or Tab → Chaos → Tornado (size, chase me, FIRENADO); command 'tornado big ahead 400 chase'.
 

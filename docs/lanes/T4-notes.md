@@ -580,6 +580,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Registered: spawnables `tornado.small|big|monster` (how 'front' → 400 m ahead), god items (Chaos → Tornado: size
     choice, 400 m ahead, chase toggle, FIRENADO, end), chaos event `tornado` (Wild+, variant = size), Codex F07, command
     `tornado` (aliases tornadoes, twister), agent state `tornado`. Unverified in a browser (user rule): the two shaders.
+  - F07 follow-ups: F11 should replace the re-triggered `meteors.sfx` roar with a positional freight-train loop (+ the
+    Doppler moo of lifted cows); F03 could take a lifted cow as a subject (C05 has no per-animal Object3D handle yet);
+    `scripts/scenarios/f07.mjs` + the G13 `tornado-farm` preset run skipped (user rule); the funnel / wall-cloud shaders
+    and the acceptance numbers (car > 100 m in 10 s, lands > 400 m away) are unmeasured.
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
