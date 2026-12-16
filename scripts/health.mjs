@@ -94,13 +94,16 @@ const featRoot = join(root, 'src/features');
 for (const name of readdirSync(featRoot).filter((n) => !n.startsWith('_') && statSync(join(featRoot, n)).isDirectory())) {
   const t = walk(join(featRoot, name), /\.ts$/).map((p) => readFileSync(p, 'utf8')).join('\n');
   const ids = [...t.matchAll(/ids:\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1]));
+  // an explicit `ids: []` = a host feature (a service other features plug into, e.g. structures → wonders):
+  // its Codex / fragment belong to the features it hosts, it only needs a command or state
+  const host = !ids.length && /ids:\s*\[\s*\]/.test(t);
   const lack = [];
-  if (!ids.length) lack.push('ids');
-  if (!/registerCodex\(/.test(t)) lack.push('Codex');
+  if (!ids.length && !host) lack.push('ids');
+  if (!host && !/registerCodex\(/.test(t)) lack.push('Codex');
   if (!/registerAgentCommand\(|registerAgentState\(|install\w*Commands\(/.test(t)) lack.push('command/state');
   for (const id of ids) if (!fragFiles.some((f) => f === id + '.md' || f.startsWith(id + '-'))) lack.push(`fragment ${id}.md`);
   if (lack.length) warn(`${name} (${ids.join(',') || '?'}) lacks ${lack.join(', ')}`);
-  else ok(`${name} (${ids.join(',')})`);
+  else ok(`${name} (${host ? 'host feature, no ids' : ids.join(',')})`);
 }
 
 // ── keyframes (whole tree) ──

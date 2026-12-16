@@ -55,10 +55,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `node scripts/health.mjs --static --since <previous health run's main hash>` (endpoint version chain, §13 vs
   fragments, every registerAgentCommand name/alias in endpoint.md or a fragment, per-feature Codex/command/fragment,
   feature CSS scoping, duplicate `@keyframes`, shared-file removed lines, new backdrop-filter / light constructors).
-  It is the seed of Z11's `scripts/health.mjs` (`--quick/--full` steps still to build). Last runs: HEALTH-62 =
-  main 8026ef0 (v77); HEALTH-103 = smoked main 76d69e9 (v118), static through 938a610 (v122); next run:
-  `--since 938a610`. Lands keep arriving during a run: commit, `git rebase main`, re-run `--static --since <smoked
-  hash>` + typecheck before writing the log entry. No lane writes scenarios any more (build-don't-test): the
+  It is the seed of Z11's `scripts/health.mjs` (`--quick/--full` steps still to build). Last runs: HEALTH-103 =
+  smoked main 76d69e9 (v118), static through 938a610 (v122); HEALTH-148 = smoked 6049f54 (v163), static through
+  867b188 (v165); next run: `--since 867b188`. A feature with an explicit `ids: []` is a host service (S01's
+  `structures`): health.mjs only asks it for a command / state. Lands keep arriving during a run: commit, `git rebase
+  main`, re-run `--static --since <smoked hash>` + typecheck before writing the log entry. Cross-lane hook audit
+  (which commit edited another terminal's dirs, marked or not): map landed.log hashes → lane, `git show --name-only`
+  per commit vs the SPEC-PART4 §3 dirs (an ad-hoc node script, ~60 lines; Z11's `scripts/ownership.mjs` is still to build). No lane writes scenarios any more (build-don't-test): the
   "existing scenarios" of a health task are checked statically. The director's WITNESS take (F03) only rolls on
   medium+ with a bystander near: phone smoke frames may show it (9:16 window, REC / 4K captions) — not a bug.
   HEALTH-62: F03's shot label sat under the EXPLODE / RESET button (T1 hook in director.css: bottom-left);
@@ -252,8 +255,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (theme.css `.glass`, ui.css, flight.css) use `backdrop-filter` over the canvas (U03: drop them all at once).
 - From HEALTH-30: desktop smoke heap 188 → 225 MB in 12 lands (no forced GC: Z08 should measure after `gc()`),
   phone draw calls 104 → 116, phone triangles back to 362k (still > the 300k budget, Z07).
-- From HEALTH-103: desktop draw calls 120 → 136 in 41 lands (Z03: attribute with `perf/run.mjs` draw owners), desktop
-  triangles 446k, phone 387k (> 300k, Z07). Desktop `06-reset` frame showed the letterbox after reset (phone clean):
-  re-check; if the bars outlive a quiet reset, ask T2 (F03 cancels on `carReset`).
+- From HEALTH-103: desktop draw calls 120 → 136 in 41 lands (Z03: attribute with `perf/run.mjs` draw owners).
+  The "letterbox after reset" frame is closed (HEALTH-148): F03 drops the bars instantly on `carReset`; bars in the
+  `06-reset` frame = the take before SwiftShader ran the fade timer, or a new forced take (collapse / chain blast).
+- From HEALTH-148 (Z03 / Z04 / Z07 start here): triangles 446k → 531k desktop, 387k → 445k phone (300k budget), calls
+  136 → 152 desktop, 128 → 139 phone (150 budget), programs 74 → 82, heap 218 → 240 MB. Suspects new in that smoke:
+  P04 REAL sky planes (≤ 10 full models within 6 km on medium, `CONFIG.missiles.traffic.count`), S01 wonders in view
+  from the city (arch 7–10 km at mid LOD, sentinels, tether, pyramid; `CONFIG.features.wonders.view` 30–52 km),
+  V02's 28 cars in the parking lots, R01-b bridges, B01 Lake City (v164, not smoked yet).
 - From HEALTH-62: shader programs 67 → 75 desktop in 29 lands (Z02 warm-up must compile the new feature materials),
   desktop triangles 388k → 423k, phone 362k → 405k (Z03 / Z07: airports, fleet, W02 spires?), bodies flat (271).

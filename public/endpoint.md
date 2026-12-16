@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 167 · 2026-12-16
+Endpoint version: 168 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1328,7 +1328,7 @@ the camera back.
 
 | Command | Effect |
 |---|---|
-| `ghost` | your planes in the sky: id, altitude, speed, dive angle, impact countdown |
+| `ghost` (alias `leavebehind`) | your planes in the sky: id, altitude, speed, dive angle, impact countdown |
 | `ghost watch [#id]` | WATCH IT: the director follows your newest (or that) plane down to the crash |
 | `ghost drop [#id]` | it falls now (hit: no more flying, gravity) |
 | `ghost on` / `ghost off` | leave-behind on (default) / off (a plane you leave goes back to its stand) |
@@ -2499,6 +2499,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v168 · 2026-12-16:** Health check after 148 lands: the game boots clean on desktop and phone with wonders, busy skies, shockwaves and artillery in. The ghost command (your empty planes still in the sky) is now documented under its alias leavebehind too: become plane.jumbo agl 2500; wait 3; become foot; leavebehind.
 
 - **v167 · 2026-12-16:** The Halcyon ferries and the terminal ramp no longer create garbage every physics step (steadier frame times near the terminal).
 

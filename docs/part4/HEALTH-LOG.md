@@ -18,6 +18,45 @@ GREEN = nothing to do. YELLOW = works, but a budget or doc drifts (noted under W
 reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-part-4, desktop medium: 115 calls,
 383k triangles, 197 bodies, 177 MB, 64 programs). Rule: one smoke run per health task (desktop + `--mobile`).
 
+## 2026-12-16 09:25 UTC · HEALTH-148 · main 6049f54 (endpoint v163) · YELLOW
+Lands since HEALTH-103 (43, v123–v165): S01 wonders ×5 (arch, pyramids / sentinels / monoliths, tether + ring walls,
+chaos, falling planes; T4), P04 busy skies + airports alive + go-arounds ×3 (T7), V02 28 cars + specials + turntable +
+icons + night headlights ×6 (T6), R01-b / R01-c bridges, roads to the wonders, viewpoint card, map pile-ups ×6 (T5),
+U02 live map ×3 + G03 leave-behind ×3 (T2), F01 heat haze / white-out + F02 shockwaves ×5 + notes (T8), W03-b solid
+nature + whole-world map at 5,000 km (T3), blast waves blow tyres (T6), Z02 hitch hunter ×4 + agent INTERCEPT line +
+HEALTH-103 (T1). v164 (B01 Lake City waterfront, T3) and v165 (X05 artillery barrage, T7) landed during the run:
+statically checked (own folders, ABSOLUTE positions + `origin.offset` at use, scoped CSS, typecheck), not smoked.
+- Checks: typecheck ok (v165 too) · build ok (smoke build) · smoke desktop ok · smoke phone ok · page errors 0 ·
+  console errors 0 (SwiftShader "GPU stall due to ReadPixels" only) · error overlay empty (no duplicate bindings /
+  slots / commands / ids with wonders, sky traffic, specials, shockwaves, artillery in) · car reset ok on both
+  (`exploded: false`, back at spawn) · endpoint ok (v165 = changelog head, v1–v165 contiguous, §13 = the 40 fragments,
+  85 command names / aliases documented after this run's fix) · registry ok (30 features; `structures` = S01's host
+  service with `ids: []`) · shared files add-only (only `spur` widened with `sites: true`, R01-c's own section) · CSS
+  scoped, 77 `@keyframes` unique, no new `backdrop-filter`, no runtime lights (F02's streetlight blink dims the pooled
+  lights: marked T8 hook in NightLights.ts) · ownership: every cross-lane edit is a marked hook (Audio.ts S01,
+  PlayerVehicle.ts / Post.ts F01, uniforms.ts / terrain material / NightLights F02; largest: T3's map tileGen +25 / −15
+  for the 5,000 km map) ·
+  floating origin: wonders / structures / chaos / leave-behind / sky traffic / shockwave / lake city / artillery either
+  handle `originShift` or keep ABSOLUTE positions · `alerts.md` still does not exist (nothing to handle).
+- Perf desktop: 152 calls (+37 vs baseline; HEALTH-103: 136) · 531k tris (+39 %; 446k) · 282 bodies (+85; 282) ·
+  240 MB (+63; 218) · 82 programs (+18; 74). Phone: 139 calls (128; budget 150) · 445k tris (387k; budget 300k) ·
+  276 bodies (275) · 228 MB (215) · 82 programs (76). Load 36 s desktop / 21 s phone (HEALTH-103: 42 / 22 s).
+- Broke: (1) G03 (T2): the `ghost` command's alias `leavebehind` was in no endpoint doc (the video maker could not
+  know it). (2) health.mjs (T1) flagged S01's host feature `structures` (`ids: []`, its Codex / fragment belong to
+  `wonders`) as lacking ids + Codex.
+- Action: (1) alias added to the `ghost` row of `public/endpoint/features/G03.md` (T2's fragment, one cell).
+  (2) health.mjs treats an explicit `ids: []` as a host feature (needs only a command or state).
+- Watch: triangles +85k desktop / +58k phone in one window: new in this smoke are P04's REAL sky planes (≤ 10 full
+  models within 6 km on medium, v122, never smoked before), S01's wonders (from the city: arch 7–10 km at mid LOD,
+  sentinels 12–17, tether 14–20, pyramid 21–26 km, all inside their 30–52 km view radii), V02's 28 cars in the lots,
+  R01-b bridges: Z03 attributes them with `perf.drawOwners()`, Z04 / Z07 cut them (phone 445k vs 300k; phone calls
+  139 vs 150 is the next budget to break) · programs 74 → 82 (wonders, F01 haze, F02 refraction, X05: Z02-b checks
+  they compile behind the loading bar) · heap 218 → 240 MB (Z08) · desktop `06-reset` frame showed the ORBIT take
+  still on the blast: SwiftShader ran the fade's timer after the 1.2 s screenshot (final state reset, phone frame
+  clean). F03 drops the bars instantly on `carReset` (Overlay `apply(false, instant)`), so HEALTH-103's bars over the
+  chase view were a NEW take after the reset (a forced moment such as a D02 collapse or chain blast going up later):
+  fine by design; ask T2 only if a reset with nothing burning nearby still gets bars.
+
 ## 2026-12-16 08:25 UTC · HEALTH-103 · main 76d69e9 (endpoint v118) · YELLOW
 Lands since HEALTH-62 (41): W03 biome files / reality wave / biome air + rings ×10 (T3), U02 map 2.0 ×3 (T2), S02-b far
 airports ×3 (T5), F06 chaos director ×5 (T4), D02 destructible cities ×4 + D02-b ×2 (T6), P02 SHOOT DOWN ×4 (T7),
