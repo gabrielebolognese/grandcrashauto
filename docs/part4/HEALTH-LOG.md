@@ -20,6 +20,39 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-16 11:50 UTC · HEALTH-245 · main ad4e23d (endpoint v260) · YELLOW
+Lands since HEALTH-224 (13, v248–v260): X02 loadout preset (T7), W06 craters / trenches in the terrain + `titan`
+alias back (T3), S07 chain-reaction sites ×3 (T5), B16-b roads up the titans + titans join the giants (T4 / T3), F03
+falling-giant shots (T2), V05 Damage 2.0 doors / hood / wheels off (T6), Z02-c ×2 (T1). v261–v265 (H02 ki blasts +
+Nova Beam ×3 (T8), V05 engine fires + fuel trail (T6), G03 wrecks stay on Become (T2)) landed during the run:
+statically checked + typecheck, not smoked.
+- Checks: typecheck ok (v265 too) · build ok (smoke build) · smoke desktop ok · smoke phone ok · page errors 0 ·
+  console errors: only SwiftShader ReadPixels warnings · error overlay empty on both · car reset ok on both
+  (`exploded: false`, back at spawn; the `06-reset` frames are the fade) · endpoint ok (v265 = changelog head, v1–v265
+  contiguous, §13 = the 61 fragments, 153 command names / aliases documented) · registry ok (46 features incl. the new
+  `heroBeams` H02) · shared files add-only · CSS scoped, 89 `@keyframes` unique, no new backdrop-filter, no runtime
+  lights · ownership: 0 unmarked cross-lane edits · floating origin: S07 (absolute site coords, roots are scene
+  children), V05 panels / torn wheels (vehicle debris, scene children), W06 mods (ABSOLUTE), H02 beams / trench and
+  V05 fuel trail (`originShift` handlers), G03 wrecks (fleet + G04 spawn cap) · no new scenario files ·
+  `alerts.md` still does not exist (nothing to handle).
+- Perf desktop: 151 calls (+36 vs baseline; HEALTH-224: 149) · 543k tris (+42 %; 531k) · 286 bodies (+89; 289) ·
+  240 MB (+63; 233) · 87 programs (+23; 89). Phone: 140 calls (145; budget 150) · 471k tris (473k; budget 300k) ·
+  286 bodies (290) · 237 MB (245) · 87 programs (87). Load 46 s desktop / 20 s phone (36 / 17 s; 8 lanes busy).
+- Broke: a PARTIAL D01 restore (`restoreAll({ near, radius })`, only S07's "Rebuild burnt chain sites" / `chains
+  reset` calls it, once per site) emitted `damage.restored` and ran every restore hook; seven listeners treated it as
+  a global restore: every W06 crater / trench healed, every felled tree and W04 giant stood up again (terrain, T3),
+  B16 titan sweep memory cleared (T3), neon fences + kit mended (B23, T4), Lake City marina / harbour / ferries
+  rebuilt (B01, T3), the W02 seam mended (T3), every airport wreck / burn mark restored (S02, T5). Repro (static, from
+  the code): `chain go depot` (a site must be loaded), `crater 70 28`, then god menu ▸ World ▸ Chain sites ▸ Rebuild
+  burnt chain sites (or `chains reset`) → every crater in the world is gone, felled giants stand again. Owners: D01
+  (T6) × S07 (T5) × W04 / W06 / B01 (T3), B23 (T4), S02 (T5).
+- Action: fixed in this run (marked T1 hooks, 1–2 lines each): `damage.restored` carries `near` / `radius` (add-only),
+  the 4 event listeners and 3 restore hooks that rebuild the whole world skip partial restores (Titans, CityDamage,
+  Collapse, Wonders, Chain already honour `near`). health.mjs: feature ids deduped (structures printed `S01,S01`).
+- Watch: desktop triangles 543k (+12k: titans road / chain sites?) · phone calls 140 of 150 · phone triangles 471k
+  (300k) · desktop load 46 s (contention or a heavier boot: Z12) · duplicate key bindings are still checked at boot
+  only (actions use constants for ids / modes: a static pass needs identifier resolution; the smoke overlay covers it).
+
 ## 2026-12-16 11:20 UTC · HEALTH-224 · main 6eb8534 (endpoint v240) · YELLOW
 Lands since HEALTH-148 (82, v166–v247): B23 neon realm ×8 + B16 titan trees ×3 + wonders streaming (T4), V03 trucks
 ×5 + D03 structural collapse ×5 + invincible shield + burnt-out wrecks (T6), H01 Kestrel the ki hero ×4 + H05 puppet

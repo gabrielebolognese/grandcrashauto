@@ -59,7 +59,7 @@ class LakeCity implements FeatureSystem {
         this.marina?.applyQuality();
       }),
     );
-    const off = this.ctx.damage?.onRestore?.(() => this.restoreAll());
+    const off = this.ctx.damage?.onRestore?.((o) => !o?.near && this.restoreAll()); // T1 hook (HEALTH-245): skip partial restores (one chain site)
     if (off) this.offs.push(off);
   }
 

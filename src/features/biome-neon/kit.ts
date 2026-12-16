@@ -201,7 +201,8 @@ export class NeonKit {
         // a crash, not a touch: landing on a pyramid's face is allowed
         if ((e.normalSpeed ?? 0) >= 14) this.onBlast(e.position, Math.max(30, Math.min(120, (e.normalSpeed ?? 40) * 0.6)));
       }),
-      ev.on('damage.restored', () => {
+      ev.on('damage.restored', (e) => {
+        if (e.near) return; // T1 hook (HEALTH-245): a partial restore (one chain site) must not mend the whole realm
         if (this.broken.size) {
           this.broken.clear();
           this.sig = -1;

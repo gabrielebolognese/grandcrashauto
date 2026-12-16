@@ -162,7 +162,7 @@ export class TitanDominoes {
   init(): void {
     const { ctx } = this;
     this.offs.push(ctx.events.on('titans.fall', (e) => this.onTitanFall(e.key, e.position.x, e.position.z, e.height)));
-    this.offs.push(ctx.events.on('damage.restored', () => this.clear()));
+    this.offs.push(ctx.events.on('damage.restored', (e) => !e.near && this.clear())); // T1 hook (HEALTH-245): skip partial restores
   }
 
   clear(): void {

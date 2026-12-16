@@ -125,7 +125,9 @@ declare module '../../core/events' {
     /** A destructible died (hp ≤ 0 or kill()). position LOCAL, size = bounding radius (m). */
     'damage.destroyed': { kind: DestructibleKind; material: DamageMaterial; position: THREE.Vector3; size: number; source: string };
     /** restoreAll() / auto-restore rebuilt `count` destructibles. */
-    'damage.restored': { count: number };
+    // T1 hook (HEALTH-245): `near` set = a PARTIAL restore (restoreAll({ near, radius }), e.g. S07 `chains reset`):
+    // listeners that rebuild the whole world (craters, scatter, giants, neon) must skip it.
+    'damage.restored': { count: number; near?: THREE.Vector3 | null; radius?: number };
   }
 }
 

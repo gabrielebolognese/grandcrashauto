@@ -181,7 +181,8 @@ export class Terrain implements ITerrain {
       const energy = input.kind === 'impact' && v ? Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) : input.impulse;
       this.breakAt(input.position, input.radius, input.kind, energy);
     });
-    ctx.events.on('damage.restored', () => {
+    ctx.events.on('damage.restored', (e) => {
+      if (e.near) return; // T1 hook (HEALTH-245): a partial restore (one chain site) must not heal the whole world
       this.scatter.restoreAll();
       this.scatterCols.clear();
       this.giantsRT?.restoreAll(); // W04: felled / shattered giants stand again (R doesn't restore them)

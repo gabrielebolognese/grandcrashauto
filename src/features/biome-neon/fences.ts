@@ -88,7 +88,8 @@ export class NeonFences {
     this.ctx.engine.scene.add(this.core, this.halo);
     warmMaterials(this.ctx, this.mats.map((material) => ({ material, instanced: 'color' as const })));
     this.offs.push(
-      this.ctx.events.on('damage.restored', () => {
+      this.ctx.events.on('damage.restored', (e) => {
+        if (e.near) return; // T1 hook (HEALTH-245): a partial restore (one chain site) must not mend every fence
         this.snapped.clear();
         this.t = 0;
       }),

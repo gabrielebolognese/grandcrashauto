@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 265 · 2026-12-16
+Endpoint version: 266 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3736,6 +3736,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v266 · 2026-12-16:** Fix: god menu ▸ World ▸ Chain sites ▸ Rebuild (or `chains reset`) now rebuilds only the chain sites; craters, felled giants and trees, the neon realm, Lake City and airport wrecks elsewhere stay as you left them. Health check after 245 lands: boots clean on desktop and phone.
 
 - **v265 · 2026-12-16:** hero look nearest plane; hero beam charge 2 now tracks that airliner through the whole charge and tears it apart (the beam reaches it up to 6 km); a quick tap of ALT no longer fires a stray ki blast.
 

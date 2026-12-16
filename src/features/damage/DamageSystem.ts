@@ -818,7 +818,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     this.stats.bodies = this.debris.bodies;
     this.stats.instances = this.debris.instances;
     this.stats.piles = this.rubble.piles;
-    this.ctx.events.emit('damage.restored', { count });
+    this.ctx.events.emit('damage.restored', { count, near: near ?? null, radius: o?.radius }); // T1 hook (HEALTH-245): partial restores say so
   }
 
   /** Silent auto-restore: dead handles far from the focus and unseen for a while (keeps memory flat). */

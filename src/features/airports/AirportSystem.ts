@@ -264,7 +264,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     }
     this.offs.push(ctx.events.on('qualityChanged', () => this.far.markDirty()));
     // D01 restore (reset / restoreAll): far wrecks and pre-wrecked near statics (no live handle) come back too
-    const off = ctx.damage?.onRestore(() => this.onDamageRestore());
+    const off = ctx.damage?.onRestore((o) => !o?.near && this.onDamageRestore()); // T1 hook (HEALTH-245): skip partial restores (one chain site)
     if (off) this.offs.push(off);
   }
 

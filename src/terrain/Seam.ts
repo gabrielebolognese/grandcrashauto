@@ -188,7 +188,8 @@ export class SpireSeam {
       }),
       ctx.events.on('qualityChanged', () => this.applyQuality()),
     );
-    const restore = ctx.damage?.onRestore?.(() => {
+    const restore = ctx.damage?.onRestore?.((o) => {
+      if (o?.near) return; // T1 hook (HEALTH-245): a partial restore (one chain site) must not mend the whole seam
       this.broken.clear();
       this.dirty = true;
     });

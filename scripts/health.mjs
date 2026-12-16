@@ -13,6 +13,8 @@
  *  - since <rev>: shared files add-only (removed lines listed), new backdrop-filter, runtime lights, cross-lane edits
  *    = marked hooks ≤ 30 lines (scripts/ownership.mjs), feature CSS
  *    selectors without the feature's prefix, duplicate @keyframes names (whole tree)
+ *  - contracts: `damage.restored` listeners / D01 `onRestore` hooks that ignore their argument (WARN: a partial
+ *    restore near one chain site would rebuild the whole world, HEALTH-245)
  * The smoke run (one per task) stays separate: node scripts/smoke.mjs --tag T1-healthN --mobile --seconds 3
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
@@ -123,7 +125,8 @@ console.log('registry');
 const featRoot = join(root, 'src/features');
 for (const name of readdirSync(featRoot).filter((n) => !n.startsWith('_') && statSync(join(featRoot, n)).isDirectory())) {
   const t = walk(join(featRoot, name), /\.ts$/).map((p) => readFileSync(p, 'utf8')).join('\n');
-  const ids = [...t.matchAll(/ids:\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1]));
+  // deduped (a doc comment may quote the feature's own `ids: ['S01']` again)
+  const ids = [...new Set([...t.matchAll(/ids:\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1])))];
   // an explicit `ids: []` = a host feature (a service other features plug into, e.g. structures → wonders):
   // its Codex / fragment belong to the features it hosts, it only needs a command or state
   const host = !ids.length && /ids:\s*\[\s*\]/.test(t);
@@ -156,6 +159,20 @@ for (const p of walk(featRoot, /\.css$/)) {
   }
   if (bad.length) warn(`${rel(p)}: unscoped selectors ${bad.slice(0, 4).join(' | ')}`);
 }
+
+// ── D01 partial restores (HEALTH-245): restoreAll({ near, radius }) emits `damage.restored` { near } and runs every
+// onRestore hook with o.near; a listener / hook with no parameter cannot tell it from a world-wide restore ──
+console.log('contracts');
+const blind = [];
+for (const p of walk(join(root, 'src'), /\.ts$/)) {
+  if (p.includes('_template') || /[\\/]features[\\/]damage[\\/]/.test(p)) continue;
+  const lines = readFileSync(p, 'utf8').split('\n');
+  lines.forEach((l, i) => {
+    if (/on\(\s*['"]damage\.restored['"]\s*,\s*(\(\s*\)|async\s*\(\s*\))\s*=>/.test(l) || /\bonRestore\??\.?\(\s*\(\s*\)\s*=>/.test(l)) blind.push(`${rel(p)}:${i + 1}`);
+  });
+}
+if (!blind.length) ok('every damage.restored listener / D01 onRestore hook reads its argument (partial restores)');
+else for (const b of blind) warn(`${b}: D01 restore listener ignores its argument (a partial restore near one site would rebuild everything): skip when e.near / o?.near is set`);
 
 // ── since <rev> ──
 if (since) {
