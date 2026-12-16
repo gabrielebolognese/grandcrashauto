@@ -1,6 +1,6 @@
 import { CONFIG } from '../../config';
 import { BIOMES, biomeIndexOf, ringBiomes } from '../biomes/registry';
-import { homeSeaD, newSeaInfo, seaSigned } from './geo';
+import { homeSeaD, newSeaInfo, seaSigned, setSeasHook } from './geo';
 import { hash2, noiseFor, sstep } from './noise';
 
 /**
@@ -893,3 +893,25 @@ export function findBiome(idOrKey: string, nearAx: number, nearAz: number, seed 
   }
   return null;
 }
+
+// ─────────────────────────────── W03-b · seas multiplier (BiomeDef.seas) ───────────────────────────────
+// geo.ts can't import this file (this file imports it): it asks through a hook installed here, at import, in every
+// thread that generates terrain (height.ts imports this file). Off while no pickable biome changes its seas and the
+// forced one (if any) doesn't either: zero cost, byte-identical.
+
+const SEAS_VARY = BIOMES.some((d) => (d.weight > 0 || d.centre) && d.seas !== 1);
+const SEAS_MIX = newBiomeMix();
+
+setSeasHook({
+  on(): boolean {
+    if (SEAS_VARY) return true;
+    const fi = forced();
+    return fi >= 0 && BIOMES[fi].seas !== 1;
+  },
+  mul(ax: number, az: number, seed: number): number {
+    const m = sampleBiome(ax, az, seed, SEAS_MIX);
+    const A = BIOMES[m.a].seas;
+    if (!(m.t > 0) && !(m.u > 0)) return A;
+    return A * (1 - m.t - m.u) + BIOMES[m.b].seas * m.t + BIOMES[m.c].seas * m.u;
+  },
+});

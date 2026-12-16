@@ -375,6 +375,44 @@ function ringCmd(_args: string[], _raw: string, ctx: GameContext): string {
 }
 
 registerAgentCommand('biome', biomeCmd, 'biome [list | go <key|id> [agl N] [jet|car|hero] | force <key|off> [wave] | models | <key>] · where you are in the weirdness rings (and the biome\'s look), the 27 biomes with their nearest site, a jump to any of them (default: 400 m up in a jet), turning the whole world into one biome (wave = the 2 km/s reality wave) and the biome models drawn now', { feature: NAME, aliases: ['biomes'] });
+// ─────────────────────────────── W03-b · solid scatter ───────────────────────────────
+
+const _sc = new THREE.Vector3();
+
+/** scatter [char [r] | break [r] [kind] | colliders on|off] */
+function scatterCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const t = ctx.terrain;
+  if (!t?.scatterInfo) return 'error: terrain not ready';
+  const sub = args[0] ?? '';
+  const p = playerPose(ctx).position;
+  if (sub === 'char' || sub === 'burn') {
+    const r = Math.max(5, Math.min(400, Number(args[1]) || 60));
+    const n = t.charTrees?.(_sc.copy(p), r) ?? 0;
+    return n ? `${n} trees within ${r} m stand charred now (D05 calls this as fire burns through)` : `no standing trees within ${r} m`;
+  }
+  if (sub === 'break' || sub === 'blast') {
+    const r = Math.max(2, Math.min(300, Number(args[1]) || 30));
+    const kind = args[2] ?? 'explosion';
+    const n = t.breakAt?.(_sc.copy(p), r, kind, kind === 'impact' ? 40 : 60) ?? 0;
+    return `${n} things broke within ${r} m (${kind}): trees topple, houses pancake, turbines fall with their rotors, crystals shatter, candy pops`;
+  }
+  if (sub === 'colliders') {
+    const on = args[1] !== 'off';
+    CONFIG.terrain.scatter.colliders.on = on;
+    return `scatter colliders ${on ? 'on' : 'off (you drive through trees again)'}`;
+  }
+  const s = t.scatterInfo();
+  if (!s) return 'error: terrain not ready';
+  const fire = (ctx as unknown as { fire?: unknown }).fire ? 'D05 fire spread' : 'burning patches (D05 not landed yet)';
+  const S = CONFIG.terrain.scatter;
+  return [
+    `scatter colliders: ${s.colliders} live within ${s.radius} m · ${s.built} built · ${s.hits} hits · ${s.broken} broken through · ${s.wobbles} wobbles · ${s.brokenThings} things broken in the world`,
+    `break through: Δv > ${S.colliders.breakDv} m/s × toughness (pine 1, house 3, turbine 7) · drive-through fences / bushes / hay above ${S.touch.speed} m/s · trees ignite above ${S.igniteSpeed} m/s → ${fire}`,
+    'scatter char [r] · scatter break [r] [explosion|impact|fire|bullet] · scatter colliders on|off',
+  ].join('\n');
+}
+
+registerAgentCommand('scatter', scatterCmd, 'scatter [char [r] | break [r] [kind] | colliders on|off] · solid nature: trunk / box / hull colliders near you (hit them fast and they go down, a fast car ploughs through), drive-through fences, fire on fast hits, char or break everything around you', { feature: NAME, aliases: ['nature'] });
 registerAgentCommand('ring', ringCmd, 'ring · your distance ring (0 realistic … 4 absurd) and the nearest borders', { feature: NAME, aliases: ['rings'] });
 
 registerAgentState(NAME, (ctx) => {
@@ -397,6 +435,7 @@ registerAgentState(NAME, (ctx) => {
     forced: CONFIG.terrain.rings.force || null,
     wave: CONFIG.terrain.biomes.forceWave.radius >= 0 ? Math.round(CONFIG.terrain.biomes.forceWave.radius) : null,
     look: A ? { ground: A.groundStyle, snowLine: A.snowLine, explosions: A.explosionStyle, live: A.live ?? null } : null,
+    scatter: ctx.terrain?.scatterInfo?.() ?? null,
   };
 });
 
@@ -450,4 +489,18 @@ registerCodex({
     phone: 'No new buttons · ☰ GOD → World → Turn the world into… (list with biome icons)',
   },
   tryIt: 'day; biome force testgarden wave; fly viper agl 200 speed 200',
+});
+
+registerCodex({
+  id: 'W03-b',
+  title: 'Solid nature',
+  pitch: 'Trees, farmhouses, barns, wind turbines, boulders, crystals and candy are solid now. Bump one slowly and you stop; hit it fast and it goes down: pines topple the way you hit them, houses pancake in a cloud of planks, turbines fall with their rotors still spinning, crystals shatter, jelly blocks bounce you back. Fences, bushes and hay bales burst as you drive through, and fast crashes set trees and barns on fire.',
+  category: 'World',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys · drive (W / arrows) into a forest, a farm or a wind farm · turbo (Shift) to plough through',
+    pad: 'No new buttons · RT drive, A turbo into the trees',
+    phone: 'No new buttons · the drive stick + TURBO into the trees',
+  },
+  tryIt: 'day; weather clear; biome go forest car; wait 2; scatter',
 });

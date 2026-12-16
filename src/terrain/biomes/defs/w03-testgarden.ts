@@ -56,6 +56,7 @@ export default defineBiome({
   },
   groundStyle: 'crystal',
   snowLine: null,
+  seas: 1.6, // W03-b: forced, the far noise seas grow (candy lakes everywhere past ~9 km)
   models: {
     shard: { builder: 'shardCluster', parts: [{ prim: 'ico', size: [1], color: 0xaef0ff }], mat: 'glass', lods: 3, height: 7 },
     lolly: {
@@ -80,6 +81,7 @@ export default defineBiome({
     stone: {
       mat: 'solid',
       height: 7,
+      breaks: 'shatter', // cluster-only structure: the recipe's own break mode (collider defaults to its box)
       parts: [
         { prim: 'box', size: [1.6, 7, 1.1], at: [0, 3.3, 0], color: LILAC, jitter: 0.15 },
         { prim: 'ico', size: [0.7], at: [0, 7.1, 0], color: BUTTER, glow: 0.8 },
@@ -87,9 +89,9 @@ export default defineBiome({
     },
   },
   scatter: [
-    { model: 'shard', density: 16, scale: [0.6, 1.5], tints: [0xffffff, 0xd8c8ff, 0xc8f4ff], breaks: 'shatter', radius: 750, tilt: 0.12, sink: 0.3, shadow: true },
-    { model: 'lolly', density: 28, scale: [0.7, 1.35], yScale: [0.9, 1.3], tints: [0xffffff, 0xc8fff0, 0xfff0b0, 0xe8d8ff], breaks: 'pop', radius: 600, mask: (g) => 0.4 + 0.6 * (0.5 + 0.5 * g.n.n(g.ax / 180, g.az / 180)) },
-    { model: 'cube', grid: 'coarse', density: 26, scale: [0.9, 2.2], breaks: 'pop', radius: 650, tilt: 0.1, slope: [0.8, 1.01] },
+    { model: 'shard', density: 16, scale: [0.6, 1.5], tints: [0xffffff, 0xd8c8ff, 0xc8f4ff], breaks: 'shatter', radius: 750, tilt: 0.12, sink: 0.3, shadow: true, collider: 'hull' },
+    { model: 'lolly', density: 28, scale: [0.7, 1.35], yScale: [0.9, 1.3], tints: [0xffffff, 0xc8fff0, 0xfff0b0, 0xe8d8ff], breaks: 'pop', radius: 600, collider: 'trunk', ignite: 40, mask: (g) => 0.4 + 0.6 * (0.5 + 0.5 * g.n.n(g.ax / 180, g.az / 180)) },
+    { model: 'cube', grid: 'coarse', density: 26, scale: [0.9, 2.2], breaks: 'pop', radius: 650, tilt: 0.1, slope: [0.8, 1.01], collider: 'box', bounce: 0.85 },
   ],
   clusters: [
     {

@@ -92,6 +92,13 @@ declare module '../game/contracts' {
     readonly forcedBiome?: string;
     /** W03: biome models built so far with their drawn instances / triangles. */
     biomeModels?(): { key: string; instances: number; buckets: number; tris: number }[];
+    /**
+     * W03-b · D05 hook: every standing tree (pine, round, palm, bush, foliage biome models) within `radius` m of a LOCAL
+     * point turns into a charred skeleton in place (persistent until the world is restored). Returns how many changed.
+     */
+    charTrees?(center: THREE.Vector3, radius: number): number;
+    /** W03-b · scatter colliders near the player: live count, built / removed / broken / wobbles, current radius. */
+    scatterInfo?(): { colliders: number; built: number; removed: number; broken: number; wobbles: number; radius: number; hits: number; brokenThings: number } | null;
   }
 }
 

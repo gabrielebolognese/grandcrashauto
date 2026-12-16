@@ -2,7 +2,7 @@ import { CONFIG } from '../../config';
 import { BIOMES, mixOn } from '../biomes/registry';
 import type { GenSample } from '../biomes/types';
 import { biomeFieldForRect, newBiomeMix, sampleBiome } from './field';
-import { features, newSeaInfo, SHORE_Z, seaSigned } from './geo';
+import { features, newSeaInfo, resetGeoCaches, SHORE_Z, seaSigned } from './geo';
 import { hash2, mix, noiseFor, sstep, type Noise2 } from './noise';
 import { newRiverInfo, riverCarve, riverField } from './river';
 import { PAD_HOOK } from '../../features/airports/padHook'; // T5 hook (S02)
@@ -513,6 +513,7 @@ export function resetHeightCaches(): void {
   isletCache.clear();
   lakeCache.clear();
   nbKey = NaN;
+  resetGeoCaches(); // W03-b: a forced biome may change the seas
 }
 
 /** Lakes whose influence may touch the absolute rectangle. */

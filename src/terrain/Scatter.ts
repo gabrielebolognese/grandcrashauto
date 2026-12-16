@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { GameContext } from '../game/contracts';
-import { BIOMES } from './biomes/registry';
-import type { BreakMode, ScatterRule } from './biomes/types';
-import { MODEL_COUNT, MODEL_KEYS, MODEL_RECIPES, modelIndex, ST, ST_COL, ST_COUNT, ST_IS_STRUCTURE, ST_MAT, type ScatterData } from './gen/scatterTypes';
-import { TEMPERATE_SCATTER } from './gen/temperate';
+import type { BreakMode } from './biomes/types';
+import { MODEL_COUNT, MODEL_KEYS, MODEL_RECIPES, ST, ST_COL, ST_COUNT, ST_IS_STRUCTURE, ST_MAT, type ScatterData } from './gen/scatterTypes';
 import { buildRecipe } from './models/recipe';
 import * as M from './scatterModels';
+import { BEHAVIOUR, BIOME_MODELS, igniteSpeed, MODEL_RADIUS, MODEL_RULE, TOUCH_TYPES, type DebrisLook } from './scatterRules';
 import { genKey, genOf, KEY_SCATTER, needsRegen, type WorkerPool } from './WorkerPool';
 
 /**
@@ -34,6 +33,10 @@ interface SChunk {
   dist: number;
   mask: number; // bucket membership bits
   structIds: number[] | null;
+  /** W03-b: instance key (type · 65536 + index) of each structIds entry (breakable structures). */
+  structKeys: number[] | null;
+  /** W03-b: types with instances here that can break (pine / round excepted: blastLegacy owns them). */
+  breakTypes: number[] | null;
   lastWanted: number;
   lastUsed: number;
   /** W03: biome model types (≥ ST_COUNT, non-structure) with instances here, and their membership codes. */
@@ -130,41 +133,44 @@ const GONE = 0;
 const SQUASHED = 1;
 const BURNT = 2;
 
-// ── W03 model tables (main thread; same files as the workers) ──
-/** First scatter rule using each model (break mode, draw radius, shadow), null for cluster-only / legacy models. */
-const MODEL_RULE: (ScatterRule | null)[] = new Array(MODEL_COUNT).fill(null);
-/** Draw radius per model type (max over the rules using it). */
-const MODEL_RADIUS = new Float32Array(MODEL_COUNT);
-/** Model types of each biome (prewarm). */
-const BIOME_MODELS: number[][] = BIOMES.map(() => []);
-{
-  BIOMES.forEach((d, bi) => {
-    const add = (t: number) => {
-      if (t >= ST_COUNT && !BIOME_MODELS[bi].includes(t)) BIOME_MODELS[bi].push(t);
-    };
-    if (d.scatter !== TEMPERATE_SCATTER) {
-      for (const r of d.scatter) {
-        const t = modelIndex(d.key, r.model);
-        if (t < 0) continue;
-        if (!MODEL_RULE[t]) MODEL_RULE[t] = r;
-        MODEL_RADIUS[t] = Math.max(MODEL_RADIUS[t], r.radius);
-        add(t);
-      }
-    }
-    for (const cl of d.clusters) for (const p of cl.parts) add(modelIndex(d.key, p.model));
-  });
-  for (let t = ST_COUNT; t < MODEL_COUNT; t++) if (!(MODEL_RADIUS[t] > 0)) MODEL_RADIUS[t] = 600;
-}
-const breakOf = (t: number): BreakMode => MODEL_RULE[t]?.breaks ?? 'none';
-const heightOf = (t: number): number => MODEL_RECIPES[t]?.height ?? 4;
+// ── W03 model tables (main thread; same files as the workers): scatterRules.ts (W03-b: legacy types too) ──
+const breakOf = (t: number): BreakMode => BEHAVIOUR[t]?.breaks ?? 'none';
+const heightOf = (t: number): number => BEHAVIOUR[t]?.height ?? 4;
 /** Debris look of a broken model by its material. */
-const lookOf = (t: number): 'crystal' | 'glass' | 'foliage' | 'stone' | 'voxel' | 'candy' | 'wood' => {
-  const r = MODEL_RECIPES[t];
-  const mode = breakOf(t);
-  if (mode === 'pop') return MODEL_KEYS[t].startsWith('candy') ? 'candy' : 'voxel';
-  if (!r) return 'wood';
-  return r.mat === 'glass' ? 'crystal' : r.mat === 'glow' ? 'glass' : r.mat === 'foliage' ? 'foliage' : r.mat === 'rock' ? 'stone' : 'wood';
+const lookOf = (t: number): DebrisLook => BEHAVIOUR[t]?.look ?? 'wood';
+/** Instance key of (type, index) inside a chunk. */
+const ik = (t: number, i: number) => t * 65536 + i;
+/** Geometry of the legacy structures for their topple / melt pools (the BatchedMesh holds the drawn copies). */
+const LEGACY_GEO: Partial<Record<number, () => THREE.BufferGeometry>> = {
+  [ST.farmhouse]: M.farmhouseGeometry,
+  [ST.barn]: M.barnGeometry,
+  [ST.house]: M.houseGeometry,
+  [ST.cabin]: M.cabinGeometry,
+  [ST.turbine]: M.turbineGeometry,
+  [ST.pylon]: M.pylonGeometry,
+  [ST.palm]: M.palmGeometry,
+  [ST.boulder]: () => M.rockGeometry(true),
+  [ST.hay]: M.hayGeometry,
 };
+
+/** W03-b · D05's fire API (duck-typed until it lands: TODO(D05) replace with the typed ctx.fire). */
+interface FireLike {
+  ignite?(pos: THREE.Vector3, radius: number, intensity?: number): void;
+}
+const _f = new THREE.Vector3();
+const _w = new THREE.Vector3();
+
+/** W03-b · a bouncy thing wobbling after a hit (its matrix pulses in place, restored exactly at the end). */
+interface Wobble {
+  c: SChunk;
+  data: ScatterData;
+  t: number;
+  i: number;
+  age: number;
+  dur: number;
+  amp: number;
+  base: Float32Array;
+}
 
 export class ScatterRenderer {
   readonly group = new THREE.Group();
@@ -203,6 +209,19 @@ export class ScatterRenderer {
   private prevCam = new THREE.Vector3(NaN, 0, 0);
   /** Reality wave: old-generation things popping as the front passes (ABSOLUTE positions, tint, model type). */
   private pops: { x: number; y: number; z: number; t: number; r: number; g: number; b: number }[] = [];
+  // W03-b
+  /** Geometries built for the anim pools of structures / legacy types (owned: disposed here). */
+  private animGeo = new Map<number, THREE.BufferGeometry>();
+  private wobbles: Wobble[] = [];
+  /** Fallback fire budget (tokens per second) while D05 is missing. */
+  private fireTokens = 0;
+  private fxBursts = 0;
+  private fxDusts = 0;
+  /** Called when an instance stops standing (gone or squashed): ScatterColliders drops its collider at once. */
+  onGone: ((cx: number, cz: number, t: number, i: number) => void) | null = null;
+  /** Current origin offset (kept by update / originShift: structure matrices of breaks between updates). */
+  private offX = 0;
+  private offZ = 0;
 
   constructor(
     private ctx: GameContext,
@@ -371,7 +390,10 @@ export class ScatterRenderer {
             _m2.fromArray(M2, o);
             for (let e = 0; e < 11; e++) M2[o + e] = 0;
             for (const b of this.buckets) if (b.type === type) b.dirty = true;
+            this.onGone?.(cx, cz, type, i);
             const fx = this.ctx.fx;
+            // W03-b: a fast hit sets it on fire (B03's burning lane: a jumbo skimming the canopy)
+            if (speed > igniteSpeed(type)) this.ignite(_f.set(tx - offX, ty + 1, tz - offZ), 3 + sc, 1);
             _a.set(tx - offX, ty + H * sy * 0.55, tz - offZ);
             if (hard) {
               mass += 1;
@@ -433,6 +455,7 @@ export class ScatterRenderer {
             _m2.fromArray(M2, o);
             const sy = M2[o + 5];
             for (let e = 0; e < 11; e++) M2[o + e] = 0;
+            this.onGone?.(cx, cz, type, i);
             if (d > smash && n < 400) {
               if (d > 0.3) _b.set(dx / d, 0, dz / d);
               else {
@@ -470,104 +493,464 @@ export class ScatterRenderer {
     return n + this.breakModels(center, R, kind, energy, offX, offZ, vel);
   }
 
-  /** Biome models (types ≥ 16) within R of a LOCAL point break by their mode. Returns the count. */
+  /**
+   * Everything breakable but the legacy trees (biome models, biome structures, farmhouses, barns, houses, cabins,
+   * wind turbines, palms, boulders, hay, bushes, fences, rocks) within R of a LOCAL point breaks by its mode.
+   * Toughness: impacts need impactSpeed × tough m/s, explosions a reach ≥ 2.5 × tough m (a grenade doesn't fell a
+   * turbine). Returns the count.
+   */
   private breakModels(center: THREE.Vector3, R: number, kind: string, energy: number, offX: number, offZ: number, vel: THREE.Vector3 | null): number {
-    if (!(R > 0) || MODEL_COUNT <= ST_COUNT) return 0;
+    if (!(R > 0)) return 0;
     const B = CONFIG.terrain.biomes;
     const ax = center.x + offX, az = center.z + offZ;
-    const hot = kind === 'fire' || kind === 'lava' || kind === 'explosion' || kind === 'beam' || kind === 'electric';
-    const c0 = Math.floor((ax - R) / CH), c1 = Math.floor((ax + R) / CH);
-    const r0 = Math.floor((az - R) / CH), r1 = Math.floor((az + R) / CH);
+    const hot = isHot(kind);
+    // + 40 m: a fence span is anchored at its start
+    const c0 = Math.floor((ax - R - 40) / CH), c1 = Math.floor((ax + R + 40) / CH);
+    const r0 = Math.floor((az - R - 40) / CH), r1 = Math.floor((az + R + 40) / CH);
     let n = 0;
-    let bursts = 0;
-    let dusts = 0;
-    const fx = this.ctx.fx;
-    const dmg = this.ctx.damage;
+    this.fxBursts = 0;
+    this.fxDusts = 0;
     for (let cz = r0; cz <= r1; cz++) {
       for (let cx = c0; cx <= c1; cx++) {
         const c = this.chunks.get(ck(cx, cz));
         const D = c?.data;
-        if (!c || !D || !c.models) continue;
-        for (const t of c.models) {
+        if (!c || !D || !c.breakTypes) continue;
+        for (const t of c.breakTypes) {
           const mode = breakOf(t);
-          if (mode === 'none') continue;
-          // kinds that cannot break this mode
-          if ((mode === 'burn' || mode === 'melt') && !hot && kind !== 'impact' && kind !== 'crush') continue;
-          if (mode === 'topple' && (kind === 'bullet' || kind === 'fire')) continue;
+          if (!canBreak(mode, kind, hot)) continue;
+          const tough = BEHAVIOUR[t].tough;
+          if (kind === 'impact' && energy < B.impactSpeed * tough) continue;
+          if (kind === 'explosion' && R < 2.5 * tough) continue;
+          if (kind === 'bullet' && tough > 1.5) continue; // bullets chip crystals and candy, not houses
           const cnt: number = D.counts[t];
           const off: number = D.offsets[t];
-          const M2: Float32Array = D.mats;
-          const Hm: number = heightOf(t);
+          const M2 = D.mats;
+          const Hm = heightOf(t);
           let touched = false;
           for (let i = 0; i < cnt; i++) {
             const o = (off + i) * ST_MAT;
-            const sy = M2[o + 5];
-            if (M2[o] === 0 && sy === 0 && M2[o + 10] === 0) continue; // gone
-            const tx = cx * CH + M2[o + 12], tz = cz * CH + M2[o + 14];
+            if (M2[o] === 0 && M2[o + 5] === 0 && M2[o + 10] === 0) continue; // gone
+            let tx = cx * CH + M2[o + 12];
+            let tz = cz * CH + M2[o + 14];
+            let reach: number;
+            if (t === ST.fence) {
+              // a fence span: its midpoint, half its length
+              tx += M2[o] * 0.5;
+              tz += M2[o + 2] * 0.5;
+              reach = 0.5 * Math.hypot(M2[o], M2[o + 2]);
+            } else reach = 0.1 * (Math.hypot(M2[o], M2[o + 2]) || 1) * Hm;
             const dx = tx - ax, dz = tz - az;
             const d = Math.sqrt(dx * dx + dz * dz);
-            const sc = Math.hypot(M2[o], M2[o + 2]) || 1;
-            if (d > R + 0.4 * sc * Hm * 0.25) continue;
-            const key = cx + ',' + cz + ',' + t + ',' + i;
-            const st = this.broken.get(key);
-            const ci = (off + i) * ST_COL;
-            const tr = D.cols[ci], tg = D.cols[ci + 1], tb = D.cols[ci + 2];
-            const ty = M2[o + 13];
-            const h = Hm * Math.abs(sy) * 0.55;
-            _a.set(tx - offX, ty + h, tz - offZ);
-            if (mode === 'squash') {
-              if (st === SQUASHED) continue;
-              this.broken.set(key, SQUASHED);
-              M2[o + 4] *= 0.25;
-              M2[o + 5] *= 0.25;
-              M2[o + 6] *= 0.25;
-              if (dusts++ < B.fxDust) fx.dust(_a.set(tx - offX, ty + 0.5, tz - offZ), 0.5 + 0.2 * sc, colorHex(tr, tg, tb));
-            } else if (mode === 'burn') {
-              if (st === BURNT) continue;
-              this.broken.set(key, BURNT);
-              D.cols[ci] = CHAR_R;
-              D.cols[ci + 1] = CHAR_G;
-              D.cols[ci + 2] = CHAR_B;
-              if (dusts++ < B.fxDust) fx.dust(_a, 0.8 + 0.3 * sc, 0x2a2420);
-              // TODO(D05): seed a fire here when the fire system lands (ctx.fire?.ignite)
-              const fire = (this.ctx as unknown as { fire?: { ignite?: (p: THREE.Vector3, r: number) => void } }).fire;
-              fire?.ignite?.(_a, 2 + sc);
-            } else {
-              // gone: topple / melt animate, shatter / pop burst
-              this.broken.set(key, GONE);
-              _m2.fromArray(M2, o);
-              for (let e = 0; e < 11; e++) M2[o + e] = 0;
-              if (mode === 'topple' || mode === 'melt') {
-                if (d > 0.3) _b.set(dx / d, 0, dz / d);
-                else _b.set(Math.random() - 0.5, 0, Math.random() - 0.5); // visual only
-                if (vel && vel.lengthSq() > 1) _b.copy(vel);
-                _b.y = 0;
-                const burn = hot && mode === 'topple' ? 0.7 * (1 - Math.min(1, d / Math.max(1, R))) : 0;
-                this.addAnim(t, mode === 'melt' ? 1 : 0, tx - offX, ty, tz - offZ, _m2, _b, Hm * Math.abs(sy), Math.max(12, energy), tr + (CHAR_R - tr) * burn, tg + (CHAR_G - tg) * burn, tb + (CHAR_B - tb) * burn);
-                if (dusts++ < B.fxDust) fx.dust(_a, 0.6 + 0.3 * sc, colorHex(tr, tg, tb));
-              } else if (bursts++ < B.fxBursts) {
-                const look = lookOf(t);
-                const count = mode === 'pop' ? 8 + Math.floor(Math.random() * 12) : 10;
-                const size = Math.max(0.25, Math.min(1.6, 0.18 * sc * Math.sqrt(Hm)));
-                _v.set(dx, Hm * 0.3, dz).normalize().multiplyScalar(mode === 'pop' ? 9 : 6);
-                if (dmg?.debris) dmg.debris.burst(_a, { count, size, look, color: colorHex(tr, tg, tb), velocity: _v, speed: mode === 'pop' ? 10 : 7 });
-                else fx.debrisBurst?.({ position: _a.clone(), velocity: _v.clone(), count, size, kind: mode === 'pop' ? 'cushion' : 'panel' });
-                if (mode === 'shatter') fx.sparks(_a, _n, 0.8);
-                else fx.dust(_a, 0.5, colorHex(tr, tg, tb));
-              } else if (dusts++ < B.fxDust) fx.dust(_a, 0.5 + 0.2 * sc, colorHex(tr, tg, tb));
+            if (d > R + reach) continue;
+            if (vel && vel.x * vel.x + vel.z * vel.z > 1) _b.set(vel.x, 0, vel.z);
+            else if (d > 0.3) _b.set(dx / d, 0, dz / d);
+            else _b.set(Math.random() - 0.5, 0, Math.random() - 0.5); // visual only
+            if (this.breakOne(c, t, i, kind, energy, _b, d, R, offX, offZ)) {
+              touched = true;
+              n++;
             }
-            touched = true;
-            n++;
           }
-          if (touched) {
-            const list = this.models[t];
-            if (list) for (const b of list) b.dirty = true;
-          }
+          if (touched) this.dirtyType(t);
         }
       }
     }
     this.stats.broken = this.broken.size;
     return n;
+  }
+
+  /**
+   * W03-b · break instance i of type t in chunk c by its BreakMode. `push` = the horizontal direction it is pushed
+   * (any length), `d` / `R` = distance from the blow and its reach (char falloff). Structures update their BatchedMesh
+   * instance here; the caller marks instanced buckets dirty (dirtyType). false = nothing happened (already broken).
+   */
+  private breakOne(c: SChunk, t: number, i: number, kind: string, energy: number, push: THREE.Vector3, d: number, R: number, offX: number, offZ: number): boolean {
+    const D = c.data;
+    if (!D || i >= D.counts[t]) return false;
+    const mode0 = breakOf(t);
+    if (mode0 === 'none') return false;
+    // fire chars what it would otherwise fell or flatten (D05 burns forests and farms down slowly)
+    const mode: BreakMode = kind === 'fire' && (mode0 === 'squash' || mode0 === 'topple') ? 'burn' : mode0;
+    this.unwobble(c, t, i);
+    const B = CONFIG.terrain.biomes;
+    const beh = BEHAVIOUR[t];
+    const off = D.offsets[t];
+    const o = (off + i) * ST_MAT;
+    const M2 = D.mats;
+    const sy = M2[o + 5];
+    if (M2[o] === 0 && sy === 0 && M2[o + 10] === 0) return false;
+    const key = c.cx + ',' + c.cz + ',' + t + ',' + i;
+    const st = this.broken.get(key);
+    const hot = isHot(kind);
+    const ci = (off + i) * ST_COL;
+    const tr = D.cols[ci], tg = D.cols[ci + 1], tb = D.cols[ci + 2];
+    const col = mulHex(beh.color, tr, tg, tb);
+    const fence = t === ST.fence;
+    const sc = fence ? 1 : Math.hypot(M2[o], M2[o + 2]) || 1;
+    const Hm = beh.height;
+    let tx = c.cx * CH + M2[o + 12];
+    let tz = c.cz * CH + M2[o + 14];
+    if (fence) {
+      tx += M2[o] * 0.5;
+      tz += M2[o + 2] * 0.5;
+    }
+    const ty = M2[o + 13];
+    const h = fence ? 0.6 : Hm * Math.abs(sy) * 0.55;
+    const fx = this.ctx.fx;
+    const dmg = this.ctx.damage;
+    _a.set(tx - offX, ty + h, tz - offZ);
+    // a fast hit lights it (trees, hay, houses: the type's ignite speed; D05 spreads it)
+    if (kind === 'impact' && energy > igniteSpeed(t)) this.ignite(_f.set(tx - offX, ty + 0.6, tz - offZ), 2 + Math.min(4, sc), 1);
+
+    // legacy trees (contact hits, drive-throughs): the fallen-tree pools
+    if (t === ST.pine || t === ST.round) {
+      this.broken.set(key, GONE);
+      _m2.fromArray(M2, o);
+      for (let e = 0; e < 11; e++) M2[o + e] = 0;
+      this.onGone?.(c.cx, c.cz, t, i);
+      this.addFallen(t === ST.pine ? 0 : 1, tx - offX, ty, tz - offZ, _m2, push, Hm * sy, Math.max(12, energy), tr, tg, tb);
+      if (this.fxDusts++ < B.fxDust) fx.dust(_a, 0.6 + sc * 0.3, t === ST.pine ? 0x3d6b3a : 0x5a8f3c);
+      return true;
+    }
+
+    if (mode === 'squash') {
+      if (st === SQUASHED) return false;
+      this.broken.set(key, SQUASHED);
+      M2[o + 4] *= 0.25;
+      M2[o + 5] *= 0.25;
+      M2[o + 6] *= 0.25;
+      if (hot) {
+        // came down in a blast: charred
+        const k = 0.75 * (1 - Math.min(1, d / Math.max(1, R)) * 0.5);
+        D.cols[ci] = tr + (CHAR_R - tr) * k;
+        D.cols[ci + 1] = tg + (CHAR_G - tg) * k;
+        D.cols[ci + 2] = tb + (CHAR_B - tb) * k;
+      }
+      if (beh.structure) this.structSet(c, t, i, offX, offZ);
+      this.onGone?.(c.cx, c.cz, t, i);
+      if (Hm >= 5) {
+        // a building pancakes: a dust cloud rolling out + a burst of its walls and roof
+        _w.set(tx - offX, ty + 1.2, tz - offZ);
+        fx.dust(_w, 1.4 + 0.12 * Hm * sc, col);
+        if (this.fxBursts++ < B.fxBursts) {
+          _v.set(push.x, 0, push.z);
+          if (_v.lengthSq() < 1e-6) _v.set(0, 1, 0);
+          _v.normalize().multiplyScalar(5).setY(7);
+          const size = Math.max(0.4, Math.min(1.8, 0.12 * Hm * sc));
+          if (dmg?.debris) dmg.debris.burst(_a, { count: 16, size, look: beh.look, color: col, velocity: _v, speed: 9 });
+          else fx.debrisBurst?.({ position: _a.clone(), velocity: _v.clone(), count: 16, size, kind: 'panel' });
+        }
+        if (hot) fx.smoke(_w, 1.2);
+      } else if (this.fxDusts++ < B.fxDust) fx.dust(_w.set(tx - offX, ty + 0.5, tz - offZ), 0.5 + 0.2 * sc, col);
+      return true;
+    }
+
+    if (mode === 'burn') {
+      if (st === BURNT) return false;
+      if (st !== SQUASHED) this.broken.set(key, BURNT); // a collapsed house stays collapsed
+      D.cols[ci] = CHAR_R;
+      D.cols[ci + 1] = CHAR_G;
+      D.cols[ci + 2] = CHAR_B;
+      if (beh.structure) this.structColor(c, t, i);
+      if (this.fxDusts++ < B.fxDust) fx.dust(_a, 0.8 + 0.3 * sc, 0x2a2420);
+      // a blast / beam / lava sets it alight; D05's own fire damage doesn't re-ignite (no feedback loop)
+      if (kind !== 'fire') this.ignite(_f.set(tx - offX, ty + 0.5, tz - offZ), 2 + Math.min(4, sc), 0.8);
+      return true;
+    }
+
+    // gone: topple / melt animate, shatter / pop burst
+    this.broken.set(key, GONE);
+    _m2.fromArray(M2, o);
+    for (let e = 0; e < 11; e++) M2[o + e] = 0;
+    if (beh.structure) this.structDelete(c, t, i);
+    this.onGone?.(c.cx, c.cz, t, i);
+    if (mode === 'topple' || mode === 'melt') {
+      const burn = hot && mode === 'topple' ? 0.7 * (1 - Math.min(1, d / Math.max(1, R))) : 0;
+      const len = Hm * Math.abs(sy);
+      const sp = Math.max(12, energy);
+      this.addAnim(t, mode === 'melt' ? 1 : 0, tx - offX, ty, tz - offZ, _m2, push, len, sp, tr + (CHAR_R - tr) * burn, tg + (CHAR_G - tg) * burn, tb + (CHAR_B - tb) * burn);
+      if (t === ST.turbine) this.dropRotor(c, i, tx, ty, tz, push, len, sp, offX, offZ);
+      if (this.fxDusts++ < B.fxDust) fx.dust(_a, 0.6 + 0.3 * sc + (Hm > 20 ? 1.5 : 0), col);
+    } else if (this.fxBursts++ < B.fxBursts) {
+      const look = beh.look;
+      const count = mode === 'pop' ? 8 + Math.floor(Math.random() * 12) : fence ? 12 : 10;
+      const size = fence ? 0.45 : Math.max(0.25, Math.min(1.6, 0.18 * sc * Math.sqrt(Hm)));
+      _v.set(push.x, 0, push.z);
+      if (_v.lengthSq() < 1e-6) _v.set(0, 1, 0);
+      _v.normalize().setY(Math.min(1, Hm * 0.15)).normalize().multiplyScalar(mode === 'pop' ? 9 : 6);
+      if (dmg?.debris) dmg.debris.burst(_a, { count, size, look, color: col, velocity: _v, speed: mode === 'pop' ? 10 : 7 });
+      else fx.debrisBurst?.({ position: _a.clone(), velocity: _v.clone(), count, size, kind: mode === 'pop' ? 'cushion' : 'panel' });
+      if (mode === 'shatter' && !fence) fx.sparks(_a, _n, 0.8);
+      else fx.dust(_a, 0.5, col);
+    } else if (this.fxDusts++ < B.fxDust) fx.dust(_a, 0.5 + 0.2 * sc, col);
+    return true;
+  }
+
+  /** Instanced buckets of a type need a rebuild (structures are updated instance by instance). */
+  private dirtyType(t: number): void {
+    if (ST_IS_STRUCTURE[t]) return;
+    if (t < ST_COUNT) {
+      for (const b of this.buckets) if (b.type === t) b.dirty = true;
+      return;
+    }
+    this.dirtyModel(t);
+  }
+
+  /** A toppling turbine takes its rotor along: the rotor falls about the tower base, still spinning. */
+  private dropRotor(c: SChunk, i: number, bx: number, by: number, bz: number, push: THREE.Vector3, len: number, speed: number, offX: number, offZ: number): void {
+    const D = c.data;
+    if (!D || i >= D.counts[ST.rotor]) return;
+    const o = (D.offsets[ST.rotor] + i) * ST_MAT;
+    const M2 = D.mats;
+    if (M2[o] === 0 && M2[o + 5] === 0 && M2[o + 10] === 0) return;
+    _m2.fromArray(M2, o);
+    // the rotor's matrix relative to the tower base (the pivot of the fall)
+    _m2.elements[12] = c.cx * CH + M2[o + 12] - bx;
+    _m2.elements[13] = M2[o + 13] - by;
+    _m2.elements[14] = c.cz * CH + M2[o + 14] - bz;
+    for (let e = 0; e < 11; e++) M2[o + e] = 0;
+    this.broken.set(c.cx + ',' + c.cz + ',' + ST.rotor + ',' + i, GONE);
+    this.dirtyType(ST.rotor);
+    this.addAnim(ST.rotor, 0, bx - offX, by, bz - offZ, _m2, push, len, speed, 1, 1, 1, true);
+    // sparks at the hub as it tears loose
+    this.ctx.fx.sparks(_w.set(c.cx * CH + M2[o + 12] - offX, M2[o + 13], c.cz * CH + M2[o + 14] - offZ), _n, 1.2);
+  }
+
+  // ── W03-b · structures in the BatchedMesh, instance by instance ──
+
+  private structFind(c: SChunk, t: number, i: number): number {
+    if (!c.structKeys) return -1;
+    return c.structKeys.indexOf(ik(t, i));
+  }
+
+  private structDelete(c: SChunk, t: number, i: number): void {
+    const k = this.structFind(c, t, i);
+    if (k < 0 || !c.structIds || !c.structKeys) return;
+    this.structures.deleteInstance(c.structIds[k]);
+    const last = c.structIds.length - 1;
+    c.structIds[k] = c.structIds[last];
+    c.structKeys[k] = c.structKeys[last];
+    c.structIds.pop();
+    c.structKeys.pop();
+    this.stats.structures--;
+  }
+
+  /** Re-write a structure instance's matrix from the chunk data (squash, wobble). */
+  private structSet(c: SChunk, t: number, i: number, offX: number, offZ: number): void {
+    const k = this.structFind(c, t, i);
+    if (k < 0 || !c.structIds || !c.data) return;
+    const ii = c.data.offsets[t] + i;
+    _m.fromArray(c.data.mats, ii * ST_MAT);
+    _m.elements[12] += c.cx * CH - offX;
+    _m.elements[14] += c.cz * CH - offZ;
+    this.structures.setMatrixAt(c.structIds[k], _m);
+  }
+
+  private structColor(c: SChunk, t: number, i: number): void {
+    const k = this.structFind(c, t, i);
+    if (k < 0 || !c.structIds || !c.data) return;
+    const ci = (c.data.offsets[t] + i) * ST_COL;
+    this.structures.setColorAt(c.structIds[k], _c.setRGB(c.data.cols[ci], c.data.cols[ci + 1], c.data.cols[ci + 2]));
+  }
+
+  // ── W03-b · fire, charring, wobble, drive-through, contact breaks ──
+
+  /** Start a fire at a LOCAL point: D05's ctx.fire when it exists, else a burning patch (rate-limited). */
+  private ignite(p: THREE.Vector3, r: number, intensity: number): void {
+    const fire = (this.ctx as unknown as { fire?: FireLike }).fire; // TODO(D05): replace with the typed ctx.fire
+    if (fire?.ignite) {
+      fire.ignite(p, r, intensity);
+      return;
+    }
+    if (this.fireTokens < 1) return;
+    this.fireTokens -= 1;
+    this.ctx.fx.fuelFire?.({ position: p.clone(), size: Math.min(6, Math.max(1.5, r)), duration: 10 + 10 * intensity, onWater: false });
+  }
+
+  /**
+   * D05 hook (`terrain.charTrees`): every standing tree (pine, round, palm, foliage biome models) within radius of a
+   * LOCAL point turns to a charred skeleton in place (persistent, BURNT). Returns how many changed.
+   */
+  charTrees(center: THREE.Vector3, radius: number, offX: number, offZ: number): number {
+    if (!(radius > 0)) return 0;
+    const ax = center.x + offX, az = center.z + offZ;
+    const r2 = radius * radius;
+    const c0 = Math.floor((ax - radius) / CH), c1 = Math.floor((ax + radius) / CH);
+    const r0 = Math.floor((az - radius) / CH), r1 = Math.floor((az + radius) / CH);
+    let n = 0;
+    for (let cz = r0; cz <= r1; cz++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const c = this.chunks.get(ck(cx, cz));
+        const D = c?.data;
+        if (!c || !D) continue;
+        for (let t = 0; t < D.counts.length; t++) {
+          const cnt: number = D.counts[t];
+          if (!cnt || !charrable(t)) continue;
+          const off: number = D.offsets[t];
+          let touched = false;
+          for (let i = 0; i < cnt; i++) {
+            const o = (off + i) * ST_MAT;
+            const M2 = D.mats;
+            if (M2[o] === 0 && M2[o + 5] === 0 && M2[o + 10] === 0) continue;
+            const dx = cx * CH + M2[o + 12] - ax, dz = cz * CH + M2[o + 14] - az;
+            if (dx * dx + dz * dz > r2) continue;
+            const key = cx + ',' + cz + ',' + t + ',' + i;
+            const st = this.broken.get(key);
+            if (st === BURNT || st === SQUASHED) continue;
+            this.broken.set(key, BURNT);
+            const ci = (off + i) * ST_COL;
+            D.cols[ci] = CHAR_R;
+            D.cols[ci + 1] = CHAR_G;
+            D.cols[ci + 2] = CHAR_B;
+            if (ST_IS_STRUCTURE[t]) this.structColor(c, t, i);
+            touched = true;
+            n++;
+          }
+          if (touched) this.dirtyType(t);
+        }
+      }
+    }
+    this.stats.broken = this.broken.size;
+    return n;
+  }
+
+  /** A bouncy thing hit softly squashes and stretches for `scatter.colliders.wobble` s (strength 0..0.35). */
+  wobbleInstance(cx: number, cz: number, t: number, i: number, strength: number): void {
+    const c = this.chunks.get(ck(cx, cz));
+    const D = c?.data;
+    if (!c || !D || i >= D.counts[t]) return;
+    const o = (D.offsets[t] + i) * ST_MAT;
+    if (D.mats[o] === 0 && D.mats[o + 5] === 0 && D.mats[o + 10] === 0) return;
+    const amp = Math.max(0.04, Math.min(0.35, strength));
+    for (const w of this.wobbles) {
+      if (w.c === c && w.t === t && w.i === i && w.data === D) {
+        w.age = 0;
+        w.amp = Math.max(w.amp * Math.exp((-4 * w.age) / w.dur), amp);
+        return;
+      }
+    }
+    if (this.wobbles.length >= 24) return;
+    const base = new Float32Array(16);
+    base.set(D.mats.subarray(o, o + 16));
+    this.wobbles.push({ c, data: D, t, i, age: 0, dur: Math.max(0.1, CONFIG.terrain.scatter.colliders.wobble), amp, base });
+  }
+
+  /** Put a wobbling instance back to its rest matrix (before it breaks). */
+  private unwobble(c: SChunk, t: number, i: number): void {
+    for (let k = 0; k < this.wobbles.length; k++) {
+      const w = this.wobbles[k];
+      if (w.c !== c || w.t !== t || w.i !== i) continue;
+      if (c.data === w.data) w.data.mats.set(w.base, (w.data.offsets[t] + i) * ST_MAT);
+      this.wobbles.splice(k, 1);
+      return;
+    }
+  }
+
+  private updateWobbles(dt: number): void {
+    for (let k = this.wobbles.length - 1; k >= 0; k--) {
+      const w = this.wobbles[k];
+      w.age += dt;
+      const D = w.data;
+      const done = w.age >= w.dur;
+      if (w.c.data === D) {
+        const o = (D.offsets[w.t] + w.i) * ST_MAT;
+        const M2 = D.mats;
+        const b = w.base;
+        const u = done ? 0 : w.amp * Math.exp((-4 * w.age) / w.dur) * Math.sin(w.age * 26);
+        const ky = 1 - u;
+        const kx = 1 + 0.5 * u;
+        M2[o] = b[0] * kx;
+        M2[o + 1] = b[1] * kx;
+        M2[o + 2] = b[2] * kx;
+        M2[o + 4] = b[4] * ky;
+        M2[o + 5] = b[5] * ky;
+        M2[o + 6] = b[6] * ky;
+        M2[o + 8] = b[8] * kx;
+        M2[o + 9] = b[9] * kx;
+        M2[o + 10] = b[10] * kx;
+        if (ST_IS_STRUCTURE[w.t]) this.structSet(w.c, w.t, w.i, this.offX, this.offZ);
+        else this.dirtyType(w.t);
+      }
+      if (done) this.wobbles.splice(k, 1);
+    }
+  }
+
+  /**
+   * Drive-through breaks: a body sweeping low at `speed` m/s (LOCAL point, horizontal `vel`) bursts the fences,
+   * bushes and hay bales within radius (they have no collider). Returns the count.
+   */
+  touchBreak(center: THREE.Vector3, radius: number, speed: number, vel: THREE.Vector3, offX: number, offZ: number): number {
+    if (!TOUCH_TYPES.length || !(radius > 0)) return 0;
+    const ax = center.x + offX, az = center.z + offZ;
+    const c0 = Math.floor((ax - radius - 40) / CH), c1 = Math.floor((ax + radius + 40) / CH);
+    const r0 = Math.floor((az - radius - 40) / CH), r1 = Math.floor((az + radius + 40) / CH);
+    let n = 0;
+    this.fxBursts = 0;
+    this.fxDusts = 0;
+    for (let cz = r0; cz <= r1; cz++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const c = this.chunks.get(ck(cx, cz));
+        const D = c?.data;
+        if (!c || !D) continue;
+        for (const t of TOUCH_TYPES) {
+          const cnt: number = D.counts[t];
+          if (!cnt) continue;
+          const off: number = D.offsets[t];
+          const M2 = D.mats;
+          let touched = false;
+          for (let i = 0; i < cnt; i++) {
+            const o = (off + i) * ST_MAT;
+            if (M2[o] === 0 && M2[o + 5] === 0 && M2[o + 10] === 0) continue;
+            const px = cx * CH + M2[o + 12] - ax;
+            const pz = cz * CH + M2[o + 14] - az;
+            let d: number;
+            let r = radius;
+            if (t === ST.fence) {
+              // distance to the span (start p, chord M[0], M[2])
+              const sx = M2[o], sz = M2[o + 2];
+              const l2 = sx * sx + sz * sz;
+              let u = l2 > 1e-6 ? -(px * sx + pz * sz) / l2 : 0;
+              u = u < 0 ? 0 : u > 1 ? 1 : u;
+              d = Math.hypot(px + sx * u, pz + sz * u);
+            } else {
+              d = Math.sqrt(px * px + pz * pz);
+              r += 0.6 * (Math.hypot(M2[o], M2[o + 2]) || 1);
+            }
+            if (d > r) continue;
+            if (this.breakOne(c, t, i, 'impact', speed, vel, d, r, offX, offZ)) {
+              touched = true;
+              n++;
+            }
+          }
+          if (touched) this.dirtyType(t);
+        }
+      }
+    }
+    if (n) this.stats.broken = this.broken.size;
+    return n;
+  }
+
+  /** A collider was hit hard enough: break that one instance (push = the hitter's direction, energy = speed). */
+  breakInstance(cx: number, cz: number, t: number, i: number, energy: number, push: THREE.Vector3, offX: number, offZ: number): boolean {
+    const c = this.chunks.get(ck(cx, cz));
+    if (!c?.data) return false;
+    this.fxBursts = 0;
+    this.fxDusts = 0;
+    const ok = this.breakOne(c, t, i, 'impact', energy, push, 0, 1, offX, offZ);
+    if (ok) {
+      this.dirtyType(t);
+      this.stats.broken = this.broken.size;
+    }
+    return ok;
+  }
+
+  /** Scatter data of a chunk (ScatterColliders reads it; null when not generated). */
+  dataAt(cx: number, cz: number): ScatterData | null {
+    return this.chunks.get(ck(cx, cz))?.data ?? null;
+  }
+
+  /** Rank threshold of a type's drawn instances near the camera (trees / biome models: quality density). */
+  keepOf(t: number): number {
+    return t === ST.pine || t === ST.round || t === ST.bush || t >= ST_COUNT ? this.density : 2;
   }
 
   /**
@@ -646,14 +1029,18 @@ export class ScatterRenderer {
     this.fallenDirty = true;
   }
 
-  /** W03: a biome model toppling (mode 0) or melting (mode 1), in its type's lazily created pool. */
-  private addAnim(type: number, mode: 0 | 1, x: number, y: number, z: number, m: THREE.Matrix4, push: THREE.Vector3, len: number, speed: number, r: number, g: number, b: number): void {
+  /**
+   * W03: a thing toppling (mode 0) or melting (mode 1), in its type's lazily created pool. W03-b: structures and legacy
+   * types too; `keepOffset`: m's translation is an offset from the pivot (x, y, z) (a turbine's rotor falls about the
+   * tower base).
+   */
+  private addAnim(type: number, mode: 0 | 1, x: number, y: number, z: number, m: THREE.Matrix4, push: THREE.Vector3, len: number, speed: number, r: number, g: number, b: number, keepOffset = false): void {
     let P = this.anims.get(type);
     if (!P) {
-      const near = this.models[type]?.[0];
-      if (!near) return; // never drawn: nothing to animate
+      const src = this.animSource(type);
+      if (!src) return; // never drawn: nothing to animate
       const max = CONFIG.terrain.scatter.fallenMax;
-      const mesh = new THREE.InstancedMesh(near.mesh.geometry, near.mesh.material, max);
+      const mesh = new THREE.InstancedMesh(src.geo, src.mat, max);
       mesh.name = `terrain.anim.${MODEL_KEYS[type]}`;
       mesh.count = 0;
       mesh.frustumCulled = false;
@@ -671,7 +1058,8 @@ export class ScatterRenderer {
     f.x = x;
     f.y = y;
     f.z = z;
-    f.basis.copy(m).setPosition(0, 0, 0);
+    f.basis.copy(m);
+    if (!keepOffset) f.basis.setPosition(0, 0, 0);
     _ax.set(push.x, 0, push.z);
     if (_ax.lengthSq() < 1e-4) _ax.set(1, 0, 0);
     _ax.normalize();
@@ -689,9 +1077,39 @@ export class ScatterRenderer {
     this.animDirty = true;
   }
 
+  /** Geometry + material of a type's anim pool: its near bucket, a legacy bucket, or a geometry built for it (≤ 2 ms). */
+  private animSource(t: number): { geo: THREE.BufferGeometry; mat: THREE.Material } | null {
+    const near = this.models[t]?.[0];
+    if (near) return { geo: near.mesh.geometry, mat: near.mesh.material as THREE.Material };
+    if (t < ST_COUNT && !ST_IS_STRUCTURE[t]) {
+      for (const b of this.buckets) if (b.type === t && b.band <= 0) return { geo: b.mesh.geometry, mat: b.mesh.material as THREE.Material };
+      return null;
+    }
+    let g = this.animGeo.get(t);
+    if (!g) {
+      try {
+        const make = LEGACY_GEO[t];
+        if (make) g = make();
+        else {
+          const r = MODEL_RECIPES[t];
+          if (!r) return null;
+          g = buildRecipe(r, 0, MODEL_KEYS[t]).geometry;
+        }
+      } catch (err) {
+        console.warn(`[terrain] anim geometry of ${MODEL_KEYS[t]} failed`, err);
+        return null;
+      }
+      this.animGeo.set(t, g);
+    }
+    return { geo: g, mat: this.mats.solid };
+  }
+
   /** Falling trees: a rigid rod tipping over its base (angular accel = 1.5 g / L * sin angle), resting on its crown. */
   updateFallen(dt: number): void {
     this.updateAnims(dt);
+    if (this.wobbles.length) this.updateWobbles(dt);
+    const ff = CONFIG.terrain.scatter.fallbackFires;
+    this.fireTokens = Math.min(ff, this.fireTokens + dt * ff);
     let any = this.fallenDirty;
     for (const list of this.fallen) {
       for (const f of list) {
@@ -774,9 +1192,10 @@ export class ScatterRenderer {
           _q.setFromAxisAngle(f.axis, f.ang);
           _m.makeRotationFromQuaternion(_q).multiply(f.basis);
         } else _m.copy(f.basis);
-        _m.elements[12] = f.x;
-        _m.elements[13] = f.y;
-        _m.elements[14] = f.z;
+        // the basis' own translation (an offset from the pivot, usually 0) turns with it
+        _m.elements[12] += f.x;
+        _m.elements[13] += f.y;
+        _m.elements[14] += f.z;
         mesh.setMatrixAt(i, _m);
         if (P.tints) {
           col[i * 3] = f.r;
@@ -829,6 +1248,8 @@ export class ScatterRenderer {
   /** cam* ABSOLUTE; groundY = ground under the camera. */
   update(camX: number, camY: number, camZ: number, groundY: number, offX: number, offZ: number, deadline: number): void {
     this.frame++;
+    this.offX = offX;
+    this.offZ = offZ;
     const S = CONFIG.terrain.scatter;
     const R = this.radius();
     const dy = Math.max(0, camY - groundY - 30);
@@ -848,7 +1269,7 @@ export class ScatterRenderer {
         if (d2 > reqR && d2 > structR) continue;
         let c = this.chunks.get(ck(cx, cz));
         if (!c) {
-          c = { cx, cz, data: null, band: 3, dist: 1e9, mask: 0, structIds: null, lastWanted: 0, lastUsed: 0, models: null, mcode: null, gen };
+          c = { cx, cz, data: null, band: 3, dist: 1e9, mask: 0, structIds: null, structKeys: null, breakTypes: null, lastWanted: 0, lastUsed: 0, models: null, mcode: null, gen };
           this.chunks.set(ck(cx, cz), c);
         }
         c.lastWanted = this.frame;
@@ -992,6 +1413,13 @@ export class ScatterRenderer {
     }
     c.models = models;
     c.mcode = models ? new Uint8Array(models.length).fill(3) : null;
+    // W03-b: what can break here (the legacy trees go through blastLegacy / the fallen pools)
+    let breakTypes: number[] | null = null;
+    for (let t = 0; t < data.counts.length; t++) {
+      if (!data.counts[t] || t === ST.pine || t === ST.round || breakOf(t) === 'none') continue;
+      (breakTypes ??= []).push(t);
+    }
+    c.breakTypes = breakTypes;
     this.fresh.push(c); // evaluated individually next update (no full re-evaluation)
   }
 
@@ -1323,6 +1751,7 @@ export class ScatterRenderer {
   newGeneration(): void {
     this.broken.clear(); // broken indices belong to the old generation's instances
     this.stats.broken = 0;
+    this.wobbles.length = 0;
   }
 
   /** Up to 10 things of a replaced chunk pop when the wave passes (spread over the chunk, live ones only). */
@@ -1372,6 +1801,7 @@ export class ScatterRenderer {
 
   /** Forget every broken state (D01 restore): chunks regenerate fresh. */
   restoreAll(): void {
+    this.wobbles.length = 0;
     if (!this.broken.size) return;
     this.broken.clear();
     for (const c of this.chunks.values()) {
@@ -1389,6 +1819,7 @@ export class ScatterRenderer {
   private addStructures(c: SChunk, offX: number, offZ: number): void {
     const D = c.data!;
     const ids: number[] = [];
+    const keys: number[] = [];
     const tx = c.cx * CH - offX;
     const tz = c.cz * CH - offZ;
     for (let t = 0; t < D.counts.length; t++) {
@@ -1410,9 +1841,11 @@ export class ScatterRenderer {
         this.structures.setMatrixAt(id, _m);
         this.structures.setColorAt(id, _c.setRGB(D.cols[ii * ST_COL], D.cols[ii * ST_COL + 1], D.cols[ii * ST_COL + 2]));
         ids.push(id);
+        keys.push(ik(t, i));
       }
     }
     c.structIds = ids;
+    c.structKeys = keys;
     this.stats.structures += ids.length;
   }
 
@@ -1420,9 +1853,12 @@ export class ScatterRenderer {
     for (const id of c.structIds!) this.structures.deleteInstance(id);
     this.stats.structures -= c.structIds!.length;
     c.structIds = null;
+    c.structKeys = null;
   }
 
   onOriginShift(dx: number, dz: number): void {
+    this.offX += dx;
+    this.offZ += dz;
     // structures: rebase instance matrices; instanced buckets: core shifted their position, rebuilt lazily
     for (const c of this.chunks.values()) {
       if (!c.structIds) continue;
@@ -1468,7 +1904,9 @@ export class ScatterRenderer {
       b.mesh.geometry.dispose();
       b.mesh.dispose();
     }
-    for (const P of this.anims.values()) P.mesh.dispose(); // geometry shared with the near bucket
+    for (const P of this.anims.values()) P.mesh.dispose(); // geometry shared with the near bucket / animGeo
+    for (const g of this.animGeo.values()) g.dispose();
+    this.animGeo.clear();
     for (const w of this.warm) (w as THREE.InstancedMesh).geometry.dispose();
     for (const m of this.fallenMesh) {
       m.geometry.dispose();
@@ -1476,6 +1914,33 @@ export class ScatterRenderer {
     }
     this.structures.dispose();
   }
+}
+
+/** D01 kinds that heat (char toppled things, melt, light houses). */
+function isHot(kind: string): boolean {
+  return kind === 'fire' || kind === 'lava' || kind === 'explosion' || kind === 'beam' || kind === 'electric';
+}
+
+/** Can a damage kind break this mode at all? (fire chars instead of felling: breakOne turns squash / topple into burn) */
+function canBreak(mode: BreakMode, kind: string, hot: boolean): boolean {
+  if (mode === 'none') return false;
+  if (kind === 'fire') return mode === 'burn' || mode === 'melt' || mode === 'squash' || mode === 'topple';
+  if ((mode === 'burn' || mode === 'melt') && !hot && kind !== 'impact' && kind !== 'crush') return false;
+  if (mode === 'topple' && kind === 'bullet') return false;
+  return true;
+}
+
+/** Things fire can char in place (D05's charTrees): trees, palms, bushes, foliage biome models. */
+function charrable(t: number): boolean {
+  return t === ST.pine || t === ST.round || t === ST.palm || t === ST.bush || (t >= ST_COUNT && MODEL_RECIPES[t]?.mat === 'foliage');
+}
+
+/** 0xRRGGBB × an instance tint (0..1+) → 0xRRGGBB. */
+function mulHex(hex: number, r: number, g: number, b: number): number {
+  const R = Math.max(0, Math.min(255, Math.round(((hex >> 16) & 255) * r)));
+  const G2 = Math.max(0, Math.min(255, Math.round(((hex >> 8) & 255) * g)));
+  const B2 = Math.max(0, Math.min(255, Math.round((hex & 255) * b)));
+  return (R << 16) | (G2 << 8) | B2;
 }
 
 /** 0..1 (or HDR) tint → 0xRRGGBB. */

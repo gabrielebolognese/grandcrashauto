@@ -125,7 +125,28 @@ export interface ModelRecipe {
   lods?: 1 | 3;
   /** Model height at scale 1 (m): fallen-tree length, lightning targets, break FX size. */
   height: number;
+  // ── W03-b · model defaults (a scatter rule using the model overrides them; clusters use them as they are) ──
+  /** How it breaks when no rule says (default by material: foliage topple, rock/glass shatter, glow pop, solid squash). */
+  breaks?: BreakMode;
+  /** Collider near the player when no rule says (default 'none'; solid structures default to 'box'). */
+  collider?: ScatterCollider;
+  /** Restitution of its collider (0..1, Max combine: cars bounce off it). */
+  bounce?: number;
+  /** m/s: impacts faster than this also start a fire (D05). */
+  ignite?: number;
 }
+
+/**
+ * W03-b · collider of a scatter thing near the player (static, G.WORLD, tagged staticProp; built within
+ * `terrain.scatter.colliders.radius` of the focus):
+ *  - 'trunk': an upright cylinder at the base (the recipe's first base cylinder, else 6 % of the height wide, up to
+ *    half the height) — trees, posts, stalks;
+ *  - 'box': the model's bounds (instance yaw / tilt / scale) — blocks, houses, cubes;
+ *  - 'hull': the convex hull of the far-LOD geometry (≤ 48 points) — crystals, boulders, odd shapes.
+ * Hard hits (Δv > `scatter.colliders.breakDv` × toughness) break it by its BreakMode (the hitter keeps part of its
+ * speed); a `bounce` thing wobbles instead below that.
+ */
+export type ScatterCollider = 'none' | 'trunk' | 'box' | 'hull';
 
 /** One scatter rule: a model on the fine (26×26 per 128 m chunk) or coarse (8×8) candidate grid. */
 export interface ScatterRule {
@@ -155,10 +176,12 @@ export interface ScatterRule {
   /** Draw radius (m). */
   radius: number;
   breaks: BreakMode;
-  collider?: 'none' | 'trunk' | 'box' | 'hull';
+  /** W03-b: collider near the player (see ScatterCollider; default the model's, else 'none'). */
+  collider?: ScatterCollider;
+  /** W03-b: restitution of the collider (0..1, Max combine): cars bounce off, the thing wobbles. */
   bounce?: number;
   shadow?: boolean;
-  /** m/s: hits faster than this also seed D05 fire. */
+  /** m/s: hits faster than this also seed D05 fire (W03-b: at the base, through `ctx.fire.ignite`). */
   ignite?: number;
 }
 
@@ -241,7 +264,10 @@ export interface BiomeInput {
   /** Snow line (m, default 600); null = never snows here. */
   snowLine?: number | null;
   shore?: 'beach' | 'cliff' | 'ice' | 'salt' | 'lava' | 'none';
-  /** Multipliers on W01 water (0 = none; default 1). */
+  /**
+   * Multipliers on W01 water (0 = none; default 1). `seas` scales the area of the far noise seas (the Halcyon Sea
+   * stays): 0 = none, 0.4 = rare, 2 ≈ twice the sea (a log shift of the sea-field threshold, blended across borders).
+   */
   seas?: number;
   lakes?: number;
   rivers?: number;

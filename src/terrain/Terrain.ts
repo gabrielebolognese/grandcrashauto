@@ -28,6 +28,7 @@ import { MountainRing } from './MountainRing';
 import { SpireSeam } from './Seam';
 import type { SeamBlockData } from './gen/seam';
 import { ScatterRenderer } from './Scatter';
+import { ScatterColliders, type ScatterColTag } from './ScatterColliders';
 import { TileManager } from './TileManager';
 import { WorkerPool, type JobType } from './WorkerPool';
 
@@ -45,6 +46,11 @@ export class Terrain implements ITerrain {
   private tiles!: TileManager;
   private colliders!: ColliderChunks;
   private scatter!: ScatterRenderer;
+  /** W03-b: trunk / box / hull colliders for the scatter around the focus. */
+  private scatterCols!: ScatterColliders;
+  /** W03-b: last focus (ABSOLUTE x/z, y) for the drive-through breaks. */
+  private lastFocusAbs = { x: NaN, y: 0, z: NaN };
+  private touchV = new THREE.Vector3();
   private ring!: MountainRing;
   private features!: Features;
   private seam!: SpireSeam;
@@ -121,6 +127,7 @@ export class Terrain implements ITerrain {
     this.tiles.onLakes = (lakes) => this.features.addLakes(lakes, ctx.origin.offset.x, ctx.origin.offset.z);
     this.colliders = new ColliderChunks(ctx.physics, this.pool);
     this.scatter = new ScatterRenderer(ctx, this.pool, { foliage, rock, solid, rotor, glow, glass });
+    this.scatterCols = new ScatterColliders(ctx, this.scatter);
     this.ring = new MountainRing(terrainMat, this.pool);
     this.features = new Features(ctx.physics, solid, water);
     this.features.build(ctx.origin.offset.x, ctx.origin.offset.z);
@@ -139,7 +146,20 @@ export class Terrain implements ITerrain {
       const energy = input.kind === 'impact' && v ? Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) : input.impulse;
       this.breakAt(input.position, input.radius, input.kind, energy);
     });
-    ctx.events.on('damage.restored', () => this.scatter.restoreAll());
+    ctx.events.on('damage.restored', () => {
+      this.scatter.restoreAll();
+      this.scatterCols.clear();
+    });
+    // W03-b: contact forces on scatter colliders (trees, houses, crystals…): breaks and bounces after the step
+    ctx.events.on('contact', (e) => {
+      const a = e.tag1?.data as ScatterColTag | undefined;
+      if (a && a.scatterCol === true) {
+        this.scatterCols.onContact(a, e.h2, e.force);
+        return;
+      }
+      const b = e.tag2?.data as ScatterColTag | undefined;
+      if (b && b.scatterCol === true) this.scatterCols.onContact(b, e.h1, e.force);
+    });
 
     ctx.events.on('originShift', ({ delta }) => {
       this.tiles.onOriginShift(delta.x, delta.z);
@@ -194,7 +214,10 @@ export class Terrain implements ITerrain {
     this.scatter.group.visible = !on;
     this.features.setEnabled(!on);
     this.seam.setHidden(on);
-    if (on) this.colliders.clearColliders();
+    if (on) {
+      this.colliders.clearColliders();
+      this.scatterCols.clear();
+    }
   }
 
   get isSuspended(): boolean {
@@ -234,6 +257,7 @@ export class Terrain implements ITerrain {
   update(dt: number): void {
     if (!this.ready || this.suspended) return;
     this.scatter.updateFallen(dt);
+    this.touchStep(dt);
     const t0 = performance.now();
     this.step(dt, this.ctx.engine.camera, CONFIG.terrain.uploadBudgetMs);
     this.trackBiome(this.ctx.engine.realDt);
@@ -281,6 +305,7 @@ export class Terrain implements ITerrain {
     this.colliders.update(fx, fz, off.x, off.z, deadline);
     this.tick('colliders');
     this.scatter.update(camX, camY, camZ, this.groundUnderCam, off.x, off.z, deadline);
+    this.scatterCols.update(fx, fz, off.x, off.z);
     this.tick('scatter');
     this.ring.update(camX, camZ, this.viewDist);
     this.tick('ring');
@@ -349,6 +374,48 @@ export class Terrain implements ITerrain {
     if (!this.ready || this.suspended) return 0;
     const off = this.ctx.origin.offset;
     return this.scatter.treesNear(center, radius, out, off.x, off.z, distWeight);
+  }
+
+  /**
+   * W03-b · drive-through breaks: a focus (car, truck, taxiing plane, low missile) moving faster than
+   * `scatter.touch.speed` within `touch.height` m of the ground bursts the fences, bushes and hay bales it sweeps.
+   */
+  private touchStep(dt: number): void {
+    const T = CONFIG.terrain.scatter.touch;
+    if (!this.hasFocus || !(dt > 0)) return;
+    const off = this.ctx.origin.offset;
+    const ax = this.focus.x + off.x;
+    const az = this.focus.z + off.z;
+    const L = this.lastFocusAbs;
+    const px = L.x;
+    const pz = L.z;
+    L.x = ax;
+    L.z = az;
+    L.y = this.focus.y;
+    if (px !== px) return;
+    const dx = ax - px;
+    const dz = az - pz;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 60) return; // a teleport / respawn, not a sweep
+    const speed = dist / dt;
+    if (speed < T.speed) return;
+    const g = this.colliders.heightAt(ax, az);
+    if (!(g === g) || this.focus.y - g > T.height) return;
+    this.touchV.set(dx / dt, 0, dz / dt);
+    this.scatter.touchBreak(this.focus, T.radius, speed, this.touchV, off.x, off.z);
+  }
+
+  /** W03-b · D05 hook: standing trees within radius of a LOCAL point turn charred in place (see api.ts). */
+  charTrees(center: THREE.Vector3, radius: number): number {
+    if (!this.ready || this.suspended) return 0;
+    const off = this.ctx.origin.offset;
+    return this.scatter.charTrees(center, radius, off.x, off.z);
+  }
+
+  /** W03-b · scatter collider counters (the `scatter` command, gca.json). */
+  scatterInfo(): { colliders: number; built: number; removed: number; broken: number; wobbles: number; radius: number; hits: number; brokenThings: number } | null {
+    if (!this.ready) return null;
+    return { ...this.scatterCols.stats, brokenThings: this.scatter.stats.broken };
   }
 
   hitTrees(center: THREE.Vector3, quat: THREE.Quaternion, half: THREE.Vector3, vel: THREE.Vector3): number {
@@ -749,6 +816,7 @@ export class Terrain implements ITerrain {
     return {
       tiles: { ...this.tiles.stats },
       colliders: { ...this.colliders.stats },
+      scatterColliders: { ...this.scatterCols.stats },
       scatter: { ...this.scatter.stats },
       pool: { workers: this.pool.size, pending: this.pool.pending, ...this.pool.stats },
       viewDist: Math.round(this.viewDist),
@@ -769,6 +837,7 @@ export class Terrain implements ITerrain {
     this.pool?.dispose();
     this.tiles?.dispose();
     this.colliders?.dispose();
+    this.scatterCols?.dispose();
     this.scatter?.dispose();
     this.ring?.dispose();
     this.features?.dispose();

@@ -169,6 +169,11 @@ class LatticeField {
 
   private tmp = { gx: 0, gz: 0 };
 
+  /** Forget every memoized node (the exact function changed: a forced biome's seas). */
+  reset(): void {
+    this.ok.fill(0);
+  }
+
   private fetch(i: number, j: number, seed: number, k: number): void {
     const s = (Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x165667b1)) & (this.size - 1);
     if (this.ok[s] === 0 || this.ki[s] !== i || this.kj[s] !== j) {
@@ -410,9 +415,57 @@ function seaFieldExact(ax: number, az: number, seed: number, out: { gx: number; 
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   const fade = t * t * (3 - 2 * t);
   const dfade = (6 * t * (1 - t)) / (f1 - f0) / r;
-  out.gx = fade * gfx + (f + K) * dfade * ax;
-  out.gz = fade * gfz + (f + K) * dfade * az;
-  return f * fade - K * (1 - fade);
+  let gx = fade * gfx + (f + K) * dfade * ax;
+  let gz = fade * gfz + (f + K) * dfade * az;
+  let val = f * fade - K * (1 - fade);
+  // W03-b · the biome's `seas` multiplier: a log shift of the field (0 = no seas, 2 ≈ twice the sea), faded in with
+  // the noise seas; the mix varies over kilometres, so the lattice's Hermite interpolation carries it smoothly
+  if (SEAS !== null && fade > 0 && SEAS.on()) {
+    const s = seasShift(SEAS.mul(ax, az, seed));
+    if (s !== 0) {
+      val += s * fade;
+      gx += s * dfade * ax;
+      gz += s * dfade * az;
+    }
+  }
+  out.gx = gx;
+  out.gz = gz;
+  return val;
+}
+
+// ─────────────────────────────── W03-b · seas multiplier per biome ───────────────────────────────
+
+/**
+ * The biome mix lives in field.ts, which imports this file: field.ts installs the hook at import (every thread that
+ * generates terrain imports field.ts through height.ts). `on()` is false while no biome changes its seas (zero cost,
+ * byte-identical); `mul` = the weighted `seas` of the biome mix at a point.
+ */
+export interface SeasHook {
+  on(): boolean;
+  mul(ax: number, az: number, seed: number): number;
+}
+let SEAS: SeasHook | null = null;
+
+export function setSeasHook(h: SeasHook | null): void {
+  SEAS = h;
+  resetGeoCaches();
+}
+
+/** Field shift of a seas multiplier m: gain · ln m (m = 0 → −cut: no noise sea at all). */
+function seasShift(m: number): number {
+  const G = CONFIG.terrain.geo;
+  if (m === 1) return 0;
+  if (!(m > 0)) return -G.seasCut;
+  const s = G.seasGain * Math.log(m);
+  return s < -G.seasCut ? -G.seasCut : s;
+}
+
+/** Forget everything that depends on the biome mapping (a forced biome may change the seas): sea field + sea names. */
+export function resetGeoCaches(): void {
+  SEA_LATTICE.reset();
+  seaCache.clear();
+  listCache.clear();
+  gridSea.clear();
 }
 
 const LATTICE_H = 256;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 125 · 2026-12-16
+Endpoint version: 126 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1819,6 +1819,39 @@ Filmable scenes:
 - "Across the Halcyon": `day; weather clear; fly jumbo at 0 2000 agl 300 speed 230 heading s; wait 70` — the far
   shore is already ring 1 (savanna / jungle: "ENTERING RING 1 · DRAMATIC").
 
+### W03-b · Solid nature
+
+What it is: **the countryside is solid and breakable.** Every tree, palm, farmhouse, barn, house, cabin, wind turbine,
+boulder and biome thing with a collider (crystals, candy, jelly blocks…) gets a real collider once you are within
+~70 m (trunks, boxes, convex hulls; the radius shrinks in dense forests to keep the count down). Bump one slowly and
+you stop. Hit it hard (the speed you lose in the hit > 10 m/s × its toughness: pine 1, cabin 2, house 3, turbine 7)
+and it breaks by its own mode: pines and palms **topple the way you hit them**, farmhouses and barns **pancake** in a
+dust cloud and a burst of planks, wind turbines **fall with their rotor still spinning**, boulders and crystals
+**shatter**, candy and voxel blocks **pop**; you keep part of your speed and plough on. Bouncy things (jelly blocks,
+B12 / B18 later) throw you back and **wobble**. Fences, bushes and hay bales burst as you sweep through them above
+7 m/s (no collider). Hits faster than a thing's ignite speed (trees 55 m/s, barns 30, hay 18) **start a fire**
+(D05's spreading fire once it lands; a burning patch until then). Explosions now also flatten houses, topple
+turbines, shatter boulders, pop hay and bushes and splinter fences; fire chars instead of felling. Everything stays
+broken until Tab → World → Restore destruction. Biome files say it per rule: `collider: 'trunk'|'box'|'hull'`,
+`bounce: 0.85`, `ignite: 55`, and `seas: 0.4` scales the far noise seas of a biome (0 = none, 2 ≈ twice).
+
+| Command | Example / what it prints |
+|---|---|
+| `scatter` | `scatter colliders: 118 live within 70 m · 402 built · 9 hits · 4 broken through · 0 wobbles · 37 things broken in the world` + the thresholds and the fire path |
+| `scatter break [r] [kind]` | `scatter break 40` → everything breakable within 40 m of you breaks as if a blast hit it (`impact`, `fire`, `bullet` work too) |
+| `scatter char [r]` | `scatter char 80` → every standing tree within 80 m turns into a charred skeleton |
+| `scatter colliders on\|off` | turn the scatter colliders off (drive through trees again) / on |
+
+`gca.json().features.world.scatter` = `{ colliders, built, removed, broken, wobbles, radius, hits, brokenThings }`.
+
+Filmable scenes:
+- "Plough through the woods": `day; weather clear; biome go forest car; wait 2` then full throttle + turbo into the
+  trees: the first ones topple ahead of the car, the car slows with every trunk, fences burst.
+- "Wind farm down": fly low over the ridges east of the city (`fly viper agl 120 speed 160 heading e`) and fire a
+  missile at a turbine: the tower topples, rotor still turning, and crashes into the hillside.
+- "Farm flattening": `scatter break 60` next to a farmstead (or bomb it): the farmhouse and barn pancake in a cloud of
+  planks; with D05 the barn burns.
+
 ### W03 · Biomes (one file each) and the reality wave
 
 What it is: **every biome is ONE definition file** (`src/terrain/biomes/defs/bNN-<key>.ts`): its height shape,
@@ -1965,6 +1998,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v126 · 2026-12-16:** Trees, farmhouses, barns, wind turbines, boulders and biome crystals/candy are solid near you now: bump them and you stop, hit them fast and they go down (pines topple the way you hit them, houses pancake in a cloud of planks, turbines fall with their rotor still spinning) while your car ploughs on; fences, bushes and hay bales burst as you drive through, and fast crashes set trees and barns alight. Try it: 'biome go forest car', then full throttle + turbo into the trees (or 'scatter break 40' next to a farm).
 
 - **v125 · 2026-12-16:** Megastructures (S01), first wonder: a 5 km stone arch, apex 1.8 km, stands 7–10 km from the city (more every ~25 km), visible from tens of km. God → Teleport → Wonders takes you to its gate (ground or in a jet at 500 m / 3 km); fly under it, ram it, or put a missile into its keystone: the halves sag, then fall into kilometre-wide dust walls. Commands: wonders, wonders hit arch, fly jumbo target arch.
 

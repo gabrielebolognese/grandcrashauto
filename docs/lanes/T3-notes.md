@@ -93,6 +93,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Test def `defs/w03-testgarden.ts` (id W03T, weight 0: only when forced; 3 rules + 1 cluster + height + shade +
     crystal ground).
 
+- **W03-b solid nature** (2026-12-16):
+  - `scatterRules.ts`: BEHAVIOUR per model type (breaks, collider, bounce, ignite, height, trunk dims, toughness,
+    through, material, look, colour, touch, structure); legacy table + rule → recipe → material defaults. ModelRecipe
+    gained `breaks/collider/bounce/ignite` defaults (cluster-only models), `ScatterCollider` type in types.ts.
+  - `ScatterColliders.ts`: trunk cylinders / bounds boxes / ≤ 48-point hulls within an adaptive radius (≤ 70 m, cap
+    by quality), G.WORLD minus planes, tag staticProp + `data: { scatterCol, rec }`, contact force events → queued →
+    postStep: Δv = force·dt/m ≥ breakDv × tough AND m·Δv ≥ breakMomentum × tough → renderer.breakInstance + impulse
+    back (× through); bouncy (restitution, Max) → wobbleInstance. renderer.onGone drops a collider at once.
+  - Scatter.ts: `breakOne` (every type incl. legacy), `breakTypes` per chunk, toughness (impact ×, explosion reach
+    ≥ 2.5 × tough, no bullets on tough > 1.5), `ignite` (D05 duck-typed, else rate-limited fuelFire), `charTrees`,
+    `touchBreak` (fences by segment distance), wobbles (in-place matrix pulse, restored exactly), anim pools for
+    structures / legacy types (`animSource`, owned geometry in animGeo), rotor falls about the tower base
+    (`keepOffset` basis translation). Terrain: `touchStep` (focus speed ≥ 7 m/s within 3.5 m of the ground).
+  - `seas` multiplier: geo.ts `SeasHook` (field.ts installs it; geo can't import field), shift gain·ln(m) faded in
+    with the noise seas at the LATTICE NODES (Hermite carries it); `resetGeoCaches` from resetHeightCaches.
+  - Feature world: `scatter [char|break|colliders]`, gca.json world.scatter, Codex W03-b; fragment W03-b.md.
 - **IN rings ×10** (2026-12-16, user via the lead): `CONFIG.terrain.rings` radii 40/120/300/700 km, widths, warp
   (min/max/scale), cell, siteBlend all ×10; farShore 3000; seam spacing 500, 70–280 m, viewDist 12 km, collider 900,
   NEW `seam.scatter` 1400 (radial scatter is absolute now, not × widths: the line still reads). The Halcyon Sea keeps
@@ -141,7 +157,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - The forced biome stays `CONFIG.terrain.rings.force` (W02's field reads it); `CONFIG.terrain.biomes` holds the
   W03 knobs + `forceWave` + `genVersion`. God-menu choice always uses the wave (cinematic default).
 - Weight-0 defs don't switch `needMix` on (a test garden must not cost the normal world anything).
-- Structures (recipes `mat: 'solid'` without lods) don't break yet (BatchedMesh); scatter colliders not built yet.
+- W03-b: structures break instance by instance in the BatchedMesh (chunk `structKeys` ↔ `structIds`); legacy types
+  have a hand table in `scatterRules.ts` (houses squash = pancake, turbines topple with the rotor, boulders shatter,
+  hay / bushes pop, fences shatter). Fire (kind 'fire') chars instead of felling / flattening.
 
 ## Decisions
 - Place ids are `sea.<id>` (Z00 kind.variant), not the spec's `sea:<id>`; `teleport 0_-1` also works (endsWith).
@@ -163,8 +181,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W04: far shore visibility (ring haze hides the far Halcyon cliffs at 15+ km).
 - R01 (T5): drop lattice nodes in seas (c < 150) / long sea chords; noise seas start ~13 km out.
 - U02 (T2) / Minimap (T1): don't draw the flight-limit line when planeWarnOffshore ≥ 1e8 (it's off-screen now).
-- W03-b (follow-up): ScatterRule `collider` (trunk/box colliders near the player), `ignite` → D05 fire (TODO(D05)
-  in Scatter.breakModels), `seas` multiplier on noise seas, breakable recipe structures, `bounce`.
+- D05 (T6): `ctx.fire.ignite` is duck-typed in Scatter.ignite (TODO(D05)); `terrain.charTrees?(center, r)` exists for
+  its burnt cells. Until D05 lands, ignitions are rate-limited `fx.fuelFire` patches (`scatter.fallbackFires`/s).
+- B12 / B18 / B13: rules set `collider` / `bounce` / `ignite`; giants (W04) need their own colliders (segments).
 - W07: read `env.biomeSky` (TODO(W07) in Environment) and the per-biome horizon tint (applyBiome lerps 0.3).
 - F01 reads `terrain.biomeDefAt(x,z).explosionStyle`; F11/F14 read `BIOMES[...].ambience` on `biomeChanged`; V01 reads
   `terrain.surfaceInfoAt` (grip/sink); live modules gate on `terrain.biomeWeightNear(key, 3000) > 0`.

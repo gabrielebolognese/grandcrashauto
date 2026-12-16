@@ -1553,6 +1553,28 @@ export const CONFIG = {
       // (lightning, rockets, grenades) topple every tree they reach.
       blastChar: 1,
       blastSmashMin: 16,
+      // W03-b · scatter vs bodies. Trees (pine, round, palm) hit faster than igniteSpeed m/s also catch fire (D05's
+      // ctx.fire, else a burning patch); a rule's `ignite` overrides it for biome models.
+      igniteSpeed: 55,
+      // Static colliders (trunk / box / hull, src/terrain/ScatterColliders.ts) for scatter near the focus. A hit
+      // whose speed change (Δv = contact impulse / mass) exceeds breakDv × the thing's toughness breaks it and gives
+      // the hitter back part of its momentum (it ploughs through); bouncy things wobble instead.
+      colliders: {
+        on: true,
+        radius: 70, // m around the focus
+        max: { low: 70, medium: 130, high: 220 } as Record<string, number>,
+        buildsPerFrame: 24,
+        scanEvery: 6, // frames between scans (and whenever the focus moved 8 m)
+        breakDv: 10,
+        breakMomentum: 4000, // kg·m/s × toughness: debris and people bounce off, cars and trucks break through
+        eventForce: 30000, // N: contact force events below this are ignored (resting contact)
+        wobble: 0.7, // s of squash-and-stretch after a bounce
+      },
+      // drive-through breaks (fences, bushes, hay bales: no collider): a focus moving faster than `speed` m/s within
+      // `height` m of the ground breaks them within `radius` m
+      touch: { speed: 7, radius: 2.8, height: 3.5 },
+      // D05 fallback while ctx.fire is missing: burning patches from fx.fuelFire, at most this many per second
+      fallbackFires: 5,
     },
     // W03 · biome framework (src/terrain/biomes): lazy model buckets, breaks, ambient particles, the reality wave.
     // The forced biome itself is `rings.force` (W02 field); `biome force <key> wave` sets both.
@@ -1620,6 +1642,10 @@ export const CONFIG = {
       // basin profile: depth = b0·s(0,40,d) + b1·s(15,320,d) + b2·s(150,1500,d) + b3·s(1500,8000,d)
       basin: [1.4, 7, 30, 80] as [number, number, number, number],
       seaCell: 40000, // m: sea ids = cell of the sea field's local maximum
+      // W03-b · BiomeDef.seas: the noise-sea field shifts by seasGain · ln(seas) (seas 2 ≈ twice the sea area, 0.4 ≈ a
+      // third), at most −seasCut (seas 0: none). Blended across biome borders (the mix is a weighted average).
+      seasGain: 0.12,
+      seasCut: 0.9,
     },
     // W01 Slice C · rivers (src/terrain/gen/river.ts): along the zero-lines of the long-valley noise
     river: {
