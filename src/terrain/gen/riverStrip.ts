@@ -3,6 +3,8 @@ import { newSeaInfo, seaSigned } from './geo';
 import { noiseFor, sstep } from './noise';
 import { newRiverInfo, riverAt, riversInRect, type RiverSample } from './river';
 import { len2 } from '../../core/math';
+import { beginGenRect, endGenRect, mixInto, newInfo } from './height';
+import { waterGlowAny, waterGlowMix } from './waterGlow';
 
 /**
  * O01 Slice C · river water strips. PURE + worker-safe, ABSOLUTE in, block-local geometry out.
@@ -13,8 +15,9 @@ import { len2 } from '../../core/math';
  * points are identical from both sides → strips meet without gaps or overlaps). Each point becomes 3 vertices across
  * (bank, centre, bank) at the water level; at a sea mouth the level eases down to the sea and the strip ends offshore.
  * Attributes: position (block-local x, absolute y, block-local z), aRiver (across −1/0/1, foam 0..1, speed m/s,
- * half width), aFlow (downstream unit XZ). Foam = rapids (level slope > rapidsSlope, the spec's 1.5 %), seeded gorge
- * rapids on narrow rivers, the mouth.
+ * half width), aFlow (downstream unit XZ), aGlowC (ASK-T4 B26 "liquid light": the biome mix's shallow colour ×
+ * `water.glow`, linear, 0 where nothing glows; the shader × night). Foam = rapids (level slope > rapidsSlope, the
+ * spec's 1.5 %), seeded gorge rapids on narrow rivers, the mouth.
  */
 
 export interface RiverBlockData {
@@ -25,6 +28,8 @@ export interface RiverBlockData {
   positions: Float32Array;
   river: Float32Array;
   flow: Float32Array;
+  /** per vertex RGB glow (linear, × water.glow; zeros where no biome of the mix glows) */
+  glow: Float32Array;
   index: Uint32Array;
   /** centreline points (block-local x, z, level, flowX, flowZ, halfWidth) for the surge walker / video maker */
   line: Float32Array;
@@ -41,7 +46,14 @@ interface Pt {
   fz: number;
   v: number;
   c: number;
+  /** liquid-light glow colour (linear RGB × water.glow) */
+  gr: number;
+  gg: number;
+  gb: number;
 }
+
+const GI = newInfo();
+const GC = [0, 0, 0];
 
 function speedOf(halfWidth: number): number {
   const R = CONFIG.terrain.river;
@@ -136,7 +148,7 @@ export function buildRiverBlock(bi: number, bj: number, seed = CONFIG.game.seed)
   const gz0 = Math.floor((z0 - m) / step) * step;
   const gx1 = Math.ceil((x1 + m) / step) * step;
   const gz1 = Math.ceil((z1 + m) / step) * step;
-  const empty: RiverBlockData = { bi, bj, count: 0, positions: new Float32Array(0), river: new Float32Array(0), flow: new Float32Array(0), index: new Uint32Array(0), line: new Float32Array(0) };
+  const empty: RiverBlockData = { bi, bj, count: 0, positions: new Float32Array(0), river: new Float32Array(0), flow: new Float32Array(0), glow: new Float32Array(0), index: new Uint32Array(0), line: new Float32Array(0) };
   // cheap reject: a 6 × 6 probe (≤ 440 m apart) finds any river within its valley reach (≥ 490 m) → else no river
   if (!mayHaveRiver(gx0, gz0, gx1, gz1, seed)) return empty;
   const raw = riversInRect(gx0, gz0, gx1, gz1, seed, [], step).filter((s) => s.level === s.level && s.weight > 0.3);
@@ -147,45 +159,66 @@ export function buildRiverBlock(bi: number, bj: number, seed = CONFIG.game.seed)
   const pos: number[] = [];
   const riv: number[] = [];
   const flw: number[] = [];
+  const glw: number[] = [];
   const idx: number[] = [];
   const cl: number[] = [];
   const inside = (x: number, z: number) => x >= x0 && x < x1 && z >= z0 && z < z1;
   const rapids = R.rapidsSlope;
-  for (const line of lines) {
-    // points with sea distance + smoothed level / width
-    const P: Pt[] = line.map((s) => ({ x: s.x, z: s.z, y: s.level, w: s.halfWidth, fx: s.flowX, fz: s.flowZ, v: speedOf(s.halfWidth), c: seaSigned(s.x, s.z, seed, SEA).c }));
-    for (let it = 0; it < 2; it++) {
-      for (let k = 1; k < P.length - 1; k++) {
-        P[k].y = (P[k - 1].y + 2 * P[k].y + P[k + 1].y) / 4;
-        P[k].w = (P[k - 1].w + 2 * P[k].w + P[k + 1].w) / 4;
-      }
-    }
-    // at a sea mouth the level eases down to the sea; the strip ends at the shoreline (the ocean takes over)
-    for (const p of P) p.y = 0.08 + (p.y - 0.08) * sstep(-5, 120, p.c);
-    // cut at the block border (identical interpolation from both sides)
-    const parts: Pt[][] = [];
-    let cur: Pt[] = [];
-    for (let k = 0; k < P.length; k++) {
-      const p = P[k];
-      const inP = inside(p.x, p.z) && p.c > -5;
-      if (k > 0) {
-        const q = P[k - 1];
-        const inQ = inside(q.x, q.z) && q.c > -5;
-        if (inP !== inQ) {
-          // boundary crossing: the parameter where the segment leaves / enters the rect (or the sea cut)
-          const t = cutParam(q, p, x0, z0, x1, z1);
-          const cp = lerpPt(q, p, t);
-          cur.push(cp);
-          if (!inP) {
-            if (cur.length >= 2) parts.push(cur);
-            cur = [];
-          }
+  // liquid light: the biome mix per centreline point (one uniform-rect claim makes it O(1) inside one biome; the
+  // claim is rigorous, so both blocks of a border agree on the shared cut points)
+  const glows = waterGlowAny();
+  if (glows) beginGenRect(gx0, gz0, gx1, gz1, seed);
+  const glowAt = (x: number, z: number, p: Pt): void => {
+    if (!glows) return;
+    mixInto(x, z, seed, GI);
+    waterGlowMix(GI, GC);
+    p.gr = GC[0];
+    p.gg = GC[1];
+    p.gb = GC[2];
+  };
+  try {
+    for (const line of lines) {
+      // points with sea distance + smoothed level / width
+      const P: Pt[] = line.map((s) => {
+        const p: Pt = { x: s.x, z: s.z, y: s.level, w: s.halfWidth, fx: s.flowX, fz: s.flowZ, v: speedOf(s.halfWidth), c: seaSigned(s.x, s.z, seed, SEA).c, gr: 0, gg: 0, gb: 0 };
+        glowAt(s.x, s.z, p);
+        return p;
+      });
+      for (let it = 0; it < 2; it++) {
+        for (let k = 1; k < P.length - 1; k++) {
+          P[k].y = (P[k - 1].y + 2 * P[k].y + P[k + 1].y) / 4;
+          P[k].w = (P[k - 1].w + 2 * P[k].w + P[k + 1].w) / 4;
         }
       }
-      if (inP) cur.push(p);
+      // at a sea mouth the level eases down to the sea; the strip ends at the shoreline (the ocean takes over)
+      for (const p of P) p.y = 0.08 + (p.y - 0.08) * sstep(-5, 120, p.c);
+      // cut at the block border (identical interpolation from both sides)
+      const parts: Pt[][] = [];
+      let cur: Pt[] = [];
+      for (let k = 0; k < P.length; k++) {
+        const p = P[k];
+        const inP = inside(p.x, p.z) && p.c > -5;
+        if (k > 0) {
+          const q = P[k - 1];
+          const inQ = inside(q.x, q.z) && q.c > -5;
+          if (inP !== inQ) {
+            // boundary crossing: the parameter where the segment leaves / enters the rect (or the sea cut)
+            const t = cutParam(q, p, x0, z0, x1, z1);
+            const cp = lerpPt(q, p, t);
+            cur.push(cp);
+            if (!inP) {
+              if (cur.length >= 2) parts.push(cur);
+              cur = [];
+            }
+          }
+        }
+        if (inP) cur.push(p);
+      }
+      if (cur.length >= 2) parts.push(cur);
+      for (const part of parts) emitStrip(part, x0, z0, n, rapids, pos, riv, flw, glw, idx, cl);
     }
-    if (cur.length >= 2) parts.push(cur);
-    for (const part of parts) emitStrip(part, x0, z0, n, rapids, pos, riv, flw, idx, cl);
+  } finally {
+    if (glows) endGenRect();
   }
   if (!pos.length) return empty;
   return {
@@ -195,6 +228,7 @@ export function buildRiverBlock(bi: number, bj: number, seed = CONFIG.game.seed)
     positions: new Float32Array(pos),
     river: new Float32Array(riv),
     flow: new Float32Array(flw),
+    glow: new Float32Array(glw),
     index: new Uint32Array(idx),
     line: new Float32Array(cl),
   };
@@ -231,10 +265,13 @@ function lerpPt(a: Pt, b: Pt, t: number): Pt {
   const fx = a.fx + (b.fx - a.fx) * t;
   const fz = a.fz + (b.fz - a.fz) * t;
   const fl = len2(fx, fz) || 1;
-  return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, y: a.y + (b.y - a.y) * t, w: a.w + (b.w - a.w) * t, fx: fx / fl, fz: fz / fl, v: a.v + (b.v - a.v) * t, c: a.c + (b.c - a.c) * t };
+  return {
+    x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, y: a.y + (b.y - a.y) * t, w: a.w + (b.w - a.w) * t, fx: fx / fl, fz: fz / fl, v: a.v + (b.v - a.v) * t, c: a.c + (b.c - a.c) * t,
+    gr: a.gr + (b.gr - a.gr) * t, gg: a.gg + (b.gg - a.gg) * t, gb: a.gb + (b.gb - a.gb) * t,
+  };
 }
 
-function emitStrip(P: Pt[], x0: number, z0: number, n: ReturnType<typeof noiseFor>, rapids: number, pos: number[], riv: number[], flw: number[], idx: number[], cl: number[]): void {
+function emitStrip(P: Pt[], x0: number, z0: number, n: ReturnType<typeof noiseFor>, rapids: number, pos: number[], riv: number[], flw: number[], glw: number[], idx: number[], cl: number[]): void {
   const base = pos.length / 3;
   const N = P.length;
   // geometry follows the chain order (consistent winding); the flow attribute takes the majority downstream sign
@@ -268,6 +305,7 @@ function emitStrip(P: Pt[], x0: number, z0: number, n: ReturnType<typeof noiseFo
       pos.push(lx + nx * w * s, p.y, lz + nz * w * s);
       riv.push(s, foam, p.v, w);
       flw.push(tx * sgn, tz * sgn);
+      glw.push(p.gr, p.gg, p.gb);
     }
     cl.push(lx, lz, p.y, tx * sgn, tz * sgn, w);
   }

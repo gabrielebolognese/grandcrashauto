@@ -114,6 +114,12 @@ export class Environment implements IEnvironment {
   private bShallow = new THREE.Color();
   private bTmp = new THREE.Color();
   private bTmp2 = new THREE.Color();
+  /** O01 · liquid light (ASK-T4 B26): Σ w × water.glow and Σ w × shallow × glow of the camera mix, smoothed. */
+  private bGlowT = new THREE.Color();
+  private readonly glowView = { level: 0, color: new THREE.Color(0, 0, 0) };
+  get waterGlow(): { readonly level: number; readonly color: THREE.Color } {
+    return this.glowView;
+  }
   private bDef: BiomeDef | null = null;
   private bWeight = 0;
   /** B03: an ambient-particle override (the crown fire's embers) and its weight 0..1; null = the camera biome's. */
@@ -734,6 +740,8 @@ export class Environment implements IEnvironment {
     const deep = this.c1.setRGB(0, 0, 0);
     const mid = this.c2.setRGB(0, 0, 0);
     const shallow = this.bTmp2.setRGB(0, 0, 0);
+    const glowC = this.bGlowT.setRGB(0, 0, 0);
+    let glowS = 0;
     let waves = 1 - wa - wb;
     const add = (d: BiomeDef | undefined, w: number) => {
       if (!d || w <= 0) return;
@@ -760,6 +768,13 @@ export class Environment implements IEnvironment {
         shallow.g += _col.g * w;
         shallow.b += _col.b * w;
         ww += w;
+        const gl = d.water.glow ?? 0;
+        if (gl > 0) {
+          glowC.r += _col.r * w * gl;
+          glowC.g += _col.g * w * gl;
+          glowC.b += _col.b * w * gl;
+          glowS += w * gl;
+        }
       }
     };
     add(A, wa);
@@ -782,6 +797,15 @@ export class Environment implements IEnvironment {
       this.bShallow.lerp(shallow, kk);
     }
     this.bWaterK += (Math.min(1, ww) - this.bWaterK) * k;
+    // liquid light: the ocean grid's glow (seas' shallow shores, the active lake), same smoothing / snaps
+    const gv = this.glowView;
+    gv.color.lerp(glowC, k);
+    gv.level += (glowS - gv.level) * k;
+    if (gv.level < 1e-4 && glowS === 0) {
+      gv.level = 0;
+      gv.color.setRGB(0, 0, 0);
+    }
+    this.ocean?.setGlow(gv.color);
     // B01: lakes have softer waves (choppier again in storms)
     const wTarget = waves + (1 - waves) * (this.eff.storm ?? 0);
     this.bWaves += (wTarget - this.bWaves) * k;

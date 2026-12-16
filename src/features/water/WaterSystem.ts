@@ -15,6 +15,7 @@ import type { WaterCfg } from './config';
 import '../../terrain/api';
 import '../../world/env/api';
 import { len2, len3 } from '../../core/math';
+import { addWaterRipple, clearWaterRipples, shiftWaterRipples, stepWaterRipples } from '../../world/env/waterColors';
 
 /**
  * O01 runtime: the car's water timeline (stone-skips → floats nose-up 4 s → sinks 8 s trailing bubbles → reset),
@@ -100,9 +101,15 @@ export class WaterSystem implements FeatureSystem {
       this.ctx.events.on('carReset', () => this.resetCar()),
       // dam-burst river: every big blast (D01 path + the legacy event, deduped by place and time)
       this.ctx.events.on('damage.hit', ({ input }) => {
+        if (input.kind === 'explosion') this.lightRing(input.position, input.radius);
         if (input.kind === 'explosion' || input.radius >= this.cfg.surgeRadius * 1.5) this.damBurst(input.position, input.radius);
       }),
-      this.ctx.events.on('explosion', (e) => this.damBurst(e.position, e.radius)),
+      this.ctx.events.on('explosion', (e) => {
+        this.lightRing(e.position, e.radius);
+        this.damBurst(e.position, e.radius);
+      }),
+      // liquid-light rings live in LOCAL space
+      this.ctx.events.on('originShift', ({ delta }) => shiftWaterRipples(delta.x, delta.z)),
       // arriving at a lake: its name and altitude, once per lake per session
       this.ctx.events.on('waterBody', (e) => {
         if (e.kind !== 'lake' || this.greeted.has(e.id)) return;
@@ -112,6 +119,22 @@ export class WaterSystem implements FeatureSystem {
     );
   }
   private greeted = new Set<string>();
+
+  /**
+   * ASK-T4 B26 liquid light: a blast on (or just above) water sends a ring of light racing across it — only visible
+   * where the water glows (BiomeDef.water.glow, at night); a no-op uniform write elsewhere.
+   */
+  private lightRing(p: THREE.Vector3, radius: number): void {
+    // the D01 hit and the legacy event of one blast: one ring
+    if (this.time - this.ringT < 0.3 && this.ringAt.distanceToSquared(p) < 30 * 30) return;
+    const I = this.ctx.terrain?.waterInfo?.(p.x, p.z, this.wiScan);
+    if (!I || I.kind === 'none' || p.y > I.level + Math.max(6, radius * 0.6)) return;
+    this.ringT = this.time;
+    this.ringAt.copy(p);
+    addWaterRipple(p.x, p.z, Math.min(3, 0.8 + radius / 14));
+  }
+  private ringT = -1;
+  private ringAt = new THREE.Vector3();
 
   // ─────────────────────────────── high quality: mist + spray over the rapids near the camera ───────────────────────────────
   private mistT = 0;
@@ -303,6 +326,7 @@ export class WaterSystem implements FeatureSystem {
         _pos.set(t.x, I.level, t.z);
         _vel.set(lv.x, lv.y, lv.z);
         ctx.fx.splash?.({ position: _pos, velocity: _vel, size: 2.6 + vh * 0.05 });
+        addWaterRipple(t.x, t.z, 0.7 + vh / 90); // liquid light: every skip rings the water
         this.spray(body.handle, vh / 50, 0.35);
         ctx.cameraRig.shake(0.35, 0.35);
         return;
@@ -360,6 +384,7 @@ export class WaterSystem implements FeatureSystem {
 
   update(dt: number): void {
     this.time += dt;
+    stepWaterRipples(dt);
     // continuous sprays (entry walls, the car's rooster tail)
     for (let i = this.sprays.length - 1; i >= 0; i--) {
       const s = this.sprays[i];
@@ -450,6 +475,7 @@ export class WaterSystem implements FeatureSystem {
     const velocity = new THREE.Vector3(lv.x, lv.y, lv.z);
     ctx.events.emit('waterEntry', { position, velocity, mass, depth, kind });
     const size = Math.min(14, Math.max(0.6, Math.cbrt(Math.max(1, mass)) * 0.35));
+    addWaterRipple(x, z, size * 0.28 * Math.min(1.6, 0.5 + speed / 40)); // a ring of light where glowing water is hit
     ctx.fx.splash?.({ position: _pos.copy(position), velocity: _vel.copy(velocity), size });
     if (depth < this.cfg.sprayDepth) this.spray(b.handle, speed / 50, 0.45);
   }
@@ -460,6 +486,7 @@ export class WaterSystem implements FeatureSystem {
     bindBuoyancy(null);
     for (const u of this.unsubs) u();
     this.unsubs.length = 0;
+    clearWaterRipples();
     this.sprays.length = 0;
     this.wet.clear();
   }

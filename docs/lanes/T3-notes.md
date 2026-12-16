@@ -429,6 +429,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     per segment); onFall releases the tree's bridge ends + pops its pods; `walkway fell [i]` (topple from segment 1:
     the stump stays). deckAt skips felled trees.
 
+- **ASK-T4 B26 liquid light** (2026-12-16): `BiomeDef.water.glow` (0..3) is honoured. Pure `gen/waterGlow.ts`
+  (lazy table per biome index: linear shallow × glow; `waterGlowMix(info)` blends the 3-slot mix, `waterGlowAny()`).
+  River strips bake `aGlowC` per vertex in the worker (mixInto per centreline point inside a `beginGenRect` claim,
+  try/finally; cut points lerp it): a river glows in ITS biome whatever the camera biome. Lake polygons (Features)
+  carry `aGlowL` (rgb + rim 0 centre … 1 rim) from the mix at the lake centre. Ocean grid: `uWaterGlow` = env's
+  camera-blended Σ w·glow·shallow (`env.waterGlow {level, color}`, api.ts), lakes (uBody.x 0) glow all over, seas only
+  in the shallows/foam; alpha raised where glowing. Night curve everywhere = the glow material's smoothstep(0.15, 0.75,
+  uNight). River shader: streaks + downstream light pulses + white-hot foam/surge. Touch: **rings of light**
+  (`WATER_RIPPLES` + `GLSL_GLOW_RIPPLES` in env/waterColors.ts, 4 LOCAL slots: x, z, front m, intensity) from water
+  entries, car skips and blasts on water (WaterSystem: add / step / originShift / clear). `water` cmd line + state
+  `glow`; fragment O01-glow.md. Not done: far rivers beyond the strips (terrain tiles' riverbeds) and the W04 horizon
+  ring's lakes/seas don't glow (would need an emissive channel in tiles/ring).
+
 - **IN boot order** (2026-12-16, lead FYI after v356): builders import `models/parts.ts` (LEAF: defineModelBuilder,
   partsGeometry, randFor; three + types only), never recipe.ts → the recipe ↔ builders cycle is gone. recipe.ts keeps
   the lazy `builders()` map + re-exports the old names (compat). Shared constants live in leaves beside it, never in

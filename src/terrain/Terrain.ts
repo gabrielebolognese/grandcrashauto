@@ -246,7 +246,16 @@ export class Terrain implements ITerrain {
       g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
       g.setAttribute('aRiver', new THREE.BufferAttribute(new Float32Array(12), 4));
       g.setAttribute('aFlow', new THREE.BufferAttribute(new Float32Array(6), 2));
+      g.setAttribute('aGlowC', new THREE.BufferAttribute(new Float32Array(9), 3));
       warmMaterials(this.ctx, [{ material: this.riverMat, geometry: g }]);
+    }
+    // ASK-T4 B26: the lake material too (its liquid-light attribute: lakes may first appear far from the spawn)
+    if (this.lakeMat) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+      g.setAttribute('aGlowL', new THREE.BufferAttribute(new Float32Array(12), 4));
+      warmMaterials(this.ctx, [{ material: this.lakeMat, geometry: g }]);
     }
     console.info(`[terrain] warmup ${Math.round(performance.now() - t0)} ms, tiles ${this.tiles.stats.drawn}, holes ${this.tiles.stats.holes}`);
   }

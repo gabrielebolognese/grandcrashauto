@@ -4,7 +4,8 @@ import { G, groups, RAPIER as R, type Physics } from '../core/Physics';
 import { Rng } from '../core/rng';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { Pose } from '../world/types';
-import { features, lakeWobble, SEA_WALL_Z, southShoreZ, type Lake } from './gen/height';
+import { features, lakeWobble, mixInto, newInfo, SEA_WALL_Z, southShoreZ, type Lake } from './gen/height';
+import { waterGlowAny, waterGlowMix } from './gen/waterGlow';
 import { noiseFor } from './gen/noise';
 import { Geo } from './scatterModels';
 import { len2 } from '../core/math';
@@ -17,6 +18,9 @@ import { len2 } from '../core/math';
 
 const C = (hex: number) => new THREE.Color(hex);
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+/** ASK-T4 B26: scratch for a lake's biome mix + glow colour (addLakes). */
+const LGI = newInfo();
+const LGC = [0, 0, 0];
 
 export interface TerrainPoi {
   id: string;
@@ -311,8 +315,15 @@ export class Features {
   /** Lakes reported by uploaded tiles. */
   addLakes(lakes: { key: number; x: number; z: number; R: number; W: number; level: number }[], offX: number, offZ: number): void {
     const n = noiseFor(CONFIG.game.seed);
+    const glows = waterGlowAny();
     for (const L of lakes) {
       if (this.lakes.has(L.key)) continue;
+      // ASK-T4 B26 liquid light: the lake's biome mix (at its centre, ABSOLUTE) → its glow colour (0 = none)
+      LGC[0] = LGC[1] = LGC[2] = 0;
+      if (glows) {
+        mixInto(L.x, L.z, CONFIG.game.seed, LGI);
+        waterGlowMix(LGI, LGC);
+      }
       const seg = 48;
       const pos: number[] = [];
       const ring: THREE.Vector3[] = [];
@@ -334,6 +345,16 @@ export class Features {
       const nor = new Float32Array(pos.length);
       for (let i = 1; i < nor.length; i += 3) nor[i] = 1;
       geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      // rgb = glow colour, w = 0 at the centre vertex … 1 on the rim (every triangle: centre, b, a)
+      const nv = pos.length / 3;
+      const gl = new Float32Array(nv * 4);
+      for (let v = 0; v < nv; v++) {
+        gl[v * 4] = LGC[0];
+        gl[v * 4 + 1] = LGC[1];
+        gl[v * 4 + 2] = LGC[2];
+        gl[v * 4 + 3] = v % 3 === 0 ? 0 : 1;
+      }
+      geo.setAttribute('aGlowL', new THREE.BufferAttribute(gl, 4));
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, this.water);
       mesh.name = 'terrain.lake';

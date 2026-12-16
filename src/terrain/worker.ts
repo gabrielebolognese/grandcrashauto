@@ -91,7 +91,7 @@ scope.onmessage = (e) => {
       case 'river': {
         // O01: river water strips of one block (cx, cz = block indices)
         const r = buildRiverBlock(m.cx, m.cz, seed);
-        scope.postMessage({ type: 'river', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.river.buffer, r.flow.buffer, r.index.buffer, r.line.buffer]);
+        scope.postMessage({ type: 'river', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.river.buffer, r.flow.buffer, r.glow.buffer, r.index.buffer, r.line.buffer]);
         return;
       }
       case 'giants': {

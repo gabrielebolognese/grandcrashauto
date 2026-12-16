@@ -30,6 +30,12 @@ declare module '../../game/contracts' {
     rainBurst?(strength: number, seconds: number): void;
     /** W04: the camera biome's fog distance multiplier (smoothed; thick jungle air < 1, clear salt flats > 1). */
     readonly biomeDistanceMul?: number;
+    /**
+     * O01 · liquid light (ASK-T4 B26): the camera biome mix's water glow (smoothed): `level` = Σ weight × water.glow
+     * (0..3), `color` = Σ weight × shallow (linear) × glow (what the ocean grid adds at night). River strips and lake
+     * polygons carry their own biome's glow (they glow wherever you look at them from).
+     */
+    readonly waterGlow?: { readonly level: number; readonly color: import('three').Color };
 
     // ── W07 · biome skies & perpetual night (src/world/env/skyOverride.ts) ──
     /** W07: the raw world weather sim (`weather` is the EFFECTIVE local state: biome-sky floors / ceilings applied). */

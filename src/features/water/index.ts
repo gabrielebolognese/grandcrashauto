@@ -69,6 +69,12 @@ function waterCmd(args: string[], _raw: string, ctx: GameContext): string {
   lines.push(`water: ${list.map((b) => describe(b, p)).join(' · ')}`);
   const aw = ctx.env.activeWater;
   if (aw) lines.push(`ocean grid shows: ${aw.name} (${aw.id}, ${fmtLevel(aw.level)})`);
+  // ASK-T4 B26: liquid light (BiomeDef.water.glow) of the biome you are in
+  const wg = ctx.env.waterGlow;
+  if (wg && wg.level > 0.01) {
+    const night = ctx.env.nightFactor;
+    lines.push(`liquid light: rivers and lakes here glow ×${wg.level.toFixed(1)} ${night > 0.6 ? '(glowing now)' : `at night (night ${night.toFixed(2)}: try \`night\`)`}`);
+  }
   return lines.join('\n');
 }
 
@@ -202,6 +208,7 @@ registerAgentState(NAME, (ctx) => {
     lastEntry: sys?.lastEntry ?? null,
     bursts: sys?.bursts ?? 0,
     rivers: ctx.terrain?.riverStats?.() ?? null,
+    glow: Math.round((ctx.env.waterGlow?.level ?? 0) * 100) / 100,
   };
 });
 

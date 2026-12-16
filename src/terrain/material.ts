@@ -4,6 +4,7 @@ import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext } from '../game/contracts';
 import { NEON_GRID_BRANCH, NEON_GRID_PARS, NEON_UNIFORMS } from './neon/shader'; // T4 hook (B23): the neon grid ground
 import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS, updateHorizonUniforms } from './horizon';
+import { GLSL_GLOW_RIPPLES, WATER_RIPPLES } from '../world/env/waterColors';
 
 /**
  * Terrain-module materials (all MeshStandardMaterial + onBeforeCompile patches, created ONCE at init):
@@ -524,14 +525,35 @@ export function createRotorMaterial(): THREE.MeshStandardMaterial {
   return mat;
 }
 
-/** Lake water: glossy, env-reflective, hazed. */
+/**
+ * Lake water: glossy, env-reflective, hazed. ASK-T4 B26 "liquid light": every lake polygon carries `aGlowL` (rgb =
+ * its biome mix's shallow colour × water.glow, gen/waterGlow.ts; w = 0 at the centre … 1 on the rim) → at night the
+ * lake glows, brightest along its shallow rim, with slow drifting shimmer.
+ */
 export function createWaterMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0x2f8fae, roughness: 0.07, metalness: 0.05, fog: false, envMapIntensity: 1.2 });
   mat.name = 'terrain.lake';
-  chain(mat, 'terrain-water-v1', (shader) => {
+  chain(mat, 'terrain-water-v2', (shader) => {
     shader.uniforms.uTime = GLOBAL_UNIFORMS.uTime;
+    shader.uniforms.uNight = GLOBAL_UNIFORMS.uNight;
+    shader.uniforms.uGlowRip = WATER_RIPPLES;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aGlowL;\nvarying vec4 vGlowL;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlowL = aGlowL;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <common>', `#include <common>\nuniform float uTime;\nuniform float uNight;\nvarying vec4 vGlowL;\n${GLSL_GLOW_RIPPLES}`)
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+if (vGlowL.r + vGlowL.g + vGlowL.b > 0.0005) {
+  // periods of 128 / 64 m: invariant under the floating origin's 128 m shifts (no uOrigin, no float32 sin(7e5))
+  vec2 q = vTWorld.xz;
+  float sh = sin(q.x * 0.0490874 + uTime * 0.35) * sin(q.y * 0.0490874 - uTime * 0.28) + 0.5 * sin((q.x - q.y) * 0.0981748 + uTime * 0.9);
+  float rim = vGlowL.w * vGlowL.w;
+  rim *= rim; // a bright shallow rim, a calmer heart (≈ the ocean grid's look once the lake becomes the active body)
+  totalEmissiveRadiance += vGlowL.rgb * (0.38 + 0.9 * rim + 0.16 * sh + 2.2 * glowRipples(q)) * smoothstep(0.15, 0.75, uNight);
+}`,
+      )
       .replace(
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>
@@ -567,24 +589,31 @@ export const RIVER_UNIFORMS = {
  * travel downstream at the current's speed (world-space, uOrigin-continuous), white rapids streaks where the strip
  * says foam (slope > 1.5 %, gorges, mouths), lacy bank foam, and the dam-burst surge (a 1.5 m mound rolling
  * downstream with a churning white crest). Opaque, haze like the terrain.
+ * ASK-T4 B26 "liquid light": `aGlowC` (the biome mix's shallow colour × water.glow, gen/waterGlow.ts) glows at night
+ * (the glow material's curve): brighter along the current streaks, pulses of light rolling downstream at the
+ * current's speed, white-hot rapids / foam and surge crests.
  */
 export function createRiverMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0x2a8f9e, roughness: 0.1, metalness: 0.04, fog: false, envMapIntensity: 1.15 });
   mat.name = 'terrain.river';
-  chain(mat, 'terrain-river-v1', (shader) => {
+  chain(mat, 'terrain-river-v2', (shader) => {
     shader.uniforms.uTime = GLOBAL_UNIFORMS.uTime;
     shader.uniforms.uOrigin = GLOBAL_UNIFORMS.uOrigin;
     shader.uniforms.uSurge = RIVER_UNIFORMS.uSurge;
+    shader.uniforms.uNight = GLOBAL_UNIFORMS.uNight;
+    shader.uniforms.uGlowRip = WATER_RIPPLES;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
 attribute vec4 aRiver;
 attribute vec2 aFlow;
+attribute vec3 aGlowC;
 uniform vec4 uSurge[2];
 varying vec4 vRiver;
 varying vec2 vFlow;
-varying float vSurge;`,
+varying float vSurge;
+varying vec3 vGlowC;`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -592,6 +621,7 @@ varying float vSurge;`,
 {
   vRiver = aRiver;
   vFlow = aFlow;
+  vGlowC = aGlowC;
   vec2 wxz = (modelMatrix * vec4(transformed, 1.0)).xz;
   float b = 0.0;
   for (int i = 0; i < 2; i++) {
@@ -611,10 +641,14 @@ varying float vSurge;`,
         `#include <common>
 uniform float uTime;
 uniform vec3 uOrigin;
+uniform float uNight;
 varying vec4 vRiver;
 varying vec2 vFlow;
 varying float vSurge;
-float rvFoam;`,
+varying vec3 vGlowC;
+float rvFoam;
+float rvGlowK;
+${GLSL_GLOW_RIPPLES}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -632,12 +666,22 @@ float rvFoam;`,
   rvFoam = clamp(max(max(rap, bank * 0.6), surge), 0.0, 1.0);
   diffuseColor.rgb *= 0.92 + 0.12 * streak;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 0.97), rvFoam * 0.92);
+  // liquid light: the current's streaks glow, slow pulses of light ride downstream (~150 m apart, at 1.2 × the
+  // current), the channel's heart is brightest, rapids / foam / surge crests burn white-hot
+  float ac = abs(vRiver.x);
+  float pulse = smoothstep(0.62, 1.0, sin(u * 0.042 + sin(pr.y * 0.011 + u * 0.004) * 1.1) * 0.5 + 0.5);
+  rvGlowK = (0.5 + 0.32 * streak + 0.22 * streak2) * (1.0 - 0.4 * smoothstep(0.55, 1.0, ac)) + 0.85 * pulse * (1.0 - 0.5 * ac) + 1.3 * rvFoam;
 }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, 0.75, rvFoam);`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+if (vGlowC.r + vGlowC.g + vGlowC.b > 0.0005) totalEmissiveRadiance += vGlowC * (rvGlowK + 2.2 * glowRipples(vTWorld.xz)) * smoothstep(0.15, 0.75, uNight);`,
       )
       .replace(
         '#include <normal_fragment_begin>',

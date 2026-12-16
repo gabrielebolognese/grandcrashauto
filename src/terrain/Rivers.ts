@@ -132,6 +132,8 @@ export class Rivers {
     g.setAttribute('normal', new THREE.BufferAttribute(this.upNormals(data.count), 3));
     g.setAttribute('aRiver', new THREE.BufferAttribute(data.river, 4));
     g.setAttribute('aFlow', new THREE.BufferAttribute(data.flow, 2));
+    // ASK-T4 B26 liquid light: per-vertex glow (linear RGB × water.glow; zeros elsewhere: the shader skips them)
+    g.setAttribute('aGlowC', new THREE.BufferAttribute(data.glow.length === data.count * 3 ? data.glow : new Float32Array(data.count * 3), 3));
     g.setIndex(new THREE.BufferAttribute(data.index, 1));
     g.computeBoundingSphere();
     // the surge lifts vertices up to ~2 m: keep them in the frustum test

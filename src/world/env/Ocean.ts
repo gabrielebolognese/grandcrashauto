@@ -3,6 +3,7 @@ import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terra
 import { CONFIG } from '../../config';
 import { GLSL_ENV_PARS, GLSL_OUTPUT, envUniforms } from './shaders';
 import { makeWaterTexture } from './textures';
+import { GLSL_GLOW_RIPPLES, WATER_RIPPLES } from './waterColors';
 import { len2 } from '../../core/math';
 
 /**
@@ -232,6 +233,8 @@ uniform vec4 uDepthParams; // shallowDepth, deepDepth, clearDepth, foamWidth
 uniform vec4 uOcean;       // hazeDist, fadeStart, fadeEnd, glitter
 uniform vec2 uOrgMod;      // floating origin mod 1024 (texture continuity)
 uniform vec4 uHot[4];      // O01 · E07 lava hot spots: x, z (local), radius, intensity
+uniform vec3 uWaterGlow;   // O01 · liquid light: camera biome's shallow colour × water.glow (linear; × night here)
+${GLSL_GLOW_RIPPLES}
 ${HAZE_AMOUNT_PARS}
 varying vec3 vWorld;
 varying float vHeight;
@@ -338,11 +341,23 @@ void main() {
     col = mix(col, vec3(2.6, 0.75, 0.16) * (0.55 + 0.45 * boil), hot * 0.85);
     col = mix(col, foamCol * 1.2, hot * boil * 0.35);
   }
+  // O01 · liquid light (BiomeDef.water.glow, ASK-T4 B26): at night a lake (uBody.x = 0) glows all over, brightest in
+  // its shallows; a sea only along its shallow shores; foam and swash lines flare
+  float glowL = 0.0;
+  if (uWaterGlow.r + uWaterGlow.g + uWaterGlow.b > 0.0005) {
+    float gk = uBody.x > 0.5 ? (0.06 + 0.9 * sh) * (1.0 - 0.45 * dp) : (0.5 + 0.7 * sh) * (1.0 - 0.3 * dp);
+    gk *= 0.72 + 0.4 * blotch + 0.11 * (rip.x + rip.y);
+    gk += foam * 0.9 + 2.2 * glowRipples(xz);
+    vec3 gcol = uWaterGlow * gk * smoothstep(0.15, 0.75, uNight);
+    col += gcol;
+    glowL = dot(gcol, vec3(0.3, 0.55, 0.15));
+  }
 
   // Transparent shallows (see the sand), opaque further out and at grazing angles.
   float alpha = smoothstep(0.0, uDepthParams.z, depth);
   alpha = max(alpha, min(1.0, fres * 1.4));
   alpha = max(alpha, foam);
+  alpha = max(alpha, min(0.85, glowL * 0.8) * smoothstep(0.0, 0.3, depth)); // glowing shallows stay visible
 
   // Haze to the horizon colour (seamless with the sky at the horizon).
   float haze = 1.0 - exp(-dist / uOcean.x);
@@ -597,6 +612,8 @@ export class Ocean {
         uBody: { value: new THREE.Vector4(1, 1, 0, 0) },
         uDip: { value: [new THREE.Vector4(), new THREE.Vector4()] },
         uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+        uWaterGlow: { value: new THREE.Color(0, 0, 0) },
+        uGlowRip: WATER_RIPPLES,
         // W04: shared horizon uniforms (squash + aerial perspective, written by the terrain every frame)
         uTSquash: HORIZON_UNIFORMS.uTSquash,
         uTHaze: HORIZON_UNIFORMS.uTHaze,
@@ -1078,6 +1095,11 @@ export class Ocean {
     u.uWaterDeep.value.copy(deep);
     u.uWaterMid.value.copy(mid);
     u.uWaterShallow.value.copy(shallow);
+  }
+
+  /** O01 · liquid light: the glow colour (linear shallow × water.glow; the shader applies night). Far seas share it. */
+  setGlow(c: THREE.Color): void {
+    (this.material.uniforms.uWaterGlow.value as THREE.Color).copy(c);
   }
 
   dispose(): void {
