@@ -46,6 +46,9 @@ export const DIRECTOR = defineFeatureConfig('director', {
   impactMag: 0.9,
   /** Big impacts (score ≥ 1.4) hang on the flash this long before the slow-mo (F08 hit-stop, real s; 0 = off). */
   impactFreeze: 0.07,
+  /** No take-over within this long of your last shot fired (you are aiming with the camera); firing during a shot
+   * (after its first 0.6 s) cuts back to your camera. */
+  fireGuard: 0.4,
   /** Lens hits: debris / bodies faster than lensHitSpeed (m/s) within lensHitRadius (m) of a live lens. */
   lensHitRadius: 3,
   lensHitSpeed: 6,

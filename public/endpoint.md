@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 62 · 2026-12-16
+Endpoint version: 63 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -689,9 +689,11 @@ seconds and gives it back: a mega jump gets a bumper-height tracking shot alongs
 landing; a plane diving at a target gets a lens pre-placed beyond the target, looking back at the plane coming at it;
 blasts, plane crashes, meteors and every feature that announces a big moment get the impact in slow motion (25 % for
 1.2 s, easing back over 0.8 s), one cut to an orbit round the fireball or a wide establishing shot (never crossing the
-line of action), then a 0.8 s glide back to your normal camera. Letterbox bars slide in while it films. Your controls
-never stop working, and touching the camera (C, pad CAM, a drag on the screen), pausing, a menu or a mode change hands
-the camera back at once.
+line of action), then a 0.8 s glide back to your normal camera. Letterbox bars slide in while it films, a slate names
+the take (`● TAKE 07 · MEGA JUMP`, with a clapper), cuts whip, and big impacts hang on the flash for a few frames before
+the slow-mo. Your controls never stop working, and touching the camera (C, pad CAM, a drag on the screen, the right
+stick on foot), firing a weapon (you aim with the camera), pausing, a menu or a mode change hands the camera back at
+once; it never takes over within 0.4 s of a shot you fired.
 
 Shots: `anticipation` (lens waiting near the impact, low, looking back at what is coming) · `track` (1.2 m above the
 ground, 6–12 m to the side, matching speed) · `orbit` (radius 2.5× the blast, 4° dutch) · `flyby` (300 m ahead on the
@@ -1224,6 +1226,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v63 · 2026-12-16:** The director no longer steals the camera while you are shooting: firing a weapon hands the camera straight back, and it waits until you stop spraying. The anticipation lens now starts already framed on the incoming plane or car. Try: director on; car; teleport jump; turbo 3; gas 5
 
 - **v62 · 2026-12-16:** Meteorites (F04): small / big / giant / EXTINCTION rocks with a plasma sheath, smoke ribbon, sonic boom, flash, crater and burning ejecta; showers; they hit planes too; the director films them coming. Try: Tab → Spawn → Meteors, Tab → Chaos → Meteor shower, or the command meteor big ahead 600 from w in 8.
 

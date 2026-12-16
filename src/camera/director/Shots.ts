@@ -170,7 +170,6 @@ export class AnticipationShot extends Shot {
   private readonly aim = this.keep(new THREE.Vector3());
   private readonly aimVel = new THREE.Vector3();
   private readonly fovS: SpringState = { v: 0 };
-  private baseFov = 55;
 
   protected place(ctx: GameContext, sc: ShotScene): void {
     // incoming direction: from the impact toward the subject (else back along the line of action)
@@ -203,11 +202,25 @@ export class AnticipationShot extends Shot {
         p.copy(_d);
       }
     }
-    this.aim.copy(sc.hasSubject ? sc.subject : sc.impact);
+    this.target(sc, this.aim);
     this.aimVel.set(0, 0, 0);
-    this.baseFov = 55;
     this.pose.fov = this.wantFov(sc);
     this.fovS.v = 0;
+  }
+
+  /** What the lens looks at: between the incoming subject and the impact, the fireball once it hits. */
+  private target(sc: ShotScene, out: THREE.Vector3): THREE.Vector3 {
+    const R = sc.radius;
+    if (sc.sinceImpact >= 0) {
+      out.copy(sc.impact).y += Math.min(R * 0.3, 12);
+    } else if (sc.hasSubject) {
+      // both read, converging on the impact as the subject arrives
+      out.lerpVectors(sc.impact, sc.subject, sc.eta > 0 ? clamp(sc.eta / 3, 0.25, 0.62) : 0.2);
+    } else {
+      // nothing to see yet (a meteor's sky, a watched point): look up over the point, down as it arrives
+      out.copy(sc.impact).y += 2 + (40 + R * 2) * (sc.eta > 0 ? clamp(sc.eta / 4, 0, 1) : 0.35);
+    }
+    return out;
   }
 
   private wantFov(sc: ShotScene): number {
@@ -220,20 +233,7 @@ export class AnticipationShot extends Shot {
   }
 
   protected frame(_ctx: GameContext, sc: ShotScene, dt: number): void {
-    const R = sc.radius;
-    if (sc.sinceImpact >= 0) {
-      // the hit: lock on the fireball, push in
-      _c.copy(sc.impact).y += Math.min(R * 0.3, 12);
-    } else if (sc.hasSubject) {
-      // between the incoming subject and the impact: both read, converging on the impact as it arrives
-      const k = sc.eta > 0 ? clamp(sc.eta / 3, 0.25, 0.62) : 0.2;
-      _c.lerpVectors(sc.impact, sc.subject, k);
-    } else {
-      // nothing to see yet (a meteor's sky, a watched point): look up over the point, down as it arrives
-      const k = sc.eta > 0 ? clamp(sc.eta / 4, 0, 1) : 0.35;
-      _c.copy(sc.impact).y += 2 + (40 + R * 2) * k;
-    }
-    smoothDampVec3(this.aim, _c, this.aimVel, sc.sinceImpact >= 0 ? 0.18 : 0.32, dt);
+    smoothDampVec3(this.aim, this.target(sc, _c), this.aimVel, sc.sinceImpact >= 0 ? 0.18 : 0.32, dt);
     const push = sc.sinceImpact >= 0 ? smooth01(sc.sinceImpact / 0.9) * 7 : 0;
     this.pose.fov = smoothDamp(this.pose.fov, this.wantFov(sc) - push, this.fovS, 0.45, dt);
     // a breath of handheld: the lens is somebody's, on a tripod in the wind

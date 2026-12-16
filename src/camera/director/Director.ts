@@ -88,6 +88,7 @@ export interface DirectorTuning {
   impactMin: number;
   impactMag: number;
   impactFreeze: number;
+  fireGuard: number;
   lensHitRadius: number;
   lensHitSpeed: number;
 }
@@ -105,7 +106,7 @@ export interface DirectorView {
 
 type Phase = 'idle' | 'pre' | 'hold' | 'post';
 type SubjectMode = 'none' | 'car' | 'plane' | 'walker' | 'playable' | 'object';
-type CancelReason = 'camera' | 'replaced' | 'state' | 'mode' | 'reset' | 'menu' | 'blocked' | 'user' | 'force';
+type CancelReason = 'camera' | 'replaced' | 'state' | 'mode' | 'reset' | 'menu' | 'blocked' | 'user' | 'force' | 'fire';
 
 interface Cand {
   live: boolean;
@@ -197,6 +198,7 @@ export class Director implements DirectorApi {
   private lastStart = -1e9;
   private lastEnd = -1e9;
   private lastJumpAt = -1e9;
+  private lastFireAt = -1e9;
   private lastHomingAt = -1e9;
   private readonly lastMoment = new THREE.Vector3();
   private lastMomentAt = -1e9;
@@ -319,7 +321,7 @@ export class Director implements DirectorApi {
     this.lastEnd = this.clock;
     this.stopSlow();
     if (reason !== 'camera' && reason !== 'replaced') {
-      const cut = reason === 'state' || reason === 'menu' || reason === 'mode' || reason === 'reset';
+      const cut = reason === 'state' || reason === 'menu' || reason === 'mode' || reason === 'reset' || reason === 'fire';
       this.ctx.cameraRig.setOverride?.(null, cut ? 0 : this.cfg.cancelBlend);
     }
     this.view?.cinematic(false, true);
@@ -373,6 +375,11 @@ export class Director implements DirectorApi {
       const r = Number(m.radius);
       // far enough ahead: an anticipation lens waits for it; about to happen: filmed now
       this.intake(`moment.${String(m.kind ?? '')}`, p, score, Number.isFinite(r) && r > 0 ? r : 15, false, subj, eta >= this.cfg.antMin ? eta : -1);
+    });
+    // X01: you aim with the camera; firing gives it back (after the first beat of a shot), spraying keeps it yours
+    on('weaponFired', () => {
+      this.lastFireAt = this.clock;
+      if (this.phase !== 'idle' && this.clock - this.seqStart > 0.6) this.cancel('fire');
     });
     on('stateChanged', (e) => {
       if ((e as { to?: string }).to !== 'driving') this.cancel('state');
@@ -558,7 +565,7 @@ export class Director implements DirectorApi {
       if (!best || c.score > best.score) best = c;
     }
     if (!best) return;
-    if (!best.force && (best.score < this.threshold() || !this.cooledDown())) return;
+    if (!best.force && (best.score < this.threshold() || !this.cooledDown() || this.clock - this.lastFireAt < this.cfg.fireGuard)) return;
     this.lastScore = best.score;
     this.takeOver(best);
     for (const c of this.ring) c.live = false;
