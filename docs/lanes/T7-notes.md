@@ -679,6 +679,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (`IMPOSTOR_UNIFORMS.uImpGd`, read under USE_BATCHING by instance id). Without WEBGL_multi_draw three would draw it
   per instance, so there the old InstancedMesh per type stays. "share me" on `plane: per-plane uniforms` materials is
   by design (per-plane uniform arrays; one program for all).
+- **Z05 graveyard (T1 ask)**: breakup wreck pieces on land become `ctx.physicsBudget` graveyard rubble (owner
+  'breakup'). `Breakup.freeze(rt, a, gy)`: a cold piece on land (`onLand`: not entered water / above it) is buried at
+  once (`buryNow` → `pb.bury(a.group)` → `dropBuried`: removed flag + group off; postStep removes body + asm); burning
+  ones freeze Fixed as before and the far sweep buries them once the fire is out. Near cold resting pieces get
+  `pb.track(body, { priority 7, mesh: group, bury, onRemove: dropBuried })` (budget buries after 4 s asleep 60 m+
+  away). `Assembly.budget / buried / noBury` (noBury = bury found no visible mesh, never retried). At sea the sinking
+  removal is unchanged. `'physicsBudget.cleanup'` (owner null|'breakup') removes every free piece + retired fires.
+  removeAsm skips removeBody when the budget already removed the body. Ships (`Ships.buryBeached`): a free hull
+  grounded > 0.15, < 1.5 m/s, not under, is buried (lights off, LOD 1, owner 'ships') instead of the far / free-cap
+  removal; its visual is never pooled again (graveyard keeps its per-ship material + cap geometries). Cleanup event
+  removes free 'wreck' records (not driven / held / the player's).
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a

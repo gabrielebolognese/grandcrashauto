@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 568 · 2026-12-16
+Endpoint version: 569 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7581,6 +7581,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v569 · 2026-12-16:** Crashed plane pieces and beached ship hulks resting on land now become permanent static rubble (cheap instanced graveyard) instead of vanishing; a big blast (30 m+) throws them again, and 'cleanup' / god menu Clean up world clears them. Crash a plane on land, fly away and come back.
 
 - **v568 · 2026-12-16:** Country roads get pocket kickers, stunt parks (14 m loop, half-pipe, corkscrew, step-up) and 20 m launch ramps aimed at landmarks, some rigged to blow behind you. Try: ramp aimed speed 85 (or God menu → World → Stunt ramps; ramps lists them).
 

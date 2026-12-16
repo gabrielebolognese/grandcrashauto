@@ -121,6 +121,10 @@ export class Assembly {
   slidePart = -1;
   slideT = 0;
   restT = 0;
+  /** Z05: handed to ctx.physicsBudget (bury when it settles far away) / already buried in the graveyard. */
+  budget = false;
+  buried = false;
+  noBury = false;
   /** Seconds slow (< 2 m/s) — camera focus treats the piece as settled after a moment. */
   slowT = 0;
 

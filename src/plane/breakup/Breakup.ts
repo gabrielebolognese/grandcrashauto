@@ -200,6 +200,7 @@ export class Breakup implements IBreakup {
   init(): void {
     const ev = this.ctx.events;
     this.offs.push(ev.on('contact', this.onContact));
+    this.offs.push(ev.on('physicsBudget.cleanup', this.onCleanup));
     this.offs.push(
       ev.on('originShift', (e) => {
         const dx = e.delta.x;
@@ -738,7 +739,7 @@ export class Breakup implements IBreakup {
         if (rt.plane.persistent && !rt.retired && !a.tracked && !a.far && !asleep && a.waterY === null) {
           const gy = this.sunkBelow(a, rt.t, 0.5);
           if (gy === gy) {
-            this.freeze(a, gy);
+            this.freeze(rt, a, gy);
             continue;
           }
         }
@@ -748,7 +749,7 @@ export class Breakup implements IBreakup {
           // still falling after 20 s: freeze it once it touches something (a mid-air freeze hung pieces in the sky)
           const late = rt.retiredT > 20 && (a.cGap < 60 || rt.retiredT > 90);
           if (gy === gy || asleep || a.restT > 0.5 || a.speed < 1.5 || late) {
-            this.freeze(a, gy);
+            this.freeze(rt, a, gy);
             continue;
           }
         }
@@ -844,13 +845,17 @@ export class Breakup implements IBreakup {
         const d2 = Math.min(fx * fx + fz * fz, cx * cx + cz * cz);
         a.far = d2 > R2;
         if (a.frozen) {
+          // Z05: a burning piece frozen on land becomes graveyard rubble once its fire is out
+          if (!a.noBury && this.onLand(a) && !this.asmHasFire(rt, a) && this.buryNow(a)) continue;
           // a sky wreck you come back to wakes up (rams and blasts move it again) once its ground is there
           if (a.thawable && !rt.retired && d2 < T2 && this.groundReady(a)) this.thaw(a);
           continue;
         }
+        // Z05: a cold piece settling on land → the physics budget buries it once you are 60 m+ away
+        if (!a.budget && (a.restT > 1 || a.body.isSleeping()) && this.onLand(a) && !this.asmHasFire(rt, a)) this.budgetPiece(a);
         if (!a.far) continue;
         // out of the ground colliders' reach: a resting piece freezes where it lies, a moving one is checked in slices
-        if (a.body.isSleeping() || a.restT > 0.5 || (a.speed < 1.5 && a.cGap < 30)) this.freeze(a, NaN);
+        if (a.body.isSleeping() || a.restT > 0.5 || (a.speed < 1.5 && a.cGap < 30)) this.freeze(rt, a, NaN);
         else if (!a.farQ && rt.t >= a.farCheckT) this.queueFar(rt, a);
       }
     }
@@ -896,7 +901,7 @@ export class Breakup implements IBreakup {
       else a.waterY = wy;
       return;
     }
-    if (a.comW.y < gy + 0.5 || (a.speed < 1.5 && a.cGap < 30)) this.freeze(a, gy);
+    if (a.comW.y < gy + 0.5 || (a.speed < 1.5 && a.cGap < 30)) this.freeze(rt, a, gy);
   }
 
   /** Ground height under the piece: the cached sample (< 1 m / 0.25 s old) unless `fresh`. NaN = unknown. */
@@ -925,16 +930,26 @@ export class Breakup implements IBreakup {
     return gy === gy && a.comW.y < gy - margin ? gy : NaN;
   }
 
-  /** Freeze a wreck piece (Fixed body: no per-step work); lifted onto the ground first when it sank under `gy`. */
-  private freeze(a: Assembly, gy: number): void {
+  /**
+   * Freeze a wreck piece (Fixed body: no per-step work); lifted onto the ground first when it sank under `gy`.
+   * Z05: a cold piece resting on land is buried instead (instanced static rubble in the graveyard for the session);
+   * a burning one freezes and is buried by the far sweep once its fire is out. At sea the sinking removal stays.
+   */
+  private freeze(rt: PlaneRT, a: Assembly, gy: number): void {
     if (a.frozen || a.removed || a.tracked) return;
     let lifted = false;
     if (gy === gy && a.comW.y < gy - 0.3) {
-      const t = a.body.translation();
+      const t = a.body.translation(this.tTr);
       a.body.setTranslation({ x: t.x, y: t.y + (gy + a.radius * 0.3 - a.comW.y), z: t.z }, true);
       lifted = true;
     }
     if (a.ghostT > 0) this.setGhost(a, false);
+    if (!a.noBury && this.onLand(a) && !this.asmHasFire(rt, a)) {
+      a.read();
+      a.interp.capture(a.pos, a.quat);
+      a.interp.capture(a.pos, a.quat);
+      if (this.buryNow(a)) return;
+    }
     a.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
     a.frozen = true;
     a.thawable = !lifted;
@@ -945,6 +960,77 @@ export class Breakup implements IBreakup {
     a.interp.capture(a.pos, a.quat);
     a.interp.capture(a.pos, a.quat);
   }
+
+  private tTr = { x: 0, y: 0, z: 0 };
+
+  // ═══════════════════════════════════ Z05 graveyard ═══════════════════════════════════
+
+  /** Out of the water (or resting above it): wreckage that may become permanent rubble. */
+  private onLand(a: Assembly): boolean {
+    return !a.entered && (a.waterY === null || a.comW.y > a.waterY + a.radius);
+  }
+
+  /**
+   * Hand a settled cold piece on land to the physics budget: it stays a real body near you and becomes instanced
+   * static rubble (the graveyard, 1 draw per kind, a 30 m+ blast lifts it again) once it has slept 4 s 60 m+ away.
+   */
+  private budgetPiece(a: Assembly): void {
+    const pb = this.ctx.physicsBudget;
+    if (!pb || a.budget || a.removed || a.tracked || a.frozen) return;
+    a.budget = true;
+    pb.track(a.body, {
+      owner: 'breakup',
+      priority: 7,
+      mesh: a.group,
+      bury: { owner: 'breakup' },
+      onRemove: () => this.dropBuried(a),
+    });
+  }
+
+  /** Bury a piece in the graveyard now (its group at the body's pose). The assembly goes at the next postStep. */
+  private buryNow(a: Assembly): boolean {
+    const pb = this.ctx.physicsBudget;
+    if (!pb || a.removed || a.tracked) return false;
+    a.interp.apply(a.group, 1);
+    let n = 0;
+    try {
+      n = pb.bury(a.group, { owner: 'breakup' });
+    } catch (err) {
+      console.warn('[breakup] bury failed', err);
+      n = 0;
+    }
+    if (!n) {
+      a.noBury = true; // nothing visible to bury: stays a frozen body, never retried
+      return false;
+    }
+    this.dropBuried(a);
+    return true;
+  }
+
+  /** The piece lives on as graveyard rubble: hide the visual now; postStep removes the body and the assembly. */
+  private dropBuried(a: Assembly): void {
+    a.buried = true;
+    a.removed = true;
+    a.group.removeFromParent();
+  }
+
+  /** 'physicsBudget.cleanup' (cleanup command / god menu "Clean up world"): every free wreck piece and its fires go. */
+  private onCleanup = (e: { owner: string | null }): void => {
+    if (e.owner && e.owner !== 'breakup') return;
+    for (const rt of this.planes) {
+      for (const a of rt.asms) if (!a.tracked && !a.removed) a.removed = true;
+      for (const a of [...rt.asms]) if (a.removed && !a.tracked) this.removeAsm(rt, a, false);
+      rt.asms = rt.asms.filter((a) => !a.removed);
+      if (rt.retired) {
+        for (const f of rt.fires) f.handle.stop();
+        rt.fires = [];
+        rt.torn = [];
+      }
+    }
+    this.focusPiece = null;
+    this.prunePlanes();
+    this.syncPieces();
+  };
 
   /** A piece frozen where it rested, near you again: dynamic once more (its colliders are back). */
   private thaw(a: Assembly): void {
@@ -2296,8 +2382,10 @@ export class Breakup implements IBreakup {
   private removeAsm(rt: PlaneRT, a: Assembly, fade: boolean): void {
     for (const c of a.colliders) if (c) this.colliderMap.delete(c.handle);
     if (!a.tracked) {
-      this.ctx.physics.removeBody(a.body);
-      this.stats.bodiesRemoved++;
+      if (this.ctx.physics.world.bodies.contains(a.body.handle)) {
+        this.ctx.physics.removeBody(a.body);
+        this.stats.bodiesRemoved++;
+      }
       a.group.removeFromParent();
       for (const p of a.parts) if (rt.owner[p] === a) rt.owner[p] = null;
       // fires on its parts die with it

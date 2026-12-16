@@ -265,6 +265,11 @@ export class ShipsSystem implements FeatureSystem, IShips {
     ctx.events.on('explosion', ({ position, radius }) => this.gulls?.scare(position, Math.max(200, radius * 6)));
     ctx.events.on('ships.sunk', () => this.counts.sunk++);
     ctx.events.on('ships.beached', () => this.counts.beached++);
+    // Z05: cleanup command / god menu "Clean up world": the free wrecks go (their graves are core's)
+    ctx.events.on('physicsBudget.cleanup', ({ owner }) => {
+      if (owner && owner !== 'ships') return;
+      for (const r of [...this.recs]) if (r.kind === 'wreck' && !r.driver && !r.hold && r !== this.player.rec) this.remove(r);
+    });
     // split caps compile behind the loading bar (first snap: no shader hitch)
     try {
       warmMaterials(ctx, [{ material: capMaterial(), shadow: true }]);
@@ -1086,7 +1091,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       if (d > this.nearDist(r.type) + C.wreckFar) {
         r.farT += 0.25;
         if (r.farT > C.wreckFarS) {
-          this.remove(r);
+          if (!this.buryBeached(r)) this.remove(r);
           nFree--;
           continue;
         }
@@ -1098,7 +1103,35 @@ export class ShipsSystem implements FeatureSystem, IShips {
     }
     this.caps = nCaps;
     const cap = this.ctx.quality.isMobile ? C.maxFreePhone : C.maxFree;
-    if (nFree > cap && worst) this.remove(worst);
+    if (nFree > cap && worst && !this.buryBeached(worst)) this.remove(worst);
+  }
+
+  /**
+   * Z05: a free hull resting on land (a beached hulk, a split piece on the shore) becomes graveyard rubble
+   * (instanced static, 1 draw, stays for the session, a 30 m+ blast lifts it again) instead of vanishing.
+   * At sea the sinking removal stays. The graveyard keeps this visual's geometries + material: never pooled again.
+   */
+  private buryBeached(r: ShipRec): boolean {
+    const rail = r.rail;
+    const f = rail?.float;
+    const pb = this.ctx.physicsBudget;
+    if (!rail || !f || !pb || r.driver || r.hold || r === this.player.rec) return false;
+    if (f.grounded < 0.15 || f.speed > 1.5 || f.under > -0.5) return false;
+    const vis = rail.visual;
+    vis.setLights('off');
+    vis.setLod(1);
+    let n = 0;
+    try {
+      n = pb.bury(vis.root, { owner: 'ships' });
+    } catch (err) {
+      console.warn('[ships] bury failed', err);
+    }
+    if (!n) return false;
+    r.rail = null;
+    rail.dispose();
+    vis.root.removeFromParent();
+    this.remove(r);
+    return true;
   }
 
   private sortBuf: ShipRec[] = [];
