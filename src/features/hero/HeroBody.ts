@@ -53,6 +53,8 @@ export class HeroBody {
   private strike: Strike | null = null;
   private strikeT = 0;
   private strikeYaw: number | null = null;
+  /** A held pose that wins over the movement clips (charging, the Sky Orb, beams): null = automatic. */
+  holdClip: string | null = null;
   private yaw = 0;
   private climb = 0;
   private roll = 0;
@@ -109,6 +111,7 @@ export class HeroBody {
     let want: string;
     let rate = 1;
     if (ctl.tumble > 0) want = 'flail';
+    else if (this.holdClip && this.strikeT <= 0) want = this.holdClip;
     else if (this.strikeT > 0 && this.strike) {
       want = this.strike;
       rate = 1.25;

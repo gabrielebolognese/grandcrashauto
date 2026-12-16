@@ -93,6 +93,11 @@ function lookAt(sys: HeroSystem, p: THREE.Vector3): void {
   s.pitch = Math.max(-1.5, Math.min(1.5, Math.atan2(_d.y, Math.max(0.01, h))));
 }
 
+/** A fast autopilot start: a dash crack along the look (the autopilot steers from there, quick acceleration). */
+function launch(sys: HeroSystem): void {
+  sys.dash(1.2, false);
+}
+
 /** Run the queued command once the teleport is done (HeroSystem.update calls it). */
 export function flushHeroPending(sys: HeroSystem): void {
   if (!pending) return;
@@ -163,6 +168,7 @@ export function runHeroCommand(sys: HeroSystem, args: string[], raw: string): st
         ap.hasTarget = true;
         ap.target.copy(_p);
         lookAt(sys, _p);
+        if (speed > 200) launch(sys);
         const d = Math.round(_p.distanceTo(s.position));
         return `flying to ${name} at ${Math.round(speed)} m/s (${d >= 1000 ? `${(d / 1000).toFixed(1)} km` : `${d} m`})`;
       }
@@ -174,6 +180,7 @@ export function runHeroCommand(sys: HeroSystem, args: string[], raw: string): st
       ap.dir.set(Math.sin(r), 0, -Math.cos(r));
       s.yaw = Math.atan2(ap.dir.x, ap.dir.z);
       s.pitch = -0.05;
+      if (speed > 200) launch(sys);
       return `flying heading ${Math.round(((h % 360) + 360) % 360)}° at ${Math.round(speed)} m/s`;
     }
     case 'stop':

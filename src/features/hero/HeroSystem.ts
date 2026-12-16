@@ -76,6 +76,8 @@ export class HeroSystem implements FeatureSystem, IHero {
   private wasActive = false;
   private lastBlastT = -9;
   private readonly lastBlastAt = new THREE.Vector3();
+  /** The landing shot's camera point (LOCAL, shifted with the origin). */
+  private readonly landCamAt = new THREE.Vector3();
   private kiT = 0;
   private hoH = _h();
   private exitH = _h();
@@ -219,6 +221,8 @@ export class HeroSystem implements FeatureSystem, IHero {
         this.center.z -= delta.z;
         this.lastLand.at.x -= delta.x;
         this.lastLand.at.z -= delta.z;
+        this.landCamAt.x -= delta.x;
+        this.landCamAt.z -= delta.z;
       }),
       ev.on('blast', (e) => {
         if (!this.active) return;
@@ -338,6 +342,9 @@ export class HeroSystem implements FeatureSystem, IHero {
     it.up = locked ? 0 : st.up;
     it.down = locked ? 0 : st.down;
     it.boost = !locked && st.boost;
+    // the player takes over from a command flight (not a lunge) as soon as they steer
+    const ap = this.ctl.ap;
+    if (ap.on && !ap.onArrive && (Math.abs(it.moveX) > 0.2 || Math.abs(it.moveY) > 0.2 || it.up > 0.2 || it.down > 0.2)) ap.on = false;
     const up = it.up > 0.5;
     if (up && !this.upPrev) this.jumpLatch = true;
     this.upPrev = up;
@@ -401,9 +408,10 @@ export class HeroSystem implements FeatureSystem, IHero {
         this.setForm(FORMS[(FORMS.indexOf(this.form) + 1) % FORMS.length]);
         break;
       case 'orb':
+        // H07 brings the orb itself: until then Kestrel raises both arms and gathers ki while it is held
         this.fxs.flare(this.center, 0.8, this.kiColor);
-        this.body.handle?.play('raiseOrb', 0.2);
-        this.ctx.events.emit('toast', { text: '🌕 Sky Orb: hold to gather (H07 brings the orb itself)', ms: 1600 });
+        this.body.holdClip = 'raiseOrb';
+        this.ctl.state.charging = true;
         break;
       case 'puppet': {
         const hp = this.ctx.features.heroPlanes;
@@ -419,6 +427,13 @@ export class HeroSystem implements FeatureSystem, IHero {
   }
 
   private powerAction(a: HeroActionId, phase: 'press' | 'release'): boolean {
+    if (a === 'orb' && phase === 'release' && this.body.holdClip === 'raiseOrb') {
+      // the default orb gather ends (a power claiming the release still gets it below)
+      this.body.holdClip = null;
+      this.ctl.state.charging = false;
+      this.fxs.flare(this.center, 1, this.kiColor);
+      this.cam.punch(6);
+    }
     for (const p of this.powers) {
       try {
         if (p.onAction?.(a, phase)) return true;
@@ -498,7 +513,8 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.cam.update(realDt, this.center, s);
     this.fxs.update(dt, this.center, s.velocity);
     this.fxs.wake(dt, this.center, s.velocity, s.speed, s.agl);
-    this.fxs.trail(dt, this.center, s.velocity, s.speed, this.kiColor, this.form === 'base' ? 0 : this.form === 'gold' ? 0.7 : this.form === 'blue' ? 0.85 : 1);
+    const aura = this.form === 'base' ? 0 : this.form === 'gold' ? 0.7 : this.form === 'blue' ? 0.85 : 1;
+    this.fxs.trail(dt, this.center, s.velocity, s.speed, this.kiColor, s.charging ? Math.max(aura, 0.9) : aura);
     this.aim.update(realDt, this.center);
     // first frame X01 sees the hero: fists in hand
     if (this.weaponPending && ctx.weapons?.host?.kind === 'hero') {
@@ -552,7 +568,10 @@ export class HeroSystem implements FeatureSystem, IHero {
         this.fxs.landing(ev.landAt, ev.landNormal, sp, this);
         this.cam.shake(Math.min(1, 0.4 + sp / 500));
         this.cam.punch(Math.min(12, 4 + sp / 60));
-        if (sp > 160) ctx.game.slowMo(0.3, Math.min(1.4, 0.6 + sp / 900));
+        if (sp > 160) {
+          ctx.game.slowMo(0.3, Math.min(1.4, 0.6 + sp / 900));
+          this.landingShot(ev.landAt);
+        }
         this.stats.landings++;
         this.lastLand.speed = sp;
         this.lastLand.at.copy(ev.landAt);
@@ -563,6 +582,12 @@ export class HeroSystem implements FeatureSystem, IHero {
     // the sound barrier, once per crossing
     if (s.supersonic && !this.wasSupersonic) {
       this.fxs.boom(this.ctl.curr, s.velocity, s.agl);
+      // the pressure shell (F02, no damage): near the ground it rocks cars, sets off alarms, breaks glass
+      try {
+        ctx.features.shockwave?.spawn({ position: this.ctl.curr, tier: 'medium', strength: s.agl < 150 ? 0.4 : 0.22, damage: false, airOnly: s.agl > 80, source: 'hero.boom' });
+      } catch (err) {
+        reportError('[hero] boom wave failed', err);
+      }
       this.cam.shake(0.55);
       this.cam.punch(8);
       this.stats.booms++;
@@ -572,15 +597,18 @@ export class HeroSystem implements FeatureSystem, IHero {
   }
 
   // ───────────────────────────── moves ─────────────────────────────
-  /** Dash: instant top speed along the look (or the stick) for `sec` s, with a crack. */
-  dash(sec: number): void {
+  /** Dash: instant top speed along the look (or the stick) for `sec` s, with a crack. jump false = only the quick
+   * acceleration (autopilot launches). */
+  dash(sec: number, jump = true): void {
     const s = this.ctl.state;
     if (s.mode === 'ground') this.ctl.takeOff(8);
     s.dash = sec;
-    const cp = Math.cos(s.pitch);
-    _v.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
-    const sp = Math.max(s.speed, HERO.dash * this.powerScale() * 0.75);
-    s.velocity.copy(_v).multiplyScalar(sp);
+    if (jump) {
+      const cp = Math.cos(s.pitch);
+      _v.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
+      const sp = Math.max(s.speed, HERO.dash * this.powerScale() * 0.75);
+      s.velocity.copy(_v).multiplyScalar(sp);
+    }
     this.cam.punch(10);
     this.cam.shake(0.3);
     this.fxs.flare(this.center, 0.5, this.kiColor);
@@ -715,6 +743,34 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.emitAction(kind, at, power);
   }
 
+  /**
+   * The superhero-landing shot: for 1.5 s (real) the camera sits low in front of Kestrel, looking up at him in the
+   * crater while the dust wall races out behind; any look input or C ends it.
+   */
+  private landingShot(at: THREE.Vector3): void {
+    if (this.cam.override || this.cam.mode !== 'chase') return;
+    const yaw = this.body.bodyYaw;
+    const side = Math.random() < 0.5 ? 1 : -1;
+    const camAt = this.landCamAt.set(at.x + Math.sin(yaw) * 5.2 + Math.cos(yaw) * 2.2 * side, at.y + 0.5, at.z + Math.cos(yaw) * 5.2 - Math.sin(yaw) * 2.2 * side);
+    const g = this.ctl.floorAt(camAt.x, camAt.z);
+    if (camAt.y < g + 0.4) camAt.y = g + 0.4;
+    const look = new THREE.Vector3();
+    const m = new THREE.Matrix4();
+    let t = 0;
+    this.cam.override = (dt, out) => {
+      t += dt;
+      const inp = this.ctx.input.state;
+      if (t > 1.5 || !this.active || Math.abs(inp.lookX) + Math.abs(inp.lookY) > 4 || this.ctl.state.mode !== 'ground' || this.cam.mode !== 'chase') return false;
+      look.set(this.center.x, this.center.y + 0.2, this.center.z);
+      out.position.copy(camAt);
+      out.position.y += t * 0.25;
+      m.lookAt(out.position, look, UP);
+      out.quaternion.setFromRotationMatrix(m);
+      out.fov = 50 + t * 4;
+      return true;
+    };
+  }
+
   /** The melee host (agent punches). */
   get meleeHost(): MeleeHost {
     return this.mh;
@@ -820,6 +876,8 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.body.show(false, 0);
     this.ctl.ap.on = false;
     this.cam.override = null;
+    this.body.holdClip = null;
+    this.ctl.state.charging = false;
     this.releaseHolds();
     for (const p of this.powers) {
       try {

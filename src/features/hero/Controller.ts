@@ -265,6 +265,7 @@ export class HeroController {
     ev.smashes = 0;
     ev.tookOff = false;
     ev.bump = 0;
+    ev.water = NaN;
     this.casts = 0;
     for (let i = 0; i < 8; i++) {
       if (this.thru[i] < 0) continue;

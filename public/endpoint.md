@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 221 · 2026-12-16
+Endpoint version: 222 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1666,13 +1666,15 @@ launches into the sky with a crack and a ring of dust**. Flying he goes **where 
 **double-tap boost = DASH 420 m/s for 2.5 s** (instant, a crack). Above 200 m/s he turns at ≤ 120°/s. Ceiling 12 km.
 Forms (H01 basic, H04 adds the auras): gold × 1.6 · blue × 2.4 · **violet × 3.6 (dash ≈ 1500 m/s)**.
 
-- **Sound barrier**: crossing 343 m/s = a white **vapour cone**, a shock ring, a double-crack boom, windows below shatter
-  (`heroBoom` event; F15 adds the boom carpet).
+- **Sound barrier**: crossing 343 m/s = a white **vapour cone**, a shock ring, a double-crack boom and an F02 pressure
+  shell: below 150 m it rocks parked cars, sets off their alarms and breaks glass (`heroBoom` event; F15 adds the
+  boom carpet).
 - **Smash through**: faster than 60 m/s he goes THROUGH walls, towers, cars and planes (D01 impact radius 3 + v/40,
   dust + chips at the hole) keeping 70 % of his speed. He never tunnels into terrain, even at 1500 m/s.
 - **Superhero landing**: hitting the ground faster than 40 m/s = a crater (scorch, chips, a dust wall racing outward,
-  a rubble rim when fast), **cars flipped in a ring of 10 + v/8 m**, the crowd ragdolled outward, an F02 shockwave,
-  slow-mo above 160 m/s. Ctrl / DOWN near the ground eases him down softly instead.
+  a rubble rim when fast), **cars flipped in a ring of 10 + v/8 m**, the crowd ragdolled outward, an F02 shockwave;
+  above 160 m/s slow-mo + **a 1.5 s low hero shot from in front of him** (look input or C ends it). Ctrl / DOWN near
+  the ground (or a roof) eases him down softly instead.
 - **Punch** (FIRE: the X01 weapon "Ki fists", Kestrel's first weapon): a target within 3.5 m and 70° = jab, jab, kick
   (hit-stop, a ki ring). People fly as ragdolls at 25 m/s, **cars take mass × 22 m/s and roll down the street**
   (traffic wakes up first), buildings / props take a D01 impact. Something within 45 m in front: he **lunges** to it
@@ -1695,7 +1697,7 @@ Y burst. Phone: stick + drag look, FIRE, ▲ UP, BOOST, SLAM, BLINK, ▼ DOWN, P
 | `hero` | become Kestrel right here (from a plane: above it, 30 % of its speed) |
 | `hero at downtown agl 600` · `hero at 1200 -800 agl 300` | teleport as the hero (G02 warp), hovering N m up (no agl = standing) |
 | `hero fly n` · `hero fly 135 speed 300` · `hero fly e agl 20` | autopilot on a heading (n/e/s/w or degrees, 0 = north), m/s, hold N m above the ground |
-| `hero fly to park speed 420` · `hero fly to 1200 -800` | fly to a place (or absolute X Z) and hover above it; the camera rides behind |
+| `hero fly to park speed 420` · `hero fly to 1200 -800` | fly to a place (or absolute X Z) and hover above it; the camera rides behind (> 200 m/s: a launch crack). Steering with the keys / stick takes over |
 | `hero stop` | hover |
 | `hero dash` · `hero dash 4` | dash where he looks (420 m/s, × form) for N s |
 | `hero land` | dive straight down (agl × 0.35 m/s, ≤ 450) into a superhero landing |
@@ -3233,6 +3235,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v222 · 2026-12-16:** Big superhero landings now cut to a low slow-mo shot of Kestrel in his crater, and breaking the sound barrier low over the city rocks parked cars, sets off alarms and breaks glass. Command flights launch with a crack and hand control back as soon as you steer. Try: hero at downtown agl 300; hero fly e speed 420 agl 40
 
 - **v221 · 2026-12-16:** Video makers can put jet cannon fire on a single part of a sky plane: 'aim #12 engine2' (also wingL3, fin, fuselageCenter…) — the gunsight leads that part, so the engine bursts into fire and the wing folds away on cue.
 
