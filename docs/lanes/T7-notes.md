@@ -346,6 +346,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     Carrier at anchor: beside the nearest such ship), map markers `ships.traffic` + map action `ships.look` (Watch it),
     god World → Ships (traffic choice, lineup, clear), commands `ships` / `ship` (alias boat), agent state `ships`,
     Codex SH01, fragment `public/endpoint/features/SH01.md`.
+- **ASK-T8 ship hooks (SH02/SH03 thin core, 2026-12-16)** for T8's H05-b hero (`hero-planes/shipLink.ts` duck-types them):
+  IShips `grab / damage / split / ram` (types.ts: ShipHold, ShipDamageInfo; ShipInfo.state adds held / adrift / beached
+  / sinking / ramming; events `ships.split / released / beached / sunk`).
+  - `ShipRail.mode`: 'rail' (kinematic on the record) · 'held' (kinematic, the holder writes setNextKinematic*; no
+    forces of ours) · 'free' (dynamic). Colliders are density 0 (mass = `ShipFloat.applyMass`). `capture()` in
+    postStep feeds the interpolation + the record (ax/az/yaw/v) for held/free. `pinned(r)` (hold / free / wreck) =
+    never demoted, never removed by lane sync, never advanced by its record.
+  - `ShipFloat.ts` = the free-body hydrostatics SH02 should grow from: ≤ 20 station bins from HullTable, K = weight /
+    design displacement (exact draft) + LCB correction δ (design waterline floats level), forces on the centreline at
+    the c.o.m. height + an explicit GZ roll righting (GM per type in `SHIP_DRIVE`, capsizes > 70°), drag per hull
+    axis, angular damping (ζ), analytic ground (keel + deck edges per station vs 5 samples of `terrain.waterInfo`
+    level+ground at 10–20 Hz; NOT world.groundHeightAt: highway decks), flooding per station (Torricelli + spill ×
+    sinkSpeed, open faces × openFace, deck awash → plunge), ramming thrust. Real gravity (gravityScale 9.81/14).
+    Physics mass capped 40 kt, forces scaled (accelerations exact). One impulse + one torque impulse per step.
+  - Lifecycle (`manageFree` 4 Hz): settles (afloat, upright, slow, no holes, 4 s) → back on the rails as 'straight'
+    (anchored stays); sunk (deck under) → event, removed once airDraft + H + 15 m deep or 120 s; far free wrecks
+    removed after 20 s beyond near + 600 m; ≤ 8 free bodies (phone 4). Hard water slam (> 15 m/s) holes, > 32 m/s
+    breaks hulls > 60 m (`breakQ`, split after the frame loop); ground impacts > 9 m/s hole + D01 + fireball > 18.
+  - `split`: cut at the hull-section joint nearest `at`; stern piece keeps the rec id + visual (bow parts hidden), bow
+    piece = new rec ('wreck') + pooled twin visual; torn caps `models/caps.ts` (`visual.addCap/showBreak`, shared
+    double-sided material warmed in init, flickering emissive); v + ω × r per piece ± momentum-neutral kick, torn ends
+    sag; floods through the open face; max lineage 4.
+  - `ram`: record-level helm (near or far) at vTop × 1.25, turn rate from turnDia; at the shoal (bow depth < 0.9 T)
+    a near ship goes free with OVERDRIVE thrust for 7 s and beaches for real (dust, gouges, `terrain.hitTrees`, D01 at
+    the bow, 'ships.beached'); a far one stops aground. `ram(id, NaN, NaN)` → 'rejoin' its lane loop (`laneHome`).
+  - Commands: `ship drop|split|hole|scuttle|ram|beach|grab|release|sinkspeed`; map actions Beach it / Snap it / Drop it;
+    god World → Ships drop / snap / beach / hole the nearest. Never seen in a browser (build-don't-test).
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
@@ -408,6 +435,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- ASK-T8 ship hooks open (never seen in a browser): tune CONFIG.features.ships free-ship numbers (groundSink /
+  groundZeta for landings, drag*, zeta*, sinkSpeed / openFace for the sinking pace, splitKick / splitSag, ramThrust /
+  ramPushS for how far a beaching ship ploughs). SH02 must replace the rail AI with these dynamics (rudder, telegraph,
+  props, wakes from ShipFloat), SH03 refine flooding into port / starboard compartments, hull beam, lifeboats, oil.
+  Ship-vs-ship / ship-vs-body impacts don't hole hulls yet (no contact force events on ship colliders).
 - SH01 open (never seen in a browser: the one smoke run hit main's "screenshot 01-start: renderer too slow" failure,
   same as T1's health277 at 13:39 — no page / shader errors): tune hull curves / colours / window styles if they look
   off (designs/*.ts, material.ts WIN_STYLES); wake length / foam (Far.ts wakeAt, WAKE_FRAG); LOD distances

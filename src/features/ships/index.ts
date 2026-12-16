@@ -19,12 +19,14 @@ import { len2 } from '../../core/math';
 
 const NAME = 'ships';
 let sys: ShipsSystem | null = null;
+let gctx: GameContext | null = null;
 
 registerFeature({
   name: NAME,
   ids: ['SH01'],
   slot: 'postVehicle',
   create: (ctx) => {
+    gctx = ctx;
     sys = new ShipsSystem(ctx);
     ctx.ships = sys;
     return sys;
@@ -61,8 +63,11 @@ function line(ctx: GameContext, r: ShipRec): string {
   const p = playerAbs(ctx);
   const spec = SHIP_SPECS[r.type];
   const d = len2(r.ax - p.x, r.az - p.z);
-  const st = r.rail ? 'near' : r.spawned ? 'spawned' : r.kind === 'anchored' ? 'anchored' : 'far';
-  return `#${r.id} ${r.type} "${spec.name}" ${km(d)} ${compass(r.ax - p.x, r.az - p.z)}, hdg ${Math.round(yawToHeading(r.yaw))}, ${Math.round(r.v / KN)} kn${r.kind === 'anchored' || r.aground ? ' (anchored)' : ''} · ${st}`;
+  const st = sys ? sys.stateOf(r) : r.rail ? 'near' : 'far';
+  const f = r.rail?.float;
+  const extra = r.rail?.piece ? ' · piece' : '';
+  const fl = f && r.rail?.mode === 'free' ? ` · flooded ${Math.round(f.floodFrac * 100)} %, list ${Math.round((f.roll * 180) / Math.PI)}°, trim ${Math.round((f.pitch * 180) / Math.PI)}°` : '';
+  return `#${r.id} ${r.type} "${spec.name}" ${km(d)} ${compass(r.ax - p.x, r.az - p.z)}, hdg ${Math.round(yawToHeading(r.yaw))}, ${Math.round(r.v / KN)} kn${r.kind === 'anchored' || r.aground ? ' (anchored)' : ''} · ${st}${extra}${fl}`;
 }
 
 function sortedRecs(ctx: GameContext): ShipRec[] {
@@ -72,6 +77,17 @@ function sortedRecs(ctx: GameContext): ShipRec[] {
   return s.recs
     .filter((r) => !r.dead && (r.spawned || SHIPS_CFG.traffic > 0))
     .sort((a, b) => len2(a.ax - p.x, a.az - p.z) - len2(b.ax - p.x, b.az - p.z));
+}
+
+/**
+ * `ship <verb> [ship] [rest…]`: the first word is the ship when it is '#id', a type, 'nearest', or a bare number that
+ * is an existing ship id; else the nearest ship and every word is `rest`.
+ */
+function shipArgs(ctx: GameContext, words: string[]): { r: ShipRec | null; rest: string[] } {
+  const w = words[0];
+  const s = sys;
+  if (w && s && (w.startsWith('#') || !!typeOf(w) || w === 'nearest' || (/^\d+$/.test(w) && !!s.rec(w)))) return { r: findRec(ctx, w), rest: words.slice(1) };
+  return { r: findRec(ctx, undefined), rest: words };
 }
 
 function findRec(ctx: GameContext, w: string | undefined): ShipRec | null {
@@ -213,8 +229,10 @@ registerMapMarkers({
       m.speed = r.v;
       m.icon = spec.icon;
       m.color = spec.color;
-      m.sub = `${spec.kind} · ${Math.round(r.v / KN)} kn${r.spawned ? ' · spawned' : r.kind === 'anchored' ? ' · at anchor' : ''}`;
-      m.hit = false;
+      const st = s.stateOf(r);
+      const tag = st === 'held' || st === 'adrift' || st === 'beached' || st === 'sinking' || st === 'ramming' ? ` · ${st}` : r.spawned ? ' · spawned' : r.kind === 'anchored' ? ' · at anchor' : '';
+      m.sub = `${spec.kind} · ${Math.round(r.v / KN)} kn${tag}`;
+      m.hit = st === 'sinking';
       m.ref = r;
       markers.push(m);
     }
@@ -233,6 +251,83 @@ registerMapAction({
   run: (t) => (sys && t.id && sys.lookAt(t.id) ? `watching ${t.name}` : 'error: that ship is gone'),
   doc: 'orbit camera on the ship (C ends it)',
 });
+
+registerMapAction({
+  id: 'ships.beach',
+  label: 'Beach it',
+  icon: '🏖️',
+  targets: ['ship'],
+  feature: NAME,
+  order: 31,
+  when: (t) => !!t.id && !!sys?.rec(t.id) && sys.rec(t.id)!.kind !== 'wreck',
+  run: (t) => (t.id ? beachCmd(t.id) : 'error: no ship'),
+  doc: 'OVERDRIVE onto the nearest coast: it ploughs up the beach',
+});
+registerMapAction({
+  id: 'ships.snap',
+  label: 'Snap it',
+  icon: '💥',
+  targets: ['ship'],
+  feature: NAME,
+  order: 32,
+  when: (t) => !!t.id && !!sys?.rec(t.id),
+  run: (t) => (t.id ? splitCmd(t.id, 0.5) : 'error: no ship'),
+  doc: 'break the hull in two: both halves flood and sink',
+});
+registerMapAction({
+  id: 'ships.drop',
+  label: 'Drop it',
+  icon: '⬇️',
+  targets: ['ship'],
+  feature: NAME,
+  order: 33,
+  when: (t) => !!t.id && !!sys?.rec(t.id),
+  run: (t) => (t.id ? dropCmd(t.id, 150) : 'error: no ship'),
+  doc: 'lift it 150 m and let go',
+});
+
+function beachCmd(id: string): string {
+  const s = sys;
+  const r = s?.rec(id);
+  if (!s || !r) return 'error: no such ship';
+  const c = s.coastFrom(r.ax, r.az, Math.max(120, SHIP_SPECS[r.type].L * 0.6));
+  if (!c) return `error: no coast within 8 km of #${id}`;
+  return s.ram(id, c.ax, c.az) ? `🏖️ #${id} ${SHIP_SPECS[r.type].name}: OVERDRIVE for the coast ${km(len2(c.ax - r.ax, c.az - r.az))} ${compass(c.ax - r.ax, c.az - r.az)}` : `error: #${id} won't answer the helm (held, wrecked or aground)`;
+}
+
+function splitCmd(id: string, at: number): string {
+  const s = sys;
+  const r = s?.rec(id);
+  if (!s || !r) return 'error: no such ship';
+  const p = s.split(id, at);
+  return p ? `💥 #${id} ${SHIP_SPECS[r.type].name} snapped in two: pieces #${p.join(' #')} (both flood through the break)` : `error: #${id} is too small (or already in 4 pieces)`;
+}
+
+function dropCmd(id: string, h: number): string {
+  const s = sys;
+  const r = s?.rec(id);
+  if (!s || !r) return 'error: no such ship';
+  return s.dropShip(id, h) ? `⬇️ #${id} ${SHIP_SPECS[r.type].name} dropped from ${Math.round(h)} m` : 'error: that ship cannot be lifted right now';
+}
+
+/** Root-space hole point: section (bow … stern), side (port + / starboard −), below the waterline. */
+function holeCmd(id: string, where: string, side: string, area: number): string {
+  const s = sys;
+  const r = s?.rec(id);
+  if (!s || !r) return 'error: no such ship';
+  if (!s.materialise(id)) return 'error: that ship is not ready';
+  const rail = s.rec(id)?.rail;
+  if (!rail) return 'error: that ship is not ready';
+  const tpl = rail.tpl;
+  const U: Record<string, number> = { stern: 0.08, aft: 0.25, mid: 0.5, midships: 0.5, fwd: 0.72, bow: 0.9 };
+  const u = U[where] ?? 0.82;
+  const z = tpl.sternZ + (tpl.bowZ - tpl.sternZ) * u;
+  const sx = side === 'port' ? 1 : side === 'starboard' || side === 'stbd' ? -1 : 0;
+  const p = new THREE.Vector3(sx * SHIP_SPECS[r.type].B * 0.5, tpl.waterlineY - SHIP_SPECS[r.type].T * 0.5, z);
+  rail.toWorld(p, p);
+  s.damage(id, { point: p, area, energy: area * 4e6 });
+  return `🕳️ #${id} ${SHIP_SPECS[r.type].name}: ${area} m² hole ${where || 'forward'}${sx ? ` (${side})` : ''} · it floods (sinkspeed ${SHIPS_CFG.sinkSpeed})`;
+}
 
 // ─────────────────────────────── commands ───────────────────────────────
 
@@ -341,11 +436,66 @@ function shipCmd(args: string[], _raw: string, ctx: GameContext): string {
     r.rail.visual.setSurface(sub, args[1] === 'close' ? 0 : 1);
     return `${sub} ${args[1] === 'close' ? 'closed' : 'open'} on #${r.id}`;
   }
-  return 'ship spawn <type> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup · ship look <id|nearest|type> · ship clear · ship horn [id] · ship info [id]';
+  if (sub === 'drop') {
+    const { r, rest } = shipArgs(ctx, args.slice(1));
+    if (!r) return 'error: no such ship';
+    const h = Number(rest.find((a) => Number.isFinite(Number(a)))) || 150;
+    return dropCmd(r.id, Math.max(5, Math.min(3000, h)));
+  }
+  if (sub === 'split' || sub === 'snap') {
+    const { r, rest } = shipArgs(ctx, args.slice(1));
+    if (!r) return 'error: no such ship';
+    const n = Number(rest.find((a) => Number.isFinite(Number(a))));
+    return splitCmd(r.id, Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0.5);
+  }
+  if (sub === 'hole' || sub === 'scuttle') {
+    const { r, rest } = shipArgs(ctx, args.slice(1));
+    if (!r) return 'error: no such ship';
+    const where = rest.find((w) => ['bow', 'fwd', 'mid', 'midships', 'aft', 'stern'].includes(w)) ?? (sub === 'scuttle' ? 'bow' : 'fwd');
+    const side = rest.find((w) => ['port', 'starboard', 'stbd'].includes(w)) ?? '';
+    const num = rest.map(Number).find((x) => Number.isFinite(x) && x > 0);
+    const area = sub === 'scuttle' ? (rest.includes('fast') ? 25 : 6) : Math.max(0.1, Math.min(60, num ?? 12));
+    return holeCmd(r.id, where, side, area);
+  }
+  if (sub === 'ram' || sub === 'beach') {
+    const { r, rest: words } = shipArgs(ctx, args.slice(1));
+    if (!r) return 'error: no such ship';
+    if (sub === 'beach' || words.includes('coast')) return beachCmd(r.id);
+    if (words.includes('off') || words.includes('lane')) return s.ram(r.id, NaN, NaN) ? `#${r.id} back to its lane` : 'error: no such ship';
+    let ax = NaN;
+    let az = NaN;
+    const ai = words.indexOf('at');
+    if (ai >= 0 && Number.isFinite(Number(words[ai + 1])) && Number.isFinite(Number(words[ai + 2]))) {
+      ax = Number(words[ai + 1]);
+      az = Number(words[ai + 2]);
+    } else {
+      const p = playerAbs(ctx);
+      ax = p.x;
+      az = p.z;
+    }
+    return s.ram(r.id, ax, az) ? `🚢 #${r.id} ${SHIP_SPECS[r.type].name} rams ${Math.round(ax)} ${Math.round(az)} at OVERDRIVE` : `error: #${r.id} won't answer the helm (held, wrecked or aground)`;
+  }
+  if (sub === 'grab') {
+    const r = findRec(ctx, args[1]);
+    if (!r) return 'error: no such ship';
+    return s.grab(r.id) ? `✊ #${r.id} held (frozen until someone moves it): ship release ${r.id}` : 'error: cannot hold that ship';
+  }
+  if (sub === 'release' || sub === 'letgo') {
+    const r = findRec(ctx, args[1]);
+    if (!r?.hold) return 'error: that ship is not held';
+    r.hold.release({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+    return `#${r.id} released`;
+  }
+  if (sub === 'sinkspeed') {
+    const v = Number(args[1]);
+    if (Number.isFinite(v) && v > 0) SHIPS_CFG.sinkSpeed = Math.min(60, v);
+    return `sinkspeed ${SHIPS_CFG.sinkSpeed} (flooding time ×)`;
+  }
+  return 'ship spawn <type> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup · ship look <id|nearest|type> · ship clear · ship horn [id] · ship info [id] · ship drop [id] [m] · ship split [id] [0..1] · ship hole [id] [bow|mid|stern] [port|starboard] [m²] · ship scuttle [id] [fast] · ship ram [id] [at x z|here] · ship ram [id] off · ship beach [id] · ship grab|release [id] · ship sinkspeed N';
 }
 
 registerAgentCommand('ships', shipsCmd, 'ships [n] · list the ships around you (#id type "name" distance, heading, knots) · ships traffic off|on|dense · ships stats', { feature: NAME });
-registerAgentCommand('ship', shipCmd, 'ship spawn <speedboat|jetski|trawler|yacht|ferry|container|tanker|liner|carrier> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup [dist] [gap] · ship look <id|nearest|type> · ship clear · ship despawn <id> · ship horn [id] [long|2] · ship info [id] · ship lights on|off|auto · ship visor|ramp open|close', { feature: NAME, aliases: ['boat'] });
+registerAgentCommand('ship', shipCmd, 'ship spawn <speedboat|jetski|trawler|yacht|ferry|container|tanker|liner|carrier> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup [dist] [gap] · ship look <id|nearest|type> · ship clear · ship despawn <id> · ship horn [id] [long|2] · ship info [id] · ship lights on|off|auto · ship visor|ramp open|close · ship drop [id] [m] (lift + let go) · ship split [id] [0..1] (snap in two) · ship hole [id] [bow|mid|stern] [port|starboard] [m²] · ship scuttle [id] [fast] · ship ram [id] [at <x> <z>|here] / ship ram [id] off · ship beach [id] (OVERDRIVE onto the nearest coast) · ship grab|release [id] · ship sinkspeed <n>', { feature: NAME, aliases: ['boat'] });
 
 // ─────────────────────────────── god menu, state, Codex ───────────────────────────────
 
@@ -360,25 +510,56 @@ registerGodItem({
 });
 registerGodItem({ id: 'ships.lineup', tab: 'world', section: 'Ships', label: 'Fleet lineup (all 9)', icon: '⚓', feature: NAME, kind: 'button', onPress: () => void sys?.lineup(), command: 'ship lineup' });
 registerGodItem({ id: 'ships.clear', tab: 'world', section: 'Ships', label: 'Clear spawned ships', icon: '🧹', feature: NAME, kind: 'button', onPress: () => void sys?.clearSpawned(), command: 'ship clear' });
+/** God buttons: act on the ship nearest to you, report as a toast. */
+function godShip(fn: (id: string) => string): void {
+  const ctx = gctx;
+  if (!ctx) return;
+  const id = findRec(ctx, undefined)?.id ?? null;
+  const text = id ? fn(id) : 'error: no ship near you (Spawn → Ships, or Teleport → Container lane)';
+  ctx.events.emit('toast', { text: text.replace(/^error: /, '⚠️ ') });
+}
+registerGodItem({
+  id: 'ships.drop', tab: 'world', section: 'Ships', label: 'Drop the nearest ship from 150 m', icon: '⬇️', feature: NAME, kind: 'button',
+  onPress: () => godShip((id) => dropCmd(id, 150)),
+  command: 'ship drop nearest 150',
+});
+registerGodItem({
+  id: 'ships.snap', tab: 'world', section: 'Ships', label: 'Snap the nearest ship in two', icon: '💥', feature: NAME, kind: 'button',
+  onPress: () => godShip((id) => splitCmd(id, 0.5)),
+  command: 'ship split nearest',
+});
+registerGodItem({
+  id: 'ships.beach', tab: 'world', section: 'Ships', label: 'Beach the nearest ship (OVERDRIVE)', icon: '🏖️', feature: NAME, kind: 'button',
+  onPress: () => godShip((id) => beachCmd(id)),
+  command: 'ship beach nearest',
+});
+registerGodItem({
+  id: 'ships.scuttle', tab: 'world', section: 'Ships', label: 'Hole the nearest ship (it sinks)', icon: '🕳️', feature: NAME, kind: 'button',
+  onPress: () => godShip((id) => holeCmd(id, 'bow', '', 25)),
+  command: 'ship scuttle nearest fast',
+});
 
 registerAgentState(NAME, (ctx) => {
   const s = sys;
   if (!s || !ctx.origin) return null;
   const st = s.stats();
   const near = sortedRecs(ctx).slice(0, 5).map((r) => line(ctx, r));
-  return { traffic: ['off', 'on', 'dense'][s.traffic], ships: st.recs, near: st.near, far: st.far, spawned: st.spawned, lanes: st.lanes, nearest: near };
+  return {
+    traffic: ['off', 'on', 'dense'][s.traffic], ships: st.recs, near: st.near, far: st.far, spawned: st.spawned, lanes: st.lanes,
+    held: st.held, adrift: st.free, pieces: st.pieces, ramming: st.ramming, sinkSpeed: SHIPS_CFG.sinkSpeed, counts: { ...s.counts }, nearest: near,
+  };
 });
 
 registerCodex({
   id: 'SH01',
   title: 'Ships',
-  pitch: 'Eight real-scale ships sail the seas: find them, follow them, wreck them. A 300 m container ship with 1,900 boxes, a 330 m tanker, a liner lit like a city, a carrier with a floating runway, a ferry, a superyacht with a pool party, a trawler with gulls, a speedboat and a jet ski.',
+  pitch: 'Eight real-scale ships sail the seas: find them, follow them, wreck them. A 300 m container ship with 1,900 boxes, a 330 m tanker, a liner lit like a city, a carrier with a floating runway, a ferry, a superyacht with a pool party, a trawler with gulls, a speedboat and a jet ski. Drop one from the sky, snap it in two, send it up a beach at OVERDRIVE: every ship floats, floods and sinks for real.',
   category: 'Vehicles',
   feature: NAME,
   controls: {
-    pc: 'Tab → Spawn → Ships (U repeats the last one at the crosshair) · Tab → Teleport → Superyacht anchorage, Container lane, Tanker lane, Ferry crossing · N map: hull glyphs, Watch it',
-    pad: 'GOD → Spawn → Ships · GOD → Teleport → lanes · MAP shows the traffic',
-    phone: '☰ GOD → Spawn → Ships (tap a card: it appears on the sea in front of you) · ☰ GOD → Teleport · MAP',
+    pc: 'Tab → Spawn → Ships (U repeats the last one at the crosshair) · Tab → Teleport → Superyacht anchorage, Container lane, Tanker lane, Ferry crossing · N map: hull glyphs → Watch it / Beach it / Snap it / Drop it · Tab → World → Ships: drop, snap, beach or hole the nearest ship',
+    pad: 'GOD → Spawn → Ships · GOD → Teleport → lanes · GOD → World → Ships (drop / snap / beach / hole the nearest) · MAP: tap a ship → Beach it / Snap it / Drop it',
+    phone: '☰ GOD → Spawn → Ships (tap a card: it appears on the sea in front of you) · ☰ GOD → World → Ships: drop / snap / beach / hole the nearest · MAP: tap a ship → Beach it, Snap it, Drop it',
   },
-  tryIt: 'sunset; weather clear; fly jumbo over sea agl 80; ship lineup 1000; wait 2; ship look nearest',
+  tryIt: 'day; weather clear; ship spawn liner ahead 900 heading e anchored; wait 3; ship look nearest; wait 2; ship drop liner 220',
 });

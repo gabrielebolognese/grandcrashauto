@@ -1,24 +1,51 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
-import type { CameraOverride, CameraOverridePose, GameContext } from '../../game/contracts';
+import type { CameraOverride, CameraOverridePose, GameContext, TrailHandle } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { playerPose } from '../../game/coreCommands';
+import { warmMaterials } from '../../core/warm';
 import { newWaterInfo, waterInfoAbs, type WaterInfo } from '../../terrain/gen/water';
 import { KN, SHIP_SPECS, SHIPS_CFG } from './config';
 import { FarShips } from './Far';
 import { Gulls, Party, ShipHorns } from './Life';
+import { capMaterial } from './models/caps';
 import { ShipFactory } from './models/ShipFactory';
 import type { ShipVisualImpl } from './models/visual';
-import { ShipRail, type RailSource } from './ShipRail';
+import type { ShipTemplate } from './models/template';
+import { ShipFloat, type PieceSpec } from './ShipFloat';
+import { ShipRail, yawOfQ, type RailSource } from './ShipRail';
 import { LaneGatherer, anchorYaw, loopPos, planLane, setLaneSpeeds, superyachtAnchorage, type LoopPath, type PathPoint } from './ShipTraffic';
-import { SHIP_TYPES, type IShips, type ShipInfo, type ShipSpawnPose, type ShipTypeId } from './types';
+import { SHIP_TYPES, type IShips, type ShipDamageInfo, type ShipHold, type ShipInfo, type ShipSpawnPose, type ShipTypeId, type ShipVec, type ShipVisual } from './types';
 import '../../terrain/api';
 import '../../world/env/api';
 
 /** One ship: traffic data, spawned or anchored. ABSOLUTE pose; `rail` while it is a real near ship. */
 export interface ShipRec extends RailSource {
   n: number;
-  kind: 'lane' | 'straight' | 'anchored';
+  /** 'wreck' = a free body that never sails again (split pieces, sunk / beached hulks) */
+  kind: 'lane' | 'straight' | 'anchored' | 'wreck';
+  /** helm override: 'ram' at OVERDRIVE toward (ramX, ramZ) ABSOLUTE · 'rejoin' back onto its lane loop */
+  helm: '' | 'ram' | 'rejoin';
+  ramX: number;
+  ramZ: number;
+  ramT: number;
+  /** the lane it belongs to while detached (ram / free), '' = none */
+  laneHome: string;
+  hold: Hold | null;
+  /** free-ship lifecycle timers (s) + one-shot event flags */
+  farT: number;
+  fxT: number;
+  gougeT: number;
+  gx: number;
+  gz: number;
+  wasWet: number;
+  beachedEv: boolean;
+  sunkEv: boolean;
+  sunkT: number;
+  bubT: number;
+  /** pieces of the same original hull (split budget: 4) */
+  lineage: number;
+  fires: { h: TrailHandle; part: number }[];
   loop: LoopPath | null;
   s: number;
   vCruise: number;
@@ -86,6 +113,41 @@ class LookCam implements CameraOverride {
   }
 }
 
+/** `ctx.ships.grab` handle (T8 hero): the body stays kinematic until `release`. */
+class Hold implements ShipHold {
+  active = true;
+  readonly visual: ShipVisual;
+  readonly body: import('@dimforge/rapier3d-compat').RigidBody;
+  readonly massT: number;
+  constructor(private sys: ShipsSystem, readonly rec: ShipRec, rail: ShipRail) {
+    this.visual = rail.visual;
+    this.body = rail.body!;
+    this.massT = rail.float ? rail.float.massKg / 1000 : SHIP_SPECS[rec.type].displacement;
+  }
+  get id(): string {
+    return this.rec.id;
+  }
+  release(linvel: ShipVec, angvel: ShipVec): void {
+    if (!this.active) return;
+    this.end();
+    this.sys.released(this.rec, this.body, linvel, angvel);
+  }
+  /** The hold is over (released, split, removed, taken by another grab). */
+  end(): void {
+    this.active = false;
+    if (this.rec.hold === this) this.rec.hold = null;
+  }
+}
+
+const ZV: ShipVec = { x: 0, y: 0, z: 0 };
+const _p = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _x = new THREE.Vector3();
+const _rv = { x: 0, y: 0, z: 0 };
+const SAND = new THREE.Color(0xd9c49a);
+const UP = new THREE.Vector3(0, 1, 0);
+
 /**
  * SH01 · the ship fleet: sea traffic on O01's lanes (data far away, impostors in view, kinematic rail ships near),
  * spawned ships, anchored carriers and the superyacht, wakes, horns, gulls, the yacht party. `ctx.ships` (IShips).
@@ -121,6 +183,13 @@ export class ShipsSystem implements FeatureSystem, IShips {
   private ready = false;
   private perfManage = -1;
   private perfFrame = -1;
+  /** split pieces alive (cap flicker) */
+  private caps = 0;
+  /** hulls that broke on a hard landing this frame (split after the ship loop) */
+  private breakQ: string[] = [];
+  private capT = 0;
+  /** stats for the agent state / `ship stats` */
+  readonly counts = { grabs: 0, releases: 0, splits: 0, holes: 0, rams: 0, beached: 0, sunk: 0 };
 
   constructor(private ctx: GameContext) {
     this.horns = new ShipHorns(ctx);
@@ -143,6 +212,14 @@ export class ShipsSystem implements FeatureSystem, IShips {
       this.fillFar(0);
     });
     ctx.events.on('explosion', ({ position, radius }) => this.gulls?.scare(position, Math.max(200, radius * 6)));
+    ctx.events.on('ships.sunk', () => this.counts.sunk++);
+    ctx.events.on('ships.beached', () => this.counts.beached++);
+    // split caps compile behind the loading bar (first snap: no shader hitch)
+    try {
+      warmMaterials(ctx, [{ material: capMaterial(), shadow: true }]);
+    } catch (err) {
+      console.warn('[ships] cap warm-up failed', err);
+    }
     ctx.events.on('ships.horn', ({ position }) => this.gulls?.scare(position, 260));
   }
 
@@ -223,11 +300,29 @@ export class ShipsSystem implements FeatureSystem, IShips {
     i.az = r.az;
     i.heading = yawToHeading(r.yaw);
     i.speedKn = r.v / KN;
-    i.state = r.rail ? 'near' : r.spawned ? 'spawned' : r.kind === 'anchored' ? 'anchored' : 'far';
+    i.state = this.stateOf(r);
     i.spawned = r.spawned;
     i.visual = r.rail?.visual ?? null;
     i.body = r.rail?.body ?? null;
     return i;
+  }
+
+  stateOf(r: ShipRec): ShipInfo['state'] {
+    const rail = r.rail;
+    if (r.hold || rail?.mode === 'held') return 'held';
+    if (rail?.mode === 'free') {
+      const f = rail.float;
+      if (f && (f.under > 0 || f.floodFrac > 0.15)) return 'sinking';
+      if (f && f.grounded > 0.15) return 'beached';
+      return 'adrift';
+    }
+    if (r.helm === 'ram') return 'ramming';
+    return rail ? 'near' : r.spawned ? 'spawned' : r.kind === 'anchored' ? 'anchored' : 'far';
+  }
+
+  /** Off the rails: held, free (dynamic) or a wreck: never demoted, recycled or moved by its record. */
+  pinned(r: ShipRec): boolean {
+    return !!r.hold || r.kind === 'wreck' || (!!r.rail && r.rail.mode !== 'rail');
   }
 
   spawn(type: ShipTypeId, pose: ShipSpawnPose): ShipInfo | null {
@@ -257,7 +352,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     r.spawned = true;
     r.v = v;
     // spawned ships beyond the cap: the oldest one makes room
-    const spawned = this.recs.filter((s) => s.spawned && !s.dead);
+    const spawned = this.recs.filter((s) => s.spawned && !s.dead && !this.pinned(s));
     if (spawned.length > 24) this.remove(spawned[0]);
     if (!this.factory!.has(type)) this.factory!.template(type);
     this.promote(r);
@@ -293,6 +388,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
       id, n, type, ax, az, yaw, v, vTop: spec.topSpeed / 3.6, level, turn: 0,
       kind, loop: null, s: 0, vCruise: v, slow: 1, slowT: 0, spawned: false, laneId: '', ancId: '',
       rail: null, dist: Infinity, hornCd: 0, bowCd: 0, aground: false, checkT: 0, dead: false,
+      helm: '', ramX: NaN, ramZ: NaN, ramT: 0, laneHome: '', hold: null, farT: 0, fxT: 0, gougeT: 0, gx: NaN, gz: NaN, wasWet: 1,
+      beachedEv: false, sunkEv: false, sunkT: 0, bubT: 0, lineage: 1, fires: [],
       info: { id, type, name: spec.name, ax, az, heading: 0, speedKn: 0, state: 'far', spawned: false, visual: null, body: null },
     };
     r.info.spawned = false;
@@ -303,6 +400,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
 
   private remove(r: ShipRec): void {
     if (r.dead) return;
+    r.hold?.end();
+    this.stopFires(r);
     this.demote(r);
     r.dead = true;
     const i = this.recs.indexOf(r);
@@ -484,11 +583,11 @@ export class ShipsSystem implements FeatureSystem, IShips {
     const density = SHIPS_CFG.traffic;
     if (density !== this.laneDensity) {
       // rebuild every lane / anchorage record at the new density
-      for (const list of this.laneRecs.values()) for (const r of list) this.remove(r);
+      for (const list of this.laneRecs.values()) for (const r of list) if (!this.pinned(r) && !r.helm) this.remove(r);
       this.laneRecs.clear();
-      for (const r of this.ancRecs.values()) this.remove(r);
+      for (const r of this.ancRecs.values()) if (!this.pinned(r) && !r.helm) this.remove(r);
       this.ancRecs.clear();
-      if (this.yachtRec) this.remove(this.yachtRec);
+      if (this.yachtRec && !this.pinned(this.yachtRec) && !this.yachtRec.helm) this.remove(this.yachtRec);
       this.yachtRec = null;
       this.laneDensity = density;
     }
@@ -497,12 +596,12 @@ export class ShipsSystem implements FeatureSystem, IShips {
     // gone lanes
     for (const [id, list] of this.laneRecs) {
       if (this.lanes.lanes.has(id)) continue;
-      for (const r of list) this.remove(r);
+      for (const r of list) if (!this.pinned(r) && !r.helm) this.remove(r);
       this.laneRecs.delete(id);
     }
     for (const [id, r] of this.ancRecs) {
       if (this.lanes.anchorages.has(id)) continue;
-      this.remove(r);
+      if (!this.pinned(r) && !r.helm) this.remove(r);
       this.ancRecs.delete(id);
     }
     // new lanes: ships where they would be after `clock` seconds
@@ -546,7 +645,14 @@ export class ShipsSystem implements FeatureSystem, IShips {
   }
 
   private advance(r: ShipRec, dt: number): void {
+    if (this.pinned(r)) return;
     const spec = SHIP_SPECS[r.type];
+    if (r.helm) {
+      this.steer(r, spec.L, spec.turnDia, dt);
+      if (r.hornCd > 0) r.hornCd -= dt;
+      if (r.bowCd > 0) r.bowCd -= dt;
+      return;
+    }
     const target = r.kind === 'anchored' || r.aground ? 0 : r.vCruise * r.slow;
     const acc = Math.min(3, Math.max(0.02, 25 / spec.L)) * dt;
     r.v += Math.max(-acc, Math.min(acc, target - r.v));
@@ -574,6 +680,58 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.clock += dt;
     for (let i = 0; i < this.recs.length; i++) this.advance(this.recs[i], dt);
     for (let i = 0; i < this.recs.length; i++) this.recs[i].rail?.step(dt);
+  }
+
+  /** After the physics step: held / free bodies → interpolation poses + records. */
+  postStep(dt: number): void {
+    for (let i = 0; i < this.recs.length; i++) this.recs[i].rail?.capture(dt);
+  }
+
+  /** Helm override (record level, near or far): ram at OVERDRIVE, or rejoin the lane loop. */
+  private steer(r: ShipRec, L: number, turnDia: number, dt: number): void {
+    const C = SHIPS_CFG;
+    let tx = r.ramX;
+    let tz = r.ramZ;
+    let vT = r.vTop * C.ramSpeed;
+    if (r.helm === 'rejoin' && r.loop) {
+      loopPos(r.loop, r.s + Math.max(L, r.v * 20), PP);
+      tx = PP.x;
+      tz = PP.z;
+      vT = r.vCruise;
+    }
+    const acc = Math.min(3, Math.max(0.05, 25 / L)) * (r.helm === 'ram' ? C.ramThrust : 1) * dt;
+    r.v += Math.max(-acc, Math.min(acc, vT - r.v));
+    const dx = tx - r.ax;
+    const dz = tz - r.az;
+    const d2 = dx * dx + dz * dz;
+    let dy = 0;
+    if (d2 > L * L * 0.36) {
+      const err = wrapAngle(Math.atan2(dx, dz) - r.yaw);
+      const rate = Math.max(0.03, r.v / Math.max(5, turnDia / 2));
+      dy = Math.max(-rate * dt, Math.min(rate * dt, err));
+    }
+    r.yaw = wrapAngle(r.yaw + dy);
+    r.turn = dt > 0 ? dy / dt : 0;
+    r.ax += Math.sin(r.yaw) * r.v * dt;
+    r.az += Math.cos(r.yaw) * r.v * dt;
+    r.ramT += dt;
+  }
+
+  /** The loop parameter of the loop point nearest the ship (25 m steps; one-off / 4 Hz while rejoining). */
+  private nearestOnLoop(r: ShipRec): number {
+    const L = r.loop;
+    if (!L) return 0;
+    let bs = 0;
+    let bd = Infinity;
+    for (let s = 0; s < L.P; s += 25) {
+      loopPos(L, s, PP);
+      const d = (PP.x - r.ax) * (PP.x - r.ax) + (PP.z - r.az) * (PP.z - r.az);
+      if (d < bd) {
+        bd = d;
+        bs = s;
+      }
+    }
+    return bs;
   }
 
   /** 4 Hz: lanes around the camera, distances, near / far tiers, the crossing rule, aground checks. */
@@ -618,6 +776,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     let nT = 0;
     let nS = 0;
     for (const r of order) {
+      if (this.pinned(r)) continue;
       const lim = this.nearDist(r.type) * (r.rail ? 1.12 : 1);
       const hidden = !r.spawned && SHIPS_CFG.traffic === 0;
       let want = !hidden && r.dist < lim;
@@ -630,7 +789,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     }
     // spawned ships sailing straight stop before they run aground (one long blast)
     for (const r of this.recs) {
-      if (r.kind !== 'straight' || r.aground) continue;
+      if (r.kind !== 'straight' || r.aground || r.helm) continue;
       r.checkT -= 0.25;
       if (r.checkT > 0) continue;
       r.checkT = 1;
@@ -642,6 +801,149 @@ export class ShipsSystem implements FeatureSystem, IShips {
         this.blow(r, true, 1);
       }
     }
+    this.manageRams();
+    this.manageFree(cax, caz);
+    const reach = (phone ? SHIPS_CFG.radiusPhone : SHIPS_CFG.radius) + 3000;
+    for (let i = this.recs.length - 1; i >= 0; i--) {
+      const r = this.recs[i];
+      if (r.spawned || r.rail || r.helm || r.laneId || r.ancId || r.dead || r.dist < reach) continue;
+      this.remove(r);
+    }
+  }
+
+  /** 4 Hz: ramming ships reach the coast → a near one drives up the beach for real (free body + thrust). */
+  private manageRams(): void {
+    for (const r of this.recs) {
+      if (r.helm === 'rejoin' && r.loop && !r.dead) {
+        r.s = this.nearestOnLoop(r);
+        loopPos(r.loop, r.s, PP);
+        const L = SHIP_SPECS[r.type].L;
+        const ex = PP.x - r.ax;
+        const ez = PP.z - r.az;
+        if (ex * ex + ez * ez < Math.max(900, L * L * 0.06) && Math.abs(wrapAngle(PP.yaw - r.yaw)) < 0.3) {
+          // back on the lane: the loop drives it again
+          r.helm = '';
+          r.kind = 'lane';
+          r.v = Math.min(r.v, r.vCruise);
+          const list = r.laneHome ? this.laneRecs.get(r.laneHome) : null;
+          if (list) {
+            if (!list.includes(r)) list.push(r);
+            r.laneId = r.laneHome;
+          } else r.kind = 'straight';
+        } else if (r.ramT > 300) {
+          r.helm = '';
+          r.kind = 'straight';
+        }
+        continue;
+      }
+      if (r.helm !== 'ram' || r.dead) continue;
+      const spec = SHIP_SPECS[r.type];
+      const fx = Math.sin(r.yaw);
+      const fz = Math.cos(r.yaw);
+      const ahead = spec.L * 0.5 + Math.max(4, r.v * 0.6);
+      const I = waterInfoAbs(r.ax + fx * ahead, r.az + fz * ahead, WI);
+      const shoal = I.kind === 'none' || I.depth < spec.T * 0.9 + 0.5;
+      const dx = r.ramX - r.ax;
+      const dz = r.ramZ - r.az;
+      const past = dx * fx + dz * fz < -spec.L * 0.5;
+      // only once it has turned for its target (a coast beside / behind it while it comes about doesn't count)
+      const facing = dx * fx + dz * fz > 0.7 * Math.sqrt(dx * dx + dz * dz) || r.ramT > 40;
+      if (shoal && facing && r.ramT > 1.5) {
+        r.helm = '';
+        r.kind = 'wreck';
+        const rail = r.rail;
+        if (rail && rail.mode === 'rail') {
+          // the real thing: momentum + OVERDRIVE thrust into the sand (ShipFloat ground contact does the rest)
+          rail.toFree({ x: fx * r.v, y: 0, z: fz * r.v }, ZV);
+          if (rail.float) {
+            rail.float.thrust = SHIPS_CFG.ramThrust;
+            rail.float.pushT = SHIPS_CFG.ramPushS;
+          }
+        } else {
+          // far away (data): it stops hard on the shoal
+          r.kind = 'straight';
+          r.v = 0;
+          r.aground = true;
+        }
+        this.blow(r, true, 1);
+      } else if (past && r.ramT > 5) {
+        // a point at sea: it sails on straight (a coast ahead stops it with one long blast)
+        r.helm = '';
+        r.kind = 'straight';
+        r.vCruise = Math.max(r.vCruise, r.vTop * 0.6);
+      } else if (r.ramT > 600) {
+        r.helm = '';
+        r.kind = 'straight';
+      }
+    }
+  }
+
+  /** 4 Hz: free ships settle back onto the rails, sink, get cleaned up far away; free-body budget. */
+  private manageFree(cax: number, caz: number): void {
+    const C = SHIPS_CFG;
+    let nFree = 0;
+    let worst: ShipRec | null = null;
+    let wd = -1;
+    let nCaps = 0;
+    for (let i = this.recs.length - 1; i >= 0; i--) {
+      const r = this.recs[i];
+      const rail = r.rail;
+      if (r.dead || !rail) continue;
+      if (rail.piece) nCaps++;
+      if (rail.mode !== 'free') continue;
+      const f = rail.float;
+      if (!f) continue;
+      // pushing up the beach: thrust off after ramPushS of grounding (or when it stops)
+      if (f.thrust > 0 && (f.grounded > 0 || f.speed < 0.5)) {
+        f.pushT -= 0.25;
+        if (f.pushT <= 0 || f.speed < 0.6) f.thrust = 0;
+      }
+      // sunk: the whole hull under → gone once deep (the event fires at the surface)
+      if (f.under > 1.5) {
+        if (!r.sunkEv) {
+          r.sunkEv = true;
+          this.stopFires(r);
+          _p.set(f.pos.x, f.surface === f.surface ? f.surface : f.pos.y, f.pos.z);
+          this.ctx.events.emit('ships.sunk', { id: r.id, type: r.type, position: _p });
+          this.ctx.fx.bubbles?.(_p, Math.max(4, SHIP_SPECS[r.type].B * 0.6));
+          this.ctx.fx.steam?.(_p, Math.max(3, SHIP_SPECS[r.type].B * 0.3));
+        }
+        r.sunkT += 0.25;
+        if (f.under > f.H + SHIP_SPECS[r.type].airDraft + 15 || r.sunkT > 120) {
+          this.remove(r);
+          continue;
+        }
+      }
+      // afloat, upright, slow, dry: it sails on (traffic on, spawned at its speed, anchored stays)
+      if (!r.hold && r.kind !== 'wreck' && f.settleT > C.settleS) {
+        rail.toRail();
+        if (r.kind === 'lane') r.kind = 'straight';
+        r.v = 0;
+        r.aground = false;
+        r.checkT = 0;
+        continue;
+      }
+      if (r.hold) continue;
+      nFree++;
+      const dx = r.ax - cax;
+      const dz = r.az - caz;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d > this.nearDist(r.type) + C.wreckFar) {
+        r.farT += 0.25;
+        if (r.farT > C.wreckFarS) {
+          this.remove(r);
+          nFree--;
+          continue;
+        }
+      } else r.farT = 0;
+      if (d > wd) {
+        wd = d;
+        worst = r;
+      }
+    }
+    this.caps = nCaps;
+    const cap = this.ctx.quality.isMobile ? C.maxFreePhone : C.maxFree;
+    if (nFree > cap && worst) this.remove(worst);
   }
 
   private sortBuf: ShipRec[] = [];
@@ -658,10 +960,10 @@ export class ShipsSystem implements FeatureSystem, IShips {
     const R = this.recs;
     for (let i = 0; i < R.length; i++) {
       const a = R[i];
-      if (a.dist > 8000 || a.v < 0.5 || a.kind === 'anchored') continue;
+      if (a.dist > 8000 || a.v < 0.5 || a.kind === 'anchored' || a.helm || this.pinned(a)) continue;
       for (let j = i + 1; j < R.length; j++) {
         const b = R[j];
-        if (b.dist > 8000 || b.v < 0.5 || b.kind === 'anchored' || (a.laneId && a.laneId === b.laneId)) continue;
+        if (b.dist > 8000 || b.v < 0.5 || b.kind === 'anchored' || b.helm || this.pinned(b) || (a.laneId && a.laneId === b.laneId)) continue;
         const avx = Math.sin(a.yaw) * a.v;
         const avz = Math.cos(a.yaw) * a.v;
         const bvx = Math.sin(b.yaw) * b.v;
@@ -713,7 +1015,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     const p = pose.position;
     const v = pose.velocity;
     for (const r of this.recs) {
-      if (!r.rail || r.bowCd > 0 || r.v < 1) continue;
+      if (!r.rail || r.rail.mode !== 'rail' || r.bowCd > 0 || r.v < 1) continue;
       const spec = SHIP_SPECS[r.type];
       if (spec.L < 150) continue;
       const fx = Math.sin(r.yaw);
@@ -780,12 +1082,27 @@ export class ShipsSystem implements FeatureSystem, IShips {
         yd = d;
         yacht = r;
       }
-      if (spray && (r.type === 'speedboat' || r.type === 'jetski') && r.v > 9 && d < 900) {
+      if (rail.mode === 'free') this.freeFx(r, dt, d);
+      if (spray && rail.mode === 'rail' && (r.type === 'speedboat' || r.type === 'jetski') && r.v > 9 && d < 900) {
         rail.toWorld(_v.set(0, tpl.waterlineY + 0.2, tpl.sternZ), _w);
         ctx.fx.spraySheet?.(_w, rail.vel, Math.min(1, (r.v - 8) / 20));
       }
     }
     this.gulls?.end(dt);
+    while (this.breakQ.length) {
+      const id = this.breakQ.pop()!;
+      try {
+        this.split(id, 0.45 + Math.random() * 0.1);
+      } catch (err) {
+        console.warn('[ships] landing break failed', err);
+      }
+    }
+    if (this.caps > 0) {
+      // torn decks: the interior lights flicker
+      this.capT += dt;
+      const t = this.capT;
+      capMaterial().emissiveIntensity = 0.1 + 0.07 * (Math.sin(t * 11.3) * Math.sin(t * 3.7 + 1.3) + (Math.sin(t * 29) > 0.93 ? -1 : 0));
+    }
     this.party?.update(dt, yacht?.rail?.visual.root ?? null, yacht?.rail?.tpl.party ?? []);
     this.fillFar(dt);
     ctx.perf.end(this.perfFrame);
@@ -811,8 +1128,11 @@ export class ShipsSystem implements FeatureSystem, IShips {
       const fx = Math.sin(r.yaw);
       const fz = Math.cos(r.yaw);
       if (r.rail) {
-        if (C.wakes) {
-          const p = r.rail.visual.root.position;
+        const rl = r.rail;
+        const fl = rl.float;
+        const wakeOk = rl.mode === 'rail' || (rl.mode === 'free' && !!fl && fl.submerged > 0.4 && fl.grounded < 0.1 && Math.abs(fl.roll) < 0.4 && fl.under < -1);
+        if (C.wakes && wakeOk) {
+          const p = rl.visual.root.position;
           far.wakeAt(p.x + fx * tpl.sternZ, r.level + 0.3, p.z + fz * tpl.sternZ, r.yaw, spec.L, spec.B, r.v, r.n * 0.37);
         }
         continue;
@@ -826,6 +1146,510 @@ export class ShipsSystem implements FeatureSystem, IShips {
     far.end();
   }
 
+  // ─────────────────────────────── grab / damage / split / ram (T8 hero hooks · SH02 / SH03 thin) ───────────────────────────────
+
+  /** Out of its lane list (lane sync never removes it); `laneHome` remembers the lane for `ram(id, NaN, NaN)`. */
+  private detach(r: ShipRec): void {
+    if (r.laneId) {
+      const list = this.laneRecs.get(r.laneId);
+      if (list) {
+        const i = list.indexOf(r);
+        if (i >= 0) list.splice(i, 1);
+      }
+      r.laneHome = r.laneId;
+      r.laneId = '';
+    }
+    if (r.kind === 'lane') r.kind = 'straight';
+  }
+
+  /** Make a ship real now (template + rail; a far ship materialises). false = no such ship / no model. */
+  materialise(id: string): boolean {
+    const r = this.rec(id);
+    return !!r && !!this.real(r);
+  }
+
+  /** Make sure a record is a real ship (template + rail): far ships materialise. */
+  private real(r: ShipRec): ShipRail | null {
+    if (r.rail) return r.rail;
+    if (!this.factory) return null;
+    if (!this.factory.has(r.type)) {
+      try {
+        this.factory.template(r.type);
+      } catch {
+        return null;
+      }
+    }
+    this.promote(r);
+    return r.rail;
+  }
+
+  grab(id: string): ShipHold | null {
+    const r = this.rec(id);
+    if (!r) return null;
+    const rail = this.real(r);
+    if (!rail || !rail.body) return null;
+    r.hold?.end();
+    this.detach(r);
+    r.helm = '';
+    rail.toHeld();
+    const h = new Hold(this, r, rail);
+    r.hold = h;
+    r.farT = 0;
+    this.counts.grabs++;
+    return h;
+  }
+
+  /** Hold.release → a free ship again (same body): gravity, buoyancy, ground, flooding. */
+  released(r: ShipRec, body: import('@dimforge/rapier3d-compat').RigidBody, lv: ShipVec, av: ShipVec): void {
+    const rail = r.rail;
+    if (r.dead || !rail || rail.body !== body) return;
+    rail.toFree(lv, av);
+    r.wasWet = -1;
+    r.beachedEv = false;
+    r.farT = 0;
+    this.counts.releases++;
+    this.ctx.events.emit('ships.released', { id: r.id, type: r.type });
+  }
+
+  /** Nearest part (template index) of a rail's body to a root-space point. */
+  private partNear(rail: ShipRail, p: THREE.Vector3): number {
+    let best = -1;
+    let bd = Infinity;
+    for (const k of rail.partIdx) {
+      const P = rail.tpl.parts[k];
+      if (!P) continue;
+      const c = P.boxCenter;
+      const h = P.halfExtents;
+      const dx = Math.max(0, Math.abs(p.x - c.x) - h.x);
+      const dy = Math.max(0, Math.abs(p.y - c.y) - h.y);
+      const dz = Math.max(0, Math.abs(p.z - c.z) - h.z);
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    return best;
+  }
+
+  private fireCount(): number {
+    let n = 0;
+    for (const r of this.recs) n += r.fires.length;
+    return n;
+  }
+
+  /** A fire + smoke trail on a part (≤ 4 per ship, 12 in all). `at` root space. */
+  private ignite(r: ShipRec, rail: ShipRail, part: number, at: THREE.Vector3, size: number): void {
+    const fx = this.ctx.fx;
+    if (!fx.attachTrail || part < 0 || r.fires.length >= 4 || this.fireCount() >= 12) return;
+    const P = rail.visual.parts[part];
+    if (!P) return;
+    const top = P.boxCenter.y + P.halfExtents.y;
+    const off = new THREE.Vector3(at.x - P.boxCenter.x, Math.min(Math.max(at.y, rail.tpl.waterlineY + 1), top) - P.boxCenter.y, at.z - P.boxCenter.z);
+    try {
+      r.fires.push({ h: fx.attachTrail(P.object, off, { fire: 1, smoke: 1, size }), part });
+    } catch (err) {
+      console.warn('[ships] fire failed', err);
+    }
+  }
+
+  private stopFires(r: ShipRec, keep?: (part: number) => boolean): void {
+    for (let i = r.fires.length - 1; i >= 0; i--) {
+      const f = r.fires[i];
+      if (keep && keep(f.part)) continue;
+      try {
+        f.h.stop();
+      } catch {
+        /* gone */
+      }
+      r.fires.splice(i, 1);
+    }
+  }
+
+  damage(id: string, o: ShipDamageInfo): void {
+    const r = this.rec(id);
+    if (!r || !o?.point) return;
+    const rail = this.real(r);
+    if (!rail) return;
+    const tpl = rail.tpl;
+    if (!rail.float) rail.float = new ShipFloat(this.ctx, tpl, rail.piece);
+    rail.frame(o.point, _x);
+    const area = Math.max(0.05, Math.min(60, o.area || 1));
+    rail.float.addHole(Math.max(tpl.sternZ, Math.min(tpl.bowZ, _x.z)), area);
+    this.counts.holes++;
+    const E = o.energy ?? area * 4e6;
+    const part = this.partNear(rail, _x);
+    const spec = SHIP_SPECS[r.type];
+    if (part >= 0) {
+      const k = Math.min(1, 0.3 + E / 3e9);
+      rail.visual.setCharred(part, k);
+      if (E > 2e7) this.ignite(r, rail, part, _x, Math.max(2, Math.min(14, spec.B * (0.15 + Math.min(0.25, E / 2e10)))));
+    }
+    const fx = this.ctx.fx;
+    try {
+      fx.sparks(o.point, UP, Math.min(2, 0.6 + area / 20));
+      fx.debrisBurst?.({ position: o.point, velocity: rail.vel, count: Math.min(30, 6 + Math.round(area)), size: Math.max(0.4, Math.min(2, spec.B * 0.03)), kind: 'metal' });
+    } catch {
+      /* fx gone */
+    }
+    // on the rails: crippled, engines stop, it drifts (buoyancy + flooding take over)
+    if (rail.mode === 'rail') {
+      this.detach(r);
+      r.helm = '';
+      rail.toFree(rail.vel, ZV);
+      r.wasWet = -1;
+    }
+  }
+
+  split(id: string, at: number): string[] | null {
+    const r = this.rec(id);
+    if (!r || r.lineage >= 4) return null;
+    const rail = this.real(r);
+    if (!rail || !rail.body) return null;
+    const ctx = this.ctx;
+    const tpl = rail.tpl;
+    const mine = rail.partIdx;
+    const isHull = (k: number) => tpl.parts[k].kind === 'hull' || tpl.parts[k].kind === 'cargo';
+    const hulls = mine.filter(isHull).sort((a, b) => tpl.parts[a].z0 - tpl.parts[b].z0);
+    if (hulls.length < 2) return null;
+    const u = Math.max(0, Math.min(1, Number.isFinite(at) ? at : 0.5));
+    const zAt = tpl.sternZ + (tpl.bowZ - tpl.sternZ) * u;
+    let k = 0;
+    let bd = Infinity;
+    for (let i = 0; i < hulls.length - 1; i++) {
+      const zj = (tpl.parts[hulls[i]].z1 + tpl.parts[hulls[i + 1]].z0) / 2;
+      const d = Math.abs(zj - zAt);
+      if (d < bd) {
+        bd = d;
+        k = i;
+      }
+    }
+    const zCut = (tpl.parts[hulls[k]].z1 + tpl.parts[hulls[k + 1]].z0) / 2;
+    const stern = new Set(hulls.slice(0, k + 1));
+    const partsA: number[] = [];
+    const partsB: number[] = [];
+    for (const p of mine) ((isHull(p) ? stern.has(p) : tpl.parts[p].boxCenter.z < zCut) ? partsA : partsB).push(p);
+    if (!partsA.length || !partsB.length) return null;
+    // the whole body's motion (LOCAL): reference point (c.o.m. when dynamic, else the root) + v + ω
+    const body = rail.body;
+    const dyn = body.isDynamic();
+    const t = body.translation(_rv);
+    const P0 = new THREE.Vector3(t.x, t.y, t.z);
+    const rq = body.rotation({ x: 0, y: 0, z: 0, w: 1 });
+    const Q0 = new THREE.Quaternion(rq.x, rq.y, rq.z, rq.w);
+    const vRef = new THREE.Vector3();
+    const w = new THREE.Vector3();
+    const ref = new THREE.Vector3().copy(P0);
+    if (dyn) {
+      const lv = body.linvel(_rv);
+      vRef.set(lv.x, lv.y, lv.z);
+      const av = body.angvel(_rv);
+      w.set(av.x, av.y, av.z);
+      if (rail.float) ref.copy(rail.float.com).applyQuaternion(Q0).add(P0);
+    } else {
+      vRef.copy(rail.vel);
+      // ω from the last two kinematic poses
+      _q.copy(rail.prevQ).invert();
+      _q2.copy(rail.curQ).multiply(_q);
+      if (_q2.w < 0) _q2.set(-_q2.x, -_q2.y, -_q2.z, -_q2.w);
+      const dt = ctx.physics.dt || 1 / 60;
+      w.set(_q2.x, _q2.y, _q2.z).multiplyScalar(2 / dt);
+      if (w.lengthSq() > 4) w.set(0, 0, 0);
+    }
+    const oldFloat = rail.float;
+    const vis = rail.visual;
+    const oldPiece = rail.piece;
+    r.hold?.end();
+    // fires on the parts that leave with the bow piece go out (the break throws its own)
+    const bSet = new Set(partsB);
+    this.stopFires(r, (p) => !bSet.has(p));
+    rail.dispose();
+    r.rail = null;
+    const zLo = oldPiece ? oldPiece.z0 : -Infinity;
+    const zHi = oldPiece ? oldPiece.z1 : Infinity;
+    const openOld = oldPiece?.open ?? [];
+    const pA: PieceSpec = { parts: partsA, z0: zLo, z1: zCut, open: [...openOld.filter((z) => z < zCut), zCut] };
+    const pB: PieceSpec = { parts: partsB, z0: zCut, z1: zHi, open: [...openOld.filter((z) => z > zCut), zCut] };
+    // visuals: the stern piece keeps the ship's visual, the bow gets a twin; torn caps close both ends
+    const capKey = (z: number) => `cut${Math.round(z * 10)}`;
+    for (const p of partsB) vis.setPartHidden(p, true);
+    vis.addCap(capKey(zCut), zCut, 1);
+    const rb = this.newRec(r.type, r.ax, r.az, r.yaw, r.level, 'wreck', 0);
+    rb.spawned = r.spawned;
+    rb.info.spawned = r.spawned;
+    rb.lineage = ++r.lineage;
+    rb.laneHome = r.laneHome || r.laneId;
+    const visB = this.takeVisual(r.type, rb.n);
+    for (const p of tpl.parts) if (!bSet.has(p.index)) visB.setPartHidden(p.index, true);
+    for (const z of pB.open) visB.addCap(capKey(z), z, z <= zCut + 0.01 ? -1 : 1);
+    visB.setLod(vis.lod);
+    ctx.engine.scene.add(visB.root);
+    const start = { position: P0, quaternion: Q0, linvel: ZV, angvel: ZV };
+    const railA = new ShipRail(ctx, vis, tpl, r, pA, start);
+    const railB = new ShipRail(ctx, visB, tpl, rb, pB, start);
+    r.rail = railA;
+    rb.rail = railB;
+    this.detach(r);
+    r.kind = 'wreck';
+    r.helm = '';
+    r.wasWet = -1;
+    rb.wasWet = -1;
+    // momentum: each piece moves with the whole (v + ω × r), ± a momentum-neutral separation kick; torn ends sag
+    const fA = railA.float!;
+    const fB = railB.float!;
+    if (oldFloat) {
+      fA.inheritFlood(oldFloat);
+      fB.inheritFlood(oldFloat);
+    }
+    const mA = fA.massKg;
+    const mB = fB.massKg;
+    const fwd = _x.set(0, 0, 1).applyQuaternion(Q0);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(Q0);
+    const C = SHIPS_CFG;
+    for (const [rl, f, sgn] of [[railA, fA, -1], [railB, fB, 1]] as const) {
+      const b = rl.body;
+      if (!b) continue;
+      const cw = _p.copy(f.com).applyQuaternion(Q0).add(P0).sub(ref);
+      const v = new THREE.Vector3().crossVectors(w, cw).add(vRef);
+      v.addScaledVector(fwd, (sgn * C.splitKick * (sgn < 0 ? mB : mA)) / (mA + mB));
+      b.setLinvel(v, true);
+      const ang = new THREE.Vector3().copy(w).addScaledVector(right, sgn < 0 ? C.splitSag : -C.splitSag);
+      b.setAngvel(ang, true);
+    }
+    // the break: steel, sparks, a fuel flash, steam, the tearing groan (planeBreak = audio tear + sparks today)
+    const sec = this.sectionMid(tpl, zCut);
+    const brk = railA.toWorld(_p.set(0, sec, zCut), new THREE.Vector3());
+    const spec = SHIP_SPECS[r.type];
+    const fx = ctx.fx;
+    try {
+      fx.debrisBurst?.({ position: brk, velocity: vRef, count: Math.min(60, 20 + Math.round(spec.B)), size: Math.max(0.6, spec.B * 0.05), kind: 'metal' });
+      fx.debrisBurst?.({ position: brk, velocity: vRef, count: 24, size: Math.max(0.5, spec.B * 0.04), kind: 'panel' });
+      fx.sparks(brk, UP, 2);
+      fx.explosionEx?.({ position: brk, velocity: vRef, radius: Math.max(5, spec.B * 0.3 + 3), kind: 'secondary', nearSurface: brk.y - r.level < 12 ? 'water' : null, light: true });
+      fx.steam?.(brk, Math.max(3, spec.B * 0.35));
+      this.ignite(r, railA, this.partNear(railA, _p.set(0, sec, zCut - 2)), _p, Math.max(2, Math.min(12, spec.B * 0.22)));
+      this.ignite(rb, railB, this.partNear(railB, _p.set(0, sec, zCut + 2)), _p, Math.max(2, Math.min(12, spec.B * 0.22)));
+    } catch (err) {
+      console.warn('[ships] split fx failed', err);
+    }
+    const pieces = [r.id, rb.id];
+    ctx.events.emit('ships.split', { id: r.id, type: r.type, pieces, position: brk });
+    ctx.events.emit('planeBreak', { position: brk, velocity: vRef, pieces: 2, intensity: 1 });
+    this.counts.splits++;
+    return pieces;
+  }
+
+  /** Root-space y in the middle of the hull section at z (keel → deck). */
+  private sectionMid(tpl: ShipTemplate, z: number): number {
+    const h = tpl.hull;
+    let best = 0;
+    let bd = Infinity;
+    for (let i = 0; i < h.z.length; i++) {
+      const d = Math.abs(h.z[i] - z);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    return h.z.length ? (h.keelY[best] + h.deckY[best]) / 2 : 0;
+  }
+
+  ram(id: string, ax: number, az: number): boolean {
+    const r = this.rec(id);
+    if (!r || r.kind === 'wreck' || r.hold) return false;
+    const rail = r.rail;
+    if (!Number.isFinite(ax) || !Number.isFinite(az)) {
+      // back to its lane (or straight on)
+      if (rail?.float) rail.float.thrust = 0;
+      if (r.helm) {
+        if (r.loop && r.laneHome) {
+          r.s = this.nearestOnLoop(r);
+          r.helm = 'rejoin';
+          r.ramT = 0;
+        } else {
+          r.helm = '';
+          if (r.kind !== 'anchored') r.kind = 'straight';
+        }
+      }
+      return true;
+    }
+    if (rail && rail.mode === 'free') {
+      const f = rail.float;
+      if (!f || f.grounded > 0 || f.holes > 0 || f.submerged < 0.4 || Math.abs(f.roll) > 0.35 || Math.abs(f.pitch) > 0.2) return false;
+      rail.toRail();
+    }
+    this.detach(r);
+    if (r.kind === 'anchored') r.kind = 'straight';
+    r.helm = 'ram';
+    r.ramX = ax;
+    r.ramZ = az;
+    r.ramT = 0;
+    r.aground = false;
+    r.slow = 1;
+    r.slowT = 0;
+    r.beachedEv = false;
+    r.vCruise = Math.max(r.vCruise, r.vTop * 0.6);
+    this.counts.rams++;
+    this.blow(r, true, 2);
+    return true;
+  }
+
+  /** The nearest dry land from an ABSOLUTE point (rings every 100 m, ≤ 8 km): a point `inland` m past the shoreline. */
+  coastFrom(ax: number, az: number, inland = 120): { ax: number; az: number } | null {
+    for (let rr = 100; rr <= 8000; rr += 100) {
+      const n = Math.max(12, Math.min(72, Math.ceil((2 * Math.PI * rr) / 160)));
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const x = ax + Math.sin(a) * rr;
+        const z = az + Math.cos(a) * rr;
+        const I = waterInfoAbs(x, z, WI);
+        if (I.kind !== 'none') continue;
+        return { ax: ax + Math.sin(a) * (rr + inland), az: az + Math.cos(a) * (rr + inland) };
+      }
+    }
+    return null;
+  }
+
+  /** `ship drop`: lift a ship `h` m straight up and let go (real gravity → a splash / a crater). */
+  dropShip(id: string, h: number, tumble = 0.15): boolean {
+    const hold = this.grab(id);
+    if (!hold) return false;
+    const r = this.rec(id);
+    const rail = r?.rail;
+    if (!r || !rail?.body) return false;
+    const b = rail.body;
+    const t = b.translation(_rv);
+    b.setTranslation({ x: t.x, y: t.y + h, z: t.z }, true);
+    rail.curP.set(t.x, t.y + h, t.z);
+    rail.prevP.copy(rail.curP);
+    rail.visual.root.position.copy(rail.curP);
+    _x.set(1, 0, 0).applyQuaternion(rail.curQ).multiplyScalar(tumble * (Math.random() < 0.5 ? -1 : 1));
+    hold.release({ x: 0, y: -1, z: 0 }, { x: _x.x, y: _x.y, z: _x.z });
+    return true;
+  }
+
+  /** Every frame for a free ship: water entry splash, beaching dust / gouge / trees / D01, sinking bubbles. */
+  private freeFx(r: ShipRec, dt: number, camDist: number): void {
+    const rail = r.rail;
+    const f = rail?.float;
+    if (!rail || !f) return;
+    const ctx = this.ctx;
+    const fx = ctx.fx;
+    const spec = SHIP_SPECS[r.type];
+    if (r.wasWet < 0) r.wasWet = f.submerged;
+    if (r.wasWet < 0.08 && f.submerged >= 0.08 && f.vel.y < -3 && camDist < 8000) {
+      // it hits the sea: plumes along the hull, a shake if you're close
+      const n = Math.min(5, 1 + Math.round(f.L / 60));
+      const z0 = f.z[0];
+      const z1 = f.z[f.n - 1];
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0.5;
+        rail.toWorld(_x.set(0, 0, z0 + (z1 - z0) * u), _p);
+        _p.y = f.surface === f.surface ? f.surface : r.level;
+        try {
+          fx.splash?.({ position: _p, velocity: f.vel, size: Math.max(3, spec.B * 0.55) });
+        } catch {
+          /* fx gone */
+        }
+      }
+      if (camDist < 800) ctx.cameraRig.shake(Math.min(1, 0.3 + -f.vel.y / 40), 0.8);
+      // a hard slam on the water: plates burst (SH03 on contact); a long hull breaks its back
+      const vy = -f.vel.y;
+      if (vy > 15 && !r.hold) {
+        const E = 0.5 * f.massKg * vy * vy;
+        rail.toWorld(_x.set(0, f.keelMin, (f.z[0] + f.z[f.n - 1]) / 2), _p);
+        f.addHole((f.z[0] + f.z[f.n - 1]) / 2, Math.max(0.5, Math.min(40, E / 4e8)));
+        if (vy > 32 && f.L > 60 && r.lineage < 2 && !rail.piece && !this.breakQ.includes(r.id)) this.breakQ.push(r.id);
+      }
+    }
+    r.wasWet = f.submerged;
+    // a hard landing on the ground / a building: holed, fireball for the big ones, D01 around, long hulls break
+    if (f.impactV > 0) {
+      const v = f.impactV;
+      f.impactV = 0;
+      if (v > 9 && !r.hold) {
+        const E = 0.5 * f.massKg * v * v;
+        const zc = rail.frame(f.impactP, _x).z;
+        f.addHole(zc, Math.max(0.3, Math.min(40, E / 4e6)));
+        const rad = Math.min(60, 6 + f.L * 0.12 + v * 0.3);
+        try {
+          ctx.damage?.apply({ position: f.impactP, radius: rad, impulse: Math.min(80, v * 2), kind: 'impact', source: 'ships.land', velocity: f.vel, falloff: 'smooth' });
+          if (v > 18) fx.explosionEx?.({ position: f.impactP, velocity: f.vel, radius: Math.min(40, 4 + f.L * 0.08), kind: 'impact', nearSurface: 'ground', light: v > 25 });
+          fx.dust(f.impactP, Math.min(2, v / 12), SAND);
+          fx.debrisBurst?.({ position: f.impactP, velocity: f.vel, count: Math.min(40, 8 + Math.round(v)), size: Math.max(0.5, spec.B * 0.04), kind: 'metal' });
+        } catch {
+          /* fx gone */
+        }
+        if (camDist < 1500) ctx.cameraRig.shake(Math.min(1, 0.3 + v / 50), 1.0);
+        if (v > 25 && f.L > 60 && r.lineage < 2 && !rail.piece && !this.breakQ.includes(r.id)) this.breakQ.push(r.id);
+      }
+    }
+    if (f.grounded > 0 && f.speed > 1.5) {
+      r.fxT -= dt;
+      if (r.fxT <= 0) {
+        r.fxT = 0.1;
+        try {
+          fx.dust(f.contact, Math.min(1.6, f.speed / 7), SAND);
+        } catch {
+          /* fx gone */
+        }
+      }
+      r.gougeT -= dt;
+      if (r.gougeT <= 0) {
+        r.gougeT = 0.25;
+        const off = ctx.origin.offset;
+        if (r.gx === r.gx) {
+          _p.set(r.gx - off.x, f.contact.y, r.gz - off.z);
+          fx.gouge?.(_p, f.contact, Math.max(1, spec.B * 0.35));
+        }
+        r.gx = f.contact.x + off.x;
+        r.gz = f.contact.z + off.z;
+        // trees in the hull's way, D01 on what's under the bow
+        const tpl = rail.tpl;
+        const t = ctx.terrain;
+        if (t?.hitTrees) {
+          rail.toWorld(_x.set(0, (tpl.topY + f.keelMin) / 2, (f.z[0] + f.z[f.n - 1]) / 2), _p);
+          _x.set(spec.deckB / 2, (tpl.topY - f.keelMin) / 2, f.L / 2);
+          try {
+            t.hitTrees(_p, rail.curQ, _x, f.vel);
+          } catch {
+            /* terrain gone */
+          }
+        }
+        if (f.speed > 3) {
+          rail.toWorld(_x.set(0, tpl.waterlineY, f.z[f.n - 1]), _p);
+          try {
+            ctx.damage?.apply({ position: _p, radius: Math.max(6, spec.B * 0.7), impulse: Math.min(60, f.speed * 4), kind: 'impact', source: 'ships.beach', velocity: f.vel, falloff: 'smooth' });
+          } catch {
+            /* damage gone */
+          }
+        }
+      }
+      if (!r.beachedEv && f.speed > 2.5 && f.grounded > 0.1) {
+        r.beachedEv = true;
+        ctx.events.emit('ships.beached', { id: r.id, type: r.type, position: f.contact, speed: f.speed });
+        if (camDist < 1500) ctx.cameraRig.shake(Math.min(1, 0.25 + f.speed / 30), 1.4);
+        this.blow(r, true, 1);
+      }
+    } else if (f.grounded === 0) r.gx = NaN;
+    // flooding: air boils out of the flooded stations
+    if (f.floodFrac > 0.08 && f.under < 0 && f.submerged > 0.2 && camDist < 3000) {
+      r.bubT -= dt;
+      if (r.bubT <= 0) {
+        r.bubT = 0.35;
+        let best = 0;
+        for (let i = 1; i < f.n; i++) if (f.flood[i] * f.imm[i] > f.flood[best] * f.imm[best]) best = i;
+        rail.toWorld(_x.set((Math.random() - 0.5) * spec.B * 0.8, 0, f.z[best]), _p);
+        _p.y = f.surface === f.surface ? f.surface : r.level;
+        try {
+          fx.bubbles?.(_p, Math.max(1.5, spec.B * 0.15));
+        } catch {
+          /* fx gone */
+        }
+      }
+    }
+  }
+
   // ─────────────────────────────── for commands / state ───────────────────────────────
 
   lookAt(id: string): boolean {
@@ -836,14 +1660,22 @@ export class ShipsSystem implements FeatureSystem, IShips {
     return true;
   }
 
-  stats(): { recs: number; near: number; far: number; spawned: number; wakes: number; draws: number; farTris: number; lanes: number; ready: boolean } {
+  stats(): { recs: number; near: number; far: number; spawned: number; wakes: number; draws: number; farTris: number; lanes: number; ready: boolean; held: number; free: number; pieces: number; ramming: number } {
     const c = this.far?.counts() ?? { far: 0, wakes: 0, draws: 0, tris: 0 };
     let near = 0;
     let spawned = 0;
+    let held = 0;
+    let free = 0;
+    let pieces = 0;
+    let ramming = 0;
     for (const r of this.recs) {
       if (r.rail) near++;
       if (r.spawned) spawned++;
+      if (r.hold) held++;
+      else if (r.rail?.mode === 'free') free++;
+      if (r.rail?.piece) pieces++;
+      if (r.helm === 'ram') ramming++;
     }
-    return { recs: this.recs.length, near, far: c.far, spawned, wakes: c.wakes, draws: c.draws, farTris: c.tris, lanes: this.lanes.lanes.size, ready: this.ready };
+    return { recs: this.recs.length, near, far: c.far, spawned, wakes: c.wakes, draws: c.draws, farTris: c.tris, lanes: this.lanes.lanes.size, ready: this.ready, held, free, pieces, ramming };
   }
 }

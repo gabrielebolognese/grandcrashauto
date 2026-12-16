@@ -16,6 +16,19 @@ export const SHIP_SPECS: Record<ShipTypeId, ShipSpec> = {
 
 export const KN = 0.514444; // m/s per knot
 
+/** SH02 table: a = 0→90 % top-speed time (s), GM = metacentric height (m), spool = engine response (s). */
+export const SHIP_DRIVE: Record<ShipTypeId, { a: number; GM: number; spool: number }> = {
+  speedboat: { a: 6, GM: 0.8, spool: 0.4 },
+  jetski: { a: 4, GM: 0.2, spool: 0.3 },
+  trawler: { a: 40, GM: 0.7, spool: 3 },
+  yacht: { a: 45, GM: 1.5, spool: 4 },
+  ferry: { a: 90, GM: 2.0, spool: 8 },
+  container: { a: 150, GM: 1.5, spool: 15 },
+  tanker: { a: 180, GM: 6.0, spool: 25 },
+  liner: { a: 120, GM: 2.0, spool: 12 },
+  carrier: { a: 90, GM: 3.0, spool: 10 },
+};
+
 /** CONFIG.features.ships (live in ?debug; read at use time). */
 export const SHIPS_CFG = defineFeatureConfig('ships', {
   /** traffic density 0 off · 1 normal · 2 dense (`ships traffic off|on|dense`) */
@@ -69,6 +82,50 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   searchReach: 3000,
   /** spawn: keep this under the keel (m) */
   keelClear: 2,
+
+  // ── free ships (released / thrown / dropped / split / holed / beaching): ShipFloat.ts ──
+  /** physics mass cap (t): hydro forces scale with it, so accelerations stay exact while contacts stay stable */
+  physMassCapT: 40000,
+  /** ships fall with real gravity (m/s²), not the arcade world's */
+  gravity: 9.81,
+  /** hull stations sampled per free body (SH02 ≤ 24) */
+  stations: 20,
+  /** drag in the water (per immersed share): a = c1·v + c2·v|v| per hull axis; c2 = k / L (long, lat) or k / T (vertical) */
+  dragLong1: 0.02,
+  dragLongK: 0.6,
+  dragLat1: 0.12,
+  dragLatK: 6,
+  dragVertK: 0.6,
+  /** heave/pitch and roll damping ratios (SH02 ζ 0.25 / 0.08) */
+  zetaHeave: 0.25,
+  zetaRoll: 0.08,
+  /** roll angle (deg) past which the righting arm reverses (it capsizes) */
+  capsizeDeg: 70,
+  /** ground contact: sinking (m) at which the whole keel carries the weight; friction (sand / rock) */
+  groundSink: 0.18,
+  groundZeta: 0.55,
+  frictionSand: 0.5,
+  frictionRock: 0.8,
+  /** ground / water samples along a free hull per second (faster while moving) */
+  sampleHz: 10,
+  /** flooding time scale (SH03 sinkSpeed: 6 = a scuttled liner in ~3 min) and the open face of a split (×) */
+  sinkSpeed: 6,
+  openFace: 3.5,
+  /** a free ship floating upright and slow this long sails on (s) */
+  settleS: 4,
+  /** free bodies at once (desktop / phone): the farthest wreck goes first */
+  maxFree: 8,
+  maxFreePhone: 4,
+  /** a free wreck this far beyond its near radius (m) for `wreckFarS` s is removed */
+  wreckFar: 600,
+  wreckFarS: 20,
+  /** ram: OVERDRIVE thrust × (SH02: ×4) and speed × top speed; keeps driving this long after grounding (s) */
+  ramThrust: 4,
+  ramSpeed: 1.25,
+  ramPushS: 7,
+  /** split: separation Δv (m/s) and the sag spin of each piece's torn end (rad/s) */
+  splitKick: 0.6,
+  splitSag: 0.12,
 });
 
 export type ShipsCfg = typeof SHIPS_CFG;

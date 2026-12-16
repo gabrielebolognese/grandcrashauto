@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 323 · 2026-12-16
+Endpoint version: 324 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3254,8 +3254,38 @@ catapults, wires, elevators, deck lights).
 | `ship lights on\|off\|auto` · `ship visor\|ramp open\|close [ferry id]` | nav lights · the ferry's bow visor / stern ramp |
 | `boat …` | alias of `ship` (e.g. `boat spawn speedboat ahead 200`) |
 
-`gca.json().features.ships` = { traffic, ships, near, far, spawned, lanes, nearest: [5 lines] }. `ctx.ships` (IShips:
-list / get / spawn / despawn / nearest) is the API SH02–SH05 build on.
+**Off the rails (drop, snap, beach, sink).** Any real ship can leave its rail and become a **free body**: real gravity,
+buoyancy on up to 20 hull stations (waves sampled per station: it bobs, pitches and rolls back upright, capsizes past
+70°), drag, and ground contact that works anywhere (it lands on beaches, slides up sand, rests on its side, sits on
+the sea floor). Hard landings hole the hull or **break a long hull in two**; holes flood the hull station by station
+(Torricelli inflow + water spilling over the bulkheads, × `sinkspeed`) until it trims, lists and goes under with a
+final plunge (bubbles, steam). A snapped ship becomes two pieces (momentum kept, torn ends sag, jagged lit cross-
+sections, a fuel flash, sparks, tearing steel): each half floods through the break, the stern rises, they sink.
+A ship that floats upright and dry again sails on. Map card on a ship: 🏖️ **Beach it** (OVERDRIVE to the nearest
+coast: it ploughs up the sand, flattens trees, smashes what's on the beach), 💥 **Snap it**, ⬇️ **Drop it** (150 m).
+GOD → World → Ships has the same four for the nearest ship (+ "Hole the nearest ship").
+
+| Command | Effect |
+|---|---|
+| `ship drop [ship] [m=150]` | lift it straight up and let go: a wall of spray (≥ 15 m/s holes it, ≥ 32 m/s snaps a long hull) or a crater on land |
+| `ship split [ship] [0..1=0.5]` · `ship snap` | break at the hull joint nearest that point (0 stern … 1 bow): two sinking halves |
+| `ship hole [ship] [bow\|fwd\|mid\|aft\|stern] [port\|starboard] [m²=12]` | a hole below the waterline: it stops, floods, lists to that side, sinks |
+| `ship scuttle [ship] [fast]` | bow holes (6 m², fast 25 m²): it settles by the head and goes under |
+| `ship beach [ship]` · `ship ram [ship] [at <x> <z>\|here]` · `ship ram [ship] off` | OVERDRIVE to the nearest coast / to a point (ABSOLUTE) / back to its lane |
+| `ship grab [ship]` · `ship release [ship]` | freeze it where it is (held) / let it go |
+| `ship sinkspeed <n>` | flooding time scale (default 6; 20 = fast) |
+
+`[ship]` = `#id`, a type (`liner`), `nearest` (default) or a bare id. `ships` lines show the state (`adrift`,
+`beached`, `sinking`, `held`, `ramming`, `piece`) with flooded %, list and trim.
+
+`gca.json().features.ships` = { traffic, ships, near, far, spawned, lanes, held, adrift, pieces, ramming, sinkSpeed,
+counts: { grabs, releases, splits, holes, rams, beached, sunk }, nearest: [5 lines] }. `ctx.ships` (IShips: list / get
+/ spawn / despawn / nearest / grab / damage / split / ram) is the API SH02–SH05 and the hero's ship lifting build on.
+
+**Scene "Liner drop"**: `day; weather clear; ship spawn liner ahead 900 heading e anchored; wait 3; ship look nearest;
+wait 2; ship drop liner 220; wait 12` (it falls 220 m, hits the sea at 66 m/s, the hull snaps, the halves trim and
+go under). **Scene "Beaching"**: `ship spawn container ahead 700; wait 2; ship look nearest; ship beach nearest; wait
+60` (it turns for the nearest coast at OVERDRIVE and ploughs up the beach).
 
 **Scene "Golden fleet"**: `sunset; weather clear; fly jumbo over sea agl 60; ship lineup 1000; wait 2; heading 90; wait 25`
 (the row of nine stands in the sea ahead, speedboat to carrier; fly low along it). Night variant: `night; ship spawn
@@ -4448,6 +4478,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v324 · 2026-12-16:** Any ship can now float, flood and sink for real: tap a ship on the map (N) → Drop it / Snap it / Beach it, or GOD → World → Ships for the nearest one. Snapped hulls tear in two with glowing torn decks and both halves sink; beached ships plough up the sand at OVERDRIVE. Commands: ship drop|split|hole|scuttle|beach|ram.
 
 - **v323 · 2026-12-16:** Big farms got their fields: rows of round hay bales that roll when you ram or blast them and burn as fire wheels, fences that snap into flying planks when you drive through, tractors and a combine in the yard that blow up on a hard hit. Try farms go, then drive through the fields.
 

@@ -137,8 +137,11 @@ export interface ShipInfo {
   /** compass deg (0 = north, 90 = east) */
   heading: number;
   speedKn: number;
-  /** 'traffic' (far data), 'near' (real rail ship), 'spawned', 'anchored' */
-  state: 'far' | 'near' | 'spawned' | 'anchored';
+  /**
+   * 'far' (traffic data), 'near' (real rail ship), 'spawned', 'anchored'; real ships off the rails: 'held' (on the
+   * hero's hands: `grab`), 'adrift' (free dynamic body: thrown, dropped, crippled), 'beached', 'sinking', 'ramming'.
+   */
+  state: 'far' | 'near' | 'spawned' | 'anchored' | 'held' | 'adrift' | 'beached' | 'sinking' | 'ramming';
   spawned: boolean;
   /** the real ship while materialised (null = data / impostor) */
   visual: ShipVisual | null;
@@ -157,6 +160,42 @@ export interface ShipSpawnPose {
   exact?: boolean;
 }
 
+export interface ShipVec {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * A ship on someone's hands (`ctx.ships.grab`, asked by T8's H05-b hero). While held the ship gets NO rail / autopilot
+ * / buoyancy / hydro forces, is never demoted to data or recycled, and its visual follows the body (interpolated). The
+ * body is KINEMATIC (position based) while held: write it every fixed step (feature fixedUpdate, any slot) with
+ * `setNextKinematicTranslation / setNextKinematicRotation` (LOCAL, root frame = centre of mass, bow +Z). The hull
+ * colliders keep their tags (`data.ship = id`). `release` hands it back: a free dynamic ship (real gravity, buoyancy per
+ * hull station, roll righting, drag, analytic ground contact so it can beach / land anywhere, flooding through any
+ * `damage` hole) that sails on once it floats upright again, or stays a wreck (beached, capsized, sinking).
+ */
+export interface ShipHold {
+  readonly id: string;
+  readonly visual: ShipVisual;
+  readonly body: import('@dimforge/rapier3d-compat').RigidBody;
+  /** real displacement (t): the holder applies its own cap (no cap here) */
+  readonly massT: number;
+  /** false once released, split or removed (the body is gone then) */
+  readonly active: boolean;
+  /** LOCAL world velocities (m/s, rad/s) the free ship starts with. Idempotent. */
+  release(linvel: ShipVec, angvel: ShipVec): void;
+}
+
+export interface ShipDamageInfo {
+  /** LOCAL world point of the hole (it maps to the nearest hull station + side) */
+  point: THREE.Vector3;
+  /** hole area (m²): flooding Q = 0.6 · A · √(2 g h) */
+  area: number;
+  /** impact energy (J): charring + fire on big hits */
+  energy?: number;
+}
+
 export interface IShips {
   list(): readonly ShipInfo[];
   get(id: string): ShipInfo | null;
@@ -171,6 +210,23 @@ export interface IShips {
   specs: Readonly<Record<ShipTypeId, ShipSpec>>;
   /** nearest ship to an ABSOLUTE point (null = none) */
   nearest(ax: number, az: number, maxDist?: number): ShipInfo | null;
+  /**
+   * Take a ship off the rails (a far ship materialises first): see ShipHold. null = no such ship / its model is still
+   * building. Grabbing a held ship hands it over (the previous hold ends). No mass cap.
+   */
+  grab?(id: string): ShipHold | null;
+  /** Hole a ship (SH03 thin): it floods station by station; a ship on the rails stops and drifts. */
+  damage?(id: string, o: ShipDamageInfo): void;
+  /**
+   * Snap a ship in two at the hull joint nearest `at` (0 stern … 1 bow): two free pieces (momentum kept, torn caps,
+   * open faces flooding), each grabbable. Ends a hold on it. → [stern piece id (= id), bow piece id] or null (too small).
+   */
+  split?(id: string, at: number): string[] | null;
+  /**
+   * Helm at OVERDRIVE (×1.25 top speed) toward an ABSOLUTE point; arriving on a coast it drives up the beach (real
+   * grounding: ploughs, heels, flattens trees). ram(id, NaN, NaN) = back to its lane (or straight on). false = no ship.
+   */
+  ram?(id: string, ax: number, az: number): boolean;
 }
 
 declare module '../../game/contracts' {
@@ -194,5 +250,13 @@ declare module '../../core/events' {
     'ships.horn': { id: string; position: THREE.Vector3; long: boolean };
     /** SH01 → SH03: D01 damage reached a near ship (part index, LOCAL point, amount after resistances). */
     'ships.hit': { id: string; type: ShipTypeId; part: number; point: THREE.Vector3; amount: number; kind: string };
+    /** A ship snapped in two (LOCAL point of the break): `pieces` = [stern id, bow id]. */
+    'ships.split': { id: string; type: ShipTypeId; pieces: string[]; position: THREE.Vector3 };
+    /** A held ship was let go (it is a free body now). */
+    'ships.released': { id: string; type: ShipTypeId };
+    /** A free ship ran aground / slid onto land at speed (LOCAL bow point, speed m/s). */
+    'ships.beached': { id: string; type: ShipTypeId; position: THREE.Vector3; speed: number };
+    /** A ship (or piece) went under (LOCAL point on the surface). */
+    'ships.sunk': { id: string; type: ShipTypeId; position: THREE.Vector3 };
   }
 }

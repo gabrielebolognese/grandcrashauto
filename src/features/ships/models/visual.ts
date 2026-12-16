@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BreakJoint } from '../../../plane/types';
 import type { DeckRegion, HullTable, ShipPartInfo, ShipProp, ShipSpec, ShipTypeId, ShipVisual } from '../types';
+import { buildCapGeometry, capMaterial } from './caps';
 import { createShipGlowMaterial, createShipMaterial, makeShipUniforms, type ShipGlowMaterial, type ShipUniforms } from './material';
 import type { ShipTemplate } from './template';
 
@@ -51,6 +52,7 @@ export class ShipVisualImpl implements ShipVisual {
   private lights: 'auto' | 'on' | 'off' = 'auto';
   private radarT = 0;
   private surfIdx = new Map<number, number>();
+  private caps = new Map<string, THREE.Mesh>();
   private disposed = false;
 
   constructor(readonly tpl: ShipTemplate, shared: VisualShared, private opts: VisualOpts) {
@@ -171,8 +173,49 @@ export class ShipVisualImpl implements ShipVisual {
     for (const c of this.cargo) if (c.part === part) c.mesh.visible = !hidden && this.lod < 2;
   }
 
-  showBreak(_jointId: string, _on: boolean): void {
-    // SH03 adds torn caps (models/caps.ts) per joint
+  /**
+   * Torn cap of a hull joint (models/caps.ts): it closes whichever side of the joint is still shown (the stern piece
+   * gets a cap looking forward, the bow piece one looking aft). Off removes it.
+   */
+  showBreak(jointId: string, on: boolean): void {
+    const old = this.caps.get(jointId);
+    if (old) {
+      old.removeFromParent();
+      old.geometry.dispose();
+      this.caps.delete(jointId);
+    }
+    if (!on) return;
+    const j = this.tpl.joints.find((x) => x.id === jointId);
+    if (!j) return;
+    const a = this.tpl.parts.findIndex((p) => p.name === j.a);
+    const b = this.tpl.parts.findIndex((p) => p.name === j.b);
+    const aOn = a >= 0 && !this.isHidden(a);
+    const bOn = b >= 0 && !this.isHidden(b);
+    if (aOn === bOn) return;
+    this.addCap(jointId, j.position.z, aOn ? 1 : -1);
+  }
+
+  /** A torn cap at root-space z facing ±Z (split pieces). */
+  addCap(key: string, zCut: number, facing: 1 | -1): void {
+    const old = this.caps.get(key);
+    if (old) {
+      old.removeFromParent();
+      old.geometry.dispose();
+    }
+    const m = new THREE.Mesh(buildCapGeometry(this.tpl, zCut, facing, this.opts.seed + this.caps.size * 31), capMaterial());
+    m.name = `ship:${this.type}:cap`;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    this.root.add(m);
+    this.caps.set(key, m);
+  }
+
+  private clearCaps(): void {
+    for (const m of this.caps.values()) {
+      m.removeFromParent();
+      m.geometry.dispose();
+    }
+    this.caps.clear();
   }
 
   setLights(mode: 'auto' | 'on' | 'off'): void {
@@ -192,6 +235,7 @@ export class ShipVisualImpl implements ShipVisual {
   }
 
   repair(): void {
+    this.clearCaps();
     for (const v of this.U.uPartOff.value) v.set(0, 0, 0, 0);
     for (const v of this.U.uChar.value) v.set(0, 0, 0, 0);
     this.setLod(this.lod);
@@ -216,6 +260,7 @@ export class ShipVisualImpl implements ShipVisual {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.clearCaps();
     this.root.removeFromParent();
     this.mat.dispose();
     this.glow?.m.mat.dispose();
