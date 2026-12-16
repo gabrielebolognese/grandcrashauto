@@ -42,6 +42,8 @@ export type HerdSpecies = 'cow' | 'pig' | 'sheep' | 'chicken' | 'horse' | 'deer'
  */
 export interface HerdSpawn {
   species: HerdSpecies;
+  /** C05 spec alias of `species` (B07 / W03 callers). */
+  kind?: HerdSpecies;
   count: number;
   center: THREE.Vector3;
   /** Pasture circle radius (m), when no rectangle is given. */
@@ -56,6 +58,22 @@ export interface HerdSpawn {
   coop?: THREE.Vector3;
   /** Owner tag (stats, `animals list`). */
   owner?: string;
+  /** B07 great crossing: a migration polyline (ABSOLUTE x, z pairs) the herd follows as a long column. */
+  path?: ArrayLike<number>;
+}
+
+export interface HerdInfo {
+  id: number;
+  species: HerdSpecies;
+  count: number;
+  /** ABSOLUTE centroid. */
+  ax: number;
+  az: number;
+  stampede: boolean;
+  /** Animals in the air / ragdolled now. */
+  flying: number;
+  owner: string;
+  wild: boolean;
 }
 
 export interface AnimalsApi {
@@ -76,11 +94,21 @@ export interface AnimalsApi {
   flocks(): FlockInfo[];
   /** Live birds (not knocked). */
   readonly birds: number;
-  /** C05 herds (optional until the herds slice lands): add a herd → id (0 = refused), remove it on unload. */
+  /** C05 herds: add a herd → id (0 = refused: budget, feature off), remove it on unload. */
   addHerd?(o: HerdSpawn): number;
   removeHerd?(id: number): void;
   /** Animals alive in a herd (0 when unknown). */
   herdCount?(id: number): number;
+  /** Every herd now. */
+  herds?(): HerdInfo[];
+  /** Stampede the herds within `radius` of a LOCAL point, away from it. Returns the number of herds. */
+  stampedeAt?(center: THREE.Vector3, radius: number): number;
+  /** Throw the animals within `radius` of a LOCAL point outward at ~speed m/s (blasts do it by themselves). */
+  launchAt?(center: THREE.Vector3, radius: number, speed: number): number;
+  /** F02 shock front: animals in the horizontal annulus [inner, outer] of a LOCAL centre fly outward at dv m/s. */
+  ringLaunch?(center: THREE.Vector3, inner: number, outer: number, dv: number): number;
+  /** Animals in every herd. */
+  readonly animals?: number;
 }
 
 declare module '../../game/features' {
@@ -97,5 +125,11 @@ declare module '../../core/events' {
     'animals.birdStrike': { position: THREE.Vector3; engine: number; sky: boolean };
     /** A flock burst into the air (threat, horn, blast). position LOCAL (shared temp). */
     'animals.scatter': { position: THREE.Vector3; count: number };
+    /** A herd started a stampede. position LOCAL (shared temp). */
+    'animals.stampede': { position: THREE.Vector3; species: HerdSpecies; count: number };
+    /** The player's car hit an animal at `speed` m/s (relative). position LOCAL (shared temp). */
+    'animals.hit': { position: THREE.Vector3; species: HerdSpecies; speed: number };
+    /** A chicken coop burst open. position LOCAL (shared temp). */
+    'animals.coop': { position: THREE.Vector3 };
   }
 }

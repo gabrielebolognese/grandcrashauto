@@ -7,7 +7,9 @@ import { reportError } from '../../core/debugOverlay';
 import { Rng } from '../../core/rng';
 import { Birds, type Flock } from './Birds';
 import { ANIMALS } from './config';
-import type { AnimalsApi, FlockInfo, FlockSpawn } from './types';
+import { Herds } from './Herds';
+import { AnimalVoices } from './voices';
+import type { AnimalsApi, FlockInfo, FlockSpawn, HerdInfo, HerdSpawn } from './types';
 import { len2 } from '../../core/math';
 import { earthHidden } from '../../world/flat';
 
@@ -25,6 +27,8 @@ const _hand = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), ya
 export class AnimalsSystem implements FeatureSystem, AnimalsApi {
   readonly name = 'animals';
   birdsSys: Birds | null = null;
+  herdsSys: Herds | null = null;
+  private voices: AnimalVoices | null = null;
   private offs: (() => void)[] = [];
   private ambT = 1.5;
   /** G07 flat worlds: Earth's bird life stays on Earth */
@@ -40,17 +44,49 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
     const b = new Birds(this.ctx);
     b.init();
     this.birdsSys = b;
+    const H = new Herds(this.ctx);
+    try {
+      H.init();
+      this.herdsSys = H;
+      this.voices = new AnimalVoices(this.ctx);
+      H.voices = this.voices;
+    } catch (err) {
+      reportError('[animals] herds init failed', err);
+      this.herdsSys = null;
+    }
     const ev = this.ctx.events;
     this.offs.push(
-      ev.on('originShift', ({ delta }) => b.shift(delta.x, delta.z)),
+      ev.on('originShift', ({ delta }) => {
+        b.shift(delta.x, delta.z);
+        this.herdsSys?.shift(delta.x, delta.z);
+      }),
       ev.on('explosion', (e) => {
         const r = Math.max(1, e.radius);
         b.knock(e.position, r * ANIMALS.knockK + 5, Math.min(1, Math.max(0.3, r / 20)), 'blast');
         b.scatterNear(e.position, r * ANIMALS.startleK + 150, 1);
+        this.herdBlast(e.position, r);
+      }),
+      ev.on('damage.hit', (e) => {
+        const k = e.input.kind;
+        const p = e.input.position;
+        if (k === 'explosion') this.herdBlast(p, Math.max(1, e.input.radius));
+        else if (k === 'bullet' || k === 'beam' || k === 'fire' || k === 'electric' || k === 'lava') this.herdsSys?.scareAt(p.x, p.z, 45 + e.input.radius, 1);
+        else if (k === 'impact' && e.input.radius > 2 && e.input.source !== 'animals' && e.input.source !== 'hero.land') this.herdsSys?.scareAt(p.x, p.z, 30 + e.input.radius * 3, 1);
+        this.coopHit(p, e.input.radius);
       }),
       ev.on('horn', (e) => {
-        if (e.on) b.scatterNear(e.position, 45, 0.6);
+        if (!e.on) return;
+        b.scatterNear(e.position, 45, 0.6);
+        this.herdsSys?.scareAt(e.position.x, e.position.z, ANIMALS.hornReach, 1);
       }),
+      ev.on('heroLand', (e) => {
+        // ground pound: a ring of airborne animals
+        const H2 = this.herdsSys;
+        if (!H2 || e.speed < 12) return;
+        const r = Math.min(42, 5 + e.speed * 0.11);
+        H2.blast(e.position, r, Math.min(26, 7 + e.speed * 0.07), r * 4, 0.78, 'hero');
+      }),
+      ev.on('carReset', () => this.herdsSys?.standAll()),
       ev.on('qualityChanged', () => this.fitBudget()),
     );
   }
@@ -60,12 +96,53 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
     this.offs = [];
     this.birdsSys?.dispose();
     this.birdsSys = null;
+    this.herdsSys?.dispose();
+    this.herdsSys = null;
+    this.voices?.dispose();
+    this.voices = null;
+  }
+
+  fixedUpdate(): void {
+    try {
+      this.herdsSys?.fixedUpdate();
+    } catch (err) {
+      reportError('[animals] herds fixed step failed', err);
+    }
+  }
+
+  /** Blasts: animals near fly, herds far around stampede. */
+  private herdBlast(p: THREE.Vector3, r: number): void {
+    const H = this.herdsSys;
+    if (!H || !H.total) return;
+    const speed = Math.min(44, 10 + r * 1.3);
+    H.blast(p, r * ANIMALS.launchK + 4, speed, r * ANIMALS.stampedeK + 60, 0.55, 'blast');
+  }
+
+  /** A hit on a chicken coop (S03 prop) lets the chickens out. */
+  private coopHit(p: THREE.Vector3, r: number): void {
+    const H = this.herdsSys;
+    if (!H) return;
+    for (const h of H.herds) {
+      if (!h.coop || h.coopBurst) continue;
+      const d2 = (h.coop.x - p.x) ** 2 + (h.coop.z - p.z) ** 2;
+      if (d2 < (r + 3) ** 2) H.coopBurst(h);
+    }
   }
 
   update(dt: number): void {
     const b = this.birdsSys;
     if (!b) return;
     b.update(dt);
+    const H = this.herdsSys;
+    if (H) {
+      try {
+        H.update(dt);
+        const me = this.me();
+        H.updateWild(dt, me.x, me.z, !earthHidden(this.ctx) && (this.ctx.game.state === 'driving' || this.ctx.game.state === 'title' || this.ctx.game.state === 'menu'));
+      } catch (err) {
+        reportError('[animals] herds update failed', err);
+      }
+    }
     // G07 flat worlds (T2's suspend protocol): the ambient flocks (plazas, beaches, coasts, dusk, geese) belong to the
     // hidden Earth → gone at once, none spawn in the void (the query override even says "coast" everywhere); flocks
     // you spawn yourself still fly there. Earth back → ambient life resumes on the next pass.
@@ -115,6 +192,44 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
 
   get birds(): number {
     return this.birdsSys?.alive ?? 0;
+  }
+
+  // ── herds ──
+  addHerd(o: HerdSpawn): number {
+    return this.herdsSys?.add(o)?.id ?? 0;
+  }
+
+  removeHerd(id: number): void {
+    const H = this.herdsSys;
+    const h = H?.byId(id);
+    if (H && h) H.remove(h);
+  }
+
+  herdCount(id: number): number {
+    return this.herdsSys?.byId(id)?.members.length ?? 0;
+  }
+
+  herds(): HerdInfo[] {
+    const H = this.herdsSys;
+    return H ? H.herds.map((h) => H.info(h)) : [];
+  }
+
+  stampedeAt(center: THREE.Vector3, radius: number): number {
+    return this.herdsSys?.scareAt(center.x, center.z, radius, 1) ?? 0;
+  }
+
+  launchAt(center: THREE.Vector3, radius: number, speed: number): number {
+    return this.herdsSys?.launchAt(center, radius, speed) ?? 0;
+  }
+
+  ringLaunch(center: THREE.Vector3, inner: number, outer: number, dv: number): number {
+    const H = this.herdsSys;
+    if (!H || !H.total) return 0;
+    return H.ringLaunch(center, inner, outer, dv);
+  }
+
+  get animals(): number {
+    return this.herdsSys?.total ?? 0;
   }
 
   private fitBudget(): void {

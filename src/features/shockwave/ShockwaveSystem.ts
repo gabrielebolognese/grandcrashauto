@@ -920,10 +920,12 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
   // T5 hook (ASK-T8-mxpx12my): huge / nuke fronts knock C05 bird flocks out of the sky (strength at the front; the
   // animals feature early-outs on flock bounds, knocks each bird once, scatters the rest of the flock).
   private birds(w: Wave): void {
-    if (w.tier !== 'huge' && w.tier !== 'nuke') return;
     const an = this.ctx.features.animals;
     if (!an) return;
     _c.set(w.x, w.y, w.z);
+    // C05 herds: the front sweeping the annulus throws cows, sheep… outward (every tier but small)
+    if (w.tier !== 'small' && an.ringLaunch) an.ringLaunch(_c, w.prevR, w.r, 5 + 32 * this.strength01(w, w.r));
+    if (w.tier !== 'huge' && w.tier !== 'nuke') return;
     an.knockFlocks(_c, w.r, Math.max(0.05, this.strength01(w, w.r)));
   }
 

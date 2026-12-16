@@ -30,9 +30,49 @@ export const ANIMALS = defineFeatureConfig('animals', {
   geeseEvery: 150,
   sound: true,
   volume: 0.55,
+  // ── herds (cows, horses, sheep, pigs, chickens, deer, striders, leapers, oxen) ──
+  herds: true,
+  /** Animal budget per quality (phones × mobileHerds). */
+  herdsLow: 150,
+  herdsMedium: 320,
+  herdsHigh: 500,
+  mobileHerds: 0.6,
+  /** Wild herds (biome fauna lists) may use this share of the budget; 640 m cells within wildRadius. */
+  wild: true,
+  wildShare: 0.6,
+  wildCell: 640,
+  wildRadius: 1100,
+  wildDensity: 1,
+  /** Verlet quad ragdolls (else rigid tumbles only). */
+  ragdolls: true,
+  /** Seconds a knocked-down animal lies before getting up; dazed wobble after. */
+  lieMin: 6,
+  lieMax: 12,
+  dazeSeconds: 7,
+  /** Car hits: relative speed (m/s) that launches an animal; share of the momentum the car loses. */
+  hitSpeed: 3.2,
+  carLoss: 1,
+  /** Scares: a vehicle above scareSpeed (m/s) within scareReach m, a plane below planeScareAgl m. */
+  scareSpeed: 5.6,
+  scareReach: 25,
+  planeScareAgl: 60,
+  hornReach: 40,
+  /** Blasts: animals within radius × launchK + 4 m fly, herds within radius × stampedeK + 60 m stampede. */
+  launchK: 2.2,
+  stampedeK: 10,
+  /** Coop burst: chickens let out. */
+  coopChickens: 30,
+  /** Box LOD beyond (m), nothing drawn beyond (m). */
+  lodDistance: 150,
+  viewDistance: 1100,
 });
 
 export const birdBudget = (level: string, mobile: boolean): number => {
   const b = level === 'low' ? ANIMALS.birdsLow : level === 'high' ? ANIMALS.birdsHigh : ANIMALS.birdsMedium;
   return Math.max(50, Math.round(b * (mobile ? ANIMALS.mobileBirds : 1)));
+};
+
+export const herdBudget = (level: string, mobile: boolean): number => {
+  const b = level === 'low' ? ANIMALS.herdsLow : level === 'high' ? ANIMALS.herdsHigh : ANIMALS.herdsMedium;
+  return Math.max(20, Math.round(b * (mobile ? ANIMALS.mobileHerds : 1)));
 };
