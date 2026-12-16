@@ -255,6 +255,33 @@ export class Walker implements IWalker {
     } else planes.quickFly?.(t);
   }
 
+  // T1 hook (Z00): the core 'foot' playable (become foot, src/game/control/footPlayable.ts) puts the character straight
+  // into the world with the walker's own fall / land / walk code: falling when above the ground, else standing.
+  enterWorld(pos: THREE.Vector3, vel: THREE.Vector3, yaw: number): void {
+    if (this.mode === 'cabin') this.stop(false);
+    this.visual = this.cabin = this.tracked = null;
+    this.yaw = this.bodyYaw = yaw;
+    this.pitch = -0.12;
+    const gy = this.surfaceAt(pos.x, pos.z);
+    if (pos.y > gy + 1.5 || vel.y > 1) this.ejectToWorld(pos, vel);
+    else {
+      this.wp.set(pos.x, gy, pos.z);
+      this.wv.set(vel.x, 0, vel.z);
+      this.mode = 'ground';
+      this.onGround = true;
+      this.landStage = 0;
+      this.focusV.copy(this.wp);
+    }
+    this.avatar?.play('idle', 0);
+  }
+  /** T1 hook (Z00): world velocity / facing while outside (control hand-offs). */
+  get worldVelocity(): THREE.Vector3 {
+    return this.wv;
+  }
+  get worldYaw(): number {
+    return this.yaw;
+  }
+
   // ───────────────────────────── helpers ─────────────────────────────
   private partOf(i: number): { obj: THREE.Object3D; rest: THREE.Vector3 } | null {
     const s = this.cabin?.sections[i];

@@ -455,7 +455,7 @@ export class UI implements IUI, UIHost {
     this.touch.setVisible(car && touch);
     // the replay bar lives in the flight HUD: up during any replay (one started from the control room in the car too)
     this.flightHud.setVisible(plane || (driving && !!this.ctx.replay?.active));
-    const walking = plane && !!this.ctx.walker?.active;
+    const walking = (plane || (driving && this.ctx.game.mode === 'foot')) && !!this.ctx.walker?.active; // part 4: become foot
     const replay = !!this.ctx.replay?.active;
     this.flightCtl.setVisible(plane && touch && !planes?.crashed && !planes?.inCockpitSequence && !walking && !replay);
     this.walkCtl.setVisible(walking && !replay);

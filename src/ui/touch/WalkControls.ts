@@ -148,7 +148,7 @@ export class WalkControls {
     tap(this.btnPilot, () => ctx.walker.interact());
     tap(this.btnOut, () => ctx.walker.interact());
     tap(this.btnFly, () => ctx.walker.flyAgain());
-    tap(this.btnCar, () => ctx.planes.backToCar());
+    tap(this.btnCar, () => (ctx.game.mode === 'foot' ? ctx.commands.exec('become car') : ctx.planes.backToCar())); // part 4: on foot, the car comes to you
     window.addEventListener('blur', () => this.releaseAll());
   }
 

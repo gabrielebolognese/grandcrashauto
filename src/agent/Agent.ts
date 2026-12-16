@@ -302,6 +302,19 @@ export class Agent implements IAgent, ICommands {
         if (this.holds.has('run')) o.run = true;
         if (this.holds.has('jump')) o.jump = true;
       }
+    } else if (ctx.game.mode !== 'car') {
+      // part 4 modes (on foot, hero, …): the generic block
+      const mx = hv('moveX'), my = hv('moveY');
+      if (mx !== undefined) o.moveX = mx;
+      if (my !== undefined) o.moveY = my;
+      if (this.holds.has('jump')) {
+        o.jump = true;
+        o.up = 1;
+      }
+      if (this.holds.has('run')) {
+        o.run = true;
+        o.boost = true;
+      }
     } else {
       const th = hv('throttle'), br = hv('brake'), st = hv('steer');
       if (th !== undefined) o.throttle = th;
@@ -406,7 +419,7 @@ export class Agent implements IAgent, ICommands {
     const k = e.code;
     const up = k === 'KeyW' || k === 'ArrowUp', down = k === 'KeyS' || k === 'ArrowDown';
     const left = k === 'KeyA' || k === 'ArrowLeft', right = k === 'KeyD' || k === 'ArrowRight';
-    if (walking) {
+    if (walking || (!plane && ctx.game.mode !== 'car')) {
       if (up || down) this.hold('moveY', up ? 1 : -1, PULSE, true);
       else if (left || right) this.hold('moveX', right ? 1 : -1, PULSE, true);
       else if (k === 'KeyE') {
@@ -1212,7 +1225,8 @@ export class Agent implements IAgent, ICommands {
         if (ctx.walker.active && ctx.walker.mode !== 'cabin') this.forecastWalker(lines);
         else if (this.flying) this.forecastPlane(lines);
         else this.forecastPieces(lines);
-      } else this.forecastCar(lines);
+      } else if (ctx.game.mode === 'car') this.forecastCar(lines);
+      else if (ctx.walker.active) this.forecastWalker(lines);
     } catch (err) {
       lines.push(`(forecast failed: ${(err as Error)?.message ?? err})`);
     }
@@ -1467,6 +1481,13 @@ export class Agent implements IAgent, ICommands {
         const f = ctx.walker.focus;
         L.push(`NOW     you: ${f0(f.y - this.groundY(f.x, f.z))} m above ground · ${ctx.walker.firstPerson ? 'first person' : 'third person'}`);
       }
+    } else if (ctx.game.mode !== 'car') {
+      // part 4 modes: whatever ctx.control drives (on foot, hero, trucks…)
+      const a = ctx.control.active;
+      const def = registry.playable(a.id);
+      L.push(`YOU     ${(def?.name ?? a.id).toUpperCase()} · mode ${ctx.game.mode}${a.crashed ? ' · CRASHED' : ''}${ctx.walker.active ? ` · ${ctx.walker.mode === 'fall' ? 'FALLING' : 'on the ground'}` : ''}`);
+      const f = a.focus;
+      if (f) L.push(`NOW     ${f0(f.y - this.groundY(f.x, f.z))} m above ground · position x ${f0(f.x + o.x)} z ${f0(f.z + o.z)}`);
     } else {
       const vs = ctx.vehicle.state;
       L.push(`YOU     CAR · ${vs.exploded ? 'EXPLODED' : vs.airborne ? 'AIRBORNE' : 'on the road'} · ${f0(vs.speedKmh)} km/h · gear ${vs.gear < 0 ? 'R' : vs.gear}${vs.turboCharge !== undefined ? ` · turbo ${f0(vs.turboCharge * 100)} %` : ''}${vs.upsideDown ? ' · UPSIDE DOWN (F flips)' : ''}`);
@@ -1516,7 +1537,9 @@ export class Agent implements IAgent, ICommands {
     const { ctx } = this;
     const plane = ctx.game.mode === 'plane';
     const walking = plane && ctx.walker.active;
-    const keys = walking
+    const keys = !plane && ctx.game.mode !== 'car'
+      ? 'tap = hold 1 s: W/S/A/D move · Space up / jump · Shift boost / run · X explode · R reset · F interact · C camera'
+      : walking
       ? 'W/S/A/D walk (tap = 1 s) · E grab seat (toggle) · Space jump · Q window · C view · F pilot'
       : plane
         ? 'tap = hold 1 s (taps add): S nose up · W nose down · A/D bank · Q/E rudder · Shift/Ctrl throttle ±10 % · Backspace release · M split · T tail · 1-4 engines · X explode · C camera · F walk'

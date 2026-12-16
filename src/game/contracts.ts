@@ -396,6 +396,11 @@ export interface IWalker extends GameSystem {
   lookOutWindow(): void;
   /** On the ground after falling out: a new plane in the air right here / back to the car. */
   flyAgain(): void;
+  /** Part 4 (Z00): straight into the world on foot at a LOCAL position (falls when above the ground). */
+  enterWorld?(pos: THREE.Vector3, vel: THREE.Vector3, yaw: number): void;
+  /** Part 4 (Z00): velocity / facing while outside (fall / ground modes). */
+  readonly worldVelocity?: THREE.Vector3;
+  readonly worldYaw?: number;
 }
 
 // ─────────────────────────── car models (src/vehicle/models) ─────────────────────

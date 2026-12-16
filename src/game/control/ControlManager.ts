@@ -2,6 +2,7 @@ import { reportError } from '../../core/debugOverlay';
 import type { GameContext, IControl, PlayerMode } from '../contracts';
 import { registerPlayable, registry, type Handoff, type Playable, type PlayableDef } from '../registry';
 import { blankHandoff, carPlayable } from './carPlayable';
+import { footPlayable } from './footPlayable';
 import { PLANE_CRUISE, PLANE_MIN_AGL, PLANE_TYPES, planePlayable } from './planePlayable';
 
 const tmpH = blankHandoff();
@@ -14,18 +15,21 @@ const tmpH = blankHandoff();
  */
 export class ControlManager implements IControl {
   private readonly car: Playable;
+  private readonly foot: Playable;
   private readonly planes = new Map<string, Playable>();
   /** The registered playable in control while the mode is neither car nor plane. */
   private current: Playable | null = null;
 
   constructor(private ctx: GameContext) {
     this.car = carPlayable(ctx);
+    this.foot = footPlayable(ctx);
     for (const p of PLANE_TYPES) this.planes.set(p.type, planePlayable(ctx, p.type));
   }
 
   /** Core playables (Become menu): the car and every plane type. Called once by Game. */
   registerCore(): void {
     registerPlayable({ id: 'car', name: 'Your car', icon: '🚗', group: 'Cars', mode: 'car', feature: 'core', get: () => this.car });
+    registerPlayable({ id: 'foot', name: 'On foot', icon: '🚶', group: 'Characters', mode: 'foot', feature: 'core', get: () => this.foot });
     for (const p of PLANE_TYPES) {
       registerPlayable({
         id: `plane.${p.type}`, name: p.name, icon: p.icon, group: 'Planes', mode: 'plane', feature: 'core', air: true,
@@ -93,6 +97,9 @@ export class ControlManager implements IControl {
       reportError(`[control] ${prev.id}.exit() threw`, err);
     }
     this.current = def.mode === 'car' || def.mode === 'plane' ? null : next;
+    // the new mode first: listeners (input, UI, the walker, the agent) switch before the new controllable starts.
+    // Planes set it themselves when their flight starts.
+    if (def.mode !== 'plane' && ctx.game.mode !== def.mode) ctx.game.setMode(def.mode);
     try {
       next.enter(h);
     } catch (err) {
@@ -103,6 +110,7 @@ export class ControlManager implements IControl {
     }
     if (ctx.game.mode !== def.mode) ctx.game.setMode(def.mode);
     ctx.events.emit('controlChanged', { id: def.id, mode: def.mode });
+    ctx.events.emit('toast', { text: `${def.icon} ${def.name}`, ms: 1300 });
     return `you are now ${def.name}${h.grounded ? '' : `, ${Math.round(h.agl)} m up`}`;
   }
 

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 20 · 2026-12-16
+Endpoint version: 21 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -329,7 +329,7 @@ want to cut it short.
 | Command | Effect |
 |---|---|
 | `registry` | lists everything registered (features, Become / Spawn / Teleport entries, Codex pages, commands, keys, HUD buttons), each with the feature that owns it |
-| `become <id>` | become anything registered, at the same place, speed and height: `become car`, `become plane.jumbo` (planes appear at least 120 m up at cruise speed), later `become hero` … Options `agl 300`, `speed 90`. `become` alone lists the ids |
+| `become <id>` | become anything registered, at the same place, speed and height: `become car`, `become plane.jumbo` (planes appear at least 120 m up at cruise speed), `become foot` (you step out of the car, or jump out of the plane and skydive; on foot `explode` is a self-destruct blast that throws you into the air, `interact` next to your car gets you back in), later `become hero` … Options `agl 300`, `speed 90`. `become` alone lists the ids |
 | `spawn <id> [xN] [ahead M \| sky \| at X Z]` | spawns anything registered in front of you (`ahead 40` = 40 m ahead), raining from the sky around you (`sky`) or at absolute X Z. `x40` = forty of them, spread so they never overlap. `spawn` alone lists the ids |
 | `teleport <place>` | any registered place (part 4) or map place (the old syntax still works). Registered places work from any vehicle |
 | `places` | every place you can teleport to |
@@ -541,7 +541,7 @@ key / pad button / phone button, and in the command language. For you it means g
 | Command | Example |
 |---|---|
 | `registry` | what exists right now, with its owner feature |
-| `become <id>` | `become plane.jumbo` · `become car` (from a plane: the car appears where the plane was, with its speed, and falls) |
+| `become <id>` | `become plane.jumbo` · `become car` (from a plane: the car appears where the plane was, with its speed, and falls) · `become foot` (step out of the car; from a plane: jump out and skydive; on foot `explode` = self-destruct blast that throws you up, `interact` by your car = get back in) |
 | `spawn <id> [xN] [ahead M \| sky \| at X Z]` | `spawn barrel.explosive x40 sky` rains forty of them around you |
 | `teleport <place>` | `teleport city.downtown` (registered places) · `teleport beach` (map places, as before) |
 | `try <codexId>` | `try H02` runs a feature's demo set-up |
@@ -550,12 +550,15 @@ key / pad button / phone button, and in the command language. For you it means g
 `gca.json()` now also has `control` (`{ playable, mode }`) and `features` (one live block per feature).
 Every part-4 feature documents itself in this section with its own entry (this list grows with each update).
 
-Filmable scene: `rec on; day; weather clear; become plane.jumbo; wait 4; become car; wait 1; cam orbit; wait 5; replay`
-(the jumbo turns into your car in mid-air and it drops out of the sky).
+Filmable scenes: `rec on; day; weather clear; become plane.jumbo; wait 4; become car; wait 8` (the jumbo turns into
+your car in mid-air and it drops out of the sky) · `rec on; fly jumbo agl 600; wait 3; become foot; wait 12` (jump out
+of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self-destruct: the blast throws you high).
 
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v21 · 2026-12-16:** New: become foot. You step out beside your car anywhere, or (from a flying plane) jump out at its height and speed and skydive down. On foot, explode is a self-destruct blast that throws you high into the air (everything around reacts), reset puts you back on your feet at the nearest road, interact next to your car gets you back in, and become car brings the car to you. On phones the walk stick and buttons appear on foot. The agent text view, forecast and tap-to-hold keys now understand the new modes; become shows a short toast.
 
 - **v20 · 2026-12-16:** Storm lightning rebuilt (E03): branching bolts grow down from the clouds, flash 3–5 times, light the sky and clouds and the thunder follows by distance. In any storm the bolts hit the tallest things around you: towers lose their tops, roofs spark, cars stall (a second hit blows them up), people are knocked flying, water flashes a blue ring with stunned fish, trees split and burn. Flying? Blue St. Elmo's fire crawls over your wingtips, then the bolt takes a part: wing tips torn off, engines on fire, stabilisers and the tail blown away; a violet superbolt hits two parts and can blow the fuel tank. Spider bolts crawl along the cloud base and red sprites flicker above the storm from 3 km up. God menu: Spawn → Lightning bolt (U repeats), Chaos → Lightning magnet. Video maker: lightning strike [here|crosshair|plane|car|sky|x z] [super] [part], lightning magnet on [s]|off, lightning rate, lightning sprite, lightning status.
 

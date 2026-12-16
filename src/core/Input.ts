@@ -565,8 +565,8 @@ export class Input {
       s.up = clamp(Math.max(k.has('Space') ? 1 : 0, p.up, t.up), 0, 1);
       s.down = clamp(Math.max(k.has('ControlLeft') || k.has('ControlRight') || k.has('Minus') || k.has('PageDown') ? 1 : 0, p.down, t.down), 0, 1);
       s.boost = k.has('ShiftLeft') || k.has('ShiftRight') || p.boost || t.boost;
-      s.run = s.boost;
-      s.jump = s.up > 0.5;
+      s.run = s.boost || t.run;
+      s.jump = s.up > 0.5 || t.jump;
       s.grab = t.grab || p.grab;
       return;
     }
