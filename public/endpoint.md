@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 381 · 2026-12-16
+Endpoint version: 382 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5249,6 +5249,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v382 · 2026-12-16:** Fixed the console error '[registry] feature ID SH02 claimed by both ships and shipdrive' logged on every load. Ships, the helm and the ship camera work as before (Tab → Become → Ships).
 
 - **v381 · 2026-12-16:** Crater dives tuned: a jumbo that hits the lava in one piece is torn in half when the volcano spits it back out (Tab → Chaos → Volcano → Crater dive: JUMBO); skimming the rim (Volcano elevator) no longer sets an engine on fire at once, and the heat shimmer is gentler.
 

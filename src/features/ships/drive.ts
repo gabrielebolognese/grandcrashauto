@@ -368,8 +368,9 @@ export function registerShipDrive(get: () => ShipsSystem | null): void {
     return r ? stateLine(r) : '';
   };
   registerFeature({
+    // the ship camera only (a second slot of the `ships` feature): no `ids`, SH02 is claimed by `ships` (index.ts) and
+    // two features claiming one id is a boot error ("[registry] feature ID SH02 claimed by both …")
     name: 'shipdrive',
-    ids: ['SH02'],
     slot: 'postCamera',
     // before the director (it composes F03 overrides on top of whatever drove the camera this frame)
     order: -2,

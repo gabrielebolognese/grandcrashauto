@@ -375,9 +375,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     god World → Ships drop / snap / beach / hole the nearest. Never seen in a browser (build-don't-test).
 
 - **SH02 drive any ship** (slice A landed; feature `ships` + a second feature `shipdrive` = postCamera order −2 for the
-  camera, registered from `drive.ts`). Player mode `'ship'` (PlayerModes augmented in ships/types.ts; generic input
-  block: moveY = W/S/stick/RT−LT, moveX = rudder, Space read via `input.isKeyDown('Space')` = crash stop, boost =
-  OVERDRIVE). Playables `ship.<type>` (Become → Ships).
+  camera, registered from `drive.ts`, no `ids`: `ships` claims SH02). Player mode `'ship'` (PlayerModes augmented in
+  ships/types.ts; generic input block: moveY = W/S/stick/RT−LT, moveX = rudder, Space read via
+  `input.isKeyDown('Space')` = crash stop, boost = OVERDRIVE). Playables `ship.<type>` (Become → Ships).
   - `ShipDynamics.ts` = the drive plugged into ShipFloat (`f.drive`; driven hulls skip ShipFloat's long / lateral / yaw
     drift drags): shaft n slews 1/spool per s, thrust a0·n² (a0 = atanh(0.9)·vTop/a), R(v) = a0·x|x|·(1 + odK·(x−1)+)
     (OVERDRIVE ×4 → ×1.25 top), astern braking solved per type from the stop table (`solveAstern`, 1-D sim, cached),
@@ -507,6 +507,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - P03 part damage ignores D01 applies whose source starts with `plane.` (the planes' own bridged blasts / crashes):
   otherwise an engine blast would chew its own wing. A new weapon / hazard source must NOT start with "plane.".
 - Nothing on screen was verified by a smoke run (lead rule): HUD slot layout is U01's; crosshair/lock box are DOM.
+- **A feature ID belongs to ONE `registerFeature`** (`[registry] feature ID … claimed by both` = console error on
+  every boot). A helper feature that only adds a second slot (`shipdrive` = the ships' postCamera camera) declares no
+  `ids`; the main feature (`ships`: SH01–SH03) owns them and the Codex entries. A made-up id ('SH02-cam') would show
+  up in G11's "Missing" list instead.
 - **Never `backdrop-filter` (incl. `var(--glass-blur)`) in any T7 CSS**: over the WebGL canvas it forces a read-back
   every frame → smoke.mjs screenshots time out and EVERY lane's `--smoke` land fails (T2 ask, 2026-12-16:
   `.wpn-chip` had it; now `--glass-strong` + a white hairline border). Use near-opaque backgrounds instead.
