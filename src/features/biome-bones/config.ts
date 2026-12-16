@@ -39,4 +39,6 @@ export const BC = defineFeatureConfig('bones', {
   tarStop: 1.6,
   /** Tar pits drawn within this radius (m). */
   tarRadius: 1800,
+  /** B17-b: ambience synth level (moaning wind, ash hiss, rib whistles, the Weeping Skull's roar) × Settings ambience. */
+  soundVolume: 0.55,
 });

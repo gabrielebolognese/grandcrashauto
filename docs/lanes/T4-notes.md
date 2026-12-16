@@ -675,6 +675,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     orange sky + ash over the wastes; the queued chain's results were not logged, so the near build, drape, collapse,
     arena trimesh and the tar shader are UNVERIFIED in a browser (re-read before changing them).
 
+- **B17-b Bone wastes extras** (all in `src/features/biome-bones/`, unverified in a browser: user rule):
+  - `weeping.ts` WeepingFalls: every Leviathan skull weeps from both sockets (`skullSocket` × the skull's `rest`), ONE
+    instanced draw = strip + pool disc in one template (`aPart.z` = kind), the vertex shader throws the parabola
+    (aO socket+width, aD dir/v0/fall time, aE on/surge/poolR/seed), mist = 2nd WonderDust 'bones.mist' (same program).
+    `damage.hit` near a socket → sob (surge 10 s); skull gone → falls drain; curtain crossing → fx.splash + toast.
+    LOCAL sockets cached: `shift()` on originShift. Stand-in for B06's waterfall builder (never built).
+  - `arena.ts` SkullDerby: a synthetic S01 site (`type 'arena.derby'`, key `bones-derby-<site>`, name 'Skull Arena')
+    fed to `ctx.features.arenas.build(site)` (duck-typed: ArenaSystem is the feature object) via ctx.tasks; gate (+Z)
+    faces the skull's open back, floor = max ground over the ring. `Skeletons.skullArenaHook` suppresses the old D01
+    hulks (still the fallback without S06 or for skulls < 330 m). Dropped with its skeleton (`job.return()` → S06's
+    finally{} disposes half-built arenas).
+  - `toll.ts` TollGates: 3.5 km lattice (salt 6801), cell middle bones ≥ 0.6, nearest straight 'road' corridor segment
+    with bones ≥ 0.8 → gate (ABSOLUTE, yaw = road dir). ≤ 2 built within 1.5 km, ONE BatchedMesh each (bone material:
+    warm program; instance 0 = gate, 1 = boom rotated about its pivot), cuboid colliders (booth, tusk feet). Slow →
+    lift; > 9 m/s crossing the boom line → smash (4 D01 'bone' cylinders with your velocity, slow-mo 0.35 for 0.7 s
+    real, chord via `bones.sfx` bells, regrow 25 s); blast ≤ 40 m → wreck until world restore.
+  - `farplumes.ts` FarPlumes (F10 stand-in, `fx.plume` taken first when it exists): 8 sprites per plume, ≤ 8 plumes,
+    one draw, 150–420 m cross-fade with the WonderDust puffs, merges within 150 m.
+  - `sound.ts` BoneSound (uiUpdate, every state; `ctx.audio.ac` → destination like S06's sound): moaningWind (2 gliding
+    Q14 bands), ashHiss, rib whistle (nearest standing rib ≤ 260 m, 4 Hz scan, pitch = pentatonic(bellK/len) × 8),
+    Weeping roar. `BC.soundVolume` × ambienceVolume.
+  - Commands `tollgate [go|smash]`, `weepingskull [go [air]|sob]`, `bones weep|toll|derby`; places
+    `bones.weepingSkull`, `bones.tollGate` (known gates only: no sync road search in the place list); target words
+    weeping / tears / toll; god items Weeping Skull / Crash the bone toll gate / Derby in the Skull Arena.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -730,9 +755,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - E05: when B04 lands (alpine def, `biome-alpine/avalanche.ts`, cable cars): its cable-car cables could snap on a
   `slide` event (B04 hook, optional); TRY IT could teleport to its pass road. F11 should replace the re-triggered
   `meteors.sfx` roar of slides with a proper rumble loop. E04: `eruption.tsunami()` already prefers `tsunami.spawn`.
-- B17-b (followup filed): the Weeping Skull (B06 waterfall builder from an eye socket), the bone-road toll gate,
-  S06's derby type inside the Skull Arena (now: 6 D01 hulks), F10 far plume sprites (now: WonderDust puffs), F11 rib
-  whistles near cages + 'moaningWind' / 'ashHiss' beds (data in the def), R02 roads routed through the cages (T5).
+- B17: R02 roads routed through the cages (T5) still open. Toll-gate placement calls `corridorsInRect` on the main
+  thread (one 2.2 km cell per ctx.tasks call): if `perf hitches` names `bones` on arrival, move it to a worker.
 - B19 / B26 defs carry W04's giant rules since W04-b (`giants: [GIANT_RULES.monolith | neonTitan]`; B17 now has its own three skeleton rules,
   src/terrain/giants/models.ts): when building those biomes, keep them, replace them with own rules, or set
   `giants: []` (the B16 pattern) if the biome draws its own giants. W04 does fell / dominoes / shatter / D01 /

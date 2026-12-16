@@ -18,7 +18,11 @@ import { BRIDGE, BRIDGE_SPECIES, SPECIES, skeletonLayout, tarPitsInRect, type Ta
 import { noiseFor } from '../../terrain/gen/noise';
 import { BC } from './config';
 import { BONE_UNIFORMS, boneMaterial } from './material';
+import { SkullDerby } from './arena';
 import { AshPlumes } from './plumes';
+import { BoneSound } from './sound';
+import { TollGates, type GateSite } from './toll';
+import { WeepingFalls } from './weeping';
 import { boneWarmBatch, type SkelSite } from './skeleton';
 import { Skeletons } from './skeletons';
 import { TarPits } from './tar';
@@ -39,6 +43,11 @@ export class BonesSystem implements FeatureSystem {
   readonly skel: Skeletons;
   readonly tar: TarPits;
   readonly plumes: AshPlumes;
+  /** B17-b: the S06 derby inside the Skull Arena, the Weeping Skull's falls, the bone-road toll gates, the ambience. */
+  readonly derby: SkullDerby;
+  readonly weep: WeepingFalls;
+  readonly toll: TollGates;
+  readonly sound: BoneSound;
   private offs: (() => void)[] = [];
   private nearT = 0;
   /** The bone wastes are within reach (skeletons / pits worth running). */
@@ -50,11 +59,18 @@ export class BonesSystem implements FeatureSystem {
     this.skel = new Skeletons(ctx);
     this.tar = new TarPits(ctx, this.skel.dust);
     this.plumes = new AshPlumes(ctx, this.skel.dust);
+    this.derby = new SkullDerby(ctx, this.skel);
+    this.weep = new WeepingFalls(ctx, this.skel);
+    this.toll = new TollGates(ctx, this.skel.material, this.skel.dust);
+    this.sound = new BoneSound(ctx, this.skel, this.weep);
+    this.skel.skullArenaHook = (sk) => this.derby.owns(sk);
   }
 
   init(): void {
     const { ctx } = this;
     this.skel.init();
+    this.plumes.init();
+    this.weep.init();
     ctx.engine.scene.add(this.tar.mesh, this.tar.fossils);
     this.warm = boneWarmBatch(this.skel.material);
     ctx.engine.scene.add(this.warm);
@@ -65,6 +81,11 @@ export class BonesSystem implements FeatureSystem {
         if (!this.near) return;
         if (e.source === 'bones.collapse') return;
         if (!this.tar.onBlast(e.position, e.tier)) this.plumes.onBlast(e.position, e.tier);
+        this.toll.onBlast(e.position, e.tier);
+      }),
+      // the Weeping Skull sobs at any hit near it (bullets, blasts, crashes: every D01 hit)
+      ev.on('damage.hit', (e) => {
+        if (this.near && this.weep.falls.length) this.weep.onHit(e.input.position, e.input.radius || 0);
       }),
       // a car blowing up in a pit (the legacy event: not every explosion goes through F01) sets the tar alight
       ev.on('explosion', (e) => {
@@ -79,8 +100,12 @@ export class BonesSystem implements FeatureSystem {
       ev.on('damage.restored', (e) => {
         if (e.near) return;
         this.skel.restoreAll();
+        this.toll.restore();
       }),
-      ev.on('originShift', () => this.tar.rewrite()),
+      ev.on('originShift', (e) => {
+        this.tar.rewrite();
+        this.weep.shift(e.delta.x, e.delta.z);
+      }),
       ev.on('qualityChanged', () => {
         BONE_UNIFORMS.uBoneGlow.value = ctx.quality.level === 'low' ? 0 : BC.glow;
       }),
@@ -112,11 +137,20 @@ export class BonesSystem implements FeatureSystem {
     else this.skel.dust.update(dt);
     this.tar.update(dt, realDt, this.near && !suspended);
     this.plumes.update(dt);
+    this.derby.update(realDt);
+    this.weep.update(dt, realDt, this.near && !suspended);
+    this.toll.update(dt, realDt, this.near && !suspended);
     // ?bonestest: the chain after autostart (the one smoke run)
     if (this.testT >= 0 && ctx.game.state === 'driving' && (this.testT += realDt) > 1.5) {
       this.testT = -1;
       console.warn('[bones] bonestest:', ctx.commands.run('time 17:30; biome go bones agl 900; wait 6; ribs go air; wait 8; skeleton collapse nearest; wait 14; bones status'));
     }
+  }
+
+  /** Every frame in every state: the ambience (fades out in pause / garage). */
+  uiUpdate(realDt: number): void {
+    const st = this.ctx.game.state;
+    this.sound.tick(realDt, st === 'driving' || st === 'title' || st === 'menu', this.near);
   }
 
   status(): Record<string, unknown> {
@@ -125,14 +159,23 @@ export class BonesSystem implements FeatureSystem {
       skeletons: this.skel.list(),
       ...this.skel.stats,
       tar: { ...this.tar.stats },
-      plumes: { ...this.plumes.stats },
+      plumes: { ...this.plumes.stats, far: { ...this.plumes.far.stats } },
       dust: this.skel.dust.count,
+      skullDerby: { ...this.derby.stats },
+      weeping: { ...this.weep.stats },
+      toll: { ...this.toll.stats },
+      sound: { ...this.sound.stats },
     };
   }
 
   dispose(): void {
     for (const f of this.offs) f();
     this.offs.length = 0;
+    this.sound.dispose();
+    this.toll.dispose();
+    this.derby.dispose();
+    this.weep.dispose();
+    this.plumes.dispose();
     this.skel.dispose();
     this.tar.dispose();
     if (this.warm) {
@@ -283,6 +326,30 @@ function skullView(ctx: GameContext): View | null {
   return { x, z, heading: deg(dx, dz), agl: 60, name: 'the Skull Arena', site: s };
 }
 
+/** The Weeping Skull (a Leviathan skull): beside its snout, looking at the falls from an eye socket. */
+function weepView(ctx: GameContext, w: string[]): View | null {
+  const p = focusAbs(ctx);
+  const s = pick(findSites(ctx), 0, false, p);
+  if (!s) return null;
+  const L = skeletonLayout(0);
+  const sk = L.bones[L.skull];
+  const c = siteAbs(s, sk.pts, new THREE.Vector3());
+  const f = siteAbs(s, [sk.pts[3], sk.pts[4], sk.pts[5]], new THREE.Vector3());
+  let dx = f.x - c.x;
+  let dz = f.z - c.z;
+  const l = Math.max(1e-6, Math.sqrt(dx * dx + dz * dz));
+  dx /= l;
+  dz /= l;
+  const air = w.includes('air');
+  const R = (sk.dims?.[0] ?? 270) * s.scale * (air ? 2.2 : 1.25);
+  // 48° off the snout toward the +Z eye (the side the socket looks)
+  const ox = dx * 0.67 - dz * 0.74;
+  const oz = dz * 0.67 + dx * 0.74;
+  const x = c.x + ox * R;
+  const z = c.z + oz * R;
+  return { x, z, heading: deg(c.x - x, c.z - z), agl: air ? 90 : 3, name: 'the Weeping Skull', site: s };
+}
+
 /** The Spine Bridge: on the pad before the deck (car) or 2 km out (air). */
 function bridgeView(ctx: GameContext, w: string[]): View | null {
   const p = focusAbs(ctx);
@@ -334,7 +401,7 @@ function tarView(ctx: GameContext): { x: number; z: number; heading: number; pit
 
 // ─────────────────────────────── commands ───────────────────────────────
 
-const DOC_BONES = 'bones [status | go [air] | collapse [nearest] | tar [go|ignite|erupt] | plume | restore] — B17 Bone wastes';
+const DOC_BONES = 'bones [status | go [air] | collapse [nearest] | tar [go|ignite|erupt] | plume | weep [air|sob] | toll [go|smash] | derby | restore] — B17 Bone wastes';
 
 function bonesCommand(args: string[], ctx: GameContext): string {
   const s = sys;
@@ -354,7 +421,9 @@ function bonesCommand(args: string[], ctx: GameContext): string {
   if (sub === 'tar' || sub === 'tarpit') return tarCommand(w, ctx);
   if (sub === 'ribs' || sub === 'cage' || sub === 'cathedral') return ribsCommand(w[0] === 'go' ? w.slice(1) : w, ctx);
   if (sub === 'spine' || sub === 'bridge') return spineCommand(w[0] === 'go' ? w.slice(1) : w, ctx);
-  if (sub === 'skull' || sub === 'arena') return skullCommand(w, ctx);
+  if (sub === 'skull' || sub === 'arena' || sub === 'derby') return skullCommand(w, ctx);
+  if (sub === 'weep' || sub === 'weeping' || sub === 'tears' || sub === 'waterfall') return weepCommand(w, ctx);
+  if (sub === 'toll' || sub === 'tollgate' || sub === 'gate') return tollCommand(w, ctx);
   if (sub === 'plume') {
     const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
     _v.set(f.x + 80, f.y, f.z);
@@ -368,6 +437,7 @@ function bonesCommand(args: string[], ctx: GameContext): string {
   }
   if (sub === 'restore') {
     s.skel.restoreAll();
+    s.toll.restore();
     return '💀 every skeleton near you stands again';
   }
   if (sub === 'list') return JSON.stringify(s.skel.list());
@@ -399,7 +469,56 @@ function skullCommand(w: string[], ctx: GameContext): string {
   const air = w.includes('air');
   const rep = go(ctx, v.x, v.z, v.heading, w, v.agl, !air);
   if (rep.startsWith('error')) return rep;
-  return `💀 the Skull Arena: a ${Math.round(450 * v.site.scale)} m skull, open at the back — drive in, ram the eye sockets out`;
+  const d = sys?.derby.nearest();
+  return `💀 the Skull Arena: a ${Math.round(450 * v.site.scale)} m skull, open at the back${d || ctx.features.arenas ? ' with a demolition derby inside (ten cars ramming nonstop, bleachers of fans)' : ''} — drive in, ram the eye sockets out`;
+}
+
+function weepCommand(w: string[], ctx: GameContext): string {
+  const s = sys;
+  if (!s) return 'error: the bone wastes are not running';
+  if (w[0] === 'sob' || w[0] === 'surge') {
+    const f = s.weep.nearestFall();
+    if (!f) return 'error: no Weeping Skull near you (bones weep first)';
+    s.weep.onHit(f.p, 0);
+    return '😭 the Weeping Skull sobs: both eyes gush';
+  }
+  const v = weepView(ctx, w);
+  if (!v) return 'error: no Leviathan skull near the bone wastes (biome go bones first)';
+  const air = w.includes('air');
+  const rep = go(ctx, v.x, v.z, v.heading, w, v.agl, !air);
+  if (rep.startsWith('error')) return rep;
+  return `😢 the Weeping Skull: water pours from both eye sockets of a ${Math.round(270 * v.site.scale)} m serpent skull · fly through the falls · shoot near it and it sobs (bones weep sob)`;
+}
+
+/** The nearest toll gate (ABSOLUTE) around you, else around the bone wastes. */
+function findGate(ctx: GameContext, sync = true): GateSite | null {
+  const s = sys;
+  if (!s) return null;
+  const p = focusAbs(ctx);
+  const known = s.toll.known(p.x, p.z, 8000)[0] ?? null;
+  if (known || !sync) return known;
+  const near = s.toll.findNear(p.x, p.z, 2);
+  if (near) return near;
+  const site = ctx.terrain?.findBiome?.('bones', p.x, p.z);
+  return site ? s.toll.findNear(site.ax, site.az, 2) : null;
+}
+
+function tollCommand(w: string[], ctx: GameContext): string {
+  const g = findGate(ctx);
+  if (!g) return 'error: no bone-road toll gate found (no road crosses the bone wastes near here)';
+  const smash = w.includes('smash') || w.includes('fast') || w.includes('crash');
+  const back = smash ? 180 : 90;
+  const fx = Math.sin(g.yaw);
+  const fz = Math.cos(g.yaw);
+  // approach from whichever end is nearer to you (both ways are tolled)
+  const p = focusAbs(ctx);
+  const sgn = (p.x - g.ax) * fx + (p.z - g.az) * fz > 0 ? 1 : -1;
+  const x = g.ax + fx * back * sgn;
+  const z = g.az + fz * back * sgn;
+  const as = vehicleOf(w) || ' as car';
+  const rep = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} alt ground heading ${Math.round(deg(-fx * sgn, -fz * sgn))}${smash ? ' speed 34' : ''}${as}`);
+  if (rep.startsWith('error')) return rep;
+  return smash ? '💀 the bone-road toll gate dead ahead at 120 km/h: do not pay' : '🦴 the bone-road toll gate ahead: roll up slowly and it lifts · hit it fast and the femur boom shatters (tollgate smash)';
 }
 
 function tarCommand(w: string[], ctx: GameContext): string {
@@ -444,9 +563,11 @@ registerAgentCommand('bones', (a, _r, ctx) => bonesCommand(a, ctx), DOC_BONES, {
 registerAgentCommand('ribs', (a, _r, ctx) => ribsCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'ribs go [air] [agl N] [viper|car] — fly / stand inside the tallest rib cage near you (the Rib Cathedral)', { feature: NAME });
 registerAgentCommand('spine', (a, _r, ctx) => spineCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'spine go [car|air] — the Spine Bridge: drive across a vertebra chain over a 1 km gorge', { feature: NAME });
 registerAgentCommand('skeleton', (a, _r, ctx) => skeletonCommand(a, ctx), 'skeleton collapse [nearest] | list | go [leviathan|titanbeast|skywing] — B17 giant skeletons', { feature: NAME, aliases: ['skeletons'] });
+registerAgentCommand('tollgate', (a, _r, ctx) => tollCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'tollgate [go | smash] [car|truck] — the bone-road toll gate: roll up slowly and it lifts, hit it fast and the boom shatters', { feature: NAME });
+registerAgentCommand('weepingskull', (a, _r, ctx) => weepCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'weepingskull [go [air] | sob] — the Weeping Skull: waterfalls from both eye sockets of a serpent skull', { feature: NAME });
 registerAgentCommand('tarpit', (a, _r, ctx) => tarCommand(a, ctx), 'tarpit [go | ignite | erupt] — the nearest tar pit of the bone wastes', { feature: NAME });
 
-registerAgentState('bones', () => (sys ? { near: sys.near, skeletons: sys.skel.stats.near, chains: sys.skel.stats.chains, fallen: sys.skel.stats.fallen, pits: sys.tar.stats.pits, plumes: sys.plumes.stats.plumes } : null));
+registerAgentState('bones', () => (sys ? { near: sys.near, skeletons: sys.skel.stats.near, chains: sys.skel.stats.chains, fallen: sys.skel.stats.fallen, pits: sys.tar.stats.pits, plumes: sys.plumes.stats.plumes, falls: sys.weep.stats.falls, derbies: sys.derby.stats.bowls, tollGates: sys.toll.built.size, tollSmashed: sys.toll.stats.smashed } : null));
 
 // ─────────────────────────────── places, targets, aim ───────────────────────────────
 
@@ -462,6 +583,14 @@ registerPlace(
       if (c) list.push({ id: 'bones.cathedral', name: 'Bone wastes · The Rib Cathedral', icon: '🦴', category: 'biome', feature: NAME, ax: c.x, az: c.z, ring: 3, blurb: 'The tallest rib cage of the bone wastes, a kilometre of bleached ribs under an orange sky: fly through it.', arrive: { agl: c.agl, speed: 0, heading: c.heading } });
       const k = skullView(ctx);
       if (k) list.push({ id: 'bones.skullArena', name: 'Bone wastes · Skull Arena', icon: '💀', category: 'biome', feature: NAME, ax: k.x, az: k.z, ring: 3, blurb: 'A skull the size of a stadium, half sunk in the ash: drive in through its back, ram the eye sockets out.', arrive: { agl: 4, speed: 0, heading: k.heading } });
+      const wv = weepView(ctx, []);
+      if (wv) list.push({ id: 'bones.weepingSkull', name: 'Bone wastes · The Weeping Skull', icon: '😢', category: 'biome', feature: NAME, ax: wv.x, az: wv.z, ring: 3, blurb: 'A serpent skull half sunk in the ash, water pouring from both eye sockets into a pale pool. Shoot near it and it sobs.', arrive: { agl: 3, speed: 0, heading: wv.heading } });
+      const tg = findGate(ctx, false);
+      if (tg) {
+        const fx = Math.sin(tg.yaw);
+        const fz = Math.cos(tg.yaw);
+        list.push({ id: 'bones.tollGate', name: 'Bone wastes · The Bone-road toll gate', icon: '🦷', category: 'biome', feature: NAME, ax: tg.ax - fx * 90, az: tg.az - fz * 90, ring: 3, blurb: 'Tusks crossed over the road, a skull booth and a femur boom: pay a tooth, or hit it at full speed.', arrive: { agl: 3, speed: 0, heading: deg(fx, fz) } });
+      }
       const b = bridgeView(ctx, []);
       if (b) list.push({ id: 'bones.spineBridge', name: 'Bone wastes · The Spine Bridge', icon: '🌉', category: 'biome', feature: NAME, ax: b.x, az: b.z, ring: 3, blurb: 'A road laid over a vertebra chain across a 1 km gorge. Drive it. Then bring it down.', arrive: { agl: 4, speed: 0, heading: b.heading } });
     } catch {
@@ -494,6 +623,17 @@ registerTargetProvider((words, ctx) => {
     const v = bridgeView(ctx, []);
     return v ? { x: v.site.ax, z: v.site.az, name: v.name } : null;
   }
+  if (w0 === 'weeping' || w0 === 'tears' || w0 === 'waterfall') {
+    const v = weepView(ctx, []);
+    if (!v) return null;
+    const L = skeletonLayout(0);
+    const c = siteAbs(v.site, L.bones[L.skull].pts, _v);
+    return { x: c.x, z: c.z, name: v.name };
+  }
+  if (w0 === 'toll' || w0 === 'tollgate') {
+    const g = findGate(ctx);
+    return g ? { x: g.ax, z: g.az, name: 'the bone-road toll gate' } : null;
+  }
   if (w0 === 'tar' || w0 === 'tarpit') {
     const v = tarView(ctx);
     return v ? { x: v.pit.ax, z: v.pit.az, name: 'a tar pit' } : null;
@@ -520,6 +660,9 @@ const GOD: { id: string; label: string; icon: string; command: string }[] = [
   { id: 'bones.ribs', label: 'Fly into the Rib Cathedral', icon: '🦴', command: 'ribs go air viper speed 190' },
   { id: 'bones.spine', label: 'Drive the Spine Bridge', icon: '🌉', command: 'spine go car' },
   { id: 'bones.tar', label: 'Tar pit eruption', icon: '🕳️', command: 'tarpit erupt' },
+  { id: 'bones.weep', label: 'The Weeping Skull', icon: '😢', command: 'weepingskull go' },
+  { id: 'bones.toll', label: 'Crash the bone toll gate', icon: '🦷', command: 'tollgate smash' },
+  { id: 'bones.derby', label: 'Derby in the Skull Arena', icon: '💥', command: 'bones derby' },
 ];
 for (const g of GOD) {
   registerGodItem({
@@ -542,11 +685,11 @@ registerCodex({
   id: 'B17',
   title: 'Bone wastes',
   pitch:
-    'Rib cages 1 km tall under an orange sky: slalom them, ring them, bring them down. North-east in the fantasy ring a grey-orange desert of ash dunes and cracked pans holds the bones of beasts that never existed: serpent spines kilometres long arching over the dunes like broken bridges, collapsed titans whose rib cages rise a kilometre into the haze on femur pillars, skulls the size of stadiums, wings spread three kilometres wide. Every rib you clip or shoot rings a deep bell (the longer the rib, the lower the note). Shatter enough ribs, or break a vertebra, and the skeleton slumps: the spine collapses joint by joint in a rolling chain, ribs folding in, a wave of ash rising behind. Tar pits swallow anything that stops in them (drop a tanker in and it erupts), blasts on the dunes throw ash plumes 300–600 m high, and the Spine Bridge carries a road over a 1 km gorge on a chain of vertebrae: drive it, then drop it into the gorge. At night the bones glow a cold mineral green.',
+    'Rib cages 1 km tall under an orange sky: slalom them, ring them, bring them down. North-east in the fantasy ring a grey-orange desert of ash dunes and cracked pans holds the bones of beasts that never existed: serpent spines kilometres long arching over the dunes like broken bridges, collapsed titans whose rib cages rise a kilometre into the haze on femur pillars, skulls the size of stadiums, wings spread three kilometres wide. Every rib you clip or shoot rings a deep bell (the longer the rib, the lower the note). Shatter enough ribs, or break a vertebra, and the skeleton slumps: the spine collapses joint by joint in a rolling chain, ribs folding in, a wave of ash rising behind. Tar pits swallow anything that stops in them (drop a tanker in and it erupts), blasts on the dunes throw ash plumes 300–600 m high that stand on the horizon for minutes, and the Spine Bridge carries a road over a 1 km gorge on a chain of vertebrae: drive it, then drop it into the gorge. The Weeping Skull pours water from both eye sockets (shoot near it and it sobs), the Skull Arena hosts a nonstop demolition derby inside a titan’s skull, and the bone road has a toll gate of crossed tusks: pay a tooth by rolling up slowly, or hit the femur boom at full speed. The wind moans through the ribs and whistles as you pass them. At night the bones and the tears glow a cold mineral green.',
   category: 'World',
   feature: NAME,
   controls: {
-    pc: 'No new keys. Tab → Teleport → Biomes → Bone wastes, or Places → The Rib Cathedral / Skull Arena / Spine Bridge. Shoot or ram the ribs; Tab → Chaos → Bone wastes → Collapse the nearest skeleton.',
+    pc: 'No new keys. Tab → Teleport → Biomes → Bone wastes, or Places → The Rib Cathedral / Skull Arena / Spine Bridge / Weeping Skull / Bone-road toll gate. Shoot or ram the ribs; Tab → Chaos → Bone wastes → Collapse the nearest skeleton, Crash the bone toll gate, Derby in the Skull Arena.',
     pad: 'GOD → Teleport → Places → The Rib Cathedral · GOD → Chaos → Bone wastes (collapse, Spine Bridge, tar pit eruption).',
     phone: '☰ GOD → Teleport → Places → The Rib Cathedral · ☰ → Chaos → Bone wastes.',
   },

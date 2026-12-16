@@ -83,6 +83,8 @@ export class Skeletons implements SkelHost {
   private organT = 0;
   private organDt = 0;
   private organP = new THREE.Vector3();
+  /** B17-b: the skull derby (S06) takes a Titanbeast skull: no hulks there. */
+  skullArenaHook: ((sk: NearSkeleton) => boolean) | null = null;
 
   constructor(readonly ctx: GameContext) {
     this.material = boneMaterial(ctx);
@@ -764,6 +766,10 @@ export class Skeletons implements SkelHost {
   private arenaWrecks(sk: NearSkeleton): void {
     const b = sk.bones[sk.L.skull];
     if (!b || b.state === ST.gone) return;
+    if (this.skullArenaHook?.(sk)) {
+      sk.hulks = true;
+      return;
+    }
     sk.toLocal(b.c0, _w);
     const cam = this.ctx.engine.camera.position;
     if ((cam.x - _w.x) ** 2 + (cam.z - _w.z) ** 2 > 800 * 800) return;

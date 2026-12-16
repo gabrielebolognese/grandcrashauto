@@ -5,6 +5,7 @@ import { BONE, duneWind, panMask, tarAt } from '../../terrain/bones/kit';
 import { noiseFor } from '../../terrain/gen/noise';
 import type { WonderDust } from '../wonders/Dust';
 import { BC } from './config';
+import { FarPlumes } from './farplumes';
 
 /**
  * B17 · Ash plumes: a blast on the ash dunes throws a grey column 300–600 m high (by tier) that hangs for minutes and
@@ -14,11 +15,23 @@ import { BC } from './config';
 export class AshPlumes {
   private alive: number[] = [];
   readonly stats = { plumes: 0, slumps: 0 };
+  /** B17-b: the far sprites (F10 stand-in) that keep each plume on the horizon. */
+  readonly far: FarPlumes;
 
   constructor(
     readonly ctx: GameContext,
     readonly dust: WonderDust,
-  ) {}
+  ) {
+    this.far = new FarPlumes(ctx);
+  }
+
+  init(): void {
+    this.far.init();
+  }
+
+  dispose(): void {
+    this.far.dispose();
+  }
 
   /** Per frame: the drift follows the dune wind × the weather's wind. */
   update(dt: number): void {
@@ -27,6 +40,7 @@ export class AshPlumes {
     this.dust.wind.x = Math.cos(a) * w;
     this.dust.wind.z = Math.sin(a) * w;
     for (let i = this.alive.length - 1; i >= 0; i--) if ((this.alive[i] -= dt) <= 0) this.alive.splice(i, 1);
+    this.far.update(dt, this.dust.wind.x, this.dust.wind.z);
   }
 
   /** A blast (LOCAL) in the bone wastes. Returns true when it raised a plume. */
@@ -54,6 +68,7 @@ export class AshPlumes {
     const life = BC.plumeLife;
     this.alive.push(life);
     this.stats.plumes++;
+    this.far.add(ax, gy, az, H);
     for (let i = 0; i < count; i++) {
       const f = i / Math.max(1, count - 1);
       const rise = H * (0.25 + 0.75 * f) * (0.85 + 0.3 * Math.random());
