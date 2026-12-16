@@ -1,6 +1,7 @@
 import { CONFIG } from '../../config';
 import { newSeaInfo, seaSigned } from './geo';
 import { newInfo, sampleTerrain } from './height';
+import { len2 } from '../../core/math';
 
 /**
  * W01 · coast sites derived from the sea field. PURE + worker-safe, ABSOLUTE coordinates, memoized per cell.
@@ -90,7 +91,7 @@ function cliffCell(i: number, j: number, seed: number): CliffZone[] {
       const e = 30;
       let gx = c(sx + e, sz, seed) - c(sx - e, sz, seed);
       let gz = c(sx, sz + e, seed) - c(sx, sz - e, seed);
-      const gl = Math.hypot(gx, gz) || 1;
+      const gl = len2(gx, gz) || 1;
       gx /= gl;
       gz /= gl;
       // lip: ~50 m inland of the waterline
@@ -194,7 +195,7 @@ function narCell(i: number, j: number, seed: number): NarrowsSite[] {
   // keep the narrowest site per ~1.5 km
   found.sort((p, q) => p.width - q.width);
   const out: NarrowsSite[] = [];
-  for (const s of found) if (!out.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < 1500)) out.push(s);
+  for (const s of found) if (!out.some((o) => len2(o.x - s.x, o.z - s.z) < 1500)) out.push(s);
   narCache.set(key, out);
   return out;
 }

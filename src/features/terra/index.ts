@@ -13,6 +13,7 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerPlace,
 import { cliffZonesInRect, straitsInRect } from '../../terrain/gen/coastSites';
 import { halcyonSea, newSeaInfo, seaAt, seasNear, seaSigned, type SeaPlace } from '../../terrain/gen/geo';
 import { riverAt, riverNear } from '../../terrain/gen/river';
+import { len2 } from '../../core/math';
 
 const NAME = 'terra';
 
@@ -93,14 +94,14 @@ function seaCmd(args: string[], _raw: string, ctx: GameContext): string {
   if (args[0] === 'cliffs') {
     const zones = cliffZonesInRect(p.x - 3000, p.z - 3000, p.x + 3000, p.z + 3000);
     if (!zones.length) return 'no crumbling sea cliffs within 3 km (cliff ≥ 0.6 and ≥ 25 m high)';
-    zones.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
-    return [`${zones.length} cliff collapse zones within 3 km; nearest:`, ...zones.slice(0, 5).map((z) => `· ${Math.round(z.height)} m cliff ${km(Math.hypot(z.x - p.x, z.z - p.z))} ${compass(z.x - p.x, z.z - p.z)} (abs ${Math.round(z.x)} ${Math.round(z.z)})`)].join('\n');
+    zones.sort((a, b) => len2(a.x - p.x, a.z - p.z) - len2(b.x - p.x, b.z - p.z));
+    return [`${zones.length} cliff collapse zones within 3 km; nearest:`, ...zones.slice(0, 5).map((z) => `· ${Math.round(z.height)} m cliff ${km(len2(z.x - p.x, z.z - p.z))} ${compass(z.x - p.x, z.z - p.z)} (abs ${Math.round(z.x)} ${Math.round(z.z)})`)].join('\n');
   }
   if (args[0] === 'straits' || args[0] === 'narrows') {
     const st = straitsInRect(p.x - 15000, p.z - 15000, p.x + 15000, p.z + 15000);
     if (!st.length) return 'no narrows within 15 km';
-    st.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
-    return [`narrows within 15 km (two stretches of water ≤ 600 m apart):`, ...st.slice(0, 6).map((s) => `· ${s.kind} ${Math.round(s.width)} m wide · ${km(Math.hypot(s.x - p.x, s.z - p.z))} ${compass(s.x - p.x, s.z - p.z)} (abs ${Math.round(s.x)} ${Math.round(s.z)})`)].join('\n');
+    st.sort((a, b) => len2(a.x - p.x, a.z - p.z) - len2(b.x - p.x, b.z - p.z));
+    return [`narrows within 15 km (two stretches of water ≤ 600 m apart):`, ...st.slice(0, 6).map((s) => `· ${s.kind} ${Math.round(s.width)} m wide · ${km(len2(s.x - p.x, s.z - p.z))} ${compass(s.x - p.x, s.z - p.z)} (abs ${Math.round(s.x)} ${Math.round(s.z)})`)].join('\n');
   }
   const S = seaSigned(p.x, p.z, undefined, SEA);
   if (S.c < 0) {
@@ -142,7 +143,7 @@ function treesCmd(args: string[], _raw: string, ctx: GameContext): string {
   const h = t.treesNear(_tc, r, _to);
   if (h <= 0) return `no standing trees within ${r} m (forests grow outside the city; trees past the draw distance don't count)`;
   const dx = _to.x - _tc.x, dz = _to.z - _tc.z;
-  return `tallest tree within ${r} m: ${h.toFixed(1)} m tall · ${km(Math.hypot(dx, dz))} ${compass(dx, dz)} · top at y ${Math.round(_to.y + h)} m · a bolt finds it: lightning strike tree`;
+  return `tallest tree within ${r} m: ${h.toFixed(1)} m tall · ${km(len2(dx, dz))} ${compass(dx, dz)} · top at y ${Math.round(_to.y + h)} m · a bolt finds it: lightning strike tree`;
 }
 
 // ─────────────────────────────── W06 Slice C · scars in the ground ───────────────────────────────
@@ -213,7 +214,7 @@ function modsCmd(args: string[], _raw: string, ctx: GameContext): string {
   const list = t.modifiers();
   if (!list.length) return 'no scars in the ground (crater [r] [depth], trench [len] [r] [depth]; felled giants cut trenches)';
   const p = playerAbs(ctx);
-  const lines = list.slice(-12).reverse().map((m) => `· ${m.kind} r ${Math.round(m.r)} m, ${Math.round(m.depth)} m deep${m.kind === 'trench' ? `, ${km(m.len ?? 0)} long` : ''} · ${km(Math.hypot(m.ax - p.x, m.az - p.z))} ${compass(m.ax - p.x, m.az - p.z)} · ${m.source ?? ''}`);
+  const lines = list.slice(-12).reverse().map((m) => `· ${m.kind} r ${Math.round(m.r)} m, ${Math.round(m.depth)} m deep${m.kind === 'trench' ? `, ${km(m.len ?? 0)} long` : ''} · ${km(len2(m.ax - p.x, m.az - p.z))} ${compass(m.ax - p.x, m.az - p.z)} · ${m.source ?? ''}`);
   return [`${list.length} scar(s) in the ground (newest first, max 96):`, ...lines].join('\n');
 }
 

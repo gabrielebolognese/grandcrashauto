@@ -18,6 +18,7 @@ import '../../terrain/events';
 import { BiomeCard } from './card';
 import { neonDistrictKeyAt } from '../../terrain/neon/districts'; // T4 hook (B23): world.district
 import { NEON_BIOME_KEYS } from '../../terrain/neon/kit';
+import { len2 } from '../../core/math';
 
 const NAME = 'world';
 
@@ -122,7 +123,7 @@ class WorldSystem implements FeatureSystem {
     if (!d) return;
     const o = this.ctx.origin.offset;
     const cam = this.ctx.engine.camera.position;
-    const distKm = Math.hypot(cam.x + o.x, cam.z + o.z) / 1000;
+    const distKm = len2(cam.x + o.x, cam.z + o.z) / 1000;
     const ringChanged = this.cardRing >= 0 && geoRing !== this.cardRing;
     this.cardRing = geoRing;
     if (CFG.card && this.card) {
@@ -188,7 +189,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
       ax: s.ax,
       az: s.az,
       ring: d.ring,
-      blurb: `${d.id} · ring ${d.ring} ${ringWord(d.ring)} · ${km(Math.hypot(s.ax - p.x, s.az - p.z))} at ${deg3(bearing(s.ax - p.x, s.az - p.z))}°`,
+      blurb: `${d.id} · ring ${d.ring} ${ringWord(d.ring)} · ${km(len2(s.ax - p.x, s.az - p.z))} at ${deg3(bearing(s.ax - p.x, s.az - p.z))}°`,
       arrive: { agl: CFG.arriveAgl, heading: d.centre ? 0 : Math.round(out0) },
     });
   }
@@ -205,12 +206,12 @@ const ringPlaces: { x: number; z: number; list: PlaceDef[] } = { x: NaN, z: NaN,
 registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   if (!ctx.game || !ctx.origin) return [];
   const p = playerAbs(ctx);
-  if (ringPlaces.list.length && Math.hypot(p.x - ringPlaces.x, p.z - ringPlaces.z) < 20000) return ringPlaces.list;
+  if (ringPlaces.list.length && len2(p.x - ringPlaces.x, p.z - ringPlaces.z) < 20000) return ringPlaces.list;
   const R = CONFIG.terrain.rings;
   const out: PlaceDef[] = [];
   for (let k = 1; k <= 4; k++) {
     const b = nearestBorderPoint(k - 1, p.x, p.z);
-    const len = Math.hypot(b.x, b.z) || 1;
+    const len = len2(b.x, b.z) || 1;
     const push = R.widths[k - 1] / 2 + 2000;
     const ax = b.x + (b.x / len) * push;
     const az = b.z + (b.z / len) * push;
@@ -223,7 +224,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
       ax,
       az,
       ring: k,
-      blurb: `just past the ${Math.round(R.radii[k - 1] / 1000)} km border · ${km(Math.hypot(ax - p.x, az - p.z))} at ${deg3(bearing(ax - p.x, az - p.z))}°`,
+      blurb: `just past the ${Math.round(R.radii[k - 1] / 1000)} km border · ${km(len2(ax - p.x, az - p.z))} at ${deg3(bearing(ax - p.x, az - p.z))}°`,
       arrive: { agl: CFG.arriveAgl, heading: Math.round(bearing(b.x, b.z)) },
     });
   }
@@ -247,7 +248,7 @@ function here(ctx: GameContext): string {
   const share = others.length ? `${Math.round((1 - m.t - m.u) * 100)} % (${others.join(', ')})` : '100 %';
   const stray = A.ring > geo ? ` · an outlier from ring ${A.ring} inside ring ${geo}` : '';
   const forced = CONFIG.terrain.rings.force ? ` · FORCED (biome force off)` : '';
-  return `biome: ${A.name} (${A.id}) · ring ${A.ring} ${ringWord(A.ring)} · ${share} · ${km(Math.hypot(p.x, p.z))} from the city${stray}${forced}\n${look(A)}`;
+  return `biome: ${A.name} (${A.id}) · ring ${A.ring} ${ringWord(A.ring)} · ${share} · ${km(len2(p.x, p.z))} from the city${stray}${forced}\n${look(A)}`;
 }
 
 /** W03: the def's look in one line (ground style, snow line, models, live module, sky / weather hints). */
@@ -300,7 +301,7 @@ function list(ctx: GameContext): string {
   const lines = [`${BIOMES.length} biomes · nearest site from you (biome go <key|id> [agl N] [jet|car|hero]):`];
   for (const d of BIOMES) {
     const s = siteOf(ctx, d.key, p.x, p.z);
-    const where = s ? `${km(Math.hypot(s.ax - p.x, s.az - p.z))} at ${deg3(bearing(s.ax - p.x, s.az - p.z))}°` : 'none within reach';
+    const where = s ? `${km(len2(s.ax - p.x, s.az - p.z))} at ${deg3(bearing(s.ax - p.x, s.az - p.z))}°` : 'none within reach';
     lines.push(`${d.id} ${d.icon} ${d.name} (${d.key}) · ring ${d.ring} ${ringWord(d.ring)} · ${where}`);
   }
   return lines.join('\n');
@@ -338,7 +339,7 @@ function go(args: string[], ctx: GameContext): string {
   }
   const r = ctx.commands.exec(`teleport at ${Math.round(s.ax)} ${Math.round(s.az)} agl ${Math.round(agl)} heading ${heading}`);
   if (r.startsWith('error')) return r;
-  out.push(`${d.icon} ${d.name} (${d.id}) · ring ${d.ring} ${ringWord(d.ring)} · ${km(Math.hypot(s.ax - p.x, s.az - p.z))} away at ${deg3(bearing(s.ax - p.x, s.az - p.z))}° · arriving ${agl > 0.5 ? `${Math.round(agl)} m up` : 'on the ground'}, heading ${deg3(heading)}${note}`);
+  out.push(`${d.icon} ${d.name} (${d.id}) · ring ${d.ring} ${ringWord(d.ring)} · ${km(len2(s.ax - p.x, s.az - p.z))} away at ${deg3(bearing(s.ax - p.x, s.az - p.z))}° · arriving ${agl > 0.5 ? `${Math.round(agl)} m up` : 'on the ground'}, heading ${deg3(heading)}${note}`);
   return out.join('\n');
 }
 
@@ -354,7 +355,7 @@ function biomeCmd(args: string[], _raw: string, ctx: GameContext): string {
     const d = BIOMES[idx];
     const p = playerAbs(ctx);
     const s = siteOf(ctx, d.key, p.x, p.z);
-    return `${d.icon} ${d.name} (${d.id}, ${d.key}) · ring ${d.ring} ${ringWord(d.ring)} · home bearing ${deg3(d.homeBearingDeg)}° · ${s ? `nearest ${km(Math.hypot(s.ax - p.x, s.az - p.z))} at ${deg3(bearing(s.ax - p.x, s.az - p.z))}° (abs ${Math.round(s.ax)} ${Math.round(s.az)})` : d.weight > 0 ? 'none within reach' : 'never placed (force it)'} · biome go ${d.key}\n${look(d)}`;
+    return `${d.icon} ${d.name} (${d.id}, ${d.key}) · ring ${d.ring} ${ringWord(d.ring)} · home bearing ${deg3(d.homeBearingDeg)}° · ${s ? `nearest ${km(len2(s.ax - p.x, s.az - p.z))} at ${deg3(bearing(s.ax - p.x, s.az - p.z))}° (abs ${Math.round(s.ax)} ${Math.round(s.az)})` : d.weight > 0 ? 'none within reach' : 'never placed (force it)'} · biome go ${d.key}\n${look(d)}`;
   }
   return 'error: biome [list | go <key|id> [agl N] [jet|car|hero] | force <key|off> [wave] | models | <key>]';
 }
@@ -364,7 +365,7 @@ function ringCmd(_args: string[], _raw: string, ctx: GameContext): string {
   const R = CONFIG.terrain.rings;
   const rw = warpedRadius(p.x, p.z);
   const k = ringOfRadius(rw);
-  const parts = [`ring ${k} (${ringWord(k)}) · ${km(Math.hypot(p.x, p.z))} from the city`];
+  const parts = [`ring ${k} (${ringWord(k)}) · ${km(len2(p.x, p.z))} from the city`];
   if (k < 4) {
     const b = nearestBorderPoint(k, p.x, p.z);
     parts.push(`next border ${Math.round(R.radii[k] / 1000)} km at bearing ${deg3(b.bearingDeg)} in ${km(b.dist)} (into ring ${k + 1}, ${ringWord(k + 1)})`);
@@ -430,7 +431,7 @@ registerAgentState(NAME, (ctx) => {
     id: A?.id ?? null,
     ring: ringOfRadius(warpedRadius(p.x, p.z)),
     mix: { a: A?.key ?? null, b: B?.key ?? null, t: +m.t.toFixed(3), c: BIOMES[m.c]?.key ?? null, u: +m.u.toFixed(3) },
-    distKm: +(Math.hypot(p.x, p.z) / 1000).toFixed(1),
+    distKm: +(len2(p.x, p.z) / 1000).toFixed(1),
     camera: cam ? { biome: cam.key, weight: +cam.weight.toFixed(2) } : null,
     lastChange: sys?.last ?? null,
     seam: (ctx.terrain as { seamInfo?: () => unknown } | undefined)?.seamInfo?.() ?? null,

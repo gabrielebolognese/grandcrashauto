@@ -3,6 +3,7 @@ import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terra
 import { CONFIG } from '../../config';
 import { GLSL_ENV_PARS, GLSL_OUTPUT, envUniforms } from './shaders';
 import { makeWaterTexture } from './textures';
+import { len2 } from '../../core/math';
 
 /**
  * Ocean: camera-following polar grid (dense under the camera, geometric ring growth → huge radius for few vertices),
@@ -956,7 +957,7 @@ export class Ocean {
     if (this.sampler) {
       const want = Math.min(cfg.seabedExtentMax, Math.max(cfg.seabedExtent, camH * 6));
       const cur = this.baking ?? this.seabed;
-      const drift = Math.hypot(camera.position.x - cur.cx, camera.position.z - cur.cz);
+      const drift = len2(camera.position.x - cur.cx, camera.position.z - cur.cz);
       const needs = this.pending !== null || cur.extent === 0 || drift > cur.extent * 0.22 || want > cur.extent * 1.35 || want < cur.extent * 0.6;
       if (needs && !this.baking) {
         // O01 quality: high bakes the full depth + body mask (256²), low / medium half (128²: half the bake time)
@@ -970,7 +971,7 @@ export class Ocean {
         const analytic = target.far
           ? (x: number, z: number) => {
               const w = wx - x, s = z - sz;
-              return (w > 0 && s > 0 ? Math.hypot(w, s) : Math.max(w, s)) * slope;
+              return (w > 0 && s > 0 ? len2(w, s) : Math.max(w, s)) * slope;
             }
           : null;
         this.baking.begin(this.sampler, analytic, cx, cz, want, target.level, target.filter, target.id);
@@ -1000,10 +1001,10 @@ export class Ocean {
     if (this.maskSampler) {
       const want = THREE.MathUtils.clamp(camera.far * 2.1, 6000, 30000);
       // first frame / teleport: the visible area isn't covered by the current mask → bake it synchronously
-      const shown = this.mask.valid ? Math.hypot(camera.position.x - this.mask.cx, camera.position.z - this.mask.cz) : Infinity;
+      const shown = this.mask.valid ? len2(camera.position.x - this.mask.cx, camera.position.z - this.mask.cz) : Infinity;
       if (!this.mask.valid || shown > this.mask.extent * 0.4) this.bakeMaskNow(camera);
       const cur = this.maskBaking ?? this.mask;
-      const drift = Math.hypot(camera.position.x - cur.cx, camera.position.z - cur.cz);
+      const drift = len2(camera.position.x - cur.cx, camera.position.z - cur.cz);
       if (!this.maskBaking && (cur.extent === 0 || drift > cur.extent * 0.15 || want > cur.extent * 1.4 || want < cur.extent * 0.55)) {
         const res = 128;
         const texel = want / res;

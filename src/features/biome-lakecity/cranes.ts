@@ -6,6 +6,7 @@ import { CFG } from './config';
 import { BOX, BOX_COLORS, CRANE, DECK, type LakeLayout } from './gen';
 import { containerGeometry, craneSegment, hangingContainerPos } from './geom';
 import { _m4, _q4, _s3, _v3, groundY, type Shared } from './shared';
+import { len2 } from '../../core/math';
 
 /**
  * B01 · The harbour: three 60 m gantry cranes in a row 70 m apart on the quay's seaward rails, and 120 containers in
@@ -222,7 +223,7 @@ export class Harbour {
     let px = v ? v.x : 0;
     const pz = v ? v.z : 0;
     if (Math.abs(px) < 1e-3 && Math.abs(pz) < 1e-3) px = this.S.rx + c.x - hit.point.x;
-    if (Math.abs(px) > 0.3 * Math.hypot(px, pz)) return Math.sign(px);
+    if (Math.abs(px) > 0.3 * len2(px, pz)) return Math.sign(px);
     return 0;
   }
 
@@ -433,7 +434,7 @@ export class Harbour {
           dx = v.x;
           dz = v.z;
         }
-        const dl = Math.hypot(dx, dz) || 1;
+        const dl = len2(dx, dz) || 1;
         const sp = 3 + t * 1.6 + Math.random() * 2;
         const vel = _w.set((dx / dl) * sp, 1.5 + Math.random() * 2.5, (dz / dl) * sp);
         _qb.setFromAxisAngle(_up, (Math.random() - 0.5) * 0.2);

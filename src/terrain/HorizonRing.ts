@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { RingMesh } from './gen/ring';
 import { KEY_RING, type WorkerPool } from './WorkerPool';
+import { len2 } from '../core/math';
 
 /**
  * W04 · Horizon ring (was the distant mountain ring): ONE low-poly polar band from just inside the loaded tiles
@@ -51,7 +52,7 @@ export class HorizonRing {
     const rIn = viewDist * 0.92;
     const rMid = Math.max(R.outer, viewDist * 3.2);
     const rOut = CONFIG.terrain.horizon.on ? Math.max(rMid, horizon) : rMid;
-    const moved = Math.hypot(camX - this.cx, camZ - this.cz);
+    const moved = len2(camX - this.cx, camZ - this.cz);
     const need = moved > R.rebuildDistance || Math.abs(rIn - this.rIn) > this.rIn * 0.18 || Math.abs(rOut - this.rOut) > this.rOut * 0.15;
     if (!need) return;
     // snap the centre to a coarse grid so requests are stable while moving

@@ -14,6 +14,7 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerGodIte
 import { BIOMES, biomeIndexOf } from '../../terrain/biomes/registry';
 import { biomeSearchKm, newBiomeMix, sampleBiome, weightOf } from '../../terrain/gen/field';
 import { hasSkyPreset, skyPreset, skyPresetIds, type SkyOverride, type SkyOverrideHandle } from '../../world/env/skyOverride';
+import { len2 } from '../../core/math';
 
 const NAME = 'biomesky';
 
@@ -106,7 +107,7 @@ function borderOf(ctx: GameContext, presetId: string, ax: number, az: number, ou
     const key = BIOMES[i].key;
     const s = ctx.terrain?.findBiome?.(key, ax, az, biomeSearchKm());
     if (!s) continue;
-    const d = Math.hypot(s.ax - ax, s.az - az);
+    const d = len2(s.ax - ax, s.az - az);
     if (!best || d < best.d) best = { ax: s.ax, az: s.az, d, key };
   }
   if (!best) return null;
@@ -115,7 +116,7 @@ function borderOf(ctx: GameContext, presetId: string, ax: number, az: number, ou
   // already inside: walk away from the site until outside (≤ 300 km)
   let dx = ax - best.ax;
   let dz = az - best.az;
-  let len = Math.hypot(dx, dz);
+  let len = len2(dx, dz);
   if (len < 1) {
     dx = 1;
     dz = 0;
@@ -141,12 +142,12 @@ function borderOf(ctx: GameContext, presetId: string, ax: number, az: number, ou
   const bz = best.az + (oz - best.az) * hi;
   let ux = ox - best.ax;
   let uz = oz - best.az;
-  const ul = Math.hypot(ux, uz) || 1;
+  const ul = len2(ux, uz) || 1;
   ux /= ul;
   uz /= ul;
   const sx = bx + ux * outside;
   const sz = bz + uz * outside;
-  return { ax: sx, az: sz, heading: bearing(-ux, -uz), dist: Math.hypot(sx - ax, sz - az), biome: best.key };
+  return { ax: sx, az: sz, heading: bearing(-ux, -uz), dist: len2(sx - ax, sz - az), biome: best.key };
 }
 
 const BORDER_PRESETS = ['neon', 'storm', 'volcanic', 'aurora'];
@@ -155,7 +156,7 @@ const borderCache: { x: number; z: number; list: PlaceDef[] } = { x: NaN, z: NaN
 registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   if (!ctx.game || !ctx.origin || !ctx.terrain?.findBiome) return [];
   const p = playerAbs(ctx);
-  if (borderCache.list.length && Math.hypot(p.x - borderCache.x, p.z - borderCache.z) < 20000) return borderCache.list;
+  if (borderCache.list.length && len2(p.x - borderCache.x, p.z - borderCache.z) < 20000) return borderCache.list;
   const out: PlaceDef[] = [];
   for (const id of BORDER_PRESETS) {
     let b: ReturnType<typeof borderOf> = null;

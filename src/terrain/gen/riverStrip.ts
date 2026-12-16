@@ -2,6 +2,7 @@ import { CONFIG } from '../../config';
 import { newSeaInfo, seaSigned } from './geo';
 import { noiseFor, sstep } from './noise';
 import { newRiverInfo, riverAt, riversInRect, type RiverSample } from './river';
+import { len2 } from '../../core/math';
 
 /**
  * O01 Slice C · river water strips. PURE + worker-safe, ABSOLUTE in, block-local geometry out.
@@ -103,13 +104,13 @@ function chain(samples: RiverSample[], link: number): RiverSample[][] {
         const s = samples[j];
         const ex = s.x - cur.x;
         const ez = s.z - cur.z;
-        const l = Math.hypot(ex, ez);
+        const l = len2(ex, ez);
         if (l < 5) continue; // a coincident x/z crossing: skip it, keep looking from the same point
         // blend the heading with the river's own flow (robust in bends)
         const f = s.flowX * dx + s.flowZ * dz >= 0 ? 1 : -1;
         dx = ex / l + s.flowX * f * 0.5;
         dz = ez / l + s.flowZ * f * 0.5;
-        const dl = Math.hypot(dx, dz) || 1;
+        const dl = len2(dx, dz) || 1;
         dx /= dl;
         dz /= dl;
         if (sgn > 0) line.push(s);
@@ -229,7 +230,7 @@ function cutParam(q: Pt, p: Pt, x0: number, z0: number, x1: number, z1: number):
 function lerpPt(a: Pt, b: Pt, t: number): Pt {
   const fx = a.fx + (b.fx - a.fx) * t;
   const fz = a.fz + (b.fz - a.fz) * t;
-  const fl = Math.hypot(fx, fz) || 1;
+  const fl = len2(fx, fz) || 1;
   return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, y: a.y + (b.y - a.y) * t, w: a.w + (b.w - a.w) * t, fx: fx / fl, fz: fz / fl, v: a.v + (b.v - a.v) * t, c: a.c + (b.c - a.c) * t };
 }
 
@@ -250,7 +251,7 @@ function emitStrip(P: Pt[], x0: number, z0: number, n: ReturnType<typeof noiseFo
     const b = P[Math.min(N - 1, k + 1)];
     let tx = b.x - a.x;
     let tz = b.z - a.z;
-    const tl = Math.hypot(tx, tz) || 1;
+    const tl = len2(tx, tz) || 1;
     tx /= tl;
     tz /= tl;
     const nx = -tz;

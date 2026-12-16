@@ -14,6 +14,7 @@ import { noiseFor } from '../../terrain/gen/noise';
 import type { WaterCfg } from './config';
 import '../../terrain/api';
 import '../../world/env/api';
+import { len2, len3 } from '../../core/math';
 
 /**
  * O01 runtime: the car's water timeline (stone-skips → floats nose-up 4 s → sinks 8 s trailing bubbles → reset),
@@ -31,7 +32,7 @@ function flyOver(kind: 'lake' | 'river', ax: number, az: number): WaterFlyStart 
     // approach from the side of the player, straight across the middle
     let dx = L.x - ax;
     let dz = L.z - az;
-    const d = Math.hypot(dx, dz) || 1;
+    const d = len2(dx, dz) || 1;
     dx /= d;
     dz /= d;
     const back = L.R + 1200;
@@ -177,7 +178,7 @@ export class WaterSystem implements FeatureSystem {
     }
     // it falls back as rain where the camera is (a short local burst)
     const cam = ctx.engine.camera.position;
-    if (Math.hypot(cam.x - p.x, cam.z - p.z) < 1500) ctx.env.rainBurst?.(0.9, cfg.rainS);
+    if (len2(cam.x - p.x, cam.z - p.z) < 1500) ctx.env.rainBurst?.(0.9, cfg.rainS);
     ctx.cameraRig.shake(0.6, 0.8);
   }
 
@@ -284,7 +285,7 @@ export class WaterSystem implements FeatureSystem {
     if (this.phase === 'dry') {
       if (!inWater || this.skipCool > 0) return;
       const lv = body.linvel(_v as RAPIER.Vector);
-      const vh = Math.hypot(lv.x, lv.z);
+      const vh = len2(lv.x, lv.z);
       // a stone skip: fast, shallow angle, skips left
       if (vh > cfg.skipSpeed && -lv.y < vh * cfg.skipSlope && this.skips < cfg.skips) {
         this.skips++;
@@ -442,7 +443,7 @@ export class WaterSystem implements FeatureSystem {
   private entry(b: RAPIER.RigidBody, x: number, z: number, level: number, lv: { x: number; y: number; z: number }, depth: number, kind: 'sea' | 'lake' | 'river'): void {
     const ctx = this.ctx;
     const mass = b.mass();
-    const speed = Math.hypot(lv.x, lv.y, lv.z);
+    const speed = len3(lv.x, lv.y, lv.z);
     this.entries++;
     this.lastEntry = { kind, speed: Math.round(speed), mass: Math.round(mass), depth: Math.round(depth * 10) / 10 };
     const position = new THREE.Vector3(x, level, z);

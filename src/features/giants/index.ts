@@ -15,6 +15,7 @@ import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
 import { GIANT_NAMES, type GiantInfo } from '../../terrain/giants/Giants';
 import { findTitan, titanAimAt, titanAimFor, TitanDominoes, titanOnlyWord, titansAround, titansOf, type TitanEntry } from './titans';
+import { len2 } from '../../core/math';
 
 const NAME = 'giants';
 
@@ -55,7 +56,7 @@ function pick(ctx: GameContext, word: string | undefined, p: { x: number; z: num
 function viewpoint(g: { ax: number; az: number; height: number }, fromX: number, fromZ: number): { x: number; z: number; agl: number; heading: number } {
   let dx = fromX - g.ax;
   let dz = fromZ - g.az;
-  const l = Math.hypot(dx, dz) || 1;
+  const l = len2(dx, dz) || 1;
   dx /= l;
   dz /= l;
   const back = Math.max(700, Math.min(3500, g.height * 0.95));
@@ -190,7 +191,7 @@ function fellTitan(ctx: GameContext, e: TitanEntry, d: [number, number] | undefi
   if (e.state !== 'standing') return `error: titan tree ${s.key} (${s.name}) is already ${e.state}`;
   let dx = s.ax - p.x;
   let dz = s.az - p.z;
-  const l = Math.hypot(dx, dz);
+  const l = len2(dx, dz);
   if (d) [dx, dz] = d;
   else if (l > 1) {
     dx /= l;
@@ -238,7 +239,7 @@ function giantCmd(args: string[], _raw: string, ctx: GameContext): string {
     const r = ctx.commands.exec(`teleport at ${Math.round(v.x)} ${Math.round(v.z)} agl ${Math.round(agl)} heading ${v.heading}`);
     if (r.startsWith('error')) return r;
     const what = pk.t ? `🌳 facing the titan tree ${pk.t.site.name} (${pk.t.site.key}` : `${ICONS[pk.g.kind] ?? '🗿'} facing ${nameOf(pk.g).toLowerCase()} ${pk.g.id} (`;
-    return `${what}, ${km(tgt.height)} tall) from ${km(Math.hypot(v.x - tgt.ax, v.z - tgt.az))}, ${Math.round(agl)} m up`;
+    return `${what}, ${km(tgt.height)} tall) from ${km(len2(v.x - tgt.ax, v.z - tgt.az))}, ${Math.round(agl)} m up`;
   }
   if (sub === 'info' || sub === '') {
     const pk = pick(ctx, args[1], p);

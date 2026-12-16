@@ -1,8 +1,8 @@
-import { farmMaskW, fieldAt, orchardField, temperateHeightWith, temperateShadeWith } from '../../gen/temperate';
+import { farmMaskW, fieldAt, LAST_FIELD, orchardField, temperateHeightWith, temperateShadeWith } from '../../gen/temperate';
 import { sstep } from '../../gen/noise';
 import { SAILS_SPAN, WINDMILL_HEIGHT, WINDMILL_HUB } from '../../models/farmDims';
 import { defineBiome } from '../define';
-import type { FarmlandSpec, GenSample } from '../types';
+import { GROUND_STYLES, type FarmlandSpec, type GenSample, type ShadeIn, type ShadeOut } from '../types';
 
 /**
  * B02 · Farmland & villages · ring 0 (realistic), north-east of Lake City. Today's temperate land made calm and open:
@@ -20,9 +20,9 @@ import type { FarmlandSpec, GenSample } from '../types';
 /** The farmland's fields (shared by the shade and the scatter generator so fences, hedges and farms agree). */
 const FARM: FarmlandSpec = {
   farm: 1.35,
-  fieldTop: [150, 215],
+  fieldTop: [190, 260],
   fieldMtn: 0.15,
-  orchards: 0.05,
+  orchards: 0.03, // ≈ 500 fruit trees / km²: ~20k triangles drawn (spec budget 25k with scarecrows + mills)
   farmsteads: 0.22,
   silos: { model: 'silo', count: [1, 3], scale: [0.75, 1.33] },
   orchardTints: [0x7fb05a, 0x7fb05a, 0xc94f3d],
@@ -72,6 +72,15 @@ function baleMask(g: GenSample): number {
   // bales lie in loose drifts across a field (half the stubble fields have been baled)
   return m * BALES[f.crop] * (((f.fi * 7 + f.fj * 3) & 1) === 0 ? 1 : 0.15);
 }
+/** Tall crops ripple in the wind (ground style 'wheat'): wheat, canola, deep rows, fallow, corn, the olive meadow. */
+const WAVY = [true, false, true, true, false, false, true, true, true];
+const WHEAT = GROUND_STYLES.indexOf('wheat');
+function farmShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
+  temperateShadeWith(g, s, out, FARM);
+  const F = LAST_FIELD;
+  if (F.farm > 0.5 && !F.hedge && !F.orchard && WAVY[F.crop] && s.ny > 0.95) out.style = WHEAT;
+}
+
 /** Old mills stand on the rises of the rolling hills (the hill noise of temperateHeight, 3 octaves). */
 function riseMask(g: GenSample, h: number): number {
   const hill = g.n.fbm(g.wx / 1500, g.wz / 1500, 3);
@@ -90,7 +99,7 @@ export default defineBiome({
   farColor: 0xb9bf7a,
   palette: PAL,
   height: (g) => temperateHeightWith(g, FARMLAND_LAND.mountains, FARMLAND_LAND.hills, FARMLAND_LAND.cap, FARMLAND_LAND.capSoft),
-  shade: (g, s, out) => temperateShadeWith(g, s, out, FARM),
+  shade: farmShade,
   snowLine: 600,
   farmland: FARM,
   models: {
@@ -100,8 +109,8 @@ export default defineBiome({
     scarecrow: { builder: 'scarecrow', mat: 'solid', height: 2.4, breaks: 'pop', collider: 'trunk', ignite: 22 },
   },
   scatter: [
-    // scarecrows guard the crops (0.2 / ha), shirts in a few faded colours
-    { model: 'scarecrow', density: 0.2, mask: scarecrowMask, slope: [0.965, 1.01], scale: [0.9, 1.15], tints: [0xffffff, 0x9fb4ff, 0xc8e0a0, 0xffd0b0], breaks: 'pop', collider: 'trunk', ignite: 22, radius: 600, clear: 10 },
+    // scarecrows guard the crops (0.15 / ha), shirts in a few faded colours
+    { model: 'scarecrow', density: 0.15, mask: scarecrowMask, slope: [0.965, 1.01], scale: [0.9, 1.15], tints: [0xffffff, 0x9fb4ff, 0xc8e0a0, 0xffd0b0], breaks: 'pop', collider: 'trunk', ignite: 22, radius: 600, clear: 10 },
     // round bales left in the stubble (the legacy hay model: drive through them, blast them into rolling fire wheels)
     { model: 'hay', density: 2.2, mask: baleMask, slope: [0.96, 1.01], scale: [0.95, 1.1], breaks: 'pop', radius: 900, clear: 8 },
     // old smock mills on the rises, sails turning (coarse grid: ~0.5 per km² where the land rises)

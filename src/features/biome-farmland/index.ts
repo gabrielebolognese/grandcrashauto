@@ -19,6 +19,7 @@ import { RollingBales } from './bales';
 import { Balloons } from './balloons';
 import { FarmCollapses } from './collapse';
 import { CFG } from './config';
+import { len2 } from '../../core/math';
 
 const NAME = 'farmland';
 const SILO = 'farmland.silo';
@@ -190,7 +191,7 @@ function siloRows(ctx: GameContext, radius: number): { x: number; z: number; y: 
       }
     }
     const x = sx / c, z = sz / c;
-    rows.push({ x, z, y: sy / c, n: c, d: Math.hypot(x - p.x, z - p.z), first: i });
+    rows.push({ x, z, y: sy / c, n: c, d: len2(x - p.x, z - p.z), first: i });
   }
   rows.sort((a, b) => a.d - b.d);
   return rows;
@@ -238,7 +239,7 @@ registerAgentCommand(
       const p = here(ctx);
       let dx = p.x - r.x;
       let dz = p.z - r.z;
-      const l = Math.hypot(dx, dz) || 1;
+      const l = len2(dx, dz) || 1;
       dx /= l;
       dz /= l;
       const vx = r.x + dx * 75 + off.x;

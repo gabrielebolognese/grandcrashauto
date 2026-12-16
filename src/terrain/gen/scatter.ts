@@ -7,6 +7,7 @@ import { beginGenRect, endGenRect, features, genFromInfo, newGen, newInfo, sampl
 import { hash2, mix, noiseFor, sstep } from './noise';
 import { MODEL_COUNT, modelIndex, ST, ST_MAT, type ScatterData } from './scatterTypes';
 import { farmMaskW, ORCHARD, orchardField, TEMPERATE_SCATTER } from './temperate';
+import { len2 } from '../../core/math';
 
 /**
  * Seeded scatter for one 128 m chunk (runs in a worker): trees, bushes, rocks, fences, farmsteads, suburb houses,
@@ -50,7 +51,7 @@ class Out {
   }
   /** Affine span: local x ∈ [0,1] along the chord p0→p1, y up (m), z along `side` (m). */
   span(t: number, x: number, y: number, z: number, dx: number, dy: number, dz: number, rank: number): void {
-    const l = Math.hypot(dx, dz) || 1;
+    const l = len2(dx, dz) || 1;
     const sx = -dz / l;
     const sz = dx / l;
     this.m[t].push(dx, dy, dz, 0, 0, 1, 0, 0, sx, 0, sz, 0, x, y, z, 1);
@@ -545,7 +546,7 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
       const edges: [number, number, number, number][] = [[fx0, fz0, fx1, fz0], [fx1, fz0, fx1, fz1], [fx1, fz1, fx0, fz1], [fx0, fz1, fx0, fz0]];
       for (let ei = 0; ei < 4; ei++) {
         const [ax0, az0, ax1, az1] = edges[ei];
-        const len = Math.hypot(ax1 - ax0, az1 - az0);
+        const len = len2(ax1 - ax0, az1 - az0);
         const segs = Math.round(len / 4);
         for (let k = 0; k < segs; k++) {
           if (ei === 0 && (k === 5 || k === 6)) continue; // gate
@@ -668,7 +669,7 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
 // ─────────────────────────────── B02 · orchards ───────────────────────────────
 
 const OB: FieldBlock = { bi: 0, bj: 0, angle: 0, cos: 1, sin: 0, W: 50, L: 90, salt: 0 };
-/** Fruit trees (the round tree, small) on a 6 × 7 m lattice in the orchard fields of a farmland def's blocks. */
+/** Fruit trees (the round tree, small) on the ORCHARD lattice (7 × 8 m) in the orchard fields of a farmland def's blocks. */
 function orchards(out: Out, corr: CorridorSet, x0: number, z0: number, seed: number, CF: FarmlandSpec): void {
   const bi0 = Math.floor(x0 / FIELD_BLOCK);
   const bi1 = Math.floor((x0 + CH) / FIELD_BLOCK);
@@ -777,7 +778,7 @@ function powerLines(out: Out, corr: CorridorSet, cx: number, cz: number, seed: n
         if (!B) continue;
         const dx = B.x - A.x;
         const dz = B.z - A.z;
-        const len = Math.hypot(dx, dz);
+        const len = len2(dx, dz);
         // bbox reject
         const m = 20;
         if (Math.max(A.x, B.x) < x0 - m || Math.min(A.x, B.x) > x0 + CH + m || Math.max(A.z, B.z) < z0 - m || Math.min(A.z, B.z) > z0 + CH + m) continue;

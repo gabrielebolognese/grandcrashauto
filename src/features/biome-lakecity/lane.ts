@@ -2,6 +2,7 @@ import { CONFIG } from '../../config';
 import { newSeaInfo, seaSigned } from '../../terrain/gen/geo';
 import { newInfo, sampleTerrain } from '../../terrain/gen/height';
 import { FERRY, LINK, lakeLayout } from './gen';
+import { len2 } from '../../core/math';
 
 /**
  * B01 · The Halcyon ferry lane (O01 lane record until O01's `shippingInRect` owns it): from the city terminal berth
@@ -131,7 +132,7 @@ export function ferryLane(seed = CONFIG.game.seed): FerryLane {
 
 /** Every 70 m along a→b (and ±90 m to the side) the sea floor is deeper than `minDepth` (negative m). */
 function clear(ax: number, az: number, bx: number, bz: number, seed: number, minDepth: number): boolean {
-  const len = Math.hypot(bx - ax, bz - az);
+  const len = len2(bx - ax, bz - az);
   if (len < 1) return true;
   const ux = (bx - ax) / len;
   const uz = (bz - az) / len;
@@ -152,8 +153,8 @@ function filleted(p: number[], R: number): number[] {
     const x0 = p[2 * i - 2], z0 = p[2 * i - 1];
     const x1 = p[2 * i], z1 = p[2 * i + 1];
     const x2 = p[2 * i + 2], z2 = p[2 * i + 3];
-    const l0 = Math.hypot(x1 - x0, z1 - z0) || 1;
-    const l1 = Math.hypot(x2 - x1, z2 - z1) || 1;
+    const l0 = len2(x1 - x0, z1 - z0) || 1;
+    const l1 = len2(x2 - x1, z2 - z1) || 1;
     const ux = (x1 - x0) / l0, uz = (z1 - z0) / l0;
     const vx = (x2 - x1) / l1, vz = (z2 - z1) / l1;
     const cos = Math.max(-1, Math.min(1, ux * vx + uz * vz));
@@ -189,7 +190,7 @@ function densify(seed: number, p: number[], far: FarLanding | null): FerryLane {
   for (let i = 1; i < p.length / 2; i++) {
     const x0 = p[2 * i - 2], z0 = p[2 * i - 1];
     const x1 = p[2 * i], z1 = p[2 * i + 1];
-    const l = Math.hypot(x1 - x0, z1 - z0);
+    const l = len2(x1 - x0, z1 - z0);
     const k = Math.max(1, Math.ceil(l / 20));
     for (let j = 1; j <= k; j++) {
       xs.push(x0 + ((x1 - x0) * j) / k);
@@ -197,7 +198,7 @@ function densify(seed: number, p: number[], far: FarLanding | null): FerryLane {
     }
   }
   const s = new Float64Array(xs.length);
-  for (let i = 1; i < xs.length; i++) s[i] = s[i - 1] + Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
+  for (let i = 1; i < xs.length; i++) s[i] = s[i - 1] + len2(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
   return { seed, xs: Float64Array.from(xs), zs: Float64Array.from(zs), s, len: s[s.length - 1], far };
 }
 
@@ -224,7 +225,7 @@ export function laneAt(L: FerryLane, s: number, out: { x: number; z: number; tx:
   out.z = L.zs[lo] + (L.zs[hi] - L.zs[lo]) * t;
   const dx = L.xs[hi] - L.xs[lo];
   const dz = L.zs[hi] - L.zs[lo];
-  const dl = Math.hypot(dx, dz) || 1;
+  const dl = len2(dx, dz) || 1;
   out.tx = dx / dl;
   out.tz = dz / dl;
   return out;

@@ -18,6 +18,7 @@ import { lakeShore, pickLake, riverShore, seaShore, type ShorePose } from './sho
 import { WaterSystem } from './WaterSystem';
 import '../../terrain/api';
 import '../../world/env/api';
+import { len2 } from '../../core/math';
 
 const NAME = 'water';
 let sys: WaterSystem | null = null;
@@ -59,7 +60,7 @@ function waterCmd(args: string[], _raw: string, ctx: GameContext): string {
   const lines: string[] = [];
   const o = ctx.origin.offset;
   const here = ctx.terrain?.waterInfo?.(p.x - o.x, p.z - o.z, WI);
-  if (here && here.kind !== 'none') lines.push(`you are on ${here.kind === 'lake' ? 'a lake' : here.kind === 'river' ? 'a river' : 'the sea'} · level ${here.level.toFixed(1)} m · ${here.depth.toFixed(1)} m deep${here.kind === 'river' ? ` · current ${Math.hypot(here.flowX, here.flowZ).toFixed(1)} m/s ${compass(here.flowX, here.flowZ)}` : ''}`);
+  if (here && here.kind !== 'none') lines.push(`you are on ${here.kind === 'lake' ? 'a lake' : here.kind === 'river' ? 'a river' : 'the sea'} · level ${here.level.toFixed(1)} m · ${here.depth.toFixed(1)} m deep${here.kind === 'river' ? ` · current ${len2(here.flowX, here.flowZ).toFixed(1)} m/s ${compass(here.flowX, here.flowZ)}` : ''}`);
   const seas = bodies.filter((b) => b.kind === 'sea').slice(0, 2);
   const lakes = bodies.filter((b) => b.kind === 'lake').slice(0, 5);
   const rivers = bodies.filter((b) => b.kind === 'river').slice(0, 1);
@@ -97,7 +98,7 @@ function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz:
   const dz = bz - az;
   const l2 = dx * dx + dz * dz || 1;
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
-  return Math.hypot(ax + dx * t - px, az + dz * t - pz);
+  return len2(ax + dx * t - px, az + dz * t - pz);
 }
 
 function lanesCmd(args: string[], _raw: string, ctx: GameContext): string {
@@ -108,8 +109,8 @@ function lanesCmd(args: string[], _raw: string, ctx: GameContext): string {
     .map((L) => ({ L, d: segDist(p.x, p.z, L.ax0, L.az0, L.ax1, L.az1) }))
     .filter((e) => e.d <= r)
     .sort((a, b) => a.d - b.d);
-  const anc = S.anchorages.map((A) => ({ A, d: Math.hypot(A.ax - p.x, A.az - p.z) })).filter((e) => e.d <= r).sort((a, b) => a.d - b.d);
-  const hb = S.harbours.map((H) => ({ H, d: Math.hypot(H.ax - p.x, H.az - p.z) })).filter((e) => e.d <= r).sort((a, b) => a.d - b.d);
+  const anc = S.anchorages.map((A) => ({ A, d: len2(A.ax - p.x, A.az - p.z) })).filter((e) => e.d <= r).sort((a, b) => a.d - b.d);
+  const hb = S.harbours.map((H) => ({ H, d: len2(H.ax - p.x, H.az - p.z) })).filter((e) => e.d <= r).sort((a, b) => a.d - b.d);
   const lines = [`shipping within ${km(r)}: ${lanes.length} lanes · ${hb.length} harbours · ${anc.length} anchorages`];
   for (const { L, d } of lanes.slice(0, 10)) {
     const hd = Math.round(((Math.atan2(L.ax1 - L.ax0, -(L.az1 - L.az0)) * 180) / Math.PI + 360) % 180);
@@ -162,7 +163,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   const out: PlaceDef[] = [];
   try {
     const lakes = lakesInRect(p.x - 18000, p.z - 18000, p.x + 18000, p.z + 18000)
-      .map((L) => ({ L, d: Math.hypot(L.x - p.x, L.z - p.z) }))
+      .map((L) => ({ L, d: len2(L.x - p.x, L.z - p.z) }))
       .sort((a, b) => a.d - b.d)
       .slice(0, 5);
     for (const { L } of lakes) {

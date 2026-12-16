@@ -28,8 +28,9 @@ export type Ring = 0 | 1 | 2 | 3 | 4;
 export type BreakMode = 'topple' | 'shatter' | 'pop' | 'squash' | 'burn' | 'melt' | 'collapse' | 'none';
 
 /** Ground shader style (per-vertex `aStyle`, one terrain program for all). Index = the byte in the tile meshes. */
-export type GroundStyle = 'standard' | 'mirror' | 'grid' | 'voxel' | 'gloss' | 'lava' | 'ice' | 'crystal' | 'ash' | 'veins';
-export const GROUND_STYLES: readonly GroundStyle[] = ['standard', 'mirror', 'grid', 'voxel', 'gloss', 'lava', 'ice', 'crystal', 'ash', 'veins'];
+export type GroundStyle = 'standard' | 'mirror' | 'grid' | 'voxel' | 'gloss' | 'lava' | 'ice' | 'crystal' | 'ash' | 'veins' | 'wheat';
+/** Append only (the index is baked into the tiles). 'wheat' (B02): wind waves rolling across the tall crops. */
+export const GROUND_STYLES: readonly GroundStyle[] = ['standard', 'mirror', 'grid', 'voxel', 'gloss', 'lava', 'ice', 'crystal', 'ash', 'veins', 'wheat'];
 
 /**
  * One point of the generator, shared by every def's height / shade / scatter masks (REUSED scratch object: read,
@@ -212,7 +213,7 @@ export interface FieldOptions {
   fieldTop: [number, number];
   /** × the mountain mask in the field weight (1 = today: no fields on mountain land; 0 = fields ignore it). */
   fieldMtn: number;
-  /** Share of fields planted as orchards (rows of round fruit trees 6 × 7 m; the field reads as mown grass). */
+  /** Share of fields planted as orchards (rows of round fruit trees 7 × 8 m; the field reads as mown grass). */
   orchards: number;
 }
 export interface FarmlandSpec extends FieldOptions {

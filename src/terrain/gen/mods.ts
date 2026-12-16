@@ -15,6 +15,7 @@
  * oldest goes first). Bins (512 m) keep a sample with no modifier near at ~2 compares.
  */
 
+import { len2 } from '../../core/math';
 export type TerrainModKind = 'crater' | 'trench' | 'mound';
 
 export interface TerrainMod {
@@ -87,7 +88,7 @@ function runtime(m: TerrainMod, v: number): ModRT {
   const rim = kind === K_MOUND ? 0 : Math.max(0, m.rim ?? depth * 0.15);
   let dx = m.dirX ?? 0;
   let dz = m.dirZ ?? 0;
-  const l = Math.hypot(dx, dz);
+  const l = len2(dx, dz);
   if (l > 1e-9) {
     dx /= l;
     dz /= l;

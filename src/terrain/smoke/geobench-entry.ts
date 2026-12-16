@@ -5,6 +5,7 @@ import { newInfo, rawHeight, sampleTerrain } from '../gen/height';
 import { riverNear, riversInRect, type RiverSample } from '../gen/river';
 import { cliffZonesInRect, straitsInRect } from '../gen/coastSites';
 import { basinD, features, GEO_STATS, FIELD, homeSeaD, noiseSeaD, seaField, seasNear, seaSigned, southShoreZ } from '../gen/geo';
+import { len2 } from '../../core/math';
 
 const INFO = newInfo();
 
@@ -121,7 +122,7 @@ function check(argv: string[]): void {
     const e = 0.5;
     const nx = (seaField(ax + e, az, seed) - seaField(ax - e, az, seed)) / (2 * e);
     const nz = (seaField(ax, az + e, seed) - seaField(ax, az - e, seed)) / (2 * e);
-    const err = Math.hypot(gx - nx, gz - nz) / Math.max(1e-7, Math.hypot(nx, nz));
+    const err = len2(gx - nx, gz - nz) / Math.max(1e-7, len2(nx, nz));
     if (err > worst) worst = err;
   }
   console.log(`seaField gradient: worst relative error ${worst.toExponential(2)}`);
@@ -187,7 +188,7 @@ function probe(argv: string[]): void {
     const cH = S.cHome;
     const cN = S.cNoise;
     const f = seaField(x, z, seed);
-    const g = Math.hypot(FIELD.gx, FIELD.gz);
+    const g = len2(FIELD.gx, FIELD.gz);
     const h = sampleTerrain(x, z, INFO);
     console.log(`(${x.toFixed(0)}, ${z.toFixed(0)}) c ${c.toFixed(1)} cHome ${cH.toFixed(1)} cNoise ${cN.toFixed(1)} f ${f.toFixed(5)} |g| ${g.toExponential(3)} h ${h.toFixed(2)} mtn ${INFO.mtn.toFixed(3)} cliff ${INFO.cliff.toFixed(2)}`);
   }

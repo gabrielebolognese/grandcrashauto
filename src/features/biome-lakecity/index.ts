@@ -17,6 +17,7 @@ import { DECK, lakeLayout } from './gen';
 import { Marina } from './marina';
 import { Shared } from './shared';
 import { buildWaterfront, waterfrontRoot } from './waterfront';
+import { len2 } from '../../core/math';
 
 const NAME = 'lakecity';
 const BULB_CAP = 200;
@@ -116,7 +117,7 @@ class LakeCity implements FeatureSystem {
       this.visT = 0.5;
       const susp = !!(ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
       const cam = ctx.engine.camera.position;
-      const d = Math.hypot(S.rx - cam.x, S.rz - cam.z);
+      const d = len2(S.rx - cam.x, S.rz - cam.z);
       const hide = susp || d > CFG.viewDistance;
       if (hide !== S.hidden || susp !== this.suspended) S.setHidden(hide, susp !== this.suspended, susp);
       this.suspended = susp;
@@ -124,7 +125,7 @@ class LakeCity implements FeatureSystem {
       // the context button: near the terminal pier (car or on foot)
       const f = ctx.control?.active?.focus ?? cam;
       const T = S.L.terminal;
-      this.nearTerminal = !susp && Math.hypot(S.rx + T.ax - S.ax - f.x, S.rz + (T.zPlaza + T.zHinge) / 2 - S.az - f.z) < 110;
+      this.nearTerminal = !susp && len2(S.rx + T.ax - S.ax - f.x, S.rz + (T.zPlaza + T.zHinge) / 2 - S.az - f.z) < 110;
     }
     const time = ctx.engine.time;
     if (!S.hidden) {

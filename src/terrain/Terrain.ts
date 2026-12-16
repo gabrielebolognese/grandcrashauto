@@ -47,6 +47,7 @@ import { fieldFuelAt } from './gen/fieldFuel';
 import { ScatterColliders, type ScatterColTag } from './ScatterColliders';
 import { TileManager } from './TileManager';
 import { genOf, WorkerPool, type JobType } from './WorkerPool';
+import { len2 } from '../core/math';
 
 /**
  * Endless procedural terrain beyond the city + airport (SPEC-PART3 §2–§3, §10).
@@ -464,7 +465,7 @@ export class Terrain implements ITerrain {
     if (px !== px) return;
     const dx = ax - px;
     const dz = az - pz;
-    const dist = Math.hypot(dx, dz);
+    const dist = len2(dx, dz);
     if (dist > 60) return; // a teleport / respawn, not a sweep
     const speed = dist / dt;
     if (speed < T.speed) return;
@@ -540,7 +541,7 @@ export class Terrain implements ITerrain {
     if (this.ready && !this.suspended) {
       const off = this.ctx.origin.offset;
       const len = m.kind === 'trench' ? Math.max(0, m.len ?? 0) : 0;
-      const dl = Math.hypot(m.dirX ?? 0, m.dirZ ?? 0) || 1;
+      const dl = len2(m.dirX ?? 0, m.dirZ ?? 0) || 1;
       const ux = (m.dirX ?? 0) / dl;
       const uz = (m.dirZ ?? 1) / dl;
       const step = Math.max(8, m.r);
@@ -725,9 +726,9 @@ export class Terrain implements ITerrain {
   findBiome(idOrKey: string, fromAx: number, fromAz: number, maxKm = biomeSearchKm()): { ax: number; az: number; ring: number } | null {
     const k = String(idOrKey ?? '').toLowerCase();
     const c = this.findCache.get(k);
-    const tol = c?.res ? Math.max(5000, 0.05 * Math.hypot(c.res.ax - c.x, c.res.az - c.z)) : 5000;
-    if (c && c.maxKm >= maxKm && Math.hypot(c.x - fromAx, c.z - fromAz) < tol) {
-      if (!c.res || Math.hypot(c.res.ax - fromAx, c.res.az - fromAz) <= maxKm * 1000) return c.res;
+    const tol = c?.res ? Math.max(5000, 0.05 * len2(c.res.ax - c.x, c.res.az - c.z)) : 5000;
+    if (c && c.maxKm >= maxKm && len2(c.x - fromAx, c.z - fromAz) < tol) {
+      if (!c.res || len2(c.res.ax - fromAx, c.res.az - fromAz) <= maxKm * 1000) return c.res;
     }
     const s = findBiomeSite(idOrKey, fromAx, fromAz, CONFIG.game.seed, maxKm * 1000);
     const res = s ? { ax: s.ax, az: s.az, ring: s.ring } : null;
@@ -886,7 +887,7 @@ export class Terrain implements ITerrain {
     const R = CONFIG.terrain.rings;
     const ax = this.camAbs.x;
     const az = this.camAbs.z;
-    const jump = this.lastCam.ok && Math.hypot(ax - this.lastCam.x, az - this.lastCam.z) > 1500;
+    const jump = this.lastCam.ok && len2(ax - this.lastCam.x, az - this.lastCam.z) > 1500;
     const first = !this.lastCam.ok;
     this.lastCam.x = ax;
     this.lastCam.z = az;
@@ -942,7 +943,7 @@ export class Terrain implements ITerrain {
     H.mix.c = m.c;
     H.mix.u = m.u;
     H.rw = rw;
-    H.dist = Math.hypot(ax, az);
+    H.dist = len2(ax, az);
   }
 
   private enterBiome(idx: number): void {

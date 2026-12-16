@@ -283,6 +283,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     still works (W07 reads `CONFIG.features.neon.sky`). The retro sun + horizon band pulse with `uOvBeat` (= the SAME
     uniform object as B23's NEON_UNIFORMS.uNeonBeat). Force τ 1.0 (acceptance: night ≥ 0.98 within 4 s).
 
+- **B02 Farmland & villages** (2026-12-16): def `defs/b02-farmland.ts` = temperate land reshaped + its own fields.
+  - Framework: `BiomeInput.farmland: FarmlandSpec` (types.ts) = keep the LEGACY temperate scatter (scatter.ts CDef
+    `temperate` true) under the def's rules, with its own fields: farm weight (`farmMaskW`: noise shifted by w − 1),
+    `fieldTop`, `fieldMtn`, `orchards` share, `farmsteads` chance, `silos` row (outside the yard fence, east of the
+    barn), orchard tints. A legacy+rules def's FINE rules run first on their own hash (salt 498), then the legacy
+    cascade. temperate.ts: `temperateHeightWith(g, mountains, hills, cap, capSoft)`, `temperateShadeWith(g, s, out,
+    FieldOptions)` (`temperateShade` = it with `TEMPERATE_FIELDS`: byte-identical), `LAST_FIELD` (crop / farm of the
+    last shade call: B02 picks ground style 10 'wheat' = wind waves in material.ts), `orchardField`, `ORCHARD`,
+    `fieldFuel` (D05) + `gen/fieldFuel.ts fieldFuelAt` (biome-aware) + `terrain.fieldFuel(x, z)` LOCAL.
+  - `ScatterRule.attach` (companions, same yaw/scale/rank 0: instance i ↔ i after pack; `COMPANIONS` in
+    scatterRules.ts; they topple about the parent's base or vanish with it), `ModelRecipe.mat 'rotor'` (spins in the
+    vertex shader: windmill sails), `ModelRecipe.tough`, BreakMode `'collapse'`, `partsGeometry` (recipe.ts, for
+    builders). Builders `silo`, `windmill`, `windmillSails`, `scarecrow`; dims in `models/farmDims.ts` (pure).
+  - Scatter.ts: `setIntercept(t, fn)` (+ `terrain.scatterIntercept(model, fn)`, pending until the scatter exists):
+    a live module takes a breaking instance (REUSED `ScatterBreak`, LOCAL) → gone + companions vanish, no default FX;
+    `near(t, …)` (+ `terrain.scatterNear(model, center, r, out, max)` → [x, y, z, yaw, scale] quintuples).
+  - Live module `src/features/biome-farmland/` (feature `farmland`): collapse.ts (silo: visual F01 dust blast +
+    D01 debris sections + 2 damaging secondaries that take the next silo in the row; windmill: sails as slab debris),
+    bales.ts (12 pooled cylinder bodies; the 'hay' interceptor is GLOBAL: any blasted / rammed bale rolls; burning
+    ones `breakAt(…'fire')` + `charTrees` what they roll through), balloons.ts (local adapter TODO(Y14): 2 instanced
+    draws, D01 sphere targets 1 HP, pop on fly-through / hits; clear mornings 05:30–08:30 while farmland weight > 0.4).
+    Commands farmland, balloons, silos [go|blast], bales; findTarget wrap 'silo' / 'windmill'; Codex B02; fragment B02.md.
+
 ## Gotchas
 - W04-b: D03 settles every landed piece on its OWN box: keep the top segment's box near the trunk's thickness (a fat
   crown box props its piece up → a step at the joint). D03 drops (instead of toppling) a block whose AABB width × 1.2
@@ -330,6 +353,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Draw budget: every 3-LOD model = up to 3 draw calls; keep ≤ 3 three-LOD models per biome (≤ 10 calls per biome).
 - W07: district tints must rotate HUE (HSL, shorter arc) at constant luminance: a linear RGB lerp pink → toxic green
   reads khaki (the smoke run's horizon). Python edits on Windows: open with `newline=''` or files turn CRLF.
+- B02: never run the farmland shade / scatter code paths for temperate defs: every B02 branch is gated on
+  `CDEFS[..].fields` / FieldOptions values whose neutral values reproduce today's expressions exactly (x × 1, w === 1
+  → `farmMaskAt`). Companion pairing relies on equal ranks: a rule with `attach` places rank 0 (structures ignore the
+  quality density, the companion bucket must too).
 
 ## Decisions (W03)
 - The forced biome stays `CONFIG.terrain.rings.force` (W02's field reads it); `CONFIG.terrain.biomes` holds the
@@ -368,6 +395,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- B02 follow-ups: W05 landmarks (grain elevator 60 m = S07 chain site, water tower, stone windmill, radio mast,
+  Hanging Oak) are data in the def only; S03 big farms / S05 villages / R02 country roads read `structures` / `road`;
+  C05 reads `fauna` (cows, sheep). Quality: orchards are rank-thinned (not "none beyond 300 m" on low), sails spin at
+  any distance. Y14 replaces balloons.ts. D05 should use `terrain.fieldFuel` and char fields (stubble #2e2a26).
 - B01 → SH01 (T7): swap the local ferry (ferry.ts `TODO(SH01)`) for SH01's `ferry` model on the same lane/schedule;
   ships can berth at `lakeCityHarbour().berths` (dredged 14 m). S07 (T5) may adopt the fuel dock as a chain site.
 - B01: F11/F14 read `ambience` (gulls, lapping, rigging clinks are not played by anyone yet). `ferry go` moves the

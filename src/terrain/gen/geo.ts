@@ -1,5 +1,6 @@
 import { CONFIG } from '../../config';
 import { hash2, mix, noiseFor, smin, sstep, type Noise2 } from './noise';
+import { len2 } from '../../core/math';
 
 /**
  * W01 · Endless geography. PURE + worker-safe, ABSOLUTE coordinates, seeded by CONFIG.game.seed.
@@ -644,7 +645,7 @@ export function seaAt(ax: number, az: number, seed = CONFIG.game.seed): SeaDesc 
   let f = seaField(x, z, seed);
   let step = 2500;
   for (let it = 0; it < 80 && step > 60; it++) {
-    const g = Math.hypot(FIELD.gx, FIELD.gz);
+    const g = len2(FIELD.gx, FIELD.gz);
     if (g < 1e-9) break;
     const nx = x + (FIELD.gx / g) * step;
     const nz = z + (FIELD.gz / g) * step;
@@ -772,7 +773,7 @@ export function seasNear(ax: number, az: number, radius = 60000, max = 6, seed =
     const e = 50;
     let gx = seaSigned(ax + e, az, seed, LST).c - seaSigned(ax - e, az, seed, LST).c;
     let gz = seaSigned(ax, az + e, seed, LST).c - seaSigned(ax, az - e, seed, LST).c;
-    const gl = Math.hypot(gx, gz);
+    const gl = len2(gx, gz);
     if (gl > 1e-6) {
       gx /= -gl;
       gz /= -gl;
@@ -784,7 +785,7 @@ export function seasNear(ax: number, az: number, radius = 60000, max = 6, seed =
           if (d) {
             const sx = x - gx * 120;
             const sz = z - gz * 120;
-            near = { id: d.id, x: sx, z: sz, yaw: Math.atan2(gx, gz), d: Math.hypot(sx - ax, sz - az) };
+            near = { id: d.id, x: sx, z: sz, yaw: Math.atan2(gx, gz), d: len2(sx - ax, sz - az) };
             if (!best.has(d.id)) best.set(d.id, { x, z, d2: t * t });
           }
           break;
@@ -805,7 +806,7 @@ export function seasNear(ax: number, az: number, radius = 60000, max = 6, seed =
     // toward the query point first, then the 8 compass directions
     const tx = ax - b.x;
     const tz = az - b.z;
-    const tl = Math.hypot(tx, tz);
+    const tl = len2(tx, tz);
     for (let k = pick ? 8 : -1; k < 8; k++) {
       let dx: number;
       let dz: number;
@@ -819,7 +820,7 @@ export function seasNear(ax: number, az: number, radius = 60000, max = 6, seed =
       }
       const sh = marchShore(b.x, b.z, dx, dz, 60000, seed);
       if (!sh || !sameSea(desc, sh.lx, sh.lz, seed)) continue;
-      const d = Math.hypot(sh.x - ax, sh.z - az);
+      const d = len2(sh.x - ax, sh.z - az);
       if (d < pd) {
         pd = d;
         pick = sh;
@@ -842,7 +843,7 @@ export function seasNear(ax: number, az: number, radius = 60000, max = 6, seed =
 export function shoreToward(wx: number, wz: number, tx: number, tz: number, seed = CONFIG.game.seed): { x: number; z: number; yaw: number } {
   let dx = tx - wx;
   let dz = tz - wz;
-  let L = Math.hypot(dx, dz);
+  let L = len2(dx, dz);
   if (L < 1) {
     // the query point is in the sea: head up the distance gradient (toward the nearest shore)
     const e = 60;
@@ -850,7 +851,7 @@ export function shoreToward(wx: number, wz: number, tx: number, tz: number, seed
     const cz = seaSigned(wx, wz + e, seed, LST).c - seaSigned(wx, wz - e, seed, LST).c;
     dx = cx;
     dz = cz;
-    L = Math.hypot(dx, dz) || 1;
+    L = len2(dx, dz) || 1;
   }
   dx /= L;
   dz /= L;

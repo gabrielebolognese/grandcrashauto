@@ -5,6 +5,7 @@ import { CHUNK, CHUNK_CELL, CHUNK_V, type ChunkData } from './gen/chunk';
 import { SURF_NAMES } from './gen/biome';
 import { genKey, genOf, KEY_CHUNK, needsRegen, type WorkerPool } from './WorkerPool';
 import { modsTouch, modsVersion } from './gen/mods';
+import { len2 } from '../core/math';
 
 /**
  * 128 m query/collider chunks (2 m samples, identical to the L0 render tiles). Heightfield colliders (G.WORLD, tagged
@@ -89,7 +90,7 @@ export class ColliderChunks {
       if (r.lastWanted === this.frame) continue;
       const d = Math.sqrt(dist2(r, focusX, focusZ));
       let keep = d < drop;
-      for (const p of this.prefetch) if (Math.hypot(chunkCx(r) - p.x, chunkCz(r) - p.z) < p.r + CHUNK) keep = true;
+      for (const p of this.prefetch) if (len2(chunkCx(r) - p.x, chunkCz(r) - p.z) < p.r + CHUNK) keep = true;
       if (!keep) {
         this.physics.removeCollider(r.collider);
         r.collider = null;

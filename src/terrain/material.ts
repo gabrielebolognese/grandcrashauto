@@ -121,6 +121,7 @@ export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMater
     shader.uniforms.uSnow = G.uSnow;
     shader.uniforms.uTime = G.uTime;
     shader.uniforms.uOrigin = G.uOrigin;
+    shader.uniforms.uWind = G.uWind; // B02: wind waves across the fields (ground style 10)
     shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
     shader.uniforms.uHHaze = TERRAIN_UNIFORMS.uHHaze;
     shader.uniforms.uTSnowJitter = TERRAIN_UNIFORMS.uTSnowJitter;
@@ -185,7 +186,7 @@ flat varying float vStyle;
 varying float vStyleW;
 varying float vSnowOff;
 #define ENV_SNOW_LINE_OFFSET vSnowOff
-${decl('uniform float uTime;')}${decl('uniform vec3 uOrigin;')}${NEON_GRID_PARS}`,
+${decl('uniform float uTime;')}${decl('uniform vec3 uOrigin;')}${decl('uniform vec3 uWind;')}${NEON_GRID_PARS}`,
       )
       .replace('void main() {', GROUND_STYLE_FNS + '\nvoid main() {')
       .replace(
@@ -204,7 +205,7 @@ ${GROUND_STYLE_COLOR}`,
 
 /**
  * W03 ground styles (per-vertex aStyle → vStyle): 0 standard · 1 mirror · 2 grid · 3 voxel · 4 gloss · 5 lava ·
- * 6 ice · 7 crystal · 8 ash · 9 veins. ONE program for every biome (compiled at warm-up); patterns from ABSOLUTE
+ * 6 ice · 7 crystal · 8 ash · 9 veins · 10 wheat (B02: wind waves rolling across the tall crops). ONE program for every biome (compiled at warm-up); patterns from ABSOLUTE
  * positions (vTWorld + uOrigin) so they never jump on an origin shift.
  */
 const GROUND_STYLE_FNS = /* glsl */ `
@@ -277,6 +278,18 @@ if (st != 0 && stW > 0.01) {
     float v = abs(stNoise(stP * 0.02) - 0.5) + 0.35 * abs(stNoise(stP * 0.07 + 3.1) - 0.5);
     float ln = 1.0 - smoothstep(0.0, 0.03, v);
     stEmit = stBase * 2.6 * ln * (0.35 + 1.8 * uNight) * stW;
+  } else if (st == 10) {
+    // B02 wheat: gusts roll across the tall crops downwind (bright bands of bent stalks, ~40 m apart, 4–12 m/s)
+    float wl = length(uWind.xz);
+    vec2 wd = wl > 0.05 ? uWind.xz / wl : vec2(0.8, 0.6);
+    float ws = clamp(wl, 1.5, 14.0);
+    float v = 4.0 + ws * 0.6;
+    float along = dot(stP, wd) - uTime * v;
+    float across = dot(stP, vec2(-wd.y, wd.x));
+    float gust = stNoise(vec2(along * 0.0085, across * 0.014));
+    float wave = 0.5 + 0.5 * sin(along * 0.16 + gust * 5.0);
+    float sheen = wave * wave * smoothstep(0.3, 0.72, gust);
+    diffuseColor.rgb *= 1.0 + (sheen * 0.2 - 0.045 * (1.0 - wave)) * stW;
   }
 }
 `;

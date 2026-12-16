@@ -14,6 +14,7 @@ import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import type { GiantInfo } from '../../terrain/giants/Giants';
 import { titansInRect, titansPossibleInRect, type TitanSite } from '../../terrain/titans/gen';
+import { len2 } from '../../core/math';
 
 type TitansApi = NonNullable<GameContext['features']['titans']>;
 type TitanRec = TitansApi['recs'] extends Map<string, infer R> ? R : never;
@@ -57,7 +58,7 @@ export function titanReach(ctx: GameContext): number {
 function entryOf(sys: TitansApi, s: TitanSite, ax: number, az: number): TitanEntry {
   const dx = s.ax - ax;
   const dz = s.az - az;
-  return { site: s, distance: Math.hypot(dx, dz), bearing: ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360, state: titanState(sys, s.key) };
+  return { site: s, distance: len2(dx, dz), bearing: ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360, state: titanState(sys, s.key) };
 }
 
 const LATTICE: TitanSite[] = [];

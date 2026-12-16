@@ -5,6 +5,7 @@ import { CFG } from './config';
 import { BOAT_BEAM, BOAT_LEN, BOAT_VARIANTS, DECK, type LakeLayout } from './gen';
 import { boatGeometry, dockGeometry, mastGeometry, tankGeometry } from './geom';
 import { _e3, _m4, _q4, _s3, _v3, type Shared } from './shared';
+import { len2 } from '../../core/math';
 
 /**
  * B01 · The marina: floating docks (a main walkway + 4 fingers of 6 sections), 24 moored boats from 3 recipes
@@ -336,7 +337,7 @@ export class Marina {
     this.chainT = 0;
     const px = at ? at.x - S.rx : F.tanks[0].ax - S.ax;
     const pz = at ? at.z - S.rz : F.tanks[0].az - S.az;
-    const order = F.tanks.map((t, k) => ({ k, d: Math.hypot(t.ax - S.ax - px, t.az - S.az - pz) })).sort((a, b) => a.d - b.d);
+    const order = F.tanks.map((t, k) => ({ k, d: len2(t.ax - S.ax - px, t.az - S.az - pz) })).sort((a, b) => a.d - b.d);
     const span = Math.max(4, CFG.fuelChainS - 1.2);
     this.pops = order.map((o, j) => ({ t: 0.35 + (span * j) / 8 + ((o.k * 0.37) % 0.5) - 0.25, tank: o.k, done: false }));
     this.pops.push({ t: CFG.fuelChainS, tank: 8, done: false });

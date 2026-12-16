@@ -165,8 +165,8 @@ export const TEMPERATE_FIELDS: FieldOptions = { farm: 1, fieldTop: [70, 170], fi
 export function orchardField(seed: number, B: FieldBlock, fi: number, fj: number, p: number): boolean {
   return p > 0 && hash2(seed, fi, fj, 907 + B.salt) < p;
 }
-/** B02 · orchard tree lattice inside a field (m): along u every 6 m, rows every 7 m, inset from the field edges. */
-export const ORCHARD = { du: 6, dv: 7, inset: 3.5 } as const;
+/** B02 · orchard tree lattice inside a field (m): along u every 7 m, rows every 8 m, inset from the field edges. */
+export const ORCHARD = { du: 7, dv: 8, inset: 4 } as const;
 
 /**
  * D05 fire data (B02): how well an ABSOLUTE point burns as a field, 0..1: wheat / fallow 1, canola 0.8, corn 0.7, olive
@@ -263,6 +263,11 @@ export function temperateShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
 
 /** B02 · `temperateShade` with a def's own fields (farm weight, field top, mountain factor, orchards). */
 const ORCHARD_GRASS: RGB = hex(0x7fae55);
+/**
+ * B02 · what the last `temperateShadeWith` call found under the vertex (read it right after the call: a def's shade
+ * wrapper picks a ground style from it, e.g. the farmland's wind-waved wheat). farm = field weight, crop = CROPS index.
+ */
+export const LAST_FIELD = { farm: 0, crop: 0, hedge: false, orchard: false };
 export function temperateShadeWith(g: GenSample, s: ShadeIn, out: ShadeOut, o: FieldOptions): void {
   const n = g.n;
   const ax = g.ax;
@@ -297,8 +302,12 @@ export function temperateShadeWith(g: GenSample, s: ShadeIn, out: ShadeOut, o: F
     blend(PAL.lawn, sub * 0.8);
     if (sub > 0.5) biome = BIOME.suburbs;
   }
+  LAST_FIELD.farm = farm;
+  LAST_FIELD.hedge = false;
+  LAST_FIELD.orchard = false;
   if (farm > 0.02) {
     const f = fieldAt(ax, az, seed);
+    LAST_FIELD.crop = f.crop;
     let crop = CROPS[f.crop];
     let cropSurf: number = f.crop === 4 ? SURF.dirt : SURF.grass;
     const orchard = o.orchards > 0 && orchardField(seed, f.block, f.fi, f.fj, o.orchards);
@@ -311,6 +320,8 @@ export function temperateShadeWith(g: GenSample, s: ShadeIn, out: ShadeOut, o: F
       crop = PAL.hedge;
       cropSurf = SURF.grass;
     }
+    LAST_FIELD.hedge = hedge;
+    LAST_FIELD.orchard = orchard;
     blend(crop, farm);
     if (orchard && !hedge && cell <= 4 && farm > 0.5) {
       // darker mown strips under the tree rows

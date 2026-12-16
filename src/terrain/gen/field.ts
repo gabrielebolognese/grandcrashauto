@@ -2,6 +2,7 @@ import { CONFIG } from '../../config';
 import { BIOMES, biomeIndexOf, ringBiomes } from '../biomes/registry';
 import { homeSeaD, newSeaInfo, seaSigned, setSeasHook } from './geo';
 import { hash2, noiseFor, sstep } from './noise';
+import { len2 } from '../../core/math';
 
 /**
  * W02 · Weirdness rings: which biome is where. PURE + worker-safe, ABSOLUTE coordinates, allocation-free.
@@ -511,7 +512,7 @@ export function nearestBorderPoint(k: number, ax: number, az: number, seed = CON
     const r = radiusAlong(th, target, seed);
     const x = Math.sin(th) * r;
     const z = -Math.cos(th) * r;
-    const d = Math.hypot(x - ax, z - az);
+    const d = len2(x - ax, z - az);
     if (d < best.dist) best = { x, z, dist: d, th };
   };
   for (let s = 0; s < 180; s++) probe((s / 180) * 2 * Math.PI);
@@ -847,7 +848,7 @@ export function findBiome(idOrKey: string, nearAx: number, nearAz: number, seed 
   const def = BIOMES[idx];
   const fi = forced();
   if (fi >= 0) return fi === idx ? { ax: nearAx, az: nearAz, ring: def.ring, biome: idx, dist: 0 } : null;
-  if (def.centre) return { ax: 0, az: -150, ring: 0, biome: idx, dist: Math.hypot(nearAx, nearAz + 150) };
+  if (def.centre) return { ax: 0, az: -150, ring: 0, biome: idx, dist: len2(nearAx, nearAz + 150) };
   const R = CONFIG.terrain.rings;
   candSites.length = 0;
   const lattices = def.ring > 0 ? [def.ring, def.ring - 1] : [0];
@@ -856,7 +857,7 @@ export function findBiome(idOrKey: string, nearAx: number, nearAz: number, seed 
     // the lattice's ring annulus (raw radius, ± the max warp) ∩ the search square
     const rIn = k === 0 ? 0 : Math.max(0, R.radii[k - 1] - R.widths[k - 1] / 2 - R.warpMax - maxPremium(seed));
     const rOut = k === 4 ? 1e12 : R.radii[k] + R.widths[k] / 2 + R.warpMax + maxDiscount(seed);
-    const ext = Math.min(rOut, Math.hypot(nearAx, nearAz) + maxDist);
+    const ext = Math.min(rOut, len2(nearAx, nearAz) + maxDist);
     const i0 = Math.floor(Math.max(-ext, nearAx - maxDist) / C) - 1;
     const i1 = Math.floor(Math.min(ext, nearAx + maxDist) / C) + 1;
     const j0 = Math.floor(Math.max(-ext, nearAz - maxDist) / C) - 1;
@@ -869,7 +870,7 @@ export function findBiome(idOrKey: string, nearAx: number, nearAz: number, seed 
         const z = cZ[s];
         const r = Math.sqrt(x * x + z * z);
         if (r < rIn || r > rOut) continue;
-        const d = Math.hypot(x - nearAx, z - nearAz);
+        const d = len2(x - nearAx, z - nearAz);
         if (d <= maxDist) candSites.push({ x, z, d });
       }
     }
@@ -888,7 +889,7 @@ export function findBiome(idOrKey: string, nearAx: number, nearAz: number, seed 
       const m = sampleBiome(x, z, seed, FIND_MIX);
       if (m.a !== idx || m.t > 0.35) continue;
       if (seaSigned(x, z, seed, SEA).c < 200) continue;
-      return { ax: x, az: z, ring: m.ring, biome: idx, dist: Math.hypot(x - nearAx, z - nearAz) };
+      return { ax: x, az: z, ring: m.ring, biome: idx, dist: len2(x - nearAx, z - nearAz) };
     }
   }
   return null;

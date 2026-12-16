@@ -10,6 +10,7 @@ import { deckCarGeometry, ferryGeometry, linkspanGeometry } from './geom';
 import { ferryLane, laneAt, type FerryLane } from './lane';
 import { _e3, _m4, _q4, _s3, _v3, type Shared } from './shared';
 import { buildFarTerminal, type ColBox } from './waterfront';
+import { len2 } from '../../core/math';
 
 /**
  * B01 · The Halcyon ferry line. Every `ferryEveryMin` game minutes a double-ended car ferry (12 cars on its deck)
@@ -351,7 +352,7 @@ export class Ferries {
       const ok = this.poseAbs(s, this.clk, POSE);
       const lx = POSE.x - o.x;
       const lz = POSE.z - o.z;
-      const d = ok ? Math.hypot(lx - f.x, lz - f.z) : Infinity;
+      const d = ok ? len2(lx - f.x, lz - f.z) : Infinity;
       const want = ok && d < CFG.ferryPhys && bodies < 3 && POSE.y > -7;
       if (want) bodies++;
       _e3.set(POSE.pitch, POSE.yaw, POSE.roll, 'YXZ');
@@ -577,7 +578,7 @@ export class Ferries {
       _e3.set(POSE.pitch, POSE.yaw, POSE.roll, 'YXZ');
       s.quat.setFromEuler(_e3);
       s.pos.set(lx, POSE.y, lz);
-      const d = Math.hypot(lx - cam.x, lz - cam.z);
+      const d = len2(lx - cam.x, lz - cam.z);
       // D01 hull near the player
       if (d < HANDLE_RANGE && s.sinkT < 0) this.handleFor(s, lx, lz, POSE.yaw);
       else if (s.handle && (d > HANDLE_RANGE * 1.15 || s.sinkT >= 0)) {
@@ -645,7 +646,7 @@ export class Ferries {
     if (this.lastDocked >= 0 && di !== this.lastDocked) {
       this.stats.departures++;
       const T = this.L.terminal;
-      const dd = Math.hypot(S.rx + T.ax - S.ax - cam.x, S.rz + T.berthZ - S.az - cam.z);
+      const dd = len2(S.rx + T.ax - S.ax - cam.x, S.rz + T.berthZ - S.az - cam.z);
       if (dd < 900) ctx.events.emit('toast', { text: '⛴️ The Halcyon ferry is pulling out: the ramp is up!', ms: 2400 });
     }
     this.lastDocked = di;
@@ -691,10 +692,10 @@ export class Ferries {
     if (!far) return;
     const S = this.S;
     const ctx = S.ctx;
-    const d = Math.hypot(far.mesh.position.x - cam.x, far.mesh.position.z - cam.z);
+    const d = len2(far.mesh.position.x - cam.x, far.mesh.position.z - cam.z);
     far.mesh.visible = d < 6000 && !S.suspended;
     const f = ctx.control?.active?.focus ?? cam;
-    const df = Math.hypot(far.mesh.position.x - f.x, far.mesh.position.z - f.z);
+    const df = len2(far.mesh.position.x - f.x, far.mesh.position.z - f.z);
     if (df < 2500 && !far.cols.length) {
       const w = ctx.physics.world;
       const cy = Math.cos(far.yaw);
@@ -762,7 +763,7 @@ export class Ferries {
     let bd = Infinity;
     for (const s of this.slots) {
       if (s.dead && s.sinkT > 48) continue;
-      const d = Math.hypot(s.pos.x - cam.x, s.pos.z - cam.z);
+      const d = len2(s.pos.x - cam.x, s.pos.z - cam.z);
       if (d < bd) {
         bd = d;
         best = s;

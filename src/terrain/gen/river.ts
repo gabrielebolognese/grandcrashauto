@@ -1,6 +1,7 @@
 import { CONFIG } from '../../config';
 import { newSeaInfo, seaSigned } from './geo';
 import { mix, noiseFor, sstep, type Noise2 } from './noise';
+import { len2 } from '../../core/math';
 
 /**
  * W01 Slice C · Rivers. PURE + worker-safe, ABSOLUTE coordinates.
@@ -90,7 +91,7 @@ export function riverField(n: Noise2, ax: number, az: number, wx: number, wz: nu
   // flow direction: along the zero-line, downstream = toward the sea (level falls with c)
   let tx = -n.gy;
   let tz = n.gx;
-  const tl = Math.hypot(tx, tz) || 1;
+  const tl = len2(tx, tz) || 1;
   tx /= tl;
   tz /= tl;
   out.flowX = tx;
@@ -273,5 +274,5 @@ export function riverNear(ax: number, az: number, radius = 12000, seed = CONFIG.
     bz -= pz * (a0 / g);
   }
   riverAt(bx, bz, seed, info);
-  return { x: bx, z: bz, dist: Math.hypot(bx - ax, bz - az), info };
+  return { x: bx, z: bz, dist: len2(bx - ax, bz - az), info };
 }

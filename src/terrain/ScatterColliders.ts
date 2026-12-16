@@ -8,6 +8,7 @@ import { buildRecipe } from './models/recipe';
 import type { ScatterRenderer } from './Scatter';
 import * as M from './scatterModels';
 import { BEHAVIOUR, COLLIDER_TYPES } from './scatterRules';
+import { len2, len3 } from '../core/math';
 
 /**
  * W03-b · static colliders for the scatter around the focus (the player): trunks for trees, palms and wind turbines,
@@ -224,17 +225,17 @@ export class ScatterColliders {
       // pushed from the hitter toward the thing (horizontal)
       let px = rec.ax - off.x - p.x;
       let pz = rec.az - off.z - p.z;
-      let pl = Math.hypot(px, pz);
+      let pl = len2(px, pz);
       if (pl < 1e-3) {
         px = v.x;
         pz = v.z;
-        pl = Math.hypot(px, pz) || 1;
+        pl = len2(px, pz) || 1;
       }
       px /= pl;
       pz /= pl;
       this.stats.hits++;
       if (beh.breaks !== 'none' && dv >= C.breakDv * beh.tough && m * dv >= C.breakMomentum * beh.tough) {
-        const speed = dv + Math.hypot(v.x, v.y, v.z);
+        const speed = dv + len3(v.x, v.y, v.z);
         _push.set(px * speed, 0, pz * speed);
         if (this.renderer.breakInstance(rec.cx, rec.cz, rec.t, rec.i, speed, _push, off.x, off.z)) {
           this.stats.broken++;
@@ -260,8 +261,8 @@ export class ScatterColliders {
     const bx = cx * CH + M2[o + 12];
     const by = M2[o + 13];
     const bz = cz * CH + M2[o + 14];
-    const sxz = Math.hypot(M2[o], M2[o + 2]) || 1;
-    const sy = Math.hypot(M2[o + 4], M2[o + 5], M2[o + 6]) || 1;
+    const sxz = len2(M2[o], M2[o + 2]) || 1;
+    const sy = len3(M2[o + 4], M2[o + 5], M2[o + 6]) || 1;
     let desc: RAPIER.ColliderDesc | null = null;
     if (beh.collider === 'trunk') {
       const r = Math.max(0.12, beh.trunkR * sxz);
@@ -290,9 +291,9 @@ export class ScatterColliders {
       if (!desc) {
         // the bounds box, centred and turned like the instance
         _c.addVectors(sh.min, sh.max).multiplyScalar(0.5);
-        const ex = Math.hypot(M2[o], M2[o + 1], M2[o + 2]) || 1;
+        const ex = len3(M2[o], M2[o + 1], M2[o + 2]) || 1;
         const ey = sy;
-        const ez = Math.hypot(M2[o + 8], M2[o + 9], M2[o + 10]) || 1;
+        const ez = len3(M2[o + 8], M2[o + 9], M2[o + 10]) || 1;
         const hx = Math.max(0.1, ((sh.max.x - sh.min.x) / 2) * ex);
         const hy = Math.max(0.1, ((sh.max.y - sh.min.y) / 2) * ey);
         const hz = Math.max(0.1, ((sh.max.z - sh.min.z) / 2) * ez);

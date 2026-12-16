@@ -8,6 +8,7 @@ import { seamNear, type SeamSpire } from '../gen/seam';
 import { radiusAlong } from '../gen/field';
 import { seaSigned } from '../gen/geo';
 import { fetchCorridors } from '../gen/carve';
+import { len2 } from '../../core/math';
 
 function lcg(seed: number): () => number {
   let s = seed >>> 0;
@@ -25,7 +26,7 @@ function lip(): void {
     const x = rnd() * 400 - 200;
     const y = rnd() * 400 - 200;
     n.fbmd(x, y, 2);
-    const m = Math.hypot(n.gx, n.gy);
+    const m = len2(n.gx, n.gy);
     if (m > g) g = m;
   }
   console.log(`max |∇fbm(·,2)| ≈ ${g.toFixed(3)} per noise unit (G_FBM in field.ts must be ≥ this)`);
@@ -38,10 +39,10 @@ function lip(): void {
     const y = rnd() * 400 - 200;
     const gx = (n.fbm(x + e, y, 2) - n.fbm(x - e, y, 2)) / (2 * e);
     const gy = (n.fbm(x, y + e, 2) - n.fbm(x, y - e, 2)) / (2 * e);
-    gs.push(Math.hypot(gx, gy));
+    gs.push(len2(gx, gy));
     const hx = (n.n(x + e, y) - n.n(x - e, y)) / (2 * e);
     const hy = (n.n(x, y + e) - n.n(x, y - e)) / (2 * e);
-    g1 = Math.max(g1, Math.hypot(hx, hy));
+    g1 = Math.max(g1, len2(hx, hy));
   }
   gs.sort((a, b) => a - b);
   const pc = (q: number) => gs[Math.floor(q * (gs.length - 1))].toFixed(2);
@@ -55,7 +56,7 @@ function lip(): void {
     n.fbmd(x, y, 2);
     const ax = n.gx, ay = n.gy;
     n.fbmd(x + Math.cos(a) * d, y + Math.sin(a) * d, 2);
-    H = Math.max(H, Math.hypot(n.gx - ax, n.gy - ay) / d);
+    H = Math.max(H, len2(n.gx - ax, n.gy - ay) / d);
   }
   console.log(`Hessian bound of fbm2 ≈ ${H.toFixed(1)} per unit²`);
   console.log(`finite-diff fbm2: median ${pc(0.5)} · 99% ${pc(0.99)} · 99.9% ${pc(0.999)} · max ${pc(1)} · one octave max ${g1.toFixed(2)}`);

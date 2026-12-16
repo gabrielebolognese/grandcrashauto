@@ -3,6 +3,7 @@ import { southShoreZ } from '../../terrain/gen/geo';
 import { C, GB, PAL } from './geom';
 import { CRANE, DECK, LINK, type LakeLayout } from './gen';
 import type { FarLanding } from './lane';
+import { len2 } from '../../core/math';
 
 /**
  * B01 · The static waterfront (one merged mesh): marina gangway / guide piles / lamp posts, the fixed fuel pier with
@@ -62,7 +63,7 @@ function rampZ(g: GB, boxes: ColBox[], x0: number, x1: number, z0: number, y0: n
   g.quad({ x: x0, y: y0, z: z0 }, { x: x0, y: y1, z: z1 }, { x: x1, y: y1, z: z1 }, { x: x1, y: y0, z: z0 }, col, 1);
   g.quad({ x: x1, y: y0 - th, z: z0 }, { x: x1, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, { x: x1, y: y1 - th - 1.5, z: z1 }, col, 0.8);
   g.quad({ x: x0, y: y1 - th - 1.5, z: z1 }, { x: x0, y: y1, z: z1 }, { x: x0, y: y0, z: z0 }, { x: x0, y: y0 - th, z: z0 }, col, 0.78);
-  const len = Math.hypot(z1 - z0, y1 - y0);
+  const len = len2(z1 - z0, y1 - y0);
   const pitch = Math.atan2(y1 - y0, z1 - z0);
   // box 0.5 m thick under the slope: rotated about x by −pitch (its +z climbs the slope), centre 0.25 m below the
   // surface along the slope normal (0, cos p, −sin p)
@@ -82,7 +83,7 @@ function rampZ(g: GB, boxes: ColBox[], x0: number, x1: number, z0: number, y0: n
 /** Same along x (ramp rising from x0 to x1). */
 function rampX(g: GB, boxes: ColBox[], z0: number, z1: number, x0: number, y0: number, x1: number, y1: number, col: THREE.Color, material: ColBox['material']): void {
   g.quad({ x: x0, y: y0, z: z1 }, { x: x1, y: y1, z: z1 }, { x: x1, y: y1, z: z0 }, { x: x0, y: y0, z: z0 }, col, 1);
-  const len = Math.hypot(x1 - x0, y1 - y0);
+  const len = len2(x1 - x0, y1 - y0);
   const slope = Math.atan2(y1 - y0, x1 - x0);
   boxes.push({
     cx: (x0 + x1) / 2 + Math.sin(slope) * 0.25,
@@ -282,7 +283,7 @@ export function buildFarTerminal(F: FarLanding): StaticOut {
   const bulbs: Bulb[] = [];
   const pileC = C(0x5f5a55);
   const y = DECK.terminal;
-  const len = Math.hypot(F.hingeX - F.shoreX, F.hingeZ - F.shoreZ) + 14; // pier from 14 m inland to the hinge
+  const len = len2(F.hingeX - F.shoreX, F.hingeZ - F.shoreZ) + 14; // pier from 14 m inland to the hinge
   const zA = -len;
   g.box(-10, y - 0.8, zA, 10, y, 0, C(PAL.concreteDark), { top: C(PAL.concrete) });
   for (let z = zA + 18; z < 0; z += 9) for (const x of [-9.2, 9.2]) g.cyl(x, -6, z, 0.45, 0.45, y + 6 - 0.8, 7, pileC);

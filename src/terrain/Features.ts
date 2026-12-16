@@ -7,6 +7,7 @@ import type { Pose } from '../world/types';
 import { features, lakeWobble, SEA_WALL_Z, southShoreZ, type Lake } from './gen/height';
 import { noiseFor } from './gen/noise';
 import { Geo } from './scatterModels';
+import { len2 } from '../core/math';
 
 /**
  * Hand-placed (seeded) coast & mountain features: the Lighthouse on its headland (rotating beam at night), the
@@ -200,7 +201,7 @@ export class Features {
       const rampC = at(z0 - rampLen / 2);
       const pitch = Math.atan2(deckY - 0.3, rampLen);
       const qr = q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -pitch));
-      this.addBoxQ(px + rampC.x, (deckY + 0.3) / 2 - 0.2, shore + rampC.z, w, 0.2, Math.hypot(rampLen, deckY) / 2, qr, offX, offZ, 'wood');
+      this.addBoxQ(px + rampC.x, (deckY + 0.3) / 2 - 0.2, shore + rampC.z, w, 0.2, len2(rampLen, deckY) / 2, qr, offX, offZ, 'wood');
       const p0 = at(z0 + 6);
       this.pois.push({
         id: 'pier', name: 'Fishing Pier', icon: '🎣', ax: px + p0.x, az: shore + p0.z,
@@ -373,7 +374,7 @@ export class Features {
     if (this.lamp) this.lampMat.color.setRGB(0.55 + night * 3.5, 0.5 + night * 3.1, 0.38 + night * 2.2);
     for (let i = this.anchors.length - 1; i >= 0; i--) {
       const a = this.anchors[i];
-      const d = Math.hypot(a.ax - camX, a.az - camZ);
+      const d = len2(a.ax - camX, a.az - camZ);
       const lake = a.mesh.userData.lake as Lake | undefined;
       a.mesh.visible = d < a.range && !(lake && lake.key === this.hiddenLake);
       if (lake && d > 12000) {

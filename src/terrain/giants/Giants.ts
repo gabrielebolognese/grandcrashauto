@@ -13,6 +13,7 @@ import { FALL_SAMPLES, groundAlong, newFall, stepFall, type Fall } from './fell'
 import { GREC, giantRules, giantsAround, giantSite, type GiantRuleRef, type GiantsBlock } from './gen';
 import { columnOf, GIANT_MODELS, type GiantColumn, type GiantModel } from './models';
 import { newInfo, sampleTerrain } from '../gen/height';
+import { len2, len3 } from '../../core/math';
 
 const INFO = newInfo();
 
@@ -379,7 +380,7 @@ export class Giants implements GiantsApi {
   request(camX: number, camZ: number, horizon: number): void {
     const G2 = CONFIG.terrain.giants;
     const radius = horizon + 2000;
-    const moved = Math.hypot(camX - this.reqX, camZ - this.reqZ);
+    const moved = len2(camX - this.reqX, camZ - this.reqZ);
     if (moved < G2.jobEvery && Math.abs(radius - this.reqR) < this.reqR * 0.2) {
       if (this.pendingKey >= 0 && this.pool.isPending(this.pendingKey)) this.pool.want(this.pendingKey, 950, () => ({ type: 'giants', cx: this.reqX, cz: this.reqZ, radius: this.reqR }));
       return;
@@ -523,7 +524,7 @@ export class Giants implements GiantsApi {
     if (this.falls.length) this.stepFalls(dt);
     if (this.crushQ.length) this.stepCrush();
     // band lists: on demand, when the camera moved / turned / zoomed (frustum culling), or every half second
-    if (this.dirty || Math.hypot(camX - this.refX, camZ - this.refZ) > G2.refreshMove || this.frame % 30 === 0 || this.turned()) this.refresh(camX, camZ, horizon);
+    if (this.dirty || len2(camX - this.refX, camZ - this.refZ) > G2.refreshMove || this.frame % 30 === 0 || this.turned()) this.refresh(camX, camZ, horizon);
     if (this.frame % 8 === 3) this.updateColliders(focusX, focusZ);
   }
 
@@ -852,7 +853,7 @@ export class Giants implements GiantsApi {
       if (!s.body) continue;
       // W04-b: a felled D03 giant keeps its stump colliders + structure until a restore (D03 holds their handles)
       if (s.seg?.broken) continue;
-      const d = Math.hypot(s.ax - fx, s.az - fz);
+      const d = len2(s.ax - fx, s.az - fz);
       if ((d > G2.colliderDrop + s.ref.radius * s.scale && s.state !== 'falling') || s.state === 'shattered') this.dropColliders(s);
       else count += s.cols.length;
     }
@@ -861,7 +862,7 @@ export class Giants implements GiantsApi {
     let bd = Infinity;
     for (const s of this.sites.values()) {
       if (s.body || s.st || s.state === 'shattered' || G2.colliderRadius <= 0) continue;
-      const d = Math.hypot(s.ax - fx, s.az - fz) - s.ref.radius * s.scale;
+      const d = len2(s.ax - fx, s.az - fz) - s.ref.radius * s.scale;
       if (d < G2.colliderRadius && d < bd) {
         bd = d;
         best = s;
@@ -1245,7 +1246,7 @@ export class Giants implements GiantsApi {
     _p1.set(0, g.col.y[g.n], 0).applyMatrix4(_m2);
     // tip speed (domino kick) and its vertical part (the trench's timing)
     if (g.tipX === g.tipX && dt > 0) {
-      const v = Math.hypot(_p1.x - g.tipX, _p1.y - g.tipY, _p1.z - g.tipZ) / dt;
+      const v = len3(_p1.x - g.tipX, _p1.y - g.tipY, _p1.z - g.tipZ) / dt;
       g.tipV += (Math.min(1500, v) - g.tipV) * Math.min(1, dt * 6);
       g.tipVy += ((_p1.y - g.tipY) / dt - g.tipVy) * Math.min(1, dt * 8);
     }
@@ -1274,7 +1275,7 @@ export class Giants implements GiantsApi {
       const py = _p0.y + (_p1.y - _p0.y) * t;
       const pz = _p0.z + dz * t;
       const reach = o.ref.radius * o.scale + myR;
-      if (Math.hypot(px - o.ax, pz - o.az) > reach) continue;
+      if (len2(px - o.ax, pz - o.az) > reach) continue;
       if (py > o.ay + o.height * 0.9 || py < o.ay - 60) continue;
       if (g.struck.includes(o.num)) continue;
       g.struck.push(o.num);
@@ -1440,7 +1441,7 @@ export class Giants implements GiantsApi {
     if (s.state !== 'standing') return false;
     const mode = s.ref.rule.breaks ?? 'fell';
     if (mode === 'none') return false;
-    let l = Math.hypot(dirX, dirZ);
+    let l = len2(dirX, dirZ);
     if (l < 1e-6) {
       const a = s.yaw + 1.3;
       dirX = Math.sin(a);
@@ -1651,7 +1652,7 @@ export class Giants implements GiantsApi {
     }
     // a big one near the camera: a breath of slow motion as it hits
     const cam = this.ctx.engine.camera.position;
-    const camD = Math.hypot(pos.x - cam.x, pos.z - cam.z);
+    const camD = len2(pos.x - cam.x, pos.z - cam.z);
     const SM = CONFIG.terrain.giants.impactSlowmo;
     if (SM.scale < 1 && camD < SM.within && s.height > 500) {
       this.ctx.game.holdTimeScale('giants', SM.scale);
@@ -1722,7 +1723,7 @@ export class Giants implements GiantsApi {
       ay: s.ay,
       az: s.az,
       height: s.height,
-      distance: Math.hypot(dx, dz),
+      distance: len2(dx, dz),
       bearing: ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360,
       state: s.state,
       radius: s.ref.radius * s.scale,
@@ -1735,7 +1736,7 @@ export class Giants implements GiantsApi {
     const az = z + off.z;
     const out: { s: Site; d: number }[] = [];
     for (const s of this.sites.values()) {
-      const d = Math.hypot(s.ax - ax, s.az - az);
+      const d = len2(s.ax - ax, s.az - az);
       if (d <= r) out.push({ s, d });
     }
     out.sort((a, b) => a.d - b.d);
@@ -1749,14 +1750,14 @@ export class Giants implements GiantsApi {
     const fz = fromAz ?? cam.z + off.z;
     this.ensureAround(fx, fz);
     const out: { s: Site; d: number }[] = [];
-    for (const s of this.sites.values()) out.push({ s, d: Math.hypot(s.ax - fx, s.az - fz) });
+    for (const s of this.sites.values()) out.push({ s, d: len2(s.ax - fx, s.az - fz) });
     out.sort((a, b) => a.d - b.d);
     return out.slice(0, Math.max(1, n)).map((o) => this.info(o.s, fx, fz));
   }
 
   ensureAround(ax: number, az: number): void {
-    if (Math.hypot(ax - this.blockX, az - this.blockZ) < this.blockR - 9000) return;
-    if (Math.hypot(ax - this.syncX, az - this.syncZ) < 2500) return;
+    if (len2(ax - this.blockX, az - this.blockZ) < this.blockR - 9000) return;
+    if (len2(ax - this.syncX, az - this.syncZ) < 2500) return;
     this.syncX = ax;
     this.syncZ = az;
     const b = giantsAround(ax, az, 9000, CONFIG.game.seed);
@@ -1781,7 +1782,7 @@ export class Giants implements GiantsApi {
     const off = this.ctx.origin.offset;
     const fx = fromAx ?? cam.x + off.x;
     const fz = fromAz ?? cam.z + off.z;
-    const dist = (s: Site) => Math.hypot(s.ax - fx, s.az - fz);
+    const dist = (s: Site) => len2(s.ax - fx, s.az - fz);
     for (const s of this.sites.values()) if (s.id === q) return s;
     const any = !q || q === 'nearest' || q === 'near' || q === 'any';
     if (any || !/^[0-9a-z]{6,}$/.test(q) || !this.sites.size) this.ensureAround(fx, fz);
@@ -1832,7 +1833,7 @@ export class Giants implements GiantsApi {
     let bd = Infinity;
     for (const s of this.sites.values()) {
       if (s.state === 'shattered') continue;
-      const d = Math.hypot(s.ax - ax, s.az - az);
+      const d = len2(s.ax - ax, s.az - az);
       const r = Math.max(60, s.ref.radius * s.scale * 2);
       if (d < r && d < bd) {
         bd = d;
@@ -1856,7 +1857,7 @@ export class Giants implements GiantsApi {
     // a fell is a demolition: the base blows first (fx), then it goes
     const off = this.ctx.origin.offset;
     const r = s.ref.radius * s.scale;
-    const p = _w.set(s.ax - off.x - (dirX / (Math.hypot(dirX, dirZ) || 1)) * r, s.ay + Math.min(40, r * 0.3), s.az - off.z - (dirZ / (Math.hypot(dirX, dirZ) || 1)) * r);
+    const p = _w.set(s.ax - off.x - (dirX / (len2(dirX, dirZ) || 1)) * r, s.ay + Math.min(40, r * 0.3), s.az - off.z - (dirZ / (len2(dirX, dirZ) || 1)) * r);
     this.ctx.fx.explosionEx?.({ position: p, radius: Math.min(80, 12 + r * 0.35), kind: 'secondary', nearSurface: 'ground', light: true });
     return this.breakSite(s, dirX, dirZ, 1) ? this.info(s, fromAx, fromAz) : null;
   }
@@ -1871,7 +1872,7 @@ export class Giants implements GiantsApi {
       }
     }
     if (!s || s.state !== 'standing' || this.pendingFalls.some((p) => p.site === s)) return false;
-    const l = Math.hypot(dirX, dirZ);
+    const l = len2(dirX, dirZ);
     if (!(l > 1e-6)) return false;
     const ux = dirX / l;
     const uz = dirZ / l;

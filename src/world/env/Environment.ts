@@ -25,6 +25,7 @@ import { lakeAt } from '../../terrain/gen/height';
 import { seaSigned } from '../../terrain/gen/geo';
 import { hasSkyPreset, SkyOverride, type SkyOverrideHandle, type SkyStateView } from './skyOverride';
 import './api';
+import { len2 } from '../../core/math';
 
 /**
  * Environment (SPEC §5 look/water, PART2 ocean & altitude, PART3 §5 day/night + §6 weather + §7 turbo post).
@@ -562,7 +563,7 @@ export class Environment implements IEnvironment {
       this.lightDir.copy(clk.moonDir);
       const minY = Math.sin((moonCfg.minElevation * Math.PI) / 180);
       if (this.lightDir.y < minY) {
-        const h = Math.hypot(this.lightDir.x, this.lightDir.z) || 1;
+        const h = len2(this.lightDir.x, this.lightDir.z) || 1;
         const k = Math.sqrt(1 - minY * minY) / h;
         this.lightDir.set(this.lightDir.x * k, minY, this.lightDir.z * k);
       }

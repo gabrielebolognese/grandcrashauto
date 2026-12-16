@@ -1,4 +1,5 @@
 import type { GiantRule, Hex } from '../biomes/types';
+import { len3 } from '../../core/math';
 
 /**
  * W04 · Giant models (PURE data, no three.js: workers read heights, the main thread builds the meshes). A model is a
@@ -225,7 +226,7 @@ function colossus(): GiantModel {
   const cols = [0xa6d8ff, 0xc8a6ff, 0x9ef0e6];
   const parts: GiantPart[] = [];
   const add = (bx: number, bz: number, dx: number, dz: number, L: number, r: number, ci: number) => {
-    const n = Math.hypot(dx, 1, dz);
+    const n = len3(dx, 1, dz);
     const ux = dx / n;
     const uy = 1 / n;
     const uz = dz / n;

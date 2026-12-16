@@ -6,6 +6,7 @@ import { harbourOfCell, type Berth, type HarbourSite } from './harbour';
 import { baseHeight, lakeAt, lakesInRect, type Lake } from './height';
 import { hash2 } from './noise';
 import { newRiverInfo, riverAt, riverNear } from './river';
+import { len2 } from '../../core/math';
 
 export type { Berth, HarbourSite } from './harbour';
 
@@ -173,7 +174,7 @@ export function lakeBody(L: Lake, ax: number, az: number, seed = CONFIG.game.see
   return {
     id: lakeId(L), kind: 'lake', name: lakeName(L, seed), level: L.level,
     minX: L.x - ext, minZ: L.z - ext, maxX: L.x + ext, maxZ: L.z + ext,
-    x: L.x, z: L.z, dist: Math.max(0, Math.hypot(L.x - ax, L.z - az) - L.R), size: 2 * L.R,
+    x: L.x, z: L.z, dist: Math.max(0, len2(L.x - ax, L.z - az) - L.R), size: 2 * L.R,
   };
 }
 
@@ -234,7 +235,7 @@ export function activeBodyAt(ax: number, az: number, radius = 3000, seed = CONFI
   if (c < radius) return ACTIVE_SEA;
   let best: Lake | null = null;
   for (const L of lakesInRect(ax - radius, az - radius, ax + radius, az + radius, seed, LAKES)) {
-    const d = Math.hypot(L.x - ax, L.z - az) - L.R;
+    const d = len2(L.x - ax, L.z - az) - L.R;
     if (d > radius) continue;
     if (!best || L.R > best.R) best = L;
   }

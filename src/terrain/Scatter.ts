@@ -7,6 +7,8 @@ import { buildRecipe } from './models/recipe';
 import * as M from './scatterModels';
 import { BEHAVIOUR, BIOME_MODELS, COMPANIONS, igniteSpeed, MODEL_RADIUS, MODEL_RULE, TOUCH_TYPES, type DebrisLook } from './scatterRules';
 import { genKey, genOf, KEY_SCATTER, needsRegen, type WorkerPool } from './WorkerPool';
+import { setUpdateRange } from '../core/nogc';
+import { len2 } from '../core/math';
 
 /**
  * Scatter renderer. Trees: 3 LODs (full ≤ lod0, low ≤ lod1, far impostors at half density with bigger instances) as
@@ -395,7 +397,7 @@ export class ScatterRenderer {
             const sy = M2[o + 5];
             if (sy === 0) continue; // already down
             const tx = cx * CH + M2[o + 12], tz = cz * CH + M2[o + 14];
-            const sc = Math.hypot(M2[o], M2[o + 2]);
+            const sc = len2(M2[o], M2[o + 2]);
             const crown = 2.6 * sc;
             const dx = tx - ax, dz = tz - az;
             if (dx * dx + dz * dz > (r + crown) * (r + crown)) continue;
@@ -488,7 +490,7 @@ export class ScatterRenderer {
             if (M2[o + 5] === 0) continue;
             const tx = cx * CH + M2[o + 12], tz = cz * CH + M2[o + 14];
             const dx = tx - ax, dz = tz - az;
-            const d = Math.hypot(dx, dz);
+            const d = len2(dx, dz);
             if (d > radius) continue;
             this.broken.set(cx + ',' + cz + ',' + type + ',' + i, GONE);
             _m2.fromArray(M2, o);
@@ -576,8 +578,8 @@ export class ScatterRenderer {
               // a fence span: its midpoint, half its length
               tx += M2[o] * 0.5;
               tz += M2[o + 2] * 0.5;
-              reach = 0.5 * Math.hypot(M2[o], M2[o + 2]);
-            } else reach = 0.1 * (Math.hypot(M2[o], M2[o + 2]) || 1) * Hm;
+              reach = 0.5 * len2(M2[o], M2[o + 2]);
+            } else reach = 0.1 * (len2(M2[o], M2[o + 2]) || 1) * Hm;
             const dx = tx - ax, dz = tz - az;
             const d = Math.sqrt(dx * dx + dz * dz);
             if (d > R + reach) continue;
@@ -624,7 +626,7 @@ export class ScatterRenderer {
     const tr = D.cols[ci], tg = D.cols[ci + 1], tb = D.cols[ci + 2];
     const col = mulHex(beh.color, tr, tg, tb);
     const fence = t === ST.fence;
-    const sc = fence ? 1 : Math.hypot(M2[o], M2[o + 2]) || 1;
+    const sc = fence ? 1 : len2(M2[o], M2[o + 2]) || 1;
     const Hm = beh.height;
     let tx = c.cx * CH + M2[o + 12];
     let tz = c.cz * CH + M2[o + 14];
@@ -1060,10 +1062,10 @@ export class ScatterRenderer {
               const l2 = sx * sx + sz * sz;
               let u = l2 > 1e-6 ? -(px * sx + pz * sz) / l2 : 0;
               u = u < 0 ? 0 : u > 1 ? 1 : u;
-              d = Math.hypot(px + sx * u, pz + sz * u);
+              d = len2(px + sx * u, pz + sz * u);
             } else {
               d = Math.sqrt(px * px + pz * pz);
-              r += 0.6 * (Math.hypot(M2[o], M2[o + 2]) || 1);
+              r += 0.6 * (len2(M2[o], M2[o + 2]) || 1);
             }
             if (d > r) continue;
             if (this.breakOne(c, t, i, 'impact', speed, vel, d, r, offX, offZ)) {
@@ -1428,7 +1430,7 @@ export class ScatterRenderer {
       }
     }
     // re-evaluate bands when the camera moved enough
-    const moved = Math.hypot(camX - this.lastEvalX, camZ - this.lastEvalZ) > 10 || Math.abs(camY - this.lastEvalY) > 15;
+    const moved = len2(camX - this.lastEvalX, camZ - this.lastEvalZ) > 10 || Math.abs(camY - this.lastEvalY) > 15;
     if (moved) {
       this.lastEvalX = camX;
       this.lastEvalZ = camZ;
@@ -1665,11 +1667,9 @@ export class ScatterRenderer {
     }
     mesh.count = n;
     mesh.position.set(0, 0, 0);
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0, Math.max(1, n) * 16);
+    setUpdateRange(mesh.instanceMatrix, Math.max(1, n) * 16);
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor!.clearUpdateRanges();
-    mesh.instanceColor!.addUpdateRange(0, Math.max(1, n) * 3);
+    setUpdateRange(mesh.instanceColor!, Math.max(1, n) * 3);
     mesh.instanceColor!.needsUpdate = true;
     this.stats.rebuilds++;
   }
@@ -1781,11 +1781,9 @@ export class ScatterRenderer {
     mesh.count = n;
     mesh.visible = n > 0;
     mesh.position.set(0, 0, 0);
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0, Math.max(1, n) * 16);
+    setUpdateRange(mesh.instanceMatrix, Math.max(1, n) * 16);
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor!.clearUpdateRanges();
-    mesh.instanceColor!.addUpdateRange(0, Math.max(1, n) * 3);
+    setUpdateRange(mesh.instanceColor!, Math.max(1, n) * 3);
     mesh.instanceColor!.needsUpdate = true;
     this.stats.rebuilds++;
   }
@@ -1851,7 +1849,7 @@ export class ScatterRenderer {
     if (p.x === p.x && dt < 10) {
       const vx = camX - p.x;
       const vz = camZ - p.z;
-      const l = Math.hypot(vx, vz);
+      const l = len2(vx, vz);
       if (l > 5) {
         ax = camX + (vx / l) * B.prewarmAhead;
         az = camZ + (vz / l) * B.prewarmAhead;

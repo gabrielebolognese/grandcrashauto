@@ -1,6 +1,7 @@
 import { CONFIG } from '../../config';
 import { newSeaInfo, seaSigned } from './geo';
 import { hash2 } from './noise';
+import { len2 } from '../../core/math';
 
 /**
  * O01 · Harbour sites. PURE + worker-safe, ABSOLUTE. A leaf module (geo + noise only) so the height function can
@@ -110,7 +111,7 @@ function computeSite(ci: number, cj: number, seed: number): HarbourSite | null {
       const e = 20;
       gx = (seaSigned(x + e, z, seed, S).c - seaSigned(x - e, z, seed, S).c) / (2 * e);
       gz = (seaSigned(x, z + e, seed, S).c - seaSigned(x, z - e, seed, S).c) / (2 * e);
-      const g = Math.hypot(gx, gz);
+      const g = len2(gx, gz);
       if (g < 0.2) break;
       if (Math.abs(c) < 3) {
         ok = true;
@@ -120,14 +121,14 @@ function computeSite(ci: number, cj: number, seed: number): HarbourSite | null {
       z -= (gz / g) * (c / g);
     }
     if (!ok) continue;
-    const g = Math.hypot(gx, gz);
+    const g = len2(gx, gz);
     const nx = -gx / g; // toward the sea (c decreases)
     const nz = -gz / g;
     const tx = -nz;
     const tz = nx;
     // inside the cell (with the basin) and away from the start city
     if (x < x0 + margin || x > x0 + cell - margin || z < z0 + margin || z > z0 + cell - margin) continue;
-    if (Math.hypot(x, z) < H.cityClear) continue;
+    if (len2(x, z) < H.cityClear) continue;
     // a straight coast along the quay, open water in front (no narrow inlet), dry land behind
     const half = quayLen / 2 + 40;
     const ca = seaSigned(x + tx * half, z + tz * half, seed, S).c;

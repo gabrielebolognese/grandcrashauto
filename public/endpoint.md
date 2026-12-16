@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 306 · 2026-12-16
+Endpoint version: 307 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -598,7 +598,8 @@ few hundred metres (farmhouse, red barn, yard fence, hay) with **a row of 1–3 
 barn; **orchards** in neat rows (green and red-apple trees); **scarecrows** in the crops; round **hay bales** in the
 stubble; **old smock windmills with turning sails** on the rises; white wind turbines on the ridges; power lines.
 Warm late-summer light (warmer horizon, golden sun), pollen in the air, clear starry nights; mornings bring ground
-fog or, when clear, **hot-air balloons**. Everything here is built to be blown up:
+fog or, when clear, **hot-air balloons**. **The wheat moves**: gusts roll across the tall crops downwind in bright
+bands of bent stalks (faster in a stronger wind; best from 100–300 m up, `weather storm` makes them race). Everything here is built to be blown up:
 
 - **Silo grain-dust collapse**: a hit (rocket, bomb, a car at ~60 km/h, a plane) sets off the dust: a fireball out of
   the top, the cone roof flung skyward, the body splits into its three sections (the top one topples, the middle one
@@ -4290,6 +4291,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v307 · 2026-12-16:** Gusts now roll across the farmland's wheat, canola and corn in bright waves of bent stalks, faster in a stronger wind (best seen 100–300 m up: biome go farmland agl 200; weather storm makes them race). Orchards and scarecrows trimmed to stay light on phones.
 
 - **v306 · 2026-12-16:** On high quality the salt flat (`flat salt`) is a real mirror: every car, plane and person is reflected upside down in the water film, and night asphalt puddles mirror the lamps and headlights. Entering or leaving a flat world clears what you spawned in the world you left.
 

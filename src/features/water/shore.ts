@@ -4,6 +4,7 @@ import { baseHeight, type Lake, lakesInRect, lakeWobble } from '../../terrain/ge
 import { noiseFor } from '../../terrain/gen/noise';
 import { riverNear } from '../../terrain/gen/river';
 import { lakeName, newWaterInfo, waterInfoAbs } from '../../terrain/gen/water';
+import { len2 } from '../../core/math';
 
 /**
  * O01 · shore poses (ABSOLUTE) for `shore sea|lake|river`, the Teleport places and the Codex TRY IT: a land point a
@@ -76,7 +77,7 @@ export function pickLake(ax: number, az: number, minLevel = 300): Lake | null {
     let bestTier = -1;
     let bestD = Infinity;
     for (const L of lakes) {
-      const d = Math.hypot(L.x - ax, L.z - az);
+      const d = len2(L.x - ax, L.z - az);
       if (d > radius) continue;
       const tier = L.level >= minLevel ? 2 : L.level >= 100 ? 1 : 0;
       if (tier > bestTier || (tier === bestTier && d < bestD)) {

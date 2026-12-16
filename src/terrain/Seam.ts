@@ -8,6 +8,7 @@ import { SEAM_BLOCK, SEAM_STRIDE, seamCount, type SeamBlockData, type SeamSpire 
 import { KEY_SEAM, type JobMsg, type WorkerPool } from './WorkerPool';
 import { RING_COLORS } from './biomes/types';
 import { halcyonDiscount } from './gen/field';
+import { len2 } from '../core/math';
 
 /**
  * W02 · The destructive touch: every weirdness border from 120 km outward carries a broken line of fractured rock
@@ -281,7 +282,7 @@ export class SpireSeam {
         if (this.wantKeys.includes(key)) continue;
         const th = (blk * SEAM_BLOCK + SEAM_BLOCK / 2) * dth;
         const rb = Rb + halcyonDiscount((th * 180) / Math.PI);
-        const d = Math.hypot(Math.sin(th) * rb - cx, -Math.cos(th) * rb - cz);
+        const d = len2(Math.sin(th) * rb - cx, -Math.cos(th) * rb - cz);
         this.wantKeys.push(key);
         this.wantPrio.push(600 + 0.6 * d);
         this.wantMake.push(() => ({ type: 'seam', b, blk }));
@@ -365,7 +366,7 @@ export class SpireSeam {
     let count = 0;
     for (const rt of this.rts.values()) {
       const s = rt.s;
-      const d = Math.hypot(s.ax - fx, s.az - fz) - s.r;
+      const d = len2(s.ax - fx, s.az - fz) - s.r;
       const want = d < dist && rt.gy === rt.gy;
       const br = this.broken.has(s.key);
       if (rt.col && (!want || rt.colBroken !== br)) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { len2 } from '../../core/math';
 
 /** Small deterministic PRNG (textures only; not city layout). */
 function mulberry32(seed: number): () => number {
@@ -63,7 +64,7 @@ export function makeWaterTexture(N = 256): THREE.DataTexture {
     const kx = Math.round(Math.cos(ang) * kmag);
     const ky = Math.round(Math.sin(ang) * kmag);
     if (kx === 0 && ky === 0) continue;
-    waves.push({ kx, ky, a: 1 / Math.pow(Math.hypot(kx, ky), 1.25), p: rnd() * Math.PI * 2 });
+    waves.push({ kx, ky, a: 1 / Math.pow(len2(kx, ky), 1.25), p: rnd() * Math.PI * 2 });
   }
   const TAU = Math.PI * 2;
   const sinRow = new Float32Array(N);

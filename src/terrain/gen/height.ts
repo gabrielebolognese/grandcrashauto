@@ -9,6 +9,7 @@ import { newRiverInfo, riverCarve, riverField } from './river';
 import { PAD_HOOK } from '../../features/airports/padHook'; // T5 hook (S02)
 import { lakeCityDredge } from '../../features/biome-lakecity/gen'; // B01: dredged harbour / marina / ferry channel
 import { harbourDredge, resetHarbourCaches } from './harbour';
+import { len2 } from '../../core/math';
 
 /**
  * NATURAL terrain height (before highway corridor carving) in ABSOLUTE coordinates. PURE + worker-safe.
@@ -478,7 +479,7 @@ export function lakeAtCell(seed: number, ci: number, cj: number): Lake | null {
     const cityD = rectDist(x, z, CONFIG.world.cityBounds);
     const airD = rectDist(x, z, CONFIG.world.airportBounds);
     const F = features(seed);
-    const sd = Math.hypot(x - F.summitX, z - F.summitZ);
+    const sd = len2(x - F.summitX, z - F.summitZ);
     if (c0 > 1300 && cityD > 1500 && airD > 1200 && sd > 2900) {
       // settle into the lowest of 7 candidates (basins)
       let h0 = rawHeight(x, z, LAKE_INFO, seed);
