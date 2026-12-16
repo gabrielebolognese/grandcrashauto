@@ -275,6 +275,12 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
       pylons.push(p0, p1);
       skyNoPier.push(p0 - 8, p1 + 8);
     }
+  } else if (d.ref.mega && L > 4000) {
+    // the mega-bridge's navigation span: a cable-stayed 600 m main span in the middle of the sea (the deck is at
+    // skyDeck there already)
+    const sMid = L / 2, main = 300;
+    pylons.push(sMid - main, sMid + main);
+    skyNoPier.push(sMid - main - 8, sMid + main + 8);
   }
   // overpasses: a country road crossing a highway climbs over it on a bridge (or ducks under a highway viaduct)
   const forceBridge = new Uint8Array(n + 1);

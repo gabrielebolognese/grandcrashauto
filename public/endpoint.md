@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 136 · 2026-12-16
+Endpoint version: 137 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1383,7 +1383,9 @@ Filmable: `teleport sea` (W01 lists seas) then fly along its shore to find a hig
 **The Halcyon Bridge (R01-b):** one mega-bridge crosses the home sea: about 16 km of six-lane highway, nearly all of
 it a deck 55 m over the Halcyon Sea, on tall piers. It leaves the west shore highway at a junction ~6.4 km north-west
 of the city, heads due west across the sea to the far west shore (the dramatic biomes beyond the Halcyon) and joins the
-lattice there. Highway kickers sit on the deck (launch at turbo and land on the bridge); R04 traffic drives it.
+lattice there. Halfway across, a 600 m cable-stayed navigation span hangs between two giant cream A-frame pylons
+(~130 m above the deck, ~190 m above the sea, white stay fans, blinking beacons): visible from far out at sea.
+Highway kickers sit on the deck (launch at turbo and land on the bridge); R04 traffic drives it.
 It is the "S08 hook" (`megaBridgeFor('halcyon')`: the narrowest crossing ≤ 20 km through the sea's middle between
 two junctions); S08 will later dress it as a suspension bridge.
 
@@ -2144,6 +2146,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v137 · 2026-12-16:** Halfway across the 16 km Halcyon Bridge, a 600 m cable-stayed span now hangs between two A-frame pylons 190 m above the sea, with blinking beacons. Try drive road halcyon speed 45; turbo on (or Tab → World → Roads → Drive onto the Halcyon Bridge).
 
 - **v136 · 2026-12-16:** Specs for the hero vs planes, inside planes and passenger reactions now use the new sky-traffic API; no gameplay change.
 

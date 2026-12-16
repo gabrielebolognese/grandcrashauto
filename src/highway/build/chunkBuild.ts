@@ -288,6 +288,7 @@ export class ChunkBuilder {
     yield;
     this.reflectors();
     this.bridges();
+    this.skyPylons(); // R01-b: the Halcyon mega-bridge's navigation span
     yield;
     this.tunnels();
     this.galleries();

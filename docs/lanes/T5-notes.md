@@ -99,7 +99,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     per big sea = narrowest crossing ≤ `megaMaxLen` 20 km through the lobe's MIDDLE half (lattice columns / rows
     walked from each `CONFIG.terrain.geo` lobe centre over the sea, `seaWalk`), never through home, water ≥ 5 km and
     ≥ 60 % of the chord. Halcyon only. Seed default: `-1,2>-5,2` (15.9 km chord, 16.3 km route, deck 55 m, 93 %
-    bridge, 8 kickers on it). `incident()` appends it for both junctions (trunk, forced, `EdgeRef.mega`),
+    bridge, 8 kickers on it, a 600 m cable-stayed navigation span at L/2 via the same `pylons` / `skyPylons()`).
+    `incident()` appends it for both junctions (trunk, forced, `EdgeRef.mega`),
     `edgesNearRect` adds it when its bbox meets the rect. Highways init skips it in the synchronous pre-route.
   - `narrows.ts` (PURE): every W01 STRAIT (`straitsInRect`, isthmuses skipped) → `NarrowsCrossing` = two bridgeheads on
     dry land along the axis at D0 = half + 61/(0.85·G) + 170 (+150 m steps), id `nw_i_j_k`, names "The <Bird>
