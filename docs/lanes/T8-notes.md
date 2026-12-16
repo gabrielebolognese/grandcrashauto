@@ -28,6 +28,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `sky` drops them).
   - NpcSystem: rubberneck within 25 r (≤ 1200 m) at the flash, flinch (pending kind 5) at d/343 s, soot within 1.5 r
     (carried through crowd conversion via `Pending.soot`), `npcs.xray(center, r, s)` (NPCs + crowds + pool).
+  - Static crowds (NPC_STATIC): GPU head turn (`npcRubber()`) + GPU flinch wave (`uNpcFlinch` = flinch clip rows,
+    blended in `npcAnimSetup` when the boom reaches each fan). T4's lightning calls `npcs.xray?.()` and
+    `onExplosion` (marked hook), so strikes X-ray and rubberneck people too.
 
 ## Gotchas
 - Euler order is ZXY (twist, pitch, roll). For arms raised past horizontal, rz flips its lateral meaning: author
