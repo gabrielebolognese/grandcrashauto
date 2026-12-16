@@ -769,3 +769,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   share the lamp material on high LOD (`RU = LU`) and the trim material on low (`RU = TU`): lamps never tint, rims never
   glow. SPLIT_VERT applies `instanceMatrix` (USE_INSTANCING). MountPoints SKIP_NAMES hook skips the sets. −6 draws per
   high car, −3 per low car. Not seen in a browser (check `draws vehicle`, `xray on`, `wreck wheel`, car split).
+- ASK-T3-mxqodzqz (W06 car vs real-scale terrain): `PlayerVehicle.killFloor` = min(world.groundHeightNear(x,y,z),
+  terrain.heightAt) − 60, hard stop −3000 (cached, refreshed every 6 steps or on a 30 m / 40 m move); min() so a bridge
+  deck above a falling car doesn't count, a tunnel road under a mountain does. Terrain suspended (flat worlds) → old
+  absolute `CONFIG.world.killY`. `wallGuard`: chassis keeps hard CCD (always on since spawn); next to slopes > 60°
+  (`terrain.steepNear(x,z,12)`, every 4 steps, > 20 m/s) it adds `setSoftCcdPrediction(2 frames of travel, ≤ 12 m)`.
+  Tunables `CONFIG.vehicle.killFloor`. Planes / ragdolls / npcs / props still use the absolute killY (not V01's).

@@ -1302,11 +1302,12 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (!this.resetRequested && carMode) {
       // T3 hook (O01): the water feature floats the car 4 s, sinks it 8 s (bubbles), then resets it itself
       const deep = !WATER_HOOK.carFloat && this.stepCount % 6 === 0 && t.y < CONFIG.world.waterLevel + 0.6 && this.safeDeepWater(t.x, t.z);
-      if (t.y < CONFIG.world.killY || deep) {
+      if (t.y < this.killFloor(t.x, t.y, t.z) || deep) {
         this.resetRequested = true;
         this.ctx.game.requestReset();
       }
     }
+    this.wallGuard(body, t.x, t.z, s.velocity);
 
     if (s.exploded || this.flipAnim) {
       s.throttle = s.brake = 0;
@@ -1379,6 +1380,66 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       this.parkStill = s.velocity.length() < 0.5 && this.nContact >= 3 ? this.parkStill + dt : 0;
       if (this.parkStill > CONFIG.vehicle.freeze.parkSettle) this.freezeHere(true);
     } else this.parkStill = 0;
+  }
+
+  // W06 (ask from T3): the kill floor follows the ground. Canyon floors / B15 + B24 abysses sit far below 0, so the
+  // absolute killY would reset a car still falling into them; mountains sit far above it, so a car that tunnelled
+  // under a 6 km wall would fall for minutes. Floor = ground (the surface near the car: a highway tunnel's road, not
+  // the mountain over it) − 60, hard stop at −3000. Flat worlds (terrain suspended) keep the old absolute killY.
+  private floorY = NaN;
+  private floorX = 0;
+  private floorZ = 0;
+  private floorRefY = 0;
+  private killFloor(x: number, y: number, z: number): number {
+    const K = CONFIG.vehicle.killFloor;
+    const terrain = this.ctx.terrain as (GameContext['terrain'] & { readonly isSuspended?: boolean }) | undefined;
+    if (!terrain || terrain.isSuspended) return CONFIG.world.killY;
+    const stale = this.floorY !== this.floorY || this.stepCount % 6 === 0 || Math.abs(x - this.floorX) + Math.abs(z - this.floorZ) > 30 || Math.abs(y - this.floorRefY) > 40;
+    if (stale) {
+      let g = NaN;
+      try {
+        const w = this.ctx.world;
+        g = w.groundHeightNear ? w.groundHeightNear(x, y, z) : w.groundHeightAt(x, z);
+        // under a bridge the "near" surface can be the deck ABOVE the car: the canyon floor below wins (in a tunnel
+        // the mountain over the road is higher, so the road still wins)
+        const th = terrain.heightAt(x, z);
+        if (th < g) g = th;
+      } catch {
+        g = NaN;
+      }
+      // unknown ground (or a NaN from a half-ready module): never reset on a guess, only the hard stop
+      this.floorY = g === g ? Math.max(g - K.below, K.hardStop) : K.hardStop;
+      this.floorX = x;
+      this.floorZ = z;
+      this.floorRefY = y;
+    }
+    return this.floorY;
+  }
+
+  // W06 (ask from T3): the chassis always has hard CCD (spawnWith); next to walls steeper than 60° at speed it also
+  // gets soft-CCD prediction (contacts predicted a few metres ahead), so a 300 km/h car can't slip through a 6 km
+  // mountain face or a 1 km canyon wall between two heightfield tiles. steepNear is memoized per frame by terrain.
+  private wallSoft = 0;
+  private wallGuard(body: RAPIER.RigidBody, x: number, z: number, v: THREE.Vector3): void {
+    if (this.stepCount % 4 !== 0) return;
+    const K = CONFIG.vehicle.killFloor;
+    const terrain = this.ctx.terrain as (GameContext['terrain'] & { readonly isSuspended?: boolean }) | undefined;
+    let soft = 0;
+    const sp2 = v.x * v.x + v.y * v.y + v.z * v.z;
+    if (terrain?.steepNear && !terrain.isSuspended && sp2 > K.ccdMinSpeed * K.ccdMinSpeed) {
+      let steep = 0;
+      try {
+        steep = terrain.steepNear(x, z, 12);
+      } catch {
+        steep = 0;
+      }
+      if (steep > K.steepDeg) soft = clamp(Math.sqrt(sp2) * (1 / 60) * 2, 1, K.softMax);
+    }
+    if (soft > 0 && !body.isCcdEnabled()) body.enableCcd(true);
+    if (Math.abs(soft - this.wallSoft) > 0.5 || (soft === 0) !== (this.wallSoft === 0)) {
+      this.wallSoft = soft;
+      body.setSoftCcdPrediction(soft);
+    }
   }
 
   private safeDeepWater(x: number, z: number): boolean {

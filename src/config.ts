@@ -423,6 +423,14 @@ export const CONFIG = {
 
   // ───────────────────────────── vehicle physics (owner: src/vehicle) ───────────
   vehicle: {
+    /** W06 (V01): terrain-relative out-of-world reset + soft CCD next to steep walls (PlayerVehicle.killFloor / wallGuard). */
+    killFloor: {
+      below: 60, // m under the ground near the car (canyon floors / abysses sit far below 0) → reset
+      hardStop: -3000, // m: absolute floor whatever the ground says
+      steepDeg: 60, // terrain.steepNear(x, z, 12) above this → soft-CCD prediction on the chassis
+      ccdMinSpeed: 20, // m/s: slower than this a wall can't be tunnelled through
+      softMax: 12, // m: max soft-CCD prediction distance
+    },
     /** Rigid body / chassis collider. */
     chassis: {
       comHeight: 0.4, // m above the ground plane (car local) — low centre of mass = stable, never tippy
