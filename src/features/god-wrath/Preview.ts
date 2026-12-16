@@ -23,6 +23,8 @@ export interface RibbonStroke {
   t0: number;
   /** Drawing in progress (dimmer). */
   live?: boolean;
+  /** How far the scar sinks after the front passed (m): the rift's trench depth. */
+  drop?: number;
 }
 
 export class Preview {
@@ -156,10 +158,11 @@ export class Preview {
             if (live) a *= 0.7;
           } else {
             // behind the front: a hot scar that cools, then fades
-            float heat = exp(-since / 2.5);
+            float life = k < 0.5 ? uScar * 4.0 : uScar;
+            float heat = k < 0.5 ? max(exp(-since / 2.5), 0.45 * exp(-since / (uScar * 1.5))) : exp(-since / 2.5);
             c = mix(c * 0.55, vec3(1.0, 0.92, 0.7), heat * 0.8);
             float crack = 1.0 - smoothstep(0.1, 0.5, abs(vV - 0.3 * (tri(vU * 0.11) - 0.5)));
-            a = (0.25 + 0.55 * crack + 0.4 * heat) * edge * (1.0 - smoothstep(uScar * 0.55, uScar, since));
+            a = (0.25 + 0.55 * crack + 0.4 * heat) * edge * (1.0 - smoothstep(life * 0.55, life, since));
           }
           if (a < 0.02) discard;
           gl_FragColor = vec4(c * 1.35, a);
@@ -257,7 +260,7 @@ export class Preview {
       const def = powerDef(st.power);
       const kind = POWERS.indexOf(def) + (rs.live ? 20 : 0);
       const half = Math.max(WRATH.ribbonMin, Math.min(WRATH.ribbonMax, st.width * WRATH.ribbonK)) / 2;
-      const drop = st.power === 'rift' ? Math.max(2, Math.min(30, st.width * 0.45)) : 0;
+      const drop = rs.drop ?? 0;
       _col.setHex(def.color);
       // samples: every point + subdivisions ≤ 10 m (the ribbon follows the ground)
       const p = st.pts;

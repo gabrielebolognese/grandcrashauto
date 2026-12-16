@@ -33,6 +33,8 @@ export interface Batch {
   clock0: number;
   /** Clock when every runner finished (-1 = still running). */
   doneAt: number;
+  /** Has a rift (its magma scar glows 4 × longer). */
+  rift: boolean;
 }
 
 export interface Runner {

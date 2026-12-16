@@ -264,13 +264,16 @@ export class Wrath implements FeatureSystem, WrathApi, PowerHost {
     const sync = o.sync ?? this.save.data.sync;
     const b: Batch = {
       id: ++this.batchSeq, t: 0, runners: [], riftSeg: this.phone ? WRATH.riftSegPhone : WRATH.riftSeg, mods: 0, fire: false, slow: false,
-      minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, clock0: this.clock, doneAt: -1,
+      minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, clock0: this.clock, doneAt: -1, rift: false,
     };
     let riftLen = 0;
     let total = 0;
     const powers = new Set<string>();
     for (const s of this.queue) {
-      if (s.power === 'rift') riftLen += s.len;
+      if (s.power === 'rift') {
+        riftLen += s.len;
+        b.rift = true;
+      }
       if (s.power === 'fire') b.fire = true;
       total += s.len;
       powers.add(s.power);
@@ -387,7 +390,7 @@ export class Wrath implements FeatureSystem, WrathApi, PowerHost {
           // just finished: the Signature, then the scar cools
           b.doneAt = this.clock;
           if (this.save.data.sign && WRATH.signS > 0) this.sign.start(b, this.ctx.game.mode as string);
-        } else if (this.clock - b.doneAt > WRATH.scarS) {
+        } else if (this.clock - b.doneAt > WRATH.scarS * (b.rift ? 4 : 1)) {
           this.batches.splice(bi, 1);
           this.dirty = true;
         }
@@ -470,10 +473,17 @@ export class Wrath implements FeatureSystem, WrathApi, PowerHost {
     this.dirty = false;
     const list = this.ribbon;
     list.length = 0;
-    for (const b of this.batches) for (const r of b.runners) list.push({ st: r.st, t0: b.clock0 + r.st.delay });
-    for (const s of this.queue) list.push({ st: s, t0: 1e7 });
+    for (const b of this.batches) for (const r of b.runners) list.push({ st: r.st, t0: b.clock0 + r.st.delay, drop: this.dropOf(r.st) });
+    for (const s of this.queue) list.push({ st: s, t0: 1e7, drop: this.dropOf(s) });
     if (this.drawing) list.push({ st: this.drawing, t0: 1e7, live: true });
     this.preview.rebuild(list);
+  }
+
+  /** Rift scars sink to the trench floor (W06 cut on open ground; D04 bowls in flat zones are shallower). */
+  private dropOf(s: Stroke): number {
+    if (s.power !== 'rift') return 0;
+    const d = WRATH.riftDepthMin + (WRATH.riftDepthMax - WRATH.riftDepthMin) * Math.max(0, Math.min(1, (s.width - 6) / 54));
+    return this.flat(s.pts[0], s.pts[1]) ? d * 0.3 : d * 0.85;
   }
 
   json(): Record<string, unknown> {

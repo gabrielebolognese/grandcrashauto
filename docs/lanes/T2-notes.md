@@ -676,6 +676,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   extraVersion. Not done: the y12 scenario script (build-don't-test), H09 rival / Y05 kaiju as guard targets (D01
   'creature' kind covers kaiju if they register so), foot-walker poses in the mirror (hero only).
 
+- **T2-N01 Wrath brush** (feature `src/features/god-wrath/`, name 'wrath', ids ['T2-N01'], slot postCamera,
+  `ctx.features.wrath: WrathApi`; config `CONFIG.features.wrath` (`WRATH`); save `wrath` {power, widths per power, speed,
+  auto, sync, sign, word, wordH}). `Wrath.ts` = queue (ABSOLUTE `Stroke`s, groups = a word / a ring, ≤ 16 groups, ≤ 4 km /
+  phones 2 km) → `unleash()` = a `Batch` of `Runner`s (delay: stagger 0.4 s per group, a word's strokes chain letter by
+  letter) stepped on GAME time in update(); events every `spacing()` m (+ `lead()` for meteors: they land as the front
+  passes), `head()` per frame, `wait()` (tornado lagging / reaching the end), `end()`. `powers.ts` = the 8 powers, owner
+  APIs duck-typed (W06 `terrain.addModifier` trench / crater outside `flat()` = city + airport bounds, else D04
+  `craters.add` bowls; D01 'shake' / 'crush' / 'fire' / 'electric'; E03 `features.stormstrike.strike` + `arc` fence;
+  F04 `drop` (from = travel heading + 180); F07 `spawn` + `steer(ABS)`, no F07 / cap → the runner swaps to force; F02
+  `shockwave.spawn`; X05 `airstrikes.artillery` per straight run; fallbacks = fx.blast / explosionEx). `Stroke.ts`
+  (simplify, trim, evalAt with a segment hint, ring / spiral, `wordStrokes` = G05 font cells → row / column / clean
+  diagonal runs + dots; `glyphRows` exported from god-crowdbrush/font.ts). `Preview.ts` = ONE ribbon mesh (12k verts,
+  verts 0–3 = the cursor ring, per-vertex arrival time `aT` on the game clock: the shader animates fronts, scars cool,
+  rift scars sink `drop` m and glow 4× longer; rebuilt on change / originShift, `noOriginShift`). `Brush.ts` (modal,
+  blockInput 'wrath', `#ui-root.wrath-brush` hides HUD + touch layer but NOT the top bar, G05's `BrushCam` (now takes an
+  owner arg), time hold 'wrath.brush' 0.05 when flying / > 8 m/s, unleash closes it). `Panel.ts` + `wrath.css`,
+  `Signature.ts` (rig override 3 s high pull-back + caption, time hold 'wrath.sign' 0.3), `Sound.ts` (synth rumble /
+  whoosh / crackle / thud), `commands.ts` (`wrath …`, a leading power word sets the power), god items Chaos → "Wrath
+  brush" section, map line actions `line.rift|firewall|lightning|tornado|force|sinkholes` (in index.ts). Key `;`
+  (`wrath.toggle`, ui: true; pad / touch via the god menu). Fragment `public/endpoint/features/T2-N01.md`.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -781,10 +802,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   deck stays on that surface. Middle / two-finger drag grabs the ground (it follows the pointer).
 
 ## Follow-ups
+- **N01 left**: heat haze for the firewall (`env.setHeatHaze` does not exist); the ribbon front of a tornado path runs at
+  the stroke speed even while the tornado lags; slow-mo first contact checks the player only (not other cars); strokes
+  are not saved in G06 layouts / G14 bookmarks (spec: later). Not smoke-tested (build-don't-test).
 - **INVENT (2026-12-17)**: specs `docs/part4/T2-N01.md` (Wrath brush: paint destruction powers along strokes / words, map
   line actions), `T2-N02.md` (Live feeds: PiP news inset via scissor passes after engine.render, Multicam wall),
   `T2-N03.md` (Time loops: takes replayed as on-rails kinematic past selves that turn physical when hit). Queued in that
-  order. Keys picked as free in every mode: Semicolon (wrath), Quote + Backslash (feeds), Comma (loops); Backquote =
+  order (N01 done). Keys picked as free in every mode: Semicolon (wrath), Quote + Backslash (feeds), Comma (loops); Backquote =
   debug panel, Period = agent 'run 1' (?agent only). Recheck BUILTIN / registerAction before binding.
 - **G06 left**: owners can add `setFrozen` / `setPose` / `setScale` / `bounds` / `scaled` / `rotated` / `object` to
   their SpawnHandles (types augmented in editor/Placed.ts; G04 crates / dumb cars / ramps are the reference): asked T6
