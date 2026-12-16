@@ -383,10 +383,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     fleet cards, colour, size ×0.5–×4, Weapons presets). drive / back with a showroom → `showrooms.driveOut` (hero:
     spawn at the exit pose + 15 km/h; fleet: `setNextBecome` + `becomeNow` + `control.place` at the pose, because the
     car's handoff state is stale right after spawn; mounts preset applied 2 frames later, after V08 attached).
-  - Follow-ups: S05 towns must call `addSite` (asked T5); fleet paint FINISH (no free per-instance channel in
-    FleetMaterial: aState is full); D02-proper fracture of the shell (own part system instead: a hollow hall would
-    fill with D02 core chunks). NEVER SEEN IN A BROWSER beyond the boot smoke (no errors): first look
-    `showroom go nearest; wait 1; showroom smash`, `showroom collapse`, `showroom open; showroom pick bus color #ff7a6b; showroom drive`.
+  - **S04-b** (v500 + v506): fleet paint FINISH = `aState.z` bits above the quirks (+ 65536 × code; `FINISH` /
+    `finishCode` in `fleet/render/FleetMaterial.ts`: 0 stock (old look) · gloss · metallic · matte · pearl (fresnel hue
+    slide) · chrome (paint → tinted mirror, metal 1); `FIN_R/FIN_M` const arrays, program key `gca-fleet-v2`).
+    `DefBatch.setFinish / finishOf`; setQuirks + far silhouettes keep the finish; slot copies (parts, halves) carry it.
+    `FleetSpawnOpts.finish`, `spawnDef(…, {finish})`, `setNextBecome(scale, color, finish)`, `GenVisual.setFinish` +
+    `applyBuild` maps CarBuild finish (shift = pearl). Garage Showroom tab: Finish chips (hero: gloss…pearl only),
+    `FleetPreview.setFinish` writes the preview's aState. Commands: `fleet spawn … chrome`, `fleet drive limo chrome`,
+    `fleet finish <f> [N|all]`, `showroom pick super chrome`. Paint booth: + matte, generated cars 1 in 5 chrome.
+  - Town showrooms (T5 never got to ASK-T6-mxqm4tr0; I wired it): `showrooms/towns.ts` `pickTownShowroom(L, ground)`
+    (pure; towns only, ≥ 8 lots; garage > hall > shop > house frontage, hall 24–30 × 18–24 grown over neighbours ≤ 4
+    plain lots; rejects streets / spurs / paved quads / gas / tower / square / ambient / foreign kit parts / back
+    rise > 0.6 m / no clear 4 m door lane) memoised per town key. T6 hook (S04-b) in `towns/TownSystem.ts build()`:
+    `ctx.showrooms?.claimTown?.(L)` → those lots `drawn = 0` (no box, roof, kit, label, collider, D02). `towns.loaded`
+    → `ctx.tasks` job 'showrooms.towns' → addSite (LOCAL, `plinth` = solid floor slab collider kind 'road' + plinth
+    box, `step` → ramps at the glass and the service door, merged into the shell); `towns.unloaded` → removeSite.
+  - NEVER SEEN IN A BROWSER (still): the S04-b smoke (`--scenario idle --seconds 6 --params "fleet=showroom go
+    nearest;…smash"`) booted clean (no page errors, fleet v2 shader compiles, generated cars render) but the `?fleet=`
+    boot command (1.5 s after driving, realDt capped 0.1/frame) had not fired by the screenshot. First look:
+    `showroom go nearest; wait 1; showroom smash`, `showroom collapse`, `showroom open; showroom pick bus color
+    #ff7a6b chrome; showroom drive`, `towns go; wait 3; showroom go nearest`.
+  - Follow-ups: D02-proper fracture of the shell (own part system instead: a hollow hall would fill with D02 core chunks);
+    terrain scatter trees could poke through a town hall (towns' own lots don't get them, the grown part might).
 
 - **V04 heavy machines** (landed v374 → v390+) `src/features/heavy/` → `ctx.features.heavy` (IHeavy in `types.ts`; new
   player mode `machine` by PlayerModes augmentation; events `heavy.fire|penetrate|plough|crush|quake`).
