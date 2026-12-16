@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
+import type { Perf } from './Perf';
 
 /**
  * Renderer + main loop (spec §14). Owner: core.
@@ -68,6 +69,8 @@ export class Engine {
   private clock: Worker | null = null;
   /** Film mode (scripts/film.mjs): the loop stops ticking by itself; filmStep(dt) advances exactly dt and renders. */
   filming = false;
+  /** Z01: ctx.perf (Game sets it). While perf.enabled every tick pushes its timings (fixed, update, render submit). */
+  perf: Perf | null = null;
 
   constructor(container: HTMLElement, antialias: boolean) {
     this.canvas = document.createElement('canvas');
@@ -220,6 +223,10 @@ export class Engine {
       return;
     }
     this.lastTickAt = performance.now();
+    const perf = this.perf;
+    const timing = perf !== null && perf.enabled;
+    const t0 = timing ? this.lastTickAt : 0;
+    const rawMs = now - this.last; // Z01: the real frame interval (unclamped: hitches count)
     const realDt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     this.realDt = realDt;
@@ -242,9 +249,15 @@ export class Engine {
     if (steps >= CONFIG.physics.maxSubSteps) this.acc = Math.min(this.acc, fixed);
     const alpha = this.acc / fixed;
     this.time += scaled;
+    const t1 = timing ? performance.now() : 0;
 
     this.onUpdate(scaled, alpha, realDt);
+    const t2 = timing ? performance.now() : 0;
     if (!this.hidden) this.render(scaled);
+    if (timing && perf.enabled) {
+      const t3 = performance.now();
+      perf.frame(Math.max(0, Math.min(5000, rawMs)), t1 - t0, steps, t2 - t1, t3 - t2, this.stats.calls, this.stats.triangles);
+    }
   }
 
   render(dt = 0): void {

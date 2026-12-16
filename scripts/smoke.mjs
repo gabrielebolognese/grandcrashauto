@@ -163,6 +163,8 @@ const launchArgs = flag('gpu')
 // (Playwright's defaults + ours: Chrome keeps only the last one) and the flags that keep the page rendering when an
 // idle/locked Windows session would mark it occluded/hidden (scripts/chromeArgs.mjs).
 launchArgs.push('--renderer-process-limit=1', ...headlessStabilityArgs('site-per-process', 'IsolateOrigins', 'Translate'), '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--no-first-run', '--disable-sync');
+// Z01 / Z08: window.gc() and exact performance.memory numbers (heap growth per scenario, leak checks)
+launchArgs.push('--js-flags=--expose-gc', '--enable-precise-memory-info');
 const browser = await chromium.launch({ headless: true, args: launchArgs });
 
 const summary = { ok: true, tag, url: '', runs: [] };

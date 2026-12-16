@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 108 · 2026-12-16
+Endpoint version: 109 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -501,6 +501,8 @@ locked or sleeping Windows screen should not stall a long render.
 - Weather `auto` drifts over time. Set `weather clear` (or whatever you need) when the look matters.
 - Keep shots under about 60 s; the frames sit on disk until the MP4 is assembled.
 - `wait` counts game time. During `slowmo`, real time slows down but `wait` still counts game seconds.
+- **If frames stutter** (live play or a slow take), run `perf` (or `gca.perf()` in `?agent`) right after and report its
+  output with the scene: it names the system / feature that ate the frame.
 
 ## 12. The contract
 
@@ -1721,9 +1723,31 @@ Filmable scenes: `rec on; day; weather clear; become plane.jumbo; wait 4; become
 your car in mid-air and it drops out of the sky) · `rec on; fly jumbo agl 600; wait 3; become foot; wait 12` (jump out
 of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self-destruct: the blast throws you high).
 
+### Z01 · Perf dashboard (developer tool)
+
+What it is: a measuring tape inside the game. It records every frame (real frame time, JS time, physics, render
+submit, the milliseconds of every system and feature, draw calls, triangles, physics bodies) and turns it into
+p50 / p95 numbers. You never need it to film; use it when a take stutters or renders slowly, and report its output
+with the scene. Not part of the stable contract (debug tool).
+
+| Command | What it does |
+|---|---|
+| `perf` | the summary: fps, frame / JS / physics / render p95 ms, frames over 33 ms, draw calls, triangles, bodies, shader programs, and the systems / features that cost the most |
+| `perf show` · `perf hide` | a small live graph top-left (160×44: one bar per frame, red = a frame over 33 ms, fps, p95, draw calls) |
+| `perf reset` | start a new measuring window (do the scene, then `perf`) |
+| `perf start` · `perf stop` | recording on / off (on by default with `?perf`, `?perfhud` or `?debug`) |
+| `perf json` | the whole summary as JSON (same as `gca.perf()` in `?agent`) |
+
+`?perfhud` in the URL shows the live graph from the start (made for phones). In `?agent`, `gca.perf()` returns the
+summary object and `gca.perf.show()` / `gca.perf.reset()` work too.
+
+Example: `perf reset; wait 10; perf` after setting up a heavy scene tells you which feature ate the frames.
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v109 · 2026-12-16:** New developer tool: type `perf` to see p95 frame time, draw calls, triangles and which feature costs the most; `?perfhud` (or `perf show`) puts a live frame graph top-left, and the debug panel (`) has a Perf section.
 
 - **v108 · 2026-12-16:** On foot, getting run over, blown up or landing faster than 25 m/s now throws your own body as a ragdoll (third-person camera follows it; any key gets you up). Flying bodies knock over the people they hit, planes scoop up bodies, lightning jolts people into the air.
 

@@ -5,6 +5,7 @@ import { EventBus } from '../core/EventBus';
 import type { GameEvents, GameState } from '../core/events';
 import { Input } from '../core/Input';
 import { Physics } from '../core/Physics';
+import { Perf } from '../core/Perf';
 import { Quality } from '../core/Quality';
 import { SaveStore } from '../core/Save';
 import { SettingsStore } from '../core/Settings';
@@ -18,6 +19,7 @@ import { featureFilter, featureList, type FeatureDef, type FeatureSlot, type Fea
 import { ControlManager } from './control/ControlManager';
 import { installCoreCommands } from './coreCommands';
 import { installCoreContent } from './coreContent';
+import { installPerfCommands, showPerfHud } from './perfCommands';
 import { registerTestFeature } from './featureTest';
 
 import { World } from '../world/World';
@@ -75,6 +77,9 @@ export class Game implements GameActions {
   /** Part 4: holdTimeScale owners → scale; effective timeScale = min(holds) × slow-mo dip. */
   private timeHolds = new Map<string, number>();
   private dip = 1;
+  /** Z01: ctx.perf, and the name each system is timed under (features: their folder name = the owning lane). */
+  private readonly perf: Perf;
+  private perfNames = new Map<GameSystem, string>();
 
   constructor(container: HTMLElement) {
     const params = new URLSearchParams(location.search);
@@ -94,7 +99,12 @@ export class Game implements GameActions {
 
     const origin = new Origin(engine, physics, events);
     input.attachPointer(engine.canvas);
-    const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {} } as unknown as GameContext;
+    // Z01: the perf recorder (off unless ?perf / ?perfhud / ?debug / "perf start")
+    const perf = new Perf(engine, physics, { quality: () => ({ level: quality.level, mobile: quality.isMobile, gpu: quality.gpuName }) }, Perf.fromUrl());
+    engine.perf = perf;
+    this.perf = perf;
+    perf.tagAdds(engine.scene, engine.camera); // draw-call owners: what each system / feature adds to the scene
+    const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {}, perf } as unknown as GameContext;
     this.ctx = ctx;
     // Floating origin: CityData is shifted in place before modules get the 'originShift' event.
     origin.beforeEmit = (dx, dz) => {
@@ -132,6 +142,7 @@ export class Game implements GameActions {
     control.registerCore();
     installCoreCommands();
     installCoreContent();
+    installPerfCommands();
     if (params.has('featuretest')) registerTestFeature(params.get('featuretest') ?? '');
     this.createFeatures();
 
@@ -145,6 +156,7 @@ export class Game implements GameActions {
     this.spliceFeatures();
     // commands (the agent) first: its latched holds / autopilot / queued commands act before the vehicle and planes step
     this.simSystems.unshift(ctx.commands as unknown as GameSystem);
+    this.namePerfFeatures();
     events.on('modeChanged', ({ mode }) => control.modeChanged(mode));
 
     if (debug) (window as any).__game = { game: this, ctx, CONFIG };
@@ -202,6 +214,7 @@ export class Game implements GameActions {
     ctx.engine.start();
 
     const params = new URLSearchParams(location.search);
+    if (params.has('perfhud')) showPerfHud(ctx, true); // Z01: live perf graph (phones: the manual test tool)
     if (params.has('autostart')) {
       this.titleDone();
       this.play();
@@ -221,11 +234,13 @@ export class Game implements GameActions {
     ctx.ui.setLoading(0.95, 'Warming up');
     for (const sys of [ctx.env, ctx.world, ctx.terrain, ctx.highways, ctx.props, ctx.cars, ctx.planeModels, ctx.npcs, ctx.vehicle, ctx.planes, ctx.breakup, ctx.nav, ctx.fx, ctx.audio, ...this.features.map((f) => f.sys)]) {
       if (!sys?.warmup) continue;
+      this.perf.owner = this.perfNames.get(sys) ?? sys.name;
       try {
         await sys.warmup();
       } catch (err) {
         reportError(`[${sys.name}] warmup failed`, err);
       }
+      this.perf.owner = '';
     }
     // Temporary player car far below the world: compiles the car materials before the first spawn.
     let tmpCar: ReturnType<typeof ctx.cars.create> | null = null;
@@ -290,11 +305,13 @@ export class Game implements GameActions {
   }
 
   private async safeInit(sys: GameSystem): Promise<void> {
+    this.perf.owner = this.perfNames.get(sys) ?? sys.name; // Z01: what init adds to the scene is this system's
     try {
       await sys.init();
     } catch (err) {
       reportError(`[${sys.name}] init failed`, err);
     }
+    this.perf.owner = '';
   }
 
   // ─────────────────────────────── part 4: features ───────────────────────────────
@@ -310,6 +327,7 @@ export class Game implements GameActions {
           continue;
         }
         this.features.push({ def, sys });
+        this.perfNames.set(sys, def.name);
         (this.ctx.features as Record<string, unknown>)[def.name] = sys;
       } catch (err) {
         reportError(`[feature ${def.name}] create failed`, err);
@@ -338,6 +356,8 @@ export class Game implements GameActions {
   }
 
   private guard(sys: GameSystem, phase: string, fn: () => void): void {
+    const t0 = this.perf.enabled ? performance.now() : -1; // Z01: perf off = this one check
+    if (t0 >= 0) this.perf.owner = this.perfNames.get(sys) ?? sys.name;
     try {
       fn();
     } catch (err) {
@@ -346,6 +366,17 @@ export class Game implements GameActions {
       this.errorCounts.set(key, n);
       if (n <= 3 || n % 600 === 0) reportError(`[${sys.name}] ${phase} threw (x${n})`, err);
     }
+    if (t0 >= 0) {
+      this.perf.sys(this.perf.owner, t0);
+      this.perf.owner = '';
+    }
+  }
+
+  /** Z01: features are timed under their folder name; one that shares a core system's name gets "feature:" in front. */
+  private namePerfFeatures(): void {
+    const core = new Set<string>(['ui', 'garage', 'input', 'focus', 'quality', 'physics']);
+    for (const s of this.simSystems) if (!this.perfNames.has(s)) core.add(s.name);
+    for (const [sys, name] of this.perfNames) if (core.has(name)) this.perfNames.set(sys, `feature:${name}`);
   }
 
   private get simulating(): boolean {
@@ -356,10 +387,16 @@ export class Game implements GameActions {
   private fixed(dt: number): void {
     if (!this.simulating || this.ctx.replay.active || this.ctx.agent?.frozen) return; // replay / agent freeze: the world holds still
     for (const s of this.simSystems) if (s.fixedUpdate) this.guard(s, 'fixedUpdate', () => s.fixedUpdate!(dt));
+    const perf = this.perf;
+    const t0 = perf.enabled ? performance.now() : -1;
     try {
       this.ctx.physics.step();
     } catch (err) {
       reportError('[physics] step threw', err);
+    }
+    if (t0 >= 0) {
+      perf.physicsStep(t0);
+      perf.sys('physics', t0);
     }
     for (const s of this.simSystems) if (s.postStep) this.guard(s, 'postStep', () => s.postStep!(dt));
   }
@@ -372,9 +409,15 @@ export class Game implements GameActions {
     ctx.input.walking = this.mode === 'plane' && ctx.walker.active;
     ctx.input.sensitivity = ctx.settings.values.steerSensitivity;
     ctx.input.invertPitch = ctx.settings.values.invertPitch;
+    const perf = this.perf;
+    let t0 = perf.enabled ? performance.now() : -1;
     ctx.input.update(realDt);
     this.handleTriggers();
     this.updateTimers(realDt);
+    if (t0 >= 0) {
+      perf.sys('input', t0);
+      t0 = performance.now();
+    }
 
     // Streaming / shadow focus follows what the player controls (car or plane/wreck), else the camera.
     const target = this.mode === 'plane' ? ctx.planes.cameraTarget?.object : null;
@@ -395,6 +438,7 @@ export class Game implements GameActions {
     ctx.terrain.setFocus?.(this.focus);
     ctx.highways.setFocus?.(this.focus);
     ctx.env.setShadowFocus(this.focus);
+    if (t0 >= 0) perf.sys('focus', t0); // streaming focus + floating-origin shift
 
     const agent = ctx.agent;
     if (this.simulating && agent?.frozen && !ctx.replay.active) {
@@ -420,7 +464,11 @@ export class Game implements GameActions {
     this.guard(ctx.ui, 'update', () => ctx.ui.update?.(realDt, alpha));
     // part 4: feature overlays / menus run in every state
     for (const f of this.features) if (f.sys.uiUpdate) this.guard(f.sys, 'uiUpdate', () => f.sys.uiUpdate!(realDt));
-    if (!ctx.engine.filming) ctx.quality.update(realDt, this.state === 'driving' || this.state === 'menu' || this.state === 'title'); // film: fixed full res
+    if (!ctx.engine.filming) {
+      const tq = perf.enabled ? performance.now() : -1;
+      ctx.quality.update(realDt, this.state === 'driving' || this.state === 'menu' || this.state === 'title'); // film: fixed full res
+      if (tq >= 0) perf.sys('quality', tq);
+    }
   }
 
   private handleTriggers(): void {
@@ -674,13 +722,24 @@ export class Game implements GameActions {
     const { ctx } = this;
     if (this.state === 'title') this.titleDone();
     if (this.state === 'garage') ctx.garage.close();
-    if (!ctx.vehicle.active) ctx.vehicle.spawn(ctx.save.data.garage.current, ctx.world.data.spawn);
+    if (!ctx.vehicle.active) this.spawnCar(ctx.save.data.garage.current);
     this.endSlowMo();
     if (this.mode === 'car') {
       ctx.cameraRig.setMode('chase');
       ctx.cameraRig.snap();
     }
     this.setState('driving');
+  }
+
+  /** The player car at the world spawn (perf: its meshes are the vehicle's). */
+  private spawnCar(build: CarBuild): void {
+    const perf = this.perf;
+    perf.owner = 'vehicle';
+    try {
+      this.ctx.vehicle.spawn(build, this.ctx.world.data.spawn);
+    } finally {
+      perf.owner = '';
+    }
   }
 
   /** Menu "click and fly": start playing straight in the air in this plane (no driving, boarding or teleport). */
@@ -723,7 +782,7 @@ export class Game implements GameActions {
     ctx.save.update((d) => (d.garage.current = build));
     ctx.garage.close();
     ctx.vehicle.despawn();
-    ctx.vehicle.spawn(build, ctx.world.data.spawn);
+    this.spawnCar(build);
     ctx.cameraRig.setMode('chase');
     ctx.cameraRig.snap();
     this.setState('driving');

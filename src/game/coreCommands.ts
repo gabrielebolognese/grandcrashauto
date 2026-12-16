@@ -128,6 +128,8 @@ function spawn(args: string[], _raw: string, ctx: GameContext): string {
     const g = groundAt(ctx, p.x, p.z);
     p.y = sky ? Math.max(g, me.position.y) + 18 + ((i * 7.31) % 1) * 22 + Math.min(30, n * 0.4) : g;
     vel.set(0, sky ? -4 : 0, 0);
+    const prevOwner = ctx.perf.owner;
+    ctx.perf.owner = def.feature; // Z01: draw-call owner of what it adds
     try {
       const h = def.spawn({ position: p.clone(), yaw: me.yaw + (sky ? a : 0), velocity: vel.clone(), how: sky ? 'sky' : 'command' }, ctx);
       if (h) ok++;
@@ -135,6 +137,8 @@ function spawn(args: string[], _raw: string, ctx: GameContext): string {
     } catch (err) {
       fail++;
       if (fail === 1) console.error(`[spawn] ${def.id} threw`, err);
+    } finally {
+      ctx.perf.owner = prevOwner;
     }
   }
   if (!ok) return `error: ${def.name} could not spawn here${fail ? ` (${fail} refused)` : ''}`;

@@ -8,6 +8,7 @@ import type { FlightSnapshot, GameContext, IAgent } from '../game/contracts';
 import type { CommandTarget, HomingTarget, ICommands } from '../game/commands';
 import { featureList } from '../game/features';
 import { registry, reserveCommandNames } from '../game/registry';
+import { showPerfHud } from '../game/perfCommands';
 import type { PlaneTypeId } from '../plane/types';
 import { fallForecast, forecastFlight, wreckG, type FlightForecast, type GhostControls, type GhostView, type GroundSample } from './predict';
 
@@ -184,6 +185,20 @@ export class Agent implements IAgent, ICommands {
       version: typeof __ENDPOINT_VERSION__ === 'number' ? __ENDPOINT_VERSION__ : 0,
       /** True once the game has booted (title, menu or playing): commands work from then on. */
       ready: () => ctx.game.state !== 'boot',
+      /**
+       * Z01 (debug, outside the stable contract): gca.perf() = the perf summary (p50 / p95 frame, JS, physics, render
+       * ms, draw calls, triangles, per-system ms, bodies, programs, heap); start / stop / reset / show(on) / text().
+       */
+      perf: Object.assign(() => ctx.perf.summary(), {
+        start: () => ctx.perf.start(),
+        stop: () => ctx.perf.stop(),
+        reset: () => {
+          ctx.perf.reset();
+          ctx.perf.start();
+        },
+        show: (on = true) => showPerfHud(ctx, on),
+        text: () => ctx.perf.text(),
+      }),
       /**
        * Frame-exact filming (public/endpoint/film.mjs drives it): while filming the game advances ONLY on frame() /
        * advance(), each call = exactly dt of game time, so the footage is smooth whatever the machine.
@@ -502,6 +517,18 @@ export class Agent implements IAgent, ICommands {
   /** ICommands: run ONE command now. Registered commands with override win over the built-ins; unknown words go to
    * the registry (part-4 features). */
   exec(raw: string): string {
+    // Z01: what a built-in command adds to the scene is owned by "cmd:<word>" (registered ones: their feature, below)
+    const perf = this.ctx.perf;
+    const prevOwner = perf.owner;
+    perf.owner = `cmd:${String(raw ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? ''}`;
+    try {
+      return this.execOne(raw);
+    } finally {
+      perf.owner = prevOwner;
+    }
+  }
+
+  private execOne(raw: string): string {
     const { ctx } = this;
     const w = raw.toLowerCase().replace(/[,]/g, ' ').split(/\s+/).filter(Boolean);
     const c = w[0] ?? '';
@@ -517,7 +544,16 @@ export class Agent implements IAgent, ICommands {
     const flying = this.flying;
     try {
       const reg = registry.command(c);
-      if (reg && (reg.override || !BUILTIN_COMMANDS.has(c))) return reg.handler(w.slice(1), raw, ctx);
+      if (reg && (reg.override || !BUILTIN_COMMANDS.has(c))) {
+        // Z01: what a feature's command adds to the scene is that feature's (perf draw-call owners)
+        const prevOwner = ctx.perf.owner;
+        ctx.perf.owner = reg.feature;
+        try {
+          return reg.handler(w.slice(1), raw, ctx);
+        } finally {
+          ctx.perf.owner = prevOwner;
+        }
+      }
       switch (c) {
         case 'help':
           return this.helpText();

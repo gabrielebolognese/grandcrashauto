@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Engine } from '../core/Engine';
 import type { Origin } from '../core/Origin';
+import type { Perf } from '../core/Perf';
 import type { EventBus } from '../core/EventBus';
 import type { GameEvents, GameState } from '../core/events';
 import type { Input } from '../core/Input';
@@ -90,6 +91,8 @@ export interface GameContext {
   commands: ICommands;
   /** Part 4 (Z00): who the player controls (car, plane or any registered playable: Become). */
   control: IControl;
+  /** Part 4 (Z01): frame / system / counter recorder (off by default; ?perf ?perfhud ?debug or "perf start"). */
+  perf: Perf;
 }
 
 /** High-level game actions (implemented by Game.ts), used by UI / garage. */

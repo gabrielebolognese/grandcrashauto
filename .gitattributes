@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.png binary
+# Z01: every lane appends perf runs; union merge keeps both sides instead of conflicting
+perf/history.jsonl merge=union

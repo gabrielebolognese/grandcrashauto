@@ -1,0 +1,20 @@
+/* Z01 · ?perfhud graph (src/ui/debug/PerfHud.ts): under the ☰ GOD slot (top-left, 10 + 48 + 8 px down), never on a
+ * U01 slot, never taking touches. No backdrop-filter (it would force a canvas read-back every frame). */
+.perf-hud {
+  position: absolute;
+  left: calc(var(--sl, 0px) + 10px);
+  top: calc(var(--st, 0px) + 66px);
+  width: 160px;
+  height: 44px;
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 35;
+}
+.perf-hud[hidden] {
+  display: none;
+}
+@media (max-height: 399.98px) {
+  .perf-hud {
+    top: calc(var(--st, 0px) + 62px);
+  }
+}
