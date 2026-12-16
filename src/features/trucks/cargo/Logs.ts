@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RAPIER, G, groups, BodyInterpolator } from '../../../core/Physics';
+import { warmMaterials } from '../../../core/warm';
 import type { GameContext } from '../../../game/contracts';
 import type { FleetSystem } from '../../fleet/FleetSystem';
 import { buildLogUnit, LOGS } from '../geo';
@@ -74,6 +75,8 @@ export class LogField {
     this.mesh.userData.noOriginShift = true; // matrices are LOCAL, rewritten every frame
     this.mesh.userData.perfOwner = 'trucks';
     ctx.engine.scene.add(this.mesh);
+    // Z02: the first spilled load must not compile a program mid-game
+    warmMaterials(ctx, [{ material: this.mat, instanced: true, shadow: true }]);
   }
 
   get loose(): number {

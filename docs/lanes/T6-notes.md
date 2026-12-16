@@ -121,6 +121,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `LiveBuilding.subject`, an Object3D under the main chunk root at the falling block's top) + impact beat on
     buildingDown / `stackLanded`. `city blast|collapse|activate ahead` = building in the middle of the view.
 
+- **V03 trucks** `src/features/trucks/` → `ctx.trucks` (ITrucks in TruckSystem.ts; events `trucks.jackknife|unhitch|spill`).
+  - PlayerVehicle N-wheel (`MAX_WHEELS` 12, `nW` = dims.wheelPositions.length, 2 per axle, left first): per-wheel roles
+    `steerK / frontW / hbW / radiusK / axleDrive` from the def's axles (`setupWheels`; hero cars = the old FL FR / RL RR
+    split, same expressions); > 2 axles: drive by axle share, brakes spread evenly; `setHitchLoad(kg, z)` (IPlayerVehicle
+    optional) scales spring stiffness / max force / √damping per wheel (`loadK`); multi-box chassis from
+    `CarDimensions.colliders` (`extraCols`, contacts routed to `Damage.onContact(…, own)`); `VehicleState.rigLength /
+    rigHeight` (gen vehicles at spawn, trucks with the trailer) + a marked T2 hook in `src/camera/CarFrame.ts` /
+    `ChaseCam.ts` (sizeK / height). Tyres arrays 12 slots, `wreck` command N-wheel aware.
+  - Fleet additions: `VehicleDef.colliders / hidden / exhausts / explodes.delay`, custom `build()` passes through when it
+    has `aVeh` (gen/build.ts `passThrough`), `VehGeoBuilder.addColored / addRaw`; FleetVehicle `pinned` (no budget
+    freeze / evict / despawn), `brakeOverride`, `onHitCb`, `onDeathCb`, `teleport`, `setLoad`, `showPart`, `paintHex`,
+    multi-box bodies; GenVisual = one pivot per axle side; FleetSystem special labels / icons refresh live (`showBtn`).
+  - `geo.ts` (semi, tanker, carrier, log trailer, container, flatbed, dolly, tipper + `tipbed`, mixer + `mixerdrum`),
+    `defs.ts` (TRUCK_DEFS, TRAILERS specs: kingpin / rear pintle / dolly fifth wheel / legs / V function, ROAD_TRAIN),
+    `TrailerRig.ts` (pinned fleet trailer + `JointData.spherical` hitch, contacts on; brakes 70 % of the pedal; jackknife
+    > 60°, tear-off > 110° at speed / 80 dp at the kingpin / tower dead; legs = a support cuboid enabled when parked;
+    nose-drag sparks + scrape; sway assist; tower frozen/kinematic → joint dropped + trailer frozen, re-placed on wake),
+    `cargo/` (Carrier: 8 fleet batch slots + per-car colliders, spill = fleet.spawn + teleport at the slot pose, carry
+    the pre-crash velocity; Logs: LogField = one InstancedMesh, loose logs = Rapier cylinders 900 kg 30 s; Container:
+    PART.box/trunk hidden + D01 8 t debris box + 20 cardboard boxes), `FireRiver.ts` (greedy downhill walk, fx.fuelFire +
+    duck-typed `ctx.fire.ignite`, D01 'fire' ticks), `RigidRigs.ts` (TipperRig / MixerRig: own batch slot of the hidden
+    part def over `GenVisual.setExtraHide(PART.box)`), `AiRig.ts` (fleet cruise AI + pure pursuit on `world.findRespawn`
+    every 0.4 s, freeze > 450 m), `playable.ts` (`trucks.<kind>`), `agent.ts` (`truck …`), endpoint `V03.md`.
+  - Tanker death: def `explodes {r 20, impulse 14, delay [0, 0.03]}` = D01 stage 1; `onDeathCb` → +0.4 s `fx.blast`
+    (huge, r 45, impulse 30, damage on → D01 + legacy event) + fire river + `bigMoment`.
+  - Smoke (`--params "fleet=truck tanker"`, the boot link runs any command): no errors; the director filmed the tanker
+    fireball after X (semi exploded → D01 bridge killed the tanker → two stages).
+
 ## Gotchas
 - Python edits on Windows: open(..., newline='\n') or files turn CRLF (git normalises, but Edit gets confused).
 - FleetSystem already has a private `specials` Map (registerSpecial); the V02 manager is `jobs`.
@@ -148,6 +176,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 - Fleet colliders are tagged `parkedCar` (data {fleet: id}), group PARKED: the player wheels ride over them; frozen = FIXED
   bodies (still solid). Slot matrices are LOCAL and shifted by the fleet on originShift (root is noOriginShift).
+- V03: Rapier's raycast-vehicle spring AND damper forces scale with the chassis mass → a hitch load needs per-wheel
+  stiffness × loadK, damping × √loadK (else the tractor bottoms out). Body-local = model space for both PlayerVehicle
+  (body origin = the model origin) and FleetVehicle, so joint anchors are plain model points × scale.
+- V03: a trailer's colliders must clear the tractor: trailer boxes start above the fifth wheel (y ≥ 1.32) or behind the
+  tractor's tail; the tractor is cab box + low rails box (top 1.12). Swing radius kingpin → trailer corner ≈ 1.75 m,
+  cab back 2.05 m ahead of the hitch. Cargo spawned at its slot must not overlap a remaining collider (remove the cargo
+  collider first, then `teleport` the spawned body to the exact pose).
 - GenVisual draws nothing itself: PlayerVehicle moves Object3D proxies, GenVisual.update copies them into the batch.
 
 ## Decisions
@@ -180,7 +215,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the night glow, the tuned lean (leanMax 0.24 / leanTime 1.6 / wobble 0.06), the anticipation lens with a subject,
   the crush-front billow (`CITY.dust.billow`, added because the crush rings stay below the neighbours' roofs).
 - V01: R04 traffic still has its own models (`TODO(V01)` in TrafficRender) → T5 can draw through `fleet.batch(defId)`.
-- V01: N-wheel driving (3+ axles) for the player arrives with V03; defs with > 2 axles drive on first + last axle.
+- V03 (not seen in a screenshot yet): the carrier / logs / container spills, the road train (5 joints, dolly mass ratio
+  4.5 t vs 32 t: watch for jitter; raise the dolly mass or add sway damping if it shakes), the tipper / mixer parts.
+  F03 (T2) may refine the rig framing (`VehicleState.rigLength / rigHeight`; my hook is in CarFrame / ChaseCam).
+  AI rigs steer by `findRespawn` pure pursuit (crude in junctions; R04 lanes would be better). The scenario script
+  `scripts/scenarios/v03.mjs` was not written (user rule: no scenario scripts). Ideas: tanker VENT (V leaks a fuel
+  trail you can light), trailer reversing assist (out of scope), AI convoys in R04 traffic.
 - V02 follow-ups: stop arm / ladder are static; police in traffic don't chase; nobody has SEEN the lineup / specials
   in a screenshot yet (first live look: `teleport downtown; fleet lineup`, `fleet spawn icecream ahead 22; fleet explode`).
   F11 may voice `fleet.siren` (the fallback stays). Cruising fleet cars use headlights at night (`FleetVehicle.lights`).
