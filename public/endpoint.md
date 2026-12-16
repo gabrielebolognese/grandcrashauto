@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 650 · 2026-12-17
+Endpoint version: 651 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8639,6 +8639,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v651 · 2026-12-17:** Debug only: with ?debug or ?leak, 'mem alive' after a cleanup now names leaked ships (ships.<type>, ships.rail, ships.rec), plane wreck pieces (breakup.piece) and plane visuals (planes.visual).
 
 - **v650 · 2026-12-17:** A 200 m glass Gumball Globe now stands in Pastel Sugarlands: crash into it, fly a jet into it or run gumballs, and it shatters in slow-mo, flooding the dunes with 1,500 gumballs that bounce over cars for 30 s. Try: teleport gumball-globe; fly hammerhead agl 300 target globe in 10 (or God → Chaos → Pastel Sugarlands → Shatter the Gumball Globe).
 

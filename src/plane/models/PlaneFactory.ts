@@ -11,6 +11,7 @@ import { createPlaneMaterials, createGlowMaterial, buildGlowGeometry } from './m
 import { buildImpostorGeometry, createImpostorMaterial } from './impostor';
 import { blankPanelTexture } from './instruments';
 import { createFlameMaterial, flameGeometry } from './flame';
+import { leakWatch } from '../../core/leakWatch';
 
 /**
  * Procedural plane factory (planemodels module). Four original planes built in code — Saltwing S2 trainer,
@@ -44,7 +45,7 @@ export class PlaneFactory implements IPlaneFactory {
   }
 
   create(type: PlaneTypeId): PlaneVisual {
-    return new PlaneVisualImpl(this.template(type));
+    return leakWatch.track(new PlaneVisualImpl(this.template(type)), 'planes.visual'); // Z08: released in dispose()
   }
 
   /** P04 sky impostors: the type's merged LOD-2 mesh (root space, SHARED by every plane: never dispose it). */

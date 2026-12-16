@@ -5,6 +5,7 @@ import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { DestructibleHandle, DestructiblePart } from '../damage/types';
 import { SHIPS_CFG } from './config';
+import { leakWatch } from '../../core/leakWatch';
 import { ShipFloat, type PieceSpec } from './ShipFloat';
 import type { ShipVisualImpl } from './models/visual';
 import type { ShipTemplate } from './models/template';
@@ -94,6 +95,7 @@ export class ShipRail {
     this.L = tpl.spec.L;
     this.B = tpl.spec.B;
     this.partIdx = piece?.parts ? piece.parts.slice() : tpl.parts.map((p) => p.index);
+    leakWatch.track(this, 'ships.rail'); // Z08: released in dispose()
     if (start) {
       this.curP.copy(start.position);
       this.curQ.copy(start.quaternion);
@@ -370,6 +372,7 @@ export class ShipRail {
   }
 
   dispose(): void {
+    leakWatch.released(this);
     const w = this.ctx.physics.world;
     try {
       this.handle?.unregister();

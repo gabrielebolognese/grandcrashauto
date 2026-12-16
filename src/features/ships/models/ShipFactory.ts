@@ -5,6 +5,7 @@ import { SHIP_TYPES, type ShipTypeId } from '../types';
 import { buildWakeGeometry, buildShipGlowGeometry, createShipGlowMaterial, createShipMaterial, createWakeMaterial, makeShipUniforms } from './material';
 import { buildShipTemplate, carGeometry, containerGeometry, type ShipTemplate } from './template';
 import { ShipVisualImpl, type VisualOpts } from './visual';
+import { leakWatch } from '../../../core/leakWatch';
 
 /**
  * SH01 · ship factory (mirrors src/plane/models/PlaneFactory.ts): one template per type, built once (time-sliced at
@@ -40,7 +41,8 @@ export class ShipFactory {
   }
 
   create(type: ShipTypeId, opts: VisualOpts): ShipVisualImpl {
-    return new ShipVisualImpl(this.template(type), { cargoMat: this.cargoMat, boxGeo: this.boxGeo, carGeo: this.carGeo }, opts);
+    const v = new ShipVisualImpl(this.template(type), { cargoMat: this.cargoMat, boxGeo: this.boxGeo, carGeo: this.carGeo }, opts);
+    return leakWatch.track(v, `ships.${type}`); // Z08: released in dispose() / when buried (pooled ones stay in use)
   }
 
   /** Build every template in ctx.tasks slices (one type per slice), then warm the programs. */

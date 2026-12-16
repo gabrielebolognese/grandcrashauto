@@ -5,6 +5,7 @@ import { addUpdateRange, setUpdateRange } from '../../../core/nogc';
 import { buildCapGeometry, capMaterial } from './caps';
 import { NPART, createShipGlowMaterial, createShipMaterial, makeShipUniforms, type ShipGlowMaterial, type ShipUniforms } from './material';
 import type { ShipTemplate } from './template';
+import { leakWatch } from '../../../core/leakWatch';
 
 /** Shared resources a visual borrows from the factory (never disposed by a visual). */
 export interface VisualShared {
@@ -316,6 +317,7 @@ export class ShipVisualImpl implements ShipVisual {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    leakWatch.released(this);
     this.clearCaps();
     this.root.removeFromParent();
     this.mat.dispose();

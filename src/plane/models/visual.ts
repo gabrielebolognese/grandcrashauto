@@ -8,6 +8,7 @@ import { createPlaneMaterials, createGlowMaterial, type PlaneMaterials, type Glo
 import { getAtlas } from './atlas';
 import { InstrumentPanel, blankPanelTexture } from './instruments';
 import { createFlameMaterial, flameGeometry, type FlameUniforms } from './flame';
+import { leakWatch } from '../../core/leakWatch';
 
 /**
  * One plane instance. Geometry is shared (template); per instance: the plane materials (one program for all planes,
@@ -559,6 +560,7 @@ export class PlaneVisualImpl implements PlaneVisual {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    leakWatch.released(this);
     this.mats.dispose();
     this.glowMat.dispose();
     this.instrMat.dispose();

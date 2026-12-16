@@ -12,6 +12,7 @@ import { components, computeMassProps, getStructure, newMassProps, type MassProp
 import { PartDamage } from './partDamage';
 import type { PartDamageOpts } from '../types';
 import { len2 } from '../../core/math';
+import { leakWatch } from '../../core/leakWatch';
 
 /**
  * BREAKUP & CRASH PHYSICS (SPEC-PART2 §8, §10–§12). Owner: breakup.
@@ -1011,6 +1012,7 @@ export class Breakup implements IBreakup {
   private dropBuried(a: Assembly): void {
     a.buried = true;
     a.removed = true;
+    leakWatch.released(a);
     a.group.removeFromParent();
   }
 
@@ -1356,7 +1358,7 @@ export class Breakup implements IBreakup {
     group.name = `wreck-${rt.type}`;
     engine.scene.add(group);
     group.userData.wreckGroup = true; // fx: fires on it are re-homed onto one of its parts in the crash replay
-    const asm = new Assembly(nextId++, body, false, s.parts.length, parts, group);
+    const asm = leakWatch.track(new Assembly(nextId++, body, false, s.parts.length, parts, group), 'breakup.piece');
     asm.gScale = parent.gScale;
     asm.mp.mass = mp.mass;
     asm.mp.com.copy(mp.com);
@@ -2399,6 +2401,7 @@ export class Breakup implements IBreakup {
       rt.torn = rt.torn.filter((e) => rt.owner[e.part] !== null);
     }
     a.removed = true;
+    if (!a.tracked) leakWatch.released(a);
     void fade;
     if (!rt.asms.includes(a)) return;
     // the array is filtered by the caller in postStep; for direct removals filter now

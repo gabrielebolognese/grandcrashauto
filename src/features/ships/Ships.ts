@@ -26,6 +26,7 @@ import { LaneGatherer, anchorYaw, loopPos, planLane, setLaneSpeeds, superyachtAn
 import { MEGA_TYPES, SHIP_TYPES, isMega, type IShips, type ShipDamageInfo, type ShipHold, type ShipInfo, type ShipSpawnPose, type ShipTypeId, type ShipVec, type ShipVisual } from './types';
 import '../../terrain/api';
 import '../../world/env/api';
+import { leakWatch } from '../../core/leakWatch';
 
 /** One ship: traffic data, spawned or anchored. ABSOLUTE pose; `rail` while it is a real near ship. */
 export interface ShipRec extends RailSource {
@@ -512,6 +513,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       info: { id, type, name: spec.name, ax, az, heading: 0, speedKn: 0, state: 'far', spawned: false, visual: null, body: null },
     };
     r.info.spawned = false;
+    leakWatch.track(r, 'ships.rec'); // Z08: released in remove()
     this.recs.push(r);
     this.byId.set(id, r);
     return r;
@@ -529,6 +531,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.stopFires(r);
     this.demote(r);
     r.dead = true;
+    leakWatch.released(r);
     const i = this.recs.indexOf(r);
     if (i >= 0) this.recs.splice(i, 1);
     this.byId.delete(r.id);
@@ -1200,6 +1203,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     r.rail = null;
     rail.dispose();
     vis.root.removeFromParent();
+    leakWatch.released(vis); // Z08: the graveyard keeps its geometry, never this visual
     this.remove(r);
     return true;
   }

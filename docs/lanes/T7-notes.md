@@ -965,3 +965,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `count[level] × traffic.phoneCount` (0.5, ≥ 2) seats, promote < `phonePromoteR` 2.5 km, demote > `phoneDemoteR`
   3.3 km (realCap / promoteR / demoteR in SkyFlights). A tier that shrinks (quality drop) demotes its farthest extras
   (`Flight.overCap`), so qualityChanged needs no handler. Replacement spawns still keep the desktop demoteR ring.
+
+## Z08 leak guard (ASK from T1, 2026-12-17)
+- `leakWatch` (core/leakWatch, no-op without ?debug/?leak) wired: `planes.visual` (PlaneFactory.create → released in
+  PlaneVisualImpl.dispose), `breakup.piece` (free Assembly → released in removeAsm / dropBuried), `ships.<type>`
+  (ShipFactory.create → released in ShipVisualImpl.dispose / buryBeached; pooled visuals stay "in use"), `ships.rail`
+  (ShipRail ctor/dispose), `ships.rec` (newRec / remove). Check: `mem alive` after `cleanup`.
