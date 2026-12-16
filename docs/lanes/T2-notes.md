@@ -270,6 +270,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   strip buttons, `GodHost.runExtra`, pad X = first), `Card.goLabel`, `Card.keepOpen`; GodMenu card cache also keys on
   `extraVersion(tab)` (bookmarks.version); Teleport tab group "Bookmarks" (rank 3: 📌 Save this moment, ⏸ Save on the
   edge, then the list: Open moment / Copy link (phones: Share first) / Delete).
+- **G14 task proper** (v560): `Bookmarks.places()` = every bookmark as a registry place (provider in bookmarks/index.ts,
+  id `bm.<base36 hashString(name)>`, category 'custom', feature 'bookmarks', cached per `version`; flat-world ones
+  skipped) → lilac 🔖 pins on the map (`MapRenderer.pinStroke` checks the `bm.` prefix), map action `bookmark.open`
+  (primary, loads by code) and `bookmark.here` hidden on them; the god Teleport tab skips feature 'bookmarks' places
+  (its Bookmarks group lists them). Capture adds `cam hood|orbit|cockpit|wing` after the place line (kept under the
+  cap). Size cap drops `spawn …` lines first (chunks), then the last parts, with a toast.
 
 - **G04 spawn anything** (feature `src/features/spawn/`, name 'spawn', ids ['G04'], slot postCamera, `ctx.features.spawn:
   SpawnApi` {spawnItem, command, again(at?, silent?), despawn, adopt, alive, cap, last, version, log, stats}; config
@@ -777,8 +783,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - G02 left: when T6 lands `vehicle.invincible`, delete the local shield (`shieldT` / `stepShield`, TODO(G02-b)). When
   Z09 lands, check its boom skips `alt === 'meteor'` and that `control.place` does not prepare a second time. Pad
   D-pad ←/→ for the arrival (spec) is LT/RT instead (D-pad moves the grid focus).
-- G14 rest: bookmark pins on the map (PlaceDef.category has no
-  'bookmark': needs T1 to add it, or 'custom'), thumbnails. `wait` in the agent is game time: during an edge freeze
+- G14 rest: thumbnails (out of scope). `wait` in the agent is game time: during an edge freeze
   use `bookmark load … hold S` or `bookmark unleash` (documented).
 - U02 left: a general "Watch it" for sky planes when you are NOT flying (`sky.watch` needs you in a plane; far sky
   planes have no 3D subject for `director.follow`), "Become it" on a ship target (T7 ships would need a hand-over of
