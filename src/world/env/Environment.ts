@@ -111,6 +111,8 @@ export class Environment implements IEnvironment {
   // T4 hook (B23): a biome sky override edits the palette after the weather + biome blend, before anything reads it
   // (the neon realm's perpetual night: src/features/biome-neon/sky.ts). TODO(W07): its SkyOverride replaces this.
   skyHook: ((p: Palette, realDt: number) => void) | null = null;
+  /** T4 hook (B23): tint the rain colour (the neon realm's glowing district-coloured rain). */
+  rainHook: ((rain: THREE.Color) => void) | null = null;
   // O01 · the active water body (the ocean grid's level + mask), rain bursts, hot-spot steam
   private waterT = 0;
   private water = { id: 'sea', kind: 'sea' as 'sea' | 'lake', level: 0, name: 'Sea' };
@@ -691,6 +693,7 @@ export class Environment implements IEnvironment {
     // Rain colour: catches the ambient light (bright grey by day, dim blue at night), snow nearly white.
     this.c1.copy(p.fog).lerp(this.c2.setRGB(1, 1, 1), 0.35).multiplyScalar(0.55 + 0.45 * (1 - this.nightFactor));
     this.c2.copy(p.hemiSky).multiplyScalar(0.25 * p.hemiIntensity).addScalar(0.55 * (1 - this.nightFactor * 0.7));
+    this.rainHook?.(this.c1); // T4 hook (B23)
     if (this.precip && ws.rain > 0.05) {
       const cam = this.ctx.engine.camera;
       let gy = -1e4;

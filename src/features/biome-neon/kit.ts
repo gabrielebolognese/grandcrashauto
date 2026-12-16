@@ -573,11 +573,7 @@ export class NeonKit {
     const it = this.ringItems[i];
     this.ctx.events.emit('neon.ring', { key: it.key, count: this.ringPasses });
     this.ctx.events.emit('toast', { text: `💫 RING ×${this.ringPasses}` });
-    try {
-      this.ctx.audio.ui('confirm');
-    } catch {
-      /* audio locked */
-    }
+    this.ctx.events.emit('neon.sfx', { kind: 'chime', gain: 1 });
   }
 
   // ─────────────────────────────── solid pyramids ───────────────────────────────

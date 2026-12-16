@@ -12,6 +12,9 @@ export const NEON_CFG = defineFeatureConfig('neon', {
   sunRadius: 7,
   /** Realm beat (beats per minute) when F14's music isn't there. */
   bpm: 100,
+  /** The built-in pulse sound on the beat (a soft kick + an offbeat tick) and its volume. */
+  pulse: true,
+  pulseGain: 0.6,
   /** Explosions at least this big (damage radius, m) drop the bass. */
   dropRadius: 30,
   /** Seconds between two drops. */

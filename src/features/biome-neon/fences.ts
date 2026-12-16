@@ -330,11 +330,8 @@ export class NeonFences {
       /* E03 absent */
     }
     if (!quiet) {
-      try {
-        this.ctx.audio.ui('back');
-      } catch {
-        /* audio locked */
-      }
+      // F05's zap crackle (Audio T4 hook)
+      this.ctx.events.emit('lightning.sfx', { kind: 'zap', position: _p.set(x, s.y + 1.2, z), radius: 0.6 });
       this.ctx.events.emit('vibrate', { pattern: [15, 10, 25] });
     }
   }

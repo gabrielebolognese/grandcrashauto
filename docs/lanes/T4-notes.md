@@ -157,6 +157,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     pyramid's stepped silhouette and the tether line read on the horizon. At ~10 fps the game ran ≈ real time, so
     by the screenshot the jet had flown past the collapsed arch.
 
+- **B23 Neon realm** — def `src/terrain/biomes/defs/b23-neon.ts`, pure kit `src/terrain/neon/{kit,districts}.ts`
+  (palette, `neonDistrictAt` Voronoi 2.5 km cells, salt 6100, colouring (i + 2j + k) mod 5 = all five within ~1.5
+  cells; shared with B26 / B27 / W07), grid shader `src/terrain/neon/shader.ts` spliced into T3's terrain material
+  (`st == 2` branch + NEON_UNIFORMS: beat, drop ripple `uGridWave`, burn mask window, `uNeonOrigin` = offset mod 3200).
+  Live module `src/features/biome-neon/` (feature `neon`, fx slot order 5):
+  - `realm.ts` system: blasts ≥ 30 m in a neon-sky biome → the drop (flash + ripple + glitch + surge + sfx); every
+    ground blast burns the grid; `near` (biomeWeightNear 9 km, refreshed 1 s and on teleports) gates the kit.
+  - `sky.ts`: W07 adapter via the T4 hook `env.skyHook` (palette after weather + biome blend) + `env.rainHook`; retro
+    sun + ringed planet billboards (0.88 × far, premultiplied); `stepAside()` when W07's `pushSkyOverride` exists or
+    the hook disappears. Weight = neon-sky biomes in the camera's INSTANT mix, smoothstep 0.38..0.62, τ 0.5 s.
+  - `gen.ts`: pure lattice — dense 1.5 km cells (pyramid 40 % / arch 12 % / ring 20 %, footprint inside the cell),
+    landmark 24 km cells (Grand Pyramid; Sun Gate 4 km W; Lightwell 4 km E; Ring Road 6.5 km S, R 1.5 km, deck 55 m up).
+  - `kit.ts` + `materials.ts`: instanced tubes (core + additive halo, pixel-width floor), glass bodies (fake sky
+    reflection), tori rings (spin in the shader), Ring Road deck (lanes + 60 m/s pulses); colliders + D01 for pyramids
+    ≤ 2.5 km, road decks/walls ≤ R + 3 km; shatter → sticks + F01 neon blast + slow-mo; deck segments break into
+    D01 debris slabs. `sticks.ts`: GPU-ballistic pool (anchor-relative). `whales.ts`: one instanced LineSegments.
+    `trails.ts`, `fences.ts` (road graph, snap = sticks + sparks + E03 `arc` + F05 zap sfx), `burn.ts`, `glitch.ts`
+    (overlay + F01 `kit.haze.punch` duck-typed), `beat.ts`.
+  - Commands `neon district drop pyramid whale`; places `neon.district.*`, `neon.grandPyramid|sunGate|lightwell|ringRoad`;
+    `findTarget` / `towers.aimAt` wrapped on the first update (after the wonders' wrap); Codex B23; fragment B23.md.
+  - Hooks in other lanes' files: Environment.ts (`skyHook`, `rainHook`), material.ts (grid branch + uniforms),
+    world/index.ts (`world.district`), Audio.ts (`neon.sfx`: kick / tick / drop / chime oscillators).
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -188,6 +211,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+- B23: W07 → delete sky.ts' adapter (it steps aside by itself) and the env hooks; W07 imports the kit/districts.
+  R02/R04 (asked T5): neon road style + dark traffic. F14: `features.music.beatPhase()` is read by beat.ts.
+  W04/W05 may adopt gen.ts' lattices (far glow points, landmark density). Roads can still cross a pyramid (no pure
+  corridor query is cheap on the main thread). Hologram palm flicker shader + halo shells for scatter recipes would
+  need Scatter.ts support (T3). `scripts/scenarios/b23.mjs` skipped (user rule: no scenario scripts).
 - S01: switch `Wonders.wrapAgent()` (runtime wrap of `ctx.commands.findTarget` + `ctx.towers.aimAt`, TODO(Z00)) to
   T1's `registerAimProvider` / target provider once they land (asked T1). D03: register wonders with
   `ctx.collapse` (segments/links, `chain()` for the tether) and keep plans.ts as the fallback. W04: hand the far

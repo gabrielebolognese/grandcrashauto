@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 186 · 2026-12-16
+Endpoint version: 187 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -599,7 +599,10 @@ shader compile). The world clock keeps running: `time 12:00` in the realm still 
 - **Five colour districts** (2.5 km cells): Synth Pink, Toxic Green, Ice Cyan, Sunset Orange, Ultraviolet. The grid,
   the hologram palms, the glowing data pylons and the glow shards take the district's colour; the sky's horizon, glow
   and haze tint toward it. All five are always within ~5 km of anywhere in the realm.
-- **The beat:** everything pulses at 100 BPM (grid brightness, the sun).
+- **The beat:** everything pulses at 100 BPM (grid brightness, pyramid edges, rings, the sun), with a soft built-in
+  synth kick + offbeat tick on the beat while you are in the realm (until the realm music exists; `neon pulse off`
+  mutes it). The bass drop plays a sub-bass sweep; flying through a ring plays a chime.
+- **Neon rain:** when it rains in the realm (light rain 12 %, storms 8 %), the streaks glow in the district colour.
 - **Bass drop:** any explosion with a damage radius ≥ 30 m in the realm (a car explosion, missiles, bombs, a crashing
   jumbo, meteors, `drop`) drops the bass: the realm flashes white-magenta for 0.2 s, the grid **ripples outward** as
   a glowing wave at 300 m/s for 6 s, everything surges, and a 0.4 s glitch tears the screen (scanlines, cyan/magenta
@@ -650,7 +653,7 @@ Commands:
   `biome go neon agl 600; district pink; fly jumbo agl 300 speed 160 target pyramid in 12; cam director; wait 20`.
 - `whale` → the nearest hologram whale; `whale go` → 1.4 km off its flank at its altitude, facing it (then
   `fly viper` / keep flying straight through it). Recipe: `biome go neon; whale go; fly viper speed 200; wait 15`.
-- `neon` → realm status (district, sky weight, beat, drops, burns); `neon sky on|off|auto` (on = eternal night
+- `neon` → realm status (district, sky weight, beat, drops, burns); `neon pulse on|off`, `neon sky on|off|auto` (on = eternal night
   anywhere, for filming), `neon bpm <30..240>`, `neon burns clear`.
 - State: `gca.json().features.neon` → `{ sky, district, beat, bpm, drops, wave, burns, skyMode }`;
   `gca.json().features.world.biome === 'neon'` and `.district` = the colour under you (`'pink'` …).
@@ -2763,6 +2766,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v187 · 2026-12-16:** The Neon realm now has a soft synth pulse on its 100 BPM beat (neon pulse off mutes it), a sub-bass sweep on every bass drop, a chime when you fly through a ring, and rain that falls as glowing streaks in each district's colour.
 
 - **v186 · 2026-12-16:** Thousands of birds now fill the world: pigeons on city plazas burst into the air when you drive at them, gulls circle the coast, geese fly over in V's and a starling murmuration swirls at dusk. Explosions and big shockwaves knock whole flocks out of the sky, and flying a plane through one can set an engine on fire. Try it: Spawn → Animals, or the command animals flock 1500
 

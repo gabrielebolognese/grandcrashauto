@@ -147,6 +147,7 @@ export class NeonSky {
   private installed = false;
   private aside = false;
   private readonly hookFn = (p: Palette, realDt: number) => this.apply(p, realDt);
+  private readonly rainFn = (c: THREE.Color) => this.rain(c);
 
   constructor(private readonly ctx: GameContext) {
     this.isNeon = BIOMES.map((d) => (d.sky as { preset?: string } | undefined)?.preset === 'neon');
@@ -221,6 +222,8 @@ export class NeonSky {
     const env = this.ctx.env as unknown as { skyHook: ((p: Palette, dt: number) => void) | null };
     if (env.skyHook && env.skyHook !== this.hookFn) return; // someone else's override is running
     env.skyHook = this.hookFn;
+    const e2 = this.ctx.env as unknown as { rainHook?: ((c: THREE.Color) => void) | null };
+    if ('rainHook' in e2 && !e2.rainHook) e2.rainHook = this.rainFn;
     this.installed = true;
   }
 
@@ -228,6 +231,8 @@ export class NeonSky {
     if (!this.installed) return;
     const env = this.ctx.env as unknown as { skyHook: ((p: Palette, dt: number) => void) | null };
     if (env.skyHook === this.hookFn) env.skyHook = null;
+    const e2 = this.ctx.env as unknown as { rainHook?: ((c: THREE.Color) => void) | null };
+    if (e2.rainHook === this.rainFn) e2.rainHook = null;
     this.installed = false;
   }
 
@@ -303,6 +308,13 @@ export class NeonSky {
     const sk = SKY_UNIFORMS.uSkySun.value;
     this.v.set(Math.sin(az), Math.max(0.02, Math.sin(THREE.MathUtils.degToRad(NEON_CFG.sunElevation))), -Math.cos(az)).normalize();
     sk.lerp(this.v, Math.min(1, w * 1.2)).normalize();
+  }
+
+  /** Env rain hook: glowing streaks in the district colour. */
+  private rain(c: THREE.Color): void {
+    const w = this.weight;
+    if (w <= 0.001 || this.aside) return;
+    c.lerp(this.tmp.copy(this.tint).multiplyScalar(2.2), w);
   }
 
   /** Env palette hook (inside env.updateSky): blend toward the neon night by the realm weight. */

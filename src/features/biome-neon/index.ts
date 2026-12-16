@@ -196,6 +196,14 @@ function neonCmd(args: string[], _raw: string, ctx: GameContext): string {
     }
     return 'error: neon sky on|off|auto';
   }
+  if (sub === 'pulse' || sub === 'beat') {
+    const m = args[1];
+    if (m === 'on' || m === 'off') {
+      NEON_CFG.pulse = m === 'on';
+      return `realm pulse ${m}`;
+    }
+    return 'error: neon pulse on|off';
+  }
   if (sub === 'burns' && args[1] === 'clear') {
     sys.burn.clear();
     return 'grid burns cleared';
@@ -214,7 +222,7 @@ function neonCmd(args: string[], _raw: string, ctx: GameContext): string {
   return [
     here ? `🌃 in the neon realm · ${NEON_DISTRICT_ICONS[d.index]} ${NEON_DISTRICT_NAMES[d.index]} district (border ${km(Math.max(0, d.edge))} away)` : r ? `🌃 the neon realm is ${km(Math.hypot(r.ax - p.x, r.az - p.z))} away (biome go neon)` : '🌃 no neon realm found',
     `sky ${st.sky} (${st.skyMode}) · beat ${st.bpm} BPM · drops ${st.drops} · grid burns ${st.burns}`,
-    'neon [status | sky on|off|auto | bpm N | burns clear] · district <pink|green|cyan|orange|uv> · drop [boom]',
+    'neon [status | sky on|off|auto | bpm N | pulse on|off | burns clear] · district <colour> · drop [boom] · pyramid [go|break] · whale [go]',
   ].join('\n');
 }
 
@@ -287,7 +295,7 @@ function dropCmd(args: string[], _raw: string, ctx: GameContext): string {
   return `💥 bass drop ${km(d)} ahead${boom ? ' with a neon blast' : ''} · the grid ripples out at ${NEON_CFG.waveSpeed} m/s${sys.weight < 0.5 ? ' (outside the realm: no grid to ripple; biome go neon)' : ''}`;
 }
 
-registerAgentCommand('neon', neonCmd, 'neon [status | sky on|off|auto | bpm N | burns clear] · the neon realm (B23): where it is, your colour district, the sky (eternal night adapter), the beat, bass drops and grid burns', { feature: NAME });
+registerAgentCommand('neon', neonCmd, 'neon [status | sky on|off|auto | bpm N | pulse on|off | burns clear] · the neon realm (B23): where it is, your colour district, the sky (eternal night adapter), the beat, bass drops and grid burns', { feature: NAME });
 registerAgentCommand('district', districtCmd, 'district [pink|green|cyan|orange|uv] [agl N] · the neon realm\'s colour districts: no argument = the one you are in; a colour = teleport into it, 300 m up, facing the retro sun', { feature: NAME, aliases: ['districts'] });
 registerAgentCommand('drop', dropCmd, 'drop [boom] · force a neon bass drop at the crosshair: white-magenta flash, the grid ripples out at 300 m/s, everything pulses, the screen glitches (boom = with a huge neon blast)', { feature: NAME });
 

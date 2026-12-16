@@ -29,6 +29,8 @@ declare module '../../core/events' {
     'neon.drop': { position: THREE.Vector3; size: number };
     /** B23: a hologram whale glitched apart (you flew through it / a blast next to it); it reassembles in 20 s. */
     'neon.whale': { key: string; near: boolean };
+    /** B23 sounds (Audio T4 hook): the realm beat until F14's music, the drop's sub sweep, the ring chime. */
+    'neon.sfx': { kind: 'kick' | 'tick' | 'drop' | 'chime'; gain: number };
   }
 }
 
@@ -111,11 +113,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
         // the screen glitches with it when it happens around you
         this.glitch.fire(0.55);
         this.ctx.events.emit('toast', { text: '🐋 HOLOGRAM WHALE GLITCHED · it reassembles in 20 s' });
-        try {
-          this.ctx.audio.ui('toggle');
-        } catch {
-          /* audio locked */
-        }
+        this.ctx.events.emit('neon.sfx', { kind: 'chime', gain: 0.6 });
       }),
     );
   }
@@ -198,6 +196,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
       /* optional */
     }
     this.ctx.events.emit('neon.drop', { position: position.clone(), size });
+    this.ctx.events.emit('neon.sfx', { kind: 'drop', gain: near });
     if (d < 3000) this.ctx.events.emit('vibrate', { pattern: [30, 20, 60] });
   }
 

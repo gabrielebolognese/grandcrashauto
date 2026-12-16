@@ -225,6 +225,36 @@ export class Audio implements IAudio {
       if (e.kind === 'groan') this.later(e.position, (p, d) => this.sfx?.thunder(p, Math.min(1.4, 0.55 + e.size / 2500), d), far);
       else this.later(e.position, (p) => this.sfx?.bigBoom(p, Math.min(e.kind === 'land' ? 90 : 60, 22 + e.size * (e.kind === 'land' ? 0.12 : 0.05)), 'secondary'), far);
     });
+    // T4 hook (B23): the neon realm's built-in beat until F14's music (a soft synth kick, an offbeat tick), the bass
+    // drop's sub sweep, the ring fly-through chime. Plain oscillators on the ambience bus, nothing baked.
+    ev.on('neon.sfx', (e) => {
+      const ac = this.ac;
+      const bus = this.mixer?.buses.ambience.input;
+      if (!ac || !bus || ac.state !== 'running') return;
+      const t = ac.currentTime + 0.01;
+      const tone = (type: OscillatorType, f0: number, f1: number, dur: number, peak: number, at = t) => {
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(f0, at);
+        o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + dur * 0.6);
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * e.gain), at + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        o.connect(g).connect(bus);
+        o.start(at);
+        o.stop(at + dur + 0.05);
+      };
+      if (e.kind === 'kick') tone('sine', 120, 44, 0.32, 0.55);
+      else if (e.kind === 'tick') tone('square', 5200, 4100, 0.05, 0.035);
+      else if (e.kind === 'drop') {
+        tone('sawtooth', 180, 28, 1.4, 0.35);
+        tone('sine', 70, 24, 1.8, 0.8);
+      } else if (e.kind === 'chime') {
+        tone('triangle', 880, 880, 0.5, 0.3);
+        tone('triangle', 1320, 1320, 0.7, 0.25, t + 0.09);
+      }
+    });
     // T6 hook (D02): destructible cities — a rolling rumble as a tower starts down, a debris thud per crushed floor,
     // a layered boom when it hits the ground (distance-delayed; F11 may take them over)
     ev.on('citydamage.collapse', (e) => this.later(e.position, (p, d) => this.sfx?.thunder(p, Math.min(1.2, 0.35 + e.height / 120), d), CONFIG.audio.farMaxDistance * 1.5));

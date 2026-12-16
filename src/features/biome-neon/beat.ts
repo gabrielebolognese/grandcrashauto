@@ -14,6 +14,7 @@ export class NeonBeat {
   /** Drop surge 0..1 (decays in ~0.6 s). */
   surge = 0;
   beats = 0;
+  private half = 0;
   private t = 0;
 
   constructor(private readonly ctx: GameContext) {}
@@ -34,8 +35,17 @@ export class NeonBeat {
       ph = (this.t % period) / period;
       k = Math.floor(this.t / period);
     }
-    if (k !== this.beats) this.beats = k;
     const accent = k % 4 === 0 ? 1 : 0.62;
+    if (k !== this.beats) {
+      this.beats = k;
+      // the built-in pulse (no F14 music): a soft kick on the beat
+      if (ext === undefined && NEON_CFG.pulse && weight > 0.6) this.ctx.events.emit('neon.sfx', { kind: 'kick', gain: accent * NEON_CFG.pulseGain });
+    }
+    const half = Math.floor(ph * 2);
+    if (half !== this.half) {
+      this.half = half;
+      if (half === 1 && ext === undefined && NEON_CFG.pulse && weight > 0.6) this.ctx.events.emit('neon.sfx', { kind: 'tick', gain: NEON_CFG.pulseGain });
+    }
     this.pulse = Math.exp(-ph * 6.5) * accent;
     this.surge = Math.max(0, this.surge - dt * 1.7);
     NEON_UNIFORMS.uNeonBeat.value = (this.pulse + this.surge * 2.2) * Math.min(1, weight * 1.5);
