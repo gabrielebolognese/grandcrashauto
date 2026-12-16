@@ -346,6 +346,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   hidden) no longer holds. Toasts are raised above it in map.css; the HUD stays under (z 16). Pick callbacks run AFTER
   the map closed (game at full speed again).
 
+- T2 hook in `src/core/Input.ts onKey` (G11): key RELEASES are processed even when the target is a text box. Tab / F1
+  open a menu that focuses its search box while the key is held; the keyup then hit the INPUT and was ignored, the
+  action stayed down and the next press made no edge (F1 / Tab failed once after closing with Esc).
+- My lane's Codex pages carry `caption` + `icon` (G11's TRY IT caption); other lanes' pages fall back automatically.
+
 - The ONE smoke run of a task can exercise commands without a scenario script: `node scripts/smoke.mjs --tag T2-x
   --seconds 5 --params "bm=bm0.<base64url of {v:1,n,s:'line\nline',t:0}>"` (G14 boots the bookmark script once the
   game is 'driving'; the standard drive / explode / reset then runs through what it spawned). Used for G04 (v240: clean).

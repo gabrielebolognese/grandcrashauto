@@ -31,6 +31,8 @@ registerCodex({
   },
   actions: ['slowmo.toggle'],
   tryIt: 'fly jumbo target wizard in 8; wait 7.5; bullettime on 0.1',
+  caption: { pc: 'Press K for bullet time · Shift+K freezes', pad: 'View + D-pad ← = bullet time', phone: 'Tap ⏱ in the top bar' },
+  icon: '⏱',
 });
 
 registerGodItem({

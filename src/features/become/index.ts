@@ -357,4 +357,6 @@ registerCodex({
   },
   actions: [QUICK_ACTION, 'director.toggle'],
   tryIt: 'become car.coupe; gas 3; wait 2.5; become plane.jumbo agl 3000; wait 3; become foot; wait 1; ghost watch',
+  caption: { pc: 'Press Y for the Become quick list', pad: 'View + Y = the Become quick list', phone: 'Long-press ☰ for the Become quick list' },
+  icon: '🎭',
 });

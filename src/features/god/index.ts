@@ -53,6 +53,8 @@ registerCodex({
   },
   actions: ['god.menu'],
   tryIt: 'god open become',
+  caption: { pc: 'Tab opens the god menu', pad: 'Tap View for the god menu', phone: 'Tap ☰ top-left' },
+  icon: '✷',
 });
 
 // ── World tab: the menu's own settings ──

@@ -563,7 +563,12 @@ export class Input {
 
   private onKey(e: KeyboardEvent, down: boolean): void {
     const target = e.target as HTMLElement | null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      // T2 hook (G11): a release still counts when focus moved into a text box while the key was held (Tab / F1 open a
+      // menu that focuses its search box: the key stayed "down" and the next press made no edge, so F1 failed once)
+      if (!down && this.keys.delete(e.code)) for (const a of this.keyIndex.get(e.code) ?? []) this.sourceUp(a);
+      return;
+    }
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     this.lastDevice = 'keyboard';

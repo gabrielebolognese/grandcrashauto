@@ -1138,8 +1138,8 @@
 .feat-god .gc-new {
   position: absolute;
   z-index: 2;
-  top: -6px;
-  left: 10px;
+  top: 4px;
+  left: 6px;
   padding: 2px 7px;
   border-radius: 999px;
   background: linear-gradient(115deg, #ff6b5e, #ffb38a);

@@ -163,6 +163,8 @@ registerCodex({
   },
   actions: ['god.menu'],
   tryIt: 'become plane.jumbo agl 400; wait 1; bookmark save jumbo demo edge; wait 1; bookmark load last',
+  caption: { pc: 'Tab → Teleport → Bookmarks', pad: 'View → Teleport → Bookmarks', phone: '☰ → Teleport → Bookmarks' },
+  icon: '📌',
 });
 
 registerAgentState(NAME, () => sys?.json() ?? { count: 0 });

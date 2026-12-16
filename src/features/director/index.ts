@@ -34,6 +34,8 @@ registerCodex({
   },
   actions: ['director.toggle'],
   tryIt: 'director on; car; teleport jump; turbo 3; gas 5',
+  caption: { pc: 'O cycles the director · C takes the camera back', pad: 'View + D-pad → cycles the director', phone: 'Tap 🎬 in the top bar' },
+  icon: '🎬',
 });
 
 registerGodItem({

@@ -154,6 +154,8 @@ registerCodex({
   },
   actions: [AGAIN_ACTION],
   tryIt: 'spawn god.crate-stack ahead 45; spawn god.ramp ahead 20; gas 5',
+  caption: { pc: 'U spawns the last item again at the crosshair', pad: 'View + X spawns it again', phone: '↻ AGAIN (top bar) spawns it again' },
+  icon: '📦',
 });
 
 registerAgentState(NAME, () => sys?.json() ?? { off: true });

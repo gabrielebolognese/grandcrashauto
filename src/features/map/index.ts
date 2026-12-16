@@ -329,6 +329,8 @@ registerCodex({
     phone: 'MAP top-right · pinch out to the whole world · tap a pin, a plane, a ship or a blast ring · long-press drops a pin, keep dragging = a line · the ⏱ chip freezes the world · layer chips on the left · 🔍 search · action buttons on the card (Shoot down, Meteor here, Meteor rain…)',
   },
   tryIt: 'map plane nearest',
+  caption: { pc: 'N opens the map · click a plane for its actions', pad: 'View + D-pad ↑ opens the map', phone: 'MAP top-right · tap a plane' },
+  icon: '🗺',
 });
 
 // ─────────────────────────────── video maker ───────────────────────────────

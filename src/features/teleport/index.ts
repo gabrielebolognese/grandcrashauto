@@ -66,6 +66,8 @@ registerCodex({
   },
   actions: ['god.menu'],
   tryIt: 'teleport city.downtown alt meteor',
+  caption: { pc: 'Tab → Teleport: pick any place', pad: 'View → Teleport: pick any place', phone: '☰ → Teleport: tap any place' },
+  icon: '🌍',
 });
 
 registerAgentState(NAME, () => sys?.json() ?? { busy: false });
