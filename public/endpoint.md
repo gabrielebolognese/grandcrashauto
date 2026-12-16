@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 319 · 2026-12-16
+Endpoint version: 320 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3040,6 +3040,46 @@ Scenes:
   downhill and drops off the ledge (an altiport's `airport-<id>-rwy` place is the TOP end, facing down the slope).
   Altiports are ring-1+ airports (40 km+ from the city): `airports 30 altiport` lists the ones around you.
 
+### S03 · Big farms
+
+**Farms** — `farms` lists big farms; barns break apart, silos explode in chains, fields burn; each farm is a place and
+a target (`target farm`, `target silo`, `target barn`). Working farms stand across the farmland (one per ~1.5 km² of
+B02 fields), as ranches on the savanna (no silos, big corrals) and in the fields around Lake City, plus one farm
+guaranteed 3–6 km from the city. Each sits on a level gravel yard facing the nearest country road, with a dirt track
+out to it: a **red gambrel barn** (40 × 20 × 16 m), a **row of 2–4 steel grain silos** (Ø 8 m, 28 m tall), a white
+**farmhouse** with a porch, a **machine shed**, a **wind pump** whose head turns into the wind and whose wheel spins
+with it, troughs, **yard lamps** (they glow at night: the silos stand lit in the dark), two tractors and a combine
+parked in the yard, fenced pens around.
+
+**Everything breaks:** the barn is 12 sections (6 long-wall panels, 2 gambrel gables, 4 roof quarters) that fail
+one after another when hit (a car at speed punches a wall out, a bomb takes a corner and the roof folds in, the roof
+sheets fly as panels); the house and the shed collapse floor by floor; the wind pump topples. **Silos are grain-dust
+bombs:** a hit lights one (smoke and flames at the hatch), 0.6–1.8 s later it blows: a fireball out of the top, the
+roof spins 40 m into the air and crashes down in the field, the body buckles and topples (usually into the next silo)
+and the blast (30 m) lights its neighbours: the row pops one after another (`🌾💥 SILO CHAIN ×n`), the first blast
+dips into slow motion. **Harvest moon:** every blown silo throws a column of burning grain ~120 m up that comes down
+as hundreds of glowing embers drifting with the wind, and ~5 s later the field around it catches fire in a ring
+(wheat and fallow burn hardest, ploughed earth not at all). Wreckage stays until `farms reset` (or until you are
+4 km+ away and the farm unloads).
+
+Commands:
+- `farms` → nearest known farms first: `name (id) · distance bearing · silos intact/total · barn standing|down ·
+  animals · at x z` (searches the nearest farmland when none is near). State: `gca.json().features.farms` =
+  `{ loaded, detailed, physics, colliders, silosBlown, chains, farms: [{ id, name, kind, dist, silos, silosIntact,
+  sectionsDown, bales, fence, animals }] }`.
+- `farms go [n|id] [air]` → teleport to farm n's gate (34 m outside the yard), facing it. Places: Teleport → 🚜
+  `farm-<i>_<j>` (`farm-g` = the one near the city); 🚜 pins on the map.
+- `farms ignite [n|id]` → light the first intact silo of the nearest (or n-th) farm: the chain runs by itself.
+- `farms reset [id]` → rebuild barns, houses, sheds, silos and roofs (all loaded farms, or one).
+- Targets: `fly airliner agl 30 target silo in 8`, `fly jumbo target farm in 10`, `fly hammerhead target barn in 6`.
+- God menu: World → Farms (go / light the silo row / rebuild), Chaos → Farms → Harvest moon.
+
+Filmable scene — "Silo chain": `teleport farm-g; wait 2; fly hammerhead agl 120 target silo in 6; wait 15` (or
+`farms go; wait 2; farms ignite`), film 15 s from the gate: the row pops one by one, roofs spinning up, embers raining.
+
+Filmable scene — "Harvest moon": `night; farms go air; wait 6; farms ignite`, film 20 s: lamp-lit silos, the
+grain-dust fireball, a column of embers 120 m into the night sky, then the wheat burning in a ring.
+
 ### S07 · Chain-reaction sites
 
 **Chain reactions** — places built to blow up beautifully. `chains` lists the **refineries** (distillation columns,
@@ -4385,6 +4425,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v320 · 2026-12-16:** Working farms now stand across the farmland (and one 3–6 km from the city): red gambrel barns that come apart section by section, rows of grain silos that blow one after another (flying roofs, a 120 m column of burning embers, the field catches fire in a ring), farmhouse, machine shed, a wind pump turning into the wind. Try Tab → Teleport → 🚜 a farm, or the command farms go; farms ignite.
 
 - **v319 · 2026-12-16:** North-west of the city the hills now wear a dense mixed forest: tall pine spires on the slopes, round oaks and white birches in the valleys, orange/red/gold autumn stands, ferns, mossy rocks, fallen logs and lakeside cabins; jets and airliners clip the treetops and fast hits set them alight. Try it: Tab → Teleport → Biomes → Temperate forest (or biome go forest agl 300).
 

@@ -4,6 +4,7 @@ import { KIND_NAMES, getRoute } from './route';
 import { checkSeed } from './terrainSample';
 import { airportPadSegments } from '../../features/airports/gen';
 import { chainPadSegments } from '../../features/chain/gen';
+import { farmPadSegments } from '../../features/farms/gen';
 
 /**
  * Highway corridor segments intersecting an ABSOLUTE rectangle (PURE, deterministic from CONFIG.game.seed and
@@ -47,5 +48,7 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
   }
   // S07: chain-reaction sites (refineries, depots, fireworks, power plants) as level gravel yards (no trees)
   chainPadSegments(minX, minZ, maxX, maxZ, out);
+  // S03: big farm yards (+ their dirt tracks to the country road) as level gravel strips (no trees, no farmsteads)
+  farmPadSegments(minX, minZ, maxX, maxZ, out);
   return out;
 }
