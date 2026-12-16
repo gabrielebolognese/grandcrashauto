@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 159 · 2026-12-16
+Endpoint version: 160 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2409,6 +2409,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v160 · 2026-12-16:** Teleporting far away now does its ground and road lookups while the screen is black instead of freezing the frame before the fade. Weapon picks, spawns and Become now signal effect owners to pre-compile what comes next (perf.prewarm), and 'perf hitches' names physics catch-ups more clearly.
 
 - **v159 · 2026-12-16:** Lane notes only: where the plane leave-behind and the director's WATCH IT follow live.
 

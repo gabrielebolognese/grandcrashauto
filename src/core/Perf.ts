@@ -1064,8 +1064,11 @@ function culpritOf(h: PerfHitch): string {
       return `shader ×${h.programsDelta}${h.programs?.length ? ' ' + uniq(h.programs).slice(0, 3).join(', ') : ''}${h.owners?.length ? ` (${h.owners.join(', ')})` : ''}`;
     case 'gc':
       return `GC ${h.heapDelta} MB${top ? ` (busiest: ${topText})` : ''}`;
-    case 'physics':
-      return `physics catch-up ×${h.fixedSteps} steps (physics ${Math.round(h.physicsMs)} ms, ${topText})`;
+    case 'physics': {
+      // the busiest owner that is not the physics step itself (its ms are already in the line)
+      const o = h.top.find((t) => t[0] !== 'physics');
+      return `physics catch-up ×${h.fixedSteps} steps (physics ${Math.round(h.physicsMs)} ms${o ? `, then ${o[0]} ${Math.round(o[1])} ms` : ''})`;
+    }
     case 'upload':
       return `GPU upload${h.geometriesDelta > 0 ? ` +${h.geometriesDelta} geo` : ''}${h.texturesDelta > 0 ? ` +${h.texturesDelta} tex` : ''} (render ${Math.round(h.renderMs)} ms)`;
     case 'render':

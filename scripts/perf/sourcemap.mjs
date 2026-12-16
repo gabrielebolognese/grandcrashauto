@@ -101,7 +101,13 @@ export function makeResolver() {
     }
     if (best < 0) return null;
     const s = segs[best];
-    const file = String(m.sources[s[1]] ?? '?').replace(/^(\.\.\/)+/, '').replace(/^webpack:\/\/\//, '');
+    // sources are relative to the temp build dir (../../…/gca/T1/src/x.ts): keep from node_modules/ or src/ on
+    let file = String(m.sources[s[1]] ?? '?').replace(/\\/g, '/');
+    const nm = file.lastIndexOf('node_modules/');
+    const sr = file.lastIndexOf('/src/');
+    if (nm >= 0) file = file.slice(nm);
+    else if (sr >= 0) file = file.slice(sr + 1);
+    else file = file.replace(/^(\.\.\/)+/, '');
     return { file, line: s[2] + 1, name: s[4] >= 0 ? m.names[s[4]] : '' };
   }
 

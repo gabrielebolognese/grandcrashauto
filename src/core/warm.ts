@@ -290,3 +290,18 @@ export function onPrewarm(ctx: GameContext, key: string, make: () => THREE.Objec
     }
   });
 }
+
+/**
+ * Z02 · core's predictive warm-up moments (Game installs it once): the weapon wheel / cycle picks a weapon →
+ * `weapon:<id>` (X01's 'weaponSwitched'), a spawn command made something → `spawned:<id>` (its future explosions,
+ * chain reactions), a Become → `became:<id>`. Owners: `onPrewarm(ctx, 'weapon:x.nuke', () => template)`. Any feature
+ * may emit its own keys (meteor armed, jumbo near a fuel depot…).
+ */
+export function installPrewarmBridges(ctx: GameContext): void {
+  const ev = ctx.events as unknown as { on(type: string, fn: (p: unknown) => void): () => void };
+  ev.on('weaponSwitched', (p) => {
+    const id = (p as { id?: string } | null)?.id;
+    if (id) ctx.events.emit('perf.prewarm', { key: `weapon:${id}` });
+  });
+  ctx.events.on('controlChanged', (e) => ctx.events.emit('perf.prewarm', { key: `became:${e.id}` }));
+}

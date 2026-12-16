@@ -102,7 +102,7 @@ const measure = (page, start) =>
       .filter((h) => h.frame >= s.frame)
       .map((h) => ({ frame: h.frame, ms: h.ms, kind: h.kind, culprit: h.culprit, top: h.top, marks: h.marks, severe: h.severe, programs: h.programs ?? null, owners: h.owners ?? null, jsMs: h.jsMs, renderMs: h.renderMs }));
     const c = window.__game.ctx.origin.lastCost;
-    return { frames: n, o33, o50, o100, o200, max: Math.round(max * 10) / 10, hitches, shift: c ? { total: c.total, top: c.top, at: window.__game.ctx.origin.shifts } : null, state: `${window.__game.game.state}/${window.__game.game.mode}` };
+    return { frames: n, o33, o50, o100, o200, max: Math.round(max * 10) / 10, hitches, shift: c ? { ...c, at: window.__game.ctx.origin.shifts } : null, state: `${window.__game.game.state}/${window.__game.game.mode}` };
   }, start);
 
 /** The playables and spawnables registered right now (parsed from the core commands' listings). */
@@ -264,7 +264,7 @@ export default async function (page, h) {
   for (const a of done) say(fmtRow(a));
   say('');
   say(`frames ${sum('frames')} · >33 ms ${sum('o33')} · >50 ms ${sum('o50')} · >100 ms ${sum('o100')} · hitch records ${Object.values(kinds).reduce((s, v) => s + v, 0)} (${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none'})`);
-  say(`origin shift: ${worstShift ? `worst ${worstShift.total} ms (budget 8) · listeners ${worstShift.top.slice(0, 4).map((x) => `${x[0]} ${x[1]}`).join(', ')}` : 'none crossed'}`);
+  say(`origin shift: ${worstShift ? `worst ${worstShift.total} ms (budget 8) · bodies ${worstShift.bodies} (${worstShift.bodyCount}) · colliders ${worstShift.colliders} (${worstShift.colliderCount} parentless) · scene ${worstShift.scene} · CityData ${worstShift.data} · listeners ${worstShift.listeners}: ${worstShift.top.slice(0, 4).map((x) => `${x[0]} ${x[1]}`).join(', ')}` : 'none crossed'}`);
   say(`hitch ms by culprit: ${Object.entries(owners).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ') || '-'}`);
   if (alloc) say(`allocation city drive: ${alloc.kbPerS} kB/s (budget < 50)`);
   say(`verdict: ${verdict}${fails.length ? ` · over target: ${fails.join(', ')}` : ''}${shiftOk ? '' : ' · origin shift over 8 ms'} · ${Math.round((Date.now() - t0) / 1000)} s`);

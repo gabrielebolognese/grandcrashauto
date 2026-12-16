@@ -7,7 +7,7 @@ import { Input } from '../core/Input';
 import { Physics } from '../core/Physics';
 import { Perf } from '../core/Perf';
 import { Tasks } from '../core/Tasks';
-import { compileTarget, showWarmGroup } from '../core/warm';
+import { compileTarget, installPrewarmBridges, showWarmGroup } from '../core/warm';
 import { Quality } from '../core/Quality';
 import { SaveStore } from '../core/Save';
 import { SettingsStore } from '../core/Settings';
@@ -188,6 +188,7 @@ export class Game implements GameActions {
     this.simSystems.unshift(ctx.commands as unknown as GameSystem);
     this.namePerfFeatures();
     events.on('modeChanged', ({ mode }) => control.modeChanged(mode));
+    installPrewarmBridges(ctx); // Z02: weapon picked / Become → 'perf.prewarm' keys for the owners' onPrewarm
 
     // Z02: features (name, ids, slot) for scripts/perf/hitch-tour.mjs's owner → lane column
     if (debug) (window as any).__game = { game: this, ctx, CONFIG, features: featureList().map((f) => ({ name: f.name, ids: f.ids ?? [], slot: f.slot })) };

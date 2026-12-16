@@ -69,15 +69,20 @@ export async function allocSample(page, seconds = 10, during = null) {
   for (const u of urls) await r.load(u);
   const by = new Map();
   let total = 0;
-  const add = (n) => {
+  // a site inside a library (three, rapier, native) is named with the nearest game frame above it ("via src/…:line"),
+  // so "setValueV3f three.module.js" becomes actionable
+  const isGame = (site) => / src\//.test(site) || /^[^ ]+ src\//.test(site);
+  const add = (n, gameCaller) => {
+    const k0 = where(r, n.callFrame);
+    const mine = isGame(k0);
     if (n.selfSize > 0) {
-      const k = where(r, n.callFrame);
+      const k = mine || !gameCaller ? k0 : `${k0} ← ${gameCaller}`;
       by.set(k, (by.get(k) ?? 0) + n.selfSize);
       total += n.selfSize;
     }
-    for (const c of n.children ?? []) add(c);
+    for (const c of n.children ?? []) add(c, mine ? k0 : gameCaller);
   };
-  add(profile.head);
+  add(profile.head, '');
   const top = [...by.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 15)

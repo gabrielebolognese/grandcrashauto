@@ -147,6 +147,39 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     shoulder, car parked 26 m behind, then `fly jumbo target <aim> in 5 from <back along the road> agl 60 speed 95`,
     slow-mo hold 0.3 within 115 m (4.5 s real), result card from `perf.recent()` 7 game s after.
 
+- **Z02 hitch hunter** (2026-12-16, v142 + v156 + final land):
+  - `src/core/Perf.ts`: hitch ring (64 preallocated records) detected in `tickStart(rawMs)` (Engine, first thing of a
+    tick: the rAF interval that just ended measured the PREVIOUS tick, so the record uses the previous ring row);
+    threshold CONFIG.perf.hitchMs 33 / phones 50, only when also `hitchRelative`× slower than the running norm and
+    after 5 s. Kind: shader (programs Δ) → gc (heap Δ < −1 MB) → physics (≥ 3 steps) → upload → render → browser
+    (JS < 40 % of the frame = GPU / GC / layout) → system. EXCLUSIVE owner timing: `enter(id)/leave()` stack
+    (Game.call per system phase, closure-free; EventBus per handler = the owner that subscribed: perf.owner at `on()`,
+    set around constructors / feature create / init; Agent.exec + registered commands via `perf.run`; tasks per job).
+    `mark(label)` (interned ≤ 256, ring 32; auto: explosion, plane:<kind>, mode, carReset, become, state, every command
+    "cmd:<word> [arg]", originShift). LoAF script attribution. `hitches` = copies newest first (shader records resolve
+    owners by a scene walk on read). `capture` = objects added to scene / camera during a spawn / Become.
+  - `src/core/EventBus.ts`: immutable handler arrays (emit allocates nothing; was `[...set]` per emit), `emitProfiled`.
+  - `src/core/Tasks.ts` = ctx.tasks. `src/core/warm.ts`: warmMaterials (degenerate 3-vertex meshes in one hidden group,
+    geometry-aware), prewarm (compileAsync with `compileTarget` = Engine.sceneTarget from scene.onBeforeRender, else a
+    dummy target when engine.post exists), compileBeforeShow / withCompileBeforeShow (never-compiled models wait on
+    layer 30), onPrewarm, installPrewarmBridges (weapon:<id>, became:<id>; spawn emits spawned:<id>).
+  - Engine adaptive sub-steps (CONFIG.physics.stepBudgetMs 14, EMA `stepMs`, film mode exempt). Origin: `lastCost`
+    (bodies / colliders / scene / CityData / listeners by owner) + perf.originShift. Physics: Rapier 0.21
+    `mapNewSoftBodies` + `colliders.unmapRemovedColliders` no-op'd (re-mapped EVERY collider after EVERY step: ~20 MB/s
+    of garbage + ms per step), reused 'contact' payload, no collision-event drain (EventQueue auto-drains).
+  - Game.warmUp: compiles with compileTarget; on GPUs opt-in hidden meshes stay visible for the warm frames with
+    frustum culling off for casters (shadow-depth programs); temp car disposed only 4 s after the first carSpawned.
+  - Allocation trims: Agent.applyControls idle fast path, Input `pick` / ZERO. Teleport: ground query behind the fade.
+  - UI: `perf hitches [n] | marks | shift`, debug Perf section (last 20 + shift), PerfHud coral ticks + last-hitch line;
+    `gca.perf.hitches() / marks() / shift()`; `?featuretest` → `testhitch busy [ms] | material` (acceptance checks).
+  - Marked hooks: src/plane/models/PlaneFactory.ts (T7: warm group kept, disposing it deleted the plane programs →
+    first Become compiled), src/world/env/Post.ts (T3: BloomPost.warm quad without normals, the composer's triangle has
+    none → the heat pass compiled on the first explosion, 300 ms).
+  - Scripts: `scripts/perf/hitch-tour.mjs`, `profile.mjs` (CDP; library sites get "← src caller"), `sourcemap.mjs`
+    (VLQ decoder; builds with GCA_SOURCEMAP=1), suite.mjs exports parse / runSteps / waitGame; smoke `--gpu` adds the
+    SwiftShader fallback. Tour BEFORE line in perf/history.jsonl (commit 5eef869): 38 actions, >100 ms 35 frames, max
+    450, origin shift 11.2 ms, alloc 50.8 MB/s (rapier remap ~21 MB/s of it).
+
 ## Gotchas
 - Chrome keeps only the LAST `--disable-features` switch and Playwright puts its own list first: a script's own
   `--disable-features=X` silently re-enables Playwright's (PaintHolding, TcpPortRandomizationWin…). Use
@@ -168,6 +201,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Rule since 2026-12-16 (user, via lead): BUILD, don't test. Typecheck is the gate, land with `--no-smoke`, at most one
   smoke run per task.
 
+- Z02: headless `--gpu` works here (AMD Radeon iGPU, D3D11) but frames sit at 30–50 ms (iGPU shared with the live
+  preview): "browser" hitches = GPU-bound frames. Time spent OUTSIDE rAF under a perf owner (page.evaluate, UI
+  handlers, setTimeout: a command run from the god menu) lands in the next frame's owners: "outside the game loop"
+  with a big top owner = a synchronous command / handler. Program keys depend on the render target (bloom = non-null
+  target), geometry attributes (normals!), instancing, fog; disposing a material deletes programs nobody else uses.
+
 ## Decisions
 - Tab no longer opens the map (N does): reserved for `god.menu` (U01 decision, done in Z00).
 - Legacy car keys Q/E/L (barrel rolls, lights) only fire in mode `car` (were `!plane`), so part-4 modes get them free.
@@ -180,6 +219,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
+- Z02: AFTER numbers of the hitch tour: the next HEALTH / Z11 run `node scripts/perf/hitch-tour.mjs --gpu` (before =
+  5eef869 line). Shadow pass: three's shared `_depthMaterial` flips program between instanced / plain / alphaTest casters
+  (getParameters ~25× per frame, ~2 MB/s): per-variant customDepthMaterial (Z03). Origin shift 11.2 ms: highways
+  listener 4.8 (asked T5), core part ~4 (shiftCityData Set, BodyInterpolator WeakRef sweep). Asked (with numbers): T5
+  highways 125–135 ms on arrival + traffic 2.4 MB/s, T7 breakup 101–125 ms after teleports + missiles 38–77 ms, T4 S01
+  structures 270 ms at 60 km (+ ids), T8 npc 2.4 MB/s + first-explosion audio 12 ms. Teleport arrival streaming → Z09.
 - Z01 first quick run (2026-12-16 08:12, SwiftShader, quality high, machine busy): 203 s wall, only 3–6 frames per
   window (0.2–0.6 fps; render submit 3.2 s in city-drive = SwiftShader + shader compiles). Since then non-GPU runs draw
   at render scale 0.4 (counters don't depend on it), warm-up 4 s, windows 8 s: re-check the wall time (≤ 3 min) and

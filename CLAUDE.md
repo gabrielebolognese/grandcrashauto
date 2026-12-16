@@ -21,6 +21,12 @@ conventions, ownership and how to verify your work.
   name, and what a system / feature / command adds to the scene is its draw-call owner (`userData.perfOwner`; set
   `userData.owner` yourself to override). Feature sub-timings: `const id = ctx.perf.id("<feature>.<part>")` once, then
   `ctx.perf.begin(id)` / `end(id)`.
+- **Hitches (Z02)**: in game `perf hitches` (every frame > 33 ms / phones 50 with its culprit: shader · gc · physics ·
+  upload · render · browser · the owner), `perf marks`, `perf shift`; `?perfhud` ticks them. Scripts (each = your ONE
+  smoke run): `node scripts/perf/hitch-tour.mjs [--gpu]` (drive, first explosion, every Become / spawn, teleports
+  60 km, origin shifts, nuke → table + perf/history.jsonl "hitch-tour"), `node scripts/perf/profile.mjs --alloc
+  city-drive` (CDP allocation sampling, top sites as src/file:line, budget < 50 kB/s) or `--cpu "<gca command>"`
+  (.smoke/perf/*.cpuprofile for DevTools). `--gpu` falls back to SwiftShader when the GPU process fails.
 - `node scripts/smoke.mjs --tag <yourname>` — headless Chromium (SwiftShader) smoke test: builds into a private temp dir,
   loads `?debug&autostart`, drives (W, D, Space), explodes (X), resets (R), screenshots to `.smoke/<tag>/*.png` and prints
   a JSON summary (fps, draw calls, triangles, errors, car position…). **Always use your own `--tag`** (parallel agents).
@@ -178,13 +184,16 @@ conventions, ownership and how to verify your work.
 - **Hitch-free (Z02)** — first-time work is THE hitch source (shader compiles 20–200 ms, big merges, collider batches):
   - `ctx.tasks.enqueue(owner, fn, priority = 0)`: heavy one-time work in ≤ 2 ms slices per frame (6 ms behind the
     fade); `fn` returns `false` to be called again (sliced loop). `cancel(owner)` on dispose, `flush(owner)` if needed now.
-  - `warmMaterials(ctx, [{ material, instanced?: true | 'color', skinned?, points?, line?, shadow? }])`
+  - `warmMaterials(ctx, [{ material, instanced?: true | 'color', skinned?, points?, line?, shadow?, geometry? }])`
     (src/core/warm.ts): every material that appears LATER (fx templates, pools, projectiles) compiles behind the
-    loading bar (after boot: in the background at once). Never dispose a warm-up material while its program is
-    unused elsewhere (three deletes the program → it compiles again mid-game).
+    loading bar (after boot: in the background at once). Pass `geometry` when the runtime one has unusual attributes
+    (no normals, RGBA colours, uv1, morphs): attributes are part of the program key. Never dispose a warm-up material
+    while its program is unused elsewhere (three deletes the program → it compiles again mid-game). Opt-in hidden
+    meshes (`userData.warmup`) are drawn in the boot warm frames on GPUs too, so their shadow-depth programs compile.
   - `prewarm(ctx, object)`: compileAsync with the main scene's lights and REAL render target (bloom renders into its
     own target: other programs than the screen). Predictive: `ctx.events.emit('perf.prewarm', { key })` when a big
-    effect becomes possible; owners `onPrewarm(ctx, key, () => template)`. Core spawn / become already keep a
+    effect becomes possible; owners `onPrewarm(ctx, key, () => template)`. Core emits `weapon:<id>` (weapon picked),
+    `spawned:<id>` (spawn command), `became:<id>` (Become). Core spawn / become already keep a
     never-compiled model on a hidden layer until its programs are ready.
   - Event handlers are timed under the system / feature that subscribed them (perf owner); `perf hitches` names the
     culprit of every frame > 33 ms (shader / gc / physics / upload / render / browser / the owner).

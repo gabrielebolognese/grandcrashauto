@@ -145,6 +145,7 @@ function spawn(args: string[], _raw: string, ctx: GameContext): string {
     }
   }
   if (!ok) return `error: ${def.name} could not spawn here${fail ? ` (${fail} refused)` : ''}`;
+  ctx.events.emit('perf.prewarm', { key: `spawned:${def.id}` }); // Z02: its owner may prewarm what it will do next (blow up…)
   const where = at >= 0 ? `at ${Math.round(base.x + o.x)} ${Math.round(base.z + o.z)}` : sky ? 'falling from the sky' : `${Math.round(base.distanceTo(me.position))} m ahead`;
   return `spawned ${ok}× ${def.name} ${where}${fail ? ` (${fail} refused: budget / room)` : ''}`;
 }
@@ -181,24 +182,29 @@ function teleport(args: string[], _raw: string, ctx: GameContext): string {
 function teleportTo(place: PlaceDef, ctx: GameContext): string {
   if (ctx.game.state !== 'driving') ctx.game.play();
   if (ctx.game.state !== 'driving') return 'error: cannot teleport now';
-  const o = ctx.origin.offset;
-  const x = place.ax - o.x;
-  const z = place.az - o.z;
-  const g = groundAt(ctx, x, z);
   const air = place.arrive?.agl ?? 0;
-  const h = blankHandoff();
-  h.position.set(x, place.ay !== undefined ? place.ay : g + air, z);
-  h.agl = Math.max(0, h.position.y - g);
-  h.grounded = h.agl < 0.5;
   const heading = place.arrive?.heading;
-  h.yaw = heading !== undefined ? Math.PI - (heading * Math.PI) / 180 : place.yaw ?? 0;
   const sp = place.arrive?.speed ?? 0;
-  h.velocity.set(Math.sin(h.yaw) * sp, 0, Math.cos(h.yaw) * sp);
   let done = false;
+  // Z02: the ground query at a far-away spot (terrain + highway generation there: 100–190 ms in the hitch tour) runs
+  // at full cover, not before the fade starts; absolute → local at that moment (an origin shift may happen between)
   const go = () => {
     if (done) return;
     done = true;
+    ctx.perf.run('cmd:teleport', arrive); // timed under the command (it runs from the fade's timer, outside a frame)
+  };
+  const arrive = () => {
     try {
+      const o = ctx.origin.offset;
+      const x = place.ax - o.x;
+      const z = place.az - o.z;
+      const g = groundAt(ctx, x, z);
+      const h = blankHandoff();
+      h.position.set(x, place.ay !== undefined ? place.ay : g + air, z);
+      h.agl = Math.max(0, h.position.y - g);
+      h.grounded = h.agl < 0.5;
+      h.yaw = heading !== undefined ? Math.PI - (heading * Math.PI) / 180 : place.yaw ?? 0;
+      h.velocity.set(Math.sin(h.yaw) * sp, 0, Math.cos(h.yaw) * sp);
       ctx.control.place(h);
       ctx.fx.clearAll();
     } catch (err) {
@@ -207,7 +213,8 @@ function teleportTo(place: PlaceDef, ctx: GameContext): string {
   };
   ctx.ui.fade(go);
   window.setTimeout(go, 1500);
-  return `teleporting to ${place.name}${h.grounded ? '' : `, ${Math.round(h.agl)} m up`}`;
+  const up = place.ay !== undefined ? 0 : air;
+  return `teleporting to ${place.name}${up >= 0.5 ? `, ${Math.round(up)} m up` : ''}`;
 }
 
 function places(_args: string[], _raw: string, ctx: GameContext): string {
