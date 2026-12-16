@@ -18,6 +18,8 @@ import type { GenSample, ShadeIn, ShadeOut } from '../types';
  */
 
 const PAL = { ...VIOLET, rock: VIOLET.stone };
+/** Purple ash: what fire and blasts leave of the violet trees (dark enough that they stop glowing). */
+const ASH = 0x332140;
 
 // ─────────────────────────────── land ───────────────────────────────
 
@@ -199,10 +201,10 @@ export default defineBiome({
   lakes: 1.3,
   water: { shallow: 0x9a7ad8, mid: 0x6a4ab0, deep: 0x3a2478, foam: 0xf0e0ff, glow: 0.8, waves: 0.8 },
   models: {
-    tree: { builder: 'violetTree', mat: 'glow', lods: 3, height: 16, breaks: 'topple', collider: 'trunk', ignite: 60, tree: true },
-    veil: { builder: 'veilTree', mat: 'glow', lods: 3, height: 15, breaks: 'topple', collider: 'trunk', ignite: 60, tree: true },
+    tree: { builder: 'violetTree', mat: 'glow', lods: 3, height: 16, breaks: 'topple', collider: 'trunk', ignite: 60, tree: true, ash: ASH },
+    veil: { builder: 'veilTree', mat: 'glow', lods: 3, height: 15, breaks: 'topple', collider: 'trunk', ignite: 60, tree: true, ash: ASH },
     // tough 3: a pod's own 6 m pop doesn't fell its tree (rockets, rams and planes do)
-    lantern: { builder: 'lanternTree', mat: 'glow', lods: 3, height: 20, breaks: 'topple', collider: 'trunk', ignite: 60, tough: 3, tree: true },
+    lantern: { builder: 'lanternTree', mat: 'glow', lods: 3, height: 20, breaks: 'topple', collider: 'trunk', ignite: 60, tough: 3, tree: true, ash: ASH },
     tuft: {
       mat: 'glow',
       height: 0.9,

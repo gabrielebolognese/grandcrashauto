@@ -130,6 +130,14 @@ interface Anim {
 const CHAR_R = 0.13;
 const CHAR_G = 0.115;
 const CHAR_B = 0.1;
+/** B14: the burnt tint per model type (`ModelRecipe.ash`, e.g. the violet forest's purple ash; default charcoal). */
+const ASH = new Float32Array(MODEL_COUNT * 3);
+for (let t = 0; t < MODEL_COUNT; t++) {
+  const h = MODEL_RECIPES[t]?.ash;
+  ASH[t * 3] = h === undefined ? CHAR_R : ((h >> 16) & 255) / 255;
+  ASH[t * 3 + 1] = h === undefined ? CHAR_G : ((h >> 8) & 255) / 255;
+  ASH[t * 3 + 2] = h === undefined ? CHAR_B : (h & 255) / 255;
+}
 
 /** Broken-state codes in the persistent map. */
 const GONE = 0;
@@ -773,9 +781,9 @@ export class ScatterRenderer {
       if (hot) {
         // came down in a blast: charred
         const k = 0.75 * (1 - Math.min(1, d / Math.max(1, R)) * 0.5);
-        D.cols[ci] = tr + (CHAR_R - tr) * k;
-        D.cols[ci + 1] = tg + (CHAR_G - tg) * k;
-        D.cols[ci + 2] = tb + (CHAR_B - tb) * k;
+        D.cols[ci] = tr + (ASH[t * 3] - tr) * k;
+        D.cols[ci + 1] = tg + (ASH[t * 3 + 1] - tg) * k;
+        D.cols[ci + 2] = tb + (ASH[t * 3 + 2] - tb) * k;
       }
       if (beh.structure) this.structSet(c, t, i, offX, offZ);
       this.onGone?.(c.cx, c.cz, t, i);
@@ -800,9 +808,9 @@ export class ScatterRenderer {
     if (mode === 'burn') {
       if (st === BURNT) return false;
       if (st !== SQUASHED) this.broken.set(key, BURNT); // a collapsed house stays collapsed
-      D.cols[ci] = CHAR_R;
-      D.cols[ci + 1] = CHAR_G;
-      D.cols[ci + 2] = CHAR_B;
+      D.cols[ci] = ASH[t * 3];
+      D.cols[ci + 1] = ASH[t * 3 + 1];
+      D.cols[ci + 2] = ASH[t * 3 + 2];
       if (beh.structure) this.structColor(c, t, i);
       if (this.fxDusts++ < B.fxDust) fx.dust(_a, 0.8 + 0.3 * sc, 0x2a2420);
       // a blast / beam / lava sets it alight; D05's own fire damage doesn't re-ignite (no feedback loop)
@@ -820,7 +828,7 @@ export class ScatterRenderer {
       const burn = hot && mode === 'topple' ? 0.7 * (1 - Math.min(1, d / Math.max(1, R))) : 0;
       const len = Hm * Math.abs(sy);
       const sp = Math.max(12, energy);
-      this.addAnim(t, mode === 'melt' ? 1 : 0, tx - offX, ty, tz - offZ, _m2, push, len, sp, tr + (CHAR_R - tr) * burn, tg + (CHAR_G - tg) * burn, tb + (CHAR_B - tb) * burn);
+      this.addAnim(t, mode === 'melt' ? 1 : 0, tx - offX, ty, tz - offZ, _m2, push, len, sp, tr + (ASH[t * 3] - tr) * burn, tg + (ASH[t * 3 + 1] - tg) * burn, tb + (ASH[t * 3 + 2] - tb) * burn);
       if (t === ST.turbine) this.dropRotor(c, i, tx, ty, tz, push, len, sp, offX, offZ);
       this.dropCompanions(c, t, i, tx, ty, tz, push, len, sp, offX, offZ, mode === 'melt');
       if (this.fxDusts++ < B.fxDust) fx.dust(_a, 0.6 + 0.3 * sc + (Hm > 20 ? 1.5 : 0), col);
@@ -1066,9 +1074,9 @@ export class ScatterRenderer {
             if (st === BURNT || st === SQUASHED) continue;
             this.broken.set(key, BURNT);
             const ci = (off + i) * ST_COL;
-            D.cols[ci] = CHAR_R;
-            D.cols[ci + 1] = CHAR_G;
-            D.cols[ci + 2] = CHAR_B;
+            D.cols[ci] = ASH[t * 3];
+            D.cols[ci + 1] = ASH[t * 3 + 1];
+            D.cols[ci + 2] = ASH[t * 3 + 2];
             if (ST_IS_STRUCTURE[t]) this.structColor(c, t, i);
             touched = true;
             n++;
@@ -1107,7 +1115,7 @@ export class ScatterRenderer {
             const dx = cx * CH + M2[o + 12] - ax, dz = cz * CH + M2[o + 14] - az;
             if (dx * dx + dz * dz > r2) continue;
             const ci = (off + i) * ST_COL;
-            if (Math.abs(D.cols[ci] - CHAR_R) < 2e-3 && Math.abs(D.cols[ci + 1] - CHAR_G) < 2e-3) continue; // burnt
+            if (Math.abs(D.cols[ci] - ASH[t * 3]) < 2e-3 && Math.abs(D.cols[ci + 1] - ASH[t * 3 + 1]) < 2e-3) continue; // burnt
             if (++n >= max) return n;
           }
         }
@@ -1688,9 +1696,9 @@ export class ScatterRenderer {
           data.mats[o + 6] *= 0.25;
         } else if (st === BURNT) {
           const ci = (data.offsets[t] + parts[3]) * ST_COL;
-          data.cols[ci] = CHAR_R;
-          data.cols[ci + 1] = CHAR_G;
-          data.cols[ci + 2] = CHAR_B;
+          data.cols[ci] = ASH[t * 3];
+          data.cols[ci + 1] = ASH[t * 3 + 1];
+          data.cols[ci + 2] = ASH[t * 3 + 2];
         } else for (let e = 0; e < 11; e++) data.mats[o + e] = 0;
       }
     }

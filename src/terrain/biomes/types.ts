@@ -166,6 +166,8 @@ export interface ModelRecipe {
    * crown test, fire chars it and counts it as fuel. Foliage models that topple are trees anyway.
    */
   tree?: boolean;
+  /** B14: burnt tint (sRGB hex, × the model colours) when fire / blasts char it (default charcoal 0x211d1a). */
+  ash?: Hex;
 }
 
 /**

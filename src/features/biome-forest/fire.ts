@@ -39,6 +39,8 @@ interface Seed {
   /** Has a ground fire (fx.fuelFire) running. */
   visual: boolean;
   seed: number;
+  /** B14: flame hue (0 = orange, 1 = magenta: a biome whose palette names a `fire` colour, the violet forest). */
+  tint: number;
 }
 
 const FLAMES_PER = 9;
@@ -52,8 +54,10 @@ uniform float uTime;
 varying vec2 vUv;
 varying float vHeat;
 varying float vSeed;
+varying float vTint;
 void main() {
   vUv = vec2(position.x + 0.5, position.y);
+  vTint = aG.w;
   float s = aF.w * aG.y;
   float fl = 0.82 + 0.14 * sin(uTime * 9.0 + aG.x * 31.0) + 0.09 * sin(uTime * 23.0 + aG.x * 7.0);
   vec4 mv = viewMatrix * vec4(aF.xyz, 1.0);
@@ -70,6 +74,7 @@ uniform float uTime;
 varying vec2 vUv;
 varying float vHeat;
 varying float vSeed;
+varying float vTint;
 void main() {
   float x = (vUv.x - 0.5) * 2.0;
   float y = vUv.y;
@@ -83,6 +88,9 @@ void main() {
   vec3 tip = vec3(0.55, 0.07, 0.02);
   vec3 c = mix(core, mid, smoothstep(0.0, 0.5, y + d * 0.35));
   c = mix(c, tip, smoothstep(0.5, 0.98, y));
+  // B14: magenta flames in the violet forest
+  vec3 cm = mix(vec3(1.0, 0.86, 0.97), vec3(1.0, 0.22, 0.78), smoothstep(0.0, 0.5, y + d * 0.35));
+  c = mix(c, mix(cm, vec3(0.42, 0.04, 0.4), smoothstep(0.5, 0.98, y)), vTint);
   float I = a * (1.1 + 1.4 * vHeat);
   gl_FragColor = vec4(c * I, a);
 }
@@ -118,7 +126,7 @@ export class ForestFire implements FireLike {
   build(): void {
     const cap = this.cap;
     for (let i = 0; i < cap; i++) {
-      this.seeds.push({ active: false, x: 0, y: 0, z: 0, r: 10, I: 1, age: 0, life: 40, spreadT: 3, spreads: 0, charStage: 0, fellT: 9, smokeT: 1, visual: false, seed: Math.random() * 100 });
+      this.seeds.push({ active: false, x: 0, y: 0, z: 0, r: 10, I: 1, age: 0, life: 40, spreadT: 3, spreads: 0, charStage: 0, fellT: 9, smokeT: 1, visual: false, seed: Math.random() * 100, tint: 0 });
     }
     this.flames = new Float32Array(cap * FLAMES_PER * 6);
     // crown flames: one instanced additive draw of camera-facing tongues
@@ -238,6 +246,7 @@ export class ForestFire implements FireLike {
     s.smokeT = Math.random() * 2;
     s.visual = false;
     s.seed = Math.random() * 100;
+    s.tint = this.ctx.terrain?.biomeDefAt?.(x, z)?.palette?.fire !== undefined ? 1 : 0;
     // its crown flames: offsets within the seed's disc, high in the crowns
     const base = this.seeds.indexOf(s) * FLAMES_PER * 6;
     for (let k = 0; k < FLAMES_PER; k++) this.rollFlame(base + k * 6, r, true);
@@ -352,7 +361,7 @@ export class ForestFire implements FireLike {
         AG[q] = fl[o + 4];
         AG[q + 1] = env01 * Math.max(0.25, life);
         AG[q + 2] = s.I * env01;
-        AG[q + 3] = 0;
+        AG[q + 3] = s.tint;
         nF++;
       }
       cx += s.x * s.I;

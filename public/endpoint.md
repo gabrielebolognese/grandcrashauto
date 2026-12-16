@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 350 · 2026-12-16
+Endpoint version: 351 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4812,6 +4812,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v351 · 2026-12-16:** Fires in the violet forest burn with magenta flames and leave the trees as dark purple ash (they stop glowing). Try: time 22:00; biome go violet; forest fire 160.
 
 - **v350 · 2026-12-16:** The violet forest (ring 2, ~120 km north-east) is real: purple canopies, weeping veil trees, lantern trees hung with glowing pods, lavender stone pillars and the 140 m Mother Tree; at night the woods glow pink and cyan and anything flying through leaves a 30 s ribbon of glowing pollen. Try: time 22:00; grove go; pods (or Tab → Teleport → Places → Lantern Grove, then shoot a pod).
 
