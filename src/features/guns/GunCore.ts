@@ -88,6 +88,9 @@ export class GunCore implements GunHook {
   // ── ricochet spark streaks ──
   private sparks: Spark[] = [];
   private sparkHead = 0;
+  // ── tracer embers: where a tracer lands it glows for a moment (x y z t0, LOCAL) ──
+  private embers = new Float32Array(32 * 4).fill(-99);
+  private emberHead = 0;
   // ── breach spots: x y z acc t (LOCAL), collider ──
   private spots = new Float64Array(12 * 6).fill(0);
   private lastBreachToast = -99;
@@ -96,6 +99,10 @@ export class GunCore implements GunHook {
   private brokenHead = 0;
   /** Flags of the round being resolved (no second ricochet). */
   private curFlags = 0;
+  /** Gunfire scares people (personAlarm) and traffic (panic): rate limits, game time. */
+  private alarmT = -9;
+  private panicT = -9;
+  private nearRef = new Float64Array(1);
   /** The best soft target near the aim ray (twin MG auto-aim), refreshed at softScanHz. */
   soft: WeaponTarget | null = null;
   private softT = 0;
@@ -344,10 +351,18 @@ export class GunCore implements GunHook {
     _hn.set(this.nx[i], this.ny[i], this.nz[i]);
     _hd.set(this.dx[i], this.dy[i], this.dz[i]);
     const k = this.power[i] * this.dmgK[i];
+    if (this.flags[i] & F_TRACER) {
+      const E = this.embers, o = this.emberHead * 4;
+      E[o] = _hp.x + _hn.x * 0.06;
+      E[o + 1] = _hp.y + _hn.y * 0.06;
+      E[o + 2] = _hp.z + _hn.z * 0.06;
+      E[o + 3] = this.w.clock;
+      this.emberHead = (this.emberHead + 1) % 32;
+    }
     this.resolving++;
     try {
       if (col === C_PERSON) {
-        this.hitPerson(def, this.wi[i], this.prag[i], k);
+        this.hitPerson(def, this.wi[i], this.pref[i], this.prag[i], k);
         return;
       }
       const req = this.req;
@@ -369,9 +384,15 @@ export class GunCore implements GunHook {
   }
 
   /** A person on the ray: knocked over / shoved as a C03 ragdoll (no blood), npcHit, D01 at the point. */
-  private hitPerson(def: WeaponDef, wi: number, rag: number, k: number): void {
+  private hitPerson(def: WeaponDef, wi: number, ref: number, rag: number, k: number): void {
     const { ctx } = this;
     const sp = GCFG.personKick * Math.min(2, Math.max(0.5, (def.hit.impulse * k) / 600));
+    // the people around them scatter, screaming (before the knock: a knocked person can't raise the alarm)
+    const now = this.w.clock;
+    if (rag < 0 && now - this.alarmT > 0.35 && ctx.npcs.personAlarm) {
+      this.alarmT = now;
+      ctx.npcs.personAlarm(ref);
+    }
     const rd = ctx.ragdolls;
     if (rag >= 0 && rd?.alive(rag)) rd.throwAt(_hp, 0.7, _hd.x * sp, _hd.y * sp + 1.2, _hd.z * sp);
     else ctx.npcs.ragdollHit?.(_hp.x, _hp.y, _hp.z, 0.6, _hd.x * sp, Math.max(0, _hd.y) * sp + 0.8, _hd.z * sp);
@@ -502,6 +523,23 @@ export class GunCore implements GunHook {
         }
       }
       w.sound.impact(p, metal);
+    }
+    // gunfire scares: the nearest person within 9 m bolts (everyone around scatters), traffic brakes and swerves
+    if (now - this.alarmT > 0.5) {
+      const np = ctx.npcs;
+      if (np.peopleNear && np.personAlarm && np.peopleNear(p.x, p.z, 9, 1, this.nearRef) > 0) {
+        this.alarmT = now;
+        np.personAlarm(this.nearRef[0]);
+      }
+    }
+    const tr = ctx.features.traffic;
+    if (tr) {
+      if (now - this.panicT > 0.25) {
+        this.panicT = now;
+        tr.panic(p, 24);
+      }
+      // TODO(R04): bullets wear traffic cars down (tankers leak at 0.6, then go up): T5 adds TrafficApi.shoot (asked)
+      if (!ground && kind === 'parkedCar') (tr as { shoot?: (col: number, dp: number, at: THREE.Vector3, dir: THREE.Vector3) => void }).shoot?.(req.collider!, req.dp ?? def?.hit.dp ?? 8, p, d);
     }
     // bullet holes on static surfaces (walls, roads, the ground, rock): a crack star in glass
     if (isStatic && !flesh && def) {
@@ -712,6 +750,16 @@ export class GunCore implements GunHook {
       const wd = tw * Math.sqrt(cal / 7.6);
       T.streak(hx, hy, hz, this.dx[i], this.dy[i], this.dz[i], Math.min(tl, s), wd, _c.r * 2.2 * boost, _c.g * 2 * boost, _c.b * 1.8 * boost);
     }
+    // tracer embers: a hot point where each tracer landed (0.45 s; brighter after dark)
+    const E = this.embers;
+    for (let k = 0; k < 32; k++) {
+      const o = k * 4;
+      const age = now - E[o + 3];
+      if (age < 0 || age > 0.45) continue;
+      const f = 1 - age / 0.45;
+      const b = (0.5 + 0.9 * night) * f;
+      T.sprite(E[o], E[o + 1], E[o + 2], 0.18 + 0.32 * f, 2.6 * b, 1.3 * b, 0.4 * b, E[o + 3] * 7);
+    }
     // ricochet flashes: a short white-hot streak leaving the surface + a pop
     for (const sp of this.sparks) {
       const age = now - sp.t0;
@@ -732,6 +780,7 @@ export class GunCore implements GunHook {
     this.hosts.fill(null);
     this.live = 0;
     for (const s of this.sparks) s.t0 = -9;
+    this.embers.fill(-99);
     this.spots.fill(0);
     this.flash.clear();
     this.soft = null;
@@ -748,6 +797,10 @@ export class GunCore implements GunHook {
     for (const s of this.sparks) {
       s.x -= dx;
       s.z -= dz;
+    }
+    for (let k = 0; k < 32; k++) {
+      this.embers[k * 4] -= dx;
+      this.embers[k * 4 + 2] -= dz;
     }
     for (let k = 0; k < 12; k++) {
       this.spots[k * 6] -= dx;

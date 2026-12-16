@@ -498,6 +498,49 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     in the vertex shader: arc → splash → spread → drift → bob → sink after `duckLife` 600 s; `uPush` = the ship you
     drive), warmed via warmMaterials, squeak chorus synth. `ship ducks [id|ahead]`, god button "Rubber ducks!".
 
+- **X03 guns** (feature `src/features/guns/`, slot postCamera order 4 = after X01; `ctx.features.guns`). GunCore is
+  X01's `Weapons.guns` (GunHook in weapons/types.ts): X01 keeps trigger / magazines / heat / mounts; hitscan defs with a
+  `gun` block go through `GunCore.shoot` (seeded spread per weapon `Rng.from(seed, hashString(id))`, twinMg 4° auto-aim
+  toward target ▸ lock ▸ `soft` (5 Hz `w.targets` scan near the aim ray), one `hs.cast` + `npcs.personRay`, a ring of 128
+  rounds landing after dist / 1 km/s (max 0.6 s) → X01 `damage()` → D01 apply {bullet, collider, dp} → `impactFx`).
+  EVERY bullet impact (P03 cannons' X01 ballistic rounds too) gets `impactFx`: fx by material (metal sparks w/ target
+  velocity, stone dust + debrisBurst chips, glass: D01 material glass/crystal/ice = "D06" else fallback shards, water
+  splash, people cloth puff), ≤ 30 fx/s per weapon (`token`), bullet holes on static hits (Decals), ricochets (grazing
+  < 20° metal/stone: spark streak + `weaponHit {kind:'ricochet'}` + whine, 30 % → a new F_RICO ray, half dp, ≤ 200 m),
+  BREACH (12 spots: seconds of fire within 1.3 m, decaying; ≥ 3 s → D01 'impact' dp 900 r 2.1 + chunks + crunch +
+  `guns.breach`), facade WINDOWS (building wall hits above 2.2 m: hash of the ABSOLUTE floor × column cell; glass towers
+  92 % / brick 45 % / other 62 % are windows; the first hit bursts it = shards + `glassBreak` + crack-star decal, later
+  hits = through the hole), gunfire scares (nearest person within 9 m → `npcs.personAlarm` = they scatter; traffic
+  `panic(p, 24)` 4 Hz), tracer embers (0.45 s glow where tracers land).
+  - X01 changes (same lane): `alt: 'spin'` + `gun.spinUpS/spinDownS` (SlotState.spin; FIRE or ALT spins, fires from
+    `WCFG.spinFireAt` 0.35, rate ramps 25 → 100 %; the FIRE+ALT chord is off for spin guns), overheat = `hotSlot` stays
+    locked until `overheatT` ended AND heat ≤ `WCFG.overheatResume` 40 % (it cools while FIRE is held), `prefer(kind, id)`
+    (fresh loadouts / an old save the session the weapon joins: car + truck → twinMg, foot → minigun), `moveK` (minigun
+    on foot 0.6 while firing: T7 hook in T8's Walker.ts outside speed), `lastShot`, per-gun `gun.zoomFov` (twinMg 0.625
+    = 1.6×), `DamageRequest.dp`, gun muzzle flashes + casings via `guns.muzzle` (X01's flash sprites only for non-guns),
+    X01 glow sprites skipped where `guns.hasModel(host)`.
+  - Defs: starter `mg` (X03 numbers: 900 m, cool 38.4/s, gun block model 'rifle') + `minigun` (hosts foot / hero / heli /
+    plane / ship / turret / ai: no longer car) refined in starter.ts; `twinMg` (24/s = 2 × 12 alternating gunL / gunR) +
+    `heliGun` in guns/defs.ts.
+  - `models.ts` GunModels: hood pair = 2 InstancedMeshes (body ×2, barrels ×2) children of `ctx.vehicle.object`, hood
+    measured once per visual (`visual.parts.hood` local box, else 3 down rays, else 62 % of the collider), pivots ±0.62
+    hood half-width at 42 % of its length; deploy 0.35 s ease-back (clack), fold 2 s after the last gun; each unit yaws
+    ±28° / pitches −8…24° toward `w.aimPoint`, recoil per mount, and WRITES X01's car mounts gunL / gunR (root-local
+    muzzle). Held (foot): body + barrel meshes (minigun cluster spins 38 rad/s × spin; rifle for mg) written from the
+    foot host's view proxy (FP offset (−0.24, −0.26, 0.3) × 0.8, TP (−0.3, −0.3, 0.12)), writes mount `gun`. Heat glow =
+    barrel material emissive ramp from 40 % heat.
+  - Casings.ts (256 / 160 / 96 ring, CPU ballistics, floor = a 40 m down ray on G.WORLD (roofs, decks) else analytic
+    ground; water frees them; one bounce; player-car brass bounces off the hood box first; lie 8 s, shrink 1 s),
+    Decals.ts (256 / 128 / 64, procedural hole + soot / glass crack star, grazing = groove, fade in the shader from
+    birth, removed on `damage.destroyed` / breach / restore), MuzzleFlash.ts (48, stars 4/5/6/8 spikes stretched along
+    the barrel from the side, 40 ms), sound.ts (whine / tink only without F11; ALT spin-up motor; hood clack; breach
+    crunch — F11's WeaponSounds voices shots, the minigun stream, brass and ricochet whines when it is on).
+  - Commands `guns [info | setup [foot | car | ricochet] [night] | clear | seed]` (alias gun), agent state `guns`
+    (stats incl. `last` = the last damage.apply kind / collider / source / dp), Codex X03 (TRY IT `guns setup foot
+    night` = rooftop over a road + a `fleet.tanker` below + minigun), god Weapons → Guns, fragment
+    `public/endpoint/features/X03.md`.
+  - Decision: tracer streaks 7 m (GCFG.tracerLen), not the spec's 1.2 m (at 1 km/s a 1.2 m quad is a dotted line).
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -541,6 +584,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - **Never `backdrop-filter` (incl. `var(--glass-blur)`) in any T7 CSS**: over the WebGL canvas it forces a read-back
   every frame → smoke.mjs screenshots time out and EVERY lane's `--smoke` land fails (T2 ask, 2026-12-16:
   `.wpn-chip` had it; now `--glass-strong` + a white hairline border). Use near-opaque backgrounds instead.
+
+- **`fx.flash(x, y, z, peak, decay, distance)`: decay is a RATE (1/s)**, I = peak·e^(−decay·t) until < 0.5. T7 called it
+  with seconds (0.1 → lights burning ~30 s, hogging the 10-slot light pool): fixed in Weapons (rocket launch 9),
+  CarMissiles (10 / 11 / 10), Barrels 10, Bombs 5, JetWeapons 3.3. Guns' night strobe: 28.
 
 ## Decisions
 - `impulse` in WeaponDef is N·s-scale (bullet 600, rocket 9000); D01 Δv = impulse / `impulsePerDv` (700).
@@ -629,8 +676,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (TODO(P04) there is theirs to swap to ctx.skyTraffic; asked T4 / T8 / T2). Other far objects (missiles, wrecks,
   fx) are still clipped beyond camera.far from the ground: the squash trick in SkyImpostors.put is the pattern.
 - E03 (T4) still calls `(P as any).blackout?.(…)` with a TODO(T7): it can call `ctx.planes.blackout?.(s)` now.
-- X03 adds weapons with `ctx.weapons.registerWeapon` (they join loadouts, old saves too via `known`) or refines the
-  starter defs (same lane).
+- X03 open (never seen firing in a browser; the one smoke run booted to driving with no shader / guns errors): tune
+  CONFIG.features.guns (tracerLen, windows chances, breach seconds / dp, ricochet continueP, hood pivots in
+  models.measureHood, held offsets in GunModels.update, casings size). Asked T5: `TrafficApi.shoot?(col, dp, at, dir)`
+  so bullets wear R04 traffic cars down (GunCore.impactFx already calls it, TODO(R04)); fleet (V01) tankers already
+  leak / burn from D01 bullets. P05 heli: `heliGun` + `minigun` are ready for a 'heli' host (door gun: mount named
+  `gun*`). C01 hand bone: the held gun rides the foot view proxy (third person it floats at the right hip; turning the
+  avatar toward the aim is T8's). x03.mjs not written (lead rule).
 - X02 open (never seen in a browser: build-don't-test): rack proportions / roof height on odd vehicles (tune in
   Rack.ts; CONFIG.features.carmissiles), the buster profile (above / tipS / hang; `trig` = 1.3 × height over the mark; the tip-over noses up 12° for its first third, then pitches over at 2.6 rad/s),
   whether the phone tap box is above U01's touch layer (z-index), SH01 ships as targets (`ctx.ships.list()`, TODO in

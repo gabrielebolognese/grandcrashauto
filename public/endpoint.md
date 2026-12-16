@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 424 · 2026-12-16
+Endpoint version: 425 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5816,6 +5816,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v425 · 2026-12-16:** Rounds landing near people make them bolt and the crowd scatter, traffic brakes and swerves under fire, and every tracer leaves a glowing ember where it lands (best at night). Try: Tab > Weapons > Guns > Minigun on a rooftop (night), then hold J / left mouse on the street below.
 
 - **v424 · 2026-12-16:** New World editor (G06): Tab → World → World editor (or `editor on`). Fly with WASD + right mouse, pick anything from the palette and click to place it (1/2/3 move/rotate/scale, Q/E turn, Ctrl+Z undo), Enter = PLAY to drive into it, ` = BUILD rewinds the whole scene exactly with a ghost trail of your last run. Video maker: `put <type> ahead 30 count 10`, `play`, `build`.
 
