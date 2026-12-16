@@ -295,6 +295,22 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   jumpListDeg: 8,
   jumpers: 24,
   jumpersPhone: 8,
+
+  // ── SH03-b / SH05 · loose containers (vs/Spill.ts) ──
+  /** a break empties the bays within spillReach (m) of the tear: up to spillSplit boxes per piece (phones spillSplitPhone) */
+  spillSplit: 30,
+  spillSplitPhone: 12,
+  spillReach: 14,
+  /** past this heel / trim (deg) the top boxes on the low side slide off at spillRate boxes/s (more the steeper) */
+  spillListDeg: 20,
+  spillRate: 4,
+  /** boxes going over within this distance of the camera (m) get a physical pool body; farther ones fall ballistic */
+  spillBodyReach: 1500,
+  /** a floating box leaks and goes under after boxSinkMin..boxSinkMax (s) */
+  boxSinkMin: 30,
+  boxSinkMax: 300,
+  /** a floating box drifts at this share of the wind */
+  boxLeeway: 0.03,
 });
 
 export type ShipsCfg = typeof SHIPS_CFG;

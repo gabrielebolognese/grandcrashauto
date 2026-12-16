@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 391 · 2026-12-16
+Endpoint version: 392 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4024,6 +4024,14 @@ sinking ship runs to the high side / uphill, and past 8° of list, after the sna
 `sinkspeed` scales time: 6 (default) = a scuttled liner is gone in ~3 min (snap at ~13° of trim after ~2 min, the stern
 stands ~70° with its propellers 90 m up for 20–40 s, then slides under). Any weapon holes hulls through D01
 (explosions A = π (0.25 r)², bullets pinholes, beams slits, fire / lava set sections burning).
+**Container avalanches** (SH05 slice): when a box ship snaps, the bays either side of the tear empty into the gap (≤ 30
+boxes per piece, phones 12); a deck heeling or trimming past 20° sheds its top tiers over the low side (faster the
+steeper: a stern piece standing up cascades its stacks into the sea), and boxes on a deck going under float off. Each
+box leaves its hold and becomes a loose 12 m container: near the camera a real body (≤ 60 / 30 / 16 by quality, 4–28 t,
+floating high on four buoyancy points with the waves, drifting with the wind, pulled into the whirlpools, ramming and
+ramp-able), farther ones tumble ballistically, splash, bob and go under. Floating boxes leak and sink after 30–300 s.
+Event `containerSpill {shipId, position, count, floating}`; `features.ships.sink.spill` = {floating, bodies, spilled,
+physical, ballistic, splashed, sunk}. God → World → Ships → Spill 20 containers.
 
 Controls at a helm: **X** engine room explodes (fireball, 30 m² below the waterline, the joints there weakened) ·
 **2** SCUTTLE (the bow seacocks) · **3** SPLIT now · **4** ABANDON SHIP (the general alarm: 7 short + 1 long) · pad
@@ -4039,6 +4047,7 @@ and refloats your ship intact at the last safe pose.
 | `ship explode [id] [engine\|tanks]` | the engine room (fireball r = 0.2 B + 10 m) / a tanker's midships cargo tanks (120 m fireballs, burning sea) |
 | `ship fire [id] <section>` | set a section burning (`stern aft mid fwd bow` or a part name: `super3`, `funnel`, `tank3`…) |
 | `ship abandon [id]` · `abandon ship [id]` | the general alarm, lifeboats swing out, people go over the side |
+| `ship spill [id\|container] [n]` | n (12, ≤ 40) containers off the top of the stacks over the low side: they splash, float, drift and sink |
 | `ship sink [id]` | `#4 Solstice Grandeur: 38 % flooded · trim 12.5° · list 2° port · GM 1.7 m · hull girder 84 % · pieces 1 · SINKING …` |
 | `sinkspeed 1\|6\|20` | flooding time scale (also God → World → Ships → Sinking speed) |
 
@@ -4053,6 +4062,8 @@ flicker, she snaps between the funnels with the break camera, the stern stands u
 **Burning sea**: `day; ship spawn tanker ahead 900 anchored; wait 2; ship explode tanker tanks; ship look tanker; wait 40`.
 **Three pieces**: `day; director on; ship spawn tanker ahead 1000 heading e anchored; wait 2; ship scuttle tanker fast;
 ship split tanker; wait 25` (the halves bend; one snaps again within ~10–25 s; `ship sink tanker` shows `pieces 3`).
+**Container avalanche**: `day; ship spawn container ahead 700 heading e anchored; wait 2; ship look container; ship split
+container; wait 20` (the torn bays spill into the gap, the rising stern sheds its stacks, boxes bob around the wreck).
 **Sucked in**: `ship spawn liner ahead 700 anchored; ship scuttle liner fast; wait 60; ship jetski` then full throttle
 into the whirlpool.
 
@@ -5375,6 +5386,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v392 · 2026-12-16:** Snap or sink a container ship and its stacks go over the side: the torn bays empty into the gap, heeling decks shed their top tiers, and the boxes float, drift with the wind and get sucked into whirlpools before they sink. Try: ship spawn container ahead 700 anchored; ship split container (or God → World → Ships → Spill 20 containers).
 
 - **v391 · 2026-12-16:** No gameplay change: terrain model builders no longer import the module that loads them (the loop behind the v325-v355 loading-screen hang in the dev preview), and node src/terrain/smoke/cycles.mjs now flags any import cycle that would freeze the loading screen.
 

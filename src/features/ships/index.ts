@@ -507,6 +507,17 @@ function shipCmd(args: string[], _raw: string, ctx: GameContext): string {
     if (!r) return 'error: no such ship';
     return s.sink.abandon(r);
   }
+  if (sub === 'spill' || sub === 'boxes') {
+    // SH03-b / SH05: n boxes off the top of the stacks over the low side (default 12); a ship on the rails is crippled
+    const { r, rest } = shipArgs(ctx, args.slice(1));
+    if (!r) return 'error: no such ship';
+    if (!s.materialise(r.id)) return 'error: that ship is not ready';
+    if (!r.rail?.visual.holds.length) return `error: #${r.id} ${SHIP_SPECS[r.type].name} carries no containers (ship spill container)`;
+    const n = Math.max(1, Math.min(40, Number(rest.find((a) => Number.isFinite(Number(a)))) || 12));
+    const got = s.sink.spill.spillN(r, n);
+    const i = s.sink.spill.info();
+    return got ? `📦 #${r.id} ${SHIP_SPECS[r.type].name}: ${got} containers over the side · ${i.floating} floating (${i.bodies} physical)` : `error: no boxes left aboard #${r.id}`;
+  }
   if (sub === 'sink' || sub === 'damage' || sub === 'flood') {
     const r = findRec(ctx, args[1]);
     if (!r) return 'error: no such ship';
@@ -542,7 +553,7 @@ function shipCmd(args: string[], _raw: string, ctx: GameContext): string {
     return `#${r.id} released`;
   }
   if (sub === 'sinkspeed') return sinkSpeedCmd(args.slice(1));
-  return 'ship spawn <type> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup · ship look <id|nearest|type> · ship clear · ship horn [id] · ship info [id] · ship drop [id] [m] · ship split [id] [0..1] · ship hole [id] [bow|mid|stern] [port|starboard] [m²] · ship scuttle [id] [fast] · ship ram [id] [at x z|here] · ship ram [id] off · ship beach [id] · ship grab|release [id] · ship sinkspeed N';
+  return 'ship spawn <type> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup · ship look <id|nearest|type> · ship clear · ship horn [id] · ship info [id] · ship drop [id] [m] · ship split [id] [0..1] · ship hole [id] [bow|mid|stern] [port|starboard] [m²] · ship scuttle [id] [fast] · ship spill [id] [n] · ship ram [id] [at x z|here] · ship ram [id] off · ship beach [id] · ship grab|release [id] · ship sinkspeed N';
 }
 
 function sinkSpeedCmd(args: string[]): string {
@@ -619,6 +630,15 @@ registerGodItem({
   command: 'ship explode tanker tanks',
 });
 registerGodItem({
+  id: 'ships.spill', tab: 'world', section: 'Ships', label: 'Spill 20 containers (nearest box ship)', icon: '📦', feature: NAME, kind: 'button',
+  onPress: () => {
+    const ctx = gctx;
+    if (!ctx) return;
+    ctx.events.emit('toast', { text: shipCmd(['spill', 'container', '20'], '', ctx).replace(/^error: /, '⚠️ ') });
+  },
+  command: 'ship spill container 20',
+});
+registerGodItem({
   id: 'ships.abandon', tab: 'world', section: 'Ships', label: 'ABANDON SHIP (yours, else the nearest)', icon: '🛟', feature: NAME, kind: 'button',
   onPress: () => {
     const ctx = gctx;
@@ -651,6 +671,7 @@ registerAgentState(NAME, (ctx) => {
       pulled: s.sink.whirl.pulled,
       slicksAlive: s.sink.oil.alive(),
       lastSplit: s.sink.lastSplit ? { ...s.sink.lastSplit, momentumErr: Math.round(s.sink.lastSplit.momentumErr * 1000) / 1000 } : null,
+      spill: s.sink.spill.info(),
       sinking: sortedRecs(ctx).filter((r) => r.sink && (r.rail?.float?.floodFrac ?? 0) > 0.02).slice(0, 4).map((r) => ({ id: r.id, type: r.type, ...s.sink.info(r) })),
     },
   };
@@ -659,7 +680,7 @@ registerAgentState(NAME, (ctx) => {
 registerCodex({
   id: 'SH03',
   title: 'Sink it',
-  pitch: 'Hole it, burn it, snap it in two: every ship floods compartment by compartment and sinks for real. The bow settles, she lists toward the damage, water spills over the bulkheads one by one, the stern climbs out of the sea until the propellers hang in the air, then the hull snaps with a groan of steel, the stern falls back, stands up and slides under. A whirlpool spins where she went down, and a few seconds later the boilers dome the sea white. Tankers burn instead: the sea catches fire, and their broken halves keep bending until one snaps again: three pieces. With the director on (O) it films every break, the stern standing up and the plunge.',
+  pitch: 'Hole it, burn it, snap it in two: every ship floods compartment by compartment and sinks for real. The bow settles, she lists toward the damage, water spills over the bulkheads one by one, the stern climbs out of the sea until the propellers hang in the air, then the hull snaps with a groan of steel, the stern falls back, stands up and slides under. A whirlpool spins where she went down, and a few seconds later the boilers dome the sea white. Tankers burn instead: the sea catches fire, and their broken halves keep bending until one snaps again: three pieces. Box ships avalanche their containers into the sea: the torn bays empty into the gap, heeling decks shed their stacks, and hundreds of boxes bob and drift around the wreck. With the director on (O) it films every break, the stern standing up and the plunge.',
   category: 'Destruction',
   feature: NAME,
   controls: {

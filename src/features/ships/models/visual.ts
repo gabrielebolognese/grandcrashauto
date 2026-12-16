@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BreakJoint } from '../../../plane/types';
 import type { DeckRegion, HullTable, ShipPartInfo, ShipProp, ShipSpec, ShipTypeId, ShipVisual } from '../types';
+import { addUpdateRange, setUpdateRange } from '../../../core/nogc';
 import { buildCapGeometry, capMaterial } from './caps';
 import { createShipGlowMaterial, createShipMaterial, makeShipUniforms, type ShipGlowMaterial, type ShipUniforms } from './material';
 import type { ShipTemplate } from './template';
@@ -54,6 +55,8 @@ export class ShipVisualImpl implements ShipVisual {
   private surfIdx = new Map<number, number>();
   private caps = new Map<string, THREE.Mesh>();
   private disposed = false;
+  /** boxes dropped over the side since the last repair (SH03-b spill) */
+  private boxesOut = 0;
 
   constructor(readonly tpl: ShipTemplate, shared: VisualShared, private opts: VisualOpts) {
     this.type = tpl.type;
@@ -239,8 +242,55 @@ export class ShipVisualImpl implements ShipVisual {
     this.U.uSurfA.value[k].w = name === 'visor' ? -o * 0.95 : -o * 1.45;
   }
 
+  /** SH03-b / SH05 spill: the container stacks, one InstancedMesh per hold part (index-aligned with `tpl.cargo`). */
+  get holds(): readonly { readonly mesh: THREE.InstancedMesh; readonly part: number }[] {
+    return this.cargo;
+  }
+
+  /** Box i of hold h is still aboard (drawn: below the tier cap, not dropped). */
+  hasBox(h: number, i: number): boolean {
+    const c = this.cargo[h];
+    return !!c && i >= 0 && i < c.mesh.count && (c.mesh.instanceMatrix.array as Float32Array)[i * 16 + 15] !== 0;
+  }
+
+  /** It went over the side: box i of hold h is hidden (a zero matrix, one ranged upload). False = not aboard. */
+  dropBox(h: number, i: number): boolean {
+    if (!this.hasBox(h, i)) return false;
+    const attr = this.cargo[h].mesh.instanceMatrix;
+    (attr.array as Float32Array).fill(0, i * 16, i * 16 + 16);
+    addUpdateRange(attr, i * 16, 16);
+    this.boxesOut++;
+    return true;
+  }
+
+  /** A split's twin visual: the boxes that already went over the side stay gone on it too (same template). */
+  copyBoxesFrom(o: ShipVisualImpl): void {
+    if (o === this || o.tpl !== this.tpl || !o.boxesOut) return;
+    for (let h = 0; h < this.cargo.length && h < o.cargo.length; h++) {
+      const attr = this.cargo[h].mesh.instanceMatrix;
+      const src = o.cargo[h].mesh.instanceMatrix.array as Float32Array;
+      (attr.array as Float32Array).set(src);
+      setUpdateRange(attr, src.length);
+    }
+    this.boxesOut = o.boxesOut;
+  }
+
+  /** Every dropped box back in its slot (a reused / repaired visual). */
+  private restoreBoxes(): void {
+    if (!this.boxesOut) return;
+    this.boxesOut = 0;
+    for (let h = 0; h < this.cargo.length; h++) {
+      const t = this.tpl.cargo[h];
+      const attr = this.cargo[h].mesh.instanceMatrix;
+      if (!t) continue;
+      (attr.array as Float32Array).set(t.matrices);
+      setUpdateRange(attr, t.matrices.length);
+    }
+  }
+
   repair(): void {
     this.clearCaps();
+    this.restoreBoxes();
     this.U.uShip.value.y = 1;
     for (const v of this.U.uPartOff.value) v.set(0, 0, 0, 0);
     for (const v of this.U.uChar.value) v.set(0, 0, 0, 0);

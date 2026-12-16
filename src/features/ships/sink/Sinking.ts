@@ -14,6 +14,7 @@ import { directorTake, splitSetPiece } from './ShipBreakup';
 import { ShipDamage } from './ShipDamage';
 import { SinkSound } from './sound';
 import { Whirlpool } from './Whirlpool';
+import { Spill } from '../vs/Spill';
 import './events';
 
 const DEG = 180 / Math.PI;
@@ -123,6 +124,8 @@ export class SinkSystem {
   readonly oil: OilSpill;
   readonly boats: Lifeboats;
   readonly crowd: Crowd;
+  /** SH03-b / SH05: loose containers (split holds, heeling decks, decks going under) */
+  readonly spill: Spill;
   private clock = 0;
   private readonly timers: { t: number; fn: () => void }[] = [];
   readonly counts = { groans: 0, breaks: 0, sunk: 0, whirlpools: 0, fires: 0, slicks: 0, jumpers: 0, boats: 0, boilers: 0, dirTakes: 0 };
@@ -136,6 +139,7 @@ export class SinkSystem {
     this.oil = new OilSpill(ctx);
     this.boats = new Lifeboats(ctx, this.whirl);
     this.crowd = new Crowd(ctx);
+    this.spill = new Spill(ctx, sys);
     this.dmg = new ShipDamage(ctx, sys, this);
   }
 
@@ -154,11 +158,17 @@ export class SinkSystem {
       } catch (err) {
         console.warn('[ships] lifeboats init failed', err);
       }
+      try {
+        this.spill.init(this.sys.factory!.boxGeo, mat);
+      } catch (err) {
+        console.warn('[ships] container spill init failed', err);
+      }
     }
     this.ctx.events.on('originShift', ({ delta }) => {
       this.whirl.shift(delta.x, delta.z);
       this.boats.shift(delta.x, delta.z);
       this.crowd.shift(delta.x, delta.z);
+      this.spill.shift(delta.x, delta.z);
     });
   }
 
@@ -166,7 +176,18 @@ export class SinkSystem {
     this.whirl.dispose();
     this.boats.dispose();
     this.crowd.dispose();
+    this.spill.dispose();
     this.timers.length = 0;
+  }
+
+  /** Fixed step (Ships.fixedUpdate): the loose boxes' buoyancy. */
+  fixedUpdate(dt: number): void {
+    this.spill.fixedUpdate(dt);
+  }
+
+  /** After the physics step (Ships.postStep): the loose boxes' interpolation samples. */
+  postStep(): void {
+    this.spill.postStep();
   }
 
   state(r: ShipRec): SinkState {
@@ -278,6 +299,12 @@ export class SinkSystem {
     const cinematic = mine || cam.distanceTo(at) < SHIPS_CFG.splitCamReach + L;
     const nth = Math.max(1, this.piecesOf(a) - 1);
     splitSetPiece(this.ctx, { a, b, zCut, secY, at, vel, trim, cinematic, nth }, this.sound);
+    // SH05 slice: the bays either side of the tear empty into the gap
+    try {
+      this.spill.onSplit(a, b, zCut);
+    } catch (err) {
+      console.warn('[ships] spill failed', err);
+    }
   }
 
   /** Pieces of r's hull still afloat / sinking (an intact hull = 1). */
@@ -342,17 +369,19 @@ export class SinkSystem {
     void type;
   }
 
-  /** R: whirlpools, slicks (fx.clearAll puts the fires out), lifeboats, the crowd and pending blasts go. */
+  /** R: whirlpools, slicks (fx.clearAll puts the fires out), lifeboats, the crowd, loose boxes and pending blasts go. */
   clearAll(): void {
     this.whirl.clear();
     this.oil.clear();
     this.boats.clear();
     this.crowd.detach();
+    this.spill.clear();
     this.timers.length = 0;
   }
 
-  update(dt: number): void {
+  update(dt: number, alpha = 1): void {
     const ctx = this.ctx;
+    this.spill.update(dt, alpha);
     ctx.perf.begin(this.perf);
     this.clock += dt;
     for (let i = this.timers.length - 1; i >= 0; i--) {

@@ -788,11 +788,13 @@ export class ShipsSystem implements FeatureSystem, IShips {
       if (r.dyn && r.wheel && r.rail?.float?.drive === r.dyn) r.wheel.step(r.dyn, r.driver && r.input ? r.input : IDLE, r.yaw, dt);
       r.rail?.step(dt);
     }
+    this.sink.fixedUpdate(dt);
   }
 
   /** After the physics step: held / free bodies → interpolation poses + records. */
   postStep(dt: number): void {
     for (let i = 0; i < this.recs.length; i++) this.recs[i].rail?.capture(dt);
+    this.sink.postStep();
   }
 
   /** Helm override (record level, near or far): ram at OVERDRIVE, or rejoin the lane loop. */
@@ -1242,7 +1244,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       }
     }
     this.gulls?.end(dt);
-    this.sink.update(dt);
+    this.sink.update(dt, alpha);
     this.wakes?.update(dt, this.recs, this.player.rec, SHIPS_CFG.wakes);
     while (this.breakQ.length) {
       const id = this.breakQ.pop()!;
@@ -1546,6 +1548,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     rb.root = r.root || r.id;
     rb.laneHome = r.laneHome || r.laneId;
     const visB = this.takeVisual(r.type, rb.n);
+    visB.copyBoxesFrom(vis); // SH03-b: boxes already over the side stay gone on the bow piece
     for (const p of tpl.parts) if (!bSet.has(p.index)) visB.setPartHidden(p.index, true);
     for (const z of pB.open) visB.addCap(capKey(z), z, z <= zCut + 0.01 ? -1 : 1);
     visB.setLod(vis.lod);
