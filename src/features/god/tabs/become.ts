@@ -71,6 +71,9 @@ export function becomeCards(env: BuildEnv): Card[] {
     out.push(card);
   }
   leaveBehindCards(env, out);
+  // T8 hook (C02): "My characters": the character editor, a new random character and every saved one
+  const cz = ctx.features.customizer;
+  if (cz) out.push(...cz.becomeCards(env));
   return out;
 }
 

@@ -5,7 +5,9 @@ import { G, RAPIER, groups } from '../../core/Physics';
 import { Rng } from '../../core/rng';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import { lookAppearance, type Appearance } from '../../npc/appearance';
+import { EXT, lookAppearance, type Appearance } from '../../npc/appearance';
+/** C02: Appearance.ext bit of a cape (the body streams it while it flies). */
+const CAPE_BIT = 1 << EXT.cape;
 import { CLIP, clipId, evalClip, fkPose, Pose } from '../../npc/clips';
 import { BONE, PIVOTS } from '../../npc/rig';
 import { acquireNpcSkin, releaseNpcSkin, type NpcSkin } from '../../npc/skin';
@@ -89,6 +91,11 @@ interface Body {
   iceApp: Appearance | null;
   /** Iced while simulated (a statue / mid-air): when the thaw finds it FROZEN, it wakes and crumples. */
   iceStand: boolean;
+  /** C02 cape: last drawn anchor (LOCAL) and the smoothed lift 0..1 from its speed (only bodies wearing one). */
+  capeX: number;
+  capeY: number;
+  capeZ: number;
+  cape: number;
 }
 
 const ICE_TINT = 0xcfeaff;
@@ -338,6 +345,10 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       ice: 0,
       iceApp: null,
       iceStand: false,
+      capeX: _c0[0],
+      capeY: _c0[1],
+      capeZ: _c0[2],
+      cape: 0.6,
     };
     this.add(b);
     this.slotBody[slot] = b;
@@ -1595,6 +1606,8 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   private onOriginShift(dx: number, dz: number): void {
     const S = this.solver;
     for (const b of this.bodies) {
+      b.capeX -= dx;
+      b.capeZ -= dz;
       b.ax -= dx;
       b.az -= dz;
       if (b.slot >= 0 && S) S.shift(b.slot, dx, dz);
@@ -1725,9 +1738,22 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       const fade = b.fading ? Math.max(0, b.fade) : 1;
       const iceOn = b.ice > 0 && b.iceApp !== null;
       const app = iceOn ? b.iceApp! : b.app, soot = iceOn ? 0 : b.soot;
-      if (!R.push(lod, b.ax, b.ay, b.az, b.s, b.row, app, soot, fade)) {
+      // C02 cape: lift from the anchor's speed (game m/s), streaming while it flies, settling as it slows
+      let cape = 0;
+      if (((app.ext ?? 0) & CAPE_BIT) !== 0 && !iceOn) {
+        if (dt > 1e-5) {
+          const sp = len3(b.ax - b.capeX, b.ay - b.capeY, b.az - b.capeZ) / dt;
+          const want = sp > 60 ? 1 : Math.min(1, Math.sqrt(sp / 20));
+          b.cape += (want - b.cape) * Math.min(1, dt * 6);
+        }
+        b.capeX = b.ax;
+        b.capeY = b.ay;
+        b.capeZ = b.az;
+        cape = b.cape;
+      }
+      if (!R.push(lod, b.ax, b.ay, b.az, b.s, b.row, app, soot, fade, cape)) {
         lod = lod === 0 ? 1 : 2;
-        if (!R.push(lod, b.ax, b.ay, b.az, b.s, b.row, app, soot, fade) && lod === 1) R.push(2, b.ax, b.ay, b.az, b.s, b.row, app, soot, fade);
+        if (!R.push(lod, b.ax, b.ay, b.az, b.s, b.row, app, soot, fade, cape) && lod === 1) R.push(2, b.ax, b.ay, b.az, b.s, b.row, app, soot, fade, cape);
       }
     }
     R.end();

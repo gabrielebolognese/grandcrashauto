@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Appearance } from '../../npc/appearance';
-import { makeNpcDepthMaterial, makeNpcMaterial } from '../../npc/material';
+import { makeNpcDepthMaterial, makeNpcMaterial, npcExtraW } from '../../npc/material';
 import { buildFar, buildHero, buildMid } from '../../npc/model';
 import type { NpcSkin } from '../../npc/skin';
 import { setUpdateRange } from '../../npc/nogc';
@@ -75,7 +75,7 @@ export class RagdollRender {
   }
 
   /** One body. Returns false when that LOD is full. */
-  push(lod: number, ax: number, ay: number, az: number, s: number, row: number, app: Appearance, soot: number, fade: number): boolean {
+  push(lod: number, ax: number, ay: number, az: number, s: number, row: number, app: Appearance, soot: number, fade: number, cape = 0): boolean {
     const L = this.lods[lod];
     if (L.n >= L.cap) return false;
     const k = L.n++;
@@ -122,7 +122,7 @@ export class RagdollRender {
     ex[q] = 0;
     ex[q + 1] = 0;
     ex[q + 2] = app.shape;
-    ex[q + 3] = soot;
+    ex[q + 3] = npcExtraW(soot, cape, app.ext ?? 0);
     return true;
   }
 

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 521 · 2026-12-16
+Endpoint version: 522 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1363,6 +1363,50 @@ posed on the CPU this frame, budget 32 on phones / 64 on desktop).
 - Rag-doll comedy: `char spawn 30 fight; wait 2; char blast 5 9`: the fighters fly, land flat and get back up swinging.
 - The concert: `teleport concert; wait 4; explode`: hundreds of heads turn to the fireball in the same frame, the
   near fans are thrown, the far rows flinch a beat later.
+
+### C02 · Your character (character customizer)
+
+Make your own person in a minute, then become them on foot or as the ki hero. A clean editor over a live 3D preview
+that turns as you drag it: height (1.50–2.10 m), shoulders / hips / girth, Everyday / Athletic / Heroic builds, skin
+tones, four faces (calm, bold brows, bearded, freckled), seven hairstyles (bald, buzz, short, swept back, long, bun,
+ponytail), tops (tank, tee, long sleeves, jacket over shirt), bottoms (trousers, shorts, skirt, long skirt, dress, long
+dress), martial wraps (sash + forearm / shin wraps), hats (cap, sun hat, beanie, crash helmet), sunglasses, bag or
+backpack, a **cape that flutters** (hangs still standing, streams behind when you run, fly, fall or get hit), every
+colour (swatches + a hue / saturation / lightness picker) and the hero's **aura colour**. Save up to 12 characters,
+share one as a short code, paste a friend's code.
+
+- **Open it:** Tab (pad GOD, phone ☰) → Become → **My characters** → Character editor / New character, or `look edit`.
+  Mouse drag turns the preview, wheel zooms; Q / E switch tabs, R randomize, X crash test, Esc closes. Pad: D-pad
+  moves, A changes, LB / RB tabs, right stick turns, LT / RT zoom, Y randomize, X crash test, B closes. Phone: the
+  preview is on the top half (drag / pinch), tabs as chips in the bottom sheet, buttons pinned at the bottom.
+- **Buttons:** Save · Become (on foot) · Become hero · Share (copies the code) · Paste (loads a code) · Randomize (a 1 s
+  slot-machine roll through 20 people) · **CRASH TEST**: the panel slides away, time drops to 0.3, a hatchback rolls in
+  at 45 km/h and hits your character at the knees; the body cartwheels over the bonnet (cape streaming), the camera
+  follows it for 3 s, then everything is back in the editor.
+- **Become:** the Become tab also lists `Me: <name>` (`become me`: on foot in your look) and `Hero: <name>`
+  (`become me.hero`: the hero wearing it, with your aura as his base ki colour; Gold / Blue / Violet keep theirs).
+- **Codes** look like `GCAC1-AQ…` (≈ 50–70 characters, name included). They are **stable across versions** (a version
+  byte leads the code; old codes keep loading). `?char=<code>` in the URL wears it from the first second (on foot and
+  as the hero), like `?car=`. The choice is remembered between sessions.
+
+| Command | What it does |
+|---|---|
+| `look` | the current look: name, height, code, what the walker / the hero wear, saved count |
+| `look edit` · `look edit new` · `look edit random` · `look edit <code\|name>` | open the editor on the current look, a random one (with the slot-machine roll, CRASH TEST glowing), or a saved one |
+| `look random [seed]` | wear a random character on foot AND as the hero; prints its code (same seed = same person) |
+| `look use <code\|slot name\|#> [me\|hero]` | wear a code / a saved character (default both: on foot and the hero) |
+| `look me <code>` · `look hero <code>` | only the on-foot body / only the hero |
+| `look share` | the code of the current look |
+| `look list` · `look save [name]` · `look name <name>` | saved slots (12) · save the current look · rename it |
+| `look reset [me\|hero]` | back to the stock walker / Kestrel |
+| `look crash` | the CRASH TEST (opens the editor if needed) |
+| `look close` | close the editor |
+
+`gca.json().features.look` = `{ name, code, onFoot, hero, open, slots }`.
+
+**Filmable scene (a custom hero):** `look random 7; become hero; wait 1; hero at park agl 2; wait 2; hero form violet`
+(your colours, your cape, his powers). Crash test close-up: `look edit random; wait 2; look crash` (3 s of
+slow-motion cape cartwheel; record it).
 
 ### C03 · Ragdolls
 
@@ -6905,6 +6949,8 @@ then fly a lap and come back: the wrecks are still on the road (`bodies` shows t
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v522 · 2026-12-16:** Character editor: Tab → Become → My characters (or look edit). Build a person (height, face, 7 hairstyles, outfits, beanie / helmet, a cape that flutters, aura colour), save 12, share a GCAC1 code (?char= in links), become them on foot or as the hero, and hit CRASH TEST for a slow-mo hatchback hit.
 
 - **v521 · 2026-12-16:** The Landmarks Codex page now covers ruin stumps, levelled pads and the violet / jungle structure landmarks.
 

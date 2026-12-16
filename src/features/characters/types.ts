@@ -55,6 +55,10 @@ export interface CharacterHandle {
   readonly lod: number;
   /** H04: extra iCol1.w flag bits OR-ed into the look (KI_HAIR_BIT from src/npc/material.ts = floating glowing hair); 0 = none. */
   setFlagBits?(bits: number): void;
+  /** C02: wear another look in place (colours, parts, build, height). */
+  setLook?(app: Appearance): void;
+  /** C02: cape lift 0 (hanging still) … 1 (streaming behind at ~20 m/s); flutter is added in the shader. */
+  setCape?(k: number): void;
   dispose(): void;
 }
 
@@ -106,6 +110,23 @@ export interface ICharacters {
   snapshot?(target: CharacterHandle, row: number, m16: Float32Array, a20: Float32Array): boolean;
   /** The uniforms every pedestrian material shares (H04 sets uNpcAura, the ki-hair glow). */
   readonly uniforms?: NpcUniforms;
+  /**
+   * C02: the look the player's on-foot body ('player') / the hero ('hero') wears; null = their own (the coral-topped
+   * walker, Kestrel). Emits 'characters.look' so the walker avatar and the hero switch at once.
+   */
+  setDefaultLook?(kind: DefaultLookKind, look: Appearance | null): void;
+  /** C02: the custom look set for 'player' / 'hero' (a copy), null = their own. */
+  defaultLook?(kind: DefaultLookKind): Appearance | null;
+}
+
+/** C02: whose default look (`setDefaultLook`). */
+export type DefaultLookKind = 'player' | 'hero';
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** C02: the default look of the walker ('player') or the hero changed (read it with characters.defaultLook). */
+    'characters.look': { kind: DefaultLookKind };
+  }
 }
 
 declare module '../../game/contracts' {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import { NUM_BONES, PIVOTS } from './rig';
+import { EXT_PART_BASE } from './model';
 
 /**
  * Instanced GPU skinning: MeshStandardMaterial (and a depth material for optional shadow casting) patched via
@@ -41,6 +42,25 @@ varying float vNpcXray;
 varying vec3 vNpcGlow;
 // H04 ki hair: how much this vertex glows (set by npcSkin, read by npcColor)
 float npcKiTip = 0.0;
+// C02: iExtra.w = soot as a plain float 0..1 (legacy writers) or packed sootQ + 256 * capeLift + 65536 * ext (npcExtraW)
+float npcSoot = 0.0;
+float npcCape = 0.0;
+uint npcExt = 0u;
+void npcDecodeExtra() {
+  float w = iExtra.w;
+  if (w < 1.001) {
+    npcSoot = clamp(w, 0.0, 1.0);
+    npcCape = 0.0;
+    npcExt = 0u;
+    return;
+  }
+  float f = floor(w + 0.5);
+  float e = floor(f / 65536.0);
+  float l = floor((f - e * 65536.0) / 256.0);
+  npcSoot = (f - e * 65536.0 - l * 256.0) / 255.0;
+  npcCape = l / 255.0;
+  npcExt = uint(e);
+}
 
 vec3 npcUnpack(float v) {
   float f = floor(v + 0.5);
@@ -153,11 +173,13 @@ vec2 npcRubber() {
 
 void npcSkin(out vec3 outP, out vec3 outN) {
   npcAnimSetup();
+  npcDecodeExtra();
   uint flags = uint(iCol1.w + 0.5);
   vec3 p = position;
   vec3 n = normal;
   int b0 = int(aSkin.x + 0.5);
   int reg = int(aSkin.w + 0.5);
+  int npcPart = int(aPart + 0.5);
   // ── body shape (bind space) ──
   float shp = floor(iExtra.z + 0.5);
   float qs = floor(shp / 65536.0);
@@ -195,6 +217,23 @@ void npcSkin(out vec3 outP, out vec3 outN) {
     p.y += (0.008 + (0.03 + 0.016 * sw) * edge) * k;
     npcKiTip = k * (0.2 + 0.8 * edge) * (0.6 + 0.4 * sw);
   }
+  // ── C02 cape (ext part 4): swings back and up about the shoulder line by the owner's lift (0 standing → 1 at speed)
+  // plus a travelling flutter; the hem moves most. Bind space, before skinning (it rides the chest bone). ──
+  if (npcPart == ${EXT_PART_BASE + 4}) {
+    vec3 q = p - vec3(0.0, 1.445, -0.1);
+    float hang = clamp(-q.y, 0.0, 1.1);
+    float lift = npcCape;
+    float wave = sin(uNpcTime * (3.0 + 6.0 * lift) + hang * 7.0 + p.x * 5.0);
+    float a = 0.1 + lift * 1.25 + (0.03 + 0.16 * lift) * wave * hang;
+    float ca = cos(a), sa = sin(a);
+    q = vec3(q.x, q.y * ca - q.z * sa, q.y * sa + q.z * ca);
+    n = vec3(n.x, n.y * ca - n.z * sa, n.y * sa + n.z * ca);
+    q.x += sin(uNpcTime * 2.3 + hang * 4.0) * 0.025 * hang * (0.3 + lift);
+    q.z -= (0.02 + 0.05 * lift) * hang * (0.5 + 0.5 * sin(uNpcTime * 11.0 + hang * 9.0 - p.x * 6.0));
+    p = vec3(0.0, 1.445, -0.1) + q;
+  }
+  // ── C02 bold brows (ext bit 5): thicker, lower, angled ──
+  if (reg == 15 && ((npcExt >> 5u) & 1u) != 0u) p.y = 1.687 + (p.y - 1.689) * 1.9;
   // ── blink (pupils + eye whites squash onto the lid line) ──
   if (reg == 6 || reg == 18) p.y = 1.655 + (p.y - 1.655) * (1.0 - 0.9 * npcBlink());
   // ── head look: CPU yaw/pitch (+ the GPU rubberneck for static crowds) ──
@@ -219,8 +258,11 @@ void npcSkin(out vec3 outP, out vec3 outN) {
     sn = sn * w0 + (mat3(M1) * n1) * (1.0 - w0);
   }
 #endif
-  // ── optional parts ──
-  if (aPart > 0.5 && !npcBit(flags, uint(aPart + 0.5) - 1u)) sp = vec3(0.0, -50.0, 0.0);
+  // ── optional parts (aPart 1..24 = flag bit aPart-1, ${EXT_PART_BASE}.. = C02 ext bit aPart-${EXT_PART_BASE}) ──
+  if (npcPart > 0) {
+    bool npcOn = npcPart >= ${EXT_PART_BASE} ? ((npcExt >> uint(npcPart - ${EXT_PART_BASE})) & 1u) != 0u : npcBit(flags, uint(npcPart - 1));
+    if (!npcOn) sp = vec3(0.0, -50.0, 0.0);
+  }
   outP = sp;
   outN = normalize(sn);
 }
@@ -239,7 +281,7 @@ void npcColor() {
     case 1: c = top; break;
     case 2: c = npcBit(flags, 22u) ? npcUnpack(iCol1.y) : npcBit(flags, 20u) ? top : bottom; break;
     case 3: c = npcUnpack(iCol0.w); rough = 0.5; break;
-    case 4: c = npcUnpack(iCol1.x); rough = 0.55; break;
+    case 4: c = npcUnpack(iCol1.x); rough = 0.55; if (int(aPart + 0.5) == ${EXT_PART_BASE + 1}) { c = mix(skin, c, 0.72); rough = 0.7; } break;
     case 5: c = npcUnpack(iCol1.y); rough = 0.7; break;
     case 6: c = vec3(0.13, 0.11, 0.15); rough = 0.3; break;
     case 7: c = npcBit(flags, 16u) ? top : skin; rough = npcBit(flags, 16u) ? 0.85 : 0.62; break;
@@ -250,14 +292,15 @@ void npcColor() {
     case 12: c = vec3(0.07, 0.075, 0.09); rough = 0.25; break;
     case 13: c = npcUnpack(iCol1.z); break;
     case 14: c = vec3(0.94, 0.93, 0.9); rough = 0.6; break;
-    case 15: c = npcUnpack(iCol1.x) * 0.7; rough = 0.6; break;
+    case 15: c = npcUnpack(iCol1.x) * (((npcExt >> 5u) & 1u) != 0u ? 0.5 : 0.7); rough = 0.6; break;
     case 16: c = mix(skin, vec3(0.62, 0.3, 0.32), 0.45) * 0.82; rough = 0.5; break;
     case 17: c = vec3(0.45, 0.78, 0.95); rough = 0.2; vNpcEmit = 1.0; break;
     case 18: c = vec3(0.95, 0.94, 0.91); rough = 0.3; break;
-    case 19: c = mix(skin, vec3(0.95, 0.5, 0.48), 0.22); rough = 0.6; break;
+    case 19: c = mix(skin, vec3(0.95, 0.5, 0.48), ((npcExt >> 6u) & 1u) != 0u ? 0.34 : 0.22); rough = 0.6; break;
+    case 20: c = mix(skin, vec3(0.5, 0.27, 0.15), 0.5); rough = 0.6; break;
   }
   // soot (C01): darken skin and clothes toward #2a2622 by up to 60 %, matte
-  float soot = clamp(iExtra.w, 0.0, 1.0);
+  float soot = npcSoot;
   c = mix(c, vec3(0.165, 0.149, 0.133), soot * 0.6);
   rough = mix(rough, 0.95, soot);
   // X-ray (lightning, C01 / F05): near-black silhouette; the fragment adds an electric rim
@@ -302,6 +345,19 @@ export interface NpcUniforms {
   uNpcTime: { value: number };
   /** H04 ki hair: the aura colour (linear rgb) + strength 0..1.5 of every instance with KI_HAIR_BIT (the hero). */
   uNpcAura: { value: THREE.Vector4 };
+}
+
+/**
+ * C02: the iExtra.w value for soot (0..1), cape lift (0..1) and the ext part byte (Appearance.ext). Without lift / ext
+ * it stays the plain soot float every older writer uses; packed values are integers ≥ 2 (exact in a float32).
+ */
+export function npcExtraW(soot: number, lift: number, ext: number): number {
+  const e = ext & 0xff;
+  if (e === 0 && !(lift > 0.002)) return soot;
+  let s = Math.round(Math.max(0, Math.min(1, soot)) * 255);
+  const l = Math.round(Math.max(0, Math.min(1, lift)) * 255);
+  if (e === 0 && l === 0 && s < 2) s = 2; // never ≤ 1.001: that reads as a plain soot float
+  return s + l * 256 + e * 65536;
 }
 
 /** H04: iCol1.w flag bit of a character whose hair floats and glows in uNpcAura (CharacterHandle.setFlagBits). */

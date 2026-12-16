@@ -30,6 +30,7 @@ export const REGION = {
   screen: 17,
   white: 18, // eye whites
   cheek: 19,
+  freckle: 20, // C02 freckles (skin darkened toward brown)
 } as const;
 
 /** Part flag bits (aPart = bit + 1). Style bits (no geometry) start at 16. */
@@ -59,6 +60,21 @@ export const STYLE = {
   /** H01 Kestrel: white-wrapped forearms (inner colour), black shin wraps (shoe colour), a sash at the hips (acc). */
   wraps: 22,
 } as const;
+/**
+ * C02 extended parts (8 bits): they are NOT iCol1.w flags (that float is full: 0–13 parts, 16–20 styles, 21 X-ray,
+ * 22 wraps, 23 ki hair) but the top byte of iExtra.w (`npcExtraW` in material.ts, `Appearance.ext`). Their geometry
+ * has aPart = EXT_PART_BASE + bit.
+ */
+export const EXT = {
+  hairSwept: 0,
+  hairBuzz: 1,
+  beanie: 2,
+  helmet: 3,
+  cape: 4,
+  boldBrows: 5,
+  freckles: 6,
+} as const;
+export const EXT_PART_BASE = 33;
 
 const TAU = Math.PI * 2;
 
@@ -755,8 +771,127 @@ function buildBody(hd: boolean): THREE.BufferGeometry {
     }
     B.smooth(v0, i0);
   }
+  buildExtParts(B, hd);
   B.partId = 0;
   return B.build();
+}
+
+/** Recompute smooth normals of vertices [v0, vcount) after moving them (triangles from i0 on). */
+function deformRange(B: GeoBuilder, v0: number, i0: number, fn: (x: number, y: number, z: number, out: THREE.Vector3) => void): void {
+  const v = new THREE.Vector3();
+  for (let i = v0; i < B.vcount; i++) {
+    fn(B.pos[i * 3], B.pos[i * 3 + 1], B.pos[i * 3 + 2], v);
+    B.pos[i * 3] = v.x;
+    B.pos[i * 3 + 1] = v.y;
+    B.pos[i * 3 + 2] = v.z;
+    B.nor[i * 3] = B.nor[i * 3 + 1] = B.nor[i * 3 + 2] = 0;
+  }
+  B.smooth(v0, i0);
+}
+
+/**
+ * C02 · the customizer's extra parts (ext bits, aPart = EXT_PART_BASE + bit): swept-back hair, a buzz cut, a beanie
+ * with a folded cuff and a pom, an open crash helmet with a visor and chin straps, a two-sided cape (accent outside,
+ * inner colour lining; the vertex shader swings it by the per-instance lift) and freckles (hero LOD only).
+ */
+function buildExtParts(B: GeoBuilder, hd: boolean): void {
+  const H = HEAD;
+  const R = REGION;
+  const HS = hd ? 14 : 10, HR = hd ? 6 : 4;
+  // swept-back hair: higher hairline, volume lifted at the front, combed back to the nape
+  B.region = R.hair;
+  B.partId = EXT_PART_BASE + EXT.hairSwept;
+  {
+    const v0 = B.vcount, i0 = B.idx.length;
+    const cy = H.cy + 0.01, cz = H.cz - 0.012;
+    B.shell(H.cx, cy, cz, 0.111, 0.134, 0.124, HS, HR, 1, (th) => {
+      const f = backness(th);
+      return Math.PI * (f < 0.5 ? 0.3 + (0.47 - 0.3) * (f / 0.5) : 0.47 + (0.64 - 0.47) * ((f - 0.5) / 0.5));
+    }, (th) => 0.035 * smoothstep(0.55, 1, backness(th)), BONE.Head);
+    deformRange(B, v0, i0, (x, y, z, out) => {
+      const front = smoothstep(-0.02, 0.1, z - cz);
+      const top = smoothstep(cy - 0.01, cy + 0.11, y);
+      out.set(x * (1 + 0.04 * top), y + 0.024 * front * top, z - 0.014 * smoothstep(cy + 0.06, cy + 0.14, y) + 0.006 * front * top);
+    });
+  }
+  // buzz cut: a skin-tight cap (the shader mixes it with the skin colour = stubble)
+  B.partId = EXT_PART_BASE + EXT.hairBuzz;
+  B.shell(H.cx, H.cy + 0.004, H.cz - 0.004, 0.1025, 0.1255, 0.117, HS, HR, 0, (th) => {
+    const f = backness(th);
+    return Math.PI * (f < 0.5 ? 0.33 + (0.47 - 0.33) * (f / 0.5) : 0.47 + (0.62 - 0.47) * ((f - 0.5) / 0.5));
+  }, () => 0, BONE.Head);
+  // beanie: knit dome with a slight peak, a folded cuff (outer band) and a pom in the inner colour
+  B.region = R.acc;
+  B.partId = EXT_PART_BASE + EXT.beanie;
+  {
+    const cy = H.cy + 0.014, cz = H.cz - 0.004;
+    const phi = (th: number) => Math.PI * (0.47 + 0.08 * backness(th));
+    const v0 = B.vcount, i0 = B.idx.length;
+    B.shell(H.cx, cy, cz, 0.114, 0.132, 0.124, HS, HR, 0, phi, () => 0, BONE.Head);
+    deformRange(B, v0, i0, (x, y, z, out) => out.set(x, y + 0.014 * smoothstep(cy + 0.08, cy + 0.132, y), z));
+    B.shell(H.cx, cy, cz, 0.114, 0.132, 0.124, HS, 2, 0, phi, () => 0, BONE.Head, false, 0.001, TAU + 0.001, 1.07);
+    B.region = R.inner;
+    B.ellipsoid(0, cy + 0.132 + 0.014 + 0.024, cz - 0.006, 0.032, 0.029, 0.032, hd ? 9 : 6, hd ? 6 : 4, BONE.Head);
+  }
+  // crash helmet: a big dome, a dark visor band over the eyes, chin straps
+  B.region = R.acc;
+  B.partId = EXT_PART_BASE + EXT.helmet;
+  {
+    const cy = H.cy + 0.02, cz = H.cz - 0.006;
+    B.shell(H.cx, cy, cz, 0.128, 0.142, 0.138, HS + 2, HR, 0, (th) => Math.PI * (0.43 + 0.17 * smoothstep(0, 0.6, backness(th))), () => 0, BONE.Head);
+    B.region = R.dark;
+    B.shell(H.cx, cy, cz, 0.128, 0.142, 0.138, hd ? 10 : 6, 2, 0, () => Math.PI * 0.52, () => 0, BONE.Head, false, -0.95, 0.95, 1.016);
+    for (const sx of [1, -1]) B.box(sx * 0.103, 1.6, 0.012, 0.004, 0.05, 0.007, BONE.Head, BONE.Head, 1, new THREE.Matrix4().makeRotationZ(sx * 0.12));
+  }
+  // cape: a sheet from the shoulders to the calves, two-sided (outside = accent, lining = inner colour)
+  B.partId = EXT_PART_BASE + EXT.cape;
+  {
+    const C = hd ? 8 : 5, RW = hd ? 8 : 5;
+    const grid: THREE.Vector3[][] = [];
+    for (let r = 0; r <= RW; r++) {
+      const t = r / RW;
+      const row: THREE.Vector3[] = [];
+      for (let k = 0; k <= C; k++) {
+        const u = (k / C) * 2 - 1;
+        const th = Math.PI + u * 1.25;
+        const tx = 0.165 * Math.sin(th), tz = 0.115 * Math.cos(th);
+        const hx = 0.34 * (tx / 0.157), hz = -0.17 - 0.04 * (1 - u * u);
+        const zk = smoothstep(0, 0.35, t);
+        row.push(new THREE.Vector3(tx + (hx - tx) * t, 1.44 - t * (1.44 - 0.42), tz + (hz - tz) * zk));
+      }
+      grid.push(row);
+    }
+    for (const side of [1, -1]) {
+      B.region = side > 0 ? R.acc : R.inner;
+      const v0 = B.vcount, i0 = B.idx.length;
+      const ids = grid.map((row) => row.map((p) => {
+        // push each layer 3 mm off the sheet: outer away from the spine axis, lining toward it
+        const l = len2(p.x, p.z + 0.02) || 1;
+        return B.vtx(p.x + (side * 0.003 * p.x) / l, p.y, p.z + (side * 0.003 * (p.z + 0.02)) / l, BONE.Chest);
+      }));
+      for (let r = 0; r < RW; r++) {
+        const y = (grid[r][0].y + grid[r + 1][0].y) / 2;
+        const rz = side > 0 ? 0.08 : -1.2;
+        for (let k = 0; k < C; k++) {
+          B.triOut(ids[r][k], ids[r][k + 1], ids[r + 1][k + 1], 0, y, rz);
+          B.triOut(ids[r][k], ids[r + 1][k + 1], ids[r + 1][k], 0, y, rz);
+        }
+      }
+      B.smooth(v0, i0);
+    }
+    // clasps where it pins to the shoulders
+    B.region = R.inner;
+    for (const sx of [1, -1]) B.ellipsoid(sx * 0.152, 1.448, -0.034, 0.017, 0.013, 0.017, 6, 4, BONE.Chest);
+  }
+  // freckles: a dusting over the nose and cheeks (hero LOD only)
+  if (hd) {
+    B.region = R.freckle;
+    B.partId = EXT_PART_BASE + EXT.freckles;
+    const spots = [
+      [0.028, 1.624], [0.045, 1.63], [0.06, 1.622], [0.052, 1.612], [0.072, 1.628], [0.038, 1.615], [0.066, 1.611], [0.014, 1.632],
+    ];
+    for (const sx of [1, -1]) for (const [x, y] of spots) faceDecal(B, sx * x, y, 0.0032, 0.0032, sx * 0.4, 0.0016);
+  }
 }
 
 function recomputeRange(B: GeoBuilder, v0: number): void {
@@ -816,6 +951,19 @@ export function buildLod1(): THREE.BufferGeometry {
   B.frustum(0, 0.83, 0.005, 0.2, 0.17, 0.158, 0.11, 0.17, BONE.Pelvis);
   B.partId = PART.longSkirt + 1;
   B.frustum(0, 0.7, 0.005, 0.212, 0.195, 0.158, 0.11, 0.3, BONE.Pelvis);
+  // C02 ext parts (boxes)
+  B.region = R.hair;
+  B.partId = EXT_PART_BASE + EXT.hairSwept;
+  B.box(0, 1.735, -0.01, 0.106, 0.058, 0.118, BONE.Head);
+  B.partId = EXT_PART_BASE + EXT.hairBuzz;
+  B.box(0, 1.712, -0.004, 0.099, 0.045, 0.11, BONE.Head);
+  B.region = R.acc;
+  B.partId = EXT_PART_BASE + EXT.beanie;
+  B.box(0, 1.74, -0.004, 0.11, 0.07, 0.12, BONE.Head);
+  B.partId = EXT_PART_BASE + EXT.helmet;
+  B.box(0, 1.72, -0.006, 0.128, 0.085, 0.138, BONE.Head);
+  B.partId = EXT_PART_BASE + EXT.cape;
+  B.frustum(0, 0.93, -0.16, 0.3, 0.012, 0.17, 0.012, 0.5, BONE.Chest);
   B.partId = 0;
   return B.build();
 }

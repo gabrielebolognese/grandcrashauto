@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import type { AvatarHandle } from '../game/contracts';
 import type { Appearance } from './appearance';
 import { CLIP, type ClipInfo } from './clips';
-import { makeNpcDepthMaterial, makeNpcMaterial, type NpcUniforms } from './material';
-import { buildHero } from './model';
+import { makeNpcDepthMaterial, makeNpcMaterial, npcExtraW, type NpcUniforms } from './material';
+import { buildHero, EXT } from './model';
 
 /**
  * The player's on-foot character (walking in plane cabins, falling, on the ground): one hero-LOD instance of the
@@ -24,8 +24,10 @@ export class Avatar implements AvatarHandle {
   private m = new THREE.Matrix4();
   private scl = new THREE.Matrix4();
   private fill = { value: 0 };
-  /** H06: the player's own look (setLook(null) brings it back). */
-  private readonly own: Appearance;
+  /** H06: the player's own look (setLook(null) brings it back); C02 setOwnLook replaces it. */
+  private own: Appearance;
+  /** C02: cape lift 0..1 (written into iExtra.w). */
+  private cape = 0;
   private col0: THREE.InstancedBufferAttribute;
   private col1: THREE.InstancedBufferAttribute;
   private extra: THREE.InstancedBufferAttribute;
@@ -79,10 +81,31 @@ export class Avatar implements AvatarHandle {
     this.scl.makeScale(a.scale, a.scale, a.scale);
   }
 
+  /** C02: the player's own look becomes `app` (the customizer); shown at once unless another look is worn (H06). */
+  setOwnLook(app: Appearance): void {
+    const wearingOwn = this.app === this.own;
+    this.own = app;
+    if (wearingOwn) {
+      this.app = app;
+      this.writeLook(app);
+      this.scl.makeScale(app.scale, app.scale, app.scale);
+    }
+  }
+
+  /** C02: cape lift 0 (hanging) … 1 (streaming); no-op without a cape. */
+  setCape(k: number): void {
+    const c = k > 0 ? Math.min(1, k) : 0;
+    if (!((this.app.ext ?? 0) & (1 << EXT.cape)) || Math.abs(c - this.cape) < 0.004) return;
+    this.cape = c;
+    const ex = this.extra.array as Float32Array;
+    ex[3] = npcExtraW(0, c, this.app.ext ?? 0);
+    this.extra.needsUpdate = true;
+  }
+
   private writeLook(app: Appearance): void {
     (this.col0.array as Float32Array).set([app.skin, app.top, app.bottom, app.shoes]);
     (this.col1.array as Float32Array).set([app.hair, app.acc, app.inner, app.flags]);
-    (this.extra.array as Float32Array).set([0, 0, app.shape, 0]);
+    (this.extra.array as Float32Array).set([0, 0, app.shape, npcExtraW(0, this.cape, app.ext ?? 0)]);
     this.col0.needsUpdate = true;
     this.col1.needsUpdate = true;
     this.extra.needsUpdate = true;

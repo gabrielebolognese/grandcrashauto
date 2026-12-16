@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { Rng } from '../../core/rng';
 import type { GameContext } from '../../game/contracts';
-import { lookAppearance, PHONE_BIT, type Appearance } from '../../npc/appearance';
+import { copyLook, lookAppearance, PHONE_BIT, type Appearance } from '../../npc/appearance';
 import { CLIP, clipId, type ClipInfo } from '../../npc/clips';
-import { makeBlobMaterial, makeNpcDepthMaterial, makeNpcMaterial } from '../../npc/material';
+import { makeBlobMaterial, makeNpcDepthMaterial, makeNpcMaterial, npcExtraW } from '../../npc/material';
 import { buildFar, buildHero, buildMid } from '../../npc/model';
 import type { NpcSkin } from '../../npc/skin';
 import { AnimatorImpl, type Animator, type AnimatorHost, type ClipState } from './Animator';
@@ -75,6 +75,8 @@ class Handle implements CharacterHandle, ClipState, AnimatorHost {
   animator: AnimatorImpl | null = null;
   /** H04: extra iCol1.w flag bits (KI_HAIR_BIT…), OR-ed into the appearance flags. */
   extraFlags = 0;
+  /** C02: cape lift 0..1 (iExtra.w, see npcExtraW). */
+  cape = 0;
   // render bookkeeping
   dist = Infinity;
   lodNow = -1;
@@ -154,6 +156,14 @@ class Handle implements CharacterHandle, ClipState, AnimatorHost {
   }
   setFlagBits(bits: number): void {
     this.extraFlags = bits > 0 ? bits >>> 0 : 0;
+  }
+  /** C02: wear another look (in place: colours, parts, build and height change on the next draw). */
+  setLook(app: Appearance): void {
+    copyLook(this.appearance, app);
+  }
+  /** C02: cape lift 0 (hanging) … 1 (streaming behind); only drawn when the look wears a cape. */
+  setCape(k: number): void {
+    this.cape = k > 0 ? Math.min(1, k) : 0;
   }
   useRow(row: number): void {
     this.extRow = row;
@@ -585,7 +595,7 @@ export class CharacterPool {
     ex[q4] = h.hy;
     ex[q4 + 1] = h.hp;
     ex[q4 + 2] = app.shape;
-    ex[q4 + 3] = h.xrayT > 0 ? 1 : h.soot;
+    ex[q4 + 3] = npcExtraW(h.xrayT > 0 ? 1 : h.soot, h.cape, app.ext ?? 0);
   }
 
   /**

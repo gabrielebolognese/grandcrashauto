@@ -4,7 +4,8 @@ import { acquireNpcSkin, releaseNpcSkin, type NpcSkin } from '../../npc/skin';
 import { CharacterPool } from './CharacterPool';
 import { CharDirector } from './director';
 import type { NpcUniforms } from '../../npc/material';
-import type { CharacterHandle, CharacterShell, CharacterSpec, CharacterStats, ICharacters } from './types';
+import type { CharacterHandle, CharacterShell, CharacterSpec, CharacterStats, DefaultLookKind, ICharacters } from './types';
+import { cloneLook, type Appearance } from '../../npc/appearance';
 
 const EMPTY_STATS: CharacterStats = { live: 0, rows: 0, frozenRows: 0, instances: 0, drawn: [0, 0, 0], drawCalls: 0, uploadBytes: 0 };
 
@@ -20,6 +21,8 @@ export class CharactersSystem implements ICharacters {
   private directorRef: CharDirector | null = null;
   private offs: (() => void)[] = [];
   private impactT = 0;
+  /** C02 default looks (null = their own). */
+  private looks: Record<DefaultLookKind, Appearance | null> = { player: null, hero: null };
 
   constructor(private ctx: GameContext) {}
 
@@ -103,6 +106,14 @@ export class CharactersSystem implements ICharacters {
   }
   snapshot(target: CharacterHandle, row: number, m16: Float32Array, a20: Float32Array): boolean {
     return this.poolRef ? this.poolRef.snapshot(target, row, m16, a20) : false;
+  }
+  setDefaultLook(kind: DefaultLookKind, look: Appearance | null): void {
+    this.looks[kind] = look ? cloneLook(look) : null;
+    this.ctx.events.emit('characters.look', { kind });
+  }
+  defaultLook(kind: DefaultLookKind): Appearance | null {
+    const l = this.looks[kind];
+    return l ? cloneLook(l) : null;
   }
   get uniforms(): NpcUniforms | undefined {
     this.ensure();

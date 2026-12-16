@@ -1,5 +1,5 @@
 import type { Rng } from '../core/rng';
-import { PART, STYLE } from './model';
+import { EXT, PART, STYLE } from './model';
 
 /** Per-instance look: packed sRGB colours (0xRRGGBB as float), flag bits and body shape. */
 export interface Appearance {
@@ -18,7 +18,15 @@ export interface Appearance {
   pace: number;
   /** 0..1: how jumpy / quick to react this person is. */
   reflex: number;
+  /** C02: extra geometry bits (EXT: swept / buzz hair, beanie, helmet, cape, bold brows, freckles); 0 / absent = none. */
+  ext?: number;
+  /** C02: the hero's base aura colour (sRGB hex) when this look is worn by the hero; absent = his own. */
+  aura?: number;
+  /** C02: a custom character's name (≤ 12 UTF-8 bytes in share codes). */
+  name?: string;
 }
+
+export { EXT, EXT_PART_BASE } from './model';
 
 const hex = (s: string) => parseInt(s.slice(1), 16);
 const SKIN = ['#f6d7c3', '#f1cfb4', '#efc4a4', '#e3ac85', '#d29b74', '#c08158', '#a86b47', '#8d5537', '#6e3f28', '#56301f'].map(hex);
@@ -176,4 +184,241 @@ export function lookAppearance(look: LookPreset, rng: Rng): Appearance {
     default:
       return a;
   }
+}
+
+// ───────────────────────────── C02: custom looks, share codes ─────────────────────────────
+/** Skin tone presets (light → deep) for the customizer swatches. */
+export const SKIN_TONES: readonly number[] = SKIN;
+/** Hair colour presets. */
+export const HAIR_COLOURS: readonly number[] = HAIR;
+/** Clothes / accent swatches (the pastel coastal palette + basics). */
+export const CLOTH_COLOURS: readonly number[] = [
+  0xff7a6b, 0xffb38a, 0xffe39a, 0x9ee0c8, 0x5cc8d6, 0x8fd0ec, 0xb8a6e8, 0xf4a6c0, 0xd9534f, 0x2a9d8f, 0xe0a83a, 0x8a9a5b,
+  0x46628f, 0x2f3e66, 0x2b3550, 0xc8b48a, 0xe6d5b8, 0x8b8d93, 0x3d3f45, 0x2a2a2e, 0xf4f2ee, 0xffffff, 0x8a5a3c, 0x1c1d22,
+];
+/** Aura swatches (the hero's base aura). */
+export const AURA_COLOURS: readonly number[] = [0x8ff5ea, 0xff7a6b, 0x9ee0c8, 0xffe39a, 0xb06bff, 0xff4fa3, 0x5cc8ff, 0xffffff, 0x7dff6a, 0xff9a3c];
+
+/** Flag bits a look keeps (runtime bits stripped: phone in hand 10, X-ray 21, ki hair 23). */
+export const LOOK_FLAG_MASK = 0xffffff & ~(bit(PART.phone) | bit(21) | bit(23));
+
+/** Body height (m) of a look: the rig is 1.78 m tall at scale 1. */
+export const lookHeight = (a: Appearance): number => a.scale * 1.78;
+
+/** Unpack Appearance.shape → [shoulder, hip, girth] (each 0.8..1.3). */
+export function unpackShape(shape: number): [number, number, number] {
+  const s = Math.round(shape);
+  return [Math.floor(s / 65536) / 255 * 0.5 + 0.8, (Math.floor(s / 256) % 256) / 255 * 0.5 + 0.8, (s % 256) / 255 * 0.5 + 0.8];
+}
+
+/** Copy every field of `src` into `dst` (in place: pool handles keep their object). */
+export function copyLook(dst: Appearance, src: Appearance): Appearance {
+  dst.skin = src.skin;
+  dst.top = src.top;
+  dst.bottom = src.bottom;
+  dst.shoes = src.shoes;
+  dst.hair = src.hair;
+  dst.acc = src.acc;
+  dst.inner = src.inner;
+  dst.flags = src.flags;
+  dst.shape = src.shape;
+  dst.scale = src.scale;
+  dst.pace = src.pace;
+  dst.reflex = src.reflex;
+  dst.ext = src.ext ?? 0;
+  dst.aura = src.aura;
+  dst.name = src.name;
+  return dst;
+}
+
+export const cloneLook = (a: Appearance): Appearance => copyLook({} as Appearance, a);
+
+const NAME_SYL = ['ka', 'ri', 'mo', 'lu', 'ne', 'so', 'ta', 'vi', 'ze', 'ro', 'mi', 'ja', 'ko', 'le', 'fa', 'no', 'sa', 'el', 'an', 'is', 'or', 'by', 'da', 'ki'];
+/** An original short name from syllables (seeded). */
+export function randomName(rng: Rng): string {
+  const n = rng.chance(0.7) ? 2 : 3;
+  let s = '';
+  for (let i = 0; i < n; i++) s += rng.pick(NAME_SYL);
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/**
+ * C02 · a random CUSTOM look (Randomize): a pedestrian look plus the editor's extras (cape, beanie, helmet, swept /
+ * buzz hair, bold brows, freckles, martial wraps), a name and an aura colour. Deterministic per rng.
+ */
+export function randomLook(rng: Rng): Appearance {
+  const a = randomAppearance(rng);
+  a.flags &= LOOK_FLAG_MASK;
+  let ext = 0;
+  const hairBits = bit(PART.hairShort) | bit(PART.hairLong) | bit(PART.hairBun) | bit(PART.hairPony);
+  const hr = rng.next();
+  if (hr < 0.14) {
+    a.flags &= ~hairBits;
+    ext |= bit(EXT.hairSwept);
+  } else if (hr < 0.22) {
+    a.flags &= ~hairBits;
+    ext |= bit(EXT.hairBuzz);
+  }
+  const hat = rng.next();
+  if (hat < 0.12) {
+    a.flags &= ~(bit(PART.cap) | bit(PART.sunHat));
+    ext |= bit(EXT.beanie);
+  } else if (hat < 0.2) {
+    a.flags &= ~(bit(PART.cap) | bit(PART.sunHat));
+    ext |= bit(EXT.helmet);
+  }
+  if (rng.chance(0.3)) {
+    ext |= bit(EXT.cape);
+    a.flags &= ~bit(PART.backpack);
+  }
+  if (rng.chance(0.2)) ext |= bit(EXT.boldBrows);
+  if (rng.chance(0.18)) ext |= bit(EXT.freckles);
+  if (rng.chance(0.12)) a.flags |= bit(STYLE.wraps);
+  a.ext = ext;
+  a.aura = rng.pick(AURA_COLOURS);
+  a.name = randomName(rng);
+  a.pace = 1;
+  a.reflex = 0.6;
+  return a;
+}
+
+// ── share codes: "GCAC1-" + base64url(bytes) ──
+// v1 bytes: [0] version · [1..24] 8 colours × RGB (skin top bottom shoes hair acc inner aura) · [25..27] flags (24 bits,
+// big-endian) · [28] ext · [29..31] shape (shoulder hip girth q8) · [32] scale q8 over 0.80..1.20 · [33] opts (bit 0 =
+// has aura) · [34] name byte length n ≤ 12 · [35..34+n] name UTF-8 · [last] checksum. The version byte keeps old codes
+// decodable forever: a later layout bumps it and keeps the v1 reader.
+export const LOOK_CODE_PREFIX = 'GCAC1-';
+const LOOK_VERSION = 1;
+const NAME_MAX = 12;
+const SCALE_MIN = 0.8;
+const SCALE_SPAN = 0.4;
+
+function checksum(b: Uint8Array, n: number): number {
+  let c = 0x5a;
+  for (let i = 0; i < n; i++) c = (c * 31 + b[i] + 7) & 0xff;
+  return c;
+}
+
+/** UTF-8 bytes of a name, cut to ≤ 12 bytes on a character boundary. */
+function nameBytes(name: string | undefined): Uint8Array {
+  if (!name) return new Uint8Array(0);
+  const enc = new TextEncoder();
+  let s = name.replace(/[\u0000-\u001f]/g, '').trim();
+  let b = enc.encode(s);
+  while (b.length > NAME_MAX && s.length > 0) {
+    s = s.slice(0, -1);
+    b = enc.encode(s);
+  }
+  return b;
+}
+
+/** Pack a look into its share bytes (v1). */
+export function packLook(a: Appearance): Uint8Array {
+  const nb = nameBytes(a.name);
+  const out = new Uint8Array(36 + nb.length);
+  let o = 0;
+  out[o++] = LOOK_VERSION;
+  const cols = [a.skin, a.top, a.bottom, a.shoes, a.hair, a.acc, a.inner, a.aura ?? 0];
+  for (const c of cols) {
+    const v = Math.max(0, Math.min(0xffffff, Math.round(c) || 0));
+    out[o++] = (v >> 16) & 0xff;
+    out[o++] = (v >> 8) & 0xff;
+    out[o++] = v & 0xff;
+  }
+  const f = Math.round(a.flags) & LOOK_FLAG_MASK;
+  out[o++] = (f >> 16) & 0xff;
+  out[o++] = (f >> 8) & 0xff;
+  out[o++] = f & 0xff;
+  out[o++] = (a.ext ?? 0) & 0xff;
+  const sh = Math.max(0, Math.min(0xffffff, Math.round(a.shape)));
+  out[o++] = (sh >> 16) & 0xff;
+  out[o++] = (sh >> 8) & 0xff;
+  out[o++] = sh & 0xff;
+  out[o++] = Math.max(0, Math.min(255, Math.round(((a.scale - SCALE_MIN) / SCALE_SPAN) * 255)));
+  out[o++] = a.aura !== undefined ? 1 : 0;
+  out[o++] = nb.length;
+  out.set(nb, o);
+  o += nb.length;
+  out[o] = checksum(out, o);
+  return out;
+}
+
+/** Unpack share bytes → a look, or null (unknown version, too short, bad checksum). */
+export function unpackLook(b: Uint8Array): Appearance | null {
+  if (b.length < 36 || b[0] !== LOOK_VERSION) return null;
+  const n = b[34];
+  if (n > NAME_MAX || b.length < 36 + n) return null;
+  const end = 35 + n;
+  if (checksum(b, end) !== b[end]) return null;
+  let o = 1;
+  const col = () => {
+    const v = (b[o] << 16) | (b[o + 1] << 8) | b[o + 2];
+    o += 3;
+    return v;
+  };
+  const skin = col(), top = col(), bottom = col(), shoes = col(), hair = col(), acc = col(), inner = col(), aura = col();
+  const flags = ((b[o] << 16) | (b[o + 1] << 8) | b[o + 2]) & LOOK_FLAG_MASK;
+  o += 3;
+  const ext = b[o++];
+  const shape = (b[o] << 16) | (b[o + 1] << 8) | b[o + 2];
+  o += 3;
+  const scale = SCALE_MIN + (b[o++] / 255) * SCALE_SPAN;
+  const opts = b[o++];
+  o++; // name length
+  let name = '';
+  try {
+    name = new TextDecoder('utf-8', { fatal: false }).decode(b.subarray(o, o + n));
+  } catch {
+    name = '';
+  }
+  return {
+    skin, top, bottom, shoes, hair, acc, inner, flags, shape, scale, pace: 1, reflex: 0.6, ext,
+    aura: opts & 1 ? aura : undefined,
+    name: name || undefined,
+  };
+}
+
+function b64url(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function unb64url(s: string): Uint8Array | null {
+  try {
+    const t = s.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(t + '==='.slice((t.length + 3) % 4));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** The share code of a look: "GCAC1-…" (≈ 50–70 characters). */
+export function lookToCode(a: Appearance): string {
+  return LOOK_CODE_PREFIX + b64url(packLook(a));
+}
+
+/**
+ * A share code (or a text / link containing one: "?char=GCAC1-…", a video description) → a look, or null. Whitespace,
+ * quotes and a lower-case prefix are forgiven.
+ */
+export function codeToLook(text: string): Appearance | null {
+  if (!text) return null;
+  const m = /gcac1-([A-Za-z0-9_-]{40,})/i.exec(text.replace(/\s+/g, ''));
+  if (!m) return null;
+  const bytes = unb64url(m[1]);
+  return bytes ? unpackLook(bytes) : null;
+}
+
+/** The player's stock on-foot look (coral top, navy trousers, white trainers: reads well in a crowd and a cabin). */
+export function playerStockLook(rng: Rng): Appearance {
+  const app = randomAppearance(rng);
+  app.top = 0xff7a6b;
+  app.bottom = 0x2e3f5c;
+  app.shoes = 0xf2f0ea;
+  app.scale = 1;
+  return app;
 }

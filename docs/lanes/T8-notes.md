@@ -32,6 +32,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     blended in `npcAnimSetup` when the boom reaches each fan). T4's lightning calls `npcs.xray?.()` and
     `onExplosion` (marked hook), so strikes X-ray and rubberneck people too.
 
+- **C02 character customizer** (2026-12-16). `src/features/customizer/` (feature 'customizer', postCamera order 2,
+  `ctx.features.customizer` = CustomizerApi).
+  - Look model (`src/npc/appearance.ts`): `Appearance.ext` (8 bits, `EXT` in model.ts: hairSwept 0, hairBuzz 1, beanie 2,
+    helmet 3, cape 4, boldBrows 5, freckles 6), `aura` (sRGB hex), `name`. iCol1.w flags are FULL (0–13 parts, 16–20
+    styles, 21 X-ray, 22 wraps, 23 ki hair; 14/15 still free), so ext parts ride **iExtra.w** = `npcExtraW(soot, lift,
+    ext)` (material.ts): a plain float ≤ 1 = legacy soot (every old writer still works), else sootQ + 256·capeLift +
+    65536·ext. Ext geometry has aPart = `EXT_PART_BASE` (33) + bit. `packLook/unpackLook/lookToCode/codeToLook`
+    ("GCAC1-" + base64url, v1 layout documented above packLook, checksum byte), `randomLook`, `copyLook/cloneLook`,
+    `playerStockLook`, palettes, `LOOK_FLAG_MASK` (strips phone / X-ray / ki hair).
+  - Shader: `npcDecodeExtra()` (globals npcSoot / npcCape / npcExt), cape swing about (0, 1.445, −0.1) in bind space
+    (angle 0.1 + 1.25·lift + flutter, extra billow), bold brows (brow region ×1.9 tall, darker), buzz = hair mixed 72 %
+    with skin, freckles region 20 + stronger cheek tint. Model: `buildExtParts` (swept / buzz shells, beanie + cuff + pom
+    (inner colour), helmet dome + dark visor + chin straps, two-sided cape (acc outside, inner = lining) + clasps,
+    freckle decals hero LOD only) + boxes in LOD1.
+  - Writers of lift: CharacterPool handle `setCape(k)` / `setLook(app)` (in place), Avatar `setOwnLook / setCape`
+    (Walker: √(speed/20), falls = 1), ragdolls Render.push(…, cape) from the anchor speed (`Body.capeX/Y/Z/cape`,
+    shifted on originShift), HeroBody (ground √(v/20); air 0.25..0.38 billow).
+  - Default looks: `ctx.characters.setDefaultLook('player'|'hero', look|null)` / `defaultLook(kind)` (copies) + event
+    `characters.look`. NpcSystem.createAvatar + Walker (listener) use 'player'; HeroBody `heroLook(ctx)` (HeroCabin
+    too) + HeroSystem.applyCustomLook (aura → base-form `kiColor`, `auraKi`) use 'hero'. Scale differences: the hero's
+    feet stay at center − HIP (Kestrel's), so other heights are fine.
+  - Feature: `CustomizerSystem.ts` (save `{slots[{name, code, createdAt}], current, player, hero}` as codes, `?char=`,
+    `use/reset/saveLook/find`, playables `me` / `me.hero` renamed "Me: <name>" / "Hero: <name>" (get() applies the look,
+    returns the core foot / hero playable), Become-tab cards), `Editor.ts` (DOM panel / phone sheet `cz-sheet`, tabs,
+    choices / toggles / sliders / swatches / HSL, keyboard capture, pad poll, pinch), `Preview.ts` (pool handle 4 m
+    ahead, real-time clip rate 1/timeScale, turntable, breeze + gust on the cape, F03 override framing it right of the
+    panel / above the sheet, `shot` blend for the crash test), `CrashTest.ts` (hatch instancing geometry mesh, paint
+    tint, warmMaterials, C03 launch with hood-roll spin dir×up, npcHit for thud + dust, 3 s follow), `lookEdit.ts`
+    (pure flag edits), `customizer.css`. Command `look …`, agent state `look`, Codex C02.
+  - Hooks (T2): `god/tabs/become.ts` (customizer.becomeCards), `god-crowdbrush/Crowd.ts` playerLook (defaultLook).
+
 - **F01 explosion kit, slice A** (2026-12-16, task ASK-T6 = the D01 contract).
   - `ctx.fx.blast(o)` (src/fx/blast/): `types.ts` (BlastOpts/BlastHandle, `blast` event, IFx.blast? + ICameraRig.blastShake?
     by augmentation), `config.ts` (`CONFIG.features.blast`, the tier table), `Blast.ts` (BlastKit, owned by Fx: tier
@@ -587,6 +618,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- C02 (nothing seen on screen, build rule; ONE smoke run = boot + the changed pedestrian shader compiles, 0 errors):
+  tune live in ?debug `customizer.*` (zoom, spin, crash speed / lift / follow, editTimeScale). If the cape clips the
+  legs when walking, raise the base angle 0.1 in material.ts (cape block) or the hem z (−0.17) in `buildExtParts`; if
+  the helmet / beanie float or sink, their shell radii are there too. Not done: `scripts/scenarios/c02.mjs` (build
+  rule), the hero's aura SHELL colour in base form (only the ki colour follows the look; H04's HF.color[0] flash
+  stays), crowd-brush clones don't show ext parts (T2's Crowd writes legacy soot into iExtra.w), the crash car is
+  visual only (no hood collision: the hood roll is a launch spin).
 - H08 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `heroBlink.*` (wakeUp/wakeOut/wakeRoll if
   cars don't flip or fly too far, dashAgl, holdGround, barrageReach/Cone, vehicleDp, ghostSmear). Not done: phone
   "tap-drag on BLINK picks a spot" (no drag API on HUD buttons), `scripts/scenarios/h08.mjs` (build rule), D06

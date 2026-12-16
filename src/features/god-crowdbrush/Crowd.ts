@@ -280,6 +280,9 @@ export class PaintedCrowd {
 
   // ───────────────────────────── looks ─────────────────────────────
   private playerLook(): Appearance {
+    // T8 hook (C02): the player's customised look (the character editor / ?char=)
+    const mine = this.ctx.characters?.defaultLook?.('player');
+    if (mine) return mine;
     if (!this.me) {
       // TODO(C02): the player's customised look when C02 lands; until then the avatar's rule (NpcSystem.createAvatar)
       const a = randomAppearance(Rng.from(CONFIG.game.seed, 0x504c4159));

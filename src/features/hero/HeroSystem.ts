@@ -442,7 +442,21 @@ export class HeroSystem implements FeatureSystem, IHero {
     return null;
   }
   get kiColor(): readonly number[] {
+    if (this.form === 'base' && this.auraKi) return this.auraKi; // C02: the custom look's base aura
     return this.formSrc ? this.formSrc.ki(this.form) : KI[this.form];
+  }
+  /** C02: the base-form ki colour of the custom hero look (null = his own teal-white). */
+  private auraKi: number[] | null = null;
+  /** C02: the customizer changed the hero's look: wear it, take its aura as the base ki colour. */
+  private applyCustomLook(): void {
+    this.body.refreshLook();
+    const hex = this.ctx.characters?.defaultLook?.('hero')?.aura;
+    if (hex === undefined) {
+      this.auraKi = null;
+      return;
+    }
+    const c = new THREE.Color().setHex(hex);
+    this.auraKi = [Math.min(1, c.r * 1.15 + 0.05), Math.min(1, c.g * 1.15 + 0.05), Math.min(1, c.b * 1.15 + 0.05)];
   }
   get formName(): string {
     return this.form;
@@ -453,7 +467,9 @@ export class HeroSystem implements FeatureSystem, IHero {
     const ctx = this.ctx;
     this.fxs.init();
     const ev = ctx.events;
+    this.applyCustomLook();
     this.offs.push(
+      ev.on('characters.look', ({ kind }) => kind === 'hero' && this.applyCustomLook()),
       ev.on('originShift', ({ delta }) => {
         this.ctl.shift(delta.x, delta.z);
         this.cam.shift(delta.x, delta.z);

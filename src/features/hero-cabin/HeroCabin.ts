@@ -10,7 +10,7 @@ import { BECOME } from '../become/config';
 import { bodyOf } from '../hero-planes/Carry';
 import { jointsNear } from '../hero-planes/geo';
 import { HIP } from '../hero/Controller';
-import { kestrelLook } from '../hero/HeroBody';
+import { heroLook } from '../hero/HeroBody';
 import { skyPlanes } from '../hero/planeHit';
 import type { HeroCameraFn, HeroPower, IHero } from '../hero/types';
 import type { CharacterHandle } from '../characters/types';
@@ -1104,7 +1104,7 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
     const cab = P.visual?.cabin;
     if (!w || w.active || !cab) return;
     const aisle = cab.aisles.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a), cab.aisles[0] ?? 0);
-    w.start({ hero: true, look: kestrelLook(), at: _a.set(aisle, cab.floorY, cab.frontZ - 1.0), yaw: Math.PI, quiet: true });
+    w.start({ hero: true, look: heroLook(this.ctx), at: _a.set(aisle, cab.floorY, cab.frontZ - 1.0), yaw: Math.PI, quiet: true });
   }
 
   // ─────────────────────────────── boarding ───────────────────────────────
@@ -1298,7 +1298,7 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
       vel.set(-sx * HC.entryIn, HC.entryUp, 0);
       yaw = -sx * Math.PI * 0.5;
     }
-    if (!w.start({ hero: true, look: kestrelLook(), at, vel, yaw, quiet: true })) return 'error: the cabin could not be entered';
+    if (!w.start({ hero: true, look: heroLook(this.ctx), at, vel, yaw, quiet: true })) return 'error: the cabin could not be entered';
     this.phase = 'inside';
     this.hintT = HC.hintS;
     this.stats.boarded++;

@@ -41,6 +41,11 @@ export function kestrelLook(): Appearance {
   };
 }
 
+/** C02: the look the hero wears now: the customizer's choice (characters.defaultLook('hero')) or Kestrel's. */
+export function heroLook(ctx: GameContext): Appearance {
+  return ctx.characters?.defaultLook?.('hero') ?? kestrelLook();
+}
+
 type Strike = 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer';
 
 /** Strike one-shots play at this clip rate: game seconds = clip seconds / STRIKE_RATE (H03 contact timings). */
@@ -89,11 +94,16 @@ export class HeroBody {
     const chars = this.ctx.characters;
     if (!chars) return null;
     try {
-      this.handle = chars.create({ look: kestrelLook(), shadow: true, rubberneck: false, clip: 'idle' });
+      this.handle = chars.create({ look: heroLook(this.ctx), shadow: true, rubberneck: false, clip: 'idle' });
     } catch {
       this.handle = null;
     }
     return this.handle;
+  }
+
+  /** C02: wear the current hero look (the customizer changed it). */
+  refreshLook(): void {
+    if (this.handle?.alive) this.handle.setLook?.(heroLook(this.ctx));
   }
 
   show(on: boolean, yaw: number): void {
@@ -167,6 +177,9 @@ export class HeroBody {
     } else h.play(want, 0.2, rate);
     // ── orientation ──
     const flyK = air ? smooth01((speed - 12) / 14) : 0;
+    // C02 cape (a custom look may wear one): streams from a run on; flying, it billows ~30° off his back (along the
+    // body = already trailing), the shader's flutter does the rest
+    h.setCape?.(air ? 0.25 + 0.5 * Math.min(1, Math.sqrt(speed / 20)) * (1 - flyK) + 0.13 * flyK : Math.min(1, Math.sqrt(len2(hs, v.y) / 20)));
     let targetYaw = this.yaw;
     if (air) {
       if (speed > 6) targetYaw = Math.atan2(v.x, v.z);

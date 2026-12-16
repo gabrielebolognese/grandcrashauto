@@ -8,7 +8,8 @@ import { approach, clamp, dampAngle, smoothstep, len3, len2 } from '../core/math
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { ControlState } from '../core/Input';
 import type { AvatarHandle, GameContext, IWalker } from '../game/contracts';
-import type { Appearance } from '../npc/appearance';
+import { playerStockLook, type Appearance } from '../npc/appearance';
+import { Rng } from '../core/rng';
 import type { PlaneCabin, PlaneTypeId, PlaneVisual, TrackedPlane } from '../plane/types';
 import { FpHand } from './FpHand';
 import { CabinPeople } from './Cabin';
@@ -93,6 +94,10 @@ declare module '../game/contracts' {
   interface AvatarHandle {
     /** H06: wear another look (Kestrel in a cabin), null = the player's own (src/npc/Avatar.ts). */
     setLook?(app: Appearance | null): void;
+    /** C02: the player's own look becomes `app` (the customizer). */
+    setOwnLook?(app: Appearance): void;
+    /** C02: cape lift 0..1 (no-op without a cape). */
+    setCape?(k: number): void;
   }
 }
 
@@ -219,6 +224,12 @@ export class Walker implements IWalker {
     } catch {
       this.avatar = null;
     }
+    // C02: the customizer changed the player's look (null = the stock coral-topped walker)
+    ctx.events.on('characters.look', ({ kind }) => {
+      if (kind !== 'player' || !this.avatar) return;
+      const look = ctx.characters?.defaultLook?.('player') ?? playerStockLook(Rng.from(CONFIG.game.seed, 0x504c4159));
+      this.avatar.setOwnLook?.(look);
+    });
     this.hand = new FpHand();
     ctx.engine.scene.add(this.hand.root);
     this.people.init();
@@ -1282,6 +1293,8 @@ export class Walker implements IWalker {
       vz = this.wv.z;
     }
     const sp = len2(vx, vz);
+    // C02 cape: hangs still standing, streams behind from a run on (√ curve: 6 m/s ≈ 0.55), falling = full
+    a.setCape?.(Math.min(1, Math.sqrt((this.mode === 'fall' ? Math.max(sp, 20) : len3(vx, this.mode === 'cabin' ? 0 : this.wv.y, vz)) / 20)));
     if (this.strikeT > 0 && this.mode === 'cabin' && this.seat < 0) {
       // H06: the punch plays out (jab / hook), the body turns to the look
       this.bodyYaw = dampAngle(this.bodyYaw, this.yaw, 14, dt);

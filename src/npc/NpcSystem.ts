@@ -6,7 +6,7 @@ import { Rng } from '../core/rng';
 import type { GameContext, INpcSystem } from '../game/contracts';
 import { chunkIndex, type Bench, type Vec3, type WanderArea } from '../world/types';
 import { ACT, Npc, S, type AmbientSpot, type Group } from './agent';
-import { PHONE_BIT, randomAppearance, type Appearance } from './appearance';
+import { PHONE_BIT, randomAppearance, type Appearance, playerStockLook } from './appearance';
 import { CLIP, evalClip, fkPose, FLEE_STRIDE, Pose, RUN_STRIDE, SEAT_H, SIT_BACK, SIT_STAND_Z, WALK_STRIDE, type ClipInfo } from './clips';
 import { makeBlobMaterial, makeNpcDepthMaterial, makeNpcMaterial, type NpcUniforms } from './material';
 import { acquireNpcSkin, releaseNpcSkin } from './skin';
@@ -1478,13 +1478,11 @@ export class NpcSystem implements INpcSystem {
 
   createAvatar(): Avatar | null {
     if (!this.uniforms || !this.clips.length) return null;
-    const app = randomAppearance(Rng.from(CONFIG.game.seed, 0x504c4159));
+    // C02: the customised look when one is set (?char=, the customizer's saved choice)
+    const mine = this.ctx.characters?.defaultLook?.('player');
+    if (mine) return new Avatar(this.clips, this.uniforms, mine);
     // the player: coral top, navy trousers, white trainers (reads well in a crowd and in a cabin)
-    app.top = 0xff7a6b;
-    app.bottom = 0x2e3f5c;
-    app.shoes = 0xf2f0ea;
-    app.scale = 1;
-    return new Avatar(this.clips, this.uniforms, app);
+    return new Avatar(this.clips, this.uniforms, playerStockLook(Rng.from(CONFIG.game.seed, 0x504c4159)));
   }
 
   /** Plane passengers / flight attendants: deterministic looks per seed; travellers lose hats and bags, crew in uniform. */
