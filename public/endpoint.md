@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 157 · 2026-12-16
+Endpoint version: 158 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1263,7 +1263,8 @@ Engines that were burning keep burning. A plane → plane swap (`become plane.vi
 left wing, a little back and down: it peels away and spirals off beside you. Only when it was moving > 20 m/s or > 50 m
 up; at most 3 at once (a 4th sends the oldest straight down); one still flying after 150 s falls.
 
-**WATCH IT:** right after you leave it (9 s), and again when its impact is < 14 s away, a 👁 WATCH IT button shows
+The map (N) shows where it will hit: a glowing ✈️ mark with a countdown label (`👻 12 s`), updated 4× a second; tap it
+for a director cut there. **WATCH IT:** right after you leave it (9 s), and again when its impact is < 14 s away, a 👁 WATCH IT button shows
 (bottom centre; keyboard O / pad DIRECTOR run it while it shows; phone: tap). The director follows the plane down:
 flyby passes (the lens ahead on its path, the plane roars past), a lens waiting where it will hit for the last ~3 s,
 the impact in slow motion, then a wide (big planes) or an orbit. Works with the director off. C / any camera drag hands
@@ -1877,7 +1878,9 @@ on the map) in its own card. Built in today: on airports **🛫 Take off here ·
 airport's active runway into the wind), on any spot or place **☄️ Meteor here** (a big meteor falls there) and
 **☢️ Nuke here** (the nuke turret fires at it, airburst); on a sky plane **🎯 Shoot** (pick a glowing air-defence turret
 on the map → its control room), **✈ Shoot down** (a jet puts you on its tail), **💥 Ram it** and **👁 Watch it** (while
-flying), **☄️ Meteor it** (a meteor hunts the plane), **☢️ Nuke**. One action is highlighted: F (pad RB) runs it, pad
+flying), **☄️ Meteor it** (a meteor hunts the plane), **☢️ Nuke**, **🛫 Board** (P04: its controls are yours, at its
+height and speed). The sky card reads like a ticker: flight number, phase (🛫 taking off · 🛬 on final · 🛬 landing ·
+🅿️ parked), people on board, destination, height, speed, distance. One action is highlighted: F (pad RB) runs it, pad
 D-pad ↑/↓ chooses, pad A on a plane under the centre opens its card. Phones show at most 4 under a place card (+ More).
 An action closes the map and plays at once (the game resumes first).
 
@@ -2406,6 +2409,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v158 · 2026-12-16:** After you leave a plane in the air, the map (N) shows a glowing mark where it will hit with a live countdown (tap it for a director cut there); sky-plane cards now say if a flight is taking off, on final, landing or parked.
 
 - **v157 · 2026-12-16:** Medium and bigger explosions (your own car's X too) now send a bright ring and a dust wall racing over the ground: parked cars tip over row by row and their alarms start, people fall in a spreading circle, trees bow (huge/nuke flatten forests), streetlights blink off, and the camera punches as the front passes. Try Tab → Spawn → Explosions → Shockwave only, or the command shockwave huge ahead 300.
 

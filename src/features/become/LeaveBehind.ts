@@ -91,6 +91,8 @@ export class LeaveBehind {
     this.unsubs.push(
       ev.on('controlChanged', (e) => this.onSwap(e.mode === 'plane')),
       ev.on('skytraffic.boarded', () => this.onSwap(true)),
+      // T7 (asked): the plane system hands the REAL airframe (its damage) to the sky itself and says which id
+      (ev as unknown as { on(n: string, f: (e: unknown) => void): () => void }).on('planes.leftBehind', (e) => this.onHanded(e)),
       ev.on('originShift', ({ delta }) => {
         this.cap.pos.x -= delta.x;
         this.cap.pos.z -= delta.z;
@@ -172,6 +174,21 @@ export class LeaveBehind {
     }
   }
 
+  /** The plane system handed your airframe to the sky (sky id): fly it like a ghost, no fresh copy. */
+  private onHanded(e: unknown): void {
+    const id = Number((e as { skyId?: unknown } | null)?.skyId);
+    const sky = this.ctx.skyTraffic;
+    const p = Number.isFinite(id) && sky ? sky.byId(id) : null;
+    if (!sky || !p || p.gone || p.hit || this.ghosts.some((g) => g.id === id)) return;
+    this.cap.ok = false;
+    if (!this.enabled || !BECOME.leaveBehind) return;
+    try {
+      this.attach(sky, p, p.vel, p.visual.root.quaternion, p.visual.dims.length, p.visual.dims.span);
+    } catch (err) {
+      reportError('[become] leave-behind (handed) failed', err);
+    }
+  }
+
   private leave(sky: ISkyTraffic, newIsPlane: boolean): void {
     const { ctx } = this;
     const c = this.cap;
@@ -194,42 +211,53 @@ export class LeaveBehind {
         pos.y -= BECOME.swapDrop;
       }
     }
-    // too many ghosts: the oldest goes straight down
+    this.makeRoom(sky);
+    const id = sky.adopt({ type: c.type, pos, quat: c.quat, vel: c.vel, pilotless: true });
+    const p = sky.byId(id);
+    if (!p) return;
+    const g = this.attach(sky, p, c.vel, c.quat, c.length, c.span);
+    // burning engines burn on (TODO(G03): the real airframe keeps its own damage once T7 hands it over)
+    const hp = CONFIG.missiles.skyPartHp;
+    for (let i = 0; i < 4; i++) if (c.fires[i]) sky.damage(g.id, `engine${i + 1}`, hp * 1.05);
+  }
+
+  /** Too many ghosts: the oldest goes straight down. */
+  private makeRoom(sky: ISkyTraffic): void {
     const max = Math.max(1, Math.round(BECOME.maxGhosts));
     while (this.ghosts.length >= max) {
       const o = this.ghosts.shift()!;
       const op = sky.byId(o.id);
       if (op && !op.hit && !op.gone) sky.markHit(op);
     }
-    const id = sky.adopt({ type: c.type, pos, quat: c.quat, vel: c.vel, pilotless: true });
-    const p = sky.byId(id);
-    if (!p) return;
-    const g = this.makeGhost(id, c.type, c.length, c.span);
-    sky.control(id, g.ctrl);
-    // burning engines burn on
-    const hp = CONFIG.missiles.skyPartHp;
-    for (let i = 0; i < 4; i++) if (c.fires[i]) sky.damage(id, `engine${i + 1}`, hp * 1.05);
-    this.ghosts.push(g);
-    this.made++;
-    ctx.events.emit('become.leftBehind', { id, type: c.type, position: p.pos.clone() });
-    ctx.events.emit('toast', { text: `👻 Your ${SKY_LABEL[c.type] ?? c.type} flies on with nobody at the controls`, ms: 2400 });
-    this.offer(g, BECOME.offerSeconds);
   }
 
-  private makeGhost(id: number, type: PlaneTypeId, length: number, span: number): Ghost {
-    const c = this.cap;
-    const hs = Math.hypot(c.vel.x, c.vel.z);
+  /** Take the sky plane over with the ghost controller, tell everyone, offer WATCH IT. */
+  private attach(sky: ISkyTraffic, p: SkyPlane, vel: THREE.Vector3, quat: THREE.Quaternion, length: number, span: number): Ghost {
+    const { ctx } = this;
+    this.makeRoom(sky);
+    const g = this.makeGhost(p.id, p.type, length, span, vel, quat);
+    sky.control(p.id, g.ctrl);
+    this.ghosts.push(g);
+    this.made++;
+    ctx.events.emit('become.leftBehind', { id: p.id, type: p.type, position: p.pos.clone() });
+    ctx.events.emit('toast', { text: `👻 Your ${SKY_LABEL[p.type] ?? p.type} flies on with nobody at the controls`, ms: 2400 });
+    this.offer(g, BECOME.offerSeconds);
+    return g;
+  }
+
+  private makeGhost(id: number, type: PlaneTypeId, length: number, span: number, vel: THREE.Vector3, quat: THREE.Quaternion): Ghost {
+    const hs = Math.hypot(vel.x, vel.z);
     const cruise = SKY_SPEED[type] ?? 120;
     // the bank it had (left wing down = +): the left wing is the airframe's +X
-    _lw.set(1, 0, 0).applyQuaternion(c.quat);
+    _lw.set(1, 0, 0).applyQuaternion(quat);
     const bank = clamp(-Math.asin(clamp(_lw.y, -1, 1)), -1.2, 1.2);
-    _w.set(0, 0, 1).applyQuaternion(c.quat);
-    const gamma = clamp(Math.atan2(c.vel.y, Math.max(1, hs)), -1.4, 0.6);
+    _w.set(0, 0, 1).applyQuaternion(quat);
+    const gamma = clamp(Math.atan2(vel.y, Math.max(1, hs)), -1.4, 0.6);
     const g: Ghost = {
       id, type, size: length, span, t: 0,
       gamma, gamma0: gamma,
-      heading: hs > 2 ? Math.atan2(c.vel.x, c.vel.z) : Math.atan2(_w.x, _w.z),
-      speed: Math.max(c.vel.length(), cruise * BECOME.speedMin),
+      heading: hs > 2 ? Math.atan2(vel.x, vel.z) : Math.atan2(_w.x, _w.z),
+      speed: Math.max(vel.length(), cruise * BECOME.speedMin),
       bank,
       spiral: Math.abs(bank) > 0.08 ? (bank > 0 ? 1 : -1) : id % 2 ? 1 : -1,
       cruise,
@@ -321,13 +349,17 @@ export class LeaveBehind {
       }
       if (p.down) g.down = true;
       if (g.down) {
+        if (g.downT === 0) this.ctx.features.map?.unmark(`become.ghost.${g.id}`);
         g.downT += dt;
         if (g.downT > 4) this.ghosts.splice(i, 1);
         continue;
       }
       // nobody comes back for it: after ghostLife it gives up and falls
       if (!p.hit && g.t > BECOME.ghostLife) sky.markHit(p);
-      if (predict) this.predict(g, p);
+      if (predict) {
+        this.predict(g, p);
+        this.markMap(g);
+      }
       // the impact is close: offer WATCH IT again (the newest ghost only)
       const eta = this.etaOf(g);
       if (!g.offeredImpact && eta > 0 && eta < BECOME.offerImpact && i === this.ghosts.length - 1) {
@@ -335,6 +367,15 @@ export class LeaveBehind {
         this.offer(g, Math.min(eta + 1, BECOME.offerImpact));
       }
     }
+  }
+
+  /** The map (U02): a glowing mark where it will hit, with the countdown (tap it = a director cut there). */
+  private markMap(g: Ghost): void {
+    const map = this.ctx.features.map;
+    const e = this.etaOf(g);
+    if (!map || e <= 0 || e > 90) return;
+    const o = this.ctx.origin.offset;
+    map.mark({ kind: 'crash', ax: g.impact.x + o.x, az: g.impact.z + o.z, radius: Math.max(30, g.size), label: `👻 ${Math.ceil(e)} s`, key: `become.ghost.${g.id}`, seconds: 0.8 });
   }
 
   /** Game seconds to the predicted impact now (< 0 = unknown). */

@@ -48,6 +48,9 @@ interface MapSave {
 /** The live card's subject: a sky plane, a ship / vehicle marker or a drawn line. */
 type LiveKind = 'plane' | 'marker' | 'line';
 
+/** P04 flight phases on the sky card (cruise shows nothing). */
+const PHASE_WORD: Record<string, string> = { takeoff: '🛫 taking off · ', approach: '🛬 on final · ', landing: '🛬 landing · ', parked: '🅿️ parked · ' };
+
 /**
  * The Map screen (SPEC-PART2 §3, SPEC-PART3 §2, SPEC-PART4 U02): full-screen, zoomable/pannable top-down map
  * generated from the seed, with places, the player, the active route, Directions and Teleport.
@@ -854,7 +857,8 @@ export class MapScreen {
     const name = p.flightNo && !p.name.includes(p.flightNo) ? `${p.name} · ${p.flightNo}` : p.name;
     if (this.skyName.textContent !== name) this.skyName.textContent = name;
     // P04 (T7): the card reads like a news ticker (people on board, where it is going)
-    const meta = `${p.pax ? `👥 ${p.pax} on board · ` : ''}${p.dest ? `to ${p.dest} · ` : ''}${Math.round(p.alt)} m up · ${Math.round(p.speed * 3.6)} km/h · ${formatDistance(Math.hypot(p.ax - f.x, p.az - f.z), units)} away`;
+    const ph = p.phase && p.phase !== 'cruise' ? PHASE_WORD[p.phase] ?? '' : '';
+    const meta = `${ph}${p.pax ? `👥 ${p.pax} on board · ` : ''}${p.dest ? `to ${p.dest} · ` : ''}${Math.round(p.alt)} m up · ${Math.round(p.speed * 3.6)} km/h · ${formatDistance(Math.hypot(p.ax - f.x, p.az - f.z), units)} away`;
     if (this.skyMeta.textContent !== meta) this.skyMeta.textContent = meta;
     const t = this.skyActs.target;
     t.kind = 'plane';
