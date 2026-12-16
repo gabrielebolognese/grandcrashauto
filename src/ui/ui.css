@@ -316,10 +316,9 @@ html body #fatal.fatal-styled {
   padding-right: calc(28px - 0.34em);
   text-transform: uppercase;
   color: #fff;
-  background: rgba(34, 48, 77, 0.42);
+  /* no backdrop-filter over the live title flyover (canvas read-back every frame): a denser navy pill instead */
+  background: var(--glass-dark);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.7), 0 10px 30px rgba(34, 48, 77, 0.25);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
   animation: cl-pulse 1.8s ease-in-out infinite;
 }
 .title-hint {
@@ -355,10 +354,9 @@ html body #fatal.fatal-styled {
   gap: clamp(10px, 2.6vh, 22px);
   padding: clamp(14px, 3vh, 26px) clamp(14px, 2vw, 22px);
   border-radius: 24px;
-  background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--shadow);
+  /* no backdrop-filter over the live menu flyover (canvas read-back every frame): near-opaque glass + hairline */
+  background: var(--glass-strong);
+  box-shadow: var(--shadow), inset 0 0 0 1px rgba(255, 255, 255, 0.7);
 }
 .mm-col::before {
   content: '';
@@ -836,9 +834,9 @@ html body #fatal.fatal-styled {
   bottom: 0;
   width: min(370px, 88vw);
   padding: 10px 12px 60px;
-  background: rgba(16, 22, 40, 0.9);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  /* no backdrop-filter: the drawer is open while the Perf section measures, and the blur's per-frame canvas
+     read-back would be measured with it */
+  background: rgba(16, 22, 40, 0.94);
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
   pointer-events: auto;
   -webkit-user-select: text;

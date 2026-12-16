@@ -220,11 +220,12 @@ kbd,
 /* ───────────────────────── panels ───────────────────────── */
 .panel {
   position: relative;
-  background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+  /* no backdrop-filter: menus sit over the live (redrawn) WebGL canvas and the blur forces a canvas read-back
+     every frame; near-opaque glass + an inset hairline instead (inset: no layout shift). --glass-blur stays defined
+     for old feature CSS but nothing over the canvas should use it. */
+  background: var(--glass-strong);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow), inset 0 0 0 1px rgba(255, 255, 255, 0.7);
   pointer-events: auto;
 }
 .panel::before {

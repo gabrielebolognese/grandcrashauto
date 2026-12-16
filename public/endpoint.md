@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 271 · 2026-12-16
+Endpoint version: 272 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3844,6 +3844,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v272 · 2026-12-16:** The flight crash-choices panel, the title prompt, main menu, pause/settings panels and the debug drawer no longer blur the live game behind them (a per-frame canvas read-back): they are near-opaque glass cards with a white hairline edge. Crash a plane and look top-left, or open the pause menu.
 
 - **v271 · 2026-12-16:** Explosive barrels now go up in a rolling 3-4 s chain instead of one bang: a blast kills only its neighbours and flings the rest, which explode where they land or cook off in the burning puddles (20% fly as rocket barrels). Try: Tab > Weapons > Explosives > 'Barrel pyramid + 3 C4', then lob a grenade (grenade launcher) into it.
 

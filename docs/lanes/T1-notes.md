@@ -240,6 +240,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   car is not a wreck (Become a fresh car keeps mode 'car' so setMode never cleared it → the fresh car got faded +
   respawned 6 s after the old blast). Still real time, still only counts in driving + car mode.
 
+- **No backdrop-filter in T1 CSS** (ASK-T7-mxpykzo7, 2026-12-16): flight crash panel (`.crash-panel`, flight.css:
+  `--glass-strong` + 1px white border, as X01's `.wpn-chip`), theme.css `.panel` (pause / settings / credits /
+  confirm) and ui.css `.mm-col` (`--glass-strong` + inset 1px hairline: no layout shift), `.title-prompt`
+  (`--glass-dark`), `.dbg-drawer` (0.94 navy: it was blurring while the Perf section measured). `--glass-blur` is
+  still defined in theme.css for old CSS; nothing over the canvas should use it (health.mjs flags new ones).
+
 ## Gotchas
 - D01 partial restores: `ctx.damage.restoreAll({ near, radius })` (S07 `chains reset`) emit `damage.restored` with
   `near` set and run every `onRestore` hook with `o.near`: anything that rebuilds the WHOLE world on restore must
@@ -322,8 +328,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   needs a PlaneSystem API (T7).
 - Z11 could assert `registry` duplicates = 0 via the overlay.
 - From HEALTH-18: physics bodies 197 → 269 since the baseline (traffic + destruction; Z05), phone triangles 404k vs
-  the 300k budget (Z07), desktop smoke load 24 → 42 s (maybe contention; Z12), `.wpn-chip` (X01) + older glass HUD
-  (theme.css `.glass`, ui.css, flight.css) use `backdrop-filter` over the canvas (U03: drop them all at once).
+  the 300k budget (Z07), desktop smoke load 24 → 42 s (maybe contention; Z12). backdrop-filter sweep done (see Built);
+  the only one left over the canvas is T6's desktop-only `.gar-panel` (garage.css, hover media query, garage scene):
+  low value, ask T6 only if a garage perf issue shows up.
 - From HEALTH-30: desktop smoke heap 188 → 225 MB in 12 lands (no forced GC: Z08 should measure after `gc()`),
   phone draw calls 104 → 116, phone triangles back to 362k (still > the 300k budget, Z07).
 - From HEALTH-103: desktop draw calls 120 → 136 in 41 lands (Z03: attribute with `perf/run.mjs` draw owners).
