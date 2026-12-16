@@ -790,6 +790,15 @@ html body #fatal.fatal-styled {
   margin: -85vmax 0 0 -85vmax;
   background: repeating-conic-gradient(rgba(255, 170, 110, 0.16) 0 5deg, transparent 5deg 13deg);
 }
+/* Z02-b: the cover may hold up to ~1 s while the destination settles: the sunburst turns slowly (compositor-only) */
+.fader.on .fader-burst {
+  animation: fader-burst-turn 7s linear infinite;
+}
+@keyframes fader-burst-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
 
 /* ───────────────────────────── debug panel ───────────────────────────── */
 .dbg {

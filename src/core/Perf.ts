@@ -3,6 +3,7 @@ import { CONFIG } from '../config';
 import type { Engine } from './Engine';
 import type { EventBus, EventTimer } from './EventBus';
 import type { GameEvents } from './events';
+import { materialVariantStats, materialVariantsOf } from './materialVariants';
 import type { Physics } from './Physics';
 
 /**
@@ -90,6 +91,8 @@ export interface PerfHitch {
   /** One readable line: what to blame. */
   culprit: string;
   severe: boolean;
+  /** Z02-b: the interval ran while the fade covered the screen completely (invisible: teleport / reset swap). */
+  covered: boolean;
   /** The biggest inclusive span inside the tick (`perf.begin/end`), when one ran. */
   span?: [string, number];
   /** Shader hitches: the new programs (material name or type) and, once resolved, the owners using them. */
@@ -125,6 +128,11 @@ export interface PerfCounters {
   heapStartMB: number | null;
   heapMaxMB: number | null;
   heapGrowthMB: number | null;
+  /** Z02-b: main-pass material variants live (families = materials drawn as more than one kind / pass). */
+  matFamilies: number;
+  matVariants: number;
+  /** … of which transparent DoubleSide materials (three's double pass). */
+  matDoublePass: number;
 }
 
 export interface PerfRecent {
@@ -206,6 +214,7 @@ class HitchRec {
   markN = 0;
   kind: PerfHitchKind = 'system';
   severe = false;
+  covered = false;
   /** Shader hitches only (allocated then): new programs' names + ids, owners resolved lazily on read. */
   programs: string[] | null = null;
   programIds: number[] | null = null;
@@ -253,6 +262,12 @@ export class Perf implements EventTimer {
   readonly calls = new Float32Array(PERF_FRAMES);
   readonly tris = new Float32Array(PERF_FRAMES);
   readonly steps = new Float32Array(PERF_FRAMES);
+  /** Z02-b: 1 = that interval ran under the full-screen fade (invisible stall), from `coveredFn` at both ends. */
+  readonly covered = new Uint8Array(PERF_FRAMES);
+  /** Z02-b: is the screen fully covered right now (Game: ctx.ui.fadeFull)? */
+  coveredFn: (() => boolean) | null = null;
+  private covPrev = false;
+  private covThis = 0;
   /** Next write index and filled length of the frame ring. */
   head = 0;
   count = 0;
@@ -534,6 +549,9 @@ export class Perf implements EventTimer {
     this.tsGeos = geos;
     this.tsTex = texs;
     this.tsHeap = heap;
+    const covNow = this.coveredFn !== null && this.coveredFn();
+    this.covThis = covNow && this.covPrev ? 1 : 0; // covered at both ends of the interval that just ended
+    this.covPrev = covNow;
     const ok = this.pushed && this.count > 0;
     this.pushed = false;
     if (this.loopStart < 0) this.loopStart = now;
@@ -558,6 +576,7 @@ export class Perf implements EventTimer {
     this.steps[h] = fixedSteps;
     this.calls[h] = calls;
     this.tris[h] = tris;
+    this.covered[h] = this.covThis;
     this.physAcc = 0;
     this.head = (h + 1) % PERF_FRAMES;
     if (this.count < PERF_FRAMES) this.count++;
@@ -649,6 +668,7 @@ export class Perf implements EventTimer {
     // classification (spec order): shader → GC → physics catch-up → uploads → render → outside JS → the top owner
     const cfg = CONFIG.perf;
     r.severe = ms > (this.mobile ? cfg.severeMobileMs : cfg.severeMs);
+    r.covered = this.covThis === 1;
     r.programs = null;
     r.programIds = null;
     r.owners = null;
@@ -732,9 +752,12 @@ export class Perf implements EventTimer {
       const mat = (o as THREE.Mesh).material;
       if (!mat) return;
       for (const m of Array.isArray(mat) ? mat : [mat]) {
-        const prog = (props.get(m) as { currentProgram?: { id: number } }).currentProgram;
-        const set = prog ? want.get(prog.id) : undefined;
-        if (set && set.size < 4) set.add(ownerOf(o));
+        const vs = materialVariantsOf(m); // Z02-b: the programs of its main-pass variants count too
+        for (let i = -1; i < vs.length; i++) {
+          const prog = (props.get(i < 0 ? m : vs[i]) as { currentProgram?: { id: number } }).currentProgram;
+          const set = prog ? want.get(prog.id) : undefined;
+          if (set && set.size < 4) set.add(ownerOf(o));
+        }
       }
     });
     for (let k = 0; k < this.recCount; k++) {
@@ -788,6 +811,7 @@ export class Perf implements EventTimer {
       kind: r.kind,
       culprit: '',
       severe: r.severe,
+      covered: r.covered,
     };
     if (r.spanName) h.span = [r.spanName, r2(r.spanMs)];
     if (r.programs) h.programs = r.programs.slice();
@@ -879,7 +903,7 @@ export class Perf implements EventTimer {
 
   // ─────────────────────────────── reading ───────────────────────────────
   /** The value `back` frames ago (0 = last frame) of one of the frame rings. */
-  last(ring: Float32Array, back = 0): number {
+  last(ring: Float32Array | Uint8Array, back = 0): number {
     if (back >= this.count) return 0;
     return ring[(this.head - 1 - back + PERF_FRAMES * 2) % PERF_FRAMES];
   }
@@ -973,6 +997,9 @@ export class Perf implements EventTimer {
       heapStartMB: has && this.heapStart >= 0 ? r1(this.heapStart) : null,
       heapMaxMB: has ? r1(heapMax) : null,
       heapGrowthMB: has && this.heapStart >= 0 ? r1(heapNow - this.heapStart) : null,
+      matFamilies: materialVariantStats.families,
+      matVariants: materialVariantStats.variants,
+      matDoublePass: materialVariantStats.doublePass,
     };
   }
 
@@ -1052,7 +1079,7 @@ export class Perf implements EventTimer {
 /** One readable line per hitch: "84 ms SHADER shader ×2 MeshStandardMaterial (fx) · js 12 r 70 · marks explosion -40ms". */
 export function hitchLine(h: PerfHitch): string {
   const d = [h.programsDelta ? `prog +${h.programsDelta}` : '', h.geometriesDelta ? `geo ${sign(h.geometriesDelta)}` : '', h.texturesDelta ? `tex ${sign(h.texturesDelta)}` : '', Math.abs(h.heapDelta) >= 0.5 ? `heap ${sign(h.heapDelta)} MB` : ''].filter(Boolean).join(' ');
-  return `${String(h.ms).padStart(5)} ms ${h.severe ? '!' : ' '} ${h.kind.toUpperCase().padEnd(7)} ${h.culprit} · js ${h.jsMs} r ${h.renderMs} ph ${h.physicsMs}×${h.fixedSteps}${d ? ' · ' + d : ''}${h.marks.length ? ' · ' + h.marks.slice(0, 3).join(', ') : ''}`;
+  return `${String(h.ms).padStart(5)} ms ${h.severe ? '!' : ' '} ${h.kind.toUpperCase().padEnd(7)} ${h.culprit} · js ${h.jsMs} r ${h.renderMs} ph ${h.physicsMs}×${h.fixedSteps}${d ? ' · ' + d : ''}${h.marks.length ? ' · ' + h.marks.slice(0, 3).join(', ') : ''}${h.covered ? ' · behind the fade' : ''}`;
 }
 
 /** The culprit line of a record (by kind). */

@@ -780,6 +780,13 @@ export interface IUI extends GameSystem {
   fade(cb: () => void): void;
   /** Z02: true while the fade covers the screen (heavier background work is hidden: ctx.tasks budget). */
   readonly fadeCovered?: boolean;
+  /** Z02-b: the fade covers the screen completely right now (a stall is invisible: perf flags those frames). */
+  readonly fadeFull?: boolean;
+  /**
+   * Z02-b: a feature's OWN full-screen cover is opaque right now (on) / gone (off), e.g. G02's teleport warp: while
+   * any is on, ctx.tasks runs its 6 ms budget and perf flags stalls as invisible. Call it every frame or on edges.
+   */
+  holdCover?(owner: string, on: boolean): void;
   showFatal(message: string): void;
   /** Recording mode: every button tiny and gathered in one corner, the rest of the screen clear. */
   setRecMode?(on: boolean): void;

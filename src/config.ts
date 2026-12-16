@@ -1882,6 +1882,10 @@ export const CONFIG = {
     toastMs: 2200, // default toast lifetime
     fadeInMs: 150, // reset flash: fade in, run the swap, fade out
     fadeOutMs: 250,
+    fadeHoldMinMs: 50, // Z02-b: the cover holds at least this long after the swap …
+    fadeHoldMaxMs: 1200, // … and at most this long, waiting for the new scene to settle (arrival streaming under cover)
+    fadeSettleMs: 40, // settled = fadeSettleFrames frames in a row faster than max(this, 1.8 × the fade-in's fastest frame)
+    fadeSettleFrames: 3,
     steer: {
       sliderRangePx: 62, // finger travel (px at controls size 1) for full lock on the drag slider
       deadzone: 0.04, // fraction of the range ignored around the centre
@@ -1914,6 +1918,7 @@ export const CONFIG = {
     taskBudgetMs: 2, // ctx.tasks: ms of queued jobs per frame
     taskBudgetFadeMs: 6, // … while the reset / teleport fade covers the screen
     prewarmCapMs: 1500, // prewarm(): never wait longer for compileAsync
+    materialVariants: true, // Z02-b: main-pass variants per mesh kind / three double pass (core/materialVariants.ts)
   },
 };
 

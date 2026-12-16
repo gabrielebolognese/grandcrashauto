@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { Perf } from './Perf';
 import { installShadowDepthVariants } from './shadowDepth';
+import { installMaterialVariants } from './materialVariants';
 
 /**
  * Renderer + main loop (spec §14). Owner: core.
@@ -46,6 +47,11 @@ export class Engine {
   time = 0;
   /** Last real frame delta (unscaled, clamped). */
   realDt = 1 / 60;
+  /** Z02-b: consecutive smooth frames (interval < max(CONFIG.ui.fadeSettleMs, 1.8 × the normal pace)): covers
+   * (teleport warp, reset fade) wait for a few before they reveal the new scene. */
+  calmFrames = 0;
+  /** Z02-b: the normal frame interval (ms, slow average over frames under 100 ms). */
+  paceMs = 1000 / 60;
   frame = 0;
   readonly stats: FrameStats = { fps: 60, frameMs: 16.7, calls: 0, triangles: 0, renderScale: 1, pixelRatio: 1 };
 
@@ -99,6 +105,7 @@ export class Engine {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.info.autoReset = false;
     installShadowDepthVariants(this.renderer); // Z02: no per-frame program switching of three's shared shadow depth material
+    installMaterialVariants(this.renderer); // Z02-b: nor of materials shared by mesh kinds / drawn twice (transparent DoubleSide)
 
     this.camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
     this.scene.add(this.camera);
@@ -244,6 +251,8 @@ export class Engine {
     const rawMs = now - this.last; // Z01: the real frame interval (unclamped: hitches count)
     if (timing) perf.tickStart(Math.max(0, Math.min(5000, rawMs))); // Z02: the interval that ended = the last tick's work
     const realDt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+    this.calmFrames = rawMs < Math.max(CONFIG.ui.fadeSettleMs, this.paceMs * 1.8) ? this.calmFrames + 1 : 0;
+    if (rawMs < 100) this.paceMs += (rawMs - this.paceMs) * 0.02;
     this.last = now;
     this.realDt = realDt;
     this.frame++;
@@ -263,13 +272,21 @@ export class Engine {
     const budget = CONFIG.physics.stepBudgetMs;
     const cap = this.filming || !(budget > 0) ? maxSteps : Math.max(1, Math.min(maxSteps, Math.floor(budget / Math.max(0.25, this.stepMs))));
     const tf0 = performance.now();
+    const guard = !this.filming && budget > 0;
+    let over = false;
     while (this.acc >= fixed && steps < cap) {
       this.onFixed(fixed);
       this.acc -= fixed;
       steps++;
+      // Z02-b: the running average reacts a frame late; a step that suddenly got expensive (explosion debris, a
+      // reset, an arrival) must not be followed by 3 more in the same frame (BEFORE tour: 4 × 24 ms = 116 ms frames)
+      if (guard && this.acc >= fixed && performance.now() - tf0 > budget) {
+        over = true;
+        break;
+      }
     }
     if (steps > 0) this.stepMs += ((performance.now() - tf0) / steps - this.stepMs) * 0.25;
-    if (steps >= cap) this.acc = Math.min(this.acc, fixed);
+    if (steps >= cap || over) this.acc = Math.min(this.acc, fixed);
     const alpha = this.acc / fixed;
     this.time += scaled;
     const t1 = timing ? performance.now() : 0;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 183 · 2026-12-16
+Endpoint version: 184 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2708,9 +2708,19 @@ layer while its shaders compile in the background instead of freezing the frame.
 
 Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 
+**Z02-b (smoother teleports and resets):** the reset / teleport cover now stays up until the new place renders
+smoothly (a few calm frames in a row; the reset fade holds at most 1.2 s, the teleport warp at most its 3 s), so the
+first seconds of streaming at a far destination happen behind the cover instead of on camera. When you film an
+arrival, wait until `gca.json().features.teleport.busy` is false (or `wait 3`) before rolling.
+`perf hitches` marks stalls that happened while the screen was fully covered with `· behind the fade` (invisible on
+camera). Under the hood: materials shared by instanced and plain meshes (and transparent double-sided ones) no longer
+re-select their shader every frame, and the floating-origin shift's core part is a flat loop (budget 8 ms).
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v184 · 2026-12-16:** Teleports and resets keep their cover until the new place renders smoothly (arrival streaming happens behind it), shared materials stop re-picking shaders every frame and origin shifts got cheaper. Try it: Tab → Teleport somewhere far, or 'teleport at 60000 -55000'.
 
 - **v183 · 2026-12-16:** Seas now carry shipping data: straight deep-water lanes, harbours with 20 m dredged basins and berths, and open-water anchorages where carriers wait (Halcyon Anchorage, Coastline Harbour). Try the 'lanes' command, Tab → Teleport → Seas & sites, or 'fly viper agl 6 over river'.
 

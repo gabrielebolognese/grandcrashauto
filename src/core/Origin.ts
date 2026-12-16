@@ -57,22 +57,18 @@ export class Origin {
   private nBodies = 0;
   private nColliders = 0;
   private readonly shiftBody = (b: RAPIER.RigidBody): void => {
-    const t = b.translation();
-    const v = this.v;
-    v.x = t.x - this.dx;
-    v.y = t.y;
-    v.z = t.z - this.dz;
+    const v = b.translation(this.v); // Z02-b: into the scratch vector (no allocation per body)
+    v.x -= this.dx;
+    v.z -= this.dz;
     b.setTranslation(v, false);
     if (b.isKinematic()) b.setNextKinematicTranslation(v);
     this.nBodies++;
   };
   private readonly shiftCollider = (c: RAPIER.Collider): void => {
     if (c.parent()) return;
-    const t = c.translation();
-    const v = this.v;
-    v.x = t.x - this.dx;
-    v.y = t.y;
-    v.z = t.z - this.dz;
+    const v = c.translation(this.v);
+    v.x -= this.dx;
+    v.z -= this.dz;
     c.setTranslation(v);
     this.nColliders++;
   };

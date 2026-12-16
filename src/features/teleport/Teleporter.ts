@@ -216,6 +216,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
 
   uiUpdate(realDt: number): void {
     const { ctx } = this;
+    ctx.ui.holdCover?.(OWNER, this.phase === 'stream'); // T1 hook (Z02-b): the warp is opaque: tasks 6 ms, perf flags stalls
     if (this.phase === 'idle') return;
     if (ctx.game.state !== 'driving') return; // paused behind the cover: wait
     this.t += Math.min(0.1, realDt);
@@ -227,6 +228,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
           reportError('[teleport] anchor failed', err);
         }
         this.phase = 'stream';
+        ctx.ui.holdCover?.(OWNER, true); // T1 hook (Z02-b): the anchor's own stall is under the opaque warp too
         this.t = 0;
       }
       return;
@@ -411,6 +413,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       }
       if (!this.road && this.t < 1.6) ok = false;
     }
+    // T1 hook (Z02-b): and the destination renders smoothly (arrival streaming spikes stay under the warp, ≤ maxWaitS)
+    if (ok && ctx.engine.calmFrames < 3) ok = false;
     return ok;
   }
 

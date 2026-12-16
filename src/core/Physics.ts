@@ -176,6 +176,13 @@ export class Physics {
 export class BodyInterpolator {
   /** Weak registry so the floating origin (core/Origin) can shift every interpolator's samples. */
   private static registry = new Set<WeakRef<BodyInterpolator>>();
+  /** Z02-b: dead refs are swept when the registry doubles (debris makes one interpolator per piece). */
+  private static sweepAt = 256;
+  private static sweep(): void {
+    const reg = BodyInterpolator.registry;
+    for (const ref of reg) if (!ref.deref()) reg.delete(ref);
+    BodyInterpolator.sweepAt = Math.max(256, reg.size * 2);
+  }
   static shiftAll(dx: number, dz: number): void {
     for (const ref of BodyInterpolator.registry) {
       const bi = ref.deref();
@@ -198,6 +205,7 @@ export class BodyInterpolator {
 
   constructor() {
     BodyInterpolator.registry.add(new WeakRef(this));
+    if (BodyInterpolator.registry.size > BodyInterpolator.sweepAt) BodyInterpolator.sweep();
   }
 
   capture(body: RAPIER.RigidBody): void {

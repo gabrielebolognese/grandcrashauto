@@ -45,7 +45,7 @@ import { PlaneSystem } from '../plane/PlaneSystem';
 import { Breakup } from '../plane/breakup/Breakup';
 import { Nav } from '../nav/Nav';
 import { Origin } from '../core/Origin';
-import { shiftCityData } from '../core/shiftData';
+import { prepareCityDataShift, shiftCityData } from '../core/shiftData';
 import { Terrain } from '../terrain/Terrain';
 import { Highways } from '../highway/Highways';
 
@@ -127,6 +127,7 @@ export class Game implements GameActions {
     const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {}, perf, tasks } as unknown as GameContext;
     this.ctx = ctx;
     tasks.covered = () => !!ctx.ui?.fadeCovered;
+    perf.coveredFn = () => !!ctx.ui?.fadeFull; // Z02-b: stalls under the full fade are flagged (invisible)
     // Z02: what a constructor subscribes to is timed under that system (perf.owner = its name while it runs)
     const own = <T,>(name: string, make: () => T): T => {
       perf.owner = name;
@@ -237,6 +238,7 @@ export class Game implements GameActions {
       await this.safeInit(sys);
     }
     await this.warmUp();
+    prepareCityDataShift(ctx.world?.data); // Z02-b: the deduped CityData point list, so the first origin shift is cheap
     ctx.ui.setLoading(1, 'Ready');
 
     ctx.engine.onFixed = (dt) => this.fixed(dt);

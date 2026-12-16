@@ -14,6 +14,9 @@
  *
  * Targets (desktop --gpu): 0 frames > 100 ms after the title · ≤ 1 frame > 50 ms per action · 0 frames > 33 ms in the
  * windows of the first explosion / first plane / first Become / first nuke · origin shift ≤ 8 ms. Phone: 50 / 100.
+ * Z02-b: frames that ran while the teleport / reset fade covered the screen completely (perf.covered) are invisible
+ * stalls: reported apart ("behind the fade", ~ in the lists), not judged. The strict 33 ms is relative to the machine:
+ * max(33.4, 1.6 × the first drive's visible p50) (a shared iGPU's normal frame is 25–35 ms; phones: floor 50).
  * SwiftShader (no --gpu): every frame is slow, the verdict is informative (exit 0); attribution still works.
  * Output: the table on stdout ("[tour] …"), .smoke/perf/hitch-tour.json, one line in perf/history.jsonl (scenario
  * "hitch-tour"). Env: GCA_TOUR_CPU=<label part> also writes a CPU profile of that action (.smoke/perf/*.cpuprofile).
@@ -90,8 +93,17 @@ const measure = (page, start) =>
     let o100 = 0;
     let o200 = 0;
     let max = 0;
+    let c100 = 0; // Z02-b: frames under the full-screen fade (invisible stalls) are counted apart
+    let cmax = 0;
+    const vis = []; // Z02-b: visible frame intervals (p50 + the slow ones: relative strict threshold)
     for (let i = 0; i < n; i++) {
       const ms = p.last(p.frameMs, i);
+      if (p.covered && p.last(p.covered, i) === 1) {
+        if (ms > 100) c100++;
+        if (ms > cmax) cmax = ms;
+        continue;
+      }
+      vis.push(ms);
       if (ms > 33.4) o33++;
       if (ms > 50) o50++;
       if (ms > 100) o100++;
@@ -100,9 +112,12 @@ const measure = (page, start) =>
     }
     const hitches = p.hitches
       .filter((h) => h.frame >= s.frame)
-      .map((h) => ({ frame: h.frame, ms: h.ms, kind: h.kind, culprit: h.culprit, top: h.top, marks: h.marks, severe: h.severe, programs: h.programs ?? null, owners: h.owners ?? null, jsMs: h.jsMs, renderMs: h.renderMs }));
+      .map((h) => ({ frame: h.frame, ms: h.ms, kind: h.kind, culprit: h.culprit, top: h.top, marks: h.marks, severe: h.severe, covered: !!h.covered, programs: h.programs ?? null, owners: h.owners ?? null, jsMs: h.jsMs, renderMs: h.renderMs }));
     const c = window.__game.ctx.origin.lastCost;
-    return { frames: n, o33, o50, o100, o200, max: Math.round(max * 10) / 10, hitches, shift: c ? { ...c, at: window.__game.ctx.origin.shifts } : null, state: `${window.__game.game.state}/${window.__game.game.mode}` };
+    const sorted = vis.slice().sort((x, y) => x - y);
+    const p50 = sorted.length ? Math.round(sorted[Math.floor(sorted.length / 2)] * 10) / 10 : 0;
+    const slow = sorted.filter((ms) => ms > 25).map((ms) => Math.round(ms * 10) / 10);
+    return { frames: n, o33, o50, o100, o200, max: Math.round(max * 10) / 10, p50, slow, c100, cmax: Math.round(cmax), hitches, shift: c ? { ...c, at: window.__game.ctx.origin.shifts } : null, state: `${window.__game.game.state}/${window.__game.game.mode}` };
   }, start);
 
 /** The playables and spawnables registered right now (parsed from the core commands' listings). */
@@ -123,8 +138,10 @@ async function lists(page) {
 
 function fmtRow(a) {
   const h = a.res.hitches;
-  const worst = h.length ? h.slice().sort((x, y) => y.ms - x.ms)[0] : null;
-  return `${a.label.padEnd(34).slice(0, 34)} ${String(a.res.frames).padStart(5)} ${String(a.res.o33).padStart(4)} ${String(a.res.o50).padStart(4)} ${String(a.res.o100).padStart(4)} ${String(a.res.max).padStart(7)}  ${a.fail ? '✗ ' : '  '}${worst ? `${worst.kind} ${worst.culprit}`.slice(0, 90) : '-'}`;
+  const vis = h.filter((x) => !x.covered);
+  const worst = vis.length ? vis.slice().sort((x, y) => y.ms - x.ms)[0] : null;
+  const cov = a.res.c100 ? ` · behind the fade: ${a.res.c100} > 100 ms (max ${a.res.cmax})` : '';
+  return `${a.label.padEnd(34).slice(0, 34)} ${String(a.res.frames).padStart(5)} ${String(a.res.o33).padStart(4)} ${String(a.res.o50).padStart(4)} ${String(a.res.o100).padStart(4)} ${String(a.res.max).padStart(7)}  ${a.fail ? '✗ ' : '  '}${worst ? `${worst.kind} ${worst.culprit}`.slice(0, 90) : '-'}${cov}`;
 }
 
 /** Smoke script: the tour. */
@@ -192,6 +209,8 @@ export default async function (page, h) {
   else actions.push({ label: 'FIRST nuke (silo)', steps: 'car; nuke city', secs: 12, strict: true, shot: 'nuke' });
 
   const cpuWant = (process.env.GCA_TOUR_CPU || '').toLowerCase();
+  let calmP50 = null;
+  let strictMs = TH.strict;
   const done = [];
   let worstShift = null;
   for (const a of actions) {
@@ -224,13 +243,20 @@ export default async function (page, h) {
     a.res = await measure(page, start);
     a.log = log;
     // judge (timings judged on real GPUs only): never over 'ever', ≤ 1 over 'action', strict windows none over 'strict'
-    const cnt = (ms) => profileCount(a.res, ms);
-    a.fail = gpu && (cnt(TH.ever) > 0 || cnt(TH.action) > 1 || (!!a.strict && cnt(TH.strict) > 0));
+    // Z02-b: 'strict' is relative to this machine's calm pace (the first drive's visible p50 × 1.6, floor 33.4 / 50):
+    // a GPU shared with other sessions runs 25–35 ms frames, which are its normal, not hitches
+    if (calmP50 === null && a.res.p50 > 0) {
+      calmP50 = a.res.p50;
+      strictMs = Math.max(TH.strict, Math.round(calmP50 * 16) / 10);
+      say(`strict windows: no visible frame over ${strictMs} ms (1.6 × this machine's calm p50 ${calmP50} ms, floor ${TH.strict})`);
+    }
+    const over = (ms) => (a.res.slow ?? []).filter((x) => x > ms).length;
+    a.fail = gpu && (over(TH.ever) > 0 || over(TH.action) > 1 || (!!a.strict && over(strictMs) > 0));
     if (a.res.shift && (!worstShift || a.res.shift.total > worstShift.total)) worstShift = a.res.shift;
     say(fmtRow(a));
     for (const hh of a.res.hitches.slice(0, 4)) {
       const owner = ownerOf(hh.top?.[0]?.[0], features);
-      say(`      ${String(hh.ms).padStart(6)} ms ${hh.severe ? '!' : ' '} ${hh.kind.padEnd(7)} ${hh.culprit}${owner ? ` → ${owner}` : ''}${hh.marks?.length ? ` · ${hh.marks.slice(0, 2).join(', ')}` : ''}`);
+      say(`      ${String(hh.ms).padStart(6)} ms ${hh.covered ? '~' : hh.severe ? '!' : ' '} ${hh.kind.padEnd(7)} ${hh.culprit}${owner ? ` → ${owner}` : ''}${hh.marks?.length ? ` · ${hh.marks.slice(0, 2).join(', ')}` : ''}`);
     }
     if (a.sub) {
       // which spawn each hitch followed (the spawn whose window holds the frame)
@@ -247,6 +273,10 @@ export default async function (page, h) {
   }
 
   // ── summary ──
+  const mats = await page.evaluate(() => {
+    const c = window.__game.ctx.perf.counters();
+    return { families: c.matFamilies ?? null, variants: c.matVariants ?? null, doublePass: c.matDoublePass ?? null, programs: c.programs };
+  }).catch(() => null);
   const all = done.map((a) => a.res);
   const sum = (k) => all.reduce((s, r) => s + r[k], 0);
   const kinds = {};
@@ -263,10 +293,12 @@ export default async function (page, h) {
   say(`${'action'.padEnd(34)} ${'frames'.padStart(5)} ${'>33'.padStart(4)} ${'>50'.padStart(4)} ${'>100'.padStart(4)} ${'max ms'.padStart(7)}  worst hitch`);
   for (const a of done) say(fmtRow(a));
   say('');
+  say(`behind the full-screen fade (invisible, still worth fixing): ${sum('c100')} frames > 100 ms · worst ${Math.max(0, ...all.map((r) => r.cmax ?? 0))} ms (marked ~ above)`);
   say(`frames ${sum('frames')} · >33 ms ${sum('o33')} · >50 ms ${sum('o50')} · >100 ms ${sum('o100')} · hitch records ${Object.values(kinds).reduce((s, v) => s + v, 0)} (${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none'})`);
   say(`origin shift: ${worstShift ? `worst ${worstShift.total} ms (budget 8) · bodies ${worstShift.bodies} (${worstShift.bodyCount}) · colliders ${worstShift.colliders} (${worstShift.colliderCount} parentless) · scene ${worstShift.scene} · CityData ${worstShift.data} · listeners ${worstShift.listeners}: ${worstShift.top.slice(0, 4).map((x) => `${x[0]} ${x[1]}`).join(', ')}` : 'none crossed'}`);
   say(`hitch ms by culprit: ${Object.entries(owners).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ') || '-'}`);
   if (alloc) say(`allocation city drive: ${alloc.kbPerS} kB/s (budget < 50)`);
+  if (mats) say(`material variants (Z02-b): ${mats.families} materials drawn as several kinds / passes · ${mats.variants} variants · ${mats.doublePass} transparent DoubleSide (three's double pass) · programs ${mats.programs}`);
   say(`verdict: ${verdict}${fails.length ? ` · over target: ${fails.join(', ')}` : ''}${shiftOk ? '' : ' · origin shift over 8 ms'} · ${Math.round((Date.now() - t0) / 1000)} s`);
 
   const result = {
@@ -280,6 +312,9 @@ export default async function (page, h) {
     alloc,
     setup: setup0.log,
     worstShift,
+    mats,
+    calmP50,
+    strictMs,
     actions: done.map((a) => ({ label: a.label, strict: !!a.strict, fail: !!a.fail, log: a.log, ...a.res, sub: a.sub })),
   };
   mkdirSync(dirname(OUT), { recursive: true });
@@ -295,9 +330,15 @@ export default async function (page, h) {
       over50: sum('o50'),
       over100: sum('o100'),
       maxFrameMs: Math.max(0, ...all.map((r) => r.max)),
+      coveredOver100: sum('c100'),
+      calmP50,
+      strictMs,
+      coveredMaxMs: Math.max(0, ...all.map((r) => r.cmax ?? 0)),
       hitches: Object.values(kinds).reduce((s, v) => s + v, 0),
       ...Object.fromEntries(Object.entries(kinds).map(([k, v]) => [`hitch_${k}`, v])),
       originShiftMs: worstShift?.total ?? null,
+      originShiftCoreMs: worstShift ? Math.round((worstShift.total - worstShift.listeners) * 100) / 100 : null,
+      matVariants: mats?.variants ?? null,
       allocKBs: alloc?.kbPerS ?? null,
       fails: fails.length,
       verdict,
@@ -307,11 +348,6 @@ export default async function (page, h) {
   } catch (e) {
     say(`history not written: ${e?.message ?? e}`);
   }
-}
-
-/** Frames over `ms` in a measured window (the counters it has). */
-function profileCount(r, ms) {
-  return ms <= 33.4 ? r.o33 : ms <= 50 ? r.o50 : ms <= 100 ? r.o100 : r.o200;
 }
 
 // ─────────────────────────────── CLI ───────────────────────────────

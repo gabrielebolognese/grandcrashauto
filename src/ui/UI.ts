@@ -255,9 +255,23 @@ export class UI implements IUI, UIHost {
     this.boot.setLoading(progress, label);
   }
 
-  /** Z02: true while the reset / teleport fade covers the screen (ctx.tasks runs a bigger budget then). */
+  /** Z02: true while the reset / teleport fade (or a registered cover) covers the screen (ctx.tasks: bigger budget). */
   get fadeCovered(): boolean {
-    return !!this.fader?.covered;
+    return !!this.fader?.covered || this.covers.size > 0;
+  }
+
+  /** Z02-b: the screen is completely covered right now (perf: a stall now is invisible). */
+  get fadeFull(): boolean {
+    return !!this.fader?.full || this.covers.size > 0;
+  }
+
+  /** Z02-b: owners whose own full-screen cover is opaque right now (G02's warp): see holdCover. */
+  private readonly covers = new Set<string>();
+
+  /** Z02-b: a feature's own full-screen cover is opaque (on) or gone (off): heavier ctx.tasks budget + perf flags. */
+  holdCover(owner: string, on: boolean): void {
+    if (on) this.covers.add(owner);
+    else this.covers.delete(owner);
   }
 
   fade(cb: () => void): void {
