@@ -98,6 +98,8 @@ export interface IHero {
   lockInput(owner: string, on: boolean): void;
   /** F05 lightning: a bolt soaked up (k 0..1): aura flare + ki charge. */
   charge(k: number): void;
+  /** Camera trauma from outside (0..1, decays ~1.2/s): F11's ground roll when a giant's landing rumble arrives. */
+  shake?(k: number): void;
   /** LOCAL right-hand position (strings, beams, grabs). */
   handPosition(out: THREE.Vector3): THREE.Vector3;
   /** Agent / video maker: run a `hero …` sub-command (same words as the command). */

@@ -13,6 +13,12 @@ function pick<T>(a: readonly T[]): T | undefined {
 
 type NoiseColor = 'white' | 'pink' | 'brown';
 type Grain = [dt: number, amp: number, tau: number];
+/** F11 slice 4: what a creaking / falling structure is made of (giants, D03 collapses, D02 towers). */
+export type CreakMat = 'wood' | 'stone' | 'concrete' | 'metal' | 'soft' | 'crystal' | 'bone' | 'ice';
+/** F11 far-sound lowpass: 9 kHz at 0 m → 300 Hz at 8 km (exponential in distance). */
+export function farCutoff(dist: number): number {
+  return 9000 * Math.pow(300 / 9000, Math.min(1, Math.max(0, dist) / 8000));
+}
 export type VocalKind = 'whoa' | 'hey' | 'ah' | 'eek' | 'scream' | 'oof';
 const SCREAMS = ['scream', 'eek', 'scream', 'whoa'] as const;
 const SHOUTS = ['whoa', 'hey', 'ah', 'whoa'] as const;
@@ -1870,6 +1876,171 @@ export class Sfx {
     this.noise(v, d, t, 'pink', 'bandpass', 4200, 700, 3, 0.4, 0.04, 0.06);
     this.osc(v, d, t + 0.05, 'sine', 1900, 2600, 0.08, 0.12, 0.002, 0.25);
     this.osc(v, d, t + 0.05, 'triangle', 950, 1300, 0.08, 0.06, 0.002, 0.18);
+  }
+
+  // ──────────── creaks & giant falls (F11 slice 4: W04 giantFall / giantImpact, D03 collapse.*, D02) ────────────
+  /**
+   * The F11 far-sound filter: lowpass 9 kHz at 500 m → 300 Hz at 8 km (exponential), on top of the listener's own
+   * air absorption (which stops at 2.2 kHz past 3 km). Returns the node a recipe connects into.
+   */
+  private farLp(v: Voice, dist: number): AudioNode {
+    if (dist < 500) return v.out;
+    const f = v.add(this.ac.createBiquadFilter());
+    f.type = 'lowpass';
+    f.Q.value = 0.5;
+    f.frequency.value = farCutoff(dist);
+    f.connect(v.out);
+    return f;
+  }
+
+  /**
+   * A structure / giant gives way at its base. sz 0..1 (≈ log size: 20 m chimney → 0, 3 km titan → 1): bigger = deeper
+   * and longer. Wood / bone splinter in an accelerating run of cracks before the trunk lets go; soft (giant mushrooms)
+   * rips and gives; metal shears with a ping and a shriek; stone / concrete / crystal / ice fracture and grind.
+   */
+  structCrack(pos: Vec3Like, mat: CreakMat, sz: number, level: number, ref: number, maxDist: number): boolean {
+    const v = this.voice('sfx', 9, pos, { send: 0.55 + 0.25 * sz, ref, maxDist });
+    if (!v) return false;
+    this.count('structCrack');
+    const t = this.now + 0.005;
+    const d = this.farLp(v, this.sp.dist);
+    const fk = 1.25 - 0.8 * sz;
+    const a = level;
+    if (mat === 'wood' || mat === 'bone') {
+      const g: Grain[] = [];
+      let tt = 0;
+      let gap = 0.16 + 0.2 * sz;
+      const n = 6 + Math.round(5 * sz);
+      for (let k = 0; k < n; k++) {
+        g.push([tt, a * rnd(0.25, 0.55) * (0.6 + (0.4 * k) / n), rnd(0.012, 0.035) * (1 + sz)]);
+        tt += gap * rnd(0.6, 1.3);
+        gap *= 0.78;
+      }
+      this.grains(v, d, t, 'white', 'bandpass', 1300 * fk, 1.1, g);
+      const T = t + tt; // the trunk lets go
+      this.noise(v, d, T, 'white', 'highpass', 1100, 1100, 0.7, a * 0.8, 0.0005, 0.025 + 0.03 * sz);
+      this.noise(v, d, T, 'white', 'bandpass', 260 * fk, 120 * fk, 2.5, a * 1.4, 0.002, 0.25 + 0.45 * sz);
+      this.thump(v, d, T, a, 90 * fk, 28, 0.3 + 0.6 * sz);
+      this.play(v, d, T, pick(this.bank.crunch), rnd(0.45, 0.6) * (0.6 + 0.4 * fk), a * 0.8, 5000);
+      if (mat === 'wood') this.play(v, d, T + 0.05, pick(this.bank.tear), rnd(0.3, 0.42), a * 0.3, 2500); // fibres ripping
+    } else if (mat === 'soft') {
+      const g: Grain[] = [];
+      for (let k = 0; k < 10; k++) g.push([k * rnd(0.03, 0.06), a * 0.4 * (1 - k / 12), rnd(0.02, 0.05)]);
+      this.grains(v, d, t, 'pink', 'bandpass', 700 * fk, 1.5, g);
+      this.noise(v, d, t, 'pink', 'bandpass', 300 * fk, 1100 * fk, 1.8, a * 0.9, 0.08, 0.35 + 0.3 * sz, 0.3);
+      this.thump(v, d, t + 0.25, a * 0.8, 70 * fk, 30, 0.35 + 0.4 * sz);
+      this.noise(v, d, t + 0.2, 'brown', 'lowpass', 500, 160, 0.7, a * 0.7, 0.02, 0.4 + 0.5 * sz);
+    } else if (mat === 'metal') {
+      this.partials(v, d, t, rnd(500, 800) * fk, [1, 2.76, 5.4, 8.9], [1, 0.5, 0.3, 0.15], [0.6, 0.35, 0.2, 0.1], a * 0.2);
+      if (!this.play(v, d, t + 0.04, pick(this.bank.tear), rnd(0.55, 0.8) * fk, a * 0.9)) this.noise(v, d, t + 0.04, 'white', 'bandpass', 2600, 1400, 6, a * 0.6, 0.01, 0.4);
+      this.thump(v, d, t, a * 0.8, 85 * fk, 30, 0.3 + 0.5 * sz);
+      this.noise(v, d, t, 'white', 'highpass', 1800, 1800, 0.7, a * 0.6, 0.0005, 0.02);
+    } else {
+      const bright = mat === 'crystal' || mat === 'ice' ? 1.8 : 1;
+      this.noise(v, d, t, 'white', 'highpass', 1400 * bright, 1400 * bright, 0.7, a * 0.9, 0.0004, 0.02 + 0.02 * sz);
+      this.thump(v, d, t, a, 75 * fk, 24, 0.35 + 0.6 * sz);
+      if (!this.play(v, d, t, pick(this.bank.boom), rnd(0.55, 0.7) * (0.7 + 0.3 * fk), a * 0.7, 2500)) this.noise(v, d, t, 'brown', 'lowpass', 1500, 150, 0.7, a * 0.8, 0.004, 0.6);
+      const g: Grain[] = [];
+      let tt = 0.04;
+      for (let k = 0; k < 9; k++) {
+        g.push([tt, a * rnd(0.15, 0.4), rnd(0.01, 0.03)]);
+        tt += rnd(0.03, 0.12) * (1 + sz);
+      }
+      this.grains(v, d, t, 'white', 'bandpass', 2200 * fk * bright, 0.9, g);
+      this.noise(v, d, t + 0.05, 'brown', 'lowpass', 420 * fk, 140, 0.7, a * 0.7, 0.05, 0.6 + 0.9 * sz);
+      if (bright > 1) this.partials(v, d, t, rnd(1800, 2600), [1, 1.53, 2.27, 3.1], [1, 0.7, 0.45, 0.3], [0.9, 0.6, 0.4, 0.3], a * 0.12);
+    }
+    return true;
+  }
+
+  /**
+   * One grain of a landing that rolls along the trunk (each grain is heard when the wave from ITS point arrives).
+   * `first` = the nearest point: the hard crack on top. Shatters (crystal / ice / bone) are mostly glass and clatter.
+   */
+  structImpact(pos: Vec3Like, mat: CreakMat, sz: number, level: number, ref: number, maxDist: number, first: boolean): boolean {
+    const v = this.voice('sfx', first ? 10 : 9, pos, { send: 0.5 + 0.3 * sz, ref, maxDist });
+    if (!v) return false;
+    this.count('structImpact');
+    const t = this.now + 0.005;
+    const d = this.farLp(v, this.sp.dist);
+    const fk = 1.25 - 0.8 * sz;
+    const a = level;
+    if (first) this.noise(v, d, t, 'white', 'highpass', 1000, 1000, 0.7, a * 0.7, 0.0005, 0.03);
+    this.thump(v, d, t, a, 70 * fk, 22, 0.35 + 0.9 * sz);
+    if (!this.play(v, d, t, pick(this.bank.boom), rnd(0.5, 0.65) * (0.65 + 0.35 * fk), a * 0.85, 1800 + 3000 * fk)) this.noise(v, d, t, 'brown', 'lowpass', 1500, 120, 0.7, a, 0.004, 0.9);
+    switch (mat) {
+      case 'wood':
+      case 'bone': {
+        this.play(v, d, t + 0.01, pick(this.bank.crunch), rnd(0.4, 0.55), a * 0.75, 4500);
+        const g: Grain[] = [];
+        let tt = 0.03;
+        for (let k = 0; k < 12; k++) {
+          g.push([tt, a * rnd(0.12, 0.35) * (1 - k / 14), rnd(0.01, 0.03)]);
+          tt += rnd(0.04, 0.14) * (1 + sz);
+        }
+        this.grains(v, d, t, 'white', 'bandpass', (mat === 'bone' ? 2400 : 1500) * fk, 1, g);
+        break;
+      }
+      case 'soft':
+        this.noise(v, d, t, 'pink', 'lowpass', 600, 180, 0.7, a * 0.9, 0.01, 0.5 + 0.4 * sz);
+        this.noise(v, d, t + 0.08, 'pink', 'bandpass', 1400, 380, 2, a * 0.4, 0.03, 0.25 + 0.2 * sz);
+        break;
+      case 'metal':
+        this.play(v, d, t, pick(this.bank.crunch), rnd(0.55, 0.75), a * 0.8, 6000);
+        this.partials(v, d, t, rnd(180, 320) * fk, [1, 2.41, 3.93, 5.62], [1, 0.6, 0.4, 0.25], [1.2, 0.8, 0.5, 0.3], a * 0.12);
+        break;
+      case 'crystal':
+      case 'ice':
+        this.play(v, d, t, pick(this.bank.glass), rnd(0.55, 0.8), a * 0.8);
+        this.play(v, d, t + rnd(0.08, 0.2), pick(this.bank.glass), rnd(0.9, 1.3), a * 0.5);
+        this.partials(v, d, t, rnd(1500, 2400) * (mat === 'ice' ? 0.7 : 1), [1, 1.48, 2.1, 2.93], [1, 0.6, 0.4, 0.25], [1.4, 1, 0.7, 0.5], a * 0.1);
+        break;
+      default:
+        this.play(v, d, t + 0.03, pick(this.bank.debris), rnd(0.6, 0.75), a * 0.7);
+        this.noise(v, d, t, 'brown', 'lowpass', 700 * fk, 150, 0.7, a * 0.8, 0.01, 0.6 + 0.8 * sz);
+    }
+    return true;
+  }
+
+  /** The sub layer under a landing: a 55 → 24 Hz sweep and brown rumble under 80 Hz (3 slow swells when long). */
+  subRumble(pos: Vec3Like, seconds: number, level: number, ref: number, maxDist: number): boolean {
+    const v = this.voice('sfx', 10, pos, { send: 0.2, ref, maxDist });
+    if (!v) return false;
+    this.count('subRumble');
+    const t = this.now + 0.01;
+    const d = v.out;
+    const S = Math.max(0.6, seconds);
+    this.osc(v, d, t, 'sine', 55, 24, S * 0.7, level * 0.8, 0.04, S * 0.22, S * 0.12);
+    this.noise(v, d, t, 'brown', 'lowpass', 80, 80, 0.7, level * 0.9, 0.08, S * 0.22, S * 0.1);
+    if (S > 3) for (let k = 0; k < 3; k++) this.noise(v, d, t + S * (0.25 + 0.22 * k), 'brown', 'lowpass', 160, 110, 0.7, level * 0.45 * (1 - 0.2 * k), S * 0.08, S * 0.1);
+    return true;
+  }
+
+  /**
+   * Everything settling after a landing: a long low rumble, baked debris landing sparser and sparser, branches snapping
+   * (wood) / gravel trickling (stone), a glass shower when the canopy carried a town (`glass`).
+   */
+  debrisTail(pos: Vec3Like, mat: CreakMat, sz: number, seconds: number, level: number, ref: number, maxDist: number, glass: boolean): boolean {
+    const v = this.voice('sfx', 7, pos, { send: 0.55, ref, maxDist });
+    if (!v) return false;
+    this.count('debrisTail');
+    const t = this.now + 0.05;
+    const d = this.farLp(v, this.sp.dist);
+    const S = Math.max(1, seconds);
+    const a = level;
+    this.noise(v, d, t, 'brown', 'lowpass', 380, 120, 0.7, a * 0.8, 0.3, S * 0.25, S * 0.15);
+    const n = 3 + Math.round(4 * sz);
+    for (let k = 0; k < n; k++) this.play(v, d, t + S * 0.5 * Math.pow(k / n, 1.4) + rnd(0, 0.2), pick(this.bank.debris), rnd(0.55, 0.9), a * rnd(0.35, 0.6) * (1 - k / (n + 2)));
+    const g: Grain[] = [];
+    let tt = rnd(0.2, 0.5);
+    const wood = mat === 'wood' || mat === 'bone';
+    for (let k = 0; k < 14 && tt < S * 0.8; k++) {
+      g.push([tt, a * rnd(0.1, 0.3) * (1 - k / 16), rnd(0.008, 0.025) * (wood ? 1.5 : 1)]);
+      tt += rnd(0.1, 0.5) * (1 + sz);
+    }
+    this.grains(v, d, t, 'white', 'bandpass', wood ? 1700 : mat === 'soft' ? 800 : 2600, wood ? 1.4 : 0.9, g);
+    if (glass) for (let k = 0; k < 4; k++) this.play(v, d, t + rnd(0.2, S * 0.4), pick(this.bank.glass), rnd(0.8, 1.4), a * 0.35);
+    return true;
   }
 
   // ─────────────────────────────── UI ───────────────────────────────

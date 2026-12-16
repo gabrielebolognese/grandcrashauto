@@ -10,6 +10,7 @@ import { ConcertSound } from './ConcertSound';
 import { Baker } from './Baker';
 import { CINE } from './cine/config';
 import { registerCineSound } from './cine/register';
+import { CreakSounds } from './cine/Creaks';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
 import { WeaponSounds } from './cine/WeaponSounds';
@@ -74,6 +75,8 @@ export class Audio implements IAudio {
   cineWeapons: WeaponSounds | null = null;
   /** F11 slice 3: sirens (attachable + unseen responders), F06 chaos levels (air-raid towers, stinger, alert), EMP. */
   cineSirens: SirenSounds | null = null;
+  /** F11 slice 4: creaks & giant falls (W04 giants, D03 topples, D02 towers): crack, groan, crown roar, rolling impact. */
+  cineCreaks: CreakSounds | null = null;
   /** F11 silence beat: a far huge / nuke flash empties the ambience until its wave arrives (ctx time, depth). */
   private silenceUntil = -1;
   private silenceDepth = 1;
@@ -282,7 +285,10 @@ export class Audio implements IAudio {
     });
     // T6 hook (D02): destructible cities — a rolling rumble as a tower starts down, a debris thud per crushed floor,
     // a layered boom when it hits the ground (distance-delayed; F11 may take them over)
-    ev.on('citydamage.collapse', (e) => this.later(e.position, (p, d) => this.sfx?.thunder(p, Math.min(1.2, 0.35 + e.height / 120), d), CONFIG.audio.farMaxDistance * 1.5));
+    ev.on('citydamage.collapse', (e) => {
+      this.later(e.position, (p, d) => this.sfx?.thunder(p, Math.min(1.2, 0.35 + e.height / 120), d), CONFIG.audio.farMaxDistance * 1.5);
+      this.cineCreaks?.onTowerGroan(e.position, e.height); // F11 slice 4: it groans as it goes
+    });
     ev.on('citydamage.crush', (e) => this.later(e.position, (p) => this.live()?.bang(p, Math.min(12, 3 + e.size * 0.25))));
     ev.on('citydamage.down', (e) => this.later(e.position, (p) => this.sfx?.bigBoom(p, Math.min(60, 12 + e.height * 0.4), 'secondary'), CONFIG.audio.farMaxDistance * 1.5));
     // T6 hook (D03): structural collapse (chimneys, columns, trees, bridges; buildings are voiced by D02 above): a
@@ -329,6 +335,13 @@ export class Audio implements IAudio {
     ev.on('chaosEvent', (e) => {
       if (this.live()) this.cineSirens?.onChaosEvent(e.position, e.level);
     });
+    // ── part 4 · F11 slice 4 (T3 ask, W04): giants crack, groan, roar through the sky and land rolling along the trunk;
+    // D03 topples and D02 towers get the same groans and landings (each sound waits for its own wavefront)
+    ev.on('giantFall', (e) => this.cineCreaks?.onGiantFall(e));
+    ev.on('giantImpact', (e) => this.cineCreaks?.onGiantImpact(e));
+    ev.on('collapse.fall', (e) => this.cineCreaks?.onCollapseFall(e));
+    ev.on('collapse.impact', (e) => this.cineCreaks?.onCollapseImpact(e));
+    ev.on('collapse.boom', (e) => this.cineCreaks?.onCollapseBoom(e));
     registerCineSound();
 
     // Any trusted gesture creates / resumes the context (iOS needs touchend/click; Chrome accepts pointerdown/keydown).
@@ -413,6 +426,7 @@ export class Audio implements IAudio {
       this.cineTraffic = new TrafficSounds(this.ctx, this.sfx, this.listener);
       this.cineWeapons = new WeaponSounds(this.ctx, ac, this.mixer, this.sfx, this.listener, this.bank);
       this.cineSirens = new SirenSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
+      this.cineCreaks = new CreakSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       const low = this.ctx.quality.level === 'low' || this.ctx.quality.isMobile;
       // Bake order: shared noise → engine loops of the current car → everything else (worker; main-thread fallback).
       const seed = (Math.random() * 1e9) | 0;
@@ -549,7 +563,7 @@ export class Audio implements IAudio {
     if (dist > maxDist) return;
     const delay = dist / CONFIG.audio.speedOfSound;
     if (delay < 0.02) fn(p, dist);
-    else if (this.delayed.length < 24) this.delayed.push({ at: ac.currentTime + delay, pos: p, dist, fn });
+    else if (this.delayed.length < 48) this.delayed.push({ at: ac.currentTime + delay, pos: p, dist, fn });
   }
 
   private onOriginShift(dx: number, dz: number): void {
@@ -567,6 +581,7 @@ export class Audio implements IAudio {
     this.cineTraffic?.shift(dx, dz);
     this.cineWeapons?.shift(dx, dz);
     this.cineSirens?.shift(dx, dz);
+    this.cineCreaks?.shift(dx, dz);
     this.oceanT = 0;
   }
 
@@ -583,6 +598,7 @@ export class Audio implements IAudio {
       this.cineTraffic?.clear();
       this.cineWeapons?.clear();
       this.cineSirens?.clear();
+      this.cineCreaks?.clear();
       this.silenceUntil = -1;
       this.silenceDepth = 1;
     }
@@ -749,6 +765,8 @@ export class Audio implements IAudio {
         this.silenceDepth = 1;
       }
     }
+    // F11 slice 4: a far giant seen landing but not heard yet, the forest hushed after a near crack
+    if (this.cineCreaks) extra = Math.min(extra, this.cineCreaks.ambienceK());
     this.duck.engine = d.engine;
     this.duck.sfx = d.sfx;
     this.duck.ambience = d.ambience;
@@ -817,7 +835,7 @@ export class Audio implements IAudio {
     }
   }
 
-  update(_dt: number): void {
+  update(dt: number): void {
     const ac = this.ac;
     if (!ac || !this.mixer || !this.sfx || !this.engine || !this.veh || !this.amb || !this.pool || !this.plane || !this.weather) return;
     if (ac.state !== 'running') return;
@@ -860,6 +878,7 @@ export class Audio implements IAudio {
     this.cineTraffic?.update(now, rdt);
     this.cineWeapons?.update(now, rdt, this.state === 'driving');
     this.cineSirens?.update(now, rdt, this.state);
+    this.cineCreaks?.update(now, this.state === 'driving' ? Math.max(0, dt || 0) : 0, rdt);
 
     const planeMode = this.ctx.game.mode === 'plane';
     const st = vehicle.state;
@@ -985,6 +1004,7 @@ export class Audio implements IAudio {
     this.cineTraffic?.clear();
     this.cineWeapons?.dispose();
     this.cineSirens?.clear();
+    this.cineCreaks?.clear();
     this.heroWind?.dispose();
     this.pool?.stopAll();
     this.ac?.close().catch(() => {});

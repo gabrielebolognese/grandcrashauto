@@ -118,4 +118,35 @@ export const CINE = defineFeatureConfig('cinesound', {
   silence: { enabled: true, minDist: 400, huge: 0.22, nuke: 0.05, recover: 2.2, maxWait: 20 },
   /** A nuke's EMP: electronic sirens glitch out, air-raid motors lose power and spin back up after the rumble. */
   emp: { enabled: true, radius: 12000, restart: 3.5 },
+  /**
+   * Slice 4 (T3 ask, W04 'giantFall' / 'giantImpact'; D03 'collapse.*'; D02 'citydamage.collapse'): creaks & giant
+   * falls. The base cracks, the trunk groans as it leans (retarded time: what you hear left it d / 343 s ago), the crown
+   * roars through the sky (Doppler), the impact rolls along the trunk point by point, a sub rumble and a debris tail.
+   */
+  creaks: {
+    enabled: true,
+    level: 1, // trim for everything below
+    crack: 0.9, // the base giving way
+    groan: 0.42, // the held groan / creak while it leans
+    roar: 0.5, // the crown's air roar (by crown speed)
+    impact: 1, // each grain of the rolling impact
+    sub: 0.85, // the sub layer under a landing (55 → 24 Hz sweep + brown rumble)
+    tail: 0.6, // the debris tail after a landing
+    // distances: reference = refBase + refK × height (m), audibility = min(maxCap, maxBase + maxK × height)
+    refBase: 15,
+    refK: 0.22,
+    maxBase: 2500,
+    maxK: 5,
+    maxCap: 24000,
+    groanMax: 14000, // m: held voices (groan / roar) beyond this are not started
+    maxFalls: { low: 1, medium: 2, high: 3 } as Record<string, number>, // falls with held voices at once
+    grains: [3, 5, 7], // impact grains along the trunk: < 400 m, < 1500 m, taller
+    hush: 0.35, // ambience × this while a far landing is seen but not yet heard (> hushMin m)
+    hushMin: 400,
+    hushMax: 20, // s: the hush never lasts longer
+    birdsHush: 0.55, // ambience × this for a few s after a near crack (the forest falls silent)
+    shake: 0.55, // camera ground roll when the landing rumble arrives (trauma at the reference distance)
+    crownBoom: 290, // m/s: a crown sweeping faster than this cracks the air (transonic canopy): a double boom
+    phoneSub: 0.5, // phones: the sub layer × this (small speakers)
+  },
 });

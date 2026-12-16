@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 236 · 2026-12-16
+Endpoint version: 237 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1398,7 +1398,40 @@ Filmable scene (jumbo into the Wizard's Spire, orbiting the impact at 8 %):
 `fly jumbo target wizard in 8; wait 7.6; bullettime on 0.08; wait 0.6; cam orbit; wait 0.5; bullettime off`
 (about 15 s of real time. Car version: `car; gas 3; wait 2; bullettime on; explode; wait 0.4; cam orbit; wait 0.5; bullettime off`).
 
-### F11 · Cinematic sound (guns + angry traffic + sirens)
+### F11 · Cinematic sound (guns + angry traffic + sirens + falling giants)
+
+#### Slice 4: falling giants & creaks (W04 giants, D03 topples, D02 towers)
+
+**Giants sound as big as they look.** When a giant goes (W04: `giant fell`, a bomb at its base, a domino), its base
+gives way with a crack you hear **distance / 343 s after you see it** (wood splinters in an accelerating run before
+the trunk lets go, stone fractures and grinds, a giant mushroom rips, steel shears) and the birds around you burst out
+of the trees, then the forest falls silent. While it leans, **the trunk groans**: deep stick-slip creaks through its
+body resonances, grinding and fibre pops, coming faster, longer and louder as the strain grows. What you hear is the
+giant **as it was when that sound left it** (retarded time: a titan 5 km away groans 15 s behind the picture; fly
+toward it and you catch up). **The crown roars through the sky** (a band of wind, a deep whoom under it, a leaf storm
+for trees), louder with the crown's speed, bending in pitch with its closing speed (Doppler); the crowns of the tallest
+titans sweep past ~290 m/s and **crack the air** before they land. **The landing rolls along the trunk**: 3–7 impact
+grains from the base to the crown, each heard when the wave from ITS point arrives (stand at the base of a 3 km titan
+and the impact runs away from you for 8 s; stand broadside and it all hits at once), a **sub layer** (55 → 24 Hz sweep
+and brown rumble, lighter on phones), a long ground-roll camera shake for big ones, and a debris tail (branches
+snapping, gravel, a glass shower and car alarms when a titan's canopy town comes down near you). **Seen but not yet
+heard**, a far landing hushes the world (the ambience holds its breath until the first grain arrives, ≤ 20 s).
+Shatters (crystal colossi, bone giants, icebergs) burst into glass and clatter over their footprint. D03 chimneys and
+towers get the same crack, groan and landing (their tip's sonic boom included); D02 city towers groan as they go down.
+All automatic. Every sound waits on its own wavefront (c × age ≥ the distance to the camera NOW), so the late arrival
+is right even while you fly.
+
+| Command | Effect |
+|---|---|
+| `sound giant 3000 2500` | a 3000 m giant 2500 m ahead falling sideways across your view (sound only; defaults 3000 m, 2500 m; add a material first: `sound giant stone 900 1500`, `wood` `stone` `concrete` `soft` `metal` …) |
+| `sound topple 80 150` | an 80 m chimney / tower toppling 150 m ahead (defaults; material word optional, `concrete` by default) |
+| `sound creak wood 120` | a structure groaning for 7 s, 120 m ahead |
+| `sound creaks` | `{ falls, cracks, groans, roars, impacts, grains, subs, tails, booms, birds, dropped, live, heard, pending, hush }`; the same object is `gca.json().features['audio.creaks']` (`pending` = sounds still on their way to you, `hush` = the ambience factor now) |
+
+Scene (listen, ~45 s): `day; biome go B16 agl 900; giants 3; giant fell nearest e; wait 40`: the crack a few seconds
+after the base bursts, ~30 s of groaning with the crown's roar swelling, the hush as it lands, then the impact rolling
+in along the trunk with the ground roll (the sound-driven shake needs audio running; W04's F02 shock rings shake the
+camera within ~2.6 km either way, which is what a silent recording shows).
 
 #### Slice 3: sirens & the apocalypse (F06 chaos levels)
 
@@ -3370,6 +3403,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v237 · 2026-12-16:** Giants and towers sound their size: the base cracks a beat after you see it, the trunk groans as it leans, the crown roars through the sky and the landing rolls toward you along the trunk with a sub rumble and a ground shake (D03 chimneys and D02 towers groan too). Try it: fly to a titan and run giant fell nearest, or type sound giant 3000 2500 to hear one.
 
 - **v236 · 2026-12-16:** Flying a plane or jet? Spawning in front now drops things in the air ahead of you at your height (far enough to see them coming), so you fly straight into a crate cloud or flak bursts. Try: become plane.viper agl 400; spawn god.crate x25 scatter.
 

@@ -194,6 +194,9 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.cam.shake(0.3);
     this.emitAction('aura', this.center, k);
   }
+  shake(k: number): void {
+    if (this.active && k > 0) this.cam.shake(Math.min(1, k));
+  }
   handPosition(out: THREE.Vector3): THREE.Vector3 {
     return this.body.hand(this.center, out);
   }
