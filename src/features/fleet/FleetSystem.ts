@@ -300,13 +300,14 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     const wreck = !!o.wreck;
     // over the cap: the oldest goes (V03: never a pinned rig part)
     while (this.vehicles.length >= FLEET.maxSpawned) {
-      const i = this.vehicles.findIndex((x) => !x.pinned);
+      const i = this.vehicles.findIndex((x) => !x.pinned && !x.editor);
       if (i < 0) break;
       this.vehicles.splice(i, 1)[0].despawn();
     }
     const info = this.info(def);
     const batch = this.batchOf(def);
-    const s = THREE.MathUtils.clamp(o.scale ?? 1, 0.5, 4);
+    // G06 editor placements size 0.1–10, everything else ×0.5–×4
+    const s = o.editor ? THREE.MathUtils.clamp(o.scale ?? 1, 0.1, 10) : THREE.MathUtils.clamp(o.scale ?? 1, 0.5, 4);
     // colour + personality
     const pal = def.body.palette;
     _c.set(o.color ?? pal[Math.floor(R() * pal.length) % pal.length]);
@@ -325,9 +326,11 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
       if (R() < 0.25) quirks |= QUIRK.stickers;
     }
     if (faded) _c.lerp(_fade, 0.35);
-    const x = pose.position.x, z = pose.position.z;
-    const y = pose.position.y + (o.velocity && o.velocity.y < -1 ? 0 : 0.12 * s);
-    _q.setFromAxisAngle(UP, pose.yaw);
+    // G06: a full rotation (banked / tipped placements); the lift follows the body's up
+    if (o.rotation) _q.copy(o.rotation).normalize();
+    else _q.setFromAxisAngle(UP, pose.yaw);
+    _p.set(0, o.velocity && o.velocity.y < -1 ? 0 : FleetVehicle.lift(s), 0).applyQuaternion(_q).add(pose.position);
+    const x = _p.x, y = _p.y, z = _p.z;
     _m.compose(_p.set(x, y, z), _q, _s.set(s, s, s));
     const slot = batch.add(_m, _c, R());
     batch.setQuirks(slot, quirks);
@@ -342,7 +345,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     v.position.set(x, y, z);
     v.quaternion.copy(_q);
     if (o.physics !== false) {
-      v.createBody(x, y, z, pose.yaw, o.velocity ?? null);
+      v.createBody(x, y, z, pose.yaw, o.velocity ?? null, o.rotation ? _q : undefined);
       v.register();
       // no collider below yet (teleported, terrain streaming): hold it frozen in place until the ground exists
       if (!this.groundBelow(x, y, z)) {
@@ -358,7 +361,10 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     this.spawnedTotal++;
     if (wreck) this.smoulder(v, o.smoulder ?? FLEET.wreckSmoulder);
     else this.jobs?.onSpawn(v);
-    this.lastSpawn = { defId: def.id, o: { ...o, seed: undefined } };
+    if (o.editor) {
+      v.editor = true;
+      if (o.frozen) v.editorHold(true);
+    } else this.lastSpawn = { defId: def.id, o: { ...o, seed: undefined } };
     return v;
   }
 
@@ -752,7 +758,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     if (active <= cap) return;
     const c = this.cand;
     c.length = 0;
-    for (const v of this.vehicles) if (v.active && v.settled && !v.pinned && v.position.distanceToSquared(_p) > w2) c.push(v);
+    for (const v of this.vehicles) if (v.active && v.settled && !v.pinned && !v.editor && v.position.distanceToSquared(_p) > w2) c.push(v);
     c.sort((a, b) => b.position.distanceToSquared(_p) - a.position.distanceToSquared(_p));
     for (const v of c) {
       if (active <= cap) break;
@@ -771,7 +777,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
         this.vehicles.splice(i, 1);
         continue;
       }
-      if (!v.pinned && v.position.distanceToSquared(_p) > d2 && now - v.batch.seen[v.slot] > FLEET.despawnUnseen) {
+      if (!v.pinned && !v.editor && v.position.distanceToSquared(_p) > d2 && now - v.batch.seen[v.slot] > FLEET.despawnUnseen) {
         v.despawn();
         this.vehicles.splice(i, 1);
       }

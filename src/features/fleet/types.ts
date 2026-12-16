@@ -83,6 +83,12 @@ export interface FleetSpawnOpts {
    * blasts push it, cars hit it; `fleet repair` / restoreAll bring it back like new.
    */
   wreck?: boolean;
+  /** G06 world editor: full orientation (overrides the pose yaw). */
+  rotation?: THREE.Quaternion;
+  /** G06: an editor placement (scale 0.1–10, never frozen / evicted / despawned by the budget). */
+  editor?: boolean;
+  /** G06 BUILD: spawn held (body disabled at its exact pose, no AI) until the editor's PLAY. */
+  frozen?: boolean;
   /** With `wreck`: seconds of embers + a thinning smoke column (default CONFIG.features.fleet.wreckSmoulder, 0 = none). */
   smoulder?: number;
 }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 464 · 2026-12-16
+Endpoint version: 465 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5084,6 +5084,11 @@ Scene (25 s, raining cars then a giant taxi): `teleport downtown; day; fleet rai
 Scene (chain): `fleet spawn sedan x6 ahead 30; wait 2; damage blast ahead 30 r 6 power 8; slowmo 0.4 5`
 Scene (aftermath, 20 s, smoke columns at sunset, then the wrecks fly): `teleport downtown; sunset; fleet wrecks 10; wait 4; damage blast ahead 40 r 8 power 10; slowmo 0.4 4`
 
+**World editor (G06):** fleet vehicles placed in the editor take edits live: full rotation (banked / tipped /
+upside-down placements), size ×0.1–×10 (per-axis scales become one uniform size), frozen in BUILD at their exact
+pose and released on PLAY, moved and re-sized without a respawn, with exact bounds. Editor placements never despawn
+or get frozen by the fleet budget.
+
 ### V02 · 28 cars (fleet)
 
 A whole automotive world of original vehicles from V01's one generator: a 2.5 m bubble microcar to a 12 m city bus
@@ -6264,6 +6269,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v465 · 2026-12-16:** World editor: cars, vans, buses and trucks from the fleet now rotate (banked, tipped), re-size ×0.1–×10, freeze in BUILD and move without respawning, with exact selection bounds. Place one in the editor and drag its gizmo.
 
 - **v464 · 2026-12-16:** Try this! presets now switch the weather at once (no 8 s blend) and give your own rain, wet roads and snow back exactly when you leave the preset.
 

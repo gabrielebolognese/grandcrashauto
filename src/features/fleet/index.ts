@@ -5,11 +5,12 @@
  */
 import * as THREE from 'three';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable, type SpawnAt } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable, type SpawnAt, type SpawnHandle } from '../../game/registry';
 import type { GameContext } from '../../game/contracts';
 import { FLEET } from './config';
 import { becomeGroup, spawnGroup } from './defs';
 import { FleetSystem } from './FleetSystem';
+import type { FleetVehicle } from './FleetVehicle';
 import { fleetCommand } from './agent';
 import { fleetPlayable } from './playable';
 import type { Playable } from '../../game/registry';
@@ -19,13 +20,43 @@ let sys: FleetSystem | null = null;
 const playables = new Map<string, Playable>();
 const _vel = new THREE.Vector3();
 
-function spawnAt(defId: string, at: SpawnAt, wreck = false): ReturnType<FleetSystem['spawn']> {
+/** SpawnAt.scale (G06 editor: number | per-axis, 0.1–10) → one uniform size (fleet bodies scale uniformly: per-axis
+ *  = the geometric mean, so the volume and mass match). */
+function uniformOf(s: number | THREE.Vector3): number {
+  const v = typeof s === 'number' ? s : Math.cbrt(Math.abs(s.x * s.y * s.z));
+  return Number.isFinite(v) && v > 0 ? THREE.MathUtils.clamp(v, 0.1, 10) : 1;
+}
+
+function spawnAt(defId: string, at: SpawnAt, wreck = false): SpawnHandle | null {
   if (!sys) return null;
   const sky = at.how === 'sky';
-  const scale = FLEET.spawnScale !== 1 ? FLEET.spawnScale : undefined;
-  const h = sys.spawn(defId, { position: at.position, yaw: at.yaw }, { velocity: at.velocity ? _vel.copy(at.velocity) : undefined, scale, wreck: wreck || undefined });
-  if (h && sky) h.body?.setAngvel({ x: (Math.random() - 0.5) * 1.4, y: (Math.random() - 0.5), z: (Math.random() - 0.5) * 1.4 }, true);
-  return h;
+  // G06: the editor's scale replaces the global spawn scale; its rotation the yaw (not for sky drops)
+  const ed = at.owner === 'editor' || !!at.frozen;
+  const scale = at.scale !== undefined ? uniformOf(at.scale) : FLEET.spawnScale !== 1 ? FLEET.spawnScale : undefined;
+  const v = sys.spawn(defId, { position: at.position, yaw: at.yaw }, {
+    velocity: at.velocity ? _vel.copy(at.velocity) : undefined, scale, wreck: wreck || undefined,
+    rotation: at.rotation && !sky ? at.rotation : undefined, editor: ed || undefined, frozen: at.frozen || undefined,
+  }) as FleetVehicle | null;
+  if (!v) return null;
+  if (sky && !at.frozen) v.body?.setAngvel({ x: (Math.random() - 0.5) * 1.4, y: (Math.random() - 0.5), z: (Math.random() - 0.5) * 1.4 }, true);
+  // G06 editor handle: freeze / move / re-size live, exact bounds (instanced: no single root object)
+  return {
+    get alive() {
+      return v.alive;
+    },
+    get position() {
+      return v.alive ? v.position : null;
+    },
+    despawn: () => sys?.despawnVehicle(v),
+    scaled: true,
+    rotated: true,
+    setFrozen: (on: boolean) => v.editorHold(on),
+    setPose: (p: THREE.Vector3, q: THREE.Quaternion) => v.editorPose(p, q),
+    setScale: (s: number | THREE.Vector3) => v.editorRescale(uniformOf(s)),
+    bounds: (toFrame: THREE.Matrix4, out: THREE.Box3) => {
+      if (v.alive) v.editorBounds(toFrame, out);
+    },
+  };
 }
 
 function registerDefContent(d: VehicleDef): void {

@@ -110,6 +110,10 @@ export class FleetVehicle implements FleetVehicleHandle {
   // ── V03 trucks: a trailer / AI rig part is owned by its rig ──
   /** Never frozen, evicted or despawned by the fleet budget (a hitched trailer, a rig's tractor). */
   pinned = false;
+  /** G06 world editor: placed by the editor (never frozen / evicted / despawned by the budget). */
+  editor = false;
+  /** G06 BUILD: held disabled at its exact pose (no AI, no wake-ups, hits don't unfreeze it) until editorHold(false). */
+  held = false;
   /** ≥ 0: brake impulse per wheel each step instead of the AI's (trailer brakes follow the tractor's pedal). */
   brakeOverride = -1;
   /** Called after every D01 hit (hitch damage, cargo spills). */
@@ -131,7 +135,8 @@ export class FleetVehicle implements FleetVehicleHandle {
     readonly info: DefInfo,
     readonly batch: DefBatch,
     readonly slot: number,
-    readonly scale: number,
+    /** Uniform size (G06 editor: re-sized live through editorRescale, otherwise fixed). */
+    public scale: number,
   ) {
     this.mass = def.mass * scale * scale * scale;
     this.spin = new Float32Array(info.wheels.length);
@@ -140,7 +145,7 @@ export class FleetVehicle implements FleetVehicleHandle {
   }
 
   // ─────────────────────────────── physics ───────────────────────────────
-  createBody(x: number, y: number, z: number, yaw: number, vel: THREE.Vector3 | null): void {
+  createBody(x: number, y: number, z: number, yaw: number, vel: THREE.Vector3 | null, rot?: THREE.Quaternion): void {
     const { physics } = this.host.ctx;
     const s = this.scale;
     const r = this.def.body;
@@ -149,7 +154,8 @@ export class FleetVehicle implements FleetVehicleHandle {
     const yTop = Math.max(yBot + 0.4 * s, (H - 0.02) * s);
     this.half.set((r.width / 2) * s, (yTop - yBot) / 2, (r.length / 2) * s);
     this.colY = (yTop + yBot) / 2;
-    _q.setFromAxisAngle(UP, yaw);
+    if (rot) _q.copy(rot); // G06: a full rotation (banked / tipped placements)
+    else _q.setFromAxisAngle(UP, yaw);
     const body = physics.world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(x, y, z)
@@ -252,7 +258,7 @@ export class FleetVehicle implements FleetVehicleHandle {
 
   unfreeze(): void {
     const b = this.body;
-    if (!b || !this.frozen || this.awaitGround) return;
+    if (!b || !this.frozen || this.awaitGround || this.held) return;
     this.frozen = false;
     b.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     this.applyMass();
@@ -430,6 +436,123 @@ export class FleetVehicle implements FleetVehicleHandle {
       _v2.set(0, this.colY, this.dZ).applyQuaternion(q).add(p);
       d.setPose(_v2, Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x)));
     }
+  }
+
+  // ─────────────────────────────── G06 world editor ───────────────────────────────
+  /** Body origin above the wheels' contact point (along the body's up), the same lift spawn() uses. */
+  static lift(s: number): number {
+    return 0.12 * s;
+  }
+
+  /** BUILD (on): disabled at its exact pose, no AI / reads / wake-ups. PLAY (off): live again (or waits for ground). */
+  editorHold(on: boolean): void {
+    const b = this.body;
+    if (!this.alive || !b) return;
+    this.held = on;
+    if (on) {
+      this.freeze();
+      b.setEnabled(false);
+      return;
+    }
+    b.setEnabled(true);
+    this.unfreeze(); // no-op while it waits for the ground (manage() resumes it)
+    if (!this.frozen) {
+      b.wakeUp();
+      this.still = 0;
+    }
+  }
+
+  /** Teleport: the wheels' contact point to `p` (LOCAL), rotation `q`; at rest, no interpolation streak. */
+  editorPose(p: THREE.Vector3, q: THREE.Quaternion): void {
+    if (!this.alive) return;
+    _hv.set(0, FleetVehicle.lift(this.scale), 0).applyQuaternion(q).add(p);
+    const b = this.body;
+    if (b) {
+      _hr.x = _hr.y = _hr.z = 0;
+      b.setTranslation(_hv, false);
+      b.setRotation(q, false);
+      b.setLinvel(_hr, false);
+      b.setAngvel(_hr, false);
+      if (!this.frozen) b.wakeUp();
+      this.interp.reset(b);
+    }
+    this.position.copy(_hv);
+    this.quaternion.copy(q);
+    this.preVel.set(0, 0, 0);
+    this.still = 0;
+    this.heading = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    this.batch.setPose(this.slot, _hv.x, _hv.y, _hv.z, q.x, q.y, q.z, q.w, this.scale);
+    this.syncDamagePose();
+  }
+
+  /**
+   * Re-size live (uniform 0.1–10): body, colliders, wheels, mass, D01 bounds and blast rebuilt at the new size, the
+   * wheels' contact point kept. The batch slot (colour, quirks, dents) stays.
+   */
+  editorRescale(s: number): void {
+    const b = this.body;
+    if (!this.alive || !b || !(s > 0) || Math.abs(s - this.scale) < 1e-4) return;
+    const { physics } = this.host.ctx;
+    const q = _hq.copy(this.quaternion);
+    // contact point (LOCAL) from the current origin
+    const cp = _l.set(0, -FleetVehicle.lift(this.scale), 0).applyQuaternion(q).add(this.position);
+    const held = this.held;
+    if (this.destructible) {
+      try {
+        this.destructible.unregister();
+      } catch {
+        /* damage system gone */
+      }
+      this.destructible = null;
+    }
+    if (this.collider) this.host.colliders.delete(this.collider.handle);
+    for (const c of this.extraColliders) this.host.colliders.delete(c.handle);
+    this.extraColliders.length = 0;
+    if (this.controller) physics.world.removeVehicleController(this.controller);
+    physics.removeBody(b);
+    this.controller = null;
+    this.body = null;
+    this.collider = null;
+    this.scale = s;
+    this.mass = this.def.mass * s * s * s;
+    this.nCtl = 0;
+    this.comZ = 0;
+    this.dZ = 0;
+    this.shrunk = false;
+    this.frozen = false;
+    this.awaitGround = false;
+    this.held = false;
+    const o = _v2.set(0, FleetVehicle.lift(s), 0).applyQuaternion(q).add(cp);
+    this.createBody(o.x, o.y, o.z, this.heading, null, q);
+    this.register();
+    this.position.copy(o);
+    this.quaternion.copy(q);
+    this.batch.setPose(this.slot, o.x, o.y, o.z, q.x, q.y, q.z, q.w, s);
+    this.syncDamagePose();
+    if (held) this.editorHold(true);
+  }
+
+  /** Exact bounds for the editor: the recipe box (ground to roof) at its pose, transformed by `toFrame`. */
+  editorBounds(toFrame: THREE.Matrix4, out: THREE.Box3): void {
+    const s = this.scale;
+    const r = this.def.body;
+    const hx = (r.width / 2) * s, hz = (r.length / 2) * s;
+    const top = Math.max(this.info.centerY * 2, r.ground + 0.5) * s;
+    for (let i = 0; i < 8; i++) {
+      _hv.set(i & 1 ? hx : -hx, i & 2 ? top : 0, i & 4 ? hz : -hz)
+        .applyQuaternion(this.quaternion)
+        .add(this.position)
+        .applyMatrix4(toFrame);
+      out.expandByPoint(_hv);
+    }
+  }
+
+  private syncDamagePose(): void {
+    const d = this.destructible;
+    if (!d) return;
+    const q = this.quaternion;
+    _v2.set(0, this.colY, this.dZ).applyQuaternion(q).add(this.position);
+    d.setPose(_v2, Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x)));
   }
 
   // ─────────────────────────────── damage ───────────────────────────────

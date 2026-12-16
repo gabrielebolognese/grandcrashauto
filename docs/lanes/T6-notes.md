@@ -4,6 +4,12 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **G06 editor handles for fleet** (ask from T2): `fleet/index.ts spawnAt()` returns a wrapper handle (scaled, rotated,
+  setFrozen / setPose / setScale, `bounds()` — no `object`: fleet is instanced). FleetVehicle `editorHold` (held =
+  FIXED + `setEnabled(false)`, `unfreeze()` refuses while held), `editorPose` (contact point + `FleetVehicle.lift(s)`
+  along the body's up), `editorRescale` (tears down body / controller / D01 handle and rebuilds at the new size, slot
+  kept; `scale` is now mutable), `editorBounds`. `FleetSpawnOpts.rotation/editor/frozen`; `v.editor` skips budget
+  freeze, cap eviction and despawnFar. Per-axis scale → geometric mean (uniform only).
 - **D01 destruction core** `src/features/damage/` → `ctx.damage` (IDamage, `types.ts` = the FROZEN API other lanes import).
   - `DamageSystem.ts`: apply / schedule / chain (queue on GAME time, ABSOLUTE positions), dedupe ring (24, 0.35 s),
     legacy bridge (`explosion`, `planeExplosion`, `planeImpact`, player `impact` vs building/misc/staticProp colliders),
