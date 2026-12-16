@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 645 · 2026-12-17
+Endpoint version: 646 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2983,7 +2983,7 @@ Automatic on every device. Settings → Audio → **Cinematic mix** (on by defau
 |---|---|
 | `mix` | the state = `gca.json().features.cinesound`: `{ on, earRinging, pending, duck, pressure, cutoff, stretch, rate, ringing, passes, counts }` (`pending` = booms in flight to you, `duck` 0..1, `stretch` = smoothed time scale, `rate` = playback rate of new sounds) |
 | `mix cinematic on` · `mix cinematic off` | the Settings → Audio → Cinematic mix switch |
-| `earring on` · `earring off` | ear ringing after close blasts |
+| `earring on` · `earring off` | ear ringing after close blasts (aliases `earrings`, `tinnitus`) |
 | `mix test sub nuke` · `mix test duck 0.9` · `mix test ring` · `mix test rain` · `mix test hit` · `mix test swell` · `mix test heart` | one piece of the mix now (sub = 1 km ahead, arrives 2.9 s late) |
 
 Audio only: recordings are silent, but the late boom is visible: the camera shake of a far blast arrives with its
@@ -8588,6 +8588,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v646 · 2026-12-17:** Integration health check: the Wrath brush's Signature camera no longer jumps when the world re-centres during its pull-back, and the 'earrings' / 'tinnitus' aliases of the earring command are documented.
 
 - **v645 · 2026-12-17:** Landmark labels on the horizon now stack instead of piling on top of each other: the nearer one keeps its spot, the others lift above it with a stem down to their landmark. Look toward the mountains while driving to see it.
 

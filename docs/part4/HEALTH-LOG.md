@@ -20,6 +20,20 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-17 23:46 UTC · HEALTH-621 · main 9ac9a47 (endpoint v636) · YELLOW → fixed
+- Checks: typecheck ok · build ok · smoke desktop ok (drive, explode, wreck, reset; load 74 s at 95 % machine CPU) ·
+  smoke phone INCONCLUSIVE (booted to `driving`, 0 errors, first screenshot starved: machine 98 % CPU, 2.9 GB free) ·
+  page errors none · overlay none · console: SwiftShader ReadPixels stalls only · alerts.md: no open alert · static
+  (`--since 2a3d377`, through e8cdcc4): 2 FAIL fixed, shared files add-only, ownership 7 cross-lane edits all marked
+- Perf (smoke, quality medium, desktop / phone): 118 / 102 calls · 399k / 246k tris · 454 / 381 bodies · 365 / 346 MB ·
+  146 / 133 programs (triangles down from 421k / 295k)
+- Broke: F11 aliases `earrings` / `tinnitus` (src/audio/cine/register.ts) undocumented; N01 wrath Signature camera
+  never shifted with the floating origin (its LOCAL centre jumps ≥ 128 m if a shift lands during the pull-back)
+- Action: aliases added to public/endpoint/features/F11.md; T1 hook in features/god-wrath/Wrath.ts originShift →
+  `sign.shift(delta)`
+- Watch: `dams` feature (S08, T5) registers without `ids` (health WARN: per-feature Codex / fragment checks skip it);
+  desktop WITNESS take (F03) in the explode / wreck / reset frames = known; heap 365 MB. Next run: `--since e8cdcc4`.
+
 ## 2026-12-17 00:30 UTC · HEALTH-609 · main 2a3d377 (endpoint v624) · YELLOW → fixed
 - Checks: typecheck ok · build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 64 / 38 s at 90–93 %
   machine CPU) · page errors none · overlay none · console: SwiftShader ReadPixels stalls only · alerts.md: no open

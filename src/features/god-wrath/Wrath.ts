@@ -100,8 +100,9 @@ export class Wrath implements FeatureSystem, WrathApi, PowerHost {
     this.preview.init();
     this.brush.init();
     this.offs.push(
-      this.ctx.events.on('originShift', () => {
+      this.ctx.events.on('originShift', (e) => {
         this.dirty = true;
+        this.sign.shift(e.delta.x, e.delta.z); // T1 hook (HEALTH-621): the Signature's LOCAL centre jumped on a shift
       }),
       this.ctx.events.on('physicsBudget.cleanup', () => {
         this.queue.length = 0;
