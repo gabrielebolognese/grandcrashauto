@@ -226,6 +226,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     Burst (X) = D01 explosion + F02 pure ring. Puppet (G) = `heroPlanes.pickPlane()`. Orb (4) = cosmetic until H07.
   - Audio: Sfx `heroPunch / heroCrack / sonicBoom / heroLand / heroBlink`, `src/audio/HeroWind.ts` (pink band + brown
     rumble by speed), listeners in Audio.ts (heroAction kinds, heroBoom, heroLand). NpcSystem `nearestPerson()`.
+  - Cinematics: landings > 160 m/s = slow-mo + a 1.5 s low hero shot (`landingShot`, a HeroCamera override, ends on
+    look input / C); the boom also spawns an F02 'medium' wave (damage off, strength 0.22–0.4: alarms, glass, rocking
+    cars when low). Command flights > 200 m/s launch with `dash(1.2, false)` (5× accel, no velocity jump); any stick /
+    key input cancels a command flight (not a lunge). `body.holdClip` = a held pose (orb gather until H07).
 
 ## Gotchas
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near

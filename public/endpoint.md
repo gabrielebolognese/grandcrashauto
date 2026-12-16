@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 223 · 2026-12-16
+Endpoint version: 224 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3235,6 +3235,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v224 · 2026-12-16:** Notes only: the ki hero's internals are documented for the next hero powers (H02 to H10).
 
 - **v223 · 2026-12-16:** Roads now stream in tiny slices: no more 120 ms freezes after a teleport or when a jet crosses new land, origin shifts got cheaper, and dense traffic stopped churning memory. Try it: teleport 60 km away from the map, or fly a Viper low at full throttle.
 
