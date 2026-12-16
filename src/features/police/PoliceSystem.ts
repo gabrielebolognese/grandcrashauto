@@ -35,6 +35,9 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
   time = 0;
   private spawnT = 0;
   private lastTally = -1e9;
+  private pileAt = -1e9;
+  pileCount = 0;
+  private slowT = 0;
   private prevPos = new THREE.Vector3();
   private havePrev = false;
 
@@ -44,6 +47,7 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
     this.heatS.mode = m === 'off' || m === 'max' ? m : 'on';
     this.squad = new Units(ctx, this.P);
     this.squad.onDeath = (u) => this.onUnitDeath(u);
+    this.squad.onPileup = (p) => this.pileup(p);
     this.blocks = new Roadblocks(ctx, this.P, this.squad);
     this.blocks.onSmash = () => this.heatS.add(0.5);
     this.rescue = new Emergency(ctx, this.P, this.squad);
@@ -62,7 +66,8 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
     this.offs.push(
       ev.on('impact', (e) => {
         if (e.other?.kind !== 'parkedCar' || e.strength < POLICE.heat.impactMin) return;
-        const u = this.squad.nearest(e.position, 8);
+        const fid = (e.other.data as { fleet?: number } | undefined)?.fleet;
+        const u = fid !== undefined ? this.squad.byFleetId(fid) : null;
         if (u) {
           if (u.hitCd <= 0) {
             u.hitCd = 3;
@@ -173,6 +178,10 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
     this.blocks.update(dt, this.heatS.level);
     this.rescue.update(dt);
     this.choppers(dt);
+    if (this.slowT > 0) {
+      this.slowT -= this.ctx.engine.realDt;
+      if (this.slowT <= 0) this.ctx.game.holdTimeScale('police.pileup', null);
+    }
   }
 
   uiUpdate(): void {
@@ -280,6 +289,18 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
     u.nav.reset();
   }
 
+  /** Two units piled into each other near you: a slow-mo beat (≤ 1 per 8 s). */
+  private pileup(p: THREE.Vector3): void {
+    if (this.time - this.pileAt < 8) return;
+    this.pileAt = this.time;
+    this.pileCount++;
+    this.ctx.events.emit('toast', { text: '🚓💥🚓 PILE-UP!' });
+    if (p.distanceToSquared(this.P.pos) < 70 * 70) {
+      this.ctx.game.holdTimeScale('police.pileup', 0.4);
+      this.slowT = 0.9;
+    }
+  }
+
   private onUnitDeath(u: Unit): void {
     if (u.scene >= 0) this.rescue.onDeath(u);
     if (u.d < 150 && (u.role === 'chase' || u.role === 'block')) this.heatS.add(POLICE.heat.policeKill);
@@ -329,7 +350,7 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
 
   json(): Record<string, unknown> {
     return { heat: this.heatS.level, heatValue: Math.round(this.heatS.value * 100) / 100, mode: this.heatS.mode, units: this.units(), cap: this.cap,
-      roadblocks: this.blocks.count, smashed: this.blocks.smashedTotal,
+      roadblocks: this.blocks.count, smashed: this.blocks.smashedTotal, pileups: this.pileCount,
       emergency: { scenes: this.rescue.active, dispatched: this.rescue.dispatched, firesOut: this.rescue.firesOut },
       heli: this.heli?.state ?? 'off', news: this.news?.state ?? 'off',
       newsCam: this.newsCam ? { x: Math.round(this.cam.position.x), y: Math.round(this.cam.position.y), z: Math.round(this.cam.position.z) } : null };
@@ -344,5 +365,6 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
     this.news?.dispose();
     this.squad.clear();
     this.hud.dispose();
+    this.ctx.game.holdTimeScale('police.pileup', null);
   }
 }

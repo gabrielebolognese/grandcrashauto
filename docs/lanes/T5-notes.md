@@ -588,6 +588,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     [speed N]` (+ `ramp open|close` → P05's `heliramp`: T5 hook renamed heli's command in heli/agent.ts), places
     `ramp-…`, god World → Stunt ramps, Codex R05, state `features.ramps`, endpoint `features/R05.md`.
 
+- **R06 Police & emergency** (`src/features/police/`, feature `police`, slot preVehicle order 5, `ctx.features.police`):
+  - `Heat.ts` float 0..5.99 (level = floor; mode off/on/max), gains from `impact` (other.kind parkedCar, strength ≥
+    0.35; a police unit = tag `data.fleet` id → `byFleetId`), `npcHit`, `blast`; Y13 `damageTally` per 10 s window
+    (while tallies flow the fallback gains are skipped), −1 / 25 s quiet, `wanted N` holds 60 s, lost after 20 s
+    without LOS once they had contact. Events `police.heatChanged / emergencyDispatched / roadblockSmashed`.
+  - `Units.ts`: units = V01 fleet vehicles (`police`, own defs `policesuv` / `swatvan` / `armored` in defs.ts,
+    `firetruck`, `ambulance`) driven by writing `heading` / `speed` (fleet cruise AI) in OUR fixedUpdate (preVehicle
+    runs before fleet's postVehicle). `pinned = true` (fleet budget leaves them alone), physicsBudget priority 9.
+    Retarget 10 Hz staggered: road mode = `nav.ts` RoadFollower on R04's LaneNetwork (ABSOLUTE; greedy junction pick
+    toward the goal, inner lane, overtakes via `nav.lat` from `sim.queryNear`), direct mode (< 120 m + LOS ray 2 Hz):
+    intercept / follow (domino gaps at heat ≥ 3) / PIT (impulse shove alongside the rear wheel) / box-in (swat) / ram
+    (armored). Catch-up impulse when out of view > 70 m. Stuck → reverse 1.5 s or despawn unseen. Spawn ring 260–420 m
+    (`findSpot`: on the network, out of view, ≤ 440 m from you = inside the collider stream). Sirens = F11
+    `cineSirens.attach` (duck-typed off ctx.audio) for the nearest 3; light bars = `LIGHT.beacon` (0 draws).
+    Pile-up: two units with Δv > 9 m/s within 10 m inside 0.6 s → toast + 0.4× slow-mo.
+  - `Roadblock.ts`: `walkAhead` straightest route 300–600 m, cars at 35° (role 'block', join the chase once passed),
+    2 InstancedMeshes (barriers / cones, noOriginShift, rest poses ABSOLUTE), bodies only within 380 m (created
+    sleeping), smash = a prop moved > 1.5 m. Heat 5: two fleet buses broadside.
+  - `Emergency.ts`: scenes (≤ 2, cooldown 25 s): fire + ambulance + cruiser (role 'respond' → park slot → 'parked'),
+    C01 crews (lookAppearance('crew') recoloured), droplet InstancedMesh (360, LOCAL + shifted), every 8 s of spray →
+    `fx.extinguish` (T5 hook in src/fx/Fx.ts: attached fires + fuel patches) + `fleet.extinguishNear` + `ctx.fire`.
+    Dead fire truck → `damage.debris.spawn` ladder + crews flee.
+  - `Chopper.ts`: own kinematic helicopters (police / news), 2 draws each + cone / pool ShaderMaterials (additive, no
+    light), D01 registered (shot down → spin, trail, fx.blast medium). `newsCam` for F03.
+  - Commands `police`, `wanted` (alias heat), `roadblock`, `emergency`, `newschopper`; spawnables `police.roadblock /
+    firetruck / ambulance` (group Traffic); god World → Police; Codex R06; endpoint `features/R06.md`.
+
 - **ASK-T1-mxqojj6m Z03 draw audit fixes:**
   - Towers (`src/towers/Towers.ts`): ALL towers draw through 3 objects: `towers-opaque` BatchedMesh (stone + gold in
     one material: per-vertex `aMetal` blends r0.92 m0 → r0.35 m0.7), `towers-crystal` BatchedMesh (transparent,

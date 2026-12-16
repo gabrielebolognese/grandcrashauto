@@ -33,7 +33,7 @@ export class Heat {
     this.value = Math.max(0, Math.min(5, Math.round(level)));
     this.quiet = 0;
     this.hold = POLICE.heat.holdS;
-    if (this.mode === 'off' && level > 0) this.mode = 'on';
+    if ((this.mode === 'off' && level > 0) || (this.mode === 'max' && level < 5)) this.mode = 'on';
   }
 
   /** Line of sight lost long enough: they give up. */

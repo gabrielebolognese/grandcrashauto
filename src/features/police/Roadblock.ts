@@ -5,6 +5,7 @@ import { G, groups } from '../../core/Physics';
 import { libMaterial } from '../../core/materials';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
+import type { FleetVehicleHandle } from '../fleet/types';
 import { POLICE } from './config';
 import { RoadFollower, walkAhead } from './nav';
 import type { PlayerInfo, Unit, Units, UnitKind } from './Units';
@@ -38,6 +39,8 @@ interface Block {
   tz: number;
   props: Prop[];
   cars: Unit[];
+  /** Heat 5: parked buses broadside behind the cars (plain fleet vehicles). */
+  buses: FleetVehicleHandle[];
   t: number;
   live: boolean;
   smashed: boolean;
@@ -232,7 +235,7 @@ export class Roadblocks {
     const R = POLICE.roadblock;
     const rx = -tz, rz = tx; // right of travel
     const yawT = Math.atan2(tx, tz);
-    const b: Block = { id: this.nextId++, cx: x, cy: y, cz: z, tx, tz, props: [], cars: [], t: 0, live: false, smashed: false, done: false, doneT: 0 };
+    const b: Block = { id: this.nextId++, cx: x, cy: y, cz: z, tx, tz, props: [], cars: [], buses: [], t: 0, live: false, smashed: false, done: false, doneT: 0 };
     hw = Math.max(4.5, Math.min(hw, 14));
     // cars across the road, 35° off square, alternating
     const nCars = Math.max(2, Math.min(4, hw > 9 ? R.cars + 1 : R.cars));
@@ -243,6 +246,14 @@ export class Roadblocks {
       const yaw = yawT + (i % 2 ? 1 : -1) * (Math.PI / 2 - 0.61);
       const u = this.squad.spawn(kind, 'block', { x: x + rx * l, y, z: z + rz * l, yaw, nav: null }, 0);
       if (u) b.cars.push(u);
+    }
+    // heat 5: a barricade of parked buses broadside 10 m behind the cars
+    if (level >= 5 && this.ctx.fleet) {
+      for (const sgn of [-1, 1]) {
+        _p.set(x + tx * 10 + rx * sgn * hw * 0.42 - this.ctx.origin.offset.x, y + 0.3, z + tz * 10 + rz * sgn * hw * 0.42 - this.ctx.origin.offset.z);
+        const h = this.ctx.fleet.spawn('bus', { position: _p, yaw: yawT + Math.PI / 2 + (Math.random() - 0.5) * 0.2 }, { ai: 'parked' });
+        if (h) b.buses.push(h);
+      }
     }
     // barriers 8 m in front of the cars, across the road
     const nB = R.barriers;
@@ -436,6 +447,8 @@ export class Roadblocks {
     }
     b.props.length = 0;
     for (const u of b.cars) if (!u.removed && u.role === 'block') this.squad.release(u, false);
+    for (const h of b.buses) if (h.alive && !this.squad.inView(h.position.x, h.position.y, h.position.z, 300)) h.despawn();
+    b.buses.length = 0;
     this.dirty = true;
   }
 

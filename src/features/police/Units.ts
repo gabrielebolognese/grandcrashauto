@@ -61,6 +61,11 @@ export class Unit {
   parkedT = 0;
   leaveT = 0;
   removed = false;
+  /** Last frame's velocity (crash detection) and the game time of its last hard hit. */
+  lvx = 0;
+  lvy = 0;
+  lvz = 0;
+  crashT = -1e9;
   constructor(
     readonly v: FleetVehicle,
     readonly kind: UnitKind,
@@ -112,6 +117,9 @@ export class Units {
   contact = false;
   /** Called when a unit dies (kind, LOCAL position, was it near you). */
   onDeath: ((u: Unit) => void) | null = null;
+  /** Two units crashed into each other near you (LOCAL midpoint). */
+  onPileup: ((p: THREE.Vector3) => void) | null = null;
+  private pileP = new THREE.Vector3();
 
   constructor(
     private ctx: GameContext,
@@ -293,6 +301,21 @@ export class Units {
           this.release(u, !u.visible);
           this.list.splice(i, 1);
           continue;
+        }
+      }
+      // a hard hit this frame (Δv > 9 m/s): two units within 10 m hit at once = a police pile-up
+      const pv = v.preVel;
+      const ddx = pv.x - u.lvx, ddy = pv.y - u.lvy, ddz = pv.z - u.lvz;
+      u.lvx = pv.x;
+      u.lvy = pv.y;
+      u.lvz = pv.z;
+      if (u.age > 1 && ddx * ddx + ddy * ddy + ddz * ddz > 81 && u.d < 120) {
+        u.crashT = time;
+        for (const o of this.list) {
+          if (o === u || o.removed || time - o.crashT > 0.6 || o.v.position.distanceToSquared(v.position) > 100) continue;
+          this.pileP.addVectors(o.v.position, v.position).multiplyScalar(0.5);
+          this.onPileup?.(this.pileP);
+          break;
         }
       }
       if (u.role === 'chase') {
@@ -612,6 +635,12 @@ export class Units {
   /** Units' LOCAL positions + kinds for state / HUD. */
   forEach(fn: (u: Unit) => void): void {
     for (const u of this.list) if (!u.removed) fn(u);
+  }
+
+  /** The unit driving fleet vehicle #id (collider tag data.fleet). */
+  byFleetId(id: number): Unit | null {
+    for (const u of this.list) if (!u.removed && u.v.id === id) return u;
+    return null;
   }
 
   /** Nearest unit within r of a LOCAL point (hit detection). */

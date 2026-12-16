@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 602 · 2026-12-16
+Endpoint version: 603 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5145,9 +5145,12 @@ arrests you: they just chase and crash. `wanted 3` sets the level directly.
 - **Units by level:** 1 = one cruiser following ~20 m behind · 2 = three cruisers, the two nearest try PIT rams at
   your rear wheel (6 s cooldown each) · 3 = 4 units in a tight domino line (one brakes, the next rear-ends it) ·
   4 = 6 units + 2 tactical vans (Corvan Bastion) that overtake and brake in front of you · 5 = 8 units + the armoured
-  Ferro Rampart ram truck. Units spawn 260–420 m away on the road network, out of view, drive the lanes (overtaking
+  Ferro Rampart ram truck, and roadblocks get a barricade of two parked buses broadside behind the cars.
+  Units spawn 260–420 m away on the road network, out of view, drive the lanes (overtaking
   traffic) and leave them for an intercept once you are in sight within ~120 m. They are real fleet cars with full
   damage: they dent, lose panels, burn and blow up. Caps: 14 units desktop high, 8 medium, 4 low / phones.
+- **Pile-ups:** two units slamming into each other within 10 m of each other near you = "🚓💥🚓 PILE-UP!" and a
+  0.4× slow-mo beat (at most one per 8 s; counted in `pileups`). Brake hard in front of a domino line to start one.
 - **Roadblocks (heat ≥ 3, every 45 s, or `roadblock`):** 300–600 m ahead on your route (the straightest road on
   from yours): 3–4 units parked across the road at 35°, 6 striped sawhorse barriers 8 m in front, a taper of 8 cones
   16–32 m before. Barriers (18 kg) and cones (3.5 kg) are light physics props: smash through and they fly ("💥
@@ -5177,7 +5180,7 @@ Commands:
   `spawn police.ambulance ahead 60` (a responding vehicle drives to that spot). God menu: World → Police (mode,
   wanted level, Roadblock ahead, Call fire & rescue here).
 
-State: `gca.json().features.police = { heat, heatValue, mode, units: [{ kind, role, d }], cap, roadblocks, smashed,
+State: `gca.json().features.police = { heat, heatValue, mode, units: [{ kind, role, d }], cap, roadblocks, smashed, pileups,
 emergency: { scenes, dispatched, firesOut }, heli, news, newsCam: {x,y,z}|null }` (role chase / block / respond /
 parked / leave, d = metres from you; heli / news = off / in / on / out / down). Events: `police.heatChanged {level,
 prev}`, `police.emergencyDispatched {position}`, `police.roadblockSmashed {position}`.
@@ -7888,6 +7891,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v603 · 2026-12-16:** R06: two police cars slamming into each other near you trigger a PILE-UP slow-mo beat; at wanted 5 roadblocks add a barricade of parked buses. Try: wanted 5, then brake hard in front of the chasing line.
 
 - **v602 · 2026-12-16:** Phones now draw distant terrain and trees with coarser detail (smaller fine-detail ring, slower view growth when flying, cap 5.5 km), cutting terrain triangles on hero / heli / ship views. Desktop is unchanged.
 
