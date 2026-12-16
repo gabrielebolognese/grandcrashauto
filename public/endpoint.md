@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 307 · 2026-12-16
+Endpoint version: 308 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4291,6 +4291,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v308 · 2026-12-16:** Internal: the harbour containers, crane pieces and scatter-collider hits no longer create garbage every frame (smoother long sessions). Nothing new to try.
 
 - **v307 · 2026-12-16:** Gusts now roll across the farmland's wheat, canola and corn in bright waves of bent stalks, faster in a stronger wind (best seen 100–300 m up: biome go farmland agl 200; weather storm makes them race). Orchards and scarecrows trimmed to stay light on phones.
 

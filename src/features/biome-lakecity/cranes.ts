@@ -70,6 +70,11 @@ interface PoolBox {
 const _p = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _axis = new THREE.Vector3();
+// Rapier getter targets (no per-frame garbage)
+const _rt = new THREE.Vector3();
+const _rv = new THREE.Vector3();
+const _ra = new THREE.Vector3();
+const _rq = new THREE.Quaternion();
 const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _ma = new THREE.Matrix4();
@@ -512,22 +517,22 @@ export class Harbour {
     for (const p of this.pool) {
       if (!p.active || !p.body) continue;
       p.t += dt;
-      const t = p.body.translation();
+      const t = p.body.translation(_rt);
       const sub = Math.min(1, Math.max(0, (0.6 - (t.y - HALF_CONTAINER)) / BOX.h));
       if (sub > 0) {
         if (!p.splashed) {
           p.splashed = true;
-          const v = p.body.linvel();
+          const v = p.body.linvel(_rv);
           ctx.fx.splash?.({ position: new THREE.Vector3(t.x, 0.2, t.z), velocity: new THREE.Vector3(v.x, Math.min(-3, v.y), v.z), size: 3.2 });
         }
         p.wet += dt;
         const flood = Math.max(0, 1 - p.wet / 40);
         const lift = 9000 * 9.81 * sub * (0.55 + 1.6 * flood); // floats while dry inside, then sinks
         p.body.applyImpulse({ x: 0, y: lift * dt, z: 0 }, true);
-        const v = p.body.linvel();
+        const v = p.body.linvel(_rv);
         const k = Math.min(1, 1.6 * sub * dt);
         p.body.setLinvel({ x: v.x * (1 - k), y: v.y * (1 - k * 1.5), z: v.z * (1 - k) }, true);
-        const a = p.body.angvel();
+        const a = p.body.angvel(_ra);
         p.body.setAngvel({ x: a.x * (1 - k), y: a.y * (1 - k), z: a.z * (1 - k) }, true);
       }
       if (t.y < -9 || t.y < groundY(ctx, t.x, t.z) - 4) this.release(p);
@@ -578,8 +583,8 @@ export class Harbour {
           if (!b.isDynamic()) continue;
           if (b.isSleeping() && c.settleT > 2) continue;
           moving = true;
-          const t = b.translation();
-          const r = b.rotation();
+          const t = b.translation(_rt);
+          const r = b.rotation(_rq);
           _ma.compose(_v3.set(t.x - S.rx, t.y, t.z - S.rz), _qa.set(r.x, r.y, r.z, r.w), _s3.set(1, 1, 1));
           batch.setMatrixAt(c.inst[k], _ma);
           // no terrain collider out here (the player is far): rest on the analytic ground, then freeze
@@ -594,8 +599,8 @@ export class Harbour {
     }
     for (const p of this.pool) {
       if (!p.active || !p.body) continue;
-      const t = p.body.translation();
-      const r = p.body.rotation();
+      const t = p.body.translation(_rt);
+      const r = p.body.rotation(_rq);
       _qa.set(r.x, r.y, r.z, r.w);
       _ma.compose(_v3.set(t.x - S.rx, t.y, t.z - S.rz), _qa, _s3.set(1, 1, 1));
       _mb.makeTranslation(0, -HALF_CONTAINER, 0).premultiply(_ma);

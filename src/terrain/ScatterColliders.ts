@@ -73,6 +73,8 @@ const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _push = new THREE.Vector3();
+const _rv = new THREE.Vector3(); // Rapier getter targets (no per-frame garbage)
+const _rt = new THREE.Vector3();
 
 export class ScatterColliders {
   private recs = new Map<number, Map<number, ColRec>>();
@@ -220,8 +222,8 @@ export class ScatterColliders {
       if (!(m > 0)) continue;
       const dv = (h.force * dt) / m;
       const beh = BEHAVIOUR[rec.t];
-      const v = body.linvel();
-      const p = body.translation();
+      const v = body.linvel(_rv);
+      const p = body.translation(_rt);
       // pushed from the hitter toward the thing (horizontal)
       let px = rec.ax - off.x - p.x;
       let pz = rec.az - off.z - p.z;
