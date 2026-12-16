@@ -204,10 +204,10 @@ registerChaosEvent({
   weight: 1.4,
   minLevel: 2,
   cooldown: 40,
-  place: 'ground',
-  range: [1, 2],
-  rangeFlying: [1, 2],
-  nearMiss: true,
+  // the burst crackles all around you (F05 picks the strike points); the event itself is marked out in front
+  place: 'any',
+  range: [150, 400],
+  rangeFlying: [300, 900],
   favour: false,
   needs: (ctx) => !!ctx.features.lightning,
   headline: 'Lightning storm erupts all around you',
@@ -409,7 +409,7 @@ registerChaosEvent({
   minLevel: 1,
   cooldown: 35,
   place: 'land',
-  range: [450, 1100],
+  range: [450, 900],
   rangeFlying: [700, 2500],
   needs: (ctx) => {
     const s = skyPlanes(ctx);
@@ -604,7 +604,7 @@ registerChaosEvent({
   minLevel: 3,
   cooldown: 50,
   place: 'land',
-  range: [110, 420],
+  range: [150, 450],
   rangeFlying: [300, 1100],
   needs: (ctx) => !!ctx.fleet,
   headline: (w) => `It's raining cars ${w.label}`,

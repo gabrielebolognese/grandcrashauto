@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 105 · 2026-12-16
+Endpoint version: 106 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1718,6 +1718,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v106 · 2026-12-16:** Chaos lightning bursts, raining cars and falling planes now always come down 150-900 m from you, in front of the camera, so you never miss one. Try: chaos wild and keep driving.
 
 - **v105 · 2026-12-16:** God menu polish (G01): Teleport cards show a compass needle pointing at the place from where you look ("3.2 km, behind you, left"), the card you pick flies at the screen as the menu drops away, the header shows the world crawling at 15 % (🧊 when frozen), and the phone bar is compact enough for two rows of big tiles.
 
