@@ -12,12 +12,25 @@ import { BuildingRenderer } from './render/Buildings';
 import { AirportRenderer } from './render/AirportRenderer';
 import { ConcertStage } from './render/ConcertStage';
 import { buildHighwayMeshes } from './render/HighwayMesh';
+import type { GeoBuilder } from './render/GeoBuilder';
 import { createGroundMaterial } from './render/materials';
 import { WorldPhysics } from './WorldPhysics';
 import { WorldDebug } from './WorldDebug';
 import { len2 } from '../core/math';
 import { setUpdateRange } from '../core/nogc';
 import { reportError } from '../core/debugOverlay';
+
+/** ASK-T1 (Z07-b) phone budget: highway cell size (m), min distance (m) highway cells stay drawn on phones, and the
+ *  distance (m) beyond which phones drop tiny building trims. */
+const HW_CELL = 128;
+const MOBILE_HW_MIN = 420;
+const MOBILE_TRIM_DIST = 150;
+interface CellBatch {
+  mesh: THREE.BatchedMesh;
+  ids: number[];
+  cx: Float64Array;
+  cz: Float64Array;
+}
 
 const SURF_NAMES: SurfaceMaterial[] = ['asphalt', 'concrete', 'grass', 'sand', 'water', 'metal'];
 
@@ -47,6 +60,12 @@ export class World implements IWorld {
    *  world-space LOCAL with identity instance matrices, so the material's vWPos (modelMatrix * transformed) holds. */
   private groundBatch!: THREE.BatchedMesh;
   private gbVerts = 98304;
+  /** ASK-T1 (Z07-b): ground batch instance per loaded chunk, the loaded-but-hidden ring, the last focus chunk + radius. */
+  private gInst = new Map<string, number>();
+  private gHidden = new Set<string>();
+  private gFx = 0;
+  private gFz = 0;
+  private gR = 0;
   private gbIdx = 196608;
   private queue: string[] = [];
   private buildings!: BuildingRenderer;
@@ -94,14 +113,10 @@ export class World implements IWorld {
       }
       return true;
     });
-    const hwMesh = new THREE.Mesh(hwb.vis.toGeometry(), this.groundMat);
-    hwMesh.receiveShadow = true;
-    hwMesh.name = 'world-highway';
-    const hwHigh = new THREE.Mesh(hwb.visHigh.toGeometry(), this.groundMat);
-    hwHigh.castShadow = true;
-    hwHigh.receiveShadow = true;
-    hwHigh.name = 'world-highway-elevated';
-    this.root.add(hwMesh, hwHigh);
+    // ASK-T1 (Z07-b): the highway ring as per-cell BatchedMeshes (one draw each, culled per cell: frustum on every
+    // tier, + distance on phones) instead of two city-wide meshes always drawn whole (34k tris)
+    this.hwCells = [this.cellBatch(hwb.vis, 'world-highway', false), this.cellBatch(hwb.visHigh, 'world-highway-elevated', true)];
+    for (const b of this.hwCells) this.root.add(b.mesh);
     this.buildHwMask();
 
     this.phys = new WorldPhysics(this.ctx.physics);
@@ -109,7 +124,9 @@ export class World implements IWorld {
     this.stats.physMs = performance.now() - t1;
 
     // buildings
-    this.buildings = new BuildingRenderer(layout.boxParts, layout.roofs, layout.tanks, CONFIG.world.chunkSize);
+    const mob = this.ctx.quality.isMobile;
+    this.buildings = new BuildingRenderer(layout.boxParts, layout.roofs, layout.tanks, CONFIG.world.chunkSize, undefined, undefined, undefined, { tankSegs: mob ? 7 : 12 });
+    this.buildings.trimDist = mob ? MOBILE_TRIM_DIST : 0; // ASK-T1 (Z07-b): phones drop far tiny trims
     this.ctx.env.patchMaterial?.(this.buildings.facade, 'building');
     this.ctx.env.patchMaterial?.(this.buildings.roofMat, 'building');
     this.root.add(this.buildings.group);
@@ -156,6 +173,7 @@ export class World implements IWorld {
 
     this.ctx.events.on('qualityChanged', () => {
       this.focusChunk = '';
+      this.hwCullX = NaN; // re-cull the highway cells with the new view distance
     });
 
     if (new URLSearchParams(location.search).has('worlddebug')) {
@@ -217,16 +235,22 @@ export class World implements IWorld {
     }
     want.sort((a, b) => a.d - b.d);
     this.queue = want.map((w) => w.k);
-    // unload with hysteresis (r + 1)
+    this.gFx = fcx;
+    this.gFz = fcz;
+    this.gR = r;
+    // unload with hysteresis (r + 1); ASK-T1 (Z07-b): the hysteresis ring stays loaded but HIDDEN (drawn by the LOD
+    // layer): after a teleport / drive it was up to 24 extra detail chunks (~25k tris on phones)
     for (const [k, gid] of this.loaded) {
       const [cx, cz] = k.split(',').map(Number);
       const d = Math.max(Math.abs(cx - fcx), Math.abs(cz - fcz));
       if (d > r + 1 || this.altitudeMode > 0) {
         if (gid >= 0) this.groundBatch.deleteGeometry(gid);
         this.loaded.delete(k);
+        this.gInst.delete(k);
+        this.gHidden.delete(k);
         this.lodDirty = true;
         this.bldDirty = true;
-      }
+      } else this.setGroundShown(k, d <= r);
     }
     this.bldDirty = true;
   }
@@ -236,16 +260,27 @@ export class World implements IWorld {
     const geo = this.chunks.buildDetail(cx, cz);
     let gid = -1;
     if (geo) {
-      gid = this.addGround(geo);
+      gid = this.addGround(geo, k);
       geo.dispose();
     }
     this.loaded.set(k, gid);
+    this.setGroundShown(k, Math.max(Math.abs(cx - this.gFx), Math.abs(cz - this.gFz)) <= this.gR);
     this.lodDirty = true;
     this.bldDirty = true;
   }
 
+  /** ASK-T1 (Z07-b): show a loaded chunk's detail, or hide it and let the LOD layer draw it. */
+  private setGroundShown(k: string, on: boolean): void {
+    if (on !== this.gHidden.has(k)) return;
+    if (on) this.gHidden.delete(k);
+    else this.gHidden.add(k);
+    const iid = this.gInst.get(k);
+    if (iid !== undefined) this.groundBatch.setVisibleAt(iid, on);
+    this.lodDirty = true;
+  }
+
   /** One chunk geometry into the ground batch (full: repack freed ranges, then grow). -1 = failed. */
-  private addGround(geo: THREE.BufferGeometry): number {
+  private addGround(geo: THREE.BufferGeometry, k: string): number {
     const b = this.groundBatch;
     const nv = geo.getAttribute('position').count, ni = geo.getIndex()?.count ?? 0;
     let gid = -1;
@@ -268,7 +303,7 @@ export class World implements IWorld {
     }
     if (gid < 0) return -1;
     try {
-      b.addInstance(gid); // identity matrix: the geometry is already in root space
+      this.gInst.set(k, b.addInstance(gid)); // identity matrix: the geometry is already in root space
     } catch (err) {
       reportError('[world] ground batch instance failed', err);
       b.deleteGeometry(gid);
@@ -284,7 +319,7 @@ export class World implements IWorld {
       const arr = idx.array as Uint32Array;
       let n = 0;
       for (const [k, [start, count]] of this.lodRanges) {
-        if (this.loaded.has(k)) continue;
+        if (this.loaded.has(k) && !this.gHidden.has(k)) continue;
         arr.set(this.lodIndex.subarray(start, start + count), n);
         n += count;
       }
@@ -355,8 +390,59 @@ export class World implements IWorld {
       if (performance.now() - t0 > 3) break;
     }
     this.applyStreamingChanges();
+    this.cullHighway();
     this.airport?.update(this.focusAbs.x, this.focusAbs.z, this.ctx.engine.size.height);
     this.concert?.update(this.ctx.engine.camera.position);
+  }
+
+  // ── ASK-T1 (Z07-b): highway cells ──
+  private hwCells: CellBatch[] = [];
+  private hwCullX = NaN;
+  private hwCullZ = NaN;
+  private hwCullR = -1;
+
+  /** A GeoBuilder split into HW_CELL cells, one BatchedMesh geometry + instance each (geometry stays root-space). */
+  private cellBatch(gb: GeoBuilder, name: string, cast: boolean): CellBatch {
+    const cells = [...gb.splitCells(HW_CELL).values()].filter((c) => c.gb.idx.length > 0);
+    let nv = 0, ni = 0;
+    for (const c of cells) {
+      nv += c.gb.pos.length / 3;
+      ni += c.gb.idx.length;
+    }
+    const mesh = new THREE.BatchedMesh(Math.max(1, cells.length), Math.max(3, nv), Math.max(3, ni), this.groundMat);
+    mesh.name = name;
+    mesh.frustumCulled = false; // spans the city; per-cell culling
+    mesh.perObjectFrustumCulled = true;
+    mesh.sortObjects = false;
+    mesh.receiveShadow = true;
+    mesh.castShadow = cast;
+    const ids: number[] = [], cx: number[] = [], cz: number[] = [];
+    for (const c of cells) {
+      const g = c.gb.toGeometry();
+      try {
+        ids.push(mesh.addInstance(mesh.addGeometry(g)));
+        cx.push((c.cx + 0.5) * HW_CELL);
+        cz.push((c.cz + 0.5) * HW_CELL);
+      } catch (err) {
+        reportError(`[world] ${name} cell failed`, err);
+      }
+      g.dispose();
+    }
+    return { mesh, ids, cx: Float64Array.from(cx), cz: Float64Array.from(cz) };
+  }
+
+  /** Phones: highway cells beyond the view distance are hidden (all shown at altitude / on desktop). Cheap: ~100
+   *  cells, only when the focus moved 24 m or the radius changed. */
+  private cullHighway(): void {
+    const R = this.ctx.quality.isMobile && this.altitudeMode === 0 ? Math.max(MOBILE_HW_MIN, (this.ctx.quality.current.viewDistance ?? 300) * 1.7) : 0;
+    const fx = this.focusAbs.x, fz = this.focusAbs.z;
+    if (R === this.hwCullR && len2(fx - this.hwCullX, fz - this.hwCullZ) < 24) return;
+    this.hwCullR = R;
+    this.hwCullX = fx;
+    this.hwCullZ = fz;
+    const half = HW_CELL * 0.71;
+    for (const b of this.hwCells)
+      for (let i = 0; i < b.ids.length; i++) b.mesh.setVisibleAt(b.ids[i], R <= 0 || len2(b.cx[i] - fx, b.cz[i] - fz) - half < R);
   }
 
   // ── T6 hook (D02): destructible cities (src/features/citydamage) read a lot's render parts and hide its instances ──
@@ -561,7 +647,11 @@ export class World implements IWorld {
     this.concert?.dispose();
     this.ctx.engine.scene.remove(this.root);
     this.groundBatch.dispose();
+    for (const b of this.hwCells) b.mesh.dispose();
+    this.hwCells.length = 0;
     this.loaded.clear();
+    this.gInst.clear();
+    this.gHidden.clear();
     this.lodMesh.geometry.dispose();
     this.airport?.dispose();
     this.buildings.dispose();

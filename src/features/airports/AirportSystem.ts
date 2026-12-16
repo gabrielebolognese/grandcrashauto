@@ -493,11 +493,14 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
 
   /** Keep the nearest ≤ maxRendered remote sites within renderRadius loaded; near ones get physics + planes. */
   private chooseLoaded(): void {
-    const want = this.sitesNear(AIRPORTS.renderRadius, false).filter((e) => e.site.id !== 'home' && !this.failed.has(e.site.id)).slice(0, AIRPORTS.maxRendered);
+    // ASK-T1 (Z07-b): phones draw fewer, closer airports (the far ones sit in the fog anyway)
+    const mob = this.ctx.quality.isMobile;
+    const R = mob ? Math.min(AIRPORTS.renderRadius, AIRPORTS.mobileRenderRadius) : AIRPORTS.renderRadius;
+    const want = this.sitesNear(R, false).filter((e) => e.site.id !== 'home' && !this.failed.has(e.site.id)).slice(0, mob ? AIRPORTS.mobileMaxRendered : AIRPORTS.maxRendered);
     const keep = new Set(want.map((e) => e.site.id));
     for (const [id, rt] of this.sites) {
       const d = len2(rt.site.ax - this.focusAbs.x, rt.site.az - this.focusAbs.z);
-      if (!keep.has(id) && d > AIRPORTS.renderRadius + 1500 && rt !== this.flownSite) {
+      if (!keep.has(id) && (d > R + 1500 || (mob && this.sites.size > AIRPORTS.mobileMaxRendered + 1)) && rt !== this.flownSite) {
         this.unload(rt);
         this.sites.delete(id);
       }
@@ -530,10 +533,17 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   private plan(): void {
     this.refreshOrder();
     const fx = this.focusAbs.x, fz = this.focusAbs.z;
+    const mobFar = this.ctx.quality.isMobile ? AIRPORTS.mobileFarPlanesRadius : 0;
     let work = false;
     for (let k = 0; k < this.order.length; k++) {
       const rt = this.order[k];
       const pd = padDistance(rt.site, fx, fz);
+      if (mobFar > 0 && rt.rendered && !rt.near && !rt.job) {
+        // ASK-T1 (Z07-b): phones keep the far parked-plane silhouettes only for close airports (hysteresis 500 m)
+        const shown = this.far.hasSite(rt.site.id);
+        if (shown && pd > mobFar + 500) this.far.removeSite(rt.site.id);
+        else if (!shown && pd < mobFar) this.showFar(rt);
+      }
       if (!rt.job) {
         const wantNear = pd < (rt.near ? AIRPORTS.nearRadius + 500 : AIRPORTS.nearRadius);
         if (!rt.rendered) this.startJob(rt, 'far');
@@ -653,7 +663,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       yield;
     }
     const m = this.materials();
-    const r = new AirportRenderer(rt.model, m.ground, m.facade, m.roof, { origin: { x: s.ax, z: s.az }, deferred: true, detailDist: AIRPORTS.detailDist, geo: rt.geo, sliceMs: AIRPORTS.sliceMs });
+    const r = new AirportRenderer(rt.model, m.ground, m.facade, m.roof, { origin: { x: s.ax, z: s.az }, deferred: true, detailDist: this.ctx.quality.isMobile ? AIRPORTS.mobileDetailDist : AIRPORTS.detailDist, geo: rt.geo, sliceMs: AIRPORTS.sliceMs });
     rt.geo = null;
     rt.renderer = r;
     r.group.name = `airport-${s.id}`;
@@ -670,6 +680,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   /** Far: the stands get instanced silhouettes (FarPlanes). */
   private showFar(rt: SiteRt): void {
     if (!rt.model || !rt.rendered || rt.near) return;
+    if (this.ctx.quality.isMobile && padDistance(rt.site, this.focusAbs.x, this.focusAbs.z) > AIRPORTS.mobileFarPlanesRadius) return; // ASK-T1 (Z07-b)
     this.far.addSite({ id: rt.site.id, name: rt.site.name, stands: rt.model.data.stands, wrecked: rt.wrecked });
   }
 

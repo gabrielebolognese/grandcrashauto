@@ -22,4 +22,10 @@ export const AIRPORTS = defineFeatureConfig('airports', {
   farMinLengthLow: 25,
   /** S02-b: map card "Take off here" / god menu: the plane you take off in when none was flown yet. */
   takeOffDefault: 'viper',
+  /** ASK-T1 (Z07-b phone tour): phones (quality.isMobile) draw fewer, closer remote airports: ≤ 2 within 8 km
+   *  (2 calls each: low mesh + lights), far parked-plane silhouettes only within 4 km, the detail mesh within 900 m. */
+  mobileRenderRadius: 8000,
+  mobileMaxRendered: 2,
+  mobileFarPlanesRadius: 4000,
+  mobileDetailDist: 900,
 });

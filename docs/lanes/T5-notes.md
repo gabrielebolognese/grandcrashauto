@@ -777,3 +777,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `CONFIG.quality.mobileScale.crowd` (0.5) when `ctx.quality.isMobile` (mins 40/4/4/16), re-run on `qualityChanged`;
   `sys.caps` → `fstate traffic` / `gca.json().features.traffic.caps`. Not mapped onto `quality.current.trafficCap`
   (different meaning: R04 cars are mostly instanced silhouettes, not bodies).
+
+- **Z07-b phone tris (ASK-T1-mxqq4s1m, city-drive downtown: world 113–129k, airports 23 draws / 58k)**:
+  - World: the city highway ring (34k tris, 2 city-wide meshes always drawn) is now 2 `BatchedMesh`es of 128 m cells
+    (`GeoBuilder.splitCells`, `World.cellBatch`): per-cell frustum culling on every tier + phones hide cells beyond
+    max(420, viewDistance × 1.7) at street level (`cullHighway`, re-culled per 24 m / radius change). The ground
+    streaming's hysteresis ring (r+1) stays LOADED but HIDDEN (`gHidden`, `setVisibleAt`) and the LOD layer draws it
+    (was up to 24 extra detail chunks after a teleport). Phones: `BuildingRenderer.trimDist` 150 m (tiny style-4 trims
+    < 3 m beyond it skipped at rebuild), tank cylinders 7 segments. Offline estimate downtown on a phone: ~40–55k.
+    Tried and reverted: an open-bottom building box (raised trims / awnings would show holes from below).
+  - Airports: `AIRPORTS.mobileRenderRadius` 8 km / `mobileMaxRendered` 2 (2 calls each), FarPlanes only within
+    `mobileFarPlanesRadius` 4 km (toggled in `plan()` with 500 m hysteresis; `showFar` guards), `mobileDetailDist` 900.
+  - Measuring without a browser: a vite `createServer({ server: { middlewareMode: true } })` + `ssrLoadModule` script
+    can run `generateCity` / `ChunkBuilder` / `buildHighwayMeshes` in node to count triangles (no DOM needed).

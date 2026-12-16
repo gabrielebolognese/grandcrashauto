@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 613 · 2026-12-17
+Endpoint version: 614 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5443,6 +5443,8 @@ Scenes:
   Altiports are ring-1+ airports (40 km+ from the city): `airports 30 altiport` lists the ones around you.
 - **From a flat world (G07):** airports are not there (they unload). `airport takeoff`, `airport fly …`, `fly <type> at
   <airport>` and the map's "Take off here" bring Earth back first behind their fade, then start you on the runway / stand.
+- **Phones (quality.isMobile):** at most 2 remote airports are drawn, within 8 km; parked-plane silhouettes only within
+  4 km, the detail mesh within 900 m. Film airport skylines from far away on a desktop viewport.
 
 ### S03 · Big farms
 
@@ -8012,6 +8014,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v614 · 2026-12-17:** Phones draw far less of the city's highway ring and distant airports (culled per 128 m cell, max 2 remote airports within 8 km, silhouettes within 4 km); desktop also gets per-cell highway culling. Nothing to press: drive downtown on a phone.
 
 - **v613 · 2026-12-17:** Fly or drive fast past the giant ribs in the Bone wastes and each one sings its note and lights up: a slalom through a rib cage plays a tune. Cage ribs are now ~100 m apart for jet slaloms. Try: ribs go air viper speed 190.
 

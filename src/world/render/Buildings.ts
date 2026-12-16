@@ -53,8 +53,10 @@ export class BuildingRenderer {
   private dist: Float32Array;
   /** Detail level: 0 full, 1 = skip small parts (high altitude). */
   detail = 0;
+  /** ASK-T1 (Z07-b): > 0 = tiny trims (style 4, < 3 m tall) farther than this (m) from the focus are skipped (phones). */
+  trimDist = 0;
 
-  constructor(parts: BoxPart[], roofs: RoofPart[], tanks: TankPart[], private chunkSize: number, facade?: THREE.Material, roofMat?: THREE.Material, tankMat?: THREE.Material) {
+  constructor(parts: BoxPart[], roofs: RoofPart[], tanks: TankPart[], private chunkSize: number, facade?: THREE.Material, roofMat?: THREE.Material, tankMat?: THREE.Material, opts?: { tankSegs?: number }) {
     this.facade = (facade as THREE.MeshStandardMaterial) ?? createFacadeMaterial();
     this.roofMat = (roofMat as THREE.MeshStandardMaterial) ?? createRoofMaterial();
     this.tankMat = (tankMat as THREE.MeshStandardMaterial) ?? new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.1 });
@@ -125,7 +127,7 @@ export class BuildingRenderer {
       this.roofChunks.set(k, { m, c, count: list.length, lot: Int32Array.from(list, (r) => r.lot ?? -1) });
     }
 
-    const tankGeo = tankGeometry();
+    const tankGeo = tankGeometry(opts?.tankSegs ?? 12);
     this.tankMesh = new THREE.InstancedMesh(tankGeo, this.tankMat, Math.max(1, tanks.length));
     this.tankMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, tanks.length) * 3), 3);
     const tb = new Map<string, TankPart[]>();
@@ -164,6 +166,7 @@ export class BuildingRenderer {
     const ic = bm.instanceColor!;
     this.last = { loaded, x: focusX, z: focusZ };
     const hid = this.hiddenLots.size > 0;
+    const td2 = this.trimDist * this.trimDist;
     // gather candidates
     const srcs: { pk: Packed; i: number }[] = [];
     let n = 0;
@@ -175,8 +178,10 @@ export class BuildingRenderer {
         if (!full && !pk.tower[i]) continue;
         if (this.detail > 0 && pk.st[i * 4] === 4 && pk.m[i * 16 + 5] < 3) continue; // tiny trims at altitude
         if (hid && this.hiddenLots.has(pk.lot[i])) continue; // T6 hook (D02)
+        const d2 = (pk.cx[i] - focusX) ** 2 + (pk.cz[i] - focusZ) ** 2;
+        if (td2 > 0 && d2 > td2 && pk.st[i * 4] === 4 && pk.m[i * 16 + 5] < 3) continue; // ASK-T1 (Z07-b): far trims (phones)
         srcs.push({ pk, i });
-        this.dist[n] = (pk.cx[i] - focusX) ** 2 + (pk.cz[i] - focusZ) ** 2;
+        this.dist[n] = d2;
         this.order[n] = n;
         n++;
       }
@@ -309,10 +314,10 @@ function gableGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-function tankGeometry(): THREE.BufferGeometry {
+function tankGeometry(segs: number): THREE.BufferGeometry {
   // water tank on legs: cylinder r=1 (scaled) h=0.75 on top of 0.25 legs + cone cap
-  const body = new THREE.CylinderGeometry(1, 1, 0.62, 12, 1).translate(0, 0.25 + 0.31, 0);
-  const cap = new THREE.ConeGeometry(1.05, 0.22, 12, 1).translate(0, 0.25 + 0.62 + 0.11, 0);
+  const body = new THREE.CylinderGeometry(1, 1, 0.62, segs, 1).translate(0, 0.25 + 0.31, 0);
+  const cap = new THREE.ConeGeometry(1.05, 0.22, segs, 1, true).translate(0, 0.25 + 0.62 + 0.11, 0);
   const legs = new THREE.BoxGeometry(1.5, 0.25, 0.12).translate(0, 0.125, 0);
   const legs2 = new THREE.BoxGeometry(0.12, 0.25, 1.5).translate(0, 0.125, 0);
   const geos = [body, cap, legs, legs2].map((g) => g.toNonIndexed());

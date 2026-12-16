@@ -210,6 +210,38 @@ export class GeoBuilder {
     }
   }
 
+  /**
+   * ASK-T1 (Z07-b): split into square cells of `cs` m by triangle centroid in ONE pass (exact, no clipping): the
+   * key is `${cx},${cz}` (cell indices). Used to batch the city highway so it can be culled per cell.
+   */
+  splitCells(cs: number): Map<string, { gb: GeoBuilder; cx: number; cz: number }> {
+    const out = new Map<string, { gb: GeoBuilder; cx: number; cz: number; remap: Map<number, number> }>();
+    const SP = this.pos, SI = this.idx;
+    for (let i = 0; i < SI.length; i += 3) {
+      const a = SI[i], b = SI[i + 1], c = SI[i + 2];
+      const ix = Math.floor((SP[a * 3] + SP[b * 3] + SP[c * 3]) / 3 / cs);
+      const iz = Math.floor((SP[a * 3 + 2] + SP[b * 3 + 2] + SP[c * 3 + 2]) / 3 / cs);
+      const k = `${ix},${iz}`;
+      let cell = out.get(k);
+      if (!cell) out.set(k, (cell = { gb: new GeoBuilder(), cx: ix, cz: iz, remap: new Map() }));
+      const g = cell.gb, remap = cell.remap;
+      for (let q = 0; q < 3; q++) {
+        const v = SI[i + q];
+        let r = remap.get(v);
+        if (r === undefined) {
+          r = g.pos.length / 3;
+          g.pos.push(SP[v * 3], SP[v * 3 + 1], SP[v * 3 + 2]);
+          g.nrm.push(this.nrm[v * 3], this.nrm[v * 3 + 1], this.nrm[v * 3 + 2]);
+          g.col.push(this.col[v * 3], this.col[v * 3 + 1], this.col[v * 3 + 2]);
+          g.mat.push(this.mat[v]);
+          remap.set(v, r);
+        }
+        g.idx.push(r);
+      }
+    }
+    return out;
+  }
+
   reset(): void {
     this.pos.length = 0;
     this.nrm.length = 0;
