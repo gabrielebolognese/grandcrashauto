@@ -371,6 +371,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   no-op while suspended). Endpoint lines in R01 / R04 / S02 / C05 fragments.
 
 ## Gotchas
+- C05: Herds.ts animal clips: locomotion clips are driven by `ph` (strides), the rest by `clipT` (seconds):
+  `clipTime(i)` picks. Live rows: 0..ragCap−1 = ragdoll bodies (row = body index), then 16 get-up blend slots.
+  A new species = species.ts entry (+ looks) — the rig, clips, mesh and LOD derive from its numbers.
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,
   entry path must start with `./`). The biome registry now uses `import.meta.glob`: use `.smoke/r01b/build.mjs`
@@ -454,7 +457,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `shoulder: 'glow'` and `bridge` kinds are not drawn specially yet. Neon traffic could get coloured night beams.
 - C05: murmurations could roost in trees at night (terrain scatter query); traffic (R04) cars don't hit animals yet;
   B07 `herdZonesInRect` / migration `path` columns are supported by addHerd but nobody calls them; quad ragdolls are
-  local (TODO(C03)); F11 could take over voices.ts. Animals have no colliders (sweeps only).
+  local (TODO(C03)); F11 could take over voices.ts. Animals have no colliders (sweeps only). Asked T2 (2026-12-16) for
+  a "Cow stampede" Try-this preset. Night roost of murmurations not built (the ground-flock disc at a tree top would
+  look flat: needs per-tree sub-flocks).
 - R04: switch to V01 fleet batches/spawn, D01 registration, F11 honk audio (listen to `traffic.honk`), C08 drivers
   bailing out, V03 semis for "drive against the flow"; country roads use MIX_HIGHWAY (semis on lanes 3.4 m wide).
 - W05 landing: if `sitesInRect` / `structureType(s)` move out of `src/features/structures/lattice.ts`, repoint the
