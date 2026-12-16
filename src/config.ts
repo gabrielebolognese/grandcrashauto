@@ -68,7 +68,7 @@ export const CONFIG = {
     // Phones: multipliers applied on top of the chosen preset (visible-triangle budget ~300k on mobile).
     // Z07: bodies = ragdolls + spawnedCap, effects = debrisChunks + trails, crowd = crowdCap + trafficCap, far = farViewKm,
     // shadow = shadowDistance (maxActiveBodies / maxBodies stay ×1: the low / medium presets are already phone-sized)
-    mobileScale: { view: 0.75, density: 0.7, trees: 0.6, npc: 0.75, particles: 0.8, bodies: 0.75, effects: 0.6, crowd: 0.5, far: 0.6, shadow: 0.75 },
+    mobileScale: { view: 0.7, density: 0.65, trees: 0.6, npc: 0.75, particles: 0.8, bodies: 0.75, effects: 0.6, crowd: 0.5, far: 0.6, shadow: 0.75 },
     // Z07 · mobile tier
     mobile: {
       renderScaleMin: 0.6, // dynamic resolution floor on phones (all presets)

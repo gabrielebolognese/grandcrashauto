@@ -358,6 +358,41 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     per car, −6 draws), T7 (plane parts → BatchedMesh while intact, 24 shadow draws; sky traffic 8–14; shared vc
     materials), T3 (two identical 'terrain.giant' materials).
 
+- **Z07 mobile tier** (2026-12-16, v572 + tour):
+  - `CONFIG.quality`: preset fields debrisChunks / trails / crowdCap / trafficCap / spawnedCap / farViewKm /
+    impostorAtlasSize / shadowDistance (desktop values), `mobileScale` + bodies 0.75 / effects 0.6 / crowd 0.5 / far 0.6
+    / shadow 0.75, `mobile` (renderScaleMin 0.6, shadowMapMax 1024, impostorAtlasMax 1024, gpuBudgetMB 350,
+    guardEveryS), `batterySaverFps` 30, `haptics` numbers. `Quality.applyFromSettings` applies them on phones (+ postFx
+    only on high, antialias false); `memoryGuard` (phones, every 2 s): estimate > budget → `memoryDrops` 1 = shadow map
+    512, 2 = impostor atlas halved (never undone; Z10 owns the full ladder). dynRes + probe judge against the frame cap.
+    Settings `batterySaver` (applyPreset on phones: no bloom, postFx only high).
+  - `src/core/gpuMemory.ts`: wraps texImage2D/3D, texStorage2D/3D, compressedTexImage2D, bufferData,
+    renderbufferStorage[Multisample], delete* on the context (bound object via getParameter BINDING) → bytes per object;
+    `gpuMemory.totalMB()` (+ canvas estimate), `gpuMemoryReport()`, `perf.counters().gpuMB`.
+  - Engine: `setFrameCap(fps)` / `minFrameMs` (rAF skipped when < minFrameMs − 2 ms; `capSkips`), worker clock waits
+    minFrameMs + 6; `webglcontextlost` → preventDefault, `contextLost` (tick no-op), `onContextLost`.
+  - `src/ui/contextLost.ts`: overlay "Tap to restore" (pauses) → G14 `bookmarks.save()` code (entry removed again) in
+    sessionStorage `gca.ctxRestore` → reload; Game.start `takeContextRestore` = autostart + `bookmarks.load(code)` on
+    'driving'. `src/ui/haptics.ts` (UI.haptics): explosion / planeExplosion (nuke ≥ 300 m) / damage.hit kind explosion
+    (non-legacy) → pattern by r, scaled by d, delayed d/343 GAME s, queue merges reports < 250 ms apart (stronger wins).
+  - `src/game/mobileCommands.ts`: `phone [json|modes]` (mobile, tier), `quality low|medium|high|auto`, `battery`,
+    `gpu [json|lose|restore]`, `haptics [log|test R D|blast R D]`, agent state 'phone', god item core.batterySaver
+    (World ▸ Performance), Codex core.phone. T3 hook Environment.placeShadow: extent ≤ quality.current.shadowDistance.
+  - `scripts/perf/mobile-tour.mjs` (smoke --mobile-only --script; `--only <mode,…>` = layouts only) → .smoke/mobile/
+    tour.json: tier, per-screen shots + overlap check + calls/tris/awake, city-drive + chain 8 s, battery, haptics,
+    context loss → tap → reload.
+  - Asked T8 (crowds2 budget × mobileScale.crowd), T5 (R04 traffic caps × 0.5 on phones), T7 (P04 REAL sky planes:
+    47k tris of the phone city frame), FYI T2 (wondersUi p95 916 ms in the phone chain window). G04 already reads
+    quality.current.spawnedCap (its TODO(Z07) fallback is dead code now).
+  - FIRST TOUR (the task's one smoke, SwiftShader, machine 83 % CPU, before the restructure): tier caps correct on the
+    Pixel UA; 0 overlaps on 7 screens (car, plane, foot, hero, editor, machine, heli; the menus were skipped by the old
+    150 s layout budget); fresh car downtown 130 calls / 360k tris; city-drive AFTER 7 Becomes 244 / 754k (something
+    accumulates: owners now printed), chain 262 / 704k; haptics patterns + delays logged (7 vibrate calls); context
+    loss → overlay → tap → reload → driving (restored on the highway: 126 / 271k); wall 335 s. Then: measure first on
+    the fresh world, real-time settles (a game-time wait = ~5 s real per game s at 2 fps), menus before the extra
+    modes, extra modes only until 150 s, owners per over-budget screen. Decision (blind, from the Z03 phone audit
+    owners): mobileScale view 0.75 → 0.7, density 0.7 → 0.65.
+
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
   controllers can't move it; owners' JS calls thaw it. Never cache "isFixed() at creation" assumptions in core.
@@ -424,6 +459,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
+- Z07: the restructured tour has not run yet (one smoke per task): the next daily run (Z11) must confirm ≤ 5 min wall,
+  menus + every mode screened, city-drive ≤ 150 calls / 300k tris (else read `measures["city-drive"].owners` in
+  .smoke/mobile/tour.json and ask the owners), and what accumulates after Becomes (owners of the over-budget screens).
+  Battery saver timing (≈ 33 ms frames, 60 steps / s) needs a GPU run (`--gpu`): SwiftShader frames are 500 ms.
+  Z10 governor takes over the memory guard ladder (Quality.memoryDrops) and should read gpuMemory.totalMB().
 - Z03: re-run `node scripts/perf/audit.mjs --mobile` (it is a smoke run) after T5 / T6 / T7 land their fixes and
   check `draws towers|world|vehicle|planes|missiles`; per-kind targets still open: towers ≤ 3, city ground 1, player
   car ≤ 13, plane ≤ ~6 + shadows, sky traffic ≤ 6. Not audited yet (need a blast in view): C03 ragdolls, D01 debris,
