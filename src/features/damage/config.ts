@@ -58,6 +58,12 @@ export const DAMAGE = defineFeatureConfig('damage', {
   /** Silent auto-restore: dead handles farther than this from the focus and unseen for autoRestoreUnseen s. */
   autoRestoreDist: 1500,
   autoRestoreUnseen: 90,
+  /**
+   * Floating-origin shift: spec.center (each handle's LOCAL copy) is refreshed eagerly only for handles within this
+   * many m of the focus (O(near)); the rest go stale and refresh the moment D01 hands them out (query / raycast /
+   * byCollider / callbacks). 0 = fully lazy.
+   */
+  shiftSyncRadius: 768,
   debris: {
     bodies: { low: 24, medium: 48, high: 140 } as Record<string, number>,
     instances: { low: 600, medium: 1500, high: 4000 } as Record<string, number>,

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 246 · 2026-12-16
+Endpoint version: 247 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3488,6 +3488,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v247 · 2026-12-16:** Crossing the 2 km floating-origin boundary (or teleporting far) no longer rewrites every destructible in the world: D01 now refreshes them lazily, near ones first, so origin shifts cost ~1-2 ms less. Try it: drive or fly far out of the city (or 'teleport' 60 km away) and watch 'perf shift' in the console.
 
 - **v246 · 2026-12-16:** Car missiles polish: the 8-rocket salvo now marches away from your car in zigzag pairs across the road (4 big fireballs, every rocket flips cars); the bunker buster noses up and hangs before it pitches over into its dive. Try: weapon carSalvo, then J on a jam.
 

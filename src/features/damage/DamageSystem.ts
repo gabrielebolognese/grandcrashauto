@@ -99,6 +99,8 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   private deadList: Destructible[] = [];
   private nextId = 1;
   private seq = 0;
+  /** Floating-origin generation (HandleHost): each shift bumps it, handles refresh spec.center lazily. */
+  shiftGen = 0;
   /** game clock (s), slow-mo aware */
   clock = 0;
   private depth = 0;
@@ -287,6 +289,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   register(spec: DestructibleSpec): DestructibleHandle {
     const h = new Destructible(this, this.nextId++, spec);
     this.hash.insert(h);
+    h.listIdx = this.handles.length;
     this.handles.push(h);
     this.stats.registered++;
     return h;
@@ -303,7 +306,10 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   }
 
   byCollider(handle: number): DestructibleHandle | null {
-    return this.colliderMap.get(handle) ?? null;
+    const h = this.colliderMap.get(handle);
+    if (!h) return null;
+    h.syncCenter();
+    return h;
   }
 
   unregisterHandle(h: Destructible): void {
@@ -312,11 +318,16 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     this.hash.remove(h);
     for (const c of h.colliders) if (this.colliderMap.get(c) === h) this.colliderMap.delete(c);
     this.unlistDead(h);
-    const i = this.handles.indexOf(h);
-    if (i >= 0) {
-      this.handles[i] = this.handles[this.handles.length - 1];
-      this.handles.pop();
+    // O(1) swap-remove (chunks streaming out unregister in bursts; indexOf over every handle was O(N) each)
+    const i = h.listIdx;
+    if (i >= 0 && this.handles[i] === h) {
+      const last = this.handles.pop()!;
+      if (last !== h) {
+        this.handles[i] = last;
+        last.listIdx = i;
+      }
     }
+    h.listIdx = -1;
     for (const q of this.queue) if (q.active && q.from === h) q.from = null;
     this.stats.registered--;
   }
@@ -332,6 +343,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       const h = c[i];
       if (kinds && !kinds.includes(h.spec.kind)) continue;
       if (h.closest(center.x, center.y, center.z, this.tmpA) > radius) continue;
+      h.syncCenter(); // callers read h.spec.center (LOCAL)
       out[n++] = h;
     }
     out.length = n;
@@ -372,6 +384,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       bestPart = part;
     }
     if (!best) return null;
+    best.syncCenter();
     this.rayOut.handle = best;
     this.rayOut.part = bestPart;
     this.rayOut.dist = bestT;
@@ -570,6 +583,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
         }
       }
       if (Number.isFinite(h.hp)) h.hp -= amount;
+      h.syncCenter(); // callbacks may read h.spec.center
       try {
         spec.onHit(h, hit);
       } catch (err) {
@@ -602,6 +616,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   }
 
   private partDestroyed(h: Destructible, part: number, hit: DamageHit): void {
+    h.syncCenter();
     try {
       h.spec.onPartDestroyed?.(h, part, hit);
     } catch (err) {
@@ -702,6 +717,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     if (silent) return;
     this.stats.destroyed++;
     const spec = h.spec;
+    h.syncCenter();
     try {
       spec.onDestroyed?.(h, hit);
     } catch (err) {
@@ -747,6 +763,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     this.unlistDead(h);
     h.diedAt = -1;
     if (!wasDamaged && !h.partHp) return;
+    h.syncCenter();
     try {
       h.spec.onRestore?.(h);
     } catch (err) {
@@ -823,9 +840,18 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   }
 
   private onOriginShift(): void {
-    // hash + queue + ring are ABSOLUTE: only the LOCAL spec.center copies need a refresh
-    const ox = this.originX, oz = this.originZ;
-    for (const h of this.handles) h.spec.center.set(h.ax - ox, h.ay, h.az - oz);
+    // hash + queue + ring are ABSOLUTE: only the LOCAL spec.center copies go stale. O(near), not O(handles) (Z02-b):
+    // bump the generation (every handle refreshes lazily when D01 hands it out), refresh the ones near the focus now
+    // for owners that read their own handle's spec.center. The boot warm-up (zero delta) runs the same path.
+    this.shiftGen = (this.shiftGen + 1) | 0;
+    const R = DAMAGE.shiftSyncRadius;
+    if (R > 0) {
+      // the focus sits within half a shift step of the new local origin: absolute = the new offset
+      const ax = this.originX, az = this.originZ;
+      const c = this.cands[Math.min(this.depth, MAX_DEPTH - 1)];
+      const m = this.hash.gatherBox(ax - R, az - R, ax + R, az + R, c, 0, this.hash.nextStamp(), MAX_CANDS);
+      for (let i = 0; i < m; i++) c[i].syncCenter();
+    }
     this.debris.onOriginShift();
     this.rubble.onOriginShift();
   }

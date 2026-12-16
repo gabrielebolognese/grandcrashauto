@@ -44,6 +44,9 @@ export interface DamageHit {
 export interface DestructiblePart { offset: THREE.Vector3; half: THREE.Vector3; hp: number; material?: DamageMaterial }
 
 export interface DestructibleSpec {
+  /** `center`: LOCAL, copied at register. Floating-origin shifts refresh it lazily (Z02-b, O(near)): it is current
+   *  whenever D01 hands the handle out (query / raycast / byCollider / every callback), after setPose, and within
+   *  CONFIG.features.damage.shiftSyncRadius (768 m) of the focus. Holding a FAR handle across shifts? Re-query it. */
   kind: DestructibleKind; material: DamageMaterial; center: THREE.Vector3; // LOCAL, copied
   radius?: number; half?: THREE.Vector3; yaw?: number; // sphere or oriented box
   /** Infinity = never dies, still notified. */

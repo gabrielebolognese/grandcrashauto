@@ -6,6 +6,8 @@ import type { HashItem } from './SpatialHash';
 export interface HandleHost {
   readonly originX: number;
   readonly originZ: number;
+  /** Bumped on every floating-origin shift: a handle whose `cgen` differs has a stale `spec.center`. */
+  readonly shiftGen: number;
   rehash(h: Destructible): void;
   bindCollider(h: Destructible, collider: number): void;
   killHandle(h: Destructible, hit: DamageHit | null, silent?: boolean): void;
@@ -15,7 +17,8 @@ export interface HandleHost {
 
 /**
  * One registered destructible: a sphere or a yawed box (+ optional parts), hp, hash bookkeeping. The centre is kept
- * ABSOLUTE (ax, ay, az) so the floating origin never moves it; LOCAL = absolute − origin offset.
+ * ABSOLUTE (ax, ay, az) so the floating origin never moves it; LOCAL = absolute − origin offset. `spec.center` is a
+ * LOCAL convenience copy refreshed lazily (`syncCenter`): an origin shift only bumps the host's generation.
  */
 export class Destructible implements DestructibleHandle, HashItem {
   readonly id: number;
@@ -56,15 +59,20 @@ export class Destructible implements DestructibleHandle, HashItem {
   deadIdx = -1;
   /** push stamp (one push per apply) */
   pushStamp = 0;
+  /** host.shiftGen when spec.center was last written (≠ → stale LOCAL copy) */
+  cgen = 0;
+  /** index in the system's handle list (-1 = not listed): O(1) unregister */
+  listIdx = -1;
 
   constructor(private host: HandleHost, id: number, spec: DestructibleSpec) {
     this.id = id;
     this.spec = spec;
-    // copy the centre (spec.center becomes the handle's own LOCAL vector, kept current across origin shifts)
+    // copy the centre (spec.center becomes the handle's own LOCAL vector, refreshed lazily across origin shifts)
     spec.center = spec.center.clone();
     this.ax = spec.center.x + host.originX;
     this.ay = spec.center.y;
     this.az = spec.center.z + host.originZ;
+    this.cgen = host.shiftGen;
     this.setYaw(spec.yaw ?? 0);
     if (spec.half) this.setBoxBounds(spec.half);
     else this.setSphereBounds(spec.radius ?? 1);
@@ -109,11 +117,20 @@ export class Destructible implements DestructibleHandle, HashItem {
     return out.set(this.ax - this.host.originX, this.ay, this.az - this.host.originZ);
   }
 
+  /** Bring the LOCAL `spec.center` copy up to date after origin shifts (one compare when it already is). */
+  syncCenter(): void {
+    const g = this.host.shiftGen;
+    if (this.cgen === g) return;
+    this.cgen = g;
+    this.spec.center.set(this.ax - this.host.originX, this.ay, this.az - this.host.originZ);
+  }
+
   setPose(center: THREE.Vector3, yaw?: number): void {
     this.ax = center.x + this.host.originX;
     this.ay = center.y;
     this.az = center.z + this.host.originZ;
     this.spec.center.copy(center);
+    this.cgen = this.host.shiftGen;
     if (yaw !== undefined && yaw !== this.yaw) {
       this.setYaw(yaw);
       this.spec.yaw = yaw;

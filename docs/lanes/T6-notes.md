@@ -24,6 +24,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Scenario `scripts/scenarios/d01.mjs` (calls `ctx.damage.command('…')`), endpoint `public/endpoint/features/D01.md`.
   - Gas tanks rained with `spawn damage.gastank xN sky` fall and blow up on landing; piles are dressed with static
     debris pieces (`debris.placeStatic(..., owner)`, released with `releaseOwned`).
+  - Origin shift is O(near) (ask T1 · Z02-b, was the top shift listener at 0.9–2.7 ms): `shiftGen` bump +
+    `Destructible.syncCenter()` (lazy `spec.center`, synced in query / raycast / byCollider / before every callback /
+    setPose) + eager sync of the hash cells within `DAMAGE.shiftSyncRadius` (768 m) of the new offset. Unregister is
+    O(1) (`listIdx` swap-remove). D01 internals must use `ax/az` / `localCenter()`, never `spec.center`.
 
 - **Engine stall** (ask from T4 / E03 lightning) `src/vehicle/Stall.ts` (`EngineStall`) + `PlayerVehicle.stall(s)`
   (`IPlayerVehicle.stall?`): dead engine (drive 0, turbo cut, coast × `CONFIG.vehicle.stall.coastMul`), rpm spin-down /
