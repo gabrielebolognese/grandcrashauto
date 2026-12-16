@@ -107,6 +107,11 @@ registerGodItem({
   command: 'heli clear',
 });
 registerGodItem({
+  id: 'heli.newscam', tab: 'world', section: 'Helicopters', label: 'NEWS CAM: go live (Skyline)', icon: '📺', feature: NAME, kind: 'button',
+  onPress: () => void sys?.ctx.commands.exec('newscam on'),
+  command: 'newscam on',
+});
+registerGodItem({
   id: 'heli.spinout', tab: 'chaos', section: 'Helicopters', label: 'Shoot my tail rotor (spin-out)', icon: '🌀', feature: NAME, kind: 'button',
   onPress: () => void sys?.ctx.commands.exec('tailrotor off'),
   command: 'tailrotor off',

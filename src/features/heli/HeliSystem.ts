@@ -6,7 +6,7 @@ import type { GameContext, HudButtonHandle } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { Handoff, Playable } from '../../game/registry';
 import { blankHandoff } from '../../game/control/carPlayable';
-import type { WeaponHost, WeaponMount } from '../weapons/types';
+import type { WeaponHost, WeaponMount, WeaponTarget } from '../weapons/types';
 import '../weapons/types';
 import { Blades } from './Blades';
 import { HELI_CFG, HELI_SPECS } from './config';
@@ -15,7 +15,10 @@ import { HeliCam, type HeliCamMode } from './HeliCam';
 import { HeliHud, type HeliHudState } from './hud';
 import { HeliSound } from './sound';
 import { heliModel } from './models';
-import { discMaterial } from './visual';
+import { discMaterial, newsDecal } from './visual';
+import { NewsCam } from './NewsCam';
+import { Searchlight } from './Searchlight';
+import { registry } from '../../game/registry';
 import { ATGM_DEF } from './defs';
 import { HELI_TYPES, PART, type HeliApi, type HeliInfo, type HeliPart, type HeliTypeId } from './types';
 
@@ -81,13 +84,28 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
   private readonly hudState: HeliHudState = { name: '', kmh: 0, agl: 0, vs: 0, rpm: 0, collective: 0, heading: 0, warn: '', red: false, hint: '' };
   private readonly focusV = new THREE.Vector3();
   private readonly dustT = new Map<number, number>();
-  /** NEWS CAM toggle (Slice C hook) */
-  newsCam: { on: boolean; toggle(): void } | null = null;
+  /** Skyline NEWS CAM */
+  readonly newsCam: NewsCam;
+  readonly light: Searchlight;
+  /** Atlas cargo drops */
+  private dropT = 0;
+  private dropN = 0;
+  /** agent: drops queued */
+  dropsQueued = 0;
+  /** helipad helis: key → heli */
+  private pads = new Map<string, Heli>();
+  private padT = 1;
+  private padGone = new Map<string, number>();
+  /** X01 targets (one per heli, reused) */
+  private targets = new Map<number, WeaponTarget>();
+  private remotePads = new Map<string, { ax: number; ay: number; az: number; yaw: number; kind: string }[]>();
 
   constructor(readonly ctx: GameContext) {
     this.blades = new Blades(ctx);
     this.cam = new HeliCam(ctx);
     this.sound = new HeliSound(ctx);
+    this.newsCam = new NewsCam(ctx, () => this.playerHeli, this.cam);
+    this.light = new Searchlight(ctx);
     this.register();
   }
 
@@ -133,7 +151,23 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
   init(): void {
     const { ctx } = this;
     this.blades.init();
+    this.light.init();
+    this.newsCam.install();
     this.hud = new HeliHud();
+    // S02 helipads of remote airports (data ABSOLUTE)
+    ctx.events.on('airports.loaded', (e) => {
+      const pads = e.data.helipads;
+      if (!pads?.length) return;
+      this.remotePads.set(e.id, pads.map((p) => ({ ax: p.p.x, ay: p.p.y, az: p.p.z, yaw: p.yaw, kind: String(e.kind ?? '') })));
+    });
+    ctx.events.on('airports.unloaded', (e) => {
+      this.remotePads.delete(e.id);
+      for (const [k, h] of this.pads) {
+        if (!k.startsWith(`${e.id}:`)) continue;
+        this.pads.delete(k);
+        if (h.pilot === 'none' && h !== this.playerHeli && !h.crashed) this.remove(h);
+      }
+    });
     // weapons: the 'heli' host + the Mantis ATGM
     const w = ctx.weapons;
     if (w) {
@@ -149,6 +183,18 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
         excludeBody: null,
       };
       this.host = host;
+      // pilotless / parked helis are lockable 'heli' targets (rockets, ATGMs, heat-seekers, SHOOT DOWN cones)
+      w.registerTargetSource({
+        id: 'helis',
+        collect: (center, radius, out) => {
+          const r2 = radius * radius;
+          for (const h of this.helis) {
+            if (h === this.playerHeli || h.disposed || h.crashed) continue;
+            if (h.pos.distanceToSquared(center) > r2) continue;
+            out.push(this.targetOf(h));
+          }
+        },
+      });
       w.registerHostProvider('heli', () => {
         const h = this.playerHeli;
         if (!h || h.crashed || ctx.game.mode !== 'heli') return null;
@@ -181,7 +227,7 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
     this.warmed = true;
     try {
       for (const t of HELI_TYPES) heliModel(t);
-      warmMaterials(this.ctx, [{ material: discMaterial() }]);
+      warmMaterials(this.ctx, [{ material: discMaterial() }, { material: newsDecal().mat, geometry: newsDecal().geo }]);
     } catch {
       /* best effort */
     }
@@ -306,6 +352,7 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
     this.pending = null;
     if (heli) {
       heli.setPilot('player');
+      heli.pad = false;
     } else {
       const M = heliModel(type);
       _v.copy(h.position);
@@ -353,7 +400,7 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
     this.exitDoor = false;
     this.lastReleased = h;
     this.releasedAt = this.clock;
-    if (this.newsCam?.on) this.newsCam.toggle();
+    this.newsCam.stop();
     if (h && !h.disposed) {
       const I = h.input;
       I.cyclicX = I.cyclicY = I.up = I.down = I.yaw = 0;
@@ -475,7 +522,7 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
     const h = this.playerHeli;
     if (!h) return false;
     if (h.type === 'atlas') return h.rampTarget > 0.5;
-    if (h.type === 'skyline') return !!this.newsCam?.on;
+    if (h.type === 'skyline') return this.newsCam.on;
     return this.cam.mode === 'gunner';
   }
 
@@ -486,7 +533,7 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
       h.rampTarget = h.rampTarget > 0.5 ? 0 : 1;
       this.ctx.events.emit('toast', { text: h.rampTarget ? '🛬 Ramp down · ALT drops cargo out the back' : '🛬 Ramp up', ms: 1400 });
     } else if (h.type === 'skyline') {
-      if (this.newsCam) this.newsCam.toggle();
+      this.newsCam.toggle();
     } else {
       this.cam.set(this.cam.mode === 'gunner' ? 'chase' : 'gunner');
       this.ctx.events.emit('toast', { text: this.cam.mode === 'gunner' ? '🎯 Gunner view: the chin gun follows the mouse' : '🎥 Chase', ms: 1200 });
@@ -527,11 +574,12 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
   // ─────────────────────────────── spawn / others ───────────────────────────────
 
   /** A heli in the world without you: parked on the ground (`air` false) or hovering pilotless. LOCAL. */
-  spawnOther(type: HeliTypeId, pos: THREE.Vector3, yaw: number, air: boolean, vel?: THREE.Vector3): Heli {
+  spawnOther(type: HeliTypeId, pos: THREE.Vector3, yaw: number, air: boolean, vel?: THREE.Vector3, pad = false): Heli {
     const M = heliModel(type);
     _v.copy(pos);
     if (!air) _v.y = this.groundAt(pos.x, pos.y + 3, pos.z) - M.bottomY + 0.05;
     const h = new Heli(this, type, _v, yaw, vel ?? _w.set(0, 0, 0), { pilot: air ? 'hover' : 'none', airborne: air });
+    h.pad = pad;
     this.helis.push(h);
     this.capOthers(h);
     return h;
@@ -541,11 +589,11 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
   private capOthers(keep?: Heli): void {
     const max = Math.max(1, Math.round(HELI_CFG.maxOthers));
     let n = 0;
-    for (const h of this.helis) if (h !== this.playerHeli && !h.disposed) n++;
+    for (const h of this.helis) if (h !== this.playerHeli && !h.disposed && !(h.pad && h.pilot === 'none')) n++;
     while (n > max) {
       let pick: Heli | null = null;
       for (const h of this.helis) {
-        if (h === this.playerHeli || h === keep || h === this.pending || h.disposed) continue;
+        if (h === this.playerHeli || h === keep || h === this.pending || h.disposed || (h.pad && h.pilot === 'none')) continue;
         if (!pick || (h.crashed && !pick.crashed) || (h.crashed === pick.crashed && h.id < pick.id)) pick = h;
       }
       if (!pick) break;
@@ -554,8 +602,29 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
     }
   }
 
+  private targetOf(h: Heli): WeaponTarget {
+    let t = this.targets.get(h.id);
+    if (!t) {
+      const tt: WeaponTarget = {
+        key: `heli:${h.id}`, kind: 'heli', label: h.spec.name, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+        radius: h.spec.rotorD * 0.45, heat: 0.7, stealth: 0,
+        alive: () => !h.disposed && !h.crashed,
+        refresh: () => {
+          tt.pos.copy(h.pos);
+          tt.vel.copy(h.vel);
+        },
+      };
+      t = tt;
+      this.targets.set(h.id, t);
+    }
+    t.pos.copy(h.pos);
+    t.vel.copy(h.vel);
+    return t;
+  }
+
   remove(h: Heli): void {
     if (h === this.playerHeli) return;
+    this.targets.delete(h.id);
     const i = this.helis.indexOf(h);
     if (i >= 0) this.helis.splice(i, 1);
     this.dustT.delete(h.id);
@@ -613,6 +682,14 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
       this.downwash(h, dt);
     }
     this.blades.frame(alpha);
+    this.newsCam.tick(dt);
+    this.light.update(dt, this.lightHeli());
+    if (ph && ph.type === 'atlas' && !ph.crashed) this.cargo(ph, dt);
+    this.padT -= dt;
+    if (this.padT <= 0) {
+      this.padT = 2;
+      this.padCheck();
+    }
     // sound: yours, else the nearest turning rotor
     this.soundUpdate(dt);
     // HUD
@@ -687,7 +764,8 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
     if (!gunner) {
       const ap = (this.ctx.weapons as unknown as { aimPoint?: THREE.Vector3 } | undefined)?.aimPoint;
       const cam = this.ctx.engine.camera;
-      if (ap && ap.lengthSq() > 0) _a.copy(ap);
+      if (this.newsCam.on) _a.copy(this.newsCam.target);
+      else if (ap && ap.lengthSq() > 0) _a.copy(ap);
       else _a.set(0, 0, -400).applyQuaternion(cam.quaternion).add(cam.position);
       const pivot = M.turret?.pivot ?? M.light ?? M.camball ?? M.eye;
       _v.copy(pivot).applyQuaternion(root.quaternion).add(root.position);
@@ -819,7 +897,7 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
     else if (h.rpm < 0.95 && h.grounded) warn = `SPOOLING ${Math.round(h.rpm * 100)} %`;
     else if (h.grounded) warn = 'LANDED · F exit';
     else if (h.dashCool > 0) warn = '';
-    else if (this.newsCam?.on) warn = '● LIVE';
+    else if (this.newsCam.on) warn = '● LIVE';
     S.warn = warn;
     S.red = red;
     S.hint = h.crashed ? '' : 'W/S/A/D cyclic · Space/Ctrl up/down · Q/E yaw · Shift dash · G special · C camera';
@@ -831,7 +909,7 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
     const h = this.playerHeli;
     const ctx = this.ctx;
     if (!h || ctx.game.mode !== 'heli') return;
-    if (this.newsCam?.on) return; // NEWS CAM drives the camera
+    if (this.newsCam.update(realDt)) return; // NEWS CAM drives the camera
     let rm = ctx.cameraRig.mode;
     if (this.rigMode && rm !== this.rigMode && rm !== 'cinematic' && rm !== 'showcase') {
       const m = this.cam.cycle();
@@ -848,6 +926,91 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
 
   setCam(m: HeliCamMode): void {
     this.cam.set(m);
+  }
+
+  /** The Skyline that carries the searchlight: yours, else the nearest one within 800 m of the camera. */
+  private lightHeli(): Heli | null {
+    const ph = this.playerHeli;
+    if (ph && ph.model.light) return ph;
+    let best: Heli | null = null;
+    let bd = 800 * 800;
+    const c = this.ctx.engine.camera.position;
+    for (const h of this.helis) {
+      if (!h.model.light || h.crashed || h.pilot === 'none') continue;
+      const d = (h.pos.x - c.x) ** 2 + (h.pos.z - c.z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = h;
+      }
+    }
+    return best;
+  }
+
+  /** Atlas: with the ramp down, ALT (held) drops cargo out the back every 0.6 s: cars, crates, TNT crates. */
+  private cargo(h: Heli, dt: number): void {
+    this.dropT -= dt;
+    const want = h.rampK > 0.85 && (this.ctx.input.held('weapon.alt') || this.dropsQueued > 0);
+    if (!want || this.dropT > 0) return;
+    this.dropT = 0.6;
+    if (this.dropsQueued > 0) this.dropsQueued--;
+    this.dropCargo(h);
+  }
+
+  dropCargo(h: Heli): string {
+    const ctx = this.ctx;
+    const root = h.visual.root;
+    const M = h.model;
+    _v.set(0, -0.6, M.tailZ - 1.6).applyQuaternion(root.quaternion).add(root.position);
+    _w.set(0, 0, -1).applyQuaternion(root.quaternion);
+    const vel = new THREE.Vector3().copy(h.vel).addScaledVector(_w, 4);
+    vel.y -= 1;
+    const k = this.dropN++ % 4;
+    if (k === 0 && ctx.fleet) {
+      const cars = ctx.fleet.defs.filter((d) => !d.hidden && (d.cls === 'sedan' || d.cls === 'compact' || d.cls === 'coupe' || d.cls === 'suv' || d.cls === 'wagon' || d.cls === 'muscle' || d.cls === 'sports'));
+      const def = cars[(this.dropN * 7) % Math.max(1, cars.length)];
+      if (def) {
+        const yaw = h.heading + Math.PI * 0.5;
+        const car = ctx.fleet.spawn(def.id, { position: { x: _v.x, y: _v.y - 0.6, z: _v.z }, yaw }, { ai: 'none', velocity: vel });
+        if (car) return `🚗 ${def.name} out the back`;
+      }
+    }
+    const id = k === 2 ? 'god.crate-tnt' : 'god.crate';
+    const sp = registry.spawnable(id);
+    if (sp) {
+      sp.spawn({ position: _v.clone(), yaw: h.heading, velocity: vel, how: 'command' }, ctx);
+      return k === 2 ? '🧨 TNT crate out the back' : '📦 crate out the back';
+    }
+    return 'error: no cargo to drop (crates / fleet missing)';
+  }
+
+  /** Park a heli on every known helipad within 2.5 km (home airport: Mantis; remote ones by kind). */
+  private padCheck(): void {
+    const ctx = this.ctx;
+    const cam = ctx.engine.camera.position;
+    const o = ctx.origin.offset;
+    const R2 = 2500 * 2500;
+    const place = (key: string, x: number, y: number, z: number, yaw: number, type: HeliTypeId) => {
+      const had = this.pads.get(key);
+      if (had && !had.disposed && had.pad) return; // still parked there (or burning on it)
+      if (had && !this.padGone.has(key)) this.padGone.set(key, this.clock); // flown away / removed
+      const gone = this.padGone.get(key);
+      if (gone !== undefined && this.clock - gone < 60) return;
+      const d2 = (x - cam.x) ** 2 + (z - cam.z) ** 2;
+      // within 2.5 km, but never popping in right in front of the camera
+      if (d2 > R2 || d2 < 120 * 120) return;
+      _a.set(x, y + 1, z);
+      const h = this.spawnOther(type, _a, yaw, false, undefined, true);
+      this.pads.set(key, h);
+      this.padGone.delete(key);
+    };
+    const home = ctx.world.data.airport?.helipads;
+    if (home) home.forEach((p, i) => place(`home:${i}`, p.p.x, p.p.y, p.p.z, p.yaw, 'mantis'));
+    for (const [id, list] of this.remotePads) {
+      list.forEach((p, i) => {
+        const type: HeliTypeId = p.kind === 'military' ? (i % 2 ? 'atlas' : 'mantis') : p.kind === 'hub' ? 'skyline' : i % 2 ? 'atlas' : 'skyline';
+        place(`${id}:${i}`, p.ax - o.x, p.ay, p.az - o.z, p.yaw, type);
+      });
+    }
   }
 
   // ─────────────────────────────── helpers ───────────────────────────────
@@ -914,6 +1077,8 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
     this.helis.length = 0;
     this.playerHeli = null;
     this.blades.dispose();
+    this.light.dispose();
+    this.newsCam.dispose();
     this.hud?.dispose();
     this.sound.dispose();
   }

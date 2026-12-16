@@ -133,6 +133,59 @@ export function registerHeliAgent(getSys: () => HeliSystem | null): void {
     return h.rampTarget ? 'ramp down · ALT drops cargo' : 'ramp up';
   }, 'ramp open|close · the Atlas rear ramp (ALT drops crates / cars while it is down)', { feature: 'heli' });
 
+  registerAgentCommand('newscam', (a, _raw, ctx) => {
+    const s = getSys();
+    if (!s) return 'error: the heli feature is off';
+    const w = a[0] ?? 'on';
+    if (w === 'off' || w === 'stop') {
+      s.newsCam.stop();
+      return 'NEWS CAM off';
+    }
+    // not in the Skyline: become it here (in the air)
+    if (!s.playerHeli || s.playerHeli.type !== 'skyline' || ctx.game.mode !== 'heli') {
+      const rep = ctx.commands.exec('heli skyline agl 120');
+      if (rep.startsWith('error')) return rep;
+    }
+    const rest = w === 'on' ? a.slice(1) : a.slice();
+    if (rest[0] === 'over' || rest[0] === 'at' || rest[0] === 'on') rest.shift();
+    let at: THREE.Vector3 | undefined;
+    let name: string | undefined;
+    if (rest[0] === 'last' || rest[0] === 'latest') {
+      if (!s.newsCam.on && !s.newsCam.start()) return 'error: fly the Skyline first';
+      if (!s.newsCam.lockLatest()) return 'NEWS CAM on (no breaking news yet: locked ahead)';
+      return `📺 NEWS CAM on the latest: ${s.newsCam.headlines(1)[0] ?? ''}`;
+    }
+    if (rest.length) {
+      const tg = ctx.commands.findTarget(rest);
+      if (!tg) return `error: no place called "${rest.join(' ')}"`;
+      const o = ctx.origin.offset;
+      at = new THREE.Vector3(tg.x - o.x, 0, tg.z - o.z);
+      at.y = s.groundAt(at.x, 1e4, at.z) + 5;
+      name = tg.name;
+    }
+    if (s.newsCam.on) s.newsCam.stop();
+    if (!s.newsCam.start(at, name)) return 'error: fly the Skyline first (heli skyline)';
+    return `📺 NEWS CAM · LIVE${name ? ` over ${name}` : ''} · locked ${s.newsCam.locked} · headlines: ${s.newsCam.headlines(3).join(' / ') || 'none yet'}`;
+  }, 'newscam on|off [last | <place>] · the Skyline\'s news camera: locks on what you point at (or the place / the latest disaster), slow zoom, LIVE · BREAKING lower third + a ticker of the latest destruction (becomes the Skyline here if needed)', { feature: 'heli', aliases: ['news'] });
+
+  registerAgentCommand('cargo', (a) => {
+    const s = need();
+    if (typeof s === 'string') return s;
+    const h = s.playerHeli!;
+    if (h.type !== 'atlas') return 'error: cargo drops are the Atlas\'s (heli atlas; ramp open)';
+    h.rampTarget = 1;
+    const n = Math.max(1, Math.min(12, Math.round(num(a[0], 1))));
+    s.dropsQueued += n;
+    return `ramp down · dropping ${n} (cars, crates, TNT crates) out the back`;
+  }, 'cargo [n] · Atlas: open the ramp and drop n cargo items (a car, crates, TNT crates) out the back', { feature: 'heli', aliases: ['airdrop'] });
+
+  registerAgentCommand('searchlight', (a) => {
+    const s = getSys();
+    if (!s) return 'error: the heli feature is off';
+    s.light.forced = a[0] !== 'off';
+    return s.light.forced ? 'searchlight forced on (the Skyline\'s beam, strongest at night)' : 'searchlight: night only';
+  }, 'searchlight on|off · force the Skyline searchlight on (it lights by itself at night)', { feature: 'heli' });
+
   registerAgentState('heli', (ctx) => {
     const s = getSys();
     if (!s) return null;
@@ -141,6 +194,7 @@ export function registerHeliAgent(getSys: () => HeliSystem | null): void {
     return {
       flying: h ? { id: h.id, type: h.type, kmh: Math.round(h.speed * 3.6), agl: Math.round(h.agl * 10) / 10, rpm: Math.round(h.rpm * 100) / 100, collective: Math.round(h.c * 100) / 100, heading: Math.round((((180 - h.heading / DEG) % 360) + 360) % 360), spin: h.spinT >= 0, engine: h.engineOn, blades: !h.lostBlades, crashed: h.crashed, hp: hpOf(h.hp) } : null,
       others: s.helis.length - (h ? 1 : 0),
+      news: { on: s.newsCam.on, headlines: s.newsCam.headlines(4) },
       blades: { live: s.blades.live, flown: s.blades.flown, slices: s.blades.slices, people: s.blades.people },
       log: { hoverBand: Number.isFinite(L.altMin) ? Math.round((L.altMax - L.altMin) * 100) / 100 : null, hoverS: Math.round(L.altT * 10) / 10, maxKmh: Math.round(L.maxKmh), maxYawRate: Math.round(L.maxYawRate * 100) / 100, spinFastAfterS: L.spinFastAt >= 0 ? Math.round(L.spinFastAt * 100) / 100 : null, strikes: L.strikes, crashes: L.crashes },
       mode: ctx.game.mode,

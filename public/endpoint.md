@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 551 · 2026-12-16
+Endpoint version: 552 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4524,10 +4524,25 @@ R = back to your car. F exits only when landed.
 | `heli spawn <type> [air]` · `heli clear` | a parked (or hovering pilotless) one 40 m ahead · remove all but yours |
 | `heli damage <part> <hp>` · `heli engine off\|on` · `heli repair` | parts: mainRotor tailRotor tailBoom cabin engine stubL stubR |
 | `heli cam chase\|cockpit\|orbit\|gunner` · `heli assist on\|off` | camera (gunner = along the Mantis chin gun) · hover assist |
+| `newscam on [last \| <place>]` · `newscam off` | **NEWS CAM** (Skyline; becomes it here if needed): locks on what you point at / the place / the latest disaster |
+| `cargo [n]` (alias `airdrop`) · `ramp open\|close` | Atlas: ramp down + n cargo items (a car, crates, TNT crates) out the back (= ALT with the ramp down) |
+| `searchlight on\|off` | force the Skyline's searchlight on (it lights by itself at night) |
+
+**NEWS CAM** (the filming tool): in the Skyline press G (pad SPECIAL1, phone 📺 NEWS) and the view becomes the news
+chopper's gimbal camera, locked on what you point at (a moving car / plane / ship / heli is tracked live), else on the
+latest disaster within 5 km. It slowly zooms in with a handheld breath; drag / mouse slews the lock. A broadcast package
+sits on top (DOM): ● LIVE · SKYLINE NEWS · clock, frame corners, zoom readout (HD / IR at night), a **BREAKING** lower
+third with the headline nearest the shot ("Airliner down over Lake City", "Tower collapses in …", "Massive explosion
+rocks …", "Helicopter down near …", "NUCLEAR BLAST over …", "SW 214 to Cloud Atoll down · 168 on board") and a ticker
+of the latest destruction everywhere (it listens all the time). Director shots (F03) take over while they run.
+At night the Skyline's searchlight throws a volumetric beam and a pool of light on what it looks at (no real light).
+**Helipads**: the home airport's helipad (and S02's remote ones) keep a parked heli: walk or drive up, F.
 
 `gca.json().features.heli` = `{ flying: {type, kmh, agl, rpm, collective, heading, spin, engine, blades, crashed, hp},
-others, blades: {live, flown, slices, people}, log }`.
+others, news: {on, headlines}, blades: {live, flown, slices, people}, log }`.
 
+**Filming tool · NEWS CAM:** `newscam on over city` (or after any chaos: `nuke …; wait 4; newscam on last`): a live
+broadcast of everyone else's destruction. **Cargo rain:** `heli atlas agl 80; cargo 8`.
 **Proven scene · spin-out over downtown:** `heli mantis agl 120 over city; wait 3; tailrotor off; wait 8; replay`
 (the whirl, the smoke spiral, the fireball in the streets). **Blade carnage:** `heli mantis agl 3; wait 2; cyclic
 forward 0.6 2; wait 1; rotor strike` low over a boulevard: four blades cartwheel down the street.
@@ -7395,6 +7410,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v552 · 2026-12-16:** Fly the Skyline (heli skyline) and press G (phone NEWS): a live news-chopper camera locks on what you point at, with a LIVE · BREAKING lower third and a ticker of the latest destruction ('newscam on last'). Atlas: G lowers the ramp, ALT drops cars and crates ('cargo 8'); helipads now have a parked heli.
 
 - **v551 · 2026-12-16:** `draws <owner>` (e.g. `draws traffic`) shows what one feature draws (object paths, draw counts) and its flags, so each lane can see where its draw calls go.
 

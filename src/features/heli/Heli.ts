@@ -137,6 +137,8 @@ export class Heli {
   lights = true;
   /** time since creation (s) */
   age = 0;
+  /** parked on a helipad (not counted in the pilotless cap) */
+  pad = false;
   /** last part hit (agent log) */
   lastHit = '';
   /** blade strike gate (≥ 1 step after spawn) */

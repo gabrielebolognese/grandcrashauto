@@ -66,6 +66,56 @@ function discGeo(r: number, tail: boolean): THREE.BufferGeometry {
   return g;
 }
 
+let decalMat: THREE.MeshStandardMaterial | null = null;
+let decalGeo: THREE.BufferGeometry | null = null;
+/** "SKYLINE NEWS 4" painted on both cabin sides under the windows (one shared canvas texture + 2 quads). */
+export function newsDecal(): { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial } {
+  if (!decalMat || !decalGeo) {
+    const cv = document.createElement('canvas');
+    cv.width = 512;
+    cv.height = 64;
+    const g = cv.getContext('2d')!;
+    g.clearRect(0, 0, 512, 64);
+    g.font = '900 44px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#16323f';
+    g.fillText('SKYLINE', 10, 34);
+    const w = g.measureText('SKYLINE ').width;
+    g.fillStyle = '#2f9fb0';
+    g.fillText('NEWS', 10 + w, 34);
+    const w2 = g.measureText('NEWS ').width;
+    g.fillStyle = '#ff3a32';
+    g.beginPath();
+    g.arc(10 + w + w2 + 22, 34, 18, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.font = '900 30px system-ui, sans-serif';
+    g.fillText('4', 10 + w + w2 + 13, 35);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    decalMat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, roughness: 0.45, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    decalMat.name = 'heli-decal';
+    // left side (+X) reads nose → tail, right side (−X) too (mirrored UVs)
+    const z0 = 0.55;
+    const z1 = -1.3;
+    const y0 = -0.24;
+    const y1 = -0.02;
+    const xl = 0.792;
+    const pos = [xl, y0, z0, xl, y0, z1, xl, y1, z1, xl, y1, z0, -xl, y0, z1, -xl, y0, z0, -xl, y1, z0, -xl, y1, z1];
+    const nor = [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0];
+    const uv = [0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    geo.computeBoundingSphere();
+    decalGeo = geo;
+  }
+  return { geo: decalGeo, mat: decalMat };
+}
+
 const glowGeos = new Map<HeliTypeId, THREE.BufferGeometry>();
 function glowGeo(type: HeliTypeId): THREE.BufferGeometry {
   let g = glowGeos.get(type);
@@ -186,6 +236,12 @@ export class HeliVisual {
       this.tailDisc = d;
       this.tailMat = mat;
     }
+    if (type === 'skyline') {
+      const d = newsDecal();
+      const dm = new THREE.Mesh(d.geo, d.mat);
+      dm.name = 'heli-decal';
+      this.root.add(dm);
+    }
     const g = createGlowMaterial();
     this.glowMat = g.mat;
     this.glowU = g.uniforms;
@@ -212,7 +268,7 @@ export class HeliVisual {
     const M = this.model;
     for (let i = 0; i < M.rotors.length; i++) {
       const r = M.rotors[i];
-      const ang = mainAngle * r.dir + r.phase * 0;
+      const ang = mainAngle * r.dir;
       A[r.surf].w = ang;
       const dm = this.discMats[i];
       dm.uniforms.uAngle.value = ang;

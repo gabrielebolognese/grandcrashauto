@@ -19,6 +19,7 @@
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: none; }
 }
+#ui-root.hel-newson .hel-hud,
 #ui-root.ui-hidden .hel-hud,
 #ui-root.replaying .hel-hud,
 #ui-root.cine-bars .hel-hud {
