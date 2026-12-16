@@ -50,6 +50,18 @@ const SOLID: readonly DestructibleKind[] = ['building', 'structure', 'wonder', '
 /** T5 hook (S08): what rides a falling bridge deck instead of being crushed by its sweep. */
 const RIDERS: readonly DestructibleKind[] = ['vehicle', 'trailer', 'creature'];
 
+/** A queued crush hits everything in its radius but its own structure: without these filters a tree under a falling
+ *  deck still triggered a crush that took the riders and the next chunk's span of the same bridge (group) with it. */
+function buildCrushSkips(st: Structure): void {
+  const g = st.spec.group;
+  const same = g === undefined ? undefined : (h: DestructibleHandle): boolean => {
+    const own = h.spec.owner;
+    return own instanceof Structure && own.spec.group === g;
+  };
+  st.skipCrush = same;
+  st.skipSweep = st.spec.riders ? (h: DestructibleHandle): boolean => RIDERS.includes(h.spec.kind) || (same !== undefined && same(h)) : same;
+}
+
 /**
  * D03 · Structural collapse system (`ctx.collapse`). Structures register as segments + links; each one is ONE D01
  * destructible with a part per segment. A destroyed part → support solve (same fixed step, or staged with seeded
@@ -143,6 +155,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
 
   registerInternal(spec: StructureSpec): Structure {
     const st = new Structure(this, this.nextId++, spec);
+    buildCrushSkips(st);
     this.structs.push(st);
     this.byId.set(st.id, st);
     this.stats.registered++;
@@ -985,7 +998,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       out.length = 0;
       if (!hit) continue;
       const speed = t.omega * Math.max(1, t.bR[k]) + t.dropV;
-      this.queueCrush(_v.x + o.x, _v.y, _v.z + o.z, r + 2 + t.height / 20, speed * Math.sqrt(t.bm[k] / 1000) * COLLAPSE.crushK, self);
+      this.queueCrush(_v.x + o.x, _v.y, _v.z + o.z, r + 2 + t.height / 20, speed * Math.sqrt(t.bm[k] / 1000) * COLLAPSE.crushK, self, true);
       this.ringAdd(_v.x + o.x, _v.z + o.z, _v.x + o.x, _v.z + o.z, r + 6, t.chainN, t.dir.x, t.dir.z);
     }
     if (touching && !t.dropOnly) t.omega *= 1 - Math.max(0, Math.min(0.9, COLLAPSE.hitDrag));
@@ -1274,7 +1287,8 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   }
 
   // ─────────────────────────────── crush queue / dominoes ───────────────────────────────
-  private queueCrush(ax: number, y: number, az: number, r: number, impulse: number, ref: unknown): void {
+  /** `sweep`: queued by a falling block's sweep (its riders are spared; landings and contacts crush them). */
+  private queueCrush(ax: number, y: number, az: number, r: number, impulse: number, ref: unknown, sweep = false): void {
     if (!(impulse > 0.5)) return;
     if (this.crushN >= CRUSH_Q) {
       // full: drop the oldest
@@ -1289,7 +1303,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     Q[k + 2] = az;
     Q[k + 3] = r;
     Q[k + 4] = impulse;
-    Q[k + 5] = 0;
+    Q[k + 5] = sweep ? 1 : 0;
     this.crushRef[slot] = ref;
     this.crushN++;
   }
@@ -1311,10 +1325,11 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       this.crushThisFrame++;
       const ref = this.crushRef[slot];
       this.crushRef[slot] = undefined;
+      const skip = ref instanceof Structure ? (Q[k + 5] === 1 ? ref.skipSweep : ref.skipCrush) : undefined;
       try {
         dmg.apply({
           position: _v.set(Q[k] - o.x, Q[k + 1], Q[k + 2] - o.z), radius: Q[k + 3], impulse: Math.min(400, Q[k + 4]), kind: 'crush',
-          source: 'collapse', sourceRef: ref, falloff: 'smooth',
+          source: 'collapse', sourceRef: ref, falloff: 'smooth', skip,
         });
       } catch (err) {
         reportError('[collapse] crush failed', err);

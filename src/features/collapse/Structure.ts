@@ -84,6 +84,10 @@ export class Structure implements StructureHandle {
   chainN = 0;
   /** Seeded salt (stage delays, fall direction fallbacks). */
   readonly salt: number;
+  /** D01 crush filters, built once by Collapse.register from spec.group / spec.riders: `skipCrush` = the other
+   *  structures of its group (landing, contacts), `skipSweep` = those + the riders (the falling sweep). */
+  skipCrush: ((h: DestructibleHandle) => boolean) | undefined = undefined;
+  skipSweep: ((h: DestructibleHandle) => boolean) | undefined = undefined;
 
   constructor(private host: StructureHost, id: number, spec: StructureSpec) {
     this.id = id;

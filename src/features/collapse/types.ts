@@ -135,6 +135,9 @@ export interface ChainOpts {
   name?: string;
   onLand?(p: THREE.Vector3, energy: number): void;
   onRestore?(): void;
+  /** Optional: StructureSpec.riders / group (cars on a falling deck ride it down; the landing still crushes them). */
+  riders?: boolean;
+  group?: string;
 }
 
 /** `column()`: trees, chimneys, pylons, cranes. base LOCAL (ground point of the axis). */

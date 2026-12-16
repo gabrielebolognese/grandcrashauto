@@ -23,6 +23,9 @@ export interface DamageInput {
   source?: string;
   /** A destructible whose spec.owner === sourceRef is not hit by its own blast. */
   sourceRef?: unknown;
+  /** Optional filter: true = this target is neither hit nor pushed (D03: a bridge's other chunk structures, the cars
+   *  riding its deck). Keep it allocation-free and free of shared mutable state (deferred applies keep it). */
+  skip?: (h: DestructibleHandle) => boolean;
   /** Explicit damage points (else impulse × kindScale[kind]). innerRadius = annulus (shock fronts). Beams: capsule
    *  from position along dir, `length` m long, `radius` thick. */
   damage?: number; innerRadius?: number; dir?: THREE.Vector3; normal?: THREE.Vector3; length?: number;

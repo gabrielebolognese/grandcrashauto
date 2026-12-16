@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 320 · 2026-12-16
+Endpoint version: 321 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1108,7 +1108,7 @@ or far ones follow the hinge exactly. Short or wide buildings and evenly destroy
 | `collapse topple chimney dir 90` | (structures: `chimney`, `column`, `#<id>`) cut it at the base and fell it toward the east (compass degrees: 0 north, 90 east); `toward nearest` = onto the nearest other structure, `away` = away from you, `at me` = onto you; default = to the right of your view (side-on) |
 | `collapse spawn column 1000` | a 1 km concrete test column 300 m ahead that topples at once to the right of your view (`stand` = it waits; `collapse spawn column 3000` breaks the sound barrier) |
 | `collapse spawn bridge ahead 70` | a 180 m concrete viaduct across your view (5 spans on 4 piers, 16 m up) with parked cars on the deck (drivable: the deck is a road). Also `spawn collapse.bridge` |
-| `collapse topple bridge` | demolition charge on its middle pier (`pier 1` … `pier 4` for another): both spans resting on it swing down about their other pier and slam into the ground, cars sliding off; blow two neighbouring piers and the span between them drops flat |
+| `collapse topple bridge` | demolition charge on its middle pier (`pier 1` … `pier 4` for another): both spans resting on it swing down about their other pier and slam into the ground, the parked cars riding the deck down (sliding as it tilts) and crushed only when it lands; blow two neighbouring piers and the span between them drops flat |
 | `collapse break <id> <segment>` | destroy one segment (`collapse segments <id>` lists their states) |
 | `collapse list` | registered structures (chimneys, columns, other features' towers / trees / bridges) near you with ids (also `gca.json().features.collapse`) |
 | `collapse restore` | everything stands again (same as `damage restore`, Tab ▸ World ▸ Restore destruction) |
@@ -4425,6 +4425,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v321 · 2026-12-16:** When a bridge span collapses, the cars on its deck now ride it down and are crushed only when it lands, and a falling span no longer drags the next stretch of the same bridge with it. Try: bridge go; bridge break ahead (or collapse spawn bridge ahead 80; collapse topple bridge).
 
 - **v320 · 2026-12-16:** Working farms now stand across the farmland (and one 3–6 km from the city): red gambrel barns that come apart section by section, rows of grain silos that blow one after another (flying roofs, a 120 m column of burning embers, the field catches fire in a ring), farmhouse, machine shed, a wind pump turning into the wind. Try Tab → Teleport → 🚜 a farm, or the command farms go; farms ignite.
 

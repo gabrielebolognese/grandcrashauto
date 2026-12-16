@@ -485,6 +485,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     for (let i = 0; i < n; i++) {
       const h = cands[i];
       if (!h.registered) continue;
+      if (input.skip !== undefined && input.skip(h)) continue;
       const spec = h.spec;
       // distance from the centre (or the beam segment) to the closest point of the bounds
       let qx = p.x, qy = p.y, qz = p.z;
@@ -890,6 +891,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     inp.falloff = undefined;
     inp.push = undefined;
     inp.legacyEvent = undefined;
+    inp.skip = undefined;
     this.queued++;
     return q;
   }
@@ -913,6 +915,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     inp.falloff = src.falloff;
     inp.push = src.push;
     inp.legacyEvent = src.legacyEvent;
+    inp.skip = src.skip;
   }
 
   schedule(input: DamageInput, delayS: number): void {

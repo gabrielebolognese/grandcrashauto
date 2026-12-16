@@ -273,6 +273,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     BuildingSink), `Chimneys.ts` (collapse.chimney 120 m brick + `column` test, hollow tube InstancedMesh, brick shader),
     `Bridges.ts` (collapse.bridge viaduct + parked fleet cars, deck colliders tagged road), `agent.ts` (`collapse …`, alias
     `topple`), god item World ▸ Destruction ▸ Topple the tallest tower, Codex D03, endpoint `D03.md`.
+  - **T5 hooks (S08, keep them in any refactor)**, marked `T5 hook (S08)`: `extentAlong()` (Collapse.ts, hinge extent
+    from the ORIENTED rest box, not the AABB: diagonal bridge spans hinged ~9 m inside themselves), `StructureSpec.group`
+    + `riders` (types.ts) and their check in `sweep()`. S08 registers one structure per bridge run per streamed chunk
+    (`src/features/bridges/BridgeSystem.ts`, group `${key}#${run}`, riders on). Demo: `bridge go; bridge break ahead`.
+    My follow-through: a queued crush hit everything in its radius but its own structure, so a tree / prop under the
+    deck still took the riders and the next chunk's span with it → D01 `DamageInput.skip` filter (not hit, not pushed;
+    copied by schedule) + `Structure.skipCrush` (group, every crush) / `skipSweep` (group + riders, sweep crushes,
+    `Q[k+5] = 1`), built once in `registerInternal`. `ChainOpts.riders/group` pass through; the demo viaduct rides.
   - Rigid mode (≤ 120 m, ≤ 1 km, ≤ 3 / phone 1): a kinematicPositionBased body (origin = the rest pivot, cuboids per box,
     groups DEBRIS/ALL, CONTACT_FORCE_EVENTS > ½ M g → crush) driven along the hinge, turned Dynamic at max(28°, past the
     CoM-over-edge angle + 8°); lands on a far box touching ground/road (tag), settle, 14 s, or the kinematic ground check.

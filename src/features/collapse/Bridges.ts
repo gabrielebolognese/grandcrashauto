@@ -114,7 +114,7 @@ export class Bridges {
     const br = { slots: new Int32Array(0), size: new Float32Array(0), nDeck: 0, nPier: 0, body: null, alive: true, pos: new THREE.Vector3() } as unknown as Bridge;
     const st = this.sys.registerInternalChain(
       {
-        points, width, thickness: th, piers, material: 'concrete', massPerM: 26000, maxSeg: 18, name: 'bridge',
+        points, width, thickness: th, piers, material: 'concrete', massPerM: 26000, maxSeg: 18, name: 'bridge', riders: true,
         write: (i, m) => this.write(br, i, m),
       },
     );

@@ -94,6 +94,7 @@ export function buildChain(o: ChainOpts, ground: (x: number, z: number) => numbe
   }
   return {
     name: o.name ?? 'chain', kind: 'bridge', segments, links, mode: 'auto', onLand: o.onLand, onRestore: o.onRestore,
+    riders: o.riders, group: o.group,
   };
 }
 
