@@ -69,6 +69,8 @@ export class LotRec {
   /** Waiting in the system's pending queue for activation / in the overkill ruin queue. */
   pendingAct = false;
   ruinQueued = false;
+  /** dp of small hits on the intact building so far (sustained fire activates it). */
+  acc = 0;
 
   constructor(set: SetRec, spec: LotSpec, ox: number, oz: number) {
     this.set = set;

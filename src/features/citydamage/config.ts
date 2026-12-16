@@ -4,6 +4,8 @@ import { defineFeatureConfig } from '../../game/features';
 export const CITY = defineFeatureConfig('citydamage', {
   /** A hit activates an intact building when it deals at least this many dp at the wall (explosions: any reach). */
   activateDp: 30,
+  /** Bullets vs bay-sized chunks (D01's glass ×4 is meant for windows): × this; small hits add up until activation. */
+  bulletK: 0.3,
   /** Fracture grid: bay width (m) and max bays per side; slabs ≤ maxSlabs; ≤ maxChunks per building. */
   bay: 6,
   maxBays: 8,

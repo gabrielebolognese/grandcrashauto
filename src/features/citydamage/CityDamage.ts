@@ -179,7 +179,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     const exP = typeof exSl === 'number' && Number.isFinite(exSl) ? Math.max(0, exSl) : 1;
     const power = (Number.isFinite(DAMAGE.powerScale) ? Math.max(0, DAMAGE.powerScale) : 1) * exP;
     const kScale = (DAMAGE.kindScale as Record<string, number>)[kind] ?? 1;
-    const base = (inp.damage ?? Math.max(0, inp.impulse) * kScale) * power;
+    const base = (inp.damage ?? Math.max(0, inp.impulse) * kScale) * power * (kind === 'bullet' ? Math.max(0, CITY.bulletK) : 1);
     if (!(base > 0)) return;
     const direct = inp.target === lot.handle || (inp.collider !== undefined && this.isOurs(lot, inp.collider));
     const f = direct ? 1 : Math.max(0, hit.falloff);
@@ -190,8 +190,12 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
       if (lot.ruinQueued) return;
       const hp = CITY.hp;
       const minHp = lot.fragile === 2 ? Math.min(hp.storefront, hp.glass) : lot.fragile === 1 ? hp.brick : hp.concrete;
-      if (est < minHp) return; // nothing would break: stay one cheap instance
-      if (kind !== 'explosion' && est < CITY.activateDp) return;
+      if (est < minHp || (kind !== 'explosion' && est < CITY.activateDp)) {
+        // nothing would break yet: stay one cheap instance, but sustained fire adds up
+        lot.acc += est;
+        if (lot.acc < Math.max(minHp, CITY.activateDp)) return;
+      }
+      lot.acc = 0;
       // a nuke's city: past the live budget, obliterated buildings go straight to rubble (rate-limited)
       const full = this.live.length + this.pendActs >= Math.max(1, CITY.live[this.level] ?? 6) || this.nPending >= PENDING_CAP;
       if (full && !lot.pendingAct && est >= Math.min(CITY.overkill, this.nPending >= PENDING_CAP ? CITY.hp.core : Infinity)) {
@@ -567,6 +571,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
 
   restoreLot(lot: LotRec): void {
     const wasRuined = lot.ruined;
+    lot.acc = 0;
     this.freeLive(lot);
     if (wasRuined) {
       lot.ruined = false;

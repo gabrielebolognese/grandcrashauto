@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 96 · 2026-12-16
+Endpoint version: 97 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1618,6 +1618,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v97 · 2026-12-16:** Sustained gunfire now cracks buildings open: a few bullets burst a shop window or a glass-tower bay into shards, concrete shrugs bullets off (use rockets). Try: shoot a glass tower downtown with J / left mouse.
 
 - **v96 · 2026-12-16:** Lane notes for SHOOT DOWN (no gameplay change).
 

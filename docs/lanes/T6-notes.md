@@ -67,7 +67,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     hits ABSOLUTE processed in update, ≤ 2 activations/frame, budgets, ruin = rubble + kill handle, punch-through,
     paper jobs, re-base > 4 km), `cityset.ts` (start city set; lot collider found by intersectionsWithPoint + tag id),
     `agent.ts` (`city …`, `?city=<cmd>` deep link), endpoint `public/endpoint/features/D02.md`.
-  - D01 change: `onRestore(fn)` hooks now receive restoreAll's options (partial restores near a point).
+  - D01 changes: `onRestore(fn)` hooks receive restoreAll's options (partial restores near a point);
+    `DestructibleSpec.noTarget` (city lots: X01's own 'buildings' source lists them, no duplicate lock targets).
+  - Extras: punch-through (car keeps 55 % of its pre-impact speed into the hole), glass shards + `glassBreak` for
+    glass bays, ground impact = D01 'crush' on the neighbours + big shake, overkill ruin queue (nukes past the live
+    budget go straight to rubble, 2/frame), bullets × `bulletK` 0.3 with small-hit accumulation (`lot.acc`),
+    audio hook in `src/audio/Audio.ts` (T8 file, marked): rumble on collapse, bang per crush, bigBoom on the ground.
 
 ## Gotchas
 - D02: a lot's D01 handle has hp ∞ → never "damaged" for D01; live buildings are restored by the global onRestore
