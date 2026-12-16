@@ -319,7 +319,7 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
     const player = this.planes.player();
     const isPlayerPlane = !!player && (o.plane ? o.plane === player.tracked : o.target === 'plane' && o.skyPlaneId === undefined);
     if (isPlayerPlane || o.skyPlaneId !== undefined) {
-      const pt = isPlayerPlane ? player : this.planes.sky(o.skyPlaneId!);
+      const pt = isPlayerPlane ? player : this.planes.sky(o.skyPlaneId!, true);
       if (pt) {
         if (o.warn !== false && pt.tracked.body) return this.startWarning(pt, o.part ?? null, superbolt, o.from ?? null);
         return this.boltToPlane(pt, o.part ?? null, superbolt, o.from ?? null, o.source ?? 'api');
@@ -555,7 +555,7 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
   // ───────────────────────────── ground strikes ─────────────────────────────
   private boltToTarget(t: StrikeTarget, superbolt: boolean, from: THREE.Vector3 | null, crawler: boolean, source: string): boolean {
     if (t.sub === 'skyplane' && typeof t.ref === 'number') {
-      const pt = this.planes.sky(t.ref);
+      const pt = this.planes.sky(t.ref, true);
       if (pt) return this.startWarning(pt, null, superbolt, from);
     }
     const to = t.position;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext, TrailHandle } from '../../game/contracts';
+import type { SkyPlane } from '../../missiles/AirTraffic';
 import type { PlanePartInfo, PlaneVisual, TrackedPlane, WreckPiece } from '../../plane/types';
 import { SS } from './config';
 
@@ -8,27 +9,11 @@ import { SS } from './config';
  * E03 plane part damage: every bolt that touches a plane charges one part (superbolt: two). Charged parts re-attract
  * the next bolt, and at charge ≥ 0.75 the part fails through the EXISTING plane flows (engine fire, wing tip /
  * half wing, tailplane torn off, tail explosion, middle split, total explosion), so HUD, audio, camera, breakup and
- * the spin all react as usual. Works on the player's plane and on sky traffic (through P04's hook when it exists).
+ * the spin all react as usual. Works on the player's plane and on sky traffic (P04 `ctx.skyTraffic`: its per-part HP
+ * model takes the failures there, E03 keeps the charge / jolt / sparks / re-attraction).
  */
 
-/** Sky-traffic plane (src/missiles/AirTraffic SkyPlane), duck-typed. TODO(P04): ctx.skyTraffic registry. */
-interface SkyPlaneLike {
-  id: number;
-  visual: PlaneVisual;
-  tracked: TrackedPlane;
-  hit: boolean;
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
-}
-interface TrafficLike {
-  planes: SkyPlaneLike[];
-  markHit(p: SkyPlaneLike): void;
-}
-/** Optional hooks other lanes add later (P04/P03, T7). */
-interface MissilesExt {
-  traffic?: TrafficLike;
-  damageSkyPlane?(id: number, part: string, energy: number): void;
-}
+/** Optional hooks other lanes add later (T7). */
 interface PlanesExt {
   blackout?(seconds: number): void;
 }
@@ -37,7 +22,7 @@ export interface PlaneTarget {
   tracked: TrackedPlane;
   visual: PlaneVisual;
   player: boolean;
-  sky: SkyPlaneLike | null;
+  sky: SkyPlane | null;
 }
 
 interface PartState {
@@ -104,10 +89,11 @@ export class PlaneStrike {
     return { tracked, visual, player: true, sky: null };
   }
 
-  sky(id: number): PlaneTarget | null {
-    const tr = (this.ctx.missiles as unknown as MissilesExt | undefined)?.traffic;
-    const p = tr?.planes.find((x) => x.id === id);
-    if (!p) return null;
+  /** A sky plane by id (P04). promote: a far flight (data / impostor tier) becomes real now — one-off strikes only. */
+  sky(id: number, promote = false): PlaneTarget | null {
+    const S = this.ctx.skyTraffic;
+    const p = S ? (promote ? S.pin(id, 60) : S.byId(id)) : null;
+    if (!p || p.gone) return null;
     return { tracked: p.tracked, visual: p.visual, player: false, sky: p };
   }
 
@@ -304,13 +290,13 @@ export class PlaneStrike {
     const isEngine = info.kind === 'engine';
     let add = superbolt ? SS.superCharge : SS.charge + (Math.random() * 2 - 1) * SS.chargeJitter;
     if (isEngine) add *= SS.engineMul;
-    // P04's sky-plane damage path when it exists (same table, its HP model)
-    const mx = ctx.missiles as unknown as MissilesExt | undefined;
-    if (t.sky && mx?.damageSkyPlane) {
+    // P04's sky-plane damage path (same table, its HP model: engines fire → torn off, skin smoke → break)
+    const S = t.sky ? ctx.skyTraffic : undefined;
+    if (t.sky && S) {
       try {
-        mx.damageSkyPlane(t.sky.id, part, add * 100);
+        S.damage(t.sky.id, part, add * 100);
       } catch (err) {
-        reportError('[stormstrike] damageSkyPlane failed', err);
+        reportError('[stormstrike] skyTraffic.damage failed', err);
       }
     }
     st.charge += add;
@@ -355,7 +341,7 @@ export class PlaneStrike {
       }
     }
     let failed = '';
-    if (!(t.sky && mx?.damageSkyPlane)) {
+    if (!(t.sky && S)) {
       while (st.charge >= SS.fail) {
         st.charge -= SS.fail;
         st.fails++;
@@ -424,7 +410,7 @@ export class PlaneStrike {
   private markSkyHit(t: PlaneTarget): void {
     if (!t.sky || t.sky.hit) return;
     try {
-      (this.ctx.missiles as unknown as MissilesExt | undefined)?.traffic?.markHit(t.sky);
+      this.ctx.skyTraffic?.markHit(t.sky);
     } catch {
       /* gone */
     }

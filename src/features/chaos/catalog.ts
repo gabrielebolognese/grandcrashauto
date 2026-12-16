@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import type RAPIER from '@dimforge/rapier3d-compat';
-import { CONFIG } from '../../config';
 import { G } from '../../core/Physics';
 import { CELL, RAMP } from '../../fx/textures';
-import type { BlastOpts, BlastTier } from '../../fx/blast/types';
+import type { BlastTier } from '../../fx/blast/types';
 import type { GameContext } from '../../game/contracts';
+import type { PlaneTypeId } from '../../plane/types';
 import { fxKit } from '../meteors/util';
+import { boom, quality, scorch } from './effects';
+import { fallingPlanes, PLANE_TYPES, type DiveResult } from './fallingPlane';
 import { clamp, groundAt, nearestRoad, roadDir, rr, walkRoad } from './place';
 import { registerChaosCombo, registerChaosEvent } from './registry';
 import type { ChaosRunOpts, ChaosRunning, ChaosWhere, PlaceRequest } from './types';
@@ -20,8 +21,6 @@ import type { ChaosRunOpts, ChaosRunning, ChaosWhere, PlaceRequest } from './typ
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
-const _q = new THREE.Quaternion();
-const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _pts: THREE.Vector3[] = [];
 const _rh = { graph: { nodes: [], edges: [] }, edge: null, seg: 0, t: 0, highway: false } as unknown as import('./types').RoadHit;
 const _rp = new THREE.Vector3();
@@ -31,41 +30,8 @@ const UP8 = new THREE.Vector3(0, 8, 0);
 
 // ─────────────────────────────── shared effects ───────────────────────────────
 
-/** A cinematic F01 blast (or the pre-F01 fallback: explosionEx + D01 damage / the legacy event). */
-export function boom(ctx: GameContext, p: THREE.Vector3, tier: BlastTier, source: string, extra?: Partial<BlastOpts>): void {
-  const fx = ctx.fx;
-  if (fx.blast) {
-    fx.blast({ position: p.clone(), tier, source, ...extra });
-    return;
-  }
-  const r = tier === 'small' ? 4 : tier === 'medium' ? 8 : tier === 'huge' ? 18 : 60;
-  if (fx.explosionEx) fx.explosionEx({ position: p, radius: r, kind: 'secondary', nearSurface: 'ground' });
-  else fx.explosion(p, r / 6);
-  if (ctx.damage) ctx.damage.apply({ position: p, radius: r * 2.5, impulse: 10 + r, kind: 'explosion', source, legacyEvent: true });
-  else ctx.events.emit('explosion', { position: p, radius: r * 2, force: r * 1200 });
-}
-
 function fire(ctx: GameContext, p: THREE.Vector3, size: number, seconds: number): void {
   ctx.fx.fuelFire?.({ position: p, size, duration: seconds, onWater: false });
-}
-
-/** A dark scorch blotch on the ground (fx decal pool, 0 draw calls). */
-function scorch(ctx: GameContext, p: THREE.Vector3, size: number, life = 90, a = 0.85): void {
-  const k = fxKit(ctx);
-  if (!k) return;
-  const s = k.s.reset();
-  s.x = p.x;
-  s.y = groundAt(ctx, p.x, p.z) + 0.07;
-  s.z = p.z;
-  s.vy = 1;
-  s.stretch = -2;
-  s.rot = rr(0, Math.PI * 2);
-  s.size0 = s.size1 = size;
-  s.life = life;
-  s.cell = CELL.SCORCH;
-  s.ramp = RAMP.SCORCH;
-  s.tint(0.04, 0.035, 0.035, a);
-  k.decals.emit(s, k.time);
 }
 
 /** A column of flame shooting up (gas mains): a short burst of rising flame particles. */
@@ -160,8 +126,6 @@ function joltCar(ctx: GameContext, from: THREE.Vector3, reach: number, dv: numbe
     /* body gone */
   }
 }
-
-const quality = (ctx: GameContext): number => (ctx.quality.isMobile ? 0.55 : ctx.quality.level === 'low' ? 0.6 : ctx.quality.level === 'medium' ? 0.8 : 1);
 
 /** Road placement: try the kinds in order (street → road, highway → road). */
 function placeRoadFirst(kinds: PlaceRequest['kind'][]) {
@@ -298,108 +262,18 @@ registerChaosEvent({
 
 // ─────────────────────────────── falling plane (P04 sky traffic) ───────────────────────────────
 
-/** TODO(P04): replace with ctx.skyTraffic (adopt a plane at a pose + control(id) for the dive). */
-interface SkyPlaneLike {
-  id: number;
-  name?: string;
-  hit: boolean;
-  down?: boolean;
-  yaw: number;
-  pos: THREE.Vector3;
-  tracked: { body: RAPIER.RigidBody | null };
-  visual: { root: THREE.Object3D; partByName: Record<string, { com: THREE.Vector3; kind?: string } | undefined> };
-}
-interface MissilesLike {
-  traffic?: { planes: SkyPlaneLike[] };
-  strike?(plane: SkyPlaneLike | number, pos: THREE.Vector3, part: string, warhead?: 'small' | 'medium' | 'big' | 'nuke'): boolean;
-}
-
-function skyPlanes(ctx: GameContext): { ms: MissilesLike; planes: SkyPlaneLike[] } | null {
-  const ms = ctx.missiles as unknown as MissilesLike | undefined;
-  const planes = ms?.traffic?.planes;
-  if (!ms || !planes?.length || typeof ms.strike !== 'function') return null;
-  return { ms, planes };
-}
-
-function bodyOf(p: SkyPlaneLike): RAPIER.RigidBody | null {
-  const b = p.tracked?.body;
-  if (!b) return null;
-  try {
-    return b.isValid() ? b : null;
-  } catch {
-    return null;
-  }
+/** Variant word: a plane type (airliner, jumbo, prop, bizjet, viper…), `staged` (the staged shot) or `flight` (a real flight only). */
+function diveVariant(variant: string): { type: PlaneTypeId | null; mode: 'auto' | 'staged' | 'flight' } {
+  const v = variant.toLowerCase();
+  if ((PLANE_TYPES as string[]).includes(v)) return { type: v as PlaneTypeId, mode: 'auto' };
+  return { type: null, mode: v === 'staged' ? 'staged' : v === 'flight' ? 'flight' : 'auto' };
 }
 
 /**
- * Bring a sky plane down onto `target` (LOCAL ground point): the best-placed unhit plane gets a ballistic dive that
- * ends there (hit planes fall at CONFIG.planes.gravity with no drag), faces its dive, then loses an engine (fire +
- * smoke trail, the joints around it break) through the missiles system's warhead hook. Returns the plane + fall time.
+ * A sky plane loses an engine and dives into the field (fallingPlane.ts flies it through ctx.skyTraffic: the best-placed
+ * flight of the real sky, else a staged airliner just out of view). It lands EXACTLY on the point at the ETA. Chaos
+ * favours you: it crosses your road low just ahead and goes in on the far side.
  */
-function downPlane(ctx: GameContext, target: THREE.Vector3, exclude?: Set<number>): { p: SkyPlaneLike; t: number } | null {
-  const sky = skyPlanes(ctx);
-  if (!sky) return null;
-  const g = Math.abs(CONFIG.planes.gravity || 9.81);
-  let best: SkyPlaneLike | null = null;
-  let bestT = 0;
-  let bestScore = Infinity;
-  for (const p of sky.planes) {
-    if (p.hit || exclude?.has(p.id)) continue;
-    const b = bodyOf(p);
-    if (!b) continue;
-    const P = b.translation();
-    const drop = P.y - target.y;
-    if (drop < 200) continue;
-    const dx = target.x - P.x, dz = target.z - P.z;
-    const D = Math.hypot(dx, dz);
-    const tMax = Math.sqrt((2 * drop) / g); // longer would climb first
-    const t = clamp(D / 170, Math.min(6, tMax), tMax);
-    const hs = D / Math.max(0.5, t);
-    if (hs > 330) continue;
-    let dh = Math.atan2(dx, dz) - p.yaw;
-    dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-    const score = Math.abs(hs - 170) / 170 + (Math.abs(dh) / Math.PI) * 1.4 + t / 45;
-    if (score < bestScore) {
-      bestScore = score;
-      best = p;
-      bestT = t;
-    }
-  }
-  if (!best) return null;
-  const b = bodyOf(best)!;
-  const P = b.translation();
-  const t = bestT;
-  _v.set((target.x - P.x) / t, (target.y + 2 - P.y) / t + 0.5 * g * t, (target.z - P.z) / t);
-  try {
-    b.setLinvel({ x: _v.x, y: _v.y, z: _v.z }, true);
-    // nose along the dive
-    const hs = Math.hypot(_v.x, _v.z);
-    _e.set(Math.atan2(-_v.y, hs) * 0.7, Math.atan2(_v.x, _v.z), rr(-0.3, 0.3));
-    _q.setFromEuler(_e);
-    b.setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }, true);
-  } catch {
-    return null;
-  }
-  // lose an engine: fire, smoke, the joints around it break; markHit → it falls
-  const parts = best.visual.partByName;
-  const engines = ['engine1', 'engine2', 'engine3', 'engine4'].filter((n) => parts[n]);
-  const part = engines.length ? engines[Math.floor(Math.random() * engines.length)] : 'fuselageCenter';
-  const info = parts[part];
-  const at = new THREE.Vector3();
-  if (info) {
-    best.visual.root.updateMatrixWorld(true);
-    at.copy(info.com).applyMatrix4(best.visual.root.matrixWorld);
-  } else at.set(P.x, P.y, P.z);
-  try {
-    sky.ms.strike!(best, at, part, 'small');
-  } catch {
-    return null;
-  }
-  // the director films the dive: anticipation on the impact point, looking back at the plane
-  ctx.director?.request({ position: target.clone(), subject: best.visual.root, predictedAt: t, kind: 'chaos.plane', score: 1.6, radius: 40 });
-  return { p: best, t };
-}
-
 registerChaosEvent({
   id: 'plane',
   title: 'Falling plane',
@@ -411,22 +285,29 @@ registerChaosEvent({
   place: 'land',
   range: [450, 900],
   rangeFlying: [700, 2500],
-  needs: (ctx) => {
-    const s = skyPlanes(ctx);
-    return !!s && s.planes.some((p) => !p.hit && !!p.tracked?.body);
-  },
+  needs: (ctx) => !!ctx.skyTraffic,
   run(ctx, w, o) {
-    const r = downPlane(ctx, w.position);
+    const F = fallingPlanes(ctx);
+    const { type, mode } = diveVariant(o.variant);
+    const target = w.position.clone();
+    let cross: THREE.Vector3 | null = null;
+    if (w.near) {
+      const sgn = Math.random() < 0.5 ? -1 : 1;
+      cross = new THREE.Vector3(-w.dir.z * sgn, 0, w.dir.x * sgn);
+      target.addScaledVector(cross, rr(70, 110));
+      target.y = groundAt(ctx, target.x, target.z);
+    }
+    const r = F.dive({ target, cross, type, mode: w.near && mode === 'auto' ? 'staged' : mode, level: o.level });
     if (!r) return null;
-    warnRings(ctx, o, w.position.clone(), 45, r.t);
-    const name = r.p.name ?? 'An airliner';
+    warnRings(ctx, o, target.clone(), 45, r.eta);
+    // the director films the dive: anticipation on the field, looking back at the plane
+    ctx.director?.request({ position: target.clone(), subject: r.plane.visual.root, predictedAt: r.eta, kind: 'chaos.plane', score: 1.6, radius: 40 });
     return {
-      duration: r.t + 12,
-      position: r.p.pos,
-      ref: { skyPlaneId: r.p.id },
-      headline: w.near
-        ? `${name} on fire, diving across the road ahead of you!`
-        : `${name} loses an engine and goes down ${w.label}`,
+      duration: r.eta + 12,
+      position: r.plane.pos,
+      ref: { skyPlaneId: r.id, impactIn: r.eta },
+      cancel: () => F.cancel(r.id),
+      headline: w.near ? `${r.callsign} on fire, diving across the road ahead of you!` : `${r.callsign} loses an engine and goes down ${w.label}`,
     };
   },
 });
@@ -443,40 +324,38 @@ registerChaosEvent({
   range: [500, 1200],
   rangeFlying: [900, 2600],
   favour: false,
-  needs: (ctx) => {
-    const s = skyPlanes(ctx);
-    return !!s && s.planes.filter((p) => !p.hit && !!p.tracked?.body).length >= 2;
-  },
+  needs: (ctx) => !!ctx.skyTraffic,
   headline: 'Mid-air catastrophe: airliners falling out of the sky',
   run(ctx, w, o) {
+    const F = fallingPlanes(ctx);
+    const { type, mode } = diveVariant(o.variant);
     const used = new Set<number>();
-    let n = 0;
-    let tMax = 0;
-    for (let i = 0; i < 3; i++) {
-      const a = rr(-Math.PI, Math.PI), d = i === 0 ? 0 : rr(250, 600);
+    const go = (q: THREE.Vector3): DiveResult | null => {
+      const r = F.dive({ target: q, exclude: used, type, mode, level: o.level });
+      if (r) {
+        used.add(r.id);
+        warnRings(ctx, o, q.clone(), 40, r.eta);
+      }
+      return r;
+    };
+    const first = go(w.position.clone());
+    if (!first) return null;
+    ctx.director?.request({ position: w.position.clone(), subject: first.plane.visual.root, predictedAt: first.eta, kind: 'chaos.plane', score: 1.7, radius: 60 });
+    const n = o.level >= 4 ? 4 : 3;
+    for (let i = 1; i < n; i++) {
+      const a = rr(-Math.PI, Math.PI), d = rr(250, 650);
       _w.set(w.position.x + Math.sin(a) * d, 0, w.position.z + Math.cos(a) * d);
       _w.y = groundAt(ctx, _w.x, _w.z);
-      const target = _w.clone();
-      const go = (): void => {
-        const r = downPlane(ctx, target, used);
-        if (r) {
-          used.add(r.p.id);
-          tMax = Math.max(tMax, r.t);
-        }
-      };
-      if (i === 0) {
-        go();
-        if (!used.size) return null;
-        n++;
-      } else {
-        o.after(i * 1.3, target, (q) => {
-          target.copy(q);
-          go();
-        });
-        n++;
-      }
+      o.after(i * 1.3, _w, (q) => void go(q.clone()));
     }
-    return n ? { duration: 30 } : null;
+    return {
+      duration: first.eta + 16,
+      position: first.plane.pos,
+      ref: { skyPlaneId: first.id, impactIn: first.eta },
+      cancel: () => {
+        for (const id of used) F.cancel(id);
+      },
+    };
   },
 });
 

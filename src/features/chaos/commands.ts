@@ -15,7 +15,7 @@ const _d = new THREE.Vector3();
 export const CHAOS_DOC =
   'chaos <calm|lively|wild|mayhem|apocalypse|0..4> · the chaos level (events near you, in view, a news ticker names each one) · ' +
   'chaos event <id> [variant] [ahead N | at X Z | at <place> | here | near | crosshair] · start one now (chaos list for the ids; ' +
-  'variants: meteor small|big|giant|extinction, gasmain <count>, lightning super) · chaos list · chaos all (one of everything, staggered) · ' +
+  'variants: meteor small|big|giant|extinction, gasmain <count>, lightning super, plane|skyfall airliner|jumbo|bizjet|prop|viper|staged|flight) · chaos list · chaos all (one of everything, staggered) · ' +
   'chaos stop (end running + pending events) · chaos off (= calm + stop) · chaos ticker on|off · chaos rate <0..3> (× event rate, G09) · chaos status';
 
 export const TICKER_DOC = 'ticker on|off · the chaos news ticker (= chaos ticker on|off): hide it for clean footage';

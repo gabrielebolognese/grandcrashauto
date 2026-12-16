@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
+import type { SkyPlane } from '../../missiles/AirTraffic';
 import { registry } from '../../game/registry';
 import { playerPose } from '../../game/coreCommands';
 import { DEFAULT_AHEAD, MC, METEOR_SIZES, type MeteorSize } from './config';
@@ -50,16 +51,9 @@ function where(ctx: GameContext, w: string[], size: MeteorSize, out: THREE.Vecto
   return `${Math.round(d)} m ahead`;
 }
 
-interface SkyPlaneLike {
-  id: number;
-  name?: string;
-  hit: boolean;
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
-}
-
-function skyPlanes(ctx: GameContext): SkyPlaneLike[] {
-  return ((ctx.missiles as unknown as { traffic?: { planes: SkyPlaneLike[] } } | undefined)?.traffic?.planes ?? []).filter((p) => !p.hit);
+/** P04: the real sky planes still flying. */
+function skyPlanes(ctx: GameContext): SkyPlane[] {
+  return (ctx.skyTraffic?.all() ?? []).filter((p) => !p.hit && !p.gone);
 }
 
 export function meteorCommand(sys: Meteors | null, w: string[], ctx: GameContext): string {
@@ -97,9 +91,12 @@ export function meteorCommand(sys: Meteors | null, w: string[], ctx: GameContext
     if (what === 'nearest' || what === 'plane') {
       const list = skyPlanes(ctx);
       if (!list.length) return 'error: no sky plane flying (the sky traffic is empty or all hit)';
-      let p: SkyPlaneLike | undefined;
-      if (what === 'plane' && Number.isFinite(num(w[iOn + 2]))) p = list.find((x) => x.id === num(w[iOn + 2]));
-      else {
+      let p: SkyPlane | undefined;
+      if (what === 'plane' && Number.isFinite(num(w[iOn + 2]))) {
+        // any flight of the sky (`traffic` / the map list them): a far one becomes real now
+        const q = ctx.skyTraffic?.pin(num(w[iOn + 2]), 90);
+        p = q && !q.hit && !q.gone ? q : undefined;
+      } else {
         const cam = ctx.engine.camera.position;
         let bd = Infinity;
         for (const x of list) {

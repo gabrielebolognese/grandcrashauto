@@ -19,8 +19,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     Events: `strike {position, target, part?, superbolt}`, `strikeWarning {position, seconds, player}`.
   - `PlaneStrike.ts`: part charges per TrackedPlane (WeakMap), exposure weights (charged parts re-attract ×2),
     failure table → existing plane flows (explodeEngine / breakWing / breakJoints / explodeTail / explodeMiddle /
-    explode). Engines: fire → re-hit fans the fire → 3rd failure tears it off. Sky planes via
-    `ctx.missiles.traffic` (TODO(P04)) or `missiles.damageSkyPlane` when it exists. Jolt torque + slow-mo on hits.
+    explode). Engines: fire → re-hit fans the fire → 3rd failure tears it off. Sky planes via P04 `ctx.skyTraffic`
+    (`byId`; `sky(id, true)` = `pin` for one-off API strikes, never per frame) and its HP model (`damage(id, part,
+    charge × 100)`): E03's own failure table only runs for your plane. Jolt torque + slow-mo on hits.
   - `Targeting.ts`: height − 0.5·distance over buildings (CityData), towers (`ctx.towers.list`), D01 `query`,
     terrain trees (T3 `terrain.treesNear`, circle ≤ 48 m: a tree can't win beyond 2× its height), sky traffic, player
     car, crowds (`npcs.crowdSpots`), roof/parked-car ray, water, ground. `treeAt(x, z, r, out, w)` = tree target.
@@ -62,7 +63,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   seconds, bigShare, giantShare })`, `showerLoop(on)` (god toggle), `stopShower`, `cancel(id)`, `cancelAll`, `status()`.
   - `Meteors.ts`: object pool of 16 rocks on an ANALYTIC ARC (exact ETA: `arcAt(u)`; circle through S and T bulging up
     by `curve`°; past T → free flight under gravity). Fixed-step `collide()`: ground/water height (sampled every 6th
-    step above 900 m AGL), ONE Rapier ray (WORLD) per step, sky planes (`missiles.traffic`, duck-typed) + your plane
+    step above 900 m AGL), ONE Rapier ray (WORLD) per step, sky planes (`ctx.skyTraffic.all()`; P04 `damage` 900 /
+    8000, plane-aimed drops `pin` the flight 90 s) + your plane
     (segment-point distance), the player on foot/hero (`control.active.focus`). Plane / homing rocks re-aim by sliding
     S/O/T together (`reaim`). Impact → `fx.blast` (source 'chaos.meteor'), `ctx.craters?.add` (D04, duck-typed) else
     fallback (scorch decals + molten glow + D01 rubble rim piles for big+), `fx.plume?` (F10), water fallback
@@ -96,15 +98,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `place.ts`: Placer (band 150–900 / 300–2500 flying, 70 % in the 100° camera cone, ≥ 40 m), `sampleRoad` = ONE
     weighted-reservoir scan of `world.data.roads` + `highways.graph` per placement, `nearestRoad`, `walkRoad` (walks
     across junctions onto the straightest edge), made-up street names (`roadName`), biome / district labels, arrows.
-  - `catalog.ts`: lightning, storm (F05 burst), meteor, shower, plane (sky traffic: ballistic dive onto the target at
-    `CONFIG.planes.gravity` (hit planes have no drag) + `missiles.strike(p, enginePos, 'engineN', 'small')`; TODO(P04)
-    skyTraffic.adopt/control), skyfall, gasmain (fallback chain: F01 medium + D01 debris manhole cover + flame jet +
+  - `catalog.ts`: lightning, storm (F05 burst), meteor, shower, plane + skyfall (→ `fallingPlane.ts`), gasmain (fallback chain: F01 medium + D01 debris manhole cover + flame jet +
     fuelFire + scorch every 25 m / 0.4 s along `walkRoad`), tanker (fleet boxtruck slewed across the lanes + huge blast
     + fire river), rain (fleet), pileup (traffic.spawnJam + blasts), quake (fallback: fissure decals, D01 'shake'
     pulses, radial jolts, car bucks, camera shake, gas mains under the city), airport (`airport ignite`), collapse
     (D01 'building' | 'structure' | 'wonder': today W02 border spires + airport fuel tanks; buildings when D02
     registers them), nuke (Apocalypse, 1.8–3.2 km). Combos: meteor→tanker/pileup,
-    lightning→falling plane, plane→gasmain.
+    lightning→falling plane, plane→gasmain (its impact = `until − 12`: keep the plane run's duration = eta + 12).
+  - `fallingPlane.ts` (`fallingPlanes(ctx)`, updated first thing in the director's update, disposed with it): P04
+    sky traffic. `candidates()` scores every flight of `missiles.sky` (any tier, cruise only, 6–24 s out, heading
+    error, big types, in view) + a ground-clearance check of the curve, then `skyTraffic.pin`; none → `stage()` =
+    `skyTraffic.adopt` an airliner (jumbo at Mayhem+) out of view (diagonal from behind one side; `near`: across your
+    road, ~40 m up over it). `control(id, fly)`: cubic Hermite from its pose to the target, ABSOLUTE x/z, T from the
+    arc length (3 passes) → exact ETA; linvel = (next curve point − body)/dt, attitude from the curve (coordinated
+    bank from the lateral accel, rate-limited roll, wobble, slip toward the dead engine), control surfaces, gear +
+    flaps + flickering landing lights at s > 0.78. Story via `skyTraffic.damage` (engine fire at 0, torn off at 0.45,
+    2nd engine at 0.66). HANDOFF 0.22 s before the ground → `markHit` (physics/breakup crash); crash detected per
+    frame (`p.down` / under ground + 5 / 40 s) → huge blast at the impact height, fire river + scorch down the skid,
+    D04 crater (duck-typed), 2 delayed tank blasts (ABSOLUTE queue). Variants: plane type | staged | flight.
+    `effects.ts`: `boom`, `scorch`, `quality` shared by catalog + fallingPlane (no import cycle).
   - `sky.ts` Apocalypse red sky: tints what env wrote THIS frame (SKY_UNIFORMS, fog, hemi, sun, GLOBAL_UNIFORMS) —
     our update runs after env in simSystems, so it never compounds; TODO(W07) pushSkyOverride('apocalypse') when the
     preset exists (E08 should register it). `mood.ts`: embers + ash around the camera (fx pools), EMERGENCY ALERT.
@@ -160,6 +172,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - `RAPIER.Ray` / shapes: create lazily (feature constructors run before the physics WASM is initialised).
 - SwiftShader smoke runs skip the warm-up shader compile: a smoke run cannot validate a new ShaderMaterial unless it
   is drawn; re-read GLSL carefully (`#include <tonemapping_fragment>` + `<colorspace_fragment>` at the end).
+- `fx.blast({ velocity })` may keep the vector: pass a fresh / constant one, never a reused temp.
+- AirTraffic's own steering banks with Euler z = +atan(turn·v/g) (left wing UP in a left turn); fallingPlane.ts
+  derives its bank from first principles (left = +X, Euler z < 0 = left wing down).
 - Typed events now on main: `bigMoment` (F03, no extra keys allowed), `sonicBoom { position, velocity }` (jets).
 
 - Colours are LINEAR in three.js: a 50–80 % lerp toward a saturated colour still reads pastel after the sRGB
@@ -185,7 +200,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - B25 calls `strike({ superbolt })` and should expose `realmWeight` on its feature API for the hand-off.
 - F06 follow-ups: F07 tornado / F13 sinkhole+quake / E01 / E04 / E05 register their own chaos entries (+ combos:
   tornado × fire = firenado, lightning × tornado debris); E08 registers the W07 'apocalypse' sky preset and calls
-  `chaos.fireAll()`; P04 `ctx.skyTraffic.adopt` → falling plane exactly 600 m ahead in a 25° dive.
+  `chaos.fireAll()`.
 - F04 waits on: D04 `ctx.craters` (then the fallback crater code goes quiet by itself), F10 `fx.plume`, F09
   (`CONFIG.features.waterfx` → our water fallback stops), W07 `pushSkyOverride('meteorSky')` (needs a preset named
   so; until then our own sky-glow dome), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).

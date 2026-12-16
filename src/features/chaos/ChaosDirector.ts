@@ -4,6 +4,7 @@ import type { FeatureSave } from '../../core/Save';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { CC } from './config';
+import { fallingPlanes } from './fallingPlane';
 import { arrowTo, newWhere, Placer } from './place';
 import { chaosRegistry, setChaosTriggerHook } from './registry';
 import { ApocalypseMood } from './mood';
@@ -188,6 +189,8 @@ export class ChaosDirector implements FeatureSystem, ChaosApi {
   // ─────────────────────────────── per frame ───────────────────────────────
   update(dt: number): void {
     const { ctx } = this;
+    // falling planes: story beats, crash detection, ground effects (runs whatever the chaos clock does)
+    fallingPlanes(ctx).update(dt);
     // env wrote the sky earlier this frame: tint it (Apocalypse)
     this.sky.update(this.lvl === 4 && ctx.game.state === 'driving' ? 1 : 0, ctx.engine.realDt);
     this.mood.update(this.sky.k, dt, ctx.engine.realDt);
@@ -525,6 +528,7 @@ export class ChaosDirector implements FeatureSystem, ChaosApi {
       failed: this.stats.failed,
       combos: this.stats.combos,
       sky: +this.sky.k.toFixed(2),
+      planes: fallingPlanes(this.ctx).status(),
     };
   }
 
@@ -548,6 +552,7 @@ export class ChaosDirector implements FeatureSystem, ChaosApi {
     for (const off of this.offs) off();
     this.offs.length = 0;
     setChaosTriggerHook(null);
+    fallingPlanes(this.ctx).dispose();
     this.list.length = 0;
     this.jobs.length = 0;
     this.pending.length = 0;

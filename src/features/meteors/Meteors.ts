@@ -6,7 +6,8 @@ import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { CELL, RAMP } from '../../fx/textures';
-import type { PlaneVisual, TrackedPlane } from '../../plane/types';
+import type { SkyPlane } from '../../missiles/AirTraffic';
+import type { PlaneVisual } from '../../plane/types';
 import { MC, METEOR_SIZES, type MeteorSize, type MeteorSizeCfg } from './config';
 import type { DropOptions, FlyingInfo, MeteorsApi, MeteorsStatus, ShowerOptions } from './events';
 import { MeteorMesh } from './MeteorMesh';
@@ -24,20 +25,6 @@ import { clamp, fxKit, groundAt, headingDir, qLevel, rr, waterAt } from './util'
  */
 
 /** Optional APIs of other lanes, duck-typed until they land. */
-interface SkyPlaneLike {
-  id: number;
-  visual: PlaneVisual;
-  tracked: TrackedPlane;
-  hit: boolean;
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
-}
-interface MissilesLike {
-  traffic?: { planes: SkyPlaneLike[]; markHit(p: SkyPlaneLike): void };
-  strike?(plane: number, pos: THREE.Vector3, part: string, warhead: 'small' | 'medium' | 'big' | 'nuke'): boolean;
-  /** TODO(P04): the per-part energy hook (P03/P04). */
-  damageSkyPlane?(id: number, part: string, energy: number): void;
-}
 /** TODO(D04): ctx.craters. */
 interface CratersLike {
   add?(o: { position: THREE.Vector3; radius: number; kind?: string; rim?: number; fire?: boolean; depth?: number; source?: string }): number;
@@ -387,6 +374,8 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     m.r = sc.rock * 0.5;
     this.spinUp(m);
     m.skyId = o.skyPlaneId ?? -1;
+    // P04: an aimed-at flight stays (or becomes) a real plane until the rock gets there
+    if (m.skyId >= 0) this.ctx.skyTraffic?.pin(m.skyId, 90);
     m.playerPlane = !!o.playerPlane;
     m.homing = !!o.homing && !o.air;
     m.marker = m.homing || m.source !== 'shower';
@@ -687,11 +676,10 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     m.O.add(_d);
   }
 
-  private skyPlane(id: number): SkyPlaneLike | null {
-    const tr = (this.ctx.missiles as unknown as MissilesLike | undefined)?.traffic;
-    if (!tr) return null;
-    for (const p of tr.planes) if (p.id === id) return p;
-    return null;
+  /** P04: the real sky plane with this id (aimed rocks pinned it at drop time), else null. */
+  private skyPlane(id: number): SkyPlane | null {
+    const p = this.ctx.skyTraffic?.byId(id) ?? null;
+    return p && !p.gone ? p : null;
   }
 
   /**
@@ -786,8 +774,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
 
   private planeTests(m: Meteor): void {
     const { ctx } = this;
-    const mx = ctx.missiles as unknown as MissilesLike | undefined;
-    const planes = mx?.traffic?.planes;
+    const planes = ctx.skyTraffic?.all();
     if (planes) {
       for (const p of planes) {
         if (p.hit || p.id === m.lastPlane) continue;
@@ -821,19 +808,18 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     return best;
   }
 
-  private hitSky(m: Meteor, p: SkyPlaneLike, at: THREE.Vector3): void {
+  private hitSky(m: Meteor, p: SkyPlane, at: THREE.Vector3): void {
     const { ctx } = this;
-    const mx = ctx.missiles as unknown as MissilesLike;
+    const S = ctx.skyTraffic;
     m.lastPlane = p.id;
     const big = !m.frag && m.size !== 'small';
     const part = this.nearestPart(p.visual, at);
     try {
-      if (mx.damageSkyPlane) mx.damageSkyPlane(p.id, part, big ? 8000 : 900);
+      // P04 per-part damage (a small rock = 12 failures on the part it hits: it breaks there); big ones: total
+      S?.damage(p.id, part, big ? 8000 : 900);
       if (big) {
-        mx.traffic?.markHit(p);
+        S?.markHit(p);
         ctx.breakup.explodeTotal(p.tracked);
-      } else if (!mx.damageSkyPlane) {
-        if (!mx.strike?.(p.id, at.clone(), part, 'big')) mx.traffic?.markHit(p);
       }
     } catch (err) {
       reportError('[meteors] sky plane hit failed', err);
