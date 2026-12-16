@@ -2,6 +2,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { GameContext } from '../../game/contracts';
 import type { BuildingLot } from '../../world/types';
 import type { BuildingSetSpec, LotSpec } from './types';
+import { pickShowroomLot } from '../showrooms/lot';
 
 /**
  * The start city as a D02 building set: lots from CityData (LOCAL, shifted in place by core), sections / roofs /
@@ -14,7 +15,9 @@ export function citySet(ctx: GameContext): BuildingSetSpec | null {
   if (!w || !data?.buildings || typeof w.buildingLot !== 'function' || typeof w.setBuildingHidden !== 'function') return null;
   const byId = new Map<number, BuildingLot>();
   const lots: LotSpec[] = [];
+  const showroom = pickShowroomLot(data)?.lot.id ?? -1; // S04: the start-city showroom replaced that lot
   for (const b of data.buildings) {
+    if (b.id === showroom) continue;
     const parts = w.buildingLot(b.id);
     if (!parts || parts.parts.length === 0) continue;
     byId.set(b.id, b);

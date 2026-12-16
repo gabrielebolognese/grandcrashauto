@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 483 · 2026-12-16
+Endpoint version: 484 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4564,6 +4564,44 @@ Filmable scene — "Silo chain": `teleport farm-g; wait 2; fly hammerhead agl 12
 Filmable scene — "Harvest moon": `night; farms go air; wait 6; farms ignite`, film 20 s: lamp-lit silos, the
 grain-dust fireball, a column of embers 120 m into the night sky, then the wheat burning in a ring.
 
+### S04 · Car showrooms
+
+A glass car dealership: **Coastline Motors** replaced the old garage building in the start-city hub (the player spawns
+right in front of its glass wall). A bright two-storey hall, 35 m of floor-to-ceiling glass (9 × 2 panes) under a pink
+neon name sign, seven slowly turning display platforms with cars on them (one "star" car on a raised platform: a
+supercar, a limousine or a monster truck), a mezzanine along the back, a service door at the side and a mint
+drive-through paint booth with roller doors at the back. More showrooms appear in towns as they get built (S05).
+
+- **Through the glass**: hit the front wall above ~15 km/h and the panes burst just before you reach them; the faster,
+  the wider (150 km/h ≈ 8 panes across both rows). Shards rain and glitter on the floor, the display cars get thrown
+  off their platforms, and a big smash shakes the neon sign loose: it flickers, sparks and drops. Slower than that,
+  the glass holds (you bonk off it). Weapons and blasts break it too.
+- **The turntables keep turning** with whatever wreck is left on them.
+- **Drive in at the side door** (or stop anywhere inside the hall) under 25 km/h: the SHOWROOM prompt appears
+  (F · pad INTERACT · phone SHOWROOM button). The garage opens on its **Showroom** tab: every hero car and every
+  generated vehicle (cars, sports, utility, service, buses…) as cards with a class filter, a colour row and a size
+  row (×0.5–×4 for generated vehicles). DRIVE rolls you out of the service door in it at 15 km/h; Back returns you to
+  the door in your car. Hero cars keep the full garage (paint, wheels, kit, stance, perf).
+- **Paint booth**: drive through it at any speed: three puffs of coloured mist, a confetti pop and a random two-tone
+  paint job with matching rims.
+- `damage restore` (or `showroom restore`) rebuilds the glass, the sign and the display cars.
+
+Commands:
+- `showroom list` · every showroom with distance and intact glass (`showroom status` = same)
+- `showroom go nearest|<name|id> [dist 45]` · on its forecourt, facing the glass
+- `showroom smash [speed 150]` · 160 m in front of the nearest glass wall, facing it, already at 150 km/h
+- `showroom open [nearest|<name>]` · open the garage on the Showroom tab (DRIVE leaves by that door)
+- `showroom pick <defId|coupe|hatch|muscle|suv…> [color #hex] [size 2]` · choose in the open showroom
+  (e.g. `showroom pick bus color #ff7a6b`, `showroom pick monster size 2`)
+- `showroom drive` · drive out of the service door in the pick (`gca.json().control.playable` = `fleet.<id>`)
+- `showroom paint` · a paint-booth job on your car right now
+- State: `gca.json().features.showrooms` → `{ sites, nearest: { name, broken, panes, displaced }, candidate, paints }`
+
+Filmable scene: `showroom go nearest; wait 1; showroom smash; slowmo 0.4; wait 4; slowmo off` — the glass wall
+explodes across the frame, display cars cartwheel off their platforms, the neon sign sparks and falls.
+Second scene: `showroom open; showroom pick bus color #ff7a6b; showroom drive` — a coral city bus rolls out of
+the service door.
+
 ### S05 · Towns & villages
 
 **Towns** — `towns` lists towns and villages (pastel, alpine, adobe, stilt, candy, neon, voxel styles); each is a place
@@ -6518,6 +6556,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v484 · 2026-12-16:** Coastline Motors replaces the old garage building right behind the spawn: a glass showroom with turning display cars, a neon sign and a paint booth. Smash through the glass at speed (showroom smash), drive through the paint booth for a random two-tone job, or stop inside and press F / SHOWROOM to pick ANY vehicle (buses, monster trucks…) on the new Showroom tab and drive out of the side door.
 
 - **v483 · 2026-12-16:** Internal notes for the blink & speed moves (no gameplay change).
 

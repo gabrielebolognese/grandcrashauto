@@ -28,11 +28,21 @@ import './garage.css';
  * Every control registers a refresher; `refresh(build)` re-syncs the whole UI after any change.
  */
 
-export type GarageTab = 'car' | 'paint' | 'wheels' | 'kit' | 'stance' | 'extras' | 'perf' | 'save';
+export type GarageTab = 'car' | 'showroom' | 'paint' | 'wheels' | 'kit' | 'stance' | 'extras' | 'perf' | 'save';
 export type UISound = 'click' | 'toggle' | 'confirm' | 'back';
 export type ColorTarget = 'color' | 'shiftColor' | 'roofColor' | 'stripeColor' | 'rimColor' | 'headlightColor' | 'underglow';
 
+/** S04: a V01/V02 fleet vehicle card on the Showroom tab. */
+export interface FleetCard { id: string; name: string; brand: string; cls: string; icon: string; topKmh: number; mass: number; color: string }
+
 export interface GarageHost {
+  // S04 showroom (optional: older hosts have no fleet)
+  showroomName?(): string | null;
+  fleetCards?(): FleetCard[];
+  fleetPick?(): { defId: string; color: string; scale: number } | null;
+  pickFleet?(defId: string): void;
+  setFleet?(o: { color?: string; scale?: number }): void;
+  leaveFleet?(): void;
   getBuild(): CarBuild;
   readonly models: CarModelInfo[];
   change(fn: (b: CarBuild) => void, sound?: UISound | null): void;
@@ -56,6 +66,7 @@ export interface GarageHost {
 
 const TABS: { id: GarageTab; label: string; short?: string; icon: string }[] = [
   { id: 'car', label: 'Car', icon: ICONS.car },
+  { id: 'showroom', label: 'Showroom', short: 'Cars', icon: ICONS.showroom },
   { id: 'paint', label: 'Paint', icon: ICONS.paint },
   { id: 'wheels', label: 'Wheels', icon: ICONS.wheel },
   { id: 'kit', label: 'Body kit', short: 'Kit', icon: ICONS.kit },
@@ -177,6 +188,8 @@ export class GarageUI {
   private dock!: HTMLDivElement;
   private panel!: HTMLDivElement;
   private carName!: HTMLSpanElement;
+  private kicker!: HTMLElement;
+  private showroomFilter = 'all';
   private hint!: HTMLDivElement;
   private pages = new Map<GarageTab, HTMLDivElement>();
   private tabButtons = new Map<GarageTab, HTMLButtonElement>();
@@ -229,13 +242,21 @@ export class GarageUI {
     (document.activeElement as HTMLElement | null)?.blur?.();
   }
 
+  /** S04: the title reads the showroom's name while opened from one (null = GARAGE). */
+  setShowroom(name: string | null): void {
+    if (this.kicker) this.kicker.textContent = name ? name.toUpperCase() : 'GARAGE';
+    this.root.classList.toggle('gar-showroom', !!name);
+  }
+
   hideHint(): void {
     this.hint.classList.add('is-gone');
   }
 
   refresh(b: CarBuild): void {
     const info = this.host.models.find((m) => m.id === b.model);
-    this.carName.textContent = info?.name ?? b.model;
+    const fp = this.host.fleetPick?.();
+    const fc = fp ? this.host.fleetCards?.().find((c) => c.id === fp.defId) : null;
+    this.carName.textContent = fc ? `${fc.name}${fp && fp.scale !== 1 ? ` ×${fp.scale}` : ''}` : (info?.name ?? b.model);
     for (const r of this.refreshers) r(b);
   }
 
@@ -261,6 +282,7 @@ export class GarageUI {
     }
     this.tab = id;
     this.root.dataset.tab = id;
+    if (id !== 'showroom') this.host.leaveFleet?.(); // S04: hero tabs edit the hero car
     if (this.collapsed) this.setCollapsed(false);
     for (const [t, b] of this.tabButtons) {
       const on = t === id;
@@ -293,6 +315,7 @@ export class GarageUI {
     back.addEventListener('click', () => this.host.back());
     const title = el('div', 'gar-title');
     title.innerHTML = '<span class="gar-kicker">GARAGE</span>';
+    this.kicker = title.querySelector('.gar-kicker') as HTMLElement;
     this.carName = el('span', 'gar-carname');
     title.appendChild(this.carName);
     left.append(back, title);
@@ -347,6 +370,7 @@ export class GarageUI {
     }
     const builders: Record<GarageTab, () => HTMLDivElement> = {
       car: () => this.pageCar(),
+      showroom: () => this.pageShowroom(),
       paint: () => this.pagePaint(),
       wheels: () => this.pageWheels(),
       kit: () => this.pageKit(),
@@ -696,6 +720,136 @@ export class GarageUI {
       r.appendChild(card);
     }
     p.appendChild(r);
+    return p;
+  }
+
+  /** S04 · Showroom: every hero car + every fleet def as cards (filter by class), then colour + size for fleet picks. */
+  private pageShowroom(): HTMLDivElement {
+    const p = el('div');
+    const host = this.host;
+    const GROUPS: { id: string; label: string; cls: string[] }[] = [
+      { id: 'all', label: 'All', cls: [] },
+      { id: 'hero', label: 'Hero', cls: [] },
+      { id: 'city', label: 'City', cls: ['micro', 'compact', 'sedan', 'wagon', 'coupe'] },
+      { id: 'fast', label: 'Fast', cls: ['sports', 'super', 'muscle', 'kart'] },
+      { id: 'utility', label: 'Utility', cls: ['suv', 'pickup', 'van', 'offroad'] },
+      { id: 'service', label: 'Service', cls: ['service'] },
+      { id: 'big', label: 'Big', cls: ['bus', 'truck', 'absurd', 'bike'] },
+    ];
+    // ── row 1: filters + cards ──
+    const filters = el('div', 'gar-chips gar-sr-filters');
+    const fBtns = GROUPS.map((g) => {
+      const b = button('gar-chip', `<span>${g.label}</span>`, `Show ${g.label.toLowerCase()}`);
+      b.addEventListener('click', () => {
+        this.showroomFilter = g.id;
+        host.sound('click');
+        this.refresh(host.getBuild());
+      });
+      filters.appendChild(b);
+      return { g, b };
+    });
+    const cards = el('div', 'gar-row gar-row-tall gar-models gar-sr-cards');
+    const entries: { el: HTMLButtonElement; hero: boolean; cls: string; id: string }[] = [];
+    const kmh = (v: number) => (host.speedUnit() === 'mph' ? `${Math.round(v * 0.621371)} mph` : `${Math.round(v)} km/h`);
+    for (const id of CAR_MODEL_IDS) {
+      const info = host.models.find((m) => m.id === id);
+      const card = button('gar-model gar-sr-card', '', info?.name ?? id);
+      card.innerHTML = `<div class="gar-model-art">${modelSilhouette(id)}</div><div class="gar-model-text"><b>${info?.name ?? id}</b><small>Hero car · full garage</small></div><i class="gar-model-check">${ICONS.check}</i>`;
+      card.addEventListener('click', () => {
+        host.leaveFleet?.();
+        if (host.getBuild().model !== id) host.setModel(id);
+        else host.sound('click');
+        this.refresh(host.getBuild());
+      });
+      entries.push({ el: card, hero: true, cls: 'hero', id });
+      cards.appendChild(card);
+    }
+    let fleetBuilt = false;
+    const buildFleet = () => {
+      if (fleetBuilt) return;
+      const list = host.fleetCards?.() ?? [];
+      if (!list.length) return;
+      fleetBuilt = true;
+      for (const c of list) {
+        const card = button('gar-model gar-sr-card', '', c.name);
+        card.innerHTML = `<div class="gar-model-art gar-sr-icon">${c.icon || '🚗'}</div><div class="gar-model-text"><b>${c.name}</b><small>${c.brand} · ${c.cls} · ${kmh(c.topKmh)} · ${(c.mass / 1000).toFixed(1)} t</small></div><i class="gar-model-check">${ICONS.check}</i>`;
+        card.style.setProperty('--sw', c.color);
+        card.addEventListener('click', () => host.pickFleet?.(c.id));
+        entries.push({ el: card, hero: false, cls: c.cls, id: c.id });
+        cards.appendChild(card);
+      }
+    };
+    p.append(this.row(filters), cards);
+    // ── row 2: colour (fleet: its paint; hero: body colour) + size ──
+    const r2 = el('div', 'gar-row gar-palette gar-sr-paint');
+    const lab = el('div', 'gar-rowlabel', '<small>Colour</small><b></b>');
+    const big = lab.querySelector('b') as HTMLElement;
+    const custom = el('label', 'gar-swatch gar-custom', `${ICONS.plus}`);
+    custom.title = 'Custom colour';
+    const input = el('input', 'gar-colorinput');
+    input.type = 'color';
+    input.setAttribute('aria-label', 'Custom colour');
+    custom.appendChild(input);
+    const setCol = (hex: string) => {
+      if (host.fleetPick?.()) host.setFleet?.({ color: hex });
+      else host.change((x) => (x.paint.color = hex), null);
+    };
+    input.addEventListener('input', () => setCol(input.value.toLowerCase()));
+    const sw = el('div', 'gar-swatches');
+    const swBtns = PAINT_SWATCHES.map((s) => {
+      const b = button('gar-swatch', '', s.name);
+      b.style.setProperty('--sw', s.hex);
+      if (luma(s.hex) > 0.72) b.classList.add('is-light');
+      b.addEventListener('click', () => {
+        setCol(s.hex);
+        host.sound('click');
+      });
+      sw.appendChild(b);
+      return { b, hex: s.hex };
+    });
+    const SIZES = [0.5, 1, 1.5, 2, 3, 4];
+    const sizes = el('div', 'gar-chips gar-sr-sizes');
+    const sizeBtns = SIZES.map((v) => {
+      const b = button('gar-chip', `<span>×${v}</span>`, `Size ×${v}`);
+      b.addEventListener('click', () => {
+        host.setFleet?.({ scale: v });
+        host.sound('click');
+      });
+      sizes.appendChild(b);
+      return { b, v };
+    });
+    r2.append(lab, custom, sw, this.sep(), this.label('Size'), sizes);
+    p.appendChild(r2);
+    this.refreshers.push((b) => {
+      buildFleet();
+      const fp = host.fleetPick?.() ?? null;
+      const grp = GROUPS.find((g) => g.id === this.showroomFilter) ?? GROUPS[0];
+      for (const { g, b: btn } of fBtns) btn.classList.toggle('is-on', g.id === grp.id);
+      for (const e of entries) {
+        const show = grp.id === 'all' || (grp.id === 'hero' ? e.hero : !e.hero && grp.cls.includes(e.cls));
+        e.el.style.display = show ? '' : 'none';
+        const on = fp ? !e.hero && e.id === fp.defId : e.hero && e.id === b.model;
+        e.el.classList.toggle('is-on', on);
+        e.el.setAttribute('aria-pressed', String(on));
+        if (e.hero) e.el.style.setProperty('--sw', on ? b.paint.color : '#c9c3d6');
+      }
+      const col = fp ? fp.color : b.paint.color;
+      big.textContent = colorName(col);
+      let matched = false;
+      for (const { b: btn, hex } of swBtns) {
+        const on = hex.toLowerCase() === col.toLowerCase();
+        matched ||= on;
+        btn.classList.toggle('is-on', on);
+      }
+      custom.classList.toggle('is-on', !matched);
+      custom.style.setProperty('--sw', matched ? 'transparent' : col);
+      if (document.activeElement !== input && input.value !== col) input.value = col;
+      sizes.classList.toggle('is-off', !fp);
+      for (const { b: btn, v } of sizeBtns) {
+        btn.classList.toggle('is-on', !!fp && Math.abs(fp.scale - v) < 0.01);
+        btn.disabled = !fp;
+      }
+    });
     return p;
   }
 

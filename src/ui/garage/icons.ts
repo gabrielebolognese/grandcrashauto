@@ -26,6 +26,7 @@ export const ICONS = {
   trash: svg('<path d="M4.5 7h15M10 7V4.5h4V7M6.8 7l1 12.5h8.4l1-12.5"/>'),
   paste: svg('<rect x="5.5" y="5" width="13" height="16" rx="2.2"/><path d="M9 5V3.5h6V5M9 11h6M9 15h4"/>'),
   off: svg('<circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/>'),
+  showroom: svg('<path d="M3 9.5L12 4l9 5.5"/><path d="M4.5 9.5V20h15V9.5"/><path d="M8 20v-4.5h8V20"/><path d="M7 12.5h10"/>'),
   bolt: svg('<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>'),
 };
 

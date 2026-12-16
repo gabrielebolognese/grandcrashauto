@@ -1480,3 +1480,25 @@
     transition-duration: 0.01s !important;
   }
 }
+
+/* ── S04 · Showroom tab ── */
+.gar-sr-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 34px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
+}
+.gar-sr-card small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gar-sr-sizes.is-off {
+  opacity: 0.38;
+  pointer-events: none;
+}
+.gar-sr-filters .gar-chip {
+  min-width: 0;
+}

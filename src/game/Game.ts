@@ -650,7 +650,9 @@ export class Game implements GameActions {
         if (input.consume('reset')) this.requestReset();
         if (input.consume('flip')) vehicle.flip();
         if (input.consume('interact')) {
-          if (planes.boardCandidate) planes.board();
+          if (this.ctx.carInteract?.()) {
+            // T6 hook (S04): a feature claimed F in car mode (the showroom door)
+          } else if (planes.boardCandidate) planes.board();
           else if (vehicle.state.upsideDown) vehicle.flip();
         }
         for (const a of ['gear', 'engine1', 'engine2', 'engine3', 'engine4', 'engineNext', 'airborne', 'explodeMiddle', 'explodeTail', 'skip', 'switchTarget', 'window'] as const) input.consume(a);

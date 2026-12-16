@@ -6,7 +6,8 @@ import { randomizeBuild } from '../../vehicle/customization/randomize';
 import { decodeShareCode, encodeShareCode, quantizeBuild, runShareSelfTest, sameBuild, shareLink } from '../../vehicle/customization/shareCode';
 import { GarageOrbit } from './GarageOrbit';
 import { GarageScene } from './GarageScene';
-import { GarageUI, type GarageHost, type UISound } from './GarageUI';
+import { GarageUI, type FleetCard, type GarageHost, type UISound } from './GarageUI';
+import { createFleetPreview, type FleetPreviewVisual } from './FleetPreview';
 
 /**
  * Garage (spec §7, owner: garage): studio scene + orbit camera + customization UI + save slots + share codes.
@@ -29,6 +30,11 @@ export class Garage implements IGarage, GarageHost {
   private prevRenderScale = 1;
   private prevExposure = 1;
   private insetsDirty = true;
+  /** S04: opened from a showroom door (drive out of it) / the fleet vehicle picked on the Showroom tab. */
+  private showroom: { name: string; site: number } | null = null;
+  private fleetSel: { defId: string; color: string; scale: number } | null = null;
+  private fleetVis: FleetPreviewVisual | null = null;
+  private pendingTab = false;
 
   constructor(private ctx: GameContext) {}
 
@@ -70,6 +76,10 @@ export class Garage implements IGarage, GarageHost {
     this.prevExposure = engine.renderer.toneMappingExposure;
     engine.renderer.toneMappingExposure = CONFIG.garage.exposure;
     this.ui.show();
+    if (this.pendingTab) {
+      this.pendingTab = false;
+      this.ui.selectTab('showroom', false);
+    }
     this.ui.refresh(this.build);
     this.updateInsets();
     this.orbit.setEnabled(true);
@@ -81,6 +91,9 @@ export class Garage implements IGarage, GarageHost {
   close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    this.showroom = null;
+    this.fleetSel = null; // next open: the hero car (the preview goes on the next sync)
+    this.ui?.setShowroom(null);
     this.orbit?.setEnabled(false);
     this.ui?.hide();
     this.ctx.engine.setView(null);
@@ -110,6 +123,8 @@ export class Garage implements IGarage, GarageHost {
     window.visualViewport?.removeEventListener('resize', this.onResize);
     this.visual?.dispose();
     this.visual = null;
+    this.fleetVis?.dispose();
+    this.fleetVis = null;
     this.scene3d?.dispose();
     this.ui?.dispose();
   }
@@ -147,12 +162,97 @@ export class Garage implements IGarage, GarageHost {
     this.sound('confirm');
     const b = cloneBuild(this.build);
     this.ctx.save.update((d) => (d.garage.current = cloneBuild(b)));
-    this.ctx.game.driveFromGarage(b);
+    const rooms = this.ctx.showrooms;
+    const f = this.fleetSel;
+    // S04: a fleet vehicle (or any car picked in a showroom) rolls out of the showroom's service door
+    if (rooms && f) rooms.driveOut({ defId: f.defId, color: f.color, scale: f.scale });
+    else if (rooms && this.showroom) rooms.driveOut({ build: b });
+    else this.ctx.game.driveFromGarage(b);
   }
 
   back(): void {
     this.sound('back');
-    this.ctx.game.toMainMenu();
+    // S04: leaving a showroom puts you back at its door in your car
+    if (this.showroom && this.ctx.showrooms) this.ctx.showrooms.driveOut({ build: cloneBuild(this.build) });
+    else this.ctx.game.toMainMenu();
+  }
+
+  // ───────────────────────────── S04 showroom ─────────────────────────────
+  openShowroom(o: { name: string; site: number }): void {
+    if (this.isOpen) {
+      this.showroom = o;
+      this.ui?.selectTab('showroom', false);
+      this.ui?.setShowroom(o.name);
+      return;
+    }
+    this.pendingTab = true;
+    this.ctx.game.openGarage();
+    this.showroom = o;
+    this.ui?.setShowroom(o.name);
+  }
+
+  showroomName(): string | null {
+    return this.showroom?.name ?? null;
+  }
+
+  fleetCards(): FleetCard[] {
+    const f = this.ctx.fleet;
+    if (!f) return [];
+    return f.defs
+      .filter((d) => !d.hidden && d.cls !== 'trailer' && d.cls !== 'machine')
+      .map((d) => ({ id: d.id, name: d.name, brand: d.brand, cls: d.cls, icon: d.icon, topKmh: d.engine.topKmh, mass: d.mass, color: d.body.palette[0] ?? '#ff7a6b' }));
+  }
+
+  fleetPick(): { defId: string; color: string; scale: number } | null {
+    return this.fleetSel;
+  }
+
+  pickFleet(defId: string): void {
+    const def = this.ctx.fleet?.def(defId);
+    if (!def) return;
+    const prev = this.fleetSel;
+    this.fleetSel = { defId, color: prev?.color ?? def.body.palette[0] ?? '#ff7a6b', scale: prev?.scale ?? 1 };
+    this.sound('click');
+    this.dirty = true;
+    this.ui?.refresh(this.build);
+  }
+
+  setFleet(o: { color?: string; scale?: number }): void {
+    const f = this.fleetSel;
+    if (!f) return;
+    if (o.color) f.color = o.color;
+    if (o.scale !== undefined) f.scale = Math.min(4, Math.max(0.5, o.scale));
+    this.dirty = true;
+    this.ui?.refresh(this.build);
+  }
+
+  /** Back to the hero car (any hero tab, a hero card). */
+  leaveFleet(): void {
+    if (!this.fleetSel) return;
+    this.fleetSel = null;
+    this.dirty = true;
+    this.ui?.refresh(this.build);
+  }
+
+  /** Agent: `showroom pick <id> [color #hex] [size s]`. */
+  showroomPick(id: string, color?: string, scale?: number): string {
+    if (!this.isOpen) return 'error: the garage is not open';
+    const hero = this.models.find((m) => m.id === id || m.name.toLowerCase() === id);
+    if (hero) {
+      this.leaveFleet();
+      if (this.build.model !== hero.id) this.setModel(hero.id);
+      if (color) this.change((b) => (b.paint.color = color), 'click');
+      this.ui?.refresh(this.build);
+      return `picked ${hero.name}${color ? ` in ${color}` : ''}`;
+    }
+    const def = this.ctx.fleet?.def(id);
+    if (!def) return `error: no vehicle "${id}" (try: ${this.fleetCards().slice(0, 12).map((c) => c.id).join(', ')}, …)`;
+    this.pickFleet(def.id);
+    this.setFleet({ color, scale });
+    this.syncVisual(true);
+    this.dirty = false;
+    const f = this.fleetSel!;
+    return `picked ${def.name} in ${f.color} at ×${f.scale}`;
   }
 
   randomize(): void {
@@ -263,6 +363,7 @@ export class Garage implements IGarage, GarageHost {
   private syncVisual(animate: boolean): void {
     const scene = this.scene3d;
     if (!scene) return;
+    if (this.syncFleet(scene, animate)) return;
     const b = this.build;
     const key = `${b.model}|${b.wheels.size}|${b.wheels.tyre}|${b.kit.spoiler}|${b.kit.splitter}|${b.kit.skirts}|${b.kit.scoop}`;
     try {
@@ -295,6 +396,53 @@ export class Garage implements IGarage, GarageHost {
     } catch (err) {
       reportError('[garage] car preview failed', err);
     }
+  }
+
+  /** S04: the picked fleet vehicle on the turntable (true = handled; false = the hero car path runs). */
+  private syncFleet(scene: GarageScene, animate: boolean): boolean {
+    const f = this.fleetSel;
+    const fleet = this.ctx.fleet;
+    if (!f || !fleet) {
+      if (this.fleetVis) {
+        // back to the hero car: drop the preview, force a fresh hero visual
+        const old = this.fleetVis;
+        this.fleetVis = null;
+        scene.setCar(null, false);
+        old.dispose();
+        this.visual?.dispose();
+        this.visual = null;
+        this.visualModel = null;
+      }
+      return false;
+    }
+    try {
+      const def = fleet.def(f.defId);
+      if (!def) return false;
+      if (!this.fleetVis || this.fleetVis.defId !== f.defId) {
+        const v = createFleetPreview(fleet, def, f.color, f.scale);
+        const old = this.fleetVis;
+        scene.setCar(v, animate);
+        this.fleetVis = v;
+        old?.dispose();
+        if (this.visual) {
+          this.visual.dispose();
+          this.visual = null;
+          this.visualModel = null;
+        }
+        this.orbit?.frame(scene.carSize, scene.carCenterY, false);
+      } else {
+        this.fleetVis.setColor(f.color);
+        const was = scene.carSize.z;
+        this.fleetVis.setScale(f.scale);
+        scene.refreshCar();
+        if (Math.abs(scene.carSize.z - was) > 0.01) this.orbit?.frame(scene.carSize, scene.carCenterY, false);
+        if (animate) scene.pulse(0.35);
+      }
+      scene.setAccent(f.color);
+    } catch (err) {
+      reportError('[garage] fleet preview failed', err);
+    }
+    return true;
   }
 
   /** `?car=CODE` in the URL → becomes the current car; the param is removed from the address bar. */
