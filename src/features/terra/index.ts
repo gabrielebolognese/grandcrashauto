@@ -5,6 +5,7 @@
  * the named seas around the player (shore pose facing the water, arriving 500 m up), the Codex entry and
  * gca.json().features.terra. No per-frame work.
  */
+import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { playerPose } from '../../game/coreCommands';
 import { registerFeature, type FeatureSystem } from '../../game/features';
@@ -128,8 +129,25 @@ function riverCmd(_args: string[], _raw: string, ctx: GameContext): string {
   return `nearest river: ${where} · ${Math.round(I.halfWidth * 2)} m wide · water level ${I.level.toFixed(1)} m · flows ${flow}`;
 }
 
+const _tc = new THREE.Vector3();
+const _to = new THREE.Vector3();
+
+/** `trees [radius]`: the tallest standing tree around you (terrain.treesNear, the lightning target finder). */
+function treesCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const t = ctx.terrain;
+  if (!t?.treesNear) return 'error: terrain not ready';
+  const r = Math.max(5, Math.min(600, Number(args[0]) || 150));
+  const p = playerPose(ctx).position;
+  _tc.copy(p);
+  const h = t.treesNear(_tc, r, _to);
+  if (h <= 0) return `no standing trees within ${r} m (forests grow outside the city; trees past the draw distance don't count)`;
+  const dx = _to.x - _tc.x, dz = _to.z - _tc.z;
+  return `tallest tree within ${r} m: ${h.toFixed(1)} m tall · ${km(Math.hypot(dx, dz))} ${compass(dx, dz)} · top at y ${Math.round(_to.y + h)} m · a bolt finds it: lightning strike tree`;
+}
+
 registerAgentCommand('sea', seaCmd, 'sea [list|cliffs|straits] · the water around you: nearest named sea, the 6 nearest (teleport sea.<id>), crumbling cliffs, narrows', { feature: NAME, aliases: ['seas'] });
 registerAgentCommand('river', riverCmd, 'river · nearest river: distance, width, water level, flow direction', { feature: NAME, aliases: ['rivers'] });
+registerAgentCommand('trees', treesCmd, 'trees [radius=150] · the tallest standing tree around you: height, distance, direction (lightning targets the tallest)', { feature: NAME, aliases: ['tree'] });
 
 registerAgentState(NAME, (ctx) => {
   if (!ctx.origin) return null;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 64 · 2026-12-16
+Endpoint version: 65 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1082,6 +1082,24 @@ Scene (night storm, the car dies under you, ~10 s):
 `car; time 21:30; weather storm; cam chase; gas 9; wait 3; stall 3; wait 6`.
 With the real bolt: `car; time 21:30; weather storm; gas 9; wait 3; lightning strike car; wait 6`.
 
+### W01 · Forests: the tallest tree, charred blasts
+
+Every pine and round tree outside the city can be found and felled. Lightning goes for the **tallest standing tree**
+near its target (`terrain.treesNear`, used by `lightning strike tree`). Every blast that reaches a forest (bolts,
+rockets, grenades, car explosions, missiles, nukes) now topples the trees **charred**: charcoal-black at the heart,
+singed at the edge, falling away from the blast. Only blasts wider than 16 m vaporize the trees at their centre;
+a bolt or a rocket topples every tree it reaches, including the one it hit. Trees knocked over by planes keep their
+own colour (autumn trees stay orange). Felled trees stay down until the area is rebuilt.
+
+| Command | Example / what it prints |
+|---|---|
+| `trees [radius]` | `tallest tree within 150 m: 13.4 m tall · 38 m NE · top at y 212 m · a bolt finds it: lightning strike tree` (radius 5–600 m, default 150; only trees drawn at the current quality count) |
+
+Filmable scene ("Burnt clearing"): drive or fly into a forest, `trees` to confirm one is close, then
+`weather storm; lightning strike tree; wait 4` (the struck tree falls blackened and burns). For a whole charred
+clearing: `blast huge ahead 80` (or `blast nuke ahead 400` from far away) in a forest, then drive or fly low over
+the black fan of fallen trees.
+
 ### W01 · Endless world, no coast
 
 What it is: **no world edge.** The world never ends and there is no more "OUT OF MAP" countdown: fly any distance in
@@ -1226,6 +1244,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v65 · 2026-12-16:** Trees felled by bolts, rockets, car explosions and nukes now topple charcoal-black (singed at the edge) instead of vanishing; small blasts knock over every tree they reach. New command 'trees [radius]' shows the tallest tree near you, the one lightning goes for (terrain.treesNear for F05).
 
 - **v64 · 2026-12-16:** When the director's waiting lens sees the hit, it zooms in while dollying back: the fireball holds its size and the world stretches behind it, in 25 % slow-mo. Try: director on; fly jumbo target wizard in 10
 

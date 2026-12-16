@@ -64,7 +64,16 @@ interface Fallen {
   vel: number;
   len: number;
   rest: boolean;
+  /** instance tint: the standing tree's own (autumn…), darkened towards charcoal by blasts */
+  r: number;
+  g: number;
+  b: number;
 }
+
+/** Charcoal tint (× the foliage vertex colours) of a tree felled at the heart of a blast / bolt. */
+const CHAR_R = 0.13;
+const CHAR_G = 0.115;
+const CHAR_B = 0.1;
 
 export class ScatterRenderer {
   readonly group = new THREE.Group();
@@ -89,6 +98,7 @@ export class ScatterRenderer {
   private fallenMesh: THREE.InstancedMesh[] = [];
   private fallen: Fallen[][] = [[], []];
   private fallenDirty = false;
+  private fallenTintDirty = false;
 
   constructor(
     private ctx: GameContext,
@@ -163,6 +173,7 @@ export class ScatterRenderer {
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CONFIG.terrain.scatter.fallenMax * 3).fill(1), 3);
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage); // tints: the standing tree's own, charred by blasts
       mesh.castShadow = false;
       mesh.receiveShadow = true;
       this.group.add(mesh);
@@ -247,7 +258,8 @@ export class ScatterRenderer {
               fx.debrisBurst?.({ position: _a.clone(), velocity: vel.clone().multiplyScalar(0.4), count: 10, size: 0.5 * sc, kind: 'panel' });
             } else {
               mass += 0.35;
-              this.addFallen(type === ST.pine ? 0 : 1, tx - offX, ty, tz - offZ, _m2, vel, H * sy, speed);
+              const ci = (off + i) * ST_COL;
+              this.addFallen(type === ST.pine ? 0 : 1, tx - offX, ty, tz - offZ, _m2, vel, H * sy, speed, D.cols[ci], D.cols[ci + 1], D.cols[ci + 2]);
               fx.dust(_a, 0.6 + sc * 0.3, type === ST.pine ? 0x3d6b3a : 0x5a8f3c);
             }
           }
@@ -257,9 +269,17 @@ export class ScatterRenderer {
     return mass;
   }
 
-  /** Nuke: every drawn tree within radius of a LOCAL ground point: smashed in the inner 45 %, knocked outward beyond. */
+  /**
+   * Blasts (explosions, nukes, lightning): every tree within radius of a LOCAL ground point goes down, CHARRED
+   * (charcoal at the heart, singed at the rim: `scatter.blastChar`). Big blasts (radius > `scatter.blastSmashMin`)
+   * vaporize the inner 45 %; everything else topples away from the centre (a tree right under a bolt falls any way).
+   */
   blastTrees(center: THREE.Vector3, radius: number, offX: number, offZ: number): number {
+    const S = CONFIG.terrain.scatter;
     const ax = center.x + offX, az = center.z + offZ;
+    const smash = radius > S.blastSmashMin ? radius * 0.45 : -1;
+    const burnK = Math.max(0, Math.min(1, S.blastChar));
+    const speed = Math.min(60, 12 + radius * 4); // small blasts: a slower, creaking topple
     const c0 = Math.floor((ax - radius) / CH), c1 = Math.floor((ax + radius) / CH);
     const r0 = Math.floor((az - radius) / CH), r1 = Math.floor((az + radius) / CH);
     let n = 0;
@@ -267,10 +287,11 @@ export class ScatterRenderer {
       for (let cx = c0; cx <= c1; cx++) {
         const D = this.chunks.get(ck(cx, cz))?.data;
         if (!D) continue;
-        for (const type of [ST.pine, ST.round] as const) {
+        for (let t = 0; t < 2; t++) {
+          const type = t === 0 ? ST.pine : ST.round;
           const cnt = D.counts[type];
           const off = D.offsets[type];
-          const H = TREE_H[type === ST.pine ? 0 : 1];
+          const H = TREE_H[t];
           for (let i = 0; i < cnt; i++) {
             const o = (off + i) * ST_MAT;
             const M2 = D.mats;
@@ -283,9 +304,18 @@ export class ScatterRenderer {
             _m2.fromArray(M2, o);
             const sy = M2[o + 5];
             for (let e = 0; e < 11; e++) M2[o + e] = 0;
-            if (d > radius * 0.45 && n < 400) {
-              _b.set(dx / (d || 1), 0, dz / (d || 1)).multiplyScalar(40);
-              this.addFallen(type === ST.pine ? 0 : 1, tx - offX, M2[o + 13], tz - offZ, _m2, _b, H * sy, 60);
+            if (d > smash && n < 400) {
+              if (d > 0.3) _b.set(dx / d, 0, dz / d);
+              else {
+                const a = Math.random() * Math.PI * 2; // visual only
+                _b.set(Math.sin(a), 0, Math.cos(a));
+              }
+              _b.multiplyScalar(40);
+              const u = d / Math.max(radius, 1e-3);
+              const burn = burnK * (1 - 0.65 * u * u);
+              const ci = (off + i) * ST_COL;
+              const cr = D.cols[ci], cg = D.cols[ci + 1], cb = D.cols[ci + 2];
+              this.addFallen(t as 0 | 1, tx - offX, M2[o + 13], tz - offZ, _m2, _b, H * sy, speed, cr + (CHAR_R - cr) * burn, cg + (CHAR_G - cg) * burn, cb + (CHAR_B - cb) * burn);
             }
             n++;
           }
@@ -296,10 +326,65 @@ export class ScatterRenderer {
     return n;
   }
 
-  private addFallen(type: 0 | 1, x: number, y: number, z: number, m: THREE.Matrix4, vel: THREE.Vector3, len: number, speed: number): void {
+  /**
+   * F05 lightning (T4 ask): the tallest STANDING tree (pine / round, drawn at the current quality and distance band)
+   * whose base lies within `radius` (horizontal) of a LOCAL point. Writes its base (LOCAL, on the ground) to out and
+   * returns its height above the base (m); 0 = none (out untouched). `distWeight` > 0 ranks by
+   * height − distWeight · distance instead (StormStrike's targeting score uses 0.5). Read-only: nothing falls.
+   */
+  treesNear(center: THREE.Vector3, radius: number, out: THREE.Vector3, offX: number, offZ: number, distWeight = 0): number {
+    if (!(radius > 0)) return 0;
+    const ax = center.x + offX, az = center.z + offZ;
+    const r2 = radius * radius;
+    const c0 = Math.floor((ax - radius) / CH), c1 = Math.floor((ax + radius) / CH);
+    const r0 = Math.floor((az - radius) / CH), r1 = Math.floor((az + radius) / CH);
+    let bestH = 0;
+    let bestS = -Infinity;
+    for (let cz = r0; cz <= r1; cz++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const c = this.chunks.get(ck(cx, cz));
+        if (!c || !c.data || c.band >= 3) continue; // not generated / beyond tree range: nothing drawn there
+        // the chunk square vs the circle
+        const qx = Math.max(cx * CH, Math.min(ax, cx * CH + CH)) - ax;
+        const qz = Math.max(cz * CH, Math.min(az, cz * CH + CH)) - az;
+        if (qx * qx + qz * qz > r2) continue;
+        const D = c.data;
+        const M2 = D.mats;
+        const keep = this.density * (c.band === 2 ? 0.5 : 1); // = the bucket rebuild's prefix (far band: half density)
+        for (let t = 0; t < 2; t++) {
+          const type = t === 0 ? ST.pine : ST.round;
+          const cnt = D.counts[type];
+          const off = D.offsets[type];
+          const H = TREE_H[t];
+          for (let i = 0; i < cnt; i++) {
+            if (D.ranks[off + i] >= keep) break; // ranks ascend within a type: the rest are not drawn
+            const o = (off + i) * ST_MAT;
+            const sy = M2[o + 5];
+            if (sy === 0) continue; // felled
+            const dx = cx * CH + M2[o + 12] - ax, dz = cz * CH + M2[o + 14] - az;
+            const dd = dx * dx + dz * dz;
+            if (dd > r2) continue;
+            const h = H * sy;
+            const s = distWeight > 0 ? h - distWeight * Math.sqrt(dd) : h;
+            if (s <= bestS) continue;
+            bestS = s;
+            bestH = h;
+            out.set(center.x + dx, M2[o + 13], center.z + dz);
+          }
+        }
+      }
+    }
+    return bestH;
+  }
+
+  private addFallen(type: 0 | 1, x: number, y: number, z: number, m: THREE.Matrix4, vel: THREE.Vector3, len: number, speed: number, r = 1, g = 1, b = 1): void {
     const list = this.fallen[type];
     const max = CONFIG.terrain.scatter.fallenMax;
-    const f: Fallen = list.length >= max ? list.shift()! : { type, x: 0, y: 0, z: 0, basis: new THREE.Matrix4(), axis: new THREE.Vector3(), ang: 0, vel: 0, len: 1, rest: false };
+    const f: Fallen = list.length >= max ? list.shift()! : { type, x: 0, y: 0, z: 0, basis: new THREE.Matrix4(), axis: new THREE.Vector3(), ang: 0, vel: 0, len: 1, rest: false, r: 1, g: 1, b: 1 };
+    f.r = r;
+    f.g = g;
+    f.b = b;
+    this.fallenTintDirty = true; // a full ring buffer shifts every index: rewrite all tints
     f.x = x;
     f.y = y;
     f.z = z;
@@ -335,9 +420,12 @@ export class ScatterRenderer {
     }
     if (!any) return;
     this.fallenDirty = false;
+    const tints = this.fallenTintDirty;
+    this.fallenTintDirty = false;
     for (let t = 0; t < 2; t++) {
       const mesh = this.fallenMesh[t];
       const list = this.fallen[t];
+      const col = mesh.instanceColor!.array as Float32Array;
       for (let i = 0; i < list.length; i++) {
         const f = list[i];
         _q.setFromAxisAngle(f.axis, f.ang);
@@ -346,9 +434,15 @@ export class ScatterRenderer {
         _m.elements[13] = f.y;
         _m.elements[14] = f.z;
         mesh.setMatrixAt(i, _m);
+        if (tints) {
+          col[i * 3] = f.r;
+          col[i * 3 + 1] = f.g;
+          col[i * 3 + 2] = f.b;
+        }
       }
       mesh.count = list.length;
       mesh.instanceMatrix.needsUpdate = true;
+      if (tints) mesh.instanceColor!.needsUpdate = true;
     }
   }
 

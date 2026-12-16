@@ -2,6 +2,7 @@
  * Optional ITerrain members added by T3 features (module augmentation: contracts.ts stays add-only/untouched).
  * All coordinates LOCAL (absolute = local + ctx.origin.offset), like the rest of ITerrain, unless named ABSOLUTE.
  */
+import type * as THREE from 'three';
 import type { BiomeMix } from './gen/field';
 
 /** W02: a biome mix with names (REUSED object: copy what you keep). */
@@ -52,6 +53,15 @@ declare module '../game/contracts' {
     findBiome?(idOrKey: string, fromAx: number, fromAz: number, maxKm?: number): { ax: number; az: number; ring: number } | null;
     /** W02: every biome (G02 / U02 lists), sorted by id. */
     biomes?(): { id: string; key: string; name: string; ring: number; farColor: number }[];
+    /**
+     * F05 lightning (T4 ask): the tallest STANDING scatter tree (pine / round, drawn at the current quality and
+     * distance band) whose base lies within `radius` m (horizontal) of a LOCAL point. Writes its base (LOCAL, on the
+     * ground; its top = out.y + height) to `out` and returns its height (m); 0 when there is none (`out` untouched).
+     * Read-only: nothing falls (`blastTrees` fells, charred). `distWeight` > 0 ranks by height − distWeight · distance
+     * instead (StormStrike's targeting score: 0.5). Cost: a few ns per tree in the 128 m chunks the circle touches
+     * (≈ 30 µs for 250 m in a dense forest): fine per strike, don't call it per frame over hundreds of metres.
+     */
+    treesNear?(center: THREE.Vector3, radius: number, out: THREE.Vector3, distWeight?: number): number;
   }
 }
 

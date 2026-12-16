@@ -1514,6 +1514,11 @@ export const CONFIG = {
       treeSmashLow: 0.55,
       fallenMax: 160,
       treeDrag: 900, // kg of momentum taken per smashed tree (knocked: x0.35)
+      // blasts / bolts (terrain.blastTrees): felled trees come down charred (1 = charcoal at the heart, singed at the
+      // rim; 0 = their own colour). Only blasts wider than blastSmashMin (m) vaporize the inner 45 %; smaller ones
+      // (lightning, rockets, grenades) topple every tree they reach.
+      blastChar: 1,
+      blastSmashMin: 16,
     },
     ring: { segments: 160, rings: 9, outer: 16000, rebuildDistance: 700 },
     lake: { cell: 3200, chance: 0.55 },

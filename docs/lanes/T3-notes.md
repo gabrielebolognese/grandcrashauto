@@ -44,6 +44,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     arrive 400 m, facing outward); `gca.json().features.world`; Codex W02. Endpoint fragment W02.md.
   - CONFIG `terrain.rings` (radii, widths, warp, cell, kappa, siteBlend, reliefBlend, maxBlendCell, siteWarp…,
     cityDisc, halcyon/farShore/halcyonSmooth, force, camTau/enterWeight/enterHold, seam {…}).
+- **ASK-T4 treesNear** (2026-12-16): `terrain.treesNear?(center LOCAL, radius, out, distWeight?)` (api.ts augmentation,
+  Terrain.ts → `ScatterRenderer.treesNear`): tallest STANDING + DRAWN pine/round tree (chunk band < 3, rank < density,
+  far band half density, sy ≠ 0), base → out, returns height; `distWeight` = StormStrike's `h − 0.5·d` score.
+  `blastTrees` now: trees fall CHARRED (`scatter.blastChar`, charcoal at the heart → singed at the rim), only blasts
+  > `scatter.blastSmashMin` (16 m) vaporize the inner 45 % (bolts/rockets topple everything), smaller = slower topple.
+  Fallen trees keep the standing tree's instance tint (plane hits too). Command `trees [radius]` (terra feature),
+  endpoint fragment `W01-trees.md`.
 
 ## Gotchas
 - `c` (sea distance) must stay CONTINUOUS: every early-out/gate in geo.ts is either exact or smoothly faded (a gated
@@ -85,6 +92,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- F05 (T4) switches `lightning strike tree` / Targeting to `treesNear` (their files): then no more probe-felling.
 - O01: render river water (riversInRect strips), extend `waterAt` to rivers, mask per body.
 - W04: far shore visibility (ring haze hides the far Halcyon cliffs at 15+ km).
 - R01 (T5): drop lattice nodes in seas (c < 150) / long sea chords; noise seas start ~13 km out.
