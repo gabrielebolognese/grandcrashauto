@@ -65,6 +65,14 @@ export class Physics {
     await RAPIER.init();
     this.world = new RAPIER.World({ x: 0, y: CONFIG.physics.gravity, z: 0 });
     this.world.timestep = this.dt;
+    // Z02 (hitch tour: ~20 MB/s of garbage + several ms per step): Rapier 0.21's World.step() ends with
+    // mapNewSoftBodies(), which re-maps EVERY body and collider after EVERY step (a JS callback per collider handle,
+    // getAll() arrays, a contains() WASM call per collider), and RigidBodySet.remove() rescans all colliders after
+    // unmapping the removed body's own. Both exist for soft bodies / topology changes, which this game never uses:
+    // create / remove already keep the JS maps exact (createRigidBody / createCollider map, remove unmaps). Off.
+    const w = this.world as unknown as { mapNewSoftBodies?: () => void; colliders: { unmapRemovedColliders?: () => void } };
+    if (typeof w.mapNewSoftBodies === 'function') w.mapNewSoftBodies = () => {};
+    if (typeof w.colliders.unmapRemovedColliders === 'function') w.colliders.unmapRemovedColliders = () => {};
     this.eventQueue = new RAPIER.EventQueue(true);
   }
 
@@ -72,24 +80,28 @@ export class Physics {
   step(): void {
     this.world.gravity.y = CONFIG.physics.gravity;
     this.world.step(this.eventQueue);
-    this.eventQueue.drainContactForceEvents((e) => {
-      const h1 = e.collider1();
-      const h2 = e.collider2();
-      const d = e.maxForceDirection();
-      this.tmpDir.set(d.x, d.y, d.z);
-      this.events.emit('contact', {
-        h1,
-        h2,
-        tag1: this.tags.get(h1) ?? null,
-        tag2: this.tags.get(h2) ?? null,
-        force: e.totalForceMagnitude(),
-        dir: this.tmpDir,
-      });
-    });
-    // Collision (start/stop) events are not used globally; drain to keep the queue empty.
-    this.eventQueue.drainCollisionEvents(() => {});
+    this.eventQueue.drainContactForceEvents(this.onContactForce);
+    // Collision (start/stop) events: nobody reads them, and the queue (EventQueue(true) = auto-drain) is cleared
+    // before every step anyway (Z02: draining them called into JS once per event for nothing).
     for (const fn of this.postStep) fn(this.dt);
   }
+
+  /** Z02: one reused 'contact' payload (listeners read it synchronously; the events contract allows reuse). */
+  private readonly contactEv: GameEvents['contact'] = { h1: 0, h2: 0, tag1: null, tag2: null, force: 0, dir: this.tmpDir };
+  private readonly onContactForce = (e: RAPIER.TempContactForceEvent): void => {
+    const h1 = e.collider1();
+    const h2 = e.collider2();
+    const d = e.maxForceDirection();
+    this.tmpDir.set(d.x, d.y, d.z);
+    const ev = this.contactEv;
+    ev.h1 = h1;
+    ev.h2 = h2;
+    ev.tag1 = this.tags.get(h1) ?? null;
+    ev.tag2 = this.tags.get(h2) ?? null;
+    ev.force = e.totalForceMagnitude();
+    ev.dir = this.tmpDir;
+    this.events.emit('contact', ev);
+  };
 
   onPostStep(fn: StepListener): () => void {
     this.postStep.add(fn);

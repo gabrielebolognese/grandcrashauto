@@ -131,5 +131,7 @@ export default defineConfig({
     emptyOutDir: true,
     chunkSizeWarningLimit: 4000,
     assetsInlineLimit: 0,
+    // Z02: scripts/perf/profile.mjs + hitch-tour.mjs build with GCA_SOURCEMAP=1 so CDP profiles resolve to src/ files
+    sourcemap: process.env.GCA_SOURCEMAP === '1',
   },
 });

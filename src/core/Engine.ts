@@ -69,6 +69,8 @@ export class Engine {
   private clock: Worker | null = null;
   /** Film mode (scripts/film.mjs): the loop stops ticking by itself; filmStep(dt) advances exactly dt and renders. */
   filming = false;
+  /** Z02: running average cost of one fixed step (systems + physics, ms): the adaptive sub-step cap reads it. */
+  stepMs = 1;
   /** Z01: ctx.perf (Game sets it). While perf.enabled every tick pushes its timings (fixed, update, render submit). */
   perf: Perf | null = null;
   /**
@@ -253,12 +255,19 @@ export class Engine {
     const scaled = realDt * this.timeScale;
     this.acc += scaled;
     let steps = 0;
-    while (this.acc >= fixed && steps < CONFIG.physics.maxSubSteps) {
+    // Z02: adaptive sub-step cap: as many steps as the running cost of one step fits in CONFIG.physics.stepBudgetMs
+    // (at least 1, at most maxSubSteps; film mode keeps them all, it must advance exactly dt)
+    const maxSteps = CONFIG.physics.maxSubSteps;
+    const budget = CONFIG.physics.stepBudgetMs;
+    const cap = this.filming || !(budget > 0) ? maxSteps : Math.max(1, Math.min(maxSteps, Math.floor(budget / Math.max(0.25, this.stepMs))));
+    const tf0 = performance.now();
+    while (this.acc >= fixed && steps < cap) {
       this.onFixed(fixed);
       this.acc -= fixed;
       steps++;
     }
-    if (steps >= CONFIG.physics.maxSubSteps) this.acc = Math.min(this.acc, fixed);
+    if (steps > 0) this.stepMs += ((performance.now() - tf0) / steps - this.stepMs) * 0.25;
+    if (steps >= cap) this.acc = Math.min(this.acc, fixed);
     const alpha = this.acc / fixed;
     this.time += scaled;
     const t1 = timing ? performance.now() : 0;

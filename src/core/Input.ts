@@ -118,6 +118,17 @@ const zero = (): ControlState => ({
   moveX: 0, moveY: 0, run: false, jump: false, grab: false, lookX: 0, lookY: 0,
   up: 0, down: 0, boost: false,
 });
+/** Z02: the all-zero state, made once (merge() copies it every frame while input is blocked). Never mutate it. */
+const ZERO: Readonly<ControlState> = Object.freeze(zero());
+
+/** Z02: the input with the largest magnitude of three (was a rest-args reduce: an array + closure every frame). */
+function pick(a: number, b: number, c: number): number {
+  let r = 0;
+  if (Math.abs(a) > Math.abs(r)) r = a;
+  if (Math.abs(b) > Math.abs(r)) r = b;
+  if (Math.abs(c) > Math.abs(r)) r = c;
+  return r;
+}
 
 /**
  * Core bindings per mode (the onKey switch, merge() and pollGamepad below): registered actions may not reuse the KEYS
@@ -625,10 +636,9 @@ export class Input {
     const t = this.touch;
     const p = this.pad;
     if (!this.enabled) {
-      Object.assign(s, zero());
+      Object.assign(s, ZERO);
       return;
     }
-    const pick = (...v: number[]) => v.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
     // look (consumed every frame, even when idle)
     s.lookX = this.lookAccX + t.lookX + p.lookX * dt * 900;
     s.lookY = this.lookAccY + t.lookY + p.lookY * dt * 700;

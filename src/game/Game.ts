@@ -189,7 +189,8 @@ export class Game implements GameActions {
     this.namePerfFeatures();
     events.on('modeChanged', ({ mode }) => control.modeChanged(mode));
 
-    if (debug) (window as any).__game = { game: this, ctx, CONFIG };
+    // Z02: features (name, ids, slot) for scripts/perf/hitch-tour.mjs's owner → lane column
+    if (debug) (window as any).__game = { game: this, ctx, CONFIG, features: featureList().map((f) => ({ name: f.name, ids: f.ids ?? [], slot: f.slot })) };
   }
 
   async boot(): Promise<void> {
@@ -312,10 +313,20 @@ export class Game implements GameActions {
         reportError('[warmup] shader compile failed', err);
       }
     }
-    for (const o of optIn) o.visible = false;
-    // Z02: the warm meshes (core/warm.ts: degenerate triangles, no pixels) take part in the warm frames on real GPUs,
-    // so their shadow-depth programs compile here too, through the real render path
-    if (!software) showWarmGroup(ctx, true);
+    // Z02: on real GPUs the opt-in objects stay visible for the warm frames (behind the loading screen) and shadow
+    // casters among them skip frustum culling, so the real render path also compiles their shadow-depth programs
+    // (hitch tour: the first jumbo compiled a MeshDepthMaterial variant mid-game, 216 ms). Same for core/warm.ts meshes.
+    const unculled: THREE.Object3D[] = [];
+    if (!software) {
+      for (const o of optIn)
+        o.traverse((x) => {
+          if (x.castShadow && x.frustumCulled) {
+            x.frustumCulled = false;
+            unculled.push(x);
+          }
+        });
+      showWarmGroup(ctx, true);
+    } else for (const o of optIn) o.visible = false;
     // A few hidden frames (the boot overlay covers the canvas) upload the visible buffers/textures + shadow maps.
     try {
       const prev = camera.position.clone();
@@ -334,14 +345,25 @@ export class Game implements GameActions {
     } catch (err) {
       reportError('[warmup] warm frames failed', err);
     }
+    for (const x of unculled) x.frustumCulled = true;
+    for (const o of optIn) o.visible = false;
     showWarmGroup(ctx, false);
     if (tmpCar) {
-      scene.remove(tmpCar.root);
-      try {
-        tmpCar.dispose();
-      } catch {
-        /* ignore */
-      }
+      // Z02: keep it (hidden) until the real car has been drawn with the same programs: disposing it now made three
+      // delete the car programs (nobody else used them yet) and the first spawn compiled them all again
+      const car = tmpCar;
+      car.root.visible = false;
+      const off = ctx.events.on('carSpawned', () => {
+        off();
+        window.setTimeout(() => {
+          scene.remove(car.root);
+          try {
+            car.dispose();
+          } catch {
+            /* ignore */
+          }
+        }, 4000);
+      });
     }
     console.info(`[warmup] done in ${Math.round(performance.now() - t0)} ms`);
   }

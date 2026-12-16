@@ -119,6 +119,9 @@ export class BloomPost implements PostProcessor {
     const prev = r.getRenderTarget();
     const scene = new THREE.Scene();
     const geo = new THREE.PlaneGeometry(2, 2);
+    // T1 hook (Z02): the composer's full-screen triangle has position + uv only; a normal attribute is another program
+    // variant (HAS_NORMAL), so this warmed the wrong one and the heat pass compiled on the first explosion (300 ms)
+    geo.deleteAttribute('normal');
     scene.add(new THREE.Mesh(geo, this.turbo.material));
     scene.add(new THREE.Mesh(geo, this.heat.material)); // T8 hook (F01)
     r.setRenderTarget(this.target);

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 155 · 2026-12-16
+Endpoint version: 156 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2364,6 +2364,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v156 · 2026-12-16:** Hitch tour fixes: the physics engine no longer re-maps every collider after every step (most of the 50 MB/s garbage while driving), heavy destruction slows game time slightly instead of stuttering, and the first explosion's heat-haze shader (300 ms freeze) plus plane shadow shaders now compile behind the loading bar. New dev tools: node scripts/perf/hitch-tour.mjs and scripts/perf/profile.mjs (--cpu / --alloc).
 
 - **v155 · 2026-12-16:** A huge blast (within 250 m) or a nuke (within 1.5 km) now pops the 1-2 tyres facing it when its wave hits your car: BANG, rubber shreds, the car drops onto its rims, pulls to that side and drags sparks. Try: Tab → Chaos → Vehicles → Blow two of my tyres, or 'wreck tyre fl' (R repairs).
 

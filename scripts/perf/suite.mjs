@@ -24,8 +24,8 @@ function chosen() {
   return names.map((n) => SCENARIOS.find((s) => s.name === n) ?? { name: n, unknown: true });
 }
 
-/** "a; ?b c; wait 2" → steps. */
-function parse(script) {
+/** "a; ?b c; wait 2" → steps. (Z02: shared with hitch-tour.mjs / profile.mjs) */
+export function parse(script) {
   return script
     .split(/[;\n]+/)
     .map((s) => s.trim())
@@ -39,10 +39,10 @@ function parse(script) {
     });
 }
 
-const gameTime = (page) => page.evaluate(() => window.__game.ctx.engine.time);
+export const gameTime = (page) => page.evaluate(() => window.__game.ctx.engine.time);
 
 /** Wait `secs` of GAME time (SwiftShader runs slower than real time), capped in real time. */
-async function waitGame(page, secs) {
+export async function waitGame(page, secs) {
   const t0 = await gameTime(page);
   const deadline = Date.now() + 4000 + secs * 5000;
   while (Date.now() < deadline) {
@@ -51,7 +51,7 @@ async function waitGame(page, secs) {
   }
 }
 
-async function runSteps(page, steps) {
+export async function runSteps(page, steps) {
   const log = [];
   let errors = 0;
   for (const s of steps) {

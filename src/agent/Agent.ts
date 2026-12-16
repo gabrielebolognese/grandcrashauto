@@ -113,6 +113,8 @@ export class Agent implements IAgent, ICommands {
   // keep the name `ap.target`: builds of F03's director before ASK-T2-mxpsobl1 read it duck-typed
   private ap: Autopilot = { alt: null, heading: null, bank: null, speed: null, target: null };
   private throttleCmd: number | null = null;
+  /** Z02: the override object has keys (cleared lazily by the idle fast path). */
+  private overrideSet = false;
   private queue: Queued[] = [];
   private override: Partial<ControlState> = {};
   private events: { t: number; text: string }[] = [];
@@ -280,9 +282,11 @@ export class Agent implements IAgent, ICommands {
       this.fcDirty = true;
     }
     // holds count down
-    for (const [axis, h] of this.holds) {
-      h.left -= dt;
-      if (h.left <= 0) this.holds.delete(axis);
+    if (this.holds.size) {
+      for (const [axis, h] of this.holds) {
+        h.left -= dt;
+        if (h.left <= 0) this.holds.delete(axis);
+      }
     }
     this.applyControls(dt);
     if (this.simT >= this.runUntil - 1e-6) {
@@ -322,6 +326,19 @@ export class Agent implements IAgent, ICommands {
   private applyControls(dt: number): void {
     const { ctx } = this;
     const o = this.override;
+    // Z02: nothing latched, no autopilot, no throttle hold (every normal player, every physics step): no work and no
+    // allocation (this ran Object.keys twice + a closure + a flight snapshot per step for everyone)
+    const ap = this.ap;
+    if (this.holds.size === 0 && this.throttleCmd === null && ap.alt === null && ap.heading === null && ap.bank === null && ap.speed === null && ap.target === null && (this.headless || ctx.game.mode !== 'plane')) {
+      if (this.overrideSet) {
+        for (const k of Object.keys(o)) delete (o as Record<string, unknown>)[k];
+        this.overrideSet = false;
+      }
+      this.snap = null;
+      if (ctx.input.agentOverride !== null) ctx.input.agentOverride = null;
+      if (ctx.planes.autopilotGamma !== undefined && ctx.planes.autopilotGamma !== null) ctx.planes.autopilotGamma = null;
+      return;
+    }
     for (const k of Object.keys(o)) delete (o as Record<string, unknown>)[k];
     const hv = (a: Axis) => this.holds.get(a)?.value;
     const plane = ctx.game.mode === 'plane';
@@ -378,6 +395,7 @@ export class Agent implements IAgent, ICommands {
     if (ctx.planes.crashed) this.ap.target = null; // homing ends at the crash
     if (ctx.planes.autopilotGamma !== undefined || gamma !== null) ctx.planes.autopilotGamma = gamma;
     const any = Object.keys(o).length > 0;
+    this.overrideSet = any;
     ctx.input.agentOverride = any ? o : null;
     if (any && ctx.input.enabled) Object.assign(ctx.input.state, o);
     void dt;

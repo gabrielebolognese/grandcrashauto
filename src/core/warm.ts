@@ -40,6 +40,12 @@ export interface WarmItem {
   line?: boolean;
   /** Also warm the shadow-depth program (the real object casts shadows). */
   shadow?: boolean;
+  /**
+   * The runtime geometry (or any with the same attributes): attribute names / sizes are part of the program key
+   * (no normals on a full-screen triangle, uv1, RGBA colours, tangents, morph targets). Default: position + normal +
+   * uv + RGB colour (what most meshes have).
+   */
+  geometry?: THREE.BufferGeometry;
 }
 
 const WARM_GROUP = 'z02-warmup';
@@ -57,6 +63,29 @@ function geometry(): THREE.BufferGeometry {
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e-3);
   warmGeo = g;
   return g;
+}
+
+/** A 3-vertex degenerate stand-in with exactly the attribute set (names, item sizes, morphs) of `src`. */
+const likeCache = new Map<string, THREE.BufferGeometry>();
+function geometryLike(src: THREE.BufferGeometry): { geo: THREE.BufferGeometry; sig: string } {
+  const names = Object.keys(src.attributes).sort();
+  const morphs = src.morphAttributes as Record<string, (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[] | undefined>;
+  const morph = Object.keys(morphs).filter((n) => morphs[n]?.length).sort();
+  const sig = names.map((n) => `${n}${src.attributes[n].itemSize}`).join(',') + (morph.length ? `|m:${morph.map((n) => `${n}${morphs[n]!.length}`).join(',')}` : '');
+  let g = likeCache.get(sig);
+  if (!g) {
+    g = new THREE.BufferGeometry();
+    for (const n of names) {
+      const a = src.attributes[n];
+      g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(3 * a.itemSize), a.itemSize, a.normalized));
+    }
+    const gm = g.morphAttributes as Record<string, THREE.BufferAttribute[]>;
+    for (const n of morph) gm[n] = morphs[n]!.map((a) => new THREE.BufferAttribute(new Float32Array(3 * a.itemSize), a.itemSize));
+    g.morphTargetsRelative = src.morphTargetsRelative;
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e-3);
+    likeCache.set(sig, g);
+  }
+  return { geo: g, sig };
 }
 
 let warmGroup: THREE.Group | null = null;
@@ -79,7 +108,7 @@ function group(ctx: GameContext): THREE.Group {
 }
 
 function warmMesh(item: WarmItem): THREE.Object3D {
-  const geo = geometry();
+  const geo = item.geometry ? geometryLike(item.geometry).geo : geometry();
   const m = item.material;
   let o: THREE.Object3D;
   if (item.points) o = new THREE.Points(geo, m);
@@ -116,7 +145,7 @@ export function warmMaterials(ctx: GameContext, items: WarmItem[]): number {
   const fresh: THREE.Object3D[] = [];
   for (const it of items) {
     if (!it?.material) continue;
-    const key = `${it.points ? 'p' : it.line ? 'l' : it.skinned ? 's' : it.instanced === 'color' ? 'ic' : it.instanced ? 'i' : 'm'}${it.shadow ? '+s' : ''}`;
+    const key = `${it.points ? 'p' : it.line ? 'l' : it.skinned ? 's' : it.instanced === 'color' ? 'ic' : it.instanced ? 'i' : 'm'}${it.shadow ? '+s' : ''}${it.geometry ? '|' + geometryLike(it.geometry).sig : ''}`;
     let set = seen.get(it.material);
     if (!set) seen.set(it.material, (set = new Set()));
     if (set.has(key)) continue;

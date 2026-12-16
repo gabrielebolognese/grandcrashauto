@@ -157,7 +157,7 @@ const port = server.address().port;
 // 3) Browser.
 const { chromium } = await import('playwright');
 const launchArgs = flag('gpu')
-  ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11']
+  ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11', '--enable-unsafe-swiftshader'] // Z02: SwiftShader stays the fallback if the GPU process fails (the run still reports, gpuName says which)
   : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'];
 // Fewer Chrome processes per browser (lighter on the shared PC). headlessStabilityArgs: ONE --disable-features switch
 // (Playwright's defaults + ours: Chrome keeps only the last one) and the flags that keep the page rendering when an

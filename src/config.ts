@@ -27,6 +27,9 @@ export const CONFIG = {
   physics: {
     hz: 60,
     maxSubSteps: 4, // per rendered frame; extra time is dropped (prevents spiral of death)
+    stepBudgetMs: 14, // Z02: ms of fixed-step work per frame (systems + physics, running average per step) before the
+    // sub-step cap tightens: heavy destruction slows game time a little instead of stacking 4 steps into 80–400 ms
+    // hitches (physics catch-up was the hitch tour's #1 culprit). 0 = off (film mode always keeps every step)
     gravity: -14, // arcade-leaning: snappier jumps than -9.81
     contactForceThreshold: 4000, // N — default threshold for contact force events
   },
