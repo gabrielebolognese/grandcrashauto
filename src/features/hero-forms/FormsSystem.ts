@@ -289,6 +289,10 @@ export class FormsSystem implements FeatureSystem, HeroFormsApi {
       sys.action('puppet');
       return;
     }
+    if (p === 'orb') {
+      sys.action('orbArm');
+      return;
+    }
     this.say(this.ascend(p));
   }
 

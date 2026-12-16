@@ -3,7 +3,7 @@ import type { GameContext, HudSlot } from '../../game/contracts';
 import { FORM_IDS, type FormId } from './types';
 
 type SlotRectFn = (slot: HudSlot) => DOMRect | null;
-export type RadialPick = FormId | 'puppet';
+export type RadialPick = FormId | 'puppet' | 'orb';
 
 const PETALS: { id: RadialPick; label: string; icon: string; color: string }[] = [
   { id: 'gold', label: 'GOLD', icon: '✴', color: '#ffd35a' },
@@ -11,6 +11,8 @@ const PETALS: { id: RadialPick; label: string; icon: string; color: string }[] =
   { id: 'violet', label: 'VIOLET', icon: '✴', color: '#b06bff' },
   { id: 'base', label: 'BASE', icon: '○', color: '#fff1c8' },
   { id: 'puppet', label: 'PUPPET', icon: '🪄', color: '#8ff5ea' },
+  // H07: arms the Sky Orb (then hold FIRE to gather, release to throw)
+  { id: 'orb', label: 'SKY ORB', icon: '☀', color: '#fff3b0' },
 ];
 
 /**

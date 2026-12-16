@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 466 · 2026-12-16
+Endpoint version: 467 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2248,7 +2248,25 @@ Filmable scene (jumbo into the Wizard's Spire, orbiting the impact at 8 %):
 `fly jumbo target wizard in 8; wait 7.6; bullettime on 0.08; wait 0.6; cam orbit; wait 0.5; bullettime off`
 (about 15 s of real time. Car version: `car; gas 3; wait 2; bullettime on; explode; wait 0.4; cam orbit; wait 0.5; bullettime off`).
 
-### F11 · Cinematic sound (guns + angry traffic + sirens + falling giants + ships)
+### F11 · Cinematic sound (guns + angry traffic + sirens + falling giants + ships + wildfire)
+
+#### Slice 6: wildfire (D05 fires, whirls, ignitions)
+
+The three nearest wildfires each get their own voice, placed on **the edge of the fire nearest you** (walk or drive
+into it and the fire is all around you): a deep roar that breathes in gusts and roars louder and brighter in wind, the
+burning bed, dense crackle and fatter sap pops, trunks splitting with a crack beside you, and a firestorm rumble under
+the huge fires (≥ 90 burning cells). A **fire whirl** howls (a rotating vortex whistle with a debris whoosh and a low
+column roar) and spins up with a WHOOMP; **a big fire catching** (napalm, a fireball, a burning crown landing) first
+sucks the air in, then WHOOMPs, heard distance / 343 s late. All automatic.
+
+| Command | Effect |
+|---|---|
+| `sound fire 150 60` | a test wildfire 150 m ahead, 60 burning cells, for 8 s (sound only; defaults 150 m, 60) |
+| `sound whirl 200` · `sound whirl off` | a fire whirl howling 200 m ahead until `off` |
+| `sound whoomp 300 40` | a 40-cell fire catching 300 m ahead (arrives ~0.9 s late) |
+| `sound fires` | `{ fires, voiced, pops, saps, trunks, whirls, whoomps, dropped, enabled, whirl, slots }` = `gca.json().features['audio.fire']` |
+
+Audio only (recordings are silent). Scene (listen, ~30 s): `forest fire 300; wait 20`, then fly low over the front.
 
 #### Slice 5: ships (SH02: rams, grinds, horn echoes, the engine room)
 
@@ -3190,6 +3208,7 @@ radial with PUPPET).
 | `hero cam chase` · `far` · `shoulder` · `front` · `orbit` | the hero camera |
 | `hero form gold` · `blue` · `violet` · `base` · `… fast` | H04 Ascend forms: the transformation (cracks, rocks, aura, burst; speed × 1.5 / 2.2 / 3.5); `fast` = straight to the burst |
 | `hero burst` · `hero blink` · `hero slam` | aura burst of the current form (H04) · blink to the crosshair · ground pound / dive slam (H02) |
+| `hero orb charge 4 at downtown` · `hero orb drop` | H07 Sky Orb: gather the sky's light into a 100 m orb (Violet 220 m), throw it / drop it straight down: a dome of white light swallows the block (see H07) |
 | `hero helm` · `hero helm 12` · `hero board ship nearest` | take the helm of the nearest ship (≤ 6 km) / ship #12: in reach at once, else the swoop to her bridge (then `ship …` / `horn` / `cam bow` drive her; F or `become hero` = he leaps off) |
 | `hero status` | `{ active, mode, form, pos, speed, agl, dash, supersonic, target, autopilot, cam, booms, landings, lastLanding, lastCrater, smashes, punches, maxSpeed, helm }` (`lastCrater` = `{ kind: dirt\|crater\|molten\|mark, r, rim }` of the last landing, null = none; `helm` = `{ near, sights, swoop, boarded, swoops, leaps, last }`: the ship in reach / in the sights) |
 
@@ -3548,6 +3567,58 @@ screaming passengers; the hull bursts, the decompression drags him out, the jumb
 finishes it). **Scene "Rip it off":** `sunset; hero board new airliner; wait 3; hero rip wing left; wait 8` (the
 window pops, the wing tears in half through the window, he is pulled out and rides the wing down).
 **Scene "Dive and walk away":** `day; hero board new jumbo; wait 2; hero pilot; wait 2; hero nosedive; wait 6; hero blink out; wait 8`.
+
+### H07 · Sky Orb (giant energy orb)
+
+**Kestrel gathers the light of the whole sky into one ball and throws it** (become the hero first: `hero`). He raises
+both hands and **the light drains out of the world**: the sky, the sun and the fog dim to about half (a violet dusk,
+more stars), **streetlights sag and stutter** within 400 m, and **threads of light pour in from every direction** (from
+the ground, the sea and the clouds, 150–400 m out, 60 per second) into a ball above his palms that **swells from a
+car-sized spark to a sun 100 m across in 4 s** (× the form's size: Gold 130 m, Blue 170 m, **Violet 220 m**), centred
+1.2 radii above his hands, churning with plasma, humming so low the lens shakes. **The camera dollies back as it
+grows** so the orb stays in frame (the crosshair stays the aim). Released before 1 s it fizzles.
+
+**The throw**: two-handed overhead, along the crosshair, 60 → 90 m/s, no gravity, up to 6 km (then an air burst).
+**Drop** (right mouse / ALT while holding, `hero orb drop`): straight down at 40 m/s. On its way it is **a gravity
+well**: within 3 radii, cars lift off and circle it (traffic wakes up first), props and debris swirl, **people are torn
+off their feet and orbit it**, and sky planes within 600 m lose control and fall into it. The camera stays where it
+was and watches it go (move the mouse to take it back).
+
+**First contact** (ground, a building, a ship, a plane, water) = **the burst**: a **dome of white light 1.8 × the
+orb's radius (180 m at full; phones ≤ 120 m) rises over 1.2 s, holds 0.8 s and tears apart into holes over 1.5 s**,
+swallowing the towers inside it; underneath it F01's huge blast (D01 hit of the whole dome: **towers collapse**, cars
+die), **a shock ring rolls out to 4 radii (400 m)** flattening trees, flipping cars and emptying windows, people in
+the ring are thrown, sky planes within 600 m are torn apart, **slow-mo 0.35 for 1.5 s** and a **wide shot from 2.5 dome
+radii on the hero's side**. Then **a smoking crater bowl (0.6 × the dome: 108 m)** where the block was, **glowing
+embers drifting up out of it for 20 s** like snow falling upward, and **the sky comes back within 2.4 s**. On water: no
+crater, a water roar and the ring. Contact high on a tower / a plane = an air burst (no crater).
+
+Controls: PC **hold 4** (≥ 1 s, full at 4 s), aim with the mouse, release = throw · right mouse while holding = drop.
+Pad **hold D-pad ↑ (SPECIAL3)**, release = throw · ALT while holding = drop. Phone **POWER long-press → ☀ SKY ORB**,
+then **hold FIRE** to gather (drag to aim), release FIRE = throw · ⚡ ALT while holding = drop. One orb at a time (a new
+one can gather while the dome still glows); no cooldown: the gather is the cost. R removes it and restores the sky
+at once.
+
+| Command | Effect |
+|---|---|
+| `hero orb` · `hero orb charge 4` · `hero orb charge 2.5` | gather N s (1–8, default 4: the full 100 m orb), then throw it at the crosshair |
+| `hero orb charge 4 at downtown` · `… at nearest plane` · `… at 1200 -800` | gather while looking at that target, then throw it there |
+| `hero orb drop` · `hero orb drop charge 3` | gather (default 4 s), then drop it straight down (while gathering: drop now) |
+| `hero orb cancel` | let the light slip away (fizzle) |
+| `hero status` | adds `{ orb: radius \| null, orbPhase: idle\|gather\|fly\|blast, orbCharge, orbLastDome }` (`orb` reaches 100 at a full base-form gather) |
+
+`gca.json().features.heroOrb` = `{ phase, radius, gatherT, charge, speed, travelled, center: [x, y, z] absolute, dome,
+blastT, dim, armed, well: { bodies, people, planes }, orbs, blasts, fizzles, maxRadius, lastDome, lastReached }`
+(`lastReached` = destructibles D01 reached). Events: `orbBlast { position, radius, ring, orb, water, air }`,
+`powerSurge { position, radius, strength, seconds, source }`; `heroAction` kinds `orb`, `orbThrow`, `orbBlast`,
+`orbFizzle`. God menu → Chaos → Hero → ☀ Sky Orb.
+
+**Scene "City-block orb" (16 s, not filmed yet; tip: film it from `cam far`):**
+`dusk; hero at downtown agl 500; wait 2; hero look downtown; wait 1; hero orb charge 4 at downtown; wait 10`
+— the light drains out of the dusk sky, threads of light stream up from the streets into a 100 m sun over his head,
+he throws it down: it drifts onto downtown dragging cars up into orbit, the white dome swallows three towers, the
+ring races out and the towers come down; a glowing bowl with embers rising is left.
+**Scene "Orb into the harbour":** `day; ship liner at sea heading e speed 18; wait 4; hero; wait 1; hero fly s agl 300 speed 120; wait 4; hero stop; hero orb drop; wait 12`.
 
 ### O01-glow · Liquid light: glowing rivers & lakes
 
@@ -6270,6 +6341,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v467 · 2026-12-16:** Every wildfire now has its own voice from its nearest edge: a breathing roar (louder in wind), crackle, sap pops, trunks splitting, a firestorm rumble under huge fires, fire whirls howl and big fires WHOOMP as they catch. Try: forest fire 300, then fly low over the front (or sound fire / sound whirl).
 
 - **v466 · 2026-12-16:** The 200 m hologram koi over the neon metropolis now renders (its shader failed to compile); the city power cut is 'powercut here|city|restore' (blackout here|city still works, bare 'blackout' stays the plane avionics blackout). Try: neoncity goto plaza air 300, then Tab → Chaos → Neon metropolis.
 

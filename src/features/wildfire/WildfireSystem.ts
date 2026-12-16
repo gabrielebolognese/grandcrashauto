@@ -681,7 +681,8 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
   /** Every frame in every state: the fire's voice (silent while paused / in the garage). */
   uiUpdate(realDt: number): void {
     const st = this.ctx.game.state;
-    const live = st === 'driving' || st === 'title' || st === 'menu';
+    // T8 hook (ASK-T6-mxqdhkjb): F11 voices the fire (src/audio/cine/FireSounds.ts) → this fallback stays quiet while it runs
+    const live = (st === 'driving' || st === 'title' || st === 'menu') && this.ctx.audio.cineFire?.active !== true;
     try {
       this.sound.update(realDt, live ? this.roarLvl : 0, live ? this.nearHeat : 0, live ? this.whirlLvl : 0);
     } catch {

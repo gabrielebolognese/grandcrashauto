@@ -2333,6 +2333,25 @@ export class NpcSystem implements INpcSystem {
     return out;
   }
 
+  /**
+   * H07 gravity well: up to `max` standing people within radius of (center.x, center.z) are torn off their feet toward
+   * the point (inSpeed m/s horizontally, upSpeed m/s up), screaming. Returns how many.
+   */
+  ragdollPull(center: THREE.Vector3, radius: number, inSpeed: number, upSpeed: number, max: number): number {
+    this.wake();
+    const list = this.gatherPeople(center.x, center.z, radius, Math.max(1, max));
+    for (const p of list) {
+      const dx = center.x - p.x, dz = center.z - p.z;
+      const d = len2(dx, dz) || 1;
+      const ux = d > 0.2 ? dx / d : rr(-1, 1), uz = d > 0.2 ? dz / d : rr(-1, 1);
+      const f = 0.6 + 0.4 * Math.max(0, 1 - p.d / radius);
+      const sp = inSpeed * f * rr(0.8, 1.15);
+      this.queue(0, rand() * 0.3, p.npc ? p.npc.i : -1, p.site, p.m, ux * sp, upSpeed * f * rr(0.8, 1.2), uz * sp, -uz * rr(2, 6), rr(-3, 3), ux * rr(2, 6));
+    }
+    if (list.length) this.ctx.events.emit('npcStartled', { position: center, count: list.length, scream: true });
+    return list.length;
+  }
+
   /** C03 `ragdoll launch N speed V`: the N people nearest to center fly outward at ~V m/s. Returns how many. */
   knockNearest(center: THREE.Vector3, count: number, speed: number): number {
     this.wake();

@@ -50,8 +50,10 @@ export interface ShockwaveApi {
   dvAt(pos: THREE.Vector3, d: number): number;
   /** Distance (m) inside which that wave knocks people down (0 = none). */
   knockReachAt(pos: THREE.Vector3): number;
-  /** Streetlight multiplier at a LOCAL x/z (1 = lit, 0 = blinked off by a passing front). */
+  /** Streetlight multiplier at a LOCAL x/z (1 = lit, 0 = blinked off by a passing front / a power surge). */
   lampDim(x: number, z: number): number;
+  /** H07: streetlights within r m of LOCAL x/z sag and stutter for `seconds` (real time), strength 0..1 (r 0 = stop). */
+  surge?(x: number, z: number, r: number, seconds: number, strength: number): void;
   /** End every wave now (reset). */
   clear(): void;
   /** Live waves. */

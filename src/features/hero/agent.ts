@@ -9,7 +9,7 @@ const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const CAMS: readonly HeroCamMode[] = ['chase', 'far', 'shoulder', 'front', 'orbit'];
 const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
-const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound', 'grab', 'throw', 'drag', 'ride', 'snap', 'release', 'lift', 'puppet', 'combo', 'uppercut', 'rush', 'hammer', 'helm', 'board']);
+const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound', 'grab', 'throw', 'drag', 'ride', 'snap', 'release', 'lift', 'puppet', 'combo', 'uppercut', 'rush', 'hammer', 'helm', 'board', 'orb']);
 
 /** `hero …` sub-commands wait for a running teleport (G02 warp) to land first (in order). */
 const pending: { args: string[]; raw: string }[] = [];
@@ -24,7 +24,8 @@ export const HERO_DOC =
   'hero combo [nearest car|nearest person|nearest plane|nearest ship|target] · hero uppercut <target> · hero rush <target> · hero hammer · ' +
   'hero helm [nearest|<ship id>] (alias hero board ship …: take her helm, a swoop from far) · ' +
   'hero board [nearest|<plane id>] (into a flying plane\'s cabin) · hero smash out · hero burst up · hero rip wing left|right · ' +
-  'hero pilot · hero walk · hero nosedive · hero blink out · hero bowl · hero rescue · hero status';
+  'hero pilot · hero walk · hero nosedive · hero blink out · hero bowl · hero rescue · ' +
+  'hero orb [charge 1–8] [at <target>] (Sky Orb: gather, then throw) · hero orb drop [charge N] · hero orb cancel · hero status';
 
 /** The number after `key` in args (NaN = absent). */
 function numAfter(args: readonly string[], key: string): number {

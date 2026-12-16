@@ -1,6 +1,7 @@
 import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
 import type { CreakMat } from '../Sfx';
 import type { CreakSounds } from './Creaks';
+import type { FireSounds } from './FireSounds';
 import type { ShipSounds } from './ShipSounds';
 import type { SirenSounds } from './SirenSounds';
 import type { TrafficSounds } from './TrafficSounds';
@@ -21,6 +22,11 @@ declare module '../../game/contracts' {
     readonly cineCreaks?: CreakSounds | null;
     /** F11 slice 5 (T8): ships (SH02 hull hits / grinds, horn echoes, the engine room). Null until audio starts. */
     readonly cineShips?: ShipSounds | null;
+    /**
+     * F11 slice 6 (T8): wildfire (D05 'wildfire.cluster' / 'wildfire.whirl' / 'wildfire.ignite'). While
+     * `cineFire?.active`, D05's fallback FireSound stays quiet. Null until audio starts.
+     */
+    readonly cineFire?: FireSounds | null;
   }
 }
 
@@ -28,6 +34,7 @@ const DOC =
   'sound [honk N | crash SIZE | stuck SECONDS | reply | gunfire N | whistle SECONDS | ricochet | stats | weapons] [DIST] · ' +
   'sound siren [police|fire|ambulance] [DIST] · sound raid [on|off|auto] · sound alert | stinger | apocalypse | emp [DIST] | sirens · ' +
   'sound giant [wood|stone|concrete|soft|metal] [HEIGHT] [DIST] · sound topple [MAT] [HEIGHT] [DIST] · sound creak [MAT] [DIST] · sound creaks · ' +
+  'sound fire [DIST] [CELLS] · sound whirl [DIST|off] · sound whoomp [DIST] [CELLS] · sound fires · ' +
   'sound ship hit [LENGTH] [DIST] · sound ship scrape [SECONDS] [DIST] · sound ship telegraph full|half|slow|flank|stop|astern|crash [DIST] · sound ship echo · sound ships · F11 sounds ahead of the camera, through the same path as the real ones: ' +
   'honk = a horn wave of N cars (6) running away from you, crash = a pileup crunch (size 1–200, default 8) + its aftermath, stuck = a wreck horn stuck on, ' +
   'reply = honk at the traffic around you (it honks back), gunfire = N rounds (12) of machine-gun fire aimed past you (the rounds crack past before the shots arrive), ' +
@@ -38,6 +45,7 @@ const DOC =
   'topple = a HEIGHT (80 m) chimney / tower toppling DIST (150 m) ahead, creak = a structure groaning for 7 s DIST (120 m) ahead, creaks = creak counters. ' +
   'ship hit = a LENGTH (60 m) hull ramming something DIST (200 m) ahead (boom, hull ring, crumpling plates, rivets, a sub rumble for big hulls), ship scrape = a hull grinding along a pier for SECONDS (4), ' +
   'ship telegraph = the engine room answering that order DIST (120 m) ahead (repeater bell, compressed-air start / turbo spool / run-down; crash = FULL AHEAD → FULL ASTERN: cavitation), ship echo = the echoes of a liner\'s long blast off the cliffs / the city around you (only the echoes), ships = ship sound counters. ' +
+  'fire = a test wildfire DIST (150) m ahead, CELLS (60) burning 16 m cells, for 8 s (roar, crackle, sap pops, trunks splitting near you, a firestorm sub from 90 cells), whirl = a fire whirl howling DIST (200) ahead until `sound whirl off`, whoomp = a fire catching big (arrives DIST / 343 s late), fires = fire sound counters (sound only: light real ones with `forest fire 300`). ' +
   'DIST in m (120; crash 350, gunfire 300, whistle 150, ricochet 30): the sound arrives DIST / 343 s late. Audio only: recordings are silent.';
 const WEAPON_KINDS = ['gunfire', 'whistle', 'ricochet'];
 const SIREN_WORDS = ['siren', 'raid', 'alert', 'stinger', 'apocalypse', 'emp'];
@@ -63,6 +71,18 @@ export function registerCineSound(): void {
       const cs = ctx.audio.cineCreaks;
       if (kind === 'creaks' || kind === 'giants') return cs ? JSON.stringify(cs.state()) : 'audio not started yet (the first click / key / tap starts it)';
       const hs = ctx.audio.cineShips;
+      const fs = ctx.audio.cineFire;
+      if (kind === 'fires') return fs ? JSON.stringify(fs.state()) : 'audio not started yet (the first click / key / tap starts it)';
+      if (kind === 'fire' || kind === 'whirl' || kind === 'whoomp') {
+        if (!fs || !ctx.audio.unlocked) return 'error: audio is locked: click, press a key or tap the page once';
+        if (kind === 'whirl' && (args[1] ?? '').toLowerCase() === 'off') {
+          fs.whirlOff();
+          return '🌪️ test whirl dies down';
+        }
+        const nums = args.slice(1).map(Number).filter((v) => Number.isFinite(v) && v > 0);
+        const dist = Math.max(5, Math.min(3000, nums[0] ?? (kind === 'whirl' ? 200 : 150)));
+        return fs.test(kind, dist, Math.min(2000, Math.round(nums[1] ?? 60)));
+      }
       if (kind === 'ships') return hs ? JSON.stringify(hs.state()) : 'audio not started yet (the first click / key / tap starts it)';
       if (kind === 'ship' || kind === 'hull') {
         if (!hs || !ctx.audio.unlocked) return 'error: audio is locked: click, press a key or tap the page once';
@@ -125,11 +145,12 @@ export function registerCineSound(): void {
   registerAgentState('audio.sirens', (ctx) => ctx.audio.cineSirens?.state() ?? null);
   registerAgentState('audio.creaks', (ctx) => ctx.audio.cineCreaks?.state() ?? null);
   registerAgentState('audio.ships', (ctx) => ctx.audio.cineShips?.state() ?? null);
+  registerAgentState('audio.fire', (ctx) => ctx.audio.cineFire?.state() ?? null);
   registerCodex({
     id: 'F11',
-    title: 'Cinematic sound: guns, traffic, sirens, ships & falling giants',
+    title: 'Cinematic sound: guns, traffic, sirens, ships, wildfire & falling giants',
     pitch:
-      'Every gun has a real report, and far gunfire arrives a beat after its tracers. Your minigun spins up, BRRRTs and winds down; brass tinkles on the road behind you; rounds crack past your head, ricochets whine, bombs whistle down. A jam honks in waves, far pileups crunch late, and the drivers honk back. Disasters bring sirens racing in from far away (they bend in pitch as they pass); at Apocalypse an alert blares, a choir hit lands and air-raid sirens wind up across the land. A far nuke flash empties the world of sound until the rumble arrives, and its EMP kills the sirens. Giants and towers groan as they lean, the crown of a falling titan roars through the sky, and its landing rolls toward you along the trunk, kilometre by kilometre. Ships: a ram BOOMS and the hull rings like a steel drum (two notes when two hulls meet), rivets pop, a hull leaning on a pier shrieks and grinds; a long blast of the horn comes back off the cliffs and the city walls a few seconds later (and everyone on the quay turns to look); ring the telegraph and the engine room answers: a bell from below, a blast of starting air, the diesel catching chuff by chuff, the turbos spooling up, and on a crash stop the screws thrash astern.',
+      'Every gun has a real report, and far gunfire arrives a beat after its tracers. Your minigun spins up, BRRRTs and winds down; brass tinkles on the road behind you; rounds crack past your head, ricochets whine, bombs whistle down. A jam honks in waves, far pileups crunch late, and the drivers honk back. Disasters bring sirens racing in from far away (they bend in pitch as they pass); at Apocalypse an alert blares, a choir hit lands and air-raid sirens wind up across the land. A far nuke flash empties the world of sound until the rumble arrives, and its EMP kills the sirens. Giants and towers groan as they lean, the crown of a falling titan roars through the sky, and its landing rolls toward you along the trunk, kilometre by kilometre. Ships: a ram BOOMS and the hull rings like a steel drum (two notes when two hulls meet), rivets pop, a hull leaning on a pier shrieks and grinds; a long blast of the horn comes back off the cliffs and the city walls a few seconds later (and everyone on the quay turns to look); ring the telegraph and the engine room answers: a bell from below, a blast of starting air, the diesel catching chuff by chuff, the turbos spooling up, and on a crash stop the screws thrash astern. Wildfire: every blaze roars from its edge nearest you (walk inside and it is all around you), breathing in gusts and roaring brighter in wind; it crackles, sap pops, trunks split with a crack beside you, a firestorm rumbles under the huge ones, a fire whirl howls as it spins, and a big fire catching sucks the air in before its WHOOMP.',
     category: 'World',
     feature: 'audio',
     controls: {

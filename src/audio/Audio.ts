@@ -12,6 +12,7 @@ import { CINE } from './cine/config';
 import { registerCineSound } from './cine/register';
 import { CreakSounds } from './cine/Creaks';
 import { ShipSounds } from './cine/ShipSounds';
+import { FireSounds } from './cine/FireSounds';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
 import { WeaponSounds } from './cine/WeaponSounds';
@@ -20,6 +21,7 @@ import { EngineSound } from './EngineSound';
 import { HeroWind } from './HeroWind';
 import { HeroBeamSound } from './HeroBeamSound';
 import { HeroFormSound } from './HeroFormSound';
+import { HeroOrbSound } from './HeroOrbSound';
 import { Mixer, type DuckState } from './Mixer';
 import { PlaneSounds } from './PlaneSounds';
 import { Sfx, type Held } from './Sfx';
@@ -74,6 +76,7 @@ export class Audio implements IAudio {
   /** H02: the Nova Beam's held hum / roar. */
   private heroBeam: HeroBeamSound | null = null;
   private heroForm: HeroFormSound | null = null;
+  private heroOrb: HeroOrbSound | null = null;
   /** H02: beam bites crack at most every 0.45 s (the roar carries the rest). */
   private beamHitAt = -1;
   /** H03 Storm Rush: last rush tick (ctx time): ≤ ~28 per second. */
@@ -89,6 +92,8 @@ export class Audio implements IAudio {
   cineCreaks: CreakSounds | null = null;
   /** F11 slice 5: ships (T7 SH02): hulls boom / ring / grind, horns echo off cliffs and the city, the engine room answers. */
   cineShips: ShipSounds | null = null;
+  /** F11 slice 6: wildfire (T6 D05): the nearest fires roar / crackle / pop at their edge, whirls howl, ignitions WHOOMP. */
+  cineFire: FireSounds | null = null;
   /** F11 silence beat: a far huge / nuke flash empties the ambience until its wave arrives (ctx time, depth). */
   private silenceUntil = -1;
   private silenceDepth = 1;
@@ -329,6 +334,30 @@ export class Audio implements IAudio {
           9000,
         );
       }
+      // H07 Sky Orb: the gather's first breath, the throw, a fizzle; the burst = the light at once (heroOrb.flash) + a
+      // long ground rumble arriving with the sound (F01's huge boom comes from the blast event)
+      else if (e.kind === 'orb') {
+        s.kiString('take', 0.9);
+        s.heroCrack(e.position, 0.45);
+      } else if (e.kind === 'orbThrow') {
+        s.heroCrack(e.position, 1.2);
+        s.novaRelease(e.position, 1);
+      } else if (e.kind === 'orbFizzle') s.kiString('lost', 0.7);
+      else if (e.kind === 'orbBlast') {
+        const cam = this.ctx.engine.camera.position;
+        const d = cam.distanceTo(e.position);
+        this.heroOrb?.flash(Math.min(1, 1.3 / (1 + d / 900)));
+        const dome = e.size ?? 180;
+        this.later(
+          e.position,
+          (p) => {
+            this.sfx?.subRumble(p, 7, 1, 120 + dome, 30000);
+            this.sfx?.meteorBoom(p, 1.1);
+            if (e.n === 1) this.sfx?.waterRoar(p, 1);
+          },
+          30000,
+        );
+      }
     });
     ev.on('heroBoom', (e) => this.live()?.sonicBoom(e.position, Math.min(1.3, e.speed / 343)));
     ev.on('heroLand', (e) => {
@@ -520,6 +549,16 @@ export class Audio implements IAudio {
     ev.on('shipTelegraph', (e) => {
       if (this.live()) this.cineShips?.onTelegraph(e.shipId, e.order);
     });
+    // ── part 4 · F11 slice 6 (T6 ask, D05): the fire's voice (D05's own fallback stays quiet while cineFire runs)
+    ev.on('wildfire.cluster', (e) => {
+      if (this.live()) this.cineFire?.onCluster(e);
+    });
+    ev.on('wildfire.whirl', (e) => {
+      if (this.live()) this.cineFire?.onWhirl(e);
+    });
+    ev.on('wildfire.ignite', (e) => {
+      if (this.live() && this.state === 'driving') this.cineFire?.onIgnite(e);
+    });
     registerCineSound();
 
     // Any trusted gesture creates / resumes the context (iOS needs touchend/click; Chrome accepts pointerdown/keydown).
@@ -602,12 +641,14 @@ export class Audio implements IAudio {
       this.heroWind = new HeroWind(ac, this.mixer, this.bank);
       this.heroBeam = new HeroBeamSound(ac, this.mixer, this.bank);
       this.heroForm = new HeroFormSound(ac, this.mixer, this.bank);
+      this.heroOrb = new HeroOrbSound(ac, this.mixer, this.bank);
       this.weather = new WeatherSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineTraffic = new TrafficSounds(this.ctx, this.sfx, this.listener);
       this.cineWeapons = new WeaponSounds(this.ctx, ac, this.mixer, this.sfx, this.listener, this.bank);
       this.cineSirens = new SirenSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineCreaks = new CreakSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineShips = new ShipSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
+      this.cineFire = new FireSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       const low = this.ctx.quality.level === 'low' || this.ctx.quality.isMobile;
       // Bake order: shared noise → engine loops of the current car → everything else (worker; main-thread fallback).
       const seed = (Math.random() * 1e9) | 0;
@@ -764,6 +805,7 @@ export class Audio implements IAudio {
     this.cineSirens?.shift(dx, dz);
     this.cineCreaks?.shift(dx, dz);
     this.cineShips?.shift(dx, dz);
+    this.cineFire?.shift(dx, dz);
     this.oceanT = 0;
   }
 
@@ -782,6 +824,7 @@ export class Audio implements IAudio {
       this.cineSirens?.clear();
       this.cineCreaks?.clear();
       this.cineShips?.clear();
+      this.cineFire?.clear();
       this.silenceUntil = -1;
       this.silenceDepth = 1;
     }
@@ -1063,6 +1106,7 @@ export class Audio implements IAudio {
     this.cineSirens?.update(now, rdt, this.state);
     this.cineCreaks?.update(now, this.state === 'driving' ? Math.max(0, dt || 0) : 0, rdt);
     this.cineShips?.update(now, rdt);
+    this.cineFire?.update(rdt, this.state === 'driving' || this.state === 'title' || this.state === 'menu');
 
     const planeMode = this.ctx.game.mode === 'plane';
     const st = vehicle.state;
@@ -1136,6 +1180,9 @@ export class Audio implements IAudio {
     // H04: the transformation build-up, the held-form hum, the Violet crackle
     const hf = this.ctx.features.heroForms;
     this.heroForm?.update(rdt, heroOn && hf ? hf.sound : null, 1);
+    // H07: the Sky Orb's hum / choir while gathering, its roar by distance once thrown (it flies on after a Become)
+    const ho = this.ctx.features.heroOrb;
+    this.heroOrb?.update(rdt, this.state === 'driving' && ho ? ho : null, this.ctx.engine.camera.position, 1);
 
     // weather
     this.weather.update(now, {
@@ -1196,9 +1243,11 @@ export class Audio implements IAudio {
     this.cineSirens?.clear();
     this.cineCreaks?.clear();
     this.cineShips?.clear();
+    this.cineFire?.clear();
     this.heroWind?.dispose();
     this.heroBeam?.dispose();
     this.heroForm?.dispose();
+    this.heroOrb?.dispose();
     this.pool?.stopAll();
     this.ac?.close().catch(() => {});
     this.ac = null;

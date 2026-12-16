@@ -404,6 +404,49 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     return n;
   }
 
+  swirl(c: Vec3Like, radius: number, shell: number, swirl: number, dv: number): number {
+    const S = this.solver;
+    if (!S || radius <= 0 || dv <= 0) return 0;
+    let n = 0;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (b.st === GONE || b.st === BLEND || b.linger > 0) continue;
+      let vx = 0, vy = 0, vz = 0;
+      if (b.st === ACTIVE) {
+        S.centroid(b.slot, _c0);
+        const q = b.slot * N3;
+        vx = (S.p[q] - S.o[q]) / DT;
+        vy = (S.p[q + 1] - S.o[q + 1]) / DT;
+        vz = (S.p[q + 2] - S.o[q + 2]) / DT;
+      } else {
+        _c0[0] = b.ax;
+        _c0[1] = b.ay;
+        _c0[2] = b.az;
+      }
+      const rx = _c0[0] - c.x, ry = _c0[1] - c.y, rz = _c0[2] - c.z;
+      const d = len3(rx, ry, rz);
+      if (d > radius || d < 0.5) continue;
+      // round the vertical axis through c, toward the shell (inward > 0), a little lift against gravity
+      const hl = len2(rx, rz) || 1;
+      const tx = -rz / hl, tz = rx / hl;
+      const inward = Math.max(-15, Math.min(35, (d - shell) * 0.9));
+      let ex = tx * swirl - (rx / d) * inward - vx;
+      let ey = -(ry / d) * inward + 2 - vy;
+      let ez = tz * swirl - (rz / d) * inward - vz;
+      const el = len3(ex, ey, ez);
+      if (el > dv) {
+        ex *= dv / el;
+        ey *= dv / el;
+        ez *= dv / el;
+      }
+      if (b.st === ACTIVE) this.kick(b, ex, ey, ez, 1.5);
+      else if (!this.wake(b, ex, ey + 4, ez, 2)) continue;
+      b.conscious = !!b.owner;
+      n++;
+    }
+    return n;
+  }
+
   throwAt(center: Vec3Like, radius: number, vx: number, vy: number, vz: number): number {
     const S = this.solver;
     if (!S || radius <= 0) return 0;

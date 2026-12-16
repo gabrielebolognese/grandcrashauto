@@ -183,4 +183,29 @@ export const CINE = defineFeatureConfig('cinesound', {
     /** SH01's horn pitch per ship type (mirrors src/features/ships/Life.ts HORN_HZ: the echo must match the horn). */
     hornHz: { jetski: 520, speedboat: 410, trawler: 128, yacht: 150, ferry: 96, container: 62, tanker: 57, liner: 66, carrier: 72 } as Record<string, number>,
   },
+  /**
+   * Slice 6 (T6 ask, D05 'wildfire.cluster' / 'wildfire.whirl' / 'wildfire.ignite'): the 3 nearest fires each get ONE
+   * held voice placed on the fire's edge nearest you (inside a fire = all around you): a breathing roar (louder in
+   * wind), the burning bed, crackle + sap pops scheduled on the audio clock, a firestorm sub for huge fires, trunks
+   * splitting near you. A fire whirl howls (a rotating vortex whistle + debris whoosh) and spins up with a WHOOMP.
+   * While this runs (enabled), D05's own fallback voice stays quiet (T8 hook in WildfireSystem.uiUpdate).
+   */
+  fire: {
+    enabled: true,
+    level: 0.75, // trim for the held fire voices
+    ref: 14, // m + 0.5 × the fire's radius (a burning forest is a big source)
+    maxDist: 4000, // m (≤ 1200 + 10 × radius)
+    forget: 2.6, // s without a 'wildfire.cluster' for that fire → fade out (events come at 1 Hz)
+    fullCells: 7, // √cells at which a fire is full size (49 cells ≈ 1.2 ha)
+    roar: 0.9,
+    bed: 0.45, // the baked burning loop under it
+    crackle: { level: 0.55, rate: 34, hzMin: 1300, hzMax: 5600 }, // rate = pops / s of a full, hot fire
+    sap: { level: 0.7, rate: 3.5 }, // lower, fatter pops (sap / knots bursting)
+    trunk: { level: 0.55, near: 420, every: [2.5, 7] as [number, number] }, // trunks splitting (wood structCrack) within `near` m
+    storm: { cells: 90, level: 0.9 }, // firestorm sub from `cells` (full at 4×)
+    phoneSub: 0.5,
+    windFull: 15, // m/s: the roar × 1.4 and brighter
+    whirl: { level: 0.9, ref: 40, maxDist: 3500, hz: 340, whoomp: 1 },
+    ignite: { minCells: 6, level: 0.9, ref: 30, maxDist: 3000, perSecond: 1, burst: 2 },
+  },
 });

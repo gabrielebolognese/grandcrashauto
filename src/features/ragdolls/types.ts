@@ -144,6 +144,11 @@ export interface IRagdolls {
   ringImpulse?(center: Vec3Like, inner: number, outer: number, dv: number, upBias?: number): number;
   /** Something big ploughs through (a plane, a wreck piece): bodies within radius take its velocity (falling off). */
   throwAt(center: Vec3Like, radius: number, vx: number, vy: number, vz: number): number;
+  /**
+   * H07 gravity well: bodies within radius of c drift into an orbit round it: swirl m/s about the vertical axis through
+   * c, pulled toward the shell (m from c), at most dv m/s of change per call. Returns how many.
+   */
+  swirl?(c: Vec3Like, radius: number, shell: number, swirl: number, dv: number): number;
   /** H02 Nova Beam: bodies within r of the LOCAL segment s + d·t (d unit, t ∈ [0, len]) fly along d at `speed` m/s. */
   alongSegment?(s: Vec3Like, d: Vec3Like, len: number, r: number, speed: number): number;
   /** Remove a body now (no return to its owner). */
@@ -199,6 +204,8 @@ declare module '../../game/contracts' {
     knockNearest?(center: THREE.Vector3, count: number, speed: number): number;
     /** C03 `ragdoll blast`: everyone within radius flies outward (speed at the centre, falling off), no fire. */
     ragdollBlast?(center: THREE.Vector3, radius: number, speed: number): number;
+    /** H07 gravity well: up to `max` standing people within radius are torn off their feet toward the point (in / up m/s). */
+    ragdollPull?(center: THREE.Vector3, radius: number, inSpeed: number, upSpeed: number, max: number): number;
     /** C03 domino: a fast body at (x, y, z) bowls over standing people within r with velocity (vx, vy, vz). */
     ragdollHit?(x: number, y: number, z: number, r: number, vx: number, vy: number, vz: number): number;
     /** H02 Nova Beam: standing people within r of the LOCAL segment s → e fly along it at `speed` m/s, sooty. */

@@ -304,7 +304,46 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
   get live(): number {
     let n = 0;
     for (const w of this.ws) if (w.active) n++;
+    // H07: a power surge counts (NightLights asks lampDim only while something is live)
+    if (this.surgeEnd > 0 && performance.now() / 1000 < this.surgeEnd) n++;
     return n;
+  }
+
+  // ── H07: a power surge (the Sky Orb drinking the city's light): streetlights in a disc sag and stutter ──
+  private surgeX = 0;
+  private surgeZ = 0;
+  private surgeR = 0;
+  private surgeEnd = -1;
+  private surgeK = 0;
+
+  /** Streetlights within r m of LOCAL x/z sag and flicker for `seconds` (real time), strength 0..1. */
+  surge(x: number, z: number, r: number, seconds: number, strength: number): void {
+    if (!(r > 0) || !(seconds > 0)) {
+      this.surgeEnd = -1;
+      return;
+    }
+    this.surgeX = x;
+    this.surgeZ = z;
+    this.surgeR = r;
+    this.surgeEnd = performance.now() / 1000 + seconds;
+    this.surgeK = Math.min(1, Math.max(0, strength));
+  }
+
+  /** The surge's multiplier for a lamp at LOCAL x/z (1 = no surge there). */
+  private surgeDim(x: number, z: number): number {
+    if (this.surgeEnd < 0) return 1;
+    const now = performance.now() / 1000;
+    if (now >= this.surgeEnd) return 1;
+    const dx = x - this.surgeX, dz = z - this.surgeZ;
+    const r = this.surgeR;
+    if (dx * dx + dz * dz > r * r) return 1;
+    const k = this.surgeK;
+    // per lamp, a 12 Hz stutter (hash of its position and the tick) over a brown-out sag
+    const s = Math.sin(x * 12.9898 + z * 78.233 + Math.floor(now * 12) * 37.719) * 43758.5453;
+    const h = s - Math.floor(s);
+    let v = 1 - 0.5 * k;
+    if (h < 0.12 + 0.45 * k) v *= h < 0.05 + 0.15 * k ? 0 : 0.3;
+    return v;
   }
 
   /** ShockwaveApi.waves (allocates: agent state / commands only). */
@@ -345,7 +384,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
   }
 
   lampDim(x: number, z: number): number {
-    let m = 1;
+    let m = this.surgeDim(x, z);
     const T = SHOCK.lampTime;
     for (const w of this.ws) {
       if (!w.active || !(w.lampR > 0)) continue;
@@ -1403,6 +1442,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
   }
 
   clear(): void {
+    this.surgeEnd = -1;
     for (const w of this.ws) this.end(w);
     for (const e of this.echoes) this.end(e);
     this.turbT = 0;
@@ -1414,6 +1454,8 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
   }
 
   private shift(dx: number, dz: number): void {
+    this.surgeX -= dx;
+    this.surgeZ -= dz;
     for (const w of this.ws) {
       if (!w.active) continue;
       w.x -= dx;

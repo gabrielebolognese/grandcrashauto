@@ -2115,6 +2115,26 @@ export class Sfx {
   }
 
   /**
+   * F11 slice 6 (D05 wildfire): a fire catching big / a fire whirl spinning up. The air is sucked in (a rising pink
+   * rush), then the WHOOMP of the flame front (brown body bright → dark + a sub thump), then the flames tearing (hiss).
+   * sz 0..1. `delay` s: scheduled late on the audio clock (distance / 343: no queue slot needed).
+   */
+  fireWhoomp(pos: Vec3Like, sz: number, level: number, ref: number, maxDist: number, delay = 0): boolean {
+    const v = this.voice('sfx', 6, pos, { send: 0.35 + 0.25 * sz, ref, maxDist });
+    if (!v) return false;
+    this.count('fireWhoomp');
+    const t = this.now + 0.005 + Math.max(0, Math.min(30, delay));
+    const d = this.farLp(v, this.sp.dist);
+    const a = level;
+    this.noise(v, d, t, 'pink', 'bandpass', 260, 1300 + 900 * sz, 0.9, a * 0.32, 0.22 + 0.25 * sz, 0.1);
+    const t1 = t + 0.2 + 0.25 * sz;
+    this.noise(v, d, t1, 'brown', 'lowpass', 1500 + 600 * sz, 150, 0.7, a, 0.025, 0.45 + 0.9 * sz, 0.08 + 0.2 * sz);
+    this.thump(v, d, t1, a * (0.45 + 0.45 * sz), 72, 30, 0.22 + 0.35 * sz);
+    this.noise(v, d, t1 + 0.06, 'white', 'highpass', 2600, 1700, 0.5, a * 0.16, 0.06, 0.5 + 0.8 * sz, 0.2 * sz);
+    return true;
+  }
+
+  /**
    * A structure / giant gives way at its base. sz 0..1 (≈ log size: 20 m chimney → 0, 3 km titan → 1): bigger = deeper
    * and longer. Wood / bone splinter in an accelerating run of cracks before the trunk lets go; soft (giant mushrooms)
    * rips and gives; metal shears with a ping and a shriek; stone / concrete / crystal / ice fracture and grind.

@@ -103,7 +103,10 @@ export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppe
   // the hull burst open and he is sucked out · up through the roof · the window over the wing popped (n 0) / the wing
   // tore away (n 1) · the yoke shoved forward · gone in a blink · seat rows torn loose (n = rows) / the nose snapped
   // off (n = 0) · a passenger carried out (n 0) / set down safe (n 1)
-  | 'board' | 'cabinPunch' | 'smashOut' | 'burstUp' | 'ripWing' | 'nosedive' | 'blinkOut' | 'bowl' | 'rescue';
+  | 'board' | 'cabinPunch' | 'smashOut' | 'burstUp' | 'ripWing' | 'nosedive' | 'blinkOut' | 'bowl' | 'rescue'
+  // H07 Sky Orb: the gather began (power 0) · thrown (power = charge, n 1 = dropped) · it burst (size = dome radius m,
+  // n 1 = on water) · released too early: it fizzles
+  | 'orb' | 'orbThrow' | 'orbBlast' | 'orbFizzle';
 
 declare module '../../game/features' {
   interface FeatureMap {

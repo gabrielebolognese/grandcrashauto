@@ -66,7 +66,9 @@ export interface HeroState {
  */
 export type HeroActionId = 'fire' | 'alt' | 'blast' | 'grab' | 'slam' | 'blink' | 'form1' | 'form2' | 'form3' | 'formNext' | 'orb' | 'puppet' | 'burst' | 'interact' | 'dash'
   // H04: the phone's POWER long-press (the forms radial; without H04: puppet)
-  | 'powerMenu';
+  | 'powerMenu'
+  // H07: the radial's SKY ORB petal (phones): FIRE gathers the next orb
+  | 'orbArm';
 
 /** H04 plugs its form tables in (`formSource`): multipliers and the ki colour per form id ('base' | 'gold' | 'blue' | 'violet'). */
 export interface HeroFormSource {
@@ -90,6 +92,8 @@ export interface HeroPower {
   onAction?(action: HeroActionId, phase: 'press' | 'release'): boolean;
   /** R / Become away: drop what you hold, stop charging. */
   onReset?(): void;
+  /** H07: R itself (the hero's own reset, after onReset; not a Become away): clear what you threw too. */
+  onHardReset?(): void;
   dispose?(): void;
   /** `hero <sub> …` agent words (args[0] = the sub-command): a report, or null = not mine. Asked before H01's own. */
   command?(args: string[], raw: string): string | null;

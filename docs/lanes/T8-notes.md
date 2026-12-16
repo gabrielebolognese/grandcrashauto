@@ -142,6 +142,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     or a fall from before audio started) → `terrain.giants.near()` for the kind. D03 events near a tracked giant are
     ignored (in case T3 later routes giants through D03). D03/D02 events: token bucket 2.5/s, burst 4.
 
+- **F11 slice 6 · wildfire** (2026-12-16, ask ASK-T6-mxqdhkjb: D05 `wildfire.cluster` / `.whirl` / `.ignite`).
+  - `src/audio/cine/FireSounds.ts` = `IAudio.cineFire`: 3 slots matched to the 1 Hz cluster events (nearest centre
+    within max(50, R + R'), R = 9·√cells; else free / stalest; forgotten after `forget` 2.6 s). ONE Held voice per slot
+    at the fire's edge nearest the listener (0.75 R; inside → at the listener): brown roar under a breathing lowpass
+    (wind from `env.wind`), firestorm sub (≥ 90 cells), baked `bank.fire` bed, crackle + sap pops scheduled ≤ 0.25 s
+    ahead on two gains (no per-pop voices), wood `structCrack` trunks within 420 m. Whirl = Held howl (pink → 2
+    resonant bands swept by an audio-rate OSC LFO + AM whoosh + low roar), follows `ctx.fire.whirl` (D05's public
+    FireWhirl: ax/az ABSOLUTE, strength, height, active) peeked structurally. Ignite ≥ 6 cells → Sfx `fireWhoomp`
+    (new recipe, scheduled d/343 late on the audio clock), token bucket 1/s.
+  - T8 hook in T6's `WildfireSystem.uiUpdate`: D05's fallback FireSound gets zeros while `audio.cineFire?.active`
+    (= `CINE.fire.enabled`; turn it off in ?debug → D05's voice comes back).
+  - `sound fire|whirl [off]|whoomp|fires`, agent state `audio.fire`, Codex F11 text extended.
+
 - **C03 ragdolls, slice A** (2026-12-16). `src/features/ragdolls/` (feature 'ragdolls', slot postCamera order −1 so
   its rows ride the characters pool's per-frame LivePoses upload; it calls `live.update()` itself only when
   `ctx.characters` is absent).

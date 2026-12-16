@@ -99,6 +99,8 @@ export class HeroSystem implements FeatureSystem, IHero {
   private lastPunchT = -9;
   private altHeld = false;
   private orbHeld = false;
+  /** H01's own cosmetic orb gather is on (no power claimed the press). */
+  private orbDefault = false;
   private wasActive = false;
   private lastBlastT = -9;
   private readonly lastBlastAt = new THREE.Vector3();
@@ -669,10 +671,14 @@ export class HeroSystem implements FeatureSystem, IHero {
         this.setForm(FORMS[(FORMS.indexOf(this.form) + 1) % FORMS.length]);
         break;
       case 'orb':
-        // H07 brings the orb itself: until then Kestrel raises both arms and gathers ki while it is held
+        // H07 brings the orb itself (its power claims it): without it Kestrel raises both arms and gathers ki while held
         this.fxs.flare(this.center, 0.8, this.kiColor);
         this.body.holdClip = 'raiseOrb';
         this.ctl.state.charging = true;
+        this.orbDefault = true;
+        break;
+      case 'orbArm':
+        this.ctx.events.emit('toast', { text: '☀ The Sky Orb is off in this build', ms: 1400 });
         break;
       case 'puppet': {
         const hp = this.ctx.features.heroPlanes;
@@ -691,8 +697,9 @@ export class HeroSystem implements FeatureSystem, IHero {
   }
 
   private powerAction(a: HeroActionId, phase: 'press' | 'release'): boolean {
-    if (a === 'orb' && phase === 'release' && this.body.holdClip === 'raiseOrb') {
+    if (a === 'orb' && phase === 'release' && this.orbDefault) {
       // the default orb gather ends (a power claiming the release still gets it below)
+      this.orbDefault = false;
       this.body.holdClip = null;
       this.ctl.state.charging = false;
       this.fxs.flare(this.center, 1, this.kiColor);
@@ -1208,6 +1215,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.ctl.drift.set(0, 0, 0);
     this.ctl.state.charging = false;
     this.altHeld = false;
+    this.orbDefault = false;
     this.stances.clear();
     this.shields.clear();
     this.releaseHolds();
@@ -1282,7 +1290,14 @@ export class HeroSystem implements FeatureSystem, IHero {
       this.ctl.state.pitch = 0;
       this.center.copy(_c);
       this.cam.snap();
-      for (const p of this.powers) p.onReset?.();
+      for (const p of this.powers) {
+        try {
+          p.onReset?.();
+          p.onHardReset?.();
+        } catch (err) {
+          reportError(`[hero] power ${p.id} reset threw`, err);
+        }
+      }
     });
   }
 
