@@ -56,6 +56,8 @@ declare module '../game/contracts' {
      * V01 enables the player car's CCD near walls steeper than 60° (`steepNear(x, z, 12) > 60`).
      */
     steepNear?(x: number, z: number, r: number): number;
+    /** W06 Slice B: stone arches + rockfall (`overlays.archesNear(ax, az, r)` ABSOLUTE, `collapse(id)`, …). */
+    readonly overlays?: import('./overlays/Overlays').Overlays | null;
     /** W06 `relief`: ground (m), slope (deg), regional base (m, low-passed ground under the camera), canyon depth (m). */
     reliefAt?(x: number, z: number): { ground: number; slope: number; regionalBase: number; canyonDepth: number };
     /** T7 hook (X07-b): break one scatter instance (ScatterColTag rec cx / cz / t / i) as an impact (energy m/s, push LOCAL). */

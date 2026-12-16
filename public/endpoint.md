@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 545 · 2026-12-16
+Endpoint version: 546 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -792,8 +792,8 @@ No new keys: Tab → Teleport → Places → **Lantern Walk** / **Glass Lodge** 
 | `lodge shatter` · `lodge collapse` | every pane bursts outward · the ground floor gives way, the upper storey drops |
 | `dome` · `dome go` | the nearest Pollen Dome · 12 m up in front of its airlock, facing it |
 | `dome breach` | the core blows, the glass bursts, the golden pollen storm erupts (best at night) |
-| `arch` · `arch go` · `arch fly` | the nearest Lavender Arch · on the ground 420 m in front of it · in a Viper 1.4 km out, level with the opening |
-| `arch collapse` | breaks the keystone: the shoulders come down in stages, the legs stay as horns |
+| `arch` · `arch go` · `arch fly` (in / near the violet forest; anywhere: `lavender`, `lavender go`, `lavender fly`; alias `lavenderarch`) | the nearest Lavender Arch · on the ground 420 m in front of it · in a Viper 1.4 km out, level with the opening |
+| `arch collapse` / `lavender collapse` | breaks the keystone: the shoulders come down in stages, the legs stay as horns |
 | `pillars` · `pillars go` | the nearest Pillar Garden · 35 m up at its edge, facing its heart |
 | `pillars topple` | fells the outermost pillar toward the heart: dominoes through the garden |
 
@@ -6667,11 +6667,35 @@ summit extends the view like flying (the view boost uses the height over the reg
 
 | Command | What it does |
 |---|---|
-| `relief` | the ground under you: `ground 3,412 m · slope 38° · regional base 1,050 m · canyon depth here 0 m`, plus where the highest summit and the deepest canyon are |
+| `relief` | the ground under you: `ground 3,412 m · slope 38° · regional base 1,050 m · nearest arch 4.1 km · canyon depth here 0 m`, plus where the highest summit and the deepest canyon are |
 | `teleport relief.summit` | onto the highest peak of the nearest alps (found a few seconds after start; also Teleport → Places → Summit) |
 | `teleport relief.canyon` | onto the floor of the deepest canyon near the nearest red desert, facing along it (Places → Deepest canyon) |
 
+**Stone arches.** Natural sandstone arches (200–600 m span, openings 110–320 m high, banded strata, rough blocky
+rock) stand across the red desert's canyons, about one per 9 km² of canyon country, each with a name ("Hawk
+Window"). They are solid (trimesh colliders within ~1.2 km) and breakable: after **30,000 HP** of damage the keystone
+goes and the span collapses in **3 rigid chunks** that slam into the canyon floor (crush damage, dust walls, a shock
+ring, slow-mo when you are close); the two legs stay standing. Broken arches stay broken until Restore destruction.
+In / near the violet forest `arch …` means its Lavender Arch (B14, same as `lavender …`).
+
+**Rockfall.** Every steep slope (rock faces of the alps, canyon walls, sea cliffs) is a loose boulder field: an
+explosion, a hard crash or a quake within ~80 m lets 10–30 boulders (2–9 m) go. They bounce down the fall line,
+smash the trees and cars in their way and throw dust on every bounce, then freeze into static rubble within 20 s
+(≤ 60 rolling at once, 4 on low quality; each 128 m cell lets go once per 25 s).
+
+| Command | What it does |
+|---|---|
+| `arch` / `arch list` (alias `arches`) | the nearest stone arches within 24 km: name, span, height, distance, the canyon's heading, the Great Arch |
+| `arch go [n|great]` | onto the canyon floor ~1.3 spans in front of the nearest (n-th / the Great) arch, facing it; prints the heading to fly |
+| `arch fly [n|great]` | the same in a Viper, 40 m up, flying at the opening |
+| `arch collapse [n]` | the keystone goes (within 9 km): the span falls in 3 pieces |
+| `teleport relief.arch` | the Great Arch (the widest within 25 km of the nearest desert; Teleport → Places → Great Arch) |
+| `rockfall` (alias `boulders`) | the nearest steep slope within 500 m lets its boulders go (e.g. after `biome go alpine` or `arch go`) |
+
 Filmable scenes:
+- "Under the arch": `day; arch go; fly viper agl 40 speed 220 heading <the heading arch go prints>; wait 8` (or `arch fly`)
+- "Arch down": `time 18:30; arch go; wait 2; cam orbit; arch collapse; wait 10`
+- "Rockfall": `day; biome go alpine agl 5; wait 3; rockfall; cam director; wait 12`
 - "Canyon run": `day; teleport relief.canyon; wait 2; fly viper agl 40 speed 220; wait 15`
 - "Summit at sunset": `time 18:40; teleport relief.summit; wait 3; cam orbit` (the view reaches the horizon)
 - "The range": `day; biome go alpine agl 3000; wait 4; relief`
@@ -7313,6 +7337,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v546 · 2026-12-16:** Natural stone arches (200–600 m) now span the red desert's canyons: fly under them, or blow the keystone and the span crashes down in 3 pieces. Blasts and crashes near steep rock faces set off rockfalls. Try: arch go / arch fly, arch collapse, rockfall, or Teleport → Places → Great Arch.
 
 - **v545 · 2026-12-16:** Cars, cows, grand pianos or explosive barrels rain from the sky for 15-60 s, with growing landing shadows and a giant finale object. Tab → Time & Weather → It's raining…, or the command: rain pianos for 30.
 

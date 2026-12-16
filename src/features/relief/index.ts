@@ -5,6 +5,7 @@
  *    "Deepest canyon" (found once per seed by a sliced background search around the nearest alpine / desert site).
  *  - Slice B: stone arches, overhangs, cave mouths, rockfall (overlays.ts / rockfall.ts).
  */
+import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { playerPose } from '../../game/coreCommands';
 import { registerFeature, type FeatureSystem } from '../../game/features';
@@ -12,6 +13,8 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerPlace,
 import { genFromInfo, newGen, newInfo, sampleTerrain } from '../../terrain/gen/height';
 import { desertRef } from '../../terrain/biomes/defs/b05-desert'; // after height.ts (registry → defs first)
 import { len2 } from '../../core/math';
+import { ARCH_CELL, archAtCell, canyonWalk } from '../../terrain/overlays/sites';
+import type { ArchInfo } from '../../terrain/overlays/Overlays';
 
 const NAME = 'relief';
 
@@ -34,6 +37,8 @@ export interface ReliefApi {
   summit(): ReliefSpot | null;
   /** The deepest canyon floor near the nearest desert site. ABSOLUTE. */
   canyon(): ReliefSpot | null;
+  /** The Great Arch: the widest stone arch within 25 km of the nearest desert site (null while searching / none). */
+  greatArch(): ArchInfo | null;
 }
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -102,6 +107,7 @@ class ReliefSystem implements FeatureSystem, ReliefApi {
   private gen = newGen();
   private summitSpot: ReliefSpot | null = null;
   private canyonSpot: ReliefSpot | null = null;
+  private great: { id: string; i: number; j: number } | null = null;
   private searching = false;
   private searchT = 0;
 
@@ -122,6 +128,13 @@ class ReliefSystem implements FeatureSystem, ReliefApi {
 
   canyon(): ReliefSpot | null {
     return this.canyonSpot;
+  }
+
+  greatArch(): ArchInfo | null {
+    const G = this.great;
+    if (!G) return null;
+    const a = archAtCell(G.i, G.j);
+    return a ? (this.ctx.terrain.overlays?.info(a) ?? null) : null;
   }
 
   /** Height of the natural ground (ABSOLUTE). */
@@ -167,11 +180,31 @@ class ReliefSystem implements FeatureSystem, ReliefApi {
       };
       jobs.push((canyon = new Scan(des.ax, des.az, 15000, 300, score, 400, 25)));
     }
+    // Great Arch: every 3 km arch cell within 25 km of the desert site (≤ ~0.3 ms per cold cell)
+    const cells: [number, number][] = [];
+    if (des) {
+      const r = 25000;
+      for (let j = Math.floor((des.az - r) / ARCH_CELL); j <= Math.floor((des.az + r) / ARCH_CELL); j++) {
+        for (let i = Math.floor((des.ax - r) / ARCH_CELL); i <= Math.floor((des.ax + r) / ARCH_CELL); i++) cells.push([i, j]);
+      }
+    }
+    let ci = 0;
+    let bestSpan = 0;
     this.ctx.tasks.enqueue(NAME, () => {
       for (const j of jobs) {
         if (j.done) continue;
         if (!j.run(160)) return false;
       }
+      const t0 = performance.now();
+      while (ci < cells.length && performance.now() - t0 < 1.2) {
+        const [i, j] = cells[ci++];
+        const a = archAtCell(i, j);
+        if (a && a.span > bestSpan) {
+          bestSpan = a.span;
+          this.great = { id: a.id, i, j };
+        }
+      }
+      if (ci < cells.length) return false;
       if (summit && summit.done) {
         const h = this.h(summit.bx, summit.bz);
         this.summitSpot = { ax: summit.bx, az: summit.bz, h, yaw: this.openYaw(summit.bx, summit.bz, 400), depth: 0 };
@@ -209,8 +242,107 @@ registerPlace(Object.assign((_ctx: GameContext): PlaceDef[] => {
   if (s) out.push({ id: 'relief.summit', name: `Summit (${(s.h / 1000).toFixed(1)} km)`, icon: '🏔️', category: 'site', feature: NAME, ax: s.ax, az: s.az, yaw: s.yaw, ring: 1, blurb: `the highest peak of the nearest alps · ${fmt(s.h)} m`, arrive: { agl: 1 } });
   const c = sys?.canyon();
   if (c) out.push({ id: 'relief.canyon', name: 'Deepest canyon', icon: '🏜️', category: 'site', feature: NAME, ax: c.ax, az: c.az, yaw: c.yaw, ring: 1, blurb: `${fmt(c.depth)} m deep · facing along the floor`, arrive: { agl: 1 } });
+  const g = sys?.greatArch();
+  if (g) {
+    const p = archApproach(g);
+    out.push({ id: 'relief.arch', name: `Great Arch · ${g.name}`, icon: '🌉', category: 'site', feature: NAME, ax: p.x, az: p.z, ring: 1, blurb: `${fmt(g.span)} m span, ${fmt(g.rise)} m high, in a ${fmt(g.depth)} m canyon · facing it`, arrive: { agl: 2, heading: p.heading } });
+  }
   return out;
 }, { feature: NAME }));
+
+/** A pose on the canyon floor ~1.3 spans before an arch, facing it (walks the centreline: canyons bend). */
+function archApproach(a: ArchInfo): { x: number; z: number; heading: number } {
+  const hr = (a.heading * Math.PI) / 180;
+  const dx = Math.sin(hr);
+  const dz = -Math.cos(hr);
+  const w = canyonWalk(a.ax, a.az, -dx, -dz, Math.max(380, a.span * 1.3));
+  const fx = a.ax - w.x;
+  const fz = a.az - w.z;
+  const heading = ((Math.atan2(fx, -fz) * 180) / Math.PI + 360) % 360;
+  return { x: w.x, z: w.z, heading };
+}
+
+function archCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const ov = ctx.terrain?.overlays;
+  if (!ov) return 'error: terrain overlays not ready';
+  const P = playerPose(ctx).position;
+  const o = ctx.origin.offset;
+  const ax = P.x + o.x;
+  const az = P.z + o.z;
+  const sub = (args[0] ?? 'list').toLowerCase();
+  // B14: in / near the violet forest `arch` means its Lavender Arch (unless a stone arch is right here)
+  if (sub === 'lavender') return ctx.commands.exec(`lavender ${args.slice(1).join(' ')}`.trim());
+  if (ctx.commands.has('lavender') && (ctx.terrain?.biomeWeightNear?.('violet', 6000) ?? 0) > 0 && !ov.archesNear(ax, az, 6000, 1).length) {
+    return ctx.commands.exec(`lavender ${args.join(' ')}`.trim());
+  }
+  const pick = (): ArchInfo | null => {
+    if (args[1] === 'great') return sys?.greatArch() ?? null;
+    const near = ov.archesNear(ax, az, 24000, 8);
+    const n = Math.max(1, Math.min(8, Number(args[1]) || 1));
+    return near[n - 1] ?? sys?.greatArch() ?? null;
+  };
+  if (sub === 'go' || sub === 'fly') {
+    const a = pick();
+    if (!a) return 'error: no stone arch within 24 km (they span the red desert\'s canyons: biome go desert first) and the Great Arch is still unknown';
+    const p = archApproach(a);
+    if (sub === 'fly') {
+      // a Viper on the canyon floor's approach, 40 m up, flying at the opening
+      if (ctx.control?.active?.mode !== 'plane') ctx.commands.exec('become viper');
+      const r = ctx.commands.exec(`teleport at ${Math.round(p.x)} ${Math.round(p.z)} agl 40 heading ${Math.round(p.heading)} speed 150`);
+      return `${r}\n🌉 ${a.name}: thread the ${fmt(a.span)} m opening (${fmt(a.rise)} m high), ${km(len2(a.ax - p.x, a.az - p.z))} ahead`;
+    }
+    const r = ctx.commands.exec(`teleport at ${Math.round(p.x)} ${Math.round(p.z)} agl 2 heading ${Math.round(p.heading)}`);
+    return `${r}\n🌉 ${a.name}: ${fmt(a.span)} m span, opening ${fmt(a.rise)} m high, ${fmt(a.depth)} m deep canyon · ahead of you, ${km(len2(a.ax - p.x, a.az - p.z))} · fly under it: fly viper agl 40 speed 220 heading ${Math.round(p.heading)}`;
+  }
+  if (sub === 'collapse' || sub === 'break') {
+    const a = pick();
+    if (!a) return 'error: no stone arch near';
+    const d = len2(a.ax - ax, a.az - az);
+    if (d > CFG_COLLAPSE_RANGE) return `error: ${a.name} is ${km(d)} away (get within ${km(CFG_COLLAPSE_RANGE)}: arch go)`;
+    return ov.collapse(a.id) ? `🪨 ${a.name}: the keystone goes, the span falls in 3 pieces` : `error: ${a.name} is already down or not built yet (fly closer)`;
+  }
+  if (sub === 'info' || sub === 'list') {
+    const near = ov.archesNear(ax, az, 24000, 8);
+    const g = sys?.greatArch();
+    const lines = near.map((a, i) => `${i + 1}. ${a.name} · ${fmt(a.span)} m span, ${fmt(a.rise)} m high · ${km(len2(a.ax - ax, a.az - az))} ${compass(a.ax - ax, a.az - az)} · canyon runs ${Math.round(a.heading)}°${a.broken ? ' · COLLAPSED' : ''}`);
+    if (g) lines.push(`Great Arch: ${g.name} · ${fmt(g.span)} m span · ${km(len2(g.ax - ax, g.az - az))} ${compass(g.ax - ax, g.az - az)} (arch go great / teleport relief.arch)`);
+    return lines.length ? [`stone arches (arch go [n] → on the canyon floor facing it):`, ...lines].join('\n') : 'no stone arches within 24 km (they span the red desert\'s canyons: biome go desert, then arch go)';
+  }
+  return 'error: arch [list|go [n|great]|fly [n|great]|collapse [n]|lavender …]';
+}
+const CFG_COLLAPSE_RANGE = 9000;
+
+/** `rockfall`: the nearest steep slope (ny < 0.6) within 500 m lets its boulders go. */
+function rockfallCmd(_args: string[], _raw: string, ctx: GameContext): string {
+  const t = ctx.terrain;
+  const rf = t?.overlays?.rockfall;
+  if (!t?.steepNear || !rf) return 'error: terrain not ready';
+  const P = playerPose(ctx).position;
+  let best: { x: number; z: number; d: number } | null = null;
+  for (let d = 0; d <= 500 && !best; d += 50) {
+    const n = d === 0 ? 1 : 12;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const x = P.x + Math.sin(a) * d;
+      const z = P.z + Math.cos(a) * d;
+      if (t.steepNear(x, z, 24) > 52) {
+        best = { x, z, d };
+        break;
+      }
+    }
+  }
+  if (!best) return 'no steep slope within 500 m (rock faces of the alps, canyon walls, sea cliffs: biome go alpine / arch go first)';
+  _rp.set(best.x, t.heightAt(best.x, best.z), best.z);
+  const n = rf.trigger(_rp, 24, true);
+  if (!n) return 'error: the boulder field is already moving (≤ 60 live boulders; 4 on low quality)';
+  const o = ctx.origin.offset;
+  return `🪨 rockfall: ${n} boulders let go ${km(best.d)} ${compass(best.x - P.x, best.z - P.z)} of you (abs ${Math.round(best.x + o.x)} ${Math.round(best.z + o.z)}) · they freeze into rubble within 20 s`;
+}
+const _rp = new THREE.Vector3();
+
+registerAgentCommand('rockfall', rockfallCmd, 'rockfall · the nearest steep slope (within 500 m) lets its boulder field go: 10–30 boulders bounce down the fall line, smashing trees and cars (blasts and crashes near rock faces do it too)', { feature: NAME, aliases: ['boulders'] });
+
+registerAgentCommand('arch', archCmd, 'arch [list|go [n|great]|fly [n|great]|collapse [n]] · natural stone arches over the desert canyons: list the nearest, teleport onto the canyon floor facing one, a Viper 40 m up flying at it, bring its keystone down (in the violet forest: its Lavender Arch, see lavender)', { feature: NAME, aliases: ['arches'] });
 
 // ─────────────────────────────── video-maker commands ───────────────────────────────
 
@@ -222,7 +354,8 @@ function reliefCmd(args: string[], _raw: string, ctx: GameContext): string {
   const r = t.reliefAt(P.x, P.z);
   const ax = P.x + o.x;
   const az = P.z + o.z;
-  const parts = [`ground ${fmt(r.ground)} m`, `slope ${Math.round(r.slope)}°`, `regional base ${fmt(r.regionalBase)} m`, `canyon depth here ${fmt(r.canyonDepth)} m`];
+  const arch = t.overlays?.archesNear(ax, az, 12000, 1)[0];
+  const parts = [`ground ${fmt(r.ground)} m`, `slope ${Math.round(r.slope)}°`, `regional base ${fmt(r.regionalBase)} m`, arch ? `nearest arch ${km(len2(arch.ax - ax, arch.az - az))}` : 'no arch within 12 km', `canyon depth here ${fmt(r.canyonDepth)} m`];
   const lines = [parts.join(' · ')];
   const s = sys?.summit();
   const c = sys?.canyon();

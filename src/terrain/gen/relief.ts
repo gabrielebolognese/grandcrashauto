@@ -182,7 +182,10 @@ export interface CanyonOpts {
   minFloor?: number;
 }
 
-const OPT: Required<CanyonOpts> = { scale: 16000, rivers: true, side: 0.5, minFloor: 30 };
+/** Main canyon field scale (m): the default of `canyon()` (sites.ts walks onto the same zero-lines). */
+export const CANYON_SCALE = 16000;
+
+const OPT: Required<CanyonOpts> = { scale: CANYON_SCALE, rivers: true, side: 0.5, minFloor: 30 };
 
 /** Distance (m) to a warped zero-line of a noise field (|f| / √(|∇f|² + g₀²) · scale). */
 function zeroLineDist(n: Noise2, x: number, z: number, scale: number, ox: number, oz: number): number {
@@ -190,6 +193,24 @@ function zeroLineDist(n: Noise2, x: number, z: number, scale: number, ox: number
   const gl = Math.sqrt(n.gx * n.gx + n.gy * n.gy + 0.09);
   const d = (scale * v) / gl;
   return d < 0 ? -d : d;
+}
+
+/**
+ * W06 overlays: SIGNED distance (m) to the main canyon centreline at an ABSOLUTE point (the same field `canyon()`
+ * carves with its default scale, incl. the shared ±480 m warp of height.ts) + the field's gradient direction (world,
+ * warp Jacobian ignored). For site finding (Newton steps), not per-sample shading.
+ */
+export function canyonSigned(n: Noise2, ax: number, az: number, scale: number, out: { s: number; gx: number; gz: number }): void {
+  // height.ts rawHeight's shared warp (keep in sync)
+  const wx = ax + 480 * n.fbm(ax / 2700 + 3.1, az / 2700 - 1.7, 2);
+  const wz = az + 480 * n.fbm(ax / 2700 - 7.3, az / 2700 + 4.9, 2);
+  const cx = wx + 900 * n.fbm(ax / 3100 + 5.1, az / 3100 - 8.3, 2);
+  const cz = wz + 900 * n.fbm(ax / 3100 - 2.9, az / 3100 + 6.6, 2);
+  const v = n.nd(cx / scale + 3.7, cz / scale - 11.2);
+  const gl = Math.sqrt(n.gx * n.gx + n.gy * n.gy + 0.09);
+  out.s = (scale * v) / gl;
+  out.gx = n.gx;
+  out.gz = n.gy;
 }
 
 /** Wall profile 0 (floor) … 1 (rim) at distance d for a floor half-width `half` and wall run `run`. */

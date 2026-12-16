@@ -42,6 +42,8 @@ import type { GiantsBlock } from './giants/gen';
 import { resetGiantCaches } from './giants/gen';
 import { horizonDistance } from './horizon';
 import { SpireSeam } from './Seam';
+import { Overlays } from './overlays/Overlays';
+import { resetArchSites } from './overlays/sites';
 import type { SeamBlockData } from './gen/seam';
 import { ScatterRenderer, type ScatterInterceptor } from './Scatter';
 import { MODEL_KEYS } from './gen/scatterTypes';
@@ -77,6 +79,8 @@ export class Terrain implements ITerrain {
   private horizonM = 30000;
   private features!: Features;
   private seam!: SpireSeam;
+  /** W06 Slice B: stone arches over the desert canyons (+ rockfall). */
+  private overlaysRT: Overlays | null = null;
   private mats: THREE.Material[] = [];
   private ready = false;
   private suspended = false;
@@ -168,6 +172,13 @@ export class Terrain implements ITerrain {
     this.features.build(ctx.origin.offset.x, ctx.origin.offset.z);
     this.seam = new SpireSeam(ctx, this.pool, rock);
     this.seam.init();
+    try {
+      this.overlaysRT = new Overlays(ctx, rock);
+      this.overlaysRT.init();
+    } catch (err) {
+      console.error('[terrain] overlays failed to start', err);
+      this.overlaysRT = null;
+    }
     this.addHalcyonShore();
 
     const scene = ctx.engine.scene;
@@ -283,6 +294,7 @@ export class Terrain implements ITerrain {
     this.scatter.group.visible = !on;
     this.features.setEnabled(!on);
     this.seam.setHidden(on);
+    this.overlaysRT?.setHidden(on);
     this.rivers?.setSuspended(on);
     if (on) {
       this.colliders.clearColliders();
@@ -333,6 +345,11 @@ export class Terrain implements ITerrain {
     this.trackBiome(this.ctx.engine.realDt);
     this.updateWave();
     this.seam.update(dt);
+    if (this.overlaysRT) {
+      const off = this.ctx.origin.offset;
+      const f = this.hasFocus ? this.focus : this.ctx.engine.camera.position;
+      this.overlaysRT.update(dt, this.camAbs.x, this.camAbs.z, f.x + off.x, f.z + off.z);
+    }
     const ms = performance.now() - t0;
     this.uploadMs = this.uploadMs * 0.95 + ms * 0.05;
     if (this.frame > 60) this.uploadMsMax = Math.max(this.uploadMsMax * 0.999, ms);
@@ -411,6 +428,11 @@ export class Terrain implements ITerrain {
     this.regionalBase = jump ? base : this.regionalBase + (base - this.regionalBase) * 0.5;
     R.x = sx;
     R.z = sz;
+  }
+
+  /** W06 Slice B: the overlays (stone arches, rockfall); null before init / when they failed to start. */
+  get overlays(): Overlays | null {
+    return this.overlaysRT;
   }
 
   /** W06: regional base (m) under the camera (low-passed natural ground: the `relief` command reports it). */
@@ -987,6 +1009,9 @@ export class Terrain implements ITerrain {
     } else B.forceWave.radius = -1;
     // everything that depends on the mapping: worker config, main-thread caches, the distant ring, lakes, finds
     resetHeightCaches();
+    resetArchSites(); // W06: arch sites follow the desert
+    this.overlaysRT?.setHidden(true); // rebuilt from the new sites
+    this.overlaysRT?.setHidden(false);
     resetGiantCaches();
     this.pool.reconfigure();
     this.scatter.newGeneration();
@@ -1203,6 +1228,7 @@ export class Terrain implements ITerrain {
     this.features?.dispose();
     this.rivers?.dispose();
     this.seam?.dispose();
+    this.overlaysRT?.dispose();
     this.wave?.dispose();
     for (const m of this.mats) m.dispose();
   }

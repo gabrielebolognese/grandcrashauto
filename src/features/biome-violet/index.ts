@@ -585,8 +585,9 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+// W06 owns `arch` (stone arches over the desert canyons) and forwards to `lavender` inside the violet forest
 registerAgentCommand(
-  'arch',
+  'lavender',
   (args, _raw, ctx) => {
     const S = sys;
     if (!S) return 'error: the violet module is not running';
@@ -609,10 +610,10 @@ registerAgentCommand(
     const A = builtOf<Arch>(n.ref);
     if (!A) return 'error: the Lavender Arch is not built yet (arch go first, then wait a second)';
     if (sub === 'collapse' || sub === 'fall' || sub === 'break') return A.collapse() ? '💥 the keystone breaks: both shoulders crash down in stages (dust walls, the woods flattened), the legs stay standing as two horns' : 'error: the keystone is already down (Tab → World → Restore destruction)';
-    return 'error: arch [go|fly|collapse]';
+    return 'error: lavender [go|fly|collapse] (or arch … in the violet forest)';
   },
-  'arch [go|fly|collapse] · the Lavender Arch, a natural arch of banded lavender stone (170–260 m span, 95–245 m tall, glowing crystal veins and veils at night): distance / state · go = on the ground 420 m in front of the opening · fly = a Viper 1.4 km out level with the opening, flying at it · collapse = break the keystone (staged D03 fall; a broken leg brings its half down too)',
-  { feature: NAME },
+  'lavender [go|fly|collapse] · (`arch …` in the violet forest) the Lavender Arch, a natural arch of banded lavender stone (170–260 m span, 95–245 m tall, glowing crystal veins and veils at night): distance / state · go = on the ground 420 m in front of the opening · fly = a Viper 1.4 km out level with the opening, flying at it · collapse = break the keystone (staged D03 fall; a broken leg brings its half down too)',
+  { feature: NAME, aliases: ['lavenderarch'] },
 );
 
 registerAgentCommand(

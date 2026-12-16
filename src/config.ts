@@ -2078,6 +2078,23 @@ export const CONFIG = {
       // `spacing` m, scattered ± scatter/2 across the border line (a broken line that reads from the air)
       seam: { from: 1, spacing: 500, minH: 70, maxH: 280, viewDist: 12000, colliderDist: 900, scatter: 1400 },
     },
+    // W06 · terrain at real scale: overlays (stone arches over the desert canyons) + rockfall on steep slopes
+    relief: {
+      archDrawDist: 9000, // m: the ≤ 4 nearest arches within this are drawn
+      archColliderDist: 1200, // m (beyond the span's half) from the focus: trimesh collider + D01 destructible
+      archHp: 30000, // keystone HP: the span collapses in 3 pieces
+      rockfall: {
+        reach: 80, // m: an explosion / crash this close to a steep slope (ny < 0.6) lets a boulder field go
+        minSteep: 0.6, // ny below this = steep
+        count: [10, 30] as [number, number], // boulders per release
+        size: [2, 9] as [number, number], // m diameter
+        maxLive: 60, // dynamic boulders at once (low quality: 4)
+        freezeAfter: 20, // s: every released boulder is static rubble by then
+        cooldown: 25, // s before the same 128 m cell can release again
+        minImpulse: 6, // explosion impulse (D01 units) that counts
+        crashSpeed: 22, // m/s: a crash at least this fast counts
+      },
+    },
   },
 
   // ───────────────────────────── highway network (owner: src/highway) ──────────

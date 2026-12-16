@@ -4,9 +4,33 @@ import { CONFIG } from '../../config';
 import { genFromInfo, newGen, newInfo, resetHeightCaches, sampleTerrain } from '../gen/height';
 import { MEGA, megaMountains } from '../gen/relief';
 import { sstep } from '../gen/noise';
+import { ARCH_CELL, archAtCell } from '../overlays/sites';
 
 export async function main(args: string[]): Promise<void> {
   const key = args[0] ?? 'alpine';
+  if (args.includes('arches')) {
+    (CONFIG.terrain.rings as { force: string }).force = key;
+    resetHeightCaches();
+    const t0 = performance.now();
+    let n = 0;
+    let found = 0;
+    let tF = 0;
+    let tN = 0;
+    for (let j = -20; j < -10; j++) for (let i = 20; i < 30; i++) {
+      n++;
+      const t1 = performance.now();
+      const a = archAtCell(i, j);
+      if (a) tF += performance.now() - t1;
+      else tN += performance.now() - t1;
+      if (a) {
+        found++;
+        if (found <= 12) console.log(`  arch ${a.id} span ${a.span.toFixed(0)} rise ${a.rise.toFixed(0)} thick ${a.thick.toFixed(0)} floor ${a.floorY.toFixed(0)} legs ${a.hA.toFixed(0)}/${a.hB.toFixed(0)} depth ${a.depth.toFixed(0)}`);
+      }
+    }
+    console.log(`found ${(tF / Math.max(1, found)).toFixed(2)} ms each · empty ${(tN / Math.max(1, n - found)).toFixed(2)} ms each`);
+    console.log(`arches: ${found}/${n} cells (${ARCH_CELL} m) · ${((performance.now() - t0) / n).toFixed(2)} ms/cell`);
+    return;
+  }
   const km = Number(args[1]) || 20;
   const step = Number(args[2]) || 100;
   (CONFIG.terrain.rings as { force: string }).force = key;
