@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 138 · 2026-12-16
+Endpoint version: 139 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2146,6 +2146,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v139 · 2026-12-16:** Megastructures: the Chaos director's collapse event now topples nearby wonders in stages from their weak spot (the arch keystone, a Sentinel's head, the tether 3 km up) instead of all at once; phones draw distant wonders as cheap blocks sooner. Set Chaos to Mayhem near a wonder to see it.
 
 - **v138 · 2026-12-16:** Lane notes for the sky-high bridges (no gameplay change).
 

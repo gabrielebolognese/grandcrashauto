@@ -830,7 +830,8 @@ export class Wonder implements StructureInstance {
     }
     // LOD (mid ↔ far boxes, hysteresis)
     const W = WONDERS;
-    const lod = this.camDist < W.midDist ? 0 : this.camDist > W.midDist * 1.25 ? 1 : this.lod;
+    const md = W.midDist * (ctx.quality.level === 'low' ? 0.3 : 1); // phones: far boxes beyond ~2.7 km
+    const lod = this.camDist < md ? 0 : this.camDist > md * 1.25 ? 1 : this.lod;
     if (lod !== this.lod) {
       this.lod = lod;
       for (const s of this.secs) mesh.setGeometryIdAt(s.id, this.geoIds[s.spec.geo[lod]]);

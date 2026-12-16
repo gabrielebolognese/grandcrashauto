@@ -113,6 +113,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - The one F06 smoke run (`--params chaos=all --mobile`): no page errors on desktop or phone, ticker + director
     filmed the events. It showed the linear-space gotcha below (the red sky read pastel at 80 %).
 
+- **S01 Megastructures** — `src/features/structures/` (generic) + `src/features/wonders/`.
+  - `structures/types.ts` (StructureType / StructureSite contract, pure), `structures/lattice.ts` (minimal pure
+    `sitesInRect`: one jittered lattice per type, seeded chance, W02 ring range, `accept` → base height, airports win,
+    guaranteed annulus sites first, then type priority; memoized per (type, cell)), `structures/Streamer.ts` (feature
+    `structures`, postVehicle order −5: scan every 0.5 s, ONE sliced generator build at a time ≤ 3 ms/frame, dispose
+    beyond 1.3 × view, hides everything when `terrain.suspended` (G07)). `registerStructureBuilder(typeId, …)`.
+  - `wonders/gen.ts`: pure dimensions + the 6 lattice types (arch r1–2 / 24 km, pyramid r2–3, sentinel r2–4, tether
+    r3–4 + guaranteed 14–20 km, ring wall r3, monoliths r2–3; guaranteed arch 7–10.5 km, sentinel 12.5–16.5, pyramid
+    21–26.5) + `aimOf()` (pure aim point). Models in `wonders/models/*.ts` are generators yielding per section.
+  - `Wonder.ts`: one BatchedMesh per wonder (1 draw; every section an instance with mid + far-box geometry ids,
+    `setGeometryIdAt` for LOD), fixed colliders within `colliderDist` (cuboid or `hull` convex hull), ONE D01
+    destructible (kind 'wonder', centre = AIM point so lock-on missiles home on the keystone, a part per section,
+    hp ∞, owner = the Wonder → its own crush never hits it). Kinematic collapse (D03 fallback): hinge groups (sag →
+    torque-driven fall, ω ≤ 25°/s, members released tip-first), free bodies (gravity × gScale, tumble, ground contact
+    from the box's lowest point), rolling boulders (`rollR`), riders (`attach`: eyes ride the hood), pose anims
+    (`turn`), timers. Generic plan = topple whatever lost its support path (`rests`); the arch has its own (runs
+    anchored at a foot sag about the stub's intrados edge).
+  - `plans.ts`: monolith dominoes (rows radiate from the centre), tether (pods ping-pong at 40 m/s on the standing
+    ribbon; a cut sends the top up with gScale < 0 and drops the rest in coils), ring-wall breach chain, Sentinel
+    awakening (eyes flare → head turns 2.6 s → crack → hood falls, lands, rolls; `kindHit` on the head).
+  - `Wonders.ts` (feature `wonders`, postVehicle order 2): builders, landing show (dust ring + column, D01 crush,
+    `blastTrees`, shake delayed by d/343, `wonders.sfx` → Audio T4 hook), roll show, places (`wonder-<key>` = the
+    GATE viewpoint ~7 km out, arrive heading → it), `findTarget` / `aimAt`, `hit()` (weak spot per kind), `?wondertest`.
+  - `material.ts`: ONE shader for stone/metal/glow (aMat.x glow, aMat.y metal, ≥ 1.5 = ribbon with a ~1.5 px width
+    floor below 16 km), section-space masonry + weathering, the terrain's depth squash (TERRAIN_UNIFORMS.uTSquash:
+    order with the far terrain is kept), giant-scale haze (WONDERS.haze; max 0.8 in clear air, fog swallows).
+  - `Dust.ts`: ≤ 256 km-scale puffs, 1 instanced draw, squashed + hazed like the wonders, CPU sim, origin-shifted.
+  - F06 `collapse` chaos event on a wonder → `wonders.hitOwner()` (staged collapse from the weak spot).
+  - The one S01 smoke run (`--params wondertest --scenario idle --seconds 80`): no page / shader errors; the
+    pyramid's stepped silhouette and the tether line read on the horizon. At ~10 fps the game ran ≈ real time, so
+    by the screenshot the jet had flown past the collapsed arch.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -141,6 +173,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+- S01: switch `Wonders.wrapAgent()` (runtime wrap of `ctx.commands.findTarget` + `ctx.towers.aimAt`, TODO(Z00)) to
+  T1's `registerAimProvider` / target provider once they land (asked T1). D03: register wonders with
+  `ctx.collapse` (segments/links, `chain()` for the tether) and keep plans.ts as the fallback. W04: hand the far
+  boxes to `terrain.giants?.registerFarModel` + use its horizon haze. W05: adopt its `sitesInRect` (keep the
+  StructureSite shape) and let the terrain flatten `pad`s (pyramid has one declared). R01: road spurs to the gates.
+
 - When W07 lands: delete the E03 hook in Environment.ts if W07 provides the same names (it should).
 - Asked T7 for `planes.blackout?(s)` (nose strike) and T6 for `vehicle.stall?(s)` (car strike); E03 already calls them.
 - F05: T6 `vehicle.zap?(s)` still pending (treesNear landed and is used: Targeting + `lightning strike tree`).

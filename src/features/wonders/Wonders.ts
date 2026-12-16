@@ -98,7 +98,8 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     // warm the lattice around the start (first scan + places stay off the first frames)
     try {
       const f = this.focusAbs();
-      sitesInRect(f.x - 30000, f.z - 30000, f.x + 30000, f.z + 30000, CONFIG.game.seed, this.sites);
+      const r = Math.max(...WONDER_KINDS.map((k) => WONDERS.view[k])) + 8000;
+      sitesInRect(f.x - r, f.z - r, f.x + r, f.z + r, CONFIG.game.seed, this.sites);
     } catch {
       /* terrain gen not ready */
     }
@@ -176,8 +177,12 @@ export class WondersSystem implements FeatureSystem, WonderHost {
   private testState = 0;
 
   // ─────────────────────────────── the show ───────────────────────────────
-  landShow(w: Wonder, s: Sec, pos: THREE.Vector3, size: number, k: number): void {
+  private readonly _land = new THREE.Vector3();
+  private readonly _roll = new THREE.Vector3();
+
+  landShow(w: Wonder, s: Sec, pos0: THREE.Vector3, size: number, k: number): void {
     const { ctx } = this;
+    const pos = this._land.copy(pos0); // the caller's scratch vector may be reused by a nested D01 hit
     const L = WONDERS.land;
     const ps = ctx.quality.current.particleScale ?? 1;
     this.dust.impact(pos.x, pos.y, pos.z, size, k, L.puffs * Math.max(0.35, ps) * (0.45 + 0.55 * k));
@@ -212,8 +217,9 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     if (hit && ctx.engine.camera.position.distanceTo(hit.point) < 3000) ctx.events.emit('bigMoment', { position: at, score: 1.6, kind: 'wonders.collapse', radius: w.model.radius });
   }
 
-  rollShow(w: Wonder, _s: Sec, pos: THREE.Vector3, radius: number, speed: number): void {
+  rollShow(w: Wonder, _s: Sec, pos0: THREE.Vector3, radius: number, speed: number): void {
     const { ctx } = this;
+    const pos = this._roll.copy(pos0);
     ctx.terrain.blastTrees?.(pos, radius * 1.9);
     this.dust.puff(pos.x, pos.y + radius * 0.3, pos.z, (Math.random() - 0.5) * 10, 6 + Math.random() * 6, (Math.random() - 0.5) * 10, radius * 1.1, radius * 0.06, 16 + Math.random() * 8, 0.55, 0.2, 0.3);
     try {
@@ -405,6 +411,15 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     const tier = w.kind === 'sentinel' || w.kind === 'tether' ? 'medium' : 'huge';
     this.ctx.fx.blast?.({ position: _v.clone(), tier, damage: false, legacy: false, chunks: false, fires: false, source: 'wonders.command' });
     return `${site.name}: ${s.spec.role ?? 'section'} ${s.i} broken — ${w.stateText()}`;
+  }
+
+  /** Break the weak spot of the wonder owning a D01 handle (F06's collapse event). */
+  hitOwner(owner: unknown): boolean {
+    for (const w of this.live.values()) {
+      if (w !== owner) continue;
+      return !this.hit(w.site, '').startsWith('error');
+    }
+    return false;
   }
 
   distanceText(site: StructureSite): string {

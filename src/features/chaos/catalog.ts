@@ -846,6 +846,11 @@ registerChaosEvent({
     }
     o.after(1.3, base, (q) => {
       if (target.dead) return;
+      // S01 wonders come down in stages from their weak spot (keystone, hood, tether 3 km up…)
+      if (target.spec.kind === 'wonder' && ctx.features.wonders?.hitOwner(target.spec.owner)) {
+        boom(ctx, q, 'medium', 'chaos.collapse', { damage: false });
+        return;
+      }
       ctx.damage?.apply({ position: q.clone(), radius: Math.max(14, r * 1.4), impulse: 70, kind: 'explosion', source: 'chaos.collapse', target, damage: Math.max(1, Number.isFinite(target.hp) ? target.hp * 1.5 : 1e6), legacyEvent: true });
       boom(ctx, q, 'medium', 'chaos.collapse', { damage: false });
       ctx.fx.dust(q, 6, 0xb8ab98);
