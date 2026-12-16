@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 422 · 2026-12-16
+Endpoint version: 423 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5773,6 +5773,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v423 · 2026-12-16:** Small performance cleanup in the neon titan forest's level-of-detail pass (no garbage while you fly through it).
 
 - **v422 · 2026-12-16:** Neon titan trunks now reach into the hillside instead of floating on slopes (full and low-detail models); lane notes for the neon titan forest.
 

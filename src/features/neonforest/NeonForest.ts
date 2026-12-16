@@ -71,6 +71,11 @@ function fxKit(ctx: GameContext): FxKit | null {
   return k && k.s && k.glow && k.main && typeof k.time === 'number' ? (k as FxKit) : null;
 }
 
+/** Full-model priority: falling / fallen titans and the Heart Tree first, then the nearest. */
+function byPriority(a: Tree, b: Tree): number {
+  return (a.state !== ST_STAND || a.s.heart ? -1e9 : 0) + a.d - ((b.state !== ST_STAND || b.s.heart ? -1e9 : 0) + b.d);
+}
+
 /** The segment a height belongs to (inside a cut: the piece above it). */
 export function segOf(y: number, H: number): number {
   const f = y / H;
@@ -684,7 +689,8 @@ export class NeonForest implements FeatureSystem {
     const nearMax = this.q(NF.near);
     const slotMax = Math.min(this.slotOwner.length, this.q(NF.slots));
     // candidates for the full model: falling / fallen ones within keep, then the nearest standing ones
-    const cand: Tree[] = [];
+    const cand = this.candTmp;
+    cand.length = 0;
     let falling = 0;
     let fallen = 0;
     for (const t of this.trees.values()) {
@@ -698,8 +704,7 @@ export class NeonForest implements FeatureSystem {
     }
     this.stats.falling = falling;
     this.stats.fallen = fallen;
-    const pri = (t: Tree) => (t.state !== ST_STAND || t.s.heart ? -1e9 : 0) + t.d;
-    cand.sort((a, b) => pri(a) - pri(b));
+    cand.sort(byPriority);
     let standing = 0;
     let used = 0;
     const want0 = this.want0;
@@ -752,6 +757,7 @@ export class NeonForest implements FeatureSystem {
     this.updateSlotCounts();
   }
   private want0 = new Set<Tree>();
+  private candTmp: Tree[] = [];
 
   private writeTreeInst(pool: Pool, i: number, t: Tree, t0: number, dir: number): void {
     const s = t.s;
