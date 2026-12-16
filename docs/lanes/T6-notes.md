@@ -122,7 +122,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `ctx.cityDamage?.registerSet`.
 - D02 seen once (D02-b smoke, `?city=blast tallest floor 2 power 40`, day): activation + pancake + director take
   ("TAKE 01 · COLLAPSE") work, no shader errors; the dust wall / rubble were not in frame (camera reset). Not seen:
-  the night glow, the tuned lean (leanMax 0.24 / leanTime 1.6 / wobble 0.06), the anticipation lens with a subject.
+  the night glow, the tuned lean (leanMax 0.24 / leanTime 1.6 / wobble 0.06), the anticipation lens with a subject,
+  the crush-front billow (`CITY.dust.billow`, added because the crush rings stay below the neighbours' roofs).
 - V01: R04 traffic still has its own models (`TODO(V01)` in TrafficRender) → T5 can draw through `fleet.batch(defId)`.
 - V01: N-wheel driving (3+ axles) for the player arrives with V03; defs with > 2 axles drive on first + last axle.
 - V01: smoke never exercised spawning (boot link counted frames then); first live look at fleet rain is pending.

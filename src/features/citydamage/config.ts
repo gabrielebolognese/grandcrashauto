@@ -32,8 +32,12 @@ export const CITY = defineFeatureConfig('citydamage', {
   pancake: { g: 14, stagger: 0.12, keep: 0.9, rise: 0.15, balance: 0.3, leanMax: 0.24, leanTime: 1.6, crushDown: 3, wobble: 0.06 },
   /** End state: rubble pile footprint × foot, height clamp(h × hK, hMin, hMax), smoke s. */
   rubble: { foot: 1.15, hK: 0.12, hMin: 3, hMax: 18, smoke: 20 },
-  /** Dust wall: grows to `grow` × footprint radius in `time` s. */
-  dust: { grow: 2.5, time: 4, puffs: { low: 40, medium: 96, high: 220 } as Record<string, number> },
+  /** Dust wall: grows to `grow` × footprint radius in `time` s. Billow (per crushed slab, n by quality): puffs rising
+   *  at up (m/s, × min(1, h / 60) + 2) against drag, growing to size × footprint radius over life s. */
+  dust: {
+    grow: 2.5, time: 4, puffs: { low: 40, medium: 96, high: 220 } as Record<string, number>,
+    billow: { n: { low: 1, medium: 2, high: 3 } as Record<string, number>, up: 7, drag: 0.25, size: 1.35, life: 8 },
+  },
   /** Office paper drifting out of collapsing towers taller than this (m), for paperTime s. */
   paperMinH: 40,
   paperTime: 10,

@@ -1215,6 +1215,17 @@ export class LiveBuilding {
     const ground = lot.y;
     dust.ring(cx, y + 1, cz, R * 0.8, ringN, 4 + Math.random() * 3, R * 0.35, R * 0.95, 4.5 + Math.random() * 2, 0.75, ground, 0.8);
     if (y - ground < 14) dust.ring(cx, ground + 2, cz, R * 1.05, ringN, 8, R * 0.4, R * 1.2, 7, 0.8, ground, 0.4);
+    // a billow rising off the crush front (the rings hug the ground: seen over the neighbours' roofs, it swallows
+    // the falling block's base); rise ≈ up / drag m, taller towers billow higher
+    const B = CITY.dust.billow;
+    const nb = Math.max(0, Math.round(B.n[lvl] ?? 2));
+    const up = 2 + B.up * Math.min(1, lot.top / 60);
+    for (let q = 0; q < nb; q++) {
+      const a = Math.random() * 6.283, rr = R * (0.3 + Math.random() * 0.6);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      dust.puff(cx + ca * rr, y + 2 + Math.random() * 4, cz + sa * rr, ca * 1.5, up * (0.7 + Math.random() * 0.6), sa * 1.5,
+        R * 0.45, R * B.size, B.life * (0.85 + Math.random() * 0.3), 0.6, B.drag, ground);
+    }
     try {
       _v.set(cx, y, cz);
       this.ctx.fx.dust(_v, 2);

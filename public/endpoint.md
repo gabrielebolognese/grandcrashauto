@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 114 · 2026-12-16
+Endpoint version: 115 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1776,6 +1776,8 @@ Example: `perf reset; wait 10; perf` after setting up a heavy scene tells you wh
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v115 · 2026-12-16:** A pancaking tower now throws a rising dust billow off every crushed floor, so the cloud swallows the falling block and shows above the neighbouring buildings. Try: city blast ahead floor 2 power 40.
 
 - **v114 · 2026-12-16:** Towers that pancake are now filmed by the director camera (a lens on the falling block, slow-mo on the ground hit), and at night every hole you punch shows a warm lit office behind it. Try: night, then crash or shoot a building (J / left mouse), or the command city blast ahead floor 2 power 40.
 
