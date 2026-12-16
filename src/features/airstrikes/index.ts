@@ -788,11 +788,50 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+/** X06: the orbital laser along places / ABSOLUTE points separated by `to`. */
+function laserPath(args: string[], ctx: GameContext): string {
+  const doom = ctx.features.doomsday;
+  if (!doom) return 'error: doomsday weapons are off';
+  const groups: string[][] = [[]];
+  for (const w of args.map((x) => x.toLowerCase())) {
+    if (w === 'to' || w === '->' || w === 'then') groups.push([]);
+    else groups[groups.length - 1].push(w);
+  }
+  const pts: MapPoint[] = [];
+  const names: string[] = [];
+  const off = ctx.origin.offset;
+  for (const g of groups) {
+    if (!g.length) continue;
+    const nums = g.map(parseFloat);
+    if (g.length >= 2 && Number.isFinite(nums[0]) && Number.isFinite(nums[1])) {
+      for (let i = 0; i + 1 < nums.length; i += 2) if (Number.isFinite(nums[i]) && Number.isFinite(nums[i + 1])) pts.push({ ax: nums[i], az: nums[i + 1] });
+      names.push(`${Math.round(nums[0])} ${Math.round(nums[1])}`);
+    } else if (g[0] === 'here' || g[0] === 'crosshair') {
+      crosshair(ctx, _v);
+      pts.push({ ax: _v.x + off.x, az: _v.z + off.z });
+      names.push('the crosshair');
+    } else if (g[0] === 'me') {
+      if (!playerAt(ctx, _me)) return 'error: no player position';
+      pts.push({ ax: _me.x + off.x, az: _me.z + off.z });
+      names.push('you');
+    } else {
+      const t = ctx.commands.findTarget(g);
+      if (!t) return `error: no place "${g.join(' ')}"`;
+      pts.push({ ax: t.x, az: t.z });
+      names.push(t.name);
+    }
+  }
+  if (pts.length < 2) return 'error: laser path <place | x z> to <place | x z> [to …] (ABSOLUTE x z)';
+  return doom.laserPath(pts, names.join(' → '));
+}
+
 registerAgentCommand(
   'laser',
-  (args) => {
-    if (!sys) return 'error: airstrikes are off';
+  (args, _raw, ctx) => {
     const a = (args[0] ?? '').toLowerCase();
+    // X06: `laser path <place | x z> to <place | x z> [to …]` = the orbital laser along that path
+    if (a === 'path' || a === 'orbital') return laserPath(args.slice(1), ctx);
+    if (!sys) return 'error: airstrikes are off';
     if (a === 'on' || a === 'off') sys.designator.forced = a === 'on';
     else if (!a || a === 'toggle') sys.designator.forced = !sys.designator.forced;
     else return 'error: laser on|off';
@@ -800,7 +839,8 @@ registerAgentCommand(
       ? '🔴 laser on: the designator dot follows the crosshair (strike … here uses it)'
       : '🔴 laser off (the designator still paints while you hold ALT with it)';
   },
-  'laser on|off — the laser designator\'s red beam + dancing dot where the camera looks (for filming; `strike … here` aims at the dot).',
+  'laser path <place | x z> to <place | x z> [to …] — X06: the orbital laser (a 20 m beam from space) follows the path (6–14 s) and carves a molten trench · '
+    + 'laser on|off — the laser designator\'s red beam + dancing dot where the camera looks (for filming; `strike … here` aims at the dot).',
   { feature: NAME },
 );
 
