@@ -11,6 +11,7 @@ import { lakeCityDredge } from '../../features/biome-lakecity/gen'; // B01: dred
 import { harbourDredge, resetHarbourCaches } from './harbour';
 import { resetForestSites } from './forestSites';
 import { resetVioletSites } from './violetSites';
+import { resetJungleSites } from './jungleSites';
 import { len2 } from '../../core/math';
 
 /**
@@ -528,6 +529,7 @@ export function resetHeightCaches(): void {
   resetHarbourCaches(); // O01: harbour sites follow the seas
   resetForestSites(); // B03: lookouts / logging camps follow the forest
   resetVioletSites(); // B14-b: walkways / lodges / domes / arches / pillar gardens follow the violet forest
+  resetJungleSites(); // B06-rope: rope bridges follow the jungle (its ravines are pure)
 }
 
 /** Lakes whose influence may touch the absolute rectangle. */

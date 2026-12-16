@@ -194,11 +194,15 @@ function sig(): string {
 }
 
 function ensure(seed: number): void {
-  if (seed === tableSeed && tables.length) return;
-  const s = sig();
-  buildTables(seed);
-  clearSites();
-  tableSig = s;
+  if (!(seed === tableSeed && tables.length)) {
+    const s = sig();
+    buildTables(seed);
+    clearSites();
+    tableSig = s;
+    homesSeed = NaN;
+  }
+  // W02-b: every pickable biome gets a site (built once per seed / config, never while a biome is forced)
+  if (homesSeed !== seed && forced() < 0) buildHomes(seed);
 }
 
 /** Drop every cache (seed change, live config edits). */
@@ -207,7 +211,147 @@ export function resetField(): void {
   hSeed = NaN;
   tableSig = '';
   forcedKey = '\u0000';
+  homesSeed = NaN;
+  homeForce.clear();
   clearSites();
+}
+
+// ─────────────────────────────── W02-b · every biome has a home ───────────────────────────────
+// The ring lattices pick each site's biome at random (bearing-weighted): ring 1 has ~18 sites for 7 biomes since the
+// ×10 rings, so a seed can leave a biome out entirely (seed 1337: B06 jungle had no site, `biome go jungle` failed and
+// the whole biome was unreachable). A pickable biome that lands nowhere (findBiome's own test: its own lattice + the
+// inner ring's outliers, dominant at / near a site, on land) gets a HOME SITE: the site of the ring-k cell under its
+// home bearing at the ring's middle warped radius (the next cells out / in when that one doesn't land). Only missing
+// biomes move; everything else stays byte-identical. Deterministic per seed + config (every worker builds the same).
+
+let homesSeed = NaN;
+const homeForce = new Map<number, number>();
+const HOME_MIX: BiomeMix = { a: 0, b: 0, t: 0, c: 0, u: 0, ring: 0, ringT: 0, margin: 0 };
+
+function siteKey(k: number, i: number, j: number): number {
+  return (k * 1048576 + (i + 524288)) * 1048576 + (j + 524288);
+}
+
+/** findBiome's landing test for a site slot of biome idx (lattice k): dominant near its centre and on land. */
+function siteLands(slot: number, idx: number, k: number, seed: number): boolean {
+  const x0 = cX[slot];
+  const z0 = cZ[slot];
+  const r = Math.sqrt(x0 * x0 + z0 * z0) || 1;
+  const C = CONFIG.terrain.rings.cell[k];
+  for (let v = 0; v < 3; v++) {
+    const f = v === 0 ? 0 : v === 1 ? 0.18 : -0.18;
+    const x = x0 - (x0 / r) * C * f;
+    const z = z0 - (z0 / r) * C * f;
+    const m = sampleBiome(x, z, seed, HOME_MIX);
+    if (m.a !== idx || m.t > 0.35) continue;
+    if (seaSigned(x, z, seed, HOME_SEA).c < 200) continue;
+    return true;
+  }
+  return false;
+}
+const HOME_SEA = newSeaInfo();
+
+/** Does biome idx (ring k) land on any site of lattice k or the inner ring's outliers within the search reach? */
+function landsSomewhere(idx: number, k: number, seed: number): boolean {
+  const R = CONFIG.terrain.rings;
+  const maxD = biomeSearchKm() * 1000;
+  const lattices = k > 0 ? [k, k - 1] : [0];
+  for (const L of lattices) {
+    const C = R.cell[L];
+    const rOut = L === 4 ? maxD : Math.min(maxD, R.radii[L] + R.widths[L] / 2 + R.warpMax + maxDiscount(seed));
+    const n = Math.ceil(rOut / C) + 1;
+    for (let i = -n; i <= n; i++) {
+      for (let j = -n; j <= n; j++) {
+        const s = site(L, i, j, seed);
+        if (cB[s] !== idx) continue;
+        if (cX[s] * cX[s] + cZ[s] * cZ[s] > rOut * rOut) continue;
+        if (siteLands(site(L, i, j, seed), idx, L, seed)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Force biome idx onto the site under its home bearing (ring k); the first candidate cell that lands wins. */
+function placeHome(idx: number, k: number, seed: number): void {
+  const R = CONFIG.terrain.rings;
+  const d = BIOMES[idx];
+  const rot = ((R.rotateDeg * (2 * hash2(seed, k, 0, 1999) - 1)) * Math.PI) / 180;
+  const th = (d.homeBearingDeg * Math.PI) / 180 + rot;
+  const lo = k === 0 ? 0 : R.radii[k - 1];
+  const hi = k === 4 ? R.radii[3] + 2 * R.cell[4] : R.radii[k];
+  const C = R.cell[k];
+  let first = -1;
+  for (const f of [0, 0.35, -0.35, 0.7, -0.7, 1.05]) {
+    const target = 0.5 * (lo + hi) + f * C;
+    if (target <= lo * 0.5) continue;
+    const rho = radiusAlong(th, target, seed);
+    const i = Math.floor((Math.sin(th) * rho) / C);
+    const j = Math.floor((-Math.cos(th) * rho) / C);
+    const key = siteKey(k, i, j);
+    if (homeForce.has(key)) continue;
+    // the biome this cell shows today: it must still land somewhere else once the home takes its site
+    const nb = cB[site(k, i, j, seed)];
+    homeForce.set(key, idx);
+    clearSites();
+    if (siteLands(site(k, i, j, seed), idx, k, seed) && (nb === idx || landsSomewhere(nb, BIOMES[nb].ring, seed))) return;
+    homeForce.delete(key);
+    clearSites();
+    if (first < 0) first = key;
+  }
+  // nothing lands cleanly: a site anyway (better than none)
+  if (first >= 0) homeForce.set(first, idx);
+  clearSites();
+}
+
+function buildHomes(seed: number): void {
+  homesSeed = seed; // re-entrant ensure() calls (sampleBiome below) skip
+  homeForce.clear();
+  clearSites();
+  // one pass over every lattice: which biomes land somewhere today (own lattice + the inner ring's outliers)
+  const R = CONFIG.terrain.rings;
+  const maxD = biomeSearchKm() * 1000;
+  const landed = new Uint8Array(BIOMES.length);
+  for (let L = 0; L <= 4; L++) {
+    const C = R.cell[L];
+    const rOut = L === 4 ? maxD : Math.min(maxD, R.radii[L] + R.widths[L] / 2 + R.warpMax + maxDiscount(seed));
+    const n = Math.ceil(rOut / C) + 1;
+    for (let i = -n; i <= n; i++) {
+      for (let j = -n; j <= n; j++) {
+        const s = site(L, i, j, seed);
+        const b = cB[s];
+        if (landed[b]) continue;
+        const rb = BIOMES[b]?.ring ?? -1;
+        if (rb !== L && rb !== L + 1) continue;
+        if (cX[s] * cX[s] + cZ[s] * cZ[s] > rOut * rOut) continue;
+        if (siteLands(s, b, L, seed)) landed[b] = 1;
+      }
+    }
+  }
+  for (let k = 0; k <= 4; k++) {
+    const T = tables[k];
+    if (!T) continue;
+    for (let b = 0; b < T.bi.length; b++) {
+      const idx = T.bi[b];
+      if (BIOMES[idx].ring !== k || landed[idx]) continue; // a borrowed table (an empty ring), or present
+      placeHome(idx, k, seed);
+      landed[idx] = 1;
+    }
+  }
+  clearSites();
+}
+
+/** W02-b: the forced home sites (debug / commands): [biome key, ring, cell i, cell j]. */
+export function homeSites(): { key: string; ring: number; i: number; j: number }[] {
+  const out: { key: string; ring: number; i: number; j: number }[] = [];
+  for (const [key, idx] of homeForce) {
+    const k = Math.floor(key / (1048576 * 1048576));
+    const rest = key - k * 1048576 * 1048576;
+    const i = Math.floor(rest / 1048576) - 524288;
+    const j = (rest % 1048576) - 524288;
+    out.push({ key: BIOMES[idx].key, ring: k, i, j });
+  }
+  return out;
 }
 
 // ─────────────────────────────── site cache (direct-mapped, allocation-free) ───────────────────────────────
@@ -252,6 +396,11 @@ function site(k: number, i: number, j: number, seed: number): number {
       pick = T.bi[b];
       break;
     }
+  }
+  // W02-b: a missing biome's home site
+  if (homeForce.size) {
+    const h = homeForce.get(key);
+    if (h !== undefined) pick = h;
   }
   cKey[slot] = key;
   cX[slot] = x;

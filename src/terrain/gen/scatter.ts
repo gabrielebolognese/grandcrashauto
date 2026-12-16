@@ -10,11 +10,15 @@ import { farmMaskW, ORCHARD, orchardField, TEMPERATE_SCATTER } from './temperate
 import { len2 } from '../../core/math';
 import { installForestSites } from './forestSitesSampler';
 import { installVioletSites } from './violetSitesSampler';
+import { jungleClear } from './jungleSites';
+import { installJungleSites } from './jungleSitesSampler';
 
 // B03: the forest def's masks keep its lookout clearings / logging camps free (gen/forestSites.ts needs a sampler)
 installForestSites();
 // B14-b: the violet def's masks keep its walkways / lodges / domes / arches / pillar gardens clear (gen/violetSites.ts)
 installVioletSites();
+// B06-rope: the jungle keeps a clear strip under every rope bridge (gen/jungleSites.ts needs a sampler)
+installJungleSites();
 
 /**
  * Seeded scatter for one 128 m chunk (runs in a worker): trees, bushes, rocks, fences, farmsteads, suburb houses,
@@ -121,8 +125,13 @@ function excluded(ax: number, az: number, info: TerrainInfo, seed: number, pad: 
   if (Math.abs(ax - F.pierX) < 18 + pad && info.coast < 60) return true;
   if (info.zone > 0.3 && az > SEA_WALL_Z - 25) return true;
   if (info.riverLevel === info.riverLevel && info.river < 90 + pad) return true; // W01: river channels + banks
+  if (JUNGLE_CHUNK && jungleClear(ax, az, seed) < 0.5) return true; // B06-rope: rope bridge strips
   return false;
 }
+
+/** B06-rope: the jungle is one of the biomes at this chunk's centre (only then the bridge strips are looked up). */
+let JUNGLE_CHUNK = false;
+let JUNGLE_INDEX = -2;
 
 // ─────────────────────────────── W03 · rule-driven scatter ───────────────────────────────
 
@@ -384,6 +393,9 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
   const S = CONFIG.terrain.scatter;
   const corr = CorridorSet.forRect(x0 - 30, z0 - 30, x0 + CH + 30, z0 + CH + 30);
   const mixed = mixOn();
+  if (JUNGLE_INDEX === -2) JUNGLE_INDEX = BIOMES.findIndex((d) => d.key === 'jungle');
+  const J = JUNGLE_INDEX;
+  JUNGLE_CHUNK = mixed && J >= 0 && (CEN.ba === J || (CEN.bt > 0 && CEN.bb === J) || (CEN.bu > 0 && CEN.bc === J));
 
   // ── natural cover: jittered candidate grid ──
   const G = FINE;

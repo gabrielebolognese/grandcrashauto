@@ -1,0 +1,460 @@
+/**
+ * B06 · Jungle live module (feature `jungle`, def src/terrain/biomes/defs/b06-jungle.ts). B06-rope so far:
+ *  - RAVINES are terrain (the def carves them, src/terrain/gen/jungleSites.ts); ROPE BRIDGES span most of them:
+ *    verlet hemp + planks you can drive across (they sag under the car), shoot (a rope lets go, the deck flips; both =
+ *    the halves swing down and slap the walls) or blow at a gate (the span drops from that side). ropebridge.ts.
+ *  - A generic site streamer (streamer.ts) builds them within view (B06 adds temples / falls as more kinds).
+ * Commands: ropebridge, ravine · places jungle.ropebridge / jungle.ravine · Codex B06-rope · gca.json().features.jungle.
+ */
+import * as THREE from 'three';
+import { CONFIG } from '../../config';
+import { len2 } from '../../core/math';
+import type { GameContext } from '../../game/contracts';
+import { registerFeature, type FeatureSystem } from '../../game/features';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
+import { biomeIndexOf } from '../../terrain/biomes/registry';
+import { sampleBiome } from '../../terrain/gen/field';
+import { JSITES, JUNGLE_STATS, ravineOf, ravineOffset, ropeBridgeAt, ropeBridgeCached, ropeBridgeCell, type Ravine, type RopeBridgeSite } from '../../terrain/gen/jungleSites';
+import { installJungleSites } from '../../terrain/gen/jungleSitesSampler';
+import { warmVioletMaterials } from '../biome-violet/structures/kit';
+import { weaponDef } from '../weapons/registry';
+import { CFG } from './config';
+import { JungleBridge, ropeBridgeDriveIn } from './ropebridge';
+import { SiteStreamer, type SiteRef, type SiteSource, type SiteStructure } from './streamer';
+
+const NAME = 'jungle';
+
+interface JRef extends SiteRef {
+  site: RopeBridgeSite;
+}
+
+const _f = new THREE.Vector3();
+
+function refOf(s: RopeBridgeSite): JRef {
+  return { kind: 'ropebridge', key: `ropebridge.${s.key}`, x: s.x, z: s.z, site: s };
+}
+
+class Jungle implements FeatureSystem {
+  readonly name = NAME;
+  readonly structures: SiteStreamer<JRef>;
+  private offs: (() => void)[] = [];
+  private built = false;
+  /** Player touch state (LOCAL last focus, speed m/s, mass kg). */
+  private touchLast = new THREE.Vector3();
+  private touchHas = false;
+  private touchSpeed = 0;
+  private touchMass = 0;
+  private readonly touchEach = (s: SiteStructure) => s.touch?.(this.touchLast, this.touchSpeed, this.touchMass);
+  private rayO = new THREE.Vector3();
+  private rayD = new THREE.Vector3();
+  private readonly rayEach = (s: SiteStructure) => s.ray?.(this.rayO, this.rayD);
+  /** The showcase bridge (Teleport place from anywhere), found in the background. */
+  showcase: JRef | null = null;
+  private finding: Generator<void, void, void> | null = null;
+
+  constructor(private ctx: GameContext) {
+    const source: SiteSource<JRef> = {
+      owner: 'jungle.structures',
+      kinds: ['ropebridge'],
+      cell: () => ropeBridgeCell(),
+      siteOfCell: (_k, i, j, seed) => {
+        const s = ropeBridgeAt(i, j, seed);
+        return s ? refOf(s) : null;
+      },
+      cached: (_k, i, j, seed) => ropeBridgeCached(i, j, seed),
+      view: (kind) => (CFG.structures.view[kind] ?? 1500) * (ctx.quality.level === 'low' ? 0.75 : 1),
+      near: () => CFG.structures.on && (ctx.terrain?.biomeWeightNear?.(NAME, CFG.structures.reach) ?? 0) > 0,
+    };
+    this.structures = new SiteStreamer(ctx, source);
+  }
+
+  init(): void {
+    const ctx = this.ctx;
+    installJungleSites();
+    this.structures.register('ropebridge', (ref) => new JungleBridge(ctx, ref.site));
+    const ev = ctx.events;
+    this.offs.push(
+      ev.on('originShift', ({ delta }) => {
+        this.touchLast.x -= delta.x;
+        this.touchLast.z -= delta.z;
+        this.structures.shift(delta.x, delta.z);
+      }),
+      ev.on('damage.restored', (e) => {
+        if (e.near) return; // a partial restore (one chain site) is not ours
+        this.structures.restore();
+      }),
+      ev.on('weaponFired', (e) => {
+        if (!this.structures.live.size) return;
+        const k = weaponDef(e.weapon)?.projectile.kind;
+        if (k !== 'hitscan' && k !== 'beam') return; // rockets / bombs hit the deck colliders (D01) instead
+        this.rayO.copy(e.position);
+        this.rayD.copy(e.dir);
+        this.structures.forEachBuilt(this.rayEach);
+      }),
+    );
+    this.built = true;
+  }
+
+  warmup(): void {
+    warmVioletMaterials(this.ctx);
+  }
+
+  here(): THREE.Vector3 {
+    const f = this.ctx.control?.active?.focus;
+    return f ? _f.copy(f) : _f.copy(this.ctx.engine.camera.position);
+  }
+
+  update(dt: number): void {
+    if (!this.built) return;
+    this.structures.update(dt);
+    if (this.structures.live.size && dt > 0) this.touchStructures(dt);
+    else this.touchHas = false;
+  }
+
+  uiUpdate(): void {
+    // the showcase search runs in small slices in the background (Teleport → Places from anywhere)
+    if (this.finding) {
+      const t0 = performance.now();
+      try {
+        while (performance.now() - t0 < 1.5) {
+          if (this.finding.next().done) {
+            this.finding = null;
+            break;
+          }
+        }
+      } catch {
+        this.finding = null;
+      }
+    }
+  }
+
+  fixedUpdate(dt: number): void {
+    if (this.built) this.structures.fixedUpdate(dt);
+  }
+
+  /** The player's weight on the bridges (by mode), speed for plank pops. */
+  private touchStructures(dt: number): void {
+    const f = this.here();
+    if (!this.touchHas) {
+      this.touchLast.copy(f);
+      this.touchHas = true;
+      return;
+    }
+    const d = f.distanceTo(this.touchLast);
+    this.touchSpeed = d > 250 ? 0 : d / dt;
+    const mode = String(this.ctx.control?.active?.mode ?? this.ctx.game.mode);
+    const M = CFG.bridge.mass;
+    this.touchMass = mode === 'plane' || mode === 'ship' || mode === 'heli' || mode === 'editor' ? 0 : (M[mode] ?? M.other);
+    this.touchLast.copy(f);
+    this.structures.forEachBuilt(this.touchEach);
+  }
+
+  /** Start the background search for a showcase bridge around the jungle's nearest site (once). */
+  findShowcase(): void {
+    if (this.showcase || this.finding) return;
+    this.finding = this.searchJob();
+  }
+
+  private *searchJob(): Generator<void, void, void> {
+    const p = playerAbs(this.ctx);
+    const s = this.ctx.terrain?.findBiome?.(NAME, p.x, p.z);
+    if (!s) return;
+    yield;
+    const C = ropeBridgeCell();
+    const seed = CONFIG.game.seed;
+    const ci = Math.floor(s.ax / C);
+    const cj = Math.floor(s.az / C);
+    let best: RopeBridgeSite | null = null;
+    let bd = Infinity;
+    let stopAt = 10;
+    for (let ring = 0; ring <= stopAt; ring++) {
+      for (let i = ci - ring; i <= ci + ring; i++) {
+        for (let j = cj - ring; j <= cj + ring; j++) {
+          if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== ring) continue;
+          const cached = ropeBridgeCached(i, j, seed);
+          const b = ropeBridgeAt(i, j, seed);
+          if (b) {
+            const d = (b.x - s.ax) ** 2 + (b.z - s.az) ** 2;
+            if (d < bd) {
+              bd = d;
+              best = b;
+              stopAt = Math.min(stopAt, ring + 1);
+            }
+          }
+          if (!cached) yield;
+        }
+      }
+    }
+    if (best) this.showcase = refOf(best);
+  }
+
+  dispose(): void {
+    for (const f of this.offs) f();
+    this.offs.length = 0;
+    this.structures.dispose();
+    this.finding = null;
+    this.built = false;
+  }
+}
+
+let sys: Jungle | null = null;
+registerFeature({ name: NAME, ids: ['B06', 'B06-rope'], slot: 'postVehicle', create: (ctx) => (sys = new Jungle(ctx)) });
+
+// ─────────────────────────────── helpers ───────────────────────────────
+
+const compass = (dx: number, dz: number) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((Math.atan2(dx, -dz) * 180) / Math.PI + 360) / 45) % 8];
+const km = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+
+function playerAbs(ctx: GameContext): { x: number; z: number } {
+  const p = sys ? sys.here() : ctx.engine.camera.position;
+  return { x: p.x + ctx.origin.offset.x, z: p.z + ctx.origin.offset.z };
+}
+
+function jungleDominant(ax: number, az: number): boolean {
+  const ji = biomeIndexOf(NAME);
+  return ji >= 0 && sampleBiome(ax, az, CONFIG.game.seed).a === ji;
+}
+
+/** The nearest rope bridge: around the player (in / near the jungle) or around the jungle's nearest site. */
+function nearestBridge(ctx: GameContext): { ref: JRef; far: boolean } | null {
+  if (!sys) return null;
+  const p = playerAbs(ctx);
+  let ox = p.x;
+  let oz = p.z;
+  let far = false;
+  if (!jungleDominant(p.x, p.z) && (ctx.terrain?.biomeWeightNear?.(NAME, 6000) ?? 0) <= 0) {
+    const sc = sys.showcase;
+    if (sc) return { ref: sc, far: true };
+    const s = ctx.terrain?.findBiome?.(NAME, p.x, p.z);
+    if (!s) return null;
+    ox = s.ax;
+    oz = s.az;
+    far = true;
+  }
+  const ref = sys.structures.nearestSite('ropebridge', ox, oz, 12000, 600);
+  if (ref && far && !sys.showcase) sys.showcase = ref;
+  return ref ? { ref, far } : null;
+}
+
+/** The nearest BUILT bridge to the player (commands that act on it). */
+function builtBridge(): JungleBridge | null {
+  return (sys?.structures.built('ropebridge')[0] as JungleBridge | undefined) ?? null;
+}
+
+/** The nearest ravine (ABSOLUTE) to a point: cells outward. */
+function nearestRavine(ax: number, az: number, rings = 8): Ravine | null {
+  const C = JSITES.ravine.cell;
+  const seed = CONFIG.game.seed;
+  const ci = Math.floor(ax / C);
+  const cj = Math.floor(az / C);
+  let best: Ravine | null = null;
+  let bd = Infinity;
+  for (let ring = 0; ring <= rings; ring++) {
+    for (let i = ci - ring; i <= ci + ring; i++) {
+      for (let j = cj - ring; j <= cj + ring; j++) {
+        if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== ring) continue;
+        const r = ravineOf(i, j, seed);
+        if (!r || !jungleDominant(r.x, r.z)) continue;
+        const d = (r.x - ax) ** 2 + (r.z - az) ** 2;
+        if (d < bd) {
+          bd = d;
+          best = r;
+        }
+      }
+    }
+    if (best && ring >= 1) break;
+  }
+  return best;
+}
+
+/** A viewpoint on a ravine's rim, half way along, looking down its length (ABSOLUTE). */
+function ravineView(r: Ravine): { x: number; z: number; heading: number } {
+  const s = -0.55 * r.L;
+  const off = ravineOffset(r, s) + r.hw * 1.25;
+  const x = r.x + r.ux * s - r.uz * off;
+  const z = r.z + r.uz * s + r.ux * off;
+  return { x, z, heading: ((Math.atan2(r.ux, -r.uz) * 180) / Math.PI + 360) % 360 };
+}
+
+// ─────────────────────────────── commands ───────────────────────────────
+
+registerAgentCommand(
+  'ropebridge',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the jungle module is not running';
+    const sub = (args[0] ?? '').toLowerCase();
+    if (sub === 'stats') {
+      const st = S.structures.stats;
+      return `🌉 rope bridges: ${st.live} built (${st.built} so far, ${st.disposed} unloaded, ${st.failed} failed) · site search ${JSON.stringify(JUNGLE_STATS)}`;
+    }
+    if (sub === 'list') {
+      const p = playerAbs(ctx);
+      const out: string[] = [];
+      for (const s of S.structures.built('ropebridge')) out.push(`${s.info()} · ${km(len2(s.ax - p.x, s.az - p.z))} ${compass(s.ax - p.x, s.az - p.z)}`);
+      return out.length ? out.join('\n') : 'no rope bridge built around you (ropebridge go)';
+    }
+    const n = nearestBridge(ctx);
+    if (!n) return 'error: no rope bridge found (the jungle is ring 1, south across the Halcyon Sea: biome go jungle first)';
+    const site = n.ref.site;
+    if (sub === '' || sub === 'info') {
+      const p = playerAbs(ctx);
+      const b = S.structures.get(n.ref.key);
+      return `🌉 nearest rope bridge ${site.key}: ${km(len2(site.x - p.x, site.z - p.z))} ${compass(site.x - p.x, site.z - p.z)} · ${Math.round(site.span)} m across a ravine, ${Math.round(site.air)} m of air · at ${Math.round(site.x)} ${Math.round(site.z)}${b ? ` · ${b.info()}` : ' · (builds within view)'} · ropebridge go`;
+    }
+    if (sub === 'go' || sub === 'drive') {
+      const a = ropeBridgeDriveIn(site, 26);
+      S.structures.expect(n.ref);
+      if (ctx.control?.active?.mode !== 'car') ctx.commands.exec('become car');
+      const res = ctx.commands.exec(`teleport at ${a.x.toFixed(1)} ${a.z.toFixed(1)} agl 0.6 heading ${Math.round(a.heading)}`);
+      if (res.startsWith('error')) return res;
+      return `🌉 rope bridge ${site.key}: your car faces its gate 26 m ahead, ${Math.round(site.span)} m of planks over a ${Math.round(site.air)} m drop · gas (under ~40 km/h it just sways; faster, planks pop off) · ropebridge cut = snap both ropes when you are half way (left / right = one side: the deck flips) · ropebridge drop = blow the far gate`;
+    }
+    if (sub === 'walk' || sub === 'foot') {
+      const a = ropeBridgeDriveIn(site, 2.5);
+      S.structures.expect(n.ref);
+      if (ctx.control?.active?.mode !== 'foot') ctx.commands.exec('become foot');
+      const res = ctx.commands.exec(`teleport at ${a.x.toFixed(1)} ${a.z.toFixed(1)} agl 0.3 heading ${Math.round(a.heading)}`);
+      if (res.startsWith('error')) return res;
+      return `🌉 rope bridge ${site.key}: on foot at the gate, the planks start right ahead (they bob under every step) · ropebridge cut when you are in the middle (run!)`;
+    }
+    const b = (S.structures.get(n.ref.key) as JungleBridge | null) ?? builtBridge();
+    if (!b) return 'error: the rope bridge is not built yet (ropebridge go first, then wait a second)';
+    if (sub === 'cut' || sub === 'snap') {
+      const side = args[1] === 'left' || args[1] === 'right' ? args[1] : 'both';
+      return b.cut(side)
+        ? `✂️ the ropes of ${b.site.key} snap (${side === 'both' ? 'both sides: the halves swing down into the ravine' : `${side} side: the deck flips and hangs from the other rope`})`
+        : 'error: that bridge is already broken (Tab → World → Restore destruction)';
+    }
+    if (sub === 'drop' || sub === 'gate') {
+      const p = sys!.here();
+      const o = ctx.origin.offset;
+      const dA = (b.site.ax - o.x - p.x) ** 2 + (b.site.az - o.z - p.z) ** 2;
+      const dB = (b.site.bx - o.x - p.x) ** 2 + (b.site.bz - o.z - p.z) ** 2;
+      const which = args[1] === 'a' || args[1] === 'near' ? (dA < dB ? 0 : 1) : args[1] === 'b' || args[1] === 'far' ? (dA < dB ? 1 : 0) : dA < dB ? 1 : 0;
+      const gx = (which ? b.site.bx : b.site.ax) - o.x;
+      const gz = (which ? b.site.bz : b.site.az) - o.z;
+      let gy = 0;
+      try {
+        gy = ctx.world.groundHeightAt(gx, gz);
+      } catch {
+        gy = 0;
+      }
+      ctx.fx.blast?.({ position: new THREE.Vector3(gx, gy + 2, gz), radius: 7, fireball: 3, damage: false, source: 'jungle.ropebridge', fires: false });
+      return b.dropEnd(which as 0 | 1) ? `💥 the ${which === (dA < dB ? 1 : 0) ? 'far' : 'near'} gate blows: the whole span drops from that side and swings down against the ravine wall` : 'error: that gate is already down';
+    }
+    return 'error: ropebridge [info|go|walk|cut [left|right]|drop [near|far]|list|stats]';
+  },
+  'ropebridge [info|go|walk|cut [left|right]|drop [near|far]|list|stats] · the jungle rope bridges (60–220 m of verlet hemp and planks over the ravines, ring 1 south): nearest one, distance / span / drop · go = your car 26 m before its gate, facing the span (drive across: it sags under the car) · walk = on foot at the gate · cut = snap both ropes in the middle (left / right = one side: the deck flips) · drop = blow the far gate (near = yours): the span swings down against the wall · list = built ones · stats',
+  { feature: NAME },
+);
+
+registerAgentCommand(
+  'ravine',
+  (args, _raw, ctx) => {
+    if (!sys) return 'error: the jungle module is not running';
+    const p = playerAbs(ctx);
+    let ox = p.x;
+    let oz = p.z;
+    if (!jungleDominant(p.x, p.z)) {
+      const s = ctx.terrain?.findBiome?.(NAME, p.x, p.z);
+      if (!s) return 'error: no jungle found (biome go jungle)';
+      ox = s.ax;
+      oz = s.az;
+    }
+    const r = nearestRavine(ox, oz);
+    if (!r) return 'error: no ravine found near you';
+    const v = ravineView(r);
+    if ((args[0] ?? '') === 'go') {
+      const res = ctx.commands.exec(`teleport at ${v.x.toFixed(1)} ${v.z.toFixed(1)} agl 3 heading ${Math.round(v.heading)}`);
+      if (res.startsWith('error')) return res;
+      return `🏞️ jungle ravine ${r.ci}_${r.cj}: you stand on its rim looking down its length (${Math.round(2 * r.L)} m long, up to ${Math.round(2 * r.hw)} m across and ${Math.round(r.D)} m deep) · ropebridge go for the bridge across it`;
+    }
+    return `🏞️ nearest jungle ravine ${r.ci}_${r.cj}: ${km(len2(r.x - p.x, r.z - p.z))} ${compass(r.x - p.x, r.z - p.z)} · ${Math.round(2 * r.L)} m long, ${Math.round(2 * r.hw)} m across, ${Math.round(r.D)} m deep · ravine go`;
+  },
+  'ravine [go] · the nearest jungle ravine (520–840 m long, 70–190 m across, 34–72 m deep: most carry a rope bridge) · go = stand on its rim looking down its length',
+  { feature: NAME },
+);
+
+registerAgentState(NAME, () => {
+  const S = sys;
+  if (!S) return null;
+  let broken = 0;
+  const keys: string[] = [];
+  for (const s of S.structures.built('ropebridge')) {
+    keys.push(s.key);
+    if ((s as JungleBridge).broken) broken++;
+  }
+  return { bridges: keys.length, broken, keys, showcase: S.showcase?.key ?? null, sites: { ...JUNGLE_STATS } };
+});
+
+// ─────────────────────────────── Teleport → places ───────────────────────────────
+
+registerPlace(
+  Object.assign(
+    (ctx: GameContext): PlaceDef[] => {
+      if (!sys || !ctx.origin) return [];
+      const S = sys;
+      // near the jungle: the nearest bridge around the player (memoized cells); else the background showcase
+      let ref: JRef | null = null;
+      const near = (ctx.terrain?.biomeWeightNear?.(NAME, 6000) ?? 0) > 0;
+      if (near) {
+        const p = playerAbs(ctx);
+        ref = S.structures.nearestSite('ropebridge', p.x, p.z, 6000, 25);
+      }
+      ref ??= S.showcase;
+      if (!ref) {
+        S.findShowcase();
+        return [];
+      }
+      const a = ropeBridgeDriveIn(ref.site, 26);
+      return [
+        { id: 'jungle.ropebridge', name: 'Rope bridge', icon: '🌉', category: 'site', feature: NAME, ax: a.x, az: a.z, ring: 1, blurb: `${Math.round(ref.site.span)} m of hemp and planks over a jungle ravine: drive across, then shoot the ropes`, arrive: { agl: 0.6, heading: Math.round(a.heading) } },
+      ];
+    },
+    { feature: NAME },
+  ),
+);
+
+// ─────────────────────────────── God menu + Codex ───────────────────────────────
+
+function ctxOf(): GameContext | null {
+  return (sys as unknown as { ctx?: GameContext } | null)?.ctx ?? null;
+}
+
+for (const it of [
+  { id: 'go', label: 'Drive onto a jungle rope bridge', icon: '🌉', cmd: 'ropebridge go' },
+  { id: 'cut', label: 'Cut the nearest rope bridge', icon: '✂️', cmd: 'ropebridge cut' },
+  { id: 'drop', label: 'Blow the far gate of the rope bridge', icon: '💥', cmd: 'ropebridge drop' },
+]) {
+  registerGodItem({
+    id: `jungle.ropebridge.${it.id}`,
+    tab: 'world',
+    section: 'Jungle',
+    label: it.label,
+    icon: it.icon,
+    feature: NAME,
+    kind: 'button',
+    command: it.cmd,
+    onPress: () => {
+      const ctx = ctxOf();
+      if (!ctx) return;
+      const out = ctx.commands.exec(it.cmd);
+      ctx.events.emit('toast', { text: out.split('\n')[0].slice(0, 120), ms: 2600 });
+    },
+  });
+}
+
+registerCodex({
+  id: 'B06-rope',
+  title: 'Jungle rope bridges',
+  pitch: 'Drive a car across a sagging rope bridge over a jungle ravine, then shoot the ropes.',
+  category: 'Biomes',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys: Tab → Teleport → Places → Rope bridge puts your car before a timber gate; drive across (under ~40 km/h it just sways and sags under you, faster the planks pop off). Shoot a rope (left mouse / J): that side lets go and the deck flips; both ropes and the halves swing down into the ravine. A rocket at a gate drops the whole span from that side. On foot (become foot) the planks bob under every step.',
+    pad: 'No new buttons: GOD → Teleport → Places → Rope bridge, then FIRE at the ropes (or GOD → World → Jungle → Cut the nearest rope bridge).',
+    phone: 'No new buttons: ☰ GOD → Teleport → Places → Rope bridge, then FIRE at the ropes (or ☰ GOD → World → Jungle → Cut the nearest rope bridge).',
+  },
+  tryIt: 'time 15:00; ropebridge go; wait 2; gas 7 0.45; wait 5; ropebridge cut; wait 6',
+});

@@ -16,7 +16,45 @@ import type { DamageHit, DestructibleHandle } from '../../damage/types';
  *
  * Coordinates: nodes LOCAL (shift them on `originShift`, `shift()`); parentless colliders are shifted by core.
  * Render: the owner's InstancedMesh (unit box, glow material, instance colours): this bridge writes its own range.
+ *
+ * B06-rope (jungle bridges, 60–220 m over ravines) adds OPTIONS, every default = the violet walkway: a look (colours,
+ * planks per segment, seeded missing planks, thin rope hangers instead of posts), more solver iterations, long-range
+ * TETHERS (a node never gets farther from a pinned anchor than the intact rope between them: no stretch under a car
+ * on a long span), a FLOOR (the ravine's ground profile under each rope: hanging halves drape over the lip and lie
+ * against the walls instead of passing through them; `onSlap` when one hits hard), deck colliders per segment.
  */
+
+/** B06-rope: how a bridge looks (defaults: the violet walkway). */
+export interface RopeLook {
+  plank: number;
+  plank2: number;
+  rope: number;
+  post: number;
+  /** Drawn planks per segment and their depth as a share of their slot. */
+  planksPerSeg: number;
+  plankFill: number;
+  /** Share of planks missing for character (seeded, visual only). */
+  gaps: number;
+  /** Handrail height (m), a post / hanger every k nodes, thicknesses (m). */
+  postH: number;
+  postEvery: number;
+  postW: number;
+  ropeW: number;
+  railW: number;
+}
+
+export const VIOLET_LOOK: RopeLook = { plank: 0xc8a06a, plank2: 0xb48a58, rope: 0xece0c4, post: 0x3a2a5a, planksPerSeg: 2, plankFill: 0.8, gaps: 0, postH: 1.1, postEvery: 2, postW: 0.11, ropeW: 0.09, railW: 0.07 };
+
+/** B06-rope: the ground under the ropes (LOCAL): heights every `step` m along the unit axis from s0, per rope. */
+export interface RopeFloor {
+  ox: number;
+  oz: number;
+  ux: number;
+  uz: number;
+  s0: number;
+  step: number;
+  h: [Float32Array, Float32Array];
+}
 
 export interface RopeBridgeOpts {
   /** LOCAL deck-rope ends: left / right at end A, left / right at end B. */
@@ -31,13 +69,27 @@ export interface RopeBridgeOpts {
   /** Rope damage that cuts a segment (dp), plank links blown out within this × the blast radius. */
   ropeHp: number;
   plankBlast: number;
+  // ── B06-rope options (defaults: the violet walkway) ──
+  look?: RopeLook;
+  iterations?: number;
+  tethers?: boolean;
+  floor?: RopeFloor | null;
+  /** Deck colliders per this many segments (1 or 2). */
+  colStride?: number;
+  nodeMass?: number;
+  /** Collider tag data (default { violetBridge: true }). */
+  tagData?: Record<string, unknown>;
+  /** Seeds the missing planks. */
+  seed?: number;
 }
 
-/** Instances this bridge writes per segment: 2 planks + 2 deck-rope pieces + 1 handrail piece per side on even segments + posts. */
-export function bridgeInstanceCount(segments: number): number {
-  const posts = 2 * (Math.floor(segments / 2) + 1);
-  const rails = 2 * Math.floor(segments / 2);
-  return segments * 2 + segments * 2 + posts + rails;
+/** Instances this bridge writes: planks + 2 deck-rope pieces per segment + posts / hangers + handrail pieces. */
+export function bridgeInstanceCount(segments: number, look: RopeLook = VIOLET_LOOK): number {
+  const N = Math.max(4, segments | 0);
+  const pe = Math.max(1, look.postEvery | 0);
+  const posts = 2 * (Math.floor(N / pe) + 1);
+  const rails = 2 * Math.floor(N / pe);
+  return N * look.planksPerSeg + N * 2 + posts + rails;
 }
 
 const _m = new THREE.Matrix4();
@@ -52,11 +104,9 @@ const _r = { x: 0, y: 0, z: 0, w: 1 };
 const _t = { x: 0, y: 0, z: 0 };
 
 const PLANK = 0xc8a06a;
-const PLANK2 = 0xb48a58;
-const ROPE = 0xece0c4;
-const POST = 0x3a2a5a;
-const NODE_MASS = 28; // kg (rope + planks per node)
-const POST_H = 1.1;
+const NODE_MASS = 28; // kg (rope + planks per node, violet default)
+/** A floor contact this fast (m/s) is a slap (dust, a thud: `onSlap`). */
+const SLAP_V = 7;
 
 export class RopeBridge {
   readonly N: number;
@@ -108,6 +158,20 @@ export class RopeBridge {
   cuts = 0;
   /** Called when a rope segment snaps (LOCAL point). */
   onCut: ((x: number, y: number, z: number, rope: number) => void) | null = null;
+  /** B06-rope: a node hit the floor hard (LOCAL point, speed m/s). */
+  onSlap: ((x: number, y: number, z: number, speed: number) => void) | null = null;
+  readonly look: RopeLook;
+  private iters: number;
+  private nodeMass: number;
+  private stride: number;
+  private postH: number;
+  private floor: RopeFloor | null;
+  /** First cut segment from A / last from B per rope (tethers). */
+  private cutA = [0, 0];
+  private cutB = [0, 0];
+  /** Drawn planks: seeded gaps (never drawn) and planks popped off (until a reset). */
+  private gap: Uint8Array;
+  readonly gone: Uint8Array;
 
   constructor(
     private ctx: GameContext,
@@ -115,6 +179,23 @@ export class RopeBridge {
   ) {
     const N = (this.N = Math.max(4, o.segments | 0));
     const n = (this.n = N + 1);
+    this.look = o.look ?? VIOLET_LOOK;
+    this.iters = Math.max(4, o.iterations ?? 12);
+    this.nodeMass = o.nodeMass ?? NODE_MASS;
+    this.stride = Math.max(1, Math.min(2, o.colStride ?? 2));
+    this.postH = this.look.postH;
+    this.floor = o.floor ?? null;
+    const PP = this.look.planksPerSeg;
+    this.gap = new Uint8Array(N * PP);
+    this.gone = new Uint8Array(N * PP);
+    if (this.look.gaps > 0) {
+      let h = ((o.seed ?? 1) * 2654435761) >>> 0;
+      for (let k = 0; k < this.gap.length; k++) {
+        h = (Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0;
+        // never two gaps in a row, never the first / last plank
+        if (k > 0 && k < this.gap.length - 1 && !this.gap[k - 1] && h / 4294967296 < this.look.gaps) this.gap[k] = 1;
+      }
+    }
     this.px = new Float32Array(2 * n);
     this.py = new Float32Array(2 * n);
     this.pz = new Float32Array(2 * n);
@@ -163,6 +244,9 @@ export class RopeBridge {
     this.cut.fill(0);
     this.dmg.fill(0);
     this.plank.fill(1);
+    this.gone.fill(0);
+    this.cutA[0] = this.cutA[1] = N;
+    this.cutB[0] = this.cutB[1] = -1;
     this.broken = false;
     this.awake = true;
     this.still = 0;
@@ -185,14 +269,17 @@ export class RopeBridge {
    */
   buildColliders(): number[] {
     const w = this.ctx.physics.world;
-    const K = Math.ceil(this.N / 2);
+    const st = this.stride;
+    const K = Math.ceil(this.N / st);
+    const hl = (this.rest * st) / 2;
+    const data = this.o.tagData ?? { violetBridge: true };
     for (let k = 0; k < K; k++) {
       for (let j = 0; j < 3; j++) {
-        const desc = (j === 0 ? RAPIER.ColliderDesc.cuboid(this.width / 2 + 0.1, 0.09, this.rest) : RAPIER.ColliderDesc.cuboid(0.06, POST_H * 0.5, this.rest))
+        const desc = (j === 0 ? RAPIER.ColliderDesc.cuboid(this.width / 2 + 0.1, 0.09, hl) : RAPIER.ColliderDesc.cuboid(0.06, this.postH * 0.5, hl))
           .setCollisionGroups(groups(G.WORLD))
           .setFriction(0.9);
         const c = w.createCollider(desc);
-        this.ctx.physics.tag(c, { kind: 'building', material: 'wood', data: { violetBridge: true } });
+        this.ctx.physics.tag(c, { kind: 'building', material: 'wood', data });
         this.cols.push(c);
         this.colHandles.push(c.handle);
       }
@@ -204,9 +291,11 @@ export class RopeBridge {
   private placeColliders(): void {
     const { n, N } = this;
     const K = this.cols.length / 3;
+    const st = this.stride;
+    const PH = this.postH;
     for (let k = 0; k < K; k++) {
-      const i0 = 2 * k;
-      const i1 = Math.min(N, i0 + 2);
+      const i0 = st * k;
+      const i1 = Math.min(N, i0 + st);
       const deck = this.cols[k * 3];
       // a cut or blown-out piece drops its colliders (the deck is open there)
       const open = (this.cut[i0] && this.cut[N + i0]) || !this.plank[i0] || !this.plank[i1];
@@ -241,9 +330,9 @@ export class RopeBridge {
       for (let r = 0; r < 2; r++) {
         const a = r * n + i0;
         const b = r * n + i1;
-        _t.x = (this.px[a] + this.px[b]) * 0.5 + _y.x * POST_H * 0.5;
-        _t.y = (this.py[a] + this.py[b]) * 0.5 + _y.y * POST_H * 0.5;
-        _t.z = (this.pz[a] + this.pz[b]) * 0.5 + _y.z * POST_H * 0.5;
+        _t.x = (this.px[a] + this.px[b]) * 0.5 + _y.x * PH * 0.5;
+        _t.y = (this.py[a] + this.py[b]) * 0.5 + _y.y * PH * 0.5;
+        _t.z = (this.pz[a] + this.pz[b]) * 0.5 + _y.z * PH * 0.5;
         const f = this.cols[k * 3 + 1 + r];
         f.setTranslation(_t);
         f.setRotation(_r);
@@ -352,7 +441,8 @@ export class RopeBridge {
     const rest = this.rest;
     const width = this.width;
     const diag = this.diag;
-    for (let it = 0; it < 12; it++) {
+    const tethers = !!this.o.tethers;
+    for (let it = 0; it < this.iters; it++) {
       // ropes (tension only)
       for (let r = 0; r < 2; r++) {
         for (let i = 0; i < N; i++) {
@@ -369,7 +459,9 @@ export class RopeBridge {
           this.link(n + i, i + 1, diag, true);
         }
       }
+      if (tethers) this.tether();
     }
+    if (this.floor) this.collideFloor(dt);
     // bounds for deck queries
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (let k = 0; k < 2 * n; k++) {
@@ -404,8 +496,8 @@ export class RopeBridge {
     if (tensionOnly && d2 <= rest * rest) return;
     const d = Math.sqrt(d2);
     if (d < 1e-6) return;
-    const wa = this.pin[a] ? 0 : 1 / (NODE_MASS + this.load[a]);
-    const wb = this.pin[b] ? 0 : 1 / (NODE_MASS + this.load[b]);
+    const wa = this.pin[a] ? 0 : 1 / (this.nodeMass + this.load[a]);
+    const wb = this.pin[b] ? 0 : 1 / (this.nodeMass + this.load[b]);
     const w = wa + wb;
     if (w <= 0) return;
     const k = (d - rest) / (d * w);
@@ -415,6 +507,97 @@ export class RopeBridge {
     px[b] -= dx * k * wb;
     py[b] -= dy * k * wb;
     pz[b] -= dz * k * wb;
+  }
+
+  /** Long-range attachments: a node never farther from a pinned anchor than the intact rope between them. */
+  private tether(): void {
+    const { n, N } = this;
+    const A = this.anchor;
+    const rest = this.rest;
+    for (let r = 0; r < 2; r++) {
+      const base = r * n;
+      if (this.pin[base]) {
+        const ax = A[r * 3], ay = A[r * 3 + 1], az = A[r * 3 + 2];
+        const last = Math.min(this.cutA[r], N - 1);
+        for (let i = 1; i <= last; i++) this.clampTo(base + i, ax, ay, az, i * rest);
+      }
+      if (this.pin[base + N]) {
+        const bx = A[6 + r * 3], by = A[7 + r * 3], bz = A[8 + r * 3];
+        const first = Math.max(this.cutB[r] + 1, 1);
+        for (let i = N - 1; i >= first; i--) this.clampTo(base + i, bx, by, bz, (N - i) * rest);
+      }
+    }
+  }
+
+  private clampTo(k: number, ax: number, ay: number, az: number, L: number): void {
+    if (this.pin[k]) return;
+    const dx = this.px[k] - ax;
+    const dy = this.py[k] - ay;
+    const dz = this.pz[k] - az;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 <= L * L) return;
+    const f = L / Math.sqrt(d2);
+    this.px[k] = ax + dx * f;
+    this.py[k] = ay + dy * f;
+    this.pz[k] = az + dz * f;
+  }
+
+  /**
+   * The ground under the ropes (a 2-D profile per rope in the bridge's vertical plane): a node below it moves to the
+   * nearest point of the profile polyline (up on gentle ground, sideways out of a steep wall) and loses most of its
+   * speed (rope on rock). Hard contacts call `onSlap`.
+   */
+  private collideFloor(dt: number): void {
+    const F = this.floor!;
+    const { n } = this;
+    const px = this.px, py = this.py, pz = this.pz, ox = this.ox, oy = this.oy, oz = this.oz;
+    const R = 0.14;
+    const st = F.step;
+    for (let k = 0; k < 2 * n; k++) {
+      if (this.pin[k]) continue;
+      const h = F.h[k < n ? 0 : 1];
+      const s = (px[k] - F.ox) * F.ux + (pz[k] - F.oz) * F.uz;
+      const u = (s - F.s0) / st;
+      if (!(u >= 0 && u < h.length - 1)) continue;
+      const i0 = u | 0;
+      const g = h[i0] + (h[i0 + 1] - h[i0]) * (u - i0) + R;
+      if (py[k] >= g) continue;
+      // nearest point of the profile (s, y) polyline around i0
+      let bd = Infinity;
+      let bs = s;
+      let by = g;
+      const j0 = i0 > 3 ? i0 - 3 : 0;
+      const j1 = i0 + 4 < h.length - 1 ? i0 + 4 : h.length - 1;
+      for (let j = j0; j < j1; j++) {
+        const s0 = F.s0 + j * st;
+        const y0 = h[j] + R;
+        const ey = h[j + 1] + R - y0;
+        const L2 = st * st + ey * ey;
+        let t = ((s - s0) * st + (py[k] - y0) * ey) / L2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qs = s0 + st * t;
+        const qy = y0 + ey * t;
+        const d2 = (qs - s) * (qs - s) + (qy - py[k]) * (qy - py[k]);
+        if (d2 < bd) {
+          bd = d2;
+          bs = qs;
+          by = qy;
+        }
+      }
+      const vx = px[k] - ox[k];
+      const vy = py[k] - oy[k];
+      const vz = pz[k] - oz[k];
+      const ds = bs - s;
+      px[k] += F.ux * ds;
+      pz[k] += F.uz * ds;
+      py[k] = by;
+      const sp2 = vx * vx + vy * vy + vz * vz;
+      if (this.onSlap && sp2 > SLAP_V * SLAP_V * dt * dt) this.onSlap(px[k], py[k], pz[k], Math.sqrt(sp2) / dt);
+      // rope on rock: most of the speed goes
+      ox[k] = px[k] - vx * 0.35;
+      oy[k] = py[k] - (vy > 0 ? vy * 0.35 : 0);
+      oz[k] = pz[k] - vz * 0.35;
+    }
   }
 
   // ─────────────────────────────── damage ───────────────────────────────
@@ -479,6 +662,63 @@ export class RopeBridge {
     }
   }
 
+  /** B06-rope: damage rope r's segment i by dp (overload fraying, aimed shots); snaps it at ropeHp. */
+  strain(r: number, i: number, dp: number): void {
+    if (i < 0 || i >= this.N) return;
+    const k = r * this.N + i;
+    if (this.cut[k]) return;
+    this.dmg[k] += dp;
+    if (this.dmg[k] >= this.o.ropeHp) this.snap(r, i);
+  }
+
+  /** B06-rope: the segment index nearest to a LOCAL x/z along the deck (for strain). */
+  segmentNear(x: number, z: number): number {
+    const { n, N } = this;
+    let best = 0;
+    let bd = 1e18;
+    for (let i = 0; i < N; i++) {
+      const cx = (this.px[i] + this.px[i + 1] + this.px[n + i] + this.px[n + i + 1]) * 0.25 - x;
+      const cz = (this.pz[i] + this.pz[i + 1] + this.pz[n + i] + this.pz[n + i + 1]) * 0.25 - z;
+      const d = cx * cx + cz * cz;
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * B06-rope: an aimed shot along a ray (LOCAL origin, unit dir): the deck-rope / handrail segment it passes within
+   * `r` m of takes `dp` (the first one along the ray). Returns true when it touched a rope.
+   */
+  rayHit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxT: number, r: number, dp: number): boolean {
+    const { n, N } = this;
+    let bestT = maxT;
+    let br = -1;
+    let bi = -1;
+    for (let rope = 0; rope < 2; rope++) {
+      for (let i = 0; i < N; i++) {
+        if (this.cut[rope * N + i]) continue;
+        const a = rope * n + i;
+        for (let h = 0; h < 2; h++) {
+          // h 0 = the deck rope, h 1 = its handrail (deck rope + postH up)
+          const lift = h ? this.postH : 0;
+          const t = raySegT(ox, oy, oz, dx, dy, dz, this.px[a], this.py[a] + lift, this.pz[a], this.px[a + 1], this.py[a + 1] + lift, this.pz[a + 1], r);
+          if (t >= 0 && t < bestT) {
+            bestT = t;
+            br = rope;
+            bi = i;
+          }
+        }
+      }
+    }
+    if (br < 0) return false;
+    this.strain(br, bi, dp);
+    this.wake();
+    return true;
+  }
+
   /** Cut rope r at segment i. */
   snap(r: number, i: number): void {
     const k = r * this.N + i;
@@ -486,6 +726,8 @@ export class RopeBridge {
     this.cut[k] = 1;
     this.cuts++;
     this.broken = true;
+    if (i < this.cutA[r]) this.cutA[r] = i;
+    if (i > this.cutB[r]) this.cutB[r] = i;
     this.wake();
     const a = r * this.n + i;
     this.onCut?.((this.px[a] + this.px[a + 1]) * 0.5, (this.py[a] + this.py[a + 1]) * 0.5, (this.pz[a] + this.pz[a + 1]) * 0.5, r);
@@ -513,7 +755,7 @@ export class RopeBridge {
     _p.set((this.px[i] + this.px[n + i]) * 0.5, (this.py[i] + this.py[n + i]) * 0.5, (this.pz[i] + this.pz[n + i]) * 0.5);
     _s.subVectors(_p, from).normalize().multiplyScalar(9);
     _s.y += 4;
-    D.spawn({ position: _p, half: _x.set(this.width * 0.5, 0.05, 0.22), shape: 'slab', look: 'wood', color: PLANK, velocity: _s, life: 6, collide: 'world', settle: 'fade' });
+    D.spawn({ position: _p, half: _x.set(this.width * 0.5, 0.05, 0.22), shape: 'slab', look: 'wood', color: this.look.plank ?? PLANK, velocity: _s, life: 6, collide: 'world', settle: 'fade' });
   }
 
   // ─────────────────────────────── queries ───────────────────────────────
@@ -576,16 +818,22 @@ export class RopeBridge {
     this.mesh = mesh;
     this.i0 = i0;
     const { N } = this;
+    const L = this.look;
+    const PP = L.planksPerSeg;
     let k = i0;
-    for (let i = 0; i < N; i++) {
-      mesh.setColorAt(k++, _c.set(i % 3 ? PLANK : PLANK2));
-      mesh.setColorAt(k++, _c.set(i % 2 ? PLANK2 : PLANK));
+    let h = 0x9e3779b9;
+    for (let i = 0; i < N * PP; i++) {
+      h = (Math.imul(h ^ (h >>> 13), 0x5bd1e995) + i) >>> 0;
+      // weathered planks: two tones, a little jitter each
+      const base = (i + (h & 3)) % 3 ? L.plank : L.plank2;
+      mesh.setColorAt(k++, _c.set(base).multiplyScalar(0.9 + 0.2 * ((h >>> 8) / 16777216)));
     }
-    for (let i = 0; i < 2 * N; i++) mesh.setColorAt(k++, _c.set(ROPE));
-    const posts = 2 * (Math.floor(N / 2) + 1);
-    for (let i = 0; i < posts; i++) mesh.setColorAt(k++, _c.set(POST));
-    const rails = 2 * Math.floor(N / 2);
-    for (let i = 0; i < rails; i++) mesh.setColorAt(k++, _c.set(ROPE));
+    for (let i = 0; i < 2 * N; i++) mesh.setColorAt(k++, _c.set(L.rope));
+    const pe = Math.max(1, L.postEvery | 0);
+    const posts = 2 * (Math.floor(N / pe) + 1);
+    for (let i = 0; i < posts; i++) mesh.setColorAt(k++, _c.set(L.post));
+    const rails = 2 * Math.floor(N / pe);
+    for (let i = 0; i < rails; i++) mesh.setColorAt(k++, _c.set(L.rope));
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     this.writeMatrices();
   }
@@ -595,22 +843,26 @@ export class RopeBridge {
     const mesh = this.mesh;
     if (!mesh) return;
     const { n, N } = this;
+    const L = this.look;
+    const PP = L.planksPerSeg;
+    const PH = this.postH;
     const ox = mesh.position.x, oy = mesh.position.y, oz = mesh.position.z;
     let k = this.i0;
-    // planks (2 per segment)
+    // planks (PP per segment)
+    const depth = (this.rest / PP) * L.plankFill;
     for (let i = 0; i < N; i++) {
       const on = this.plank[i] && this.plank[i + 1] || this.plank[i] && i === 0 || this.plank[i + 1] && i === N - 1;
-      for (let j = 0; j < 2; j++) {
-        if (!on) {
+      for (let j = 0; j < PP; j++) {
+        const q = i * PP + j;
+        if (!on || this.gap[q] || this.gone[q]) {
           mesh.setMatrixAt(k++, ZERO);
           continue;
         }
-        const t = j ? 0.75 : 0.25;
-        this.frameAt(i, t);
+        this.frameAt(i, (j + 0.5) / PP);
         _p.x -= ox;
         _p.y -= oy;
         _p.z -= oz;
-        _m.makeBasis(_x, _y, _z).scale(_s.set(this.width + 0.35, 0.09, this.rest * 0.4)).setPosition(_p);
+        _m.makeBasis(_x, _y, _z).scale(_s.set(this.width + 0.35, 0.09, depth)).setPosition(_p);
         mesh.setMatrixAt(k++, _m);
       }
     }
@@ -622,39 +874,94 @@ export class RopeBridge {
           mesh.setMatrixAt(k++, ZERO);
           continue;
         }
-        segMatrix(this.px[a] - ox, this.py[a] - oy, this.pz[a] - oz, this.px[a + 1] - ox, this.py[a + 1] - oy, this.pz[a + 1] - oz, 0.09);
+        segMatrix(this.px[a] - ox, this.py[a] - oy, this.pz[a] - oz, this.px[a + 1] - ox, this.py[a + 1] - oy, this.pz[a + 1] - oz, L.ropeW);
         mesh.setMatrixAt(k++, _m);
       }
     }
-    // posts (every 2nd node, both sides) + handrails between them
-    const P = Math.floor(N / 2) + 1;
+    // posts / hangers (every pe-th node, both sides) + handrails between them
+    const pe = Math.max(1, L.postEvery | 0);
+    const P = Math.floor(N / pe) + 1;
     for (let r = 0; r < 2; r++) {
       for (let q = 0; q < P; q++) {
-        const i = Math.min(N, q * 2);
+        const i = Math.min(N, q * pe);
         this.upAt(i);
         const a = r * n + i;
-        segMatrix(this.px[a] - ox, this.py[a] - oy, this.pz[a] - oz, this.px[a] - ox + _y.x * POST_H, this.py[a] - oy + _y.y * POST_H, this.pz[a] - oz + _y.z * POST_H, 0.11);
+        segMatrix(this.px[a] - ox, this.py[a] - oy, this.pz[a] - oz, this.px[a] - ox + _y.x * PH, this.py[a] - oy + _y.y * PH, this.pz[a] - oz + _y.z * PH, L.postW);
         mesh.setMatrixAt(k++, _m);
       }
     }
     for (let r = 0; r < 2; r++) {
       for (let q = 0; q + 1 < P; q++) {
-        const i = q * 2;
-        const j = Math.min(N, i + 2);
+        const i = q * pe;
+        const j = Math.min(N, i + pe);
         // a cut rope on that stretch: the handrail goes with it
-        if (this.cut[r * N + i] || (i + 1 < N && this.cut[r * N + i + 1])) {
+        let cut = false;
+        for (let c = i; c < j; c++) if (this.cut[r * N + c]) cut = true;
+        if (cut) {
           mesh.setMatrixAt(k++, ZERO);
           continue;
         }
         this.upAt(i);
         const a = r * n + i;
-        const x0 = this.px[a] + _y.x * POST_H, y0 = this.py[a] + _y.y * POST_H, z0 = this.pz[a] + _y.z * POST_H;
+        const x0 = this.px[a] + _y.x * PH, y0 = this.py[a] + _y.y * PH, z0 = this.pz[a] + _y.z * PH;
         this.upAt(j);
         const b = r * n + j;
-        segMatrix(x0 - ox, y0 - oy, z0 - oz, this.px[b] + _y.x * POST_H - ox, this.py[b] + _y.y * POST_H - oy, this.pz[b] + _y.z * POST_H - oz, 0.07);
+        segMatrix(x0 - ox, y0 - oy, z0 - oz, this.px[b] + _y.x * PH - ox, this.py[b] + _y.y * PH - oy, this.pz[b] + _y.z * PH - oz, L.railW);
         mesh.setMatrixAt(k++, _m);
       }
     }
+  }
+
+  /** B06-rope: the handrail point above node i of rope r (LOCAL) → out (lanterns hang from it). */
+  railPoint(r: number, i: number, out: THREE.Vector3): THREE.Vector3 {
+    this.upAt(Math.max(0, Math.min(this.N, i)));
+    const a = r * this.n + Math.max(0, Math.min(this.N, i));
+    return out.set(this.px[a] + _y.x * this.postH, this.py[a] + _y.y * this.postH, this.pz[a] + _y.z * this.postH);
+  }
+
+  /** B06-rope: pop drawn plank q (visual: the owner throws a debris plank); false if already gone / a gap. */
+  popPlank(q: number): boolean {
+    if (q < 0 || q >= this.gone.length || this.gone[q] || this.gap[q]) return false;
+    this.gone[q] = 1;
+    this.wake();
+    return true;
+  }
+
+  /** B06-rope: the drawn plank nearest to the deck parameter of a LOCAL point (index, or −1). */
+  plankNear(x: number, z: number): number {
+    const { n, N } = this;
+    let best = -1;
+    let bd = 1e18;
+    for (let i = 0; i < n; i++) {
+      const cx = (this.px[i] + this.px[n + i]) * 0.5 - x;
+      const cz = (this.pz[i] + this.pz[n + i]) * 0.5 - z;
+      const d = cx * cx + cz * cz;
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    if (best < 0) return -1;
+    const PP = this.look.planksPerSeg;
+    const i = Math.min(N - 1, best);
+    return i * PP + Math.min(PP - 1, Math.floor(Math.random() * PP));
+  }
+
+  /** B06-rope: the LOCAL centre of drawn plank q → out. */
+  plankCenter(q: number, out: THREE.Vector3): THREE.Vector3 {
+    const PP = this.look.planksPerSeg;
+    const i = Math.max(0, Math.min(this.N - 1, Math.floor(q / PP)));
+    this.frameAt(i, ((q % PP) + 0.5) / PP);
+    return out.copy(_p);
+  }
+
+  /** B06-rope: rest length of a segment (m) and the deck width (m). */
+  get segLength(): number {
+    return this.rest;
+  }
+
+  get deckWidth(): number {
+    return this.width;
   }
 
   /** Deck frame between node i and i+1 at t → _p (LOCAL centre), _x across, _y up, _z along. */
@@ -735,6 +1042,28 @@ function segMatrix(ax: number, ay: number, az: number, bx: number, by: number, b
   _x.normalize();
   _y.crossVectors(_z, _x).normalize();
   _m.makeBasis(_x, _y, _z).scale(_s.set(t, t, L + t * 0.5)).setPosition((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5);
+}
+
+/**
+ * Ray (o + t·d, unit d) vs the segment ab: the ray parameter t of the closest approach when it passes within r of the
+ * segment (t ≥ 0), else −1. Closest points of two lines, clamped on the segment.
+ */
+function raySegT(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number): number {
+  const ex = bx - ax, ey = by - ay, ez = bz - az;
+  const wx = ox - ax, wy = oy - ay, wz = oz - az;
+  const b = dx * ex + dy * ey + dz * ez;
+  const c = ex * ex + ey * ey + ez * ez;
+  const d = dx * wx + dy * wy + dz * wz;
+  const e = ex * wx + ey * wy + ez * wz;
+  const den = c - b * b; // a = 1 (unit ray)
+  let u = den > 1e-9 ? (e - b * d) / den : 0;
+  u = u < 0 ? 0 : u > 1 ? 1 : u;
+  // ray parameter of the point nearest to the clamped segment point
+  const qx = ax + ex * u, qy = ay + ey * u, qz = az + ez * u;
+  const t = (qx - ox) * dx + (qy - oy) * dy + (qz - oz) * dz;
+  if (t < 0) return -1;
+  const px = ox + dx * t - qx, py = oy + dy * t - qy, pz = oz + dz * t - qz;
+  return px * px + py * py + pz * pz <= r * r ? t : -1;
 }
 
 /** Distance from point p to segment ab. */
