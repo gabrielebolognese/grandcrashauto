@@ -161,8 +161,8 @@ export class Carpet {
       const J = run.jets[jet];
       const ax = o.ax + dx * s + rx * J.side, az = o.az + dz * s + rz * J.side;
       const gy = Math.max(CONFIG.world.waterLevel, groundAt(ctx, ax - off.x, az - off.z));
-      // fall from alt − 2 with 2.5 m/s down at release: h = 2.5 t + ½ g t²
-      const h = Math.max(5, alt - 2 - gy);
+      // fall from alt − 5 (clear of the jet's colliders) with 2.5 m/s down at release: h = 2.5 t + ½ g t²
+      const h = Math.max(5, alt - 5 - gy);
       const tf = (-2.5 + Math.sqrt(6.25 + 2 * g * h)) / g;
       tfMax = Math.max(tfMax, tf);
       run.bombs.push({ t: 0, jet, ax, az, gy, tf, done: false });
@@ -317,7 +317,7 @@ export class Carpet {
         }
         if (!w) continue;
         this.jetPos(r, J, b.t, _p);
-        _p.y -= 2;
+        _p.y -= 5;
         _d.set(0, -1, 0);
         _v.set(r.dx * r.v, 0, r.dz * r.v);
         w.spawnProjectile({ weapon: CARPET_BOMB, position: _p, dir: _d, inherit: _v, speed: 1 });

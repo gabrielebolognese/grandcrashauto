@@ -372,6 +372,11 @@ export class StrikeCam implements CameraOverride {
       this.aim.lerp(_b, 1 - Math.exp(-dt / 0.35));
     }
     _look.copy(this.aim);
+    // the carpet's first bombs: the slow-mo beat (artillery dips by itself)
+    if (kind === 'carpet' && walk && !this.slowDone && _a.y <= 0.05) {
+      this.slowDone = true;
+      this.ctx.game.slowMo(C.slowScale, C.slowS);
+    }
     if (this.hold >= 0) {
       this.hold += dt;
       if (this.close && this.victim(dt)) return true;

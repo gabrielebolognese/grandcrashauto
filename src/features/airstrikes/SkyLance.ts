@@ -301,6 +301,15 @@ export class SkyLance {
       lifted = 0;
     }
     if (this.log) this.log.lifted = lifted;
+    // the buildings on the dome shake (glass bursts, cracks) before the blast takes them
+    if (!L.water) {
+      _v.set(x, L.gy, z);
+      try {
+        ctx.damage?.apply({ position: _v, radius: C.domeR, impulse: 0, kind: 'shake', source: 'airstrikes.lance.heave', damage: 180, push: false, falloff: 'smooth' });
+      } catch {
+        /* D01 busy */
+      }
+    }
     ctx.cameraRig.shake(0.45, 0.6);
     ctx.events.emit('vibrate', { pattern: [30, 20, 60, 20, 120] });
   }

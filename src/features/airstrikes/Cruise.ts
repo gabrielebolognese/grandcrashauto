@@ -87,6 +87,7 @@ export interface Strike {
 }
 
 export interface CruiseLog {
+  id: number;
   name: string;
   mark: { x: number; z: number };
   launchKm: number;
@@ -154,7 +155,8 @@ export class Cruise {
       id: 'cruiseMissile', name: 'Cruise missile', icon: '🚀', hosts: [], category: 'air',
       fire: { mode: 'semi', rate: 1, spreadRad: 0 }, alt: 'none', mag: 1, reloadS: 0,
       projectile: { kind: 'homing', speed: C.speed, boostS: 0.05, life: 150, model: 'cruise', trail: 'ribbon', flame: 2.2, persist: true, flight: (f) => this.fly(f) },
-      hit: { kind: 'explosion', radius: C.radius, impulse: C.impulse, fx: 'huge', dp: C.dp, warhead: 'big' },
+      // a penetrating warhead: through the roof, it goes off inside
+      hit: { kind: 'explosion', radius: C.radius, impulse: C.impulse, fx: 'huge', dp: C.dp, warhead: 'big', penetrate: 6 },
       color: 0xffd9a0, sound: 'none', blurb: 'Terrain-hugging cruise missile (airstrikes).',
     };
     this.downDef = {
@@ -260,7 +262,7 @@ export class Cruise {
       s.close = true;
       this.danger.flash();
     }
-    this.log = { name: o.name, mark: { x: Math.round(o.ax), z: Math.round(o.az) }, launchKm: +(D / 1000).toFixed(1), bearing: Math.round(((yaw / DEG) % 360 + 360) % 360), impacts: [], downed: 0, minAgl: -1 };
+    this.log = { id: s.id, name: o.name, mark: { x: Math.round(o.ax), z: Math.round(o.az) }, launchKm: +(D / 1000).toFixed(1), bearing: Math.round(((yaw / DEG) % 360 + 360) % 360), impacts: [], downed: 0, minAgl: -1 };
     // launch the first one now (the camera rides it)
     this.update(0);
     const eta = Math.round(s.eta - this.clock);
@@ -417,7 +419,7 @@ export class Cruise {
       m.strike.hits++;
     }
     const L = this.log;
-    if (L && L.name === m.strike.name) {
+    if (L && L.id === m.strike.id) {
       if (m.downed) L.downed++;
       else L.impacts.push(Math.round(m.miss));
       if (Number.isFinite(m.minAgl)) L.minAgl = L.minAgl < 0 ? Math.round(m.minAgl) : Math.min(L.minAgl, Math.round(m.minAgl));
@@ -490,8 +492,8 @@ export class Cruise {
     const vMax = v * Math.sin((m.phase === 1 ? C.popDeg : C.climbDeg) * DEG);
     const vMin = -v * Math.sin(C.descentDeg * DEG);
     const vyCmd = THREE.MathUtils.clamp((target - py) * (m.phase === 1 ? 2 : 1.3), vMin, vMax);
-    // vertical acceleration ≤ 3.5 g (smooth, no jitter on the samples)
-    const acc = 3.5 * 9.81 * dt;
+    // vertical acceleration ≤ 6 g (smooth on the samples, quick enough to clear a hill seen 2 s ahead)
+    const acc = 6 * 9.81 * dt;
     m.vy += THREE.MathUtils.clamp(vyCmd - m.vy, -acc, acc);
     const vy = THREE.MathUtils.clamp(m.vy, -v * 0.9, v * 0.9);
     const vh = Math.sqrt(Math.max(0, v * v - vy * vy));

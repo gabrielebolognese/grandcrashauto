@@ -33,8 +33,8 @@ export const ACFG = defineFeatureConfig('airstrikes', {
     leadS: 3.0,
     /** A shell landing this close to you (m) flashes DANGER CLOSE. */
     dangerClose: 60,
-    /** The first barrage impact within this distance of the camera (m) dips into slow-mo. */
-    slowMoNear: 320,
+    /** The first barrage impact within this distance of the camera (m) dips into slow-mo (STRIKE CAM's side shot ≈ 325 m). */
+    slowMoNear: 420,
     slowMoScale: 0.45,
     slowMoS: 1.1,
     /** Barrages at once (a new one beyond it is refused). */

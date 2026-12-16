@@ -119,6 +119,8 @@ export class Designator {
   private dotInit = false;
   private rayT = 0;
   private laserOn = false;
+  /** The beam leaves a weapon host this frame (else the camera: `laser on`). */
+  private hostOn = false;
   private muzzle = new THREE.Vector3();
   private t = 0;
   /** A line strike being aimed: FIRE held, the line follows your view heading until release. */
@@ -244,6 +246,7 @@ export class Designator {
     const w = ctx.weapons as Weapons | undefined;
     const armed = !!w && w.armed && w.current?.id === 'designator';
     const host = armed ? w!.host : null;
+    this.hostOn = !!host;
     const want = (armed && w!.altHeld()) || this.forced;
     this.laserOn = want;
     if (want) {
@@ -334,7 +337,9 @@ export class Designator {
       _p.copy(this.dot).addScaledVector(_s, a * tr * 0.5).addScaledVector(_t, b * tr * 0.5).addScaledVector(this.mark.n, 0.12);
       _m.copy(_p).sub(this.muzzle);
       const len = _m.length();
-      if (len > 1) {
+      // `laser on` without the weapon: no beam from a camera that another shot has taken (STRIKE CAM, director)
+      const beam = this.hostOn || !this.ctx.cameraRig.override;
+      if (len > 1 && beam) {
         _m.multiplyScalar(1 / len);
         const fl = 0.85 + 0.15 * Math.sin(t * 60);
         T.beam(_p.x, _p.y, _p.z, _m.x, _m.y, _m.z, len, 0.045, 2.6 * fl, 0.35, 0.25);
