@@ -3,6 +3,7 @@ import type { GameContext } from '../../game/contracts';
 import { len2, len3 } from '../../core/math';
 import { WUI } from './config';
 import { kmText, type Catalog, type WonderEntry } from './Catalog';
+import { newInfo, sampleTerrain } from '../../terrain/gen/height';
 
 const POOL = 6;
 const MAXC = 200;
@@ -149,7 +150,7 @@ export class Labels {
       // on screen (NDC, ignoring the far plane: 40 km is past it)
       const ndc = this.v.set(lx, cy + ay, lz).applyMatrix4(this.frustumM); // divided by w (in front: w > 0)
       if (ndc.x < -1 || ndc.x > 1 || ndc.y < -1 || ndc.y > 1) continue;
-      if (seenCand && seenTests++ < 8 && !this.occluded(lx, cy + ay, lz)) {
+      if (seenCand && seenTests++ < 8 && !this.occludedCached(e, lx, cy + ay, lz)) {
         e.seenAcc += tick;
         if (e.seenAcc >= WUI.seenS) this.onSeen?.(e, (ndc.x + 1) / 2, (1 - ndc.y) / 2);
       }
@@ -170,7 +171,7 @@ export class Labels {
       const e = this.cand[k]!;
       this.cand[k] = null;
       tests++;
-      if (this.occluded(e.ax - o.x, e.ay + e.labelH, e.az - o.z)) continue;
+      if (this.occludedCached(e, e.ax - o.x, e.ay + e.labelH, e.az - o.z)) continue;
       e.lookT = this.now;
       if (picked === 0) {
         this.lastLooked = e;
@@ -182,16 +183,34 @@ export class Labels {
     this.retarget(ok);
   }
 
-  /** The 16-sample terrain march from the camera to a LOCAL point: true when a ridge hides it. */
+  private readonly tinfo = newInfo();
+
+  /** occluded() remembered per entry for 1 s (the ridge between you and a wonder 5 km away moves slowly). */
+  private occludedCached(e: WonderEntry, px: number, py: number, pz: number): boolean {
+    if (this.now - e.occT < 1) return e.occ;
+    e.occT = this.now;
+    e.occ = this.occluded(px, py, pz);
+    return e.occ;
+  }
+
+  /**
+   * The 16-sample terrain march from the camera to a LOCAL point: true when a ridge hides it. Near samples read the
+   * loaded terrain (exact, cheap); far ones the pure natural height (`sampleTerrain`, no highway corridors): the full
+   * `terrain.heightAt` rebuilds a highway corridor set for every unloaded 256 m cell it touches, and a 10 km march
+   * over a 64-entry cache was the ~0.9 s phone hitch (T1 / Z07 report).
+   */
   private occluded(px: number, py: number, pz: number): boolean {
     const ctx = this.ctx;
     const c = ctx.engine.camera.position;
+    const o = ctx.origin.offset;
+    const near2 = 450 * 450;
     for (let i = 1; i <= 16; i++) {
       const t = i / 17;
       const x = c.x + (px - c.x) * t, y = c.y + (py - c.y) * t, z = c.z + (pz - c.z) * t;
       let g: number;
       try {
-        g = ctx.terrain.heightAt(x, z);
+        const ddx = x - c.x, ddz = z - c.z;
+        g = ddx * ddx + ddz * ddz < near2 ? ctx.terrain.heightAt(x, z) : sampleTerrain(x + o.x, z + o.z, this.tinfo);
       } catch {
         return false;
       }

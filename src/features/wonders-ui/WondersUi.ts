@@ -75,6 +75,9 @@ export class WondersUi implements FeatureSystem, WondersUiApi {
   lastJet: { id: string; name: string; type: string } | null = null;
   lastJumbo: { id: string; name: string } | null = null;
   private pcQueue: WonderEntry | null = null;
+  private pPlaces = 0;
+  private pCatalog = 0;
+  private pLabels = 0;
 
   constructor(readonly ctx: GameContext) {
     this.catalog = new Catalog(ctx);
@@ -87,6 +90,9 @@ export class WondersUi implements FeatureSystem, WondersUiApi {
     const ctx = this.ctx;
     this.save = ctx.save.feature<WuiSave>('wondersUi', { seen: [], wrecks: {}, jet: 'viper', postcards: null });
     for (const id of this.save.data.seen ?? []) this.seen.add(id);
+    this.pPlaces = ctx.perf.id('wondersUi.places');
+    this.pCatalog = ctx.perf.id('wondersUi.catalog');
+    this.pLabels = ctx.perf.id('wondersUi.labels');
     this.labels.init();
     this.postcard.init();
     this.labels.onPick = (e) => this.openCard(e);
@@ -156,16 +162,30 @@ export class WondersUi implements FeatureSystem, WondersUiApi {
   uiUpdate(realDt: number): void {
     const ctx = this.ctx;
     const dt = Math.min(0.1, Math.max(0, realDt));
+    const perf = ctx.perf;
     this.refreshT -= dt;
-    if (this.refreshT <= 0 && ctx.game.state === 'driving') {
-      this.refreshT = Math.max(0.5, WUI.refreshS);
+    if (ctx.game.state === 'driving') {
+      perf.begin(this.pPlaces);
       try {
-        this.catalog.refresh(Math.max(40, WUI.labelMax / 1000 + 5));
+        this.catalog.pumpPlaces();
       } catch {
-        /* sources not ready */
+        /* providers */
+      }
+      perf.end(this.pPlaces);
+      if (this.refreshT <= 0) {
+        this.refreshT = Math.max(0.5, WUI.refreshS);
+        perf.begin(this.pCatalog);
+        try {
+          this.catalog.refresh(Math.max(40, WUI.labelMax / 1000 + 5));
+        } catch {
+          /* sources not ready */
+        }
+        perf.end(this.pCatalog);
       }
     }
+    perf.begin(this.pLabels);
     this.labels.update(dt);
+    perf.end(this.pLabels);
     this.thumbs.pump();
     this.pcGap -= dt;
     if (this.pcQueue && !this.postcard.active) {
@@ -205,7 +225,10 @@ export class WondersUi implements FeatureSystem, WondersUiApi {
   // ─────────────────────────────── actions ───────────────────────────────
   private entry(q: string | WonderEntry): WonderEntry | null {
     if (typeof q !== 'string') return q;
-    if (!this.catalog.list.length) this.catalog.refresh();
+    if (!this.catalog.list.length) {
+      this.catalog.sweepAll();
+      this.catalog.refresh();
+    }
     return this.catalog.find(q);
   }
 
@@ -374,6 +397,7 @@ export class WondersUi implements FeatureSystem, WondersUiApi {
       labelPeak: L.peak,
       labelsForced: L.forced,
       catalog: this.catalog.list.length,
+      slowPlaces: this.catalog.slowName ? `${this.catalog.slowName} ${this.catalog.slowMs.toFixed(1)} ms` : null,
       seen: this.seen.size,
       postcards: this.postcardsOn(),
       postcard: this.postcard.active?.name ?? null,

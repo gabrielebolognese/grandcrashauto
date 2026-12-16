@@ -368,6 +368,25 @@ export const registry = {
     }
     return out;
   },
+  // T2 hook (G12): one place source at a time, so wondersUi sweeps the providers across frames (all of them in one
+  // frame was a ~0.9 s phone hitch). Source 0 = the fixed places, 1..n = the providers (unfiltered, first id NOT deduped).
+  placeSourceCount(): number {
+    return placeProviders.length + 1;
+  },
+  placeSourceName(i: number): string {
+    return i === 0 ? 'fixed' : (placeProviders[i - 1]?.feature ?? '?');
+  },
+  placeSource(i: number, ctx: GameContext): readonly PlaceDef[] {
+    if (i === 0) return places;
+    const pr = placeProviders[i - 1];
+    if (!pr) return [];
+    try {
+      return pr.fn(ctx) ?? [];
+    } catch (err) {
+      reportError(`[registry] place provider (${pr.feature}) threw`, err);
+      return [];
+    }
+  },
   codex(): readonly CodexEntry[] {
     return codex;
   },

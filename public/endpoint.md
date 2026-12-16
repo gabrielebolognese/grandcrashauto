@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 604 · 2026-12-16
+Endpoint version: 605 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7894,6 +7894,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v605 · 2026-12-16:** Wonder labels and the discovery catalog no longer stall a frame after teleports or big explosions on phones: place lists load one source per frame and the ridge check uses cheap terrain. Nothing to press, just smoother horizon labels.
 
 - **v604 · 2026-12-16:** Railways draw all lines in 4 calls (near / mid / far track LODs + one earthworks mesh), distant trains become simple livery boxes, and phones draw rails only up to the fog; the background line survey is now time-budgeted (no more frame spikes on phones). Try: train go, then fly away and watch the line fade into cheaper LODs.
 

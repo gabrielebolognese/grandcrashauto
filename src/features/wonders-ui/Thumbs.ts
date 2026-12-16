@@ -28,7 +28,7 @@ export class Thumbs {
     c.width = WUI.thumbW;
     c.height = WUI.thumbH;
     this.canvas = c;
-    this.g = c.getContext('2d');
+    this.g = c.getContext('2d', { willReadFrequently: true });
     return this.g;
   }
 

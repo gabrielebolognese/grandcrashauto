@@ -609,6 +609,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   catalog); god items World → Wonders (labels, postcards); Codex G12. God menu hooks (mine): `Card.thumb(el)` (model.ts,
   GodView `withThumb` → class gc-thumb), Teleport tab `decorateWonder` (giants grouped under Wonders, rank = km, ✓ badge,
   extras jet / jumbo), MapScreen.fillCard thumbnail (`.nm-thumb`). Fragment `public/endpoint/features/G12.md`.
+  **Hitch fix (ASK-T1-mxqpkwit, ~0.9 s phone frame under wondersUi in 'chain'):** (1) places are swept ONE provider
+  per frame (`Catalog.pumpPlaces`, registry hook `placeSourceCount/placeSource/placeSourceName` in src/game/registry.ts),
+  full sweep every 6 s, `sweepAll()` only at command time; slowest provider in agent state `slowPlaces`; (2) never
+  `terrain.heightAt` far away: it rebuilds a highway CorridorSet per unloaded 256 m cell (64-entry cache), so the label
+  occlusion march uses it only < 450 m and pure `sampleTerrain` beyond, cached 1 s per entry (`occ/occT`); place ay =
+  `sampleTerrain`, ≤ 24 new places per refresh; (3) `giants.list` is skipped for 2 refreshes after a > 1.5 km jump (it
+  generates a 9 km block on the main thread until W04's worker block lands). Perf spans `wondersUi.places/catalog/labels`.
 
 - **F12 Replay 2.0** (slice 1 landed). Engine in `src/replay/`: `Tracks.ts` (TrackRecorder + Tape: ONE Float32Array ring,
   12 s × 30 Hz, stride = SUBJ 40 floats (focus, vel, subject gen, 4 wheels × pivot y / yaw / spin, cut flag, root

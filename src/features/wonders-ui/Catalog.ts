@@ -1,6 +1,7 @@
 import type { GameContext } from '../../game/contracts';
 import { registry, type PlaceDef } from '../../game/registry';
 import { len2 } from '../../core/math';
+import { newInfo, sampleTerrain } from '../../terrain/gen/height';
 import { GIANT_NAMES } from '../../terrain/giants/Giants';
 import { ARCH, KIND_ICON, KIND_LABEL, MONOLITHS, PYRAMID, RINGWALL, SENTINEL, kindOf } from '../wonders/gen';
 
@@ -44,6 +45,9 @@ export interface WonderEntry {
   lookT: number;
   /** Label anchor height above the base (m). */
   labelH: number;
+  /** Labels: last terrain-occlusion result and its real time (-1e9 = never). */
+  occ: boolean;
+  occT: number;
 }
 
 const S01_HEIGHT: Record<string, number> = {
@@ -81,6 +85,61 @@ export class Catalog {
   }
 
   private readonly f = { x: 0, z: 0 };
+  private readonly tinfo = newInfo();
+  private sweepI = -1;
+  private lastFx = NaN;
+  private lastFz = NaN;
+  private giantHold = 0;
+  private sweepOut: PlaceDef[] = [];
+  private readonly sweepSeen = new Set<string>();
+  /** Slowest place provider seen by the sweep (agent state: a slow provider is its owner's hitch, not G12's). */
+  slowName = '';
+  slowMs = 0;
+
+  /**
+   * Per frame: call at most ONE place source (the fixed list or one provider), a full sweep every 6 s. All providers
+   * in one frame (`registry.places`) was a ~0.9 s phone hitch; only the big categories are kept.
+   */
+  pumpPlaces(): void {
+    const now = performance.now();
+    if (this.sweepI < 0) {
+      if (now - this.placesT < 6000) return;
+      this.sweepI = 0;
+      this.sweepOut = [];
+      this.sweepSeen.clear();
+    }
+    const n = registry.placeSourceCount();
+    if (this.sweepI >= n) {
+      this.placeCache = this.sweepOut;
+      this.placesT = now;
+      this.sweepI = -1;
+      return;
+    }
+    const i = this.sweepI++;
+    const t0 = performance.now();
+    const list = registry.placeSource(i, this.ctx);
+    const ms = performance.now() - t0;
+    if (ms > this.slowMs) {
+      this.slowMs = ms;
+      this.slowName = registry.placeSourceName(i);
+    }
+    for (const p of list) {
+      if (!p || this.sweepSeen.has(p.id)) continue;
+      this.sweepSeen.add(p.id);
+      if (!CATS.has(p.category) || p.feature === 'wonders' || p.feature === 'giants' || p.feature === 'flatworld' || p.feature === 'landmarks') continue; // T3 hook (W05): landmarks above
+      if (p.id.endsWith('-rwy') || !Number.isFinite(p.ax) || !Number.isFinite(p.az)) continue;
+      this.sweepOut.push(p);
+    }
+  }
+
+  /** Command time (empty catalog): the whole place sweep now. */
+  sweepAll(): void {
+    if (this.sweepI < 0) this.placesT = -1e9;
+    for (let k = 0; k < 500; k++) {
+      this.pumpPlaces();
+      if (this.sweepI < 0) break;
+    }
+  }
 
   /** Rebuild from the sources (cheap, cached ones only: never a cold lattice scan). maxKm = the catalog radius. */
   refresh(maxKm = 60): void {
@@ -105,7 +164,13 @@ export class Catalog {
       }
     }
     // ── W04 giants ──
-    const G = ctx.terrain?.giants;
+    // after a jump (teleport / warp) wait ~4 s: `giants.list` generates a 9 km block on the main thread until W04's
+    // worker block arrives, and that is not G12's frame to spend
+    const jump = len2(f.x - this.lastFx, f.z - this.lastFz);
+    this.lastFx = f.x;
+    this.lastFz = f.z;
+    if (jump > 1500) this.giantHold = 2;
+    const G = this.giantHold-- > 0 ? null : ctx.terrain?.giants;
     if (G) {
       try {
         for (const g of G.list(12, f.x, f.z)) {
@@ -129,27 +194,18 @@ export class Catalog {
         ent.state = l.view.state === 'standing' ? 'intact' : 'ruin';
       }
     }
-    // ── registry places of the big categories (cached 6 s: the providers do real work) ──
-    const now = performance.now();
-    if (now - this.placesT > 6000) {
-      this.placesT = now;
-      try {
-        this.placeCache = registry.places(ctx);
-      } catch {
-        this.placeCache = [];
-      }
-    }
-    const o = ctx.origin.offset;
+    // ── registry places of the big categories (swept one provider per frame by pumpPlaces(), every 6 s) ──
+    let fresh = 0;
     for (const p of this.placeCache) {
-      if (!p || !CATS.has(p.category) || p.feature === 'wonders' || p.feature === 'giants' || p.feature === 'flatworld' || p.feature === 'landmarks') continue; // T3 hook (W05): landmarks above
-      if (p.id.endsWith('-rwy') || !Number.isFinite(p.ax) || !Number.isFinite(p.az)) continue;
       if (len2(p.ax - f.x, p.az - f.z) > R) continue;
       let ent = this.byId.get(p.id);
       if (!ent) {
+        // ≤ 24 new places per refresh (the rest join 2 s later); natural height, never the corridor-carving heightAt
+        if (fresh++ >= 24) continue;
         let ay = p.ay ?? NaN;
         if (!Number.isFinite(ay)) {
           try {
-            ay = ctx.terrain.heightAt(p.ax - o.x, p.az - o.z);
+            ay = sampleTerrain(p.ax, p.az, this.tinfo);
           } catch {
             ay = 0;
           }
@@ -181,7 +237,7 @@ export class Catalog {
   private get(id: string, name: string, icon: string, kind: string, kindLabel: string, ax: number, ay: number, az: number, height: number, target: string, wonder: boolean, st: number): WonderEntry {
     let e = this.byId.get(id);
     if (!e) {
-      e = { id, name, icon, kind, kindLabel, ax, ay, az, height, target, d: 0, bearing: 0, state: '', wonder, stamp: st, seenAcc: 0, lookT: -1e9, labelH: 0 };
+      e = { id, name, icon, kind, kindLabel, ax, ay, az, height, target, d: 0, bearing: 0, state: '', wonder, stamp: st, seenAcc: 0, lookT: -1e9, labelH: 0, occ: false, occT: -1e9 };
       this.byId.set(id, e);
     }
     e.name = name;
