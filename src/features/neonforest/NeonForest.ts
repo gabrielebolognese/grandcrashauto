@@ -96,7 +96,10 @@ export interface Tree {
   state: number;
   body: RAPIER.RigidBody | null;
   colH: number[];
+  /** Per collider: D03 segment it rides, kind (0 trunk, 1 tier, 2 pod, 3 root, 4 mushroom), pod index (-1). */
   colSeg: number[];
+  colKind: number[];
+  colPod: number[];
   st: StructureHandle | null;
   /** ABSOLUTE pose of each D03 segment (x, y, z, qx, qy, qz, qw) and its mode (0 rest, 1 moved, 2 gone). */
   segPose: Float64Array;
@@ -119,6 +122,8 @@ export interface Tree {
   /** Falling members (segment indices ≥ this moved). */
   fallFrom: number;
   shroomY: Float64Array | null;
+  /** Root feet: ground under each foot relative to the base (m). */
+  rootY: Float64Array | null;
   /** Keep its physics until this game time (a fell / topple is queued in D03). */
   pin: number;
 }
@@ -213,6 +218,11 @@ export class NeonForest implements FeatureSystem {
   private pL1!: Pool;
   private pImp!: Pool;
   petals: Petals | null = null;
+  /** Additive pod halos (no-bloom tiers): shares the pod mesh's buffers, +1 draw. */
+  private halo: THREE.InstancedMesh | null = null;
+  private whipX = NaN;
+  private whipY = 0;
+  private whipZ = 0;
   private impOwners: Tree[] = [];
   private l1Owners: Tree[] = [];
   private slotOwner: (Tree | null)[] = [];
@@ -266,6 +276,15 @@ export class NeonForest implements FeatureSystem {
     this.pImp = new Pool('neonforest.impostors', M.impostorGeometry(), mats.imp, 4096, treeAttrs);
     this.petals = new Petals(this.ctx, mats.glider);
     for (const p of [this.pTrunk, this.pRoot, this.pTier, this.pPod, this.pVine, this.pShroom, this.pL1, this.pImp]) this.group.add(p.mesh);
+    const halo = (this.halo = new THREE.InstancedMesh(this.pPod.mesh.geometry, mats.halo, slots * PB));
+    halo.instanceMatrix = this.pPod.mesh.instanceMatrix;
+    halo.instanceColor = this.pPod.mesh.instanceColor;
+    halo.count = 0;
+    halo.frustumCulled = false;
+    halo.renderOrder = 2;
+    halo.name = 'neonforest.podHalos';
+    halo.userData.perfOwner = 'neonforest';
+    this.group.add(halo);
     this.group.add(this.petals.mesh);
     this.ctx.engine.scene.add(this.group);
     const ev = this.ctx.events;
@@ -289,6 +308,7 @@ export class NeonForest implements FeatureSystem {
         { material: mats.lod1, instanced: 'color', geometry: this.pL1.mesh.geometry },
         { material: mats.imp, instanced: 'color', geometry: this.pImp.mesh.geometry },
         { material: mats.glider, instanced: 'color', geometry: this.petals.mesh.geometry },
+        { material: mats.halo, instanced: 'color', geometry: this.pPod.mesh.geometry },
       ]);
     } catch (err) {
       console.warn('[neonforest] warm-up failed', err);
@@ -304,6 +324,7 @@ export class NeonForest implements FeatureSystem {
     this.trees.clear();
     this.group.removeFromParent();
     for (const p of [this.pTrunk, this.pRoot, this.pTier, this.pPod, this.pVine, this.pShroom, this.pL1, this.pImp]) p?.mesh.geometry.dispose();
+    this.halo = null;
     this.petals?.dispose();
     if (this.mats) for (const m of Object.values(this.mats)) m.dispose();
     this.ready = false;
@@ -363,11 +384,11 @@ export class NeonForest implements FeatureSystem {
     return {
       s, tiers, L: null, col, ph: (s.seed % 1000) / 1000, d: Infinity,
       imp: -1, impOut: 0, l1: -1, l1Out: 0, slot: -1, slotOut: 0,
-      state: ST_STAND, body: null, colH: [], colSeg: [], st: null,
+      state: ST_STAND, body: null, colH: [], colSeg: [], colKind: [], colPod: [], st: null,
       segPose: new Float64Array(NSEG * 7), segMode: new Uint8Array(NSEG), segDirty: false,
       dmgC: null, dmgT: null, podGone: null, podAt: null, podChain: null,
       masks, tierGone: new Uint8Array(tiers.length), fold: 0, crush: 0, crushT: -10, damaged: false, fallT: 0, landed: false,
-      fallFrom: NSEG, shroomY: null, pin: 0,
+      fallFrom: NSEG, shroomY: null, rootY: null, pin: 0,
     };
   }
 
@@ -541,6 +562,11 @@ export class NeonForest implements FeatureSystem {
     const cam = ctx.engine.camera as THREE.PerspectiveCamera;
     const h = ctx.engine.renderer.domElement.clientHeight || 720;
     NF_UNIFORMS.uNFPx.value = (((cam.fov ?? 60) * Math.PI) / 180) / Math.max(200, h);
+    if (this.halo) {
+      this.halo.visible = !bloom && this.pPod.mesh.count > 0;
+      this.halo.count = this.pPod.mesh.count;
+    }
+    this.updateWhip(dt);
     // memo rebuilt (seed / forced biome): everything is new
     const mg = ntMemoGen();
     if (mg !== this.memoGen) {
@@ -572,6 +598,30 @@ export class NeonForest implements FeatureSystem {
     this.onUpdate?.(dt);
     this.rebaseIfFar();
     this.flushAll();
+  }
+
+  /** Vines bend away from the player when it tears past them fast (shader uniform, velocity from the focus). */
+  private updateWhip(dt: number): void {
+    const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+    const U = NF_UNIFORMS;
+    const o = this.ctx.origin.offset;
+    const ax = f.x + o.x;
+    const az = f.z + o.z;
+    if (this.whipX === this.whipX && dt > 1e-4) {
+      const k = Math.min(1, dt * 6);
+      const vx = (ax - this.whipX) / dt;
+      const vy = (f.y - this.whipY) / dt;
+      const vz = (az - this.whipZ) / dt;
+      const V = U.uNFWhipV.value;
+      // a teleport is not a velocity
+      if (vx * vx + vy * vy + vz * vz < 1e6) V.set(V.x + (vx - V.x) * k, V.y + (vy - V.y) * k, V.z + (vz - V.z) * k);
+      else V.set(0, 0, 0);
+    }
+    this.whipX = ax;
+    this.whipY = f.y;
+    this.whipZ = az;
+    const sp2 = U.uNFWhipV.value.lengthSq();
+    U.uNFWhip.value.set(f.x, f.y, f.z, this.slotsUsed > 0 && sp2 > 900 ? 95 : 0);
   }
 
   private flushAll(): void {
@@ -893,7 +943,8 @@ export class NeonForest implements FeatureSystem {
       this.pTrunk.set4('aTr', i, t0, dir, t.ph, 0);
     }
     this.pTrunk.dirty(sl * TB, TB);
-    // roots (+ the heart's cage is drawn by its core: no ribs)
+    // roots: arches whose feet sit on the real ground (slopes)
+    const rootY = this.rootFeet(t);
     for (let k = 0; k < RB; k++) {
       const i = sl * RB + k;
       const r = L.roots[k];
@@ -903,7 +954,7 @@ export class NeonForest implements FeatureSystem {
         _m.compose(_v, _q, _one);
         this.pRoot.setMatrix(i, _m);
         this.pRoot.set4('aRoot', i, trunkRadius(R0, H, r.y0) * 0.85, r.y0, r.d, r.apex);
-        this.pRoot.set4('aRoot2', i, r.w, H, R0, 0);
+        this.pRoot.set4('aRoot2', i, r.w, H, R0, rootY[k] - 25);
       } else this.pRoot.setMatrix(i, null);
       this.pRoot.setColor(i, col);
       this.pRoot.set4('aTr', i, t0, dir, t.ph + k * 0.137, 0);
@@ -980,6 +1031,28 @@ export class NeonForest implements FeatureSystem {
       this.pShroom.set4('aTr', i, t0, dir, t.ph + k * 0.31, 0);
     }
     this.pShroom.dirty(sl * SB, SB);
+  }
+
+  /** Ground under every root foot, relative to the base (sampled once per titan, ±150 m). */
+  private rootFeet(t: Tree): Float64Array {
+    if (t.rootY) return t.rootY;
+    const L = this.layout(t);
+    const s = t.s;
+    const out = (t.rootY = new Float64Array(L.roots.length));
+    const o = this.ctx.origin.offset;
+    for (let k = 0; k < L.roots.length; k++) {
+      const r = L.roots[k];
+      _v.set(Math.cos(r.a) * r.d, 0, Math.sin(r.a) * r.d).applyAxisAngle(UP, s.yaw);
+      let g = s.ay;
+      try {
+        const gg = this.ctx.world.groundHeightAt(s.ax + _v.x - o.x, s.az + _v.z - o.z);
+        if (Number.isFinite(gg)) g = gg;
+      } catch {
+        /* streaming */
+      }
+      out[k] = Math.max(-150, Math.min(150, g - s.ay));
+    }
+    return out;
   }
 
   /** Tier k's hub frame (group space, follows its segment) → out. Needs segDeltas(t) first. */
@@ -1122,6 +1195,10 @@ export class NeonForest implements FeatureSystem {
     t.body = body;
     t.colH.length = 0;
     t.colSeg.length = 0;
+    t.colKind.length = 0;
+    t.colPod.length = 0;
+    let kind = 0;
+    let pod = -1;
     const add = (cd: RAPIER.ColliderDesc, seg: number, material: 'glass' | 'foliage' | 'plastic') => {
       cd.setCollisionGroups(groups(G.WORLD)).setFriction(0.8);
       try {
@@ -1129,6 +1206,8 @@ export class NeonForest implements FeatureSystem {
         this.ctx.physics.tag(c, { kind: 'building', material, data: { neonforest: s.id } });
         t.colH.push(c.handle);
         t.colSeg.push(seg);
+        t.colKind.push(kind);
+        t.colPod.push(pod);
       } catch {
         /* degenerate */
       }
@@ -1151,20 +1230,35 @@ export class NeonForest implements FeatureSystem {
       }
       add(R.ColliderDesc.cylinder((y1 - y0) / 2, r).setTranslation(0, (y0 + y1) / 2, 0), k, 'glass');
     }
+    kind = 1;
     for (let k = 0; k < t.tiers.length; k++) {
       if (t.tierGone[k]) continue;
       const tr = t.tiers[k];
       const dr = petalDrop(tr, tr.r);
       add(R.ColliderDesc.cylinder(Math.max(8, dr / 2), tr.r * 0.96).setTranslation(0, tr.y - dr / 2, 0), segOf(tr.y, H), 'foliage');
     }
-    for (const r of L.roots) {
+    // pods: shootable (weapons only hit colliders), a crash into one pops it
+    kind = 2;
+    for (let k = 0; k < L.pods.length; k++) {
+      const p = L.pods[k];
+      if (t.podGone![k] || t.tierGone[p.t]) continue;
+      const tr = t.tiers[p.t];
+      pod = k;
+      add(R.ColliderDesc.ball(p.s).setTranslation(Math.cos(p.a) * p.rr, tr.y - petalDrop(tr, p.rr) - p.hang, Math.sin(p.a) * p.rr), segOf(tr.y, H), 'glass');
+    }
+    pod = -1;
+    kind = 3;
+    const rootY = this.rootFeet(t);
+    for (let ri = 0; ri < L.roots.length; ri++) {
+      const r = L.roots[ri];
       // the outer leg of the arch (cars drive under the rest)
       const x0 = trunkRadius(R0, H, r.y0) * 0.85;
+      const fy = rootY[ri] - 25;
       const P1x = 0.5 * (x0 + r.d);
-      const P1y = 2 * r.apex - 0.5 * (r.y0 - 25);
+      const P1y = 2 * Math.max(r.apex, fy + 60) - 0.5 * (r.y0 + fy);
       const bz = (tt: number, out: THREE.Vector3) => {
         const it = 1 - tt;
-        return out.set(it * it * x0 + 2 * tt * it * P1x + tt * tt * r.d, it * it * r.y0 + 2 * tt * it * P1y + tt * tt * -25, 0);
+        return out.set(it * it * x0 + 2 * tt * it * P1x + tt * tt * r.d, it * it * r.y0 + 2 * tt * it * P1y + tt * tt * fy, 0);
       };
       for (const [ta, tb] of [[0.38, 0.7], [0.7, 1.0]]) {
         bz(ta, _v);
@@ -1187,6 +1281,7 @@ export class NeonForest implements FeatureSystem {
         );
       }
     }
+    kind = 4;
     for (let k = 0; k < L.shrooms.length; k++) {
       const m = L.shrooms[k];
       const gy = (t.shroomY?.[k] ?? s.ay) - s.ay;
@@ -1233,6 +1328,8 @@ export class NeonForest implements FeatureSystem {
     }
     t.colH.length = 0;
     t.colSeg.length = 0;
+    t.colKind.length = 0;
+    t.colPod.length = 0;
   }
 
   /** Collider handles of the trunk segments ≥ from (or one segment) on / off. */
@@ -1274,8 +1371,11 @@ export class NeonForest implements FeatureSystem {
         const y = s.ay + tr.y - petalDrop(tr, p.rr) - p.hang;
         parts.push({ offset: new THREE.Vector3(Math.cos(p.a) * p.rr, y - cy, Math.sin(p.a) * p.rr), half: new THREE.Vector3(p.s, p.s * 1.25, p.s), hp: NF.podHp, material: 'neon' });
       }
+      const ccols: number[] = [];
+      for (let k = 0; k < t.colH.length; k++) if (t.colKind[k] === 1 || t.colKind[k] === 2) ccols.push(t.colH[k]);
       try {
         t.dmgC = dmg.register({
+          colliders: ccols.length ? ccols : undefined,
           kind: 'tree', material: 'neon', center: new THREE.Vector3(s.ax - o.x, cy, s.az - o.z), half: new THREE.Vector3(rMax, 0.5 * (s.H + 20 - yLo), rMax), yaw: s.yaw,
           hp: Infinity, parts, owner: t, resist: { crush: 0.002 }, noTarget: true, height: s.H,
           onHit: () => {},
@@ -1297,7 +1397,7 @@ export class NeonForest implements FeatureSystem {
         parts.push({ offset: new THREE.Vector3(0, s.ay + y - cy, 0), half: new THREE.Vector3(r, s.H / n / 2, r), hp: NF.bandHp, material: 'neon' });
       }
       const cols: number[] = [];
-      for (let k = 0; k < t.colH.length; k++) if (t.colSeg[k] >= 0) cols.push(t.colH[k]);
+      for (let k = 0; k < t.colH.length; k++) if (t.colKind[k] === 0) cols.push(t.colH[k]);
       try {
         t.dmgT = dmg.register({
           kind: 'tree', material: 'neon', center: new THREE.Vector3(s.ax - o.x, cy, s.az - o.z), half: new THREE.Vector3(s.R0 * 1.25, s.H / 2, s.R0 * 1.25), yaw: s.yaw,
@@ -1461,6 +1561,12 @@ export class NeonForest implements FeatureSystem {
       reportError('[neonforest] shockwave failed', err);
     }
     this.colorRing(p, t.col, NF.landReach * 0.6);
+    // the neon realm answers a landing titan: bass drop (flash, surge, glitch)
+    try {
+      ctx.features.neon?.drop(p, 300);
+    } catch {
+      /* realm off */
+    }
     try {
       (ctx.fx as unknown as { flash?: (x: number, y: number, z: number, peak: number, decay: number, dist: number, delay?: number, r?: number, g?: number, b?: number) => void }).flash?.(p.x, p.y + 60, p.z, 9, 1.6, 2200, 0, col.r, col.g, col.b);
     } catch {
@@ -1801,7 +1907,8 @@ export class NeonForest implements FeatureSystem {
     }
     if (this.blastN++ < 6 && this.ctx.fx.blast) {
       try {
-        this.ctx.fx.blast({ position: pl.clone(), radius: Math.max(14, p.s * 1.2), tier: 'medium', style: 'neon', source: 'neonforest.pod', fires: false, chunks: false });
+        // < 30 m: a chain must not strobe the realm's bass drop
+        this.ctx.fx.blast({ position: pl.clone(), radius: Math.min(26, Math.max(14, p.s * 1.2)), tier: 'medium', style: 'neon', source: 'neonforest.pod', fires: false, chunks: false });
       } catch (err) {
         reportError('[neonforest] pod blast failed', err);
       }
@@ -1835,6 +1942,13 @@ export class NeonForest implements FeatureSystem {
       t.podChain![j] = chainId;
       if (ch) ch.pending++;
       this.popTrees.add(t);
+    }
+    // its collider goes
+    const w = this.ctx.physics.world;
+    if (w) for (let c = 0; c < t.colH.length; c++) {
+      if (t.colPod[c] !== k) continue;
+      const col = w.getCollider(t.colH[c]);
+      if (col && col.isEnabled()) col.setEnabled(false);
     }
     // instance
     if (t.slot >= 0) {

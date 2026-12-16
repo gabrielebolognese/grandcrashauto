@@ -16,6 +16,7 @@ import { nearestDistrictOf } from '../../terrain/neon/districts';
 import { NEON_DISTRICT_ICONS, NEON_DISTRICT_NAMES, neonDistrictIndex } from '../../terrain/neon/kit';
 import { len2, len3 } from '../../core/math';
 import { NF } from './config';
+import { fetchCorridors } from '../../terrain/gen/carve';
 import { GROVE, NeonForest } from './NeonForest';
 import { Pollen } from './pollen';
 
@@ -353,6 +354,11 @@ function fellCommand(args: string[], ctx: GameContext): string {
     const z = parseFloat(w[ti + 2] ?? '');
     if (Number.isFinite(x) && Number.isFinite(z)) dir = new THREE.Vector3(x - t.s.ax, 0, z - t.s.az);
     else if (w[ti + 1] === 'me' || w[ti + 1] === 'camera') dir = new THREE.Vector3(p.x - t.s.ax, 0, p.z - t.s.az);
+    else if (w[ti + 1] === 'road' || w[ti + 1] === 'highway') {
+      const r = nearestRoad(t.s.ax, t.s.az, 2200);
+      if (!r) return 'error: no highway within 2.2 km of that titan (fell nearest towards <x> <z>)';
+      dir = new THREE.Vector3(r.x - t.s.ax, 0, r.z - t.s.az);
+    }
   }
   const di = w.indexOf('dir');
   if (di >= 0) {
@@ -363,6 +369,23 @@ function fellCommand(args: string[], ctx: GameContext): string {
     }
   }
   return sys.fell(t, dir);
+}
+
+/** Nearest highway point to an ABSOLUTE point within `reach` m (the pure corridor network), or null. */
+function nearestRoad(x: number, z: number, reach: number): { x: number; z: number; d: number } | null {
+  let best: { x: number; z: number; d: number } | null = null;
+  for (const g of fetchCorridors(x - reach, z - reach, x + reach, z + reach)) {
+    const dx = g.bx - g.ax;
+    const dz = g.bz - g.az;
+    const l2 = dx * dx + dz * dz;
+    let t = l2 > 1e-9 ? ((x - g.ax) * dx + (z - g.az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const qx = g.ax + dx * t;
+    const qz = g.az + dz * t;
+    const d = len2(qx - x, qz - z);
+    if (d <= reach && (!best || d < best.d)) best = { x: qx, z: qz, d };
+  }
+  return best;
 }
 
 function podsCommand(args: string[], ctx: GameContext): string {
@@ -378,7 +401,7 @@ const DOC_NF =
   'the neon titan forest (B26, ring 3 due south, eternal night): 1–2 km glowing trees in five colour groves. goto = teleport between two giants of that colour (air) or onto the forest floor (ground)';
 
 registerAgentCommand(NAME, (a, r, ctx) => neonforestCommand(a, r, ctx), DOC_NF, { feature: NAME, aliases: ['neontitans'] });
-registerAgentCommand('fell', (a, _r, ctx) => fellCommand(a, ctx), 'fell [nearest | aim | heart | <id>] [towards <x> <z> | towards me | dir <deg>] · fell a neon titan: it topples for ~30 s (D03), lands with a coloured shock ring and leaves a glowing log', { feature: NAME });
+registerAgentCommand('fell', (a, _r, ctx) => fellCommand(a, ctx), 'fell [nearest | aim | heart | <id>] [towards <x> <z> | towards me | towards road | dir <deg>] · fell a neon titan: it topples for ~30 s (D03), lands with a coloured shock ring and leaves a glowing log (towards road = across the nearest highway)', { feature: NAME });
 // `pods` belongs to the violet forest (B14): ours is `podpop` (+ `neonforest pods pop`)
 registerAgentCommand('podpop', (a, _r, ctx) => podsCommand(a[0] === 'pop' ? a.slice(1) : a, ctx), 'podpop [nearest] · pop the neon seed pod nearest the camera: its whole branch goes off in a chain of neon blasts and the bare branch drops its petals (also: neonforest pods pop)', { feature: NAME });
 
@@ -501,6 +524,13 @@ class HeartTrigger {
       /* fx */
     }
     this.nf.colorRing(p, HEART_COL, 2400);
+    // the realm's bass drop (flash, surge, glitch) + its sub-bass sweep
+    try {
+      ctx.features.neon?.drop(p, 220);
+    } catch {
+      /* realm off */
+    }
+    ctx.events.emit('neon.sfx', { kind: 'drop', gain: 1 });
     ctx.events.emit('neonforest.heart', { position: p.clone() });
     ctx.events.emit('toast', { text: '💗 You flew into the Heart Tree · the whole forest answers' });
     // every pod within 3 km goes off in a cascade, nearest first

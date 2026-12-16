@@ -445,7 +445,7 @@ export function ntLayout(s: NTSite, vineMul = 1): NTLayout {
   // pods: 3–6 per branch along a radial line under a tier, 2–5 branches (12–30 pods)
   const pods: NTPod[] = [];
   const clusters: { t: number; a: number }[] = [];
-  const target = 12 + Math.floor(rnd() * 19);
+  const target = 12 + Math.floor(rnd() * 15);
   let guard = 0;
   while (pods.length < target && guard++ < 12) {
     const ti = Math.floor(rnd() * Math.max(1, tiers.length - 1));
@@ -453,9 +453,10 @@ export function ntLayout(s: NTSite, vineMul = 1): NTLayout {
     const a = rnd() * Math.PI * 2;
     const cl = clusters.length;
     clusters.push({ t: ti, a });
-    const m = Math.min(target - pods.length, 3 + Math.floor(rnd() * 4));
+    // 4–6 pods per branch: shooting one sets off a chain of ≥ 4
+    const m = Math.max(Math.min(target - pods.length, 4 + Math.floor(rnd() * 3)), 4);
     let rr = t.rIn + (t.r - t.rIn) * (0.22 + 0.2 * rnd());
-    for (let q = 0; q < m; q++) {
+    for (let q = 0; q < m && pods.length < 30; q++) {
       const sz = 10 + rnd() * 20;
       pods.push({ t: ti, a: a + (rnd() - 0.5) * 0.04, rr, s: sz, hang: 8 + rnd() * 14 + sz, cl });
       rr += 22 + sz * 0.6 + rnd() * 8; // ≤ 40 m apart: the whole branch goes off in a chain

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 410 · 2026-12-16
+Endpoint version: 411 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1094,8 +1094,9 @@ Commands:
 - `neonforest goto <pink|green|cyan|orange|violet|heart> [air|ground] [agl N] [speed S] [wraith|car]` — teleport
   1.8 km out heading BETWEEN two giants of that grove (air, default 400 m), onto the forest floor facing a trunk
   (ground), or level with the Heart Tree's core 2.4 km out (heart). `wraith` arrives in the Wraith jet at 250 m/s.
-- `fell [nearest | aim | heart | <id>] [towards <x> <z> | towards me | dir <deg>]` — fell a titan (aim = the one you
-  look at); default direction: across your view.
+- `fell [nearest | aim | heart | <id>] [towards <x> <z> | towards me | towards road | dir <deg>]` — fell a titan
+  (aim = the one you look at); default direction: across your view; `towards road` drops it across the nearest
+  highway (within 2.2 km).
 - `podpop [nearest]` (= `neonforest pods pop`; `pods` is the violet forest's) — pop the pod nearest the camera (its branch chains).
 - `neonforest status` → `{trees, lod0, lod1, imp, falling, fallen, popped, petals, colliders, heart:{x,z,id}, weight,
   nearest, pollen}` · `neonforest list` · `neonforest petals` (shed a tier) · `neonforest pollen [here]` ·
@@ -1105,7 +1106,9 @@ Commands:
   Heart Tree. God → Chaos → Neon titan forest: fell nearest / fell the one you look at / pop a pod branch / pollen
   storm / fly to the Heart Tree. Phone: a FELL TITAN button shows near a giant.
 
-Filmable scene: `neonforest goto pink air 400; fly wraith; speed 280; wait 8; fell nearest; cam director; wait 40`.
+Filmable scenes: `neonforest goto pink air 400; fly wraith; speed 280; wait 8; fell nearest; cam director; wait 40` ·
+`neonforest goto cyan ground car; fell nearest towards road; wait 35` (a 1–2 km tree across the highway, then drive
+along the glowing log) · `neonforest goto heart wraith speed 200` (fly straight into the core).
 
 ### C01 · People of the world (character system)
 
@@ -5570,6 +5573,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v411 · 2026-12-16:** Neon titan forest polish: pods now have colliders so any gun or missile pops them (branches of 4–6 chain-pop), vines whip away as a jet tears past, glowing halos on pods without bloom, root arches follow slopes, and landings + the Heart Tree fire the neon realm's bass drop. Try 'neonforest goto cyan ground car; fell nearest towards road' to drop a titan across the highway.
 
 - **v410 · 2026-12-16:** Ring 3 due south now grows a neon forest of 1–2 km glowing titans in five colour groves under the eternal neon night: shoot a pod and its branch chain-pops, hit a canopy and petals glide down, hit a trunk hard enough and it falls for 30 s and lands as a glowing log. Try it: Tab → Teleport → Neon titan forest (or 'neonforest goto pink air 400 wraith'), then Tab → Chaos → Fell the nearest titan.
 

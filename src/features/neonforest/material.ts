@@ -28,6 +28,9 @@ export const NF_UNIFORMS = {
   uNFHeartV: { value: 2400 },
   /** Sap speed (m/s). */
   uNFSap: { value: 120 },
+  /** Vine whip: the player's LOCAL position + radius (0 = off) and velocity (m/s): vines bend away as a jet passes. */
+  uNFWhip: { value: new THREE.Vector4(0, -1e6, 0, 0) },
+  uNFWhipV: { value: new THREE.Vector3() },
 };
 
 function shared(): Record<string, THREE.IUniform> {
@@ -251,7 +254,7 @@ void main() {
 `;
 
 /** Root arch (LOD0): a tube along a quadratic Bézier in the instance's XY plane (outward +X). aRoot = (x0, y0, d,
- *  apex), aRoot2 = (width, H, R0, -). Also the Heart Tree's cage ribs (same shape, other numbers). */
+ *  apex), aRoot2 = (width, H, R0, foot y: the ground under its foot, relative to the tree base, minus the burial). */
 const ROOT_VERT = /* glsl */ `
 ${VERT_LIB}
 ${BARK_VARY}
@@ -262,8 +265,8 @@ attribute vec4 aTr;
 void main() {
   float t = position.x;
   vec2 P0 = aRoot.xy;
-  vec2 P2 = vec2(aRoot.z, -25.0);
-  vec2 P1 = vec2(0.5 * (P0.x + P2.x), 2.0 * aRoot.w - 0.5 * (P0.y + P2.y));
+  vec2 P2 = vec2(aRoot.z, aRoot2.w);
+  vec2 P1 = vec2(0.5 * (P0.x + P2.x), 2.0 * max(aRoot.w, aRoot2.w + 60.0) - 0.5 * (P0.y + P2.y));
   float it = 1.0 - t;
   vec2 B = it * it * P0 + 2.0 * t * it * P1 + t * t * P2;
   vec2 T = normalize(2.0 * it * (P1 - P0) + 2.0 * t * (P2 - P1));
@@ -501,6 +504,8 @@ ${OUT}
 
 const VINE_VERT = /* glsl */ `
 ${VERT_LIB}
+uniform vec4 uNFWhip;
+uniform vec3 uNFWhipV;
 attribute vec4 aVine;
 attribute vec4 aTr;
 varying vec2 vV;
@@ -516,6 +521,18 @@ void main() {
   float lean = s * s * L * 0.012;
   vec3 p = anchor + vec3(sin(uTime * 0.6 + ph + s * 2.2) * amp + uWind.x * lean, -s * L, cos(uTime * 0.43 + ph * 1.7 + s * 1.3) * amp * 0.6 + uWind.z * lean);
   vec3 T = normalize(vec3(cos(uTime * 0.6 + ph + s * 2.2) * aVine.w * 2.0 * s * 2.2 / max(L, 1.0) + uWind.x * 0.024 * s, -1.0, uWind.z * 0.024 * s));
+  // a jet tearing past whips the strands along and away (the anchor end stays put)
+  if (uNFWhip.w > 0.0) {
+    vec3 dv = p - uNFWhip.xyz;
+    float dd = length(dv);
+    if (dd < uNFWhip.w) {
+      float k = (1.0 - dd / uNFWhip.w);
+      k *= k * min(1.0, s * 4.0);
+      float sp = min(1.0, length(uNFWhipV) / 120.0);
+      vec3 vd = length(uNFWhipV) > 1.0 ? normalize(uNFWhipV) : vec3(0.0);
+      p += (vd * 55.0 * sp + (dd > 0.5 ? dv / dd : vec3(0.0)) * 22.0) * k;
+    }
+  }
   vec3 V = normalize(cameraPosition - p);
   vec3 side = cross(T, V);
   float sl = length(side);
@@ -810,6 +827,37 @@ ${OUT}
 }
 `;
 
+// ─────────────────────────────── pod halos (no bloom) ───────────────────────────────
+
+/** Additive shell around every pod (and the Heart's core) for tiers without bloom: bright in the middle, soft rim. */
+const HALO_VERT = /* glsl */ `
+${VERT_LIB}
+attribute vec4 aTr;
+varying float vA;
+void main() {
+  vec3 lp = position * vec3(2.3, 2.7, 2.3);
+  vec4 wp = modelMatrix * instanceMatrix * vec4(lp, 1.0);
+  vec3 n = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+  vec3 V = normalize(cameraPosition - wp.xyz);
+  vA = pow(abs(dot(n, V)), 1.8) * (1.0 + 0.25 * sin(uTime * 2.2 + aTr.z * 6.283));
+  vW = wp.xyz;
+  vCol = nfInstCol();
+  vFd = nfFade(aTr.xy);
+  gl_Position = nfProject(vW);
+}
+`;
+
+const HALO_FRAG = /* glsl */ `
+${FRAG_LIB}
+varying float vA;
+void main() {
+  nfDither(vFd);
+  float hz = hazeAmount(vDist, cameraPosition.y, vW.y, uFogFar);
+  gl_FragColor = vec4(vCol * vA * 0.5 * (1.0 - 0.8 * hz) * uNFGlow, 1.0);
+${OUT}
+}
+`;
+
 // ─────────────────────────────── factories ───────────────────────────────
 
 function make(name: string, vert: string, frag: string, side: THREE.Side = THREE.FrontSide): THREE.ShaderMaterial {
@@ -827,6 +875,7 @@ export interface NFMaterials {
   vine: THREE.ShaderMaterial;
   lod1: THREE.ShaderMaterial;
   imp: THREE.ShaderMaterial;
+  halo: THREE.ShaderMaterial;
 }
 
 export function createMaterials(): NFMaterials {
@@ -840,5 +889,12 @@ export function createMaterials(): NFMaterials {
     vine: make('neonforest.vine', VINE_VERT, VINE_FRAG, THREE.DoubleSide),
     lod1: make('neonforest.lod1', LOD1_VERT, LOD1_FRAG, THREE.DoubleSide),
     imp: make('neonforest.impostor', IMP_VERT, IMP_FRAG, THREE.DoubleSide),
+    halo: (() => {
+      const m = make('neonforest.podHalo', HALO_VERT, HALO_FRAG);
+      m.transparent = true;
+      m.depthWrite = false;
+      m.blending = THREE.AdditiveBlending;
+      return m;
+    })(),
   };
 }

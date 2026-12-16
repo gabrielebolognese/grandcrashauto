@@ -45,7 +45,13 @@ export class Pollen {
   init(): void {
     const [a, b] = NF.pollen.every;
     this.nextT = a * 0.5 + Math.random() * (b - a) * 0.5;
-    this.off = this.ctx.events.on('blast', (e) => this.onBlast(e.position, e.radius));
+    const offA = this.ctx.events.on('blast', (e) => this.onBlast(e.position, e.radius));
+    // lightning sets it off too
+    const offB = this.ctx.events.on('strike', (e) => this.onBlast(e.position, 40));
+    this.off = () => {
+      offA();
+      offB();
+    };
   }
 
   dispose(): void {

@@ -415,6 +415,40 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `eruption go air`, escalateAfter 38 (the climax escalates the dive's answer into a paroxysm).
   - Unverified in a browser (user rule: no smoke): the lake shader, the blob look, the autopilot geometry.
 
+- **B26 Neon titan forest** — def `src/terrain/biomes/defs/b26-neontitan.ts` (dark floor, ground style `veins` =
+  the mycelium fallback (vertex colour = dimmed grove colour, the veins glow with it), per-grove glowing fungi +
+  light-reeds, light rivers via `water.glow: 3`, `sky: { preset: 'neon', forceNight: true }`, `live: 'neonforest'`;
+  W04's neonTitan rule kept as a placeholder `chance: 0, reach: 1` so B14's `late` giant salts don't shift), pure
+  sites/layouts `src/terrain/neontitan/gen.ts` (MAIN THREAD: imports field/height/carve; 700 m cells p 0.55,
+  jitter 0.72 + symmetric 420 m spacing rule, salts 4700+, 4 km uniform-block skip, ground / water / slope /
+  `fetchCorridors` acceptance, Heart Tree per 20 km cell (3 km, others keep 1.2 km away), grove = B23 district),
+  live module `src/features/neonforest/` (feature `neonforest`, postVehicle order 2, ids ['B26']):
+  - `NeonForest.ts`: sliced scan (ctx.tasks 'neonforest', nearest cells first, heart cells first), records stay
+    while damaged. THREE representations, TIME-based dithered cross-fades (`aTr.xy` = start game-time, dir ±1:
+    complementary Bayer cells; both instances of a swap start the same frame): impostors (1 draw, procedural
+    ellipse tiers + trunk + vines in the fragment shader), LOD1 (1 draw, ~640 tris, tier data in instance attrs
+    aT0..aT2), full model in fixed SLOT BLOCKS of 6 part meshes (trunk segs TB 8, roots 12, tiers 6, pods 32,
+    vines+stalks 120, mushrooms 12 per slot; hidden = zero matrix). All meshes in ONE top-level group (core shifts
+    it); instances written as abs − (origin + group pos); `rebaseIfFar` past 40 km. `Pool` = instanced attrs +
+    one dirty range per frame (setUpdateRange).
+  - Physics for the nearest standing titans (≤ 6, 1.5 km): one fixed body (trunk cylinder per D03 segment, the
+    heart's core band left open, tier slabs, outer root-leg capsules, mushroom stems), D01 canopy (tiers + pods,
+    resist crush 0.002) + D01 trunk (100 m bands, bandHp 900, owns the trunk colliders, resist crush 1e-6 +
+    minAmount tiny → onHit counts crush blows: 3 × 0.4 = domino) and ONE D03 structure (stump, cut, A, cut, B, cut,
+    C; hp ∞, NO colliders handed to D03 (D01 colliderMap is one destructible per handle: the trunk D01 must own
+    them); we disable falling segments' colliders in onFall). A dead band → `st.breakSegment(cut below it, hit)`
+    (falls away from the hit). `fell()` = `topple(dir, { segment: 1 })`; `t.pin` keeps physics while D03 has the
+    request queued. Fall: parts ride their segment (SEGD = now · rest⁻¹), parasols fold by the top's tilt, vines hang
+    in world space; landing: F02 ring + grove-coloured glow ring + pods pop along the log + tiers burst into petals.
+  - `petals.ts` (≤ 256 gliders, CPU leaf sim, ABSOLUTE), `pollen.ts` (fx glow pool cloud + ignition wave),
+    HeartTrigger in index.ts (core fly-in: slow-mo, flash, forest-wide wave `uNFHeart`, pod cascade).
+  - Commands `neonforest …`, `fell …`, `podpop` (`pods` is B14's!), places neonforest.<colour>/heart, god items
+    (Chaos → Neon titan forest), phone context button FELL TITAN, Codex B26, `?nftest`.
+  - The one B26 smoke run (`--params nftest --scenario idle --seconds 70`): caught a fragment shader using a
+    vertex-only function (impostor `nfTrunkR`) + the `pods` command clash (both fixed); the run ended inside the
+    teleport warp, so the LOD0 / LOD1 / petal / pod shaders are UNVERIFIED in a browser (re-read for cross-stage
+    symbols when editing: VERT_LIB and FRAG_LIB are separate).
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
