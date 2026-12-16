@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 501 · 2026-12-16
+Endpoint version: 502 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6723,6 +6723,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v502 · 2026-12-16:** A full-speed jumbo now brings down any landmark (pyramids, skulls, arches and cooling towers included). Try: landmark go skull; fly jumbo target landmark nearest in 12.
 
 - **v501 · 2026-12-16:** Giant 300–600 m tesla towers now stand in lines across the storm realm, zapping anything within 400 m. Knock one down (or try: tesla go, then tesla topple nearest) and the whole line overloads, tower after tower blowing in blue novas.
 
