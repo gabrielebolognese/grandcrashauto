@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 596 · 2026-12-16
+Endpoint version: 597 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7834,6 +7834,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v597 · 2026-12-16:** Battery saver (Settings → Graphics, or the battery command) now keeps physics at 60 steps per second even when a 30 fps frame runs long; the daily phone tour checks every menu and mode.
 
 - **v596 · 2026-12-16:** Codex for vehicle weapon mounts now points at the garage Weapons tab and the Armed chasers button.
 

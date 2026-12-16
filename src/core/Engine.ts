@@ -327,7 +327,9 @@ export class Engine {
     // Z02: adaptive sub-step cap: as many steps as the running cost of one step fits in CONFIG.physics.stepBudgetMs
     // (at least 1, at most maxSubSteps; film mode keeps them all, it must advance exactly dt)
     const maxSteps = this.filming ? CONFIG.physics.maxSubSteps : Math.min(CONFIG.physics.maxSubSteps, this.subStepCap);
-    const budget = CONFIG.physics.stepBudgetMs;
+    // Z07-b: the budget is per 60 Hz frame; under a frame cap (battery saver 30 fps) a frame carries 2+ steps by
+    // design, so the budget scales with it (else a 40 ms frame lost its 3rd step: tour 52.6 steps / s, not 60)
+    const budget = CONFIG.physics.stepBudgetMs * Math.max(1, this.minFrameMs * 0.06);
     const cap = this.filming || !(budget > 0) ? maxSteps : Math.max(1, Math.min(maxSteps, Math.floor(budget / Math.max(0.25, this.stepMs))));
     const tf0 = performance.now();
     const guard = !this.filming && budget > 0;

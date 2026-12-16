@@ -393,6 +393,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     modes, extra modes only until 150 s, owners per over-budget screen. Decision (blind, from the Z03 phone audit
     owners): mobileScale view 0.75 → 0.7, density 0.7 → 0.65.
 
+- **Z07-b restructured phone tour** (2026-12-16, the task's one smoke, `--gpu`, real GPU): wall 139 s (+ boot),
+  13 screens (car, plane, foot, god, codex, map, slowmo, hero, editor, machine, heli, train, ship): none skipped.
+  city-drive (fresh world, downtown) 128 calls OK, **493k tris OVER** (rails 31/113k T6, world 21/113k T5, airports
+  23/58k T5 seen from downtown, terrain 20/25k; rails also JS p95 22 ms on phone) → asks T6 / T5 / T3 sent; re-check in
+  the next daily tour. chain 134 / 391k. Battery saver: p50 33.4 ms but 52.6 steps/s: the Z02 step budget (14 ms per
+  60 Hz frame) cut the 3rd step of 40 ms frames → Engine scales `stepBudgetMs` by minFrameMs × 0.06 (≥ 1). Overlaps:
+  3 false positives (DEBUG tab = ?debug only, now skipped; god-menu codex sheet `.gm-sheet` added to the covered
+  list). Codex TRY IT caption follows `input.lastDevice` (pc until the first touch): fine on real phones.
+
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
   controllers can't move it; owners' JS calls thaw it. Never cache "isFixed() at creation" assumptions in core.

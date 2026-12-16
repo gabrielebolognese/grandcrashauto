@@ -59,9 +59,10 @@ const overlapJs = `
     if (!top) return false;
     if (top === e || e.contains(top) || top.contains(e)) return true;
     // pointer-events: none pieces (HUD cards) are skipped by elementFromPoint: count them only when nothing opaque covers them
-    return getComputedStyle(e).pointerEvents === 'none' && !top.closest('.god-menu, .gm, .codex, .map-screen, .panel, .ctx-lost');
+    return getComputedStyle(e).pointerEvents === 'none' && !top.closest('.god-menu, .gm, .gm-sheet, .codex, .map-screen, .panel, .ctx-lost');
   };
-  const els = [...document.querySelectorAll(sel)].filter(seen);
+  // the DEBUG tab exists only under ?debug (the smoke URL), never on a player's phone
+  const els = [...document.querySelectorAll(sel)].filter((e) => !e.closest('.dbg-tab, .dbg-panel') && seen(e));
   const name = (e) => (e.id ? '#' + e.id : (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).slice(0, 2).join('.') : e.tagName.toLowerCase())) + (e.textContent ? ' "' + e.textContent.trim().replace(/\\s+/g, ' ').slice(0, 16) + '"' : '');
   const out = [];
   for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
