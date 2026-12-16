@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 633 · 2026-12-17
+Endpoint version: 634 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8339,6 +8339,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v634 · 2026-12-17:** Ring 3 east-south-east is now Pastel Sugarlands: pink sugar dunes, stacked layer-cake mountains with dripping icing (the Great Layer Cake has a cherry on top), lollipop groves, gumdrops, candy canes, marshmallow boulders, jelly cubes, cupcake villages and cotton-candy farms. Try: biome go candy (or Teleport → Biomes).
 
 - **v633 · 2026-12-17:** Land jets on the Dominion: the hook drops by itself, catch a wire for a slow-mo TRAPPED beat, then full throttle taxis you to a catapult. Try 'carrier land' (autopilot flies the approach) or God menu → World → Ships → 'Me: trap landing'. Cook-off jets now blow apart into real wreck pieces.
 

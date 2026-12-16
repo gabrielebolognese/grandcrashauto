@@ -65,6 +65,7 @@ const MAT_SURF: Record<ModelRecipe['mat'], SurfaceMaterial> = { foliage: 'wood',
 
 function lookOfRecipe(key: string, r: ModelRecipe, mode: BreakMode): DebrisLook {
   if (mode === 'pop') return key.startsWith('candy') ? 'candy' : 'voxel';
+  if (key.startsWith('candy.') && r.mat !== 'foliage') return 'candy'; // T4 hook (B18): every sugarlands thing breaks into candy chips
   return r.mat === 'glass' ? 'crystal' : r.mat === 'glow' ? 'glass' : r.mat === 'foliage' ? 'foliage' : r.mat === 'rock' ? 'stone' : 'wood';
 }
 
