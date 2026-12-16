@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 439 · 2026-12-16
+Endpoint version: 440 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1148,6 +1148,44 @@ Commands:
 Filmable scenes: `neonforest goto pink air 400; fly wraith; speed 280; wait 8; fell nearest; cam director; wait 40` ·
 `neonforest goto cyan ground car; fell nearest towards road; wait 35` (a 1–2 km tree across the highway, then drive
 along the glowing log) · `neonforest goto heart wraith speed 200` (fly straight into the core).
+
+### B27 · Neon metropolis
+
+**Neon metropolis.** A city of light towers and light-trail expressways in eternal night. Its towers break floor by
+floor with their neon flickering out. `neoncity goto plaza air 300`, `neoncity goto expressway`.
+
+Ring 4, SSW beside the Neon Realm (`biome go neoncity`, or `neoncity goto plaza`): one metropolis on the centre of
+every neon-metropolis biome site, 6–10 km in radius, on a dead-flat black glass floor ruled by the glowing district grid.
+
+- **The skyline:** thousands of towers on street grids turned their own way in each colour district (Synth Pink, Toxic
+  Green, Ice Cyan, Sunset Orange, Ultraviolet: the realm's districts run on through the city). Heights follow
+  150 m + 1,050 m · (1 − d/R)^1.6 ± 20 %: 1.2 km downtown, 150 m at the edge. Five kinds: 12-sided needles with
+  setbacks and a beacon spire, slabs with setbacks, stepped ziggurats, twisted towers (70–200° of twist), ringed spires
+  whose tilted halo ring precesses slowly. Every edge and ledge is a line of neon in the district colour.
+- **Windows** pump in patterns: a giant EQUALIZER (bars 4 windows wide with white peaks, on the beat), digital rain
+  streaming down the columns, scanner bands climbing, ripples, calm offices. The skyline glows through the haze from
+  8 km (High), 5 km (Medium), 3 km (phones).
+- **Expressways:** two ring roads (30 m and 55 m up) and four diameters (55 m and 80 m) stacked over the plaza, ramping
+  down to the plains at the city edge (drive off the end of one). Glowing rails, lane dashes, pier columns with light
+  strips. **Light-trail traffic:** up to 2,048 streaks (white heads one way, red tails the other, a few neon cars)
+  flowing along every lane; the decks are solid within 650 m (drive them: `neoncity goto expressway`).
+- **Destruction:** slabs and ziggurats are D02 buildings: missiles, jets and jumbos fracture them slab by slab; the
+  chunks keep their neon edges, which flicker out floor by floor as the building pancakes. They stay down until
+  God → World → Restore (`neoncity restore`).
+- The neon night (retro sun, ringed planet, district haze) and the realm's beat run here too; big blasts trigger the
+  realm's bass drop; your car leaves a light trail.
+
+Commands:
+- `neoncity goto <plaza|top|expressway|powerplant|pink|green|cyan|orange|violet> [air|ground] [agl] [viper|wraith|car|foot]`
+  — `top` = level with the tallest tower's tip (`top ground` = on the roof of the tallest flat-topped tower, in your
+  vehicle), `expressway` = on the nearest expressway deck in the right-hand lanes, rolling at 25 m/s, `plaza` = over the
+  plaza facing the power plant.
+- `neoncity status` → `{towersStanding, towersDown, towersDrawn, powerOn, blackoutT, streaks, decks, metro}`;
+  `neoncity restore`.
+- Places: `neoncity.plaza`, `neoncity.top`, `neoncity.expressway`, `neoncity.powerplant`, `neoncity.district.<colour>`.
+
+Scene: `neoncity goto top air 900 viper; wait 3; cam director; wait 20` — a jet sliding past the tallest needle as the
+equalizer windows pump below, the expressway rivers of light under it.
 
 ### C01 · People of the world (character system)
 
@@ -5941,6 +5979,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v440 · 2026-12-16:** B27: a megacity in ring 4 (SSW, beside the Neon Realm): 1.2 km needle towers outlined in neon, equalizer windows pumping on the beat, three-level expressways full of light-trail traffic; slabs and ziggurats fracture with their neon flickering out. Tab → Teleport → Neon metropolis, or neoncity goto plaza air 300.
 
 - **v439 · 2026-12-16:** As Kestrel, F near a flying airliner or jumbo swoops him through a window into the cabin among screaming passengers: click a wall to smash out (the decompression sucks him out), Q bursts up through the roof, hold E at a window over the wing rips it off, F at the cockpit flies it (Q there = nosedive), V blinks out. Try: hero; hero board new jumbo.
 

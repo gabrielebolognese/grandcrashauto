@@ -82,7 +82,7 @@ for (let k = 0; k < 7; k++) {
   });
 }
 
-const holoPalm = {
+export const holoPalm = {
   mat: 'glow' as const,
   lods: 3 as const,
   height: 14,
@@ -97,7 +97,7 @@ const holoPalm = {
 };
 
 // data pylon: a dark monolith banded with light (falls over when hit)
-const dataPylon = {
+export const dataPylon = {
   mat: 'glow' as const,
   height: 36,
   breaks: 'topple' as const,
@@ -115,7 +115,7 @@ const dataPylon = {
 };
 
 // glow shard: a cluster of light-cones on the glass (shatters)
-const glowShard = {
+export const glowShard = {
   mat: 'glow' as const,
   height: 7,
   breaks: 'shatter' as const,

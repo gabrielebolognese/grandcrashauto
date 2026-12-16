@@ -1,0 +1,610 @@
+import * as THREE from 'three';
+import type RAPIER_T from '@dimforge/rapier3d-compat';
+import { CONFIG } from '../../config';
+import { reportError } from '../../core/debugOverlay';
+import { G, groups, RAPIER } from '../../core/Physics';
+import { warmMaterials } from '../../core/warm';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import type { LotSpec, SectionLike } from '../citydamage/types';
+import { NEON_UNIFORMS } from '../../terrain/neon/shader';
+import { NEON_DISTRICT_COLORS } from '../../terrain/neon/kit';
+import { NC } from './config';
+import { CELL, cellKey, genCell, K_NEEDLE, K_RING, K_SLAB, K_TWIST, K_ZIG, latticeMismatch, metrosNear, type Metro, type TowerCell } from './gen';
+import { createNeonFacadeMaterial, NC_UNIFORMS } from './materials';
+import { F_DOWN, F_HIDDEN, lin, TowerRenderer, type TowerDraw } from './Towers';
+import { Ways } from './Ways';
+
+/** One generated cell of the active metropolis + its runtime state. */
+export interface CellRec extends TowerDraw {
+  key: number;
+  /** Unique per session: lot ids = serial × 4096 + tower index (collider tags, D02 lots). */
+  serial: number;
+  /** Collider handles per tower (null = none). */
+  cols: (number[] | null)[];
+  /** D02 set (unregister) while registered. */
+  d02: (() => void) | null;
+  setName: string;
+  /** Any tower collider built (cheap "has physics" test). */
+  live: boolean;
+}
+
+const QUAL: Record<string, { draw: number; near: number; col: number; streaks: number }> = {
+  low: { draw: 3000, near: 800, col: 900, streaks: 512 },
+  medium: { draw: 5000, near: 1200, col: 1200, streaks: 1024 },
+  high: { draw: 8000, near: 1800, col: 1500, streaks: 2048 },
+};
+
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _hull = new Float32Array(64 * 3);
+
+/**
+ * B27 · Neon metropolis system (feature `neoncity`, postVehicle). Picks the metropolis around the focus (W02 site
+ * centres of the B27 biome: src/features/neoncity/gen.ts), generates its 1 km cells in a sliced background job,
+ * draws the towers (TowerRenderer) and the expressways + light-trail traffic (Ways), rebuilds instances when the
+ * camera moved / turned enough, keeps static colliders around the focus (towers ≤ 1.5 km, decks ≤ 600 m), registers
+ * the box-like towers with D02 per cell (neon facade chunk material, so fractured chunks keep glowing edges), keeps
+ * their destruction until a world restore.
+ */
+export class NeonCity implements FeatureSystem {
+  readonly name = 'neoncity';
+  metro: Metro | null = null;
+  readonly cells = new Map<number, CellRec>();
+  readonly towers: TowerRenderer;
+  readonly ways: Ways;
+  facade: THREE.MeshStandardMaterial | null = null;
+  /** Towers drawn after the last rebuild, cells generated / pending. */
+  drawn = 0;
+  pending = 0;
+  /** Towers destroyed (D02 down / D03 fallen) and standing (generated) — status. */
+  towersDown = 0;
+  private serial = 1;
+  private queue: number[] = [];
+  private jobOn = false;
+  private metroT = 0;
+  private colT = 0;
+  private rebuildT = 0;
+  private dirty = true;
+  private lastCam = new THREE.Vector3(1e9, 0, 0);
+  private lastQuat = new THREE.Quaternion();
+  private lastFocus = new THREE.Vector3(1e9, 0, 0);
+  private offs: (() => void)[] = [];
+  private bySet = new Map<string, CellRec>();
+  private warned = false;
+  /** Set by index.ts: called every update (holograms, power, …). */
+  onUpdate: ((dt: number) => void) | null = null;
+
+  constructor(readonly ctx: GameContext) {
+    this.towers = new TowerRenderer(ctx);
+    this.ways = new Ways(ctx);
+  }
+
+  // ─────────────────────────────── lifecycle ───────────────────────────────
+
+  init(): void {
+    // the beat: B23's realm clock (it runs wherever the neon sky is up, which is here too)
+    NC_UNIFORMS.uBeat = NEON_UNIFORMS.uNeonBeat;
+    this.towers.init();
+    this.ways.init();
+    try {
+      this.facade = createNeonFacadeMaterial();
+    } catch (err) {
+      reportError('[neoncity] neon facade failed', err);
+      this.facade = null;
+    }
+    const warm: { material: THREE.Material; instanced?: true | 'color'; geometry?: THREE.BufferGeometry }[] = [];
+    const mats = this.towers.materials();
+    for (let k = 0; k < mats.length; k++) warm.push({ material: mats[k], instanced: 'color', geometry: this.towers.meshes[k].geometry });
+    for (const m of this.ways.materials()) warm.push({ material: m, instanced: 'color', geometry: this.ways.deckGeometry() ?? undefined });
+    warmMaterials(this.ctx, warm);
+    const ev = this.ctx.events;
+    this.offs.push(
+      ev.on('qualityChanged', () => {
+        this.towers.setQuality(this.ctx.quality.level);
+        this.ways.setStreakCount(this.q().streaks);
+        this.dirty = true;
+      }),
+      ev.on('originShift', () => {
+        this.dirty = true;
+      }),
+      ev.on('citydamage.down', (e) => {
+        const c = this.bySet.get(e.set);
+        if (!c) return;
+        const q = e.lot % 4096;
+        if (q >= 0 && q < c.cell.n && !(c.flags[q] & F_DOWN)) {
+          c.flags[q] |= F_DOWN;
+          this.towersDown++;
+          this.dirty = true;
+        }
+      }),
+    );
+    const dmg = this.ctx.damage;
+    if (dmg) this.offs.push(dmg.onRestore((o) => (o && 'near' in o && o.near ? undefined : this.restoreAll())));
+  }
+
+  private readonly qOut = { draw: 0, near: 0, col: 0, streaks: 0 };
+  /** Radii / counts for the current quality (reused object: read it, don't keep it). */
+  private q(): { draw: number; near: number; col: number; streaks: number } {
+    const base = QUAL[this.ctx.quality.level] ?? QUAL.high;
+    const o = this.qOut;
+    o.draw = base.draw * Math.max(0.2, NC.drawMul);
+    o.near = base.near * Math.max(0.2, NC.drawMul);
+    o.col = base.col;
+    o.streaks = Math.min(base.streaks, NC.streaks);
+    return o;
+  }
+
+  /** Focus (controlled thing, else camera), ABSOLUTE. */
+  focusAbs(out: THREE.Vector3): THREE.Vector3 {
+    const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+    const o = this.ctx.origin.offset;
+    return out.set(f.x + o.x, f.y, f.z + o.z);
+  }
+
+  // ─────────────────────────────── per frame ───────────────────────────────
+
+  update(dt: number): void {
+    const ctx = this.ctx;
+    const o = ctx.origin.offset;
+    const f = this.focusAbs(_f);
+    const jump = (f.x - this.lastFocus.x) ** 2 + (f.z - this.lastFocus.z) ** 2 > 400 * 400;
+    this.lastFocus.copy(f);
+    // which metropolis (W02 lookups are memoized: cheap after the first call)
+    this.metroT -= dt;
+    if (this.metroT <= 0 || jump) {
+      this.metroT = 1;
+      this.pickMetro(f.x, f.z);
+    }
+    const m = this.metro;
+    const cam = ctx.engine.camera;
+    // per-frame uniforms
+    const el = ctx.engine.renderer.domElement;
+    NC_UNIFORMS.uPxAngle.value = ((cam.fov * Math.PI) / 180) / Math.max(200, el.height || 720);
+    NC_UNIFORMS.uEdgeW.value = NC.edgeW;
+    NC_UNIFORMS.uWinK.value = NC.windows;
+    NC_UNIFORMS.uGlowK.value = NC.glow;
+    NC_UNIFORMS.uSurge.value = Math.max(0, NC_UNIFORMS.uSurge.value - dt * 1.4);
+    const Q = this.q();
+    NC_UNIFORMS.uDrawDist.value = Q.draw;
+    this.ways.frame(o.x, o.z);
+    if (m) {
+      // colliders: decks ≤ 600 m (all at once after a jump: a car may land on a deck), towers ≤ 1.5 km (time-sliced)
+      this.ways.colliders(f.x, f.z, NC.deckColR, jump ? 1e9 : 24);
+      this.colT -= dt;
+      const d02 = this.colT <= 0 || jump;
+      if (d02) this.colT = 0.25;
+      this.towerColliders(f.x, f.z, Q.col, jump ? 3 : 0.9, d02 ? (jump ? 2 : 1) : 0);
+      // rebuild instances when the view changed enough
+      this.rebuildT -= dt;
+      const moved = cam.position.distanceToSquared(this.lastCam) > NC.rebuildMove * NC.rebuildMove;
+      const turned = 1 - Math.abs(cam.quaternion.dot(this.lastQuat)) > 1 - Math.cos((NC.rebuildTurnDeg * Math.PI) / 360);
+      if (this.dirty || jump || ((moved || turned) && this.rebuildT <= 0)) this.rebuild(Q);
+    }
+    this.onUpdate?.(dt);
+  }
+
+  private pickMetro(fx: number, fz: number): void {
+    const Q = this.q();
+    let best: Metro | null = null;
+    try {
+      const l = metrosNear(fx, fz, 10000 + Q.draw + 4000);
+      for (const m of l) {
+        const d = Math.sqrt((m.ax - fx) ** 2 + (m.az - fz) ** 2);
+        if (d < m.R + Q.draw + 2000) {
+          best = m;
+          break;
+        }
+      }
+    } catch (err) {
+      if (!this.warned) {
+        this.warned = true;
+        reportError('[neoncity] metropolis lookup failed', err);
+      }
+    }
+    if (latticeMismatch && !this.warned) {
+      this.warned = true;
+      reportError('[neoncity] W02 site formula changed: src/terrain/neoncity/lattice.ts no longer matches field.ts site() (city floors are not flat)');
+    }
+    if (best === this.metro) return;
+    this.setMetro(best);
+  }
+
+  private setMetro(m: Metro | null): void {
+    this.clearCells();
+    this.metro = m;
+    this.ways.setMetro(m, NC.streaks);
+    this.ways.setStreakCount(this.q().streaks);
+    this.dirty = true;
+    if (!m) return;
+    // every cell of the city, nearest to the focus first (sliced job)
+    const f = this.focusAbs(_f);
+    const keys: { k: number; cx: number; cz: number; d: number }[] = [];
+    const i0 = Math.floor((m.ax - m.R - 300) / CELL);
+    const i1 = Math.floor((m.ax + m.R + 300) / CELL);
+    const j0 = Math.floor((m.az - m.R - 300) / CELL);
+    const j1 = Math.floor((m.az + m.R + 300) / CELL);
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const cx = (i + 0.5) * CELL;
+        const cz = (j + 0.5) * CELL;
+        if ((cx - m.ax) ** 2 + (cz - m.az) ** 2 > (m.R + 900) ** 2) continue;
+        keys.push({ k: cellKey(i, j), cx: i, cz: j, d: (cx - f.x) ** 2 + (cz - f.z) ** 2 });
+      }
+    }
+    keys.sort((a, b) => a.d - b.d);
+    this.queue = [];
+    for (const k of keys) this.queue.push(k.cx, k.cz);
+    this.pending = keys.length;
+    this.startJob(m);
+  }
+
+  private startJob(m: Metro): void {
+    if (this.jobOn) return;
+    this.jobOn = true;
+    let qi = 0;
+    this.ctx.tasks.enqueue('neoncity', () => {
+      if (this.metro !== m) {
+        this.jobOn = false;
+        return true;
+      }
+      if (qi >= this.queue.length) {
+        this.jobOn = false;
+        this.pending = 0;
+        return true;
+      }
+      const cx = this.queue[qi++];
+      const cz = this.queue[qi++];
+      this.pending = Math.max(0, (this.queue.length - qi) / 2);
+      try {
+        const cell = genCell(m, cx, cz);
+        if (cell) this.addCell(cell);
+      } catch (err) {
+        reportError('[neoncity] cell generation failed', err);
+      }
+      return false;
+    }, 1);
+  }
+
+  private addCell(cell: TowerCell): void {
+    const n = cell.n;
+    const rec: CellRec = {
+      cell,
+      key: cell.key,
+      serial: this.serial++,
+      flags: new Uint8Array(n),
+      lr: new Float32Array(n),
+      lg: new Float32Array(n),
+      lb: new Float32Array(n),
+      cols: new Array(n).fill(null),
+      d02: null,
+      setName: '',
+      live: false,
+    };
+    rec.setName = `nc-${rec.serial}`;
+    for (let q = 0; q < n; q++) {
+      rec.lr[q] = lin(cell.r[q]);
+      rec.lg[q] = lin(cell.g[q]);
+      rec.lb[q] = lin(cell.b[q]);
+    }
+    this.cells.set(cell.key, rec);
+    this.bySet.set(rec.setName, rec);
+    this.dirty = true;
+  }
+
+  private clearCells(): void {
+    for (const c of this.cells.values()) this.dropCellPhysics(c);
+    this.cells.clear();
+    this.bySet.clear();
+    this.queue = [];
+    this.pending = 0;
+    this.ctx.tasks.cancel('neoncity');
+    this.jobOn = false;
+  }
+
+  private rebuild(Q: { draw: number; near: number }): void {
+    const cam = this.ctx.engine.camera;
+    const o = this.ctx.origin.offset;
+    this.dirty = false;
+    this.rebuildT = NC.rebuildMinS;
+    this.lastCam.copy(cam.position);
+    this.lastQuat.copy(cam.quaternion);
+    this.drawn = this.towers.rebuild(this.cells.values(), cam, o.x, o.z, Q.near, Q.draw);
+    // decks share the towers' frustum and root base
+    const fr = this.towers.frustum;
+    this.ways.rebuild(fr, cam.position.x + o.x, cam.position.z + o.z, o.x, o.z, this.towers.rootAbsX, this.towers.rootAbsZ, Math.min(Q.draw, NC.deckDraw));
+  }
+
+  // ─────────────────────────────── tower colliders + D02 ───────────────────────────────
+
+  /**
+   * Tower colliders within `radius` of the focus (nearest cells first is not needed: the slice is small), at most
+   * `ms` of work per call; `d02` = how many cells may register with D02 now (each registers ~100 lots with D01).
+   */
+  private towerColliders(fx: number, fz: number, radius: number, ms: number, d02: number): void {
+    const r2 = radius * radius;
+    const out2 = (radius + 300) ** 2;
+    const t0 = performance.now();
+    let over = false;
+    for (const c of this.cells.values()) {
+      const cell = c.cell;
+      const x0 = cell.cx * CELL;
+      const z0 = cell.cz * CELL;
+      const qx = Math.max(x0, Math.min(fx, x0 + CELL));
+      const qz = Math.max(z0, Math.min(fz, z0 + CELL));
+      const cd2 = (qx - fx) ** 2 + (qz - fz) ** 2;
+      if (cd2 > out2) {
+        if (c.d02 || c.live) this.dropCellPhysics(c);
+        continue;
+      }
+      // D02: the whole cell registers once any of it is in range (≤ d02 cells per call)
+      if (!c.d02 && cd2 < r2 && d02 > 0) {
+        this.registerD02(c);
+        d02--;
+      }
+      if (over) continue;
+      for (let q = 0; q < cell.n; q++) {
+        const d2 = (cell.x[q] - fx) ** 2 + (cell.z[q] - fz) ** 2;
+        if (!c.cols[q] && d2 < r2 && !(c.flags[q] & F_DOWN)) {
+          c.cols[q] = this.buildCollider(c, q);
+          c.live = true;
+          if (c.flags[q] & F_HIDDEN) this.enableCols(c, q, false);
+          if ((q & 3) === 3 && performance.now() - t0 > ms) {
+            over = true;
+            break;
+          }
+        } else if (c.cols[q] && d2 > out2) this.removeCols(c, q);
+      }
+    }
+  }
+
+  private buildCollider(c: CellRec, q: number): number[] {
+    const cell = c.cell;
+    const phys = this.ctx.physics;
+    const o = this.ctx.origin.offset;
+    const x = cell.x[q] - o.x;
+    const z = cell.z[q] - o.z;
+    const y = cell.y;
+    const w = cell.w[q];
+    const h = cell.h[q];
+    const d = cell.d[q];
+    const yaw = cell.yaw[q];
+    const kind = cell.kind[q];
+    const id = c.serial * 4096 + q;
+    const out: number[] = [];
+    const grp = groups(G.WORLD);
+    const add = (desc: RAPIER_T.ColliderDesc | null) => {
+      if (!desc) return;
+      desc.setCollisionGroups(grp).setFriction(0.45);
+      const col = phys.world.createCollider(desc);
+      phys.tag(col, { kind: 'building', material: 'glass', id, data: { neoncity: c.setName } });
+      out.push(col.handle);
+    };
+    const box = (bw: number, bd: number, y0: number, y1: number, rot: number) => {
+      _q.setFromEuler(_e.set(0, rot, 0));
+      add(RAPIER.ColliderDesc.cuboid((bw * w) / 2, ((y1 - y0) * h) / 2, (bd * d) / 2).setTranslation(x, y + ((y0 + y1) / 2) * h, z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }));
+    };
+    const hull = (n: number, r0: number, r1: number, y1: number, a0: number) => {
+      let k = 0;
+      const c0 = Math.cos(yaw);
+      const s0 = Math.sin(yaw);
+      for (let ring = 0; ring < 2; ring++) {
+        const r = ring ? r1 : r0;
+        const yy = y + (ring ? y1 * h : 0);
+        for (let i = 0; i < n; i++) {
+          const a = a0 + (i / n) * Math.PI * 2;
+          const lx = Math.sin(a) * r * w;
+          const lz = Math.cos(a) * r * d;
+          _hull[k++] = x + c0 * lx + s0 * lz;
+          _hull[k++] = yy;
+          _hull[k++] = z - s0 * lx + c0 * lz;
+        }
+      }
+      add(RAPIER.ColliderDesc.convexHull(_hull.subarray(0, k)));
+    };
+    try {
+      if (kind === K_SLAB) {
+        box(1, 1, 0, 0.64, yaw);
+        box(0.8, 0.84, 0.64, 0.87, yaw);
+        box(0.58, 0.64, 0.87, 1, yaw);
+      } else if (kind === K_ZIG) {
+        for (let k = 0; k < 5; k++) box(1 - 0.17 * k, 1 - 0.17 * k, k / 5, (k + 1) / 5, yaw);
+      } else if (kind === K_NEEDLE) {
+        hull(12, 0.5, 0.11, 0.86, Math.PI / 12);
+      } else if (kind === K_RING) {
+        hull(8, 0.34, 0.13, 0.9, Math.PI / 8);
+      } else if (kind === K_TWIST) {
+        const tw = cell.param[q];
+        for (let k = 0; k < 4; k++) {
+          const ym = (k + 0.5) / 4;
+          const s = 1 - 0.16 * ym;
+          box(s * 0.92, s * 0.92, k / 4, (k + 1) / 4, yaw + tw * ym);
+        }
+      }
+    } catch (err) {
+      reportError('[neoncity] tower collider failed', err);
+    }
+    return out;
+  }
+
+  private enableCols(c: CellRec, q: number, on: boolean): void {
+    const hs = c.cols[q];
+    if (!hs) return;
+    const w = this.ctx.physics.world;
+    for (const h of hs) w.getCollider(h)?.setEnabled(on);
+  }
+
+  private removeCols(c: CellRec, q: number): void {
+    const hs = c.cols[q];
+    if (!hs) return;
+    const w = this.ctx.physics.world;
+    for (const h of hs) {
+      const col = w.getCollider(h);
+      if (col) w.removeCollider(col, false);
+    }
+    c.cols[q] = null;
+  }
+
+  private dropCellPhysics(c: CellRec): void {
+    if (c.d02) {
+      const un = c.d02;
+      c.d02 = null;
+      try {
+        un();
+      } catch (err) {
+        reportError('[neoncity] D02 unregister failed', err);
+      }
+    }
+    for (let q = 0; q < c.cell.n; q++) this.removeCols(c, q);
+    c.live = false;
+  }
+
+  /** D02 set of one cell: slabs + ziggurats (box sections), neon facade chunks. */
+  private registerD02(c: CellRec): void {
+    const cd = this.ctx.cityDamage;
+    if (!cd || c.d02) return;
+    const cell = c.cell;
+    const o = this.ctx.origin.offset;
+    const lots: LotSpec[] = [];
+    for (let q = 0; q < cell.n; q++) {
+      const kind = cell.kind[q];
+      if ((kind !== K_SLAB && kind !== K_ZIG) || c.flags[q] & F_DOWN) continue;
+      const x = cell.x[q] - o.x;
+      const z = cell.z[q] - o.z;
+      const w = cell.w[q];
+      const h = cell.h[q];
+      const d = cell.d[q];
+      const yaw = cell.yaw[q];
+      const accent = NEON_DISTRICT_COLORS[cell.district[q]];
+      const secs: SectionLike[] = [];
+      const sec = (sw: number, sd: number, y0: number, y1: number) => {
+        secs.push({
+          cx: x, cz: z, y: cell.y + y0 * h, w: sw * w, h: (y1 - y0) * h, d: sd * d, yaw, style: 1, color: 0x10121c, accent,
+          seed: cell.seed[q] * 1000, floorH: 4, baseOff: y0 * h, groundH: 0, lit: 1, tower: true,
+        });
+      };
+      if (kind === K_SLAB) {
+        sec(1, 1, 0, 0.64);
+        sec(0.8, 0.84, 0.64, 0.87);
+        sec(0.58, 0.64, 0.87, 1);
+      } else {
+        for (let k = 0; k < 5; k++) sec(1 - 0.17 * k, 1 - 0.17 * k, k / 5, (k + 1) / 5);
+      }
+      lots.push({ id: c.serial * 4096 + q, x, z, w, d, h, yaw, y: cell.y, sections: secs, material: 'glass' });
+    }
+    if (!lots.length) {
+      c.d02 = () => {};
+      return;
+    }
+    try {
+      c.d02 = cd.registerSet({
+        name: c.setName,
+        lots,
+        hide: (id, hidden) => this.hideLot(c, id % 4096, hidden),
+        collider: (id) => {
+          const hs = c.cols[id % 4096];
+          return hs && hs.length ? this.ctx.physics.world.getCollider(hs[0]) : null;
+        },
+        material: this.facade ?? undefined,
+      });
+    } catch (err) {
+      reportError('[neoncity] D02 registration failed', err);
+      c.d02 = () => {};
+    }
+  }
+
+  private hideLot(c: CellRec, q: number, hidden: boolean): void {
+    if (q < 0 || q >= c.cell.n) return;
+    const was = (c.flags[q] & F_HIDDEN) !== 0;
+    if (was === hidden) return;
+    if (hidden) c.flags[q] |= F_HIDDEN;
+    else {
+      c.flags[q] &= ~F_HIDDEN;
+      // a D02 restore (world or local) brings a downed tower back
+      if (c.flags[q] & F_DOWN) {
+        c.flags[q] &= ~F_DOWN;
+        this.towersDown = Math.max(0, this.towersDown - 1);
+      }
+    }
+    this.enableCols(c, q, !hidden);
+    this.dirty = true;
+  }
+
+  /** World restore: every tower stands again. */
+  restoreAll(): void {
+    let any = false;
+    for (const c of this.cells.values()) {
+      for (let q = 0; q < c.cell.n; q++) {
+        if (c.flags[q] & F_DOWN) {
+          c.flags[q] &= ~F_DOWN;
+          any = true;
+        }
+      }
+    }
+    this.towersDown = 0;
+    if (any) {
+      // re-register: D02 dropped the downed lots from its sets on our side (we skipped them)
+      for (const c of this.cells.values()) this.dropCellPhysics(c);
+      this.colT = 0;
+    }
+    for (const pc of this.ways.pieces) pc.hidden = false;
+    this.dirty = true;
+  }
+
+  // ─────────────────────────────── queries ───────────────────────────────
+
+  /** Generated towers (status). */
+  towerCount(): number {
+    let n = 0;
+    for (const c of this.cells.values()) n += c.cell.n;
+    return n;
+  }
+
+  /** The tallest standing tower within r of an ABSOLUTE point (generated cells only). */
+  tallest(ax: number, az: number, r: number): { cell: CellRec; q: number } | null {
+    let best: { cell: CellRec; q: number } | null = null;
+    let bh = 0;
+    for (const c of this.cells.values()) {
+      const cell = c.cell;
+      for (let q = 0; q < cell.n; q++) {
+        if (c.flags[q] & (F_DOWN | F_HIDDEN)) continue;
+        if ((cell.x[q] - ax) ** 2 + (cell.z[q] - az) ** 2 > r * r) continue;
+        if (cell.h[q] > bh) {
+          bh = cell.h[q];
+          best = { cell: c, q };
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Make sure the cells around an ABSOLUTE point exist now (teleport targets). */
+  ensureCells(ax: number, az: number, r: number): void {
+    const m = this.metro;
+    if (!m) return;
+    for (let i = Math.floor((ax - r) / CELL); i <= Math.floor((ax + r) / CELL); i++) {
+      for (let j = Math.floor((az - r) / CELL); j <= Math.floor((az + r) / CELL); j++) {
+        const k = cellKey(i, j);
+        if (this.cells.has(k)) continue;
+        const cell = genCell(m, i, j);
+        if (cell) this.addCell(cell);
+      }
+    }
+  }
+
+  forceMetro(m: Metro | null): void {
+    if (m !== this.metro) this.setMetro(m);
+  }
+
+  dispose(): void {
+    for (const off of this.offs) off();
+    this.offs.length = 0;
+    this.clearCells();
+    this.towers.dispose();
+    this.ways.dispose();
+    this.facade?.dispose();
+    this.facade = null;
+  }
+}
+
+const _f = new THREE.Vector3();
