@@ -86,6 +86,9 @@ export interface EdgeRoute {
   crossings: { s: number; over: boolean }[];
   /** R01-b · Narrows: stations of the two cable-stayed pylons (the main span between them has no piers), else [] */
   pylons: number[];
+  /** S08 runtime (main thread only, set by the `bridges` feature): 1 = the deck of quad row i is down (fallen / falling
+   *  bridge piece): road queries (height, respawn, on-highway) skip it */
+  down?: Uint8Array;
 }
 
 // ───────────────────────────── cross-section helpers ─────────────────────────────

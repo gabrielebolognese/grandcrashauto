@@ -1,0 +1,23 @@
+import { defineFeatureConfig } from '../../game/features';
+
+/** S08 · breakable bridges (CONFIG.features.bridges, live in ?debug; read at use time). The plan's piece length /
+ * min bridge length live in CONFIG.highway.bridges (pure net code reads them). */
+export const BRIDGES = defineFeatureConfig('bridges', {
+  /** D01 hit points of a deck piece / a pier (a rocket does 160–260 dp: one good hit drops a pier, a deck piece takes
+   *  two or three; falling spans crush the next pier: dominoes). */
+  deckHp: 420,
+  pierHp: 220,
+  /** Deck mass per m² of deck (kg) and pier density (kg/m³ of the pier box): the crush of a falling span. */
+  deckKgM2: 2200,
+  pierKgM3: 900,
+  /** Traffic on a falling piece turns physical with this small kick (R04 blast strength). */
+  trafficKick: 0.05,
+  /** Stand-in batch: initial vertex / instance capacity (grows when needed). */
+  batchVerts: 60000,
+  batchInstances: 192,
+  /** "BRIDGE DOWN" toast at most every toastS s; map ring for ringS s. */
+  toastS: 4,
+  ringS: 25,
+  /** Splash when a piece lands in water deeper than this (m). */
+  splashDepth: 1.5,
+});

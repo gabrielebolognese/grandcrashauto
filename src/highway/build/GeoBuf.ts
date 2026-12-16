@@ -43,6 +43,27 @@ class FBuf {
   }
 }
 
+/** S08: growable Int32 buffer (per-vertex bridge piece tags). */
+class IBuf {
+  a = new Int32Array(2048);
+  length = 0;
+  push3(v: number): void {
+    if (this.length + 3 > this.a.length) {
+      const b = new Int32Array(this.a.length * 2);
+      b.set(this.a);
+      this.a = b;
+    }
+    const a = this.a, n = this.length;
+    a[n] = v;
+    a[n + 1] = v;
+    a[n + 2] = v;
+    this.length = n + 3;
+  }
+  slice(): Int32Array {
+    return this.a.slice(0, this.length);
+  }
+}
+
 export class GeoBuf {
   pos = new FBuf();
   nor = new FBuf();
@@ -50,9 +71,22 @@ export class GeoBuf {
   uv: FBuf | null;
   /** R02 neon roads: per-vertex `aNeon` (s along the route, lateral l, edge-line offset a1, kind code). */
   ext: FBuf | null;
+  /** S08: per-vertex tags (breakable bridge piece / pier, −1 = static road), on after `enableTags()`; every triangle
+   *  takes the current `tag`. */
+  tags: IBuf | null = null;
+  tag = -1;
   constructor(readonly ax: number, readonly ay: number, readonly az: number, withUv = false, withExt = false) {
     this.uv = withUv ? new FBuf() : null;
     this.ext = withExt ? new FBuf() : null;
+  }
+
+  enableTags(): void {
+    this.tags ??= new IBuf();
+  }
+
+  /** S08: the per-vertex tags (null when tagging is off). */
+  tagArray(): Int32Array | null {
+    return this.tags ? this.tags.slice() : null;
   }
 
   get triCount(): number {
@@ -78,6 +112,7 @@ export class GeoBuf {
     this.pos.push9(x0 - this.ax, y0 - this.ay, z0 - this.az, x1 - this.ax, y1 - this.ay, z1 - this.az, x2 - this.ax, y2 - this.ay, z2 - this.az);
     this.nor.push9(nx, ny, nz, nx, ny, nz, nx, ny, nz);
     this.col.push9(c[3 * a], c[3 * a + 1], c[3 * a + 2], c[3 * b], c[3 * b + 1], c[3 * b + 2], c[3 * d], c[3 * d + 1], c[3 * d + 2]);
+    if (this.tags) this.tags.push3(this.tag);
     const x = this.ext;
     if (x) {
       x.push4(e[4 * a], e[4 * a + 1], e[4 * a + 2], e[4 * a + 3]);
@@ -105,6 +140,7 @@ export class GeoBuf {
     this.pos.push9(x0 - this.ax, y0 - this.ay, z0 - this.az, x1 - this.ax, y1 - this.ay, z1 - this.az, x2 - this.ax, y2 - this.ay, z2 - this.az);
     this.nor.push9(nx, ny, nz, nx, ny, nz, nx, ny, nz);
     this.col.push9(r, g, b, r, g, b, r, g, b);
+    if (this.tags) this.tags.push3(this.tag);
     const x = this.ext;
     if (x) {
       const e = this.cur;

@@ -567,7 +567,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
             const a = st.la[l];
             if (a >= 0 && st.state[a] !== S_INTACT && st.state[a] !== S_DOOMED) continue;
             const j = a >= 0 ? a : b;
-            const ext = (st.rx[j] - sx) * t.dir.x + (st.rz[j] - sz) * t.dir.z + Math.abs(t.dir.x) * st.ax[j] + Math.abs(t.dir.z) * st.az[j];
+            const ext = (st.rx[j] - sx) * t.dir.x + (st.rz[j] - sz) * t.dir.z + extentAlong(st, j, t.dir.x, t.dir.z); // T5 hook (S08)
             if (ext > e) e = ext;
           }
         }
@@ -578,7 +578,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       // nothing holds it and it is tall: it tips away from the hit (or a seeded side)
       if (p.hasDir) t.dir.set(p.dx, 0, p.dz);
       else this.sideOfView(t.dir);
-      const e = Math.abs(t.dir.x) * st.ax[low] + Math.abs(t.dir.z) * st.az[low];
+      const e = extentAlong(st, low, t.dir.x, t.dir.z); // T5 hook (S08)
       t.pivot.set(st.rx[low] + t.dir.x * e, lowY, st.rz[low] + t.dir.z * e);
     } else toppled = false;
     if (!toppled) {
@@ -1572,6 +1572,16 @@ export function hashUnit(a: number, b: number, c: number): number {
   h = Math.imul(h, 0x846ca68b) >>> 0;
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
+}
+
+// T5 hook (S08): a support's half extent along a horizontal fall direction from its ORIENTED rest box (the AABB put
+// the hinge of a span on a diagonal bridge up to ~9 m inside the span: its pier end rose while the span fell).
+function extentAlong(st: Structure, j: number, dx: number, dz: number): number {
+  const o = j * 4, x = st.rq[o], y = st.rq[o + 1], z = st.rq[o + 2], w = st.rq[o + 3];
+  const c0x = 1 - 2 * (y * y + z * z), c0z = 2 * (x * z - w * y);
+  const c1x = 2 * (x * y - w * z), c1z = 2 * (y * z + w * x);
+  const c2x = 2 * (x * z + w * y), c2z = 1 - 2 * (x * x + y * y);
+  return Math.abs(c0x * dx + c0z * dz) * st.hx[j] + Math.abs(c1x * dx + c1z * dz) * st.hy[j] + Math.abs(c2x * dx + c2z * dz) * st.hz[j];
 }
 
 /** Distance from (px, pz) to the segment a → b (x/z). */

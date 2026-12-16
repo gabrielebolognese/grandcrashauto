@@ -46,6 +46,8 @@ export interface TrafficApi {
   panic(pos: THREE.Vector3, radius: number): number;
   /** Radial blast (LOCAL centre): cars fly near you, become wrecks far away. */
   blast(pos: THREE.Vector3, radius: number, strength: number): number;
+  /** S08: a bridge piece of this route fell / came back (`route.down`): lanes close over the gap or reopen. */
+  bridgeChanged?(route: EdgeRoute): void;
   spawnJam(where: string, length: number): string;
   spawnConvoy(where: string, kind: KindId, n: number): string;
   pileupSetup(): string;
@@ -527,6 +529,10 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     if (!this.ready) return 0;
     const o = this.ctx.origin.offset;
     return this.sim.panicAt(pos.x + o.x, pos.z + o.z, radius);
+  }
+
+  bridgeChanged(route: EdgeRoute): void {
+    if (this.ready) this.net.bridgeChanged(route);
   }
 
   blast(pos: THREE.Vector3, radius: number, strength: number): number {

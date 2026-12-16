@@ -22,6 +22,8 @@ import { neonDistrictAt, newNeonDistrict } from '../terrain/neon/districts';
 import { warmMaterials } from '../core/warm';
 import type { TaskHandle } from '../core/Tasks';
 import { CELL as AP_CELL, airportCellKnown } from '../features/airports/gen';
+import { chunkRowsOf, bridgePlanOf } from './net/bridgePlan';
+import { BRIDGE_HOOK, type BridgeChunk, type BridgeChunkMesh } from './bridgeHook';
 
 /**
  * Endless highway network (SPEC-PART3 §4, §8). Generation is PURE and ABSOLUTE (src/highway/net — also used by the
@@ -58,6 +60,8 @@ interface ChunkRec {
   /** R01-b: country chunks keep their pavement arrays here and draw through their chunk group's merged mesh */
   geo: { pos: Float32Array; nor: Float32Array; col: Float32Array } | null;
   group: GroupRec | null;
+  /** S08: breakable bridge pieces in this chunk (the `bridges` feature's view), null = none */
+  bridge: BridgeChunk | null;
 }
 
 /** R01-b · country chunks merged per GROUP m cell: one draw per group (shared road material). */
@@ -784,7 +788,7 @@ export class Highways implements IHighways {
     if (this.routes.has(r.key)) return;
     const rec: RouteRec = { key: r.key, r, chunks: [], cells: [], hash: strHash(r.key) };
     // R01: country roads are light (~7k tris/km): twice the chunk length → half the meshes / draw calls
-    const per = Math.max(8, Math.round((isMinor(r.cls) ? 2 : 1) * CONFIG.highway.chunkLen / r.ds));
+    const per = chunkRowsOf(r); // (S08: bridgePlan cuts its pieces at these chunk boundaries)
     const nChunks = Math.max(1, Math.ceil(r.n / per));
     for (let k = 0; k < nChunks; k++) {
       const i0 = k * per, i1 = Math.min(r.n, (k + 1) * per);
@@ -801,7 +805,7 @@ export class Highways implements IHighways {
         key: `${r.key}#${k}`, rec, k, i0, i1, minX: minX - pad, minZ: minZ - pad, maxX: maxX + pad, maxZ: maxZ + pad,
         state: 'idle', meshes: [], cols: null, body: null, physQueued: false, ambient: [], ambientSpecs: [], gas: [],
         anchor: [Math.round(r.x[mi] / 256) * 256, Math.round(r.y[mi]), Math.round(r.z[mi] / 256) * 256],
-        geo: null, group: null,
+        geo: null, group: null, bridge: null,
       });
     }
     // spatial hash
@@ -875,9 +879,9 @@ export class Highways implements IHighways {
     yield;
     if (c.state !== 'queued') return; // unloaded meanwhile
     const o = this.ctx.origin.offset;
-    const add = (gb: GeoBuf, mat: THREE.Material, shadow: boolean) => {
+    const add = (gb: GeoBuf, mat: THREE.Material, shadow: boolean): THREE.Mesh | null => {
       const geo = gb.toGeometry();
-      if (!geo) return;
+      if (!geo) return null;
       const m = new THREE.Mesh(geo, mat);
       m.position.set(c.anchor[0] - o.x, c.anchor[1], c.anchor[2] - o.z);
       m.castShadow = shadow;
@@ -886,20 +890,35 @@ export class Highways implements IHighways {
       m.name = 'hw:' + c.key;
       this.ctx.engine.scene.add(m);
       c.meshes.push(m);
+      return m;
     };
-    if (isMinor(c.rec.r.cls)) {
+    // S08: a chunk with breakable bridge pieces keeps its own main mesh (its piece vertices get hidden when they fall)
+    const breakable = out.tagged && !!BRIDGE_HOOK.h;
+    let mainMesh: THREE.Mesh | null = null;
+    if (isMinor(c.rec.r.cls) && !breakable) {
       // R01-b: country pavement joins its chunk group's merged mesh (one draw per group)
       const gb = out.main;
       if (gb.triCount > 0) {
         c.geo = { pos: gb.pos.slice(), nor: gb.nor.slice(), col: gb.col.slice() };
         this.groupAdd(c);
       }
-    } else add(out.main, this.mats.road, true);
-    add(out.lamp, this.mats.lamp, false);
+    } else mainMesh = add(out.main, this.mats.road, true);
+    const lampMesh = add(out.lamp, this.mats.lamp, false);
     add(out.tun, this.mats.tunnel, false);
     add(out.sign, this.mats.sign, false);
     add(out.flash, this.mats.flash, false);
-    add(out.neon, this.mats.neon, false); // R02: neon glass + light tubes (empty for other styles)
+    const neonMesh = add(out.neon, this.mats.neon, false); // R02: neon glass + light tubes (empty for other styles)
+    if (breakable) {
+      const list: BridgeChunkMesh[] = [];
+      const push = (mesh: THREE.Mesh | null, gb: GeoBuf, kind: BridgeChunkMesh['kind']) => {
+        const tags = gb.tagArray();
+        if (mesh && tags && tags.length === mesh.geometry.getAttribute('position').count) list.push({ mesh, tags, kind });
+      };
+      push(mainMesh, out.main, 'main');
+      push(neonMesh, out.neon, 'neon');
+      push(lampMesh, out.lamp, 'lamp');
+      c.bridge = { key: c.key, r: c.rec.r, i0: c.i0, i1: c.i1, plan: bridgePlanOf(c.rec.r), meshes: list, cols: null, user: null };
+    }
     c.cols = out.cols;
     c.ambientSpecs = out.ambient;
     c.state = 'built';
@@ -934,6 +953,14 @@ export class Highways implements IHighways {
       }
     }
     this.farSig = -1; // far ribbon gets a hole here on its next rebuild
+    // S08: the bridges feature registers this chunk's pieces with D03 (collapse)
+    if (c.bridge) {
+      try {
+        BRIDGE_HOOK.h?.built(c.bridge);
+      } catch (err) {
+        reportError('[highways] bridge chunk failed', err);
+      }
+    }
   }
 
   private *physJobIter(c: ChunkRec): Generator<unknown, void> {
@@ -947,6 +974,8 @@ export class Highways implements IHighways {
     const q = new THREE.Quaternion();
     const e = new THREE.Euler(0, 0, 0, 'YXZ');
     let n = 0;
+    // S08: handles of the breakable bridge pieces' colliders, per tag
+    const segCols = c.bridge ? new Map<number, number[]>() : null;
     for (const s of c.cols) {
       let desc: RAPIER.ColliderDesc | null = null;
       if (s.type === 'trimesh') {
@@ -974,6 +1003,11 @@ export class Highways implements IHighways {
       desc.setCollisionGroups(grp).setFriction(s.tag.kind === 'road' ? 1.0 : 0.45);
       const col = physics.world.createCollider(desc, body);
       physics.tag(col, { kind: s.tag.kind, material: s.tag.material, data: { highway: c.rec.key } });
+      if (segCols && s.seg !== undefined) {
+        const l = segCols.get(s.seg);
+        if (l) l.push(col.handle);
+        else segCols.set(s.seg, [col.handle]);
+      }
       if (++n % 60 === 0) yield;
       if (c.state !== 'built') break;
     }
@@ -983,16 +1017,34 @@ export class Highways implements IHighways {
     }
     c.body = body;
     this.stats.bodies++;
+    if (c.bridge && segCols) {
+      c.bridge.cols = segCols;
+      try {
+        BRIDGE_HOOK.h?.body(c.bridge);
+      } catch (err) {
+        reportError('[highways] bridge colliders failed', err);
+      }
+    }
   }
 
   private removeBody(c: ChunkRec): void {
     if (!c.body) return;
     this.ctx.physics.removeBody(c.body);
     c.body = null;
+    if (c.bridge) c.bridge.cols = null;
     this.stats.bodies--;
   }
 
   private unloadChunk(c: ChunkRec): void {
+    // S08: the bridges feature lets go of this chunk's pieces (restored on the next build)
+    if (c.bridge) {
+      try {
+        BRIDGE_HOOK.h?.unload(c.bridge);
+      } catch (err) {
+        reportError('[highways] bridge unload failed', err);
+      }
+      c.bridge = null;
+    }
     this.removeBody(c);
     if (c.group) this.groupRemove(c);
     c.geo = null;
@@ -1337,6 +1389,9 @@ export class Highways implements IHighways {
     };
     for (const h of this.hitsAt(ax, az, this.hitBuf)) {
       const r = h.rec.r;
+      // S08: a fallen bridge piece is no road any more (the ground below is)
+      const dn = r.down;
+      if (dn && dn[Math.max(0, Math.min(r.n - 1, Math.floor(h.s / r.ds)))]) continue;
       const hw = this.halfAt(r, h.s);
       if (Math.abs(h.l) <= hw + 0.45) {
         consider(this.surfaceY(r, h.s, h.l));
@@ -1362,7 +1417,11 @@ export class Highways implements IHighways {
 
   isOnHighway(x: number, z: number): boolean {
     const o = this.ctx.origin.offset;
-    for (const h of this.hitsAt(x + o.x, z + o.z, this.hitBuf)) if (Math.abs(h.l) <= this.halfAt(h.rec.r, h.s) + 0.3) return true;
+    for (const h of this.hitsAt(x + o.x, z + o.z, this.hitBuf)) {
+      const dn = h.rec.r.down; // S08: fallen bridge pieces
+      if (dn && dn[Math.max(0, Math.min(h.rec.r.n - 1, Math.floor(h.s / h.rec.r.ds)))]) continue;
+      if (Math.abs(h.l) <= this.halfAt(h.rec.r, h.s) + 0.3) return true;
+    }
     return false;
   }
 
@@ -1404,7 +1463,9 @@ export class Highways implements IHighways {
           if (seen.has(g)) continue;
           seen.add(g);
           const r = g.rec.r;
+          const dn = r.down; // S08: never respawn on a fallen bridge piece
           for (let i = g.i0; i <= g.i1; i++) {
+            if (dn && (dn[Math.min(r.n - 1, i)] || (i > 0 && dn[i - 1]))) continue;
             const d = Math.hypot(r.x[i] - ax, r.z[i] - az);
             if (d < R && (!best || d < best.d)) best = { r, i, d };
           }

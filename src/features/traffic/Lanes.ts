@@ -33,6 +33,8 @@ export interface Lane {
   nObs: number;
   /** permanent closures [p0, p1] (kickers, lane tapers), progress coordinates */
   closures: number[];
+  /** S08: the closures without fallen bridge pieces (set once a bridge on this road went down) */
+  base?: number[];
   /** horn cascade: seconds the queue has been stuck, time of the last wave */
   stuck: number;
   lastWave: number;
@@ -355,6 +357,40 @@ export class LaneNetwork {
         lane.closures.push(Math.max(0, pToe - 25), pToe + k.len + 25);
       }
       mergeClosures(lane.closures);
+    }
+    if (rt.down) this.applyDown(r);
+  }
+
+  /** S08: a bridge piece of this highway / country route fell or was rebuilt (`rt.down` rows): lanes close over the
+   *  gap (cars queue at the broken edge from both sides) or reopen. */
+  bridgeChanged(rt: EdgeRoute): void {
+    const r = this.byKey.get('h:' + rt.key);
+    if (r && r.alive) this.applyDown(r);
+  }
+
+  private applyDown(r: Road): void {
+    const rt = r.route;
+    const dn = rt?.down;
+    if (!rt || !dn) return;
+    const M = 18;
+    for (const lane of r.lanes) {
+      lane.base ??= lane.closures.slice();
+      const c = lane.base.slice();
+      let i = 0;
+      while (i < dn.length) {
+        if (!dn[i]) {
+          i++;
+          continue;
+        }
+        let j = i;
+        while (j < dn.length && dn[j]) j++;
+        const s0 = i * rt.ds - M, s1 = j * rt.ds + M;
+        if (lane.dir > 0) c.push(Math.max(0, s0), Math.min(r.L, s1));
+        else c.push(Math.max(0, r.L - s1), Math.min(r.L, r.L - s0));
+        i = j;
+      }
+      mergeClosures(c);
+      lane.closures = c;
     }
   }
 

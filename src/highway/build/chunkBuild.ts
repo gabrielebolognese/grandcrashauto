@@ -10,6 +10,7 @@ import { NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_TUBE, NEON_MINOR, 
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
+import { PIER_TAG, bridgePlanOf, chunkHasPieces, type BridgePlan } from '../net/bridgePlan';
 
 /**
  * Builds one streamed highway chunk (samples i0..i1 of an edge route): flat-shaded vertex-coloured geometry for the
@@ -22,10 +23,14 @@ export interface ColTag {
   kind: ColliderKind;
   material: SurfaceMaterial;
 }
-export type ColliderSpec =
+export type ColliderSpec = (
   | { type: 'trimesh'; verts: number[]; idx: number[]; tag: ColTag }
   | { type: 'cuboid'; c: [number, number, number]; h: [number, number, number]; fx: number; fz: number; pitch: number; tag: ColTag }
-  | { type: 'hull'; pts: number[]; tag: ColTag };
+  | { type: 'hull'; pts: number[]; tag: ColTag }
+) & {
+  /** S08: breakable bridge piece / pier tag (bridgePlan.ts): the collider goes off while that piece falls */
+  seg?: number;
+};
 
 export interface AmbientSpotSpec {
   x: number;
@@ -61,6 +66,8 @@ export interface ChunkOut {
   ambient: AmbientSpotSpec[];
   /** S07: gas station forecourts (the chain feature builds canopy, pumps and the buried tank as a chain site). */
   gas: GasSpec[];
+  /** S08: main / neon / lamp geometry carries per-vertex bridge piece tags (GeoBuf.tagArray) */
+  tagged: boolean;
 }
 
 // ───────────────────────────── palette (linear RGB) ─────────────────────────────
@@ -208,6 +215,8 @@ export class ChunkBuilder {
   private NP = new Array(12).fill(0);
   private NC = new Array(12).fill(0);
   private NE = new Array(16).fill(0);
+  /** S08: the route's bridge plan when this chunk holds breakable pieces (null = nothing tagged) */
+  private bp: BridgePlan | null = null;
 
   constructor(r: EdgeRoute, private i0: number, private i1: number, anchor: [number, number, number], private atlas: SignAtlas) {
     this.r = r;
@@ -221,7 +230,17 @@ export class ChunkBuilder {
       cols: [],
       ambient: [],
       gas: [],
+      tagged: false,
     };
+    // S08: breakable bridge pieces in this chunk → tag their geometry (main, neon, lamp) and colliders
+    const bp = bridgePlanOf(r);
+    if (chunkHasPieces(bp, i0, i1)) {
+      this.bp = bp;
+      this.out.tagged = true;
+      this.out.main.enableTags();
+      this.out.neon.enableTags();
+      this.out.lamp.enableTags();
+    }
     this.style = roadStyle(r.style);
     this.neon = this.style.markings === 'neon';
     this.pal = palOf(this.style);
@@ -259,6 +278,23 @@ export class ChunkBuilder {
     if (!this.teeA && !this.teeB) return false;
     const s = this.sOf(i), bit = side > 0 ? 1 : side < 0 ? 2 : 3;
     return (s < reach && (this.teeA & bit) !== 0) || (s > this.r.L - reach && (this.teeB & bit) !== 0);
+  }
+
+  // ───────────────────────────── S08 · bridge piece tags ─────────────────────────────
+  /** Breakable piece of quad row i (−1 = static road). */
+  private pieceOf(i: number): number {
+    const bp = this.bp;
+    return bp && i >= 0 && i < bp.rowPiece.length ? bp.rowPiece[i] : -1;
+  }
+  /** Geometry emitted next belongs to tag t (piece id, PIER_TAG + pier, −1 = static). */
+  private setTag(t: number): void {
+    if (!this.bp) return;
+    this.out.main.tag = t;
+    this.out.neon.tag = t;
+    this.out.lamp.tag = t;
+  }
+  private rowTag(i: number): void {
+    if (this.bp) this.setTag(this.pieceOf(i));
   }
 
   // ───────────────────────────── frame helpers ─────────────────────────────
@@ -329,14 +365,14 @@ export class ChunkBuilder {
     return 0.96 + (hash32(this.salt, i, k) % 1000) / 12500;
   }
   /** segment collider along the road between samples (or stations) at lateral l. */
-  private cuboidAlong(sa: number, sb: number, l: number, hc: number, hr: number, hy: number, tag: ColTag): void {
+  private cuboidAlong(sa: number, sb: number, l: number, hc: number, hr: number, hy: number, tag: ColTag, seg = -1): void {
     const A = [0, 0, 0], B = [0, 0, 0];
     this.ptS(sa, l, hc, A, 0);
     this.ptS(sb, l, hc, B, 0);
     const dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2];
     const hl = Math.hypot(dx, dz);
     if (hl < 0.05) return;
-    this.out.cols.push({ type: 'cuboid', c: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], h: [hr, hy, hl / 2 + 0.06], fx: dx / hl, fz: dz / hl, pitch: dy / hl, tag });
+    this.out.cols.push({ type: 'cuboid', c: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], h: [hr, hy, hl / 2 + 0.06], fx: dx / hl, fz: dz / hl, pitch: dy / hl, tag, ...(seg >= 0 ? { seg } : {}) });
   }
 
   // ───────────────────────────── build ─────────────────────────────
@@ -423,6 +459,7 @@ export class ChunkBuilder {
       const dashOn = ((s % 18) + 18) % 18 < 6;
       const nLanes = lanesAt(r, s);
       if ((i - this.i0) % 16 === 15) yield;
+      this.rowTag(i); // S08
       // median strip
       this.pt(i, -mh, 0, P, 0);
       this.pt(i, mh, 0, P, 3);
@@ -469,6 +506,7 @@ export class ChunkBuilder {
         }
       }
     }
+    this.setTag(-1);
   }
 
   // ───────────────────────────── R02 · neon roads ─────────────────────────────
@@ -546,6 +584,7 @@ export class ChunkBuilder {
     const r = this.r, nb = this.out.neon, pal = this.pal;
     for (let i = this.i0; i < this.i1; i++) {
       if ((i - this.i0) % 32 === 31) yield;
+      this.rowTag(i); // S08
       const fork = this.inFork(i) || this.inFork(i + 1);
       const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
       const code = NEON_KIND_PAVE + (fork ? NEON_FORK : 0);
@@ -570,6 +609,7 @@ export class ChunkBuilder {
         this.vergeQuad(i, side, a2A + 0.7, a2A + 3.6, a2B + 0.7, a2B + 3.6, -0.12, -2.3, pal.skirt);
       }
     }
+    this.setTag(-1);
   }
 
   /** Neon country road / spur: glass per side, centre line + edge lines + pulses from the shader, dark verge. */
@@ -582,6 +622,7 @@ export class ChunkBuilder {
       if ((i - this.i0) % 32 === 31) yield;
       const sa = Math.max(this.sOf(i), tA), sb = Math.min(this.sOf(i + 1), tB);
       if (sb <= sa + 0.01) continue;
+      this.rowTag(i); // S08
       const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
       const sm = (sa + sb) / 2;
       for (const side of [1, -1]) {
@@ -617,6 +658,7 @@ export class ChunkBuilder {
         }
       }
     }
+    this.setTag(-1);
   }
 
   /**
@@ -680,15 +722,23 @@ export class ChunkBuilder {
         }
         continue;
       }
-      for (let q = 0; q < prof.length - 1; q++) {
-        this.pt(ia, prof[q][0], prof[q][1], P, 0);
-        this.pt(ia, prof[q + 1][0], prof[q + 1][1], P, 3);
-        this.pt(ib, prof[q + 1][0], prof[q + 1][1], P, 6);
-        this.pt(ib, prof[q][0], prof[q][1], P, 9);
-        g.quad(P, cols[q]);
+      // S08: a barrier segment never straddles two breakable bridge pieces (each falls with its own piece)
+      const split = this.bp !== null && ib - ia === 2 && this.pieceOf(ia) !== this.pieceOf(ia + 1);
+      for (let h = 0; h < (split ? 2 : 1); h++) {
+        const ja = split ? ia + h : ia, jb = split ? ja + 1 : ib;
+        const t = this.pieceOf(ja);
+        this.setTag(t);
+        for (let q = 0; q < prof.length - 1; q++) {
+          this.pt(ja, prof[q][0], prof[q][1], P, 0);
+          this.pt(ja, prof[q + 1][0], prof[q + 1][1], P, 3);
+          this.pt(jb, prof[q + 1][0], prof[q + 1][1], P, 6);
+          this.pt(jb, prof[q][0], prof[q][1], P, 9);
+          g.quad(P, cols[q]);
+        }
+        if (this.neon) this.neonTube(ja, jb, 0, 0.875, 0.055, 0.035); // R02: a light tube along the barrier top
+        this.cuboidAlong(this.sOf(ja), this.sOf(jb), 0, 0.5, 0.32, 0.55, TAG_CONCRETE, t);
       }
-      if (this.neon) this.neonTube(ia, ib, 0, 0.875, 0.055, 0.035); // R02: a light tube along the barrier top
-      this.cuboidAlong(this.sOf(ia), this.sOf(ib), 0, 0.5, 0.32, 0.55, TAG_CONCRETE);
+      this.setTag(-1);
     }
   }
 
@@ -756,8 +806,11 @@ export class ChunkBuilder {
     const sea = r.desc.ref.sea || r.desc.ref.coastal !== null;
     const pal = this.pal;
     const fascia = sea ? pal.fasciaSea : pal.fascia;
+    const plan = bridgePlanOf(r);
     for (let i = this.i0; i < this.i1; i++) {
       if (r.kind[i] !== K_BRIDGE || r.kind[i + 1] !== K_BRIDGE) continue;
+      const piece = this.pieceOf(i);
+      this.setTag(piece); // S08: this row falls with its piece
       const ea = this.a2At(i), eb = this.a2At(i + 1);
       const prof = (e: number): [number, number, number[]][] => [
         [-e - 0.65, -2.2, pal.deckUnder as unknown as number[]],
@@ -814,20 +867,27 @@ export class ChunkBuilder {
         this.neonTube(i, i + 1, (k) => this.a2At(k) + 0.68, 0.2, 0.03, 0.06);
         this.neonTube(i, i + 1, (k) => -this.a2At(k) - 0.68, 0.2, 0.03, 0.06);
       }
-      if (i % 2 === 0) {
+      if (piece >= 0) {
+        // S08: one parapet collider per side per breakable piece (it goes off while the piece falls)
+        if (i === this.bp!.p0[piece]) {
+          const sa = this.sOf(i), sb = this.sOf(this.bp!.p1[piece]);
+          this.cuboidAlong(sa, sb, ea + 0.75, 0.5, 0.6, 0.75, TAG_CONCRETE, piece);
+          this.cuboidAlong(sa, sb, -ea - 0.75, 0.5, 0.6, 0.75, TAG_CONCRETE, piece);
+        }
+      } else if (i % 2 === 0) {
         const sa = this.sOf(i), sb = this.sOf(Math.min(r.n, i + 2));
         this.cuboidAlong(sa, sb, ea + 0.75, 0.5, 0.6, 0.75, TAG_CONCRETE);
         this.cuboidAlong(sa, sb, -ea - 0.75, 0.5, 0.6, 0.75, TAG_CONCRETE);
       }
-      // piers every ~48 m (not right at the abutments, never on a highway the bridge crosses)
-      const s0 = this.sOf(i), s1 = this.sOf(i + 1);
-      if (Math.floor(s1 / 48) !== Math.floor(s0 / 48)) {
-        const span = r.spans.find((sp) => sp.kind === K_BRIDGE && s0 >= sp.s0 && s1 <= sp.s1 + 1);
-        let clear = true;
-        for (let q = 0; q + 1 < r.noPier.length; q += 2) if (s1 > r.noPier[q] && s0 < r.noPier[q + 1]) clear = false;
-        if (span && clear && s0 - span.s0 > 20 && span.s1 - s1 > 20) this.pier(i);
+      // piers every ~48 m (not right at the abutments, never on a highway the bridge crosses): S08 bridgePlan.ts
+      const pj = plan.rowPier[i];
+      if (pj >= 0) {
+        const pt = this.bp && plan.runs[plan.pierRun[pj]].breakable ? PIER_TAG + pj : -1;
+        this.setTag(pt);
+        this.pier(i, pt);
       }
     }
+    this.setTag(-1);
     // abutments at bridge ends
     for (const sp of r.spans) {
       if (sp.kind !== K_BRIDGE) continue;
@@ -841,7 +901,7 @@ export class ChunkBuilder {
     }
   }
 
-  private pier(i: number): void {
+  private pier(i: number, seg = -1): void {
     const r = this.r, g = this.out.main, pal = this.pal;
     const e = this.a2At(i);
     const top = r.y[i] - 2.2;
@@ -864,7 +924,7 @@ export class ChunkBuilder {
         // R02 neon: a glowing band round each column under the cap
         if (this.neon && hgt > 6) this.neonBox(i, 0, cx, cy + hgt / 2 - 1.1, cz, fx, fz, cw + 0.05, 0.14, cw + 0.05);
         if (water) g.box(cx, Math.max(ground + 1, (wl === wl ? wl : CONFIG.world.waterLevel) - 0.6), cz, fx, fz, cw + 0.08, 1.2, cw + 0.08, pal.pierWet);
-        this.out.cols.push({ type: 'cuboid', c: [cx, cy, cz], h: [cw, hgt / 2, cw], fx, fz, pitch: 0, tag: TAG_CONCRETE });
+        this.out.cols.push({ type: 'cuboid', c: [cx, cy, cz], h: [cw, hgt / 2, cw], fx, fz, pitch: 0, tag: TAG_CONCRETE, ...(seg >= 0 ? { seg } : {}) });
       }
     }
   }
@@ -1073,11 +1133,14 @@ export class ChunkBuilder {
       const [fx, fz] = this.tanS(s);
       const i = Math.round(s / r.ds);
       const a2 = this.a2At(i), a1 = this.a1At(i);
+      // S08: a gantry on a breakable deck falls with its piece
+      const gp = this.pieceOf(Math.min(r.n - 1, i));
+      this.setTag(gp);
       // posts
       for (const l of [side * 0.75, side * (a2 + 1.3)]) {
         this.ptS(s, l, 3.9, this.t3, 0);
         g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.22, 3.9, 0.22, C_STEEL);
-        this.out.cols.push({ type: 'cuboid', c: [this.t3[0], this.t3[1], this.t3[2]], h: [0.25, 3.9, 0.25], fx, fz, pitch: 0, tag: TAG_METAL });
+        this.out.cols.push({ type: 'cuboid', c: [this.t3[0], this.t3[1], this.t3[2]], h: [0.25, 3.9, 0.25], fx, fz, pitch: 0, tag: TAG_METAL, ...(gp >= 0 ? { seg: gp } : {}) });
       }
       // truss beam
       const lc = side * (a2 + 1.3 + 0.75) / 2;
@@ -1103,6 +1166,7 @@ export class ChunkBuilder {
         this.arrow(sF - side * 0.01, side, lmid, 6.05, arrow, C_WHITE, this.out.main);
       }
     }
+    this.setTag(-1);
   }
 
   /** Textured sign quad at station s facing −side·f, centred at lateral lc, half width hw, from h0 to h1. */
@@ -1148,6 +1212,7 @@ export class ChunkBuilder {
       const s = this.sOf(i);
       const near = (f.lightsA && s < 650) || (f.lightsB && s > r.L - 650);
       if (!near || r.kind[i] === K_TUNNEL || r.kind[i] === K_GALLERY) continue;
+      this.rowTag(i); // S08: lamps on a breakable deck fall with it
       const fx = r.tx[i], fz = r.tz[i];
       if (!this.noMedian(i)) {
         this.pt(i, 0, 6.3, this.t3, 0);
@@ -1172,6 +1237,7 @@ export class ChunkBuilder {
         }
       }
     }
+    this.setTag(-1);
   }
 
   // ───────────────────────────── kickers ─────────────────────────────
@@ -1680,6 +1746,7 @@ export class ChunkBuilder {
       if ((i - this.i0) % 16 === 15) yield;
       const sa = Math.max(this.sOf(i), tA), sb = Math.min(this.sOf(i + 1), tB);
       if (sb <= sa + 0.01) continue;
+      this.rowTag(i); // S08
       const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
       const jit = this.jitter(i, 0);
       const sm = (sa + sb) / 2;
@@ -1710,6 +1777,7 @@ export class ChunkBuilder {
         }
       }
     }
+    this.setTag(-1);
   }
 
   private laybyAt(s: number, side: number): Layby | null {
@@ -2044,14 +2112,32 @@ export class ChunkBuilder {
         this.pt(i, l, 0, this.t3, 0);
         verts.push(this.t3[0], this.t3[1], this.t3[2]);
       }
-      if (i < this.i1) {
+      // (S08: rows of breakable bridge pieces get their own trimesh below: it goes off while the piece falls)
+      if (i < this.i1 && this.pieceOf(i) < 0) {
         const b = 3 * n;
         // two quads per row (left, right); CCW from above
         idx.push(b, b + 1, b + 4, b, b + 4, b + 3, b + 1, b + 2, b + 5, b + 1, b + 5, b + 4);
       }
       n++;
     }
-    this.out.cols.push({ type: 'trimesh', verts, idx, tag: TAG_ROAD });
+    if (idx.length) this.out.cols.push({ type: 'trimesh', verts, idx, tag: TAG_ROAD });
+    const bp = this.bp;
+    if (!bp) return;
+    // S08: one trimesh per breakable piece (the same vertices: no seam at the joints)
+    for (let k = 0; k < bp.p0.length; k++) {
+      const p0 = bp.p0[k], p1 = bp.p1[k];
+      if (p0 < this.i0 || p1 > this.i1) continue;
+      const pv: number[] = [], pi: number[] = [];
+      for (let i = p0; i <= p1; i++) {
+        const o = 3 * (i - this.i0) * 3;
+        for (let q = 0; q < 9; q++) pv.push(verts[o + q]);
+        if (i < p1) {
+          const b = 3 * (i - p0);
+          pi.push(b, b + 1, b + 4, b, b + 4, b + 3, b + 1, b + 2, b + 5, b + 1, b + 5, b + 4);
+        }
+      }
+      this.out.cols.push({ type: 'trimesh', verts: pv, idx: pi, tag: TAG_ROAD, seg: k });
+    }
     void r;
   }
 }

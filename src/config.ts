@@ -2003,6 +2003,8 @@ export const CONFIG = {
     megaEvery: 10000, // m average spacing of mega jumps
     // streaming (main thread)
     chunkLen: 384, // m of road per mesh/collider chunk
+    // S08 · breakable bridges (src/highway/net/bridgePlan.ts): bridge runs ≥ minLen m drop in pieces ≤ pieceLen m
+    bridges: { breakable: true, minLen: 30, pieceLen: 26 },
     nearRadius: 950, // m detailed chunks
     physRadius: 450, // m chunks with colliders
     routeRadius: 7500, // m edges routed around the focus (graph, POIs, far ribbon)

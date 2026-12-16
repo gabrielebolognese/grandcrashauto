@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 295 · 2026-12-16
+Endpoint version: 296 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2973,6 +2973,36 @@ the beacons and the orange glow under each column), film 20 s: smoke columns sta
 and flare flames in the haze. `chain far` lists what is on screen. Columns persist after Reset: `chains reset` clears
 them for clean takes.
 
+### S08 · Bridges that fall
+
+**Every highway and country-road bridge breaks** (girder bridges, valley viaducts, sea crossings, overpasses, the
+approach viaducts of the Halcyon Bridge and the Narrows crossings). A bridge is built of deck pieces (~24 m) resting
+on piers (every ~48 m) and on the land at both ends. **Blow a pier** (missile, bomb, a crash, `X` beside it): the
+pier bursts into concrete chunks and **both spans on it swing down about their other pier**, hinging from the far
+end and slamming into the valley or the sea, **cars and trucks riding them down** (traffic on a falling span turns
+physical; the player's car rides the span within 1 km). **Shoot a deck piece**: the span folds in a V about its two
+piers. Lose two neighbouring piers: the span between them drops flat. A falling span can crush the next pier
+(dominoes). Spans plunging into water throw a wall of spray. **Traffic queues at the broken edge** from both sides
+(lanes close over the gap); the road below the gap counts as gone (no respawn on it, the ground is the valley floor).
+A span cut by a streaming boundary still swings as one. Fallen pieces stay where they landed (you can drive on them)
+until `bridges reset`, Restore destruction, or until that stretch of road streams out (~1.2 km away) and back.
+
+Commands:
+- `bridges` → the breakable bridges near you, nearest first: `1. Bridge 3.2 km E #412 · viaduct · 340 m long, 64 m
+  up · 210 m away · intact` (bridges stream in with the road, ~1 km around you).
+- `bridge go [speed N]` → fade, the car on the road 300 m before the nearest real bridge (≥ 120 m long, ≥ 12 m up,
+  routed within 6 km), driving onto it at N m/s (default 26).
+- `bridge break ahead` → blows the pier 30–420 m in front of you (the span you are about to drive onto falls);
+  `bridge break nearest` / `bridge break <n>` → the pier of bridge n (from `bridges`) nearest to you.
+- `bridge unzip [n]` → every pier of that bridge blows one after another, 0.35 s apart, starting from the end nearer to
+  you: the whole viaduct comes down span by span.
+- `bridges reset` (or `bridge reset`) → every broken bridge back.
+- Targets: `target bridge`, `fly hammerhead target bridge` (the nearest standing pier of the nearest breakable bridge).
+
+Scene "Drive off the edge": `bridge go speed 24; wait 5; bridge break ahead; wait 10` (the span in front drops while
+you brake; film from the car or `cam orbit`). Scene "Unzip": `bridge go speed 0; wait 3; cam orbit; bridge unzip; wait
+20`. Agent state: `gca.json().features.bridges` = { sections, pieces, piers, down, falls, splashes, standIns }.
+
 ### U01 · One control scheme
 
 What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
@@ -4106,6 +4136,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v296 · 2026-12-16:** Every highway and country bridge now breaks: blow a pier and both spans swing down into the valley or sea with the traffic on them, cars queue at the broken edge. Try Tab ▸ World ▸ Bridges ▸ Drive onto the nearest bridge, then Drop the span ahead (or: bridge go; bridge break ahead).
 
 - **v295 · 2026-12-16:** An extinction meteor now becomes the sun for its last seconds (shadows swing toward it as it falls), then ash closes the sky for 80 s; the Apocalypse chaos level paints a blood-red sky with a low sun and leaves an ash aftermath. Try Tab → Chaos → Meteors → Extinction event or Impact winter; Tab → Time & Weather → Sky lists Apocalypse, Meteor sky and Impact winter.
 
