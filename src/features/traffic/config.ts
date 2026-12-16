@@ -14,7 +14,7 @@ export const TRAFFIC = defineFeatureConfig('traffic', {
   /** Jam preset: everybody crawls (km/h). */
   jamCrawlKmh: 15,
   /** Simulated radius around the focus (m) by quality. */
-  radius: { low: 800, medium: 1100, high: 1600 },
+  radius: { low: 800, medium: 800, high: 1600 },
   /** Despawn past radius + this. */
   despawnExtra: 200,
   /** New cars appear out of view: behind the camera or farther than this (m). */
@@ -26,8 +26,8 @@ export const TRAFFIC = defineFeatureConfig('traffic', {
     high: { cars: 700, kinematic: 48, physical: 120, near: 180 },
   },
   /** Detailed (near) render radius and kinematic-body radius by quality (m). */
-  nearRender: { low: 60, medium: 90, high: 120 },
-  kinematicR: { low: 60, medium: 90, high: 120 },
+  nearRender: { low: 60, medium: 75, high: 120 },
+  kinematicR: { low: 60, medium: 65, high: 120 },
   /** Far silhouettes are drawn up to this distance (m, also limited by fog). */
   farVisible: 1600,
   /** IDM car following (s, m/s², m). Trucks/buses use the *Heavy values. */

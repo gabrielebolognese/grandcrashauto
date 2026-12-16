@@ -3,6 +3,7 @@ import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
 import { TRAFFIC } from './config';
 import { FAR_REF, KINDS, farGeometries } from './kinds';
+import { CAR_MODEL_IDS, type CarModelId } from '../../vehicle/CarBuild';
 import { F_ALIVE, F_BRAKE, F_CHAR, F_HAZARD, F_IND_L, F_IND_R, F_KIN, F_PHYS, F_WRECK, type TrafficSim } from './TrafficSim';
 import type { TrafficPhysics } from './TrafficPhysics';
 
@@ -14,7 +15,7 @@ import type { TrafficPhysics } from './TrafficPhysics';
  * coordinates every frame (`noOriginShift`). TODO(V01): draw through `fleet.batch(defId)` once it exists.
  */
 
-const S_BRAKE = 1, S_LIGHTS = 2, S_IND_L = 4, S_IND_R = 8;
+const S_BRAKE = 1, S_LIGHTS = 2, S_IND_L = 4, S_IND_R = 8, S_FLASH = 16, S_CHAR = 32;
 
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -65,7 +66,8 @@ const VERT_COLOR = /* glsl */ `
   float lights = mod(floor(s / 2.0), 2.0);
   float indL = mod(floor(s / 4.0), 2.0);
   float indR = mod(floor(s / 8.0), 2.0);
-  float charLv = min(1.0, floor(s / 16.0) / 7.0);
+  float flash = mod(floor(s / 16.0), 2.0);
+  float charLv = min(1.0, floor(s / 32.0) / 7.0);
   vec3 c = color.rgb;
   float isPaint = step(0.75, paintMask);
   float isGlass = step(0.375, paintMask) * (1.0 - isPaint);
@@ -74,7 +76,7 @@ const VERT_COLOR = /* glsl */ `
   c = mix(c, vec3(0.03, 0.04, 0.05), isGlass);
   float rear = step(color.g * 1.8 + 0.05, color.r);
   float ind = (position.x > 0.0 ? indL : indR) * step(0.5, fract(tBlink));
-  float front = (1.0 - rear) * lights * (0.35 + tNight * 2.3);
+  float front = (1.0 - rear) * (lights * (0.35 + tNight * 2.3) + flash * 3.2);
   float back = rear * (lights * (0.25 + tNight * 1.3) + brake * (1.7 + tNight * 1.1));
   vTEmit = isLamp * (color.rgb * (front + back) * (1.0 - charLv) + vec3(1.0, 0.42, 0.04) * ind * 2.6);
   c *= 1.0 - 0.86 * charLv;
@@ -135,7 +137,13 @@ export class TrafficRender {
   private farState: THREE.InstancedBufferAttribute[] = [];
   private geoIds: number[] = [];
   private inst: Int32Array;
+  private instGeo: Int16Array;
   private instState: Float32Array;
+  /** night headlight beams (high quality): one additive instanced mesh for the nearest cars */
+  private beams: THREE.InstancedMesh | null = null;
+  private beamMat: THREE.MeshBasicMaterial | null = null;
+  beamsOn = false;
+  maxBeams = 48;
   private dummy = -1;
   maxNear: number;
   maxFar: number;
@@ -184,8 +192,29 @@ export class TrafficRender {
       this.farState.push(st);
     }
     this.inst = new Int32Array(sim.cap).fill(-1);
+    this.instGeo = new Int16Array(sim.cap).fill(-1);
     this.instState = new Float32Array(sim.cap).fill(-1);
     ctx.engine.scene.add(this.near, ...this.far);
+    // night beams: the car-models module's fake headlight fan (cars only)
+    try {
+      const model: CarModelId = CAR_MODEL_IDS.includes('coupe') ? 'coupe' : CAR_MODEL_IDS[0];
+      const bg = ctx.cars?.instancingBeamGeometry?.(model) ?? null;
+      if (bg && bg.getAttribute('position')) {
+        this.beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: true });
+        this.beamMat.name = 'traffic-beams';
+        this.beams = new THREE.InstancedMesh(bg, this.beamMat, this.maxBeams);
+        this.beams.name = 'traffic-beams';
+        this.beams.frustumCulled = false;
+        this.beams.userData.noOriginShift = true;
+        this.beams.count = 0;
+        this.beams.visible = false;
+        this.beams.renderOrder = 2;
+        this.beams.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        ctx.engine.scene.add(this.beams);
+      }
+    } catch {
+      this.beams = null;
+    }
   }
 
   /** Warm-up: one visible instance of every mesh far below the world, so shader compilation covers them. */
@@ -210,10 +239,11 @@ export class TrafficRender {
       this.inst[i] = -1;
       this.nNear--;
     }
+    this.instGeo[i] = -1;
     this.instState[i] = -1;
   }
 
-  update(alpha: number, lightsOn: boolean, nearR: number, farR: number): void {
+  update(alpha: number, lightsOn: boolean, nearR: number, farR: number, night = 0): void {
     const sim = this.sim, phys = this.phys;
     const cam = this.ctx.engine.camera;
     const o = this.ctx.origin.offset;
@@ -226,7 +256,8 @@ export class TrafficRender {
     const nearR2 = nearR * nearR, farR2 = farR * farR;
     const fc = this.far[0], fb = this.far[1];
     const sc = this.farState[0].array as Float32Array, sb = this.farState[1].array as Float32Array;
-    let nc = 0, nb = 0;
+    let nc = 0, nb = 0, nBeam = 0;
+    const beams = this.beamsOn && night > 0.3 ? this.beams : null;
     let tris = 0;
     const lightBits = lightsOn ? S_LIGHTS : 0;
     for (let i = 0; i < sim.cap; i++) {
@@ -262,8 +293,9 @@ export class TrafficRender {
         if (f & F_IND_L) st |= S_IND_L;
         if (f & F_IND_R) st |= S_IND_R;
       }
-      if (f & F_CHAR) st += 16 * 6;
-      else if (f & (F_WRECK | F_PHYS) && sim.seed[i] > 0.6) st += 16 * 2;
+      if (sim.honkT[i] > 0) st |= S_FLASH;
+      if (f & F_CHAR) st += S_CHAR * 6;
+      else if (f & (F_WRECK | F_PHYS) && sim.seed[i] > 0.6) st += S_CHAR * 2;
       const isNear = d2 < nearR2 || (f & (F_PHYS | F_KIN)) !== 0;
       if (isNear && this.geoIds[sim.kind[i]] >= 0) {
         let id = this.inst[i];
@@ -273,9 +305,14 @@ export class TrafficRender {
           } else {
             id = this.near.addInstance(this.geoIds[sim.kind[i]]);
             this.inst[i] = id;
+            this.instGeo[i] = sim.kind[i];
             this.instState[i] = -1;
             this.nNear++;
           }
+        } else if (this.instGeo[i] !== sim.kind[i]) {
+          // the vehicle changed shape (a car carrier that spilled its load)
+          this.near.setGeometryIdAt(id, this.geoIds[sim.kind[i]]);
+          this.instGeo[i] = sim.kind[i];
         }
         if (id >= 0) {
           _p.set(x, y, z);
@@ -288,6 +325,7 @@ export class TrafficRender {
             this.near.setColorAt(id, _v4.set(_c.r, _c.g, _c.b, st));
           }
           tris += (k.geo!.getAttribute('position').count / 3) | 0;
+          if (beams && k.far === 0 && nBeam < this.maxBeams && !(f & (F_WRECK | F_PHYS | F_CHAR)) && d2 < 90 * 90) beams.setMatrixAt(nBeam++, _m);
           continue;
         }
       } else if (this.inst[i] >= 0) this.release(i);
@@ -334,12 +372,21 @@ export class TrafficRender {
         attr.needsUpdate = true;
       }
     }
+    if (this.beams) {
+      this.beams.count = nBeam;
+      this.beams.visible = nBeam > 0;
+      if (nBeam > 0) {
+        this.beams.instanceMatrix.needsUpdate = true;
+        const k = Math.min(1, (night - 0.3) * 2) * 0.9;
+        this.beamMat!.color.setRGB(k, k * 0.95, k * 0.82);
+      }
+    }
     const fcTris = (fc.geometry.getAttribute('position').count / 3) | 0, fbTris = (fb.geometry.getAttribute('position').count / 3) | 0;
     tris += nc * fcTris + nb * fbTris;
     this.nFar = nc + nb;
     this.tris = tris;
     this.near.visible = this.nNear > 0;
-    this.draws = (this.nNear > 0 ? 1 : 0) + (nc > 0 ? 1 : 0) + (nb > 0 ? 1 : 0);
+    this.draws = (this.nNear > 0 ? 1 : 0) + (nc > 0 ? 1 : 0) + (nb > 0 ? 1 : 0) + (nBeam > 0 ? 1 : 0);
   }
 
   dispose(): void {
@@ -349,6 +396,9 @@ export class TrafficRender {
       m.removeFromParent();
       m.dispose();
     }
+    this.beams?.removeFromParent();
+    this.beams?.dispose();
+    this.beamMat?.dispose();
     this.mat.dispose();
   }
 }

@@ -231,9 +231,9 @@ export const CARRIER_SLOTS: { z: number; y: number; pitch: number }[] = [
   { z: -1.4, y: 0.95, pitch: 0 },
   { z: -6.0, y: 1.0, pitch: 0.04 },
 ];
-const CARRIER_COLORS = ['#ff7a6b', '#5cc8d6', '#ffe39a', '#f4f4f0', '#b8a6e8', '#2e3a55', '#9ee0c8'];
+export const CARRIER_COLORS = ['#ff7a6b', '#5cc8d6', '#ffe39a', '#f4f4f0', '#b8a6e8', '#2e3a55', '#9ee0c8'];
 
-export function buildCarrier(farCar: THREE.BufferGeometry): THREE.BufferGeometry {
+export function buildCarrier(farCar: THREE.BufferGeometry | null): THREE.BufferGeometry {
   const b = new GeoBuilder('car', 0.3, 0.12);
   const W = 2.55, r = 0.52, zf = 10.5;
   tractor(b, zf, W, r);
@@ -248,10 +248,12 @@ export function buildCarrier(farCar: THREE.BufferGeometry): THREE.BufferGeometry
     b.add(box(0.1, 1.3, 0.1), steel, {}, M(s * (W / 2 - 0.05), 3.3, zf - 1.0)); // over-cab posts
   }
   b.add(box(W - 0.3, 0.06, z0 - z1 + 4.6), '#5b636c', {}, M(0, 2.62, (z0 + z1) / 2 + 2.3));
-  // the cars (their own baked colours; far-car silhouette ×0.95)
-  CARRIER_SLOTS.forEach((sl, k) => {
-    b.add(farCar, CARRIER_COLORS[k % CARRIER_COLORS.length], {}, M(0, sl.y, sl.z, sl.pitch, 0, 0, 0.95, 0.95, 0.95));
-  });
+  // the cars (their own baked colours; far-car silhouette ×0.95) — the empty variant is what is left after a spill
+  if (farCar) {
+    CARRIER_SLOTS.forEach((sl, k) => {
+      b.add(farCar, CARRIER_COLORS[k % CARRIER_COLORS.length], {}, M(0, sl.y, sl.z, sl.pitch, 0, 0, 0.95, 0.95, 0.95));
+    });
+  }
   lampsRear(b, z1 - 0.05, 0.9, W / 2 - 0.22, 0.24, 0.2);
   wheels(b, [{ z: zf - 1.45, r, w: 0.32, half: W / 2 - 0.2 }, ...trailerWheels([zf - 4.25, zf - 5.6, -6.3, -7.6], r, W)]);
   return b.build();

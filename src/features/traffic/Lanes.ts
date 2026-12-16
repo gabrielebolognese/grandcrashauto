@@ -31,6 +31,9 @@ export interface Lane {
   nObs: number;
   /** permanent closures [p0, p1] (kickers, lane tapers), progress coordinates */
   closures: number[];
+  /** horn cascade: seconds the queue has been stuck, time of the last wave */
+  stuck: number;
+  lastWave: number;
 }
 
 export interface Road {
@@ -135,7 +138,7 @@ export class LaneNetwork {
       const id = this.freeLaneIds.length ? this.freeLaneIds.pop()! : this.lanes.length;
       const l: Lane = {
         id, road: r, dir, idx, lat: r.lat0 + idx * r.laneW, ids: new Int32Array(16), n: 0,
-        obsP: new Float32Array(8), obsV: new Float32Array(8), obsH: new Float32Array(8), nObs: 0, closures: [],
+        obsP: new Float32Array(8), obsV: new Float32Array(8), obsH: new Float32Array(8), nObs: 0, closures: [], stuck: 0, lastWave: -99,
       };
       this.lanes[id] = l;
       return l;

@@ -39,6 +39,8 @@ export interface SimHooks {
   crashFx(x: number, y: number, z: number, strength: number): void;
   /** The car is about to be removed (release its body / render slot). */
   release(i: number): void;
+  /** A car started honking (absolute position). */
+  honk(x: number, y: number, z: number): void;
 }
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -73,6 +75,11 @@ export class TrafficSim {
   panicT: Float32Array;
   crawlT: Float32Array;
   wreckT: Float32Array;
+  /** damage 0..1+ (physical hits, blasts): tankers leak at 0.6, cars blow up at 1 */
+  dmg: Float32Array;
+  /** horn: honking time left, delay before the next honk (the cascade down a stuck queue) */
+  honkT: Float32Array;
+  honkD: Float32Array;
   // ── turning curve (absolute) ──
   cx0: Float64Array;
   cz0: Float64Array;
@@ -186,6 +193,9 @@ export class TrafficSim {
     this.panicT = F32();
     this.crawlT = F32();
     this.wreckT = F32();
+    this.dmg = F32();
+    this.honkT = F32();
+    this.honkD = F32();
     this.cx0 = F64();
     this.cz0 = F64();
     this.cx1 = F64();
@@ -316,6 +326,9 @@ export class TrafficSim {
     this.panicT[i] = 0;
     this.crawlT[i] = 0;
     this.wreckT[i] = 0;
+    this.dmg[i] = 0;
+    this.honkT[i] = 0;
+    this.honkD[i] = 0;
     this.bT[i] = 0;
     this.tiltYaw[i] = this.tiltRoll[i] = 0;
     this.nextLane[i] = -1;
@@ -718,7 +731,7 @@ export class TrafficSim {
       this.wreckT[i] += dt;
       if ((this.lKind === 1 || this.lKind === 3) && this.lGap < 0.25) {
         const closing = this.v[i] - this.lV;
-        if (this.wreckT[i] < 2.5) {
+        if (this.wreckT[i] < 4) {
           if (closing > 0) this.v[i] = Math.max(0, this.lV);
         } else if (closing > 1.5) this.crash(i, this.lKind === 1 ? this.lId : -1, closing);
       }
@@ -800,7 +813,22 @@ export class TrafficSim {
       if (this.flags[i] & F_CURVE && this.p[i] - this.cStart[i] > this.cLen[i]) this.flags[i] &= ~F_CURVE;
       this.pose(i);
     }
-    // 3. lane changes (staggered ~1 Hz per car)
+    // 3. horns: the cascade down stuck queues
+    if (this.step % 20 === 0) this.hornWaves();
+    for (let i = 0; i < this.cap; i++) {
+      if (!(this.flags[i] & F_ALIVE)) continue;
+      if (this.honkT[i] > 0) this.honkT[i] -= dt;
+      const d = this.honkD[i];
+      if (d > 0) {
+        const nd = d - dt;
+        this.honkD[i] = nd;
+        if (nd <= 0) {
+          this.honkT[i] = 0.35 + Math.random() * 0.5;
+          this.hooks.honk(this.x[i], this.y[i], this.z[i]);
+        }
+      }
+    }
+    // 4. lane changes (staggered ~1 Hz per car)
     const phase = this.step % 30;
     for (let i = phase; i < this.cap; i += 30) {
       const f = this.flags[i];
@@ -811,6 +839,41 @@ export class TrafficSim {
     // 4. spawn / despawn
     this.maintain(dt);
     this.simMs = this.simMs * 0.9 + (performance.now() - t0) * 0.1;
+  }
+
+  // ───────────────────────────── horn cascade ─────────────────────────────
+  /** A queue stopped behind a wreck / a blocked lane honks progressively backward (a wave of horns + flashing
+   * headlights running down the jam). Checked 3×/s. */
+  private hornWaves(): void {
+    const lanes = this.net.lanes;
+    const tick = 20 / 60;
+    for (let q = 0; q < lanes.length; q++) {
+      const lane = lanes[q];
+      if (!lane || lane.n < 3) {
+        if (lane) {
+          lane.stuck = 0;
+          lane.lastWave = -99;
+        }
+        continue;
+      }
+      const f = lane.ids[lane.n - 1], b = lane.ids[lane.n - 2];
+      const blocked = this.flags[f] & (F_WRECK | F_HAZARD) || (lane.nObs > 0 && this.v[f] < 0.5);
+      if (!blocked || this.v[b] > 0.6 || this.d2[b] > 600 * 600) {
+        lane.stuck = 0;
+        lane.lastWave = -99;
+        continue;
+      }
+      lane.stuck += tick;
+      if (lane.stuck < 2.5 || lane.stuck - lane.lastWave < 7 + Math.random() * 4) continue;
+      lane.lastWave = lane.stuck;
+      let k = 0;
+      for (let m = lane.n - 1; m >= 0 && k < 16; m--) {
+        const j = lane.ids[m];
+        if (this.flags[j] & (F_WRECK | F_PHYS)) continue;
+        this.honkD[j] = 0.05 + k * 0.28 + Math.random() * 0.12;
+        k++;
+      }
+    }
   }
 
   // ───────────────────────────── pose ─────────────────────────────
@@ -1236,7 +1299,8 @@ export class TrafficSim {
       sp = vmax * this.v0f[i] * (0.75 + Math.random() * 0.2);
       if (lead >= 0) {
         const vl = this.v[lead];
-        sp = Math.min(sp, Math.sqrt(12 * Math.max(0, gapL - TRAFFIC.idm.s0 - 2)) + 0.5 * vl);
+        // as if the leader might stop: a comfortable stop in the gap, plus part of its speed
+        sp = Math.min(sp, Math.sqrt(6 * Math.max(0, gapL - TRAFFIC.idm.s0 - 1)) + 0.7 * vl);
       }
       if (this.perKm >= 50) sp = Math.min(sp, TRAFFIC.jamCrawlKmh / 3.6);
     }

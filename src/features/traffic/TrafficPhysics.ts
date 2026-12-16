@@ -52,6 +52,8 @@ export class TrafficPhysics {
   /** explosions requested by traffic (huge hits), processed next step to avoid re-entrancy */
   private pendingBlasts: number[] = [];
   onBlast: ((x: number, y: number, z: number, r: number) => void) | null = null;
+  /** A physical traffic car took a heavy hit (its damage already added): carrier spill, tanker leak, explosions. */
+  onHeavyHit: ((i: number, force: number) => void) | null = null;
 
   constructor(private ctx: GameContext, private sim: TrafficSim) {
     const n = sim.cap;
@@ -363,6 +365,7 @@ export class TrafficPhysics {
       const d = Math.hypot(dx, dy, dz);
       if (d > R) continue;
       const fall = 1 - d / R;
+      sim.dmg[i] += fall * strength * 1.2;
       if (d < R * 0.45) sim.flags[i] |= F_CHAR;
       if (sim.d2[i] > 420 * 420) {
         // out of physics range: a virtual wreck
@@ -449,11 +452,13 @@ export class TrafficPhysics {
     _v.set(sim.x[i] - o.x, sim.y[i] + 0.8, sim.z[i] - o.z);
     const speed = Math.min(30, Math.sqrt(force) / 70);
     this.ctx.events.emit('parkedCarHit', { position: _v, speed });
-    const k = KINDS[this.sim.kind[i]];
-    if (force > (k.id === 'tanker' ? 1.6e6 : 4.5e6) && !(sim.flags[i] & F_CHAR)) {
-      sim.flags[i] |= F_CHAR | F_HAZARD;
-      this.pendingBlasts.push(sim.x[i], sim.y[i] + 1, sim.z[i], k.id === 'tanker' ? 26 : 9);
-    }
+    sim.dmg[i] += force / (KINDS[sim.kind[i]].heavy ? 5e6 : 2.6e6);
+    if (force > 2e5) this.onHeavyHit?.(i, force);
+  }
+
+  /** Queue a traffic explosion (processed next step: no re-entrancy). */
+  queueBlast(x: number, y: number, z: number, r: number): void {
+    this.pendingBlasts.push(x, y, z, r);
   }
 
   get count(): number {

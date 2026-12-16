@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 33 · 2026-12-16
+Endpoint version: 34 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -661,7 +661,12 @@ indicators, hazard blinkers and headlights at night / in fog. In fog, rain and s
 a stopped car on a fast road starts a **chain-reaction pileup** that keeps growing. Explosions within 150 m make
 drivers panic: they brake, swerve to the shoulder, some reverse and turn back; cars near a blast fly. Wrecks near you
 stay physical; far ones settle into static wrecks (towed away after a few minutes out of sight). Traffic near a wreck
-slows down to look (rubbernecking). Huge hits blow cars up; a tanker hit hard goes up in a big fireball.
+slows down to look (rubbernecking). A queue stuck behind a wreck honks: a wave of horns and flashing headlights runs
+backwards down the jam. Cars torn apart by a blast go up a moment later (chain reactions). **Car carrier spill:** hit a
+car carrier hard and its 7 cars tumble off the decks, every one a physics car. **Tanker roulette:** a badly damaged
+tanker starts leaking, drags a burning fuel trail for a few seconds, then goes up in a huge fireball that throws the
+cars around it. Big pileups near you get a slow-motion beat and a "💥 PILEUP ×N" counter (10, 25, 50, 100, 200).
+At night on high quality the nearest cars light the road with headlight beams.
 
 Commands (`gca.do("…")`):
 - `cars off|light|normal|rush|jam` — density (cars per km per lane: 0 / 4 / 9 / 18 / 60; `jam` = everybody crawls at
@@ -680,7 +685,8 @@ Car-carrier convoy, Pileup setup.
 
 Scene (the foggy highway pileup, film ~30 s):
 `car; teleport highway; cars rush; pileup setup; wait 2; gas 8` — then hold the camera on the chain reaction.
-Variants: `convoy tankers 8; wait 3; gas 6` (ram the convoy) · `jam here 1500` then drive the wrong way along it ·
+Variants: `convoy tankers 8; wait 3; gas 6` (ram the convoy: tanker roulette) · `convoy carriers 4; wait 3; gas 6`
+(spill the car carriers) · `jam here 1500` then drive the wrong way along it ·
 `cars rush` downtown at 17:30, then a big explosion at an intersection: cars scatter and fly.
 
 ### W01 · Endless world, no coast
@@ -775,6 +781,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v34 · 2026-12-16:** Traffic slice C (R04): ram a car carrier and its 7 cars tumble off the decks as physics cars; a badly damaged tanker leaks, drags a burning fuel trail, then goes up in a huge fireball that throws the traffic around it; cars torn apart by a blast go up a moment later (chain reactions). Queues stuck behind a wreck honk in a wave of horns and flashing headlights. Big pileups near you get a slow-motion beat and a PILEUP ×N counter. Headlight beams at night on high quality. Lightning near the road makes drivers stop.
 
 - **v33 · 2026-12-16:** God menu ▸ Weapons: pick a loadout preset for the car, the plane and on foot (everything, guns + laser, explosives, MG + rockets); bottomless magazines toggle; clear all projectiles and charges. Seekers and lock-on never target yourself.
 

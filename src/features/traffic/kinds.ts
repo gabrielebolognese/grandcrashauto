@@ -9,8 +9,8 @@ import { buildBoxTruck, buildBus, buildCarrier, buildFarBox, buildFarCarLow, bui
  * geometry (`ctx.cars.instancingGeometry`, fallback: props' parked-car models) and the big vehicles use the
  * procedural fallbacks in models.ts. TODO(V01): map kinds to fleet defs and draw through `fleet.batch(defId)`.
  */
-export type KindId = 'hatch' | 'coupe' | 'muscle' | 'suv' | 'taxi' | 'van' | 'bus' | 'box' | 'semi' | 'tanker' | 'carrier';
-export const KIND_IDS: readonly KindId[] = ['hatch', 'coupe', 'muscle', 'suv', 'taxi', 'van', 'bus', 'box', 'semi', 'tanker', 'carrier'];
+export type KindId = 'hatch' | 'coupe' | 'muscle' | 'suv' | 'taxi' | 'van' | 'bus' | 'box' | 'semi' | 'tanker' | 'carrier' | 'carrierEmpty';
+export const KIND_IDS: readonly KindId[] = ['hatch', 'coupe', 'muscle', 'suv', 'taxi', 'van', 'bus', 'box', 'semi', 'tanker', 'carrier', 'carrierEmpty'];
 
 export interface Kind {
   id: KindId;
@@ -52,6 +52,8 @@ export const KINDS: Kind[] = [
   K('semi', 'Semi', true, 1, 16000, TRUCK_PALETTE),
   K('tanker', 'Tanker', true, 1, 22000, [0xf3f1ec, 0xd7dce0, 0xff8f1f, 0xb8302a]),
   K('carrier', 'Car carrier', true, 1, 20000, [0x3f6e9e, 0xb8302a, 0xf3f1ec]),
+  // what a car carrier looks like after it spilled its cars (never spawned by the mixes)
+  K('carrierEmpty', 'Car carrier (empty)', true, 1, 15000, [0x3f6e9e, 0xb8302a, 0xf3f1ec]),
 ];
 export const kindOf = (id: KindId): Kind => KINDS[KIND_IDS.indexOf(id)];
 
@@ -148,6 +150,7 @@ export function prepareKinds(ctx: GameContext): void {
       else if (k.id === 'semi') g = sanitize(buildSemi());
       else if (k.id === 'tanker') g = sanitize(buildTanker());
       else if (k.id === 'carrier') g = sanitize(buildCarrier(buildFarCarLow()));
+      else if (k.id === 'carrierEmpty') g = sanitize(buildCarrier(null));
     } catch (err) {
       console.error('[traffic] kind geometry failed', k.id, err);
       g = sanitize(buildFarCarLow());

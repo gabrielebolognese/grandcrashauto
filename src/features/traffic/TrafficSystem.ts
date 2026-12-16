@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import type { GameContext, GameSystem } from '../../game/contracts';
+import type { FireHandle, GameContext, GameSystem } from '../../game/contracts';
 import type { EdgeRoute } from '../../highway/net/route';
 import { DENSITIES, TRAFFIC, type TrafficDensity } from './config';
 import { KINDS, disposeKinds, kindOf, prepareKinds, type KindId } from './kinds';
+import { CARRIER_COLORS, CARRIER_SLOTS } from './models';
 import { LaneNetwork, ROAD_HIGHWAY, type Lane, type Road } from './Lanes';
 import { TrafficPhysics } from './TrafficPhysics';
 import { TrafficRender } from './TrafficRender';
-import { F_ALIVE, F_CONVOY, F_HAZARD, F_PHYS, F_SCRIPTED, F_WRECK, TrafficSim } from './TrafficSim';
+import { F_ALIVE, F_CHAR, F_CONVOY, F_HAZARD, F_PHYS, F_SCRIPTED, F_WRECK, TrafficSim } from './TrafficSim';
 
 /**
  * R04 · Dense traffic: the public service (`ctx.traffic` / `ctx.features.traffic`). Owns the lane network, the SoA
@@ -64,6 +65,19 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   /** pileup setup: fog sight + slow reactions right away (the weather itself fades in over a minute) */
   private fogUntil = -1;
 
+  /** tanker roulette: leaking tankers (fire trail, then the big one) */
+  private leaks: { car: number; t: number; dur: number; proxy: THREE.Object3D; fire: FireHandle | null; trailT: number }[] = [];
+  private proxies: THREE.Object3D[] = [];
+  /** secondary explosions (cars wrecked past 100 % damage), game time */
+  private pendingBoom: { car: number; at: number }[] = [];
+  private boomBudget = 6;
+  private honkN = 0;
+  private honkT = 0;
+  private honkX = 0;
+  private honkY = 0;
+  private honkZ = 0;
+  private milestone = 0;
+
   constructor(private ctx: GameContext) {}
 
   get density(): TrafficDensity {
@@ -82,11 +96,26 @@ export class TrafficSystem implements GameSystem, TrafficApi {
       release: (i) => {
         this.phys.release(i);
         this.render.release(i);
+        this.endLeak(i, false);
+      },
+      honk: (x, y, z) => {
+        this.honkN++;
+        this.honkX = x;
+        this.honkY = y;
+        this.honkZ = z;
       },
     });
     this.phys = new TrafficPhysics(ctx, this.sim);
     this.phys.ensureCapacity();
     this.phys.onBlast = (x, y, z, r) => this.trafficBlast(x, y, z, r);
+    this.phys.onHeavyHit = (i, force) => this.onHeavyHit(i, force);
+    for (let k = 0; k < 4; k++) {
+      const o = new THREE.Object3D();
+      o.name = 'traffic-leak-proxy';
+      o.position.set(0, -800, 0);
+      ctx.engine.scene.add(o);
+      this.proxies.push(o);
+    }
     // scripted blocks (a jackknifed tanker across the lanes) join the per-step obstacle rebuild
     this.sim.extraObstacles = () => this.applyBlocks();
     this.render = new TrafficRender(ctx, this.sim, this.phys, TRAFFIC.caps.high.near, TRAFFIC.caps.high.cars + 80);
@@ -101,6 +130,11 @@ export class TrafficSystem implements GameSystem, TrafficApi {
         if (keys.includes('traffic' as never)) this.setDensity(settings.traffic ? 'light' : 'off');
       }),
       ev.on('carReset', () => this.sim.refill()),
+      // a bolt near the road: drivers flinch and stop
+      ev.on('lightning', (e) => {
+        const o = this.ctx.origin.offset;
+        this.sim.panicAt(e.position.x + o.x, e.position.z + o.z, 70);
+      }),
     );
     this.ready = true;
   }
@@ -120,6 +154,10 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     this.sim.clearAll();
     this.phys.dispose();
     this.render.dispose();
+    for (const l of this.leaks) l.fire?.stop();
+    this.leaks.length = 0;
+    for (const o of this.proxies) o.removeFromParent();
+    this.proxies.length = 0;
     this.net.clear();
     disposeKinds();
     this.ready = false;
@@ -129,12 +167,13 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     const lvl = (this.ctx.quality?.level ?? 'medium') as 'low' | 'medium' | 'high';
     const caps = TRAFFIC.caps[lvl] ?? TRAFFIC.caps.medium;
     this.sim.capCars = caps.cars;
-    this.sim.radius = TRAFFIC.radius[lvl] ?? 1100;
+    this.sim.radius = TRAFFIC.radius[lvl] ?? 800;
     this.phys.capKin = caps.kinematic;
     this.phys.capPhys = caps.physical;
     this.phys.kinR = TRAFFIC.kinematicR[lvl] ?? 90;
     this.render.maxNear = Math.min(TRAFFIC.caps.high.near, caps.near);
     this.render.setShadows(this.ctx.quality?.current?.shadows !== false);
+    this.render.beamsOn = lvl === 'high';
   }
 
   setDensity(d: TrafficDensity): void {
@@ -205,6 +244,16 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     }
     sim.update(dt);
     this.phys.fixedUpdate(dt);
+    this.stepLeaks(dt);
+    this.stepBooms();
+    // honks of this step → one event (F11 / audio may play the cascade)
+    this.honkT -= dt;
+    if (this.honkN > 0 && this.honkT <= 0) {
+      this.honkT = 0.22;
+      _v.set(this.honkX - o.x, this.honkY + 1, this.honkZ - o.z);
+      this.ctx.events.emit('traffic.honk', { position: _v, count: this.honkN });
+      this.honkN = 0;
+    }
   }
 
   postStep(dt: number): void {
@@ -225,8 +274,151 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     const w = this.ctx.env?.weather;
     const night = this.ctx.env?.nightFactor ?? 0;
     const lights = night > 0.25 || (w ? w.fog > 0.3 || w.rain > 0.45 : false);
-    this.render.update(alpha, lights, nearR, farR);
+    this.render.update(alpha, lights, nearR, farR, night);
     this.crashFxT = Math.max(0, this.crashFxT - this.ctx.engine.realDt);
+    this.boomBudget = Math.min(6, this.boomBudget + this.ctx.engine.realDt * 2);
+    // pileup milestones: a slow-mo beat and a counter when it happens around you
+    const size = this.sim.pileupSize;
+    if (size < 5) this.milestone = 0;
+    const steps = [10, 25, 50, 100, 200];
+    const next = steps[this.milestone];
+    if (next !== undefined && size >= next) {
+      this.milestone++;
+      if (this.sim.time - this.sim.pileupT < 3 && this.ctx.game.state === 'driving') {
+        this.ctx.events.emit('toast', { text: `💥 PILEUP ×${size}`, ms: 1800 });
+        if (this.milestone <= 2) this.ctx.game.slowMo(0.35, 1.4);
+      }
+    }
+  }
+
+  // ───────────────────────────── destruction ─────────────────────────────
+  private onHeavyHit(i: number, force: number): void {
+    const sim = this.sim;
+    if (!(sim.flags[i] & F_ALIVE)) return;
+    const id = KINDS[sim.kind[i]].id;
+    if (id === 'carrier' && (force > 4e5 || sim.dmg[i] > 0.35)) this.spill(i);
+    if (id === 'tanker') {
+      if (sim.dmg[i] >= 0.6) this.startLeak(i);
+      return;
+    }
+    if (sim.dmg[i] >= 1 && sim.dmg[i] < 5) this.scheduleBoom(i, 0.15 + Math.random() * 0.5);
+  }
+
+  private scheduleBoom(i: number, delay: number): void {
+    if (this.pendingBoom.some((b) => b.car === i)) return;
+    this.pendingBoom.push({ car: i, at: this.sim.time + delay });
+  }
+
+  private stepBooms(): void {
+    const sim = this.sim;
+    for (let k = this.pendingBoom.length - 1; k >= 0; k--) {
+      const b = this.pendingBoom[k];
+      if (sim.time < b.at) continue;
+      this.pendingBoom.splice(k, 1);
+      const i = b.car;
+      if (!(sim.flags[i] & F_ALIVE) || sim.dmg[i] >= 5) continue;
+      if (this.boomBudget < 1) continue; // chain reactions stay watchable
+      this.boomBudget -= 1;
+      sim.dmg[i] = 9; // exploded
+      sim.flags[i] |= F_CHAR | F_HAZARD;
+      const heavy = KINDS[sim.kind[i]].heavy;
+      this.phys.queueBlast(sim.x[i], sim.y[i] + 1, sim.z[i], heavy ? 14 : 8);
+    }
+  }
+
+  /** Car carrier hit hard: its cars tumble off the decks onto the road, every one a physics car. */
+  private spill(i: number): void {
+    const sim = this.sim, phys = this.phys;
+    const empty = kindOf('carrierEmpty');
+    if (sim.kind[i] !== kindOf('carrier').index) return;
+    sim.kind[i] = empty.index;
+    const q = new THREE.Quaternion(phys.qx[i], phys.qy[i], phys.qz[i], phys.qw[i]);
+    const vx = (sim.x[i] - sim.px[i]) * 60, vz = (sim.z[i] - sim.pz[i]) * 60;
+    const cars = [kindOf('hatch'), kindOf('coupe'), kindOf('suv'), kindOf('muscle')];
+    let n = 0;
+    CARRIER_SLOTS.forEach((sl, k) => {
+      const kind = cars[k % cars.length];
+      const j = sim.alloc(kind.index);
+      if (j < 0) return;
+      _w.set(0, sl.y, sl.z).applyQuaternion(q);
+      sim.x[j] = sim.px[j] = sim.x[i] + _w.x;
+      sim.y[j] = sim.py[j] = sim.y[i] + _w.y;
+      sim.z[j] = sim.pz[j] = sim.z[i] + _w.z;
+      sim.yaw[j] = sim.pyaw[j] = sim.yaw[i];
+      const c = new THREE.Color(CARRIER_COLORS[k % CARRIER_COLORS.length]);
+      sim.col[j * 3] = c.r;
+      sim.col[j * 3 + 1] = c.g;
+      sim.col[j * 3 + 2] = c.b;
+      phys.qx[j] = phys.pqx[j] = q.x;
+      phys.qy[j] = phys.pqy[j] = q.y;
+      phys.qz[j] = phys.pqz[j] = q.z;
+      phys.qw[j] = phys.pqw[j] = q.w;
+      sim.flags[j] |= F_PHYS | F_SCRIPTED;
+      const side = (Math.random() - 0.5) * 9, yw = 2 * Math.atan2(q.y, q.w);
+      if (phys.makePhysical(j, vx * 0.8 - Math.cos(yw) * side, 2 + Math.random() * 4, vz * 0.8 + Math.sin(yw) * side)) n++;
+      else sim.remove(j);
+    });
+    if (n) this.ctx.events.emit('toast', { text: `🚗 Car carrier spilled ${n} cars!`, ms: 1600 });
+  }
+
+  /** Tanker roulette: past 60 % damage it leaks, a fire trail follows it, then it goes up. */
+  private startLeak(i: number): void {
+    if (this.leaks.some((l) => l.car === i) || this.sim.dmg[i] >= 5) return;
+    const proxy = this.proxies.find((p) => !this.leaks.some((l) => l.proxy === p));
+    if (!proxy) {
+      this.scheduleBoom(i, 0.5);
+      return;
+    }
+    this.sim.flags[i] |= F_HAZARD;
+    let fire: FireHandle | null = null;
+    try {
+      fire = this.ctx.fx.attachFire(proxy, new THREE.Vector3(0, 0, 0), 1.5);
+    } catch {
+      fire = null;
+    }
+    this.leaks.push({ car: i, t: 0, dur: 4 + Math.random() * 4, proxy, fire, trailT: 0 });
+    this.ctx.events.emit('toast', { text: '🔥 Tanker leaking!', ms: 1400 });
+  }
+
+  private endLeak(i: number, boom: boolean): void {
+    const k = this.leaks.findIndex((l) => l.car === i);
+    if (k < 0) return;
+    const l = this.leaks[k];
+    this.leaks.splice(k, 1);
+    l.fire?.stop();
+    l.proxy.position.set(0, -800, 0);
+    const sim = this.sim;
+    if (boom && sim.flags[i] & F_ALIVE) {
+      sim.dmg[i] = 9;
+      sim.flags[i] |= F_CHAR | F_HAZARD;
+      this.phys.queueBlast(sim.x[i], sim.y[i] + 1.5, sim.z[i], 32);
+    }
+  }
+
+  private stepLeaks(dt: number): void {
+    if (!this.leaks.length) return;
+    const sim = this.sim, o = this.ctx.origin.offset;
+    for (let k = this.leaks.length - 1; k >= 0; k--) {
+      const l = this.leaks[k];
+      const i = l.car;
+      if (!(sim.flags[i] & F_ALIVE)) {
+        this.endLeak(i, false);
+        continue;
+      }
+      l.t += dt;
+      // the fire sits at the tank's rear valve
+      const yw = sim.flags[i] & F_PHYS ? 2 * Math.atan2(this.phys.qy[i], this.phys.qw[i]) : sim.yaw[i];
+      const back = KINDS[sim.kind[i]].len * 0.42;
+      l.proxy.position.set(sim.x[i] - o.x - Math.sin(yw) * back, sim.y[i] + 1.2, sim.z[i] - o.z - Math.cos(yw) * back);
+      l.trailT -= dt;
+      const sp = Math.hypot(sim.x[i] - sim.px[i], sim.z[i] - sim.pz[i]) * 60;
+      if (l.trailT <= 0) {
+        l.trailT = sp > 2 ? 0.25 : 0.9;
+        _v.set(l.proxy.position.x, sim.y[i] + 0.1, l.proxy.position.z);
+        this.ctx.fx.fuelFire?.({ position: _v, size: 2.2 + Math.random(), duration: 10 + Math.random() * 6, onWater: false });
+      }
+      if (l.t >= l.dur) this.endLeak(i, true);
+    }
   }
 
   // ───────────────────────────── events ─────────────────────────────
@@ -237,6 +429,18 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     const r = Math.max(4, radius || 6);
     this.sim.panicAt(ax, az, Math.max(TRAFFIC.panic.radius, r * 12));
     this.phys.blast(ax, pos.y, az, r * TRAFFIC.blastWake, Math.max(0.4, Math.min(2.5, force || 1)));
+    // cars torn past 100 % go up a moment later (chain reactions, budgeted); tankers start leaking
+    const R = r * TRAFFIC.blastWake;
+    const sim = this.sim;
+    for (let i = 0; i < sim.cap; i++) {
+      if (!(sim.flags[i] & F_ALIVE) || sim.dmg[i] >= 5) continue;
+      const dx = sim.x[i] - ax, dz = sim.z[i] - az;
+      if (dx * dx + dz * dz > R * R) continue;
+      const id = KINDS[sim.kind[i]].id;
+      if (id === 'tanker' && sim.dmg[i] >= 0.6) this.startLeak(i);
+      else if (id === 'carrier') this.spill(i);
+      else if (sim.dmg[i] >= 1) this.scheduleBoom(i, 0.3 + Math.random() * 1.2);
+    }
   }
 
   /** A traffic vehicle blew up (huge hit / tanker): fireball + the shared explosion event. */
