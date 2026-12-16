@@ -3,6 +3,10 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../../../config';
 import type { FireHandle, GameContext } from '../../../game/contracts';
 import { libMaterial, sharedStandard } from '../../../core/materials';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { G, RAPIER, groups } from '../../../core/Physics';
+import { DeckCrew } from './Crew';
+import { DeckSound } from './DeckSound';
 import { warmMaterials } from '../../../core/warm';
 import type { PlaneSystem, CatapultPose } from '../../../plane/PlaneSystem';
 import type { PlaneFactory } from '../../../plane/models/PlaneFactory';
@@ -80,6 +84,18 @@ export interface Deck {
   jbd: Float32Array;
   jbdT: Float32Array;
   busy: (Launch | null)[];
+  /** SH04-b deck-park colliders (cuboids on the ship body; rebuilt when the body changes) */
+  cols: (RAPIER_T.Collider | null)[];
+  colBody: RAPIER_T.RigidBody | null;
+  colX: Float32Array;
+  colOn: Uint8Array;
+  /** point-defence heads: current yaw / pitch (root frame) + the wanted ones */
+  tYaw: Float32Array;
+  tPitch: Float32Array;
+  aYaw: Float32Array;
+  aPitch: Float32Array;
+  /** game time the head last had a target (idle scan after) */
+  tSeen: Float64Array;
 }
 
 interface Launch {
@@ -148,8 +164,16 @@ export class CarrierDecks {
   private pdHosts: WeaponHost[] = [];
   private pdTargets: WeaponTarget[] = [];
   private pdVel = new THREE.Vector3();
+  /** SH04-b: deck sounds, jet boxes (per type: half extents + centre, jet frame), turret heads, deck crew */
+  readonly snd: DeckSound;
+  private jetBox: { h: THREE.Vector3; c: THREE.Vector3 }[] = [];
+  private headMesh: THREE.InstancedMesh | null = null;
+  private crew: DeckCrew;
 
-  constructor(private ctx: GameContext, private sys: ShipsSystem) {}
+  constructor(private ctx: GameContext, private sys: ShipsSystem) {
+    this.snd = new DeckSound(ctx);
+    this.crew = new DeckCrew(ctx);
+  }
 
   private get planes(): PlaneSystem {
     return this.ctx.planes as unknown as PlaneSystem;
@@ -166,6 +190,13 @@ export class CarrierDecks {
       geo.computeVertexNormals();
       geo.computeBoundingBox();
       this.restH[i] = -(geo.boundingBox?.min.y ?? -1.5);
+      const bb = geo.boundingBox ?? new THREE.Box3(new THREE.Vector3(-5, -1.5, -8), new THREE.Vector3(5, 3, 8));
+      const h = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+      // the fuselage + wings box, a bit slimmer than the span (wing tips are thin)
+      h.x = Math.max(1, h.x * 0.8);
+      h.y = Math.max(0.6, h.y * 0.85);
+      h.z = Math.max(2, h.z * 0.92);
+      this.jetBox.push({ h, c: bb.getCenter(new THREE.Vector3()) });
       const mesh = new THREE.InstancedMesh(geo, mat, CAP);
       mesh.name = `ships:deckpark-${t}`;
       mesh.count = 0;
@@ -197,8 +228,32 @@ export class CarrierDecks {
     jm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     ctx.engine.scene.add(jm);
     this.jbdMesh = jm;
+    // point-defence heads (rotating): a housing + twin barrels, pivot at the origin
+    const hb = new THREE.BoxGeometry(2.2, 1.5, 2.4);
+    const dome = new THREE.SphereGeometry(1.25, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    dome.translate(0, 0.7, -0.3);
+    const parts: THREE.BufferGeometry[] = [hb, dome];
+    for (const x of [-0.42, 0.42]) {
+      const b = new THREE.CylinderGeometry(0.13, 0.16, 3.4, 6);
+      b.rotateX(Math.PI / 2);
+      b.translate(x, 0.1, 2.9);
+      parts.push(b);
+    }
+    const hg = mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)), false) ?? new THREE.BoxGeometry(2.2, 1.5, 2.4);
+    for (const g of parts) g.dispose();
+    const hm = sharedStandard({ color: 0xc3cad1, roughness: 0.45, metalness: 0.45 });
+    const head = new THREE.InstancedMesh(hg, hm, 8);
+    head.name = 'ships:pd-heads';
+    head.count = 0;
+    head.frustumCulled = false;
+    head.castShadow = true;
+    head.userData.noOriginShift = true;
+    head.userData.owner = 'ships';
+    head.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    ctx.engine.scene.add(head);
+    this.headMesh = head;
     try {
-      warmMaterials(ctx, [{ material: pm, instanced: true, geometry: pg }]);
+      warmMaterials(ctx, [{ material: pm, instanced: true, geometry: pg }, { material: hm, instanced: true, geometry: hg }]);
     } catch {
       /* best effort */
     }
@@ -239,6 +294,8 @@ export class CarrierDecks {
         rec: r, status: new Uint8Array(N_PARK), slide: new Float32Array(N_PARK), slideV: new Float32Array(N_PARK),
         burnAt: new Float64Array(N_PARK).fill(Infinity), fires: new Array(N_PARK).fill(null), fireObjs: new Array(N_PARK).fill(null),
         jbd: new Float32Array(4), jbdT: new Float32Array(4), busy: [null, null, null, null],
+        cols: new Array(N_PARK).fill(null), colBody: null, colX: new Float32Array(N_PARK), colOn: new Uint8Array(N_PARK),
+        tYaw: new Float32Array(4), tPitch: new Float32Array(4), aYaw: new Float32Array(4), aPitch: new Float32Array(4), tSeen: new Float64Array(4).fill(-99),
       };
       const phone = this.ctx.quality.isMobile;
       // phones park 12 (every other spot)
@@ -259,6 +316,7 @@ export class CarrierDecks {
       d.burnAt[i] = Infinity;
       this.putOut(d, i);
     }
+    this.crew.reset();
   }
 
   private putOut(d: Deck, i: number): void {
@@ -389,6 +447,8 @@ export class CarrierDecks {
       this.rootPt(L.deck.rec, c.x, c.z, 1, _w);
       rail.toWorld(_w, _w);
       this.ctx.fx.steam?.(_w, 9);
+      this.snd.stroke(_w, STROKE_S);
+      this.crew.onLaunch(L.deck.rec, c.x, c.z);
     }
   }
 
@@ -432,6 +492,7 @@ export class CarrierDecks {
         L.phase = 'hook';
         L.t = 0;
         this.ctx.fx.steam?.(this.worldOf(r, c.x, c.z, 0.5, _w), 4);
+        this.snd.hookup(_w);
         if (L.player) this.ctx.events.emit('toast', { text: '🛫 Hooked up: full throttle (Shift / RT / slider) = LAUNCH', ms: 3000 });
       }
     } else if (L.phase === 'hook') {
@@ -816,6 +877,7 @@ export class CarrierDecks {
       rail.frame(pos, _u);
       const com = rail.tpl.com;
       const reach = 15 + radius * 0.3;
+      if (!cook && Math.abs(_u.y - (DOMINION.deckY - com.y)) < 12 + radius) this.crew.onBlast(r, _u.x + com.x, _u.z + com.z, radius);
       for (let i = 0; i < N_PARK; i++) {
         if (d.status[i] !== PARKED || d.burnAt[i] !== Infinity) continue;
         const s = DOMINION.park[i];
@@ -854,6 +916,8 @@ export class CarrierDecks {
     this.ctx.fx.blast?.({ position: at, velocity: rail.vel, tier: 'medium', radius: 16, fireball: 9, impulse: 18, source: 'carrier.cookoff' });
     this.ctx.fx.debrisBurst?.({ position: at, velocity: _v.copy(rail.vel).setY(14), count: 16, size: 0.8, kind: 'metal' });
     this.ctx.events.emit('cookOff', { position: at });
+    this.snd.cookoff(at);
+    this.crew.onBlast(r, s.x, s.z, 16);
     // a fire stays on the charred airframe (it rides the ship)
     let fires = 0;
     for (const f of d.fires) if (f) fires++;
@@ -921,10 +985,117 @@ export class CarrierDecks {
       for (let i = 0; i < N_PARK; i++) if (d.burnAt[i] <= this.clock) this.cookOff(d, i);
       this.slideStep(d, dt);
       for (let c = 0; c < 4; c++) d.jbd[c] += Math.max(-dt / 1.2, Math.min(dt / 1.2, d.jbdT[c] - d.jbd[c]));
+      this.syncColliders(d);
+      this.headStep(d, dt);
     }
+    this.crewStep(dt);
     this.fallStep(dt);
     if (this.defence) this.defenceStep(dt);
     this.render();
+  }
+
+  /**
+   * Deck-park colliders: one cuboid per parked / charred jet on the ship's own body (G.WORLD member, filter without
+   * PLANE: cars, people, props and debris hit them, taxiing jets and planes don't). Rebuilt when the body changes
+   * (near-tier rebuild); disabled when the jet goes; moved with its slide.
+   */
+  private syncColliders(d: Deck): void {
+    const rail = d.rec.rail;
+    const body = rail?.body ?? null;
+    if (!rail || !body || rail.piece || !this.jetBox.length) return;
+    const w = this.ctx.physics.world;
+    if (d.colBody !== body) {
+      d.colBody = body;
+      d.cols.fill(null);
+    }
+    const com = rail.tpl.com;
+    for (let i = 0; i < N_PARK; i++) {
+      const st = d.status[i];
+      const want = st === PARKED || st === BURNT ? 1 : 0;
+      let c = d.cols[i];
+      if (c && !w.colliders.contains(c.handle)) c = d.cols[i] = null;
+      if (!c) {
+        if (!want) continue;
+        const t = i % 3;
+        const b = this.jetBox[t];
+        const s = DOMINION.park[i];
+        _q.setFromAxisAngle(Y, s.yaw);
+        _v.copy(b.c).applyQuaternion(_q);
+        const desc = RAPIER.ColliderDesc.cuboid(b.h.x, b.h.y, b.h.z)
+          .setTranslation(s.x - com.x + d.slide[i] + _v.x, DOMINION.deckY - com.y + this.restH[t] + 0.05 + _v.y, s.z - com.z + _v.z)
+          .setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w })
+          .setDensity(0)
+          .setFriction(0.7)
+          .setRestitution(0.1)
+          .setCollisionGroups(groups(G.WORLD, G.PLAYER | G.NPC | G.PROP | G.PARKED | G.DEBRIS));
+        try {
+          c = w.createCollider(desc, body);
+          this.ctx.physics.tag(c, { kind: 'misc', material: 'metal', data: { ship: d.rec.id, deckJet: i } });
+        } catch {
+          c = null;
+        }
+        d.cols[i] = c;
+        d.colOn[i] = 1;
+        d.colX[i] = d.slide[i];
+        continue;
+      }
+      if (d.colOn[i] !== want) {
+        c.setEnabled(!!want);
+        d.colOn[i] = want;
+      }
+      if (want && d.colX[i] !== d.slide[i]) {
+        const t = i % 3;
+        const b = this.jetBox[t];
+        const s = DOMINION.park[i];
+        _q.setFromAxisAngle(Y, s.yaw);
+        _v.copy(b.c).applyQuaternion(_q);
+        _rt.x = s.x - com.x + d.slide[i] + _v.x;
+        _rt.y = DOMINION.deckY - com.y + this.restH[t] + 0.05 + _v.y;
+        _rt.z = s.z - com.z + _v.z;
+        c.setTranslationWrtParent(_rt);
+        d.colX[i] = d.slide[i];
+      }
+    }
+  }
+
+  /** Point-defence heads slew (2.2 rad/s yaw, 1.4 pitch) to their target, else a slow idle scan. */
+  private headStep(d: Deck, dt: number): void {
+    for (let i = 0; i < 4; i++) {
+      if (this.clock - d.tSeen[i] > 2.5) {
+        // idle: sweep the sky over the mount's own sector (outboard), barrels a little up
+        const [tx, , tz] = DOMINION.turrets[i];
+        const base = Math.atan2(tx, tz);
+        d.aYaw[i] = base + Math.sin(this.clock * 0.23 + i * 1.7) * 1.1;
+        d.aPitch[i] = 0.18 + 0.12 * Math.sin(this.clock * 0.31 + i);
+      }
+      let dy = d.aYaw[i] - d.tYaw[i];
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      d.tYaw[i] += Math.max(-2.2 * dt, Math.min(2.2 * dt, dy));
+      d.tPitch[i] += Math.max(-1.4 * dt, Math.min(1.4 * dt, d.aPitch[i] - d.tPitch[i]));
+    }
+  }
+
+  /** The crew on the nearest supercarrier at LOD 0 within 1.2 km. */
+  private crewStep(dt: number): void {
+    let best: Deck | null = null;
+    let bd = 1200;
+    for (const d of this.decks.values()) {
+      const rail = d.rec.rail;
+      if (!rail || rail.visual.lod !== 0 || d.rec.dist > bd) continue;
+      bd = d.rec.dist;
+      best = d;
+    }
+    const rail = best?.rec.rail ?? null;
+    this.crew.update(dt, best ? best.rec : null, rail ? rail.visual.root : null, rail ? rail.tpl.com : null, best ? this.listDeg(best) : 0);
+  }
+
+  /** |list| of a deck in degrees (the crew braces past 8°) */
+  private listDeg(d: Deck): number {
+    const rail = d.rec.rail;
+    if (!rail) return 0;
+    _q.copy(rail.curQ).invert();
+    _v.set(0, -1, 0).applyQuaternion(_q);
+    return (Math.asin(Math.min(1, Math.abs(_v.x))) * 180) / Math.PI;
   }
 
   /** 15 Hz per mount: the nearest plane within 2 km closing on the carrier and descending → a lead-computed burst. */
@@ -973,6 +1144,16 @@ export class CarrierDecks {
         h.object.updateMatrixWorld();
         const lead = Math.sqrt(bd) / 1000;
         _u.copy(best.pos).addScaledVector(best.vel, lead).addScaledVector(rail.vel, -lead);
+        // the head slews onto the lead point (root frame); it fires once the barrels are on it
+        rail.frame(_u, _v);
+        rail.frame(at, _w);
+        _v.sub(_w);
+        d.aYaw[i] = Math.atan2(_v.x, _v.z);
+        d.aPitch[i] = Math.atan2(_v.y, Math.sqrt(_v.x * _v.x + _v.z * _v.z));
+        d.tSeen[i] = this.clock;
+        let ey = d.aYaw[i] - d.tYaw[i];
+        ey = Math.atan2(Math.sin(ey), Math.cos(ey));
+        if (Math.abs(ey) > 0.2 || Math.abs(d.aPitch[i] - d.tPitch[i]) > 0.2) continue;
         w.fireFrom(h, 'minigun', { at: _u, target: best });
         this.counts.pdRounds++;
       }
@@ -1089,6 +1270,28 @@ export class CarrierDecks {
         }
       }
     }
+    // point-defence heads (on the base cylinders' tops)
+    let nh = 0;
+    if (this.headMesh) {
+      for (const d of this.decks.values()) {
+        const rail = d.rec.rail;
+        if (!rail || rail.visual.lod > 1 || rail.curP.distanceTo(camP) > 2500) continue;
+        const root = rail.visual.root;
+        const com = rail.tpl.com;
+        for (let i = 0; i < 4 && nh < 8; i++) {
+          const [tx, ty, tz] = DOMINION.turrets[i];
+          _e.set(-d.tPitch[i], d.tYaw[i], 0);
+          _q.setFromEuler(_e);
+          _v.set(tx - com.x, ty + 1.6 + 0.8 - com.y, tz - com.z);
+          _l.compose(_v, _q, _s);
+          _m.multiplyMatrices(root.matrixWorld, _l);
+          this.headMesh.setMatrixAt(nh++, _m);
+        }
+      }
+      this.headMesh.count = nh;
+      this.headMesh.visible = nh > 0;
+      if (nh) this.headMesh.instanceMatrix.needsUpdate = true;
+    }
     for (const f of this.falling) {
       if (n[f.type] >= CAP) continue;
       _l.compose(f.pos, f.q, _s);
@@ -1167,6 +1370,13 @@ export class CarrierDecks {
       this.jbdMesh.dispose();
     }
     this.jbdMesh = null;
+    if (this.headMesh) {
+      this.headMesh.removeFromParent();
+      this.headMesh.geometry.dispose();
+      this.headMesh.dispose();
+    }
+    this.headMesh = null;
+    this.crew.dispose();
   }
 }
 

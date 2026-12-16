@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 628 · 2026-12-17
+Endpoint version: 629 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8236,6 +8236,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v629 · 2026-12-17:** The Dominion supercarrier now has a deck crew (they cheer launches, run from blasts), rotating point-defence turret heads, catapult hiss/roar/thump sounds, and parked jets you can actually crash your car into. Try: teleport to 'ships.dominion.deck', then 'carrier launch 4'.
 
 - **v628 · 2026-12-17:** Rift scars from the Wrath brush now sink to the trench floor and keep a magma glow for about a minute. Try: wrath rift ahead 500 across; wrath go
 
