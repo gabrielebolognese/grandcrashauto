@@ -355,6 +355,17 @@ export class TrailerRig {
       this.hitchWorld(_p);
       this.ctx.events.emit('trucks.jackknife', { position: _p.clone(), angle: Math.round(this.angle * DEG) });
     } else if (!this.jackArmed && deg < TRUCKS.jackRearm) this.jackArmed = true;
+    // sway assist (trailer stability control): damp the trailer's yaw rate relative to the tower while it runs
+    // straight-ish and nobody stands on the brakes (hard braking in a bend still jackknifes)
+    const sa = TRUCKS.swayAssist;
+    if (sa > 0 && deg < 30 && link.pedal() < 0.5 && !link.handbrake()) {
+      const w1 = tb.angvel(_rv).y;
+      const w2 = rb.angvel(_rv).y;
+      const s = fv.scale;
+      const L = fv.def.body.length * s, W = fv.def.body.width * s;
+      const I = (fv.mass * (L * L + W * W)) / 12;
+      rb.applyTorqueImpulse({ x: 0, y: -(w2 - w1) * sa * I * dt, z: 0 }, true);
+    }
     // folded past 110° at speed for 0.3 s: the coupling shears
     this.overT = deg > TRUCKS.unhitchDeg && towSpeed > TRUCKS.unhitchSpeed ? this.overT + dt : 0;
     if (this.overT > TRUCKS.unhitchTime) this.detach('jackknife');

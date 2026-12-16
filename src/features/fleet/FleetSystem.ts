@@ -124,7 +124,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
 
   randomDef(r: () => number = Math.random): VehicleDef {
     // cars more often than big vehicles
-    const pool = this.defs.filter((d) => d.cls !== 'trailer' && d.cls !== 'machine');
+    const pool = this.defs.filter((d) => d.cls !== 'trailer' && d.cls !== 'machine' && !d.hidden);
     const w = pool.map((d) => (d.cls === 'bus' || d.cls === 'truck' ? 0.35 : 1));
     let t = r() * w.reduce((a, b) => a + b, 0);
     for (let i = 0; i < pool.length; i++) if ((t -= w[i]) <= 0) return pool[i];

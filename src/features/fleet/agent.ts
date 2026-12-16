@@ -185,7 +185,7 @@ const lined: FleetVehicleHandle[] = [];
 function lineup(sys: FleetSystem, ctx: GameContext): string {
   for (const h of lined) if (h.alive) h.despawn();
   lined.length = 0;
-  const defs = sys.defs.filter((d) => d.cls !== 'trailer' && d.cls !== 'machine').slice();
+  const defs = sys.defs.filter((d) => d.cls !== 'trailer' && d.cls !== 'machine' && !d.hidden).slice();
   defs.sort((a, b) => a.body.length * a.body.height * a.body.width - b.body.length * b.body.height * b.body.width);
   const me = playerPose(ctx);
   _f.copy(me.forward);

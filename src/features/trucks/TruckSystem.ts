@@ -10,9 +10,12 @@ import { CarrierCargo } from './cargo/Carrier';
 import { ContainerCargo } from './cargo/Container';
 import { LogField, LogsCargo } from './cargo/Logs';
 import { TRUCKS } from './config';
-import { SEMI_ID, TRAILERS, TRUCK_DEFS, trailerFor, type RigKind, type TrailerSpec } from './defs';
+import { DUMP_ID, MIXER_ID, ROAD_TRAIN, SEMI_ID, TRAILERS, TRUCK_DEFS, trailerFor, type RigKind, type TrailerSpec } from './defs';
+import type { GenVisual } from '../fleet/GenVisual';
+import { audioOut, noiseBuffer } from '../fleet/special/audio';
+import { MixerRig, TipperRig, type RigidPart } from './RigidRigs';
 import { FireRiver } from './FireRiver';
-import { SEMI } from './geo';
+import { RIGID, SEMI } from './geo';
 import { TrailerRig, type TowLink, type UnhitchWhy } from './TrailerRig';
 
 /**
@@ -83,6 +86,19 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   /** AI rigs (convoys): ≤ 3 (phone 1) with physics; the oldest goes first. */
   readonly ai: AiRig[] = [];
   private focusV = new THREE.Vector3();
+  /** Road train: the links after the lead trailer (dolly, flatbed, dolly, tanker). */
+  readonly train: TrailerRig[] = [];
+  /** The driven rigid truck's moving part (tipper bed / mixer drum), bound to its visual. */
+  rigid: RigidPart | null = null;
+  private rigidVisual: unknown = null;
+  private readonly rigidHook: SpecialHook;
+  private readonly doRigid = (): void => this.toast(this.rigid?.fn() ?? '');
+  private readonly rigidLabels: [string, string] = ['DUMP', 'Special 2'];
+  private readonly rigidIcons: [string, string] = ['🪨', '✧'];
+  // player truck effects: air-brake hiss on stopping, diesel soot when floored
+  private prevSpeed = 0;
+  private brakeT = 0;
+  private sootT = 0;
   readonly stats = { trailers: 0, jackknifes: 0, unhitches: 0, tankers: 0, spills: 0, rivers: 0 };
   /** Next become snaps the rig onto the nearest road (the `truck <kind>` command). */
   snapToRoad = false;
@@ -131,10 +147,26 @@ export class TruckSystem implements FeatureSystem, ITrucks {
         return self.icons;
       },
     };
+    // V (SPECIAL2, r5) on the rigid trucks: DUMP (tipper) / POUR (mixer)
+    this.rigidHook = {
+      get onSpecial() {
+        return self.rigid ? self.doRigid : undefined;
+      },
+      get label(): [string, string] {
+        self.rigidLabels[0] = self.rigid?.label[0] ?? 'DUMP';
+        return self.rigidLabels;
+      },
+      get icon(): [string, string] {
+        self.rigidIcons[0] = self.rigid instanceof MixerRig ? '🌀' : '🪨';
+        return self.rigidIcons;
+      },
+    };
     const fleet = ctx.fleet;
     if (fleet) {
       for (const d of TRUCK_DEFS) fleet.registerDef(d);
       fleet.registerSpecial('trucks.rig', () => this.hook);
+      fleet.registerSpecial('trucks.dump', () => this.rigidHook);
+      fleet.registerSpecial('trucks.mixer', () => this.rigidHook);
     }
   }
 
@@ -192,15 +224,14 @@ export class TruckSystem implements FeatureSystem, ITrucks {
    * is let go where it is. null = no semi driven / no such trailer.
    */
   attachNew(kind: RigKind): TrailerRig | null {
-    const spec = trailerFor(kind);
+    const spec = kind === 'roadtrain' ? TRAILERS[ROAD_TRAIN[0]] : trailerFor(kind);
     const v = this.ctx.vehicle;
     const tb = this.link.body();
     const fleet = this.fleetSys;
     if (!spec || !tb || !fleet) return null;
     const s = this.semiScale();
     this.hitch.set(0, SEMI.hitch.y * s, SEMI.hitch.z * s);
-    if (this.player) this.player.release();
-    this.player = null;
+    this.dropPlayer();
     const t = tb.translation();
     const f = v.state.forward;
     const yaw = Math.atan2(f.x, f.z);
@@ -212,14 +243,57 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     this.kind = kind;
     rig.want();
     rig.rehitch();
+    if (kind === 'roadtrain') this.buildTrain(rig);
     this.setRigLength();
     return rig;
   }
 
-  /** Despawn the player's trailer (become another rig kind, `truck` cleanup). */
+  /** A tower link on a trailer: its rear pintle (→ a dolly) or a dolly's fifth wheel (→ a semi-trailer). */
+  private trailerLink(tower: TrailerRig, at: { y: number; z: number }): TowLink {
+    const s = tower.fv.scale;
+    const player = this.link;
+    return {
+      body: () => (tower.alive ? tower.fv.body : null),
+      hitch: new THREE.Vector3(0, at.y * s, at.z * s),
+      pedal: () => player.pedal(),
+      handbrake: () => player.handbrake(),
+      dead: () => tower.fv.dead,
+      setLoad: (kg, z) => tower.fv.setLoad(kg, z),
+    };
+  }
+
+  /** Road train: dolly → flatbed → dolly → tanker coupled behind the lead tanker (≈ 53 m with the semi). */
+  private buildTrain(lead: TrailerRig): void {
+    const fleet = this.fleetSys;
+    if (!fleet) return;
+    let prev = lead;
+    for (const k of ROAD_TRAIN.slice(1)) {
+      const spec = TRAILERS[k];
+      const at = prev.spec.kind === 'dolly' ? prev.spec.fifth : prev.spec.rear;
+      const pb = prev.fv.body;
+      if (!spec || !at || !pb) break;
+      const s = prev.fv.scale;
+      const t = pb.translation();
+      const r = pb.rotation();
+      _q.set(r.x, r.y, r.z, r.w);
+      _p.set(0, (at.y - spec.kingpin.y) * s, (at.z - spec.kingpin.z) * s).applyQuaternion(_q);
+      _u.set(0, 0, 1).applyQuaternion(_q);
+      const h = fleet.spawn(spec.defId, { position: { x: t.x + _p.x, y: t.y + _p.y, z: t.z + _p.z }, yaw: Math.atan2(_u.x, _u.z) }, { ai: 'none', scale: s, physics: true });
+      if (!h) break;
+      const rig = this.adopt(h as FleetVehicle, spec, this.trailerLink(prev, at));
+      rig.want();
+      rig.rehitch();
+      this.train.push(rig);
+      prev = rig;
+    }
+  }
+
+  /** Let the player's trailer (and a road train behind it) go where they are. */
   dropPlayer(): void {
     const r = this.player;
     this.player = null;
+    for (const t of this.train) t.release();
+    this.train.length = 0;
     if (!r) return;
     r.release();
   }
@@ -265,20 +339,22 @@ export class TruckSystem implements FeatureSystem, ITrucks {
 
   /** The player's rig hitched + loaded straight behind the semi again (reset, teleport). */
   resetRig(): void {
+    this.rigid?.reload();
     const r = this.player;
     if (!r || !this.link.body()) return;
     this.river.clear();
-    if (!r.alive || r.fv.dead) {
+    if (!r.alive || r.fv.dead || this.train.some((t) => !t.alive || t.fv.dead)) {
       const kind = this.kind;
-      r.release();
-      this.player = null;
+      this.dropPlayer();
       if (kind) this.attachNew(kind);
       return;
     }
     r.link = this.link;
-    r.want();
-    r.rehitch();
-    r.cargo?.reload();
+    for (const t of [r, ...this.train]) {
+      t.want();
+      t.rehitch();
+      t.cargo?.reload();
+    }
     this.setRigLength();
   }
 
@@ -289,7 +365,10 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     const s = this.semiScale();
     const st = v.state as { rigLength?: number; rigHeight?: number };
     const r = this.player;
-    if (r?.hitched) {
+    if (r?.hitched && this.train.length) {
+      st.rigLength = 45 * s; // the road train
+      st.rigHeight = 3.8 * s;
+    } else if (r?.hitched) {
       const back = (r.fv.def.body.length / 2 - r.spec.kingpin.z) * s;
       st.rigLength = (SEMI.L / 2 - SEMI.hitch.z) * s + back;
       st.rigHeight = Math.max(SEMI.fairing, r.fv.def.body.height) * s;
@@ -343,10 +422,12 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   // ─────────────────────────────── loop ───────────────────────────────
   fixedUpdate(dt: number): void {
     for (const r of this.rigs) r.fixedUpdate(dt);
+    this.rigid?.fixedUpdate?.(dt);
   }
 
   postStep(): void {
     this.logs?.postStep();
+    this.rigid?.postStep?.();
   }
 
   update(dt: number, alpha: number): void {
@@ -365,6 +446,83 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     this.river.update(dt);
     if (this.frame % 20 === 0) this.setRigLength();
     if (this.ai.length) this.updateAi(dt);
+    this.syncRigid();
+    this.rigid?.update(dt, alpha);
+    this.playerFx(dt);
+  }
+
+  // ─────────────────────────────── rigid trucks + the player's truck feel ───────────────────────────────
+  /** The tipper bed / mixer drum follows the driven rigid truck's visual (made / dropped with it). */
+  private syncRigid(): void {
+    const v = this.ctx.vehicle;
+    const id = v.active ? v.defId : null;
+    const want = (id === DUMP_ID || id === MIXER_ID) && v.visual ? v.visual : null;
+    if (want === this.rigidVisual) return;
+    this.rigid?.dispose();
+    this.rigid = null;
+    this.rigidVisual = want;
+    if (!want) return;
+    const gv = want as unknown as GenVisual;
+    this.rigid = id === DUMP_ID ? new TipperRig(this.ctx, gv) : new MixerRig(this.ctx, gv);
+  }
+
+  /** Air brakes hiss when a truck stops after braking; black diesel soot from the stacks when you floor it. */
+  private playerFx(dt: number): void {
+    const v = this.ctx.vehicle;
+    const id = v.active ? v.defId : null;
+    if ((id !== SEMI_ID && id !== DUMP_ID && id !== MIXER_ID) || this.ctx.game.mode !== 'car' || v.state.exploded) {
+      this.prevSpeed = 0;
+      return;
+    }
+    const st = v.state;
+    const o = v.object;
+    if (!o) return;
+    const speed = Math.abs(st.speed);
+    this.brakeT = st.brake > 0.2 ? 1.5 : this.brakeT - dt;
+    if (this.prevSpeed > 2 && speed < 0.35 && this.brakeT > 0) this.hiss(o, id === SEMI_ID ? SEMI.rearZ[0] : RIGID.rearZ[0]);
+    this.prevSpeed = speed;
+    if (st.throttle > 0.6 && speed < 28) {
+      this.sootT -= dt;
+      if (this.sootT > 0) return;
+      this.sootT = 0.07;
+      const s = (v.visual as { scale?: number } | null)?.scale ?? 1;
+      const stacks = id === SEMI_ID ? SEMI.stacks : [{ x: -1.12, z: RIGID.cabBack - 0.12, top: 3.82 }];
+      for (const k of stacks) {
+        _p.set(k.x * s, (k.top + 0.1) * s, k.z * s).applyQuaternion(o.quaternion).add(o.position);
+        try {
+          this.ctx.fx.dust(_p, 0.25 + 0.3 * st.throttle, 0x1c1c1e);
+        } catch {
+          /* fx */
+        }
+      }
+    }
+  }
+
+  /** PSSHHT: a burst of filtered noise on the sfx bus + a steam puff at the drive axle. */
+  private hiss(o: THREE.Object3D, z: number): void {
+    _p.set(0, 0.6, z).applyQuaternion(o.quaternion).add(o.position);
+    try {
+      this.ctx.fx.steam?.(_p, 0.9);
+    } catch {
+      /* fx */
+    }
+    const out = audioOut(this.ctx);
+    if (!out) return;
+    const { ac, dest } = out;
+    const src = ac.createBufferSource();
+    src.buffer = noiseBuffer(ac);
+    const bp = ac.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 3800;
+    bp.Q.value = 0.7;
+    const g = ac.createGain();
+    const t = ac.currentTime;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.32, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+    src.connect(bp).connect(g).connect(dest);
+    src.start(t, Math.random());
+    src.stop(t + 1.0);
   }
 
   // ─────────────────────────────── AI rigs ───────────────────────────────
@@ -496,6 +654,8 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   }
 
   dispose(): void {
+    this.rigid?.dispose();
+    this.rigid = null;
     this.ai.length = 0;
     for (const r of this.rigs) r.dispose();
     this.rigs.length = 0;

@@ -254,7 +254,8 @@ export class FleetVehicle implements FleetVehicleHandle {
       if (done.has(ci)) continue;
       done.add(ci);
       const front = this.def.axles[this.info.wheels[i].axle].steer !== 0;
-      const extra = kg > 0 && nf && nr ? (front ? (kg * (1 - rearShare)) / (nf * 2) : (kg * rearShare) / (nr * 2)) : 0;
+      // no steered axle (a dolly, a trailer carrying the next dolly's drawbar): every wheel shares it
+      const extra = !(kg > 0) ? 0 : nf && nr ? (front ? (kg * (1 - rearShare)) / (nf * 2) : (kg * rearShare) / (nr * 2)) : kg / Math.max(1, this.nCtl);
       const lk = Math.max(0.4, 1 + extra / own);
       c.setWheelSuspensionStiffness(ci, k * lk);
       c.setWheelMaxSuspensionForce(ci, S.maxForceG * this.mass * g * lk);

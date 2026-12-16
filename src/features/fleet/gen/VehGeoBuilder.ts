@@ -98,6 +98,65 @@ export class VehGeoBuilder {
     return this;
   }
 
+  /** V03: like add() but the colours come from the geometry's own `color` attribute (striped mixer drum). */
+  addColored(geo: THREE.BufferGeometry, opts: VehPartOpts, m?: THREE.Matrix4): this {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    if (m) g.applyMatrix4(m);
+    const mirrored = !!m && m.determinant() < 0;
+    if (opts.flat || !g.getAttribute('normal')) {
+      g.deleteAttribute('normal');
+      g.computeVertexNormals();
+    }
+    const p = g.getAttribute('position') as THREE.BufferAttribute;
+    const n = g.getAttribute('normal') as THREE.BufferAttribute;
+    const c = g.getAttribute('color') as THREE.BufferAttribute | undefined;
+    const paint = opts.paint ?? 0;
+    const pm = opts.part * 3;
+    for (let t = 0; t + 2 < p.count; t += 3) {
+      this.tri++;
+      for (let k = 0; k < 3; k++) {
+        const i = mirrored ? t + 2 - k : t + k;
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        this.pos.push(x, y, z);
+        this.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
+        if (c) this.col.push(c.getX(i), c.getY(i), c.getZ(i));
+        else this.col.push(1, 1, 1);
+        this.veh.push(paint, opts.part, opts.quirk ?? 0);
+        this.bound(pm, x, y, z);
+      }
+    }
+    g.dispose();
+    return this;
+  }
+
+  /** V03: append a geometry already in this layout (position, normal, color, aVeh; non-indexed). */
+  addRaw(g: THREE.BufferGeometry): this {
+    const p = g.getAttribute('position') as THREE.BufferAttribute;
+    const n = g.getAttribute('normal') as THREE.BufferAttribute;
+    const c = g.getAttribute('color') as THREE.BufferAttribute;
+    const v = g.getAttribute('aVeh') as THREE.BufferAttribute;
+    if (!p || !n || !c || !v) return this;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      this.pos.push(x, y, z);
+      this.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
+      this.col.push(c.getX(i), c.getY(i), c.getZ(i));
+      this.veh.push(v.getX(i), v.getY(i), v.getZ(i));
+      this.bound(Math.round(v.getY(i)) * 3, x, y, z);
+    }
+    this.tri += Math.floor(p.count / 3);
+    return this;
+  }
+
+  private bound(pm: number, x: number, y: number, z: number): void {
+    if (x < this.partMin[pm]) this.partMin[pm] = x;
+    if (y < this.partMin[pm + 1]) this.partMin[pm + 1] = y;
+    if (z < this.partMin[pm + 2]) this.partMin[pm + 2] = z;
+    if (x > this.partMax[pm]) this.partMax[pm] = x;
+    if (y > this.partMax[pm + 1]) this.partMax[pm + 1] = y;
+    if (z > this.partMax[pm + 2]) this.partMax[pm + 2] = z;
+  }
+
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));

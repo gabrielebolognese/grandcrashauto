@@ -1,6 +1,9 @@
 import type { VehicleDef } from '../fleet/types';
 import { ax, def, PASTEL as P } from '../fleet/defs/common';
-import { buildCarrier, buildContainerTrailer, buildLogTrailer, buildSemi, buildTanker, CARRIER, CONTAINER, LOGS, SEMI, TANKER } from './geo';
+import {
+  buildCarrier, buildContainerTrailer, buildDolly, buildFlatbed, buildLogTrailer, buildMixer, buildMixerDrum, buildSemi, buildTanker,
+  buildTipBed, buildTipper, CARRIER, CONTAINER, DOLLY, DRUM, FLATBED, LOGS, RIGID, SEMI, TANKER, TIPBED,
+} from './geo';
 
 /**
  * V03 · Truck defs (V01 `VehicleDef`s registered into ctx.fleet): the "Ferro Hauler" semi tractor (3 axles: steer +
@@ -15,8 +18,12 @@ export type RigKind = 'tanker' | 'carrier' | 'logs' | 'container' | 'mixer' | 'd
 export interface TrailerSpec {
   kind: TrailerKind;
   defId: string;
-  /** Kingpin (model m): its underside rests on the fifth wheel. */
+  /** Kingpin (model m): its underside rests on the fifth wheel (a dolly: its drawbar eye). */
   kingpin: { y: number; z: number };
+  /** Road trains: the rear pintle hook a dolly's drawbar couples to (model m). */
+  rear?: { y: number; z: number };
+  /** Dollies: the fifth wheel the next semi-trailer's kingpin rests on (model m). */
+  fifth?: { y: number; z: number };
   /** Landing legs (model z) and the support box they become when lowered. */
   legsZ: number;
   /** Cargo function on V (fleet.special): label + icon, null = none. */
@@ -39,6 +46,7 @@ export const SEMI_DEF: VehicleDef = {
     seats: 2, sound: 'diesel', special: 'trucks.rig', explodes: { radius: 13, impulse: 15 },
   }),
   build: buildSemi,
+  exhausts: SEMI.stacks.map((k) => ({ x: k.x, y: k.top + 0.05, z: k.z })),
   colliders: [
     { x: 0, y: 2.1, z: 2.0, hx: 1.25, hy: 1.6, hz: 1.35 }, // cab (bumper to fairing)
     { x: 0, y: 0.785, z: -1.275, hx: 1.25, hy: 0.335, hz: 1.925 }, // rails, tanks, tandem (below the trailer nose)
@@ -125,14 +133,105 @@ export const CONTAINER_DEF: VehicleDef = {
   ],
 };
 
+const Fb = FLATBED;
+export const FLATBED_DEF: VehicleDef = {
+  ...def({
+    id: 'flatbed', name: 'Haulwell Flat', brand: 'Haulwell', cls: 'trailer', icon: '🛞', mass: 21000, hp: 260,
+    axles: Fb.axles.map((z) => ax(z, 1.0, 0.52, 0.3, false, 0, true)),
+    body: trailerBody(Fb.L, Fb.deckY + 1.75, [P.navy, '#d8352a', P.palm, P.black, P.coral]),
+    engine: { torquePerT: 0, redline: 2000, topKmh: 120 },
+    handling: trailerHandling(1.9),
+    seats: 0, sound: 'diesel', explodes: { radius: 9, impulse: 11 },
+  }),
+  build: buildFlatbed,
+  colliders: [
+    { x: 0, y: Fb.deckY - 0.08, z: 0, hx: 1.25, hy: 0.08, hz: Fb.L / 2 - 0.05 }, // deck (above the fifth wheel)
+    { x: 0, y: Fb.deckY + 0.85, z: 0, hx: 0.76, hy: 0.85, hz: 4.1 }, // the three coils
+    { x: 0, y: 1.15, z: -4.25, hx: 1.1, hy: 0.25, hz: 1.75 },
+  ],
+};
+
+const Dl = DOLLY;
+export const DOLLY_DEF: VehicleDef = {
+  ...def({
+    id: 'dolly', name: 'Haulwell Dolly', brand: 'Haulwell', cls: 'trailer', icon: '🔗', mass: 4500, hp: 160,
+    axles: [ax(Dl.axleZ, 1.0, Dl.wheelR, 0.3, false, 0, true)],
+    body: { ...trailerBody(5.4, 1.45, [P.navy, '#d8352a', P.palm, P.black]), ground: 0.45 },
+    engine: { torquePerT: 0, redline: 2000, topKmh: 120 },
+    handling: { ...trailerHandling(0.9), stiffness: 1.3 },
+    seats: 0, sound: 'diesel', explodes: { radius: 6, impulse: 9 },
+  }),
+  build: buildDolly,
+  colliders: [{ x: 0, y: 1.02, z: Dl.axleZ, hx: 1.1, hy: 0.16, hz: 0.75 }],
+};
+
+// ── rigid trucks: Rook Tipper (V tips 60° and dumps 60 rubble chunks), Ferro Churn (V pours; the drum rolls away) ──
+const Rg = RIGID;
+const rigidAxles = () => [ax(Rg.frontZ, 1.04, Rg.wheelR, 0.32, true, 0), ax(Rg.rearZ[0], 1.0, Rg.wheelR, 0.3, false, 0.5, true), ax(Rg.rearZ[1], 1.0, Rg.wheelR, 0.3, false, 0.5, true)];
+const rigidBody = (H: number, palette: string[]) => ({
+  length: Rg.L, width: Rg.W, height: H, ground: 0.45, noseH: 1.55, tailH: 1.2, hoodLen: 0.1, hoodH: 1.55, wsRake: 0.15, roofLen: 1.8, rearRake: 0.05,
+  deckLen: 6, cabinInset: 0.03, round: 0.15, wedge: 0, doors: 2 as const, lamps: 'square' as const, trim: 'chrome' as const, palette,
+});
+const cabBox = { x: 0, y: 1.8, z: (Rg.cabBack + Rg.cabFront + 0.2) / 2, hx: 1.25, hy: 1.3, hz: (Rg.cabFront + 0.2 - Rg.cabBack) / 2 };
+
+export const DUMP_ID = 'dumptruck';
+export const DUMP_DEF: VehicleDef = {
+  ...def({
+    id: DUMP_ID, name: 'Rook Tipper', brand: 'Rook', cls: 'truck', icon: '🪨', mass: 26000, hp: 900,
+    axles: rigidAxles(),
+    body: rigidBody(TIPBED.y0 + TIPBED.h + 0.6, ['#f2c21a', P.orange, P.coral, P.white, P.palm]),
+    engine: { torquePerT: 700, redline: 2400, topKmh: 95, brake: 0.8 },
+    handling: { gripF: 0.95, gripR: 1.0, sideF: 0.9, sideR: 0.95, comH: 1.3, steerMax: 0.6, stiffness: 0.8, damping: 1.25, rollAssist: 0.7, rest: 0.34, travel: 0.24 },
+    seats: 2, sound: 'diesel', special: 'trucks.dump', explodes: { radius: 13, impulse: 15 },
+  }),
+  build: buildTipper,
+  exhausts: [{ x: -1.12, y: 3.85, z: Rg.cabBack - 0.12 }],
+  colliders: [cabBox, { x: 0, y: (0.45 + TIPBED.y0 + TIPBED.h) / 2, z: (TIPBED.z0 + Rg.cabBack) / 2, hx: 1.25, hy: (TIPBED.y0 + TIPBED.h - 0.45) / 2, hz: (Rg.cabBack - TIPBED.z0) / 2 }],
+};
+
+export const MIXER_ID = 'mixer';
+export const MIXER_DEF: VehicleDef = {
+  ...def({
+    id: MIXER_ID, name: 'Ferro Churn', brand: 'Ferro', cls: 'truck', icon: '🌀', mass: 24000, hp: 850,
+    axles: rigidAxles(),
+    body: rigidBody(DRUM.y + DRUM.r + 0.2, [P.white, P.coral, P.aqua, P.butter, P.navy]),
+    engine: { torquePerT: 650, redline: 2400, topKmh: 90, brake: 0.8 },
+    handling: { gripF: 0.95, gripR: 1.0, sideF: 0.9, sideR: 0.95, comH: 1.65, steerMax: 0.6, stiffness: 0.8, damping: 1.25, rollAssist: 0.45, rest: 0.34, travel: 0.24 },
+    seats: 2, sound: 'diesel', special: 'trucks.mixer', explodes: { radius: 13, impulse: 15 },
+  }),
+  build: buildMixer,
+  exhausts: [{ x: -1.12, y: 3.85, z: Rg.cabBack - 0.12 }],
+  colliders: [cabBox, { x: 0, y: (0.45 + DRUM.y + DRUM.r) / 2, z: (-Rg.L / 2 + Rg.cabBack) / 2, hx: 1.25, hy: (DRUM.y + DRUM.r - 0.45) / 2, hz: (Rg.cabBack + Rg.L / 2) / 2 }],
+};
+
+/** Moving parts drawn as their own batch instance (hidden defs: no Spawn / Become entries). */
+const partDef = (id: string, name: string, L: number, W: number, H: number, build: (lod: 0 | 1) => import('three').BufferGeometry): VehicleDef => ({
+  ...def({
+    id, name, brand: 'Rook', cls: 'machine', icon: '⚙️', mass: 3000, hp: 1e9, axles: [],
+    body: { ...rigidBody(H, [P.white]), length: L, width: W },
+    engine: { torquePerT: 0, redline: 2000, topKmh: 1 },
+    handling: trailerHandling(0.5),
+    seats: 0, sound: 'diesel',
+  }),
+  build,
+  hidden: true,
+});
+export const TIPBED_DEF = partDef('tipbed', 'Tipper bed', TIPBED.z1 - TIPBED.z0, TIPBED.w, TIPBED.h + 0.5, buildTipBed);
+export const DRUM_DEF = partDef('mixerdrum', 'Mixer drum', DRUM.halfLen * 2, DRUM.r * 2, DRUM.r * 2, buildMixerDrum);
+
 export const TRAILERS: Record<string, TrailerSpec> = {
-  tanker: { kind: 'tanker', defId: 'tanker', kingpin: { y: SEMI.hitch.y, z: T.kingZ }, legsZ: T.legsZ, fn: null },
+  tanker: { kind: 'tanker', defId: 'tanker', kingpin: { y: SEMI.hitch.y, z: T.kingZ }, rear: { y: 0.95, z: -T.L / 2 - 0.3 }, legsZ: T.legsZ, fn: null },
+  flatbed: { kind: 'flatbed', defId: 'flatbed', kingpin: { y: SEMI.hitch.y, z: Fb.kingZ }, rear: { y: 0.95, z: -Fb.L / 2 - 0.3 }, legsZ: Fb.legsZ, fn: null },
+  dolly: { kind: 'dolly', defId: 'dolly', kingpin: { y: Dl.eyeY, z: Dl.eyeZ }, fifth: { y: Dl.fifthY, z: Dl.axleZ }, legsZ: Dl.eyeZ - 0.4, fn: null },
   carrier: { kind: 'carrier', defId: 'carrier', kingpin: { y: SEMI.hitch.y, z: C.kingZ }, legsZ: C.legsZ, fn: { label: 'RAMP', icon: '🚗' } },
   logs: { kind: 'logs', defId: 'logtrailer', kingpin: { y: SEMI.hitch.y, z: Lg.kingZ }, legsZ: Lg.legsZ, fn: { label: 'LOGS', icon: '🪵' } },
   container: { kind: 'container', defId: 'container', kingpin: { y: SEMI.hitch.y, z: Ct.kingZ }, legsZ: Ct.legsZ, fn: { label: 'DOORS', icon: '📦' } },
 };
 
-export const TRUCK_DEFS: VehicleDef[] = [SEMI_DEF, TANKER_DEF, CARRIER_DEF, LOGS_DEF, CONTAINER_DEF];
+export const TRUCK_DEFS: VehicleDef[] = [SEMI_DEF, TANKER_DEF, CARRIER_DEF, LOGS_DEF, CONTAINER_DEF, FLATBED_DEF, DOLLY_DEF, DUMP_DEF, MIXER_DEF, TIPBED_DEF, DRUM_DEF];
+
+/** Road train after the semi: tanker → dolly → flatbed → dolly → tanker (≈ 53 m). */
+export const ROAD_TRAIN: TrailerKind[] = ['tanker', 'dolly', 'flatbed', 'dolly', 'tanker'];
 
 /** Which trailer def (and spec) a rig kind pulls. */
 export function trailerFor(kind: RigKind): TrailerSpec | null {

@@ -139,7 +139,9 @@ export class GenVisual implements CarVisual {
     const p = info.p;
     const W = r.width, L = r.length;
     const hlY = p ? Math.max(r.ground + 0.22, (p.oneBox ? Math.min(p.noseH, p.belt) : p.noseH) - 0.12) : 0.6;
-    this.exhaustPoints = [new THREE.Vector3((W / 2 - 0.35) * s, (r.ground + 0.1) * s, (-L / 2 - 0.05) * s)];
+    this.exhaustPoints = def.exhausts?.length
+      ? def.exhausts.map((e) => new THREE.Vector3(e.x * s, e.y * s, e.z * s))
+      : [new THREE.Vector3((W / 2 - 0.35) * s, (r.ground + 0.1) * s, (-L / 2 - 0.05) * s)];
     this.headlightPoints = [new THREE.Vector3((W / 2 - 0.3) * s, hlY * s, (L / 2) * s), new THREE.Vector3(-(W / 2 - 0.3) * s, hlY * s, (L / 2) * s)];
     const beltR = p ? p.beltR : H * 0.6;
     this.rearCorners = [new THREE.Vector3((W / 2) * s, beltR * s, (-L / 2) * s), new THREE.Vector3(-(W / 2) * s, beltR * s, (-L / 2) * s)];

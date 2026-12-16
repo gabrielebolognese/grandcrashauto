@@ -29,6 +29,7 @@ function spawnAt(defId: string, at: SpawnAt): ReturnType<FleetSystem['spawn']> {
 }
 
 function registerDefContent(d: VehicleDef): void {
+  if (d.hidden) return; // V03 moving parts (tipper bed, mixer drum)
   registerSpawnable({
     id: `fleet.${d.id}`, name: d.name, icon: d.icon, group: spawnGroup(d), feature: 'fleet',
     cost: { bodies: 1, draws: 0 }, footprint: Math.max(2.2, d.body.length * 0.55),

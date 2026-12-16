@@ -3,7 +3,7 @@ import type { GameContext } from '../../game/contracts';
 import type { Handoff, Playable } from '../../game/registry';
 import { FLEET } from '../fleet/config';
 import type { Pose } from '../../world/types';
-import { SEMI_ID, type RigKind } from './defs';
+import { DUMP_ID, MIXER_ID, SEMI_ID, type RigKind } from './defs';
 import type { TruckSystem } from './TruckSystem';
 
 /**
@@ -13,6 +13,9 @@ import type { TruckSystem } from './TruckSystem';
  */
 export function rigPlayable(ctx: GameContext, kind: RigKind, sys: () => TruckSystem | null): Playable {
   const focus = new THREE.Vector3();
+  // rigid trucks drive their own def (no trailer); everything else is the semi + a trailer
+  const defId = kind === 'mixer' ? MIXER_ID : kind === 'dump' ? DUMP_ID : SEMI_ID;
+  const rigid = defId !== SEMI_ID;
   const groundAt = (x: number, z: number) => {
     try {
       const g = ctx.world.groundHeightAt(x, z);
@@ -41,11 +44,11 @@ export function rigPlayable(ctx: GameContext, kind: RigKind, sys: () => TruckSys
       const v = ctx.vehicle;
       const s = sys();
       s?.dropPlayer();
-      const ok = v.spawnDef?.(SEMI_ID, poseOf(h), { scale: FLEET.spawnScale }, self);
-      if (!ok) throw new Error('no semi def');
+      const ok = v.spawnDef?.(defId, poseOf(h), { scale: FLEET.spawnScale }, self);
+      if (!ok) throw new Error(`no ${defId} def`);
       const b = v.chassis;
       if (b && h.velocity.lengthSq() > 0.01) b.setLinvel({ x: h.velocity.x, y: h.velocity.y, z: h.velocity.z }, true);
-      s?.attachNew(kind);
+      if (!rigid) s?.attachNew(kind);
       try {
         ctx.cameraRig.setMode('chase');
         ctx.cameraRig.snap();
@@ -60,7 +63,7 @@ export function rigPlayable(ctx: GameContext, kind: RigKind, sys: () => TruckSys
     place(h: Handoff) {
       const v = ctx.vehicle;
       const s = sys();
-      if (!v.active || v.defId !== SEMI_ID) {
+      if (!v.active || v.defId !== defId) {
         self.enter(h);
         return;
       }
@@ -68,7 +71,8 @@ export function rigPlayable(ctx: GameContext, kind: RigKind, sys: () => TruckSys
       const b = v.chassis;
       if (b && h.velocity.lengthSq() > 0.01) b.setLinvel({ x: h.velocity.x, y: h.velocity.y, z: h.velocity.z }, true);
       // the trailer follows (hitched again straight behind; a wreck stays, a new trailer comes)
-      if (s?.player) s.resetRig();
+      if (rigid) s?.rigid?.reload();
+      else if (s?.player) s.resetRig();
       else s?.attachNew(kind);
       try {
         ctx.cameraRig.snap();

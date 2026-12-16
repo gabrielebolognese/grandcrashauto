@@ -36,4 +36,6 @@ export const TRUCKS = defineFeatureConfig('trucks', {
   riverStagger: 0.3,
   /** Sparks / scrape while a dropped trailer nose drags (m/s). */
   dragSparkSpeed: 3,
+  /** Trailer sway assist: damping rate (1/s) of the trailer's yaw relative to the tractor below 30°, off under hard braking. */
+  swayAssist: 1.2,
 });

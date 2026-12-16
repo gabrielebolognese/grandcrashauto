@@ -58,6 +58,10 @@ export interface VehicleDef {
   build?(lod: 0 | 1): THREE.BufferGeometry;
   /** V03: the chassis as boxes (model space, unscaled: centre + half extents) instead of one box over the body. */
   colliders?: { x: number; y: number; z: number; hx: number; hy: number; hz: number }[];
+  /** V03: a moving part drawn through the batch (tipper bed, mixer drum): no Spawn / Become entry, never random. */
+  hidden?: boolean;
+  /** V03: exhaust outlets (model m) when not at the rear bumper (stacks behind a truck cab: turbo flames, smoke). */
+  exhausts?: { x: number; y: number; z: number }[];
 }
 
 export interface SpecialHook {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, cyl, cylX, cylZ, extrude } from '../../world/props/GeoBuilder';
+import { box, cyl, cylX, cylZ, extrude, lathe } from '../../world/props/GeoBuilder';
 import { M, seg, VehGeoBuilder } from '../fleet/gen/VehGeoBuilder';
 import { PART } from '../fleet/types';
 
@@ -168,6 +168,7 @@ function trailerBase(b: VehGeoBuilder, L: number, kingZ: number, legsZ: number, 
     for (let i = 0; i < 4; i++) b.add(box(0.03, 0.06, 0.1), AMBER, { part: PART.misc }, M(s * 1.24, floorY + 0.05, kingZ - 1 - i * ((kingZ - zr - 1.5) / 3.5)));
   }
   b.add(box(2.3, 0.14, 0.12), DARK, { part: PART.bumperR }, M(0, 0.55, zr + 0.12));
+  b.add(box(0.3, 0.25, 0.4), DARK, { part: PART.rear }, M(0, 0.95, zr - 0.15)); // pintle hook (road-train dollies)
   for (const s of [-1, 1]) b.add(box(0.1, floorY - 0.6, 0.1), DARK, { part: PART.bumperR }, M(s * 0.7, (floorY + 0.6) / 2 - 0.05, zr + 0.18));
 }
 
@@ -344,6 +345,193 @@ export function buildContainerTrailer(lod: 0 | 1): THREE.BufferGeometry {
   }
   // corner castings
   for (const s of [-1, 1]) for (const z of [-T.boxL / 2, T.boxL / 2]) for (const y of [y0 + 0.08, y1 - 0.08]) b.add(box(0.18, 0.16, 0.18), TRIM, { part: PART.box }, M(s * (T.boxW / 2 - 0.05), y, z - Math.sign(z) * 0.05));
+  trailerBase(b, T.L, T.kingZ, T.legsZ, T.axles, T.floor, false);
+  if (lod === 1) l1Wheels(b, T.axles.map((z) => ({ z, halfTrack: 1.0, radius: 0.52, width: 0.3, dual: true })));
+  return b.build();
+}
+
+// ─────────────────────────────── rigid trucks: Rook Tipper (dump) + Ferro Churn (mixer) ───────────────────────────────
+/** Rigid 3-axle chassis shared by the dump truck and the mixer. */
+export const RIGID = {
+  L: 8.4, W: 2.5, cabBack: 2.2, cabFront: 4.2, floor: 1.15, roof: 3.05, frontZ: 2.9, rearZ: [-1.3, -2.65] as const, wheelR: 0.52,
+};
+
+/** Cab-over cab + rails + tanks + lamps of a rigid truck (no load body). */
+function rigidBase(b: VehGeoBuilder, lod: 0 | 1, stack = true): void {
+  const R = RIGID;
+  const cw = 2.44;
+  const zb = R.cabBack, zf = R.cabFront;
+  b.add(sideX([[zb, R.floor], [zf, R.floor], [zf, 1.95], [zf - 0.14, 2.88], [zf - 0.3, R.roof], [zb, R.roof]], cw, 0.06), PAINT, { paint: 1, part: PART.mid });
+  b.add(box(1, 1, 1), GLASS, { paint: 0.5, part: PART.glass }, seg(0, 1.98, zf + 0.012, 0, 2.86, zf - 0.13, cw - 0.22, 0.03));
+  for (const s of [1, -1]) {
+    const part = s > 0 ? PART.doorL : PART.doorR;
+    b.add(box(0.03, 0.74, 0.9), GLASS, { paint: 0.5, part: PART.glass }, M(s * (cw / 2 + 0.006), 2.42, zf - 0.7));
+    b.add(box(0.04, 0.8, 1.0), PAINT, { paint: 1, part }, M(s * (cw / 2 + 0.01), 1.6, zf - 0.7));
+    b.add(box(0.015, 0.14, zf - zb - 0.1), CREAM, { part: PART.mid }, M(s * (cw / 2 + 0.008), 1.28, (zf + zb) / 2));
+    b.add(box(0.3, 0.04, 0.04), DARK, { part: PART.extras }, M(s * (cw / 2 + 0.15), 2.5, zf - 0.25));
+    b.add(box(0.06, 0.4, 0.2), DARK, { part: PART.extras }, M(s * (cw / 2 + 0.31), 2.4, zf - 0.25));
+    for (const y of [0.62, 0.92]) b.add(box(0.3, 0.05, 0.5), STEEL, { part: PART.misc }, M(s * (cw / 2 - 0.1), y, R.frontZ - 0.85));
+    b.add(box(0.36, 0.06, 1.2), DARK, { part: PART.misc }, M(s * 1.05, R.floor - 0.06, R.frontZ));
+    lamp(b, HEAD, 0.32, 0.18, s * 0.95, 1.4, zf + 0.03, PART.front);
+    b.add(box(0.13, 0.1, 0.05), AMBER, { part: PART.front }, M(s * 0.95, 1.24, zf + 0.03));
+    lamp(b, TAIL, 0.22, 0.14, s * 0.9, 0.95, -R.L / 2 + 0.02, PART.rear);
+    b.add(box(0.7, 0.05, 2.6), DARK, { part: PART.misc }, M(s * 1.0, 1.1, (R.rearZ[0] + R.rearZ[1]) / 2));
+    b.add(box(0.62, 0.6, 0.03), DARK, { part: PART.misc }, M(s * 1.0, 0.72, R.rearZ[1] - 0.68));
+    b.add(cylZ(0.3, 1.1, 12), CHROME, { part: PART.extras }, M(s * 0.95, 0.8, 0.9));
+  }
+  b.add(box(1.3, 0.66, 0.05), CHROME, { part: PART.front }, M(0, 1.58, zf + 0.02));
+  for (let i = 0; i < 5; i++) b.add(box(1.2, 0.05, 0.03), DARK, { part: PART.front }, M(0, 1.33 + i * 0.12, zf + 0.05));
+  b.add(box(cw - 0.02, 0.46, 0.26), TRIM, { part: PART.bumperF }, M(0, 0.82, zf + 0.04));
+  b.add(box(cw - 0.1, 0.06, 0.3), DARK, { part: PART.roof }, M(0, R.roof + 0.03, zf - 0.2));
+  for (let i = -2; i <= 2; i++) b.add(box(0.1, 0.06, 0.05), AMBER, { part: PART.roof }, M(i * 0.32, R.roof + 0.05, zf - 0.06));
+  for (const s of [-1, 1]) b.add(box(0.16, 0.28, R.L - 0.3), UNDER, { part: PART.misc }, M(s * 0.42, 0.94, -0.15));
+  if (stack) {
+    b.add(cyl(0.09, 0.09, 2.6, 10), CHROME, { part: PART.extras }, M(-1.12, 2.45, zb - 0.12));
+    b.add(cyl(0.11, 0.1, 0.12, 10), DARK, { part: PART.extras }, M(-1.12, 3.78, zb - 0.12));
+  }
+  b.add(box(2.2, 0.12, 0.12), DARK, { part: PART.rear }, M(0, 0.8, -R.L / 2 + 0.06));
+  if (lod === 1) l1Wheels(b, [{ z: R.frontZ, halfTrack: 1.04, radius: R.wheelR, width: 0.32 }, ...R.rearZ.map((z) => ({ z, halfTrack: 1.0, radius: R.wheelR, width: 0.3, dual: true }))]);
+}
+
+/** Tipper bed (model m): hinge at the rear bottom; the load heap is its own part (hidden once it slid out). */
+export const TIPBED = { z0: -4.25, z1: 1.95, y0: 1.25, h: 1.55, w: 2.45, hingeZ: -4.0, hingeY: 1.2 };
+
+/** The bed + its load; `hinge` = origin at the hinge (the separate tipping instance), else truck model space. */
+function tipBed(b: VehGeoBuilder, hinge: boolean, withLoad: boolean): void {
+  const T = TIPBED;
+  const ox = 0, oy = hinge ? -T.hingeY : 0, oz = hinge ? -T.hingeZ : 0;
+  const len = T.z1 - T.z0;
+  const zc = (T.z0 + T.z1) / 2 + oz;
+  const yb = T.y0 + oy;
+  // floor, side walls (slightly flared), front wall with the cab guard canopy, tailgate
+  b.add(box(T.w, 0.14, len), PAINT, { paint: 1, part: PART.mid }, M(ox, yb + 0.07, zc));
+  for (const s of [-1, 1]) {
+    b.add(box(0.08, T.h, len), PAINT, { paint: 1, part: PART.mid }, M(s * (T.w / 2 - 0.04), yb + T.h / 2, zc, 0, 0, s * 0.05));
+    for (let i = 0; i < 5; i++) b.add(box(0.06, T.h - 0.1, 0.1), DARK, { part: PART.mid }, M(s * (T.w / 2 + 0.02), yb + T.h / 2, T.z0 + oz + 0.5 + i * ((len - 1) / 4), 0, 0, s * 0.05));
+    b.add(box(0.1, 0.12, len + 0.05), DARK, { part: PART.mid }, M(s * (T.w / 2 + 0.03), yb + T.h - 0.04, zc));
+  }
+  b.add(box(T.w, T.h + 0.5, 0.1), PAINT, { paint: 1, part: PART.mid }, M(ox, yb + (T.h + 0.5) / 2, T.z1 + oz));
+  b.add(box(T.w - 0.1, 0.08, 0.75), PAINT, { paint: 1, part: PART.mid }, M(ox, yb + T.h + 0.5, T.z1 + oz + 0.36));
+  b.add(box(T.w - 0.06, T.h - 0.1, 0.08), PAINT, { paint: 1, part: PART.mid }, M(ox, yb + T.h / 2, T.z0 + oz));
+  b.add(box(1, 1, 1), 0xf2c21a, { part: PART.misc }, seg(0, yb - 0.25, T.z1 + oz - 1.2, 0, yb, T.z1 + oz - 0.3, 0.16, 0.16)); // the ram
+  if (withLoad) {
+    // the load: a heap of grey stone (lathe dome, squashed), PART.box
+    const g = new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    b.add(g, 0x8e8a82, { part: PART.box, flat: true }, M(ox, yb + T.h - 0.35, zc - 0.2, 0, 0, 0, T.w / 2 - 0.12, 0.75, len / 2 - 0.25));
+    g.dispose();
+    for (let i = 0; i < 9; i++) b.add(box(0.4, 0.3, 0.45), i % 2 ? 0x7d786f : 0x9c978c, { part: PART.box }, M(((i * 37) % 7) / 7 - 0.5, yb + T.h + 0.15 + (i % 3) * 0.08, zc - 2.4 + i * 0.6, i * 0.7, i, 0));
+  }
+}
+
+export function buildTipper(lod: 0 | 1): THREE.BufferGeometry {
+  const b = new VehGeoBuilder(0.25, 0.2);
+  rigidBase(b, lod);
+  // the bed sits as PART.box in the truck (parked / AI); the driven tipper hides it and draws its own tipping bed
+  const sub = new VehGeoBuilder(0, 0);
+  tipBed(sub, false, true);
+  const g = sub.build();
+  // re-tag the bed as PART.box so one hide bit removes bed + load together
+  const veh = g.getAttribute('aVeh') as THREE.BufferAttribute;
+  for (let i = 0; i < veh.count; i++) veh.setY(i, PART.box);
+  appendRaw(b, g);
+  g.dispose();
+  return b.build();
+}
+
+export function buildTipBed(_lod: 0 | 1): THREE.BufferGeometry {
+  const b = new VehGeoBuilder(0, 0);
+  tipBed(b, true, true);
+  return b.build();
+}
+
+/** Mixer drum (model m): centre, half length, max radius, pitch (rear up). */
+export const DRUM = { y: 2.35, z: -0.9, halfLen: 2.55, r: 1.18, pitch: 0.24 };
+
+/** The striped mixer drum, centred, axis along +Z (front = +Z). */
+function drum(b: VehGeoBuilder, m: THREE.Matrix4 | null): void {
+  const D = DRUM;
+  // barrel profile around Y (bottom = rear cone, top = front dome), then laid along +Z
+  const prof: number[][] = [[0.32, -D.halfLen], [0.62, -D.halfLen + 0.5], [D.r, -0.4], [D.r * 0.98, 0.6], [0.8, D.halfLen - 0.4], [0.35, D.halfLen], [0, D.halfLen + 0.02]];
+  const g = lathe(prof, 18, 35).rotateX(Math.PI / 2);
+  // painted spiral stripes (they read as the drum turns)
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const col: number[] = [];
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const a = Math.atan2(pos.getY(i), pos.getX(i));
+    const stripe = Math.sin(a * 2 + pos.getZ(i) * 1.6) > 0.55;
+    c.setHex(stripe ? 0xff7a6b : 0xf4f1ea);
+    col.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  b.addColored(g, { part: PART.box }, m ?? undefined);
+  g.dispose();
+  b.add(cylZ(0.36, 0.3, 12), DARK, { part: PART.box }, m ? m.clone().multiply(M(0, 0, -D.halfLen - 0.1)) : M(0, 0, -D.halfLen - 0.1));
+}
+
+export function buildMixer(lod: 0 | 1): THREE.BufferGeometry {
+  const b = new VehGeoBuilder(0.25, 0.2);
+  rigidBase(b, lod);
+  const D = DRUM;
+  drum(b, M(0, D.y, D.z, D.pitch, 0, 0));
+  // pedestals, chute, hopper, water tank, ladder
+  b.add(box(1.6, 0.9, 0.3), DARK, { part: PART.misc }, M(0, 1.55, D.z + 2.2));
+  b.add(box(1.4, 1.5, 0.3), DARK, { part: PART.misc }, M(0, 1.9, D.z - 2.1));
+  b.add(box(1, 1, 1), 0x9ea3a8, { part: PART.rear }, seg(0, 2.75, D.z - 2.9, 0, 1.7, D.z - 3.9, 0.45, 0.1));
+  b.add(cyl(0.45, 0.25, 0.5, 10, true), 0x9ea3a8, { part: PART.rear }, M(0, 3.1, D.z - 2.75));
+  b.add(cylZ(0.28, 0.9, 10), 0xf4f1ea, { part: PART.extras }, M(0.9, 1.45, 0.9));
+  for (let i = 0; i < 5; i++) b.add(box(0.45, 0.04, 0.04), STEEL, { part: PART.rear }, M(-0.95, 1.3 + i * 0.32, D.z - 2.55));
+  return b.build();
+}
+
+/** The drum alone for the spinning instance (origin = drum centre, axis +Z). */
+export function buildMixerDrum(_lod: 0 | 1): THREE.BufferGeometry {
+  const b = new VehGeoBuilder(0, 0);
+  drum(b, null);
+  return b.build();
+}
+
+/** Copy an already-baked VehGeoBuilder geometry into another builder (keeps its colours and aVeh). */
+function appendRaw(b: VehGeoBuilder, g: THREE.BufferGeometry): void {
+  b.addRaw(g);
+}
+
+// ─────────────────────────────── road train: dolly + flatbed ───────────────────────────────
+/** Converter dolly: one axle, a drawbar with an eye, a fifth wheel over the axle. */
+export const DOLLY = { L: 4.2, eyeZ: 2.6, eyeY: 0.95, fifthY: 1.3, axleZ: -0.2, wheelR: 0.52 };
+
+export function buildDolly(lod: 0 | 1): THREE.BufferGeometry {
+  const D = DOLLY;
+  const b = new VehGeoBuilder(0.2, 0.18);
+  b.add(box(2.2, 0.22, 1.4), UNDER, { part: PART.misc }, M(0, 1.02, D.axleZ));
+  b.add(box(0.9, 0.12, 0.9), DARK, { part: PART.misc }, M(0, 1.16, D.axleZ));
+  b.add(cyl(0.72, 0.72, 0.1, 14), STEEL, { part: PART.misc }, M(0, D.fifthY - 0.05, D.axleZ));
+  // A-frame drawbar to the eye
+  for (const s of [-1, 1]) b.add(box(1, 1, 1), PAINT, { paint: 1, part: PART.front }, seg(s * 0.7, 0.98, D.axleZ + 0.6, s * 0.08, D.eyeY, D.eyeZ - 0.15, 0.12, 0.12));
+  b.add(cylX(0.1, 0.25, 10), DARK, { part: PART.front }, M(0, D.eyeY, D.eyeZ));
+  for (const s of [-1, 1]) {
+    b.add(box(0.72, 0.05, 1.3), DARK, { part: PART.misc }, M(s * 1.0, 1.12, D.axleZ));
+    b.add(box(0.6, 0.55, 0.03), DARK, { part: PART.misc }, M(s * 1.0, 0.75, D.axleZ - 0.7));
+    lamp(b, TAIL, 0.2, 0.12, s * 0.9, 0.95, D.axleZ - 0.72, PART.rear);
+  }
+  if (lod === 1) l1Wheels(b, [{ z: D.axleZ, halfTrack: 1.0, radius: D.wheelR, width: 0.3, dual: true }]);
+  return b.build();
+}
+
+/** Flatbed trailer layout (+ three steel coils chained down, cosmetic). */
+export const FLATBED = { L: 12.5, W: 2.5, kingZ: 5.05, legsZ: 3.0, axles: [-3.6, -4.9] as const, floor: 1.32, deckY: 1.5 };
+
+export function buildFlatbed(lod: 0 | 1): THREE.BufferGeometry {
+  const T = FLATBED;
+  const b = new VehGeoBuilder(0.2, 0.18);
+  b.add(box(T.W, 0.16, T.L), PAINT, { paint: 1, part: PART.mid }, M(0, T.deckY - 0.08, 0));
+  b.add(box(T.W - 0.1, 0.03, T.L - 0.1), WOOD, { part: PART.mid }, M(0, T.deckY + 0.005, 0));
+  for (const s of [-1, 1]) b.add(box(0.06, 0.22, T.L), DARK, { part: PART.mid }, M(s * (T.W / 2), T.deckY - 0.11, 0));
+  for (const z of [-3.2, 0, 3.2]) {
+    b.add(cylX(0.85, 1.5, 16), 0xb7bdc4, { part: PART.box }, M(0, T.deckY + 0.85, z));
+    b.add(cylX(0.32, 1.52, 12), DARK, { part: PART.box }, M(0, T.deckY + 0.85, z));
+    b.add(box(T.W, 0.04, 0.05), 0xf2c21a, { part: PART.box }, M(0, T.deckY + 1.66, z + 0.3));
+  }
   trailerBase(b, T.L, T.kingZ, T.legsZ, T.axles, T.floor, false);
   if (lod === 1) l1Wheels(b, T.axles.map((z) => ({ z, halfTrack: 1.0, radius: 0.52, width: 0.3, dual: true })));
   return b.build();
