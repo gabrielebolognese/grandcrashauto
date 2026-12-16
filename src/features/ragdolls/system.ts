@@ -755,11 +755,14 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     const iters = this.ctx.quality.isMobile ? RAG_CFG.itersPhone : RAG_CFG.itersDesktop;
     const g = CONFIG.physics.gravity;
     const stamp = this.stepNo;
+    // T2 hook (G09): gravity zones scale a body's gravity (gravityAt = 1 outside every zone; skipped with no zone)
+    const gz = this.ctx.physicsSliders;
+    const zoned = !!gz && gz.zoneCount > 0;
     for (let k = this.bodies.length - 1; k >= 0; k--) {
       const b = this.bodies[k];
       if (!b || b.stamp === stamp) continue; // (a drop may swap an already stepped body down)
       b.stamp = stamp;
-      if (b.st === ACTIVE) this.stepBody(b, dt, g, iters);
+      if (b.st === ACTIVE) this.stepBody(b, dt, zoned ? g * gz.gravityAt(S.p[b.slot * N3], S.p[b.slot * N3 + 1], S.p[b.slot * N3 + 2]) : g, iters);
       else if (b.st === BLEND && b.linger === 0) this.stepBlend(b, dt);
     }
     // over the cap (quality dropped): freeze the least interesting

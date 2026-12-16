@@ -244,7 +244,10 @@ export class GodView {
         let j = i;
         while (j < cards.length && cards[j].group === g) j++;
         const slice = cards.slice(i, j);
-        frag.append(this.row(g, slice, slice[0].art ? 'gm-art' : ''));
+        // G09: a section that is mostly sliders (World → Physics) = a controls list (phones: full-width sliders)
+        let sliders = 0;
+        for (const c of slice) if (c.kind === 'slider') sliders++;
+        frag.append(this.row(g, slice, slice[0].art ? 'gm-art' : sliders * 2 >= slice.length && sliders >= 3 ? 'gm-ctl' : ''));
         i = j;
       }
     }

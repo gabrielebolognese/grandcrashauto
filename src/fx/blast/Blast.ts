@@ -257,7 +257,10 @@ export class BlastKit {
     const agl = p.y - gy;
     if (R === undefined) R = radius !== undefined ? Math.min(tc.rMax * 1.6, Math.max(tc.rMin * 0.6, radius / tc.dmgK)) : tc.rDefault;
     if (radius === undefined) radius = tier === 'nuke' ? (agl > cfg.groundMax * R ? cfg.nukeAirRadius : cfg.nukeGroundRadius) : R * tc.dmgK;
-    const T = Math.min(3, Math.max(0.7, Math.pow(R / 6, 0.3)));
+    // T2 hook (G09): the explosion-power slider grows the fireball × p^⅓ (D01 scales the damage itself; X01 passes its own scaled fireball)
+    const g9 = this.ctx.physicsSliders?.values.explosion;
+    if (o.fireball === undefined && g9 !== undefined && g9 > 0 && g9 !== 1) R *= Math.cbrt(g9);
+    const T =Math.min(3, Math.max(0.7, Math.pow(R / 6, 0.3)));
     const style = this.resolveStyle(o.style, p.x, p.z);
     const id = ++this.seq;
     const impulse = o.impulse !== undefined && Number.isFinite(o.impulse) ? Math.max(0, o.impulse) : tc.impulse;

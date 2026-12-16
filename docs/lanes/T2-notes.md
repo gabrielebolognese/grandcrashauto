@@ -402,6 +402,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `env.settleWeather(owner, kind|null)` (ASKED T3: hold + settle at once + snapshot / restore the sim) else the old
   lockedTransition lowering (TODO(G13-b)).
 
+- **G09 physics sliders** (feature `src/features/god-physics/`, NAME 'physicsSliders' (≠ folder: `?no=physicsSliders`),
+  ids ['G09'], slot preVehicle; `ctx.physicsSliders: IPhysicsSliders` (types.ts) + `ctx.features.physicsSliders`).
+  `PhysicsSliders.ts`: values (live, tweened) / goal (target, saved) for gravity time explosion floppy debris chaos bounce;
+  presets (`presets.ts`: earth moon blockbuster glass feather heavy rubber + `extras` buildingHealth / glassBreak / drag /
+  bodyCaps that stay on while that preset is the base world, `tweaked` once a slider moves) ease over `tweenS` 0.6 s in
+  uiUpdate (REAL time: works behind the god menu); save `physicsSliders` {v, values, preset}, applied at init without a
+  tween; time = `holdTimeScale('physics', t)`; chaos = F06 `rateScale` (polled 1 Hz and ADOPTED when `chaos rate` / the
+  Chaos tab / G13 move it: G09 is the one persistence source; `god.chaosRate` writes through `physicsSliders.set`).
+  `knobs.ts`: CONFIG paths with captured BOOT values, f(boot, v, extras) = boot exactly at stock (gravity → physics /
+  planes / features.ships / citydamage.pancake.g; explosion → breakup.blast.k / groundMax, ragdolls blastK / capBlast;
+  debris → citydamage.debrisLife, missiles.traffic.wreckKeepS; floppy → ragdolls flailK / limpImpact; bounce → ragdolls
+  restitution / bounceMin, breakup restitution / guardRestitution / smash.maxRebound / keepTangent; extras → D02 hp.* +
+  activateDp, D01 resist.glass.*, shockwave.glassDv, ragdolls.airDrag, damage.debris.bodies.high). A knob writes only
+  when its own result changes. D01 / X01 read `values.explosion / debris / bounce` themselves. `Tuner.ts`: live
+  colliders of kind debris / prop / wreck get restitution + combine rule Max (drag: debris / prop bodies' linear
+  damping), ≤ 200 bodies per frame after a change (0.15 s debounce), new awake bodies every 0.5 s while on; originals in
+  Maps (NaN = the creator had applied the bounce → kind default), restored in slices. `Zones.ts`: ≤ 4 zones (ABSOLUTE),
+  4 Hz ball query ONLY_DYNAMIC → BodyRec {base, applied, mult (product of zones)}, owner rewrites adopted as the new base,
+  exit restores base unless the owner changed it after us; lift zones (≤ 0.2): `npcs.knockNearest` 5 per pass (≤ 60),
+  kinematic traffic colliders → `traffic.wake` AFTER the query, `ragdolls.impulseAt` on create / end; dome = 4 pooled
+  additive fresnel spheres (warmed), `gravityAt(x,y,z)` LOCAL for hot loops; zones end on resetRequested / carReset.
+  `Badge.ts` (chip, hidden on Earth, tap = `god.open('world')`), `items.ts` (World → Physics: preset choice, 7 sliders,
+  zone choice ×0.17 / 0 / −0.1 / 3 / Off at the crosshair, Reset to Earth), `agent.ts` (`physics …` alias phys,
+  `gravityzone …` aliases gzone / gravzone), Codex G09, agent state, bookmark part (one `physics preset|set … now quiet`
+  line). God menu: `god/tabs/physics.ts` (card order, World banner + tab pill), GodView `gm-ctl` rows (≥ 3 sliders and
+  ≥ half the section: phones = vertical list, full-width sliders with big thumbs, chip rows scroll sideways; choice
+  cards span the row). **T2 hooks in T8 files**: `ragdolls/system.ts` fixedUpdate (g × gravityAt per body when zones
+  exist), `walk/Walker.ts` (`gNow()` = CONFIG.planes.gravity, `gWalk` × zone for fall / ground), `fx/blast/Blast.ts`
+  (fireball × p^⅓ when the caller passed no fireball, after the damage radius is derived). Fragment
+  `public/endpoint/features/G09.md`.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -447,6 +478,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - The ONE smoke run of a task can exercise commands without a scenario script: `node scripts/smoke.mjs --tag T2-x
   --seconds 5 --params "bm=bm0.<base64url of {v:1,n,s:'line\nline',t:0}>"` (G14 boots the bookmark script once the
   game is 'driving'; the standard drive / explode / reset then runs through what it spawned). Used for G04 (v240: clean).
+
+- Never mutate a Rapier body / collider inside a query callback (`intersectionsWithShape`, `forEach…` over islands is
+  fine): wasm-bindgen's borrow check throws "recursive use of an object". Collect handles, act after the query (G09).
 
 ## Decisions
 - K = on/off from any state; Shift+K (pad: LT held) = freeze ⇄ crawl. Speed changes persist (`ctx.save.feature('slowmo')`).
@@ -515,10 +549,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   hero / helicopters / ships / your character, check their
   groups ('Characters' + air = hover rule, 'Helicopters' = 30 m) and that `become hero keep` works; a `leaveBehind`
   spawnable per def (spec) was not added to PlayableDef (T1 registry): cars use the fleet twin, planes T7's hand-over.
-- **G09 (T4's contract):** the chaos slider writes `ctx.features.chaos.rateScale` (0–3, × event rate; F06 also scales
-  F05's ambient strikes with it). The Chaos tab already has `god.chaosRate` (session only): when G09 lands, either
-  keep it and let G09 persist + preset the value (Blockbuster 1.5), or move the item into god-physics. ONE persistence
-  source only (G09's save), else boot order decides. `SECTION_RANK.world.Physics = 1` is ready for G09's section.
+- **G09 left**: C03 (T8) may read `ctx.physicsSliders?.values.floppy` itself one day → then drop the flailK / limpImpact
+  knobs (double effect otherwise); C03's maxSim (10 s, force-freeze 25 s) freezes floaters mid-air in long zero-g /
+  reversed zones (zone end wakes them with `impulseAt`). D06 glass (not landed) should read `extras.glassBreak`; Z05
+  `extras.bodyCaps` (now a D01 debris-bodies knob, TODO(Z05)). E09 / X06 call `gravityZone(centerLOCAL, r, scale,
+  seconds, { source, dome, lift })`. Pad "hold = fast" nudging is G01's generic nudge (no auto-repeat).
 - **Y02 (T4's contract):** `import { registerChaosEvent } from '../chaos/registry'` and register `{ id: 'rain',
   override: true, title, icon, feature: 'skyrain', weight 1.3, minLevel 3, place: 'land', run → start the timed rain at
   `where.position` }` to replace F06's fleet-based fallback (src/features/chaos/catalog.ts 'rain'). The override keeps

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 363 · 2026-12-16
+Endpoint version: 364 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2300,6 +2300,62 @@ target crowd in 12` → a jumbo at crowd height into 120 people, every body silh
 six cars, plates tip and they slide into black water.
 **"Neon shockwaves":** `flat grid; wait 1; spawn tanker x10 ring; wait 2; spawn meteor ahead 150` → each blast rolls
 a glowing ring across the grid.
+
+### G09 · Physics sliders
+
+Change how the **whole world** behaves, live: **gravity** from the Moon (0.17 g) to 3 g, **time** (0.1–2×),
+**explosion power** (0.25–4×: impulse × p, reach × p^⅓, fireballs × p^⅓, plane breakup blasts × p), **ragdoll
+floppiness** (0 stiff and flailing … 1 limp from the first touch), **debris lifetime** (2–60 s), **chaos rate** (0–3 ×
+the F06 event rate) and **bounce** (restitution 0.85 on debris, props, ragdolls and plane wreck pieces). One-tap
+**presets** ease in over 0.6 s. A **gravity zone** is a 150 m bubble (a faint dome) of Moon / zero / **reversed** /
+crushing gravity: cars, debris, wreck pieces and people inside float, drift, rise or slam down; switch it off and
+everything comes back down at once.
+
+God menu: Tab → **World → Physics** (pad GOD → World, phone ☰ → World): the preset chip row, seven sliders (drag;
+arrows / pad ←→ nudge the focused one), **Gravity zone at the crosshair** (×0.17 · ×0 · ×−0.1 · ×3 · Off) and
+**Reset to Earth**. A **top-bar chip** ("🌙 0.17 g", "🎬 Blockbuster", "💥 ×2.5") shows while the world is not
+normal; tap it to open the page. Planes keep their gravity ratio (a jumbo on the Moon needs far less lift), the
+walker, ragdolls, ships, building collapses and every effect fall with the same gravity.
+
+**Values persist across reloads** (a session keeps its world): end every scene with `physics preset earth`.
+Explode / Reset (R) keeps the values; gravity zones end on reset.
+
+| Command | Effect |
+|---|---|
+| `physics` | the current values (`physics json` = everything, incl. zones and the config values it moved) |
+| `physics gravity 0.17` | × Earth gravity, 0.17–3 (less than 0.17 only inside a gravity zone) |
+| `physics time 0.6` | × game speed, 0.1–2 (bullet time / menus still slow it further) |
+| `physics explosion 2.5` | × explosion power, 0.25–4 |
+| `physics floppy 1` | ragdoll floppiness 0–1 (0.5 = stock) |
+| `physics debris 30` | debris lifetime in s, 2–60 (8 = stock) |
+| `physics chaos 2` | × chaos event rate, 0–3 (same value as `chaos rate`) |
+| `physics bounce 0.85` · `physics bounce off` | restitution override 0–0.9 (0 / off = stock) |
+| `physics set gravity 0.5 explosion 2 …` | several at once |
+| `physics preset moon\|blockbuster\|glass\|feather\|heavy\|rubber\|earth` | a preset (or just `physics moon`); `physics earth` = every boot value back, zones off |
+| `… now` · `… quiet` | skip the 0.6 s ease · no toast |
+| `gravityzone [here\|crosshair\|ahead N\|at X Z\|<place>] [scale S] [radius R] [for T] [dome on\|off]` | a bubble of × S gravity (default crosshair, ×0.17, 150 m, until off). S: 0.17 Moon · 0 zero-g · −0.1 reversed (everything rises) · 3 crushing. Lift zones (≤ 0.2) knock nearby people off their feet and wake the traffic so cars float too |
+| `gravityzone off [id]` · `gravityzone list` | end every zone (or one) · list them (id, scale, radius, bodies inside, time left) |
+
+| Preset | gravity / time / explosion / floppy / debris s / chaos / bounce | extra |
+|---|---|---|
+| `earth` 🌍 | 1 / 1 / 1 / 0.5 / 8 / 1 / off | every boot value |
+| `moon` 🌙 | 0.17 / 1 / 1.5 / 0.6 / 24 / 1 / off | slow floaty arcs |
+| `blockbuster` 🎬 | 1 / 1 / 2.5 / 0.7 / 16 / 1.5 / off | cars cartwheel twice as high |
+| `glass` 🪟 Glass City | 1 / 1 / 1.2 / 0.5 / 12 / 1 / off | buildings 30 % health, glass breaks 2× easier |
+| `feather` 🪶 | 0.35 / 1 / 2 / 1 / 16 / 1 / 0.3 | air drag × 3 on debris, props, people |
+| `heavy` 🏋️ Heavy Metal | 2 / 1 / 0.7 / 0.2 / 32 / 1 / off | more debris bodies on desktop |
+| `rubber` 🏀 Rubber World | 1 / 1 / 1 / 0.8 / 16 / 1 / 0.85 | everything bounces |
+
+`gca.json().features.physicsSliders` = `{ preset, tweaked, earth, values, goal, tweening, bounce, extras, gravity
+{ world, planes }, timeScale, zones [{ id, ax, ay, az, radius, scale, left, bodies, source }], tuner, knobs [{ path,
+boot, now }], changes }`.
+
+Scenes:
+- **Moon jump** (~12 s): `physics preset moon; car; teleport jump; wait 1; turbo 3; gas 5; wait 4; barrel left; wait 6; physics preset earth`.
+- **Blockbuster row** (~10 s): `physics preset blockbuster; car; spawn car x8 line ahead 40; wait 1; spawn explosives.barrel ahead 40; wait 6; physics preset earth`.
+- **Antigravity jam** (~20 s): `car; teleport city.downtown; wait 2; gravityzone ahead 60 scale -0.1 radius 120; wait 12; gravityzone off; wait 6`
+  (cars, people and debris rise slowly, then everything comes down at once).
+- **Rubber World jumbo** (~15 s): `physics preset rubber; fly jumbo 300; wait 2; split; wait 12; physics preset earth`.
 
 ### G11 · Codex: how to play
 
@@ -4964,6 +5020,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v364 · 2026-12-16:** God menu → World → Physics: live sliders for gravity (Moon to 3 g), time, explosion power, ragdoll floppiness, debris lifetime, chaos rate and bounce, one-tap presets (Moon, Blockbuster, Glass City, Feather World, Heavy Metal, Rubber World) and gravity-zone bubbles dropped at the crosshair (×0.17 · zero-g · reversed · ×3). A top-bar chip shows when the world is not normal. Try: physics preset moon, then gravityzone crosshair scale -0.1.
 
 - **v363 · 2026-12-16:** Fixed the combo impact rings and the Nova Beam charge-ball ring on GPUs that render pow() of negative numbers as garbage: the white impact frames of hero combos now draw cleanly everywhere. Try: become hero, tap FIRE next to a car.
 

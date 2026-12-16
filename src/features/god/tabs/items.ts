@@ -1,6 +1,7 @@
 import { registry, type GodItem } from '../../../game/registry';
 import { accentOf, hayOf, SECTION_RANK, type BuildEnv, type Card, type TabId } from '../model';
 import { decorateChaosCard } from './chaos';
+import { decoratePhysicsCard } from './physics';
 
 /**
  * G01 · Weapons / World / Time & Weather / Chaos: the GodItems other lanes register (`registerGodItem`): buttons,
@@ -33,6 +34,7 @@ export function itemCards(env: BuildEnv, tab: TabId): Card[] {
       run: () => runItem(it),
     };
     if (tab === 'chaos') decorateChaosCard(card, env.ctx);
+    else if (tab === 'world') decoratePhysicsCard(card);
     out.push(card);
   }
   return out;

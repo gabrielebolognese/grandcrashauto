@@ -13,6 +13,7 @@ import { hayOf, isTab, OPTIONS, SAVE_DEFAULTS, sortCards, TABS, tabDef, type Bui
 import { pickSurprise, type Surprise } from './surprise';
 import { becomeCards } from './tabs/become';
 import { chaosBadge, chaosLive } from './tabs/chaos';
+import { physicsBadge, physicsLive } from './tabs/physics';
 import { codexCards } from './tabs/codex';
 import { itemCards } from './tabs/items';
 import { spawnBadge, spawnCards, spawnLive } from './tabs/spawn';
@@ -940,7 +941,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
 
   tabLive(tab: TabId): TabLive | null {
     try {
-      return tab === 'chaos' ? chaosLive(this.ctx) : tab === 'spawn' ? spawnLive(this.ctx) : null;
+      return tab === 'chaos' ? chaosLive(this.ctx) : tab === 'spawn' ? spawnLive(this.ctx) : tab === 'world' ? physicsLive(this.ctx) : null;
     } catch {
       return null;
     }
@@ -961,7 +962,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
         const n = this.ctx.features.codex?.newCount() ?? 0;
         return n ? `${n} new` : '';
       }
-      return tab === 'chaos' ? chaosBadge(this.ctx) : tab === 'spawn' ? spawnBadge(this.ctx) : '';
+      return tab === 'chaos' ? chaosBadge(this.ctx) : tab === 'spawn' ? spawnBadge(this.ctx) : tab === 'world' ? physicsBadge(this.ctx) : '';
     } catch {
       return '';
     }

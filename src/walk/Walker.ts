@@ -14,6 +14,9 @@ import { CabinPeople } from './Cabin';
 
 type Mode = 'off' | 'cabin' | 'fall' | 'ground';
 const G = 9.81;
+// T2 hook (G09): the walker falls with CONFIG.planes.gravity (9.81 × the gravity slider) × the gravity zone it is in
+const gNow = (): number => CONFIG.planes.gravity || G;
+const gWalk = (ctx: GameContext, p: THREE.Vector3): number => gNow() * (ctx.physicsSliders?.zoneCount ? ctx.physicsSliders.gravityAt(p.x, p.y, p.z) : 1);
 const R = 0.22; // body radius
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
@@ -640,9 +643,9 @@ export class Walker implements IWalker {
     const intact = !!this.tracked?.body;
     const k = intact ? 1 : W.splitCoupling;
     const a = this.acc;
-    const gw = _s.set(-a.x * k, -G - a.y * k, -a.z * k);
+    const gw = _s.set(-a.x * k, -gNow() - a.y * k, -a.z * k);
     // you fall faster than a split / diving plane: it never lets you float up (cinematic, user request)
-    if (!intact || a.y < -0.7 * G) gw.y = Math.min(gw.y, -W.minFallG * G);
+    if (!intact || a.y < -0.7 * gNow()) gw.y = Math.min(gw.y, -W.minFallG * gNow());
     obj.matrixWorld.decompose(_v2, this.partQ, _v3);
     const gl = gw.applyQuaternion(_q.copy(this.partQ).invert());
     this.gApp.lerp(gl, 1 - Math.exp(-dt / 0.06));
@@ -765,7 +768,7 @@ export class Walker implements IWalker {
       mz /= ml;
     }
     if (this.mode === 'fall') {
-      wv.y -= G * dt;
+      wv.y -= gWalk(this.ctx, wp) * dt;
       const sp = wv.length();
       wv.multiplyScalar(1 / (1 + W.airDrag * sp * dt));
       wv.x += mx * W.skydiveSteer * dt;
@@ -796,7 +799,7 @@ export class Walker implements IWalker {
         }
       }
       const airborne = wp.y > gy + 0.02 || wv.y > 0;
-      if (airborne) wv.y -= G * dt;
+      if (airborne) wv.y -= gWalk(this.ctx, wp) * dt;
       else {
         wv.y = 0;
         if (inp.jump && !this.jumpHeld && this.landStage === 0 && !this.inWater) wv.y = W.jump;
