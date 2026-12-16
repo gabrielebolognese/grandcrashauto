@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 492 · 2026-12-16
+Endpoint version: 493 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6653,6 +6653,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v493 · 2026-12-16:** Integration health run: build and desktop smoke pass, every command documented, no new errors; no gameplay change.
 
 - **v492 · 2026-12-16:** The freeze bomb now freezes people too: standing people become frosted ice statues mid-pose and flying bodies stop dead in the air; ram or blast them to shatter them, or wait for the thaw and they crumple. Try: ragdoll here 40 25; ragdoll freeze; then ragdoll blast speed 30.
 

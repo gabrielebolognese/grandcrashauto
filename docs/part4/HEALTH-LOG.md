@@ -20,6 +20,21 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-16 21:05 UTC · HEALTH-470 · main 0a3e530 (endpoint v485) · YELLOW
+- Checks: build ok · smoke desktop ok (drive, explode, wreck, reset; load 58 s at 95 % machine CPU) · smoke phone
+  INCONCLUSIVE: the first screenshot starved at 97 % CPU, 1.6 GB free (smoke.mjs "machine saturated"); the page
+  reached `driving` with no other page error and an empty overlay · console: only SwiftShader ReadPixels stalls ·
+  static (`health.mjs --static --since 8a3b900`, 3 commits incl. S04 glass showroom): endpoint ok (v485 head) ·
+  commands documented · registry ok · 115 `@keyframes` unique · shared files add-only · no new backdrop-filter /
+  lights / allocation sites · 1 cross-lane edit, marked · no open alerts in control/alerts.md.
+- Perf (smoke, quality medium): desktop after reset 163 calls · 559k tris · 423 bodies · 335 MB · 129 programs (first
+  clean desktop numbers since HEALTH-458; frame includes the wreck fire + WITNESS take). Phone at load (before the
+  starve): 136 calls · 339k tris · 322 bodies · 283 MB · 117 programs.
+- Broke: nothing. Screenshots `.smoke/health/desktop-*.png` look right (06-reset shows F03's WITNESS take, known).
+- Action: none.
+- Watch: phone draw calls (153 last run, 136 at load this run; measure on a quiet machine) · desktop 559k tris after
+  reset (Z03 / Z07) · phone smoke must pass on a quieter machine next run. Next run: `--since 0a3e530`.
+
 ## 2026-12-16 20:52 UTC · HEALTH-298 · main f984e21 smoked, static to 8a3b900 (endpoint v482) · YELLOW
 - Checks: build ok · smoke phone ok (drive, explode, wreck, reset; load 30 s) · smoke desktop INCONCLUSIVE: the
   first screenshot starved at 95–100 % machine CPU, 3 GB free (smoke.mjs "machine saturated"); the page still
