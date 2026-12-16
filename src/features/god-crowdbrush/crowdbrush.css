@@ -1,0 +1,195 @@
+/* G05 · Crowd brush: bottom bar (PC) / bottom sheet (phone). Never backdrop-filter over the canvas. */
+.feat-cbrush {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translate(-50%, 18px);
+  z-index: 18;
+  width: min(940px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 10px 12px 8px;
+  border-radius: 16px;
+  background: rgba(22, 24, 44, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.35);
+  color: #fff4e0;
+  font: 600 13px/1.25 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.22s ease;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.feat-cbrush.on {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+.feat-cbrush .cb-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 2px 6px;
+  font-size: 14px;
+}
+.feat-cbrush .cb-stat {
+  color: #9ee0c8;
+  font-weight: 700;
+}
+.feat-cbrush .cb-stat.full {
+  color: #ffb38a;
+}
+.feat-cbrush .cb-size {
+  margin-left: auto;
+  color: #bfe0ff;
+  font-weight: 600;
+  font-size: 12px;
+}
+.feat-cbrush.bad .cb-size {
+  color: #ff7a6b;
+}
+.feat-cbrush .cb-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.feat-cbrush .cb-row::-webkit-scrollbar {
+  display: none;
+}
+.feat-cbrush .cb-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff4e0;
+  font: inherit;
+  cursor: pointer;
+}
+.feat-cbrush .cb-chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.feat-cbrush .cb-chip.sel {
+  background: #ff7a6b;
+  border-color: #ff7a6b;
+  color: #23142a;
+}
+.feat-cbrush .cb-chip kbd {
+  font: 700 10px/1 system-ui, sans-serif;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.28);
+  color: inherit;
+  opacity: 0.8;
+}
+.feat-cbrush .cb-ic {
+  font-size: 15px;
+}
+.feat-cbrush .cb-count .cb-lbl {
+  color: #bfe0ff;
+  min-width: 48px;
+}
+.feat-cbrush .cb-slider {
+  flex: 1 1 auto;
+  min-width: 120px;
+  accent-color: #ff7a6b;
+}
+.feat-cbrush .cb-n {
+  min-width: 36px;
+  text-align: right;
+  color: #ffe39a;
+}
+.feat-cbrush .cb-word {
+  display: none;
+  flex: 1 1 auto;
+  min-width: 140px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.3);
+  color: #ffe39a;
+  font: 800 16px/1.1 system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.feat-cbrush.text .cb-word {
+  display: block;
+}
+.feat-cbrush .cb-btns {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.feat-cbrush .cb-btns button {
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff4e0;
+  font: inherit;
+  cursor: pointer;
+}
+.feat-cbrush .cb-btns button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.feat-cbrush .cb-btns .cb-done {
+  margin-left: auto;
+  background: #5cc8d6;
+  border-color: #5cc8d6;
+  color: #10202a;
+  font-weight: 800;
+}
+.feat-cbrush .cb-hint {
+  margin-top: 6px;
+  color: rgba(255, 244, 224, 0.62);
+  font-weight: 500;
+  font-size: 11.5px;
+}
+/* phone: a bottom sheet, 6 controls, chunky touch targets */
+.feat-cbrush.phone {
+  bottom: 0;
+  width: 100vw;
+  border-radius: 16px 16px 0 0;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  font-size: 13px;
+}
+.feat-cbrush.phone .pc {
+  display: none;
+}
+.feat-cbrush.phone .cb-chip {
+  padding: 8px 12px;
+}
+.feat-cbrush.phone.text .cb-slider,
+.feat-cbrush.phone.text .cb-n,
+.feat-cbrush.phone.text .cb-lbl {
+  display: none;
+}
+.feat-cbrush.phone .cb-btns button {
+  flex: 1 1 0;
+  padding: 10px 0;
+}
+@media (max-height: 520px) {
+  .feat-cbrush.phone .cb-head {
+    display: none;
+  }
+  .feat-cbrush.phone .cb-row {
+    margin: 2px 0;
+  }
+}
+/* while the brush is open the HUD steps aside (the brush owns the screen) */
+#ui-root.g05-brush .hud.visible,
+#ui-root.g05-brush .topbar.visible,
+#ui-root.g05-brush .touch-layer.visible {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+#ui-root.g05-brush .touch-layer.visible * {
+  pointer-events: none !important;
+}

@@ -1,5 +1,6 @@
 import type { GameContext } from '../../../game/contracts';
 import { registry } from '../../../game/registry';
+import { crowdCards } from '../../god-crowdbrush/godCards';
 import { accentOf, hayOf, type BuildEnv, type Card, type TabLive } from '../model';
 
 /**
@@ -93,6 +94,8 @@ export function spawnCards(env: BuildEnv): Card[] {
     };
     out.push(again, clear);
   }
+  // G05: the crowd brush + its one-tap scenes (its own group, near the top)
+  for (const c of crowdCards(env)) out.push(c);
   return out;
 }
 

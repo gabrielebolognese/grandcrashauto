@@ -285,7 +285,8 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
 
   /** Live content a tab shows besides the registries (G14: the saved bookmarks on the Teleport tab). */
   private extraVersion(tab: TabId): number {
-    if (tab === 'spawn') return this.ctx.features.spawn?.version ?? 0; // G04: the Again / Clear cards follow the log
+    // G04: the Again / Clear cards follow the log · G05: the crowd housekeeping cards follow the painted strokes
+    if (tab === 'spawn') return (this.ctx.features.spawn?.version ?? 0) + (this.ctx.features.crowdbrush?.version ?? 0) * 100003;
     if (tab === 'codex') return this.ctx.features.codex?.visits ?? 0; // G11: NEW badges per visit
     if (tab === 'chaos') return this.ctx.features.trythis?.version ?? 0; // G13: Again / Remix follow the last run
     return tab === 'teleport' ? this.ctx.features.bookmarks?.version ?? 0 : 0;

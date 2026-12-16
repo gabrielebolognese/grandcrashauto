@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 394 · 2026-12-16
+Endpoint version: 395 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2393,6 +2393,59 @@ Filmable scenes:
 - ONCOMING: `despawn all; spawn car x10 line moving toward; wait 5`
 - Ring of fire: `teleport biome salt-flats; spawn truck.tanker x25 ring; wait 1; explode`
 - Crate rain: `spawn god.crate x25 sky; wait 5` · TNT chain: `spawn god.tnt-stack ahead 40; wait 1; gas 4`
+
+### G05 · Crowd brush
+
+**Paint people onto the world.** Lines, blocks, circles, sprays and **words spelled in people** (a 5 × 7 block font
+that reads from the air), up to 500 per stroke and 2000 at once (phones 600: the oldest strokes fade out). Give them
+something to do: **stand, cheer, dance, film** (phones up, screens glow at night), **march** in step (a column walks
+1.3 m/s along its facing, there and back), **panic** (everyone runs in loops around the stroke, forever) or stand as
+**dominoes** (one push and the whole row goes down in sequence with a rising clack, the first seconds in slow motion).
+Calm people are pure GPU instances (no CPU cost). Anything that hits them turns them into real ragdolls: your car,
+any fast vehicle or wreck piece, planes, explosions, shock waves, lightning, the hero's punches and beams, and other
+flying bodies (the C03 domino rule). **A painted crowd sees you coming**: 3 s before impact the heads turn to you, at
+about 1 s the people in your path with good reflexes run sideways; they stop and film what happened. Knocked people
+lie for ~14 s, then get up where they fell and film. **Reset (R) keeps painted crowds** (they are content);
+`crowd clear` removes them.
+
+Brush (PC): Tab → **Spawn → Crowd brush**, or `crowd brush`. Left drag paints · 1 line · 2 block · 3 circle · 4 spray ·
+5 text (type the word in the bar) · wheel = size (spacing / density / rows / radius / letter cell) · Ctrl+wheel or
++/− = people per stroke · B behaviour · L look · Ctrl+Z / Ctrl+Y undo / redo · right drag orbit · Shift+wheel zoom ·
+WASD pan · P poke the dominoes · Esc / Enter done. Pad: right stick cursor, left stick pan, RB or A hold = paint, LB
+next shape, D-pad ↓ behaviour / ↑ look / ←→ size, LT undo, RT redo, X poke, B or View done. Phone: one finger
+paints, two fingers pan / pinch / twist, bottom sheet = shapes · people · behaviours · looks · UNDO · DONE. Looks:
+random · me (everyone dressed like you) · teams (two colours alternate) · uniform. The world keeps running while you
+paint (time holds at 5 % only while you fly or drive fast).
+
+Coordinates are **absolute** `X Z` (like `target`), or `here` (you) / `ahead N` (N m in front of you).
+
+| Command | Effect |
+|---|---|
+| `crowd block X Z <w> <d> <n> [behaviour] [yaw D \| heading D]` | a neat grid of n people in a w × d m block (default facing: toward the camera; march = away from it, along the block) |
+| `crowd line X1 Z1 X2 Z2 <n> [behaviour]` | n people along the line (they face its side; march / domino face along it) |
+| `crowd circle X Z <r> <n> [behaviour] [ring \| fill \| rows N] [in \| out]` | a ring (1–3 rows) or a filled disc; default facing in (spectators). `march` = a parade going round |
+| `crowd spray X Z <r> <n> [behaviour]` | a random mob in radius r |
+| `crowd text "WORD" X Z [cell M] [heading D] [behaviour]` | the word in people, ≤ 12 letters (A–Z 0–9 ! ? . , - + ' : and `<3` = ♥), cell 1.2–4 m (bigger cells = more people per cell, up to 500). The letters read from the camera, or from the compass `heading` you give (heading 0 = read by someone looking north) |
+| `crowd here <n> <behaviour> [block \| circle \| line]` | a block (or ring / a line across your view) right in front of you, facing you |
+| `crowd poke` · `crowd poke last` | push the first (last) standing domino of your newest domino row |
+| `crowd undo` · `crowd redo` · `crowd restore` | undo / redo the last stroke · everyone back in place (dominoes stand up, marchers restart) |
+| `crowd clear` · `crowd count` | remove every painted person · `{painted, standing, down, strokes, cap}` |
+| `crowd brush [open] [shape] [n] [behaviour] [look] [at X Z \| ahead N]` · `crowd brush close` | open / close the brush (with presets: `crowd brush open text`, `crowd brush open block 300 cheer ahead 150`) |
+| `crowd slowmo on \| off` | the domino slow-mo (default on) |
+| `target painted` · `target word` · `target dominoes` · `target column` | your newest painted stroke (of that kind) is a target: `fly jumbo target word in 14` |
+
+Behaviours: `stand` `cheer` `dance` `film` `march` `panic` `domino`. Looks: `random` `me` `teams` `uniform` (any word
+after the numbers, in any order). `gca.json().features.crowdbrush` = painted / standing / down / strokes / draws.
+Bookmarks (G14) keep painted crowds exactly.
+
+**Filmable scenes**
+
+| Name | Scene | Length | What you get |
+|---|---|---|---|
+| Jumbo into a word | `day; crowd text "CRASH" 0 -600 cell 3 heading 0; fly jumbo target word from s in 14` | 20 s | the word of people reads from the plane's approach, heads turn up as it comes, the front rows run, the jumbo ploughs through the letters |
+| Domino row | `crowd here 200 domino line; wait 2; crowd poke` | 12 s | a row of 200 across your view, the push, a clack that speeds up, the first seconds in slow motion |
+| Marching column vs truck | `become fleet.semi; crowd here 400 march; wait 6; gas 10` | 20 s | a column marching away in step, then the truck catches up and ploughs through it |
+| Panic ring | `crowd here 150 panic circle; wait 4; explode` | 12 s | a ring of people running in circles, then the blast throws the inner ones and the rest scatter and film |
 
 ### G07 · Flat worlds
 
@@ -5428,6 +5481,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v395 · 2026-12-16:** Tab → Spawn → Crowd brush: drag to paint lines, blocks, circles, sprays or words in people (1–5 shapes, B behaviour: stand/cheer/dance/film/march/panic/domino, L look), Esc when done, then drive into them. One-tap scenes in the same Spawn group (Block of 300, Marching column, Domino row: press P to poke), or 'crowd here 300 cheer'.
 
 - **v394 · 2026-12-16:** Heavy machines now ram: drive a tank into a building above 15 km/h and it punches through the wall. Machines rumble with a diesel drone and track clatter, a ring shows where the tank gun really points, and the chase camera frames the 220 t mining truck properly. Try: machine tank; gas 6 toward a building
 
