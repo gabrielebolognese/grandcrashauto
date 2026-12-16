@@ -13,6 +13,10 @@ import { ShipFactory } from './models/ShipFactory';
 import type { ShipVisualImpl } from './models/visual';
 import type { ShipTemplate } from './models/template';
 import { ShipFloat, type PieceSpec } from './ShipFloat';
+import { ShipDynamics } from './ShipDynamics';
+import { Helm, nearestTel, TEL_STOP, type ShipInputs } from './ShipController';
+import { ShipPlayer } from './ShipPlayer';
+import type { GameEvents } from '../../core/events';
 import { ShipRail, yawOfQ, type RailSource } from './ShipRail';
 import { LaneGatherer, anchorYaw, loopPos, planLane, setLaneSpeeds, superyachtAnchorage, type LoopPath, type PathPoint } from './ShipTraffic';
 import { SHIP_TYPES, type IShips, type ShipDamageInfo, type ShipHold, type ShipInfo, type ShipSpawnPose, type ShipTypeId, type ShipVec, type ShipVisual } from './types';
@@ -62,6 +66,18 @@ export interface ShipRec extends RailSource {
   checkT: number;
   info: ShipInfo;
   dead: boolean;
+  /** SH02: a driven hull (player helm or autopilot): its hydrodynamics, its helm, who drives, this frame's inputs */
+  dyn: ShipDynamics | null;
+  wheel: Helm | null;
+  driver: '' | 'player' | 'auto';
+  input: ShipInputs | null;
+  /** shipImpact: strongest contact this frame (N), its direction + the other collider, cooldown (s) */
+  impF: number;
+  impDx: number;
+  impDy: number;
+  impDz: number;
+  impOther: number;
+  impCd: number;
 }
 
 const PP: PathPoint = { x: 0, z: 0, yaw: 0 };
@@ -140,6 +156,7 @@ class Hold implements ShipHold {
 }
 
 const ZV: ShipVec = { x: 0, y: 0, z: 0 };
+const IDLE: ShipInputs = { throttle: 0, rudder: 0, crash: false, overdrive: false };
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
@@ -189,10 +206,16 @@ export class ShipsSystem implements FeatureSystem, IShips {
   private breakQ: string[] = [];
   private capT = 0;
   /** stats for the agent state / `ship stats` */
-  readonly counts = { grabs: 0, releases: 0, splits: 0, holes: 0, rams: 0, beached: 0, sunk: 0 };
+  readonly counts = { grabs: 0, releases: 0, splits: 0, holes: 0, rams: 0, beached: 0, sunk: 0, impacts: 0 };
+  /** SH02: you at the helm */
+  readonly player: ShipPlayer;
+  /** SH02: the last shipImpact (agent state) */
+  lastImpact: { id: string; energyMJ: number; normalSpeed: number; other: string } | null = null;
 
   constructor(private ctx: GameContext) {
     this.horns = new ShipHorns(ctx);
+    this.player = new ShipPlayer(ctx, this);
+    this.player.register();
   }
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
@@ -208,9 +231,14 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.perfManage = ctx.perf.id('ships.manage');
     this.perfFrame = ctx.perf.id('ships.frame');
     ctx.events.on('originShift', ({ delta }) => {
-      for (const r of this.recs) r.rail?.shift(delta.x, delta.z);
+      for (const r of this.recs) {
+        r.rail?.shift(delta.x, delta.z);
+        r.dyn?.shift(delta.x, delta.z);
+      }
       this.fillFar(0);
     });
+    ctx.events.on('contact', (e) => this.onContact(e));
+    this.player.init();
     ctx.events.on('explosion', ({ position, radius }) => this.gulls?.scare(position, Math.max(200, radius * 6)));
     ctx.events.on('ships.sunk', () => this.counts.sunk++);
     ctx.events.on('ships.beached', () => this.counts.beached++);
@@ -238,6 +266,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
   }
 
   dispose(): void {
+    this.player.dispose();
     this.ctx.tasks.cancel('ships');
     for (const r of [...this.recs]) this.remove(r);
     for (const list of this.pool.values()) for (const v of list) v.dispose();
@@ -270,6 +299,34 @@ export class ShipsSystem implements FeatureSystem, IShips {
 
   get(id: string): ShipInfo | null {
     const r = this.byId.get(id);
+    return r && !r.dead ? this.fillInfo(r) : null;
+  }
+
+  /** SH02: take the helm of the nearest boardable hull (F from the car / on foot / the hero). */
+  boardFrom(from: 'car' | 'foot' | 'hero', pos?: THREE.Vector3): boolean {
+    return this.player.boardFrom(from, pos);
+  }
+
+  /** SH02: the hull you could board from a LOCAL point. */
+  boardable(pos: THREE.Vector3): { id: string; name: string; dist: number } | null {
+    const c = this.player.candidate(pos);
+    return c ? { id: c.rec.id, name: SHIP_SPECS[c.rec.type].name, dist: c.dist } : null;
+  }
+
+  /** SH02: the SHIP line of the agent text view (set by drive.ts). */
+  helmLine(): string {
+    return this.helmText?.() ?? '';
+  }
+  helmText: (() => string) | null = null;
+
+  /** SH02: `cam <view>` at a helm (the director's cam command asks first). */
+  camView(name: string): string | null {
+    return this.player.camView(name);
+  }
+
+  /** SH02: the ship you drive (null = not at a helm). */
+  get driving(): ShipInfo | null {
+    const r = this.player.rec;
     return r && !r.dead ? this.fillInfo(r) : null;
   }
 
@@ -309,6 +366,12 @@ export class ShipsSystem implements FeatureSystem, IShips {
 
   stateOf(r: ShipRec): ShipInfo['state'] {
     const rail = r.rail;
+    if (r.driver && rail?.mode === 'free') {
+      const f = rail.float;
+      if (f && (f.under > 0 || f.floodFrac > 0.15)) return 'sinking';
+      if (f && f.grounded > 0.15) return 'beached';
+      return 'driven';
+    }
     if (r.hold || rail?.mode === 'held') return 'held';
     if (rail?.mode === 'free') {
       const f = rail.float;
@@ -390,6 +453,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       rail: null, dist: Infinity, hornCd: 0, bowCd: 0, aground: false, checkT: 0, dead: false,
       helm: '', ramX: NaN, ramZ: NaN, ramT: 0, laneHome: '', hold: null, farT: 0, fxT: 0, gougeT: 0, gx: NaN, gz: NaN, wasWet: 1,
       beachedEv: false, sunkEv: false, sunkT: 0, bubT: 0, lineage: 1, fires: [],
+      dyn: null, wheel: null, driver: '', input: null, impF: 0, impDx: 0, impDy: 0, impDz: 0, impOther: -1, impCd: 0,
       info: { id, type, name: spec.name, ax, az, heading: 0, speedKn: 0, state: 'far', spawned: false, visual: null, body: null },
     };
     r.info.spawned = false;
@@ -679,7 +743,12 @@ export class ShipsSystem implements FeatureSystem, IShips {
   fixedUpdate(dt: number): void {
     this.clock += dt;
     for (let i = 0; i < this.recs.length; i++) this.advance(this.recs[i], dt);
-    for (let i = 0; i < this.recs.length; i++) this.recs[i].rail?.step(dt);
+    for (let i = 0; i < this.recs.length; i++) {
+      const r = this.recs[i];
+      // SH02: the helm (player keys / autopilot) → the hull's commands, before its forces are summed
+      if (r.dyn && r.wheel && r.rail?.float?.drive === r.dyn) r.wheel.step(r.dyn, r.driver && r.input ? r.input : IDLE, r.yaw, dt);
+      r.rail?.step(dt);
+    }
   }
 
   /** After the physics step: held / free bodies → interpolation poses + records. */
@@ -914,9 +983,12 @@ export class ShipsSystem implements FeatureSystem, IShips {
           continue;
         }
       }
+      // SH02: a driven hull never goes back on the rails and never counts against the free budget
+      if (r.driver) continue;
       // afloat, upright, slow, dry: it sails on (traffic on, spawned at its speed, anchored stays)
       if (!r.hold && r.kind !== 'wreck' && f.settleT > C.settleS) {
         rail.toRail();
+        this.dropDrive(r);
         if (r.kind === 'lane') r.kind = 'straight';
         r.v = 0;
         r.aground = false;
@@ -1105,6 +1177,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
     }
     this.party?.update(dt, yacht?.rail?.visual.root ?? null, yacht?.rail?.tpl.party ?? []);
     this.fillFar(dt);
+    this.impacts(dt);
+    this.player.frame(dt);
     ctx.perf.end(this.perfFrame);
   }
 
@@ -1456,7 +1530,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
 
   ram(id: string, ax: number, az: number): boolean {
     const r = this.rec(id);
-    if (!r || r.kind === 'wreck' || r.hold) return false;
+    if (!r || r.kind === 'wreck' || r.hold || r.driver) return false;
     const rail = r.rail;
     if (!Number.isFinite(ax) || !Number.isFinite(az)) {
       // back to its lane (or straight on)
@@ -1647,6 +1721,213 @@ export class ShipsSystem implements FeatureSystem, IShips {
           /* fx gone */
         }
       }
+    }
+  }
+
+  // ─────────────────────────────── SH02: driving ───────────────────────────────
+
+  /**
+   * Put a hull under a helm (the player or the autopilot): off the rails as a free body (it keeps its way: the shaft
+   * order matches its speed), ShipDynamics + Helm attached, contact force events on. false = a wreck / piece / no model.
+   */
+  takeHelm(r: ShipRec, driver: 'player' | 'auto', v0?: THREE.Vector3): boolean {
+    if (r.dead || r.kind === 'wreck') return false;
+    const rail = this.real(r);
+    if (!rail || !rail.body || rail.piece) return false;
+    r.hold?.end();
+    this.detach(r);
+    r.helm = '';
+    const speed = v0 ? Math.sqrt(v0.x * v0.x + v0.z * v0.z) : r.v;
+    if (rail.mode !== 'free') rail.toFree(v0 ?? rail.vel, ZV);
+    else if (v0) rail.body.setLinvel(v0, true);
+    const f = rail.float;
+    if (!f) return false;
+    f.thrust = 0;
+    if (!r.dyn || r.dyn.f !== f) {
+      r.dyn = new ShipDynamics(this.ctx, rail.tpl, f);
+      r.wheel = new Helm(r.dyn.d.small);
+    }
+    f.drive = r.dyn;
+    const dyn = r.dyn;
+    const n0 = Math.max(0, Math.min(1, speed / dyn.vTop));
+    if (!r.driver) {
+      dyn.n = dyn.nCmd = n0;
+      if (r.wheel) r.wheel.tel = r.wheel.small ? TEL_STOP : nearestTel(n0);
+    }
+    r.driver = driver;
+    if (r.kind === 'lane' || r.kind === 'anchored') r.kind = 'straight';
+    r.aground = false;
+    r.farT = 0;
+    r.impCd = 1;
+    rail.impactEvents(true, SHIPS_CFG.impactG * f.physMass * 9.81);
+    return true;
+  }
+
+  /** Nobody at the helm: engines stop, rudder amidships; she drifts until she settles (then back on the rails, at rest). */
+  releaseHelm(r: ShipRec): void {
+    r.driver = '';
+    r.input = null;
+    r.dyn?.idle();
+    r.wheel?.clearHolds();
+    if (r.wheel) r.wheel.tel = TEL_STOP;
+    r.vCruise = 0;
+    r.kind = r.kind === 'wreck' ? 'wreck' : 'straight';
+  }
+
+  /** The drive comes off a settled hull (back on the rails). */
+  private dropDrive(r: ShipRec): void {
+    if (r.rail?.float && r.rail.float.drive === r.dyn) r.rail.float.drive = null;
+    r.rail?.impactEvents(false, 0);
+    r.dyn = null;
+    r.wheel = null;
+    r.driver = '';
+    r.input = null;
+  }
+
+  /**
+   * Put a free / driven hull at a LOCAL spot, upright on the still level, heading yaw, moving ahead at v (m/s).
+   * repair: holes, flooding, soot, fires and the anchor reset too (R).
+   */
+  poseShip(r: ShipRec, x: number, z: number, yaw: number, level: number, v: number, repair = false): void {
+    const rail = r.rail;
+    const b = rail?.body;
+    if (!rail || !b) return;
+    const y = level - rail.tpl.waterlineY;
+    _q.setFromAxisAngle(UP, yaw);
+    b.setTranslation({ x, y, z }, true);
+    b.setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }, true);
+    if (rail.mode === 'free') {
+      b.setLinvel({ x: Math.sin(yaw) * v, y: 0, z: Math.cos(yaw) * v }, true);
+      b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
+    rail.curP.set(x, y, z);
+    rail.prevP.copy(rail.curP);
+    rail.curQ.copy(_q);
+    rail.prevQ.copy(_q);
+    rail.vel.set(Math.sin(yaw) * v, 0, Math.cos(yaw) * v);
+    rail.visual.root.position.copy(rail.curP);
+    rail.visual.root.quaternion.copy(_q);
+    const off = this.ctx.origin.offset;
+    r.ax = x + off.x;
+    r.az = z + off.z;
+    r.yaw = yaw;
+    r.level = level;
+    r.v = v;
+    const f = rail.float;
+    if (f) {
+      f.resetSamples();
+      f.impactV = 0;
+      f.settleT = 0;
+      if (repair && !rail.piece) {
+        f.flood.fill(0);
+        f.hole.fill(0);
+        f.thrust = 0;
+      }
+    }
+    if (repair) {
+      rail.visual.repair();
+      this.stopFires(r);
+      r.beachedEv = false;
+      r.sunkEv = false;
+      r.sunkT = 0;
+      r.wasWet = -1;
+      if (r.dyn) {
+        r.dyn.raiseAnchor();
+        r.dyn.n = r.dyn.nCmd = v / r.dyn.vTop;
+        r.dyn.delta = 0;
+      }
+      if (r.wheel) {
+        r.wheel.crashing = false;
+        r.wheel.tel = r.wheel.small ? TEL_STOP : nearestTel(r.dyn ? r.dyn.n : 0);
+      }
+    }
+  }
+
+  /** core 'contact' (contact force events): a ship collider in it → the strongest push per ship this frame. */
+  private onContact(e: GameEvents['contact']): void {
+    const d1 = (e.tag1?.data as { ship?: string } | undefined)?.ship;
+    const d2 = (e.tag2?.data as { ship?: string } | undefined)?.ship;
+    if (d1 === undefined && d2 === undefined) return;
+    for (let k = 0; k < 2; k++) {
+      const id = k === 0 ? d1 : d2;
+      if (id === undefined) continue;
+      const r = this.byId.get(id);
+      if (!r || r.dead || e.force <= r.impF) continue;
+      const sgn = k === 0 ? 1 : -1;
+      r.impF = e.force;
+      r.impDx = e.dir.x * sgn;
+      r.impDy = e.dir.y * sgn;
+      r.impDz = e.dir.z * sgn;
+      r.impOther = k === 0 ? e.h2 : e.h1;
+    }
+  }
+
+  /** Per frame: strong contacts → shipImpact + D01 impact at the contact + sparks, groan, shake. */
+  private impacts(dt: number): void {
+    const ctx = this.ctx;
+    for (const r of this.recs) {
+      if (r.impCd > 0) r.impCd -= dt;
+      const F = r.impF;
+      r.impF = 0;
+      if (F <= 0 || r.impCd > 0 || r.dead) continue;
+      const rail = r.rail;
+      const f = rail?.float;
+      if (!rail || !f || rail.mode !== 'free') continue;
+      if (F < SHIPS_CFG.impactG * f.physMass * 9.81) continue;
+      r.impCd = 0.35;
+      const spec = SHIP_SPECS[r.type];
+      // the contact point: on the hull box, toward the push (the force on this ship points away from the other)
+      _x.set(-r.impDx, -r.impDy, -r.impDz);
+      _q.copy(rail.curQ).invert();
+      _x.applyQuaternion(_q);
+      const hx = spec.deckB / 2;
+      const hz = spec.L / 2;
+      const s = Math.min(hx / Math.max(1e-3, Math.abs(_x.x)), hz / Math.max(1e-3, Math.abs(_x.z)));
+      _x.set(_x.x * s, rail.tpl.waterlineY, _x.z * s);
+      const pos = rail.toWorld(_x, _p);
+      // relative speed along the push, the other side's mass (static = this ship's own)
+      const other = ctx.physics.world.getCollider(r.impOther);
+      const ob = other?.parent() ?? null;
+      let ovx = 0;
+      let ovz = 0;
+      let ovy = 0;
+      let mo = Infinity;
+      let otherName = 'world';
+      if (ob && ob.isDynamic()) {
+        const lv = ob.linvel(_rv);
+        ovx = lv.x;
+        ovy = lv.y;
+        ovz = lv.z;
+        mo = ob.mass();
+        const od = (ctx.physics.tagOf(r.impOther)?.data as { ship?: string } | undefined)?.ship;
+        if (od !== undefined) {
+          const or = this.byId.get(od);
+          if (or) {
+            otherName = `ship #${or.id} ${SHIP_SPECS[or.type].name}`;
+            mo = (or.rail?.float?.massKg ?? SHIP_SPECS[or.type].displacement * 1000);
+          }
+        } else otherName = ctx.physics.tagOf(r.impOther)?.kind ?? 'body';
+      } else if (ob) otherName = ctx.physics.tagOf(r.impOther)?.kind ?? 'structure';
+      const v = rail.vel;
+      const vn = Math.abs((v.x - ovx) * r.impDx + (v.y - ovy) * r.impDy + (v.z - ovz) * r.impDz);
+      const m = f.massKg;
+      const mu = Number.isFinite(mo) ? (m * mo) / (m + mo) : m;
+      const E = 0.5 * mu * vn * vn;
+      if (vn < 0.4) continue;
+      this.counts.impacts++;
+      this.lastImpact = { id: r.id, energyMJ: E / 1e6, normalSpeed: vn, other: otherName };
+      _w.set(r.impDx, r.impDy, r.impDz);
+      ctx.events.emit('shipImpact', { shipId: r.id, position: pos, velocity: v, normalSpeed: vn, energy: E, other: otherName });
+      try {
+        ctx.fx.sparks(pos, _w, Math.min(2, 0.5 + vn / 4));
+        if (E > 2e6) ctx.fx.debrisBurst?.({ position: pos, velocity: v, count: Math.min(40, 6 + Math.round(E / 2e6)), size: Math.max(0.4, Math.min(2.5, spec.B * 0.04)), kind: 'metal' });
+        if (vn > 1) ctx.damage?.apply({ position: pos, radius: Math.max(4, Math.min(40, spec.B * 0.4 + vn)), impulse: Math.min(80, vn * 3), kind: 'impact', source: 'ships.ram', velocity: v, falloff: 'smooth' });
+      } catch {
+        /* fx / damage gone */
+      }
+      if (r.driver === 'player') this.player.cam.shake(Math.min(1, 0.15 + E / 4e7));
+      // SH03 thin: a hard ram holes the bow plates
+      if (E > 4e7) this.damage(r.id, { point: pos, area: Math.min(30, E / 2e8), energy: E });
     }
   }
 

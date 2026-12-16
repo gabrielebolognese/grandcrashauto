@@ -182,6 +182,18 @@ export class ShipRail {
 
   // ─────────────────────────────── modes ───────────────────────────────
 
+  /** SH02: contact force events on every collider above `threshold` N (→ 'contact' → shipImpact); off = none. */
+  impactEvents(on: boolean, threshold: number): void {
+    for (const c of this.colliders) {
+      try {
+        c.setActiveEvents(on ? RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS : RAPIER.ActiveEvents.NONE);
+        if (on) c.setContactForceEventThreshold(threshold);
+      } catch {
+        /* removed */
+      }
+    }
+  }
+
   /** Kinematic, written by a holder every fixed step. */
   toHeld(): void {
     const b = this.body;

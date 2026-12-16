@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerSpawnable, type PlaceDef, type SpawnHandle } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerPlayable, registerSpawnable, type PlaceDef, type SpawnHandle } from '../../game/registry';
 import { playerPose } from '../../game/coreCommands';
 import { registerMapMarkers, type MapMarker } from '../../ui/map/live';
 import { registerMapAction } from '../../ui/map/actions';
@@ -16,6 +16,7 @@ import { KN, SHIP_SPECS, SHIPS_CFG } from './config';
 import { ShipsSystem, headingToYaw, yawToHeading, type ShipRec } from './Ships';
 import { SHIP_TYPES, type ShipTypeId } from './types';
 import { len2 } from '../../core/math';
+import { shipDriveCmd, registerShipDrive } from './drive';
 
 const NAME = 'ships';
 let sys: ShipsSystem | null = null;
@@ -23,7 +24,7 @@ let gctx: GameContext | null = null;
 
 registerFeature({
   name: NAME,
-  ids: ['SH01'],
+  ids: ['SH01', 'SH02'],
   slot: 'postVehicle',
   create: (ctx) => {
     gctx = ctx;
@@ -32,6 +33,20 @@ registerFeature({
     return sys;
   },
 });
+
+// SH02: the ship camera runs after the rig (postCamera, before the director composes overrides), Become → Ships,
+// the helm commands (telegraph, overdrive, rudder, course, anchor, horn, beach), Codex: ./drive.ts
+registerShipDrive(() => sys);
+for (const type of SHIP_TYPES) {
+  const spec = SHIP_SPECS[type];
+  registerPlayable({
+    id: `ship.${type}`, name: `${spec.name} · ${spec.kind}`, icon: spec.icon, group: 'Ships', mode: 'ship', feature: NAME,
+    get: () => {
+      if (!sys) throw new Error('the ships feature is off');
+      return sys.player.playable(type);
+    },
+  });
+}
 
 // ─────────────────────────────── helpers ───────────────────────────────
 
@@ -356,8 +371,10 @@ function shipCmd(args: string[], _raw: string, ctx: GameContext): string {
   const s = sys;
   if (!s) return 'error: ships not running';
   const sub = args[0] ?? '';
-  if (sub === 'spawn' || typeOf(sub)) {
-    const w = sub === 'spawn' ? args.slice(1) : args;
+  const drv = shipDriveCmd(s, args, ctx, typeOf);
+  if (drv !== null) return drv;
+  if (sub === 'spawn') {
+    const w = args.slice(1);
     const type = typeOf(w[0]);
     if (!type) return `error: ship spawn <${SHIP_TYPES.join('|')}> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored]`;
     const spec = SHIP_SPECS[type];

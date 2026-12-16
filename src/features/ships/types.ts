@@ -141,7 +141,7 @@ export interface ShipInfo {
    * 'far' (traffic data), 'near' (real rail ship), 'spawned', 'anchored'; real ships off the rails: 'held' (on the
    * hero's hands: `grab`), 'adrift' (free dynamic body: thrown, dropped, crippled), 'beached', 'sinking', 'ramming'.
    */
-  state: 'far' | 'near' | 'spawned' | 'anchored' | 'held' | 'adrift' | 'beached' | 'sinking' | 'ramming';
+  state: 'far' | 'near' | 'spawned' | 'anchored' | 'held' | 'adrift' | 'beached' | 'sinking' | 'ramming' | 'driven';
   spawned: boolean;
   /** the real ship while materialised (null = data / impostor) */
   visual: ShipVisual | null;
@@ -227,12 +227,29 @@ export interface IShips {
    * grounding: ploughs, heels, flattens trees). ram(id, NaN, NaN) = back to its lane (or straight on). false = no ship.
    */
   ram?(id: string, ax: number, az: number): boolean;
+  /**
+   * SH02: take the helm of the nearest boardable hull (a boarding point within 12 m, big ships 30 m, or her side) from
+   * your car / on foot / as the hero (pos LOCAL, default: that controllable's position). true = you are at her helm.
+   */
+  boardFrom?(from: 'car' | 'foot' | 'hero', pos?: THREE.Vector3): boolean;
+  /** SH02: the hull you could board from a LOCAL point (null = none in reach): for prompts. */
+  boardable?(pos: THREE.Vector3): { id: string; name: string; dist: number } | null;
+  /** SH02: the ship the player drives (null = not at a helm). */
+  readonly driving?: ShipInfo | null;
+  /** SH02: at a helm, `cam <view>` picks a ship view (chase / bridge / bow / orbit / top / next); null = not at a helm. */
+  camView?(name: string): string | null;
+  /** SH02: one line for the agent text view (SHIP block) while at a helm, '' otherwise. */
+  helmLine?(): string;
 }
 
 declare module '../../game/contracts' {
   interface GameContext {
     /** SH01 ship fleet (src/features/ships): traffic, spawn, list. */
     ships?: IShips;
+  }
+  interface PlayerModes {
+    /** SH02: at the helm of a ship (generic input block: W/S throttle / telegraph, A/D rudder, Shift OVERDRIVE). */
+    ship: true;
   }
 }
 
@@ -258,5 +275,14 @@ declare module '../../core/events' {
     'ships.beached': { id: string; type: ShipTypeId; position: THREE.Vector3; speed: number };
     /** A ship (or piece) went under (LOCAL point on the surface). */
     'ships.sunk': { id: string; type: ShipTypeId; position: THREE.Vector3 };
+    /**
+     * SH02: a free / driven hull hit something hard (contact force > 0.15 m g): LOCAL point on the hull, the ship's
+     * velocity, the closing speed along the push (m/s), the energy ½ μ vn² (J), what it hit ('world', 'ship #4 …').
+     */
+    shipImpact: { shipId: string; position: THREE.Vector3; velocity: THREE.Vector3; normalSpeed: number; energy: number; other: string };
+    /** SH02: the player's horn (LOCAL position, ship length m). F11 maps it to a ship horn. */
+    shipHorn: { position: THREE.Vector3; size: number; on: boolean };
+    /** SH02: the engine-order telegraph was rung ('FULL AHEAD', 'STOP', 'FULL ASTERN'…). */
+    shipTelegraph: { shipId: string; order: string };
   }
 }

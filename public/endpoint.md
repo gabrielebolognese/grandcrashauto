@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 342 · 2026-12-16
+Endpoint version: 343 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3461,6 +3461,60 @@ go under). **Scene "Beaching"**: `ship spawn container ahead 700; wait 2; ship l
 (the row of nine stands in the sea ahead, speedboat to carrier; fly low along it). Night variant: `night; ship spawn
 liner ahead 900; ship look nearest; wait 20` (the liner's 2,000 windows, nav lights, the wake).
 
+### SH02 · Drive any ship (jet ski to supertanker)
+
+Every ship is yours, like the planes. **Small boats** (jet ski, speedboat) are a throttle: slam W and the bow lifts,
+the hull climbs onto the plane, a rooster tail shoots up and it skips across the swells (airborne off the big ones,
+the engine revs free in the air). **Big ships** ring an engine-order telegraph (FULL ASTERN … STOP … FULL AHEAD ·
+FLANK): the bell rings, the deck shudders, black smoke puffs from the funnels and the hull gathers way for minutes;
+FULL ASTERN from full speed takes the table distance to stop (tanker ≈ 1.1 km). Real hydrodynamics on every hull:
+buoyancy per hull station (draft, trim, pitching into waves), GM roll righting (liner rolls in ~20 s, speedboat < 3 s),
+thrust ∝ shaft², resistance ∝ v² (0 → 90 % top speed in the table time: speedboat 6 s, tanker 3 min), rudder with
+prop wash (ships turn while gathering way, the turning circle is the real one at any speed), big ships **heel outward**
+in turns, planing boats **bank into** them, bow thrusters below 3 m/s. **OVERDRIVE** (hold Shift / pad A / phone 🔥):
+god thrust ×4, ×1.25 top speed, black funnel smoke. Ram anything: hard contacts are `shipImpact` events (D01 impact
+damage at the bow, sparks, debris; big rams hole the plates). Beach it: the hull ploughs up the sand, heels as one side
+grounds, flattens trees (BEACHED on the HUD, R refloats). Drop the anchor at speed: the chain runs 2 s, then she swings
+round it (above 12 m/s the chain parts). HUD bottom-left (phones: beside the stick): telegraph with the live shaft
+needle (or the throttle bar), knots + km/h, heading, rudder, tags.
+
+**Controls** — PC: F boards (within 12 m of a small boat's boarding point, 30 m of a big ship or her side; from the car the
+BOARD prompt shows the ship) or Become → Ships · small boats W gas / S brake-reverse / A D steer / Shift turbo · big
+ships W/S telegraph (tap = one step, hold = a step every 0.35 s), A/D rudder (centres when released), Space crash stop
+(FULL ASTERN, STOP rung once she stops) · H horn (hold = long blast) · 1 anchor · C camera (chase → bridge → bow → orbit →
+top-down) · X engine room explodes (fireball, she floods) · R refloat at the last safe pose · F exit (your car on the
+nearest shore road; the ship drifts, engines stopped). Pad: left stick X rudder, RT / LT gas-brake or telegraph, A
+OVERDRIVE, D-pad ← anchor, D-pad → horn, X exit, R3 camera. Phone: drive stick (up/down gas or telegraph, sideways
+rudder), telegraph gauge beside it, HORN · ANCHOR · BOOST (hold) · EXIT.
+
+| Command | Effect |
+|---|---|
+| `ship <type> [here\|at <x> <z>\|ahead <m>\|at sea] [heading <deg\|n\|e\|s\|w>] [speed <kn>]` | take the helm of a new one (nearest water; `at sea` searches 9 km). e.g. `ship tanker heading 90`, `ship speedboat at sea heading e speed 30` |
+| `ship drive [nearest\|#id\|type]` | take the helm of an existing ship (traffic or spawned) |
+| `telegraph full\|half\|slow\|stop\|astern\|half astern\|slow astern\|crash\|flank` | ring the telegraph (`crash` = crash stop) |
+| `overdrive on\|off` | god thrust ×4, black smoke |
+| `rudder <deg>` · `rudder port\|starboard [deg]` · `rudder midships` | hold a rudder angle (+ = starboard, ±35°); planes keep `rudder left\|right [s]` |
+| `course <deg\|n\|e\|s\|w>` · `course off` | autopilot heading hold (works the rudder for you) |
+| `ship speed <kn>` · `ship speed off` | autopilot speed hold (sets the shaft order) |
+| `anchor drop\|up` | drop at speed: 2 s chain run, then she pivots round it |
+| `horn [n] [long]` | n blasts |
+| `ship ram <id\|nearest\|type\|x z>` | (at a helm) your ship at OVERDRIVE into it (leads a moving ship); any rudder input takes the helm back |
+| `beach [nearest]` | (at a helm) OVERDRIVE onto the nearest coast until she grinds to a stop; not at a helm = the nearest ship does it |
+| `cam chase\|bridge\|bow\|orbit\|top\|next` · `ship cam …` | ship views (the bow cam for beachings, top-down shows the wake) |
+| `ship exit` | leave the helm (car on the shore road) |
+| `ship test stop [run]` | crash-stop table: SH02 table vs the model for every type; `run` = full speed + crash stop now, the measured distance pops up |
+| `ship state` | one line: knots, telegraph, rudder, heading, trim, list, draft, beached, anchor |
+
+`gca.state()` adds a `SHIP` line at a helm (`Solstice Grandeur: 18.2 kn · FULL AHEAD · rudder 12° · hdg 090° · trim 0.3° ·
+list -4.1° · draft 8.62 m · anchor up`); `gca.json().features.ship` = { type, kn, telegraph, shaft, overdrive, rudder,
+heading, trim, list, draft, designDraft, beached, airborne, flooded, anchor, autopilot, cam }. Events: `shipImpact
+{shipId, position, velocity, normalSpeed, energy, other}`, `shipHorn`, `shipTelegraph {shipId, order}`.
+
+Filmable scene — **Liner beaching**: `day; weather clear; ship liner at sea heading e; telegraph full; overdrive on;
+beach nearest; cam bow; wait 35; cam orbit; wait 10` (sand spray, trees flattened, she heels in the sand). Also:
+`ship speedboat at sea; telegraph full; wait 4; cam chase; wait 6; rudder 30; wait 4` (rooster tail, banking turn) ·
+`ship tanker at sea heading 0 speed 15; wait 2; telegraph crash; cam top; wait 60` (a kilometre to stop).
+
 ### U01 · One control scheme
 
 What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
@@ -4697,6 +4751,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v343 · 2026-12-16:** Become → Ships (or F near a boat / big ship from your car or on foot) puts you at the helm: W/S gas or engine telegraph, A/D rudder, Space crash stop, Shift OVERDRIVE, H horn, 1 anchor, C chase/bridge/bow/orbit/top-down; try 'ship speedboat at sea' or 'ship liner at sea; telegraph full; beach nearest'.
 
 - **v342 · 2026-12-16:** The Mine dropper (weapon wheel / WEAPON chip) now shows ⏬ instead of the barrel icon. Pick it in any car: a hatch box folds out of the bumper; hold FIRE to lay a trail of mines, ALT sets them off.
 

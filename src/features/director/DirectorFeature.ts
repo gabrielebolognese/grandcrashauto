@@ -385,6 +385,9 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     const name = args[0];
     if (name === 'director' || name === 'dir') return this.cmdShot(args.slice(1));
     if (this.core.shot) this.core.cancel('user'); // any other camera command takes the camera back first
+    // T7 hook (SH02): at a ship's helm the ship's own views answer (chase / bridge / bow / orbit / top)
+    const sv = ctx.ships?.camView?.(name ?? 'next');
+    if (sv) return sv;
     const rig = ctx.cameraRig;
     if (!name || name === 'next') {
       if (ctx.replay.active) ctx.replay.nextCam();

@@ -374,6 +374,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands: `ship drop|split|hole|scuttle|ram|beach|grab|release|sinkspeed`; map actions Beach it / Snap it / Drop it;
     god World → Ships drop / snap / beach / hole the nearest. Never seen in a browser (build-don't-test).
 
+- **SH02 drive any ship** (slice A landed; feature `ships` + a second feature `shipdrive` = postCamera order −2 for the
+  camera, registered from `drive.ts`). Player mode `'ship'` (PlayerModes augmented in ships/types.ts; generic input
+  block: moveY = W/S/stick/RT−LT, moveX = rudder, Space read via `input.isKeyDown('Space')` = crash stop, boost =
+  OVERDRIVE). Playables `ship.<type>` (Become → Ships).
+  - `ShipDynamics.ts` = the drive plugged into ShipFloat (`f.drive`; driven hulls skip ShipFloat's long / lateral / yaw
+    drift drags): shaft n slews 1/spool per s, thrust a0·n² (a0 = atanh(0.9)·vTop/a), R(v) = a0·x|x|·(1 + odK·(x−1)+)
+    (OVERDRIVE ×4 → ×1.25 top), astern braking solved per type from the stop table (`solveAstern`, 1-D sim, cached),
+    rudder = side force at the rudder ∝ v_flow² (prop wash), yaw damping N'·v (N' = 1/(yawT·L), K' = N'/(Ø/2): Ø speed
+    independent; small boats capped at latG), lateral resistance at mid-draft (planing boats at the c.o.m. + lean-in),
+    planing lift + trim hump (kPitch from ShipFloat), bow thrusters, anchor tether. Exported `addF/addQ/clampA` +
+    `FloatStep` from ShipFloat.
+  - `ShipController.ts` Helm (telegraph 8 positions + OVERDRIVE flag, small-boat throttle, crash stop, agent holds:
+    rudderHold deg / courseYaw / speedHold m/s / overdriveHold). ShipRec: `dyn`, `wheel`, `driver` ('' | player | auto),
+    `input`; ShipsSystem.fixedUpdate steps the helm before rail.step. `takeHelm / releaseHelm / poseShip`; manageFree
+    skips driven hulls; settled ones drop the drive.
+  - `ShipPlayer.ts`: boarding (car: PlaneSystem.shipBoard → BOARD prompt with candidate type `SHIP_BOARD`; foot: T7 hook
+    in core footPlayable.interact → `ctx.ships.boardFrom('foot')` + a context button; hero: `boardFrom('hero')` for T8),
+    exit F → `become('car')` with handoff = findRespawn shore pose (`exitShore`), R → last safe pose (ABSOLUTE, 5 s),
+    X = engine-room blast + hole (TODO(SH03)), horn / anchor actions, phone r1 HORN r2 ANCHOR r3 BOOST r5 EXIT (r4 free
+    for SH03), weapons host 'ship', bell + engine drone synth, spray, `ShipAutopilot` (ram / beach runs of your ship).
+  - `ShipCam.ts` chase/bridge/bow/orbit/top; C = the rig's mode changing (rig pinned back to chase after each).
+    Director `cam` → T7 hook in DirectorFeature.cmdCam → `ships.camView`. Agent text view SHIP line = T7 hook in
+    Agent.ts → `ships.helmLine`. `rudder` command overridden (planes: `hold yaw`).
+  - shipImpact: ShipRail.impactEvents (contact force events) → core 'contact' → per-frame strongest → event + D01 +
+    holes above 40 MJ.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame

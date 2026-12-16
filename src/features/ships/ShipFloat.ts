@@ -63,7 +63,8 @@ function rotm(x: number, y: number, z: number, w: number, m: Float64Array): void
 const R = new Float64Array(9);
 // per-step force / torque accumulators and the c.o.m. (module scope: no closures per step)
 let FX = 0, FY = 0, FZ = 0, QX = 0, QY = 0, QZ = 0, CX = 0, CY = 0, CZ = 0;
-function addF(px: number, py: number, pz: number, Fx: number, Fy: number, Fz: number): void {
+/** A force (N, physics mass) at a world point, summed into this step's impulse (also used by ShipDynamics). */
+export function addF(px: number, py: number, pz: number, Fx: number, Fy: number, Fz: number): void {
   FX += Fx;
   FY += Fy;
   FZ += Fz;
@@ -72,8 +73,45 @@ function addF(px: number, py: number, pz: number, Fx: number, Fy: number, Fz: nu
   QY += rz * Fx - rx * Fz;
   QZ += rx * Fy - ry * Fx;
 }
+/** A pure torque (N·m, physics mass), summed into this step's torque impulse. */
+export function addQ(x: number, y: number, z: number): void {
+  QX += x;
+  QY += y;
+  QZ += z;
+}
+
+/**
+ * What a step hands to a drive (ShipDynamics): the body state (LOCAL), the rotation matrix (row-major; column 0 = port
+ * +X, 1 = up, 2 = bow), the world c.o.m., physics mass, wet share. ONE reused object (read it inside apply()).
+ */
+export interface FloatStep {
+  tx: number;
+  ty: number;
+  tz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  wx: number;
+  wy: number;
+  wz: number;
+  cx: number;
+  cy: number;
+  cz: number;
+  R: Float64Array;
+  M: number;
+  dt: number;
+  /** min(1, immersed share of the design displacement) */
+  wetC: number;
+}
+const STEP: FloatStep = { tx: 0, ty: 0, tz: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, cx: 0, cy: 0, cz: 0, R, M: 1, dt: 0, wetC: 0 };
+
+/** SH02: a driven hull adds its own forces (thrust, hull resistance, rudder, lateral resistance, planing, anchor). */
+export interface FloatDrive {
+  apply(f: ShipFloat, s: FloatStep): void;
+}
+
 /** A drag acceleration that cannot reverse the velocity within one step. */
-function clampA(a: number, v: number, dt: number): number {
+export function clampA(a: number, v: number, dt: number): number {
   return Math.abs(a) * dt > Math.abs(v) ? -v / dt : a;
 }
 
@@ -142,6 +180,13 @@ export class ShipFloat {
   /** ramming thrust (× a0) and the seconds it keeps pushing after the bow grounds */
   thrust = 0;
   pushT = 0;
+  /** SH02: a driven hull (player / autopilot): its own long / lateral / yaw hydrodynamics replace the drift drags */
+  drive: FloatDrive | null = null;
+  /** hydrostatic pitch stiffness about the c.o.m. (N·m/rad) and heave stiffness (N/m), physics mass */
+  readonly kPitch: number;
+  readonly kHeave: number;
+  /** root-space y of the design waterline (template) */
+  readonly wl: number;
   /** hardest new ground contact since the last read (m/s down) and where (LOCAL) — Ships consumes it */
   impactV = 0;
   readonly impactP = new THREE.Vector3();
@@ -291,14 +336,27 @@ export class ShipFloat {
       V0 += v0;
     }
     this.V0 = Math.max(1e-3, V0);
+    // hydrostatic stiffness: a bin's buoyancy grows K·ΣA per metre of immersion (A = its waterplane share)
+    let kH = 0;
+    let kP = 0;
+    for (let b = 0; b < nb; b++) {
+      const aw = this.vol[b] / Math.max(0.1, this.deck[b] - this.keel[b]);
+      const zz = this.z[b] + this.dz - cz;
+      kH += this.K * aw;
+      kP += this.K * aw * zz * zz;
+    }
+    this.kHeave = kH * this.s;
+    this.kPitch = kP * this.s;
+    this.wl = wl;
     this.L = Math.max(1, (piece ? Math.min(z1, tpl.bowZ) - Math.max(z0, tpl.sternZ) : spec.L) || spec.L);
     this.B = spec.B;
     this.T = Math.max(0.2, spec.T);
     this.H = Math.max(1, deckMax - keelMin);
     this.keelMin = Number.isFinite(keelMin) ? keelMin : -spec.T;
-    this.GM = SHIP_DRIVE[tpl.type]?.GM ?? 1;
+    const dsp = SHIPS_CFG.types?.[tpl.type]?.drive ?? SHIP_DRIVE[tpl.type];
+    this.GM = dsp?.GM ?? 1;
     this.vTop = spec.topSpeed / 3.6;
-    this.a0 = (0.9 * this.vTop) / Math.max(2, SHIP_DRIVE[tpl.type]?.a ?? 60);
+    this.a0 = (0.9 * this.vTop) / Math.max(2, dsp?.a ?? 60);
     // torn ends flood through the open face
     if (piece) {
       for (const zo of piece.open) {
@@ -589,12 +647,14 @@ export class ShipFloat {
     this.roll = roll;
     this.pitch = Math.asin(Math.max(-1, Math.min(1, fwy)));
     // ── drag in the water (at the c.o.m.) ──
+    const driven = !!this.drive;
     if (wet > 0.01) {
       const vl = vx * fwx + vy * fwy + vz * fwz;
       const vt = vx * rtx + vy * rty + vz * rtz;
       const vu = vx * upx + vy * upy + vz * upz;
-      const al = clampA(-(C.dragLong1 * vl + (C.dragLongK / this.L) * vl * Math.abs(vl)) * wetC, vl, dt);
-      const at = clampA(-(C.dragLat1 * vt + (C.dragLatK / this.L) * vt * Math.abs(vt)) * wetC, vt, dt);
+      // a driven hull brings its own long (R(v)) / lateral (at mid-draft) / yaw hydrodynamics
+      const al = driven ? 0 : clampA(-(C.dragLong1 * vl + (C.dragLongK / this.L) * vl * Math.abs(vl)) * wetC, vl, dt);
+      const at = driven ? 0 : clampA(-(C.dragLat1 * vt + (C.dragLatK / this.L) * vt * Math.abs(vt)) * wetC, vt, dt);
       const cu = 2 * C.zetaHeave * Math.sqrt(g / this.T);
       const au = clampA(-(cu * vu + (C.dragVertK / this.T) * vu * Math.abs(vu)) * wetC, vu, dt);
       FX += M * (al * fwx + at * rtx + au * upx);
@@ -609,7 +669,7 @@ export class ShipFloat {
       const wnPitch = Math.sqrt(g / this.T) * 1.4;
       const aR = clampA(-(2 * C.zetaRoll * wnRoll * wr + 0.4 * wr * Math.abs(wr)) * wetC, wr, dt);
       const aP = clampA(-(2 * C.zetaHeave * wnPitch * wp + 0.8 * wp * Math.abs(wp)) * wetC, wp, dt);
-      const aY = clampA(-(0.25 * wyw + 1.2 * wyw * Math.abs(wyw)) * wetC, wyw, dt);
+      const aY = driven ? 0 : clampA(-(0.25 * wyw + 1.2 * wyw * Math.abs(wyw)) * wetC, wyw, dt);
       QX += I.z * aR * fwx + I.x * aP * rtx + I.y * aY * upx;
       QY += I.z * aR * fwy + I.x * aP * rty + I.y * aY * upy;
       QZ += I.z * aR * fwz + I.x * aP * rtz + I.y * aY * upz;
@@ -619,6 +679,26 @@ export class ShipFloat {
       const a = this.a0 * this.thrust * (1 - Math.min(1, Math.max(0, (this.speed - this.vTop * C.ramSpeed) / 3)));
       FX += M * a * fwx;
       FZ += M * a * fwz;
+    }
+    // ── SH02: the drive (thrust, hull resistance, rudder, lateral resistance at mid-draft, planing, anchor) ──
+    if (this.drive) {
+      const S = STEP;
+      S.tx = tx;
+      S.ty = ty;
+      S.tz = tz;
+      S.vx = vx;
+      S.vy = vy;
+      S.vz = vz;
+      S.wx = wx;
+      S.wy = wy;
+      S.wz = wz;
+      S.cx = cwx;
+      S.cy = cwy;
+      S.cz = cwz;
+      S.M = M;
+      S.dt = dt;
+      S.wetC = wetC;
+      this.drive.apply(this, S);
     }
     // settle detector: afloat, upright, slow, dry inside
     const upright = Math.abs(roll) < 0.17 && Math.abs(this.pitch) < 0.09;

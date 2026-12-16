@@ -16,17 +16,34 @@ export const SHIP_SPECS: Record<ShipTypeId, ShipSpec> = {
 
 export const KN = 0.514444; // m/s per knot
 
-/** SH02 table: a = 0→90 % top-speed time (s), GM = metacentric height (m), spool = engine response (s). */
-export const SHIP_DRIVE: Record<ShipTypeId, { a: number; GM: number; spool: number }> = {
-  speedboat: { a: 6, GM: 0.8, spool: 0.4 },
-  jetski: { a: 4, GM: 0.2, spool: 0.3 },
-  trawler: { a: 40, GM: 0.7, spool: 3 },
-  yacht: { a: 45, GM: 1.5, spool: 4 },
-  ferry: { a: 90, GM: 2.0, spool: 8 },
-  container: { a: 150, GM: 1.5, spool: 15 },
-  tanker: { a: 180, GM: 6.0, spool: 25 },
-  liner: { a: 120, GM: 2.0, spool: 12 },
-  carrier: { a: 90, GM: 3.0, spool: 10 },
+/**
+ * SH02 table: a = 0→90 % top-speed time (s), stop = crash-stop distance from full speed (m), GM = metacentric height
+ * (m), spool = engine response (s, 0 → full), slew = rudder slew (°/s); small = throttle boat (W gas / S brake) instead
+ * of a telegraph; planing = dynamic lift above `planeFrom` × top speed; thruster = bow thruster; latG = most lateral g in
+ * a turn (small fast boats: the turning circle widens with speed past it).
+ */
+export interface ShipDriveSpec {
+  a: number;
+  stop: number;
+  GM: number;
+  spool: number;
+  slew: number;
+  small: boolean;
+  planing: number;
+  planeFrom: number;
+  thruster: boolean;
+  latG: number;
+}
+export const SHIP_DRIVE: Record<ShipTypeId, ShipDriveSpec> = {
+  speedboat: { a: 6, stop: 35, GM: 0.8, spool: 0.4, slew: 120, small: true, planing: 0.62, planeFrom: 0.22, thruster: false, latG: 1.3 },
+  jetski: { a: 4, stop: 15, GM: 0.2, spool: 0.3, slew: 200, small: true, planing: 0.7, planeFrom: 0.2, thruster: false, latG: 1.6 },
+  trawler: { a: 40, stop: 60, GM: 0.7, spool: 3, slew: 15, small: false, planing: 0, planeFrom: 1, thruster: false, latG: 0.6 },
+  yacht: { a: 45, stop: 140, GM: 1.5, spool: 4, slew: 12, small: false, planing: 0.22, planeFrom: 0.7, thruster: true, latG: 0.6 },
+  ferry: { a: 90, stop: 400, GM: 2.0, spool: 8, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
+  container: { a: 150, stop: 900, GM: 1.5, spool: 15, slew: 6, small: false, planing: 0, planeFrom: 1, thruster: false, latG: 0.6 },
+  tanker: { a: 180, stop: 1100, GM: 6.0, spool: 25, slew: 5, small: false, planing: 0, planeFrom: 1, thruster: false, latG: 0.6 },
+  liner: { a: 120, stop: 650, GM: 2.0, spool: 12, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
+  carrier: { a: 90, stop: 600, GM: 3.0, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
 };
 
 /** CONFIG.features.ships (live in ?debug; read at use time). */
@@ -126,6 +143,40 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   /** split: separation Δv (m/s) and the sag spin of each piece's torn end (rad/s) */
   splitKick: 0.6,
   splitSag: 0.12,
+
+  // ── SH02 · driving (ShipDynamics.ts / ShipController.ts / ShipPlayer.ts) ──
+  /** per type: a, stop, GM, spool, slew… (the SH02 table; Ø = the spec table's turnDia) */
+  types: Object.fromEntries(Object.entries(SHIP_DRIVE).map(([k, d]) => [k, { drive: { ...d } }])) as Record<ShipTypeId, { drive: ShipDriveSpec }>,
+  /** OVERDRIVE (hold Shift): thrust × and the top speed it reaches (× top speed) */
+  overdriveThrust: 4,
+  overdriveTop: 1.25,
+  /** nondimensional yaw time constant T' (yaw lag = T' · L / v) */
+  yawT: 1.4,
+  /** prop wash: rudder flow² at standstill = wash × order × vTop² (ships turn while gathering way) */
+  wash: 0.05,
+  /** hull lateral resistance a = latLin · v + latQuad / L · v|v| (applied at mid-draft: big ships heel out) */
+  latLin: 0.6,
+  latQuad: 6,
+  /** bow thruster side acceleration (m/s²), works below thrusterMaxV (m/s) */
+  thrusterAcc: 0.05,
+  thrusterMaxV: 3,
+  /** astern-going thrust share of ahead (astern top speed ≈ √ of it) */
+  asternShare: 0.36,
+  /** planing hulls bank into turns up to this (deg), small boats */
+  leanDeg: 28,
+  /** telegraph: held W/S repeats a step every (s) */
+  telegraphRepeat: 0.35,
+  /** anchor: drop above this speed runs the chain (m/s), it parts above anchorSnap (m/s); rest length × depth */
+  anchorRun: 4,
+  anchorSnap: 12,
+  anchorScope: 3,
+  /** boarding reach (m): on foot / car to a boarding point, small boats / big ships */
+  boardSmall: 12,
+  boardBig: 30,
+  /** last safe pose: recorded every (s) */
+  safeEvery: 5,
+  /** shipImpact: contact force threshold × m g */
+  impactG: 0.15,
 });
 
 export type ShipsCfg = typeof SHIPS_CFG;

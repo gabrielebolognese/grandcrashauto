@@ -1600,6 +1600,9 @@ export class Agent implements IAgent, ICommands {
       L.push(`YOU     ${(def?.name ?? a.id).toUpperCase()} · mode ${ctx.game.mode}${a.crashed ? ' · CRASHED' : ''}${ctx.walker.active ? ` · ${ctx.walker.mode === 'fall' ? 'FALLING' : 'on the ground'}` : ''}`);
       const f = a.focus;
       if (f) L.push(`NOW     ${f0(f.y - this.groundY(f.x, f.z))} m above ground · position x ${f0(f.x + o.x)} z ${f0(f.z + o.z)}`);
+      // T7 hook (SH02): the helm (type, knots, telegraph, rudder, heading, trim, list, draft, beached, anchor)
+      const sl = ctx.game.mode === 'ship' ? ctx.ships?.helmLine?.() : '';
+      if (sl) L.push(`SHIP    ${sl}`);
     } else {
       const vs = ctx.vehicle.state;
       L.push(`YOU     CAR · ${vs.exploded ? 'EXPLODED' : vs.airborne ? 'AIRBORNE' : 'on the road'} · ${f0(vs.speedKmh)} km/h · gear ${vs.gear < 0 ? 'R' : vs.gear}${vs.turboCharge !== undefined ? ` · turbo ${f0(vs.turboCharge * 100)} %` : ''}${vs.upsideDown ? ' · UPSIDE DOWN (F flips)' : ''}`);

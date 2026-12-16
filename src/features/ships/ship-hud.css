@@ -1,0 +1,255 @@
+/* SH02 · ship helm HUD (src/features/ships/hud.ts). No backdrop-filter (forces a read-back over the canvas). */
+.shp-hud {
+  position: absolute;
+  left: calc(env(safe-area-inset-left, 0px) + 16px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 14px);
+  z-index: 3;
+  pointer-events: none;
+  display: none;
+  font: 600 12px/1.25 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: #fff8ee;
+  text-shadow: 0 1px 2px rgba(10, 18, 34, 0.55);
+  user-select: none;
+}
+.shp-hud.on {
+  display: block;
+  animation: shp-in 0.35s ease-out;
+}
+@keyframes shp-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+#ui-root.ui-hidden .shp-hud,
+#ui-root.replaying .shp-hud {
+  display: none;
+}
+.shp-body {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px 10px 8px 8px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(22, 40, 66, 0.86), rgba(14, 26, 46, 0.9));
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 22px rgba(8, 14, 30, 0.35);
+}
+.shp-tel {
+  position: relative;
+  width: 58px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #f6ecd6;
+  border: 2px solid #c9a25a;
+  box-shadow: inset 0 0 0 1px rgba(80, 50, 10, 0.35);
+}
+.shp-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 15px;
+  font: 800 9px/1 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  color: #6a4a1c;
+  text-shadow: none;
+  border-bottom: 1px solid rgba(120, 80, 20, 0.18);
+}
+.shp-row.astern {
+  color: #a3372a;
+}
+.shp-row.stop {
+  color: #222;
+  background: rgba(0, 0, 0, 0.05);
+}
+.shp-row.lit {
+  background: #ffcc4d;
+  color: #2c1a00;
+}
+.shp-row.astern.lit {
+  background: #ff6f5a;
+  color: #fff;
+}
+.shp-row.ring {
+  animation: shp-ring 0.5s ease-out;
+}
+@keyframes shp-ring {
+  0% { filter: brightness(1.9); }
+  100% { filter: none; }
+}
+.shp-needle {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  height: 3px;
+  margin-top: -1.5px;
+  background: #1d5fd6;
+  box-shadow: 0 0 6px rgba(40, 120, 255, 0.9);
+  transition: top 0.12s linear;
+}
+.shp-thr {
+  display: none;
+  position: relative;
+  width: 16px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+}
+.shp-hud.small .shp-tel {
+  display: none;
+}
+.shp-hud.small .shp-thr {
+  display: block;
+}
+.shp-thr-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 50%;
+  height: 0;
+  background: linear-gradient(0deg, #4fe39a, #d9ff6b);
+}
+.shp-thr-fill.rev {
+  background: linear-gradient(180deg, #ff8a6b, #ff4b4b);
+}
+.shp-thr-zero {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.7);
+}
+.shp-main {
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shp-name {
+  font-size: 11px;
+  opacity: 0.85;
+  letter-spacing: 0.04em;
+}
+.shp-speed {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.shp-kn {
+  font: 800 30px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.shp-unit {
+  font-weight: 800;
+  opacity: 0.85;
+}
+.shp-kmh {
+  margin-left: 6px;
+  opacity: 0.7;
+  font-size: 11px;
+}
+.shp-hdg {
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.shp-rud {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 14px;
+}
+.shp-rud-l,
+.shp-rud-r {
+  font: 800 9px/1 system-ui, sans-serif;
+  width: 10px;
+  text-align: center;
+}
+.shp-rud-l {
+  color: #ff7a6b;
+}
+.shp-rud-r {
+  color: #6bffa8;
+}
+.shp-rud-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(255, 122, 107, 0.6), rgba(255, 255, 255, 0.35) 50%, rgba(107, 255, 168, 0.6));
+}
+.shp-rud-mark {
+  position: absolute;
+  top: 1px;
+  width: 4px;
+  height: 12px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 5px rgba(255, 255, 255, 0.8);
+  left: 50%;
+}
+.shp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 2px;
+}
+.shp-tags b {
+  font: 800 9px/1 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.shp-tags b.od {
+  background: #1b1b1b;
+  color: #ffd34a;
+  animation: shp-od 0.6s ease-in-out infinite alternate;
+}
+@keyframes shp-od {
+  from { box-shadow: 0 0 2px #ffb400; }
+  to { box-shadow: 0 0 10px #ff6a00; }
+}
+.shp-tags b.crash {
+  background: #ff4b3a;
+}
+.shp-tags b.anc {
+  background: #3b6fd8;
+}
+.shp-tags b.beach {
+  background: #c9963f;
+}
+.shp-tags b.air {
+  background: #22b0d8;
+}
+.shp-tags b.sink {
+  background: #7a1414;
+}
+.shp-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  opacity: 0.8;
+  max-width: 330px;
+}
+#ui-root.is-touch .shp-hint {
+  display: none;
+}
+/* phones: beside the drive stick, smaller */
+#ui-root.is-touch .shp-hud {
+  left: calc(env(safe-area-inset-left, 0px) + 184px);
+  bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 6px);
+  transform: scale(0.82);
+  transform-origin: left bottom;
+}
+#ui-root.is-touch .shp-main {
+  min-width: 118px;
+}
+#ui-root.lefty.is-touch .shp-hud {
+  left: auto;
+  right: calc(env(safe-area-inset-right, 0px) + 184px);
+  transform-origin: right bottom;
+}
