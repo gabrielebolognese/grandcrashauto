@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 308 · 2026-12-16
+Endpoint version: 309 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4291,6 +4291,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v309 · 2026-12-16:** Planes, sky traffic, the intercept autopilot, jet blast and sticky bombs no longer create new physics objects every step, so there are fewer GC stutters while flying. Nothing new to press: fly any jet (Become → Jets) or watch busy skies to feel it.
 
 - **v308 · 2026-12-16:** Internal: the harbour containers, crane pieces and scatter-collider hits no longer create garbage every frame (smoother long sessions). Nothing new to try.
 

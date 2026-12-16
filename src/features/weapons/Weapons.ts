@@ -45,6 +45,9 @@ const _n = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _vel = new THREE.Vector3();
 const _col = new THREE.Color();
+/** Reused Rapier getter targets (no target = a new object per call); read at once, never kept across calls. */
+const _rt: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const _rr: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
 const GUIDE: GuidanceCfg = { terminal: 45, turnRate: 2.4, closeTurn: 5, closeRange: 600, lead: 0.9, minSpeed: 60 };
 const FX_FIREBALL: Record<string, number> = { sparks: 0, none: 0, small: 3.2, medium: 5, big: 8.5, huge: 18 };
 const WARHEAD: Record<string, 'small' | 'medium' | 'big' | 'nuke'> = { sparks: 'small', none: 'small', small: 'small', medium: 'medium', big: 'big', huge: 'big' };
@@ -1347,8 +1350,8 @@ export class Weapons implements IWeapons {
     P.life[i] = P.t[i] + 600;
     if (body && !body.isFixed()) {
       P.stuckBody[i] = body.handle;
-      const t = body.translation();
-      const r = body.rotation();
+      const t = body.translation(_rt);
+      const r = body.rotation(_rr);
       _q.set(r.x, r.y, r.z, r.w).invert();
       _v.set(P.px[i] - t.x, P.py[i] - t.y, P.pz[i] - t.z).applyQuaternion(_q);
       P.lx[i] = _v.x;
@@ -1375,8 +1378,8 @@ export class Weapons implements IWeapons {
         P.stuckBody[i] = -1;
         continue;
       }
-      const t = b.translation();
-      const r = b.rotation();
+      const t = b.translation(_rt);
+      const r = b.rotation(_rr);
       _q.set(r.x, r.y, r.z, r.w);
       _v.set(P.lx[i], P.ly[i], P.lz[i]).applyQuaternion(_q);
       P.ox[i] = P.px[i];
@@ -1438,7 +1441,7 @@ export class Weapons implements IWeapons {
         for (const h of sp.collHandles) {
           const c = this.ctx.physics.world.getCollider(h);
           if (!c) continue;
-          const t = c.translation();
+          const t = c.translation(_rt);
           const dd = (t.x - _p.x) ** 2 + (t.y - _p.y) ** 2 + (t.z - _p.z) ** 2;
           if (dd < best) {
             best = dd;
@@ -1702,7 +1705,7 @@ export class Weapons implements IWeapons {
         const body = collider.parent();
         if (!body || !body.isDynamic() || seen.has(body.handle)) return true;
         seen.add(body.handle);
-        const p = body.translation();
+        const p = body.translation(_rt);
         const dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z;
         const dist = len3(dx, dy, dz) || 0.001;
         const fall = Math.max(0, 1 - dist / radius);
@@ -1731,7 +1734,7 @@ export class Weapons implements IWeapons {
         const body = collider.parent();
         if (!body || !body.isDynamic() || seen.has(body.handle)) return true;
         seen.add(body.handle);
-        const p = body.translation();
+        const p = body.translation(_rt);
         const dist = len3(p.x - c.x, p.y - c.y, p.z - c.z);
         const fall = Math.max(0, 1 - dist / (radius * 1.15));
         const m = body.mass();

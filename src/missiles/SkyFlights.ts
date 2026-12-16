@@ -231,6 +231,9 @@ const byOut = (a: Flight, b: Flight) => a.cl[1] - a.s - (b.cl[1] - b.s);
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _p = new THREE.Vector3();
+/** Reused Rapier getter target (no target = a new object per call); read at once, never kept across calls. */
+const _bt = { x: 0, y: 0, z: 0 };
+const ZERO_V = { x: 0, y: 0, z: 0 };
 
 function newFlight(): Flight {
   const arr = () => new Array<number>(MAXP).fill(0);
@@ -729,7 +732,7 @@ export class SkyFlights implements ISkyTraffic {
           // from the physics pose (p.pos is last frame's interpolated visual): the kinematic driver takes over seamlessly
           const b = this.traffic.body(p);
           if (b) {
-            const bt = b.translation();
+            const bt = b.translation(_bt);
             f.x = bt.x + off.x;
             f.y = bt.y;
             f.z = bt.z + off.z;
@@ -1411,12 +1414,12 @@ export class SkyFlights implements ISkyTraffic {
       }
       y = gy + rest;
     }
-    const t = b.translation();
+    const t = b.translation(_bt);
     const idt = dt > 0 ? 1 / dt : 0;
     _e.set(-f.pitch, f.hdg, f.bank);
     _q.setFromEuler(_e);
     b.setRotation(_q, true);
-    b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    b.setAngvel(ZERO_V, true);
     p.vel.set((lx - t.x) * idt, (y - t.y) * idt, (lz - t.z) * idt);
     b.setLinvel(p.vel, true);
     p.yaw = f.hdg;
@@ -1884,7 +1887,7 @@ export class SkyFlights implements ISkyTraffic {
       for (const w of pieces) {
         if (w.mass < 1500) continue;
         try {
-          const t = w.body.translation();
+          const t = w.body.translation(_bt);
           this.blockAt(rw, t.x, t.y, t.z, false);
         } catch {
           /* removed meanwhile */

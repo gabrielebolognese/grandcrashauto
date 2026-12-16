@@ -348,6 +348,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     Codex SH01, fragment `public/endpoint/features/SH01.md`.
 
 ## Gotchas
+- **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
+  THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
+  T7 site to module temps (`nogc.mjs --list --mine --manual`: 0 per-frame left; the 54 left are crash / explode /
+  switch paths + the breakup harness). Rule used: `_rt/_rv/_rr` = read at once, never kept across a call; a value that
+  stays alive across calls gets its own function-private temp (PlaneSystem / AirTraffic `fixedUpdate` `_ft/_fv`,
+  FlightModel.step `_sr/_slv/_sav`). Never STORE a getter result in a field (copy it).
 - **Rapier 0.21 handles are bit-cast doubles** (index | generation << 32 as f64: 5e-324…): NEVER store them in an
   Int32Array / Uint32Array (truncates to 0 → `getRigidBody(0)` = some other body). X01's Projectiles `col` /
   `stuckBody` were Int32Array (hitscan hits resolved to collider 0, stuck stickies followed body 0): now Float64Array.

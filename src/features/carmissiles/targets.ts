@@ -124,10 +124,7 @@ export function fleetSource(ctx: GameContext): TargetSource {
             nt.pos.copy(hh.position);
             nt.pos.y += hh.def.body.height * 0.5;
             const b = hh.body;
-            if (b && b.isValid()) {
-              const v = b.linvel();
-              nt.vel.set(v.x, v.y, v.z);
-            }
+            if (b && b.isValid()) b.linvel(nt.vel); // Rapier writes into the target (no allocation)
           };
           t = nt;
           cache.set(h.id, t);

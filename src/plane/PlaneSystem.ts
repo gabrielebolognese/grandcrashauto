@@ -83,6 +83,13 @@ const _q2 = new THREE.Quaternion();
 const _v3 = new THREE.Vector3();
 const _v4 = new THREE.Vector3();
 const _m = new THREE.Matrix4();
+/** Reused Rapier getter targets (no target = a new object per call). _rt/_rv/_rr: read at once, never kept across
+ *  calls. _ft/_fv: fixedUpdate's body pose, alive for the whole step (nothing else may use them). */
+const _rt: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const _rv: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const _rr: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
+const _ft: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const _fv: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
 const KMH = 3.6;
 /** A live tunable read from a feature config block (Record<string, unknown>), else the default. */
 const cfgNum = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -942,10 +949,10 @@ export class PlaneSystem implements IPlaneSystem {
       const b = w.body;
       if (!b) continue;
       w.t += dt;
-      const t = b.translation(), q = b.rotation();
+      const t = b.translation(_rt), q = b.rotation(_rr);
       w.visual.root.position.set(t.x, t.y, t.z);
       w.visual.root.quaternion.set(q.x, q.y, q.z, q.w);
-      const lv = b.linvel();
+      const lv = b.linvel(_rv);
       const slow = lv.x * lv.x + lv.y * lv.y + lv.z * lv.z < 0.3;
       if (!b.isFixed() && (b.isSleeping() || slow || w.t > CONFIG.planes.wreck.settleS)) b.setBodyType(RAPIER.RigidBodyType.Fixed, true);
     }
@@ -1240,7 +1247,7 @@ export class PlaneSystem implements IPlaneSystem {
     const B = CONFIG.planes.wingBreak;
     const I = model.inertia;
     const s = w.side === 'L' ? 1 : -1; // L = +X wing: it drops (negative roll about +Z), the nose yaws toward it (+Y)
-    const r = body.rotation();
+    const r = body.rotation(_rr);
     _q.set(r.x, r.y, r.z, r.w);
     const tau = _v.set(0, 0, 0);
     if (w.mode === 'far') {
@@ -1253,12 +1260,12 @@ export class PlaneSystem implements IPlaneSystem {
         const hold = 1 - f * f; // holds on for most of the 30 s, then lets go
         const left = _v2.set(1, 0, 0).applyQuaternion(_q);
         const roll = Math.asin(clamp(left.y, -1, 1)); // + = left wing up (rotation about +Z)
-        const av = body.angvel();
+        const av = body.angvel(_rv);
         const wz = _v3.set(av.x, av.y, av.z).applyQuaternion(_q2.copy(_q).invert()).z;
         tau.set(0, s * B.yawPull * (0.5 + f) * I.y, (-s * pull - (B.holdBank * roll + B.holdRate * wz) * hold) * I.z);
       } else {
         // full stall: drive the body rates toward an autorotating spin
-        const av = body.angvel();
+        const av = body.angvel(_rv);
         const wl = _v2.set(av.x, av.y, av.z).applyQuaternion(_q2.copy(_q).invert());
         const S = B.spin;
         tau.set((S.pitch - wl.x) * I.x * S.gain, (s * S.yaw - wl.y) * I.y * S.gain, (-s * S.roll - wl.z) * I.z * S.gain);
@@ -2117,8 +2124,8 @@ export class PlaneSystem implements IPlaneSystem {
       return;
     }
     const A = CONFIG.planes.assist;
-    const t = body.translation();
-    const lv = body.linvel();
+    const t = body.translation(_ft);
+    const lv = body.linvel(_fv);
     const vyPre = lv.y;
     const gs = len2(lv.x, lv.z);
     const inp = ctx.input.state;
@@ -2450,7 +2457,7 @@ export class PlaneSystem implements IPlaneSystem {
       let a = speedPush(model, model.airspeed, ok ? sp / ok : 0, this.engines.length ? ok / this.engines.length : 0, this.ab);
       if (a > 0 && this.speedBrake > 0) a *= 1 - this.speedBrake; // P01: the speed push never fights the speed brake
       if (a !== 0) {
-        const v = body.linvel();
+        const v = body.linvel(_rv);
         const V = len3(v.x, v.y, v.z);
         if (V > 1) {
           const k = (a * body.mass()) / V;
@@ -2475,7 +2482,7 @@ export class PlaneSystem implements IPlaneSystem {
       }
       // Last-resort water drag so a body nobody handles doesn't sink forever.
       if (this.body && t.y < water - 15) {
-        const v = this.body.linvel();
+        const v = this.body.linvel(_rv);
         this.body.setLinvel({ x: v.x * 0.9, y: Math.max(v.y * 0.85, -0.5), z: v.z * 0.9 }, true);
         this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
       }
@@ -2806,7 +2813,7 @@ export class PlaneSystem implements IPlaneSystem {
     if (body && model) {
       s.position.copy(visual.root.position);
       s.quaternion.copy(visual.root.quaternion);
-      const v = body.linvel();
+      const v = body.linvel(_rv);
       s.velocity.set(v.x, v.y, v.z);
       s.forward.set(0, 0, 1).applyQuaternion(s.quaternion);
       s.airspeed = model.airspeed;
@@ -2860,7 +2867,7 @@ export class PlaneSystem implements IPlaneSystem {
 
   private pieceSpeed(p: WreckPiece): number {
     try {
-      const v = p.body.linvel();
+      const v = p.body.linvel(_rv);
       return len3(v.x, v.y, v.z);
     } catch {
       return 0;
@@ -2944,8 +2951,7 @@ export class PlaneSystem implements IPlaneSystem {
       tg.object = visual.root;
       tg.kind = 'plane';
       tg.size = visual.dims.length;
-      const v = this.body.linvel();
-      tg.velocity.set(v.x, v.y, v.z);
+      this.body.linvel(tg.velocity); // Rapier writes into the target (no allocation)
       tg.cockpitEye = visual.cockpitEye;
       tg.wingCam = visual.wingCam;
     } else {
@@ -3009,8 +3015,7 @@ export class PlaneSystem implements IPlaneSystem {
   private pieceVelocity(p: WreckPiece, out: THREE.Vector3): void {
     try {
       if (this.ctx.physics.world.bodies.contains(p.body.handle)) {
-        const v = p.body.linvel();
-        out.set(v.x, v.y, v.z);
+        p.body.linvel(out); // Rapier writes into the target (no allocation)
         return;
       }
     } catch {

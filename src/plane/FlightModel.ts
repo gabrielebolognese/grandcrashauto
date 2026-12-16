@@ -106,6 +106,10 @@ const _fwd = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _tmp = new THREE.Vector3();
+/** step()'s own Rapier getter targets (no target = a new object per call). */
+const _sr: RAPIER.Rotation = { x: 0, y: 0, z: 0, w: 1 };
+const _slv: RAPIER.Vector = { x: 0, y: 0, z: 0 };
+const _sav: RAPIER.Vector = { x: 0, y: 0, z: 0 };
 
 /**
  * Speed response (user request): the extra acceleration (m/s², along the flight path) that brings the airspeed V
@@ -569,9 +573,9 @@ export class FlightModel {
     const cfg = this.cfg;
     const A = CONFIG.planes.assist;
     const g = CONFIG.planes.gravity;
-    const r = body.rotation();
-    const lv = body.linvel();
-    const av = body.angvel();
+    const r = body.rotation(_sr);
+    const lv = body.linvel(_slv);
+    const av = body.angvel(_sav);
     _q.set(r.x, r.y, r.z, r.w);
     _qi.copy(_q).invert();
     _vl.set(lv.x - inp.wind.x, lv.y - inp.wind.y, lv.z - inp.wind.z).applyQuaternion(_qi);

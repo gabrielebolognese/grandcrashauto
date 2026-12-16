@@ -67,6 +67,11 @@ export const SKY_SPEED: Record<PlaneTypeId, number> = { prop: 58, bizjet: 165, a
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _w = new THREE.Vector3();
+/** Reused Rapier getter targets (no target = a new object per call). _ft is fixedUpdate's own (its `t` stays in use
+ *  across the calls it makes: nothing else may write it); _rr is read at once. */
+const _ft: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const _rr: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
+const ZERO_V: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
 
 /** Options of AirTraffic.spawnAt. */
 export interface SpawnOpts {
@@ -266,7 +271,7 @@ export class AirTraffic {
   private deathRoll(p: SkyPlane, side: number): void {
     const b = this.body(p);
     if (!b) return;
-    const r = b.rotation();
+    const r = b.rotation(_rr);
     _q.set(r.x, r.y, r.z, r.w);
     const s = side || (Math.random() < 0.5 ? 1 : -1);
     // body frame: +Z nose, +X left wing: a negative spin about +Z drops the left wing, a positive one about +X the nose
@@ -309,7 +314,7 @@ export class AirTraffic {
       if (!b) continue;
       if (p.hit) {
         // fell where there are no ground colliders (far from you): the analytic ground catches it — total breakup
-        const t = b.translation();
+        const t = b.translation(_ft);
         if (!p.down && t.y < this.ground(t.x, t.z) + 2) this.groundHit(p);
         continue;
       }
@@ -333,7 +338,7 @@ export class AirTraffic {
         }
         continue;
       }
-      const t = b.translation();
+      const t = b.translation(_ft);
       // pilotless / limping / anything low over ground without colliders: the analytic ground ends it
       if (groundCheck && (p.pilotless || p.limp > 0) && t.y < this.ground(t.x, t.z) + 3) {
         this.groundHit(p);
@@ -403,7 +408,7 @@ export class AirTraffic {
       _e.set(-pitch, p.yaw, p.bank);
       _q.setFromEuler(_e);
       b.setRotation(_q, true);
-      b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      b.setAngvel(ZERO_V, true);
       p.vel.set(Math.sin(p.yaw) * speed, vy, Math.cos(p.yaw) * speed);
       b.setLinvel(p.vel, true);
     }

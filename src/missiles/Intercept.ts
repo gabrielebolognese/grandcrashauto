@@ -277,10 +277,8 @@ export class Intercept {
     const vFloor = 1.25 * stall;
     // the target, live (its body this step; LOCAL)
     const b = this.ms.traffic.body(p);
-    if (b) {
-      const tt = b.translation();
-      _pT.set(tt.x, tt.y, tt.z);
-    } else _pT.copy(p.pos);
+    if (b) b.translation(_pT); // Rapier writes into the target (no allocation)
+    else _pT.copy(p.pos);
     _vT.copy(p.vel);
     const sp = _vT.length();
     if (sp > 5) _fT.copy(_vT).divideScalar(sp);

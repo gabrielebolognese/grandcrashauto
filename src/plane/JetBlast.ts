@@ -23,6 +23,9 @@ const _nozzle = new THREE.Vector3();
 const _axis = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _vel = new THREE.Vector3();
+/** Reused Rapier getter targets (no target = a new object per call); read at once, never kept across calls. */
+const _rt: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const _rr: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
 
 type BlastEngine = { info: PlaneEngineInfo; st: PlaneEngineState };
 
@@ -77,8 +80,8 @@ export class JetBlast {
     ex /= T;
     ey /= T;
     ez /= T;
-    const r = body.rotation();
-    const t = body.translation();
+    const r = body.rotation(_rr);
+    const t = body.translation(_rt);
     _q.set(r.x, r.y, r.z, r.w);
     _nozzle.set(ex, ey, ez).applyQuaternion(_q);
     _nozzle.x += t.x;
@@ -147,7 +150,7 @@ export class JetBlast {
     if (!body || body.handle === this.own || this.seen.has(body.handle)) return true;
     this.seen.add(body.handle);
     const B = CONFIG.planes.jetBlast;
-    const bt = body.translation();
+    const bt = body.translation(_rt);
     const rx = bt.x - _nozzle.x, ry = bt.y - _nozzle.y, rz = bt.z - _nozzle.z;
     const along = rx * _axis.x + ry * _axis.y + rz * _axis.z;
     if (along < -1 || along > this.len) return true;
