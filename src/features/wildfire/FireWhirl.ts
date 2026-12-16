@@ -72,6 +72,8 @@ export class FireWhirl {
     this.spawned++;
     _p.set(ax - this.ctx.origin.offset.x, this.y, az - this.ctx.origin.offset.z);
     this.ctx.events.emit('wildfire.whirl', { phase: 'start', position: _p });
+    // the director films it (F03): a rare event, the clone is fine
+    this.ctx.events.emit('bigMoment', { position: _p.clone().setY(this.y + this.height * 0.4), score: 1.9, kind: 'wildfire.whirl', radius: 45 });
     return true;
   }
 

@@ -432,6 +432,45 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     overlayAlpha, step, dustWall, crowd). Watch: the overlay hologram readability, charge size from 60 m, that the
     `crowd block … yaw` spectators face the tower, `demo status` outcome.match (preview vs result).
 
+- **D05 wildfire** (landed v449 + follow-up) `src/features/wildfire/` → `ctx.fire` (IFireSpread in `types.ts`: ignite /
+  extinguish / at / stats; events `wildfire.cluster` (1 Hz, nearest 3, for F11) / `wildfire.whirl` / `wildfire.ignite`).
+  Slot fx order −6 (before D04). Config `CONFIG.features.wildfire` (`config.ts`).
+  - `FireGrid.ts`: 16 m cells keyed by ABSOLUTE index (`keyOf`, Map → SoA, 16384 cells), FRESH → BURNING → BURNT → freed;
+    FIFO rings (cell, gen) evict the oldest fresh / burnt when the pool is full; burning list swap-remove; each burning
+    cell processed ≈ 4×/s round-robin (`step`: nBurning × 4 × dt cells per frame): timer × (1 + rain ramp), intensity
+    ramp (grass / fields ½, buildings 1.6×) and end fade, spread by rejection sampling (roll p_max first, sample the
+    neighbour only on a hit), edge firebreaks cached per direction (`edge` bits: 2–3 `world.surfaceAt` samples between
+    the centres; asphalt / water always break, concrete / rock / sand / snow / glass / metal unless a building is on
+    one side). Clusters at 2 Hz: 64 m supers in an open-addressing typed hash + BFS components.
+  - `fuel.ts` `sampleCell`: water → 0; a D01 'building' handle within 3 m → building cell (fuel 0.7, wood 0.9, box kept
+    ABSOLUTE in `BldInfo`); surface foliage 1 / wood 0.8 / dirt 0.2 / gravel 0.06 / grass by biome (forest biomes 1,
+    farmland = `terrain.fieldFuel` × 0.8 with ease 1.5, city parks 0.5, GRASS table); `terrain.fuelNear(9 m)` trees →
+    fuel up + crown fire (forest biome without loaded trees → grass 0.55); B14 magenta tint (`biomeDefAt().palette.fire`).
+  - `FlameMesh.ts` (1 draw, additive, LOCAL, noOriginShift, rebuilt 10 Hz + on originShift / ignition): per cell a
+    ground-glow quad on the 4 corner heights (sampled at ignition) + 1–3 cards that live / jump in the SHADER; building
+    cells get facade cards (CPU, nearest box face, re-rolled every 2 s, climbing with the burn timer); whirl = helix
+    cards driven by `uWhirl/uWhirl2`. `SmokeColumns.ts` (1 draw: one instance = 14 rising puffs, lean ∝ h², eased slots
+    picked at 2 Hz from the busiest supers ≥ 90 m apart, + the whirl's column), `ScarLayer.ts` (1 draw, root-relative,
+    core shifts the mesh, re-base > 20 km; decal blend like D04; swap-remove slots; ≤ 16 dirty ranges via core/nogc).
+  - `WildfireSystem.ts`: ignition queue (ABSOLUTE cell indices, ≤ 2048, sampled ≤ samplesPerFrame × 2), D01 listener
+    (fire / lava → r, explosion r ≥ 8 near the ground → 0.5 r @ 0.7, beam / electric along `dir × length` near the
+    ground, flood → extinguish; skips `wildfire*` sources, directed hits and water), `planeImpact` (ground crashes,
+    r 10–40), `lightning` (dry, fuel ≥ 0.5). Damage ticks ≤ 40/s round-robin (`falloff 'none'`, r 11.5, 4 dp/s × I,
+    `noDedupe`), building cells also a DIRECTED hit on the lot's ground floors (≤ 1/s per handle, `buildingDps` 10,
+    handle re-validated by a query). charTrees ≤ 2/frame; 15 % of burnt forest cells drop a charred tree (blastTrees).
+    Caps by quality (burning: the oldest burn out + capScale; scars FIFO + 10 min life), freeze > 3 km, drop > 6 km
+    (1024 cells / frame). Whirl spawn check at 2 Hz (cluster ≥ 40, wind ≥ 6, 1 in 3, not on low). npcStartled per
+    cluster / 10 s. Near fx: smoke / embers / one pooled fuelFire light every 2.6 s, env ember particles at night.
+    `sound.ts` = WebAudio fallback roar + crackle + whirl howl via the V02 sfx helper (`fleet/special/audio.ts`),
+    driven from uiUpdate (silent in pause / garage).
+  - `FireWhirl.ts`: ABSOLUTE random walk (wind + wander + pull back to the nearest cluster > 70 m), ignites r 10 every
+    0.3 s (hops roads), D01 fire r 8, own reused Rapier Ball query at 10 Hz (light bodies lifted + spun, cars rocked),
+    sparks / dust, `bigMoment` 'wildfire.whirl'.
+  - `agent.ts` `burn …` (ahead / at / here / line / ring / whirl / out / clear / wind / stats), god items World ▸ Wildfire
+    (5) + Time & Weather ▸ Fire weather (toggle = `burn wind 12`), Codex D05, agent state `wildfire`. My duck-typed
+    callers (FuelTrail, FireRiver, WaterCannon, CraterSystem) now use the typed `ctx.fire` (optional calls kept: B03's
+    stand-in, if it ever installs, has only `ignite`).
+
 ## Gotchas
 - Fleet hide masks live in a Float32 state: `-1 >>> 1` rounds to 2^31 and hides NOTHING in the shader (RigidRigs had
   it); "hide everything" = `0xffff`. Negative = show only those bits.
@@ -498,6 +537,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   chunk from the hit position).
 
 ## Follow-ups
+- D05: NEVER SEEN ON SCREEN. The one smoke run (`--scenario idle --seconds 60 --params "fleet=burn wind 10;biome go
+  forest car;wait 6;burn ahead 45 r 40;wait 12;burn whirl"`): boot clean, no page errors, no wildfire shader errors (its
+  3 programs compile in the boot warm-up); SwiftShader was still inside the 13 km `biome go` teleport at the end, so no
+  fire was in the shot. (It also showed T3's `terrain.river` shader failing: 'uNight' redefinition, reported.) First live look: `sunset; biome go forest car; wait 3;
+  burn wind 10; burn ahead 120 r 40; wait 25; burn whirl` (front speed, flame card sizes, smoke lean / height, scar
+  darkness), `night; teleport city.downtown; burn ahead 60 r 20` (facade flames, D02 collapse ≈ 90 s: tune
+  `buildingDps`), `farms go; burn wind 12; burn line 250 ahead 90` (wheat). Tune live in ?debug `CONFIG.features.wildfire`.
+  Asked T3: B03's ForestFire stand-in + Scatter / FarmSystem `TODO(D05)` duck types can go (ctx.fire is D05 now).
+  Asked T8: F11 can voice `wildfire.cluster` (my sound.ts stays as the fallback). Ideas: spot fires from embers
+  downwind of big fronts (out of scope in the spec), firefighting drops (P07 → `ctx.fire.extinguish`), heat haze over
+  big fires once `env.setHeatHaze` exists, burning fuel slicks on water (S/SH lanes), T5 towns' wooden houses as
+  `material 'wood'` D01 lots (they would burn hotter).
+- Pre-existing nogc: per-frame Rapier getters without a target in DebrisPool.postStep (translation / rotation / linvel),
+  FleetVehicle.update (translation), Dummies.fixedUpdate (`node scripts/perf/nogc.mjs --list --mine --manual`).
 - V04: scenario `scripts/scenarios/v04.mjs` not written (user rule). Ideas: tank AI (spawned tanks that aim and fire:
   a `FleetVehicle` + X01 'ai' host + the same Turret math), the miner's bed tipping (V, like TipperRig), a machine HUD
   (speed / reload / turret compass), F in car mode next to a parked machine (needs a core interact hook), track

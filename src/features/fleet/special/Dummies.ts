@@ -19,6 +19,9 @@ const SEATS = 20;
 const _m = new THREE.Matrix4();
 const _t = new THREE.Matrix4();
 const _v = new THREE.Vector3();
+/** Rapier getter targets (fixedUpdate, per step). */
+const _lv = { x: 0, y: 0, z: 0 };
+const _tp = { x: 0, y: 0, z: 0 };
 const _w = new THREE.Vector3();
 const _r = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -158,8 +161,8 @@ export class Dummies {
     const offReset = ctx.events.on('carReset', reseat);
     return {
       fixedUpdate: (_dt, host) => {
-        const lv = host.body.linvel();
-        const tp = host.body.translation();
+        const lv = host.body.linvel(_lv);
+        const tp = host.body.translation(_tp);
         // a crash = > 15 m/s of velocity change in one step (not a reset / teleport: those jump the position too)
         const jumped = len3(tp.x - prevPos.x, tp.y - prevPos.y, tp.z - prevPos.z) > 12;
         const dv = len3(lv.x - prevVel.x, lv.y - prevVel.y, lv.z - prevVel.z);

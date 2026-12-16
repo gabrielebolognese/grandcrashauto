@@ -34,8 +34,8 @@ export const WILDFIRE = defineFeatureConfig('wildfire', {
   capColumns: { low: 16, medium: 32, high: 64 },
   /** Flame cards per burning cell at full intensity (+1 ground glow quad each). */
   cardsPerCell: { low: 1, medium: 2, high: 3 },
-  /** New cells sampled per frame (terrain / city / D01 queries, ~30 µs each). */
-  samplesPerFrame: 6,
+  /** New cells sampled per frame (terrain / city / D01 queries, ~30–100 µs each; edge tests count too). */
+  samplesPerFrame: 4,
   /** Cells farther than this from the focus freeze (m); farther than `dropM` are dropped. */
   freezeM: 3000,
   dropM: 6000,

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 455 · 2026-12-16
+Endpoint version: 456 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6170,6 +6170,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v456 · 2026-12-16:** Wildfires now roar and crackle louder the closer and bigger they are, a fire whirl howls and the director films it when it spins up, and charred trees come crashing down in burnt forests. Try: 'burn wind 10; burn ahead 100 r 30; wait 20; burn whirl' (or Tab ▸ Time & Weather ▸ Fire weather).
 
 - **v455 · 2026-12-16:** B27: needles, twisted towers and ringed spires now snap and topple through D03 (a 1 km needle falls for ~15 s, its neon flickering out on the ground), expressway spans drop when a pier dies, and on a deck the light trails around you become real cars you can ram. Try: neoncity goto expressway, then neoncity topple tallest.
 

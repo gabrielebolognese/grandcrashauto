@@ -23,6 +23,10 @@ const tmpS = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 const tmpC = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
+/** Rapier getter targets (postStep runs per frame over every dynamic piece: no new objects). */
+const _rbT = { x: 0, y: 0, z: 0 };
+const _rbR = { x: 0, y: 0, z: 0, w: 1 };
+const _rbV = { x: 0, y: 0, z: 0 };
 
 const S_DYNAMIC = 0, S_SETTLED = 1, S_SHRINK = 2;
 
@@ -706,8 +710,8 @@ export class DebrisPool implements IDebrisPool {
         continue;
       }
       const b = pb.body;
-      const t = b.translation();
-      const r = b.rotation();
+      const t = b.translation(_rbT);
+      const r = b.rotation(_rbR);
       p.p0.copy(p.p1);
       p.q0.copy(p.q1);
       p.p1.set(t.x, t.y, t.z);
@@ -720,7 +724,7 @@ export class DebrisPool implements IDebrisPool {
       if (!settle) {
         if (b.isSleeping()) settle = true;
         else {
-          const v = b.linvel();
+          const v = b.linvel(_rbV);
           const sp2 = v.x * v.x + v.y * v.y + v.z * v.z;
           if (sp2 < slow2) {
             p.slowT += dt;

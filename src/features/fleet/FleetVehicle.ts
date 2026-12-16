@@ -394,7 +394,7 @@ export class FleetVehicle implements FleetVehicleHandle {
       this.position.copy(this.pose.position);
       this.quaternion.copy(this.pose.quaternion);
     } else {
-      const t = b.translation();
+      const t = b.translation(_rv);
       const r = b.rotation(_rq);
       this.position.set(t.x, t.y, t.z);
       this.quaternion.set(r.x, r.y, r.z, r.w);

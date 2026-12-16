@@ -435,8 +435,10 @@ export class FireGrid {
     const bSide = this.kind[i] === K_BUILDING || this.kind[ni] === K_BUILDING;
     const w = this.ctx.world;
     let b = false;
-    for (let k = 1; k <= 3 && !b; k++) {
-      const t = (k / 4) * CELL;
+    // samples between the centres ≤ 5.7 m apart: a 2-lane road (≥ 6 m) can't slip between them
+    const ns = d < 4 ? 2 : 3;
+    for (let k = 1; k <= ns && !b; k++) {
+      const t = (k / (ns + 1)) * CELL;
       let s = 'grass';
       try {
         s = w.surfaceAt(x0 + DX[d] * t, z0 + DZ[d] * t);

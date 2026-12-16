@@ -11,6 +11,7 @@ import { FlameMesh } from './FlameMesh';
 import { K_BUILDING, K_FOREST } from './fuel';
 import { ScarLayer } from './ScarLayer';
 import { SmokeColumns } from './SmokeColumns';
+import { FireSound } from './sound';
 import type { IFireSpread } from './types';
 
 /**
@@ -63,6 +64,13 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
   private steamT = 0;
   private embersOn = false;
   private nearHeat = 0;
+  private fellQ = new Int32Array(16);
+  private fellN = 0;
+  private fellT = 0;
+  private sound: FireSound;
+  private roarTarget = 0;
+  private roarLvl = 0;
+  private whirlLvl = 0;
   /** Wind this frame (m/s, override or the weather's). */
   windX = 0;
   windZ = 0;
@@ -75,6 +83,7 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
   constructor(readonly ctx: GameContext) {
     this.grid = new FireGrid(ctx);
     this.whirl = new FireWhirl(ctx, this);
+    this.sound = new FireSound(ctx);
     this.idSpread = ctx.perf.id('wildfire.spread');
     this.idDraw = ctx.perf.id('wildfire.draw');
   }
@@ -86,7 +95,10 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
     this.scars = new ScarLayer(ctx, this.grid);
     const scars = this.scars;
     this.grid.onBurnt = (i) => {
-      if (this.grid.kind[i] !== K_BUILDING) scars.add(i);
+      const k = this.grid.kind[i];
+      if (k !== K_BUILDING) scars.add(i);
+      // now and then a charred tree comes down in the burnt stand
+      if (k === K_FOREST && Math.random() < 0.15 && this.fellN < this.fellQ.length) this.fellQ[this.fellN++] = i;
     };
     this.grid.onFree = (i) => scars.remove(i);
     this.grid.onIgnite = () => {
@@ -369,7 +381,7 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
           g.burnOut(o, now, false);
         }
         this.damageTicks(dt, now, env.fax, env.faz);
-        this.charTrees();
+        this.charTrees(dt);
       } catch (err) {
         reportError('[wildfire] spread', err);
       }
@@ -418,7 +430,17 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
     ctx.perf.end(this.idDraw);
 
     if (g.nBurning > 0) this.nearFx(dt, now);
-    else if (this.embersOn) this.setEmbers(0);
+    else {
+      this.nearHeat *= Math.exp(-dt * 1.5);
+      if (this.embersOn) this.setEmbers(0);
+    }
+    // the voice: roar of the nearest big fires, the whirl's howl (the sound itself runs in uiUpdate: pause-aware)
+    if (g.nClu === 0) this.roarTarget = 0;
+    this.roarLvl += (this.roarTarget - this.roarLvl) * Math.min(1, dt * 1.2);
+    if (W.active) {
+      const dx = W.ax - off.x - cam.x, dz = W.az - off.z - cam.z;
+      this.whirlLvl = W.strength / (1 + (dx * dx + dz * dz) / (140 * 140));
+    } else this.whirlLvl = 0;
     // 1 Hz: the nearest 3 clusters for the audio (F11)
     this.audioT -= dt;
     if (this.audioT <= 0) {
@@ -479,10 +501,23 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
     });
   }
 
-  /** ≤ 2 charTrees per frame (forest cells at full blaze, every burnt cell with trees). */
-  private charTrees(): void {
+  /** ≤ 2 charTrees per frame (forest cells at full blaze, every burnt cell with trees) + ≤ 1 falling tree / 0.7 s. */
+  private charTrees(dt: number): void {
     const g = this.grid;
     const T = this.ctx.terrain;
+    this.fellT -= dt;
+    if (this.fellN > 0 && this.fellT <= 0 && T?.blastTrees) {
+      this.fellT = 0.7;
+      const i = this.fellQ[--this.fellN];
+      if (g.state[i] === S_BURNT) {
+        const off = this.ctx.origin.offset;
+        try {
+          T.blastTrees(_p.set(g.ix[i] * CELL + Math.random() * CELL - off.x, g.y[i], g.iz[i] * CELL + Math.random() * CELL - off.z), 2.6);
+        } catch {
+          /* terrain not ready */
+        }
+      }
+    }
     if (!T?.charTrees) {
       g.charLen = 0;
       return;
@@ -546,6 +581,7 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
 
   /** `burn whirl`: at the largest fire, else ahead. */
   forceWhirl(aheadAx: number, aheadAz: number): string {
+    if (this.ctx.quality.level === 'low') return 'error: fire whirls are off on low quality (quality medium)';
     const g = this.grid;
     g.clusters();
     let best = -1;
@@ -617,10 +653,24 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
       od[k] = d;
       if (n < 3) n++;
     }
+    let roar = 0;
     for (let k = 0; k < n; k++) {
       const c = o[k];
+      roar = Math.max(roar, (Math.min(1, Math.sqrt(g.cluN[c]) / 7) * (0.4 + 0.6 * g.cluI[c])) / (1 + (od[k] * od[k]) / (180 * 180)));
       _e.set(g.cluAx[c] - off.x, g.cluY[c] + 2, g.cluAz[c] - off.z);
       this.ctx.events.emit('wildfire.cluster', { position: _e, intensity: g.cluI[c], cells: g.cluN[c], distance: od[k] });
+    }
+    this.roarTarget = roar;
+  }
+
+  /** Every frame in every state: the fire's voice (silent while paused / in the garage). */
+  uiUpdate(realDt: number): void {
+    const st = this.ctx.game.state;
+    const live = st === 'driving' || st === 'title' || st === 'menu';
+    try {
+      this.sound.update(realDt, live ? this.roarLvl : 0, live ? this.nearHeat : 0, live ? this.whirlLvl : 0);
+    } catch {
+      /* audio not ready */
     }
   }
 
@@ -699,7 +749,9 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
     this.smoke?.clear();
     this.whirl.clear();
     this.qHead = this.qLen = 0;
+    this.fellN = 0;
     this.bldT.clear();
+    this.roarTarget = this.roarLvl = this.whirlLvl = this.nearHeat = 0;
     if (this.embersOn) this.setEmbers(0);
   }
 
@@ -736,6 +788,7 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
     for (const off of this.offs) off();
     this.offs.length = 0;
     if (this.embersOn) this.setEmbers(0);
+    this.sound.dispose();
     this.flames?.dispose();
     this.smoke?.dispose();
     this.scars?.dispose();
