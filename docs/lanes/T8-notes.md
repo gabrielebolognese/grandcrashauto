@@ -204,21 +204,42 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     compile on software GPUs, so shockwave ring / shell / NPC materials compile on first use THERE only (real GPUs
     compile them at boot: `userData.warmup` / visible at boot).
 
-- **H05 slice C · PUPPET** (2026-12-16, ask ASK-T2-mxpw3u7e: U02 map API). Hero-independent, `src/features/hero-planes/`
-  (feature `heroPlanes`, slot fx, `ctx.features.heroPlanes`): `Puppet.ts` (PuppetSystem: `skyTraffic.control(id, slot.ctrl)`
-  guidance per fixed step inside AirTraffic: hold height → 14° glide → dive, lead pursuit, 6/15/30°/s + escalation,
-  far boost; analytic impact (25 m of the aim / floor + 2 m) = D01 apply → `planeImpact` → `breakup.explodeTotal`;
-  physical hits (p.hit) → same aftermath in `watch()`; aims: towers.aimAt, tallest `world.data.buildings` within 70 m
-  (60 % h), ground / `terrain.waterAt`; targets place/ground/plane (mid-air)/ship (map markers)/me; lift-off for parked
-  planes; `spawnPuppet` = `skyTraffic.adopt` + puppet), `PuppetCam.ts` (CameraOverride: chase → side shot + time hold
-  'heroPlanes.puppet' 0.35 → 4 s hold → soonest next puppet / home; cancellable by C), `Strings.ts` (1 additive mesh:
-  strings, wingtip trails, flashes; noOriginShift, warm-up), `slot.ts` (preallocated slots), `types.ts` (API,
-  `heroAction` event declared HERE: H01 should extend its kinds, not redeclare it), `index.ts` (map action
-  `plane.puppet` keepOpen → `pickTargetFor` → `map.pickTarget`, god items Chaos → Puppet strings, Codex H05,
-  `puppet` command, state `puppet`). Pad CAM = `heroPlanes.cam` (when a puppet is live), 🎥 context button.
-  Audio: `Sfx.kiString(take|snap|lost)` on `heroAction`.
-  H01 hooks ready: `setAnchor(fn)` (strings from the hand), `camFocus` (hero focus → terrain streams around a far
-  puppet; core modes keep the player's focus on purpose: terrain colliders under the car must stay), `puppet(id, target)`.
+- **H05 Hero vs planes** (2026-12-16; slice C 1st, then A + B landed v286+). `src/features/hero-planes/` (feature
+  `heroPlanes`, slot fx, `ctx.features.heroPlanes`: + `holding` / `riding` ids).
+  - Slice C PUPPET (any mode): `Puppet.ts` (PuppetSystem: `skyTraffic.control(id, slot.ctrl)` guidance per fixed step
+    inside AirTraffic: hold height → 14° glide → dive, lead pursuit, 6/15/30°/s + escalation, far boost; analytic
+    impact (25 m of the aim / floor + 2 m) = D01 apply → `planeImpact` → `breakup.explodeTotal`; physical hits (p.hit)
+    → same aftermath in `watch()`; aims: towers.aimAt, tallest `world.data.buildings` within 70 m (60 % h), `hitY`
+    (a crosshair-hit building outside the start city), ground / `terrain.waterAt`; target kind **`hold`** = on the
+    strings, straight on at `holdY`, no impact (the hero's G pick; re-aim with `puppet(id, target)`)), `PuppetCam.ts`
+    (rig CameraOverride: chase → side shot + time hold 0.35 → 4 s hold → next / home; C cancels), `Strings.ts` (ONE
+    additive mesh: strings, wingtip trails, flashes + the carry TETHER section after the slots), `slot.ts`, `index.ts`
+    (map action `plane.puppet`, god items Chaos → Puppet strings incl. ride / grab, Codex **H05 "Hero vs planes &
+    ships"**, `puppet` command, state `puppet`). `ground()` uses `skyGround` (Z02: exact queries far away hitch).
+  - Slices A/B = `HeroLink.ts` (a HeroPower, **priority 10**: sees FIRE / ALT / E before H02; E / FIRE / ALT / Q / G
+    routing, the G pick → send flow (6° cone ≤ 10 km, crosshair target ≤ 10 km: physics ray, else an analytic march
+    over `skySurface`), pad L3-arms-then-FIRE, cameras as HeroCameraFn overrides (carry: pulled back L·0.85+12;
+    ride: in the plane frame, horizon half-leaning, wind buffet; throw: 3 s on the thrown plane, slow-mo on its
+    `planeImpact`), r3 label GRAB / THROW / LIFT, 🪄 SEND context button, speed lines, the hand smoke after a puppet
+    hit, `hero …` subs, status keys `holding / riding / puppets / puppetPick / planes`).
+    `Carry.ts`: anchor = nearest point of the part boxes (root space), `control(id, noop)`, every hero step (after his
+    controller) the orientation slerps anchor→COM toward the trail (−v̂ + sag; DOWN: v̂ + down = drag) and linvel =
+    (target − now)/dt so the anchor ends the step at his hand; reel-in over 0.5 s; never swings into the ground when
+    slow & low; let go 4 m above contact; throw = markHit + linvel (ballistic assist ≤ 3 km, `force` for commands:
+    ≤ 14 s lob); snap = breakModes.middle; thrown planes watched in the FEATURE fixedUpdate (`stepThrown`: aim within
+    25 m / mid-air / floor + 2 → `crash.ts planeAftermath`). `Ride.ts`: feet in ROOT space on walkable part-box tops
+    (`geo.ts`: fuselage tops are cylinders, deck choice by step-up), hero `external` (controller only rolls prev/curr),
+    pose written in the FEATURE postStep from the body (= what the plane's interpolator captured: lock-step),
+    `bodyFrame` (HeroBody frame override), look yaw turns with the plane; punches: engine (engineMount joint, blast,
+    blown off + knock; last engine → markHit + roll), wing (inboard joints → ride the falling piece: `rootInPiece`
+    matrix from bodies), fuselage = punch through (joints within 5 m, debris panel/cushion/paper, mist, C03 passengers
+    from `sitPilot`, teleport below), tail; on a piece FIRE kicks it away. Re-landing on the plane just left is
+    blocked 0.8 s (`leftId`). `crash.ts` (`planeAftermath`, `floorOf`), `geo.ts` (decks, nearest box point, ray vs
+    boxes, `lowestY`, `inboardJoints`, `jointsNear`).
+  - H01 grew (hero/types.ts IHero): `limit / external / setPose / bodyFrame / ignoreSky / grabLabel / camCycleHook /
+    flyTo (ap.brake false) / centerOf`, HeroPower `priority`, HeroTarget `part` (engine sniping: Targeting snaps a
+    real plane's soft lock ≤ 3 km to the engine nearest the ray; H02 blasts home on it, `bte[]`, fuse 7 m).
+  - Audio.ts heroAction kinds grab / throw / drag / ride / enginePunch / wingBreak / snap / punchThrough.
 
 - **H01 ki hero KESTREL** (2026-12-16, task H01). `src/features/hero/` (feature 'hero', slot postCamera ORDER −2: the
   camera + the body matrix are written before ragdolls (−1) / the C01 pool (0) upload → no 1-frame lag at Mach 1).
@@ -314,10 +335,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   windLevel). If the `heroLand` clip pose looks off, it is `buildHeroLand()` in src/npc/clips.ts (keyed reachW/legToW).
   Not done: ships in the soft lock (SH01), ragdoll-ish 'knocked' mode (H09), a real Sky Orb (H07), boarding (H06).
 
-- H05 rest: slices A (grab/carry/throw/drag), B (ride, punches, engine sniping), D (ships) + hero G flow (crosshair
-  pick: soft lock 6° up to 10 km), Codex title back to "Hero vs planes & ships", agent state under `hero.puppets`
-  (acceptance) once H01 registers 'hero'. Nothing of slice C was seen on screen (build rule): tune
-  `heroPlanes.cam.*` (side shot distance is max(110, 2.6 L)) and `heroPlanes.strings.widthK / glow` live in ?debug.
+- H05 open: slice D ships (SH01–SH05 not landed: `hero grab nearest ship` errors; followup H05-b), H06 cabin drop on a
+  punch-through (TODO(H06) in Ride.punchThrough), screen-tap plane picking on phones (the crosshair + map flows
+  work). Nothing of A/B was seen on screen (build rule): tune live in ?debug `heroPlanes.grab.*` (swing rates, sag,
+  gap, throw speeds), `heroPlanes.ride.*` (camBack / camUp / camFov, streaks, passengers). If a carried jumbo jitters,
+  suspect the reel / the ground guard in Carry.step; if the rider slides on the wing, Ride.place (postStep order).
 - **P04 `ctx.skyTraffic` landed (T7, v128; ask ASK-T7-mxpv5m4z)**: H05 puppet/carry = `control(id, ctrl)` (+
   `markHit` to release), H06 board = `board(id)` or `remove(id)` + spawnAir, leave-behind = `adopt({…, pilotless:
   true})`, C08 pilotless jets = `control(id, …)` with H05's guidance. No AirTraffic hook needed. The mapping and the

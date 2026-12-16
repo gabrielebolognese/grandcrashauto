@@ -88,6 +88,8 @@ export class Carry {
   stats = { grabs: 0, throws: 0, drags: 0, snaps: 0, impacts: 0 };
 
   private controlled = false;
+  /** The form scale the caps were set for (a form change mid-carry re-sets them). */
+  private form = 1;
   private readonly ctrl: SkyCtrl = () => {
     /* held: AirTraffic skips its own steering; the hero's step flies it */
   };
@@ -145,6 +147,7 @@ export class Carry {
     const k = typeKey(p.type);
     const form = hero.powerScale();
     const cap = HP.grab.speed[k] * form;
+    this.form = form;
     hero.limit?.(OWNER, cap, HP.grab.turn[k] * Math.sqrt(form));
     hero.ignoreSky?.(p.id);
     // the catch: he is yanked along with it (at most the carry speed), lights out, gear up
@@ -185,6 +188,12 @@ export class Carry {
       return;
     }
     this.age += dt;
+    const form = hero.powerScale();
+    if (form !== this.form) {
+      this.form = form;
+      const k = typeKey(p.type);
+      hero.limit?.(OWNER, HP.grab.speed[k] * form, HP.grab.turn[k] * Math.sqrt(form));
+    }
     const s = hero.state;
     const v = s.velocity;
     const sp = s.speed;

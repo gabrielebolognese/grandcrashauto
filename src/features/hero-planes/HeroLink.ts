@@ -58,6 +58,8 @@ export class HeroLink {
   private dashT = 0;
   /** G picked this puppet (holding its course on the strings), waiting for a target. */
   pickedId = -1;
+  /** Pad: L3 with nothing in the sights arms the pick (s left): FIRE picks the plane in the sights. */
+  private armT = 0;
   /** Sky id the hero's sweeps keep ignoring after he let go / jumped off (s left); he cannot land back on it meanwhile. */
   private ignoreT = 0;
   private leftId = -1;
@@ -77,6 +79,10 @@ export class HeroLink {
   private hintRide = 0;
   private hintCarry = 0;
   private sendBtn: HudButtonHandle | null = null;
+  private offs: (() => void)[] = [];
+  /** The surprise: after a puppet hits, the string snaps home and his hand smokes for a second (s left). */
+  private smokeT = 0;
+  private smokeAcc = 0;
   private readonly tmpRes = { part: '' };
   /** Ride punches: one per 0.45 s (FIRE auto-repeats at 8 / s). */
   private punchT = 0;
@@ -121,6 +127,20 @@ export class HeroLink {
     if (!h || this.hero) return;
     this.hero = h;
     this.removePower = h.addPower(this.power);
+    const ev = this.ctx.events;
+    this.offs.push(
+      ev.on('heroAction', (e) => {
+        if (e.kind === 'puppetHit' && this.hero?.active) this.smokeT = 1.1;
+      }),
+      // a thrown / dragged plane hits while the throw cam watches: slow motion and a longer look at the fireball
+      ev.on('planeImpact', (e) => {
+        const p = this.throwP;
+        if (!p || e.replay || this.camKind !== 'throw' || (e.tracked !== undefined && e.tracked !== p.tracked)) return;
+        if (e.position.distanceToSquared(p.pos) > 200 * 200) return;
+        this.beat(0.3, 1.1);
+        this.throwT = Math.max(this.throwT, 2.6);
+      }),
+    );
     // C while a puppet flies and its camera is off: ride along again (with the cam on, the rig's C ends it)
     h.camCycleHook?.(() => {
       if (this.sys.flying > 0 && !this.sys.camOn) {
@@ -132,6 +152,8 @@ export class HeroLink {
   }
 
   dispose(): void {
+    for (const f of this.offs) f();
+    this.offs = [];
     this.hero?.camCycleHook?.(null);
     const rp = this.removePower;
     this.removePower = null;
@@ -211,6 +233,7 @@ export class HeroLink {
     const realDt = this.ctx.engine.realDt;
     if (this.punchT > 0) this.punchT -= realDt;
     if (this.swallowT > 0) this.swallowT -= realDt;
+    if (this.armT > 0) this.armT -= realDt;
     // the phone's r3 button says what E does now (5 Hz)
     this.labelT -= realDt;
     if (this.labelT <= 0) {
@@ -227,7 +250,58 @@ export class HeroLink {
       hero.aimArms?.(_a);
     }
     if (this.ride.active) this.streaks(realDt);
+    if (this.smokeT > 0) this.handSmoke(hero, realDt);
     void dt;
+  }
+
+  /** The string snapped home: wisps of smoke curl off his open hand, a few violet motes in them. */
+  private handSmoke(hero: IHero, realDt: number): void {
+    this.smokeT -= realDt;
+    const k = kitOf(this.ctx);
+    if (!k) return;
+    this.smokeAcc += realDt * 28 * Math.max(0.3, this.smokeT);
+    let n = Math.min(4, Math.floor(this.smokeAcc));
+    this.smokeAcc -= n;
+    hero.handPosition(_c);
+    const hv = hero.state.velocity;
+    const s = k.s;
+    while (n-- > 0) {
+      s.reset();
+      s.x = _c.x + (Math.random() - 0.5) * 0.12;
+      s.y = _c.y + (Math.random() - 0.5) * 0.1;
+      s.z = _c.z + (Math.random() - 0.5) * 0.12;
+      s.vx = hv.x * 0.6 + (Math.random() - 0.5) * 0.4;
+      s.vy = hv.y * 0.6 + 0.6 + Math.random() * 0.8;
+      s.vz = hv.z * 0.6 + (Math.random() - 0.5) * 0.4;
+      s.drag = 1.6;
+      s.life = 0.9 + Math.random() * 0.6;
+      s.size0 = 0.08;
+      s.size1 = 0.45 + Math.random() * 0.3;
+      s.rot = Math.random() * 6.28;
+      s.spin = (Math.random() - 0.5) * 2;
+      s.turb = 0.4;
+      s.cell = CELL.SMOKE_A;
+      s.ramp = RAMP.SMOKE_LIGHT;
+      s.tint(0.92, 0.88, 1, 0.55);
+      k.main.emit(s, k.time);
+      if (Math.random() < 0.35) {
+        s.reset();
+        s.x = _c.x;
+        s.y = _c.y;
+        s.z = _c.z;
+        s.vx = hv.x + (Math.random() - 0.5) * 1.5;
+        s.vy = hv.y + 0.5 + Math.random();
+        s.vz = hv.z + (Math.random() - 0.5) * 1.5;
+        s.life = 0.5;
+        s.size0 = 0.05;
+        s.size1 = 0.01;
+        s.cell = CELL.SPARK;
+        s.ramp = RAMP.SPARK;
+        s.heat = 1.2;
+        s.tint(0.75, 0.45, 1, 1);
+        k.glow.emit(s, k.time);
+      }
+    }
   }
 
   private onAction(a: HeroActionId, phase: 'press' | 'release'): boolean {
@@ -257,7 +331,18 @@ export class HeroLink {
         if (this.swallowT > 0) return true;
         if (this.pickedId >= 0) {
           this.toast(this.send());
+          this.swallowT = 0.35;
           return true;
+        }
+        if (this.armT > 0) {
+          // pad flow: FIRE picks the plane in the sights
+          const id = this.pickCone(hero);
+          if (id >= 0) {
+            this.armT = 0;
+            this.toast(this.pick(hero, id));
+            this.swallowT = 0.35;
+            return true;
+          }
         }
         return false;
       case 'alt':
@@ -563,17 +648,26 @@ export class HeroLink {
   private puppetPress(hero: IHero): string {
     if (this.pickedId >= 0) return this.send();
     const id = this.pickCone(hero);
-    if (id >= 0) {
-      const p = this.ctx.missiles?.sky.find((s) => s.id === id);
-      const r = this.sys.puppet(id, { kind: 'hold', ax: p?.ax ?? 0, az: p?.az ?? 0, name: 'holding: G sends it' }, { cam: false });
-      if (r.startsWith('error')) return r;
-      this.pickedId = id;
-      this.stats.picks++;
-      hero.fovPunch?.(5);
-      const touch = this.ctx.input.lastDevice === 'touch';
-      return `🪄 ${p?.name.split(' · ')[0] ?? 'Plane'} on the strings · aim at what it crashes into, ${touch ? 'tap 🪄 SEND' : 'G / click sends it'}`;
+    if (id >= 0) return this.pick(hero, id);
+    // a pad: arm the pick first (FIRE takes the plane in the sights); a second L3 opens the map
+    if (this.ctx.input.lastDevice === 'gamepad' && this.armT <= 0) {
+      this.armT = 6;
+      return '🪄 Puppet: aim at a plane, FIRE takes it (L3 again: the map)';
     }
+    this.armT = 0;
     return this.sys.pickPlane() ? '🪄 Pick a plane on the map' : 'error: no plane under the crosshair (aim at one, or open the map)';
+  }
+
+  /** The strings take plane `id`: it holds its course until it is sent. */
+  private pick(hero: IHero, id: number): string {
+    const p = this.ctx.missiles?.sky.find((s) => s.id === id);
+    const r = this.sys.puppet(id, { kind: 'hold', ax: p?.ax ?? 0, az: p?.az ?? 0, name: 'holding: G sends it' }, { cam: false });
+    if (r.startsWith('error')) return r;
+    this.pickedId = id;
+    this.stats.picks++;
+    hero.fovPunch?.(5);
+    const dev = this.ctx.input.lastDevice;
+    return `🪄 ${p?.name.split(' · ')[0] ?? 'Plane'} on the strings · aim at what it crashes into, ${dev === 'touch' ? 'tap 🪄 SEND' : dev === 'gamepad' ? 'FIRE / L3 sends it' : 'G / click sends it'}`;
   }
 
   /** The plane nearest the crosshair inside the pick cone (6°) and range (10 km), any tier; −1 = none. */

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 287 · 2026-12-16
+Endpoint version: 288 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4034,6 +4034,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v288 · 2026-12-16:** As the hero: aim at a plane and press G (pad L3, phone POWER long-press): violet strings take it and it holds course; aim at a tower, the ground or another plane and press G / click (phone 🪄 SEND) to send it in, camera riding along. After the impact his hand smokes. Thrown planes now hit in slow motion while the camera watches.
 
 - **v287 · 2026-12-16:** A monster hit (about 190 km/h side-on into a pole, or any huge blow) now tears your car in two in slow-mo: you drive on in the front half dragging its sparking torn edge while the rear half cartwheels away. Also: wreck crush flattens your roof, fleet crush flattens traffic. Try: wreck split, or Tab → Chaos → Vehicles → Split my car in two; R restores one car.
 
