@@ -6,6 +6,7 @@ import { playerPose } from '../../game/coreCommands';
 import type { Highways } from '../../highway/Highways';
 import { getNode, megaBridgeFor } from '../../highway/net/lattice';
 import { narrowsKnownNear } from '../../highway/net/narrows';
+import { causewayRef, causewaysNear, type Causeway } from '../../highway/net/causeways';
 import { getRoute, laneStart, laneWOf, lanesAt, K_BRIDGE, K_TUNNEL, type EdgeRoute } from '../../highway/net/route';
 import { SITE_CELL, siteGateCellCompute, siteGatesKnownNear } from '../../highway/net/siteGates';
 import { gatesInRect, spurOf, type SpurGate } from '../../highway/net/spurs';
@@ -80,7 +81,16 @@ function cmdRoads(args: string[], _raw: string, ctx: GameContext): string {
   }
   lines.push(skyLine(ax, az));
   lines.push(vistaLine(ax, az));
+  lines.push(causewayLine(ax, az));
   return lines.join('\n');
+}
+
+/** ASK-T3 (O02): the island causeways known around you (the network worker evaluates island cells within 9 km). */
+function causewayLine(ax: number, az: number): string {
+  const parts = causewaysNear(ax, az, 30000)
+    .slice(0, 3)
+    .map((c) => `${c.name} · ${Math.round(c.gap)} m of water · ${km(len2(c.mx - ax, c.mz - az))} away (teleport causeway-${c.id})`);
+  return `🏝️ causeways: ${parts.length ? `${parts.join(' · ')} (drive road causeway)` : 'none known yet (drive road causeway finds the nearest)'}`;
 }
 
 /** R01-c: the viewpoint spurs known around you (wonders / landmarks). */
@@ -133,6 +143,7 @@ function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
   speed = Math.max(0, Math.min(140, speed));
   if (rest.includes('bridge') || rest.includes('halcyon') || rest.includes('narrows')) return driveSky(ctx, hw, rest, speed);
   if (rest.includes('vista') || rest.includes('viewpoint') || rest.includes('wonder')) return driveVista(ctx, hw, speed);
+  if (rest.includes('causeway') || rest.includes('island')) return driveCauseway(ctx, hw, speed);
   const pose = me(ctx);
   const compass: Record<string, number> = { north: 0, east: 90, south: 180, west: 270 };
   const cw = rest.find((a) => a in compass);
@@ -309,6 +320,45 @@ function driveVista(ctx: GameContext, hw: Highways, speed: number): string {
   return `driving to the viewpoint of ${first.name} (or the next wonder whose gate has a road) · gate ${km(len2(first.gate!.ax - ax, first.gate!.az - az))} from you · ${Math.round(speed)} m/s (${Math.round(speed * 3.6)} km/h) · the road ends at a turning circle facing it`;
 }
 
+/**
+ * ASK-T3 (O02) · `drive road causeway`: the car at the mainland end of the nearest island causeway, driving onto it
+ * (low trestle, humpback arch in the middle, the island ahead). Unknown island cells within 30 km are evaluated
+ * behind the fade (pure, memoized); the route is computed there too.
+ */
+function driveCauseway(ctx: GameContext, hw: Highways, speed: number): string {
+  const { ax, az } = me(ctx);
+  let list = causewaysNear(ax, az, 30000);
+  if (ctx.game.state !== 'driving') ctx.game.play();
+  if (ctx.game.mode === 'plane') ctx.planes.backToCar();
+  else if (ctx.game.mode !== 'car') void ctx.control.become('car');
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    try {
+      if (!list.length) list = causewaysNear(ax, az, 30000, true);
+      for (const c of list.slice(0, 4)) {
+        const e = causewayRef(c);
+        const r = getRoute(e.key);
+        if (!r) continue;
+        hw.ensureRoute(e.key, e.a, e.b);
+        placeOn(ctx, hw, r, Math.max(r.L / 2, r.L - 50), -1, speed);
+        ctx.events.emit('toast', { text: `🏝️ ${c.name} · ${c.island} ahead`, ms: 2800 });
+        return;
+      }
+      ctx.events.emit('toast', { text: '🏝️ no island causeway within 30 km (islands near a coast get one 30 % of the time)', ms: 3000 });
+    } catch (err) {
+      console.error('[roads] drive road causeway failed', err);
+    }
+  };
+  ctx.ui.fade(go);
+  window.setTimeout(go, 1500);
+  const c = list[0];
+  return c
+    ? `driving onto ${c.name} · ${Math.round(c.gap)} m of water to ${c.island} (${c.type}) · ${km(len2(c.mx - ax, c.mz - az))} from you · ${Math.round(speed)} m/s (${Math.round(speed * 3.6)} km/h) · low trestle with a humpback arch in the middle`
+    : `looking for the nearest island causeway within 30 km (behind the fade) · ${Math.round(speed)} m/s`;
+}
+
 function cmdRoute(args: string[], _raw: string, ctx: GameContext): string {
   const nav = ctx.nav as unknown as {
     entries?(): { id: string; name: string; ax: number; az: number }[];
@@ -355,7 +405,7 @@ function routeLen(ctx: GameContext): number {
 }
 
 registerAgentCommand('roads', cmdRoads, 'roads [km] · the nearest highway, country road and site spur: name, distance, bridge/tunnel, heading your way, next junction · how many edges are routed around you', { feature: NAME });
-registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon|vista] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge, vista = the access road of the nearest wonder / landmark, ~480 m before its viewpoint, driving in · drive style <neon|ice|crystal|candy|bone|chain|timber> [bridge] [speed N [kmh]] = onto the nearest road of that biome style (bridge = 140 m before the longest bridge of a road of that style, driving toward it: crystal-arch / bone-arch / chain / ice / timber bridges) (R02; within 8 km straight on behind a fade, else the nearest biome of that style is found, a road there routed and you are teleported onto it, arriving in a lane at speed) · plain "drive" = back in the car', { feature: NAME, override: true });
+registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon|vista|causeway] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge, vista = the access road of the nearest wonder / landmark, ~480 m before its viewpoint, driving in · causeway = the mainland end of the nearest island causeway (30 km), driving onto it · drive style <neon|ice|crystal|candy|bone|chain|timber> [bridge] [speed N [kmh]] = onto the nearest road of that biome style (bridge = 140 m before the longest bridge of a road of that style, driving toward it: crystal-arch / bone-arch / chain / ice / timber bridges) (R02; within 8 km straight on behind a fade, else the nearest biome of that style is found, a road there routed and you are teleported onto it, arriving in a lane at speed) · plain "drive" = back in the car', { feature: NAME, override: true });
 registerAgentCommand('roadstyle', (_a, _r, ctx) => {
   const hw = hwOf(ctx);
   return hw ? cmdRoadStyle(ctx, hw) : 'error: no road network';
@@ -369,6 +419,8 @@ class RoadsSystem implements FeatureSystem {
   private lastNode = '';
   /** R01-c: the vista spur whose arrival card was shown (re-armed once you drive 400 m back up the road) */
   private lastVista = '';
+  /** ASK-T3: the causeway whose entry card was shown */
+  private lastCauseway = '';
   private nearCache: { t: number; highway: number; country: number } = { t: -1, highway: -1, country: -1 };
 
   constructor(private ctx: GameContext) {}
@@ -389,9 +441,15 @@ class RoadsSystem implements FeatureSystem {
     const h = hw.nearestRoad(ax, az, 25);
     // R01-c: rolling into a wonder viewpoint's turning circle → its name card, once per visit
     if (h?.r.desc.ref.vista) {
+      const cw = h.r.desc.ref.causeway;
+      // ASK-T3: rolling onto a causeway from the mainland → its card (once per visit)
+      if (cw && h.s > h.r.L - 90 && this.lastCauseway !== h.r.key && sideFor(h.r, h.s, yaw) < 0) {
+        this.lastCauseway = h.r.key;
+        ctx.events.emit('toast', { text: `🏝️ ${cw.name} · ${Math.round(cw.gap)} m over the water to ${cw.island}`, ms: 3000 });
+      } else if (cw && h.s < h.r.L - 400 && h.s > 300) this.lastCauseway = '';
       if (h.s < 40 && this.lastVista !== h.r.key) {
         this.lastVista = h.r.key;
-        ctx.events.emit('toast', { text: `🔭 Viewpoint · ${h.r.desc.a.name}`, ms: 3200 });
+        ctx.events.emit('toast', { text: cw ? `🏝️ Welcome to ${cw.island}` : `🔭 Viewpoint · ${h.r.desc.a.name}`, ms: 3200 });
       } else if (h.s > 400 && this.lastVista === h.r.key) this.lastVista = '';
       return;
     }
@@ -499,6 +557,11 @@ registerGodItem({
   command: 'drive road halcyon speed 35',
 });
 registerGodItem({
+  id: 'roads.causeway', tab: 'world', section: 'Roads', label: 'Drive the causeway to the nearest island', icon: '🏝️', feature: NAME, kind: 'button',
+  onPress: () => run('drive road causeway speed 30'),
+  command: 'drive road causeway speed 30',
+});
+registerGodItem({
   id: 'roads.bridge', tab: 'world', section: 'Roads', label: 'Drive the nearest sky-high bridge', icon: '🌉', feature: NAME, kind: 'button',
   onPress: () => run('drive road bridge speed 30'),
   command: 'drive road bridge speed 30',
@@ -525,6 +588,8 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
         blurb: `sky-high crossing of a ${Math.round(c.width)} m strait: deck 55 m up, cable-stayed ${Math.round(2 * c.mainHalf)} m main span`,
       });
     }
+    // ASK-T3 (O02): the island causeways known nearby (mainland end, facing the island)
+    for (const c of causewaysNear(p.position.x + o.x, p.position.z + o.z, 40000).slice(0, 4)) out.push(causewayPlace(c));
   } catch {
     /* network not ready */
   }
@@ -557,6 +622,27 @@ registerCodex({
     phone: 'Drive as usual · ☰ GOD → World → Roads → Halcyon Bridge / nearest sky-high bridge',
   },
   tryIt: 'drive road halcyon speed 40; wait 1; turbo on',
+});
+
+function causewayPlace(c: Causeway): PlaceDef {
+  return {
+    id: `causeway-${c.id}`, name: c.name, icon: '🏝️', category: 'road', feature: NAME, ax: c.mx, az: c.mz, yaw: Math.atan2(-c.dx, -c.dz),
+    blurb: `${Math.round(c.gap)} m of low trestle over the sea to ${c.island} (${c.type}), a humpback arch in the middle`,
+  };
+}
+
+registerCodex({
+  id: 'R01d',
+  title: 'Island causeways',
+  pitch: 'Some islands close to the coast are joined to the mainland by a causeway: a low trestle road just above the waves, with a humpback arch in the middle for boats to pass under. Crest the arch at turbo speed with the island filling the windscreen. The road ends in a turning circle on the island facing its peak, cliff or lagoon. Blow up the trestle and the island is cut off again.',
+  category: 'World',
+  feature: NAME,
+  controls: {
+    pc: 'Drive as usual · Tab → World → Roads → "Drive the causeway to the nearest island" · Teleport → causeway-<island> · roads lists them',
+    pad: 'Drive as usual · GOD → World → Roads → Drive the causeway to the nearest island',
+    phone: 'Drive as usual · ☰ GOD → World → Roads → Drive the causeway to the nearest island',
+  },
+  tryIt: 'day; drive road causeway speed 34; wait 2; turbo on',
 });
 
 registerCodex({

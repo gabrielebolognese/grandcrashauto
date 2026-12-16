@@ -2,6 +2,7 @@ import { CONFIG } from '../config';
 import { reportError } from '../core/debugOverlay';
 import { narrowsCellCompute, primeNarrowsCell, type NarrowsCrossing } from './net/narrows';
 import { primeSiteGateCell, siteGateCellCompute } from './net/siteGates';
+import { causewayCellCompute, primeCausewayCell, type Causeway } from './net/causeways';
 import type { SpurGate } from './net/spurs';
 import { airportSiteAtCell, primeAirportCell, type AirportSite } from '../features/airports/gen';
 
@@ -10,7 +11,7 @@ import { airportSiteAtCell, primeAirportCell, type AirportSite } from '../featur
  * an S02 airport lattice cell (9 km): country junctions keep off airport pads, and placing a cell costs 3–15 ms, so the
  * streamer has the worker place the cells around it before its jobs need them.
  */
-export type NetCellKind = 'narrows' | 'sites' | 'airport';
+export type NetCellKind = 'narrows' | 'sites' | 'airport' | 'causeways';
 
 /**
  * R01-b · main-thread side of the road-network discovery worker (netWorker.ts): ≤ 2 cells in flight (Narrows cells
@@ -76,12 +77,14 @@ export class NetClient {
       try {
         if (kind === 'narrows') narrowsCellCompute(i, j);
         else if (kind === 'sites') siteGateCellCompute(i, j);
+        else if (kind === 'causeways') causewayCellCompute(i, j);
         else airportSiteAtCell(i, j);
         this.stats.mainThread++;
       } catch (err) {
         if (this.stats.errors++ < 3) reportError(`[highways] ${kind} cell ${i}_${j} failed`, err);
         if (kind === 'narrows') primeNarrowsCell(i, j, [], CONFIG.game.seed);
         else if (kind === 'sites') primeSiteGateCell(i, j, [], CONFIG.game.seed);
+        else if (kind === 'causeways') primeCausewayCell(i, j, null, CONFIG.game.seed);
         else primeAirportCell(i, j, null, CONFIG.game.seed);
       }
       this.onCell(kind, i, j);
@@ -107,7 +110,7 @@ export class NetClient {
   }
 
   private handle(m: { type?: string; i: number; j: number; seed: number; list: unknown; error?: string; ms: number }): void {
-    if (!m || (m.type !== 'narrows' && m.type !== 'sites' && m.type !== 'airport')) return;
+    if (!m || (m.type !== 'narrows' && m.type !== 'sites' && m.type !== 'airport' && m.type !== 'causeways')) return;
     const kind: NetCellKind = m.type;
     this.lastReply = performance.now();
     if (this.pending.delete(`${kind}:${m.i}_${m.j}`) && kind === 'airport') this.airportsInFlight--;
@@ -119,6 +122,13 @@ export class NetClient {
       } else primeAirportCell(m.i, m.j, (m.list as AirportSite | null) ?? null, m.seed);
       this.stats.airports++;
       return; // the waiting jobs poll airportCellKnown: no re-plan needed
+    }
+    if (kind === 'causeways') {
+      // ASK-T3 (O02): one island cell → its causeway or null (an error: no causeway there this session)
+      if (m.error && this.stats.errors++ < 3) reportError(`[highways] causeway cell ${m.i}_${m.j} failed in the worker`, m.error);
+      primeCausewayCell(m.i, m.j, m.error ? null : ((m.list as Causeway | null) ?? null), m.seed);
+      this.onCell(kind, m.i, m.j);
+      return;
     }
     let list = m.list;
     if (m.error) {

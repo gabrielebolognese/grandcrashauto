@@ -2,6 +2,7 @@ import { edgeDesc, edgesNearRect, type EdgeDesc, type EdgeRef, type MNode } from
 import { countryEdgeDesc, countryEdgesNearRect, nodeAny } from './country';
 import { gateNode, spurEdgeDesc, spursNearRect } from './spurs';
 import { isNarrowsBridgeKey, narrowsEdgeDesc, narrowsEdgesNearRect, narrowsNode } from './narrows';
+import { causewayEdgeDesc, causewayEdgesNearRect, causewayNode, isCausewayKey } from './causeways';
 // R01-c: structure-site gates (S01 / W05 sitesInRect) register as a spur source in every thread that builds the net
 import './siteGates';
 // T4 hook (B16-b): titan spiral-road feet (+ B16 landmark gates) register as a worker-safe spur source in every thread
@@ -23,6 +24,7 @@ export function isMinorKey(key: string): boolean {
 /** Descriptor of any edge key (null when the edge does not exist). */
 export function edgeDescAny(key: string): EdgeDesc | null {
   if (isNarrowsBridgeKey(key)) return narrowsEdgeDesc(key);
+  if (isCausewayKey(key)) return causewayEdgeDesc(key);
   if (key.startsWith('g:')) return spurEdgeDesc(key);
   if (isMinorKey(key)) return countryEdgeDesc(key);
   return edgeDesc(key);
@@ -30,7 +32,7 @@ export function edgeDescAny(key: string): EdgeDesc | null {
 
 /** Any network node: highway, country junction, site gate or Narrows bridgehead. */
 export function nodeAnyNet(key: string): MNode | null {
-  return key.startsWith('g:') ? gateNode(key) ?? narrowsNode(key) : nodeAny(key);
+  return key.startsWith('g:') ? gateNode(key) ?? narrowsNode(key) ?? causewayNode(key) : nodeAny(key);
 }
 
 export interface NetQuery {
@@ -65,6 +67,7 @@ export function allEdgesNearRect(minX: number, minZ: number, maxX: number, maxZ:
     if (q?.spurs !== false) {
       add('spurs', () => spursNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known));
       add('narrows', () => narrowsEdgesNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known));
+      add('causeways', () => causewayEdgesNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known));
     }
   }
   return out;

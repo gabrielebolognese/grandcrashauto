@@ -164,6 +164,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     World → Roads, Codex `R01c`, endpoint R01.md "Roads to the wonders", arrival card "🔭 Viewpoint · name"
     (RoadsSystem.update, within 40 m of the gate end, re-armed 400 m back).
 
+- **Island causeways (ASK-T3-mxqpr96k, O02 × R01 × S08)** (`src/highway/net/causeways.ts`, PURE, + feature `roads`):
+  - Per O02 island cell (`islandAtCell`, 4 km): seeded roll `chance` 0.3 (hash of the island centre), not the home
+    volcano; target = centre (archipelago: the 2 islets with the largest `seaC`); march along the `seaC` gradient to the
+    W01 mainland shore S, island shore E = first H ≥ 1.2 ≥ 100 m past the mainland along S→target, gap ≤ `maxGap` 1500;
+    island end I 20–100 m inland (off airport pads), mainland end M 70–560 m behind S (dryLand 50, H ≥ 2, not home).
+  - Edge `g:cw.<key>.i>g:cw.<key>.m` (cls spur, forced, `EdgeRef.causeway` + `vista` = island centre → chunkBuild's
+    turning circle + "VIEWPOINT · <island>" board at I). M = spur gate (registerSpurSource) → spurs.ts joins it.
+    net.ts dispatches `isCausewayKey` before spurs; `nodeAnyNet` falls back to `causewayNode`; allEdgesNearRect adds
+    them (terrain corridors too). plan.ts: straight (no DP). route.ts: `cwy` = low deck `deck` 4.5 m over sea (also
+    the waterLift minimum), humpback arch `hump` 17 m ± `humpHalf` over the middle of the longest water run.
+  - netWorker / NetClient kind `'causeways'` (one Causeway | null per island cell, primed); Highways requests cells
+    within `causeway.radius` 9 km and routes the edges within CR. `CONFIG.highway.causeway`.
+  - Feature `roads`: `drive road causeway|island`, `roads` 🏝️ line, places `causeway-<key>`, god World → Roads, Codex
+    `R01d`, cards on rolling on / "Welcome to <island>". Endpoint R01.md "Island causeways".
 - **R02 Biome road styles** (style data + render in `src/highway/style/`, player side in feature `roads`:
   `src/features/roads/styles.ts`; neon = slice 1, ASK-T4-mxpyd9yr):
   - `styles.ts` PURE: `RoadStyle` (every spec field + verge/skirt/structure, `look` = pavement variant, `accent` = 2nd
@@ -722,6 +736,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S06: FleetVehicle cruise AI reads public `heading` / `speed` every fixed step: negative speed reverses.
 
 ## Follow-ups
+- Causeways (untested in a browser: user rule): the humpback is a crest, not a jump (no kicker); a real rock-fill
+  embankment (terrain raised under the road) would need a terrain hook; terrain workers now evaluate island cells
+  within ~5.3 km of every corridor rect (memoized per worker): if coastal tiles lag, shrink `cellRange`'s reach.
 - S06: derby cars could start battered (pre-dents via the V05 destructible); race timing / leaderboard; the racers
   ignore the player when you are airborne > 6 m; track Armco = ~180 cuboid colliders within ~1 km (could be merged
   into a few trimesh colliders).

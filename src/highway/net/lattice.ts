@@ -69,6 +69,8 @@ export interface EdgeRef {
   sky?: { x: number; z: number; half: number; main: number; name: string; id: string };
   /** R01-c · site spur ending at a viewpoint gate facing (x, z) (ABSOLUTE): turning circle + name board at node a */
   vista?: { x: number; z: number };
+  /** ASK-T3 (O02) · island causeway (causeways.ts): low trestle deck + a humpback navigation arch over the middle */
+  causeway?: { id: string; name: string; island: string; gap: number };
 }
 
 /** How an edge leaves a node. */

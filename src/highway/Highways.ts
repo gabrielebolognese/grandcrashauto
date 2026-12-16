@@ -16,6 +16,7 @@ import { createHighwayMaterials, type HighwayMaterials } from './build/materials
 import { GeoBuf, rgb } from './build/GeoBuf';
 import { NetClient, type NetCellKind } from './NetClient';
 import { SITE_CELL, siteGateCellKnown, siteGatesOn } from './net/siteGates';
+import { causewayCellKnown, causewayCellSize, causewayEdgesNearRect } from './net/causeways';
 import { NEON_KIND_TUBE, NEON_MINOR, isNeonStyle, mixHex, roadStyle } from './style/styles';
 import type { SurfaceMaterial } from '../core/Physics';
 import { NeonRoadFx, initNeonRoadUniforms, neonWarmGeometry } from './style/neonMaterial';
@@ -441,6 +442,12 @@ export class Highways implements IHighways {
     // R01-c · structure sites (S01 wonders, W05 landmarks): the worker places them and returns their spur gates (every
     // gate a spur within SR may start from); the spurs themselves come with spursNearRect above
     if (SR > 0 && CR > 0 && siteGatesOn()) this.requestCells('sites', SITE_CELL, siteGateCellKnown, fx, fz, SR + C.spur.maxLen + 200);
+    // ASK-T3 (O02) · island causeways: the worker evaluates the island cells around you; the causeway edge is routed
+    // within the country radius (its mainland end is a spur gate: the access road comes with the spurs above)
+    if (C.causeway?.on && CR > 0 && CONFIG.terrain.islands.on) {
+      this.requestCells('causeways', causewayCellSize(), causewayCellKnown, fx, fz, C.causeway.radius);
+      for (const e of causewayEdgesNearRect(fx - CR, fz - CR, fx + CR, fz + CR, true)) this.wantRoute(e.key, e.a, e.b, 150);
+    }
     const cScanD = len2(fx - this.cScanAt.x, fz - this.cScanAt.z);
     if (this.cScanJob && cScanD > 1500) {
       // Z02: you left (teleport): scan here instead (a job that never started skips its finally: clear by hand)

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 619 · 2026-12-17
+Endpoint version: 620 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4980,6 +4980,21 @@ Recipes:
   `drive style neon` bring Earth back first (behind their fade) and put you on that road; `drive road`, `drive road
   narrows` and `bridge go` only find roads streamed near you (usually none: they answer with an `"earth" goes back` hint).
 
+#### Island causeways
+Islands whose land lies within 1.5 km of the mainland shore get a causeway 30 % of the time (seeded per island, so
+the same world always has the same ones). It is a straight two-lane road on a low trestle 4.5 m above the waves, with
+a humpback arch 17 m high over the middle for boats. The road ends on the island in a turning circle with telescopes
+facing the island (its volcano, cliff plateau, resort or sandbar). At the mainland end an access road joins the nearest
+junction, so map directions reach the island. The trestle is a normal breakable bridge: blow it up and the island is
+cut off.
+- `drive road causeway [speed N [kmh]]` (alias `drive road island`): the car at the mainland end of the nearest
+  causeway within 30 km, driving onto it. Unknown island cells are evaluated behind the fade.
+- `roads` lists the known causeways (`🏝️ causeways: …`). Teleport places `causeway-<island key>` (4 nearest), god item
+  World → Roads → "Drive the causeway to the nearest island". Cards: "🏝️ <name> · N m over the water to <island>" when
+  you roll on, "🏝️ Welcome to <island>" at the turning circle.
+- Filmable: `day; drive road causeway speed 34; wait 2; turbo on` — skim the waves, crest the humpback arch, roll
+  onto the island. Then `fly` back over it and blow up the trestle behind you.
+
 ### R02 · Biome road styles
 
 **Road styles**: roads change with the biome they cross (ice, crystal, candy, neon light-trails, bone, plank & chain,
@@ -8103,6 +8118,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v620 · 2026-12-17:** Islands within 1.5 km of the coast now get a causeway 30% of the time: a low trestle over the waves with a humpback arch, ending at a viewpoint on the island. Try it: god menu World → Roads → "Drive the causeway to the nearest island" (or drive road causeway).
 
 - **v619 · 2026-12-17:** Developer tool: `mem` (alias `memory`) prints the memory counters (heap, GPU, physics, scene objects, event handlers); `mem base` then `mem diff` shows what grew and who owns it, `mem alive` lists despawned objects still held. The ?debug panel has a live Memory section; scripts/perf/leak.mjs runs the explode / teleport / become / spawn / flight torture loops.
 

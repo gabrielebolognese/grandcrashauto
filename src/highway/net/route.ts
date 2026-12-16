@@ -265,13 +265,36 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
         const span = (b - a) * ds;
         for (let k = a; k <= b; k++) {
           let dk = seaDeck;
-          if (span >= minSpan && !d.ref.sea) dk = Math.min(sky, seaDeck + 0.9 * G * Math.min(k - a, b - k) * ds);
+          if (span >= minSpan && !d.ref.sea && !d.ref.causeway) dk = Math.min(sky, seaDeck + 0.9 * G * Math.min(k - a, b - k) * ds);
           deck[k] = wl[k] + dk;
         }
         a = -1;
       }
     }
     for (let i = 0; i <= n; i++) if (wk[i] === 2) deck[i] = Math.max(deck[i], wl[i] + riverDeck);
+  }
+  // ASK-T3 (O02) · island causeway: a LOW trestle skimming the water (`deck` m) with a humpback navigation arch over
+  // the middle of its longest water run (flat top `hump` m ± humpHalf, ramps at 0.9 × the grade)
+  const cwy = d.ref.causeway ? CONFIG.highway.causeway : null;
+  if (cwy) {
+    let ba = -1, bb = -1, a = -1;
+    for (let i = 0; i <= n + 1; i++) {
+      const on = i <= n && wk[i] === 1;
+      if (on && a < 0) a = i;
+      if (!on && a >= 0) {
+        if (i - 1 - a > bb - ba) {
+          ba = a;
+          bb = i - 1;
+        }
+        a = -1;
+      }
+    }
+    for (let i = 0; i <= n; i++) if (wk[i] === 1) deck[i] = wl[i] + cwy.deck;
+    const rise = cwy.hump - cwy.deck;
+    if (ba >= 0 && (bb - ba) * ds > 2 * (rise / (0.9 * G) + cwy.humpHalf) + 60) {
+      const sMid = ((ba + bb) / 2) * ds;
+      for (let i = ba; i <= bb; i++) deck[i] = Math.max(deck[i], wl[i] + cwy.hump - 0.9 * G * Math.max(0, Math.abs(i * ds - sMid) - cwy.humpHalf));
+    }
   }
   // R01-b · the Narrows: a sky-high tent over the whole edge — flat at skyDeck over the channel (± half), down at
   // 0.9 × the grade both ways (the ramps become viaducts); the main span between the two pylons stands on no piers
@@ -332,7 +355,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   }
   const waterLift = () => {
     const w = new Float64Array(n + 1).fill(-1e9);
-    for (let i = 0; i <= n; i++) if (g[i] < 0.3) w[i] = 8.5;
+    for (let i = 0; i <= n; i++) if (g[i] < 0.3) w[i] = cwy ? cwy.deck : 8.5; // (causeways skim the water)
     for (let i = 0; i <= n; i++) if (deck[i] > w[i]) w[i] = deck[i];
     for (let i = 1; i <= n; i++) w[i] = Math.max(w[i], w[i - 1] - gs);
     for (let i = n - 1; i >= 0; i--) w[i] = Math.max(w[i], w[i + 1] - gs);

@@ -2204,6 +2204,10 @@ export const CONFIG = {
     megaMaxLen: 20000, // m chord between its two lattice junctions
     megaMinWater: 5000, // m of open water along the chord (a short hop is not a mega-bridge)
     // R01-b · Narrows (W01 straits): a guaranteed sky-high crossing on a straight cable-stayed bridge
+    // ASK-T3 (O02 × R01 × S08) · island causeways (src/highway/net/causeways.ts): an island whose land lies within
+    // maxGap of the mainland shore gets a straight causeway with this chance (seeded per island): a low trestle deck
+    // `deck` m over the water with a humpback navigation arch `hump` m high (flat top ± humpHalf) over the middle
+    causeway: { on: true, chance: 0.3, maxGap: 1500, deck: 4.5, hump: 17, humpHalf: 35, radius: 9000 },
     narrows: {
       on: true,
       radius: 7000, // m around the focus the main thread asks its worker for Narrows cells
