@@ -5,11 +5,13 @@
  * Teleport tab lists them (src/features/god/tabs/teleport.ts, group "Bookmarks": save cards + one card per bookmark
  * with Copy link / Share / Delete). Files: Bookmarks.ts (capture, load runner, edge freeze, links), codec.ts
  * (bm1 / bm0 codes), bookmarks.css. Docs: docs/part4/G14.md, endpoint fragment public/endpoint/features/G14.md.
- * Not yet: spawned objects (G04's spawn log registers its own part), thumbnails.
+ * Every bookmark is also a 🔖 pin on the map (registry place 'bm.<hash>'; its card's primary action Open moment).
+ * Not yet: thumbnails.
  */
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerPlace } from '../../game/registry';
+import { registerMapAction } from '../../ui/map/actions';
 import { distanceLabel } from '../teleport/places';
 import { Bookmarks, type BookmarkEntry, type BookmarksApi } from './Bookmarks';
 import { codeOf, decode, decodeSync } from './codec';
@@ -168,3 +170,26 @@ registerCodex({
 });
 
 registerAgentState(NAME, () => sys?.json() ?? { count: 0 });
+
+// 🔖 pins on the map (and `places custom`, `teleport bm.<id>`, `fly … target <name>`)
+registerPlace(() => sys?.places() ?? []);
+
+// the pin's card: replay the whole moment (time, weather, what you were, spawns, every part), not just the spot
+registerMapAction({
+  id: 'bookmark.open',
+  label: (t) => (sys?.byPlaceId(t.id ?? '')?.edge ? 'Open moment ⏸' : 'Open moment'),
+  icon: '🔖',
+  targets: ['place'],
+  feature: NAME,
+  order: 0,
+  primary: true,
+  tone: 'primary',
+  toast: 'errors',
+  aliases: ['open', 'moment'],
+  doc: 'a bookmark pin: load the whole saved moment (G14), not just the spot',
+  when: (t) => !!t.id && t.id.startsWith('bm.') && !!sys?.byPlaceId(t.id),
+  run: (t) => {
+    const e = sys?.byPlaceId(t.id ?? '');
+    return e && sys ? sys.load(e.code) : 'error: that bookmark is gone';
+  },
+});

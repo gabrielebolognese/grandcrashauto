@@ -441,7 +441,7 @@ registerMapAction({
   toast: 'all',
   aliases: ['bookmark', 'save'],
   doc: 'save the spot as a bookmark (G14: god menu → Bookmarks, a share link) that warps you there at the card’s height as what you are now',
-  when: (_t, ctx) => !!ctx.features.bookmarks?.savePlace,
+  when: (t, ctx) => !!ctx.features.bookmarks?.savePlace && !t.id?.startsWith('bm.'), // a 🔖 pin already is one (Open moment)
   run: (t, ctx) => {
     const B = ctx.features.bookmarks;
     const r = B?.savePlace?.({ name: t.name, ax: t.ax, az: t.az, agl: t.agl ?? 0 });

@@ -78,6 +78,7 @@ export function teleportCards(env: BuildEnv): Card[] {
   }
   for (const p of list) {
     if (!p || !p.id || seen.has(p.id) || !Number.isFinite(p.ax) || !Number.isFinite(p.az)) continue;
+    if (p.feature === 'bookmarks') continue; // G14's map pins: the Bookmarks group below lists them (Open moment)
     seen.add(p.id);
     const ring = Math.max(0, Math.min(4, Math.round(p.ring ?? ringAt(p.ax, p.az))));
     const [group, rank] = groupOf(p, ring);

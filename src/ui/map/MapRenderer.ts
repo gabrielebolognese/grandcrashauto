@@ -1361,6 +1361,7 @@ export class MapRenderer {
     if (sel) return '#ff7a6b';
     if (isDest) return '#ffffff';
     if (p.source === 'pin') return '#e2584c';
+    if (p.id.startsWith('bm.')) return '#b8a6e8'; // G14 bookmarks: lilac
     if (p.cat === 'biome' && p.ring !== undefined) return RING_COLORS[Math.max(0, Math.min(4, p.ring))] ?? '#ffb38a';
     if (p.cat === 'airport') return '#5cc8d6';
     if (p.cat === 'site' || p.cat === 'island') return '#2aa3c4';

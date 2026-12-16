@@ -4,7 +4,8 @@ import { reportError } from '../../core/debugOverlay';
 import type { FeatureSave } from '../../core/Save';
 import type { GameContext, WeatherKind } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import { registry, type Handoff } from '../../game/registry';
+import { registry, type Handoff, type PlaceDef } from '../../game/registry';
+import { hashString } from '../../core/rng';
 import { h } from '../../ui/dom';
 import { destAt } from '../teleport/places';
 import { codeOf, decode, decodeSync, encode, encodeSync, MAX_CODE, type BookmarkPayload } from './codec';
@@ -76,6 +77,10 @@ const TELEPORT_WORDS = new Set(['teleport', 'goto', 'tp']);
 /** G07: these start a G02 warp too (into / out of a flat world): the rest waits for the arrival. */
 const FLAT_WORDS = new Set(['flat', 'earth']);
 const SELF_WORDS = new Set(['bookmark', 'bookmarks', 'bm']);
+/** G04's part: one `spawn <id> at X Z yaw D quiet` per live object (the first to go under the size cap). */
+const SPAWN_LINE = /^spawn\s/i;
+/** Views worth saving (`cam <view>`; chase is what every arrival starts in). */
+const CAM_VIEWS = new Set(['hood', 'orbit', 'cockpit', 'wing']);
 /** Same words as core's 'core.weather' part (the `weather` command). */
 const WEATHER_WORD: Record<WeatherKind, string> = {
   clear: 'clear', fewClouds: 'clouds', cloudy: 'cloudy', overcast: 'overcast', lightRain: 'drizzle', heavyRain: 'rain', storm: 'storm', fog: 'fog', snow: 'snow',
@@ -127,7 +132,9 @@ function metaOf(script: string): { ax: number; az: number; alt: number; as: stri
  * script compressed (codec.ts); the link opens the game straight into it. Loading runs the script line by line and
  * waits for the teleport to arrive before the rest; unknown commands (a newer build's parts) are skipped with a toast.
  * Edge bookmarks freeze at 5 % time behind a pulsing ⏸ TAP TO UNLEASH until the first tap / key / pad button.
- * Not yet (G14 rest): spawned objects (G04's spawn log), thumbnails.
+ * Spawned objects come from G04's part ('spawn', ≤ 32 lines; the first to go when a code passes the 6,000-char cap);
+ * the camera view right after the place line; every bookmark is a 🔖 pin on the map (`places()`, map action
+ * `bookmark.open`). Not yet: thumbnails.
  */
 export class Bookmarks implements FeatureSystem, BookmarksApi {
   readonly name = 'bookmarks';
@@ -148,6 +155,8 @@ export class Bookmarks implements FeatureSystem, BookmarksApi {
   private promptSub: HTMLElement | null = null;
   private lastLoaded = '';
   private loads = 0;
+  private placeCache: PlaceDef[] = [];
+  private placeCacheV = -1;
 
   constructor(private ctx: GameContext) {
     this.store = ctx.save.feature<BookmarkSave>('bookmarks', { list: [] });
@@ -197,12 +206,30 @@ export class Bookmarks implements FeatureSystem, BookmarksApi {
     const lines = cap.lines;
     let payload: BookmarkPayload = { v: 1, n: nm, s: lines.join('\n'), t };
     let code = encodeSync(payload);
-    // hard cap (shareable URLs): drop the last optional parts first (the look + the place line + edge stay)
+    // hard cap (shareable URLs): the spawned list goes first (newest kept), then the last optional parts (the look +
+    // the place line + the camera + edge always stay)
+    let dropped = 0;
     while (code.length > MAX_CODE && lines.length > cap.keep + (edge ? 1 : 0)) {
-      lines.splice(lines.length - (edge ? 2 : 1), 1);
+      let k = -1;
+      for (let i = cap.keep; i < lines.length; i++) {
+        if (SPAWN_LINE.test(lines[i])) {
+          k = i;
+          break;
+        }
+      }
+      if (k < 0) k = lines.length - (edge ? 2 : 1);
+      // drop a chunk of spawn lines at once (each re-encode is a full JSON + base64 pass)
+      const n = k >= 0 && SPAWN_LINE.test(lines[k]) ? Math.max(1, Math.ceil((code.length - MAX_CODE) / 60)) : 1;
+      let c = 0;
+      while (c < n && k < lines.length && (c === 0 || SPAWN_LINE.test(lines[k]))) {
+        lines.splice(k, 1);
+        c++;
+      }
+      dropped += c;
       payload = { ...payload, s: lines.join('\n') };
       code = encodeSync(payload);
     }
+    if (dropped) this.toast(`🔖 Link too long: ${dropped} line${dropped === 1 ? '' : 's'} left out (spawned objects first)`, 2600);
     const e: BookmarkEntry = { name: nm, code, t, s: payload.s, ax: Math.round(cap.ax), az: Math.round(cap.az), alt: cap.alt, as: cap.as, icon: cap.icon };
     if (edge) e.edge = true;
     this.store.update((d) => {
@@ -357,6 +384,47 @@ export class Bookmarks implements FeatureSystem, BookmarksApi {
     return true;
   }
 
+  // ─────────────────────────────── map pins ───────────────────────────────
+  /** Stable place id of an entry (names are unique in the list): `bm.<base36 hash>`. */
+  placeId(e: BookmarkEntry): string {
+    return `bm.${(hashString(e.name.toLowerCase()) >>> 0).toString(36)}`;
+  }
+
+  /** The entry behind a map pin / place id. */
+  byPlaceId(id: string): BookmarkEntry | null {
+    if (!id || !id.startsWith('bm.')) return null;
+    for (const e of this.store.data.list) if (this.placeId(e) === id) return e;
+    return null;
+  }
+
+  /**
+   * Every bookmark as a registry place (category 'custom', feature 'bookmarks'): 🔖 pins on the map whose card opens
+   * the whole moment (map action `bookmark.open`), `teleport <bm.id>` / `places custom`, `fly … target <name>`.
+   * Flat-world bookmarks are left out (the map is Earth's). Cached per list version (providers run on every query).
+   */
+  places(): PlaceDef[] {
+    if (this.placeCacheV === this.version) return this.placeCache;
+    const out: PlaceDef[] = [];
+    for (const e of this.store.data.list) {
+      if (!Number.isFinite(e.ax) || !Number.isFinite(e.az) || /^\s*flat\s/im.test(e.s)) continue;
+      const as = registry.playable(e.as)?.name ?? e.as;
+      out.push({
+        id: this.placeId(e),
+        name: e.name,
+        icon: '🔖',
+        category: 'custom',
+        feature: 'bookmarks',
+        ax: e.ax,
+        az: e.az,
+        arrive: { agl: e.alt },
+        blurb: `Bookmark${e.edge ? ' ⏸ on the edge' : ''}${e.got ? ' (received)' : ''} · as ${as}${e.alt > 0 ? ` · ${altWords(e.alt)}` : ''} · Open moment replays it all`,
+      });
+    }
+    this.placeCache = out;
+    this.placeCacheV = this.version;
+    return out;
+  }
+
   // ─────────────────────────────── capture ───────────────────────────────
   /** The moment as gca lines + where / what (for the card). `keep` = leading lines the size cap never drops. */
   private capture(edge: boolean): { lines: string[]; keep: number; ax: number; az: number; alt: number; as: string; icon: string; name: string } | string {
@@ -390,6 +458,12 @@ export class Bookmarks implements FeatureSystem, BookmarksApi {
     // 2 · where, as what, how fast: one G02 line, all of it behind the warp
     const p = this.placeLine();
     lines.push(flat ? `${p.line} flat` : p.line);
+    // 2b · the camera view (car / plane: hood, orbit, cockpit, wing; every arrival starts in chase)
+    const gm = ctx.game.mode;
+    if ((gm === 'car' || gm === 'plane') && ctx.control.active.mode === gm) {
+      const v = ctx.cameraRig.view ?? ctx.cameraRig.mode;
+      if (CAM_VIEWS.has(v)) lines.push(`cam ${v}`);
+    }
     const keep = lines.length;
     // 3 · every other registered part, in registration order (core.player is replaced by the line above)
     for (const [key, fn] of parts) if (key !== 'core.time' && key !== 'core.weather' && key !== 'core.player' && key !== 'flat') add(key, fn);
