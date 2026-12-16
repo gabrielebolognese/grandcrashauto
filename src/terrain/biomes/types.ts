@@ -20,8 +20,12 @@ export type Hex = number;
 /** 0 realistic (< 40 km) · 1 dramatic (40–120 km) · 2 uncanny (120–300 km) · 3 fantasy (300–700 km) · 4 absurd (700 km +). */
 export type Ring = 0 | 1 | 2 | 3 | 4;
 
-/** How a scatter object breaks (explosions, impacts, any `damage.apply` reaching it). */
-export type BreakMode = 'topple' | 'shatter' | 'pop' | 'squash' | 'burn' | 'melt' | 'none';
+/**
+ * How a scatter object breaks (explosions, impacts, any `damage.apply` reaching it). B02 `collapse`: the instance
+ * vanishes and a live module that intercepts the model (`terrain.scatterIntercept`) stages the fall (silos split into
+ * segments, windmills drop their sails); without one it bursts into debris and dust.
+ */
+export type BreakMode = 'topple' | 'shatter' | 'pop' | 'squash' | 'burn' | 'melt' | 'collapse' | 'none';
 
 /** Ground shader style (per-vertex `aStyle`, one terrain program for all). Index = the byte in the tile meshes. */
 export type GroundStyle = 'standard' | 'mirror' | 'grid' | 'voxel' | 'gloss' | 'lava' | 'ice' | 'crystal' | 'ash' | 'veins';
@@ -120,8 +124,9 @@ export interface ModelPart {
 export interface ModelRecipe {
   parts?: ModelPart[];
   builder?: string;
-  /** Shared material: foliage (wind sway) · solid (structures, BatchedMesh) · rock · glow · glass. */
-  mat: 'foliage' | 'solid' | 'rock' | 'glow' | 'glass';
+  /** Shared material: foliage (wind sway) · solid (structures, BatchedMesh) · rock · glow · glass · rotor (B02: spins
+   *  about its local Z axis through the origin in the vertex shader, like the wind-turbine rotors: windmill sails). */
+  mat: 'foliage' | 'solid' | 'rock' | 'glow' | 'glass' | 'rotor';
   /** 3 = near / mid / far LOD buckets (trees); 1 (default) = one bucket. */
   lods?: 1 | 3;
   /** Model height at scale 1 (m): fallen-tree length, lightning targets, break FX size. */
@@ -135,6 +140,9 @@ export interface ModelRecipe {
   bounce?: number;
   /** m/s: impacts faster than this also start a fire (D05). */
   ignite?: number;
+  /** B02: toughness (1 = a tree; default height / 9 clamped 1..8): impacts need impactSpeed × tough, explosions a
+   *  reach ≥ 2.5 × tough. Silos full of grain dust go off easily (1.4). */
+  tough?: number;
 }
 
 /**
@@ -184,6 +192,37 @@ export interface ScatterRule {
   shadow?: boolean;
   /** m/s: hits faster than this also seed D05 fire (W03-b: at the base, through `ctx.fire.ignite`). */
   ignite?: number;
+  /**
+   * B02: companion models placed with every instance (same yaw and scale, offset `at` in the model's space, no tilt):
+   * windmill sails on the tower. When the instance breaks they go with it (topple about its base, vanish on
+   * collapse / shatter / pop). A companion model must not be used by another rule.
+   */
+  attach?: { model: string; at: [number, number, number] }[];
+}
+
+/**
+ * B02 · a def that keeps today's temperate scatter (trees, hedgerows, bushes, rocks, farmsteads, fences, turbines,
+ * power lines: the legacy generator) UNDER its own rules, with a farmland of its own. The same numbers shape its
+ * ground (`temperateShadeWith`) so fields, hedges, fences and farmsteads agree. Defaults = today's land.
+ */
+export interface FieldOptions {
+  /** Farm-mask weight: 1 = today's patchwork (~55 % of the land), 1.35 ≈ fields wherever it is flat enough. */
+  farm: number;
+  /** Fields fade out between these heights (m; today 70–170). */
+  fieldTop: [number, number];
+  /** × the mountain mask in the field weight (1 = today: no fields on mountain land; 0 = fields ignore it). */
+  fieldMtn: number;
+  /** Share of fields planted as orchards (rows of round fruit trees 6 × 7 m; the field reads as mown grass). */
+  orchards: number;
+}
+export interface FarmlandSpec extends FieldOptions {
+  /** Farmstead chance per 128 m chunk (house + barn + yard fence + hay; today 0.17). */
+  farmsteads: number;
+  /** Silos in a row beside each farmstead's barn: the def's model key, count range [min, max], scale range. */
+  silos?: { model: string; count: [number, number]; scale: [number, number] };
+  /** Orchard tree tints (× the round tree's colours) and scale range. */
+  orchardTints?: Hex[];
+  orchardScale?: [number, number];
 }
 
 /** A group of models placed together (farmsteads, temples, camps): at most one per 128 m chunk per rule. */
@@ -319,6 +358,8 @@ export interface BiomeInput {
   models?: Record<string, ModelRecipe>;
   /** Scatter rules (default: today's temperate trees / palms / bushes / rocks + farms, houses, turbines, pylons). */
   scatter?: ScatterRule[];
+  /** B02: keep today's temperate scatter under the rules above, with this farmland (fields, orchards, farmsteads, silos). */
+  farmland?: FarmlandSpec;
   clusters?: ClusterRule[];
   /** W04. */
   giants?: GiantRule[];

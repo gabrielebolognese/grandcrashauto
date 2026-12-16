@@ -5,7 +5,7 @@ import type { BreakMode } from './biomes/types';
 import { MODEL_COUNT, MODEL_KEYS, MODEL_RECIPES, ST, ST_COL, ST_COUNT, ST_IS_STRUCTURE, ST_MAT, type ScatterData } from './gen/scatterTypes';
 import { buildRecipe } from './models/recipe';
 import * as M from './scatterModels';
-import { BEHAVIOUR, BIOME_MODELS, igniteSpeed, MODEL_RADIUS, MODEL_RULE, TOUCH_TYPES, type DebrisLook } from './scatterRules';
+import { BEHAVIOUR, BIOME_MODELS, COMPANIONS, igniteSpeed, MODEL_RADIUS, MODEL_RULE, TOUCH_TYPES, type DebrisLook } from './scatterRules';
 import { genKey, genOf, KEY_SCATTER, needsRegen, type WorkerPool } from './WorkerPool';
 
 /**
@@ -77,6 +77,7 @@ const BIT = (i: number) => 1 << i;
 
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
+const _m3 = new THREE.Matrix4();
 const _c = new THREE.Color();
 const _qi = new THREE.Quaternion();
 const _a = new THREE.Vector3();
@@ -153,6 +154,41 @@ const LEGACY_GEO: Partial<Record<number, () => THREE.BufferGeometry>> = {
   [ST.hay]: M.hayGeometry,
 };
 
+/**
+ * B02 · an instance about to break, handed to a live module's interceptor (`terrain.scatterIntercept`): REUSED object,
+ * copy what you keep. LOCAL coordinates. Return true to take it over: the instance vanishes (gone, persistent until a
+ * world restore) with no default FX, and the module stages its own show (silo collapse, rolling hay bales).
+ */
+export interface ScatterBreak {
+  type: number;
+  /** Model key ('farmland.silo', 'hay'…). */
+  key: string;
+  /** Base point (LOCAL; a fence span's midpoint). */
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** Horizontal scale and the y scale of the instance. */
+  scale: number;
+  sy: number;
+  /** Model height at scale 1 (m). */
+  height: number;
+  /** D01 damage kind ('explosion', 'impact', …) and energy (impact speed m/s, else the blast's). */
+  kind: string;
+  energy: number;
+  /** Horizontal push direction (unit, or 0 when none). */
+  pushX: number;
+  pushZ: number;
+  /** Distance from the blow and its reach (m). */
+  d: number;
+  R: number;
+  /** Instance tint (× the model colours). */
+  r: number;
+  g: number;
+  b: number;
+}
+export type ScatterInterceptor = (b: ScatterBreak) => boolean;
+
 /** W03-b · D05's fire API (duck-typed until it lands: TODO(D05) replace with the typed ctx.fire). */
 interface FireLike {
   ignite?(pos: THREE.Vector3, radius: number, intensity?: number): void;
@@ -219,6 +255,9 @@ export class ScatterRenderer {
   private fxDusts = 0;
   /** Called when an instance stops standing (gone or squashed): ScatterColliders drops its collider at once. */
   onGone: ((cx: number, cz: number, t: number, i: number) => void) | null = null;
+  /** B02: interceptors per model type (a live module stages the break itself). */
+  private intercepts = new Map<number, ScatterInterceptor>();
+  private readonly brk: ScatterBreak = { type: 0, key: '', x: 0, y: 0, z: 0, yaw: 0, scale: 1, sy: 1, height: 1, kind: '', energy: 0, pushX: 0, pushZ: 0, d: 0, R: 1, r: 1, g: 1, b: 1 };
   /** Current origin offset (kept by update / originShift: structure matrices of breaks between updates). */
   private offX = 0;
   private offZ = 0;
@@ -598,6 +637,38 @@ export class ScatterRenderer {
     const fx = this.ctx.fx;
     const dmg = this.ctx.damage;
     _a.set(tx - offX, ty + h, tz - offZ);
+    // B02: a live module stages this break itself (silo collapse, rolling hay bales)
+    const icp = this.intercepts.get(t);
+    if (icp && st !== SQUASHED && st !== GONE) {
+      const I = this.brk;
+      I.type = t;
+      I.key = MODEL_KEYS[t];
+      I.x = tx - offX;
+      I.y = ty;
+      I.z = tz - offZ;
+      I.yaw = Math.atan2(M2[o + 8], M2[o + 10]);
+      I.scale = sc;
+      I.sy = sy;
+      I.height = Hm;
+      I.kind = kind;
+      I.energy = energy;
+      const pl = Math.sqrt(push.x * push.x + push.z * push.z);
+      I.pushX = pl > 1e-6 ? push.x / pl : 0;
+      I.pushZ = pl > 1e-6 ? push.z / pl : 0;
+      I.d = d;
+      I.R = R;
+      I.r = tr;
+      I.g = tg;
+      I.b = tb;
+      if (icp(I)) {
+        this.broken.set(key, GONE);
+        for (let e = 0; e < 11; e++) M2[o + e] = 0;
+        if (beh.structure) this.structDelete(c, t, i);
+        this.onGone?.(c.cx, c.cz, t, i);
+        this.dropCompanions(c, t, i, tx, ty, tz, push, 0, 0, offX, offZ, true);
+        return true;
+      }
+    }
     // a fast hit lights it (trees, hay, houses: the type's ignite speed; D05 spreads it)
     if (kind === 'impact' && energy > igniteSpeed(t)) this.ignite(_f.set(tx - offX, ty + 0.6, tz - offZ), 2 + Math.min(4, sc), 1);
 
@@ -627,6 +698,7 @@ export class ScatterRenderer {
       }
       if (beh.structure) this.structSet(c, t, i, offX, offZ);
       this.onGone?.(c.cx, c.cz, t, i);
+      this.dropCompanions(c, t, i, tx, ty, tz, push, Hm * Math.abs(sy), Math.max(12, energy), offX, offZ, false);
       if (Hm >= 5) {
         // a building pancakes: a dust cloud rolling out + a burst of its walls and roof
         _w.set(tx - offX, ty + 1.2, tz - offZ);
@@ -669,8 +741,15 @@ export class ScatterRenderer {
       const sp = Math.max(12, energy);
       this.addAnim(t, mode === 'melt' ? 1 : 0, tx - offX, ty, tz - offZ, _m2, push, len, sp, tr + (CHAR_R - tr) * burn, tg + (CHAR_G - tg) * burn, tb + (CHAR_B - tb) * burn);
       if (t === ST.turbine) this.dropRotor(c, i, tx, ty, tz, push, len, sp, offX, offZ);
+      this.dropCompanions(c, t, i, tx, ty, tz, push, len, sp, offX, offZ, mode === 'melt');
       if (this.fxDusts++ < B.fxDust) fx.dust(_a, 0.6 + 0.3 * sc + (Hm > 20 ? 1.5 : 0), col);
     } else if (this.fxBursts++ < B.fxBursts) {
+      this.dropCompanions(c, t, i, tx, ty, tz, push, 0, 0, offX, offZ, true);
+      if (mode === 'collapse') {
+        // no live module took it: a dust cloud rolling out of the collapse + its debris
+        fx.dust(_w.set(tx - offX, ty + 1.2, tz - offZ), 1.4 + 0.1 * Hm * sc, col);
+        if (hot) fx.smoke(_w, 1.2);
+      }
       const look = beh.look;
       const count = mode === 'pop' ? 8 + Math.floor(Math.random() * 12) : fence ? 12 : 10;
       const size = fence ? 0.45 : Math.max(0.25, Math.min(1.6, 0.18 * sc * Math.sqrt(Hm)));
@@ -681,8 +760,79 @@ export class ScatterRenderer {
       else fx.debrisBurst?.({ position: _a.clone(), velocity: _v.clone(), count, size, kind: mode === 'pop' ? 'cushion' : 'panel' });
       if (mode === 'shatter' && !fence) fx.sparks(_a, _n, 0.8);
       else fx.dust(_a, 0.5, col);
-    } else if (this.fxDusts++ < B.fxDust) fx.dust(_a, 0.5 + 0.2 * sc, col);
+    } else {
+      this.dropCompanions(c, t, i, tx, ty, tz, push, 0, 0, offX, offZ, true);
+      if (this.fxDusts++ < B.fxDust) fx.dust(_a, 0.5 + 0.2 * sc, col);
+    }
     return true;
+  }
+
+  /**
+   * B02: the companions of instance i (windmill sails, `ScatterRule.attach`) go with it: they topple about its base
+   * (x, y, z ABSOLUTE x/z) still spinning, or vanish (`vanish`: a collapse / shatter / pop, or a live module took it).
+   */
+  private dropCompanions(c: SChunk, t: number, i: number, bx: number, by: number, bz: number, push: THREE.Vector3, len: number, speed: number, offX: number, offZ: number, vanish: boolean): void {
+    const comp = COMPANIONS[t];
+    const D = c.data;
+    if (!comp || !D) return;
+    for (const ct of comp) {
+      if (i >= D.counts[ct]) continue;
+      const o = (D.offsets[ct] + i) * ST_MAT;
+      const M2 = D.mats;
+      if (M2[o] === 0 && M2[o + 5] === 0 && M2[o + 10] === 0) continue;
+      if (!vanish) {
+        // the companion's matrix relative to the parent's base (the pivot of the fall)
+        _m3.fromArray(M2, o);
+        _m3.elements[12] = c.cx * CH + M2[o + 12] - bx;
+        _m3.elements[13] = M2[o + 13] - by;
+        _m3.elements[14] = c.cz * CH + M2[o + 14] - bz;
+      }
+      for (let e = 0; e < 11; e++) M2[o + e] = 0;
+      this.broken.set(c.cx + ',' + c.cz + ',' + ct + ',' + i, GONE);
+      if (ST_IS_STRUCTURE[ct]) this.structDelete(c, ct, i);
+      this.onGone?.(c.cx, c.cz, ct, i);
+      this.dirtyType(ct);
+      if (!vanish) this.addAnim(ct, 0, bx - offX, by, bz - offZ, _m3, push, Math.max(2, len), Math.max(12, speed), 1, 1, 1, true);
+    }
+  }
+
+  /** B02 · a live module takes over the breaks of a model ('farmland.silo', 'hay'…); null removes it. false = unknown model. */
+  setIntercept(t: number, fn: ScatterInterceptor | null): void {
+    if (fn) this.intercepts.set(t, fn);
+    else this.intercepts.delete(t);
+  }
+
+  /**
+   * B02 · standing instances of type t within `radius` of a LOCAL point (horizontal): base points (LOCAL) + yaw +
+   * scale written to `out` as [x, y, z, yaw, scale] quintuples; returns the count (≤ max). Loaded chunks only.
+   */
+  near(t: number, center: THREE.Vector3, radius: number, out: number[], max: number, offX: number, offZ: number): number {
+    out.length = 0;
+    if (!(radius > 0) || t < 0) return 0;
+    const ax = center.x + offX, az = center.z + offZ;
+    const r2 = radius * radius;
+    const c0 = Math.floor((ax - radius) / CH), c1 = Math.floor((ax + radius) / CH);
+    const r0 = Math.floor((az - radius) / CH), r1 = Math.floor((az + radius) / CH);
+    let n = 0;
+    for (let cz = r0; cz <= r1 && n < max; cz++) {
+      for (let cx = c0; cx <= c1 && n < max; cx++) {
+        const D = this.chunks.get(ck(cx, cz))?.data;
+        if (!D || t >= D.counts.length) continue;
+        const cnt: number = D.counts[t];
+        const off: number = D.offsets[t];
+        const M2 = D.mats;
+        for (let i = 0; i < cnt && n < max; i++) {
+          const o = (off + i) * ST_MAT;
+          if (M2[o] === 0 && M2[o + 5] === 0 && M2[o + 10] === 0) continue;
+          const x = cx * CH + M2[o + 12], z = cz * CH + M2[o + 14];
+          const dx = x - ax, dz = z - az;
+          if (dx * dx + dz * dz > r2) continue;
+          out.push(x - offX, M2[o + 13], z - offZ, Math.atan2(M2[o + 8], M2[o + 10]), Math.sqrt(M2[o] * M2[o] + M2[o + 2] * M2[o + 2]));
+          n++;
+        }
+      }
+    }
+    return n;
   }
 
   /** Instanced buckets of a type need a rebuild (structures are updated instance by instance). */
@@ -1542,7 +1692,7 @@ export class ScatterRenderer {
       return;
     }
     const mats = this.mats;
-    const mat = recipe.mat === 'foliage' ? mats.foliage : recipe.mat === 'rock' ? mats.rock : recipe.mat === 'glow' ? mats.glow : recipe.mat === 'glass' ? mats.glass : mats.solid;
+    const mat = recipe.mat === 'foliage' ? mats.foliage : recipe.mat === 'rock' ? mats.rock : recipe.mat === 'glow' ? mats.glow : recipe.mat === 'glass' ? mats.glass : recipe.mat === 'rotor' ? mats.rotor : mats.solid;
     const B = CONFIG.terrain.biomes;
     const lods: (0 | 1 | 2)[] = recipe.lods === 3 ? [0, 1, 2] : [0];
     const list: MBucket[] = [];

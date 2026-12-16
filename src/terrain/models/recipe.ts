@@ -116,11 +116,19 @@ export function buildRecipe(recipe: ModelRecipe, lod: 0 | 1 | 2, key: string): B
       }
     } else console.warn(`[terrain] model builder "${recipe.builder}" not found (src/terrain/models/builders/${recipe.builder}.ts)`);
   }
+  const parts = recipe.parts?.length ? recipe.parts : [{ prim: 'ico', size: [recipe.height * 0.4], at: [0, recipe.height * 0.4, 0], color: 0xff00ff } as ModelPart];
+  return finishBuilt(partsGeometry(parts, lod, key, rand, recipe.mat === 'glow'), recipe);
+}
+
+/**
+ * B02 · primitives → one flat-shaded non-indexed geometry (position, normal, linear colour, + `aGlow` when `glow`):
+ * the recipe path, exported for builders that compose parts procedurally (silo, windmill). `rand` = the LOD's PRNG.
+ */
+export function partsGeometry(parts: ModelPart[], lod: 0 | 1 | 2, key: string, rand: () => number, glow = false): THREE.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const col: number[] = [];
   const glw: number[] = [];
-  const parts = recipe.parts?.length ? recipe.parts : [{ prim: 'ico', size: [recipe.height * 0.4], at: [0, recipe.height * 0.4, 0], color: 0xff00ff } as ModelPart];
   const jkey = randFor(key)();
   for (let pi = 0; pi < parts.length; pi++) {
     const p = parts[pi];
@@ -149,7 +157,7 @@ export function buildRecipe(recipe: ModelRecipe, lod: 0 | 1 | 2, key: string): B
     g.computeVertexNormals(); // non-indexed → face normals (flat, low-poly)
     const N = g.getAttribute('normal') as THREE.BufferAttribute;
     _c.set(p.color); // sRGB hex → linear working colour (like the legacy models)
-    const glow = Math.max(0, Math.min(1, p.glow ?? 0));
+    const gl = Math.max(0, Math.min(1, p.glow ?? 0));
     for (let i = 0; i < P.count; i += 3) {
       // per-face shade: darker undersides + a little random variation (reads as facets)
       const ny = (N.getY(i) + N.getY(i + 1) + N.getY(i + 2)) / 3;
@@ -158,7 +166,7 @@ export function buildRecipe(recipe: ModelRecipe, lod: 0 | 1 | 2, key: string): B
         pos.push(P.getX(i + v), P.getY(i + v), P.getZ(i + v));
         nor.push(N.getX(i + v), N.getY(i + v), N.getZ(i + v));
         col.push(_c.r * k, _c.g * k, _c.b * k);
-        glw.push(glow);
+        glw.push(gl);
       }
     }
     g.dispose();
@@ -167,8 +175,8 @@ export function buildRecipe(recipe: ModelRecipe, lod: 0 | 1 | 2, key: string): B
   out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  if (recipe.mat === 'glow') out.setAttribute('aGlow', new THREE.Float32BufferAttribute(glw, 1));
-  return finishBuilt(out, recipe);
+  if (glow) out.setAttribute('aGlow', new THREE.Float32BufferAttribute(glw, 1));
+  return out;
 }
 
 /** Normalise a built geometry: non-indexed, colour + normal present, aGlow iff the glow material. */

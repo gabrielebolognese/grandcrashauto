@@ -59,8 +59,9 @@ LEGACY[ST.palm] = { breaks: 'topple', collider: 'trunk', ignite: -1, height: 9, 
 LEGACY[ST.boulder] = { breaks: 'shatter', collider: 'hull', height: 3, tough: 2.2, through: 0.3, material: 'rock', look: 'stone', color: 0x9a948c };
 LEGACY[ST.hay] = { breaks: 'pop', collider: 'none', ignite: 18, height: 1.6, material: 'foliage', look: 'foliage', touch: true, color: 0xe2c46a };
 
-const MAT_BREAK: Record<ModelRecipe['mat'], BreakMode> = { foliage: 'topple', rock: 'shatter', glass: 'shatter', glow: 'pop', solid: 'squash' };
-const MAT_SURF: Record<ModelRecipe['mat'], SurfaceMaterial> = { foliage: 'wood', rock: 'rock', glass: 'glass', glow: 'plastic', solid: 'concrete' };
+// rotor (B02 windmill sails): breaks only with the thing it is attached to (COMPANIONS)
+const MAT_BREAK: Record<ModelRecipe['mat'], BreakMode> = { foliage: 'topple', rock: 'shatter', glass: 'shatter', glow: 'pop', solid: 'squash', rotor: 'none' };
+const MAT_SURF: Record<ModelRecipe['mat'], SurfaceMaterial> = { foliage: 'wood', rock: 'rock', glass: 'glass', glow: 'plastic', solid: 'concrete', rotor: 'wood' };
 
 function lookOfRecipe(key: string, r: ModelRecipe, mode: BreakMode): DebrisLook {
   if (mode === 'pop') return key.startsWith('candy') ? 'candy' : 'voxel';
@@ -98,6 +99,8 @@ function colorOf(r: ModelRecipe): number {
 
 /** First rule per model type, draw radius (max over rules) and the model types of each biome. */
 export const MODEL_RULE: (ScatterRule | null)[] = new Array(MODEL_COUNT).fill(null);
+/** B02: companion model types per type (`ScatterRule.attach`: windmill → its sails); instance i pairs with instance i. */
+export const COMPANIONS: (number[] | null)[] = new Array(MODEL_COUNT).fill(null);
 export const MODEL_RADIUS = new Float32Array(MODEL_COUNT);
 export const BIOME_MODELS: number[][] = BIOMES.map(() => []);
 {
@@ -112,6 +115,14 @@ export const BIOME_MODELS: number[][] = BIOMES.map(() => []);
         if (!MODEL_RULE[t]) MODEL_RULE[t] = r;
         MODEL_RADIUS[t] = Math.max(MODEL_RADIUS[t], r.radius);
         add(t);
+        for (const a of r.attach ?? []) {
+          const ct = modelIndex(d.key, a.model);
+          if (ct < 0) continue;
+          const list = (COMPANIONS[t] ??= []);
+          if (!list.includes(ct)) list.push(ct);
+          MODEL_RADIUS[ct] = Math.max(MODEL_RADIUS[ct], r.radius);
+          add(ct);
+        }
       }
     }
     for (const cl of d.clusters) for (const p of cl.parts) add(modelIndex(d.key, p.model));
@@ -145,7 +156,7 @@ export const BEHAVIOUR: readonly ModelBehaviour[] = MODEL_KEYS.map((key, t): Mod
   const breaks = rule?.breaks ?? r.breaks ?? MAT_BREAK[r.mat];
   const collider = rule?.collider ?? r.collider ?? (ST_IS_STRUCTURE[t] ? 'box' : 'none');
   const [trunkR, trunkH] = trunkOf(r);
-  const tough = Math.max(1, Math.min(8, r.height / 9));
+  const tough = r.tough !== undefined ? Math.max(0.5, Math.min(8, r.tough)) : Math.max(1, Math.min(8, r.height / 9));
   return {
     ...base,
     breaks,

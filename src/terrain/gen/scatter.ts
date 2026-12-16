@@ -1,12 +1,12 @@
 import { CONFIG } from '../../config';
 import { BIOMES, mixOn } from '../biomes/registry';
-import type { BiomeDef, ClusterRule, GenSample, ScatterRule } from '../biomes/types';
+import type { BiomeDef, ClusterRule, FarmlandSpec, GenSample, ScatterRule } from '../biomes/types';
 import { climate, cropOf, CROP_FALLOW, CROP_PASTURE, CROP_WHEAT, farmMaskAt, FIELD_BLOCK, fieldAt, fieldBlock, forestAt, type FieldBlock } from './biome';
 import { CorridorSet } from './carve';
 import { beginGenRect, endGenRect, features, genFromInfo, newGen, newInfo, sampleTerrain, SEA_WALL_Z, type TerrainInfo } from './height';
 import { hash2, mix, noiseFor, sstep } from './noise';
 import { MODEL_COUNT, modelIndex, ST, ST_MAT, type ScatterData } from './scatterTypes';
-import { TEMPERATE_SCATTER } from './temperate';
+import { farmMaskW, ORCHARD, orchardField, TEMPERATE_SCATTER } from './temperate';
 
 /**
  * Seeded scatter for one 128 m chunk (runs in a worker): trees, bushes, rocks, fences, farmsteads, suburb houses,
@@ -132,6 +132,8 @@ interface CRule {
   rule: ScatterRule;
   salt: number;
   type: number;
+  /** B02: companion models placed with every instance (type, offset in model space). */
+  attach: { type: number; at: [number, number, number] }[] | null;
   /** density × cell area / 10000 (probability at mask 1) */
   p: number;
   tints: number[] | null; // r, g, b triples 0..1
@@ -147,7 +149,13 @@ interface CCluster {
   parts: { type: number; at: [number, number]; yaw: number; scale: number }[];
 }
 interface CDef {
+  /** Runs the legacy temperate generator (the temperate default, or a B02-style farmland def under its own rules). */
   temperate: boolean;
+  /** B02: the def's own farmland (farm weight, field top, orchards, farmsteads, silos); null = today's fields. */
+  fields: FarmlandSpec | null;
+  /** B02: silo model type (−1 = none), orchard tints (rgb triples 0..1). */
+  siloType: number;
+  orchardTints: number[] | null;
   fine: CRule[];
   coarse: CRule[];
   fineMax: number;
@@ -156,10 +164,11 @@ interface CDef {
 }
 
 function compileDef(d: BiomeDef): CDef {
-  const temperate = d.scatter === TEMPERATE_SCATTER;
+  const fields = d.farmland ?? null;
+  const temperate = d.scatter === TEMPERATE_SCATTER || !!fields;
   const fine: CRule[] = [];
   const coarse: CRule[] = [];
-  const rules = temperate ? [] : d.scatter;
+  const rules = d.scatter === TEMPERATE_SCATTER ? [] : d.scatter;
   for (let k = 0; k < rules.length; k++) {
     const r = rules[k];
     const type = modelIndex(d.key, r.model);
@@ -169,10 +178,17 @@ function compileDef(d: BiomeDef): CDef {
     }
     const coarseGrid = r.grid === 'coarse';
     const tints = r.tints?.length ? r.tints.flatMap((h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255]) : null;
+    let attach: CRule['attach'] = null;
+    for (const a of r.attach ?? []) {
+      const at = modelIndex(d.key, a.model);
+      if (at < 0) console.warn(`[biomes] ${d.id} ${d.key}: scatter rule ${k} attaches unknown model "${a.model}", skipped`);
+      else (attach ??= []).push({ type: at, at: a.at });
+    }
     const c: CRule = {
       rule: r,
       salt: SALT_RULE + 7 * k,
       type,
+      attach,
       p: (Math.max(0, r.density) * (coarseGrid ? COARSE_AREA : FINE_AREA)) / 10000,
       tints,
       slo: r.slope?.[0] ?? 0.6,
@@ -194,7 +210,10 @@ function compileDef(d: BiomeDef): CDef {
     if (parts.length) clusters.push({ rule: cl, salt: SALT_CLUSTER + 7 * k, parts });
   });
   const sum = (l: CRule[]) => l.reduce((a, c) => a + c.p, 0);
-  return { temperate, fine, coarse, fineMax: sum(fine), coarseMax: sum(coarse), clusters };
+  const siloType = fields?.silos ? modelIndex(d.key, fields.silos.model) : -1;
+  if (fields?.silos && siloType < 0) console.warn(`[biomes] ${d.id} ${d.key}: farmland silo model "${fields.silos.model}" unknown`);
+  const orchardTints = fields?.orchardTints?.length ? fields.orchardTints.flatMap((h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255]) : null;
+  return { temperate, fields, siloType, orchardTints, fine, coarse, fineMax: sum(fine), coarseMax: sum(coarse), clusters };
 }
 
 /** Compiled defs (same order as BIOMES; identical in every worker). */
@@ -217,11 +236,11 @@ const temperateAt = (info: TerrainInfo) => CDEFS[info.ba]?.temperate ?? true;
  * One candidate of a rule cascade: the first rule (in def order) whose cumulative probability covers r0 places its
  * model. Masks see the GenSample at the point, the ground height and the normal Y (2 probes).
  */
-function ruleCandidate(out: Out, corr: CorridorSet, rules: CRule[], max: number, ax: number, az: number, h: number, gx: number, gz: number, r0: number, x0: number, z0: number, seed: number): void {
-  if (r0 >= max || INFO.flat < 6) return;
-  if (INFO.lake === INFO.lake && h < INFO.lake + 0.5) return;
-  if (INFO.riverLevel === INFO.riverLevel && h < INFO.riverLevel + 0.9) return;
-  if (excluded(ax, az, INFO, seed, 0)) return;
+function ruleCandidate(out: Out, corr: CorridorSet, rules: CRule[], max: number, ax: number, az: number, h: number, gx: number, gz: number, r0: number, x0: number, z0: number, seed: number): boolean {
+  if (r0 >= max || INFO.flat < 6) return false;
+  if (INFO.lake === INFO.lake && h < INFO.lake + 0.5) return false;
+  if (INFO.riverLevel === INFO.riverLevel && h < INFO.riverLevel + 0.9) return false;
+  if (excluded(ax, az, INFO, seed, 0)) return false;
   const e = corr.empty ? 1e9 : corr.edgeDistance(ax, az);
   const hx = groundAt(corr, ax + 1.5, az, PROBE, seed);
   const hz = groundAt(corr, ax, az + 1.5, PROBE, seed);
@@ -241,10 +260,11 @@ function ruleCandidate(out: Out, corr: CorridorSet, rules: CRule[], max: number,
     if (p <= 0) continue;
     if (r0 < acc + p) {
       placeRule(out, c, ax - x0, h, az - z0, gx, gz, seed);
-      return;
+      return true;
     }
     acc += p;
   }
+  return false;
 }
 
 function placeRule(out: Out, c: CRule, lx: number, h: number, lz: number, gx: number, gz: number, seed: number): void {
@@ -266,7 +286,18 @@ function placeRule(out: Out, c: CRule, lx: number, h: number, lz: number, gx: nu
     b *= T[ti + 2];
   }
   const y = h - (R.sink ?? 0) * sc;
-  out.trsTilt(c.type, lx, y, lz, yaw, tilt, sc, sc * ys, sc, r, gg, b, hash2(seed, gx, gz, s0 + 4));
+  // things with companions keep rank 0: structures ignore the quality density, their companions' buckets must too
+  const rank = c.attach ? 0 : hash2(seed, gx, gz, s0 + 4);
+  out.trsTilt(c.type, lx, y, lz, yaw, tilt, sc, sc * ys, sc, r, gg, b, rank);
+  if (c.attach) {
+    // B02 companions (windmill sails): same yaw / scale / tint / rank, so instance i of each type pairs up after pack
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    for (const A of c.attach) {
+      const [ox, oy, oz] = A.at;
+      out.trs(A.type, lx + (cy * ox + sy * oz) * sc, y + oy * sc * ys, lz + (-sy * ox + cy * oz) * sc, yaw, sc, sc * ys, sc, r, gg, b, rank);
+    }
+  }
 }
 
 /** ClusterRules of the biomes present at the chunk centre: ≤ 1 per rule per chunk, on fairly flat ground. */
@@ -354,6 +385,7 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
       const ax = x0 + (i + 0.1 + 0.8 * hash2(seed, gx, gz, 502)) * step;
       const az = z0 + (j + 0.1 + 0.8 * hash2(seed, gx, gz, 503)) * step;
       const h = groundAt(corr, ax, az, INFO, seed);
+      let FD: FarmlandSpec | null = null;
       if (mixed) {
         // W03: this candidate's biome; non-temperate defs run their own rule cascade
         const D = CDEFS[pickBiome(INFO, seed, gx, gz, 499)];
@@ -361,6 +393,9 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
           if (D.fine.length) ruleCandidate(out, corr, D.fine, D.fineMax, ax, az, h, gx, gz, r0, x0, z0, seed);
           continue;
         }
+        // B02: a farmland def's own rules first (their own hash), then today's cover with its fields
+        if (D && D.fine.length && ruleCandidate(out, corr, D.fine, D.fineMax, ax, az, h, gx, gz, hash2(seed, gx, gz, 498), x0, z0, seed)) continue;
+        if (D) FD = D.fields;
       }
       if (INFO.flat < 6 || h < 0.6) continue;
       if (INFO.lake === INFO.lake && h < INFO.lake + 0.5) continue;
@@ -379,7 +414,9 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
       const gzs = (hz - h) / 1.5;
       const ny = 1 / Math.sqrt(1 + gxs * gxs + gzs * gzs);
       const sub = 1 - sstep(450, 1700, INFO.city);
-      const farm = farmMaskAt(ax, az, seed) * sstep(0.955, 0.985, ny) * (1 - sstep(70, 170, h)) * sstep(110, 260, INFO.coast) * (1 - INFO.mtn) * (1 - sub);
+      const farm = FD
+        ? farmMaskW(ax, az, seed, FD.farm) * sstep(0.955, 0.985, ny) * (1 - sstep(FD.fieldTop[0], FD.fieldTop[1], h)) * sstep(110, 260, INFO.coast) * (1 - INFO.mtn * FD.fieldMtn) * (1 - sub)
+        : farmMaskAt(ax, az, seed) * sstep(0.955, 0.985, ny) * (1 - sstep(70, 170, h)) * sstep(110, 260, INFO.coast) * (1 - INFO.mtn) * (1 - sub);
       const treeLine = sstep(760, 640, h + (hash2(seed, gx, gz, 505) - 0.5) * 60);
       const steep = sstep(0.8, 0.6, ny);
       const rocky = Math.max(steep, sstep(700, 860, h)) + sstep(0.4, 0.24, cl.moist) * sstep(70, 210, h) * 0.5;
@@ -453,17 +490,19 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
     clusters(out, corr, cx, cz, seed);
   }
 
-  // ── farmsteads (house + barn + yard fence + hay) ──
-  if (hash2(seed, cx, cz, 520) < 0.17 && CEN.coast > 260 && CEN.mtn < 0.2 && CEN.flat > 300) {
+  // ── farmsteads (house + barn + yard fence + hay; B02 farmland: more of them, with a row of silos) ──
+  const CD = mixed ? CDEFS[CEN.ba] : undefined;
+  const CF = CD?.fields ?? null;
+  if (hash2(seed, cx, cz, 520) < (CF ? CF.farmsteads : 0.17) && CEN.coast > 260 && (CF ? CEN.mtn * CF.fieldMtn : CEN.mtn) < 0.2 && CEN.flat > 300) {
     const px = x0 + 34 + 60 * hash2(seed, cx, cz, 521);
     const pz = z0 + 34 + 60 * hash2(seed, cx, cz, 522);
-    const fm = farmMaskAt(px, pz, seed);
+    const fm = CF ? farmMaskW(px, pz, seed, CF.farm) : farmMaskAt(px, pz, seed);
     const h = groundAt(corr, px, pz, INFO, seed);
     const hx = groundAt(corr, px + 12, pz, PROBE, seed);
     const hz = groundAt(corr, px, pz + 12, PROBE, seed);
     const flatOk = Math.abs(hx - h) < 1.2 && Math.abs(hz - h) < 1.2;
     const e = corr.empty ? 1e9 : corr.edgeDistance(px, pz);
-    if (fm > 0.55 && flatOk && e > 30 && h > 1 && h < 170 && INFO.lake !== INFO.lake && temperateAt(INFO) && !excluded(px, pz, INFO, seed, 20)) {
+    if (fm > 0.55 && flatOk && e > 30 && h > 1 && h < (CF ? CF.fieldTop[1] : 170) && INFO.lake !== INFO.lake && temperateAt(INFO) && !excluded(px, pz, INFO, seed, 20)) {
       const fi = fieldAt(px, pz, seed);
       const yaw = fi.block.angle + (hash2(seed, cx, cz, 523) < 0.5 ? 0 : Math.PI / 2);
       const c = Math.cos(yaw);
@@ -473,6 +512,25 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
       out.trs(ST.farmhouse, px - x0, h - 0.1, pz - z0, yaw, 1, 1, 1, 1, 1, 1, rank);
       const [bx, bz] = loc(22, 4);
       out.trs(ST.barn, bx - x0, groundAt(corr, bx, bz, PROBE, seed) - 0.1, bz - z0, yaw + Math.PI / 2, 1, 1, 1, 1, 1, 1, rank);
+      // B02: a row of silos just outside the yard fence, behind the barn (18–32 m: the grain-dust chain of the farm)
+      const SL = CF?.silos;
+      if (SL && CD && CD.siloType >= 0) {
+        const cnt = SL.count[0] + Math.floor(hash2(seed, cx, cz, 526) * (SL.count[1] - SL.count[0] + 1));
+        let sz = -9;
+        let prevR = 0;
+        for (let k = 0; k < cnt; k++) {
+          const ss = SL.scale[0] + (SL.scale[1] - SL.scale[0]) * hash2(seed, cx, cz, 527 + k);
+          const r = 3.2 * ss; // silo radius at scale 1 ≈ 3.2 m (incl. its base ring)
+          sz += (k ? prevR + 1.1 : 0) + r;
+          prevR = r;
+          const [qx, qz] = loc(36 + r, sz);
+          const qy = groundAt(corr, qx, qz, PROBE, seed);
+          if (PROBE.flat < 30 || qy < 1 || (PROBE.lake === PROBE.lake && qy < PROBE.lake + 1)) break;
+          if (!corr.empty && corr.edgeDistance(qx, qz) < r + 4) break;
+          const tint = 0.94 + 0.1 * hash2(seed, cx, cz, 532 + k);
+          out.trs(CD.siloType, qx - x0, qy - 0.15, qz - z0, yaw + k * 1.3, ss, ss, ss, tint, tint, tint * 1.01, rank);
+        }
+      }
       // yard trees
       for (let k = 0; k < 3; k++) {
         const [tx, tz] = loc(-14 + 8 * k + 4 * hash2(seed, cx, cz, 530 + k), -15 - 4 * hash2(seed, cx, cz, 540 + k));
@@ -600,8 +658,78 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
   // ── power lines (pylons + cable spans) ──
   powerLines(out, corr, cx, cz, seed);
 
+  // ── B02: orchards (rows of fruit trees in a share of the fields) ──
+  if (CF && CF.orchards > 0 && CEN.coast > 150 && CEN.flat > 200) orchards(out, corr, x0, z0, seed, CF);
+
   // ── pasture fences along field borders ──
-  if (CEN.coast > 150 && CEN.mtn < 0.3 && CEN.flat > 200) fences(out, corr, x0, z0, seed);
+  if (CEN.coast > 150 && (CF ? CEN.mtn * CF.fieldMtn : CEN.mtn) < 0.3 && CEN.flat > 200) fences(out, corr, x0, z0, seed);
+}
+
+// ─────────────────────────────── B02 · orchards ───────────────────────────────
+
+const OB: FieldBlock = { bi: 0, bj: 0, angle: 0, cos: 1, sin: 0, W: 50, L: 90, salt: 0 };
+/** Fruit trees (the round tree, small) on a 6 × 7 m lattice in the orchard fields of a farmland def's blocks. */
+function orchards(out: Out, corr: CorridorSet, x0: number, z0: number, seed: number, CF: FarmlandSpec): void {
+  const bi0 = Math.floor(x0 / FIELD_BLOCK);
+  const bi1 = Math.floor((x0 + CH) / FIELD_BLOCK);
+  const bj0 = Math.floor(z0 / FIELD_BLOCK);
+  const bj1 = Math.floor((z0 + CH) / FIELD_BLOCK);
+  const { du, dv, inset } = ORCHARD;
+  for (let bj = bj0; bj <= bj1; bj++) {
+    for (let bi = bi0; bi <= bi1; bi++) {
+      const B = fieldBlock(seed, bi, bj, OB);
+      let umin = 1e18, umax = -1e18, vmin = 1e18, vmax = -1e18;
+      for (const [x, z] of [[x0, z0], [x0 + CH, z0], [x0, z0 + CH], [x0 + CH, z0 + CH]]) {
+        const u = x * B.cos + z * B.sin;
+        const v = -x * B.sin + z * B.cos;
+        if (u < umin) umin = u;
+        if (u > umax) umax = u;
+        if (v < vmin) vmin = v;
+        if (v > vmax) vmax = v;
+      }
+      const nu = Math.max(0, Math.floor((B.W - 2 * inset) / du));
+      const nv = Math.max(0, Math.floor((B.L - 2 * inset) / dv));
+      for (let fj = Math.floor(vmin / B.L); fj <= Math.floor(vmax / B.L); fj++) {
+        for (let fi = Math.floor(umin / B.W); fi <= Math.floor(umax / B.W); fi++) {
+          // cheap field test first (the chunk centre's farmland); each tree re-checks the def at its own point
+          if (!orchardField(seed, B, fi, fj, CF.orchards)) continue;
+          for (let kv = 0; kv <= nv; kv++) {
+            const v = fj * B.L + inset + kv * dv;
+            if (v < vmin - 1 || v > vmax + 1) continue;
+            for (let ku = 0; ku <= nu; ku++) {
+              const u = fi * B.W + inset + ku * du;
+              const px = u * B.cos - v * B.sin;
+              const pz = u * B.sin + v * B.cos;
+              if (px < x0 || px >= x0 + CH || pz < z0 || pz >= z0 + CH) continue;
+              if (Math.floor(px / FIELD_BLOCK) !== bi || Math.floor(pz / FIELD_BLOCK) !== bj) continue;
+              const h = groundAt(corr, px, pz, INFO, seed);
+              const D = CDEFS[INFO.ba];
+              const F = D?.fields;
+              if (!F || !orchardField(seed, B, fi, fj, F.orchards)) continue;
+              if (INFO.flat < 200 || h < 1 || h > F.fieldTop[0] + 40 || INFO.coast < 150) continue;
+              if (INFO.lake === INFO.lake && h < INFO.lake + 1) continue;
+              if (INFO.riverLevel === INFO.riverLevel && h < INFO.riverLevel + 1.5) continue;
+              if (farmMaskW(px, pz, seed, F.farm) < 0.6) continue;
+              const e = corr.empty ? 1e9 : corr.edgeDistance(px, pz);
+              if (e < 7 || excluded(px, pz, INFO, seed, 0)) continue;
+              const g1 = hash2(seed, Math.floor(px * 4), Math.floor(pz * 4), 940);
+              const sc = (F.orchardScale?.[0] ?? 0.42) + ((F.orchardScale?.[1] ?? 0.52) - (F.orchardScale?.[0] ?? 0.42)) * g1;
+              const T = D.orchardTints;
+              let r = 1, g = 1, b = 1;
+              if (T) {
+                const ti = Math.min(T.length / 3 - 1, Math.floor(hash2(seed, fi, fj, 941 + B.salt) * (T.length / 3))) * 3;
+                const k = 0.92 + 0.16 * hash2(seed, Math.floor(px * 4), Math.floor(pz * 4), 942);
+                r = T[ti] * k;
+                g = T[ti + 1] * k;
+                b = T[ti + 2] * k;
+              }
+              out.trs(ST.round, px - x0, h - 0.15, pz - z0, g1 * 6.28, sc, sc * 0.95, sc, r, g, b, hash2(seed, Math.floor(px * 4), Math.floor(pz * 4), 943));
+            }
+          }
+        }
+      }
+    }
+  }
 }
 
 // ─────────────────────────────── power lines ───────────────────────────────
@@ -730,8 +858,9 @@ function fences(out: Out, corr: CorridorSet, x0: number, z0: number, seed: numbe
             if (mx < x0 || mx >= x0 + CH || mz < z0 || mz >= z0 + CH) continue;
             if (Math.floor(mx / FIELD_BLOCK) !== bi || Math.floor(mz / FIELD_BLOCK) !== bj) continue;
             const y0 = groundAt(corr, px, pz, INFO, seed);
-            const fm = farmMaskAt(mx, mz, seed);
-            if (fm < 0.6 || INFO.flat < 200 || y0 < 1 || y0 > 165 || INFO.coast < 120 || !temperateAt(INFO)) continue;
+            const FF = CDEFS[INFO.ba]?.fields; // B02: the farmland's own fields reach higher and further
+            const fm = FF ? farmMaskW(mx, mz, seed, FF.farm) : farmMaskAt(mx, mz, seed);
+            if (fm < 0.6 || INFO.flat < 200 || y0 < 1 || y0 > (FF ? FF.fieldTop[1] - 5 : 165) || INFO.coast < 120 || !temperateAt(INFO)) continue;
             const e = corr.empty ? 1e9 : corr.edgeDistance(mx, mz);
             if (e < 5) continue;
             const y1 = groundAt(corr, qx, qz, PROBE, seed);

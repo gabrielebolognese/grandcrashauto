@@ -1,5 +1,5 @@
 import { CONFIG } from '../../config';
-import type { GenSample, ScatterRule, ShadeIn, ShadeOut } from '../biomes/types';
+import type { FieldOptions, GenSample, ScatterRule, ShadeIn, ShadeOut } from '../biomes/types';
 import { BIOME, SURF } from './codes';
 import { hash2, mix, noiseFor, sstep } from './noise';
 
@@ -148,6 +148,37 @@ export function farmMaskAt(ax: number, az: number, seed = CONFIG.game.seed): num
   return sstep(-0.3, 0.05, n.n(ax / 3800 + 77.7, az / 3800 - 11.1));
 }
 
+/**
+ * B02 · the farm mask of a def with farm weight `w` (FieldOptions.farm): the regional noise shifted by (w − 1), so
+ * 1.35 turns ~90 % of the land into fields. w = 1 is exactly `farmMaskAt` (today's land stays byte-identical).
+ */
+export function farmMaskW(ax: number, az: number, seed: number, w: number): number {
+  if (w === 1) return farmMaskAt(ax, az, seed);
+  const n = noiseFor(seed);
+  return sstep(-0.3, 0.05, n.n(ax / 3800 + 77.7, az / 3800 - 11.1) + (w - 1));
+}
+
+/** Today's fields (temperate defs): every B02 option at its neutral value. */
+export const TEMPERATE_FIELDS: FieldOptions = { farm: 1, fieldTop: [70, 170], fieldMtn: 1, orchards: 0 };
+
+/** B02 · is field (fi, fj) of block B an orchard (a share `p` of the fields)? Shared by the shade and the scatter. */
+export function orchardField(seed: number, B: FieldBlock, fi: number, fj: number, p: number): boolean {
+  return p > 0 && hash2(seed, fi, fj, 907 + B.salt) < p;
+}
+/** B02 · orchard tree lattice inside a field (m): along u every 6 m, rows every 7 m, inset from the field edges. */
+export const ORCHARD = { du: 6, dv: 7, inset: 3.5 } as const;
+
+/**
+ * D05 fire data (B02): how well an ABSOLUTE point burns as a field, 0..1: wheat / fallow 1, canola 0.8, corn 0.7, olive
+ * meadow 0.6, pasture 0.5, green crops 0.3, ploughed 0. −1 = not a field (no farm mask here: use your own default).
+ * `farm` = the farm-mask weight of the biome there (`fieldFuelAt` in gen/fieldFuel.ts looks it up; B02 = 1.35).
+ */
+export function fieldFuel(ax: number, az: number, seed = CONFIG.game.seed, farm = 1): number {
+  if (farmMaskW(ax, az, seed, farm) < 0.5) return -1;
+  return CROP_FUEL[fieldAt(ax, az, seed).crop] ?? 0.5;
+}
+const CROP_FUEL = [1.0, 0.3, 0.8, 0.3, 0, 0.5, 1.0, 0.7, 0.6];
+
 // ─────────────────────────────── height ───────────────────────────────
 
 /**
@@ -181,6 +212,23 @@ export function temperateHeight(g: GenSample): number {
   return 1.0 + 1.2 * relief + hills + detail + mount;
 }
 
+/**
+ * B02 · today's land reshaped: the mountain mask × `mountains` and the rolling hills × `hills` (g is restored before
+ * returning), then heights above `cap` eased toward cap + capSoft (tanh). Farmland: 0.3 / 0.8 / 110 / 70 → rolling
+ * country, never above ~180 m.
+ */
+export function temperateHeightWith(g: GenSample, mountains: number, hills: number, cap = 0, capSoft = 1): number {
+  const m = g.mtn;
+  const a = g.hillAmp;
+  g.mtn = m * mountains;
+  g.hillAmp = a * hills;
+  let h = temperateHeight(g);
+  g.mtn = m;
+  g.hillAmp = a;
+  if (cap > 0 && h > cap) h = cap + capSoft * Math.tanh((h - cap) / capSoft);
+  return h;
+}
+
 // ─────────────────────────────── shade ───────────────────────────────
 
 let cr = 0;
@@ -210,6 +258,12 @@ function blend(c: RGB, t: number): void {
  * peaks / sea cliffs. Beaches, dunes, rivers, lakes and road corridors are the shared branches in biome.ts.
  */
 export function temperateShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
+  temperateShadeWith(g, s, out, TEMPERATE_FIELDS);
+}
+
+/** B02 · `temperateShade` with a def's own fields (farm weight, field top, mountain factor, orchards). */
+const ORCHARD_GRASS: RGB = hex(0x7fae55);
+export function temperateShadeWith(g: GenSample, s: ShadeIn, out: ShadeOut, o: FieldOptions): void {
   const n = g.n;
   const ax = g.ax;
   const az = g.az;
@@ -238,7 +292,7 @@ export function temperateShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
 
   // ── suburbs (lawns) / farmland patchwork ──
   const sub = (1 - sstep(450, 1700, g.city)) * sstep(0.95, 0.99, ny);
-  const farm = farmMaskAt(ax, az, seed) * sstep(0.955, 0.985, ny) * (1 - sstep(70, 170, h)) * sstep(110, 260, c) * (1 - g.mtn) * (1 - sub);
+  const farm = farmMaskW(ax, az, seed, o.farm) * sstep(0.955, 0.985, ny) * (1 - sstep(o.fieldTop[0], o.fieldTop[1], h)) * sstep(110, 260, c) * (1 - g.mtn * o.fieldMtn) * (1 - sub);
   if (sub > 0.05) {
     blend(PAL.lawn, sub * 0.8);
     if (sub > 0.5) biome = BIOME.suburbs;
@@ -247,13 +301,26 @@ export function temperateShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
     const f = fieldAt(ax, az, seed);
     let crop = CROPS[f.crop];
     let cropSurf: number = f.crop === 4 ? SURF.dirt : SURF.grass;
+    const orchard = o.orchards > 0 && orchardField(seed, f.block, f.fi, f.fj, o.orchards);
+    if (orchard) {
+      crop = ORCHARD_GRASS;
+      cropSurf = SURF.grass;
+    }
     const hedge = f.hedge && cell <= 4 && f.edge < cell * 0.55 + 0.2;
     if (hedge) {
       crop = PAL.hedge;
       cropSurf = SURF.grass;
     }
     blend(crop, farm);
-    if (!hedge && cell <= 4 && CROP_STRIPED[f.crop] && farm > 0.5) {
+    if (orchard && !hedge && cell <= 4 && farm > 0.5) {
+      // darker mown strips under the tree rows
+      const rv = (f.v - f.fj * f.block.L - ORCHARD.inset) / ORCHARD.dv;
+      if (Math.abs(rv - Math.round(rv)) < 0.2) {
+        cr *= 0.9;
+        cg *= 0.9;
+        cb *= 0.9;
+      }
+    } else if (!hedge && cell <= 4 && CROP_STRIPED[f.crop] && farm > 0.5) {
       const row = (f.u / 3.2) - Math.floor(f.u / 3.2);
       if (row < 0.5) {
         cr *= 0.93;

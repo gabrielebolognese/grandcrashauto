@@ -115,6 +115,19 @@ declare module '../game/contracts' {
     riverSurges?(): readonly import('./Rivers').RiverSurge[];
     /** O01: river strip blocks loaded / drawn, triangles drawn, blocks pending in the workers. */
     riverStats?(): { blocks: number; drawn: number; tris: number; pending: number; surges: number };
+    /**
+     * B02 · a live module stages the breaks of a scatter model itself ('farmland.silo', 'farmland.windmill', 'hay'…):
+     * `fn` gets the breaking instance (LOCAL, REUSED object) and returns true to take it over (it vanishes with no
+     * default FX; its companions too); null removes the interceptor. false = unknown model key.
+     */
+    scatterIntercept?(model: string, fn: ((b: import('./Scatter').ScatterBreak) => boolean) | null): boolean;
+    /**
+     * B02 · standing instances of a scatter model within `radius` m of a LOCAL point (loaded chunks only): `out` gets
+     * [x, y, z, yaw, scale] per instance (LOCAL base points); returns the count (≤ max, default 64).
+     */
+    scatterNear?(model: string, center: THREE.Vector3, radius: number, out: number[], max?: number): number;
+    /** B02 · D05 fire data at a LOCAL point: field fuel 0..1 (wheat 1, canola 0.8, pasture 0.5, green 0.3, ploughed 0), −1 = not a field. */
+    fieldFuel?(x: number, z: number): number;
     /** W03-b · scatter colliders near the player: live count, built / removed / broken / wobbles, current radius. */
     scatterInfo?(): { colliders: number; built: number; removed: number; broken: number; wobbles: number; radius: number; hits: number; brokenThings: number } | null;
     /** W04: the horizon distance this frame (m): quality × (1 + agl / 3 km), cap 90 km, `horizon <km>` override. */

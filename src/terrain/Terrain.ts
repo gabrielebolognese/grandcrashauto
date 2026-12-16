@@ -41,7 +41,9 @@ import { resetGiantCaches } from './giants/gen';
 import { horizonDistance } from './horizon';
 import { SpireSeam } from './Seam';
 import type { SeamBlockData } from './gen/seam';
-import { ScatterRenderer } from './Scatter';
+import { ScatterRenderer, type ScatterInterceptor } from './Scatter';
+import { MODEL_KEYS } from './gen/scatterTypes';
+import { fieldFuelAt } from './gen/fieldFuel';
 import { ScatterColliders, type ScatterColTag } from './ScatterColliders';
 import { TileManager } from './TileManager';
 import { genOf, WorkerPool, type JobType } from './WorkerPool';
@@ -152,6 +154,8 @@ export class Terrain implements ITerrain {
     this.tiles.onLakes = (lakes) => this.features.addLakes(lakes, ctx.origin.offset.x, ctx.origin.offset.z);
     this.colliders = new ColliderChunks(ctx.physics, this.pool);
     this.scatter = new ScatterRenderer(ctx, this.pool, { foliage, rock, solid, rotor, glow, glass });
+    for (const [t, fn] of this.pendingIntercepts) this.scatter.setIntercept(t, fn); // B02: registered before init
+    this.pendingIntercepts.clear();
     this.scatterCols = new ScatterColliders(ctx, this.scatter);
     this.ring = new HorizonRing(terrainMat, this.pool);
     this.features = new Features(ctx.physics, solid, water);
@@ -468,6 +472,37 @@ export class Terrain implements ITerrain {
     if (!(g === g) || this.focus.y - g > T.height) return;
     this.touchV.set(dx / dt, 0, dz / dt);
     this.scatter.touchBreak(this.focus, T.radius, speed, this.touchV, off.x, off.z);
+  }
+
+  // ─────────────────────────────── B02 · live modules and the scatter ───────────────────────────────
+
+  private pendingIntercepts = new Map<number, ScatterInterceptor>();
+
+  /** B02: a live module stages the breaks of a scatter model itself (see api.ts). false = unknown model key. */
+  scatterIntercept(model: string, fn: ScatterInterceptor | null): boolean {
+    const t = MODEL_KEYS.indexOf(model);
+    if (t < 0) return false;
+    if (!this.scatter) {
+      if (fn) this.pendingIntercepts.set(t, fn);
+      else this.pendingIntercepts.delete(t);
+      return true;
+    }
+    this.scatter.setIntercept(t, fn);
+    return true;
+  }
+
+  /** B02: standing instances of a scatter model near a LOCAL point (see api.ts). */
+  scatterNear(model: string, center: THREE.Vector3, radius: number, out: number[], max = 64): number {
+    out.length = 0;
+    if (!this.scatter || this.suspended) return 0;
+    const off = this.ctx.origin.offset;
+    return this.scatter.near(MODEL_KEYS.indexOf(model), center, radius, out, max, off.x, off.z);
+  }
+
+  /** B02 · D05 fire data at a LOCAL point: 0..1 field fuel, −1 = not a field (see gen/fieldFuel.ts). */
+  fieldFuel(x: number, z: number): number {
+    const off = this.ctx.origin.offset;
+    return fieldFuelAt(x + off.x, z + off.z);
   }
 
   /** W03-b · D05 hook: standing trees within radius of a LOCAL point turn charred in place (see api.ts). */
