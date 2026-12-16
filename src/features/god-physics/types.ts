@@ -33,7 +33,7 @@ export interface PhysicsExtras {
   glassBreak: number;
   /** × linear drag on debris / props / wreck pieces / ragdolls (Feather World 3). */
   drag: number;
-  /** × desktop body caps (Heavy Metal 1.5; TODO(Z05): ctx.physicsBudget). */
+  /** × body caps (Heavy Metal 1.5): D01 desktop debris + CONFIG.physics.budget.capScale (Z05). */
   bodyCaps: number;
 }
 

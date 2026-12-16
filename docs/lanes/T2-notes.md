@@ -828,3 +828,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   right column), drone pill. Commands `freecam` (fcam) / `photo` / `drone` / `sweep` / `shot` (screenshot) in
   commands.ts; god items World → Camera; Codex G15; fragment `public/endpoint/features/G15.md`. Smoke (boot only) OK.
   Follow-ups: the `photo.mode` event could drive U03's `setCinematic` once it exists; F12 replay + free cam untested.
+
+## ASK-T1 (Z05 hooks) · 2026-12-16
+- G09 Heavy Metal `bodyCaps` now also scales `CONFIG.physics.budget.capScale` (knobs.ts; applies on phones too, as T1 asked).
+- G04 `spawn/budget.ts` reads `ctx.physicsBudget` directly (maxActiveBodies / stats.active / track / untrack); the
+  `SPAWN.maxBodies*` config numbers are now unused fallbacks.
+- Gravity zones (`Zones.add`) call `physicsBudget.thawNear(centre, r)` before their first ONLY_DYNAMIC pass (no cap
+  when scale < 0.6 so frozen wrecks float too). Zones never grow, so add is the only place.

@@ -201,6 +201,13 @@ export class Zones {
     this.version++;
     // wake what lies around (lying people float up with the rest) and discover the bodies right away
     if (zone.lift) this.ctx.ragdolls?.impulseAt(center, r, 2, 1);
+    // Z05: settled far bodies are frozen (Fixed inside Rapier) and ONLY_DYNAMIC misses them: thaw the zone first
+    // (all of them when things should float, else the budget's per-pass cap)
+    try {
+      this.ctx.physicsBudget.thawNear(center.x, center.y, center.z, r, s < 0.6 ? Infinity : undefined);
+    } catch {
+      /* budget not ready */
+    }
     this.passT = 0;
     this.pass();
     this.ctx.events.emit('physicsSliders.zone', { id, on: true, scale: s, radius: r, position: _c.copy(center) });

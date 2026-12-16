@@ -61,7 +61,8 @@ const DEFS: KnobDef[] = [
   { path: 'breakup.smash.keepTangentHi', f: (b, v) => (on(v) ? b + (0.92 - b) * v.bounce : b) },
   { path: 'breakup.smash.keepTangentLo', f: (b, v) => (on(v) ? b + (0.85 - b) * v.bounce : b) },
   // ── preset extras: Glass City (D02 chunk health, glass breaks from further), Feather World (people drift),
-  //    Heavy Metal (more debris bodies on desktop; TODO(Z05): ctx.physicsBudget caps) ──
+  //    Heavy Metal (more debris bodies on desktop + Z05 body caps: maxActiveBodies / maxBodies / debrisBodies /
+  //    ragdolls / graveyard) ──
   { path: 'features.citydamage.activateDp', f: (b, _v, x) => b * x.buildingHealth },
   { path: 'features.citydamage.hp.concrete', f: (b, _v, x) => b * x.buildingHealth },
   { path: 'features.citydamage.hp.brick', f: (b, _v, x) => b * x.buildingHealth },
@@ -76,6 +77,7 @@ const DEFS: KnobDef[] = [
   { path: 'features.shockwave.glassDv', f: (b, _v, x) => b / x.glassBreak },
   { path: 'features.ragdolls.airDrag', f: (b, _v, x) => b * x.drag },
   { path: 'features.damage.debris.bodies.high', f: (b, _v, x) => Math.round(b * x.bodyCaps) },
+  { path: 'physics.budget.capScale', f: (b, _v, x) => b * x.bodyCaps },
 ];
 
 export class Knobs {

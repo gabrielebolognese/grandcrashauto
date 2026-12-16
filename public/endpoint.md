@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 531 · 2026-12-16
+Endpoint version: 532 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7079,6 +7079,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v532 · 2026-12-16:** Gravity zones now wake far-away settled wrecks so they float with everything else, and the Heavy Metal physics preset raises the whole physics body budget (×1.5). Try: god menu → Physics → Heavy Metal, or 'gravity zone' on a wreck field.
 
 - **v531 · 2026-12-16:** F2 detaches the camera: HUD off, time at 10 % (Space freezes), fly anywhere with an exact lens, dutch roll, depth of field, 8 film looks, aspect masks and PNG screenshots (Enter); B = 360° bullet-time sweep around the nearest explosion, T = a drone that orbits you while you drive. Also in GOD → World → Camera; commands freecam / photo / drone / sweep / shot.
 
