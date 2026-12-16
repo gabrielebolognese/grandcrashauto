@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerAgentCommand } from '../../game/registry';
 import { CB } from './config';
@@ -17,8 +18,11 @@ export const CROWD_DOC =
   'crowd circle X Z <r> <n> [behaviour] [ring|fill|rows N] [in|out] · crowd spray X Z <r> <n> [behaviour] · ' +
   'crowd text "WORD" X Z [cell M] [yaw D|heading D] [behaviour] · crowd here <n> <behaviour> [block|circle|line] · ' +
   '(X Z = absolute, or here / ahead N) · crowd poke [last] · crowd undo|redo|clear|restore|count · ' +
+  'crowd wave · crowd film|cheer|panic [X Z|here|ahead N] (C04 reactions on painted people; film defaults to you) · ' +
   'crowd brush [open|close] [shape] [n] [behaviour] [look] [at X Z|ahead N] · crowd slowmo on|off · ' +
   'behaviours: stand cheer dance film march panic domino · looks: random me teams uniform · face you|along|random|in|out';
+
+const _at = new THREE.Vector3();
 
 const num = (s: string | undefined): number | null => {
   if (s === undefined) return null;
@@ -127,6 +131,30 @@ export function registerCrowdCommands(get: () => CrowdBrush | null): void {
         case 'poke':
         case 'push':
           return cb.poke(args[1] === 'last');
+        case 'wave': {
+          const r = cb.wave();
+          return r ? `🌊 ${r}` : 'error: no painted crowd within 3 km (paint one: crowd here 300 cheer block)';
+        }
+        case 'film':
+        case 'phones':
+        case 'cheer':
+        case 'panic':
+        case 'scare': {
+          // at X Z / here / ahead N; default: you (filming = everyone films YOU)
+          const at = args.length > 1 ? position(ctx, args, 1) : null;
+          if (args.length > 1 && !at) return `error: crowd ${sub} [X Z | here | ahead N]`;
+          const off = ctx.origin.offset;
+          const pp = playerPos(ctx);
+          const lx = at ? at.ax - off.x : pp.x;
+          const lz = at ? at.az - off.z : pp.z;
+          const gy = ctx.world.groundHeightAt(lx, lz);
+          const py = (pp as { y?: number }).y;
+          _at.set(lx, at || py === undefined ? (Number.isFinite(gy) ? gy : 0) + 1.5 : py + 1, lz);
+          const kind = sub === 'phones' ? 'film' : sub === 'scare' ? 'panic' : sub;
+          const n = cb.react(kind, _at);
+          if (!n) return `error: no calm painted people in reach for ${kind} (paint some: crowd here 200 stand block)`;
+          return kind === 'film' ? `📱 ${n} painted people raise their phones` : kind === 'cheer' ? `🙌 ${n} painted people cheer` : `😱 ${n} painted people run from the panic wave`;
+        }
         case 'slowmo': {
           const on = args[1] !== 'off';
           cb.setting('slowmo', on);

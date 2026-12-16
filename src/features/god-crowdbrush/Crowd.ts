@@ -48,6 +48,10 @@ const K_LIE_END = 4;
 const K_UP_END = 5;
 const K_DOMINO = 6;
 const K_FLEE = 7;
+/** A timed reaction starts (C04 film / cheer / the wave): n = clip, a = seconds, b c = face (LOCAL x z, NaN = keep), d = rate. */
+const K_REACT = 8;
+/** A timed reaction ends: back to the stroke's own clip. */
+const K_CALM = 9;
 
 const SRC: RagdollSource[] = ['car', 'blast', 'plane', 'hero', 'domino', 'other'];
 export const SRC_CAR = 0;
@@ -153,6 +157,13 @@ export class PaintedCrowd {
   private MA = new Float32Array(0);
   private MB = new Float32Array(0);
   private remap = new Int32Array(0);
+  /** LOCAL centre of the people the last cheerAt / wave moved (the cheer sound's position). */
+  readonly reactAt = new THREE.Vector3();
+  /** Timed reactions (C04 film / cheer / wave): the clip + flags to go back to, the reaction clip, its end (uNpcTime, 0 = none). */
+  private rcOrig = new Uint8Array(0);
+  private rcFlag = new Float32Array(0);
+  private rcCur = new Uint8Array(0);
+  private rcUntil = new Float64Array(0);
   private uidSeq = 0;
   // ── pending reactions (dense, swap-remove) ──
   private readonly PQ = 6144;
@@ -276,6 +287,10 @@ export class PaintedCrowd {
     this.MA = new Float32Array(cap * 4);
     this.MB = new Float32Array(cap * 4);
     this.remap = new Int32Array(cap);
+    this.rcOrig = new Uint8Array(cap);
+    this.rcFlag = new Float32Array(cap);
+    this.rcCur = new Uint8Array(cap);
+    this.rcUntil = new Float64Array(cap);
   }
 
   // ───────────────────────────── looks ─────────────────────────────
@@ -536,6 +551,7 @@ export class PaintedCrowd {
       this.busy[i] = 0;
       this.chain[i] = 0;
       this.homeY[i] = y;
+      this.rcUntil[i] = 0;
       const q = i * 4;
       const pop = now + pl.k[k] * popTotal;
       this.B[q] = pop;
@@ -725,6 +741,10 @@ export class PaintedCrowd {
     this.busy.copyWithin(to, from, e);
     this.chain.copyWithin(to, from, e);
     this.homeY.copyWithin(to, from, e);
+    this.rcOrig.copyWithin(to, from, e);
+    this.rcFlag.copyWithin(to, from, e);
+    this.rcCur.copyWithin(to, from, e);
+    this.rcUntil.copyWithin(to, from, e);
     this.mat.copyWithin(to * 16, from * 16, e * 16);
     for (const a of [this.A, this.B, this.C0, this.C1, this.EX, this.MA, this.MB]) a.copyWithin(to * 4, from * 4, e * 4);
   }
@@ -1132,6 +1152,12 @@ export class PaintedCrowd {
         case K_UP_END:
           this.upEnd(i);
           break;
+        case K_REACT:
+          this.react(i, n, a, b, c, d);
+          break;
+        case K_CALM:
+          this.calm(i, now);
+          break;
       }
     }
   }
@@ -1392,6 +1418,171 @@ export class PaintedCrowd {
       }
     });
     return n;
+  }
+
+  // ───────────────────────────── C04 reactions (film / cheer / panic wave / stadium wave) ─────────────────────────────
+  /**
+   * Slot i plays `clip` for `dur` s (facing (fx, fz) LOCAL when finite), then goes back to its stroke's own clip.
+   * Only calm standing people (not marching / looping / running / down). Returns true when it took.
+   */
+  private react(i: number, clip: number, dur: number, fx: number, fz: number, rate: number): boolean {
+    if (!this.isStanding(i) || this.busy[i] || this.isMoving(i)) return false;
+    const now = this.now;
+    const q = i * 4;
+    if (this.rcUntil[i] === 0) {
+      this.rcOrig[i] = this.clip[i];
+      this.rcFlag[i] = this.C1[q + 3];
+    }
+    if (Number.isFinite(fx) && Number.isFinite(fz)) {
+      const p = this.evalPos(i, now, _P);
+      const dx = fx - p.x;
+      const dz = fz - p.z;
+      if (dx * dx + dz * dz > 0.25) this.writeMat(i, p.x, p.y, p.z, Math.atan2(dx, dz), this.scaleOf(i));
+    }
+    const base = this.rcFlag[i] | 0;
+    this.C1[q + 3] = clip === CLIP.phoneFilm ? base | PHONE_BIT : base & ~PHONE_BIT;
+    // the wave / cheers start at frame 0 (arms go up on cue); filming starts anywhere in its loop
+    this.setClip(i, clip, rate > 0 ? rate : 1, clip === CLIP.phoneFilm ? Math.random() * 6 : -now);
+    this.rcCur[i] = clip;
+    const end = now + Math.max(0.3, dur);
+    if (end > this.rcUntil[i]) {
+      this.rcUntil[i] = end;
+      this.pend(K_CALM, end, i, 0, 0, 0, 0, 0);
+    }
+    this.dirty = true;
+    return true;
+  }
+
+  /** A reaction's end: back to the stroke's clip unless something else (a hit, a run, a newer reaction) took over. */
+  private calm(i: number, now: number): void {
+    const until = this.rcUntil[i];
+    if (until === 0 || now < until - 0.02) return;
+    this.rcUntil[i] = 0;
+    if (!this.isStanding(i) || this.busy[i] || this.clip[i] !== this.rcCur[i]) return;
+    this.setClip(i, this.rcOrig[i], 0.9 + Math.random() * 0.2, Math.random() * 8);
+    this.C1[i * 4 + 3] = this.rcFlag[i];
+    this.dirty = true;
+  }
+
+  /** Can slot i take a timed reaction now (calm, standing still, nothing queued)? */
+  private calmNow(i: number): boolean {
+    return this.busy[i] === 0 && !this.isMoving(i);
+  }
+
+  /**
+   * C04 `npcs.film`: share of the calm painted people near..far m from (x, y, z) LOCAL turn and film it for
+   * durMin–durMax s, each when the sound reaches them. Returns how many.
+   */
+  filmAt(x: number, y: number, z: number, near: number, far: number, share: number, durMin: number, durMax: number): number {
+    const now = this.now;
+    let n = 0;
+    this.forNear(x, z, far, (i) => {
+      if (!this.calmNow(i) || Math.random() > share) return;
+      const p = this.evalPos(i, now, _P);
+      if (Math.abs(p.y - y) > far * 0.5 + 30) return;
+      const d = Math.sqrt((p.x - x) ** 2 + (p.z - z) ** 2);
+      if (d < near || d > far) return;
+      this.pend(K_REACT, now + d / 343 + 0.3 + Math.random() * 1.3, i, CLIP.phoneFilm, durMin + Math.random() * (durMax - durMin), x, z, 1);
+      n++;
+    });
+    return n;
+  }
+
+  /** C04 `npcs.cheerAway`: painted people minDist..maxDist m from (x, z) LOCAL cheer / clap / bounce for ~seconds. */
+  cheerAt(x: number, z: number, minDist: number, maxDist: number, seconds: number, clapShare: number): number {
+    const now = this.now;
+    let n = 0;
+    const c = this.reactAt;
+    c.set(0, 0, 0);
+    this.forNear(x, z, maxDist, (i) => {
+      if (!this.calmNow(i)) return;
+      const p = this.evalPos(i, now, _P);
+      const d = Math.sqrt((p.x - x) ** 2 + (p.z - z) ** 2);
+      if (d < minDist || d > maxDist) return;
+      const r = Math.random();
+      const clip = r < clapShare ? CLIP.clap : r < clapShare + (1 - clapShare) * 0.75 ? CLIP.cheer : CLIP.jump;
+      this.pend(K_REACT, now + Math.random() * 0.4, i, clip, seconds * (0.85 + Math.random() * 0.35), NaN, NaN, 0.9 + Math.random() * 0.25);
+      c.x += p.x;
+      c.y += p.y;
+      c.z += p.z;
+      n++;
+    });
+    if (n) c.multiplyScalar(1 / n);
+    return n;
+  }
+
+  /**
+   * C04 `npcs.scare` (people panic): no knocks, the panic wave alone. It rolls out from (x, y, z) LOCAL at `speed` m/s;
+   * painted people inside `reach` m run from it (then turn and film), marching / looping ones break off too.
+   */
+  scareAt(x: number, y: number, z: number, reach: number, speed: number): number {
+    const now = this.now;
+    let n = 0;
+    this.forNear(x, z, reach, (i) => {
+      if (this.busy[i]) return;
+      const p = this.evalPos(i, now, _P);
+      if (Math.abs(p.y - y) > 40) return;
+      const d = Math.sqrt((p.x - x) ** 2 + (p.z - z) ** 2);
+      if (d > reach) return;
+      this.busy[i] = 2;
+      this.pend(K_FLEE, now + d / Math.max(1, speed) + Math.random() * 0.4, i, 0, x, z, 4.6 + Math.random() * 1.8, 10 + Math.random() * 14);
+      n++;
+    });
+    return n;
+  }
+
+  /**
+   * The stadium wave on every painted stroke within `range` m of (x, z) LOCAL: arms go up in a front sweeping along the
+   * stroke's long side (there and back when the queue has room). Returns the people in it; strokes → out[0].
+   */
+  wave(x: number, z: number, range: number, out?: number[]): number {
+    const now = this.now;
+    let total = 0;
+    let strokes = 0;
+    const c = this.reactAt;
+    c.set(0, 0, 0);
+    const dir0 = Math.random() < 0.5 ? 1 : -1;
+    for (const s of this.strokes) {
+      if (s.gone || s.count < 6) continue;
+      if ((s.cx - x) ** 2 + (s.cz - z) ** 2 > range * range) continue;
+      const alongX = s.x1 - s.x0 >= s.z1 - s.z0;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let i = s.start; i < s.start + s.count; i++) {
+        if (this.st[i] !== S_ALIVE) continue;
+        const p = this.evalPos(i, now, _P);
+        const v = alongX ? p.x : p.z;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      if (!(hi > lo)) continue;
+      const span = hi - lo;
+      const dur = Math.max(1.6, Math.min(7, span / 9));
+      const passes = this.pCount + s.count * 4 < this.PQ ? 2 : 1;
+      let n = 0;
+      for (let i = s.start; i < s.start + s.count; i++) {
+        if (this.st[i] !== S_ALIVE || this.MA[i * 4] > 0.5 || this.busy[i]) continue;
+        const p = this.evalPos(i, now, _P);
+        const u = ((alongX ? p.x : p.z) - lo) / span;
+        for (let k = 0; k < passes; k++) {
+          const dir = k === 0 ? dir0 : -dir0;
+          const f = dir > 0 ? u : 1 - u;
+          const t0 = now + 0.3 + k * (dur + 0.8) + f * dur + Math.random() * 0.06;
+          this.pend(K_REACT, t0, i, CLIP.cheer, 0.95, NaN, NaN, 1.15);
+        }
+        n++;
+      }
+      if (n) {
+        strokes++;
+        c.x += s.cx * n;
+        c.y += ((s.y0 + s.y1) / 2) * n;
+        c.z += s.cz * n;
+      }
+      total += n;
+    }
+    if (out) out[0] = strokes;
+    if (total) c.multiplyScalar(1 / total);
+    return total;
   }
 
   /** Clear the 'queued' mark before a queued launch / flee runs (busy 2 = reserved by a blast). */

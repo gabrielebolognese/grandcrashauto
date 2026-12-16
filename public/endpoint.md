@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 569 · 2026-12-16
+Endpoint version: 570 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3084,6 +3084,9 @@ Coordinates are **absolute** `X Z` (like `target`), or `here` (you) / `ahead N` 
 | `crowd here <n> <behaviour> [block \| circle \| line]` | a block (or ring / a line across your view) right in front of you, facing you |
 | `crowd poke` · `crowd poke last` | push the first (last) standing domino of your newest domino row |
 | `crowd undo` · `crowd redo` · `crowd restore` | undo / redo the last stroke · everyone back in place (dominoes stand up, marchers restart) |
+| `crowd wave` | the stadium wave on every painted crowd within 3 km: arms go up in a front sweeping along each crowd's long side, there and back, with a roar (`people wave` does it too, with the concert / stadiums) |
+| `crowd film [X Z\|here\|ahead N]` | painted people turn and film the point (default: YOU) for 6–12 s, phones glowing, then go back to what they were doing |
+| `crowd cheer` · `crowd panic [X Z\|here]` | painted crowds cheer / clap / bounce for 5 s · a panic wave rolls out from the point (9 m/s): they run, then turn and film it |
 | `crowd clear` · `crowd count` | remove every painted person · `{painted, standing, down, strokes, cap}` |
 | `crowd brush [open] [shape] [n] [behaviour] [look] [at X Z \| ahead N]` · `crowd brush close` | open / close the brush (with presets: `crowd brush open text`, `crowd brush open block 300 cheer ahead 150`) |
 | `crowd slowmo on \| off` | the domino slow-mo (default on) |
@@ -3099,6 +3102,7 @@ Bookmarks (G14) keep painted crowds exactly.
 |---|---|---|---|
 | Jumbo into a word | `day; crowd text "CRASH" 0 -600 cell 3 heading 0; fly jumbo target word from s in 14` | 20 s | the word of people reads from the plane's approach, heads turn up as it comes, the front rows run, the jumbo ploughs through the letters |
 | Domino row | `crowd here 200 domino line; wait 2; crowd poke` | 12 s | a row of 200 across your view, the push, a clack that speeds up, the first seconds in slow motion |
+| Painted stadium wave | `crowd block ahead 60 60 20 400 stand; wait 3; crowd wave` | 12 s | 400 painted people, a wave of raised arms sweeping across and back, the crowd roar |
 | Marching column vs truck | `become fleet.semi; crowd here 400 march; wait 6; gas 10` | 20 s | a column marching away in step, then the truck catches up and ploughs through it |
 | Panic ring | `crowd here 150 panic circle; wait 4; explode` | 12 s | a ring of people running in circles, then the blast throws the inner ones and the rest scatter and film |
 
@@ -7581,6 +7585,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v570 · 2026-12-16:** Painted people (crowd brush) now react like the city crowd: they film big moments, cheer far blasts, flee 'people panic' waves and do the stadium wave. Paint a block (Tab → Spawn → Crowd brush), then type 'crowd wave', 'crowd film' (they film you) or 'people wave'.
 
 - **v569 · 2026-12-16:** Crashed plane pieces and beached ship hulks resting on land now become permanent static rubble (cheap instanced graveyard) instead of vanishing; a big blast (30 m+) throws them again, and 'cleanup' / god menu Clean up world clears them. Crash a plane on land, fly away and come back.
 

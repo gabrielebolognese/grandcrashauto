@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 /**
  * G05 · Crowd brush (T2). Paint people onto the world: lines, blocks, circles, sprays and WORDS (a 5 × 7 font read
  * from the air), then give them something to do: stand, cheer, dance, film, march in step, panic in circles, or stand
@@ -30,6 +31,10 @@ export interface CrowdBrushApi {
   clear(fade?: boolean): string;
   restore(): string;
   poke(last?: boolean): string;
+  /** C04's stadium wave on the painted strokes within 3 km of the camera: a report, '' when none. */
+  wave(): string;
+  /** C04 reactions on the painted crowd alone round a LOCAL point: phones up / cheer / the panic wave. Returns how many. */
+  react(kind: 'film' | 'cheer' | 'panic', at: THREE.Vector3): number;
 }
 
 const NAME = 'crowdbrush';

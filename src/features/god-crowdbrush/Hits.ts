@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { G, RAPIER } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
+import { C2 } from '../crowds2/config';
 import { blastSpeed, RAG_CFG } from '../ragdolls/config';
 import { VehicleSweep } from '../ragdolls/sweep';
 import { CB } from './config';
@@ -18,6 +19,8 @@ import { SRC_BLAST, SRC_CAR, SRC_OTHER, SRC_PLANE, type MemberPose, type Painted
  *  - the hero, beams, lightning zaps and C03's flying bodies (its domino rule) through ctx.npcs: ragdollHit /
  *    ragdollBlast / ragdollBeam / zap / knockNearest / nearestPerson / shock are wrapped on the instance (own
  *    properties, restored on dispose: T8's code untouched) so painted people count as people;
+ *  - C04's reactions through the same wrappers: scare (the panic wave, `people panic`), film (phones up at big
+ *    moments), cheerAway (far crowds cheer a blast, `people cheer`): Crowd.scareAt / filmAt / cheerAt;
  *  - anticipation (4 Hz): a stroke a fast threat will reach within 3 s turns its heads to it, then the people in its
  *    path with good reflexes run sideways (the front rows try to run).
  */
@@ -61,6 +64,8 @@ export class CrowdHits {
   private step = 0;
   private lookT = 0;
   private impactT = 0;
+  /** C04 film rate limit (uNpcTime), like NpcSystem's own. */
+  private filmT = -1e9;
   private readonly offs: (() => void)[] = [];
   private readonly wrapped: Wrapped[] = [];
   // scan state
@@ -475,11 +480,46 @@ export class CrowdHits {
       out.set(_pose.x, _pose.y, _pose.z);
       return d;
     });
+    // C04 reactions: the panic wave, phones up, far crowds cheering
+    const prevScare = n.scare?.bind(n);
+    set('scare', (pos: THREE.Vector3, radius: number): void => {
+      prevScare?.(pos, radius);
+      const P = C2.panic;
+      crowd.scareAt(pos.x, pos.y, pos.z, Math.min(P.beyond + 60, Math.max(40, radius * P.reach + 70)), Math.max(4, P.speed * 1.5));
+    });
+    const prevFilm = n.film?.bind(n);
+    set('film', (pos: { x: number; y: number; z: number }, force?: boolean, near?: number, far?: number, share?: number): number => {
+      const a = prevFilm ? prevFilm(pos, force, near, far, share) : 0;
+      const F = C2.film;
+      const now = crowd.now;
+      if (!force && now - this.filmT < F.every) return a;
+      this.filmT = now;
+      return a + crowd.filmAt(pos.x, pos.y, pos.z, near ?? F.near, far ?? F.far, share ?? F.share, F.durMin, F.durMax);
+    });
+    const prevCheer = n.cheerAway?.bind(n);
+    set('cheerAway', (pos: { x: number; y: number; z: number }, minDist?: number, seconds?: number, maxDist?: number): number => {
+      const a = prevCheer ? prevCheer(pos, minDist, seconds, maxDist) : 0;
+      const C = C2.cheer;
+      const sec = seconds ?? C.seconds;
+      const b = crowd.cheerAt(pos.x, pos.z, minDist ?? C.minDist, maxDist ?? 2500, sec, C.clapShare);
+      if (b > 0 && a === 0) this.cheerSound(crowd.reactAt, b, sec); // T8's cheer only roars for its own crowd
+      return a + b;
+    });
     const prevShock = n.shock?.bind(n);
     set('shock', (pos: THREE.Vector3, nominalRadius: number): void => {
       prevShock?.(pos, nominalRadius);
       this.onBlast(pos, Math.max(1, nominalRadius), 1, false);
     });
+  }
+
+  private readonly cheerEv = { position: new THREE.Vector3(), count: 0, seconds: 0 };
+  /** The crowd roar (T8's audio crowd bed listens to 'crowds2.cheer'). */
+  cheerSound(at: THREE.Vector3, count: number, seconds: number): void {
+    const e = this.cheerEv;
+    e.position.copy(at);
+    e.count = count;
+    e.seconds = seconds;
+    this.ctx.events.emit('crowds2.cheer', e);
   }
 
   /** Everyone painted within r of (x, y, z) flies with (vx, vy, vz). */

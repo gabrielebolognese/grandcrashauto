@@ -332,6 +332,26 @@ export class CrowdBrush implements FeatureSystem {
     return 'poked the domino row';
   }
 
+  private readonly waveOut = [0];
+  /** C04's stadium wave on every painted stroke within 3 km of the camera (`crowd wave`, `people wave`). '' = none. */
+  wave(): string {
+    const c = this.ctx.engine.camera.position;
+    const n = this.crowd.wave(c.x, c.z, 3000, this.waveOut);
+    if (!n) return '';
+    this.hits.cheerSound(this.crowd.reactAt, Math.min(400, n), 6);
+    const k = this.waveOut[0];
+    return `${n} painted people do the wave (${k} crowd${k > 1 ? 's' : ''}, there and back)`;
+  }
+
+  /** C04 reactions on the painted crowd alone, round a LOCAL point: phones up / cheer / the panic wave. */
+  react(kind: 'film' | 'cheer' | 'panic', at: THREE.Vector3): number {
+    if (kind === 'film') return this.crowd.filmAt(at.x, at.y, at.z, 4, 600, 0.9, 6, 12);
+    if (kind === 'panic') return this.crowd.scareAt(at.x, at.y, at.z, 250, 9);
+    const n = this.crowd.cheerAt(at.x, at.z, 0, 3000, 5, 0.35);
+    if (n) this.hits.cheerSound(this.crowd.reactAt, Math.min(400, n), 5);
+    return n;
+  }
+
   count(): { painted: number; standing: number; down: number; strokes: number; cap: number } {
     const j = this.crowd.json();
     return { painted: j.painted, standing: j.standing, down: j.down, strokes: j.strokes, cap: j.cap };

@@ -105,7 +105,10 @@ function people(args: string[], ctx: GameContext): string {
       return n ? `🙌 ${n} fans cheer` : 'error: people cheer: no concert / stand crowd near (teleport concert)';
     }
     case 'wave': {
-      const rep = s.wave();
+      let rep = s.wave();
+      // T2 hook (G05): painted crowds (crowd brush) do the wave too
+      const pw = ctx.features.crowdbrush?.wave() ?? '';
+      if (pw) rep = rep ? `${rep} · ${pw}` : pw;
       return rep ? `🌊 ${rep}` : 'error: people wave: no concert, stand crowd or stadium within 3 km (teleport concert)';
     }
     case 'gather': {
@@ -123,7 +126,8 @@ function people(args: string[], ctx: GameContext): string {
     case 'count':
     case 'stats': {
       const st = s.stats();
-      return `🧍 people: ${st.static} static (${st.sites} crowds) · ${st.dynamic} dynamic · ${st.fleeing} fleeing · ${st.filming} filming · ${st.cheering} cheering · ${st.gathering} gathering · density ${s.density.toFixed(1)}×`;
+      const pc = ctx.features.crowdbrush?.count(); // T2 hook (G05): + painted people
+      return `🧍 people: ${st.static} static (${st.sites} crowds) · ${st.dynamic} dynamic · ${st.fleeing} fleeing · ${st.filming} filming · ${st.cheering} cheering · ${st.gathering} gathering · density ${s.density.toFixed(1)}×${pc && pc.painted ? ` · ${pc.standing} painted standing (${pc.down} down)` : ''}`;
     }
     default:
       return 'error: people density <0.5..3> | panic [x z | place] [r R] | film [place] | cheer | wave | gather [here | place] | count';

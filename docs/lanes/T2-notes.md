@@ -880,3 +880,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `counter receipt on`. Milestones → `damagecounter.milestone` event (F14 can answer; our brass plays meanwhile), F06
   ticker push ≥ $100M (duck-typed `features.chaos.tickerUi`). Emits `damageTally` once per frame (payload REUSED).
   Commands `counter on|off|reset|receipt …|compact …|add N label`; god World → Damage counter; Codex Y13.
+
+- **ASK-T8 C04 reactions on painted people (2026-12-16)**: `Crowd.ts` timed reactions (`react` / `calm`, pending kinds
+  K_REACT / K_CALM, per-member `rcOrig/rcFlag/rcCur/rcUntil` moved in `moveRange`): `filmAt` (phones up, face the point,
+  delay = sound), `cheerAt` (cheer / clap / jump), `scareAt` (C04 panic wave → K_FLEE at d / speed), `wave` (stadium
+  wave along each stroke's long bounds axis, 2 passes when the pending queue has room). `Hits.ts` wraps
+  `npcs.scare / film / cheerAway` like the other wrappers (C2 numbers from `crowds2/config`; own film rate limit; roars
+  via 'crowds2.cheer' only when T8's crowd didn't). API `crowdbrush.wave()` / `react(kind, at)`; commands `crowd wave`,
+  `crowd film|cheer|panic [X Z|here|ahead N]` (film defaults to the player). T2 hook in T8's `crowds2/index.ts`:
+  `people wave` also waves painted crowds, `people count` appends painted standing / down. Marching / looping people
+  skip film / cheer / wave (they only break off for panic).
