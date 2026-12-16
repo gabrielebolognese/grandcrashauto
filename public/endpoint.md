@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 520 · 2026-12-16
+Endpoint version: 521 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6905,6 +6905,8 @@ then fly a lap and come back: the wrecks are still on the road (`bodies` shows t
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v521 · 2026-12-16:** The Landmarks Codex page now covers ruin stumps, levelled pads and the violet / jungle structure landmarks.
 
 - **v520 · 2026-12-16:** Cooling towers, pyramids, skulls and grain elevators now stand on levelled terrain pads cut into the slope (every LOD to the horizon). Try: landmark go pyramid car.
 
