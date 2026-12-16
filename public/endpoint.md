@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 288 · 2026-12-16
+Endpoint version: 289 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4034,6 +4034,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v289 · 2026-12-16:** Riding a plane's wing as Kestrel without pointer lock, A / D now turn your view like in flight instead of side-stepping off the wing. Try: hero ride wing left.
 
 - **v288 · 2026-12-16:** As the hero: aim at a plane and press G (pad L3, phone POWER long-press): violet strings take it and it holds course; aim at a tower, the ground or another plane and press G / click (phone 🪄 SEND) to send it in, camera riding along. After the impact his hand smokes. Thrown planes now hit in slow motion while the camera watches.
 

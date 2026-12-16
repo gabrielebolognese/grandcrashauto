@@ -203,7 +203,9 @@ export class Ride {
     const s = hero.state;
     const fy = Math.sin(s.yaw), fz = Math.cos(s.yaw);
     const still = !enabled || s.charging; // H02 charging on the wing: a stance
-    const mx = still ? 0 : st.moveX, my = still ? 0 : st.moveY;
+    // keyboard without pointer lock: A / D turn his look (H01), they do not strafe
+    const keyTurn = typeof document !== 'undefined' && !document.pointerLockElement && ctx.input.lastDevice === 'keyboard';
+    const mx = still || keyTurn ? 0 : st.moveX, my = still ? 0 : st.moveY;
     _d.set(fy * my - fz * mx, 0, fz * my + fy * mx);
     const ml = Math.min(1, _d.length());
     _qi.copy(this.frameQ).invert();
