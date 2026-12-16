@@ -99,6 +99,8 @@ export interface IRagdolls {
   launch(o: RagdollLaunch): number;
   /** A blast: every active and frozen body within radius is thrown (speed `strength` m/s at the centre, falling off). */
   impulseAt(center: Vec3Like, radius: number, strength: number, upBias?: number): number;
+  /** F02: a shock front sweeping the horizontal annulus [inner, outer] m throws the bodies in it at dv m/s (no falloff). */
+  ringImpulse?(center: Vec3Like, inner: number, outer: number, dv: number, upBias?: number): number;
   /** Something big ploughs through (a plane, a wreck piece): bodies within radius take its velocity (falling off). */
   throwAt(center: Vec3Like, radius: number, vx: number, vy: number, vz: number): number;
   /** Remove a body now (no return to its owner). */

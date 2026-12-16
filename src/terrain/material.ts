@@ -313,8 +313,9 @@ function addSway(shader: THREE.WebGLProgramParametersWithUniforms): void {
     shader.uniforms.uTime = G.uTime;
     shader.uniforms.uWind = G.uWind;
     shader.uniforms.uOrigin = G.uOrigin;
+    shader.uniforms.uShock = G.uShock; // T8 hook (F02): shock fronts bow foliage (written by src/features/shockwave)
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform vec3 uWind;\nuniform vec3 uOrigin;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform vec3 uWind;\nuniform vec3 uOrigin;\nuniform vec4 uShock[4];')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -332,6 +333,19 @@ function addSway(shader: THREE.WebGLProgramParametersWithUniforms): void {
   lw.y = 0.0;
   lw = normalize(lw + vec3(1e-5));
   transformed.xz += lw.xz * amp * (0.55 + 0.45 * s) * 1.6;
+  // T8 hook (F02): a passing shock front bows the plant away from the blast; it springs back behind the front
+  for (int k = 0; k < 4; k++) {
+    vec4 shk = uShock[k];
+    float st = fract(shk.w);
+    if (st <= 0.0) continue;
+    vec2 sd = ip.xz - shk.xy;
+    float sl = length(sd);
+    float sb = shk.z - sl;
+    float sf = smoothstep(-8.0, 0.0, sb) * exp(-max(sb, 0.0) / max(1.0, floor(shk.w))) * st;
+    vec3 sdl = transpose(mat3(instanceMatrix)) * vec3(sd.x, 0.0, sd.y);
+    transformed.xz += normalize(sdl.xz + vec2(1e-5)) * sf * 6.0 * sw;
+    transformed.y -= sf * 2.2 * sw;
+  }
 }
 #endif`,
       );

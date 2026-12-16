@@ -87,11 +87,6 @@ interface QueuedWave {
   strength: number;
 }
 
-/** F02 (src/features/shockwave), when present. */
-type ShockwaveApi = {
-  spawn(o: { position: THREE.Vector3; tier?: BlastTier; reach?: number; strength?: number; source?: string; airOnly?: boolean }): number;
-};
-
 type EnvFlash = { addFlash?(peak: number, decayS?: number, color?: THREE.ColorRepresentation): void };
 type BiomeStyle = { biomeDefAt?(x: number, z: number): { explosionStyle?: string } | null | undefined };
 
@@ -304,6 +299,16 @@ export class BlastKit {
     this.lives[this.livesHead] = host.time + 2.4 * T + 1;
     this.livesHead = (this.livesHead + 1) % this.lives.length;
 
+    // ── 3a. F02: the ground ring + air shell (tier ≥ medium by default). Spawned BEFORE the events: the NPCs' knock
+    // timing (C04) reads its front speed; `inner` = our own damage reach (the wave pushes / damages beyond it only) ──
+    if (!replay && (o.shock ?? tier !== 'small')) {
+      try {
+        this.ctx.features.shockwave?.spawn({ position: p, tier, source, inner: o.legacy !== false ? radius : 0, airOnly: agl > cfg.groundMax * R });
+      } catch (err) {
+        reportError('[blast] shockwave.spawn threw', err);
+      }
+    }
+
     // ── 3. events: 'blast' first (camera + audio take it, then skip the legacy one), then the legacy 'explosion' ──
     const ev = this.ctx.events;
     const pos = this.evPos[depth].copy(p);
@@ -334,17 +339,6 @@ export class BlastKit {
       }
       if (camera) this.flashOut(p, tier, style);
       if (o.legacy !== false) this.queueWave(p, tier);
-      // F02: the ground shock ring + air shell (tier ≥ medium by default)
-      if (o.shock ?? tier !== 'small') {
-        const sw = (this.ctx.features as unknown as { shockwave?: ShockwaveApi }).shockwave;
-        if (sw) {
-          try {
-            sw.spawn({ position: pos.copy(p), tier, source, airOnly: agl > cfg.groundMax * R });
-          } catch (err) {
-            reportError('[blast] shockwave.spawn threw', err);
-          }
-        }
-      }
     }
 
     this.total++;
@@ -653,6 +647,17 @@ export class BlastKit {
     this.haze.add(p.x, p.y + 0.3 * R, p.z, R * hz.radius, this.host.time + 0.05 * T, life, 1, (hz.rise * 0.35 * R) / T);
     this.lives[this.livesHead] = this.host.time + 2.4 * T + 1;
     this.livesHead = (this.livesHead + 1) % this.lives.length;
+    // F02: your car / a plane blowing up sends a ring out too (its legacy event already pushed / damaged ~2.3 R)
+    if (R >= 4.5 && !this.host.replaying) {
+      try {
+        const gy = this.host.ground(p.x, p.z);
+        this.ctx.features.shockwave?.spawn({
+          position: p, tier: R >= 20 ? 'huge' : 'medium', source: 'legacy', inner: 2.3 * R, airOnly: p.y - gy > BLAST.groundMax * R, damage: false,
+        });
+      } catch (err) {
+        reportError('[blast] shockwave.spawn threw', err);
+      }
+    }
   }
 
   // ─────────────────────────────── queues ───────────────────────────────

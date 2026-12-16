@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 156 · 2026-12-16
+Endpoint version: 157 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -777,6 +777,48 @@ lands 12 s later): `day; weather clear; car; teleport highway; wait 2; blast nuk
 
 Scene (8 s, "heat"): the air over a huge fireball ripples (use `--quality medium` or `high`; Low has no haze):
 `sunset; weather clear; car; teleport highway; wait 2; blast huge ahead 260; wait 6`
+
+### F02 · Shockwaves (the wall of air)
+
+Every medium-or-bigger explosion now sends out a **shockwave**: a thin bright ring races out across the ground,
+hugging hills and roads, with a **dust wall** (in the colour of the ground: sand, grass, snow, concrete) rolling up
+behind its edge; over lakes and the sea it turns into a white foam ring with a spray band. Above the ground a faint
+**sphere of compressed air** grows and fades; huge blasts and nukes (and medium ones over water, in rain or fog) form a
+**white condensation ring**. The front does things **in order of distance**, exactly when it gets there: parked cars,
+props, debris and traffic slide and tip over row by row (**their alarms start one after another**, up to 8), people are
+**knocked down in a spreading circle** (ragdolls fly), structures and windows break annulus by annulus, **trees bow
+flat and spring back** (huge and nuke **fell whole forests** along the front: Tunguska style, even for air bursts),
+**streetlights blink off in a ring** for 3 s at night, and a plane inside the shell gets kicked and shaken. When the
+front passes the camera the frame **punches** (shake, FOV kick, a short red/blue split), dust gusts past the lens and
+the world goes **muffled for a beat**. A huge front that hits a cliff or a tall wall within 200 m **echoes back**
+(a weaker arc, 0.6 s; High quality on desktop). Your car's own explosion (X) and plane crashes send a ring too.
+
+| tier | front speed | reach | dust wall | push at 10 % reach | trees |
+|---|---|---|---|---|---|
+| small | 120 m/s | 25 m | 1.5 m | 4 m/s | none |
+| medium | 220 m/s | 90 m | 4 m | 9 m/s | bowed < 0.4 reach |
+| huge | 330 m/s | 600 m | 15 m | 18 m/s | felled < 0.5, bowed < 1 |
+| nuke | 420 → 340 m/s | 3.5 km | 60 m | 35 m/s | felled < 0.6, bowed < 1 |
+
+| Command | Effect |
+|---|---|
+| `shockwave huge ahead 300` | a **pure air blast** (no fireball: a white pop + boom) 300 m in front of what you control (defaults: small 15 m, medium 40 m, huge 300 m, nuke 1500 m) |
+| `shockwave medium here` · `shockwave nuke at downtown` · `shockwave huge at 1200 -800` | right on you · at a place (`places`) · at absolute X Z (metres) |
+| `shockwave huge ahead 400 air 150` | centre 150 m above the ground: the ring appears where the shell meets the ground and races out (air bursts up to ¼ of the reach still flatten trees) |
+| `shockwave huge ahead 300 x 2` | `x S` = strength multiplier (push, bend, damage, camera; 0–4) |
+| `shockwave ring 800 speed 150 ahead 500` | a custom ring: reach 800 m at 150 m/s (`dv N` = push Δv at 10 % reach) |
+| `shockwave clear` | every wave ends now (also on reset) |
+| `shockwave stats` | `waves [{r, reach, tier, age, pops, trees, targets}], echoes, total, pops, treesFelled, alarms, camHits, echoesTotal, sinceFront, grass, drawn`; the same object is `gca.json().features.shockwave` |
+| `spawn shockwave.huge` | Spawn → Explosions → "Shockwave only" (also `shockwave.medium`, `shockwave.nuke`); U repeats it at the crosshair |
+
+`waves[].r` grows at the front speed (read it to time a cut), `sinceFront` = seconds since a front last passed the
+camera (the punch), `treesFelled` counts trees knocked flat, `grass` = foliage is bending right now, `drawn` = draw calls
+the rings + shells use now (0 when idle, ≤ 2).
+
+**The ring needs a wide or high camera**: use F03 (`director shot wide`) or stand on a hill / roof.
+Filmable scene: `day; weather clear; teleport downtown; wait 3; shockwave huge ahead 250; director shot wide for 6; wait 5`
+(the ring and the dust wall cross the streets in ~1 s; parked cars tip over in order and their alarms start). For the
+forest roll: `sunset; teleport` to a hill, `shockwave nuke ahead 1500; wait 8` and watch the trees go down toward you.
 
 ### F03 · Director camera
 
@@ -2364,6 +2406,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v157 · 2026-12-16:** Medium and bigger explosions (your own car's X too) now send a bright ring and a dust wall racing over the ground: parked cars tip over row by row and their alarms start, people fall in a spreading circle, trees bow (huge/nuke flatten forests), streetlights blink off, and the camera punches as the front passes. Try Tab → Spawn → Explosions → Shockwave only, or the command shockwave huge ahead 300.
 
 - **v156 · 2026-12-16:** Hitch tour fixes: the physics engine no longer re-maps every collider after every step (most of the 50 MB/s garbage while driving), heavy destruction slows game time slightly instead of stuttering, and the first explosion's heat-haze shader (300 ms freeze) plus plane shadow shaders now compile behind the loading bar. New dev tools: node scripts/perf/hitch-tour.mjs and scripts/perf/profile.mjs (--cpu / --alloc).
 

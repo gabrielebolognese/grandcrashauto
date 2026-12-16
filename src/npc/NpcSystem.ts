@@ -1457,17 +1457,27 @@ export class NpcSystem implements INpcSystem {
     return this.crowdSpotList;
   }
 
-  private onExplosion(pos: THREE.Vector3, radius: number, force: number): void {
+  /** F02: a pure air blast (no fireball, no legacy event): heads turn, people inside the wave's knock reach fall in order. */
+  shock(pos: THREE.Vector3, nominalRadius: number): void {
+    this.onExplosion(pos, Math.max(1, nominalRadius), 1, false);
+  }
+
+  private onExplosion(pos: THREE.Vector3, radius: number, force: number, sooty = true): void {
     if (this.hidden) {
       // a crash down on the ground while we were "hidden" (flying high): wake up so crowds react (user request)
       if (pos.y - this.ground(pos.x, pos.z) > 90) return;
       this.wake();
     }
-    const flee = radius * CONFIG.npc.explosionFlee;
+    // F02: a live shock wave centred here times the knocks (its front, not a fixed 90 m/s) and knocks people down
+    // beyond the blast's own reach, as far as its push still floors someone (knockR)
+    const sw = this.ctx.features.shockwave;
+    const knockR = Math.max(radius, sw?.knockReachAt(pos) ?? 0);
+    const arrive = (d: number) => sw?.arrivalAt(pos, d) ?? d / 90;
+    const flee = Math.max(radius * CONFIG.npc.explosionFlee, knockR * 1.15);
     const fmul = Math.min(2, Math.max(0.4, force));
     // C01 rubberneck: every head within 25 r (≤ 1200 m) snaps toward the blast at the flash; soot within 1.5 r
     const R = Math.min(1200, 25 * radius);
-    const sootR = 1.5 * radius;
+    const sootR = sooty ? 1.5 * radius : 0;
     this.uniforms.uNpcLook.value.set(pos.x, pos.y, pos.z, this.animTime); // static crowds: GPU head turn
     this.uniforms.uNpcLookR.value = R;
     let count = 0;
@@ -1483,13 +1493,19 @@ export class NpcSystem implements INpcSystem {
         if (rag) {
           // C03: ragdolls fly for real: a dome of people expanding outward (speed grows with the blast size)
           const sp = rag * Math.pow(Math.max(0, 1 - d / radius), 0.7) * Math.min(1.5, fmul) + 2;
-          this.queue(0, d / 90 + rand() * 0.03, npc, site, member, ux * sp, sp * rr(0.4, 0.65) + 2, uz * sp, -uz * rr(3, 9), rr(-4, 4), ux * rr(3, 9), soot);
+          this.queue(0, arrive(d) + rand() * 0.03, npc, site, member, ux * sp, sp * rr(0.4, 0.65) + 2, uz * sp, -uz * rr(3, 9), rr(-4, 4), ux * rr(3, 9), soot);
           count++;
           return;
         }
         const sp = 4 + 10 * f;
         // shockwave travels outward: staggered starts (and spread over frames)
-        this.queue(0, d / 90 + rand() * 0.03, npc, site, member, ux * sp, 3.5 + 5 * f, uz * sp, -uz * rr(3, 7), rr(-3, 3), ux * rr(3, 7), soot);
+        this.queue(0, arrive(d) + rand() * 0.03, npc, site, member, ux * sp, 3.5 + 5 * f, uz * sp, -uz * rr(3, 7), rr(-3, 3), ux * rr(3, 7), soot);
+        count++;
+      } else if (d < knockR && sw) {
+        // F02: the wall of air floors them where it arrives (ragdolls when C03 runs)
+        const dv = Math.min(rag ? 40 : 14, sw.dvAt(pos, d));
+        const sp = (rag ? dv : 3 + 0.8 * dv) * rr(0.85, 1.1);
+        this.queue(0, arrive(d) + rand() * 0.02, npc, site, member, ux * sp, 2 + sp * rr(0.25, 0.45), uz * sp, -uz * rr(2, 7), rr(-3, 3), ux * rr(2, 7), 0);
         count++;
       } else if (d < flee) {
         this.queue(1, 0.12 + d / 60 + rand() * 0.25, npc, site, member, ux, 0, uz, rr(3, 6), pos.x, pos.z, soot);

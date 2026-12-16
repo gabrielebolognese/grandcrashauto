@@ -114,7 +114,10 @@ export class NightLights {
 
   lamp(x: number, y: number, z: number, size: number, poolR: number, groundY: number, candidate: boolean, d2: number): void {
     if (!this.active) return;
-    const gi = CONFIG.props.glowIntensity;
+    // T8 hook (F02): a passing shock front blinks the streetlights off in a ring for ~3 s (1 = lit)
+    const dim = this.shock?.live ? this.shock.lampDim(x, z) : 1;
+    if (dim < 0.02) return;
+    const gi = CONFIG.props.glowIntensity * dim;
     this.addGlow(x, y, z, size, 1.0 * gi, 0.8 * gi, 0.52 * gi, 1.15);
     if (poolR > 0 && this.nPool < POOL_CAP && d2 < 180 * 180) {
       const i = this.nPool++;
@@ -125,7 +128,7 @@ export class NightLights {
       a[i * 4] = 1.0;
       a[i * 4 + 1] = 0.66;
       a[i * 4 + 2] = 0.34;
-      a[i * 4 + 3] = pi;
+      a[i * 4 + 3] = pi * dim;
     }
     if (candidate && this.nCand < CAND_CAP) {
       const c = this.nCand++ * 4;
@@ -188,7 +191,7 @@ export class NightLights {
       const t = s.assigned && i < this.slots.length ? target : 0;
       s.cur += (t - s.cur) * k;
       if (s.cur < 0.01 && t === 0) s.cur = 0;
-      s.light.intensity = s.cur;
+      s.light.intensity = this.shock?.live ? s.cur * this.shock.lampDim(s.x, s.z) : s.cur; // T8 hook (F02): blink off
       s.light.distance = CONFIG.props.lightDistance;
     }
   }
@@ -240,6 +243,10 @@ export class NightLights {
   }
 
   private chosenTmp: number[] = [];
+  /** T8 hook (F02): the shock-wave service (streetlights blink off as a front passes). */
+  private get shock() {
+    return this.ctx.features.shockwave;
+  }
   private takenTmp: number[] = [];
 
   shift(dx: number, dz: number): void {

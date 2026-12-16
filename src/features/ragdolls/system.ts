@@ -361,6 +361,39 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     return n;
   }
 
+  /** F02: a shock front sweeping [inner, outer] m (horizontal) from a LOCAL centre throws every body in that annulus at dv m/s. */
+  ringImpulse(center: Vec3Like, inner: number, outer: number, dv: number, upBias = 0.35): number {
+    const S = this.solver;
+    if (!S || !(outer > inner) || !(dv > 0.3)) return 0;
+    let n = 0;
+    const i2 = inner * inner, o2 = outer * outer;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (b.st === GONE || b.st === BLEND || b.linger > 0) continue;
+      if (b.st === ACTIVE) S.centroid(b.slot, _c0);
+      else {
+        _c0[0] = b.ax;
+        _c0[1] = b.ay;
+        _c0[2] = b.az;
+      }
+      const dx = _c0[0] - center.x, dz = _c0[2] - center.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 <= i2 || d2 > o2) continue;
+      const d = Math.sqrt(d2) || 1;
+      const sp = dv + 1;
+      const vx = (dx / d) * sp, vy = sp * upBias + 1, vz = (dz / d) * sp;
+      const spin = 2 + sp * 0.25;
+      if (b.st === ACTIVE) this.kick(b, vx, vy, vz, spin);
+      else if (!this.wake(b, vx, vy, vz, spin)) continue;
+      b.conscious = !!b.owner;
+      b.screamed = false;
+      b.launchY = _c0[1];
+      b.topY = _c0[1];
+      n++;
+    }
+    return n;
+  }
+
   throwAt(center: Vec3Like, radius: number, vx: number, vy: number, vz: number): number {
     const S = this.solver;
     if (!S || radius <= 0) return 0;

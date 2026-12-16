@@ -566,6 +566,25 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     return this.ok;
   }
 
+  /** F02 (and other fx features): the particle kit (pools, scratch spawn, clock), null when the GPU path failed. */
+  get particleKit(): FxKit | null {
+    return this.ok && this.main ? this : null;
+  }
+
+  /** F02: dust colour (linear rgb) of the surface at a LOCAL x/z (snow / sand / grass / other) into out[0..2]. */
+  dustColorAt(x: number, z: number, out: number[] | Float32Array, o = 0): void {
+    let mat: SurfaceMaterial = 'asphalt';
+    try {
+      mat = this.ctx.world.surfaceAt(x, z);
+    } catch {
+      /* world not ready */
+    }
+    const d = this.dustColorFor(mat);
+    out[o] = d[0];
+    out[o + 1] = d[1];
+    out[o + 2] = d[2];
+  }
+
   get replaying(): boolean {
     return this.rpClock !== null;
   }
@@ -1229,6 +1248,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   clearAll(): void {
     this.fallback?.clear();
     this.kit?.clear();
+    this.ctx.features.shockwave?.clear(); // F02: waves end instantly on reset
     for (const f of this.flashes) f.active = false;
     this.lights?.off();
     if (!this.ok || !this.main) return;

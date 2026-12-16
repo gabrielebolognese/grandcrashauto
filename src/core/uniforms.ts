@@ -22,4 +22,7 @@ export const GLOBAL_UNIFORMS = {
   uWind: { value: new THREE.Vector3(2, 0, 1) }, // m/s world wind (with gusts) — sway, smoke, rain angle, waves
   uFogDensity: { value: 0 }, // 0..1 extra weather fog
   uLightning: { value: 0 }, // 0..1 flash intensity this frame
+  // T8 hook (F02): shock fronts bowing foliage, written ONLY by src/features/shockwave each frame. Per wave:
+  // x, y = ABSOLUTE centre x / z, z = front radius (m), w = floor(spring length m) + fract(strength 0..0.999); 0 = none.
+  uShock: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
 };

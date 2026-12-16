@@ -73,6 +73,11 @@ export class Audio implements IAudio {
   /** F11 silence beat: a far huge / nuke flash empties the ambience until its wave arrives (ctx time, depth). */
   private silenceUntil = -1;
   private silenceDepth = 1;
+  /** F02 pressure duck: the shock front passed the camera (ctx time, 0..1): the world goes muffled for a beat. */
+  private pressureAt = -1;
+  private pressureK = 0;
+  /** F02 alarm chorus: start times (ctx time) of the alarms it set off (≤ 8 at once). */
+  private readonly shockAlarms = new Float64Array(8).fill(-1e9);
   private readonly listener = new Listener();
   private readonly bank: SfxBank = emptyBank();
   private baker: Baker | null = null;
@@ -110,6 +115,37 @@ export class Audio implements IAudio {
     ev.on('horn', (e) => this.onHorn(e.on, e.position));
     ev.on('explosion', (e) => this.onExplosion(e));
     ev.on('blast', (e) => this.onBlast(e));
+    // F02: a pure air blast booms (a blast's own boom comes with 'blast'), the front muffles the world, alarms start
+    ev.on('shockwave.spawned', (e) => {
+      if (!e.pure || !this.live()) return;
+      const R = e.tier === 'nuke' ? 120 : e.tier === 'huge' ? 30 : e.tier === 'medium' ? 8 : 3;
+      const far = CONFIG.audio.farMaxDistance;
+      if (e.tier === 'small' || e.tier === 'medium') this.later(e.position, (p) => this.sfx?.bang(p, R * 1.4), far);
+      else this.later(e.position, (p) => this.sfx?.bigBoom(p, R, e.tier === 'nuke' ? 'nuke' : 'blast'), far * (e.tier === 'nuke' ? 3 : 1.5));
+    });
+    ev.on('shockwave.front', (e) => {
+      if (!this.ac) return;
+      const now = this.ac.currentTime;
+      // a second front (an echo, another wave) never cuts a deeper duck short
+      let left = 0;
+      if (this.pressureAt >= 0) {
+        const f = 1 - (now - this.pressureAt) / (0.15 + 1.25 * this.pressureK);
+        if (f > 0) left = this.pressureK * f * f;
+      }
+      this.pressureK = Math.max(left, Math.min(1, e.strength));
+      this.pressureAt = now;
+    });
+    ev.on('shockwave.alarm', (e) => {
+      const ac = this.ac;
+      if (!ac || !this.live()) return;
+      const A = this.shockAlarms;
+      const dur = CONFIG.audio.impacts.alarmSeconds;
+      let slot = -1;
+      for (let i = 0; i < A.length; i++) if (ac.currentTime - A[i] > dur) slot = i;
+      if (slot < 0) return;
+      A[slot] = ac.currentTime;
+      this.later(e.position, (p) => this.live()?.alarm(p));
+    });
     ev.on('carReset', () => this.onCarReset());
     ev.on('carSpawned', (e) => {
       this.engine?.ensureBaked(e.build.model);
@@ -615,6 +651,18 @@ export class Audio implements IAudio {
     this.duck.sfx = d.sfx;
     this.duck.ambience = d.ambience;
     this.duck.cutoff = d.cutoff;
+    if (this.pressureAt >= 0) {
+      // F02 pressure duck: ears pop as the front passes: low-passed world, quieter beds, back over ~1.4 s
+      const t = ac.currentTime - this.pressureAt;
+      const R = 0.15 + 1.25 * this.pressureK;
+      if (t < R) {
+        const k = this.pressureK * (1 - t / R) * (1 - t / R);
+        this.duck.cutoff = Math.min(this.duck.cutoff, lerp(20000, 380, k));
+        this.duck.sfx *= 1 - 0.35 * k;
+        this.duck.engine *= 1 - 0.6 * k;
+        extra = Math.min(extra, 1 - 0.7 * k);
+      } else this.pressureAt = -1;
+    }
     this.mixer.apply(this.ctx.settings.values, this.duck, extra, D.duckTau, this.tunnel);
   }
 
