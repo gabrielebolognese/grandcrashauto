@@ -223,6 +223,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   // temps (no per-frame allocation)
   private rv = { x: 0, y: 0, z: 0 };
   private rq = { x: 0, y: 0, z: 0, w: 1 };
+  /** Translation target for the per-step reads (postStep, airControl): no Rapier object per call. */
+  private rt = { x: 0, y: 0, z: 0 };
   private q = new THREE.Quaternion();
   private fwd = new THREE.Vector3();
   private left = new THREE.Vector3();
@@ -1197,7 +1199,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const w = this.w;
     // landing surface normal (ray down every few steps)
     if (this.stepCount % 3 === 0) {
-      const t = body.translation();
+      const t = body.translation(this.rt);
       this.ray.origin.x = t.x;
       this.ray.origin.y = t.y + 0.5;
       this.ray.origin.z = t.z;
@@ -1264,7 +1266,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const upY = this.up.set(0, 1, 0).applyQuaternion(this.q).y;
     s.speed = s.velocity.dot(fwd);
     s.speedKmh = len2(s.velocity.x, s.velocity.z) * KMH;
-    const t = body.translation();
+    const t = body.translation(this.rt);
 
     // Out of the world / deep water → reset (not while the player flies a plane)
     if (!this.resetRequested && carMode) {

@@ -5,6 +5,10 @@ import type { ColliderTag, SurfaceMaterial } from '../core/Physics';
 import type { CarVisual, GameContext } from '../game/contracts';
 
 /** V05 · the 9 damage zones of a car: 5 faces + the 4 wheel corners. */
+/** Rapier getter targets (contacts run every step: no object per read). */
+const _rt = { x: 0, y: 0, z: 0 };
+const _rq = { x: 0, y: 0, z: 0, w: 1 };
+
 export const ZONE_NAMES = ['front', 'rear', 'left', 'right', 'roof', 'fl', 'fr', 'rl', 'rr'] as const;
 export type ZoneName = (typeof ZONE_NAMES)[number];
 export const Z_FRONT = 0;
@@ -176,7 +180,7 @@ export class Damage {
       }
       n += c;
     });
-    const t = body.translation();
+    const t = body.translation(_rt);
     if (n === 0) {
       point.set(t.x, t.y + 0.5, t.z);
       normal.set(0, 1, 0);
@@ -186,7 +190,7 @@ export class Damage {
       normal.normalize();
     }
 
-    const r = body.rotation();
+    const r = body.rotation(_rq);
     this.q.set(r.x, r.y, r.z, r.w);
     const ob = other.parent();
     const carUp = this.up.set(0, 1, 0).applyQuaternion(this.q);
@@ -421,8 +425,8 @@ export class Damage {
   crash(strength: number): void {
     const body = this.host.chassis;
     if (!body || this.host.exploded || this.host.invulnerable) return;
-    const t = body.translation();
-    const r = body.rotation();
+    const t = body.translation(_rt);
+    const r = body.rotation(_rq);
     this.q.set(r.x, r.y, r.z, r.w);
     const up = this.up.set(0, 1, 0).applyQuaternion(this.q);
     // roof point in world space, pushed in from above (relative to the car)

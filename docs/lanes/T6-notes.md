@@ -89,6 +89,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     on fire, Split my car in two), agent state `vehicle.damage`. `sfx.ts`: clunk / tear / whoomph (sfx bus).
   - VehicleState adds `hoodOpen` (0..1, hood-camera hint for T2), `wheelsOff`, `engine`, `leaking`, `split`.
     Endpoint `public/endpoint/features/V05.md`.
+  - **V05-b** (landed v293 + v302):
+    - Generated cars YOU drive split: `CarVisual.splitZ?` (contracts, add-only) = where a mask-based visual tears;
+      `GenVisual.splitZ` = the PART.rear slice's front edge; `setSplit(_, 1)` hides the rear mask (rear slice + trunk +
+      rear bumper still attached) via `splitHide`, `splitClone()` = `GenHalf` (same file): one F_FORCE show-only
+      instance of the car's batch following its `root` (vehicle Debris moves it), wheels by pivot visibility, frees its
+      slot when root leaves the scene (Debris cap) or on dispose. PlayerVehicle.splitCar uses `visual.splitZ ?? axles`.
+    - Fleet engine smoke (`FleetDamage.engineCheck / setEngine / smokeFrame`): ≥ `FLEET.engineSmoke` (0.45) of hp or
+      hood + bumperF dp ≥ `engineFront` → white puffs from the hood (fx kit `main` pool, NO emitter slot), ≥
+      `engineFire` (0.75) → black puffs + flame licks (`glow` pool); cruise cars limp (× limpSmoke / limpFire), brake
+      lamps blink as hazards; trailers / machines / torquePerT 0 have no engine. State lives in the VState (≤ hingeCars
+      24), `drop()` keeps smoking states, `release()` restores lights + speed. Command `fleet smoke [N|all] [fire]`.
+    - Container trailer buckle `src/features/trucks/Buckle.ts` (`TrailerBuckle`, `rig.buckle` for spec.kind
+      'container'): geo.ts tags everything behind `BUCKLE.z` (0) with `BUCKLE.chassisBit` (PART.mid) / `boxBit`
+      (PART.roof) via `boxCut` (+ `trailerBase(…, cut)`, `l1Wheels(…, part)`), dark caps at the torn ends. Trigger:
+      D01 hit ≥ `TRUCKS.buckleDp` 85 (end hits count half) or a one-step jolt (horizontal, or vertical / 2.2) >
+      `buckleJolt` 4.5 above `buckleSpeed` 15 m/s (`resetSense()` on placeBehind). The rear half = own dynamic body
+      (def boxes clipped to z < cut + container rear half + one low-friction ball per wheel, lateral grip impulse while
+      upright, half the mass) + an F_FORCE show-only batch slot written from its BodyInterpolator (TruckSystem.postStep
+      → rig.postStep); front = `FleetVehicle.cutBoxes(z, keep)` (multi-box: `buildBoxes`, comZ moved forward;
+      `unshrink` rebuilds the def boxes) + hidden rear bits + killed rear wheels; `ContainerCargo.splitAt` swaps its
+      collider to the front half (`split` blocks free / doors). Revolute joint at the fold (hinge on the inside of the
+      bend: chassis bottom for a Λ, the far side for a side V; contacts off; limits ± buckleMaxFold) + a kick at the
+      fold, snaps after `buckleHold` 1 s (parting shove), torn ends drag sparks + scrape ≤ 13 s. Slow-mo hold
+      'trucks.buckle' for the player's rig, bigMoment 'buckle', event `trucks.buckle {position, phase fold|tear}`.
+      `FleetVehicle.onRepairCb` → `undo()` (fleet repair / D01 restore); R swaps a buckled player trailer for a fresh one
+      (TruckSystem.resetRig). Command `truck buckle [side] [power P]`, god item Chaos ▸ Vehicles ▸ Buckle a container
+      trailer, Codex `V05-buckle`, documented in V05.md.
 
 - **Invincible car** (ask T2 · G02-b, ☄ meteor arrival `invincibleS 2`) `src/vehicle/Shield.ts` (`Shield`: `left` game s,
   ticked at the top of PlayerVehicle.fixedUpdate even without a car; hex bubble = ONE IcosahedronGeometry(1,5) additive
@@ -242,6 +269,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 ## Gotchas
 - Python edits on Windows: open(..., newline='\n') or files turn CRLF (git normalises, but Edit gets confused).
+  Feed heredoc scripts with `python -X utf8 -` (non-ASCII match strings: ·, –, ≥); assertion messages print mojibake
+  in the console even when the file is fine.
+- land.mjs runs a nogc sweep (Math.hypot → len2/len3 in your files) and lists Rapier getters without a target:
+  `node scripts/perf/nogc.mjs --list --mine --manual` (pass `this.rv`-style targets in per-step code).
 - FleetSystem already has a private `specials` Map (registerSpecial); the V02 manager is `jobs`.
 - V02 smoke (`?fleet=teleport airport;wait 2;lineup`, idle 10 s): no errors, but the lineup was not in the shot. Most
   likely it spawned before the far airport's terrain colliders streamed in and fell through → `awaitGround` added.
@@ -291,11 +322,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 ## Follow-ups
 - V05 (seen only through the one smoke run: boot + leak + split + blast command, X, R → no errors): tune live in ?debug
-  `CONFIG.vehicle.damage2` / `fuel` / `features.fleet` (hinge wind / turbulence, crumple, split thresholds). Not built:
-  generated cars YOU drive don't split (GenVisual.splitClone absent: reuse FleetParts.spawnHalf's mask trick, a rear-mask
-  instance following a proxy), container trailer buckle (two halves + a revolute joint breaking after 1 s), fleet
-  engine smoke. T2 may use `vehicle.state.hoodOpen` in the hood camera. V04 can call `FleetVehicle.crush()` /
-  `PlayerVehicle.crushRoof()`. Scenario `scripts/scenarios/v05.mjs` not written (user rule).
+  `CONFIG.vehicle.damage2` / `fuel` / `features.fleet` (hinge wind / turbulence, crumple, split thresholds). T2 may
+  use `vehicle.state.hoodOpen` in the hood camera. V04 can call `FleetVehicle.crush()` / `PlayerVehicle.crushRoof()`.
+  Scenario `scripts/scenarios/v05.mjs` not written (user rule).
+- V05-b: NOTHING of it was seen in a browser (no smoke run: typecheck only). First live looks: `fleet drive muscle2;
+  wreck split` (the GenHalf instance + the front's hidden rear slice), `fleet spawn sedan x3 ahead 30 ai cruise speed
+  18; fleet smoke 2; fleet smoke 1 fire` (puff sizes / RAMP.SMOKE_LIGHT vs SMOKE_DARK tints), `truck container; gas 6;
+  wait 4; truck buckle` and `… truck buckle side` (tune `CONFIG.features.trucks.buckle*`: kick 7, hold 1, maxFold 0.8,
+  roll 0.08, grip 6; watch the Λ height and whether the halves jitter on the joint). Known gaps: the trailer's D01
+  handle still spans the whole trailer after a buckle (hits on the rear half's empty space damage the front); the far
+  class silhouette (> 220 m) draws a buckled trailer whole at the front body's pose; only the container trailer has the
+  BUCKLE geometry (a flatbed / log trailer could reuse `boxCut` + `trailerBase(…, cut)`); a jackknife into the cab at
+  speed can buckle it (jolt) — intended, but watch it isn't too eager.
 - Invincible (G02-b): the bubble was never seen in a screenshot (tune `CONFIG.vehicle.invincible` idle / pad / hexSize
   live in ?debug). A V03 truck's trailer is a separate fleet D01 handle: NOT covered (ok for G02: the crater blast
   fires before you are placed). T2 can delete Teleporter's local `shieldT` fallback (TODO(G02-b)); G03 Become / G14
