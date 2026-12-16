@@ -273,8 +273,13 @@ function status(): Record<string, unknown> {
     towersDown: s.towersDown,
     towersDrawn: s.drawn,
     cellsPending: s.pending,
-    powerOn: true,
-    blackoutT: 0,
+    powerOn: !s.power.cityDark && s.power.blackoutT() === 0,
+    blackoutT: Number.isFinite(s.power.blackoutT()) ? +s.power.blackoutT().toFixed(1) : -1,
+    reactor: s.power.sites[0] ? (s.power.sites[0].dead ? 'down' : 'up') : 'none',
+    substationsDown: s.power.sites.filter((x) => x.id > 0 && x.dead).length,
+    blackouts: s.power.blackouts,
+    droneShow: s.drones.active ? s.drones.current : 'off',
+    dronesDown: s.drones.downed,
     streaks: s.ways.streaks?.count ?? 0,
     decks: s.ways.drawn,
     billboards: s.billboards.standing(),
@@ -315,6 +320,76 @@ function hologramCmd(args: string[], ctx: GameContext): string {
   return `✨ the ${kind} hologram (${kind === 'koi' ? 200 : kind === 'jellyfish' ? 150 : 400} m) is ${kind === 'dancer' ? 'dancing' : 'swimming'} right in front of you: fly through it`;
 }
 
+/** blackout [here|city|<x> <z>|restore]: cut the power in a wave (here / a point), or take the reactor down (city). */
+function blackoutCmd(args: string[], ctx: GameContext): string {
+  if (!sys) return 'error: the neon metropolis is not running';
+  const m = sys.metro;
+  if (!m) return 'error: no neon metropolis around (neoncity goto plaza first)';
+  const a = args[0] ?? 'here';
+  if (a === 'restore' || a === 'off' || a === 'on') {
+    sys.power.reviveAll();
+    return '💡 power restored: the reactor, the substations, every light in the city';
+  }
+  if (a === 'city' || a === 'total' || a === 'reactor' || a === 'plant') {
+    const r = sys.power.sites[0];
+    if (!r) return 'error: no reactor';
+    if (r.dead) return 'the reactor is already down (blackout restore brings it back)';
+    if (r.handle) r.handle.kill();
+    else sys.power.kill(r);
+    return `⚡ the reactor blows: the blackout rolls across the whole city at 400 m/s (${(m.R / 1000).toFixed(1)} km) and it stays dark until restore`;
+  }
+  let ax: number;
+  let az: number;
+  const x = parseFloat(args[0] ?? '');
+  const z = parseFloat(args[1] ?? '');
+  if (Number.isFinite(x) && Number.isFinite(z)) {
+    ax = x;
+    az = z;
+  } else {
+    const f = focusAbs(ctx);
+    ax = f.x;
+    az = f.z;
+  }
+  const rr = parseFloat(args.find((w, i) => i > 0 && /^\d+$/.test(w) && !(Number.isFinite(x) && i === 1)) ?? '');
+  const R = Number.isFinite(rr) && rr >= 200 ? Math.min(8000, rr) : 2500;
+  sys.blackoutAt(ax, az, R);
+  return `⚡ blackout: every light within ${(R / 1000).toFixed(1)} km dies as the wave rolls out at 400 m/s, then flickers back after 6–10 s`;
+}
+
+registerAgentCommand('blackout', (args, _raw, ctx) => blackoutCmd(args, ctx), 'blackout [here|city|<x> <z>|restore] [radius m] — B27 neon metropolis power cut: here = a wave from you (2.5 km at 400 m/s, lights back in 6–10 s), city = the reactor blows and the whole city stays dark until restore, x z = ABSOLUTE point', { feature: NAME });
+
+/** droneshow [heart|skull|koi|car|stop]: the drone show over the plaza now (facing you). */
+function droneCmd(args: string[], ctx: GameContext): string {
+  if (!sys) return 'error: the neon metropolis is not running';
+  const m = sys.metro;
+  if (!m) return 'error: no neon metropolis around (neoncity goto plaza first)';
+  const a = args[0] ?? '';
+  if (a === 'stop' || a === 'off') {
+    sys.drones.stop();
+    return 'drone show stopped';
+  }
+  const shape = (['heart', 'skull', 'koi', 'car'] as const).find((s) => s === a || (s === 'car' && (a === 'vehicle' || a === 'me' || a === 'plane')));
+  const f = focusAbs(ctx);
+  sys.drones.vehicle = sys.vehicleKind();
+  sys.drones.start(m, f.x, f.z, shape);
+  return `🛸 drone show over the plaza: ${sys.drones.mesh?.count ?? 0} drones take off${shape ? `, first shape: ${shape === 'car' ? `your ${sys.drones.vehicle}` : shape}` : ''} (heart → skull → koi → your vehicle → burst → landing, ~60 s). Shoot them or fly through: they fall sparking`;
+}
+
+registerAgentCommand('droneshow', (args, _raw, ctx) => droneCmd(args, ctx), 'droneshow [heart|skull|koi|car|stop] — B27: 1500 light drones over the neon metropolis plaza draw a heart, a skull, a koi and YOUR vehicle (~60 s, facing you); blasts / a plane through the swarm knock them down sparking', { feature: NAME, aliases: ['drones'] });
+
+const chaosItem = (id: string, label: string, icon: string, cmd: string, run: (ctx: GameContext) => string) =>
+  registerGodItem({
+    id: `neoncity.${id}`, tab: 'chaos', section: 'Neon metropolis', label, icon, feature: NAME, kind: 'button', command: cmd,
+    onPress: () => {
+      const ctx = ctxRef;
+      if (ctx) ctx.events.emit('toast', { text: run(ctx) });
+    },
+  });
+chaosItem('blackout', 'Blackout here', '⚡', 'blackout here', (c) => blackoutCmd(['here'], c));
+chaosItem('blackoutcity', 'Blackout: blow the reactor', '☢️', 'blackout city', (c) => blackoutCmd(['city'], c));
+chaosItem('power', 'Power back on', '💡', 'blackout restore', (c) => blackoutCmd(['restore'], c));
+chaosItem('droneshow', 'Drone show', '🛸', 'droneshow', (c) => droneCmd([], c));
+
 registerAgentCommand('hologram', (args, _raw, ctx) => hologramCmd(args, ctx), 'hologram <koi|jellyfish|dancer> [here|home] — move a B27 hologram creature (200 m koi, 150 m jellyfish, 400 m dancer) in front of you (fly through it: screen glitch) or back to its route over the neon metropolis', { feature: NAME, aliases: ['holo'] });
 
 for (const k of HOLO_KINDS) {
@@ -346,7 +421,9 @@ function neoncityCmd(args: string[], _raw: string, ctx: GameContext): string {
     return '🌆 every neon tower stands again';
   }
   if (sub === 'hologram' || sub === 'holo') return hologramCmd(args.slice(1), ctx);
-  return 'error: neoncity goto [plaza|top|expressway|powerplant|pink|green|cyan|orange|violet] [air|ground] [agl] [viper|car|foot] · neoncity status · neoncity restore';
+  if (sub === 'blackout') return blackoutCmd(args.slice(1), ctx);
+  if (sub === 'droneshow' || sub === 'drones') return droneCmd(args.slice(1), ctx);
+  return 'error: neoncity goto [plaza|top|expressway|powerplant|pink|green|cyan|orange|violet] [air|ground] [agl] [viper|car|foot] · neoncity status · neoncity restore · blackout [here|city] · droneshow [shape] · hologram <kind> here';
 }
 
 registerAgentCommand(
@@ -369,5 +446,5 @@ registerCodex({
     pad: 'GOD → Teleport → Neon metropolis',
     phone: '☰ GOD → Teleport → Neon metropolis',
   },
-  tryIt: 'neoncity goto plaza air 300 viper; wait 3; weapon guided',
+  tryIt: 'neoncity goto plaza air 300 viper; wait 2; droneshow koi; weapon guided',
 });

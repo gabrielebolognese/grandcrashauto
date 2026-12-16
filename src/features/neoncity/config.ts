@@ -20,4 +20,8 @@ export const NC = defineFeatureConfig('neoncity', {
   deckColR: 650,
   /** Billboards drawn to (m; nearest 400 / 200 / 100 by quality). */
   billboardDraw: 3500,
+  /** A blast at least this big (radius m) inside the city cuts the power in a wave. */
+  blackoutBlastR: 40,
+  /** Automatic drone show every N s while you are in the city (0 = only on demand). */
+  droneShowS: 180,
 });

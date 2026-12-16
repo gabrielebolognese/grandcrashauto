@@ -40,6 +40,12 @@ export const NEON_UNIFORMS = {
   /** Burn mask (R8, 1 = burnt out) and its window: x, y = LOCAL min corner, z = 1 / size (m), w = on (0 / 1). */
   uNeonBurn: { value: burnTex as THREE.Texture },
   uNeonBurnWin: { value: new THREE.Vector4(0, 0, 1 / 1536, 0) },
+  /** B27 blackout wave (shared with the metropolis materials): LOCAL centre x / z, start time (uTime), max radius. */
+  uNeonCut: { value: new THREE.Vector4(0, 0, 0, 0) },
+  /** B27 blackout wave: restore start (uTime), restore spread (s), front speed (m/s), 1 = active. */
+  uNeonCutB: { value: new THREE.Vector4(0, 6, 400, 0) },
+  /** B27 whole-city cut: LOCAL centre x / z, radius (m), darkness 0..1. */
+  uNeonCity: { value: new THREE.Vector4(0, 0, 0, 0) },
 };
 
 /** CPU side of the burn mask (the feature rasterises craters into it, then sets `burnTex.needsUpdate`). */
@@ -52,6 +58,9 @@ uniform vec4 uGridWave;
 uniform vec2 uNeonOrigin;
 uniform sampler2D uNeonBurn;
 uniform vec4 uNeonBurnWin;
+uniform vec4 uNeonCut;
+uniform vec4 uNeonCutB;
+uniform vec4 uNeonCity;
 // coverage of a pixel (footprint w) by lines of half width hw (q = distance to the nearest line, per axis);
 // past a quarter period per pixel it fades into the grid's average glow (no moire)
 float neonLine(vec2 q, vec2 w, float hw, float period) {
@@ -104,6 +113,19 @@ export const NEON_GRID_BRANCH = /* glsl */ `
   diffuseColor.rgb = mix(stBase, vec3(0.0021, 0.0018, 0.0044) + nCol * 0.004, stW * 0.97);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.0012), smoothstep(0.3, 0.8, nBurn) * stW);
   stEmit = (nCol * (nLines * nGlow + 0.012 * nBeat) + vec3(1.0, 0.35, 0.95) * nWf * 0.7 + vec3(1.0, 0.85, 1.0) * nSpark * 5.0 + vec3(1.0, 0.3, 0.1) * nRim * 0.06) * stW;
+  // B27 blackout: the grid dies with the city's power (a wave rolling out, sparks at its front, flickering back)
+  float nPw = 1.0;
+  if (uNeonCutB.w > 0.5) {
+    float nCd = length(vTWorld.xz - uNeonCut.xy);
+    float nCr = min(uNeonCut.w, max(0.0, uTime - uNeonCut.z) * uNeonCutB.z);
+    float nIn = 1.0 - smoothstep(nCr - 40.0, nCr, nCd);
+    vec2 nBc = floor(nP / 40.0);
+    float nRt = uTime - (uNeonCutB.x + stHash(nBc) * uNeonCutB.y);
+    float nOn = nRt < 0.0 ? 0.0 : (nRt < 0.7 ? step(0.45, stHash(nBc + vec2(floor(uTime * 22.0), 7.0))) * 1.4 : 1.0);
+    nPw = mix(1.0, nOn, nIn) + (1.0 - smoothstep(0.0, 30.0, abs(nCd - nCr))) * step(nCr, uNeonCut.w - 1.0) * 3.0;
+  }
+  if (uNeonCity.w > 0.0) nPw *= 1.0 - uNeonCity.w * (1.0 - smoothstep(uNeonCity.z, uNeonCity.z + 250.0, length(vTWorld.xz - uNeonCity.xy)));
+  stEmit *= nPw;
   stRough = 0.14 + 0.6 * nBurn;
   stMetal = 0.55;
 }

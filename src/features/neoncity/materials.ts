@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
 import { SKY_UNIFORMS } from '../../world/env/shaders';
+import { NEON_UNIFORMS } from '../../terrain/neon/shader';
 import { createFacadeMaterial } from '../../world/render/materials';
 
 /**
@@ -24,12 +25,12 @@ export const NC_UNIFORMS = {
   uBeat: { value: 0 },
   /** Surge 0..1 (big blasts: everything flares). */
   uSurge: { value: 0 },
-  /** Blackout wave: LOCAL centre x / z, start time (uTime), max radius (m); radius ≤ 0 = none. */
-  uCut: { value: new THREE.Vector4(0, 0, 0, 0) },
+  /** Blackout wave: LOCAL centre x / z, start time (uTime), max radius (m) — the SAME objects as the neon grid ground's. */
+  uCut: NEON_UNIFORMS.uNeonCut,
   /** Blackout wave: restore start (uTime), restore spread (s), speed (m/s), 1 = active. */
-  uCutB: { value: new THREE.Vector4(0, 6, 400, 0) },
+  uCutB: NEON_UNIFORMS.uNeonCutB,
   /** Whole-city cut (power plant down): LOCAL centre x / z, radius (m), darkness 0..1. */
-  uCity: { value: new THREE.Vector4(0, 0, 0, 0) },
+  uCity: NEON_UNIFORMS.uNeonCity,
   /** Radians per pixel (vertical): pixel-width floors. */
   uPxAngle: { value: 0.0012 },
   /** Edge line width (m), window brightness, edge brightness (live config). */

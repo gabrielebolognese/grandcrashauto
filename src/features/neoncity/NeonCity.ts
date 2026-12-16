@@ -18,6 +18,8 @@ import { Billboards } from './Billboards';
 import { Pixels } from './Pixels';
 import { Holograms, type HoloKind } from './Holograms';
 import { NeonGlitch } from '../biome-neon/glitch';
+import { Power } from './Power';
+import { Drones } from './Drones';
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -25,6 +27,8 @@ declare module '../../core/events' {
     hologramHit: { kind: 'koi' | 'jellyfish' | 'dancer'; position: THREE.Vector3 };
     /** B27: a holographic billboard burst into pixels (LOCAL centre, width m). */
     'neoncity.billboard': { position: THREE.Vector3; width: number };
+    /** B27: the power went out (LOCAL centre, max radius m; total = the whole city, the reactor is down). */
+    blackout: { position: THREE.Vector3; radius: number; total: boolean };
   }
 }
 
@@ -70,7 +74,11 @@ export class NeonCity implements FeatureSystem {
   readonly pixels: Pixels;
   readonly holograms: Holograms;
   readonly glitch: NeonGlitch;
+  readonly power: Power;
+  readonly drones: Drones;
   facade: THREE.MeshStandardMaterial | null = null;
+  /** Seconds in the city until the next automatic drone show. */
+  private showT = 40;
   private prevFocus = new THREE.Vector3(NaN, 0, 0);
   /** Towers drawn after the last rebuild, cells generated / pending. */
   drawn = 0;
@@ -100,7 +108,11 @@ export class NeonCity implements FeatureSystem {
     this.pixels = new Pixels(ctx);
     this.holograms = new Holograms(ctx);
     this.glitch = new NeonGlitch(ctx);
+    this.power = new Power(ctx);
+    this.drones = new Drones(ctx);
     this.billboards.pixels = this.pixels;
+    this.power.onPlant = (dead) => this.onPlant(dead);
+    this.power.onSub = (site) => this.onSub(site.ax, site.az);
   }
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
@@ -114,6 +126,8 @@ export class NeonCity implements FeatureSystem {
     this.pixels.init();
     this.holograms.init();
     this.glitch.init();
+    this.power.init();
+    this.drones.init();
     try {
       this.facade = createNeonFacadeMaterial();
     } catch (err) {
@@ -130,6 +144,9 @@ export class NeonCity implements FeatureSystem {
     const pxg = this.pixels.geometry();
     if (pxm && pxg) warm.push({ material: pxm, instanced: true, geometry: pxg });
     for (const h of this.holograms.materials()) warm.push({ material: h.material, geometry: h.geometry });
+    const dm = this.drones.material();
+    const dg = this.drones.geometry();
+    if (dm && dg) warm.push({ material: dm, instanced: true, geometry: dg });
     warmMaterials(this.ctx, warm);
     const ev = this.ctx.events;
     this.offs.push(
@@ -230,9 +247,22 @@ export class NeonCity implements FeatureSystem {
           this.billboards.kill(b, (fl.x - lx) * inv, (fl.y - pf.y) * inv, (fl.z - lz) * inv);
           this.glitch.fire(0.7, false);
         }
-        const hit = this.holograms.update(dt, this.power(), o.x, o.z, fl.x, fl.y, fl.z, lx, pf.y, lz);
+        const hit = this.holograms.update(dt, this.holoPower(o.x, o.z), o.x, o.z, fl.x, fl.y, fl.z, lx, pf.y, lz);
         if (hit) this.onHoloHit(hit.kind, hit.x, hit.y, hit.z);
-      } else this.holograms.update(dt, this.power(), o.x, o.z, NaN, NaN, NaN, NaN, NaN, NaN);
+      } else this.holograms.update(dt, this.holoPower(o.x, o.z), o.x, o.z, NaN, NaN, NaN, NaN, NaN, NaN);
+      // the drone show: its timeline, planes through the swarm, a new show every 3 min while you are in the city
+      this.drones.update(o.x, o.z);
+      if (!jump && Number.isFinite(pf.x)) this.drones.flyThrough(pf.x - o.x, pf.y, pf.z - o.z, fl.x, fl.y, fl.z, o.x, o.z);
+      const inCity = (f.x - m.ax) ** 2 + (f.z - m.az) ** 2 < m.R * m.R;
+      if (inCity && !this.drones.active && NC.droneShowS > 0) {
+        this.showT -= dt;
+        if (this.showT <= 0) {
+          this.showT = NC.droneShowS;
+          this.drones.vehicle = this.vehicleKind();
+          this.drones.start(m, f.x, f.z);
+        }
+      }
+      this.power.update(o.x, o.z);
       pf.set(fl.x + o.x, fl.y, fl.z + o.z);
       this.pixels.update();
       if (this.dirty || jump || ((moved || turned) && this.rebuildT <= 0)) this.rebuild(Q);
@@ -240,14 +270,78 @@ export class NeonCity implements FeatureSystem {
     this.onUpdate?.(dt);
   }
 
+  /** Holograms dim with the power under them (the dancer's projector is on the grid). */
+  private holoPower(offX: number, offZ: number): number {
+    const c = this.holograms.creatures[2];
+    if (!c || !this.metro) return 1;
+    return 0.15 + 0.85 * this.power.powerAt(c.mesh.position.x + offX, c.mesh.position.z + offZ);
+  }
+
+  /** What the player is (for the drone show's last shape). */
+  vehicleKind(): 'car' | 'plane' | 'foot' {
+    const mode = this.ctx.game.mode as string;
+    if (mode === 'car') return 'car';
+    if (mode === 'plane' || mode === 'heli') return 'plane';
+    return 'foot';
+  }
+
   /** Every frame in every state: the screen glitch runs in real time. */
   uiUpdate(realDt: number): void {
     this.glitch.update(realDt);
   }
 
-  /** City power at the camera 0..1 (blackouts dim the holograms). */
-  power(): number {
-    return 1;
+  /** City power at an ABSOLUTE point 0..1 (blackouts dim the holograms). */
+  powerAt(ax: number, az: number): number {
+    return this.power.powerAt(ax, az);
+  }
+
+  private onPlant(dead: boolean): void {
+    const m = this.metro;
+    if (!m) return;
+    const o = this.ctx.origin.offset;
+    if (dead) {
+      // the reactor goes: two neon blasts up the core, a white-out, slow-mo, the city dark in a wave
+      const x = m.plantX - o.x;
+      const z = m.plantZ - o.z;
+      try {
+        this.ctx.fx.blast?.({ position: new THREE.Vector3(x, m.y + 160, z), tier: 'huge', radius: 140, style: 'neon', source: 'neoncity.reactor' });
+        setTimeout(() => {
+          try {
+            this.ctx.fx.blast?.({ position: new THREE.Vector3(x, m.y + 330, z), tier: 'huge', radius: 120, style: 'neon', damage: false, source: 'neoncity.reactor' });
+          } catch {
+            /* fx absent */
+          }
+        }, 450);
+      } catch {
+        /* fx absent */
+      }
+      this.glitch.fire(1.4, true);
+      NC_UNIFORMS.uSurge.value = 1.2;
+      this.ctx.events.emit('blackout', { position: new THREE.Vector3(x, m.y, z), radius: m.R + 1500, total: true });
+      this.ctx.events.emit('toast', { text: '⚡ The reactor is down: the whole city goes dark (God → World → Restore brings it back)', ms: 5000 });
+      this.ctx.events.emit('bigMoment', { position: new THREE.Vector3(x, m.y + 200, z), score: 2.2, kind: 'neoncity.reactor', radius: 400 });
+    } else this.ctx.events.emit('toast', { text: '💡 Power restored: the city lights up again' });
+  }
+
+  private onSub(ax: number, az: number): void {
+    const m = this.metro;
+    if (!m) return;
+    const o = this.ctx.origin.offset;
+    const p = new THREE.Vector3(ax - o.x, m.y + 14, az - o.z);
+    try {
+      this.ctx.fx.blast?.({ position: p.clone(), tier: 'medium', radius: 40, style: 'neon', damage: false, source: 'neoncity.substation' });
+    } catch {
+      /* fx absent */
+    }
+    this.ctx.events.emit('blackout', { position: p, radius: 2500, total: false });
+  }
+
+  /** A rolling blackout from an ABSOLUTE point (commands, chaos). */
+  blackoutAt(ax: number, az: number, radius = 2500): void {
+    const m = this.metro;
+    this.power.blackout(ax, az, radius);
+    const o = this.ctx.origin.offset;
+    this.ctx.events.emit('blackout', { position: new THREE.Vector3(ax - o.x, m?.y ?? 0, az - o.z), radius, total: false });
   }
 
   private onHoloHit(kind: HoloKind, x: number, y: number, z: number): void {
@@ -266,6 +360,9 @@ export class NeonCity implements FeatureSystem {
     if ((ax - m.ax) ** 2 + (az - m.az) ** 2 > (m.R + 1500) ** 2) return;
     if (radius >= 15) NC_UNIFORMS.uSurge.value = Math.max(NC_UNIFORMS.uSurge.value, Math.min(1.2, radius / 70));
     this.holograms.disturb(p.x, p.y, p.z, radius * 2);
+    this.drones.knock(p.x, p.y, p.z, radius * 1.6 + 20, 400, o.x, o.z);
+    // a big enough blast cuts the power: the blackout rolls out from it
+    if (radius >= NC.blackoutBlastR) this.blackoutAt(ax, az, 2500);
   }
 
   private pickMetro(fx: number, fz: number): void {
@@ -300,6 +397,16 @@ export class NeonCity implements FeatureSystem {
     this.ways.setMetro(m, NC.streaks);
     this.billboards.setMetro(m);
     this.holograms.setMetro(m);
+    this.drones.stop();
+    this.showT = 40;
+    try {
+      this.power.setMetro(m);
+      const pm = this.power.material();
+      const pg = this.power.geometry();
+      if (pm && pg) warmMaterials(this.ctx, [{ material: pm, geometry: pg }]);
+    } catch (err) {
+      reportError('[neoncity] power plant failed', err);
+    }
     if (m) this.pixels.floor.value = m.y + 0.6;
     this.ways.setStreakCount(this.q().streaks);
     this.dirty = true;
@@ -638,6 +745,7 @@ export class NeonCity implements FeatureSystem {
     }
     for (const pc of this.ways.pieces) pc.hidden = false;
     this.billboards.reviveAll();
+    this.power.reviveAll();
     this.dirty = true;
   }
 
@@ -696,6 +804,8 @@ export class NeonCity implements FeatureSystem {
     this.pixels.dispose();
     this.holograms.dispose();
     this.glitch.dispose();
+    this.power.dispose();
+    this.drones.dispose();
     this.facade?.dispose();
     this.facade = null;
   }
