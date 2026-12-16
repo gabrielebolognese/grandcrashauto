@@ -5,7 +5,7 @@ import type { FeatureSystem } from '../../game/features';
 import { LiveMarks } from '../../world/liveMarks';
 import { BRIDGE_HOOK, type BridgeChunk, type BridgeHooks } from '../../highway/bridgeHook';
 import { PIER_TAG, SUP_PIER } from '../../highway/net/bridgePlan';
-import { halfPavedAt, pylonHeightOf, type EdgeRoute } from '../../highway/net/route';
+import { halfPavedAt, isSuspension, pylonHeightOf, type EdgeRoute } from '../../highway/net/route';
 import { CONFIG } from '../../config';
 import { isMinor } from '../../highway/net/lattice';
 import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
@@ -868,7 +868,7 @@ function pylonBox(r: EdgeRoute, row: number, ox: number, oz: number): { center: 
   const q = new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(r.tx[row], r.tz[row]));
   return {
     center: new THREE.Vector3(r.x[row] - ox, foot + hgt / 2, r.z[row] - oz),
-    half: new THREE.Vector3(e + 4.4, hgt / 2, 2.4),
+    half: new THREE.Vector3(e + (isSuspension(r) ? 6 : 4.4), hgt / 2, isSuspension(r) ? 3.4 : 2.4),
     quat: q,
   };
 }

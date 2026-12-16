@@ -1,7 +1,7 @@
 import type { ColliderKind, SurfaceMaterial } from '../../core/Physics';
 import { hash32 } from '../../core/rng';
 import { CONFIG } from '../../config';
-import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, VISTA_OFF, VISTA_R, laneStart, laneWOf, lanesAt, outerOf, pylonHeightOf, type EdgeRoute } from '../net/route';
+import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, VISTA_OFF, VISTA_R, laneStart, laneWOf, lanesAt, outerOf, pylonHeightOf, isSuspension, type EdgeRoute } from '../net/route';
 import type { Kicker, Layby, MegaJump, RestStop } from '../net/features';
 import { isMinor } from '../net/lattice';
 import { teeDirsAt } from '../net/country';
@@ -2058,6 +2058,10 @@ export class ChunkBuilder {
   private skyPylons(): void {
     const r = this.r;
     if (r.pylons.length < 2) return;
+    if (isSuspension(r)) {
+      this.suspension();
+      return;
+    }
     const g = this.out.main;
     const hp = pylonHeightOf(r);
     const main = r.pylons[1] - r.pylons[0];
@@ -2111,6 +2115,110 @@ export class ChunkBuilder {
       g.box(A[0], yT, A[2], fx, fz, lt + 2.2, 2.2, 2.4, C_PYLON);
       g.box(A[0], yT + 2.6, A[2], fx, fz, 0.9, 0.4, 0.9, C_CORAL);
       this.out.flash.box(A[0], yT + 3.6, A[2], fx, fz, 0.55, 0.6, 0.55, [1, 0.25, 0.2], 0, false);
+      this.setTag(-1);
+    }
+  }
+
+  // ───────────────────────────── S08-b: suspension main span ─────────────────────────────
+  /**
+   * Two portal towers (twin legs rising from the water outside the parapets, three cross beams, a crown + beacon),
+   * main cables hung as parabolas from the tower tops to 3 m over the deck at mid-span, self-anchored back-stays down
+   * to the deck 0.35 × span outside each tower, vertical hangers every 12 m. Everything of tower k is tagged with its
+   * pylon pier (S08 bridgePlan): it falls with the tower, and so does the main span it carried.
+   */
+  private suspension(): void {
+    const r = this.r;
+    const g = this.out.main;
+    const hp = pylonHeightOf(r);
+    const span = r.pylons[1] - r.pylons[0];
+    const sMid = (r.pylons[0] + r.pylons[1]) / 2;
+    const plan = bridgePlanOf(r);
+    const A = [0, 0, 0], B = [0, 0, 0];
+    for (let k = 0; k < 2; k++) {
+      const sP = r.pylons[k];
+      if (!this.ownsStation(sP)) continue;
+      const pj = plan.pylonPier[k] ?? -1;
+      const ptag = this.bp && pj >= 0 && plan.runs[plan.pierRun[pj]]?.breakable ? PIER_TAG + pj : -1;
+      this.setTag(ptag);
+      const out = k === 0 ? -1 : 1; // away from mid-span
+      const [fx, fz] = this.tanS(sP);
+      const i = Math.max(0, Math.min(r.n, Math.round(sP / r.ds)));
+      this.ptS(sP, 0, 0, A, 0);
+      const yD = A[1];
+      const wl = r.wl[i];
+      const foot = Math.min(r.g[i], (wl === wl ? wl : CONFIG.world.waterLevel) - 3) - 2;
+      const yK = yD - 3.4, yT = yD + hp;
+      const lb = this.hw + 3.2;
+      for (const side of [1, -1]) {
+        // a leg: wide caisson below the deck (+ collider), tapering shaft above
+        this.ptS(sP, side * lb, 0, A, 0);
+        const cx = A[0], cz = A[2];
+        g.box(cx, (foot + yK) / 2, cz, fx, fz, 2.6, (yK - foot) / 2, 3.4, C_PYLON);
+        this.out.cols.push({ type: 'cuboid', c: [cx, (foot + yK) / 2, cz], h: [2.6, (yK - foot) / 2, 3.4], fx, fz, pitch: 0, tag: TAG_CONCRETE, ...(ptag >= 0 ? { seg: ptag } : {}) });
+        this.prism(cx, yK, cz, cx, yT, cz, fx, fz, 2.4, 1.7, side > 0 ? C_PYLON : C_PYLON_SHADE);
+        this.ptS(sP, side * lb, 0, A, 0);
+        g.box(A[0], yT + 1.6, A[2], fx, fz, 2.8, 1.6, 2.4, C_PYLON); // saddle
+        // main cable (parabola, tower top → 3 m over the deck at mid-span) + hangers every 12 m
+        const yC = yT + 2.4;
+        const cableY = (s: number): number => {
+          this.ptS(s, side * (this.hw + 0.6), 0, B, 0);
+          const t = (s - sMid) / (sP - sMid);
+          return B[1] + 3 + (yC - (yD + 3)) * t * t;
+        };
+        const NS = 18;
+        let px = 0, py = 0, pz = 0;
+        for (let j = 0; j <= NS; j++) {
+          const s = sP + ((sMid - sP) * j) / NS;
+          const y = cableY(s);
+          this.ptS(s, side * (lb + ((this.hw + 0.6 - lb) * j) / NS), 0, B, 0);
+          if (j > 0) this.prism(px, py, pz, B[0], y, B[2], fx, fz, 0.42, 0.42, C_CABLE);
+          px = B[0];
+          py = y;
+          pz = B[2];
+        }
+        for (let sh = 12; sh < Math.abs(sMid - sP) - 2; sh += 12) {
+          const s = sP - out * sh;
+          const y = cableY(s);
+          this.ptS(s, side * (this.hw + 0.6), 0.6, B, 0);
+          this.prism(B[0], B[1], B[2], B[0], y, B[2], fx, fz, 0.08, 0.08, C_CABLE);
+        }
+        // back-stay: tower top down to the deck 0.35 × span outside (self-anchored), with its own hangers
+        const back = Math.min(span * 0.35, 260);
+        const sA = sP + out * back;
+        this.ptS(sA, side * (this.hw + 0.6), 1.2, B, 0);
+        const yA = B[1];
+        const stayY = (s: number): number => {
+          const t = (s - sA) / (sP - sA);
+          this.ptS(s, side * (this.hw + 0.6), 1.2, B, 0);
+          return Math.max(B[1], yA + (yC - yA) * t * t * 0.55 + (yC - yA) * t * 0.45);
+        };
+        px = 0;
+        for (let j = 0; j <= 10; j++) {
+          const s = sP + ((sA - sP) * j) / 10;
+          const y = stayY(s);
+          this.ptS(s, side * (lb + ((this.hw + 0.6 - lb) * j) / 10), 0, B, 0);
+          if (j > 0) this.prism(px, py, pz, B[0], y, B[2], fx, fz, 0.42, 0.42, C_CABLE);
+          px = B[0];
+          py = y;
+          pz = B[2];
+        }
+        for (let sh = 12; sh < back - 6; sh += 12) {
+          const s = sP + out * sh;
+          const y = stayY(s);
+          this.ptS(s, side * (this.hw + 0.6), 0.6, B, 0);
+          if (y > B[1] + 1.5) this.prism(B[0], B[1], B[2], B[0], y, B[2], fx, fz, 0.08, 0.08, C_CABLE);
+        }
+        // anchor block on the deck edge
+        this.ptS(sA, side * (this.hw + 0.9), 0.9, B, 0);
+        g.box(B[0], B[1], B[2], fx, fz, 0.9, 0.9, 2.2, C_PYLON_SHADE);
+      }
+      // portal beams: under the deck, at 55 %, at the top; crown + beacon
+      this.ptS(sP, 0, 0, A, 0);
+      g.box(A[0], yK, A[2], fx, fz, lb + 2.6, 1.6, 3.0, C_PYLON);
+      g.box(A[0], yD + hp * 0.55, A[2], fx, fz, lb, 2.0, 1.8, C_PYLON_SHADE);
+      g.box(A[0], yT - 2, A[2], fx, fz, lb, 2.4, 2.0, C_PYLON);
+      g.box(A[0], yT + 3.4, A[2], fx, fz, 1.0, 0.5, 1.0, C_CORAL);
+      this.out.flash.box(A[0], yT + 4.4, A[2], fx, fz, 0.6, 0.6, 0.6, [1, 0.25, 0.2], 0, false);
       this.setTag(-1);
     }
   }

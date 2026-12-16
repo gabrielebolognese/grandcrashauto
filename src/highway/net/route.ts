@@ -117,11 +117,27 @@ export function lanesAt(r: EdgeRoute, s: number): number {
 export function halfPavedAt(r: EdgeRoute, s: number): number {
   return laneStart(r.cls) + lanesAt(r, s) * laneWOf(r.cls) + outerOf(r.cls);
 }
-/** R01-b: cable-stayed pylon height above the deck of a Narrows crossing (0 without pylons), m. */
+/** R01-b: pylon height above the deck of a Narrows / Halcyon crossing (0 without pylons), m (S08-b: suspension
+ *  towers are taller: 0.3 × the main span, ≥ 70 m). */
 export function pylonHeightOf(r: EdgeRoute): number {
   if (r.pylons.length < 2) return 0;
   const N = CONFIG.highway.narrows;
-  return Math.max(N.minPylon, (r.pylons[1] - r.pylons[0]) * N.pylonAboveDeck);
+  const span = r.pylons[1] - r.pylons[0];
+  if (isSuspension(r)) return Math.max(70, span * 0.3);
+  return Math.max(N.minPylon, span * N.pylonAboveDeck);
+}
+
+/**
+ * S08-b: a crossing with pylons is a SUSPENSION bridge (portal towers, catenary main cables, hangers every 12 m) when
+ * its main span is ≥ 500 m (the Halcyon's navigation span), else on a seeded coin per route key (the rest stay
+ * cable-stayed). Pure: chunkBuild, the far ribbon and BridgeSystem agree.
+ */
+export function isSuspension(r: EdgeRoute): boolean {
+  if (r.pylons.length < 2) return false;
+  if (r.pylons[1] - r.pylons[0] >= 500) return true;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < r.key.length; i++) h = Math.imul(h ^ r.key.charCodeAt(i), 0x01000193);
+  return ((h >>> 7) & 1) === 0;
 }
 export function halfPavedMax(lanes: number, cls?: EdgeClass): number {
   return laneStart(cls) + lanes * laneWOf(cls) + outerOf(cls);
