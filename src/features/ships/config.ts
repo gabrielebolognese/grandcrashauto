@@ -180,6 +180,10 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   /** AI: real traffic ships on dynamics while you drive (low / medium / high; phones = low), within max(aiReach, 2.5 (L1 + L2)) m */
   aiCap: [2, 4, 6],
   aiReach: 1500,
+  /** a driven hull aground heels over in the sand up to this (deg) */
+  beachHeelDeg: 10,
+  /** a ram involving your ship above this energy (MJ) gets a slow-mo beat */
+  ramSlowMJ: 150,
 });
 
 export type ShipsCfg = typeof SHIPS_CFG;

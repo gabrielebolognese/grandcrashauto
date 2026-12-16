@@ -11,6 +11,7 @@ import { ShipHud, type ShipHudState } from './hud';
 import type { ShipRec, ShipsSystem } from './Ships';
 import { SHIP_TYPES, type ShipTypeId } from './types';
 import '../weapons/types';
+import { warmMaterials } from '../../core/warm';
 
 /**
  * SH02 · you at the helm. One Playable per type (`ship.<type>`, Become → Ships, mode 'ship'): entering spawns that
@@ -74,6 +75,54 @@ class ShipSound {
         o.stop(t + 0.6);
       }
     }
+  }
+
+  private noise: AudioBuffer | null = null;
+
+  /** Steel on steel: a low groan sweeping down + a crunch (k 0..1). */
+  groan(k: number): void {
+    if (!this.ready()) return;
+    const ac = this.ac!;
+    const t = ac.currentTime + 0.01;
+    const dur = 1.2 + k * 1.4;
+    const bp = ac.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 170;
+    bp.Q.value = 2.2;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.32 * k, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    bp.connect(g);
+    g.connect(this.out!);
+    for (const [f0, f1] of [[96, 36], [103, 41], [71, 29]] as const) {
+      const o = ac.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      o.connect(bp);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    }
+    if (!this.noise) {
+      const n = ac.sampleRate;
+      this.noise = ac.createBuffer(1, n, n);
+      const d = this.noise.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const src = ac.createBufferSource();
+    src.buffer = this.noise;
+    const lp = ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 700 + 900 * k;
+    const ng = ac.createGain();
+    ng.gain.setValueAtTime(0.5 * k, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    src.connect(lp);
+    lp.connect(ng);
+    ng.connect(this.out!);
+    src.start(t);
+    src.stop(t + 0.65);
   }
 
   /** Engine drone: big ships a deep throb, small boats a revving whine. level 0..1, rpm 0..1.2. */
@@ -154,6 +203,8 @@ export class ShipPlayer {
   };
   private host: WeaponHost | null = null;
   private readonly focusV = new THREE.Vector3();
+  /** the anchor chain while anchored: a sagging line hawse → seabed (1 draw, 12 points, written in place) */
+  private chain: THREE.Line | null = null;
   /** funnel smoke of the ship you drive (≤ 2 trails), its size */
   private funnels: TrailHandle[] = [];
   private funnelSize = 1;
@@ -192,9 +243,27 @@ export class ShipPlayer {
     });
   }
 
-  /** init(): weapons host, car boarding (PlaneSystem's BOARD prompt), camera-cycle detection. */
+  /** init(): weapons host, car boarding (PlaneSystem's BOARD prompt), the anchor chain (warmed, hidden). */
   init(): void {
     const { ctx } = this;
+    {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      const m = new THREE.LineBasicMaterial({ color: 0x2b2b30 });
+      const ln = new THREE.Line(g, m);
+      ln.name = 'ships:anchorChain';
+      ln.frustumCulled = false;
+      ln.visible = false;
+      ln.userData.noOriginShift = true;
+      ln.userData.owner = 'ships';
+      ctx.engine.scene.add(ln);
+      this.chain = ln;
+      try {
+        warmMaterials(ctx, [{ material: m, line: true, geometry: g }]);
+      } catch {
+        /* warm-up is best effort */
+      }
+    }
     const ps = ctx.planes as unknown as { shipBoard?: { near(car: THREE.Vector3): string | null; board(): boolean } | null };
     if (ps) {
       ps.shipBoard = {
@@ -338,6 +407,7 @@ export class ShipPlayer {
     }
     this.hud.show(false);
     this.stopFunnels();
+    if (this.chain) this.chain.visible = false;
     this.sound.engine(false, false, 0, 0);
     const t = this.ctx.input.touch;
     t.boost = false;
@@ -672,6 +742,34 @@ export class ShipPlayer {
     }
   }
 
+  private drawChain(rail: NonNullable<ShipRec['rail']>, dyn: NonNullable<ShipRec['dyn']>): void {
+    const on = dyn.anchor !== 'up';
+    if (!on) {
+      if (this.chain) this.chain.visible = false;
+      return;
+    }
+    const ln = this.chain;
+    if (!ln) return;
+    ln.visible = true;
+    rail.toWorld(_v.copy(dyn.hawse), _w);
+    const a = dyn.anchorP;
+    // running: the chain pays out (the anchor still falling); holding: a catenary that tightens with the strain
+    const run = dyn.anchor === 'running' ? Math.min(1, dyn.anchorT / 2) : 1;
+    const ex = _w.x + (a.x - _w.x) * run;
+    const ey = _w.y + (a.y - _w.y) * run;
+    const ez = _w.z + (a.z - _w.z) * run;
+    const span = Math.sqrt((ex - _w.x) ** 2 + (ez - _w.z) ** 2);
+    const sag = Math.max(0.5, (dyn.anchorRest - span) * 0.35 + span * 0.05);
+    const arr = (ln.geometry.getAttribute('position') as THREE.BufferAttribute).array as Float32Array;
+    for (let i = 0; i < 12; i++) {
+      const u = i / 11;
+      arr[i * 3] = _w.x + (ex - _w.x) * u;
+      arr[i * 3 + 1] = _w.y + (ey - _w.y) * u - Math.sin(u * Math.PI) * sag;
+      arr[i * 3 + 2] = _w.z + (ez - _w.z) * u;
+    }
+    ln.geometry.getAttribute('position').needsUpdate = true;
+  }
+
   private startFunnels(r: ShipRec): void {
     this.stopFunnels();
     const rail = r.rail;
@@ -767,6 +865,16 @@ export class ShipPlayer {
     }
     // ── anchor ──
     if (inp.pressed('ship.anchor')) this.toggleAnchor();
+    // ── horn answers, cooldowns ──
+    if (this.answerCd > 0) this.answerCd -= dt;
+    if (this.slowCd > 0) this.slowCd -= dt;
+    for (let i = this.answers.length - 1; i >= 0; i--) {
+      const a = this.answers[i];
+      a.t -= dt;
+      if (a.t > 0) continue;
+      this.answers.splice(i, 1);
+      if (!a.rec.dead) this.sys.blow(a.rec, SHIP_SPECS[a.rec.type].L > 60, SHIP_SPECS[a.rec.type].L > 60 ? 1 : 2);
+    }
     // ── autopilot runs (ram / beach) + the crash-stop test ──
     if (this.auto.target) {
       const rep = this.auto.step(r, dt);
@@ -841,8 +949,10 @@ export class ShipPlayer {
       const sz = this.funnelSize * (dyn.overdrive ? 1.5 : 1);
       for (const h of this.funnels) h.setIntensity(0, sm, sz);
     }
-    // ── sounds ──
-    this.sound.engine(true, !!wheel.small, dyn.n * (dyn.overdrive ? 1.2 : 1), 1);
+    // ── the anchor chain ──
+    this.drawChain(rail, dyn);
+    // ── sounds (a boat in the air revs free) ──
+    this.sound.engine(true, !!wheel.small, dyn.n * (dyn.overdrive ? 1.2 : 1) * (dyn.propWet < 0.3 && Math.abs(dyn.n) > 0.2 ? 1.35 : 1), 1);
     // ── HUD ──
     const H = this.hudState;
     const spec = SHIP_SPECS[r.type];
@@ -929,10 +1039,48 @@ export class ShipPlayer {
     this.safe.type = r.type;
   }
 
+  /** Your hull hit something hard (Ships.impacts): shake, steel groan, a slow-mo beat on the big ones. */
+  impact(E: number): void {
+    this.cam.shake(Math.min(1, 0.15 + E / 4e7));
+    this.sound.groan(Math.min(1, 0.25 + E / 3e8));
+    if (E / 1e6 > SHIPS_CFG.ramSlowMJ && this.slowCd <= 0) {
+      this.slowCd = 6;
+      this.ctx.game.slowMo(0.3, 1.6);
+      this.ctx.events.emit('toast', { text: `💥 RAM · ${Math.round(E / 1e6).toLocaleString('en-US')} MJ`, ms: 1500 });
+    }
+  }
+  private slowCd = 0;
+  /** traffic ships answering your horn: who and when (game s) */
+  private answers: { rec: ShipRec; t: number }[] = [];
+  private answerCd = 0;
+
   horn(long: boolean, count = 1): void {
     const r = this.rec;
     if (!r) return;
     this.sys.blow(r, long, count);
+    // the ships around answer (the surprise): the two nearest within 3 km, a beat later (sound delayed by distance)
+    if (this.answerCd <= 0) {
+      this.answerCd = 8;
+      let a: ShipRec | null = null;
+      let b: ShipRec | null = null;
+      let da = 9e6;
+      let db = 9e6;
+      for (const x of this.sys.recs) {
+        if (x === r || x.dead || x.kind === 'wreck') continue;
+        const d = (x.ax - r.ax) ** 2 + (x.az - r.az) ** 2;
+        if (d < da) {
+          b = a;
+          db = da;
+          a = x;
+          da = d;
+        } else if (d < db) {
+          b = x;
+          db = d;
+        }
+      }
+      if (a) this.answers.push({ rec: a, t: 1.3 + Math.random() * 0.8 });
+      if (b) this.answers.push({ rec: b, t: 2.6 + Math.random() * 1.2 });
+    }
     const p = r.rail?.visual.root.position;
     if (p) this.ctx.events.emit('shipHorn', { position: p, size: SHIP_SPECS[r.type].L, on: true });
   }
@@ -964,6 +1112,12 @@ export class ShipPlayer {
   dispose(): void {
     this.release();
     this.hud.dispose();
+    if (this.chain) {
+      this.chain.removeFromParent();
+      this.chain.geometry.dispose();
+      (this.chain.material as THREE.Material).dispose();
+      this.chain = null;
+    }
   }
 }
 

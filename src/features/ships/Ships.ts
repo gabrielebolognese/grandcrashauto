@@ -2100,7 +2100,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       } catch {
         /* fx / damage gone */
       }
-      if (r.driver === 'player') this.player.cam.shake(Math.min(1, 0.15 + E / 4e7));
+      if (r.driver === 'player') this.player.impact(E);
       // SH03 thin: a hard ram holes the bow plates
       if (E > 4e7) this.damage(r.id, { point: pos, area: Math.min(30, E / 2e8), energy: E });
     }

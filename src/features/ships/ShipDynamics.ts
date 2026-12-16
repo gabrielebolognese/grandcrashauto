@@ -147,6 +147,8 @@ export class ShipDynamics implements FloatDrive {
   thrustA = 0;
   /** heave of planing lift (share of the weight) */
   lift = 0;
+  /** the side she heels to when she runs aground straight (−1 port, 1 starboard) */
+  readonly heelSide = Math.random() < 0.5 ? -1 : 1;
 
   constructor(private readonly ctx: GameContext, readonly tpl: ShipTemplate, readonly f: ShipFloat) {
     const type = tpl.type;
@@ -325,6 +327,13 @@ export class ShipDynamics implements FloatDrive {
         const Ql = M * 9.81 * Math.max(0.05, f.GM) * Math.sin(lean) * S.wetC;
         addQ(Ql * fx, Ql * fy, Ql * fz);
       }
+    }
+    // ── aground at speed: the bilge digs in on one side and she heels over in the sand (toward her drift) ──
+    if (f.grounded > 0.08) {
+      const side = Math.abs(vt) > 0.3 ? (vt > 0 ? -1 : 1) : this.heelSide;
+      const tgt = side * Math.min(C.beachHeelDeg * DEG, (C.beachHeelDeg * DEG * f.grounded) / 0.3);
+      const Qh = M * 9.81 * Math.max(0.5, f.GM) * (Math.sin(tgt) - Math.sin(f.roll)) * Math.min(1, f.grounded * 3) * 0.8;
+      addQ(Qh * fx, Qh * fy, Qh * fz);
     }
     // ── anchor ──
     this.chainParted = false;

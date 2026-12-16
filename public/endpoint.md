@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 346 · 2026-12-16
+Endpoint version: 347 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3473,9 +3473,10 @@ thrust ∝ shaft², resistance ∝ v² (0 → 90 % top speed in the table time: 
 prop wash (ships turn while gathering way, the turning circle is the real one at any speed), big ships **heel outward**
 in turns, planing boats **bank into** them, bow thrusters below 3 m/s. **OVERDRIVE** (hold Shift / pad A / phone 🔥):
 god thrust ×4, ×1.25 top speed, black funnel smoke. Ram anything: hard contacts are `shipImpact` events (D01 impact
-damage at the bow, sparks, debris; big rams hole the plates). Beach it: the hull ploughs up the sand, heels as one side
-grounds, flattens trees (BEACHED on the HUD, R refloats). Drop the anchor at speed: the chain runs 2 s, then she swings
-round it (above 12 m/s the chain parts). While you drive, the real **traffic ships near you leave their rails** and sail on the same dynamics (2 / 4 / 6 by
+damage at the bow, sparks, debris, a steel groan; big rams hole the plates; a ram over 150 MJ gets a slow-mo beat and a
+"💥 RAM · n MJ" card). Beach it: the hull ploughs up the sand, heels ~10° over as the bilge digs in, flattens trees
+(BEACHED on the HUD, R refloats). Drop the anchor at speed: the chain runs out (you see it), then she swings round it
+(above 12 m/s the chain parts). Blow your horn and the two nearest ships answer a moment later. While you drive, the real **traffic ships near you leave their rails** and sail on the same dynamics (2 / 4 / 6 by
 quality within ~1.5 km): an autopilot keeps them on their lane; when your ship is within 3 lengths ahead of one it gives
 **5 short blasts** and turns hard to starboard at half speed. Ram one and both hulls slew round for real (a rammed
 traffic ship leaves its rails on the spot); out of reach they rejoin their lane, hurt ones stay drifting wrecks.
@@ -4755,6 +4756,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v347 · 2026-12-16:** Ramming with your ship now groans steel and a ram over 150 MJ drops into slow-mo; a beached hull heels over ~10° in the sand; the anchor chain is visible as she swings round it; blow H and nearby ships answer your horn. Try 'ship liner at sea; beach nearest; cam bow'.
 
 - **v346 · 2026-12-16:** Moving ships now leave long curved wakes (two foam arms at 19.5°, churned prop wash, bow waves) that bend with every turn and fade over 30–90 s; your ship's funnels smoke with the engine load, thick and black in OVERDRIVE. Try 'ship speedboat at sea; telegraph full; rudder 25; cam top'.
 
