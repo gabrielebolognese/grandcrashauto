@@ -7,6 +7,8 @@ export const BRIDGES = defineFeatureConfig('bridges', {
    *  two or three; falling spans crush the next pier: dominoes). */
   deckHp: 420,
   pierHp: 220,
+  /** S08-b: a Narrows / Halcyon cable-stayed pylon (≈ 5 rockets; a jet into it does it at once) */
+  pylonHp: 1000,
   /** Deck mass per m² of deck (kg) and pier density (kg/m³ of the pier box): the crush of a falling span. */
   deckKgM2: 2200,
   pierKgM3: 900,

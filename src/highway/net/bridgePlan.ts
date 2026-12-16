@@ -37,8 +37,12 @@ export interface BridgePlan {
   /** pier id → row, run index (every run, breakable or not) */
   pierRow: number[];
   pierRun: number[];
-  /** row → pier id (−1 = none), rows 0 … n */
+  /** row → pier id (−1 = none), rows 0 … n (drawn piers only: pylons are not in it) */
   rowPier: Int32Array;
+  /** S08-b: pier id → index into r.pylons when that "pier" is a breakable cable-stayed pylon (−1 = a plain pier);
+   *  pylon k → its pier id (−1 = an unbreakable anchor) */
+  pierPylon: number[];
+  pylonPier: number[];
   /** deck pieces of the breakable runs: rows [p0, p1), run index, span = index of the support on its left in run.supRow */
   p0: number[];
   p1: number[];
@@ -71,7 +75,7 @@ function build(r: EdgeRoute): BridgePlan {
   const per = chunkRowsOf(r);
   const rowPier = new Int32Array(n + 1).fill(-1);
   const rowPiece = new Int32Array(Math.max(1, n)).fill(-1);
-  const plan: BridgePlan = { runs: [], per, pierRow: [], pierRun: [], rowPier, p0: [], p1: [], pRun: [], pSpan: [], rowPiece, any: false };
+  const plan: BridgePlan = { runs: [], per, pierRow: [], pierRun: [], rowPier, pierPylon: [], pylonPier: r.pylons.map(() => -1), p0: [], p1: [], pRun: [], pSpan: [], rowPiece, any: false };
   const spans = r.spans.filter((sp) => sp.kind === K_BRIDGE);
   if (!spans.length) return plan;
   const B = CONFIG.highway.bridges;
@@ -95,18 +99,30 @@ function build(r: EdgeRoute): BridgePlan {
       const id = plan.pierRow.length;
       plan.pierRow.push(i);
       plan.pierRun.push(ri);
+      plan.pierPylon.push(-1);
       rowPier[i] = id;
       run.supRow.push(i);
       run.supKind.push(SUP_PIER);
       run.supPier.push(id);
     }
-    // cable-stayed pylons (R01-b Narrows / Halcyon): the deck hangs there (anchors never break in slice A)
-    for (const ps of r.pylons) {
-      const i = Math.round(ps / ds);
+    // cable-stayed pylons (R01-b Narrows / Halcyon): the deck hangs there. S08-b: a pylon is a breakable support
+    // (a pier id that chunkBuild.skyPylons tags its legs / stays / beams with; never in rowPier: no plain pier drawn)
+    for (let pk = 0; pk < r.pylons.length; pk++) {
+      const i = Math.round(r.pylons[pk] / ds);
       if (i <= a || i >= b || rowPier[i] >= 0 || run.supRow.includes(i)) continue;
       run.supRow.push(i);
-      run.supKind.push(SUP_ANCHOR);
-      run.supPier.push(-1);
+      if (B.pylonsBreak !== false) {
+        const id = plan.pierRow.length;
+        plan.pierRow.push(i);
+        plan.pierRun.push(ri);
+        plan.pierPylon.push(pk);
+        plan.pylonPier[pk] = id;
+        run.supKind.push(SUP_PIER);
+        run.supPier.push(id);
+      } else {
+        run.supKind.push(SUP_ANCHOR);
+        run.supPier.push(-1);
+      }
     }
     run.supRow.push(b);
     run.supKind.push(SUP_ABUT);

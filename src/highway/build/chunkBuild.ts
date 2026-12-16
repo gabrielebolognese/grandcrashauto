@@ -2064,9 +2064,14 @@ export class ChunkBuilder {
     const N = Math.max(4, Math.min(14, Math.round((main / 2 - 24) / 22)));
     const gap = (main / 2 - 24) / N;
     const A = [0, 0, 0], B = [0, 0, 0];
+    const plan = bridgePlanOf(r);
     for (let k = 0; k < 2; k++) {
       const sP = r.pylons[k];
       if (!this.ownsStation(sP)) continue;
+      // S08-b: a breakable pylon = a pier of its bridge run: legs, stays, beams and crown fall with it
+      const pj = plan.pylonPier[k] ?? -1;
+      const ptag = this.bp && pj >= 0 && plan.runs[plan.pierRun[pj]]?.breakable ? PIER_TAG + pj : -1;
+      this.setTag(ptag);
       const toMid = k === 0 ? 1 : -1;
       const [fx, fz] = this.tanS(sP);
       const i = Math.max(0, Math.min(r.n, Math.round(sP / r.ds)));
@@ -2082,7 +2087,7 @@ export class ChunkBuilder {
         this.ptS(sP, side * lb, 0, A, 0);
         const cx = A[0], cz = A[2];
         g.box(cx, (foot + yK) / 2, cz, fx, fz, 1.8, (yK - foot) / 2, 2.3, C_PYLON);
-        this.out.cols.push({ type: 'cuboid', c: [cx, (foot + yK) / 2, cz], h: [1.8, (yK - foot) / 2, 2.3], fx, fz, pitch: 0, tag: TAG_CONCRETE });
+        this.out.cols.push({ type: 'cuboid', c: [cx, (foot + yK) / 2, cz], h: [1.8, (yK - foot) / 2, 2.3], fx, fz, pitch: 0, tag: TAG_CONCRETE, ...(ptag >= 0 ? { seg: ptag } : {}) });
         // upper leg, leaning in to the crown
         this.ptS(sP, side * lt, 0, B, 0);
         this.prism(cx, yK, cz, B[0], yT, B[2], fx, fz, 2.0, 1.4, side > 0 ? C_PYLON : C_PYLON_SHADE);
@@ -2106,6 +2111,7 @@ export class ChunkBuilder {
       g.box(A[0], yT, A[2], fx, fz, lt + 2.2, 2.2, 2.4, C_PYLON);
       g.box(A[0], yT + 2.6, A[2], fx, fz, 0.9, 0.4, 0.9, C_CORAL);
       this.out.flash.box(A[0], yT + 3.6, A[2], fx, fz, 0.55, 0.6, 0.55, [1, 0.25, 0.2], 0, false);
+      this.setTag(-1);
     }
   }
 

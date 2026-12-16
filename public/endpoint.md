@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 489 · 2026-12-16
+Endpoint version: 490 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4896,10 +4896,14 @@ Commands:
   `bridge break nearest` / `bridge break <n>` → the pier of bridge n (from `bridges`) nearest to you.
 - `bridge unzip [n]` → every pier of that bridge blows one after another, 0.35 s apart, starting from the end nearer to
   you: the whole viaduct comes down span by span.
+- `bridge break pylon` → the nearest cable-stayed pylon of a sky-high crossing (every W01 Narrows strait, the
+  Halcyon's navigation span when its run is breakable) blows: the A-frame tower topples with its fans of stays and the
+  main span it carried drops 55 m into the sea (the pylon takes ~5 rockets; `target pylon`, `fly hammerhead target
+  pylon`). Get there with `drive road narrows`.
 - `bridges reset` (or `bridge reset`) → every broken bridge back.
 - Targets: `target bridge`, `fly hammerhead target bridge` (the nearest standing pier of the nearest breakable bridge).
 
-Scene "Drive off the edge": `bridge go speed 24; wait 5; bridge break ahead; wait 10` (the span in front drops while
+Scene "Drop the Narrows": `drive road narrows; wait 8; cam orbit; bridge break pylon; wait 15`. Scene "Drive off the edge": `bridge go speed 24; wait 5; bridge break ahead; wait 10` (the span in front drops while
 you brake; film from the car or `cam orbit`). Scene "Unzip": `bridge go speed 0; wait 3; cam orbit; bridge unzip; wait
 20`. Agent state: `gca.json().features.bridges` = { sections, pieces, piers, down, falls, splashes, standIns }.
 
@@ -6630,6 +6634,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v490 · 2026-12-16:** The towers of the sky-high sea crossings now break: ~5 rockets (or bridge break pylon, Tab > World > Bridges > Topple the nearest pylon) and the A-frame pylon falls with its fans of stays while the main span drops into the sea. drive road narrows takes you onto one.
 
 - **v489 · 2026-12-16:** T2 lane notes for Map 2.0 (no game change).
 

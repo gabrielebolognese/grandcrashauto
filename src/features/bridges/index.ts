@@ -113,6 +113,12 @@ function cmdBridge(args: string[], _raw: string, ctx: GameContext): string {
   }
   if (sub === 'break' || sub === 'blow' || sub === 'drop') {
     const how = args[1] ?? 'ahead';
+    if (how === 'pylon' || how === 'tower') {
+      const t = sys.nearestPylon(p);
+      if (!t) return `error: no breakable cable-stayed pylon streamed near you ("drive road narrows" puts you on a sky-high crossing)${flatHint(ctx)}`;
+      sys.blow(t.sec, t.i);
+      return `🌉 ${t.sec.name}: the pylon ${Math.round(t.d)} m away blown · its stays and the main span go into the sea`;
+    }
     if (how === 'ahead') {
       const a = sys.pierAhead(p, fx, fz);
       if (a) {
@@ -182,7 +188,7 @@ registerAgentCommand('bridges', cmdBridges, 'bridges · the breakable bridges ne
 registerAgentCommand(
   'bridge',
   cmdBridge,
-  'bridge break [ahead|nearest|n] · blow a pier: both spans on it swing down (cars ride them) · bridge unzip [n] · every pier of that bridge, one after another · bridge go [speed N] · the car 300 m before the nearest breakable bridge, driving onto it · bridge reset',
+  'bridge break [ahead|nearest|pylon|n] · blow a pier (pylon: the nearest Narrows / Halcyon cable-stayed tower): both spans on it swing down (cars ride them) · bridge unzip [n] · every pier of that bridge, one after another · bridge go [speed N] · the car 300 m before the nearest breakable bridge, driving onto it · bridge reset',
   { feature: NAME },
 );
 
@@ -195,7 +201,7 @@ registerCodex({
   category: 'Destruction',
   feature: NAME,
   controls: {
-    pc: 'Every highway and country bridge is built of spans on piers. Shoot a pier (J / left mouse with missiles, X beside it, crash a plane into it): both spans on it swing down about their other pier, cars riding them. Shoot a deck: the span folds. Tab ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip a whole viaduct, rebuild.',
+    pc: 'Every highway and country bridge is built of spans on piers. Shoot a pier (J / left mouse with missiles, X beside it, crash a plane into it): both spans on it swing down about their other pier, cars riding them. Shoot a deck: the span folds. The pylons of the sky-high sea crossings break too: the tower topples with its stays and the main span drops into the sea. Tab ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip a whole viaduct, topple a pylon, rebuild.',
     pad: 'FIRE at a pier (or EXPLODE next to it). GOD ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip, rebuild.',
     phone: 'FIRE at a pier, or 💥 next to it. ☰ ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip, rebuild.',
   },
@@ -206,6 +212,8 @@ for (const it of [
   { id: 'go', label: 'Drive onto the nearest bridge', icon: '🌉', cmd: 'bridge go' },
   { id: 'ahead', label: 'Drop the span ahead', icon: '💥', cmd: 'bridge break ahead' },
   { id: 'unzip', label: 'Unzip the nearest bridge', icon: '🧨', cmd: 'bridge unzip' },
+  { id: 'narrows', label: 'Drive onto a sky-high crossing', icon: '🌁', cmd: 'drive road narrows' },
+  { id: 'pylon', label: 'Topple the nearest pylon', icon: '🗼', cmd: 'bridge break pylon' },
   { id: 'reset', label: 'Rebuild every bridge', icon: '🏗️', cmd: 'bridges reset' },
 ]) {
   registerGodItem({
@@ -221,7 +229,7 @@ for (const it of [
       const ctx = ctxOf();
       if (!ctx) return;
       const parts = it.cmd.split(/\s+/);
-      const out = parts[0] === 'bridges' ? cmdBridges(parts.slice(1), it.cmd, ctx) : cmdBridge(parts.slice(1), it.cmd, ctx);
+      const out = parts[0] === 'drive' ? ctx.commands.run(it.cmd) : parts[0] === 'bridges' ? cmdBridges(parts.slice(1), it.cmd, ctx) : cmdBridge(parts.slice(1), it.cmd, ctx);
       ctx.events.emit('toast', { text: out.split('\n')[0].slice(0, 110), ms: 2600 });
     },
   });
@@ -230,6 +238,7 @@ for (const it of [
 
 // ─────────────────────────────── targets (fly … target bridge) ───────────────────────────────
 let lastAim: { x: number; y: number; z: number } | null = null;
+const _segT = { center: new THREE.Vector3(), half: new THREE.Vector3(), quat: new THREE.Quaternion() };
 
 function wrapAgent(ctx: GameContext): void {
   ctxRef = ctx;
@@ -263,6 +272,14 @@ function wrapAgent(ctx: GameContext): void {
 function bridgeTarget(ctx: GameContext, words: readonly string[]): CommandTarget | null {
   if (!sys) return null;
   const q = words.join(' ').trim().toLowerCase().replace(/^(the |nearest )/, '');
+  if (/^(pylon|bridge pylon|bridge tower)s?$/.test(q)) {
+    const t = sys.nearestPylon(viewer(ctx).p);
+    if (!t || !t.sec.h.segment?.(t.i, _segT)) return null;
+    const o = ctx.origin.offset;
+    const x = _segT.center.x + o.x, z = _segT.center.z + o.z;
+    lastAim = { x, y: _segT.center.y + _segT.half.y * 0.5, z };
+    return { x, z, name: `${t.sec.name} pylon` };
+  }
   if (!/^(bridge|viaduct|bridge pier|pier)s?$/.test(q)) return null;
   const run = pickRun(ctx, undefined);
   if (!run) return null;

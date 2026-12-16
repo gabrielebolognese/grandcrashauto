@@ -5,7 +5,8 @@ import type { FeatureSystem } from '../../game/features';
 import { LiveMarks } from '../../world/liveMarks';
 import { BRIDGE_HOOK, type BridgeChunk, type BridgeHooks } from '../../highway/bridgeHook';
 import { PIER_TAG, SUP_PIER } from '../../highway/net/bridgePlan';
-import { halfPavedAt, type EdgeRoute } from '../../highway/net/route';
+import { halfPavedAt, pylonHeightOf, type EdgeRoute } from '../../highway/net/route';
+import { CONFIG } from '../../config';
 import { isMinor } from '../../highway/net/lattice';
 import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
 import { BRIDGES } from './config';
@@ -250,10 +251,12 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
       if (run.supKind[u] === SUP_PIER) {
         const pj = run.supPier[u];
         const real = row >= bc.i0 && row < bc.i1;
-        const box = pierBox(r, row, o.x, o.z);
+        const pylon = (plan.pierPylon[pj] ?? -1) >= 0;
+        const box = pylon ? pylonBox(r, row, o.x, o.z) : pierBox(r, row, o.x, o.z);
         segments.push({
           center: box.center, half: real ? box.half : new THREE.Vector3(0.6, Math.max(0.5, box.half.y), 0.6), quat: box.quat,
-          mass: Math.max(1000, BRIDGES.pierKgM3 * 8 * box.half.x * box.half.y * box.half.z), hp: real ? BRIDGES.pierHp : Infinity,
+          mass: Math.max(1000, BRIDGES.pierKgM3 * 8 * box.half.x * box.half.y * box.half.z * (pylon ? 0.35 : 1)),
+          hp: real ? (pylon ? BRIDGES.pylonHp : BRIDGES.pierHp) : Infinity,
           material: 'concrete', write,
         });
         segs.push({ kind: real ? K_PIER : K_COPY, tag: PIER_TAG + pj, hidden: false, geoId: -1, inst: -1, r0: row, r1: row, wl: r.wl ? r.wl[row] : NaN, lastY: Infinity });
@@ -713,6 +716,26 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     return best;
   }
 
+  /** S08-b: is segment i of s a cable-stayed pylon (Narrows / Halcyon)? */
+  isPylon(s: Section, i: number): boolean {
+    const g = s.segs[i];
+    return !!g && g.kind === K_PIER && (s.bc.plan.pierPylon[g.tag - PIER_TAG] ?? -1) >= 0;
+  }
+
+  /** S08-b: the nearest standing breakable pylon to LOCAL point p. */
+  nearestPylon(p: THREE.Vector3): { sec: Section; i: number; d: number } | null {
+    let best: { sec: Section; i: number; d: number } | null = null;
+    for (const s of this.sections) {
+      if (!s.alive) continue;
+      for (let i = 0; i < s.segs.length; i++) {
+        if (!this.isPylon(s, i) || !s.h.alive(i) || !s.h.segment?.(i, _seg)) continue;
+        const d = len2(_seg.center.x - p.x, _seg.center.z - p.z);
+        if (!best || d < best.d) best = { sec: s, i, d };
+      }
+    }
+    return best;
+  }
+
   /** Blow every pier of the bridge run s belongs to (all its loaded chunks), from the end nearer to p, 0.35 s apart. */
   unzip(s: Section, p: THREE.Vector3): number {
     const list: { sec: Section; i: number; row: number }[] = [];
@@ -831,6 +854,21 @@ function pierBox(r: EdgeRoute, row: number, ox: number, oz: number): { center: T
   return {
     center: new THREE.Vector3(r.x[row] - ox, ground + hgt / 2, r.z[row] - oz),
     half: new THREE.Vector3(across, hgt / 2, 1.4),
+    quat: q,
+  };
+}
+
+/** S08-b: the D03 box of a cable-stayed pylon (chunkBuild.skyPylons): from its feet in the water to the crown. */
+function pylonBox(r: EdgeRoute, row: number, ox: number, oz: number): { center: THREE.Vector3; half: THREE.Vector3; quat: THREE.Quaternion } {
+  const e = halfPavedAt(r, row * r.ds);
+  const wl = r.wl ? r.wl[row] : NaN;
+  const foot = Math.min(r.g[row], (wl === wl ? wl : CONFIG.world.waterLevel) - 3) - 2;
+  const top = r.y[row] + pylonHeightOf(r) + 2;
+  const hgt = Math.max(4, top - foot);
+  const q = new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(r.tx[row], r.tz[row]));
+  return {
+    center: new THREE.Vector3(r.x[row] - ox, foot + hgt / 2, r.z[row] - oz),
+    half: new THREE.Vector3(e + 4.4, hgt / 2, 2.4),
     quat: q,
   };
 }
