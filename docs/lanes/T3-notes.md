@@ -442,6 +442,43 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `glow`; fragment O01-glow.md. Not done: far rivers beyond the strips (terrain tiles' riverbeds) and the W04 horizon
   ring's lakes/seas don't glow (would need an emissive channel in tiles/ring).
 
+- **O02 slices 1–2 · islands everywhere (ASK-T4-mxq8ecv3, v450/v452)** (2026-12-16): the islands are TERRAIN.
+  - Pure `src/terrain/gen/islands.ts` (salts 6101–6133): 4 km cells (`CONFIG.terrain.islands`), candidate jittered
+    0.15–0.85, qualifies at c < −minOffshore (1.2 km) and clear of the city front (3.5 km) + Lake City's due-south ferry
+    line (x = seaWallEndX + 130, ±1.5 km); `chance` 0.6 + 3×3 guarantee (pass 1 `candAt` = roll only, pass 2
+    `buildIsland` = forced / room / type / shape). Room = min(−c − gap, half the distance to every OK neighbour's
+    candidate − 150, city / ferry) → land never touches; 10 probes (`clearOfMainland`) shrink ×0.78. Type = ring row
+    × `BIOME_BOOST[key]`, types whose MIN_LAND > room drop, tall types (volcanic / cliff) keep out of the home airport's
+    west climb-out (`airportDist`). Home volcano: most offshore point of the 200–255° × 10.5–15.5 km arc → its cell is
+    forced volcanic at that exact point (seed 1337: "Sulphurcrown" at (−3591, 9867), R 1009, rim 488 m).
+  - Profiles (all with real-metre offshore distance `Rray = rm / q`): volcanic = concave cone Hc(1−q)^1.8 + gullies +
+    crater bowl via smin (craterR = clamp(0.11 R, 60, 200) = exactly what E01's adapter samples), cliff = dome plateau
+    + S-curve wall 0.9→0.985 q, resort = ellipse (A ≥ 880 long, B 500–900) + hill + level runway strip (`runHalf`),
+    sandbar = bent capsule 1.5 m crest + shoal, archipelago = islets [x, z, R, H] with ≥ 390 m shore gaps. EVERY flank
+    dives below −200 m before `ext` (seabed max ≈ −153): a flank still above the seabed at `ext` = an underwater step.
+  - height.ts: `islandSample` runs AFTER the city promenade blend (zone = 1 over the whole sea column x −3380…1500 in
+    front of the city: it flattened islands to −9 m) and before the dredges; `out.coast = max(c, island shore dist)`,
+    island winning → `isle / isleQ / isleK` (TerrainInfo + InfoGrid), cliff, dune. Cost +0.1 µs per sea sample.
+  - biome.ts shadeAt: lagoon / basalt seabed tints, island sand (black volcanic, white coral), overlay (ash + basalt +
+    lava tongues above q 0.62–0.93, crater + sulphur, oxidised rim; resort lawn + pale strip; sandbar bleached).
+    scatter.ts: `islandCandidate` (any biome: palms / bushes, squat pines + heather, apron palms + broadleaves, dark lava
+    boulders), coarse rules + clusters + farmsteads / fences / lines skipped on islands.
+  - API: `terrain.islandsInRect(minX, minZ, maxX, maxZ, seed?)` (ABSOLUTE records, T4's E01 O02Volcanoes reads it),
+    `terrain.islandAt(x, z, reach)` LOCAL; pure `islandsNear`, `islandByKey`, `shoalAt` (SH03), `homeVolcano`.
+  - Feature `src/features/islands/`: `islands [n] [type]`, `island [key|name|type] [info|go|air|land [plane]]` (alias
+    `isle`), places `island.<key>` (12 nearest within 30 km + the home volcano; poses: runway threshold, bar end, cliff
+    top, black-sand beach facing the cone, islet beach), findTarget wrap (`island <type|name>`, `sandbar`,
+    `archipelago`), Codex O02, gca.json().features.islands, `Plumes.ts` (≤ 2 volcanoes × 20 puffs, 1 draw, far-squash +
+    haze, lava underglow at night, view 14/24/36 km). B01 lane.ts always tries the deg-0 lane before the blind fallback.
+  - Bench: `node src/terrain/smoke/islandbench.mjs [--map --size 90 --step 250 --cx --cz] [--key 3_-7] [--r 25000]`
+    (seed 1337: 16 islands within 25 km, all 5 types, land check 0 bad).
+  - O02 task still to do: cliff-island lighthouse (D03 column topple, beam), resort hotels / pools / marina dock + S02
+    runway (`registerAirportSource` from a worker-safe gen file: airports/gen.ts imports height.ts → do it from a leaf
+    or the airports side, else a cycle), causeways (R01 / S08, chance 0.3 within 1.5 km), Map names (U02), the shipping
+    lanes now stop at islands (they sample baseHeight: no island ever sits on a lane), Scenery.ts fake islands kept (the
+    city's sea view; O02 islands start 3.5 km out), `land sandbar` = `island land sandbar` (autopilot-free glide, tune
+    `APPROACH_SPEED` / 900 m / 26 m if it falls short).
+
 - **IN boot order** (2026-12-16, lead FYI after v356): builders import `models/parts.ts` (LEAF: defineModelBuilder,
   partsGeometry, randFor; three + types only), never recipe.ts → the recipe ↔ builders cycle is gone. recipe.ts keeps
   the lazy `builders()` map + re-exports the old names (compat). Shared constants live in leaves beside it, never in

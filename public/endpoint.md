@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 452 · 2026-12-16
+Endpoint version: 453 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6146,6 +6146,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v453 · 2026-12-16:** Lane notes for the islands (no gameplay change).
 
 - **v452 · 2026-12-16:** The volcanic islands now trail a tall steam plume from their crater, leaning with the wind and glowing orange from below after dusk; the home volcano's plume is on the horizon from the city beach. Try: island volcanic air (or Teleport → Islands → the volcano), then time night.
 
