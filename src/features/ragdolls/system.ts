@@ -186,7 +186,9 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     const mobile = this.ctx.quality.isMobile;
     this.skin = acquireNpcSkin(mobile);
     const live = this.skin.live;
-    const cap = Math.max(8, Math.min(mobile ? RAG_CFG.max.medium : RAG_CFG.max.high, live.liveRows - 24));
+    // Z05: the live cap comes from ctx.physicsBudget.ragdolls (quality × capScale: G09 Heavy Metal raises it), so
+    // the solver takes every live row we can draw (24 kept for the C01 pool); cap() clamps to the budget per step
+    const cap = Math.max(8, live.liveRows - 24);
     this.solver = new Solver(cap);
     this.slotBody = new Array(cap).fill(null);
     const far = Math.min(4096, cap + live.frozenRows);
@@ -202,6 +204,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       ev.on('explosion', (e) => this.onBlast(e.position, e.radius, e.force)),
       ev.on('planeExplosion', (e) => !e.replay && this.onBlast(e.position, e.radius, e.kind === 'secondary' ? 1 : 1.5)),
       ev.on('carReset', () => this.clear()),
+      ev.on('physicsBudget.cleanup', (e) => this.onCleanup(e.owner)),
       ev.on('originShift', (e) => this.onOriginShift(e.delta.x, e.delta.z)),
       ev.on('qualityChanged', () => this.applyQuality()),
       ev.on('stateChanged', (e) => {
@@ -214,14 +217,29 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     this.render?.setShadows(!!this.ctx.quality.current.shadows && CONFIG.npc.castShadows);
   }
 
-  /** Active cap now (quality level, solver size). */
+  /** Active cap now: Z05's `physicsBudget.ragdolls` (quality × capScale), else RAG_CFG.max; ≤ the solver size. */
   private cap(): number {
+    const pb = this.ctx.physicsBudget;
     const lv = this.ctx.quality.level as 'low' | 'medium' | 'high';
-    return Math.min(this.solver?.cap ?? 0, RAG_CFG.max[lv] ?? RAG_CFG.max.medium);
+    const want = pb ? pb.ragdolls : (RAG_CFG.max[lv] ?? RAG_CFG.max.medium);
+    return Math.min(this.solver?.cap ?? 0, want);
   }
+  /** Frozen (lying scenery) cap: RAG_CFG.frozen per level × Z05 capScale, ≤ the frozen texture rows. */
   private frozenCap(): number {
     const lv = this.ctx.quality.level as 'low' | 'medium' | 'high';
-    return Math.min(this.skin?.live.frozenRows ?? 0, RAG_CFG.frozen[lv] ?? RAG_CFG.frozen.medium);
+    const scale = Math.max(0.25, CONFIG.physics.budget?.capScale ?? 1);
+    return Math.min(this.skin?.live.frozenRows ?? 0, Math.round((RAG_CFG.frozen[lv] ?? RAG_CFG.frozen.medium) * scale));
+  }
+
+  /** Z05 'physicsBudget.cleanup' (god menu "Clean up world", `cleanup`): lying scenery bodies go, owned ones get up. */
+  private onCleanup(owner: string | null): void {
+    if (owner && owner !== 'ragdolls') return;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (!b || b.st === GONE || b.st === ACTIVE || b.st === BLEND || b.ice > 0) continue;
+      if (b.owner?.onReturn) b.lie = 0;
+      else this.drop(b);
+    }
   }
 
   dispose(): void {

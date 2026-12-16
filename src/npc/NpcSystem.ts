@@ -337,6 +337,8 @@ export class NpcSystem implements INpcSystem {
       );
       physics.tag(col, { kind: 'npc', material: 'flesh', id: -1 });
       body.sleep(); // parked asleep far below (always enabled: no broadphase topology changes when used)
+      // Z05: a pooled knockdown in mid-tumble must never be slept / frozen / removed by the physics budget
+      this.ctx.physicsBudget?.track(body, { owner: 'npcs', priority: Infinity });
       this.rags.push({ body, col: col.handle, npc: -1, t: 0, prev: new THREE.Vector3(), curr: new THREE.Vector3(), prevQ: new THREE.Quaternion(), currQ: new THREE.Quaternion() });
     }
 

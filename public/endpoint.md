@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 563 · 2026-12-16
+Endpoint version: 564 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7498,6 +7498,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v564 · 2026-12-16:** Ragdoll counts now follow the physics budget (32/64/256 by quality, more with Heavy Metal), and god menu 'Clean up world' / the cleanup command clears lying bodies too.
 
 - **v563 · 2026-12-16:** Railway viaducts now come down (D03): blow a pier and the spans swing down with the wagons on them (Tab ▸ Chaos ▸ Trains ▸ Viaduct collapse, or train viaduct). Two new lines: the straight 13 km Express Line where the express hits 300 km/h (train express) and the Summit Railway climbing the mountain at 4 % (train mountain ride = a gravity runaway).
 

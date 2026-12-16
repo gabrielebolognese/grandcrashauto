@@ -212,6 +212,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - C01 director: thrown actors → `toRagdoll()` (react 'rag', handle hidden, back via onReturn → getUp).
   - Audio: `Sfx.ragdollThud`, Audio `onRagdollImpact` (6/s, 12 near) + oof, `onRagdollScream` (4/s, nearer wins).
 
+- **C03 × Z05 physics budget** (2026-12-16, ask ASK-T1-mxqncwtx). `RagdollSystem.cap()` = `ctx.physicsBudget.ragdolls`
+  (quality × `CONFIG.physics.budget.capScale`; RAG_CFG.max only as fallback), solver sized to `liveRows − 24` (296 desktop
+  / 72 phone: the hard ceiling even under Heavy Metal); `frozenCap()` = RAG_CFG.frozen × capScale ≤ frozen rows.
+  `physicsBudget.cleanup` (owner null | 'ragdolls') drops lying ownerless scenery bodies and gets owned ones up.
+  NpcSystem's 5 pooled knockdown capsules are tracked `priority: Infinity` (never slept / frozen mid-tumble).
+  T8 creates no other bulk Rapier bodies (hero debris goes through D01 / fx particles).
+
 - **C03 ice (X06 freeze bomb)** (2026-12-16, ask ASK-T7-mxqlvhqa). `Body.ice` (game s left) / `iceApp` (frosted copy of
   the look, `frost()` packed-sRGB mix toward #cfeaff, `RAG_CFG.iceTint`) / `iceStand` (iced while simulated → when the
   thaw finds it FROZEN it wakes and crumples). Iced ACTIVE bodies are skipped in `fixedUpdate` (o = r = p pinned at
