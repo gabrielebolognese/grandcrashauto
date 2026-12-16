@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 560 · 2026-12-16
+Endpoint version: 561 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7472,6 +7472,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v561 · 2026-12-16:** Perf: an intact plane (jumbo included) now renders as one mesh plus one shadow draw at every distance (parts split off only when it breaks), and every far sky-traffic plane renders in a single batched draw. Nothing to press: fly the jumbo or watch busy skies, same look, fewer draw calls.
 
 - **v560 · 2026-12-16:** Every bookmark is now a lilac 🔖 pin on the map (N): its card's Open moment replays the whole scene. Bookmarks also keep your camera view, and very long links drop spawned objects first.
 

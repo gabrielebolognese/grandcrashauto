@@ -287,6 +287,9 @@ function makeStandard(atlas: THREE.Texture, U: PlaneUniforms, flags: { value: TH
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_INTERIOR);
   };
   m.customProgramCacheKey = () => 'coastline-plane-v1';
+  // draw audit: one material per plane ON PURPOSE (its hook reads per-plane uniform arrays: surfaces, damage, char,
+  // crush, stores); every plane shares the one program. The name says so in 'draws flags' ("share me").
+  m.name = 'plane: per-plane uniforms';
   return m;
 }
 

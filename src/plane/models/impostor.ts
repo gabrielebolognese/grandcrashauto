@@ -239,7 +239,11 @@ export function buildImpostorGeometry(D: Design, com: THREE.Vector3): THREE.Buff
 }
 
 /** Impostor haze length (m, clear air): SkyImpostors writes it from CONFIG.missiles.traffic.hazeL every frame. */
-export const IMPOSTOR_UNIFORMS = { uHazeL: { value: 26000 } };
+export const IMPOSTOR_UNIFORMS = {
+  uHazeL: { value: 26000 },
+  /** Draw audit: the per-instance (gear, true distance) of the ONE BatchedMesh of every type, by instance id (RGBA float). */
+  uImpGd: { value: null as THREE.Texture | null },
+};
 
 /**
  * The impostor material: ONE MeshStandardMaterial program for every type (vertex colours), the window strips glowing
@@ -256,20 +260,24 @@ export function createImpostorMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uFogColor = GLOBAL_UNIFORMS.uFogColor;
     shader.uniforms.uFogDensity = GLOBAL_UNIFORMS.uFogDensity;
     shader.uniforms.uHazeL = IMPOSTOR_UNIFORMS.uHazeL;
+    shader.uniforms.uImpGd = IMPOSTOR_UNIFORMS.uImpGd;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aEm;\nattribute float aGear;\nattribute vec2 iGd;\nuniform float uHazeL;\nuniform float uFogDensity;\nvarying float vEm;\nvarying float vHaze;',
+        '#include <common>\nattribute float aEm;\nattribute float aGear;\nuniform float uHazeL;\nuniform float uFogDensity;\nvarying float vEm;\nvarying float vHaze;\n' +
+          // BatchedMesh (every type, one multi-draw): the per-instance data comes from a texture by instance id
+          '#ifdef USE_BATCHING\nuniform highp sampler2D uImpGd;\nvec2 impGdAt(const in float i) { int sz = textureSize(uImpGd, 0).x; int j = int(i); return texelFetch(uImpGd, ivec2(j % sz, j / sz), 0).xy; }\n#else\nattribute vec2 iGd;\n#endif',
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvEm = aEm;\ntransformed *= 1.0 - aGear * (1.0 - clamp(iGd.x, 0.0, 1.0));\nvHaze = 1.0 - exp(-iGd.y / max(600.0, uHazeL * (1.0 - 0.85 * uFogDensity)));',
+        '#include <begin_vertex>\n#ifdef USE_BATCHING\nvec2 impGd = impGdAt(getIndirectIndex(gl_DrawID));\n#else\nvec2 impGd = iGd;\n#endif\n' +
+          'vEm = aEm;\ntransformed *= 1.0 - aGear * (1.0 - clamp(impGd.x, 0.0, 1.0));\nvHaze = 1.0 - exp(-impGd.y / max(600.0, uHazeL * (1.0 - 0.85 * uFogDensity)));',
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vEm;\nvarying float vHaze;\nuniform float uNight;\nuniform vec3 uFogColor;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEm * uNight * vec3(1.0, 0.74, 0.42) * 2.2;')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, vHaze);');
   };
-  m.customProgramCacheKey = () => 'sky-impostor-v2';
+  m.customProgramCacheKey = () => 'sky-impostor-v3';
   return m;
 }

@@ -18,9 +18,13 @@ const REAL_EXTRA = 18;
 
 interface TypeRt {
   type: PlaneTypeId;
-  mesh: THREE.InstancedMesh;
-  /** Per instance: x = gear down (0..1), y = TRUE camera distance (m) for the haze. */
-  gd: THREE.InstancedBufferAttribute;
+  /** Fallback (no WEBGL_multi_draw): one InstancedMesh per type. Null when the shared BatchedMesh draws it. */
+  mesh: THREE.InstancedMesh | null;
+  /** Per instance: x = gear down (0..1), y = TRUE camera distance (m) for the haze (instanced path). */
+  gd: THREE.InstancedBufferAttribute | null;
+  /** Batched path: this type's instance ids in the BatchedMesh (slot n → id) and how many were visible last frame. */
+  ids: number[] | null;
+  shown: number;
   cap: number;
   dark: boolean;
   /** Root-space light points: tipL (+X), tipR (−X), beacon, tail, nose (landing light). */
@@ -114,6 +118,9 @@ void main() {
  */
 export class SkyImpostors {
   private rts: TypeRt[] = [];
+  /** Draw audit (Z03 'far planes 1'): every type in ONE BatchedMesh = one multi-draw call (when WEBGL_multi_draw). */
+  private batch: THREE.BatchedMesh | null = null;
+  private gdTex: THREE.DataTexture | null = null;
   private lights: THREE.Mesh | null = null;
   private lightGeo: THREE.InstancedBufferGeometry | null = null;
   private lightMat: THREE.ShaderMaterial | null = null;
@@ -140,7 +147,15 @@ export class SkyImpostors {
     const mat = pf.impostorMaterial();
     const T = CONFIG.missiles.traffic;
     const cap = Math.max(T.impostorCap.low, T.impostorCap.medium, T.impostorCap.high) + REAL_EXTRA;
-    for (const type of SKY_TYPES) {
+    let multi = false;
+    try {
+      multi = ctx.engine.renderer.extensions.has('WEBGL_multi_draw');
+    } catch {
+      multi = false;
+    }
+    // without multi-draw three draws a BatchedMesh one call per instance: keep one InstancedMesh per type there
+    multi = multi && this.initBatch(pf, mat, cap);
+    for (const type of multi ? [] : SKY_TYPES) {
       try {
         const geo = pf.impostorGeometry(type);
         const gd = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2);
@@ -157,7 +172,7 @@ export class SkyImpostors {
         mesh.visible = false;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         ctx.engine.scene.add(mesh);
-        const rt: TypeRt = { type, mesh, gd, cap, dark: type === 'wraith', pts: lightPoints(geo), n: 0 };
+        const rt: TypeRt = { type, mesh, gd, ids: null, shown: 0, cap, dark: type === 'wraith', pts: lightPoints(geo), n: 0 };
         this.rts.push(rt);
         this.byType.set(type, rt);
       } catch (err) {
@@ -200,6 +215,70 @@ export class SkyImpostors {
     this.ready = true;
     // the matrices are LOCAL: a shift between our update and the render would make every impostor jump for a frame
     ctx.events.on('originShift', () => this.update(0));
+  }
+
+  /**
+   * Every sky type in ONE BatchedMesh (a geometry per type, `cap` hidden instances each, shown as needed): one
+   * multi-draw call instead of one per type; the per-instance gear + true distance go to `gdTex` (by instance id) that
+   * the impostor shader reads under USE_BATCHING. False = fall back to one InstancedMesh per type.
+   */
+  private initBatch(pf: PlaneFactory, mat: THREE.MeshStandardMaterial, cap: number): boolean {
+    const geos: { type: PlaneTypeId; geo: THREE.BufferGeometry }[] = [];
+    let nv = 0, ni = 0;
+    for (const type of SKY_TYPES) {
+      try {
+        const geo = pf.impostorGeometry(type);
+        if (geo.getAttribute('iGd')) geo.deleteAttribute('iGd');
+        nv += geo.getAttribute('position').count;
+        ni += geo.index ? geo.index.count : geo.getAttribute('position').count;
+        geos.push({ type, geo });
+      } catch (err) {
+        console.error(`[sky] impostor ${type} failed`, err);
+      }
+    }
+    if (!geos.length) return false;
+    let batch: THREE.BatchedMesh | null = null;
+    try {
+      const total = cap * geos.length;
+      batch = new THREE.BatchedMesh(total, nv, ni, mat);
+      const size = Math.max(1, Math.ceil(Math.sqrt(total)));
+      const tex = new THREE.DataTexture(new Float32Array(size * size * 4), size, size, THREE.RGBAFormat, THREE.FloatType);
+      tex.minFilter = tex.magFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+      for (const { type, geo } of geos) {
+        const gid = batch.addGeometry(geo);
+        const ids: number[] = [];
+        for (let k = 0; k < cap; k++) {
+          const id = batch.addInstance(gid);
+          batch.setVisibleAt(id, false);
+          ids.push(id);
+        }
+        const rt: TypeRt = { type, mesh: null, gd: null, ids, shown: 0, cap, dark: type === 'wraith', pts: lightPoints(geo), n: 0 };
+        this.rts.push(rt);
+        this.byType.set(type, rt);
+      }
+      batch.name = 'sky-impostors';
+      batch.sortObjects = false; // opaque: no per-frame sort list
+      batch.perObjectFrustumCulled = true;
+      batch.frustumCulled = false; // instances spread over 50 km
+      batch.castShadow = false;
+      batch.receiveShadow = false;
+      batch.userData.noOriginShift = true; // rewritten from ABSOLUTE − origin every frame
+      batch.userData.warmup = true;
+      batch.visible = false;
+      IMPOSTOR_UNIFORMS.uImpGd.value = tex;
+      this.ctx.engine.scene.add(batch);
+      this.batch = batch;
+      this.gdTex = tex;
+      return true;
+    } catch (err) {
+      console.error('[sky] batched impostors failed, one mesh per type instead', err);
+      batch?.dispose();
+      this.rts.length = 0;
+      this.byType.clear();
+      return false;
+    }
   }
 
   /** The terrain's radial squash (start, limit, falloff), else the same shape from the camera's far plane. */
@@ -259,8 +338,22 @@ export class SkyImpostors {
       const grow = Math.min(1, Math.max(0, (now - f.born) / 1.5));
       this.put(rt, _p, _q, 0.05 + 0.95 * grow, f.gear, f.id);
     }
+    if (this.batch) {
+      const B = this.batch;
+      let any = 0;
+      for (const rt of this.rts) {
+        const ids = rt.ids!;
+        for (let k = rt.n; k < rt.shown; k++) B.setVisibleAt(ids[k], false);
+        for (let k = rt.shown; k < rt.n; k++) B.setVisibleAt(ids[k], true);
+        rt.shown = rt.n;
+        any += rt.n;
+      }
+      B.visible = any > 0;
+      if (any > 0 && this.gdTex) this.gdTex.needsUpdate = true;
+    }
     for (const rt of this.rts) {
       const m = rt.mesh;
+      if (!m || !rt.gd) continue;
       m.count = rt.n;
       m.visible = rt.n > 0;
       if (rt.n > 0) {
@@ -305,10 +398,18 @@ export class SkyImpostors {
     _s.setScalar(sc);
     _m.compose(_v, q, _s);
     const n = rt.n++;
-    rt.mesh.setMatrixAt(n, _m);
-    const G = rt.gd.array as Float32Array;
-    G[n * 2] = gear;
-    G[n * 2 + 1] = d;
+    if (rt.ids && this.batch && this.gdTex) {
+      const id = rt.ids[n];
+      this.batch.setMatrixAt(id, _m);
+      const G = this.gdTex.image.data as Float32Array;
+      G[id * 4] = gear;
+      G[id * 4 + 1] = d;
+    } else if (rt.mesh && rt.gd) {
+      rt.mesh.setMatrixAt(n, _m);
+      const G = rt.gd.array as Float32Array;
+      G[n * 2] = gear;
+      G[n * 2 + 1] = d;
+    }
     if (rt.dark) return;
     const P = this.iPos!.array as Float32Array, C = this.iCol!.array as Float32Array, H = this.iPh!.array as Float32Array;
     const maxL = this.iPh!.count;
@@ -336,9 +437,20 @@ export class SkyImpostors {
 
   dispose(): void {
     for (const rt of this.rts) {
+      if (!rt.mesh) continue;
       rt.mesh.removeFromParent();
       rt.mesh.geometry.deleteAttribute('iGd');
       rt.mesh.dispose(); // geometry + material are the plane factory's (shared)
+    }
+    if (this.batch) {
+      this.batch.removeFromParent();
+      this.batch.dispose(); // its own copy of the geometries + matrix / id textures; the material is the factory's
+      this.batch = null;
+    }
+    if (this.gdTex) {
+      if (IMPOSTOR_UNIFORMS.uImpGd.value === this.gdTex) IMPOSTOR_UNIFORMS.uImpGd.value = null;
+      this.gdTex.dispose();
+      this.gdTex = null;
     }
     // real planes we hid: visible again (they may outlive us)
     for (const p of this.flights.all()) {

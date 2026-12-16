@@ -670,6 +670,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     [last|<place>]`, `searchlight`; agent state `heli` (incl. `log` for the acceptance numbers); Codex P05; god World →
     Helicopters + Chaos → Helicopters; fragment `public/endpoint/features/P05.md`.
 
+- **Draw audit (T1 ask, Z03)**: an INTACT plane (no break, every part on the root and visible) draws as ONE mesh at
+  every LOD (`PlaneTemplate.mergedLods[0..2]`, root space, built next to the old LOD-2 merge; mesh name stays
+  'plane-lod2' for S02 FarPlanes) = 1 main + 1 shadow draw (jumbo was ~28 + 24). Parts take over on showBreak, a
+  re-parented part or a hidden part (checked in `visual.update` while merged). Instruments / prop disc / interiors /
+  glows / flames stay separate meshes. Sky impostors: ONE `THREE.BatchedMesh` (a geometry per type, cap hidden
+  instances each) = 1 multi-draw call; gear + true distance per instance in a float DataTexture
+  (`IMPOSTOR_UNIFORMS.uImpGd`, read under USE_BATCHING by instance id). Without WEBGL_multi_draw three would draw it
+  per instance, so there the old InstancedMesh per type stays. "share me" on `plane: per-plane uniforms` materials is
+  by design (per-plane uniform arrays; one program for all).
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame

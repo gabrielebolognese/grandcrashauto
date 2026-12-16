@@ -69,6 +69,8 @@ export interface PlaneTemplate {
   parts: PartTpl[];
   joints: JointTpl[];
   merged: THREE.BufferGeometry;
+  /** Draw audit: the whole intact plane per LOD in ROOT space (index 2 = `merged`): one draw + one shadow draw. */
+  mergedLods: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
   glowAll: THREE.BufferGeometry;
   surfaces: SurfRec[];
   engines: { index: number; part: string; thrustPoint: THREE.Vector3; exhaustPoint: THREE.Vector3; radius: number; propeller: boolean }[];
@@ -647,17 +649,19 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
   const partList: PartTpl[] = [];
   const tris: [number, number, number] = [0, 0, 0];
   const merged = new GeoBuilder();
+  const merged0 = new GeoBuilder();
+  const merged1 = new GeoBuilder();
   names.forEach((n, index) => {
     const pb = parts.get(n)!;
     const dc = designCom.get(n)!;
     const offset = dc.clone().sub(com);
     const geo = pb.lod.map((b, l) => {
       tris[l] += b.triangles;
-      if (l === 2) {
+      {
         const m = cloneBuilder(b);
         m.setPartAll(index);
         m.translateAll(-com.x, -com.y, -com.z);
-        merged.append(m);
+        (l === 2 ? merged : l === 1 ? merged1 : merged0).append(m);
       }
       b.setPartAll(index);
       b.translateAll(-dc.x, -dc.y, -dc.z);
@@ -948,8 +952,9 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
     .filter((h) => partIdx.has(h.part))
     .map((h) => ({ name: h.name, part: h.part, local: v3(h.local[0], h.local[1], h.local[2]).sub(com), store: h.store }));
   const mergedGeo = merged.build();
+  const mergedLods: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry] = [merged0.build(), merged1.build(), mergedGeo];
   return {
-    type, design: D, parts: partList, joints, merged: mergedGeo, glowAll, surfaces, engines, gear: gearInfo, breakModes,
+    type, design: D, parts: partList, joints, merged: mergedGeo, mergedLods, glowAll, surfaces, engines, gear: gearInfo, breakModes,
     bulkheadJoints: D.openCabin ? ['fuselageCenter|fuselageRear'] : ['fuselageFwd|fuselageCenter', 'cockpit|fuselageFwd'],
     mass: totalMass, inertia, dims: { length: D.length, span: D.span, height: D.height }, boardPoint: board, cockpitEye: eye, wingCam,
     win: D.win, instrument, propDisc, cabin, tris, buildMs: performance.now() - t0,

@@ -152,8 +152,9 @@ export class PlaneVisualImpl implements PlaneVisual {
       };
       this.joints.push({ id: j.id, a: j.a, b: j.b, position: j.position.clone(), normal: j.normal.clone(), strength: j.strength, capA: mk(j.a, j.capA, 'a'), capB: mk(j.b, j.capB, 'b') });
     }
-    // merged LOD 2
-    this.merged = new THREE.Mesh(tpl.merged, this.mats.merged);
+    // the whole intact plane as ONE mesh per LOD (draw audit: 1 main + 1 shadow draw instead of one per part); the
+    // parts take over on the first break / hidden part. Name kept: S02 FarPlanes looks it up (reads LOD 2 there).
+    this.merged = new THREE.Mesh(tpl.mergedLods?.[2] ?? tpl.merged, this.mats.merged);
     this.merged.name = 'plane-lod2';
     this.merged.customDepthMaterial = this.mats.depthMerged;
     this.merged.castShadow = true;
@@ -491,10 +492,11 @@ export class PlaneVisualImpl implements PlaneVisual {
     U.uFlags.value.z = this.time;
     this.glowU.uTime.value = this.time;
     for (const f of this.flames) if (f.mesh.visible) f.u.uTime.value = this.time;
-    // parts re-parented by the breakup system while the merged LOD shows → switch back to parts
+    // parts re-parented (breakup) or hidden (cook-off, gear up in a harness) while the merged mesh shows → parts
     if (this.merged.visible || this.glowRoot.visible) {
-      for (const r of this.rt) if (r.info.object.parent !== this.root) {
-        this.broken = true;
+      for (const r of this.rt) {
+        if (r.info.object.parent !== this.root) this.broken = true;
+        else if (!this.merged.visible || r.info.object.visible) continue;
         this.applyLod();
         break;
       }
@@ -518,7 +520,7 @@ export class PlaneVisualImpl implements PlaneVisual {
       U.uFlags.value.w = this.damaged[0] || this.blur > 0.55 ? 1 : 0;
       if (this.propDisc && this.propDiscMat) {
         this.propDiscMat.opacity = this.blur * 0.32;
-        this.propDisc.visible = this.blur > 0.02 && this.lod < 2 && !this.merged.visible;
+        this.propDisc.visible = this.blur > 0.02 && this.lod < 2;
       }
       if (this.damaged[0]) U.uFlags.value.w = 1;
     }
@@ -576,12 +578,18 @@ export class PlaneVisualImpl implements PlaneVisual {
   // ------------------------------------------------------------------------------------------------ internals
   private applyLod(force = false): void {
     const intact = !this.broken && this.rt.every((r) => r.info.object.parent === this.root);
-    const useMerged = this.lod === 2 && intact;
+    let allShown = true;
+    for (const r of this.rt) if (!r.info.object.visible) allShown = false;
+    const lods = this.tpl.mergedLods;
+    const useMerged = intact && allShown && (this.lod === 2 || !!lods);
     const anyLight = this.lightsOn.nav || this.lightsOn.strobe || this.lightsOn.beacon || this.lightsOn.landing;
     const mode = `${this.lod}|${useMerged}|${intact}|${anyLight}`;
     if (!force && mode === this.appliedMode) return;
     this.appliedMode = mode;
     this.merged.visible = useMerged;
+    const mg = lods ? lods[this.lod] : this.tpl.merged;
+    if (this.merged.geometry !== mg) this.merged.geometry = mg;
+    this.merged.receiveShadow = this.lod < 2;
     for (const r of this.rt) {
       r.mesh.visible = !useMerged;
       const g = r.tpl.geo[this.lod];
@@ -589,7 +597,7 @@ export class PlaneVisualImpl implements PlaneVisual {
       r.mesh.castShadow = this.lod < 2;
     }
     this.merged.castShadow = true;
-    this.instrMesh.visible = this.lod === 0 && !useMerged;
+    this.instrMesh.visible = this.lod === 0;
     // lights: one root mesh while intact, per-part meshes once broken
     this.glowRoot.visible = anyLight && intact;
     for (const r of this.rt) {
