@@ -211,6 +211,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `features.animals`. The rest of C05 (herds, quad ragdolls, chickens, stampedes) is still to do: same feature folder,
   add `Herds.ts` beside `Birds.ts`; keep the `animals` command (herd/stampede currently answer "not yet").
 
+- **Z02 perf (ASK-T1-mxpwvikp, hitch tour)**:
+  - Highways: jobs run as ONE `ctx.tasks` slice 'highways' (`CONFIG.highway.buildBudgetMs` 2 / `buildBudgetFadeMs` 6);
+    the old 120 ms "jump" budget is gone. `runJobs` picks the MIN-pri job every step (queue / drop from inside jobs is
+    safe now; no `jobs.sort`, no `splice(1)`), a job yielding `WAIT` is skipped for the rest of the pass.
+    `netScanIter` replaces the synchronous `edgesNearRect(RR)` in refresh (pass 1 junctions range+2 rings, pass 2
+    `incident` range+1 ring, ≤ 0.5 ms steps, then edgesNearRect = memo hits). `leftArea()` (focus > 1.5 km from the
+    last scan) drops the old scans / far job / route jobs beyond 1.7·RR and re-ranks route jobs (`Job.seg/extra`).
+  - Airport cells: `NetClient` kind `'airport'` (own in-flight budget of 2) → netWorker `airportSiteAtCell` →
+    `primeAirportCell`. `airportGate(rect)` (WAIT, ≤ 4 s) before country junctions (cscan, per node ± 1 km) and before
+    every route job (edge bbox ± 0.5·len + 2 km); `airportCellKnown` in gen.ts. Sync flushes (`warmup`,
+    `debugFlush`) set `flushing` → gates pass (main-thread placement as before).
+  - `isReady(x, z, r)` (IHighways optional, LOCAL): no net scan (outside the city) / route job within r + 600 m /
+    unbuilt or body-less chunk within r; asking PINS the point (2 s): its chunks get colliders even beyond physRadius.
+    T5 hook in `src/features/teleport/Teleporter.ts` `ready()`: ground vehicle arrivals on a road wait for it.
+  - `onOriginShift`: plain loops (every graph / POI point is its own object by construction). Far ribbon signature is
+    a numeric hash sum (`RouteRec.hash`); far job closures hoisted. planGen yields every DP station.
+  - Traffic allocations (node probe `.smoke/r04h/alloc.ts` sim, `ralloc.ts` sim + render, inspector sampling heap
+    profiler, warm up ≥ 60 s before trusting it): ~3 MB/s → ~50 kB/s. Rules learnt: NO `Math.hypot` in per-frame code
+    (boxes its result), no double args / returns across calls TurboFan may not inline (idm / desiredSpeed /
+    stopDistance pass through fields `iV iV0 iGap iVl → iAcc`, `dsOut`, `sdEnd → sdOut`; `net.sigTime` +
+    `signalStateAt`), `pose` + `Lanes.lanePoint` have the sample math written out (keep in step with `Lanes.sample`),
+    `sim.halfL[i]` (set by `setKind`). TrafficRender writes instance matrices element by element (YXZ / quaternion
+    basis), caches the far linear paint (`linPaint`), `uploadFirst()` keeps ONE update range per attribute and makes
+    its `clearUpdateRanges` a no-op (three's `length = 0` frees the array, the next push allocates).
+  - Airports: an on-pad urgent build runs whole only behind a fade (else 6 ms slices).
+
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,

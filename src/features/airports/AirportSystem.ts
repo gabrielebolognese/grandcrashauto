@@ -530,9 +530,11 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       }
       if (!rt.job) continue;
       if (pd < 60) {
-        // inside / at the pad: finish now (the player is standing on it)
-        rt.sync = true;
-        this.runJob(rt, performance.now(), Infinity);
+        // inside / at the pad: finish now behind a fade (the player is standing on it); in view (a jet low over the
+        // pad, a car driving in) urgent but sliced: Z02, a whole near build in one visible frame is a hitch
+        const covered = this.ctx.ui.fadeCovered;
+        rt.sync = !!covered;
+        this.runJob(rt, performance.now(), covered ? Infinity : AIRPORTS.budgetFadeMs);
         rt.sync = false;
         if (!rt.job) continue;
       }

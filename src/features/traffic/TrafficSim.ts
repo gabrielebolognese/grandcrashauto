@@ -158,6 +158,8 @@ export class TrafficSim {
   // spawn candidates
   private candRoads: Road[] = [];
   private candCum: number[] = [];
+  /** Z02: entries in use (the arrays keep their storage: length = 0 freed it, every refresh regrew it) */
+  private nCand = 0;
   private candTotal = 0;
   private refreshT = 0;
   private spawnAcc = 0;
@@ -1196,11 +1198,16 @@ export class TrafficSim {
   }
 
   // ───────────────────────────── obstacles (physical cars, the player) ─────────────────────────────
-  private oVX = 0;
-  private oVZ = 0;
-  private oHalf = 0;
-  private oWid = 0;
-  private readonly onProject = (r: Road, s: number, l: number, d: number): void => {
+  // (Z02: the obstacle goes in through fields, the hit comes back in net.hitS / hitL / hitD: no double arguments)
+  private oX = 0.5;
+  private oZ = 0.5;
+  private oVX = 0.5;
+  private oVZ = 0.5;
+  private oHalf = 0.5;
+  private oWid = 0.5;
+  private readonly onProject = (r: Road): void => {
+    const net = this.net;
+    const s = net.hitS, l = net.hitL, d = net.hitD;
     if (d > 30) return;
     for (let q = 0; q < r.lanes.length; q++) {
       const lane = r.lanes[q];
@@ -1217,25 +1224,39 @@ export class TrafficSim {
     }
   };
 
-  private regObstacle(ax: number, az: number, vx: number, vz: number, half: number, wid: number): void {
-    this.oVX = vx;
-    this.oVZ = vz;
-    this.oHalf = half;
-    this.oWid = wid;
-    this.net.project(ax, az, 30, this.onProject);
+  /** Register the obstacle in oX / oZ / oVX / oVZ / oHalf / oWid on the lanes within 30 m. */
+  private regObstacle(): void {
+    const net = this.net;
+    net.qx = this.oX;
+    net.qz = this.oZ;
+    net.qR = 30;
+    net.projectQ(this.onProject);
   }
 
   private buildObstacles(): void {
     const lanes = this.net.lanes;
     for (let q = 0; q < lanes.length; q++) if (lanes[q]) lanes[q].nObs = 0;
-    const reg = (ax: number, az: number, vx: number, vz: number, half: number, wid: number) => this.regObstacle(ax, az, vx, vz, half, wid);
-    if (this.playerOn) reg(this.playerX, this.playerZ, this.playerVX, this.playerVZ, 2.3, 2);
+    if (this.playerOn) {
+      this.oX = this.playerX;
+      this.oZ = this.playerZ;
+      this.oVX = this.playerVX;
+      this.oVZ = this.playerVZ;
+      this.oHalf = 2.3;
+      this.oWid = 2;
+      this.regObstacle();
+    }
     this.extraObstacles?.();
     for (let i = 0; i < this.cap; i++) {
       if ((this.flags[i] & (F_ALIVE | F_PHYS)) !== (F_ALIVE | F_PHYS)) continue;
       if (this.d2[i] > 700 * 700) continue;
       const k = KINDS[this.kind[i]];
-      reg(this.x[i], this.z[i], (this.x[i] - this.px[i]) * 60, (this.z[i] - this.pz[i]) * 60, k.len * 0.5, k.wid);
+      this.oX = this.x[i];
+      this.oZ = this.z[i];
+      this.oVX = (this.x[i] - this.px[i]) * 60;
+      this.oVZ = (this.z[i] - this.pz[i]) * 60;
+      this.oHalf = k.len * 0.5;
+      this.oWid = k.wid;
+      this.regObstacle();
     }
   }
 
@@ -1254,8 +1275,7 @@ export class TrafficSim {
     const bins = this.bins;
     bins.fill(0);
     const binW = R / bins.length;
-    this.candRoads.length = 0;
-    this.candCum.length = 0;
+    this.nCand = 0;
     this.candTotal = 0;
     const per = this.perKm * this.rushMult;
     for (const r of this.net.roads) {
@@ -1265,13 +1285,17 @@ export class TrafficSim {
       if (dx * dx + dz * dz > R * R) continue;
       const lanes = r.nF + r.nB;
       const step = Math.max(1, Math.round(16 / r.ds));
+      // (Z02: summed in a local: a double stored into a road's field per sample allocated ~200 kB per refresh)
+      let inLen = 0;
+      const fx = this.fx, fz = this.fz, sl = step * r.ds;
       for (let i = 0; i <= r.n; i += step) {
-        const ex = r.x[i] - this.fx, ez = r.z[i] - this.fz;
+        const ex = r.x[i] - fx, ez = r.z[i] - fz;
         const d = Math.sqrt(ex * ex + ez * ez);
         if (d > R) continue;
-        r.inLen += step * r.ds;
-        bins[Math.min(bins.length - 1, Math.floor(d / binW))] += step * r.ds * lanes;
+        inLen += sl;
+        bins[Math.min(bins.length - 1, Math.floor(d / binW))] += sl * lanes;
       }
+      r.inLen = inLen;
     }
     // effective radius: cars concentrate near the player when the budget is short
     let cum = 0, lenEff = 0;
@@ -1287,9 +1311,10 @@ export class TrafficSim {
     this.lenEff = lenEff;
     for (const r of this.net.roads) {
       if (!r || !r.alive || r.inLen <= 0) continue;
-      this.candRoads.push(r);
       this.candTotal += r.inLen * (r.nF + r.nB);
-      this.candCum.push(this.candTotal);
+      this.candRoads[this.nCand] = r;
+      this.candCum[this.nCand] = this.candTotal;
+      this.nCand++;
     }
     // wreck spots for rubbernecking
     this.wreckSpots.length = 0;
@@ -1321,14 +1346,14 @@ export class TrafficSim {
     }
     if (this.perKm <= 0) return;
     const want = this.target();
-    if (this.count >= want || !this.candRoads.length) {
+    if (this.count >= want || !this.nCand) {
       this.fill = false;
       return;
     }
     // spawn: a burst on start/teleport (hidden check off), then a few per second out of sight
     const deficit = want - this.count;
     let n = 0;
-    if (this.fill) n = Math.min(deficit, 120);
+    if (this.fill) n = Math.min(deficit, 40); // (Z02: 120 per step made a 13 ms frame after teleports: ~3 steps now)
     else {
       this.spawnAcc += dt * Math.max(4, deficit * 0.6);
       n = Math.min(deficit, Math.floor(this.spawnAcc));
@@ -1348,7 +1373,7 @@ export class TrafficSim {
   private spawnRandom(hidden: boolean): boolean {
     if (!this.candTotal) return false;
     const u = Math.random() * this.candTotal;
-    let lo = 0, hi = this.candCum.length - 1;
+    let lo = 0, hi = this.nCand - 1;
     while (lo < hi) {
       const m = (lo + hi) >> 1;
       if (this.candCum[m] < u) lo = m + 1;

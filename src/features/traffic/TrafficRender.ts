@@ -508,9 +508,15 @@ export class TrafficRender {
           te[15] = 1;
           this.near.setMatrixAt(id, _m);
           if (this.instState[i] !== st) {
+            // (brake lights flip this often: the cached linear paint, the vector filled field by field)
             this.instState[i] = st;
-            this.paint(i, ni, _c);
-            this.near.setColorAt(id, _v4.set(_c.r, _c.g, _c.b, st));
+            this.linPaint(i, ni);
+            const lc = this.linCol, l3 = i * 3;
+            _v4.x = lc[l3];
+            _v4.y = lc[l3 + 1];
+            _v4.z = lc[l3 + 2];
+            _v4.w = st;
+            this.near.setColorAt(id, _v4);
           }
           if (ni >= 0 && glow && nGlow < this.maxGlow && d2 < 110 * 110 && !(f & F_CHAR)) {
             // the car's matrix with its x / z axes scaled (wid·2.1, len·1.45)

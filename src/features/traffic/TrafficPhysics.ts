@@ -24,6 +24,9 @@ interface Slot {
 
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+/** Z02: Rapier reads these and keeps nothing: one pair reused instead of two literals per kinematic car per step. */
+const _tv = { x: 0.5, y: 0.5, z: 0.5 };
+const _rv = { x: 0.5, y: 0.5, z: 0.5, w: 1 };
 const _v = new THREE.Vector3();
 
 export class TrafficPhysics {
@@ -160,12 +163,19 @@ export class TrafficPhysics {
       _e.set(sim.pitch[i], sim.yaw[i], sim.roll[i], 'YXZ');
       _q.setFromEuler(_e);
     }
+    _tv.x = lx;
+    _tv.y = ly;
+    _tv.z = lz;
+    _rv.x = _q.x;
+    _rv.y = _q.y;
+    _rv.z = _q.z;
+    _rv.w = _q.w;
     if (hard) {
-      s.body.setTranslation({ x: lx, y: ly, z: lz }, true);
-      s.body.setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }, true);
+      s.body.setTranslation(_tv, true);
+      s.body.setRotation(_rv, true);
     } else {
-      s.body.setNextKinematicTranslation({ x: lx, y: ly, z: lz });
-      s.body.setNextKinematicRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w });
+      s.body.setNextKinematicTranslation(_tv);
+      s.body.setNextKinematicRotation(_rv);
     }
   }
 

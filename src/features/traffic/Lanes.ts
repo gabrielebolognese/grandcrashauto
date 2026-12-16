@@ -414,6 +414,28 @@ export class LaneNetwork {
    * once per road with its nearest point. No allocation.
    */
   project(ax: number, az: number, maxD: number, fn: (r: Road, s: number, l: number, d: number) => void): void {
+    this.projFn = fn;
+    this.qx = ax;
+    this.qz = az;
+    this.qR = maxD;
+    this.projectQ(this.projCall);
+    this.projFn = null;
+  }
+
+  /** Z02: projectQ's query (ABSOLUTE x, z, radius) and the hit it hands to its callback (station, lateral, distance):
+   * fields, not arguments (a callback is never inlined: every double passed to it was boxed, per obstacle per step). */
+  qx = 0.5;
+  qz = 0.5;
+  qR = 0.5;
+  hitS = 0.5;
+  hitL = 0.5;
+  hitD = 0.5;
+  private projFn: ((r: Road, s: number, l: number, d: number) => void) | null = null;
+  private readonly projCall = (r: Road): void => this.projFn?.(r, this.hitS, this.hitL, this.hitD);
+
+  /** project() for (qx, qz, qR): fn(r) per road within qR, the nearest point in hitS / hitL / hitD. */
+  projectQ(fn: (r: Road) => void): void {
+    const ax = this.qx, az = this.qz, maxD = this.qR;
     const C = 48;
     const touched = this.seen;
     touched.length = 0;
@@ -462,8 +484,10 @@ export class LaneNetwork {
       const bi = bestI[rid], bu = bestU[rid];
       const s = (bi + bu) * r.ds;
       const px = r.x[bi] + (r.x[bi + 1] - r.x[bi]) * bu, pz = r.z[bi] + (r.z[bi + 1] - r.z[bi]) * bu;
-      const l = (ax - px) * -r.tz[bi] + (az - pz) * r.tx[bi];
-      fn(r, s, l, Math.sqrt(d2));
+      this.hitS = s;
+      this.hitL = (ax - px) * -r.tz[bi] + (az - pz) * r.tx[bi];
+      this.hitD = Math.sqrt(d2);
+      fn(r);
     }
   }
   private bestD = new Float64Array(0);

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 228 · 2026-12-16
+Endpoint version: 229 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3311,6 +3311,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v229 · 2026-12-16:** Dense traffic no longer churns memory (fewer GC stutters while driving), a teleport refills the streets over a few frames instead of one, and arriving on an airport pad in view builds it in slices. Try it: drive downtown in heavy traffic, or teleport onto an airport.
 
 - **v228 · 2026-12-16:** Far and mid giants outside your view are no longer drawn (more of the ones you see fit the budget), near giants now catch car and plane shadows, and the mushroom forest is denser (B12 numbers, bouncier caps 0.92). Try: biome go mushrooms; giants 8.
 
