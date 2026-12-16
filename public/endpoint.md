@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 352 · 2026-12-16
+Endpoint version: 353 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1227,6 +1227,48 @@ Scene (10 s, a viaduct losing its middle pier, cars on it): `collapse spawn brid
 
 Scene (domino of chimneys, 16 s): `collapse spawn chimney ahead 80; collapse spawn chimney ahead 170; wait 1.5; collapse topple chimney toward nearest; wait 14`
 (the nearest chimney falls onto the second one, which breaks and topples on: "DOMINO ×2").
+
+### D04 · Craters & scorch marks
+
+Explosions leave the world changed. Every blast on the ground (weapons, X, airstrikes, chain reactions, tankers,
+meteors, lava bombs, falling planes, lightning) burns a mark: small blasts a **black star-shaped scorch** (fades after
+3 min), bigger ones a **crater** — a dark blasted bowl, a ring of thrown-up soil and broken asphalt, ejecta rays out to
+twice its radius. Crater radius ≈ 0.35 × the blast radius: a car blast → a 5 m crater with a 0.6 m rim, a tanker → 16 m
+with a 1.9 m rim right across the lanes, a nuke → 245 m with a 12 m rim and a **glassed** centre.
+
+- **Rims are solid ramps.** On streets, highways and for craters under 20 m the rim is a real mesh with colliders: a
+  long outer ramp, a flat crest, a steep inner wall. Hit it at speed and you jump; drop into the bowl and the far
+  inner wall launches you out.
+- **Big craters on open terrain are real holes**: the heightfield and its colliders are cut (W06), trees in the bowl
+  fall, rubble heaps sit on the rim, burning debris in the floor. Drive down in and race up the far wall.
+- **Molten floors** (meteors, lava, nukes): a dark crust broken by glowing orange cracks that cool over a minute,
+  embers popping, smoke wisps; rain on a hot crater boils off as steam.
+- **Rain fills them**: in the rain, bowls slowly fill with muddy water (to 40 % of the way up the rim in ~3 min,
+  rain rings on the surface); drive through and it sprays.
+- Viaduct and highway decks only get scorch marks; water hits leave nothing (the sea handles those). A blast inside an
+  older crater grows it instead of stacking. Caps (low / medium / high): 24 / 64 / 128 marks, 6 / 12 / 24 craters:
+  beyond them the oldest far one sinks into the ground. **Tab ▸ World ▸ Restore destruction** (`damage restore`)
+  clears everything and heals the ground.
+
+| Command | Effect |
+|---|---|
+| `crater ahead 60 r 25 molten` | a 25 m crater 60 m in front of you (car, plane, walker or camera) with a glowing molten floor. Kinds: `crater` (default), `molten`, `glass`, `dirt`, and the flat marks `scorch`, `burnscar`, `glitter`, `lightning`. Extras: `rim 3` (m), `depth 10` (real bowls), `fire` (burning debris), `cut` / `nocut` (force / forbid a real terrain bowl), `quiet` (no blast) |
+| `crater here 8` | an 8 m crater right where you are (below you when flying) |
+| `crater at 1200 -3400 r 40` | at ABSOLUTE coordinates |
+| `crater 70 28` | the old W06 syntax (radius 70, depth 28), just ahead of you |
+| `crater row 6 r 10` | six craters in a line ahead (`spacing 30`): a bombing run's scars |
+| `crater fill 1` | every crater's rain pond filled now (0..1 of the max; off on low quality). Also Tab ▸ World ▸ Flood the craters |
+| `crater list` / `crater stats` | nearest crater (kind, size, rim, real bowl or rim mesh, pond) / counts: `craters, marks, rim colliders, ponds, terrain cuts, building, merged, sunk` |
+| `crater clear` | every mark and crater gone (terrain bowls stay until Restore destruction) |
+| `scorch ahead 20 r 4` | a flat mark only (`burnscar`, `glitter`, `lightning` work too) |
+
+`craters …` is the same verb. `gca.json().features.craters` = `{ marks, craters, colliders, ponds, cuts, pending }`.
+Other features call `ctx.craters.add({ position, radius, kind, rim, depth, fire, source })` (LOCAL position).
+
+**Filmable scene · "out of the crater":** `farms go; wait 3; fleet drive monster; crater ahead 120 r 40 molten fire;
+wait 2; gas 8` (farmland: a real 80 m bowl with a glowing floor; the monster truck drops in and climbs the far wall). City
+version (rim mesh): `teleport downtown; crater ahead 70 r 16; wait 1; gas 6; turbo 2` → the car hits the rim and flies
+over the bowl. Rain version: `weather rain; crater ahead 60 r 20; crater fill 0.8; wait 1; gas 5`.
 
 ### E01 · Volcano eruption
 
@@ -4814,6 +4856,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v353 · 2026-12-16:** Every blast now scorches the ground or digs a crater: drivable rims you can jump, molten meteor floors that cool, glassed nuke centres, real terrain bowls for big ones, and rain fills them with muddy water. Try: crater ahead 60 r 25 molten (or Tab > World > Molten crater ahead), then drive at it.
 
 - **v352 · 2026-12-16:** Endpoint: the violet forest's filmable scenes now include a magenta wildfire (time 22:30; biome go violet; forest fire 200).
 

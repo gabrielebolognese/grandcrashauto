@@ -180,6 +180,10 @@ function cutFx(ctx: GameContext, ax: number, az: number, r: number): void {
 }
 
 function craterCmd(args: string[], _raw: string, ctx: GameContext): string {
+  // T6 hook (D04): with D04 loaded the verb is D04's (scorched bowl, rim, molten / glass floors, rain ponds; `crater 70 28`
+  // keeps its meaning: r depth, just ahead). Terra's plain cut below stays the fallback.
+  const d04 = (ctx as unknown as { craters?: { command?(a: string[]): string } }).craters;
+  if (d04?.command) return d04.command(args);
   const t = ctx.terrain;
   if (!t?.addModifier) return 'error: terrain not ready';
   const r = num(args[0], 60, 3, 1500);
