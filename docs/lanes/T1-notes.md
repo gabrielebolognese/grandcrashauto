@@ -158,7 +158,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (git-ignored) + perf/history.jsonl (`merge=union` in .gitattributes) → compare), `compare.mjs` (counters 10 % +
     abs step, timings 20 % only when last AND baseline are --gpu, heap = budget only; --accept writes the profile's
     entries with `waived` = budgets already broken (⚠ until they get worse)). smoke.mjs launches with --expose-gc +
-    --enable-precise-memory-info. Z03: plug its audit.json into compare's owner hints when it exists.
+    --enable-precise-memory-info. compare's owner hints append perf/audit.json flags (Z03).
   - `src/features/bench/` = Benchmark Boulevard (`bench [stop|last]`, god item chaos ▸ Showpieces, agent state 'bench'):
     findRespawn → pack of every vehicle spawnable (groups /car|big|service|truck|…/) 4 lanes × 10 rows + people on the
     shoulder, car parked 26 m behind, then `fly jumbo target <aim> in 5 from <back along the road> agl 60 speed 95`,
@@ -327,6 +327,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `chain` perf scenario = the convoy (barrels + fleet.random in 8 groups over 320 m on the highway, 25 s): its
     baseline must be re-accepted (Z11).
 
+- **Z03 draw audit + instancing helper** (2026-12-16, v543 + v551):
+  - `src/core/drawAudit.ts`: `auditFrame(ctx)` = one extra `engine.render(0)` with renderBufferDirect wrapped
+    (`withDrawHook`, counts a draw only when info.render.calls moved; scene === null = shadow pass; engine.afterRender
+    nulled during it) → byOwner (draws, tris, shadow, programs = the owner's materials + their Z02 variants'
+    currentProgram, materials, geometries, instanced draws / instances, `kinds` = object paths with digits → '#'),
+    flags instance (same geo+mat ≥ `CONFIG.perf.audit.instanceMin` 4 non-instanced) / merge (owner+material ≥ 12
+    draws over ≥ 6 small geos) / share (`materialSignature`: type + SIG_KEYS + hook source hash + defines; ShaderMaterial
+    never) / casters (> 60) / budget (`CONFIG.perf.audit.budgets`, per owner, medium) / untagged. `drawOwnerOf` is
+    THE owner rule (Perf.drawOwners imports it). `auditText`, `auditOwnerText`.
+  - `src/game/drawCommands.ts`: `draws [n] [tris] | <owner> | flags | json` (alias drawaudit), `xray [on|off]`, agent
+    state 'draws'. `src/ui/debug/xray.ts` (engine.afterRender: second pass of the main scene to the screen, autoClear
+    off, shadowMap.autoUpdate off, background null (a colour background forces a clear), sceneTarget restored; per
+    owner translucent Lambert, ShaderMaterial / Sprite / Points skipped; 4 Hz sample → 20 DOM labels + red LineSegments
+    boxes ≤ 300 around instance-me groups). `?xray` in Game.start. Debug panel section `drawsView.ts`.
+  - `src/core/InstancedPool.ts`: stable slots (free stack, dense swap-remove), matrices stored relative to the pool
+    Group (core shifts the group like any top-level child: origin shift O(1); re-base at 4 km), single band = the dense
+    array IS the instanceMatrix (dirty range per frame); LOD / maxDistance = band meshes refilled every
+    `CONFIG.perf.poolRefillFrames` (staggered by id) + same-frame add (by the last refill's camera) / hide (zero matrix)
+    / rewrite between refills; own bounding spheres; `visible = count > 0`. Engine.render calls `tickPools(camera)` first.
+  - `src/core/materials.ts`: sharedMaterial (dispose = no-op), libMaterial (vc.* / ic.* / glass / emissive.neon /
+    foliage + env patch), sharedStandard / sharedBasic (key = sorted params).
+  - `?featuretest`: `testdraws [n|off]` (50 identical meshes → instance-me flag naming 'test'), `testpool [n] |
+    promote [k] | demote | clear` (src/game/z03Test.ts). Scripts: `scripts/perf/audit.mjs` (smoke --script or run
+    directly; 3 viewpoints → perf/audit.json, committed), compare.mjs owner hints append "[audit: instance me, …]".
+  - First audit (v543, SwiftShader, medium): phone city 114 main + 20 shadow = 134 ✓ (desktop window 147 + 20);
+    phone 300 m over the highway 137 + 48 = 185 ✗ (player plane 26 + 24 shadow, the left car 19); 3 km 89 + 40;
+    untagged empty everywhere; shadows ≤ 48. Asked T5 (towers 12–32 draws for 1–3k tris: BatchedMesh; city ground
+    chunks 18–28: one BatchedMesh; shared 'prop' material), T6 (wheels: tyre + rim mesh per wheel → InstancedMesh(4)
+    per car, −6 draws), T7 (plane parts → BatchedMesh while intact, 24 shadow draws; sky traffic 8–14; shared vc
+    materials), T3 (two identical 'terrain.giant' materials).
+
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
   controllers can't move it; owners' JS calls thaw it. Never cache "isFixed() at creation" assumptions in core.
@@ -393,6 +424,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
+- Z03: re-run `node scripts/perf/audit.mjs --mobile` (it is a smoke run) after T5 / T6 / T7 land their fixes and
+  check `draws towers|world|vehicle|planes|missiles`; per-kind targets still open: towers ≤ 3, city ground 1, player
+  car ≤ 13, plane ≤ ~6 + shadows, sky traffic ≤ 6. Not audited yet (need a blast in view): C03 ragdolls, D01 debris,
+  D02 buildings collapse, B16 titan trees near. The 'missiles' budget (6) may be too strict while impostors are one
+  InstancedMesh per type. Graveyard.ts pools could move onto InstancedPool (not needed: already one draw per kind).
 - Z05 (asked T6 D01/vehicle debris/fleet/D02, T7 breakup/ships, T2 G09 capScale + G04 + zones thawNear, T5 traffic /
   animals, T8 ragdolls cap): check their adoption in the next HEALTH run (`bodies` by owner; graveyard > 0 only once
   someone passes `bury: true`). Not measured (build-don't-test): `perf/run.mjs --only chain --gpu` acceptance

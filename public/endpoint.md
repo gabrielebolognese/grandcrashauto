@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 552 · 2026-12-16
+Endpoint version: 553 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7410,6 +7410,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v553 · 2026-12-16:** Developer notes for the draw-call audit (no gameplay change).
 
 - **v552 · 2026-12-16:** Fly the Skyline (heli skyline) and press G (phone NEWS): a live news-chopper camera locks on what you point at, with a LIVE · BREAKING lower third and a ticker of the latest destruction ('newscam on last'). Atlas: G lowers the ramp, ALT drops cars and crates ('cargo 8'); helipads now have a parked heli.
 
