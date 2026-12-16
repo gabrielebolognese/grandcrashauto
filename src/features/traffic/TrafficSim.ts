@@ -1,7 +1,7 @@
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { TRAFFIC } from './config';
 import { KINDS, MIX_CITY, MIX_HIGHWAY, pickKind, type KindId } from './kinds';
-import { ROAD_HIGHWAY, type Junction, type Lane, type LaneNetwork, type Road, type Sample } from './Lanes';
+import { ROAD_HIGHWAY, ROAD_TOWN, type Junction, type Lane, type LaneNetwork, type Road, type Sample } from './Lanes';
 
 /**
  * R04 traffic simulation: one SoA record per car (typed arrays, no per-frame allocation). Lane following on the
@@ -416,17 +416,27 @@ export class TrafficSim {
       const k = e.atB ? e.road.n : 0;
       const dx = e.road.tx[k] * dir, dz = e.road.tz[k] * dir;
       const dot = ax * dx + az * dz;
-      const fast = r.kind === ROAD_HIGHWAY || e.road.kind === ROAD_HIGHWAY || r.vmax > 22 || e.road.vmax > 22;
+      // S05-b: town T-junctions turn square (in / out of the cross streets) like city corners
+      const town = r.kind === ROAD_TOWN || e.road.kind === ROAD_TOWN;
+      const fast = !town && (r.kind === ROAD_HIGHWAY || e.road.kind === ROAD_HIGHWAY || r.vmax > 22 || e.road.vmax > 22);
       if (dot < (fast ? 0.35 : -0.35)) continue;
       if (long && e.road.kind !== ROAD_HIGHWAY && e.road.vmax < 20 && KINDS[this.kind[i]].id !== 'bus') continue;
-      const w = dot > 0.85 ? 6 : 2;
+      if (e.road.kind === ROAD_TOWN && KINDS[this.kind[i]].len > 7) continue; // no trucks / buses into a cul-de-sac
+      const w = e.road.kind === ROAD_TOWN ? 1 : dot > 0.85 ? 6 : 2;
       if (cRoad.length >= 16) break;
       this.cDir[cRoad.length] = dir;
       this.cW[cRoad.length] = w;
       cRoad.push(e.road);
       total += w;
     }
-    if (!cRoad.length) return;
+    if (!cRoad.length) {
+      // S05-b: the cul-de-sac at the end of a town street: turn round onto the other lane
+      if (r.kind === ROAD_TOWN && J.ends.length === 1) {
+        const back = this.net.lane(r, -lane.dir, 0);
+        this.nextLane[i] = back ? back.id : -1;
+      }
+      return;
+    }
     let t = Math.random() * total;
     let pc = 0;
     for (let c = 0; c < cRoad.length; c++) {
@@ -478,6 +488,11 @@ export class TrafficSim {
         mz = t.z + d1z * a;
       }
     }
+    if (nl.road === lane.road) {
+      // S05-b: a U-turn in a cul-de-sac: swing out past the road end (the tangents are parallel)
+      mx = (t.x + u.x) / 2 + d1x * Rin * 2.2;
+      mz = (t.z + u.z) / 2 + d1z * Rin * 2.2;
+    }
     this.cx1[i] = mx;
     this.cz1[i] = mz;
     this.cStart[i] = lane.road.L - Rin;
@@ -504,7 +519,9 @@ export class TrafficSim {
     this.sdOut = Infinity;
     const r = lane.road;
     const J: Junction = lane.dir > 0 ? r.jB : r.jA;
-    if (!J.signal && !J.yieldAll) return;
+    // S05-b: at a town T-junction only the cross street stops (the main street has priority)
+    const townStop = J.townT && r.kind === ROAD_TOWN;
+    if (!J.signal && !J.yieldAll && !townStop) return;
     if (this.flags[i] & F_GRANT) return;
     const d = toEnd - J.box - 1.2 - this.halfL[i];
     if (d < -1) return; // already past the line
@@ -522,7 +539,7 @@ export class TrafficSim {
     // give-way / stop-sign: stop at the line, then go when the junction is free
     if (d < 2.5 && this.v[i] < 1.2) {
       const now = this.time;
-      const free = J.holdUntil < now || J.holdLane === lane.id;
+      const free = (J.holdUntil < now || J.holdLane === lane.id) && (!townStop || this.mainClear(J));
       const hogging = J.holdLane === lane.id && now - J.holdSince > 7 && now - J.deniedAt < 1;
       if (free && !hogging) {
         if (J.holdLane !== lane.id) J.holdSince = now;
@@ -534,6 +551,30 @@ export class TrafficSim {
       J.deniedAt = now;
     }
     this.sdOut = Math.max(0, d) + this.halfL[i];
+  }
+
+  /** S05-b: no main-street car within ~3 s of a town T-junction (or still crossing it): the cross street may pull out. */
+  private mainClear(J: Junction): boolean {
+    for (let e = 0; e < J.ends.length; e++) {
+      const end = J.ends[e];
+      const r2 = end.road;
+      if (r2.kind === ROAD_TOWN) continue;
+      const dirIn = end.atB ? 1 : -1;
+      const nIn = this.net.lanesIn(r2, dirIn);
+      for (let k = 0; k < nIn; k++) {
+        const l = this.net.lane(r2, dirIn, k);
+        if (!l || l.n === 0) continue;
+        const f = l.ids[l.n - 1];
+        const toEnd = r2.L - this.p[f];
+        if (toEnd > -6 && toEnd < 5 + this.v[f] * 3.2) return false;
+      }
+      const nOut = this.net.lanesIn(r2, -dirIn);
+      for (let k = 0; k < nOut; k++) {
+        const l = this.net.lane(r2, -dirIn, k);
+        if (l && l.n > 0 && this.p[l.ids[0]] < 8) return false;
+      }
+    }
+    return true;
   }
 
   // ───────────────────────────── leader search ─────────────────────────────
@@ -702,6 +743,21 @@ export class TrafficSim {
   /** Desired speed of car i on lane → dsOut. */
   private desiredSpeed(i: number, lane: Lane): void {
     let v0 = lane.road.vmax * this.v0f[i] * this.rushMult;
+    // S05-b: town streets: crawl into the cul-de-sac turn and out of it; slow down to turn into a cross street
+    const rd = lane.road;
+    if (rd.kind === ROAD_TOWN) {
+      const p = this.p[i];
+      if (lane.dir > 0) {
+        const toEnd = rd.L - p;
+        if (toEnd < 30) v0 = Math.min(v0, 2.2 + toEnd * 0.2);
+      } else if (p < 10) v0 = Math.min(v0, 3.5);
+    } else if (this.nextLane[i] >= 0) {
+      const nl = this.net.lanes[this.nextLane[i]];
+      if (nl && nl.road.kind === ROAD_TOWN) {
+        const toEnd = rd.L - this.p[i];
+        if (toEnd < 50) v0 = Math.min(v0, 4.5 + toEnd * 0.3);
+      }
+    }
     if (this.crawlT[i] > 0 || TRAFFIC.density === 'jam') v0 = Math.min(v0, (TRAFFIC.jamCrawlKmh / 3.6) * this.v0f[i]);
     if (this.flags[i] & (F_PANIC | F_WRECK | F_HAZARD)) v0 = 0;
     // rubbernecking: slow down near a wreck on another lane / the other carriageway
@@ -1394,6 +1450,7 @@ export class TrafficSim {
     if (!hidden && dx * dx + dz * dz < 14 * 14) return false;
     const mix = r.kind === ROAD_HIGHWAY || r.vmax > 25 ? MIX_HIGHWAY : MIX_CITY;
     const kind = pickKind(mix, Math.random());
+    if (r.kind === ROAD_TOWN && KINDS[kind.index].len > 7) return false; // S05-b: cars and vans in the cul-de-sacs
     return this.spawnAt(lane, p, kind.index, -1) >= 0;
   }
 

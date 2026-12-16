@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 407 · 2026-12-16
+Endpoint version: 408 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3808,7 +3808,10 @@ the street and settle in a heap; ram one fast enough and the car keeps going str
 single cubes off the walls. `R` (or `damage restore`) stands the houses back up. **Storefront glass:** when a shop,
 the diner or the gas-station shop breaks (D02), its whole window line bursts out onto the sidewalk. **Neon lamps:**
 street lamps glow, pool and light the street in their own colour (neon tubes in neon towns, lollipops in candy towns).
-Main streets never get an R01 lay-by. **Road signs:** highway gantries before a junction add a panel for the nearest
+Main streets never get an R01 lay-by. **Cross streets are real roads:** a town's 1–3 cross streets end in a
+cul-de-sac and are part of the road network: nav directions route along them (the main street between two of them is
+a 50 km/h stretch), and R04 traffic turns into them, crawls round the cul-de-sac, stops at the main street and waits
+for a gap before pulling out (main-street traffic has priority; no trucks or buses in the cul-de-sacs). **Road signs:** highway gantries before a junction add a panel for the nearest
 town reachable through that junction's country roads (`ASHFORD 4` with an arrow toward it), and a town's own country
 road has green `ASHFORD · 1.2 km` boards 40 m in from each end for the drivers heading in (towns the scan has already
 seen: from a cold start the first gantries may still be blank).
@@ -5503,6 +5506,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v408 · 2026-12-16:** Town cross streets are now real roads: nav directions use them, traffic turns in, loops the new cul-de-sacs, stops at the main street and waits for a gap (towns go, then watch a cross street); the main street between cross streets is a 50 km/h zone.
 
 - **v407 · 2026-12-16:** Painted crowds are steadier when many people are knocked at once (Tab → Spawn → Crowd brush, then drive through a block).
 

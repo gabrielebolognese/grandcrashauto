@@ -173,6 +173,15 @@ export interface TownParked {
   seed: number;
 }
 
+export interface TownStreet {
+  s: number;
+  side: number;
+  x: number;
+  z: number;
+  y: number;
+  len: number;
+}
+
 export interface AmbientSpec {
   x: number;
   y: number;
@@ -239,6 +248,11 @@ export interface TownLayout {
   pads: CorridorSegment[];
   /** Cross streets: [x0, z0, x1, z1, y] (ABSOLUTE) for the map / nav. */
   spurs: number[][];
+  /**
+   * S05-b: the same cross streets for the nav graph and R04 traffic: junction station `s` on the route (the street
+   * leaves the main street's centreline there), side, the cul-de-sac centre (ABSOLUTE x / z), surface y, length (m).
+   */
+  streets: TownStreet[];
   /** Main street centreline every ~10 m from s0 − 30 to s1 + 30: x, z, y triplets (ABSOLUTE): the flood runs on it. */
   street: Float64Array;
   buildings: number;
@@ -254,6 +268,7 @@ const winMemo = new Map<string, [number, number] | null>();
 /** S05-b: route key → its town (with a window), highway junction key → the nearest town through its T-links. */
 const siteOfRoute = new Map<string, TownSite>();
 const nearJ = new Map<string, TownSite | null>();
+const streetsMemo = new Map<string, TownStreet[] | null>();
 onSeedChange(() => {
   cand.clear();
   kept.clear();
@@ -262,6 +277,7 @@ onSeedChange(() => {
   winMemo.clear();
   siteOfRoute.clear();
   nearJ.clear();
+  streetsMemo.clear();
 });
 function trim(): void {
   if (cand.size > 20000) {
@@ -635,6 +651,7 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
   const ambient: AmbientSpec[] = [];
   const pads: CorridorSegment[] = [];
   const spurs: number[][] = [];
+  const streets: TownStreet[] = [];
   const rects: Rect[] = [];
   let gas: GasSpec | null = null;
   let tower: WaterTower | null = null;
@@ -873,9 +890,9 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
   // ── main street dressing: parking lanes, sidewalks, lamps (both sides, outside the reservations that need it) ──
   const lampStep = 30;
   for (const side of [1, -1]) {
-    // parking lane + sidewalk (the gas forecourt replaces them)
+    // parking lane + sidewalk (the gas forecourt replaces them; S05-b: open at the cross-street mouths)
     let a = s0;
-    const cuts = res.filter((q) => q.side === side && q.what === 'gas').sort((p, q) => p.s0 - q.s0);
+    const cuts = res.filter((q) => q.side === side && (q.what === 'gas' || q.what === 'spur')).sort((p, q) => p.s0 - q.s0);
     for (const q of [...cuts, { s0: s1, s1: s1 }]) {
       const b = q.s0;
       if (b - a > 4) {
@@ -886,7 +903,7 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
     }
     // lamps (offset by half a step on the other side)
     for (let s = s0 + 8 + (side < 0 ? lampStep / 2 : 0); s < s1 - 4; s += lampStep) {
-      if (res.some((q) => q.side === side && q.what === 'gas' && s > q.s0 - 2 && s < q.s1 + 2)) continue;
+      if (res.some((q) => q.side === side && (q.what === 'gas' || q.what === 'spur') && s > q.s0 - 2 && s < q.s1 + 2)) continue;
       const p = P(s, side * (hp + PARK + 0.6));
       lampPost(p.x, baseY(s) + 0.38, p.z, facing(p.tx, p.tz, side) + Math.PI);
     }
@@ -1085,18 +1102,34 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
       const dx = (b.x - a.x) / lenS, dz = (b.z - a.z) / lenS;
       // asphalt ribbon (7 m) + sidewalks
       const nx = -dz, nz = dx;
-      const ribbon = (h0: number, h1: number, mat: number, color: number, dy: number) => {
+      const ribbon = (h0: number, h1: number, mat: number, color: number, dy: number, cut = 0) => {
+        const bx = b.x - dx * cut, bz = b.z - dz * cut;
         quad(
-          [{ x: a.x + nx * h0, z: a.z + nz * h0 }, { x: b.x + nx * h0, z: b.z + nz * h0 }, { x: b.x + nx * h1, z: b.z + nz * h1 }, { x: a.x + nx * h1, z: a.z + nz * h1 }],
+          [{ x: a.x + nx * h0, z: a.z + nz * h0 }, { x: bx + nx * h0, z: bz + nz * h0 }, { x: bx + nx * h1, z: bz + nz * h1 }, { x: a.x + nx * h1, z: a.z + nz * h1 }],
           [gy + 0.22 + dy, gy + 0.22 + dy, gy + 0.22 + dy, gy + 0.22 + dy], mat, color,
         );
       };
       ribbon(-3.5, 3.5, 1, 0x56595f, 0.04);
-      ribbon(3.5, 5.5, 2, st.sidewalk, 0.14);
-      ribbon(-5.5, -3.5, 2, st.sidewalk, 0.14);
+      ribbon(3.5, 5.5, 2, st.sidewalk, 0.14, 5); // (the sidewalks stop where the cul-de-sac's ring takes over)
+      ribbon(-5.5, -3.5, 2, st.sidewalk, 0.14, 5);
+      // S05-b: a cul-de-sac at the end (town traffic turns round in it): asphalt bulb + a sidewalk ring
+      const BULB = 7.5, RING = 9.3, SEG = 12;
+      const ex = b.x + dx * 2, ez = b.z + dz * 2;
+      for (let k = 0; k < SEG; k++) {
+        const a0 = (k / SEG) * Math.PI * 2, a1 = ((k + 1) / SEG) * Math.PI * 2;
+        const c0 = Math.cos(a0), s0b = Math.sin(a0), c1 = Math.cos(a1), s1b = Math.sin(a1);
+        const yA = gy + 0.26, yW = gy + 0.36;
+        quad([{ x: ex, z: ez }, { x: ex + c0 * BULB, z: ez + s0b * BULB }, { x: ex + c1 * BULB, z: ez + s1b * BULB }, { x: ex + c1 * 0.01, z: ez + s1b * 0.01 }], [yA, yA, yA, yA], 1, 0x56595f);
+        quad([{ x: ex + c0 * BULB, z: ez + s0b * BULB }, { x: ex + c0 * RING, z: ez + s0b * RING }, { x: ex + c1 * RING, z: ez + s1b * RING }, { x: ex + c1 * BULB, z: ez + s1b * BULB }], [yW, yW, yW, yW], 2, st.sidewalk);
+      }
       spurs.push([a.x, a.z, b.x, b.z, gy]);
+      const jc = P(sm, 0);
+      streets.push({ s: sm, side, x: ex, z: ez, y: gy + 0.26, len: len(ex - jc.x, ez - jc.z) });
       pads.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, ya: gy + 0.22, yb: gy + 0.22, halfWidth: 22, kind: 'road' });
-      rects.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, hw: 5.5, hd: lenS / 2 + 3, c: Math.cos(Math.atan2(dx, dz)), s: Math.sin(Math.atan2(dx, dz)) });
+      pads.push({ ax: ex - dx, az: ez - dz, bx: ex + dx * 3, bz: ez + dz * 3, ya: gy + 0.22, yb: gy + 0.22, halfWidth: RING + 4, kind: 'road' });
+      const sYaw = Math.atan2(dx, dz);
+      rects.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, hw: 5.5, hd: lenS / 2 + 3, c: Math.cos(sYaw), s: Math.sin(sYaw) });
+      rects.push({ x: ex, z: ez, hw: RING, hd: RING, c: Math.cos(sYaw), s: Math.sin(sYaw) });
       // houses along it (both sides), facing the spur
       for (const ss of [1, -1]) {
         let u = front + 4;
@@ -1299,7 +1332,7 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
   return {
     site, style: st, s0, s1, sc, half: hp, lots, kit, labels, ground, lamps, parked, ambient, gas, tower,
     square: sq, arrive: { x: apR.x, y: apR.y, z: apR.z, heading }, cx, cz, radius: len(maxX - minX, maxZ - minZ) / 2 + 60,
-    pads, spurs, buildings: lots.length, street: Float64Array.from(street),
+    pads, spurs, streets, buildings: lots.length, street: Float64Array.from(street),
   };
 }
 
@@ -1382,6 +1415,29 @@ export function townSiteForRoute(r: EdgeRoute): { site: TownSite; s0: number; s1
   if (!w) return null;
   const site = siteOfRoute.get(r.key);
   return site ? { site, s0: w[0], s1: w[1] } : null;
+}
+
+/**
+ * S05-b: the cross streets of a routed country edge's town, sorted by station (the nav graph splits the road there and
+ * R04 traffic turns into them), or null. Pure: the first call per route lays the town out (~1–2 ms, memoized; the
+ * towns system shares the layout memo).
+ */
+export function townStreetsForRoute(r: EdgeRoute): TownStreet[] | null {
+  if (r.cls !== 'country') return null;
+  checkSeed();
+  const got = streetsMemo.get(r.key);
+  if (got !== undefined) return got;
+  let out: TownStreet[] | null = null;
+  try {
+    const t = townSiteForRoute(r);
+    const L = t ? layoutTown(t.site, r) : null;
+    if (L && L.streets.length) out = L.streets.slice().sort((a, b) => a.s - b.s);
+  } catch {
+    out = null;
+  }
+  streetsMemo.set(r.key, out);
+  if (streetsMemo.size > 4000) streetsMemo.clear();
+  return out;
 }
 
 /** Memo-only verdict of a country edge: the kept town, null = none, undefined = not decided yet. */

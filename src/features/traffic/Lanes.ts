@@ -6,6 +6,7 @@ import { laneStart, laneWOf, lanesAt, type EdgeRoute } from '../../highway/net/r
 import { isMinor } from '../../highway/net/lattice';
 import { isNeonStyle } from '../../highway/style/styles';
 import { len2 } from '../../core/math';
+import { townStreetsForRoute, type TownStreet } from '../towns/gen';
 
 /**
  * R04 lane network: city streets (CityData road graph) + the streamed highway routes, resampled uniformly in
@@ -16,6 +17,8 @@ import { len2 } from '../../core/math';
 
 export const ROAD_CITY = 0;
 export const ROAD_HIGHWAY = 1;
+/** S05-b: a town cross street (two lanes, 30 km/h, ends in a cul-de-sac where cars turn round). */
+export const ROAD_TOWN = 2;
 
 export interface Lane {
   id: number;
@@ -73,6 +76,10 @@ export interface Road {
   inLen: number;
   /** R02 / R04: a neon light-trail road (B23 realm): its cars are dark glass with glowing outlines */
   neon: boolean;
+  /** S05-b: route station of sample 0 (a piece of a country road split at a town's cross streets), else 0. */
+  sOff: number;
+  /** S05-b: the route group ('h:<route key>') of a split road's pieces and its town streets, else null. */
+  group: string | null;
 }
 
 export interface JEnd {
@@ -97,6 +104,8 @@ export interface Junction {
   holdUntil: number;
   holdSince: number;
   deniedAt: number;
+  /** S05-b: a town T-junction: the main street has priority, the cross street stops and waits for a gap. */
+  townT: boolean;
 }
 
 const _tmp = { x: 0, z: 0, y: 0, tx: 0, tz: 0, bank: 0, grade: 0 };
@@ -107,6 +116,8 @@ export class LaneNetwork {
   lanes: Lane[] = [];
   junctions = new Map<string, Junction>();
   private byKey = new Map<string, Road>();
+  /** S05-b: split country roads: route group key → its pieces + town streets. */
+  private groups = new Map<string, Road[]>();
   private freeRoadIds: number[] = [];
   private freeLaneIds: number[] = [];
   /** spatial hash of road samples (absolute 48 m cells): cell → flat [roadId, i0, i1, …] */
@@ -120,7 +131,7 @@ export class LaneNetwork {
   private junction(key: string, x: number, z: number): Junction {
     let j = this.junctions.get(key);
     if (!j) {
-      j = { key, x, z, signal: false, yieldAll: false, cityNode: -1, box: 0, ends: [], phaseBase: 0, holdLane: -1, holdUntil: -1, holdSince: 0, deniedAt: -1 };
+      j = { key, x, z, signal: false, yieldAll: false, cityNode: -1, box: 0, ends: [], phaseBase: 0, holdLane: -1, holdUntil: -1, holdSince: 0, deniedAt: -1, townT: false };
       this.junctions.set(key, j);
     }
     return j;
@@ -133,7 +144,7 @@ export class LaneNetwork {
       x: new Float64Array(n + 1), z: new Float64Array(n + 1), y: new Float64Array(n + 1),
       tx: new Float32Array(n + 1), tz: new Float32Array(n + 1), bank: null,
       laneW: 3.5, lat0: 1.75, nF: 1, nB: 1, vmax: 13, jA: null!, jB: null!, lanes: [],
-      minX: 0, minZ: 0, maxX: 0, maxZ: 0, alive: true, route: null, inLen: 0, neon: false,
+      minX: 0, minZ: 0, maxX: 0, maxZ: 0, alive: true, route: null, inLen: 0, neon: false, sOff: 0, group: null,
     };
     this.roads[id] = r;
     this.byKey.set(key, r);
@@ -292,15 +303,16 @@ export class LaneNetwork {
     for (const rt of routes) {
       const key = 'h:' + rt.key;
       seen.add(key);
-      if (this.byKey.has(key)) continue;
+      if (this.byKey.has(key) || this.groups.has(key)) continue;
       this.addHighway(rt, key);
       changed = true;
     }
     for (const r of [...this.byKey.values()]) {
-      if (r.kind !== ROAD_HIGHWAY || seen.has(r.key)) continue;
+      if (r.kind === ROAD_CITY || seen.has(r.group ?? r.key)) continue;
       this.removeRoad(r);
       changed = true;
     }
+    for (const g of [...this.groups.keys()]) if (!seen.has(g)) this.groups.delete(g);
     return changed;
   }
 
@@ -308,44 +320,87 @@ export class LaneNetwork {
   onRemoveRoad: ((r: Road) => void) | null = null;
 
   private addHighway(rt: EdgeRoute, key: string): void {
-    const r = this.allocRoad(key, ROAD_HIGHWAY, rt.n, rt.ds);
-    r.L = rt.L;
+    // S05-b: a town's cross streets split its country road at their junctions (pieces + T-junctions + the streets)
+    let streets: TownStreet[] | null = null;
+    if (rt.cls === 'country') {
+      try {
+        streets = townStreetsForRoute(rt);
+      } catch {
+        streets = null;
+      }
+    }
+    if (streets && streets.length) {
+      try {
+        this.addTownRoute(rt, key, streets);
+        return;
+      } catch (err) {
+        // never lose the road: drop what was built of the group, fall back to the plain road
+        for (const r of [...this.byKey.values()]) if (r.group === key) this.removeRoad(r);
+        this.groups.delete(key);
+        console.warn('[traffic] town streets failed', err);
+      }
+    }
+    const r = this.routeRoad(rt, key, 0, rt.n);
+    r.jA = this.routeNode(rt, 'a');
+    r.jB = this.routeNode(rt, 'b');
+    r.jA.ends.push({ road: r, atB: false });
+    r.jB.ends.push({ road: r, atB: true });
+    this.finishRoad(r);
+    this.routeClosures(r, rt);
+    if (rt.down) this.applyDown(r);
+  }
+
+  /** A road over route samples i0..i1 (the whole route, or a piece between town junctions). */
+  private routeRoad(rt: EdgeRoute, key: string, i0: number, i1: number): Road {
+    const whole = i0 === 0 && i1 === rt.n;
+    const r = this.allocRoad(key, ROAD_HIGHWAY, i1 - i0, rt.ds);
+    r.L = (i1 === rt.n ? rt.L : i1 * rt.ds) - i0 * rt.ds;
+    r.sOff = i0 * rt.ds;
     r.route = rt;
     r.neon = isNeonStyle(rt.style);
-    r.x.set(rt.x);
-    r.z.set(rt.z);
-    r.y.set(rt.y);
-    r.tx.set(rt.tx);
-    r.tz.set(rt.tz);
-    r.bank = rt.bank;
+    if (whole) {
+      r.x.set(rt.x);
+      r.z.set(rt.z);
+      r.y.set(rt.y);
+      r.tx.set(rt.tx);
+      r.tz.set(rt.tz);
+      r.bank = rt.bank;
+    } else {
+      r.x.set(rt.x.subarray(i0, i1 + 1));
+      r.z.set(rt.z.subarray(i0, i1 + 1));
+      r.y.set(rt.y.subarray(i0, i1 + 1));
+      r.tx.set(rt.tx.subarray(i0, i1 + 1));
+      r.tz.set(rt.tz.subarray(i0, i1 + 1));
+      r.bank = rt.bank ? rt.bank.slice(i0, i1 + 1) : null;
+    }
     // R01: country roads / spurs are two-lane roads (one lane each way, no median, 80 km/h)
     r.laneW = laneWOf(rt.cls);
     r.lat0 = laneStart(rt.cls) + r.laneW / 2;
     r.nF = r.nB = Math.max(1, rt.lanes);
     r.vmax = (isMinor(rt.cls) ? 80 : rt.desc.ref.cls === 'link' ? 90 : 120) / 3.6;
-    const node = (k: 'a' | 'b') => {
-      const m = rt.desc[k];
-      // city exits join the city road graph's end node (same place, within a few metres)
-      if (m.kind === 'exit' && m.exitTag) {
-        const data = this.ctx.world?.data;
-        const ex = data?.exits?.find((e) => e.tag === m.exitTag);
-        if (ex && this.junctions.has('n' + ex.node)) {
-          const j = this.junctions.get('n' + ex.node)!;
-          j.box = Math.max(j.box, 14);
-          return j;
-        }
+    return r;
+  }
+
+  /** The junction at a route end: city exits join the city road graph's end node (same place, within a few metres). */
+  private routeNode(rt: EdgeRoute, k: 'a' | 'b'): Junction {
+    const m = rt.desc[k];
+    if (m.kind === 'exit' && m.exitTag) {
+      const data = this.ctx.world?.data;
+      const ex = data?.exits?.find((e) => e.tag === m.exitTag);
+      if (ex && this.junctions.has('n' + ex.node)) {
+        const j = this.junctions.get('n' + ex.node)!;
+        j.box = Math.max(j.box, 14);
+        return j;
       }
-      return this.junction('h' + m.key, m.x, m.z);
-    };
-    r.jA = node('a');
-    r.jB = node('b');
-    r.jA.ends.push({ road: r, atB: false });
-    r.jB.ends.push({ road: r, atB: true });
-    this.finishRoad(r);
-    // closures: lanes that end where the carriageway tapers (city exit stubs) + kicker ramps in a lane
+    }
+    return this.junction('h' + m.key, m.x, m.z);
+  }
+
+  /** Closures: lanes that end where the carriageway tapers (city exit stubs) + kicker ramps in a lane. */
+  private routeClosures(r: Road, rt: EdgeRoute): void {
     for (const lane of r.lanes) {
       for (let s = 0; s < r.L; s += 20) {
-        if (lanesAt(rt, s) < lane.idx + 0.85) {
+        if (lanesAt(rt, s + r.sOff) < lane.idx + 0.85) {
           const p = lane.dir > 0 ? s : r.L - s;
           lane.closures.push(Math.max(0, p - 12), p + 12);
         }
@@ -354,12 +409,85 @@ export class LaneNetwork {
         if (k.side !== lane.dir) continue;
         const lk = Math.abs(k.l);
         if (Math.abs(lk - lane.lat) > (k.w / 2 + r.laneW / 2 - 0.3)) continue;
-        const pToe = lane.dir > 0 ? k.s : r.L - k.s;
+        const q = k.s - r.sOff;
+        if (q < -k.len - 60 || q > r.L + 60) continue;
+        const pToe = lane.dir > 0 ? q : r.L - q;
         lane.closures.push(Math.max(0, pToe - 25), pToe + k.len + 25);
       }
       mergeClosures(lane.closures);
     }
-    if (rt.down) this.applyDown(r);
+  }
+
+  /**
+   * S05-b: a country road through a town with cross streets: pieces between the T-junctions (main street priority,
+   * the cross streets give way) + one two-lane town street per cross street out to its cul-de-sac (a dead end: cars
+   * turn round). Streets closer than 14 m share a junction (a crossroads).
+   */
+  private addTownRoute(rt: EdgeRoute, key: string, streets: TownStreet[]): void {
+    const ds = rt.ds;
+    const cutIdx: number[] = [];
+    const cutOf: number[] = [];
+    for (const st of streets) {
+      const i = Math.max(4, Math.min(rt.n - 4, Math.round(st.s / ds)));
+      const last = cutIdx.length - 1;
+      if (last >= 0 && (i - cutIdx[last]) * ds < 14) cutOf.push(last);
+      else {
+        cutIdx.push(i);
+        cutOf.push(cutIdx.length - 1);
+      }
+    }
+    const group: Road[] = [];
+    const js = cutIdx.map((i, k) => {
+      const j = this.junction(`t${rt.key}@${k}`, rt.x[i], rt.z[i]);
+      j.townT = true;
+      j.box = 6;
+      return j;
+    });
+    const idx = [0, ...cutIdx, rt.n];
+    for (let k = 0; k < idx.length - 1; k++) {
+      const r = this.routeRoad(rt, `${key}#${k}`, idx[k], idx[k + 1]);
+      r.group = key;
+      if (k > 0 && k < idx.length - 2) r.vmax = 50 / 3.6; // between two cross streets: town speed
+      r.jA = k === 0 ? this.routeNode(rt, 'a') : js[k - 1];
+      r.jB = k === idx.length - 2 ? this.routeNode(rt, 'b') : js[k];
+      r.jA.ends.push({ road: r, atB: false });
+      r.jB.ends.push({ road: r, atB: true });
+      this.finishRoad(r);
+      this.routeClosures(r, rt);
+      if (rt.down) this.applyDown(r);
+      group.push(r);
+    }
+    const neon = isNeonStyle(rt.style);
+    for (let q = 0; q < streets.length; q++) {
+      const st = streets[q];
+      const ci = cutIdx[cutOf[q]];
+      const J = js[cutOf[q]];
+      const x0 = rt.x[ci], z0 = rt.z[ci], y0 = rt.y[ci];
+      const L = len2(st.x - x0, st.z - z0);
+      if (L < 30) continue;
+      const n = Math.max(2, Math.round(L / 2));
+      const r = this.allocRoad(`ts:${rt.key}#${q}`, ROAD_TOWN, n, L / n);
+      r.group = key;
+      for (let i = 0; i <= n; i++) {
+        const u = i / n;
+        r.x[i] = x0 + (st.x - x0) * u;
+        r.z[i] = z0 + (st.z - z0) * u;
+        r.y[i] = y0 + (st.y - y0) * Math.min(1, u * 3);
+      }
+      this.tangents(r);
+      r.laneW = 3.0;
+      r.lat0 = 1.5;
+      r.nF = r.nB = 1;
+      r.vmax = 30 / 3.6;
+      r.neon = neon;
+      r.jA = J;
+      r.jB = this.junction(`te:${rt.key}#${q}`, st.x, st.z);
+      r.jA.ends.push({ road: r, atB: false });
+      r.jB.ends.push({ road: r, atB: true });
+      this.finishRoad(r);
+      group.push(r);
+    }
+    this.groups.set(key, group);
   }
 
   /** S08: a bridge piece of this highway / country route fell or was rebuilt (`rt.down` rows): lanes close over the
@@ -367,6 +495,9 @@ export class LaneNetwork {
   bridgeChanged(rt: EdgeRoute): void {
     const r = this.byKey.get('h:' + rt.key);
     if (r && r.alive) this.applyDown(r);
+    // S05-b: a split road's pieces (town streets have no bridge rows)
+    const g = this.groups.get('h:' + rt.key);
+    if (g) for (const p of g) if (p.alive && p.kind === ROAD_HIGHWAY) this.applyDown(p);
   }
 
   private applyDown(r: Road): void {
@@ -385,9 +516,11 @@ export class LaneNetwork {
         }
         let j = i;
         while (j < dn.length && dn[j]) j++;
-        const s0 = i * rt.ds - M, s1 = j * rt.ds + M;
-        if (lane.dir > 0) c.push(Math.max(0, s0), Math.min(r.L, s1));
-        else c.push(Math.max(0, r.L - s1), Math.min(r.L, r.L - s0));
+        const s0 = i * rt.ds - M - r.sOff, s1 = j * rt.ds + M - r.sOff; // (S05-b: piece-relative)
+        if (s1 > 0 && s0 < r.L) {
+          if (lane.dir > 0) c.push(Math.max(0, s0), Math.min(r.L, s1));
+          else c.push(Math.max(0, r.L - s1), Math.min(r.L, r.L - s0));
+        }
         i = j;
       }
       mergeClosures(c);

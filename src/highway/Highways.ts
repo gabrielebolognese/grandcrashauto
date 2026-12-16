@@ -25,6 +25,7 @@ import { CELL as AP_CELL, airportCellKnown } from '../features/airports/gen';
 import { chunkRowsOf, bridgePlanOf } from './net/bridgePlan';
 import { BRIDGE_HOOK, type BridgeChunk, type BridgeChunkMesh } from './bridgeHook';
 import { len2 } from '../core/math';
+import { townStreetsForRoute, type TownStreet } from '../features/towns/gen';
 
 /**
  * Endless highway network (SPEC-PART3 §4, §8). Generation is PURE and ABSOLUTE (src/highway/net — also used by the
@@ -1544,6 +1545,23 @@ export class Highways implements IHighways {
     if (this.graphEdgeKeys.has(r.key)) return;
     this.graphEdgeKeys.add(r.key);
     const A = this.graphNode(r.desc.a), B = this.graphNode(r.desc.b);
+    // S05-b: a town's cross streets split its country road at their junctions (nav joins them by construction)
+    if (r.cls === 'country') {
+      let streets: TownStreet[] | null = null;
+      try {
+        streets = townStreetsForRoute(r);
+      } catch {
+        streets = null;
+      }
+      if (streets && streets.length) {
+        try {
+          this.addTownGraph(r, A, B, streets);
+          return;
+        } catch (err) {
+          reportError('[highways] town streets graph failed', err); // falls back to the plain edge
+        }
+      }
+    }
     const o = this.ctx.origin.offset;
     const pts: Vec3[] = [{ x: A.p.x, y: A.p.y, z: A.p.z }];
     for (let i = 5; i < r.n - 2; i += 5) pts.push({ x: r.x[i] - o.x, y: r.y[i], z: r.z[i] - o.z });
@@ -1566,24 +1584,97 @@ export class Highways implements IHighways {
     this.graphVersion++;
   }
 
-  /** S08: graph edge per route key, open speed of the closed ones. */
+  /**
+   * S05-b: the country road through a town: pieces between its cross-street junctions (the inner ones at town speed)
+   * + one two-lane town street per cross street out to its cul-de-sac. Streets closer than 14 m share a junction.
+   * Every point / node is its own object (onOriginShift moves them in plain loops).
+   */
+  private addTownGraph(r: EdgeRoute, A: RoadNode, B: RoadNode, streets: TownStreet[]): void {
+    const o = this.ctx.origin.offset;
+    if (r.desc.a.kind !== 'exit') A.p.y = r.y[0];
+    if (r.desc.b.kind !== 'exit') B.p.y = r.y[r.n];
+    const cutIdx: number[] = [];
+    const cutOf: number[] = [];
+    for (const st of streets) {
+      const i = Math.max(4, Math.min(r.n - 4, Math.round(st.s / r.ds)));
+      const last = cutIdx.length - 1;
+      if (last >= 0 && (i - cutIdx[last]) * r.ds < 14) cutOf.push(last);
+      else {
+        cutIdx.push(i);
+        cutOf.push(cutIdx.length - 1);
+      }
+    }
+    const nodes = this.graph.nodes, edges = this.graph.edges;
+    const newNode = (x: number, y: number, z: number, kind: RoadNode['kind']): RoadNode => {
+      const n: RoadNode = { id: nodes.length, p: { x, y, z }, kind, trafficLight: false, edges: [] };
+      nodes.push(n);
+      return n;
+    };
+    const J = cutIdx.map((i) => newNode(r.x[i] - o.x, r.y[i], r.z[i] - o.z, 'intersection'));
+    const chain = [A, ...J, B];
+    const idx = [0, ...cutIdx, r.n];
+    const width = 2 * this.halfAt(r, r.L / 2);
+    const ids: number[] = [];
+    for (let k = 0; k < chain.length - 1; k++) {
+      const na = chain[k], nb = chain[k + 1];
+      const pts: Vec3[] = [{ x: na.p.x, y: na.p.y, z: na.p.z }];
+      for (let i = idx[k] + 5; i < idx[k + 1] - 2; i += 5) pts.push({ x: r.x[i] - o.x, y: r.y[i], z: r.z[i] - o.z });
+      pts.push({ x: nb.p.x, y: nb.p.y, z: nb.p.z });
+      const inner = k > 0 && k < chain.length - 2;
+      const e: RoadEdge = {
+        id: edges.length, a: na.id, b: nb.id, kind: 'street2', lanes: r.lanes * 2, width, sidewalk: inner ? 3 : 0, points: pts, oneWay: false,
+        speedLimitKmh: inner ? 50 : 90, laneOffset: laneStart(r.cls) + laneWOf(r.cls) / 2, laneW: laneWOf(r.cls), net: r.net, style: r.style || undefined,
+      };
+      edges.push(e);
+      na.edges.push(e.id);
+      nb.edges.push(e.id);
+      ids.push(e.id);
+    }
+    this.edgeOfRoute.set(r.key, ids[0]);
+    if (ids.length > 1) this.routePieces.set(r.key, ids.slice(1));
+    for (let q = 0; q < streets.length; q++) {
+      const st = streets[q];
+      const j = J[cutOf[q]];
+      const E = newNode(st.x - o.x, st.y, st.z - o.z, 'end');
+      const e: RoadEdge = {
+        id: edges.length, a: j.id, b: E.id, kind: 'street2', lanes: 2, width: 7, sidewalk: 2,
+        points: [{ x: j.p.x, y: j.p.y, z: j.p.z }, { x: (j.p.x + E.p.x) / 2, y: st.y, z: (j.p.z + E.p.z) / 2 }, { x: E.p.x, y: E.p.y, z: E.p.z }],
+        oneWay: false, speedLimitKmh: 30, laneOffset: 1.5, laneW: 3, net: r.net, style: r.style || undefined,
+      };
+      edges.push(e);
+      j.edges.push(e.id);
+      E.edges.push(e.id);
+    }
+    for (const n of [A, B, ...J]) n.kind = n.edges.length >= 3 ? 'intersection' : n.edges.length === 2 ? 'junction' : 'end';
+    this.graphVersion++;
+  }
+
+  /** S08: graph edge per route key, open speed of the closed ones. S05-b: + the other pieces of a split road. */
   private edgeOfRoute = new Map<string, number>();
+  private routePieces = new Map<string, number[]>();
   private openKmh = new Map<number, number>();
 
   /** S08: a fallen bridge closes its road for nav (A* sees a crawl: it goes round), rebuilt = open again. */
   setRouteClosed(key: string, closed: boolean): void {
     const id = this.edgeOfRoute.get(key);
-    const e = id === undefined ? undefined : this.graph.edges[id];
-    if (!e) return;
-    const was = this.openKmh.get(e.id);
-    if (closed && was === undefined) {
-      this.openKmh.set(e.id, e.speedLimitKmh);
-      e.speedLimitKmh = 1;
-    } else if (!closed && was !== undefined) {
-      e.speedLimitKmh = was;
-      this.openKmh.delete(e.id);
-    } else return;
-    this.graphVersion++;
+    if (id === undefined) return;
+    let changed = false;
+    const more = this.routePieces.get(key);
+    for (let k = -1; k < (more ? more.length : 0); k++) {
+      const e = this.graph.edges[k < 0 ? id : more![k]];
+      if (!e) continue;
+      const was = this.openKmh.get(e.id);
+      if (closed && was === undefined) {
+        this.openKmh.set(e.id, e.speedLimitKmh);
+        e.speedLimitKmh = 1;
+        changed = true;
+      } else if (!closed && was !== undefined) {
+        e.speedLimitKmh = was;
+        this.openKmh.delete(e.id);
+        changed = true;
+      }
+    }
+    if (changed) this.graphVersion++;
   }
 
   // ───────────────────────────── POIs ─────────────────────────────
