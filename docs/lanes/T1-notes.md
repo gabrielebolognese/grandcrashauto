@@ -170,6 +170,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Game.warmUp: compiles with compileTarget; on GPUs opt-in hidden meshes stay visible for the warm frames with
     frustum culling off for casters (shadow-depth programs); temp car disposed only 4 s after the first carSpawned.
   - Allocation trims: Agent.applyControls idle fast path, Input `pick` / ZERO. Teleport: ground query behind the fade.
+  - `src/core/shadowDepth.ts` (Engine installs it): wraps renderer.renderBufferDirect; in the shadow pass (scene null)
+    instanced / instanced+colour / skinned casters get their own MeshDepthMaterial (state copied from three's shared
+    one, which kept switching program: getParameters ~25×/frame). Custom depth materials + three's special clones untouched.
   - UI: `perf hitches [n] | marks | shift`, debug Perf section (last 20 + shift), PerfHud coral ticks + last-hitch line;
     `gca.perf.hitches() / marks() / shift()`; `?featuretest` → `testhitch busy [ms] | material` (acceptance checks).
   - Marked hooks: src/plane/models/PlaneFactory.ts (T7: warm group kept, disposing it deleted the plane programs →
@@ -220,8 +223,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 ## Follow-ups
 - Z02: AFTER numbers of the hitch tour: the next HEALTH / Z11 run `node scripts/perf/hitch-tour.mjs --gpu` (before =
-  5eef869 line). Shadow pass: three's shared `_depthMaterial` flips program between instanced / plain / alphaTest casters
-  (getParameters ~25× per frame, ~2 MB/s): per-variant customDepthMaterial (Z03). Origin shift 11.2 ms: highways
+  5eef869 line). Main pass: materials shared by instanced + plain meshes still switch program every frame (lanes: one
+  material per kind). Origin shift 11.2 ms: highways
   listener 4.8 (asked T5), core part ~4 (shiftCityData Set, BodyInterpolator WeakRef sweep). Asked (with numbers): T5
   highways 125–135 ms on arrival + traffic 2.4 MB/s, T7 breakup 101–125 ms after teleports + missiles 38–77 ms, T4 S01
   structures 270 ms at 60 km (+ ids), T8 npc 2.4 MB/s + first-explosion audio 12 ms. Teleport arrival streaming → Z09.

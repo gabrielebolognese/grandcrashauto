@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 162 · 2026-12-16
+Endpoint version: 163 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2411,6 +2411,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v163 · 2026-12-16:** The shadow pass no longer makes three.js re-select the depth shader dozens of times per frame when cars, crowds and instanced props cast shadows together: less CPU and garbage per frame, fewer GC stutters while driving.
 
 - **v162 · 2026-12-16:** Shockwaves now hand their front to the upcoming glass system so building windows will pop in a ring as the wave races out; nothing to try yet beyond shockwave huge ahead 300.
 

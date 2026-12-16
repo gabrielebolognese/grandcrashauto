@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { Perf } from './Perf';
+import { installShadowDepthVariants } from './shadowDepth';
 
 /**
  * Renderer + main loop (spec §14). Owner: core.
@@ -97,6 +98,7 @@ export class Engine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.info.autoReset = false;
+    installShadowDepthVariants(this.renderer); // Z02: no per-frame program switching of three's shared shadow depth material
 
     this.camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
     this.scene.add(this.camera);
