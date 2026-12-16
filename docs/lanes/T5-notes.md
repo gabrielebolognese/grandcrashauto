@@ -359,6 +359,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `bridges`, `bridge break [ahead|nearest|n]`, `bridge unzip [n]`, `bridge go [speed N]`, `bridges reset`;
     findTarget `bridge|viaduct|pier`; god World → Bridges; Codex S08; state `features.bridges`; endpoint S08.md.
 
+- **S08 slices B + C · suspension bridges, breakable pylons, dams + floods**:
+  - Pylons: `bridgePlan` gives every R01-b pylon (Narrows / Halcyon) a PIER id (`pierPylon` / `pylonPier`, never in
+    `rowPier`: no plain pier drawn) when `CONFIG.highway.bridges.pylonsBreak`; chunkBuild tags the whole tower (legs,
+    stays / cables, hangers, beams, crown) `PIER_TAG + pj` + leg colliders `seg`; BridgeSystem `pylonBox` (feet → crown),
+    `BRIDGES.pylonHp` 1000. Only breakable runs (the Halcyon run has kickers → its towers stay). `bridge break pylon`,
+    targets `pylon|bridge tower`, god World → Bridges (Topple / Drive onto a sky-high crossing).
+  - Suspension: route.ts `isSuspension(r)` (main span ≥ 500 m = the Halcyon, else a coin on the route key) →
+    `pylonHeightOf` = max(70, 0.3 × span); chunkBuild `suspension()`: twin-leg portal towers, parabola main cables
+    (tower top → 3 m over the deck at mid-span), hangers every 12 m, self-anchored back-stays 0.35 × span outside.
+  - Dams (feature `dams`, `src/features/dams/`): `gen.ts` PURE (`damOfLakeSteps` generator + memo, `damSitesInRect`,
+    `floodPathSteps`, `damWhy` debug). Site = W01 lake whose outlet (biggest fall 0.6–1.8 km out) walks downhill ≥ 40 m;
+    the dam sits at the walk point with the tallest wall whose valley sides reach crest − 15 (then − 40) within 450 m;
+    reservoir strip (lake → dam, half widths to the level). Lowland lakes near the start (levels 37–95 m) → dams
+    44–78 m tall, 9 within 40 km, nearest "Pine Water Dam" ~5 km NE (spec said 120–250 m / drop 120: not reachable
+    here). `Dam.ts` 24 cols × 2 D03 segments (2 InstancedMeshes, unit trapezoid prisms), one fixed body of cuboids bound
+    to the segments, reservoir plane; `DamSystem.ts` sliced lake-cell scan (22 km, 1 ms/frame), build ≤ 6 km, crack →
+    pressure (`pressureS` widens to `breachCols`) → breach when 2 adjacent columns are open → flood path job (2 ms
+    slices) → Flood; drain: env `setWaterDip` disc on the lake (ocean grid) + T3's 'terrain.lake' polygon y (scene search
+    every 2 s while drained) + reservoir plane; refill on restore. `Flood.ts`: ONE mesh, vertices from a 256×2 float
+    path texture in the vertex shader (72 trail + 54 front rows × 17), patched with chain's far squash; front fx every
+    0.1 s (radial push behind the wall, blastTrees, traffic blast, D01 'flood', animals, spray, 'collapse.impact' roar),
+    starves 90 s after the lake is empty; `FloodCam` override (`watch flood`). Commands `dams`, `dam break|go|watch|
+    reset`, `watch flood` (exec wrapper), places `dam-<lakeKey>` (🏞️ site), targets `dam`, god World → Dams + Chaos →
+    Floods, Codex S08b, state `features.dams`, endpoint S08.md "Dams & valley floods".
+
 - **S03 Big farms** (`src/features/farms/`, feature `farms`, slot postVehicle, `ctx.features.farms` = FarmsApi):
   - `gen.ts` PURE: OWN 1.2 km lattice (`farmAtCell`, `farmCellJob` sliced, `farmsInRect`, `farmByKey`, guaranteed
     `farm-g` 3–6 km from the centre), `StructureSite` shape + `kind` big / ranch (types `farm.big` / `farm.ranch`, NOT
@@ -537,6 +562,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 - S08: mark a falling span's rows down BEFORE D03's first ground sample (Toppler caches the ground lazily per box):
   BridgeSystem.onFall hides the members at once, else the span "lands" on its own phantom deck.
+- S08 dams: the world near the start is lowland: test site rules with a node probe first (`.smoke/r01b/dams.ts`,
+  bundle with `node build.mjs ./dams.ts ./dams.mjs`): the spec's 120 m drop found 0 dams within 40 km.
 - S08: never call D03 (`breakSegment`) from inside a `write` callback (its pending array is mid-processing): queue it
   (BridgeSystem.propagate) and flush in update.
 
@@ -603,13 +630,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   bailing out, V03 semis for "drive against the flow"; country roads use MIX_HIGHWAY (semis on lanes 3.4 m wide).
 - W05 landing: if `sitesInRect` / `structureType(s)` move out of `src/features/structures/lattice.ts`, repoint the
   imports in siteGates.ts + roads/index.ts; drop the wonders/gen side import once W05's registry globs gen.ts;
-  landmark types get spurs only if they declare `gate`. R02 renders `EdgeRoute.style`. S08: suspension dressing of the Halcyon Bridge (`ref.mega`) and of `ref.sky` crossings,
-  mega-bridges for big noise seas (needs a local search per sea), O01 shipping lanes under the sky decks.
-- S08 (queue task, slices B + C on top of slice A): suspension bridges (towers via `collapse.column`, cables,
-  hangers; the Narrows / Halcyon pylons are unbreakable anchors today → make them breakable so the main span drops),
-  dams + flood, places `bridge-<key>` / `dam-<key>`. Bridges are destructible only where chunks are built (~950 m):
-  jets firing from 2 km hit an indestructible far ribbon (register sections earlier, without chunk geometry?).
-  Gantry sign panels (sign GeoBuf) are not tagged (they stay if a gantry's piece falls).
+  landmark types get spurs only if they declare `gate`. R02 renders `EdgeRoute.style`. S08: mega-bridges for big noise
+  seas (needs a local search per sea), O01 shipping lanes under the sky decks.
+- S08 left: cut cables don't whip (no verlet ropes: they fall rigidly with their tower); the tower beacon (flash
+  GeoBuf, untagged) stays in the air when a tower falls; the 0.3 s outward unzip of a suspension deck (D03 drops the
+  span in one solve); SH05 ramming piers / shipping-lane clearance; quality-low kinematic-only spans. Bridges are
+  destructible only where chunks are built (~950 m). Gantry sign panels are not tagged. Dams: the flood doesn't change
+  `waterInfo` (cars are shoved, not floated); the reservoir plane is not water for physics; dams > 6 km are not drawn
+  (no far LOD); one flood at a time.
 - S02: O02/B16 call `registerAirportSource`; S09 builds on kind `military`; P05
   parks a heli on `heli` stands / `helipads`; W05 airport tier + `padsInRect` replace the lattice and the height
   hook; U02's `registerMapAction` (slice B) replaces the MapScreen "Take off here" hook; G12 wonder cards can reuse

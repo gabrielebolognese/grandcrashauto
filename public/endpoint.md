@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 497 · 2026-12-16
+Endpoint version: 498 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6707,6 +6707,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v498 · 2026-12-16:** Dams and their reservoirs now stay visible from several kilometres away (same far haze as the terrain); notes for the bridges & dams work.
 
 - **v497 · 2026-12-16:** Every 3 km of the world now holds a named landmark picked by its biome (300 m radio masts, viaducts, windmills, ski jumps, rock arches, temple pyramids, skulls, neon pyramids, sea stacks…), visible from 20 km and destructible. Fly within 2 km for a discovery beacon; bring one down for the ruin log (smoke column, struck-through map pin). Try: landmark random 30, or Tab → Teleport → Landmarks.
 

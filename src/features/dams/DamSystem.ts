@@ -17,6 +17,7 @@ import { DAMS } from './config';
 import { Dam, damBlockGeometry, R_LOW, R_UP, type DamKit } from './Dam';
 import { damOfLakeSteps, floodPathSteps, newFloodPath, type DamSite, type FloodPath } from './gen';
 import { Flood } from './Flood';
+import { patchChainMaterial } from '../chain/farMaterial';
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -62,6 +63,9 @@ export class DamSystem implements FeatureSystem {
       mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }),
       water: new THREE.MeshStandardMaterial({ color: 0x1f5f6e, roughness: 0.08, metalness: 0.15, side: THREE.DoubleSide }),
     };
+    // seen from 6 km: W04 far squash + haze (the ground far plane is only ~2–4 km)
+    patchChainMaterial(kit.mat, 's08-dam');
+    patchChainMaterial(kit.water, 's08-res');
     this.kit = kit;
     this.flood = new Flood(this.ctx);
     try {
