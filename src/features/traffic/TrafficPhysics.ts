@@ -471,6 +471,11 @@ export class TrafficPhysics {
     this.pendingBlasts.push(x, y, z, r);
   }
 
+  /** G07 flat worlds: drop the queued blasts (their cars are gone; nothing goes off when Earth is back). */
+  clearBlasts(): void {
+    this.pendingBlasts.length = 0;
+  }
+
   get count(): number {
     return this.slots.length;
   }

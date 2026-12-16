@@ -22,6 +22,7 @@ import { LiveMarks } from '../../world/liveMarks';
 import type { AirportGeo } from '../../world/render/airportGeo';
 import type { TaskHandle } from '../../core/Tasks';
 import { len2 } from '../../core/math';
+import { leaveFlatWorld } from '../../world/flat';
 
 /**
  * S02 runtime: streams the airport sites around the focus (pure placement in gen.ts), builds the nearest ones
@@ -1119,6 +1120,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     if (typeof ps.startAt !== 'function' || !KNOWN_TYPES(type)) return false;
     let started = false;
     const go = () => {
+      // G07: from a flat world, Earth comes back first (at full cover, before the site is built and the pose computed)
+      leaveFlatWorld(this.ctx);
       // LOCAL pose computed at full black (an origin shift may have happened during the fade: a jet covers 2 km in 3 s)
       const p = pose();
       if (!p) return;

@@ -11,6 +11,7 @@ import { SITE_CELL, siteGateCellCompute, siteGatesKnownNear } from '../../highwa
 import { gatesInRect, spurOf, type SpurGate } from '../../highway/net/spurs';
 import { sitesInRect, structureType } from '../structures/lattice';
 import type { StructureSite } from '../structures/types';
+import { earthHidden, flatHint, leaveFlatWorld } from '../../world/flat';
 import { cmdRoadStyle, driveStyle } from './styles';
 import { placeOn } from './place';
 import { len2 } from '../../core/math';
@@ -137,7 +138,7 @@ function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
   const cw = rest.find((a) => a in compass);
   const wantYaw = cw ? Math.PI - (compass[cw] * Math.PI) / 180 : pose.yaw;
   const h = hw.nearestRoad(pose.ax, pose.az, 9000, net);
-  if (!h) return `error: no ${net} road routed within 9 km yet (they stream in around you — try again in a second, or "roads")`;
+  if (!h) return `error: no ${net} road routed within 9 km yet (they stream in around you — try again in a second, or "roads")${flatHint(ctx)}`;
   const r = h.r;
   // clear of junction zones, T-junction trims and city exit tapers
   const lo = Math.min(r.L / 2, Math.max(r.forkA, r.trimA, r.exitA ? 300 : 0) + 60);
@@ -160,6 +161,7 @@ function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
     if (done) return;
     done = true;
     try {
+      leaveFlatWorld(ctx); // G07: from a flat world, Earth comes back first (at full cover)
       hw.debugFlush(1200, x, z); // the deck + its colliders there, behind the fade
       const hd = blankHandoff();
       hd.position.set(x, y, z);
@@ -209,7 +211,7 @@ function driveSky(ctx: GameContext, hw: Highways, rest: string[], speed: number)
         pick = r;
       }
     }
-    if (!pick && rest.includes('narrows')) return 'error: no Narrows crossing streamed within 12 km (they sit on W01 straits: "sea straits" lists the narrows near you; "teleport bridge-<id>" from "roads")';
+    if (!pick && rest.includes('narrows')) return `error: no Narrows crossing streamed within 12 km (they sit on W01 straits: "sea straits" lists the narrows near you; "teleport bridge-<id>" from "roads")${flatHint(ctx)}`;
   }
   const m = pick ? null : megaBridgeFor('halcyon');
   if (!pick && !m) return 'error: no sky-high bridge in this world';
@@ -380,6 +382,7 @@ class RoadsSystem implements FeatureSystem {
     this.t -= ctx.engine.realDt;
     if (this.t > 0 || ctx.game.state !== 'driving' || ctx.game.mode !== 'car') return;
     this.t = 0.5;
+    if (earthHidden(ctx)) return; // G07 flat worlds: no roads, no cards
     const hw = hwOf(ctx);
     if (!hw) return;
     const { ax, az, yaw } = me(ctx);

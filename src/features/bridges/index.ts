@@ -20,6 +20,7 @@ import { placeOn } from '../roads/place';
 import { BridgeSystem, type Section } from './BridgeSystem';
 import './config';
 import { len2 } from '../../core/math';
+import { flatHint } from '../../world/flat';
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -154,7 +155,7 @@ function bridgeGo(ctx: GameContext, rest: string[]): string {
       if (d + big < 6000 && (!pick || d + big < pick.d)) pick = { r, a: run.a, b: run.b, d: d + big };
     }
   }
-  if (!pick) return 'error: no breakable bridge routed within 6 km (try "drive road bridge" or teleport toward the mountains / a lake)';
+  if (!pick) return `error: no breakable bridge routed within 6 km (try "drive road bridge" or teleport toward the mountains / a lake)${flatHint(ctx)}`;
   if (ctx.game.state !== 'driving') ctx.game.play();
   if (ctx.game.mode === 'plane') ctx.planes.backToCar();
   else if (ctx.game.mode !== 'car') void ctx.control.become('car');

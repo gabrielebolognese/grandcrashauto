@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 334 · 2026-12-16
+Endpoint version: 335 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1054,6 +1054,9 @@ Budget: 600 birds (Low) · 1200 (Medium) · 2000 (High), phones × 0.6; one draw
 **Scene: the murmuration and the bomb** — `sunset; animals flock 1500 ahead 320; wait 3; shockwave huge ahead 380 air 80; wait 6`
 (wide shot: `director shot wide`). **Scene: bird strike** — `sunset; fly jumbo; animals flock 1800 ahead 900; wait 14`
 (the jumbo flies through the cloud at its own altitude; watch the engines). **Scene: pigeons** — `day; car; animals pigeons 40; gas 3; wait 4`.
+
+**Flat worlds (G07):** Earth's ambient birds (pigeons, gulls, the dusk murmuration, geese) stay on Earth; flocks you
+spawn (`animals flock …`, `animals pigeons …`) fly there as usual: `flat studio; wait 3; animals flock 1200 ahead 300`.
 
 ### D01 · Everything breaks (destruction core)
 
@@ -2913,6 +2916,9 @@ Recipes:
 - Sky-high crossing: `sea` (nearest sea), fly along its shore at 300 m until a highway bridge humps over the water,
   then `drive road highway speed 70; turbo on` near it and launch off the 55 m crest.
 - Road trip with directions: `route nearest airport` (or `route <airport id>`), then drive the ribbon.
+- **From a flat world (G07):** no roads and no junction cards there. `drive road halcyon` / `drive road vista` /
+  `drive style neon` bring Earth back first (behind their fade) and put you on that road; `drive road`, `drive road
+  narrows` and `bridge go` only find roads streamed near you (usually none: they answer with an `"earth" goes back` hint).
 
 ### R02 · Biome road styles: neon light-trail roads
 
@@ -2991,6 +2997,8 @@ in the colour of the district it is driving through (the colour changes as it cr
 glow faintly from inside, and the nearest ones throw a pool of coloured light on the black road beneath them. Lamps,
 brake lights and indicators work as usual; charred wrecks go dark. `gca.json().features.traffic.neon` = how many
 neon cars are drawn. Scene: `drive style neon speed 40; cars rush; wait 6` then ram the traffic at turbo.
+- **Flat worlds (G07):** no traffic there. Entering one clears every car, wreck and leaking tanker; `jam`, `convoy` and
+  `pileup` answer `error: no roads here`; Earth back (`earth`) → the lanes refill around you within a second.
 
 ### S01 · Megastructures (wonders)
 
@@ -3146,6 +3154,8 @@ Scenes:
 - Altiport cliff launch: `biome go alpine; wait 6; fly wraith at nearest altiport runway; throttle max; wait 14` — rolls
   downhill and drops off the ledge (an altiport's `airport-<id>-rwy` place is the TOP end, facing down the slope).
   Altiports are ring-1+ airports (40 km+ from the city): `airports 30 altiport` lists the ones around you.
+- **From a flat world (G07):** airports are not there (they unload). `airport takeoff`, `airport fly …`, `fly <type> at
+  <airport>` and the map's "Take off here" bring Earth back first behind their fade, then start you on the runway / stand.
 
 ### S03 · Big farms
 
@@ -4571,6 +4581,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v335 · 2026-12-16:** Flat worlds (flat studio / salt / grid / ice / night) are now truly empty: Earth's traffic, ambient birds, highway gas stations, fallen bridge spans and rest-stop crowds stay behind, and 'drive road halcyon', 'drive road vista', 'airport takeoff' or the map's Take off here bring Earth back first. Try: flat grid, then airport takeoff.
 
 - **v334 · 2026-12-16:** Flat worlds now arrive with their sky already settled (no Earth rain, biome haze, pollen or biome skies come along, no sea work in the background), and back on Earth the weather you left (the shower, wet roads, snow) is waiting exactly as it was. Try it: Tab → World → Flat worlds → Mirror salt flat, then Back to Earth.
 

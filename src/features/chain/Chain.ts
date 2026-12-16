@@ -18,6 +18,7 @@ import { ChainPlumes } from './plumes';
 import { ChainRender } from './render';
 import { Shells } from './Shells';
 import { len2 } from '../../core/math';
+import { earthHidden } from '../../world/flat';
 
 /**
  * S07 · The chain engine (feature `chain`, slot fx). A site = a layout (parts + nodes) placed at an ABSOLUTE pose;
@@ -230,6 +231,8 @@ export class ChainSystem implements FeatureSystem, ChainApi {
   private markT = 0;
   private smokeBudget = 0;
   private spawnN = 0;
+  /** G07 flat worlds: the highways' gas stations hide with the roads (S01 hides the lattice sites itself) */
+  private flat = false;
   /** Loaded sites as an array (per-frame loops without iterator allocations). */
   private list: ChainSite[] = [];
   // dedicated temps: a D01 apply may call back into onHit / ignite while its input position is one of these
@@ -464,6 +467,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const job = this.populate(s, this.memory.get(key));
     let r = job.next();
     while (!r.done) r = job.next();
+    if (this.flat) this.setHidden(s, true);
   }
 
   removeGasStation(key: string): void {
@@ -1398,6 +1402,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const sp = rc.layout.nodes[ni];
     const def = CHAIN_KINDS[sp.kind];
     if (def.fireball <= 0) return; // canopies drop, cooling towers telescope down (the far silhouette shows it)
+    if (this.flat) return; // G07: the chain goes on into the memo; no flash or boom reaches a flat world
     const ax = rc.ax + sp.x * rc.cs + sp.z * rc.sn, az = rc.az - sp.x * rc.sn + sp.z * rc.cs;
     const ay = rc.ay + sp.y + sp.hy * 0.3;
     const size = Math.max(def.big ? 70 : 30, def.fireball * 3.5);
@@ -1574,6 +1579,13 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const perf = this.ctx.perf;
     this.clock += dt;
     const ctx = this.ctx;
+    // G07 flat worlds (T2's suspend protocol): gas stations hide with the roads; every hidden site (S01 hides the
+    // lattice ones) holds its fuses and fires until Earth is back (nothing burns or blows up in the void)
+    const flat = earthHidden(ctx);
+    if (flat !== this.flat) {
+      this.flat = flat;
+      for (let i = 0; i < this.list.length; i++) if (this.list[i].source === 'gas') this.setHidden(this.list[i], flat);
+    }
     // fire catches (a burning neighbour within 8 m)
     for (let k = this.catching.length - 1; k >= 0; k--) {
       const n = this.catching[k];
@@ -1583,6 +1595,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
         this.catching.pop();
         continue;
       }
+      if (n.site.hidden) continue;
       if (this.clock >= n.catchAt) {
         n.catchAt = -1;
         this.catching[k] = this.catching[this.catching.length - 1];
@@ -1596,7 +1609,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     let queued = 0;
     for (let k = this.burning.length - 1; k >= 0; k--) {
       const n = this.burning[k];
-      if (!n) continue;
+      if (!n || n.site.hidden) continue;
       n.fuse -= dt;
       this.burnFx(n, dt);
       if (n.fuse > 0) continue;
@@ -1629,7 +1642,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     }
     for (let si = 0; si < this.list.length; si++) {
       const s = this.list[si];
-      if (!s.active) continue;
+      if (!s.active || s.hidden) continue;
       if (s.burning > 0) {
         if (markNow) this.plumes.touch(s.key, this.clock);
         s.columnT -= dt;

@@ -309,6 +309,32 @@ export class Highways implements IHighways {
       this.task?.cancel();
       this.task = null;
     } else this.refreshT = 0;
+    // T5 (G07): the rest stops' people leave with the roads and come back with them (spots re-added, LOCAL now)
+    for (const rec of this.routes.values())
+      for (const c of rec.chunks) {
+        if (!on) {
+          if (c.state === 'built' && !c.ambient.length) this.addAmbient(c);
+          continue;
+        }
+        for (const id of c.ambient) this.ctx.npcs?.removeAmbientSpot?.(id);
+        c.ambient = [];
+      }
+  }
+
+  /** A built chunk's rest-stop crowd spots → the NPC system (ABSOLUTE specs, LOCAL positions with today's offset). */
+  private addAmbient(c: ChunkRec): void {
+    const npcs = this.ctx.npcs;
+    if (!npcs?.addAmbientSpot || !c.ambientSpecs.length) return;
+    const o = this.ctx.origin.offset;
+    for (const a of c.ambientSpecs) {
+      const id = npcs.addAmbientSpot({
+        position: new THREE.Vector3(a.x - o.x, a.y, a.z - o.z),
+        radius: a.radius,
+        count: a.count,
+        benches: a.benches.map((b) => ({ p: new THREE.Vector3(b.x - o.x, b.y, b.z - o.z), yaw: b.yaw })),
+      });
+      if (typeof id === 'number') c.ambient.push(id);
+    }
   }
 
   setFocus(pos: THREE.Vector3): void {
@@ -930,15 +956,7 @@ export class Highways implements IHighways {
     const pin = this.pinUntil > this.time && this.pinDist(c) < 120;
     if (!c.body && !c.physQueued && ((d < CONFIG.highway.physRadius && this.focusAbs.y < 2500) || pin)) this.queuePhys(c, pin ? -2100 : d - 2000);
     const tA = performance.now();
-    for (const a of out.ambient) {
-      const id = this.ctx.npcs?.addAmbientSpot?.({
-        position: new THREE.Vector3(a.x - o.x, a.y, a.z - o.z),
-        radius: a.radius,
-        count: a.count,
-        benches: a.benches.map((b) => ({ p: new THREE.Vector3(b.x - o.x, b.y, b.z - o.z), yaw: b.yaw })),
-      });
-      if (typeof id === 'number') c.ambient.push(id);
-    }
+    if (!this.suspended) this.addAmbient(c);
     const dA = performance.now() - tA;
     if (dA > (this.jobMax['npc'] ?? 0)) this.jobMax['npc'] = dA;
     // S07: the rest stop's forecourt becomes a chain site (canopy, pumps, buried tank)
@@ -1738,6 +1756,7 @@ export class Highways implements IHighways {
 
   /** Debug / test scripts: refresh around the current focus and run streaming jobs synchronously for up to ms. */
   debugFlush(ms = 2000, x?: number, z?: number): number {
+    if (this.suspended) return this.jobs.length; // G07: no roads in a flat world (Earth-bound callers leave it first)
     const t0 = performance.now();
     if (x !== undefined && z !== undefined) this.setFocus(this.tmpV.set(x, this.focusAbs.y, z));
     this.flushing = true; // (nothing may wait on a worker inside this synchronous loop)

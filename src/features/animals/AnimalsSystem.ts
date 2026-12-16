@@ -9,6 +9,7 @@ import { Birds, type Flock } from './Birds';
 import { ANIMALS } from './config';
 import type { AnimalsApi, FlockInfo, FlockSpawn } from './types';
 import { len2 } from '../../core/math';
+import { earthHidden } from '../../world/flat';
 
 /**
  * C05 · Animals (feature `animals`, slot postVehicle, `ctx.features.animals`). Birds slice: flocks (Birds.ts) + the
@@ -26,6 +27,8 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
   birdsSys: Birds | null = null;
   private offs: (() => void)[] = [];
   private ambT = 1.5;
+  /** G07 flat worlds: Earth's bird life stays on Earth */
+  private flat = false;
   private coastT = 0;
   private geeseT = 60;
   /** Ambient keys recently removed / emptied: no respawn before this bird time. */
@@ -63,6 +66,16 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
     const b = this.birdsSys;
     if (!b) return;
     b.update(dt);
+    // G07 flat worlds (T2's suspend protocol): the ambient flocks (plazas, beaches, coasts, dusk, geese) belong to the
+    // hidden Earth → gone at once, none spawn in the void (the query override even says "coast" everywhere); flocks
+    // you spawn yourself still fly there. Earth back → ambient life resumes on the next pass.
+    const flat = earthHidden(this.ctx);
+    if (flat !== this.flat) {
+      this.flat = flat;
+      if (flat) for (let i = b.flocks.length - 1; i >= 0; i--) if (b.flocks[i].ambient) b.remove(b.flocks[i]);
+      this.ambT = flat ? 0 : 1;
+    }
+    if (flat) return;
     this.ambT -= dt;
     if (this.ambT <= 0) {
       this.ambT = 2;

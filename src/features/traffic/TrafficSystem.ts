@@ -10,6 +10,7 @@ import { TrafficRender } from './TrafficRender';
 import { F_ALIVE, F_CHAR, F_CONVOY, F_HAZARD, F_PHYS, F_SCRIPTED, F_WRECK, TrafficSim } from './TrafficSim';
 import { LiveMarks } from '../../world/liveMarks';
 import { len2 } from '../../core/math';
+import { earthHidden, flatHint } from '../../world/flat';
 
 /** Map labels of a leaking tanker's countdown (prebuilt: no strings per step). */
 const LEAK_LABEL = Array.from({ length: 13 }, (_, s) => `⛽ TANKER ${s} s`);
@@ -95,6 +96,8 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   private honkY = 0;
   private honkZ = 0;
   private milestone = 0;
+  /** G07 flat worlds: the Earth (and every lane) is hidden → no cars until it is back */
+  private flat = false;
 
   constructor(private ctx: GameContext) {
     this.marks = new LiveMarks(ctx, 3, 3);
@@ -217,6 +220,17 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     if (!this.ready || TRAFFIC.paused) return;
     const { ctx } = this;
     const sim = this.sim;
+    // G07 flat worlds (T2's suspend protocol): the lanes would be invisible roads in the void → every car goes at
+    // once, nothing spawns; Earth back → the lanes refill around you
+    if (earthHidden(ctx)) {
+      if (!this.flat) this.enterFlat();
+      return;
+    }
+    if (this.flat) {
+      this.flat = false;
+      this.lastFocus.set(1e9, 0, 1e9);
+      sim.refill();
+    }
     const o = ctx.origin.offset;
     // city network once CityData exists; highways as they stream (1 Hz)
     if (!this.net.cityBuilt && ctx.world?.data?.roads) this.net.buildCity();
@@ -280,8 +294,20 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   }
 
   postStep(dt: number): void {
-    if (!this.ready || TRAFFIC.paused) return;
+    if (!this.ready || TRAFFIC.paused || this.flat) return;
     this.phys.postStep(dt);
+  }
+
+  /** G07: entering a flat world. Leaks, pending booms, wrecks and cars go (bodies released), map marks cleared. */
+  private enterFlat(): void {
+    this.flat = true;
+    for (let k = this.leaks.length - 1; k >= 0; k--) this.endLeak(this.leaks[k].car, false);
+    this.pendingBoom.length = 0;
+    this.blocks.length = 0;
+    this.phys.clearBlasts();
+    this.sim.clearAll();
+    this.marks.clearAll();
+    this.milestone = 0;
   }
 
   update(_dt: number, alpha: number): void {
@@ -672,6 +698,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
 
   spawnJam(where: string, length: number): string {
     if (!this.ready) return 'error: traffic not ready';
+    if (earthHidden(this.ctx)) return `error: no roads here${flatHint(this.ctx)}`;
     const at = this.findLane(where || 'here');
     if (!at) return 'error: no road here (try "jam highway" or drive onto a road)';
     if (TRAFFIC.density === 'off') TRAFFIC.density = 'normal';
@@ -704,6 +731,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
 
   spawnConvoy(where: string, kind: KindId, count: number): string {
     if (!this.ready) return 'error: traffic not ready';
+    if (earthHidden(this.ctx)) return `error: no roads here${flatHint(this.ctx)}`;
     const at = this.findLane(where || 'highway');
     if (!at) return 'error: no highway near (teleport to a highway first)';
     const road = at.lane.road;
@@ -732,6 +760,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   /** Fog + dense fast highway + a jackknifed tanker 400 m ahead of you. */
   pileupSetup(): string {
     if (!this.ready) return 'error: traffic not ready';
+    if (earthHidden(this.ctx)) return `error: no roads here${flatHint(this.ctx)}`;
     const at = this.findLane('highway');
     if (!at) return 'error: no highway within 3 km (teleport highway first)';
     try {

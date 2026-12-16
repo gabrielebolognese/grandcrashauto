@@ -12,6 +12,7 @@ import { BRIDGES } from './config';
 import { StandIns } from './StandIns';
 import { len2 } from '../../core/math';
 import { addUpdateRange } from '../../core/nogc';
+import { earthHidden } from '../../world/flat';
 
 /** Segment kinds of a section: a deck piece, a pier (drawn by this chunk), a pier of a neighbour chunk (invisible copy:
  * it breaks when the real one does), a land / pylon support (invisible, never breaks). */
@@ -627,6 +628,9 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
 
   update(dt: number): void {
     this.clock += dt;
+    // G07 flat worlds: fallen spans stay with the hidden Earth (Highways hides the decks themselves, T2 hook)
+    const flat = earthHidden(this.ctx);
+    if (this.stand.root.visible === flat) this.stand.root.visible = !flat;
     this.stand.update();
     this.marks.update();
     // `bridge unzip`: the queued piers go one by one

@@ -13,6 +13,7 @@ import { FarmRender } from './render';
 import { Bales } from './Bales';
 import { Fences } from './Fences';
 import { len2 } from '../../core/math';
+import { earthHidden } from '../../world/flat';
 
 /**
  * S03 · Big farms system (feature `farms`, slot postVehicle): streams the farm lattice around the focus. ALL heavy
@@ -104,7 +105,7 @@ export class FarmSystem implements FeatureSystem, FarmHost {
   // ─────────────────────────────── per frame ───────────────────────────────
   update(dt: number): void {
     // G07 flat worlds: nothing stands in the void
-    const susp = !!(this.ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
+    const susp = earthHidden(this.ctx);
     if (susp !== this.hidden) {
       this.hidden = susp;
       if (susp) this.clear();

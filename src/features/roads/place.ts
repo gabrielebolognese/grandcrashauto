@@ -2,9 +2,14 @@ import type { GameContext } from '../../game/contracts';
 import { blankHandoff } from '../../game/control/carPlayable';
 import type { Highways } from '../../highway/Highways';
 import { laneStart, laneWOf, lanesAt, type EdgeRoute } from '../../highway/net/route';
+import { leaveFlatWorld } from '../../world/flat';
 
-/** Fade, then the car on route r at station s, lane side (+1 along +s), at speed (the deck streamed behind the fade). */
+/**
+ * At full cover: the car on route r at station s, lane side (+1 along +s), at speed (the deck streamed behind the
+ * fade). G07: from a flat world, Earth comes back first (the network resumes, then the flush builds the deck).
+ */
 export function placeOn(ctx: GameContext, hw: Highways, r: EdgeRoute, s: number, side: 1 | -1, speed: number): void {
+  leaveFlatWorld(ctx);
   const lanes = lanesAt(r, s);
   const laneIdx = Math.max(0.5, Math.min(lanes - 0.5, Math.round(lanes / 2) - 0.5));
   const l = side * (laneStart(r.cls) + laneIdx * laneWOf(r.cls));

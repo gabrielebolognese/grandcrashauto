@@ -9,6 +9,7 @@ import { chainSitesInRect, kindOfType, type ChainSiteKind, type LatticeKind } fr
 import { GLOW_BEACON, GLOW_FLARE, type ChainGlows } from './glows';
 import { BOX, CYL, PRISM, SHAPES, SPH, TANK, TOWER, siteLayout, type Layout, type Part } from './layouts';
 import { paint, prismGeometry } from './render';
+import { earthHidden } from '../../world/flat';
 
 /**
  * S07-b · Chain sites far LOD. Near sites (render.ts) are built within 4.5–7 km; beyond that, out to 8 / 12 / 15 km
@@ -249,7 +250,7 @@ export class ChainFar {
     this.clock += dt;
     if (this.anims.length) this.stepAnims();
     // G07 flat worlds: nothing stands in the void
-    const susp = !!(this.ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
+    const susp = earthHidden(this.ctx);
     if (susp !== this.hidden) {
       this.hidden = susp;
       this.glows.setHidden(susp);

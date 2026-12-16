@@ -354,6 +354,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     wrappers; re-wraps once if B02 wrapped later), places `farm-<i>_<j>` + `farm-g` (🚜, category site), god World →
     Farms + Chaos → Harvest moon, Codex S03, state `features.farms`, events `farms.fall`, `farms.silo`.
 
+- **G07 flat worlds (ASK-T2-mxq5129p)**: `src/world/flat.ts` `earthHidden(ctx)` (flatworld.active or Terrain
+  suspended: poll it, act on the edge), `leaveFlatWorld(ctx)` (= `flatworld.restoreEarth()`, call at FULL COVER in
+  own-fade Earth placements: `placeOn`, `drive road` go, AirportSystem.startAt go; G02 teleports do it themselves),
+  `flatHint(ctx)` (suffix for "nothing near you" errors). Users: traffic (enterFlat: cars / leaks / booms / queued
+  blasts / blocks cleared, fixedUpdate + postStep paused, refill on return; jam / convoy / pileup refuse), animals
+  (ambient flocks removed, no ambient spawns; spawned flocks fly), chain (gas sites hidden, hidden sites hold
+  fuses + catches + columns, remote blasts silent), chain far + farms (now via the helper), bridges (StandIns root
+  hidden), roads cards off, Highways (rest-stop ambient NPC spots removed / re-added via `addAmbient(c)`, debugFlush
+  no-op while suspended). Endpoint lines in R01 / R04 / S02 / C05 fragments.
+
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,
@@ -401,6 +411,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   register (a write = something changed → Farm switches to full detail). Shift your own LOCAL caches (silo tops, crown).
 - S03: corridorsInRect runs in every terrain worker per tile: keep farm settle memoized + its S01 / airport queries
   bounded; the main thread must never settle a farm cell synchronously (height fallback → cachedOnly).
+
+- G07 (T2's protocol, KEEP through refactors): `World.setSuspended` + update early return, `Highways.setSuspended`
+  (+ `suspended` early return in update; the task is only created in update), AirportSystem.update's unload-all
+  block (keeps `flownSite`, visible at its Earth spot while flat: harmless 30 km off), and the methods FlatWorld's
+  QueryOverride shadows PER INSTANCE (world: groundHeightAt groundHeightNear surfaceAt findRespawn isDeepWater
+  oceanDistance isOnHighway districtAt · highways: roadHeightAt isOnHighway inTunnel restStopAt findRespawn isReady):
+  never rename them or call them through a cached bound reference. Any new streamer (C05 herds, S05 towns…) hides on
+  `earthHidden(ctx)`. City-bound systems (props, towers, NPCs) are not hidden (the floor is 30.7 km south; T2's call).
+  Known gap: D01 / D03 handles of hidden chain sites / bridges still take blasts set off at their exact Earth spot.
 
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
