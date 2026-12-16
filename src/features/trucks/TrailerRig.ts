@@ -8,6 +8,7 @@ import type { Cargo } from './cargo/Cargo';
 import { BUCKLE_KINDS, TrailerBuckle } from './Buckle';
 import { TRUCKS } from './config';
 import type { TrailerSpec } from './defs';
+import { leakWatch } from '../../core/leakWatch';
 import { len2 } from '../../core/math';
 
 /**
@@ -439,6 +440,7 @@ export class TrailerRig {
 
   /** The rig is over (trailer despawned): drop the joint and the tractor's load. */
   dispose(): void {
+    leakWatch.released(this);
     this.buckle?.dispose();
     this.buckle = null;
     this.cargo?.dispose();

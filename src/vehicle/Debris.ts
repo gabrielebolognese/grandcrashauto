@@ -3,6 +3,7 @@ import { CONFIG } from '../config';
 import { RAPIER, G, groups, BodyInterpolator, type SurfaceMaterial } from '../core/Physics';
 import type { GameContext } from '../game/contracts';
 import { sharedStandard } from '../core/materials';
+import { leakWatch } from '../core/leakWatch';
 
 /**
  * Physics debris for detached car parts (bumpers, hood, doors, wheels). Owner: src/vehicle.
@@ -130,6 +131,7 @@ export class DebrisSystem {
       hx, hy, hz, cx: center.x, cy: center.y, cz: center.z, bury: false,
     };
     this.items.push(it);
+    leakWatch.track(obj, `vehicle.debris.${kind}`); // detached from the scene = released (Z08)
     this.ctx.physicsBudget?.track(body, {
       owner: 'vehicle',
       priority: big ? 4 : 1,

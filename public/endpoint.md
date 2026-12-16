@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 641 · 2026-12-17
+Endpoint version: 642 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8505,6 +8505,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v642 · 2026-12-17:** Debug leak guard now names despawned fleet vehicles, truck rigs, showroom sites and car debris that stay in memory: run 'mem alive' after a cleanup with ?debug.
 
 - **v641 · 2026-12-17:** Big moments off-screen (plane crashes, collapses, giant meteors, nukes, tornadoes) now pop up as a live TV inset top-left: ' (à) or click takes the feed, hold swaps views, \ (ù) opens the 2×2 Multicam wall; the biggest get a full-screen BREAKING takeover. Try: feeds show last, or Tab → World → Camera.
 

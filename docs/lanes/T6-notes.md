@@ -4,6 +4,11 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **Z08 leakWatch labels** (ask from T1): `fleet.<cls>` (FleetSystem spawn → released in `FleetVehicle.despawn`),
+  `trucks.<kind>` (TrailerRig, released in its dispose) + `trucks.ai` (AiRig, released in letGo / dead / dispose),
+  `showrooms.site`, `vehicle.debris.<kind>` (Object3D: detached = released; capped 'part' objects sit in
+  `retired` until the next clear = a plateau, not a leak). D01 debris / fleet flying parts / collapse topplers are
+  pooled instances: not tracked on purpose (a pool would read as permanent survivors). Check: `mem alive`.
 - **G06 editor handles for fleet** (ask from T2): `fleet/index.ts spawnAt()` returns a wrapper handle (scaled, rotated,
   setFrozen / setPose / setScale, `bounds()` — no `object`: fleet is instanced). FleetVehicle `editorHold` (held =
   FIXED + `setEnabled(false)`, `unfreeze()` refuses while held), `editorPose` (contact point + `FleetVehicle.lift(s)`

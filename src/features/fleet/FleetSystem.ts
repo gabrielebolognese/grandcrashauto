@@ -19,6 +19,7 @@ import { LIGHT, QUIRK, type FleetBatch, type FleetSpawnOpts, type FleetVehicleHa
 import { finishCode, packDent } from './render/FleetMaterial';
 import { FleetSpecials } from './special';
 import { len3 } from '../../core/math';
+import { leakWatch } from '../../core/leakWatch';
 
 /**
  * V01 · ctx.fleet: the vehicle generator service. Owns the defs, the instanced renderer, spawned physics vehicles
@@ -352,6 +353,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
       batch.ds[o4] = 0.11;
     }
     const v = new FleetVehicle(this, def, info, batch, slot, s);
+    leakWatch.track(v, `fleet.${def.cls}`);
     v.spawnT = this.time;
     v.position.set(x, y, z);
     v.quaternion.copy(_q);

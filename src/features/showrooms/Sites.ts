@@ -15,6 +15,7 @@ import { Showroom, type SiteShared } from './Showroom';
 import type { IShowrooms, ShowroomSiteInfo, ShowroomSiteSpec } from './types';
 import { TownShowrooms } from './towns';
 import type { TownLayout } from '../towns/gen';
+import { leakWatch } from '../../core/leakWatch';
 
 /**
  * S04 · Showroom sites (`ctx.showrooms`): the start-city dealership (claims the lot nearest CityData.garage: its
@@ -160,7 +161,7 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
     const name = spec.name ?? NAMES[Math.abs(seed) % NAMES.length];
     try {
       const s = new Showroom(this.ctx, id, name, seed, spec.position, spec.yaw, spec.w ?? 36, spec.d ?? 22, this.shared, side, spec.plinth ?? 0, spec.step ?? 0);
-      this.list.push(s);
+      this.list.push(leakWatch.track(s, 'showrooms.site'));
       return s;
     } catch (err) {
       console.error('[showrooms] site failed', err);
@@ -181,6 +182,7 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
     if (this.openSite === s) this.openSite = null;
     if (this.boothIn === s) this.boothIn = null;
     s.dispose();
+    leakWatch.released(s);
   }
 
   nearest(p: THREE.Vector3): Showroom | null {
@@ -439,7 +441,10 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
     this.offs.length = 0;
     this.ctx.tasks.cancel('showrooms.towns');
     this.towns.clear();
-    for (const s of this.list) s.dispose();
+    for (const s of this.list) {
+      s.dispose();
+      leakWatch.released(s);
+    }
     this.list.length = 0;
     if (this.shared) disposeShared(this.shared);
     this.shared = null;

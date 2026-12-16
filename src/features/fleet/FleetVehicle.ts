@@ -7,6 +7,7 @@ import { FLEET } from './config';
 import { packDent } from './render/FleetMaterial';
 import type { DefBatch, DefInfo } from './render/FleetRenderer';
 import { PART, type FleetVehicleHandle, type VehicleDef } from './types';
+import { leakWatch } from '../../core/leakWatch';
 import { len3 } from '../../core/math';
 
 /**
@@ -1107,6 +1108,7 @@ export class FleetVehicle implements FleetVehicleHandle {
   despawn(): void {
     if (!this.alive) return;
     this.alive = false;
+    leakWatch.released(this);
     const { physics } = this.host.ctx;
     this.host.extinguish(this);
     if (this.destructible) {

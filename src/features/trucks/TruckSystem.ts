@@ -5,6 +5,7 @@ import type { FleetSystem } from '../fleet/FleetSystem';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
 import type { SpecialHook } from '../fleet/types';
 import { AiRig } from './AiRig';
+import { leakWatch } from '../../core/leakWatch';
 import type { Cargo } from './cargo/Cargo';
 import { CarrierCargo } from './cargo/Carrier';
 import { ContainerCargo } from './cargo/Container';
@@ -206,7 +207,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
 
   // ─────────────────────────────── rigs ───────────────────────────────
   private adopt(fv: FleetVehicle, spec: TrailerSpec, link: TowLink | null): TrailerRig {
-    const rig = new TrailerRig(this.ctx, spec, fv, link);
+    const rig = leakWatch.track(new TrailerRig(this.ctx, spec, fv, link), `trucks.${spec.kind}`);
     rig.onDeath = (r) => this.onTrailerDeath(r);
     rig.cargo = this.makeCargo(rig);
     this.rigs.push(rig);
@@ -573,7 +574,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     if (!tractor || !tractor.body) return null;
     tractor.pinned = true;
     tractor.heading = yaw;
-    const rig = new AiRig(this.ctx, tractor, speed);
+    const rig = leakWatch.track(new AiRig(this.ctx, tractor, speed), 'trucks.ai');
     // the trailer behind it
     const back = (SEMI.hitch.z - spec.kingpin.z) * tractor.scale;
     const th = fleet.spawn(spec.defId, { position: { x: pos.x + Math.sin(yaw) * back, y: pos.y, z: pos.z + Math.cos(yaw) * back }, yaw }, { ai: 'none', scale: tractor.scale, physics: true });
@@ -608,6 +609,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   private letGo(r: AiRig): void {
     const i = this.ai.indexOf(r);
     if (i >= 0) this.ai.splice(i, 1);
+    leakWatch.released(r);
     r.trailer?.release();
     r.tractor.pinned = false;
     if (r.tractor.alive && !r.tractor.dead) r.tractor.setAi('parked');
@@ -621,6 +623,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
       if (!r.alive) {
         r.trailer?.release();
         this.ai.splice(i, 1);
+        leakWatch.released(r);
         continue;
       }
       r.update(dt, focus);
@@ -677,6 +680,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   dispose(): void {
     this.rigid?.dispose();
     this.rigid = null;
+    for (const r of this.ai) leakWatch.released(r);
     this.ai.length = 0;
     for (const r of this.rigs) r.dispose();
     this.rigs.length = 0;
