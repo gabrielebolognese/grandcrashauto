@@ -31,6 +31,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `?featuretest` (src/game/featureTest.ts): test.cube spawnable etc.; `?featuretest=dupes` registers deliberate duplicates.
     Scenario `scripts/scenarios/z00.mjs` (params `agent&featuretest`).
 
+- **Health checks** (HEALTH-N tasks, Z11 duty): typecheck + ONE smoke `node scripts/smoke.mjs --tag T1-healthN
+  --mobile --seconds 3` (its build replaces `npm run build`; the smoke budget is 1 per task, so feature scenarios
+  can't run: check them statically) → append the numbers to `C:/gca/control/perf/trend.jsonl` (desktop fields +
+  `mobile` object) → entry in `docs/part4/HEALTH-LOG.md` (format at its top) → endpoint coherence (version =
+  changelog head, contiguous, §13 = fragments, every registerAgentCommand name in endpoint.md; quick node one-liners).
+  HEALTH-18 (2026-12-16) = the part-4 baseline: GREEN apart from budget drift (see the log's Watch line).
+
 ## Gotchas
 - **Never `backdrop-filter` on HUD elements over the WebGL canvas**: it forces a canvas read-back every composited
   frame ("GPU stall due to ReadPixels"); in SwiftShader smoke screenshots time out, on phones it costs a lot.
@@ -64,3 +71,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Become from a plane ends the flight (the plane returns to its stand): an "abandoned plane keeps flying and crashes"
   needs a PlaneSystem API (T7).
 - Z11 could assert `registry` duplicates = 0 via the overlay.
+- From HEALTH-18: physics bodies 197 → 269 since the baseline (traffic + destruction; Z05), phone triangles 404k vs
+  the 300k budget (Z07), desktop smoke load 24 → 42 s (maybe contention; Z12), `.wpn-chip` (X01) + older glass HUD
+  (theme.css `.glass`, ui.css, flight.css) use `backdrop-filter` over the canvas (U03: drop them all at once).
+- Endpoint §13 intro says the god menu is not in yet: remove that paragraph when G01 (T2) lands.

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 36 · 2026-12-16
+Endpoint version: 37 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -511,6 +511,10 @@ Part 4 is being built by eight parallel builder terminals over several days, so 
 feature below lists what it is, its commands and a filmable scene. This section is generated: it grows with every
 update, so re-read it whenever the version goes up.
 
+**The god menu (Tab, ☰ on phones) is not in the game yet**: it arrives with its own section here. Lines below that
+say "God menu ▸ …" describe items that are already registered and will appear in it. Until then use the commands
+listed with each feature; `registry` prints every registered god item with its owner.
+
 <!-- features:begin -->
 
 ### C01 · People of the world (character system)
@@ -784,6 +788,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v37 · 2026-12-16:** No gameplay change: integration health check after the first 18 part-4 lands (desktop and phone boot, drive, explode and reset with no errors). Section 13 now says the god menu (Tab) has not arrived yet: until it does, use each feature's commands (registry lists every god-menu item).
 
 - **v36 · 2026-12-16:** Gamepad: tap SLOWMO (View + D-pad ←) for bullet time, hold it half a second for a speed sheet where the D-pad or stick scrubs the speed live (A keeps, B cancels); the pad rumbles as time sinks, freezes or snaps back, with a heartbeat while it crawls, and phones buzz. K now also works in menus and missile views.
 
