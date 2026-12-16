@@ -6,6 +6,7 @@ import type { Handoff } from '../../game/registry';
 import type { RoadEdge, RoadGraph, RoadNode, Vec3 } from '../../world/types';
 import { CC } from './config';
 import type { ChaosWhere, PlaceKind, PlaceRequest, RoadHit } from './types';
+import { len2 as nogcLen2 } from '../../core/math';
 
 /**
  * F06 placement: 150–900 m from the player (300–2500 m flying), 70 % inside the camera's forward 100° cone, never
@@ -133,7 +134,7 @@ export function sampleRoad(
           da = Math.atan2(Math.sin(da), Math.cos(da));
           if (da > coneHalf || da < -coneHalf) continue;
         }
-        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        const len = nogcLen2(b.x - a.x, b.z - a.z);
         if (len < 0.5) continue;
         total += len;
         if (Math.random() * total < len) {
@@ -166,7 +167,7 @@ function edgeOf(g: RoadGraph, id: number): RoadEdge | null {
 }
 
 function segLen(a: Vec3, b: Vec3): number {
-  return Math.hypot(b.x - a.x, b.z - a.z);
+  return nogcLen2(b.x - a.x, b.z - a.z);
 }
 
 /** Unit XZ direction of the road at a hit (toward points[seg + 1]). */
@@ -213,7 +214,7 @@ export function walkRoad(h: RoadHit, start: number, spacing: number, count: numb
     const endP = dir > 0 ? pts[pts.length - 1] : pts[0];
     const prevP = dir > 0 ? pts[Math.max(0, pts.length - 2)] : pts[Math.min(1, pts.length - 1)];
     const hx = endP.x - prevP.x, hz = endP.z - prevP.z;
-    const hl = Math.hypot(hx, hz) || 1;
+    const hl = nogcLen2(hx, hz) || 1;
     let next: RoadEdge | null = null;
     let nextDir: 1 | -1 = 1;
     let bestDot = -2;
@@ -224,7 +225,7 @@ export function walkRoad(h: RoadHit, start: number, spacing: number, count: numb
       const p0 = fromA ? e.points[0] : e.points[e.points.length - 1];
       const p1 = fromA ? e.points[1] : e.points[e.points.length - 2];
       const ex = p1.x - p0.x, ez = p1.z - p0.z;
-      const dot = (ex * hx + ez * hz) / ((Math.hypot(ex, ez) || 1) * hl);
+      const dot = (ex * hx + ez * hz) / ((nogcLen2(ex, ez) || 1) * hl);
       if (dot > bestDot) {
         bestDot = dot;
         next = e;
@@ -430,7 +431,7 @@ export class Placer {
     if (roadKind) {
       const rd = nearestRoad(this.ctx, x, z, 160, req.kind === 'street' ? 'street' : 'road', _hit, _rp);
       if (!Number.isFinite(rd)) return false;
-      const pd = Math.hypot(_rp.x - this.me.x, _rp.z - this.me.z);
+      const pd = nogcLen2(_rp.x - this.me.x, _rp.z - this.me.z);
       if (pd < (req.nearMiss ? 25 : CC.minPlayerDist + 20)) return false;
       this.fillRoad(out, _hit, _rp);
       out.near = true;
@@ -458,7 +459,7 @@ export class Placer {
 
   private finish(out: ChaosWhere): void {
     const dx = out.position.x - this.me.x, dz = out.position.z - this.me.z;
-    out.dist = Math.hypot(dx, dz);
+    out.dist = nogcLen2(dx, dz);
     if (!out.road) {
       if (out.dist > 0.5) out.dir.set(dx / out.dist, 0, dz / out.dist);
       else out.dir.copy(this.fwd);

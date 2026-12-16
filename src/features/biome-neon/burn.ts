@@ -1,6 +1,7 @@
 import type { GameContext } from '../../game/contracts';
 import { NEON_BURN, NEON_UNIFORMS } from '../../terrain/neon/shader';
 import { NEON_CFG } from './config';
+import { len2 } from '../../core/math';
 
 /**
  * B23 · Grid burns: blasts burn the glowing grid out (the terrain shader's burn mask: dark crater glass, broken
@@ -37,7 +38,7 @@ export class NeonBurn {
     const max = Math.max(4, Math.floor(NEON_CFG.burnMax));
     // merge into a crater already there (repeated hits deepen it)
     for (const c of this.craters) {
-      if (Math.hypot(c.x - ax, c.z - az) < Math.min(c.r, r) * 0.35) {
+      if (len2(c.x - ax, c.z - az) < Math.min(c.r, r) * 0.35) {
         c.r = Math.max(c.r, r);
         c.k = Math.min(1, c.k + k * 0.5);
         this.raster(c);

@@ -5,6 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import { trunkRadius, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
 import { Geo, KIND_BARK, KIND_PLAIN } from '../../terrain/titans/mesh';
 import type { DestructibleHandle } from '../damage/types';
+import { len2 } from '../../core/math';
 
 /**
  * B16 · The cargo lift (city titans): a 60 × 30 m platform on four cables, running up the outside of the canopy city
@@ -245,7 +246,7 @@ export class CargoLift {
         // called from the bottom station: come down at once
         if (focus) {
           this.posAt(this.yBot, _v).add(base);
-          if (Math.abs(focus.y - _v.y) < 20 && Math.hypot(focus.x - _v.x, focus.z - _v.z) < 90 && !this.onPlatform(base, focus)) this.t = Math.min(this.t, 0);
+          if (Math.abs(focus.y - _v.y) < 20 && len2(focus.x - _v.x, focus.z - _v.z) < 90 && !this.onPlatform(base, focus)) this.t = Math.min(this.t, 0);
         }
         if (this.t <= 0) this.state = 'down';
         break;

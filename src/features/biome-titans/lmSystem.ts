@@ -10,6 +10,7 @@ import { buildRootGate } from './lmGate';
 import { LandmarkModel, type LmPart, type PartSpec } from './lmModel';
 import { buildStump, stumpShape, STUMP_SECTIONS } from './lmStump';
 import { Piece, placeWreck, type PieceDef, type PieceHost } from './lmWreck';
+import { len2 } from '../../core/math';
 
 /**
  * B16-b · The titan forest's landmarks, live (owned by the titans system): the fallen titan bridge, the hollow stump
@@ -91,7 +92,7 @@ export class TitanLandmarks {
     const fresh = titanLandmarkCellKnown(i, j, seed) === undefined;
     const L = titanLandmarkCell(i, j, seed);
     if (!L) return fresh;
-    const d = Math.hypot(L.ax - x, L.az - z);
+    const d = len2(L.ax - x, L.az - z);
     if (d > reach) return fresh;
     let r = this.recs.get(L.key);
     if (!r || r.site !== L) {
@@ -157,7 +158,7 @@ export class TitanLandmarks {
     const want = this.want;
     want.length = 0;
     for (const r of this.recs.values()) {
-      r.d = Math.hypot(r.site.ax - f.x, r.site.az - f.z);
+      r.d = len2(r.site.ax - f.x, r.site.az - f.z);
       if (r.model && r.d > keep && r.pin <= 0 && !this.moving(r)) {
         this.unbuild(r);
         continue;
@@ -296,7 +297,7 @@ export class TitanLandmarks {
           kind: 'structure', material: 'wood', center: new THREE.Vector3(o.x, o.y + L.hw / 2, o.z), half: new THREE.Vector3(L.ro, L.hw / 2 + 60, L.ro),
           yaw: L.yaw, hp: Infinity, parts, resist: { impact: TITANS.impactResist, fire: 0.02 }, owner: m, height: L.hw, minAmount: 5,
           onHit, onPartDestroyed: (_h, part, hit) => {
-            const inside = Math.hypot(hit.input.position.x - o.x, hit.input.position.z - o.z) < STUMP.ri;
+            const inside = len2(hit.input.position.x - o.x, hit.input.position.z - o.z) < STUMP.ri;
             queueMicrotask(() => this.toppleSection(r, part, inside));
           },
           onRestore: () => queueMicrotask(() => this.restoreRec(r)),
@@ -457,7 +458,7 @@ export class TitanLandmarks {
       const sg = side === 0 ? -1 : 1; // its foot's side (q)
       const ax = new THREE.Vector3(L.fx, 0, L.fz).multiplyScalar(side === 0 ? -1 : 1);
       this.start(r, {
-        name: part.spec.name, parts: [part], pivot: this.local(L, 0, sg * half, 0), axis: ax, rod: Math.hypot(half, A),
+        name: part.spec.name, parts: [part], pivot: this.local(L, 0, sg * half, 0), axis: ax, rod: len2(half, A),
         theta0: Math.atan2(half * 0.5, A * 0.6), om0: 0.04 + Math.random() * 0.03, release: Infinity,
         probes: [this.local(L, 0, 0, A), this.local(L, 0, sg * half * 0.5, A * 0.86), this.local(L, 0, sg * half * 0.8, A * 0.5)],
         c0: this.local(L, 0, sg * half * 0.5, A * 0.6), size: 140,
@@ -519,7 +520,7 @@ export class TitanLandmarks {
     const o = this.ctx.origin.offset;
     for (const r of this.recs.values()) {
       if (!this.wrecked.has(r.site.key)) continue;
-      if (near && Math.hypot(r.site.ax - o.x - near.x, r.site.az - o.z - near.z) > radius + 800) continue;
+      if (near && len2(r.site.ax - o.x - near.x, r.site.az - o.z - near.z) > radius + 800) continue;
       this.restoreRec(r);
       n++;
     }
@@ -538,7 +539,7 @@ export class TitanLandmarks {
     if (!r || r.site !== L) {
       if (r) this.unbuild(r);
       const f = this.focusAbs();
-      r = { site: L, d: Math.hypot(L.ax - f.x, L.az - f.z), model: null, building: false, pin: 0, seen: -1, handle: null };
+      r = { site: L, d: len2(L.ax - f.x, L.az - f.z), model: null, building: false, pin: 0, seen: -1, handle: null };
       this.recs.set(L.key, r);
     }
     r.pin = Math.max(r.pin, pin);
@@ -552,7 +553,7 @@ export class TitanLandmarks {
     const out: LmRec[] = [];
     for (const r of this.recs.values()) {
       if (kind >= 0 && r.site.kind !== kind) continue;
-      r.d = Math.hypot(r.site.ax - f.x, r.site.az - f.z);
+      r.d = len2(r.site.ax - f.x, r.site.az - f.z);
       out.push(r);
     }
     out.sort((a, b) => a.d - b.d);
@@ -569,7 +570,7 @@ export class TitanLandmarks {
     let bd = Infinity;
     for (const r of this.recs.values()) {
       if (kind >= 0 && r.site.kind !== kind) continue;
-      const d = Math.hypot(r.site.ax - x, r.site.az - z);
+      const d = len2(r.site.ax - x, r.site.az - z);
       if (d < bd) {
         bd = d;
         best = r.site;
@@ -589,7 +590,7 @@ export class TitanLandmarks {
             if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== ring) continue;
             const L = titanLandmarkCell(i, j, seed);
             if (!L || (kind >= 0 && L.kind !== kind)) continue;
-            const d = Math.hypot(L.ax - cx, L.az - cz);
+            const d = len2(L.ax - cx, L.az - cz);
             if (d < bdd) {
               bdd = d;
               b = L;

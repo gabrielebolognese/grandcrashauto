@@ -7,6 +7,7 @@ import type { StructureInstance } from '../structures/Streamer';
 import { WONDERS } from './config';
 import type { WonderKind } from './gen';
 import type { SectionSpec, WonderModel } from './model';
+import { len2 } from '../../core/math';
 
 /**
  * S01 · One live wonder: a THREE.BatchedMesh (1 draw call: every section is an instance; a falling section is a
@@ -730,7 +731,7 @@ export class Wonder implements StructureInstance {
       // the impact turns part of the fall into forward roll
       const vy = Math.abs(s.v.y);
       s.v.y = 0;
-      const hs = Math.hypot(s.v.x, s.v.z);
+      const hs = len2(s.v.x, s.v.z);
       if (hs > 0.1) s.v.multiplyScalar(Math.max(hs * 0.8, vy * 0.26) / hs);
       s.st = ST_ROLLING;
       s.rollD = 0;
@@ -777,7 +778,7 @@ export class Wonder implements StructureInstance {
     const hz = (this.groundAt(c.x, c.z + e) - this.groundAt(c.x, c.z - e)) / (2 * e);
     s.v.x -= hx * gEff * 0.71 * dt;
     s.v.z -= hz * gEff * 0.71 * dt;
-    let sp = Math.hypot(s.v.x, s.v.z);
+    let sp = len2(s.v.x, s.v.z);
     if (sp > 1e-3) {
       const dec = Math.min(sp, (0.02 * gEff + 0.0003 * sp * sp) * dt);
       s.v.x -= (s.v.x / sp) * dec;
@@ -819,13 +820,13 @@ export class Wonder implements StructureInstance {
     const M = this.model;
     const dx = cam.position.x - mesh.position.x, dz = cam.position.z - mesh.position.z;
     const dy = cam.position.y - (mesh.position.y + M.height * 0.5);
-    this.camDist = Math.max(0, Math.hypot(dx, dz) - M.radius, Math.abs(dy) - M.height * 0.5);
+    this.camDist = Math.max(0, len2(dx, dz) - M.radius, Math.abs(dy) - M.height * 0.5);
     // frustum (side planes only: the far plane is beaten by the squash)
     if (!this.hidden) {
       _pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       _fr.setFromProjectionMatrix(_pv);
       _sph.center.set(mesh.position.x, mesh.position.y + M.height * 0.5, mesh.position.z);
-      _sph.radius = Math.hypot(M.radius, M.height * 0.5) + 400; // + fallen pieces
+      _sph.radius = len2(M.radius, M.height * 0.5) + 400; // + fallen pieces
       let vis = true;
       for (let k = 0; k < 4; k++) if (_fr.planes[k].distanceToPoint(_sph.center) < -_sph.radius) vis = false;
       mesh.visible = vis;
@@ -841,7 +842,7 @@ export class Wonder implements StructureInstance {
     mesh.castShadow = this.camDist < W.shadowDist && ctx.quality.level !== 'low';
     // colliders near the player
     const f = ctx.control?.active?.focus ?? cam.position;
-    const fd = Math.max(0, Math.hypot(f.x - mesh.position.x, f.z - mesh.position.z) - M.radius);
+    const fd = Math.max(0, len2(f.x - mesh.position.x, f.z - mesh.position.z) - M.radius);
     const want = !this.hidden && fd < W.colliderDist;
     if (want !== this.colOn || (want && !this.active)) {
       // Z02: at most COLLIDERS_PER_FRAME new colliders (convex hulls) per frame: arriving next to a tether (60

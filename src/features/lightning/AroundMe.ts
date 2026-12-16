@@ -6,6 +6,7 @@ import type { StormStrikeApi } from '../stormstrike/StormStrike';
 import { newTarget, type StrikeTarget } from '../stormstrike/Targeting';
 import { LC } from './config';
 import { fxKit, nearestCar, rr } from './util';
+import { len2 } from '../../core/math';
 
 interface TowerLike {
   base: THREE.Vector3;
@@ -173,14 +174,14 @@ export class AroundMe {
 
   private inCone(x: number, z: number): boolean {
     const dx = x - this.center.x, dz = z - this.center.z;
-    const d = Math.hypot(dx, dz);
+    const d = len2(dx, dz);
     if (d < 1) return true;
     return (dx * this.fwdX + dz * this.fwdZ) / d >= Math.cos((LC.coneDeg * Math.PI) / 360);
   }
 
   private inRing(x: number, z: number): boolean {
     const [r0, r1] = this.ring();
-    const d = Math.hypot(x - this.center.x, z - this.center.z);
+    const d = len2(x - this.center.x, z - this.center.z);
     return d >= r0 && d <= r1;
   }
 
@@ -275,7 +276,7 @@ export class AroundMe {
     if (list) {
       for (const t of list) {
         if (t.broken || !(t.height > best)) continue;
-        const d = Math.hypot(t.base.x - me.x, t.base.z - me.z);
+        const d = len2(t.base.x - me.x, t.base.z - me.z);
         if (d < r0 || d > r1) continue;
         best = t.height;
         R.base.copy(t.base);
@@ -295,7 +296,7 @@ export class AroundMe {
           const ht = h.spec.height ?? 0;
           if (h.dead || ht < 30 || ht <= best) continue;
           const c = h.spec.center;
-          const d = Math.hypot(c.x - me.x, c.z - me.z);
+          const d = len2(c.x - me.x, c.z - me.z);
           if (d < r0 || d > r1) continue;
           best = ht;
           R.base.set(c.x, this.S.targeting.ground(c.x, c.z), c.z);

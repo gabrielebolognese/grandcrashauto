@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { len2 } from '../../core/math';
 
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
@@ -12,7 +13,7 @@ const _ax = new THREE.Vector3();
  * bands of fallen ones) and the B16-b landmarks (the fallen titan bridge's span and its broken-off root end).
  */
 export function fallMatrix(site: { R0: number }, dirX: number, dirZ: number, theta: number, out: THREE.Matrix4): THREE.Matrix4 {
-  const l = Math.hypot(dirX, dirZ) || 1;
+  const l = len2(dirX, dirZ) || 1;
   const dx = dirX / l, dz = dirZ / l;
   const px = dx * site.R0 * 0.75, pz = dz * site.R0 * 0.75;
   _q.setFromAxisAngle(_ax.set(dz, 0, -dx), theta);

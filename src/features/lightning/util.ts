@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { FxKit } from '../../fx/kit';
+import { len2 } from '../../core/math';
 
 /** F05 shared helpers (no per-call allocations). */
 
@@ -55,7 +56,7 @@ export function nearestCar(ctx: GameContext, center: THREE.Vector3, radius: numb
         const tag = ph.tagOf(col.handle);
         if (tag?.kind !== 'parkedCar') return true;
         const t = col.translation();
-        const d = Math.hypot(t.x - center.x, t.z - center.z);
+        const d = len2(t.x - center.x, t.z - center.z);
         if (best < 0 || d < best) {
           best = d;
           _handle = col.handle;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { cityCrownGeo } from '../../terrain/titans/city';
-import { trunkRadius, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
+import { trunkRadius, TRUNK_TOP, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
 import { blobGeo, Geo, segmentGeo, trunkGeo } from '../../terrain/titans/mesh';
 
 /**
@@ -23,11 +23,15 @@ export interface BandTitan {
   leafTint: THREE.Color;
   /** Snapped limb indices (not drawn on the tree). */
   snapped: ReadonlySet<number>;
+  /** D03 cut: the stump's height (m; Infinity / absent = whole) and the cut-off top's pose about the base (null = not drawn). */
+  cutY?: number;
+  top?: THREE.Matrix4 | null;
 }
 
 const X = new THREE.Vector3(1, 0, 0);
 const _m = new THREE.Matrix4();
 const _b = new THREE.Matrix4();
+const _bt = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
@@ -171,18 +175,31 @@ export class TitanBands {
     // base transform: LOCAL base position (× the fallen pose about the base)
     _b.makeTranslation(s.ax - ox, t.baseY, s.az - oz);
     if (t.fall) _b.multiply(t.fall);
-    // trunk: unit titan scaled by H, rotated by the site yaw
-    _q.setFromAxisAngle(_v.set(0, 1, 0), s.yaw);
-    _m.compose(_p.set(0, 0, 0), _q, _s.set(H, H, H)).premultiply(_b);
-    b.push(0, _m, t.tint);
+    // D03 cut: the stump stands to cutY, what was above lies where it fell (`top` about the base; null = not drawn)
+    const cutY = t.cutY ?? Infinity;
+    const cut = cutY < TRUNK_TOP * H;
+    if (cut && t.top) _bt.copy(_b).multiply(t.top);
+    const at = (y: number): THREE.Matrix4 | null => (cut && y >= cutY ? (t.top ? _bt : null) : _b);
+    if (!cut) {
+      // trunk: unit titan scaled by H, rotated by the site yaw
+      _q.setFromAxisAngle(_v.set(0, 1, 0), s.yaw);
+      _m.compose(_p.set(0, 0, 0), _q, _s.set(H, H, H)).premultiply(_b);
+      b.push(0, _m, t.tint);
+    } else {
+      // the stump and the lying top as two tapered segments (the flare reads through the roots)
+      b.push(1, segMatrix(0, -0.03 * H, 0, 0, cutY, 0, s.R0 * 0.85, _b), t.tint);
+      if (t.top) b.push(1, segMatrix(0, cutY, 0, 0, TRUNK_TOP * H, 0, trunkRadius(s.R0, H, cutY), _bt), t.tint);
+    }
     // limbs
     const limbs = L.limbs;
     if (full) {
       for (let i = 0; i < limbs.length; i++) {
         if (t.snapped.has(i)) continue;
         const l = limbs[i];
-        b.push(1, segMatrix(l.p0[0], l.p0[1], l.p0[2], l.p1[0], l.p1[1], l.p1[2], l.r0, _b), t.tint);
-        b.push(1, segMatrix(l.p1[0], l.p1[1], l.p1[2], l.p2[0], l.p2[1], l.p2[2], l.r1, _b), t.tint);
+        const lb = at(l.y);
+        if (!lb) continue;
+        b.push(1, segMatrix(l.p0[0], l.p0[1], l.p0[2], l.p1[0], l.p1[1], l.p1[2], l.r0, lb), t.tint);
+        b.push(1, segMatrix(l.p1[0], l.p1[1], l.p1[2], l.p2[0], l.p2[1], l.p2[2], l.r1, lb), t.tint);
       }
       // roots: out from the trunk at the attach height, then down into the ground
       for (const r of L.roots) {
@@ -200,24 +217,27 @@ export class TitanBands {
       ord.sort((a, c) => limbs[c].len - limbs[a].len);
       for (let k = 0; k < Math.min(4, ord.length); k++) {
         const l = limbs[ord[k]];
-        b.push(1, segMatrix(l.p0[0], l.p0[1], l.p0[2], l.p2[0], l.p2[1], l.p2[2], l.r0 * 0.85, _b), t.tint);
+        const lb = at(l.y);
+        if (lb) b.push(1, segMatrix(l.p0[0], l.p0[1], l.p0[2], l.p2[0], l.p2[1], l.p2[2], l.r0 * 0.85, lb), t.tint);
       }
     }
     // leaf clusters (far: the 6 biggest)
     const blobs = L.blobs;
     let shown = 0;
-    const cut = full ? 0 : sixth(blobs);
+    const sixthR = full ? 0 : sixth(blobs);
     for (let i = 0; i < blobs.length; i++) {
       const c = blobs[i];
       if (c.limb >= 0 && t.snapped.has(c.limb)) continue;
-      if (!full && (c.r < cut || shown >= 6)) continue;
+      if (!full && (c.r < sixthR || shown >= 6)) continue;
+      const cb = at(c.limb >= 0 ? limbs[c.limb].y : c.y);
+      if (!cb) continue;
       shown++;
-      _m.compose(_p.set(c.x, c.y, c.z), _q.identity(), _s.set(c.r, c.r * c.sy, c.r)).premultiply(_b);
+      _m.compose(_p.set(c.x, c.y, c.z), _q.identity(), _s.set(c.r, c.r * c.sy, c.r)).premultiply(cb);
       b.push(2, _m, t.leafTint);
     }
     // city crowns on the ring decks
     for (const d of L.decks) {
-      if (d.kind !== 'ring') continue;
+      if (d.kind !== 'ring' || (cut && d.y >= cutY)) continue; // a cut top's city fell off on the way down
       _q.setFromAxisAngle(_v.set(0, 1, 0), s.yaw);
       _m.compose(_p.set(0, d.y, 0), _q, _s.set(d.r, d.r, d.r)).premultiply(_b);
       b.push(3, _m, CITY);

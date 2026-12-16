@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { setUpdateRange } from '../../core/nogc';
 
 /**
  * F04 smoke ribbons: the long trail a meteor drags across the sky. Same technique as MissileFx (copied approach, not
@@ -263,14 +264,11 @@ export class Trail {
     const pa = this.geo.attributes.position as THREE.BufferAttribute;
     const ca = this.geo.attributes.aCol as THREE.BufferAttribute;
     const ha = this.geo.attributes.aHot as THREE.BufferAttribute;
-    pa.clearUpdateRanges();
-    pa.addUpdateRange(0, v * 6);
+    setUpdateRange(pa, v * 6);
     pa.needsUpdate = true;
-    ca.clearUpdateRanges();
-    ca.addUpdateRange(0, v * 8);
+    setUpdateRange(ca, v * 8);
     ca.needsUpdate = true;
-    ha.clearUpdateRanges();
-    ha.addUpdateRange(0, v * 2);
+    setUpdateRange(ha, v * 2);
     ha.needsUpdate = true;
   }
 

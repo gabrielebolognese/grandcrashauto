@@ -14,6 +14,7 @@ import {
   LEVEL_IDS, LEVEL_LABELS, type ChaosApi, type ChaosEventDef, type ChaosLevel, type ChaosRun, type ChaosRunOpts, type ChaosRunning,
   type PlaceRequest,
 } from './types';
+import { len2 } from '../../core/math';
 
 interface Running extends ChaosRunning {
   position: THREE.Vector3;
@@ -503,7 +504,7 @@ export class ChaosDirector implements FeatureSystem, ChaosApi {
     let meta = '';
     if (at) {
       this.placer.sample();
-      const d = Math.hypot(at.x - this.placer.me.x, at.z - this.placer.me.z);
+      const d = len2(at.x - this.placer.me.x, at.z - this.placer.me.z);
       meta = `${arrowTo(this.ctx, at)} ${d >= 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d / 10) * 10} m`}`;
     }
     if (this.lvl > 0) meta = meta ? `${meta} · ${LEVEL_IDS[this.lvl].toUpperCase()}` : LEVEL_IDS[this.lvl].toUpperCase();

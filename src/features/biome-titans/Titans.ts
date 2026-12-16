@@ -4,7 +4,7 @@ import type { CommandTarget, ICommands } from '../../game/commands';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { buildingGeo } from '../../terrain/titans/city';
-import { TITAN, titanByKey, titanCell, titanLayout, titanMemoGen, titansPossibleInRect, TRUNK_TOP, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
+import { TITAN, titanByKey, titanCell, titanLayout, titanMemoGen, titansPossibleInRect, trunkRadius, TRUNK_TOP, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
 import { baseHeight } from '../../terrain/gen/height';
 import { Geo, trunkGeo } from '../../terrain/titans/mesh';
 import { titanRoadJob, titanRoadKnown } from '../../terrain/titans/road';
@@ -15,8 +15,10 @@ import { createTitanMaterial } from './material';
 import { LeafStorm } from './leaves';
 import { TitanLandmarks } from './lmSystem';
 import { KIND_BRIDGE, KIND_GATE, KIND_STUMP } from '../../terrain/titans/landmarks';
-import { NearTitan, type NearHost } from './near';
+import { NearTitan, type NearHost, type TitanCut } from './near';
+import { crownCap } from './scar';
 import { fallMatrix } from './fall';
+import { len2 } from '../../core/math';
 
 /**
  * B16 · The titan system (feature `titans`, folder biome-titans): streams the pure lattice (src/terrain/titans/gen.ts)
@@ -74,8 +76,8 @@ export class TitansSystem implements FeatureSystem, NearHost {
   readonly leaves: LeafStorm;
   bands: TitanBands | null = null;
   readonly recs = new Map<string, TitanRec>();
-  /** Persistent destruction (until a world restore): fallen pose, snapped limbs. */
-  readonly wrecked = new Map<string, { fallen: { dirX: number; dirZ: number; theta: number } | null; snapped: Set<number> }>();
+  /** Persistent destruction (until a world restore): fallen pose, snapped limbs, a D03 cut (the top lying in the forest). */
+  readonly wrecked = new Map<string, { fallen: { dirX: number; dirZ: number; theta: number } | null; snapped: Set<number>; cut?: TitanCut | null }>();
   private dominoes: Domino[] = [];
   private shakes: { t: number; a: number; d: number }[] = [];
   private scanX = NaN;
@@ -214,7 +216,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     const j0 = Math.floor((z - reach) / C), j1 = Math.floor((z + reach) / C);
     for (let i = i0; i <= i1; i++)
       for (let j = j0; j <= j1; j++) {
-        const d = Math.hypot((i + 0.5) * C - x, (j + 0.5) * C - z);
+        const d = len2((i + 0.5) * C - x, (j + 0.5) * C - z);
         if (d < reach + C) cells.push({ i, j, d });
       }
     cells.sort((a, b) => a.d - b.d);
@@ -229,7 +231,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
         if (this.landmarks.scanCell(c.i, c.j, x, z, reach, gen)) yield;
         continue;
       }
-      const d = Math.hypot(s.ax - x, s.az - z);
+      const d = len2(s.ax - x, s.az - z);
       if (d > reach) continue;
       seen.add(s.key);
       let rec = this.recs.get(s.key);
@@ -266,6 +268,8 @@ export class TitansSystem implements FeatureSystem, NearHost {
       site: s, layout, baseY, d: Infinity, band: BAND_NONE, near: null, building: false, pin: 0,
       fall: w?.fallen ? fallMatrix(s, w.fallen.dirX, w.fallen.dirZ, w.fallen.theta, new THREE.Matrix4()) : null,
       snapped: w ? new Set(w.snapped) : new Set(),
+      cutY: w?.cut ? w.cut.y : Infinity,
+      top: w?.cut ? topOf(w.cut) : null,
       tint: new THREE.Color().setHSL(0.07 + 0.03 * h, 0.12, 0.92 + 0.08 * h),
       leafTint: new THREE.Color().setHSL(0.22 + 0.1 * ((s.seed >> 10) % 100) / 100, 0.35, 0.82 + 0.12 * h),
     };
@@ -280,7 +284,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     r?.near?.dispose();
     const rec = this.makeRec(s);
     const p = this.camAbs();
-    rec.d = Math.hypot(s.ax - p.x, s.az - p.z);
+    rec.d = len2(s.ax - p.x, s.az - p.z);
     this.bandsDirty = true;
     return rec;
   }
@@ -313,7 +317,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     this.setVisible(true);
     const p = this.camAbs();
     this.scanT -= dt;
-    const moved = Math.hypot(p.x - this.scanX, p.z - this.scanZ);
+    const moved = len2(p.x - this.scanX, p.z - this.scanZ);
     if (this.scanning && moved > 5000) {
       // a teleport: the running scan is for the old place
       this.scanGen++;
@@ -419,7 +423,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     const T = TITANS;
     const want: TitanRec[] = [];
     for (const r of this.recs.values()) {
-      r.d = Math.hypot(r.site.ax - x, r.site.az - z);
+      r.d = len2(r.site.ax - x, r.site.az - z);
       if (r.d < T.near || r.pin > 0) want.push(r);
     }
     want.sort((a, b) => (b.pin > 0 ? 1 : 0) - (a.pin > 0 ? 1 : 0) || a.d - b.d);
@@ -498,7 +502,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     r.near = n;
     r.building = true;
     const w = this.wrecked.get(r.site.key);
-    const job = n.build(w?.fallen ?? null, r.snapped);
+    const job = n.build(w?.fallen ?? null, r.snapped, w?.cut ?? null);
     const step = (): boolean => {
       if (r.near !== n) return true;
       const t0 = performance.now();
@@ -618,6 +622,125 @@ export class TitansSystem implements FeatureSystem, NearHost {
     ctx.events.emit('titans.snap', { key: t.site.key, limb, position: pos.clone() });
   }
 
+  // ─────────────────────────────── D03 cuts (NearHost) ───────────────────────────────
+  /** A cut band was blown out at `y` (m above the base): the wound bursts, the top starts down. */
+  cutStart(t: NearTitan, y: number): void {
+    const { ctx } = this;
+    const s = t.site;
+    const r = this.recs.get(s.key);
+    if (r) {
+      r.pin = Math.max(r.pin, 90);
+      r.cutY = y;
+    }
+    const b0 = t.base(new THREE.Vector3());
+    const at = b0.clone().add(_v.set(0, y, 0));
+    const R = trunkRadius(s.R0, s.H, y);
+    // a ring of dust bursting out of the wound, splinters, the crack, the top groaning as it goes
+    const ps = ctx.quality.current.particleScale ?? 1;
+    const n = Math.max(6, Math.round(16 * Math.max(0.4, ps)));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2 + Math.random() * 0.3;
+      const c = Math.cos(a), sn = Math.sin(a);
+      const sp = 30 + Math.random() * 40;
+      this.dust.puff(at.x + sn * R, at.y + (Math.random() - 0.3) * R * 0.8, at.z + c * R, sn * sp, (Math.random() - 0.2) * 12, c * sp, R * (0.8 + Math.random() * 0.6), R * 0.05, 14 + Math.random() * 8, 0.6, 0.2, 0.35);
+    }
+    for (let k = 0; k < 3; k++) {
+      try {
+        ctx.damage?.debris.burst(_v.copy(at).add(_v2.set((Math.random() - 0.5) * R, (Math.random() - 0.5) * R * 0.5, (Math.random() - 0.5) * R)), { count: 14, size: Math.min(8, 2 + R * 0.04), look: 'wood', speed: 35 });
+      } catch {
+        /* pool full */
+      }
+    }
+    this.sfx('crack', at, s.H * 0.5);
+    this.sfx('groan', at.clone().setY(at.y + (s.H - y) * 0.4), s.H * 0.4);
+    // the crown shivers: leaves come down
+    this.leafBurst(b0.clone().add(_v.set(0, TRUNK_TOP * s.H, 0)), s.H * 0.08, 0.7);
+    const topLen = Math.max(0, TRUNK_TOP * s.H - y);
+    ctx.events.emit('titans.cut', { key: s.key, name: s.name, position: at, height: y, top: topLen });
+    ctx.features.chaos?.news?.(`${s.name}'s trunk is blown through ${(y / 1000).toFixed(1)} km up: ${(topLen / 1000).toFixed(1)} km of tree comes down`, 'BREAKING');
+    this.persistCut(t);
+  }
+
+  /** A D03 block of a cut titan landed: the crown's crater (W06) + leaves + dust, persistence, the far bands. */
+  cutDown(t: NearTitan, crown: THREE.Vector3 | null, _energy: number): void {
+    const { ctx } = this;
+    const s = t.site;
+    if (crown) {
+      let g = crown.y;
+      try {
+        g = ctx.world.groundHeightAt(crown.x, crown.z);
+      } catch {
+        /* streaming */
+      }
+      const S = TITANS.scar;
+      const cap = crownCap(t.layout);
+      if (S.on && ctx.terrain.addModifier && crown.y - g < cap * 1.2) {
+        const o = ctx.origin.offset;
+        const depth = Math.min(S.crownDepthMax, cap * S.crownDepthK * 0.8);
+        ctx.terrain.addModifier({ kind: 'crater', ax: crown.x + o.x, az: crown.z + o.z, r: cap * S.crownK * 0.8, depth, rim: depth * S.rimK, source: `titan ${s.name} crown` });
+      }
+      this.leafBurst(crown, cap * 1.1, 1);
+      this.landShow(t, crown.clone().setY(Math.min(crown.y, g + 20)), cap * 1.6, 1);
+      ctx.events.emit('titans.impact', { key: s.key, name: s.name, position: crown.clone(), length: Math.max(0, TRUNK_TOP * s.H - t.stumpY()), detached: t.detached });
+    }
+    this.persistCut(t);
+    const r = this.recs.get(s.key);
+    if (r) {
+      r.pin = Math.max(r.pin, 20);
+      r.cutY = t.stumpY();
+      r.top = t.topPose()?.clone() ?? null;
+    }
+    this.bandsDirty = true;
+  }
+
+  /** D03 restored a cut titan (D01 restore): it stands whole again. */
+  cutRestored(t: NearTitan): void {
+    const w = this.wrecked.get(t.site.key);
+    if (w) {
+      w.cut = null;
+      w.snapped.clear();
+      if (!w.fallen) this.wrecked.delete(t.site.key);
+    }
+    const r = this.recs.get(t.site.key);
+    if (r) {
+      r.cutY = Infinity;
+      r.top = null;
+      r.snapped.clear();
+    }
+    this.bandsDirty = true;
+  }
+
+  /** The base fell's crown broke the sound barrier: vapour cone, an air shock (F02), D03's boom event (F11). */
+  boom(t: NearTitan, pos: THREE.Vector3, vel: THREE.Vector3): void {
+    const { ctx } = this;
+    const sp = vel.length();
+    const dir = vel.clone().multiplyScalar(1 / Math.max(1e-3, sp));
+    const mv = dir.clone().multiplyScalar(-Math.min(60, sp * 0.15));
+    for (let k = 0; k < 6; k++) {
+      try {
+        ctx.fx.mist?.(_v.copy(pos).addScaledVector(dir, -k * 30), mv, 40 + k * 14);
+      } catch {
+        /* fx */
+      }
+    }
+    try {
+      ctx.features.shockwave?.spawn({ position: pos.clone(), tier: 'medium', airOnly: true, damage: false, source: 'titans.boom' });
+    } catch {
+      /* F02 off */
+    }
+    ctx.events.emit('collapse.boom', { position: pos.clone(), speed: sp });
+    ctx.events.emit('toast', { text: `💥 SONIC BOOM · ${t.site.name}'s crown at ${Math.round(sp * 3.6)} km/h`, ms: 2600 });
+  }
+
+  private persistCut(t: NearTitan): void {
+    const key = t.site.key;
+    let w = this.wrecked.get(key);
+    if (!w) this.wrecked.set(key, (w = { fallen: null, snapped: new Set() }));
+    w.cut = t.cutSave();
+    const r = this.recs.get(key);
+    if (r) for (const i of r.snapped) w.snapped.add(i);
+  }
+
   canopyHit(_t: NearTitan, pos: THREE.Vector3, amount: number): void {
     this.leafBurst(pos, Math.min(400, 60 + amount * 0.01), Math.min(1, amount / 20000));
   }
@@ -726,7 +849,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
   list(n = 8): TitanRec[] {
     const p = this.camAbs();
     const out = [...this.recs.values()];
-    for (const r of out) r.d = Math.hypot(r.site.ax - p.x, r.site.az - p.z);
+    for (const r of out) r.d = len2(r.site.ax - p.x, r.site.az - p.z);
     out.sort((a, b) => a.d - b.d);
     return out.slice(0, n);
   }
@@ -740,7 +863,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     let bd = Infinity;
     for (const r of this.recs.values()) {
       if (filter && !filter(r.site)) continue;
-      const d = Math.hypot(r.site.ax - x, r.site.az - z);
+      const d = len2(r.site.ax - x, r.site.az - z);
       if (d < bd) {
         bd = d;
         best = r.site;
@@ -760,7 +883,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
             if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== ring) continue;
             const s = titanCell(i, j, seed);
             if (!s || (filter && !filter(s))) continue;
-            const d = Math.hypot(s.ax - cx, s.az - cz);
+            const d = len2(s.ax - cx, s.az - cz);
             if (d < bdd) {
               bdd = d;
               b = s;
@@ -783,7 +906,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
   stripDown(key: string): boolean {
     const w = this.wrecked.get(key);
     if (!w) return false;
-    if (w.fallen) return true;
+    if (w.fallen || w.cut?.strip) return true;
     const r = this.recs.get(key);
     const si = r?.layout.strip?.limb ?? -1;
     return si >= 0 && w.snapped.has(si);
@@ -806,9 +929,28 @@ export class TitansSystem implements FeatureSystem, NearHost {
     if (!n?.ready) return 'error: the titan is still loading, try again in a second';
     if (n.down) return `error: ${s.name} is already down`;
     if (n.falling) return `error: ${s.name} is already falling`;
-    if (!n.fell(dx, dz)) return 'error: it would not budge';
+    const cut = n.cut >= 0;
+    const stump = n.stumpY();
+    if (!n.fell(dx, dz)) return cut ? `error: nothing left of ${s.name}'s stump to topple` : 'error: it would not budge';
+    if (cut) return `${s.name}'s ${Math.round(stump)} m stump: the band above its foot is blown out and the rest topples toward ${compass(Math.atan2(dx, -dz))}`;
     const t = n.timeToTilt(1.4);
     return `${s.name} (${(s.H / 1000).toFixed(1)} km${s.city ? ', with its canopy city' : ''}) cracks and falls toward ${compass(Math.atan2(dx, -dz))}: the crown lands in ~${Math.round(t)} s`;
+  }
+
+  /**
+   * D03 cut: blow the trunk out at `share` × H (clamped to the cut zone, else the highest band still up below an
+   * earlier cut): the top drops onto the stump and topples toward (dx, dz).
+   */
+  cut(s: TitanSite, share: number, dx: number, dz: number): string {
+    if (!this.ctx.collapse || !TITANS.cut.on) return 'error: structural collapse (D03) is off: "titans fell" brings the whole tree down';
+    const n = this.prepare(s, 90);
+    if (!n?.ready) return 'error: the titan is still loading, try again in a second';
+    if (n.down || n.falling) return `error: ${s.name} is ${n.state}`;
+    const band = n.cutAt(share, dx, dz);
+    if (band < 0) return `error: nothing left to cut on ${s.name} (${n.state})`;
+    const [y0, y1] = n.bandRange(band);
+    const top = Math.max(0, TRUNK_TOP * s.H - y1);
+    return `${s.name}'s trunk is blown through ${Math.round(y0)}–${Math.round(y1)} m up: the top ${(top / 1000).toFixed(1)} km of tree drops onto the stump, then topples toward ${compass(Math.atan2(dx, -dz))} and lands leaning on it`;
   }
 
   /** Every titan standing again (D01 world restore / `titans restore`). */
@@ -816,11 +958,13 @@ export class TitansSystem implements FeatureSystem, NearHost {
     let n = 0;
     const o = this.ctx.origin.offset;
     for (const [key, r] of this.recs) {
-      if (near && Math.hypot(r.site.ax - o.x - near.x, r.site.az - o.z - near.z) > radius + r.site.H) continue;
+      if (near && len2(r.site.ax - o.x - near.x, r.site.az - o.z - near.z) > radius + r.site.H) continue;
       if (!this.wrecked.has(key) && !r.near?.falling) continue;
       this.wrecked.delete(key);
       r.fall = null;
       r.snapped.clear();
+      r.cutY = Infinity;
+      r.top = null;
       r.near?.restore();
       n++;
     }
@@ -941,6 +1085,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
       near: near.map((r) => ({ key: r.site.key, name: r.site.name, state: r.near!.state, detached: r.near!.detached, buildings: r.near!.buildings })),
       nearest: nearest ? { key: nearest.site.key, name: nearest.site.name, km: +(nearest.d / 1000).toFixed(2), height: Math.round(nearest.site.H), city: nearest.site.city } : null,
       fallen: [...this.wrecked.values()].filter((w) => w.fallen).length,
+      cut: [...this.wrecked.values()].filter((w) => w.cut).length,
       dominoes: this.dominoes.length,
       landmarks: this.landmarks.counts,
     };
@@ -971,6 +1116,15 @@ export class TitansSystem implements FeatureSystem, NearHost {
   }
 }
 
+/** The far bands' pose of a saved cut's top (its lowest band still drawn). */
+function topOf(c: TitanCut): THREE.Matrix4 | null {
+  for (let k = c.band; k <= c.nb; k++) {
+    const a = c.poses[k];
+    if (a && a.length === 16) return new THREE.Matrix4().fromArray(a);
+  }
+  return null;
+}
+
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 /** Compass word of a bearing (rad, 0 = north = −Z, clockwise). */
 export function compass(b: number): string {
@@ -986,5 +1140,7 @@ declare module '../../core/events' {
     'titans.impact': { key: string; name: string; position: THREE.Vector3; length: number; detached: number };
     /** B16: a limb snapped at the trunk (LOCAL socket point). */
     'titans.snap': { key: string; limb: number; position: THREE.Vector3 };
+    /** B16 × D03: a trunk band was blown out (LOCAL wound point, its height and the length of the top coming down, m). */
+    'titans.cut': { key: string; name: string; position: THREE.Vector3; height: number; top: number };
   }
 }

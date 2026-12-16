@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { setUpdateRange } from '../../core/nogc';
 
 /**
  * F04 meteor visuals, two draw calls for every rock in the sky (meteors, airburst fragments, burning ejecta):
@@ -375,19 +376,16 @@ export class MeteorMesh {
     this.rocks.count = nr;
     this.rocks.visible = nr > 0;
     if (nr > 0) {
-      this.rocks.instanceMatrix.clearUpdateRanges();
-      this.rocks.instanceMatrix.addUpdateRange(0, nr * 16);
+      setUpdateRange(this.rocks.instanceMatrix, nr * 16);
       this.rocks.instanceMatrix.needsUpdate = true;
-      this.heat.clearUpdateRanges();
-      this.heat.addUpdateRange(0, nr * 4);
+      setUpdateRange(this.heat, nr * 4);
       this.heat.needsUpdate = true;
     }
     this.sheathGeo.instanceCount = ns;
     this.sheath.visible = ns > 0;
     if (ns > 0) {
       for (const a of [this.iPos, this.iDir, this.iLook]) {
-        a.clearUpdateRanges();
-        a.addUpdateRange(0, ns * 4);
+        setUpdateRange(a, ns * 4);
         a.needsUpdate = true;
       }
     }

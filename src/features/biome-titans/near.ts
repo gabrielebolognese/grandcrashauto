@@ -4,13 +4,15 @@ import { G, groups, RAPIER as R } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { deckGeo } from '../../terrain/titans/city';
 import { limbPoint, RECIPE_ASPECT, trunkRadius, TRUNK_TOP, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
-import { blobGeo, Geo, limbGeo, rootGeo, trunkGeo } from '../../terrain/titans/mesh';
+import { blobGeo, Geo, limbGeo, rootGeo, trunkBandGeo } from '../../terrain/titans/mesh';
 import type { DamageHit, DestructibleHandle, DestructiblePart } from '../damage/types';
+import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
 import { TITANS } from './config';
 import { CargoLift, type LiftHost } from './lift';
 import { titanRoadJob } from '../../terrain/titans/road';
 import { roadDistance, SpiralRoad, type RoadPath } from './spiralRoad';
 import { crownCap, cutScar, FALL_N, landTilt, newScarPlan, planScar } from './scar';
+import { len2 } from '../../core/math';
 
 /**
  * B16 · One titan at full detail (within ~3 km): ONE BatchedMesh (trunk + crown + ring decks, the roots, every limb
@@ -22,9 +24,32 @@ import { crownCap, cutScar, FALL_N, landTilt, newScarPlan, planScar } from './sc
  *    15° and rain down, the crown slams into the forest (the host's landing show), then it lies there (fixed again)
  *    in the bed it ploughed (W06 trench + crown crater: scar.ts);
  *  - SNAP: a limb hinges down at its socket, tears free, tumbles and spears into the forest floor; its deck's
- *    buildings slide off; it may tear the limbs below it off too.
+ *    buildings slide off; it may tear the limbs below it off too;
+ *  - CUT (D03, ctx.collapse): the trunk is drawn as bands (foot, `cut.bands` cut bands between cut.lo and cut.hi × H,
+ *    the upper trunk) + the crown, registered as ONE D03 structure (a segment per band, the crown on top; each band's
+ *    hull colliders bound to its segment). Blow a cut band out and D03 drops the top onto the stump, topples it away
+ *    from the hit and lands it leaning on the stump (sweep crush, sonic boom, landing show, F02 ring): we draw what it
+ *    writes (`bandPose`, titan frame) and ride limbs / decks / buildings / the lift on it. The base fell stays ours
+ *    (scars, landing tilt); a cut titan's stump falls through D03 (`fell` → topple from band 1). Fallback without
+ *    D03: bands drawn at rest, nothing to cut.
  * Frame: the mesh sits at the titan's base (LOCAL, top-level: core shifts it); every pose is relative to the base.
  */
+
+/** A cut titan's saved state (B16 persistence until a world restore): the bands D03 moved, where they lie. */
+export interface TitanCut {
+  /** Band count when saved (a config change since = ignored). */
+  nb: number;
+  /** Lowest band D03 moved (everything from it up lies in the forest). */
+  band: number;
+  /** Stump height (m above the base): the far bands draw the trunk that high. */
+  y: number;
+  /** Bands blown out (hidden). */
+  hidden: number[];
+  /** Band index (crown = nb) → its landed pose (titan frame, 16 floats). */
+  poses: Record<number, number[]>;
+  /** The branch airstrip's limb rode the top down. */
+  strip: boolean;
+}
 
 export interface NearHost {
   readonly ctx: GameContext;
@@ -40,6 +65,14 @@ export interface NearHost {
   canopyHit(t: NearTitan, pos: THREE.Vector3, amount: number): void;
   sfx(kind: 'groan' | 'crack' | 'land', pos: THREE.Vector3, size: number): void;
   dustAt(pos: THREE.Vector3, size: number, up: number): void;
+  /** D03 blew a band out: the stump now ends `y` m above the base, the top starts down. */
+  cutStart(t: NearTitan, y: number): void;
+  /** A D03 block of this titan landed (LOCAL crown point when the crown came down with it, else null). */
+  cutDown(t: NearTitan, crown: THREE.Vector3 | null, energy: number): void;
+  /** D03 restored the structure (D01 restore): forget the saved cut. */
+  cutRestored(t: NearTitan): void;
+  /** The falling crown broke the sound barrier (LOCAL point, velocity m/s). */
+  boom(t: NearTitan, pos: THREE.Vector3, vel: THREE.Vector3): void;
 }
 
 const ST_STAND = 0;
@@ -69,6 +102,8 @@ interface Bld {
   yaw: number;
   /** -1 trunk, else the limb index it stands on. */
   on: number;
+  /** Trunk band it rides (its deck's band, or its limb's). */
+  band: number;
   free: Free | null;
   col: RAPIER.Collider | null;
   gone: boolean;
@@ -120,7 +155,6 @@ export class NearTitan {
   private wreck: RAPIER.RigidBody | null = null;
   handle: DestructibleHandle | null = null;
   ready = false;
-  private trunkId = -1;
   private limbs: Limb[] = [];
   private blds: Bld[] = [];
   private bldCols = 0;
@@ -161,6 +195,42 @@ export class NearTitan {
   private readonly scar = newScarPlan();
   private scarCut = true;
   private pits = 0;
+  // ── D03 cuts: the trunk in bands (foot, cut bands, upper trunk) + the crown (index nb) ──
+  /** Band boundaries (m above the base), nb + 1 values. */
+  private bandY: number[] = [];
+  /** Bands (the crown is index nb in the per-band arrays below). */
+  nb = 0;
+  private nCut = 0;
+  private bandIds: number[] = [];
+  private crownId = -1;
+  private crownY = 0;
+  /** Rest → current pose of each band (titan frame) while D03 moves it, the one before, its rotation. */
+  private bandPose: THREE.Matrix4[] = [];
+  private bandPrev: THREE.Matrix4[] = [];
+  private bandQ: THREE.Quaternion[] = [];
+  private bandHidden = new Uint8Array(0);
+  /** Each band's trunk-hull / deck colliders (handles: D03 switches them off when the band moves or breaks). */
+  private bandCols: number[][] = [];
+  private limbBand = new Int16Array(0);
+  private liftBand = 0;
+  /** D03 structure (null: no ctx.collapse, felled by us, or nothing left to cut). Segment i → band segBand[i]. */
+  private st03: StructureHandle | null = null;
+  private segBand: number[] = [];
+  /** Lowest band D03 moved (-1 = uncut): bands ≥ cut use bandPose. */
+  cut = -1;
+  /** D03 blocks of this titan in the air, the lowest band of the latest one. */
+  private cutBlocks = 0;
+  private cutMoving = 0;
+  private bandMoved = false;
+  private cutRestorePending = false;
+  /** Unregistering from D03 (restore / dispose / our own fell): its last writes are ignored. */
+  private dropping = false;
+  /** Limbs that got a lying capsule on a cut top already. */
+  private limbLying = new Uint8Array(0);
+  private lastDt = 1 / 60;
+  /** The base fell's crown broke the sound barrier already. */
+  private boomed = false;
+  private tipR = 0;
 
   constructor(private host: NearHost, readonly site: TitanSite, readonly layout: TitanLayout, readonly baseY: number, readonly tint: THREE.Color, readonly leafTint: THREE.Color) {}
 
@@ -171,7 +241,7 @@ export class NearTitan {
   }
 
   get falling(): boolean {
-    return this.st === ST_CRACK || this.st === ST_FALL;
+    return this.st === ST_CRACK || this.st === ST_FALL || this.cutBlocks > 0;
   }
 
   get down(): boolean {
@@ -179,24 +249,81 @@ export class NearTitan {
   }
 
   get state(): string {
+    if (this.st === ST_STAND && this.cut >= 0) return this.cutBlocks > 0 ? 'top falling' : `cut ${Math.round(this.stumpY())} m up`;
     return ['standing', 'cracking', 'falling', 'down'][this.st];
+  }
+
+  /** Band index of a height (m above the base; above the trunk = the upper band). */
+  bandOf(y: number): number {
+    const Y = this.bandY;
+    for (let k = this.nb - 1; k > 0; k--) if (y >= Y[k]) return k;
+    return 0;
+  }
+
+  /** Pose of what rides band `band` (titan frame): D03's once that band moved, else the trunk's. */
+  private poseOf(band: number): THREE.Matrix4 {
+    return this.cut >= 0 && band >= this.cut ? this.bandPose[band] : this.pose;
+  }
+
+  private poseQOf(band: number): THREE.Quaternion {
+    return this.cut >= 0 && band >= this.cut ? this.bandQ[band] : this.poseQ;
+  }
+
+  /** Does band `band` (or a limb socketed in it) ride a cut-off top? */
+  private onTop(band: number): boolean {
+    return this.cut >= 0 && band >= this.cut;
+  }
+
+  /** Height of the standing stump's top (m above the base; the whole trunk when uncut). */
+  stumpY(): number {
+    if (this.cut < 0) return TRUNK_TOP * this.site.H;
+    let k = this.cut - 1;
+    while (k > 0 && this.bandHidden[k]) k--;
+    return this.bandY[k + 1];
   }
 
   // ─────────────────────────────── build (sliced) ───────────────────────────────
   /** Generator: yields between heavy steps (the host runs it inside ctx.tasks). `fallen` / `snapped` restore state. */
-  *build(fallen: { dirX: number; dirZ: number; theta: number } | null, snapped: ReadonlySet<number>): Generator<void, void, void> {
+  *build(fallen: { dirX: number; dirZ: number; theta: number } | null, snapped: ReadonlySet<number>, cutSave: TitanCut | null = null): Generator<void, void, void> {
     const { ctx } = this.host;
     const s = this.site;
     const L = this.layout;
     const H = s.H;
     const seed = s.seed;
-    // trunk + crown clusters + ring decks
-    const gt = new Geo();
-    trunkGeo(gt, H, s.R0, L.roots.map((r) => r.az), 48, 44, seed);
-    yield;
-    for (const b of L.blobs) if (b.limb < 0) blobGeo(gt, b, 4, 1, seed + Math.round(b.y));
-    for (const d of L.decks) if (d.kind === 'ring' || d.kind === 'top') deckGeo(gt, d, trunkRadius(s.R0, H, d.y), 0);
-    const geoTrunk = gt.toGeometry();
+    // D03 bands: the foot (with the flare), the cut bands, the upper trunk; the crown is its own instance
+    const C = TITANS.cut;
+    const nCut = Math.max(1, Math.min(12, Math.round(C.bands) || 1));
+    const lo = THREE.MathUtils.clamp(C.lo, 0.05, 0.6);
+    const hi = THREE.MathUtils.clamp(C.hi, lo + 0.05, 0.8);
+    this.bandY = [-0.03 * H, lo * H];
+    for (let k = 1; k <= nCut; k++) this.bandY.push((lo + ((hi - lo) * k) / nCut) * H);
+    this.bandY.push(TRUNK_TOP * H);
+    this.nCut = nCut;
+    const nb = (this.nb = this.bandY.length - 1);
+    for (let k = 0; k <= nb; k++) {
+      this.bandPose.push(new THREE.Matrix4());
+      this.bandPrev.push(new THREE.Matrix4());
+      this.bandQ.push(new THREE.Quaternion());
+      this.bandCols.push([]);
+    }
+    this.bandHidden = new Uint8Array(nb + 1);
+    this.limbBand = new Int16Array(L.limbs.length);
+    this.limbLying = new Uint8Array(L.limbs.length);
+    for (let i = 0; i < L.limbs.length; i++) this.limbBand[i] = this.bandOf(L.limbs[i].y);
+    this.crownY = TRUNK_TOP * H + crownCap(L) * 0.25;
+    // trunk bands (+ the ring / top decks they carry): splintered heartwood caps at every joint, hidden while it stands
+    const rootAz = L.roots.map((r) => r.az);
+    const geoBands: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < nb; k++) {
+      const gb = new Geo();
+      trunkBandGeo(gb, H, s.R0, rootAz, 48, 44, seed, this.bandY[k], this.bandY[k + 1], k > 0, k < nb - 1);
+      for (const d of L.decks) if ((d.kind === 'ring' || d.kind === 'top') && this.bandOf(d.y) === k) deckGeo(gb, d, trunkRadius(s.R0, H, d.y), 0);
+      geoBands.push(gb.toGeometry());
+      if (k % 3 === 2) yield;
+    }
+    const gcr = new Geo();
+    for (const b of L.blobs) if (b.limb < 0) blobGeo(gcr, b, 4, 1, seed + Math.round(b.y));
+    const geoCrown = gcr.count ? gcr.toGeometry() : null;
     yield;
     const gr = new Geo();
     for (const r of L.roots) rootGeo(gr, H, s.R0, r, 12, 14);
@@ -232,12 +359,12 @@ export class NearTitan {
     const recipes = this.host.recipes;
     let nv = 0;
     let ni = 0;
-    const all = [geoTrunk, geoRoots, ...geoLimbs, ...recipes, ...(liftGeos ? [liftGeos.fixed, liftGeos.platform, liftGeos.cables] : [])];
+    const all = [...geoBands, ...(geoCrown ? [geoCrown] : []), geoRoots, ...geoLimbs, ...recipes, ...(liftGeos ? [liftGeos.fixed, liftGeos.platform, liftGeos.cables] : [])];
     for (const g of all) {
       nv += g.getAttribute('position').count;
       ni += g.getIndex()!.count;
     }
-    const maxInst = 2 + geoLimbs.length + L.buildings.length + 5;
+    const maxInst = nb + 2 + geoLimbs.length + L.buildings.length + 5;
     const mesh = new THREE.BatchedMesh(maxInst, nv, ni, this.host.material);
     mesh.name = `titans.near.${s.key}`;
     mesh.userData.owner = 'titans';
@@ -245,16 +372,25 @@ export class NearTitan {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.sortObjects = false;
-    const gidTrunk = mesh.addGeometry(geoTrunk);
+    const gidBands = geoBands.map((g) => mesh.addGeometry(g));
+    const gidCrown = geoCrown ? mesh.addGeometry(geoCrown) : -1;
     const gidRoots = mesh.addGeometry(geoRoots);
     const gidLimbs = geoLimbs.map((g) => mesh.addGeometry(g));
     const gidRec = recipes.map((g) => mesh.addGeometry(g));
     // the unique geometries are copied into the batch: free them now
-    geoTrunk.dispose();
+    for (const g of geoBands) g.dispose();
+    geoCrown?.dispose();
     geoRoots.dispose();
     for (const g of geoLimbs) g.dispose();
-    this.trunkId = mesh.addInstance(gidTrunk);
-    mesh.setColorAt(this.trunkId, this.tint);
+    for (const gid of gidBands) {
+      const id = mesh.addInstance(gid);
+      mesh.setColorAt(id, this.tint);
+      this.bandIds.push(id);
+    }
+    if (gidCrown >= 0) {
+      this.crownId = mesh.addInstance(gidCrown);
+      mesh.setColorAt(this.crownId, this.tint);
+    }
     const rootId = mesh.addInstance(gidRoots);
     mesh.setColorAt(rootId, this.tint);
     for (let i = 0; i < gidLimbs.length; i++) {
@@ -288,11 +424,13 @@ export class NearTitan {
       const h = b.s * RECIPE_ASPECT[b.recipe];
       const rest = new THREE.Matrix4().compose(_v.set(b.x, b.y, b.z), _q.setFromAxisAngle(UP, b.yaw), _s.set(b.s, b.s, b.s));
       const deck = L.decks[b.deck];
+      const on = deck ? deck.limb : -1;
       this.blds.push({
         id, rest, c: new THREE.Vector3(b.x, b.y + h / 2, b.z), half: new THREE.Vector3(b.s / 2, h / 2, b.s / 2), yaw: b.yaw,
-        on: deck ? deck.limb : -1, free: null, col: null, gone: false,
+        on, band: on >= 0 ? this.limbBand[on] : this.bandOf(b.y), free: null, col: null, gone: false,
       });
     }
+    if (this.lift) this.liftBand = this.bandOf(this.lift.yBot);
     this.mesh = mesh;
     this.base(mesh.position);
     mesh.updateMatrix();
@@ -309,6 +447,9 @@ export class NearTitan {
     // restore persisted damage
     for (const i of snapped) this.hideLimb(i);
     if (fallen) this.setDown(fallen.dirX, fallen.dirZ, fallen.theta);
+    else if (cutSave) this.applyCut(cutSave);
+    // D03: what still stands can be cut
+    this.registerD03();
     this.writeAll();
     this.ready = true;
   }
@@ -330,8 +471,14 @@ export class NearTitan {
       ctx.physics.tag(c, { kind: 'building', material: 'wood' });
       return c;
     };
-    // trunk: frustum hulls (denser at the flare)
-    const ys = [-0.03, 0, 0.012, 0.03, 0.06, 0.12, 0.25, 0.42, 0.62, 0.8, TRUNK_TOP - 0.01].map((u) => u * H);
+    // trunk: frustum hulls (denser at the flare), one per cut band: each band's hulls are its D03 segment's colliders
+    for (const a of this.bandCols) a.length = 0;
+    const Y = this.bandY;
+    const ys: number[] = [];
+    for (const u of [-0.03, 0, 0.012, 0.03, 0.06, 0.1]) if (u * H < Y[1] - 10) ys.push(u * H);
+    for (let k = 1; k < Y.length - 1; k++) ys.push(Y[k]);
+    for (const u of [0.62, 0.8]) if (u * H > Y[Y.length - 2] + 20) ys.push(u * H);
+    ys.push((TRUNK_TOP - 0.01) * H);
     for (let k = 0; k + 1 < ys.length; k++) {
       const y0 = ys[k], y1 = ys[k + 1];
       const r0 = trunkRadius(s.R0, H, y0) * (y0 < 0.03 * H ? 1.12 : 1);
@@ -342,7 +489,8 @@ export class NearTitan {
         pts.set([Math.sin(a) * r0, y0, Math.cos(a) * r0], i * 3);
         pts.set([Math.sin(a) * r1, y1, Math.cos(a) * r1], 36 + i * 3);
       }
-      add(R.ColliderDesc.convexHull(pts));
+      const c = add(R.ColliderDesc.convexHull(pts));
+      if (c) this.bandCols[this.bandOf((y0 + y1) / 2)]?.push(c.handle);
     }
     // roots: two capsules each
     for (const r of L.roots) {
@@ -367,7 +515,8 @@ export class NearTitan {
     // decks
     for (const d of L.decks) {
       if (d.kind === 'ring' || d.kind === 'top') {
-        add(R.ColliderDesc.cylinder(4, d.r).setTranslation(0, d.y - 4, 0));
+        const c = add(R.ColliderDesc.cylinder(4, d.r).setTranslation(0, d.y - 4, 0));
+        if (c) this.bandCols[this.bandOf(d.y)]?.push(c.handle);
       } else {
         const c = add(R.ColliderDesc.cuboid(d.hw, 4, d.hl).setTranslation(d.cx, d.y - (d.kind === 'strip' ? 4.4 : 4), d.cz).setRotation(yawQ(d.az)));
         if (c && d.limb >= 0) this.limbs[d.limb].cols.push(c);
@@ -417,7 +566,7 @@ export class NearTitan {
       });
     }
     let maxR = 0;
-    for (const l of L.limbs) maxR = Math.max(maxR, Math.hypot(l.p2[0], l.p2[2]));
+    for (const l of L.limbs) maxR = Math.max(maxR, len2(l.p2[0], l.p2[2]));
     try {
       this.handle = dmg.register({
         kind: 'tree', material: 'wood', center, half: new THREE.Vector3(maxR + 50, 0.5 * H, maxR + 50), yaw: 0, hp: Infinity,
@@ -429,6 +578,314 @@ export class NearTitan {
     } catch {
       this.handle = null;
     }
+  }
+
+  // ─────────────────────────────── D03 cuts ───────────────────────────────
+  /**
+   * The standing trunk as ONE D03 structure: a segment per standing band (foot and upper trunk unbreakable: the base
+   * is our own fell, a top shorter than its stump would hang off the hinge), the crown on top while it is still on
+   * the tree. Each band's hulls + deck slabs are its segment's colliders.
+   */
+  private registerD03(): void {
+    const C = this.host.ctx.collapse;
+    if (!C || !TITANS.cut.on || this.st !== ST_STAND || this.st03 || !this.nb) return;
+    // bands standing: below the cut, minus the ones blown out
+    let top = this.cut >= 0 ? this.cut : this.nb;
+    while (top > 0 && this.bandHidden[top - 1]) top--;
+    if (top < 2) return; // the foot alone: nothing left to cut
+    const s = this.site;
+    const H = s.H;
+    const T = TITANS.cut;
+    const b0 = this.base(new THREE.Vector3());
+    const segs: SegmentDef[] = [];
+    const links: LinkDef[] = [];
+    this.segBand.length = 0;
+    let mass = 0;
+    for (let k = 0; k < top; k++) {
+      const y0 = this.bandY[k], y1 = this.bandY[k + 1];
+      const ym = (y0 + y1) / 2;
+      const r = trunkRadius(s.R0, H, Math.max(0, k === 0 ? 0.25 * y1 : ym)) * 0.92;
+      const m = T.density * Math.PI * r * r * (y1 - y0);
+      mass += k > 0 ? m : 0;
+      segs.push({
+        center: new THREE.Vector3(b0.x, b0.y + ym, b0.z),
+        half: new THREE.Vector3(r, (y1 - y0) / 2, r),
+        mass: m,
+        hp: k >= 1 && k <= this.nCut ? T.hp * (r / s.R0) * (r / s.R0) : Infinity,
+        material: 'wood',
+        write: this.d03Write,
+        colliders: this.bandCols[k].length ? this.bandCols[k].slice() : undefined,
+      });
+      this.segBand.push(k);
+      links.push({ a: k - 1, b: k, strength: 1 });
+    }
+    if (top === this.nb && this.crownId >= 0 && !this.bandHidden[this.nb]) {
+      const cap = crownCap(this.layout);
+      const cr = Math.max(20, cap * T.crown);
+      segs.push({
+        center: new THREE.Vector3(b0.x, b0.y + this.crownY, b0.z),
+        half: new THREE.Vector3(cr, cr * 0.75, cr),
+        mass: mass * 0.18,
+        hp: Infinity,
+        material: 'foliage',
+        write: this.d03Write,
+      });
+      this.segBand.push(this.nb);
+      links.push({ a: top - 1, b: segs.length - 1, strength: 1 });
+    }
+    try {
+      this.st03 = C.register({
+        name: `titan ${s.name}`, kind: 'tree', damageKind: 'tree', segments: segs, links, mode: 'kinematic', color: 0x6a4a32, debrisLook: 'wood',
+        onFall: (members) => this.onCutFall(members),
+        onLand: (p, energy) => this.onCutLand(p, energy),
+        onRestore: () => this.onCutRestore(),
+      });
+    } catch (err) {
+      console.warn('[titans] D03 registration failed', err);
+      this.st03 = null;
+    }
+  }
+
+  private dropD03(): void {
+    const h = this.st03;
+    this.st03 = null;
+    if (!h) return;
+    this.dropping = true;
+    try {
+      h.unregister();
+    } catch {
+      /* D03 gone */
+    } finally {
+      this.dropping = false;
+    }
+  }
+
+  /** D03 → us: segment i's frame (LOCAL, no scale) or null (blown out). Stored as the band's pose in the titan frame. */
+  private readonly d03Write = (i: number, m: THREE.Matrix4 | null): void => {
+    const band = this.segBand[i];
+    if (band === undefined || !this.mesh || this.dropping) return;
+    if (!m) {
+      this.hideBand(band);
+      return;
+    }
+    const b0 = this.base(_v3);
+    const ym = band === this.nb ? this.crownY : (this.bandY[band] + this.bandY[band + 1]) / 2;
+    const P = this.bandPose[band];
+    this.bandPrev[band].copy(P);
+    // titan frame: T(−b0) · m · T(0, −ym, 0)
+    P.copy(m);
+    const e = P.elements;
+    e[12] -= b0.x;
+    e[13] -= b0.y;
+    e[14] -= b0.z;
+    P.multiply(_m.makeTranslation(0, -ym, 0));
+    this.bandQ[band].setFromRotationMatrix(P);
+    this.bandMoved = true;
+  };
+
+  /** A band is gone (blown out / its landed piece destroyed): it and whatever rides it. */
+  private hideBand(band: number, quiet = false): void {
+    if (this.bandHidden[band] || !this.mesh) return;
+    this.bandHidden[band] = 1;
+    const id = band === this.nb ? this.crownId : this.bandIds[band];
+    if (id >= 0) this.mesh.setVisibleAt(id, false);
+    for (const b of this.blds) if (!b.free && !b.gone && (b.on < 0 ? b.band === band : this.limbs[b.on]?.st === 0 && this.limbBand[b.on] === band)) this.hideBld(b);
+    for (let i = 0; i < this.limbs.length; i++) if (this.limbs[i].st === 0 && this.limbBand[i] === band) this.hideLimb(i);
+    if (!quiet && band > 0 && band < this.nb) {
+      // splinters + dust where it was
+      const b0 = this.base(_v3);
+      const ym = (this.bandY[band] + this.bandY[band + 1]) / 2;
+      _v.set(0, ym, 0).applyMatrix4(this.poseOf(band)).add(b0);
+      this.host.dustAt(_v, trunkRadius(this.site.R0, this.site.H, ym) * 2.2, 10);
+    }
+  }
+
+  /** A D03 block starts down (members = segment indices). */
+  private onCutFall(members: number[]): void {
+    let lo = Infinity;
+    for (const i of members) {
+      const b = this.segBand[i];
+      if (b !== undefined && b < lo) lo = b;
+    }
+    if (!(lo < Infinity)) return;
+    if (this.cut < 0 || lo < this.cut) this.cut = lo;
+    this.cutBlocks++;
+    this.cutMoving = lo;
+    this.detachAcc = 0;
+    const w = this.host.ctx.physics.world;
+    // limbs riding the block: their colliders + D01 parts go (they ride the top down)
+    for (let i = 0; i < this.limbs.length; i++) {
+      const l = this.limbs[i];
+      if (l.st !== 0 || this.limbBand[i] < lo) continue;
+      for (const c of l.cols) if (c.isValid()) w.removeCollider(c, false);
+      l.cols.length = 0;
+      l.snapIn = -1;
+      if (this.handle?.partHp && l.part < this.handle.partHp.length) this.handle.partHp[l.part] = 0;
+      if (this.layout.limbs[i].strip) this.dropStrip();
+    }
+    for (const b of this.blds) {
+      if (b.free || b.gone || !this.rides(b, lo)) continue;
+      if (b.col?.isValid()) w.removeCollider(b.col, false);
+      if (b.col) this.bldCols--;
+      b.col = null;
+    }
+    if (this.lift && this.liftBand >= lo) {
+      this.lift.cut();
+      this.lift.dropStatic();
+    }
+    const yCut = this.stumpY();
+    this.road?.cutAbove(yCut);
+    this.host.cutStart(this, yCut);
+  }
+
+  /** Does building b ride band ≥ lo (its deck on the trunk, or a limb still on the tree socketed there)? */
+  private rides(b: Bld, lo: number): boolean {
+    if (b.on < 0) return b.band >= lo;
+    return this.limbs[b.on]?.st === 0 && this.limbBand[b.on] >= lo;
+  }
+
+  /** A D03 block landed: what still rode it lets go, limbs get lying colliders, the host's show + persistence. */
+  private onCutLand(_p: THREE.Vector3, energy: number): void {
+    this.cutBlocks = Math.max(0, this.cutBlocks - 1);
+    const lo = this.cutMoving;
+    for (const b of this.blds) if (!b.free && !b.gone && this.rides(b, lo)) this.detachBld(b, true);
+    this.lyingColliders(lo, false);
+    let crown: THREE.Vector3 | null = null;
+    if (this.crownId >= 0 && !this.bandHidden[this.nb] && this.onTop(this.nb)) {
+      crown = new THREE.Vector3(0, this.crownY, 0).applyMatrix4(this.bandPose[this.nb]).add(this.base(_v3));
+    }
+    this.bandMoved = true;
+    this.host.cutDown(this, crown, energy);
+  }
+
+  /** D03 put the structure back (D01 restore): the whole titan stands again (deferred out of D03's loop). */
+  private onCutRestore(): void {
+    if (this.cutRestorePending) return;
+    this.cutRestorePending = true;
+    queueMicrotask(() => {
+      this.cutRestorePending = false;
+      if (!this.mesh || (this.cut < 0 && this.cutBlocks === 0)) return;
+      this.restore();
+      this.host.cutRestored(this);
+    });
+  }
+
+  /**
+   * Fixed colliders for what lies in the forest (wreck body, titan frame): limbs that rode a cut top (lying capsules),
+   * plus the trunk bands + crown when D03 is not there for them (a rebuilt cut titan).
+   */
+  private lyingColliders(lo: number, trunk: boolean): void {
+    const wb = this.wreck;
+    if (!wb) return;
+    const { ctx } = this.host;
+    const b0 = this.base(_v3);
+    const w0 = wb.translation();
+    const dx = b0.x - w0.x, dy = b0.y - w0.y, dz = b0.z - w0.z;
+    const add = (desc: RAPIER.ColliderDesc | null) => {
+      if (!desc) return;
+      desc.setCollisionGroups(groups(G.WORLD, G.ALL)).setFriction(0.9);
+      const c = ctx.physics.world.createCollider(desc, wb);
+      ctx.physics.tag(c, { kind: 'building', material: 'wood' });
+    };
+    for (let i = 0; i < this.limbs.length; i++) {
+      const l = this.limbs[i];
+      if (l.st !== 0 || this.limbLying[i] || this.limbBand[i] < lo || this.bandHidden[this.limbBand[i]]) continue;
+      this.limbLying[i] = 1;
+      const P = this.bandPose[this.limbBand[i]];
+      const L = this.layout.limbs[i];
+      const r0 = _v.copy(l.root).applyMatrix4(P);
+      const r1 = _v2.copy(l.tip).applyMatrix4(P);
+      add(capsule(r0.x + dx, r0.y + dy, r0.z + dz, r1.x + dx, r1.y + dy, r1.z + dz, Math.max(4, (L.r0 + L.r1) * 0.5)));
+    }
+    if (!trunk) return;
+    const s = this.site;
+    for (let k = lo; k <= this.nb; k++) {
+      if (this.bandHidden[k] || (k === this.nb && this.crownId < 0)) continue;
+      const crown = k === this.nb;
+      const ym = crown ? this.crownY : (this.bandY[k] + this.bandY[k + 1]) / 2;
+      const r = crown ? Math.max(20, crownCap(this.layout) * TITANS.cut.crown) : trunkRadius(s.R0, s.H, ym) * 0.92;
+      const hy = crown ? r * 0.75 : (this.bandY[k + 1] - this.bandY[k]) / 2;
+      const P = this.bandPose[k];
+      _v.set(0, ym, 0).applyMatrix4(P);
+      add(R.ColliderDesc.cuboid(r, hy, r).setTranslation(_v.x + dx, _v.y + dy, _v.z + dz).setRotation(this.bandQ[k]));
+    }
+  }
+
+  /** The saved cut (persistence): every moved band's pose, the blown-out bands. */
+  cutSave(): TitanCut | null {
+    if (this.cut < 0) return null;
+    const poses: Record<number, number[]> = {};
+    const hidden: number[] = [];
+    for (let k = 0; k <= this.nb; k++) {
+      if (this.bandHidden[k]) hidden.push(k);
+      else if (k >= this.cut) poses[k] = this.bandPose[k].toArray();
+    }
+    const si = this.layout.strip?.limb ?? -1;
+    return { nb: this.nb, band: this.cut, y: this.stumpY(), hidden, poses, strip: si >= 0 && this.limbBand[si] >= this.cut };
+  }
+
+  /** The pose of the cut-off top (titan frame) for the far bands: its lowest band's. */
+  topPose(): THREE.Matrix4 | null {
+    if (this.cut < 0) return null;
+    for (let k = this.cut; k <= this.nb; k++) if (!this.bandHidden[k]) return this.bandPose[k];
+    return null;
+  }
+
+  /** Rebuild a cut titan as it was left: the top lying where it landed (static), the stump standing. */
+  private applyCut(c: TitanCut): void {
+    if (c.nb !== this.nb || !(c.band > 0 && c.band <= this.nb)) return;
+    this.cut = c.band;
+    for (const k of c.hidden) if (k >= 0 && k <= this.nb) this.hideBand(k, true);
+    for (let k = c.band; k <= this.nb; k++) {
+      const a = c.poses[k];
+      if (!a || a.length !== 16) continue;
+      this.bandPose[k].fromArray(a);
+      this.bandPrev[k].copy(this.bandPose[k]);
+      this.bandQ[k].setFromRotationMatrix(this.bandPose[k]);
+    }
+    const w = this.host.ctx.physics.world;
+    // the standing hulls of the moved bands go, the lying pieces get boxes
+    for (let k = c.band; k < this.nb; k++) {
+      for (const h of this.bandCols[k]) {
+        const col = w.getCollider(h);
+        if (col) w.removeCollider(col, false);
+      }
+      this.bandCols[k].length = 0;
+    }
+    for (let i = 0; i < this.limbs.length; i++) {
+      const l = this.limbs[i];
+      if (l.st !== 0 || this.limbBand[i] < c.band) continue;
+      for (const col of l.cols) if (col.isValid()) w.removeCollider(col, false);
+      l.cols.length = 0;
+      if (this.handle?.partHp && l.part < this.handle.partHp.length) this.handle.partHp[l.part] = 0;
+    }
+    // the city on the top fell off on the way down
+    for (const b of this.blds) if (!b.gone && this.rides(b, c.band)) this.hideBld(b);
+    if (this.lift && this.liftBand >= c.band) {
+      this.lift.cut();
+      this.lift.dropStatic();
+    }
+    this.road?.cutAbove(c.y);
+    this.lyingColliders(c.band, true);
+  }
+
+  /** Cut the trunk at `share` × H (D03 topple of that band toward dx, dz). The band index, -1 = nothing to cut. */
+  cutAt(share: number, dx: number, dz: number): number {
+    const h = this.st03;
+    if (!this.ready || !h?.topple || this.st !== ST_STAND) return -1;
+    let band = THREE.MathUtils.clamp(this.bandOf(share * this.site.H), 1, this.nCut);
+    // a band that is still up (below an earlier cut)
+    let seg = this.segBand.indexOf(band);
+    while (band > 1 && (seg < 0 || !h.alive(seg))) seg = this.segBand.indexOf(--band);
+    if (seg < 0 || !h.alive(seg) || seg >= this.segBand.length - 1) return -1;
+    const l = len2(dx, dz) || 1;
+    h.topple(_v.set(dx / l, 0, dz / l), { segment: seg });
+    return band;
+  }
+
+  /** Height range (m) of band k. */
+  bandRange(k: number): [number, number] {
+    return [this.bandY[k] ?? 0, this.bandY[k + 1] ?? 0];
   }
 
   // ─────────────────────────────── damage ───────────────────────────────
@@ -451,7 +908,7 @@ export class NearTitan {
     if (!this.ready) return;
     if (part === 0) {
       let dx = hit.dir.x, dz = hit.dir.z;
-      const l = Math.hypot(dx, dz);
+      const l = len2(dx, dz);
       if (l < 0.1) {
         const a = Math.random() * Math.PI * 2;
         dx = Math.sin(a);
@@ -472,11 +929,26 @@ export class NearTitan {
   /** Start the fall toward (dirX, dirZ) (normalized here). False when it is already falling / down / not built. */
   fell(dirX: number, dirZ: number): boolean {
     if (!this.ready || this.st !== ST_STAND) return false;
-    const l = Math.hypot(dirX, dirZ) || 1;
+    const l = len2(dirX, dirZ) || 1;
+    if (this.cut >= 0) {
+      // a cut titan's stump: D03 blows out the band above the foot and topples the rest (our own fall, its scars and
+      // landing tilt are planned for a whole trunk)
+      const h = this.st03;
+      const seg = this.segBand.indexOf(1);
+      if (!h?.topple || seg < 0 || !h.alive(seg) || seg >= this.segBand.length - 1) return false;
+      h.topple(_v.set(dirX / l, 0, dirZ / l), { segment: seg });
+      return true;
+    }
+    // our own fall from here: D03 lets go of the trunk
+    this.dropD03();
     this.dirX = dirX / l;
     this.dirZ = dirZ / l;
     const s = this.site;
     const H = s.H;
+    this.boomed = false;
+    let tip = TRUNK_TOP * H;
+    for (const b of this.layout.blobs) if (b.limb < 0) tip = Math.max(tip, b.y + b.r * b.sy);
+    this.tipR = tip;
     this.axis.set(this.dirZ, 0, -this.dirX); // up × dir: +θ tilts the top toward dir
     this.pivot.set(this.dirX * s.R0 * 0.75, 0, this.dirZ * s.R0 * 0.75);
     // where the trunk meets the ground: the first contact along the fall line (hinge geometry: scar.ts)
@@ -546,7 +1018,7 @@ export class NearTitan {
 
   /** Lying pose at once (restored state / far records). */
   setDown(dirX: number, dirZ: number, theta: number): void {
-    const l = Math.hypot(dirX, dirZ) || 1;
+    const l = len2(dirX, dirZ) || 1;
     this.dirX = dirX / l;
     this.dirZ = dirZ / l;
     this.axis.set(this.dirZ, 0, -this.dirX);
@@ -556,6 +1028,7 @@ export class NearTitan {
     this.omega = 0;
     this.st = ST_DOWN;
     this.scarCut = true;
+    this.dropD03();
     this.handle?.unregister();
     this.handle = null;
     this.updatePose();
@@ -603,7 +1076,7 @@ export class NearTitan {
   /** Snap limb i at the trunk. False when it is already gone. */
   snap(i: number): boolean {
     const l = this.limbs[i];
-    if (!this.ready || !l || l.st !== 0) return false;
+    if (!this.ready || !l || l.st !== 0 || this.onTop(this.limbBand[i])) return false;
     const L = this.layout.limbs[i];
     if (L.strip) this.dropStrip();
     l.st = 1;
@@ -618,12 +1091,12 @@ export class NearTitan {
     l.cols.length = 0;
     if (this.handle?.partHp && l.part < this.handle.partHp.length) this.handle.partHp[l.part] = 0;
     const b0 = this.base(_v3);
-    _v.set(LP[0], LP[1], LP[2]).applyMatrix4(this.pose).add(b0);
+    _v.set(LP[0], LP[1], LP[2]).applyMatrix4(this.poseOf(this.limbBand[i])).add(b0);
     this.host.limbSnapped(this, i, _v);
     // limbs below may be torn off by it
     for (let k = 0; k < this.layout.limbs.length; k++) {
       const o = this.layout.limbs[k];
-      if (k === i || this.limbs[k].st !== 0 || o.strip || o.y >= L.y) continue;
+      if (k === i || this.limbs[k].st !== 0 || o.strip || o.y >= L.y || this.onTop(this.limbBand[k])) continue;
       let da = o.az - L.az;
       da -= Math.round(da / (Math.PI * 2)) * Math.PI * 2;
       if (Math.abs(da) > 0.55 || Math.random() > TITANS.limb.tear) continue;
@@ -644,7 +1117,9 @@ export class NearTitan {
     const b0 = this.base(_v3);
     for (const c of this.layout.blobs) {
       if (c.limb >= 0 && this.limbs[c.limb]?.st !== 0) continue;
-      _v.set(c.x, c.y, c.z).applyMatrix4(this.pose).add(b0);
+      const band = c.limb >= 0 ? this.limbBand[c.limb] : this.nb;
+      if (this.bandHidden[band]) continue;
+      _v.set(c.x, c.y, c.z).applyMatrix4(this.poseOf(band)).add(b0);
       const dx = (p.x - _v.x) / c.r, dy = (p.y - _v.y) / (c.r * c.sy), dz = (p.z - _v.z) / c.r;
       if (dx * dx + dy * dy + dz * dz < 0.8) return true;
     }
@@ -684,7 +1159,7 @@ export class NearTitan {
     let bd = Infinity;
     for (let i = 0; i < this.limbs.length; i++) {
       const l = this.limbs[i];
-      if (l.st !== 0 || (l.strip && !allowStrip)) continue;
+      if (l.st !== 0 || (l.strip && !allowStrip) || this.onTop(this.limbBand[i])) continue;
       limbPoint(this.layout.limbs[i], 0.5, LP);
       _v.set(LP[0], LP[1], LP[2]).applyMatrix4(this.pose).add(b0);
       const d = _v.distanceToSquared(p);
@@ -699,17 +1174,35 @@ export class NearTitan {
   /** LOCAL point on limb i at t (0 root … 1 tip). */
   limbPointLocal(i: number, t: number, out: THREE.Vector3): THREE.Vector3 {
     limbPoint(this.layout.limbs[i], t, LP);
-    return out.set(LP[0], LP[1], LP[2]).applyMatrix4(this.pose).add(this.base(_v3));
+    return out.set(LP[0], LP[1], LP[2]).applyMatrix4(this.poseOf(this.limbBand[i] ?? 0)).add(this.base(_v3));
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
   update(dt: number, focus: THREE.Vector3): void {
     if (!this.ready || !this.mesh) return;
     this.frame++;
+    this.lastDt = dt > 0 ? dt : this.lastDt;
     if (this.groanT > 0) this.groanT -= dt;
     const F = TITANS.fall;
     const H = this.site.H;
     let dirty = false;
+    // D03 moved bands this frame (its update runs before ours: postVehicle −5 < 3)
+    if (this.bandMoved) {
+      this.bandMoved = false;
+      dirty = true;
+    }
+    // a cut top on its way down: the city lets go past detachTilt, like on a whole fall
+    if (this.cutBlocks > 0) {
+      const q = this.bandQ[Math.min(this.nb, this.cutMoving)];
+      const tilt = 2 * Math.acos(Math.min(1, Math.abs(q.w)));
+      if (tilt > F.detachTilt) {
+        this.detachAcc += dt * (1.5 + 3 * (tilt - F.detachTilt));
+        while (this.detachAcc >= 0.05) {
+          this.detachAcc -= 0.05;
+          this.detachOneCut(this.cutMoving);
+        }
+      }
+    }
     // pending tears from a limb falling past
     for (let i = 0; i < this.limbs.length; i++) {
       const l = this.limbs[i];
@@ -771,6 +1264,14 @@ export class NearTitan {
       }
       this.updatePose();
       dirty = true;
+      // the crown's outer leaves through the sound barrier (the tallest titans; D03's boom event: F11's double crack)
+      if (!this.boomed && this.omega * this.tipR > F.boomSpeed) {
+        this.boomed = true;
+        const b0 = this.base(_v3);
+        const tip = new THREE.Vector3(0, this.tipR, 0).sub(this.pivot).applyQuaternion(this.poseQ).add(this.pivot);
+        const vel = new THREE.Vector3().crossVectors(_w.copy(this.axis), _v.copy(tip).sub(this.pivot)).multiplyScalar(this.omega);
+        this.host.boom(this, tip.add(b0), vel);
+      }
       // the branch airstrip (S02's airport on the strip limb) goes with the tree
       if (!this.stripDropped && this.theta > 0.05 && this.layout.strip) {
         this.stripDropped = true;
@@ -928,14 +1429,16 @@ export class NearTitan {
     l.st = 2;
     limbPoint(L, 0.4, LP);
     const c0 = new THREE.Vector3(LP[0], LP[1], LP[2]);
+    const P = this.poseOf(this.limbBand[i]);
+    const PQ = this.poseQOf(this.limbBand[i]);
     // current pose of the limb: trunk pose ∘ hinge (φ about the socket)
     _q.setFromAxisAngle(l.axis, l.phi);
-    _q2.copy(this.poseQ).multiply(_q);
+    _q2.copy(PQ).multiply(_q);
     // centre now: pose(pivot + Rφ (c0 − pivot))
-    const cNow = _v.copy(c0).sub(l.pivot).applyQuaternion(_q).add(l.pivot).applyMatrix4(this.pose);
+    const cNow = _v.copy(c0).sub(l.pivot).applyQuaternion(_q).add(l.pivot).applyMatrix4(P);
     // velocity: ω × r about the socket (hinge), plus the trunk's own swing
-    const r = _v2.copy(cNow).sub(_w.copy(l.pivot).applyMatrix4(this.pose));
-    const wv = _v3.copy(l.axis).applyQuaternion(this.poseQ).multiplyScalar(l.om);
+    const r = _v2.copy(cNow).sub(_w.copy(l.pivot).applyMatrix4(P));
+    const wv = _v3.copy(l.axis).applyQuaternion(PQ).multiplyScalar(l.om);
     const vel = new THREE.Vector3().crossVectors(wv, r);
     l.free = {
       p: cNow.clone(), q: _q2.clone(), v: vel, w: wv.clone().multiplyScalar(0.8).add(new THREE.Vector3((Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.06)),
@@ -960,19 +1463,37 @@ export class NearTitan {
     for (const b of this.blds) if (!b.free && !b.gone && b.on === limb) this.detachBld(b);
   }
 
-  private detachBld(b: Bld): void {
+  /** Detach one random building riding a D03 block (band ≥ lo). */
+  private detachOneCut(lo: number): void {
+    const cand = CAND;
+    cand.length = 0;
+    for (const b of this.blds) if (!b.free && !b.gone && this.rides(b, lo)) cand.push(b);
+    if (cand.length) this.detachBld(cand[Math.floor(Math.random() * cand.length)]);
+  }
+
+  /** `still` = no inherited velocity (a block that just landed: its last pose step is the landing jitter). */
+  private detachBld(b: Bld, still = false): void {
     // current pose (titan frame) of the building's centre and its velocity from the motion it rides
-    const M = this.bodyPose(b.on, _m2);
+    const band = b.on >= 0 ? this.limbBand[b.on] : b.band;
+    const M = this.bodyPose(b.on, _m2, b.band);
     const p = b.c.clone().applyMatrix4(M);
     const q = new THREE.Quaternion().setFromRotationMatrix(_m.extractRotation(M)).multiply(_q.setFromAxisAngle(UP, b.yaw));
     const v = new THREE.Vector3();
-    if (b.on < 0 || this.limbs[b.on]?.st === 0) {
+    const attached = b.on < 0 || this.limbs[b.on]?.st === 0;
+    if (still) {
+      /* it slides off where it lies */
+    } else if (attached && this.onTop(band)) {
+      // a D03 block carries it: its velocity from the block's last two poses
+      _v.copy(b.c).applyMatrix4(this.bandPrev[band]);
+      v.copy(p).sub(_v).multiplyScalar(1 / Math.max(1e-3, this.lastDt));
+      if (!(v.lengthSq() < 400 * 400)) v.set(0, 0, 0);
+    } else if (attached) {
       // the trunk's swing: ω × (p − pivot)
       v.crossVectors(_w.copy(this.axis).multiplyScalar(this.omega), _v.copy(p).sub(this.pivot));
     } else {
       const l = this.limbs[b.on];
       if (l.free) v.copy(l.free.v);
-      else v.crossVectors(_w.copy(l.axis).applyQuaternion(this.poseQ).multiplyScalar(l.om), _v.copy(p).sub(_v2.copy(l.pivot).applyMatrix4(this.pose)));
+      else v.crossVectors(_w.copy(l.axis).applyQuaternion(this.poseQOf(band)).multiplyScalar(l.om), _v.copy(p).sub(_v2.copy(l.pivot).applyMatrix4(this.poseOf(band))));
     }
     v.x += (Math.random() - 0.5) * 6;
     v.z += (Math.random() - 0.5) * 6;
@@ -997,17 +1518,21 @@ export class NearTitan {
     return this.blds.length;
   }
 
-  /** Pose matrix of what a part rides: the trunk (−1) or limb i (attached → trunk pose; hinged / free → its own). */
-  private bodyPose(on: number, out: THREE.Matrix4): THREE.Matrix4 {
+  /**
+   * Pose matrix of what a part rides: the trunk (−1: band `band`'s pose) or limb i (attached → its socket band's
+   * pose; hinged / free → its own).
+   */
+  private bodyPose(on: number, out: THREE.Matrix4, band = -1): THREE.Matrix4 {
     const l = on >= 0 ? this.limbs[on] : null;
-    if (!l || l.st === 0) return out.copy(this.pose);
+    const P = this.poseOf(on >= 0 ? this.limbBand[on] : band);
+    if (!l || l.st === 0) return out.copy(P);
     if (l.st === 1) {
       // trunk pose · T(pivot)·Rφ·T(−pivot)
       _q.setFromAxisAngle(l.axis, l.phi);
       out.makeTranslation(-l.pivot.x, -l.pivot.y, -l.pivot.z);
       _m.makeRotationFromQuaternion(_q).multiply(out);
       out.makeTranslation(l.pivot.x, l.pivot.y, l.pivot.z).multiply(_m);
-      return out.premultiply(this.pose);
+      return out.premultiply(P);
     }
     const f = l.free!;
     out.makeTranslation(-f.c0.x, -f.c0.y, -f.c0.z);
@@ -1032,10 +1557,11 @@ export class NearTitan {
     const mesh = this.mesh;
     if (!mesh) return;
     this.writeLift();
-    if (this.liftIds[0] >= 0) mesh.setMatrixAt(this.liftIds[0], this.pose); // gangways + gantry ride the trunk
+    if (this.liftIds[0] >= 0) mesh.setMatrixAt(this.liftIds[0], this.poseOf(this.liftBand)); // gangways + gantry ride the trunk
     mesh.position.copy(this.base(_v3));
     mesh.updateMatrix();
-    mesh.setMatrixAt(this.trunkId, this.pose);
+    for (let k = 0; k < this.nb; k++) if (!this.bandHidden[k]) mesh.setMatrixAt(this.bandIds[k], this.poseOf(k));
+    if (this.crownId >= 0 && !this.bandHidden[this.nb]) mesh.setMatrixAt(this.crownId, this.poseOf(this.nb));
     for (let i = 0; i < this.limbs.length; i++) {
       const l = this.limbs[i];
       if (l.st === 3 && !l.free) continue;
@@ -1051,7 +1577,7 @@ export class NearTitan {
         _m2.makeScale(b.half.x * 2, b.half.x * 2, b.half.x * 2);
         mesh.setMatrixAt(b.id, _m.multiply(_m2));
       } else {
-        mesh.setMatrixAt(b.id, this.bodyPose(b.on, _m2).multiply(b.rest));
+        mesh.setMatrixAt(b.id, this.bodyPose(b.on, _m2, b.band).multiply(b.rest));
       }
     }
   }
@@ -1063,7 +1589,7 @@ export class NearTitan {
     const w = this.host.ctx.physics.world;
     let made = 0;
     for (const b of this.blds) {
-      if (b.free || b.gone) continue;
+      if (b.free || b.gone || (this.cut >= 0 && this.rides(b, this.cut))) continue;
       const dx = b.c.x + b0.x - focus.x, dy = b.c.y + b0.y - focus.y, dz = b.c.z + b0.z - focus.z;
       const near = dx * dx + dy * dy + dz * dz < R2;
       if (near && !b.col && this.bldCols < TITANS.buildingColliders && made < 8 && (b.on < 0 || this.limbs[b.on]?.st === 0)) {
@@ -1130,10 +1656,25 @@ export class NearTitan {
   /** Stand it back up (D01 restore / `titans restore`). */
   restore(): void {
     if (!this.mesh) return;
+    // D03 lets go first (its landed pieces + colliders go with the structure; a fresh one is registered below)
+    this.dropD03();
+    this.cut = -1;
+    this.cutBlocks = 0;
+    this.bandHidden.fill(0);
+    this.limbLying.fill(0);
+    for (let k = 0; k <= this.nb; k++) {
+      this.bandPose[k].identity();
+      this.bandPrev[k].identity();
+      this.bandQ[k].identity();
+    }
+    for (const id of this.bandIds) this.mesh.setVisibleAt(id, true);
+    if (this.crownId >= 0) this.mesh.setVisibleAt(this.crownId, true);
+    this.road?.cutAbove(Infinity);
     this.st = ST_STAND;
     this.theta = 0;
     this.omega = 0;
     this.contacts = 0;
+    this.boomed = false;
     // the scars stay in the ground (W06 has no per-modifier removal; a world restore clears them all)
     this.scarCut = true;
     this.pits = 0;
@@ -1158,6 +1699,8 @@ export class NearTitan {
     this.removeBodies();
     this.buildColliders();
     if (!this.handle) this.registerDamage();
+    else if (this.handle.partHp) for (let i = 0; i < this.limbs.length; i++) if (this.limbs[i].part < this.handle.partHp.length) this.handle.partHp[this.limbs[i].part] = this.layout.limbs[i].strip ? Infinity : TITANS.limbHp;
+    this.registerD03();
     this.road?.thaw();
     if (this.lift && this.lift.state !== 'waitBot' && this.lift.state !== 'up' && this.lift.state !== 'down' && this.lift.state !== 'waitTop' && this.roadP) {
       const P = this.roadP;
@@ -1183,6 +1726,7 @@ export class NearTitan {
   }
 
   dispose(): void {
+    this.dropD03();
     this.handle?.unregister();
     this.handle = null;
     this.road?.dispose();

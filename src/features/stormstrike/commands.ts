@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { SS } from './config';
 import type { StormStrike } from './StormStrike';
+import { len3 } from '../../core/math';
 
 const _v = new THREE.Vector3();
 
@@ -86,7 +87,7 @@ export function runLightning(S: StormStrike, args: string[], ctx: GameContext): 
           let bd = Infinity;
           for (const p of sky) {
             if (p.hit) continue;
-            const d = Math.hypot(p.ax - o.x - cam.x, p.alt - cam.y, p.az - o.z - cam.z);
+            const d = len3(p.ax - o.x - cam.x, p.alt - cam.y, p.az - o.z - cam.z);
             if (d < bd) {
               bd = d;
               best = p;

@@ -9,6 +9,7 @@ import type { StrikeTarget } from '../stormstrike/Targeting';
 import { LC } from './config';
 import type { XRay } from './XRay';
 import { UP, fxKit, heroApi, heroMode, lastCarHandle, lowQ, nearestCar, rr, tier } from './util';
+import { len2 } from '../../core/math';
 
 /** Optional APIs of other lanes, duck-typed until they land. */
 interface NpcsExt {
@@ -272,7 +273,7 @@ export class LightningOutcomes {
         // tree falls sideways across the line of sight (the full arc reads on screen) instead of at / away from you
         const cam = ctx.engine.camera.position;
         const dx = g.x - cam.x, dz = g.z - cam.z;
-        const d = Math.hypot(dx, dz) || 1;
+        const d = len2(dx, dz) || 1;
         const side = Math.random() < 0.5 ? 0.6 : -0.6;
         _a.set(g.x + (dz / d) * side, g.y, g.z - (dx / d) * side);
         n = ctx.terrain?.blastTrees?.(_a, sup ? LC.treeSuperRadius : LC.treeHitRadius) ?? 0;
@@ -612,7 +613,7 @@ export class LightningOutcomes {
 
   private chainHop(j: Job): void {
     const t = this.S.targeting.pick(j.x, j.z, this.tmpT, { planes: false, radius: LC.chainRange, exclude: j.ref });
-    if (t.height < 6 || Math.hypot(t.position.x - j.x, t.position.z - j.z) < 4) return;
+    if (t.height < 6 || len2(t.position.x - j.x, t.position.z - j.z) < 4) return;
     this.chainLeft = j.n - 1;
     _a.set(j.x, j.y, j.z);
     this.S.strike({ from: _a, to: t.position, exact: t, source: 'chain' });

@@ -7,6 +7,7 @@ import { NEON } from '../../terrain/neon/kit';
 import { neonAt } from './gen';
 import { createTubeGeometry, createTubeMaterial } from './materials';
 import type { StickPool } from './sticks';
+import { len2 } from '../../core/math';
 
 /**
  * B23 · Laser fences along the realm's roads: posts every 24 m a few metres off both shoulders of every highway /
@@ -159,7 +160,7 @@ export class NeonFences {
         const off = (e.width ?? 8) * 0.5 + 3.5;
         // walk the polyline, a post every SPACING m on both sides (none within 30 m of a junction: crossing roads)
         let total = 0;
-        for (let i = 0; i < pts.length - 1; i++) total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
+        for (let i = 0; i < pts.length - 1; i++) total += len2(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
         let along = 0;
         let carry = 0;
         let px0 = NaN;
@@ -173,7 +174,7 @@ export class NeonFences {
           const b = pts[i + 1];
           const sx = b.x - a.x;
           const sz = b.z - a.z;
-          const L = Math.hypot(sx, sz);
+          const L = len2(sx, sz);
           if (L < 0.1) continue;
           if (carry >= L) {
             carry -= L;
@@ -253,7 +254,7 @@ export class NeonFences {
     const pz = this.prev.z;
     const qx = f.x;
     const qz = f.z;
-    const mv = Math.hypot(qx - px, qz - pz);
+    const mv = len2(qx - px, qz - pz);
     this.prev.copy(f);
     if (mv < 0.05 || mv > 120) return;
     for (const s of this.spans) {
@@ -300,7 +301,7 @@ export class NeonFences {
     _c.setRGB(DQ.r, DQ.g, DQ.b, THREE.SRGBColorSpace).multiplyScalar(3);
     const dx = s.bx - s.ax;
     const dz = s.bz - s.az;
-    const L = Math.hypot(dx, dz) || 1;
+    const L = len2(dx, dz) || 1;
     for (const h of HEIGHTS) {
       for (let k = 0; k < 4; k++) {
         const u = (k + 0.5) / 4;

@@ -10,6 +10,7 @@ import { fallingPlanes, PLANE_TYPES, type DiveResult } from './fallingPlane';
 import { clamp, groundAt, nearestRoad, roadDir, rr, walkRoad } from './place';
 import { registerChaosCombo, registerChaosEvent } from './registry';
 import type { ChaosRunOpts, ChaosRunning, ChaosWhere, PlaceRequest } from './types';
+import { len2 } from '../../core/math';
 
 /**
  * F06 built-in catalogue. Each entry delegates to the feature that owns the effect (E03/F05 lightning, F04 meteors,
@@ -115,7 +116,7 @@ function joltCar(ctx: GameContext, from: THREE.Vector3, reach: number, dv: numbe
   const b = ctx.vehicle.chassis;
   if (!b) return;
   const c = ctx.vehicle.state.position;
-  const d = Math.hypot(c.x - from.x, c.z - from.z);
+  const d = len2(c.x - from.x, c.z - from.z);
   if (d > reach) return;
   const k = 1 - d / reach;
   const m = b.mass();
@@ -593,7 +594,7 @@ registerChaosEvent({
         joltCar(ctx, q, 900, 2.4 * amp * env * rr(0.6, 1.2));
         // the camera feels it by distance
         const cam = ctx.engine.camera.position;
-        const d = Math.hypot(cam.x - q.x, cam.z - q.z);
+        const d = len2(cam.x - q.x, cam.z - q.z);
         const f = clamp(1 - d / 1600, 0, 1);
         if (f > 0) ctx.cameraRig.shake(0.55 * f * env * amp, 0.7);
         for (let i = 0; i < 3; i++) {
@@ -694,9 +695,9 @@ registerChaosEvent({
       const h = _hs[i];
       if (h.dead) continue;
       const c = h.spec.center;
-      const dm = Math.hypot(c.x - placer.me.x, c.z - placer.me.z);
+      const dm = len2(c.x - placer.me.x, c.z - placer.me.z);
       if (!req.at && dm < 60) continue;
-      const d = Math.hypot(c.x - out.position.x, c.z - out.position.z);
+      const d = len2(c.x - out.position.x, c.z - out.position.z);
       if (d < bd) {
         bd = d;
         best = h;

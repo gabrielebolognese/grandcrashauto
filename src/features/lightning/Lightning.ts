@@ -11,6 +11,7 @@ import './events';
 import { LightningOutcomes } from './Outcomes';
 import { XRay } from './XRay';
 import { lowQ, nearestCar, rr } from './util';
+import { len2 } from '../../core/math';
 
 declare module '../../game/features' {
   interface FeatureMap {
@@ -214,7 +215,7 @@ export class Lightning implements FeatureSystem, LightningApi {
     let best: { x: number; z: number; count: number; concert: boolean } | null = null;
     let bd = 1500;
     for (const s of spots) {
-      const dd = Math.hypot(s.x - _w.x, s.z - _w.z) - (s.concert ? 150 : 0) - Math.min(40, s.count);
+      const dd = len2(s.x - _w.x, s.z - _w.z) - (s.concert ? 150 : 0) - Math.min(40, s.count);
       if (dd < bd) {
         bd = dd;
         best = s;
@@ -249,7 +250,7 @@ export class Lightning implements FeatureSystem, LightningApi {
       const ahead = TREE_PROBES[i], r = TREE_PROBES[i + 1];
       const t = S.targeting.treeAt(_w.x + _v.x * ahead, _w.z + _v.z * ahead, r, _t, 0.3);
       if (!t) continue;
-      const dist = Math.round(Math.hypot(t.position.x - _w.x, t.position.z - _w.z));
+      const dist = Math.round(len2(t.position.x - _w.x, t.position.z - _w.z));
       return S.strike({ to: t.position, exact: t, superbolt: sup, source: 'command' }) ? `bolt into a ${Math.round(t.height)} m tree ${dist} m away` : 'error: no bolt slot free';
     }
     return 'error: no trees within 320 m (drive out of the city, into a forest)';

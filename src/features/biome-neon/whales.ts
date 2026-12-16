@@ -9,6 +9,7 @@ import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { NEON_DISTRICT_COLORS } from '../../terrain/neon/kit';
 import { TERRAIN_UNIFORMS } from '../../terrain/material';
 import { neonAt } from './gen';
+import { len2, len3 } from '../../core/math';
 
 /**
  * B23 · Hologram whales: 1 km wireframe whales swimming slowly 400–900 m above the realm (one per 7.5 km cell = per
@@ -103,7 +104,7 @@ function buildWhale(): { pos: number[]; rnd: number[]; seg: number[] } {
       const v = Math.sin((sN + 1) * 12.9898 + k * 78.233) * 43758.5453;
       return v - Math.floor(v);
     };
-    const ol = Math.hypot(mx, my) || 1;
+    const ol = len2(mx, my) || 1;
     const rx = (mx / ol) * (0.6 + h(1)) + (h(2) - 0.5) * 1.2;
     const ry = (my / ol) * (0.6 + h(3)) + (h(4) - 0.5) * 1.2 + 0.25;
     const rz = (h(5) - 0.5) * 1.4;
@@ -276,7 +277,7 @@ export class NeonWhales {
       this.scanT = 1;
       const fx = f.x + o.x;
       const fz = f.z + o.z;
-      const keep = this.list.filter((w) => active && Math.hypot(w.hx - fx, w.hz - fz) < view + 2500);
+      const keep = this.list.filter((w) => active && len2(w.hx - fx, w.hz - fz) < view + 2500);
       this.list.length = 0;
       for (const w of keep) this.list.push(w);
       if (active) {
@@ -285,7 +286,7 @@ export class NeonWhales {
           for (let j = Math.floor((fz - R) / WHALE_CELL); j <= Math.floor((fz + R) / WHALE_CELL); j++) {
             const w = this.whaleAt(i, j);
             if (!w || this.list.includes(w) || this.list.length >= MAX_WHALES) continue;
-            if (Math.hypot(w.hx - fx, w.hz - fz) < R) this.list.push(w);
+            if (len2(w.hx - fx, w.hz - fz) < R) this.list.push(w);
           }
         }
       }
@@ -365,7 +366,7 @@ export class NeonWhales {
     w.glitchT = 0.001;
     this.glitches++;
     const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
-    this.ctx.events.emit('neon.whale', { key: w.key, near: Math.hypot(f.x - w.x, f.y - w.y, f.z - w.z) < 1600 });
+    this.ctx.events.emit('neon.whale', { key: w.key, near: len3(f.x - w.x, f.y - w.y, f.z - w.z) < 1600 });
     return true;
   }
 
@@ -373,7 +374,7 @@ export class NeonWhales {
   blastAt(p: THREE.Vector3, radius: number): void {
     for (const w of this.list) {
       if (w.glitch > 0) continue;
-      const d = Math.hypot(p.x - w.x, p.y - w.y, p.z - w.z);
+      const d = len3(p.x - w.x, p.y - w.y, p.z - w.z);
       if (d < LEN * 0.55 + radius) this.glitch(w);
     }
   }
@@ -388,7 +389,7 @@ export class NeonWhales {
       for (let j = cj - 2; j <= cj + 2; j++) {
         const w = this.whaleAt(i, j);
         if (!w) continue;
-        const d = Math.hypot(w.hx - ax, w.hz - az);
+        const d = len2(w.hx - ax, w.hz - az);
         if (d < bd) {
           bd = d;
           best = w;
@@ -418,7 +419,7 @@ export class NeonWhales {
     let best: Whale | null = null;
     let bd = Infinity;
     for (const w of this.list) {
-      const d = Math.hypot(w.x - p.x, w.z - p.z);
+      const d = len2(w.x - p.x, w.z - p.z);
       if (d < bd) {
         bd = d;
         best = w;

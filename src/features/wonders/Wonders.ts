@@ -21,6 +21,7 @@ import { buildTether } from './models/tether';
 import { buildSentinels } from './models/sentinel';
 import { installPlan } from './plans';
 import { Wonder, type Sec, type WonderHost } from './Wonder';
+import { len2 } from '../../core/math';
 
 /**
  * S01 · Megastructures: the system. Registers a structure builder per wonder kind (the `structures` streamer
@@ -272,7 +273,7 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     const r = km * 1000;
     const types = (kind ? [kind] : WONDER_KINDS.filter(hasModel)).map((k) => `wonder.${k}`);
     sitesInRect(f.x - r, f.z - r, f.x + r, f.z + r, CONFIG.game.seed, this.sites, types, cachedOnly);
-    const out = this.sites.map((site) => ({ site, dx: site.ax - f.x, dz: site.az - f.z, d: Math.hypot(site.ax - f.x, site.az - f.z) })).filter((e) => e.d <= r);
+    const out = this.sites.map((site) => ({ site, dx: site.ax - f.x, dz: site.az - f.z, d: len2(site.ax - f.x, site.az - f.z) })).filter((e) => e.d <= r);
     out.sort((a, b) => a.d - b.d);
     return out;
   }
@@ -300,7 +301,7 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     const f = this.focusAbs();
     const c = this.placeCache;
     const now = performance.now();
-    if (now - c.t < 2000 && Math.hypot(f.x - c.x, f.z - c.z) < 500) return c.list;
+    if (now - c.t < 2000 && len2(f.x - c.x, f.z - c.z) < 500) return c.list;
     const list: PlaceDef[] = [];
     // cached lattice only: the Teleport menu / map / director open this list at any time (a cold 140 km square
     // right after a teleport would stall the frame); the streamer's sliced scan fills the rest within seconds
@@ -457,7 +458,7 @@ export class WondersSystem implements FeatureSystem, WonderHost {
 
   distanceText(site: StructureSite): string {
     const f = this.focusAbs();
-    return `${(Math.hypot(site.ax - f.x, site.az - f.z) / 1000).toFixed(1)} km`;
+    return `${(len2(site.ax - f.x, site.az - f.z) / 1000).toFixed(1)} km`;
   }
 
   resetAll(near?: StructureSite): number {

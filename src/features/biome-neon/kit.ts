@@ -13,6 +13,8 @@ import {
 } from './gen';
 import { createBodyMaterial, createDeckMaterial, createPyramidGeometry, createRingMaterial, createTubeGeometry, createTubeMaterial, KIT_UNIFORMS } from './materials';
 import { StickPool, type StickSpawn } from './sticks';
+import { setUpdateRange } from '../../core/nogc';
+import { len2, len3 } from '../../core/math';
 
 /**
  * B23 · The neon kit in the world: pyramids (dark mirror glass, blazing district-coloured edges), arches, floating
@@ -272,7 +274,7 @@ export class NeonKit {
     }
     // visible set signature
     let sig = this.broken.size * 7919 + this.qIndex() * 31;
-    for (const it of this.dense) if (Math.hypot(it.ax - fx, it.az - fz) < V + it.size) sig = (sig * 31 + it.seed) | 0;
+    for (const it of this.dense) if (len2(it.ax - fx, it.az - fz) < V + it.size) sig = (sig * 31 + it.seed) | 0;
     for (const g of this.grandTmp) sig = (sig * 31 + g.grand.seed) | 0;
     if (sig !== this.sig) {
       this.sig = sig;
@@ -297,7 +299,7 @@ export class NeonKit {
     this.nRings = 0;
     for (const it of this.dense) {
       if (this.broken.has(it.key)) continue;
-      if (Math.hypot(it.ax - fx, it.az - fz) > V + it.size) continue;
+      if (len2(it.ax - fx, it.az - fz) > V + it.size) continue;
       this.items.push(it);
       const x = it.ax - o.x;
       const z = it.az - o.z;
@@ -348,8 +350,7 @@ export class NeonKit {
     this.decks.visible = this.nDecks > 0;
     for (const a of [this.decks.instanceMatrix, this.decks.instanceColor, this.deckAlong]) {
       if (!a) continue;
-      a.clearUpdateRanges();
-      a.addUpdateRange(0, Math.max(1, this.nDecks) * a.itemSize);
+      setUpdateRange(a, Math.max(1, this.nDecks) * a.itemSize);
       a.needsUpdate = true;
     }
     const n = this.nTubes;
@@ -364,8 +365,7 @@ export class NeonKit {
     // upload only what is used (the buffers are sized for the worst case)
     const up = (a: THREE.BufferAttribute | null | undefined, count: number) => {
       if (!a) return;
-      a.clearUpdateRanges();
-      a.addUpdateRange(0, Math.max(1, count) * a.itemSize);
+      setUpdateRange(a, Math.max(1, count) * a.itemSize);
       a.needsUpdate = true;
     };
     up(this.tubes.instanceMatrix, n);
@@ -675,12 +675,12 @@ export class NeonKit {
     this.syncRoads(fx, fz);
     // drop far / broken ones
     for (const [key, l] of this.live) {
-      if (this.broken.has(key) || Math.hypot(l.item.ax - fx, l.item.az - fz) > COLLIDER_DIST + 600) this.dropLive(key, l);
+      if (this.broken.has(key) || len2(l.item.ax - fx, l.item.az - fz) > COLLIDER_DIST + 600) this.dropLive(key, l);
     }
     for (const it of this.items) {
       if (it.kind !== KIND_PYRAMID && it.kind !== KIND_GRAND) continue;
       if (this.live.has(it.key) || this.broken.has(it.key)) continue;
-      if (Math.hypot(it.ax - fx, it.az - fz) > COLLIDER_DIST + it.size2) continue;
+      if (len2(it.ax - fx, it.az - fz) > COLLIDER_DIST + it.size2) continue;
       this.makeLive(it);
     }
   }
@@ -812,7 +812,7 @@ export class NeonKit {
     const pool = this.sticks;
     pool.begin(it.ax, it.az);
     const budget = Math.floor(pool.cap * (it.kind === KIND_GRAND ? 1 : 0.85));
-    const edgesLen = 4 * 2 * hw + 4 * Math.hypot(h, hw * Math.SQRT2);
+    const edgesLen = 4 * 2 * hw + 4 * len2(h, hw * Math.SQRT2);
     const bandsLen = 4 * 2 * hw * 0.5 * 9;
     const total = edgesLen + bandsLen * 0.35;
     const piece = Math.max(4, total / budget);
@@ -822,7 +822,7 @@ export class NeonKit {
     const r = Math.max(1.1, h * 0.0055);
     let n = 0;
     const emit = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, hex: number, kWhite: number) => {
-      const L = Math.hypot(bx - ax, by - ay, bz - az);
+      const L = len3(bx - ax, by - ay, bz - az);
       const cnt = Math.max(1, Math.round(L / piece));
       const dx = (bx - ax) / L;
       const dy = (by - ay) / L;
@@ -836,13 +836,13 @@ export class NeonKit {
         // outward from the pyramid's axis, away from the hit, up
         let ox = sx - x;
         let oz = sz - z;
-        const ol = Math.hypot(ox, oz) || 1;
+        const ol = len2(ox, oz) || 1;
         ox /= ol;
         oz /= ol;
         let ix = sx - hx;
         let iy = sy - hy;
         let iz = sz - hz;
-        const il = Math.hypot(ix, iy, iz) || 1;
+        const il = len3(ix, iy, iz) || 1;
         const near = Math.max(0, 1 - il / (h * 1.2));
         ix /= il;
         iy /= il;
@@ -922,7 +922,7 @@ export class NeonKit {
     }
     // slow-mo when it happens near you
     const cam = this.ctx.engine.camera.position;
-    const d = Math.hypot(cam.x - x, cam.z - z);
+    const d = len2(cam.x - x, cam.z - z);
     if (d < 1200 + h * 3) {
       try {
         this.ctx.game.holdTimeScale('neon.shatter', 0.35);
@@ -986,10 +986,10 @@ export class NeonKit {
   private syncRoads(fx: number, fz: number): void {
     for (const key of Array.from(this.roadCols.keys())) {
       const r = this.roads.find((x) => x.key === key);
-      if (!r || Math.hypot(r.ax - fx, r.az - fz) > r.size + 4200) this.dropRoad(key);
+      if (!r || len2(r.ax - fx, r.az - fz) > r.size + 4200) this.dropRoad(key);
     }
     for (const r of this.roads) {
-      if (this.roadCols.has(r.key) || Math.hypot(r.ax - fx, r.az - fz) > r.size + 3000) continue;
+      if (this.roadCols.has(r.key) || len2(r.ax - fx, r.az - fz) > r.size + 3000) continue;
       const cols: (RAPIER.Collider | null)[] = [];
       for (let k = 0; k < ROAD_SEG; k++) {
         if (this.broken.has(`${r.key}:${k}`)) {
@@ -1045,14 +1045,14 @@ export class NeonKit {
     for (const r of this.roads) {
       const cx = r.ax - o.x;
       const cz = r.az - o.z;
-      const d2 = Math.hypot(p.x - cx, p.z - cz);
+      const d2 = len2(p.x - cx, p.z - cz);
       if (Math.abs(d2 - r.size) > radius + ROAD_W || Math.abs(p.y - r.ay) > radius + 12) continue;
       const reach = Math.max(ROAD_W * 0.7, radius * 0.85);
       for (let k = 0; k < ROAD_SEG; k++) {
         const key = `${r.key}:${k}`;
         if (this.broken.has(key)) continue;
         this.segPose(r, k, _p);
-        if (Math.hypot(_p.x - p.x, _p.y - p.y, _p.z - p.z) > reach) continue;
+        if (len3(_p.x - p.x, _p.y - p.y, _p.z - p.z) > reach) continue;
         this.breakSeg(r, k, key, p);
       }
     }
@@ -1127,7 +1127,7 @@ export class NeonKit {
         SPAWN.vx = (SPAWN.x - blast.x) * 0.15 + (Math.random() - 0.5) * 8;
         SPAWN.vy = 4 + Math.random() * 10;
         SPAWN.vz = (SPAWN.z - blast.z) * 0.15 + (Math.random() - 0.5) * 8;
-        const dl = Math.hypot(bx - ax, bz - az) || 1;
+        const dl = len2(bx - ax, bz - az) || 1;
         SPAWN.dx = (bx - ax) / dl;
         SPAWN.dy = 0;
         SPAWN.dz = (bz - az) / dl;

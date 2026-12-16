@@ -1,5 +1,6 @@
 import { nameOf, registerStructureType } from '../structures/lattice';
 import type { StructureProbe } from '../structures/types';
+import { len2 } from '../../core/math';
 
 /**
  * S01 · Wonder types (PURE: dimensions + lattice rules, no three.js). The models (models/*.ts) read the same
@@ -171,7 +172,7 @@ export function aimOf(kind: WonderKind, seed: number, yaw: number, gate?: { ax: 
     case 'ringwall': {
       let dx = 0, dz = 1;
       if (gate) {
-        const l = Math.hypot(gate.ax - ax, gate.az - az) || 1;
+        const l = len2(gate.ax - ax, gate.az - az) || 1;
         dx = (gate.ax - ax) / l;
         dz = (gate.az - az) / l;
       }

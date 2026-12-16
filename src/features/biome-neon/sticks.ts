@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { KIT_UNIFORMS } from './materials';
+import { len3 } from '../../core/math';
 
 /**
  * B23 · Shatter sticks: ONE instanced draw for every glowing stick of every shattered neon structure (≤ 1,500, the
@@ -202,7 +203,7 @@ export class StickPool {
     let rx = Math.random() - 0.5;
     let ry = Math.random() - 0.5;
     let rz = Math.random() - 0.5;
-    const rl = Math.hypot(rx, ry, rz) || 1;
+    const rl = len3(rx, ry, rz) || 1;
     rx /= rl;
     ry /= rl;
     rz /= rl;

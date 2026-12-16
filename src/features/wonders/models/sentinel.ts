@@ -3,6 +3,7 @@ import { GeoBuilder, type V3 } from '../geo';
 import { SENTINEL, sentinelGroup } from '../gen';
 import type { GroundFn, ModelJob, SectionRole, SectionSpec, WonderModel } from '../model';
 import type { StructureSite } from '../../structures/types';
+import { len2 } from '../../../core/math';
 
 /**
  * S01 · The Sentinels: original hooded, robed stone colossi (1.2 km standing, ~0.9 km kneeling), 1–3 per site,
@@ -258,7 +259,7 @@ export function* buildSentinels(site: StructureSite, ground: GroundFn): ModelJob
       });
       yield;
     }
-    maxR = Math.max(maxR, Math.hypot(ox, oz) + SENTINEL.plinthR);
+    maxR = Math.max(maxR, len2(ox, oz) + SENTINEL.plinthR);
   }
   const mid = group[Math.floor(group.length / 2)];
   const chest = sections.find((s) => s.group === Math.floor(group.length / 2) && s.role === 'neck');

@@ -49,7 +49,17 @@ export const TITANS = defineFeatureConfig('titans', {
     /** Building free fall: drag (1/s) and tumble (rad/s). */
     drag: 0.1,
     tumble: 0.6,
+    /** The crown's outer leaves passing this speed (m/s) = a sonic boom (D03's `collapse.boom`: F11's double crack). */
+    boomSpeed: 340,
   },
+  /**
+   * D03 cuts (ctx.collapse): the near trunk is drawn as bands and registered as a D03 structure. The `bands` bands
+   * between lo and hi (× H) can be blown out (hp × (r / R0)² each: mid-trunk ≈ 120,000 = one nuke, three bunker
+   * busters, a Nova Beam held 2 s): the top drops onto the stump, then topples away from the hit (D03: sweep crush,
+   * sonic boom, landing show, F02 ring) and lands leaning on its stump. Above hi the trunk only falls whole (a top
+   * shorter than its stump is tall would hang off the hinge). crown = the crown box's radius × the cap blob's radius.
+   */
+  cut: { on: true, lo: 0.14, hi: 0.5, bands: 6, hp: 600000, crown: 0.6, density: 600 },
   limb: {
     /** Hinge phase before a snapped limb falls free (s) and the droop it reaches (rad). */
     hinge: 0.9,

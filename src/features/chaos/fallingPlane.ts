@@ -9,6 +9,7 @@ import type { SkyCtrl } from '../../missiles/skyTraffic';
 import type { PlaneTypeId } from '../../plane/types';
 import { boom, quality, scorch } from './effects';
 import { clamp, groundAt, rr, waterAt } from './place';
+import { len2 } from '../../core/math';
 
 /**
  * F06 · the falling plane, flown through P04's sky-traffic API (`ctx.skyTraffic`). A flight of the real sky (any tier:
@@ -236,7 +237,7 @@ export class FallingPlanes {
       if (req.type && f.type !== req.type) continue;
       const x = f.ax - off.x, z = f.az - off.z;
       const dx = tg.x - x, dz = tg.z - z;
-      const D = Math.hypot(dx, dz);
+      const D = len2(dx, dz);
       const h = f.alt - tg.y;
       if (h < 250 || D > 6000 || D < 150) continue;
       const yaw = Math.PI - f.heading * DEG;
@@ -250,11 +251,11 @@ export class FallingPlanes {
         if (err > 1.75) continue;
       }
       const v = Math.max(40, f.speed);
-      const T = (Math.hypot(D, h) * (1 + 0.25 * err)) / (v * 1.15);
+      const T = (len2(D, h) * (1 + 0.25 * err)) / (v * 1.15);
       if (T < 6 || T > 24) continue;
       let s = Math.abs(T - 12) / 8 + err * 0.8 + (PREF[f.type] ?? 0.3) + (f.real ? -0.1 : 0);
       // in view right now: it catches fire where you are looking
-      const ex = x - cam.position.x, ez = z - cam.position.z, ed = Math.hypot(ex, ez);
+      const ex = x - cam.position.x, ez = z - cam.position.z, ed = len2(ex, ez);
       if (ed > 1 && ed < 4500 && (ex * _u.x + ez * _u.z) / ed > 0.64) s -= 0.4;
       if (s < 1.8) found.push({ id: f.id, s, x, y: f.alt, z, yaw, v });
     }
@@ -319,7 +320,7 @@ export class FallingPlanes {
     d.v0.copy(vel);
     d.p1.set(req.target.x + off.x, req.target.y + 1.5, req.target.z + off.z);
     const dx = d.p1.x - d.p0.x, dz = d.p1.z - d.p0.z;
-    const D = Math.hypot(dx, dz), h = d.p0.y - d.p1.y;
+    const D = len2(dx, dz), h = d.p0.y - d.p1.y;
     let yaw: number;
     if (req.cross) yaw = Math.atan2(req.cross.x, req.cross.z);
     else {
@@ -333,7 +334,7 @@ export class FallingPlanes {
     d.v1.set(Math.sin(yaw) * Math.cos(gam) * sp1, -Math.sin(gam) * sp1, Math.cos(yaw) * Math.cos(gam) * sp1);
     // duration = arc length / mean speed (the arc depends on T: three passes)
     const vbar = (sp0 + sp1) * 0.5;
-    d.T = clamp(Math.hypot(D, h) / vbar, 3, 40);
+    d.T = clamp(len2(D, h) / vbar, 3, 40);
     for (let i = 0; i < 3; i++) d.T = clamp(arcLen(d) / vbar, 3, 40);
   }
 
@@ -405,7 +406,7 @@ export class FallingPlanes {
     }
     // the scream of the dive (the meteor roar bed), louder the closer the field
     const cam = ctx.engine.camera.position;
-    const dist = Math.hypot(d.p1.x - ctx.origin.offset.x - cam.x, d.p1.z - ctx.origin.offset.z - cam.z);
+    const dist = len2(d.p1.x - ctx.origin.offset.x - cam.x, d.p1.z - ctx.origin.offset.z - cam.z);
     if (dist < 2600) {
       ctx.events.emit('meteors.sfx', { kind: 'roar', position: d.p.pos.clone(), seconds: Math.max(1, d.T), gain: clamp(1.1 - dist / 1600, 0.25, 0.85), big: 0.35 * d.big, radius: 10 });
     }

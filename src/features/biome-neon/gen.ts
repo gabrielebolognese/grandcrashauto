@@ -4,6 +4,7 @@ import { newBiomeMix, sampleBiome } from '../../terrain/gen/field';
 import { baseHeight, coastDistance, lakeLevelAt } from '../../terrain/gen/height';
 import { hash2 } from '../../terrain/gen/noise';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
+import { len2 } from '../../core/math';
 
 /**
  * B23 · Where the neon kit stands. PURE + deterministic (ABSOLUTE coordinates, seed salts 6200+), memoized per cell.
@@ -67,7 +68,7 @@ function nearFlatZone(ax: number, az: number, r: number): boolean {
     if (!b) continue;
     if (ax > b.minX - r - 800 && ax < b.maxX + r + 800 && az > b.minZ - r - 800 && az < b.maxZ + r + 800) return true;
   }
-  return Math.hypot(ax, az) < 3000 + r;
+  return len2(ax, az) < 3000 + r;
 }
 
 /** Ground + flatness probe over a footprint: NaN when wet, steep or not neon. */
@@ -192,7 +193,7 @@ export function nearestGrand(ax: number, az: number, cells = 3, seed = CONFIG.ga
     for (let j = cj - cells; j <= cj + cells; j++) {
       const g = neonGrandAt(i, j, seed);
       if (!g) continue;
-      const d = Math.hypot(g.grand.ax - ax, g.grand.az - az);
+      const d = len2(g.grand.ax - ax, g.grand.az - az);
       if (d < bd) {
         bd = d;
         best = g;
@@ -211,9 +212,9 @@ function nearLandmark(ax: number, az: number, r: number, seed: number): boolean 
     for (let j = cj - 1; j <= cj + 1; j++) {
       const g = neonGrandAt(i, j, seed);
       if (!g) continue;
-      if (Math.hypot(g.grand.ax - ax, g.grand.az - az) < r + 1400) return true;
-      if (g.gate && Math.hypot(g.gate.ax - ax, g.gate.az - az) < r + 1500) return true;
-      if (g.well && Math.hypot(g.well.ax - ax, g.well.az - az) < r + 300) return true;
+      if (len2(g.grand.ax - ax, g.grand.az - az) < r + 1400) return true;
+      if (g.gate && len2(g.gate.ax - ax, g.gate.az - az) < r + 1500) return true;
+      if (g.well && len2(g.well.ax - ax, g.well.az - az) < r + 300) return true;
     }
   }
   return false;
@@ -309,7 +310,7 @@ export function nearestItem(kind: number, ax: number, az: number, cells = 6, see
         if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r) continue;
         const it = neonCellAt(i, j, seed, true);
         if (!it || (kind >= 0 && it.kind !== kind)) continue;
-        const d = Math.hypot(it.ax - ax, it.az - az);
+        const d = len2(it.ax - ax, it.az - az);
         if (d < bd) {
           bd = d;
           best = it;

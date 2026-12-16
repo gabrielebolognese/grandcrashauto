@@ -4,6 +4,7 @@ import { G, groups, RAPIER as R } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { Geo, KIND_BARK, KIND_PLAIN } from '../../terrain/titans/mesh';
 import { ROAD, type RoadPath } from '../../terrain/titans/road';
+import { len2 } from '../../core/math';
 
 // B16-b: the pure path lives in src/terrain/titans/road.ts (worker-safe: the R01 spur source reads its foot)
 export { ROAD, roadDistance, roadPath, trunkEnvelope, type RoadPath } from '../../terrain/titans/road';
@@ -33,6 +34,8 @@ export class SpiralRoad {
   private t = 0;
   /** Off while the titan falls (no colliders; the mesh follows the pose). */
   private frozen = false;
+  /** D03 cut: no road above this height (titan frame): it fell with the top, the stump's road ends in the air. */
+  private maxY = Infinity;
 
   constructor(private ctx: GameContext, private material: THREE.Material, readonly path: RoadPath) {}
 
@@ -70,6 +73,7 @@ export class SpiralRoad {
     const R2 = 380 * 380;
     for (let c = 0; c * C < P.n; c++) {
       const i0 = c * C, i1 = Math.min(P.n - 1, i0 + C);
+      if (P.py[i1] > this.maxY) break; // the path only climbs
       const im = (i0 + i1) >> 1;
       const dx = P.px[im] - fx, dy = P.py[im] - fy, dz = P.pz[im] - fz;
       if (dx * dx + dy * dy + dz * dz < R2) want.add(c);
@@ -149,6 +153,13 @@ export class SpiralRoad {
       if (ch.col?.isValid()) this.ctx.physics.world.removeCollider(ch.col, false);
       ch.col = null;
     }
+  }
+
+  /** The trunk was cut at `y` (titan frame; Infinity = whole again): the chunks above go at the next refresh. */
+  cutAbove(y: number): void {
+    if (y === this.maxY) return;
+    this.maxY = y;
+    this.t = 0;
   }
 
   /** Standing again (restore). */
@@ -249,7 +260,7 @@ function chunkGeo(P: RoadPath, c: number): Geo {
     }
     if (i % 10 === 5 && P.tr[i] > 0) {
       const r = P.tr[i] * 0.97;
-      const rr = Math.hypot(P.px[i], P.pz[i]) || 1;
+      const rr = len2(P.px[i], P.pz[i]) || 1;
       const ux = P.px[i] / rr, uz = P.pz[i] / rr;
       g.tube([[P.px[i], P.py[i] - 1.6, P.pz[i]], [ux * r, P.py[i] - 22, uz * r]], 5, () => 1.6, (_a, _b, out) => out.setHex(0x5a3e2a), KIND_BARK, 3);
     }

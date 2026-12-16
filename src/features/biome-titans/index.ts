@@ -21,6 +21,7 @@ import { compass, TitansSystem } from './Titans';
 import { KIND_ICON, KIND_LABEL, kindOfWord } from './lmSystem';
 import { KIND_BRIDGE, KIND_GATE, KIND_STUMP, LANDMARK_KINDS, type LandmarkKind } from '../../terrain/titans/landmarks';
 import type { TitanLandmarkSite } from '../../terrain/titans/gen';
+import { len2 } from '../../core/math';
 
 const NAME = 'titans';
 
@@ -72,7 +73,7 @@ function dirOf(word: string | undefined, ctx: GameContext, s: TitanSite): [numbe
   const c = ctx.engine.camera.position;
   const o = ctx.origin.offset;
   const dx = s.ax - (c.x + o.x), dz = s.az - (c.z + o.z);
-  const l = Math.hypot(dx, dz);
+  const l = len2(dx, dz);
   return l > 1 ? [dx / l, dz / l] : [1, 0];
 }
 
@@ -138,11 +139,12 @@ function listCmd(args: string[], ctx: GameContext): string {
   if (!list.length) {
     const s = sys.nearestSite(p.x, p.z);
     if (!s) return 'no titan forest within reach (they grow due north, 300–700 km out: "biome go titans")';
-    return `no titan in view · the nearest is ${s.name} (${s.key}) ${km(Math.hypot(s.ax - p.x, s.az - p.z))} away, ${compass(Math.atan2(s.ax - p.x, -(s.az - p.z)))} · "titans go nearest"`;
+    return `no titan in view · the nearest is ${s.name} (${s.key}) ${km(len2(s.ax - p.x, s.az - p.z))} away, ${compass(Math.atan2(s.ax - p.x, -(s.az - p.z)))} · "titans go nearest"`;
   }
   list = list.slice(0, n);
   const lines = list.map((r) => {
-    const st = r.near?.state ?? (sys!.wrecked.get(r.site.key)?.fallen ? 'down' : 'standing');
+    const w = sys!.wrecked.get(r.site.key);
+    const st = r.near?.state ?? (w?.fallen ? 'down' : w?.cut ? `cut ${Math.round(w.cut.y)} m up` : 'standing');
     return `${r.site.key} · ${r.site.name} · ${(r.site.H / 1000).toFixed(1)} km${r.site.city ? ' · city' : ''}${r.site.eldest ? ' · ELDEST' : ''} · ${km(r.d)} ${compass(Math.atan2(r.site.ax - p.x, -(r.site.az - p.z)))} · ${st}`;
   });
   return `${sys.count} titans within ${km(sys.reach)}:\n${lines.join('\n')}`;
@@ -161,6 +163,16 @@ registerAgentCommand('titans', (args, _raw, ctx) => {
     const dw = rest.find((w) => !isTarget(w));
     const [dx, dz] = dirOf(dw, ctx, s);
     return sys.fell(s, dx, dz);
+  }
+  if (sub === 'cut' || sub === 'behead' || sub === 'split' || sub === 'halve') {
+    // D03: blow the trunk out at a height share (low 0.2 · mid 0.33 · high 0.46 · 0.14–0.5 · 30%)
+    const s = resolve(rest.find(isTarget), ctx);
+    if (!s) return 'error: no titan within reach ("biome go titans" first)';
+    const hw = rest.find((w) => w === 'low' || w === 'mid' || w === 'high' || /^(0?\.\d+|\d+%)$/.test(w));
+    const share = hw === 'low' ? 0.2 : hw === 'high' ? 0.46 : hw === undefined || hw === 'mid' ? 0.33 : hw.endsWith('%') ? parseFloat(hw) / 100 : parseFloat(hw);
+    const dw = rest.find((w) => !isTarget(w) && w !== hw);
+    const [dx, dz] = dirOf(dw, ctx, s);
+    return sys.cut(s, share, dx, dz);
   }
   if (sub === 'snap' || sub === 'limb') return snapCmd(rest, ctx);
   if (sub === 'restore' || sub === 'regrow' || sub === 'reset') {
@@ -184,10 +196,11 @@ registerAgentCommand('titans', (args, _raw, ctx) => {
     if (!s) return 'error: no titan within reach';
     const r = sys.recOf(s);
     const L = r.layout;
-    return `${s.name} (${s.key}) · ${(s.H / 1000).toFixed(2)} km tall, trunk ${Math.round(s.R0 * 2)} m thick · ${L.limbs.length} limbs, ${L.roots.length} roots · ${s.city ? `canopy city: ${L.decks.length} decks, ${L.buildings.length} buildings${L.strip ? ', branch airstrip' : ''}` : 'no city'} · ${r.near?.state ?? (sys.wrecked.get(s.key)?.fallen ? 'down' : 'standing')}`;
+    const w = sys.wrecked.get(s.key);
+    return `${s.name} (${s.key}) · ${(s.H / 1000).toFixed(2)} km tall, trunk ${Math.round(s.R0 * 2)} m thick · ${L.limbs.length} limbs, ${L.roots.length} roots · ${s.city ? `canopy city: ${L.decks.length} decks, ${L.buildings.length} buildings${L.strip ? ', branch airstrip' : ''}` : 'no city'} · ${r.near?.state ?? (w?.fallen ? 'down' : w?.cut ? `cut ${Math.round(w.cut.y)} m up` : 'standing')}`;
   }
-  return 'error: titans [n] · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne…|<deg>] · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] · titans info · titans restore · titans landmarks · titans bridge|arena|gate [go|air|inside] [car type]';
-}, 'titans [n] (the nearest titan trees: key, name, height, city, distance, direction, state) · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne|…|<deg>] (default: away from the camera; the crown lands in ~30 s, the next titan in its path goes too) · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] (a limb) · titans info [key] · titans restore (stand them all up again) · titans landmarks (the nearest fallen titan bridge, hollow stump arena and Root Gate) · titans bridge|arena|gate [go|air|inside] [car type] (a car on the bridge deck facing across / on the arena\'s entrance road (inside = on the floor by the wall-ride bowl) / on the road before the Root Gate; air = a jet facing it) · titans bridge|gate break (the span crashes into the gorge / the arch falls across the road) · titans arena break [n] (n wall sections topple, nearest first, default 3)', { feature: NAME });
+  return 'error: titans [n] · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne…|<deg>] · titans cut [nearest|…] [low|mid|high|0.14–0.5] [dir] · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] · titans info · titans restore · titans landmarks · titans bridge|arena|gate [go|air|inside] [car type]';
+}, 'titans [n] (the nearest titan trees: key, name, height, city, distance, direction, state) · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne|…|<deg>] (default: away from the camera; the crown lands in ~30 s, the next titan in its path goes too; a cut titan\'s stump topples instead) · titans cut [nearest|city|eldest|<key>] [low|mid|high|0.14–0.5|30%] [n|e|…|<deg>] (D03: a band of the trunk is blown out at that height (default mid = a third up): the top drops onto the stump, then topples that way and lands leaning on it) · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] (a limb) · titans info [key] · titans restore (stand them all up again) · titans landmarks (the nearest fallen titan bridge, hollow stump arena and Root Gate) · titans bridge|arena|gate [go|air|inside] [car type] (a car on the bridge deck facing across / on the arena\'s entrance road (inside = on the floor by the wall-ride bowl) / on the road before the Root Gate; air = a jet facing it) · titans bridge|gate break (the span crashes into the gorge / the arch falls across the road) · titans arena break [n] (n wall sections topple, nearest first, default 3)', { feature: NAME });
 
 // ─────────────────────────────── B16-b: landmarks ───────────────────────────────
 function landmarksCmd(ctx: GameContext): string {
@@ -200,7 +213,7 @@ function landmarksCmd(ctx: GameContext): string {
       lines.push(`${KIND_ICON[k]} ${KIND_LABEL[k]}: none within 40 km`);
       continue;
     }
-    const d = Math.hypot(L.ax - p.x, L.az - p.z);
+    const d = len2(L.ax - p.x, L.az - p.z);
     lines.push(`${KIND_ICON[k]} ${KIND_LABEL[k]} · ${L.name} (${L.key}) · ${km(d)} ${compass(Math.atan2(L.ax - p.x, -(L.az - p.z)))} · ${sys.landmarks.describe(L)} · "titans ${LANDMARK_KINDS[k] === 'stump' ? 'arena' : LANDMARK_KINDS[k]} go"`);
   }
   return `titan forest landmarks near you:\n${lines.join('\n')}`;
@@ -217,7 +230,7 @@ function landmarkGo(ctx: GameContext, kind: LandmarkKind, rest: string[]): strin
     const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
     const rep = sys.landmarks.smash(L, nw ? Math.max(1, Math.min(27, parseInt(nw, 10))) : 3, f);
     if (rep.startsWith('error')) return rep;
-    const d = Math.hypot(L.ax - p.x, L.az - p.z);
+    const d = len2(L.ax - p.x, L.az - p.z);
     const what = kind === KIND_BRIDGE ? 'the span snaps at the gorge centre: both halves sag, tear free and crash 150 m into the gorge (whatever is on the deck goes with them)'
       : kind === KIND_GATE ? 'the root snaps at its crown: both halves topple across the road'
       : 'the wall sections nearest you topple (out or in), dust walls';
@@ -391,7 +404,7 @@ registerAirportSource((minX, minZ, maxX, maxZ, out) => {
       id: `br.${s.key}`, kind: 'branch', name: `${s.name} Branch Airstrip`, ax: st.ax, az: st.az, yaw: st.yaw, elevation: by + st.y,
       hl: size.hl, hw: size.hw, ring: 3, seed: s.seed,
       runways: RUNWAYS.branch.map((r) => ({ ax: st.ax + (r.x ?? 0) * c + r.z * sn, az: st.az - (r.x ?? 0) * sn + r.z * c, headingDeg: headingOfYaw(st.yaw), length: r.len, width: r.w })),
-      reach: Math.hypot(size.hl, size.hw) + 10, blend: 0,
+      reach: len2(size.hl, size.hw) + 10, blend: 0,
     };
     out.push(site);
   }
@@ -402,7 +415,7 @@ let placeCache: { x: number; z: number; t: number; list: PlaceDef[] } | null = n
 registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   if (!sys || !ctx.origin) return [];
   const p = focusAbs(ctx);
-  if (placeCache && Math.hypot(placeCache.x - p.x, placeCache.z - p.z) < 5000) return placeCache.list;
+  if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 5000) return placeCache.list;
   const list: PlaceDef[] = [];
   let complete = true;
   try {
@@ -475,13 +488,13 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
 registerCodex({
   id: 'B16',
   title: 'Titan trees',
-  pitch: '4 km trees with cities in their crowns: fly between them, crash into them, fell them. Bombs or a nuke at a trunk\'s base bring a titan down in 30 s of fall: it ploughs a furrow and a crown crater into the forest floor and takes the next one in its path; a jumbo or a big missile snaps a kilometre-long limb with its houses. Drive the spiral road up a trunk (the forest roads lead to every ramp), ride the cargo lift to the crown, take off from a branch airstrip, fly through a leaf storm. Between the titans: fallen titan bridges (a road along the spine of a dead giant across a 150 m deep gorge), hollow stump arenas (400 m across, a wall-ride bowl and kickers inside) and Root Gates (a 300 m root arch over the road).',
+  pitch: '4 km trees with cities in their crowns: fly between them, crash into them, fell them. Bombs or a nuke at a trunk\'s base bring a titan down in 30 s of fall: it ploughs a furrow and a crown crater into the forest floor and takes the next one in its path (the tallest crowns break the sound barrier on the way down). Blow the trunk out higher up (a nuke, three bunker busters, a Nova Beam held 2 s) and the top drops onto the stump, then topples away from you and comes to rest leaning on it. A jumbo or a big missile snaps a kilometre-long limb with its houses. Drive the spiral road up a trunk (the forest roads lead to every ramp), ride the cargo lift to the crown, take off from a branch airstrip, fly through a leaf storm. Between the titans: fallen titan bridges (a road along the spine of a dead giant across a 150 m deep gorge), hollow stump arenas (400 m across, a wall-ride bowl and kickers inside) and Root Gates (a 300 m root arch over the road).',
   category: 'World',
   feature: NAME,
   controls: {
-    pc: 'No new keys. Tab → Teleport → Biomes → Titan trees, or Places → Canopy City / Branch Airstrip / Spiral Road / Titan Floor / The Eldest / Fallen titan bridge / Hollow stump arena / Root Gate. Fire big weapons at a trunk\'s base to fell it. In a car on the spiral road just drive up; park on the lift platform and it carries you to the crown. In the stump arena, drive round the bowl fast to ride the wall.',
-    pad: 'GOD → Teleport → Places → Canopy City. Fire big weapons at a trunk\'s base to fell it.',
-    phone: '☰ GOD → Teleport → Places → Canopy City. Fire big weapons at a trunk\'s base to fell it.',
+    pc: 'No new keys. Tab → Teleport → Biomes → Titan trees, or Places → Canopy City / Branch Airstrip / Spiral Road / Titan Floor / The Eldest / Fallen titan bridge / Hollow stump arena / Root Gate. Fire big weapons at a trunk\'s base to fell it, or a third of the way up to cut its top off. In a car on the spiral road just drive up; park on the lift platform and it carries you to the crown. In the stump arena, drive round the bowl fast to ride the wall.',
+    pad: 'GOD → Teleport → Places → Canopy City. Fire big weapons at a trunk\'s base to fell it, or a third of the way up to cut its top off.',
+    phone: '☰ GOD → Teleport → Places → Canopy City. Fire big weapons at a trunk\'s base to fell it, or a third of the way up to cut its top off.',
   },
   tryIt: 'time 17:00; titans bridge go; wait 1; gas; turbo on',
 });

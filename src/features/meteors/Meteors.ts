@@ -15,6 +15,7 @@ import { aimMeteorSky, canSetSkyWeight, ImpactWinter, setSkyWeight } from './ski
 import type { SkyOverrideHandle } from '../../world/env/skyOverride';
 import { Trail } from './Trail';
 import { clamp, fxKit, groundAt, headingDir, qLevel, rr, waterAt } from './util';
+import { len2, len3 } from '../../core/math';
 
 /**
  * F04 · Meteorites (T4). Call a rock from space onto anything, or let them rain. A meteor is a kinematic visual on an
@@ -583,10 +584,10 @@ export class Meteors implements FeatureSystem, MeteorsApi {
       const ang = Math.random() * Math.PI * 2;
       x = cx + Math.cos(ang) * rad;
       z = cz + Math.sin(ang) * rad;
-      if (Math.hypot(x - me.x, z - me.z) >= S.minDist) break;
+      if (len2(x - me.x, z - me.z) >= S.minDist) break;
       if (k === 7) {
         // push it out to the safe ring
-        const d = Math.max(1, Math.hypot(x - me.x, z - me.z));
+        const d = Math.max(1, len2(x - me.x, z - me.z));
         x = me.x + ((x - me.x) / d) * S.minDist * 1.2;
         z = me.z + ((z - me.z) / d) * S.minDist * 1.2;
       }
@@ -1067,7 +1068,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     if (!b) return;
     const c = ctx.vehicle.state.position;
     const dx = c.x - p.x, dz = c.z - p.z;
-    const d = Math.hypot(dx, dz);
+    const d = len2(dx, dz);
     if (d > reach || Math.abs(c.y - p.y) > reach) return;
     const k = 1 - d / reach;
     const mass = b.mass();
@@ -1483,7 +1484,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
       const y = this.ePY[i] + (this.eY[i] - this.ePY[i]) * alpha;
       const z = this.ePZ[i] + (this.eZ[i] - this.ePZ[i]) * alpha;
       const vx = this.eVX[i], vy = this.eVY[i], vz = this.eVZ[i];
-      const sp = Math.hypot(vx, vy, vz);
+      const sp = len3(vx, vy, vz);
       const inv = sp > 1e-3 ? 1 / sp : 0;
       const r = this.eR[i];
       const heat = clamp(1 - this.eT[i] / 45, 0.45, 1);

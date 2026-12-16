@@ -1,6 +1,7 @@
 import { RECIPE_ASPECT, type TitanDeck } from './gen';
 import { Geo, KIND_BARK, KIND_CITY, KIND_PLAIN, lin } from './mesh';
 import type * as THREE from 'three';
+import { len2 } from '../../core/math';
 
 /**
  * B16 · Canopy-city geometry (MAIN THREAD): ring / limb / strip decks (planks, rails, warm lamps, struts), the six
@@ -81,7 +82,7 @@ export function deckGeo(g: Geo, d: TitanDeck, trunkR: number, lod: number): void
 /** A gabled roof prism (ridge along local Z) over a w × d footprint at height y, rising `h`. */
 function gable(g: Geo, cx: number, y: number, cz: number, hw: number, hd: number, h: number, color: number): void {
   const c = lin(color);
-  const nL = 1 / Math.hypot(h, hw);
+  const nL = 1 / len2(h, hw);
   // left slope (−x), right slope (+x), two gables
   const l0 = g.vert(cx - hw, y, cz - hd, -h * nL, hw * nL, 0, c, 0, KIND_PLAIN);
   const l1 = g.vert(cx - hw, y, cz + hd, -h * nL, hw * nL, 0, c, 0, KIND_PLAIN);

@@ -9,6 +9,7 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerGodIte
 import { aimOf, KIND_LABEL, kindOf, WONDER_KINDS } from './gen';
 import { bearingOf, compassOf, hasModel, KIND_WORDS, WondersSystem } from './Wonders';
 import './gen';
+import { len2 } from '../../core/math';
 
 const NAME = 'wonders';
 
@@ -95,7 +96,7 @@ registerAgentCommand(
       // 3 km out along the gate line, 900 m up, heading for the opening / the aim point
       const g = site.gate ?? { ax: site.ax + 3000, az: site.az, heading: 270 };
       const dx = g.ax - site.ax, dz = g.az - site.az;
-      const l = Math.hypot(dx, dz) || 1;
+      const l = len2(dx, dz) || 1;
       const reach = 3000 + (kind === 'arch' ? 0 : 1200);
       const sx = site.ax + a.x + (dx / l) * reach, sz = site.az + a.z + (dz / l) * reach;
       const heading = bearingOf(site.ax + a.x - sx, site.az + a.z - sz);
@@ -129,7 +130,7 @@ registerAgentState(NAME, () => {
   const f = sys.focusAbs();
   for (const w of sys.live.values()) {
     if (w.active) collapsing++;
-    const d = Math.hypot(w.site.ax - f.x, w.site.az - f.z);
+    const d = len2(w.site.ax - f.x, w.site.az - f.z);
     if (d < bd) {
       bd = d;
       nearest = { id: `wonder-${w.site.key}`, kind: w.kind, km: Math.round(d / 100) / 10, state: w.stateText() };

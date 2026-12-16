@@ -9,6 +9,7 @@ import { BRIDGE, bridgeRootEnd, KIND_BRIDGE, KIND_STUMP, landmarkCandidate, ROOT
 
 export { TITAN, titanGround, titanName, trunkRadius, TRUNK_TOP, rootAzimuth } from './lattice';
 import { trunkRadius, TRUNK_TOP } from './lattice';
+import { len2 } from '../../core/math';
 
 /**
  * B16 · Titan trees: the titan SITES (the pure lattice of lattice.ts + the W02 biome test) and per-titan layouts.
@@ -463,7 +464,7 @@ export function titansPossibleInRect(minX: number, minZ: number, maxX: number, m
   const f = (R.force ?? '').toLowerCase();
   if (f) return f === KEY || f === 'b16';
   const nx = Math.max(minX, Math.min(0, maxX)), nz = Math.max(minZ, Math.min(0, maxZ));
-  const near = Math.hypot(nx, nz);
-  const far = Math.hypot(Math.max(Math.abs(minX), Math.abs(maxX)), Math.max(Math.abs(minZ), Math.abs(maxZ)));
+  const near = len2(nx, nz);
+  const far = len2(Math.max(Math.abs(minX), Math.abs(maxX)), Math.max(Math.abs(minZ), Math.abs(maxZ)));
   return far > R.radii[2] - R.warpMax - R.widths[2] && near < R.radii[3] + R.warpMax + R.widths[3];
 }

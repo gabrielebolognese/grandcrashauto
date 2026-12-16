@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { limbPoint, trunkRadius, TRUNK_TOP, type TitanBlob, type TitanLimb, type TitanRoot, type V3 } from './gen';
+import { len3 } from '../../core/math';
 
 /**
  * B16 · Geometry kit of the titans (MAIN THREAD: three.js). Every titan part (trunk, limbs, roots, crown clusters,
@@ -61,10 +62,11 @@ export class Geo {
    * A tube through `pts` (rings of `sides` vertices; smooth normals). `rad(i, a)` = radius at ring i and angle a,
    * `color(i, a, out)` writes the vertex colour. `grooves` = bark grooves around. Caps: 'none' | 'tip' (cone to a point).
    */
-  tube(pts: V3[], sides: number, rad: (i: number, a: number) => number, color: (i: number, a: number, out: THREE.Color) => void, kind: number, grooves: number, tip = false): void {
+  tube(pts: V3[], sides: number, rad: (i: number, a: number) => number, color: (i: number, a: number, out: THREE.Color) => void, kind: number, grooves: number, tip = false, along0 = 0): void {
     const n = pts.length;
     const base = this.count;
-    let along = 0;
+    // along0: bark v of the first ring (a band of a longer tube keeps the pattern continuous across its seams)
+    let along = along0;
     // a stable frame: side vector perpendicular to the tangent, carried along (parallel transport light)
     _t.set(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]).normalize();
     _u.set(0, 1, 0);
@@ -73,7 +75,7 @@ export class Geo {
     _b.crossVectors(_a, _t).normalize(); // up-ish
     for (let i = 0; i < n; i++) {
       const p = pts[i];
-      if (i > 0) along += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1], p[2] - pts[i - 1][2]);
+      if (i > 0) along += len3(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1], p[2] - pts[i - 1][2]);
       const q = pts[Math.min(n - 1, i + 1)];
       const o = pts[Math.max(0, i - 1)];
       _t.set(q[0] - o[0], q[1] - o[1], q[2] - o[2]).normalize();
@@ -310,16 +312,33 @@ const mossC = new THREE.Color();
  * roots (`rootAz`), rounded into the crown at TRUNK_TOP. `sides` × `rings` (near 48 × 44, mid 16 × 14, far 7 × 6).
  */
 export function trunkGeo(g: Geo, H: number, R0: number, rootAz: readonly number[], sides: number, rings: number, seed: number): void {
+  trunkBandGeo(g, H, R0, rootAz, sides, rings, seed, -Infinity, Infinity, false, false);
+}
+
+/**
+ * The band y0..y1 of trunkGeo's trunk (same rings, radius, bark and colours: the bands of one trunk join seamlessly),
+ * with splintered heartwood caps where it may break (`capLo` / `capHi`: hidden inside the trunk while it stands; they
+ * show once a neighbour band is blown out or falls away). D03 cuts (near.ts) draw the near trunk as these bands.
+ */
+export function trunkBandGeo(g: Geo, H: number, R0: number, rootAz: readonly number[], sides: number, rings: number, seed: number, y0: number, y1: number, capLo: boolean, capHi: boolean): void {
   const pts: V3[] = [];
   const ys: number[] = [];
   const top = TRUNK_TOP * H;
+  const lo = Math.max(-0.03 * H, y0);
+  const hi = Math.min(top, y1);
+  if (!(hi > lo)) return;
+  pts.push([0, lo, 0]);
+  ys.push(lo);
   // denser rings at the flare: y = top · s², buried 3 % under the base
   for (let i = 0; i <= rings; i++) {
     const s = i / rings;
     const y = -0.03 * H + (top + 0.03 * H) * (s * s * 0.65 + s * 0.35);
+    if (y <= lo + 1e-3 || y >= hi - 1e-3) continue;
     pts.push([0, y, 0]);
     ys.push(y);
   }
+  pts.push([0, hi, 0]);
+  ys.push(hi);
   lin(BARK, barkA);
   lin(BARK_DEEP, barkB);
   lin(MOSS, mossC);
@@ -352,8 +371,53 @@ export function trunkGeo(g: Geo, H: number, R0: number, rootAz: readonly number[
       const mossK = Math.max(0, 1 - Math.max(0, y) / (0.12 * H)) * (0.5 + 0.5 * Math.cos(a - seed * 0.3)) * 0.8;
       if (mossK > 0) out.lerp(mossC, mossK);
     },
-    KIND_BARK, Math.max(6, Math.round(sides * 0.6)),
+    KIND_BARK, Math.max(6, Math.round(sides * 0.6)), false, lo + 0.03 * H,
   );
+  if (capLo) heartCap(g, H, R0, lo, -1, sides, seed);
+  if (capHi) heartCap(g, H, R0, hi, 1, sides, seed);
+}
+
+const heartA = new THREE.Color();
+const heartB = new THREE.Color();
+
+/** A splintered heartwood cap where a trunk broke (y, facing `dir` = ±1): growth rings + splinters along the axis. */
+function heartCap(g: Geo, H: number, R0: number, y: number, dir: number, sides: number, seed: number): void {
+  lin(0xc39b68, heartA);
+  lin(0x7a5434, heartB);
+  const r0 = trunkRadius(R0, H, y) * 0.97;
+  const c = g.vert(0, y, 0, 0, dir, 0, heartA, 0, KIND_PLAIN);
+  const ringV: number[] = [];
+  for (let s = 0; s <= sides; s++) {
+    const a = (s / sides) * Math.PI * 2;
+    // growth rings: bands of light and dark heartwood from the pith out
+    const k = 0.5 + 0.5 * Math.sin(r0 * 0.35 + s * 0.3);
+    _c.copy(heartA).lerp(heartB, 0.35 + 0.45 * k);
+    ringV.push(g.vert(Math.sin(a) * r0, y, Math.cos(a) * r0, 0, dir, 0, _c, 0, KIND_PLAIN));
+  }
+  for (let s = 0; s < sides; s++) {
+    if (dir > 0) g.tri(c, ringV[s], ringV[s + 1]);
+    else g.tri(c, ringV[s + 1], ringV[s]);
+  }
+  // splinters: thin wedges sticking out of the break along the axis
+  const n = Math.max(8, Math.round(sides * 0.6));
+  for (let k = 0; k < n; k++) {
+    const h = hashf(seed + Math.round(y), k);
+    const a = (k / n) * Math.PI * 2 + h * 0.4;
+    const rr = r0 * (0.35 + 0.6 * hashf(seed + 3, k));
+    const len = r0 * (0.12 + 0.5 * h * h);
+    const w = r0 * (0.06 + 0.05 * hashf(seed + 5, k));
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const bx = sa * rr, bz = ca * rr;
+    const tx = ca * w, tz = -sa * w;
+    _c.copy(heartA).lerp(heartB, 0.25 * h);
+    const p0 = g.vert(bx - tx, y, bz - tz, sa, 0, ca, _c, 0, KIND_PLAIN);
+    const p1 = g.vert(bx + tx, y, bz + tz, sa, 0, ca, _c, 0, KIND_PLAIN);
+    const p2 = g.vert(bx * 0.96, y + dir * len, bz * 0.96, sa, 0, ca, _c, 0, KIND_PLAIN);
+    const p3 = g.vert(bx * 0.9 - sa * w, y, bz * 0.9 - ca * w, -sa, 0, -ca, _c, 0, KIND_PLAIN);
+    g.tri(p0, p1, p2);
+    g.tri(p1, p3, p2);
+    g.tri(p3, p0, p2);
+  }
 }
 
 /** A buttress root: an arch from the trunk (attach height `ya`) out and down into the ground at `reach`. */
@@ -425,8 +489,6 @@ export function segmentGeo(g: Geo, sides: number): void {
 }
 
 // ─────────────────────────────── B16-b: broken trunk segments ───────────────────────────────
-const heartA = new THREE.Color();
-const heartB = new THREE.Color();
 
 /**
  * A segment y0..y1 of a titan's trunk (titan frame: vertical, base at the origin) with the trunk's own bark ridges,
@@ -470,45 +532,6 @@ export function trunkSegmentGeo(g: Geo, H: number, R0: number, y0: number, y1: n
     },
     KIND_BARK, Math.max(6, Math.round(sides * 0.6)),
   );
-  lin(0xc39b68, heartA);
-  lin(0x7a5434, heartB);
-  const cap = (y: number, dir: number) => {
-    const r0 = trunkRadius(R0, H, y) * 0.97;
-    const c = g.vert(0, y, 0, 0, dir, 0, heartA, 0, KIND_PLAIN);
-    const ringV: number[] = [];
-    for (let s = 0; s <= sides; s++) {
-      const a = (s / sides) * Math.PI * 2;
-      // growth rings: bands of light and dark heartwood from the pith out
-      const k = 0.5 + 0.5 * Math.sin(r0 * 0.35 + s * 0.3);
-      _c.copy(heartA).lerp(heartB, 0.35 + 0.45 * k);
-      ringV.push(g.vert(Math.sin(a) * r0, y, Math.cos(a) * r0, 0, dir, 0, _c, 0, KIND_PLAIN));
-    }
-    for (let s = 0; s < sides; s++) {
-      if (dir > 0) g.tri(c, ringV[s], ringV[s + 1]);
-      else g.tri(c, ringV[s + 1], ringV[s]);
-    }
-    // splinters: thin wedges sticking out of the break along the axis
-    const n = Math.max(8, Math.round(sides * 0.6));
-    for (let k = 0; k < n; k++) {
-      const h = hashf(seed + Math.round(y), k);
-      const a = (k / n) * Math.PI * 2 + h * 0.4;
-      const rr = r0 * (0.35 + 0.6 * hashf(seed + 3, k));
-      const len = r0 * (0.12 + 0.5 * h * h);
-      const w = r0 * (0.06 + 0.05 * hashf(seed + 5, k));
-      const ca = Math.cos(a), sa = Math.sin(a);
-      // a tangent-wide wedge: two base points along the tangent, the tip out along the axis
-      const bx = sa * rr, bz = ca * rr;
-      const tx = ca * w, tz = -sa * w;
-      _c.copy(heartA).lerp(heartB, 0.25 * h);
-      const p0 = g.vert(bx - tx, y, bz - tz, sa, 0, ca, _c, 0, KIND_PLAIN);
-      const p1 = g.vert(bx + tx, y, bz + tz, sa, 0, ca, _c, 0, KIND_PLAIN);
-      const p2 = g.vert(bx * 0.96, y + dir * len, bz * 0.96, sa, 0, ca, _c, 0, KIND_PLAIN);
-      const p3 = g.vert(bx * 0.9 - sa * w, y, bz * 0.9 - ca * w, -sa, 0, -ca, _c, 0, KIND_PLAIN);
-      g.tri(p0, p1, p2);
-      g.tri(p1, p3, p2);
-      g.tri(p3, p0, p2);
-    }
-  };
-  if (capLo) cap(y0, -1);
-  if (capHi) cap(y1, 1);
+  if (capLo) heartCap(g, H, R0, y0, -1, sides, seed);
+  if (capHi) heartCap(g, H, R0, y1, 1, sides, seed);
 }

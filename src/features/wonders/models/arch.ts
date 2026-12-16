@@ -3,6 +3,7 @@ import { GeoBuilder, type V3 } from '../geo';
 import { ARCH } from '../gen';
 import type { ModelJob, SectionSpec, WonderModel } from '../model';
 import type { StructureSite } from '../../structures/types';
+import { len2 } from '../../../core/math';
 
 /**
  * S01 · The stone arch: a catenary band 5 km wide, apex 1.8 km up, swept from foot A (local −X) to foot B (+X) in
@@ -38,7 +39,7 @@ export function* buildArch(site: StructureSite): ModelJob {
   for (let k = 0; k <= N; k++) {
     xs[k] = -S / 2 + (S * k) / N;
     ys[k] = cy(xs[k]);
-    if (k) L[k] = L[k - 1] + Math.hypot(xs[k] - xs[k - 1], ys[k] - ys[k - 1]);
+    if (k) L[k] = L[k - 1] + len2(xs[k] - xs[k - 1], ys[k] - ys[k - 1]);
   }
   const total = L[N];
   /** Centreline point + tangent at arc length s. */

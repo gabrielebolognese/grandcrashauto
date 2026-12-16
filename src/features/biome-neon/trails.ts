@@ -5,6 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { NEON_UNIFORMS } from '../../terrain/neon/shader';
 import { NEON_CFG } from './config';
+import { addUpdateRange } from '../../core/nogc';
 
 /**
  * B23 · Light trails: in the neon realm you and the nearest traffic cars leave ribbons of light (10 s), coloured by
@@ -191,9 +192,9 @@ export class NeonTrails {
       this.wv(v + 1, t.x + t.hx, t.y + t.hy, t.z + t.hz, t.t, t.r, t.g, t.b);
       this.wv(v + 2, x + lox, y + loy, z + loz, this.time, _c.r, _c.g, _c.b);
       this.wv(v + 3, x + hix, y + hiy, z + hiz, this.time, _c.r, _c.g, _c.b);
-      this.pos.addUpdateRange(v * 3, 12);
-      this.birth.addUpdateRange(v, 4);
-      this.col.addUpdateRange(v * 3, 12);
+      addUpdateRange(this.pos, v * 3, 12);
+      addUpdateRange(this.birth, v, 4);
+      addUpdateRange(this.col, v * 3, 12);
       this.pos.needsUpdate = true;
       this.birth.needsUpdate = true;
       this.col.needsUpdate = true;

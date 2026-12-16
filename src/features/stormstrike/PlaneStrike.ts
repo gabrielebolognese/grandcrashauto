@@ -4,6 +4,7 @@ import type { GameContext, TrailHandle } from '../../game/contracts';
 import type { SkyPlane } from '../../missiles/AirTraffic';
 import type { PlanePartInfo, PlaneVisual, TrackedPlane, WreckPiece } from '../../plane/types';
 import { SS } from './config';
+import { len3 } from '../../core/math';
 
 /**
  * E03 plane part damage: every bolt that touches a plane charges one part (superbolt: two). Charged parts re-attract
@@ -265,7 +266,7 @@ export class PlaneStrike {
     for (const n of order) {
       if (n === entry || !this.attached(v, n)) continue;
       const b = this.partPoint(v, n, _v);
-      const d = Math.hypot(b.x - ax, b.y - ay, b.z - az);
+      const d = len3(b.x - ax, b.y - ay, b.z - az);
       if (d > bestD) {
         bestD = d;
         best = n;

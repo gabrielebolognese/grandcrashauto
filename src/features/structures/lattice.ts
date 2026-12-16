@@ -5,6 +5,7 @@ import { baseHeight, coastDistance, lakeLevelAt } from '../../terrain/gen/height
 import { hash2 } from '../../terrain/gen/noise';
 import { airportSitesInRect, padDistance, type AirportSite } from '../airports/gen';
 import type { StructureProbe, StructureSite, StructureType } from './types';
+import { len2 } from '../../core/math';
 
 /**
  * S01 · Minimal `sitesInRect` (W05 replaces it with its tiered lattice in src/terrain/sites/lattice.ts, keeping the
@@ -177,7 +178,7 @@ function guaranteedSites(seed: number): StructureSite[] {
       let clash = false;
       for (const o of out) {
         const ot = BY_ID.get(o.type);
-        if (Math.hypot(o.ax - ax, o.az - az) < t.radius + (ot?.radius ?? 0) + 2500) clash = true;
+        if (len2(o.ax - ax, o.az - az) < t.radius + (ot?.radius ?? 0) + 2500) clash = true;
       }
       if (clash) continue;
       const yaw = hash2(seed, k, 2, salt + 2) * Math.PI * 2;
@@ -224,7 +225,7 @@ function* survivesJob(s: StructureSite, t: StructureType, seed: number): Generat
   let ok = true;
   for (const g of gs) {
     const gt = BY_ID.get(g.type);
-    if (Math.hypot(g.ax - s.ax, g.az - s.az) < t.radius + (gt?.radius ?? 0) + 1500) ok = false;
+    if (len2(g.ax - s.ax, g.az - s.az) < t.radius + (gt?.radius ?? 0) + 1500) ok = false;
   }
   const pr = t.priority ?? 0;
   for (const u of TYPES) {
@@ -243,7 +244,7 @@ function* survivesJob(s: StructureSite, t: StructureType, seed: number): Generat
           yield;
           if (gen !== memoGen) return false;
         }
-        if (!o || Math.hypot(o.ax - s.ax, o.az - s.az) >= reach) continue;
+        if (!o || len2(o.ax - s.ax, o.az - s.az) >= reach) continue;
         const ov = kept.get(cellKey(u, o.i, o.j));
         const oKept = ov !== undefined ? ov : yield* survivesJob(o, u, seed);
         if (gen !== memoGen) return false;

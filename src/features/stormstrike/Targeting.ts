@@ -3,6 +3,7 @@ import { CONFIG } from '../../config';
 import { G, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { SS } from './config';
+import { len2 } from '../../core/math';
 
 /** What a strike hit (the `strike` event's `target`). */
 export type StrikeKind = 'plane' | 'car' | 'npc' | 'structure' | 'tree' | 'water' | 'ground';
@@ -170,7 +171,7 @@ export class Targeting {
       for (const lot of data.buildings) {
         const dx = lot.x - x, dz = lot.z - z;
         if (Math.abs(dx) > R || Math.abs(dz) > R) continue;
-        const d = Math.hypot(dx, dz);
+        const d = len2(dx, dz);
         if (d > R) continue;
         const score = lot.h - 0.5 * d;
         if (score <= b.score) continue;
@@ -192,7 +193,7 @@ export class Targeting {
     if (towers) {
       for (const tw of towers) {
         if (tw.broken || !(tw.height > 0)) continue;
-        const d = Math.hypot(tw.base.x - x, tw.base.z - z);
+        const d = len2(tw.base.x - x, tw.base.z - z);
         if (d > R * 2) continue; // towers are lightning rods: they reach further
         const score = tw.height * 1.2 - 0.5 * d;
         if (score <= b.score) continue;
@@ -218,7 +219,7 @@ export class Targeting {
           if (h.dead) continue;
           const c = h.spec.center;
           const height = h.spec.height ?? (h.spec.radius ?? 10) * 2;
-          const d = Math.hypot(c.x - x, c.z - z);
+          const d = len2(c.x - x, c.z - z);
           const score = height - 0.5 * d;
           if (score <= b.score) continue;
           const cg = this.ground(c.x, c.z);
@@ -243,7 +244,7 @@ export class Targeting {
         for (const p of sky) {
           if (p.hit) continue;
           const px = p.ax - o.x, pz = p.az - o.z;
-          const d = Math.hypot(px - x, pz - z);
+          const d = len2(px - x, pz - z);
           if (d > R * 1.5) continue;
           const height = p.alt - this.ground(px, pz);
           const score = height - 0.5 * d;
@@ -263,7 +264,7 @@ export class Targeting {
     const v = ctx.vehicle;
     if (ctx.game.mode === 'car' && v?.active && !v.state.exploded) {
       const p = v.state.position;
-      const d = Math.hypot(p.x - x, p.z - z);
+      const d = len2(p.x - x, p.z - z);
       if (d < R) {
         t.kind = 'car';
         t.sub = 'playercar';
@@ -280,7 +281,7 @@ export class Targeting {
       const spots = ctx.npcs?.crowdSpots?.();
       if (spots) {
         for (const s of spots) {
-          const d = Math.hypot(s.x - x, s.z - z);
+          const d = len2(s.x - x, s.z - z);
           if (d > R) continue;
           const score = 1.8 + Math.min(4, s.count * 0.1) - 0.5 * d;
           if (score <= b.score) continue;
@@ -317,7 +318,7 @@ export class Targeting {
       h = 0;
     }
     if (!(h > 0)) return;
-    const score = h - 0.5 * Math.hypot(_tb.x - x, _tb.z - z);
+    const score = h - 0.5 * len2(_tb.x - x, _tb.z - z);
     if (score <= this.best.score) return;
     t.kind = 'tree';
     t.sub = 'tree';
@@ -343,7 +344,7 @@ export class Targeting {
     out.sub = 'tree';
     out.position.set(_tb.x, _tb.y + h, _tb.z);
     out.height = h;
-    out.score = h - 0.5 * Math.hypot(_tb.x - x, _tb.z - z);
+    out.score = h - 0.5 * len2(_tb.x - x, _tb.z - z);
     out.ref = null;
     return out;
   }

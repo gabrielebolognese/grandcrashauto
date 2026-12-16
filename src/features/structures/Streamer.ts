@@ -6,6 +6,7 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { cellSiteCached, cellSiteJob, guaranteedStructureSites, latticeGeneration, structureType } from './lattice';
 import type { StructureSite, StructureType } from './types';
+import { len2 } from '../../core/math';
 
 /**
  * S01 · Structure streamer (main thread, postVehicle slot). Every 0.5 s it rescans the lattice around the focus and
@@ -156,7 +157,7 @@ export class StructureStreamer implements FeatureSystem {
   settledRadius(): number {
     if (this.doneGen !== latticeGeneration()) return 0;
     const f = this.focusAbs(this.f);
-    return Math.max(0, this.warmRadius - Math.hypot(f.x - this.doneX, f.z - this.doneZ));
+    return Math.max(0, this.warmRadius - len2(f.x - this.doneX, f.z - this.doneZ));
   }
 
   private ensureTask(): void {
@@ -192,7 +193,7 @@ export class StructureStreamer implements FeatureSystem {
     // too far: dispose now (cheap; needs no lattice), so a teleport frees the old place at once
     for (const [k, rec] of this.live) {
       const b = builders.get(rec.site.type);
-      const d = Math.hypot(rec.site.ax - f.x, rec.site.az - f.z);
+      const d = len2(rec.site.ax - f.x, rec.site.az - f.z);
       rec.dist = d;
       if (!b || d > b.viewDistance() * 1.3) this.drop(k, rec);
     }
@@ -223,7 +224,7 @@ export class StructureStreamer implements FeatureSystem {
       const j0 = Math.floor((fz - R) / S), j1 = Math.floor((fz + R) / S);
       for (let i = i0; i <= i1; i++) {
         for (let j = j0; j <= j1; j++) {
-          const d = Math.hypot((i + 0.5) * S - fx, (j + 0.5) * S - fz);
+          const d = len2((i + 0.5) * S - fx, (j + 0.5) * S - fz);
           if (d - slack > R) continue;
           this.pushCell(ti, i, j, d);
         }
@@ -286,7 +287,7 @@ export class StructureStreamer implements FeatureSystem {
     const b = builders.get(s.type);
     if (!b) return false;
     const f = this.focusAbs(this.f);
-    const d = Math.hypot(s.ax - f.x, s.az - f.z);
+    const d = len2(s.ax - f.x, s.az - f.z);
     const rec = this.live.get(s.key);
     if (rec) {
       rec.dist = d;

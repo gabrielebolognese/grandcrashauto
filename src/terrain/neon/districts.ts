@@ -1,6 +1,7 @@
 import { CONFIG } from '../../config';
 import { hash2 } from '../gen/noise';
 import { NEON_DISTRICT_COLORS, NEON_DISTRICT_KEYS, NEON_DISTRICT_RGB, type NeonDistrictKey } from './kit';
+import { len2 } from '../../core/math';
 
 /**
  * B23 · Neon colour districts: a Voronoi field on 2.5 km cells (ABSOLUTE coordinates, salt 6100), PURE + worker-safe.
@@ -161,7 +162,7 @@ export function nearestDistrictOf(index: number, ax: number, az: number, out: { 
         const j = cj + dj;
         if (districtOfCell(i, j, seed) !== index) continue;
         districtSite(i, j, P, seed);
-        const d = Math.hypot(P.x - ax, P.z - az);
+        const d = len2(P.x - ax, P.z - az);
         if (d >= bestD) continue;
         if (accept && !accept(P.x, P.z)) continue;
         bestD = d;

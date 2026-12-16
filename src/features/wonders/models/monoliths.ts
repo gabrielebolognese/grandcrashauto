@@ -4,6 +4,7 @@ import { GeoBuilder } from '../geo';
 import { MONOLITHS } from '../gen';
 import type { GroundFn, ModelJob, SectionSpec, WonderModel } from '../model';
 import type { StructureSite } from '../../structures/types';
+import { len2 } from '../../../core/math';
 
 /**
  * S01 · Monolith field: 40 black slabs 300–800 m tall (the tallest in the middle), thin seams glowing cyan at night.
@@ -71,7 +72,7 @@ export function* buildMonoliths(site: StructureSite, ground: GroundFn): ModelJob
   for (let k = 0; k < spots.length; k++) {
     const sp = spots[k];
     // keep slabs apart (rings may crowd): skip if too close to an earlier one
-    if (slabs.some((s) => Math.hypot(s.x - sp.x, s.z - sp.z) < 110)) continue;
+    if (slabs.some((s) => len2(s.x - sp.x, s.z - sp.z) < 110)) continue;
     const gy = ground(site.ax + sp.x, site.az + sp.z) - site.ay - 14;
     const h = sp.h, w = h * (0.24 + rnd(k, 6) * 0.08), t = h * 0.065;
     const nSec = h > 620 ? 3 : h > 420 ? 2 : 1;

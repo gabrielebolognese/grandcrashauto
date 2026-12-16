@@ -6,6 +6,7 @@ import type { StormStrikeApi } from '../stormstrike/StormStrike';
 import { LC } from './config';
 import { blueFlash, type LightningOutcomes } from './Outcomes';
 import { UP, fxKit, heroMode, lowQ, nearestCar, rr, tier } from './util';
+import { len2 } from '../../core/math';
 
 interface DamageLike {
   apply?(i: { position: THREE.Vector3; radius: number; impulse: number; kind: string; source?: string; damage?: number }): unknown;
@@ -290,7 +291,7 @@ export class BallLightning {
     // cars: parked / traffic (and yours when it rolls by)
     const dc = nearestCar(ctx, o.pos, R + 1.2, _w);
     if (dc >= 0) {
-      const fresh = Math.hypot(_w.x - o.carX, _w.z - o.carZ) > 2.5;
+      const fresh = len2(_w.x - o.carX, _w.z - o.carZ) > 2.5;
       _w.y += 0.9;
       this.S.arc(o.pos, _w, 0.09, 0.16);
       ctx.fx.sparks(_w, UP, 1);

@@ -17,6 +17,7 @@ import type { ICommands } from '../../game/commands';
 import { NEON_CFG } from './config';
 import { KIND_GRAND, KIND_PYRAMID, KIND_RING, nearestGrand, nearestItem, type NeonItem } from './gen';
 import { NeonRealm, type NeonRealmApi } from './realm';
+import { len2 } from '../../core/math';
 
 const NAME = 'neon';
 
@@ -89,7 +90,7 @@ let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
 registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   if (!ctx.game || !ctx.origin) return [];
   const p = focusAbs(ctx);
-  if (placeCache && Math.hypot(placeCache.x - p.x, placeCache.z - p.z) < 5000) return placeCache.list;
+  if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 5000) return placeCache.list;
   const list: PlaceDef[] = [];
   for (let k = 0; k < 5; k++) {
     const s = districtSite(ctx, k);
@@ -117,7 +118,7 @@ let landCache: { x: number; z: number; list: PlaceDef[] } | null = null;
 registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   if (!ctx.game || !ctx.origin) return [];
   const p = focusAbs(ctx);
-  if (landCache && Math.hypot(landCache.x - p.x, landCache.z - p.z) < 5000) return landCache.list;
+  if (landCache && len2(landCache.x - p.x, landCache.z - p.z) < 5000) return landCache.list;
   const list: PlaceDef[] = [];
   const r = realmFrom(ctx);
   const g = r ? nearestGrand(r.x, r.z, 3) : null;
@@ -174,7 +175,7 @@ function pickPyramid(ctx: GameContext, words: readonly string[]): NeonItem | nul
     for (let j = Math.floor((r.z - 4000) / C); j <= Math.floor((r.z + 4000) / C); j++) {
       const it = nearestItem(KIND_PYRAMID, (i + 0.5) * C, (j + 0.5) * C, 0);
       if (!it || sys?.kit.broken.has(it.key)) continue;
-      if (Math.hypot(it.ax - r.x, it.az - r.z) > 4000) continue;
+      if (len2(it.ax - r.x, it.az - r.z) > 4000) continue;
       if (!best || it.size > best.size) best = it;
     }
   }
@@ -220,7 +221,7 @@ function neonCmd(args: string[], _raw: string, ctx: GameContext): string {
   const r = here ? null : ctx.terrain?.findBiome?.('neon', p.x, p.z);
   const st = sys.state();
   return [
-    here ? `🌃 in the neon realm · ${NEON_DISTRICT_ICONS[d.index]} ${NEON_DISTRICT_NAMES[d.index]} district (border ${km(Math.max(0, d.edge))} away)` : r ? `🌃 the neon realm is ${km(Math.hypot(r.ax - p.x, r.az - p.z))} away (biome go neon)` : '🌃 no neon realm found',
+    here ? `🌃 in the neon realm · ${NEON_DISTRICT_ICONS[d.index]} ${NEON_DISTRICT_NAMES[d.index]} district (border ${km(Math.max(0, d.edge))} away)` : r ? `🌃 the neon realm is ${km(len2(r.ax - p.x, r.az - p.z))} away (biome go neon)` : '🌃 no neon realm found',
     `sky ${st.sky} (${st.skyMode}) · beat ${st.bpm} BPM · drops ${st.drops} · grid burns ${st.burns}`,
     'neon [status | sky on|off|auto | bpm N | pulse on|off | burns clear] · district <colour> · drop [boom] · pyramid [go|break] · whale [go]',
   ].join('\n');
@@ -323,7 +324,7 @@ function pyramidCmd(args: string[], _raw: string, ctx: GameContext): string {
   const p = focusAbs(ctx);
   const st = sys.kit.stats();
   return [
-    it ? `🔺 nearest ${it.kind === KIND_GRAND ? 'Grand Pyramid' : `pyramid (${Math.round(it.size)} m)`} ${km(Math.hypot(it.ax - p.x, it.az - p.z))} away` : '🔺 no neon pyramid near (biome go neon)',
+    it ? `🔺 nearest ${it.kind === KIND_GRAND ? 'Grand Pyramid' : `pyramid (${Math.round(it.size)} m)`} ${km(len2(it.ax - p.x, it.az - p.z))} away` : '🔺 no neon pyramid near (biome go neon)',
     `drawn: ${st.items} things (${st.bodies} pyramids, ${st.rings} rings, ${st.tubes} neon tubes) · solid ${st.solid} · shattered ${st.shattered} · rings flown through ${st.ringPasses}`,
     'pyramid [go [grand] | break [grand]]',
   ].join('\n');
@@ -355,7 +356,7 @@ function whaleCmd(args: string[], _raw: string, ctx: GameContext): string {
     if (rep.startsWith('error')) return rep;
     return `🐋 a 1 km hologram whale ${km(1500)} ahead, ${Math.round(w.y)} m up, swimming at heading ${Math.round(w.heading)}° · fly through it and it glitches apart (back in 20 s)`;
   }
-  return `🐋 nearest hologram whale ${km(Math.hypot(w.x - p.x, w.z - p.z))} away, ${Math.round(w.y)} m up · drawn ${sys.whales.list.length} · glitched ${sys.whales.glitches} · whale go`;
+  return `🐋 nearest hologram whale ${km(len2(w.x - p.x, w.z - p.z))} away, ${Math.round(w.y)} m up · drawn ${sys.whales.list.length} · glitched ${sys.whales.glitches} · whale go`;
 }
 
 registerAgentCommand('whale', whaleCmd, 'whale [go] · hologram whales (B23): 1 km wireframe whales swimming 400–900 m above the neon realm; go = 1.4 km off the nearest one\'s flank at its altitude, facing it (fly through it: it glitches apart, reassembles 20 s later)', { feature: NAME, aliases: ['whales'] });
@@ -377,7 +378,7 @@ function neonTarget(ctx: GameContext, words: readonly string[]): { x: number; z:
   const r = refPoint(ctx);
   if (!r) return null;
   const p = focusAbs(ctx);
-  if (Math.hypot(r.x - p.x, r.z - p.z) > 30000) return null; // the realm is far: let others answer "pyramid"
+  if (len2(r.x - p.x, r.z - p.z) > 30000) return null; // the realm is far: let others answer "pyramid"
   if (q.includes('gate') || q.includes('lightwell') || q === 'well') {
     const g = nearestGrand(r.x, r.z, 3);
     const t = q.includes('gate') ? g?.gate : g?.well;
