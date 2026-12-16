@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 355 · 2026-12-16
+Endpoint version: 356 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4932,6 +4932,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v356 · 2026-12-16:** Fixed: the game stopped at the loading screen (0 %) since v350; model builders are now read on first use, so the violet forest's lantern pods no longer break boot.
 
 - **v355 · 2026-12-16:** As the hero (become hero), tap FIRE / left mouse near a car, person, plane or ship: Kestrel lunges in and chains jab-jab-hook-uppercut with hit-stop and white impact frames; V right after the launch blinks above it, FIRE again hammer-fists it into a crater. Hold FIRE 0.6 s for the Storm Rush (30 hits, then it flies and explodes). Try: hero combo nearest car
 

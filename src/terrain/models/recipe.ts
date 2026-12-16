@@ -25,10 +25,19 @@ export function defineModelBuilder(name: string, build: ModelBuilderFn): ModelBu
 }
 
 const builderMods = import.meta.glob<{ default: ModelBuilder }>('./builders/*.ts', { eager: true });
-const BUILDERS = new Map<string, ModelBuilderFn>();
-for (const path of Object.keys(builderMods)) {
-  const b = builderMods[path]?.default;
-  if (b && typeof b.name === 'string' && typeof b.build === 'function') BUILDERS.set(b.name, b.build);
+// Builders import this module (defineModelBuilder / partsGeometry): an import cycle. Read their default exports on
+// first use, never at import time: when a feature imports a builder directly (B03 lookouts / log piles, B14 lantern
+// pods) that builder is still uninitialised while this module evaluates, and reading its `default` threw a TDZ
+// ReferenceError that stopped the game at the loading screen.
+let BUILDERS: Map<string, ModelBuilderFn> | null = null;
+function builders(): Map<string, ModelBuilderFn> {
+  if (BUILDERS) return BUILDERS;
+  BUILDERS = new Map();
+  for (const path of Object.keys(builderMods)) {
+    const b = builderMods[path]?.default;
+    if (b && typeof b.name === 'string' && typeof b.build === 'function') BUILDERS.set(b.name, b.build);
+  }
+  return BUILDERS;
 }
 
 /** Small deterministic PRNG (mulberry32) from a string key. */
@@ -106,7 +115,7 @@ function primitive(p: ModelPart, lod: number): THREE.BufferGeometry {
 export function buildRecipe(recipe: ModelRecipe, lod: 0 | 1 | 2, key: string): BuiltModel {
   const rand = randFor(`${key}#${lod}`);
   if (recipe.builder) {
-    const fn = BUILDERS.get(recipe.builder);
+    const fn = builders().get(recipe.builder);
     if (fn) {
       try {
         const g = fn(recipe, lod, rand);
