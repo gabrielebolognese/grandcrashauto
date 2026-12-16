@@ -9,7 +9,7 @@ import type { GameContext } from '../../game/contracts';
 import { playerPose } from '../../game/coreCommands';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
-import { newWaterInfo, waterBodiesNear, type WaterBody } from '../../terrain/gen/water';
+import { newWaterInfo, shippingInRect, waterBodiesNear, type WaterBody } from '../../terrain/gen/water';
 import { lakesInRect } from '../../terrain/gen/height';
 import { WATER_CFG } from './config';
 import { lakeShore, pickLake, riverShore, seaShore, type ShorePose } from './shore';
@@ -31,6 +31,7 @@ function compass(dx: number, dz: number): string {
 }
 const km = (m: number) => (m < 950 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
 const fmtLevel = (l: number) => `${Math.round(l).toLocaleString('en-US')} m`;
+const headingOf = (dx: number, dz: number) => Math.round(((((Math.atan2(dx, -dz) * 180) / Math.PI) % 360) + 360) % 360);
 
 function playerAbs(ctx: GameContext): { x: number; z: number; y: number } {
   const p = playerPose(ctx).position;
@@ -88,6 +89,37 @@ function shoreCmd(args: string[], _raw: string, ctx: GameContext): string {
   return `car on the shore of ${s.name} (${s.kind}, water at ${fmtLevel(s.level)}), ${Math.round(s.run)} m from the water${bank}, facing ${compass(s.dx, s.dz)} at ${speed} m/s · ${r.split('\n').pop()}`;
 }
 
+/** Distance from a point to a segment (ABSOLUTE). */
+function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const l2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+  return Math.hypot(ax + dx * t - px, az + dz * t - pz);
+}
+
+function lanesCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const p = playerAbs(ctx);
+  const r = Math.max(2000, Math.min(40000, Number(args[0]) * 1000 || 20000));
+  const S = shippingInRect(p.x - r, p.z - r, p.x + r, p.z + r);
+  const lanes = S.lanes
+    .map((L) => ({ L, d: segDist(p.x, p.z, L.ax0, L.az0, L.ax1, L.az1) }))
+    .filter((e) => e.d <= r)
+    .sort((a, b) => a.d - b.d);
+  const anc = S.anchorages.map((A) => ({ A, d: Math.hypot(A.ax - p.x, A.az - p.z) })).filter((e) => e.d <= r).sort((a, b) => a.d - b.d);
+  const hb = S.harbours.map((H) => ({ H, d: Math.hypot(H.ax - p.x, H.az - p.z) })).filter((e) => e.d <= r).sort((a, b) => a.d - b.d);
+  const lines = [`shipping within ${km(r)}: ${lanes.length} lanes · ${hb.length} harbours · ${anc.length} anchorages`];
+  for (const { L, d } of lanes.slice(0, 10)) {
+    const hd = Math.round(((Math.atan2(L.ax1 - L.ax0, -(L.az1 - L.az0)) * 180) / Math.PI + 360) % 180);
+    lines.push(`· ${L.id} (${L.class}) ${km(L.length)} long, heading ${hd}°/${hd + 180}°, ≥ ${Math.round(L.minDepth)} m deep · ${km(d)} ${compass((L.ax0 + L.ax1) / 2 - p.x, (L.az0 + L.az1) / 2 - p.z)} (abs ${Math.round(L.ax0)} ${Math.round(L.az0)} → ${Math.round(L.ax1)} ${Math.round(L.az1)})`);
+  }
+  for (const { H, d } of hb.slice(0, 5)) lines.push(`· ${H.name} (${H.id}) ${H.berths.length} berths, ${H.depth} m at the quay · ${km(d)} ${compass(H.ax - p.x, H.az - p.z)} (abs ${Math.round(H.ax)} ${Math.round(H.az)})`);
+  for (const { A, d } of anc.slice(0, 5)) lines.push(`· ${A.name} (${A.id}) ${A.depth} m deep, ${km(A.offshore)} offshore${A.carrier ? ' · carrier anchorage' : ''} · ${km(d)} ${compass(A.ax - p.x, A.az - p.z)} (abs ${Math.round(A.ax)} ${Math.round(A.az)})`);
+  return lines.join('\n');
+}
+
+registerAgentCommand('lanes', lanesCmd, 'lanes [km=20] · shipping lanes (id, class, length, min depth, distance), harbours (berths) and carrier anchorages around you — the data SH01–SH05 ships use', { feature: NAME, aliases: ['shipping', 'harbours', 'anchorages'] });
+
 registerAgentCommand('water', waterCmd, 'water [km=20] · the seas, lakes (any height) and the nearest river around you with levels and distances; what the ocean grid shows', { feature: NAME, aliases: ['lakes'] });
 registerAgentCommand('shore', shoreCmd, 'shore sea|lake|river [speed N=25] · car on the nearest shore of that kind facing the water at N m/s (lake: a high one, ≥ 300 m when there is one; the best launch bank)', { feature: NAME });
 
@@ -109,6 +141,14 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
     }
     const r = riverShore(p.x, p.z);
     if (r) out.push({ id: 'river.near', name: 'Nearest river', icon: '🏞️', category: 'site', feature: NAME, ax: r.x, az: r.z, blurb: 'on the bank, facing the water', arrive: { heading: r.heading } });
+    // harbours (on the quay, facing the sea) + anchorages (the carrier spots, seen from 150 m up)
+    const S = shippingInRect(p.x - 16000, p.z - 16000, p.x + 16000, p.z + 16000);
+    for (const H of S.harbours.slice(0, 4)) {
+      out.push({ id: H.id, name: H.name, icon: '⚓', category: 'site', feature: NAME, ax: H.ax - H.nx * 25, az: H.az - H.nz * 25, yaw: H.yaw, blurb: `harbour · ${H.berths.length} berths, ${H.depth} m deep at the quay`, arrive: { heading: headingOf(H.nx, H.nz) } });
+    }
+    for (const A of S.anchorages.slice(0, 4)) {
+      out.push({ id: A.id, name: A.name, icon: '⚓', category: 'site', feature: NAME, ax: A.ax, az: A.az, blurb: `open-water anchorage · ${A.depth} m deep, ${km(A.offshore)} offshore (the carrier waits here)`, arrive: { agl: 150 } });
+    }
   } catch {
     /* generation not ready */
   }

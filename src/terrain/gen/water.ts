@@ -1,8 +1,13 @@
 import { CONFIG } from '../../config';
-import { newSeaInfo, seasNear, seaSigned } from './geo';
+import { Rng } from '../../core/rng';
+import { lakeCityHarbour } from '../../features/biome-lakecity/gen';
+import { halcyonSea, newSeaInfo, seasNear, seaSigned } from './geo';
+import { harbourOfCell, type Berth, type HarbourSite } from './harbour';
 import { baseHeight, lakeAt, lakesInRect, type Lake } from './height';
 import { hash2 } from './noise';
 import { newRiverInfo, riverAt, riverNear } from './river';
+
+export type { Berth, HarbourSite } from './harbour';
 
 /**
  * O01 · Seas, lakes & rivers: WHERE water is and how it is QUERIED. PURE + worker-safe, ABSOLUTE coordinates.
@@ -236,3 +241,246 @@ export function activeBodyAt(ax: number, az: number, radius = 3000, seed = CONFI
   return ACTIVE_LAKE;
 }
 const LAKES: Lake[] = [];
+
+// ─────────────────────────────── shipping (Slice B: SH01–SH05 import this) ───────────────────────────────
+
+export interface ShipLane {
+  /** 'lane.<ci>_<cj>.<k>' */
+  id: string;
+  /** 'open' = ≥ 2.5 km offshore at its middle (container ships, tankers, liners), else 'coastal' (ferries, yachts…) */
+  class: 'open' | 'coastal';
+  /** straight run (ABSOLUTE) */
+  ax0: number;
+  az0: number;
+  ax1: number;
+  az1: number;
+  length: number;
+  /** shallowest depth sampled every 100 m along it (m): big ships need ≥ draft + 4 */
+  minDepth: number;
+  /** the 8 km sea cell it belongs to */
+  ci: number;
+  cj: number;
+}
+
+export interface Anchorage {
+  /** 'anchorage.<ci>_<cj>' or 'anchorage.halcyon' */
+  id: string;
+  name: string;
+  ax: number;
+  az: number;
+  depth: number;
+  /** metres from the nearest shore */
+  offshore: number;
+  /** the carrier hook: SH01's "carrier in 1 of 3 cells" and SH04's supercarrier spawn here */
+  carrier: boolean;
+}
+
+export interface Shipping {
+  lanes: ShipLane[];
+  harbours: HarbourSite[];
+  anchorages: Anchorage[];
+}
+
+interface CellShipping {
+  lanes: ShipLane[];
+  anchorage: Anchorage | null;
+  /** share of the 8 × 8 samples deeper than CONFIG.terrain.shipping.deep */
+  deepFrac: number;
+}
+
+const shipCells = new Map<number, CellShipping>();
+let shipSeed = NaN;
+const DEEP_X: number[] = [];
+const DEEP_Z: number[] = [];
+
+/** Sea depth at an ABSOLUTE point (natural seabed, dredges included); 0 on land, lakes and rivers. */
+export function seaDepthAbs(ax: number, az: number, seed = CONFIG.game.seed): number {
+  if (seaSigned(ax, az, seed, SEA).c >= 0) return 0;
+  const d = CONFIG.world.waterLevel - baseHeight(ax, az, seed);
+  return d > 0 ? d : 0;
+}
+
+function shipCell(ci: number, cj: number, seed: number): CellShipping {
+  if (shipSeed !== seed || shipCells.size > 3000) {
+    shipCells.clear();
+    shipSeed = seed;
+  }
+  const key = ci * 1048583 + cj;
+  const hit = shipCells.get(key);
+  if (hit) return hit;
+  const P = CONFIG.terrain.shipping;
+  const cell = P.cell;
+  const N = 8;
+  const step = cell / N;
+  DEEP_X.length = 0;
+  DEEP_Z.length = 0;
+  let bestOff = 0;
+  let ancX = 0;
+  let ancZ = 0;
+  let ancD = 0;
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      const x = ci * cell + (i + 0.5) * step;
+      const z = cj * cell + (j + 0.5) * step;
+      const c = seaSigned(x, z, seed, SEA).c;
+      if (c >= 0) continue;
+      const d = seaDepthAbs(x, z, seed);
+      if (d > P.deep) {
+        DEEP_X.push(x);
+        DEEP_Z.push(z);
+      }
+      if (-c > bestOff && -c >= P.anchorOffshore && d >= P.anchorDepth) {
+        bestOff = -c;
+        ancX = x;
+        ancZ = z;
+        ancD = d;
+      }
+    }
+  }
+  const res: CellShipping = { lanes: [], anchorage: null, deepFrac: DEEP_X.length / (N * N) };
+  if (res.deepFrac >= P.deepFrac) {
+    const rng = Rng.from(seed, ci, cj, 0x5a1e);
+    const n = rng.int(1, 3);
+    for (let k = 0; k < n; k++) {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const pick = Math.floor(rng.next() * DEEP_X.length);
+        const px = DEEP_X[pick] + rng.range(-300, 300);
+        const pz = DEEP_Z[pick] + rng.range(-300, 300);
+        const ang = rng.next() * Math.PI;
+        const dx = Math.cos(ang);
+        const dz = Math.sin(ang);
+        let minD = seaDepthAbs(px, pz, seed);
+        if (minD < P.laneDepth) continue;
+        const half = P.laneMax / 2;
+        let a = 0;
+        let b = 0;
+        for (let s = 100; s <= half; s += 100) {
+          const dd = seaDepthAbs(px + dx * s, pz + dz * s, seed);
+          if (dd < P.laneDepth) break;
+          if (dd < minD) minD = dd;
+          b = s;
+        }
+        for (let s = 100; s <= half; s += 100) {
+          const dd = seaDepthAbs(px - dx * s, pz - dz * s, seed);
+          if (dd < P.laneDepth) break;
+          if (dd < minD) minD = dd;
+          a = s;
+        }
+        if (a + b < P.laneMin) continue;
+        const mx = px + dx * (b - a) * 0.5;
+        const mz = pz + dz * (b - a) * 0.5;
+        const open = seaSigned(mx, mz, seed, SEA).c < -2500;
+        res.lanes.push({
+          id: `lane.${ci}_${cj}.${k + 1}`,
+          class: open ? 'open' : 'coastal',
+          ax0: px - dx * a,
+          az0: pz - dz * a,
+          ax1: px + dx * b,
+          az1: pz + dz * b,
+          length: a + b,
+          minDepth: Math.round(minD * 10) / 10,
+          ci,
+          cj,
+        });
+        break;
+      }
+    }
+  }
+  if (bestOff > 0 && hash2(seed, ci, cj, 641) < P.anchorChance) {
+    res.anchorage = {
+      id: `anchorage.${ci}_${cj}`,
+      name: `Anchorage ${1 + Math.floor(hash2(seed, ci, cj, 642) * 89)}`,
+      ax: ancX,
+      az: ancZ,
+      depth: Math.round(ancD),
+      offshore: Math.round(bestOff),
+      carrier: true,
+    };
+  }
+  shipCells.set(key, res);
+  return res;
+}
+
+let halcyonAnc: Anchorage | null = null;
+let halcyonAncSeed = NaN;
+/** The guaranteed anchorage of the Halcyon Sea (the most offshore deep point on a spiral around its centre). */
+export function halcyonAnchorage(seed = CONFIG.game.seed): Anchorage | null {
+  if (halcyonAncSeed === seed) return halcyonAnc;
+  halcyonAncSeed = seed;
+  halcyonAnc = null;
+  const H = halcyonSea(seed);
+  const P = CONFIG.terrain.shipping;
+  let best = 0;
+  for (let k = 0; k < 120; k++) {
+    const r = 400 * Math.sqrt(k);
+    const a = k * 2.39996;
+    const x = H.cx + Math.cos(a) * r;
+    const z = H.cz + Math.sin(a) * r;
+    const c = seaSigned(x, z, seed, SEA).c;
+    if (-c <= best || -c < P.anchorOffshore) continue;
+    const d = seaDepthAbs(x, z, seed);
+    if (d < P.anchorDepth) continue;
+    best = -c;
+    halcyonAnc = { id: 'anchorage.halcyon', name: 'Halcyon Anchorage', ax: x, az: z, depth: Math.round(d), offshore: Math.round(-c), carrier: true };
+  }
+  return halcyonAnc;
+}
+
+/** Lake City's harbour (B01 builds its quay, cranes and containers) as a harbour record. */
+export function lakeCityHarbourSite(seed = CONFIG.game.seed): HarbourSite {
+  const L = lakeCityHarbour(seed);
+  const berths: Berth[] = L.berths.map((b) => ({ id: b.id, ax: b.ax, az: b.az, yaw: b.yaw, len: b.len, depth: b.depth }));
+  return {
+    id: 'harbour.lakecity', name: L.name, ax: L.ax, az: L.az, yaw: 0, nx: 0, nz: 1, tx: 1, tz: 0, quayLen: 240, depth: L.depth,
+    berths, cranes: [], stacks: [], basin: { cx: L.ax, cz: L.az + 75, halfL: 150, halfW: 75, floor: -L.depth, blend: 70 },
+  };
+}
+
+/**
+ * The single source of shipping data (SPEC-PART4 §8): every lane, harbour and anchorage touching an ABSOLUTE
+ * rectangle. Lanes: per 8 km sea cell with ≥ 35 % of its 8 × 8 samples deeper than 25 m, 1–3 straight runs through
+ * deep points (≥ 20 m every 100 m, 3–9 km long, `Rng.from(seed, ci, cj, 0x5a1e)`). Harbours: `harbourOfCell` + Lake
+ * City's. Anchorages: one per ~3 sea cells (≥ 40 m deep, ≥ 3 km offshore) + the guaranteed Halcyon Anchorage — the
+ * carrier hook. Cells are cached; a new 8 km cell costs ~1–3 ms (time-slice big rectangles).
+ */
+export function shippingInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed): Shipping {
+  const out: Shipping = { lanes: [], harbours: [], anchorages: [] };
+  const cell = CONFIG.terrain.shipping.cell;
+  const reach = CONFIG.terrain.shipping.laneMax / 2;
+  const i0 = Math.floor((minX - reach) / cell);
+  const i1 = Math.floor((maxX + reach) / cell);
+  const j0 = Math.floor((minZ - reach) / cell);
+  const j1 = Math.floor((maxZ + reach) / cell);
+  const inRect = (x: number, z: number) => x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const own = i * cell + cell > minX && i * cell < maxX && j * cell + cell > minZ && j * cell < maxZ;
+      const C = shipCell(i, j, seed);
+      for (const L of C.lanes) {
+        if (Math.max(L.ax0, L.ax1) < minX || Math.min(L.ax0, L.ax1) > maxX || Math.max(L.az0, L.az1) < minZ || Math.min(L.az0, L.az1) > maxZ) continue;
+        out.lanes.push(L);
+      }
+      if (!own) continue;
+      if (C.anchorage && inRect(C.anchorage.ax, C.anchorage.az)) out.anchorages.push(C.anchorage);
+      const hc = CONFIG.terrain.harbour.cell;
+      if (hc === cell) {
+        const H = harbourOfCell(i, j, seed);
+        if (H && inRect(H.ax, H.az)) out.harbours.push(H);
+      }
+    }
+  }
+  const hc = CONFIG.terrain.harbour.cell;
+  if (hc !== cell) {
+    for (let j = Math.floor(minZ / hc); j <= Math.floor(maxZ / hc); j++) {
+      for (let i = Math.floor(minX / hc); i <= Math.floor(maxX / hc); i++) {
+        const H = harbourOfCell(i, j, seed);
+        if (H && inRect(H.ax, H.az)) out.harbours.push(H);
+      }
+    }
+  }
+  const lc = lakeCityHarbourSite(seed);
+  if (inRect(lc.ax, lc.az)) out.harbours.unshift(lc);
+  const ha = halcyonAnchorage(seed);
+  if (ha && inRect(ha.ax, ha.az)) out.anchorages.unshift(ha);
+  return out;
+}

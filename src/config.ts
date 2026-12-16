@@ -1641,6 +1641,10 @@ export const CONFIG = {
     },
     ring: { segments: 160, rings: 9, outer: 16000, rebuildDistance: 700 },
     lake: { cell: 3200, chance: 0.55, maxLevel: 2500 as number }, // O01: lakes at any height 4 … maxLevel m
+    // O01 · harbours (src/terrain/gen/harbour.ts): one candidate per cell on a straight open coast, basin dredged
+    harbour: { cell: 8000, chance: 0.45, berthsMin: 2, berthsMax: 6, berthLen: 90, depth: 20, cityClear: 6000 },
+    // O01 · shipping lanes + anchorages (src/terrain/gen/water.ts shippingInRect, SH01's lane rule)
+    shipping: { cell: 8000, deep: 25, deepFrac: 0.35, laneDepth: 20, laneMin: 3000, laneMax: 9000, anchorDepth: 40, anchorOffshore: 3000, anchorChance: 0.34 },
     islet: { cell: 900, chance: 0.32 },
     // Coast features (ABSOLUTE x on the south coast; seeded jitter is added).
     lighthouseX: 3500,

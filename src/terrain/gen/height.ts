@@ -7,6 +7,7 @@ import { hash2, mix, noiseFor, sstep, type Noise2 } from './noise';
 import { newRiverInfo, riverCarve, riverField } from './river';
 import { PAD_HOOK } from '../../features/airports/padHook'; // T5 hook (S02)
 import { lakeCityDredge } from '../../features/biome-lakecity/gen'; // B01: dredged harbour / marina / ferry channel
+import { harbourDredge, resetHarbourCaches } from './harbour';
 
 /**
  * NATURAL terrain height (before highway corridor carving) in ABSOLUTE coordinates. PURE + worker-safe.
@@ -519,6 +520,7 @@ export function resetHeightCaches(): void {
   lakeCache.clear();
   nbKey = NaN;
   resetGeoCaches(); // W03-b: a forced biome may change the seas
+  resetHarbourCaches(); // O01: harbour sites follow the seas
 }
 
 /** Lakes whose influence may touch the absolute rectangle. */
@@ -698,7 +700,10 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
     else h = mix(h, mix(0.12, h, sstep(0, 170, SEA_WALL_Z - az)), zone);
   }
   // B01: the Lake City waterfront's dredged basins (harbour 14 m, marina 4 m, ferry channel 9 m); sea points only
-  if (c < -5) h = lakeCityDredge(ax, az, h, c, seed);
+  if (c < -5) {
+    h = lakeCityDredge(ax, az, h, c, seed);
+    h = harbourDredge(ax, az, h, c, seed); // O01: harbour basins 20 m deep in front of the quays
+  }
   return h;
 }
 

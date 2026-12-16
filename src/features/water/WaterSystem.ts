@@ -5,7 +5,10 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { newWaterInfo } from '../../terrain/gen/water';
 import { applyBuoyancy, bindBuoyancy, type BuoyancyOpts } from './buoyancy';
-import { WATER_HOOK } from './hook';
+import { WATER_HOOK, type WaterFlyStart } from './hook';
+import { pickLake } from './shore';
+import { lakeName } from '../../terrain/gen/water';
+import { riverNear } from '../../terrain/gen/river';
 import type { WaterCfg } from './config';
 import '../../terrain/api';
 import '../../world/env/api';
@@ -17,6 +20,28 @@ import '../../world/env/api';
  */
 
 type CarPhase = 'dry' | 'float' | 'sink' | 'done';
+
+/** `fly <type> over lake|river` start (ABSOLUTE): 1.2 km before a high lake heading across it / upstream on a river. */
+function flyOver(kind: 'lake' | 'river', ax: number, az: number): WaterFlyStart | null {
+  if (kind === 'lake') {
+    const L = pickLake(ax, az, 300);
+    if (!L) return null;
+    // approach from the side of the player, straight across the middle
+    let dx = L.x - ax;
+    let dz = L.z - az;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d;
+    dz /= d;
+    const back = L.R + 1200;
+    return { x: L.x - dx * back, z: L.z - dz * back, dx, dz, where: `toward ${lakeName(L)} (lake at ${Math.round(L.level)} m, ~${Math.round(2 * L.R)} m across), crossing it in ≈ ${Math.round((back + L.R) / 1000)} km` };
+  }
+  const r = riverNear(ax, az, 12000);
+  if (!r) return null;
+  const I = r.info;
+  const back = 1500;
+  // start upstream on the centreline, flying downstream (the river bends: hold the heading, pull up at the end)
+  return { x: r.x - I.flowX * back, z: r.z - I.flowZ * back, dx: I.flowX, dz: I.flowZ, where: `over a river (${Math.round(I.halfWidth * 2)} m wide, water at ${I.level.toFixed(1)} m), flying downstream` };
+}
 
 const _t = { x: 0, y: 0, z: 0 };
 const _v = { x: 0, y: 0, z: 0 };
@@ -67,6 +92,7 @@ export class WaterSystem implements FeatureSystem {
 
   init(): void {
     WATER_HOOK.carFloat = true;
+    WATER_HOOK.flyOver = flyOver;
     this.unsubs.push(
       this.ctx.events.on('carReset', () => this.resetCar()),
     );
@@ -307,6 +333,7 @@ export class WaterSystem implements FeatureSystem {
 
   dispose(): void {
     WATER_HOOK.carFloat = false;
+    WATER_HOOK.flyOver = null;
     bindBuoyancy(null);
     for (const u of this.unsubs) u();
     this.unsubs.length = 0;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 182 · 2026-12-16
+Endpoint version: 183 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1483,14 +1483,20 @@ rivers grip 0.45 and drag. Jets skimming a river throw spray (the river is water
 |---|---|
 | `water [km]` | `water: Halcyon Sea (sea, level 0 m) 1.2 km S · Heron Tarn (lake, 1,412 m) 9 km N · river (64 m wide, 3.1 m) 2.4 km E` + what you are on (level, depth, river current) + which body the ocean grid shows |
 | `shore sea\|lake\|river [speed N]` | car on the nearest shore of that kind, facing the water, at N m/s (default 25). `lake` picks a high lake (≥ 300 m when one is within 40 km) and its best launch bank (downhill run to the water) |
-| `fly <type> agl 6 over river` | (existing `fly`) skims the nearest river once `over river` lands in the fly command; until then `shore river` + Become a jet |
+| `fly <type> [agl N] over lake\|river` | (the `fly` command's `over` option) `over lake`: 1.2 km before the nearest high lake, heading straight across it; `over river`: 1.5 km upstream on the nearest river, flying downstream (the river bends: hold the heading). Low agl = terrain-following, e.g. `fly viper agl 6 over river` |
+| `lanes [km]` | shipping within 20 km: `lane.<cell>.<k>` (open / coastal, length, heading, min depth, ends ABSOLUTE), harbours (`harbour.<cell>`, berths, 20 m at the quay; Coastline Harbour = `harbour.lakecity`), anchorages (`anchorage.<cell>`, the Halcyon Anchorage `anchorage.halcyon`: depth, offshore distance, carrier spot). Aliases `shipping`, `harbours`, `anchorages` |
 
 State: `gca.json().features.water` = `{ here: {kind, level, depth, body} | null, grid: {id, level, name}, car:
 'dry'|'float'|'sink'|'done', entries, lastEntry: {kind, speed, mass, depth} }`. Event `waterEntry {position,
 velocity, mass, depth, kind}` (LOCAL position on the surface) fires once per entry.
 
-Teleport: Tab → Teleport → **Seas & sites** lists the seas (W01), the 5 nearest lakes (on their best bank) and the
-nearest river bank.
+Teleport: Tab → Teleport → **Seas & sites** lists the seas (W01), the 5 nearest lakes (on their best bank), the
+nearest river bank, harbours (on the quay facing the sea) and anchorages ("Anchorage n", 150 m above the spot).
+
+Shipping (for ship scenes, SH01–SH05): lanes are straight runs 3–9 km long through water ≥ 20 m deep (8 km sea cells
+with ≥ 35 % of their area deeper than 25 m get 1–3); harbours sit on straight open coasts (one per ~20 km of shore)
+with a basin dredged to 20 m in front of 2–6 berths; anchorages (one per ~3 sea cells, ≥ 40 m deep, ≥ 3 km
+offshore) are where carriers wait. The Halcyon Sea always has the Halcyon Anchorage and the Coastline Harbour.
 
 Filmable scene — "Lake launch": `day; weather clear; shore lake speed 45; wait 1; turbo on; wait 6` — the car runs
 down the bank, flies off, skips twice across the lake, bobs nose-up, then slides under in a column of bubbles.
@@ -2705,6 +2711,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v183 · 2026-12-16:** Seas now carry shipping data: straight deep-water lanes, harbours with 20 m dredged basins and berths, and open-water anchorages where carriers wait (Halcyon Anchorage, Coastline Harbour). Try the 'lanes' command, Tab → Teleport → Seas & sites, or 'fly viper agl 6 over river'.
 
 - **v182 · 2026-12-16:** AI big rigs: `truck convoy 3 tanker` (or Tab ▸ Spawn ▸ Trucks) puts up to 3 semis with real trailers ahead of you, keeping their lane at 80 km/h. Ram one: tankers burst into a fire river, carriers spill their cars.
 

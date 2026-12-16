@@ -11,6 +11,7 @@ import { registry, reserveCommandNames } from '../game/registry';
 import { showPerfHud } from '../game/perfCommands';
 import type { PlaneTypeId } from '../plane/types';
 import { fallForecast, forecastFlight, wreckG, type FlightForecast, type GhostControls, type GhostView, type GroundSample } from './predict';
+import { WATER_HOOK } from '../features/water/hook'; // T3 hook (O01): fly over lake|river
 
 /**
  * Agent mode (?agent) — the game made playable from TEXT by an AI agent (Claude in Chrome & co).
@@ -1129,7 +1130,7 @@ export class Agent implements IAgent, ICommands {
       return ctx.airports.flyAt(w[1] ?? 'bizjet', w.slice(ai + 1).filter((x) => x !== 'runway' && x !== 'stand').join(' '), w.slice(ai + 1));
     }
     const type = TYPE_ALIAS[w[1] ?? 'jumbo'] ?? (w[1] && !['agl', 'alt', 'speed', 'heading', 'over', 'at'].includes(w[1]) ? null : 'jumbo');
-    if (!type) return 'error: fly prop|jet|airliner|jumbo [agl m] [speed m/s|kmh] [heading deg|n|e|s|w] [over forest|city|sea] [at x z]';
+    if (!type) return 'error: fly prop|jet|airliner|jumbo [agl m] [speed m/s|kmh] [heading deg|n|e|s|w] [over forest|city|sea|lake|river] [at x z]';
     const get = (k: string) => {
       const i = w.findIndex((x) => x === k || (k === 'agl' && x === 'alt'));
       return i >= 0 ? w.slice(i + 1, i + 3) : null;
@@ -1164,6 +1165,12 @@ export class Agent implements IAgent, ICommands {
       dx = -1;
       dz = 0;
       where = 'off the south coast, heading west along the beach';
+    } else if ((over === 'lake' || over === 'river') && WATER_HOOK.flyOver) {
+      // T3 hook (O01): skim the nearest (high) lake / along the nearest river, downstream
+      const me = ctx.engine.camera.position;
+      const st = WATER_HOOK.flyOver(over, me.x + o.x, me.z + o.z);
+      if (st) ({ x, z, dx, dz, where } = { x: st.x - o.x, z: st.z - o.z, dx: st.dx, dz: st.dz, where: st.where });
+      else where = `no ${over} found nearby — default start`;
     }
     if (Number.isFinite(heading)) {
       dx = Math.sin(heading * DEG);
