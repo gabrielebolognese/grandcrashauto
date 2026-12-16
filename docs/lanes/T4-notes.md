@@ -82,6 +82,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     points; ribbons + streaks now have pixel-width floors so the trail reads from 5–10 km.
 
 ## Gotchas
+- `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
+  refuses ("has not landed yet").
 - Python on Windows writes CRLF in text mode: always `open(p, 'w', encoding='utf8', newline='\n')`.
 - `IFx.sparks` / `IFx.flash` interfaces lack the impl's extra params (inherit velocity, colour): call through a cast.
 - Agent `run()` lowercases every word before handing args to a registered command.
