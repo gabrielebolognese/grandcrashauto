@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 454 · 2026-12-16
+Endpoint version: 455 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1192,8 +1192,17 @@ every neon-metropolis biome site, 6–10 km in radius, on a dead-flat black glas
   powered: the show goes on through a blackout. Blasts knock the drones they reach out of the sky, sparking; a plane
   through the swarm drops the 200 nearest its path.
 - **Destruction:** slabs and ziggurats are D02 buildings: missiles, jets and jumbos fracture them slab by slab; the
-  chunks keep their neon edges, which flicker out floor by floor as the building pancakes. They stay down until
-  God → World → Restore (`neoncity restore`).
+  chunks keep their neon edges, which flicker out floor by floor as the building pancakes. Needles, twisted towers
+  and ringed spires are D03 columns: break one of their 8 segments (a few missiles low on it, a jet, a jumbo) and
+  everything above snaps and topples AWAY from the hit, the real tower model in pieces (a 1 km needle takes ~15 s
+  to land, crushing what it falls on), then its neon flickers out on the ground. `neoncity topple tallest` drops the
+  tallest one near you across the nearest expressway.
+- **Expressway spans** are D03 chains (16 spans per section around you): kill a pier and the spans on it swing down,
+  cars riding them; the gap stays.
+- **Real cars:** on an expressway deck, the light trails within 250 m of you turn into up to 12 physical cars (black
+  glass, a neon rim, lit lamps) driving their lanes at the trails' speed: ram them, blast them, push them off the
+  deck; knocked off their line they tumble as free wrecks. Out of the window they hand back to their light trails.
+- Everything stays broken until God → World → Restore (`neoncity restore`).
 - The neon night (retro sun, ringed planet, district haze) and the realm's beat run here too; big blasts trigger the
   realm's bass drop; your car leaves a light trail.
 
@@ -1205,13 +1214,16 @@ Commands:
 - `hologram <koi|jellyfish|dancer> [here|home]` — bring a creature in front of you (the koi swims through the point
   in front of you at your height ~8 s later; the jellyfish drifts in just above you; the dancer stands 260 m ahead)
   or send it back to its route. God menu: Chaos → Neon metropolis → Hologram koi / jellyfish / dancer here.
+- `neoncity topple [nearest|tallest] [me|away]` — snap a needle / twisted / ring tower within 1.7 km and topple it
+  (default: across the nearest expressway; `me` = toward you).
 - `blackout [here|city|<x> <z>|restore] [radius]` — here = a wave from you (2.5 km), city = blow the reactor (dark
   until restore), x z = an ABSOLUTE point, restore = everything back on.
 - `droneshow [heart|skull|koi|car|stop]` — start the show now (optionally opening with one shape).
 - God menu: Chaos → Neon metropolis → Blackout here · Blackout: blow the reactor · Power back on · Drone show ·
   Hologram koi / jellyfish / dancer here.
 - `neoncity status` → `{towersStanding, towersDown, towersDrawn, powerOn, blackoutT (s, −1 = until restore), reactor,
-  substationsDown, blackouts, droneShow, dronesDown, streaks, decks, billboards, billboardBursts, hologramHits, metro}`;
+  substationsDown, blackouts, droneShow, dronesDown, streaks, decks, billboards, billboardBursts, hologramHits,
+  toppled, fallingTowers, spansDown, metro}`;
   `neoncity restore` (towers, billboards, power).
 - Places: `neoncity.plaza`, `neoncity.top`, `neoncity.expressway`, `neoncity.powerplant`, `neoncity.district.<colour>`.
 
@@ -1220,6 +1232,8 @@ drones draw the koi over the plaza, then the reactor blows and the skyline goes 
 Hologram pass: `neoncity goto plaza air 350 viper; wait 3; hologram koi here; wait 10; cam director; wait 12` — the koi swims
 into the jet's path between the towers, the screen tears as you pass through it, the equalizer windows pump below.
 Billboard burst: `neoncity goto plaza air 120 viper` then fly through one of the giant plaza screens.
+Topple: `neoncity goto expressway; wait 4; neoncity topple tallest; cam director; wait 18` — a 1 km needle falls across
+the river of light trails you are driving in.
 
 ### C01 · People of the world (character system)
 
@@ -6156,6 +6170,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v455 · 2026-12-16:** B27: needles, twisted towers and ringed spires now snap and topple through D03 (a 1 km needle falls for ~15 s, its neon flickering out on the ground), expressway spans drop when a pier dies, and on a deck the light trails around you become real cars you can ram. Try: neoncity goto expressway, then neoncity topple tallest.
 
 - **v454 · 2026-12-16:** Barrels, stacks and pyramids placed in the world editor now freeze exactly in BUILD, move / tilt / scale live without respawning and get tight selection boxes; scale one up (put explosives.barrel ahead 25 scale 6; play; barrels boom) and it goes off like a fuel depot. R in an editor take keeps the layout's barrels, mines and C4.
 

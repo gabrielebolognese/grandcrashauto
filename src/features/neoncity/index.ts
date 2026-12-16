@@ -286,6 +286,9 @@ function status(): Record<string, unknown> {
     billboardsDrawn: s.billboards.drawn,
     billboardBursts: s.billboards.bursts,
     hologramHits: s.holograms.hits,
+    toppled: s.columns.toppled,
+    fallingTowers: s.columns.live.length,
+    spansDown: s.ways.spansDown,
   };
 }
 
@@ -318,6 +321,41 @@ function hologramCmd(args: string[], ctx: GameContext): string {
   const az = f.z + o.z + fwd.z * ahead;
   sys.holograms.moveTo(kind, ax, Math.max(m.y + 80, f.y), az);
   return `✨ the ${kind} hologram (${kind === 'koi' ? 200 : kind === 'jellyfish' ? 150 : 400} m) is ${kind === 'dancer' ? 'dancing' : 'swimming'} right in front of you: fly through it`;
+}
+
+/** neoncity topple [nearest|tallest] [onto expressway|me|away]: bring a needle / twisted / ring tower down (D03). */
+function toppleCmd(args: string[], ctx: GameContext): string {
+  if (!sys) return 'error: the neon metropolis is not running';
+  const m = sys.metro;
+  if (!m) return 'error: no neon metropolis around (neoncity goto plaza first)';
+  const f = focusAbs(ctx);
+  const list = sys.columns.candidates(f.x, f.z, 1700);
+  if (!list.length) return 'error: no needle / twisted / ring tower within 1.7 km (they become destructible as you get near)';
+  const tallest = args.includes('tallest') || args.includes('biggest');
+  let pick = list[0];
+  if (tallest) for (const x of list) if (x.c.cell.h[x.q] > pick.c.cell.h[pick.q]) pick = x;
+  const cell = pick.c.cell;
+  const tx = cell.x[pick.q];
+  const tz = cell.z[pick.q];
+  let dx: number;
+  let dz: number;
+  if (args.includes('me') || args.includes('toward') && args.includes('me')) {
+    dx = f.x - tx;
+    dz = f.z - tz;
+  } else if (args.includes('away')) {
+    dx = tx - f.x;
+    dz = tz - f.z;
+  } else {
+    // default: across the nearest expressway
+    const NW = { way: 0, s: 0, d: 0 };
+    nearestWayPoint(m, tx, tz, NW);
+    const P = wayPoint(m.ways[NW.way], NW.s, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
+    dx = P.x - tx;
+    dz = P.z - tz;
+  }
+  const h = cell.h[pick.q];
+  if (!sys.columns.activate(pick.c, pick.q, 2, dx, dz)) return 'error: that tower is already down';
+  return `🗼 the ${(h / 1000).toFixed(2)} km ${KIND_NAMES[cell.kind[pick.q]]} ${Math.round(pick.d)} m away snaps low and topples ${args.includes('me') ? 'toward you' : args.includes('away') ? 'away from you' : 'across the expressway'} (~${Math.round(Math.sqrt(h / 4.9) * 1.4)} s to land)`;
 }
 
 /** blackout [here|city|<x> <z>|restore]: cut the power in a wave (here / a point), or take the reactor down (city). */
@@ -422,6 +460,7 @@ function neoncityCmd(args: string[], _raw: string, ctx: GameContext): string {
   }
   if (sub === 'hologram' || sub === 'holo') return hologramCmd(args.slice(1), ctx);
   if (sub === 'blackout') return blackoutCmd(args.slice(1), ctx);
+  if (sub === 'topple' || sub === 'fell' || sub === 'collapse') return toppleCmd(args.slice(1), ctx);
   if (sub === 'droneshow' || sub === 'drones') return droneCmd(args.slice(1), ctx);
   return 'error: neoncity goto [plaza|top|expressway|powerplant|pink|green|cyan|orange|violet] [air|ground] [agl] [viper|car|foot] · neoncity status · neoncity restore · blackout [here|city] · droneshow [shape] · hologram <kind> here';
 }
@@ -429,7 +468,7 @@ function neoncityCmd(args: string[], _raw: string, ctx: GameContext): string {
 registerAgentCommand(
   'neoncity',
   neoncityCmd,
-  'neoncity goto [plaza|top|expressway|powerplant|pink|green|cyan|orange|violet] [air|ground] [agl] [viper|wraith|car|foot] · neoncity status → {towersStanding, towersDown, powerOn, blackoutT, streaks} · neoncity restore — the B27 neon metropolis (ring 4, SSW): 1.2 km needle towers outlined in light, equalizer windows on the beat, three-level expressways of light trails',
+  'neoncity goto [plaza|top|expressway|powerplant|pink|green|cyan|orange|violet] [air|ground] [agl] [viper|wraith|car|foot] · neoncity topple [nearest|tallest] [me|away] (default: across the nearest expressway) · neoncity status → {towersStanding, towersDown, powerOn, blackoutT, streaks} · neoncity restore — the B27 neon metropolis (ring 4, SSW): 1.2 km needle towers outlined in light, equalizer windows on the beat, three-level expressways of light trails',
   { feature: NAME, aliases: ['metropolis'] },
 );
 

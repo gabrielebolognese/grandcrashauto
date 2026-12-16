@@ -98,6 +98,12 @@ attribute vec4 aFace;
 attribute vec2 aSec;
 attribute vec4 aTw;
 uniform float uTime;
+#ifdef CLIP
+attribute vec2 aClip;
+varying vec2 vClip;
+varying float vUY;
+varying float vDie;
+#endif
 varying vec4 vUV;
 varying vec4 vM;
 varying vec3 vCol;
@@ -165,6 +171,11 @@ void main() {
   vCol = c;
   vSeed = aTw.x;
   vDist = length(wp.xyz - cameraPosition);
+#ifdef CLIP
+  vClip = aClip;
+  vUY = position.y;
+  vDie = aTw.w;
+#endif
   gl_Position = ncProject(wp.xyz);
 }
 `;
@@ -189,12 +200,21 @@ varying vec3 vWorld;
 varying vec3 vN;
 varying float vSeed;
 varying float vDist;
+#ifdef CLIP
+varying vec2 vClip;
+varying float vUY;
+varying float vDie;
+#endif
 
 float rectM(float x, float a, float b, float w) {
   return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x));
 }
 
 void main() {
+#ifdef CLIP
+  // a falling segment of a D03 column: only its slice of the tower
+  if (vUY < vClip.x - 1e-4 || vUY > vClip.y + 1e-4) discard;
+#endif
   float flag = vUV.z;
   vec3 N = normalize(vN);
   vec3 V = normalize(cameraPosition - vWorld);
@@ -299,6 +319,13 @@ void main() {
     emis += mix(dc, vec3(1.0), 0.4) * tip * (1.5 + 2.5 * blink * (0.6 + uBeat));
   }
 
+#ifdef CLIP
+  // landed: the neon flickers out over 1.5 s, then the wreck is dark glass
+  if (vDie > 0.0) {
+    float dt = uTime - vDie;
+    pw *= dt < 0.0 ? 1.0 : (dt < 1.5 ? step(0.4, ncHash(floor(uTime * 18.0) + vSeed * 31.0)) * (1.0 - dt / 1.5) * 1.6 : 0.0);
+  }
+#endif
   float hz = hazeAmount(vDist, cameraPosition.y, vWorld.y, uFogFar);
   vec3 c = mix(body, uFogColor, hz) + emis * max(pw, 0.0) * (1.0 - 0.78 * hz);
   gl_FragColor = vec4(c, 1.0);
@@ -331,14 +358,17 @@ function towerUniforms(): Record<string, THREE.IUniform> {
   };
 }
 
-/** Tower material for one kind (0..4) or the far LOD (KIND_FAR). */
-export function createTowerMaterial(kind: number): THREE.ShaderMaterial {
+/** Tower material for one kind (0..4) or the far LOD (KIND_FAR); clip = D03 segment pieces (aClip, dying edges). */
+export function createTowerMaterial(kind: number, clip = false): THREE.ShaderMaterial {
+  const defines: Record<string, number> = { KIND: kind };
+  if (clip) defines.CLIP = 1;
   const m = new THREE.ShaderMaterial({
-    name: `neoncity.tower${kind}`,
+    name: `neoncity.tower${kind}${clip ? '.piece' : ''}`,
     uniforms: towerUniforms(),
     vertexShader: TOWER_VERT,
     fragmentShader: TOWER_FRAG,
-    defines: { KIND: kind },
+    defines,
+    side: clip ? THREE.DoubleSide : THREE.FrontSide,
     fog: false,
   });
   return m;
@@ -481,6 +511,7 @@ uniform vec3 uMetro;
 uniform float uTime;
 uniform float uPxAngle;
 uniform float uDrawDist;
+uniform vec4 uHide;
 varying vec3 vCol;
 varying float vA;
 varying vec3 vWorld;
@@ -514,6 +545,20 @@ void main() {
   float len = wi.w;
   float sg = aS.z >= 0.0 ? 1.0 : -1.0;
   float head = mod(aS.y + aS.z * uTime, len);
+  // real cars took these streaks' places (B27 RealCars): hide them inside the window
+  if (uHide.w > 0.5 && abs(aS.x - uHide.x) < 0.5) {
+    float hd = head - 0.5 * (uHide.y + uHide.z);
+    if (wi.z > 0.5) hd = mod(hd + len * 0.5, len) - len * 0.5;
+    if (abs(hd) <= 0.5 * (uHide.z - uHide.y)) {
+      vCol = vec3(0.0);
+      vA = 0.0;
+      vWorld = vec3(0.0);
+      vDist = 0.0;
+      vSeed = 0.0;
+      gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+      return;
+    }
+  }
   float s = head - sg * position.x * aC.w;
   if (wi.z > 0.5) s = mod(s, len);
   vec3 dir;
@@ -560,7 +605,7 @@ void main() {
 }
 `;
 
-export function createStreakMaterial(ways: THREE.DataTexture, wayInfo: THREE.Vector4[], metro: THREE.Vector3): THREE.ShaderMaterial {
+export function createStreakMaterial(ways: THREE.DataTexture, wayInfo: THREE.Vector4[], metro: THREE.Vector3, hide: { value: THREE.Vector4 }): THREE.ShaderMaterial {
   const G = GLOBAL_UNIFORMS;
   const H = HORIZON_UNIFORMS;
   const U = NC_UNIFORMS;
@@ -580,6 +625,7 @@ export function createStreakMaterial(ways: THREE.DataTexture, wayInfo: THREE.Vec
       uWays: { value: ways },
       uWayInfo: { value: wayInfo },
       uMetro: { value: metro },
+      uHide: hide,
     },
     vertexShader: STREAK_VERT,
     fragmentShader: STREAK_FRAG,

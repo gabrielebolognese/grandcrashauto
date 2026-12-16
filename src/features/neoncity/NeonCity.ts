@@ -20,6 +20,8 @@ import { Holograms, type HoloKind } from './Holograms';
 import { NeonGlitch } from '../biome-neon/glitch';
 import { Power } from './Power';
 import { Drones } from './Drones';
+import { Columns } from './Columns';
+import { RealCars } from './RealCars';
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -76,6 +78,8 @@ export class NeonCity implements FeatureSystem {
   readonly glitch: NeonGlitch;
   readonly power: Power;
   readonly drones: Drones;
+  readonly columns: Columns;
+  readonly cars: RealCars;
   facade: THREE.MeshStandardMaterial | null = null;
   /** Seconds in the city until the next automatic drone show. */
   private showT = 40;
@@ -110,6 +114,13 @@ export class NeonCity implements FeatureSystem {
     this.glitch = new NeonGlitch(ctx);
     this.power = new Power(ctx);
     this.drones = new Drones(ctx);
+    this.columns = new Columns(ctx);
+    this.cars = new RealCars(ctx, this.ways);
+    this.columns.removeCols = (c, q) => this.removeCols(c, q);
+    this.columns.onDown = () => {
+      this.towersDown++;
+      this.dirty = true;
+    };
     this.billboards.pixels = this.pixels;
     this.power.onPlant = (dead) => this.onPlant(dead);
     this.power.onSub = (site) => this.onSub(site.ax, site.az);
@@ -128,6 +139,8 @@ export class NeonCity implements FeatureSystem {
     this.glitch.init();
     this.power.init();
     this.drones.init();
+    this.columns.init();
+    this.cars.init();
     try {
       this.facade = createNeonFacadeMaterial();
     } catch (err) {
@@ -147,6 +160,9 @@ export class NeonCity implements FeatureSystem {
     const dm = this.drones.material();
     const dg = this.drones.geometry();
     if (dm && dg) warm.push({ material: dm, instanced: true, geometry: dg });
+    for (const w of this.columns.warmItems()) warm.push(w);
+    const cm = this.cars.material();
+    if (cm && this.cars.mesh) warm.push({ material: cm, instanced: 'color', geometry: this.cars.mesh.geometry });
     warmMaterials(this.ctx, warm);
     const ev = this.ctx.events;
     this.offs.push(
@@ -155,8 +171,10 @@ export class NeonCity implements FeatureSystem {
         this.ways.setStreakCount(this.q().streaks);
         this.dirty = true;
       }),
-      ev.on('originShift', () => {
+      ev.on('originShift', ({ delta }) => {
         this.dirty = true;
+        this.columns.shift(delta.x, delta.z);
+        this.ways.shift(delta.x, delta.z);
       }),
       ev.on('blast', (e) => this.onBlast(e.position, e.radius)),
       ev.on('citydamage.down', (e) => {
@@ -263,6 +281,16 @@ export class NeonCity implements FeatureSystem {
         }
       }
       this.power.update(o.x, o.z);
+      // real cars in the light trails around you on an expressway
+      this.cars.update(dt, f.x, fl.y, f.z);
+      // D03: expressway chains around you, falling towers / spans
+      this.ways.sectionsUpdate(f.x, f.z, dt);
+      this.columns.update();
+      if (this.columns.changed || this.ways.moved) {
+        this.columns.changed = false;
+        this.ways.moved = false;
+        this.dirty = true;
+      }
       pf.set(fl.x + o.x, fl.y, fl.z + o.z);
       this.pixels.update();
       if (this.dirty || jump || ((moved || turned) && this.rebuildT <= 0)) this.rebuild(Q);
@@ -283,6 +311,11 @@ export class NeonCity implements FeatureSystem {
     if (mode === 'car') return 'car';
     if (mode === 'plane' || mode === 'heli') return 'plane';
     return 'foot';
+  }
+
+  /** Fixed step (before physics): the real cars hold their lanes. */
+  fixedUpdate(): void {
+    this.cars.fixedUpdate();
   }
 
   /** Every frame in every state: the screen glitch runs in real time. */
@@ -361,6 +394,7 @@ export class NeonCity implements FeatureSystem {
     if (radius >= 15) NC_UNIFORMS.uSurge.value = Math.max(NC_UNIFORMS.uSurge.value, Math.min(1.2, radius / 70));
     this.holograms.disturb(p.x, p.y, p.z, radius * 2);
     this.drones.knock(p.x, p.y, p.z, radius * 1.6 + 20, 400, o.x, o.z);
+    this.cars.blast(p.x, p.y, p.z, radius);
     // a big enough blast cuts the power: the blackout rolls out from it
     if (radius >= NC.blackoutBlastR) this.blackoutAt(ax, az, 2500);
   }
@@ -398,6 +432,7 @@ export class NeonCity implements FeatureSystem {
     this.billboards.setMetro(m);
     this.holograms.setMetro(m);
     this.drones.stop();
+    this.cars.setMetro(m);
     this.showT = 40;
     try {
       this.power.setMetro(m);
@@ -544,6 +579,7 @@ export class NeonCity implements FeatureSystem {
         if (!c.cols[q] && d2 < r2 && !(c.flags[q] & F_DOWN)) {
           c.cols[q] = this.buildCollider(c, q);
           c.live = true;
+          this.columns.bindColliders(c, q, c.cols[q]!);
           if (c.flags[q] & F_HIDDEN) this.enableCols(c, q, false);
           if ((q & 3) === 3 && performance.now() - t0 > ms) {
             over = true;
@@ -630,7 +666,7 @@ export class NeonCity implements FeatureSystem {
     for (const h of hs) w.getCollider(h)?.setEnabled(on);
   }
 
-  private removeCols(c: CellRec, q: number): void {
+  removeCols(c: CellRec, q: number): void {
     const hs = c.cols[q];
     if (!hs) return;
     const w = this.ctx.physics.world;
@@ -642,6 +678,7 @@ export class NeonCity implements FeatureSystem {
   }
 
   private dropCellPhysics(c: CellRec): void {
+    this.columns.dropCell(c);
     if (c.d02) {
       const un = c.d02;
       c.d02 = null;
@@ -655,8 +692,9 @@ export class NeonCity implements FeatureSystem {
     c.live = false;
   }
 
-  /** D02 set of one cell: slabs + ziggurats (box sections), neon facade chunks. */
+  /** D02 set of one cell: slabs + ziggurats (box sections), neon facade chunks; its column towers → D01 / D03. */
   private registerD02(c: CellRec): void {
+    this.columns.registerCell(c);
     const cd = this.ctx.cityDamage;
     if (!cd || c.d02) return;
     const cell = c.cell;
@@ -743,7 +781,8 @@ export class NeonCity implements FeatureSystem {
       for (const c of this.cells.values()) this.dropCellPhysics(c);
       this.colT = 0;
     }
-    for (const pc of this.ways.pieces) pc.hidden = false;
+    this.columns.restoreAll();
+    this.ways.restoreAll();
     this.billboards.reviveAll();
     this.power.reviveAll();
     this.dirty = true;
@@ -806,6 +845,8 @@ export class NeonCity implements FeatureSystem {
     this.glitch.dispose();
     this.power.dispose();
     this.drones.dispose();
+    this.columns.dispose();
+    this.cars.dispose();
     this.facade?.dispose();
     this.facade = null;
   }

@@ -9,6 +9,8 @@ import { NEON_DISTRICT_RGB } from '../../terrain/neon/kit';
 import { DECK_T, DECK_W, LANES, type Metro, type Way } from './gen';
 import { unitBox } from './geometry';
 import { createDeckMaterial, createStreakMaterial, MAX_WAYS } from './materials';
+import type { StructureHandle } from '../collapse/types';
+import { reportError } from '../../core/debugOverlay';
 import { lin } from './Towers';
 
 const _sph = new THREE.Sphere();
@@ -37,7 +39,28 @@ interface Piece {
   /** Collider handles while built (else null), hidden (fallen). */
   col: number | null;
   hidden: boolean;
+  /** D03: the live frame (LOCAL, no scale) once it moved; offset along the frame's Y for pier parts. */
+  frame: Float32Array | null;
+  dy: number;
+  fallen: boolean;
+  /** Its collider belongs to a registered D03 section: keep it. */
+  pinned: boolean;
 }
+
+/** A D03 chain over SEC_N spans of one way (fixed boundaries: stable registration). */
+interface Section {
+  way: number;
+  q0: number;
+  n: number;
+  cx: number;
+  cz: number;
+  handle: StructureHandle | null;
+  deck: number[];
+  piers: number[][];
+  nDeck: number;
+  quiet: boolean;
+}
+const SEC_N = 16;
 
 /**
  * B27 · Elevated expressways: deck pieces (one per resampled 50 m segment), pier columns + caps every 100 m, all in
@@ -62,6 +85,8 @@ export class Ways {
   private tex: THREE.DataTexture | null = null;
   private wayInfo: THREE.Vector4[] = [];
   readonly metroLocal = new THREE.Vector3();
+  /** Real cars' window on the streaks: (way row, s0, s1, on) — those streaks are hidden. */
+  readonly hide = { value: new THREE.Vector4(0, 0, 0, 0) };
   streakCount = 0;
   /** aS (row, s0, speed, offset) per streak: CPU copy (real cars read it). */
   sData: Float32Array = new Float32Array(0);
@@ -93,6 +118,7 @@ export class Ways {
   /** Build the pieces + streak data of a metropolis (null = none). */
   setMetro(m: Metro | null, streakCap: number): void {
     if (m === this.metro) return;
+    this.clearSections();
     this.clearColliders();
     this.metro = m;
     this.pieces = [];
@@ -105,6 +131,7 @@ export class Ways {
     }
     if (!m || !this.geo || !this.mat) return;
     for (const w of m.ways) this.addPieces(m, w);
+    this.buildSections(m);
     this.cap = this.pieces.length;
     const geo = this.geo.clone();
     const deck = new Float32Array(this.cap * 4);
@@ -147,7 +174,7 @@ export class Ways {
       this.pieces.push({
         kind: 0, way: w.idx, q, x: mx, y: (ay + by) * 0.5 - DECK_T * 0.5, z: mz, yaw: Math.atan2(dx, dz), pitch: Math.atan2(by - ay, len),
         sx: DECK_W, sy: DECK_T, sz: len + 1.2, r: lin(NEON_DISTRICT_RGB[ci]), g: lin(NEON_DISTRICT_RGB[ci + 1]), b: lin(NEON_DISTRICT_RGB[ci + 2]),
-        seed: hash2(m.seed, w.idx, q, 27300), col: null, hidden: false,
+        seed: hash2(m.seed, w.idx, q, 27300), col: null, hidden: false, frame: null, dy: 0, fallen: false, pinned: false,
       });
     }
     // piers every other point where the deck is ≥ 8 m up
@@ -167,8 +194,8 @@ export class Ways {
       const g = lin(NEON_DISTRICT_RGB[ci + 1]);
       const bb = lin(NEON_DISTRICT_RGB[ci + 2]);
       const colH = top - 2.4 - (ground - 1);
-      this.pieces.push({ kind: 1, way: w.idx, q, x, y: ground - 1 + colH * 0.5, z, yaw, pitch: 0, sx: 4.2, sy: colH, sz: 4.2, r, g, b: bb, seed: hash2(m.seed, w.idx, q, 27301), col: null, hidden: false });
-      this.pieces.push({ kind: 2, way: w.idx, q, x, y: top - 1.2, z, yaw, pitch: 0, sx: DECK_W - 3, sy: 2.4, sz: 5, r, g, b: bb, seed: hash2(m.seed, w.idx, q, 27302), col: null, hidden: false });
+      this.pieces.push({ kind: 1, way: w.idx, q, x, y: ground - 1 + colH * 0.5, z, yaw, pitch: 0, sx: 4.2, sy: colH, sz: 4.2, r, g, b: bb, seed: hash2(m.seed, w.idx, q, 27301), col: null, hidden: false, frame: null, dy: 0, fallen: false, pinned: false });
+      this.pieces.push({ kind: 2, way: w.idx, q, x, y: top - 1.2, z, yaw, pitch: 0, sx: DECK_W - 3, sy: 2.4, sz: 5, r, g, b: bb, seed: hash2(m.seed, w.idx, q, 27302), col: null, hidden: false, frame: null, dy: 0, fallen: false, pinned: false });
     }
   }
 
@@ -187,10 +214,12 @@ export class Ways {
       if (pc.hidden) continue;
       const d2 = (pc.x - camAx) ** 2 + (pc.z - camAz) ** 2;
       if (d2 > r2) continue;
-      _sph.center.set(pc.x - offX, pc.y, pc.z - offZ);
+      if (pc.frame) _sph.center.set(pc.frame[12], pc.frame[13], pc.frame[14]);
+      else _sph.center.set(pc.x - offX, pc.y, pc.z - offZ);
       _sph.radius = Math.max(pc.sx, pc.sy, pc.sz) * 0.75;
       if (!this.frustum.intersectsSphere(_sph)) continue;
-      writeBox(M, n * 16, pc.x - rootAbsX, pc.y, pc.z - rootAbsZ, pc.yaw, pc.pitch, pc.sx, pc.sy, pc.sz);
+      if (pc.frame) writeFrame(M, n * 16, pc.frame, pc.dy, rootAbsX - offX, rootAbsZ - offZ, pc.sx, pc.sy, pc.sz);
+      else writeBox(M, n * 16, pc.x - rootAbsX, pc.y, pc.z - rootAbsZ, pc.yaw, pc.pitch, pc.sx, pc.sy, pc.sz);
       C[n * 3] = pc.r;
       C[n * 3 + 1] = pc.g;
       C[n * 3 + 2] = pc.b;
@@ -315,7 +344,7 @@ export class Ways {
     geo.setAttribute('aC', new THREE.InstancedBufferAttribute(aC, 4));
     geo.instanceCount = q;
     this.metroLocal.set(m.ax - this.ctx.origin.offset.x, 0, m.az - this.ctx.origin.offset.z);
-    const mat = createStreakMaterial(tex, this.wayInfo, this.metroLocal);
+    const mat = createStreakMaterial(tex, this.wayInfo, this.metroLocal, this.hide);
     const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, q));
     // the shader positions everything (identity instance matrices are never read)
     mesh.count = q;
@@ -374,7 +403,7 @@ export class Ways {
     for (const pc of this.pieces) {
       if (done >= budget) break;
       const d2 = (pc.x - fx) ** 2 + (pc.z - fz) ** 2;
-      if (pc.col === null && !pc.hidden && d2 < r2) {
+      if (pc.col === null && !pc.hidden && !pc.fallen && d2 < r2) {
         const q = _q.setFromEuler(_e.set(-pc.pitch, pc.yaw, 0, 'YXZ'));
         const desc = RAPIER.ColliderDesc.cuboid(pc.sx * 0.5, pc.sy * 0.5, pc.sz * 0.5)
           .setTranslation(pc.x - off.x, pc.y, pc.z - off.z)
@@ -385,12 +414,27 @@ export class Ways {
         phys.tag(col, pc.kind === 0 ? { kind: 'road', material: 'asphalt', data: { neoncity: 'deck' } } : { kind: 'building', material: 'concrete', data: { neoncity: 'pier' } });
         pc.col = col.handle;
         done++;
-      } else if (pc.col !== null && (d2 > out2 || pc.hidden)) {
+      } else if (pc.col !== null && !pc.pinned && (d2 > out2 || pc.hidden)) {
         this.removeCol(pc);
         done++;
       }
     }
     return done;
+  }
+
+  private makeCol(pc: Piece): void {
+    if (pc.col !== null) return;
+    const phys = this.ctx.physics;
+    const off = this.ctx.origin.offset;
+    const q = _q.setFromEuler(_e.set(-pc.pitch, pc.yaw, 0, 'YXZ'));
+    const desc = RAPIER.ColliderDesc.cuboid(pc.sx * 0.5, pc.sy * 0.5, pc.sz * 0.5)
+      .setTranslation(pc.x - off.x, pc.y, pc.z - off.z)
+      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+      .setCollisionGroups(groups(G.WORLD))
+      .setFriction(pc.kind === 0 ? 1 : 0.5);
+    const col = phys.world.createCollider(desc);
+    phys.tag(col, pc.kind === 0 ? { kind: 'road', material: 'asphalt', data: { neoncity: 'deck' } } : { kind: 'building', material: 'concrete', data: { neoncity: 'pier' } });
+    pc.col = col.handle;
   }
 
   removeCol(pc: Piece): void {
@@ -399,13 +443,223 @@ export class Ways {
     const c = w.getCollider(pc.col);
     if (c) w.removeCollider(c, false);
     pc.col = null;
+    pc.pinned = false;
   }
 
   clearColliders(): void {
     for (const pc of this.pieces) this.removeCol(pc);
   }
 
+  // ─────────────────────────────── D03 sections ───────────────────────────────
+
+  private sections: Section[] = [];
+  private secT = 0;
+  /** Spans that fell (status). */
+  spansDown = 0;
+
+  private buildSections(m: Metro): void {
+    this.sections = [];
+    const deckOf = new Map<number, number>();
+    const pierOf = new Map<number, number[]>();
+    this.pieces.forEach((pc, i) => {
+      const key = pc.way * 100000 + pc.q;
+      if (pc.kind === 0) deckOf.set(key, i);
+      else {
+        const l = pierOf.get(key) ?? [];
+        l.push(i);
+        pierOf.set(key, l);
+      }
+    });
+    for (const w of m.ways) {
+      const segs = w.closed ? w.n : w.n - 1;
+      for (let q0 = 0; q0 < segs; q0 += SEC_N) {
+        const n = Math.min(SEC_N, segs - q0);
+        if (n < 3) continue;
+        const deck: number[] = [];
+        const piers: number[][] = [];
+        for (let k = 0; k < n; k++) {
+          const d = deckOf.get(w.idx * 100000 + ((q0 + k) % w.n));
+          if (d !== undefined) deck.push(d);
+        }
+        for (let k = 1; k < n; k++) piers.push(pierOf.get(w.idx * 100000 + ((q0 + k) % w.n)) ?? []);
+        const mid = (q0 + Math.floor(n / 2)) % w.n;
+        this.sections.push({ way: w.idx, q0, n, cx: w.pts[mid * 3], cz: w.pts[mid * 3 + 2], handle: null, deck, piers, nDeck: 0, quiet: false });
+      }
+    }
+  }
+
+  /** Register / drop D03 chains around the focus (ABSOLUTE), ≤ 1 registration per call. */
+  sectionsUpdate(fx: number, fz: number, dt: number): void {
+    const col = this.ctx.collapse;
+    const m = this.metro;
+    if (!col || !m) return;
+    this.secT -= dt;
+    if (this.secT > 0) return;
+    this.secT = 0.4;
+    let regs = 1;
+    for (const sec of this.sections) {
+      const d = Math.sqrt((sec.cx - fx) ** 2 + (sec.cz - fz) ** 2);
+      if (!sec.handle && d < 1000 && regs > 0) {
+        // a section with a fallen span stays a static wreck
+        if (sec.deck.some((i) => this.pieces[i].fallen)) continue;
+        this.register(sec, m);
+        regs--;
+      } else if (sec.handle && d > 1900) this.unregister(sec);
+    }
+  }
+
+  private register(sec: Section, m: Metro): void {
+    const col = this.ctx.collapse;
+    const w = m.ways[sec.way];
+    if (!col || !w) return;
+    const off = this.ctx.origin.offset;
+    const pts: THREE.Vector3[] = [];
+    for (let k = 0; k <= sec.n; k++) {
+      const q = (sec.q0 + k) % w.n;
+      pts.push(new THREE.Vector3(w.pts[q * 3] - off.x, w.pts[q * 3 + 1] - DECK_T * 0.5, w.pts[q * 3 + 2] - off.z));
+    }
+    const pierIdx: number[] = [];
+    const pierParts: number[][] = [];
+    for (let k = 1; k < sec.n; k++) {
+      const parts = sec.piers[k - 1];
+      if (!parts.length) continue;
+      pierIdx.push(k);
+      pierParts.push(parts);
+    }
+    // every piece of the section gets its collider now and keeps it while the chain lives
+    for (const i of sec.deck) {
+      const pc = this.pieces[i];
+      if (!pc.hidden) {
+        this.makeCol(pc);
+        pc.pinned = true;
+      }
+    }
+    for (const parts of pierParts) {
+      for (const i of parts) {
+        const pc = this.pieces[i];
+        if (!pc.hidden && pc.kind === 1) {
+          this.makeCol(pc);
+          pc.pinned = true;
+        }
+      }
+    }
+    try {
+      sec.quiet = false;
+      const h = col.chain({
+        points: pts,
+        width: DECK_W,
+        thickness: DECK_T,
+        piers: pierIdx,
+        material: 'concrete',
+        massPerM: 26000,
+        maxSeg: 80,
+        riders: true,
+        group: `nc-way-${sec.way}`,
+        name: 'neoncity.expressway',
+        write: (i, mm) => this.chainWrite(sec, pierParts, pts, i, mm),
+        onLand: () => this.spansDown++,
+      });
+      sec.handle = h;
+      sec.nDeck = sec.deck.length;
+      for (let i = 0; i < sec.deck.length; i++) {
+        const c = this.pieces[sec.deck[i]].col;
+        if (c !== null) h.bindColliders?.(i, [c]);
+      }
+      for (let j = 0; j < pierParts.length; j++) {
+        const c = pierParts[j].map((i) => this.pieces[i].col).filter((x): x is number => x !== null);
+        if (c.length) h.bindColliders?.(sec.nDeck + j, c);
+      }
+    } catch (err) {
+      reportError('[neoncity] expressway chain failed', err);
+      sec.handle = null;
+    }
+  }
+
+  private chainWrite(sec: Section, pierParts: number[][], pts: THREE.Vector3[], i: number, mm: THREE.Matrix4 | null): void {
+    if (sec.quiet) return;
+    if (i < sec.nDeck) {
+      const pc = this.pieces[sec.deck[i]];
+      if (!pc) return;
+      if (!mm) pc.hidden = true;
+      else {
+        pc.frame = pc.frame ?? new Float32Array(16);
+        mm.toArray(pc.frame);
+        pc.dy = 0;
+        pc.fallen = true;
+      }
+      this.moved = true;
+      return;
+    }
+    const j = i - sec.nDeck;
+    const parts = pierParts[j];
+    if (!parts) return;
+    // D03's pier box: from the ground to the deck bottom; our column + cap ride it with their offsets
+    void pts;
+    for (const pi of parts) {
+      const pc = this.pieces[pi];
+      if (!mm) {
+        pc.hidden = true;
+        continue;
+      }
+      const g = this.metro?.y ?? 0;
+      // the D03 pier centre = (ground + deck bottom) / 2 at rest; our parts' rest centres are pc.y
+      const deckBottom = pc.kind === 2 ? pc.y + 1.2 : pc.y + pc.sy * 0.5 + 2.4;
+      const d03c = (g + deckBottom) * 0.5;
+      pc.dy = pc.y - d03c;
+      pc.frame = pc.frame ?? new Float32Array(16);
+      mm.toArray(pc.frame);
+      pc.fallen = true;
+    }
+    this.moved = true;
+  }
+
+  /** Set when D03 moved a piece (the system rebuilds the instances). */
+  moved = false;
+
+  /** Floating origin: the stored D03 frames are LOCAL. */
+  shift(dx: number, dz: number): void {
+    for (const pc of this.pieces) {
+      if (!pc.frame) continue;
+      pc.frame[12] -= dx;
+      pc.frame[14] -= dz;
+    }
+  }
+
+  private unregister(sec: Section): void {
+    const h = sec.handle;
+    sec.handle = null;
+    sec.quiet = true;
+    try {
+      h?.unregister();
+    } catch {
+      /* gone */
+    }
+    for (const i of sec.deck) this.pieces[i].pinned = false;
+    for (const parts of sec.piers) for (const i of parts) this.pieces[i].pinned = false;
+  }
+
+  private clearSections(): void {
+    for (const sec of this.sections) if (sec.handle) this.unregister(sec);
+    this.sections = [];
+  }
+
+  /** World restore: every span back in place (sections re-register around you). */
+  restoreAll(): void {
+    for (const sec of this.sections) if (sec.handle) this.unregister(sec);
+    for (const pc of this.pieces) {
+      pc.hidden = false;
+      pc.fallen = false;
+      pc.frame = null;
+      pc.dy = 0;
+      if (pc.col !== null) this.removeCol(pc);
+    }
+    this.spansDown = 0;
+    this.secT = 0;
+    this.moved = true;
+  }
+
   dispose(): void {
+    this.clearSections();
     this.clearColliders();
     this.disposeStreaks();
     if (this.mesh) {
@@ -424,6 +678,22 @@ const _e = new THREE.Euler();
 const _mm = new THREE.Matrix4();
 const _pp = new THREE.Vector3();
 const _ss = new THREE.Vector3();
+
+/** A D03 frame (LOCAL) · T(0, dy, 0) · S, relative to the root (root LOCAL position = (rx, 0, rz)). */
+function writeFrame(M: Float32Array, o: number, f: Float32Array, dy: number, rx: number, rz: number, sx: number, sy: number, sz: number): void {
+  _mm.fromArray(f);
+  const e = _mm.elements;
+  // T(0, dy, 0) in the frame: translate along its Y axis
+  e[12] += e[4] * dy - rx;
+  e[13] += e[5] * dy;
+  e[14] += e[6] * dy - rz;
+  for (let c = 0; c < 3; c++) {
+    e[c] *= sx;
+    e[4 + c] *= sy;
+    e[8 + c] *= sz;
+  }
+  for (let i = 0; i < 16; i++) M[o + i] = e[i];
+}
 
 /** Column-major T·R(yaw, pitch)·S into M at o. */
 function writeBox(M: Float32Array, o: number, x: number, y: number, z: number, yaw: number, pitch: number, sx: number, sy: number, sz: number): void {
