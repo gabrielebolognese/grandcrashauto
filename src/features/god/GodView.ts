@@ -3,7 +3,7 @@ import type { CodexEntry } from '../../game/registry';
 import { registry } from '../../game/registry';
 import { GOD } from './config';
 import { fmtNum, readBool, readNum, readStr } from './tabs/items';
-import { OPTIONS, TABS, TOOLBAR_TABS, tabDef, type Card, type TabId, type TabLive } from './model';
+import { OPTIONS, TABS, TOOLBAR_TABS, tabDef, type Card, type CardExtra, type TabId, type TabLive } from './model';
 
 /** What the view needs from the menu controller (GodMenu). */
 export interface GodHost {
@@ -36,6 +36,8 @@ export interface GodHost {
   tabBadge(tab: TabId): string;
   /** G02: a place card stayed under the pointer / focus for 300 ms: streaming may start there (Z09 prefetch). */
   prefetch?(ax: number, az: number): void;
+  /** G14: a card's extra button (Copy link · Share · Delete): run it, toast, rebuild the tab. */
+  runExtra?(card: Card, a: CardExtra): void;
 }
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex="0"]';
@@ -328,7 +330,10 @@ export class GodView {
     const favBtn = c.kind === 'surprise' ? null : h('button', { class: `gd-fav${this.host.isFav(c.key) ? ' on' : ''}`, type: 'button', title: 'Favourite (F · pad Y)', text: this.host.isFav(c.key) ? '★' : '☆', onClick: () => this.host.toggleFav(c) });
     const cmd = c.command();
     const go = c.kind === 'go' || c.kind === 'surprise' || c.kind === 'toggle' || c.kind === 'codex';
-    const label = c.kind === 'codex' ? 'Open page' : c.kind === 'toggle' ? 'Switch' : c.kind === 'surprise' ? 'Surprise me' : c.tab === 'teleport' ? 'Go there' : c.tab === 'become' ? 'Become' : c.tab === 'spawn' ? 'Spawn' : 'Do it';
+    const label = c.goLabel ?? (c.kind === 'codex' ? 'Open page' : c.kind === 'toggle' ? 'Switch' : c.kind === 'surprise' ? 'Surprise me' : c.tab === 'teleport' ? 'Go there' : c.tab === 'become' ? 'Become' : c.tab === 'spawn' ? 'Spawn' : 'Do it');
+    const extras = c.extra?.length && this.host.runExtra
+      ? h('div', { class: 'gd-extra' }, ...c.extra.map((a, i) => h('button', { class: `gd-xb${a.danger ? ' danger' : ''}`, type: 'button', title: i === 0 ? `${a.label} (pad X)` : a.label, onClick: () => this.host.runExtra?.(c, a) }, h('span', { class: 'gd-xi', text: a.icon }), h('span', { text: a.label }))))
+      : null;
     d.replaceChildren(
       ...kids(
       h('div', { class: 'gd-top' }, h('span', { class: 'gd-ic', text: c.icon }), h('div', { class: 'gd-tt' }, h('div', { class: 'gd-nm', text: c.name }), h('div', { class: 'gd-sub', text: `${tabDef(c.tab).label} · ${c.group}` })), favBtn),
@@ -336,6 +341,7 @@ export class GodView {
       c.at ? this.compass(c.at.ax, c.at.az) : null,
       ...(c.kind === 'go' && opts.length ? opts.map((o) => this.optRow(o.key, o.label, o.chips)) : []),
       cmd ? h('div', { class: 'gd-cmd', title: 'The gca command (video maker)' }, h('code', { text: cmd }), h('button', { class: 'gd-copy', type: 'button', title: 'Copy', text: '⧉', onClick: () => copy(cmd) })) : null,
+      extras,
       go ? h('button', { class: `gd-go${c.kind === 'surprise' ? ' coral' : ''}`, type: 'button', onClick: () => this.host.activate(c) }, h('span', { text: label }), h('b', { text: '▸' })) : null,
       ),
     );

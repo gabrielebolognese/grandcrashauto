@@ -8,7 +8,7 @@ import type { AltChoice, TeleportOpts, Teleporter } from './Teleporter';
 /** G02 · the `teleport` / `places` commands (they replace core's: the old syntax keeps working). */
 
 export const TELEPORT_DOC =
-  'teleport <place id | name> [alt ground|500|3000|10000|meteor] [foot] [speed m/s] [heading deg] · ' +
+  'teleport <place id | name> [alt ground|500|3000|10000|meteor] [foot | as <playable>] [speed m/s] [heading deg] [exact] [y Y] · ' +
   'teleport at <X> <Z> [alt …] (ABSOLUTE coordinates; agl N works too) · teleport biome <key> [alt …] · teleport random [ring N] [alt …] · ' +
   'any place, discovered or not, in whatever you are; takes 1–2 s (wait 2 after it; a meteor arrival ~7 s): ' +
   'cars roll in at 60 km/h on the nearest road, planes arrive level at cruise (2 km back facing the place when high up), ' +
@@ -62,12 +62,27 @@ function parseOpts(words: string[]): { opts: TeleportOpts; rest: string[]; ring?
       i++;
       continue;
     }
+    // "as plane.jumbo": become any registered playable behind the warp (bookmarks use it)
+    if (w === 'as' && nx && registry.playable(nx)) {
+      opts.as = nx;
+      i++;
+      continue;
+    }
     if (w === 'jet') {
       opts.jet = true;
       continue;
     }
     if (w === 'quiet') {
       opts.quiet = true;
+      continue;
+    }
+    if (w === 'exact') {
+      opts.exact = true;
+      continue;
+    }
+    if (w === 'y' && isNum(nx)) {
+      opts.y = num(nx);
+      i++;
       continue;
     }
     if ((w === 'speed' || w === 'heading' || w === 'hdg' || w === 'ring') && isNum(nx)) {

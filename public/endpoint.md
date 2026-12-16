@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 195 · 2026-12-16
+Endpoint version: 196 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1456,6 +1456,7 @@ Places (`places` lists them with ids): **Cities** (`city.downtown city.beach cit
 | `teleport <id or name>` | go there at the place's own height (biomes / seas: 500 m, the rest: the ground). `teleport city.downtown` · `teleport beach` · `teleport violet` (a name or biome key) |
 | `teleport <id> alt ground\|500\|3000\|10000\|meteor` | the arrival height (`3k`, `agl 750` work too). `teleport city.downtown alt meteor` · `teleport biome.neon alt 3000` |
 | `… foot` · `… speed 40` · `… heading 90` | arrive on foot · at that speed (m/s) · facing that heading (0 = north; an explicit heading also skips the 2 km run-up) |
+| `… as plane.jumbo` · `… exact` · `… y 42` | become any playable behind the warp (`become` ids) · land exactly on the point (no road search, no run-up) · stand on that surface height (a deck / roof). Bookmarks use all three: `teleport at 1200 -3400 alt 600 heading 90 speed 110 as plane.jumbo exact` |
 | `teleport at X Z [alt …]` | ABSOLUTE coordinates (x east, z south): `teleport at 12000 -40000 alt 500`; the old `agl N heading H speed S` options still work |
 | `teleport biome <key or name> [alt …]` | the nearest site of that biome (W03 search): `teleport biome violet alt 500` · `teleport biome neon` (keys: `places biomes`) |
 | `teleport random [ring N] [alt …]` | a random place (of that ring): `teleport random ring 3 alt 3000` |
@@ -1511,6 +1512,45 @@ Filmable scene ("ghost projectile"): `become plane.jumbo agl 2500; wait 3; becom
 `become plane.jumbo agl 1200; teleport at 0 2600 agl 1200 heading 0; wait 1; become plane.viper; ghost watch; wait 30`
 (2.6 km south of the city centre heading north: it comes down around the city; you stay in a jet beside it). Side by side:
 `become plane.airliner agl 1500; wait 3; become plane.viper; wait 8` (the airliner peels off your left wing).
+
+### G14 · Bookmarks & share links
+
+Save any moment and send it: **a bookmark is a gca script that recreates the moment**, compressed into a code and a
+link. It holds the time of day, the weather, **where you are (exactly), what you are (car, jumbo, on foot…), your
+height, heading and speed**, then every setting other features register (chaos level, director, bullet time,
+traffic, lightning, meteor showers…). Opening it teleports you there behind the warp, as that, at that speed, with
+that sky. **"On the edge" bookmarks** reopen **frozen at 5 % time** behind a pulsing **⏸ TAP TO UNLEASH**: the first
+key / tap / pad button (or `bookmark unleash`) lets the disaster play. Not captured yet: spawned objects (coming
+with G04's spawn log).
+
+Codes: `bm1.` + base64url(deflate-raw(JSON)) (short), `bm0.` + base64url(JSON) (instant). **Codes are
+case-sensitive**: pass them exactly. Link: `<game url>?autostart#bm=<code>` (the code is in the fragment: never
+sent to a server); the recorder can open `?agent&autostart#bm=<code>` to film a user's exact scene.
+
+| Command | Effect |
+|---|---|
+| `bookmark save [name] [edge]` | save this moment (newest = #1); prints its `code:` and `url:` (an instant bm0 code; the shorter bm1 is ready a moment later: `bookmark code last`). `bookmark save crash test edge` |
+| `bookmark load <code \| link \| name \| #n \| last> [hold S]` | open it: teleport + become + time + weather + every part (**takes 1–3 s: `wait 3` after it**). Loading a new code also adds it to the list (marked received). `hold 3` = an edge freeze lets go by itself after 3 real seconds |
+| `bookmark list` | every saved bookmark: `#n icon name · distance · age · ⏸ edge` |
+| `bookmark script <code \| name \| #n \| last>` | the plain gca script inside (read it, tweak it, run it). A compressed bm1 code you never loaded decodes in the background: run `bookmark script last` a moment later |
+| `bookmark code <name \| #n \| last>` | its code and link |
+| `bookmark delete <name \| #n \| all>` | forget it |
+| `bookmark unleash` | release an edge freeze (`bookmark edge` freezes now) |
+
+In the game: **Tab → Teleport → Bookmarks** (pad View → Teleport; phone ☰ → Teleport): **📌 Save this moment** and
+**⏸ Save on the edge** (the menu stays open: the new bookmark appears at the top of the group), then one card per
+bookmark with its distance and age: click / A = **Open moment**, **🔗 Copy link** (pad X; phones: **📤 Share** opens
+the share sheet), **🗑 Delete**.
+
+`gca.json().features.bookmarks` = `{ count, frozen, loading, last, loads, newest }`.
+
+Filmable scenes:
+- **Press play on a disaster** (~9 s): `become plane.jumbo agl 400; wait 1; bookmark save jumbo demo edge; wait 1;
+  bookmark load last hold 3; wait 6` (the jumbo reappears frozen mid-air behind TAP TO UNLEASH for 3 s, then flies
+  on). **The agent's `wait` runs on game time: during an edge freeze (5 %) `wait 1` lasts 20 real seconds**, so film
+  edge bookmarks with `hold S` or send `bookmark unleash` from the recorder.
+- **Same moment, twice** (~10 s): `sunset; weather storm; car; bookmark save storm run; wait 1; teleport random;
+  wait 3; bookmark load storm run; wait 5` (warp away, then the bookmark drops you back into the storm).
 
 ### O01 · Seas, lakes & rivers
 
@@ -2817,6 +2857,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v196 · 2026-12-16:** Tab → Teleport → Bookmarks: 📌 Save this moment (place, ride, speed, time, weather, chaos…) or ⏸ Save on the edge (it reopens frozen behind TAP TO UNLEASH); open it again, Copy link / Share, Delete. Commands: bookmark save / load / list / script; links ?autostart#bm=<code>.
 
 - **v195 · 2026-12-16:** The bottom-right weapon info card (desktop, while armed) is now a solid pastel card instead of blurred glass: no more per-frame canvas read-back, so the game stays smooth behind it. Arm a weapon and look bottom-right.
 

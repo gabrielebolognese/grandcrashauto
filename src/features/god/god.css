@@ -699,6 +699,40 @@
   font-size: 13px;
   cursor: pointer;
 }
+/* G14: a card's extra buttons (bookmarks: Copy link · Share · Delete) above the main button */
+.feat-god .gd-extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.feat-god .gd-xb {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: #fffdf8;
+  color: #22304d;
+  box-shadow: inset 0 0 0 1.5px rgba(34, 48, 77, 0.12);
+  font: 700 13px/1 var(--font);
+  cursor: pointer;
+}
+.feat-god .gd-xb .gd-xi {
+  font-size: 15px;
+}
+.feat-god .gd-xb.danger {
+  color: #c8443a;
+}
+.feat-god .gd-xb:hover,
+.feat-god .gd-xb:focus-visible,
+.feat-god.gm-pad .gd-xb:focus {
+  outline: 3px solid #2aa3c4;
+  outline-offset: 1px;
+}
 .feat-god .gd-go {
   margin-top: auto;
   flex: none;

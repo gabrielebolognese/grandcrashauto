@@ -18,6 +18,8 @@ export interface TeleportOpts {
   alt?: AltChoice;
   /** Become foot (G03) at the destination. */
   asFoot?: boolean;
+  /** Become this registered playable behind the cover (any Become id: plane.jumbo, fleet.…, hero…). */
+  as?: string;
   /** Arrive in a jet whatever you are (map strafe runs, far map cuts). */
   jet?: boolean;
   /** Arrival speed (m/s). */
@@ -28,6 +30,13 @@ export interface TeleportOpts {
   yaw?: number;
   /** No arrival caption. */
   quiet?: boolean;
+  /**
+   * G14 bookmarks: land exactly at X Z (no road search, no 2 km run-up) with the heading / speed given (planes
+   * asked for the ground still fly in 150 m up: the core plane adapter only spawns in the air).
+   */
+  exact?: boolean;
+  /** Stand on this surface height (ABSOLUTE = local: Y never shifts): a deck, a roof, a bridge (bookmarks). */
+  y?: number;
 }
 
 /** ctx.features.teleport (G02): any place, any height, any controllable, with a warp in between. */
@@ -155,6 +164,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   go(dest: Dest, opts: TeleportOpts = {}): string {
     const { ctx } = this;
     if (!dest || !Number.isFinite(dest.ax) || !Number.isFinite(dest.az)) return 'error: bad coordinates';
+    if (opts.y !== undefined && Number.isFinite(opts.y)) dest = { ...dest, ay: opts.y };
     const st0 = ctx.game.state;
     if (st0 === 'garage' || st0 === 'boot') return 'error: cannot teleport now (leave the garage first)';
     try {
@@ -267,6 +277,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const d = this.dest;
     if (!d) return;
     if (this.opts.asFoot && ctx.control.active.id !== 'foot' && registry.playable('foot')) void ctx.control.become('foot');
+    const as = this.opts.as;
+    if (as && !this.opts.asFoot && ctx.control.active.id !== as && registry.playable(as)) void ctx.control.become(as, { agl: this.alt });
     if (this.opts.jet && ctx.game.mode !== 'plane') {
       const j = FLY_IN.find((id) => registry.playable(id));
       if (j) void ctx.control.become(j, { agl: Math.max(this.alt, TP.minPlaneAgl) });
@@ -376,7 +388,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const plane = this.kind === 'plane';
     let agl = this.alt > 0.5 ? this.alt : plane ? TP.planeGroundAgl : 0;
     if (plane) agl = Math.max(agl, TP.minPlaneAgl);
-    const back = this.alt > 0.5 && !this.explicitYaw ? Math.max(TP.airBack, this.alt * TP.backK) : 0;
+    const back = this.alt > 0.5 && !this.explicitYaw && !this.opts.exact ? Math.max(TP.airBack, this.alt * TP.backK) : 0;
     const yaw = this.yaw;
     const x = this.tx - Math.sin(yaw) * back;
     const z = this.tz - Math.cos(yaw) * back;
@@ -404,7 +416,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     } catch {
       ok = true;
     }
-    if (this.kind === 'vehicle' && this.alt <= 0.5 && !this.meteor && !this.dest?.road && !this.road) {
+    if (this.kind === 'vehicle' && this.alt <= 0.5 && !this.meteor && !this.opts.exact && !this.dest?.road && !this.road) {
       this.roadT -= dt;
       if (this.roadT <= 0) {
         this.roadT = 0.2;
@@ -460,7 +472,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       const sp = this.opts.speed ?? this.speed0;
       h.velocity.set(Math.sin(this.yaw) * sp, 0, Math.cos(this.yaw) * sp);
     } else if (this.kind === 'vehicle') {
-      const p = this.meteor || (d.road && d.ay !== undefined && d.yaw !== undefined) ? null : this.road ?? (this.roadTried ? null : this.findRoad());
+      const p = this.meteor || this.opts.exact || (d.road && d.ay !== undefined && d.yaw !== undefined) ? null : this.road ?? (this.roadTried ? null : this.findRoad());
       roll = Math.max(0, this.opts.speed ?? (d.speed && d.speed > 0 ? d.speed : this.meteor ? 0 : TP.groundSpeed));
       if (p) {
         this.yaw = p.yaw;

@@ -2,7 +2,8 @@ import { registry, type PlaceDef } from '../../../game/registry';
 import type { Nav } from '../../../nav/Nav';
 import { RING_WORDS } from '../../../terrain/biomes/types';
 import { destAt, distanceLabel, parseCoords, ringAt } from '../../teleport/places';
-import { accentOf, hayOf, type BuildEnv, type Card } from '../model';
+import type { BookmarkEntry, BookmarksApi } from '../../bookmarks/Bookmarks';
+import { accentOf, hayOf, type BuildEnv, type Card, type CardExtra } from '../model';
 
 /**
  * G02 · Teleport tab: every registry place (cities, airports, biomes by ring, wonders, islands, towers, sites, roads:
@@ -124,6 +125,7 @@ export function teleportCards(env: BuildEnv): Card[] {
       },
     });
   }
+  out.push(...bookmarkCards(env));
   if (ctx.features.teleport) {
     const card: Card = {
       key: 'teleport:random', tab: 'teleport', id: 'random', group: 'Anywhere', groupRank: 1, rank: 2, icon: '🎲', name: 'Random place',
@@ -163,6 +165,111 @@ export function coordCard(env: BuildEnv, q: string): Card | null {
     accent: '#5cc8d6',
     detail: `ABSOLUTE coordinates (x east, z south). ${d.icon} ${d.name}, ring ${d.ring ?? 0} ${RING_WORDS[Math.max(0, Math.min(4, d.ring ?? 0))]}.`,
     command: () => goCommand(env, '', c.ax, c.az),
+    run: () => ctx.commands.run(card.command()),
+  };
+  return card;
+}
+
+// ─────────────────────────────── G14 · Bookmarks ───────────────────────────────
+const BM_GROUP = 'Bookmarks';
+const BM_RANK = CAT_GROUP.bookmark[1];
+
+function ago(t: number): string {
+  const s = Math.max(0, Date.now() / 1000 - t);
+  if (s < 90) return 'just now';
+  if (s < 5400) return `${Math.round(s / 60)} min ago`;
+  if (s < 129600) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+
+const coarse = (): boolean => {
+  try {
+    return matchMedia('(pointer: coarse)').matches;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The Bookmarks group (G14, slice A with G02-b): 📌 Save this moment · ⏸ Save on the edge (the menu stays open so the
+ * new bookmark shows up with its link), then one card per saved / received bookmark (newest first): Open moment =
+ * `bookmark load` (teleport + become + time + weather + every part), extra buttons Copy link (pad X; phones: Share
+ * first) and Delete.
+ */
+function bookmarkCards(env: BuildEnv): Card[] {
+  const { ctx } = env;
+  const b = ctx.features.bookmarks;
+  if (!b) return [];
+  const out: Card[] = [];
+  const save = (edge: boolean): Card => {
+    const card: Card = {
+      key: `teleport:bm.save${edge ? '.edge' : ''}`,
+      tab: 'teleport',
+      id: edge ? 'bm.save.edge' : 'bm.save',
+      group: BM_GROUP,
+      groupRank: BM_RANK,
+      rank: edge ? 2 : 1,
+      icon: edge ? '⏸' : '📌',
+      name: edge ? 'Save on the edge' : 'Save this moment',
+      hint: edge ? 'it reopens frozen · tap to unleash' : 'place, ride, speed, time, weather, chaos…',
+      kind: 'go',
+      feature: 'bookmarks',
+      hay: hayOf('bookmark save moment pin share link', edge ? 'edge freeze frozen unleash' : ''),
+      accent: edge ? '#ff7a6b' : '#ffe39a',
+      goLabel: edge ? 'Save frozen' : 'Save',
+      keepOpen: true,
+      detail: edge
+        ? 'Saves this instant the same way, but whoever opens it lands FROZEN at 5 % time a breath before your disaster, with a pulsing TAP TO UNLEASH: they press play on it. Best: bullet time (K) right before the impact, then save.'
+        : 'Saves where you are, what you are (car, jumbo, on foot…), your speed, height and heading, the time of day, the weather, the chaos level and every other setting that registered itself. Open it again any time, or send the link: they land in your exact scene.',
+      command: () => `bookmark save${edge ? ' edge' : ''}`,
+      run: () => {
+        const r = b.save(undefined, edge);
+        if (typeof r === 'string') return r;
+        const text = `🔖 Saved "${r.name}"${edge ? ' (on the edge)' : ''}`;
+        ctx.events.emit('toast', { text, ms: 2200 });
+        return text;
+      },
+    };
+    return card;
+  };
+  out.push(save(false), save(true));
+  const list = b.list();
+  for (let i = 0; i < list.length; i++) out.push(bookmarkCard(env, b, list[i], i));
+  return out;
+}
+
+function bookmarkCard(env: BuildEnv, b: BookmarksApi, e: BookmarkEntry, i: number): Card {
+  const { ctx } = env;
+  const what = registry.playable(e.as)?.name ?? e.as;
+  const height = e.alt > 0 ? (e.alt >= 1000 ? `${(e.alt / 1000).toFixed(1)} km up` : `${Math.round(e.alt)} m up`) : 'on the ground';
+  // the command language lowercases words: plain names go by name (find() is case-insensitive), odd ones by number
+  const ref = /^[^;\n#]+$/.test(e.name) ? e.name : `#${i + 1}`;
+  const share: CardExtra = coarse() && typeof navigator.share === 'function'
+    ? { id: 'share', icon: '📤', label: 'Share', run: () => b.share(e) }
+    : { id: 'copy', icon: '🔗', label: 'Copy link', run: () => b.copy(e) };
+  const extra: CardExtra[] = [share];
+  if (share.id === 'share') extra.push({ id: 'copy', icon: '🔗', label: 'Copy link', run: () => b.copy(e) });
+  extra.push({ id: 'delete', icon: '🗑', label: 'Delete', danger: true, run: () => b.remove(e) });
+  const card: Card = {
+    key: `teleport:bm.${e.t}.${e.code.slice(-10)}`,
+    tab: 'teleport',
+    id: `bm.${i + 1}`,
+    group: BM_GROUP,
+    groupRank: BM_RANK,
+    rank: 10 + i,
+    icon: e.icon || '🔖',
+    name: e.name,
+    hint: `${distanceLabel(ctx, e.ax, e.az, env.here)} · ${ago(e.t)}`,
+    kind: 'go',
+    feature: 'bookmarks',
+    hay: hayOf(e.name, what, 'bookmark saved moment', e.got ? 'received link' : '', e.edge ? 'edge frozen' : ''),
+    badge: e.edge ? '⏸' : e.got ? 'link' : undefined,
+    at: { ax: e.ax, az: e.az },
+    accent: e.edge ? '#ff7a6b' : e.got ? '#5cc8d6' : '#b8a6e8',
+    goLabel: 'Open moment',
+    detail: `${e.edge ? '⏸ Opens frozen on the edge: tap to unleash. ' : ''}${e.got ? 'Received from a link. ' : ''}${what}, ${height}. Opens the whole moment again: the place, the ride, the speed, the time, the weather and the rest.`,
+    extra,
+    command: () => `bookmark load ${ref}`,
     run: () => ctx.commands.run(card.command()),
   };
   return card;

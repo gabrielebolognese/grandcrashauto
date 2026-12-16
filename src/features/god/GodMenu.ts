@@ -9,7 +9,7 @@ import { registry } from '../../game/registry';
 import { uiSound } from '../../ui/widgets';
 import { GOD } from './config';
 import { GodView, type GodHost } from './GodView';
-import { hayOf, isTab, OPTIONS, SAVE_DEFAULTS, sortCards, TABS, tabDef, type BuildEnv, type Card, type GodSave, type TabId, type TabLive } from './model';
+import { hayOf, isTab, OPTIONS, SAVE_DEFAULTS, sortCards, TABS, tabDef, type BuildEnv, type Card, type CardExtra, type GodSave, type TabId, type TabLive } from './model';
 import { pickSurprise, type Surprise } from './surprise';
 import { becomeCards } from './tabs/become';
 import { chaosBadge, chaosLive } from './tabs/chaos';
@@ -46,7 +46,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   tab: TabId = 'teleport';
   query = '';
   private store: FeatureSave<GodSave>;
-  private cache = new Map<TabId, { v: number; open: number; cards: Card[] }>();
+  private cache = new Map<TabId, { v: number; open: number; x: number; cards: Card[] }>();
   private opens = 0;
   // time-scale ramp (real time)
   private tCur = 1;
@@ -236,9 +236,15 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     return { ctx, opt: (k) => this.opt(k), here: { x, z }, units: ctx.settings.values.units };
   }
 
+  /** Live content a tab shows besides the registries (G14: the saved bookmarks on the Teleport tab). */
+  private extraVersion(tab: TabId): number {
+    return tab === 'teleport' ? this.ctx.features.bookmarks?.version ?? 0 : 0;
+  }
+
   cards(tab: TabId): Card[] {
     const c = this.cache.get(tab);
-    if (c && c.v === registry.version && c.open === this.opens) return c.cards;
+    const x = this.extraVersion(tab);
+    if (c && c.v === registry.version && c.open === this.opens && c.x === x) return c.cards;
     const env = this.env();
     let cards: Card[] = [];
     try {
@@ -251,7 +257,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
       console.error(`[god] ${tab} cards failed`, err);
     }
     sortCards(cards);
-    this.cache.set(tab, { v: registry.version, open: this.opens, cards });
+    this.cache.set(tab, { v: registry.version, open: this.opens, x, cards });
     return cards;
   }
 
@@ -450,6 +456,30 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     }
   }
 
+  /** G14: a card's extra button (bookmarks: Copy link · Share · Delete). The menu stays open; the tab rebuilds. */
+  runExtra(card: Card, a: CardExtra): void {
+    const { ctx } = this;
+    uiSound('click');
+    const report = (rep: string) => {
+      const first = String(rep ?? '').split('\n')[0];
+      if (first) ctx.events.emit('toast', { text: first.startsWith('error:') ? `⚠ ${first.slice(6).trim()}` : first, ms: 2000 });
+      if (!this.openFlag || !this.view) return;
+      const gone = !this.cards(card.tab).some((c) => c.key === card.key);
+      if (this.query) this.view.render();
+      else this.rerenderKeepFocus();
+      if (gone) this.view.showDetail(null);
+      else if (this.view.selected?.key === card.key) this.view.showDetail(this.cards(card.tab).find((c) => c.key === card.key) ?? null);
+    };
+    let r: string | Promise<string>;
+    try {
+      r = a.run();
+    } catch (err) {
+      r = `error: ${(err as Error)?.message ?? err}`;
+    }
+    if (typeof r === 'string') report(r);
+    else r.then(report, (err) => report(`error: ${(err as Error)?.message ?? err}`));
+  }
+
   runCodex(card: Card): void {
     const closing = GOD.closeAfterAction && !this.store.data.stayOpen;
     this.pushRecent(card);
@@ -469,7 +499,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   }
 
   private shouldClose(card: Card): boolean {
-    if (card.kind === 'slider' || STAY_IDS.has(card.id)) return false;
+    if (card.kind === 'slider' || card.keepOpen || STAY_IDS.has(card.id)) return false;
     return !!GOD.closeAfterAction && !this.store.data.stayOpen;
   }
 
@@ -697,6 +727,14 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
       any = true;
       const c = v.focusedCard();
       if (c) this.toggleFav(c);
+    }
+    if (edge(2)) {
+      // G14: X = the card's first extra button (bookmarks: copy the link)
+      const c = v.focusedCard() ?? v.selected;
+      if (c?.extra?.length) {
+        any = true;
+        this.runExtra(c, c.extra[0]);
+      }
     }
     if (edge(4)) {
       any = true;

@@ -181,6 +181,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   detail strip and in a sticky `.gm-tools` toolbar on top of the tab (`TOOLBAR_TABS`); `GodView.syncChips()` /
   `refreshCmd()`; pad LT/RT = `GodMenu.cycleOpt('tpAlt')`; hover 300 ms = `GodHost.prefetch` (Z09 duck-typed).
 
+- **G02-b** (v181 + this land): ☄ arrival waits ≥ F01 `glassRange` + 30 m aside (the huge blast queues its pressure
+  wave by the car's distance AT THE FLASH: at 220 m it hit you in the crater → dent + burst tyre); no-F04 fallback =
+  blast first (you still aside), then you stand at its centre; `Teleporter.protect()` calls `ctx.vehicle.invincible?.(2)`
+  (contract declared in contracts.ts, ASKED T6) else a local shield re-inflates flat tyres for 2 s. **Z09 contract**:
+  `IStreaming` + `GameContext.streaming?` declared in contracts.ts per the Z09 spec with a doc block of how G02 calls it
+  (once per teleport, after OUR origin re-centre, G02 owns the cover, Z09's boom should listen to `teleport.arrived`
+  and skip alt 'meteor'); Teleporter / GodMenu / MapScreen (place card shown 300 ms → prefetch) call it typed. New
+  teleport options: `as <playable>` (become behind the cover), `exact` (no road search / run-up), `y Y` (deck height).
+- **G14 slice A, bookmarks** (feature `src/features/bookmarks/`, name 'bookmarks', ids ['G14'], `ctx.features.bookmarks:
+  BookmarksApi`): `codec.ts` (bm1 = deflate-raw via CompressionStream, async; bm0 = plain base64url JSON, sync; `codeOf`
+  finds a code in a link), `Bookmarks.ts` (capture = core.time + core.weather (else `env.weather.kind`) + ONE line
+  `teleport at X Z alt A|ground heading H speed V [y Y] as <id> exact quiet` + every other `registerBookmarkPart`
+  (core.player skipped) + `bookmark edge`; save list `ctx.save.feature('bookmarks', {list})` entries {name, code, t, s
+  (script), ax, az, alt, as, icon, edge?, got?}, max 50, bm0 first then bm1 swapped in async; loader = a job stepped in
+  uiUpdate: line by line, unknown command words skipped (toast count), `wait` on game time, after a teleport line it
+  waits for `teleport.busy` false (≤ 15 s), never recurses into `bookmark`; edge = `holdTimeScale('bookmark', 0.05)`
+  + DOM ⏸ TAP TO UNLEASH (`bookmarks.css`, pointer-events none; window capture keydown / pointerdown + pad poll, armed
+  after 0.3 s, max 30 s or `hold S`), unleash ramps back in 0.35 s; boot `#bm=` / `?bm=` loads once on the first
+  'driving'), `index.ts` (command `bookmark` aliases bookmarks / bm: list / save [name] [edge] / load <ref> [hold S] /
+  script / code / delete / unleash / edge; raw text for codes + names; Codex G14). God menu: `Card.extra` (detail
+  strip buttons, `GodHost.runExtra`, pad X = first), `Card.goLabel`, `Card.keepOpen`; GodMenu card cache also keys on
+  `extraVersion(tab)` (bookmarks.version); Teleport tab group "Bookmarks" (rank 3: 📌 Save this moment, ⏸ Save on the
+  edge, then the list: Open moment / Copy link (phones: Share first) / Delete).
+
 ## Gotchas
 - Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
@@ -257,12 +281,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   OPTIONS chips in `model.ts` (+ `TOOLBAR_TABS` for a chip bar on top), add the ids to `index.ts`'s registerFeature
   (or own feature folders like G02's `teleport`). G04's ↻ AGAIN chip
   and G03's quick list are separate HUD pieces. The god menu has no Screen/MenuNav integration (by design).
-- G02 left: Bookmarks category (G14 registers its bookmarks as places, category 'custom' or a new one: the tab's
-  `CAT_GROUP.bookmark` row is ready); when Z09 lands, check `ctx.streaming.prepare` matches the duck type in
-  `Teleporter.prepareZ09` / `GodMenu.prefetch`, and that Z09's arrival boom (25 m knock-over on `teleport.arrived`)
-  does not double with anything; a real per-playable invincibility flag (spec `invincibleS: 2`) needs a vehicle hook
-  (T6) — today the meteor arrival places you after the blast impulse and repairs the tyres. Pad D-pad ←/→ for the
-  arrival (spec) is LT/RT instead (D-pad moves the grid focus).
+- G02 left: when T6 lands `vehicle.invincible`, delete the local shield (`shieldT` / `stepShield`, TODO(G02-b)). When
+  Z09 lands, check its boom skips `alt === 'meteor'` and that `control.place` does not prepare a second time. Pad
+  D-pad ←/→ for the arrival (spec) is LT/RT instead (D-pad moves the grid focus).
+- G14 rest: spawned objects (G04's spawn log: G04 should `registerBookmarkPart('spawn', …)` emitting `spawn <id> at X
+  Z yaw D` lines, max 32, the loader runs them after the teleport), bookmark pins on the map (PlaceDef.category has no
+  'bookmark': needs T1 to add it, or 'custom'), thumbnails. `wait` in the agent is game time: during an edge freeze
+  use `bookmark load … hold S` or `bookmark unleash` (documented).
 - U02 follow-ups: SH01 registers its ships with `registerMapMarkers` (asked T7); owners should move their adapters out
   of `features/map/builtins.ts` (meteor → F04, nuke/sky → missiles/P02) when they touch them: same id = duplicate boot
   error. S07 chain sites / S12 rocket countdowns / D05 fires can `ctx.features.map.mark({ kind, ax, az, key, label,

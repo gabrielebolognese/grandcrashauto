@@ -1,0 +1,84 @@
+/* G14 · "On the edge" bookmarks: the pulsing ⏸ TAP TO UNLEASH prompt (pointer-events none: the first tap anywhere
+   reaches the game AND unleashes it; window capture listeners do that). Never a backdrop-filter over the canvas. */
+.feat-bookmarks.bm-edge {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: max(18vh, 96px);
+}
+.feat-bookmarks.bm-edge.on {
+  display: flex;
+  animation: bm-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.feat-bookmarks.bm-edge.out {
+  animation: bm-out 0.3s ease-in both;
+}
+.feat-bookmarks .bm-ring {
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 3px rgba(255, 244, 224, 0.55), inset 0 0 120px rgba(20, 108, 148, 0.45);
+  animation: bm-ring 1.6s ease-in-out infinite;
+}
+.feat-bookmarks .bm-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 22px 12px 14px;
+  border-radius: 999px;
+  background: rgba(20, 24, 40, 0.78);
+  color: #fff4e0;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35), 0 0 0 2px rgba(255, 122, 107, 0.85);
+  font: 600 15px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.08em;
+  animation: bm-pulse 1.1s ease-in-out infinite;
+  max-width: calc(100vw - 32px);
+}
+.feat-bookmarks .bm-pill b {
+  font-size: 18px;
+  white-space: nowrap;
+}
+.feat-bookmarks .bm-ic {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #ff7a6b;
+  color: #fff;
+  font-size: 17px;
+}
+.feat-bookmarks .bm-sub {
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 34vw;
+}
+@keyframes bm-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35), 0 0 0 2px rgba(255, 122, 107, 0.85); }
+  50% { transform: scale(1.06); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35), 0 0 0 7px rgba(255, 122, 107, 0.25); }
+}
+@keyframes bm-ring {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@keyframes bm-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes bm-out {
+  from { opacity: 1; }
+  to { opacity: 0; transform: scale(1.15); }
+}
+@media (max-width: 700px) {
+  .feat-bookmarks .bm-sub { display: none; }
+  .feat-bookmarks .bm-pill b { font-size: 16px; }
+}

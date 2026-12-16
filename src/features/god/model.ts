@@ -34,6 +34,16 @@ export const isTab = (s: string): s is TabId => TABS.some((t) => t.id === s);
 /** go = one tap does it · toggle / slider / choice = GodItems · codex = opens the page · surprise = SURPRISE ME. */
 export type CardKind = 'go' | 'toggle' | 'slider' | 'choice' | 'codex' | 'surprise';
 
+/** A second button of a card in the detail strip (G14 bookmarks: Copy link · Share · Delete). The first = pad X. */
+export interface CardExtra {
+  id: string;
+  icon: string;
+  label: string;
+  /** The report line (a toast); async ones resolve to it. 'error: …' toasts as a warning. */
+  run(): string | Promise<string>;
+  danger?: boolean;
+}
+
 export interface Card {
   /** `${tab}:${id}` (recents, favourites, DOM). */
   key: string;
@@ -64,6 +74,12 @@ export interface Card {
   at?: { ax: number; az: number };
   /** Accent colour of the card. */
   accent: string;
+  /** Extra buttons in the detail strip (the menu stays open; the tab rebuilds after them). */
+  extra?: CardExtra[];
+  /** The detail strip's main button label ('Go there', 'Become'… by tab otherwise). */
+  goLabel?: string;
+  /** The menu stays open after it ran (G14 Save: the new bookmark appears with its Copy link). */
+  keepOpen?: boolean;
   /** The gca equivalent with the current option chips ('' when there is none). */
   command(): string;
   /** Do it now (the menu decides whether it closes). Returns the report line. */
