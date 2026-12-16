@@ -29,6 +29,7 @@ export function itemCards(env: BuildEnv, tab: TabId): Card[] {
       feature: it.feature,
       hay: hayOf(it.label, it.id, group, it.command, tab),
       item: it,
+      hold: holdOf(it),
       accent: accentOf(group),
       command: () => it.command ?? '',
       run: () => runItem(it),
@@ -40,7 +41,15 @@ export function itemCards(env: BuildEnv, tab: TabId): Card[] {
   return out;
 }
 
+/** Hold-to-confirm seconds of a button item (undefined = one tap). */
+export function holdOf(it: GodItem): number | undefined {
+  const s = Number(it.hold);
+  return it.kind === 'button' && Number.isFinite(s) && s > 0 ? Math.min(10, s) : undefined;
+}
+
 function hintOf(it: GodItem): string {
+  const hold = holdOf(it);
+  if (hold) return `hold ${fmt(hold)} s to confirm`;
   if (it.kind === 'toggle') return 'on / off';
   if (it.kind === 'slider') return `${fmt(it.min ?? 0)} – ${fmt(it.max ?? 1)}`;
   if (it.kind === 'choice') return (it.options ?? []).map((o) => o.label).slice(0, 4).join(' · ');

@@ -1569,3 +1569,64 @@
   background-repeat: no-repeat;
   color: transparent;
 }
+
+/* ── hold-to-confirm (GodItem.hold): a ring fills around the icon, the card trembles harder, the button fills ── */
+.feat-god .gc-holdable {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.feat-god .gc-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(#ff3b30 calc(var(--hold, 0) * 1turn), rgba(255, 59, 48, 0.18) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+}
+.feat-god .gc-hb {
+  position: absolute;
+  z-index: 1;
+  right: 8px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: 7px;
+  background: #22304d;
+  color: #ffb38a;
+  font: 900 9.5px/1.2 var(--font);
+  letter-spacing: 0.1em;
+}
+.feat-god .gc.holding {
+  animation: gc-tremble 0.09s linear infinite;
+  box-shadow: 0 0 calc(8px + var(--hold, 0) * 26px) rgba(255, 59, 48, calc(0.25 + var(--hold, 0) * 0.55)), inset 0 0 0 2px #ff3b30;
+}
+.feat-god .gc.holding .gc-hb {
+  background: #ff3b30;
+  color: #fff4e0;
+}
+.feat-god .gc.holding::after {
+  background: linear-gradient(0deg, #ff3b30 calc(var(--hold, 0) * 100%), transparent calc(var(--hold, 0) * 100%));
+  opacity: 0.22;
+}
+@keyframes gc-tremble {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(calc(var(--hold, 0) * 2px), calc(var(--hold, 0) * -1px)); }
+  50% { transform: translate(calc(var(--hold, 0) * -1.5px), calc(var(--hold, 0) * 1.5px)); }
+  75% { transform: translate(calc(var(--hold, 0) * 1px), calc(var(--hold, 0) * 1px)); }
+  100% { transform: translate(0, 0); }
+}
+.feat-god .gd-go.gd-hold {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  background: linear-gradient(90deg, #ff3b30 calc(var(--hold, 0) * 100%), #22304d calc(var(--hold, 0) * 100%));
+}
+.feat-god .gd-go.gd-hold.holding {
+  box-shadow: 0 0 calc(10px + var(--hold, 0) * 30px) rgba(255, 59, 48, 0.6);
+}
+@media (prefers-reduced-motion: reduce) {
+  .feat-god .gc.holding { animation: none; }
+}

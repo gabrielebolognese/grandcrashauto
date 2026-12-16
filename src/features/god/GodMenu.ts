@@ -20,8 +20,12 @@ import { spawnBadge, spawnCards, spawnLive } from './tabs/spawn';
 import { coordCard, teleportCards } from './tabs/teleport';
 import { tryThisCards } from './tabs/trythis';
 import { len2 } from '../../core/math';
+import { rumble } from '../slowmo/pad';
+
+type HoldSrc = 'pointer' | 'key' | 'pad';
 
 const OWNER = 'god';
+const fmtS = (s: number) => (Number.isInteger(s) ? String(s) : s.toFixed(1));
 export const ACTION = 'god.menu';
 /** GodItems of the menu itself: they never close it. */
 const STAY_IDS = new Set(['god.stayOpen', 'god.freeze']);
@@ -67,6 +71,10 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   private surpriseNext: Surprise | null = null;
   private offs: (() => void)[] = [];
   private keyBound = false;
+  /** Hold-to-confirm in progress (Card.hold, real seconds). */
+  private hold: { card: Card; t: number; dur: number; src: HoldSrc; step: number } | null = null;
+  /** performance.now() when the last hold ended (the click that follows a release is not a tap). */
+  private holdEndedAt = -1e9;
   private tmpDir = new THREE.Vector3();
 
   constructor(private ctx: GameContext) {
@@ -83,6 +91,8 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     if (!this.keyBound) {
       this.keyBound = true;
       window.addEventListener('keydown', this.onKey, true);
+      window.addEventListener('keyup', this.onKeyUp, true);
+      window.addEventListener('blur', this.onBlur);
     }
     this.offs.push(
       ctx.events.on('stateChanged', ({ to }) => {
@@ -147,6 +157,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   close(instant = false): void {
     if (!this.openFlag) return;
     const { ctx } = this;
+    this.cancelHold();
     this.openFlag = false;
     this.syncVisit();
     ctx.game.blockInput(OWNER, false);
@@ -224,6 +235,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     if (this.holding) this.stepTime(realDt);
     if (!this.openFlag || !this.view) return;
     this.pollPad(realDt);
+    if (this.hold) this.stepHold(realDt);
     this.view.refreshLive(false, realDt);
   }
 
@@ -525,9 +537,80 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     return `surprise ${s.seed}: ${s.title}\nscript: ${s.script}\n${rep}`;
   }
 
+  // ─────────────────────────────── hold-to-confirm ───────────────────────────────
+  /** A press began on a hold card: the ring fills in real time while it stays down (stepHold). */
+  holdStart(card: Card, src: HoldSrc): boolean {
+    const dur = card.kind === 'go' ? Number(card.hold) : 0;
+    if (!(dur > 0) || !this.openFlag) return false;
+    if (this.hold) return this.hold.card.key === card.key;
+    this.hold = { card, t: 0, dur, src, step: 0 };
+    this.view?.setHold(card, 0);
+    uiSound('click');
+    this.ctx.events.emit('vibrate', { pattern: 8 });
+    return true;
+  }
+
+  /** The press of `src` ended: before the ring is full that is a "no". */
+  holdEnd(src: HoldSrc): void {
+    const h = this.hold;
+    if (!h || h.src !== src) return;
+    const tap = h.t < 0.3;
+    this.cancelHold();
+    if (tap) this.ctx.events.emit('toast', { text: `${h.card.icon} Hold ${fmtS(h.dur)} s to confirm ${h.card.name}`, ms: 1600 });
+    else uiSound('back');
+  }
+
+  private cancelHold(): void {
+    if (!this.hold) return;
+    this.hold = null;
+    this.holdEndedAt = performance.now();
+    this.view?.setHold(null, -1);
+  }
+
+  private stepHold(dt: number): void {
+    const h = this.hold;
+    if (!h) return;
+    if (h.src === 'pad') {
+      const gp = navigator.getGamepads?.() ?? [];
+      let down = false;
+      for (const g of gp) if (g && g.connected) {
+        down = !!g.buttons[0]?.pressed;
+        break;
+      }
+      if (!down) {
+        this.holdEnd('pad');
+        return;
+      }
+    }
+    h.t += Math.min(0.1, Math.max(0, dt));
+    const p = Math.min(1, h.t / h.dur);
+    this.view?.setHold(h.card, p);
+    // rising heartbeat: 4 ticks, each harder (phone buzz + pad rumble)
+    const step = Math.floor(p * 4);
+    if (step > h.step && p < 1) {
+      h.step = step;
+      uiSound('click');
+      this.ctx.events.emit('vibrate', { pattern: 10 + step * 8 });
+      if (h.src === 'pad') rumble(70 + step * 20, 0.15 + step * 0.18, 0.3 + step * 0.15);
+    }
+    if (p < 1) return;
+    const card = h.card;
+    this.hold = null;
+    this.holdEndedAt = performance.now();
+    this.ctx.events.emit('vibrate', { pattern: [30, 40, 90] });
+    if (h.src === 'pad') rumble(260, 1, 1);
+    this.activate(card, true);
+    this.view?.setHold(null, -1);
+  }
+
   // ─────────────────────────────── actions ───────────────────────────────
-  activate(card: Card): void {
+  activate(card: Card, confirmed = false): void {
     const { ctx } = this;
+    if (card.kind === 'go' && card.hold && !confirmed) {
+      // a hold card: clicks, Enter and A only start / end holds; the click after a release is ignored
+      if (!this.hold && performance.now() - this.holdEndedAt > 450) ctx.events.emit('toast', { text: `${card.icon} Hold ${fmtS(card.hold)} s to confirm ${card.name}`, ms: 1600 });
+      return;
+    }
     if (card.kind === 'codex') {
       this.view?.showPage(card);
       uiSound('click');
@@ -726,10 +809,13 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
           stop();
           return;
         case 'Enter':
-        case 'NumpadEnter':
+        case 'NumpadEnter': {
           stop();
-          if (!e.repeat) v.activateFirst();
+          if (e.repeat) return;
+          const hc = v.holdTarget();
+          if (!(hc && this.holdStart(hc, 'key'))) v.activateFirst();
           return;
+        }
         case 'Backspace':
           if (!v.search.value) {
             stop();
@@ -752,10 +838,13 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     switch (code) {
       case 'Enter':
       case 'NumpadEnter':
-      case 'Space':
+      case 'Space': {
         stop();
-        if (!e.repeat) v.activateFocused();
+        if (e.repeat) return;
+        const hc = v.holdTarget();
+        if (!(hc && this.holdStart(hc, 'key'))) v.activateFocused();
         return;
+      }
       case 'KeyQ':
         stop();
         if (!e.repeat) this.stepTab(-1);
@@ -812,6 +901,17 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     }
   };
 
+  private onKeyUp = (e: KeyboardEvent): void => {
+    if (!this.hold || this.hold.src !== 'key') return;
+    if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.holdEnd('key');
+    }
+  };
+
+  private onBlur = (): void => this.cancelHold();
+
   // ─────────────────────────────── gamepad ───────────────────────────────
   private pollPad(dt: number): void {
     const v = this.view;
@@ -855,7 +955,8 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     }
     if (edge(0)) {
       any = true;
-      v.activateFocused();
+      const hc = v.holdTarget();
+      if (!(hc && this.holdStart(hc, 'pad'))) v.activateFocused();
     }
     if (edge(1)) {
       any = true;
@@ -1012,6 +1113,8 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     if (this.openFlag) this.close(true);
     if (this.holding) this.releaseTime();
     window.removeEventListener('keydown', this.onKey, true);
+    window.removeEventListener('keyup', this.onKeyUp, true);
+    window.removeEventListener('blur', this.onBlur);
     this.keyBound = false;
     for (const off of this.offs) off();
     this.offs.length = 0;

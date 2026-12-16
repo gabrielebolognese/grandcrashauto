@@ -22,6 +22,9 @@ export interface GodHost {
   setOpt(key: string, v: string): void;
   surpriseCard(): Card;
   activate(card: Card): void;
+  /** Hold-to-confirm (Card.hold): a press started / ended on a hold card (src = what holds it). */
+  holdStart?(card: Card, src: 'pointer' | 'key' | 'pad'): boolean;
+  holdEnd?(src: 'pointer' | 'key' | 'pad'): void;
   setTab(t: TabId): void;
   setQuery(q: string): void;
   close(): void;
@@ -79,6 +82,10 @@ export class GodView {
   private padFocus = false;
   private lpTimer = 0;
   private lpFired = false;
+  /** Hold-to-confirm: the card being held and its elements with the ring (card + detail button). */
+  private holdKey = '';
+  private holdEls: HTMLElement[] = [];
+  private holdPct = -1;
   private renderT = 0;
   private liveT = 0;
   private prefetchT = 0;
@@ -145,6 +152,15 @@ export class GodView {
       if (e.pointerType !== 'mouse' && (Math.abs(e.movementX) > 4 || Math.abs(e.movementY) > 4)) cancelLp();
     });
     this.main.addEventListener('contextmenu', (e) => e.preventDefault());
+    // hold-to-confirm: let go / slide off / the browser takes the touch = no
+    const endHold = () => this.host.holdEnd?.('pointer');
+    this.sheet.addEventListener('pointerup', endHold);
+    this.sheet.addEventListener('pointercancel', endHold);
+    this.sheet.addEventListener('pointerout', (e) => {
+      if (!this.holdEls.length) return;
+      const to = e.relatedTarget as Node | null;
+      if (!to || !this.holdEls.some((el) => el.contains(to))) endHold();
+    });
     this.main.addEventListener('input', (e) => this.onRange(e));
   }
 
@@ -284,6 +300,7 @@ export class GodView {
       c.badge ? h('span', { class: 'gc-bd', text: c.badge }) : null,
       c.fresh ? h('span', { class: 'gc-new', text: 'NEW' }) : null,
       fav ? h('span', { class: 'gc-star', text: '★' }) : null,
+      c.hold && c.kind === 'go' ? h('span', { class: 'gc-hb', text: `HOLD ${fmtNum(c.hold)}s` }) : null,
     ];
     let el: HTMLElement;
     const it = c.item;
@@ -308,6 +325,10 @@ export class GodView {
       el.style.setProperty('--g2', c.art.to);
     }
     if (c.dim) el.classList.add('dim');
+    if (c.hold && c.kind === 'go') {
+      el.classList.add('gc-holdable');
+      (parts[0] as HTMLElement).append(h('i', { class: 'gc-ring' }));
+    }
     this.cardEls.set(c.key, el);
     this.cardOf.set(el, c);
     return el;
@@ -368,9 +389,83 @@ export class GodView {
       ...(c.kind === 'go' && opts.length && !(this.phone && TOOLBAR_TABS.has(c.tab)) ? opts.map((o) => this.optRow(o.key, o.label, o.chips)) : []),
       cmd ? h('div', { class: 'gd-cmd', title: 'The gca command (video maker)' }, h('code', { text: cmd }), h('button', { class: 'gd-copy', type: 'button', title: 'Copy', text: '⧉', onClick: () => copy(cmd) })) : null,
       extras,
-      go ? h('button', { class: `gd-go${c.kind === 'surprise' ? ' coral' : ''}`, type: 'button', onClick: () => this.host.activate(c) }, h('span', { text: label }), h('b', { text: '▸' })) : null,
+      go ? this.goButton(c, label) : null,
       ),
     );
+  }
+
+  /** The detail strip's main button (a hold card: press and hold it, the bar fills). */
+  private goButton(c: Card, label: string): HTMLElement {
+    const hold = c.kind === 'go' && c.hold ? c.hold : 0;
+    const b = h(
+      'button',
+      {
+        class: `gd-go${c.kind === 'surprise' ? ' coral' : ''}${hold ? ' gd-hold' : ''}`, type: 'button',
+        title: hold ? `Hold ${fmtNum(hold)} s (Enter · pad A)` : undefined,
+        onClick: () => this.host.activate(c),
+      },
+      h('span', { text: hold ? `Hold to ${label.toLowerCase()}` : label }),
+      h('b', { text: hold ? '⏻' : '▸' }),
+    );
+    if (hold) {
+      b.addEventListener('pointerdown', (e) => {
+        if (e.button === 0) this.host.holdStart?.(c, 'pointer');
+      });
+      if (this.holdKey === c.key) this.paintHold(c.key, this.holdPct, b);
+    }
+    return b;
+  }
+
+  /** Hold-to-confirm ring: p 0..1 fills it, p < 0 clears it. Cheap when nothing changed. */
+  setHold(c: Card | null, p: number): void {
+    const key = c && p >= 0 ? c.key : '';
+    if (key !== this.holdKey) {
+      for (const el of this.holdEls) {
+        el.classList.remove('holding');
+        el.style.removeProperty('--hold');
+      }
+      this.holdEls.length = 0;
+      this.holdKey = key;
+      this.holdPct = -1;
+    }
+    if (!key) return;
+    // a re-render swapped the card / detail button: repaint the new ones
+    for (let i = 0; i < this.holdEls.length; i++) if (!this.holdEls[i].isConnected) {
+      this.holdEls.length = 0;
+      this.holdPct = -1;
+      break;
+    }
+    const q = Math.round(Math.min(1, p) * 200) / 200;
+    if (q === this.holdPct && this.holdEls.length) return;
+    this.holdPct = q;
+    this.paintHold(key, q, this.selected?.key === key ? this.detail.querySelector<HTMLElement>('.gd-go.gd-hold') : null);
+  }
+
+  private paintHold(key: string, p: number, go: HTMLElement | null): void {
+    const els = this.holdEls;
+    const card = this.cardEls.get(key);
+    if (card && !els.includes(card)) els.push(card);
+    if (go && !els.includes(go)) els.push(go);
+    const v = p < 0 ? '0' : String(p);
+    for (const el of els) {
+      el.classList.add('holding');
+      el.style.setProperty('--hold', v);
+    }
+  }
+
+  /** The hold card that Enter / pad A would act on (focused card, or the detail button's card). */
+  holdTarget(): Card | null {
+    const a = document.activeElement as HTMLElement | null;
+    const c = a && a.classList.contains('gd-go') ? this.selected : this.cardAt(a) ?? (a === this.search || !a || !this.sheet.contains(a) ? this.firstResult() : null);
+    return c?.hold && c.kind === 'go' ? c : null;
+  }
+
+  /** The card the search box's Enter would run. */
+  private firstResult(): Card | null {
+    const q = this.host.query.trim();
+    const sel = q ? null : this.selected;
+    const el = sel ? this.cardEls.get(sel.key) : this.main.querySelector<HTMLElement>(q ? '.gm-row .gc' : '.gm-row:not(.gm-first) .gc');
+    return el ? this.cardOf.get(el) ?? null : null;
   }
 
   /** A needle pointing at the place from where the camera looks, with the distance in words. */
@@ -493,8 +588,13 @@ export class GodView {
   /** Phone long-press = select (detail strip / bottom bar) without doing it. */
   private onPress(e: PointerEvent): void {
     this.lpFired = false;
-    if (e.pointerType === 'mouse') return;
     const c = this.cardAt(e.target);
+    if (c?.hold && e.button === 0 && this.host.holdStart?.(c, 'pointer')) {
+      window.clearTimeout(this.lpTimer);
+      if (!this.phone || this.selected?.key !== c.key) this.showDetail(c);
+      return;
+    }
+    if (e.pointerType === 'mouse') return;
     if (!c || c.kind === 'slider' || c.kind === 'choice') return;
     window.clearTimeout(this.lpTimer);
     this.lpTimer = window.setTimeout(() => {

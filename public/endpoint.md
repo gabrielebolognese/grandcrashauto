@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 575 · 2026-12-16
+Endpoint version: 576 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2065,7 +2065,7 @@ fly toward a snowy mountain (`fly viper`), aim at the face and `slide crosshair 
 
 ### E08 · Apocalypse button
 
-**Everything. At once.** One red button (God → Chaos → ☢ APOCALYPSE, a 3 s countdown you can CANCEL) or one command
+**Everything. At once.** One red button (God → Chaos → ☢ APOCALYPSE, hold it 2 s until the red ring fills) or one command
 runs a scripted end of the world on game time (slow-mo stretches it, the god menu pauses it, R does not stop it),
 centred on you or on a map point (map card: "☢ Apocalypse here"):
 
@@ -2790,6 +2790,10 @@ exact gca command the card runs**, in mono, for filming. Search runs across all 
 Spawn and Codex matches together). The Codex tab is G11's manual (F1 opens it directly): a list of pages, the page
 beside it, NEW badges and SURPRISE TOUR first (see G11). Empty tabs say "Coming soon" with the feature IDs that will fill them. Weapons / World / Time & Weather
 / Chaos list every lane's `registerGodItem` buttons, toggles, sliders and choices.
+**Hold-to-confirm** buttons (a `HOLD 2s` badge, e.g. Chaos → ☢ APOCALYPSE): press and hold the card or its detail
+button (mouse, touch, Enter / Space, pad A) until the red ring around the icon fills; the card trembles harder, the
+phone / pad pulses four times, then it fires. Let go early = nothing happens (a quick tap just says "hold"). The gca
+command of the card (`apocalypse start …`) runs at once, with no hold: film the ring from the menu, the event from the command.
 
 **Chaos tab** (with F06): a live banner on top names the chaos level and says when the next event comes ("Next event
 in 12 s", counted after you close the menu: the director pauses behind it), what is running ("2 running: Meteor, Gas
@@ -7632,6 +7636,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v576 · 2026-12-16:** God-menu buttons can now ask for a hold: press and hold Chaos → ☢ APOCALYPSE for 2 s (mouse, touch, Enter or pad A) while a red ring fills and the card trembles; let go early and nothing happens.
 
 - **v575 · 2026-12-16:** Developer-only: the draw audit now shows the giants' near / mid / far materials by band name ('draws flags'), and explains why they stay separate (each band has its own fade uniforms). No visual change.
 

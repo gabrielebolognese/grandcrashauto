@@ -80,6 +80,8 @@ export interface Card {
   extra?: CardExtra[];
   /** The detail strip's main button label ('Go there', 'Become'… by tab otherwise). */
   goLabel?: string;
+  /** Hold-to-confirm (real s, GodItem.hold): press and hold the card / its button / Enter / pad A that long. */
+  hold?: number;
   /** The menu stays open after it ran (G14 Save: the new bookmark appears with its Copy link). */
   keepOpen?: boolean;
   /** G13: a big gradient card (Try this! presets): CSS colours top-left → bottom-right. */

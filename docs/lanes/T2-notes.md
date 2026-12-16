@@ -624,6 +624,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   command `replay …` (override of the Agent built-in, old syntax kept), agent state, Codex F12, god items World →
   Camera. Director's `quickReplay` now calls `replay.startAuto({ seconds: 4 })` (not in planes).
 
+- **G01 hold-to-confirm** (ASK-T4-mxqp22wl): `GodItem.hold?: number` (s, buttons only, capped 10) → `Card.hold`
+  (`holdOf` in tabs/items.ts). GodMenu owns the state (`holdStart(card, 'pointer'|'key'|'pad')` / `holdEnd(src)` /
+  `stepHold` in uiUpdate, real time; 4 rising haptic ticks + pad rumble; `activate(card, confirmed)` ignores
+  unconfirmed hold cards (toast "Hold N s…" unless a hold just ended: the click after a release). Starts: pointerdown
+  on the card or the detail `.gd-go.gd-hold` button (GodView.onPress / goButton), Enter / Space keydown (`onKeyUp`
+  ends), pad A edge (released = end, polled in stepHold). Ends: sheet pointerup / pointercancel / pointerout off the
+  held elements, window blur, close. View `setHold(card, p)` paints `--hold` + `.holding` on the card (ring `.gc-ring`
+  inside `.gc-ic`, `HOLD Ns` badge `.gc-hb` bottom-right, tremble) and the detail button (fill bar). Commands bypass it.
+  Hook in T4's `apocalypse/index.ts`: `hold: 2`, onPress = `S.start` (no more 3 s countdown from the menu; `arm()`
+  still exists), Codex texts + E08 fragment updated.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

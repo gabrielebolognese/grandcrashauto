@@ -168,6 +168,11 @@ export interface GodItem {
   get?(): number | boolean | string;
   set?(v: number | boolean | string): void;
   onPress?(): void;
+  /**
+   * Buttons only: hold-to-confirm, in real seconds (G01). Mouse / touch / Enter / Space / pad A held that long on the
+   * card (or its detail button) runs onPress while a ring fills; a short tap just says "hold". Commands bypass it.
+   */
+  hold?: number;
   min?: number;
   max?: number;
   step?: number;

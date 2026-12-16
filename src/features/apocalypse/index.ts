@@ -1,5 +1,5 @@
 /**
- * E08 · APOCALYPSE BUTTON (T4). One red button: God → Chaos → ☢ APOCALYPSE (3 s countdown with CANCEL), then 130 s of
+ * E08 · APOCALYPSE BUTTON (T4). One red button: God → Chaos → ☢ APOCALYPSE (hold 2 s), then 130 s of
  * scripted end of the world: red sky + black sun, quakes + walking lightning, meteor showers, tornadoes, falling
  * planes, eruptions, gas mains, three nukes on the horizon, a tsunami, tower collapses, then the finale (moonfall /
  * the sky cracks / silence) and the ash of the aftermath. Codex entry "Apocalypse". Video maker: `apocalypse …`,
@@ -123,11 +123,13 @@ registerGodItem({
   icon: '☢',
   feature: NAME,
   kind: 'button',
+  // T2 hook (ASK-T4-mxqp22wl): G01 hold-to-confirm (spec E08: a 2 s hold) replaces the 3 s countdown in the menu
+  hold: 2,
   onPress: () => {
     const S = sys;
     if (!S) return;
-    const r = S.arm({ level: godLevel, finale: godFinale, titles: AC.titles === 'off' ? false : godTitles });
-    S.ctx.events.emit('toast', { text: r, ms: 1600 });
+    const r = S.start({ level: godLevel, finale: godFinale, titles: AC.titles === 'off' ? false : godTitles });
+    if (r.startsWith('error')) S.ctx.events.emit('toast', { text: r, ms: 1600 });
   },
   command: 'apocalypse start 2 moonfall titles on',
 });
@@ -223,9 +225,9 @@ registerCodex({
   category: 'Chaos',
   feature: NAME,
   controls: {
-    pc: 'Tab → Chaos → ☢ APOCALYPSE (pick Level 1–3 and the Finale first; a 3 s countdown, CANCEL aborts). O = director cam, K = slow-mo. Tab → Chaos → End apocalypse stops it.',
-    pad: 'GOD → Chaos → ☢ APOCALYPSE (FIRE on it; the countdown can be cancelled). DIRECTOR toggles the director cam. GOD → Chaos → End apocalypse.',
-    phone: '☰ GOD → Chaos → ☢ APOCALYPSE, tap CANCEL in the countdown to abort. 🎬 chip = director cam. ☰ → Chaos → End apocalypse.',
+    pc: 'Tab → Chaos → ☢ APOCALYPSE (pick Level 1–3 and the Finale first; hold it 2 s, click or Enter, until the ring fills). O = director cam, K = slow-mo. Tab → Chaos → End apocalypse stops it.',
+    pad: 'GOD → Chaos → ☢ APOCALYPSE (hold A on it 2 s until the ring fills). DIRECTOR toggles the director cam. GOD → Chaos → End apocalypse.',
+    phone: '☰ GOD → Chaos → press and hold ☢ APOCALYPSE 2 s until the ring fills. 🎬 chip = director cam. ☰ → Chaos → End apocalypse.',
   },
   tryIt: 'teleport downtown; become car; wait 2; director on; apocalypse start 2 moonfall titles on',
 });
