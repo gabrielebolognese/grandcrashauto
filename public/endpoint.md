@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 71 · 2026-12-16
+Endpoint version: 72 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1225,6 +1225,9 @@ people get knocked over, towers topple, sky planes lose wings and engines.
 Weapon ids: `mg` (machine gun, tracers) · `rocket` · `minigun` · `homing` (seeker missiles, lock with ALT) ·
 `grenadeLauncher` (bounces once, then goes off) · `stickyBomb` (sticks to anything, ALT = detonate all) · `laser`
 (continuous heat beam: cuts, scorches, leaves the ground burning) · `bomb` (dropped from under you, vehicles only).
+Every explosive hit is an F01 cinematic blast: `rocket` / `grenadeLauncher` / `stickyBomb` = medium (shader fireball,
+5 m), `homing` / `bomb` = medium with a bigger 8.5 m fireball and a harder push; the shake and boom arrive at the
+speed of sound (fire a bomb from altitude and hear it a beat later).
 
 | Command | Effect |
 |---|---|
@@ -1279,6 +1282,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v72 · 2026-12-16:** Rockets, seekers, grenades, sticky bombs and bombs now go through the cinematic blast with their real push and damage (rockets throw cars like a car explosion, bombs like a tanker) and a pinned fireball: rockets/grenades/sticky = medium shader fireball, seekers/bombs = bigger 8.5 m one. Try it: weapon wheel (Z) → Rocket launcher, fire at a parked car.
 
 - **v71 · 2026-12-16:** Light a jet's afterburner near the ground and its blast throws cars, debris and wreck pieces behind the tail, with a dust storm (or a spray wake over water). Jets boarded at any airport now fade in like at home, and R puts you back on THAT airport's stand: try 'airport fly wraith nearest military stand', crash, press R.
 

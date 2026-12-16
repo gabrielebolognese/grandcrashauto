@@ -86,6 +86,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (props module) don't move: they only react to 'explosion' events.
 
 ## Gotchas
+- Weapon blasts WITH F01 (live since v43): `Weapons.damage` → `ctx.fx.blast` with impulse = Δv (impulse /
+  impulsePerDv), dp, sourceRef = host, collider, dir, normal, and a PINNED look (`FX_BLAST_TIER` + `FX_FIREBALL` × cbrt
+  G09 k; radius = damage reach only — by radius alone a 7 m rocket reads 'small' = no shader fireball). blast applies
+  D01 once, shakes (d/343 s) and booms: never add our own shake/sound on that path. D01's self-hit guard needs a
+  destructible with `spec.owner === host`: nothing sets that yet (own-vehicle hits are D01's call).
 - Weapon blasts without D01: `fx.explosionEx` + `planeExplosion {kind:'missile'}` (NOT the legacy `explosion`
   event: Audio.onExplosion silences the player car and CameraRig starts the car-death cinematic within 12 m;
   asked T8 + T2 to fix that before D01 bridges blasts to `explosion`). Radial push is our own (`radialPush`, own

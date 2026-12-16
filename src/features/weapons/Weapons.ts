@@ -3,6 +3,7 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../../config';
 import { G, RAPIER, groups } from '../../core/Physics';
 import { reportError } from '../../core/debugOverlay';
+import type { BlastTier } from '../../fx/blast/types';
 import type { GameContext, HudButtonHandle } from '../../game/contracts';
 import { steer, type GuidanceCfg } from '../../missiles/guidance';
 import { WCFG } from './config';
@@ -46,6 +47,11 @@ const _col = new THREE.Color();
 const GUIDE: GuidanceCfg = { terminal: 45, turnRate: 2.4, closeTurn: 5, closeRange: 600, lead: 0.9, minSpeed: 60 };
 const FX_FIREBALL: Record<string, number> = { sparks: 0, none: 0, small: 3.2, medium: 5, big: 8.5, huge: 18 };
 const WARHEAD: Record<string, 'small' | 'medium' | 'big' | 'nuke'> = { sparks: 'small', none: 'small', small: 'small', medium: 'medium', big: 'big', huge: 'big' };
+/** F01 tier pinned per hit fx class (the damage radius alone would read a 7 m rocket as 'small': no shader fireball). */
+const FX_BLAST_TIER: Record<string, BlastTier> = { sparks: 'small', none: 'small', small: 'small', medium: 'medium', big: 'medium', huge: 'huge' };
+/** G09's explosion slider moves the fireball across F01's tier gaps (midpoints of small|medium and medium|huge R). */
+const TIER_UP_R = 19.5;
+const TIER_DOWN_R = 5;
 
 interface Beam { obj: THREE.Object3D | null; lx: number; ly: number; lz: number; ex: number; ey: number; ez: number; until: number; color: number; hit: boolean }
 interface SavedWeapons extends Record<string, unknown> { v: number; loadouts: Record<string, { ids: string[]; current: string }> }
@@ -1258,7 +1264,8 @@ export class Weapons implements IWeapons {
 
   /**
    * The one damage path for every weapon hit (spec "Damage routing"): explosives through F01's fx.blast when present
-   * (it calls D01 itself), else D01 apply + explosionEx; before D01: the legacy plane-explosion event (props, NPCs,
+   * (it calls D01 itself with our impulse / dp / sourceRef / collider / dir / normal, shakes and booms), else D01
+   * apply + explosionEx; before D01: the legacy plane-explosion event (props, NPCs,
    * towers, audio react), radial impulses, camera shake; a direct hit on a sky plane breaks its parts.
    */
   damage(req: DamageRequest, def?: WeaponDef, host?: WeaponHost | null, target?: WeaponTarget | null, _tk?: string | null): void {
@@ -1280,8 +1287,20 @@ export class Weapons implements IWeapons {
     }
     if (explosive) {
       const vel = target ? target.vel : null;
-      if (blast) blast({ position: req.position, velocity: vel ?? undefined, radius, damage: true, source: req.source });
-      else {
+      if (blast) {
+        // F01 applies D01 once with these fields (Δv impulse, dp, the shooter's self-hit guard, the struck collider),
+        // emits blast + the legacy explosion, queues the arrival shake and plays the tiered boom. radius = DAMAGE
+        // reach; tier + fireball pin the look to the weapon's fx class (scaled by G09 like the fallback below).
+        const fb = (FX_FIREBALL[fxTier] ?? 5) * Math.cbrt(k);
+        let tier: BlastTier = FX_BLAST_TIER[fxTier] ?? 'medium';
+        if (fb >= TIER_UP_R) tier = 'huge';
+        else if (fb > 0 && fb < TIER_DOWN_R) tier = 'small';
+        blast({
+          position: req.position, velocity: vel ?? undefined, radius, tier, fireball: fb > 0 ? fb : undefined,
+          impulse: dv, dp: def?.hit.dp, sourceRef: host ?? undefined, collider: req.collider, dir: req.dir, normal: req.normal,
+          damage: true, source: req.source,
+        });
+      } else {
         if (core) core.apply({ position: req.position, radius, impulse: dv, kind: req.kind, source: req.source, sourceRef: host ?? undefined, collider: req.collider, dir: req.dir, normal: req.normal, damage: def?.hit.dp, legacyEvent: true });
         const fb = FX_FIREBALL[fxTier] ?? 5;
         ctx.fx.explosionEx?.({ position: req.position, velocity: vel ?? undefined, radius: fb * Math.cbrt(k), kind: fb > 7 ? 'plane' : 'engine', light: true });
