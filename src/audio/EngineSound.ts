@@ -7,7 +7,7 @@ import type { Baker } from './Baker';
 import { engineLayerRpm, type EngineProfile } from './engineBake';
 import type { Mixer } from './Mixer';
 import type { Sfx } from './Sfx';
-import { audioStats, forgetParam, setSmooth, type Listener, type SpatialResult } from './Voices';
+import { TAPE, audioStats, forgetParam, setSmooth, type Listener, type SpatialResult } from './Voices';
 import { fix } from '../npc/nogc';
 
 interface ModelBake {
@@ -397,7 +397,7 @@ export class EngineSound {
       const l = this.layers[i];
       setSmooth(ac, l.gOn.gain, W[i] * onLvl, 0.03, 1e-3);
       setSmooth(ac, l.gOff.gain, W[i] * offLvl, 0.03, 1e-3);
-      const rate = rpm / l.rpm;
+      const rate = (rpm / l.rpm) * TAPE.loop; // F11: the engine sags with slow motion
       setSmooth(ac, l.on.playbackRate, rate, 0.025, 5e-4);
       setSmooth(ac, l.off.playbackRate, rate, 0.025, 5e-4);
     }

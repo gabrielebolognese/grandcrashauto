@@ -25,13 +25,20 @@ export interface DuckState {
 /**
  * Mix graph:
  *   engine/sfx/ambience bus → vol ─┐                     ┌→ (analysers in ?debug)
- *   bus.send ─→ convolver ─→ return ┴→ world lowpass ─→ master → compressor → limiter → destination
+ *   bus.send ─→ convolver ─→ return ┴→ world lowpass ─→ pressure ─→ master → compressor → limiter → destination
  *   ui bus → vol ───────────────────────────────────────↗
  * The world lowpass muffles everything but UI when paused / in the garage.
  */
 export class Mixer {
   readonly buses: Record<BusName, Bus>;
   readonly world: BiquadFilterNode;
+  /** F11 pressure stage: everything but the ui bus (the ear ring plays there, over the muffled world). */
+  readonly pressure: GainNode;
+  /**
+   * F11 cinematic mix, written by CineMix every frame and applied in apply(): `pressure` = the world gain (0..1, the
+   * blast duck), `cutoff` = the world lowpass cap (Hz; pressure duck + slow-mo stretch), `send` = reverb send multiplier.
+   */
+  readonly cine = { pressure: 1, cutoff: 20000, send: 1 };
   readonly master: GainNode;
   readonly comp: DynamicsCompressorNode;
   readonly limiter: DynamicsCompressorNode;
@@ -67,7 +74,8 @@ export class Mixer {
     this.world.type = 'lowpass';
     this.world.frequency.value = 20000;
     this.world.Q.value = 0.5;
-    this.world.connect(this.master);
+    this.pressure = keep(ac.createGain());
+    this.world.connect(this.pressure).connect(this.master);
 
     this.reverb = keep(ac.createConvolver());
     this.reverb.normalize = true;
@@ -154,9 +162,10 @@ export class Mixer {
     for (const name of BUS_NAMES) {
       const b = this.buses[name];
       setSmooth(ac, b.vol.gain, lv[name], tau);
-      if (b.send) setSmooth(ac, b.send.gain, lv[name], tau);
+      if (b.send) setSmooth(ac, b.send.gain, lv[name] * this.cine.send, tau);
     }
-    setSmooth(ac, this.world.frequency, duck.cutoff, tau);
+    setSmooth(ac, this.world.frequency, Math.min(duck.cutoff, this.cine.cutoff), tau);
+    setSmooth(ac, this.pressure.gain, this.cine.pressure, 0.04, 1e-3);
     setSmooth(ac, this.reverbReturn.gain, C.reverb.returnGain * (1 + tunnel * C.tunnel.reverbBoost), 0.15);
     setSmooth(ac, this.echoSendE.gain, tunnel * C.tunnel.echoSend, 0.15, 1e-3);
     setSmooth(ac, this.echoSendS.gain, tunnel * C.tunnel.echoSend * 0.8, 0.15, 1e-3);

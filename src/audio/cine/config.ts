@@ -208,4 +208,48 @@ export const CINE = defineFeatureConfig('cinesound', {
     whirl: { level: 0.9, ref: 40, maxDist: 3500, hz: 340, whoomp: 1 },
     ignite: { minCells: 6, level: 0.9, ref: 30, maxDist: 3000, perSecond: 1, burst: 2 },
   },
+  /**
+   * F11 core mix (src/audio/cine/CineMix.ts). Settings → Audio "Cinematic mix" (settings.cineMix) switches every block
+   * below off at once (and the silence beat); "Ear ringing" (settings.earRinging) only the ring.
+   * Sub layer (LFE) per F01 tier: [seconds, level, maxDist m]; far ones lose highs (farCutoff, 9 kHz → 300 Hz at 8 km).
+   */
+  sub: {
+    enabled: true,
+    small: [0.4, 0.35, 900] as number[],
+    medium: [1.2, 0.6, 3000] as number[],
+    huge: [4, 0.9, 12000] as number[],
+    nuke: [12, 1.1, 40000] as number[],
+    ref: 60, // m × (1 + seconds)
+    phone: 0.5, // phones: −6 dB and tails × phoneTail
+    phoneTail: 0.6,
+  },
+  /** Pressure duck: the world gain dips −`db` with a `cutoff` Hz lowpass for hold s, then recovers over `recover` s. */
+  duck: {
+    enabled: true,
+    db: 12,
+    cutoff: 600,
+    hold: [0.4, 1.5] as number[], // s (weak … strong hit)
+    recover: 2,
+    hugeDist: 150, // a huge (or nuke) blast within this, a medium within mediumDist, or an F02 front passing the camera
+    mediumDist: 25,
+    nukeDist: 1500,
+  },
+  /** Ear ringing (tinnitus): a 4.1 kHz sine fading over `seconds` from a duck of at least `minK`. */
+  ring: { hz: 4100, level: 0.07, seconds: 2.5, minK: 0.35 },
+  /** Glass rain 1–3 s after a close duck: 20–60 tinkles all around the listener (3 voices, prio 4: dropped first). */
+  glassRain: { enabled: true, min: 20, max: 60, level: 0.22, minK: 0.4 },
+  /**
+   * Slow-motion stretch (reads the effective engine.timeScale every frame, smoothed): one-shots at rate
+   * 0.45 + 0.55 × scale, world lowpass → `cutoff` Hz at scale 0.1, reverb send +6 dB, heartbeat (70 bpm) under
+   * `heartBelow`, a reverse swell in / rising snap out on F08's 'slowmo' event, engine loops pitched with it.
+   */
+  stretch: { enabled: true, rate0: 0.45, cutoff: 900, sendDb: 6, tau: 0.12, heartBelow: 0.2, bpm: 70, heart: 0.55, whoosh: 0.45, loops: true },
+  /** Sonic booms ('sonicBoom': F15 jets, F04 meteors, gravity-gun cracks): distance-delayed double crack + rumble + shake. */
+  sonicBoom: { enabled: true, level: 1, tail: 2.5, tailLevel: 0.55, shake: 0.3, maxDist: 25000 },
+  /** Doppler pass-bys: real sky planes faster than minSpeed passing within `near` m get a pitch-bent whoosh. */
+  doppler: { enabled: true, near: 200, minSpeed: 60, level: 0.6, max: 2 },
+  /** Musical hit for big moments ('bigMoment' score > minScore) while F14 has no stinger; ≥ gap s apart. */
+  hit: { enabled: true, minScore: 1.5, level: 0.42, gap: 9 },
+  /** Falling trees (D01 'damage.destroyed' kind tree, size ≥ minSize): a deep wooden crack. */
+  trees: { enabled: true, minSize: 4, level: 0.8, perSecond: 2 },
 });

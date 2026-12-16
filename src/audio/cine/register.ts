@@ -1,5 +1,6 @@
 import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
 import type { CreakMat } from '../Sfx';
+import type { CineMix } from './CineMix';
 import type { CreakSounds } from './Creaks';
 import type { FireSounds } from './FireSounds';
 import type { ShipSounds } from './ShipSounds';
@@ -27,7 +28,23 @@ declare module '../../game/contracts' {
      * `cineFire?.active`, D05's fallback FireSound stays quiet. Null until audio starts.
      */
     readonly cineFire?: FireSounds | null;
+    /** F11 core mix (T8): sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
+    readonly cineMix?: CineMix | null;
   }
+}
+
+const MIX_DOC =
+  'mix [cinematic on|off] · mix test sub|duck|ring|rain|hit|swell|snap|heart [tier|k] · F11 cinematic mix: on = Settings → Audio → Cinematic mix (sub layer under every blast, ' +
+  'the air punched out of the mix by a close blast or a passing shock front, slow-motion stretch: one-shots pitched down and slowed, world lowpass, heartbeat; ' +
+  'distance-delayed sonic booms with a rumble tail and a shake, Doppler whooshes of sky planes passing close, a brass + timpani hit on big moments). ' +
+  'No argument = the state (pending booms in flight, duck depth, stretch). test = one piece of it now (sub TIER: small|medium|huge|nuke 1 km ahead; duck K 0..1 = the duck + ring + glass rain). Audio only: recordings are silent.';
+const EAR_DOC = 'earring [on|off] · F11 ear ringing (tinnitus) after close blasts (Settings → Audio → Ear ringing). Audio only.';
+
+function onOff(w: string | undefined): boolean | null {
+  const v = (w ?? '').toLowerCase();
+  if (v === 'on' || v === 'true' || v === '1' || v === 'yes') return true;
+  if (v === 'off' || v === 'false' || v === '0' || v === 'no') return false;
+  return null;
 }
 
 const DOC =
@@ -146,18 +163,53 @@ export function registerCineSound(): void {
   registerAgentState('audio.creaks', (ctx) => ctx.audio.cineCreaks?.state() ?? null);
   registerAgentState('audio.ships', (ctx) => ctx.audio.cineShips?.state() ?? null);
   registerAgentState('audio.fire', (ctx) => ctx.audio.cineFire?.state() ?? null);
+  registerAgentState('cinesound', (ctx) => ctx.audio.cineMix?.state() ?? { on: ctx.settings.values.cineMix !== false, pending: 0, duck: 0, stretch: 1, started: false });
+  registerAgentCommand(
+    'mix',
+    (args, _raw, ctx) => {
+      const a0 = (args[0] ?? '').toLowerCase();
+      const cm = ctx.audio.cineMix;
+      if (a0 === '' || a0 === 'state' || a0 === 'status') return cm ? JSON.stringify(cm.state()) : 'audio not started yet (the first click / key / tap starts it)';
+      if (a0 === 'cinematic' || a0 === 'cine' || a0 === 'on' || a0 === 'off') {
+        const v = a0 === 'on' || a0 === 'off' ? onOff(a0) : onOff(args[1]);
+        if (v === null) return `error: ${MIX_DOC}`;
+        ctx.settings.set({ cineMix: v });
+        return `🎬 cinematic mix ${v ? 'on' : 'off'}`;
+      }
+      if (a0 === 'test') {
+        if (!cm || !ctx.audio.unlocked) return 'error: audio is locked: click, press a key or tap the page once';
+        return cm.test((args[1] ?? 'sub').toLowerCase(), args[2]);
+      }
+      return `error: ${MIX_DOC}`;
+    },
+    MIX_DOC,
+    { feature: 'audio' },
+  );
+  registerAgentCommand(
+    'earring',
+    (args, _raw, ctx) => {
+      const v = onOff(args[0]);
+      if (args[0] === undefined) return `ear ringing ${ctx.settings.values.earRinging !== false ? 'on' : 'off'}`;
+      if (v === null) return `error: ${EAR_DOC}`;
+      ctx.settings.set({ earRinging: v });
+      return `👂 ear ringing ${v ? 'on' : 'off'}`;
+    },
+    EAR_DOC,
+    { feature: 'audio', aliases: ['earrings', 'tinnitus'] },
+  );
   registerCodex({
     id: 'F11',
-    title: 'Cinematic sound: guns, traffic, sirens, ships, wildfire & falling giants',
+    title: 'Cinematic sound: booms arrive late, big ones shake the room',
     pitch:
+      'A distant blast is seen first, then heard: silence, then a deep thump you feel more than hear, rolling across the land for seconds (a nuke 6 km away: 17 s of silence, then 12 s of rumble). A close one punches the air out of the mix: everything muffles, a thin ring whines in your ears, the world fades back in with glass tinkling down all around. Bullet time stretches every sound into a low smeared roar with a heartbeat underneath. Jets, meteors and the hero crack the sky with double sonic booms that arrive late and shake the camera; airliners whoosh past with a Doppler bend; big moments land with a brass and timpani hit. ' +
       'Every gun has a real report, and far gunfire arrives a beat after its tracers. Your minigun spins up, BRRRTs and winds down; brass tinkles on the road behind you; rounds crack past your head, ricochets whine, bombs whistle down. A jam honks in waves, far pileups crunch late, and the drivers honk back. Disasters bring sirens racing in from far away (they bend in pitch as they pass); at Apocalypse an alert blares, a choir hit lands and air-raid sirens wind up across the land. A far nuke flash empties the world of sound until the rumble arrives, and its EMP kills the sirens. Giants and towers groan as they lean, the crown of a falling titan roars through the sky, and its landing rolls toward you along the trunk, kilometre by kilometre. Ships: a ram BOOMS and the hull rings like a steel drum (two notes when two hulls meet), rivets pop, a hull leaning on a pier shrieks and grinds; a long blast of the horn comes back off the cliffs and the city walls a few seconds later (and everyone on the quay turns to look); ring the telegraph and the engine room answers: a bell from below, a blast of starting air, the diesel catching chuff by chuff, the turbos spooling up, and on a crash stop the screws thrash astern. Wildfire: every blaze roars from its edge nearest you (walk inside and it is all around you), breathing in gusts and roaring brighter in wind; it crackles, sap pops, trunks split with a crack beside you, a firestorm rumbles under the huge ones, a fire whirl howls as it spins, and a big fire catching sucks the air in before its WHOOMP.',
     category: 'World',
     feature: 'audio',
     controls: {
-      pc: 'Automatic (sound on). Fire with left mouse / J; H = your horn: the traffic around you honks back, angrier every time. Tab → Chaos → Apocalypse for the air-raid sirens. Bomb the base of a giant (or a chimney) and listen to it go. At a ship\'s helm: hold H by a coast for the echo, W / S ring the telegraph, Space = crash stop.',
-      pad: 'Automatic. Fire with your FIRE button; L3 = your horn: the traffic honks back. GOD → Chaos → Apocalypse for the sirens. Bomb the base of a giant and listen to it go. At a ship\'s helm: D-pad → horn (hold), UP / DOWN telegraph.',
-      phone: 'Automatic. FIRE on the HUD; your horn button: the traffic honks back. ☰ GOD → Chaos → Apocalypse for the sirens. Bomb the base of a giant and listen to it go. At a ship\'s helm: 📯 HORN (hold) by a coast for the echo.',
+      pc: 'Automatic (sound on). Settings → Audio → Cinematic mix / Ear ringing. Fire with left mouse / J; H = your horn: the traffic around you honks back, angrier every time. Tab → Chaos → Apocalypse for the air-raid sirens. Bomb the base of a giant (or a chimney) and listen to it go. At a ship\'s helm: hold H by a coast for the echo, W / S ring the telegraph, Space = crash stop.',
+      pad: 'Automatic; same settings. Fire with your FIRE button; L3 = your horn: the traffic honks back. GOD → Chaos → Apocalypse for the sirens. Bomb the base of a giant and listen to it go. At a ship\'s helm: D-pad → horn (hold), UP / DOWN telegraph.',
+      phone: 'Automatic; same settings (the sub layer is lighter on phone speakers: use headphones). FIRE on the HUD; your horn button: the traffic honks back. ☰ GOD → Chaos → Apocalypse for the sirens. Bomb the base of a giant and listen to it go. At a ship\'s helm: 📯 HORN (hold) by a coast for the echo.',
     },
-    tryIt: 'day; biome go B16 agl 900; giants 3; giant fell nearest e; wait 40',
+    tryIt: 'day; teleport downtown; wait 2; blast huge ahead 1200; wait 6; blast huge ahead 40',
   });
 }

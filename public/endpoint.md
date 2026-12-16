@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 631 · 2026-12-17
+Endpoint version: 632 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2857,7 +2857,38 @@ Filmable scene: `sunset; weather clear; car; blast huge ahead 700; wait 1; plume
 dust ahead 1500; wait 30; fly airliner agl 1500; wait 10` (columns on the horizon at sunset, the mushroom-free version).
 Night version: `night; plume smoke ahead 4000 height 1100; plume fire ahead 4000 width 250; fly airliner agl 1200`.
 
-### F11 · Cinematic sound (guns + angry traffic + sirens + falling giants + ships + wildfire)
+### F11 · Cinematic sound (the core mix + guns + angry traffic + sirens + falling giants + ships + wildfire)
+
+#### The core mix: booms arrive late, big ones shake the room
+
+Automatic on every device. Settings → Audio → **Cinematic mix** (on by default) and **Ear ringing**.
+- **Sub layer** under every F01 blast tier (a sine sweeping 55 → 28 Hz + an 80 Hz rumble: small 0.4 s, medium 1.2 s,
+  huge 4 s, nuke 12 s in three stages: the crack, the body, a rolling tail with three slow swells). Everything far
+  loses its highs (9 kHz at 0 m → 300 Hz at 8 km) and arrives distance / 343 s late (a blast 1 km away: 2.9 s).
+- **Silence beat**: a huge / nuke flash more than 400 m away empties the ambience until its wave arrives (a nuke 6 km
+  away: 17 s of silence, then the rumble).
+- **Pressure duck**: a huge blast within 150 m, a medium within 25 m, a nuke within 1.5 km or an F02 shock front
+  passing the camera punches the air out: everything −12 dB under a 600 Hz lowpass for 0.4–1.5 s, a thin **4.1 kHz
+  ear ring** fading over 2.5 s, the world back over 2 s, and **glass rain** (20–60 tinkles all around you) 1–3 s later.
+- **Slow-motion stretch** (F08 bullet time, the explosion dip, any time hold): new sounds play at rate
+  0.45 + 0.55 × time scale (bullet time 0.1 → ≈ 0.5: one octave down, twice as long), world lowpass down to 900 Hz,
+  reverb +6 dB, a 70 bpm heartbeat below 0.2, a reverse swell into it and a rising snap out of it, the engine sags.
+- **Sonic booms** (`sonicBoom`: F15 jets crossing Mach 1, meteors, the gravity gun's crack): the double crack arrives
+  distance / 343 s late, with a rumble tail and a camera shake.
+- **Doppler pass-bys**: airliners / jets passing within 200 m whoosh by with a pitch bend (1.4 → 0.7).
+- **Big-moment hits**: a `bigMoment` scoring > 1.5 lands a low brass + timpani hit (≥ 9 s apart; F14 stingers later).
+- **Falling trees** crack deep (titan trees long and low).
+
+| Command | Effect |
+|---|---|
+| `mix` | the state = `gca.json().features.cinesound`: `{ on, earRinging, pending, duck, pressure, cutoff, stretch, rate, ringing, passes, counts }` (`pending` = booms in flight to you, `duck` 0..1, `stretch` = smoothed time scale, `rate` = playback rate of new sounds) |
+| `mix cinematic on` · `mix cinematic off` | the Settings → Audio → Cinematic mix switch |
+| `earring on` · `earring off` | ear ringing after close blasts |
+| `mix test sub nuke` · `mix test duck 0.9` · `mix test ring` · `mix test rain` · `mix test hit` · `mix test swell` · `mix test heart` | one piece of the mix now (sub = 1 km ahead, arrives 2.9 s late) |
+
+Audio only: recordings are silent, but the late boom is visible: the camera shake of a far blast arrives with its
+sound. Scene: `day; teleport highway; wait 2; blast huge ahead 1000; wait 6` (flash, ~2.9 s of silence, then the
+boom + shake), then `blast huge ahead 40` (the muffled world, ear ring and glass rain).
 
 #### Slice 6: wildfire (D05 fires, whirls, ignitions)
 
@@ -8291,6 +8322,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v632 · 2026-12-17:** Every blast now has a deep sub rumble that arrives late with the boom; a close blast muffles the world, rings your ears and rains glass; bullet time stretches every sound into a low roar with a heartbeat; jet / meteor sonic booms crack late and shake the camera; airliners whoosh past. Try: blast huge ahead 1000, then blast huge ahead 40 (Settings → Audio → Cinematic mix / Ear ringing).
 
 - **v631 · 2026-12-17:** After R the respawned car no longer shows up behind leftover cinematic letterbox bars: the director's bars drop at once on every reset. Try it: X, wait 2 s, R.
 

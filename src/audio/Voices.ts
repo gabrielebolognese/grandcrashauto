@@ -37,8 +37,23 @@ export function forgetParam(p: AudioParam): void {
   lastTarget.delete(p);
 }
 
-/** Envelope: 0 → amp (linear attack) → hold → exponential decay (time constant tau). */
+/**
+ * F11 slow-motion "tape": `rate` = the stretch the world sounds get now (0.45 + 0.55 × the smoothed time scale, 1 =
+ * real time; written by CineMix every frame), `cur` = the rate of the voice being built right now (Sfx.voice sets it:
+ * 1 for the ui bus / raw voices). Sfx's primitives (osc, noise, grains, play, partials) and `envelope` pitch down by
+ * `cur` and stretch their times by 1 / cur, so a boom made in bullet time is a low, smeared roar. `loop` = the pitch
+ * multiplier of held loops (engine).
+ */
+export const TAPE = { rate: 1, cur: 1, loop: 1 };
+
+/** Envelope: 0 → amp (linear attack) → hold → exponential decay (time constant tau). Stretched by TAPE.cur. */
 export function envelope(p: AudioParam, t: number, amp: number, attack: number, hold: number, tau: number): number {
+  const r = TAPE.cur;
+  if (r !== 1) {
+    attack /= r;
+    hold /= r;
+    tau /= r;
+  }
   p.setValueAtTime(0, t);
   p.linearRampToValueAtTime(amp, t + attack);
   if (hold > 0) p.setValueAtTime(amp, t + attack + hold);

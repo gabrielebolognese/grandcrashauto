@@ -4,7 +4,7 @@ import { clamp } from '../core/math';
 import type { GameEvents } from '../core/events';
 import type { SfxBank } from './bakes';
 import type { BusName, Mixer } from './Mixer';
-import { Listener, Voice, VoicePool, envelope, setSmooth, type SpatialResult, type Vec3Like } from './Voices';
+import { Listener, TAPE, Voice, VoicePool, envelope, setSmooth, type SpatialResult, type Vec3Like } from './Voices';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 function pick<T>(a: readonly T[]): T | undefined {
@@ -88,6 +88,8 @@ export interface VoiceOpts {
   gain?: number;
   /** Audibility limit (m). Default CONFIG.audio.spatial.maxDistance. */
   maxDist?: number;
+  /** F11: never slowed by the slow-motion tape (the slow-mo whoosh / heartbeat themselves, the ear ring). */
+  raw?: boolean;
 }
 
 /**
@@ -144,6 +146,7 @@ export class Sfx {
   // ─────────────────────────────── voice plumbing ───────────────────────────────
   /** Voice routed to a bus, spatialized at `pos` (centred if null). Null when inaudible or refused by the cap. */
   voice(bus: BusName, prio: number, pos: Vec3Like | null, o: VoiceOpts = {}, forceSpatialNodes = false): Voice | null {
+    TAPE.cur = bus === 'ui' || o.raw ? 1 : TAPE.rate;
     let gain = o.gain ?? 1;
     let pan = 0;
     let cutoff = 20000;
@@ -224,6 +227,12 @@ export class Sfx {
   // ─────────────────────────────── primitives ───────────────────────────────
   private osc(v: Voice, d: AudioNode, t: number, type: OscillatorType, f0: number, f1: number, glide: number, amp: number, attack: number, tau: number, hold = 0): OscillatorNode {
     const ac = this.ac;
+    const r = TAPE.cur;
+    if (r !== 1) {
+      f0 *= r;
+      f1 *= r;
+      glide /= r;
+    }
     const o = ac.createOscillator();
     o.type = type;
     o.frequency.setValueAtTime(f0, t);
@@ -244,17 +253,18 @@ export class Sfx {
     const buf = this.bank[color];
     if (!buf) return;
     const ac = this.ac;
+    const r = TAPE.cur;
     const s = ac.createBufferSource();
     s.buffer = buf;
     s.loop = true;
-    s.playbackRate.value = rate;
+    s.playbackRate.value = rate * r;
     let n: AudioNode = s;
     if (ftype) {
       const f = v.add(ac.createBiquadFilter());
       f.type = ftype;
       f.Q.value = q;
-      f.frequency.setValueAtTime(f0, t);
-      if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(Math.max(10, f1), t + attack + hold + tau * 3);
+      f.frequency.setValueAtTime(f0 * r, t);
+      if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(Math.max(10, f1 * r), t + (attack + hold + tau * 3) / r);
       n.connect(f);
       n = f;
     }
@@ -273,18 +283,20 @@ export class Sfx {
     const s = ac.createBufferSource();
     s.buffer = buf;
     s.loop = true;
+    const r = TAPE.cur;
+    s.playbackRate.value = r;
     const fl = v.add(ac.createBiquadFilter());
     fl.type = ftype;
-    fl.frequency.value = f;
+    fl.frequency.value = f * r;
     fl.Q.value = q;
     const g = v.add(ac.createGain());
     g.gain.setValueAtTime(0, t);
     let end = t;
     for (const [dt, a, tau] of grains) {
-      const tt = t + dt;
-      g.gain.setTargetAtTime(a, tt, 0.0015);
-      g.gain.setTargetAtTime(0, tt + 0.006, tau);
-      end = Math.max(end, tt + 0.006 + tau * 7);
+      const tt = t + dt / r;
+      g.gain.setTargetAtTime(a, tt, 0.0015 / r);
+      g.gain.setTargetAtTime(0, tt + 0.006 / r, tau / r);
+      end = Math.max(end, tt + (0.006 + tau * 7) / r);
     }
     s.connect(fl);
     fl.connect(g);
@@ -304,6 +316,10 @@ export class Sfx {
   private play(v: Voice, d: AudioNode, t: number, buf: AudioBuffer | null | undefined, rate: number, amp: number, lpHz = 0): boolean {
     if (!buf) return false;
     const ac = this.ac;
+    if (TAPE.cur !== 1) {
+      rate *= TAPE.cur;
+      if (lpHz > 0) lpHz *= TAPE.cur;
+    }
     const s = ac.createBufferSource();
     s.buffer = buf;
     s.playbackRate.value = rate;
@@ -2545,6 +2561,203 @@ export class Sfx {
   }
 
   // ─────────────────────────────── UI ───────────────────────────────
+  // ─────────────────────────────── F11 core mix ───────────────────────────────
+  /**
+   * F11 sub layer (LFE) under a blast: a sine sweeping 55 → 28 Hz + brown noise lowpassed at 80 Hz, `seconds` long.
+   * nuke = the 3-stage roll: a crack, the body, then a rolling tail with 3 slow swells. Far ones lose highs (farLp).
+   */
+  subLayer(pos: Vec3Like, seconds: number, level: number, ref: number, maxDist: number, nuke: boolean): boolean {
+    const v = this.voice('sfx', 10, pos, { send: 0.15, ref, maxDist });
+    if (!v) return false;
+    this.count('subLayer');
+    const t = this.now + 0.01;
+    const d = this.farLp(v, this.sp.dist);
+    const S = Math.max(0.3, seconds);
+    if (!nuke) {
+      this.osc(v, d, t, 'sine', 55, 28, S * 0.8, level, 0.01, S * 0.18, S * 0.15);
+      this.noise(v, d, t, 'brown', 'lowpass', 80, 80, 0.7, level * 0.9, 0.02, S * 0.17, S * 0.12);
+      return true;
+    }
+    // crack (the front itself) → body (the fireball's roar, 30 % of it) → the rolling tail with 3 slow swells
+    this.noise(v, d, t, 'white', 'highpass', 700, 700, 0.7, level * 0.5, 0.0005, 0.04);
+    this.thump(v, d, t, level, 70, 24, 0.5);
+    this.osc(v, d, t + 0.05, 'sine', 48, 26, S * 0.3, level * 0.9, 0.15, S * 0.1, S * 0.18);
+    this.noise(v, d, t + 0.05, 'brown', 'lowpass', 220, 70, 0.7, level, 0.2, S * 0.1, S * 0.2);
+    for (let k = 0; k < 3; k++) {
+      const at = t + S * (0.3 + 0.2 * k);
+      this.noise(v, d, at, 'brown', 'lowpass', 140 - 20 * k, 70, 0.7, level * (0.75 - 0.15 * k), S * 0.07, S * 0.07, S * 0.03);
+      this.osc(v, d, at, 'sine', 36 - 3 * k, 27, S * 0.15, level * (0.5 - 0.1 * k), S * 0.07, S * 0.06, S * 0.02);
+    }
+    return true;
+  }
+
+  /** F11 ear ringing: a thin 4.1 kHz whine (+ a slow beat partner) over the muffled world, fading over `seconds`. */
+  earRing(hz: number, level: number, seconds: number): void {
+    const v = this.voice('ui', 9, null, { raw: true });
+    if (!v) return;
+    this.count('earRing');
+    const t = this.now + 0.02;
+    const tau = Math.max(0.2, seconds / 4);
+    this.osc(v, v.out, t, 'sine', hz, hz * 0.985, seconds, level, 0.03, tau, 0.15);
+    this.osc(v, v.out, t, 'sine', hz * 1.004, hz * 0.99, seconds, level * 0.45, 0.06, tau * 0.8, 0.1);
+  }
+
+  /**
+   * F11 glass rain: `n` tiny tinkles (glass bake grains at random offsets, pitched up) falling around the listener over
+   * ~`spread` s, on 3 voices (left, right, above) of priority 4 (the first to be dropped).
+   */
+  glassRain(n: number, level: number, spread: number): void {
+    const L = this.listener;
+    const ac = this.ac;
+    const per = Math.ceil(n / 3);
+    for (let s = 0; s < 3; s++) {
+      const side = s === 0 ? -1 : s === 1 ? 1 : 0;
+      _vp.x = L.pos.x + L.right.x * side * 7 + L.fwd.x * (s === 2 ? 4 : -1);
+      _vp.y = L.pos.y + 3 + (s === 2 ? 4 : 0);
+      _vp.z = L.pos.z + L.right.z * side * 7 + L.fwd.z * (s === 2 ? 4 : -1);
+      const v = this.voice('sfx', 4, _vp, { send: 0.3, ref: 10 }, true);
+      if (!v) continue;
+      this.count('glassRain');
+      const hp = v.add(ac.createBiquadFilter());
+      hp.type = 'highpass';
+      hp.frequency.value = 2200;
+      hp.connect(v.out);
+      const t0 = this.now + 0.01;
+      for (let i = 0; i < per; i++) {
+        // sparse first, a shower in the middle, the last stragglers late
+        const u = Math.random();
+        const at = t0 + spread * (0.5 - 0.5 * Math.cos(Math.PI * u)) + Math.random() * 0.05;
+        const amp = level * rnd(0.25, 1) * (1 - 0.5 * u);
+        const buf = pick(this.bank.glass);
+        if (buf) {
+          const src = ac.createBufferSource();
+          src.buffer = buf;
+          src.playbackRate.value = rnd(1.3, 2.6);
+          const g = v.add(ac.createGain());
+          g.gain.setValueAtTime(0, at);
+          g.gain.linearRampToValueAtTime(amp, at + 0.002);
+          g.gain.setTargetAtTime(0, at + 0.004, rnd(0.015, 0.045));
+          src.connect(g);
+          g.connect(hp);
+          v.src(src, at, at + 0.25, Math.random() * Math.max(0, buf.duration - 0.3));
+        } else this.osc(v, hp, at, 'sine', rnd(3500, 7500), rnd(3400, 7000), 0.05, amp * 0.3, 0.0008, rnd(0.02, 0.05));
+      }
+    }
+  }
+
+  /** F11 slow motion: a reverse swell into it (noise rising as it sweeps down, a sub drop); freeze = deeper, longer. */
+  slowSwell(level: number, freeze: boolean): void {
+    const v = this.voice('ui', 8, null, { raw: true, send: 0.5 });
+    if (!v) return;
+    this.count('slowSwell');
+    const ac = this.ac;
+    const t = this.now + 0.01;
+    const dur = freeze ? 0.8 : 0.6;
+    const buf = this.bank.pink ?? this.bank.white;
+    if (buf) {
+      const s = ac.createBufferSource();
+      s.buffer = buf;
+      s.loop = true;
+      const bp = v.add(ac.createBiquadFilter());
+      bp.type = 'bandpass';
+      bp.Q.value = 1.1;
+      bp.frequency.setValueAtTime(3000, t);
+      bp.frequency.exponentialRampToValueAtTime(160, t + dur);
+      const g = v.add(ac.createGain());
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(level, t + dur * 0.85); // reversed: it grows, then stops dead
+      g.gain.linearRampToValueAtTime(0, t + dur + 0.04);
+      s.connect(bp).connect(g).connect(v.out);
+      v.src(s, t, t + dur + 0.06, Math.random() * Math.max(0, buf.duration - 1));
+    }
+    this.osc(v, v.out, t, 'sine', 120, freeze ? 26 : 32, dur, level * 1.1, 0.03, 0.35, dur * 0.6);
+  }
+
+  /** F11 slow motion ends: a rising swish and a click (time snaps back). */
+  slowSnap(level: number): void {
+    const v = this.voice('ui', 8, null, { raw: true });
+    if (!v) return;
+    this.count('slowSnap');
+    const t = this.now + 0.01;
+    this.noise(v, v.out, t, 'white', 'bandpass', 240, 4200, 0.9, level * 0.7, 0.24, 0.05);
+    this.osc(v, v.out, t + 0.27, 'triangle', 1800, 520, 0.06, level * 0.5, 0.001, 0.02);
+    this.thump(v, v.out, t + 0.27, level * 0.6, 90, 45, 0.08);
+  }
+
+  /** F11 heartbeat under deep slow motion: lub-dub, two low thumps. */
+  heartbeat(level: number): void {
+    const v = this.voice('ui', 7, null, { raw: true });
+    if (!v) return;
+    this.count('heartbeat');
+    const t = this.now + 0.01;
+    this.thump(v, v.out, t, level, 92, 52, 0.09);
+    this.noise(v, v.out, t, 'brown', 'lowpass', 140, 90, 0.7, level * 0.5, 0.004, 0.05);
+    this.thump(v, v.out, t + 0.26, level * 0.7, 78, 44, 0.08);
+  }
+
+  /** F11 big-moment hit (until F14 has stingers): a low brass stab on D (root + fifth + octave) over a timpani roll-off. */
+  bigHit(level: number): void {
+    const v = this.voice('sfx', 9, null, { raw: true, send: 0.9 });
+    if (!v) return;
+    this.count('bigHit');
+    const ac = this.ac;
+    const t = this.now + 0.02;
+    const lp = v.add(ac.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.Q.value = 2;
+    lp.frequency.setValueAtTime(260, t);
+    lp.frequency.exponentialRampToValueAtTime(1700, t + 0.09);
+    lp.frequency.exponentialRampToValueAtTime(380, t + 1.4);
+    lp.connect(v.out);
+    const notes = [73.42, 73.6, 110, 146.83, 146.4];
+    for (let i = 0; i < notes.length; i++) this.osc(v, lp, t, 'sawtooth', notes[i] * 0.985, notes[i], 0.06, level * (i < 2 ? 0.3 : 0.2), 0.03, 0.45, 0.35);
+    // timpani: pitched membrane + head noise, a second softer stroke
+    this.osc(v, v.out, t, 'sine', 104, 96, 0.4, level * 0.9, 0.003, 0.55);
+    this.osc(v, v.out, t, 'sine', 160, 150, 0.3, level * 0.3, 0.003, 0.25);
+    this.noise(v, v.out, t, 'brown', 'lowpass', 900, 200, 0.7, level * 0.6, 0.002, 0.12);
+    this.osc(v, v.out, t + 0.42, 'sine', 100, 94, 0.3, level * 0.45, 0.003, 0.4);
+    // a cymbal wash rising out of it
+    this.noise(v, v.out, t, 'white', 'highpass', 5200, 5200, 0.7, level * 0.12, 0.01, 0.9);
+  }
+
+  /**
+   * F11 Doppler pass-by: a held whoosh that follows a fast mover (write held.pos every frame). Its pitch bends
+   * 1.4 → 0.7 across the closest approach `tStar` s from now; loudest at tStar, gone ~2 s later.
+   */
+  dopplerPass(pos: Vec3Like, tStar: number, k: number, level: number): Held | null {
+    const h = this.holdVoice('sfx', 6, pos, { send: 0.35, ref: 30, maxDist: 1200, gain: 1 });
+    if (!h) return null;
+    this.count('dopplerPass');
+    const ac = this.ac;
+    const v = h.v;
+    const t = this.now + 0.01;
+    const tc = t + Math.max(0.2, tStar);
+    const end = tc + 2.2;
+    const lay = (buf: AudioBuffer | null, f: number, q: number, amp: number): void => {
+      if (!buf) return;
+      const s = ac.createBufferSource();
+      s.buffer = buf;
+      s.loop = true;
+      s.playbackRate.setValueAtTime(1.4, t);
+      s.playbackRate.linearRampToValueAtTime(1.25, Math.max(t + 0.01, tc - 0.35));
+      s.playbackRate.linearRampToValueAtTime(0.78, tc + 0.35);
+      s.playbackRate.linearRampToValueAtTime(0.7, end);
+      const bp = v.add(ac.createBiquadFilter());
+      bp.type = 'bandpass';
+      bp.Q.value = q;
+      bp.frequency.value = f;
+      const g = v.add(ac.createGain());
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(amp, tc);
+      g.gain.exponentialRampToValueAtTime(0.0001, end);
+      s.connect(bp).connect(g).connect(v.out);
+      v.src(s, t, end + 0.05, Math.random() * Math.max(0, buf.duration - 1));
+    };
+    lay(this.bank.pink, 900 + 500 * k, 0.8, level);
+    lay(this.bank.brown, 160, 0.6, level * 0.8);
+    return h;
+  }
+
   ui(kind: 'click' | 'confirm' | 'back' | 'toggle'): void {
     const v = this.voice('ui', 9, null);
     if (!v) return;

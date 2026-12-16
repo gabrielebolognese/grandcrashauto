@@ -203,6 +203,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (= `CINE.fire.enabled`; turn it off in ?debug → D05's voice comes back).
   - `sound fire|whirl [off]|whoomp|fires`, agent state `audio.fire`, Codex F11 text extended.
 
+- **F11 core mix** (2026-12-17, task F11 done). `src/audio/cine/CineMix.ts` = `IAudio.cineMix` (Audio.ts wires it:
+  blast → `onBlast(e, camD)`, shockwave.front → `front`, slowmo, sonicBoom, bigMoment, damage.destroyed; `update` runs
+  BEFORE applyMix). Writes `mixer.cine` {pressure, cutoff, send} (Mixer: NEW `pressure` GainNode world → pressure →
+  master; ui bus bypasses it = the ear ring plays over the muffled world) and **`TAPE`** (Voices.ts): `TAPE.rate` =
+  0.45 + 0.55 × smoothed timeScale; `Sfx.voice()` sets `TAPE.cur` (1 for the ui bus / `raw` voices) and the Sfx
+  primitives (osc / noise / grains / play / envelope) pitch × cur and stretch times ÷ cur. Recipes that build their own
+  oscillators (sirens, cine Held voices) are NOT stretched. `TAPE.loop` → EngineSound layer rates.
+  - Sfx recipes: `subLayer` (nuke = 3 stages), `earRing`, `glassRain` (3 voices prio 4, glass-bake grains), `slowSwell`,
+    `slowSnap`, `heartbeat`, `bigHit` (brass + timpani), `dopplerPass` (Held following a sky plane; 5 Hz scan of
+    `skyTraffic.all()`). Sonic booms = `Sfx.sonicBoom` + `subRumble` + `cameraRig.shake` via `later`.
+  - The old F02 pressure code in Audio.applyMix is gone (CineMix owns the duck). Settings `cineMix` / `earRinging`
+    (core Settings.ts + SettingsScreen toggles, T8 hooks). Off = no sub / duck / stretch / hits / silence beat.
+  - Config blocks `sub duck ring glassRain stretch sonicBoom doppler hit trees` in `CINE`. Commands `mix [cinematic
+    on|off | test …]`, `earring on|off`; agent state `cinesound`. Codex F11 retitled ("booms arrive late…").
+  - `CINE.sonicBoom` existing = F04 meteors stop their own boom (Meteors.ts checks it). Director's sounds (T2) are back:
+    its `out()` now only goes quiet if `CINE.director` is set (hook); F08's SlowMoSound stays off (F11 has slow-mo).
+  - Not built: debris thuds (no D01 debris-landing event), F14 stinger hand-off (TODO(F11) in onBigMoment reads
+    `features.music.stinger`), `damage.destroyed` building groans (D03 already voices collapses), baked sub/ring/creak
+    jobs (live synth only), scripts/scenarios/f11.mjs (build rule), Doppler for missiles / meteors / the hero.
+    Nothing heard (build rule): levels are ear-less estimates; tune live in ?debug `cinesound.*`.
+
 - **C03 ragdolls, slice A** (2026-12-16). `src/features/ragdolls/` (feature 'ragdolls', slot postCamera order −1 so
   its rows ride the characters pool's per-frame LivePoses upload; it calls `live.update()` itself only when
   `ctx.characters` is absent).
@@ -821,10 +842,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `helmMaxSpeed`; if the leap starts inside a mast, `roofOver` ignores tops > 14 m above the helm (raise / lower that);
   echo levels `cinesound.ships.echo.level` / `rise`, hit level `ships.impact.level`, grind `ships.scrape.level`. T7 still
   voices shipGroan / shipBreak / shipSink itself (SinkSound, TODO(F11) there): take over only if asked.
-- F11 rest (spec): sub layer per blast tier (slice 4 has `subRumble` ready: wire it into onBlast), ear ring voice,
-  slow-mo stretch (F08 exists), crowd bed, F15 sonic booms, bigMoment stingers, D01 `damage.destroyed` creaks (skipped:
-  D03/D02 already speak for falling structures, risk of doubles), D05 wildfire bed. Done: distant sirens, silence beat,
-  the nuke "holds its breath" dip (slice 3), creaks & giant falls (slice 4). Slice 4 not heard (build rule): levels in
+- F11: all slices landed (core mix above). Slice 4 not heard (build rule): levels in
   `CINE.creaks` are estimates; the crown-boom VISUAL (vapour cone at a > 3.4 km titan's crown) is not built (audio only). Sirens/raid levels are
   ear-less estimates (build rule): tune in ?debug `cinesound.sirens.level` / `raid.level` if too loud.
 - When Y04 / Y05 land: registerChaosEvent 'ufo' / 'kaiju' (minLevel 4) — see their specs' "Chaos hook" section.

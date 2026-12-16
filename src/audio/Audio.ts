@@ -11,6 +11,7 @@ import { Baker } from './Baker';
 import { CINE } from './cine/config';
 import { registerCineSound } from './cine/register';
 import { CreakSounds } from './cine/Creaks';
+import { CineMix } from './cine/CineMix';
 import { ShipSounds } from './cine/ShipSounds';
 import { FireSounds } from './cine/FireSounds';
 import { SirenSounds } from './cine/SirenSounds';
@@ -99,12 +100,11 @@ export class Audio implements IAudio {
   cineShips: ShipSounds | null = null;
   /** F11 slice 6: wildfire (T6 D05): the nearest fires roar / crackle / pop at their edge, whirls howl, ignitions WHOOMP. */
   cineFire: FireSounds | null = null;
+  /** F11 core mix: sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
+  cineMix: CineMix | null = null;
   /** F11 silence beat: a far huge / nuke flash empties the ambience until its wave arrives (ctx time, depth). */
   private silenceUntil = -1;
   private silenceDepth = 1;
-  /** F02 pressure duck: the shock front passed the camera (ctx time, 0..1): the world goes muffled for a beat. */
-  private pressureAt = -1;
-  private pressureK = 0;
   /** F02 alarm chorus: start times (ctx time) of the alarms it set off (≤ 8 at once). */
   private readonly shockAlarms = new Float64Array(8).fill(-1e9);
   private readonly listener = new Listener();
@@ -158,17 +158,18 @@ export class Audio implements IAudio {
       this.hissAt = this.ac.currentTime + 0.33;
       this.live()?.steamHiss(e.position, e.size);
     });
-    ev.on('shockwave.front', (e) => {
-      if (!this.ac) return;
-      const now = this.ac.currentTime;
-      // a second front (an echo, another wave) never cuts a deeper duck short
-      let left = 0;
-      if (this.pressureAt >= 0) {
-        const f = 1 - (now - this.pressureAt) / (0.15 + 1.25 * this.pressureK);
-        if (f > 0) left = this.pressureK * f * f;
-      }
-      this.pressureK = Math.max(left, Math.min(1, e.strength));
-      this.pressureAt = now;
+    // F02 → F11: the front passing the camera punches the air out of the mix (CineMix pressure duck)
+    ev.on('shockwave.front', (e) => this.cineMix?.front(e.strength));
+    // F11 core: F08 bullet time, sonic booms (F15 jets, F04 meteors, gravity gun), big moments, falling trees
+    ev.on('slowmo', (e) => this.cineMix?.onSlowmo(e));
+    ev.on('sonicBoom', (e) => {
+      if (this.live()) this.cineMix?.onSonicBoom(e);
+    });
+    ev.on('bigMoment', (e) => {
+      if (this.live() && this.state === 'driving') this.cineMix?.onBigMoment(e);
+    });
+    ev.on('damage.destroyed', (e) => {
+      if (this.live()) this.cineMix?.onDestroyed(e);
     });
     ev.on('shockwave.alarm', (e) => {
       const ac = this.ac;
@@ -712,6 +713,7 @@ export class Audio implements IAudio {
       this.cineCreaks = new CreakSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineShips = new ShipSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineFire = new FireSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
+      this.cineMix = new CineMix(this.ctx, ac, this.mixer, this.sfx, this.listener, (pos, fn, maxDist) => this.later(pos, fn, maxDist), () => this.delayed.length);
       const low = this.ctx.quality.level === 'low' || this.ctx.quality.isMobile;
       // Bake order: shared noise → engine loops of the current car → everything else (worker; main-thread fallback).
       const seed = (Math.random() * 1e9) | 0;
@@ -890,6 +892,7 @@ export class Audio implements IAudio {
       this.cineCreaks?.clear();
       this.cineShips?.clear();
       this.cineFire?.clear();
+      this.cineMix?.clear();
       this.silenceUntil = -1;
       this.silenceDepth = 1;
     }
@@ -965,7 +968,7 @@ export class Audio implements IAudio {
     if (e.tier !== 'small' && camD < Math.max(150, e.radius * 4)) this.explosionT = this.ac.currentTime;
     // F11 slice 3: the silence beat (seen, not yet heard: the world holds its breath), sirens respond, a nuke's EMP
     const Sil = CINE.silence;
-    if (Sil.enabled && (e.tier === 'huge' || e.tier === 'nuke') && camD > Sil.minDist) {
+    if (Sil.enabled && this.cineMix?.on !== false && (e.tier === 'huge' || e.tier === 'nuke') && camD > Sil.minDist) {
       const now = this.ac.currentTime;
       const until = now + Math.min(Sil.maxWait, camD / CONFIG.audio.speedOfSound);
       if (now > this.silenceUntil + Sil.recover) this.silenceDepth = 1;
@@ -973,6 +976,7 @@ export class Audio implements IAudio {
       this.silenceDepth = Math.min(this.silenceDepth, e.tier === 'nuke' ? Sil.nuke : Sil.huge);
     }
     this.cineSirens?.onBlast(e.position, e.tier, camD);
+    this.cineMix?.onBlast(e, camD); // F11: the sub layer + the pressure duck of a close one
     const far = CONFIG.audio.farMaxDistance;
     switch (e.tier) {
       case 'small':
@@ -1062,18 +1066,6 @@ export class Audio implements IAudio {
     this.duck.sfx = d.sfx;
     this.duck.ambience = d.ambience;
     this.duck.cutoff = d.cutoff;
-    if (this.pressureAt >= 0) {
-      // F02 pressure duck: ears pop as the front passes: low-passed world, quieter beds, back over ~1.4 s
-      const t = ac.currentTime - this.pressureAt;
-      const R = 0.15 + 1.25 * this.pressureK;
-      if (t < R) {
-        const k = this.pressureK * (1 - t / R) * (1 - t / R);
-        this.duck.cutoff = Math.min(this.duck.cutoff, lerp(20000, 380, k));
-        this.duck.sfx *= 1 - 0.35 * k;
-        this.duck.engine *= 1 - 0.6 * k;
-        extra = Math.min(extra, 1 - 0.7 * k);
-      } else this.pressureAt = -1;
-    }
     this.mixer.apply(this.ctx.settings.values, this.duck, extra, D.duckTau, this.tunnel);
   }
 
@@ -1149,6 +1141,7 @@ export class Audio implements IAudio {
       }
     }
     this.tunnel = damp(this.tunnel, this.state === 'driving' ? this.tunnelRaw : 0, 4, rdt);
+    this.cineMix?.update(rdt, this.state); // F11: writes mixer.cine (pressure / cutoff / send) + the slow-mo TAPE
     this.applyMix();
 
     // delayed (speed-of-sound) one-shots
@@ -1314,6 +1307,7 @@ export class Audio implements IAudio {
     this.cineCreaks?.clear();
     this.cineShips?.clear();
     this.cineFire?.clear();
+    this.cineMix?.dispose();
     this.heroWind?.dispose();
     this.skyWind?.dispose();
     this.crowdBed?.dispose();

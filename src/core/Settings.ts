@@ -43,6 +43,9 @@ export interface Settings {
   sfxVolume: number;
   engineVolume: number;
   ambienceVolume: number;
+  // T8 hook (F11): Settings → Audio → Cinematic mix (sub layer, pressure duck, slow-mo stretch, hits) / Ear ringing
+  cineMix: boolean;
+  earRinging: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -77,6 +80,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sfxVolume: 0.9,
   engineVolume: 0.8,
   ambienceVolume: 0.7,
+  cineMix: true,
+  earRinging: true,
 };
 
 export function normalizeSettings(raw: unknown): Settings {

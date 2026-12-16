@@ -17,7 +17,8 @@ export class DirectorSound {
   constructor(private readonly ctx: GameContext) {}
 
   private out(): { ac: AudioContext; dest: AudioNode } | null {
-    if (CONFIG.features.cinesound) return null; // TODO(F11): F11 stingers take over
+    // T8 hook (F11): F11 plays its own big-moment hits / slow-mo swell but not the director's slate / cut / drop: keep them
+    if ((CONFIG.features.cinesound as { director?: boolean } | undefined)?.director) return null;
     const a = this.ctx.audio as unknown as AudioInternals;
     const ac = a?.ac;
     const dest = a?.mixer?.buses?.sfx?.input;
