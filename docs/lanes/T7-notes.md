@@ -250,6 +250,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     0.25 s (4 low) → D01 damage only).
   - Store visuals cost 0 draw calls: `uStore` (vec4 × 2) in the shared plane shader; T5's static jet copies keep theirs.
 
+- **X02 car missiles** (feature `src/features/carmissiles/`, slot postCamera order 6, `ctx.features.carmissiles`):
+  X01 defs `carHoming` / `carSalvo` / `bunkerBuster` (defs.ts, hosts car + truck, all `custom` fire + `projectile.flight`
+  hooks into `CarMissiles.ts`). `Rack.ts`: roof rack = 2 meshes (plate + 4-tube box hinged at its rear, one vertex-colour
+  material), child of `ctx.vehicle.object`, roof measured once per visual (generated vehicles: `state.rigHeight`; garage
+  cars: 3 downward Raycaster rays on the visible body meshes), unfolds (box swings up OUT of the roof, ease-back, clack)
+  for X02 ids or any `category: 'launcher'`, folds 2 s after; hidden folded (0 draws). X01's car host has pod..pod4
+  mounts that follow the tube mouths (`syncMounts`). Mark.ts = buster mark (ring + cross + 70 m pillar, 1 additive mesh).
+  BusterCam.ts = MISSILE CAM override (starts 0.25 into the tip-over, 1.1 s hold + slow-mo, DOM tag `.cm-cam`).
+  targets.ts: 'traffic' (R04 sim arrays duck-typed: ABSOLUTE → LOCAL, identity = slot + spawn seed, heavy kinds =
+  'truck', live refresh) + 'fleet' (V01 vehicles without a D01 destructible). sound.ts (whine, clack, buster roar, dive
+  scream). Logs for the acceptance in `carmissiles info` / agent state (salvo inside40, buster depth + D01 radius from
+  `damage.hit`, rear hit). Surprise: COOK-OFF (car explodes with the rack up → 4 seekers leave in every direction).
+  Commands `carmissiles setup|info` (aliases cm, missiletruck), `rearlaunch`, `bustercam on|off`; god items Weapons →
+  Car missiles; Codex X02; fragment `public/endpoint/features/X02.md`.
+  - X01 additions for it (generic, any weapon may use them): `reloadEach` (tube racks: one round per reloadS, fire the
+    loaded ones meanwhile; HUD RELOAD only when empty), `projectile.flight(FlightStep)` (per fixed step before the
+    guidance: dir / speed / inherit / target / guide=false / detonate), `projectile.flame` (flame size + nozzle offset),
+    `projectile.nightFlares` (colours after dark), `hit.penetrate` (m past a building / structure / D01 hull contact),
+    `hit.upBias` (`upKick`: extra up Δv + a tip-over torque for PROP/PARKED/DEBRIS/PLAYER bodies), `hit.mergeS`,
+    `alt: 'mark'` (+ `w.altHeld()`), `LockSpec` (`rangeByKind`, `style: 'red'`, `losDropS`, `tapToLock` → `w.lockHint` +
+    HUD dashed box, tap = `lockTarget`), `w.lockInFlight` (HUD box flashes white), HUD edge arrow for off-screen locks,
+    seek tone speeds up with the lock progress, `Models.addModel(id, geo, mat, scale, own, cap)`, saved loadouts keep a
+    `known` id list (new weapons join old saves once), agent `trigger tap` on salvo/burst = the whole salvo, car aim
+    origin +1.2 m, hybrid aim flips backward while `input.state.lookBack` (B).
+
 ## Gotchas
 - P04: sky planes used to fly with the GEAR DOWN (the visual's rest pose; AirTraffic never called setControls):
   `AirTraffic.setGear` now sets gear / flaps / landing lights, only on change.
@@ -289,6 +314,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   via `speedBrakeHeld && onGround`) and the pad A jump while walking a cabin (Input claims are per mode) → T1/U01.
 - P01: ControlManager.active lazily creates a planePlayable for any plane type (T7 hook) — jets were falling back to
   the car playable before.
+- X02: the car launchers aim with the car's hybrid aim (nose ± 8° toward the camera), not the camera ray: the lock
+  cone (25°) sits around the nose, look back (B) flips it behind. Buster impulse 45 000 (Δv 64 m/s), not the spec's
+  300 000 (= 430 m/s Δv, five nukes). Salvo = a marching carpet of 4 pairs (pair members 7 m / 0.15 s apart merge in X01: merge 11 m / 0.22 s → 4 fireballs, every rocket
+  still damages + kicks); merged blasts skip the legacy explosion event, so X02 calls `features.traffic.blast` per
+  salvo hit itself. TRY IT tankers = V03's `truck convoy 3 tanker` (70–154 m ahead, not 500 m; R04 convoy fallback).
 
 ## Follow-ups
 - **U02 map API (T2, v141) — use it when building these:** `registerMapMarkers({ id: 'ships.traffic', kind: 'ship',
@@ -328,5 +358,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (TODO(P04) there is theirs to swap to ctx.skyTraffic; asked T4 / T8 / T2). Other far objects (missiles, wrecks,
   fx) are still clipped beyond camera.far from the ground: the squash trick in SkyImpostors.put is the pattern.
 - E03 (T4) still calls `(P as any).blackout?.(…)` with a TODO(T7): it can call `ctx.planes.blackout?.(s)` now.
-- X02/X03/X04/P03 add weapons with `ctx.weapons.registerWeapon` (they join loadouts automatically) or refine the
+- X03/X04 add weapons with `ctx.weapons.registerWeapon` (they join loadouts, old saves too via `known`) or refine the
   starter defs (same lane).
+- X02 open (never seen in a browser: build-don't-test): rack proportions / roof height on odd vehicles (tune in
+  Rack.ts; CONFIG.features.carmissiles), the buster profile (above / tipS / hang; `trig` = 1.3 × height over the mark; the tip-over noses up 12° for its first third, then pitches over at 2.6 rad/s),
+  whether the phone tap box is above U01's touch layer (z-index), SH01 ships as targets (`ctx.ships.list()`, TODO in
+  targets.ts), V08 per-vehicle mounts (`VehicleDef.mounts.roof` unused yet), x02.mjs scenario not written (lead rule).

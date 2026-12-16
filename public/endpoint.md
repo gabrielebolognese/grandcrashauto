@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 245 · 2026-12-16
+Endpoint version: 246 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3318,9 +3318,10 @@ launch kicks the car's nose up, flashes and smokes out of the tube and the backb
   best candidate, a tap locks it.
 - **Rear launch**: hold **B** (look back) and fire Homing: the missile leaves the rack forward, loops 25 m over the
   car in a 0.8 s half loop and dives onto whatever chases you (the look-back camera watches it all).
-- **Salvo** `carSalvo`: one press ripples **8 rockets in 1.2 s** from alternating tubes onto a 30 × 40 m ellipse
-  around the crosshair (nothing within 800 m: the road ahead, further at speed). Cars in it are thrown UP and flip;
-  traffic panics. **After dark the rockets burn coral, mint and butter** (fireworks fired flat). 6 s rack reload.
+- **Salvo** `carSalvo`: one press ripples **8 rockets in 1.2 s** from alternating tubes: a carpet that **marches away
+  from the car** in four pairs zigzagging across the road, all inside a 30 × 40 m ellipse around the crosshair
+  (nothing within 800 m: the road ahead, further at speed); four fireballs, every rocket hits. Cars in it are thrown UP
+  and flip; traffic panics. **After dark the rockets burn coral, mint and butter** (fireworks fired flat). 6 s reload.
 - **Bunker Buster** `bunkerBuster`: hold ALT = a **red target disc + light pillar** on the ground or on a roof (aim at a
   wall: it climbs onto that building's roof), FIRE: one 4.2 m missile climbs steeply to 120 m over the mark, cruises
   at 180 m/s, **hangs and tips over**, dives at 260 m/s, goes **6 m through the roof** and blows a 45 m blast inside
@@ -3487,6 +3488,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v246 · 2026-12-16:** Car missiles polish: the 8-rocket salvo now marches away from your car in zigzag pairs across the road (4 big fireballs, every rocket flips cars); the bunker buster noses up and hangs before it pitches over into its dive. Try: weapon carSalvo, then J on a jam.
 
 - **v245 · 2026-12-16:** Any car is a missile truck: pick Homing, Salvo or Bunker Buster (mouse wheel / [ ] / hold Z) and a 4-tube rack unfolds from the roof. Homing: hold I/right mouse until the red box goes solid, J fires (hold B + J = rear launch loop). Salvo: J ripples 8 rockets (coloured flares at night). Bunker Buster: hold I to mark a roof, J: it climbs, dives through the roof, missile cam. Try: Codex X02 or 'carmissiles setup'.
 

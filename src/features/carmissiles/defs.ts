@@ -45,7 +45,7 @@ export function carMissileDefs(h: MissileHooks): WeaponDef[] {
       fire: { mode: 'salvo', rate: 1, perShot: 8, salvoS: 1.2, spreadRad: 0 },
       alt: 'zoom', mag: 8, reloadS: 6,
       projectile: { kind: 'rocket', speed: 300, boostS: 0.25, life: 5, model: 'rocket', trail: 'none', nightFlares: [0xff7a6b, 0x9ee0c8, 0xffe39a] },
-      hit: { kind: 'explosion', radius: 6, impulse: 9000, fx: 'medium', dp: 140, merge: 14, mergeS: 0.3, upBias: 0.6 },
+      hit: { kind: 'explosion', radius: 6, impulse: 9000, fx: 'medium', dp: 140, merge: 11, mergeS: 0.22, upBias: 0.6 },
       color: 0xffb46a, sound: 'rocket',
       blurb: 'Eight rockets rippled in 1.2 s carpet a 30 × 40 m ellipse around the crosshair: cars flip. At night they burn coral, mint and butter.',
       custom: (fc) => h.fireSalvo(fc),

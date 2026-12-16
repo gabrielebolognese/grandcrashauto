@@ -110,7 +110,7 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
   private cook = { n: 0, t: 0, pos: [0, 1, 2, 3].map(() => new THREE.Vector3()), dir: [0, 1, 2, 3].map(() => new THREE.Vector3()), vel: new THREE.Vector3() };
   private cookHost: WeaponHost;
   private salvo = {
-    k: 0, t: -9, aim: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, 1), side: new THREE.Vector3(1, 0, 0), rot: 0, ground: true,
+    k: 0, t: -9, aim: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, 1), side: new THREE.Vector3(1, 0, 0), flip: 1, ground: true,
   };
   /** Acceptance logs (agent state + `carmissiles info`). */
   readonly log = {
@@ -365,12 +365,18 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
     if (w.clock - S.t > 0.5) this.startSalvo(fc);
     S.t = w.clock;
     const k = S.k++;
-    // a uniform spread over the ellipse (sunflower), in ripple order: alternating sides
-    const n = 8;
-    const kk = k % n;
-    const r = Math.sqrt((kk + 0.5) / n);
-    const a = kk * 2.39996 + S.rot;
-    _t.copy(S.aim).addScaledVector(S.fwd, Math.cos(a) * r * CM.salvo.length * 0.5).addScaledVector(S.side, Math.sin(a) * r * CM.salvo.width * 0.5);
+    // a MARCHING CARPET over the ellipse: four pairs walking away from the car, alternating sides of the road; the
+    // two rockets of a pair land 7 m / 0.15 s apart (X01 merges them into one fireball: 4 per salvo, every rocket
+    // still damages and throws cars), the pairs 12 m apart along the line of fire
+    const kk = k % 8;
+    const j = kk >> 1;
+    const within = kk & 1 ? 1 : -1;
+    const L = CM.salvo.length, W = CM.salvo.width;
+    const ac = (-0.375 + 0.25 * j) * L; // pair centres −15, −5, 5, 15 m (40 m carpet)
+    const sideW = 0.33 * W * Math.sqrt(Math.max(0, 1 - (ac / (L * 0.5)) ** 2)); // the zigzag follows the ellipse
+    const along = ac + within + (Math.random() - 0.5) * 2;
+    const across = (j % 2 === 0 ? -1 : 1) * S.flip * sideW + within * 3 + (Math.random() - 0.5) * 2;
+    _t.copy(S.aim).addScaledVector(S.fwd, along).addScaledVector(S.side, across);
     if (S.ground) _t.y = w.hs.groundAt(_t.x, _t.z);
     this.launchPoint(fc, RIPPLE[k % 4], _p, _d);
     host.velocity(_hv);
@@ -390,7 +396,7 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
     const S = this.salvo;
     const host = fc.host;
     S.k = 0;
-    S.rot = Math.random() * Math.PI * 2;
+    S.flip = Math.random() < 0.5 ? -1 : 1;
     S.ground = true;
     const L = this.log.salvo;
     L.fired = L.hits = L.inside40 = 0;
@@ -449,7 +455,7 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
     else _v.set(_d.x, 0, _d.z).normalize();
     const C = CM.buster;
     b.apex = Math.max(b.aim.y + C.above, w.hs.groundAt(b.aim.x, b.aim.z) + C.agl, _p.y + 40);
-    b.trig = THREE.MathUtils.clamp((b.apex - b.aim.y) * 0.8, 60, 170);
+    b.trig = THREE.MathUtils.clamp((b.apex - b.aim.y) * 1.3, 90, 230);
     b.vertical = hd < b.trig + 60;
     const pitch = THREE.MathUtils.degToRad(b.vertical ? 82 : 68);
     _d.set(_v.x * Math.cos(pitch), Math.sin(pitch), _v.z * Math.cos(pitch));
@@ -594,11 +600,18 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
         this.ctx.events.emit('carmissiles.dive', { position: b.aim });
       }
     } else if (b.phase === 1) {
-      // the hang: the speed sags while the nose tips over onto the mark
+      // the hang: the nose rises a touch and the speed sags (a third of the tip-over), then it pitches over hard
+      // onto the mark and speeds up again
       const u = (f.t - b.tTip) / Math.max(0.2, C.tipS);
       b.v = u < 0.55 ? C.cruise + (C.hang - C.cruise) * (u / 0.55) : C.hang + (C.dive * 0.7 - C.hang) * Math.min(1, (u - 0.55) / 0.45);
-      _w.copy(b.aim).sub(p).normalize();
-      turnToward(f.dir, _w, 2.0 * dt);
+      if (u < 0.35) {
+        const up = THREE.MathUtils.degToRad(12);
+        _w.set(_v.x * Math.cos(up), Math.sin(up), _v.z * Math.cos(up));
+        turnToward(f.dir, _w, 1.0 * dt);
+      } else {
+        _w.copy(b.aim).sub(p).normalize();
+        turnToward(f.dir, _w, 2.6 * dt);
+      }
       if (b.player && !b.cam && u >= 0.25) {
         b.cam = true;
         if (CM.buster.cam && this.ctx.game.state === 'driving') this.cam.start(f.i, f.seq, b.aim);
@@ -631,10 +644,14 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
       const along = _v.dot(S.fwd), across = _v.dot(S.side);
       const off = Math.hypot(along, across);
       L.hits++;
-      if ((along / 20) ** 2 + (across / 20) ** 2 <= 1) L.inside40++;
+      // inside the 40 × 30 m carpet ellipse (+ 4 m: a rocket that lands on a car roof / kerb at its edge)
+      if ((along / (CM.salvo.length * 0.5 + 4)) ** 2 + (across / (CM.salvo.width * 0.5 + 4)) ** 2 <= 1) L.inside40++;
       if (off > L.maxOff) L.maxOff = Math.round(off * 10) / 10;
-      // kinematic traffic in the carpet gets thrown too (merged blasts skip the legacy explosion event)
+      // kinematic traffic in the carpet gets thrown too (merged blasts skip the legacy explosion event); every rocket
+      // gets its own pop of light even when X01 merged its fireball into its pair's
       this.ctx.features.traffic?.blast(p, 6, CM.salvo.traffic);
+      this.ctx.fx.flash?.(p.x, p.y + 1.2, p.z, 9, 0.09, 9);
+      this.ctx.fx.sparks(p, UP, 0.8);
     } else if (weapon === 'bunkerBuster') {
       const L = this.log.buster;
       L.hit = true;
