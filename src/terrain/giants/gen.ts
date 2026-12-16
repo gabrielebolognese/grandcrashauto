@@ -246,3 +246,54 @@ export function giantSite(id: number, seed: number): Float64Array | null {
   const j = (rest % ID_I) - ID_OFF;
   return cellSite(R, i, j, seed);
 }
+
+/**
+ * Spec name: every giant record whose base lies in the ABSOLUTE rectangle, appended to `out` (GREC doubles each);
+ * returns the count. Uses sampleTerrain (slope / sea / highway acceptance): main thread or workers, NEVER from a
+ * def's height() (use `giantCandidates` there).
+ */
+export function giantsInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed: number, out: number[]): number {
+  let n = 0;
+  for (const R of giantRules()) {
+    const c = R.cell;
+    for (let i = Math.floor(minX / c); i <= Math.floor(maxX / c); i++) {
+      for (let j = Math.floor(minZ / c); j <= Math.floor(maxZ / c); j++) {
+        const rec = cellSite(R, i, j, seed);
+        if (!rec || rec[2] < minX || rec[2] > maxX || rec[4] < minZ || rec[4] > maxZ) continue;
+        for (let k = 0; k < GREC; k++) out.push(rec[k]);
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
+/**
+ * Terrain-free candidates of one biome's giant rules in an ABSOLUTE rectangle: cell jitter + chance + the biome
+ * weight dither only (no height, slope, sea or highway test), so a def's height() may call it (B16's root ridges
+ * around each titan). A candidate the full test rejects later simply has no giant on it. Appends
+ * [x, z, scale, ruleIndex] per candidate to `out`; returns the count. Same ids / positions as the records.
+ */
+export function giantCandidates(biomeKey: string, minX: number, minZ: number, maxX: number, maxZ: number, seed: number, out: number[]): number {
+  let n = 0;
+  for (const R of giantRules()) {
+    if (R.biomeKey !== biomeKey) continue;
+    const c = R.cell;
+    const salt = 4000 + R.idx;
+    for (let i = Math.floor(minX / c); i <= Math.floor(maxX / c); i++) {
+      for (let j = Math.floor(minZ / c); j <= Math.floor(maxZ / c); j++) {
+        if (hash2(seed, i, j, salt) >= R.chance) continue;
+        const px = (i + 0.5 + 0.7 * (hash2(seed, i, j, salt + 101) - 0.5)) * c;
+        const pz = (j + 0.5 + 0.7 * (hash2(seed, i, j, salt + 102) - 0.5)) * c;
+        if (px < minX || px > maxX || pz < minZ || pz > maxZ) continue;
+        const m = sampleBiome(px, pz, seed, MIX2);
+        const w = weightOf(m, R.biome);
+        if (w <= 0 || hash2(seed, i, j, salt + 103) >= w) continue;
+        out.push(px, pz, R.scale[0] + (R.scale[1] - R.scale[0]) * hash2(seed, i, j, salt + 104), R.idx);
+        n++;
+      }
+    }
+  }
+  return n;
+}
+const MIX2 = newBiomeMix();

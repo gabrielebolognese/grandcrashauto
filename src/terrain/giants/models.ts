@@ -302,7 +302,7 @@ export function registerGiantModel(key: string, m: GiantModel): void {
 export const DEFAULT_GIANTS: Record<string, GiantRule[]> = {
   titans: [{ model: 'titanTree', cell: 3500, chance: 0.7, scale: [0.67, 1.33], collider: 'segments', breaks: 'fell', hp: 400000, glow: 0xffd08a, glowShare: 0.5 }],
   neontitan: [{ model: 'neonTitan', cell: 3000, chance: 0.7, scale: [0.6, 1.15], collider: 'segments', breaks: 'fell', hp: 300000, glow: 0xff4fd8 }],
-  mushrooms: [{ model: 'parasol', cell: 600, chance: 0.6, scale: [0.55, 1.5], collider: 'segments', breaks: 'fell', hp: 30000, bounce: 0.65, glow: 0xffa6e0, glowShare: 0.6 }],
+  mushrooms: [{ model: 'parasol', cell: 750, chance: 0.55, scale: [0.55, 1.5], collider: 'segments', breaks: 'fell', hp: 30000, bounce: 0.65, glow: 0xffa6e0, glowShare: 0.6 }],
   crystals: [{ model: 'colossus', cell: 900, chance: 0.55, scale: [0.5, 1.4], collider: 'segments', breaks: 'shatter', hp: 60000, glow: 0x9ad8ff }],
   bones: [{ model: 'ribGiant', cell: 5000, chance: 0.6, scale: [0.6, 1.4], collider: 'segments', breaks: 'shatter', hp: 150000, slope: 0.35 }],
   alpine: [{ model: 'sentinel', cell: 4000, chance: 0.45, scale: [0.6, 1.4], collider: 'segments', breaks: 'fell', hp: 200000, slope: 1.4 }],

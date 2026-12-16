@@ -177,6 +177,43 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Marked hooks: PlayerVehicle (skip the instant deep-water reset while `WATER_HOOK.carFloat`), Fx.waterY(p) (splash /
     bubbles / blasts at the real level), Agent.cmdFly `over lake|river`.
 
+- **W04 giant-scale horizon** (2026-12-16):
+  - `src/terrain/horizon.ts`: shared `HORIZON_UNIFORMS` (uTSquash, uTHaze, uHHaze; TERRAIN_UNIFORMS reuses the same
+    objects), GLSL `FAR_SQUASH_PARS` (`farSquash(mv)`) + `HAZE_AMOUNT_PARS` (`hazeAmount(d, camY, pY, fogFar)` = near
+    haze max horizon haze, tall points capped 0.82), `horizonDistance(level, agl)`, `updateHorizonUniforms`.
+    `CONFIG.terrain.horizon` (on, distance per quality, altitudeRef 3 km, cap 90 km, overrideKm, hazeEfold…).
+  - With the horizon on (default) EVERYTHING squashes (terrain incl. seabed + the ocean: Ocean VERT `farSquash`), the
+    ocean converges on the terrain haze near its edge and fades out by ALPHA over the ring's seas (mask edge too).
+    Off → the part-3 look (forced fog at the view distance, seabed unsquashed).
+  - `HorizonRing.ts` (was MountainRing): ONE mesh, 192 segments × (9 inner rings to max(16 km, 3.2·viewDist) + 10
+    outer to the horizon), worker job 'ring' (`gen/ring.ts buildRing(cx,cz,rIn,rMid,rOut,…)`), colours from `shadeAt`
+    (same as tiles) + farColor tint fading in with distance, seas flattened to −1.2 m (gloss style, biome water tint),
+    lakes at their level; rebuilt every `ring.rebuildDistance` (1 km) or on 15–18 % view / horizon change.
+  - Env: `env.biomeDistanceMul` (bFar) feeds the horizon haze e-folding.
+  - Giants: `src/terrain/giants/` — `models.ts` (PURE parts: tube/blob/box/cone/lathe/torus; 8 models titanTree,
+    neonTitan, parasol, colossus, ribGiant, sentinel, berg, monolith; `DEFAULT_GIANTS` per biome key while a def has no
+    `giants`; `registerGiantModel`), `gen.ts` (PURE: global rule table, salt 4000 + idx, per-cell memo, 4 km uniform-
+    block skip, slope / sea / lake / river / highway / city tests, records [id, rule, ax, ay, az, yaw, scale, height],
+    `giantsAround` = worker job 'giants' (KEY_GIANTS = 2^49 + 2^48), `giantsInRect`, `giantCandidates` (terrain-free,
+    safe inside a def's height()), `giantSite(id)`), `build.ts` (band geometry + collider shapes), `fell.ts` (rod
+    topple θ0 0.035 / ω0 0.025: 2–4 km land in 26–32 s), `Giants.ts` (runtime). GiantRule narrowed in types.ts.
+  - Giants.ts: per model 3 InstancedMeshes (near 64 / mid 320 / far 360 cap), ONE program (`createGiantMaterial` in
+    material.ts: per-band uGBand fade window + uGDither complementary Bayer cells, aInst.x = forced visible, aInst.y =
+    glow), glow points = 1 instanced additive draw (`createGiantGlowMaterial`), mid cap (overflow drawn as forced far
+    silhouettes), far cap per quality (height / distance first). Colliders: one fixed body per giant within 1.5 km,
+    a collider per part (hull for blobs), ≤ 60 parts, tagged building + surface; falling = kinematic body. D01
+    register per giant with colliders (unregister deferred to the next frame: never inside D01 callbacks). Falls:
+    dominoes (rod passes over another base below 0.9 H → queued fall, max 2 at once), crush samples while low +
+    9 on landing (damage 'crush' + blastTrees), F02 shock rings along the trunk, slow-mo dip within 6 km, toast.
+    Shatter: debris bursts per part + rubble pile + F02 medium. `broken` Map persists until `damage.restored`.
+    Records ABSOLUTE; matrices rebuilt on refresh (camera moved 120 m / dirty / 30 frames) and IN the originShift
+    handler. `ensureAround` computes 9 km synchronously after a teleport (commands right after `biome go`).
+  - API `ctx.terrain.giants` (api.ts): near / list / get / aimAt / fell / ensureAround / registerFarModel / stats;
+    `terrain.horizon`, `terrain.horizonInfo()`. Events `giantFall`, `giantImpact` (src/terrain/events.ts).
+  - Feature `src/features/giants/`: `horizon`, `giants [n]`, `giant fell|go|info`, places `giant.<id>` (8 nearest,
+    viewpoint in front), wraps `commands.findTarget` ('giant <id|nearest|kind>') + `towers.aimAt` (TODO(Z00) aim
+    registry), Codex W04, gca.json features.giants. Fragment W04.md.
+
 ## Gotchas
 - Ring distances: never hardcode km; read `CONFIG.terrain.rings.radii` / `biomeSearchKm()`. Float32 shader patterns
   from `vTWorld + uOrigin` quantize to ~6 cm at 700 km (fine for the ground styles; wrap periodic fields on the CPU).
@@ -255,7 +292,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   biome-lakecity/lane.ts). The nearest river is 8.7 km from the start (W01 placement). F18 reads
   `CONFIG.env.ocean.biolum` (reserved) and should chain its patch onto `terrain.river` + `terrain.lake` materials.
   V05 (T6) can drop the hook and call `applyBuoyancy` itself; SH02 uses `env.waveHeightAt(x, z, level)`.
-- W04: far shore visibility (ring haze hides the far Halcyon cliffs at 15+ km).
+- W04 follow-ups: D03 (T6) lands → hand falls to `ctx.collapse.column` (TODO(D03) in fell.ts) and use its Toppler;
+  W06 trench modifier on landing (optional); B-specs move their giants into their defs (`giants: [...]`, B12 cell 600
+  per spec: the W04 default uses 750 / 0.55 for the instance budget). The ring job is ~4k × (sampleTerrain + shadeAt)
+  in a worker (~0.1 s): measure `debugStats().pool` when quiet. Giants don't receive shadows; mid/far meshes are
+  frustumCulled = false (no per-instance culling yet). `registerFarModel` is minimal (no LOD bands, far material).
 - R01 (T5): drop lattice nodes in seas (c < 150) / long sea chords; noise seas start ~13 km out.
 - U02 (T2) / Minimap (T1): don't draw the flight-limit line when planeWarnOffshore ≥ 1e8 (it's off-screen now).
 - D05 (T6): `ctx.fire.ignite` is duck-typed in Scatter.ignite (TODO(D05)); `terrain.charTrees?(center, r)` exists for

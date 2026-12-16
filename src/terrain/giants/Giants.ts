@@ -102,6 +102,8 @@ interface Site {
   fall: Fall | null;
   /** Slot in its model's near mesh (falling giants rewrite it every frame), −1 = none. */
   slot: number;
+  /** This refresh: over the mid cap, drawn as a forced far silhouette. */
+  forced: boolean;
   body: RAPIER.RigidBody | null;
   cols: RAPIER.Collider[];
   dmg: DestructibleHandle | null;
@@ -116,7 +118,7 @@ interface Broken {
 }
 
 const BANDS = 3;
-const CAPS = [24, 96, 300];
+const CAPS = [64, 320, 360];
 const UP = new THREE.Vector3(0, 1, 0);
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
@@ -153,6 +155,7 @@ export class Giants implements GiantsApi {
   private frame = 0;
   private colliderCount = 0;
   private scratch: Site[] = [];
+  private scratch2: Site[] = [];
   /** D01 handles to unregister next frame (never from inside D01's own callbacks). */
   private unreg: DestructibleHandle[] = [];
   private syncX = 1e18;
@@ -341,6 +344,7 @@ export class Giants implements GiantsApi {
       theta: 0,
       fall: null,
       slot: -1,
+      forced: false,
       body: null,
       cols: [],
       dmg: null,
@@ -418,17 +422,22 @@ export class Giants implements GiantsApi {
     const farStart = (E.hasMid ? E.mid : E.near) - f2 - 200;
     const lvl = this.ctx.quality.level;
     const cap = CONFIG.terrain.giants.farCap[lvl === 'low' ? 'low' : lvl === 'high' ? 'high' : 'medium'];
+    const midCap = E.hasMid ? CONFIG.terrain.giants.midCap[lvl === 'high' ? 'high' : 'medium'] : 0;
     for (const mt of this.models.values()) mt.counts[0] = mt.counts[1] = mt.counts[2] = 0;
     const off = this.ctx.origin.offset;
     const far = this.scratch;
+    const mid = this.scratch2;
     far.length = 0;
+    mid.length = 0;
     let nNear = 0;
     let nMid = 0;
+    let nFar = 0;
     for (const s of this.sites.values()) {
       const dx = s.ax - camX;
       const dz = s.az - camZ;
       s.d = Math.sqrt(dx * dx + dz * dz);
       s.slot = -1;
+      s.forced = false;
       if (s.state === 'shattered' || !s.mt.ready) continue;
       if (s.state === 'falling') {
         s.slot = this.put(s, 0, 1, off.x, off.z);
@@ -440,16 +449,25 @@ export class Giants implements GiantsApi {
         s.slot = this.put(s, 0, 0, off.x, off.z);
         nNear++;
       }
-      if (E.hasMid && s.d > E.near - f2 - 150 && s.d < E.mid + f2 + 150) {
+      if (E.hasMid && s.d > E.near - f2 - 150 && s.d < E.mid + f2 + 150) mid.push(s);
+      if (s.d > farStart) far.push(s);
+    }
+    // mid cap: nearest first; the rest show their far silhouette fully (forced) so nothing vanishes in a dense forest
+    if (mid.length > midCap) mid.sort((a, b) => a.d - b.d);
+    for (let i = 0; i < mid.length; i++) {
+      const s = mid[i];
+      if (i < midCap) {
         this.put(s, 1, 0, off.x, off.z);
         nMid++;
+      } else if (s.d > E.near + f2 && this.put(s, 2, 1, off.x, off.z) >= 0) {
+        s.forced = true;
+        nFar++;
       }
-      if (s.d > farStart) far.push(s);
     }
     // far cap: nearest-and-biggest first
     if (far.length > cap) far.sort((a, b) => b.height / Math.max(500, b.d) - a.height / Math.max(500, a.d));
-    const nFar = Math.min(cap, far.length);
-    for (let i = 0; i < nFar; i++) this.put(far[i], 2, 0, off.x, off.z);
+    const nF = Math.min(cap, far.length);
+    for (let i = 0; i < nF; i++) if (!far[i].forced && this.put(far[i], 2, 0, off.x, off.z) >= 0) nFar++;
     // flush
     let calls = 0;
     let tris = 0;

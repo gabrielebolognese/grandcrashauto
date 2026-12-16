@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 214 · 2026-12-16
+Endpoint version: 215 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3218,6 +3218,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v215 · 2026-12-16:** Dense giant forests (mushrooms, crystals) now keep their frame rate: the nearest giants get the detailed model, the rest show their silhouette instead of popping. Try: biome go mushrooms agl 600; giants 10
 
 - **v214 · 2026-12-16:** New playable hero (Become → Characters, or the command 'hero'): fly where you look, double-tap boost to dash through the sound barrier (vapour cone + boom), punch cars down the street (FIRE), smash through towers and dive into superhero landings (Q). Try: hero at downtown agl 1500; hero fly to park speed 420; hero land
 

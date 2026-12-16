@@ -1685,6 +1685,7 @@ export const CONFIG = {
       lowNear: 2000,
       fade: 300,
       farCap: { low: 60, medium: 150, high: 300 } as Record<string, number>,
+      midCap: { medium: 160, high: 300 } as Record<string, number>, // nearest first; the rest draw their far silhouette
       colliderRadius: 1500,
       colliderDrop: 1800,
       maxColliders: 60,
