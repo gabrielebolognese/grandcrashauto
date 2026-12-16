@@ -17,6 +17,7 @@ import { NEON_DISTRICT_ICONS, NEON_DISTRICT_NAMES, neonDistrictIndex } from '../
 import { len2, len3 } from '../../core/math';
 import { NF } from './config';
 import { fetchCorridors } from '../../terrain/gen/carve';
+import { registerChaosEvent } from '../chaos/registry';
 import { GROVE, NeonForest } from './NeonForest';
 import { Pollen } from './pollen';
 
@@ -476,6 +477,66 @@ for (const g of GOD) {
     command: g.id === 'neonforest.fell' ? 'fell nearest' : g.id === 'neonforest.fellAim' ? 'fell aim' : g.id === 'neonforest.pods' ? 'podpop nearest' : g.id === 'neonforest.pollen' ? 'neonforest pollen here' : 'neonforest goto heart',
   });
 }
+
+// ─────────────────────────────── chaos (F06): titanfall ───────────────────────────────
+
+/** A standing titan 500–3,000 m from the player, in front if possible (null = none). */
+function chaosTitan(ctx: GameContext): ReturnType<NeonForest['nearest']> {
+  if (!sys) return null;
+  const p = focusAbs(ctx);
+  ctx.engine.camera.getWorldDirection(_d);
+  let best = null;
+  let bs = -Infinity;
+  for (const t of sys.trees.values()) {
+    if (t.state !== 0 || t.s.heart) continue;
+    const dx = t.s.ax - p.x;
+    const dz = t.s.az - p.z;
+    const d = len2(dx, dz);
+    if (d < 500 || d > 3000) continue;
+    const score = (dx * _d.x + dz * _d.z) / d - Math.abs(d - 1400) / 2500 + Math.random() * 0.4;
+    if (score > bs) {
+      bs = score;
+      best = t;
+    }
+  }
+  return best;
+}
+
+registerChaosEvent({
+  id: 'titanfall',
+  title: 'A neon titan falls',
+  icon: '🌠',
+  feature: NAME,
+  weight: 3,
+  minLevel: 1,
+  cooldown: 75,
+  favour: false,
+  needs: () => !!sys && sys.active && sys.forestWeight > 0.4 && sys.stats.falling < 2,
+  place: (ctx, _req, out) => {
+    const t = chaosTitan(ctx);
+    if (!t) return false;
+    const o = ctx.origin.offset;
+    const f = focusAbs(ctx);
+    out.position.set(t.s.ax - o.x, t.s.ay, t.s.az - o.z);
+    out.dir.set(t.s.ax - f.x, 0, t.s.az - f.z).normalize();
+    out.road = null;
+    out.water = false;
+    out.dist = len2(t.s.ax - f.x, t.s.az - f.z);
+    out.near = false;
+    out.label = `in the ${NEON_DISTRICT_NAMES[t.s.col]} grove`;
+    return true;
+  },
+  headline: (w) => `A neon titan is coming down ${km(w.dist)} away, ${w.label}`,
+  run: (ctx, where) => {
+    if (!sys) return null;
+    const o = ctx.origin.offset;
+    const t = sys.nearest(where.position.x + o.x, where.position.z + o.z);
+    if (!t) return null;
+    const r = sys.fell(t, null);
+    if (r.startsWith('error')) return null;
+    return { duration: 40, position: where.position };
+  },
+});
 
 // ─────────────────────────────── the Heart Tree's core ───────────────────────────────
 

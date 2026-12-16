@@ -239,7 +239,11 @@ export class NeonForest implements FeatureSystem {
   private reach = 0;
   private memoGen = -1;
   private frame = 0;
-  private cells: { i: number; j: number; d: number }[] = [];
+  /** Scan cells (reused): lattice i / j, distance, the nearest-first order. */
+  private cI = new Int32Array(0);
+  private cJ = new Int32Array(0);
+  private cD = new Float64Array(0);
+  private cO = new Uint32Array(0);
   private seen = new Set<number>();
   // events
   private popTrees = new Set<Tree>();
@@ -462,18 +466,34 @@ export class NeonForest implements FeatureSystem {
   private *scanJob(x: number, z: number, reach: number, gen: number): Generator<void, void, void> {
     const seed = CONFIG.game.seed;
     const C = NT.cell;
-    const cells = this.cells;
-    cells.length = 0;
     const i0 = Math.floor((x - reach) / C);
     const i1 = Math.floor((x + reach) / C);
     const j0 = Math.floor((z - reach) / C);
     const j1 = Math.floor((z + reach) / C);
+    const cap = (i1 - i0 + 1) * (j1 - j0 + 1);
+    if (this.cI.length < cap) {
+      const n = Math.ceil(cap * 1.25);
+      this.cI = new Int32Array(n);
+      this.cJ = new Int32Array(n);
+      this.cD = new Float64Array(n);
+      this.cO = new Uint32Array(n);
+    }
+    const CI = this.cI;
+    const CJ = this.cJ;
+    const CD = this.cD;
+    const CO = this.cO;
+    let m = 0;
     for (let i = i0; i <= i1; i++)
       for (let j = j0; j <= j1; j++) {
         const d = len2((i + 0.5) * C - x, (j + 0.5) * C - z);
-        if (d < reach + C) cells.push({ i, j, d });
+        if (d >= reach + C) continue;
+        CI[m] = i;
+        CJ[m] = j;
+        CD[m] = d;
+        CO[m] = m;
+        m++;
       }
-    cells.sort((a, b) => a.d - b.d);
+    CO.subarray(0, m).sort((a, b) => CD[a] - CD[b]);
     const seen = this.seen;
     seen.clear();
     // Heart Trees (20 km cells) first: few, and the places list wants the nearest
@@ -502,9 +522,10 @@ export class NeonForest implements FeatureSystem {
       }
     this.heart = best;
     let k = 0;
-    for (const c of cells) {
+    for (let q = 0; q < m; q++) {
       if (gen !== this.scanGen) return;
-      const s = ntCell(c.i, c.j, seed);
+      const c = CO[q];
+      const s = ntCell(CI[c], CJ[c], seed);
       if (++k % 48 === 0) yield;
       if (!s) continue;
       const d = len2(s.ax - x, s.az - z);

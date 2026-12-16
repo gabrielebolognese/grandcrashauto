@@ -24,7 +24,7 @@ export const NF = defineFeatureConfig('neonforest', {
   colliderTrees: { low: 3, medium: 4, high: 6 } as Record<string, number>,
   /** Rescan the lattice after moving this far (m) or every rescanEvery s; LOD pass every lodEvery frames. */
   rescanMove: 600,
-  rescanEvery: 2.5,
+  rescanEvery: 10,
   lodEvery: 8,
   /** Phones: × vines. */
   phoneVines: 0.7,

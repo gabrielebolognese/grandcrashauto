@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 419 · 2026-12-16
+Endpoint version: 420 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1124,6 +1124,7 @@ and the forest begins. One giant per ~0.7 km cell (more than half of them), 420 
   through every titan of the forest at 2.4 km/s, and every pod branch nearby goes off in a cascade.
 - **Pollen storms** (surprise): every few minutes a grove exhales a drifting cloud of glowing pollen across your way;
   any explosion inside it ignites the whole cloud in a sparkling flash wave (180 m/s).
+- **Chaos** (F06): in the forest the chaos director may fell a titan 0.5–3 km from you (`chaos event titanfall`).
 - Reset (R) resets only you. God → World → Restore regrows every titan (felled, popped, stripped).
 
 Commands:
@@ -5772,6 +5773,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v420 · 2026-12-16:** In the neon titan forest the chaos director can now bring a titan down 0.5–3 km from you (Tab → Chaos → Trigger now → A neon titan falls, or 'chaos event titanfall'); the forest's streaming scan also got lighter.
 
 - **v419 · 2026-12-16:** New weapon 🧨 Demolition charges (hold Z or [ ]): aim at a tower to see its x-ray of bays and core, FIRE snaps red charges on, hold ALT to preview IMPLOSION / TOPPLE / KINK and keep holding to arm a 5 s countdown. Fastest try: Tab ▸ Weapons ▸ Demolition ▸ Wire the nearest tower to IMPLODE, then ARM (or demo chain 6 for a skyline wave).
 
