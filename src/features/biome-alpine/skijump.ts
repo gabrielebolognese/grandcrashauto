@@ -67,7 +67,8 @@ export function planJump(P: Plan, J: SkiJump, a: { x: number; y: number; z: numb
       // side walls (rails), 1.1 m
       for (const sx of [-1, 1]) {
         const xi = sx * HW, xo = sx * (HW + 0.35);
-        if (sx > 0) {
+        // windings: the inner face looks at the track, the outer away, the cap up
+        if (sx < 0) {
           k.quad(xi, ya, s, xi, ya + 1.1, s, xi, yb + 1.1, sb, xi, yb, sb, COL.steel);
           k.quad(xo, ya - 0.8, s, xo, yb - 0.8, sb, xo, yb + 1.1, sb, xo, ya + 1.1, s, COL.steel);
           k.quad(xi, ya + 1.1, s, xo, ya + 1.1, s, xo, yb + 1.1, sb, xi, yb + 1.1, sb, COL.steelDark);
@@ -184,6 +185,20 @@ export function planJump(P: Plan, J: SkiJump, a: { x: number; y: number; z: numb
     let pi = 0;
     while (pi + 2 < CUTS.length && s > CUTS[pi + 1]) pi++;
     under[pi].push(t);
+  }
+  // the landing hill's distance lines: posts + boards on both sides every 50 m from the lip (the 300 m line red)
+  if (!low) {
+    const lx0 = J.lx - a.x, lz0 = J.lz - a.z;
+    for (let d = 100; d <= 350; d += 50) {
+      for (const sx of [-1, 1]) {
+        const x = lx0 + J.dx * d + J.dz * sx * 19, z = lz0 + J.dz * d - J.dx * sx * 19;
+        const y = ground(x, z);
+        const c = d === 300 ? COL.red : d === 250 ? 0x2e9a5a : 0x2a4f9e;
+        k.box(x, y + 1.6, z, 0.12, 1.6, 0.12, COL.steelDark);
+        k.box(x, y + 3.4, z, 0.08, 0.55, 1.4, c, d === 300 ? 0.5 : 0.15, yaw);
+      }
+    }
+    P.piece();
   }
   // deck pieces: their trestles share the load, neighbours hold 0.2 each, pieces with nothing under them rest on the ground
   for (let p = 0; p < pieceIdx.length; p++) {

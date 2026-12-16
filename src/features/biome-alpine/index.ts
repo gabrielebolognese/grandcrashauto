@@ -16,7 +16,7 @@ import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
 import { blankHandoff } from '../../game/control/carPlayable';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { leaveFlatWorld } from '../../world/flat';
 import '../../terrain/api';
 import { ALPINE_SITES, peekResort, resortSite, resortSteps, type ResortSite } from '../../terrain/gen/alpineSites';
@@ -400,7 +400,15 @@ class Alpine implements FeatureSystem {
 }
 
 let sys: Alpine | null = null;
-registerFeature({ name: NAME, ids: ['B04'], slot: 'postVehicle', create: (ctx) => (sys = new Alpine(ctx)) });
+registerFeature({
+  name: NAME,
+  ids: ['B04'],
+  slot: 'postVehicle',
+  create: (ctx) => {
+    ctxRef = ctx;
+    return (sys = new Alpine(ctx));
+  },
+});
 
 // ─────────────────────────────── helpers ───────────────────────────────
 
@@ -763,6 +771,33 @@ registerAimProvider((ax, az) => {
   return null;
 }, NAME);
 
+// ─────────────────────────────── God → World → Alpine ───────────────────────────────
+
+let ctxRef: GameContext | null = null;
+for (const it of [
+  { id: 'skijump', label: 'Car on the ski jump (gas + turbo!)', icon: '⛷️', cmd: 'skijump' },
+  { id: 'cable', label: 'Cut the cable car', icon: '🚡', cmd: 'cable cut' },
+  { id: 'avalanche', label: 'Avalanche on the pass', icon: '🏔️', cmd: 'avalanches show' },
+  { id: 'resort', label: 'Go to the ski resort', icon: '🏘️', cmd: 'resort go' },
+]) {
+  registerGodItem({
+    id: `alpine.${it.id}`,
+    tab: 'world',
+    section: 'Alpine',
+    label: it.label,
+    icon: it.icon,
+    feature: NAME,
+    kind: 'button',
+    command: it.cmd,
+    onPress: () => {
+      const ctx = ctxRef;
+      if (!ctx) return;
+      const out = ctx.commands.exec(it.cmd);
+      ctx.events.emit('toast', { text: out.split('\n')[0].slice(0, 120), ms: 2600 });
+    },
+  });
+}
+
 registerCodex({
   id: 'B04',
   title: 'Alpine peaks',
@@ -771,8 +806,8 @@ registerCodex({
   feature: NAME,
   controls: {
     pc: 'No new keys: Tab → Teleport → Biomes → Alpine peaks, or Places → Ski resort / Ski jump / Cable car / Summit. Drive onto the ski jump\'s gate (or type skijump), hold W + Shift: the in-run pushes you to ~210 km/h and the lip throws you over the valley. Shoot the cable-car rope or clip it with a plane: the cabins fall. Bomb a snow slope above a road: avalanche.',
-    pad: 'No new buttons: GOD → Teleport → Places → Ski resort / Ski jump. RT + A (turbo) down the in-run.',
-    phone: 'No new buttons: ☰ GOD → Teleport → Places → Ski resort / Ski jump. GAS + TURBO down the in-run.',
+    pad: 'No new buttons: GOD → World → Alpine (car on the ski jump, cut the cable car, avalanche on the pass) or GOD → Teleport → Places → Ski resort / Ski jump. RT + A (turbo) down the in-run.',
+    phone: 'No new buttons: ☰ GOD → World → Alpine (car on the ski jump, cut the cable car, avalanche on the pass) or ☰ GOD → Teleport → Places → Ski resort / Ski jump. GAS + TURBO down the in-run.',
   },
   tryIt: 'time 15:00; weather clear; skijump; turbo on; gas',
 });

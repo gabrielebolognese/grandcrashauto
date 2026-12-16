@@ -1,5 +1,5 @@
 // Entry for alpinebench.mjs (bundled by rolldown, run in Node). Not part of the game bundle.
-// B04 sites with the alps forced: node src/terrain/smoke/alpinebench.mjs [cells=6] [zones]
+// B04 sites with the alps forced: node src/terrain/smoke/alpinebench.mjs [cells=6] [zones|-] [i0=5] [j0=-8]
 import { CONFIG } from '../../config';
 import { resetHeightCaches } from '../gen/height';
 import { ALPINE_SITES, avalancheZonesInRect, resortSite } from '../gen/alpineSites';
@@ -11,7 +11,7 @@ export async function main(args: string[]): Promise<void> {
   resetHeightCaches();
   installAlpineSites();
   const seed = CONFIG.game.seed;
-  const i0 = 5, j0 = -8;
+  const i0 = Number(args[2] ?? 5), j0 = Number(args[3] ?? -8);
   let found = 0, jumps = 0, cables = 0, t = 0;
   for (let j = j0; j < j0 + n; j++) {
     for (let i = i0; i < i0 + n; i++) {

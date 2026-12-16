@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 636 · 2026-12-17
+Endpoint version: 637 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -732,8 +732,8 @@ alpenglow at dusk, more stars at night, light spindrift. Weather: mostly clear, 
   floor, balconies with flower boxes, shutters, windows that glow at night, snow on the roofs up high) between two
   5-storey hotels, street lamps. Chalets and hotels collapse (D03: walls and roofs, hotels floor by floor, slow-mo).
 - **THE CAR SKI JUMP** (every resort): a gate platform with a start hut and a red START arch on a steel tower, a 35°
-  icy in-run, a 170 m transition and a 22° lip, ~276 m of deck on trestles down the valley wall, the landing hill
-  falling toward the village. **The in-run pushes the car toward 210 km/h**; leave the lip and you fly 250–350 m over
+  icy in-run, a 170 m transition and a 22° lip, ~276 m of deck on trestles down the valley wall (floodlights at
+  night), the landing hill falling toward the village with distance lines every 50 m (100–350 m, the 300 m line red). **The in-run pushes the car toward 210 km/h**; leave the lip and you fly 250–350 m over
   the valley (take-off slow-mo when the camera is close; the landing is judged: distance, height over the ground, the
   hill record — or you land in the village). Trestles, tower and deck pieces are D03: blast two trestles under a
   piece and it drops, the tower takes the platform with it.
@@ -748,7 +748,8 @@ alpenglow at dusk, more stars at night, light spindrift. Weather: mostly clear, 
 - **Dams**: S08 builds the concrete arch dams on the glacial lakes above the valleys (`dam go`, `dam break`).
 
 No new keys: Tab → Teleport → Biomes → Alpine peaks, or Places → Ski resort / Ski jump / Cable car / Summit (pad GOD →
-Teleport, phone ☰ GOD → Teleport). Destruction persists through R; Tab → World → Restore destruction rebuilds the
+Teleport, phone ☰ GOD → Teleport). Tab → World → Alpine: Car on the ski jump · Cut the cable car · Avalanche on the
+pass · Go to the ski resort (one tap on phone / pad). Destruction persists through R; Tab → World → Restore destruction rebuilds the
 resort (chalets, jump, ropes and cabins).
 
 | Command | Example / what it prints |
@@ -8390,6 +8391,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v637 · 2026-12-17:** Tab → World → Alpine puts your car on the ski jump's gate, cuts the cable car or sets off an avalanche on the pass. The jump's landing hill now has distance lines every 50 m (the 300 m line is red) and its side walls show from the deck.
 
 - **v636 · 2026-12-17:** The leak.mjs torture loops now run with an empty sky, re-check a failing end sample and list the src lines holding the heap since the baseline (perf/leak-<mode>.json 'retained'). Dev tooling only, nothing changes in game.
 

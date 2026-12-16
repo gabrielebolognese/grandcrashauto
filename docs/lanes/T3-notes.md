@@ -636,6 +636,47 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   globs prepended + sorted like Vite) → BOOT CRASH (exit 1) on a read of an uninitialised binding, LATENT per cycle
   entry, `--cycles`, `--trace src/x.ts`, `--root DIR` (git archive). History: v324 OK, v325–v355 crash, v356 OK.
 
+- **B04 Alpine peaks** (2026-12-17, v630+): def `defs/b04-alpine.ts` (W06 height/shade kept) + pure `gen/alpineSites.ts`
+  (noise-only imports; sampler `gen/alpineSitesSampler.ts`, installed by gen/scatter.ts + the live module; reset from
+  resetHeightCaches) + live module `src/features/biome-alpine/` (feature `alpine`, postVehicle).
+  - Def: scatter = legacy pine + recipe `larch` (leafTint, gold stands via tintsLin) in the shade's forest patches
+    (`forestAmt` = the shade's fbm-900 expression, so trees sit on pine-coloured ground), legacy bush (dwarf pines at the
+    tree line), boulder (scree), recipe `outcrop` (rock), `marker` / `fence` (solid → structures batch) near resorts,
+    cluster `hut` (builder `chalet`, real gable triangles). Every mask × `alpineClear`. Sky / fog / weather / ambience /
+    road (R02 ref id 'alpine': snowPoles, yellow centre) / water / fauna (cow) / landmarks (+rockSpire, stoneViaduct).
+  - Sites: resort per 12 km cell (85 %): 6×6 grid of the middle half → flattest alpine floor 650–2,050 m with ≥ 380 m
+    of mountain within 1.9 km → 3×3 refine. Street along the contour, 12–20 chalets both sides + 2 hotels at the ends.
+    Ski jump: 16 bearings × ground every 100 m to 1.4 km, lip 240–860 m out, the deck profile (`jumpDeck`: platform 16
+    → top arc R30 → 100 m at 35° → bottom arc R170 → 22° lip, `JUMP_LEN` ≈ 276 m) must clear the ground by 3 m; score
+    = landing fall − tower − lip height; best 3 verified every 20 m. Cable: 24 bearings × 1.5/2/2.5 km peaks, profile
+    of 24 samples, pylons on the 3 biggest bumps (≥ 4 samples apart), clearance ≥ 12 m per span sample. Zones: 2 km
+    cells, 8×8 jittered samples, snow line 2,200 ± 150, 28–45°, fall line walked in 60 m steps (≥ 300 m), best 3.
+    Bench: `node src/terrain/smoke/alpinebench.mjs [cells] [zones|-] [i0] [j0]` (forces alpine; seed 1337 5×5 from
+    (5,−8): 12 resorts, 12 jumps, 8 cables, ~15 ms/cell; near the city (0,−1) "Alder Valley" at 5.4 km).
+  - Live: `ResortRt` (resort.ts) builds in slices (village → jump → cable → finish) into ONE BatchedMesh via `Plan`
+    (plan.ts: Kit geometry anchor-relative, instance ids = plan order) using B14-b's `Kit` / `Batch` (glow material:
+    windows / lamps glow at night) + ONE fixed body with every cuboid; D03 `register` per chalet (walls + roof), hotel
+    (floor segments + roof), the jump (deck pieces on trestles + tower: links share load, neighbours 0.2), pylons, stations.
+    Origin shift mid-build: `finish` subtracts the offset delta from the plan's LOCAL data. Ground = pure natural sampler
+    (`alpineGround`) — never `world.groundHeightAt` for a resort kilometres away (cold corridor fetches).
+  - skijump.ts: deck colliders = one slab per 4 m step at its pitch + tall rail boxes per piece; `JumpJudge` (fixed:
+    in-run assist toward 58 m/s, ≤ 7 m/s² along the tangent; off the lip → slow-mo 0.45 for 1.1 s near the camera; the
+    vehicle's `stunt` landing event → distance / max agl / record in `ctx.save.feature('alpine')`); distance lines.
+  - cablecar.ts: 97 points per rope (24 per span, parabolic sag 3.5 %), jig-back schedule (cosine ease, 6 m/s peak,
+    12 s dwell), cabins = kinematic bodies (mass via collider setMass) + batch instances, pendulum swing. Rope colliders
+    are G.PROP members filtering only G.DEBRIS (weapon rays hit them, cars / planes don't) bound to a D01 destructible
+    (hp Infinity, parts every 25 m, hp 45) → `onPartDestroyed` = snap. Snap = verlet ropes (pins at standing supports,
+    the cut constraint gone, ground from the pure sampler, 14 s) + cabins dynamic → impact (D01 + debris + dust) →
+    Fixed after 20 s. Snag: the focus within 5 m of a rope at > 22 m/s. Cleanup of the rope body / D01 is DEFERRED to
+    the next update (snap runs inside D01 callbacks). Ropes = a child Mesh of the batch (anchor-relative).
+  - avalanche.ts: zones scanned every 4 s around you (3 km); `impact` strength ≥ 0.55 inside a zone → E05
+    `slides.start` (cooldown 90 s); E05 refuses / is off → white dust wall fallback. Explosions stay E05's trigger.
+  - Commands `alpine [dam|avalanches]`, `resort [go|list|summit]`, `skijump [view]` (alias ski), `cable
+    [info|go|station|cut]` (aliases cablecar, gondola), `avalanches [list|go|now|show]`; places alpine.resort / skijump /
+    cablecar / summit (showcase search via `wantShowcase` when none is known); target words skijump / ski jump /
+    cablecar / gondola / cable / resort / chalet / village / summit + aim provider; God → World → Alpine (4 buttons);
+    Codex B04; gca.json().features.alpine; fragment B04.md. `avalanche` is E05's alias (crosshair), `dam` is S08's.
+
 ## Gotchas
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
   re-declare it in a chain() injection of a hazed material (river + lake did → 'redefinition', program invalid,
@@ -702,6 +743,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   → `farmMaskAt`). Companion pairing relies on equal ranks: a rule with `attach` places rank 0 (structures ignore the
   quality density, the companion bucket must too).
 
+- B04: the ski-jump deck's side walls / caps must face the track (inner) / away (outer) / up: Kit.quad windings were
+  inverted once (invisible walls from the deck). Never unregister a D01 destructible or remove its colliders' body
+  inside its own onHit / onPartDestroyed (defer to the next update).
+
 ## Decisions (W03)
 - The forced biome stays `CONFIG.terrain.rings.force` (W02's field reads it); `CONFIG.terrain.biomes` holds the
   W03 knobs + `forceWave` + `genVersion`. God-menu choice always uses the wave (cinematic default).
@@ -739,6 +784,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- B04 follow-ups: resort chalets / hotels have no D02 interiors (D03 boxes only); no access road to the ski jump gate
+  (`skijump` places you there; R01 spurs could lead to the resort); the cable car has no ride mode (no camera in a cabin);
+  `scripts/scenarios/b04.mjs` not written (user rule: no scenario scripts); S08 picks its own dams (no B04-specific
+  250 × 600 m dam above a resort); 4 of 12 bench resorts have no cable car (no clear 1.5–2.5 km line); far silhouettes
+  of the jump (W04) not done; cows / cowbells are data for C05 / F11.
 - **W05 follow-ups:** near band is still one InstancedMesh per landmark type (≤ 2.5 km: few). `landmark random` beyond
   30 km computes the cell on the main thread (corridor fetch: can hitch on a cold region). Lake City ferry line /
   airport climb-out / city sea front are kept clear (lattice `blocksLane`). W05-b: pads have no own ground style

@@ -617,7 +617,10 @@ export function alpineClear(ax: number, az: number, seed: number): number {
   if (J2) {
     const qx = ax - J2.gx, qz = az - J2.gz;
     const t = qx * J2.dx + qz * J2.dz;
-    if (t > -18 && t < J2.len + 10 && Math.abs(-qx * J2.dz + qz * J2.dx) < ALPINE_SITES.jump.width / 2 + 9) return 0;
+    const l = Math.abs(-qx * J2.dz + qz * J2.dx);
+    if (t > -18 && t < J2.len + 10 && l < ALPINE_SITES.jump.width / 2 + 9) return 0;
+    // the landing hill: a cleared strip 380 m beyond the lip (its distance lines stand at ±19 m)
+    if (t >= J2.len + 10 && t < J2.len + 380 && l < 24) return 0;
   }
   const K = s.cable;
   if (K) {
