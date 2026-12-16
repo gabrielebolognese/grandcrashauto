@@ -820,3 +820,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   its own uniforms (uGBand fade window, uGDither half); all bands already share the one program 'terrain-giant-v3',
   and every (model, band) InstancedMesh is one draw whatever its material. Materials are now named
   `terrain.giant.<band>: per-band uniforms` (same convention as the plane's per-plane material) so the flag explains itself.
+
+- ASK-T1-mxqq4s49 (phone tour: terrain 58–104k tris on hero / heli / ship screens): terrainViewDistance already scaled
+  by quality.mobileScale.view, but the LOD radius, the flying growth (altitudeView) and its 9 km cap did not.
+  `CONFIG.terrain.mobile` (phones only, every preset): lodRadiusMul 0.7 (≈ half the tiles per quadtree ring),
+  altitudeView 1.0, maxViewDistance 5500, scatter radius × 0.8, tree LOD band edges (lod0/lod1) × 0.75
+  (Terrain.update lod0/viewDist, Scatter.radius()/bandMul()). Re-measure with T1's phone tour; tune live in ?debug.

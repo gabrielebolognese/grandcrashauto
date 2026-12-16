@@ -1834,6 +1834,10 @@ export const CONFIG = {
     maxTiles: 420, // render-tile slots in the terrain BatchedMesh
     altitudeView: 1.6, // view distance × (1 + this × altitude/1000) when flying
     maxViewDistance: 9000, // m cap (flying)
+    // Z07-b phone far-LOD step (quality.isMobile, every preset): finer levels hand over sooner (tiles per ring ×
+    // lodRadiusMul²), flying views grow slower and stop earlier, trees switch to low / impostor bands sooner.
+    // Phone tour measured 58–104k terrain tris on the hero / heli / ship screens (frame budget 300k).
+    mobile: { lodRadiusMul: 0.7, altitudeView: 1.0, maxViewDistance: 5500, scatterRadiusMul: 0.8, scatterBandMul: 0.75 },
     selectEvery: 2, // frames between quadtree re-selections
     uploadBudgetMs: 2.6, // main-thread budget per frame for uploads / colliders / scatter rebuilds
     colliderRadius: 300, // m around the focus with heightfield colliders (128 m chunks, 2 m cells)

@@ -1538,7 +1538,13 @@ export class ScatterRenderer {
   private radius(): number {
     const lvl = this.ctx.quality.level;
     const R = CONFIG.terrain.scatter.radius;
-    return lvl === 'low' ? R.low : lvl === 'high' ? R.high : R.medium;
+    const r = lvl === 'low' ? R.low : lvl === 'high' ? R.high : R.medium;
+    return this.ctx.quality.isMobile ? r * CONFIG.terrain.mobile.scatterRadiusMul : r; // Z07-b phone far-LOD step
+  }
+
+  /** Z07-b: tree LOD band edges (phones switch to low / impostor trees sooner). */
+  private bandMul(): number {
+    return this.ctx.quality.isMobile ? CONFIG.terrain.mobile.scatterBandMul : 1;
   }
 
   /** W03: draw radius of a biome model (quality-scaled). */
@@ -1552,7 +1558,8 @@ export class ScatterRenderer {
   private code(t: number, d: number): number {
     if (d > this.modelRadius(t)) return 3;
     const S = CONFIG.terrain.scatter;
-    return d < S.lod0 ? 0 : d < S.lod1 ? 1 : 2;
+    const k = this.bandMul();
+    return d < S.lod0 * k ? 0 : d < S.lod1 * k ? 1 : 2;
   }
 
   /** cam* ABSOLUTE; groundY = ground under the camera. */
@@ -1742,13 +1749,14 @@ export class ScatterRenderer {
     c.dist = d;
     if (!c.data) return;
     c.lastUsed = this.frame;
-    const band = d < S.lod0 ? 0 : d < S.lod1 ? 1 : d < R ? 2 : 3;
+    const k = this.bandMul();
+    const band = d < S.lod0 * k ? 0 : d < S.lod1 * k ? 1 : d < R ? 2 : 3;
     let mask = 0;
     if (band < 3) {
       mask |= BIT(band) | BIT(3 + band);
     }
     if (d < S.bushRadius) mask |= BIT(6);
-    if (d < S.lod1 + 60) mask |= BIT(7);
+    if (d < S.lod1 * k + 60) mask |= BIT(7);
     if (d < S.fenceRadius) mask |= BIT(8);
     const inStruct = d2 < S.structureRadius;
     if (inStruct) mask |= BIT(9);

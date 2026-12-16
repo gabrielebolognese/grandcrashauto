@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 601 · 2026-12-16
+Endpoint version: 602 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7888,6 +7888,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v602 · 2026-12-16:** Phones now draw distant terrain and trees with coarser detail (smaller fine-detail ring, slower view growth when flying, cap 5.5 km), cutting terrain triangles on hero / heli / ship views. Desktop is unchanged.
 
 - **v601 · 2026-12-16:** R06: at wanted 3 roadblocks wait across the road ahead (smash through: barriers and cones fly); after huge blasts, plane crashes and pileups a fire truck, ambulance and cruiser race in, park around the wreck and firefighters hose the fires out; at wanted 4 a police chopper sweeps a searchlight over you at night, a news chopper circles big crashes. Try: wanted 3, roadblock, emergency, newschopper.
 

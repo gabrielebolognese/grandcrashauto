@@ -373,10 +373,14 @@ export class Terrain implements ITerrain {
     this.updateRegionalBase(camX, camZ);
     const aglV = Math.max(camY - this.groundUnderCam, 0.7 * (camY - this.regionalBase));
     const alt = Math.max(0, aglV - 60);
-    this.viewDist = Math.min(T.maxViewDistance, (q.terrainViewDistance ?? 2200) * (1 + (T.altitudeView * alt) / 1000));
+    // Z07-b: phones get a far-LOD step (slower altitude growth, lower cap, coarser rings)
+    const mob = this.ctx.quality.isMobile ? T.mobile : null;
+    const altView = mob ? mob.altitudeView : T.altitudeView;
+    const maxView = mob ? Math.min(T.maxViewDistance, mob.maxViewDistance) : T.maxViewDistance;
+    this.viewDist = Math.min(maxView, (q.terrainViewDistance ?? 2200) * (1 + (altView * alt) / 1000));
     const lvl = this.ctx.quality.level;
     this.horizonM = horizonDistance(lvl, aglV);
-    const lod0 = lvl === 'low' ? T.lodRadius.low : lvl === 'high' ? T.lodRadius.high : T.lodRadius.medium;
+    const lod0 = (lvl === 'low' ? T.lodRadius.low : lvl === 'high' ? T.lodRadius.high : T.lodRadius.medium) * (mob ? mob.lodRadiusMul : 1);
 
     this.profT = performance.now();
     this.pool.pump(budgetMs);
