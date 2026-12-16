@@ -104,7 +104,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     kill tally (save `shootdown.kills`), command `shootdown` (+ alias `intercept`, `setup` = Codex demo), agent
     state `intercept`, Codex P02, god item Weapons → Jets. Map card "✈ Shoot down" = marked T7 hook in MapScreen.
   - Decision: CLOSE lateral steering is a PD law on the slot line (offset → wanted sideways speed → bank ≤ 50°), not
-    the spec's bearing-to-carrot (underdamped at slot distances); the carrot only sets the height.
+    the spec's bearing-to-carrot (underdamped at slot distances); the carrot only sets the height. PURSUE → CLOSE also
+    needs the flight path within 60° of its line (or < 1.5 km); in CLOSE, > 72° off its line = bankTo(carrot) first.
+  - Head-on: the conversion point is lead-compensated (straight line in its frame) + a break-out sideways inside
+    passR 2.5 km when < passMin 600 m off its line. Ahead of it flying its way: slow beside its line, let it pass.
+  - L while intercepting: retargets onto a plane within 5° of the view centre (label "L → …"), else cancels. TOO LOW
+    → a 💥 RAM IT context button for 6 s (`jet.ramOffer`).
 
 ## Gotchas
 - Weapon blasts WITH F01 (live since v43): `Weapons.damage` → `ctx.fx.blast` with impulse = Δv (impulse /
