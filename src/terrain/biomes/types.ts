@@ -130,7 +130,7 @@ export interface ModelPart {
   minor?: boolean;
 }
 
-/** A scatter model: primitives or a named builder (`src/terrain/models/builders/<name>.ts`). */
+/** A scatter model: primitives or a named builder (`src/terrain/models/builders/<name>.ts`, imports `../parts`). */
 export interface ModelRecipe {
   parts?: ModelPart[];
   builder?: string;

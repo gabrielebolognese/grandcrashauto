@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import { TITAN } from '../../titans/lattice';
 import { Geo, blobGeo, trunkGeo } from '../../titans/mesh';
-import { defineModelBuilder } from '../recipe';
+import { defineModelBuilder } from '../parts';
 
 /**
  * B16 · `builder: 'titanTree'`: a whole titan at recipe scale (`recipe.height` tall, base radius 4.5 % of it), trunk

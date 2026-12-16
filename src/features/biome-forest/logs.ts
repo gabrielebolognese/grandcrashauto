@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
-import { LOG, logGeometry } from '../../terrain/models/builders/logpile';
+import { LOG, logGeometry } from '../../terrain/models/logGeo';
 import { CFG } from './config';
 
 /**

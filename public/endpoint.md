@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 390 · 2026-12-16
+Endpoint version: 391 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5375,6 +5375,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v391 · 2026-12-16:** No gameplay change: terrain model builders no longer import the module that loads them (the loop behind the v325-v355 loading-screen hang in the dev preview), and node src/terrain/smoke/cycles.mjs now flags any import cycle that would freeze the loading screen.
 
 - **v390 · 2026-12-16:** Become ▸ Machines ▸ Bramble Furrow: a farm tractor with a 4 m plough (V drops it: furrows, flying clods). Tank turrets now blow off their ring when the tank dies or the turret takes heavy fire: a 12 t burning turret flies 20 m up and crashes down. Try: farms go; machine tractor; machine plough down; gas 8
 

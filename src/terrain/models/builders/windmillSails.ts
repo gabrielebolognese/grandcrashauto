@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import { SAILS_SPAN } from '../farmDims';
-import { defineModelBuilder, partsGeometry } from '../recipe';
+import { defineModelBuilder, partsGeometry } from '../parts';
 import { sailsParts } from './windmill';
 
 /** B02 · `builder: 'windmillSails'` (`mat: 'rotor'`): four sails 21 m across at scale 1 (`recipe.height` = span). */

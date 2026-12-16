@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import { Geo } from '../../titans/mesh';
 import { deckGeo } from '../../titans/city';
-import { defineModelBuilder } from '../recipe';
+import { defineModelBuilder } from '../parts';
 
 /**
  * B16 · `builder: 'canopyDeck'`: a canopy-city ring deck at recipe scale (`recipe.height` = outer radius) around a

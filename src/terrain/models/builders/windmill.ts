@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import type { ModelPart } from '../../biomes/types';
 import { WINDMILL_HEIGHT } from '../farmDims';
-import { defineModelBuilder, partsGeometry } from '../recipe';
+import { defineModelBuilder, partsGeometry } from '../parts';
 
 /**
  * B02 · `builder: 'windmill'`: an old smock mill at recipe scale (the cap top at `recipe.height`, 19.5 m at scale 1):

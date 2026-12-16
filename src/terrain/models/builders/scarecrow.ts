@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import type { ModelPart } from '../../biomes/types';
-import { defineModelBuilder, partsGeometry } from '../recipe';
+import { defineModelBuilder, partsGeometry } from '../parts';
 
 /**
  * B02 · `builder: 'scarecrow'` (2.4 m at scale 1): a post and crossbar, a plaid shirt with stuffed sleeves, a sack

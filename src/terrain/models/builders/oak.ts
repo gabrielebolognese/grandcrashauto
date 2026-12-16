@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Rng } from '../../../core/rng';
 import type { ModelPart } from '../../biomes/types';
 import { Geo } from '../../scatterModels';
-import { defineModelBuilder, partsGeometry } from '../recipe';
+import { defineModelBuilder, partsGeometry } from '../parts';
 
 /**
  * B03 · `builder: 'oak'`: a broad temperate oak, 15 m at scale 1 (base at y = 0): a stout dark trunk, two crooked

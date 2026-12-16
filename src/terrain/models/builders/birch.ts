@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Rng } from '../../../core/rng';
 import type { ModelPart } from '../../biomes/types';
 import { Geo } from '../../scatterModels';
-import { defineModelBuilder, partsGeometry } from '../recipe';
+import { defineModelBuilder, partsGeometry } from '../parts';
 import { octa } from './oak';
 
 /**

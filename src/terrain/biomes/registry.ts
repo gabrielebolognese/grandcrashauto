@@ -9,6 +9,10 @@ import type { BiomeDef, Ring } from './types';
  */
 
 const mods = import.meta.glob<{ default: BiomeDef }>('./defs/*.ts', { eager: true });
+// BIOMES below reads every def's `default` at import time. Safe only while no def imports (even indirectly) this
+// registry or a module that does (gen/height, gen/field, …): that cycle would stop the dev server at the loading
+// screen the day a feature imports a def's helper first (the recipe.ts ↔ builders bug, v325–v355). Put what a def and
+// live code share in a leaf (like gen/violet.ts); after import changes run `node src/terrain/smoke/cycles.mjs`.
 
 function collect(): BiomeDef[] {
   const list: BiomeDef[] = [];

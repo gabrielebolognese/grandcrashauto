@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
-import { LANTERN_H0, LANTERN_POD_R, LANTERN_PODS } from '../../terrain/models/builders/lanternTree';
+import { LANTERN_H0, LANTERN_POD_R, LANTERN_PODS } from '../../terrain/models/lanternDims';
 import { CFG } from './config';
 import type { PollenTrail } from './pollenTrail';
 

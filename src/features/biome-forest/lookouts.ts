@@ -4,7 +4,7 @@ import { CONFIG } from '../../config';
 import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { FOREST_SITES, lookoutSite, peekLookout, type LookoutSite } from '../../terrain/gen/forestSites';
-import { LOOKOUT, lookoutGeometry } from '../../terrain/models/builders/lookout';
+import { LOOKOUT, lookoutGeometry } from '../../terrain/models/lookoutGeo';
 import type { DamageHit, DestructibleHandle } from '../damage/types';
 import { CFG } from './config';
 

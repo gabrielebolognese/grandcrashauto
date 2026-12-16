@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import { Geo, blobGeo, limbGeo } from '../../titans/mesh';
-import { defineModelBuilder } from '../recipe';
+import { defineModelBuilder } from '../parts';
 
 /**
  * B16 · `builder: 'titanLimb'`: one titan limb at recipe scale (`recipe.height` = its length along +X), a lofted

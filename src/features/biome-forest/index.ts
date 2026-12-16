@@ -15,7 +15,7 @@ import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
 import { len2 } from '../../core/math';
 import { installForestSites as installSampler } from '../../terrain/gen/forestSitesSampler';
-import { LOOKOUT } from '../../terrain/models/builders/lookout';
+import { LOOKOUT } from '../../terrain/models/lookoutGeo';
 import { Camps } from './camps';
 import { CFG } from './config';
 import { ForestFire } from './fire';

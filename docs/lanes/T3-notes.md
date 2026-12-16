@@ -397,7 +397,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `pillars [go|topple]`; places violet.walkway / lodge / dome / arch / pillars (searched only within 6 km of violet,
     cached); Codex B14-b; gca.json().features.violet.structures; fragment B14-b.md. Smoke `?biome=violet` clean.
 
+- **IN boot order** (2026-12-16, lead FYI after v356): builders import `models/parts.ts` (LEAF: defineModelBuilder,
+  partsGeometry, randFor; three + types only), never recipe.ts → the recipe ↔ builders cycle is gone. recipe.ts keeps
+  the lazy `builders()` map + re-exports the old names (compat). Shared constants live in leaves beside it, never in
+  builders/: `logGeo.ts` (LOG, PILE_*, logGeometry, pileLayout), `lookoutGeo.ts` (LOOKOUT, BeamGeo, lookoutGeometry),
+  `lanternDims.ts` (LANTERN_*, branches), farmDims.ts. `node src/terrain/smoke/cycles.mjs` (4 s, static): replays the
+  native ES-module evaluation from main + dynamic imports + workers (oxc transform = the build's import elision, eager
+  globs prepended + sorted like Vite) → BOOT CRASH (exit 1) on a read of an uninitialised binding, LATENT per cycle
+  entry, `--cycles`, `--trace src/x.ts`, `--root DIR` (git archive). History: v324 OK, v325–v355 crash, v356 OK.
+
 ## Gotchas
+- Import cycles (TDZ at boot): the :5999 preview is the Vite DEV server (native ESM: reading a cycle partner's
+  let/const/class/default before it evaluated THROWS → stuck at 0 %). `vite build` (smoke, perf, Netlify) turns every
+  top-level binding into `var` (undefined, silent): smoke runs never see it. Never read a glob member or a cycle
+  partner at module top level; registry.ts (BIOMES) does, so defs must never import (even indirectly) the registry.
+  Feature folders load alphabetically (loadFeatures glob) before Terrain: a feature's direct import enters a cycle first.
 - B03: the forest def's masks call `forestClear` → `sampleTerrain` inside a scatter mask (memoized per 2.5/4 km cell).
   Safe because ruleCandidate consumes INFO before the masks and height.ts' scratch is per call; never call it from a
   def's `height()`. A leafTint model needs green-dominant leaves and r ≥ g bark (the shader's test).

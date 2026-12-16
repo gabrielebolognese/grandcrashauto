@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { defineModelBuilder } from '../recipe';
+import { defineModelBuilder } from '../parts';
 
 /**
  * B03 · `builder: 'fern'`: a low fan of arching fronds (1.1 m at scale 1): six kites, each rising from the centre and

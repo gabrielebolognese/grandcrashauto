@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { defineModelBuilder } from '../recipe';
+import { defineModelBuilder } from '../parts';
 
 /**
  * W03 example builder: a cluster of 5–7 leaning hexagonal crystal shards with pointed tips (`builder: 'shardCluster'`).

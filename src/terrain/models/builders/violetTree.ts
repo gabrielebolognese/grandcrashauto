@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import type { ModelPart } from '../../biomes/types';
 import { GLOW, VIOLET } from '../../gen/violet';
-import { defineModelBuilder, partsGeometry } from '../recipe';
+import { defineModelBuilder, partsGeometry } from '../parts';
 
 /**
  * B14 · `builder: 'violetTree'`: the round violet tree of the violet forest, 16 m at scale 1 (base at y = 0): an

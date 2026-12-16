@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import type { ModelPart } from '../../biomes/types';
 import { SILO_BODY, SILO_RADIUS_RATIO, SILO_ROOF, SILO_SECTIONS } from '../farmDims';
-import { defineModelBuilder, partsGeometry } from '../recipe';
+import { defineModelBuilder, partsGeometry } from '../parts';
 
 /**
  * B02 · `builder: 'silo'`: a corrugated steel grain silo, `recipe.height` tall (24 m at scale 1, radius H / 8), base at
