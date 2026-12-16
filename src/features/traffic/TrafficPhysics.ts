@@ -33,6 +33,10 @@ const _pt = { x: 0.5, y: 0.5, z: 0.5 };
 const _pv = { x: 0.5, y: 0.5, z: 0.5 };
 const _pa = { x: 0.5, y: 0.5, z: 0.5 };
 const _pr = { x: 0.5, y: 0.5, z: 0.5, w: 1 };
+/** Beyond this (m from the focus) no car turns dynamic: no ground collider out there (blast / crush use 420 m). */
+const PHYS_FAR2 = 430 * 430;
+/** R04 under fire: gun rays waiting to mark the cars they pass (ABSOLUTE origin xyz, unit dir xyz) */
+const RAY_CAP = 8;
 
 export class TrafficPhysics {
   private slots: Slot[] = [];
@@ -62,9 +66,24 @@ export class TrafficPhysics {
   onBlast: ((x: number, y: number, z: number, r: number) => void) | null = null;
   /** A physical traffic car took a heavy hit (its damage already added): carrier spill, tanker leak, explosions. */
   onHeavyHit: ((i: number, force: number) => void) | null = null;
+  /**
+   * R04 under fire: cars a gun points at get a solid kinematic body even far beyond `kinR` (a rooftop minigun on the
+   * highway 500 m away), so the rounds hit them instead of passing through to the road. hotT = sim time the mark
+   * holds to, hotW = how close to the line (0 = aimed at: lock / aim override) → the best `hotCap` cars get bodies.
+   */
+  hotT: Float32Array;
+  private hotW: Float32Array;
+  hotCap = 16;
+  nHot = 0;
+  private rays = new Float64Array(RAY_CAP * 6);
+  private nRays = 0;
+  private hotList: number[] = [];
+  private byHot = (a: number, b: number): number => this.hotW[a] - this.hotW[b];
 
   constructor(private ctx: GameContext, private sim: TrafficSim) {
     const n = sim.cap;
+    this.hotT = new Float32Array(n);
+    this.hotW = new Float32Array(n);
     this.carSlot = new Int32Array(n).fill(-1);
     this.qx = new Float32Array(n);
     this.qy = new Float32Array(n);
@@ -172,6 +191,36 @@ export class TrafficPhysics {
     s.body.setAngvel(_tv, true);
   }
 
+  /**
+   * R04 under fire: a blown tyre on side `side` (+1 = the car's right, −1 = its left). The car turns physical with its
+   * lane speed, lurches toward the flat, yaws round and (fast, one in three) rolls. False = no body for it (far / full).
+   */
+  spinOut(i: number, side: number): boolean {
+    const sim = this.sim;
+    if (!(sim.flags[i] & F_ALIVE) || sim.flags[i] & F_PHYS) return false;
+    const yw = sim.yaw[i], sp = sim.v[i];
+    if (!this.wake(i)) return false;
+    const idx = this.carSlot[i];
+    const s = idx >= 0 ? this.slots[idx] : null;
+    if (!s || !s.dynamic) return false;
+    const fx = Math.sin(yw), fz = Math.cos(yw);
+    const rx = -fz, rz = fx; // right = (-cos yaw, 0, sin yaw)
+    const lat = side * (1.8 + Math.random() * 1.6);
+    const lv = s.body.linvel(_pv);
+    _tv.x = lv.x + rx * lat;
+    _tv.y = lv.y + 0.4 + Math.random() * 0.6;
+    _tv.z = lv.z + rz * lat;
+    s.body.setLinvel(_tv, true);
+    // yaw toward the flat (right flat → nose swings right = negative yaw rate) + a roll about the nose
+    const wy = -side * (1.3 + Math.random() * 1.4);
+    const wr = side * Math.min(2.6, sp * 0.07) * (Math.random() < 0.35 ? 1 : 0.3);
+    _tv.x = fx * wr;
+    _tv.y = wy;
+    _tv.z = fz * wr;
+    s.body.setAngvel(_tv, true);
+    return true;
+  }
+
   private releaseSlot(idx: number): void {
     const s = this.slots[idx];
     if (!s) return;
@@ -201,6 +250,7 @@ export class TrafficPhysics {
       this.releaseSlot(idx);
     }
     this.sim.flags[i] &= ~F_KIN;
+    this.hotT[i] = 0;
   }
 
   /** Teleport/aim the body at the sim pose (local coordinates). */
@@ -241,6 +291,8 @@ export class TrafficPhysics {
       const b = this.pendingBlasts.splice(0, this.pendingBlasts.length);
       for (let k = 0; k < b.length; k += 4) this.onBlast?.(b[k], b[k + 1], b[k + 2], b[k + 3]);
     }
+    // R04 under fire: the gun rays of this step mark the cars they pass (body-less ones → assign at once)
+    if (this.nRays) this.markHot();
     // (re)assign kinematic bodies to the nearest cars a few times per second
     this.assignT -= dt;
     if (this.assignT <= 0) {
@@ -279,23 +331,41 @@ export class TrafficPhysics {
     const sim = this.sim;
     const order = this.order;
     order.length = 0;
+    const hot = this.hotList;
+    hot.length = 0;
+    const now = sim.time;
     const r2 = this.kinR * this.kinR;
     for (let i = 0; i < sim.cap; i++) {
       const f = sim.flags[i];
       if (!(f & F_ALIVE)) continue;
       if (f & F_PHYS) {
         // frozen wrecks near the player get a sleeping dynamic body back (solid, wakes on contact)
-        if (this.carSlot[i] < 0 && sim.d2[i] < 40 * 40 && this.nPhys < this.capPhys) this.makePhysical(i, 0, 0, 0, true);
+        const si = this.carSlot[i];
+        if (si < 0 && sim.d2[i] < 40 * 40 && this.nPhys < this.capPhys) this.makePhysical(i, 0, 0, 0, true);
+        // under fire: a frozen wreck far away gets a kinematic body where it lies (shoot it up)
+        else if (this.hotT[i] > now && (si < 0 || !this.slots[si].dynamic)) hot.push(i);
         continue;
       }
+      if (this.hotT[i] > now) hot.push(i);
       if (sim.d2[i] < r2) order.push(i);
     }
     order.sort((a, b) => sim.d2[a] - sim.d2[b]);
     if (order.length > this.capKin) order.length = this.capKin;
-    // release kinematic bodies of cars that are no longer wanted
     const wanted = this.wantedMark;
     wanted.fill(0);
     for (const i of order) wanted[i] = 1;
+    // under fire: the best-aimed cars that don't already have a near body, up to hotCap more
+    if (hot.length > 1) hot.sort(this.byHot);
+    let nh = 0;
+    for (let k = 0; k < hot.length && nh < this.hotCap; k++) {
+      const i = hot[k];
+      if (wanted[i]) continue;
+      wanted[i] = 1;
+      hot[nh++] = i;
+    }
+    hot.length = nh;
+    this.nHot = nh;
+    // release kinematic bodies of cars that are no longer wanted
     for (let k = this.slots.length - 1; k >= 0; k--) {
       const s = this.slots[k];
       if (!s.dynamic && !wanted[s.car]) {
@@ -311,6 +381,69 @@ export class TrafficPhysics {
         sim.flags[i] |= F_KIN;
       }
     }
+    for (const i of hot) {
+      if (this.carSlot[i] >= 0) continue;
+      if (this.acquire(i, false)) {
+        this.nKin++;
+        // (a frozen wreck's body stays where it lies: the kinematic loop skips F_PHYS cars)
+        if (!(sim.flags[i] & F_PHYS)) sim.flags[i] |= F_KIN;
+      }
+    }
+  }
+
+  /** R04 under fire: a gun fired from `o` (LOCAL) along unit `d`: the cars near that line get solid bodies soon. */
+  addRay(o: THREE.Vector3, d: THREE.Vector3): void {
+    const k = (this.nRays < RAY_CAP ? this.nRays++ : RAY_CAP - 1) * 6;
+    const off = this.ctx.origin.offset;
+    const R = this.rays;
+    R[k] = o.x + off.x;
+    R[k + 1] = o.y;
+    R[k + 2] = o.z + off.z;
+    R[k + 3] = d.x;
+    R[k + 4] = d.y;
+    R[k + 5] = d.z;
+  }
+
+  /** R04 under fire: something aims right at car i (lock-on, the agent's aim): top priority for a body. */
+  markAimed(i: number): void {
+    const sim = this.sim;
+    if (!(sim.flags[i] & F_ALIVE)) return;
+    const was = this.hotT[i] > sim.time;
+    this.hotT[i] = sim.time + TRAFFIC.shoot.hotHold;
+    this.hotW[i] = 0;
+    if (!was && this.carSlot[i] < 0) this.assignT = Math.min(this.assignT, 0.02);
+  }
+
+  /** The pending rays mark every car within pad + t × cone of them (ahead of the muzzle, within hotRange). */
+  private markHot(): void {
+    const sim = this.sim;
+    const S = TRAFFIC.shoot;
+    const R = this.rays, nr = this.nRays;
+    this.nRays = 0;
+    const until = sim.time + S.hotHold;
+    const range = S.hotRange, cone = S.hotCone, pad = S.hotPad;
+    let need = false;
+    for (let i = 0; i < sim.cap; i++) {
+      if (!(sim.flags[i] & F_ALIVE)) continue;
+      const cx = sim.x[i], cy = sim.y[i] + 0.9, cz = sim.z[i];
+      let best = 9;
+      for (let k = 0; k < nr * 6; k += 6) {
+        const ex = cx - R[k], ey = cy - R[k + 1], ez = cz - R[k + 2];
+        const t = ex * R[k + 3] + ey * R[k + 4] + ez * R[k + 5];
+        if (t < -4 || t > range) continue;
+        const p2 = ex * ex + ey * ey + ez * ez - t * t;
+        const lim = sim.halfL[i] + pad + (t > 0 ? t * cone : 0);
+        if (p2 > lim * lim) continue;
+        const w = Math.sqrt(p2 > 0 ? p2 : 0) / lim;
+        if (w < best) best = w;
+      }
+      if (best > 1) continue;
+      // (the best line of a recent mark is kept while it holds: a sweep never demotes the car aimed at)
+      if (this.hotT[i] <= sim.time || best < this.hotW[i]) this.hotW[i] = best;
+      if (this.hotT[i] <= sim.time && this.carSlot[i] < 0) need = true;
+      this.hotT[i] = until;
+    }
+    if (need) this.assignT = Math.min(this.assignT, 0.02);
   }
   private wantedMark = new Uint8Array(0);
 
@@ -334,6 +467,8 @@ export class TrafficPhysics {
     if (!(sim.flags[i] & F_ALIVE)) return false;
     if (!this.ctx.physics?.world) return false;
     let idx = this.carSlot[i];
+    // (a far car under fire may hold a kinematic body: it never turns dynamic out there, no ground to land on)
+    if (sim.d2[i] > PHYS_FAR2 && !(idx >= 0 && this.slots[idx].dynamic)) return false;
     if (!(idx >= 0 && !this.slots[idx].dynamic) && this.nPhys >= this.capPhys) {
       if (!this.freezeOne()) return false;
       idx = this.carSlot[i];
@@ -433,7 +568,8 @@ export class TrafficPhysics {
         n++;
         continue;
       }
-      if (!(f & F_PHYS) || this.carSlot[i] < 0) {
+      // (a frozen wreck may hold a kinematic body while under fire: make it dynamic too)
+      if (!(f & F_PHYS) || this.carSlot[i] < 0 || !this.slots[this.carSlot[i]].dynamic) {
         if (!this.makePhysical(i, 0, 0, 0)) {
           if (!(f & F_PHYS)) sim.toWreck(i, fall);
           continue;

@@ -57,6 +57,40 @@ export const TRAFFIC = defineFeatureConfig('traffic', {
   convoy: { min: 3, max: 8, spacing: 25 },
   /** Fog: drivers only see obstacles within visibility × this. */
   fogSight: 1.0,
+  /**
+   * Bullets (X03 guns → TrafficApi.shoot): damage += dp / dpPerDmg / armour. Stages: windows burst → engine smoking
+   * (slower) → engine fire (the driver stops, hazards, horn stuck; it cooks off) → boom at 1. Tankers leak at `leakAt`.
+   */
+  shoot: {
+    dpPerDmg: 200,
+    /** buses, trucks, semis, car carriers take dp / heavyArmor; tankers dp / tankerArmor (the soft target) */
+    heavyArmor: 2.5,
+    tankerArmor: 1.4,
+    glassAt: 0.12,
+    smokeAt: 0.35,
+    /** the smoking engine: desired speed × this */
+    smokeSlow: 0.6,
+    fireAt: 0.7,
+    leakAt: 0.6,
+    /** a burning car goes up this long after it caught fire (s, min / max) even if nobody shoots it again */
+    cookOff: [4, 7] as [number, number],
+    /** a hit this low (m over the road) on a car faster than spinMinSpeed blows a tyre: it spins out (≤ 420 m) */
+    tyreY: 0.6,
+    spinMinSpeed: 9,
+    spinChance: 0.25,
+    /** cars that burn with a real fire emitter at once (fx has 8 for everything); the others just smoke */
+    maxBurning: 2,
+    /** cars smoking at once (oldest drop out) and how far from the camera their smoke is drawn (m) */
+    maxSmokers: 14,
+    smokeR: 420,
+    /** gun rays (weaponFired) give solid kinematic bodies to the cars they pass within pad + t × cone (m), held
+     *  `hold` s, up to `hotCap` cars beyond the usual kinematic ones (rooftop sniping at the far highway) */
+    hotCone: 0.035,
+    hotPad: 1.5,
+    hotHold: 1.6,
+    hotRange: 1600,
+    hotCap: { low: 8, medium: 16, high: 24 } as Record<'low' | 'medium' | 'high', number>,
+  },
   /** Debug: draw nothing / freeze sim. */
   paused: false,
 });

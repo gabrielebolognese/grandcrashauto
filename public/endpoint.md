@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 437 · 2026-12-16
+Endpoint version: 438 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3848,8 +3848,33 @@ Commands (`gca.do("…")`):
   of you on the nearest highway.
 - `pileup setup` — fog, rush-hour traffic on your highway and a jackknifed tanker across all lanes 400 m ahead: the
   cars behind can't stop in time.
-- State: `gca.json().features.traffic` = `{ cars, kinematic, physical, wrecks, crushed, pileup: { size }, density, near, neon, simMs, draws }`
-  (`crushed` = flattened cars still on the road).
+- `cars aim [tanker|truck|semi|bus|van|carrier|car|taxi|suv|any]` — points every mount of your CURRENT weapon at the
+  nearest live traffic vehicle of that kind (in front of you preferred, ≤ 1.2 km); the aim follows it as it drives.
+  Then `trigger 3`. Answers `aim: Tanker at 212 m — fire with "trigger 3" …` or `error: no tanker in traffic within
+  1.2 km …`. `aim off` gives the aim back.
+- State: `gca.json().features.traffic` = `{ cars, kinematic, physical, wrecks, crushed, pileup: { size }, density, near, neon, simMs, draws, shot }`
+  (`crushed` = flattened cars still on the road; `shot` = `{ hits, smoking, burning, booms, spins, hot }`: bullet
+  hits on traffic so far, cars smoking / burning now, cars your bullets blew up, tyre spin-outs, far cars made solid
+  by your aim right now).
+
+**Traffic under fire (X03 guns):** bullets wear traffic down. Every round adds damage (a 7.6 mm round ≈ 4 %; buses,
+box trucks, semis and car carriers take 2.5× less, tankers ~1.4× MORE: they are the soft target). Stages: ~12 % the
+windows burst (glass shards); 35 % the engine smokes from under the bonnet and the car slows down; 70 % flames come
+out of the engine, the driver stops on the shoulder with the hazards blinking and the horn stuck, and the car cooks off
+4–7 s later even if you stop shooting; past 100 % it goes up within a second (fireball, nearby cars thrown, chain
+reactions). Tankers start LEAKING at 60 %: a burning fuel trail, the map countdown (`⛽ TANKER 6 s`), then the 32 m
+blast that takes the road with it (a slow-motion beat when it happens in front of you). A low hit (tyre height) on a
+fast car can blow a tyre: it lurches toward the flat, spins round and sometimes rolls, into the traffic around it.
+Gunfire makes drivers brake and swerve. Range: whatever your gun points at turns solid out to ~1.6 km (normally only
+cars within ~60–120 m of you are), so a minigun on a rooftop or a helicopter gun reaches a highway 500 m away; cars
+beyond ~420 m don't fly when they blow up (they burn out where they stop). Traffic cars are also weapons targets:
+homing missiles lock onto them and `aim nearest car` / `aim nearest truck` find them.
+
+Scene (tanker under fire, film ~20 s): `car; teleport highway; cars rush; convoy tankers 6; wait 4;
+weapon twinMg; cars aim tanker; trigger 3; wait 6` — hold the camera wide down the road: the tanker smokes, leaks
+fire, the convoy behind brakes, then it goes up. On foot: `become foot; weapon minigun; cars aim tanker; trigger 4`.
+Variant (spin-outs): `car; teleport highway; cars rush; wait 3; weapon twinMg; cars aim car; trigger 1` — repeat
+`cars aim car; trigger 1` down the queue.
 
 God menu: Tab → World → Traffic density / Flatten the cars around you / Tow every wreck; Tab → Spawn → Traffic:
 Traffic jam here, Tanker / Truck / Car-carrier convoy, Pileup setup.
@@ -5871,6 +5896,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v438 · 2026-12-16:** Guns now wreck traffic: rake a car and its windows burst, it smokes, catches fire on the shoulder and goes up; tankers leak a burning trail then blow; low shots on fast cars blow a tyre and spin them out. Works far away (a rooftop minigun reaches the highway) and missiles lock onto traffic. Try: car; teleport highway; convoy tankers 6; weapon twinMg; cars aim tanker; trigger 3
 
 - **v437 · 2026-12-16:** Street craters now read as real bowls: a sunlit far wall, a rim shadow crescent that swings with the time of day, heaved-up asphalt slabs, and rims cast shadows. Glowing molten floors cook whatever sits in them (tyres smoke, engines catch fire, parked cars blow): try Tab ▸ World ▸ Destruction ▸ Cook-off, or crater ahead 45 r 14 molten.
 

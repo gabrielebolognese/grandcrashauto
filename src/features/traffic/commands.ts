@@ -6,7 +6,18 @@ import type { TrafficSystem } from './TrafficSystem';
 /** Video-maker commands for R04 (registered in index.ts). */
 
 export const CARS_DOC =
-  'cars [off|light|normal|rush|jam|stats|clear] · road traffic density (cars per km per lane 0/4/9/18/60, jam = everybody crawls) · "cars" alone = stats · "cars clear" tows every wreck · "cars crush [n 8] [r 80]" = the n nearest cars within r m stamped flat one after another (35 % height, glass out, tyres flat, dead wrecks you can drive over)';
+  'cars [off|light|normal|rush|jam|stats|clear] · road traffic density (cars per km per lane 0/4/9/18/60, jam = everybody crawls) · "cars" alone = stats · "cars clear" tows every wreck · "cars crush [n 8] [r 80]" = the n nearest cars within r m stamped flat one after another (35 % height, glass out, tyres flat, dead wrecks you can drive over) · "cars aim [tanker|truck|bus|van|carrier|car|any]" = point your current weapon at the nearest such vehicle in traffic (then "trigger 3": it smokes, burns, goes up; a tanker leaks first)';
+
+/** `cars aim <word>`: which traffic kinds a word means (null = any vehicle). */
+const AIM_KINDS: Record<string, readonly KindId[] | null> = {
+  tanker: ['tanker'], tankers: ['tanker'], fuel: ['tanker'],
+  truck: ['semi', 'box', 'tanker', 'carrier', 'carrierEmpty'], trucks: ['semi', 'box', 'tanker', 'carrier', 'carrierEmpty'],
+  semi: ['semi'], lorry: ['semi'], box: ['box'], delivery: ['box'],
+  bus: ['bus'], buses: ['bus'], van: ['van'], vans: ['van'],
+  carrier: ['carrier', 'carrierEmpty'], carriers: ['carrier', 'carrierEmpty'],
+  car: ['hatch', 'coupe', 'muscle', 'suv', 'taxi'], cars: ['hatch', 'coupe', 'muscle', 'suv', 'taxi'], taxi: ['taxi'], suv: ['suv'],
+  any: null, nearest: null, vehicle: null,
+};
 export const JAM_DOC = 'jam [here|highway|at X Z] [length 1500] · a traffic jam ahead of you on your road (or the nearest highway / an ABSOLUTE point)';
 export const CONVOY_DOC = 'convoy <tankers|trucks|carriers|buses|vans> [n 6] [at highway|here] · a truck convoy in the right lane ahead of you';
 export const PILEUP_DOC = 'pileup [setup] · fog + rush-hour highway + a jackknifed tanker 400 m ahead of you: drive into the chain reaction';
@@ -48,6 +59,12 @@ export function runCars(sys: TrafficSystem, args: string[]): string {
     const r = Math.max(5, Math.min(1500, nums[args.includes('all') ? 0 : 1] ?? 80));
     const q = sys.crushNear(n, r);
     return q ? `cars: ${q} car${q === 1 ? '' : 's'} within ${Math.round(r)} m about to be stamped flat (nearest first)` : `error: no traffic within ${Math.round(r)} m to crush (cars rush, or drive onto a busy road)`;
+  }
+  if (w === 'aim' || w === 'target' || w === 'shoot') {
+    // R04 under fire: "cars aim tanker" → the current weapon's mounts on the nearest traffic tanker (then "trigger 3")
+    const word = (args[1] ?? 'any').toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(AIM_KINDS, word)) return `error: cars aim ${Object.keys(AIM_KINDS).join('|')}`;
+    return sys.aimTraffic(AIM_KINDS[word], word);
   }
   if (w === 'pause' || w === 'resume') {
     TRAFFIC.paused = w === 'pause';

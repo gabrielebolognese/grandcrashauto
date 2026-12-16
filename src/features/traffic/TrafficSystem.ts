@@ -7,10 +7,11 @@ import { CARRIER_COLORS, CARRIER_SLOTS } from './models';
 import { LaneNetwork, ROAD_HIGHWAY, type Lane, type Road } from './Lanes';
 import { TrafficPhysics } from './TrafficPhysics';
 import { TrafficRender } from './TrafficRender';
-import { F_ALIVE, F_CHAR, F_CONVOY, F_HAZARD, F_PHYS, F_SCRIPTED, F_WRECK, TrafficSim } from './TrafficSim';
+import { F_ALIVE, F_CHAR, F_CONVOY, F_HAZARD, F_PANIC, F_PHYS, F_REVERSE, F_SCRIPTED, F_WRECK, TrafficSim } from './TrafficSim';
 import { LiveMarks } from '../../world/liveMarks';
 import { len2 } from '../../core/math';
 import { earthHidden, flatHint } from '../../world/flat';
+import type { TargetSource, WeaponTarget } from '../weapons/types';
 
 /** Map labels of a leaking tanker's countdown (prebuilt: no strings per step). */
 const LEAK_LABEL = Array.from({ length: 13 }, (_, s) => `⛽ TANKER ${s} s`);
@@ -39,6 +40,14 @@ export interface TrafficStats {
   roads: number;
   /** R04 crush: flattened cars still on the road (`crush`, `cars crush`, the hero's hammer-fist, monster trucks) */
   crushed: number;
+  /** R04 under fire: bullet hits on traffic, cars smoking / burning now, tyre spin-outs, far cars given a body by aim */
+  shot: { hits: number; smoking: number; burning: number; spins: number; booms: number; hot: number };
+}
+
+/** R04 under fire: a traffic car as a weapons target (lock-on, `aim`, the twin guns' nudge); one object per car. */
+interface TrafficTarget extends WeaponTarget {
+  car: number;
+  seed: number;
 }
 
 export interface TrafficApi {
@@ -58,6 +67,14 @@ export interface TrafficApi {
    * shrugs off what folds a hatchback). Callers: H03 hammer-fist, V04 heavy wheels.
    */
   crush(colliderHandle: number, maxMassKg?: number): boolean;
+  /**
+   * X03 guns: one round hit a traffic car (by collider handle; `at` LOCAL hit point, `dir` unit flight direction, both
+   * read at once, never kept). Damage += dp / 200 (heavy vehicles less, tankers more): windows burst, the engine smokes
+   * (the car slows), catches fire (it stops on the shoulder, hazards on, horn stuck, cooks off a few seconds later),
+   * blows up past 100 %; tankers start leaking at 60 % (fire trail, countdown, the big one); a low hit on a fast car
+   * blows a tyre (it spins out). Never wakes a car just for being hit. True = it was traffic.
+   */
+  shoot(colliderHandle: number, dp: number, at?: THREE.Vector3, dir?: THREE.Vector3): boolean;
   /** S08: a bridge piece of this route fell / came back (`route.down`): lanes close over the gap or reopen. */
   bridgeChanged?(route: EdgeRoute): void;
   /** S08: a bridge span starts to fall (LOCAL deck centre, radius): cars on it turn physical (they ride / drop with
@@ -75,6 +92,12 @@ const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 /** R04 crush: the fold's event position (its own vector: listeners may read it a beat later) */
 const _crushP = new THREE.Vector3();
+/** R04 under fire: event / fx positions of shot cars (own vectors: listeners may keep them a beat) */
+const _shotP = new THREE.Vector3();
+const _spinP = new THREE.Vector3();
+const _hoodQ = new THREE.Quaternion();
+const _zero = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
 
 export class TrafficSystem implements GameSystem, TrafficApi {
   readonly name = 'traffic';
@@ -87,7 +110,10 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   private hwT = 0;
   private lastFocus = new THREE.Vector3(1e9, 0, 1e9);
   private blocks: { lane: Lane; p: number; half: number; until: number }[] = [];
-  private _stats: TrafficStats = { cars: 0, kinematic: 0, physical: 0, wrecks: 0, pileup: { size: 0 }, density: 'normal', simMs: 0, draws: 0, tris: 0, near: 0, neon: 0, roads: 0, crushed: 0 };
+  private _stats: TrafficStats = {
+    cars: 0, kinematic: 0, physical: 0, wrecks: 0, pileup: { size: 0 }, density: 'normal', simMs: 0, draws: 0, tris: 0, near: 0, neon: 0, roads: 0, crushed: 0,
+    shot: { hits: 0, smoking: 0, burning: 0, spins: 0, booms: 0, hot: 0 },
+  };
   private crashFxT = 0;
   /** pileup setup: fog sight + slow reactions right away (the weather itself fades in over a minute) */
   private fogUntil = -1;
@@ -99,8 +125,20 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   private pileMarkN = -1;
   private pileLabel = '';
   private proxies: THREE.Object3D[] = [];
-  /** secondary explosions (cars wrecked past 100 % damage), game time */
-  private pendingBoom: { car: number; at: number }[] = [];
+  /** secondary explosions (cars wrecked past 100 % damage), game time; seed = still that car (a cook-off waits seconds);
+   *  keep = waits for the budget instead of being dropped (a car you shot always goes up) */
+  private pendingBoom: { car: number; at: number; seed: number; keep: boolean }[] = [];
+  /** R04 under fire: cars smoking from bullet damage (puffs from the hood), cars burning (a real fx fire, ≤ maxBurning) */
+  private smokers: { car: number; seed: number; t: number }[] = [];
+  private burners: { car: number; seed: number; proxy: THREE.Object3D; fire: FireHandle | null }[] = [];
+  private burnProxies: THREE.Object3D[] = [];
+  private shotHits = 0;
+  private spins = 0;
+  private shotBooms = 0;
+  /** game time of the last slow-mo beat (tanker going up near you, a tyre spin-out right in front of you) */
+  private beatT = -99;
+  /** weapons target objects by car slot (a new object when the slot holds another car: holders see the old one die) */
+  private targets: (TrafficTarget | undefined)[] = [];
   private boomBudget = 6;
   /** `cars crush`: cars waiting for the invisible giant's foot (nearest first, a beat apart); seed = still that car */
   private pendingCrush: { car: number; seed: number; at: number }[] = [];
@@ -153,6 +191,14 @@ export class TrafficSystem implements GameSystem, TrafficApi {
       ctx.engine.scene.add(o);
       this.proxies.push(o);
     }
+    // R04 under fire: engine fires of shot cars follow these (the fx fire pool is shared: ≤ 3 at once from traffic)
+    for (let k = 0; k < 3; k++) {
+      const o = new THREE.Object3D();
+      o.name = 'traffic-burn-proxy';
+      o.position.set(0, -800, 0);
+      ctx.engine.scene.add(o);
+      this.burnProxies.push(o);
+    }
     // scripted blocks (a jackknifed tanker across the lanes) join the per-step obstacle rebuild
     this.sim.extraObstacles = () => this.applyBlocks();
     this.render = new TrafficRender(ctx, this.sim, this.phys, TRAFFIC.caps.high.near, TRAFFIC.caps.high.cars + 80);
@@ -172,7 +218,17 @@ export class TrafficSystem implements GameSystem, TrafficApi {
         const o = this.ctx.origin.offset;
         this.sim.panicAt(e.position.x + o.x, e.position.z + o.z, 70);
       }),
+      // R04 under fire: every shot's aim line gives the cars along it a solid body (far ones too)
+      ev.on('weaponFired', (e) => {
+        if (!this.flat && e.position && e.dir) this.phys.addRay(e.position, e.dir);
+      }),
     );
+    // R04 under fire: traffic cars are weapons targets (lock-on, `aim nearest car|truck`, the twin guns' nudge)
+    try {
+      ctx.weapons?.registerTargetSource(this.targetSource());
+    } catch {
+      /* weapons off (?no=weapons) */
+    }
     this.ready = true;
   }
 
@@ -196,6 +252,12 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     this.leaks.length = 0;
     for (const o of this.proxies) o.removeFromParent();
     this.proxies.length = 0;
+    for (const b of this.burners) b.fire?.stop();
+    this.burners.length = 0;
+    this.smokers.length = 0;
+    for (const o of this.burnProxies) o.removeFromParent();
+    this.burnProxies.length = 0;
+    this.targets.length = 0;
     this.net.clear();
     disposeKinds();
     this.ready = false;
@@ -209,6 +271,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     this.phys.capKin = caps.kinematic;
     this.phys.capPhys = caps.physical;
     this.phys.kinR = TRAFFIC.kinematicR[lvl] ?? 90;
+    this.phys.hotCap = TRAFFIC.shoot.hotCap[lvl] ?? 16;
     this.render.maxNear = Math.min(TRAFFIC.caps.high.near, caps.near);
     this.render.setShadows(this.ctx.quality?.current?.shadows !== false);
     this.render.beamsOn = lvl === 'high';
@@ -297,6 +360,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     this.phys.fixedUpdate(dt);
     this.stepLeaks(dt);
     this.stepBooms();
+    if (this.smokers.length || this.burners.length) this.stepShot(dt);
     if (this.pendingCrush.length) this.stepCrushes();
     // honks of this step → one event (F11 / audio may play the cascade)
     this.honkT -= dt;
@@ -317,6 +381,8 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   private enterFlat(): void {
     this.flat = true;
     for (let k = this.leaks.length - 1; k >= 0; k--) this.endLeak(this.leaks[k].car, false);
+    for (let k = this.burners.length - 1; k >= 0; k--) this.endBurn(k);
+    this.smokers.length = 0;
     this.pendingBoom.length = 0;
     this.pendingCrush.length = 0;
     this.blocks.length = 0;
@@ -388,9 +454,25 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     if (sim.dmg[i] >= 1 && sim.dmg[i] < 5) this.scheduleBoom(i, 0.15 + Math.random() * 0.5);
   }
 
-  private scheduleBoom(i: number, delay: number): void {
-    if (this.pendingBoom.some((b) => b.car === i)) return;
-    this.pendingBoom.push({ car: i, at: this.sim.time + delay });
+  /** Car i goes up after `delay` s (the earliest request wins; `keep` = it waits for the budget, never dropped). */
+  private scheduleBoom(i: number, delay: number, keep = false): void {
+    const at = this.sim.time + delay;
+    const P = this.pendingBoom;
+    for (let k = 0; k < P.length; k++) {
+      const b = P[k];
+      if (b.car !== i) continue;
+      if (b.seed !== this.sim.seed[i]) {
+        // (a stale entry: the slot holds another car now)
+        b.seed = this.sim.seed[i];
+        b.at = at;
+        b.keep = keep;
+        return;
+      }
+      if (at < b.at) b.at = at;
+      if (keep) b.keep = true;
+      return;
+    }
+    P.push({ car: i, at, seed: this.sim.seed[i], keep });
   }
 
   private stepBooms(): void {
@@ -398,10 +480,19 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     for (let k = this.pendingBoom.length - 1; k >= 0; k--) {
       const b = this.pendingBoom[k];
       if (sim.time < b.at) continue;
-      this.pendingBoom.splice(k, 1);
       const i = b.car;
-      if (!(sim.flags[i] & F_ALIVE) || sim.dmg[i] >= 5) continue;
-      if (this.boomBudget < 1) continue; // chain reactions stay watchable
+      if (!(sim.flags[i] & F_ALIVE) || sim.seed[i] !== b.seed || sim.dmg[i] >= 5 || sim.crushed[i]) {
+        this.pendingBoom.splice(k, 1);
+        continue;
+      }
+      if (this.boomBudget < 1) {
+        // chain reactions stay watchable: a blast-torn car is dropped, a car you shot waits its turn
+        if (b.keep) b.at = sim.time + 0.25;
+        else this.pendingBoom.splice(k, 1);
+        continue;
+      }
+      this.pendingBoom.splice(k, 1);
+      if (b.keep) this.shotBooms++;
       this.boomBudget -= 1;
       sim.dmg[i] = 9; // exploded
       sim.flags[i] |= F_CHAR | F_HAZARD;
@@ -477,7 +568,22 @@ export class TrafficSystem implements GameSystem, TrafficApi {
       sim.dmg[i] = 9;
       sim.flags[i] |= F_CHAR | F_HAZARD;
       this.phys.queueBlast(sim.x[i], sim.y[i] + 1.5, sim.z[i], 32);
+      // R04 under fire: a tanker going up near you gets its slow-motion beat
+      this.beat(i, 320, 0.35, 1.3);
     }
+  }
+
+  /** A slow-mo beat for a big moment of car i within r m of the camera (one per 8 s, only while playing). */
+  private beat(i: number, r: number, scale: number, secs: number): void {
+    const sim = this.sim;
+    if (sim.time - this.beatT < 8 || this.ctx.game.state !== 'driving') return;
+    const dx = sim.x[i] - sim.camX, dz = sim.z[i] - sim.camZ;
+    if (dx * dx + dz * dz > r * r) return;
+    // (only when it is in front of the camera)
+    const d = Math.sqrt(dx * dx + dz * dz) || 1;
+    if ((dx * sim.camFX + dz * sim.camFZ) / d < 0.35) return;
+    this.beatT = sim.time;
+    this.ctx.game.slowMo(scale, secs);
   }
 
   private stepLeaks(dt: number): void {
@@ -654,6 +760,287 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     return true;
   }
 
+  // ───────────────────────────── under fire (X03 guns) ─────────────────────────────
+  shoot(colliderHandle: number, dp: number, at?: THREE.Vector3, dir?: THREE.Vector3): boolean {
+    if (!this.ready || this.flat) return false;
+    const i = this.phys.carOf(colliderHandle);
+    if (i < 0) return false;
+    this.shootCar(i, Number.isFinite(dp) ? dp : 8, at ?? null, dir ?? null);
+    return true;
+  }
+
+  /** One round into car i (see TrafficApi.shoot). `at` / `dir` are read now and never kept. */
+  private shootCar(i: number, dp: number, at: THREE.Vector3 | null, dir: THREE.Vector3 | null): void {
+    const sim = this.sim, S = TRAFFIC.shoot;
+    if (!(sim.flags[i] & F_ALIVE)) return;
+    this.shotHits++;
+    // the shooter keeps it solid while they work on it (a far car keeps its body between the rounds)
+    this.phys.markAimed(i);
+    if (sim.crushed[i] || sim.dmg[i] >= 5) return; // a dead wreck: just sparks (GunCore's)
+    const k = KINDS[sim.kind[i]];
+    const before = sim.dmg[i];
+    const armor = k.id === 'tanker' ? S.tankerArmor : k.heavy ? S.heavyArmor : 1;
+    const d = before + Math.max(0, dp) / (Math.max(1, S.dpPerDmg) * Math.max(0.1, armor));
+    sim.dmg[i] = d;
+    const o = this.ctx.origin.offset;
+    const cdx = sim.x[i] - sim.camX, cdz = sim.z[i] - sim.camZ;
+    const seen = cdx * cdx + cdz * cdz < 450 * 450;
+    // 1. the windows burst
+    if (before < S.glassAt && d >= S.glassAt && seen) {
+      const p = _shotP.set(sim.x[i] - o.x, sim.y[i] + k.hgt * 0.7, sim.z[i] - o.z);
+      try {
+        this.ctx.fx.glassShards(p, k.heavy ? 6 : 9);
+      } catch {
+        /* fx not ready */
+      }
+      this.ctx.events.emit('glassBreak', { position: p, shattered: true });
+    }
+    // tankers: the leak (fire trail, the map countdown, then the big one); smoke while it holds
+    if (k.id === 'tanker') {
+      if (d >= S.leakAt) this.startLeak(i);
+      else if (before < S.smokeAt && d >= S.smokeAt) this.addSmoker(i);
+      return;
+    }
+    // 2. the engine smokes: the car slows down
+    if (before < S.smokeAt && d >= S.smokeAt) {
+      sim.v0f[i] *= S.smokeSlow;
+      this.addSmoker(i);
+    }
+    // a blown tyre: a low hit on a fast light car (with ground under it) → it spins out
+    const f = sim.flags[i];
+    if (at && !k.heavy && !(f & (F_PHYS | F_WRECK)) && sim.v[i] > S.spinMinSpeed && at.y - sim.y[i] < S.tyreY && sim.d2[i] < 400 * 400 && Math.random() < S.spinChance) {
+      const yw = sim.yaw[i];
+      const side = (at.x + o.x - sim.x[i]) * -Math.cos(yw) + (at.z + o.z - sim.z[i]) * Math.sin(yw) >= 0 ? 1 : -1;
+      if (this.phys.spinOut(i, side)) {
+        this.spins++;
+        if (seen) {
+          const p = _spinP.set(at.x, sim.y[i] + 0.3, at.z);
+          this.ctx.events.emit('parkedCarHit', { position: p, speed: 9 });
+          try {
+            this.ctx.fx.dust(p, 0.45);
+            this.ctx.fx.sparks(p, _up, 0.5);
+          } catch {
+            /* fx not ready */
+          }
+        }
+        this.beat(i, 140, 0.5, 0.8);
+        // the drivers around it see it coming
+        sim.panicAt(sim.x[i], sim.z[i], 40);
+      }
+    }
+    // 3. engine fire: it stops on the shoulder, hazards on, the horn stuck; cooks off a few seconds later
+    if (before < S.fireAt && d >= S.fireAt) {
+      this.addSmoker(i);
+      this.startBurn(i);
+      this.stall(i);
+      sim.honkT[i] = 2 + Math.random() * 3;
+      this.honkN++;
+      this.honkX = sim.x[i];
+      this.honkY = sim.y[i];
+      this.honkZ = sim.z[i];
+      const [c0, c1] = S.cookOff;
+      this.scheduleBoom(i, c0 + Math.random() * Math.max(0, c1 - c0), true);
+    }
+    // 4. past 100 %: it goes up
+    if (d >= 1) this.scheduleBoom(i, 0.25 + Math.random() * 0.6, true);
+    void dir;
+  }
+
+  /** Car i smokes from the hood until it blows up / is towed (the oldest smoker drops out past maxSmokers). */
+  private addSmoker(i: number): void {
+    const sim = this.sim, L = this.smokers;
+    for (let k = 0; k < L.length; k++) if (L[k].car === i && L[k].seed === sim.seed[i]) return;
+    if (L.length >= Math.max(1, TRAFFIC.shoot.maxSmokers)) L.shift();
+    L.push({ car: i, seed: sim.seed[i], t: Math.random() * 0.2 });
+  }
+
+  /** A real fx fire on car i's engine (≤ maxBurning at once; the others burn as thick smoke). */
+  private startBurn(i: number): void {
+    const sim = this.sim, B = this.burners;
+    const max = Math.min(this.burnProxies.length, Math.max(0, TRAFFIC.shoot.maxBurning));
+    if (B.length >= max) return;
+    for (let k = 0; k < B.length; k++) if (B[k].car === i) return;
+    const dx = sim.x[i] - sim.camX, dz = sim.z[i] - sim.camZ;
+    if (dx * dx + dz * dz > 600 * 600) return; // too far to see flames: smoke says it
+    let proxy: THREE.Object3D | null = null;
+    for (const p of this.burnProxies) {
+      let used = false;
+      for (let k = 0; k < B.length; k++) if (B[k].proxy === p) used = true;
+      if (!used) {
+        proxy = p;
+        break;
+      }
+    }
+    if (!proxy) return;
+    this.hoodPos(i, proxy.position);
+    let fire: FireHandle | null = null;
+    try {
+      fire = this.ctx.fx.attachFire(proxy, _zero, KINDS[sim.kind[i]].heavy ? 1.1 : 0.75);
+    } catch {
+      fire = null;
+    }
+    B.push({ car: i, seed: sim.seed[i], proxy, fire });
+  }
+
+  private endBurn(k: number): void {
+    const b = this.burners[k];
+    this.burners.splice(k, 1);
+    b.fire?.stop();
+    b.proxy.position.set(0, -800, 0);
+  }
+
+  /** The burning car's driver stops on the shoulder: hazards on, no reversing, for good (it cooks off first). */
+  private stall(i: number): void {
+    const sim = this.sim;
+    if (sim.flags[i] & (F_PHYS | F_WRECK)) return;
+    sim.flags[i] |= F_PANIC | F_HAZARD;
+    sim.flags[i] &= ~F_REVERSE;
+    sim.panicT[i] = 40;
+    const lane = this.net.lanes[sim.lane[i]];
+    const n = lane ? this.net.lanesIn(lane.road, lane.dir) : 1;
+    sim.swerveTo[i] = (lane && n > 1 && lane.idx === 0 ? -0.6 : 1) * TRAFFIC.panic.swerve;
+  }
+
+  /** LOCAL engine position of car i (front of the body, under the bonnet) into `out`. */
+  private hoodPos(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const sim = this.sim, o = this.ctx.origin.offset;
+    const k = KINDS[sim.kind[i]];
+    const front = sim.halfL[i] * 0.55, up = k.hgt * 0.62;
+    if (sim.flags[i] & F_PHYS) {
+      // a physical car may lie on its side: the full orientation
+      const ph = this.phys;
+      out.set(0, up, front).applyQuaternion(_hoodQ.set(ph.qx[i], ph.qy[i], ph.qz[i], ph.qw[i]));
+      out.x += sim.x[i] - o.x;
+      out.y += sim.y[i];
+      out.z += sim.z[i] - o.z;
+      return out;
+    }
+    const yw = sim.yaw[i];
+    return out.set(sim.x[i] - o.x + Math.sin(yw) * front, sim.y[i] + up, sim.z[i] - o.z + Math.cos(yw) * front);
+  }
+
+  /** Smoke puffs from the shot cars' engines, the burning ones' fires following them (fixed step). */
+  private stepShot(dt: number): void {
+    const sim = this.sim, S = TRAFFIC.shoot;
+    const fx = this.ctx.fx;
+    const r2 = S.smokeR * S.smokeR;
+    for (let k = this.smokers.length - 1; k >= 0; k--) {
+      const s = this.smokers[k];
+      const i = s.car;
+      if (!(sim.flags[i] & F_ALIVE) || sim.seed[i] !== s.seed || sim.dmg[i] >= 5 || sim.crushed[i]) {
+        this.smokers.splice(k, 1);
+        continue;
+      }
+      s.t -= dt;
+      if (s.t > 0) continue;
+      const burning = sim.dmg[i] >= S.fireAt;
+      s.t = (burning ? 0.2 : 0.34) * (0.8 + Math.random() * 0.4);
+      const dx = sim.x[i] - sim.camX, dz = sim.z[i] - sim.camZ;
+      if (dx * dx + dz * dz > r2) continue;
+      this.hoodPos(i, _v);
+      try {
+        fx.smoke(_v, burning ? 0.5 : Math.min(0.45, 0.15 + (sim.dmg[i] - S.smokeAt) * 0.8));
+      } catch {
+        /* fx not ready */
+      }
+    }
+    for (let k = this.burners.length - 1; k >= 0; k--) {
+      const b = this.burners[k];
+      const i = b.car;
+      if (!(sim.flags[i] & F_ALIVE) || sim.seed[i] !== b.seed || sim.dmg[i] >= 5 || sim.crushed[i]) {
+        this.endBurn(k);
+        continue;
+      }
+      this.hoodPos(i, b.proxy.position);
+    }
+  }
+
+  /** The weapons target source: every traffic car within the radius (one cached object per car, live position). */
+  private targetSource(): TargetSource {
+    return {
+      id: 'traffic',
+      collect: (center, radius, out) => {
+        if (!this.ready || this.flat) return;
+        const sim = this.sim, o = this.ctx.origin.offset;
+        const cx = center.x + o.x, cz = center.z + o.z, r2 = radius * radius;
+        for (let i = 0; i < sim.cap; i++) {
+          if (!(sim.flags[i] & F_ALIVE)) continue;
+          const dx = sim.x[i] - cx, dz = sim.z[i] - cz;
+          if (dx * dx + dz * dz > r2) continue;
+          out.push(this.targetOf(i));
+        }
+      },
+    };
+  }
+
+  /** Car i as a weapons target (written now; `refresh` keeps it live and its body solid while someone aims at it). */
+  private targetOf(i: number): TrafficTarget {
+    const sim = this.sim;
+    let t = this.targets[i];
+    if (!t || t.seed !== sim.seed[i]) {
+      const k = KINDS[sim.kind[i]];
+      const seed = sim.seed[i];
+      const nt: TrafficTarget = {
+        key: `traffic:${i}:${Math.round(seed * 1e6)}`, kind: k.heavy ? 'truck' : 'car', label: k.name, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+        radius: Math.max(1.8, k.len * 0.5), heat: 0.4, stealth: 0, car: i, seed,
+        alive: () => this.ready && !this.flat && (sim.flags[i] & F_ALIVE) !== 0 && sim.seed[i] === seed,
+      };
+      nt.refresh = () => {
+        if (!nt.alive()) return;
+        this.writeTarget(nt);
+        this.phys.markAimed(i);
+      };
+      this.targets[i] = t = nt;
+    }
+    this.writeTarget(t);
+    return t;
+  }
+
+  private writeTarget(t: TrafficTarget): void {
+    const sim = this.sim, o = this.ctx.origin.offset, i = t.car;
+    const k = KINDS[sim.kind[i]];
+    t.pos.set(sim.x[i] - o.x, sim.y[i] + k.hgt * 0.5, sim.z[i] - o.z);
+    t.vel.set((sim.x[i] - sim.px[i]) * 60, (sim.y[i] - sim.py[i]) * 60, (sim.z[i] - sim.pz[i]) * 60);
+    const d = sim.dmg[i];
+    t.heat = d >= 5 ? 0.25 : d >= TRAFFIC.shoot.fireAt ? 1 : k.id === 'tanker' ? 0.55 : k.heavy ? 0.5 : 0.4;
+  }
+
+  /**
+   * `cars aim <kind>`: point every mount of your current weapon at the nearest live traffic vehicle of that kind
+   * (in front of you preferred; ids from commands.ts), its body kept solid while aimed at. Returns a line for the agent.
+   */
+  aimTraffic(kinds: readonly KindId[] | null, word: string): string {
+    if (!this.ready) return 'error: traffic not ready';
+    const w = this.ctx.weapons;
+    if (!w) return 'error: no weapons here';
+    if (earthHidden(this.ctx)) return `error: no traffic here${flatHint(this.ctx)}`;
+    const sim = this.sim, o = this.ctx.origin.offset;
+    const cam = this.ctx.engine.camera;
+    if (w.host) w.host.object.getWorldPosition(_v);
+    else _v.copy(cam.position);
+    cam.getWorldDirection(_w);
+    const ax = _v.x + o.x, ay = _v.y, az = _v.z + o.z;
+    let best = -1, bs = Infinity, bd = 0;
+    for (let i = 0; i < sim.cap; i++) {
+      if (!(sim.flags[i] & F_ALIVE) || sim.dmg[i] >= 5 || sim.crushed[i]) continue;
+      if (kinds && !kinds.includes(KINDS[sim.kind[i]].id)) continue;
+      const dx = sim.x[i] - ax, dy = sim.y[i] - ay, dz = sim.z[i] - az;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < 6 || d > 1200) continue;
+      const s = (dx * _w.x + dy * _w.y + dz * _w.z) / d > 0.3 ? d : d * 3;
+      if (s < bs) {
+        bs = s;
+        best = i;
+        bd = d;
+      }
+    }
+    if (best < 0) return `error: no ${word} in traffic within 1.2 km (try "convoy tankers", "cars rush" or "teleport highway")`;
+    const t = this.targetOf(best);
+    w.aimAt(t);
+    this.phys.markAimed(best);
+    return `aim: ${t.label} at ${Math.round(bd)} m — fire with "trigger 3" (it smokes, burns, then goes up${KINDS[sim.kind[best]].id === 'tanker' ? '; a tanker leaks first' : ''})`;
+  }
+
   /**
    * `cars crush [n] [r]`: the n nearest unflattened cars within r m of you (or the camera), stamped flat one after
    * another, nearest first, ~0.14 s apart (an invisible giant walking down the street). Returns how many are queued.
@@ -705,6 +1092,13 @@ export class TrafficSystem implements GameSystem, TrafficApi {
       if (this.sim.crushed[i]) crushed++;
     }
     s.crushed = crushed;
+    const sh = s.shot;
+    sh.hits = this.shotHits;
+    sh.smoking = this.smokers.length;
+    sh.burning = this.burners.length;
+    sh.spins = this.spins;
+    sh.booms = this.shotBooms;
+    sh.hot = this.phys.nHot;
     s.cars = this.sim.count;
     s.kinematic = this.phys.nKin;
     s.physical = this.phys.nPhys;
@@ -955,7 +1349,9 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   /** Text for the agent / debug. */
   describe(): string {
     const s = this.stats;
-    return `traffic ${s.density}: ${s.cars} cars (${s.near} near, ${s.kinematic} kinematic, ${s.physical} physical, ${s.wrecks} wrecks), pileup ${s.pileup.size}, roads ${s.roads}, sim ${s.simMs.toFixed(2)} ms, ${s.draws} draws, ${s.tris} tris`;
+    const sh = s.shot;
+    const fire = sh.hits ? `, under fire: ${sh.hits} hits, ${sh.smoking} smoking, ${sh.burning} burning, ${sh.booms} blown up, ${sh.spins} spin-outs, ${sh.hot} far cars solid` : '';
+    return `traffic ${s.density}: ${s.cars} cars (${s.near} near, ${s.kinematic} kinematic, ${s.physical} physical, ${s.wrecks} wrecks), pileup ${s.pileup.size}, roads ${s.roads}, sim ${s.simMs.toFixed(2)} ms, ${s.draws} draws, ${s.tris} tris${fire}`;
   }
 }
 

@@ -162,6 +162,20 @@ registerCodex({
   tryIt: 'cars rush; teleport highway; pileup setup; wait 2; gas 8',
 });
 
+registerCodex({
+  id: 'R04b',
+  title: 'Traffic under fire',
+  pitch: 'Guns work on traffic. Rake a car and its windows burst, the engine starts smoking and it slows down; keep at it and flames lick out from under the bonnet, the driver pulls over with the hazards blinking and the horn stuck, and a few seconds later it goes up. A low burst into the tyres of a fast car spins it out into the traffic. Tankers are the soft target: a short burst and one starts leaking, drags a burning trail and then takes the whole road with it. It works from far away too: whatever your gun points at turns solid, so a minigun on a rooftop reaches the highway half a kilometre off. Missiles lock onto traffic.',
+  category: 'World',
+  feature: 'traffic',
+  controls: {
+    pc: 'Pick a gun (the wheel / number keys) and fire at the traffic: LMB. Aim low at a fast car for its tyres.',
+    pad: 'Pick a gun, aim, RT to fire. Aim low at a fast car for its tyres.',
+    phone: 'Pick a gun, aim by dragging, hold FIRE. Aim low at a fast car for its tyres.',
+  },
+  tryIt: 'car; teleport highway; cars rush; convoy tankers 6; wait 4; weapon twinMg; cars aim tanker; trigger 3',
+});
+
 registerAgentCommand('cars', (args) => (sys ? runCars(sys, args) : 'error: traffic not ready'), CARS_DOC, { feature: 'traffic' });
 registerAgentCommand('jam', (args) => (sys ? runJam(sys, args) : 'error: traffic not ready'), JAM_DOC, { feature: 'traffic' });
 registerAgentCommand('convoy', (args) => (sys ? runConvoy(sys, args) : 'error: traffic not ready'), CONVOY_DOC, { feature: 'traffic' });
@@ -169,6 +183,9 @@ registerAgentCommand('pileup', (args, _raw, ctx) => (sys ? runPileup(sys, args, 
 registerAgentState('traffic', () => {
   if (!sys) return null;
   const s = sys.stats;
-  return { cars: s.cars, kinematic: s.kinematic, physical: s.physical, wrecks: s.wrecks, crushed: s.crushed, pileup: { size: s.pileup.size }, density: s.density, near: s.near, simMs: s.simMs, draws: s.draws };
+  return {
+    cars: s.cars, kinematic: s.kinematic, physical: s.physical, wrecks: s.wrecks, crushed: s.crushed, pileup: { size: s.pileup.size }, density: s.density, near: s.near, simMs: s.simMs, draws: s.draws,
+    shot: { ...s.shot },
+  };
 });
 registerBookmarkPart('traffic', () => (TRAFFIC.density !== 'normal' ? `cars ${TRAFFIC.density}` : ''));

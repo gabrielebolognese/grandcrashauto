@@ -189,6 +189,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `userData.warmup`). `cars crush [n] [r]` = staggered queue (`pendingCrush`, seed-checked), god World → Traffic →
   Flatten. T5 hooks in T6's `heavy/Crush.ts` (step: parked branch; sweep: non-fleet colliders). Town parked cars: CarRec
   `crush()` = D01 owner (H03 fold finds it), silent kill, restore un-crushes. H03 still casts `TrafficCrush` (T8 may drop it).
+- **R04 under fire (ASK-T7-mxqbl6yy, X03 guns)**: `TrafficApi.shoot(colliderHandle, dp, atLOCAL?, dir?)` (GunCore.impactFx
+  calls it for every round on a `parkedCar` collider). `CONFIG.features.traffic.shoot`: dmg += dp / 200 / armour (heavy
+  2.5, tanker 1.4); stages glass 0.12 (shards + `glassBreak`) → smoke 0.35 (`smokers` list, hood puffs, v0f × 0.6) →
+  fire 0.7 (`burners`: ≤ 2 `fx.attachFire` on 3 `traffic-burn-proxy` objects, `stall()` = F_PANIC|F_HAZARD panicT 40
+  no reverse, horn stuck, cook-off boom 4–7 s) → boom ≥ 1; tankers `startLeak` at 0.6. Low hit (< 0.6 m) on a light
+  car > 9 m/s within 400 m: 25 % `phys.spinOut(i, side)` (wake + lateral lurch + yaw + sometimes roll). Never wakes
+  otherwise. `pendingBoom` entries carry `seed` (slot reuse) + `keep` (shot cars wait for the budget, blast chains still
+  drop). Slow-mo `beat()` (8 s cooldown, in front of the camera): tanker boom ≤ 320 m, spin-out ≤ 140 m.
+  - Far cars: `weaponFired` → `phys.addRay` (ABS ring of 8) → `markHot` per step: cars within halfL + 1.5 + t × 0.035 of
+    the aim line (≤ 1.6 km) get `hotT` (1.6 s) + `hotW` (0 = aimed: `markAimed` from shots / target `refresh`);
+    `assign()` gives up to `hotCap` (8/16/24) extra KINEMATIC bodies to the best ones (frozen F_PHYS wrecks too, at their
+    pose; near cars keep their normal slot). `makePhysical` refuses beyond 430 m (`PHYS_FAR2`): no ground there.
+    `blast()` converts a kinematic slot of an F_PHYS wreck to dynamic.
+  - Weapons target source `'traffic'` (`ctx.weapons.registerTargetSource`): one TrafficTarget per slot + seed (new
+    object on reuse), kind car / truck, heat 0.4–0.55, burning 1; `refresh` → live pos + `markAimed`. Lock-on, homing
+    seekers, `aim nearest car|truck`, the twin MG nudge and T6's auto turret now see traffic. Command `cars aim <kind>`
+    (`aimTraffic` → `weapons.aimAt`), Codex R04b, state `features.traffic.shot`, endpoint R04.md "Traffic under fire".
 - **R04 neon traffic**: `Road.neon` (Lanes, from the route style); TrafficRender state += 256 × (1 + district),
   paint = district colour; shader: dark glass body, `aEdge` (kinds.ts `addEdges`: barycentric corner + per-triangle
   feature-edge mask: boundary / crease > 32° / paint-glass-lamp boundary, welded at 1 mm) → glowing outlines + rim;
