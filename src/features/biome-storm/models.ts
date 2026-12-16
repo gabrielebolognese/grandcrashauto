@@ -193,6 +193,60 @@ export function anvilGeo(): THREE.BufferGeometry {
   return merge(parts);
 }
 
+// ─────────────────────────────── the lightning tree ───────────────────────────────
+
+/** Trunk sections (D03 segments), taper per section, base radius per metre of height. */
+export const TREE_N = 5;
+export const TREE_Q = 0.7;
+export const TREE_R0 = 0.034;
+
+/**
+ * One charred trunk section in UNIT space (y 0 → 1, radius 0.5 → 0.5·q): deep-grooved black bark with blue glass
+ * seams glowing in the cracks (the current's old paths).
+ */
+export function treeSectionGeo(): THREE.BufferGeometry {
+  const q = TREE_Q;
+  const parts: THREE.BufferGeometry[] = [];
+  const bark = new THREE.CylinderGeometry(0.5 * q, 0.5, 1, 11, 3, true);
+  bark.translate(0, 0.5, 0);
+  // grooves: push every other column of vertices inward
+  const pos = bark.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const a = Math.atan2(z, x);
+    const k = Math.round((a / (Math.PI * 2)) * 11);
+    const g = k % 2 === 0 ? 0.88 : 1.04;
+    pos.setX(i, x * g);
+    pos.setZ(i, z * g);
+  }
+  parts.push(paint(bark, STORM.charred));
+  // glowing glass seams in three of the grooves
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI * 2 + 0.3;
+    const r0 = 0.5 * 0.9;
+    const r1 = 0.5 * q * 0.9;
+    parts.push(beam(new THREE.Vector3(Math.cos(a) * r0, 0, Math.sin(a) * r0), new THREE.Vector3(Math.cos(a + 0.15) * r1, 1, Math.sin(a + 0.15) * r1), 0.025, STORM.glassDeep, 0.85, STORM.glassEdge));
+  }
+  return merge(parts);
+}
+
+/**
+ * One glass branch in UNIT space: base at the origin, reaching 1 along +Y; charred for its first fifth, then blue glass
+ * (deep → pale tips) that glows, forking twice near the end. Roots use it too (scaled, pointing down and out).
+ */
+export function treeBranchGeo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  parts.push(tube(P(0, -0.02, 0), P(0.02, 0.22, 0), 0.05, 0.04, 7, STORM.charred));
+  parts.push(tube(P(0.02, 0.22, 0), P(0.0, 0.62, 0.03), 0.04, 0.026, 6, STORM.glassDeep, 0.7, STORM.glassDeep));
+  parts.push(tube(P(0.0, 0.62, 0.03), P(-0.03, 1.0, 0.0), 0.026, 0.004, 6, 0x6ab0ff, 1.0, STORM.glassEdge));
+  parts.push(tube(P(0.0, 0.5, 0.02), P(0.2, 0.82, -0.04), 0.02, 0.003, 5, 0x6ab0ff, 1.0, STORM.glassEdge));
+  parts.push(tube(P(0.0, 0.7, 0.03), P(-0.16, 0.9, 0.12), 0.016, 0.003, 5, 0x9fd0ff, 1.1, STORM.glassEdge));
+  parts.push(tube(P(0.01, 0.35, 0.0), P(0.12, 0.52, 0.1), 0.016, 0.003, 5, 0x6ab0ff, 0.9, STORM.glassEdge));
+  return merge(parts);
+}
+
 // ─────────────────────────────── the material ───────────────────────────────
 
 let MAT: THREE.MeshStandardMaterial | null = null;

@@ -38,6 +38,9 @@ export const BS = defineFeatureConfig('biomeStorm', {
   // ── tesla lines ──
   /** D01 hit points of each D03 section of a tower (≈ a jet crash or ~10 missiles at the foot topples it). */
   teslaSegHp: 6000,
+  // ── lightning trees ──
+  /** D01 hit points of each of the 5 trunk sections (a jumbo crash ≈ 15,000). */
+  treeSegHp: 14000,
   // ── anvils ──
   /** D01 hit points of a floating anvil (spec 150,000 is beyond any weapon: ≈ a jet crash or ~12 missiles). */
   anvilHp: 4000,

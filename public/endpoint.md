@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 509 · 2026-12-16
+Endpoint version: 510 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1117,6 +1117,12 @@ plains and bolts land every second or two. `storm go agl 1500 jumbo`, `lightning
   `glass here` fuses one 60 m east of you.
 - **Fulgurite waves:** after every strike the glass sculptures within 200 m light up one after another in a wave
   running out from the impact.
+- **The Lightning Tree:** one per ~10 km, a 1.1–1.3 km dead tree of charred wood with blue glass seams and ~24
+  branches of glowing blue glass, standing in scorched ground veined with glass Lichtenberg streaks. While you are
+  within 6 km it is struck every 2–4 s (a branch tip or its crown): the whole tree flares, current runs down the trunk
+  into a ring of light at its foot, the fulgurites around it light up. A big enough hit (a jumbo, a pile of missiles at
+  the foot, `storm tree fell`) fells it: a 1 km fall (D03), crushing what it lands on. `storm tree go [air|ground]`
+  (alias `lightningtree go`; `tree` is the tree finder's), Places → the Lightning Tree, `storm tree strike [super]`.
 - **Tesla lines:** rows of 4–10 lattice towers 300–600 m tall, 1 km apart, with glowing coil heads. Each one zaps
   whatever comes within 400 m every 2–4 s (your plane takes a real E03 bolt thrown from the head; cars and people a
   D01 'electric' zap) or throws crawling arcs to its neighbour. **Tesla chain:** topple a tower (weapons, a crash,
@@ -1139,13 +1145,14 @@ plains and bolts land every second or two. `storm go agl 1500 jumbo`, `lightning
 
 Commands: `storm [status | go | core | bolt [super] | superbolt | glass [here] | bowl go [ground] | tesla …]`,
 `glass [here]`, `tesla [status | go | topple | overload]`, `anvilgate [go | status]`, `anvil [status | drop]`.
-Targets for `fly … target <x>` / the director: `anvilgate`, `anvil`, `tesla`.
+Targets for `fly … target <x>` / the director: `anvilgate`, `anvil`, `tesla`, `lightning tree`.
 State: `gca.json().features.biomeStorm` (realmWeight, core, bolts, superbolts, planeBolts, glass, avgInterval).
 Plane damage commands are E03's: `lightning strike plane [super]`, `lightning magnet on`, `lightning status`.
 
 Scene "Torn apart": `storm go agl 1500 jumbo speed 180; wait 2; lightning magnet on; cam chase; wait 40`.
 Scene "Glass scars": `storm go agl 300 viper; wait 3; storm superbolt; wait 2; lightning strike here super; wait 6; glass`.
 Scene "Tesla chain": `tesla go agl 300; wait 3; tesla topple nearest; cam director; wait 15`.
+Scene "The tree": `storm tree go agl 600; wait 12; storm tree strike super; wait 4; storm tree fell; cam director; wait 30`.
 Scene "Anvil gate": `anvilgate go viper speed 220; wait 1; fly viper agl 600 speed 220 target anvilgate in 8; wait 12`.
 Scene "Anvil drop": `anvilgate go; wait 3; anvil drop nearest; cam director; wait 14`.
 
@@ -6787,6 +6794,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v510 · 2026-12-16:** A 1.2 km dead tree of charred wood and glowing blue glass now stands in the storm realm, struck every few seconds while you are near; hit it hard enough and it falls a kilometre. Try: storm tree go, then storm tree fell.
 
 - **v509 · 2026-12-16:** Wildfire's fallback sound now yields to the cinematic fire audio (F11), which follows the fire whirl's howl; try: burn ahead 45 r 40; burn whirl.
 
