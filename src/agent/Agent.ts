@@ -384,6 +384,10 @@ export class Agent implements IAgent, ICommands {
       const mx = hv('moveX'), my = hv('moveY');
       if (mx !== undefined) o.moveX = mx;
       if (my !== undefined) o.moveY = my;
+      // T6 hook (V04): gas / brake / steer drive the generic block too (`machine tank; gas 5` drives the tank)
+      const gth = hv('throttle'), gbr = hv('brake'), gst = hv('steer');
+      if (my === undefined && (gth !== undefined || gbr !== undefined)) o.moveY = (gth ?? 0) - (gbr ?? 0);
+      if (mx === undefined && gst !== undefined) o.moveX = gst;
       if (this.holds.has('jump')) {
         o.jump = true;
         o.up = 1;

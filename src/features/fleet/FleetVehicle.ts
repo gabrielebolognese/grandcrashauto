@@ -118,6 +118,8 @@ export class FleetVehicle implements FleetVehicleHandle {
   onDeathCb: (() => void) | null = null;
   /** V05-b: called first thing on repair / D01 restore (a buckled trailer drops its rear half). */
   onRepairCb: (() => void) | null = null;
+  /** V04: a tracked machine's track speeds (left, right m/s) spin its road wheels instead of the forward speed. */
+  trackSpeed: Float32Array | null = null;
   /** Chassis boxes after the first (def.colliders). */
   extraColliders: RAPIER.Collider[] = [];
 
@@ -410,7 +412,8 @@ export class FleetVehicle implements FleetVehicleHandle {
         const len = this.frozen || b.isSleeping() ? null : c.wheelSuspensionLength(ci);
         if (len !== null && len !== undefined) bt.wh[o] = (this.hardY[ci] - len - w.r * this.scale) / this.scale;
         bt.wh[o + 1] = c.wheelSteering(ci) ?? 0;
-        this.spin[i] = (this.spin[i] + (vF / (w.r * this.scale)) * dt) % (Math.PI * 2);
+        const ts = this.trackSpeed;
+        this.spin[i] = (this.spin[i] + ((ts ? ts[w.right ? 1 : 0] : vF) / (w.r * this.scale)) * dt) % (Math.PI * 2);
         bt.wh[o + 2] = this.spin[i];
       }
     }

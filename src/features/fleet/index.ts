@@ -36,6 +36,7 @@ function registerDefContent(d: VehicleDef): void {
     spawn: (at) => spawnAt(d.id, at),
   });
   if (d.cls === 'trailer') return; // V03: trailers have no engine (the trucks.* rigs drive them)
+  if (d.cls === 'machine') return; // V04: heavy machines are driven through their own heavy.* playables
   registerPlayable({
     id: `fleet.${d.id}`, name: d.name, icon: d.icon, group: becomeGroup(d), mode: 'car', feature: 'fleet',
     get: (ctx: GameContext) => {

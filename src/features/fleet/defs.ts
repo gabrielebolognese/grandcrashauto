@@ -110,7 +110,8 @@ export const STARTER_DEFS: VehicleDef[] = [
 
 /** Classes grouped for the Spawn menu. */
 export function spawnGroup(d: VehicleDef): string {
-  if (d.cls === 'bus' || d.cls === 'truck' || d.cls === 'trailer' || d.cls === 'machine') return 'Big';
+  if (d.cls === 'machine') return 'Machines'; // V04
+  if (d.cls === 'bus' || d.cls === 'truck' || d.cls === 'trailer') return 'Big';
   if (d.cls === 'offroad' && d.body.length > 5.5) return 'Big';
   if (d.cls === 'service') return 'Service';
   return 'Cars';

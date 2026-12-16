@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 373 · 2026-12-16
+Endpoint version: 374 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4267,6 +4267,45 @@ Convoy scene: `teleport highway; truck convoy 3 tanker; car; gas 9; wait 8` — 
 Tipper scene: `teleport highway; truck tipper; gas 4; wait 3; brake 2; truck dump; wait 5`.
 Road-train scythe: `teleport highway; truck roadtrain; gas 9; wait 12; steer left 1 0.9; brake 3; wait 5`.
 
+### V04 · Heavy machines (heavy)
+
+The big toys, all available from the first second. **Slice A (live): the Ferro Bastion battle tank** (60 t, 9.5 ×
+3.6 m, 70 km/h, 12 road wheels on two tracks, hp 2,500). It drives in its own player mode `machine`: skid steer
+(W/S throttle, A/D turn the hull — it pivots on the spot at standstill, ≈ 44°/s), the tracks grip sideways (no
+sliding), climb onto cars and hold on slopes; Space brakes, Shift boosts. The **turret follows your aim** (mouse /
+right stick / touch drag) at 40°/s, the gun elevates −8°…+25° at 22°/s.
+
+**The cannon** (X01 weapon `heavy.cannon`, the tank's first weapon; the X01 wheel adds the machine gun, rockets and
+seekers): 900 m/s, 3 s reload. The round **punches through buildings**: entering a building it blows a ~3 m hole in
+the facade (160 damage points), tears a tunnel through the floor it crosses (a capsule of 70 dp), blows out the far
+wall (120 dp) in a burst of dust, glass and concrete chunks, leaves a line of dust hanging inside, and flies on at
+60 % speed — through a second building — then detonates on the next surface (or the ground, a vehicle, a prop) as a
+medium blast (r 10). Every shot: the gun slams back into the turret, the hull rocks back (−0.6 m/s) and lifts its
+nose, a muzzle fireball + smoke cloud, a ring of dust blown off the ground, and the muzzle blast (r 4) flattens props
+in front of the gun (never the tank). Hold ALT (I / right mouse) for the **gunner sight**: a 20° lens on the turret
+roof. Everything about the tank is destructible: shots dent it, side-skirt plates, the driver's hatch, mudguards and
+stowage bins fly off, at 0 hp it explodes (slow-mo) and burns as a wreck; R brings a new tank to the nearest road.
+
+Commands:
+- `machine tank` — become the tank on the nearest road (Become ▸ Machines ▸ Ferro Bastion does the same where you
+  are). `machine exit` (F) — climb out: your car is parked beside it; the tank stays parked (Spawn ▸ Machines spawns
+  more parked ones: `spawn fleet.tank`).
+- `machine aim tallest|nearest|ahead` — turret AND camera onto that building (within 1.2 km); `machine aim X Z`
+  (absolute coordinates); `machine aim off` — back to the crosshair (moving the mouse also frees it).
+- `machine fire [N]` — N rounds (1–20), one per reload, each as soon as the gun is on target.
+- `machine stats` — kind, hp, speed, turret / gun angles, reload, shells fired, penetrations.
+- Driving: `gas S`, `brake S`, `steer left|right S` work in the tank like in a car. `cam`-free: the machine camera
+  frames the tank from behind; `machine aim` swings it onto the target.
+- `gca.json().features.heavy` → `{ kind, speedKmh, alive, turretDeg, reload, shells, penetrations, crushed, quakes, chunks }`.
+
+Filmable scene (≈ 10 s): `teleport city.downtown; machine tank; wait 1.5; machine aim tallest; wait 2.5; slowmo 0.4;
+machine fire; wait 4; slowmo off` — the turret swings onto the tallest tower, the gun fires, the round punches
+through the tower in a line of dust and glass and goes off behind it.
+
+Coming next (slices B / C): Rook Grader bulldozer (blade eats buildings), Rook Reach excavator (bucket rips
+facades), Bramble Furrow tractor + plough, Ferro Colossus 220 t mining truck and the 20 m Rook Behemoth monster truck
+(both crush cars and buses flat; the behemoth's landings are earthquakes).
+
 ### V05 · Hood cam vs the flying hood (camera side)
 
 **The hood camera reacts to a popped hood.** The hood swings up about its rear edge, right through where the hood
@@ -5138,6 +5177,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v374 · 2026-12-16:** New Become ▸ Machines ▸ Ferro Bastion: a 60 t tank (WASD skid-steer, pivots on the spot, mouse aims the turret, J fires, hold I for the gunner sight). Its rounds punch through two buildings in a line of dust and glass before they detonate. Try: teleport city.downtown; machine tank; machine aim tallest; machine fire
 
 - **v373 · 2026-12-16:** Violet lakes now have a glass lodge you can drive straight through (up the back ramp, through the living room, off the deck into the lake), and the woods hide pollen research domes: shoot out the glass or hit the glowing core and it breaches in a golden pollen storm. Teleport > Places > Glass Lodge / Pollen Dome, or lodge go / dome go / dome breach.
 
