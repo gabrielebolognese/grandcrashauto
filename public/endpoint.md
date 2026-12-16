@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 45 · 2026-12-16
+Endpoint version: 46 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -910,6 +910,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v46 · 2026-12-16:** F05: with Lightning around me at 15+/min, a bolt into a tower jumps to the next tall thing within 60 m (up to 3 hops) instead of chaining off every roof; ball lightning and lightning car blasts use the new cinematic explosion kit (neon-blue for ball lightning). Try: lightning around on rate 20 near the towers.
 
 - **v45 · 2026-12-16:** Headless smoke runs, the timelapse and the film recorder turn off Chrome's Windows occlusion tracking, so an idle or locked laptop no longer freezes the page. A timed-out smoke screenshot now says why (hidden page: retried once; backdrop-filter: names the elements).
 

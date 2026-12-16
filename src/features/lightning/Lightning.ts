@@ -172,13 +172,12 @@ export class Lightning implements FeatureSystem, LightningApi {
         reportError('[lightning] traffic.panic failed', err);
       }
     }
-    // chains: a tall thing struck while the sky is busy (around me ≥ 15/min) jumps to the next one
-    const tall = t.sub === 'tower' || t.sub === 'building' || t.sub === 'destructible';
-    if (tall) {
-      if (source === 'chain') {
-        if (this.outcomes.chainLeft > 0) this.outcomes.chain(t, this.outcomes.chainLeft);
-      } else if (this.am.on && this.am.rate >= LC.chainMinRate) this.outcomes.chain(t, Math.round(LC.chainHops));
-    }
+    // chains: a tower / pylon / tall structure struck while the sky is busy (around me ≥ 15/min) jumps to the next
+    // tall thing within 60 m (roofs included), up to 3 hops. City roofs don't START chains (they are everywhere).
+    const starts = t.sub === 'tower' || t.sub === 'destructible';
+    if (source === 'chain') {
+      if ((starts || t.sub === 'building') && this.outcomes.chainLeft > 0) this.outcomes.chain(t, this.outcomes.chainLeft);
+    } else if (starts && this.am.on && this.am.rate >= LC.chainMinRate) this.outcomes.chain(t, Math.round(LC.chainHops));
     // ball lightning: 1 in 30 ground-level strikes you can see
     if ((t.kind === 'ground' || t.kind === 'npc' || t.kind === 'car') && d < 600 && Math.random() < LC.ballChance) {
       this.balls.spawn(_v.copy(p).setY(p.y), null);

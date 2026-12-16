@@ -658,15 +658,12 @@ export class LightningOutcomes {
 }
 
 /**
- * The legacy `explosion` event (props, people, towers, stage react; the car audio + camera too): only when it can't
- * be mistaken for YOUR car blowing up (the camera starts its crash cinematic for blasts at the car or when no car
- * frame is active, e.g. on foot / as the hero). Planes ignore it in the camera.
+ * The legacy `explosion` event (props, people, towers, stage, traffic react; the car audio dips): not right at your
+ * live car (it would read as your car blowing up). Only the fallback path uses it: F01's fx.blast emits it itself.
  */
 export function legacyBlastOk(ctx: GameContext, p: THREE.Vector3): boolean {
-  const mode = ctx.game.mode;
-  if (mode === 'plane') return true;
   const v = ctx.vehicle;
-  return mode === 'car' && v.active && !v.state.exploded && v.state.position.distanceTo(p) > 15;
+  return !(ctx.game.mode === 'car' && v.active && !v.state.exploded && v.state.position.distanceTo(p) < 15);
 }
 
 /** A flash from the fx light pool (blue-white). */

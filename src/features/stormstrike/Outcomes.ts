@@ -174,9 +174,7 @@ export class Outcomes {
           // the top section blows (towers react to the legacy blast event at the top: their segments topple)
           if (Math.random() < SS.topBreakChance * (superbolt ? 2 : 1)) {
             ctx.fx.explosionEx?.({ position: p, radius: 7 * k, kind: 'secondary', light: true });
-            // the legacy blast event only where the camera can't take it for your car blowing up (on foot / hero: no)
-            const mode = ctx.game.mode;
-            if (mode === 'plane' || (mode === 'car' && ctx.vehicle.active && ctx.vehicle.state.position.distanceTo(p) > 15)) ctx.events.emit('explosion', { position: p.clone(), radius: 5 * k, force: 1.2 });
+            ctx.events.emit('explosion', { position: p.clone(), radius: 5 * k, force: 1.2 });
             this.lastText = 'tower top blown off';
           } else this.lastText = 'tower struck';
           break;

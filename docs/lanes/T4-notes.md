@@ -42,7 +42,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     then knocks), car electrics (sparks ×3, alarm via `lightning.sfx` → Audio T4 hook, lights/turbo via PlayerVehicle
     internals until T6's `vehicle.zap`), trees (blastTrees + D05 `fire.ignite` / fuelFire + bark chips), hero
     (`hero.charge?(1)` + aura), Lichtenberg burn figure (glow + decal pools), chains (`Targeting.pick` `exclude`),
-    blasts (F01 `fx.blast` or explosionEx + legacy `explosion` only in car/plane mode via `legacyBlastOk`).
+    blasts (F01 `fx.blast` tier small/medium, ball = style 'neon'; fallback explosionEx + legacy event).
   - `BallLightning.ts` (≤ 2 orbs, glow pool + pooled fx light), `XRay.ts` (1 InstancedMesh, +1 draw while visible).
   - Uses landed APIs: C01 `npcs.xray` (dark bodies), T6 `vehicle.stall` (E03; F05 then leaves the headlights alone and
     only drains the turbo), T5 `features.traffic.wake(handle)` (struck traffic car coasts to a stop) + `panic(p, r)`,
@@ -57,8 +57,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Agent `run()` lowercases every word before handing args to a registered command.
 - SwiftShader smoke runs at ~0.15× real time: sim-time acceptance (e.g. "4 hits in 30 s") can't be measured there.
 - `visual.setCharred(part, v)` sets an absolute value: keep your own accumulated charring.
-- The legacy `explosion` event makes the car audio go silent + starts the car cinematic when the blast is at the car
-  OR when no car frame is active (on foot / hero!): only emit it in car mode > 15 m from the car, or in plane mode.
+- The legacy `explosion` event dips the car audio; the camera's death cinematic is now only for your own car's death
+  (camera fix 2026-12-16). Prefer F01 `ctx.fx.blast({ tier, style, source })`: it applies D01 damage, emits `blast`
+  + the legacy event, plays the tiered boom and the delayed shake.
 - Feature create/init order = (slot, order, name): use `order` to run after a feature you depend on.
 
 ## Decisions
