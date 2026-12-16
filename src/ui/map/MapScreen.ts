@@ -2089,8 +2089,12 @@ export class MapScreen {
   }
   private keyUpBound = false;
 
+  private readonly padRes = { x: 0, y: 0, zoom: 0 };
   private pollPad(): { x: number; y: number; zoom: number } {
-    const res = { x: 0, y: 0, zoom: 0 };
+    const res = this.padRes;
+    res.x = 0;
+    res.y = 0;
+    res.zoom = 0;
     const pads = navigator.getGamepads?.() ?? [];
     let gp: Gamepad | null = null;
     for (const g of pads) if (g && g.connected) {

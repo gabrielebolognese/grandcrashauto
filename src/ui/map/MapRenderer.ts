@@ -1249,10 +1249,11 @@ export class MapRenderer {
         if (e.dead || !e.hw) continue;
         const p = e.pts;
         const n = p.length / 3;
-        // cheap bbox reject on endpoints + midpoint
-        const xs = [p[0], p[n * 3 - 3], p[Math.floor(n / 2) * 3]];
-        const zs = [p[2], p[n * 3 - 1], p[Math.floor(n / 2) * 3 + 2]];
-        if (Math.max(...xs) < minX - 600 || Math.min(...xs) > maxX + 600 || Math.max(...zs) < minZ - 600 || Math.min(...zs) > maxZ + 600) continue;
+        // cheap bbox reject on endpoints + midpoint (scalars: this runs per edge per redraw)
+        const m3 = Math.floor(n / 2) * 3;
+        const x0 = p[0], x1 = p[n * 3 - 3], x2 = p[m3];
+        const z0 = p[2], z1 = p[n * 3 - 1], z2 = p[m3 + 2];
+        if (Math.max(x0, x1, x2) < minX - 600 || Math.min(x0, x1, x2) > maxX + 600 || Math.max(z0, z1, z2) < minZ - 600 || Math.min(z0, z1, z2) > maxZ + 600) continue;
         g.moveTo(this.sx(p[0]), this.sy(p[2]));
         for (let i = 1; i < n; i++) g.lineTo(this.sx(p[i * 3]), this.sy(p[i * 3 + 2]));
       }

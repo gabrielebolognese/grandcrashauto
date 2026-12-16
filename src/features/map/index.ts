@@ -325,7 +325,7 @@ registerCodex({
   category: 'Travel',
   feature: NAME,
   controls: {
-    pc: 'N map (the world runs at 10 % behind it, K freezes) · wheel out (or Home / 🌍) to the whole world: 27 biomes, ring borders · every plane in the sky live (crowds cluster: click to zoom), ships, every explosion as a ring (click one = director cut) · click a pin / plane / ship → card · right-click a spot: its actions · right-drag: a line (meteor rain, strafe run) · / search · 1–6 layers · V arrival height · T teleport · G directions · F the card’s highlighted action',
+    pc: 'N map (the world runs at 10 % behind it, K freezes) · wheel out (or Home / 🌍) to the whole world: 27 biomes, ring borders · every plane in the sky live (crowds cluster: click to zoom), ships, every explosion as a ring (click one = director cut) · click a pin / plane / ship → card · right-click a spot: its actions (teleport at a height, meteor, nuke, 🎭 be your last Become pick there, ↻ your last spawn there, 🔖 bookmark) · right-drag: a line (meteor rain, strafe run) · / search · 1–6 layers · V arrival height · T teleport · G directions · F the card’s highlighted action',
     pad: 'MAP (View + ↑) · left stick pan · triggers zoom · A select (plane, cluster, ship, place, ring) or drop a pin at the centre · B back · D-pad ←/→ arrival height · D-pad ↑/↓ choose an action · RB run it · Y directions · X recentre · LB freezes the world',
     phone: 'MAP top-right · pinch out to the whole world · tap a pin, a plane, a ship or a blast ring · long-press drops a pin, keep dragging = a line · the ⏱ chip freezes the world · layer chips on the left · 🔍 search · action buttons on the card (Shoot down, Meteor here, Meteor rain…)',
   },

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 486 · 2026-12-16
+Endpoint version: 487 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5295,6 +5295,22 @@ then the camera cuts to the last one. Scene (meteor carpet, ~18 s): `map line 0 
 wait 14` — the line on the map, the card, then seven rocks walk down the boulevard. Scene (strafe, ~15 s):
 `map act strafe line downtown to airport-home; wait 12`.
 
+**More built-in actions (slice D).** A spot or a place card now also offers, at the height picked on the card:
+**🎭 Be <your last Become pick> here** (warp there as the last thing you became, not what you are now; a jumbo when
+you never switched: `Be Jumbo Jet here` at 3 km = an airliner over the spot), **↻ <your last spawn> here** (the last
+G04 spawn again on that spot, count / formation / sky drop kept; farther than 1.5 km you warp there and it is already
+waiting, a ship target gets it dropped on its deck) and **🔖 Bookmark** (the spot becomes a G14 bookmark: god menu →
+Bookmarks, share link; it warps you there at that height as what you are now).
+
+| Command | Effect |
+|---|---|
+| `map act be <target>` | warp there as your last Become pick (`map act be violet`, `become jumbo; become car; map act be downtown` = a jumbo over downtown) |
+| `map act spawn <target>` | your last spawn there (`spawn tanker x5; map act spawn 1200 -800`, `map act spawn ship nearest`) |
+| `map act bookmark <target>` | the spot as a bookmark (`map act bookmark arch`, then `bookmark list`) |
+
+Scene (tanker drop, ~14 s): `spawn fuel tanker x6 sky; despawn all; map act spawn violet; wait 10` — you warp to the
+violet forest and six fuel tankers come down out of its sky in front of you (spots within 1.5 km: no warp, they just fall).
+
 ### V01 · Vehicle generator (fleet)
 
 One parametric recipe builds every generated car, van, bus and truck: side profile with wheel arches, glasshouse,
@@ -6582,6 +6598,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v487 · 2026-12-16:** Tap any spot or place on the map (N): new buttons 🎭 Be <your last Become pick> here (a jumbo at 3 km over it), ↻ <your last spawn> here (far away you warp there and it is waiting) and 🔖 Bookmark. Commands: map act be|spawn|bookmark <place or x z>.
 
 - **v486 · 2026-12-16:** Lakes above valleys are now held by huge concrete arch dams with a reservoir behind them (nearest ~5 km from the city). Blow the wall (or type dam go; dam break nearest; watch flood, or Tab > World > Dams): the crest cracks, water jets, the centre gives way and a 25 m foaming wave races down the valley, sweeping cars and trees while the lake drains.
 

@@ -22,6 +22,8 @@ type NextTurn = { direction: TurnDir; distance: number };
 export interface TeleportTarget {
   /** U02 slice C: arrive in a jet whatever you are (strafe runs from the map: on foot / the hero too). */
   jet?: boolean;
+  /** U02: arrive as this registered playable (any Become id; G02's `as`, behind the warp cover). */
+  as?: string;
   ax: number;
   az: number;
   /** Real surface height to land on (road / deck pose), else the ground there. */
@@ -804,7 +806,7 @@ export class Nav implements INav {
       }
       return tp.go(
         { name: t.name, icon: '📍', ax: t.ax, az: t.az, ay: t.ay, ring },
-        { alt: agl < 0.5 ? 'ground' : agl, heading: t.heading, yaw: t.heading === undefined ? t.yaw : undefined, speed: t.speed, jet: t.jet },
+        { alt: agl < 0.5 ? 'ground' : agl, heading: t.heading, yaw: t.heading === undefined ? t.yaw : undefined, speed: t.speed, jet: t.jet, as: t.as },
       );
     }
     if (ctx.game.state === 'paused') ctx.game.resume();

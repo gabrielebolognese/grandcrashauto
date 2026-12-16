@@ -45,6 +45,8 @@ export interface BecomeApi {
   drop(id?: number): string;
   /** Leave planes / cars behind (session switch). */
   leaveBehind: boolean;
+  /** U02 (map "Become … here"): the recent picks, newest first (playable id + altitude chip, null = here). */
+  readonly recent?: readonly { id: string; agl: number | null }[];
 }
 
 declare module '../../game/features' {
@@ -131,6 +133,10 @@ class BecomeFeature implements FeatureSystem, BecomeApi {
 
   get current(): string {
     return this.swap.currentId();
+  }
+
+  get recent(): readonly { id: string; agl: number | null }[] {
+    return this.swap.store.data.recent;
   }
 
   quick(open?: boolean, phone?: boolean): string {

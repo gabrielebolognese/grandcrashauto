@@ -51,6 +51,11 @@ export interface BookmarksApi {
   /** Capture this moment (`edge` = it reopens frozen); the entry, or 'error: …'. */
   save(name?: string, edge?: boolean): BookmarkEntry | string;
   /**
+   * U02 (map 🔖 Bookmark): a bookmark of a spot on the map, not of this moment: one G02 line (`teleport at X Z alt A
+   * as <playable>`, road search / run-up as usual) that brings you there as what you are now.
+   */
+  savePlace?(o: { name: string; ax: number; az: number; agl: number; as?: string }): BookmarkEntry | string;
+  /**
    * Load a saved bookmark / a code / a link: runs its script (teleport, become, time, weather, every part…).
    * `hold` = an edge freeze lets go by itself after that many real seconds (filming).
    */
@@ -208,6 +213,34 @@ export class Bookmarks implements FeatureSystem, BookmarksApi {
     // the short code a moment later (deflate-raw is async)
     const done = payload;
     encode(done).then(
+      (c) => {
+        if (c.length >= e.code.length) return;
+        e.code = c;
+        this.store.update(() => undefined);
+        this.version++;
+      },
+      () => undefined,
+    );
+    return e;
+  }
+
+  savePlace(o: { name: string; ax: number; az: number; agl: number; as?: string }): BookmarkEntry | string {
+    if (!Number.isFinite(o.ax) || !Number.isFinite(o.az)) return 'error: bad coordinates';
+    const as = o.as && /^[a-z0-9._-]+$/.test(o.as) && registry.playable(o.as) ? o.as : this.ctx.control.active.id;
+    const alt = Math.max(0, Math.round(o.agl || 0));
+    const ax = Math.round(o.ax);
+    const az = Math.round(o.az);
+    const t = Math.floor(Date.now() / 1000);
+    const nm = this.uniqueName((o.name || `${ax} ${az}`).trim().slice(0, 60));
+    const payload: BookmarkPayload = { v: 1, n: nm, s: `teleport at ${ax} ${az} alt ${alt > 0 ? alt : 'ground'} as ${as}`, t };
+    const def = registry.playable(as);
+    const e: BookmarkEntry = { name: nm, code: encodeSync(payload), t, s: payload.s, ax, az, alt, as, icon: def?.icon ?? '🔖' };
+    this.store.update((d) => {
+      d.list.unshift(e);
+      if (d.list.length > BM.maxSaved) d.list.length = BM.maxSaved;
+    });
+    this.version++;
+    encode(payload).then(
       (c) => {
         if (c.length >= e.code.length) return;
         e.code = c;

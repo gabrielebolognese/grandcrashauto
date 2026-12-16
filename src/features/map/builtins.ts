@@ -9,6 +9,9 @@
  *  - ship (SH01 markers): ☄️ Meteor it, ☢️ Nuke it (+ teleport commands).
  *  - line (right-drag / long-press + drag, `map line …`): ☄️ Meteor rain walks down it, ✈ Strafe run lines a jet up
  *    on it (P06 bomber run, X06 laser register theirs).
+ *  - ground / place (U02-d): 🎭 Be <your last Become pick> here (G03 recents, else a jumbo; at the card's height),
+ *    ↻ <your last spawn> here (G04; far spots: you warp there and it is waiting), 🔖 Bookmark (G14: a bookmark of
+ *    the spot as what you are now).
  * Adapters over other lanes' public APIs (airports, missiles, meteors) live here until their owners register their
  * own: an owner registering the same id makes a duplicate (boot error), so move it, don't copy it.
  */
@@ -18,6 +21,7 @@ import type { Nav } from '../../nav/Nav';
 import { registerMapAction, type MapTarget } from '../../ui/map/actions';
 import { lineLength, pointAlong } from '../../ui/map/pick';
 import { len2 } from '../../core/math';
+import { registry } from '../../game/registry';
 
 const FEATURE = 'map';
 const nav = (ctx: GameContext) => ctx.nav as unknown as Nav;
@@ -330,5 +334,118 @@ registerMapAction({
       /* no pin */
     }
     return `✈ Strafe run: lined up on the line, ${Math.round(lineLength(pts))} m long, heading ${Math.round(h)}°`;
+  },
+});
+
+// ─────────────────────────────── Become · Spawn · Bookmark here (U02-d: G03 / G04 / G14 built-ins) ───────────────────────────────
+
+/** "Jumbo Jet (Boeing 747)" → "Jumbo Jet": short card labels. */
+const short = (name: string) => name.split(/ \(| · /)[0].slice(0, 22);
+
+/** What "Be … here" offers: your newest Become pick that is not what you are now, else the jumbo / the Viper. */
+function becomePick(ctx: GameContext): { id: string; name: string } | null {
+  const B = ctx.features.become;
+  if (!B) return null;
+  const cur = B.current;
+  for (const p of B.recent ?? []) {
+    if (p.id === cur) continue;
+    const d = registry.playable(p.id);
+    if (d) return { id: d.id, name: d.name };
+  }
+  for (const id of ['plane.jumbo', 'plane.viper']) {
+    const d = id !== cur ? registry.playable(id) : undefined;
+    if (d) return { id: d.id, name: d.name };
+  }
+  return null;
+}
+
+// BE IT HERE: warp there as your last Become pick (the card's height chip: a jumbo at 3 km, a tank on the ground…)
+registerMapAction({
+  id: 'become.here',
+  label: (_t, ctx) => {
+    const p = becomePick(ctx);
+    return p ? `Be ${short(p.name)} here` : null;
+  },
+  icon: '🎭',
+  targets: ['ground', 'place'],
+  feature: FEATURE,
+  order: 8,
+  tone: 'mint',
+  aliases: ['becomehere', 'be'],
+  doc: 'warp there as your last Become pick (G03 recents; else a jumbo) at the height picked on the card (planes come in level at cruise, a car from 3 km falls)',
+  when: (_t, ctx) => !!ctx.features.become && !!ctx.features.teleport,
+  run: (t, ctx) => {
+    const p = becomePick(ctx);
+    if (!p) return 'error: nothing to become (Tab → Become)';
+    return nav(ctx).teleportAbs({ ax: t.ax, az: t.az, agl: t.agl ?? 0, name: t.name, as: p.id });
+  },
+});
+
+/** The last spawn request (G04, U repeats it) and its spawnable. */
+function lastSpawn(ctx: GameContext) {
+  const a = ctx.features.spawn?.last;
+  const d = a ? registry.spawnable(a.query) : undefined;
+  return a && d ? { a, d } : null;
+}
+
+// SPAWN LAST HERE: your last spawn (count, formation, sky drop…) on that spot; far away you warp there and it waits for you
+registerMapAction({
+  id: 'spawn.here',
+  label: (_t, ctx) => {
+    const l = lastSpawn(ctx);
+    if (!l) return null;
+    const n = l.a.count ?? 1;
+    return `${short(l.d.name)}${n > 1 ? ` ×${n}` : ''} here`;
+  },
+  icon: '↻',
+  targets: ['ground', 'place', 'ship'],
+  feature: FEATURE,
+  order: 25,
+  tone: 'danger',
+  toast: 'all',
+  aliases: ['spawnhere', 'spawn', 'again'],
+  doc: 'your last spawn again on that spot (count, formation, sky drop kept); farther than 1.5 km you warp there (card height) and it is waiting for you',
+  when: (_t, ctx) => !!lastSpawn(ctx),
+  run: (t, ctx) => {
+    const S = ctx.features.spawn;
+    const l = lastSpawn(ctx);
+    if (!S || !l) return 'error: spawn something first (Tab → Spawn)';
+    const { query, ...rest } = l.a;
+    void query;
+    const make = () => S.spawnItem(l.d.id, { ...rest, how: 'at', at: { ax: t.ax, az: t.az } });
+    const tp = ctx.features.teleport;
+    const f = nav(ctx).focusAbs();
+    if (!tp?.arm || !tp.disarm || len2(t.ax - f.x, t.az - f.z) < 1500) return make();
+    // far: out of sight behind the warp cover, right before the reveal
+    tp.arm({
+      beforeReveal: () => {
+        const r = make();
+        const first = r.split('\n')[0];
+        ctx.events.emit('toast', { text: first.startsWith('error') ? `⚠ ${first.replace(/^error:?\s*/, '')}` : `${l.d.icon} ${first}`, ms: 2200 });
+      },
+    });
+    const r = nav(ctx).teleportAbs({ ax: t.ax, az: t.az, agl: t.agl ?? 0, name: t.name });
+    tp.disarm();
+    return r.startsWith('error') ? r : `${l.d.icon} ${short(l.d.name)} waits for you at ${t.name}`;
+  },
+});
+
+// BOOKMARK: the spot as a G14 bookmark (god menu → Bookmarks, `bookmark load …`, share link), as what you are now
+registerMapAction({
+  id: 'bookmark.here',
+  label: 'Bookmark',
+  icon: '🔖',
+  targets: ['ground', 'place'],
+  feature: FEATURE,
+  order: 60,
+  toast: 'all',
+  aliases: ['bookmark', 'save'],
+  doc: 'save the spot as a bookmark (G14: god menu → Bookmarks, a share link) that warps you there at the card’s height as what you are now',
+  when: (_t, ctx) => !!ctx.features.bookmarks?.savePlace,
+  run: (t, ctx) => {
+    const B = ctx.features.bookmarks;
+    const r = B?.savePlace?.({ name: t.name, ax: t.ax, az: t.az, agl: t.agl ?? 0 });
+    if (!r) return 'error: bookmarks are off';
+    return typeof r === 'string' ? r : `🔖 Bookmarked "${r.name}" (god menu → Bookmarks)`;
   },
 });
