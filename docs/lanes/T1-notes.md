@@ -402,6 +402,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   3 false positives (DEBUG tab = ?debug only, now skipped; god-menu codex sheet `.gm-sheet` added to the covered
   list). Codex TRY IT caption follows `input.lastDevice` (pc until the first touch): fine on real phones.
 
+- **Z08 memory & leak guard** (2026-12-17, v619 + pacing land):
+  - `src/core/leakWatch.ts` (on with ?debug / ?leak, else no-ops): `track(obj, label, dead?)` (WeakRef +
+    FinalizationRegistry; `dead(obj)` takes the object as a PARAMETER, never close over it), `released(obj, label?)`,
+    `retained(obj)`, `sweep()` (stamps dead-test objects: survivors' grace period starts there), `survivors(graceMs)` /
+    `alive()` (released + still reachable, grouped `label ×n`; call in a task AFTER gc: deref keeps targets alive until
+    the end of the current job), `stats`, `labels()`. Tracked THREE.Object3D: 'removed' = released, 'added' = in use (pools).
+  - Auto plumbing: `registerSpawnable` wraps `def.spawn` (debug only) → every handle from any caller tracked as
+    `spawn:<id>` (dead = `alive === false`) and the spawn runs as `perf.run(def.feature)` (handlers / adds charged to it).
+    ControlManager: a playable def whose get() returns a NEW instance → the old one is released as `playable:<id>`
+    (singleton playables park on exit(): NOT released, that is by design). Lanes add `leakWatch.track()` one-liners.
+  - `EventBus.count() / countBy() / countByOwner(nameOf)` (owner = perf.owner at on() time). Physics: `wasmMemory`
+    (WebAssembly.instantiate wrapped during RAPIER.init: compat build), `tagCount`, `pruneTags()` (every 1800 steps +
+    on `cleanup`: tags of colliders removed straight through Rapier).
+  - `src/game/memory.ts`: `memorySnapshot(ctx)` (heap, gpu, wasm, geo / tex / programs, bodies / colliders / joints /
+    tags, scene (recursive) / sceneTop, events, dom, tracked / frozen / gravePieces, registry sum, leakWatch, origin),
+    `memoryDetail` (handlers by "event · owner", scene objects by top-level owner, registry sizes, leak labels),
+    `forceGc` (window.gc ×2), `ctx.memory` (GameContext augmentation: snapshot / detail / gc / survivors / sweep),
+    command `mem [gc|base|diff|json|detail|alive|events|scene]` (alias memory), agent state 'mem'. `registry.sizes()`.
+    `window.__game.registry` (?debug). Debug panel section "Memory" (`src/ui/debug/memoryView.ts`: Baseline / Clear /
+    GC + survivors / Copy JSON, deltas vs baseline + who grew).
+  - `scripts/perf/leak.mjs --mode explode|teleport|become|spawn|flight [--cycles N] [--minutes N] [--leaky] [--cpu]`
+    (= one smoke run, tag `leak`, params `leak` (+ `featuretest` with --leaky), GPU by default). Waits are GAME seconds
+    with real caps (`pace`), the world must settle (settleWorld: ≥ 15 game s, geo / tex exact, colliders / scene ±1 %)
+    before warm-up → cleanup → 3-sample baseline (band = noise). Verdict rows + "who grew" + survivors growth (pools
+    plateau, leaks grow: fail when a label grew > 2). < 50 % of the asked game time advanced = INCONCLUSIVE (exit 0).
+    Flight: samples every 30 s, jpeg every 2 min → `.smoke/leak/flight-sheet.png` (2D canvas in the page), re-flies
+    from where it is when the plane goes down. Writes perf/leak-<mode>.json + history `leak-<mode>`.
+    `scripts/scenarios/leak.mjs` = alias of it. smoke.mjs: lock heartbeat every 60 s (locks > 20 min old are reclaimed).
+  - `?featuretest` registers `test.leaky` (deliberate leak: an 'explosion' handler per blob, never removed): the
+    acceptance check is `node scripts/perf/leak.mjs --mode spawn --leaky` → must FAIL with `explosion · test +50`
+    handlers and survivors `test.leaky` grown by ~50.
+
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
   controllers can't move it; owners' JS calls thaw it. Never cache "isFixed() at creation" assumptions in core.
@@ -468,6 +500,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
+- Z08: the task's one smoke (`leak.mjs --mode explode`, SwiftShader, before the pacing fix) FAILED, but the game
+  advanced only 7 GAME s in 80 real s: the baseline was taken 1 s after boot and everything "grew" with the world
+  still loading (scene: missiles +851 sky-traffic objects, airports +803; colliders +581 = tags +581 (no stale tags);
+  geo +63, tex +34, heap +35 MB, handlers ±0, survivors 0, DOM +150 in one step around game s 6: a lazily built UI?).
+  Not proof of a leak (raw result kept locally: .smoke/leak/leak-explode-prepacing.json, not in history). Z11: run `leak.mjs --mode explode` (now GPU + game-time pacing + settled world) to set the
+  baseline, then one rotating mode per day; `--mode spawn --leaky` once to prove the guard catches a leak; flight
+  10 min for the contact sheet. If explode still grows: read `why.scene` / `why.handlers` in perf/leak-explode.json
+  and ask the owner lane. Lanes have NOT added `leakWatch.track()` to their big objects yet (asked T5 / T6 / T7).
 - Z07: the restructured tour has not run yet (one smoke per task): the next daily run (Z11) must confirm ≤ 5 min wall,
   menus + every mode screened, city-drive ≤ 150 calls / 300k tris (else read `measures["city-drive"].owners` in
   .smoke/mobile/tour.json and ask the owners), and what accumulates after Becomes (owners of the over-budget screens).

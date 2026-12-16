@@ -4,8 +4,8 @@
  *
  *   node scripts/perf/leak.mjs --mode explode|teleport|become|spawn|flight [options]     (= ONE smoke run)
  *   options: --cycles N (default 50) · --minutes N (flight, default 10) · --leaky (spawn: add the deliberate leak
- *            test.leaky to every cycle, ?featuretest: MUST fail) · --quality low|medium|high (default medium) · --gpu ·
- *            --no-build · --mobile (phone profile)
+ *            test.leaky to every cycle, ?featuretest: MUST fail) · --quality low|medium|high (default medium) ·
+ *            --cpu (SwiftShader; default = the GPU, with smoke's SwiftShader fallback) · --no-build · --mobile (phone)
  *   node scripts/smoke.mjs --tag leak --script scripts/perf/leak.mjs --params leak    (same, GCA_LEAK_MODE=… env)
  *
  * Loops (one per run, ≤ ~6 min each; flight = N minutes):
@@ -25,6 +25,8 @@
  * baseline (a pool plateaus, a leak grows every cycle). Flight: heap slope over the last 60 % of samples ≤ 0.5 MB/min,
  * growth ≤ 10 MB, handlers and DOM flat over the last 60 %. When something grows, the table names it: handlers by
  * "event · owner" (the system / feature that subscribed), scene objects by owner, survivors by label.
+ * Pacing is in GAME seconds (capped in real time) and the baseline waits for the world to stop loading (settleWorld):
+ * a page too slow to advance half the game time asked gives INCONCLUSIVE (exit 0), never a false FAIL.
  * Output: "[leak] …" table, perf/leak-<mode>.json, one line in perf/history.jsonl (scenario "leak-<mode>"), exit 1
  * on FAIL (n/a = the commands a mode needs are not registered yet: exit 0).
  */
@@ -55,13 +57,39 @@ const cheap = (page) =>
     return `${i.memory.geometries}/${i.memory.textures}/${w.bodies.len()}/${w.colliders.len()}/${c.events.count()}`;
   });
 
-/** Waits until the cheap counters stop changing (3 equal reads 0.5 s apart) or maxS. */
-async function settle(page, maxS = 10) {
+const gameTime = (page) => page.evaluate(() => window.__game.ctx.engine.time);
+
+/**
+ * Game-time pacing. The first SwiftShader run (2026-12-17) advanced 7 GAME seconds in 80 real ones: 50 explosions
+ * happened while the world was still booting, so every counter "grew" (world loading, not leaks). Every wait is in
+ * game seconds now (capped in real time); `pace` adds up what was asked and what the game actually advanced: under
+ * half → the verdict is INCONCLUSIVE (the page was too slow to prove anything: run with the GPU or on a calmer machine).
+ */
+const pace = { wanted: 0, got: 0 };
+async function waitGameS(page, secs, capRealS = 3 + secs * 4) {
+  const t0 = await gameTime(page);
+  const r0 = Date.now();
+  pace.wanted += secs;
+  let t = t0;
+  while (Date.now() - r0 < capRealS * 1000) {
+    await page.waitForTimeout(100);
+    t = await gameTime(page);
+    if (t - t0 >= secs) break;
+  }
+  pace.got += Math.min(secs, t - t0);
+  return t - t0 >= secs;
+}
+
+/** Waits until the cheap counters stop changing (3 equal reads ≥ 0.4 game s apart) or maxRealS. */
+async function settle(page, maxRealS = 12) {
   let last = '';
   let same = 0;
   const t0 = Date.now();
-  while (Date.now() - t0 < maxS * 1000) {
-    await page.waitForTimeout(500);
+  while (Date.now() - t0 < maxRealS * 1000) {
+    const g0 = await gameTime(page);
+    const r0 = Date.now();
+    do await page.waitForTimeout(150);
+    while ((await gameTime(page)) - g0 < 0.4 && Date.now() - r0 < 3000);
     const c = await cheap(page).catch(() => '');
     if (c === last) {
       if (++same >= 2) return true;
@@ -71,6 +99,35 @@ async function settle(page, maxS = 10) {
     }
   }
   return false;
+}
+
+/**
+ * The world finished loading around the player: ≥ minGameS of game time, then geometries / textures exact and
+ * colliders / scene objects nearly unchanged over 3 polls ≥ 1 game s apart (sky traffic and streaming move a little).
+ */
+async function settleWorld(page, minGameS = 15, maxRealS = 120) {
+  const g0 = await gameTime(page);
+  const r0 = Date.now();
+  let prev = null;
+  let stable = 0;
+  let c = null;
+  while (Date.now() - r0 < maxRealS * 1000) {
+    const g1 = await gameTime(page);
+    const r1 = Date.now();
+    do await page.waitForTimeout(200);
+    while ((await gameTime(page)) - g1 < 1 && Date.now() - r1 < 6000);
+    c = await page.evaluate(() => {
+      const s = window.__game.ctx.memory.snapshot();
+      return { g: s.geometries, t: s.textures, c: s.colliders, sc: s.scene, at: s.at };
+    });
+    const same = prev && c.g === prev.g && c.t === prev.t && Math.abs(c.c - prev.c) <= Math.max(8, prev.c * 0.01) && Math.abs(c.sc - prev.sc) <= Math.max(12, prev.sc * 0.01);
+    stable = same ? stable + 1 : 0;
+    prev = c;
+    if (stable >= 3 && c.at - g0 >= minGameS) break;
+  }
+  const res = { ok: stable >= 3, gameS: Math.round(((c?.at ?? g0) - g0) * 10) / 10, realS: Math.round((Date.now() - r0) / 1000) };
+  say(`world ${res.ok ? 'settled' : 'still changing (gave up)'} after ${res.gameS} game s / ${res.realS} real s`);
+  return res;
 }
 
 async function waitFor(page, fn, ms) {
@@ -131,10 +188,12 @@ const seeded = (seed) => () => {
 };
 
 // ─────────────────────────────── the loops ───────────────────────────────
+let worldSettled = null;
 async function home(page, where = 'downtown') {
   const r = await cmd(page, `car; teleport ${where}`);
-  await page.waitForTimeout(2500);
+  await waitGameS(page, 2.5);
   await ensureCarOk(page);
+  if (!worldSettled) worldSettled = await settleWorld(page); // once per run: boot streaming, sky traffic, airports
   return r.log;
 }
 
@@ -142,19 +201,19 @@ async function cleanupAndSettle(page) {
   await cmd(page, '?despawn all; cleanup');
   await page.evaluate(() => window.__game.ctx.memory.sweep());
   await ensureCarOk(page);
-  await settle(page, 8);
+  await settle(page, 12);
 }
 
 async function loopExplode(page, o) {
   const log = await home(page);
   const cycle = async () => {
     await page.evaluate(() => window.__game.game.explodeOrReset());
-    await page.waitForTimeout(450);
+    await waitGameS(page, 1.2); // fireball, debris, the slow-mo dip
     await page.evaluate(() => window.__game.game.requestReset());
-    await waitFor(page, () => !window.__game.ctx.vehicle.state.exploded, 4000);
-    await page.waitForTimeout(250);
+    await waitFor(page, () => !window.__game.ctx.vehicle.state.exploded, 5000);
+    await waitGameS(page, 0.8);
   };
-  for (let i = 0; i < 2; i++) await cycle(); // warm-up: lazily created pools exist before the baseline
+  for (let i = 0; i < 3; i++) await cycle(); // warm-up: lazily created pools exist before the baseline
   await cleanupAndSettle(page);
   const base = await baseline(page, 'baseline');
   const samples = [];
@@ -198,7 +257,7 @@ async function pickPlaces(page) {
 async function teleportTo(page, p) {
   const r = await cmd(page, `teleport ${p.id}`);
   if (r.errors || /error/i.test(r.log[0] ?? '')) await cmd(page, `teleport at ${Math.round(p.ax)} ${Math.round(p.az)}`);
-  await page.waitForTimeout(3000);
+  await waitGameS(page, 3);
 }
 
 async function loopTeleport(page, o) {
@@ -237,7 +296,7 @@ async function loopBecome(page, o) {
   const log = await home(page);
   for (const id of ids.slice(0, 60)) {
     await cmd(page, `become ${id}`);
-    await page.waitForTimeout(2000);
+    await waitGameS(page, 2, 8);
   }
   await home(page);
   await cleanupAndSettle(page);
@@ -246,7 +305,7 @@ async function loopBecome(page, o) {
   const t0 = Date.now();
   for (let i = 0; i < o.cycles; i++) {
     await cmd(page, `become ${ids[i % ids.length]}`);
-    await page.waitForTimeout(2500);
+    await waitGameS(page, 2.5, 8);
     if ((i + 1) % 10 === 0 || i === o.cycles - 1) {
       await home(page);
       await cleanupAndSettle(page);
@@ -270,9 +329,9 @@ async function loopSpawn(page, o) {
   const log = await home(page, where);
   const batch = async (list) => {
     for (let k = 0; k < list.length; k++) await cmd(page, `spawn ${list[k]} ahead ${30 + k * 12}`);
-    await page.waitForTimeout(1000);
+    await waitGameS(page, 1, 5);
     if (blast) await cmd(page, 'blast medium ahead 60');
-    await page.waitForTimeout(2000);
+    await waitGameS(page, 2, 7);
     await cmd(page, '?despawn all; cleanup');
     await page.evaluate(() => window.__game.ctx.memory.sweep());
     await ensureCarOk(page);
@@ -350,6 +409,7 @@ async function loopFlight(page, o) {
     }
   };
   const t0 = Date.now();
+  const gt0 = await gameTime(page);
   const total = o.minutes * 60;
   await page.waitForTimeout(Math.min(60, total * 0.15) * 1000); // warm-up: the first chunks, programs, pools
   await refly();
@@ -379,6 +439,9 @@ async function loopFlight(page, o) {
   }
   const fin = await measure(page, 'end');
   fin.tS = (Date.now() - t0) / 1000;
+  // flight runs on real minutes: the game must have kept up (half of real time at least)
+  pace.wanted += fin.tS;
+  pace.got += (await gameTime(page)) - gt0;
   fin.where = await where();
   samples.push(fin);
   await shoot(fin.tS);
@@ -438,7 +501,7 @@ const sign = (v) => (v > 0 ? `+${fmt(v)}` : fmt(v));
 function progress(base, m) {
   const b = base.snap;
   const s = m.snap;
-  say(`  ${m.label.padEnd(28).slice(0, 28)} heap ${fmt(s.heapMB)} (${sign(s.heapMB - b.heapMB)}) · geo ${sign(s.geometries - b.geometries)} · tex ${sign(s.textures - b.textures)} · bodies ${sign(s.bodies - b.bodies)} · handlers ${sign(s.events - b.events)} · dom ${sign(s.dom - b.dom)} · survivors ${m.survivors.reduce((n, x) => n + x.n, 0)}`);
+  say(`  ${m.label.padEnd(28).slice(0, 28)} game ${fmt(s.at)} s · heap ${fmt(s.heapMB)} (${sign(s.heapMB - b.heapMB)}) · geo ${sign(s.geometries - b.geometries)} · tex ${sign(s.textures - b.textures)} · bodies ${sign(s.bodies - b.bodies)} · handlers ${sign(s.events - b.events)} · dom ${sign(s.dom - b.dom)} · survivors ${m.survivors.reduce((n, x) => n + x.n, 0)}`);
 }
 
 /** Least-squares slope of heap MB per real minute over the last 60 % of the samples. */
@@ -563,6 +626,12 @@ export default async function (page) {
     return;
   }
   const j = judge(mode, r);
+  // the game could not keep up (SwiftShader on a busy machine): the counters only show the world still loading
+  const paceRatio = pace.wanted > 0 ? pace.got / pace.wanted : 1;
+  if (paceRatio < 0.5) {
+    j.verdict = 'INCONCLUSIVE';
+    j.inconclusive = `the game advanced ${Math.round(pace.got)} of ${Math.round(pace.wanted)} game seconds asked (${Math.round(paceRatio * 100)} %): too slow to prove anything; run with the GPU (default) or on a calmer machine`;
+  }
   say('');
   say(`${'counter'.padEnd(30)} ${'before'.padStart(9)} ${'after'.padStart(9)} ${'Δ'.padStart(8)}  limit`);
   for (const x of j.rows) say(`${x.name.padEnd(30)} ${fmt(x.before).padStart(9)} ${fmt(x.after).padStart(9)} ${(x.delta === null ? '' : sign(x.delta)).padStart(8)}  ${x.limit}${x.ok === null ? '' : x.ok ? '  ✓' : '  ✗'}`);
@@ -573,8 +642,10 @@ export default async function (page) {
   say(`survivors (despawned, still reachable after gc): ${j.why.allSurvivors.length ? j.why.allSurvivors.slice(0, 12).map((s) => `${s.label} ×${s.n}`).join(' · ') : 'none'}${j.why.survivors.length ? ` · GREW: ${j.why.survivors.map(([k, d]) => `${k} +${d}`).join(' · ')}` : ''}`);
   if (r.extra?.sheet) say(`contact sheet: ${r.extra.sheet}`);
   if (r.extra?.reflights) say(`the plane went down ${r.extra.reflights}× and flew on from where it was`);
+  say(`pace: ${Math.round(pace.got)} of ${Math.round(pace.wanted)} game s asked (${Math.round(paceRatio * 100)} %)${worldSettled ? ` · world ${worldSettled.ok ? 'settled' : 'never settled'} after ${worldSettled.gameS} game s` : ''}`);
+  if (j.inconclusive) say(`INCONCLUSIVE: ${j.inconclusive}`);
   say(`verdict: ${j.verdict}${j.fails.length ? ` · over the limit: ${j.fails.join(', ')}` : ''} · ${wallS} s`);
-  Object.assign(result, { verdict: j.verdict, fails: j.fails, rows: j.rows, why: j.why, slope: j.slope, setup: r.log, extra: r.extra ?? null, baseline: { snap: r.base.snap, band: r.base.band, survivors: r.base.survivors }, samples: r.samples.map((s) => ({ label: s.label, tS: Math.round(s.tS), snap: s.snap, survivors: s.survivors, where: s.where })) });
+  Object.assign(result, { verdict: j.verdict, inconclusive: j.inconclusive ?? null, pace: { wanted: Math.round(pace.wanted), got: Math.round(pace.got) }, worldSettled, fails: j.fails, rows: j.rows, why: j.why, slope: j.slope, setup: r.log, extra: r.extra ?? null, baseline: { snap: r.base.snap, band: r.base.band, survivors: r.base.survivors }, samples: r.samples.map((s) => ({ label: s.label, tS: Math.round(s.tS), snap: s.snap, survivors: s.survivors, where: s.where })) });
   write(mode, result, j);
 }
 
@@ -604,6 +675,7 @@ function write(mode, result, j) {
           wasmMB: d('Rapier WASM'),
           survivorsGrew: j.why.survivors.length,
           fails: j.fails.length,
+          pacePct: result.pace ? Math.round((100 * result.pace.got) / Math.max(1, result.pace.wanted)) : null,
           verdict: j.verdict,
           wallS: result.wallS,
         }
@@ -632,7 +704,9 @@ if (isMain) {
   if (flag('leaky')) params.push('featuretest');
   const smokeArgs = [join(root, 'scripts', 'smoke.mjs'), '--tag', 'leak', '--script', fileURLToPath(import.meta.url), '--quality', opt('quality', 'medium'), '--params', params.join('&')];
   if (flag('mobile')) smokeArgs.push('--mobile-only');
-  if (flag('gpu')) smokeArgs.push('--gpu');
+  // Z08: the GPU by default (SwiftShader can't keep game time moving through 50 cycles: see `pace`); --cpu = SwiftShader.
+  // smoke.mjs --gpu falls back to SwiftShader by itself when the GPU process fails.
+  if (!flag('cpu')) smokeArgs.push('--gpu');
   if (flag('no-build')) smokeArgs.push('--no-build');
   const childEnv = { ...process.env, GCA_LEAK_MODE: mode, GCA_LEAK_CYCLES: opt('cycles', '50'), GCA_LEAK_MINUTES: opt('minutes', '10'), GCA_LEAK_LEAKY: flag('leaky') ? '1' : '0' };
   rmSync(outJson(mode), { force: true });

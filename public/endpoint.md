@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 622 · 2026-12-17
+Endpoint version: 623 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8163,6 +8163,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v623 · 2026-12-17:** The memory torture loops (scripts/perf/leak.mjs) now wait in game time and for the world to finish loading before measuring, so a slow machine reads INCONCLUSIVE instead of a false leak; spawned objects are charged to the feature that made them in `mem events`.
 
 - **v622 · 2026-12-17:** Big blasts, nukes, burning wrecks, collapses, meteors and wildfires now leave smoke columns, mushrooms and dust plumes you can see from 10 km for minutes (they glow at night and persist after reset). Try: plume smoke ahead 2500, then climb; god menu World → Clear smoke plumes or 'plumes clear' removes them.
 

@@ -236,7 +236,8 @@ function watchSpawns(d: SpawnableDef): void {
   };
   try {
     d.spawn = function (this: SpawnableDef, at: SpawnAt, ctx: GameContext): SpawnHandle | null {
-      const r = raw.call(this, at, ctx) as unknown;
+      // as its feature, whoever calls (G04, the editor, the bench): what it subscribes / adds is charged to it
+      const r = (ctx?.perf ? ctx.perf.run(d.feature, () => raw.call(this, at, ctx)) : raw.call(this, at, ctx)) as unknown;
       if (r && typeof (r as { then?: unknown }).then === 'function') (r as Promise<unknown>).then(watch, () => {});
       else watch(r);
       return r as SpawnHandle | null;
