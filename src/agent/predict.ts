@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../config';
 import { approach, DEG, len3, len2 } from '../core/math';
+
+// ASK-T8-mxpxvlfy: targets for Rapier getters (no target = a new object per call)
+const _gt: RAPIER.Vector = { x: 0, y: 0, z: 0 };
+const _gr: RAPIER.Rotation = { x: 0, y: 0, z: 0, w: 1 };
+const _gv: RAPIER.Vector = { x: 0, y: 0, z: 0 };
+const _gw: RAPIER.Vector = { x: 0, y: 0, z: 0 };
 import type { FlightSnapshot } from '../game/contracts';
 import { speedPush, type FlightInputs, type FlightModel } from '../plane/FlightModel';
 
@@ -34,10 +40,10 @@ class GhostBody {
   private gy = 0;
 
   copyFrom(body: RAPIER.RigidBody): void {
-    const t = body.translation();
-    const r = body.rotation();
-    const lv = body.linvel();
-    const av = body.angvel();
+    const t = body.translation(_gt);
+    const r = body.rotation(_gr);
+    const lv = body.linvel(_gv);
+    const av = body.angvel(_gw);
     this.p.set(t.x, t.y, t.z);
     this.q.set(r.x, r.y, r.z, r.w);
     this.v.set(lv.x, lv.y, lv.z);

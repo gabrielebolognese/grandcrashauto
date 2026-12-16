@@ -29,6 +29,8 @@ write the decision down in your lane notes, and keep going.
 4. Land: `node scripts/lanes/land.mjs --title "Short user-facing title" --changelog "What was added and how to try it (key / button / god-menu entry), 1–2 sentences"`.
    The title and changelog pop up as a "JUST ADDED" card in the user's live preview after the reload: make them say what's new and how to see it.
    - It squashes, rebases on main, typechecks (the only gate), bumps the endpoint version, fast-forwards main and pushes it to the `part4` branch (not the live app).
+   - Before the typecheck it rewrites `Math.hypot` / three update ranges in YOUR files to the allocation-free core helpers
+     (`len2`/`len3`, `core/nogc`): files it names change on disk, so re-read them before your next edit.
    - Exit 2 = rebase conflict: resolve EVERY conflicted file keeping both sides' intent (other lanes' code must
      keep working), `git add`, `git rebase --continue`, land again. Exit 3/4 = fix the errors, land again.
 5. Finish: update `docs/lanes/<Tn>-notes.md` (short: what you built, where, gotchas, follow-ups; it lands with your

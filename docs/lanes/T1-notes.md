@@ -241,6 +241,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   car is not a wreck (Become a fresh car keeps mode 'car' so setMode never cleared it → the fresh car got faded +
   respawned 6 s after the old blast). Still real time, still only counts in driving + car mode.
 
+- **nogc sweep** (ASK-T8-mxpxvlfy, 2026-12-16): per-call garbage sites, fixed by each lane's own land.
+  - `src/core/nogc.ts` `setUpdateRange(attr, count, start?)` (replace) / `addUpdateRange(attr, start, count)` (append):
+    per attribute two arrays kept for good (`on` = pooled ranges, `off` = empty) + an own `clearUpdateRanges` that
+    switches to `off` (three's sets length = 0 → V8 drops the backing store → next push reallocates; T8's first
+    version still paid that). three semantics kept (a plain needsUpdate after an upload = full upload). `fix(v, d)`
+    in core/math. `src/npc/nogc.ts` (T8) = re-exports (marked T1 hook).
+  - `scripts/perf/nogc.mjs`: lexer mask (comments / strings / regex / template text blanked, `${}` stays code) →
+    sites per owner lane: Math.hypot (2–3 args = AUTO → len2/len3), clear+add pairs → setUpdateRange, lone plain-chain
+    `x.addUpdateRange` → addUpdateRange (AUTO), target-less Rapier getters (MANUAL, enclosing method + per-frame
+    guess). Imports merged into an existing core/math | core/nogc | npc/nogc import or added after the last import;
+    `nogcLen2`-style alias when the name is already an identifier in the file. `--list [--lane Tn|--mine] [--manual]`,
+    `--fix --mine|--lane Tn|<paths>`, `--json`; exports `processFile`, `sweepLane`, `mask`.
+  - `scripts/lib/owners.mjs` = the owner rules (creator lane, else §3), shared with ownership.mjs (output verified
+    identical after the extraction).
+  - land.mjs step 2b: `sweepLane(top, lane)` on the landing lane's OWN files before the typecheck; a typecheck error
+    in a swept file → `git checkout` the swept files, alert in control/alerts.md, typecheck again (the sweep can never
+    block a land). Commit body line "nogc sweep: …". Off: `--no-sweep` / config `nogcSweep: false`. lane-system.md
+    tells sessions swept files change on disk.
+  - health.mjs `nogc` info line (sites left) + since-rev WARN on added hypot / addUpdateRange / Rapier-getter lines.
+  - Trial on the whole tree (reverted): 801 hypot + 50 ranges in 229 files → typecheck clean. T1's own Rapier
+    getters fixed (BodyInterpolator.capture: 2 objects per interpolated body per step; Agent liveView / forecasts,
+    predict copyFrom, radial impulse).
+
 - **No backdrop-filter in T1 CSS** (ASK-T7-mxpykzo7, 2026-12-16): flight crash panel (`.crash-panel`, flight.css:
   `--glass-strong` + 1px white border, as X01's `.wpn-chip`), theme.css `.panel` (pause / settings / credits /
   confirm) and ui.css `.mm-col` (`--glass-strong` + inset 1px hairline: no layout shift), `.title-prompt`
@@ -248,6 +271,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   still defined in theme.css for old CSS; nothing over the canvas should use it (health.mjs flags new ones).
 
 ## Gotchas
+- V8: `array.length = 0` frees the backing store (initialize_elements), so `length = 0` + push allocates every time;
+  `length = k ≥ 1` keeps it unless 2k + 16 ≤ capacity (then it right-trims). three's `clearUpdateRanges` and its
+  update-range merge both hit this. Rapier 0.21 getters with a target allocate nothing (scratch buffer + fromBuffer);
+  `setLinvel` etc. still build a RawVector per call (unavoidable through the API).
+- The nogc sweep runs from the LANE's copy of land.mjs: a lane gets it at its 2nd land after v-this (the first land
+  only rebases the new land.mjs onto disk).
 - D01 partial restores: `ctx.damage.restoreAll({ near, radius })` (S07 `chains reset`) emit `damage.restored` with
   `near` set and run every `onRestore` hook with `o.near`: anything that rebuilds the WHOLE world on restore must
   skip those (HEALTH-245 fixed 7 listeners). Check new `damage.restored` / `onRestore` users in every health run.
@@ -303,6 +332,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
+- nogc (ASK-T8-mxpxvlfy): at its start 801 hypot + 50 range sites waited for the land-time sweep, plus 200 MANUAL
+  target-less Rapier getters (57 in per-frame methods: T7 21, T5 11, T3 10, T6 7, T2 4, T8 3, T4 1); lanes get a
+  land-time nudge. Next HEALTH runs: the `nogc` info line should fall to ~0 auto within a few lands per lane; if a
+  Rapier site shows in `profile.mjs --alloc city-drive` top sites, ask its lane (Z08). An auto-fix for Rapier getters
+  needs proof that nothing re-enters between the read and its last use: not done.
 - Hitch tour history (perf/history.jsonl "hitch-tour", GPU): BEFORE 5eef869 (>100 ms 35, max 450, shift 11.2,
   alloc 50.8 MB/s) → Z02-b AFTER 97d0751 at 10:59Z (contended: calm p50 50 ms, 14 actions, 0 Become: >100 ms 293,
   shift 23 cold, alloc 12.1) → **Z02-c 67225c4 at 11:37Z: FAIL** (all 8 lanes running, CPU spiky 9–97 %, calm p50

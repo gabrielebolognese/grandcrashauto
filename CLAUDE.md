@@ -226,7 +226,10 @@ conventions, ownership and how to verify your work.
 - No per-frame allocations in hot paths (reuse `THREE.Vector3` temps). Pool particles, NPCs, debris.
   `Math.hypot` ALLOCATES on every call in V8 (~40 B, ~19× slower than sqrt): use `len2` / `len3` from `core/math`.
   Rapier getters take a target: `body.translation(tmp)`, `linvel(tmp)`, `rotation(tmpQ)` (no target = a new object).
-  three's `addUpdateRange` pushes a new object per call: set `attr.updateRanges` entries yourself in hot paths.
+  three's `addUpdateRange` pushes a new object per call and its `clearUpdateRanges` frees the array: use
+  `setUpdateRange(attr, count, start?)` / `addUpdateRange(attr, start, count)` from `core/nogc` (pooled); `fix(v, d)`
+  (core/math) instead of `+v.toFixed(d)`. `node scripts/perf/nogc.mjs [--list --mine --manual]` lists the sites per
+  lane; land.mjs rewrites the hypot / range ones in the landing lane's own files (files change on disk: re-read).
 - Dispose geometries/materials/textures you create when removing them (`disposeObject` in core/Engine; careful with shared
   materials). Explode→Reset 50× must not grow memory.
 - Respect `ctx.quality.current` (shadows, bloom, npcCount, viewDistance, chunkRadius, propDensity, particleScale, clouds,

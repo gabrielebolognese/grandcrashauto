@@ -16,6 +16,8 @@
  *  - contracts: `damage.restored` listeners / D01 `onRestore` hooks that ignore their argument (WARN: a partial
  *    restore near one chain site would rebuild the whole world, HEALTH-245); Rapier handles stored in int / float32
  *    typed arrays (FAIL: 0.21 handles are bit-cast f64s, an Int32Array / Float32Array makes every one 0, HEALTH-257)
+ *  - nogc (ASK-T8-mxpxvlfy): per-call allocation sites left (scripts/perf/nogc.mjs; land.mjs sweeps the auto ones in
+ *    the landing lane's files) + since <rev>: added lines with Math.hypot / addUpdateRange / a target-less Rapier getter
  * The smoke run (one per task) stays separate: node scripts/smoke.mjs --tag T1-healthN --mobile --seconds 3
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
@@ -201,6 +203,22 @@ for (const p of walk(join(root, 'src'), /\.ts$/)) {
 }
 if (!handleHits) ok('no Rapier handle stored in an int / float32 typed array (bit-cast f64s)');
 
+// ── nogc (ASK-T8-mxpxvlfy): what the land-time sweep has not reached yet + the manual sites ──
+console.log('nogc');
+{
+  const { processFile } = await import('./perf/nogc.mjs');
+  const tot = { hypot: 0, ranges: 0, manual: 0, rapier: 0, hot: 0 };
+  for (const p of walk(join(root, 'src'), /\.ts$/)) {
+    const r = rel(p);
+    if (r.includes('/_template/') || r.endsWith('.d.ts')) continue;
+    const x = processFile(readFileSync(p, 'utf8'), r);
+    tot.hypot += x.auto.hypot;
+    tot.ranges += x.auto.ranges;
+    for (const s of x.manual) s.kind === 'rapier' ? (tot.rapier++, s.hot && tot.hot++) : tot.manual++;
+  }
+  console.log(`  info  ${tot.hypot} Math.hypot + ${tot.ranges} update ranges wait for their lane's land-time sweep · ${tot.rapier} Rapier getters without a target (${tot.hot} in per-frame methods) · ${tot.manual} other manual sites (node scripts/perf/nogc.mjs [--list --manual])`);
+}
+
 // ── since <rev> ──
 if (since) {
   console.log(`since ${since}`);
@@ -215,6 +233,16 @@ if (since) {
   const lights = added.filter((l) => /new (THREE\.)?(PointLight|SpotLight|DirectionalLight|HemisphereLight|AmbientLight|RectAreaLight)\(/.test(l));
   if (lights.length) warn(`new lights (must be pooled at init, never added at runtime):\n        ${lights.slice(0, 6).join('\n        ')}`);
   else ok('no new light constructors');
+  // nogc: lines that still allocate per call after the land-time sweep (other lanes' files = hooks, casts, Rapier)
+  const ALLOC = /(?<![\w$.])Math\s*\.\s*hypot\s*\(|\.addUpdateRange\s*\(|\.(translation|linvel|angvel|rotation|nextTranslation|nextRotation)\s*\(\s*\)/;
+  const allocHits = [];
+  let curF = '';
+  for (const l of git(['diff', '-U0', `${since}..HEAD`, '--', 'src']).split('\n')) {
+    if (l.startsWith('+++ ')) curF = l.slice(6);
+    else if (l.startsWith('+') && ALLOC.test(l) && !/^\+\s*(\/\/|\/\*|\*)/.test(l)) allocHits.push(`${curF}: ${l.slice(1).trim().slice(0, 110)}`);
+  }
+  if (allocHits.length) warn(`${allocHits.length} added lines allocate per call (Math.hypot / addUpdateRange / Rapier getter without a target: per frame = garbage; nogc.mjs):\n        ${allocHits.slice(0, 8).join('\n        ')}`);
+  else ok('no new per-call allocation sites (hypot / update ranges / target-less Rapier getters)');
   const files = git(['diff', '--name-only', `${since}..HEAD`]).split('\n').filter(Boolean);
   console.log(`  info  ${files.length} files changed, ${git(['rev-list', '--count', `${since}..HEAD`]).trim()} commits`);
   // cross-lane edits (scripts/ownership.mjs): every edit in another lane's file must be a marked hook, ≤ 30 lines

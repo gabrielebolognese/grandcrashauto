@@ -8,6 +8,8 @@
  * Run it from your lane worktree (C:/gca/Tn, branch lane/Tn). Steps:
  *   1. commit any WIP on lane/Tn and squash the branch into one commit on top of its merge-base with main
  *   2. rebase onto main (conflict → exit 2, rebase left in progress: resolve, `git rebase --continue`, run again)
+ *      2b. nogc sweep of the lane's own src files (scripts/perf/nogc.mjs: Math.hypot → len2/len3, update ranges →
+ *      core/nogc; reverted if it breaks the typecheck; --no-sweep or config "nogcSweep": false turns it off)
  *   3. npm run typecheck (exit 3): THE gate (part-4 rule: build, don't test). Opt-in: --build (vite build, exit 4),
  *      --smoke (headless run, counts as the task's one smoke run). --no-smoke is accepted and ignored.
  *   4. [land lock] if main moved meanwhile: rebase again + typecheck
@@ -105,8 +107,38 @@ if (!diffToMain) {
   process.exit(0);
 }
 
+// 2b (T1, ASK-T8-mxpxvlfy): allocation-free rewrite of the landing lane's OWN src files (scripts/perf/nogc.mjs):
+// Math.hypot → len2 / len3, three update ranges → core/nogc (same evaluation order, arguments untouched). It lands in
+// this commit; if the typecheck fails in a swept file the sweep is reverted (and reported to T1), never the lane's work.
+// Off: --no-sweep or control/config.json "nogcSweep": false.
+let sweep = null;
+if (!flag('no-sweep') && cfg.nogcSweep !== false) {
+  try {
+    const top = git(['rev-parse', '--show-toplevel'], cwd).out || cwd;
+    const { sweepLane } = await import('../perf/nogc.mjs');
+    sweep = sweepLane(top, lane);
+    if (sweep.files.length) {
+      say(`nogc sweep: ${sweep.hypot} Math.hypot → len2/len3, ${sweep.ranges} update ranges → core/nogc in ${sweep.files.length} of your files (no per-call garbage; files changed on disk: re-read before editing them)`);
+    }
+    if (sweep.manual.rapierHot) {
+      say(`nogc: ${sweep.manual.rapierHot} Rapier getters without a target in per-frame methods of your files (a new object per call): node scripts/perf/nogc.mjs --list --mine --manual`);
+    }
+  } catch (e) {
+    say(`nogc sweep skipped: ${String(e?.message || e).split('\n')[0]}`);
+    sweep = null;
+  }
+}
+
 // 3: gates
 let r = run('npm', ['run', 'typecheck'], 'typecheck (whole project, must be clean)');
+if (!r.ok && sweep?.files.length && sweep.files.some((f) => r.out.includes(f + '(') || r.out.includes(f.replace(/\//g, '\\') + '('))) {
+  const first = (r.out.split('\n').find((l) => /error TS\d+/.test(l)) || '').trim();
+  for (let i = 0; i < sweep.files.length; i += 40) git(['checkout', '--', ...sweep.files.slice(i, i + 40)], cwd);
+  appendLine(join(CTRL, 'alerts.md'), `- ${new Date().toISOString()} ${lane} ${id}: nogc sweep broke the typecheck, reverted (T1: fix scripts/perf/nogc.mjs): ${first.slice(0, 300)}`);
+  say('the nogc sweep broke the typecheck in a swept file: reverted the sweep (reported to T1), typechecking again…');
+  sweep = null;
+  r = run('npm', ['run', 'typecheck'], 'typecheck without the sweep');
+}
 if (!r.ok) fail(3, 'typecheck failed. Fix every error (in your lane worktree the whole project must be clean), then land again.', r.out);
 
 // Part-4 rule (user): BUILD, don't test. The typecheck above is the gate; a build or a smoke run only on request.
@@ -188,7 +220,8 @@ try {
   }
   writeFileSync(epPath, ep);
   git(['add', '-A'], cwd);
-  const msg = `${title}\n\n${changelog}\n\nLane ${lane} · ${id} · endpoint v${N}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n`;
+  const swept = sweep?.files.length ? `nogc sweep: ${sweep.hypot} Math.hypot → len2/len3, ${sweep.ranges} update ranges → core/nogc (${sweep.files.length} files)\n\n` : '';
+  const msg = `${title}\n\n${changelog}\n\n${swept}Lane ${lane} · ${id} · endpoint v${N}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n`;
   const msgFile = join(CTRL, 'locks', `msg-${lane}.txt`);
   writeFileSync(msgFile, msg);
   const c = git(['commit', '-q', '-F', msgFile], cwd);

@@ -5,6 +5,10 @@ import type { EventBus } from './EventBus';
 import type { GameEvents } from './events';
 import { len3 } from './math';
 
+// ASK-T8-mxpxvlfy: Rapier getters without a target allocate a Vector3 / Quaternion per call
+const _bt: RAPIER.Vector = { x: 0, y: 0, z: 0 };
+const _br: RAPIER.Rotation = { x: 0, y: 0, z: 0, w: 1 };
+
 export { RAPIER };
 
 /**
@@ -180,7 +184,7 @@ export class Physics {
       const body = collider.parent();
       if (!body || !body.isDynamic() || seen.has(body.handle)) return true;
       seen.add(body.handle);
-      const p = body.translation();
+      const p = body.translation(_bt);
       const dx = p.x - center.x, dy = p.y - center.y, dz = p.z - center.z;
       const dist = len3(dx, dy, dz) || 0.001;
       const falloff = Math.max(0, 1 - dist / radius);
@@ -233,8 +237,8 @@ export class BodyInterpolator {
   }
 
   capture(body: RAPIER.RigidBody): void {
-    const t = body.translation();
-    const r = body.rotation();
+    const t = body.translation(_bt);
+    const r = body.rotation(_br);
     if (!this.primed) {
       this.currP.set(t.x, t.y, t.z);
       this.currQ.set(r.x, r.y, r.z, r.w);

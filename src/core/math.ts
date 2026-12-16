@@ -33,3 +33,10 @@ export const yawFromDir = (dx: number, dz: number) => Math.atan2(dx, dz);
  */
 export const len2 = (x: number, y: number): number => Math.sqrt(x * x + y * y);
 export const len3 = (x: number, y: number, z: number): number => Math.sqrt(x * x + y * y + z * z);
+
+const P10 = [1, 10, 100, 1000, 10000, 100000, 1000000];
+/** `v` rounded to `digits` decimals as a number: `+v.toFixed(d)` allocates a string per call (readouts, agent state). */
+export const fix = (v: number, digits: number): number => {
+  const k = P10[digits] ?? 10 ** digits;
+  return Math.round(v * k) / k;
+};

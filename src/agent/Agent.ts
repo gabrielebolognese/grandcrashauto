@@ -73,6 +73,9 @@ const HEADINGS: Record<string, number> = { n: 0, north: 0, ne: 45, e: 90, east: 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _p = new THREE.Vector3();
+// ASK-T8-mxpxvlfy: Rapier getter targets (no target = a new object per call; liveView runs every frame in ?agent)
+const _rt = { x: 0, y: 0, z: 0 };
+const _rv = { x: 0, y: 0, z: 0 };
 
 const f0 = (n: number) => String(Math.round(n));
 const s0 = (n: number) => (n >= 0 ? '+' : '−') + Math.abs(Math.round(n));
@@ -408,8 +411,8 @@ export class Agent implements IAgent, ICommands {
 
   private liveView(snap: FlightSnapshot): GhostView {
     const b = snap.body;
-    const t = b.translation();
-    const v = b.linvel();
+    const t = b.translation(_rt);
+    const v = b.linvel(_rv);
     const ps = this.ctx.planes.state;
     return {
       t: 0, x: t.x, y: t.y, z: t.z, vx: v.x, vy: v.y, vz: v.z, V: len3(v.x, v.y, v.z), agl: ps.altitudeAgl,
@@ -1459,8 +1462,8 @@ export class Agent implements IAgent, ICommands {
     if (!fc.impact && !fc.stop) lines.push(`  no ground contact in the next ${f0(fc.horizon)} s · lowest ${f0(fc.lowest.agl)} m at +${t1(fc.lowest.t)} s`);
     // obstacles straight ahead (buildings / hills with colliders)
     const b = snap.body;
-    const t = b.translation();
-    const lv = b.linvel();
+    const t = b.translation(_rt);
+    const lv = b.linvel(_rv);
     const sp = len3(lv.x, lv.y, lv.z);
     if (sp > 5) {
       const hit = ctx.physics.raycast(_p.set(t.x, t.y, t.z), _v.set(lv.x / sp, lv.y / sp, lv.z / sp), sp * 8, groups(G.ALL, G.WORLD), b);
@@ -1477,8 +1480,8 @@ export class Agent implements IAgent, ICommands {
     }
     for (const p of pieces) {
       if (!ctx.physics.world.bodies.contains(p.body.handle)) continue;
-      const t = p.body.translation();
-      const v = p.body.linvel();
+      const t = p.body.translation(_rt);
+      const v = p.body.linvel(_rv);
       const has = (n: string) => p.parts.some((s) => s.startsWith(n));
       const name = p.hasCockpit ? 'front section (cockpit)' : has('tail') || has('fin') ? 'rear section (tail)' : has('fuselageCenter') ? 'middle section (wings)' : has('wing') ? 'wing piece' : has('engine') ? 'engine' : `piece (${p.parts[0]})`;
       const g = this.ground(t.x, t.z);

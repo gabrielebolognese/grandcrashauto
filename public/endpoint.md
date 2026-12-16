@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 291 · 2026-12-16
+Endpoint version: 292 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4047,6 +4047,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v292 · 2026-12-16:** Under the hood: every lane's code is now rewritten as it lands to allocation-free lengths (no Math.hypot) and pooled GPU upload ranges, and core physics interpolation stopped allocating per body per step, so fewer garbage-collection stutters as lands roll in. Check it with the perf hitches command (gc rows) or ?perfhud.
 
 - **v291 · 2026-12-16:** A felled titan tree now lies flat on the forest floor in the furrow it ploughs (dirt rims along the trunk, a crater ~400 m across where the crown hits), snapped limbs punch pits, and big / giant meteors dig real drivable craters outside the city. Try: biome go titans agl 1500; titans fell nearest e (then 'mods' lists the scars).
 
