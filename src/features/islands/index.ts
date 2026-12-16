@@ -19,6 +19,8 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerPlace,
 import { newInfo, sampleTerrain } from '../../terrain/gen/height';
 import { homeVolcano, ISLAND_ICONS, ISLAND_TYPES, islandByKey, islandsNear, type Island, type IslandType } from '../../terrain/gen/islands';
 import '../../terrain/api';
+import '../../world/env/api';
+import { VolcanoPlumes } from './Plumes';
 
 const NAME = 'islands';
 /** Places / targets reach (m). */
@@ -203,15 +205,27 @@ function placeOf(I: Island): PlaceDef {
 class IslandsFeature implements FeatureSystem {
   readonly name = NAME;
   private wrapped = false;
+  /** Steam plumes over the nearest volcanic islands (one draw). */
+  plumes: VolcanoPlumes | null = null;
   constructor(readonly ctx: GameContext) {}
   init(): void {
     this.wrap();
+    this.plumes = new VolcanoPlumes(this.ctx);
   }
-  update(): void {
+  update(dt: number): void {
     if (!this.wrapped) this.wrap();
+    const P = this.plumes;
+    if (!P) return;
+    if (this.ctx.env?.worldProfile?.profile === 'flat') {
+      P.mesh.visible = false; // G07 flat worlds: no sea, no islands
+      return;
+    }
+    P.update(dt);
   }
   dispose(): void {
     poses.clear();
+    this.plumes?.dispose();
+    this.plumes = null;
   }
 
   /** TODO(Z00): a target registry. Until then wrap `commands.findTarget` (like the giants / wonders). */
@@ -384,6 +398,7 @@ registerAgentState(NAME, (ctx) => {
     types,
     nearest: n0 ? { key: n0.island.key, name: n0.island.name, type: n0.island.type, dist: Math.round(n0.dist) } : null,
     on: on ? { key: on.key, name: on.name, type: on.type } : null,
+    smoking: feature?.plumes?.info2().plumes ?? [],
   };
   stateAt = { x: p.x, z: p.z, t: now };
   return stateCache;

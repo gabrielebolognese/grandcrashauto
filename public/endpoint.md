@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 451 · 2026-12-16
+Endpoint version: 452 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3579,7 +3579,9 @@ kinds, one candidate per 4 km of open sea (≥ 1.2 km from any shore; a sea poin
 
 - **archipelago** — 5–14 palm islets over ~3 km, channels between them wide enough for a liner;
 - **volcanic** — a dark cone 1.2–3 km across, 300–900 m high, ash and basalt above a green apron, black-sand beaches,
-  a sulphur-yellow crater on top. **The home volcano** sits ~10 km south-west of the city (seen from the beach);
+  a sulphur-yellow crater on top **and a steam plume** leaning with the wind (the 2 nearest within 14–36 km by
+  quality; lit orange from the crater after dusk). **The home volcano** sits ~10 km south-west of the city (its plume
+  is on the horizon from the beach);
 - **sandbar** — a white bar 1.5–4 km long, 40–120 m wide and 1.5 m high, a shoal all round (ships run aground);
 - **cliff** — a grassy plateau 60–140 m up with sheer sides, wind-bent pines on top;
 - **resort** — a low lawn island with a white beach ring, palms, a hill and a flat 1.4 km runway strip.
@@ -3602,7 +3604,7 @@ For other lanes: `ctx.terrain.islandsInRect(minX, minZ, maxX, maxZ, seed?)` → 
 az, R, peak, craterR, rimY, floorY, runway, islets, … }` (E01 wraps the volcanic ones: `erupt island` drops a flank of
 the home volcano into the sea); `ctx.terrain.islandAt(x, z, reach)` (LOCAL); pure `shoalAt(ax, az)` in
 src/terrain/gen/islands.ts (SH03 groundings). `gca.json().features.islands` = how many within 25 km by type, the
-nearest, the one you are on.
+nearest, the one you are on, which volcanoes are smoking.
 
 Filmable scenes:
 - "Sandbar belly slide": `day; island land sandbar airliner; wait 3; gear; wait 14`
@@ -6144,6 +6146,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v452 · 2026-12-16:** The volcanic islands now trail a tall steam plume from their crater, leaning with the wind and glowing orange from below after dusk; the home volcano's plume is on the horizon from the city beach. Try: island volcanic air (or Teleport → Islands → the volcano), then time night.
 
 - **v451 · 2026-12-16:** B27: blow the reactor beside the plaza (or any 40 m+ blast, or a substation) and the city's lights die in a wave rolling out at 400 m/s, sparks crackling at the front; every 3 min 1,500 light drones draw a heart, a skull, a koi and your vehicle over the plaza. Try: blackout city, droneshow koi (Chaos → Neon metropolis).
 
