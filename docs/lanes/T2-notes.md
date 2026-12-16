@@ -48,7 +48,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   you (after 0.6 s of a shot) + no take-over within `fireGuard` 0.4 s of a shot fired, foot: right stick / pad CAM / Y
   / keyboard C cancel. Shot-down sky planes score × 0.7 (user: your camera stays yours).
 
+- **U02 slice A, biome map + teleport anywhere** (ASK from T3, landed v79–v80). Tiles (`src/ui/map/tileGen.ts`, worker):
+  land = detail palette (W03 `shadeAt`, per-biome) mixed with the biome `farColor` mix (from the sampler's
+  `info.ba/bb/bt/bc/bu`, else `sampleBiome` with 16-sample uniform blocks via `biomeFieldForRect`); strong tint at
+  every zoom only for weird-ring biomes still on `temperateShade` (stub look), else by zoom level; signatures by key
+  / W03 `groundStyle` (neon grid, voxel, candy, salt, crystal sparkles, lava veins); ring borders = `ringAt` changes
+  between samples, 2 px dashed in `RING_COLORS`. Levels 0–11 (`MAP_MAX_LEVEL`), `mapMinPpm` 0.002, cache 320; the
+  workers get `CONFIG.terrain.rings` at init. Renderer: ring name pills (`radiusAlong`, cached per 0.5°), pins
+  coloured by category/ring, teardrop pin. Nav: registry places merged as entries (`refreshPlaces()` on map open,
+  `-rwy` folded), `entries()` = pois + places + pin, `entry(id)`, `setPin`, `describePoint`, `surprise(ring?)`,
+  **no gates** (`canTeleport` only refuses title/garage/boot), `teleport(id, agl?)` / `teleportAbs(target)` = any
+  mode via `control.place` behind `ui.fade` (car + altitude → becomes `plane.viper` "fly in"; planes ≥ 150 m at
+  cruise; characters drop; the vehicle's terrain-ready freeze holds a car on far ground). MapScreen: altitude chips
+  (V / pad d-pad ←→), grouped list (pin, nearby, airports, seas & sites, biomes by ring, more), right-click /
+  long-press (touch only) / P / pad A on empty = pin, 🌍 (Home) world view, 🎲 surprise. Feature
+  `src/features/map/` (Codex U02, command `map …`, agent state `map`), fragment `public/endpoint/features/U02.md`.
+
 ## Gotchas
+- Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
 - U01's pad map puts SPECIAL3 (lights / gear / forms) on d-pad ↑ and WHEEL on d-pad ↓ in most modes: raw d-pad
   speed stepping outside a modal would double-fire, hence the modal pad sheet (decision F08-b).
@@ -79,6 +96,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   'auto' mode adds a top-down second angle until F12's `replay.startAuto` exists (then it calls that).
 
 ## Follow-ups
+- G02 (next): the god-menu Teleport tab = `registry.places(ctx)` by category, Biomes grouped by ring (`RING_COLORS` /
+  `RING_WORDS`); reuse `Nav.teleport(id, agl)` / `teleportAbs` (or move them into `features/god/teleport.ts` and make
+  Nav delegate: the TODO(G02) in Nav.teleportAbs). Still missing there: arrive moving on a road (60 km/h via
+  `highways.findRespawn`), cars falling from altitude (the vehicle's reset freeze snaps a car to the ground, so for
+  now altitude = fly in by jet), meteor arrival, `teleport` command override.
+- U02 rest: map action registry + ground sheet with registered actions, live air/sea layers, chaos layer, search, 10 %
+  time while open (`holdTimeScale('map', 0.1)`), line gestures, pick modes.
 - After U01 lands (any T2 session, 2 min): confirm Agent.onKey has no KeyK (→ K toggles bullet time in ?agent) and
   MissileSystem.onKey has no KeyK (NUKE CAM via the C cycle); then K during NUKE CAM = bullet time (`ui: true`).
 - F12 (mine): pause the recorder ring while the effective time scale is 0 (spec F08 "Freeze").

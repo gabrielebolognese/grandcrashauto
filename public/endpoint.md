@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 80 · 2026-12-16
+Endpoint version: 81 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1411,6 +1411,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v81 · 2026-12-16:** Lane notes for the biome map (no gameplay change).
 
 - **v80 · 2026-12-16:** Two new map buttons: 🌍 shows every ring and biome at once (Home key), 🎲 drops you 500 m above a random weird biome (a car flies in by jet). Map tiles now follow each biome's own ground look as the biome files land. Try: map surprise ring 4
 
