@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 233 · 2026-12-16
+Endpoint version: 234 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3370,6 +3370,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v234 · 2026-12-16:** D03 docs: the collapse API (column, chain, register) is documented for other features (titan trees, bridges, wonders).
 
 - **v233 · 2026-12-16:** D03 fix: a blast that destroys several segments of a chimney or column at once now fells the part above the highest break as one block (no floating hinge), and staged structures bring down everything resting on a failing section.
 

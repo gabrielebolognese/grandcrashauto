@@ -158,6 +158,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Smoke (`--params "fleet=truck tanker"`, the boot link runs any command): no errors; the director filmed the tanker
     fireball after X (semi exploded → D01 bridge killed the tanker → two stages).
 
+- **D03 structural collapse** `src/features/collapse/` → `ctx.collapse` (ICollapse in `types.ts`: register / column / chain /
+  stats; handle: breakSegment / topple / segment / bindColliders / restore / unregister; events `collapse.fall|impact|boom|domino`;
+  the header of types.ts has the integration recipes for B16 / S08 / S01 / B19).
+  - `Structure.ts` (SoA segments: rest + current pose LOCAL, states INTACT/BROKEN/FALLING/LANDED/DOOMED, CSR links, one D01
+    handle with a part per segment, re-posed when pieces land), `Collapse.ts` (pending breaks → ONE support solve per
+    structure per batch → connected blocks → topple decision (mass vs support centroid; no support → away from the hit,
+    tall; wide → vertical drop) → `activate`; staged structures doom with seeded delays and fall WITH what rests on them;
+    sweep crush (D01 query per box every 0.1 s, `solidAt` / `structSolidNear` so a lot's handle that outlived its chunks
+    doesn't drag) + drag; landing show (dust line, queued crush ≤ 8/frame, terrain.blastTrees, F02 ring (huge + reach ≤ 600
+    m for ≥ 400 m giants), slow-mo ≥ 100 m, bigMoment); domino ring (ABSOLUTE segments + fall dir, chain n); rigid blocks;
+    landed colliders within 300 m; restore via D01 onRestore), `Toppler.ts` (hinge θ'' = 3g/2L sin(φ0+θ+tilt0) − cθ',
+    giant g, ≤ 16 rest boxes = ground samples + sweep probes + rigid cuboids, origin shift T += Q·d − d), `column.ts`,
+    `chain.ts` (deck pieces, piers, 2 abutments; spans held 0.4 by each end support), `buildingTopple.ts` (D02 hand-off +
+    BuildingSink), `Chimneys.ts` (collapse.chimney 120 m brick + `column` test, hollow tube InstancedMesh, brick shader),
+    `Bridges.ts` (collapse.bridge viaduct + parked fleet cars, deck colliders tagged road), `agent.ts` (`collapse …`, alias
+    `topple`), god item World ▸ Destruction ▸ Topple the tallest tower, Codex D03, endpoint `D03.md`.
+  - Rigid mode (≤ 120 m, ≤ 1 km, ≤ 3 / phone 1): a kinematicPositionBased body (origin = the rest pivot, cuboids per box,
+    groups DEBRIS/ALL, CONTACT_FORCE_EVENTS > ½ M g → crush) driven along the hinge, turned Dynamic at max(28°, past the
+    CoM-over-edge angle + 8°); lands on a far box touching ground/road (tag), settle, 14 s, or the kinematic ground check.
+  - D02 hand-off: `CityDamage.startCollapse` asks `ctx.collapse.toppleBuilding(b, k)` first; LiveBuilding got topple mode
+    (`toppling`, `gen`, `extQ/extT` → `extBlock` R/bt, `startTopple`, `balance`, `stackBoxes`, `cutSide`, `shatterTopple`,
+    `cancelTopple`, `solidNear`); CityDamage got `toppleDown` (LiveHost) and `solidAt`. Pivot = the footprint's fall-side
+    edge at the failed floor. A building hit by a falling block within 3.5 s falls on in that block's direction (domino).
+  - Audio: marked T6 hook (D03) in `src/audio/Audio.ts` (rumble on fall, thud on the stump drop, bigBoom on landing,
+    meteorBoom for the sonic boom; buildings are voiced by D02's events).
+
 ## Gotchas
 - Python edits on Windows: open(..., newline='\n') or files turn CRLF (git normalises, but Edit gets confused).
 - FleetSystem already has a private `specials` Map (registerSpecial); the V02 manager is `jobs`.
@@ -220,7 +246,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   fallback `gasChain()` directly: reroute them with a marked `// T6 hook (D08)` at the top of `gasChain` (if
   `ctx.features.gasmains` → ignite at the first chain point) or ask T4. Contract: `public/endpoint/features/F06.md`
   bottom + `ChaosEventDef` in `src/features/chaos/types.ts`.
-- D02: D03 topple hand-off (unbalanced failures only lean now: `LiveBuilding.unbalanced/leanX/leanZ/leanMax`, block
+- D03: NEVER SEEN IN A BROWSER. The one smoke run (`--scenario idle --seconds 14 --params "city=director on; topple tallest
+  toward nearest; spawn collapse.chimney ahead 70; wait 0.5; topple chimney"`) booted clean (no D03 errors, brick shader
+  compiled) but the `?city=` deep link never logged within the 14 s: the 26 s SwiftShader load probably put `driving` too
+  late for its 1.5 s timer (try `--seconds 30`, or the default scenario). First live look: `teleport city.downtown; wait 2;
+  collapse topple tallest toward nearest; wait 12`, `collapse spawn chimney ahead 90; wait 1.5; collapse topple chimney`,
+  `collapse spawn bridge ahead 80; wait 2; collapse topple bridge`, `collapse spawn column 3000` (sonic boom). Tune live in
+  ?debug `CONFIG.features.collapse` (rigid.releaseDeg, buildings.minAspect / pushS, hitDrag, crushK).
+- D03 follow-ups: S01 wonders keep their own kinematic collapse (TODO(D03) in wonders/Wonder.ts, plans.ts: T4 can move to
+  `register` + `stageDelay`); B16 titan trees → `column()`; S08 bridges → `chain()` (asks sent). Rigid D02 blocks are
+  plain cuboids per slab group (no holes): they bounce off what they hit, then shatter on the first far ground contact.
+  Scenario script `scripts/scenarios/d03.mjs` not written (user rule).
+- D02 (old note, done by D03): topple hand-off (unbalanced failures only lean now: `LiveBuilding.unbalanced/leanX/leanZ/leanMax`, block
   transform `blockFor`/`R`/`bt`); D06 glass via `forEachSection`; S05 towns / B16 / B27 / S02 terminals must call
   `ctx.cityDamage?.registerSet`.
 - D02 seen once (D02-b smoke, `?city=blast tallest floor 2 power 40`, day): activation + pancake + director take
