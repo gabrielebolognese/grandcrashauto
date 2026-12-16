@@ -3,11 +3,11 @@ import type { RigKind } from './defs';
 import type { TruckSystem } from './TruckSystem';
 
 /** V03 rig kinds playable now (the rest arrive with V03-b / -c). */
-export const RIG_KINDS: RigKind[] = ['tanker'];
-const LATER: Record<string, string> = { carrier: 'V03-b', logs: 'V03-b', container: 'V03-b', mixer: 'V03-c', dump: 'V03-c', roadtrain: 'V03-c' };
+export const RIG_KINDS: RigKind[] = ['tanker', 'carrier', 'logs', 'container'];
+const LATER: Record<string, string> = { mixer: 'V03-c', dump: 'V03-c', roadtrain: 'V03-c' };
 
 export const TRUCK_DOC =
-  'truck tanker (become the Ferro Hauler semi + fuel tanker on the nearest road) · truck detach (unhitch: slowly = legs down, at speed it rolls on alone) · truck hitch (couple the loose trailer behind) · truck dump (cargo function) · truck ignite (blow the tanker: rupture, 45 m fireball, fire river) · truck stats';
+  'truck tanker|carrier|logs|container (become the Ferro Hauler semi with that trailer on the nearest road) · truck detach (unhitch: slowly = legs down, at speed it rolls on alone) · truck hitch (couple the loose trailer behind) · truck dump (the trailer function: carrier ramps / log stakes / container doors) · truck ignite (blow the trailer: the tanker ruptures, 45 m fireball, fire river) · truck stats';
 
 export function truckCommand(sys: TruckSystem, args: string[], ctx: GameContext): string {
   const sub = (args[0] ?? 'stats').toLowerCase();
@@ -18,7 +18,8 @@ export function truckCommand(sys: TruckSystem, args: string[], ctx: GameContext)
       hitched: !!r?.hitched,
       angleDeg: r ? Math.round((r.angle * 180) / Math.PI) : 0,
       legsDown: !!r?.legsDown,
-      trailer: r ? { def: r.fv.def.id, alive: r.alive && !r.fv.dead, dp: Math.round(r.fv.dp) } : null,
+      trailer: r ? { def: r.fv.def.id, alive: r.alive && !r.fv.dead, dp: Math.round(r.fv.dp), cargo: r.cargo?.loaded ?? 0 } : null,
+      looseLogs: sys.logs?.loose ?? 0,
       rigs: sys.rigs.length,
       fireRiver: sys.river.burning,
       ...sys.stats,

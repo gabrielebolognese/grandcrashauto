@@ -40,6 +40,7 @@ const _rv = { x: 0, y: 0, z: 0 };
 const _rq = { x: 0, y: 0, z: 0, w: 1 };
 const _rv2 = { x: 0, y: 0, z: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
+const _paint = new THREE.Color();
 let nextId = 1;
 
 export class FleetVehicle implements FleetVehicleHandle {
@@ -480,6 +481,19 @@ export class FleetVehicle implements FleetVehicleHandle {
   hidePart(part: number): void {
     this.hideMask |= 1 << part;
     this.batch.setHide(this.slot, this.hideMask);
+  }
+
+  /** V03: show a hidden part again (a trailer reloaded with its container). */
+  showPart(part: number): void {
+    this.hideMask &= ~(1 << part);
+    this.batch.setHide(this.slot, this.hideMask);
+  }
+
+  /** V03: this instance's paint colour (hex, sRGB). */
+  paintHex(): number {
+    const c = this.batch.col;
+    const o = this.slot * 3;
+    return _paint.setRGB(c[o], c[o + 1], c[o + 2]).getHex();
   }
 
   onDestroyed(_hit: DamageHit | null): void {

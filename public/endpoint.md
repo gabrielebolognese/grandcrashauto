@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 179 · 2026-12-16
+Endpoint version: 180 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2284,7 +2284,19 @@ the lanes, folds into the cab and **tears off** (past 110° at speed, 80 damage 
 tractor explodes). The **fuel tanker** (12.5 m, 32 t) dies in two stages: a 20 m rupture, 0.4 s later a 45 m huge
 fireball, then a **river of burning fuel** runs downhill along the road for 40 s (6 patches, 8 m apart, laid one after
 another) and cooks off every car it reaches (D01 fire, chain reactions). Camera: the chase cam pulls back over the
-whole rig. Car carrier, logs, container (V03-b), mixer, dump truck and road train (V03-c) follow.
+whole rig. Mixer, dump truck, road train and AI convoys follow.
+
+Trailers (all `Haulwell`, coupled the same way; Become ▸ Trucks, `truck <kind>`; loose ones spawn as `fleet.<id>`):
+
+| rig | trailer id | cargo | spills when | V (function) |
+|---|---|---|---|---|
+| `tanker` | `tanker` | 26 t of fuel | it dies: rupture → fireball → fire river | — |
+| `carrier` | `carrier` | 8 cars on 2 open decks (fleet instances) | roll > 25°, a crash at speed, 60 dp, death | RAMP: the cars roll off the back |
+| `logs` | `logtrailer` | 12 logs Ø 0.7 × 12 m | tip > 20°, a crash at speed, 40 dp, death | LOGS: the stakes release, they roll off the side |
+| `container` | `container` | one 12 m, 8 t container | a hit at > 25 m/s (> 35: doors fly, 20 boxes burst out), death | DOORS: the load pours out |
+
+Spilled cars are real fleet cars (they keep the deck's speed: a crash at speed sends them somersaulting over the cab);
+logs are rolling 900 kg cylinders (30 s); the container is an 8 t D01 debris box. R reloads the trailer.
 
 Controls: drive as a car (WASD / Space / Shift …). **G** (pad SPECIAL1, phone HITCH) unhitches; with no trailer,
 reverse the fifth wheel under a loose kingpin (≤ 2 m, < 2 m/s) and press G to couple. Unhitched slowly the landing
@@ -2294,17 +2306,20 @@ where it burns). Become: Tab ▸ Become ▸ Trucks ▸ Fuel tanker rig (`trucks.
 `fleet.semi`, a loose tanker `spawn fleet.tanker`.
 
 Commands:
-- `truck tanker` — become the semi + tanker on the nearest road, along it.
+- `truck tanker|carrier|logs|container` — become the semi with that trailer on the nearest road, along it.
 - `truck detach` — unhitch (slowly: legs down; at speed: it rolls on alone). `truck hitch` — couple the loose trailer.
-- `truck ignite` — blow the tanker now (rupture → fireball → fire river). `truck dump` — the trailer's function.
-- `truck stats` — `{kind, hitched, angleDeg, legsDown, trailer{def, alive, dp}, rigs, fireRiver, trailers, jackknifes, unhitches, tankers, spills, rivers}`.
+- `truck ignite` — blow the trailer now (tanker: rupture → fireball → fire river; the others spill as they burn).
+- `truck dump` — the trailer's function (carrier ramps, log stakes, container doors).
+- `truck stats` — `{kind, hitched, angleDeg, legsDown, trailer{def, alive, dp, cargo}, looseLogs, rigs, fireRiver, trailers, jackknifes, unhitches, tankers, spills, rivers}`.
 - `gca.json().features.trucks` — `{kind, hitched, angle, rigs, river, …stats}`.
 - Events: `trucks.jackknife {position, angle}`, `trucks.unhitch {position, why}`, `trucks.spill {kind, count}`; a
   jackknife and the tanker fireball also announce `bigMoment` (the director / auto slow-mo film them).
 
 Filmable scene (jackknife, then the fire river):
 `teleport highway; truck tanker; gas 7; wait 6; steer left 1 0.8; brake 2; wait 4; damage blast ahead 5 r 6 power 20`
-(or end with `truck ignite`).
+(or end with `truck ignite`). Second scene (the car carrier into a jam):
+`teleport highway; fleet spawn bus ahead 120; truck carrier; gas 8; wait 9` — the decks spill on impact.
+Log scene: `teleport highway; truck logs; gas 6; wait 4; truck dump; wait 3`.
 
 ### V05 · Engine stall (lightning hits your car)
 
@@ -2686,6 +2701,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v180 · 2026-12-16:** Three new rigs (Tab ▸ Become ▸ Trucks, or `truck carrier|logs|container`): crash the car carrier and its 8 cars somersault over the cab, tip the log truck (or press V) and 12 logs roll down the road, hit anything at speed with the container rig and it flies off, bursting open.
 
 - **v179 · 2026-12-16:** In the Neon realm, 1 km wireframe whales now swim overhead: fly through one (whale go) and it glitches apart, reassembling 20 s later. You and nearby traffic leave 10-second ribbons of light coloured by each district.
 

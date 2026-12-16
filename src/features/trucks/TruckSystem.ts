@@ -4,6 +4,10 @@ import type { FeatureSystem } from '../../game/features';
 import type { FleetSystem } from '../fleet/FleetSystem';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
 import type { SpecialHook } from '../fleet/types';
+import type { Cargo } from './cargo/Cargo';
+import { CarrierCargo } from './cargo/Carrier';
+import { ContainerCargo } from './cargo/Container';
+import { LogField, LogsCargo } from './cargo/Logs';
 import { TRUCKS } from './config';
 import { SEMI_ID, TRAILERS, TRUCK_DEFS, trailerFor, type RigKind, type TrailerSpec } from './defs';
 import { FireRiver } from './FireRiver';
@@ -73,6 +77,8 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   player: TrailerRig | null = null;
   kind: RigKind | null = null;
   readonly river: FireRiver;
+  /** Every log of every log trailer (one instanced draw), made in init. */
+  logs: LogField | null = null;
   readonly stats = { trailers: 0, jackknifes: 0, unhitches: 0, tankers: 0, spills: 0, rivers: 0 };
   /** Next become snaps the rig onto the nearest road (the `truck <kind>` command). */
   snapToRoad = false;
@@ -129,6 +135,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   }
 
   init(): void {
+    this.logs = new LogField(this.ctx);
     const ev = this.ctx.events;
     ev.on('carReset', () => this.onReset());
     ev.on('originShift', ({ delta }) => this.river.shift(delta.x, delta.z));
@@ -157,9 +164,23 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   private adopt(fv: FleetVehicle, spec: TrailerSpec, link: TowLink | null): TrailerRig {
     const rig = new TrailerRig(this.ctx, spec, fv, link);
     rig.onDeath = (r) => this.onTrailerDeath(r);
+    rig.cargo = this.makeCargo(rig);
     this.rigs.push(rig);
     this.stats.trailers++;
     return rig;
+  }
+
+  private makeCargo(rig: TrailerRig): Cargo | null {
+    switch (rig.spec.kind) {
+      case 'carrier':
+        return new CarrierCargo(this.ctx, rig);
+      case 'logs':
+        return this.logs ? new LogsCargo(this.ctx, rig, this.logs) : null;
+      case 'container':
+        return new ContainerCargo(this.ctx, rig);
+      default:
+        return null;
+    }
   }
 
   /**
@@ -229,8 +250,8 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   cargoFn(): string {
     const r = this.player;
     if (!r?.hitched) return 'No trailer';
-    if (!r.spec.fn) return `${r.fv.def.name}: no function`;
-    return `${r.spec.fn.label}: arrives with V03-b`;
+    if (!r.spec.fn || !r.cargo) return `${r.fv.def.name}: no function`;
+    return r.cargo.fn();
   }
 
   /** R: the rig comes back hitched and loaded behind the tractor; a dead trailer stays as a wreck, a new one comes. */
@@ -253,6 +274,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     r.link = this.link;
     r.want();
     r.rehitch();
+    r.cargo?.reload();
     this.setRigLength();
   }
 
@@ -319,11 +341,16 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     for (const r of this.rigs) r.fixedUpdate(dt);
   }
 
-  update(dt: number): void {
+  postStep(): void {
+    this.logs?.postStep();
+  }
+
+  update(dt: number, alpha: number): void {
     this.frame++;
     if (this.frame % 30 === 0) this.scan();
     if (this.frame % 6 === 0) this.findNear();
-    for (const r of this.rigs) r.update(dt);
+    for (const r of this.rigs) r.update(dt, alpha);
+    this.logs?.update(dt, alpha);
     for (let i = this.blasts.length - 1; i >= 0; i--) {
       const b = this.blasts[i];
       b.t -= dt;
@@ -385,5 +412,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     this.rigs.length = 0;
     this.player = null;
     this.river.clear();
+    this.logs?.dispose();
+    this.logs = null;
   }
 }

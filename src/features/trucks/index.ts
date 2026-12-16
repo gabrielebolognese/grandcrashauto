@@ -27,6 +27,9 @@ registerFeature({
 
 const NAMES: Record<string, [string, string]> = {
   tanker: ['Fuel tanker rig', '⛽'],
+  carrier: ['Car carrier rig', '🚗'],
+  logs: ['Log truck', '🪵'],
+  container: ['Container rig', '📦'],
 };
 
 for (const kind of RIG_KINDS) {
@@ -40,14 +43,14 @@ for (const kind of RIG_KINDS) {
 
 registerCodex({
   id: 'V03', title: 'Trucks', category: 'Vehicles', feature: 'trucks',
-  pitch: 'Semis with real trailers: jackknife them, tear them off the hitch, light the tanker: a rupture, a 45 m fireball, then a river of burning fuel runs downhill along the road and cooks off every car it reaches.',
+  pitch: 'Semis with real trailers: jackknife them, tear them off the hitch, light the tanker (a 45 m fireball and a river of burning fuel), spill eight cars off the carrier, roll twelve logs down the road, burst a container open.',
   controls: {
-    pc: 'Tab ▸ Become ▸ Trucks ▸ Fuel tanker rig · drive as a car (WASD, Space, Shift) · G hitch / unhitch (reverse the fifth wheel under a loose kingpin) · V truck function · brake hard in a bend at speed to jackknife',
+    pc: 'Tab ▸ Become ▸ Trucks (tanker, car carrier, logs, container) · drive as a car (WASD, Space, Shift) · G hitch / unhitch (reverse the fifth wheel under a loose kingpin) · V truck function (ramps, log stakes, container doors) · brake hard in a bend at speed to jackknife',
     pad: 'GOD ▸ Become ▸ Trucks · SPECIAL1 hitch / unhitch · SPECIAL2 truck function · the rest like the car',
     phone: '☰ ▸ Become ▸ Trucks · car layout + HITCH (and DUMP when the trailer has one)',
   },
   actions: ['fleet.special2', 'fleet.special'],
-  tryIt: 'teleport highway; truck tanker; gas 7; wait 6; steer left 1 0.8; brake 2; wait 4; truck ignite',
+  tryIt: 'teleport highway; truck carrier; gas 6',
 });
 
 registerAgentCommand('truck', (args, _raw, ctx) => (sys ? truckCommand(sys, args, ctx) : 'error: trucks not created'), TRUCK_DOC, { feature: 'trucks', aliases: ['trucks'] });

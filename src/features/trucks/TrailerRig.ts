@@ -4,6 +4,7 @@ import { RAPIER, G, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { DamageHit } from '../damage/types';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
+import type { Cargo } from './cargo/Cargo';
 import { TRUCKS } from './config';
 import type { TrailerSpec } from './defs';
 
@@ -72,6 +73,8 @@ export class TrailerRig {
   private looseT = 99;
   /** Called once when the trailer is destroyed (the system runs the tanker blast etc.). */
   onDeath: ((rig: TrailerRig) => void) | null = null;
+  /** What it carries (cars, logs, a container), null = nothing (tanker, flatbed, dolly). */
+  cargo: Cargo | null = null;
 
   constructor(
     readonly ctx: GameContext,
@@ -89,6 +92,7 @@ export class TrailerRig {
     fv.onHitCb = (hit) => this.onHit(hit);
     fv.onDeathCb = () => {
       this.detach('blast');
+      this.cargo?.onDeath();
       this.onDeath?.(this);
     };
     this.makeLegs();
@@ -288,6 +292,7 @@ export class TrailerRig {
   fixedUpdate(dt: number): void {
     const fv = this.fv;
     if (!this.alive) return;
+    this.cargo?.fixedUpdate(dt);
     const link = this.link;
     if (!link) {
       this.looseT += dt;
@@ -355,8 +360,9 @@ export class TrailerRig {
     if (this.overT > TRUCKS.unhitchTime) this.detach('jackknife');
   }
 
-  /** Render-rate effects: a dropped nose drags in sparks for a while. */
-  update(dt: number): void {
+  /** Render-rate effects: cargo locked to the trailer, a dropped nose dragging in sparks for a while. */
+  update(dt: number, alpha: number): void {
+    if (this.alive) this.cargo?.update(dt, alpha);
     if (this.hitched || this.legsDown || !this.alive || this.fv.dead || this.looseT > 12) return;
     this.sparkT -= dt;
     if (this.sparkT > 0) return;
@@ -398,6 +404,8 @@ export class TrailerRig {
 
   /** The rig is over (trailer despawned): drop the joint and the tractor's load. */
   dispose(): void {
+    this.cargo?.dispose();
+    this.cargo = null;
     this.dropJoint();
     if (this.hitched) this.link?.setLoad?.(0, 0);
     this.hitched = false;
