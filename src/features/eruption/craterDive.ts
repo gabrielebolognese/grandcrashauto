@@ -157,6 +157,8 @@ export class CraterDive {
   private readonly dives = new Map<string, number[]>();
   /** Seconds under the lava, by body handle (Rapier handles are bit-cast f64: plain Map keys). */
   private readonly sub = new Map<number, number>();
+  /** Bodies claimed from B09's generic lava contact (TODO(B09): its claim / release). */
+  private readonly claimed: number[] = [];
   private trails: { h: TrailHandle; until: number }[] = [];
   // ── autopilot ──
   private ap: DiveAp | null = null;
@@ -378,7 +380,7 @@ export class CraterDive {
     this.char = Math.min(1, this.char + D.charRate * heat * dt);
     if (this.char - before > 0 || this.char > 0) vis.setCharred('*', this.char);
     this.heatHi = heat > D.fireHeat ? this.heatHi + dt : 0;
-    this.dose += heat * dt;
+    this.dose += Math.max(0, heat - 0.45) * 2.2 * dt;
     if (this.fires === 0) {
       if (this.heatHi > D.fireAfter || this.dose >= D.fireDose) {
         if (this.igniteOne()) {
@@ -455,7 +457,8 @@ export class CraterDive {
       if (haze?.enabled && haze.add && kit) {
         if ((this.hazeT -= dt) <= 0) {
           this.hazeT = 0.3;
-          haze.add(cam.x, cam.y, cam.z, 90, kit.time, 0.9, 0.45 + 0.8 * h, 0);
+          // ~3 overlapping sources (0.9 s each, every 0.3 s): their sum ≈ 1.7 × this (F01 blasts use 1)
+          haze.add(cam.x, cam.y, cam.z, 90, kit.time, 0.9, 0.12 + 0.3 * h, 0);
         }
       } else if (kit && (this.spriteT -= dt) <= 0) {
         this.spriteT = 0.08;
@@ -815,7 +818,7 @@ export class CraterDive {
     // a glowing ring races across the lake; hot air shimmers over it
     if (lake) this.lakes.hit(lake, x + off.x, z + off.z, 0.6 + 1.6 * e);
     const haze = (ctx.fx as unknown as { kit?: { haze?: { add?(x: number, y: number, z: number, r: number, t0: number, life: number, s: number, rise: number): void } } }).kit?.haze;
-    if (kit && haze?.add) haze.add(lx, y + 30, lz, lr * 1.5, kit.time, 7, 1.1, 16);
+    if (kit && haze?.add) haze.add(lx, y + 30, lz, lr * 1.5, kit.time, 7, 0.8, 16);
     ctx.events.emit('wonders.sfx', { kind: 'groan', position: _e.clone(), size: 600 + 1800 * e });
     ctx.events.emit('craterDive', { phase: 'contact', energy: E, position: _e.clone() });
     const gj = E >= 1e9 ? `${(E / 1e9).toFixed(1)} GJ` : `${Math.max(0.1, E / 1e6).toFixed(E < 1e7 ? 1 : 0)} MJ`;
@@ -872,6 +875,19 @@ export class CraterDive {
       return (t.x - cx) ** 2 + (t.z - cz) ** 2 < reach2 && t.y < rec.rimY + 30;
     };
     if (A.kind === 'plane') {
+      // a wreck that went in whole is torn apart by the blast (middle + tail joints): the halves fly separately
+      const W = this.contactTracked;
+      if (W && W.body && ok(W.body)) {
+        const ids = [...W.visual.breakModes.middle, ...W.visual.breakModes.tailRequired].filter((j) => !W.brokenJoints.has(j));
+        if (ids.length) {
+          W.body.translation(_rt);
+          try {
+            ctx.breakup.breakJoints(W, ids, { center: new THREE.Vector3(_rt.x, _rt.y, _rt.z), energy: 0.6, kind: 'middle' });
+          } catch (err) {
+            reportError('[eruption] breakJoints failed', err);
+          }
+        }
+      }
       for (const p of ctx.breakup.pieces) if (ok(p.body)) cand.push({ b: p.body, obj: p.object, m: p.mass });
       const T = this.contactTracked;
       if (T && T.body && ok(T.body)) cand.push({ b: T.body, obj: T.visual.root, m: T.visual.mass });
@@ -963,7 +979,9 @@ export class CraterDive {
     const m = b.mass();
     const v = b.linvel(_rv);
     const h = b.handle;
-    const s = (this.sub.get(h) ?? 0) + (depth > 0 ? dt : 0);
+    const was = this.sub.get(h);
+    if (was === undefined) this.claim(h);
+    const s = (was ?? 0) + (depth > 0 ? dt : 0);
     this.sub.set(h, s);
     const g = 9.81 * b.gravityScale();
     if (s > D.freezeS && depth > 1) {
@@ -1131,7 +1149,30 @@ export class CraterDive {
     if (this.contactKind === 'car') this.endContact();
   }
 
+  /** B09's generic lava contact skips bodies E02 handles (duck-typed until B09 lands). */
+  private claim(h: number): void {
+    const V = (this.ctx.features as unknown as { volcanoes?: { claim?(h: number): void } }).volcanoes;
+    if (typeof V?.claim !== 'function' || this.claimed.length > 64) return;
+    try {
+      V.claim(h);
+      this.claimed.push(h);
+    } catch {
+      /* B09 */
+    }
+  }
+
   private endContact(): void {
+    const V = (this.ctx.features as unknown as { volcanoes?: { release?(h: number): void } }).volcanoes;
+    if (typeof V?.release === 'function') {
+      for (const h of this.claimed) {
+        try {
+          V.release(h);
+        } catch {
+          /* B09 */
+        }
+      }
+    }
+    this.claimed.length = 0;
     this.lavaContact = false;
     this.contactTracked = null;
     this.sub.clear();

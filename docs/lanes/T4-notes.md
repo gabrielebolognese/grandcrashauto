@@ -399,7 +399,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     lake ≈ 0.6 cr wide, ~48 m deep on a big cone. O02 records use the same 0.3.
   - Zone / heat / updraft per spec (config `EC.dive`); heat also starts `heatAbove` 120 m over the rim so the shimmer
     begins at the rim. Sky / shimmer / vignette follow the CAMERA's air, charring / engine fires / flicker the plane's.
-    Engine fire: heat > 0.7 for 2 s OR a dose ∫heat ≥ 1.1 (a dive is too short for the 2 s rule), then every 3 s.
+    Engine fire: heat > 0.7 for 2 s OR a deep-heat dose ∫2.2·max(0, heat − 0.45) ≥ 1 (a dive is too short for the
+    2 s rule; a rim-level skim stays under it), then every 3 s. Charring 0.15·heat/s (spec), then 1 over 3 s at contact.
   - Contact: part boxes (root-space boxes rotated by the body) under the lake surface → crown (LavaBlobs + fx glow
     spray), steam, F01 'ash' blast (source `eruption.dive`), coloured kit flash, lake ring, all engines `explodeEngine`
     BEFORE `breakup.crash(groundCrash)` (a wrecked plane ignores engine blasts), charring ramp, 3 attachTrail fires.
@@ -515,7 +516,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   or delete it once `ctx.features.tsunami.spawn` exists (EruptionSystem.launchWave prefers it; confirm LOCAL vs ABSOLUTE).
   E02 should reuse `eruption.bomb()` / `erupt(id, …)`; F11 rumble when it lands (now meteors.sfx roar + wonders.sfx
   groans). D04 craters for bomb impacts are duck-typed (none until D04).
-- E02 when B09 lands: hand the lakes / `lavaSurfaceAt` / `craterEnter` to B09 (call its `claim(handle)` on contact so
-  its generic lava contact skips our bodies), keep LavaLakes for raised cones + O02 islands only.
+- E02 when B09 lands: check the duck-typed hooks against B09's real API (`volcanoes.lavaSurfaceAt / claim / release`,
+  called from craterDive.ts; `craterEnter` is then B09's, ours stops while `b09.available`), keep LavaLakes for raised
+  cones + O02 islands only. `scripts/scenarios/e02.mjs` skipped (user rule: no scenario scripts).
 - F04 waits on: D04 `ctx.craters` (then the fallback crater code goes quiet by itself), F10 `fx.plume`, F09
   (`CONFIG.features.waterfx` → our water fallback stops), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).

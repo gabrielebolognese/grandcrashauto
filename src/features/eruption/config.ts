@@ -221,11 +221,12 @@ export const EC = defineFeatureConfig('eruption', {
     /** W07 'volcanic' sky weight = sky · heat. */
     sky: 0.8,
     /** Paint blisters: charring + charRate · heat per second (PlaneVisual.setCharred, every part). */
-    charRate: 0.3,
-    /** Engine fires: heat > fireHeat for fireAfter s, or a heat dose ∫heat dt ≥ fireDose, then one more every fireEvery s. */
+    charRate: 0.15,
+    /** Engine fires: heat > fireHeat for fireAfter s, or a deep-heat dose ∫2.2·max(0, heat − 0.45) dt ≥ fireDose (a dive
+     * is too short for the 2 s rule; a skim at rim level stays under it), then one more every fireEvery s. */
     fireHeat: 0.7,
     fireAfter: 2,
-    fireDose: 1.1,
+    fireDose: 1.0,
     fireEvery: 3,
     /** Instruments flicker (planes.blackout) above this heat. */
     flicker: 0.35,
