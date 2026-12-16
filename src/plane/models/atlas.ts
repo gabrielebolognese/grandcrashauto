@@ -37,7 +37,17 @@ function toUV(r: { x: number; y: number; w: number; h: number }, inset = 2): UVR
   };
 }
 
+/** P01 jets: small regions in the free strip under the registrations (x 16..496, y 912..1016): fin art 152×56 over
+ * a 152×40 tail code. Jets carry no fuselage titles ('title' maps to the code). */
+const JETS: PlaneTypeId[] = ['viper', 'hammerhead', 'wraith'];
+const jetRects = {
+  fin: (k: number) => ({ x: 16 + k * 160, y: 912, w: 152, h: 56 }),
+  reg: (k: number) => ({ x: 16 + k * 160, y: 972, w: 152, h: 40 }),
+};
+
 export function atlasRegion(type: PlaneTypeId, which: 'title' | 'reg' | 'fin'): UVRect {
+  const j = JETS.indexOf(type);
+  if (j >= 0) return toUV(which === 'fin' ? jetRects.fin(j) : jetRects.reg(j));
   const k = TYPES.indexOf(type);
   return toUV(rects[which](k));
 }
@@ -60,6 +70,19 @@ export const TEXT_INFO: Record<PlaneTypeId, { title: string; reg: string; titleF
     title: 'CORAL CROWN', reg: 'CL-CRW', titleFont: '800 84px "Segoe UI", "Trebuchet MS", sans-serif', regFont: '700 56px "Segoe UI", Arial, sans-serif',
     titleColor: '#e8615a', regColor: '#5a5560', titleBg: '#ffffff', regBg: '#ffffff',
   },
+  // P01 jets: maker + tail code (the code is drawn under the fin art)
+  viper: {
+    title: 'SALTWORKS', reg: 'V-1 07', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '900 30px "Arial Black", "Segoe UI", sans-serif',
+    titleColor: '#e8615a', regColor: '#e8615a', titleBg: '#f3dcb2', regBg: '#f3dcb2',
+  },
+  hammerhead: {
+    title: 'BRIGHTWATER', reg: 'HX-2 21', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '900 30px "Arial Black", "Segoe UI", sans-serif',
+    titleColor: '#ffe39a', regColor: '#ffe39a', titleBg: '#7d8fa8', regBg: '#7d8fa8',
+  },
+  wraith: {
+    title: 'LUMEN', reg: 'W-9 03', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif',
+    titleColor: '#6a6278', regColor: '#77708a', titleBg: '#4a4656', regBg: '#4a4656',
+  },
 };
 
 export function getAtlas(): THREE.CanvasTexture {
@@ -75,6 +98,11 @@ export function getAtlas(): THREE.CanvasTexture {
     drawText(g, rects.title(k), T.title, T.titleFont, T.titleColor, T.titleBg, t === 'jumbo' ? 10 : t === 'bizjet' ? 14 : 0);
     drawText(g, rects.reg(k), T.reg, T.regFont, T.regColor, T.regBg, 4);
     drawFin(g, rects.fin(k), t);
+  });
+  JETS.forEach((t, k) => {
+    const T = TEXT_INFO[t];
+    drawText(g, jetRects.reg(k), T.reg, T.regFont, T.regColor, T.regBg, 3);
+    drawJetFin(g, jetRects.fin(k), t);
   });
   texture = new THREE.CanvasTexture(cv);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -261,6 +289,59 @@ function drawFin(g: CanvasRenderingContext2D, r: { x: number; y: number; w: numb
     g.fill();
     g.fillStyle = '#fff4e0';
     g.fillRect(0, H * 0.86, W, H * 0.03);
+  }
+  g.restore();
+}
+
+/** P01 jet fin art (nose to the RIGHT, top = fin tip): Viper sand + mint flash, Hammerhead grey-blue + butter
+ * chevrons, Wraith low-visibility lilac-graphite with a faint outline. */
+function drawJetFin(g: CanvasRenderingContext2D, r: { x: number; y: number; w: number; h: number }, t: PlaneTypeId): void {
+  g.save();
+  g.translate(r.x, r.y);
+  g.beginPath();
+  g.rect(0, 0, r.w, r.h);
+  g.clip();
+  const W = r.w;
+  const H = r.h;
+  if (t === 'viper') {
+    g.fillStyle = '#f3dcb2';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = '#9ee0c8';
+    g.beginPath();
+    g.moveTo(W * 0.05, H);
+    g.lineTo(W * 0.62, 0);
+    g.lineTo(W * 0.86, 0);
+    g.lineTo(W * 0.32, H);
+    g.fill();
+    g.fillStyle = '#ff7a6b';
+    g.fillRect(0, 0, W, H * 0.12);
+  } else if (t === 'hammerhead') {
+    g.fillStyle = '#7d8fa8';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = '#ffe39a';
+    for (const y0 of [0.12, 0.34]) {
+      g.beginPath();
+      g.moveTo(0, H * (y0 + 0.1));
+      g.lineTo(W * 0.55, H * y0);
+      g.lineTo(W, H * (y0 + 0.1));
+      g.lineTo(W, H * (y0 + 0.2));
+      g.lineTo(W * 0.55, H * (y0 + 0.1));
+      g.lineTo(0, H * (y0 + 0.2));
+      g.fill();
+    }
+  } else {
+    g.fillStyle = '#4a4656';
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#5d5870';
+    g.lineWidth = 2;
+    g.strokeRect(3, 3, W - 6, H - 6);
+    g.fillStyle = '#5d5870';
+    g.beginPath();
+    g.moveTo(W * 0.5, H * 0.18);
+    g.lineTo(W * 0.62, H * 0.5);
+    g.lineTo(W * 0.5, H * 0.82);
+    g.lineTo(W * 0.38, H * 0.5);
+    g.fill();
   }
   g.restore();
 }

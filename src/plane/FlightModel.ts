@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../config';
 import { clamp, lerp, smoothstep, DEG } from '../core/math';
-import type { PlaneTypeId, PlaneVisual } from './types';
+import { isJet, type PlaneTypeId, type PlaneVisual } from './types';
 
 /**
  * Flight model (SPEC-PART2 §6) for ONE Rapier rigid body. Owner: flight.
@@ -30,6 +30,13 @@ export type PlaneCfg = (typeof CONFIG.planes)['prop'];
  */
 export const mainWheelZ = (z: number, length: number): number => Math.min(z, -0.03 * Math.max(4, length));
 export const planeCfg = (t: PlaneTypeId): PlaneCfg => CONFIG.planes[t] as PlaneCfg;
+
+/** P01 · the `jet` block of a fighter's config (afterburner, ceiling, assist limits, speed brake, stealth…). */
+export type JetCfg = (typeof CONFIG.planes)['viper']['jet'];
+export const jetCfg = (t: PlaneTypeId | null | undefined): JetCfg | null =>
+  t && isJet(t) ? ((CONFIG.planes[t] as unknown as { jet?: JetCfg }).jet ?? null) : null;
+/** Soft ceiling (m): jets 12 km, civil planes CONFIG.planes.ceiling. */
+export const ceilingOf = (t: PlaneTypeId | null | undefined): number => jetCfg(t)?.ceiling ?? CONFIG.planes.ceiling;
 
 interface Surface {
   kind: 'wing' | 'htail' | 'fin';
@@ -101,18 +108,33 @@ const _tmp = new THREE.Vector3();
  * Speed response (user request): the extra acceleration (m/s², along the flight path) that brings the airspeed V
  * toward the speed the engines are set to — lerp(minStall × Vs, top speed, spool). share = working engines / all.
  */
-export function speedPush(model: FlightModel, V: number, spool: number, share: number): number {
+export function speedPush(model: FlightModel, V: number, spool: number, share: number, ab = 0): number {
   const S = CONFIG.planes.speedResponse;
   if (share <= 0 || model.stall || V < model.vStall * 0.8) return 0;
   const sp = Math.min(1, Math.max(0, spool));
   const vMin = model.vStall * S.minStall;
-  const err = vMin + (model.vTop - vMin) * sp - V;
-  const a = err > 0 ? Math.min(err * S.gain, S.accel * sp) : Math.max(err * S.gain, -S.brake);
+  const J = model.jet;
+  let target: number;
+  let accel: number;
+  if (J) {
+    // P01 jets: dry power tops out at dryTopFrac × top speed; the afterburner (0..1) takes it the rest of the way
+    const vDry = Math.max(vMin + 1, model.vTop * J.dryTopFrac);
+    const a = Math.min(1, Math.max(0, ab));
+    target = vMin + (vDry - vMin) * sp + (model.vTop - vDry) * a;
+    accel = J.dryAccel * sp + (J.abAccel - J.dryAccel) * a;
+  } else {
+    target = vMin + (model.vTop - vMin) * sp;
+    accel = S.accel * sp;
+  }
+  const err = target - V;
+  const a = err > 0 ? Math.min(err * S.gain, accel) : Math.max(err * S.gain, -S.brake);
   return a * share;
 }
 
 export class FlightModel {
   readonly cfg: PlaneCfg;
+  /** P01: the fighter's jet block (null for civil planes). */
+  readonly jet: JetCfg | null;
   readonly surfaces: Surface[] = [];
   mass: number;
   readonly inertia = new THREE.Vector3();
@@ -163,6 +185,8 @@ export class FlightModel {
   private stickWasActive = false;
   private stallBias = 0;
   private wasStalled = false;
+  /** P01 jets: bank angle held after the stick is released (null while the stick rolls). */
+  private bankHold: number | null = 0;
   private engines: { point: THREE.Vector3 }[];
 
   constructor(
@@ -170,6 +194,8 @@ export class FlightModel {
     visual: PlaneVisual,
   ) {
     const cfg = (this.cfg = planeCfg(type));
+    this.jet = jetCfg(type);
+    if (this.jet) for (let i = 0; i < 3; i++) this.qnMax[i] = this.jet.qnMax[i] ?? this.qnMax[i];
     const P = CONFIG.planes;
     this.rho = P.airDensity;
     this.mass = cfg.mass;
@@ -232,14 +258,18 @@ export class FlightModel {
         area: sh / 2, alive: 1, inc: 0, side, segs: [{ part: nm, frac: 1, lost: false }], stalled: 0,
       });
     }
-    const fin = pb.fin;
-    const lv = clampArm(fin ? fin.com.z : undefined, 0.45 * L);
-    const sv = (cfg.finVolume * this.S * this.span) / lv;
-    const fpos = new THREE.Vector3(0, fin?.com.y ?? visual.dims.height * 0.3, -lv);
-    this.surfaces.push({
-      kind: 'fin', pos: fpos, base: fpos.clone(), n: new THREE.Vector3(1, 0, 0), c: new THREE.Vector3(0, 0, 1),
-      area: sv, alive: 1, inc: 0, side: 0, segs: [{ part: 'fin', frac: 1, lost: false }], stalled: 0,
-    });
+    // fin(s): one centre fin, or (P01) twin canted fins finL/finR, or a V-tail whose ruddervators are the fin
+    const finParts = pb.fin ? ['fin'] : pb.finL && pb.finR ? ['finL', 'finR'] : !pb.fin && pb.tailplaneL && pb.tailplaneR && isJet(type) ? ['tailplaneL', 'tailplaneR'] : ['fin'];
+    for (const fp of finParts) {
+      const fin = pb[fp];
+      const lv = clampArm(fin ? fin.com.z : undefined, 0.45 * L);
+      const sv = (cfg.finVolume * this.S * this.span) / lv / finParts.length;
+      const fpos = new THREE.Vector3(finParts.length > 1 ? (fin?.com.x ?? 0) : 0, fin?.com.y ?? visual.dims.height * 0.3, -lv);
+      this.surfaces.push({
+        kind: 'fin', pos: fpos, base: fpos.clone(), n: new THREE.Vector3(1, 0, 0), c: new THREE.Vector3(0, 0, 1),
+        area: sv, alive: 1, inc: 0, side: finParts.length > 1 ? Math.sign(fpos.x) : 0, segs: [{ part: fp, frac: 1, lost: false }], stalled: 0,
+      });
+    }
 
     // Gear geometry: main-gear arm (rotation) and tail-strike attitude (mains forced behind the CoM, see PlaneGear).
     const mains = visual.gear.filter((g) => !g.steerable);
@@ -368,8 +398,10 @@ export class FlightModel {
   }
 
   get finAlive(): number {
-    for (const s of this.surfaces) if (s.kind === 'fin') return s.alive;
-    return 0;
+    let a = 0;
+    let n = 0;
+    for (const s of this.surfaces) if (s.kind === 'fin') { a += s.alive; n++; }
+    return n ? a / n : 0;
   }
 
   get tailAlive(): number {
@@ -614,16 +646,21 @@ export class FlightModel {
         }
         qCmd = Math.min(qCmd, 2 * (thGround - this.pitch));
       } else {
-        const ff = V > 5 ? (g / V) * Math.min(3, 1 / Math.max(0.2, Math.cos(this.bank)) - Math.cos(this.bank)) : 0;
+        const cb = Math.cos(this.bank);
+        // turn feed-forward (P01 jets: none past ~80° of bank — inverted, a pull would drive the nose down)
+        const ff = V > 5 && !(this.jet && cb < 0.2) ? (g / V) * Math.min(3, 1 / Math.max(0.2, cb) - cb) : 0;
         if (active) {
           qCmd = sP * pitchMax + ff * 0.5;
           this.gammaHold = this.gamma;
         } else {
-          // releasing the stick holds the current flight path — but never a steep dive/zoom (stall recovery)
-          if (this.stickWasActive) this.gammaHold = clamp(this.gamma, -15 * DEG, 20 * DEG);
+          // releasing the stick holds the current flight path — but never a steep dive/zoom (stall recovery);
+          // P01 jets (no pitch limit) may hold a steep zoom climb / dive
+          const jetFree = !!this.jet && this.jet.assistPitchDeg <= 0;
+          if (this.stickWasActive) this.gammaHold = jetFree ? clamp(this.gamma, -45 * DEG, 60 * DEG) : clamp(this.gamma, -15 * DEG, 20 * DEG);
           this.gammaHold = Math.min(this.gammaHold, inp.gammaCap);
-          this.gammaHold = clamp(this.gammaHold, -thMax + 5 * DEG, thMax - 5 * DEG);
-          qCmd = cfg.gammaK * (this.gammaHold - this.gamma) + ff;
+          if (!jetFree) this.gammaHold = clamp(this.gammaHold, -thMax + 5 * DEG, thMax - 5 * DEG);
+          // jets fly inverted: the body pitch command that raises the flight path flips sign with the bank
+          qCmd = cfg.gammaK * (this.gammaHold - this.gamma) * (jetFree ? cb : 1) + ff;
         }
         // Landing flare: hold a gentle sink rate below flareHeight.
         if (inp.gearDown && inp.wheelAgl < A.flareHeight && lv.y < -0.3 && sP > -0.3) {
@@ -637,8 +674,11 @@ export class FlightModel {
           qCmd -= A.stallNudge * (this.alpha - alphaWarn) * 4;
           this.gammaHold = Math.min(this.gammaHold, this.gamma);
         }
-        // Soft attitude limits.
-        qCmd = clamp(qCmd, A.pitchLimitK * (-thMax - this.pitch), A.pitchLimitK * (thMax - this.pitch));
+        // Soft attitude limits (P01 jets: off — full stick held = an endless loop).
+        if (!this.jet || this.jet.assistPitchDeg > 0) {
+          const th = this.jet ? this.jet.assistPitchDeg * DEG : thMax;
+          qCmd = clamp(qCmd, A.pitchLimitK * (-th - this.pitch), A.pitchLimitK * (th - this.pitch));
+        }
       }
       this.stickWasActive = active;
       const want = I.x * cfg.pitchRateK * (qCmd - this.qRate) - aeroPitchUp - pitchHelp;
@@ -646,9 +686,33 @@ export class FlightModel {
 
       // Roll: bank-angle command (stick = bank, released = wings level), soft 60° limit.
       const bankMax = A.bankLimitDeg * DEG;
-      const phiT = inp.onGround ? 0 : sR * bankMax;
       const pMax = cfg.rollRateDeg * DEG;
-      const pCmd = clamp(cfg.bankK * (phiT - this.bank), -pMax, pMax);
+      let pCmd: number;
+      const J = this.jet;
+      if (J && J.assistBankDeg <= 0 && !inp.onGround) {
+        // P01 jets: the stick commands a roll RATE (held = endless roll); on release the bank is captured when
+        // shallower than captureBankDeg, else the wings roll level at levelRateDeg
+        if (Math.abs(sR) > 0.05) {
+          pCmd = sR * pMax;
+          this.bankHold = null;
+        } else if (Math.abs(sP) > 0.06) {
+          // pulling / pushing: keep the roll still (clean loops — the bank flips 180° over the top)
+          pCmd = 0;
+          this.bankHold = null;
+        } else {
+          if (this.bankHold === null) this.bankHold = Math.abs(this.bank) < J.captureBankDeg * DEG ? this.bank : 0;
+          const lim = this.bankHold === 0 ? J.levelRateDeg * DEG : pMax;
+          let err = this.bankHold - this.bank;
+          if (err > Math.PI) err -= Math.PI * 2;
+          else if (err < -Math.PI) err += Math.PI * 2;
+          pCmd = clamp(cfg.bankK * err, -lim, lim);
+        }
+      } else {
+        if (J) this.bankHold = 0;
+        const bankLim = J && J.assistBankDeg > 0 ? J.assistBankDeg * DEG : bankMax;
+        const phiT = inp.onGround ? 0 : sR * bankLim;
+        pCmd = clamp(cfg.bankK * (phiT - this.bank), -pMax, pMax);
+      }
       const wantR = I.z * cfg.rollRateK * (pCmd - this.p) - aeroRoll;
       da = lerp(inp.onGround ? 0 : sR, clamp(wantR / ctlR, -1, 1), afR);
 

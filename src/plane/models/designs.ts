@@ -61,6 +61,45 @@ export interface PropDef {
   mount: string;
 }
 
+/** P01 · buried jet engine: the nozzle can (part engineN) bolted to the fuselage end; the engine itself is inside. */
+export interface JetDef {
+  kind: 'jet';
+  front: THREE.Vector3; // can front centre, where it meets the fuselage (left engines; listed per engine)
+  length: number; // can length (aft)
+  rFront: number; // radius at the fuselage
+  rNozzle: number; // exit radius
+  mount: string; // part it hangs on (joint `${mount}|engineN`)
+  serrated?: boolean; // sawtooth (stealth) nozzle lip
+}
+
+/** P01 · intake duct mouth on the fuselage side (or chin), dark inside; mirrored to the right side if `mirror`. */
+export interface IntakeDef {
+  part: string;
+  zMouth: number; // lip z (front)
+  zEnd: number; // where the duct fairs into the body (aft)
+  x: number; // mouth centre x (left side)
+  y: number;
+  hw: number; // mouth half-width / half-height
+  hh: number;
+  mirror: boolean;
+  color: RGB;
+}
+
+/** P01 · twin fins canted outward (Hammerhead): root at ±x, leaning out by cantDeg. Parts finL (+X) and finR. */
+export interface CantedFinDef extends FinDef {
+  x: number;
+  cantDeg: number;
+}
+
+/** P01 · fighter extras: ejection seat, spine speed brake, tail hook, wingtip rails, AB glow colour. */
+export interface JetExtras {
+  seat: THREE.Vector3; // seat pan centre (design space)
+  speedBrake: { part: string; z0: number; z1: number; theta: number }; // spine panel (θ half-width, rad)
+  hook: { part: string; pivot: THREE.Vector3; length: number };
+  rails?: { x: number; z0: number; z1: number; y: number }; // wingtip missile rails (Viper)
+  bays?: { z0: number; z1: number; theta: number }; // internal weapon bay doors (Wraith), painted on the belly
+}
+
 export interface CockpitDef {
   eye: THREE.Vector3;
   dashZ: number; // face of the instrument panel
@@ -70,6 +109,8 @@ export interface CockpitDef {
   seatX: number;
   glass: boolean; // glass cockpit (jets) vs analogue gauges (prop)
   panelW: number; // instrument face width
+  /** P01 fighters: one seat on the centreline, a centre stick, side throttle, no overhead panel. */
+  single?: boolean;
 }
 
 export interface Design {
@@ -88,10 +129,17 @@ export interface Design {
   win: WindowLayout | null;
   wing: WingDef;
   tailplane: WingDef;
-  fin: FinDef;
+  /** null: no centre fin (twin canted fins in `fins`, or a V-tail made of the tailplanes). */
+  fin: FinDef | null;
   tTail: boolean;
+  /** P01: twin canted fins (parts finL / finR). */
+  fins?: CantedFinDef;
+  /** P01: the tailplanes are a V-tail (ruddervators): they move as elevators AND rudders, and act as the fin. */
+  vtail?: boolean;
+  intakes?: IntakeDef[];
+  jet?: JetExtras;
   fairing?: { z0: number; z1: number; w: number; yTop: number; yBot: number };
-  engines: (FanDef | PropDef)[];
+  engines: (FanDef | PropDef | JetDef)[];
   gear: GearDef[];
   struts?: { from: THREE.Vector3; to: THREE.Vector3; r: number };
   colors: {
@@ -508,8 +556,301 @@ function jumboDesign(): Design {
   };
 }
 
+// ================================================================================================ P01 fighter jets
+const J = {
+  sand: rgb(0xf3dcb2),
+  sandDeep: rgb(0xe2c89a),
+  coral: rgb(0xff7a6b),
+  coralSoft: rgb(0xf6a48f),
+  mint: rgb(0x9ee0c8),
+  greyBlue: rgb(0x7d8fa8),
+  greyBlueLt: rgb(0xa9b6c8),
+  greyBlueDk: rgb(0x5f7089),
+  butter: rgb(0xffe39a),
+  graphite: rgb(0x4a4656),
+  graphiteLt: rgb(0x5a5568),
+  graphiteDk: rgb(0x38353f),
+  radome: rgb(0x8c8478),
+  antiGlare: rgb(0x2a2b30),
+  frame: rgb(0x34363c),
+  metal: rgb(0x6e6a66),
+  bay: rgb(0x2c2a33),
+};
+const canopyGlass = (z0: number, z1: number, t1: number): FusRect => ({ z0, z1, t0: 0, t1, kind: 'glass', color: [0.05, 0.07, 0.1] });
+const jetInterior = { wall: rgb(0x3a3d44), ceiling: rgb(0x4a4d55), floor: rgb(0x26282d), seat: rgb(0x2f3238), seatAccent: rgb(0x9ee0c8) };
+
+// ------------------------------------------------------------------------------------------------ Viper (Saltworks V-1)
+function viperDesign(): Design {
+  const profile: FusProfile = {
+    zTail: -6.6,
+    zNose: 7.4,
+    w: curve([[-6.6, 0.56], [-5.2, 0.7], [-3, 0.86], [0, 0.92], [1.6, 0.86], [2.6, 0.64], [3.6, 0.56], [4.8, 0.52], [5.8, 0.42], [6.7, 0.24], [7.2, 0.09], [7.4, 0]]),
+    yTop: curve([[-6.6, 0.55], [-5.4, 0.62], [-3, 0.68], [0, 0.72], [1.8, 0.78], [2.4, 0.9], [3.0, 1.06], [3.6, 1.12], [4.2, 1.02], [4.7, 0.7], [5.4, 0.42], [6.4, 0.22], [7.1, 0.06], [7.4, -0.02]]),
+    yBot: curve([[-6.6, -0.56], [-5.2, -0.6], [-3, -0.66], [0, -0.7], [2, -0.68], [3.6, -0.6], [5, -0.48], [6.2, -0.32], [7.0, -0.14], [7.4, -0.02]]),
+    yMid: curve([[-6.6, 0], [-3, 0.02], [0, 0.02], [3, 0.04], [5, -0.03], [7.4, -0.02]]),
+    n: curve([[-6.6, 2.1], [-2, 2.3], [1.5, 2.4], [3.5, 2.1], [6, 2.0], [7.4, 2.0]]),
+    pinch: curve([[1.9, 0], [2.6, 0.34], [3.2, 0.5], [4.2, 0.48], [4.8, 0.25], [5.3, 0]]),
+  };
+  const b0 = curve([[-6.6, -0.2], [0, -0.22], [4, -0.3], [7.4, -0.3]]);
+  const rects: FusRect[] = [
+    canopyGlass(2.45, 4.62, 1.0),
+    { z0: 6.65, z1: 7.4, t0: 0, t1: Math.PI, kind: 'paint', color: J.radome },
+    { z0: 4.62, z1: 5.5, t0: 0, t1: 0.42, kind: 'paint', color: J.antiGlare, mat: { r: 0.85, m: 0 } },
+    { z0: -3.25, z1: -1.65, t0: 0, t1: 0.42, kind: 'paint', color: J.bay }, // speed-brake well (seen when it opens)
+  ];
+  const liv: FusLivery = { bounds: [b0], colors: [J.sand, J.coral], rects };
+  return {
+    type: 'viper', name: 'Viper', livery: 'Saltworks V-1', description: 'Light single-engine dogfighter',
+    length: 15.2, span: 9.8, height: 4.9,
+    profile, liv,
+    cuts: [5.2, 2.2, 0.4, -2.4, -4.3],
+    ring: [36, 16, 8], step: [0.3, 0.8, 2.4],
+    win: null,
+    wing: {
+      x0: 0.4, x1: 4.55,
+      le: plin([[0, 2.2], [1.0, 0.6], [4.55, -2.0]]),
+      chord: plin([[0, 5.6], [1.0, 3.8], [4.55, 1.2]]),
+      y: plin([[0, -0.05], [4.55, -0.12]]),
+      thick: plin([[0, 0.05], [4.55, 0.04]]),
+      camber: 0.01,
+      breaks: [2.6],
+      flaps: [{ x0: 1.05, x1: 2.5, uh: 0.76 }],
+      aileron: { x0: 2.7, x1: 4.3, uh: 0.76 },
+      tipColor: J.coral,
+    },
+    tailplane: {
+      x0: 0.3, x1: 2.6,
+      le: plin([[0, -4.6], [2.6, -6.2]]),
+      chord: plin([[0, 2.3], [2.6, 0.9]]),
+      y: plin([[0, -0.12], [2.6, -0.3]]),
+      thick: plin([[0, 0.045], [2.6, 0.04]]),
+      camber: 0,
+      breaks: [],
+      flaps: [],
+      aileron: { x0: 0.45, x1: 2.5, uh: 0.3 },
+      tipColor: J.coral,
+    },
+    fin: { y0: 0.5, y1: 2.95, le: plin([[0.5, -2.8], [2.95, -5.4]]), chord: plin([[0.5, 3.4], [2.95, 1.1]]), thick: 0.06, rudder: { y0: 0.9, y1: 2.8, uh: 0.7 } },
+    tTail: false,
+    intakes: [{ part: 'fuselageFwd', zMouth: 1.95, zEnd: -0.6, x: 0.82, y: -0.3, hw: 0.22, hh: 0.3, mirror: true, color: J.coral }],
+    engines: [{ kind: 'jet', front: v3(0, 0, -6.6), length: 1.25, rFront: 0.56, rNozzle: 0.47, mount: 'tailCone' }],
+    gear: [
+      { name: 'gearNose', mount: 'cockpit', top: v3(0, -0.45, 3.6), wheel: v3(0, -1.68, 3.7), wheelR: 0.28, wheelW: 0.16, layout: 'single', strutR: 0.06, steerable: true, retractAxis: v3(-1, 0, 0), retractAngle: 1.75, door: J.coral },
+      { name: 'gearL', mount: 'fuselageCenter', top: v3(0.72, -0.55, -1.8), wheel: v3(1.1, -1.66, -1.8), wheelR: 0.34, wheelW: 0.2, layout: 'single', strutR: 0.07, steerable: false, retractAxis: v3(0, 0, -1), retractAngle: 1.6, door: J.coral },
+      { name: 'gearR', mount: 'fuselageCenter', top: v3(-0.72, -0.55, -1.8), wheel: v3(-1.1, -1.66, -1.8), wheelR: 0.34, wheelW: 0.2, layout: 'single', strutR: 0.07, steerable: false, retractAxis: v3(0, 0, 1), retractAngle: 1.6, door: J.coral },
+    ],
+    colors: {
+      wingTop: J.sand, wingBottom: J.coralSoft, wingLE: J.sandDeep, flap: J.sand, tail: J.sand, nacelle: J.metal, nacelleLip: J.metal,
+      pylon: J.sand, gearDoor: J.coral, belly: J.coral, tailEnd: J.metal, interior: jetInterior,
+    },
+    weights: {
+      nose: 3, cockpit: 8, fuselageFwd: 10, fuselageCenter: 14, fuselageRear: 12, tailCone: 7, fin: 1.2, tailplaneL: 1, tailplaneR: 1,
+      wingL1: 4.5, wingR1: 4.5, wingL2: 2, wingR2: 2, engine1: 8, gearNose: 0.6, gearL: 1, gearR: 1,
+    },
+    fuelFrac: { fuselageFwd: 0.2, fuselageCenter: 0.4, fuselageRear: 0.12, wingL1: 0.11, wingR1: 0.11, wingL2: 0.03, wingR2: 0.03 },
+    cockpit: { eye: v3(0, 0.84, 3.25), dashZ: 4.25, dashTop: 0.6, floorY: -0.32, zFront: 4.55, seatX: 0, glass: true, panelW: 0.5, single: true },
+    floorY: -0.32,
+    seatPitch: 1,
+    seatsAbreast: [1],
+    lightSize: 0.22,
+    doorL1: 3.2,
+    ground: -2.0,
+    jet: {
+      seat: v3(0, 0.12, 2.95),
+      speedBrake: { part: 'fuselageRear', z0: -3.2, z1: -1.7, theta: 0.4 },
+      hook: { part: 'tailCone', pivot: v3(0, -0.5, -5.2), length: 1.4 },
+      rails: { x: 4.62, z0: -2.3, z1: 0.2, y: -0.12 },
+    },
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ Hammerhead (Brightwater HX-2)
+function hammerheadDesign(): Design {
+  const profile: FusProfile = {
+    zTail: -8.0,
+    zNose: 9.0,
+    // the forebody chine flares into the "hammerhead" ahead of the canopy, then the wide twin-engine body
+    w: curve([[-8.0, 1.56], [-6, 1.7], [-3, 1.75], [0, 1.6], [2.4, 1.2], [3.6, 0.98], [4.6, 1.05], [5.4, 1.45], [6.4, 1.62], [7.4, 1.5], [8.3, 0.9], [8.8, 0.36], [9.0, 0]]),
+    yTop: curve([[-8.0, 0.62], [-5, 0.7], [-2, 0.74], [0.8, 0.8], [2.6, 0.95], [3.4, 1.28], [4.2, 1.38], [5.0, 1.2], [5.6, 0.72], [6.6, 0.42], [7.8, 0.26], [8.6, 0.12], [9.0, -0.02]]),
+    yBot: curve([[-8.0, -0.64], [-4, -0.72], [0, -0.78], [3, -0.76], [5, -0.5], [6.4, -0.3], [7.8, -0.22], [8.6, -0.12], [9.0, -0.02]]),
+    yMid: curve([[-8.0, 0], [0, 0.02], [3.0, 0.08], [5.4, -0.02], [9.0, -0.02]]),
+    n: curve([[-8.0, 2.6], [-2, 2.8], [2.5, 2.6], [4.2, 2.2], [5.6, 3.2], [7.4, 3.6], [8.6, 3.0], [9.0, 2.6]]),
+    pinch: curve([[2.3, 0], [3.0, 0.4], [3.8, 0.56], [4.8, 0.5], [5.5, 0.3], [6.0, 0]]),
+  };
+  const b0 = curve([[-8.0, -0.15], [0, -0.15], [9.0, -0.15]]);
+  const rects: FusRect[] = [
+    canopyGlass(2.95, 5.4, 1.02),
+    { z0: 8.3, z1: 9.0, t0: 0, t1: Math.PI, kind: 'paint', color: J.radome },
+    { z0: 6.3, z1: 7.2, t0: 0, t1: Math.PI, kind: 'paint', color: J.butter }, // butter-yellow nose band
+    { z0: 5.4, z1: 6.3, t0: 0, t1: 0.35, kind: 'paint', color: J.antiGlare, mat: { r: 0.85, m: 0 } },
+    { z0: -3.9, z1: -2.1, t0: 0, t1: 0.36, kind: 'paint', color: J.bay },
+  ];
+  const liv: FusLivery = { bounds: [b0], colors: [J.greyBlue, J.greyBlueLt], rects };
+  return {
+    type: 'hammerhead', name: 'Hammerhead', livery: 'Brightwater HX-2', description: 'Heavy twin-engine striker',
+    length: 19.4, span: 13.6, height: 5.6,
+    profile, liv,
+    cuts: [6.2, 2.6, 0.6, -3.0, -5.4],
+    ring: [40, 18, 8], step: [0.35, 0.9, 2.6],
+    win: null,
+    wing: {
+      x0: 1.3, x1: 6.55,
+      le: plin([[0, 2.4], [6.55, -2.65]]),
+      chord: plin([[0, 6.0], [6.55, 1.7]]),
+      y: plin([[0, 0.05], [6.55, -0.05]]),
+      thick: plin([[0, 0.055], [6.55, 0.04]]),
+      camber: 0.012,
+      breaks: [3.6],
+      flaps: [{ x0: 1.75, x1: 3.5, uh: 0.75 }],
+      aileron: { x0: 3.8, x1: 6.1, uh: 0.76 },
+      tipColor: J.butter,
+    },
+    tailplane: {
+      x0: 1.1, x1: 3.75,
+      le: plin([[0, -5.4], [3.75, -7.6]]),
+      chord: plin([[0, 2.8], [3.75, 1.1]]),
+      y: plin([[0, -0.05], [3.75, -0.12]]),
+      thick: plin([[0, 0.045], [3.75, 0.04]]),
+      camber: 0,
+      breaks: [],
+      flaps: [],
+      aileron: { x0: 1.3, x1: 3.6, uh: 0.3 },
+      tipColor: J.butter,
+    },
+    fin: null,
+    fins: { x: 1.15, cantDeg: 25, y0: 0.45, y1: 3.45, le: plin([[0.45, -3.7], [3.45, -6.5]]), chord: plin([[0.45, 3.3], [3.45, 1.25]]), thick: 0.055, rudder: { y0: 0.8, y1: 3.3, uh: 0.7 } },
+    tTail: false,
+    intakes: [{ part: 'fuselageFwd', zMouth: 2.45, zEnd: -0.9, x: 1.55, y: -0.25, hw: 0.32, hh: 0.4, mirror: true, color: J.greyBlueDk }],
+    engines: [
+      { kind: 'jet', front: v3(0.86, 0, -8.0), length: 1.55, rFront: 0.6, rNozzle: 0.5, mount: 'tailCone' },
+      { kind: 'jet', front: v3(-0.86, 0, -8.0), length: 1.55, rFront: 0.6, rNozzle: 0.5, mount: 'tailCone' },
+    ],
+    gear: [
+      { name: 'gearNose', mount: 'cockpit', top: v3(0, -0.6, 4.4), wheel: v3(0, -1.95, 4.5), wheelR: 0.32, wheelW: 0.18, layout: 'twin', track: 0.34, strutR: 0.07, steerable: true, retractAxis: v3(-1, 0, 0), retractAngle: 1.75, door: J.greyBlueLt },
+      { name: 'gearL', mount: 'fuselageCenter', top: v3(1.4, -0.7, -2.6), wheel: v3(1.75, -1.9, -2.6), wheelR: 0.42, wheelW: 0.26, layout: 'single', strutR: 0.09, steerable: false, retractAxis: v3(0, 0, -1), retractAngle: 1.6, door: J.greyBlueLt },
+      { name: 'gearR', mount: 'fuselageCenter', top: v3(-1.4, -0.7, -2.6), wheel: v3(-1.75, -1.9, -2.6), wheelR: 0.42, wheelW: 0.26, layout: 'single', strutR: 0.09, steerable: false, retractAxis: v3(0, 0, 1), retractAngle: 1.6, door: J.greyBlueLt },
+    ],
+    colors: {
+      wingTop: J.greyBlue, wingBottom: J.greyBlueLt, wingLE: J.greyBlueDk, flap: J.greyBlue, tail: J.greyBlue, nacelle: J.metal, nacelleLip: J.metal,
+      pylon: J.greyBlueLt, gearDoor: J.greyBlueLt, belly: J.greyBlueLt, tailEnd: J.metal, interior: jetInterior,
+    },
+    weights: {
+      nose: 3, cockpit: 8, fuselageFwd: 11, fuselageCenter: 16, fuselageRear: 12, tailCone: 9, finL: 1, finR: 1, tailplaneL: 1.1, tailplaneR: 1.1,
+      wingL1: 5, wingR1: 5, wingL2: 2.2, wingR2: 2.2, engine1: 6, engine2: 6, gearNose: 0.7, gearL: 1.1, gearR: 1.1,
+    },
+    fuelFrac: { fuselageFwd: 0.18, fuselageCenter: 0.38, fuselageRear: 0.14, wingL1: 0.12, wingR1: 0.12, wingL2: 0.03, wingR2: 0.03 },
+    cockpit: { eye: v3(0, 1.08, 3.85), dashZ: 4.85, dashTop: 0.82, floorY: -0.2, zFront: 5.2, seatX: 0, glass: true, panelW: 0.55, single: true },
+    floorY: -0.2,
+    seatPitch: 1,
+    seatsAbreast: [1],
+    lightSize: 0.26,
+    doorL1: 3.8,
+    ground: -2.32,
+    jet: {
+      seat: v3(0, 0.3, 3.5),
+      speedBrake: { part: 'fuselageRear', z0: -3.8, z1: -2.2, theta: 0.42 },
+      hook: { part: 'tailCone', pivot: v3(0, -0.6, -6.2), length: 1.6 },
+    },
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ Wraith (Lumen W-9)
+function wraithDesign(): Design {
+  const profile: FusProfile = {
+    zTail: -9.2,
+    zNose: 10.0,
+    // faceted chined body: a low superellipse exponent gives the sharp side chines
+    w: curve([[-9.2, 1.5], [-6.5, 1.75], [-3, 1.95], [0, 1.85], [2.5, 1.45], [4.5, 1.12], [6.5, 0.9], [8.2, 0.6], [9.4, 0.26], [10.0, 0]]),
+    yTop: curve([[-9.2, 0.5], [-6, 0.62], [-2, 0.7], [1.5, 0.82], [3.2, 1.02], [4.4, 1.22], [5.6, 1.1], [6.4, 0.7], [7.6, 0.42], [9.0, 0.14], [10.0, -0.02]]),
+    yBot: curve([[-9.2, -0.5], [-5, -0.62], [0, -0.7], [3, -0.66], [5.5, -0.5], [7.5, -0.32], [9.2, -0.12], [10.0, -0.02]]),
+    yMid: curve([[-9.2, 0], [0, 0], [5, 0.02], [10.0, -0.02]]),
+    n: curve([[-9.2, 1.45], [0, 1.4], [3.5, 1.6], [4.8, 1.9], [6.2, 1.5], [10.0, 1.35]]),
+    pinch: curve([[2.9, 0], [3.6, 0.3], [4.4, 0.42], [5.4, 0.4], [6.1, 0.2], [6.5, 0]]),
+  };
+  const b0 = curve([[-9.2, -0.05], [10.0, -0.05]]);
+  const rects: FusRect[] = [
+    { z0: 3.35, z1: 6.25, t0: 0, t1: 0.95, kind: 'glass', color: [0.12, 0.08, 0.06], mat: { r: 0.05, m: 0.9 } }, // gold-tinted canopy
+    { z0: 9.3, z1: 10.0, t0: 0, t1: Math.PI, kind: 'paint', color: J.graphiteDk },
+    { z0: -3.6, z1: 1.2, t0: 2.72, t1: Math.PI, kind: 'paint', color: J.bay }, // internal bay doors
+    { z0: -5.4, z1: -3.9, t0: 0, t1: 0.34, kind: 'paint', color: J.bay },
+  ];
+  const liv: FusLivery = { bounds: [b0], colors: [J.graphiteLt, J.graphite], rects };
+  return {
+    type: 'wraith', name: 'Wraith', livery: 'Lumen W-9', description: 'Stealth interceptor, the fastest thing in the sky',
+    length: 21.0, span: 15.0, height: 4.6,
+    profile, liv,
+    cuts: [7.0, 2.8, 0.2, -3.4, -6.2],
+    ring: [40, 18, 8], step: [0.35, 0.9, 2.6],
+    win: null,
+    wing: {
+      // forward-swept: the leading edge runs FORWARD toward the tips (LE sweep −25°)
+      x0: 1.4, x1: 7.4,
+      le: plin([[0, -1.6], [1.4, -1.25], [7.4, 1.55]]),
+      chord: plin([[0, 6.2], [1.4, 5.4], [7.4, 1.65]]),
+      y: plin([[0, 0.0], [7.4, 0.12]]),
+      thick: plin([[0, 0.05], [7.4, 0.04]]),
+      camber: 0.01,
+      breaks: [4.2],
+      flaps: [{ x0: 1.8, x1: 4.1, uh: 0.76 }],
+      aileron: { x0: 4.4, x1: 7.0, uh: 0.76 },
+    },
+    tailplane: {
+      // V-tail: two ruddervators at 40° dihedral
+      x0: 0.6, x1: 2.95,
+      le: plin([[0, -5.9], [2.95, -8.3]]),
+      chord: plin([[0, 3.3], [2.95, 1.25]]),
+      y: plin([[0, 0.0], [2.95, 2.95 * Math.tan(40 * Math.PI / 180)]]),
+      thick: plin([[0, 0.05], [2.95, 0.045]]),
+      camber: 0,
+      breaks: [],
+      flaps: [],
+      aileron: { x0: 0.8, x1: 2.85, uh: 0.62 },
+    },
+    fin: null,
+    vtail: true,
+    tTail: false,
+    intakes: [{ part: 'fuselageFwd', zMouth: 2.7, zEnd: -1.2, x: 1.35, y: 0.32, hw: 0.36, hh: 0.24, mirror: true, color: J.graphiteDk }],
+    engines: [
+      { kind: 'jet', front: v3(0.72, 0, -9.2), length: 1.8, rFront: 0.56, rNozzle: 0.5, mount: 'tailCone', serrated: true },
+      { kind: 'jet', front: v3(-0.72, 0, -9.2), length: 1.8, rFront: 0.56, rNozzle: 0.5, mount: 'tailCone', serrated: true },
+    ],
+    gear: [
+      { name: 'gearNose', mount: 'cockpit', top: v3(0, -0.55, 5.4), wheel: v3(0, -1.65, 5.5), wheelR: 0.3, wheelW: 0.17, layout: 'single', strutR: 0.07, steerable: true, retractAxis: v3(-1, 0, 0), retractAngle: 1.75, door: J.graphite },
+      { name: 'gearL', mount: 'fuselageCenter', top: v3(1.5, -0.6, -3.2), wheel: v3(1.85, -1.55, -3.2), wheelR: 0.4, wheelW: 0.24, layout: 'single', strutR: 0.085, steerable: false, retractAxis: v3(0, 0, -1), retractAngle: 1.6, door: J.graphite },
+      { name: 'gearR', mount: 'fuselageCenter', top: v3(-1.5, -0.6, -3.2), wheel: v3(-1.85, -1.55, -3.2), wheelR: 0.4, wheelW: 0.24, layout: 'single', strutR: 0.085, steerable: false, retractAxis: v3(0, 0, 1), retractAngle: 1.6, door: J.graphite },
+    ],
+    colors: {
+      wingTop: J.graphiteLt, wingBottom: J.graphite, wingLE: J.graphiteDk, flap: J.graphiteLt, tail: J.graphiteLt, nacelle: J.metal, nacelleLip: J.metal,
+      pylon: J.graphite, gearDoor: J.graphite, belly: J.graphite, tailEnd: J.graphiteDk, interior: jetInterior,
+    },
+    weights: {
+      nose: 3, cockpit: 8, fuselageFwd: 11, fuselageCenter: 16, fuselageRear: 12, tailCone: 9, tailplaneL: 1.3, tailplaneR: 1.3,
+      wingL1: 5, wingR1: 5, wingL2: 2.2, wingR2: 2.2, engine1: 6, engine2: 6, gearNose: 0.6, gearL: 1, gearR: 1,
+    },
+    fuelFrac: { fuselageFwd: 0.18, fuselageCenter: 0.4, fuselageRear: 0.14, wingL1: 0.11, wingR1: 0.11, wingL2: 0.03, wingR2: 0.03 },
+    cockpit: { eye: v3(0, 0.98, 4.5), dashZ: 5.5, dashTop: 0.74, floorY: -0.25, zFront: 5.95, seatX: 0, glass: true, panelW: 0.55, single: true },
+    floorY: -0.25,
+    seatPitch: 1,
+    seatsAbreast: [1],
+    lightSize: 0.2,
+    doorL1: 4.4,
+    ground: -1.95,
+    jet: {
+      seat: v3(0, 0.22, 4.15),
+      speedBrake: { part: 'fuselageRear', z0: -5.3, z1: -3.95, theta: 0.33 },
+      hook: { part: 'tailCone', pivot: v3(0, -0.45, -7.2), length: 1.6 },
+      bays: { z0: -3.6, z1: 1.2, theta: 2.72 },
+    },
+  };
+}
+
 let cache: Record<PlaneTypeId, Design> | null = null;
 export function getDesign(t: PlaneTypeId): Design {
-  if (!cache) cache = { prop: propDesign(), bizjet: bizjetDesign(), airliner: airlinerDesign(), jumbo: jumboDesign() };
+  if (!cache) {
+    cache = {
+      prop: propDesign(), bizjet: bizjetDesign(), airliner: airlinerDesign(), jumbo: jumboDesign(),
+      viper: viperDesign(), hammerhead: hammerheadDesign(), wraith: wraithDesign(),
+    };
+  }
   return cache[t];
 }

@@ -7,6 +7,7 @@ import type { PlaneTemplate, SurfRec } from './template';
 import { createPlaneMaterials, createGlowMaterial, type PlaneMaterials, type GlowUniforms } from './material';
 import { getAtlas } from './atlas';
 import { InstrumentPanel, blankPanelTexture } from './instruments';
+import { createFlameMaterial, flameGeometry, type FlameUniforms } from './flame';
 
 /**
  * One plane instance. Geometry is shared (template); per instance: the plane materials (one program for all planes,
@@ -44,6 +45,11 @@ export class PlaneVisualImpl implements PlaneVisual {
   readonly name: string;
   readonly cabin: PlaneCabin | null;
   readonly livery: string;
+  /** P01 jets: ejection seat and hook tip (root space), hardpoints (root space; X01 mounts). */
+  readonly seat?: THREE.Vector3;
+  readonly hookPoint?: THREE.Vector3;
+  readonly hardpoints: { name: string; part: string; local: THREE.Vector3; store: string }[];
+  private flames: { engine: number; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; u: FlameUniforms; radius: number; level: number }[] = [];
 
   private mats: PlaneMaterials;
   private glowMat: THREE.ShaderMaterial;
@@ -81,6 +87,9 @@ export class PlaneVisualImpl implements PlaneVisual {
     this.name = D.name;
     this.livery = D.livery;
     this.cabin = tpl.cabin;
+    if (tpl.seat) this.seat = tpl.seat.clone();
+    if (tpl.hookPoint) this.hookPoint = tpl.hookPoint.clone();
+    this.hardpoints = tpl.hardpoints.map((h) => ({ ...h, local: h.local.clone() }));
     this.root.name = `plane-${tpl.type}`;
     this.mass = tpl.mass;
     this.inertia = tpl.inertia.clone();
@@ -173,6 +182,19 @@ export class PlaneVisualImpl implements PlaneVisual {
       this.propDisc.renderOrder = 4;
       this.rtByName.get(tpl.propDisc.part)!.info.object.add(this.propDisc);
     }
+    // P01 afterburner flames: one additive cone per jet engine, hidden until lit
+    for (const f of tpl.flames) {
+      const fm = createFlameMaterial();
+      const mesh = new THREE.Mesh(flameGeometry(), fm.mat);
+      mesh.name = `ab-flame-${f.engine}`;
+      mesh.position.copy(f.position);
+      mesh.scale.set(f.radius, f.radius, 3);
+      mesh.visible = false;
+      mesh.renderOrder = 6;
+      mesh.frustumCulled = false; // scaled unit geometry: the bound would be wrong
+      this.rtByName.get(f.part)!.info.object.add(mesh);
+      this.flames.push({ engine: f.engine, mesh, mat: fm.mat, u: fm.uniforms, radius: f.radius, level: 0 });
+    }
     for (let i = 0; i < this.engines.length; i++) {
       this.lastProp.push(0);
       this.propDelta.push(0);
@@ -183,7 +205,7 @@ export class PlaneVisualImpl implements PlaneVisual {
   }
 
   // ------------------------------------------------------------------------------------------------ controls
-  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[] }): void {
+  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[]; speedBrake?: number; hook?: number }): void {
     const A = this.mats.uniforms.uSurfA.value;
     const Pv = this.mats.uniforms.uSurfP.value;
     const cl = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -199,6 +221,16 @@ export class PlaneVisualImpl implements PlaneVisual {
           break;
         case 'elevator':
           A[s.id].w = -ele * s.max;
+          break;
+        case 'ruddervator':
+          // V-tail: both move as elevators, differentially as the rudder (left surface = +X side)
+          A[s.id].w = cl(-ele + s.side * rud * 0.6, -1, 1) * s.max;
+          break;
+        case 'speedbrake':
+          A[s.id].w = cl(c.speedBrake ?? 0, 0, 1) * s.max;
+          break;
+        case 'hook':
+          A[s.id].w = cl(c.hook ?? 0, 0, 1) * s.max;
           break;
         case 'rudder':
           A[s.id].w = rud * s.max;
@@ -230,8 +262,27 @@ export class PlaneVisualImpl implements PlaneVisual {
     }
   }
 
+  /** P01: afterburner flame of engine `index` — level 0 hides it; the cone grows 3 → 9 m with level × spool. */
+  setAfterburner(index: number, level: number, spool: number): void {
+    for (const f of this.flames) {
+      if (f.engine !== index) continue;
+      const on = level > 0.01 && !this.damaged[index - 1];
+      f.level = on ? level : 0;
+      f.mesh.visible = on;
+      if (!on) return;
+      const len = 3 + 6 * Math.min(1, level) * Math.min(1, Math.max(0.3, spool));
+      f.mesh.scale.set(f.radius * (0.85 + 0.15 * level), f.radius * (0.85 + 0.15 * level), len);
+      f.u.uLevel.value = Math.min(1, 0.35 + 0.65 * level);
+      return;
+    }
+  }
+
   setEngineDamaged(index: number, damaged: boolean): void {
     if (index < 1 || index > 4) return;
+    if (damaged) for (const f of this.flames) if (f.engine === index) {
+      f.mesh.visible = false;
+      f.level = 0;
+    }
     this.damaged[index - 1] = damaged;
     const d = this.mats.uniforms.uDmg.value;
     d.setComponent(index - 1, damaged ? 1 : 0);
@@ -401,6 +452,10 @@ export class PlaneVisualImpl implements PlaneVisual {
     U.uCabin.value = 1;
     this.damaged = [false, false, false, false];
     this.broken = false;
+    for (const f of this.flames) {
+      f.mesh.visible = false;
+      f.level = 0;
+    }
     this.applyLod(true);
   }
 
@@ -411,6 +466,7 @@ export class PlaneVisualImpl implements PlaneVisual {
     const U = this.mats.uniforms;
     U.uFlags.value.z = this.time;
     this.glowU.uTime.value = this.time;
+    for (const f of this.flames) if (f.mesh.visible) f.u.uTime.value = this.time;
     // parts re-parented by the breakup system while the merged LOD shows → switch back to parts
     if (this.merged.visible || this.glowRoot.visible) {
       for (const r of this.rt) if (r.info.object.parent !== this.root) {
@@ -453,7 +509,8 @@ export class PlaneVisualImpl implements PlaneVisual {
         this.instrTimer = 1 / CONFIG.planeModels.instrumentHz;
         this.instrDirty = false;
         if (!this.panel) {
-          this.panel = new InstrumentPanel(this.tpl.design.cockpit.glass, this.tpl.type === 'prop' ? 300 : this.tpl.type === 'bizjet' ? 950 : 1000);
+          const T = this.tpl.type;
+          this.panel = new InstrumentPanel(this.tpl.design.cockpit.glass, T === 'prop' ? 300 : T === 'bizjet' ? 950 : T === 'wraith' ? 2500 : T === 'viper' || T === 'hammerhead' ? 2000 : 1000);
           this.instrMat.map = this.panel.texture;
           this.instrMat.needsUpdate = true;
         }
@@ -475,6 +532,11 @@ export class PlaneVisualImpl implements PlaneVisual {
     this.mats.dispose();
     this.glowMat.dispose();
     this.instrMat.dispose();
+    for (const f of this.flames) {
+      f.mesh.removeFromParent();
+      f.mat.dispose();
+    }
+    this.flames.length = 0;
     this.panel?.dispose();
     this.propDiscMat?.dispose();
     for (const r of this.rt) if (r.glow) r.glow.removeFromParent();

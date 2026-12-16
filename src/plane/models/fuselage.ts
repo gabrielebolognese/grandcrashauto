@@ -137,6 +137,8 @@ export interface LoftOptions {
   damaged?: number; // seed: torn/sooty variant (holes + soot)
   variant?: number;
   extraZ?: number[]; // extra stations
+  /** P01: leave the glass cells out (the canopy is its own part) / emit ONLY the glass cells (the canopy part). */
+  glass?: 'skip' | 'only';
 }
 
 /** θ-lines of the whole fuselage (shared by every part so neighbouring rings match exactly). */
@@ -315,6 +317,10 @@ export function loftFuselage(b: GeoBuilder, P: FusProfile, L: FusLivery, za: num
     const tc = (TH[i][j] + TH[i][j + 1] + TH[i + 1][j] + TH[i + 1][j + 1]) / 4;
     if (rnd && holes.has(i * 10000 + j) && Math.cos(tc) > -0.3) return null;
     const reg = regionAt(L, zc, tc, nAt(zc));
+    if (opts.glass) {
+      const isGlass = reg.rect?.kind === 'glass';
+      if ((opts.glass === 'skip') === isGlass) return null;
+    }
     let color = reg.color;
     let mat: Mat = PAINT;
     let key = reg.key;

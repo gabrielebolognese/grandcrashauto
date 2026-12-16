@@ -6,10 +6,10 @@ import { approach, clamp, damp, DEG, lerp, smoothstep } from '../core/math';
 import { reportError } from '../core/debugOverlay';
 import type { FlightSnapshot, GameContext, IPlaneSystem, PlaneCameraTarget, TrailHandle } from '../game/contracts';
 import {
-  PLANE_TYPES, type CrashOutcome, type ImpactInfo, type ImpactSurface, type PlaneEngineInfo, type PlaneEngineState,
+  ALL_PLANE_TYPES, JET_TYPES, PLANE_TYPES, isJet, type CrashOutcome, type ImpactInfo, type ImpactSurface, type PlaneEngineInfo, type PlaneEngineState,
   type PlaneEngineStatus, type PlaneState, type PlaneTypeId, type PlaneVisual, type TrackedPlane, type WreckPiece,
 } from './types';
-import { FlightModel, defaultInputs, planeCfg, speedPush, type FlightInputs, type PlaneCfg } from './FlightModel';
+import { FlightModel, ceilingOf, defaultInputs, jetCfg, planeCfg, speedPush, type FlightInputs, type JetCfg, type PlaneCfg } from './FlightModel';
 import { PlaneGear } from './PlaneGear';
 import { TempAirfield, airfieldFromCity, shiftAirfield, type AirfieldInfo } from './airfield';
 import { AvionicsBlackout, registerBlackoutCommands } from './Blackout';
@@ -38,6 +38,10 @@ export function emptyPlaneState(): PlaneState {
     damage: { tailLost: false, split: false, drag: 0 },
     canExit: false,
     blackout: 0,
+    afterburner: 0,
+    speedBrake: 0,
+    mach: 0,
+    hook: 0,
   };
 }
 
@@ -182,6 +186,27 @@ export class PlaneSystem implements IPlaneSystem {
   private readonly instEngines: PlaneEngineStatus[] = [];
   /** E03 radome strike: dark glass, dead HUD, no stall warning, then a reboot (`blackout(s)`). */
   private readonly avionics: AvionicsBlackout;
+  // ── P01 fighter jets ──
+  private jet: JetCfg | null = null;
+  /** Afterburner level 0..1 (spools with the throttle past 92 %), lit flag (event edges), speed brake 0..1, hook 0..1. */
+  private ab = 0;
+  private abLit = false;
+  private speedBrake = 0;
+  private hookPos = 0;
+  private hookTarget = 0;
+  private machOver = false;
+  private roosterT = 0;
+  /** Pad BOOST held: full afterburner while held (jets feature). */
+  abBoost = false;
+  /** Pad BRAKE / phone SPEED BRAKE held, or seconds left of the `speedbrake N` command (jets feature / P02 autopilot). */
+  speedBrakeHeld = false;
+  speedBrakeTimer = 0;
+  /** Cook-off queue: loaded stores going off one by one after a jet explodes (event `cookOff`). */
+  private cookOffs: { t: number; dx: number; dy: number; dz: number; r: number }[] = [];
+  private cookT = 0;
+  private cookFrom: THREE.Object3D | null = null;
+  private readonly cookPos = new THREE.Vector3();
+  private readonly cookVel = new THREE.Vector3();
 
   constructor(private ctx: GameContext) {
     this.avionics = new AvionicsBlackout(ctx);
@@ -196,7 +221,7 @@ export class PlaneSystem implements IPlaneSystem {
     const t0 = performance.now();
     this.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     this.setupAirfield();
-    for (const type of PLANE_TYPES) {
+    for (const type of ALL_PLANE_TYPES) {
       try {
         const visual = ctx.planeModels.create(type);
         ctx.engine.scene.add(visual.root);
@@ -216,7 +241,7 @@ export class PlaneSystem implements IPlaneSystem {
     }
     const params = new URLSearchParams(location.search);
     const p = params.get('plane') as PlaneTypeId | null;
-    if (p && (PLANE_TYPES as readonly string[]).includes(p)) this.pending = { type: p, air: params.has('air') };
+    if (p && (ALL_PLANE_TYPES as readonly string[]).includes(p)) this.pending = { type: p, air: params.has('air') };
     this.initMs = performance.now() - t0;
   }
 
@@ -243,12 +268,33 @@ export class PlaneSystem implements IPlaneSystem {
       this.tempField = new TempAirfield(this.ctx);
       this.airfield = this.tempField.info;
     }
+    if (this.airfield) this.addJetStands(this.airfield);
+  }
+
+  /**
+   * P01 fallback jet stands (until S02 lands real ones): 3 stands 45 m apart, starting 70 m beyond the jumbo stand
+   * along the apron edge (the line through the civil stands), facing the same way. They live in AirfieldInfo, so
+   * shiftAirfield moves them with the floating origin; a world that ships its own jet stands wins.
+   */
+  private addJetStands(af: AirfieldInfo): void {
+    const civil = af.stands.filter((x) => !isJet(x.type));
+    if (!civil.length) return;
+    const big = civil.find((x) => x.type === 'jumbo') ?? civil[civil.length - 1];
+    const first = civil[0];
+    const dir = _v.set(big.p.x - first.p.x, 0, big.p.z - first.p.z);
+    if (dir.lengthSq() < 1) dir.set(-Math.cos(big.yaw), 0, Math.sin(big.yaw)); // the stand's right side
+    dir.normalize();
+    JET_TYPES.forEach((t, i) => {
+      if (af.stands.some((x) => x.type === t)) return;
+      const d = 70 + 45 * i;
+      af.stands.push({ type: t, p: new THREE.Vector3(big.p.x + dir.x * d, big.p.y, big.p.z + dir.z * d), yaw: big.yaw });
+    });
   }
 
   private standFor(type: PlaneTypeId): { p: THREE.Vector3; yaw: number } {
-    const s = this.airfield?.stands.find((x) => x.type === type) ?? this.airfield?.stands[PLANE_TYPES.indexOf(type)];
+    const s = this.airfield?.stands.find((x) => x.type === type) ?? (isJet(type) ? undefined : this.airfield?.stands[PLANE_TYPES.indexOf(type)]);
     if (s) return s;
-    return { p: new THREE.Vector3(PLANE_TYPES.indexOf(type) * 80, 0, -600), yaw: Math.PI };
+    return { p: new THREE.Vector3(ALL_PLANE_TYPES.indexOf(type) * 80, 0, -600), yaw: Math.PI };
   }
 
   private onOriginShift(dx: number, dz: number): void {
@@ -403,6 +449,14 @@ export class PlaneSystem implements IPlaneSystem {
     this.type = type;
     this.rec = rec;
     this.cfg = cfg;
+    this.jet = jetCfg(type);
+    this.ab = 0;
+    this.abLit = false;
+    this.speedBrake = 0;
+    this.speedBrakeTimer = 0;
+    this.hookPos = this.hookTarget = 0;
+    this.machOver = false;
+    this.cookOffs.length = 0;
     this.visual = visual;
     this.model = model;
 
@@ -555,6 +609,13 @@ export class PlaneSystem implements IPlaneSystem {
     const m = this.model;
     if (!m) return 0.6;
     const vMin = m.vStall * CONFIG.planes.speedResponse.minStall;
+    const J = this.jet;
+    if (J) {
+      // P01: dry power up to dryTopFrac × top (throttle 0..0.92), the afterburner above it (0.92..1)
+      const vDry = Math.max(vMin + 1, m.vTop * J.dryTopFrac);
+      if (v <= vDry) return clamp((0.92 * (v - vMin)) / Math.max(1, vDry - vMin), 0.15, 0.92);
+      return clamp(0.92 + (0.08 * (v - vDry)) / Math.max(1, m.vTop - vDry), 0.92, 1);
+    }
     return clamp((v - vMin) / Math.max(1, m.vTop - vMin), 0.15, 1);
   }
 
@@ -569,7 +630,8 @@ export class PlaneSystem implements IPlaneSystem {
     const D = q * m.S * cd;
     const n = Math.max(1, this.engines.length);
     const T = cfg.thrust * n * this.lapse(v) * 0.98;
-    return clamp((D / Math.max(1, T) - cfg.idle) / (1 - cfg.idle), 0.15, 1);
+    const thr = clamp((D / Math.max(1, T) - cfg.idle) / (1 - cfg.idle), 0.15, 1);
+    return this.jet && thr > 0.92 ? 0.95 : thr; // jets: past full dry power the afterburner lights
   }
 
   private takeoffRunway(): { start: THREE.Vector3; dir: THREE.Vector3 } | null {
@@ -1481,7 +1543,7 @@ export class PlaneSystem implements IPlaneSystem {
       this.gear?.setWheelAlive(p, false);
     }
     this.model?.loseParts(fresh);
-    if (fresh.some((p) => p === 'fin' || p.startsWith('tailplane') || p === 'tailCone')) this.setTailLost();
+    if (fresh.some((p) => p.startsWith('fin') || p.startsWith('tailplane') || p === 'tailCone')) this.setTailLost();
     this.damageDrag += 0.004 * fresh.length;
     this.assistPenalty += 0.1 * fresh.length;
     this.syncMassFromBody();
@@ -1522,6 +1584,162 @@ export class PlaneSystem implements IPlaneSystem {
     this.crashTime = 0;
     this.throttle = 0;
     this.ctx.game.slowMo(0.3, 1.5);
+    if (this.jet) this.startCookOff();
+  }
+
+  // ─────────────────────────────── P01 fighter jets ───────────────────────────────
+  /** Afterburner on (throttle to full) / off (back to full dry power at most). False when not flying a jet. */
+  setAfterburner(on: boolean): boolean {
+    if (!this.active || !this.jet || !this.body || this.crashed) return false;
+    this.throttle = on ? 1 : Math.min(this.throttle, 0.9);
+    return true;
+  }
+
+  /** Speed brake out for `seconds` (the P02 autopilot and the `speedbrake` command); 0 retracts it. */
+  speedBrakeFor(seconds: number): boolean {
+    if (!this.active || !this.jet) return false;
+    this.speedBrakeTimer = Math.max(0, seconds);
+    return true;
+  }
+
+  /** SH05: lower / raise the tail hook (state.hook follows in ~1 s). */
+  setHook(down: boolean): void {
+    if (!this.jet) return;
+    this.hookTarget = down ? 1 : 0;
+  }
+
+  /**
+   * S02 / SH04: start the flight of `type` parked at a pose (LOCAL ground point + yaw), e.g. a jet stand at another
+   * airport or a carrier deck spot. The type's flyable record moves there; the previous plane goes back to its stand.
+   */
+  startAt(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number }, where: 'ground' = 'ground'): void {
+    void where;
+    const rec = this.parked.get(type);
+    if (!rec || this.busy) return;
+    if (this.active && this.rec === rec) this.teardownFlight();
+    rec.pos.set(pose.pos.x, pose.pos.y, pose.pos.z);
+    rec.yaw = pose.yaw;
+    rec.occupied = false;
+    this.placeParked(rec);
+    this.ctx.fx.clearAll();
+    this.startFlight(type, 'parked');
+  }
+
+  /**
+   * Spawn → a parked plane at a LOCAL ground pose (the type's flyable record moves there: drive up and press F to
+   * board). `null` pose = back to its stand. False while that plane is being flown.
+   */
+  parkAt(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number } | null): boolean {
+    const rec = this.parked.get(type);
+    if (!rec || rec.occupied) return false;
+    const st = pose ?? this.standFor(type);
+    const p = 'pos' in st ? st.pos : st.p;
+    rec.pos.set(p.x, p.y, p.z);
+    rec.yaw = st.yaw;
+    this.placeParked(rec);
+    return true;
+  }
+
+  /** Lined up on the start airport's runway, engines spooled to 60 % (Codex TRY IT, `runway <type>`). */
+  startOnRunway(type: PlaneTypeId): void {
+    if (!this.parked.has(type) || this.busy) return;
+    this.ctx.fx.clearAll();
+    this.startFlight(type, 'runway');
+    this.throttle = 0.6;
+    for (const e of this.engines) e.st.spool = 0.6;
+    this.parking = false;
+  }
+
+  /** World position of a parked plane (spawn handles), or null. */
+  parkedPosition(type: PlaneTypeId): THREE.Vector3 | null {
+    const rec = this.parked.get(type);
+    return rec && !rec.occupied ? rec.visual.root.position : null;
+  }
+
+  /** Per frame while flying a jet: afterburner edges, Mach crossings (sonic boom), the low-level rooster tail. */
+  private updateJet(dt: number): void {
+    const { ctx } = this;
+    const s = this.state;
+    const lit = this.ab > 0.08 && !!this.body;
+    if (lit !== this.abLit) {
+      this.abLit = lit;
+      ctx.events.emit('afterburner', { on: lit, type: this.type ?? 'viper' });
+      if (lit) {
+        try {
+          ctx.cameraRig.shake(0.22, 0.45); // the afterburner kicks the camera
+        } catch {
+          /* camera */
+        }
+        ctx.events.emit('vibrate', { pattern: [35] });
+      }
+    }
+    if (!this.body || this.crashed) return;
+    const mach = s.mach ?? 0;
+    if (!this.machOver && mach >= 1) {
+      this.machOver = true;
+      ctx.events.emit('sonicBoom', { position: s.position.clone(), velocity: s.velocity.clone() });
+    } else if (this.machOver && mach < 0.96) this.machOver = false;
+    // rooster tail: below 60 m above 1000 km/h — dust over land, a spray sheet over water (30 Hz)
+    if (!s.onGround && s.altitudeAgl < 60 && s.airspeedKmh > 1000) {
+      this.roosterT -= dt;
+      if (this.roosterT <= 0) {
+        this.roosterT = 1 / 30;
+        const k = (1 - s.altitudeAgl / 60) * Math.min(1.6, s.airspeedKmh / 1200);
+        const f = s.forward;
+        const x = s.position.x - f.x * 6;
+        const z = s.position.z - f.z * 6;
+        const w = this.waterAt(x, z);
+        const wet = w !== null && w >= this.groundY - 0.4;
+        _v.set(x, this.groundY + 0.2, z);
+        _v2.copy(s.velocity).multiplyScalar(0.35).setY(6 + 10 * k);
+        if (wet && ctx.fx.spraySheet) ctx.fx.spraySheet(_v, _v2, 0.6 + 0.8 * k);
+        else if (!wet) ctx.fx.dust(_v, 0.5 + 1.3 * k);
+      }
+    }
+  }
+
+  /** Every loaded store goes off: one secondary blast per store, 0.2–0.8 s apart, along the wreck's fall line. */
+  private startCookOff(): void {
+    const visual = this.visual;
+    if (!visual || this.cookOffs.length) return;
+    const stores = (visual.hardpoints ?? []).filter((h) => !h.name.startsWith('gun')).length;
+    if (!stores) return;
+    const span = visual.dims.span;
+    let t = 0.15 + Math.random() * 0.25;
+    for (let k = 0; k < stores; k++) {
+      t += 0.2 + Math.random() * 0.6;
+      this.cookOffs.push({ t, dx: (Math.random() - 0.5) * span * 0.6, dy: (Math.random() - 0.3) * span * 0.25, dz: (Math.random() - 0.5) * span * 0.6, r: 0.28 + Math.random() * 0.2 });
+    }
+    this.cookT = 0;
+    this.cookFrom = this.cameraTarget?.object ?? visual.root;
+  }
+
+  private updateCookOff(dt: number): void {
+    const { ctx } = this;
+    this.cookT += dt;
+    while (this.cookOffs.length && this.cookOffs[0].t <= this.cookT) {
+      const c = this.cookOffs.shift()!;
+      const from = this.cameraTarget?.object ?? this.cookFrom;
+      if (!from) continue;
+      from.getWorldPosition(this.cookPos);
+      this.cookPos.x += c.dx;
+      this.cookPos.y += c.dy;
+      this.cookPos.z += c.dz;
+      this.cookVel.copy(this.cameraTarget?.velocity ?? ZERO).multiplyScalar(0.6);
+      const w = this.waterAt(this.cookPos.x, this.cookPos.z);
+      if (w !== null && this.cookPos.y < w + 0.5) continue; // stores don't cook off under water
+      const radius = (this.cfg?.explosionRadius ?? 20) * c.r;
+      ctx.fx.explosionEx?.({ position: this.cookPos, velocity: this.cookVel, radius, kind: 'secondary' });
+      ctx.fx.sparks(this.cookPos, _v.set(0, 1, 0), 1.2);
+      ctx.fx.debrisBurst?.({ position: this.cookPos, velocity: this.cookVel, count: 8, size: 0.35, kind: 'metal' });
+      ctx.events.emit('planeExplosion', { position: this.cookPos.clone(), velocity: this.cookVel.clone(), radius, kind: 'secondary' });
+      ctx.events.emit('cookOff', { position: this.cookPos.clone() });
+      try {
+        ctx.cameraRig.shake(0.18, 0.35);
+      } catch {
+        /* camera */
+      }
+    }
   }
 
   private setTailLost(): void {
@@ -1622,16 +1840,28 @@ export class PlaneSystem implements IPlaneSystem {
 
     // Engines.
     const V = model.airspeed;
-    const ceil = 1 - 0.92 * smoothstep(CONFIG.planes.ceiling - 300, CONFIG.planes.ceiling + 500, t.y);
+    const ceiling = ceilingOf(this.type);
+    const ceil = 1 - 0.92 * smoothstep(ceiling - 300, ceiling + 500, t.y);
     const thrusts = this.inputs.thrust;
     thrusts.length = this.engines.length;
+    // P01 jets: throttle 0..0.92 = dry power, past 0.92 the afterburner (pad BOOST held = full AB)
+    const J = this.jet;
+    const thr = controllable && this.abBoost ? 1 : this.throttle; // pad BOOST held = full power (jets: full AB)
+    const dryCmd = J ? Math.min(1, thr / 0.92) : thr;
+    let abMul = 1;
+    if (J) {
+      const anyOk = this.engines.some((e) => e.st.status === 'ok');
+      const abT = anyOk && !this.crashed && thr > 0.92 ? Math.min(1, (thr - 0.92) / 0.08) : 0;
+      this.ab = approach(this.ab, abT, dt / (abT > this.ab ? 0.45 : 0.3));
+      abMul = 1 + (J.abMul - 1) * this.ab;
+    }
     for (let i = 0; i < this.engines.length; i++) {
       const e = this.engines[i];
       const ok = e.st.status === 'ok';
-      const target = ok ? this.throttle : 0;
+      const target = ok ? dryCmd : 0;
       const rate = (target > e.st.spool ? 1 : 1.5) / cfg.spoolS;
       e.st.spool = approach(e.st.spool, target, rate * dt);
-      const T = ok ? cfg.thrust * (cfg.idle + (1 - cfg.idle) * e.st.spool) * this.lapse(V) * ceil : 0;
+      const T = ok ? cfg.thrust * (cfg.idle + (1 - cfg.idle) * e.st.spool) * this.lapse(V) * ceil * abMul : 0;
       e.st.thrust = T;
       thrusts[i] = T;
       const spinT = ok ? (e.info.propeller ? lerp(45, 260, e.st.spool) : lerp(20, 90, e.st.spool)) : e.windmill ? V * (e.info.propeller ? 0.9 : 0.4) : 0;
@@ -1686,7 +1916,7 @@ export class PlaneSystem implements IPlaneSystem {
     if (this.gearLock !== null && cfg.retractable && !this.gearCollapsed && !this.onGround) this.gearTarget = this.gearLock;
     if (!cfg.retractable) this.gearTarget = 1;
     if (this.onGround && !this.gearCollapsed) this.gearTarget = 1;
-    this.gearPos = approach(this.gearPos, this.gearTarget, dt / (this.type === 'jumbo' ? 7 : 5));
+    this.gearPos = approach(this.gearPos, this.gearTarget, dt / (this.type === 'jumbo' ? 7 : this.jet ? 3.5 : 5));
 
     // Flaps (automatic schedule by speed; the HUD shows them).
     const kmh = V * KMH;
@@ -1702,7 +1932,7 @@ export class PlaneSystem implements IPlaneSystem {
     // B / Space stay as a manual override.
     const idleish = this.throttle <= A.autoBrakeThrottle;
     const autoBrake = controllable && this.onGround && idleish && this.airborneT === 0;
-    const brakeIn = controllable && (inp.planeBrake || autoBrake) ? 1 : 0;
+    const brakeIn = controllable && (inp.planeBrake || autoBrake || (this.speedBrakeHeld && this.onGround)) ? 1 : 0;
     if (this.parking && !this.crashed && controllable && !idleish) this.parking = false;
     if (this.onGround && gs < 0.5 && idleish && controllable) {
       this.holdStillT += dt;
@@ -1777,7 +2007,7 @@ export class PlaneSystem implements IPlaneSystem {
     }
 
     // Failure-sequence forcing: after the last engine, the plane must reach the sea within ~40 s.
-    let liftScale = 1 - 0.4 * smoothstep(CONFIG.planes.ceiling, CONFIG.planes.ceiling + 800, t.y);
+    let liftScale = 1 - 0.4 * smoothstep(ceiling, ceiling + 800, t.y);
     let noseDown = 0;
     let gammaCap = 99;
     let failCd = 0;
@@ -1845,6 +2075,14 @@ export class PlaneSystem implements IPlaneSystem {
     fi.flaps = this.flaps;
     fi.liftScale = liftScale;
     fi.extraCd = this.damageDrag + failCd + (this.tailLost ? 0.004 + 0.0004 * this.tailT : 0);
+    // P01 speed brake (in the air: B / pad BRAKE / phone SPEED BRAKE / `speedbrake N`; on the ground B stays the wheel brake)
+    if (J) {
+      if (this.speedBrakeTimer > 0) this.speedBrakeTimer = Math.max(0, this.speedBrakeTimer - dt);
+      const want = !this.onGround && !this.crashed && (this.speedBrakeTimer > 0 || (controllable && (inp.planeBrake || this.speedBrakeHeld)));
+      this.speedBrake = approach(this.speedBrake, want ? 1 : 0, dt / 0.6);
+      fi.extraCd += J.speedBrakeCd * this.speedBrake;
+      this.hookPos = approach(this.hookPos, this.hookTarget, dt / 1.2);
+    }
     // asymmetric drag: fire spread + dead (windmilling / torn-open) nacelles still on the wing
     const dl = this.dragList;
     dl.length = 0;
@@ -1881,7 +2119,7 @@ export class PlaneSystem implements IPlaneSystem {
         ok++;
         sp += e.st.spool;
       }
-      const a = speedPush(model, model.airspeed, ok ? sp / ok : 0, this.engines.length ? ok / this.engines.length : 0);
+      const a = speedPush(model, model.airspeed, ok ? sp / ok : 0, this.engines.length ? ok / this.engines.length : 0, this.ab);
       if (a !== 0) {
         const v = body.linvel();
         const V = Math.hypot(v.x, v.y, v.z);
@@ -2112,7 +2350,9 @@ export class PlaneSystem implements IPlaneSystem {
       this.avionics.update(dt);
       this.updateVisual(dt, realDt, visual, night);
       this.fillState();
+      if (this.jet) this.updateJet(dt);
     } else if (this.avionics.left > 0) this.avionics.clear();
+    if (this.cookOffs.length) this.updateCookOff(dt);
     if (this.active) {
       if (this.crashed) this.crashTime += realDt;
       this.updateCameraTarget(realDt);
@@ -2141,7 +2381,12 @@ export class PlaneSystem implements IPlaneSystem {
       }
     }
     const lod = CONFIG.planes.lod;
-    const level: 0 | 1 | 2 = d < L * lod.high || d < 60 ? 0 : d < L * lod.medium ? 1 : 2;
+    let level: 0 | 1 | 2 = d < L * lod.high || d < 60 ? 0 : d < L * lod.medium ? 1 : 2;
+    if (rec && isJet(rec.type)) {
+      // P01: parked jets go to the merged 1-draw-call LOD early (3 jets ≤ 6 draw calls at the airport)
+      const J = CONFIG.planeModels.parkedJetLod;
+      level = d < J[0] ? 0 : d < J[1] ? 1 : 2;
+    }
     if (rec) {
       if (rec.lod !== level) {
         rec.lod = level;
@@ -2161,14 +2406,19 @@ export class PlaneSystem implements IPlaneSystem {
     visual.setControls({
       aileron: c?.aileron ?? 0, elevator: c?.elevator ?? 0, rudder: c?.rudder ?? 0,
       flaps: this.flaps, gear: this.cfg?.retractable ? this.gearPos : 1, propAngle: this.propAngles,
+      speedBrake: this.speedBrake, hook: this.hookPos,
     });
+    if (this.jet && visual.setAfterburner) {
+      for (const e of this.engines) visual.setAfterburner(e.info.index, e.st.status === 'ok' && !!this.body ? this.ab : 0, e.st.spool);
+    }
     // Lights: nav/strobe/beacon in flight; landing lights low (and at night / gear down).
     const flying = !!this.body && !this.onGround;
     const running = !!this.body && this.engines.some((e) => e.st.status === 'ok');
     const gsp = this.state.groundSpeedKmh;
-    const nav = !!this.body && (running || night > 0.3);
-    const strobe = flying || (running && gsp > 40);
-    const beacon = running || flying;
+    const stealth = this.type === 'wraith'; // P01: the Wraith flies dark (nav lights off at night)
+    const nav = !!this.body && (running || night > 0.3) && !stealth;
+    const strobe = (flying || (running && gsp > 40)) && !stealth;
+    const beacon = (running || flying) && !stealth;
     const landing = !!this.body && (this.agl < 450 || (this.onGround && gsp > 15)) && (night > 0.2 || (this.gearPos > 0.9 && (flying || gsp > 15)));
     const key = (nav ? 1 : 0) | (strobe ? 2 : 0) | (beacon ? 4 : 0) | (landing ? 8 : 0);
     if (key !== this.lightsKey) {
@@ -2254,6 +2504,10 @@ export class PlaneSystem implements IPlaneSystem {
     s.canExit = !!body && !this.crashed && this.onGround && s.groundSpeedKmh < CONFIG.planes.exitMaxKmh && !this.busy;
     s.phase = this.split ? 'destroyed' : this.crashed ? 'crashed' : this.onGround ? (this.parking && s.groundSpeedKmh < 1 ? 'parked' : 'ground') : 'flying';
     s.blackout = this.avionics.left;
+    s.afterburner = this.ab;
+    s.speedBrake = this.speedBrake;
+    s.mach = s.airspeed / 343;
+    s.hook = this.hookPos;
     if (s.stallWarning !== this.stallWarnOn) {
       this.stallWarnOn = s.stallWarning;
       this.ctx.events.emit('stallWarning', { on: s.stallWarning });
@@ -2646,6 +2900,7 @@ export class PlaneSystem implements IPlaneSystem {
       stallWarn: m.stallWarning, flaps: this.flaps, gear: this.gearPos, throttle: this.throttle, thrust: this.engines.reduce((a, e) => a + e.st.thrust, 0),
       de: m.controls.elevator, da: m.controls.aileron, dr: m.controls.rudder, crashed: this.crashed, oom: this.oom.state, failed: this.oom.failed,
       offshore: this.oom.distance, liftScale: this.oom.liftScale, p: m.p / DEG, q: m.qRate / DEG, r: m.r / DEG,
+      ab: this.ab, speedBrake: this.speedBrake, mach: m.airspeed / 343,
     };
   }
 }

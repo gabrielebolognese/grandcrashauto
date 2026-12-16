@@ -179,7 +179,7 @@ export class FlightHud {
     });
 
     // Dock: switch plane mid-air (picker) + get up and walk the cabin
-    const NAMES: Record<PlaneTypeId, string> = { prop: 'Prop', bizjet: 'Jet', airliner: 'Airliner', jumbo: 'Jumbo' };
+    const NAMES: Record<PlaneTypeId, string> = { prop: 'Prop', bizjet: 'Jet', airliner: 'Airliner', jumbo: 'Jumbo', viper: 'Viper', hammerhead: 'Hammerhead', wraith: 'Wraith' }; // T7 hook (P01): jets
     this.picker = h('div', { class: 'fl-picker' });
     for (const t of PLANE_TYPES) {
       const b = h('button', { type: 'button', text: NAMES[t] });

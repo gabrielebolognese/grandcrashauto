@@ -31,9 +31,9 @@ export interface SkyPlane {
 }
 
 const TYPES: PlaneTypeId[] = ['jumbo', 'airliner', 'airliner', 'bizjet', 'jumbo', 'airliner', 'bizjet', 'prop', 'airliner', 'bizjet'];
-const LABEL: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo 747' };
-const ALT: Record<PlaneTypeId, [number, number]> = { prop: [380, 750], bizjet: [1100, 1900], airliner: [1300, 2400], jumbo: [1500, 2600] };
-const SPEED: Record<PlaneTypeId, number> = { prop: 58, bizjet: 165, airliner: 150, jumbo: 160 };
+const LABEL: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo 747', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet' };
+const ALT: Record<PlaneTypeId, [number, number]> = { prop: [380, 750], bizjet: [1100, 1900], airliner: [1300, 2400], jumbo: [1500, 2600], viper: [900, 2200], hammerhead: [800, 1800], wraith: [1500, 3000] };
+const SPEED: Record<PlaneTypeId, number> = { prop: 58, bizjet: 165, airliner: 150, jumbo: 160, viper: 230, hammerhead: 215, wraith: 280 };
 
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');

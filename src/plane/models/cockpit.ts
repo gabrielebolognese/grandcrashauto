@@ -93,7 +93,8 @@ export function buildCockpit(b: GeoBuilder, D: Design, opts: { bulkhead: boolean
   const fUp = v3(0, Math.cos(ac), Math.sin(ac)); // face "up" (tilted back)
   const at = (x: number, y: number, back = 0) => faceC.clone().add(v3(x, 0, 0)).addScaledVector(fUp, y).addScaledVector(fNrm, -back);
   // dashboard board (face plane), wider than the face, from the lip down
-  const halfW = Math.max(panelW / 2 + 0.05, Math.min(widthAt(P, faceC.z, faceC.y) - 0.04, panelW * 0.5 + R * 0.55));
+  let halfW = Math.max(panelW / 2 + 0.05, Math.min(widthAt(P, faceC.z, faceC.y) - 0.04, panelW * 0.5 + R * 0.55));
+  if (K.single) halfW = Math.min(halfW, Math.max(panelW / 2 + 0.01, widthAt(P, faceC.z, faceC.y) - 0.035)); // P01: fighter tub
   const topY = panelH / 2 + 0.03;
   const botY = -panelH / 2 - Math.max(0.06, panelH * 0.45);
   b.set({ color: PANEL, mat: MATTE });
@@ -135,6 +136,13 @@ export function buildCockpit(b: GeoBuilder, D: Design, opts: { bulkhead: boolean
   const zTop = lipP.z;
   const pr = profileAt(P, zRear);
 
+  if (K.single) {
+    // P01 fighter: centre stick, throttle on the left console, one ejection seat, no overhead panel
+    singleSeat(b, D, eye, zBot, yBot, halfW);
+    b.set({ color: [1, 1, 1], mat: DARK });
+    b.sway = 0;
+    return { position: v3(0, faceCy, faceCz).addScaledVector(fNrm, 0.003), quaternion: q, width: panelW, height: panelH };
+  }
   // centre pedestal + throttle levers
   const pedZ0 = eye.z + 0.05;
   const pedTop = K.floorY + (yBot - K.floorY) * 0.78;
@@ -231,4 +239,55 @@ export function fan(b: GeoBuilder, P: Design['profile'], z: number, dir: 1 | -1,
     if (dir > 0) b.tri(ci, c, a);
     else b.tri(ci, a, c);
   }
+}
+
+/** P01 · fighter cockpit furniture: centre stick, left-console throttle, ejection seat with a striped pull handle. */
+function singleSeat(b: GeoBuilder, D: Design, eye: THREE.Vector3, zBot: number, yBot: number, halfW: number): void {
+  const K = D.cockpit;
+  const P = D.profile;
+  // stick between the knees
+  const sz = eye.z + 0.42;
+  b.set({ color: rgb(0x2a2d33), mat: MATTE });
+  b.cylinder(v3(0, K.floorY + 0.02, sz), v3(0, K.floorY + 0.42, sz + 0.06), 0.02, 0.016, 6, false);
+  b.set({ color: rgb(0x17181b), mat: PAINT });
+  b.box(0, K.floorY + 0.47, sz + 0.07, 0.025, 0.06, 0.03);
+  b.set({ color: rgb(0xd8342c), mat: PAINT });
+  b.box(0, K.floorY + 0.535, sz + 0.085, 0.012, 0.008, 0.012);
+  // side consoles + throttle (left = +X)
+  const cy = K.floorY + Math.min(0.5, (eye.y - K.floorY) * 0.5);
+  const zc0 = eye.z - 0.35;
+  const zc1 = Math.min(zBot - 0.05, eye.z + 0.55);
+  const cw = Math.max(0.05, Math.min(0.12, widthAt(P, eye.z, cy) - 0.32));
+  for (const sx of [1, -1]) {
+    const x = sx * (widthAt(P, eye.z, cy) - cw - 0.02);
+    b.set({ color: PANEL, mat: MATTE });
+    b.box(x, (K.floorY + cy) / 2, (zc0 + zc1) / 2, cw, (cy - K.floorY) / 2, (zc1 - zc0) / 2);
+    b.set({ color: rgb(0x0e1319), mat: { r: 0.15, m: 0.3 } });
+    b.box(x, cy + 0.002, (zc0 + zc1) / 2 + 0.1, cw * 0.7, 0.002, 0.1);
+  }
+  const tx = widthAt(P, eye.z, cy) - cw - 0.02;
+  b.set({ color: rgb(0x9aa0a8), mat: METAL });
+  b.box(tx, cy + 0.06, eye.z + 0.15, 0.01, 0.06, 0.01);
+  b.set({ color: rgb(0x111111), mat: PAINT });
+  b.box(tx, cy + 0.13, eye.z + 0.15, 0.03, 0.03, 0.045);
+  // ejection seat: tall back, headbox, yellow/black pull handle between the knees
+  const seatY = K.floorY + Math.min(0.42, (eye.y - K.floorY) * 0.38);
+  const zs = eye.z - 0.3;
+  const sw = Math.min(0.24, halfW * 0.7);
+  b.set({ color: SEAT, mat: MATTE });
+  b.box(0, seatY, zs + 0.14, sw, 0.07, 0.24);
+  b.push(new THREE.Matrix4().makeTranslation(0, seatY, zs - 0.12).multiply(new THREE.Matrix4().makeRotationX(0.28)));
+  b.box(0, 0.42, 0, sw * 0.95, 0.42, 0.06);
+  b.set({ color: rgb(0x2a2c30), mat: MATTE });
+  b.box(0, 0.95, -0.02, sw * 0.8, 0.13, 0.1);
+  b.set({ color: mix(SEAT, D.colors.interior.seatAccent, 0.4), mat: MATTE });
+  b.box(0, 0.62, 0.065, sw * 0.6, 0.18, 0.01);
+  b.pop();
+  b.set({ color: rgb(0xffd23a), mat: PAINT });
+  b.box(0, seatY + 0.1, zs + 0.4, 0.05, 0.05, 0.012);
+  b.set({ color: rgb(0x111111), mat: PAINT });
+  b.box(0, seatY + 0.1, zs + 0.405, 0.02, 0.052, 0.012);
+  b.set({ color: SEAT, mat: MATTE });
+  b.box(0, (K.floorY + seatY) / 2, zs, 0.08, (seatY - K.floorY) / 2, 0.08);
+  void yBot;
 }

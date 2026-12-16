@@ -795,6 +795,24 @@ export interface IPlaneSystem extends GameSystem {
    * no weapon lock for `seconds` (a longer one extends it), then the screens reboot. `state.blackout` = seconds left.
    */
   blackout?(seconds: number): void;
+  // ── P01 fighter jets (T7) ──
+  /** Afterburner on (throttle to full) / off (full dry at most); false when not flying a jet. */
+  setAfterburner?(on: boolean): boolean;
+  /** Speed brake out for `seconds` (P02 autopilot, `speedbrake` command); 0 retracts. */
+  speedBrakeFor?(seconds: number): boolean;
+  /** Pad BOOST held = full afterburner; pad BRAKE / phone SPEED BRAKE held = speed brake (set by the jets feature). */
+  abBoost?: boolean;
+  speedBrakeHeld?: boolean;
+  /** SH05: lower / raise the tail hook (state.hook). */
+  setHook?(down: boolean): void;
+  /** S02 / SH04: start `type`'s flight parked at a LOCAL ground pose (jet stands at every airport, carrier deck). */
+  startAt?(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number }, where: 'ground'): void;
+  /** Spawn: park `type` at a LOCAL ground pose (null = back to its stand); false while it is being flown. */
+  parkAt?(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number } | null): boolean;
+  /** Lined up on the start airport's runway, engines spooled (Codex TRY IT). */
+  startOnRunway?(type: PlaneTypeId): void;
+  /** World position of a parked (unoccupied) plane, or null. */
+  parkedPosition?(type: PlaneTypeId): THREE.Vector3 | null;
 }
 
 // --------------------------- breakup & crash physics (src/plane/breakup) ---------------------------

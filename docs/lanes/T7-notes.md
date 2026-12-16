@@ -43,6 +43,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (no T1 file touched). Synth zap/boot on `ctx.audio.ac`. Command `blackout [s]|off`, agent state
   `planes.blackout`, god item Chaos → Planes. Fragment `public/endpoint/features/E03-blackout.md`.
 
+- **P01 fighter jets** (Viper / Hammerhead / Wraith) are plane types (`JetTypeId`, `JET_TYPES`, `ALL_PLANE_TYPES`,
+  `isJet` in `src/plane/types.ts`; `PLANE_TYPES` stays the 4 civil ones for menus/pickers).
+  - Models: data in `models/designs.ts` (+ `JetDef` buried engine, `IntakeDef`, `CantedFinDef` twin fins, `vtail`,
+    `JetExtras` seat / spine speed brake / hook / rails / bays, `cockpit.single`), pieces in `models/jetparts.ts`
+    (nozzle can with petals / serrated lip, intake duct, spine panel surface, rail, hook surface), AB flame shader
+    `models/flame.ts` (1 additive cone per engine, child of engineN, warmed in PlaneFactory.warmup). New SurfRoles
+    `ruddervator | speedbrake | hook` (visual.setControls `speedBrake`, `hook`). Canopy = its own part `canopy`
+    (joint `cockpit|canopy`, loft option `glass: 'skip' | 'only'`), `visual.seat` / `hookPoint` / `hardpoints` (root).
+    Jet atlas art: small regions under the registrations (`atlas.ts` JETS).
+  - Flight: `CONFIG.planes.<jet>.jet` block (`jetCfg()` / `ceilingOf()` in FlightModel): AB = throttle past 0.92
+    (`PlaneSystem.ab`, thrust × abMul, speedPush target vDry = dryTopFrac × top → top with AB), jet roll = RATE
+    command (bank captured < 75° on release, else wings level 120°/s; roll held still while pulling = clean loops),
+    no pitch limit, gamma hold × cos(bank), qnMax per jet, ceiling 12 km, speed brake extraCd. Twin fins / V-tail =
+    2 fin surfaces in FlightModel.
+  - PlaneSystem: fallback jet stands (`addJetStands`, 70 m + 45 m beyond the jumbo stand, in AirfieldInfo so they
+    shift), parked jets use `CONFIG.planeModels.parkedJetLod`, `startAt` (S02/SH04), `parkAt` (Spawn), `startOnRunway`,
+    `setAfterburner`, `speedBrakeFor`, `setHook`, Mach → `sonicBoom` once per crossing, rooster tail (dust / spraySheet
+    30 Hz < 60 m > 1000 km/h), cook-off chain on markCrashed (one `cookOff` + `planeExplosion{secondary}` per
+    non-gun hardpoint). Events declared in `src/plane/jetEvents.ts`. Wraith flies dark (no nav/strobe/beacon).
+  - Feature `src/features/jets/`: Become `plane.<jet>` (group Jets), Spawn `jet.<jet>` (parks the flyable record),
+    actions `jets.afterburner` (pad BOOST) + `jets.speedbrake` (pad BRAKE, phone r3), AB chip, red AB zone injected
+    into the phone throttle (`.ft-track`), commands `afterburner` (`ab`), `speedbrake`, `hook`, `runway`, agent state
+    `jets`, Codex P01. X01 plane host uses `visual.hardpoints` for jets.
+
 ## Gotchas
 - Weapon blasts without D01: `fx.explosionEx` + `planeExplosion {kind:'missile'}` (NOT the legacy `explosion`
   event: Audio.onExplosion silences the player car and CameraRig starts the car-death cinematic within 12 m;
@@ -66,7 +90,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `hit.dp` = damage points for D01 (bullet 8).
 - Reserve ammo is always infinite; the god toggle is "Bottomless magazines" (no reloads).
 
+- P01: claiming pad BOOST (A) + BRAKE (B) in plane mode (U01 table) turns off the legacy pad A brake (moved to B
+  via `speedBrakeHeld && onGround`) and the pad A jump while walking a cabin (Input claims are per mode) → T1/U01.
+- P01: ControlManager.active lazily creates a planePlayable for any plane type (T7 hook) — jets were falling back to
+  the car playable before.
+
 ## Follow-ups
+- P01 open: P03 stores/`damagePart` on jets (hardpoints are ready: `visual.hardpoints[].store`), P02 SHOOT DOWN (r1),
+  P03 flares (r2), SH05 wires (`setHook`, `state.hook`, `visual.hookPoint`), C08 ejection (`canopy` part + joint,
+  `visual.seat`), S02 jet stands at every airport (`startAt`), F15 vapour cone on `sonicBoom`, F11 jet sounds
+  (CONFIG.audio.plane.viper/hammerhead/wraith exist), P04 pilotless leave-behind (PlayableDef has no `leaveBehind`).
 - When D01 lands: its `apply` path is already wired (legacyEvent for blasts); drop the planeExplosion fallback only
   if it double-reacts; P03 makes planes D01 destructibles → remove the sky-plane special case in `Weapons.damage`.
 - P03/P04: `missiles.damageSkyPlane(id, part, energy)` → `breakup.damagePart` (E03 delegates automatically).

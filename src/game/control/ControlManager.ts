@@ -42,7 +42,13 @@ export class ControlManager implements IControl {
     const { ctx } = this;
     const m = ctx.game.mode;
     if (m === 'car') return this.car;
-    if (m === 'plane') return this.planes.get(ctx.planes.currentType ?? 'jumbo') ?? this.car;
+    if (m === 'plane') {
+      // T7 hook (P01): jets (and any later plane type) get their adapter on first use, never the car's
+      const t = ctx.planes.currentType ?? 'jumbo';
+      let p = this.planes.get(t);
+      if (!p) this.planes.set(t, (p = planePlayable(ctx, t)));
+      return p;
+    }
     return this.current ?? this.car;
   }
 

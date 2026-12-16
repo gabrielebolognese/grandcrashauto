@@ -35,19 +35,27 @@ export function planeHostProvider(ctx: GameContext): () => WeaponHost | null {
     excludeBody: null,
   };
   let sizedFor: unknown = null;
+  const civil = host.mounts;
   return () => {
     const p = ctx.planes;
     if (ctx.game.mode !== 'plane' || ctx.walker.active || !p.active || p.crashed || !p.visual) return null;
     const vis = p.visual;
     if (sizedFor !== vis) {
-      // civil planes: guns at the wingtips, launchers mid-wing, drops under the belly (P01 jets register their own)
       sizedFor = vis;
-      const s = vis.dims.span, h = vis.dims.height;
-      host.mounts[0].local.set(s * 0.42, -h * 0.08, 0.5);
-      host.mounts[1].local.set(-s * 0.42, -h * 0.08, 0.5);
-      host.mounts[2].local.set(s * 0.24, -h * 0.2, 0);
-      host.mounts[3].local.set(-s * 0.24, -h * 0.2, 0);
-      host.mounts[4].local.set(0, -h * 0.32, 0);
+      const hp = vis.hardpoints;
+      if (hp && hp.length) {
+        // P01 jets: the real hardpoints (cannon `gun`, rails / pylons `pod*`, bomb stations `belly*`)
+        host.mounts = hp.map((m) => mount(m.name, m.local.x, m.local.y, m.local.z));
+      } else {
+        // civil planes: guns at the wingtips, launchers mid-wing, drops under the belly
+        if (host.mounts !== civil) host.mounts = civil;
+        const s = vis.dims.span, h = vis.dims.height;
+        host.mounts[0].local.set(s * 0.42, -h * 0.08, 0.5);
+        host.mounts[1].local.set(-s * 0.42, -h * 0.08, 0.5);
+        host.mounts[2].local.set(s * 0.24, -h * 0.2, 0);
+        host.mounts[3].local.set(-s * 0.24, -h * 0.2, 0);
+        host.mounts[4].local.set(0, -h * 0.32, 0);
+      }
     }
     host.object = vis.root;
     host.excludeBody = p.currentTracked?.body ?? null;

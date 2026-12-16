@@ -12,8 +12,15 @@ import type RAPIER from '@dimforge/rapier3d-compat';
  * intact plane (all parts). Units: m, kg, s, N.
  */
 
-export type PlaneTypeId = 'prop' | 'bizjet' | 'airliner' | 'jumbo';
+export type PlaneTypeId = 'prop' | 'bizjet' | 'airliner' | 'jumbo' | JetTypeId;
+/** The 4 civil planes (stands, menus and pickers built for part 2 iterate these). */
 export const PLANE_TYPES: readonly PlaneTypeId[] = ['prop', 'bizjet', 'airliner', 'jumbo'];
+/** P01 · the fighter jets (Viper, Hammerhead, Wraith): parked on jet stands, flyable from the first second. */
+export type JetTypeId = 'viper' | 'hammerhead' | 'wraith';
+export const JET_TYPES: readonly JetTypeId[] = ['viper', 'hammerhead', 'wraith'];
+/** Every flyable plane type (civil + jets). */
+export const ALL_PLANE_TYPES: readonly PlaneTypeId[] = [...PLANE_TYPES, ...JET_TYPES];
+export const isJet = (t: PlaneTypeId | null | undefined): t is JetTypeId => t === 'viper' || t === 'hammerhead' || t === 'wraith';
 
 /**
  * Canonical part names (a plane uses the subset it has):
@@ -146,8 +153,21 @@ export interface PlaneVisual {
   captureState?(out?: Float32Array | null): Float32Array;
   applyState?(s: Float32Array): void;
   readonly livery: string; // fictional operator name
-  /** Control surfaces / gear / props animation. Values in -1..1 (flaps & gear 0..1). propAngle per engine (rad). */
-  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[] }): void;
+  /**
+   * Control surfaces / gear / props animation. Values in -1..1 (flaps & gear 0..1). propAngle per engine (rad).
+   * Jets (P01): speedBrake 0..1 opens the spine panel, hook 0..1 lowers the tail hook.
+   */
+  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[]; speedBrake?: number; hook?: number }): void;
+  /**
+   * P01 jets: afterburner flame of engine `index` (1-based). level 0 = off (hidden), 0..1 = how hard it burns (cone
+   * 3–9 m, shock diamonds), spool = engine spool 0..1.
+   */
+  setAfterburner?(index: number, level: number, spool: number): void;
+  /** P01 jets (C08): the ejection seat in root space (seat pan centre), and the tail-hook tip (SH05), root space. */
+  readonly seat?: THREE.Vector3;
+  readonly hookPoint?: THREE.Vector3;
+  /** P01 jets: weapon hardpoints in root space (X01 mounts: gun* / pod* / belly*), with their default store (P03 ids). */
+  readonly hardpoints?: readonly { name: string; part: string; local: THREE.Vector3; store: string }[];
   setEngineDamaged(index: number, damaged: boolean): void;
   setLights(l: { nav: boolean; strobe: boolean; beacon: boolean; landing: boolean }): void;
   setInstruments(i: PlaneInstruments): void;
@@ -210,6 +230,11 @@ export interface PlaneState {
   canExit: boolean;
   /** Seconds of avionics blackout left (E03 radome strike: dark PFD, dead flight HUD, no stall warning); 0 = normal. */
   blackout?: number;
+  /** P01 jets: afterburner 0..1 (0 = dry), speed brake 0..1, Mach number, tail hook 0 up .. 1 down (SH05). */
+  afterburner?: number;
+  speedBrake?: number;
+  mach?: number;
+  hook?: number;
 }
 
 export type CrashOutcome = 'landing' | 'hardLanding' | 'groundCrash' | 'waterCrash' | 'ditching' | 'building';

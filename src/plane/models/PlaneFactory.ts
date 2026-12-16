@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext, IPlaneFactory, PlaneModelInfo } from '../../game/contracts';
 import type { PlaneTypeId, PlaneVisual } from '../types';
-import { PLANE_TYPES } from '../types';
+import { ALL_PLANE_TYPES, PLANE_TYPES } from '../types';
 import { buildTemplate, type PlaneTemplate } from './template';
 import { getDesign } from './designs';
 import { PlaneVisualImpl } from './visual';
@@ -9,6 +9,7 @@ import { getAtlas } from './atlas';
 import { GeoBuilder } from './builder';
 import { createPlaneMaterials, createGlowMaterial, buildGlowGeometry } from './material';
 import { blankPanelTexture } from './instruments';
+import { createFlameMaterial, flameGeometry } from './flame';
 
 /**
  * Procedural plane factory (planemodels module). Four original planes built in code — Saltwing S2 trainer,
@@ -49,7 +50,13 @@ export class PlaneFactory implements IPlaneFactory {
    * light glows, instrument face, prop blur disc — so the lead's pre-compile covers every plane program.
    */
   warmup(): void {
-    for (const t of PLANE_TYPES) this.template(t);
+    for (const t of ALL_PLANE_TYPES) {
+      try {
+        this.template(t);
+      } catch (err) {
+        console.error(`[planeModels] template ${t} failed`, err); // one broken design must not block the others
+      }
+    }
     try {
       this.ctx.engine.renderer.initTexture(getAtlas());
     } catch {
@@ -81,7 +88,10 @@ export class PlaneFactory implements IPlaneFactory {
     const plane = new THREE.PlaneGeometry(0.5, 0.5);
     const m4 = new THREE.Mesh(plane, instrMat);
     const m5 = new THREE.Mesh(plane, discMat);
-    for (const m of [m1, m2, m3, m4, m5]) {
+    const flame = createFlameMaterial(); // P01 afterburner program
+    flame.uniforms.uLevel.value = 1;
+    const m6 = new THREE.Mesh(flameGeometry(), flame.mat);
+    for (const m of [m1, m2, m3, m4, m5, m6]) {
       m.userData.warmup = true;
       g.add(m);
     }
@@ -96,6 +106,7 @@ export class PlaneFactory implements IPlaneFactory {
       glow.mat.dispose();
       instrMat.dispose();
       discMat.dispose();
+      flame.mat.dispose();
       this.warm = null;
     }, 20000);
   }

@@ -52,12 +52,13 @@ type Plan =
 declare const __ENDPOINT_VERSION__: number;
 const PULSE = 1; // s of hold per key tap
 const MAX_HOLD = 20;
-const PLANE_NAMES: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo (747)' };
+const PLANE_NAMES: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo (747)', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet' }; // T7 hook (P01): jets
 const TYPE_ALIAS: Record<string, PlaneTypeId> = {
   prop: 'prop', propeller: 'prop', cessna: 'prop', small: 'prop',
   jet: 'bizjet', bizjet: 'bizjet', private: 'bizjet', privatejet: 'bizjet',
   airliner: 'airliner', liner: 'airliner', '737': 'airliner', a320: 'airliner',
   jumbo: 'jumbo', '747': 'jumbo', b747: 'jumbo', boeing: 'jumbo',
+  viper: 'viper', fighter: 'viper', hammerhead: 'hammerhead', striker: 'hammerhead', wraith: 'wraith', stealth: 'wraith', // T7 hook (P01): jets
 };
 const WEATHER: Record<string, string> = {
   clear: 'clear', sunny: 'clear', cloudy: 'cloudy', clouds: 'fewClouds', overcast: 'overcast', rain: 'heavyRain', drizzle: 'lightRain',
@@ -1105,7 +1106,7 @@ export class Agent implements IAgent, ICommands {
     if (ctx.game.state !== 'driving' || !ctx.planes.spawnAir) return 'error: cannot start a flight now';
     const o = ctx.origin.offset;
     const T = clamp(parseFloat(get('in') ?? '') || 14, 4, 60);
-    const cruise: Record<string, number> = { prop: 55, bizjet: 120, airliner: 110, jumbo: 110 };
+    const cruise: Record<string, number> = { prop: 55, bizjet: 120, airliner: 110, jumbo: 110, viper: 250, hammerhead: 236, wraith: 305 }; // T7 hook (P01): jets
     const spIn = get('speed');
     const sp = spIn ? parseSpeed(spIn, w[w.indexOf('speed') + 2]) : cruise[type];
     const ty = ctx.towers?.aimAt(t.x, t.z) ?? this.groundY(t.x - o.x, t.z - o.z);

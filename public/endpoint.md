@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 50 · 2026-12-16
+Endpoint version: 51 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -783,6 +783,50 @@ add sound in editing. The commands need the page to have been clicked / tapped o
 Scene (listen, ~20 s): `car; cars rush; teleport highway; pileup setup; wait 2; gas 8`: the chain reaction ahead
 crunches late, the queue behind the wreck honks in waves; press H in the jam and the cars around you answer.
 
+### P01 · Fighter jets (Viper, Hammerhead, Wraith)
+
+Three original fighter jets, parked on three jet stands at the start airport (past the jumbo, along the apron edge)
+and flyable from the first second. Small, loud and absurdly fast next to the jumbo:
+
+| Jet | Maker | Top speed | Character |
+|---|---|---|---|
+| `viper` | Saltworks V-1 | 1,900 km/h | light single-engine dogfighter, sand + coral, mint fin flash; rolls ~270°/s |
+| `hammerhead` | Brightwater HX-2 | 1,750 km/h | heavy twin-engine striker: flat "hammerhead" forebody, twin fins canted 25°, 8 pylons |
+| `wraith` | Lumen W-9 | 2,450 km/h | stealth interceptor: forward-swept wings, V-tail, serrated nozzles, flies dark at night |
+
+- **Afterburner**: throttle past 92 % lights a blue-white cone with shock diamonds (3–9 m) and ×1.55–1.65 thrust;
+  the camera kicks when it lights. Without it a jet tops out at 62 % of its top speed (the Wraith still supercruises).
+- **Speed brake**: B in the air (or `speedbrake 2`): a panel opens on the spine, ≈ 9 m/s² of braking at 900 km/h.
+- **Assists**: no bank or pitch limits: full stick held = an endless roll or loop; let go below 75° of bank and the
+  jet holds that bank, past it the wings roll level at 120°/s. Ceiling 12 km.
+- **Mach 1** (1,235 km/h): event `sonicBoom` once per crossing; below 60 m over 1,000 km/h a rooster tail of dust
+  (land) or spray (sea) follows the jet.
+- **Cook-off**: when a jet explodes or crashes, every loaded store goes off one by one, 0.2–0.8 s apart, along the
+  wreck's fall line (Viper 4, Hammerhead 8, Wraith 6 secondary blasts; events `cookOff` + `planeExplosion` kind
+  `secondary`).
+
+| Command | Effect |
+|---|---|
+| `fly viper` · `fly hammerhead agl 300 speed 900 kmh` · `fly wraith agl 40 speed 1300 kmh over sea heading w` | start in the air (aliases: `fighter`, `striker`, `stealth`) |
+| `switch wraith` | swap to another jet mid-air (same place and heading) |
+| `runway viper` | lined up on the start airport's runway, engines at 60 % (full throttle = afterburner take-off) |
+| `afterburner on` · `afterburner off` | light / cut the afterburner (alias `ab`) |
+| `speedbrake 2` · `speedbrake off` | speed brake out for 2 s / in |
+| `hook down` · `hook up` | the tail hook (carrier traps come with SH05) |
+| `become plane.viper` · `spawn jet.hammerhead` | Become a jet in the air · park one at the crosshair (drive up, F to board) |
+
+`gca.json().features.jets` = `{ flying, afterburner, speedBrake, mach, kmh, hook }`. The flight telemetry also
+carries `ab`, `speedBrake`, `mach`.
+
+Keys: the usual plane keys (W/S pitch, A/D roll, Q/E rudder, Shift/Ctrl throttle, G gear, 1–2 engines, M/T explode
+middle/tail). Gamepad: A (BOOST) held = afterburner (on a stopped jet = AIRBORNE), B (BRAKE) = speed brake / wheel
+brakes. Phone: the top 8 % of the throttle slider is the red AB zone, SPEED BRAKE (hold) on the right, 🔥 AB chip in
+the top bar.
+
+Proven scene, "Wraith boom run": `day; fly wraith agl 40 speed 1300 kmh over sea heading w; wait 6; cam orbit`.
+Afterburner take-off: `runway viper; afterburner on; wait 5; pitch up 3; wait 6; cam orbit`.
+Cook-off chain: `fly hammerhead agl 400; wait 2; explode; wait 6`.
+
 ### R04 · Dense traffic
 
 **Dense traffic.** City streets and highways are full of traffic: hatchbacks, sedans, cruisers, SUVs, taxis, vans,
@@ -972,6 +1016,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v51 · 2026-12-16:** Three original fighter jets park past the jumbo at the airport and fly from the first second: throttle past 92 % lights a blue-white afterburner with shock diamonds, B in the air opens the speed brake, held stick = endless rolls and loops, crossing Mach 1 booms, and an exploding jet cooks off its missiles one by one. Try: Become → Jets, or the command runway viper then afterburner on (Codex: Fighter jets).
 
 - **v50 · 2026-12-16:** There is now an airport about every 9 km in every direction (international hubs, regional fields, desert air bases, military bases), each with runway lights, terminal or shelters and planes parked on every stand: drive up and press F to take one. Try: Tab → Teleport → Airports, or the command "fly airliner at nearest hub".
 

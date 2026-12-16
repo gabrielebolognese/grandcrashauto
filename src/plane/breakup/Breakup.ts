@@ -271,7 +271,7 @@ export class Breakup implements IBreakup {
       rt.fuel[i] = p.fuel0;
       const nm = p.name;
       let k = 1;
-      if (nm === 'fin') k = 0.28;
+      if (nm === 'fin' || nm === 'finL' || nm === 'finR') k = 0.28; // P01: twin fins
       else if (nm === 'tailCone' || nm.startsWith('tailplane')) k = 0.45;
       else if (nm === 'fuselageRear') k = 0.7;
       else if (p.kind === 'engine') k = 2.2;

@@ -1135,6 +1135,10 @@ export const CONFIG = {
       bizjet: { ref: 14, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.32, whine: 0.06, whineHz: 5400, fanHz: 980, fan: 0.07, rumble: 0.12 },
       airliner: { ref: 22, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.4, whine: 0.05, whineHz: 3900, fanHz: 650, fan: 0.09, rumble: 0.2 },
       jumbo: { ref: 30, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.42, whine: 0.045, whineHz: 3150, fanHz: 440, fan: 0.1, rumble: 0.28 },
+      // T7 hook (P01): the fighter jets (loud, raspy, high whine) — F11 may retune
+      viper: { ref: 18, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.55, whine: 0.07, whineHz: 6400, fanHz: 1250, fan: 0.05, rumble: 0.34 },
+      hammerhead: { ref: 22, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.6, whine: 0.055, whineHz: 5200, fanHz: 980, fan: 0.06, rumble: 0.42 },
+      wraith: { ref: 20, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.5, whine: 0.08, whineHz: 7200, fanHz: 1400, fan: 0.04, rumble: 0.36 },
       windLevel: 0.3,
       windFullKmh: 750,
       fireLevel: 0.42,
@@ -1267,18 +1271,95 @@ export const CONFIG = {
       pitchRateDeg: 5, gammaK: 0.45, bankK: 0.7, pitchRateK: 2.5, rollRateK: 2.2,
       rotatePitchDeg: 8, rotateRateDeg: 3.5, brakeDecel: 3, steerDeg: 55, suspension: [0.7, 0.3, 1.1], turbulence: 0.25,
     },
+    // ── P01 fighter jets: every key of `prop` + a `jet` block (FlightModel / PlaneSystem read it via jetCfg()).
+    // jet: abMul = afterburner thrust ×, dryTopFrac = share of topKmh the speed push aims at without AB, ceiling m,
+    // speedBrakeCd (× wing area), assist bank/pitch limits (0 = off: endless rolls and loops), release capture limit
+    // (deg) and wings-level roll rate (deg/s), qnMax = control authority clamps (pitch, roll, yaw × qRef), speed-push
+    // acceleration caps (m/s², on top of the real thrust) at full dry power / at full AB, stealth (lock time ×, AI detect range km), hardpoints (DESIGN-space
+    // positions: nose +Z, left +X; the model converts them to root space; X01 mounts gun* / pod* / belly*).
+    viper: {
+      mass: 9800, rotationKmh: 265, stallKmh: 210, topKmh: 1900, takeoffRollM: 450, takeoffS: 9, engines: 1, fuelKg: 3200, explosionRadius: 16, glideRatio: 8,
+      cruiseKmh: 900, wingArea: 28, span: 9.8, oswald: 0.8, cl0: 0.2, clAlpha: 3.6, stallDeg: 23, cd0: 0.018, cm0: -0.02,
+      incidenceDeg: 1, dihedralDeg: 0, wingAcFrac: 0.08, tailVolume: 0.45, finVolume: 0.06, munkPitch: 0.2, munkYaw: 0.06,
+      flapCL: 0.45, flapCD: 0.03, gearCD: 0.015, retractable: true, flapsUpKmh: 380, flapsLandKmh: 310,
+      thrust: 79000, propV0: 0, thrustLapse: 0, waveDrag: 0.12, spoolS: 1.2, idle: 0.08,
+      inertiaScale: [1, 1, 1], pitchAuthority: 1.45, rollRateDeg: 280, yawAccel: 1.4, damping: [0.04, 0.012, 0.035],
+      pitchRateDeg: 24, gammaK: 1.2, bankK: 3.5, pitchRateK: 7, rollRateK: 12,
+      rotatePitchDeg: 11, rotateRateDeg: 9, brakeDecel: 5, steerDeg: 45, suspension: [0.3, 0.3, 1.1], turbulence: 0.5,
+      jet: {
+        abMul: 1.6, dryTopFrac: 0.62, ceiling: 12000, speedBrakeCd: 0.035, assistBankDeg: 0, assistPitchDeg: 0, captureBankDeg: 75, levelRateDeg: 120,
+        qnMax: [1.6, 6, 2.4], dryAccel: 9, abAccel: 7, stealth: { lockTime: 1, detectKm: 20 },
+        hardpoints: [
+          { name: 'gun', part: 'fuselageFwd', local: [0.55, 0.35, 2.4], store: 'cannon20' },
+          { name: 'podL', part: 'wingL2', local: [4.95, -0.05, -1.6], store: 'aam' },
+          { name: 'podR', part: 'wingR2', local: [-4.95, -0.05, -1.6], store: 'aam' },
+          { name: 'podL2', part: 'wingL1', local: [2.6, -0.45, -0.6], store: 'rocketPod' },
+          { name: 'podR2', part: 'wingR1', local: [-2.6, -0.45, -0.6], store: 'rocketPod' },
+        ],
+      },
+    },
+    hammerhead: {
+      mass: 24000, rotationKmh: 290, stallKmh: 235, topKmh: 1750, takeoffRollM: 700, takeoffS: 12, engines: 2, fuelKg: 9000, explosionRadius: 30, glideRatio: 7,
+      cruiseKmh: 850, wingArea: 56, span: 13.6, oswald: 0.8, cl0: 0.2, clAlpha: 3.8, stallDeg: 21.5, cd0: 0.022, cm0: -0.02,
+      incidenceDeg: 1, dihedralDeg: 0, wingAcFrac: 0.08, tailVolume: 0.5, finVolume: 0.07, munkPitch: 0.22, munkYaw: 0.07,
+      flapCL: 0.5, flapCD: 0.035, gearCD: 0.016, retractable: true, flapsUpKmh: 400, flapsLandKmh: 330,
+      thrust: 88000, propV0: 0, thrustLapse: 0, waveDrag: 0.16, spoolS: 1.6, idle: 0.08,
+      inertiaScale: [1.1, 1.05, 1.1], pitchAuthority: 1.35, rollRateDeg: 170, yawAccel: 1.0, damping: [0.05, 0.015, 0.04],
+      pitchRateDeg: 17, gammaK: 1.0, bankK: 2.8, pitchRateK: 6, rollRateK: 9,
+      rotatePitchDeg: 10, rotateRateDeg: 7, brakeDecel: 4.5, steerDeg: 45, suspension: [0.36, 0.3, 1.1], turbulence: 0.45,
+      jet: {
+        abMul: 1.65, dryTopFrac: 0.62, ceiling: 12000, speedBrakeCd: 0.035, assistBankDeg: 0, assistPitchDeg: 0, captureBankDeg: 75, levelRateDeg: 120,
+        qnMax: [1.5, 4.5, 2.2], dryAccel: 8, abAccel: 7, stealth: { lockTime: 1, detectKm: 20 },
+        hardpoints: [
+          { name: 'gun', part: 'fuselageFwd', local: [0.95, 0.2, 4.0], store: 'cannon30' },
+          { name: 'podL', part: 'wingL2', local: [5.6, -0.55, -2.4], store: 'aam' },
+          { name: 'podR', part: 'wingR2', local: [-5.6, -0.55, -2.4], store: 'aam' },
+          { name: 'podL2', part: 'wingL1', local: [3.9, -0.6, -1.6], store: 'aam' },
+          { name: 'podR2', part: 'wingR1', local: [-3.9, -0.6, -1.6], store: 'aam' },
+          { name: 'bellyL', part: 'wingL1', local: [2.6, -0.75, -1.2], store: 'bomb' },
+          { name: 'bellyR', part: 'wingR1', local: [-2.6, -0.75, -1.2], store: 'bomb' },
+          { name: 'bellyL2', part: 'fuselageCenter', local: [0.9, -1.25, -0.6], store: 'clusterBomb' },
+          { name: 'bellyR2', part: 'fuselageCenter', local: [-0.9, -1.25, -0.6], store: 'clusterBomb' },
+        ],
+      },
+    },
+    wraith: {
+      mass: 18500, rotationKmh: 255, stallKmh: 200, topKmh: 2450, takeoffRollM: 520, takeoffS: 10, engines: 2, fuelKg: 8000, explosionRadius: 24, glideRatio: 9,
+      cruiseKmh: 1100, wingArea: 52, span: 15, oswald: 0.8, cl0: 0.25, clAlpha: 3.8, stallDeg: 24, cd0: 0.016, cm0: -0.02,
+      incidenceDeg: 1, dihedralDeg: 0, wingAcFrac: 0.08, tailVolume: 0.45, finVolume: 0.06, munkPitch: 0.2, munkYaw: 0.06,
+      flapCL: 0.5, flapCD: 0.03, gearCD: 0.014, retractable: true, flapsUpKmh: 380, flapsLandKmh: 300,
+      thrust: 105000, propV0: 0, thrustLapse: 0, waveDrag: 0.09, spoolS: 1.4, idle: 0.08,
+      inertiaScale: [1, 1, 1], pitchAuthority: 1.45, rollRateDeg: 230, yawAccel: 1.2, damping: [0.04, 0.012, 0.035],
+      pitchRateDeg: 28, gammaK: 1.2, bankK: 3.2, pitchRateK: 7, rollRateK: 11,
+      rotatePitchDeg: 11, rotateRateDeg: 8, brakeDecel: 4.5, steerDeg: 45, suspension: [0.34, 0.3, 1.1], turbulence: 0.4,
+      jet: {
+        abMul: 1.55, dryTopFrac: 0.62, ceiling: 12000, speedBrakeCd: 0.035, assistBankDeg: 0, assistPitchDeg: 0, captureBankDeg: 75, levelRateDeg: 120,
+        qnMax: [1.6, 5.5, 2.4], dryAccel: 10, abAccel: 4, stealth: { lockTime: 3, detectKm: 3 },
+        hardpoints: [
+          { name: 'gun', part: 'fuselageFwd', local: [0.75, 0.15, 3.6], store: 'cannon25' },
+          { name: 'podL', part: 'fuselageCenter', local: [0.55, -0.75, 0.8], store: 'aam' },
+          { name: 'podR', part: 'fuselageCenter', local: [-0.55, -0.75, 0.8], store: 'aam' },
+          { name: 'podL2', part: 'fuselageCenter', local: [1.05, -0.7, 0.2], store: 'aam' },
+          { name: 'podR2', part: 'fuselageCenter', local: [-1.05, -0.7, 0.2], store: 'aam' },
+          { name: 'bellyL', part: 'fuselageCenter', local: [0.45, -0.8, -1.4], store: 'guidedBomb' },
+          { name: 'bellyR', part: 'fuselageCenter', local: [-0.45, -0.8, -1.4], store: 'guidedBomb' },
+        ],
+      },
+    },
   },
 
   // ───────────────────────────── plane meshes (owner: src/plane/models) ─────────
   planeModels: {
     instrumentHz: 10, // cockpit instrument canvas redraw rate
     /** Recommended LOD switch distances (m from the camera): [LOD0→1, LOD1→2] — see PlaneVisual.lodForDistance. */
-    lodDistance: { prop: [70, 260], bizjet: [120, 480], airliner: [170, 750], jumbo: [200, 950] } as Record<'prop' | 'bizjet' | 'airliner' | 'jumbo', [number, number]>,
+    lodDistance: { prop: [70, 260], bizjet: [120, 480], airliner: [170, 750], jumbo: [200, 950], viper: [90, 420], hammerhead: [90, 420], wraith: [90, 420] } as Record<'prop' | 'bizjet' | 'airliner' | 'jumbo' | 'viper' | 'hammerhead' | 'wraith', [number, number]>,
+    /** P01: parked jets switch to the merged 1-draw-call LOD beyond this distance (m). */
+    parkedJetLod: [40, 90] as [number, number],
   },
 
   // ───────────────────────────── breakup & crashes (owner: src/plane/breakup) ───
   breakup: {
-    maxBodies: { prop: 8, bizjet: 16, airliner: 22, jumbo: 24 }, // hard cap of wreck bodies per plane (incl. the main body)
+    maxBodies: { prop: 8, bizjet: 16, airliner: 22, jumbo: 24, viper: 8, hammerhead: 10, wraith: 9 }, // hard cap of wreck bodies per plane (incl. the main body)
     lowQualityBodyScale: 0.75,
     keepMainFrac: 0.6, // the intact body survives a break if the cockpit/main component keeps ≥ this mass fraction
     debrisFrac: 0.012, // over budget: components lighter than this × plane mass become non-colliding debris
