@@ -1,0 +1,130 @@
+import type * as THREE from 'three';
+import type { CharacterHandle } from '../characters/types';
+
+/**
+ * H01 · Ki hero (owner T8): public API. `ctx.hero` (also `ctx.features.hero`) is Kestrel, the original ki martial
+ * artist: a kinematic flyer with a hero camera, punches, sonic booms, superhero landings. H02–H10 plug in as
+ * `HeroPower`s (`addPower`), each in its own `src/features/hero-*` folder. LOCAL coordinates everywhere.
+ */
+
+/** ground = walking / running / jumping · air = flying / hovering · knocked = H09's ragdoll-ish tumble only. */
+export type HeroMode = 'ground' | 'air' | 'knocked';
+export type HeroCamMode = 'chase' | 'far' | 'shoulder' | 'front' | 'orbit';
+export type HeroTargetKind = 'npc' | 'ragdoll' | 'car' | 'prop' | 'building' | 'plane' | 'piece' | 'ship' | 'animal' | 'creature' | 'volcano' | 'ground';
+
+/** What the crosshair points at (or the soft lock). The vectors are live objects: copy what you keep. */
+export interface HeroTarget {
+  kind: HeroTargetKind;
+  /** LOCAL hit point (soft locks: the target's centre). */
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+  /** Metres from the hero. */
+  distance: number;
+  /** Collider handle (number), sky plane id (kind 'plane' soft lock), or null. */
+  ref: unknown;
+  /** A soft lock (cone) rather than the raw crosshair ray. */
+  locked: boolean;
+  /** Short readable label for HUD / status ('car', 'Jumbo 2', 'building'…). */
+  label: string;
+}
+
+/** Live state (read-only for others; the vectors are reused every step). */
+export interface HeroState {
+  mode: HeroMode;
+  /** LOCAL body centre (pelvis, ~1 m above the feet when standing). */
+  readonly position: THREE.Vector3;
+  readonly velocity: THREE.Vector3;
+  /** Look yaw / pitch (rad): where the camera and the crosshair point. yaw 0 = +Z, pitch > 0 = up. */
+  yaw: number;
+  pitch: number;
+  /** |velocity| m/s. */
+  speed: number;
+  /** Metres above the ground / water under the hero (feet). */
+  agl: number;
+  boosting: boolean;
+  /** Seconds of dash left (0 = none). */
+  dash: number;
+  /** H04 form id ('base' until H04 lands). */
+  form: string;
+  /** Charging something (H02 beam, H07 orb). */
+  charging: boolean;
+  /** Holding something (H05). */
+  grabbing: boolean;
+  /** Seconds since the last superhero landing (the crouch reads it). */
+  landT: number;
+  /** True while supersonic (> 343 m/s). */
+  supersonic: boolean;
+}
+
+/** Hero actions a power may claim (press / release edges). `fire` / `alt` come from the X01 ki weapon. */
+export type HeroActionId = 'fire' | 'alt' | 'grab' | 'slam' | 'blink' | 'form1' | 'form2' | 'form3' | 'formNext' | 'orb' | 'puppet' | 'burst' | 'interact' | 'dash';
+
+/**
+ * H02–H10 plug-in. Powers run in registration order; the first `onAction` that returns true claims the action (H01's
+ * default is skipped). fixedUpdate runs after the controller's step, update after the body / camera.
+ */
+export interface HeroPower {
+  id: string;
+  fixedUpdate?(dt: number): void;
+  update?(dt: number): void;
+  onAction?(action: HeroActionId, phase: 'press' | 'release'): boolean;
+  /** R / Become away: drop what you hold, stop charging. */
+  onReset?(): void;
+  dispose?(): void;
+}
+
+/** A camera override for powers (beam aim, grab spin, cinematics): write the pose, return false to end it. */
+export type HeroCameraFn = (dt: number, out: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number }) => boolean;
+
+export interface IHero {
+  /** The player controls the hero right now. */
+  readonly active: boolean;
+  readonly state: Readonly<HeroState>;
+  /** The C01 body (null when the characters feature is off). */
+  readonly character: CharacterHandle | null;
+  /** What the crosshair points at (null = sky). */
+  readonly target: HeroTarget | null;
+  /** Register a power; returns its remover. */
+  addPower(p: HeroPower): () => void;
+  /** Speed multiplier of the current form (H04 sets it; 1 = base). */
+  powerScale(): number;
+  setPowerScale(owner: string, k: number | null): void;
+  /** A push from outside (blasts, H09 hits): velocity kick + a short tumble in the air. Never hurts. */
+  knock(v: THREE.Vector3): void;
+  /** Move the hero (LOCAL), optionally with a velocity (keeps the mode; agl < 0.5 → ground). */
+  teleport(pos: THREE.Vector3, vel?: THREE.Vector3): void;
+  cameraOverride(fn: HeroCameraFn | null): void;
+  /** An owner freezes the hero's movement input (cinematics, struggles); null-safe, ANDed. */
+  lockInput(owner: string, on: boolean): void;
+  /** F05 lightning: a bolt soaked up (k 0..1): aura flare + ki charge. */
+  charge(k: number): void;
+  /** LOCAL right-hand position (strings, beams, grabs). */
+  handPosition(out: THREE.Vector3): THREE.Vector3;
+  /** Agent / video maker: run a `hero …` sub-command (same words as the command). */
+  command(args: string[], raw: string): string;
+}
+
+declare module '../../game/contracts' {
+  interface PlayerModes {
+    hero: true;
+  }
+  interface GameContext {
+    /** H01 · the ki hero (feature 'hero'). Optional: the feature may be off. */
+    hero?: IHero;
+  }
+}
+
+declare module '../../game/features' {
+  interface FeatureMap {
+    hero: IHero;
+  }
+}
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** H01: the hero crossed 343 m/s (F15 draws the vapour cone + boom carpet from ctx.hero.state.velocity). LOCAL, shared temp. */
+    heroBoom: { position: THREE.Vector3; speed: number };
+    /** H01: the hero touched down (speed m/s at contact; > 40 = superhero landing). LOCAL, shared temp. */
+    heroLand: { position: THREE.Vector3; speed: number };
+  }
+}

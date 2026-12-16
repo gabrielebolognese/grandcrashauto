@@ -68,7 +68,9 @@ export interface HeroPlanesApi {
 }
 
 /** H01–H10 action events (declared here first; H01 extends the kinds). */
-export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppet' | 'puppetHit' | 'puppetLost';
+export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppet' | 'puppetHit' | 'puppetLost'
+  // H01: melee, flight and power moves (power = 0..1 how hard)
+  | 'jab' | 'kick' | 'takeoff' | 'dash' | 'smash' | 'burst' | 'blink' | 'slam' | 'aura' | 'blast';
 
 declare module '../../game/features' {
   interface FeatureMap {
@@ -79,6 +81,6 @@ declare module '../../game/features' {
 declare module '../../core/events' {
   interface GameEvents {
     /** A hero move happened (audio, director, stats). `position` LOCAL, shared temp: copy it. size = plane span (m). */
-    heroAction: { kind: HeroActionKind; position: THREE.Vector3; id?: number; size?: number; distance?: number };
+    heroAction: { kind: HeroActionKind; position: THREE.Vector3; id?: number; size?: number; distance?: number; power?: number };
   }
 }

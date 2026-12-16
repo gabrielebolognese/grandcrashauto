@@ -1,0 +1,891 @@
+import * as THREE from 'three';
+import { reportError } from '../../core/debugOverlay';
+import type { GameContext, HudButtonHandle } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import type { Handoff, Playable } from '../../game/registry';
+import type { WeaponDef, WeaponHost, WeaponMount } from '../weapons/types';
+import { flushHeroPending, runHeroCommand } from './agent';
+import { HERO } from './config';
+import { HIP, HeroController, type HeroIntent } from './Controller';
+import { HeroBody } from './HeroBody';
+import { HeroCamera } from './HeroCamera';
+import { HeroFx, KI } from './HeroFx';
+import { Melee, type MeleeHost } from './Melee';
+import { Targeting } from './Targeting';
+import type { HeroActionId, HeroCameraFn, HeroPower, HeroState, HeroTarget, IHero } from './types';
+
+const UP = new THREE.Vector3(0, 1, 0);
+const _c = new THREE.Vector3();
+const _v = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _h = (): Handoff => ({ position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true });
+
+/** Forms (H01 basic: a speed multiplier + the ki colour; H04 adds auras, cinematics, hair). */
+const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
+type Form = (typeof FORMS)[number];
+const FORM_SCALE: Record<Form, number> = { base: 1, gold: 1.6, blue: 2.4, violet: 3.6 };
+
+/** X01 weapon: Kestrel's fists (FIRE = punch / lunge / ki shot). Custom fire: the hero decides what it means. */
+function kiFists(sys: HeroSystem): WeaponDef {
+  return {
+    id: 'ki', name: 'Ki fists', icon: '👊', hosts: ['hero'], category: 'weird',
+    fire: { mode: 'auto', rate: 6, spreadRad: 0 },
+    alt: 'none', mag: 99999, reloadS: 0,
+    projectile: { kind: 'hitscan', speed: 900, life: 0.5, range: 600 },
+    hit: { kind: 'impact', radius: 3, impulse: 3000, fx: 'none' },
+    color: 0x8ff5ea, sound: 'none',
+    blurb: 'Punch what is close (jab, jab, kick), lunge to what is near, a ki shot at what is far.',
+    custom: () => sys.fire(),
+  };
+}
+
+/**
+ * H01 · KESTREL, the ki hero: feature system + IHero + the Playable (Become). Kinematic flight and footwork
+ * (HeroController), his own camera (HeroCamera), a C01 body (HeroBody), crosshair targeting, melee, the sonic boom,
+ * superhero landings, smash-through, and the plug-in point for H02–H10 (`addPower`). Feature slot postCamera, order −2:
+ * the camera is written after the rig and BEFORE the C01 pool uploads the body's matrix (no one-frame lag at Mach 1).
+ */
+export class HeroSystem implements FeatureSystem, IHero {
+  readonly name = 'hero';
+  readonly ctl: HeroController;
+  readonly cam: HeroCamera;
+  readonly body: HeroBody;
+  readonly fxs: HeroFx;
+  readonly melee: Melee;
+  readonly aim: Targeting;
+  readonly playable: Playable;
+  active = false;
+  private powers: HeroPower[] = [];
+  private scaleHolds = new Map<string, number>();
+  private locks = new Set<string>();
+  private form: Form = 'base';
+  private readonly intent: HeroIntent = { moveX: 0, moveY: 0, up: 0, down: 0, boost: false, jumpPress: false, jumpHeld: false };
+  private jumpLatch = false;
+  private upPrev = false;
+  private boostPrev = false;
+  private lastBoostT = -9;
+  private rigMode = '';
+  private hitStopT = 0;
+  private weaponPending = false;
+  private wasSupersonic = false;
+  private fireHeld = false;
+  private orbHeld = false;
+  private wasActive = false;
+  private lastBlastT = -9;
+  private readonly lastBlastAt = new THREE.Vector3();
+  private kiT = 0;
+  private hoH = _h();
+  private exitH = _h();
+  private offs: (() => void)[] = [];
+  private btns: HudButtonHandle[] = [];
+  private host: WeaponHost | null = null;
+  private readonly proxy = new THREE.Object3D();
+  private readonly center = new THREE.Vector3();
+  private readonly flip = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
+  /** Session counters (status). */
+  stats = { booms: 0, landings: 0, smashes: 0, maxSpeed: 0 };
+  /** The last superhero landing (status / video maker). */
+  lastLand = { speed: 0, at: new THREE.Vector3() };
+  private readonly mh: MeleeHost;
+
+  constructor(readonly ctx: GameContext) {
+    this.ctl = new HeroController(ctx);
+    this.cam = new HeroCamera(ctx);
+    this.body = new HeroBody(ctx);
+    this.fxs = new HeroFx(ctx);
+    this.melee = new Melee(ctx);
+    this.aim = new Targeting(ctx);
+    const sys = this;
+    this.mh = {
+      ctx,
+      get center() {
+        return sys.center;
+      },
+      get yaw() {
+        return sys.ctl.state.yaw;
+      },
+      get pitch() {
+        return sys.ctl.state.pitch;
+      },
+      strikeFx: (kind, at, dir, power, faceYaw) => this.strikeFx(kind, at, dir, power, faceYaw),
+      lungeTo: (p, then) => this.lungeTo(p, then),
+    };
+    this.playable = {
+      id: 'hero',
+      mode: 'hero',
+      enter: (h) => this.enter(h),
+      exit: () => this.exit(),
+      place: (h) => this.place(h),
+      handoff: (out) => this.handoffOut(out),
+      get focus() {
+        return sys.focusPoint();
+      },
+      explode: () => this.burst(),
+      reset: () => this.reset(),
+      interact: () => this.interact(),
+    };
+    this.registerInput();
+    ctx.hero = this;
+  }
+
+  // ───────────────────────────── IHero ─────────────────────────────
+  get state(): Readonly<HeroState> {
+    return this.ctl.state;
+  }
+  get character() {
+    return this.body.handle;
+  }
+  get target(): HeroTarget | null {
+    return this.aim.has ? this.aim.target : null;
+  }
+  addPower(p: HeroPower): () => void {
+    this.powers.push(p);
+    return () => {
+      const i = this.powers.indexOf(p);
+      if (i >= 0) this.powers.splice(i, 1);
+      try {
+        p.dispose?.();
+      } catch (err) {
+        reportError(`[hero] power ${p.id} dispose threw`, err);
+      }
+    };
+  }
+  powerScale(): number {
+    let k = FORM_SCALE[this.form];
+    for (const v of this.scaleHolds.values()) k = Math.max(k, v);
+    return k;
+  }
+  setPowerScale(owner: string, k: number | null): void {
+    if (k === null || !(k > 0)) this.scaleHolds.delete(owner);
+    else this.scaleHolds.set(owner, k);
+  }
+  knock(v: THREE.Vector3): void {
+    if (!this.active) return;
+    const s = this.ctl.state;
+    s.velocity.add(v);
+    if (s.mode === 'ground') this.ctl.toAir();
+    this.ctl.tumble = 0.4;
+    this.ctl.ap.on = false;
+    this.cam.shake(Math.min(0.8, v.length() / 40));
+  }
+  teleport(pos: THREE.Vector3, vel?: THREE.Vector3): void {
+    const g = this.ctl.floorAt(pos.x, pos.z);
+    const air = pos.y - HIP - g > 0.6;
+    this.ctl.place(pos, vel ?? null, air);
+    this.cam.snap();
+  }
+  cameraOverride(fn: HeroCameraFn | null): void {
+    this.cam.override = fn;
+    if (!fn) this.cam.snap();
+  }
+  lockInput(owner: string, on: boolean): void {
+    if (on) this.locks.add(owner);
+    else this.locks.delete(owner);
+  }
+  charge(k: number): void {
+    if (!this.active) return;
+    this.fxs.flare(this.center, Math.min(1, Math.max(0.2, k)), KI[this.form === 'base' ? 'blue' : this.form]);
+    this.cam.shake(0.3);
+    this.emitAction('aura', this.center, k);
+  }
+  handPosition(out: THREE.Vector3): THREE.Vector3 {
+    return this.body.hand(this.center, out);
+  }
+  command(args: string[], raw: string): string {
+    return runHeroCommand(this, args, raw);
+  }
+  get kiColor(): readonly number[] {
+    return KI[this.form];
+  }
+  get formName(): string {
+    return this.form;
+  }
+
+  // ───────────────────────────── lifecycle ─────────────────────────────
+  init(): void {
+    const ctx = this.ctx;
+    this.fxs.init();
+    const ev = ctx.events;
+    this.offs.push(
+      ev.on('originShift', ({ delta }) => {
+        this.ctl.shift(delta.x, delta.z);
+        this.cam.shift(delta.x, delta.z);
+        this.aim.shift(delta.x, delta.z);
+        this.center.x -= delta.x;
+        this.center.z -= delta.z;
+        this.lastLand.at.x -= delta.x;
+        this.lastLand.at.z -= delta.z;
+      }),
+      ev.on('blast', (e) => {
+        if (!this.active) return;
+        this.lastBlastT = ctx.engine.time;
+        this.lastBlastAt.copy(e.position);
+        if (!e.source.startsWith('hero')) this.blastKick(e.position, e.radius);
+      }),
+      // the legacy event right after a blast is the same explosion (F01 emits both): one kick
+      ev.on('explosion', (e) => {
+        if (!this.active) return;
+        if (ctx.engine.time - this.lastBlastT < 0.1 && e.position.distanceToSquared(this.lastBlastAt) < 4) return;
+        this.blastKick(e.position, e.radius);
+      }),
+      ev.on('stateChanged', ({ to }) => {
+        if (to !== 'driving') this.releaseHolds();
+      }),
+      ev.on('modeChanged', ({ mode }) => {
+        if (mode !== 'hero' && this.active) this.deactivate();
+      }),
+    );
+    // X01: the hero is a weapon host; FIRE / ALT / the wheel work as everywhere, and his first weapon is his fists
+    const w = ctx.weapons;
+    if (w) {
+      try {
+        w.registerWeapon(kiFists(this));
+        const mount = (name: string, x: number, y: number, z: number): WeaponMount => ({ name, local: new THREE.Vector3(x, y, z), dir: new THREE.Vector3(0, 0, 1) });
+        const host: WeaponHost = {
+          id: 'player.hero', kind: 'hero', team: 'player', object: this.proxy, aim: 'camera',
+          mounts: [mount('gun', -0.38, 0.32, 0.55), mount('pod', -0.32, 0.5, 0.3), mount('belly', 0, -0.9, 0)],
+          velocity: (out) => out.copy(this.ctl.state.velocity),
+          excludeBody: null,
+        };
+        this.host = host;
+        w.registerHostProvider('hero', () => {
+          if (!this.active || (ctx.game.mode as string) !== 'hero') return null;
+          this.proxy.position.copy(this.center);
+          this.proxy.quaternion.copy(ctx.engine.camera.quaternion).multiply(this.flip);
+          this.proxy.updateMatrixWorld(true);
+          return host;
+        });
+      } catch (err) {
+        reportError('[hero] weapon host failed', err);
+      }
+    }
+  }
+
+  dispose(): void {
+    for (const f of this.offs) f();
+    this.offs = [];
+    for (const b of this.btns) b.remove();
+    this.btns = [];
+    for (const p of this.powers) {
+      try {
+        p.dispose?.();
+      } catch {
+        /* power */
+      }
+    }
+    this.powers = [];
+    this.releaseHolds();
+    this.fxs.dispose();
+    this.body.dispose();
+    if (this.ctx.hero === this) this.ctx.hero = undefined;
+  }
+
+  // ───────────────────────────── input ─────────────────────────────
+  private registerInput(): void {
+    const { input, ui } = this.ctx;
+    const H = ['hero'] as const;
+    input.registerAction('hero.grab', { label: 'Grab / throw (nothing to grab: slam)', keys: ['KeyE'], pad: ['BRAKE'], touch: 'r3', modes: H });
+    input.registerAction('hero.slam', { label: 'Ground slam (in the air: meteor dive)', keys: ['KeyQ'], pad: ['SPECIAL1'], modes: H });
+    input.registerAction('hero.blink', { label: 'Blink to the crosshair', keys: ['KeyV'], pad: ['SPECIAL2'], touch: 'r4', modes: H });
+    input.registerAction('hero.form1', { label: 'Form: gold', keys: ['Digit1', 'Numpad1'], modes: H });
+    input.registerAction('hero.form2', { label: 'Form: blue', keys: ['Digit2', 'Numpad2'], modes: H });
+    input.registerAction('hero.form3', { label: 'Form: violet', keys: ['Digit3', 'Numpad3'], modes: H });
+    input.registerAction('hero.formNext', { label: 'Next form (hold: Sky Orb)', pad: ['SPECIAL3'], touch: 'r6', modes: H });
+    input.registerAction('hero.orb', { label: 'Sky Orb (hold)', keys: ['Digit4', 'Numpad4'], modes: H, kind: 'hold' });
+    input.registerAction('hero.puppet', { label: 'Puppet a plane (pick it on the map)', keys: ['KeyG'], pad: ['HORN'], modes: H });
+    const t = input.touch;
+    const add = (b: HudButtonHandle | null | undefined) => b && this.btns.push(b);
+    add(ui.addButton({ id: 'hero.up', slot: 'r1', label: 'UP', icon: '▲', modes: H, touchOnly: true, onHold: (d) => (t.up = d ? 1 : 0) }));
+    add(ui.addButton({
+      id: 'hero.boost', slot: 'r2', label: 'BOOST', icon: '⚡', modes: H, touchOnly: true, onHold: (d) => (t.boost = d),
+      active: () => this.ctl.state.dash > 0,
+    }));
+    add(ui.addButton({ id: 'hero.grab', slot: 'r3', label: 'SLAM', icon: '✊', modes: H, action: 'hero.grab', touchOnly: true }));
+    add(ui.addButton({ id: 'hero.blink', slot: 'r4', label: 'BLINK', icon: '✦', modes: H, action: 'hero.blink', touchOnly: true }));
+    add(ui.addButton({ id: 'hero.down', slot: 'r5', label: 'DOWN', icon: '▼', modes: H, touchOnly: true, onHold: (d) => (t.down = d ? 1 : 0) }));
+    add(ui.addButton({
+      id: 'hero.power', slot: 'r6', label: 'POWER', icon: '✴', modes: H, touchOnly: true, longPressMs: 450,
+      onPress: () => this.action('formNext'),
+      onLongPress: () => this.action('puppet'),
+      active: () => this.form !== 'base',
+    }));
+  }
+
+  /** Per frame: edges the fixed steps consume, registered actions, the double-tap dash, look. */
+  private readInput(realDt: number): void {
+    const { input } = this.ctx;
+    const st = input.state;
+    const s = this.ctl.state;
+    const locked = this.locks.size > 0;
+    // look (mouse: pointer lock; pad: right stick; touch: drag) — keyboard players without a lock turn with A / D
+    const k = HERO.lookK;
+    s.yaw -= st.lookX * k;
+    s.pitch -= st.lookY * k;
+    const keyTurn = !document.pointerLockElement && input.lastDevice === 'keyboard';
+    if (keyTurn && !locked) s.yaw -= st.moveX * HERO.keyTurn * realDt;
+    if (s.yaw > Math.PI) s.yaw -= Math.PI * 2;
+    else if (s.yaw < -Math.PI) s.yaw += Math.PI * 2;
+    const lim = s.mode === 'ground' ? 1.25 : 1.53;
+    s.pitch = Math.max(-lim, Math.min(lim, s.pitch));
+    const it = this.intent;
+    it.moveX = locked || keyTurn ? 0 : st.moveX;
+    it.moveY = locked ? 0 : st.moveY;
+    it.up = locked ? 0 : st.up;
+    it.down = locked ? 0 : st.down;
+    it.boost = !locked && st.boost;
+    const up = it.up > 0.5;
+    if (up && !this.upPrev) this.jumpLatch = true;
+    this.upPrev = up;
+    it.jumpHeld = up;
+    // BOOST double-tap = dash (keyboard Shift, pad A, phone BOOST)
+    if (st.boost && !this.boostPrev && !locked) {
+      const now = this.ctx.engine.time;
+      if (now - this.lastBoostT < 0.32) {
+        this.dash(HERO.dashS);
+        this.lastBoostT = -9;
+      } else this.lastBoostT = now;
+    }
+    this.boostPrev = st.boost;
+    // registered actions
+    if (input.pressed('hero.grab')) this.action('grab');
+    if (input.pressed('hero.slam')) this.action('slam');
+    if (input.pressed('hero.blink')) this.action('blink');
+    if (input.pressed('hero.form1')) this.action('form1');
+    if (input.pressed('hero.form2')) this.action('form2');
+    if (input.pressed('hero.form3')) this.action('form3');
+    if (input.pressed('hero.puppet')) this.action('puppet');
+    // pad SPECIAL3: tap = next form, held 0.45 s = Sky Orb
+    if (input.released('hero.formNext')) {
+      if (this.orbHeld) this.powerAction('orb', 'release');
+      else this.action('formNext');
+      this.orbHeld = false;
+    } else if (input.held('hero.formNext') && input.heldFor('hero.formNext') > 0.45 && !this.orbHeld) {
+      this.orbHeld = true;
+      this.action('orb');
+    }
+    input.pressed('hero.formNext');
+    if (input.pressed('hero.orb')) this.action('orb');
+    if (input.released('hero.orb')) this.powerAction('orb', 'release');
+    // FIRE release edge (X01 consumes the press: the hero sees it in fire())
+    const fh = input.held('weapon.fire');
+    if (!fh && this.fireHeld) this.powerAction('fire', 'release');
+    this.fireHeld = fh;
+  }
+
+  /** A power claims it, else H01's own meaning. */
+  action(a: HeroActionId): void {
+    if (this.powerAction(a, 'press')) return;
+    switch (a) {
+      case 'grab':
+      case 'slam':
+        this.slam();
+        break;
+      case 'blink':
+        this.blink();
+        break;
+      case 'form1':
+        this.setForm(this.form === 'gold' ? 'base' : 'gold');
+        break;
+      case 'form2':
+        this.setForm(this.form === 'blue' ? 'base' : 'blue');
+        break;
+      case 'form3':
+        this.setForm(this.form === 'violet' ? 'base' : 'violet');
+        break;
+      case 'formNext':
+        this.setForm(FORMS[(FORMS.indexOf(this.form) + 1) % FORMS.length]);
+        break;
+      case 'orb':
+        this.fxs.flare(this.center, 0.8, this.kiColor);
+        this.body.handle?.play('raiseOrb', 0.2);
+        this.ctx.events.emit('toast', { text: '🌕 Sky Orb: hold to gather (H07 brings the orb itself)', ms: 1600 });
+        break;
+      case 'puppet': {
+        const hp = this.ctx.features.heroPlanes;
+        if (!hp || !hp.pickPlane()) this.ctx.events.emit('toast', { text: '🪄 Puppet: no plane to pick right now', ms: 1600 });
+        break;
+      }
+      case 'burst':
+        this.burst();
+        break;
+      default:
+        break;
+    }
+  }
+
+  private powerAction(a: HeroActionId, phase: 'press' | 'release'): boolean {
+    for (const p of this.powers) {
+      try {
+        if (p.onAction?.(a, phase)) return true;
+      } catch (err) {
+        reportError(`[hero] power ${p.id} onAction(${a}) threw`, err);
+      }
+    }
+    return false;
+  }
+
+  /** X01 ki weapon custom fire (FIRE held = 6 per second). */
+  fire(): void {
+    if (!this.active) return;
+    if (this.ctl.ap.on && this.ctl.ap.onArrive) return; // mid-lunge: the punch lands on arrival
+    if (this.powerAction('fire', 'press')) return;
+    if (this.melee.fire(this.mh, true)) return;
+    this.kiShot();
+  }
+
+  // ───────────────────────────── per step / frame ─────────────────────────────
+  fixedUpdate(dt: number): void {
+    if (!this.active || (this.ctx.game.mode as string) !== 'hero') return;
+    const it = this.intent;
+    it.jumpPress = this.jumpLatch;
+    this.jumpLatch = false;
+    const s = this.ctl.state;
+    const v0 = s.speed;
+    this.ctl.step(dt, it, this.powerScale());
+    this.afterStep(v0);
+    for (const p of this.powers) {
+      try {
+        p.fixedUpdate?.(dt);
+      } catch (err) {
+        reportError(`[hero] power ${p.id} fixedUpdate threw`, err);
+      }
+    }
+  }
+
+  update(dt: number, alpha: number): void {
+    const ctx = this.ctx;
+    const realDt = ctx.engine.realDt;
+    if (this.hitStopT > 0) {
+      this.hitStopT -= realDt;
+      if (this.hitStopT <= 0) ctx.game.holdTimeScale('hero.hitstop', null);
+    }
+    if (!this.active) return;
+    if ((ctx.game.mode as string) !== 'hero') {
+      this.deactivate();
+      return;
+    }
+    this.readInput(realDt);
+    flushHeroPending(this);
+    // C cycles the hero camera: the rig's own cycle runs under it, its mode change is our cue
+    const rm = ctx.cameraRig.mode;
+    if (this.rigMode && rm !== this.rigMode && rm !== 'cinematic' && rm !== 'showcase') {
+      const m = this.cam.cycle();
+      ctx.events.emit('toast', { text: `🎥 ${m}`, ms: 900 });
+    }
+    this.rigMode = rm;
+    const s = this.ctl.state;
+    // autopilot flights (video maker): the look eases along the flight so the camera rides behind
+    const ap = this.ctl.ap;
+    if (ap.on && s.speed > 12 && !ctx.input.state.lookX && !ctx.input.state.lookY) {
+      const v = s.velocity;
+      const hd = Math.atan2(v.x, v.z);
+      let dy = hd - s.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      const k = 1 - Math.exp(-realDt * 2.5);
+      s.yaw += dy * k;
+      const climb = Math.asin(Math.max(-1, Math.min(1, v.y / s.speed)));
+      s.pitch += (climb * 0.7 - 0.12 - s.pitch) * k;
+    }
+    this.center.lerpVectors(this.ctl.prev, this.ctl.curr, Math.min(1, Math.max(0, alpha)));
+    this.body.update(dt, this.center, s, this.ctl);
+    this.cam.update(realDt, this.center, s);
+    this.fxs.update(dt, this.center, s.velocity);
+    this.fxs.wake(dt, this.center, s.velocity, s.speed, s.agl);
+    this.aim.update(realDt, this.center);
+    // first frame X01 sees the hero: fists in hand
+    if (this.weaponPending && ctx.weapons?.host?.kind === 'hero') {
+      this.weaponPending = false;
+      if (ctx.weapons.current?.id !== 'ki') ctx.weapons.select('ki');
+    }
+    if (s.speed > this.stats.maxSpeed) this.stats.maxSpeed = s.speed;
+    this.kiT -= dt;
+    for (const p of this.powers) {
+      try {
+        p.update?.(dt);
+      } catch (err) {
+        reportError(`[hero] power ${p.id} update threw`, err);
+      }
+    }
+  }
+
+  /** What the step did: take-off ring, landing crater, smash-through damage, the sound barrier. */
+  private afterStep(v0: number): void {
+    const ctx = this.ctx;
+    const s = this.ctl.state;
+    const ev = this.ctl.ev;
+    if (ev.tookOff) {
+      if (s.agl < 3) this.fxs.takeoff(ev.takeoffAt, 1);
+      this.cam.shake(0.35);
+      this.cam.punch(5);
+      this.emitAction('takeoff', ev.takeoffAt, 1);
+    }
+    for (let i = 0; i < ev.smashes; i++) {
+      const at = ev.smashAt[i];
+      const sp = Math.max(v0, s.speed / HERO.keepSpeed);
+      try {
+        ctx.damage?.apply({ position: at, radius: Math.min(45, 3 + sp / 40), impulse: Math.min(80, 6 + sp / 12), kind: 'impact', source: 'hero.smash', sourceRef: this, collider: ev.smashCol[i], dir: _v.copy(s.velocity).normalize(), normal: ev.smashN[i] });
+      } catch (err) {
+        reportError('[hero] smash damage failed', err);
+      }
+      // a car in the way is thrown, not just dented
+      const tag = ctx.physics.tagOf(ev.smashCol[i]);
+      if (tag?.kind === 'parkedCar') this.melee.hitCar(ev.smashCol[i], at, _v, true);
+      this.fxs.smash(at, ev.smashN[i], sp);
+      this.cam.shake(Math.min(0.7, 0.25 + sp / 900));
+      this.stats.smashes++;
+      this.emitAction('smash', at, Math.min(1, sp / 400));
+    }
+    if (ev.landed) {
+      const sp = ev.landSpeed;
+      if (ev.water === ev.water) {
+        ctx.fx.splash?.({ position: ev.landAt, velocity: _v.set(0, -sp, 0), size: Math.min(14, 2 + sp / 30) });
+        this.cam.shake(Math.min(0.8, sp / 250));
+      } else if (sp > HERO.landSpeed) {
+        this.fxs.landing(ev.landAt, ev.landNormal, sp, this);
+        this.cam.shake(Math.min(1, 0.4 + sp / 500));
+        this.cam.punch(Math.min(12, 4 + sp / 60));
+        if (sp > 160) ctx.game.slowMo(0.3, Math.min(1.4, 0.6 + sp / 900));
+        this.stats.landings++;
+        this.lastLand.speed = sp;
+        this.lastLand.at.copy(ev.landAt);
+      } else if (sp > 6) this.fxs.takeoff(ev.landAt, 0.35);
+      ctx.events.emit('heroLand', { position: ev.landAt, speed: sp });
+    }
+    if (ev.bump > 8) this.cam.shake(Math.min(0.4, ev.bump / 60));
+    // the sound barrier, once per crossing
+    if (s.supersonic && !this.wasSupersonic) {
+      this.fxs.boom(this.ctl.curr, s.velocity, s.agl);
+      this.cam.shake(0.55);
+      this.cam.punch(8);
+      this.stats.booms++;
+      ctx.events.emit('heroBoom', { position: this.ctl.curr, speed: s.speed });
+    }
+    this.wasSupersonic = s.speed > 330 ? s.supersonic || this.wasSupersonic : false;
+  }
+
+  // ───────────────────────────── moves ─────────────────────────────
+  /** Dash: instant top speed along the look (or the stick) for `sec` s, with a crack. */
+  dash(sec: number): void {
+    const s = this.ctl.state;
+    if (s.mode === 'ground') this.ctl.takeOff(8);
+    s.dash = sec;
+    const cp = Math.cos(s.pitch);
+    _v.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
+    const sp = Math.max(s.speed, HERO.dash * this.powerScale() * 0.75);
+    s.velocity.copy(_v).multiplyScalar(sp);
+    this.cam.punch(10);
+    this.cam.shake(0.3);
+    this.fxs.flare(this.center, 0.5, this.kiColor);
+    this.emitAction('dash', this.center, 1);
+  }
+
+  /** Q / E (nothing to grab) / r3: in the air a meteor dive into a superhero landing; on the ground a stomp. */
+  slam(): void {
+    const s = this.ctl.state;
+    if (s.mode !== 'ground' && s.agl > 3) {
+      const ap = this.ctl.ap;
+      ap.on = true;
+      ap.land = true;
+      ap.hasTarget = false;
+      ap.speed = Math.max(HERO.boost * 1.5, Math.min(HERO.dash * this.powerScale(), s.speed + s.agl * 0.6));
+      s.velocity.set(s.velocity.x * 0.2, -Math.max(30, s.speed * 0.5), s.velocity.z * 0.2);
+      this.fxs.flare(this.center, 0.6, this.kiColor);
+      this.emitAction('slam', this.center, 1);
+      return;
+    }
+    // stomp: a ki ring at the feet
+    _a.set(this.center.x, this.ctl.support, this.center.z);
+    this.fxs.takeoff(_a, 1.4);
+    this.fxs.ringPush(_a, 14, 9, 0.9);
+    const ctx = this.ctx;
+    try {
+      ctx.npcs.ragdollBlast?.(_a, 12, 12);
+      ctx.ragdolls?.impulseAt(_a, 12, 12, 0.7);
+      ctx.damage?.apply({ position: _a, radius: 5, impulse: 12, kind: 'impact', source: 'hero.slam', sourceRef: this });
+    } catch (err) {
+      reportError('[hero] stomp failed', err);
+    }
+    this.body.hit('uppercut');
+    this.cam.shake(0.6);
+    this.cam.punch(6);
+    this.emitAction('slam', _a, 0.7);
+  }
+
+  /** V / r4: vanish and reappear where the crosshair points (≤ 600 m), a little short of it. */
+  blink(): void {
+    const s = this.ctl.state;
+    const cam = this.ctx.engine.camera;
+    cam.getWorldDirection(_v);
+    this.aim.update(0, this.center, true);
+    let dist = 120;
+    if (this.aim.has) dist = Math.min(600, Math.max(4, this.aim.target.point.distanceTo(this.center) - 3));
+    _a.copy(this.center);
+    _b.copy(this.center).addScaledVector(_v, dist);
+    const g = this.ctl.floorAt(_b.x, _b.z);
+    if (_b.y < g + HIP + 0.3) _b.y = g + HIP + 0.3;
+    this.fxs.streak(_a, _b, this.kiColor);
+    this.fxs.flare(_a, 0.4, this.kiColor);
+    const air = s.mode !== 'ground' || _b.y - HIP - g > 0.8;
+    this.ctl.place(_b, s.velocity, air);
+    this.center.copy(_b);
+    this.fxs.flare(_b, 0.5, this.kiColor);
+    this.cam.snap();
+    this.cam.punch(7);
+    this.emitAction('blink', _b, 1);
+  }
+
+  /** 1 / 2 / 3, pad SPECIAL3, POWER: forms (H01: the ki colour + a speed multiplier; H04 adds the rest). */
+  setForm(f: Form): void {
+    if (f === this.form) return;
+    this.form = f;
+    this.ctl.state.form = f;
+    this.fxs.flare(this.center, f === 'base' ? 0.4 : 1, this.kiColor);
+    this.cam.shake(f === 'base' ? 0.15 : 0.5);
+    this.cam.punch(f === 'base' ? 3 : 9);
+    this.emitAction('aura', this.center, f === 'base' ? 0.3 : 1);
+    this.ctx.events.emit('toast', { text: f === 'base' ? '✴ Base form' : `✴ ${f[0].toUpperCase()}${f.slice(1)} form · ×${FORM_SCALE[f]} speed`, ms: 1300 });
+  }
+
+  /** X / 💥 / pad Y tap: a ki burst all around (never hurts Kestrel). */
+  burst(): void {
+    if (!this.active) return;
+    const ctx = this.ctx;
+    const c = this.center;
+    this.fxs.flare(c, 1, this.kiColor);
+    this.fxs.ringPush(c, 22, 14, 0.7);
+    try {
+      ctx.damage?.apply({ position: c, radius: 16, impulse: 18, kind: 'explosion', source: 'hero.burst', sourceRef: this });
+      ctx.npcs.ragdollBlast?.(c, 24, 16);
+      ctx.ragdolls?.impulseAt(c, 24, 16, 0.6);
+      ctx.features.shockwave?.spawn({ position: c, tier: 'medium', strength: 0.8, inner: 22, source: 'hero.burst', pure: true, damage: false, airOnly: this.ctl.state.agl > 40 });
+    } catch (err) {
+      reportError('[hero] burst failed', err);
+    }
+    this.cam.shake(0.8);
+    this.cam.punch(10);
+    this.emitAction('burst', c, 1);
+  }
+
+  /** H01 fallback for a far FIRE (H02 brings real ki blasts): a ki ray to the crosshair, a ring + D01 at the end. */
+  private kiShot(): void {
+    if (this.kiT > 0) return;
+    this.kiT = 0.12;
+    const ctx = this.ctx;
+    this.aim.update(0, this.center, true);
+    const hand = this.body.hand(this.center, _a);
+    if (this.aim.has && this.aim.target.distance < 600) _b.copy(this.aim.target.point);
+    else {
+      ctx.engine.camera.getWorldDirection(_v);
+      _b.copy(hand).addScaledVector(_v, 300);
+    }
+    this.fxs.streak(hand, _b, this.kiColor);
+    this.body.hit(Math.random() < 0.5 ? 'jabL' : 'jabR');
+    if (this.aim.has && this.aim.target.distance < 600) {
+      _v.subVectors(_b, hand).normalize();
+      this.fxs.punch(_b, _v, 0.8, this.kiColor);
+      try {
+        ctx.damage?.apply({ position: _b, radius: 3.5, impulse: 9, kind: 'impact', source: 'hero.ki', dir: _v });
+        if (this.aim.target.kind === 'car' && typeof this.aim.target.ref === 'number') this.melee.hitCar(this.aim.target.ref, _b, _v, false);
+        ctx.npcs.ragdollHit?.(_b.x, _b.y, _b.z, 2.2, _v.x * 18, 7, _v.z * 18);
+        ctx.ragdolls?.impulseAt(_b, 2.5, 14, 0.6);
+      } catch (err) {
+        reportError('[hero] ki shot failed', err);
+      }
+    }
+    this.emitAction('blast', hand, 0.5);
+  }
+
+  private strikeFx(kind: 'jab' | 'kick', at: THREE.Vector3, dir: THREE.Vector3, power: number, faceYaw: number): void {
+    const n = this.melee.punches % 2;
+    this.body.hit(kind === 'kick' ? 'kick' : n === 1 ? 'jabL' : 'jabR', faceYaw);
+    this.fxs.punch(at, dir, power, this.kiColor);
+    this.cam.shake(kind === 'kick' ? 0.45 : 0.28);
+    this.cam.punch(kind === 'kick' ? 6 : 3.5);
+    // hit-stop: a beat of near-freeze on contact (real time)
+    this.ctx.game.holdTimeScale('hero.hitstop', 0.06);
+    this.hitStopT = HERO.hitStop * (kind === 'kick' ? 1.6 : 1);
+    this.emitAction(kind, at, power);
+  }
+
+  /** The melee host (agent punches). */
+  get meleeHost(): MeleeHost {
+    return this.mh;
+  }
+
+  /** Fly to a point at lunge speed, then call back (punch on arrival). */
+  lungeTo(p: THREE.Vector3, then: () => void): void {
+    const ap = this.ctl.ap;
+    if (this.ctl.state.mode === 'ground') this.ctl.toAir();
+    ap.on = true;
+    ap.land = false;
+    ap.hasTarget = true;
+    ap.target.copy(p);
+    ap.agl = -1;
+    ap.speed = HERO.lungeSpeed * Math.sqrt(this.powerScale());
+    ap.arriveR = 1.2;
+    ap.onArrive = () => {
+      then();
+      // back on the ground if the target stood there
+      const s = this.ctl.state;
+      const floor = this.ctl.floorUnder();
+      if (s.position.y - HIP - floor < 1.6) {
+        this.ctl.place(s.position, null, false);
+      }
+    };
+    this.emitAction('dash', this.center, 0.4);
+  }
+
+  private blastKick(at: THREE.Vector3, radius: number): void {
+    const d = this.center.distanceTo(at);
+    const reach = Math.max(6, radius * 1.6);
+    if (d > reach) return;
+    _v.subVectors(this.center, at);
+    if (_v.lengthSq() < 1e-4) _v.set(0, 1, 0);
+    _v.normalize();
+    _v.y += 0.5;
+    _v.normalize().multiplyScalar(Math.min(45, (radius * 3) / (d + 2)) * (1 - d / reach));
+    if (_v.lengthSq() > 4) this.knock(_v);
+  }
+
+  private emitAction(kind: 'jab' | 'kick' | 'takeoff' | 'dash' | 'smash' | 'burst' | 'blink' | 'slam' | 'aura' | 'blast', at: THREE.Vector3, power: number): void {
+    this.ctx.events.emit('heroAction', { kind, position: at, power });
+  }
+
+  // ───────────────────────────── Playable ─────────────────────────────
+  private enter(h: Handoff): void {
+    const ctx = this.ctx;
+    const air = !h.grounded && h.agl > 2;
+    _c.copy(h.position);
+    _v.copy(h.velocity);
+    if (air) {
+      // out of a plane: above it, clear of the fin; out of a falling car: right there
+      if (h.agl > 50 && _v.length() > 40) _c.y += 22;
+      _v.multiplyScalar(HERO.becomeKeep);
+    } else {
+      // step out beside what you drove (left = +X at yaw 0)
+      if (h.agl < 3) {
+        _c.x += Math.cos(h.yaw) * 2.6;
+        _c.z -= Math.sin(h.yaw) * 2.6;
+      }
+      _v.y = 0;
+      const hs = _v.length();
+      if (hs > HERO.run) _v.multiplyScalar(HERO.run / hs);
+    }
+    this.ctl.place(_c, _v, air);
+    const s = this.ctl.state;
+    s.yaw = h.yaw;
+    s.pitch = air ? 0 : -0.12;
+    this.ctl.bodyYaw = h.yaw;
+    this.ctl.ap.on = false;
+    this.center.copy(s.position);
+    this.active = true;
+    this.wasActive = true;
+    this.wasSupersonic = s.velocity.length() > 343;
+    this.body.show(true, h.yaw);
+    this.cam.mode = this.cam.mode === 'front' || this.cam.mode === 'orbit' ? 'chase' : this.cam.mode;
+    this.cam.snap();
+    this.rigMode = ctx.cameraRig.mode;
+    this.weaponPending = true;
+    this.jumpLatch = false;
+    this.upPrev = this.boostPrev = false;
+    ctx.features.heroPlanes?.setAnchor((out) => {
+      if (!this.active) return false;
+      this.body.hand(this.center, out);
+      return true;
+    });
+    this.fxs.flare(this.center, 0.6, this.kiColor);
+    this.emitAction('aura', this.center, 0.5);
+  }
+
+  private exit(): Handoff {
+    const out = this.handoffOut(this.exitH);
+    this.deactivate();
+    return out;
+  }
+
+  /** Control went elsewhere: hide, drop holds, forget the autopilot. */
+  private deactivate(): void {
+    if (!this.wasActive && !this.active) return;
+    this.active = false;
+    this.wasActive = false;
+    this.body.show(false, 0);
+    this.ctl.ap.on = false;
+    this.cam.override = null;
+    this.releaseHolds();
+    for (const p of this.powers) {
+      try {
+        p.onReset?.();
+      } catch (err) {
+        reportError(`[hero] power ${p.id} onReset threw`, err);
+      }
+    }
+    this.ctx.features.heroPlanes?.setAnchor(null);
+    const t = this.ctx.input.touch;
+    t.up = t.down = 0;
+    t.boost = false;
+  }
+
+  private releaseHolds(): void {
+    this.ctx.game.holdTimeScale('hero.hitstop', null);
+    this.hitStopT = 0;
+  }
+
+  private place(h: Handoff): void {
+    const air = !h.grounded && h.agl > 1;
+    this.ctl.place(h.position, h.velocity, air);
+    const s = this.ctl.state;
+    s.yaw = h.yaw;
+    s.pitch = air ? Math.max(-0.5, Math.min(0.3, h.pitch)) : -0.12;
+    this.ctl.ap.on = false;
+    this.center.copy(s.position);
+    this.cam.snap();
+  }
+
+  handoffOut(out: Handoff): Handoff {
+    const s = this.ctl.state;
+    out.position.copy(this.active ? this.center : s.position);
+    out.velocity.copy(s.velocity);
+    out.yaw = s.mode !== 'ground' && s.speed > 5 ? Math.atan2(s.velocity.x, s.velocity.z) : s.yaw;
+    out.pitch = s.pitch;
+    out.agl = s.agl;
+    out.grounded = s.mode === 'ground' && this.ctl.grounded;
+    return out;
+  }
+
+  private focusPoint(): THREE.Vector3 | null {
+    if (!this.active) return null;
+    const cf = this.ctx.features.heroPlanes?.camFocus;
+    if (cf && this.ctl.state.mode !== 'ground') return cf;
+    return this.center;
+  }
+
+  /** R: the hero stays the hero, hovering 2 m above the nearest road. */
+  private reset(): void {
+    const ctx = this.ctx;
+    const pose = ctx.world.findRespawn(this.center, this.ctl.state.yaw);
+    ctx.ui.fade(() => {
+      _c.set(pose.position.x, pose.position.y + 2 + HIP, pose.position.z);
+      this.ctl.place(_c, null, true);
+      this.ctl.state.yaw = pose.yaw;
+      this.ctl.state.pitch = 0;
+      this.center.copy(_c);
+      this.cam.snap();
+      for (const p of this.powers) p.onReset?.();
+    });
+  }
+
+  /** F: next to your car = get in (H06 adds boarding planes / ships). */
+  private interact(): boolean {
+    const ctx = this.ctx;
+    if (this.powerAction('interact', 'press')) return true;
+    const v = ctx.vehicle;
+    if (v.active && !v.state.exploded && v.state.position.distanceTo(this.center) < 7) {
+      void ctx.control.become('car');
+      return true;
+    }
+    ctx.events.emit('toast', { text: '🚗 F next to your car gets you in · "become car" brings it here', ms: 1800 });
+    return false;
+  }
+}

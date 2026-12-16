@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 213 · 2026-12-16
+Endpoint version: 214 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1657,6 +1657,62 @@ Filmable scenes:
 - **Same moment, twice** (~10 s): `sunset; weather storm; car; bookmark save storm run; wait 1; teleport random;
   wait 3; bookmark load storm run; wait 5` (warp away, then the bookmark drops you back into the storm).
 
+### H01 · Ki hero (Kestrel)
+
+**KESTREL, an original ki martial artist you can become anytime** (god menu → Become → Characters, `become hero`, or
+the `hero` command): dark-teal hair swept back, a sleeveless charcoal top, a coral sash, white-wrapped forearms, sand
+trousers with black shin wraps. On foot he walks (7 m/s), runs (16 m/s with boost) and jumps; **hold UP 0.25 s and he
+launches into the sky with a crack and a ring of dust**. Flying he goes **where you look**: cruise 45 m/s, boost 140,
+**double-tap boost = DASH 420 m/s for 2.5 s** (instant, a crack). Above 200 m/s he turns at ≤ 120°/s. Ceiling 12 km.
+Forms (H01 basic, H04 adds the auras): gold × 1.6 · blue × 2.4 · **violet × 3.6 (dash ≈ 1500 m/s)**.
+
+- **Sound barrier**: crossing 343 m/s = a white **vapour cone**, a shock ring, a double-crack boom, windows below shatter
+  (`heroBoom` event; F15 adds the boom carpet).
+- **Smash through**: faster than 60 m/s he goes THROUGH walls, towers, cars and planes (D01 impact radius 3 + v/40,
+  dust + chips at the hole) keeping 70 % of his speed. He never tunnels into terrain, even at 1500 m/s.
+- **Superhero landing**: hitting the ground faster than 40 m/s = a crater (scorch, chips, a dust wall racing outward,
+  a rubble rim when fast), **cars flipped in a ring of 10 + v/8 m**, the crowd ragdolled outward, an F02 shockwave,
+  slow-mo above 160 m/s. Ctrl / DOWN near the ground eases him down softly instead.
+- **Punch** (FIRE: the X01 weapon "Ki fists", Kestrel's first weapon): a target within 3.5 m and 70° = jab, jab, kick
+  (hit-stop, a ki ring). People fly as ragdolls at 25 m/s, **cars take mass × 22 m/s and roll down the street**
+  (traffic wakes up first), buildings / props take a D01 impact. Something within 45 m in front: he **lunges** to it
+  first. Far away: a teal **ki shot** to the crosshair (H02 brings real ki blasts). The wheel still has every gun.
+- **Speed draws the world** (surprise): above 200 m/s within 15 m of the ground he tears up dust and leaves, parked cars
+  rock, people are bowled over, trees fall in his wake.
+- Blasts push him (a tumble), never hurt him. **R** = hover 2 m above the nearest road. **X / 💥 = ki burst** (D01 +
+  F02 ring, people and cars thrown). **F** next to your car = get in. **C** = chase / far / shoulder camera.
+- Become from anything: from a car he steps out beside it; **from a plane in flight he appears 22 m above it** with
+  30 % of its speed (`hero dash` gets it back); the plane flies on empty (G03 leave-behind).
+
+Controls: PC WASD · mouse look (click to lock; without lock A/D turn) · Space up / jump (hold = take off) · Ctrl down ·
+Shift boost, double-tap dash · left mouse / J punch · E or Q slam (in the air: meteor dive into a landing) · V blink to
+the crosshair · 1/2/3 forms · hold 4 Sky Orb (H07) · G puppet a plane (H05 map pick) · X burst. Pad: sticks, RT up,
+LT down, A boost (double-tap dash), FIRE, B / D-pad ← slam, D-pad → blink, D-pad ↑ next form (hold: orb), L3 puppet,
+Y burst. Phone: stick + drag look, FIRE, ▲ UP, BOOST, SLAM, BLINK, ▼ DOWN, POWER (tap next form, long-press puppet).
+
+| Command | Effect |
+|---|---|
+| `hero` | become Kestrel right here (from a plane: above it, 30 % of its speed) |
+| `hero at downtown agl 600` · `hero at 1200 -800 agl 300` | teleport as the hero (G02 warp), hovering N m up (no agl = standing) |
+| `hero fly n` · `hero fly 135 speed 300` · `hero fly e agl 20` | autopilot on a heading (n/e/s/w or degrees, 0 = north), m/s, hold N m above the ground |
+| `hero fly to park speed 420` · `hero fly to 1200 -800` | fly to a place (or absolute X Z) and hover above it; the camera rides behind |
+| `hero stop` | hover |
+| `hero dash` · `hero dash 4` | dash where he looks (420 m/s, × form) for N s |
+| `hero land` | dive straight down (agl × 0.35 m/s, ≤ 450) into a superhero landing |
+| `hero look nearest plane` · `hero look nearest car` · `hero look park` · `hero look 100 50 -300` | aim the look / camera |
+| `hero punch nearest car` · `hero punch nearest person` | lunge (≤ 220 m) and punch: the car rolls away / the person flies |
+| `hero cam chase` · `far` · `shoulder` · `front` · `orbit` | the hero camera |
+| `hero form gold` · `blue` · `violet` · `base` | forms (speed × 1.6 / 2.4 / 3.6) |
+| `hero burst` · `hero blink` · `hero slam` | ki burst · blink to the crosshair · stomp / meteor dive |
+| `hero status` | `{ active, mode, form, pos, speed, agl, dash, supersonic, target, autopilot, cam, booms, landings, lastLanding, smashes, punches, maxSpeed }` |
+
+`gca.json().features.hero` = the same object (`mode` is `air` after take-off, `ground` after landing; `speed` > 343
+during a dash). Commands typed while a teleport warp runs wait for it to land.
+
+**Scene "Meteor hero":** `day; hero at downtown agl 1500; wait 3; hero fly to park speed 420; wait 6; hero land; wait 8`
+(dive, boom + vapour cone, landing crater with cars flipped in a ring).
+**Scene "Car bowling":** `day; teleport downtown; hero; wait 1; hero punch nearest car; wait 1.5; hero punch nearest car; wait 4`.
+
 ### H05 · Puppet strings (Hero vs planes, slice C)
 
 **Violet ki strings take any plane in the sky and fly it into anything.** Pick a sky plane (any of the hundreds of
@@ -3162,6 +3218,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v214 · 2026-12-16:** New playable hero (Become → Characters, or the command 'hero'): fly where you look, double-tap boost to dash through the sound barrier (vapour cone + boom), punch cars down the street (FIRE), smash through towers and dive into superhero landings (Q). Try: hero at downtown agl 1500; hero fly to park speed 420; hero land
 
 - **v213 · 2026-12-16:** D03 structural collapse: spawn a 120 m smoking brick chimney (Spawn menu or 'collapse spawn chimney ahead 80'), blast or ram one side of its base and it hinges over away from you, crushes whatever it sweeps through and lands in drivable pieces under a dust wall; 'collapse spawn column 1000' fells a 1 km test column.
 

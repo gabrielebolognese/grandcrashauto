@@ -15,6 +15,7 @@ import { TrafficSounds } from './cine/TrafficSounds';
 import { WeaponSounds } from './cine/WeaponSounds';
 import { emptyBank, toBuffer, type BakeKind, type SfxBank } from './bakes';
 import { EngineSound } from './EngineSound';
+import { HeroWind } from './HeroWind';
 import { Mixer, type DuckState } from './Mixer';
 import { PlaneSounds } from './PlaneSounds';
 import { Sfx, type Held } from './Sfx';
@@ -64,6 +65,8 @@ export class Audio implements IAudio {
   private concert: ConcertSound | null = null;
   private stageV = new THREE.Vector3();
   private plane: PlaneSounds | null = null;
+  /** H01: wind rush while you are the ki hero. */
+  private heroWind: HeroWind | null = null;
   private weather: WeatherSounds | null = null;
   /** F11 slice 1: R04 traffic horn waves + pileup crunches (IAudio.cineTraffic: `sound` command, agent state). */
   cineTraffic: TrafficSounds | null = null;
@@ -181,6 +184,20 @@ export class Audio implements IAudio {
       if (e.kind === 'puppet') s.kiString('take', 0.8);
       else if (e.kind === 'puppetHit') s.kiString('snap', 0.85, 0.3);
       else if (e.kind === 'puppetLost') s.kiString('lost', 0.6);
+      // H01 the ki hero: punches, take-off cracks, smashes, bursts, blinks, ki flares
+      else if (e.kind === 'jab' || e.kind === 'kick') s.heroPunch(e.position, e.power ?? 0.6, e.kind === 'kick');
+      else if (e.kind === 'takeoff' || e.kind === 'dash') s.heroCrack(e.position, e.power ?? 1);
+      else if (e.kind === 'smash') s.heavyCrash(e.position, Math.min(1, 0.4 + (e.power ?? 0.5)));
+      else if (e.kind === 'burst') s.bang(e.position, 10);
+      else if (e.kind === 'slam') s.slam(e.position, 1.1, true);
+      else if (e.kind === 'blink') s.heroBlink(e.position);
+      else if (e.kind === 'aura') s.kiString('take', 0.5 + 0.4 * (e.power ?? 0.5));
+      else if (e.kind === 'blast') s.heroBlink(e.position);
+    });
+    ev.on('heroBoom', (e) => this.live()?.sonicBoom(e.position, Math.min(1.3, e.speed / 343)));
+    ev.on('heroLand', (e) => {
+      if (e.speed > 40) this.later(e.position, (p) => this.sfx?.heroLand(p, e.speed));
+      else if (e.speed > 6) this.live()?.slam(e.position, Math.min(1, e.speed / 30), false);
     });
     ev.on('settingsChanged', () => this.applyMix());
     ev.on('qualityChanged', ({ level }) => {
@@ -379,6 +396,7 @@ export class Audio implements IAudio {
       this.amb = new Ambience(ac, this.mixer, this.sfx, this.listener, this.bank);
       this.concert = new ConcertSound(ac, this.mixer, this.listener, this.bank);
       this.plane = new PlaneSounds(ac, this.mixer, this.sfx, this.listener, this.bank);
+      this.heroWind = new HeroWind(ac, this.mixer, this.bank);
       this.weather = new WeatherSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineTraffic = new TrafficSounds(this.ctx, this.sfx, this.listener);
       this.cineWeapons = new WeaponSounds(this.ctx, ac, this.mixer, this.sfx, this.listener, this.bank);
@@ -892,6 +910,11 @@ export class Audio implements IAudio {
       burning,
     });
     this.sfx.updateHeld();
+    // H01: wind rush with the hero's speed
+    const hero = this.ctx.hero;
+    const heroOn = !!hero?.active && this.state === 'driving';
+    const hw = (CONFIG.features.hero as { windLevel?: number } | undefined)?.windLevel ?? 0.5;
+    this.heroWind?.update(heroOn ? hero!.state.speed : 0, hw);
 
     // weather
     this.weather.update(now, {
@@ -950,6 +973,7 @@ export class Audio implements IAudio {
     this.cineTraffic?.clear();
     this.cineWeapons?.dispose();
     this.cineSirens?.clear();
+    this.heroWind?.dispose();
     this.pool?.stopAll();
     this.ac?.close().catch(() => {});
     this.ac = null;

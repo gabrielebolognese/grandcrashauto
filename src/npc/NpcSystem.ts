@@ -2150,6 +2150,39 @@ export class NpcSystem implements INpcSystem {
     return k;
   }
 
+  /**
+   * H01 punch / lunge targeting: the nearest standing person within r of (x, y, z) whose direction lies inside the
+   * horizontal cone (dirX, dirZ unit, cos of the half angle; cosMin <= -1 = any direction). Writes the person's
+   * feet position to out and returns the distance, or -1. Allocation-free (dynamic NPCs + crowd members).
+   */
+  nearestPerson(x: number, y: number, z: number, r: number, dirX: number, dirZ: number, cosMin: number, out: THREE.Vector3): number {
+    let best = -1;
+    for (const o of this.npcs) {
+      if (!o.active || o.body || o.st === S.Knocked || o.st === S.Settle || o.st === S.Ragdoll || o.st === S.Lying || o.st === S.GetUp) continue;
+      if (y < o.y - 2.5 || y > o.y + 4) continue;
+      const dx = o.x - x, dz = o.z - z;
+      const d = len2(dx, dz);
+      if (d > r || (best >= 0 && d >= best)) continue;
+      if (cosMin > -1 && d > 0.3 && (dx * dirX + dz * dirZ) / d < cosMin) continue;
+      best = d;
+      out.set(o.x, o.y, o.z);
+    }
+    for (const site of this.crowd.sites) {
+      if (!site.on || site.noReact || len2(site.x - x, site.z - z) > r + site.radius) continue;
+      if (y < site.y - 2.5 || y > site.y + 4) continue;
+      for (let i = 0; i < site.n; i++) {
+        if (!site.alive[i] || site.pend[i]) continue;
+        const dx = site.mx[i] - x, dz = site.mz[i] - z;
+        const d = len2(dx, dz);
+        if (d > r || (best >= 0 && d >= best)) continue;
+        if (cosMin > -1 && d > 0.3 && (dx * dirX + dz * dirZ) / d < cosMin) continue;
+        best = d;
+        out.set(site.mx[i], site.y, site.mz[i]);
+      }
+    }
+    return best;
+  }
+
   /** C03 domino: a fast body at (x, y, z) bowls over standing people within r: they fly with (vx, vy, vz). */
   ragdollHit(x: number, y: number, z: number, r: number, vx: number, vy: number, vz: number): number {
     let n = 0;

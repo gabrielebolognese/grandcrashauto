@@ -1797,6 +1797,81 @@ export class Sfx {
     }
   }
 
+  // ─────────────────────── H01 · the ki hero ───────────────────────
+  /** A punch landing: a meaty low thud, a skin crack and a short ki zing (kick = heavier). power 0..1. */
+  heroPunch(pos: Vec3Like, power: number, kick: boolean): void {
+    const v = this.voice('sfx', 8, pos, { send: 0.22, ref: 14, maxDist: 900 });
+    if (!v) return;
+    this.count('heroPunch');
+    const t = this.now + 0.003;
+    const d = v.out;
+    const a = 0.9 * clamp(0.55 + 0.45 * power, 0.3, 1.1) * (kick ? 1.15 : 1);
+    this.thump(v, d, t, a, kick ? 95 : 120, kick ? 38 : 48, kick ? 0.13 : 0.09);
+    this.noise(v, d, t, 'brown', 'lowpass', 1400, 400, 0.7, a * 0.9, 0.001, kick ? 0.12 : 0.07);
+    this.noise(v, d, t, 'white', 'highpass', 2600, 2600, 0.7, a * 0.55, 0.0005, 0.018);
+    this.osc(v, d, t + 0.005, 'triangle', kick ? 620 : 880, kick ? 300 : 420, 0.12, a * 0.09, 0.002, 0.1);
+    this.play(v, d, t + 0.01, pick(this.bank.crunch), rnd(1.3, 1.6), a * 0.25 * power, 5000);
+  }
+
+  /** Take-off / dash: a crack of air, a rising whoosh and a sub punch. */
+  heroCrack(pos: Vec3Like, k: number): void {
+    const v = this.voice('sfx', 8, pos, { send: 0.3, ref: 20, maxDist: 2500 });
+    if (!v) return;
+    this.count('heroCrack');
+    const t = this.now + 0.003;
+    const d = v.out;
+    const a = clamp(0.5 + 0.5 * k, 0.3, 1.2);
+    this.noise(v, d, t, 'white', 'highpass', 1800, 1800, 0.7, a * 0.85, 0.0004, 0.022);
+    this.thump(v, d, t, a * 0.8, 90, 34, 0.16);
+    this.noise(v, d, t + 0.01, 'pink', 'bandpass', 380, 2600, 1.4, a * 0.55, 0.06, 0.32, 0.05);
+  }
+
+  /** The sound barrier: the double crack of an N-wave, a rolling rumble under it. */
+  sonicBoom(pos: Vec3Like, k: number): void {
+    const v = this.voice('sfx', 10, pos, { send: 0.7, ref: 60, maxDist: CONFIG.audio.farMaxDistance });
+    if (!v) return;
+    this.count('sonicBoom');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = clamp(0.8 * k, 0.4, 1.3);
+    for (let i = 0; i < 2; i++) {
+      const ti = t + i * 0.11;
+      this.noise(v, d, ti, 'white', 'highpass', 900, 900, 0.7, a, 0.0003, 0.03);
+      this.noise(v, d, ti, 'brown', 'lowpass', 2200, 300, 0.7, a * 0.9, 0.001, 0.09);
+      this.thump(v, d, ti, a * 0.9, 70, 26, 0.22);
+    }
+    this.noise(v, d, t + 0.18, 'brown', 'lowpass', 500, 120, 0.7, a * 0.6, 0.05, 1.2);
+    this.play(v, d, t + 0.02, pick(this.bank.boom), rnd(1.4, 1.7), a * 0.45, 7000);
+  }
+
+  /** A superhero landing: the ground cracks, a deep boom, debris rain. speed m/s. */
+  heroLand(pos: Vec3Like, speed: number): void {
+    const s = clamp(speed / 300, 0.15, 1.6);
+    const v = this.voice('sfx', 10, pos, { send: 0.6, ref: 25 + 40 * s, maxDist: CONFIG.audio.farMaxDistance });
+    if (!v) return;
+    this.count('heroLand');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = CONFIG.audio.plane.boomLevel * (0.45 + 0.5 * s);
+    this.thump(v, d, t, a, 75, 24, 0.3 + 0.25 * s);
+    this.noise(v, d, t, 'white', 'highpass', 1500, 1500, 0.7, a * 0.6, 0.0005, 0.03);
+    if (!this.play(v, d, t, pick(this.bank.boom), rnd(0.8, 1) / Math.sqrt(s + 0.3), a * 0.8)) this.noise(v, d, t, 'brown', 'lowpass', 1800, 150, 0.7, a, 0.003, 0.7);
+    this.play(v, d, t + 0.02, pick(this.bank.crunch), rnd(0.55, 0.7), a * 0.7, 6000);
+    this.play(v, d, t + 0.25, pick(this.bank.debris), rnd(0.8, 0.95), a * 0.55);
+  }
+
+  /** Blink: a short reverse "fwip" and a glassy ping. */
+  heroBlink(pos: Vec3Like): void {
+    const v = this.voice('sfx', 7, pos, { send: 0.35, ref: 16, maxDist: 900 });
+    if (!v) return;
+    this.count('heroBlink');
+    const t = this.now + 0.003;
+    const d = v.out;
+    this.noise(v, d, t, 'pink', 'bandpass', 4200, 700, 3, 0.4, 0.04, 0.06);
+    this.osc(v, d, t + 0.05, 'sine', 1900, 2600, 0.08, 0.12, 0.002, 0.25);
+    this.osc(v, d, t + 0.05, 'triangle', 950, 1300, 0.08, 0.06, 0.002, 0.18);
+  }
+
   // ─────────────────────────────── UI ───────────────────────────────
   ui(kind: 'click' | 'confirm' | 'back' | 'toggle'): void {
     const v = this.voice('ui', 9, null);

@@ -1,0 +1,194 @@
+import * as THREE from 'three';
+import type { GameContext } from '../../game/contracts';
+import { packShape, type Appearance } from '../../npc/appearance';
+import { PART, STYLE } from '../../npc/model';
+import { len2 } from '../../npc/nogc';
+import type { CharacterHandle } from '../characters/types';
+import { HERO } from './config';
+import { HIP, KESTREL_SCALE, smooth01, turnToward, type HeroController } from './Controller';
+import type { HeroState } from './types';
+
+const bit = (b: number) => 2 ** b;
+const DEG = Math.PI / 180;
+const _m = new THREE.Matrix4();
+const _t = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3(1, 1, 1);
+const _v = new THREE.Vector3();
+
+/**
+ * KESTREL (original design): dark-teal hair swept back, a sleeveless charcoal training top, a coral sash at the hips,
+ * white-wrapped forearms, loose sand trousers with black wraps on the shins, a heroic build. The wraps / sash are the
+ * C01 skin's `STYLE.wraps` bit (forearms = inner colour, shins = shoe colour, hips = accent).
+ */
+export function kestrelLook(): Appearance {
+  return {
+    skin: 0xd6a07a,
+    top: 0x33363d,
+    bottom: 0xd9c59d,
+    shoes: 0x1c1d22,
+    hair: 0x1d5a61,
+    acc: 0xff7a6b,
+    inner: 0xf2efe6,
+    flags: bit(PART.hairShort) | bit(STYLE.trousers) | bit(STYLE.wraps),
+    shape: packShape(1.27, 1.0, 1.06),
+    scale: KESTREL_SCALE,
+    pace: 1,
+    reflex: 1,
+  };
+}
+
+type Strike = 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut';
+
+/**
+ * H01 · the hero's body: one C01 pooled character (shared LOD meshes: +0–1 draw call) posed every frame. On foot:
+ * idle / walk / run / jump, a power crouch after a superhero landing; flying: hover ↔ flyFwd by speed, the whole
+ * body pitched along the climb and banked into turns; punches as one-shots; flail while knocked. The live Animator
+ * turns the head toward the crosshair and leans the hover into the motion.
+ */
+export class HeroBody {
+  handle: CharacterHandle | null = null;
+  private strike: Strike | null = null;
+  private strikeT = 0;
+  private strikeYaw: number | null = null;
+  private yaw = 0;
+  private climb = 0;
+  private roll = 0;
+  private lean = 0;
+  private lastHeading = 0;
+  private clip = '';
+  visible = false;
+
+  constructor(private ctx: GameContext) {}
+
+  /** Create the character on first use (the pool is lazy). */
+  ensure(): CharacterHandle | null {
+    if (this.handle?.alive) return this.handle;
+    const chars = this.ctx.characters;
+    if (!chars) return null;
+    try {
+      this.handle = chars.create({ look: kestrelLook(), shadow: true, rubberneck: false, clip: 'idle' });
+    } catch {
+      this.handle = null;
+    }
+    return this.handle;
+  }
+
+  show(on: boolean, yaw: number): void {
+    this.visible = on;
+    if (on) {
+      this.ensure();
+      this.yaw = yaw;
+      this.lastHeading = yaw;
+      this.climb = this.roll = this.lean = 0;
+      this.strike = null;
+    }
+    if (this.handle) this.handle.visible = on;
+  }
+
+  /** Play a strike one-shot (melee), facing faceYaw (default: the aim). */
+  hit(kind: Strike, faceYaw?: number): void {
+    this.strike = kind;
+    this.strikeYaw = faceYaw ?? null;
+    this.strikeT = kind === 'kick' ? 0.42 : kind === 'uppercut' ? 0.4 : 0.26;
+    this.handle?.play(kind, 0.05, 1.25, true);
+    this.clip = kind;
+  }
+
+  update(dt: number, center: THREE.Vector3, s: Readonly<HeroState>, ctl: HeroController): void {
+    const h = this.handle;
+    if (!h || !this.visible) return;
+    const v = s.velocity;
+    const speed = s.speed;
+    const air = s.mode !== 'ground';
+    const hs = len2(v.x, v.z);
+    // ── clip ──
+    if (this.strikeT > 0) this.strikeT -= dt;
+    let want: string;
+    let rate = 1;
+    if (ctl.tumble > 0) want = 'flail';
+    else if (this.strikeT > 0 && this.strike) {
+      want = this.strike;
+      rate = 1.25;
+    }
+    else if (!air) {
+      if (s.landT < 0.85) want = 'charge';
+      else if (!ctl.grounded && s.agl > 0.4) want = v.y < -14 ? 'skydive' : 'jump';
+      else if (hs < 0.6) want = 'idle';
+      else if (hs < 9.5) {
+        want = 'walk';
+        rate = THREE.MathUtils.clamp(hs / 1.4, 0.7, 2.6);
+      } else {
+        want = 'run';
+        rate = THREE.MathUtils.clamp(hs / 6, 0.9, 2.2);
+      }
+    } else if (speed < 16) want = 'hover';
+    else {
+      want = 'flyFwd';
+      rate = THREE.MathUtils.clamp(0.8 + speed / 200, 0.8, 2.4);
+    }
+    if (want !== this.clip) {
+      h.play(want, want === 'flyFwd' || this.clip === 'flyFwd' ? 0.32 : 0.18, rate);
+      this.clip = want;
+    } else h.play(want, 0.2, rate);
+    // ── orientation ──
+    const flyK = air ? smooth01((speed - 12) / 14) : 0;
+    let targetYaw = this.yaw;
+    if (air) {
+      if (speed > 6) targetYaw = Math.atan2(v.x, v.z);
+      else targetYaw = s.yaw;
+    } else targetYaw = ctl.bodyYaw;
+    if (this.strikeT > 0) targetYaw = this.strikeYaw ?? s.yaw; // strikes face the target (or the aim)
+    this.yaw = turnToward(this.yaw, targetYaw, (air ? 7 : 11) * dt);
+    const climbWant = air && speed > 1 ? Math.asin(THREE.MathUtils.clamp(v.y / Math.max(1e-3, speed), -1, 1)) * flyK : 0;
+    this.climb += (climbWant - this.climb) * (1 - Math.exp(-dt * 6));
+    // bank from the heading rate
+    let dh = targetYaw - this.lastHeading;
+    while (dh > Math.PI) dh -= Math.PI * 2;
+    while (dh < -Math.PI) dh += Math.PI * 2;
+    this.lastHeading = targetYaw;
+    const rollWant = air ? THREE.MathUtils.clamp((-dh / Math.max(1e-3, dt)) * 0.35 * (0.3 + flyK), -0.9, 0.9) : 0;
+    this.roll += (rollWant - this.roll) * (1 - Math.exp(-dt * 5));
+    // hover lean into the motion (pitch forward with horizontal speed)
+    const leanWant = air ? THREE.MathUtils.clamp(hs / 30, 0, 1) * 0.42 * (1 - flyK) : 0;
+    this.lean += (leanWant - this.lean) * (1 - Math.exp(-dt * 5));
+    // matrix: pivot at the pelvis → T(center) · Ry(yaw) · Rx(−climb + lean) · Rz(roll) · T(0, −HIP, 0)
+    _e.set(-this.climb + this.lean, this.yaw, this.roll, 'YXZ');
+    _q.setFromEuler(_e);
+    _p.copy(center);
+    if (air && speed < 16) _p.y += 0.04 * Math.sin(performance.now() * 0.0021); // a breath of hover bob
+    _m.compose(_p, _q, _s);
+    _t.makeTranslation(0, -HIP, 0);
+    _m.multiply(_t);
+    h.setMatrix(_m);
+    // ── live layers: head toward the aim, breathing ──
+    const a = h.live();
+    if (a) {
+      let dy = s.yaw - this.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      const pitch = air && flyK > 0.5 ? 0 : -s.pitch;
+      a.headLook(THREE.MathUtils.clamp(dy / DEG, -70, 70) * (1 - flyK * 0.7), THREE.MathUtils.clamp(pitch / DEG, -35, 40));
+      a.breathe(air ? 0.6 : 1);
+    }
+    void _v;
+    void HERO;
+  }
+
+  /** LOCAL right-hand estimate (strings / beams): forward-right of the chest. */
+  hand(center: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const y = this.yaw;
+    return out.set(center.x + Math.sin(y) * 0.45 - Math.cos(y) * 0.3, center.y + 0.35, center.z + Math.cos(y) * 0.45 + Math.sin(y) * 0.3);
+  }
+
+  get bodyYaw(): number {
+    return this.yaw;
+  }
+
+  dispose(): void {
+    this.handle?.dispose();
+    this.handle = null;
+  }
+}

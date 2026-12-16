@@ -221,15 +221,15 @@ void npcColor() {
   switch (reg) {
     case 0: c = skin; rough = 0.62; break;
     case 1: c = top; break;
-    case 2: c = npcBit(flags, 20u) ? top : bottom; break;
+    case 2: c = npcBit(flags, 22u) ? npcUnpack(iCol1.y) : npcBit(flags, 20u) ? top : bottom; break;
     case 3: c = npcUnpack(iCol0.w); rough = 0.5; break;
     case 4: c = npcUnpack(iCol1.x); rough = 0.55; break;
     case 5: c = npcUnpack(iCol1.y); rough = 0.7; break;
     case 6: c = vec3(0.13, 0.11, 0.15); rough = 0.3; break;
     case 7: c = npcBit(flags, 16u) ? top : skin; rough = npcBit(flags, 16u) ? 0.85 : 0.62; break;
-    case 8: c = npcBit(flags, 17u) ? top : skin; rough = npcBit(flags, 17u) ? 0.85 : 0.62; break;
+    case 8: c = npcBit(flags, 22u) ? npcUnpack(iCol1.z) : npcBit(flags, 17u) ? top : skin; rough = npcBit(flags, 17u) || npcBit(flags, 22u) ? 0.85 : 0.62; break;
     case 9: c = npcBit(flags, 19u) ? skin : bottom; rough = npcBit(flags, 19u) ? 0.62 : 0.85; break;
-    case 10: c = npcBit(flags, 18u) ? bottom : skin; rough = npcBit(flags, 18u) ? 0.85 : 0.62; break;
+    case 10: c = npcBit(flags, 22u) ? npcUnpack(iCol0.w) : npcBit(flags, 18u) ? bottom : skin; rough = npcBit(flags, 18u) || npcBit(flags, 22u) ? 0.85 : 0.62; break;
     case 11: c = npcBit(flags, 20u) ? top : bottom; break;
     case 12: c = vec3(0.07, 0.075, 0.09); rough = 0.25; break;
     case 13: c = npcUnpack(iCol1.z); break;

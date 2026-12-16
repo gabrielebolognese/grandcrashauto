@@ -54,6 +54,9 @@ export const STYLE = {
   trousers: 18,
   skirtLegs: 19, // thighs show skin (skirt / dress)
   dress: 20,
+  // 21 = X-ray (C01 / F05, runtime only)
+  /** H01 Kestrel: white-wrapped forearms (inner colour), black shin wraps (shoe colour), a sash at the hips (acc). */
+  wraps: 22,
 } as const;
 
 const TAU = Math.PI * 2;

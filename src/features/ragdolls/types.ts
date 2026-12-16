@@ -141,6 +141,8 @@ declare module '../../game/contracts' {
     ragdollBlast?(center: THREE.Vector3, radius: number, speed: number): number;
     /** C03 domino: a fast body at (x, y, z) bowls over standing people within r with velocity (vx, vy, vz). */
     ragdollHit?(x: number, y: number, z: number, r: number, vx: number, vy: number, vz: number): number;
+    /** H01: nearest standing person within r inside a horizontal cone (cosMin <= -1 = any); feet → out; distance or -1. */
+    nearestPerson?(x: number, y: number, z: number, r: number, dirX: number, dirZ: number, cosMin: number, out: THREE.Vector3): number;
     /**
      * C03 / F05 lightning: up to `max` people within radius jolt upward (6–10 m/s) as sooty ragdolls; their pelvis
      * x, y, z, yaw, scale (5 floats each, taken before the jolt) go into `out`. Returns the count.
