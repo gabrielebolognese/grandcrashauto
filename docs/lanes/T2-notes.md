@@ -697,6 +697,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   brush" section, map line actions `line.rift|firewall|lightning|tornado|force|sinkholes` (in index.ts). Key `;`
   (`wrath.toggle`, ui: true; pad / touch via the god menu). Fragment `public/endpoint/features/T2-N01.md`.
 
+- **T2-N02 Live feeds** (feature `src/features/livefeeds/`, name 'livefeeds', ids ['T2-N02'], slot postCamera order 50,
+  `ctx.features.livefeeds: LiveFeedsApi`, config `FEEDS` = CONFIG.features.livefeeds, save 'livefeeds' {on, interrupt,
+  size, corner, rec}). Camera side `src/camera/pip/`: `PipRenderer.ts` (instance patch of `engine.render` like G15's
+  Grade: scene passes into per-slot render targets at a cadence (sub-viewport, `shadowMap.autoUpdate` off), then one
+  composite quad per view into a scissored rect (rounded border, scanlines, vignette, SIGNAL WEAK); wall top-left =
+  FramebufferTexture copy of the main frame), `Operator.ts` (FeedSubject + framings tele / ground / chase / orbit / sky,
+  4 Hz 3-ray sight → climb), `followers.ts` (`registerCameraFollower`; name fallback env.ocean / env.ocean.far offset,
+  env.precip hidden). Feature: `LiveFeeds.ts` (consider() → pending 0.15 s → on-screen check (frustum + 3 rays,
+  director.shot = on screen) → score → inset; take / swap = camera override owner 'livefeeds' (rawFov, cancellable);
+  wall: 3 subjects round-robin 1 pass/frame), `Triggers.ts` (duck-typed event map), `View.ts` + css (DOM furniture,
+  gestures), `commands.ts` (`feeds`). Pad: no own pad binding (the clash check ignores `when`): order 50 consumes
+  `director.toggle` presses itself while `padClaim()` and the last device is the pad.
+  **Gotcha (shader variants):** three keys programs on tone mapping + output colour space of the CURRENT render target.
+  Main frame to the screen (no bloom: Medium / phones) → the inset RT is "screen-like" (`isXRRenderTarget = true`,
+  RGBA8 + sRGB colour space: same programs as the canvas, composite copies raw bytes); main frame into bloom's target
+  (High) → plain HalfFloat linear RT (composite tone-maps). Otherwise every material compiles again on the first feed.
+  Follow-ups: T3 to register env followers (asked); swap on the wall; F11 radio filter on `livefeeds.start`.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
