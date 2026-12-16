@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 534 · 2026-12-16
+Endpoint version: 535 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7118,6 +7118,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v535 · 2026-12-16:** Where roads of two biome styles meet, their colours (pavement, lines, verges) now blend over 200 m into the junction instead of switching abruptly. Drive any road across a biome border to see it (roadstyle tells you which style you are on).
 
 - **v534 · 2026-12-16:** Bridges now match their biome: glowing crystal-arch bridges (blow one up: a fracture net glows through the blocks and the arch bursts into glittering shards), bone-arch spines, icicle-hung ice bridges, plank decks hanging from swaying chains between timber towers. Try: god menu World → Roads → 'Crystal-arch bridge' or drive style chain bridge.
 

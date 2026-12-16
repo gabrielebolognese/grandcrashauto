@@ -83,6 +83,9 @@ export interface EdgeRoute {
   noPier: number[];
   /** R01 · biome road style id at the edge midpoint (W03 `BiomeDef.road`, R02 renders it); '' = default */
   style: string;
+  /** R02 · style ids at the two junctions (every edge meeting there agrees): colours blend toward them over 200 m */
+  styleA?: string;
+  styleB?: string;
   /** R01: highway crossings of this (country) edge: station, kind (over / under) */
   crossings: { s: number; over: boolean }[];
   /** R01-b · Narrows: stations of the two cable-stayed pylons (the main span between them has no piers), else [] */
@@ -476,6 +479,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     minX: 0, minZ: 0, maxX: 0, maxZ: 0, segs: new Float64Array(0), nSegs: 0,
     stats: { minRadius: plan.minRadius, maxGrade, samples: 0, ms: 0, windows: plan.windows },
     cls: d.ref.cls, net: netOf(d.ref.cls), trimA: d.endA.trim ?? 0, trimB: d.endB.trim ?? 0, noPier, style: roadStyleAt(x[n >> 1], z[n >> 1]), crossings: crossOut,
+    styleA: roadStyleAt(x[0], z[0]), styleB: roadStyleAt(x[n], z[n]),
     pylons,
   };
   yield;

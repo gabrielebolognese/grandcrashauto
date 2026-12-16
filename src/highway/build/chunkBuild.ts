@@ -192,6 +192,10 @@ const C_ICE = rgb(0xa6dcf2);
 const C_IRON = rgb(0x3d424a);
 const C_SNOW = rgb(0xf4f9fc);
 const C_POLE = rgb(0xff6a1a);
+/** R02: colour blend length toward a junction's style (m) */
+const BLEND = 200;
+const PAL_KEYS = ['asph', 'fork', 'median', 'glow', 'accent', 'asphC', 'shoulder', 'verge', 'skirt', 'jersey', 'jerseyTop', 'rail', 'railDark', 'post', 'white', 'parapet', 'fascia', 'fasciaSea', 'deckUnder', 'pier', 'pierWet', 'steel'] as const;
+const smooth = (t: number) => t * t * (3 - 2 * t);
 /** R02: chain-bridge decks sway (vertex shader) once their parapets / chains are drawn in the styled mesh too */
 const CHAIN_SWAY = true;
 /** R02: chain-bridge tower height above the deck (m) and the chains' lowest point */
@@ -219,6 +223,15 @@ function upQuad(verts: number[], idx: number[], a: number, b: number, c: number,
 }
 
 const mulc = (c: ArrayLike<number>, m: number): [number, number, number] => [c[0] * m, c[1] * m, c[2] * m];
+/** R02: a scratch palette (row blends). */
+function blankPal(): Pal {
+  const z = (): C3 => [0, 0, 0];
+  return {
+    asph: z(), fork: z(), median: z(), line: z(), lineY: z(), glow: z(), accent: z(), asphC: z(), shoulder: z(), verge: z(), skirt: z(),
+    jersey: z(), jerseyTop: z(), rail: z(), railDark: z(), post: z(), white: z(), parapet: z(), fascia: z(), fasciaSea: z(),
+    deckUnder: z(), pier: z(), pierWet: z(), steel: z(),
+  };
+}
 
 export class ChunkBuilder {
   readonly out: ChunkOut;
@@ -244,6 +257,10 @@ export class ChunkBuilder {
   private variant: number;
   /** R02: the road collider's tag (tyres feel the style's surface) */
   private roadTag: ColTag;
+  /** R02 transitions: palettes of the junction styles at A / B (null = same as ours / not near) + the row blend */
+  private palA: Pal | null = null;
+  private palB: Pal | null = null;
+  private blendPal: Pal | null = null;
   /** R02 neon: district colour (linear rgb) per sample row of this chunk, NaN = not computed yet */
   private dcol: Float32Array | null = null;
   private NP = new Array(12).fill(0);
@@ -280,6 +297,14 @@ export class ChunkBuilder {
     this.neon = this.style.look === 'neon';
     this.variant = LOOK_VARIANT[this.style.look] ?? -1;
     this.pal = palOf(this.style, r.style || 'asphalt');
+    // R02 transitions: colours blend over 200 m toward the style at each junction (neon keeps its own light)
+    if (!this.neon) {
+      const sa = r.styleA ?? r.style, sb = r.styleB ?? r.style;
+      if (sa !== r.style && i0 * r.ds < BLEND) this.palA = palOf(roadStyle(sa), sa || 'asphalt');
+      if (sb !== r.style && r.L - i1 * r.ds < BLEND) this.palB = palOf(roadStyle(sb), sb || 'asphalt');
+      if (this.palA === this.pal) this.palA = null;
+      if (this.palB === this.pal) this.palB = null;
+    }
     this.roadTag = this.style.surface === 'asphalt' ? TAG_ROAD : { kind: 'road', material: this.style.surface };
     if (this.neon) this.dcol = new Float32Array((i1 - i0 + 1) * 3).fill(NaN);
     this.minor = isMinor(r.cls);
@@ -491,14 +516,14 @@ export class ChunkBuilder {
       if (cg > 0) for (let q = 1; q < h.length - 3; q++) h[q] = cg * (i % 2 === 0 ? 0.5 : -0.5);
       return { b, h };
     };
-    const pal = this.pal;
-    const lineE = pal.line ?? pal.asph, lineC = pal.lineY ?? pal.asph;
     for (let i = this.i0; i < this.i1; i++) {
       // R02: plank / ice decks on bridges are drawn by the styled road material
       if (this.deckVar(i) >= 0) {
         this.styledRow(i);
         continue;
       }
+      const pal = this.rowPal(i); // R02: blended toward the junction styles near the ends
+      const lineE = pal.line ?? pal.asph, lineC = pal.lineY ?? pal.asph;
       const A = cols(i), B = cols(i + 1);
       const s = (this.sOf(i) + this.sOf(i + 1)) / 2;
       const fork = this.inFork(i) || this.inFork(i + 1);
@@ -642,7 +667,8 @@ export class ChunkBuilder {
   }
   /** Pavement colour of row i in variant v (jittered per row). */
   private rowCol(i: number, v: number): C3 {
-    const base = v === this.variant ? this.pal.asph : v === 4 ? C_PLANK : v === 2 ? C_ICE : this.pal.asph;
+    const own = this.rowPal(i).asph;
+    const base = v === this.variant ? own : v === 4 ? C_PLANK : v === 2 ? C_ICE : own;
     const j = this.jit(i, 0);
     const c = this.RC;
     c[0] = base[0] * j;
@@ -651,6 +677,39 @@ export class ChunkBuilder {
     return c;
   }
   private RC: C3 = [0, 0, 0];
+
+  /** R02 transitions: the palette of row i (blended toward the junction styles within 200 m of either end). The
+   * returned object is reused: read it inside the row only. */
+  private rowPal(i: number): Pal {
+    if (!this.palA && !this.palB) return this.pal;
+    const s = this.sOf(i + 0.5), L = this.r.L;
+    const tA = this.palA ? smooth(Math.max(0, 1 - s / BLEND)) : 0;
+    const tB = this.palB ? smooth(Math.max(0, 1 - (L - s) / BLEND)) : 0;
+    if (tA <= 0 && tB <= 0) return this.pal;
+    const o = (this.blendPal ??= blankPal());
+    const P = this.pal as unknown as Record<string, C3 | null>;
+    const A = this.palA as unknown as Record<string, C3 | null> | null;
+    const B = this.palB as unknown as Record<string, C3 | null> | null;
+    const O = o as unknown as Record<string, C3 | null>;
+    for (const k of PAL_KEYS) {
+      const p = P[k]!, d = O[k]!;
+      for (let c = 0; c < 3; c++) {
+        let v = p[c];
+        if (A && tA > 0) v += (A[k]![c] - p[c]) * tA;
+        if (B && tB > 0) v += (B[k]![c] - p[c]) * tB;
+        d[c] = v;
+      }
+    }
+    // lines: a missing line fades in from / out to the pavement colour
+    for (const k of ['line', 'lineY'] as const) {
+      const p = P[k] ?? P.asph!, d = (O[k] ??= [0, 0, 0]);
+      const a = A ? (A[k] ?? A.asph!) : p, b = B ? (B[k] ?? B.asph!) : p;
+      for (let c = 0; c < 3; c++) d[c] = p[c] + (a[c] - p[c]) * tA + (b[c] - p[c]) * tB;
+    }
+    if (!this.pal.line && tA + tB < 0.25) o.line = null;
+    if (!this.pal.lineY && tA + tB < 0.25) o.lineY = null;
+    return o;
+  }
   /** Chain bridges: sway weight of sample i (0 at the abutments, 1 mid-span), 0 elsewhere. */
   private swayAt(i: number): number {
     if (!CHAIN_SWAY || this.style.bridge !== 'chain' || this.r.kind[i] !== K_BRIDGE) return 0;
@@ -785,8 +844,9 @@ export class ChunkBuilder {
         const rest = this.restAt(i, side) || this.restAt(i + 1, side);
         const mega = this.megaAt(i, side) || this.megaAt(i + 1, side);
         if (kind === K_BRIDGE || kind === K_TUNNEL || kind === K_GALLERY || rest || mega) continue;
-        this.vergeQuad(i, side, a2A, a2A + 0.7, a2B, a2B + 0.7, 0, bh, pal.verge);
-        this.vergeQuad(i, side, a2A + 0.7, a2A + 3.6, a2B + 0.7, a2B + 3.6, bh, -2.3, pal.skirt);
+        const rp = this.rowPal(i);
+        this.vergeQuad(i, side, a2A, a2A + 0.7, a2B, a2B + 0.7, 0, bh, rp.verge);
+        this.vergeQuad(i, side, a2A + 0.7, a2A + 3.6, a2B + 0.7, a2B + 3.6, bh, -2.3, rp.skirt);
       }
       this.cv = null;
       this.swayOn = false;
@@ -841,7 +901,8 @@ export class ChunkBuilder {
             this.ptS(sb, -l0, h0, P, 6);
             this.ptS(sb, -l1, h1, P, 9);
           }
-          g.quad(P, q === 0 ? pal.verge : pal.skirt);
+          const rp = this.rowPal(i);
+          g.quad(P, q === 0 ? rp.verge : rp.skirt);
         }
       }
       this.cv = null;
@@ -2402,17 +2463,26 @@ export class ChunkBuilder {
   // ───────────────────────────── R01: country roads ─────────────────────────────
   /** Two-lane pavement: dashed butter centre line, white edge lines, shoulders, gravel verge and a soft skirt. */
   private *countryPavement(): Generator<void, void> {
-    const r = this.r, P = this.P, g = this.out.main, pal = this.pal;
+    const r = this.r, P = this.P, g = this.out.main;
     const a1 = this.a0 + r.lanes * this.laneW, a2 = this.hw;
-    const def = pal === PAL_DEFAULT;
-    const asphC = def ? C_ASPH_C : pal.asphC, shC = def ? C_SHOULDER_C : pal.shoulder;
-    const lineE = pal.line ?? asphC, lineC = pal.lineY ?? asphC;
     const bh = this.bermH() + 0.02;
-    // [l0, l1, h0, h1, colour] per side, centre → out
+    // [l0, l1, h0, h1, colour] per side, centre → out (colours per row: R02 blends near the junctions)
     const cols: [number, number, number, number, ArrayLike<number>][] = [
-      [0.07, a1 - 0.13, 0, 0, asphC], [a1 - 0.13, a1, 0, 0, lineE], [a1, a2, 0, 0, shC],
-      [a2, a2 + 0.6, 0, bh, pal.verge], [a2 + 0.6, a2 + 3.2, bh, -1.7, pal.skirt],
+      [0.07, a1 - 0.13, 0, 0, C_ASPH_C], [a1 - 0.13, a1, 0, 0, C_LINE], [a1, a2, 0, 0, C_SHOULDER_C],
+      [a2, a2 + 0.6, 0, bh, C_VERGE], [a2 + 0.6, a2 + 3.2, bh, -1.7, C_SKIRT],
     ];
+    let asphC: ArrayLike<number> = C_ASPH_C, lineC: ArrayLike<number> = C_LINE_Y;
+    const setCols = (pal: Pal) => {
+      const def = pal === PAL_DEFAULT;
+      asphC = def ? C_ASPH_C : pal.asphC;
+      lineC = pal.lineY ?? asphC;
+      cols[0][4] = asphC;
+      cols[1][4] = pal.line ?? asphC;
+      cols[2][4] = def ? C_SHOULDER_C : pal.shoulder;
+      cols[3][4] = pal.verge;
+      cols[4][4] = pal.skirt;
+    };
+    setCols(this.pal);
     const tA = r.trimA, tB = r.L - r.trimB;
     for (let i = this.i0; i < this.i1; i++) {
       if ((i - this.i0) % 16 === 15) yield;
@@ -2424,6 +2494,7 @@ export class ChunkBuilder {
         this.styledRow(i); // R02: plank / ice decks on bridges
         continue;
       }
+      if (this.palA || this.palB) setCols(this.rowPal(i));
       const jit = this.jit(i, 0);
       const sm = (sa + sb) / 2;
       // centre line: 3 m dashes every 9 m
