@@ -35,65 +35,80 @@ const _v = new THREE.Vector3();
 const WHITE = new THREE.Color(1, 1, 1);
 const CITY = new THREE.Color(1, 0.97, 0.92);
 
-interface Part {
-  mesh: THREE.InstancedMesh;
-  cap: number;
-  n: number;
-}
-
+/**
+ * One band = ONE BatchedMesh (1 draw call): the four unit geometries (trunk, limb / root segment, leaf cluster, city
+ * crown) and a fixed pool of instances re-pointed with setGeometryIdAt on every rewrite. No per-object culling or
+ * sorting: a static band costs nothing per frame.
+ */
 class Band {
-  readonly parts: Part[] = [];
+  readonly mesh: THREE.BatchedMesh;
+  private readonly geo: number[] = [];
+  private n = 0;
+  private prevN = 0;
+  /** Instances per part this rewrite (state / debug). */
+  readonly counts = [0, 0, 0, 0];
 
-  constructor(scene: THREE.Scene, material: THREE.Material, readonly lod: 1 | 2, caps: [number, number, number, number], name: string) {
+  constructor(scene: THREE.Scene, material: THREE.Material, readonly lod: 1 | 2, readonly cap: number, name: string) {
     const geos = [unitTrunk(lod), unitSeg(lod), unitBlob(lod), cityCrownGeo(lod === 1 ? 0 : 1)];
-    geos.forEach((g, k) => {
-      const mesh = new THREE.InstancedMesh(g, material, caps[k]);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.setColorAt(0, WHITE);
-      mesh.count = 0;
-      mesh.visible = false;
-      mesh.frustumCulled = false;
-      mesh.castShadow = false;
-      mesh.receiveShadow = lod === 1;
-      mesh.name = `titans.${name}.${['trunk', 'seg', 'blob', 'city'][k]}`;
-      mesh.userData.owner = 'titans';
-      scene.add(mesh);
-      this.parts.push({ mesh, cap: caps[k], n: 0 });
-    });
+    let nv = 0;
+    let ni = 0;
+    for (const g of geos) {
+      nv += g.getAttribute('position').count;
+      ni += g.getIndex()!.count;
+    }
+    const mesh = new THREE.BatchedMesh(cap, nv, ni, material);
+    for (const g of geos) {
+      this.geo.push(mesh.addGeometry(g));
+      g.dispose();
+    }
+    for (let i = 0; i < cap; i++) {
+      const id = mesh.addInstance(this.geo[0]);
+      mesh.setColorAt(id, WHITE);
+      mesh.setVisibleAt(id, false);
+    }
+    mesh.perObjectFrustumCulled = false;
+    mesh.sortObjects = false;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = lod === 1;
+    mesh.visible = false;
+    mesh.name = `titans.${name}`;
+    mesh.userData.owner = 'titans';
+    scene.add(mesh);
+    this.mesh = mesh;
   }
 
   begin(): void {
-    for (const p of this.parts) {
-      p.n = 0;
-      p.mesh.position.set(0, 0, 0);
-      p.mesh.updateMatrix();
-    }
+    this.n = 0;
+    this.counts.fill(0);
+    this.mesh.position.set(0, 0, 0);
+    this.mesh.updateMatrix();
   }
 
   push(k: number, m: THREE.Matrix4, c: THREE.Color): void {
-    const p = this.parts[k];
-    if (p.n >= p.cap) return;
-    p.mesh.setMatrixAt(p.n, m);
-    p.mesh.setColorAt(p.n, c);
-    p.n++;
+    if (this.n >= this.cap) return;
+    const id = this.n++;
+    const mesh = this.mesh;
+    mesh.setGeometryIdAt(id, this.geo[k]);
+    mesh.setMatrixAt(id, m);
+    mesh.setColorAt(id, c);
+    if (id >= this.prevN) mesh.setVisibleAt(id, true);
+    this.counts[k]++;
   }
 
   end(): void {
-    for (const p of this.parts) {
-      p.mesh.count = p.n;
-      p.mesh.visible = p.n > 0;
-      p.mesh.instanceMatrix.needsUpdate = true;
-      if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
-    }
+    for (let id = this.n; id < this.prevN; id++) this.mesh.setVisibleAt(id, false);
+    this.prevN = this.n;
+    this.mesh.visible = this.n > 0;
+  }
+
+  get shown(): number {
+    return this.n;
   }
 
   dispose(): void {
-    for (const p of this.parts) {
-      p.mesh.removeFromParent();
-      p.mesh.geometry.dispose();
-      p.mesh.dispose();
-    }
-    this.parts.length = 0;
+    this.mesh.removeFromParent();
+    this.mesh.dispose();
   }
 }
 
@@ -134,9 +149,9 @@ export class TitanBands {
   private readonly order: number[] = [];
 
   constructor(scene: THREE.Scene, material: THREE.Material) {
-    // caps: trunks, segments, clusters, city decks
-    this.mid = new Band(scene, material, 1, [48, 48 * 44, 48 * 32, 48 * 4], 'mid');
-    this.far = new Band(scene, material, 2, [320, 320 * 4, 320 * 6, 320 * 3], 'far');
+    // instance pools: mid ≤ 48 titans (trunk + 2 segments per limb and root + every cluster + city decks), far ≤ 320
+    this.mid = new Band(scene, material, 1, 48 * 82, 'mid');
+    this.far = new Band(scene, material, 2, 320 * 14, 'far');
   }
 
   /** Rewrite both bands (LOCAL instance matrices: abs − offset). */

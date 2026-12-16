@@ -22,7 +22,7 @@ const STRIP = 0x6f7458;
 /** Deck geometry relative to the titan base. `trunkR` = trunk radius at the deck. lod 0 full, 1 mid, 2 far. */
 export function deckGeo(g: Geo, d: TitanDeck, trunkR: number, lod: number): void {
   const T = 8;
-  if (d.kind === 'ring') {
+  if (d.kind === 'ring' || d.kind === 'top') {
     const sides = lod === 0 ? 72 : lod === 1 ? 32 : 14;
     const r0 = trunkR * 0.8;
     const mid = trunkR + (d.r - trunkR) * 0.45;

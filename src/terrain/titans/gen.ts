@@ -137,7 +137,7 @@ export interface TitanRoot {
 }
 
 export interface TitanDeck {
-  kind: 'ring' | 'limb' | 'strip';
+  kind: 'ring' | 'limb' | 'strip' | 'top';
   /** Deck top height (m above the base). */
   y: number;
   /** Ring: outer radius. Limb/strip: centre (x, z rel. base), half length along `az`, half width. */
@@ -282,6 +282,11 @@ function buildLayout(site: TitanSite): TitanLayout {
       const r = trunkRadius(site.R0, H, y) + (70 + 70 * rand()) * Math.max(0.8, k);
       decks.push({ kind: 'ring', y, r, cx: 0, cz: 0, az: 0, hl: 0, hw: 0, limb: -1 });
     }
+    // the crown platform: the cargo lift's top station (no buildings)
+    {
+      const y = 0.84 * H;
+      decks.push({ kind: 'top', y, r: trunkRadius(site.R0, H, y) + 45, cx: 0, cz: 0, az: 0, hl: 0, hw: 0, limb: -1 });
+    }
     limbs.forEach((l, i) => {
       if (l.deck) {
         const tr = trunkRadius(site.R0, H, l.y);
@@ -305,9 +310,9 @@ function buildLayout(site: TitanSite): TitanLayout {
     });
     // buildings: rows around the ring decks, rows along the limb decks
     const cap = site.eldest ? 160 : 40 + Math.floor(rand() * 80);
-    const per = Math.ceil(cap / Math.max(1, decks.filter((d) => d.kind !== 'strip').length));
+    const per = Math.ceil(cap / Math.max(1, decks.filter((d) => d.kind === 'ring' || d.kind === 'limb').length));
     decks.forEach((dk, di) => {
-      if (dk.kind === 'strip') return;
+      if (dk.kind === 'strip' || dk.kind === 'top') return;
       let placed = 0;
       if (dk.kind === 'ring') {
         const tr = trunkRadius(site.R0, H, dk.y);

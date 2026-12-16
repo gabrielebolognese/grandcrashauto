@@ -1,7 +1,7 @@
 /**
  * B16 · Titan trees (feature `titans`, folder biome-titans = the def's `live` module). Due north at 300–700 km: a
  * forest of 2–4 km trees on buttress roots, limbs a kilometre long, canopy cities on decks around the trunks and along
- * the limbs, a branch airstrip on a flattened limb. Fell one (bombs / nuke at the base, or `titan fell`): 30 s of
+ * the limbs, a branch airstrip on a flattened limb. Fell one (bombs / nuke at the base, or `titans fell`): 30 s of
  * fall, the city sliding off its decks, a dust wall, and the next titan in its path goes too. Snap a limb (a jumbo,
  * a big missile, `limb snap`). The forest floor is the def (src/terrain/biomes/defs/b16-titans.ts); the pure lattice
  * and geometry kit live in src/terrain/titans. Commands: `titans`, `titan`, `limb`, `canopy`. Places: Canopy City,
@@ -16,6 +16,7 @@ import { baseHeight } from '../../terrain/gen/height';
 import { titanLayout, titansInRect, titansPossibleInRect, type TitanSite } from '../../terrain/titans/gen';
 import { headingOfYaw, RUNWAYS, SITE_SIZE } from '../../world/gen/airportSite';
 import { externalSitesInRect, registerAirportSource, type AirportSite } from '../airports/gen';
+import { roadPath, type RoadPath } from './spiralRoad';
 import { compass, TitansSystem } from './Titans';
 
 const NAME = 'titans';
@@ -126,7 +127,7 @@ function goTo(ctx: GameContext, s: TitanSite, how: string, extra = ''): string {
 }
 
 // ─────────────────────────────── commands ───────────────────────────────
-registerAgentCommand('titans', (args, _raw, ctx) => {
+function listCmd(args: string[], ctx: GameContext): string {
   if (!sys) return 'error: titans are off';
   const n = Math.max(1, Math.min(30, parseInt(args[0] ?? '6', 10) || 6));
   const p = focusAbs(ctx);
@@ -134,7 +135,7 @@ registerAgentCommand('titans', (args, _raw, ctx) => {
   if (!list.length) {
     const s = sys.nearestSite(p.x, p.z);
     if (!s) return 'no titan forest within reach (they grow due north, 300–700 km out: "biome go titans")';
-    return `no titan in view · the nearest is ${s.name} (${s.key}) ${km(Math.hypot(s.ax - p.x, s.az - p.z))} away, ${compass(Math.atan2(s.ax - p.x, -(s.az - p.z)))} · "titan go nearest"`;
+    return `no titan in view · the nearest is ${s.name} (${s.key}) ${km(Math.hypot(s.ax - p.x, s.az - p.z))} away, ${compass(Math.atan2(s.ax - p.x, -(s.az - p.z)))} · "titans go nearest"`;
   }
   list = list.slice(0, n);
   const lines = list.map((r) => {
@@ -142,11 +143,13 @@ registerAgentCommand('titans', (args, _raw, ctx) => {
     return `${r.site.key} · ${r.site.name} · ${(r.site.H / 1000).toFixed(1)} km${r.site.city ? ' · city' : ''}${r.site.eldest ? ' · ELDEST' : ''} · ${km(r.d)} ${compass(Math.atan2(r.site.ax - p.x, -(r.site.az - p.z)))} · ${st}`;
   });
   return `${sys.count} titans within ${km(sys.reach)}:\n${lines.join('\n')}`;
-}, 'titans [n] · the nearest titan trees: key, name, height, city, distance, direction, state (standing / cracking / falling / down)', { feature: NAME });
+}
 
-registerAgentCommand('titan', (args, _raw, ctx) => {
+// `titan` is W04's alias of `giant`: every titan-tree verb lives under `titans`
+registerAgentCommand('titans', (args, _raw, ctx) => {
   if (!sys) return 'error: titans are off';
-  const sub = args[0] ?? 'go';
+  const sub = args[0];
+  if (sub === undefined || /^\d+$/.test(sub) || sub === 'list') return listCmd(sub === 'list' ? args.slice(1) : args, ctx);
   const rest = args.slice(1);
   if (sub === 'fell' || sub === 'fall' || sub === 'down' || sub === 'chop') {
     const target = rest.find(isTarget);
@@ -174,8 +177,8 @@ registerAgentCommand('titan', (args, _raw, ctx) => {
     const L = r.layout;
     return `${s.name} (${s.key}) · ${(s.H / 1000).toFixed(2)} km tall, trunk ${Math.round(s.R0 * 2)} m thick · ${L.limbs.length} limbs, ${L.roots.length} roots · ${s.city ? `canopy city: ${L.decks.length} decks, ${L.buildings.length} buildings${L.strip ? ', branch airstrip' : ''}` : 'no city'} · ${r.near?.state ?? (sys.wrecked.get(s.key)?.fallen ? 'down' : 'standing')}`;
   }
-  return 'error: titan fell [nearest|city|eldest|<key>] [n|e|s|w|ne…|<deg>|away] · titan go [nearest|city|eldest|<key>] [air|deck|base] · titan snap [nearest] · titan info · titan restore';
-}, 'titan fell [nearest|city|eldest|<key>] [n|e|s|w|ne|…|<deg>] (default: away from the camera; the crown lands in ~30 s, the next titan in its path goes too) · titan go [nearest|city|eldest|<key>] [air|deck|base] · titan snap [nearest] (a limb) · titan info [key] · titan restore (stand them all up again)', { feature: NAME });
+  return 'error: titans [n] · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne…|<deg>] · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] · titans info · titans restore';
+}, 'titans [n] (the nearest titan trees: key, name, height, city, distance, direction, state) · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne|…|<deg>] (default: away from the camera; the crown lands in ~30 s, the next titan in its path goes too) · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] (a limb) · titans info [key] · titans restore (stand them all up again)', { feature: NAME });
 
 function snapCmd(args: string[], ctx: GameContext): string {
   if (!sys) return 'error: titans are off';
@@ -245,7 +248,60 @@ registerAgentCommand('leafstorm', (args, _raw, ctx) => {
   return `${s.name}'s crown sheds ${n} house-sized leaves: 60 s of leaf storm`;
 }, 'leafstorm [here] · shake 300 house-sized leaves loose from the nearest titan crown (or around you): they spiral down for 60 s; planes flying through get leaf hits and a plastered windscreen', { feature: NAME });
 
+registerAgentCommand('spiral', (args, _raw, ctx) => {
+  if (!sys) return 'error: titans are off';
+  const sub = args[0] ?? 'go';
+  if (sub !== 'go' && sub !== 'goto' && sub !== 'tp') return 'error: spiral go [car type]';
+  const p = focusAbs(ctx);
+  const s = sys.nearestSite(p.x, p.z, (x) => x.city && !sys!.wrecked.get(x.key)?.fallen);
+  if (!s) return 'error: no standing city titan (with a spiral road) within reach';
+  const n = sys.prepare(s, 60);
+  if (!n?.ready) return 'error: the titan is still loading, try again in a second';
+  const foot = new THREE.Vector3();
+  const heading = n.roadFoot(foot);
+  if (heading === null || !n.road) return `error: ${s.name} has no spiral road`;
+  const o = ctx.origin.offset;
+  const as = args[1] ? `car.${args[1]}` : 'car';
+  const rep = ctx.commands.exec(`teleport at ${Math.round(foot.x + o.x)} ${Math.round(foot.z + o.z)} exact y ${(foot.y + 0.6).toFixed(1)} heading ${Math.round(heading)} as ${as}`);
+  const top = n.road.path;
+  return rep.startsWith('error') ? rep : `the foot of ${s.name}'s spiral road: ${km(top.py[top.n - 1] - top.py[0])} of climb, ${(top.n * 6 / 1000).toFixed(1)} km of road around the trunk to the canopy city · ${rep}`;
+}, 'spiral go [car type] · a car at the foot of the nearest titan\'s spiral road (12 m wide, 12 % grade, banked, lamps), climbing 1–2 km around the trunk to the lowest canopy deck', { feature: NAME });
+
+registerAgentCommand('lift', (args, _raw, ctx) => {
+  if (!sys) return 'error: titans are off';
+  const sub = args[0] ?? 'go';
+  const p = focusAbs(ctx);
+  const s = sys.nearestSite(p.x, p.z, (x) => x.city && !sys!.wrecked.get(x.key)?.fallen);
+  if (!s) return 'error: no city titan within reach';
+  const n = sys.prepare(s, 60);
+  if (!n?.ready || !n.lift) return 'error: the titan is still loading, try again in a second';
+  const lift = n.lift;
+  if (sub === 'cut' || sub === 'drop' || sub === 'snap') return lift.cut() ? `${s.name}'s cargo lift drops: its cables are cut` : 'error: the lift already fell';
+  if (sub === 'status' || sub === 'state') return `${s.name}'s cargo lift: ${lift.state}, ${km(lift.y)} up (stations ${km(lift.yBot)} and ${km(lift.yTop)})`;
+  if (sub !== 'go' && sub !== 'goto' && sub !== 'tp') return 'error: lift go [car type] · lift cut · lift status';
+  const st = new THREE.Vector3();
+  const heading = lift.station(st);
+  const o = ctx.origin.offset;
+  const base = sys.recOf(s).baseY;
+  const as = args[1] ? `car.${args[1]}` : 'car';
+  const rep = ctx.commands.exec(`teleport at ${Math.round(s.ax + st.x)} ${Math.round(s.az + st.z)} exact y ${(base + st.y + 0.6).toFixed(1)} heading ${Math.round(heading)} as ${as}`);
+  void o;
+  return rep.startsWith('error') ? rep : `the lift station on ${s.name}'s lowest deck: drive onto the platform and it climbs ${km(lift.yTop - lift.yBot)} to the crown · ${rep}`;
+}, 'lift go [car type] · a car at the cargo lift station of the nearest canopy city (drive onto the 60 × 30 m platform: it leaves 4 s later and climbs to the crown at 15 m/s) · lift cut (it drops) · lift status', { feature: NAME });
+
 registerAgentState(NAME, () => sys?.state() ?? null);
+
+/** Road paths for the places list (one terrain-probing build per titan, cached). */
+const roadCache = new Map<string, RoadPath | null>();
+function spiralOf(s: TitanSite, L: ReturnType<typeof titanLayout>, baseY: number): RoadPath | null {
+  let r = roadCache.get(s.key);
+  if (r === undefined) {
+    r = sys?.recs.get(s.key)?.near?.road?.path ?? roadPath(s, L, baseY);
+    if (roadCache.size > 64) roadCache.clear();
+    roadCache.set(s.key, r);
+  }
+  return r;
+}
 
 // ─────────────────────────────── S02: the branch airstrips ───────────────────────────────
 /** Base height per titan key (one terrain probe each). */
@@ -307,6 +363,15 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
           arrive: { agl: Math.round(L.strip.y + 120), heading: Math.round(headingTo(ax, az, L.strip.ax, L.strip.az)), speed: 80 },
         });
       }
+      const rp = spiralOf(city, L, sys.recOf(city).baseY);
+      if (rp) {
+        const dx = rp.px[1] - rp.px[0], dz = rp.pz[1] - rp.pz[0];
+        list.push({
+          id: 'titans.spiral', name: `Spiral Road · ${city.name}`, icon: '🌀', category: 'road', feature: NAME, ax: city.ax + rp.px[0], az: city.az + rp.pz[0],
+          ay: sys.recOf(city).baseY + rp.py[0] + 0.6, yaw: Math.atan2(dx, dz), ring: 3,
+          blurb: `A road spiralling ${km(rp.py[rp.n - 1] - rp.py[0])} up a titan's trunk to its canopy city`, arrive: { agl: 0, heading: Math.round(((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360) },
+        });
+      }
       const a2 = city.yaw + Math.PI / Math.max(3, L.roots.length);
       const fx = city.ax + Math.sin(a2) * city.R0 * 3.6, fz = city.az + Math.cos(a2) * city.R0 * 3.6;
       list.push({
@@ -334,15 +399,15 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
 registerCodex({
   id: 'B16',
   title: 'Titan trees',
-  pitch: '4 km trees with cities in their crowns: fly between them, crash into them, fell them. Bombs or a nuke at a trunk\'s base bring a titan down in 30 s of fall (and the next one in its path); a jumbo or a big missile snaps a kilometre-long limb with its houses.',
+  pitch: '4 km trees with cities in their crowns: fly between them, crash into them, fell them. Bombs or a nuke at a trunk\'s base bring a titan down in 30 s of fall (and the next one in its path); a jumbo or a big missile snaps a kilometre-long limb with its houses. Drive the spiral road up a trunk, ride the cargo lift to the crown, take off from a branch airstrip, fly through a leaf storm.',
   category: 'World',
   feature: NAME,
   controls: {
-    pc: 'No new keys. Tab → Teleport → Biomes → Titan trees, or Places → Canopy City / Branch Airstrip / Titan Floor / The Eldest. Fire big weapons at a trunk\'s base to fell it.',
+    pc: 'No new keys. Tab → Teleport → Biomes → Titan trees, or Places → Canopy City / Branch Airstrip / Spiral Road / Titan Floor / The Eldest. Fire big weapons at a trunk\'s base to fell it. In a car on the spiral road just drive up; park on the lift platform and it carries you to the crown.',
     pad: 'GOD → Teleport → Places → Canopy City. Fire big weapons at a trunk\'s base to fell it.',
     phone: '☰ GOD → Teleport → Places → Canopy City. Fire big weapons at a trunk\'s base to fell it.',
   },
-  tryIt: 'time 17:00; canopy go air; wait 2; titan fell nearest e',
+  tryIt: 'time 17:00; canopy go air; wait 2; titans fell nearest e',
 });
 
 export function titansCtx(): GameContext | null {

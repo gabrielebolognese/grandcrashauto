@@ -206,6 +206,40 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Hooks in other lanes' files: Environment.ts (`skyHook`, `rainHook`), material.ts (grid branch + uniforms),
     world/index.ts (`world.district`), Audio.ts (`neon.sfx`: kick / tick / drop / chime oscillators).
 
+- **B16 Titan trees** — def `src/terrain/biomes/defs/b16-titans.ts` (forest floor, root ridges, scatter, sky/weather
+  data, `giants: []` = W04's default titan giants OFF), pure kit `src/terrain/titans/`: `lattice.ts` (hash lattice,
+  3.5 km cells, root ridges `titanGround`; imports ONLY noise: the def imports it while the biome registry is still
+  initialising), `gen.ts` (main thread: biome test via `sampleBiome` → `titanCell`, per-titan `titanLayout`: limbs,
+  clusters, roots, ring / limb / strip / top decks, buildings; `titansPossibleInRect` ring gate), `mesh.ts` (Geo kit:
+  every part has position/normal/color/aMat/aBark), `city.ts` (decks, 6 building recipes, far city crown). Builders
+  `src/terrain/models/builders/{titanTree,titanLimb,canopyDeck}.ts` (recipe wrappers). Live module
+  `src/features/biome-titans/` (feature `titans`, postVehicle order 3, `ctx.features.titans` = the TitansSystem):
+  - `Titans.ts`: sliced lattice scan (ctx.tasks 'titans', restarts on > 5 km jumps), recs, band choice, near builds
+    ('titans.near'), the big moments (landShow / trunkDown / crackStart / dominoes), persistence (`wrecked` map until a
+    world restore), `findTarget` / `towers.aimAt` wrap (canopy, titan, trunk, crown, eldest, airstrip, names),
+    `?titantest` (the chain after autostart).
+  - `bands.ts`: far + mid = 2 BatchedMeshes (pools of instances re-pointed with setGeometryIdAt; no culling/sorting),
+    true per-titan layout in every band. `material.ts`: one MeshStandard patch (bark grooves / moss, leaf clumps, city
+    windows lit at night, glow), W04 FAR_SQUASH uniforms + W04 `hazeAmount`.
+  - `near.ts` NearTitan: ONE BatchedMesh (trunk+crown+ring/top decks, roots, each limb+clusters+deck, building
+    recipes, lift parts), fixed colliders (hull frusta, capsules, deck slabs, buildings ≤ 36 near the focus; root/limb
+    capsules crossing the spiral road are left out = tunnels), D01 part 0 trunk base 400k, parts 1..n limbs 60k
+    (impact ×4). FELL: crack 2.4 s → rod topple (start speed bisected so it lands in T s), body kinematic while
+    falling, buildings detach past 15°, landing show, settle. SNAP: hinge → free tumble → spear into the ground, tears
+    lower limbs. Strip limb / fall → S02 `drop` (T5 hook).
+  - `spiralRoad.ts` (helix 12 %, root-gap ramp, flare onto the lowest ring deck, 300 m chunks ≤ 380 m from the focus:
+    1 merged mesh + trimesh colliders), `lift.ts` (kinematic platform, gangways, cables = D01 target; parts are
+    instances of the near BatchedMesh), `leaves.ts` (300-leaf GPU-analytic storm, CPU twin only for plane hits, DOM
+    windscreen splat).
+  - Commands `titans [n] | fell | go | snap | info | restore`, `limb snap`, `canopy go`, `airstrip go`, `spiral go`,
+    `lift go|cut|status`, `leafstorm`. Places titans.canopy / airstrip / spiral / floor / eldest. Codex B16.
+  - Hooks in T5 files: airports/gen.ts `airportPadSegments` + highway/net/spurs.ts skip kind 'branch' (no ground
+    formation / road spur 1.5 km up), AirportSystem `drop` / `undrop`. S02 branch sites come from
+    `registerAirportSource` in index.ts (MAIN THREAD only on purpose: workers never see them).
+  - The one B16 smoke run (`--params titantest --scenario idle --seconds 100`): booted clean, no page errors, teleported
+    ~290 km north; it caught the `titan` command clash with W04 (fixed: verbs under `titans`). Later changes
+    (bands → BatchedMesh, lift in the batch, W04 haze) are unverified in a browser.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -226,6 +260,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   derives its bank from first principles (left = +X, Euler z < 0 = left wing down).
 - Typed events now on main: `bigMoment` (F03, no extra keys allowed), `sonicBoom { position, velocity }` (jets).
 
+- Game overwrites `ctx.features[<feature name>]` with the created system: the system itself must be the public
+  API (a separate api object assigned in create() is lost).
+- A biome def must never import (directly or not) `terrain/gen/field.ts`: field.ts reads BIOMES at module top level
+  and the registry evaluates the defs first → TDZ crash depending on import order. Keep def helpers dependency-free.
+- `titan` is W04's alias of `giant` (src/features/giants): a duplicate command name drops the second registrant's
+  WHOLE command (aliases included).
 - Colours are LINEAR in three.js: a 50–80 % lerp toward a saturated colour still reads pastel after the sRGB
   output. Lerp to (near) 100 % or use absolute dark targets when you want a mood shift (F06 sky.ts).
 - Env writes the sky / fog / hemi / exposure / environmentIntensity every frame in `update` (first in simSystems):
@@ -237,6 +277,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+- B16: W05 landmarks not built yet (fallen titan bridge, hollow stump arena, Root Gate; The Eldest is a titan variant)
+  → followup B16-b. R01 spur to the spiral road's foot (asked nobody yet). W04 `giant fell` should delegate B16 titans
+  to `ctx.features.titans` (asked T3). `roadPath` probes the terrain ~150× in one task step (~5–8 ms once per city
+  titan): slice it if hitch tours flag 'titans'. D03 `ctx.collapse` could take the rod topple later.
 - B23: W07 → delete sky.ts' adapter (it steps aside by itself) and the env hooks; W07 imports the kit/districts.
   R02/R04 (asked T5): neon road style + dark traffic. F14: `features.music.beatPhase()` is read by beat.ts.
   W04/W05 may adopt gen.ts' lattices (far glow points, landmark density). Roads can still cross a pyramid (no pure

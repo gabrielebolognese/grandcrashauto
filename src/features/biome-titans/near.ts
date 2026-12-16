@@ -7,6 +7,8 @@ import { limbPoint, RECIPE_ASPECT, trunkRadius, TRUNK_TOP, type TitanLayout, typ
 import { blobGeo, Geo, limbGeo, rootGeo, trunkGeo } from '../../terrain/titans/mesh';
 import type { DamageHit, DestructibleHandle, DestructiblePart } from '../damage/types';
 import { TITANS } from './config';
+import { CargoLift, type LiftHost } from './lift';
+import { roadDistance, roadPath, SpiralRoad, type RoadPath } from './spiralRoad';
 
 /**
  * B16 · One titan at full detail (within ~3 km): ONE BatchedMesh (trunk + crown + ring decks, the roots, every limb
@@ -135,6 +137,16 @@ export class NearTitan {
   /** Seconds since the fall began (crack included) — dominoes time against it. */
   fellAge = 0;
   private colliderMode: 'fixed' | 'kinematic' = 'fixed';
+  /** City titans: the spiral road up to the lowest deck and the cargo lift above it. */
+  road: SpiralRoad | null = null;
+  lift: CargoLift | null = null;
+  private roadP: RoadPath | null = null;
+  /** BatchedMesh instances of the lift: static, platform, cables (-1 = none). */
+  private liftIds = [-1, -1, -1];
+  private readonly liftHost: LiftHost = {
+    landShow: (pos, size, k) => this.host.landShow(this, pos, size, k),
+    sfx: (kind, pos, size) => this.host.sfx(kind, pos, size),
+  };
   private stripDropped = false;
   private groanT = 0;
 
@@ -171,7 +183,7 @@ export class NearTitan {
     trunkGeo(gt, H, s.R0, L.roots.map((r) => r.az), 48, 44, seed);
     yield;
     for (const b of L.blobs) if (b.limb < 0) blobGeo(gt, b, 4, 1, seed + Math.round(b.y));
-    for (const d of L.decks) if (d.kind === 'ring') deckGeo(gt, d, trunkRadius(s.R0, H, d.y), 0);
+    for (const d of L.decks) if (d.kind === 'ring' || d.kind === 'top') deckGeo(gt, d, trunkRadius(s.R0, H, d.y), 0);
     const geoTrunk = gt.toGeometry();
     yield;
     const gr = new Geo();
@@ -187,16 +199,32 @@ export class NearTitan {
       geoLimbs.push(g.toGeometry());
       if (i % 3 === 2) yield;
     }
-    // the BatchedMesh: unique parts + the shared building recipes
+    // city titans: the spiral road's path (the colliders keep clear of it) and the cargo lift (its parts ride in the batch)
+    let liftGeos: { fixed: THREE.BufferGeometry; platform: THREE.BufferGeometry; cables: THREE.BufferGeometry } | null = null;
+    if (s.city) {
+      try {
+        this.roadP = roadPath(s, L, this.baseY);
+      } catch {
+        this.roadP = null;
+      }
+      if (this.roadP) {
+        const P = this.roadP;
+        const e = P.bridge0;
+        this.lift = new CargoLift(ctx, this.host.material, this.liftHost, s, L, Math.atan2(P.px[e], P.pz[e]));
+        liftGeos = this.lift.geometries();
+      }
+      yield;
+    }
+    // the BatchedMesh: unique parts + the shared building recipes (+ the lift)
     const recipes = this.host.recipes;
     let nv = 0;
     let ni = 0;
-    const all = [geoTrunk, geoRoots, ...geoLimbs, ...recipes];
+    const all = [geoTrunk, geoRoots, ...geoLimbs, ...recipes, ...(liftGeos ? [liftGeos.fixed, liftGeos.platform, liftGeos.cables] : [])];
     for (const g of all) {
       nv += g.getAttribute('position').count;
       ni += g.getIndex()!.count;
     }
-    const maxInst = 2 + geoLimbs.length + L.buildings.length + 2;
+    const maxInst = 2 + geoLimbs.length + L.buildings.length + 5;
     const mesh = new THREE.BatchedMesh(maxInst, nv, ni, this.host.material);
     mesh.name = `titans.near.${s.key}`;
     mesh.userData.owner = 'titans';
@@ -228,6 +256,17 @@ export class NearTitan {
         tip, root: new THREE.Vector3(LP[0], LP[1], LP[2]), strip: l.strip, snapIn: -1,
       });
     }
+    // the lift: gangways + gantry (static), platform, cables
+    if (liftGeos) {
+      const gf = mesh.addGeometry(liftGeos.fixed);
+      const gp = mesh.addGeometry(liftGeos.platform);
+      const gc = mesh.addGeometry(liftGeos.cables);
+      for (const g of [liftGeos.fixed, liftGeos.platform, liftGeos.cables]) g.dispose();
+      this.liftIds[0] = mesh.addInstance(gf);
+      this.liftIds[1] = mesh.addInstance(gp);
+      this.liftIds[2] = mesh.addInstance(gc);
+      for (const id of this.liftIds) mesh.setColorAt(id, WHITE);
+    }
     // buildings
     for (const b of L.buildings) {
       const id = mesh.addInstance(gidRec[b.recipe]);
@@ -249,6 +288,9 @@ export class NearTitan {
     // physics: one body at the base (fixed; kinematic while falling) + a wreck body
     this.buildColliders();
     yield;
+    // the road (chunks stream near the focus) and the lift's physics
+    if (this.roadP) this.road = new SpiralRoad(ctx, this.host.material, this.roadP);
+    this.lift?.build(this.base(_v3));
     // D01
     this.registerDamage();
     // restore persisted damage
@@ -294,8 +336,8 @@ export class NearTitan {
       const dx = Math.sin(r.az), dz = Math.cos(r.az);
       const tr = trunkRadius(s.R0, H, r.ya);
       const mx = tr + 0.45 * (r.reach - tr);
-      add(capsule(dx * tr, r.ya, dz * tr, dx * mx, r.ya * 0.88, dz * mx, r.r * 1.3));
-      add(capsule(dx * mx, r.ya * 0.88, dz * mx, dx * r.reach, 0, dz * r.reach, r.r * 1.05));
+      if (!this.crossesRoad(dx * tr, r.ya, dz * tr, dx * mx, r.ya * 0.88, dz * mx, r.r * 1.3)) add(capsule(dx * tr, r.ya, dz * tr, dx * mx, r.ya * 0.88, dz * mx, r.r * 1.3));
+      if (!this.crossesRoad(dx * mx, r.ya * 0.88, dz * mx, dx * r.reach, 0, dz * r.reach, r.r * 1.05)) add(capsule(dx * mx, r.ya * 0.88, dz * mx, dx * r.reach, 0, dz * r.reach, r.r * 1.05));
     }
     // limbs: three capsules each
     for (let i = 0; i < L.limbs.length; i++) {
@@ -304,19 +346,39 @@ export class NearTitan {
       for (let k = 0; k + 1 < T.length; k++) {
         const ra = limbPoint(l, T[k], LP);
         const rb = limbPoint(l, T[k + 1], LP2);
+        if (this.crossesRoad(LP[0], LP[1], LP[2], LP2[0], LP2[1], LP2[2], (ra + rb) * 0.5)) continue;
         const c = add(capsule(LP[0], LP[1], LP[2], LP2[0], LP2[1], LP2[2], (ra + rb) * 0.5));
         if (c) this.limbs[i].cols.push(c);
       }
     }
     // decks
     for (const d of L.decks) {
-      if (d.kind === 'ring') {
+      if (d.kind === 'ring' || d.kind === 'top') {
         add(R.ColliderDesc.cylinder(4, d.r).setTranslation(0, d.y - 4, 0));
       } else {
-        const c = add(R.ColliderDesc.cuboid(d.hw, 4, d.hl).setTranslation(d.cx, d.y - 4.4, d.cz).setRotation(yawQ(d.az)));
+        const c = add(R.ColliderDesc.cuboid(d.hw, 4, d.hl).setTranslation(d.cx, d.y - (d.kind === 'strip' ? 4.4 : 4), d.cz).setRotation(yawQ(d.az)));
         if (c && d.limb >= 0) this.limbs[d.limb].cols.push(c);
       }
     }
+  }
+
+  /** Does a capsule (titan frame) cut through the spiral road? (its collider is left out: a tunnel) */
+  private crossesRoad(ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number): boolean {
+    const P = this.roadP;
+    if (!P) return false;
+    for (let k = 0; k <= 8; k++) {
+      const t = k / 8;
+      if (roadDistance(P, ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t, r + 12) < r + 9) return true;
+    }
+    return false;
+  }
+
+  /** The spiral road's foot (LOCAL) + heading toward the trunk (deg): `spiral go`. Null without a road. */
+  roadFoot(out: THREE.Vector3): number | null {
+    if (!this.road) return null;
+    const h = this.road.foot(out);
+    out.add(this.base(_v3));
+    return h;
   }
 
   private registerDamage(): void {
@@ -433,6 +495,9 @@ export class NearTitan {
     this.fellAge = 0;
     this.handle?.unregister();
     this.handle = null;
+    this.road?.freeze();
+    this.lift?.cut();
+    this.lift?.dropStatic();
     this.host.crackStart(this);
     return true;
   }
@@ -471,6 +536,9 @@ export class NearTitan {
     this.updatePose();
     for (const b of this.blds) if (b.on < 0 || this.limbs[b.on]?.st === 0) this.hideBld(b);
     this.syncBody(true);
+    this.road?.freeze();
+    this.lift?.cut();
+    this.lift?.dropStatic();
   }
 
   private updatePose(): void {
@@ -714,6 +782,17 @@ export class NearTitan {
       }
     }
     if (dirty) this.writeAll();
+    // the road chunks near the focus, the lift
+    if (this.road || this.lift) {
+      const b0 = this.base(_v3);
+      const posed = this.st !== ST_STAND;
+      this.road?.update(dt, focus.x - b0.x, focus.y - b0.y, focus.z - b0.z, b0, posed ? this.pose : null);
+      const lift = this.lift;
+      if (lift) {
+        lift.update(dt, b0, focus);
+        if ((lift.moved || this.liftDirty) && this.liftIds[1] >= 0) this.writeLift();
+      }
+    }
     // building colliders near the focus (2×/s)
     this.colT -= dt;
     if (this.colT <= 0) {
@@ -908,9 +987,24 @@ export class NearTitan {
     return out.makeTranslation(f.p.x, f.p.y, f.p.z).multiply(_m);
   }
 
+  private liftDirty = true;
+  /** The lift's platform + cables (titan frame; the static part never moves). */
+  private writeLift(): void {
+    const mesh = this.mesh;
+    const lift = this.lift;
+    if (!mesh || !lift || this.liftIds[1] < 0) return;
+    this.liftDirty = false;
+    mesh.setMatrixAt(this.liftIds[1], lift.platformMatrix(_m));
+    const shown = lift.cablesShown;
+    mesh.setVisibleAt(this.liftIds[2], shown);
+    if (shown) mesh.setMatrixAt(this.liftIds[2], lift.cablesMatrix(_m));
+  }
+
   private writeAll(): void {
     const mesh = this.mesh;
     if (!mesh) return;
+    this.writeLift();
+    if (this.liftIds[0] >= 0) mesh.setMatrixAt(this.liftIds[0], this.pose); // gangways + gantry ride the trunk
     mesh.position.copy(this.base(_v3));
     mesh.updateMatrix();
     mesh.setMatrixAt(this.trunkId, this.pose);
@@ -980,7 +1074,7 @@ export class NearTitan {
     }
   }
 
-  /** Stand it back up (D01 restore / `titan restore`). */
+  /** Stand it back up (D01 restore / `titans restore`). */
   restore(): void {
     if (!this.mesh) return;
     this.st = ST_STAND;
@@ -1008,6 +1102,15 @@ export class NearTitan {
     this.removeBodies();
     this.buildColliders();
     if (!this.handle) this.registerDamage();
+    this.road?.thaw();
+    if (this.lift && this.lift.state !== 'waitBot' && this.lift.state !== 'up' && this.lift.state !== 'down' && this.lift.state !== 'waitTop' && this.roadP) {
+      const P = this.roadP;
+      this.lift.dispose();
+      const e = P.bridge0;
+      this.lift = new CargoLift(this.host.ctx, this.host.material, this.liftHost, this.site, this.layout, Math.atan2(P.px[e], P.pz[e]));
+      this.lift.build(this.base(_v3));
+      this.liftDirty = true;
+    }
     const air = this.host.ctx.airports as unknown as { undrop?: (id: string) => boolean } | undefined;
     air?.undrop?.(`br.${this.site.key}`);
     this.writeAll();
@@ -1026,6 +1129,10 @@ export class NearTitan {
   dispose(): void {
     this.handle?.unregister();
     this.handle = null;
+    this.road?.dispose();
+    this.road = null;
+    this.lift?.dispose();
+    this.lift = null;
     this.removeBodies();
     if (this.mesh) {
       this.mesh.removeFromParent();

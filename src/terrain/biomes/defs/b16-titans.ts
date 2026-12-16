@@ -162,7 +162,9 @@ export default defineBiome({
     { model: 'shroom', density: 4, scale: [0.8, 2.6], tints: [0xffffff, 0xd8ffd0, 0xd0e8ff, 0xffe0f0], radius: 600, breaks: 'pop', collider: 'trunk', bounce: 0.6 },
     { model: 'bush', density: 14, scale: [0.9, 1.6], tints: [0xd8f0c0, 0xc0e0a8], radius: 500, breaks: 'squash' },
   ],
-  // the titans, canopy cities, airstrips, spiral roads: src/features/biome-titans (TODO(W04/W05))
+  // the titans, canopy cities, airstrips, spiral roads: src/features/biome-titans. W04's default titan giants are
+  // off here (they would stand between ours); W04's `giant` commands reach ours through ctx.features.titans (asked T3).
+  giants: [],
   landmarks: [
     { type: 'titans.eldest', weight: 1 },
     { type: 'titans.fallenBridge', weight: 1 },

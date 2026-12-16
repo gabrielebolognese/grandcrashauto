@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
-import { TERRAIN_UNIFORMS } from '../../terrain/material';
+import { HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
 import { WONDER_UNIFORMS } from '../wonders/material';
 
 /**
@@ -10,9 +10,9 @@ import { WONDER_UNIFORMS } from '../wonders/material';
  *  - `aMat.x` glow (lamps, the airstrip's edge, emissive × night), `aMat.y` kind: 0 bark (grooves from `aBark`, moss
  *    on top-facing bark), 1 leaves (clumpy speckle, sun-side lift), 2 city walls (window grid in building space,
  *    warm lit windows at night), 3 roofs / decks (plain);
- *  - the terrain's radial depth squash (uTSquash) so a titan 40 km away renders inside the camera's far plane, and
- *    the wonders' giant-scale haze (WONDER_UNIFORMS.uWHaze): silhouettes read from 30 km in clear air.
- * TODO(W04): switch to W04's FAR_SQUASH / uHHaze when they land.
+ *  - W04's FAR_SQUASH (uTSquash: a titan 40 km away renders inside the camera's far plane, depth order with the far
+ *    terrain kept) and W04's aerial perspective `hazeAmount` (the terrain's near haze + the horizon haze, tall points
+ *    capped so giants always read), tinted like the wonders' haze (WONDER_UNIFORMS.uWHaze.z, a warm sun-side glow).
  */
 
 function chain(mat: THREE.Material, key: string, fn: (shader: THREE.WebGLProgramParametersWithUniforms) => void): void {
@@ -100,12 +100,12 @@ float tNoise(vec3 p) {
   return mix(mix(mix(tHash(i), tHash(i + vec3(1, 0, 0)), f.x), mix(tHash(i + vec3(0, 1, 0)), tHash(i + vec3(1, 1, 0)), f.x), f.y),
              mix(mix(tHash(i + vec3(0, 0, 1)), tHash(i + vec3(1, 0, 1)), f.x), mix(tHash(i + vec3(0, 1, 1)), tHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
+${HAZE_AMOUNT_PARS}
 float tHazeK() {
-  float fogK = clamp(uFogDensity, 0.0, 1.0);
-  float hd = mix(uWHaze.x, max(uFogFar * 0.6, 40.0), fogK);
-  float hz = 1.0 - exp(-pow(vTDist / hd, 1.25));
-  hz *= exp(-max(0.0, 0.5 * (cameraPosition.y + vTWorld.y)) / 5200.0);
-  return clamp(min(hz, mix(uWHaze.y, 1.0, fogK)), 0.0, 1.0);
+  float hz = hazeAmount(vTDist, cameraPosition.y, vTWorld.y, uFogFar);
+  // horizon off (the horizon command, no outer ring): still let the tall parts read through the haze
+  if (uHHaze.w < 0.5) hz = min(hz, mix(1.0, 0.85, smoothstep(300.0, 1000.0, vTWorld.y)));
+  return hz;
 }
 `;
 
@@ -163,10 +163,11 @@ export function createTitanMaterial(ctx: GameContext): THREE.MeshStandardMateria
   } catch {
     /* optional (wetness / snow) */
   }
-  chain(mat, 'titans-solid-v1', (shader) => {
+  chain(mat, 'titans-solid-v2', (shader) => {
     const G = GLOBAL_UNIFORMS;
-    shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
-    shader.uniforms.uTHaze = TERRAIN_UNIFORMS.uTHaze;
+    shader.uniforms.uTSquash = HORIZON_UNIFORMS.uTSquash;
+    shader.uniforms.uTHaze = HORIZON_UNIFORMS.uTHaze;
+    shader.uniforms.uHHaze = HORIZON_UNIFORMS.uHHaze;
     shader.uniforms.uFogColor = G.uFogColor;
     shader.uniforms.uFogFar = G.uFogFar;
     shader.uniforms.uFogDensity = G.uFogDensity;

@@ -3,7 +3,6 @@ import { CONFIG } from '../../config';
 import type { CommandTarget, ICommands } from '../../game/commands';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import { warmMaterials } from '../../core/warm';
 import { buildingGeo } from '../../terrain/titans/city';
 import { TITAN, titanByKey, titanCell, titanLayout, titanMemoGen, titansPossibleInRect, TRUNK_TOP, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
 import { baseHeight } from '../../terrain/gen/height';
@@ -120,11 +119,10 @@ export class TitansSystem implements FeatureSystem, NearHost {
     this.bands = new TitanBands(ctx.engine.scene, this.material);
     this.dust.init();
     this.leaves.init();
-    // warm-up: the instanced program (bands) and a tiny hidden BatchedMesh (near models, shadow depth too)
+    // warm-up: a tiny hidden BatchedMesh (bands + near models share its program; shadow depth too)
     const g = new Geo();
     trunkGeo(g, 1, 0.045, [], 5, 3, 1);
     const geo = g.toGeometry();
-    warmMaterials(ctx, [{ material: this.material, instanced: 'color', geometry: geo }]);
     const bm = new THREE.BatchedMesh(1, geo.getAttribute('position').count, geo.getIndex()!.count, this.material);
     const id = bm.addInstance(bm.addGeometry(geo));
     bm.setColorAt(id, new THREE.Color(1, 1, 1));
@@ -283,6 +281,10 @@ export class TitansSystem implements FeatureSystem, NearHost {
     const { ctx } = this;
     this.time += dt;
     if (!this.wrapped) this.wrapAgent();
+    if (this.testRun && this.time > 1.5 && ctx.game.state === 'driving') {
+      this.testRun = false;
+      console.info('[titans] titantest:', ctx.commands.run('canopy go air; wait 4; titans 4; leafstorm; limb snap nearest; titans fell nearest e; wait 2; spiral go'));
+    }
     // forced-biome / seed changes: everything is new
     const mg = titanMemoGen();
     if (mg !== this.memoGen) {
@@ -341,6 +343,8 @@ export class TitansSystem implements FeatureSystem, NearHost {
     }
   }
 
+  /** ?titantest: the whole chain right after autostart (the one smoke run of B16 draws every titan shader). */
+  private testRun = typeof location !== 'undefined' && new URLSearchParams(location.search).has('titantest');
   private crownT = 0;
   /** A plane flying through a crown cluster: leaves burst around it (and plaster the windscreen). */
   private crownFlyThrough(dt: number): void {
@@ -365,7 +369,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
   private setVisible(on: boolean): void {
     if (on === this.visible || !this.bands) return;
     this.visible = on;
-    for (const b of [this.bands.mid, this.bands.far]) for (const p of b.parts) p.mesh.visible = on && p.n > 0;
+    for (const b of [this.bands.mid, this.bands.far]) b.mesh.visible = on && b.shown > 0;
     for (const r of this.recs.values()) if (r.near?.mesh) r.near.mesh.visible = on;
   }
 
@@ -723,7 +727,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     return `${s.name} (${(s.H / 1000).toFixed(1)} km${s.city ? ', with its canopy city' : ''}) cracks and falls toward ${compass(Math.atan2(dx, -dz))}: the crown lands in ~${Math.round(t)} s`;
   }
 
-  /** Every titan standing again (D01 world restore / `titan restore`). */
+  /** Every titan standing again (D01 world restore / `titans restore`). */
   restoreAll(near: THREE.Vector3 | null = null, radius = Infinity): number {
     let n = 0;
     const o = this.ctx.origin.offset;
