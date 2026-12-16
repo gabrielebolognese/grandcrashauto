@@ -215,6 +215,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     registry), Codex W04, gca.json features.giants. Fragment W04.md.
 
 ## Gotchas
+- W04 far squash: with the horizon on, seabeds / ring seas (y < −0.8) get a 0.3 % farther depth inside the squash
+  zone (terrain ground shader), else they z-fight through the squashed ocean at 8–14 km from altitude. Anything new
+  drawn beyond 0.6·far must use `farSquash` (src/terrain/horizon.ts) or the squashed land covers it.
+- W04 falls: never query `terrain.heightAt` in bulk for far points (cold highway-corridor fetches cost ms each); use
+  `sampleTerrain` (natural ground). Landing crush samples are queued (2 per frame).
 - Ring distances: never hardcode km; read `CONFIG.terrain.rings.radii` / `biomeSearchKm()`. Float32 shader patterns
   from `vTWorld + uOrigin` quantize to ~6 cm at 700 km (fine for the ground styles; wrap periodic fields on the CPU).
 - Map tiles at level ≥ 10 (≥ 1 km/px) must stay per-sample cheap: anything rect-based (corridors, pads, sites) per
