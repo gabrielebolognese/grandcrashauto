@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 367 · 2026-12-16
+Endpoint version: 368 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5022,6 +5022,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v368 · 2026-12-16:** Internal notes for the physics sliders (no gameplay change).
 
 - **v367 · 2026-12-16:** Every physics preset now lands with its own sound (a boing for Rubber World, a metal thud for Heavy Metal, an airy rise for Moon), gravity-zone bubbles bloom in with a hum and collapse with a flash and a whump, and long-pressing the physics chip in the top bar snaps the world back to Earth. Try: physics preset rubber.
 

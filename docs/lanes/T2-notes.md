@@ -423,7 +423,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   exit restores base unless the owner changed it after us; lift zones (≤ 0.2): `npcs.knockNearest` 5 per pass (≤ 60),
   kinematic traffic colliders → `traffic.wake` AFTER the query, `ragdolls.impulseAt` on create / end; dome = 4 pooled
   additive fresnel spheres (warmed), `gravityAt(x,y,z)` LOCAL for hot loops; zones end on resetRequested / carReset.
-  `Badge.ts` (chip, hidden on Earth, tap = `god.open('world')`), `items.ts` (World → Physics: preset choice, 7 sliders,
+  `Sound.ts` (WebAudio cues through the sfx bus: one per preset — Rubber boing, Heavy thud, Moon rise…; zone hum /
+  whump, throttled; `quiet` commands and bookmark lines stay silent), domes bloom from 70 % and collapse with a flash.
+  `Badge.ts` (chip, hidden on Earth, tap = `god.open('world')`, long-press = resetEarth), `items.ts` (World → Physics: preset choice, 7 sliders,
   zone choice ×0.17 / 0 / −0.1 / 3 / Off at the crosshair, Reset to Earth), `agent.ts` (`physics …` alias phys,
   `gravityzone …` aliases gzone / gravzone), Codex G09, agent state, bookmark part (one `physics preset|set … now quiet`
   line). God menu: `god/tabs/physics.ts` (card order, World banner + tab pill), GodView `gm-ctl` rows (≥ 3 sliders and
