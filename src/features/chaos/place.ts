@@ -78,6 +78,7 @@ export function nearestRoad(ctx: GameContext, x: number, z: number, maxDist: num
     for (let k = 0; k < edges.length; k++) {
       const e = edges[k];
       if (!e || e.kind === 'lot' || !e.points || e.points.length < 2) continue;
+      if (kind === 'street' && e.kind === 'highway') continue;
       const pts = e.points;
       for (let i = 0; i < pts.length - 1; i++) {
         const a = pts[i], b = pts[i + 1];
@@ -103,6 +104,53 @@ export function nearestRoad(ctx: GameContext, x: number, z: number, maxDist: num
     }
   }
   return found ? Math.sqrt(best) : Infinity;
+}
+
+/**
+ * One pass over the road graphs: a random road point whose distance to `me` lies in [r0, r1], inside the cone around
+ * `fwdAngle` (null = any direction), weighted by road length (weighted reservoir sampling, no allocation).
+ */
+export function sampleRoad(
+  ctx: GameContext, me: THREE.Vector3, r0: number, r1: number, kind: PlaceKind, fwdAngle: number | null, coneHalf: number, out: RoadHit, outP: THREE.Vector3,
+): boolean {
+  let total = 0;
+  let found = false;
+  const r0s = r0 * r0, r1s = r1 * r1;
+  for (const { g, highway } of graphs(ctx, kind)) {
+    const edges = g.edges;
+    for (let k = 0; k < edges.length; k++) {
+      const e = edges[k];
+      if (!e || e.kind === 'lot' || !e.points || e.points.length < 2) continue;
+      if (kind === 'street' && e.kind === 'highway') continue;
+      const pts = e.points;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const mx = (a.x + b.x) * 0.5 - me.x, mz = (a.z + b.z) * 0.5 - me.z;
+        const d2 = mx * mx + mz * mz;
+        if (d2 < r0s || d2 > r1s) continue;
+        if (fwdAngle !== null) {
+          let da = Math.atan2(mx, mz) - fwdAngle;
+          da = Math.atan2(Math.sin(da), Math.cos(da));
+          if (da > coneHalf || da < -coneHalf) continue;
+        }
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        if (len < 0.5) continue;
+        total += len;
+        if (Math.random() * total < len) {
+          found = true;
+          out.graph = g;
+          out.edge = e;
+          out.seg = i;
+          out.t = Math.random();
+          out.highway = highway || e.kind === 'highway';
+        }
+      }
+    }
+  }
+  if (!found) return false;
+  const a = out.edge.points[out.seg], b = out.edge.points[out.seg + 1];
+  outP.set(a.x + (b.x - a.x) * out.t, a.y + (b.y - a.y) * out.t, a.z + (b.z - a.z) * out.t);
+  return true;
 }
 
 function nodeOf(g: RoadGraph, id: number): RoadNode | null {
@@ -324,21 +372,23 @@ export class Placer {
     const r0 = Math.max(band[0], 1), r1 = Math.max(band[1], r0 + 1);
     const minD = req.nearMiss ? 0 : CC.minPlayerDist;
     const roadKind = req.kind === 'road' || req.kind === 'street' || req.kind === 'highway';
-    const tries = roadKind ? 6 : req.kind === 'water' ? 14 : 8;
     const half = ((CC.coneDeg * Math.PI) / 180) * 0.5;
     const fa = Math.atan2(this.fwd.x, this.fwd.z);
+    if (roadKind) {
+      // one scan of the road graphs: a random road point in the band (in the cone 70 % of the time)
+      const cone = Math.random() < CC.coneShare;
+      const lo = Math.max(r0, minD);
+      if (sampleRoad(this.ctx, this.me, lo, r1, req.kind, cone ? fa : null, half, _hit, _rp) || (cone && sampleRoad(this.ctx, this.me, lo, r1, req.kind, null, half, _hit, _rp))) {
+        this.fillRoad(out, _hit, _rp);
+        return true;
+      }
+      return false;
+    }
+    const tries = req.kind === 'water' ? 14 : 8;
     for (let i = 0; i < tries; i++) {
       const a = Math.random() < CC.coneShare ? fa + rr(-half, half) : rr(-Math.PI, Math.PI);
       const d = r0 + (r1 - r0) * Math.pow(Math.random(), 1.25);
       const x = this.me.x + Math.sin(a) * d, z = this.me.z + Math.cos(a) * d;
-      if (roadKind) {
-        const rd = nearestRoad(this.ctx, x, z, Math.max(250, (r1 - r0) * 0.6), req.kind, _hit, _rp);
-        if (!Number.isFinite(rd)) continue;
-        const pd = Math.hypot(_rp.x - this.me.x, _rp.z - this.me.z);
-        if (pd < Math.max(minD, r0 * 0.6) || pd > r1 * 1.3) continue;
-        this.fillRoad(out, _hit, _rp);
-        return true;
-      }
       const w = waterAt(this.ctx, x, z);
       if (req.kind === 'water' && w === null) continue;
       if (req.kind === 'land' && w !== null) continue;

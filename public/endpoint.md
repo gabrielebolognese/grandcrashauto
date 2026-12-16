@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 92 · 2026-12-16
+Endpoint version: 93 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -894,7 +894,7 @@ drops the pending events, the running ones play out). The clock pauses in the go
 | lively | 0.6 | 1 | 45 s | lightning strikes, falling planes, gas mains |
 | wild | 1.5 | 2 | 18 s | + tanker crashes, meteors, lightning bursts (+ tornadoes, sinkholes when F07/F13 land) |
 | mayhem | 4 | 4 | 6 s | + meteor showers, earthquakes, raining cars, highway pileups |
-| apocalypse | 10 | 8 | 2 s | + planes falling everywhere, a distant nuclear flash; **the sky goes red** (+ UFO, kaiju, eruption, tsunami as they land) |
+| apocalypse | 10 | 8 | 2 s | + planes falling everywhere, a distant nuclear flash; **the sky goes red**, embers and ash drift down, an EMERGENCY ALERT flashes (+ UFO, kaiju, eruption, tsunami as they land) |
 
 Phones cap Mayhem / Apocalypse at 2 / 4 events at once and double the min gap. The rate is × `chaos rate` (G09's
 chaos slider, 0–3). The sky also crackles more as chaos rises (F05 strikes around you: +1 / 3 / 6 / 12 per minute).
@@ -916,6 +916,10 @@ The events (`chaos list`; each delegates to the feature that owns it):
 - `quake` — the ground splits (a dark fissure), 6–10 s of shaking: buildings take damage, cars and props jump, your car
   bucks, dust everywhere; under the city the gas mains rupture too.
 - `nuke` — a nuclear flash 2–3 km away (Apocalypse only, never near you).
+- `airport` — the nearest loaded airport's fuel farm goes up and the fire walks down the parked planes (within 3 km).
+- `collapse` — demolition charges race up a building's corners, then it gives way (needs buildings registered with
+  D01: arrives with D02/D03).
+- A falling plane marks its crash site with a red ring pulsing faster as it comes down.
 
 **Chaos favours you:** 1 event in 8 aims at your surroundings (the road ahead of your car, what you fly toward): a
 falling plane crossing your road 200 m ahead, a meteor that hunts you (ticker tag HEADS UP). **Combos** when two events
@@ -932,6 +936,8 @@ Commands (`gca.do("…")`):
 - `chaos ticker on|off` or `ticker on|off` — hide the ticker for clean footage (it also hides in recording mode).
 - `gca.json().features.chaos` = `{ level, name, running: [{ id, x, z, t }], next, paused, rateScale, ticker, started, failed, combos, sky }`
   (x / z ABSOLUTE, t = seconds since it started, next = seconds to the next scheduled event).
+
+URL: `?chaos=wild` starts the session at a level (saved like the slider), `?chaos=all` = Apocalypse + one of everything.
 
 Chaos is random: for reproducible scenes use `chaos event <id> …` at fixed places.
 
@@ -1610,6 +1616,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v93 · 2026-12-16:** Chaos at Apocalypse now rains glowing embers and ash under the red sky and flashes an EMERGENCY ALERT; falling planes mark their crash site with a pulsing red ring; new chaos events: airport fuel-farm fire and building collapse. Try: chaos apocalypse, or open the game with ?chaos=all.
 
 - **v92 · 2026-12-16:** SHOOT DOWN: starting head-on, the jet now breaks out sideways and never passes within ~400 m of the target; while it flies you in, look at another plane and press L to switch onto it; a target too low to slot behind offers a 💥 RAM IT button.
 

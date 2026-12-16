@@ -81,6 +81,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     shader errors, the director held its "WAITING FOR IT" anticipation shot on the rocks). Far rocks read as white
     points; ribbons + streaks now have pixel-width floors so the trail reads from 5–10 km.
 
+- **F06 Chaos director** — `src/features/chaos/` (postVehicle slot). API `ctx.features.chaos` (`level`, `setLevel`,
+  `rateScale` (G09 writes it), `trigger(id, {at, near, variant})`, `fireAll()` (E08), `stopAll()`, `news(text, tag)`
+  (Y13 shares the ticker), `running`, `nextIn`), plus `placer` (used by custom placers in catalog.ts).
+  - `registry.ts`: `registerChaosEvent(def)` / `registerChaosCombo(c)` (import from `../chaos/registry`; `override:
+    true` replaces an entry: F13 must replace the built-in `quake`, D08 `gasmain`, Y02 `rain`). Each entry auto-adds
+    a "Trigger now" god item `chaos.event.<id>`.
+  - `ChaosDirector.ts`: chaos clock = game time while `state === 'driving' && input.enabled && !replay.active` (god
+    menu / Codex block input → paused). Poisson gaps clamped by minGap (phones ×2 at Mayhem+), first event within
+    `firstEventS[level]`, weighted pick (×2 for the level that introduces an event), `start()` = place → run → running
+    list (duration / alive()) → `chaosEvent` → ticker → combos. Timelines via `o.after(s, at, fn)` (ABSOLUTE coords,
+    pause with the clock, survive R). R (`carReset`) drops `pending` only. F05 `chaosRate` set per frame (F05 inits
+    after us), 0 while paused. `?chaos=<level|all>` URL param.
+  - `place.ts`: Placer (band 150–900 / 300–2500 flying, 70 % in the 100° camera cone, ≥ 40 m), `sampleRoad` = ONE
+    weighted-reservoir scan of `world.data.roads` + `highways.graph` per placement, `nearestRoad`, `walkRoad` (walks
+    across junctions onto the straightest edge), made-up street names (`roadName`), biome / district labels, arrows.
+  - `catalog.ts`: lightning, storm (F05 burst), meteor, shower, plane (sky traffic: ballistic dive onto the target at
+    `CONFIG.planes.gravity` (hit planes have no drag) + `missiles.strike(p, enginePos, 'engineN', 'small')`; TODO(P04)
+    skyTraffic.adopt/control), skyfall, gasmain (fallback chain: F01 medium + D01 debris manhole cover + flame jet +
+    fuelFire + scorch every 25 m / 0.4 s along `walkRoad`), tanker (fleet boxtruck slewed across the lanes + huge blast
+    + fire river), rain (fleet), pileup (traffic.spawnJam + blasts), quake (fallback: fissure decals, D01 'shake'
+    pulses, radial jolts, car bucks, camera shake, gas mains under the city), airport (`airport ignite`), collapse
+    (D01 buildings: none registered until D02), nuke (Apocalypse, 1.8–3.2 km). Combos: meteor→tanker/pileup,
+    lightning→falling plane, plane→gasmain.
+  - `sky.ts` Apocalypse red sky: tints what env wrote THIS frame (SKY_UNIFORMS, fog, hemi, sun, GLOBAL_UNIFORMS) —
+    our update runs after env in simSystems, so it never compounds; TODO(W07) pushSkyOverride('apocalypse') when the
+    preset exists (E08 should register it). `mood.ts`: embers + ash around the camera (fx pools), EMERGENCY ALERT.
+  - `Ticker.ts` + `chaos.css`: one DOM line, queue of 4, hidden in rec mode / `chaos ticker off`.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -107,9 +135,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - When W07 lands: delete the E03 hook in Environment.ts if W07 provides the same names (it should).
 - Asked T7 for `planes.blackout?(s)` (nose strike) and T6 for `vehicle.stall?(s)` (car strike); E03 already calls them.
 - F05: T6 `vehicle.zap?(s)` still pending (treesNear landed and is used: Targeting + `lightning strike tree`).
-- F06 (later, this lane): register `lightning.burst` → `ctx.features.lightning.burst(5, 10)`; set `chaosRate`.
 - B25 calls `strike({ superbolt })` and should expose `realmWeight` on its feature API for the hand-off.
-- F06 (this lane): register meteors with `registerChaosEvent` (drop around the player / `shower`), lightning burst.
+- F06 follow-ups: F07 tornado / F13 sinkhole+quake / E01 / E04 / E05 register their own chaos entries (+ combos:
+  tornado × fire = firenado, lightning × tornado debris); E08 registers the W07 'apocalypse' sky preset and calls
+  `chaos.fireAll()`; P04 `ctx.skyTraffic.adopt` → falling plane exactly 600 m ahead in a 25° dive.
 - F04 waits on: D04 `ctx.craters` (then the fallback crater code goes quiet by itself), F10 `fx.plume`, F09
   (`CONFIG.features.waterfx` → our water fallback stops), W07 `pushSkyOverride('meteorSky')` (needs a preset named
   so; until then our own sky-glow dome), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).

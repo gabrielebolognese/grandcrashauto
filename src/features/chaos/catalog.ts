@@ -95,6 +95,34 @@ function flameJet(ctx: GameContext, p: THREE.Vector3, height: number): void {
   }
 }
 
+/** A red ring pulsing on the ground where something is about to come down (fx glow pool, flat, 0 draw calls). */
+function warnRing(ctx: GameContext, p: THREE.Vector3, radius: number, urgency: number): void {
+  const k = fxKit(ctx);
+  if (!k) return;
+  const s = k.s.reset().pos(p);
+  s.y = groundAt(ctx, p.x, p.z) + 0.4;
+  s.stretch = -1;
+  s.cell = CELL.RING;
+  s.ramp = RAMP.SHOCK;
+  s.size0 = radius * 2.4;
+  s.size1 = radius * 0.35;
+  s.life = 0.6;
+  s.heat = 1.4 + urgency;
+  s.tint(1, 0.2, 0.08, 0.55 + 0.4 * urgency);
+  k.glow.emit(s, k.time);
+}
+
+/** Pulses quicken as the impact nears: a ring every 0.9 s → 0.25 s for `seconds`. */
+function warnRings(ctx: GameContext, o: ChaosRunOpts, at: THREE.Vector3, radius: number, seconds: number): void {
+  let t = 0;
+  for (let i = 0; i < 40 && t < seconds - 0.2; i++) {
+    const left = seconds - t;
+    const u = clamp(1 - left / Math.max(1, seconds), 0, 1);
+    o.after(t, at, (q) => warnRing(ctx, q, radius, u));
+    t += clamp(left * 0.12, 0.25, 0.9);
+  }
+}
+
 /** Physical debris from D01's pool (manhole covers, tank shell plates). */
 function chunk(ctx: GameContext, p: THREE.Vector3, half: THREE.Vector3, shape: 'box' | 'slab' | 'cylinder', look: 'metal' | 'concrete', up: number, spin: number, hot = 0.2, color?: number): void {
   const D = ctx.damage;
@@ -251,7 +279,7 @@ registerChaosEvent({
   rangeFlying: [600, 2000],
   favour: false,
   needs: (ctx) => !!ctx.features.meteors && !ctx.features.meteors.showering,
-  headline: (w) => `Meteor shower over ${w.label.replace(/^(in|on|by|downtown) ?(the )?/, '') || 'the area'}`,
+  headline: (w) => `Meteor shower ${w.label.replace(/^(in|on|by) /, 'over ')}`,
   run(ctx, w, o) {
     const M = ctx.features.meteors;
     if (!M) return null;
@@ -387,9 +415,10 @@ registerChaosEvent({
     const s = skyPlanes(ctx);
     return !!s && s.planes.some((p) => !p.hit && !!p.tracked?.body);
   },
-  run(ctx, w) {
+  run(ctx, w, o) {
     const r = downPlane(ctx, w.position);
     if (!r) return null;
+    warnRings(ctx, o, w.position.clone(), 45, r.t);
     const name = r.p.name ?? 'An airliner';
     return {
       duration: r.t + 12,
@@ -702,6 +731,127 @@ registerChaosEvent({
       gasChain(ctx, gw, o, 4, 2.6);
     }
     return { duration: dur + 3, headline: `Earthquake! Magnitude ${mag} ${w.label}` };
+  },
+});
+
+// ─────────────────────────────── airport fuel farm (S02) ───────────────────────────────
+
+interface AirportsLike {
+  list(maxKm?: number): { name: string; ax: number; az: number; elevation: number; distance: number; loaded: boolean }[];
+  listKnown?(maxKm?: number): { name: string; ax: number; az: number; elevation: number; distance: number; loaded: boolean }[];
+}
+
+function nearAirport(ctx: GameContext): { name: string; ax: number; az: number } | null {
+  const A = ctx.features.airports as unknown as AirportsLike | undefined;
+  if (!A) return null;
+  try {
+    const l = A.listKnown ? A.listKnown(3) : A.list(3);
+    return l.find((a) => a.loaded && a.distance < 3000) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+registerChaosEvent({
+  id: 'airport',
+  title: 'Airport fuel farm fire',
+  icon: '⛽',
+  feature: 'chaos',
+  weight: 1.4,
+  minLevel: 2,
+  cooldown: 150,
+  favour: false,
+  needs: (ctx) => !!nearAirport(ctx),
+  place: (ctx, req, out) => {
+    const a = nearAirport(ctx);
+    const placer = (ctx.features.chaos as unknown as { placer?: { place(r: PlaceRequest, o: ChaosWhere): boolean } } | undefined)?.placer;
+    if (!a || !placer) return false;
+    const off = ctx.origin.offset;
+    if (!placer.place({ ...req, kind: 'ground', at: new THREE.Vector3(a.ax - off.x, 0, a.az - off.z) }, out)) return false;
+    out.label = `at ${a.name}`;
+    return true;
+  },
+  headline: (w) => `Fuel farm explodes ${w.label}: the parked planes are going up one by one`,
+  run(ctx) {
+    const r = ctx.commands.exec('airport ignite');
+    return r.startsWith('error') ? null : { duration: 40 };
+  },
+});
+
+// ─────────────────────────────── building collapse (D01; D02/D03 bring the buildings) ───────────────────────────────
+
+type Handle = import('../damage/types').DestructibleHandle;
+const _hs: Handle[] = [];
+
+function buildingsNear(ctx: GameContext, c: THREE.Vector3, r: number): number {
+  const D = ctx.damage;
+  if (!D) return 0;
+  _hs.length = 0;
+  try {
+    return D.query(c, r, _hs, ['building', 'structure', 'wonder']);
+  } catch {
+    return 0;
+  }
+}
+
+registerChaosEvent({
+  id: 'collapse',
+  title: 'Building collapse',
+  icon: '🏚️',
+  feature: 'chaos',
+  weight: 1.6,
+  minLevel: 2,
+  cooldown: 40,
+  needs: (ctx) => buildingsNear(ctx, ctx.engine.camera.position, 1200) > 0,
+  place: (ctx, req, out) => {
+    const placer = (ctx.features.chaos as unknown as { placer?: { me: THREE.Vector3; place(r: PlaceRequest, o: ChaosWhere): boolean } } | undefined)?.placer;
+    if (!placer) return false;
+    // the point the director would pick, then the standing building nearest to it
+    if (!placer.place({ ...req, kind: 'ground' }, out)) return false;
+    const n = buildingsNear(ctx, out.position, 350);
+    let best: Handle | null = null;
+    let bd = Infinity;
+    for (let i = 0; i < n; i++) {
+      const h = _hs[i];
+      if (h.dead) continue;
+      const c = h.spec.center;
+      const dm = Math.hypot(c.x - placer.me.x, c.z - placer.me.z);
+      if (!req.at && dm < 60) continue;
+      const d = Math.hypot(c.x - out.position.x, c.z - out.position.z);
+      if (d < bd) {
+        bd = d;
+        best = h;
+      }
+    }
+    if (!best) return false;
+    const c = best.spec.center;
+    return placer.place({ ...req, kind: 'ground', at: new THREE.Vector3(c.x, 0, c.z) }, out);
+  },
+  headline: (w) => `Building collapses ${w.label}`,
+  run(ctx, w, o) {
+    const n = buildingsNear(ctx, w.position, 40);
+    let h: Handle | null = null;
+    for (let i = 0; i < n; i++) if (!_hs[i].dead && (!h || _hs[i].spec.center.distanceTo(w.position) < h.spec.center.distanceTo(w.position))) h = _hs[i];
+    if (!h) return null;
+    const target = h;
+    const height = target.spec.height ?? 30;
+    const base = target.spec.center.clone();
+    base.y = groundAt(ctx, base.x, base.z);
+    const r = target.spec.radius ?? Math.max(target.spec.half?.x ?? 10, target.spec.half?.z ?? 10);
+    // demolition charges race up the corners, then the core gives way
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const at = new THREE.Vector3(base.x + Math.cos(a) * r * 0.8, base.y + 1.5 + (i % 3) * Math.min(12, height * 0.15), base.z + Math.sin(a) * r * 0.8);
+      o.after(i * 0.18, at, (q) => boom(ctx, q, 'small', 'chaos.collapse', { damage: false, chunks: true }));
+    }
+    o.after(1.3, base, (q) => {
+      if (target.dead) return;
+      ctx.damage?.apply({ position: q.clone(), radius: Math.max(14, r * 1.4), impulse: 70, kind: 'explosion', source: 'chaos.collapse', target, damage: Math.max(1, Number.isFinite(target.hp) ? target.hp * 1.5 : 1e6), legacyEvent: true });
+      boom(ctx, q, 'medium', 'chaos.collapse', { damage: false });
+      ctx.fx.dust(q, 6, 0xb8ab98);
+    });
+    ctx.director?.request({ position: base.clone().setY(base.y + height * 0.4), kind: 'chaos.collapse', prefer: 'side', score: 1.5, radius: Math.max(20, height * 0.6), predictedAt: 1.3 });
+    return { duration: 14 };
   },
 });
 

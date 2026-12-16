@@ -6,6 +6,7 @@ import type { FeatureSystem } from '../../game/features';
 import { CC } from './config';
 import { arrowTo, newWhere, Placer } from './place';
 import { chaosRegistry, setChaosTriggerHook } from './registry';
+import { ApocalypseMood } from './mood';
 import { ApocalypseSky } from './sky';
 import { Ticker } from './Ticker';
 import {
@@ -67,6 +68,7 @@ export class ChaosDirector implements FeatureSystem, ChaosApi {
   readonly placer: Placer;
   readonly tickerUi: Ticker;
   readonly sky: ApocalypseSky;
+  readonly mood: ApocalypseMood;
   private save: FeatureSave<{ level: number; ticker: boolean }> | null = null;
   private lvl: ChaosLevel = 0;
   /** Chaos clock: game seconds while the world runs and no menu is open. */
@@ -88,16 +90,26 @@ export class ChaosDirector implements FeatureSystem, ChaosApi {
     this.placer = new Placer(ctx);
     this.tickerUi = new Ticker(ctx);
     this.sky = new ApocalypseSky(ctx);
+    this.mood = new ApocalypseMood(ctx);
   }
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
   init(): void {
     const { ctx } = this;
     this.tickerUi.init();
+    this.mood.init();
     this.save = ctx.save.feature('chaos', { level: 0, ticker: true });
     const d = this.save.data;
     CC.ticker = d.ticker !== false;
     this.setLevel(Math.max(0, Math.min(4, Math.round(Number(d.level) || 0))) as ChaosLevel, true);
+    // ?chaos=wild (a level for this session) · ?chaos=all (Apocalypse + one of everything once the world runs)
+    const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('chaos') : null;
+    if (q) {
+      const i = (LEVEL_IDS as readonly string[]).indexOf(q.toLowerCase());
+      const n = i >= 0 ? i : q === 'all' ? 4 : Number(q);
+      if (Number.isInteger(n) && n >= 0 && n <= 4) this.setLevel(n as ChaosLevel, true);
+      if (q === 'all') this.fireAll();
+    }
     setChaosTriggerHook((id) => {
       const r = this.trigger(id, {});
       if (r.startsWith('error')) ctx.events.emit('toast', { text: r.slice(7), ms: 1800 });
@@ -151,6 +163,7 @@ export class ChaosDirector implements FeatureSystem, ChaosApi {
     this.applyLightning();
     if (!changed && quiet) return;
     this.ctx.events.emit('chaos.level', { level: l, name: LEVEL_IDS[l] });
+    if (!quiet && l === 4 && changed) this.mood.alert();
     if (!quiet) this.news(`Chaos level ${LEVEL_LABELS[l].toUpperCase()}: ${LEVEL_PITCH[l]}`, l === 0 ? 'ALL CLEAR' : 'CHAOS');
   }
 
@@ -177,6 +190,7 @@ export class ChaosDirector implements FeatureSystem, ChaosApi {
     const { ctx } = this;
     // env wrote the sky earlier this frame: tint it (Apocalypse)
     this.sky.update(this.lvl === 4 && ctx.game.state === 'driving' ? 1 : 0, ctx.engine.realDt);
+    this.mood.update(this.sky.k, dt, ctx.engine.realDt);
     this.paused = ctx.game.state !== 'driving' || !ctx.input.enabled || !!ctx.replay?.active;
     this.applyLightning();
     if (this.paused) return;
@@ -538,6 +552,7 @@ export class ChaosDirector implements FeatureSystem, ChaosApi {
     this.jobs.length = 0;
     this.pending.length = 0;
     this.tickerUi.dispose();
+    this.mood.dispose();
     this.sky.dispose();
   }
 }
