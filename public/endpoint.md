@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 128 · 2026-12-16
+Endpoint version: 129 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2020,6 +2020,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v129 · 2026-12-16:** Lane notes for busy skies (P04); no gameplay change.
 
 - **v128 · 2026-12-16:** The nearest airports now have a queue of planes on final (gear and landing lights down, flare, touchdown, roll-out) and departures rolling down the runway and climbing out; at night the landing lights make a line of stars toward the runway. Shoot a plane on final and its debris takes the next one behind it (up to 3 deep). Try: traffic density busy, then traffic airports.
 

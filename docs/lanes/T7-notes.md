@@ -95,7 +95,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `apThrottle(v)` (down to idle), `autopilotBrake` → speed brake target. `pilotInput` getter, `autopilotOn`,
     `onCycleIntact` (V on an intact plane). FlightModel `FlightInputs.bankCmd` = bank-angle hold that works for jets
     (their stick is a roll RATE) — the RAM autopilot now uses it too (it used to roll jets endlessly).
-  - AirTraffic `pinned` (TODO(P04): skyTraffic.pin): targets aren't recycled until 4 × despawnR.
+  - AirTraffic `pinned` = hard pins (the intercept target): never demoted / recycled while in the set.
   - Feature `src/features/shootdown/`: diamond (10 Hz pick: intercept target > V pick > designated (25 s) > 15° cone,
     a plane within 5° of centre beats V / designated), actions `jet.shootDown` (KeyL, any seated plane) +
     `jet.shootDownPad` (SPECIAL1, jets only via `when`: civil planes keep D-pad ← = explode middle; hold = next
@@ -111,7 +111,42 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - L while intercepting: retargets onto a plane within 5° of the view centre (label "L → …"), else cancels. TOO LOW
     → a 💥 RAM IT context button for 6 s (`jet.ramOffer`).
 
+- **P04 busy skies** (src/missiles: `SkyFlights.ts`, `SkyImpostors.ts`, `AirTraffic.ts`, `skyTraffic.ts`; feature
+  `src/features/skytraffic/`). Three tiers by camera distance: REAL (AirTraffic `SkyPlane`, promote < 6 km / demote >
+  7.6 km, cap 6/10/14 + 4 pins), IMPOSTOR (one InstancedMesh per type from `PlaneFactory.impostorGeometry` ~200 tris
+  built from the design curves in `plane/models/impostor.ts` + ONE instanced sprite mesh of nav / strobe / beacon /
+  landing lights blinking in the shader, ≤ 64 per type within 25 km), DATA (Flight objects, analytic `s = s0 + v(t − t0)`
+  along ≤ 4 ABSOLUTE points, profile min(cruise, depAlt + 0.12 s, arrAlt + 0.06 (len − s)) over a terrain floor from
+  the pure `sampleTerrain`, ≤ 2 samples / frame). Flights pooled (free list), ids from `SkyFlights.nextId` shared by
+  every tier + adopted planes. 4 Hz `manage()`: distances, recycle > 1.2 R, demote / promote nearest first (≤ 3 per
+  tick, a full tier swaps its farthest), impostor slots, keep `flights[q] × density` cruise flights (initial fill: home
+  airport + seeded 16 km corridor fixes only = deterministic), airports every 2 s, chains.
+  - `ctx.skyTraffic` (ISkyTraffic, GameContext augmentation in skyTraffic.ts): byId / all / pin / control (`SkyPlane.ctrl`,
+    checked first in fixedUpdate) / markHit / damage / remove / adopt / board / info / route / count / density.
+    `missiles.sky` = `flights.list()` (pooled SkyPlaneInfo, rebuilt once per frame via a stamp; + real/dest/flightNo/pax/
+    phase). Every action entry point pins (enterControl, ram, nuke, watch, shootDown, strike by id, missile launch,
+    control room / ram / watch re-pin while active). `missiles.board(id)`, `missiles.damageSkyPlane(id, part, energy)`
+    (HP 75 energy per failure: engines fire → torn off at 3, skin smoke → break at 2, ≥ 6 HP at once = break).
+  - Slice C airports: the 3 nearest known airports (S02 `listKnown` = worker results, no placement work; runway from the
+    pure `airportSiteById`) within 22 km keep an approach queue (mode 2: 3° glide, flare, touchdown TD 300 m, −2.5 m/s²,
+    turn-off leg, parked 60 s if a camera < 800 m) and departures (mode 1: +2.2 m/s², Vr = 0.95 Vapp, 8°, switch to cruise
+    past the climb-out point). Airport phases are integrated (`stepAirport`); the real plane is driven by `SkyPlane.kin`
+    (velocity = (target − pos)/dt, real ground height under the wheels). Home always lands eastward from the sea and its
+    departures turn 70° north (the runway points at downtown towers). Mid-air chain: a plane hit on final →
+    `chainFrom` → the one behind gets `hooks.chain` (MissileSystem.debrisRain) 3–7 s later, depth 1 medium / 2 small /
+    3 engine fire only.
+  - News ticker (the surprise): event `skytraffic.down` → "📰 BREAKING · SW 214 to Cloud Atoll · 168 on board…".
+  - Map: Board = map action `sky.board` (T2's registerMapAction, from my feature); the pax line on the card = a marked
+    T7 hook in MapScreen.fillSky. Commands `traffic` (override of the Agent built-in, alias `sky`: n / all / real /
+    count / airports / density / route / info) and `board`; god items World → Sky traffic (density choice, board
+    nearest); spawnables `plane.<type>` = pilotless sky planes (adopt); bookmark part; agent state `skytraffic`.
+
 ## Gotchas
+- P04: sky planes used to fly with the GEAR DOWN (the visual's rest pose; AirTraffic never called setControls):
+  `AirTraffic.setGear` now sets gear / flaps / landing lights, only on change.
+- P04: the merged LOD 2 is 1.5k–7k triangles per type: never instance it for impostors (×64 per type).
+- P04: `SkyPlane.flight` must be nulled whenever its Flight is killed / unlinked (Flights are pooled and reused);
+  `SkyPlane.gone` marks despawned planes (stale refs: missiles in flight, delayed nuke hits check it).
 - Weapon blasts WITH F01 (live since v43): `Weapons.damage` → `ctx.fx.blast` with impulse = Δv (impulse /
   impulsePerDv), dp, sourceRef = host, collider, dir, normal, and a PINNED look (`FX_BLAST_TIER` + `FX_FIREBALL` × cbrt
   G09 k; radius = damage reach only — by radius alone a 7 m rocket reads 'small' = no shader fireball). blast applies
@@ -147,13 +182,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - P02 open: handover selects `cannon*` → `minigun` → `mg` (< 600 m) / `aam` → `homing`: P03's ids slot in by prefix;
   P03 gunsight lead pip (the breath beat uses its own 1.2° pipper test, 1 km/s rounds); F11 heartbeat cue (local
-  synth now, TODO(F11) in Intercept.thump); F12 auto replay pass on `shootdown.kill`; P04 `skyTraffic.pin` (swap
-  AirTraffic.pinned) + far targets (> 7.6 km today); never flown in a browser (build-don't-test): tune
+  synth now, TODO(F11) in Intercept.thump); F12 auto replay pass on `shootdown.kill`; never flown in a browser (build-don't-test): tune
   CONFIG.missiles.intercept if the slot keeping oscillates (kLat / kVel / kLead / kInt).
 - P01 open: P03 stores/`damagePart` on jets (hardpoints are ready: `visual.hardpoints[].store`),
   P03 flares (r2), SH05 wires (`setHook`, `state.hook`, `visual.hookPoint`), C08 ejection (`canopy` part + joint,
   `visual.seat`), F15 vapour cone on `sonicBoom`, F11 jet sounds (CONFIG.audio.plane.viper/hammerhead/wraith exist),
-  P04 pilotless leave-behind (PlayableDef has no `leaveBehind`).
+  G03 leave-behind: `ctx.skyTraffic.adopt({…, pilotless: true})` exists (PlayableDef has no `leaveBehind` yet: T2).
 - SH04 (carrier deck, ours): board deck jets with `startAt` (static copies like T5); a MOVING deck needs the departure
   pose refreshed (respawn reads `departure.p`): add a resolver option to startAt then.
 - P04/P05 from T5 (S02): `ctx.airports` (list / nearest(ax,az,kind?) / runwayFor(id) / flyAt / resolve / data), events
@@ -162,7 +196,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   our `startAt`; its TODO(P01) adapter below the hook is dead code now (T5 may delete it).
 - When D01 lands: its `apply` path is already wired (legacyEvent for blasts); drop the planeExplosion fallback only
   if it double-reacts; P03 makes planes D01 destructibles → remove the sky-plane special case in `Weapons.damage`.
-- P03/P04: `missiles.damageSkyPlane(id, part, energy)` → `breakup.damagePart` (E03 delegates automatically).
+- P03: `missiles.damageSkyPlane` exists (P04's per-part model in MissileSystem.damagePart): swap its body for
+  `breakup.damagePart` when P03 lands. E03 / meteors already call it.
+- P04 open: never seen in a browser beyond one smoke boot (build-don't-test) — tune impostor look / strobe sizes
+  (SkyImpostors LIGHT_VERT px) and approach spacing if they read wrong; arrivals land on whatever sits on the runway
+  (no go-around when the player blocks it: a follow-up); cruise flights to an airport vanish 2.5 km out (they don't join
+  its approach queue); impostors have no gear; chaos 'falling plane' (T4) + stormstrike still read traffic.planes
+  (TODO(P04) there is theirs to swap to ctx.skyTraffic; asked T4 / T8 / T2).
 - E03 (T4) still calls `(P as any).blackout?.(…)` with a TODO(T7): it can call `ctx.planes.blackout?.(s)` now.
 - X02/X03/X04/P03 add weapons with `ctx.weapons.registerWeapon` (they join loadouts automatically) or refine the
   starter defs (same lane).
