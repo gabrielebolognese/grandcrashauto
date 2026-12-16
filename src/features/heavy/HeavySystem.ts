@@ -467,6 +467,11 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     const kind = m.kind;
     _p.copy(m.fv.alive ? m.fv.position : ctx.engine.camera.position);
     const yaw = m.fv.alive ? yawOf(m.fv.quaternion) : this.cam.yaw;
+    // a burning wreck stays where it is: the new machine rolls up 25 m further along
+    if (!m.alive) {
+      _p.x += Math.sin(yaw) * 25;
+      _p.z += Math.cos(yaw) * 25;
+    }
     ctx.ui.fade(() => {
       let pose;
       try {

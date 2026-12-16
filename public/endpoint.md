@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 403 · 2026-12-16
+Endpoint version: 404 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5503,6 +5503,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v404 · 2026-12-16:** R on a destroyed tank or dozer now brings the new machine 25 m further along the road instead of on top of the burning wreck. Try: machine tank; X; R
 
 - **v403 · 2026-12-16:** In the Ferro Colossus press V to tip the bed: 70 boulders avalanche onto whatever is behind it. In the Rook Behemoth press V to fire its hydraulic legs and leap 8 m; the landing is an earthquake (windows pop, car alarms). Try: machine behemoth; machine jump
 
