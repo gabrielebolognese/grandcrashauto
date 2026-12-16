@@ -49,6 +49,8 @@ export const FLEET = defineFeatureConfig('fleet', {
   quirkChance: 0.55,
   /** Default spawn scale (god menu slider). */
   spawnScale: 1,
+  /** V02 recipe tuning: a def id shows that vehicle on a turntable 7 m to the right of the player ('' = off; `fleet preview <id>`). */
+  preview: '',
 });
 
 export function lod0Distance(tier: string): number {

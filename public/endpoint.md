@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 144 · 2026-12-16
+Endpoint version: 145 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1884,6 +1884,8 @@ and a 4.35 m double-decker, each with its own silhouette, palette, engine voice 
 | `sixbysix` | Tundra Goliath | offroad | 6.2 m | 4,000 kg | 160 km/h | 3 axles, snorkel, roof lamps |
 
 (V01's `suv` Oakridge Trail and `boxtruck` Haulwell 7.5 are still there: 31 ids in `fleet list`.)
+Spawning right after a long teleport is safe: a vehicle with no ground collider under it yet (terrain still
+streaming) waits frozen in place and drops onto the ground as soon as it exists.
 3-axle vehicles (fire truck, 6×6) drive on their first and last axle for now.
 
 | Command | Effect |
@@ -1897,6 +1899,7 @@ and a 4.35 m double-decker, each with its own silhouette, palette, engine voice 
 | `fleet spray 5` | the fire truck's **water cannon** for 5 s at the crosshair (follows the camera): a 60 m arc of droplets that shoves cars, bowls people over and **puts out burning wrecks** (steam). Driving the fire truck it is also the X01 weapon `fleet.watercannon`: **J / left mouse / FIRE** (40 s of water, refills in 20 s). Works from any car roof too |
 | `fleet tow` | tow truck: hook / unhook the fleet car within 6 m behind the boom (a real rope; it snaps above 60 m/s relative speed or when the towed car blows up). In the truck: **G** / pad SPECIAL1 / phone HOOK. A burning wreck on the rope sets fire to what it hits |
 | `fleet sprinkle` | the ice-cream van's sprinkle bomb on its own, 25 m ahead |
+| `fleet preview hyper` · `fleet preview off` | one vehicle on a slow turntable beside you (recipe close-ups; `CONFIG.features.fleet.preview` in `?debug`) |
 | `fleet stats` | adds `sirens, towing, towed, dummiesLaunched, sprinkleBombs, sprinkles, spraying, water, soaks, firesOut` (also `gca.json().features.fleet`) |
 
 **School bus** (`schoolbus`): 20 yellow crash-test dummies sit inside (visible through the windows). Off a jump they
@@ -2237,6 +2240,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v145 · 2026-12-16:** fleet preview <id> puts any vehicle on a slow turntable next to you for close-ups (fleet preview off). Vehicles spawned right after a long teleport now wait for the ground to load instead of falling through the world.
 
 - **v144 · 2026-12-16:** Tab → Time → Map sets how fast the world runs behind the open map (Frozen · 10 % · Full speed); Tab → Chaos → Map toggles the explosion rings and 'Film the last explosion' cuts the director camera to the latest blast.
 

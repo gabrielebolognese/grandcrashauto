@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CarVisual, FireHandle, GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { Pose } from '../../world/types';
+import { G, groups } from '../../core/Physics';
 import { activeCap, FLEET, lod0Distance } from './config';
 import { STARTER_DEFS } from './defs';
 import { BIG_DEFS } from './defs/big';
@@ -31,6 +32,8 @@ const _pt = new THREE.Vector3();
 const _rv = { x: 0, y: 0, z: 0 };
 const _fade = new THREE.Color(0.82, 0.8, 0.76);
 const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
+const _gp = new THREE.Vector3();
 const WARM = ['sedan', 'taxi', 'hatch', 'wagon', 'suv', 'pickup', 'sports', 'micro', 'van', 'bus', 'boxtruck'];
 
 interface Fire {
@@ -77,6 +80,9 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   /** V02 specials (sirens, tow, dummies, ice cream, water cannon); created in init. */
   jobs: FleetSpecials | null = null;
   private fireCd = new Map<number, number>();
+  private previewObj: THREE.Object3D | null = null;
+  private previewId = '';
+  private previewYaw = 0;
 
   constructor(readonly ctx: GameContext) {
     this.parts = new FleetParts(ctx);
@@ -196,6 +202,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     this.updateFires(dt);
     this.updateSpecials(dt);
     this.jobs?.update(dt, this.ctx.engine.realDt);
+    this.updatePreview(this.ctx.engine.realDt);
     this.bootCommand(this.ctx.engine.realDt);
     if (this.frame % 15 === 0) this.manage();
     const now = performance.now() / 1000;
@@ -211,7 +218,51 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     this.hook?.update?.(0);
   }
 
+  /** V02 recipe tuning: CONFIG.features.fleet.preview = def id → that vehicle on a turntable next to the player. */
+  private updatePreview(realDt: number): void {
+    const want = typeof FLEET.preview === 'string' ? FLEET.preview : '';
+    if (want !== this.previewId) {
+      this.dropPreview();
+      this.previewId = want;
+      const def = want ? this.def(want) : null;
+      if (def) {
+        this.previewObj = this.createPreview(def.id, def.body.palette[0]);
+        this.previewObj.userData.perfOwner = 'fleet';
+        this.ctx.engine.scene.add(this.previewObj);
+      }
+    }
+    const o = this.previewObj;
+    if (!o) return;
+    const def = this.def(this.previewId);
+    this.focus(_p);
+    const f = this.ctx.engine.camera.getWorldDirection(_v);
+    f.y = 0;
+    if (f.lengthSq() < 1e-6) f.set(0, 0, 1);
+    f.normalize();
+    const side = 5 + (def ? Math.max(def.body.width, def.body.length * 0.5) : 3);
+    const x = _p.x - f.z * side + f.x * 4, z = _p.z + f.x * side + f.z * 4;
+    let y = _p.y;
+    try {
+      const g = this.ctx.world.groundHeightAt(x, z);
+      if (Number.isFinite(g)) y = g;
+    } catch {
+      /* keep the focus height */
+    }
+    this.previewYaw = (this.previewYaw + realDt * 0.6) % (Math.PI * 2);
+    o.position.set(x, y + 0.02, z);
+    o.rotation.set(0, this.previewYaw, 0);
+  }
+
+  private dropPreview(): void {
+    const o = this.previewObj;
+    if (!o) return;
+    o.removeFromParent();
+    (o.userData.dispose as (() => void) | undefined)?.();
+    this.previewObj = null;
+  }
+
   dispose(): void {
+    this.dropPreview();
     this.clear();
     this.hook?.dispose?.();
     this.hook = null;
@@ -271,6 +322,11 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     if (o.physics !== false) {
       v.createBody(x, y, z, pose.yaw, o.velocity ?? null);
       v.register();
+      // no collider below yet (teleported, terrain streaming): hold it frozen in place until the ground exists
+      if (!this.groundBelow(x, y, z)) {
+        v.freeze();
+        v.awaitGround = true;
+      }
     }
     v.setAi(o.ai ?? 'parked', o.speed);
     if (o.ai === 'cruise') v.heading = pose.yaw;
@@ -577,8 +633,15 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     return this.ctx.game.mode === 'car' ? Math.abs(this.ctx.vehicle.state.speed) : 0;
   }
 
+  /** A WORLD collider within 300 m under (x, y + 1, z)? */
+  private groundBelow(x: number, y: number, z: number): boolean {
+    _gp.set(x, y + 1, z);
+    return !!this.ctx.physics.raycast(_gp, DOWN, 300, groups(G.ALL, G.WORLD));
+  }
+
   private manage(): void {
     if (!this.vehicles.length) return;
+    for (const v of this.vehicles) if (v.awaitGround && v.alive && this.groundBelow(v.position.x, v.position.y, v.position.z)) v.groundReady();
     const speed = this.focus(_p);
     const cap = activeCap(this.ctx.quality.level);
     const wake = FLEET.wakeRadius + speed * FLEET.wakeLead;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { playerPose } from '../../game/coreCommands';
+import { G, groups } from '../../core/Physics';
 import { FLEET } from './config';
 import type { FleetSystem } from './FleetSystem';
 import { setNextBecome } from './playable';
@@ -17,6 +18,8 @@ const _f = new THREE.Vector3();
 const _r = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _v = new THREE.Vector3();
+const _p2 = new THREE.Vector3();
+const _down = new THREE.Vector3(0, -1, 0);
 
 function groundAt(ctx: GameContext, x: number, z: number): number {
   try {
@@ -25,6 +28,14 @@ function groundAt(ctx: GameContext, x: number, z: number): number {
   } catch {
     return 0;
   }
+}
+
+/** The top of the actual ground collider at (x, z) (a ray from above), else the analytic ground height. */
+function surfaceAt(ctx: GameContext, x: number, z: number, nearY: number): number {
+  const g = groundAt(ctx, x, z);
+  _p2.set(x, Math.max(g, nearY) + 40, z);
+  const hit = ctx.physics.raycast(_p2, _down, 120, groups(G.ALL, G.WORLD));
+  return hit ? _p2.y - hit.toi : g;
 }
 
 function opt(args: string[], key: string): string | undefined {
@@ -40,6 +51,17 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
   }
   if (sub === 'stats') return JSON.stringify({ ...sys.stats, ...sys.extraStats });
   if (sub === 'lineup') return lineup(sys, ctx);
+  if (sub === 'preview') {
+    const id = args[1] ?? 'off';
+    if (id === 'off' || id === 'none') {
+      FLEET.preview = '';
+      return 'preview off';
+    }
+    const d = sys.def(id);
+    if (!d) return `error: unknown vehicle "${id}" — fleet list`;
+    FLEET.preview = d.id;
+    return `preview: ${d.name} on a turntable next to you (fleet preview off)`;
+  }
   if (sub === 'siren' || sub === 'tow' || sub === 'spray' || sub === 'sprinkle') return sys.jobs ? sys.jobs.command(sub, args) : 'error: fleet not initialised';
   if (sub === 'clear') {
     const n = sys.vehicles.length;
@@ -182,7 +204,7 @@ function lineup(sys: FleetSystem, ctx: GameContext): string {
     const x = me.position.x + _f.x * (36 + row * 16) + _r.x * k * 8;
     const z = me.position.z + _f.z * (36 + row * 16) + _r.z * k * 8;
     const yaw = Math.atan2(cam.x - x, cam.z - z);
-    const h = sys.spawn(d.id, { position: { x, y: groundAt(ctx, x, z), z }, yaw }, { color: d.body.palette[0], ai: 'parked' });
+    const h = sys.spawn(d.id, { position: { x, y: surfaceAt(ctx, x, z, me.position.y), z }, yaw }, { color: d.body.palette[0], ai: 'parked' });
     if (h) {
       lined.push(h);
       n++;

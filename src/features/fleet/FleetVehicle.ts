@@ -80,6 +80,8 @@ export class FleetVehicle implements FleetVehicleHandle {
   private predicate = (c: RAPIER.Collider) => c.parent()?.handle !== this.body?.handle;
   fire: FireHandle | null = null;
   fireT = 0;
+  /** No ground collider under it yet (spawned right after a teleport, terrain still streaming): held frozen. */
+  awaitGround = false;
 
   constructor(
     private host: FleetHost,
@@ -197,12 +199,20 @@ export class FleetVehicle implements FleetVehicleHandle {
 
   unfreeze(): void {
     const b = this.body;
-    if (!b || !this.frozen) return;
+    if (!b || !this.frozen || this.awaitGround) return;
     this.frozen = false;
     b.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     this.applyMass();
     this.still = 0;
     this.interp.reset(b);
+  }
+
+  /** The ground streamed in under a vehicle that was waiting for it: simulate now. */
+  groundReady(): void {
+    if (!this.awaitGround) return;
+    this.awaitGround = false;
+    this.unfreeze();
+    this.body?.wakeUp();
   }
 
   get active(): boolean {
