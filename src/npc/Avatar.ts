@@ -63,6 +63,17 @@ export class Avatar implements AvatarHandle {
     this.scl.makeScale(app.scale, app.scale, app.scale);
   }
 
+  /** C03: the look (the player's ragdoll wears it) and the current clip frame (the ragdoll starts from it). */
+  get appearance(): Appearance {
+    return this.app;
+  }
+  get clipId(): number {
+    return this.clipA;
+  }
+  get clipTime(): number {
+    return this.tA;
+  }
+
   get visible(): boolean {
     return this.object.visible;
   }

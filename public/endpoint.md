@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 107 · 2026-12-16
+Endpoint version: 108 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -589,7 +589,13 @@ landing!"**.
 | `ragdoll status` | `{ active, frozen, launched, styles, cap, solverMs, casts, drawCalls }` (also `gca.json().features.ragdolls`) |
 
 Real explosions (`explode`, `blast …`, missiles, plane crashes) throw people too, and re-launch every body already
-lying in reach. `char …` people (C01) are ragdolls too when a blast throws them.
+lying in reach. A fast body that flies into standing people knocks them over too (**domino**: a body thrown at a
+crowd bowls it over), planes and wreck pieces scoop up bodies lying in their path, lightning jolts the people it
+hits into the air, sooty. `char …` people (C01) are ragdolls too when a blast throws them.
+
+**You are a ragdoll too** (`become foot`): a car, truck or plane running you over, a blast near you, or a landing
+faster than 25 m/s throws your body (the camera follows it in third person). You get up after 1.5 s lying, or
+earlier with any movement key.
 
 **Filmable scenes:**
 - The pile (16 s): `day; ragdoll here 40; wait 1; slowmo 0.3; ragdoll blast; wait 6; ragdoll blast`: a ring of 40
@@ -1718,6 +1724,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v108 · 2026-12-16:** On foot, getting run over, blown up or landing faster than 25 m/s now throws your own body as a ragdoll (third-person camera follows it; any key gets you up). Flying bodies knock over the people they hit, planes scoop up bodies, lightning jolts people into the air.
 
 - **v107 · 2026-12-16:** God menu (G01): Teleport cards whose place id is not a plain word now run and show map go X Z (absolute coordinates), so every command in the detail strip can be pasted straight into gca.
 

@@ -97,6 +97,8 @@ export interface IRagdolls {
   launch(o: RagdollLaunch): number;
   /** A blast: every active and frozen body within radius is thrown (speed `strength` m/s at the centre, falling off). */
   impulseAt(center: Vec3Like, radius: number, strength: number, upBias?: number): number;
+  /** Something big ploughs through (a plane, a wreck piece): bodies within radius take its velocity (falling off). */
+  throwAt(center: Vec3Like, radius: number, vx: number, vy: number, vz: number): number;
   /** Remove a body now (no return to its owner). */
   release(id: number): void;
   /** The owner gives the body up: it stays as scenery and never comes back (onReturn / onLost dropped). */
@@ -107,6 +109,8 @@ export interface IRagdolls {
   pelvisOf(id: number, out: THREE.Vector3): THREE.Vector3 | null;
   /** Is this body still simulated / lying around? */
   alive(id: number): boolean;
+  /** Get up as soon as possible (the player pressing a key): no lying time once it has settled. */
+  standUp(id: number): void;
   /** F12 replay: copy the active bodies (anchor + particles) / put them back. */
   snapshot(out?: Float32Array): Float32Array;
   restore(snap: Float32Array): void;
@@ -118,6 +122,12 @@ declare module '../../game/contracts' {
     /** C03 · pooled verlet ragdolls (feature 'ragdolls'). Optional: the feature may be off. */
     ragdolls?: IRagdolls;
   }
+  interface AvatarHandle {
+    /** C03: the player's look and current clip frame (src/npc/Avatar.ts), so the player's ragdoll matches. */
+    readonly appearance?: Appearance;
+    readonly clipId?: number;
+    readonly clipTime?: number;
+  }
   interface INpcSystem {
     /** C03 `ragdoll here`: `count` calm people standing in a tight block centred at (x, z) LOCAL, facing yaw. */
     holdBlock?(x: number, z: number, count: number, yaw: number, spacing?: number): number;
@@ -127,6 +137,11 @@ declare module '../../game/contracts' {
     ragdollBlast?(center: THREE.Vector3, radius: number, speed: number): number;
     /** C03 domino: a fast body at (x, y, z) bowls over standing people within r with velocity (vx, vy, vz). */
     ragdollHit?(x: number, y: number, z: number, r: number, vx: number, vy: number, vz: number): number;
+    /**
+     * C03 / F05 lightning: up to `max` people within radius jolt upward (6–10 m/s) as sooty ragdolls; their pelvis
+     * x, y, z, yaw, scale (5 floats each, taken before the jolt) go into `out`. Returns the count.
+     */
+    zap?(center: THREE.Vector3, radius: number, max: number, out: Float32Array | null): number;
   }
 }
 

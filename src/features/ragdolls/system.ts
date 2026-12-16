@@ -73,6 +73,10 @@ interface Body {
   carrier: number;
   /** Last fixed step this body was stepped in. */
   stamp: number;
+  /** Get up as soon as it settles (standUp). */
+  wantUp: boolean;
+  /** Steps until the next domino check. */
+  dominoT: number;
 }
 
 const _v = new THREE.Vector3();
@@ -294,6 +298,8 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       groundStep: 0,
       carrier: -1,
       stamp: 0,
+      wantUp: false,
+      dominoT: 0,
     };
     this.add(b);
     this.slotBody[slot] = b;
@@ -346,6 +352,35 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     return n;
   }
 
+  throwAt(center: Vec3Like, radius: number, vx: number, vy: number, vz: number): number {
+    const S = this.solver;
+    if (!S || radius <= 0) return 0;
+    let n = 0;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (b.st === GONE || b.st === BLEND || b.linger > 0) continue;
+      if (b.st === ACTIVE) {
+        S.centroid(b.slot, _c0);
+      } else {
+        _c0[0] = b.ax;
+        _c0[1] = b.ay;
+        _c0[2] = b.az;
+      }
+      const dx = _c0[0] - center.x, dy = _c0[1] - center.y, dz = _c0[2] - center.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > radius) continue;
+      const f = 1 - (0.5 * d) / radius;
+      const l = d || 1;
+      const ux = (dx / l) * 3, uz = (dz / l) * 3;
+      const spin = 3 + Math.hypot(vx, vz) * 0.1;
+      if (b.st === ACTIVE) this.kick(b, vx * f + ux, vy * f, vz * f + uz, spin);
+      else if (!this.wake(b, vx * f + ux, vy * f, vz * f + uz, spin)) continue;
+      b.conscious = !!b.owner;
+      n++;
+    }
+    return n;
+  }
+
   release(id: number): void {
     const b = this.byId.get(id);
     if (b) this.drop(b);
@@ -371,6 +406,14 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       }
       this.drop(b);
     }
+  }
+
+  standUp(id: number): void {
+    const b = this.byId.get(id);
+    if (!b || b.st === GONE || b.st === BLEND) return;
+    b.wantUp = true;
+    if (b.st === FROZEN || b.st === FREEZING) b.lie = 0;
+    else if (b.st === ACTIVE && this.solver && this.solver.maxSpeed(b.slot, DT) < 2.5 && b.air === 0) this.freeze(b, false);
   }
 
   alive(id: number): boolean {
@@ -599,6 +642,16 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     else b.air += dt;
     const hv = S.hitV[s];
     if (hv > 3) this.impact(b, hv);
+    // domino: a fast body bowls over the standing people it passes through (60 % of its velocity)
+    if (speed > C.dominoSpeed && --b.dominoT <= 0) {
+      b.dominoT = 3;
+      const k = C.domino / dt;
+      S.centroid(s, _c1);
+      const n = this.ctx.npcs.ragdollHit?.(_c1[0], _c1[1], _c1[2], 0.95 * b.s, mvx * k, mvy * k, mvz * k) ?? 0;
+      // the new bodies may have pushed this one out of the active cap (frozen, slot reused): stop here then
+      if (b.st !== ACTIVE || this.slotBody[s] !== b) return;
+      if (n > 0) this.kick(b, (-mvx * 0.25) / dt, 0, (-mvz * 0.25) / dt, 2); // it loses a quarter of its speed per person
+    }
     // tracking for screams / trails / style
     S.centroid(s, _c1);
     if (_c1[1] > b.topY) b.topY = _c1[1];
@@ -882,6 +935,10 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       b.lie = Infinity;
       return;
     }
+    if (b.wantUp) {
+      b.lie = 0;
+      return;
+    }
     if (ow.lieTime !== undefined) b.lie = ow.lieTime;
     else b.lie = this.rng.range(CONFIG.npc.lieMin, CONFIG.npc.lieMax) * RAG_CFG.lieMul;
   }
@@ -942,6 +999,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     b.slow = 0;
     b.air = 0;
     b.lie = Infinity;
+    b.wantUp = false;
     b.fading = false;
     b.fade = 1;
     b.groundStep = 0;

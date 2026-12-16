@@ -306,7 +306,7 @@ export class NpcSystem implements INpcSystem {
         if (!e.deferPeople && (e.target === 'npc' || e.target === 'ground' || e.target === 'car')) this.onExplosion(e.position, e.superbolt ? 11 : 7, 1.3);
       }),
       // T4 hook (F05): list the people in reach (pelvis x,y,z,yaw,scale → e.out, for F05's x-ray skeletons), then knock
-      // them when e.knock. TODO(C03): npcs.zap replaces this.
+      // them when e.knock (C03: F05 calls npcs.zap() first, which ragdolls the struck ones upward; this knocks the rest)
       ev.on('lightning.zap', (e) => {
         let n = 0;
         const o = e.out;
@@ -1579,6 +1579,8 @@ export class NpcSystem implements INpcSystem {
         if (!site.on || Math.hypot(site.x - t.x, site.z - t.z) > r + site.radius) continue;
         for (let i = 0; i < site.n; i++) if (site.alive[i] && !site.pend[i]) knock(site.mx[i], site.mz[i], -1, site, i);
       }
+      // C03: bodies already flying / lying in its path are scooped up too
+      this.ctx.ragdolls?.throwAt(t, r + 1, v.x * 0.7, Math.max(3, v.y * 0.5 + 4), v.z * 0.7);
       if (count && !at) at = new THREE.Vector3(t.x, t.y, t.z);
     }
     if (count && at && this.plowScreamT <= 0) {
@@ -2038,6 +2040,39 @@ export class NpcSystem implements INpcSystem {
     }
     if (list.length) this.ctx.events.emit('npcStartled', { position: center, count: list.length, scream: true });
     return list.length;
+  }
+
+  /**
+   * C03 / F05 lightning: up to `max` people within radius (nearest first) jolt upward 6–10 m/s as sooty ragdolls; their
+   * pelvis x, y, z, yaw, scale (before the jolt) → out (5 floats each). Returns the count.
+   */
+  zap(center: THREE.Vector3, radius: number, max: number, out: Float32Array | null): number {
+    this.wake();
+    const lim = out ? Math.min(max, Math.floor(out.length / 5)) : max;
+    const list = this.gatherPeople(center.x, center.z, radius, Math.max(0, lim));
+    let k = 0;
+    for (const p of list) {
+      let n: Npc | null = p.npc;
+      if (!n && p.site) n = this.convertMember(p.site, p.m);
+      if (!n || !n.active || n.st === S.Ragdoll || n.st === S.Knocked) continue;
+      if (out) {
+        const o = k * 5;
+        out[o] = n.x;
+        out[o + 1] = n.y + HIP_H * n.scale;
+        out[o + 2] = n.z;
+        out[o + 3] = n.yaw;
+        out[o + 4] = n.scale;
+      }
+      const dx = n.x - center.x, dz = n.z - center.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const out2 = rr(1, 3);
+      n.soot = 1;
+      n.xrayT = Math.max(n.xrayT, 0.25);
+      this.knock(n, (dx / d) * out2, rr(6, 10), (dz / d) * out2, rr(-6, 6), rr(-4, 4), rr(-6, 6), false, 'zap');
+      k++;
+    }
+    if (k) this.ctx.events.emit('npcStartled', { position: center, count: k, scream: true });
+    return k;
   }
 
   /** C03 domino: a fast body at (x, y, z) bowls over standing people within r: they fly with (vx, vy, vz). */

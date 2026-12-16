@@ -133,8 +133,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   One smoke run (2026-12-16) validated the fireball shader compiles; it then got a softer rim + per-pixel boil.
 - Asked T7 (X01) to pass impulse / dp / sourceRef / collider / dir / normal through fx.blast (their blast path drops them).
 - Agent.ts logs "💥 car exploded" for EVERY legacy `explosion` (T1's file): misleading now that every blast emits it.
-- C03 slice B/C left: player ragdoll in the Walker (car hit / landing > 25 m/s, camera on the pelvis), domino
-  (`npcs.ragdollHit` exists, not yet called), planes plowing frozen bodies, `npcs.zap` (F05), debug panel.
+- C03 slice B (landed after A): Walker player ragdoll (`toRagdoll` on car / plane / prop hits via
+  `intersectionsWithShape` each frame, blasts ≥ 1.5 m away, landings > 25 m/s; third-person camera on the pelvis;
+  `standUp` on any key after 1.5 s; get-up origin shift applied at the end), `ragdolls.standUp/throwAt`,
+  domino (fast bodies → `npcs.ragdollHit` every 3rd step, guard: the body may be frozen by the new launches),
+  `npcs.zap` (F05 calls it before its 'lightning.zap' knock event), plow → `ragdolls.throwAt`.
+- C03 not done: ragdoll-vs-ragdoll (out of scope), the hero (H01/H09 call `ctx.ragdolls.launch` with
+  owner 'hero'), water drift current, frozen bodies vs traffic cars (only the player's car wakes them).
 - Not verified visually (lead rule 2026-12-16: build, don't test): the lineup spacing, the aim IK on a live
   character, the X-ray rim. One smoke run validated the shaders compile and NPCs run (no errors).
 - Not smoked: the fireball engulf pass + per-pixel near fade (GLSL reviewed by eye; a failed program falls back via

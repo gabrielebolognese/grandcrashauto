@@ -1,5 +1,9 @@
 import * as THREE from 'three';
+import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../config';
+import { G as GRP, RAPIER, groups } from '../core/Physics';
+import { blastSpeed } from '../features/ragdolls/config';
+import type { RagdollReturn, RagdollSource } from '../features/ragdolls/types';
 import { approach, clamp, dampAngle, smoothstep } from '../core/math';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { ControlState } from '../core/Input';
@@ -20,6 +24,10 @@ const _q2 = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
 const _s = new THREE.Vector3();
+const _hp = { x: 0, y: 0, z: 0 };
+const _hr = { x: 0, y: 0, z: 0, w: 1 };
+/** C03: what can run the player over (cars, trucks, planes, flying props). */
+const HIT_GROUPS = groups(GRP.DEBRIS, GRP.PLAYER | GRP.PARKED | GRP.PLANE | GRP.PROP);
 
 /**
  * THE PLAYER ON FOOT (user request): get up from the pilot seat and walk the cabin of a flying airliner / jumbo / jet
@@ -87,6 +95,23 @@ export class Walker implements IWalker {
   private bob = 0;
   private bobK = 0;
   private floatK = 0;
+  // C03: the player as a ragdoll (run over, blown up, landing > 25 m/s); the ragdoll draws the body meanwhile
+  private ragId = -1;
+  private ragT = 0;
+  private ragShift = 0;
+  private ragBall: RAPIER_T.Ball | null = null;
+  private ragHit = false;
+  private ragHitV = new THREE.Vector3();
+  private readonly onHitCollider = (c: RAPIER_T.Collider): boolean => {
+    const rb = c.parent();
+    if (!rb || !rb.isDynamic()) return true;
+    const v = rb.linvel();
+    const rel = Math.hypot(v.x - this.wv.x, v.y - this.wv.y, v.z - this.wv.z);
+    if (rel < 6.5) return true;
+    this.ragHitV.set(v.x, v.y, v.z);
+    this.ragHit = true;
+    return false; // first fast thing is enough
+  };
 
   constructor(private ctx: GameContext) {
     this.people = new CabinPeople(ctx);
@@ -110,6 +135,8 @@ export class Walker implements IWalker {
       this.focusV.sub(delta);
       this.hist = 0;
     });
+    // C03: a blast near the player on foot throws them as a ragdoll (their own self-destruct keeps its skydive)
+    ctx.events.on('explosion', ({ position, radius }) => this.onBlast(position, radius));
     ctx.events.on('planeExplosion', ({ position, radius, replay }) => {
       if (!this.active || replay) return;
       const d = position.distanceTo(this.ctx.engine.camera.position);
@@ -187,6 +214,7 @@ export class Walker implements IWalker {
   stop(snapCam = true): void {
     const { ctx } = this;
     if (!this.active) return;
+    this.endRagdoll();
     this.mode = 'off';
     this.setHandVisible(false);
     this.visual?.setInteriorVisible?.(false);
@@ -259,6 +287,7 @@ export class Walker implements IWalker {
   // into the world with the walker's own fall / land / walk code: falling when above the ground, else standing.
   enterWorld(pos: THREE.Vector3, vel: THREE.Vector3, yaw: number): void {
     if (this.mode === 'cabin') this.stop(false);
+    this.endRagdoll();
     this.visual = this.cabin = this.tracked = null;
     this.yaw = this.bodyYaw = yaw;
     this.pitch = -0.12;
@@ -715,6 +744,10 @@ export class Walker implements IWalker {
   }
 
   private updateWorld(dt: number, inp: ControlState): void {
+    if (this.ragId >= 0) {
+      this.updateRagdolled(dt, inp);
+      return;
+    }
     const W = CONFIG.walk;
     const wp = this.wp, wv = this.wv;
     const gy = this.surfaceAt(wp.x, wp.z);
@@ -781,10 +814,134 @@ export class Walker implements IWalker {
         this.avatar?.play('getUpBack', 0.15, 1, true);
       } else if (this.landStage === 3 && ((this.avatar?.clipDone ?? true) || this.landT > 2.6)) {
         this.landStage = 0;
+        if (this.ragShift !== 0) {
+          // the get-up clip ends standing a little away from its origin: move the origin there (no pop)
+          wp.x += Math.sin(this.bodyYaw) * this.ragShift;
+          wp.z += Math.cos(this.bodyYaw) * this.ragShift;
+          this.ragShift = 0;
+          this.avatar?.play('idle', 0, 1, true);
+        }
       }
     }
     this.jumpHeld = inp.jump;
     this.focusV.copy(wp);
+    this.checkHits();
+  }
+
+  // ───────────────────────────── C03: player ragdoll ─────────────────────────────
+  /** Throw the player as a ragdoll (velocity m/s LOCAL). False when ragdolls are off / busy. */
+  private toRagdoll(vx: number, vy: number, vz: number, source: RagdollSource, hitY = -1): boolean {
+    const rd = this.ctx.ragdolls;
+    const a = this.avatar;
+    if (!rd || this.ragId >= 0 || this.mode === 'cabin' || this.mode === 'off' || !a?.appearance) return false;
+    _m.makeRotationY(this.bodyYaw).setPosition(this.wp);
+    const ref = { id: -1 };
+    const id = rd.launch({
+      look: a.appearance,
+      from: { matrix: _m, clip: a.clipId ?? 0, t: a.clipTime ?? 0 },
+      velocity: { x: vx, y: vy, z: vz },
+      spin: { x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 4, z: (Math.random() - 0.5) * 6 },
+      hit: hitY >= 0 ? { point: { x: this.wp.x, y: this.wp.y + hitY, z: this.wp.z } } : undefined,
+      source,
+      owner: {
+        kind: 'player',
+        lieTime: 1.5,
+        onReturn: (r) => this.ragReturn(ref.id, r),
+        onLost: () => this.ragReturn(ref.id, null),
+      },
+    });
+    if (id < 0) return false;
+    ref.id = id;
+    this.ragId = id;
+    this.ragT = 0;
+    this.landStage = 0;
+    this.ragShift = 0;
+    this.wv.set(0, 0, 0);
+    this.mode = 'ground';
+    a.visible = false;
+    this.ctx.events.emit('vibrate', { pattern: [120, 40, 80] });
+    return true;
+  }
+
+  /** The ragdoll hands the player back: get up from its lie pose (or stand, after a reset / when lost). */
+  private ragReturn(id: number, r: RagdollReturn | null): void {
+    if (this.ragId !== id) return;
+    this.ragId = -1;
+    this.wv.set(0, 0, 0);
+    if (this.mode === 'off') return;
+    this.mode = 'ground';
+    if (!r) {
+      this.landStage = 0;
+      this.wp.y = this.surfaceAt(this.wp.x, this.wp.z);
+      return;
+    }
+    this.wp.set(r.x, Math.max(r.y, this.surfaceAt(r.x, r.z) - 0.05), r.z);
+    this.bodyYaw = r.yaw;
+    if (r.standing) {
+      this.landStage = 0;
+      this.avatar?.play('idle', 0, 1, true);
+      return;
+    }
+    this.landStage = 3;
+    this.landT = 0;
+    this.ragShift = (r.front ? -0.3 : 0.42) * (this.avatar?.appearance?.scale ?? 1);
+    this.avatar?.play(r.front ? 'getUpFront' : 'getUpBack', 0, 1, true);
+  }
+
+  /** Drop the ragdoll without a return (new placement, leaving the world modes). */
+  private endRagdoll(): void {
+    if (this.ragId < 0) return;
+    this.ctx.ragdolls?.release(this.ragId);
+    this.ragId = -1;
+    this.landStage = 0;
+    this.ragShift = 0;
+  }
+
+  /** While ragdolled: the focus (camera, streaming) rides the pelvis; any key gets you up after a moment. */
+  private updateRagdolled(dt: number, inp: ControlState): void {
+    const rd = this.ctx.ragdolls;
+    if (!rd || !rd.pelvisOf(this.ragId, _v)) {
+      this.ragId = -1;
+      this.landStage = 0;
+      return;
+    }
+    this.ragT += dt;
+    this.focusV.copy(_v);
+    this.wp.set(_v.x, this.surfaceAt(_v.x, _v.z), _v.z);
+    const anyKey = Math.abs(inp.moveX) + Math.abs(inp.moveY) > 0.3 || inp.jump;
+    if (this.ragT > 1.5 && anyKey) rd.standUp(this.ragId);
+    this.jumpHeld = inp.jump;
+  }
+
+  /** Run over: anything fast (car, truck, plane, flying prop) overlapping the body → ragdoll with its velocity. */
+  private checkHits(): void {
+    if (this.ragId >= 0 || !this.ctx.ragdolls || this.landStage > 0) return;
+    this.ragBall ??= new RAPIER.Ball(0.5);
+    _hp.x = this.wp.x;
+    _hp.y = this.wp.y + 0.9;
+    _hp.z = this.wp.z;
+    this.ragHit = false;
+    try {
+      this.ctx.physics.world.intersectionsWithShape(_hp, _hr, this.ragBall, this.onHitCollider, undefined, HIT_GROUPS);
+    } catch {
+      return;
+    }
+    if (!this.ragHit) return;
+    const v = this.ragHitV;
+    const sp = Math.hypot(v.x, v.z);
+    this.toRagdoll(v.x * 0.95, Math.max(v.y, 0) + Math.min(9, 2.5 + sp * 0.17), v.z * 0.95, 'car', 0.5);
+    this.ctx.events.emit('npcHit', { position: _v.set(this.wp.x, this.wp.y + 0.9, this.wp.z), speed: sp });
+  }
+
+  /** A blast near the player on foot (not their own self-destruct, which has its own skydive throw). */
+  private onBlast(pos: THREE.Vector3, radius: number): void {
+    if ((this.mode !== 'ground' && this.mode !== 'fall') || this.ragId >= 0 || !this.ctx.ragdolls) return;
+    const dx = this.wp.x - pos.x, dy = this.wp.y + 0.9 - pos.y, dz = this.wp.z - pos.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1.5 || d > radius * 1.1) return;
+    const f = Math.pow(Math.max(0, 1 - d / (radius * 1.1)), 0.7);
+    const sp = blastSpeed(radius) * f + 3;
+    this.toRagdoll(this.wv.x + (dx / d) * sp, this.wv.y + Math.max(0, dy / d) * sp + sp * 0.5, this.wv.z + (dz / d) * sp, 'blast');
   }
 
   private land(gy: number): void {
@@ -793,6 +950,14 @@ export class Walker implements IWalker {
     const fell = Math.max(0, this.fallTop - gy);
     this.wp.y = gy;
     this.mode = 'ground';
+    // C03: a landing above 25 m/s is a ragdoll slam (bounce, crumple, get up)
+    if (!this.inWater && impact > 25 && this.toRagdoll(this.wv.x, this.wv.y, this.wv.z, 'fall')) {
+      ctx.fx.dust(this.wp, Math.min(3, 0.8 + impact / 20), 0xcbb89a);
+      this.shakeT = 0.6;
+      this.shakeK = Math.min(1.2, impact / 40);
+      if (fell > 30) ctx.events.emit('toast', { text: `💥 Fell ${Math.round(fell)} m — still invincible`, ms: 2200 });
+      return;
+    }
     if (this.inWater) {
       ctx.fx.splash?.({ position: this.wp.clone().setY(gy + 1.15), velocity: this.wv.clone(), size: Math.min(3, 0.8 + impact / 15) });
       this.wv.set(0, 0, 0);
@@ -814,6 +979,10 @@ export class Walker implements IWalker {
   private updateAvatar(dt: number): void {
     const a = this.avatar;
     if (!a) return;
+    if (this.ragId >= 0) {
+      a.visible = false; // the ragdoll draws the player
+      return;
+    }
     a.visible = !this.firstPerson;
     // lit by the cabin lights inside (match the cabin shader), a faint fill outdoors at night
     const night = GLOBAL_UNIFORMS.uNight.value;
@@ -907,7 +1076,15 @@ export class Walker implements IWalker {
       cam.position.copy(eye).sub(po.rest).applyMatrix4(po.obj.matrixWorld);
     } else {
       const lying = this.landStage === 1 || this.landStage === 2;
-      if (this.firstPerson) {
+      const rag = this.ragId >= 0;
+      if (rag) {
+        // C03: ragdolled: a wider third-person view around the tumbling pelvis
+        const tgt = _v3.copy(this.focusV).setY(this.focusV.y + 0.35);
+        eye.copy(tgt).addScaledVector(dir, -W.tpDistWorld * 1.45);
+        eye.y += 1.1;
+        const gy = this.surfaceAt(eye.x, eye.z) + 0.5;
+        if (eye.y < gy) eye.y = gy;
+      } else if (this.firstPerson) {
         const ey = lying ? 0.35 : this.mode === 'fall' ? 0.9 : this.inWater ? 1.4 : W.eye;
         eye.copy(this.wp).setY(this.wp.y + ey).addScaledVector(dir, 0.1);
         this.applyBob(eye);
@@ -930,7 +1107,7 @@ export class Walker implements IWalker {
       cam.position.z += (Math.random() - 0.5) * k;
       if (this.shakeT <= 0) this.shakeK = 0;
     }
-    const fov = this.firstPerson ? W.fovFP : W.fovTP;
+    const fov = this.firstPerson && this.ragId < 0 ? W.fovFP : W.fovTP;
     if (Math.abs(cam.fov - fov) > 0.01 || Math.abs(cam.near - 0.05) > 1e-4) {
       cam.fov = fov;
       cam.near = 0.05;
@@ -940,7 +1117,7 @@ export class Walker implements IWalker {
     // the first-person hand
     const hand = this.hand;
     if (hand) {
-      const show = this.firstPerson && this.seat < 0 && !(this.mode === 'ground' && this.landStage > 0);
+      const show = this.firstPerson && this.seat < 0 && this.ragId < 0 && !(this.mode === 'ground' && this.landStage > 0);
       hand.root.visible = show;
       if (show) {
         const sp = this.mode === 'cabin' ? Math.hypot(this.v.x, this.v.z) : Math.hypot(this.wv.x, this.wv.z);
