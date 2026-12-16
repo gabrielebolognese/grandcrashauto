@@ -1,0 +1,435 @@
+/**
+ * B14 · Violet forest (ring 2, uncanny): the live module of src/terrain/biomes/defs/b14-violet.ts.
+ *  - LIGHT PAINTING (pollenTrail.ts): at night, anything crashing or flying through the violet woods leaves a ribbon of
+ *    glowing pollen that hangs in the air for 30 s and drifts with the wind (the player body below 140 m, every tree
+ *    that breaks, every blast within 1 km). One draw, animated in the vertex shader.
+ *  - BLOOM PODS (pods.ts): lantern trees carry 7 luminous pods; shoot / hit / ram / blast one and it pops like a
+ *    firework (sparks, neon flash, 6 m D01 blast) and sets off the lantern trees within 25 m: a crackling chain.
+ *  - Places: Lantern Grove (the nearest grove: dense lantern trees) and Violet Lake (the nearest lake in the violet woods).
+ * Commands: grove, pods, violet · Codex B14 · gca.json().features.violet.
+ */
+import * as THREE from 'three';
+import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { warmMaterials } from '../../core/warm';
+import type { GameContext } from '../../game/contracts';
+import { registerFeature, type FeatureSystem } from '../../game/features';
+import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
+import { len2 } from '../../core/math';
+import { CONFIG } from '../../config';
+import { biomeIndexOf } from '../../terrain/biomes/registry';
+import { sampleBiome } from '../../terrain/gen/field';
+import { grovesNear, type GroveSite } from '../../terrain/gen/violet';
+import { lakesNear, type WaterBody } from '../../terrain/gen/water';
+import type { ScatterBreak } from '../../terrain/Scatter';
+import { CFG } from './config';
+import { LANTERN, Pods } from './pods';
+import { PollenTrail } from './pollenTrail';
+
+const NAME = 'violet';
+/** Scatter models of the violet forest (`${biomeKey}.${model}`): their breaks stir up glowing pollen. */
+const MODELS = ['violet.tree', 'violet.veil', 'violet.lantern', 'violet.tuft'];
+
+const _f = new THREE.Vector3();
+const _a = new THREE.Vector3();
+
+class Violet implements FeatureSystem {
+  readonly name = NAME;
+  readonly trail: PollenTrail;
+  readonly pods: Pods;
+  private offs: (() => void)[] = [];
+  private built = false;
+  /** The violet forest is within 3 km of the camera (checked every second). */
+  active = false;
+  private activeT = 0;
+  /** Trail state: last focus (LOCAL), distance carried over, gates (every 0.25 s). */
+  private last = new THREE.Vector3();
+  private hasLast = false;
+  private acc = 0;
+  private gateT = 0;
+  private inViolet = false;
+  private agl = 1e9;
+  private touchT = 0;
+  /** `pods` waiting for its grove to stream in (seconds left, delay once found). */
+  pendingPods: { t: number; wait: number } | null = null;
+  stats = { trailMotes: 0 };
+
+  constructor(private ctx: GameContext) {
+    this.trail = new PollenTrail(ctx);
+    this.pods = new Pods(ctx, this.trail);
+  }
+
+  init(): void {
+    const ctx = this.ctx;
+    ctx.engine.scene.add(this.trail.mesh);
+    const T = ctx.terrain;
+    for (const m of MODELS) T?.scatterIntercept?.(m, (b) => this.onBreak(b));
+    const ev = ctx.events;
+    this.offs.push(
+      ev.on('originShift', ({ delta }) => {
+        this.pods.originShift(delta.x, delta.z);
+        this.last.x -= delta.x;
+        this.last.z -= delta.z;
+      }),
+      ev.on('damage.restored', (e) => {
+        if (e.near) return; // a partial restore (one chain site) is not ours
+        this.pods.clear();
+        this.trail.clear();
+      }),
+      ev.on('damage.hit', ({ input }) => {
+        if (!this.active || input.source === 'violet.pod') return;
+        const k = input.kind;
+        if (k === 'fire' || k === 'shake' || k === 'flood') return;
+        const p = input.position;
+        if (p.distanceToSquared(ctx.engine.camera.position) > CFG.trail.blastR * CFG.trail.blastR) return;
+        this.pods.blastAt(p, Math.max(1.5, (input.radius ?? 0) + 0.5));
+        // light painting: blasts in the violet woods stir up glowing pollen
+        const r = input.radius ?? 0;
+        if (r >= 3 && this.violetAt(p.x, p.z) > 0.35) this.trail.burst(p.x, p.y + 1.5, p.z, Math.min(60, r * CFG.trail.burstBlast), Math.min(30, r), 4);
+      }),
+      ev.on('weaponFired', (e) => {
+        if (this.active) this.pods.ray(e.position, e.dir);
+      }),
+    );
+    this.built = true;
+  }
+
+  warmup(): void {
+    warmMaterials(this.ctx, [this.trail.warmEntry()]);
+  }
+
+  /** A violet scatter thing breaks (blast, ram, plane, bolt): glowing pollen bursts from its crown; lanterns go off. */
+  private onBreak(b: ScatterBreak): boolean {
+    if (b.key === LANTERN) this.pods.treeBreaking(b.x, b.y, b.z, b.yaw, b.scale);
+    const h = b.height * Math.abs(b.sy || b.scale);
+    if (b.key === 'violet.tuft') this.trail.burst(b.x, b.y + 0.6, b.z, 3, 1, 1.5);
+    else this.trail.burst(b.x, b.y + h * 0.62, b.z, CFG.trail.burstTree, Math.max(2, h * 0.28), 3);
+    return false; // the scatter's own topple / pop goes on
+  }
+
+  /** Weight (0..1) of the violet forest at a LOCAL point (field, ~2 µs). */
+  violetAt(x: number, z: number): number {
+    const R = this.ctx.terrain?.regionAt?.(x, z);
+    if (!R) return 0;
+    return (R.key === NAME ? 1 - R.t - R.u : 0) + (R.keyB === NAME ? R.t : 0);
+  }
+
+  /** Where the player is (LOCAL): the controllable while playing, else the camera. */
+  here(): THREE.Vector3 {
+    const f = this.ctx.control?.active?.focus;
+    return f ? _f.copy(f) : _f.copy(this.ctx.engine.camera.position);
+  }
+
+  update(dt: number): void {
+    if (!this.built) return;
+    const ctx = this.ctx;
+    this.activeT -= dt;
+    if (this.activeT <= 0) {
+      this.activeT = 1;
+      this.active = (ctx.terrain?.biomeWeightNear?.(NAME, 3000) ?? 0) > 0;
+    }
+    this.pods.update(dt);
+    if (this.active && dt > 0) this.paint(dt);
+    else this.hasLast = false;
+    if (this.pendingPods) this.tryPendingPods(dt);
+    this.trail.update(dt);
+  }
+
+  /** The player body paints the night air; it also brushes pods off the lantern trees. */
+  private paint(dt: number): void {
+    const f = this.here();
+    if (!this.hasLast) {
+      this.last.copy(f);
+      this.hasLast = true;
+      this.acc = 0;
+      return;
+    }
+    const dx = f.x - this.last.x;
+    const dy = f.y - this.last.y;
+    const dz = f.z - this.last.z;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d > 250) {
+      // a teleport / respawn: start over from here
+      this.last.copy(f);
+      this.acc = 0;
+      return;
+    }
+    const speed = d / dt;
+    this.gateT -= dt;
+    if (this.gateT <= 0) {
+      this.gateT = 0.25;
+      this.inViolet = this.violetAt(f.x, f.z) > 0.35;
+      let g = 0;
+      try {
+        g = this.ctx.world.groundHeightAt(f.x, f.z);
+      } catch {
+        g = 0;
+      }
+      this.agl = Number.isFinite(g) ? f.y - g : 1e9;
+    }
+    const T = CFG.trail;
+    const night = GLOBAL_UNIFORMS.uNight.value;
+    if (this.inViolet && this.agl < T.trailAgl && speed > T.trailSpeed && night > T.night - 0.1) {
+      // probability ramps in around the night threshold; one mote every `step` m, spread over the body's wake
+      const gate = Math.min(1, (night - (T.night - 0.1)) / 0.2);
+      const step = Math.max(0.25, Math.min(2, speed / Math.max(10, T.trailRate)));
+      const spread = 1.5 + Math.min(10, speed * 0.06);
+      this.acc += d;
+      let n = 0;
+      while (this.acc >= step && n < 60) {
+        this.acc -= step;
+        n++;
+        if (Math.random() > gate) continue;
+        const t = d > 1e-6 ? 1 - this.acc / d : 1;
+        const a = Math.random() * Math.PI * 2;
+        const r = spread * Math.sqrt(Math.random());
+        const k = 0.12 / Math.max(dt, 1e-3);
+        this.trail.mote(
+          this.last.x + dx * t + Math.cos(a) * r,
+          this.last.y + dy * t + (Math.random() - 0.5) * spread * 0.7,
+          this.last.z + dz * t + Math.sin(a) * r,
+          dx * k + (Math.random() - 0.5) * 3,
+          dy * k + (Math.random() - 0.3) * 2,
+          dz * k + (Math.random() - 0.5) * 3,
+          T.life,
+          0,
+        );
+        this.stats.trailMotes++;
+      }
+      if (this.acc > step * 4) this.acc = 0;
+    } else this.acc = 0;
+    // flying / driving through the pods pops them
+    this.touchT -= dt;
+    if (this.touchT <= 0 && this.agl < 40 && speed > 2) {
+      this.touchT = 0.1;
+      this.pods.popNear(f, CFG.pods.touch + Math.min(4, speed * 0.04));
+    }
+    this.last.copy(f);
+  }
+
+  /** `pods` right after a teleport: wait for the grove's trees to stream in, then a beat, then the first pod. */
+  private tryPendingPods(dt: number): void {
+    const P = this.pendingPods;
+    if (!P) return;
+    P.t -= dt;
+    if (P.t <= 0) {
+      this.pendingPods = null;
+      return;
+    }
+    const f = this.here();
+    const T = this.ctx.terrain;
+    if (!T?.scatterNear || !T.scatterNear(LANTERN, f, 250, NEAR1, 1)) return;
+    P.wait -= dt;
+    if (P.wait > 0) return;
+    if (this.popNearest(f) > 0) this.pendingPods = null;
+  }
+
+  /** Start a chain at the pod nearest to a LOCAL point (60 m, then 250 m). */
+  popNearest(p: THREE.Vector3): number {
+    return this.pods.popNear(p, 60) || this.pods.popNear(p, 250);
+  }
+
+  dispose(): void {
+    for (const f of this.offs) f();
+    this.offs.length = 0;
+    for (const m of MODELS) this.ctx.terrain?.scatterIntercept?.(m, null);
+    this.trail.dispose();
+    this.pods.clear();
+    this.built = false;
+  }
+}
+const NEAR1: number[] = [];
+
+let sys: Violet | null = null;
+registerFeature({ name: NAME, ids: ['B14'], slot: 'postVehicle', create: (ctx) => (sys = new Violet(ctx)) });
+
+// ─────────────────────────────── helpers: the nearest grove / lake in the violet woods ───────────────────────────────
+
+const compass = (dx: number, dz: number) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((Math.atan2(dx, -dz) * 180) / Math.PI + 360) / 45) % 8];
+const km = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+const headingOf = (dx: number, dz: number) => Math.round(((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360);
+
+/** The player's ABSOLUTE x/z. */
+function playerAbs(ctx: GameContext): { x: number; z: number } {
+  const p = sys ? sys.here() : ctx.engine.camera.position;
+  return { x: p.x + ctx.origin.offset.x, z: p.z + ctx.origin.offset.z };
+}
+
+interface Sites {
+  x: number;
+  z: number;
+  t: number;
+  grove: GroveSite | null;
+  lake: WaterBody | null;
+  /** The search started at the nearest violet site (the player is far from the forest). */
+  far: boolean;
+}
+let sitesCache: Sites | null = null;
+
+/** Is the violet forest dominant at an ABSOLUTE point? */
+function violetDominant(ax: number, az: number): boolean {
+  const vi = biomeIndexOf(NAME);
+  return vi >= 0 && sampleBiome(ax, az, CONFIG.game.seed).a === vi;
+}
+
+/** The nearest Lantern Grove and Violet Lake (searched around the player, or around the nearest violet site). */
+function sites(ctx: GameContext): Sites | null {
+  const p = playerAbs(ctx);
+  const now = performance.now();
+  const c = sitesCache;
+  if (c && len2(c.x - p.x, c.z - p.z) < 3000 && now - c.t < 120000) return c;
+  const T = ctx.terrain;
+  let ox = p.x;
+  let oz = p.z;
+  let far = false;
+  if (!violetDominant(p.x, p.z) && (T?.biomeWeightNear?.(NAME, 6000) ?? 0) <= 0) {
+    const s = T?.findBiome?.(NAME, p.x, p.z);
+    if (!s) return null;
+    ox = s.ax;
+    oz = s.az;
+    far = true;
+  }
+  const seed = CONFIG.game.seed;
+  const grove = grovesNear(ox, oz, 9000, seed).find((g) => violetDominant(g.x, g.z)) ?? null;
+  let lake: WaterBody | null = null;
+  try {
+    lake = lakesNear(ox, oz, 12000, seed).find((l) => violetDominant(l.x, l.z)) ?? null;
+  } catch {
+    lake = null;
+  }
+  sitesCache = { x: p.x, z: p.z, t: now, grove, lake, far };
+  return sitesCache;
+}
+
+/** The grove's arrival point: its edge on the player's side, facing the heart. */
+function groveArrival(g: GroveSite, from: { x: number; z: number }): { x: number; z: number; heading: number } {
+  let dx = from.x - g.x;
+  let dz = from.z - g.z;
+  const l = len2(dx, dz);
+  if (l < 1) {
+    dx = 0;
+    dz = 1;
+  } else {
+    dx /= l;
+    dz /= l;
+  }
+  const r = g.r * 0.85 + 25;
+  return { x: g.x + dx * r, z: g.z + dz * r, heading: headingOf(-dx, -dz) };
+}
+
+// ─────────────────────────────── commands ───────────────────────────────
+
+registerAgentCommand(
+  'grove',
+  (args, _raw, ctx) => {
+    const S = sites(ctx);
+    const g = S?.grove;
+    if (!S || !g) return 'error: no lantern grove found (the violet forest is ring 2, ~120 km north-east: biome go violet first)';
+    const p = playerAbs(ctx);
+    const d = len2(g.x - p.x, g.z - p.z);
+    if (args[0] === 'go' || args[0] === 'tp' || args[0] === 'view') {
+      const a = groveArrival(g, S.far ? { x: g.x + 1, z: g.z + 400 } : p);
+      const res = ctx.commands.exec(`teleport at ${Math.round(a.x)} ${Math.round(a.z)} agl 2 heading ${a.heading}`);
+      if (res.startsWith('error')) return res;
+      sitesCache = null;
+      return `🏮 Lantern Grove ${g.key}: you stand at its edge facing the heart (${Math.round(2 * g.r)} m across, lantern trees hung with glowing pods) · pods = start a chain · time 22:00 for the glow`;
+    }
+    return `🏮 nearest Lantern Grove ${g.key}: ${km(d)} ${compass(g.x - p.x, g.z - p.z)} · ${Math.round(2 * g.r)} m across · at ${Math.round(g.x)} ${Math.round(g.z)} (grove go)`;
+  },
+  'grove [go] · the nearest Lantern Grove of the violet forest (dense lantern trees hung with luminous pods): distance, bearing, size, absolute x z · go = stand at its edge facing the heart (pods then starts a chain; time 22:00 for the night glow)',
+  { feature: NAME },
+);
+
+registerAgentCommand(
+  'pods',
+  (_args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the violet module is not running';
+    const f = S.here();
+    const n = S.popNearest(f);
+    if (n > 0) return `🎆 a pod pops: ${n} pods of that tree crackle off, the lantern trees within ${CFG.pods.neighbour} m follow (≤ ${CFG.pods.maxChain} pods per chain)`;
+    if (!(ctx.terrain?.biomeWeightNear?.(NAME, 3000) ?? 0)) return 'error: no lantern trees around you (grove go first: the violet forest, ring 2)';
+    S.pendingPods = { t: 12, wait: 1.2 };
+    return '🎆 the grove is still growing in: the nearest pod goes off in a moment';
+  },
+  'pods · pops the bloom pod nearest to you (lantern trees of the violet forest): a pink-gold firework with a small 6 m blast; its tree\'s other pods crackle after it and every lantern tree within 25 m follows after 0.15–0.4 s, a chain through the canopy (≤ 60 pods). Right after grove go it waits for the trees to stream in. Shooting, ramming, blasting or flying through a pod does the same',
+  { feature: NAME },
+);
+
+registerAgentCommand(
+  'violet',
+  (_args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the violet module is not running';
+    const w = ctx.terrain?.biomeWeightNear?.(NAME, 3000) ?? 0;
+    const p = playerAbs(ctx);
+    const st = sites(ctx);
+    const night = GLOBAL_UNIFORMS.uNight.value;
+    const P = S.pods.stats;
+    const L = S.trail.stats;
+    return [
+      `🌌 violet forest weight around you ${w.toFixed(2)}${w > 0 ? '' : ' (biome go violet)'} · night ${night.toFixed(2)}${night < CFG.trail.night ? ' (the light painting needs night: time 23:00)' : ''}`,
+      `nearest Lantern Grove ${st?.grove ? `${km(len2(st.grove.x - p.x, st.grove.z - p.z))} ${compass(st.grove.x - p.x, st.grove.z - p.z)}` : 'none found'} · Violet Lake ${st?.lake ? `${st.lake.name} ${km(len2(st.lake.x - p.x, st.lake.z - p.z))} ${compass(st.lake.x - p.x, st.lake.z - p.z)}` : 'none found'}`,
+      `pods popped ${P.pops} · chains ${P.chains} (longest ${P.longest}) · trees spent ${P.spent} · queued ${S.pods.queued}`,
+      `light painting: ${L.motes} motes · ${L.sparks} sparks · ${L.bursts} bursts · trail ${S.stats.trailMotes}`,
+      'commands: grove [go] · pods · biome go violet · time 23:00',
+    ].join('\n');
+  },
+  'violet · the B14 status: violet forest weight around you, night level, the nearest Lantern Grove and Violet Lake, pods popped / chains / spent trees, light-painting motes / sparks / bursts',
+  { feature: NAME },
+);
+
+registerAgentState(NAME, (ctx) => ({
+  active: sys?.active ?? false,
+  night: +GLOBAL_UNIFORMS.uNight.value.toFixed(2),
+  pods: sys?.pods.stats.pops ?? 0,
+  chains: sys?.pods.stats.chains ?? 0,
+  longestChain: sys?.pods.stats.longest ?? 0,
+  spent: sys?.pods.stats.spent ?? 0,
+  queued: sys?.pods.queued ?? 0,
+  motes: sys?.trail.stats.motes ?? 0,
+  sparks: sys?.trail.stats.sparks ?? 0,
+  trail: sys?.stats.trailMotes ?? 0,
+  weight: +(ctx.terrain?.biomeWeightNear?.(NAME, 3000) ?? 0).toFixed(2),
+}));
+
+// ─────────────────────────────── Teleport → places ───────────────────────────────
+
+registerPlace(
+  Object.assign(
+    (ctx: GameContext): PlaceDef[] => {
+      if (!sys || !ctx.origin) return [];
+      const S = sites(ctx);
+      if (!S) return [];
+      const out: PlaceDef[] = [];
+      const p = playerAbs(ctx);
+      if (S.grove) {
+        const a = groveArrival(S.grove, S.far ? { x: S.grove.x + 1, z: S.grove.z + 400 } : p);
+        out.push({ id: 'violet.grove', name: 'Lantern Grove', icon: '🏮', category: 'biome', feature: NAME, ax: a.x, az: a.z, ring: 2, blurb: 'lantern trees hung with glowing pods (pods = a firework chain; best at night)', arrive: { agl: 2, heading: a.heading } });
+      }
+      if (S.lake) {
+        const L = S.lake;
+        const r = Math.max(120, L.size * 0.5 + 60);
+        _a.set(p.x - L.x, 0, p.z - L.z);
+        if (_a.lengthSq() < 1) _a.set(0, 0, 1);
+        _a.normalize();
+        out.push({ id: 'violet.lake', name: 'Violet Lake', icon: '💜', category: 'biome', feature: NAME, ax: L.x + _a.x * r, az: L.z + _a.z * r, ring: 2, blurb: `${L.name}: violet water under the purple woods`, arrive: { agl: 30, heading: headingOf(-_a.x, -_a.z) } });
+      }
+      return out;
+    },
+    { feature: NAME },
+  ),
+);
+
+registerCodex({
+  id: 'B14',
+  title: 'Violet forest',
+  pitch: 'The first strange place: purple woods that glow at night and remember your crash in light.',
+  category: 'Biomes',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys: Tab → Teleport → Biomes → Violet forest (or Places → Lantern Grove / Violet Lake). At night anything crashing or flying through the woods leaves a ribbon of glowing pollen for 30 s; shoot, ram or fly through a lantern tree\'s pods and they pop like fireworks, setting off the trees around them.',
+    pad: 'No new buttons: GOD → Teleport → Places → Lantern Grove (FIRE at the pods).',
+    phone: 'No new buttons: ☰ GOD → Teleport → Places → Lantern Grove (FIRE at the pods).',
+  },
+  tryIt: 'time 23:00; biome go violet agl 40; fly jumbo agl 18 speed 90',
+});

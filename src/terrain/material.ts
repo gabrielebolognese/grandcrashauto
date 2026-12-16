@@ -388,7 +388,51 @@ function addSway(shader: THREE.WebGLProgramParametersWithUniforms): void {
 /**
  * W03 glow models (violet canopies, lantern pods, neon flora): foliage sway + emissive = vertex colour × instance tint
  * × aGlow × night (a faint glow by day). Shared by every biome: no per-biome material, compiled at warm-up.
+ *
+ * B14 glow codes (`ModelPart.glowCode`, aGlow = 2·code + intensity, decoded per vertex; src/terrain/gen/violet.ts
+ * GLOW): code 0 = the legacy look above; codes ≥ 1 glow in a palette colour instead of the vertex colour (1 leaf =
+ * pink, or cyan on bluish instance tints · 2 cyan · 3 gold · 4 gold pod · 5 pink pod · 6 pink), dimmed with the
+ * instance tint's brightness (charred trees go dark), breathing in slow waves across the forest. A NEGATIVE instance
+ * tint = "spent" (`terrain.scatterRetint`): pod parts (codes 4–5) collapse to nothing, the rest draws with |tint|.
  */
+const GLOW_VERTEX = /* glsl */ `
+{
+  float gCode = floor(aGlow * 0.5 + 0.001);
+  float gI = aGlow - 2.0 * gCode;
+  vec3 gTint = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  gTint = abs(instanceColor.rgb);
+  if (instanceColor.r < 0.0 && gCode > 3.5 && gCode < 5.5) transformed = vec3(0.0);
+#endif
+#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+  vColor.rgb = abs(vColor.rgb);
+  vec3 gBase = vColor.rgb;
+#else
+  vec3 gBase = vec3(1.0);
+#endif
+  if (gCode < 0.5) {
+    vGlowC = gBase * gI;
+    vGlowK = 0.16;
+  } else {
+    float gAlive = clamp((dot(gTint, vec3(0.2126, 0.7152, 0.0722)) - 0.16) * 2.5, 0.0, 1.0);
+    vec3 gPink = vec3(1.0, 0.195, 0.686);
+    vec3 gCyan = vec3(0.195, 0.807, 1.0);
+    vec3 gGold = vec3(1.0, 0.658, 0.195);
+    vec3 gc = gCode < 1.5 ? mix(gPink, gCyan, smoothstep(-0.03, 0.03, gTint.b - gTint.r))
+      : gCode < 2.5 ? gCyan
+      : gCode < 4.5 ? gGold
+      : gPink;
+    float gPh = 0.0;
+#ifdef USE_INSTANCING
+    gPh = dot(instanceMatrix[3].xz + uOrigin.xz, vec2(0.011, 0.017));
+#endif
+    // the forest breathes: slow waves of light rolling across the canopy
+    vGlowC = gc * gI * gAlive * (0.72 + 0.28 * sin(uTime * 0.8 + gPh + position.y * 0.12));
+    vGlowK = 0.05;
+  }
+}
+`;
+
 export function createGlowMaterial(ctx: GameContext): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0, fog: false });
   mat.name = 'terrain.glow';
@@ -397,20 +441,18 @@ export function createGlowMaterial(ctx: GameContext): THREE.MeshStandardMaterial
   } catch {
     /* optional */
   }
-  chain(mat, 'terrain-glow-v1', (shader) => {
+  chain(mat, 'terrain-glow-v2', (shader) => {
     addSway(shader);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying vec3 vGlowC;\nvarying float vGlowK;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${GLOW_VERTEX}`);
     addHaze(shader);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vGlow;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGlowC;\nvarying float vGlowK;')
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
-totalEmissiveRadiance += vColor.rgb * vGlow * (0.16 + 2.4 * smoothstep(0.15, 0.75, uNight));
-#endif`,
+totalEmissiveRadiance += vGlowC * (vGlowK + 2.4 * smoothstep(0.15, 0.75, uNight));`,
       );
   });
   return mat;

@@ -344,6 +344,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   settings.weather beats every hold), `env.clockRunning`, `env.holdsInfo`, `env.worldProfile` (api.ts). Biome fog /
   water now SNAP on camera jumps > 1.5 km (teleports) instead of a 1.5 s fade.
 
+- **B14 Violet forest** (2026-12-16): def `defs/b14-violet.ts` + pure `gen/violet.ts` (palette `VIOLET`, glow codes
+  `GLOW`, `pillarAt` = Worley stone pillars 30–90 m per 1.4 km cell (90 %), `groveAt` / `groveSite` / `grovesNear` =
+  lantern groves per 2.6 km cell (80 %, r 170–280 m), `violetCanopy / violetVeil / violetPetals`; salts 4910–4923).
+  - Builders `violetTree` (176/32/8 tris), `veilTree` (118/24: strands LOD0 only), `lanternTree` (172/74, 7 pods,
+    `LANTERN_PODS` model-space centres at scale 1 = what pods.ts uses). Veil + lantern radius 430 = never the far band
+    → scatter draws = tree 3 + veil 2 + lantern 2 + tuft 1 + legacy rock 1 = 9.
+  - Glow material v2 (material.ts): `aGlow = 2·code + intensity` (`ModelPart.glowCode`, recipe.ts encodes): code 0 =
+    the old look (T4's glow models unchanged), 1 leaf (pink, cyan on bluish instance tints: b − r > 0.03), 2 cyan,
+    3 gold, 4/5 gold/pink POD, 6 pink; codes ≥ 1 breathe (phase from the ABSOLUTE instance position) and fade with the
+    instance tint's luminance (charred = dark). A NEGATIVE instance tint = "spent": pod codes collapse to a point.
+    `Scatter.retint` / `terrain.scatterRetint(model, c, r, rgb)` writes D.cols (not persistent: chunk regen / restore).
+  - `ModelRecipe.tree` (glow models that are trees: TREE_MODEL plane clips, charrable, fuel). `GiantRule.late` (gen.ts
+    orders late rules after all others: the Mother Tree rule didn't shift B17/B19/B26 salts / ids). Giant model
+    `motherTree` registered in the def (140 m, glow, fell).
+  - Live module `src/features/biome-violet/` (feature `violet`): `pollenTrail.ts` (ONE additive draw: 4000 motes +
+    1500 sparks, ring buffers, everything animated in the vertex shader, game-time clock, mesh top-level so core shifts
+    it, re-anchored to 0 when empty), `pods.ts` (pods from `scatterNear('violet.lantern')` instances; triggers: weapon
+    rays (`weaponFired`, 60 m march steps), `damage.hit` (not its own 'violet.pod' source), the scatter interceptor
+    (observer: returns false), touch; chain ≤ 60, minGap 0.05 s, fx.blast neon visual ≤ 9/s, D01 6 m per pod;
+    lantern `tough: 3` so a pod's own blast doesn't fell its tree). Commands `grove [go]`, `pods`, `violet`; places
+    `violet.grove` / `violet.lake`; Codex B14; fragment B14.md. Spec's `scripts/scenarios/b14.mjs` NOT written (user
+    rule: no scenario scripts; scripts/ is T1's).
+
 ## Gotchas
 - B03: the forest def's masks call `forestClear` → `sampleTerrain` inside a scatter mask (memoized per 2.5/4 km cell).
   Safe because ruleCandidate consumes INFO before the masks and height.ts' scratch is per call; never call it from a

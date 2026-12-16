@@ -49,10 +49,13 @@ let RULES: GiantRuleRef[] | null = null;
 export function giantRules(): GiantRuleRef[] {
   if (RULES) return RULES;
   const out: GiantRuleRef[] = [];
-  for (let b = 0; b < BIOMES.length; b++) {
-    const d = BIOMES[b];
-    const list = d.giants ?? [];
-    for (const rule of list) {
+  // B14: `late` rules go after every other one, so a newly added rule never shifts the salts / ids of the existing ones
+  const order: [number, GiantRule][] = [];
+  for (let b = 0; b < BIOMES.length; b++) for (const rule of BIOMES[b].giants ?? []) if (!rule.late) order.push([b, rule]);
+  for (let b = 0; b < BIOMES.length; b++) for (const rule of BIOMES[b].giants ?? []) if (rule.late) order.push([b, rule]);
+  {
+    for (const [b, rule] of order) {
+      const d = BIOMES[b];
       const m = GIANT_MODELS[rule.model];
       const height = rule.height ?? m?.height ?? 500;
       const scale: [number, number] = rule.scale ?? [1, 1];

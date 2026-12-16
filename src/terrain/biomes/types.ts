@@ -120,6 +120,12 @@ export interface ModelPart {
   jitter?: number;
   /** 0..1 night glow (the shared `glow` material: emissive = colour × glow × night). */
   glow?: number;
+  /**
+   * B14 · what colour the part glows in (`glow` material; codes in src/terrain/gen/violet.ts `GLOW`): 0 = its own
+   * colour (default), 1 = leaf glow (pink, or cyan on bluish instance tints), 2 cyan, 3 gold, 4 gold pod, 5 pink pod
+   * (pods vanish on a "spent" instance: negative tint, `terrain.scatterRetint`), 6 pink. Codes ≥ 1 breathe slowly.
+   */
+  glowCode?: number;
   /** Dropped on far LODs. */
   minor?: boolean;
 }
@@ -155,6 +161,11 @@ export interface ModelRecipe {
   leafTint?: boolean;
   /** B03: draw radius on LOW quality (m; default the rule's radius × biomes.lowRadiusMul). 0 = not drawn on low. */
   lowRadius?: number;
+  /**
+   * B14: a `glow` model that is a TREE like the foliage ones (with `breaks: 'topple'`): planes clip it by the trunk /
+   * crown test, fire chars it and counts it as fuel. Foliage models that topple are trees anyway.
+   */
+  tree?: boolean;
 }
 
 /**
@@ -301,6 +312,8 @@ export interface GiantRule {
   /** W04-b: farthest distance it is placed / drawn (m, default max(8 km, 90 × the tallest height)): dense small giants
    *  (mushrooms) keep their worker job and far band cheap. */
   reach?: number;
+  /** B14: placed after every other rule in the global table (a new rule must not shift the existing rules' salts / ids). */
+  late?: boolean;
   [k: string]: unknown;
 }
 /** S01 / W05 structure contract (W05 types.ts adopts it). Carried as data until W05 lands. */

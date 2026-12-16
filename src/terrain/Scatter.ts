@@ -146,7 +146,7 @@ const ik = (t: number, i: number) => t * 65536 + i;
 /** B03: types whose instance colours go to the GPU negated (`ModelRecipe.leafTint`: leaves-only tints, foliage shader). */
 const LEAF_TINT: readonly boolean[] = MODEL_RECIPES.map((r) => !!r?.leafTint && r.mat === 'foliage');
 /** B03: biome trees (foliage models that topple): planes clip them by the same trunk / crown test as the legacy trees. */
-const TREE_MODEL: readonly boolean[] = MODEL_KEYS.map((_, t) => t >= ST_COUNT && MODEL_RECIPES[t]?.mat === 'foliage' && BEHAVIOUR[t]?.breaks === 'topple');
+const TREE_MODEL: readonly boolean[] = MODEL_KEYS.map((_, t) => t >= ST_COUNT && (MODEL_RECIPES[t]?.mat === 'foliage' || !!MODEL_RECIPES[t]?.tree) && BEHAVIOUR[t]?.breaks === 'topple');
 /** Geometry of the legacy structures for their topple / melt pools (the BatchedMesh holds the drawn copies). */
 const LEGACY_GEO: Partial<Record<number, () => THREE.BufferGeometry>> = {
   [ST.farmhouse]: M.farmhouseGeometry,
@@ -913,6 +913,43 @@ export class ScatterRenderer {
         }
       }
     }
+    return n;
+  }
+
+  /**
+   * B14 · the standing instances of type t within `radius` m (horizontal) of a LOCAL point get the instance tint
+   * (r, g, b), at most `max`. Any sign: a `glow` model reads a NEGATIVE tint as "spent" (its pod parts, glow codes 4–5,
+   * vanish; the rest draws with |tint|). Not persistent: a regenerated chunk / a world restore brings the old tint
+   * back (pods regrow). Not for leafTint foliage models (their tints are negated on upload). Returns the count.
+   */
+  retint(t: number, center: THREE.Vector3, radius: number, r: number, g: number, b: number, offX: number, offZ: number, max = 64): number {
+    if (!(radius > 0) || t < 0 || ST_IS_STRUCTURE[t]) return 0;
+    const ax = center.x + offX, az = center.z + offZ;
+    const r2 = radius * radius;
+    const c0 = Math.floor((ax - radius) / CH), c1 = Math.floor((ax + radius) / CH);
+    const r0 = Math.floor((az - radius) / CH), r1 = Math.floor((az + radius) / CH);
+    let n = 0;
+    for (let cz = r0; cz <= r1 && n < max; cz++) {
+      for (let cx = c0; cx <= c1 && n < max; cx++) {
+        const D = this.chunks.get(ck(cx, cz))?.data;
+        if (!D || t >= D.counts.length) continue;
+        const cnt: number = D.counts[t];
+        const off: number = D.offsets[t];
+        const M2 = D.mats;
+        for (let i = 0; i < cnt && n < max; i++) {
+          const o = (off + i) * ST_MAT;
+          if (M2[o] === 0 && M2[o + 5] === 0 && M2[o + 10] === 0) continue;
+          const dx = cx * CH + M2[o + 12] - ax, dz = cz * CH + M2[o + 14] - az;
+          if (dx * dx + dz * dz > r2) continue;
+          const ci = (off + i) * ST_COL;
+          D.cols[ci] = r;
+          D.cols[ci + 1] = g;
+          D.cols[ci + 2] = b;
+          n++;
+        }
+      }
+    }
+    if (n) this.dirtyType(t);
     return n;
   }
 
@@ -2207,7 +2244,7 @@ function canBreak(mode: BreakMode, kind: string, hot: boolean): boolean {
 
 /** Things fire can char in place (D05's charTrees): trees, palms, bushes, foliage biome models. */
 function charrable(t: number): boolean {
-  return t === ST.pine || t === ST.round || t === ST.palm || t === ST.bush || (t >= ST_COUNT && MODEL_RECIPES[t]?.mat === 'foliage');
+  return t === ST.pine || t === ST.round || t === ST.palm || t === ST.bush || (t >= ST_COUNT && (MODEL_RECIPES[t]?.mat === 'foliage' || !!MODEL_RECIPES[t]?.tree));
 }
 
 /** 0xRRGGBB × an instance tint (0..1+) → 0xRRGGBB. */

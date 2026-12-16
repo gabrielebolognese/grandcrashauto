@@ -157,7 +157,8 @@ export function partsGeometry(parts: ModelPart[], lod: 0 | 1 | 2, key: string, r
     g.computeVertexNormals(); // non-indexed → face normals (flat, low-poly)
     const N = g.getAttribute('normal') as THREE.BufferAttribute;
     _c.set(p.color); // sRGB hex → linear working colour (like the legacy models)
-    const gl = Math.max(0, Math.min(1, p.glow ?? 0));
+    // B14: the glow code rides in the same attribute (aGlow = 2·code + intensity; material.ts decodes it per vertex)
+    const gl = Math.max(0, Math.min(1, p.glow ?? 0)) + 2 * Math.max(0, Math.min(15, Math.floor(p.glowCode ?? 0)));
     for (let i = 0; i < P.count; i += 3) {
       // per-face shade: darker undersides + a little random variation (reads as facets)
       const ny = (N.getY(i) + N.getY(i + 1) + N.getY(i + 2)) / 3;

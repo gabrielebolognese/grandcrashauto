@@ -500,6 +500,13 @@ export class Terrain implements ITerrain {
     return this.scatter.near(MODEL_KEYS.indexOf(model), center, radius, out, max, off.x, off.z);
   }
 
+  /** B14 · re-tint standing instances of a scatter model near a LOCAL point (see ITerrain.scatterRetint). */
+  scatterRetint(model: string, center: THREE.Vector3, radius: number, r: number, g: number, b: number, max = 64): number {
+    if (!this.scatter || this.suspended) return 0;
+    const off = this.ctx.origin.offset;
+    return this.scatter.retint(MODEL_KEYS.indexOf(model), center, radius, r, g, b, off.x, off.z, max);
+  }
+
   /** B02 · D05 fire data at a LOCAL point: 0..1 field fuel, −1 = not a field (see gen/fieldFuel.ts). */
   fieldFuel(x: number, z: number): number {
     const off = this.ctx.origin.offset;

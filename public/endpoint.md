@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 349 · 2026-12-16
+Endpoint version: 350 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -691,6 +691,47 @@ Filmable scenes:
 - **Lookout down**: `day; biome go forest; lookouts go; wait 2; lookouts fell; wait 6`.
 - **Burning lane**: `time 20:30; weather clear; biome go forest agl 60; fly jumbo agl 25 speed 95 heading 330; wait 4; dive; wait 20`.
 - **Crown fire at night**: `time 21:30; weather clear; biome go forest; lookouts go; forest fire 220; cam director; wait 40` (the fire runs at the tower: it chars, buckles and falls against the glow).
+
+### B14 · Violet forest
+
+What it is: **the first place that is clearly NOT normal (ring 2, ~120 km out, home bearing 30° = north-east)**. Rounded
+lilac hills under **round violet canopies**, **weeping veil trees** trailing pale strands along the rivers and lake
+shores, **spindly lantern trees hung with luminous pods** (dense in the **Lantern Groves**), lilac grass tufts with
+glowing flowers, lavender boulders, **lavender stone pillars** rising 30–90 m out of the woods (about one per 2 km²,
+solid terrain: crash into them), violet lakes, a pink-tinted sky, lilac haze, pink fog mornings and golden pollen in
+the light. Here and there stands **the Mother Tree**, a 140 m violet giant whose crown glows at night (it falls like
+the other giants: `giant fell`). **At night the whole forest lights up**: the leaves glow pink and cyan in slow
+breathing waves rolling across the canopy, the veil strands glow cyan, the pods gold and pink, the grass shimmers.
+
+- **Light painting**: at night, anything crashing or flying through the forest (you, below ~140 m) leaves a trail of
+  disturbed glowing pollen that **hangs in the air for 30 s** and slowly drifts with the wind; every tree that breaks
+  bursts into glowing pollen and every blast stirs up a cloud of it. A jumbo's crash path stays drawn across the forest
+  as a ribbon of light you can orbit with the camera. By day the bursts are faint golden puffs.
+- **Bloom pods**: lantern trees carry 7 pods. Shoot one (any weapon), blast it, ram or clip its tree, or fly through
+  it: it **pops like a firework** (pink-gold sparks, a small neon flash and boom, a 6 m blast) and sets off its tree's
+  other pods and then **every lantern tree within 25 m** after 0.15–0.4 s: a crackling chain through the canopy
+  (≤ 60 pods per chain, ≥ 3 s). Popped trees go dark (their pods are gone) until Tab → World → Restore destruction.
+- Every violet tree topples, chars and burns (fire tint magenta); planes clip the crowns.
+
+No new keys: Tab → Teleport → Biomes → Violet forest, or Places → **Lantern Grove** / **Violet Lake** (pad GOD →
+Teleport → Places, phone ☰ GOD → Teleport → Places).
+
+| Command | Example / what it prints |
+|---|---|
+| `biome go violet` · `biome go violet agl 250` | arrive in the violet forest (on the ground / 250 m up) |
+| `grove` | `🏮 nearest Lantern Grove 51_-47: 2.3 km NE · 460 m across · at 133120 -121890 (grove go)` |
+| `grove go` | stand at the edge of the nearest Lantern Grove, facing its heart |
+| `pods` | `🎆 a pod pops: 7 pods of that tree crackle off, the lantern trees within 25 m follow (≤ 60 pods per chain)` (right after `grove go` it waits for the trees to stream in) |
+| `violet` | forest weight, night level, nearest grove / lake, pods popped / chains / spent trees, light-painting motes |
+
+`gca.json().features.violet` = `{ active, night, pods, chains, longestChain, spent, queued, motes, sparks, trail, weight }`;
+`gca.json().features.world.biome` reads `'violet'` there.
+
+Filmable scenes:
+- **Purple day**: `time 15:00; biome go violet agl 250; wait 3` (purple canopy, pink sky, pillars).
+- **Glowing night**: `time 23:00; weather clear; biome go violet agl 120; wait 3` (pink and cyan canopy waves).
+- **Light painting**: `time 23:00; weather clear; biome go violet agl 40; fly jumbo agl 18 speed 90; wait 8; dive; wait 20; cam orbit`.
+- **Pod chain**: `time 22:00; grove go; pods; cam director; wait 8`.
 
 ### B16 · Titan trees
 
@@ -4771,6 +4812,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v350 · 2026-12-16:** The violet forest (ring 2, ~120 km north-east) is real: purple canopies, weeping veil trees, lantern trees hung with glowing pods, lavender stone pillars and the 140 m Mother Tree; at night the woods glow pink and cyan and anything flying through leaves a 30 s ribbon of glowing pollen. Try: time 22:00; grove go; pods (or Tab → Teleport → Places → Lantern Grove, then shoot a pod).
 
 - **v349 · 2026-12-16:** Small boats now back up at a realistic ~20 % of top speed and the ship helm runs allocation-free; 'ship test stop' prints the crash-stop table for every ship.
 

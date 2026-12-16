@@ -131,6 +131,12 @@ declare module '../game/contracts' {
      * [x, y, z, yaw, scale] per instance (LOCAL base points); returns the count (≤ max, default 64).
      */
     scatterNear?(model: string, center: THREE.Vector3, radius: number, out: number[], max?: number): number;
+    /**
+     * B14 · the standing instances of a scatter model within `radius` m of a LOCAL point get the instance tint (r, g, b)
+     * (≤ max, default 64). A NEGATIVE tint on a `glow` model = "spent": its pods (glow codes 4–5) vanish, the rest draws
+     * with |tint| (B14's popped lantern trees). Until the chunk regenerates / the world is restored. Returns the count.
+     */
+    scatterRetint?(model: string, center: THREE.Vector3, radius: number, r: number, g: number, b: number, max?: number): number;
     /** B02 · D05 fire data at a LOCAL point: field fuel 0..1 (wheat 1, canola 0.8, pasture 0.5, green 0.3, ploughed 0), −1 = not a field. */
     fieldFuel?(x: number, z: number): number;
     /** W03-b · scatter colliders near the player: live count, built / removed / broken / wobbles, current radius. */
