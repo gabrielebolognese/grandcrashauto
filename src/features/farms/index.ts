@@ -24,10 +24,14 @@ const NAME = 'farms';
 export interface FarmsApi {
   /** Loaded farms nearest first. */
   nearest(): Farm[];
-  /** Restore every loaded farm (or one): barns, silos, roofs. */
+  /** Restore every loaded farm (or one): barns, silos, roofs, bales, fences, machines. */
   restore(farm?: Farm): number;
   /** S03 / D05 data: how well an ABSOLUTE point burns (0..1, −1 = not a field, 0 in a farm yard). */
   fieldFuelAt(ax: number, az: number): number;
+  /** C05 stampedes / any sweep: snap farm fence panels within r of a LOCAL point (vel = what hit them). */
+  breakFences(p: THREE.Vector3, r: number, vel?: THREE.Vector3 | null): number;
+  /** D05 / fires: light the hay bales within r of a LOCAL point. */
+  igniteBales(p: THREE.Vector3, r: number): number;
 }
 
 declare module '../../game/features' {
@@ -46,7 +50,13 @@ registerFeature({
   create(ctx) {
     gctx = ctx;
     sys = new FarmSystem(ctx);
-    ctx.features.farms = { nearest: () => sys!.nearest(), restore: (f) => sys!.restore(f), fieldFuelAt: (ax, az) => fieldFuelAt(ax, az) };
+    ctx.features.farms = {
+      nearest: () => sys!.nearest(),
+      restore: (f) => sys!.restore(f),
+      fieldFuelAt: (ax, az) => fieldFuelAt(ax, az),
+      breakFences: (p, r, vel) => sys!.fences.breakNear(p, r, vel ?? null),
+      igniteBales: (p, r) => sys!.bales.igniteNear(p, r),
+    };
     return Object.assign(sys, { uiUpdate: () => wrapAgent(ctx) });
   },
 });
@@ -55,12 +65,8 @@ registerFeature({
 const compass = (dx: number, dz: number) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((Math.atan2(dx, -dz) * 180) / Math.PI + 360) / 45) % 8];
 const km = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
 
-function animalsOf(s: FarmSite, f?: Farm | null): number {
-  const L = f?.L;
-  if (!L) return 0;
-  let n = 0;
-  for (const p of L.pens) n += p.count;
-  return n;
+function animalsOf(_s: FarmSite, f?: Farm | null): number {
+  return f ? f.animals() : 0;
 }
 
 /** Known farms nearest first; when none is within 8 km, a search around the nearest farmland (synchronous: commands). */
@@ -133,12 +139,13 @@ registerAgentCommand(
       const f = e.farm;
       const silos = s.kind === 'ranch' ? 'ranch (no silos)' : f ? `silos ${f.silosIntact}/${f.silos.length}` : 'silos ?';
       const barn = f ? (f.structs[0]?.handle?.broken ? 'barn down' : 'barn standing') : 'not loaded';
-      const an = f ? ` · animals ${animalsOf(s, f)}` : '';
+      const an = f ? ` · animals ${animalsOf(s, f)} · bales ${f.baleSet.n} · fence ${Math.round(f.L.fenceLength)} m` : '';
       return `  ${i + 1}. ${s.name} (${s.key}) · ${km(e.dist)} ${compass(s.ax - f0.x, s.az - f0.z)} · ${silos} · ${barn}${an} · at ${Math.round(s.ax)} ${Math.round(s.az)}`;
     });
     const st = sys.stats;
+    const B = sys.bales.stats, Fs = sys.fences.stats;
     return [
-      `🚜 ${list.length} farm${list.length > 1 ? 's' : ''} known (nearest first) · loaded ${st.loaded}, full detail ${st.detailed} · silos blown ${st.silosBlown} · chains ${st.chains}`,
+      `🚜 ${list.length} farm${list.length > 1 ? 's' : ''} known (nearest first) · loaded ${st.loaded}, full detail ${st.detailed} · silos blown ${st.silosBlown} · chains ${st.chains} · bales ${B.attached} (physical ${B.bodies}, burning ${B.burning}) · fence panels broken ${Fs.broken}/${Fs.panels}`,
       ...lines,
       '(farms go [n] · farms ignite [n] · farms reset · fly hammerhead target silo in 8)',
     ].join('\n');
@@ -242,7 +249,7 @@ registerAgentState(NAME, () => {
     silos: f.silos.length, silosIntact: f.silosIntact, sectionsDown: f.stats.sectionsDown, bales: f.L.bales.length / 3,
     fence: Math.round(f.L.fenceLength), animals: animalsOf(f.site, f),
   }));
-  return { ...sys.stats, farms };
+  return { ...sys.stats, bales: { ...sys.bales.stats }, fences: { ...sys.fences.stats }, embers: sys.glows.launched, farms };
 });
 
 registerGodItem({

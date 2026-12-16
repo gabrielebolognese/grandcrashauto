@@ -33,6 +33,31 @@ export interface FlockInfo {
   ambient: boolean;
 }
 
+/** C05 herd species (S03 farms ask for cow / pig / sheep / chicken / horse; B07 / W03 add wild ones). */
+export type HerdSpecies = 'cow' | 'pig' | 'sheep' | 'chicken' | 'horse' | 'deer' | 'strider' | 'leaper' | 'ox';
+
+/**
+ * A herd request (S03 pens / pastures, B07 zones, W03 fauna). Area LOCAL at the call: a pen rectangle (centre, half
+ * extents, yaw: calm animals keep inside; its fence is soft: stampedes break out) or a pasture circle (`radius`).
+ */
+export interface HerdSpawn {
+  species: HerdSpecies;
+  count: number;
+  center: THREE.Vector3;
+  /** Pasture circle radius (m), when no rectangle is given. */
+  radius?: number;
+  /** Pen rectangle half extents (m) + yaw. */
+  hx?: number;
+  hz?: number;
+  yaw?: number;
+  /** Deterministic placement / looks. */
+  seed?: number;
+  /** S03: a chicken coop stands at this LOCAL point (C05's "coop burst" releases the flock when it is hit). */
+  coop?: THREE.Vector3;
+  /** Owner tag (stats, `animals list`). */
+  owner?: string;
+}
+
 export interface AnimalsApi {
   /**
    * F02 / blasts: every bird within `radius` of `center` (LOCAL) is knocked out of the sky (tumbles and falls, bursts
@@ -51,6 +76,11 @@ export interface AnimalsApi {
   flocks(): FlockInfo[];
   /** Live birds (not knocked). */
   readonly birds: number;
+  /** C05 herds (optional until the herds slice lands): add a herd → id (0 = refused), remove it on unload. */
+  addHerd?(o: HerdSpawn): number;
+  removeHerd?(id: number): void;
+  /** Animals alive in a herd (0 when unknown). */
+  herdCount?(id: number): number;
 }
 
 declare module '../../game/features' {

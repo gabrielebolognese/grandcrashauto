@@ -3,6 +3,7 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { G, RAPIER, groups } from '../../core/Physics';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
+import { registry, type SpawnHandle } from '../../game/registry';
 import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
 import type { DamageHit, DamageMaterial, DestructibleHandle } from '../damage/types';
 import { FARMS } from './config';
@@ -10,6 +11,8 @@ import type { FarmLayout, FarmSite } from './gen';
 import { BARN, HOUSE, LAMP_HEAD, MILL, MILL_HUB, ROOF_Q, SHED, SILO } from './models';
 import type { FarmGlows } from './Glows';
 import type { FarmRender, GeoName } from './render';
+import { newBaleSet, type BaleSet, type Bales } from './Bales';
+import { newFenceSet, type FenceSet, type Fences } from './Fences';
 
 /**
  * S03 · One loaded farm (main thread): its instances in the shared BatchedMesh (far LOD boxes, or every section in
@@ -79,6 +82,20 @@ interface RingFire {
   z: number;
 }
 
+/** A parked machine: V04's real vehicle near the player when it exists (TODO(V04): spawnables `tractor`, `combine`),
+ *  else a static model that is a D01 destructible (it blows and burns). */
+interface MachineRt {
+  kind: 'tractor' | 'combine';
+  x: number;
+  z: number;
+  yaw: number;
+  inst: number;
+  geo: GeoName;
+  spawn: SpawnHandle | null;
+  dh: DestructibleHandle | null;
+  dead: boolean;
+}
+
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -93,6 +110,8 @@ export interface FarmHost {
   readonly ctx: GameContext;
   readonly render: FarmRender;
   readonly glows: FarmGlows;
+  readonly bales: Bales;
+  readonly fences: Fences;
   /** A silo blew (stats, chain toast, slow-mo, map mark). */
   onSiloBlast(f: Farm, s: SiloRt): void;
   /** A ring of field fire around LOCAL (x, z). */
@@ -123,6 +142,14 @@ export class Farm {
   private headYaw = 0;
   private spin = 0;
   private rings: RingFire[] = [];
+  readonly machines: MachineRt[] = [];
+  /** C05 herds of the pens (ids from ctx.features.animals.addHerd) while in full detail. */
+  private herds: number[] = [];
+  readonly baleSet: BaleSet;
+  readonly fenceSet: FenceSet;
+  /** Bale / fence ground heights still to compute (sliced, then they attach). */
+  private prep: Generator<void, void, void> | null = null;
+  prepared = false;
   /** Any section broken / any silo blown: the farm keeps full detail (wreckage stays). */
   broken = false;
   readonly stats = { silosBlown: 0, sectionsDown: 0 };
@@ -135,6 +162,11 @@ export class Farm {
     this.L = layout;
     this.gy = layout.ay - 0.22;
     this.headYaw = layout.windmill?.yaw ?? 0;
+    this.baleSet = newBaleSet(layout.bales, host.ctx.quality.level === 'low' ? 40 : 1e9);
+    this.fenceSet = newFenceSet(layout.fences);
+    layout.machines.forEach((m, k) => {
+      this.machines.push({ kind: m.kind, x: m.x, z: m.z, yaw: m.yaw, inst: -1, geo: m.kind === 'combine' ? 'combine' : k % 2 ? 'tractorR' : 'tractorG', spawn: null, dh: null, dead: false });
+    });
     this.plan();
   }
 
@@ -263,6 +295,7 @@ export class Farm {
   build(): void {
     this.setLod(true);
     this.registerAll();
+    this.registerMachines();
   }
 
   private registerAll(): void {
@@ -320,10 +353,106 @@ export class Farm {
     }
   }
 
+  /** Static machines are D01 destructibles: a hard hit blows the fuel tank, the wreck burns. */
+  private registerMachines(): void {
+    const D = this.ctx.damage;
+    if (!D) return;
+    const o = this.ctx.origin.offset;
+    for (const m of this.machines) {
+      if (m.dh || m.spawn) continue;
+      const big = m.kind === 'combine';
+      try {
+        m.dh = D.register({
+          kind: 'vehicle', material: 'metal', center: _v.set(m.x - o.x, this.gy + (big ? 2 : 1.4), m.z - o.z),
+          half: new THREE.Vector3(big ? 1.7 : 1.1, big ? 2 : 1.4, big ? 4.2 : 2.3), yaw: m.yaw, hp: big ? 260 : 160, owner: m,
+          onHit: () => undefined,
+          onDestroyed: () => this.blowMachine(m),
+          onRestore: () => this.unwreckMachine(m),
+        });
+      } catch (err) {
+        reportError('[farms] machine register failed', err);
+      }
+    }
+  }
+
+  private blowMachine(m: MachineRt): void {
+    if (m.dead || this.disposed) return;
+    m.dead = true;
+    const o = this.ctx.origin.offset;
+    this.bpos.set(m.x - o.x, this.gy + 1.4, m.z - o.z);
+    try {
+      if (this.ctx.fx.blast) this.ctx.fx.blast({ position: this.bpos, radius: 12, fireball: 4.5, tier: 'medium', impulse: 12, source: 'farms.machine', sourceRef: m, damage: true });
+      else this.ctx.fx.explosion(this.bpos, 1.2);
+      this.ctx.fx.fuelFire?.({ position: this.bpos, size: 2.4, duration: 30, onWater: false });
+    } catch {
+      /* fx */
+    }
+    this.host.render.color(m.inst, 0.26, 0.23, 0.21);
+  }
+
+  private unwreckMachine(m: MachineRt): void {
+    m.dead = false;
+    this.host.render.color(m.inst, 1, 1, 1);
+  }
+
+  /** V04's real tractors / combine (enterable) while the player is near, when the spawnables exist. */
+  private spawnMachines(): void {
+    const o = this.ctx.origin.offset;
+    for (const m of this.machines) {
+      if (m.spawn || m.dead) continue;
+      const def = registry.spawnable(`fleet.${m.kind}`) ?? registry.spawnable(m.kind);
+      if (!def) continue;
+      try {
+        const h = def.spawn({ position: new THREE.Vector3(m.x - o.x, this.gy + 0.3, m.z - o.z), yaw: m.yaw, how: 'command' }, this.ctx);
+        if (!h) continue;
+        m.spawn = h;
+        this.host.render.visible(m.inst, false);
+        if (m.dh) {
+          try {
+            m.dh.unregister();
+          } catch {
+            /* gone */
+          }
+          m.dh = null;
+        }
+      } catch (err) {
+        reportError('[farms] machine spawn failed', err);
+      }
+    }
+  }
+
+  /** Despawn V04 machines left near the yard (a machine the player drove away stays theirs). */
+  private despawnMachines(): void {
+    const f = this.ctx.control?.active?.focus;
+    for (const m of this.machines) {
+      const h = m.spawn;
+      if (!h) continue;
+      const p = h.alive ? h.position : null;
+      if (p && f && (p.x - f.x) ** 2 + (p.z - f.z) ** 2 < 80 * 80) continue;
+      try {
+        h.despawn();
+      } catch {
+        /* gone */
+      }
+      m.spawn = null;
+      this.host.render.visible(m.inst, true);
+    }
+    if (!this.disposed) this.registerMachines();
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.dropPhysics();
+    this.despawnMachines();
+    for (const m of this.machines) {
+      try {
+        m.dh?.unregister();
+      } catch {
+        /* gone */
+      }
+      m.dh = null;
+    }
     for (const st of this.structs) {
       try {
         st.handle?.unregister();
@@ -407,7 +536,18 @@ export class Farm {
       for (const t of L.troughs) prop('trough', t.x, t.z, t.yaw);
       for (const l of L.lamps) prop('lamp', l.x, l.z, l.yaw);
       for (const c of L.coops) prop('coop', c.x, c.z, c.yaw, this.groundAt(c.x, c.z));
-      L.machines.forEach((m, k) => prop(m.kind === 'combine' ? 'combine' : k % 2 ? 'tractorR' : 'tractorG', m.x, m.z, m.yaw));
+      for (const m of this.machines) {
+        m.inst = R.add(m.geo);
+        R.pose(m.inst, m.x - o.x, this.gy, m.z - o.z, m.yaw);
+        if (m.spawn) R.visible(m.inst, false);
+        if (m.dead) R.color(m.inst, 0.26, 0.23, 0.21);
+      }
+      this.addHerds();
+      // bales + fences once their ground heights are known (sliced: FarmSystem runs prepStep)
+      if (this.prepared) {
+        this.host.bales.attach(this.baleSet, this.groundFn);
+        this.host.fences.attach(this.fenceSet, this.groundFn);
+      } else if (!this.prep) this.prep = this.prepJob();
       for (const l of L.lamps) {
         const c = Math.cos(l.yaw), s = Math.sin(l.yaw);
         const slot = this.host.glows.addLamp(l.x + LAMP_HEAD.x * c - o.x, this.gy + LAMP_HEAD.y, l.z - LAMP_HEAD.x * s - o.z, FARMS.lamps.glow, FARMS.lamps.halo);
@@ -432,10 +572,111 @@ export class Farm {
       this.millHead = -1;
       for (const id of this.props) R.remove(id);
       this.props.length = 0;
+      for (const m of this.machines) {
+        R.remove(m.inst);
+        m.inst = -1;
+      }
+      this.host.bales.detach(this.baleSet);
+      this.host.fences.detach(this.fenceSet);
+      this.removeHerds();
       for (const s of this.lamps) this.host.glows.removeLamp(s);
       this.lamps.length = 0;
       if (!this.disposed) this.setLod(true);
     }
+  }
+
+  /** The pens' herds through C05 (`addHerd`; nothing until the herds slice lands). Low quality: half the animals. */
+  private addHerds(): void {
+    const A = this.ctx.features.animals;
+    if (!A?.addHerd || this.herds.length) return;
+    const o = this.ctx.origin.offset;
+    const k = this.ctx.quality.level === 'low' ? 0.5 : 1;
+    this.L.pens.forEach((p, i) => {
+      const coop = p.coop ? this.L.coops[0] : null;
+      try {
+        const id = A.addHerd!({
+          species: p.species, count: Math.max(2, Math.round(p.count * k)),
+          center: new THREE.Vector3(p.x - o.x, this.groundAt(p.x, p.z), p.z - o.z), hx: p.hx - 2, hz: p.hz - 2, yaw: p.yaw,
+          seed: this.site.seed + i * 977, owner: this.key,
+          coop: coop ? new THREE.Vector3(coop.x - o.x, this.groundAt(coop.x, coop.z), coop.z - o.z) : undefined,
+        });
+        if (id) this.herds.push(id);
+      } catch (err) {
+        reportError('[farms] addHerd failed', err);
+      }
+    });
+  }
+
+  private removeHerds(): void {
+    const A = this.ctx.features.animals;
+    for (const id of this.herds) {
+      try {
+        A?.removeHerd?.(id);
+      } catch {
+        /* animals gone */
+      }
+    }
+    this.herds.length = 0;
+  }
+
+  /** Animals now (C05 herd counts), else the pens' planned herd sizes. */
+  animals(): number {
+    const A = this.ctx.features.animals;
+    if (this.herds.length && A?.herdCount) {
+      let n = 0;
+      for (const id of this.herds) n += A.herdCount(id);
+      return n;
+    }
+    let n = 0;
+    for (const p of this.L.pens) n += p.count;
+    return n;
+  }
+
+  /** ABSOLUTE → terrain height (bales, fences). */
+  private readonly groundFn = (ax: number, az: number): number => this.groundAt(ax, az);
+
+  /** Ground heights of every bale and fence post, ≤ 64 per step; then they appear. */
+  private *prepJob(): Generator<void, void, void> {
+    const B = this.baleSet, F = this.fenceSet;
+    for (let i = 0; i < B.n; i++) {
+      if (!(B.y[i] === B.y[i])) B.y[i] = this.groundAt(B.x[i], B.z[i]) + 0.74;
+      if ((i & 31) === 31) yield;
+    }
+    for (let i = 0; i < F.n; i++) {
+      if (!(F.y[i * 2] === F.y[i * 2])) {
+        F.y[i * 2] = this.groundAt(F.p[i * 4], F.p[i * 4 + 1]);
+        F.y[i * 2 + 1] = this.groundAt(F.p[i * 4 + 2], F.p[i * 4 + 3]);
+      }
+      if ((i & 15) === 15) yield;
+    }
+    this.prepared = true;
+    if (this.detailed && !this.disposed) {
+      this.host.bales.attach(B, this.groundFn);
+      this.host.fences.attach(F, this.groundFn);
+    }
+  }
+
+  /** One slice of the prep job (FarmSystem's task). True = nothing left. */
+  prepStep(end: number): boolean {
+    const job = this.prep;
+    if (!job) return true;
+    try {
+      while (performance.now() < end) {
+        if (job.next().done) {
+          this.prep = null;
+          return true;
+        }
+      }
+    } catch (err) {
+      reportError('[farms] bale / fence prep failed', err);
+      this.prep = null;
+      return true;
+    }
+    return false;
+  }
+
+  get needsPrep(): boolean {
+    return !!this.prep;
   }
 
   private groundAt(x: number, z: number): number {
@@ -769,8 +1010,13 @@ export class Farm {
   // ─────────────────────────────── physics ───────────────────────────────
   setPhysics(on: boolean): void {
     if (on === this.physics) return;
-    if (on) this.buildPhysics();
-    else this.dropPhysics();
+    if (on) {
+      this.buildPhysics();
+      this.spawnMachines();
+    } else {
+      this.dropPhysics();
+      this.despawnMachines();
+    }
   }
 
   private buildPhysics(): void {
@@ -812,9 +1058,13 @@ export class Farm {
       }
     };
     for (const t of L.troughs) box(t.x, this.gy, t.z, t.yaw, 1.6, 0.35, 0.55);
-    for (const m of L.machines) {
+    for (const m of this.machines) {
+      if (m.spawn) continue;
+      const before = this.cols.length;
       if (m.kind === 'combine') box(m.x, this.gy, m.z, m.yaw, 1.6, 1.9, 4.0);
       else box(m.x, this.gy, m.z, m.yaw, 1.0, 1.3, 2.2);
+      const c = this.cols[before];
+      if (c && m.dh) m.dh.bindCollider(c.handle);
     }
   }
 
@@ -905,6 +1155,16 @@ export class Farm {
     this.stats.silosBlown = 0;
     this.stats.sectionsDown = 0;
     this.broken = false;
+    if (this.prepared) this.host.bales.reset(this.baleSet, this.L.bales, this.groundFn);
+    this.host.fences.reset(this.fenceSet);
+    for (const m of this.machines) {
+      try {
+        m.dh?.restore();
+      } catch {
+        /* gone */
+      }
+      this.unwreckMachine(m);
+    }
   }
 
   /** Light the nearest-first silo (agent / god menu). */

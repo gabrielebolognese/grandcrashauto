@@ -10,6 +10,8 @@ import { Farm, type FarmHost, type SiloRt } from './Farm';
 import { FARM_CELL, farmAtCellCached, farmCellJob, fieldFuelAt, guaranteedFarmSite, layoutFarm, type FarmSite } from './gen';
 import { FarmGlows } from './Glows';
 import { FarmRender } from './render';
+import { Bales } from './Bales';
+import { Fences } from './Fences';
 import { len2 } from '../../core/math';
 
 /**
@@ -30,6 +32,8 @@ export class FarmSystem implements FeatureSystem, FarmHost {
   readonly name = 'farms';
   readonly render: FarmRender;
   readonly glows: FarmGlows;
+  readonly bales: Bales;
+  readonly fences: Fences;
   readonly farms = new Map<string, Farm>();
   /** Every farm site settled so far near the player or by a search (ABSOLUTE), for places / commands. */
   readonly known = new Map<string, FarmSite>();
@@ -60,12 +64,16 @@ export class FarmSystem implements FeatureSystem, FarmHost {
   constructor(readonly ctx: GameContext) {
     this.render = new FarmRender(ctx);
     this.glows = new FarmGlows(ctx);
+    this.bales = new Bales(ctx);
+    this.fences = new Fences(ctx);
     this.marks = new LiveMarks(ctx, 2, 6);
   }
 
   init(): void {
     this.render.init();
     this.glows.init(FARMS.embers.pool);
+    this.bales.init();
+    if (this.bales.mesh) this.fences.init(this.bales.mesh.material as THREE.Material);
     const ev = this.ctx.events;
     this.offs.push(
       ev.on('originShift', (e) => {
@@ -117,7 +125,9 @@ export class FarmSystem implements FeatureSystem, FarmHost {
       this.plan(f.x, f.z);
     }
     for (let k = 0; k < this.list.length; k++) this.list[k].update(dt);
-    if (this.job || this.pending.length || this.cellK < this.order.length) this.ensureTask();
+    this.bales.update(dt);
+    this.fences.update(dt);
+    if (this.job || this.pending.length || this.cellK < this.order.length || this.prepping()) this.ensureTask();
   }
 
   /** Distances, detail / physics switches, drops, and the cell list for the sliced scan. */
@@ -193,6 +203,11 @@ export class FarmSystem implements FeatureSystem, FarmHost {
     if (len2(s.ax - fx, s.az - fz) < R) this.pending.push(s);
   }
 
+  private prepping(): boolean {
+    for (let k = 0; k < this.list.length; k++) if (this.list[k].needsPrep) return true;
+    return false;
+  }
+
   private ensureTask(): void {
     if (this.task && !this.task.done && !this.task.cancelled) return;
     this.task = this.ctx.tasks.enqueue('farms', this.step);
@@ -208,6 +223,10 @@ export class FarmSystem implements FeatureSystem, FarmHost {
     const f = this.focusAbs();
     const R = this.viewDistance();
     try {
+      // bale / fence ground heights of farms in full detail (nearest first)
+      let pf: Farm | null = null;
+      for (const farm of this.list) if (farm.needsPrep && (!pf || farm.dist < pf.dist)) pf = farm;
+      if (pf) pf.prepStep(t0 + budget * 0.5);
       // builds: one farm per pass (layout + instances + D03 registration ≈ 1 ms)
       while (this.pending.length && performance.now() < end) {
         let bi = 0;
@@ -252,7 +271,7 @@ export class FarmSystem implements FeatureSystem, FarmHost {
     }
     const ms = performance.now() - t0;
     this.stats.maxSliceMs = Math.max(this.stats.maxSliceMs * 0.995, ms);
-    return !(this.job || this.pending.length || this.cellK < this.order.length);
+    return !(this.job || this.pending.length || this.cellK < this.order.length || this.prepping());
   };
 
   private buildFarm(s: FarmSite): void {
@@ -363,6 +382,7 @@ export class FarmSystem implements FeatureSystem, FarmHost {
         if (fire?.ignite) fire.ignite(p, 6 + 6 * fuel, fuel);
         else ctx.fx.fuelFire?.({ position: p, size: R.size * (0.55 + 0.6 * fuel), duration: R.seconds * (0.5 + 0.7 * fuel), onWater: false });
         ctx.damage?.schedule({ position: new THREE.Vector3(px, gy + 0.6, pz), radius: 7, impulse: 0, damage: 60 * fuel, kind: 'fire', source: 'farms.fieldFire' }, 0.3 + Math.random());
+        this.bales.igniteNear(p, 9);
       } catch {
         /* fx */
       }
@@ -407,6 +427,8 @@ export class FarmSystem implements FeatureSystem, FarmHost {
     this.clear();
     if (this.slowT > 0) this.ctx.game.holdTimeScale('farms', null);
     this.marks.clearAll();
+    this.fences.dispose();
+    this.bales.dispose();
     this.glows.dispose();
     this.render.dispose();
   }

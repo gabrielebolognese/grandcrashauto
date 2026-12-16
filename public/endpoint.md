@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 322 · 2026-12-16
+Endpoint version: 323 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3076,11 +3076,20 @@ as hundreds of glowing embers drifting with the wind, and ~5 s later the field a
 (wheat and fallow burn hardest, ploughed earth not at all). Wreckage stays until `farms reset` (or until you are
 4 km+ away and the farm unloads).
 
+**Hay, fences, machines:** 40–120 round bales (Ø 1.6 m, 350 kg) lie in rows across the wheat and fallow fields around
+each farm. Within 300 m they are real bodies (the nearest 160): ram one and it rolls, blast one and it flies, on a
+slope it keeps rolling; explosions and fire light them (a rolling fire wheel for ~20 s, then a charred lump), a big hit
+bursts one into loose hay. 0.6–2 km of post-and-rail fence rings the pens and lines the road side: drive through it
+and the panels snap into flying planks; blasts flatten it. Two tractors and a combine stand in the yard: solid, and a
+hard hit blows the fuel tank (the wreck burns). Pens are laid out for cows, pigs, sheep, horses and a chicken run
+with a coop (the animals themselves come with C05).
+
 Commands:
 - `farms` → nearest known farms first: `name (id) · distance bearing · silos intact/total · barn standing|down ·
   animals · at x z` (searches the nearest farmland when none is near). State: `gca.json().features.farms` =
-  `{ loaded, detailed, physics, colliders, silosBlown, chains, farms: [{ id, name, kind, dist, silos, silosIntact,
-  sectionsDown, bales, fence, animals }] }`.
+  `{ loaded, detailed, physics, colliders, silosBlown, chains, bales: { attached, bodies, burning, burst, awake },
+  fences: { panels, broken }, embers, farms: [{ id, name, kind, dist, silos, silosIntact, sectionsDown, bales, fence,
+  animals }] }`.
 - `farms go [n|id] [air]` → teleport to farm n's gate (34 m outside the yard), facing it. Places: Teleport → 🚜
   `farm-<i>_<j>` (`farm-g` = the one near the city); 🚜 pins on the map.
 - `farms ignite [n|id]` → light the first intact silo of the nearest (or n-th) farm: the chain runs by itself.
@@ -4439,6 +4448,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v323 · 2026-12-16:** Big farms got their fields: rows of round hay bales that roll when you ram or blast them and burn as fire wheels, fences that snap into flying planks when you drive through, tractors and a combine in the yard that blow up on a hard hit. Try farms go, then drive through the fields.
 
 - **v322 · 2026-12-16:** When a W04 giant, another titan or a big meteor lands near a titan tree, the ground wave shakes buildings off its canopy decks and snaps wounded limbs. Try it: canopy go air, then titans tremor (or titans tremor city 700 meteor).
 
