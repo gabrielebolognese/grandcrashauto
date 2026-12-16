@@ -6,6 +6,7 @@
  * Files: Teleporter.ts (the flow), MeteorRide.ts (the ☄ camera), WarpCover.ts + teleport.css, places.ts (registry
  * adapters + resolver), commands.ts. Docs: docs/part4/G02.md, endpoint fragment public/endpoint/features/G02.md.
  */
+import type * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
@@ -24,8 +25,11 @@ declare module '../../game/features' {
 
 declare module '../../core/events' {
   interface GameEvents {
-    /** G02: you have control at the destination (alt 'ground' | metres | 'meteor'; ms = request → control). */
-    'teleport.arrived': { id: string; ax: number; az: number; alt: string; kind: string; ms: number };
+    /**
+     * G02: you have control at the destination. position = LOCAL arrival point (Z09's arrival boom uses it), ax/az
+     * ABSOLUTE, alt 'ground' | metres | 'meteor', kind plane | air | vehicle | char, ms = request → control.
+     */
+    'teleport.arrived': { position: THREE.Vector3; id: string; ax: number; az: number; alt: string; kind: string; ms: number };
   }
 }
 

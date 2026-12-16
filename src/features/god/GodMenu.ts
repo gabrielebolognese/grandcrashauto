@@ -764,6 +764,16 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     }
   }
 
+  /** G02: hovering a place card for 300 ms lets streaming start there. TODO(Z09): ctx.streaming.prepare lands with Z09. */
+  prefetch(ax: number, az: number): void {
+    const s = (this.ctx as unknown as { streaming?: { prepare?(ax: number, az: number, o: { prefetch: boolean }): unknown } }).streaming;
+    try {
+      s?.prepare?.(ax, az, { prefetch: true });
+    } catch {
+      /* streaming */
+    }
+  }
+
   tabBadge(tab: TabId): string {
     try {
       return tab === 'chaos' ? chaosBadge(this.ctx) : '';

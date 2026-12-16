@@ -83,6 +83,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private tz = 0;
   private road: Pose | null = null;
   private roadTried = false;
+  /** Z09's ctx.streaming.prepare() resolved for the current anchor (when Z09 exists). */
+  private zReady = false;
+  private zSeq = 0;
   private waiters: ((s: string) => void)[] = [];
   private blocked = false;
   private holdT = 0;
@@ -281,6 +284,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.road = null;
     this.roadTried = false;
     this.roadT = 0;
+    this.prepareZ09(d.ax, d.az);
     try {
       ctx.fx.clearAll(); // the old place's fires and smoke would hang in the air here
     } catch {
@@ -299,6 +303,29 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       ctx.cameraRig.snap();
     } catch {
       /* camera */
+    }
+  }
+
+  /** Z09 (when it lands): boosted, prioritised streaming at the target; its promise is one more "ready" signal. */
+  private prepareZ09(ax: number, az: number): void {
+    this.zReady = false;
+    const s = (this.ctx as unknown as { streaming?: { prepare?(ax: number, az: number, o?: { radius?: number; air?: boolean }): Promise<unknown> | unknown } }).streaming;
+    if (!s?.prepare) return;
+    const seq = ++this.zSeq;
+    try {
+      const r = s.prepare(ax, az, { radius: TP.readyRadius, air: this.kind === 'plane' || this.alt > 0.5 });
+      if (r && typeof (r as Promise<unknown>).then === 'function') {
+        (r as Promise<unknown>).then(
+          () => {
+            if (seq === this.zSeq) this.zReady = true;
+          },
+          () => {
+            if (seq === this.zSeq) this.zReady = true;
+          },
+        );
+      }
+    } catch {
+      /* streaming */
     }
   }
 
@@ -350,10 +377,12 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const yaw = this.yaw;
     const x = this.tx - Math.sin(yaw) * back;
     const z = this.tz - Math.cos(yaw) * back;
-    const g = Math.max(this.ground(this.tx, this.tz), this.ground(x, z));
-    h.position.set(x, g + agl, z);
-    h.agl = agl;
-    h.grounded = agl < 0.5;
+    // agl over the ground under you; never below a mountain / wonder base at the place itself
+    const gb = this.ground(x, z);
+    const y = Math.max(gb + agl, this.ground(this.tx, this.tz) + Math.min(agl, 300));
+    h.position.set(x, y, z);
+    h.agl = y - gb; // planes spawn by agl over the ground under them
+    h.grounded = h.agl < 0.5;
     h.yaw = yaw;
     h.pitch = 0;
     const def = registry.playable(ctx.control.active.id);
@@ -368,7 +397,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const { ctx } = this;
     let ok = true;
     try {
-      ok = ctx.terrain?.isReady ? ctx.terrain.isReady(this.tx, this.tz, TP.readyRadius) : true;
+      ok = this.zReady || (ctx.terrain?.isReady ? ctx.terrain.isReady(this.tx, this.tz, TP.readyRadius) : true);
     } catch {
       ok = true;
     }
@@ -495,7 +524,14 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       const how = this.meteor ? 'arrived as a meteor' : this.alt > 0.5 ? altText(this.alt) : this.kind === 'vehicle' ? 'rolling at 60 km/h' : 'on the ground';
       this.cover?.caption(d.icon || '📍', d.name, [where, how].filter(Boolean).join(' · '), TP.captionS);
     }
-    ctx.events.emit('teleport.arrived', { id: d.id ?? '', ax: d.ax, az: d.az, alt: altS, kind: this.kind, ms });
+    const at = new THREE.Vector3();
+    try {
+      ctx.control.handoff(this.h);
+      at.copy(this.h.position);
+    } catch {
+      at.set(this.tx, this.ground(this.tx, this.tz), this.tz);
+    }
+    ctx.events.emit('teleport.arrived', { position: at, id: d.id ?? '', ax: d.ax, az: d.az, alt: altS, kind: this.kind, ms });
     this.finish(`arrived at ${d.name}${this.alt > 0.5 ? `, ${altText(this.alt)}` : ''} in ${(ms / 1000).toFixed(1)} s`);
   }
 

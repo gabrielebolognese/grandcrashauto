@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 173 · 2026-12-16
+Endpoint version: 174 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1374,10 +1374,10 @@ Places (`places` lists them with ids): **Cities** (`city.downtown city.beach cit
 | Command | Effect |
 |---|---|
 | `teleport <id or name>` | go there at the place's own height (biomes / seas: 500 m, the rest: the ground). `teleport city.downtown` · `teleport beach` · `teleport violet` (a name or biome key) |
-| `teleport <id> alt ground\|500\|3000\|10000\|meteor` | the arrival height (`3k`, `agl 750` work too). `teleport city.downtown alt meteor` · `teleport biome.neon-realm alt 3000` |
+| `teleport <id> alt ground\|500\|3000\|10000\|meteor` | the arrival height (`3k`, `agl 750` work too). `teleport city.downtown alt meteor` · `teleport biome.neon alt 3000` |
 | `… foot` · `… speed 40` · `… heading 90` | arrive on foot · at that speed (m/s) · facing that heading (0 = north; an explicit heading also skips the 2 km run-up) |
 | `teleport at X Z [alt …]` | ABSOLUTE coordinates (x east, z south): `teleport at 12000 -40000 alt 500`; the old `agl N heading H speed S` options still work |
-| `teleport biome <key> [alt …]` | the nearest site of that biome (W03 search): `teleport biome violet-forest alt 500` |
+| `teleport biome <key or name> [alt …]` | the nearest site of that biome (W03 search): `teleport biome violet alt 500` · `teleport biome neon` (keys: `places biomes`) |
 | `teleport random [ring N] [alt …]` | a random place (of that ring): `teleport random ring 3 alt 3000` |
 | `places [cities\|airports\|biomes\|wonders\|islands\|towers\|sites\|roads]` | every place with its id and distance (`places biomes` = all 27 + the ring borders) |
 
@@ -1394,7 +1394,7 @@ Filmable scenes:
   nearest stone arch; `wonder.<kind | key | name>` works for every wonder: the jumbo arrives 2 km out, level, facing it).
 - **Meteor arrival** (~9 s): `sunset; teleport city.downtown alt meteor; wait 8` (ride the fireball down, the crater,
   then drive out of it).
-- **Drop in** (~10 s): `day; car; teleport biome violet-forest alt 500; wait 9` (the car falls 500 m into the violet
+- **Drop in** (~10 s): `day; car; teleport biome violet alt 500; wait 9` (the car falls 500 m into the violet
   forest: crash-first).
 
 ### G03 · Become anything (leave-behind)
@@ -2623,6 +2623,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v174 · 2026-12-16:** Teleporting a plane to 500 m / 3 km / 10 km now measures the height over the ground under you; teleport wonder.stone-arch / teleport violet / teleport biome neon resolve by kind, name or biome key (places lists every id). Hover a Teleport card and the destination starts streaming (once Z09 lands).
 
 - **v173 · 2026-12-16:** Pedestrians, ragdolls, the shockwave and engine/weather sound no longer make garbage every frame (Math.hypot, Rapier getters, update ranges), so fewer GC hitches driving through busy downtown. A car explosion's flying-part clanks and screams are now spread over a few frames instead of one: press X downtown and it should no longer stutter.
 

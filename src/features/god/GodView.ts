@@ -34,6 +34,8 @@ export interface GodHost {
   tabLive(tab: TabId): TabLive | null;
   /** A live pill on a tab button ('' = none; search counts replace it while searching). */
   tabBadge(tab: TabId): string;
+  /** G02: a place card stayed under the pointer / focus for 300 ms: streaming may start there (Z09 prefetch). */
+  prefetch?(ax: number, az: number): void;
 }
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex="0"]';
@@ -69,6 +71,7 @@ export class GodView {
   private lpFired = false;
   private renderT = 0;
   private liveT = 0;
+  private prefetchT = 0;
   /** The active tab's live banner (null: none / searching). */
   private liveEl: { el: HTMLElement; ic: HTMLElement; tt: HTMLElement; tx: HTMLElement; tab: TabId } | null = null;
 
@@ -152,6 +155,7 @@ export class GodView {
     this.el.setAttribute('aria-hidden', 'true');
     window.clearTimeout(this.lpTimer);
     window.clearTimeout(this.renderT);
+    window.clearTimeout(this.prefetchT);
     const a = document.activeElement as HTMLElement | null;
     if (a && this.el.contains(a)) a.blur();
   }
@@ -305,6 +309,11 @@ export class GodView {
 
   // ─────────────────────────────── detail strip ───────────────────────────────
   showDetail(c: Card | null): void {
+    window.clearTimeout(this.prefetchT);
+    if (c?.at && c.tab === 'teleport' && this.host.prefetch) {
+      const at = c.at;
+      this.prefetchT = window.setTimeout(() => this.host.prefetch?.(at.ax, at.az), 300);
+    }
     this.selected = c;
     for (const el of this.main.querySelectorAll('.gc.sel')) el.classList.remove('sel');
     if (c) this.cardEls.get(c.key)?.classList.add('sel');

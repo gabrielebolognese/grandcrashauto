@@ -151,6 +151,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   'director.offer' (priority 30, action = director.toggle, so O / pad DIRECTOR run the offer while it is up instead of
   cycling the mode).
 
+- **G02 teleport anywhere** (landed v171+; feature `src/features/teleport/`, name 'teleport', ids ['G02'], slot postCamera
+  order 50, `ctx.features.teleport: TeleportApi` {busy, phase, go(dest, opts), teleportTo({placeId | ax/az}, opts):
+  Promise, resolve(q)}). `Teleporter.ts`: one flow for every entry point: go() closes map / god menu, blocks input
+  ('teleport'), shows the `WarpCover` (DOM hyperspace tunnel + bar, z 21 over the fader; caption = film lower third
+  after the reveal) → after coverInMs, `anchor()`: become foot / jet if asked, **manual `origin.shift`** when the
+  target is > 1 km from the local origin, `fx.clearAll`, park the player AT the target (planes: already in their air
+  pose; ☄: 400 m aside, out of F04's near-miss launch + F01's ≤ 250 m blast wave) so streaming follows → `ready()`
+  (terrain.isReady 160 m, cars: a road found via world.findRespawn in the city / highways.findRespawn 600 m outside,
+  or Z09's prepare() promise when `ctx.streaming` exists, duck-typed) between minHoldS 0.55 and maxWaitS 3 →
+  `arrive()`: planes level at cruise, 2 km back facing the place when alt > 0 and no explicit heading (agl over the
+  ground under the plane); vehicles on the road pose at 60 km/h + `stepHold` tops the speed up for holdS 1.1 s
+  unless the driver touches a pedal; vehicles at altitude = `liftCar` (the vehicle's reset snaps to the ground, so
+  chassis setTranslation/setLinvel after place); chars stand / skydive. `reveal()` emits `teleport.arrived
+  {position LOCAL, id, ax, az, alt, kind, ms}` (Z09 planned the same key with {position}: I added position so it can
+  reuse it). ☄ `startRide()`: F04 `meteors.drop({size big, from = behind travel, angle 50, eta 5, breakup false,
+  source 'teleport'})` + `MeteorRide` (CameraOverride 'teleport.meteor': critically damped spring ω 30 behind the
+  rock's sim position, brakes at eta < 0.22 s, rises over the crater for meteorAfter 1.8 s real, blend home 0.9 s);
+  `meteorImpact` (our id) → D01 apply 40 m / 18 + slowMo(0.3, 1.2); 0.25 s later the player is placed in the crater
+  (+ repairTyres). No F04 → arrive normally + our own fx.blast huge 40 m. `places.ts`: provider mirrors nav POIs into
+  the registry (`city.* tower.* site.* road.*`, feature 'nav': Nav.refreshPlaces skips them), `resolvePlace` (exact
+  id → `wonder.<kind|key|name>` via S01's resolve → old map ids via the mirrors → nav entries → id tails → names →
+  biome keys), `biomeDest`, `randomDest`, `parseCoords`, `distanceLabel`. `commands.ts`: `teleport` (aliases goto,
+  tp; override of core's; registered in create() because core's commands are installed before features) and
+  `places [category]`. Nav.teleport / teleportAbs delegate to it (explicit heading = no 2 km run-up: map cuts,
+  strafe runs and surprise compute their own approach). God tab (`god/tabs/teleport.ts`): registry places by
+  category (biomes by ring), Anywhere group (map pin, Pick on map, Random place), `coordCard` for "12000 -40000"
+  searches (GodMenu.searchAll puts it first); chips `tpAlt` (+ ☄ meteor) and `tpAs` (me / on foot) both in the
+  detail strip and in a sticky `.gm-tools` toolbar on top of the tab (`TOOLBAR_TABS`); `GodView.syncChips()` /
+  `refreshCmd()`; pad LT/RT = `GodMenu.cycleOpt('tpAlt')`; hover 300 ms = `GodHost.prefetch` (Z09 duck-typed).
+
 ## Gotchas
 - Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
@@ -172,6 +202,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - G01 keys: the menu's window capture listener is registered in init(), AFTER the Agent's / MissileSystem's capture
   listeners (constructed earlier): ?agent latches typed letters as holds (they only act once input is unblocked).
   MenuNav (UI) is private to UI.ts, so the god menu has its own geometric nav instead of the `Screen` interface.
+- G02: a car can't be placed in the air through `control.place` (the vehicle's reset + terrain-ready unfreeze snap it
+  onto the ground): lift the chassis after the place (`Teleporter.liftCar`), only when `chassis.isEnabled()`.
+  `world.groundHeightAt` is the LOWEST surface (street under a deck): deck poses go with `grounded: false` + y.
+- G02: `registerAgentCommand(..., { override: true })` replaces only a 'core' command; core's commands are installed
+  in Game's constructor BEFORE features are created, so feature overrides must register in create(), not at import.
 - `pickSurprise` must not use `ctx.terrain.findBiome` (cached per biome key by the PLAYER's position, 5 km): it uses
   the pure `terrain/gen/field.findBiome` from (0,0), cached per seed + key, so `surprise 7` is identical anywhere.
 - The command language lowercases every word: a card whose id is not `[a-z0-9._-]` must not be sent by id (teleport
@@ -218,14 +253,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   override: true, title, icon, feature: 'skyrain', weight 1.3, minLevel 3, place: 'land', run → start the timed rain at
   `where.position` }` to replace F06's fleet-based fallback (src/features/chaos/catalog.ts 'rain'). The override keeps
   the same "Trigger now" card (`chaos.event.rain`).
-- G02/G03/G04/G11 plug into G01: replace `tabs/teleport.ts` / `become.ts` / `spawn.ts` / `codex.ts` (card builders,
-  same Card model), add OPTIONS chips in `model.ts`, add the ids to `index.ts`'s registerFeature. G04's ↻ AGAIN chip
+- G03/G04/G11 plug into G01: replace `tabs/become.ts` / `spawn.ts` / `codex.ts` (card builders, same Card model), add
+  OPTIONS chips in `model.ts` (+ `TOOLBAR_TABS` for a chip bar on top), add the ids to `index.ts`'s registerFeature
+  (or own feature folders like G02's `teleport`). G04's ↻ AGAIN chip
   and G03's quick list are separate HUD pieces. The god menu has no Screen/MenuNav integration (by design).
-- G02 (next): the god-menu Teleport tab = `registry.places(ctx)` by category, Biomes grouped by ring (`RING_COLORS` /
-  `RING_WORDS`); reuse `Nav.teleport(id, agl)` / `teleportAbs` (or move them into `features/god/teleport.ts` and make
-  Nav delegate: the TODO(G02) in Nav.teleportAbs). Still missing there: arrive moving on a road (60 km/h via
-  `highways.findRespawn`), cars falling from altitude (the vehicle's reset freeze snaps a car to the ground, so for
-  now altitude = fly in by jet), meteor arrival, `teleport` command override.
+- G02 left: Bookmarks category (G14 registers its bookmarks as places, category 'custom' or a new one: the tab's
+  `CAT_GROUP.bookmark` row is ready); when Z09 lands, check `ctx.streaming.prepare` matches the duck type in
+  `Teleporter.prepareZ09` / `GodMenu.prefetch`, and that Z09's arrival boom (25 m knock-over on `teleport.arrived`)
+  does not double with anything; a real per-playable invincibility flag (spec `invincibleS: 2`) needs a vehicle hook
+  (T6) — today the meteor arrival places you after the blast impulse and repairs the tyres. Pad D-pad ←/→ for the
+  arrival (spec) is LT/RT instead (D-pad moves the grid focus).
 - U02 follow-ups: SH01 registers its ships with `registerMapMarkers` (asked T7); owners should move their adapters out
   of `features/map/builtins.ts` (meteor → F04, nuke/sky → missiles/P02) when they touch them: same id = duplicate boot
   error. S07 chain sites / S12 rocket countdowns / D05 fires can `ctx.features.map.mark({ kind, ax, az, key, label,
