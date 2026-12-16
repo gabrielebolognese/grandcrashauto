@@ -57,7 +57,11 @@ export class GenVisual implements CarVisual {
   private extraHide = 0;
   private disposed = false;
   /** Visual wheel spot → controlling wheel (V03: axle × 2 + right; 2 axles = 0 FL, 1 FR, 2 RL, 3 RR). */
-  private wheelOf: number[] = [];
+  readonly wheelOf: number[] = [];
+  /** V05-b split: root-local z of the tear (the rear slice's front edge, scaled); undefined = no rear slice. */
+  readonly splitZ: number | undefined;
+  /** V05-b: PART bits the rear half took (hidden on this body while split). */
+  private splitHide = 0;
   /** Wheel clones thrown by an explosion (vehicle Debris moves them): drawn as loose wheels. */
   private loose: { obj: THREE.Object3D; lw: LooseWheel; corner: number }[] = [];
 
@@ -145,6 +149,40 @@ export class GenVisual implements CarVisual {
     this.headlightPoints = [new THREE.Vector3((W / 2 - 0.3) * s, hlY * s, (L / 2) * s), new THREE.Vector3(-(W / 2 - 0.3) * s, hlY * s, (L / 2) * s)];
     const beltR = p ? p.beltR : H * 0.6;
     this.rearCorners = [new THREE.Vector3((W / 2) * s, beltR * s, (-L / 2) * s), new THREE.Vector3(-(W / 2) * s, beltR * s, (-L / 2) * s)];
+    // V05-b: the car tears where its rear body slice starts (the same cut as a split fleet car)
+    const ro = PART.rear * 6;
+    this.splitZ = Number.isNaN(pb[ro]) || pb[ro + 5] < 0.2 ? undefined : (pb[ro + 2] + pb[ro + 5]) * s;
+  }
+
+  /** V05-b: the PART bits the rear half takes: the rear slice + the trunk / rear bumper still on (not flown off). */
+  private rearMask(): number {
+    const pb = this.info.partBox;
+    let mask = 1 << PART.rear;
+    for (const rec of this.recs) {
+      if (rec.bit !== PART.trunk && rec.bit !== PART.bumperR) continue;
+      if (rec.proxy.parent === this.root && !Number.isNaN(pb[rec.bit * 6])) mask |= 1 << rec.bit;
+    }
+    return mask;
+  }
+
+  /**
+   * V05-b (CarVisual.setSplit): a generated car cannot clip at an arbitrary plane; its rear slice, trunk and rear
+   * bumper go with the half instead (`splitZ` tells PlayerVehicle where that cut is). side 1 = this is the front,
+   * 0 = whole again. The plane is ignored.
+   */
+  setSplit(_plane: THREE.Vector4, side: number): void {
+    this.splitHide = side === 1 && this.splitZ !== undefined ? this.rearMask() : 0;
+    this.batch.setHide(this.slot, this.hide | this.extraHide | this.splitHide);
+  }
+
+  /**
+   * V05-b (CarVisual.splitClone): the rear half = an always-L0 instance of this car's batch showing only the rear
+   * mask parts (+ its wheels; PlayerVehicle hides the front ones), following its `root` (the vehicle Debris body).
+   * 0 draw calls: the same InstancedMesh. null = no rear slice (karts, odd bodies).
+   */
+  splitClone(): CarVisual | null {
+    if (this.disposed || this.splitZ === undefined) return null;
+    return new GenHalf(this, this.rearMask());
   }
 
   private track(obj: THREE.Object3D, corner: number): void {
@@ -186,7 +224,7 @@ export class GenVisual implements CarVisual {
   /** V02: keep these PART bits hidden (until repair). */
   setExtraHide(mask: number): void {
     this.extraHide = mask;
-    this.batch.setHide(this.slot, this.hide | mask);
+    this.batch.setHide(this.slot, this.hide | mask | this.splitHide);
   }
 
   dent(localPoint: THREE.Vector3, _localDir: THREE.Vector3, strength: number): void {
@@ -256,6 +294,7 @@ export class GenVisual implements CarVisual {
     }
     this.hide = 0;
     this.extraHide = 0;
+    this.splitHide = 0;
     const b = this.batch;
     const o = this.slot * 4;
     b.ds.fill(0, o, o + 4);
@@ -306,7 +345,8 @@ export class GenVisual implements CarVisual {
     for (const rec of this.recs) {
       const px = rec.proxy;
       const pristine = px.parent === this.root && px.position.distanceToSquared(rec.home) < 1e-6 && px.quaternion.angleTo(IDQ) < 1e-3;
-      if (pristine) {
+      // V05-b: a part that left with the split rear half is drawn there (no hung copy on the front half)
+      if (pristine || this.splitHide & (1 << rec.bit)) {
         if (rec.extra >= 0) {
           b.remove(rec.extra);
           rec.extra = -1;
@@ -341,7 +381,7 @@ export class GenVisual implements CarVisual {
     }
     if (hide !== this.hide) {
       this.hide = hide;
-      b.setHide(this.slot, hide | this.extraHide);
+      b.setHide(this.slot, hide | this.extraHide | this.splitHide);
     }
   }
 
@@ -354,6 +394,101 @@ export class GenVisual implements CarVisual {
       if (rec.extra >= 0) this.batch.remove(rec.extra);
       rec.extra = -1;
     }
+    this.batch.remove(this.slot);
+    this.root.removeFromParent();
+  }
+}
+
+/**
+ * V05-b · the rear half of a split generated car (GenVisual.splitClone): one F_FORCE instance of the car's batch that
+ * shows only `mask` (rear slice, trunk, rear bumper) and the wheels whose pivots stay visible (PlayerVehicle hides
+ * the front ones), with the car's paint / dents / char / glass at the moment of the tear. The vehicle Debris system
+ * moves `root` (top-level, shifted by core); update() copies it into the slot. dispose() frees the slot.
+ */
+class GenHalf implements CarVisual {
+  readonly root = new THREE.Group();
+  readonly dims: CarDimensions;
+  readonly wheels: WheelVisual[] = [];
+  readonly parts: Record<string, THREE.Object3D> = {};
+  private readonly batch: DefBatch;
+  private readonly slot: number;
+  private readonly scale: number;
+  private readonly wheelOf: number[];
+  private disposed = false;
+
+  constructor(src: GenVisual, mask: number) {
+    const b = src.batch;
+    const o = src.slot;
+    this.batch = b;
+    this.scale = src.scale;
+    this.dims = src.dims;
+    this.wheelOf = src.wheelOf;
+    this.root.name = `${src.root.name}.rearHalf`;
+    _c.setRGB(b.col[o * 3], b.col[o * 3 + 1], b.col[o * 3 + 2]);
+    const slot = b.add(_m.identity(), _c, 0);
+    this.slot = slot;
+    b.flags[slot] |= F_FORCE;
+    b.rim.set(b.rim.subarray(o * 3, o * 3 + 3), slot * 3);
+    b.st.set(b.st.subarray(o * 4, o * 4 + 4), slot * 4);
+    b.dp.set(b.dp.subarray(o * 4, o * 4 + 4), slot * 4);
+    b.ds.set(b.ds.subarray(o * 4, o * 4 + 4), slot * 4);
+    b.wh.set(b.wh.subarray(o * b.nW * 3, (o + 1) * b.nW * 3), slot * b.nW * 3);
+    b.setHide(slot, -mask);
+    b.setState(slot, { lights: 0 });
+    // the same wheel spots as the car (pivots only: their visibility picks the wheels drawn)
+    for (const w of src.wheels) {
+      const pivot = new THREE.Object3D();
+      pivot.position.copy(w.pivot.position);
+      const spin = new THREE.Object3D();
+      pivot.add(spin);
+      this.root.add(pivot);
+      this.wheels.push({ pivot, spin });
+    }
+  }
+
+  applyBuild(_build: CarBuild): void {}
+  setLights(_s: { brake: boolean; reverse: boolean; headlights: boolean; underglow: boolean }): void {}
+  dent(_p: THREE.Vector3, _d: THREE.Vector3, _s: number): void {}
+
+  setGlassDamage(level: 0 | 1 | 2): void {
+    if (!this.disposed) this.batch.setState(this.slot, { glass: level });
+  }
+
+  setCharred(amount: number): void {
+    if (!this.disposed) this.batch.setState(this.slot, { char: amount });
+  }
+
+  detachPart(_name: string): THREE.Object3D | null {
+    return null;
+  }
+
+  repair(): void {}
+
+  setSplit(_plane: THREE.Vector4, _side: number): void {}
+
+  splitClone(): CarVisual | null {
+    return null;
+  }
+
+  update(_dt: number): void {
+    if (this.disposed) return;
+    // the Debris cap retired our body (root out of the scene): stop drawing a frozen half
+    if (!this.root.parent) {
+      this.dispose();
+      return;
+    }
+    const b = this.batch;
+    this.root.updateMatrixWorld(true);
+    this.root.matrixWorld.decompose(_p, _q, _s);
+    b.setPose(this.slot, _p.x, _p.y, _p.z, _q.x, _q.y, _q.z, _q.w, this.scale);
+    let wh = 0;
+    for (let i = 0; i < b.nW; i++) if (!this.wheels[this.wheelOf[i]]?.pivot.visible) wh |= 1 << i;
+    b.whHide[this.slot] = wh;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.batch.remove(this.slot);
     this.root.removeFromParent();
   }

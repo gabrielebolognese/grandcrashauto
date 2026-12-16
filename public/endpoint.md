@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 292 · 2026-12-16
+Endpoint version: 293 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3349,8 +3349,10 @@ destruction core too (rockets also push it).
   side-on into a pole) or ≥ 380 dp anywhere tears the car in two between the axles (a torn, jagged cut). Slow-mo
   beat, sparks, metal, glass, a fuel flash, the tank leaks. You keep the front half (55 % of the mass, its chassis
   box shrunk to it, the torn edge drags on the road and sparks, it spins); the rear half (45 %, its own visual sharing
-  the dented geometry, its own body) inherits the speed and cartwheels at 2–4 rad/s. Hero cars only (trucks and
-  generated vehicles you drive don't split yet). Event `vehicle.split {position, speed}` + a director `bigMoment`
+  the dented geometry, its own body) inherits the speed and cartwheels at 2–4 rad/s. Hero cars AND the generated
+  cars you drive (Become any fleet car, `fleet drive <id>`): those tear where their rear body slice starts (behind the
+  cabin) and the rear half is an instance of the same batch (no new draw call). Trucks, 3+ axles and karts don't
+  split. Event `vehicle.split {position, speed}` + a director `bigMoment`
   (kind 'split'); `vehicle.state.split` = true. R restores one intact car (bodies back to one).
   **Fleet cars split too:** one hit of ≥ 150 dp (× hp / 120: a 180 km/h T-bone, a rocket point blank) tears a traffic
   car in two behind its cabin: the rear slice, trunk, rear bumper and rear wheels tumble away as one heavy instance
@@ -3375,7 +3377,11 @@ destruction core too (rockets also push it).
   on its hinge while the car keeps driving (the 16 nearest simulate; drawn as instances of the same batch: no new draw
   calls), 45 dp throws it off from its open pose; a fast corner hit (> 18 m/s) or a close blast throws a wheel and the
   corner drops onto the body; rear damage (≥ 25 dp) or a blast ruptures the tank and the car draws its own fuel line
-  (the flame reaching it blows it up). A **tanker** trailer past 120 dp ruptures AND catches fire: its fire lights its
+  (the flame reaching it blows it up). **Engine smoke before death:** past 45 % of its hit points (or a hard nose
+  hit) a fleet car's engine smokes white from the hood; past 75 % it pours black smoke with flames licking out of the
+  hood seam, until the last hit blows it up. A cruising car limps on (70 % / 40 % of its speed) with its hazards
+  blinking. Particles only (no fire slot), within 240 m of the camera. `fleet smoke [N|all] [fire]` forces it on the
+  nearest spawned cars. A **tanker** trailer past 120 dp ruptures AND catches fire: its fire lights its
   own trail behind it and the flame chases the rig. Try: `fleet spawn sedan ahead 12; wait 1; damage blast ahead 12 r
   5 power 6` (doors and hood fly as instances); a tanker to rupture: `truck convoy 1 tanker`, then shoot / ram its trailer.
 
@@ -3396,6 +3402,8 @@ Commands (`gca.do("…")`):
 - `wreck stats` — JSON: engine (ok / smoking / burning), cookOffIn, leaking (s), trail {segments, burning}, zones,
   total, panels (`shut 12dp` / `open 34°` / `gone`), wheelsOff mask, flatTyres, glass.
 - `wreck fix` — repair everything in place (no reset).
+- `fleet smoke [N|all] [fire]` — the nearest N spawned vehicles' engines smoke white (`fire`: black smoke + flame
+  licks), they limp with hazards blinking (repair: `fleet repair`).
 - God menu: Chaos → Vehicles → **Wreck my car (doors, hood, a wheel)**, **Leak fuel (the fuse chase)**, **Set my
   engine on fire**, **Split my car in two**.
 
@@ -3409,7 +3417,10 @@ Scene (doors flapping down the highway, ~8 s): `day; car; teleport highway; wait
 wreck hood; gas 9; wait 3; steer left 1.5 0.5; wait 1.5; steer right 1.5 0.5; wait 1.5; brake 1`.
 Wheel-off: `car; teleport highway; gas 8; wait 3; wreck wheel fr; wait 4`.
 Split (~6 s): `day; car; teleport highway; wait 2; gas 6; wait 4; wreck split; wait 4` (slow-mo at the cut; the rear
-half tumbles behind, the front half drags its torn edge).
+half tumbles behind, the front half drags its torn edge). A generated car: `day; fleet drive muscle2; teleport highway;
+wait 2; gas 6; wait 4; wreck split; wait 4`.
+Limping traffic (~10 s): `day; teleport highway; wait 2; fleet spawn sedan x3 ahead 30 ai cruise speed 18; wait 1;
+fleet smoke 2; fleet smoke 1 fire; wait 8` (white and black smoke trails, flames under one hood, hazards blinking).
 
 ### W01 · Forests: the tallest tree, charred blasts
 
@@ -4047,6 +4058,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v293 · 2026-12-16:** Generated cars you drive (Become any fleet car) now tear in two like the hero cars: try fleet drive muscle2, then wreck split. Battered traffic smokes white from the hood, then black with flames, limping on with hazards blinking before it blows: fleet smoke 3 or fleet smoke 1 fire.
 
 - **v292 · 2026-12-16:** Under the hood: every lane's code is now rewritten as it lands to allocation-free lengths (no Math.hypot) and pooled GPU upload ranges, and core physics interpolation stopped allocating per body per step, so fewer garbage-collection stutters as lands roll in. Check it with the perf hitches command (gc rows) or ?perfhud.
 

@@ -44,6 +44,15 @@ export const FLEET = defineFeatureConfig('fleet', {
   tankerRupture: 120,
   /** V05: one hit of this many dp (× hp / 120) tears a car in two: the rear slice tumbles away on its own body. */
   splitDp: 150,
+  /** V05-b engine: past this share of its hp (or hood + front bumper dp ≥ engineFront) a fleet vehicle smokes white
+   *  from the hood; past engineFire it pours black smoke with flame licks (death at 1). A cruising car limps at × limp
+   *  speed with its hazards blinking. Particles only (no fx fire slot), within smokeDist m of the camera. */
+  engineSmoke: 0.45,
+  engineFire: 0.75,
+  engineFront: 35,
+  limpSmoke: 0.7,
+  limpFire: 0.4,
+  smokeDist: 240,
   /** Dent depth (m) per damage point, max per slot. */
   dentPerDp: 0.006,
   dentMax: 0.32,

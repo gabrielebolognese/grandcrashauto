@@ -1868,7 +1868,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const co = d.colliderOffset;
     const zF = co.z + he.z;
     const zR = co.z - he.z;
-    const zCut = Math.min(zF - 0.6, Math.max(zR + 0.6, (wp[0].z + wp[2].z) * 0.5));
+    // V05-b: a generated car tears where its rear body slice starts (its visual can only cut there)
+    const zCut = Math.min(zF - 0.6, Math.max(zR + 0.6, visual.splitZ ?? (wp[0].z + wp[2].z) * 0.5));
     this.splitZ = zCut;
     // visuals: the car keeps z > zCut, the half keeps z < zCut
     const plane = this.splitPlane.set(0, 0, -1, zCut);
@@ -2206,7 +2207,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (sub === 'split') {
       if (!this.active) return 'error: no car';
       if (this.splitK !== 1) return 'already in two halves (R repairs)';
-      return this.splitCar(Math.abs(this.state.speed)) ? 'split in two: you drive the front half, the rear half tumbles away' : 'error: this vehicle can not split (trucks, generated cars, exploded, invincible)';
+      return this.splitCar(Math.abs(this.state.speed)) ? 'split in two: you drive the front half, the rear half tumbles away' : 'error: this vehicle can not split (trucks, 3+ axles, karts, exploded, invincible)';
     }
     if (sub === 'stats' || sub === 'status') {
       return JSON.stringify({

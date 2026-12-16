@@ -527,6 +527,11 @@ export interface CarVisual {
   setSplit?(plane: THREE.Vector4, side: number): void;
   /** Part 4 (T6 · V05): a second visual sharing this one's geometry (its own cloned materials) for the split rear half. */
   splitClone?(): CarVisual | null;
+  /**
+   * Part 4 (T6 · V05-b): root-local z where this visual tears in two (a mask-based visual can only cut at a slice
+   * boundary: generated cars). Absent = the caller picks the cut (hero cars: between the axles).
+   */
+  readonly splitZ?: number;
 }
 
 export interface ICarFactory extends GameSystem {

@@ -22,7 +22,7 @@ registerCodex({
   id: 'vehicle.damage2',
   title: 'Damage 2.0',
   pitch:
-    'Cars crumple, lose doors and wheels, leak fuel, burn, and split in two. The body folds in where you hit it and stays folded; doors spring open and flap as you drive (brake and they swing wide, accelerate and they slam), then tear off; a popped hood flies up against the windshield at speed; a hard corner hit rips the wheel off and the car drops onto its sparking chassis.',
+    'Cars crumple, lose doors and wheels, leak fuel, burn, and split in two. The body folds in where you hit it and stays folded; doors spring open and flap as you drive (brake and they swing wide, accelerate and they slam), then tear off; a popped hood flies up against the windshield at speed; a hard corner hit rips the wheel off and the car drops onto its sparking chassis. Traffic dies slowly too: white smoke from the hood, then black smoke and flames, limping on with its hazards blinking.',
   category: 'Destruction',
   feature: 'vehicle',
   controls: {
@@ -101,7 +101,7 @@ registerCodex({
   id: 'vehicle.split',
   title: 'Split in two',
   pitch:
-    'One monstrous hit (about 190 km/h side-on into a pole or a tree, or anything past 380 damage points) tears the car in two between the axles: slow-mo, sparks, a fuel flash; you drive on in the front half dragging its torn edge, the rear half cartwheels behind you.',
+    'One monstrous hit (about 190 km/h side-on into a pole or a tree, or anything past 380 damage points) tears the car in two between the axles: slow-mo, sparks, a fuel flash; you drive on in the front half dragging its torn edge, the rear half cartwheels behind you. Works on every generated car you drive too (Become any fleet car).',
   category: 'Destruction',
   feature: 'vehicle',
   controls: {

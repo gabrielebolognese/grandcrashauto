@@ -4,9 +4,11 @@ import type { GameContext } from '../../../game/contracts';
 import type { DamageHit } from '../../damage/types';
 import { FuelTrail } from '../../../vehicle/FuelTrail';
 import { FLEET } from '../config';
-import { PART } from '../types';
+import { LIGHT, PART } from '../types';
 import { F_NOWHEELS, F_PART } from '../render/FleetRenderer';
 import type { FleetVehicle } from '../FleetVehicle';
+import type { Spawn } from '../../../fx/ParticlePool';
+import { CELL, RAMP } from '../../../fx/textures';
 
 /**
  * V05 · Damage 2.0 for fleet vehicles (src/features/fleet/damage). Owner: T6.
@@ -19,6 +21,9 @@ import type { FleetVehicle } from '../FleetVehicle';
  *    and kills that raycast wheel: the corner drops onto the body.
  *  - Fuel: rear damage or a blast ruptures the tank: a FuelTrail chain while it drives (the flame catching it =
  *    explode); a tanker past 120 dp ruptures and burns, and its fire lights its own trail.
+ *  - Engine (V05-b): past `engineSmoke` of its hp (or a hard nose hit) the bay smokes white from the hood; past
+ *    `engineFire` it pours black smoke with flame licks: the slow death before the blast. Puffs go straight into the
+ *    fx kit's particle pools (no fire-emitter slot). A cruising car limps on with its hazards blinking.
  * Positions: instance poses are written from the vehicle's LOCAL pose every frame; nothing world-space is cached
  * beyond a frame (floating-origin safe; FuelTrail shifts its own data).
  */
@@ -49,7 +54,25 @@ interface VState {
   leakT: number;
   chain: number;
   burnT: number;
+  /** V05-b engine: 0 fine · 1 smoking · 2 black smoke + flames; particle accumulators; hazard blink clock. */
+  smoke: 0 | 1 | 2;
+  puffAcc: number;
+  flameAcc: number;
+  blinkT: number;
+  /** Cruise speed before it started limping (−1 = not limping). */
+  limpFrom: number;
 }
+
+/** The fx particle kit (src/fx `Fx`, T8's): duck-typed, optional (shared GPU pools). */
+interface FxKitLike {
+  s?: Spawn;
+  main?: { emit(s: Spawn, now: number): void };
+  glow?: { emit(s: Spawn, now: number): void };
+  time?: number;
+  q?: number;
+  wind?: { x: number; y: number; z: number };
+}
+const NO_WIND = { x: 0, y: 0, z: 0 };
 
 const _q = new THREE.Quaternion();
 const _qi = new THREE.Quaternion();
@@ -62,6 +85,7 @@ const _col = new THREE.Color();
 const _vel = new THREE.Vector3();
 const _spin = new THREE.Vector3();
 const _tank = new THREE.Vector3();
+const _hood = new THREE.Vector3();
 
 export interface FleetDamageHost {
   /** The rear half of a split vehicle: an instance showing `mask` parts (+ its wheels) on a heavy box body. */
@@ -90,6 +114,7 @@ export class FleetDamage {
     const k = Math.max(0.15, (v.def.hp * Math.pow(v.scale, 1.5)) / D.hp);
     const kind = hit.input.kind;
     const amount = hit.amount;
+    this.engineCheck(v);
     // one monstrous hit (a 180 km/h T-bone, a rocket point blank) tears a car in two
     if ((kind === 'impact' || kind === 'explosion' || kind === 'crush' || kind === 'beam') && amount >= FLEET.splitDp * Math.max(0.5, (v.def.hp * Math.pow(v.scale, 1.5)) / 120)) {
       if (this.split(v, hit.dir)) return;
@@ -130,7 +155,7 @@ export class FleetDamage {
     let st = this.states.get(v);
     if (st) return st;
     if (this.states.size >= FLEET.hingeCars) return null;
-    st = { v, hinges: [], prevVel: new THREE.Vector3(), velInit: false, sim: false, leakT: 0, chain: 0, burnT: 0 };
+    st = { v, hinges: [], prevVel: new THREE.Vector3(), velInit: false, sim: false, leakT: 0, chain: 0, burnT: 0, smoke: 0, puffAcc: 0, flameAcc: 0, blinkT: 0, limpFrom: -1 };
     this.states.set(v, st);
     return st;
   }
@@ -278,6 +303,123 @@ export class FleetDamage {
     return out.set(0, 0.35 * v.scale, -v.def.body.length * 0.3 * v.scale).applyQuaternion(v.quaternion).add(v.position);
   }
 
+  // ─────────────────────────────── V05-b engine: the slow death ───────────────────────────────
+  /** Re-evaluate the engine after a hit (FleetVehicle.dp already counts it). Trailers and machines have none. */
+  private engineCheck(v: FleetVehicle): void {
+    if (!(v.def.engine.torquePerT > 0) || v.def.cls === 'trailer' || v.def.cls === 'machine') return;
+    const hp = Math.max(1, v.def.hp * Math.pow(v.scale, 1.5));
+    const f = v.dp / hp;
+    const nose = v.partDmg[PART.hood] + v.partDmg[PART.bumperF];
+    const lvl: 0 | 1 | 2 = f >= FLEET.engineFire ? 2 : f >= FLEET.engineSmoke || nose >= FLEET.engineFront * Math.max(0.5, hp / 120) ? 1 : 0;
+    if (lvl) this.setEngine(v, lvl);
+  }
+
+  /** Force the engine state of `v` (commands; never goes back down until repair). false = no state slot / no engine. */
+  setEngine(v: FleetVehicle, lvl: 1 | 2): boolean {
+    if (!v.alive || v.dead) return false;
+    const st = this.state(v);
+    if (!st || lvl <= st.smoke) return !!st;
+    st.smoke = lvl;
+    // a cruising car limps on (the driver nurses it), its hazards blink
+    if (v.ai === 'cruise') {
+      if (st.limpFrom < 0) st.limpFrom = v.speed;
+      v.speed = st.limpFrom * (lvl === 2 ? FLEET.limpFire : FLEET.limpSmoke);
+    }
+    if (lvl === 2) {
+      // the bay catches: a little pop and a gout of smoke
+      this.hoodPoint(v, _hood);
+      try {
+        this.ctx.fx.sparks(_hood, _e.set(0, 1, 0), 0.5);
+      } catch {
+        /* fx not ready */
+      }
+      st.puffAcc += 6;
+    }
+    return true;
+  }
+
+  /** The engine bay's top (LOCAL world): the hood's centre, else the front third of the body. */
+  private hoodPoint(v: FleetVehicle, out: THREE.Vector3): THREE.Vector3 {
+    const pb = v.info.partBox;
+    const o = PART.hood * 6;
+    const r = v.def.body;
+    if (!Number.isNaN(pb[o])) out.set(pb[o], pb[o + 1] + pb[o + 4], pb[o + 2]);
+    else out.set(0, Math.max(r.noseH, v.info.centerY * 1.4), r.length * 0.3);
+    return out.multiplyScalar(v.scale).applyQuaternion(v.quaternion).add(v.position);
+  }
+
+  /** Per frame for a smoking vehicle: puffs (white → black), flame licks, the hazard blink. */
+  private smokeFrame(st: VState, dt: number): void {
+    const v = st.v;
+    // hazards: the brake lamps blink (cruising or parked, the driver knows)
+    st.blinkT += dt;
+    const on = st.blinkT % 0.8 < 0.4;
+    const want = on ? v.lights | LIGHT.brake : v.lights & ~LIGHT.brake;
+    if (want !== v.lights) v.setLights(want);
+    const k = this.ctx.fx as unknown as FxKitLike;
+    const s = k.s, main = k.main;
+    if (!s || !main || typeof k.time !== 'number' || dt <= 0) return;
+    const cam = this.ctx.engine.camera.position;
+    const d = FLEET.smokeDist;
+    if (v.position.distanceToSquared(cam) > d * d) return;
+    const heavy = st.smoke === 2;
+    const S = Math.max(0.6, v.scale) * (v.def.body.length > 6 ? 1.5 : 1);
+    const q = k.q ?? 1;
+    const wind = k.wind ?? NO_WIND;
+    const pv = v.preVel;
+    this.hoodPoint(v, _hood);
+    st.puffAcc += (heavy ? 16 : 8) * q * dt;
+    let n = Math.min(4, Math.floor(st.puffAcc));
+    st.puffAcc -= n;
+    while (n-- > 0) {
+      s.reset();
+      s.x = _hood.x + (Math.random() - 0.5) * 0.5 * S;
+      s.y = _hood.y + 0.05;
+      s.z = _hood.z + (Math.random() - 0.5) * 0.5 * S;
+      s.delay = -Math.random() * dt;
+      s.vx = pv.x * 0.55 + (Math.random() - 0.5) * 0.7;
+      s.vy = (heavy ? 1.5 : 0.9) + Math.random() * 0.9;
+      s.vz = pv.z * 0.55 + (Math.random() - 0.5) * 0.7;
+      s.air(0.85, wind, heavy ? 0.9 : 0.5);
+      s.life = (heavy ? 2.8 : 1.9) + Math.random() * 1.1;
+      s.size0 = 0.3 * S;
+      s.size1 = ((heavy ? 2.4 : 1.4) + Math.random() * 0.9) * S;
+      s.rot = Math.random() * 6.28;
+      s.spin = (Math.random() - 0.5) * 0.6;
+      s.turb = 0.25 * S;
+      s.cell = Math.random() < 0.5 ? CELL.SMOKE_A : CELL.SMOKE_B;
+      s.ramp = heavy ? RAMP.SMOKE_DARK : RAMP.SMOKE_LIGHT;
+      const g = heavy ? 0.5 + Math.random() * 0.2 : 0.92 + Math.random() * 0.1;
+      s.tint(g, g, g, heavy ? 0.95 : 0.7);
+      main.emit(s, k.time);
+    }
+    // flame licks out of the hood seam
+    const glow = k.glow;
+    if (!heavy || !glow) return;
+    st.flameAcc += 9 * q * dt;
+    n = Math.min(2, Math.floor(st.flameAcc));
+    st.flameAcc -= n;
+    while (n-- > 0) {
+      s.reset();
+      s.x = _hood.x + (Math.random() - 0.5) * 0.6 * S;
+      s.y = _hood.y;
+      s.z = _hood.z + (Math.random() - 0.5) * 0.6 * S;
+      s.vx = pv.x * 0.8 + (Math.random() - 0.5) * 0.4;
+      s.vy = 1.2 + Math.random() * 1.2;
+      s.vz = pv.z * 0.8 + (Math.random() - 0.5) * 0.4;
+      s.air(2.5, wind, 3);
+      s.life = 0.25 + Math.random() * 0.25;
+      s.size0 = (0.35 + Math.random() * 0.3) * S;
+      s.size1 = 0.1 * S;
+      s.rot = (Math.random() - 0.5) * 0.7;
+      s.turb = 0.1 * S;
+      s.heat = 2.4;
+      s.cell = Math.random() < 0.5 ? CELL.FLAME_A : CELL.FLAME_B;
+      s.ramp = RAMP.FLAME;
+      glow.emit(s, k.time);
+    }
+  }
+
   /** Fixed step: the felt field of the simulated vehicles → hinge pendulums (nearest `hingeSim` simulate). */
   fixedUpdate(dt: number): void {
     if (!this.states.size) return;
@@ -332,6 +474,7 @@ export class FleetDamage {
         continue;
       }
       for (const h of st.hinges) this.write(st, h);
+      if (st.smoke) this.smokeFrame(st, dt);
       if (st.leakT > 0) {
         st.leakT -= dt;
         if (st.leakT <= 0) {
@@ -390,7 +533,7 @@ export class FleetDamage {
 
   /** Forget a vehicle that has nothing left to simulate. */
   private drop(st: VState): void {
-    if (!st.hinges.length && st.leakT <= 0) this.states.delete(st.v);
+    if (!st.hinges.length && st.leakT <= 0 && !st.smoke) this.states.delete(st.v);
   }
 
   private release(st: VState): void {
@@ -402,7 +545,14 @@ export class FleetDamage {
     if (st.chain) FuelTrail.of(this.ctx).end(st.chain);
     st.chain = 0;
     st.leakT = 0;
-    this.states.delete(st.v);
+    // V05-b: a repaired car stops blinking and drives at its old speed again (a dead one keeps its dark lamps)
+    const v = st.v;
+    if (st.smoke && v.alive && !v.dead) {
+      v.setLights(v.lights & ~LIGHT.brake);
+      if (st.limpFrom >= 0 && v.ai === 'cruise') v.speed = st.limpFrom;
+    }
+    st.smoke = 0;
+    this.states.delete(v);
   }
 
   /** The vehicle was repaired / despawned: instances gone (the body shows its parts again on repair). */
