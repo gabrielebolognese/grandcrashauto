@@ -561,6 +561,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Follow-ups: cannon aims along its heading at `range` (no free target point / editor gizmo); trampoline wing-flex
   cue for planes is only the `contraptions.bounce` event (plane: true) — P owners could flex wings on it.
 
+- **G12 wonders & discovery** (feature `src/features/wonders-ui/`, name 'wondersUi', ids ['G12'], slot postCamera order 60,
+  `ctx.features.wondersUi: WondersUiApi`; config `CONFIG.features.wondersUi` (WUI); save `wondersUi` {seen ≤ 1000, wrecks,
+  jet, postcards}). Everything runs in uiUpdate (real time). `Catalog.ts`: every refreshS 2 s merges S01 wonder sites
+  (exact centres, heights by kind, id `wonder-<key>`, target = the id), W04 giants (`giant.<id>`, target `giant <id>`),
+  registry places of categories island/airport/city/site/tower (registry read cached 6 s; ay via terrain.heightAt once);
+  ABSOLUTE, entries reused (seen / look state), nearest 200; `find(q)` (id / kind word / name). `Labels.ts`: pool of 6
+  DOM buttons (`.wui-labels`, z 3 in #ui-root), scan every 0.25 s (NDC test ignoring the far plane, cone coneDeg 10°,
+  insertion by angle, ≤ 6 terrain marches of 16 heightAt samples), ≤ maxLabels 3 newest-looked within lingerS 4 s,
+  per-frame projection of the visible ones only; `forced` (labels on/off), hidden in rec mode unless forced, replay,
+  menus, map, warp, photo/postcard/editor overrides. Same scan = seen (≤ 10 km, on screen, unoccluded ≥ 1 s, ≤ 8 tests
+  per tick) → `markSeen` (toast + real thumbnail + postcard only for wonders). `Thumbs.ts`: 160×120 JPEG data URLs, LRU
+  96; `capture()` = drawImage of the WebGL canvas in a **queueMicrotask from uiUpdate** (runs after Engine.render, before
+  the buffer is presented: no preserveDrawingBuffer, no second render); `paint()` = 2D silhouette per kind (≤ 1 per frame
+  via `pump()`, only when a card asks: `apply(e, el)`); low quality = icons. `Postcard.ts`: rig override
+  'wondersUi.postcard' (telephoto fov from the height, drift + push-in, time hold 0.35), `.wui-pc` bars + serif title,
+  chime via the sfx bus, any key / pointer / wheel / new pad button skips (armed 0.25 s), grabs the thumbnail at 1.3 s;
+  off on coarse pointers by default. `WondersUi.ts`: `jetTo` = G02 `go(dest 6 km out on the line you→it, { as:
+  plane.<jet>, alt clamp(0.6 h, 300, 3000), heading, speed 250, exact })`; `jumboInto` = `fly jumbo target <t> in 14
+  from <your bearing>` (exec), > 7 km away: G02 warp 2.5 km out first, the fly runs in `beforeReveal`; wrecks from
+  `wonders.collapse` / `giantFall`; label card `.wui-card` (jet / jumbo / teleport ground / map); map opening while a
+  label was looked at ≤ 2 s ago (pad View+↑, N) selects that place (`mapScreen.selectEntry` / dropPin + setView).
+  `index.ts`: commands `landmarks [kind]`, `jet to <q> [viper|hammerhead|wraith]`, `jumbo into <q>`, `labels on|off|auto`,
+  `postcard on|off|<q>`; agent state 'wonders-ui'; map actions `wonders.jet` / `wonders.jumbo` (place targets in the
+  catalog); god items World → Wonders (labels, postcards); Codex G12. God menu hooks (mine): `Card.thumb(el)` (model.ts,
+  GodView `withThumb` → class gc-thumb), Teleport tab `decorateWonder` (giants grouped under Wonders, rank = km, ✓ badge,
+  extras jet / jumbo), MapScreen.fillCard thumbnail (`.nm-thumb`). Fragment `public/endpoint/features/G12.md`.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -689,11 +716,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (SH01 ships, C05 herds) must hide while `ctx.terrain.suspended` / on `worldProfile` 'flat'; env's biome particles keep
   the last biome's (bDef stays when biomeHere is null); the map shows Earth around the remote centre while flat.
   (G06 layouts with `world.kind 'flat'` call `flatworld.enter` on load: done.)
-- **G12 (T3's W04 contract, v212)**: far-giant horizon labels can read `ctx.terrain.giants.list(n, ax, az)` / `near(x, z, r)`
-  (LOCAL) / `get(id)` → `GiantInfo {id, kind, biome, ax/ay/az ABSOLUTE, height, distance, bearing, state}`; names
-  `GIANT_NAMES` (terrain/giants/Giants.ts), icons in features/giants/index.ts; `commands.findTarget` resolves
-  `giant <id|nearest|kind>` (so `jet to` / `jumbo into` can target giants), places `giant.<id>` are registered by T3.
-  `get()` with an unknown long id re-creates the site from the seed (keep polls rare).
+- G12 follow-ups: W05 `nearestSites` (far, not-yet-registered sites) and S01 `lodModel(site)` offscreen thumbnails were
+  never built by their owners: the catalog reads S01 `wonders.nearest(km, _, cachedOnly)` + W04 `terrain.giants.list` +
+  registry places; thumbnails are painted 2D silhouettes until a real frame is captured. U03 cinematic HUD letterbox:
+  the postcard has its own bars (`.wui-pc`). Spec's 8 km jumbo vs 14 s ETA conflict: kept the agent's `fly … in 14`.
 - F03 giants: D03 giants read state 'fallen' whenever D03 skipped a write (freeze / slow motion between fixed steps):
   never trust a single 'fallen' poll mid-fall. Ask T3 for a public tip / eta per giant if the rod fallback looks off.
 - G03 wreck stays: the player car's own flying debris (wheels / panels) still vanishes at the swap (PlayerVehicle's
@@ -727,7 +753,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - U02 follow-ups: SH01 registers its ships with `registerMapMarkers` (asked T7); owners should move their adapters out
   of `features/map/builtins.ts` (meteor → F04, nuke/sky → missiles/P02) when they touch them: same id = duplicate boot
   error. S07 chain sites / S12 rocket countdowns / D05 fires can `ctx.features.map.mark({ kind, ax, az, key, label,
-  seconds })` (persistent glow + label). G12 thumbnails in the place card are not done (no G12 yet). Map tiles' baked
+  seconds })` (persistent glow + label). (G12 thumbnails in the place card: done, MapScreen.fillCard hook.) Map tiles' baked
   roads stay when the Roads layer is off (only the vector overlay toggles). The video maker's `wait` inside the open
   map runs on game time (10 %): documented, `map time live` for filming.
 - After U01 lands (any T2 session, 2 min): confirm Agent.onKey has no KeyK (→ K toggles bullet time in ?agent) and

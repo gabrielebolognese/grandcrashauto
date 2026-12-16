@@ -1082,6 +1082,19 @@ export class MapScreen {
     const units = this.ctx.settings.values.units;
     const f = this.nav.focusAbs();
     if (this.cardIc.textContent !== p.icon) this.cardIc.textContent = p.icon;
+    // G12: a wonder's picture (captured on first sight / its postcard, else painted) in the icon box
+    const wui = this.ctx.features.wondersUi;
+    const we = wui && p.id ? wui.catalog.byId.get(p.id) : undefined;
+    const thumbKey = we?.wonder ? `${we.id}|${wui!.thumbs.isReal(we.id) ? 1 : 0}` : '';
+    if (this.cardIc.dataset.thumb !== thumbKey) {
+      this.cardIc.dataset.thumb = thumbKey;
+      this.cardIc.style.backgroundImage = '';
+      this.cardIc.classList.remove('wui-th', 'wui-has', 'nm-thumb');
+      if (we && wui && thumbKey) {
+        this.cardIc.classList.add('nm-thumb');
+        wui.thumbs.apply(we, this.cardIc);
+      }
+    }
     const ringCol = p.ring !== undefined && (p.cat === 'biome' || p.source === 'pin') ? RING_COLORS[Math.max(0, Math.min(4, p.ring))] : '';
     this.cardIc.style.boxShadow = ringCol ? `inset 0 0 0 3px ${ringCol}, var(--shadow-sm)` : '';
     if (this.cardName.textContent !== p.name) this.cardName.textContent = p.name;

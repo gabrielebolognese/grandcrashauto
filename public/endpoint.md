@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 478 · 2026-12-16
+Endpoint version: 479 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6465,6 +6465,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v479 · 2026-12-16:** Map place cards of wonders now show the wonder's picture (painted, or the real frame from your first sighting / its postcard); the card also has Jet there and Crash a jumbo into it.
 
 - **v478 · 2026-12-16:** Horizon labels name every wonder, giant and landmark out there (click / tap one: Take me there in a jet · Crash a jumbo into it); Tab → Teleport → Wonders has thumbnails, ✓ seen and wreck counts; first sight of a wonder plays a postcard. Try: labels on; jet to nearest arch wraith.
 

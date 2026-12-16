@@ -271,3 +271,16 @@
     font-size: 13px;
   }
 }
+
+/* U02 map place card: the icon box becomes a picture for wonders */
+.nm-card .nm-card-ic.nm-thumb {
+  width: 88px;
+  height: 66px;
+  border-radius: 12px;
+}
+.nm-card .nm-card-ic.nm-thumb.wui-has {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  color: transparent;
+}
