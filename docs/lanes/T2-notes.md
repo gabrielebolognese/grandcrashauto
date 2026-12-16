@@ -376,6 +376,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `extraVersion('chaos')` = trythis.version); SURPRISE ME: 1 in 4 seeds = a preset (own Rng stream 0x7a13). Hooks:
   `Game.requestReset` emits `resetRequested {mode}` (declared in core/events.ts), `DirectorApi.setMode?/freq?/setFreq?`.
   Command `preset` (aliases presets, trythis), agent state `trythis`, Codex G13, fragment `public/endpoint/features/G13.md`.
+  Aftermath card (Countdown `.tt-end`): 5 s after the last bigMoment, ≥ 10 s after GO, "That was … 💥 ×N" + ↻ Again /
+  🔀 Remix (pointerdown buttons; any input hides it; never in recMode). 16 runnable presets (launch 6 + storm-concert,
+  meteor-hunt, neon-rush, fireworks, skyfall, apocalypse, roadtrain, nuke-jam, crown-fire (B03 forest), silo-chain
+  (S03 farms)) + 4 coming-soon. Remix rule: PLACE-bound actions belong in `scene` (fireworks ignite, skyfall, chaos all,
+  farms ignite), only what follows YOU goes in `vehicle` (it is dropped when the preset is the first of a fusion).
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
@@ -454,7 +459,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   across it when ONCOMING ("a wall of 10 cars"). Ring in front without a distance = around YOU (the tanker ring
   moment). Own feature folder `spawn` instead of the spec's `god/spawn.ts` (own update slot / perf owner / config).
 
+- G13: a preset's place line must warp through G02 (`teleport …`, `canopy go`, `chain go`, `farms go`, `hero at`,
+  `district`): the armed hooks ride on that go(); lines that call `ctx.control.place` directly fall back to a plain
+  ui.fade. Inside `beforeReveal` the teleport is still `busy` (hero sub-commands queue themselves until it lands) and
+  the camera is not snapped yet: spawn with `ahead N` (player pose), never `crosshair`. `fly <type> target` places are
+  resolved through feature-wrapped `ctx.commands.findTarget` (B16 'canopy', S03 'silo', neon 'pyramid'…), not the
+  registry place coords (`titans.canopy`'s place is the 2 km viewpoint).
+- G13 smoke (v333 code, the task's one run): machine at 98 % CPU, the first screenshot starved; the car ended on the
+  Highway Interchange pose (358, −120) = `preset pileup` ran from the boot bookmark. Flow past that unverified.
+
 ## Follow-ups
+- **G13 left**: S06 stadium → switch `stadium-meteor` to it (title "Meteor on a full stadium", place + `meteor … at
+  stadium`; TODO(S06) in presets.ts); P08 → real AI dogfighters in `hero-jets` / `violet-dogfight` (TODO(P08));
+  F07 / Y04 / Y05 / E02 → write the coming-soon scripts (tornado-farm, ufo, kaiju, volcano; `soon: true` records);
+  G10 (T3) → replace the `lockedTransition` blend hack + the timeLocked lock with its time / weather hold; the meteor
+  anticipation shot relies on F03 keeping F04's predicted bigMoment (announced under the cover, while input is
+  blocked) until GO: if the director misses it, re-request after GO from `meteors.status()`.
 - **G07 left**: G06 layouts declaring `world: { kind: 'flat', flat }` (when G06 lands: call `features.flatworld.enter`);
   G05 crowds are G04's `god.crowd*` for now; G10 (T3) should own the clock / weather hold (replace the env hook's
   `g07` fields); spec's pooled REAL lights for the night lamps not done (shader pools + mirror instead: props' NightLights

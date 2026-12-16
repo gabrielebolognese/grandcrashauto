@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 337 · 2026-12-16
+Endpoint version: 338 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4629,6 +4629,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v338 · 2026-12-16:** Notes only: what the Try this! presets are made of and what is left for them (stadium, AI dogfights, tornado / UFO / kaiju / volcano cards).
 
 - **v337 · 2026-12-16:** Try this! → REMIX now keeps each place's own show when it fuses two scenes: the fireworks factory still lights up, the planes still fall downtown, the farm silos still blow, the apocalypse still runs (preset remix 42 to replay one).
 
