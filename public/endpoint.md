@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 393 · 2026-12-16
+Endpoint version: 394 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4504,6 +4504,11 @@ Filmable scene (≈ 10 s): `teleport city.downtown; machine tank; wait 1.5; mach
 machine fire; wait 4; slowmo off` — the turret swings onto the tallest tower, the gun fires, the round punches
 through the tower in a line of dust and glass and goes off behind it.
 
+Every tracked machine also **rams**: hitting a building or a prop faster than 4 m/s hits it with D01 impact =
+speed × √(mass t) at the hull front (a tank at 50 km/h punches through a wall and drives on into the hole). A diesel
+drone + track clatter follow your speed. While the turret is still swinging, a small orange ring shows where the gun
+really points. `machine <kind>` (or Become) within 16 m of a parked machine of that kind climbs back into it.
+
 **The builders** (mode `machine`, the same skid-steer drive, camera and F / R / X as the tank):
 - **Rook Grader** bulldozer (`machine dozer`, 32 t, 18 km/h): a 4.4 m curved blade on push arms, 1.2 m of lift.
   V (pad SPECIAL1, phone BLADE) toggles it; FIRE holds it down, ALT raises it; `machine blade down|up`. Its box
@@ -5423,6 +5428,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v394 · 2026-12-16:** Heavy machines now ram: drive a tank into a building above 15 km/h and it punches through the wall. Machines rumble with a diesel drone and track clatter, a ring shows where the tank gun really points, and the chase camera frames the 220 t mining truck properly. Try: machine tank; gas 6 toward a building
 
 - **v393 · 2026-12-16:** Ship rams now boom and ring like steel drums (rivets pop, hulls grind and shriek along piers), horns echo back off cliffs and the city, people turn to look, and ringing the telegraph makes the engine room answer (starting air, turbos, a cavitation roar on a crash stop). Try: ship tanker at sea; telegraph full; horn long; telegraph crash.
 

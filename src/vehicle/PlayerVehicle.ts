@@ -531,8 +531,10 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.headlights?.setColor(build.extras.headlightColor);
     this.state.exploded = false;
     // V03: generated vehicles report their size (the chase camera can't measure their proxy visual); trucks add trailers
-    this.state.rigLength = this.gen ? d.halfExtents.z * 2 : undefined;
-    this.state.rigHeight = this.gen ? d.colliderOffset.y + d.halfExtents.y : undefined;
+    // (V04: multi-box defs measure the whole body, not their first box: a mining truck's first box is its front deck)
+    const gb = this.gen?.def.body;
+    this.state.rigLength = this.gen ? Math.max(d.halfExtents.z * 2, (gb?.length ?? 0) * this.gen.scale) : undefined;
+    this.state.rigHeight = this.gen ? Math.max(d.colliderOffset.y + d.halfExtents.y, (gb?.height ?? 0) * this.gen.scale) : undefined;
     this.charT = 1;
     this.placeAt(pose);
     this.lightsDirty = true;

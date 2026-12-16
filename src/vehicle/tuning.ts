@@ -160,6 +160,8 @@ export interface GenPhysicsDef {
   axles: { radius: number; drive: number; steer?: number; handbrake?: boolean; z?: number }[];
   engine: { torquePerT: number; redline: number; finalDrive: number; topKmh: number; drag: number; brake: number; turbo?: number };
   handling: { gripF: number; gripR: number; sideF: number; sideR: number; comH: number; steerMax: number; stiffness: number; damping: number; rollAssist?: number; rest?: number; travel?: number };
+  /** V04: the body size (m, unscaled): the chase camera frames multi-box defs by it. */
+  body?: { length: number; height: number };
 }
 
 /**

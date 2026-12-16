@@ -23,6 +23,7 @@ const _hq = new THREE.Quaternion();
 const _hp = new THREE.Vector3();
 const _bq = new THREE.Quaternion();
 const _rt = { x: 0, y: 0, z: 0 };
+const _rt2 = { x: 0, y: 0, z: 0 };
 const _rq = { x: 0, y: 0, z: 0, w: 1 };
 const _rp = { x: 0, y: 0, z: 0 };
 const _rr = { x: 0, y: 0, z: 0, w: 1 };
@@ -64,6 +65,8 @@ export class Arm {
   private tickT = 0;
   private lastTip = new THREE.Vector3();
   private hasTip = false;
+  /** The scoop body has been put at the bucket once (before that, moves are teleports). */
+  private placed = false;
   speed = 0;
   hits = 0;
   /** `machine dig N`: strokes left, phase time. */
@@ -116,6 +119,7 @@ export class Arm {
     add(0.04, 0.58, 0.47, -0.55, -0.68, 0.08);
     this.body = body;
     this.hasTip = false;
+    this.placed = false;
   }
 
   detach(): void {
@@ -214,8 +218,18 @@ export class Arm {
       this.phys.bucket.decompose(_p, _bq, _v);
       // the body origin is the stick-tip pin (the bucket matrix maps model space: pin = bucket × stickTip)
       _p.copy(this.stickTip).applyMatrix4(this.phys.bucket);
-      body.setNextKinematicTranslation(_p);
-      body.setNextKinematicRotation(_bq);
+      // first step / a teleport (reset, place, origin shift): put it there (a kinematic move would carry that speed)
+      const cur = body.translation(_rt2);
+      const jump = !this.placed || (cur.x - _p.x) * (cur.x - _p.x) + (cur.y - _p.y) * (cur.y - _p.y) + (cur.z - _p.z) * (cur.z - _p.z) > 25;
+      if (jump) {
+        body.setTranslation(_p, false);
+        body.setRotation(_bq, false);
+        this.placed = true;
+        this.hasTip = false;
+      } else {
+        body.setNextKinematicTranslation(_p);
+        body.setNextKinematicRotation(_bq);
+      }
       // swept speed of the bucket (teeth region)
       _v.set(0, -0.8, 0.3).applyQuaternion(_bq).add(_p);
       if (this.hasTip) {

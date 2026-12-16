@@ -345,6 +345,47 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     crater ahead 120 r 40 molten fire` (terrain cut + molten floor + rubble), `weather rain; crater fill 0.8` (ponds).
     Asked T8: H01 landings could call `ctx.craters.add` (kind 'impact' is not auto-cratered).
 
+- **V04 heavy machines** (landed v374 → v390+) `src/features/heavy/` → `ctx.features.heavy` (IHeavy in `types.ts`; new
+  player mode `machine` by PlayerModes augmentation; events `heavy.fire|penetrate|plough|crush|quake`).
+  - Machines are V01 defs (`defs.ts`, all `hidden`: their Spawn / Become entries are `heavy.*`, not `fleet.*`) with
+    custom geometry (`geo.ts`: tank, dozer, excavator, tractor, miner; the behemoth is the V02 monster recipe as cls
+    'offroad' at `BEHEMOTH_SCALE` 3.2 — cls 'machine' is ONE_BOX in the recipe generator). Moving parts carry their own
+    part bit (tank turret roof / gun box, dozer blade bumperF, excavator house roof / boom box / stick trunk / bucket
+    hood, tractor plough bumperR: `MOVING`): the driven one hides them on the hull slot (`fv.hideMask`) and draws them
+    as show-only slots (`setHide(slot, -bit)`, F_PART) of the SAME def = no extra draw call.
+  - The driven tracked machine (`Machine.ts`) = a pinned fleet vehicle (ai 'none') + `TrackedRig` (skid-steer velocity
+    servo on its body: per-track speed targets → forward speed + yaw rate, impulses capped by grip × g × wheels in
+    contact, side slip killed, side friction 0 on the raycast wheels while driven; `wheeled` for the tractor, `dragK`
+    for the plough; `blocked` = pushing a wall) + its tool: `Turret` (yaw / pitch toward the camera aim, rates /
+    limits in CONFIG.features.heavy.turret), `Blade` (moves the def's 4th collider with setTranslation/RotationWrtParent,
+    BoxProbe every 0.2 s → D01 crush, vehicles get a gentler `skip`-filtered impact), `Arm` (2-link IK, kinematic scoop
+    body with collision bit `G_TOOL` = 1 << 9 which the excavator's own colliders filter out; teleports on first
+    placement / jumps > 5 m), `Plough` (4th collider, fx.gouge furrows, event). Leaving it (Become, F `leaveToCar`)
+    parks it (a normal fleet vehicle; `become heavy.<kind>` within 16 m of a parked one of that kind climbs back in).
+  - FIRE / ALT for machines: X01 host provider 'machine' (host kind 'turret'; the tank's loadout = heavy.cannon + mg +
+    rocket + homing; dozer / excavator / tractor get no-op `category 'tool'` weapons heavy.blade / bucket / plough so
+    FIRE / ALT are live and read with `input.held('weapon.fire' | 'weapon.alt')`). Cannon alt is 'none' (X01's zoom
+    would halve MachineCam's 20° sight again). `heavy.tool` = V / SPECIAL1 / r4.
+  - `Shells.ts`: own pooled rounds (one additive InstancedMesh, noOriginShift, data shifted on originShift); building
+    hit → exit through the D01 box of the building (`dmg.query` + yawed-box slab exit) → entry / tunnel capsule
+    (D01 `length` + `dir`) / exit applies, 60 % speed, `pens` 2; else F01 `fx.blast` r 10.
+  - `MachineCam.ts` writes the camera in postCamera order −1 (before X01's aim), casts the aim ray, sight mode.
+  - `Crush.ts`: per controller (machine's fleet controller or `PlayerVehicle.raycast` getter, NEW), sums
+    `wheelSuspensionForce` per 'parkedCar' ground collider → `FleetVehicle.crush()` / props slammed down + D01 crush.
+  - Big trucks (`bigtruck.ts`, mode 'car' via `spawnDef`): crush + behemoth landing quake in HeavySystem.fixedUpdate.
+  - Turret blow-off (`TurretBlow.ts`): real 12 t body + fire trail; turret = a part via `fv.onHitCb` (600 dp);
+    `FleetVehicle.afterRepairCb` (NEW) re-hides parts after a D01 restore; loose turrets ≤ 4 / 120 s.
+  - Ram: 'contact' events of the machine's colliders vs building / prop above 4 m/s → D01 impact speed × √t.
+  - Hooks: `src/agent/Agent.ts` (T1, marked T6 hook (V04)): gas / brake / steer holds drive the generic block.
+    PlayerVehicle: `raycast` getter; rigLength / rigHeight of gen vehicles = max(first box, def body × scale)
+    (`GenPhysicsDef.body`): the chase cam was INSIDE the miner's bed.
+  - The ONE smoke run (`--params "fleet=machine miner;wait 3;…;machine tank;…"`, 30 s): no page errors; SwiftShader
+    game time crawled, so only the Colossus ran (it renders, drives, and its explosion is great). NOT SEEN: the tank,
+    dozer, excavator, tractor, behemoth, shells, crush, quake. First live look: `teleport city.downtown; machine tank;
+    machine aim tallest; wait 2; machine fire` (penetration; tune CONFIG.features.heavy.cannon entryDp / exitDp),
+    `machine excavator` + `machine dig 3` at a facade, `machine dozer; machine blade down; gas 6` into a building,
+    `teleport highway; fleet spawn sedan x4 ahead 30; machine behemoth; gas 6`.
+
 ## Gotchas
 - Fleet hide masks live in a Float32 state: `-1 >>> 1` rounds to 2^31 and hides NOTHING in the shader (RigidRigs had
   it); "hide everything" = `0xffff`. Negative = show only those bits.
@@ -407,6 +448,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   chunk from the hit position).
 
 ## Follow-ups
+- V04: scenario `scripts/scenarios/v04.mjs` not written (user rule). Ideas: tank AI (spawned tanks that aim and fire:
+  a `FleetVehicle` + X01 'ai' host + the same Turret math), the miner's bed tipping (V, like TipperRig), a machine HUD
+  (speed / reload / turret compass), F in car mode next to a parked machine (needs a core interact hook), track
+  tread scrolling (needs a FleetMaterial flag), excavator lifting cars by the bucket.
 - D04: tune live in ?debug `CONFIG.features.craters` (rcK, cutMin, buildMs, caps, coolS, fillS). Ideas: crater rims in
   the city could push lamp posts (D01 crush on props in the rim ring), snow-filled craters, a T3 terrain shading hook
   (like E01's `modShade`) so cut bowls show soil in the terrain colours instead of only my decal tint.

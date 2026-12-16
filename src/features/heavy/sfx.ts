@@ -119,3 +119,114 @@ export function alarms(ctx: GameContext, at: THREE.Vector3 | null, n: number, se
     osc.stop(t + secs + 0.05);
   }
 }
+
+interface Voice {
+  ac: AudioContext;
+  out: GainNode;
+  o1: OscillatorNode;
+  o2: OscillatorNode;
+  lp: BiquadFilterNode;
+  eg: GainNode;
+  noise: AudioBufferSourceNode;
+  bp: BiquadFilterNode;
+  am: GainNode;
+  lfo: OscillatorNode;
+  tg: GainNode;
+}
+
+/**
+ * V04 · The driven machine's voice: a low diesel drone (two detuned saws through a low-pass, pitch and growl with the
+ * revs) and, on tracks, the clatter of the links (band-passed noise chopped by a square LFO at a rate that follows the
+ * track speed). One voice, built when the machine is driven and the audio runs, faded out when you leave it.
+ */
+export class MachineSound {
+  private v: Voice | null = null;
+  private rev = 0;
+
+  constructor(private ctx: GameContext) {}
+
+  update(on: boolean, tracked: boolean, speedK: number, throttle: number, dt: number): void {
+    if (!on) {
+      this.stop();
+      return;
+    }
+    let v = this.v;
+    if (!v) {
+      v = this.v = this.build();
+      if (!v) return;
+    }
+    const { ac } = v;
+    this.rev += (Math.min(1.2, Math.max(speedK, Math.abs(throttle) * 0.55)) - this.rev) * Math.min(1, dt * 3);
+    const r = this.rev;
+    const t = ac.currentTime;
+    v.o1.frequency.setTargetAtTime(34 + 46 * r, t, 0.12);
+    v.o2.frequency.setTargetAtTime(34.7 + 47 * r, t, 0.12);
+    v.lp.frequency.setTargetAtTime(170 + 520 * r, t, 0.12);
+    v.eg.gain.setTargetAtTime(0.11 + 0.1 * r, t, 0.15);
+    const clank = tracked ? Math.min(1, speedK * 1.6) : 0;
+    v.tg.gain.setTargetAtTime(0.13 * clank, t, 0.1);
+    v.lfo.frequency.setTargetAtTime(2 + 22 * speedK, t, 0.1);
+  }
+
+  private build(): Voice | null {
+    const o = audioOut(this.ctx);
+    if (!o) return null;
+    const { ac, dest } = o;
+    const out = ac.createGain();
+    out.gain.value = 0;
+    out.gain.setTargetAtTime(1, ac.currentTime, 0.3);
+    out.connect(dest);
+    // drone
+    const o1 = ac.createOscillator();
+    o1.type = 'sawtooth';
+    const o2 = ac.createOscillator();
+    o2.type = 'sawtooth';
+    const lp = ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 1.5;
+    const eg = ac.createGain();
+    eg.gain.value = 0.1;
+    o1.connect(lp);
+    o2.connect(lp);
+    lp.connect(eg);
+    eg.connect(out);
+    // track clatter: noise → band-pass → AM (square LFO) → level
+    const noise = ac.createBufferSource();
+    noise.buffer = noiseBuffer(ac);
+    noise.loop = true;
+    const bp = ac.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1300;
+    bp.Q.value = 1.1;
+    const am = ac.createGain();
+    am.gain.value = 0.5;
+    const lfo = ac.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.value = 4;
+    const depth = ac.createGain();
+    depth.gain.value = 0.5;
+    lfo.connect(depth);
+    depth.connect(am.gain);
+    const tg = ac.createGain();
+    tg.gain.value = 0;
+    noise.connect(bp);
+    bp.connect(am);
+    am.connect(tg);
+    tg.connect(out);
+    o1.start();
+    o2.start();
+    noise.start();
+    lfo.start();
+    return { ac, out, o1, o2, lp, eg, noise, bp, am, lfo, tg };
+  }
+
+  stop(): void {
+    const v = this.v;
+    if (!v) return;
+    this.v = null;
+    const t = v.ac.currentTime;
+    v.out.gain.setTargetAtTime(0, t, 0.25);
+    for (const n of [v.o1, v.o2, v.noise, v.lfo]) n.stop(t + 1.2);
+    setTimeout(() => v.out.disconnect(), 1500);
+  }
+}

@@ -18,7 +18,7 @@ import { heavyCommand } from './agent';
 import { bigTruckPlayable } from './bigtruck';
 import { Crush } from './Crush';
 import type { TurretBlow } from './TurretBlow';
-import { alarms, rumble } from './sfx';
+import { alarms, MachineSound, rumble } from './sfx';
 import { G } from '../../core/Physics';
 import { LIGHT } from '../fleet/types';
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -73,10 +73,15 @@ export class HeavySystem implements FeatureSystem, IHeavy {
   private alarmed: { v: FleetVehicle; t: number }[] = [];
   /** Blown-off turrets lying around after their tank was parked / replaced (≤ 4, 120 s). */
   private loose: TurretBlow[] = [];
+  private ramCd = 0;
+  private sound: MachineSound;
+  private reticle: HTMLDivElement | null = null;
+  private reticleOn = false;
 
   constructor(readonly ctx: GameContext) {
     this.cam = new MachineCam(ctx);
     this.crush = new Crush(ctx);
+    this.sound = new MachineSound(ctx);
     // V / pad SPECIAL1 / phone r4: blade (dozer) or plough (tractor) up / down
     ctx.input.registerAction('heavy.tool', { label: 'Blade / plough up-down', keys: ['KeyV'], pad: ['SPECIAL1'], touch: 'r4', modes: ['machine'], when: () => this.hasToggle() });
     this.toolBtn = ctx.ui.addButton({
@@ -149,6 +154,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
       ctx.events.on('originShift', ({ delta }) => {
         this.cam.shift(delta.x, delta.z);
       }),
+      ctx.events.on('contact', (e) => this.onContact(e.h1, e.h2, e.tag2?.kind) || this.onContact(e.h2, e.h1, e.tag1?.kind)),
       ctx.events.on('damage.restored', ({ near }) => {
         if (near) return;
         for (const b of this.loose) b.dispose();
@@ -313,6 +319,19 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     if (this.machine) this.park();
     const def = fleet.def(DEF_ID[kind]);
     if (!def) throw new Error(`no ${kind} def`);
+    // a parked machine of this kind right here (the one you climbed out of, a spawned one): climb into it
+    _p.set(x, y, z);
+    fleet.near(_p, 16, _near);
+    let parked: FleetVehicle | null = null;
+    for (const hh of _near) {
+      const pv = hh as FleetVehicle;
+      if (pv.def.id === def.id && pv.alive && !pv.dead && !pv.pinned && pv.body && (!parked || pv.position.distanceToSquared(_p) < parked.position.distanceToSquared(_p))) parked = pv;
+    }
+    _near.length = 0;
+    if (parked) {
+      this.take(kind, parked);
+      return;
+    }
     const pal = def.body.palette;
     _v.set(h.velocity.x, 0, h.velocity.z);
     if (_v.lengthSq() > 900) _v.setLength(30);
@@ -358,6 +377,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     if (m.fv.onDeathCb) m.fv.onDeathCb = null;
     m.onTurretLost = null;
     this.machine = null;
+    this.sound.stop();
   }
 
   exit(): Handoff {
@@ -496,6 +516,34 @@ export class HeavySystem implements FeatureSystem, IHeavy {
   postStep(): void {
     this.machine?.postStep();
     for (const b of this.loose) b.postStep();
+  }
+
+  /**
+   * Ram: the machine's hull hits a building / prop faster than 4 m/s → D01 impact at the hull front (speed × √mass t,
+   * the D01 car-impact formula): a tank at 50 km/h punches through a wall and drives on into the hole.
+   */
+  private onContact(mine: number, other: number, kind: string | undefined): boolean {
+    const m = this.machine;
+    if (!m || !m.alive || !m.fv.body || (kind !== 'building' && kind !== 'staticProp' && kind !== 'prop')) return false;
+    const fv = m.fv;
+    let own = mine === fv.collider?.handle;
+    for (let i = 0; !own && i < fv.extraColliders.length; i++) own = fv.extraColliders[i].handle === mine;
+    if (!own) return false;
+    if (this.time < this.ramCd) return true;
+    const sp = Math.abs(m.rig.speed);
+    if (sp < 4) return true;
+    this.ramCd = this.time + 0.25;
+    void other;
+    const fwd = _v.set(0, 0, 1).applyQuaternion(fv.quaternion);
+    const dir = m.rig.speed < 0 ? -1 : 1;
+    _p.copy(fv.position).addScaledVector(fwd, dir * (fv.half.z - 0.2));
+    _p.y += fv.colY;
+    fwd.multiplyScalar(dir);
+    const imp = sp * Math.sqrt(fv.mass / 1000);
+    this.ctx.damage?.apply({ position: _p, radius: 3.2, impulse: imp, kind: 'impact', source: 'heavy.ram', sourceRef: fv, dir: fwd, push: false });
+    this.cam.shake(Math.min(0.6, sp / 30));
+    emitDustRing(this.ctx, _p, 3, 10, 5, 0.75, 1.8);
+    return true;
   }
 
   /** Behemoth: airborne > 0.25 s, then a touchdown faster than quake.minSpeed = a small earthquake. */
@@ -649,6 +697,11 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     }
     const mode = ctx.game.mode === 'machine';
     if (mode && ctx.input.pressed('heavy.tool')) this.toggleTool();
+    {
+      const D = HEAVY.drive[m.kind];
+      const top = (D?.top ?? 40) / 3.6;
+      this.sound.update(mode && ctx.game.state === 'driving' && m.alive, m.kind !== 'tractor', Math.abs(m.rig.speed) / top, ctx.input.state.moveY, ctx.engine.realDt);
+    }
     // aim: a held point (`machine aim`), else the crosshair
     let aim: THREE.Vector3 | null = mode ? this.cam.aim : null;
     const hold = this.aimHold;
@@ -674,6 +727,53 @@ export class HeavySystem implements FeatureSystem, IHeavy {
       sight: sight ? _sight : null,
       exclude: fv.body,
     });
+    this.drawReticle(m);
+  }
+
+  /** Every frame in every state: the machine voice stops in menus / pause; the gun reticle hides. */
+  uiUpdate(): void {
+    const ctx = this.ctx;
+    const on = ctx.game.state === 'driving' && ctx.game.mode === 'machine' && !!this.machine;
+    if (!on) {
+      this.sound.stop();
+      if (this.reticle && this.reticleOn) {
+        this.reticle.style.display = 'none';
+        this.reticleOn = false;
+      }
+    }
+  }
+
+  /** Where the gun really points (the turret swings at 40°/s): a small ring that turns green on target. */
+  private drawReticle(m: Machine): void {
+    const tur = m.turret;
+    const show = !!tur && !tur.dead && m.alive && tur.lag > 0.012;
+    if (!show) {
+      if (this.reticle && this.reticleOn) {
+        this.reticle.style.display = 'none';
+        this.reticleOn = false;
+      }
+      return;
+    }
+    let el = this.reticle;
+    if (!el) {
+      el = this.reticle = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:0;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid #ffb38a;border-radius:50%;box-shadow:0 0 6px rgba(0,0,0,.45);pointer-events:none;z-index:30;display:none;';
+      document.body.appendChild(el);
+    }
+    const cam = this.ctx.engine.camera;
+    _p.copy(tur!.muzzle).addScaledVector(tur!.dir, Math.min(600, Math.max(30, this.cam.aimDist)));
+    _p.project(cam);
+    if (_p.z > 1) {
+      el.style.display = 'none';
+      this.reticleOn = false;
+      return;
+    }
+    const w = window.innerWidth, h = window.innerHeight;
+    el.style.transform = `translate(${((_p.x * 0.5 + 0.5) * w).toFixed(0)}px,${((-_p.y * 0.5 + 0.5) * h).toFixed(0)}px)`;
+    if (!this.reticleOn) {
+      el.style.display = 'block';
+      this.reticleOn = true;
+    }
   }
 
   /** Point the camera at a held aim point (so the shot is framed). */
