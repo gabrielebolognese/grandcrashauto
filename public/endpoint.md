@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 364 · 2026-12-16
+Endpoint version: 365 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5020,6 +5020,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v365 · 2026-12-16:** Wild herds (deer in forests, striders and oxen on the savanna, sheep in the mountains) now stream in around you without stutter. Turn them off or on with god menu World → Animals → Wild herds, or animals wild off.
 
 - **v364 · 2026-12-16:** God menu → World → Physics: live sliders for gravity (Moon to 3 g), time, explosion power, ragdoll floppiness, debris lifetime, chaos rate and bounce, one-tap presets (Moon, Blockbuster, Glass City, Feather World, Heavy Metal, Rubber World) and gravity-zone bubbles dropped at the crosshair (×0.17 · zero-g · reversed · ×3). A top-bar chip shows when the world is not normal. Try: physics preset moon, then gravityzone crosshair scale -0.1.
 

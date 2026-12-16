@@ -2002,11 +2002,16 @@ export class Herds {
   }
 
   // ═══════════════════════════════ wild herds (W03 fauna, B07 savanna) ═══════════════════════════════
-  /** Stream wild herds by 640 m cell around the focus (deterministic per cell). */
-  updateWild(dt: number, focusX: number, focusZ: number, allowed: boolean): void {
+  /** Time for a wild-herd pass (every 0.7 s)? */
+  wildDue(dt: number): boolean {
     this.wildT -= dt;
-    if (this.wildT > 0) return;
+    if (this.wildT > 0) return false;
     this.wildT = 0.7;
+    return true;
+  }
+
+  /** Stream wild herds by 640 m cell around the focus (deterministic per cell). */
+  updateWild(focusX: number, focusZ: number, allowed: boolean): void {
     const o = this.ctx.origin.offset;
     if (!allowed || !ANIMALS.wild || !ANIMALS.herds) {
       if (this.wildCells.size) {
@@ -2019,18 +2024,10 @@ export class Herds {
     const ax = focusX + o.x, az = focusZ + o.z;
     const ci = Math.floor(ax / C), cj = Math.floor(az / C);
     const R = Math.ceil(ANIMALS.wildRadius / C);
-    // drop far cells
-    for (const [key, ids] of this.wildCells) {
-      const [si, sj] = key.split(',').map(Number);
-      const mx = (si + 0.5) * C, mz = (sj + 0.5) * C;
-      if (len2(mx - ax, mz - az) > ANIMALS.wildRadius + C * 1.5) {
-        for (const id of ids) {
-          const h = this.byId(id);
-          if (h) this.remove(h);
-        }
-        this.wildCells.delete(key);
-      }
-    }
+    // drop far cells (the cell's i, j are the first two entries of its list)
+    this.dropAx = ax;
+    this.dropAz = az;
+    this.wildCells.forEach(this.dropFar);
     // add new ones (nearest first, one cell per pass: terrain samples far from the player are costly)
     let made = 0;
     for (let r = 0; r <= R && made < 1; r++) {
@@ -2049,8 +2046,22 @@ export class Herds {
     }
   }
 
+  private dropAx = 0;
+  private dropAz = 0;
+  private readonly dropFar = (ids: number[], key: string): void => {
+    const C = ANIMALS.wildCell;
+    const mx = (ids[0] + 0.5) * C, mz = (ids[1] + 0.5) * C;
+    if (len2(mx - this.dropAx, mz - this.dropAz) <= ANIMALS.wildRadius + C * 1.5) return;
+    for (let k = 2; k < ids.length; k++) {
+      const h = this.byId(ids[k]);
+      if (h) this.remove(h);
+    }
+    this.wildCells.delete(key);
+  };
+
+  /** Herds of one wild cell: [i, j, herd ids…]. */
   private spawnCell(i: number, j: number): number[] {
-    const ids: number[] = [];
+    const ids: number[] = [i, j];
     const ctx = this.ctx;
     const o = ctx.origin.offset;
     const C = ANIMALS.wildCell;

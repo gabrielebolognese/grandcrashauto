@@ -150,8 +150,10 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
     if (H) {
       try {
         H.update(dt);
-        const me = this.me();
-        H.updateWild(dt, me.x, me.z, !earthHidden(this.ctx) && (this.ctx.game.state === 'driving' || this.ctx.game.state === 'title' || this.ctx.game.state === 'menu'));
+        if (H.wildDue(dt)) {
+          const me = this.me();
+          H.updateWild(me.x, me.z, !earthHidden(this.ctx) && (this.ctx.game.state === 'driving' || this.ctx.game.state === 'title' || this.ctx.game.state === 'menu'));
+        }
       } catch (err) {
         reportError('[animals] herds update failed', err);
       }
