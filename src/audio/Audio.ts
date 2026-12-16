@@ -170,6 +170,11 @@ export class Audio implements IAudio {
       else if (e.kind === 'boom') this.later(e.position, (p) => this.live()?.meteorBoom(p, e.gain), CONFIG.audio.farMaxDistance * 1.5);
       else this.later(e.position, (p) => this.sfx?.bigBoom(p, e.radius, 'secondary'), CONFIG.audio.farMaxDistance * 1.5);
     });
+    // T6 hook (D02): destructible cities — a rolling rumble as a tower starts down, a debris thud per crushed floor,
+    // a layered boom when it hits the ground (distance-delayed; F11 may take them over)
+    ev.on('citydamage.collapse', (e) => this.later(e.position, (p, d) => this.sfx?.thunder(p, Math.min(1.2, 0.35 + e.height / 120), d), CONFIG.audio.farMaxDistance * 1.5));
+    ev.on('citydamage.crush', (e) => this.later(e.position, (p) => this.live()?.bang(p, Math.min(12, 3 + e.size * 0.25))));
+    ev.on('citydamage.down', (e) => this.later(e.position, (p) => this.sfx?.bigBoom(p, Math.min(60, 12 + e.height * 0.4), 'secondary'), CONFIG.audio.farMaxDistance * 1.5));
     ev.on('turbo', (e) => {
       this.turboEvt = e.on;
       const s = this.live();

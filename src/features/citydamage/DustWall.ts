@@ -23,11 +23,13 @@ void main() {
   mvPosition.xy += q;
   // puffs hugging the lens fade over the last metres (no hard quad edge slicing the view)
   float dist = -mvPosition.z;
-  vAlpha = aQ.x * smoothstep(0.4, 3.5, dist);
+  // fade puffs the camera is inside (they would cover the screen many layers deep: phone fill-rate)
+  vAlpha = aQ.x * smoothstep(0.4, 3.5, dist) * smoothstep(0.12 * aP.w, 0.4 * aP.w, dist);
   vSeed = aQ.y;
   vWarm = aQ.w;
   vSun = uSunView;
   gl_Position = projectionMatrix * mvPosition;
+  if (vAlpha < 0.003) gl_Position = vec4(0.0, 0.0, -2.0, 1.0); // fully faded: clipped, no fragments
   #include <fog_vertex>
 }`;
 

@@ -66,6 +66,9 @@ export class LotRec {
   wall = 0xb9b3a8;
   /** Chunks of its fracture set (ChunkMesh slots), roofs + tanks (RoofMesh slots). */
   nChunks = 0;
+  /** Waiting in the system's pending queue for activation / in the overkill ruin queue. */
+  pendingAct = false;
+  ruinQueued = false;
 
   constructor(set: SetRec, spec: LotSpec, ox: number, oz: number) {
     this.set = set;

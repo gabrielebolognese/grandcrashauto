@@ -803,9 +803,20 @@ export class LiveBuilding {
   private flushPhysics(): void {
     for (let L = 0; L < this.nL; L++) if (this.lDirty[L]) this.buildColliders(L);
     const fx = this.ctx.fx;
-    let dusts = 0;
+    let dusts = 0, glass = 0;
     for (let k = 0; k < this.dbN; k++) {
       const i = this.dbI[k];
+      if (this.mat[i] === M_GLASS && glass < 3) {
+        // storefront / curtain-wall bays burst into glass
+        glass++;
+        this.centre(i, _v);
+        try {
+          fx.glassShards(_v, 18);
+          if (glass === 1) this.ctx.events.emit('glassBreak', { position: _v, shattered: true });
+        } catch {
+          /* fx */
+        }
+      }
       const vx = this.dbV[k * 3], vy = this.dbV[k * 3 + 1], vz = this.dbV[k * 3 + 2];
       if (this.kind[i] === K_CORE) this.spawnCore(i, vx, vy, vz);
       else this.spawnPiece(this.sec[i], this.px[i], this.py[i], this.pz[i], this.sx[i], this.sy[i], this.sz[i], vx, vy, vz, this.dbHot[k], true);

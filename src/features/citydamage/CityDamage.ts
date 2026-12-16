@@ -14,7 +14,7 @@ import { LotRec, type SetRec } from './lots';
 import { citySet } from './cityset';
 import type { BuildingSetSpec, CityDamageStats, ICityDamage, SectionLike } from './types';
 
-const PENDING_CAP = 256;
+const PENDING_CAP = 512;
 const _p = new THREE.Vector3();
 const _p2 = new THREE.Vector3();
 
@@ -42,6 +42,9 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
   private offs: (() => void)[] = [];
   private ready = false;
   private cityTries = 0;
+  /** Intact lots hit so hard there is no point in a live phase (nukes past the live budget): rubble at ≤ N / frame. */
+  private ruinQ: LotRec[] = [];
+  private pendActs = 0;
   /** Office paper still drifting out of the dust after a building is down: ax, az, y, height, until, timer. */
   private paperJobs = new Float64Array(8 * 6);
 
@@ -131,6 +134,8 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
         height: H,
         parts,
         owner: lot,
+        // X01 already lists the start city's lots as targets ('buildings' source): no duplicates in lock cycling
+        noTarget: spec.name === 'city',
         onHit: (_h, hit) => this.onHit(lot, hit),
         onRestore: () => this.restoreLot(lot),
       });
@@ -182,10 +187,23 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     const frag = lot.fragile === 2 ? resistOf('glass', kind) : lot.fragile === 1 ? resistOf('brick', kind) : resistOf('concrete', kind);
     const est = base * f * Math.max(frag, resistOf('concrete', kind));
     if (!lot.live) {
+      if (lot.ruinQueued) return;
       const hp = CITY.hp;
       const minHp = lot.fragile === 2 ? Math.min(hp.storefront, hp.glass) : lot.fragile === 1 ? hp.brick : hp.concrete;
       if (est < minHp) return; // nothing would break: stay one cheap instance
       if (kind !== 'explosion' && est < CITY.activateDp) return;
+      // a nuke's city: past the live budget, obliterated buildings go straight to rubble (rate-limited)
+      const full = this.live.length + this.pendActs >= Math.max(1, CITY.live[this.level] ?? 6) || this.nPending >= PENDING_CAP;
+      if (full && !lot.pendingAct && est >= Math.min(CITY.overkill, this.nPending >= PENDING_CAP ? CITY.hp.core : Infinity)) {
+        lot.ruinQueued = true;
+        this.ruinQ.push(lot);
+        return;
+      }
+      if (this.nPending >= PENDING_CAP) return;
+      if (!lot.pendingAct) {
+        lot.pendingAct = true;
+        this.pendActs++;
+      }
     }
     if (this.nPending >= PENDING_CAP) return;
     const p = this.pending[this.nPending++];
@@ -249,7 +267,13 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     for (let k = 0; k < this.nPending; k++) {
       const p = this.pending[k];
       const lot = p.lot;
-      if (!lot || lot.ruined) continue;
+      if (!lot || lot.ruined) {
+        if (lot?.pendingAct) {
+          lot.pendingAct = false;
+          if (this.pendActs > 0) this.pendActs--;
+        }
+        continue;
+      }
       if (!lot.live) {
         if (acts >= maxActs) {
           // spread a big blast's city over a few frames
@@ -262,6 +286,10 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
           continue;
         }
         acts++;
+        if (lot.pendingAct) {
+          lot.pendingAct = false;
+          if (this.pendActs > 0) this.pendActs--;
+        }
         if (!this.activateLot(lot)) {
           // no room: a strong hit brings it down at once (dust + rubble), a weak one is lost
           if (p.hot >= CITY.hp.core) this.ruinLot(lot, true);
@@ -277,6 +305,18 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     }
     for (let k = kept; k < this.nPending; k++) this.pending[k].lot = null;
     this.nPending = kept;
+  }
+
+  private processRuins(): void {
+    const n = Math.max(1, CITY.ruinsPerFrame);
+    let done = 0;
+    while (this.ruinQ.length && done < n) {
+      const lot = this.ruinQ.shift()!;
+      lot.ruinQueued = false;
+      if (lot.ruined || lot.live) continue;
+      this.ruinLot(lot, true);
+      done++;
+    }
   }
 
   // ─────────────────────────────── activation / ruin / restore ───────────────────────────────
@@ -318,6 +358,10 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     }
     lot.live = b;
     this.live.push(b);
+    if (lot.pendingAct) {
+      lot.pendingAct = false;
+      if (this.pendActs > 0) this.pendActs--;
+    }
     try {
       lot.set.spec.hide(lot.id, true);
     } catch (err) {
@@ -376,7 +420,36 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
   /** LiveHost: the collapse reached the ground. */
   buildingDown(b: LiveBuilding): void {
     this.stats.collapsed++;
-    this.ruinLot(b.lot, true);
+    const lot = b.lot;
+    this.ruinLot(lot, true);
+    this.groundImpact(lot);
+  }
+
+  /** The mass hitting the ground: neighbours' fronts take a 'crush' hit, the camera a big shake. */
+  private groundImpact(lot: LotRec): void {
+    const o = this.ctx.origin.offset;
+    const cx = lot.ax - o.x, cz = lot.az - o.z;
+    const R = 0.5 * Math.hypot(lot.w, lot.d);
+    const I = CITY.impact;
+    try {
+      this.ctx.damage?.apply({
+        position: _p.set(cx, lot.y + 2, cz), radius: R * I.r, impulse: I.base + lot.top / Math.max(1, I.perH), kind: 'crush',
+        source: 'citydamage.collapse', sourceRef: lot,
+      });
+    } catch (err) {
+      reportError('[citydamage] ground impact failed', err);
+    }
+    const cam = this.ctx.engine.camera.position;
+    const d = Math.hypot(cam.x - cx, cam.y - lot.y, cam.z - cz);
+    const reach = Math.max(120, lot.top * 4);
+    if (d < reach) {
+      try {
+        this.ctx.cameraRig.shake(Math.min(1, 0.3 + lot.top / 150) * (1 - d / reach), 1.2);
+      } catch {
+        /* rig */
+      }
+    }
+    this.ctx.events.emit('vibrate', { pattern: [120, 60, 240] });
   }
 
   /** Rubble only (original hidden, no colliders, pile): a collapse's end, a budget bake or an instant collapse. */
@@ -528,8 +601,15 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     if (!near) {
       this.dust.clear();
       this.paperJobs.fill(0);
-      for (let k = 0; k < this.nPending; k++) this.pending[k].lot = null;
+      for (let k = 0; k < this.nPending; k++) {
+        const l = this.pending[k].lot;
+        if (l) l.pendingAct = false;
+        this.pending[k].lot = null;
+      }
       this.nPending = 0;
+      this.pendActs = 0;
+      for (const l of this.ruinQ) l.ruinQueued = false;
+      this.ruinQ.length = 0;
     }
   }
 
@@ -650,6 +730,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     if (!this.ready) return;
     if (!this.sets.has('city') && this.cityTries <= 120) this.tryCity();
     if (this.nPending > 0) this.processPending();
+    if (this.ruinQ.length) this.processRuins();
     for (let i = this.live.length - 1; i >= 0; i--) {
       try {
         this.live[i]?.frame(alpha, this.clock, dt);

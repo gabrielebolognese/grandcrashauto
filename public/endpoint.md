@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 93 · 2026-12-16
+Endpoint version: 94 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1616,6 +1616,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v94 · 2026-12-16:** Collapses now rumble, thud floor by floor and boom when they hit the ground; shop windows and glass towers burst into shards; a falling tower smashes its neighbours' shop fronts; a nuke turns every building it reaches into smoking rubble with dust walls. Try: city blast tallest floor 3 power 40, or blast nuke.
 
 - **v93 · 2026-12-16:** Chaos at Apocalypse now rains glowing embers and ash under the red sky and flashes an EMERGENCY ALERT; falling planes mark their crash site with a pulsing red ring; new chaos events: airport fuel-farm fire and building collapse. Try: chaos apocalypse, or open the game with ?chaos=all.
 

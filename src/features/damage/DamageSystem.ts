@@ -206,7 +206,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     const m = this.hash.gatherBox(ax - radius, az - radius, ax + radius, az + radius, c, 0, stamp, MAX_CANDS);
     for (let i = 0; i < m && out.length < 256; i++) {
       const h = c[i];
-      if (h._dead || !h.registered) continue;
+      if (h._dead || !h.registered || h.spec.noTarget) continue;
       const kind = TARGET_KIND[h.spec.kind];
       if (!kind) continue;
       if (h.closest(center.x, center.y, center.z, this.tmpA) > radius) continue;

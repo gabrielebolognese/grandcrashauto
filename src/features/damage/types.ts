@@ -53,6 +53,8 @@ export interface DestructibleSpec {
   resist?: Partial<Record<DamageKind, number>>; minAmount?: number; colliders?: number[];
   explodes?: { radius: number; impulse: number; delay?: [number, number]; ignite?: number };
   pushBody?: RAPIER.RigidBody; owner?: unknown; height?: number;
+  /** Not listed as an X01 weapon target by D01 (another target source already lists it: X01's city buildings). */
+  noTarget?: boolean;
   onHit(h: DestructibleHandle, hit: DamageHit): void;
   onPartDestroyed?(h: DestructibleHandle, part: number, hit: DamageHit): void;
   onDestroyed?(h: DestructibleHandle, hit: DamageHit | null): void;

@@ -29,7 +29,7 @@ export const CITY = defineFeatureConfig('citydamage', {
   /** End state: rubble pile footprint × foot, height clamp(h × hK, hMin, hMax), smoke s. */
   rubble: { foot: 1.15, hK: 0.12, hMin: 3, hMax: 18, smoke: 20 },
   /** Dust wall: grows to `grow` × footprint radius in `time` s. */
-  dust: { grow: 2.5, time: 4, puffs: { low: 64, medium: 128, high: 256 } as Record<string, number> },
+  dust: { grow: 2.5, time: 4, puffs: { low: 40, medium: 96, high: 220 } as Record<string, number> },
   /** Office paper drifting out of collapsing towers taller than this (m), for paperTime s. */
   paperMinH: 40,
   paperTime: 10,
@@ -40,6 +40,12 @@ export const CITY = defineFeatureConfig('citydamage', {
   chunks: { low: 1200, medium: 2500, high: 6000 } as Record<string, number>,
   /** Activations processed per frame (a nuke spreads its city over a few frames). */
   activationsPerFrame: 2,
+  /** A hit this strong (dp at the wall) on an intact building skips the live phase: straight to rubble + dust wall
+   *  (nukes, meteors), at most ruinsPerFrame per frame. */
+  overkill: 1400,
+  ruinsPerFrame: 2,
+  /** The ground impact of a collapse hits its neighbours: 'crush' dp ≈ (base + height / k) × 8 within footprint × r. */
+  impact: { base: 4, perH: 12, r: 1.7 },
   /** Camera shake per crush within this many building heights. */
   shakeReach: 2.5,
 });
