@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 211 · 2026-12-16
+Endpoint version: 212 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2905,34 +2905,62 @@ destruction beat: `biome force testgarden; teleport at 2000 -2500 agl 40; wait 4
 
 ### W04 · Giant-scale horizon
 
-What it is: **the world reaches to the horizon.** From a jet at 3 km you see 30–90 km: the land does not fade into a
-fog wall at the terrain view distance anymore, it continues as one low-poly **horizon ring** (same colours, biome
-tints, snow lines and seas as the near terrain) out to the **horizon distance**, and the air thickens with distance
-in the colour of the biome you are in (violet haze in the violet forest, ochre in the desert…). Seas are part of the
-ring: from 10 km up you see the coastlines and the far seas, not a hazy void. Tall things (peaks, giants: everything
-above ~1 km) always read through the haze as silhouettes.
+What it is: **the world reaches to the horizon, and everything big out there is real.** From a jet at 3 km you see
+30–90 km: the land no longer fades into a fog wall at the terrain view distance, it continues as one low-poly
+**horizon ring** (same colours, biome tints, snow lines and seas as the near terrain) out to the **horizon
+distance**, and the air thickens with distance in the colour of the biome you are in. Seas are part of the ring: from
+10 km up you see coastlines and far seas, not a hazy void. Tall things (above ~1 km) always read as silhouettes.
+
+**Giants** stand at real places, seeded (same seed = same giants): fly there and the silhouette sharpens into the low-poly
+model, then the full model with colliders (planes crash into canopies, cars bounce off mushroom caps). Hit one hard
+enough (bombs, missiles, a jumbo, `giant fell`) and it **falls**: a 3 km titan takes ~30 s, its crown sweeping the
+sky, then slams down with shock rings and a dust wall along the trunk, crushing what it lands on. **Giant dominoes:**
+any giant in its path is struck and starts to fall too. Crystal colossi, bone giants and icebergs **shatter**
+instead. Fallen / shattered giants stay down until Tab → World → Restore destruction (R doesn't restore them).
+
+| Giant | Biome (ring) | Height | Breaks |
+|---|---|---|---|
+| 🌳 Titan tree (canopy city glowing at night on 1 in 2) | titans (3, 300 km+) | 2–4 km | fell |
+| 🌠 Neon titan (glowing crown, cyan veins) | neontitan (3) | 1.4–2.8 km | fell |
+| 🍄 Giant mushroom (bouncy cap, glowing spots) | mushrooms (2, 120 km+) | 150–400 m | fell |
+| 💎 Crystal colossus | crystals (2) | 210–590 m | shatter |
+| 💀 Bone giant (skeleton, 2 km long) | bones (3) | 540–1260 m | shatter |
+| 🗿 Granite sentinel (rock needle) | alpine (1, 40 km+ north) | 500–1160 m | fell |
+| 🧊 Tabular iceberg (on the sea) | arctic (1) | 56–120 m | shatter |
+| ⬛ Monolith (glowing seams) | mega (3) | 0.9–2 km | fell |
 
 View distances (horizon distance = giants' far band + the ring's outer edge):
 
-| Quality | On the ground | At 3 km agl | Cap |
-|---|---|---|---|
-| low | 18 km | 36 km | 90 km |
-| medium | 30 km | 60 km | 90 km |
-| high | 60 km | 90 km | 90 km |
+| Quality | On the ground | At 3 km agl | Cap | Far giants drawn |
+|---|---|---|---|---|
+| low | 18 km | 36 km | 90 km | 60 (no mid band) |
+| medium | 30 km | 60 km | 90 km | 150 |
+| high | 60 km | 90 km | 90 km | 300 |
 
-(× (1 + agl / 3 km).) The detailed terrain tiles keep their own distance (≤ 9 km when flying); beyond them the ring.
+Bands per giant: near ≤ 2.5 km (full model, colliders ≤ 1.5 km), mid ≤ 10 km, far to the horizon; 300 m dithered
+cross-fades (no pop). At night glowing giants add a far glow point (canopy cities, neon crowns, mushrooms, crystals).
 
 | Command | Example / what it prints |
 |---|---|
-| `horizon` | the current horizon distance and the ring's last build (`horizon 30.0 km (auto…) · ring 2.0 km → 30 km (7296 tris)`) |
-| `horizon <km>` | override (2–250 km), e.g. `horizon 60` to film far vistas on medium quality |
-| `horizon auto` | back to quality × altitude |
+| `horizon` | the current horizon distance and the ring's last build |
+| `horizon <km>` / `horizon auto` | override (2–250 km), e.g. `horizon 60` for far vistas on medium / back to quality × altitude |
 | `horizon off` / `horizon on` | the part-3 look (land fades out at the view distance) / back |
+| `giants [n]` | the n nearest: `id  🌳 Titan tree · titans · 3.4 km NE (42°) · 3.1 km tall · standing` |
+| `giant fell <id \| nearest \| kind> [n\|e\|s\|w\|ne…]` | fells it (default: away from you), e.g. `giant fell nearest e`, `giant fell mushroom` |
+| `giant go <id \| nearest \| kind> [agl N]` | teleports in front of it, facing it, ~1/3 of its height up |
+| `giant info <id>` | one line about it |
+| `teleport giant.<id>` | Teleport → Places lists the 8 nearest giants as `giant.<id>` |
+| `fly jumbo target giant <id \| nearest>` | homing crash into it (aims at 60 % of its height) |
 
-`gca.json().features.giants` → `{ horizon, on, overrideKm, ring: { rIn, rMid, rOut, tris, builds } }`.
+Kinds for `<kind>`: titan, neon, mushroom, crystal, bone, sentinel, berg, monolith (or a biome key).
+Events: `giantFall { id, kind, position, height, dirX, dirZ }`, `giantImpact { position, length, energy }`.
+`gca.json().features.giants` → `{ horizon, on, overrideKm, ring, giants: { sites, near, mid, far, glow, colliders, falling, fallen, drawCalls, tris } }`.
 
-Filmable scene: "Ninety kilometres": `day; weather clear; horizon 90; fly jumbo at 0 -14000 agl 2500 heading n; wait 20`
-(the lakes and ridgelines of the north to the edge of the sky).
+Filmable scenes:
+- "Titan dominoes": `day; weather clear; biome go titans agl 900; wait 3; giants 5; giant fell nearest e; cam director; wait 35`
+- "Ninety kilometres": `day; weather clear; horizon 90; fly jumbo at 0 -14000 agl 2500 heading n; wait 20` (granite
+  needles of the alps rising out of the haze 40+ km north)
+- "Into the canopy": `time 17:30; biome go titans agl 1800; wait 3; fly jumbo target giant nearest`
 
 ### X01 · Weapons (fire, cycle, the wheel)
 
@@ -3104,6 +3132,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v212 · 2026-12-16:** Titan trees, giant mushrooms, crystal colossi, bone giants, granite needles in the alps, icebergs and monoliths now stand at real places out to the horizon; bomb one, ram it or type giant fell nearest e and it falls for ~30 s, knocking over every giant in its path. Try: biome go titans agl 900; wait 3; giant fell nearest e (or giants to list them)
 
 - **v211 · 2026-12-16:** New 'become back' swaps you into what you were just before, right where you are. Becoming something during a director shot now hands the camera straight back and sweeps it to your new body; the quick list (Y) pre-loads its tiles while you choose.
 

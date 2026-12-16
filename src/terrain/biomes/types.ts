@@ -199,11 +199,50 @@ export interface ClusterRule {
   parts: { model: string; at: [number, number]; yaw?: number; scale?: number }[];
 }
 
-/** W04 giants (titan trees, colossi, isles…). W04 narrows this (module augmentation); W03 only carries the data. */
+/**
+ * W04 giants (titan trees, colossi, bergs, monoliths…): one candidate per `cell` (jitter 0.7, salt 4000 + the global
+ * rule index), kept with `chance`, only where the site's biome is the rule's (dominant, or a border slot dithered by
+ * its weight), on dry land (or `on: 'sea'`), off highways and ≥ 1.5 km from the city / airport. `model` = a key of
+ * `GIANT_MODELS` (src/terrain/giants/models.ts; `registerGiantModel` adds yours). Everything but `model` defaults.
+ * Records are ABSOLUTE and deterministic from the seed (src/terrain/giants/gen.ts).
+ */
 export interface GiantRule {
   model: string;
+  /** Separate models for the mid / far bands (default: the model with fewer segments / no minor parts). */
+  mid?: string;
+  far?: string;
+  /** Candidate cell (m, default 3000). */
   cell?: number;
+  /** Chance per cell (default 0.5). */
   chance?: number;
+  /** Uniform scale range (× the model, default [1, 1]). */
+  scale?: [number, number];
+  /** Height at scale 1 (m, default the model's). */
+  height?: number;
+  /** Footprint radius at scale 1 (m, default the model's). */
+  radius?: number;
+  /** Altitude above the ground (m): floating isles / ceilings. */
+  float?: [number, number];
+  /** Extra placement test (g = the site, h = ground height, ny = normal Y). */
+  accept?(g: GenSample, h: number, ny: number): boolean;
+  segments?: number;
+  /** Colliders near the player (≤ 1.5 km): per part ('segments', default) or none. */
+  collider?: 'segments' | 'hull' | 'box' | 'trimesh' | 'none';
+  /** How it breaks when its HP is gone: fell (rigid topple, ~30 s for 3 km), collapse, shatter, none. */
+  breaks?: 'fell' | 'collapse' | 'shatter' | 'none';
+  /** D01 HP of the giant (a jumbo at 250 m/s ≈ 15,000; default 100,000). */
+  hp?: number;
+  /** Restitution of its colliders (Max combine: a jumbo bounces off a mushroom cap). */
+  bounce?: number;
+  /** Night glow point colour (one instanced point per giant, seen to the horizon). */
+  glow?: Hex;
+  /** Share of sites that glow (default 1: canopy cities on 1 titan in 2 → 0.5). */
+  glowShare?: number;
+  shape?: 'point' | 'wall';
+  /** Where it stands: dry land (default), the sea (bergs: base at y = 0), or either. */
+  on?: 'land' | 'sea' | 'any';
+  /** Max ground slope under the footprint (rise / run, default 0.5). */
+  slope?: number;
   [k: string]: unknown;
 }
 /** S01 / W05 structure contract (W05 types.ts adopts it). Carried as data until W05 lands. */

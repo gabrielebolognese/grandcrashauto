@@ -11,6 +11,14 @@ declare module '../core/events' {
     ringChanged: { ring: number; prev: number };
     /** W03: the world was forced into one biome (key '' = back to normal), with or without the reality wave. */
     biomeForced: { key: string; name: string; wave: boolean };
+    /**
+     * W04: a giant starts to fall (felled by damage, `giant fell`, or struck by another falling giant: dominoes).
+     * id = display id, kind = model key ('titanTree'…), position = its base (LOCAL, shared temp: copy it), height m,
+     * horizontal fall direction. F03's director / F11's rumble pick it up.
+     */
+    giantFall: { id: string; kind: string; position: import('three').Vector3; height: number; dirX: number; dirZ: number };
+    /** W04: a felled giant hit the ground (or shattered): LOCAL position of the impact (mid-trunk), length m, energy (J-ish). */
+    giantImpact: { position: import('three').Vector3; length: number; energy: number };
   }
 }
 

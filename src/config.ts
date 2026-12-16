@@ -1673,6 +1673,27 @@ export const CONFIG = {
       tallMaxHaze: 0.82,
       altFalloff: 4000,
     },
+    // W04 · giants (src/terrain/giants): bands near ≤ near m (full model), mid ≤ mid m (none on low: far → near at
+    // lowNear), far ≤ the horizon (capped per quality, nearest-and-biggest first), dithered cross-fades `fade` m wide.
+    // Colliders + D01 within colliderRadius m of the player (≤ maxColliders parts). Falls: rigid-rod topple
+    // θ'' = (3g/2L)·sinθ from θ0 / ω0 (3 km ≈ 30 s), ≤ maxFalling at once (dominoes queue), crush samples every
+    // crushEvery s while the crown sweeps low; a big landing within impactSlowmo.within m dips time to .scale.
+    giants: {
+      on: true,
+      near: 2500,
+      mid: 10000,
+      lowNear: 2000,
+      fade: 300,
+      farCap: { low: 60, medium: 150, high: 300 } as Record<string, number>,
+      colliderRadius: 1500,
+      colliderDrop: 1800,
+      maxColliders: 60,
+      glowPx: 0.0028,
+      jobEvery: 1500,
+      refreshMove: 120,
+      fall: { theta0: 0.035, omega0: 0.025, gravityMul: 1, maxFalling: 2, crushEvery: 0.3 },
+      impactSlowmo: { scale: 0.45, seconds: 1.6, within: 6000 },
+    },
     lake: { cell: 3200, chance: 0.55, maxLevel: 2500 as number }, // O01: lakes at any height 4 … maxLevel m
     // O01 · harbours (src/terrain/gen/harbour.ts): one candidate per cell on a straight open coast, basin dredged
     harbour: { cell: 8000, chance: 0.45, berthsMin: 2, berthsMax: 6, berthLen: 90, depth: 20, cityClear: 6000 },

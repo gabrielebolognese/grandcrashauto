@@ -578,3 +578,148 @@ roughnessFactor = mix(roughnessFactor, 0.75, rvFoam);`,
   });
   return mat;
 }
+
+// ─────────────────────────────── W04 · giants ───────────────────────────────
+
+/** Per-band uniforms of a giant material (fade window + which half of the dither it draws). */
+export interface GiantBandUniforms {
+  /** x..y fade in, z..w fade out (instance distance to the camera, m). */
+  uGBand: { value: THREE.Vector4 };
+  /** 0 = draws dither cells t < fade, 1 = t > 1 − fade (the complementary band of a cross-fade). */
+  uGDither: { value: number };
+}
+
+/**
+ * W04 giants: one program for every band and every giant type (instanced, vertex + instance colours, flat facets).
+ * Each band's material has its own fade window: an instance fades in / out over 300 m by DITHERED alpha (complementary
+ * Bayer cells between two bands, so the cross-fade never shows both or neither: no pop), `aInst.x` = 1 forces full
+ * visibility (falling giants live in the near band at any distance). Night: emissive = vertex colour × aGlow ×
+ * aInst.y (canopy cities, neon veins, mushroom spots). Far squash + the shared aerial perspective (horizon haze).
+ */
+export function createGiantMaterial(band: GiantBandUniforms): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, fog: false });
+  mat.name = 'terrain.giant';
+  chain(mat, 'terrain-giant-v1', (shader) => {
+    shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
+    shader.uniforms.uGBand = band.uGBand;
+    shader.uniforms.uGDither = band.uGDither;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute float aGlow;
+attribute vec2 aInst;
+uniform vec4 uGBand;
+uniform vec4 uTHaze;
+${FAR_SQUASH_PARS}
+varying float vGlow;
+varying float vFade;`,
+      )
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow * aInst.y;');
+    addHaze(
+      shader,
+      /* glsl */ `
+{
+  #ifdef USE_INSTANCING
+    vec3 gip = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
+  #else
+    vec3 gip = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  #endif
+  float gd = length(gip.xz - cameraPosition.xz);
+  vFade = aInst.x > 0.5 ? 1.0 : smoothstep(uGBand.x, uGBand.y, gd) * (1.0 - smoothstep(uGBand.z, uGBand.w, gd));
+  if (uTHaze.z > 0.5 && vTDist > uTSquash.x) gl_Position = projectionMatrix * farSquash(mvPosition);
+}
+`,
+    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uGDither;
+varying float vGlow;
+varying float vFade;
+const float G_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);`,
+      )
+      .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+if (vFade < 0.999) {
+  vec2 gq = mod(floor(gl_FragCoord.xy), 4.0);
+  float gt = (G_BAYER[int(gq.x) + int(gq.y) * 4] + 0.5) / 16.0;
+  if (uGDither > 0.5) gt = 1.0 - gt;
+  if (gt >= vFade) discard;
+}`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+totalEmissiveRadiance += vColor.rgb * vGlow * (0.12 + 2.2 * smoothstep(0.15, 0.75, uNight));
+#endif`,
+      );
+  });
+  return mat;
+}
+
+/**
+ * W04 · far glow points: ONE instanced draw for every glowing giant (canopy cities, neon titans, glowing mushrooms,
+ * crystals): camera-facing additive discs that keep ≥ 2.5 px at any distance (seen to the horizon), visible at night
+ * (a faint shimmer at dusk), twinkling. Squashed like the giants (centre and size by the same ratio).
+ */
+export function createGiantGlowMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'terrain.giantGlow',
+    uniforms: {
+      uNight: GLOBAL_UNIFORMS.uNight,
+      uTime: GLOBAL_UNIFORMS.uTime,
+      uTSquash: TERRAIN_UNIFORMS.uTSquash,
+      uTHaze: TERRAIN_UNIFORMS.uTHaze,
+      uPx: { value: 0.0015 },
+    },
+    vertexShader: /* glsl */ `
+uniform float uNight;
+uniform float uTime;
+uniform float uPx;
+uniform vec4 uTHaze;
+${FAR_SQUASH_PARS}
+varying vec2 vUv;
+varying vec3 vCol;
+varying float vA;
+void main() {
+  vUv = position.xy * 2.0;
+  #ifdef USE_INSTANCING_COLOR
+    vCol = instanceColor;
+  #else
+    vCol = vec3(1.0);
+  #endif
+  vec4 c = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+  float d = length(c.xyz);
+  float size = max(length(instanceMatrix[0].xyz), d * uPx);
+  float k = 1.0;
+  if (uTHaze.z > 0.5 && d > uTSquash.x) {
+    vec4 cs = farSquash(c);
+    k = length(cs.xyz) / d;
+    c = cs;
+  }
+  float ph = fract(instanceMatrix[3].x * 0.0013 + instanceMatrix[3].z * 0.0007);
+  vA = smoothstep(0.12, 0.6, uNight) * (0.75 + 0.25 * sin(uTime * (1.1 + ph * 2.0) + ph * 40.0));
+  c.xy += position.xy * size * k;
+  gl_Position = projectionMatrix * c;
+  if (vA < 0.003) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+}`,
+    fragmentShader: /* glsl */ `
+varying vec2 vUv;
+varying vec3 vCol;
+varying float vA;
+void main() {
+  float r = length(vUv);
+  float a = (exp(-r * r * 9.0) * 0.9 + exp(-r * r * 2.5) * 0.25) * vA;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(vCol * a * 2.2, a);
+}`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+}

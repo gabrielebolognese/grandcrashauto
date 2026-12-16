@@ -34,6 +34,9 @@ const NO_SURGES: RiverSurge[] = [];
 const RIVER_TINT = new THREE.Color(0.9, 1.0, 0.86);
 import type { RiverBlockData } from './gen/riverStrip';
 import { HorizonRing } from './HorizonRing';
+import { Giants, type GiantsApi } from './giants/Giants';
+import type { GiantsBlock } from './giants/gen';
+import { resetGiantCaches } from './giants/gen';
 import { horizonDistance } from './horizon';
 import { SpireSeam } from './Seam';
 import type { SeamBlockData } from './gen/seam';
@@ -62,6 +65,8 @@ export class Terrain implements ITerrain {
   private lastFocusAbs = { x: NaN, y: 0, z: NaN };
   private touchV = new THREE.Vector3();
   private ring!: HorizonRing;
+  /** W04: giants on the horizon (3 bands, colliders, falls). */
+  private giantsRT: Giants | null = null;
   /** W04: horizon distance (m) this frame (quality × altitude, `horizon <km>` override). */
   private horizonM = 30000;
   private features!: Features;
@@ -103,7 +108,7 @@ export class Terrain implements ITerrain {
   private nearCache = new Map<string, { frame: number; w: number }>();
   private nearMix = newBiomeMix();
   /** decaying per-section maxima (ms) for profiling */
-  private prof: Record<string, number> = { pump: 0, select: 0, upload: 0, vis: 0, colliders: 0, scatter: 0, ring: 0, features: 0 };
+  private prof: Record<string, number> = { pump: 0, select: 0, upload: 0, vis: 0, colliders: 0, scatter: 0, ring: 0, giants: 0, features: 0 };
   private profT = 0;
   private tick(name: string): void {
     const t = performance.now();
@@ -156,6 +161,15 @@ export class Terrain implements ITerrain {
 
     const scene = ctx.engine.scene;
     scene.add(this.tiles.mesh, this.ring.mesh, this.scatter.group, this.features.group);
+    // W04: giants (records from the workers, ABSOLUTE; the group is flagged noOriginShift, matrices rebuilt)
+    try {
+      this.giantsRT = new Giants(ctx, this.pool);
+      scene.add(this.giantsRT.group);
+      this.giantsRT.warm();
+    } catch (err) {
+      console.error('[terrain] giants failed to start', err);
+      this.giantsRT = null;
+    }
     this.rivers = new Rivers(scene, this.pool, river); // O01: river water strips (worker 'river' jobs)
     this.wave = new RealityWave();
     scene.add(this.wave.mesh);
@@ -169,6 +183,7 @@ export class Terrain implements ITerrain {
     ctx.events.on('damage.restored', () => {
       this.scatter.restoreAll();
       this.scatterCols.clear();
+      this.giantsRT?.restoreAll(); // W04: felled / shattered giants stand again (R doesn't restore them)
     });
     // W03-b: contact forces on scatter colliders (trees, houses, crystals…): breaks and bounces after the step
     ctx.events.on('contact', (e) => {
@@ -188,6 +203,7 @@ export class Terrain implements ITerrain {
       this.rivers?.shift(delta.x, delta.z);
       this.focus.x -= delta.x;
       this.focus.z -= delta.z;
+      this.giantsRT?.onOriginShift();
     });
     ctx.events.on('qualityChanged', () => this.scatter.applyQuality());
     this.ready = true;
@@ -241,6 +257,7 @@ export class Terrain implements ITerrain {
     this.suspended = on;
     this.tiles.mesh.visible = !on;
     this.ring.mesh.visible = !on;
+    this.giantsRT?.setSuspended(on);
     this.scatter.group.visible = !on;
     this.features.setEnabled(!on);
     this.seam.setHidden(on);
@@ -341,6 +358,8 @@ export class Terrain implements ITerrain {
     this.tick('scatter');
     this.ring.update(camX, camZ, this.viewDist, this.horizonM);
     this.tick('ring');
+    this.giantsRT?.update(dt, camX, camZ, fx, fz, this.horizonM);
+    this.tick('giants');
     this.features.update(dt, camX, camZ);
     // O01: lakes wear the ocean palette (turquoise by day, ink at night, the biome's water tint); rivers a greener mix
     if (this.lakeMat) this.lakeMat.color.copy(WATER_COLORS.mid).lerp(WATER_COLORS.deep, 0.35);
@@ -357,6 +376,7 @@ export class Terrain implements ITerrain {
     else if (type === 'chunk') this.colliders.onChunk(data as ChunkData, key);
     else if (type === 'scatter') this.scatter.onScatter(data as ScatterData, key);
     else if (type === 'ring') this.ring.onRing(key, data as RingMesh, off.x, off.z);
+    else if (type === 'giants') this.giantsRT?.onBlock(key, data as GiantsBlock);
     else if (type === 'seam') this.seam.onBlock(key, data as SeamBlockData);
     else if (type === 'river') {
       // O01: river strips (stale generations of a forced biome are dropped)
@@ -749,9 +769,11 @@ export class Terrain implements ITerrain {
     } else B.forceWave.radius = -1;
     // everything that depends on the mapping: worker config, main-thread caches, the distant ring, lakes, finds
     resetHeightCaches();
+    resetGiantCaches();
     this.pool.reconfigure();
     this.scatter.newGeneration();
     this.ring.invalidate();
+    this.giantsRT?.invalidate();
     this.features.clearLakes();
     this.rivers?.clear(); // O01: dry biomes have no rivers
     this.findCache.clear();
@@ -861,6 +883,11 @@ export class Terrain implements ITerrain {
     return this.ready ? this.seam.stats : null;
   }
 
+  /** W04: giants on the horizon (null before init / when they failed to start). */
+  get giants(): GiantsApi | undefined {
+    return this.giantsRT ?? undefined;
+  }
+
   /** W04: the horizon distance (m) this frame: giants' far band + the horizon ring's outer edge. */
   get horizon(): number {
     return this.horizonM;
@@ -939,6 +966,8 @@ export class Terrain implements ITerrain {
       field: { ...FIELD_STATS, uniformRate: +FIELD_STATS.uniformRate.toFixed(3) },
       biome: this.curBiome >= 0 ? { key: this.here.key, weight: +this.here.weight.toFixed(2), ring: this.curRing } : null,
       seam: { ...this.seam.stats },
+      horizon: { distance: Math.round(this.horizonM), ring: { ...this.ring.stats } },
+      giants: this.giantsRT ? { ...this.giantsRT.stats } : null,
       suspended: this.suspended,
       far: Math.round(this.ctx.engine.camera.far),
     };
@@ -951,6 +980,7 @@ export class Terrain implements ITerrain {
     this.scatterCols?.dispose();
     this.scatter?.dispose();
     this.ring?.dispose();
+    this.giantsRT?.dispose();
     this.features?.dispose();
     this.rivers?.dispose();
     this.seam?.dispose();

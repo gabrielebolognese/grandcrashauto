@@ -6,6 +6,7 @@ import { buildSeamBlock } from './gen/seam';
 import { buildTile } from './gen/tile';
 import { resetHeightCaches } from './gen/height';
 import { buildRiverBlock } from './gen/riverStrip';
+import { giantsAround, resetGiantCaches } from './giants/gen';
 
 /**
  * Terrain generation worker (Vite module worker). Pure generation code only; results are transferred back.
@@ -20,7 +21,8 @@ type Msg =
   | { type: 'scatter'; id: number; cx: number; cz: number }
   | { type: 'ring'; id: number; cx: number; cz: number; rIn: number; rMid: number; rOut: number; segments: number; rings: number; outerRings: number }
   | { type: 'seam'; id: number; b: number; blk: number }
-  | { type: 'river'; id: number; cx: number; cz: number };
+  | { type: 'river'; id: number; cx: number; cz: number }
+  | { type: 'giants'; id: number; cx: number; cz: number; radius: number };
 
 const scope = self as unknown as {
   postMessage(msg: unknown, transfer?: Transferable[]): void;
@@ -56,6 +58,7 @@ scope.onmessage = (e) => {
         const cfg = CONFIG as unknown as Record<string, Record<string, unknown>>;
         if (m.terrain) assignDeep(cfg.terrain, m.terrain as Record<string, unknown>);
         resetHeightCaches();
+        resetGiantCaches(); // W04: giant sites depend on the biome mapping
         return;
       }
       case 'tile': {
@@ -82,6 +85,12 @@ scope.onmessage = (e) => {
         // O01: river water strips of one block (cx, cz = block indices)
         const r = buildRiverBlock(m.cx, m.cz, seed);
         scope.postMessage({ type: 'river', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.river.buffer, r.flow.buffer, r.index.buffer, r.line.buffer]);
+        return;
+      }
+      case 'giants': {
+        // W04: every giant within the horizon of a 1 km-snapped centre (ABSOLUTE records)
+        const r = giantsAround(m.cx, m.cz, m.radius, seed);
+        scope.postMessage({ type: 'giants', id: m.id, ms: performance.now() - t0, data: r }, [r.recs.buffer]);
         return;
       }
       case 'ring': {
