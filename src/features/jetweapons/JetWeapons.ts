@@ -446,7 +446,7 @@ export class JetWeapons implements FeatureSystem {
   private announce(count: number, wings: boolean): void {
     const { ctx } = this;
     const p = ctx.planes.state.position;
-    ctx.fx.flash?.(p.x, p.y - 2, p.z, 7, 0.3, 90);
+    ctx.fx.flash?.(p.x, p.y - 2, p.z, 7, 3.3, 90); // decay = a rate (1/s)
     this.w?.sound.shot('thump', p, 0.5);
     const e = this.flareEv;
     e.position.copy(p);

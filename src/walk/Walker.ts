@@ -790,7 +790,9 @@ export class Walker implements IWalker {
         wv.z = approach(wv.z, 0, 8 * dt);
         mx = mz = 0;
       }
-      const speed = (inp.run ? W.run : W.walk) * W.outsideMul * (this.inWater ? 0.5 : 1);
+      // T7 hook (X03): a heavy gun firing on foot (the minigun) slows the walker (ctx.weapons.moveK, 1 = none)
+      const gunK = this.ctx.weapons?.moveK ?? 1;
+      const speed = (inp.run ? W.run : W.walk) * W.outsideMul * (this.inWater ? 0.5 : 1) * gunK;
       if (this.landStage === 0) {
         wv.x = approach(wv.x, mx * speed, W.accel * dt);
         wv.z = approach(wv.z, mz * speed, W.accel * dt);

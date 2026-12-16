@@ -40,7 +40,7 @@ export interface WeaponDef {
   };
   /** 'cam' (P03 bombs): ALT held = the BOMB CAM rides the last bomb (the jet feature drives it). 'mark' (X02 bunker
    * buster): ALT held = designate a point (the weapon's feature draws and keeps the mark). */
-  alt: 'zoom' | 'lock' | 'charge' | 'detonate' | 'none' | 'cam' | 'mark';
+  alt: 'zoom' | 'lock' | 'charge' | 'detonate' | 'none' | 'cam' | 'mark' | 'spin';
   mag: number;
   reloadS: number;
   /** X02 tube racks: the magazine refills ONE round every reloadS (each tube on its own) instead of all at once;
@@ -107,6 +107,9 @@ export interface WeaponDef {
     upBias?: number;
   };
   lock?: LockSpec;
+  /** X03 guns: how GunCore fires and draws this gun (calibre, casings, model, spin-up…). Hitscan guns with it go
+   * through GunCore (seeded spread, delayed hits, ricochets, decals); every `bullet` impact uses its impact fx. */
+  gun?: GunSpec;
   aim?: AimMode;
   /** Tracer / glow colour (0xRRGGBB). */
   color?: number;
@@ -121,6 +124,28 @@ export interface WeaponDef {
   /** X04: a live counter shown instead of the magazine on the chip / the phone WEAPON button ('7/10' charges out).
    * Return the SAME string while nothing changed (it is read every frame). */
   counter?: () => string | null;
+}
+
+/** X03 · a gun's look and feel (GunCore, src/features/guns). */
+export interface GunSpec {
+  /** Calibre (mm): muzzle flash, bullet hole and casing sizes. */
+  calibre: number;
+  /** After dark a tracer every n rounds instead of projectile.tracerEvery (minigun: 1 = a solid river). */
+  nightTracerEvery?: number;
+  /** Brass ejected to the host's right / left / down, or none (jets throw theirs overboard: none). */
+  casings?: 'right' | 'left' | 'down' | 'none';
+  /** Soft auto-aim (deg): shots bend up to this toward the lock / the target nearest the aim ray. */
+  autoAimDeg?: number;
+  /** Walking speed × this while firing on foot (minigun 0.6). */
+  moveK?: number;
+  /** Barrel spin-up (s, minigun): FIRE or ALT spins it up; shots start at 35 % and reach full rate at 100 %. */
+  spinUpS?: number;
+  /** Spin-down time (s) once both are released. */
+  spinDownS?: number;
+  /** Visible model on hosts that have one: 'hood' (car hood pair), 'minigun' / 'rifle' (held on foot). */
+  model?: 'hood' | 'minigun' | 'rifle' | 'none';
+  /** ALT on a hood gun: zoom FOV × this (1.6× look-ahead = 0.625). */
+  zoomFov?: number;
 }
 
 /** X04: a sticky projectile touched something (a REUSED object: copy what you keep). Positions LOCAL. */
@@ -244,6 +269,8 @@ export interface SlotState {
   reloadT: number;
   heat: number;
   cooldownT: number;
+  /** X03 spin-up guns: barrel spin 0..1. */
+  spin?: number;
 }
 
 export interface Loadout {
@@ -308,6 +335,29 @@ export interface DamageRequest {
   collider?: number;
   dir?: THREE.Vector3;
   normal?: THREE.Vector3;
+  /** X03: damage points for D01 instead of the def's hit.dp (ricochets: half). */
+  dp?: number;
+}
+
+/**
+ * X03 · GunCore's hook into X01 (`Weapons.guns`, set by the guns feature). X01 keeps the trigger, magazines, heat and
+ * mounts; GunCore fires hitscan guns, owns every bullet impact's look and draws its rounds into X01's tracer mesh.
+ */
+export interface GunHook {
+  /** Fire one round of a hitscan gun from mount `m` (its world muzzle `muzzle`), aimed along `dir` (unit, unjittered). */
+  shoot(def: WeaponDef, host: WeaponHost, m: WeaponMount, muzzle: THREE.Vector3, dir: THREE.Vector3, power: number, target: WeaponTarget | null): void;
+  /** Muzzle flash + smoke + casings of one shot from mount m (ballistic guns: P03 cannons). */
+  muzzle(def: WeaponDef, host: WeaponHost, m: WeaponMount, muzzle: THREE.Vector3, dir: THREE.Vector3): void;
+  /** Seeded spread for guns X01 fires itself (ballistic rounds): jitter `dir` inside the def's cone (in place). */
+  jitter(def: WeaponDef, dir: THREE.Vector3): void;
+  /** The look of a bullet impact (X01 damage() calls it after D01): fx by material, holes, ricochets, breaches. */
+  impactFx(req: DamageRequest, def: WeaponDef | undefined, host: WeaponHost | null | undefined, tagKind: string | null, material: string | null): void;
+  /** Draw the in-flight rounds into X01's tracer mesh (between its begin / end). */
+  render(t: { streak(hx: number, hy: number, hz: number, dx: number, dy: number, dz: number, len: number, width: number, r: number, g: number, b: number): void; sprite(x: number, y: number, z: number, size: number, r: number, g: number, b: number, rot?: number): void }, now: number, alpha: number, night: number): void;
+  /** The host draws its own barrels (X01 skips its glow sprites there). */
+  hasModel(host: WeaponHost): boolean;
+  /** Pending hits, ricochets (Reset / Become). */
+  clear(): void;
 }
 
 export interface IWeapons extends GameSystem {
@@ -344,6 +394,8 @@ export interface IWeapons extends GameSystem {
   readonly lastSeq?: number;
   /** X04: a throw being held right now: 0..1 of its hold time (-1 = none). */
   readonly throwCharge?: number;
+  /** X03: walking speed multiplier while a heavy gun fires on foot (1 = none). */
+  readonly moveK?: number;
 }
 
 // ── ctx.weapons (Z00 rule: optional member by module augmentation, consumers call ctx.weapons?.…) ──

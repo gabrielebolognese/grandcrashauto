@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 417 · 2026-12-16
+Endpoint version: 418 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -332,7 +332,7 @@ want to cut it short.
 
 | Command | Effect |
 |---|---|
-| `weapon rocket` · `weapon list` · `weapon next` | pick a weapon of what you control: `mg rocket minigun homing grenadeLauncher stickyBomb laser bomb` |
+| `weapon rocket` · `weapon list` · `weapon next` | pick a weapon of what you control: `mg rocket minigun homing grenadeLauncher stickyBomb laser bomb` · X03 guns: `twinMg` (car hood pair) `heliGun` (see `guns`) |
 | `trigger 2` · `trigger tap` · `trigger alt 1.5` · `trigger both 1.4` | hold FIRE 2 s · one shot · hold ALT (zoom / lock / detonate) · FIRE + ALT = everything at once |
 | `aim nearest car` · `aim nearest plane` · `aim #3` · `aim X Y Z` · `aim off` | point every weapon at a target / point, until `aim off` |
 | `loadout car mg,rocket,homing` | the weapons of a host (car, plane, foot, …) |
@@ -5480,6 +5480,52 @@ dive; `bustercam off` to film it from the car instead).
 Scene "rear launch": `car; teleport highway; wait 3; gas 6; wait 2; rearlaunch; wait 4` (spawn something behind
 first, e.g. `truck convoy` and drive past it, or let traffic follow you).
 
+### X03 · Guns (twin hood guns, minigun, ricochets, breaches)
+
+Guns you can hold down forever. In a car, **two machine guns pop out of the hood**, track the crosshair and chatter in
+alternation (brass bounces off the hood and stays behind on the road). On foot, the **minigun** whirs up for half a
+second, then pours 40 rounds a second (every round a tracer after dark: a river of orange light; you walk at 60 %
+while it fires). Barrels glow orange as they heat up; an overheated gun stays locked until the glow fades.
+
+Every round finds what it hits and goes through the destruction core (`damage.apply({kind:'bullet', collider})`):
+sparks on metal, dust and chips on stone, glittering shards from glass and from facade windows (each window bursts
+once, then shows a crack star), tiny splashes on water, people knocked over as ragdolls (no blood), bullet holes that
+stay in walls and roads for 30 s. Rounds that hit metal or stone at a grazing angle (< 20°) **ricochet** with a whine
+and a spark streak; 30 % of them fly on and hit something else. **3 s of fire on one spot of a wall punches a breach**
+(chunks fly, dust, a crunch): a minigun cuts a hole clean through. Hold fire on a fuel tanker and it leaks, burns and
+goes up (V05).
+
+| id | on | rate | damage / push | spread | range | overheats after | notes |
+|---|---|---|---|---|---|---|---|
+| `twinMg` | car, truck | 2 × 12 /s (alternating) | 8 / 700 | 0.5° | 900 m | 8 s | hood pair, 4° nudge toward the target nearest the aim; ALT = 1.6× zoom |
+| `mg` | everything | 12 /s | 8 / 600 | 0.6° | 900 m | 8 s | on a car it fires from the hood pair, on foot a light MG |
+| `minigun` | foot, hero, heli, plane, ship | 40 /s (0.5 s spin-up) | 6 / 500 | 1.2° | 800 m | 12 s | ALT = spin up without firing (next burst starts at full rate) |
+| `heliGun` | heli, AI, turrets | 15 /s | 20 / 2500 | 0.4° | 1500 m | 10 s | heavy rounds |
+| `cannon20/25/30` | jets (P03) | 50 / 33 / 20 /s | 6 / 9 / 16 | 0.25° | 2000 m | 6 s | ballistic rounds; impacts, flashes and holes are the guns' |
+
+Spread comes from a seeded sequence per weapon: the same burst lands the same way twice (`guns seed` restarts it).
+
+| Command | Effect |
+|---|---|
+| `weapon twinMg` · `weapon minigun` · `weapon mg` | pick a gun (the car starts on the twin hood guns, on foot on the minigun) |
+| `trigger 6` · `trigger alt 0.6` then `trigger 4` | hold fire 6 s · spin the minigun up first, then pour |
+| `aim nearest car` · `aim nearest building` · `aim X Y Z` | point the guns (the hood pair visibly turns) |
+| `guns setup` · `guns setup foot night` | TRY IT: you on foot on a rooftop over a road, a fuel tanker below, the minigun in your hands (night = after dark) |
+| `guns setup car` | in a car, twin hood guns aimed at the nearest building (then `trigger 4`) |
+| `guns setup ricochet` | the hood guns at the road 35 m ahead: grazing rounds skip off with sparks and whines |
+| `guns info` | the logs: rounds, hits by material, ricochets (+ carried on), breaches, windows burst, glass (D06 vs fallback shards), people hit, brass, holes, heat, spin, the last `damage.apply` (kind + collider handle) |
+| `guns clear` · `guns seed` | remove brass + holes · restart the spread sequences |
+
+`gca.json().features.guns` = the `guns info` object. Events: `weaponHit {kind:'ricochet'}` (the whine), `guns.breach`
+`{position, weapon}`.
+
+Scene "minigun night" (~15 s): `guns setup foot night; wait 3; trigger alt 0.6; wait 0.6; aim nearest building;
+trigger 8; wait 8; aim nearest car; trigger 5` (tracer river into a facade, windows bursting floor after floor, brass
+raining on the roof, then the tanker).
+
+Scene "hood guns" (~8 s): `guns setup car; wait 1.5; trigger 4; wait 4; guns setup ricochet; trigger 3` (the pair
+pops out of the hood, sweeps the wall, then sparks skip along the road).
+
 ### X04 · Bombs & explosives (stick it, place it, throw it, drop it, press one button)
 
 Four charges in the weapon wheel (every controllable: car, truck, ship, plane, jet, heli, on foot, hero) plus the
@@ -5687,6 +5733,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v418 · 2026-12-16:** In a car two machine guns pop out of the hood and track your crosshair (J / left mouse; cars start on them). On foot the minigun whirs up (hold I / right mouse to spin) and pours tracers. Rounds leave holes, burst facade windows, ricochet off metal with sparks, and 3 s on one wall spot punches a breach. Try: Tab > Weapons > Guns > Minigun on a rooftop.
 
 - **v417 · 2026-12-16:** Ascend forms polish: the street only splits where he stands on the ground (not on car roofs or decks), no tree blast on low quality, forms refuse politely while riding or carrying a plane; hero form violet quiet sets a form without the cinematic (bookmarks use it).
 

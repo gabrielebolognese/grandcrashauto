@@ -250,7 +250,7 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
   private launchFx(def: WeaponDef, host: WeaponHost, p: THREE.Vector3, d: THREE.Vector3, k: number): void {
     const { ctx } = this;
     const w = this.w!;
-    ctx.fx.flash?.(p.x, p.y, p.z, 14 * k, 0.1, 12 * k);
+    ctx.fx.flash?.(p.x, p.y, p.z, 14 * k, 10, 12 * k); // decay = a rate (1/s)
     ctx.fx.smoke(p, 0.25 * k);
     _s.copy(p).addScaledVector(d, -2.4 * Math.max(1, k));
     ctx.fx.smoke(_s, 0.45 * k);
@@ -652,7 +652,7 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
       // kinematic traffic in the carpet gets thrown too (merged blasts skip the legacy explosion event); every rocket
       // gets its own pop of light even when X01 merged its fireball into its pair's
       this.ctx.features.traffic?.blast(p, 6, CM.salvo.traffic);
-      this.ctx.fx.flash?.(p.x, p.y + 1.2, p.z, 9, 0.09, 9);
+      this.ctx.fx.flash?.(p.x, p.y + 1.2, p.z, 9, 11, 9); // decay = a rate (1/s)
       this.ctx.fx.sparks(p, UP, 0.8);
     } else if (weapon === 'bunkerBuster') {
       const L = this.log.buster;
@@ -782,7 +782,7 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
     const k = C.n;
     const i = w.spawnProjectile({ weapon: def, position: C.pos[k], dir: C.dir[k], inherit: C.vel, host: this.cookHost, exclude: this.cookHost.excludeBody ?? null });
     if (i >= 0) {
-      this.ctx.fx.flash?.(C.pos[k].x, C.pos[k].y, C.pos[k].z, 12, 0.1, 10);
+      this.ctx.fx.flash?.(C.pos[k].x, C.pos[k].y, C.pos[k].z, 12, 10, 10); // decay = a rate (1/s)
       this.ctx.fx.smoke(C.pos[k], 0.4);
       w.sound.shot('rocket', C.pos[k], 0.9);
     }

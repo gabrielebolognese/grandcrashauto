@@ -61,7 +61,7 @@ export function registerWeaponCommands(w: Weapons): void {
     if (!w.select(id)) return `error: ${a} is not available for ${w.loadout.host}`;
     w.switchT = 0; // commands switch instantly (films)
     return describe();
-  }, 'weapon [list | <id> | next | prev] — pick a weapon (mg, rocket, minigun, homing, grenadeLauncher, stickyBomb, laser, bomb; X04: c4, timedBomb, mine; jets: cannon, aam, rocketPod, clusterBomb, guidedBomb — a prefix or missile / rockets / cluster / guided works too)', { feature: 'weapons' });
+  }, 'weapon [list | <id> | next | prev] — pick a weapon (mg, rocket, minigun, homing, grenadeLauncher, stickyBomb, laser, bomb; X03: twinMg (car hood pair), minigun (on foot), heliGun; X04: c4, timedBomb, mine; jets: cannon, aam, rocketPod, clusterBomb, guidedBomb — a prefix or missile / rockets / cluster / guided works too)', { feature: 'weapons' });
 
   registerAgentCommand('trigger', (args) => {
     const a = (args[0] ?? '').toLowerCase();

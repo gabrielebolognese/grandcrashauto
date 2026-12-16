@@ -42,6 +42,10 @@ export const WCFG = defineFeatureConfig('weapons', {
   chordCooldownS: 3,
   /** Overheated guns stop for this long (barrel glows). */
   overheatLockS: 1.5,
+  /** X03: …and stay locked until the barrel cooled to this share of heatMax (the glow fades). */
+  overheatResume: 0.4,
+  /** X03 spin-up guns (minigun) start firing at this spin (0..1), full rate at 1. */
+  spinFireAt: 0.35,
   /** Phone WEAPON chip: long-press opens the wheel (ms). */
   longPressMs: 450,
   /** Zoom alt fire: FOV × this. */

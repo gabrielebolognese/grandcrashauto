@@ -26,7 +26,7 @@ import { Lock } from './Lock';
 import { WeaponWheel } from './Wheel';
 
 import type {
-  DamageRequest, FlightStep, HitResult, HostKind, IWeapons, Loadout, LockState, ProjectileSpawn, SlotState, StickInfo,
+  DamageRequest, FlightStep, GunHook, HitResult, HostKind, IWeapons, Loadout, LockState, ProjectileSpawn, SlotState, StickInfo,
   TargetSource, WeaponDef, WeaponHost, WeaponTarget,
 } from './types';
 import { len2, len3 } from '../../core/math';
@@ -175,6 +175,14 @@ export class Weapons implements IWeapons {
   };
   /** X04: the counter string last written to the phone WEAPON button. */
   private btnCount: string | null = null;
+  /** X03 GunCore (src/features/guns): fires the hitscan guns, owns the bullet impact look (null = X01's own path). */
+  guns: GunHook | null = null;
+  /** X03: the slot that overheated (locked until overheatT ends AND its barrel cooled to WCFG.overheatResume). */
+  private hotSlot: SlotState | null = null;
+  /** X03: game time of the last shot (heavy guns slow the walker while firing). */
+  private lastShotT = -9;
+  /** X03: the weapon a host starts with (fresh loadout, or the weapon just joined an old save). */
+  private preferred = new Map<HostKind, string>();
 
   constructor(private ctx: GameContext) {
     for (const d of STARTER_WEAPONS) addWeapon(d);
@@ -245,8 +253,8 @@ export class Weapons implements IWeapons {
     this.btnCount = null; // X04: syncCounter rewrites the label for counter weapons
     this.btnWpn?.setIcon(d.icon);
     this.btnWpn?.setLabel(d.name.split(' ')[0]);
-    this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : d.alt === 'cam' ? 'BOMB CAM' : d.alt === 'mark' ? 'MARK' : 'AIM');
-    this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : d.alt === 'cam' ? '🎥' : d.alt === 'mark' ? '◉' : '◎');
+    this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : d.alt === 'cam' ? 'BOMB CAM' : d.alt === 'mark' ? 'MARK' : d.alt === 'spin' ? 'SPIN' : 'AIM');
+    this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : d.alt === 'cam' ? '🎥' : d.alt === 'mark' ? '◉' : d.alt === 'spin' ? '🌀' : '◎');
   }
 
   /** X04: the phone WEAPON button shows the live counter of counter weapons ('C4 7/10'); the label is rewritten only
@@ -410,6 +418,29 @@ export class Weapons implements IWeapons {
     this.agentFireT = this.agentAltT = 0;
     this.agentTaps = 0;
     this.lockSystem?.reset();
+    this.guns?.clear();
+  }
+
+  /** X03: the weapon `kind` hosts start with (fresh loadouts; old saves once, when it is new to them). */
+  prefer(kind: HostKind, id: string): void {
+    this.preferred.set(kind, id);
+    const L = this.loadouts.get(kind);
+    if (L && !this.store?.data.loadouts?.[kind]) {
+      const i = L.slots.findIndex((s) => s.def.id === id);
+      if (i >= 0) L.current = i;
+    }
+  }
+
+  /** X03: game time of the last shot of the player's weapons. */
+  get lastShot(): number {
+    return this.lastShotT;
+  }
+
+  /** X03: walking speed × this right now (a minigun firing on foot: 0.6). */
+  get moveK(): number {
+    const g = this.current?.gun;
+    if (!g?.moveK || this.host?.kind !== 'foot' || this.clock - this.lastShotT > 0.2) return 1;
+    return g.moveK;
   }
 
   // ───────────────────────────── lifecycle ─────────────────────────────
@@ -535,17 +566,26 @@ export class Weapons implements IWeapons {
       const defs = saved?.ids?.map((id) => weaponDef(id)).filter((d): d is WeaponDef => !!d && d.hosts.includes(kind)) ?? [];
       // weapons born after that save (X02 car missiles…) join it once; ones you dropped since stay dropped
       let grew = false;
+      const pref = this.preferred.get(kind);
+      let prefJoined = false;
       if (defs.length) {
         const known = saved?.known;
         for (const d of weaponsFor(kind)) {
           if (defs.includes(d) || (known ? known.includes(d.id) : STARTER_IDS.has(d.id))) continue;
           defs.push(d);
           grew = true;
+          if (d.id === pref) prefJoined = true;
         }
       }
       const list = defs.length ? defs : weaponsFor(kind);
       L = { host: kind, slots: list.map((d) => this.newSlot(d)), current: 0 };
       if (saved?.current) L.current = Math.max(0, L.slots.findIndex((s) => s.def.id === saved.current));
+      // X03: a fresh loadout starts on the host's preferred weapon (car: the twin hood guns); an old save switches to it
+      // once, the session it joins
+      if (pref && (!saved?.current || prefJoined)) {
+        const pi = L.slots.findIndex((s) => s.def.id === pref);
+        if (pi >= 0) L.current = pi;
+      }
       this.loadouts.set(kind, L);
       if (grew) this.persist(L);
     }
@@ -622,9 +662,23 @@ export class Weapons implements IWeapons {
     if (this.chordCool > 0) this.chordCool -= dt;
     const fire = this.wantFire();
     const alt = this.wantAlt();
-    if (!fire && !(slot.def.alt === 'charge' && alt)) {
+    // X03: an overheated barrel cools even with FIRE held (it is not firing) and stays locked until the glow fades
+    const hs = this.hotSlot;
+    if (hs) {
+      if (this.overheatT <= 0 && hs.heat <= (hs.def.heatMax ?? 0) * WCFG.overheatResume) this.hotSlot = null;
+      else if (hs === slot && this.overheatT < dt) this.overheatT = dt;
+    }
+    if ((!fire && !(slot.def.alt === 'charge' && alt)) || this.hotSlot === slot) {
       for (const s of L.slots) if (s.heat > 0) s.heat = Math.max(0, s.heat - (s.def.coolPerS ?? 0) * dt);
     } else for (const s of L.slots) if (s !== slot && s.heat > 0) s.heat = Math.max(0, s.heat - (s.def.coolPerS ?? 0) * dt);
+    // X03 spin-up guns (minigun): FIRE or ALT spins the barrels; it fires from 35 % and reaches full rate at 100 %
+    for (const s of L.slots) {
+      const g = s.def.gun;
+      if (!g?.spinUpS) continue;
+      const want = s === slot && (fire || alt) && this.switchT <= 0 && !this.wheel?.open;
+      const sp = s.spin ?? 0;
+      s.spin = want ? Math.min(1, sp + dt / g.spinUpS) : Math.max(0, sp - dt / Math.max(0.1, g.spinDownS ?? 1.2));
+    }
     // edges
     let firePress = this.fireLatch > 0 || (fire && !this.fireHeldPrev);
     const altPress = this.altLatch > 0 || (alt && !this.altHeldPrev);
@@ -660,7 +714,7 @@ export class Weapons implements IWeapons {
       return;
     }
     // the chord: FIRE + ALT pressed together (within 0.35 s) and held — not ALT-locking then firing
-    if (fire && alt && this.chordCool <= 0 && Math.abs(this.fireDownT - this.altDownT) < 0.35) {
+    if (fire && alt && slot.def.alt !== 'spin' && this.chordCool <= 0 && Math.abs(this.fireDownT - this.altDownT) < 0.35) {
       this.chordT += dt;
       if (this.chordT >= WCFG.chordHoldS) {
         this.chordT = 0;
@@ -711,6 +765,7 @@ export class Weapons implements IWeapons {
     switch (def.fire.mode) {
       case 'auto': {
         if (!fire) break;
+        if (def.gun?.spinUpS && (slot.spin ?? 0) < WCFG.spinFireAt) break; // still whirring up
         let guard = 4;
         while (slot.cooldownT <= 0 && guard-- > 0) if (!this.tryFire(slot, host, 1, false)) break;
         break;
@@ -745,7 +800,7 @@ export class Weapons implements IWeapons {
   }
 
   private canFire(slot: SlotState): boolean {
-    if (this.overheatT > 0) return false;
+    if (this.overheatT > 0 && (!this.hotSlot || this.hotSlot === slot)) return false;
     const each = !!slot.def.reloadEach;
     // X02 tube racks: the loaded tubes fire while another one reloads
     if (slot.reloadT > 0 && !(each && slot.ammo > 0)) return false;
@@ -762,9 +817,18 @@ export class Weapons implements IWeapons {
     if (!ignoreCooldown && slot.cooldownT > 0) return false;
     if (!this.canFire(slot)) return false;
     this.fireShot(slot, host, power);
-    slot.cooldownT += 1 / Math.max(0.1, slot.def.fire.rate);
+    slot.cooldownT += 1 / Math.max(0.1, this.rateOf(slot));
     if (slot.cooldownT < 0) slot.cooldownT = 0;
     return true;
+  }
+
+  /** Shots per second now (X03 spin-up guns ramp from 25 % at the first shot to the full rate at full spin). */
+  private rateOf(slot: SlotState): number {
+    const d = slot.def;
+    if (!d.gun?.spinUpS) return d.fire.rate;
+    const a = WCFG.spinFireAt;
+    const k = THREE.MathUtils.clamp(((slot.spin ?? 0) - a) / Math.max(0.01, 1 - a), 0, 1);
+    return d.fire.rate * (0.25 + 0.75 * k * k * (3 - 2 * k));
   }
 
   /** Chord: one shot / salvo per slot, ignoring cooldowns once. */
@@ -788,10 +852,13 @@ export class Weapons implements IWeapons {
     if (def.heatMax) {
       slot.heat += 1;
       if (slot.heat >= def.heatMax) {
+        slot.heat = def.heatMax;
         this.overheatT = WCFG.overheatLockS;
+        this.hotSlot = slot;
         this.sound.click('overheat');
       }
     }
+    this.lastShotT = this.clock;
     const target = this.lock.locked ? this.lock.target : (this.override as WeaponTarget | null)?.key ? (this.override as WeaponTarget) : null;
     this.fireDef(def, host, slot, power, this.aimPoint, target, null);
   }
@@ -867,11 +934,34 @@ export class Weapons implements IWeapons {
         _dir.copy(_hv).normalize();
         if (_dir.lengthSq() < 0.5) _dir.set(0, -1, 0);
       }
-      jitter(_dir, def.fire.spreadRad);
+      const G = this.guns;
+      if (G && def.gun && def.projectile.kind === 'hitscan') {
+        // X03: GunCore fires the round (seeded spread, auto-aim, ray, person test, delayed hit, tracer)
+        try {
+          G.shoot(def, host, m, _muz, _dir, power, target);
+        } catch (err) {
+          reportError(`[weapons] gun ${def.id} threw`, err);
+        }
+        continue;
+      }
+      if (G && def.category === 'gun') G.jitter(def, _dir);
+      else jitter(_dir, def.fire.spreadRad);
       this.spawn(def, host, _muz, _dir, _hv, target, power, host.excludeBody ?? null);
     }
     // muzzle flash, smoke, light, sound, shake, event
     const big = def.category !== 'gun';
+    if (!big && this.guns) {
+      // X03: star flash per mount, smoke wisps, brass, the night strobe (GunCore)
+      try {
+        this.guns.muzzle(def, host, m, _muz, _dir);
+      } catch (err) {
+        reportError(`[weapons] gun muzzle ${def.id} threw`, err);
+      }
+      this.sound.shot(def.sound, _muz, 1);
+      this.shots++;
+      ctx.events.emit('weaponFired', { weapon: def.id, host: host.kind, position: _muz, dir: _dir, mount: m.name, team: host.team });
+      return;
+    }
     const fl = this.flashes[this.flashHead];
     this.flashHead = (this.flashHead + 1) % this.flashes.length;
     fl.obj = host.object;
@@ -887,7 +977,7 @@ export class Weapons implements IWeapons {
     fl.color = def.color ?? 0xffd9a0;
     if (big) {
       if (def.projectile.kind === 'rocket' || def.projectile.kind === 'homing') {
-        ctx.fx.flash?.(_muz.x, _muz.y, _muz.z, 18, 0.12, 14);
+        ctx.fx.flash?.(_muz.x, _muz.y, _muz.z, 18, 9, 14); // decay = a rate (1/s): ~0.35 s of light
         ctx.fx.smoke(_muz, 0.25);
       }
       if (host.team === 'player') ctx.cameraRig.shake(0.12, 0.18);
@@ -1587,9 +1677,16 @@ export class Weapons implements IWeapons {
       if (camD < reach && !blast) ctx.cameraRig.shake(THREE.MathUtils.clamp(0.9 * (1 - camD / reach), 0.05, 0.9) * Math.min(1.5, radius / 7), 0.5);
       ctx.events.emit('vibrate', { pattern: [40, 30, 70] });
     } else {
-      if (core) core.apply({ position: req.position, radius: req.radius, impulse: dv, kind: req.kind, source: req.source, sourceRef: host ?? undefined, collider: req.collider, dir: req.dir, normal: req.normal, damage: def?.hit.dp ?? 8, legacyEvent: false, push: false });
+      if (core) core.apply({ position: req.position, radius: req.radius, impulse: dv, kind: req.kind, source: req.source, sourceRef: host ?? undefined, collider: req.collider, dir: req.dir, normal: req.normal, damage: req.dp ?? def?.hit.dp ?? 8, legacyEvent: false, push: false });
       if (req.kind === 'beam') this.beamFx(req, tag?.kind ?? null, tag?.material ?? null);
-      else this.bulletFx(req, tag?.kind ?? null, tag?.material ?? null, def);
+      else if (this.guns && req.kind === 'bullet') {
+        // X03: sparks / dust / shards / splashes by material, bullet holes, ricochets, breaches (GunCore)
+        try {
+          this.guns.impactFx(req, def, host, tag?.kind ?? null, tag?.material ?? null);
+        } catch (err) {
+          reportError('[weapons] gun impact fx threw', err);
+        }
+      } else this.bulletFx(req, tag?.kind ?? null, tag?.material ?? null, def);
       if (!skyHandled) this.bulletPush(req, impulse);
     }
     const tk = skyId !== undefined ? 'plane' : tag ? tagTarget(tag.kind) : req.collider === undefined ? null : 'ground';
@@ -1932,7 +2029,7 @@ export class Weapons implements IWeapons {
       this.lastFovWritten = -1;
       return;
     }
-    cam.fov = this.rigFov * (1 + (WCFG.zoomFov - 1) * this.zoomK);
+    cam.fov = this.rigFov * (1 + ((this.current?.gun?.zoomFov ?? WCFG.zoomFov) - 1) * this.zoomK);
     cam.updateProjectionMatrix();
     this.lastFovWritten = cam.fov;
   }
@@ -2029,9 +2126,17 @@ export class Weapons implements IWeapons {
       T.sprite(_p.x, _p.y, _p.z, f.size * (0.7 + 0.5 * k), _col.r * 2.5 * k, _col.g * 2.1 * k, _col.b * 1.6 * k, f.t0 * 37);
       T.streak(_p.x + _d.x * f.size * 1.1, _p.y + _d.y * f.size * 1.1, _p.z + _d.z * f.size * 1.1, _d.x, _d.y, _d.z, f.size * 1.3, f.size * 0.5, 2.4 * k, 1.8 * k, 1.0 * k);
     }
-    // overheated barrel glow on the current gun
+    // X03: GunCore's rounds (tracers, ricochet streaks) in the same draw call
+    if (this.guns) {
+      try {
+        this.guns.render(T, now, alpha, nightF);
+      } catch (err) {
+        reportError('[weapons] gun render threw', err);
+      }
+    }
+    // overheated barrel glow on the current gun (hosts with X03 gun models glow their barrels instead)
     const slot = this.slot;
-    if (this.host && slot?.def.heatMax && slot.heat > slot.def.heatMax * 0.55) {
+    if (this.host && slot?.def.heatMax && slot.heat > slot.def.heatMax * 0.55 && !this.guns?.hasModel(this.host)) {
       const hk = (slot.heat / slot.def.heatMax - 0.55) / 0.45;
       for (const m of this.host.mounts) {
         if (!m.name.startsWith('gun')) continue;

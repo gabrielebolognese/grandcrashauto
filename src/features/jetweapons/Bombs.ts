@@ -202,7 +202,7 @@ export class Bombs {
     }
     // the burst: a dull pop, a white puff, the casing halves
     ctx.fx.smoke(_p, 1.4);
-    ctx.fx.flash?.(_p.x, _p.y, _p.z, 6, 0.2, 120);
+    ctx.fx.flash?.(_p.x, _p.y, _p.z, 6, 5, 120); // decay = a rate (1/s)
     ctx.fx.debrisBurst?.({ position: _p, velocity: _v, count: 6, size: 0.35, kind: 'metal' });
     w.sound.shot('thump', _p, 0.7);
     if (mid >= 0 && this.cam?.riding && this.cam.riding.i === i && this.cam.riding.seq === c.seq) this.cam.retarget(mid, midSeq);

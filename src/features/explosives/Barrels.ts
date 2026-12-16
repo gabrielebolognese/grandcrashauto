@@ -425,7 +425,7 @@ export class Barrels {
       deb.spawn(s);
     }
     try {
-      ctx.fx.flash?.(_p.x, _p.y, _p.z, 10, 0.1, 12);
+      ctx.fx.flash?.(_p.x, _p.y, _p.z, 10, 10, 12); // decay = a rate (1/s)
       ctx.fx.sparks(_p, _v.copy(_v2).negate(), 1);
       ctx.fx.smoke(_p, 0.4);
     } catch {

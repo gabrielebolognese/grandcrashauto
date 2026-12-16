@@ -9,11 +9,13 @@ const DEG = Math.PI / 180;
  */
 export const STARTER_WEAPONS: WeaponDef[] = [
   {
+    // X03: GunCore fires it (seeded spread, delayed hits, ricochets, holes, brass); the car shows the hood pair
     id: 'mg', name: 'Machine gun', icon: '🔫', hosts: ALL, category: 'gun',
     fire: { mode: 'auto', rate: 12, spreadRad: 0.6 * DEG },
-    alt: 'zoom', mag: 60, reloadS: 1.6, heatMax: 96, coolPerS: 26,
-    projectile: { kind: 'hitscan', speed: 1000, life: 2, model: 'bullet', tracerEvery: 3, range: 1800 },
+    alt: 'zoom', mag: 60, reloadS: 1.6, heatMax: 96, coolPerS: 38.4,
+    projectile: { kind: 'hitscan', speed: 1000, life: 2, model: 'bullet', tracerEvery: 3, range: 900 },
     hit: { kind: 'bullet', radius: 0.4, impulse: 600, fx: 'sparks', dp: 8 },
+    gun: { calibre: 7.6, casings: 'right', model: 'rifle', zoomFov: 0.625 },
     color: 0xffe9b0, sound: 'mg', blurb: 'Tracer stream, 12 rounds a second. Chews glass, cars and wings.',
   },
   {
@@ -25,12 +27,14 @@ export const STARTER_WEAPONS: WeaponDef[] = [
     color: 0xffb46a, sound: 'rocket', blurb: 'Straight, fast, loud. Two a second.',
   },
   {
-    id: 'minigun', name: 'Minigun', icon: '🌀', hosts: ALL, category: 'gun',
+    // X03: whirs up for half a second (ALT spins it without firing), then 40 rounds a second; you walk at 60 %
+    id: 'minigun', name: 'Minigun', icon: '🌀', hosts: ['foot', 'hero', 'heli', 'plane', 'ship', 'turret', 'ai'], category: 'gun',
     fire: { mode: 'auto', rate: 40, spreadRad: 1.2 * DEG },
-    alt: 'none', mag: 400, reloadS: 3, heatMax: 480, coolPerS: 70,
-    projectile: { kind: 'hitscan', speed: 1000, life: 2, model: 'bullet', tracerEvery: 2, range: 1500 },
+    alt: 'spin', mag: 400, reloadS: 3, heatMax: 480, coolPerS: 192,
+    projectile: { kind: 'hitscan', speed: 1000, life: 2, model: 'bullet', tracerEvery: 3, range: 800 },
     hit: { kind: 'bullet', radius: 0.4, impulse: 500, fx: 'sparks', dp: 6 },
-    color: 0xffa24a, sound: 'minigun', blurb: '40 rounds a second of orange tracers. Mind the barrel glow.',
+    gun: { calibre: 7.6, nightTracerEvery: 1, casings: 'right', model: 'minigun', moveK: 0.6, spinUpS: 0.5, spinDownS: 1.4 },
+    color: 0xffa24a, sound: 'minigun', blurb: 'Whirs up for half a second, then 40 rounds a second of orange tracers. Mind the barrel glow.',
   },
   {
     id: 'homing', name: 'Seeker missiles', icon: '🎯', hosts: ALL, category: 'launcher',
