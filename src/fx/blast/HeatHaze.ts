@@ -19,7 +19,9 @@ import { BLAST } from './config';
  * No allocations per frame; the programs are compiled behind the loading bar (warm()).
  */
 
-export const HEAT_N = 8;
+/** Haze sources (≤ 8) + F02 shock rings (≤ 2) share one uniform array: rings carry a negative strength. */
+export const HEAT_N = 10;
+const RING_N = 2;
 
 /** What `engine.post` may implement to carry the heat pass (env's BloomPost does, through the T8 hook). */
 export interface HeatSink {
@@ -36,7 +38,7 @@ void main() {
 
 const FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
-uniform vec4 uHeat[${HEAT_N}]; // uv centre, radius (uv-y units), strength
+uniform vec4 uHeat[${HEAT_N}]; // uv centre, radius (uv-y units), strength (< 0: an F02 shock ring)
 uniform float uHeatN;
 uniform float uAspect;
 uniform float uTime;
@@ -62,6 +64,15 @@ void main() {
     vec4 h = uHeat[i];
     vec2 d = vUv - h.xy;
     d.x *= uAspect;
+    if (h.w < 0.0) {
+      // F02: the shock shell's silhouette is a lens racing outward: what is behind its edge bends away
+      float len = length(d);
+      float x = (len - h.z) / (0.035 * h.z + 0.003);
+      if (abs(x) > 3.0) continue;
+      float band = exp(-x * x) * (x < 0.0 ? 1.0 : 0.55);
+      off += (d / max(len, 1e-4)) * band * (-h.w) * h.z * 0.9;
+      continue;
+    }
     // a rising column: the shimmer reaches much higher above the source than beside or below it
     vec2 e = vec2(d.x, d.y > 0.0 ? d.y * 0.5 : d.y * 1.5) / h.z;
     float r2 = dot(e, e);
@@ -218,6 +229,9 @@ const STRIDE = 8;
 /** Manages the sources, projects them each frame and routes the pass (see the file header). */
 export class HeatHaze {
   private readonly src = new Float32Array(HEAT_N * STRIDE);
+  /** F02 shock rings requested since the last update (x, y, z, radius, strength); consumed by update(). */
+  private readonly rings = new Float32Array(RING_N * 5);
+  private ringN = 0;
   private count = 0;
   private readonly uni = new Float32Array(HEAT_N * 4);
   private chromaLeft = 0;
@@ -288,6 +302,18 @@ export class HeatHaze {
     S[o + 7] = rise;
   }
 
+  /** F02: a shock shell (LOCAL centre, radius m, strength 0..1) bends the view along its silhouette this frame. */
+  shockRing(x: number, y: number, z: number, r: number, strength: number): void {
+    if (this.ringN >= RING_N || !(r > 0) || !(strength > 0.01) || !this.enabled) return;
+    const o = this.ringN++ * 5;
+    const G = this.rings;
+    G[o] = x;
+    G[o + 1] = y;
+    G[o + 2] = z;
+    G[o + 3] = r;
+    G[o + 4] = Math.min(1.5, strength);
+  }
+
   /** The blast wave reached the camera: a short chromatic split (real time). */
   punch(amount: number, seconds: number): void {
     if (!this.enabled || !(amount > 0.01)) return;
@@ -300,9 +326,9 @@ export class HeatHaze {
   update(now: number, realDt: number): void {
     if (this.chromaLeft > 0) this.chromaLeft = Math.max(0, this.chromaLeft - Math.min(0.1, realDt));
     if (this.checkIn > 0 && --this.checkIn === 0) this.checkPrograms();
-    if (!this.count && !this.active && this.chromaLeft <= 0) return;
+    if (!this.count && !this.active && this.chromaLeft <= 0 && !this.ringN) return;
     const on = this.enabled;
-    const cap = on ? Math.min(HEAT_N, BLAST.haze.sources[this.ctx.quality.level] ?? 0) : 0;
+    const cap = on ? Math.min(HEAT_N - RING_N, BLAST.haze.sources[this.ctx.quality.level] ?? 0) : 0;
     const cam = this.ctx.engine.camera;
     cam.updateMatrixWorld();
     const tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov) * 0.5) / Math.max(0.01, cam.zoom || 1);
@@ -352,6 +378,29 @@ export class HeatHaze {
       n++;
     }
     this.drawn = n;
+    // F02 shock rings: the projected silhouette of each shell (skipped from inside the shell or when tiny)
+    const G = this.rings;
+    for (let i = 0; i < this.ringN && on && n < HEAT_N; i++) {
+      const o = i * 5;
+      const R = G[o + 3];
+      const v = this.v.set(G[o], G[o + 1], G[o + 2]).applyMatrix4(cam.matrixWorldInverse);
+      const dist = v.length();
+      const depth = -v.z;
+      if (dist < R * 1.05 || depth < R * 0.35) continue;
+      const rr = Math.min(1.6, R / (2 * tanH * depth));
+      if (rr < 0.01) continue;
+      const u = (v.x / depth / (tanH * aspect)) * 0.5 + 0.5;
+      const w = (v.y / depth / tanH) * 0.5 + 0.5;
+      const rx = rr / aspect;
+      if (u < -rx || u > 1 + rx || w < -rr || w > 1 + rr) continue;
+      const b = n * 4;
+      U[b] = u;
+      U[b + 1] = w;
+      U[b + 2] = rr;
+      U[b + 3] = -G[o + 4];
+      n++;
+    }
+    this.ringN = 0;
     const chroma = on ? this.chroma * BLAST.haze.chroma : 0;
     this.aspect = aspect;
     this.route(n, chroma, now);
@@ -449,6 +498,7 @@ export class HeatHaze {
 
   clear(): void {
     this.count = 0;
+    this.ringN = 0;
     this.chromaLeft = 0;
     if (this.active) this.off();
   }

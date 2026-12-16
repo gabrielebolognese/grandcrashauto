@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 160 · 2026-12-16
+Endpoint version: 161 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -784,11 +784,13 @@ Every medium-or-bigger explosion now sends out a **shockwave**: a thin bright ri
 hugging hills and roads, with a **dust wall** (in the colour of the ground: sand, grass, snow, concrete) rolling up
 behind its edge; over lakes and the sea it turns into a white foam ring with a spray band. Above the ground a faint
 **sphere of compressed air** grows and fades; huge blasts and nukes (and medium ones over water, in rain or fog) form a
-**white condensation ring**. The front does things **in order of distance**, exactly when it gets there: parked cars,
+**white condensation ring** (High quality, desktop). Junk (chips, leaves) tumbles out ahead of the dust. The front does things **in order of distance**, exactly when it gets there: parked cars,
 props, debris and traffic slide and tip over row by row (**their alarms start one after another**, up to 8), people are
-**knocked down in a spreading circle** (ragdolls fly), structures and windows break annulus by annulus, **trees bow
+**knocked down in a spreading circle** (ragdolls fly), parked cars' windows burst, structures break annulus by annulus, **trees bow
 flat and spring back** (huge and nuke **fell whole forests** along the front: Tunguska style, even for air bursts),
-**streetlights blink off in a ring** for 3 s at night, and a plane inside the shell gets kicked and shaken. When the
+**streetlights blink off in a ring** for 3 s at night, your plane inside the shell gets kicked and shaken for 2 s and
+airliners of the sky traffic caught in a huge shell are knocked out of the sky. The shell's edge **bends the view
+behind it like a lens** racing outward (Medium and High quality). When the
 front passes the camera the frame **punches** (shake, FOV kick, a short red/blue split), dust gusts past the lens and
 the world goes **muffled for a beat**. A huge front that hits a cliff or a tall wall within 200 m **echoes back**
 (a weaker arc, 0.6 s; High quality on desktop). Your car's own explosion (X) and plane crashes send a ring too.
@@ -2409,6 +2411,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v161 · 2026-12-16:** Big shockwaves now refract the view along the edge of their air bubble, burst the windows of parked cars as the ring hits them, carry tumbling leaves and chips, and knock airliners caught inside a huge or nuke shell out of the sky. Try shockwave huge ahead 300 from a car park or a plane.
 
 - **v160 · 2026-12-16:** Teleporting far away now does its ground and road lookups while the screen is black instead of freezing the frame before the fade. Weapon picks, spawns and Become now signal effect owners to pre-compile what comes next (perf.prewarm), and 'perf hitches' names physics catch-ups more clearly.
 

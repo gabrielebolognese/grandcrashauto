@@ -66,8 +66,9 @@ export const SHOCK = defineFeatureConfig('shockwave', {
   widthK: 0.12,
   widthMax: 0.06,
   lead: 0.6,
-  /** Air shell: start alpha (fades to 0 over the tier's shell s). */
+  /** Air shell: start alpha (fades to 0 over the tier's shell s); lens = how hard its edge bends the view (heat pass, 0 = off). */
   shellAlpha: 0.25,
+  lens: 1,
   /** Condensation ring (huge / nuke; medium over water, in rain or fog): forms at condAt s, lingers condLife s. */
   condAt: 0.3,
   condLife: 2.5,
@@ -82,10 +83,14 @@ export const SHOCK = defineFeatureConfig('shockwave', {
   bendK: 1,
   /** Streetlights blink off for lampTime s (props' pooled lights and glows). */
   lampTime: 3,
+  /** Parked cars hit at ≥ glassDv m/s lose their windows (≤ 12 per wave, within 220 m of the camera; ≥ 1.8 × = shattered). */
+  glassDv: 5,
   /** Alarm chorus: parked cars the front touches start their alarm (max voices, within m of the camera, window s). */
   alarms: { max: 8, range: 320, window: 6 },
   /** Planes inside the shell: Δv × planeK and turbulence seconds / strength. */
   planeK: 1,
+  /** P04 sky traffic inside the shell is knocked out of the sky (falls, tumbling) at ≥ skyHitDv m/s. */
+  skyHitDv: 10,
   turbTime: 2,
   turb: 1.6,
   /** Reflected wave off a cliff / tall wall within echo.range m of a huge or nuke ground blast (desktop only). */

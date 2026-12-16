@@ -143,6 +143,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - C01 director: thrown actors → `toRagdoll()` (react 'rag', handle hidden, back via onReturn → getUp).
   - Audio: `Sfx.ragdollThud`, Audio `onRagdollImpact` (6/s, 12 near) + oof, `onRagdollScream` (4/s, nearer wins).
 
+- **F02 shockwaves** (2026-12-16, task F02 done). `src/features/shockwave/` (feature 'shockwave', slot fx) =
+  `ctx.features.shockwave` (`spawn / frontSpeedAt / arrivalAt / dvAt / knockReachAt / lampDim / clear / live / waves`).
+  - `ShockwaveSystem.ts`: 4 wave slots (+2 echo slots); front r(t) closed form (nuke 420→340 m/s over 1 km:
+    `radiusAt/timeAt`); ground ring radius = the shell meeting the ground (`rg`, air bursts start late). fixedUpdate:
+    age, pops (ONE `intersectionsWithShape` at spawn → insertion-sorted Float64/Float32 arrays, cap 512, ≤ 48 pops /
+    step; kinematic traffic → `traffic.wake`; parked cars → alarm event + `glassBreak`), C03 `ragdolls.ringImpulse`
+    (new, horizontal annulus), flown plane kick + 2 s turbulence (setAngvel jolts), P04 sky planes `markHit` when
+    Δv ≥ 10, `terrain.blastTrees` every 40 m inside the flatten zone. update: ground samples round robin under
+    `sampleMs` (far terrain heights are slow: stale angles keep their height; water / dust colour every 4th pass),
+    dust wall + junk into `fx.main`, condensation ring (High, desktop), camera hit (blastShake + `haze.punch` +
+    lens gust + `shockwave.front` event), ring ribbon + shell instances, `GLOBAL_UNIFORMS.uShock` (absolute x/z, r,
+    floor(spring m)+strength). D01: up to 16 annuli `damage.schedule` at the time the front ENTERS each (falloff
+    none, explicit dp, push false; terrain's damage.hit listener breaks scatter in them; fleet unfreezes in them).
+  - `RingMesh.ts`: `ShockRings` (6 × 97 × 2 verts, premultiplied dust + additive edge, lift grows with view
+    distance + polygon offset) and `ShockShells` (InstancedMesh, fresnel rim, additive). Both noOriginShift + warmup.
+  - Hooks: `src/core/uniforms.ts` uShock (T1), `src/terrain/material.ts` addSway bend loop (T3), `NightLights.ts`
+    lampDim on glows + pooled lights (T5). Mine: Blast.ts spawns F02 BEFORE the events with `inner` = damage reach
+    (decorate → medium/huge ring for legacy car / plane blasts, damage:false), NpcSystem.onExplosion uses
+    `arrivalAt` + knocks out to `knockReachAt` (+ `npcs.shock()` for pure waves), Audio: pure boom, pressure duck
+    (cutoff 380 Hz → back over 0.15–1.4 s), alarm chorus (≤ 8), Fx `particleKit` / `dustColorAt` / clearAll → clear.
+  - HeatHaze: HEAT_N 10 = 8 haze + 2 shock rings (negative strength = ring: the shell's silhouette refracts, `lens`).
+
 ## Gotchas
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near
   you are physical and arrive as `parkedCarHit`. R04 event positions are shared temps: copy them at once.
@@ -177,8 +199,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - When Y04 / Y05 land: registerChaosEvent 'ufo' / 'kaiju' (minLevel 4) — see their specs' "Chaos hook" section.
   When R06 lands: it should `attach()` sirens to its units and may set `sirens.respond.enabled = false`.
 - F01 open ends: tyres in the wave (asked T6: V05 should burst 1–2 in `blastWave`), X06 switches the missile nuke to
-  `fx.blast({tier:'nuke'})` (in their spec), F02 builds the ring/dust wall/player-car shove (F01 already calls it),
-  F10 the persistent far mushroom. Not done: half-res haze on phones (duration cap only). Nothing of slice B was seen
+  `fx.blast({tier:'nuke'})` (in their spec), F10 the persistent far mushroom.
+- F02 open ends: C05 birds knocked out of the sky (C05 not built: add a flock hook in `ShockwaveSystem.fixedUpdate`),
+  D06 `ctx.glass.shatterSphere` (loose adapter call in spawnAt, TODO(D06)), props beyond the props physics bubble
+  (60 m) are static (not pushed by the ring; the legacy event knocks them inside 1.3 × blast radius). Not seen on
+  screen (build rule): if the ring reads too strong / weak tune `shockwave.tiers.*.alpha`, `widthK`, `lens`; the
+  one smoke run (slice 1) proved boot + the car-explosion ring with no shader errors. Not done: half-res haze on phones (duration cap only). Nothing of slice B was seen
   on screen (build rule): if the haze reads too strong, lower `blast.haze.strength` (or 0.07 in the shader); if the
   white-out is too white, `blast.whiteout.nuke`. One smoke run (2026-12-16, slice A) validated the fireball shader.
 - Asked T7 (X01) to pass impulse / dp / sourceRef / collider / dir / normal through fx.blast (their blast path drops them).

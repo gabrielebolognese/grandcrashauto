@@ -49,6 +49,7 @@ const _v = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _evPos = new THREE.Vector3();
 const _alarmPos = new THREE.Vector3();
+const _glassPos = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 
 type GlassLike = { shatterSphere?(center: THREE.Vector3, radius: number, o?: { speed?: number }): number };
@@ -98,6 +99,7 @@ class Wave implements ShockWaveInfo {
   planeHit = false;
   ragR = 0;
   pops = 0;
+  glass = 0;
   // echo rings: the arc faces back toward the blast (unit x/z from the image source), visual life
   ax = 0;
   az = 0;
@@ -426,6 +428,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     w.camHit = false;
     w.planeHit = false;
     w.pops = 0;
+    w.glass = 0;
     w.trees = 0;
     w.bend = 0;
     w.echoN = 0;
@@ -440,11 +443,11 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     w.knockR = kd >= 1 / S10 ? 0 : reach * (1 - Math.pow(Math.min(1, kd * S10), 2 / 3));
     w.lampR = tc.lamps * reach;
     w.shellLife = lvl === 'low' ? 0 : tc.shell;
-    // condensation ring: huge / nuke; medium over water, in rain or in fog; never on phones
+    // condensation ring (High quality, never on phones): huge / nuke; medium over water, in rain or in fog
     const wx = this.ctx.env?.weather;
     const lake = this.waterLevel(p.x, p.z);
     const humid = (wx ? Math.max(wx.rain, wx.fog ?? 0) : GLOBAL_UNIFORMS.uRain.value) > 0.3 || lake === lake;
-    w.cond = !this.mobile && lvl !== 'low' && tc.condR > 0 && (tc.cond > 0 || (tierName === 'medium' && humid));
+    w.cond = !this.mobile && lvl === 'high' && tc.condR > 0 && (tc.cond > 0 || (tierName === 'medium' && humid));
     w.condR = tc.condR * (custom ? Math.pow(reach / tc.reach, 0.5) : 1);
     w.condDone = false;
     // dust wall budget spread over the front's run
@@ -759,6 +762,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
           this.pops(w);
           this.ragdolls(w);
           this.plane(w);
+          this.sky(w);
           this.trees(w);
         } catch (err) {
           reportError('[shockwave] front step failed', err);
@@ -843,7 +847,17 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     this.popsTotal++;
     // alarm chorus: parked cars (not moving traffic) start their alarms, nearest the camera, ≤ max per window
     const tag = this.ctx.physics.tagOf(h);
-    if (tag?.kind === 'parkedCar' && !(tag.data && (tag.data as { traffic?: number }).traffic !== undefined)) this.alarm(t.x, t.y, t.z);
+    if (tag?.kind !== 'parkedCar') return;
+    if (!(tag.data && (tag.data as { traffic?: number }).traffic !== undefined)) this.alarm(t.x, t.y, t.z);
+    // their windows burst as the wall hits them (shards + crash through fx / audio), near the camera, ≤ 12 per wave
+    if (dv >= SHOCK.glassDv && w.glass < 12) {
+      const cp = this.ctx.engine.camera.position;
+      const ex = t.x - cp.x, ez = t.z - cp.z;
+      if (ex * ex + ez * ez < 220 * 220) {
+        w.glass++;
+        this.ctx.events.emit('glassBreak', { position: _glassPos.set(t.x, t.y + 0.9, t.z), shattered: dv > SHOCK.glassDv * 1.8 });
+      }
+    }
   }
 
   private alarm(x: number, y: number, z: number): void {
@@ -895,6 +909,38 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     b.applyImpulse(I, true);
     this.turbT = Math.max(this.turbT, SHOCK.turbTime);
     this.turbK = Math.max(this.turbK, Math.min(1, dv / 15));
+  }
+
+  /** P04 sky traffic inside a big shell: hard enough and the airliner is knocked out of the sky, tumbling. */
+  private sky(w: Wave): void {
+    if (w.dv10 * w.strength < SHOCK.skyHitDv) return;
+    const st = this.ctx.skyTraffic;
+    if (!st) return;
+    const all = st.all();
+    for (let i = 0; i < all.length; i++) {
+      const p = all[i];
+      if (p.hit || p.down) continue;
+      const dx = p.pos.x - w.x, dy = p.pos.y - w.y, dz = p.pos.z - w.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > w.r || d < w.inner * 0.5) continue;
+      const dv = this.dvOf(w, d);
+      if (dv < SHOCK.skyHitDv) continue;
+      st.markHit(p);
+      const b = p.tracked.body;
+      if (!b || !b.isValid() || !b.isDynamic()) continue;
+      const l = d || 1;
+      const m = b.mass();
+      const I = this.imp;
+      I.x = (dx / l) * dv * m * 0.6;
+      I.y = (Math.max(0, dy / l) + 0.3) * dv * m * 0.6;
+      I.z = (dz / l) * dv * m * 0.6;
+      b.applyImpulse(I, true);
+      const T = this.tor;
+      T.x = (Math.random() - 0.5) * 0.8;
+      T.y = (Math.random() - 0.5) * 0.4;
+      T.z = (Math.random() - 0.5) * 1.6;
+      b.setAngvel(T, true);
+    }
   }
 
   private turbulence(dt: number): void {
@@ -1103,6 +1149,32 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
         s.tint(w.col[k * 3] * v, w.col[k * 3 + 1] * v, w.col[k * 3 + 2] * v, (w.echo ? 0.5 : 0.8) * fade);
       }
       kit.main.emit(s, now);
+      // junk the wall of air picks up: chips, leaves, paper tumbling out ahead of the dust (land only)
+      if (!wet && (n & 3) === 0) {
+        const junk = H * 0.1;
+        s.reset();
+        s.x = x;
+        s.y = y + rnd(0.1, 0.5) * H;
+        s.z = z;
+        const jv = vFront * rnd(0.12, 0.3);
+        s.vx = c * jv;
+        s.vz = sn * jv;
+        s.vy = rnd(2, 6) + H * rnd(0.2, 0.5);
+        s.drag = 0.9;
+        s.ay = kit.gravity * 0.6;
+        s.floor = y;
+        s.life = rnd(0.9, 1.6) * lifeK;
+        s.delay = -rnd(0, dt);
+        s.rot = rnd(0, 6.28);
+        s.spin = rnd(-9, 9);
+        const leaf = Math.random() < 0.4;
+        s.cell = leaf ? CELL.LEAF : CELL.CHIP;
+        s.ramp = RAMP.SOLID;
+        s.size0 = s.size1 = Math.max(0.08, rnd(0.6, 1.4) * junk);
+        if (leaf) s.tint(0.38, 0.48, 0.22, 1);
+        else s.tint(w.col[k * 3] * 0.55, w.col[k * 3 + 1] * 0.52, w.col[k * 3 + 2] * 0.5, 1);
+        kit.main.emit(s, now);
+      }
     }
   }
 
@@ -1217,11 +1289,14 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     for (const e of this.echoes) if (e.active) this.writeRing(R, e);
     R.end();
     let n = 0;
+    const haze = SHOCK.lens > 0 ? this.blastKit()?.haze : null;
     for (const w of this.ws) {
       if (!w.active || n >= SHELL_CAP || !(w.shellLife > 0) || w.age >= w.shellLife) continue;
       const f = 1 - w.age / w.shellLife;
       const a = SHOCK.shellAlpha * f * f * Math.min(1, w.age / 0.04) * Math.min(1.5, w.strength);
       S.set(n++, w.x, w.y, w.z, Math.max(0.5, w.r), a, Math.min(1, w.hot * (1 - w.age / Math.max(0.1, w.shellLife * 0.4))));
+      // the shell's edge bends the view behind it (heat pass; Medium+ with post fx)
+      haze?.shockRing(w.x, w.y, w.z, Math.max(0.5, w.r), (a / Math.max(0.01, SHOCK.shellAlpha)) * SHOCK.lens);
     }
     S.commit(n);
   }
