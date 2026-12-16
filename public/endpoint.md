@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 589 · 2026-12-16
+Endpoint version: 590 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6629,14 +6629,18 @@ debris when the vehicle explodes, and bolts back on after **R**. Each vehicle ke
 | roof | `turret` | a rotating twin-barrel turret (180°/s, −8…55°) firing the minigun; it follows your crosshair, idles with a slow sweep; **auto** = it tracks the nearest target by itself and, while you hold FIRE, shoots there (you keep your eyes on the road) |
 | hood | `guns` | twin machine guns on the hood (the machine gun fires from the visible barrels; they kick back per shot) |
 | rear | `mines` | the **Mine dropper**: a hatch box on the back bumper; hold FIRE = a proximity mine every 0.4 s (X04 mines: arm in 1.5 s, ignore you until you left them, launch whatever drives over them); ALT sets them all off. Picking the Mine dropper in the weapon wheel folds the box out of ANY car's bumper |
-| front | `plough` | a 35° steel ram wedge (an extra chassis collider, friction 0.05): cars you hit ride up it, get a launch kick (Δv ≈ 0.34 × closing speed, max 14 m/s) and somersault over your roof; ≥ 18 m/s closing = 0.35× slow-mo for a moment + a director beat; the blade deals D01 damage × 1.8 to them |
-| front | `spikes` | a spike bar + hub spikes |
+| front | `plough` | a 35° steel ram wedge (an extra chassis collider, friction 0.05): cars you hit ride up it, get a launch kick (Δv ≈ 0.34 × closing speed, max 14 m/s) and somersault over your roof; ≥ 18 m/s closing = 0.35× slow-mo for a moment + a director beat; the blade deals D01 damage × 1.8 to them and only × 0.3 of an equivalent crash to your front zone (V05 dents / bumper) |
+| front | `spikes` | a spike bar + hub spikes; loose props it meets (cones, bins, benches… ≤ 600 kg) are **skewered** on it and ride the bar for 2 s, then fly off with a twist |
 | wheels | hubs | hub spikes: touch another car's wheel (≤ 0.6 m) and its tyre bursts (D01 bullet 60 dp, grip × 0.25, a yaw kick): it spins out behind you |
 | body | armour | riveted plates on the side windows and doors, a welded windscreen grille, rear-glass slats: +300 kg, damage thresholds × 2, glass ignores hits below 80 dp |
 
 Presets: **interceptor** (hood guns + roof pod), **wasteland** (plough + hub spikes + rear mines + armour),
 **artillery** (roof salvo pod + armour), **sentinel** (auto turret + hood guns). The mounted weapons become the car's
 weapon list (cycle them with the mouse wheel / [ ] / the WEAPON chip); taking everything off restores the list you had.
+
+Garage: the **Weapons** tab (crosshair icon, "Arms" on phones) edits the garage car's mounts — presets (Bare,
+Interceptor, Wasteland, Artillery, Sentinel), hardware per slot, hub spikes / armour / auto-turret toggles — with the
+hardware bolted onto the car on the turntable as you pick it.
 
 Controls: Tab ▸ Weapons ▸ Vehicle mounts (pad GOD, phone ☰): a preset, hardware per slot, hub spikes / armour / auto
 toggles, "Take everything off". Then X01's buttons: J / left mouse / pad FIRE / phone FIRE fires (hold = auto, the
@@ -7828,6 +7832,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v590 · 2026-12-16:** The garage has a new Weapons tab: pick a preset or a turret, missile pod, hood guns, mine dropper, plough or spikes and watch it bolt onto your car on the turntable. Bonus: the spike bar now skewers cones and bins for 2 s.
 
 - **v589 · 2026-12-16:** Become → Planes → Stormcrow B-12: ALT (I / right mouse) opens the clamshell bomb bay, hold FIRE to stream 250 kg bombs with a CCIP fall line on the sight; X05's carpet bombing now sends the bomber too.
 

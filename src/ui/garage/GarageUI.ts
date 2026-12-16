@@ -28,7 +28,7 @@ import './garage.css';
  * Every control registers a refresher; `refresh(build)` re-syncs the whole UI after any change.
  */
 
-export type GarageTab = 'car' | 'showroom' | 'paint' | 'wheels' | 'kit' | 'stance' | 'extras' | 'perf' | 'save';
+export type GarageTab = 'car' | 'showroom' | 'paint' | 'wheels' | 'kit' | 'stance' | 'extras' | 'perf' | 'weapons' | 'save';
 export type UISound = 'click' | 'toggle' | 'confirm' | 'back';
 export type ColorTarget = 'color' | 'shiftColor' | 'roofColor' | 'stripeColor' | 'rimColor' | 'headlightColor' | 'underglow';
 
@@ -45,6 +45,11 @@ export interface GarageHost {
   leaveFleet?(): void;
   mountPick?(): string | null;
   setMount?(m: string | null): void;
+  // V08 Weapons tab (optional: no mounts feature = no tab content)
+  weaponLoadout?(): Readonly<{ roof: string; hood: string; rear: string; front: string; hubs: boolean; armour: boolean; auto: boolean }> | null;
+  weaponPreset?(): string;
+  setWeaponPreset?(name: string): void;
+  setWeaponSlot?(slot: string, value: string | boolean): void;
   getBuild(): CarBuild;
   readonly models: CarModelInfo[];
   change(fn: (b: CarBuild) => void, sound?: UISound | null): void;
@@ -75,6 +80,7 @@ const TABS: { id: GarageTab; label: string; short?: string; icon: string }[] = [
   { id: 'stance', label: 'Stance', icon: ICONS.stance },
   { id: 'extras', label: 'Extras', icon: ICONS.extras },
   { id: 'perf', label: 'Performance', short: 'Perf', icon: ICONS.perf },
+  { id: 'weapons', label: 'Weapons', short: 'Arms', icon: ICONS.weapons },
   { id: 'save', label: 'Save', icon: ICONS.save },
 ];
 
@@ -379,6 +385,7 @@ export class GarageUI {
       stance: () => this.pageStance(),
       extras: () => this.pageExtras(),
       perf: () => this.pagePerf(),
+      weapons: () => this.pageWeapons(),
       save: () => this.pageSave(),
     };
     for (const t of TABS) {
@@ -1124,6 +1131,69 @@ export class GarageUI {
       if (document.activeElement !== plate && plate.value !== b.extras.plate) plate.value = b.extras.plate;
     });
     p.appendChild(this.row(this.label('Lights'), head, glow, this.sep(), tint, this.sep(), plateWrap));
+    return p;
+  }
+
+  /** V08: weapon mounts on the garage car (preset + hardware per slot), previewed on the turntable. */
+  private pageWeapons(): HTMLDivElement {
+    const p = el('div', 'gar-weapons');
+    const host = this.host;
+    if (!host.weaponLoadout) {
+      p.appendChild(this.row(this.label('Weapon mounts are not available')));
+      return p;
+    }
+    const group = (opts: { v: string; label: string; title: string }[], get: () => string, set: (v: string) => void) => {
+      const wrap = el('div', 'gar-chips');
+      const btns = opts.map((o) => {
+        const b = button('gar-chip', `<span>${o.label}</span>`, o.title);
+        b.addEventListener('click', () => {
+          if (get() !== o.v) set(o.v);
+        });
+        wrap.appendChild(b);
+        return b;
+      });
+      this.refreshers.push(() => {
+        const cur = get();
+        opts.forEach((o, i) => {
+          btns[i].classList.toggle('is-on', o.v === cur);
+          btns[i].setAttribute('aria-pressed', String(o.v === cur));
+        });
+      });
+      return wrap;
+    };
+    const L = () => host.weaponLoadout?.() ?? null;
+    const presets = group(
+      [
+        { v: 'none', label: 'Bare', title: 'No weapon mounts' },
+        { v: 'interceptor', label: 'Interceptor', title: 'Hood guns + roof missile pod' },
+        { v: 'wasteland', label: 'Wasteland', title: 'Ram plough + hub spikes + rear mines + armour' },
+        { v: 'artillery', label: 'Artillery', title: 'Roof salvo pod + armour' },
+        { v: 'sentinel', label: 'Sentinel', title: 'Auto roof turret + hood guns' },
+      ],
+      () => host.weaponPreset?.() ?? 'none',
+      (v) => host.setWeaponPreset?.(v),
+    );
+    const slot = (name: string, opts: [string, string][]) =>
+      group(opts.map(([v, label]) => ({ v, label, title: `${name}: ${label}` })), () => String((L() as Record<string, unknown> | null)?.[name] ?? 'none'), (v) => host.setWeaponSlot?.(name, v));
+    const toggle = (name: 'hubs' | 'armour' | 'auto', label: string) => {
+      const b = button('gar-chip gar-toggle', `<span>${label}</span><i class="gar-switch"></i>`, label);
+      b.addEventListener('click', () => host.setWeaponSlot?.(name, !L()?.[name]));
+      this.refreshers.push(() => {
+        const on = !!L()?.[name];
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+      return b;
+    };
+    p.appendChild(this.row(this.label('Preset'), presets, this.sep(), toggle('hubs', 'Hub spikes'), toggle('armour', 'Armour'), toggle('auto', 'Auto turret')));
+    p.appendChild(
+      this.row(
+        this.label('Roof'), slot('roof', [['none', 'None'], ['pod', 'Missile pod'], ['turret', 'Turret']]), this.sep(),
+        this.label('Hood'), slot('hood', [['none', 'None'], ['guns', 'Twin guns']]), this.sep(),
+        this.label('Rear'), slot('rear', [['none', 'None'], ['mines', 'Mine dropper']]), this.sep(),
+        this.label('Front'), slot('front', [['none', 'None'], ['plough', 'Ram plough'], ['spikes', 'Spike bar']]),
+      ),
+    );
     return p;
   }
 

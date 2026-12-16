@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { CarVisual } from '../../game/contracts';
 
 /**
  * V08 · Vehicle weapon mounts: the public API (`ctx.features.mounts`). Four mount points found from the driven
@@ -83,6 +84,14 @@ export interface IMounts {
   chase(preset: MountPreset | 'mixed', n: number, defId?: string): number;
   /** Armed AI vehicles alive. */
   readonly armedAi: number;
+  // ── garage (slice C): edit a vehicle key's loadout without driving it ('car' = the garage car) ──
+  loadoutFor(key: string): Readonly<MountLoadout>;
+  setLoadoutFor(key: string, L: MountLoadout, first?: string): void;
+  /** `base` with one slot changed (null = invalid value), + the weapon that slot selects first. */
+  withSlot(base: Readonly<MountLoadout>, slot: MountSlot, value: string | boolean): { L: MountLoadout; first?: string } | null;
+  presetLoadout(name: MountPreset): MountLoadout | null;
+  /** The hardware on the garage car's turntable visual (null = off). */
+  garagePreview(visual: CarVisual | null, L: Readonly<MountLoadout> | null, paint: string): void;
 }
 
 declare module '../../game/features' {

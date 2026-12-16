@@ -8,6 +8,7 @@ import { GarageOrbit } from './GarageOrbit';
 import { GarageScene } from './GarageScene';
 import { GarageUI, type FleetCard, type GarageHost, type UISound } from './GarageUI';
 import { createFleetPreview, type FleetPreviewVisual } from './FleetPreview';
+import type { MountLoadout, MountPreset, MountSlot } from '../../features/mounts/types';
 
 /**
  * Garage (spec §7, owner: garage): studio scene + orbit camera + customization UI + save slots + share codes.
@@ -96,6 +97,7 @@ export class Garage implements IGarage, GarageHost {
     this.showroom = null;
     this.fleetSel = null; // next open: the hero car (the preview goes on the next sync)
     this.mountSel = null;
+    this.mounts?.garagePreview(null, null, '#ffffff');
     this.ui?.setShowroom(null);
     this.orbit?.setEnabled(false);
     this.ui?.hide();
@@ -381,7 +383,10 @@ export class Garage implements IGarage, GarageHost {
   private syncVisual(animate: boolean): void {
     const scene = this.scene3d;
     if (!scene) return;
-    if (this.syncFleet(scene, animate)) return;
+    if (this.syncFleet(scene, animate)) {
+      this.syncMounts();
+      return;
+    }
     const b = this.build;
     const key = `${b.model}|${b.wheels.size}|${b.wheels.tyre}|${b.kit.spoiler}|${b.kit.splitter}|${b.kit.skirts}|${b.kit.scoop}`;
     try {
@@ -414,6 +419,66 @@ export class Garage implements IGarage, GarageHost {
     } catch (err) {
       reportError('[garage] car preview failed', err);
     }
+    this.syncMounts();
+  }
+
+  // ───────────────────────────── V08 Weapons tab (the garage car's weapon mounts) ─────────────────────────────
+  private get mounts() {
+    return this.ctx.features.mounts ?? null;
+  }
+
+  /** The hero car's hardware on the turntable (none while a fleet vehicle is shown or the garage is closed). */
+  private syncMounts(): void {
+    const m = this.mounts;
+    if (!m) return;
+    try {
+      const show = this.isOpen && !this.fleetSel && this.visual ? this.visual : null;
+      m.garagePreview(show, show ? m.loadoutFor('car') : null, this.build.paint.color);
+    } catch (err) {
+      reportError('[garage] weapon mounts preview failed', err);
+    }
+  }
+
+  weaponLoadout(): Readonly<MountLoadout> | null {
+    return this.mounts?.loadoutFor('car') ?? null;
+  }
+
+  weaponPreset(): string {
+    const m = this.mounts;
+    if (!m) return 'none';
+    const L = m.loadoutFor('car');
+    if (!L.hubs && !L.armour && L.roof === 'none' && L.hood === 'none' && L.rear === 'none' && L.front === 'none') return 'none';
+    for (const name of ['interceptor', 'wasteland', 'artillery', 'sentinel'] as MountPreset[]) {
+      const P = m.presetLoadout(name);
+      if (P && P.roof === L.roof && P.hood === L.hood && P.rear === L.rear && P.front === L.front && P.hubs === L.hubs && P.armour === L.armour) return name;
+    }
+    return 'custom';
+  }
+
+  setWeaponPreset(name: string): void {
+    const m = this.mounts;
+    if (!m) return;
+    const bare: MountLoadout = { roof: 'none', hood: 'none', rear: 'none', front: 'none', hubs: false, armour: false, auto: false };
+    const L = name === 'none' ? bare : m.presetLoadout(name as MountPreset);
+    if (!L) return;
+    m.setLoadoutFor('car', L);
+    this.weaponChanged(name === 'none' ? 'toggle' : 'click');
+  }
+
+  setWeaponSlot(slot: string, value: string | boolean): void {
+    const m = this.mounts;
+    if (!m) return;
+    const r = m.withSlot(m.loadoutFor('car'), slot as MountSlot, value);
+    if (!r) return;
+    m.setLoadoutFor('car', r.L, r.first);
+    this.weaponChanged('click');
+  }
+
+  private weaponChanged(sound: UISound): void {
+    this.sound(sound);
+    this.syncMounts();
+    this.scene3d?.pulse(0.5);
+    this.ui?.refresh(this.build);
   }
 
   /** S04: the picked fleet vehicle on the turntable (true = handled; false = the hero car path runs). */

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { G, groups, RAPIER } from '../../core/Physics';
 import { warmMaterials } from '../../core/warm';
-import type { GameContext } from '../../game/contracts';
+import type { CarVisual, GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { sfxClunk } from '../../vehicle/sfx';
 import { weaponDef } from '../weapons/registry';
@@ -18,6 +18,7 @@ import {
   Hardware, K_DROP_BOX, K_DROP_HATCH, K_HOOD_BARREL, K_HOOD_BASE, K_HUB, K_PLOUGH, K_SPIKE_BAR, K_TURRET_BASE, K_TURRET_HEAD,
 } from './Hardware';
 import { Carriers, PRESETS_REF } from './Carriers';
+import { MountPreview } from './Preview';
 import { frameFromDef, frameFromVisual, newFrame } from './MountPoints';
 import { MountSound } from './sound';
 import type { FleetVehicleHandle } from '../fleet/types';
@@ -41,6 +42,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _rv = { x: 0, y: 0, z: 0 };
 const _rv2 = { x: 0, y: 0, z: 0 };
 const _rv3 = { x: 0, y: 0, z: 0 };
+const _rq = { x: 0, y: 0, z: 0, w: 1 };
 
 export const EMPTY: Readonly<MountLoadout> = Object.freeze({ roof: 'none', hood: 'none', rear: 'none', front: 'none', hubs: false, armour: false, auto: false });
 export const PRESETS: Record<MountPreset, MountLoadout> = {
@@ -102,6 +104,7 @@ export class Mounts implements FeatureSystem, IMounts {
   readonly sound: MountSound;
   /** Slice C: armed AI vehicles. */
   readonly carriers: Carriers;
+  private readonly preview = new MountPreview();
   private store: { readonly data: SavedMounts; update(fn: (d: SavedMounts) => void): void } | null = null;
   private cur: MountLoadout = { ...EMPTY };
   private key = 'car';
@@ -149,7 +152,9 @@ export class Mounts implements FeatureSystem, IMounts {
   private slowT = 0;
   private slowCool = 0;
   // stats
-  readonly stats = { dropped: 0, launched: 0, bursts: 0, bolts: 0 };
+  readonly stats = { dropped: 0, launched: 0, bursts: 0, bolts: 0, impaled: 0 };
+  /** Props skewered on the spike bar (joint + body handles, seconds left). */
+  private impaled: { joint: number; body: number; t: number }[] = [];
   private counterStr: string | null = null;
   private counterN = -1;
 
@@ -253,7 +258,10 @@ export class Mounts implements FeatureSystem, IMounts {
         if (this.ploughCol < 0 && !this.cur.hubs && this.cur.front !== 'spikes') return;
         if (e.h1 === this.ploughCol) this.onPlough(e.h2);
         else if (e.h2 === this.ploughCol) this.onPlough(e.h1);
-        else if (this.cur.hubs || this.cur.front === 'spikes') this.onChassisContact(e.h1, e.h2);
+        else if (this.cur.hubs || this.cur.front === 'spikes') {
+          if (this.cur.front === 'spikes' && (e.tag1?.kind === 'prop' || e.tag2?.kind === 'prop')) this.impale(e.tag1?.kind === 'prop' ? e.h1 : e.h2, e.tag1?.kind === 'prop' ? e.h2 : e.h1);
+          else this.onChassisContact(e.h1, e.h2);
+        }
       }),
       ctx.events.on('carReset', () => {
         // R keeps the loadout: the hardware bolts back on
@@ -273,6 +281,7 @@ export class Mounts implements FeatureSystem, IMounts {
     this.setHostMounts(false, false, false);
     this.removePlough();
     this.carriers.dispose();
+    this.preview.dispose();
     this.hw.dispose();
   }
 
@@ -295,7 +304,15 @@ export class Mounts implements FeatureSystem, IMounts {
   }
 
   set(slot: MountSlot, value: string | boolean): boolean {
-    const L: MountLoadout = { ...this.cur };
+    const r = this.withSlot(this.cur, slot, value);
+    if (!r) return false;
+    this.apply(r.L, r.first);
+    return true;
+  }
+
+  /** A loadout with one slot changed (null = not a valid value) + the weapon that slot selects first. */
+  withSlot(base: Readonly<MountLoadout>, slot: MountSlot, value: string | boolean): { L: MountLoadout; first?: string } | null {
+    const L: MountLoadout = { ...base };
     const s = typeof value === 'string' ? value.toLowerCase() : value;
     const on = s === true || s === 'on' || s === 'true' || s === '1' || s === 'yes';
     const off = s === false || s === 'off' || s === 'false' || s === '0' || s === 'no' || s === 'none';
@@ -305,36 +322,65 @@ export class Mounts implements FeatureSystem, IMounts {
         if (off) L.roof = 'none';
         else if (s === 'pod' || s === 'missiles' || s === 'pods' || s === 'salvo') (L.roof = 'pod'), (first = s === 'salvo' ? 'carSalvo' : 'carHoming');
         else if (s === 'turret' || s === 'gun') (L.roof = 'turret'), (first = 'minigun');
-        else return false;
+        else return null;
         break;
       case 'hood':
         if (off) L.hood = 'none';
         else if (on || s === 'guns' || s === 'gun' || s === 'mg') (L.hood = 'guns'), (first = 'mg');
-        else return false;
+        else return null;
         break;
       case 'rear':
         if (off) L.rear = 'none';
         else if (on || s === 'mines' || s === 'mine' || s === 'dropper') (L.rear = 'mines'), (first = 'mineDropper');
-        else return false;
+        else return null;
         break;
       case 'front':
         if (off) L.front = 'none';
         else if (s === 'plough' || s === 'plow' || s === 'ram') L.front = 'plough';
         else if (s === 'spikes' || s === 'spike') (L.front = 'spikes'), (L.hubs = true);
-        else return false;
+        else return null;
         break;
       case 'hubs':
       case 'armour':
       case 'auto':
-        if (!on && !off) return false;
+        if (!on && !off) return null;
         L[slot] = on;
         if (slot === 'auto' && on && L.roof !== 'turret') L.roof = 'turret';
         break;
       default:
-        return false;
+        return null;
     }
-    this.apply(L, first);
-    return true;
+    return { L, first };
+  }
+
+  /** The saved loadout of a vehicle key ('car' = the garage car, else a fleet def id). */
+  loadoutFor(key: string): Readonly<MountLoadout> {
+    if (key === this.key) return this.cur;
+    const saved = this.store?.data.by[key];
+    return saved ? { ...EMPTY, ...saved } : EMPTY;
+  }
+
+  /** Change a vehicle key's loadout: the driven vehicle bolts it on at once, any other is saved for its next drive. */
+  setLoadoutFor(key: string, L: MountLoadout, first?: string): void {
+    if (key === this.key) {
+      this.apply({ ...L }, first);
+      return;
+    }
+    const empty = !L.hubs && !L.armour && L.roof === 'none' && L.hood === 'none' && L.rear === 'none' && L.front === 'none';
+    this.store?.update((d) => {
+      if (empty) delete d.by[key];
+      else d.by[key] = { ...L };
+    });
+  }
+
+  presetLoadout(name: MountPreset): MountLoadout | null {
+    const p = PRESETS[name];
+    return p ? { ...p } : null;
+  }
+
+  /** Garage: show `L` on the garage car's visual (null = take the preview off). */
+  garagePreview(visual: CarVisual | null, L: Readonly<MountLoadout> | null, paint: string): void {
+    this.preview.show(visual, L, paint);
   }
 
   clear(): void {
@@ -491,6 +537,7 @@ export class Mounts implements FeatureSystem, IMounts {
     this.carriers.update(dt);
     this.updatePlayer(dt);
     hw.end();
+    this.updateImpaled(dt);
   }
 
   private updatePlayer(dt: number): void {
@@ -964,6 +1011,16 @@ export class Mounts implements FeatureSystem, IMounts {
     }
     ctx.fx.sparks(_p2.copy(o.position).addScaledVector(_f, this.frame.zf + 0.6), _f, Math.min(1, closing / 25));
     this.sound.plough(Math.min(1, closing / 30));
+    // the blade takes the hit for the nose: only × selfK of an equivalent crash reaches V05's front zone
+    const selfDp = closing * 0.5 * 4 * Math.sqrt(Math.max(0.3, (ch.mass() || 1400) / 1000)) * P.selfK;
+    if (selfDp >= 2) {
+      const pv = ctx.vehicle as unknown as { wreckCommand?: (sub: string, rest: string[]) => string | null };
+      try {
+        pv.wreckCommand?.('front', [selfDp.toFixed(1)]);
+      } catch (err) {
+        console.warn('[mounts] plough self damage failed', err);
+      }
+    }
     ctx.cameraRig.shake(Math.min(0.35, closing / 80), 0.3);
     ctx.events.emit('mounts.plough', { position: _p, speed: closing });
     // a big one: the director's beat + a short slow-mo
@@ -1044,6 +1101,66 @@ export class Mounts implements FeatureSystem, IMounts {
     this.ctx.fx.smoke(_p2, 0.35);
     this.sound.pop(_p2);
     this.ctx.events.emit('mounts.spikes', { position: _p2 });
+  }
+
+  // ─────────────────────────────── spike bar: impaled props ───────────────────────────────
+  /** A loose prop met the spike bar: it is skewered (a fixed joint to the chassis) and rides the bar for impaleS s. */
+  private impale(propHandle: number, mineHandle: number): void {
+    const { ctx } = this;
+    const ch = ctx.vehicle.chassis;
+    const o = ctx.vehicle.object;
+    if (!ch || !o || !this.hasFrame || this.impaled.length >= 3) return;
+    const world = ctx.physics.world;
+    const mine = world.getCollider(mineHandle);
+    if (!mine || mine.parent()?.handle !== ch.handle) return;
+    const col = world.getCollider(propHandle);
+    const body = col?.parent();
+    if (!col || !body || !body.isDynamic() || body.mass() > 600) return;
+    for (const x of this.impaled) if (x.body === body.handle) return;
+    // only at the bar: the prop sits ahead of the nose, within the bar's width
+    o.updateMatrix();
+    _Ri.copy(o.matrix).invert();
+    const bt = body.translation(_rv);
+    _p.set(bt.x, bt.y, bt.z).applyMatrix4(_Ri);
+    const f = this.frame;
+    if (_p.z < f.zf - 0.4 * f.scale || Math.abs(_p.x) > f.halfW + 0.35) return;
+    // chassis-local anchor = the bar tip nearest the prop, the prop's own anchor = its centre
+    const ct = ch.translation(_rv2);
+    const cr = ch.rotation(_rq);
+    _q.set(cr.x, cr.y, cr.z, cr.w);
+    _p2.set(bt.x - ct.x, bt.y - ct.y, bt.z - ct.z).applyQuaternion(_q2.copy(_q).invert());
+    const br = body.rotation(_rq);
+    // keep the pose it has now: qc · frame1 = qb · frame2 with frame1 = identity → frame2 = qb⁻¹ · qc
+    _q2.set(br.x, br.y, br.z, br.w).invert().multiply(_q);
+    const data = RAPIER.JointData.fixed({ x: _p2.x, y: _p2.y, z: _p2.z }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: 0 }, { x: _q2.x, y: _q2.y, z: _q2.z, w: _q2.w });
+    const j = world.createImpulseJoint(data, ch, body, true);
+    j.setContactsEnabled(false);
+    this.impaled.push({ joint: j.handle, body: body.handle, t: MCFG.spikes.impaleS });
+    _p.set(bt.x, bt.y, bt.z);
+    ctx.fx.sparks(_p, UP, 0.6);
+    sfxClunk(ctx, 0.8);
+    this.stats.impaled++;
+  }
+
+  /** Impaled props fall off the bar after impaleS s (flung ahead with a twist). */
+  private updateImpaled(dt: number): void {
+    if (!this.impaled.length) return;
+    const world = this.ctx.physics.world;
+    const gone = this.cur.front !== 'spikes' || !this.ctx.vehicle.chassis || this.ctx.vehicle.state.exploded;
+    for (let i = this.impaled.length - 1; i >= 0; i--) {
+      const x = this.impaled[i];
+      x.t -= dt;
+      if (x.t > 0 && !gone) continue;
+      const j = world.getImpulseJoint(x.joint);
+      if (j) world.removeImpulseJoint(j, true);
+      const b = world.getRigidBody(x.body);
+      if (b && b.isDynamic()) {
+        const lv = b.linvel(_rv);
+        b.setLinvel({ x: lv.x * 1.1, y: lv.y + 3, z: lv.z * 1.1 }, true);
+        b.setAngvel({ x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8 }, true);
+      }
+      this.impaled.splice(i, 1);
+    }
   }
 
   /** Nearest wheel of a fleet vehicle to a world point (its position in _v), -1 = none. */
