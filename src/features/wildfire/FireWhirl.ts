@@ -27,6 +27,8 @@ const _tq = { x: 0, y: 0, z: 0 };
 const _hit: DamageInput = { position: new THREE.Vector3(), radius: 8, impulse: 0, damage: 0, kind: 'fire', source: 'wildfire.whirl', push: false, noDedupe: true };
 
 export class FireWhirl {
+  // PUBLIC CONTRACT: T8's F11 (src/audio/cine/FireSounds.ts) reads ctx.fire.whirl.{active, ax, az, y, strength, height}
+  // to follow the whirl's howl. Keep these names/semantics (ABSOLUTE ax/az, local y). Don't rename or privatise.
   active = false;
   ax = 0;
   az = 0;

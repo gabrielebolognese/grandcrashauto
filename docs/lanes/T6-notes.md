@@ -597,7 +597,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   darkness), `night; teleport city.downtown; burn ahead 60 r 20` (facade flames, D02 collapse ≈ 90 s: tune
   `buildingDps`), `farms go; burn wind 12; burn line 250 ahead 90` (wheat). Tune live in ?debug `CONFIG.features.wildfire`.
   Asked T3: B03's ForestFire stand-in + Scatter / FarmSystem `TODO(D05)` duck types can go (ctx.fire is D05 now).
-  Asked T8: F11 can voice `wildfire.cluster` (my sound.ts stays as the fallback). Ideas: spot fires from embers
+  Asked T8: F11 can voice `wildfire.cluster` (my sound.ts stays as the fallback). DONE by T8 (v467): F11 voices wildfire via
+  `ctx.audio.cineFire`; a marked T8 hook in `WildfireSystem.uiUpdate` mutes sound.ts while `cineFire.active`. T8 reads
+  `ctx.fire.whirl.{active,ax,az,y,strength,height}`: keep those public (contract comment in FireWhirl.ts). Ideas: spot fires from embers
   downwind of big fronts (out of scope in the spec), firefighting drops (P07 → `ctx.fire.extinguish`), heat haze over
   big fires once `env.setHeatHaze` exists, burning fuel slicks on water (S/SH lanes), T5 towns' wooden houses as
   `material 'wood'` D01 lots (they would burn hotter).
