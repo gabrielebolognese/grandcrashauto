@@ -630,8 +630,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     night), omen moon (mottled, Voronoi cracks glowing with `crackTarget`, a chunk cap vanishing with `chunkTarget`),
     sky seam (great circle A→B, opens from the middle). Directions only, on a sphere at 0.9 × far, depth-clamped,
     renderOrder −8, premultiplied blend (ONE, ONE_MINUS_SRC_ALPHA). Targets smoothed in uiUpdate (real time).
-  - `Titles.ts` + `apocalypse.css`: letterbox, act cards, god-menu confirm countdown (3 s + CANCEL; G01 has no
-    hold-to-confirm flag: asked T2). God items Chaos → Apocalypse (start, level, finale, titles, end), map action
+  - `Titles.ts` + `apocalypse.css`: letterbox, act cards, confirm countdown (3 s + CANCEL) now only behind
+    `apocalypse arm …` (film shot); the god-menu item uses G01 `hold: 2` (T2 added it, v576) and starts directly. God items Chaos → Apocalypse (start, level, finale, titles, end), map action
     `apocalypse.here`, command `apocalypse` (aliases armageddon, endoftheworld), agent state, Codex, fragment E08.md.
   - Unverified in a browser (user rule): the Omen shader, the act pacing and the budget numbers on a phone.
 

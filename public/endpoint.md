@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 626 · 2026-12-17
+Endpoint version: 627 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2245,7 +2245,9 @@ volcano, no sky plane near) is listed in `skipped` and the show goes on. Optiona
 Commands (aliases `armageddon`, `endoftheworld`):
 - `apocalypse start [level 1|2|3] [finale moonfall|skycrack|quiet] [at X Z] [titles on|off]` — default level 2,
   moonfall, centred on you, no titles (X Z ABSOLUTE). Shorthand: `apocalypse start 3 skycrack titles on`.
-- `apocalypse stop` — cancels every pending event (and a god-menu countdown); the sky fades back to the world palette
+- `apocalypse arm [same words as start]` (alias `countdown`) — a big on-screen "APOCALYPSE IN 3" with a CANCEL button
+  (3 s real time, only while driving), then the show starts: film the countdown, then the red sky.
+- `apocalypse stop` — cancels every pending event (and an `arm` countdown); the sky fades back to the world palette
   over 6 s; what already started (a falling rock, a tornado, a mushroom cloud) finishes on its own.
 - `apocalypse skip <act 1..5>` — jump ahead (5 = aftermath); the sky / omens of skipped acts are applied.
 - `apocalypse status` → `{phase, act, actName, t, level, finale, centre, budget, budgetUsed, peak, pending, fired, skipped}`.
@@ -8234,6 +8236,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v627 · 2026-12-17:** God → Chaos → ☢ APOCALYPSE now starts after a 2 s hold (ring fills). The big 'APOCALYPSE IN 3' countdown with CANCEL lives on as the command 'apocalypse arm 3 skycrack titles on'.
 
 - **v626 · 2026-12-17:** New god tool: press ; (ò) or Tab → Chaos → Wrath brush, drag a line on the ground, pick one of 8 powers (1–8: Rift, Firewall, Lightning fence, Meteor stitch, Tornado path, Force wall, Sinkholes, Airstrike) and hit Enter: it runs along your stroke as a travelling front. Words too (T), and map lines get Rift / Firewall / … actions. Try: wrath rift ahead 600 across; wrath go
 

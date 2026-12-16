@@ -89,7 +89,7 @@ export class ApocalypseSystem implements FeatureSystem {
   readonly fired: string[] = [];
   private sky: SkyOverrideHandle | null = null;
   private rateBefore: number | null = null;
-  /** God-menu confirm countdown (real s left) and what it starts. */
+  /** `apocalypse arm` confirm countdown (real s left) and what it starts. */
   private countLeft = 0;
   private countOpts: StartOpts | null = null;
   /** Sea search for the tsunami: ring index × azimuth, a few probes per frame. */
@@ -110,7 +110,7 @@ export class ApocalypseSystem implements FeatureSystem {
 
   // ─────────────────────────────── public ───────────────────────────────
 
-  /** God menu: a confirm countdown (CANCEL button), then start. */
+  /** `apocalypse arm`: an on-screen confirm countdown (CANCEL button), then start (the god menu uses G01's 2 s hold). */
   arm(o: StartOpts): string {
     this.countOpts = o;
     this.countLeft = Math.max(0.5, AC.countdown);

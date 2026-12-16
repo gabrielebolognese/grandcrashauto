@@ -2,8 +2,8 @@ import './apocalypse.css';
 
 /**
  * E08 · DOM overlays (pointer-events none except the CANCEL button): letterbox bars + act title cards (disaster-film
- * style), and the god-menu confirm countdown ("APOCALYPSE IN 3" with a CANCEL button: G01 has no hold-to-confirm
- * flag on button items yet).
+ * style), and the `apocalypse arm` confirm countdown ("APOCALYPSE IN 3" with a CANCEL button;
+ * the god menu itself uses G01's 2 s hold instead).
  */
 export class Titles {
   private root: HTMLDivElement | null = null;

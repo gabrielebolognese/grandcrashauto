@@ -34,7 +34,7 @@ registerFeature({
 });
 
 const DOC =
-  'apocalypse start [level 1|2|3] [finale moonfall|skycrack|quiet] [at X Z] [titles on|off] · apocalypse stop · apocalypse skip <act 1..5> · ' +
+  'apocalypse start [level 1|2|3] [finale moonfall|skycrack|quiet] [at X Z] [titles on|off] · apocalypse arm [same words] (on-screen 3 s countdown + CANCEL, then start) · apocalypse stop · apocalypse skip <act 1..5> · ' +
   'apocalypse status — a 130 s scripted end of the world (game time) centred on you or on ABSOLUTE X Z: act 0 omen (red sky, black sun, ' +
   'air-raid sirens) → 1 tremors (quake, lightning walking across the city, first meteors) → 2 the sky falls (meteor shower, 2 tornadoes, ' +
   'sky planes hit, nearest volcanoes erupt, gas mains) → 3 fire (3 nukes 6–12 km away in front of the camera, a tsunami from the nearest deep ' +
@@ -87,6 +87,12 @@ registerAgentCommand(
         if (typeof o === 'string') return o;
         return S.start(o);
       }
+      case 'arm':
+      case 'countdown': {
+        const o = parseStart(w.slice(1));
+        if (typeof o === 'string') return o;
+        return S.arm(o);
+      }
       case 'stop':
       case 'end':
       case 'cancel':
@@ -123,7 +129,7 @@ registerGodItem({
   icon: '☢',
   feature: NAME,
   kind: 'button',
-  // T2 hook (ASK-T4-mxqp22wl): G01 hold-to-confirm (spec E08: a 2 s hold) replaces the 3 s countdown in the menu
+  // G01 hold-to-confirm (spec E08: a 2 s hold, added by T2) replaces the menu countdown; `apocalypse arm` keeps it for films
   hold: 2,
   onPress: () => {
     const S = sys;
