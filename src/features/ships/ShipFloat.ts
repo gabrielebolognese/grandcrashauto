@@ -472,9 +472,15 @@ export class ShipFloat implements FloodSea {
     return this.fl.addHole(0, y, zRoot, Math.max(0, area));
   }
 
-  /** SH03: a hole at a root-space point (m²): its compartment by section (z) and side (x); y sets its head. */
+  /**
+   * SH03: a hole at a root-space point (m²): its compartment by section (z) and side (x); y sets its head. A big tear
+   * whose radius reaches the design waterline extends below it (a 10 m² hole 1 m above the water still floods).
+   */
   addHoleAt(x: number, y: number, z: number, area: number): number {
-    return this.fl.addHole(x, y, z, Math.max(0, area));
+    const a = Math.max(0, area);
+    const r = Math.sqrt(a / Math.PI);
+    const yy = y - this.wl < r ? Math.min(y, this.wl - 0.3 * r) : y;
+    return this.fl.addHole(x, yy, z, a);
   }
 
   /** Copy the flooding of another float (split: the compartments that stay). */

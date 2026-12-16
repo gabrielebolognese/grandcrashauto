@@ -2189,8 +2189,11 @@ export class ShipsSystem implements FeatureSystem, IShips {
         /* fx / damage gone */
       }
       if (r.driver === 'player') this.player.impact(E);
-      // SH03 thin: a hard ram holes the bow plates
-      if (E > 4e7) this.damage(r.id, { point: pos, area: Math.min(30, E / 2e8), energy: E });
+      // SH03: the plates burst: A = clamp(E / 4 MJ, 0.1, 40) m², just below the waterline at the contact
+      if (E > 2e6) {
+        _x.y = rail.tpl.waterlineY - spec.T * 0.3;
+        this.damage(r.id, { point: rail.toWorld(_x, _w), area: Math.max(0.1, Math.min(40, E / 4e6)), energy: E });
+      }
     }
   }
 

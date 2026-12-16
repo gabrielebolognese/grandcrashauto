@@ -416,6 +416,61 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     FLANK is n 1.1 (≈ 102.5 % speed); `ship <type>` now DRIVES (SH01 spawn stays `ship spawn <type>`); `cam` views at a
     helm go through the director hook; no sh02.mjs scenario (user rule: build, don't test).
 
+- **SH03 sinking & breakup** (`src/features/ships/sink/`, owned by ShipsSystem: `sys.sink` = SinkSystem; ids SH03 on the
+  `ships` feature). Per-rec state `ShipRec.sink` (SinkState, null until the first hole / fire / flooding) + `ShipRec.root`
+  (the original hull id of a piece: R removes the lineage via `removeLineage`).
+  - `Flooding.ts` (inside ShipFloat as `f.fl`): port (+X) / starboard compartment per hull section of the body
+    (bins → section by z), capacity = vol/2 × perm (0.85 / tanks 0.95 / engine room 0.6, the section under ENGINE_U 0.3).
+    Per step: Torricelli holes (lowest hole point hx/hy/hz, both ways), downflooding over the lowest deck corner once the
+    STILL level is `downfloodSill` 1.5 m above it (waves over a jet ski never count), bulkhead-crest weir spill fore/aft
+    (crest = WL + 75 % freeboard), centreline crest = the DECK + cross-flooding ducts (`crossDuct` × cap^⅔), bilge pumps
+    on an intact hull, pieces: `leaky` (crest `pieceCrest` 0.85 H) + torn faces perm 1 (`openFace` × half face, `openK`).
+  - ShipFloat: buoyancy is the full shell now; flood water = WEIGHT at each compartment (x = ±hb/2, at the c.o.m. HEIGHT
+    like the buoyancy — a low point acts as a pendulum keel because our parts' c.o.m. sits ~18 m above the WL);
+    GZ = sin φ (GM − fsK·Σi_fs/∇ + ½ BM tan²(min φ, φdeck)) (1 − (φ/70°)²) (1 − 0.85 awash). `addHoleAt(x,y,z,A)`,
+    `seaAt / stillAt` (FloodSea), `repairFlood`, `wm` (structure kg per station), `openEnd` (+1 stern piece / −1 bow).
+    Stern pieces of hulls ≥ 120 m run the STERN SEQUENCE (`phase` 1 falls back 4 s with the break 12 % open → 2 rises to
+    78° over 14 s → 3 hangs to `hangEnd` (20–40 s) sinking ≤ hangSink 0.25 m/s → 4 slides under); bow pieces under water
+    pitch to −diveDeg 40°.
+  - `HullBeam.ts` (5 Hz, intact hulls ≥ beamMinL 150 m, not grounded): station loads B − (structure + flood)g balanced
+    with d'Alembert inertia, M at each hull joint minus the design still-water M0, strength = types.<id>.hullStrength
+    GN·m (`hullStrengthOf`: 5.8 × W·L / liner's) × taper 0.3..1 × weak (blast within 0.25 B → ×0.2 for good) × fire 0.6.
+    ratio > 0.8 groan (+ creaks > 0.5), > 1 for breakHold → split; a flooding hull past breakTrimDeg 13° snaps at
+    `snapJoint()` (its worst joint if > 90 %, else the joint nearest midships: a long stern half can stand up).
+  - `ShipDamage.ts`: `ships.hit` (ShipRail's D01 onHit now carries radius + source) → holes (explosion π(0.25r)² ≤ 60,
+    impact/crush/lava amount/60, bullet pinholes, beam slits; fire/lava ignite); own sources `ships.*` ignored, D01's
+    bridge of our own planeExplosion ignored for `selfT` 0.5 s. engineRoom (X), tankBlast (once per tank compartment: 120 m
+    fireball, 40 m² at the waterline), tanks(), scuttle (two forward sections at the keel, A sized from their capacity:
+    `scuttleS` 260 at sinkSpeed 6 → liner 10 m²). Ships.impacts: hole A = clamp(E/4 MJ, 0.1, 40) below the waterline.
+  - `Sinking.ts` SinkSystem: beam/groans/snap, fires (≤ firesPerShip 6 / firesMax 12 trails, spread every ~11.5 s p 0.4
+    to `neighbours()`, soot over charS 60 s, drowned fires → steam), oil (tankers: a slick per holed tank every 4–6 s),
+    hotel lights (`visual.setLit`: flicker as she floods, die after the split / under), stern slam ring, onSplit (states,
+    burning parts follow the bow piece, momentum log `lastSplit`), onSunk (Ships.manageFree: shipSink, roar, whirlpool for
+    ≥ whirlMinT 20 kt, boilers 6–10 s later when the body holds the engine room), lifeboat + crowd triggers, actions
+    scuttle / splitNow / explode / fire / abandon (7 short + 1 long), info() for the agent state. Removal: under > sunkDepth
+    80 m or sunkMaxS 150 s. Traffic ships that sank refill their lane after laneRefillS 120 s (≥ 2.5 km from the camera).
+  - `ShipBreakup.ts`: BreakCam (F03 override, side-on to the gap, 6 s; not over a director / other override) +
+    splitSetPiece (spray wall, engine steam, tear + groan, shipBreak, slow-mo 0.25 × 2.5 s when yours / within 1.5 km + L).
+  - `Whirlpool.ts`: ≤ 4 vortices, ONE InstancedMesh (ShaderMaterial foam spiral, flat at the surface + 0.3 m: the ocean
+    writes depth, a real funnel would vanish under it), 20 Hz ball query → impulses toward tangential 6 + inward 2 m/s
+    (+ a suck-down in the eye) on floating dynamic bodies; `velocityAt` for kinematic things; bubbles, debris pop-up.
+  - `Lifeboats.ts`: davit positions from the template (`tpl.boats`, recorded by design.lifeboat at LOD 0) and the new
+    `boats` part (liner + ferry only: `tpl.boatsPart`, hidden while the instanced ones run). ONE InstancedMesh on the
+    factory's cargoMat (same program as the containers) + one flare mesh. damage.hit → tumble (Rapier body ≤ 6, floats
+    keel up). `People.ts` Crowd: one avatar group (≤ 24) on the nearest sinking ship ≥ 60 m within 900 m + L of the
+    camera; C03 `ragdolls.launch` jumpers (owner none, lieTime ∞), fallback tumble arc + splash.
+  - `sound.ts` SinkSound (groan, creak, tear, boom, roar on ctx.audio.ac, delayed by distance). `events.ts`: shipGroan,
+    shipBreak, shipSink, shipFire, shipAbandon.
+  - Controls: X engine room (a crashed ship: X = refloat, SH02 rule), 2 scuttle (pad SPECIAL3: hold 1 s = split), 3 split,
+    4 abandon, phone r4 SINK (tap / long-press). Commands `ship scuttle|split|explode|fire|abandon|sink`, `abandon ship`,
+    `sinkspeed`; god World → Ships (scuttle, engine room, tanker tanks, abandon, sinking speed); Codex SH03; fragment
+    `public/endpoint/features/SH03.md`; agent state `ships.sink` + the SH03 fields of `ship`.
+  - **Calibration harness** (not in git: `.smoke/t7sink/`): `node .smoke/t7sink/build.mjs` (rolldown + T3's eager-glob
+    plugin, stubs terrain / env) then `node .smoke/t7sink/sim.mjs split|scuttle|port|port12|big1|big2|bigport|intact|comps
+    <type> [--cfgKey value…]` = ShipFloat + Flooding + HullBeam on a JS rigid body, no browser. Liner today: snap at 13.1°
+    after 120 s, stern ~70° for ~25 s, under at ~165 s; 12 m² port hole lists 7–11° ~30 s then rolls over; 2–3 × 60 m²
+    capsize in 10–20 s; tanker / ferry / carrier under in 2–4 min (carrier snaps by bending at ~7°).
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -477,18 +532,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- SH03 open (never seen in a browser: build-don't-test, calibrated offline in `.smoke/t7sink`): tune downflood / sill /
+  spillOpen / crossDuct (list vs capsize), breakTrimDeg / hullStrength, the stern sequence (sternRiseS / sternDeg /
+  hang*), whirlpool look (FRAG in Whirlpool.ts), lifeboat sizes. Not built: tankers breaking into 3 by bending (a second
+  `ship split` does it), container holds spilling boxes (SH05), sh03.mjs scenarios (lead rule). F03 director could pick
+  `shipBreak` / `shipSink` (T2: ours is a BreakCam override now). F11 can map shipGroan / shipBreak / shipSink (our synth
+  SinkSound until then). The crowd's avatar group is created at the first sinking ship near you (one shader compile then).
 - SH02 open (never seen in a browser: build-don't-test): tune CONFIG.features.ships SH02 knobs if driving feels off —
   types.<id>.drive (a / stop / spool / slew / planing / planeFrom / latG), yawT (yaw lag), wash, latLin / latQuad,
   leanDeg, beachHeelDeg, anchor*, aiReach / aiCap. `ship test stop` prints model vs table (+ `run` measures in game).
-  SH03 should replace ShipPlayer.explode (TODO(SH03)), use r4 (SINK) on the phone, and hole / crumple on shipImpact
-  (energy is in the event). Hero boarding (T8 H06): `ctx.ships.boardFrom('hero')` (asked T8). Exit on foot onto a moving
-  deck needs walker support (we exit to the car on the shore road). Ferry ramp: a car within 30 m of a ferry boards it
-  (no drive-up ramp physics).
+  Hero boarding (T8 H06): `ctx.ships.boardFrom('hero')` (asked T8). Exit on foot onto a moving deck needs walker support
+  (we exit to the car on the shore road). Ferry ramp: a car within 30 m of a ferry boards it (no drive-up ramp physics).
 - ASK-T8 ship hooks open (never seen in a browser): tune CONFIG.features.ships free-ship numbers (groundSink /
-  groundZeta for landings, drag*, zeta*, sinkSpeed / openFace for the sinking pace, splitKick / splitSag, ramThrust /
-  ramPushS for how far a beaching ship ploughs). SH02 must replace the rail AI with these dynamics (rudder, telegraph,
-  props, wakes from ShipFloat), SH03 refine flooding into port / starboard compartments, hull beam, lifeboats, oil.
-  Ship-vs-ship / ship-vs-body impacts don't hole hulls yet (no contact force events on ship colliders).
+  groundZeta for landings, drag*, zeta*, splitKick / splitSag, ramThrust / ramPushS for how far a beaching ship ploughs).
 - SH01 open (never seen in a browser: the one smoke run hit main's "screenshot 01-start: renderer too slow" failure,
   same as T1's health277 at 13:39 — no page / shader errors): tune hull curves / colours / window styles if they look
   off (designs/*.ts, material.ts WIN_STYLES); wake length / foam (Far.ts wakeAt, WAKE_FRAG); LOD distances

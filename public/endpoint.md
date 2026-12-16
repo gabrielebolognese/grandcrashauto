@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 379 · 2026-12-16
+Endpoint version: 380 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5249,6 +5249,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v380 · 2026-12-16:** Ship-on-ship rams now hole the hull by the impact energy (E / 4 MJ, up to 40 m², just below the waterline) and big tears near the waterline flood even when hit above it. Try: 'ship lineup', then 'ship liner' and ram a neighbour at OVERDRIVE.
 
 - **v379 · 2026-12-16:** Notes only: where the violet forest structures live and how B06 reuses the rope bridge.
 
