@@ -7,7 +7,7 @@ import { HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
  * S07-b · Glow points of the chain sites, ONE instanced draw (additive camera-facing quads): the red aviation
  * obstacle lights on cooling towers, chimneys, flare stacks and tall columns (blinking in sync per site, faint by day,
  * bright at night), the refinery flare flame seen from afar (it hands over to the real fx flame within ~3 km), and
- * the fire glow under a burning site's smoke column. Never thinner than a few pixels, so a beacon 15 km out still
+ * the fire glow under a burning site's smoke column, the flash of a blast seen from afar. Never thinner than a few pixels, so a beacon 15 km out still
  * twinkles on the horizon. W04 far squash + haze like the terrain. Positions ABSOLUTE (Float64), written LOCAL on
  * origin shifts (the mesh is noOriginShift).
  */
@@ -15,6 +15,8 @@ import { HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
 export const GLOW_BEACON = 0;
 export const GLOW_FLARE = 1;
 export const GLOW_FIRE = 2;
+/** A blast seen from afar: a clean pulse (the CPU drives its level and size). */
+export const GLOW_FLASH = 3;
 
 const CAP = 256;
 
@@ -43,8 +45,10 @@ void main() {
     on = smoothstep(0.0, 0.05, c) * (1.0 - smoothstep(0.2, 0.32, c)) * mix(0.18, 1.0, uNight);
   } else if (kind < 1.5) {
     on = (0.8 + 0.2 * sin(t * 11.0 + ph * 40.0) * sin(t * 3.7 + ph * 9.0)) * mix(0.6, 1.0, uNight);
-  } else {
+  } else if (kind < 2.5) {
     on = (0.72 + 0.28 * sin(t * 5.3 + ph * 20.0) * sin(t * 2.1 + ph * 7.0)) * mix(0.3, 1.0, uNight);
+  } else {
+    on = mix(0.6, 1.0, uNight);
   }
   vec4 mv = modelViewMatrix * vec4(aGP, 1.0);
   float d = length(mv.xyz);
@@ -96,6 +100,9 @@ export class ChainGlows {
   private mat: THREE.ShaderMaterial | null = null;
   private readonly abs = new Float64Array(CAP * 3);
   private readonly base = new Float32Array(CAP);
+  private readonly kinds = new Uint8Array(CAP);
+  /** Live fire / flash glows (the low-quality day cull keeps the draw while any burns). */
+  private hot = 0;
   private aP: THREE.InstancedBufferAttribute | null = null;
   private aA: THREE.InstancedBufferAttribute | null = null;
   private aC: THREE.InstancedBufferAttribute | null = null;
@@ -159,6 +166,8 @@ export class ChainGlows {
     }
     this.live++;
     this.base[i] = inten;
+    this.kinds[i] = kind;
+    if (kind >= GLOW_FIRE) this.hot++;
     const A = this.aA!.array as Float32Array;
     A[i * 4] = size;
     A[i * 4 + 1] = kind;
@@ -223,6 +232,8 @@ export class ChainGlows {
     A[i * 4 + 3] = 0;
     this.free.push(i);
     this.live = Math.max(0, this.live - 1);
+    if (this.kinds[i] >= GLOW_FIRE) this.hot = Math.max(0, this.hot - 1);
+    this.kinds[i] = 0;
     // trim the drawn range while its top slots are free
     let h = this.high;
     while (h > 0 && A[(h - 1) * 4] === 0) {
@@ -262,7 +273,9 @@ export class ChainGlows {
   update(): void {
     const m = this.mesh;
     if (!m) return;
-    m.visible = !this.hidden && this.live > 0;
+    // phones on low by day: beacons are faint, flare flames tiny: save the draw unless something burns
+    const dayCull = this.ctx.quality.level === 'low' && GLOBAL_UNIFORMS.uNight.value < 0.15 && this.hot === 0;
+    m.visible = !this.hidden && this.live > 0 && !dayCull;
     if (!m.visible) return;
     const cam = this.ctx.engine.camera;
     const h = Math.max(1, this.ctx.engine.renderer.domElement.height);

@@ -85,8 +85,20 @@ interface FarRec {
   shown: boolean;
   /** memo version written (−2 = never, 0 = intact) */
   memoVer: number;
+  /** far part: its node was written gone / is animating (tower collapse, column topple) */
+  wgone: Uint8Array;
+  anim: Uint8Array;
+  removed: boolean;
   seen: number;
   dist: number;
+}
+
+/** A far part falling while you watch (a remote chain): cooling towers telescope down, columns topple. */
+interface FarAnim {
+  r: FarRec;
+  k: number;
+  t0: number;
+  dur: number;
 }
 
 /** Parts that read from 5+ km: towers, tanks, spheres, tall stacks / columns, big buildings and roofs. */
@@ -163,6 +175,8 @@ export class ChainFar {
   private hidden = false;
   private shownSites = 0;
   private stamp = 0;
+  private clock = 0;
+  private readonly anims: FarAnim[] = [];
   readonly stats = { sites: 0, shown: 0, instances: 0, radius: 0, full: 0 };
 
   constructor(
@@ -227,6 +241,8 @@ export class ChainFar {
   update(dt: number): void {
     const m = this.mesh;
     if (!m) return;
+    this.clock += dt;
+    if (this.anims.length) this.stepAnims();
     // G07 flat worlds: nothing stands in the void
     const susp = !!(this.ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
     if (susp !== this.hidden) {
@@ -301,7 +317,7 @@ export class ChainFar {
     const r: FarRec = {
       key: st.key, site: st, kind, layout, cs: Math.cos(st.yaw), sn: Math.sin(st.yaw),
       parts: Int32Array.from(idx), ids: new Int32Array(n).fill(-1), vis: new Uint8Array(n).fill(1), visDirty: true,
-      glowSlot: [], glowNode: [], shown: false, memoVer: -2, seen: 0, dist: 0,
+      glowSlot: [], glowNode: [], shown: false, memoVer: -2, wgone: new Uint8Array(n), anim: new Uint8Array(n), removed: false, seen: 0, dist: 0,
     };
     for (let k = 0; k < n; k++) {
       try {
@@ -361,8 +377,10 @@ export class ChainFar {
     const memo = this.host.memory.get(r.key);
     const ver = memo ? memo.ver : 0;
     if (ver !== r.memoVer) {
+      // live = a chain unzipping while this silhouette is on screen: towers / columns fall, the rest snaps
+      const live = r.shown && r.memoVer !== -2;
       r.memoVer = ver;
-      this.writeRec(r, memo);
+      this.writeRec(r, memo, live);
     }
     this.show(r, !nearOn);
     for (let k = 0; k < r.glowSlot.length; k++) {
@@ -388,64 +406,118 @@ export class ChainFar {
     }
   }
 
-  /** Every far part's matrix + colour (intact, or its wreck from the burn memo). */
-  private writeRec(r: FarRec, memo: BurnMemo | undefined): void {
-    const m = this.mesh;
-    if (!m) return;
-    const L = r.layout, s = r.site;
-    const o = this.ctx.origin.offset;
+  /** Every far part's matrix + colour (intact, or its wreck from the burn memo); `live` animates fresh falls. */
+  private writeRec(r: FarRec, memo: BurnMemo | undefined, live = false): void {
+    if (!this.mesh) return;
+    const L = r.layout;
     const useMemo = !!memo && memo.gone.length === L.nodes.length;
     const charOk = useMemo && memo!.char.length === L.parts.length;
     for (let k = 0; k < r.ids.length; k++) {
-      const id = r.ids[k];
-      if (id < 0) continue;
+      if (r.ids[k] < 0) continue;
       const pi = r.parts[k];
       const p = L.parts[pi];
-      let sxK = 1, syK = 1, szK = 1, dy = 0, vis = 1;
-      let yaw = s.yaw + p.yaw, tilt = p.tilt;
-      let char = charOk ? memo!.char[pi] : 0;
-      if (useMemo && p.node >= 0 && memo!.gone[p.node]) {
+      const gone = useMemo && p.node >= 0 && memo!.gone[p.node] === 1;
+      const char = charOk ? memo!.char[pi] : 0;
+      if (!gone) {
+        r.wgone[k] = 0;
+        r.anim[k] = 0; // a restore stops a fall
+        this.writePart(r, k, false, char, 1);
+        continue;
+      }
+      if (!r.wgone[k]) {
+        r.wgone[k] = 1;
         const nk = L.nodes[p.node].kind;
-        char = Math.max(char, 0.82);
-        if (nk === 'tank') {
-          if (p.shape === TANK) {
-            syK = 0.32;
-            sxK = szK = 1.05;
-          }
-        } else if (nk === 'tower') {
-          sxK = szK = 1.12;
-          syK = 0.16;
-        } else if (nk === 'column') {
-          // toppled, a fixed direction per column
-          yaw = ((hashString(r.key) + p.node * 7919) % 6283) / 1000;
-          tilt = Math.PI / 2 - 0.08;
-          dy = p.sx * 0.4;
-        } else if (nk === 'shed' || nk === 'magazine') {
-          if (p.shape === PRISM) vis = 0;
-          else syK = 0.45;
-        } else if (nk === 'boiler') {
-          if (p.y > 1) vis = 0;
-        } else vis = 0; // spheres, pumps, crates…: rubble, not silhouettes
+        if (live && (nk === 'tower' || nk === 'column')) {
+          r.anim[k] = 1;
+          this.anims.push({ r, k, t0: this.clock, dur: nk === 'tower' ? 6 : 2.6 });
+          this.writePart(r, k, true, char, 0);
+          continue;
+        }
       }
-      if (r.vis[k] !== vis) {
-        r.vis[k] = vis;
-        r.visDirty = true;
-      }
-      const ax = s.ax + p.x * r.cs + p.z * r.sn, az = s.az - p.x * r.sn + p.z * r.cs;
-      _e.set(tilt, yaw, 0, 'YXZ');
-      _q.setFromEuler(_e);
-      _p.set(ax - o.x, s.ay + p.y + dy, az - o.z);
-      _s.set(p.sx * sxK, p.sy * syK, p.sz * szK);
-      _m.compose(_p, _q, _s);
-      m.setMatrixAt(id, _m);
-      _c.setHex(p.color);
-      if (char > 0) _c.lerp(CHAR, Math.min(1, char));
-      m.setColorAt(id, _c);
+      if (r.anim[k]) continue; // falling: stepAnims owns its pose
+      this.writePart(r, k, true, char, 1);
     }
+  }
+
+  /**
+   * One far part: intact, or its wreck at fall progress u (0..1; towers telescope down, columns topple, tanks
+   * squash, spheres / roofs vanish).
+   */
+  private writePart(r: FarRec, k: number, gone: boolean, char: number, u: number): void {
+    const m = this.mesh!;
+    const id = r.ids[k];
+    const L = r.layout, s = r.site;
+    const p = L.parts[r.parts[k]];
+    const o = this.ctx.origin.offset;
+    let sxK = 1, syK = 1, szK = 1, dy = 0, vis = 1;
+    let yaw = s.yaw + p.yaw, tilt = p.tilt;
+    if (gone) {
+      const nk = L.nodes[p.node].kind;
+      const e = u * u;
+      char = Math.max(char, 0.82 * Math.min(1, 0.4 + u));
+      if (nk === 'tank') {
+        if (p.shape === TANK) {
+          syK = 0.32;
+          sxK = szK = 1.05;
+        }
+      } else if (nk === 'tower') {
+        sxK = szK = 1 + 0.12 * e;
+        syK = 1 - 0.84 * e;
+      } else if (nk === 'column') {
+        // toppled, a fixed direction per column (a vertical cylinder looks the same under any yaw)
+        yaw = ((hashString(r.key) + p.node * 7919) % 6283) / 1000;
+        tilt = p.tilt + (Math.PI / 2 - 0.08 - p.tilt) * e;
+        dy = p.sx * 0.4 * u;
+      } else if (nk === 'shed' || nk === 'magazine') {
+        if (p.shape === PRISM) vis = 0;
+        else syK = 0.45;
+      } else if (nk === 'boiler') {
+        if (p.y > 1) vis = 0;
+      } else vis = 0; // spheres, pumps, crates…: rubble, not silhouettes
+    }
+    if (r.vis[k] !== vis) {
+      r.vis[k] = vis;
+      r.visDirty = true;
+    }
+    const ax = s.ax + p.x * r.cs + p.z * r.sn, az = s.az - p.x * r.sn + p.z * r.cs;
+    _e.set(tilt, yaw, 0, 'YXZ');
+    _q.setFromEuler(_e);
+    _p.set(ax - o.x, s.ay + p.y + dy, az - o.z);
+    _s.set(p.sx * sxK, p.sy * syK, p.sz * szK);
+    _m.compose(_p, _q, _s);
+    m.setMatrixAt(id, _m);
+    _c.setHex(p.color);
+    if (char > 0) _c.lerp(CHAR, Math.min(1, char));
+    m.setColorAt(id, _c);
+  }
+
+  /** Falls in progress (≤ a few dozen parts): pose per frame until they land. */
+  private stepAnims(): void {
+    let vis = false;
+    for (let i = this.anims.length - 1; i >= 0; i--) {
+      const a = this.anims[i];
+      const r = a.r;
+      const done = r.removed || !r.anim[a.k] || r.ids[a.k] < 0;
+      const u = done ? 1 : Math.min(1, (this.clock - a.t0) / a.dur);
+      if (!done) {
+        const memo = this.host.memory.get(r.key);
+        const pi = r.parts[a.k];
+        const char = memo && memo.char.length === r.layout.parts.length ? memo.char[pi] : 0;
+        this.writePart(r, a.k, true, char, u);
+        if (r.visDirty) vis = true;
+      }
+      if (done || u >= 1) {
+        r.anim[a.k] = 0;
+        this.anims[i] = this.anims[this.anims.length - 1];
+        this.anims.pop();
+      }
+    }
+    if (vis) for (const r of this.list) if (r.visDirty) this.show(r, r.shown);
   }
 
   private removeAt(i: number): void {
     const r = this.list[i];
+    r.removed = true;
     const m = this.mesh!;
     for (let k = 0; k < r.ids.length; k++) {
       if (r.ids[k] < 0) continue;

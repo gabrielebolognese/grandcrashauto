@@ -267,6 +267,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (`target refinery|fireworks|gas station|power plant`), places `chain-<key>` (💥, category site), god items World →
     Chain sites + Chaos → Night sky show / Fuel dump, Codex S07, state `features.chains`.
 
+- **S07-b Chain sites far view** (same feature `chain`; files far.ts, farMaterial.ts, glows.ts, plumes.ts):
+  - `farMaterial.ts` `patchChainMaterial(mat, key)`: W04 FAR_SQUASH + `hazeAmount` (fog: false), on the NEAR material
+    too (render.ts): near sites now render to their build radius (no far-plane clip) in the terrain's haze, so the
+    hand-over to the far silhouette at the unload distance (1.3 × view) is seamless.
+  - `far.ts` ChainFar: every lattice site (`chainSitesInRect` cachedOnly, camera-centred) within `CHAIN.far.radius`
+    (8 / 12 / 15 km) gets a FarRec: layout parts that read from afar (`isFar`: towers, tanks, spheres, CYL ≥ 14 m
+    upright, BOX ≥ 4 m tall and ≥ 90 m², PRISM ≥ 150 m²) as instances of ONE BatchedMesh (low-poly unit shapes,
+    per-instance colour, perObjectFrustumCulled OFF: the squash moves vertices inside the far plane), noOriginShift
+    (rewritten on originShift). Hidden while the near site is up (`nearChanged` from populate / disposeSite). ≤ 2 new
+    recs per refresh (1 s or 350 m). Burnt look from the memo; live falls animate (towers 6 s, columns 2.6 s).
+  - `glows.ts` ChainGlows: ONE instanced additive quad draw (pixel floor `uPxK`): beacons (red, blink in sync per
+    site, on tower rims / CYL ≥ `beaconMinH`), the flare flame (fades in beyond 2.2–3.2 km: the fx flame owns the
+    near view), fire glows under columns, far flashes (kind 3, CPU-driven level/size). Low quality by day: not drawn
+    unless something burns.
+  - `plumes.ts` ChainPlumes (F10 stand-in, TODO(F10)): ≤ 8 columns, one instanced draw, climb 40 s, lean with uWind,
+    hold per kind (`CHAIN.plume.hold`) after the last `touch`, fade 60 s; per-fragment near fade 150–450 m. If
+    `fx.plume` exists it is called once per chain instead (kind 'smoke') and nothing is drawn.
+  - Burn memory (`ChainSystem.memory`, `BurnMemo`): written in disposeSite (`remember`), applied quietly in populate
+    (`applyMemo`: gone nodes get no D01 handle until a restore registers them; recent → pool fires), cleared by
+    `forget` (restoreSite, onDamageRestore incl. unloaded memos in range, `chains reset`), cap `CHAIN.memory` 64.
+  - Remote chains (`RemoteChain`, pure `chainSchedule` + `bestStartOf` in layouts.ts): a site left mid-chain or lit
+    with `chain burn` keeps blowing on schedule into its memo (far flashes, `chain.sfx` 'far' booms via my Audio.ts
+    hook, map 'chain' marks); coming back hands it over (`applyMemo` queues the next 3 nodes in `catching`).
+  - Commands `chain far`, `chain burn <id|kind|all>`; state `features.chains.far`; god item Chaos → Set every chain
+    site in view ablaze; endpoint S07.md "Seen from 15 km" + "Count your crimes" scene.
+
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,
@@ -301,6 +327,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   D01 apply position if any onHit / ignite path can touch it (Chain.ts has dedicated `bpos/evPos/hitN/animPos`).
 - S07: a new layout must keep its ignition graph connected: run `.smoke/s07/graph.ts` (reach = all nodes from the
   best start), towers / canopies have igniteR 0 (they only receive).
+- S07-b: anything drawn beyond 0.6 × camera.far must use the W04 squash (camera.far is only ~1.8–4.3 km on the
+  ground) or it is clipped / covered by the squashed terrain; BatchedMesh colours: call setColorAt once at init so
+  the USE_BATCHING_COLOR program is the one warmed. Python edits on Windows: open(..., newline='') or files turn CRLF.
 
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
@@ -316,9 +345,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 ## Follow-ups
 - S07: S05 towns call `ctx.features.chain.addGasStation(key, spec)`; S03 silos / S09 ammo dumps / S12 tank farm reuse
-  CHAIN_KINDS + a layout (+ `fuelDump`-style builder); D08 pipelines could start races into sites; F10 far smoke
-  columns (today `fx.addColumn` every 14 s while burning); D05 fire spread could ignite nodes (kind 'fire' hits already
-  do, at 4 % hp); a far LOD (sites only render within 4.5–7 km).
+  CHAIN_KINDS + a layout (+ `fuelDump`-style builder); D08 pipelines could start races into sites; D05 fire spread
+  could ignite nodes (kind 'fire' hits already do, at 4 % hp). S07-b: when F10 lands, check its `fx.plume` signature
+  against plumes.ts `PlumeFx` and drop the own columns + fire glows (keep beacons / flashes); remote fireworks could
+  launch real shells from afar (Shells needs an ABSOLUTE launch point without a ChainNode).
 - R02 (queue task): the other presets (ice / crystal / candy / bone / chain / timber) as data in styles.ts + their
   builders; 200 m style transitions (style is per edge today, from the midpoint biome); crystal-arch shatter. The neon
   `shoulder: 'glow'` and `bridge` kinds are not drawn specially yet. Neon traffic could get coloured night beams.

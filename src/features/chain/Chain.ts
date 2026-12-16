@@ -12,8 +12,8 @@ import type { StructureSite } from '../structures/types';
 import { CHAIN } from './config';
 import { ChainFar, type BurnMemo } from './far';
 import { CHAIN_KINDS, SITE_LABEL, SITE_SIZE, kindOfType, type ChainKindDef, type ChainNodeKind, type ChainSiteKind } from './gen';
-import { ChainGlows } from './glows';
-import { BOX, TANK, chainEstimate, fuelDump, gasStation, ignitionGraph, siteLayout, type IgnitionGraph, type Layout, type NodeSpec } from './layouts';
+import { ChainGlows, GLOW_FLASH } from './glows';
+import { BOX, TANK, bestStartOf, chainEstimate, chainSchedule, fuelDump, gasStation, ignitionGraph, siteLayout, type IgnitionGraph, type Layout, type NodeSpec } from './layouts';
 import { ChainPlumes } from './plumes';
 import { ChainRender } from './render';
 import { Shells } from './Shells';
@@ -132,6 +132,36 @@ export interface ChainSite {
   site: StructureSite | null;
 }
 
+/**
+ * S07-b: a chain replayed from afar (a site lit out of reach with `chain burn`, or one you left mid-chain): its nodes
+ * blow on schedule into the burn memory (far silhouettes wreck one by one, flashes on the horizon, distant booms).
+ */
+interface RemoteChain {
+  key: string;
+  memo: BurnMemo;
+  layout: Layout;
+  ax: number;
+  ay: number;
+  az: number;
+  cs: number;
+  sn: number;
+  /** Node indices in blow order and their chain-clock times. */
+  order: Int32Array;
+  at: Float64Array;
+  k: number;
+}
+
+/** A blast seen from afar: a pooled glow pulse. */
+interface Flash {
+  slot: number;
+  t0: number;
+  size: number;
+}
+
+const FLASH_COLORS: [number, number, number][] = [
+  [1, 0.32, 0.3], [0.45, 1, 0.5], [0.45, 0.62, 1], [1, 0.86, 0.32], [0.9, 0.5, 1], [1, 0.6, 0.25],
+];
+
 /** A gas station spec from a highway chunk (ABSOLUTE): forecourt centre on the ground, road direction, outward. */
 export interface GasStationSpec {
   x: number;
@@ -177,6 +207,10 @@ export class ChainSystem implements FeatureSystem, ChainApi {
   /** S07-b burn memory: sites that burnt stay burnt after they unload (key → state), until a restore. */
   readonly memory = new Map<string, BurnMemo>();
   private memoVer = 0;
+  /** S07-b: chains unzipping out of reach, blasts seen from afar. */
+  private remote: RemoteChain[] = [];
+  private flashes: Flash[] = [];
+  private readonly farPos = new THREE.Vector3();
   clock = 0;
   readonly stats = { sites: 0, nodes: 0, burning: 0, blasts: 0, bigBlasts: 0, queued: 0, maxPerSec: 0, colliders: 0 };
   /** Fireworks hook (slice C): launch shells from a node. */
@@ -238,6 +272,8 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     for (const a of this.anchors) a.removeFromParent();
     this.anchors.length = 0;
     this.ctx.tasks.cancel('chain');
+    this.remote.length = 0;
+    this.flashes.length = 0;
     this.plumes.dispose();
     this.far.dispose();
     this.glows.dispose();
@@ -743,6 +779,8 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       this.shells.launch(n, Math.max(1, Math.round(d.shells * q * (finale ? 1 : 0.7))), finale);
     }
     if (n.spec.kind === 'magazine') this.finale(n);
+    // S07-b: watched from afar the fireball is lost in the haze: a pulse of light on the horizon
+    if (d.big && !this.nearCamera(s, 1800)) this.flash(n.ax, n.ay + n.spec.hy * 0.3, n.az, Math.max(70, d.fireball * 3.5), 1, 0.62, 0.26);
     if (d.big && !s.firstBig) {
       s.firstBig = true;
       try {
@@ -1124,7 +1162,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const N = s.nodes.length;
     const gone = new Uint8Array(N);
     let ex = 0;
-    for (const n of s.nodes) if (running || n.state !== INTACT) {
+    for (const n of s.nodes) if (n.state === GONE) {
       gone[n.i] = 1;
       ex++;
     }
@@ -1134,6 +1172,20 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       exploded: ex, total: N, lastBlast, ver: ++this.memoVer, markOn: this.clock - lastBlast < CHAIN.markFireS,
     };
     this.memory.set(s.key, m);
+    if (running) {
+      // the chain goes on out of reach: burning nodes blow at their fuse, pending catches after theirs, then the graph
+      const pac = Math.max(0.05, s.pacing);
+      const src: number[] = [], blow: number[] = [];
+      for (const n of s.nodes) if (n.state === BURNING) {
+        src.push(n.i);
+        blow.push(Math.max(0, n.fuse) / pac);
+      }
+      for (const n of this.catching) if (n.site === s && n.state === INTACT && n.catchAt >= 0) {
+        src.push(n.i);
+        blow.push(Math.max(0, n.catchAt - this.clock) / pac + (n.def.fuse[0] + n.def.fuse[1]) / 2);
+      }
+      this.startRemote(m, s.layout, s.graph, src, blow, pac, s.ax, s.ay, s.az, s.yaw, 0);
+    }
     if (this.memory.size > CHAIN.memory) {
       let old: BurnMemo | null = null;
       for (const x of this.memory.values()) if (x !== m && (!old || x.lastBlast < old.lastBlast)) old = x;
@@ -1147,6 +1199,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     if (!m) return;
     this.memory.delete(key);
     this.memoVer++;
+    this.stopRemote(key);
     if (m.markOn && !this.sites.has(key)) this.marks.clear(`chain:${key}`);
     this.plumes.stop(key, this.clock);
     this.far.memoChanged(key);
@@ -1174,6 +1227,19 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     s.firstBig = true;
     s.bigN = Math.max(1, s.bigN);
     s.active = this.clock - m.lastBlast < CHAIN.markFireS;
+    // a chain still unzipping out of reach carries on for real: its next nodes catch on schedule
+    const rc = this.stopRemote(s.key);
+    if (rc) {
+      s.active = true;
+      let lit = 0;
+      for (let k = rc.k; k < rc.order.length && lit < 3; k++) {
+        const n = s.nodes[rc.order[k]];
+        if (!n || n.state !== INTACT || n.catchAt >= 0) continue;
+        n.catchAt = Math.max(this.clock + 0.3, rc.at[k] - (n.def.fuse[0] + n.def.fuse[1]) / 2);
+        this.catching.push(n);
+        lit++;
+      }
+    }
     if (s.active) this.updateMark(s);
     // fuel still burning: pool fires on a few wrecks
     const left = m.lastBlast + CHAIN.memoryFireS - this.clock;
@@ -1198,7 +1264,8 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     for (const m of this.memory.values()) {
       if (!m.markOn || this.sites.has(m.key)) continue;
       if (this.clock - m.lastBlast < CHAIN.markFireS) {
-        this.marks.set(`chain:${m.key}`, 'fire', m.ax, m.az, Math.max(40, m.radius * 0.8), `${SITE_LABEL[m.kind]} · ${m.exploded}/${m.total}`);
+        const live = this.clock - m.lastBlast < CHAIN.quietS || this.remote.some((r) => r.key === m.key);
+        this.marks.set(`chain:${m.key}`, live ? 'chain' : 'fire', m.ax, m.az, Math.max(40, m.radius * 0.8), `${SITE_LABEL[m.kind]} · ${m.exploded}/${m.total}`);
       } else {
         m.markOn = false;
         this.marks.clear(`chain:${m.key}`);
@@ -1222,18 +1289,145 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       reportError('[chain] layout failed', err);
       return 'error: layout failed';
     }
+    if (this.remote.some((r) => r.key === st.key)) return `🔥 ${st.name} is already going up`;
     const N = L.nodes.length;
-    const radius = Math.sqrt(L.hx * L.hx + L.hz * L.hz);
-    const m: BurnMemo = {
-      key: st.key, kind, name: st.name, ax: st.ax, ay: st.ay, az: st.az, radius, gone: new Uint8Array(N).fill(1),
-      char: new Float32Array(L.parts.length).fill(0.55), exploded: N, total: N, lastBlast: this.clock, ver: ++this.memoVer, markOn: true,
-    };
-    this.memory.set(st.key, m);
+    const g = ignitionGraph(L, CHAIN.fireGap);
+    const old = this.memory.get(st.key);
+    let m = old && old.gone.length === N ? old : undefined;
+    // a burnt site lights again from an intact big node, a whole one from the node that walks the longest
+    let start = -1;
+    if (m) {
+      for (let i = 0; i < N && start < 0; i++) if (!m.gone[i] && CHAIN_KINDS[L.nodes[i].kind].big) start = i;
+      for (let i = 0; i < N && start < 0; i++) if (!m.gone[i] && CHAIN_KINDS[L.nodes[i].kind].blastR > 0) start = i;
+      if (start < 0) return `error: ${st.name} has already burnt (chains reset rebuilds it)`;
+    } else {
+      start = bestStartOf(L, g);
+      const radius = Math.sqrt(L.hx * L.hx + L.hz * L.hz);
+      m = {
+        key: st.key, kind, name: st.name, ax: st.ax, ay: st.ay, az: st.az, radius, gone: new Uint8Array(N),
+        char: new Float32Array(L.parts.length), exploded: 0, total: N, lastBlast: this.clock, ver: ++this.memoVer, markOn: true,
+      };
+      this.memory.set(st.key, m);
+    }
+    m.lastBlast = this.clock;
+    m.markOn = true;
+    const est = chainEstimate(L, g, start);
+    const pacing = Math.min(CHAIN.pacingMax, Math.max(CHAIN.pacingMin, SITE_SIZE[kind].target / Math.max(1, est.seconds)));
+    const f = CHAIN_KINDS[L.nodes[start].kind].fuse;
+    this.startRemote(m, L, g, [start], [(f[0] + f[1]) / 2], pacing, st.ax, st.ay, st.az, st.yaw, 0.5);
     const cs = Math.cos(st.yaw), sn = Math.sin(st.yaw);
     this.plumes.start(st.key, kind, st.ax + L.aim.x * cs + L.aim.z * sn, st.ay, st.az - L.aim.x * sn + L.aim.z * cs, this.clock, st.seed);
-    this.marks.set(`chain:${st.key}`, 'fire', st.ax, st.az, Math.max(40, radius * 0.8), `${SITE_LABEL[kind]} · ${N}/${N}`);
+    this.marks.set(`chain:${st.key}`, 'chain', st.ax, st.az, Math.max(40, m.radius * 0.8), `${SITE_LABEL[kind]} · ${m.exploded}/${N}`);
     this.far.memoChanged(st.key);
-    return `🔥 ${st.name} is burning`;
+    return `🔥 ${st.name} is going up (${N} nodes, ~${Math.round(SITE_SIZE[kind].target)} s)`;
+  }
+
+  /** S07-b: the chains unzipping out of reach, with their progress (commands / state). */
+  remoteState(): { key: string; name: string; exploded: number; total: number }[] {
+    return this.remote.map((r) => ({ key: r.key, name: r.memo.name, exploded: r.memo.exploded, total: r.memo.total }));
+  }
+
+  /** Schedule a chain out of reach (sources blow at `blow` s × pacing from now + delay). */
+  private startRemote(m: BurnMemo, L: Layout, g: IgnitionGraph, src: number[], blow: number[], pacing: number, ax: number, ay: number, az: number, yaw: number, delay: number): void {
+    this.stopRemote(m.key);
+    const B = chainSchedule(L, g, src, blow, m.gone);
+    const idx: number[] = [];
+    for (let i = 0; i < B.length; i++) if (!m.gone[i] && Number.isFinite(B[i])) idx.push(i);
+    if (!idx.length) return;
+    idx.sort((a, b) => B[a] - B[b]);
+    const at = new Float64Array(idx.length);
+    for (let k = 0; k < idx.length; k++) at[k] = this.clock + delay + B[idx[k]] * pacing;
+    this.remote.push({ key: m.key, memo: m, layout: L, ax, ay, az, cs: Math.cos(yaw), sn: Math.sin(yaw), order: Int32Array.from(idx), at, k: 0 });
+  }
+
+  private stopRemote(key: string): RemoteChain | null {
+    for (let i = 0; i < this.remote.length; i++) {
+      if (this.remote[i].key !== key) continue;
+      const r = this.remote[i];
+      this.remote.splice(i, 1);
+      return r;
+    }
+    return null;
+  }
+
+  /** Remote chains: due nodes blow into the memo (far silhouettes wreck, flashes, booms). */
+  private updateRemote(): void {
+    for (let r = this.remote.length - 1; r >= 0; r--) {
+      const rc = this.remote[r];
+      // forgotten / replaced, or loaded again (applyMemo handed it over)
+      if (this.memory.get(rc.key) !== rc.memo || this.sites.has(rc.key)) {
+        this.remote.splice(r, 1);
+        continue;
+      }
+      let changed = false;
+      const m = rc.memo;
+      while (rc.k < rc.order.length && rc.at[rc.k] <= this.clock) {
+        const ni = rc.order[rc.k++];
+        if (m.gone[ni]) continue;
+        m.gone[ni] = 1;
+        m.exploded++;
+        m.lastBlast = this.clock;
+        changed = true;
+        this.remoteBlast(rc, ni);
+        if (rc.layout.nodes[ni].kind === 'magazine') {
+          // the fireworks finale: everything left goes within a second (min of two sorted lists stays sorted)
+          for (let k = rc.k; k < rc.order.length; k++) rc.at[k] = Math.min(rc.at[k], this.clock + 0.1 * (k - rc.k + 1));
+        }
+      }
+      if (changed) {
+        // the scenery chars with the fire
+        const c = (0.6 * m.exploded) / Math.max(1, m.total);
+        for (let i = 0; i < m.char.length; i++) if (m.char[i] < c) m.char[i] = c;
+        m.ver = ++this.memoVer;
+        m.markOn = true;
+        this.far.memoChanged(rc.key);
+        this.plumes.touch(rc.key, this.clock);
+      }
+      if (rc.k >= rc.order.length) this.remote.splice(r, 1);
+    }
+  }
+
+  /** One node of a remote chain blows: a flash on the horizon (in colour at a fireworks factory) + a distant boom. */
+  private remoteBlast(rc: RemoteChain, ni: number): void {
+    const sp = rc.layout.nodes[ni];
+    const def = CHAIN_KINDS[sp.kind];
+    if (def.fireball <= 0) return; // canopies drop, cooling towers telescope down (the far silhouette shows it)
+    const ax = rc.ax + sp.x * rc.cs + sp.z * rc.sn, az = rc.az - sp.x * rc.sn + sp.z * rc.cs;
+    const ay = rc.ay + sp.y + sp.hy * 0.3;
+    const size = Math.max(def.big ? 70 : 30, def.fireball * 3.5);
+    if (sp.kind === 'magazine') this.flash(ax, ay + 30, az, 260, 1, 1, 1);
+    else if (sp.kind === 'crate' || sp.kind === 'shed') {
+      const c = FLASH_COLORS[(ni * 7 + rc.k) % FLASH_COLORS.length];
+      this.flash(ax, ay + 40 + (ni % 5) * 25, az, size * 1.6, c[0], c[1], c[2]);
+    } else if (sp.kind === 'transformer') this.flash(ax, ay, az, size, 0.55, 0.75, 1);
+    else this.flash(ax, ay, az, size, 1, 0.62, 0.26);
+    if (def.big) {
+      const o = this.ctx.origin.offset;
+      this.ctx.events.emit('chain.sfx', { kind: 'far', position: this.farPos.set(ax - o.x, ay, az - o.z), size: def.blastR });
+    }
+  }
+
+  /** A blast seen from afar (ABSOLUTE): a pulse of light, ≤ 24 at once. */
+  private flash(ax: number, ay: number, az: number, size: number, r: number, g: number, b: number): void {
+    if (this.flashes.length >= 24) return;
+    const slot = this.glows.alloc(ax, ay, az, size * 0.7, GLOW_FLASH, 0, 4, r, g, b);
+    if (slot < 0) return;
+    this.flashes.push({ slot, t0: this.clock, size });
+  }
+
+  private updateFlashes(): void {
+    for (let i = this.flashes.length - 1; i >= 0; i--) {
+      const f = this.flashes[i];
+      const age = this.clock - f.t0;
+      if (age >= 1.8 || age < 0) {
+        this.glows.release(f.slot);
+        this.flashes[i] = this.flashes[this.flashes.length - 1];
+        this.flashes.pop();
+        continue;
+      }
+      this.glows.setLevel(f.slot, age < 0.07 ? age / 0.07 : Math.exp(-(age - 0.07) * 2.8));
+      this.glows.setSize(f.slot, f.size * (0.7 + 0.6 * Math.min(1, age * 1.5)));
+    }
   }
 
   // ─────────────────────────────── physics ───────────────────────────────
@@ -1459,7 +1653,9 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       this.flarePass();
     }
     this.render.update();
-    // S07-b: far silhouettes + beacons, smoke columns
+    // S07-b: chains unzipping out of reach, flashes, far silhouettes + beacons, smoke columns
+    if (this.remote.length) this.updateRemote();
+    if (this.flashes.length) this.updateFlashes();
     this.far.update(dt);
     this.plumes.update(dt, this.clock);
     this.glows.update();

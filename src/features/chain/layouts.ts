@@ -559,3 +559,47 @@ export function chainEstimate(L: Layout, g: IgnitionGraph, start: number): { sec
   }
   return { seconds, depth, reach };
 }
+
+/**
+ * S07-b · Blow time (s, pacing 1) of every node of a chain whose `src` nodes blow at `srcBlow` (s): a node lights when
+ * its first graph neighbour blows and blows after its fuse (mean ± 30 % via `rand`). Nodes in `gone` never blow
+ * again; Infinity = never reached. The far view replays a chain from this (a site lit from afar, or one you left).
+ */
+export function chainSchedule(L: Layout, g: IgnitionGraph, src: readonly number[], srcBlow: readonly number[], gone?: Uint8Array, rand: () => number = Math.random): Float64Array {
+  const N = L.nodes.length;
+  const B = new Float64Array(N).fill(Infinity);
+  const done = new Uint8Array(N);
+  for (let k = 0; k < src.length; k++) if (srcBlow[k] < B[src[k]]) B[src[k]] = srcBlow[k];
+  for (;;) {
+    let i = -1, bt = Infinity;
+    for (let k = 0; k < N; k++) if (!done[k] && B[k] < bt) {
+      bt = B[k];
+      i = k;
+    }
+    if (i < 0) break;
+    done[i] = 1;
+    for (let e = g.edgeStart[i]; e < g.edgeStart[i + 1]; e++) {
+      const j = g.edges[e];
+      if (done[j] || (gone && gone[j])) continue;
+      const f = CHAIN_KINDS[L.nodes[j].kind].fuse;
+      const b = B[i] + ((f[0] + f[1]) / 2) * (0.7 + 0.6 * rand());
+      if (b < B[j]) B[j] = b;
+    }
+  }
+  return B;
+}
+
+/** The node whose ignition walks the longest (max depth, then the longest estimated chain); pure. */
+export function bestStartOf(L: Layout, g: IgnitionGraph): number {
+  let best = 0, bd = -1, bs = -1;
+  for (let i = 0; i < L.nodes.length; i++) {
+    if (CHAIN_KINDS[L.nodes[i].kind].blastR <= 0) continue;
+    const e = chainEstimate(L, g, i);
+    if (e.depth > bd || (e.depth === bd && e.seconds > bs)) {
+      bd = e.depth;
+      bs = e.seconds;
+      best = i;
+    }
+  }
+  return best;
+}

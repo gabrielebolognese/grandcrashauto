@@ -367,7 +367,10 @@ function randDir(out: THREE.Vector3): THREE.Vector3 {
 
 declare module '../../core/events' {
   interface GameEvents {
-    /** S07 fireworks: a burst boom / a crackle (position LOCAL, size ≈ loudness in metres of blast). */
-    'chain.sfx': { kind: 'burst' | 'crackle'; position: THREE.Vector3; size: number };
+    /**
+     * S07 fireworks: a burst boom / a crackle; S07-b 'far': a chain site blowing up out of reach (a low boom that
+     * arrives long after the flash). Position LOCAL, size ≈ loudness in metres of blast.
+     */
+    'chain.sfx': { kind: 'burst' | 'crackle' | 'far'; position: THREE.Vector3; size: number };
   }
 }

@@ -226,6 +226,8 @@ function listSites(ctx: GameContext): string {
 function memoTag(key: string): string {
   const m = sys?.memory.get(key);
   if (!m) return '';
+  const rc = sys!.remoteState().find((r) => r.key === key);
+  if (rc) return ` · 💥 going up ${rc.exploded}/${rc.total}`;
   return sys!.plumes.has(key) && sys!.clock - m.lastBlast < (CHAIN.plume.hold[m.kind] ?? 150) ? ' · 🔥 burning' : ' · burnt';
 }
 
@@ -235,10 +237,11 @@ function farReport(ctx: GameContext): string {
   const rows = S.far.describe();
   const lines = rows.slice(0, 10).map((r) => `${SITE_ICON[r.kind]} ${r.key} · ${r.name} · ${fmtKm(r.dist)} · ${r.drawn ? 'silhouette' : 'built near'}${memoTag(r.key)}`);
   const cols = S.plumes.describe(S.clock).map((p) => `${p.key} ${Math.round(p.alpha * 100)}%`);
+  const remote = S.remoteState().map((r) => `${r.name} ${r.exploded}/${r.total}`);
   const head =
     `🔭 far view (radius ${fmtKm(st.radius || CHAIN.far.radius[ctx.quality.level ?? 'medium'] || 12000)}): ${rows.length} site${rows.length === 1 ? '' : 's'}, ` +
     `${st.shown} as silhouettes (${st.instances} parts) · ${S.glows.count} glow points (beacons, flare flames, fires) · ` +
-    `smoke columns ${cols.length ? cols.join(', ') : 'none'}${S.plumes.stats.f10 ? ` (+${S.plumes.stats.f10} handed to F10)` : ''} · burnt sites remembered: ${S.memory.size}`;
+    `smoke columns ${cols.length ? cols.join(', ') : 'none'}${S.plumes.stats.f10 ? ` (+${S.plumes.stats.f10} handed to F10)` : ''} · burnt sites remembered: ${S.memory.size}${remote.length ? ` · 💥 going up out of reach: ${remote.join(', ')}` : ''}`;
   if (!rows.length) return `${head}\n(no chain site settled within range yet: the lattice settles around you in a few seconds; chains lists the known ones)`;
   return `${head}\n${lines.join('\n')}`;
 }
@@ -424,7 +427,10 @@ registerAgentState('chains', () => {
   });
   const sh = sys.shells as { active?: number; launched?: number; bursts?: number } | null;
   const f = sys.far.stats;
-  const far = { radius: f.radius, sites: f.sites, silhouettes: f.shown, parts: f.instances, glows: sys.glows.count, columns: sys.plumes.count, columnsF10: sys.plumes.stats.f10, burnt: sys.memory.size };
+  const far = {
+    radius: f.radius, sites: f.sites, silhouettes: f.shown, parts: f.instances, glows: sys.glows.count, columns: sys.plumes.count,
+    columnsF10: sys.plumes.stats.f10, burnt: sys.memory.size, remote: sys.remoteState(),
+  };
   return { ...sys.stats, loaded: sys.stats.sites, sites, far, shells: sh ? { flying: sh.active ?? 0, launched: sh.launched ?? 0, bursts: sh.bursts ?? 0 } : null };
 });
 

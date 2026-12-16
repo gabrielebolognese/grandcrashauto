@@ -265,6 +265,8 @@ export class Audio implements IAudio {
     // T5 hook (S07): fireworks over a burning fireworks factory — burst booms and crackle pops (distance-delayed)
     ev.on('chain.sfx', (e) => {
       if (e.kind === 'burst') this.later(e.position, (p) => this.sfx?.bang(p, e.size), CONFIG.audio.farMaxDistance * 1.2);
+      // S07-b: a chain site unzipping out of reach: low booms arriving long after the flashes on the horizon
+      else if (e.kind === 'far') this.later(e.position, (p) => this.sfx?.bigBoom(p, e.size, 'secondary'), CONFIG.audio.farMaxDistance * 2);
       else
         this.later(e.position, (p) => {
           const s = this.live();
