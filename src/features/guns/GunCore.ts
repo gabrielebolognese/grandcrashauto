@@ -230,9 +230,10 @@ export class GunCore implements GunHook {
   /** One ray: the first collider / ground / person along it, queued to land when the round gets there. */
   private fireRay(def: WeaponDef, wi: number, host: WeaponHost | null, o: THREE.Vector3, d: THREE.Vector3, range: number, power: number, dmgK: number, flags: number, exclude: WeaponHost['excludeBody']): void {
     const w = this.w;
+    // the slot first: an overflowing round lands now (its ricochet may cast a ray: the hit result below is shared)
+    const i = this.alloc();
     const hit = w.hs.cast(o, d, range, exclude ?? null, true);
     let dist = hit ? hit.distance : range;
-    const i = this.alloc();
     this.wi[i] = wi;
     this.flags[i] = flags;
     this.power[i] = power;
