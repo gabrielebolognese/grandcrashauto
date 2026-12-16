@@ -748,6 +748,21 @@ export class Sfx {
     this.vocal({ x: e.position.x, y: e.position.y + 1.2, z: e.position.z }, Math.random() < 0.6 ? 'oof' : 'ah', 0.02);
   }
 
+  /** C03: a ragdoll slamming into something: a meaty thud (+ crunch on hard hits, a clang on metal), by speed. */
+  ragdollThud(pos: Vec3Like, speed: number, material: string): void {
+    const s = clamp(speed / 25, 0.15, 1.2);
+    const v = this.voice('sfx', 4, pos, { send: 0.12, ref: 10 + 14 * s, maxDist: 700 });
+    if (!v) return;
+    this.count('ragdoll');
+    const t = this.now + 0.003;
+    const d = v.out;
+    const a = CONFIG.audio.impacts.level * (0.32 + 0.55 * s);
+    this.flesh(v, d, t, a);
+    this.thump(v, d, t, a * 0.85, 72, 34, 0.11 + 0.1 * s);
+    if (material === 'metal') this.noise(v, d, t, 'white', 'bandpass', rnd(1500, 2300), rnd(900, 1300), 6, a * 0.35, 0.002, 0.12);
+    if (s > 0.6) this.play(v, d, t + 0.008, pick(this.bank.crunch), rnd(1.25, 1.55), a * 0.3 * s, 3200);
+  }
+
   // ─────────────────────────────── car extras ───────────────────────────────
   starter(pos: Vec3Like): number {
     const v = this.voice('engine', 7, pos);

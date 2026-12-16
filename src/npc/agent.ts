@@ -21,9 +21,11 @@ export const S = {
   Fall: 15, // non-physics fall (capsule pool exhausted)
   WaitCross: 16, // waiting at the curb for the car to pass
   Group: 17, // standing in a chatting group
+  Ragdoll: 18, // C03: a verlet ragdoll flies / lies for us (ctx.ragdolls); hidden here, back via onReturn
 } as const;
 
-export const ACT = { Walker: 0, Group: 1, Bench: 2, Bus: 3, Wander: 4, Ambient: 5, Crowd: 6 } as const;
+/** Hold (C03 `ragdoll here`): stands calm on the spot until something hits it (not counted in the density). */
+export const ACT = { Walker: 0, Group: 1, Bench: 2, Bus: 3, Wander: 4, Ambient: 5, Crowd: 6, Hold: 7 } as const;
 
 /** One pooled pedestrian. Plain data; all logic lives in NpcSystem. */
 export class Npc {
@@ -112,6 +114,8 @@ export class Npc {
   evDist = 0;
   hitCd = 0;
   rag = -1;
+  /** C03: the ctx.ragdolls body flying / lying for this NPC (S.Ragdoll), -1 = none. */
+  ragId = -1;
   slowT = 0;
   stuckT = 0;
   homeX = 0;

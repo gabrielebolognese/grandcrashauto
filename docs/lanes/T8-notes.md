@@ -80,6 +80,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Audio.onExplosion: the car-death branch (engine silence + wreck fire) runs only for `vehicle.state.exploded`
     within 12 m, BEFORE the blast dedupe, once per death (`!fire && fireStartAt < 0`).
 
+- **C03 ragdolls, slice A** (2026-12-16). `src/features/ragdolls/` (feature 'ragdolls', slot postCamera order −1 so
+  its rows ride the characters pool's per-frame LivePoses upload; it calls `live.update()` itself only when
+  `ctx.characters` is absent).
+  - `body.ts` (13 particles on the rig joints, masses, sticks, min-distance limits, torso shape-matching tables,
+    hinges), `Solver.ts` (SoA Verlet: integrate + drag/water + optional pose drive, solve = rigid torso shape match +
+    neck spring + sticks + limits + knee/elbow hinges + ground plane + contact plane, post = restitution/Coulomb
+    friction/carrier velocity + reaction impulse sums), `Skin.ts` (particles → 14 skin rows relative to an anchor /
+    scale; fkPose → particles; clip → torso-frame drive table), `Render.ts` (3 LOD InstancedMeshes, NPC program),
+    `sweep.ts` (player car swept OBB for frozen bodies), `system.ts` (= `ctx.ragdolls`: launch / impulseAt / release /
+    disown / clear / pelvisOf / alive / snapshot / restore; states ACTIVE → FREEZING (0.32 s: frozen texture uploads
+    4×/s) → FROZEN → BLEND (lie pose) → owner.onReturn → linger 2 frames), `index.ts` (`ragdoll` command, Codex C03,
+    agent state), `types.ts` (API, events ragdollLaunched/Impact/Settled/Style/Scream, INpcSystem augmentation).
+  - Flail = pose drive toward the C01 `flail` clip in the torso frame (the spec's 2.5 m/s² pulls move a hand 7 mm).
+  - World sweep: `world.castShape` ball r 0.45 with query groups `groups(G.DEBRIS, …)` (the player car's filter has
+    no G.NPC bit) and a predicate skipping 'ground'/'road'/'water'/'npc' tags (the ground plane handles those);
+    `stopAtPenetration = true` so a car moving INTO a body is still caught. Slow bodies: `projectPoint` every 6th
+    step → support plane (persists 8 steps; carriers move it by their point velocity).
+  - NpcSystem: `S.Ragdoll` (hidden, follows `pelvisOf`), `ACT.Hold` (`ragdoll here`: stands forever, freezes in
+    the headlights, not in the density), `ragdollKnock()` inside `knock()` (≤ 150 m from the camera), `ragdollReturn`
+    (GetUp clip from t = 0 at the lie pose / standing after reset), `holdBlock / knockNearest / ragdollBlast /
+    ragdollHit`, despawn → `disown` (the body stays as scenery). onExplosion launch speed = `blastSpeed(radius)`.
+  - C01 director: thrown actors → `toRagdoll()` (react 'rag', handle hidden, back via onReturn → getUp).
+  - Audio: `Sfx.ragdollThud`, Audio `onRagdollImpact` (6/s, 12 near) + oof, `onRagdollScream` (4/s, nearer wins).
+
 ## Gotchas
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near
   you are physical and arrive as `parkedCarHit`. R04 event positions are shared temps: copy them at once.
@@ -109,8 +133,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   One smoke run (2026-12-16) validated the fireball shader compiles; it then got a softer rim + per-pixel boil.
 - Asked T7 (X01) to pass impulse / dp / sourceRef / collider / dir / normal through fx.blast (their blast path drops them).
 - Agent.ts logs "💥 car exploded" for EVERY legacy `explosion` (T1's file): misleading now that every blast emits it.
-- C03 ragdolls: use `ctx.characters.acquireRow()/writeRow()` + `handle.useRow(row)`; replace the director's
-  ballistic "thrown" actors with real ragdolls; frozen rows for settled bodies.
+- C03 slice B/C left: player ragdoll in the Walker (car hit / landing > 25 m/s, camera on the pelvis), domino
+  (`npcs.ragdollHit` exists, not yet called), planes plowing frozen bodies, `npcs.zap` (F05), debug panel.
 - Not verified visually (lead rule 2026-12-16: build, don't test): the lineup spacing, the aim IK on a live
   character, the X-ray rim. One smoke run validated the shaders compile and NPCs run (no errors).
 - Not smoked: the fireball engulf pass + per-pixel near fade (GLSL reviewed by eye; a failed program falls back via

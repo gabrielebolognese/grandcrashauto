@@ -1,0 +1,1267 @@
+import * as THREE from 'three';
+import type RAPIER_T from '@dimforge/rapier3d-compat';
+import { CONFIG } from '../../config';
+import { G, RAPIER, groups } from '../../core/Physics';
+import { Rng } from '../../core/rng';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import { lookAppearance, type Appearance } from '../../npc/appearance';
+import { CLIP, clipId, evalClip, fkPose, Pose } from '../../npc/clips';
+import { BONE, PIVOTS } from '../../npc/rig';
+import { acquireNpcSkin, releaseNpcSkin, type NpcSkin } from '../../npc/skin';
+import { NEIGHBOURS, NP, P, TORSO_C } from './body';
+import { blastSpeed, RAG_CFG } from './config';
+import { RagdollRender } from './Render';
+import { clipParticles, particlesFromBones, SKIN_ROW, skinBody, torsoFrameOf, torsoTable } from './Skin';
+import { C_GROUND, C_PLANE, Solver } from './Solver';
+import { VehicleSweep } from './sweep';
+import type { IRagdolls, RagdollLaunch, RagdollOwner, RagdollReturn, RagdollSource, RagdollStats, Vec3Like } from './types';
+
+/** Body states. */
+const ACTIVE = 0; // simulated in a solver slot, live row
+const FREEZING = 1; // settled: frozen row written, still showing the live row until the frozen texture uploads
+const FROZEN = 2; // scenery: frozen row, no CPU
+const BLEND = 3; // owner getting it back: kinematic blend to the lie pose (solver slot as storage, live row)
+const GONE = 4;
+
+const N3 = NP * 3;
+const DT = 1 / 60;
+const FLAIL_FRAMES = 24;
+const FLAIL_DUR = 0.7;
+
+interface Body {
+  id: number;
+  st: number;
+  slot: number;
+  /** Live row (ACTIVE / FREEZING / BLEND) or -1. */
+  row: number;
+  /** Frozen row (FREEZING / FROZEN) or -1. */
+  frow: number;
+  app: Appearance;
+  s: number;
+  soot: number;
+  owner: RagdollOwner | null;
+  source: RagdollSource;
+  /** Anchor: FROZEN / FREEZING fixed; ACTIVE / BLEND the last rendered torso centroid. */
+  ax: number;
+  ay: number;
+  az: number;
+  /** FROZEN: particles relative to the anchor. BLEND: start (0..38) + target (39..77) absolute. */
+  local: Float32Array;
+  t: number;
+  air: number;
+  conscious: boolean;
+  ph: number;
+  slow: number;
+  lie: number;
+  freezeT: number;
+  blendT: number;
+  front: boolean;
+  yaw: number;
+  impT: number;
+  screamed: boolean;
+  launchY: number;
+  topY: number;
+  trailT: number;
+  dist: number;
+  seq: number;
+  fade: number;
+  fading: boolean;
+  /** Frames left to keep drawing after the owner took it back (no one-frame gap). */
+  linger: number;
+  groundStep: number;
+  carrier: number;
+  /** Last fixed step this body was stepped in. */
+  stamp: number;
+}
+
+const _v = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+const _pose = new Pose();
+const _rot = { x: 0, y: 0, z: 0, w: 1 };
+const _pos = { x: 0, y: 0, z: 0 };
+const _vel = { x: 0, y: 0, z: 0 };
+const _imp = { x: 0, y: 0, z: 0 };
+const _pt = { x: 0, y: 0, z: 0 };
+const _c0 = new Float32Array(3);
+const _c1 = new Float32Array(3);
+const _R = new Float32Array(9);
+const _C = new Float32Array(3);
+const _X = new Float32Array(N3);
+const _skin = new Float32Array(SKIN_ROW);
+const sstep = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+
+/**
+ * C03 · the ragdoll system (feature 'ragdolls' = ctx.ragdolls): pooled 13-particle verlet bodies drawn through the
+ * pedestrian instanced meshes. Launch → simulate (ground plane from world heights, Rapier ball sweep against walls /
+ * cars / planes / props, flail while conscious) → settle into a frozen row (scenery, no CPU) → wake on a blast or a
+ * car → the owner (NPC, `char` actor, player) gets it back with a blend into the lie pose and plays its get-up clip.
+ */
+export class RagdollSystem implements FeatureSystem, IRagdolls {
+  readonly name = 'ragdolls';
+  private skin: NpcSkin | null = null;
+  private solver: Solver | null = null;
+  private render: RagdollRender | null = null;
+  private sweep: VehicleSweep;
+  private bodies: Body[] = [];
+  private byId = new Map<number, Body>();
+  private slotBody: (Body | null)[] = [];
+  private seq = 0;
+  private stepNo = 0;
+  private flail: Float32Array | null = null;
+  private lieB = new Float32Array(N3);
+  private lieF = new Float32Array(N3);
+  private offs: (() => void)[] = [];
+  private emaMs = 0;
+  private casts = 0;
+  private shakeT = 0;
+  private toastT = 0;
+  private waking: Body | null = null;
+  private ball: RAPIER_T.Ball | null = null;
+  private queryGroups = groups(G.DEBRIS, G.WORLD | G.PARKED | G.PLAYER | G.PLANE | G.PROP);
+  private camPos = new THREE.Vector3();
+  private frustum = new THREE.Frustum();
+  private proj = new THREE.Matrix4();
+  private sphere = new THREE.Sphere();
+  private heroD = new Float32Array(32);
+  private rng = Rng.from(CONFIG.game.seed, 0x43303352);
+  readonly stats: RagdollStats = { active: 0, frozen: 0, launched: 0, styles: 0, solverMs: 0, cap: 0, casts: 0, drawCalls: 0 };
+
+  /** Rapier filter: everything but the ground / roads (the ground plane handles those) and people. */
+  private readonly notGround = (c: RAPIER_T.Collider): boolean => {
+    const t = this.ctx.physics.tagOf(c.handle);
+    return !t || (t.kind !== 'ground' && t.kind !== 'road' && t.kind !== 'water' && t.kind !== 'npc');
+  };
+
+  constructor(private ctx: GameContext) {
+    this.sweep = new VehicleSweep(ctx);
+  }
+
+  // ───────────────────────────── lifecycle ─────────────────────────────
+  init(): void {
+    const mobile = this.ctx.quality.isMobile;
+    this.skin = acquireNpcSkin(mobile);
+    const live = this.skin.live;
+    const cap = Math.max(8, Math.min(mobile ? RAG_CFG.max.medium : RAG_CFG.max.high, live.liveRows - 24));
+    this.solver = new Solver(cap);
+    this.slotBody = new Array(cap).fill(null);
+    const far = Math.min(4096, cap + live.frozenRows);
+    this.render = new RagdollRender(this.skin, [RAG_CFG.heroCap, Math.min(256, far), far]);
+    this.ctx.engine.scene.add(this.render.root);
+    this.applyQuality();
+    this.flail = torsoTable(CLIP.flail, FLAIL_DUR, FLAIL_FRAMES);
+    clipParticles(CLIP.lieBack, 0, this.lieB, 0);
+    clipParticles(CLIP.lieFront, 0, this.lieF, 0);
+    this.ball = new RAPIER.Ball(RAG_CFG.sweepRadius);
+    const ev = this.ctx.events;
+    this.offs.push(
+      ev.on('explosion', (e) => this.onBlast(e.position, e.radius, e.force)),
+      ev.on('planeExplosion', (e) => !e.replay && this.onBlast(e.position, e.radius, e.kind === 'secondary' ? 1 : 1.5)),
+      ev.on('carReset', () => this.clear()),
+      ev.on('originShift', (e) => this.onOriginShift(e.delta.x, e.delta.z)),
+      ev.on('qualityChanged', () => this.applyQuality()),
+      ev.on('stateChanged', (e) => {
+        if (e.to === 'menu' || e.to === 'title') this.clear();
+      }),
+    );
+  }
+
+  private applyQuality(): void {
+    this.render?.setShadows(!!this.ctx.quality.current.shadows && CONFIG.npc.castShadows);
+  }
+
+  /** Active cap now (quality level, solver size). */
+  private cap(): number {
+    const lv = this.ctx.quality.level as 'low' | 'medium' | 'high';
+    return Math.min(this.solver?.cap ?? 0, RAG_CFG.max[lv] ?? RAG_CFG.max.medium);
+  }
+  private frozenCap(): number {
+    const lv = this.ctx.quality.level as 'low' | 'medium' | 'high';
+    return Math.min(this.skin?.live.frozenRows ?? 0, RAG_CFG.frozen[lv] ?? RAG_CFG.frozen.medium);
+  }
+
+  dispose(): void {
+    for (const off of this.offs) off();
+    this.offs.length = 0;
+    for (const b of [...this.bodies]) this.drop(b);
+    this.render?.dispose();
+    this.render = null;
+    this.solver = null;
+    if (this.skin) releaseNpcSkin();
+    this.skin = null;
+    if (this.ctx.ragdolls === this) this.ctx.ragdolls = undefined;
+  }
+
+  // ───────────────────────────── public API ─────────────────────────────
+  launch(o: RagdollLaunch): number {
+    const S = this.solver, skin = this.skin;
+    if (!S || !skin || !RAG_CFG.enabled) return -1;
+    const slot = this.allocSlot();
+    if (slot < 0) return -1;
+    const row = skin.live.acquire(false);
+    if (row < 0) {
+      S.free(slot);
+      return -1;
+    }
+    const app = !o.look || typeof o.look === 'string' ? lookAppearance(o.look ?? 'random', Rng.from(CONFIG.game.seed, 0x43303353, o.seed ?? this.seq + 1)) : o.look;
+    const s = o.scale ?? app.scale ?? 1;
+    S.scale[slot] = s;
+    // starting pose → particles
+    const f = o.from;
+    if (f.matrix) _m.copy(f.matrix);
+    else _m.makeRotationY(f.yaw ?? 0).setPosition(f.x ?? 0, f.y ?? 0, f.z ?? 0);
+    let bones = f.bones;
+    if (!bones) {
+      const cid = typeof f.clip === 'number' ? f.clip : f.clip ? clipId(f.clip) : CLIP.idle;
+      bones = fkPose(evalClip(cid >= 0 ? cid : CLIP.idle, f.t ?? 0, _pose));
+    }
+    const base = slot * N3;
+    particlesFromBones(bones, _m, s, S.p, base);
+    // velocity (capped), spin about the centroid, the struck limb leads
+    let vx = o.velocity.x, vy = o.velocity.y, vz = o.velocity.z;
+    const capV = o.source === 'car' || o.source === 'domino' ? RAG_CFG.capCar : RAG_CFG.capBlast;
+    const sp = Math.hypot(vx, vy, vz);
+    if (sp > capV) {
+      const k = capV / sp;
+      vx *= k;
+      vy *= k;
+      vz *= k;
+    }
+    S.centroid(slot, _c0);
+    let lead = -1;
+    if (o.hit) {
+      let best = Infinity;
+      for (let i = 0; i < NP; i++) {
+        const d = (S.p[base + i * 3] - o.hit.point.x) ** 2 + (S.p[base + i * 3 + 1] - o.hit.point.y) ** 2 + (S.p[base + i * 3 + 2] - o.hit.point.z) ** 2;
+        if (d < best) {
+          best = d;
+          lead = i;
+        }
+      }
+    }
+    const wx = o.spin?.x ?? 0, wy = o.spin?.y ?? 0, wz = o.spin?.z ?? 0;
+    for (let i = 0; i < NP; i++) {
+      const q = base + i * 3;
+      const rx = S.p[q] - _c0[0], ry = S.p[q + 1] - _c0[1], rz = S.p[q + 2] - _c0[2];
+      let k = 1;
+      if (lead >= 0) k = i === lead ? 1.6 : NEIGHBOURS[lead].includes(i) ? 1.3 : 1;
+      const ux = vx * k + wy * rz - wz * ry;
+      const uy = vy * k + wz * rx - wx * rz;
+      const uz = vz * k + wx * ry - wy * rx;
+      S.o[q] = S.p[q] - ux * DT;
+      S.o[q + 1] = S.p[q + 1] - uy * DT;
+      S.o[q + 2] = S.p[q + 2] - uz * DT;
+      S.r[q] = S.p[q];
+      S.r[q + 1] = S.p[q + 1];
+      S.r[q + 2] = S.p[q + 2];
+    }
+    const b: Body = {
+      id: ++this.seq,
+      st: ACTIVE,
+      slot,
+      row,
+      frow: -1,
+      app,
+      s,
+      soot: o.soot ?? 0,
+      owner: o.owner ?? null,
+      source: o.source ?? 'other',
+      ax: _c0[0],
+      ay: _c0[1],
+      az: _c0[2],
+      local: new Float32Array(N3 * 2),
+      t: 0,
+      air: 0,
+      conscious: o.conscious !== false,
+      ph: this.rng.next(),
+      slow: 0,
+      lie: Infinity,
+      freezeT: 0,
+      blendT: 0,
+      front: false,
+      yaw: 0,
+      impT: 0,
+      screamed: false,
+      launchY: _c0[1],
+      topY: _c0[1],
+      trailT: 0,
+      dist: 0,
+      seq: this.seq,
+      fade: 1,
+      fading: false,
+      linger: 0,
+      groundStep: 0,
+      carrier: -1,
+      stamp: 0,
+    };
+    this.add(b);
+    this.slotBody[slot] = b;
+    this.refreshGround(b, _c0[0], _c0[1], _c0[2]);
+    this.stats.launched++;
+    _v.set(_c0[0], _c0[1], _c0[2]);
+    this.ctx.events.emit('ragdollLaunched', { position: _v, speed: Math.hypot(vx, vy, vz), source: b.source });
+    return b.id;
+  }
+
+  impulseAt(center: Vec3Like, radius: number, strength: number, upBias = 0.45): number {
+    const S = this.solver;
+    if (!S || radius <= 0) return 0;
+    let n = 0;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (b.st === GONE || b.st === BLEND || b.linger > 0) continue;
+      let cx: number, cy: number, cz: number;
+      if (b.st === ACTIVE) {
+        S.centroid(b.slot, _c0);
+        cx = _c0[0];
+        cy = _c0[1];
+        cz = _c0[2];
+      } else {
+        cx = b.ax;
+        cy = b.ay;
+        cz = b.az;
+      }
+      let dx = cx - center.x, dy = cy - center.y, dz = cz - center.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > radius) continue;
+      if (d < 0.3) {
+        dx = this.rng.range(-1, 1);
+        dy = 0.5;
+        dz = this.rng.range(-1, 1);
+      }
+      const l = Math.hypot(dx, dy, dz) || 1;
+      const f = Math.pow(1 - d / radius, 0.7);
+      const sp = strength * f + 1.5;
+      const vx = (dx / l) * sp, vy = Math.max(0, dy / l) * sp + sp * upBias, vz = (dz / l) * sp;
+      const spin = 2 + sp * 0.25;
+      if (b.st === ACTIVE) this.kick(b, vx, vy, vz, spin);
+      else if (!this.wake(b, vx, vy, vz, spin)) continue;
+      b.conscious = !!b.owner;
+      b.screamed = false;
+      b.launchY = cy;
+      b.topY = cy;
+      n++;
+    }
+    return n;
+  }
+
+  release(id: number): void {
+    const b = this.byId.get(id);
+    if (b) this.drop(b);
+  }
+
+  disown(id: number): void {
+    const b = this.byId.get(id);
+    if (!b) return;
+    b.owner = null;
+    b.lie = Infinity;
+  }
+
+  clear(): void {
+    for (const b of [...this.bodies]) {
+      const ow = b.owner;
+      if (ow?.onReturn && b.st !== GONE) {
+        this.pelvisGround(b, _v);
+        try {
+          ow.onReturn({ x: _v.x, y: _v.y, z: _v.z, yaw: b.yaw, front: false, soot: b.soot, standing: true });
+        } catch {
+          /* owner gone */
+        }
+      }
+      this.drop(b);
+    }
+  }
+
+  alive(id: number): boolean {
+    const b = this.byId.get(id);
+    return !!b && b.st !== GONE;
+  }
+
+  pelvisOf(id: number, out: THREE.Vector3): THREE.Vector3 | null {
+    const b = this.byId.get(id);
+    if (!b || b.st === GONE) return null;
+    if ((b.st === ACTIVE || b.st === BLEND) && this.solver) {
+      const S = this.solver;
+      const o = b.slot * N3;
+      out.set((S.p[o] + S.p[o + 3]) * 0.5, (S.p[o + 1] + S.p[o + 4]) * 0.5, (S.p[o + 2] + S.p[o + 5]) * 0.5);
+    } else {
+      const L = b.local;
+      out.set(b.ax + (L[0] + L[3]) * 0.5, b.ay + (L[1] + L[4]) * 0.5, b.az + (L[2] + L[5]) * 0.5);
+    }
+    return out;
+  }
+
+  snapshot(out?: Float32Array): Float32Array {
+    const S = this.solver;
+    let n = 0;
+    for (const b of this.bodies) if (b.st === ACTIVE) n++;
+    const need = 1 + n * (1 + N3);
+    const snap = out && out.length >= need ? out : new Float32Array(need);
+    snap[0] = n;
+    let o = 1;
+    if (S) {
+      for (const b of this.bodies) {
+        if (b.st !== ACTIVE) continue;
+        snap[o++] = b.id;
+        snap.set(S.p.subarray(b.slot * N3, b.slot * N3 + N3), o);
+        o += N3;
+      }
+    }
+    return snap;
+  }
+
+  restore(snap: Float32Array): void {
+    const S = this.solver;
+    if (!S) return;
+    const n = snap[0] | 0;
+    let o = 1;
+    for (let k = 0; k < n; k++) {
+      const b = this.byId.get(snap[o]);
+      o++;
+      if (b && b.st === ACTIVE) {
+        const base = b.slot * N3;
+        for (let i = 0; i < N3; i++) {
+          S.p[base + i] = snap[o + i];
+          S.o[base + i] = snap[o + i];
+          S.r[base + i] = snap[o + i];
+        }
+      }
+      o += N3;
+    }
+  }
+
+  // ───────────────────────────── body bookkeeping ─────────────────────────────
+  private add(b: Body): void {
+    this.bodies.push(b);
+    this.byId.set(b.id, b);
+  }
+
+  /** Free everything a body holds (no callbacks). */
+  private drop(b: Body): void {
+    const live = this.skin?.live;
+    if (b.slot >= 0 && this.solver) {
+      this.solver.free(b.slot);
+      this.slotBody[b.slot] = null;
+    }
+    b.slot = -1;
+    if (live) {
+      if (b.row >= 0 && !live.isFrozen(b.row)) live.release(b.row);
+      if (b.frow >= 0) live.release(b.frow);
+    }
+    b.row = -1;
+    b.frow = -1;
+    b.st = GONE;
+    this.byId.delete(b.id);
+    const i = this.bodies.indexOf(b);
+    if (i >= 0) {
+      this.bodies[i] = this.bodies[this.bodies.length - 1];
+      this.bodies.pop();
+    }
+  }
+
+  /** Lost for good (fell out of the world, budget): tell the owner, then free. */
+  private lose(b: Body): void {
+    const ow = b.owner;
+    b.owner = null;
+    try {
+      ow?.onLost?.();
+    } catch {
+      /* owner gone */
+    }
+    this.drop(b);
+  }
+
+  /** A solver slot, freezing the least interesting active body when over the cap. */
+  private allocSlot(): number {
+    const S = this.solver!;
+    let active = 0;
+    for (const b of this.bodies) if (b.st === ACTIVE || b.st === BLEND) active++;
+    if (active >= this.cap()) {
+      const victim = this.worstActive();
+      if (!victim) return -1;
+      this.freeze(victim, true);
+    }
+    return S.alloc();
+  }
+
+  /** The furthest / oldest / slowest active body. */
+  private worstActive(): Body | null {
+    const S = this.solver!;
+    let best: Body | null = null;
+    let bestK = -Infinity;
+    for (const b of this.bodies) {
+      if (b.st !== ACTIVE) continue;
+      const k = b.t * 2 + b.dist * 0.05 + (S.maxSpeed(b.slot, DT) < 2 ? 20 : 0) - b.air * 5;
+      if (k > bestK) {
+        bestK = k;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  // ───────────────────────────── simulation ─────────────────────────────
+  fixedUpdate(dt: number): void {
+    const S = this.solver;
+    if (!S || !this.skin) return;
+    this.stepNo++;
+    this.sweep.update();
+    if (this.sweep.active) this.carVsFrozen();
+    if (!this.bodies.length) {
+      this.stats.solverMs = 0;
+      return;
+    }
+    const t0 = performance.now();
+    this.casts = 0;
+    const iters = this.ctx.quality.isMobile ? RAG_CFG.itersPhone : RAG_CFG.itersDesktop;
+    const g = CONFIG.physics.gravity;
+    const stamp = this.stepNo;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (!b || b.stamp === stamp) continue; // (a drop may swap an already stepped body down)
+      b.stamp = stamp;
+      if (b.st === ACTIVE) this.stepBody(b, dt, g, iters);
+      else if (b.st === BLEND && b.linger === 0) this.stepBlend(b, dt);
+    }
+    // over the cap (quality dropped): freeze the least interesting
+    let active = 0;
+    for (const b of this.bodies) if (b.st === ACTIVE) active++;
+    const cap = this.cap();
+    while (active > cap) {
+      const v = this.worstActive();
+      if (!v) break;
+      this.freeze(v, true);
+      active--;
+    }
+    this.emaMs += (performance.now() - t0 - this.emaMs) * 0.08;
+    this.stats.solverMs = +this.emaMs.toFixed(3);
+    this.stats.casts = this.casts;
+  }
+
+  private stepBody(b: Body, dt: number, g: number, iters: number): void {
+    const S = this.solver!;
+    const s = b.slot;
+    const C = RAG_CFG;
+    b.t += dt;
+    b.impT -= dt;
+    // flail drive: conscious + airborne
+    let drive: Float32Array | null = null;
+    let off = 0;
+    if (b.conscious && b.air > C.flailAfter && this.flail) {
+      b.ph += dt * C.flailHz;
+      const f = Math.floor((b.ph % 1) * FLAIL_FRAMES);
+      drive = this.flail;
+      off = f * N3;
+    }
+    S.integrate(s, dt, g, C.airDrag, drive, off, C.flailK);
+    // sweep from the old to the new centroid (world colliders, cars, planes, props)
+    S.centroid(s, _c0, S.r);
+    S.centroid(s, _c1);
+    const mvx = _c1[0] - _c0[0], mvy = _c1[1] - _c0[1], mvz = _c1[2] - _c0[2];
+    const speed = Math.sqrt(mvx * mvx + mvy * mvy + mvz * mvz) / dt;
+    if (S.cT[s] > 0) {
+      S.cT[s]--;
+      // a moving carrier (car roof, plane piece) carries its plane along
+      S.cx[s] += S.cvx[s] * dt;
+      S.cy[s] += S.cvy[s] * dt;
+      S.cz[s] += S.cvz[s] * dt;
+      if (S.cT[s] === 0) b.carrier = -1;
+    }
+    if (speed > C.sweepMin) this.castSweep(b, mvx, mvy, mvz);
+    else if ((this.stepNo + s) % 6 === 0) this.projectSupport(b);
+    // ground plane: every 2 steps, every step when fast
+    if (++b.groundStep >= (speed > 15 ? 1 : 2)) {
+      b.groundStep = 0;
+      this.refreshGround(b, _c1[0], _c1[1], _c1[2]);
+    }
+    S.solve(s, iters, S.cT[s] > 0, 0.25);
+    S.post(s, dt, C.restitution, C.bounceMin, C.carry);
+    // carrier reaction (30 % of the impulse the body took)
+    if (b.carrier >= 0 && (S.jx[s] !== 0 || S.jy[s] !== 0 || S.jz[s] !== 0)) {
+      const rb = this.ctx.physics.world.bodies.get(b.carrier);
+      if (rb && rb.isDynamic()) {
+        const k = -C.reaction;
+        _imp.x = S.jx[s] * k;
+        _imp.y = S.jy[s] * k;
+        _imp.z = S.jz[s] * k;
+        _pt.x = S.cx[s];
+        _pt.y = S.cy[s];
+        _pt.z = S.cz[s];
+        rb.applyImpulseAtPoint(_imp, _pt, true);
+      }
+    }
+    // contacts → airborne time, impacts
+    let touching = false;
+    const cf = S.cf;
+    for (let i = 0; i < NP; i++) if (cf[s * NP + i] !== 0) touching = true;
+    if (touching) b.air = 0;
+    else b.air += dt;
+    const hv = S.hitV[s];
+    if (hv > 3) this.impact(b, hv);
+    // tracking for screams / trails / style
+    S.centroid(s, _c1);
+    if (_c1[1] > b.topY) b.topY = _c1[1];
+    if (!b.screamed && b.conscious && b.air > 0.8 && speed > 12) {
+      b.screamed = true;
+      _v.set(_c1[0], _c1[1], _c1[2]);
+      this.ctx.events.emit('ragdollScream', { position: _v, speed });
+    }
+    if (b.topY - b.launchY > C.trailApex && b.air > 0.2) {
+      b.trailT -= dt;
+      if (b.trailT <= 0) {
+        b.trailT = 0.09;
+        _v.set(_c1[0], _c1[1], _c1[2]);
+        this.ctx.fx.dust(_v, 0.35, 0xd8cfc0);
+      }
+    }
+    // out of the world
+    if (_c1[1] < CONFIG.world.killY - 200) {
+      this.lose(b);
+      return;
+    }
+    // settle: everything slow for a while, or the time limit
+    const vmax = S.maxSpeed(s, dt);
+    if (vmax < C.settleSpeed && b.air === 0) b.slow += dt;
+    else b.slow = 0;
+    const limit = this.ctx.quality.isMobile ? C.maxSimPhone : C.maxSim;
+    if (b.slow > C.settleTime || (b.t > limit && vmax < 6)) this.freeze(b, false);
+    else if (b.t > limit * 2.5) this.freeze(b, true);
+  }
+
+  /** Ground plane under the body from 3 height samples (+ surface friction, water). */
+  private refreshGround(b: Body, x: number, y: number, z: number): void {
+    const S = this.solver!;
+    const s = b.slot;
+    const w = this.ctx.world;
+    const x1 = x + 0.7, z1 = z;
+    const x2 = x - 0.35, z2 = z + 0.6;
+    const x3 = x - 0.35, z3 = z - 0.6;
+    const h1 = this.hAt(x1, y, z1), h2 = this.hAt(x2, y, z2), h3 = this.hAt(x3, y, z3);
+    const lo = Math.min(h1, h2, h3), hi = Math.max(h1, h2, h3);
+    let gb = 0, gc = 0, ga: number;
+    if (hi - lo > 2.5) {
+      // discontinuity (deck edge, cliff, wall foot): flat at the median
+      ga = h1 + h2 + h3 - lo - hi;
+    } else {
+      gb = (-(h2 - h1) * 0.6 - 0.6 * (h3 - h1)) / 1.26;
+      gc = (1.05 * (h2 - h3)) / 1.26;
+      gb = Math.max(-3, Math.min(3, gb));
+      gc = Math.max(-3, Math.min(3, gc));
+      ga = h1 - gb * x1 - gc * z1;
+    }
+    S.ga[s] = ga;
+    S.gb[s] = gb;
+    S.gc[s] = gc;
+    const inv = 1 / Math.sqrt(gb * gb + 1 + gc * gc);
+    S.gnx[s] = -gb * inv;
+    S.gny[s] = inv;
+    S.gnz[s] = -gc * inv;
+    let mu = RAG_CFG.friction;
+    try {
+      const m = w.surfaceAt(x, z);
+      if (m === 'sand' || m === 'snow' || m === 'grass' || m === 'dirt') mu = RAG_CFG.frictionSoft;
+    } catch {
+      /* no surface */
+    }
+    S.gmu[s] = mu;
+    const wl = this.ctx.terrain?.waterAt?.(x, z);
+    S.water[s] = wl === null || wl === undefined || !Number.isFinite(wl) ? NaN : wl;
+  }
+
+  /** Walkable height at (x, z) nearest below y (viaduct decks vs the street under them). */
+  private hAt(x: number, y: number, z: number): number {
+    const w = this.ctx.world;
+    const h = w.groundHeightNear ? w.groundHeightNear(x, y, z) : w.groundHeightAt(x, z);
+    return Number.isFinite(h) ? h : -1e4;
+  }
+
+  /** Ball sweep from the old to the new centroid: the first collider hit becomes this step's contact plane. */
+  private castSweep(b: Body, mx: number, my: number, mz: number): void {
+    const world = this.ctx.physics.world;
+    if (!this.ball) return;
+    _pos.x = _c0[0];
+    _pos.y = _c0[1];
+    _pos.z = _c0[2];
+    _vel.x = mx;
+    _vel.y = my;
+    _vel.z = mz;
+    this.casts++;
+    let hit: RAPIER_T.ColliderShapeCastHit | null = null;
+    try {
+      hit = world.castShape(_pos, _rot, _vel, this.ball, 0, 1, true, undefined, this.queryGroups, undefined, undefined, this.notGround);
+    } catch {
+      hit = null;
+    }
+    if (!hit) return;
+    const n = hit.normal1;
+    const nl = Math.hypot(n.x, n.y, n.z);
+    if (!(nl > 1e-4)) return;
+    this.setPlane(b, hit.witness1.x, hit.witness1.y, hit.witness1.z, n.x / nl, n.y / nl, n.z / nl, hit.collider, 4);
+  }
+
+  /** Slow bodies: every 6th step, the nearest non-ground collider within 0.6 m becomes the support plane. */
+  private projectSupport(b: Body): void {
+    const world = this.ctx.physics.world;
+    _pos.x = _c1[0];
+    _pos.y = _c1[1];
+    _pos.z = _c1[2];
+    this.casts++;
+    let pr: RAPIER_T.PointColliderProjection | null = null;
+    try {
+      pr = world.projectPoint(_pos, true, undefined, this.queryGroups, undefined, undefined, this.notGround);
+    } catch {
+      pr = null;
+    }
+    if (!pr) return;
+    let nx = _c1[0] - pr.point.x, ny = _c1[1] - pr.point.y, nz = _c1[2] - pr.point.z;
+    const d = Math.hypot(nx, ny, nz);
+    if (!pr.isInside && d > 0.6) return;
+    if (d < 1e-4) return;
+    if (pr.isInside) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+    }
+    this.setPlane(b, pr.point.x, pr.point.y, pr.point.z, nx / d, ny / d, nz / d, pr.collider, 8);
+  }
+
+  private setPlane(b: Body, px: number, py: number, pz: number, nx: number, ny: number, nz: number, col: RAPIER_T.Collider, steps: number): void {
+    const S = this.solver!;
+    const s = b.slot;
+    S.cx[s] = px;
+    S.cy[s] = py;
+    S.cz[s] = pz;
+    S.cnx[s] = nx;
+    S.cny[s] = ny;
+    S.cnz[s] = nz;
+    S.cT[s] = steps;
+    S.cmu[s] = 0.5;
+    S.cvx[s] = 0;
+    S.cvy[s] = 0;
+    S.cvz[s] = 0;
+    b.carrier = -1;
+    const rb = col.parent();
+    if (rb && rb.isDynamic()) {
+      const lv = rb.linvel();
+      const av = rb.angvel();
+      const t = rb.translation();
+      const rx = px - t.x, ry = py - t.y, rz = pz - t.z;
+      S.cvx[s] = lv.x + av.y * rz - av.z * ry;
+      S.cvy[s] = lv.y + av.z * rx - av.x * rz;
+      S.cvz[s] = lv.z + av.x * ry - av.y * rx;
+      b.carrier = rb.handle;
+    }
+  }
+
+  /** Add a velocity (m/s) + a random tumble to an active body. */
+  private kick(b: Body, vx: number, vy: number, vz: number, spin: number): void {
+    const S = this.solver!;
+    const base = b.slot * N3;
+    S.centroid(b.slot, _c0);
+    const wx = this.rng.range(-spin, spin), wy = this.rng.range(-spin, spin) * 0.5, wz = this.rng.range(-spin, spin);
+    const cap = RAG_CFG.capBlast;
+    for (let i = 0; i < NP; i++) {
+      const q = base + i * 3;
+      const rx = S.p[q] - _c0[0], ry = S.p[q + 1] - _c0[1], rz = S.p[q + 2] - _c0[2];
+      let ux = (S.p[q] - S.o[q]) / DT + vx + wy * rz - wz * ry;
+      let uy = (S.p[q + 1] - S.o[q + 1]) / DT + vy + wz * rx - wx * rz;
+      let uz = (S.p[q + 2] - S.o[q + 2]) / DT + vz + wx * ry - wy * rx;
+      const sp = Math.hypot(ux, uy, uz);
+      if (sp > cap) {
+        ux *= cap / sp;
+        uy *= cap / sp;
+        uz *= cap / sp;
+      }
+      S.o[q] = S.p[q] - ux * DT;
+      S.o[q + 1] = S.p[q + 1] - uy * DT;
+      S.o[q + 2] = S.p[q + 2] - uz * DT;
+    }
+    b.slow = 0;
+    b.t = Math.min(b.t, 1);
+    b.air = 0.01;
+  }
+
+  /** Impact: event, dust, ring + shake for big ones, limp after a hard one. */
+  private impact(b: Body, speed: number): void {
+    const S = this.solver!;
+    const s = b.slot;
+    const C = RAG_CFG;
+    if (speed > C.limpImpact) b.conscious = false;
+    if (b.impT > 0) return;
+    b.impT = 0.14;
+    const q = s * N3 + S.hitP[s] * 3;
+    _v.set(S.p[q], S.p[q + 1], S.p[q + 2]);
+    const onGround = S.hitK[s] === C_GROUND;
+    let material = 'flesh';
+    if (onGround) {
+      try {
+        material = this.ctx.world.surfaceAt(_v.x, _v.z);
+      } catch {
+        material = 'asphalt';
+      }
+    } else if (S.hitK[s] === C_PLANE) material = b.carrier >= 0 ? 'metal' : 'concrete';
+    this.ctx.events.emit('ragdollImpact', { position: _v, speed, material });
+    if (speed > C.dustSpeed && onGround) {
+      this.ctx.fx.dust(_v, Math.min(1.6, 0.35 + speed / 30), 0xcbb89a);
+      if (speed > C.ringSpeed) {
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + this.rng.range(-0.3, 0.3);
+          _v2.set(_v.x + Math.cos(a) * 0.9, _v.y, _v.z + Math.sin(a) * 0.9);
+          this.ctx.fx.dust(_v2, 0.5, 0xcbb89a);
+        }
+        if (this.shakeT <= 0 && this.camPos.distanceToSquared(_v) < 225) {
+          this.shakeT = 0.25;
+          this.ctx.cameraRig.shake(0.15, 0.25);
+        }
+      }
+    }
+  }
+
+  /** Settle → frozen row (or freeze on the spot when forced by the cap). */
+  private freeze(b: Body, forced: boolean): void {
+    const S = this.solver!;
+    const live = this.skin!.live;
+    if (b.st !== ACTIVE) return;
+    let frow = live.acquire(true);
+    if (frow < 0 || this.frozenCount() >= this.frozenCap()) {
+      this.evictFrozen();
+      if (frow < 0) frow = live.acquire(true);
+    }
+    const base = b.slot * N3;
+    if (frow < 0) {
+      // no frozen row at all: the owner gets it back right now
+      if (forced || b.t > 30) {
+        this.returnNow(b);
+      }
+      return;
+    }
+    S.centroid(b.slot, _c0);
+    b.ax = _c0[0];
+    b.ay = _c0[1];
+    b.az = _c0[2];
+    for (let i = 0; i < N3; i += 3) {
+      b.local[i] = S.p[base + i] - b.ax;
+      b.local[i + 1] = S.p[base + i + 1] - b.ay;
+      b.local[i + 2] = S.p[base + i + 2] - b.az;
+    }
+    skinBody(S.p, base, b.s, b.ax, b.ay, b.az, _skin, 0);
+    live.writeRaw(frow, _skin, 0);
+    live.writeRaw(b.row, _skin, 0); // the live row shows the same final pose until the frozen texture uploads
+    b.frow = frow;
+    b.st = FREEZING;
+    b.freezeT = 0.32;
+    this.lieDecision(b);
+    // style: settled upright on something above the ground (seat, bench, roof)
+    if (!forced) this.styleCheck(b);
+    S.free(b.slot);
+    this.slotBody[b.slot] = null;
+    b.slot = -1;
+    _v.set(b.ax, b.ay, b.az);
+    this.ctx.events.emit('ragdollSettled', { position: _v });
+  }
+
+  private frozenCount(): number {
+    let n = 0;
+    for (const b of this.bodies) if (b.st === FROZEN || b.st === FREEZING) n++;
+    return n;
+  }
+
+  /** Over the frozen budget: the oldest frozen body gets up (owner) or fades out (scenery). */
+  private evictFrozen(): void {
+    let old: Body | null = null;
+    for (const b of this.bodies) if (b.st === FROZEN && !b.fading && b !== this.waking && (!old || b.seq < old.seq)) old = b;
+    if (!old) return;
+    if (old.owner?.onReturn) this.returnNow(old);
+    else this.drop(old);
+  }
+
+  private lieDecision(b: Body): void {
+    const ow = b.owner;
+    if (!ow || !ow.onReturn) {
+      b.lie = Infinity;
+      return;
+    }
+    if (ow.lieTime !== undefined) b.lie = ow.lieTime;
+    else b.lie = this.rng.range(CONFIG.npc.lieMin, CONFIG.npc.lieMax) * RAG_CFG.lieMul;
+  }
+
+  private styleCheck(b: Body): void {
+    const S = this.solver!;
+    torsoFrameOf(S.p, b.slot * N3, _R, _C);
+    if (_R[4] < 0.75) return; // torso up axis close to vertical
+    const g = this.ctx.world.groundHeightAt(_C[0], _C[2]);
+    const above = _C[1] - g;
+    if (above < 0.9 * b.s) return; // just standing / sitting on the ground: not a stunt
+    const kind = above > 2.2 ? 'roof' : 'seat';
+    this.stats.styles++;
+    _v.set(_C[0], _C[1], _C[2]);
+    this.ctx.events.emit('ragdollStyle', { position: _v, kind });
+    if (this.toastT <= 0) {
+      this.toastT = 2;
+      this.ctx.events.emit('toast', { text: kind === 'roof' ? '🎯 Stuck the landing! (on the roof)' : '🎯 Stuck the landing!', ms: 2200 });
+    }
+  }
+
+  /** Frozen / freezing → active again (a blast or a car). */
+  private wake(b: Body, vx: number, vy: number, vz: number, spin: number): boolean {
+    const S = this.solver!;
+    const live = this.skin!.live;
+    if (b.st === FREEZING) {
+      // the live row is still ours: just resume
+    } else if (b.st !== FROZEN) return false;
+    this.waking = b; // the slot hunt may freeze another body, which may evict the oldest frozen one: never this one
+    const slot = this.allocSlot();
+    this.waking = null;
+    if (slot < 0) return false;
+    let row = b.row >= 0 && !live.isFrozen(b.row) ? b.row : -1;
+    if (row < 0) row = live.acquire(false);
+    if (row < 0) {
+      S.free(slot);
+      return false;
+    }
+    const base = slot * N3;
+    S.scale[slot] = b.s;
+    for (let i = 0; i < N3; i += 3) {
+      S.p[base + i] = b.ax + b.local[i];
+      S.p[base + i + 1] = b.ay + b.local[i + 1];
+      S.p[base + i + 2] = b.az + b.local[i + 2];
+      S.o[base + i] = S.p[base + i];
+      S.o[base + i + 1] = S.p[base + i + 1];
+      S.o[base + i + 2] = S.p[base + i + 2];
+      S.r[base + i] = S.p[base + i];
+      S.r[base + i + 1] = S.p[base + i + 1];
+      S.r[base + i + 2] = S.p[base + i + 2];
+    }
+    if (b.frow >= 0) live.release(b.frow);
+    b.frow = -1;
+    b.row = row;
+    b.slot = slot;
+    b.st = ACTIVE;
+    b.t = 0;
+    b.slow = 0;
+    b.air = 0;
+    b.lie = Infinity;
+    b.fading = false;
+    b.fade = 1;
+    b.groundStep = 0;
+    this.slotBody[slot] = b;
+    S.centroid(slot, _c0);
+    this.refreshGround(b, _c0[0], _c0[1], _c0[2]);
+    this.kick(b, vx, vy, vz, spin);
+    return true;
+  }
+
+  /** The player's car ploughing through settled bodies: they fly again. */
+  private carVsFrozen(): void {
+    const sw = this.sweep;
+    const reach = sw.reach();
+    const r2 = reach * reach;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (b.st !== FROZEN && b.st !== FREEZING) continue;
+      if ((b.ax - sw.pos.x) ** 2 + (b.az - sw.pos.z) ** 2 > r2) continue;
+      if (!sw.test(b.ax, b.ay, b.az, 0.45 * b.s)) continue;
+      const v = sw.vel;
+      const sp = sw.speed;
+      this.wake(b, v.x * 0.85, Math.min(9, 2.5 + sp * 0.15), v.z * 0.85, 3 + sp * 0.2);
+      b.source = 'car';
+      _v.set(b.ax, b.ay, b.az);
+      this.ctx.events.emit('npcHit', { position: _v, speed: sp });
+    }
+  }
+
+  // ───────────────────────────── owners: lie → blend → get up ─────────────────────────────
+  /** Pelvis pivot (from the torso) and the ground under it → out (x, ground y, z); sets b.yaw / b.front. */
+  private pelvisGround(b: Body, out: THREE.Vector3): void {
+    let minY = Infinity;
+    if (b.slot >= 0 && this.solver) {
+      const S = this.solver, base = b.slot * N3;
+      torsoFrameOf(S.p, base, _R, _C);
+      for (let i = 1; i < N3; i += 3) minY = Math.min(minY, S.p[base + i]);
+    } else {
+      for (let i = 0; i < N3; i += 3) {
+        _X[i] = b.ax + b.local[i];
+        _X[i + 1] = b.ay + b.local[i + 1];
+        _X[i + 2] = b.az + b.local[i + 2];
+        minY = Math.min(minY, _X[i + 1]);
+      }
+      torsoFrameOf(_X, 0, _R, _C);
+    }
+    const pv = PIVOTS[BONE.Pelvis];
+    const lx = (pv[0] - TORSO_C[0]) * b.s, ly = (pv[1] - TORSO_C[1]) * b.s, lz = (pv[2] - TORSO_C[2]) * b.s;
+    const x = _C[0] + _R[0] * lx + _R[3] * ly + _R[6] * lz;
+    const z = _C[2] + _R[2] * lx + _R[5] * ly + _R[8] * lz;
+    // up axis = head direction; front = chest facing down
+    const ux = _R[3], uz = _R[5];
+    b.front = _R[7] < 0;
+    b.yaw = b.front ? Math.atan2(ux, uz) : Math.atan2(-ux, -uz);
+    if (ux * ux + uz * uz < 1e-4) b.yaw = Math.atan2(_R[6], _R[8]);
+    // the surface it lies on: the ground, or a roof / bench / car it came to rest on (lowest particle − radius)
+    const g = this.hAt(x, _C[1], z);
+    out.set(x, Math.max(g, minY - 0.09 * b.s - 0.01), z);
+  }
+
+  /** Start the blend toward the lie pose (needs a slot + a live row; else an instant return). */
+  private beginBlend(b: Body): void {
+    const S = this.solver!;
+    const live = this.skin!.live;
+    this.pelvisGround(b, _v);
+    const slot = S.alloc();
+    const row = slot >= 0 ? live.acquire(false) : -1;
+    if (slot < 0 || row < 0) {
+      if (slot >= 0) S.free(slot);
+      this.returnNow(b);
+      return;
+    }
+    const base = slot * N3;
+    S.scale[slot] = b.s;
+    // start = the frozen pose, target = the lie clip placed at the pelvis, facing the body's yaw
+    const src = b.front ? this.lieF : this.lieB;
+    const c = Math.cos(b.yaw), sn = Math.sin(b.yaw);
+    for (let i = 0; i < N3; i += 3) {
+      const x = b.ax + b.local[i], y = b.ay + b.local[i + 1], z = b.az + b.local[i + 2];
+      S.p[base + i] = x;
+      S.p[base + i + 1] = y;
+      S.p[base + i + 2] = z;
+      S.r[base + i] = x;
+      S.r[base + i + 1] = y;
+      S.r[base + i + 2] = z;
+      // local[0..38] = absolute start, local[39..77] = absolute target
+      const mx = src[i] * b.s, my = src[i + 1] * b.s, mz = src[i + 2] * b.s;
+      b.local[N3 + i] = _v.x + c * mx + sn * mz;
+      b.local[N3 + i + 1] = _v.y + my;
+      b.local[N3 + i + 2] = _v.z - sn * mx + c * mz;
+      b.local[i] = x;
+      b.local[i + 1] = y;
+      b.local[i + 2] = z;
+    }
+    if (b.frow >= 0) live.release(b.frow);
+    b.frow = -1;
+    b.row = row;
+    b.slot = slot;
+    this.slotBody[slot] = b;
+    b.st = BLEND;
+    b.blendT = 0;
+  }
+
+  private stepBlend(b: Body, dt: number): void {
+    const S = this.solver!;
+    const base = b.slot * N3;
+    b.blendT += dt;
+    const k = sstep(b.blendT / RAG_CFG.blendTime);
+    for (let i = 0; i < N3; i++) {
+      S.r[base + i] = S.p[base + i];
+      S.p[base + i] = b.local[i] + (b.local[N3 + i] - b.local[i]) * k;
+    }
+    if (b.blendT >= RAG_CFG.blendTime) this.finishReturn(b);
+  }
+
+  /** Blend done: the owner takes over at the lie pose (its get-up clip starts from exactly there). */
+  private finishReturn(b: Body): void {
+    const ow = b.owner;
+    this.pelvisGround(b, _v);
+    b.owner = null;
+    const r: RagdollReturn = { x: _v.x, y: _v.y, z: _v.z, yaw: b.yaw, front: b.front, soot: b.soot };
+    try {
+      ow?.onReturn?.(r);
+    } catch {
+      /* owner gone */
+    }
+    // keep drawing for a frame or two so the owner's own mesh is up before this one disappears
+    b.linger = 2;
+  }
+
+  /** No room for a blend: hand the body back on the spot. */
+  private returnNow(b: Body): void {
+    const ow = b.owner;
+    this.pelvisGround(b, _v);
+    b.owner = null;
+    try {
+      ow?.onReturn?.({ x: _v.x, y: _v.y, z: _v.z, yaw: b.yaw, front: b.front, soot: b.soot });
+    } catch {
+      /* owner gone */
+    }
+    this.drop(b);
+  }
+
+  // ───────────────────────────── blasts ─────────────────────────────
+  private onBlast(pos: THREE.Vector3, radius: number, force: number): void {
+    if (!this.bodies.length || !(radius > 0)) return;
+    const fm = force > 0 && force < 5 ? Math.max(0.6, Math.min(1.6, force)) : 1;
+    this.impulseAt(pos, radius * 1.15, blastSpeed(radius) * fm, 0.5);
+    for (const b of this.bodies) {
+      if (b.st === GONE) continue;
+      const d = Math.hypot(b.ax - pos.x, b.az - pos.z);
+      if (d < radius * 1.5) b.soot = Math.max(b.soot, Math.min(1, 1.15 - d / (radius * 1.5)));
+    }
+  }
+
+  private onOriginShift(dx: number, dz: number): void {
+    const S = this.solver;
+    for (const b of this.bodies) {
+      b.ax -= dx;
+      b.az -= dz;
+      if (b.slot >= 0 && S) S.shift(b.slot, dx, dz);
+      if (b.st === BLEND) {
+        for (let i = 0; i < N3 * 2; i += 3) {
+          b.local[i] -= dx;
+          b.local[i + 2] -= dz;
+        }
+      }
+    }
+    this.sweep.shift(dx, dz);
+  }
+
+  // ───────────────────────────── frame: timers + render ─────────────────────────────
+  update(dt: number, alpha: number): void {
+    const S = this.solver, R = this.render, skin = this.skin;
+    if (!S || !R || !skin) return;
+    const realDt = this.ctx.engine.realDt;
+    const live = skin.live;
+    this.shakeT -= realDt;
+    this.toastT -= realDt;
+    // timers
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (b.linger > 0) {
+        if (--b.linger <= 0) {
+          this.drop(b);
+          continue;
+        }
+      }
+      if (b.st === FREEZING) {
+        b.freezeT -= realDt;
+        if (b.freezeT <= 0) {
+          if (b.row >= 0) live.release(b.row);
+          b.row = b.frow;
+          b.st = FROZEN;
+        }
+      }
+      if ((b.st === FROZEN || b.st === FREEZING) && b.lie !== Infinity) {
+        b.lie -= dt;
+        if (b.lie <= 0 && b.st === FROZEN) this.beginBlend(b);
+      }
+      if (b.fading) {
+        b.fade -= realDt;
+        if (b.fade <= 0) {
+          this.drop(b);
+          continue;
+        }
+      }
+    }
+    // frozen budget (quality drop): the oldest fade / get up
+    let frozen = 0;
+    for (const b of this.bodies) if (b.st === FROZEN || b.st === FREEZING) frozen++;
+    if (frozen > this.frozenCap()) {
+      let old: Body | null = null;
+      for (const b of this.bodies) if (b.st === FROZEN && !b.fading && (!old || b.seq < old.seq)) old = b;
+      if (old) {
+        if (old.owner?.onReturn) this.beginBlend(old);
+        else old.fading = true;
+      }
+    }
+    // camera
+    const cam = this.ctx.engine.camera;
+    cam.updateMatrixWorld();
+    this.camPos.setFromMatrixPosition(cam.matrixWorld);
+    this.proj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.proj);
+    const C = RAG_CFG;
+    // pass 1: anchors (active: interpolated + skinned into the live row), distances, hero threshold
+    const heroCap = Math.min(C.heroCap, R.cap(0), this.heroD.length);
+    let nh = 0;
+    let active = 0;
+    for (const b of this.bodies) {
+      if (b.st === GONE) continue;
+      if ((b.st === ACTIVE || b.st === BLEND) && b.slot >= 0) {
+        if (b.st === ACTIVE) active++;
+        const base = b.slot * N3;
+        const a = b.st === BLEND ? 1 : alpha;
+        for (let i = 0; i < N3; i++) _X[i] = S.r[base + i] + (S.p[base + i] - S.r[base + i]) * a;
+        // anchor = torso centroid of the drawn pose
+        let cx = 0, cy = 0, cz = 0;
+        cx = (_X[0] + _X[3] + _X[6] + _X[9]) * 0.25;
+        cy = (_X[1] + _X[4] + _X[7] + _X[10]) * 0.25;
+        cz = (_X[2] + _X[5] + _X[8] + _X[11]) * 0.25;
+        b.ax = cx;
+        b.ay = cy;
+        b.az = cz;
+        skinBody(_X, 0, b.s, cx, cy, cz, _skin, 0);
+        live.writeRaw(b.row, _skin, 0);
+      }
+      const d = Math.hypot(b.ax - this.camPos.x, b.ay - this.camPos.y, b.az - this.camPos.z);
+      b.dist = d;
+      if (d < C.heroDist && heroCap > 0) {
+        // keep the heroCap nearest distances (insertion, sorted ascending)
+        if (nh < heroCap) {
+          let j = nh++;
+          while (j > 0 && this.heroD[j - 1] > d) {
+            this.heroD[j] = this.heroD[j - 1];
+            j--;
+          }
+          this.heroD[j] = d;
+        } else if (d < this.heroD[nh - 1]) {
+          let j = nh - 1;
+          while (j > 0 && this.heroD[j - 1] > d) {
+            this.heroD[j] = this.heroD[j - 1];
+            j--;
+          }
+          this.heroD[j] = d;
+        }
+      }
+    }
+    const heroMax = nh > 0 ? this.heroD[nh - 1] : -1;
+    // pass 2: LOD + instances
+    R.begin();
+    for (const b of this.bodies) {
+      if (b.st === GONE || b.row < 0) continue;
+      const d = b.dist;
+      if (d > C.cullDist) continue;
+      this.sphere.center.set(b.ax, b.ay, b.az);
+      this.sphere.radius = 1.3 * b.s + d * 0.02;
+      if (!this.frustum.intersectsSphere(this.sphere)) continue;
+      let lod = d <= heroMax && d < C.heroDist ? 0 : d < C.midDist ? 1 : 2;
+      const fade = b.fading ? Math.max(0, b.fade) : 1;
+      if (!R.push(lod, b.ax, b.ay, b.az, b.s, b.row, b.app, b.soot, fade)) {
+        lod = lod === 0 ? 1 : 2;
+        if (!R.push(lod, b.ax, b.ay, b.az, b.s, b.row, b.app, b.soot, fade) && lod === 1) R.push(2, b.ax, b.ay, b.az, b.s, b.row, b.app, b.soot, fade);
+      }
+    }
+    R.end();
+    // rows written above are uploaded by the characters pool's update later this frame (it runs after us); without it, here
+    if (!this.ctx.characters) live.update(realDt);
+    const st = this.stats;
+    st.active = active;
+    st.frozen = frozen;
+    st.cap = this.cap();
+    st.drawCalls = R.drawCalls;
+  }
+
+  /** `ragdoll blast` look: a dust ring at the shock front + a punchy shake + a thump (no fire). */
+  showBlast(p: THREE.Vector3, radius: number): void {
+    const r = Math.min(4.5, 1 + radius * 0.15);
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      _v2.set(p.x + Math.cos(a) * r, p.y + 0.2, p.z + Math.sin(a) * r);
+      this.ctx.fx.dust(_v2, 1.1, 0xd8cfc0);
+    }
+    _v.copy(p);
+    this.ctx.fx.dust(_v, 2.2, 0xcbb89a);
+    this.ctx.cameraRig.shake(0.35, 0.5);
+    this.ctx.events.emit('ragdollImpact', { position: _v, speed: 30, material: 'concrete' });
+  }
+
+  /** gca.json().features.ragdolls / `ragdoll status`. */
+  json(): { active: number; frozen: number; launched: number; styles: number; cap: number; solverMs: number; casts: number; drawCalls: number } {
+    const s = this.stats;
+    return { active: s.active, frozen: s.frozen, launched: s.launched, styles: s.styles, cap: s.cap, solverMs: s.solverMs, casts: s.casts, drawCalls: s.drawCalls };
+  }
+
+  /** Debug / agent: one line. */
+  describe(): string {
+    const s = this.stats;
+    return `ragdolls: ${s.active} active (cap ${s.cap}), ${s.frozen} frozen, ${s.launched} launched, ${s.styles} styles, solver ${s.solverMs} ms/step, ${s.casts} casts, ${s.drawCalls} draw calls`;
+  }
+}
+

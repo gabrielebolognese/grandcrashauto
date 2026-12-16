@@ -20,6 +20,8 @@ import { VehicleSounds } from './VehicleSounds';
 import { Listener, VoicePool, audioStats, type Vec3Like } from './Voices';
 import { WeatherSounds } from './WeatherSounds';
 
+const _rv = new THREE.Vector3();
+
 type DuckPreset = { engine: number; sfx: number; ambience: number; cutoff: number };
 
 /** A sound waiting for its sound-wave to reach the listener (distance / speed of sound). */
@@ -125,6 +127,9 @@ export class Audio implements IAudio {
     ev.on('parkedCarHit', (e) => this.live()?.parkedCarHit(e));
     ev.on('npcHit', (e) => this.live()?.npcHit(e));
     ev.on('npcStartled', (e) => this.live()?.npcStartled(e));
+    // C03 ragdolls: thuds (6/s, near ones first) + an "oof" now and then; screams in flight (4/s, nearest first)
+    ev.on('ragdollImpact', (e) => this.onRagdollImpact(e.position, e.speed, e.material));
+    ev.on('ragdollScream', (e) => this.onRagdollScream(e.position));
     ev.on('settingsChanged', () => this.applyMix());
     ev.on('qualityChanged', ({ level }) => {
       if (this.pool) this.pool.cap = this.voiceCap(level);
@@ -356,6 +361,52 @@ export class Audio implements IAudio {
       this.hiddenSuspended = false;
       this.resume();
     }
+  }
+
+  // ── C03 ragdolls ──
+  private ragThudT = 0;
+  private ragThudN = 0;
+  private ragOofT = 0;
+  private ragScreamT = 0;
+  private ragScreamN = 0;
+  private ragScreamBest = Infinity;
+  private onRagdollImpact(pos: THREE.Vector3, speed: number, material: string): void {
+    const s = this.live();
+    if (!s || !this.ac) return;
+    const now = this.ac.currentTime;
+    if (now - this.ragThudT > 1) {
+      this.ragThudT = now;
+      this.ragThudN = 0;
+    }
+    this.listener.update(this.ctx.engine.camera);
+    const d = this.listener.pos.distanceTo(pos);
+    // 6 per second; close ones (< 20 m) always get through up to 12
+    if (this.ragThudN >= (d < 20 ? 12 : 6)) return;
+    this.ragThudN++;
+    s.ragdollThud(pos, speed, material);
+    if (speed > 7 && d < 60 && now - this.ragOofT > 0.22 && Math.random() < 0.55) {
+      this.ragOofT = now;
+      _rv.set(pos.x, pos.y + 0.4, pos.z);
+      s.vocal(_rv, Math.random() < 0.7 ? 'oof' : 'ah', 0.03);
+    }
+  }
+  private onRagdollScream(pos: THREE.Vector3): void {
+    const s = this.live();
+    if (!s || !this.ac) return;
+    const now = this.ac.currentTime;
+    if (now - this.ragScreamT > 1) {
+      this.ragScreamT = now;
+      this.ragScreamN = 0;
+      this.ragScreamBest = Infinity;
+    }
+    this.listener.update(this.ctx.engine.camera);
+    const d = this.listener.pos.distanceTo(pos);
+    if (d > 260) return;
+    // 4 per second globally; once full, only a nearer scream than any this second still gets through
+    if (this.ragScreamN >= 4 && d >= this.ragScreamBest) return;
+    this.ragScreamN++;
+    this.ragScreamBest = Math.min(this.ragScreamBest, d);
+    s.vocal(pos, Math.random() < 0.75 ? 'scream' : 'whoa', 0);
   }
 
   /** Sfx if the context is actually running (events while suspended are dropped, not queued). */

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 102 · 2026-12-16
+Endpoint version: 103 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -567,6 +567,37 @@ posed on the CPU this frame, budget 32 on phones / 64 on desktop).
 - Rag-doll comedy: `char spawn 30 fight; wait 2; char blast 5 9`: the fighters fly, land flat and get back up swinging.
 - The concert: `teleport concert; wait 4; explode`: hundreds of heads turn to the fireball in the same frame, the
   near fans are thrown, the far rows flinch a beat later.
+
+### C03 · Ragdolls
+
+Every person you hit (with the car, a blast, a plane, a missile, or another flying body) becomes a real ragdoll: a
+13-joint body that cartwheels over the roof, windmills its arms while airborne, bounces on the asphalt, slides into
+walls and crumples. When it stops, it **stays where it fell, in its own crumpled pose**, until the next blast or car
+throws the pile again; after a few seconds the person **blends into a lying pose and gets back up** (NPCs then run
+off). Blasts throw people outward in a ring (bigger blasts = faster: a car bomb ~25 m/s, a nuke up to 120 m/s), with
+soot on the close ones and a thin dust trail behind anyone thrown higher than 60 m. Thuds, "oof"s and screams in
+flight come with it. Up to 64 bodies fly at once on a phone, 256 on desktop; up to 512 / 1024 settled bodies lie
+around for free. A body that comes to rest upright on a bench, a car or a roof fires the toast **"🎯 Stuck the
+landing!"**.
+
+| Command | What it does |
+|---|---|
+| `ragdoll here [N] [dist]` | N calm people (default 30, max 120) standing in a tight block `dist` m ahead of the camera (default 15), facing it. They don't dodge: they freeze in the headlights |
+| `ragdoll launch [N] [speed V]` | the N people nearest to the last `here` block (else the crosshair) fly outward at ~V m/s (default 20 people, 35 m/s) |
+| `ragdoll blast [radius R] [speed V] [crosshair]` | a pure ragdoll blast (no fire, just a dust ring and a thump): everyone within R m (default 20) flies outward; lying bodies are thrown again. At the last `here` block when it's within 250 m, else the crosshair (`crosshair` forces it) |
+| `ragdoll clear` | every body is handed back to its person, standing |
+| `ragdoll status` | `{ active, frozen, launched, styles, cap, solverMs, casts, drawCalls }` (also `gca.json().features.ragdolls`) |
+
+Real explosions (`explode`, `blast …`, missiles, plane crashes) throw people too, and re-launch every body already
+lying in reach. `char …` people (C01) are ragdolls too when a blast throws them.
+
+**Filmable scenes:**
+- The pile (16 s): `day; ragdoll here 40; wait 1; slowmo 0.3; ragdoll blast; wait 6; ragdoll blast`: a ring of 40
+  bodies tumbling outward, the pile settling, then the second blast launching the whole pile again.
+- Bowling (12 s): `become car; ragdoll here 40 120; autoslowmo on`, then drive into them at full speed: bodies peel
+  off the grille and roll over the roof.
+- Dome of people (14 s): `ragdoll here 60 40; wait 1; blast nuke ahead 400`: sixty people blown outward in a
+  dome at up to ~70 m/s, then raining down around the camera.
 
 ### D01 · Everything breaks (destruction core)
 
@@ -1687,6 +1718,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v103 · 2026-12-16:** Every person you hit with the car or a blast now becomes a real ragdoll: cartwheels, flailing arms, bounces, then lies in a crumpled pose until the next blast throws the pile again, then gets up. Try: ragdoll here 40; ragdoll blast (or drive into them).
 
 - **v102 · 2026-12-16:** At chaos Apocalypse the sky now burns deep red-orange with a smoky orange haze (it read as pale pink before); on phones the BREAKING ticker sits under the top bar instead of covering the RESET button. Try: chaos apocalypse.
 

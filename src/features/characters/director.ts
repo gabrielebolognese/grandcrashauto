@@ -20,7 +20,7 @@ const wrap = (a: number) => {
   return a - Math.PI;
 };
 
-type React = 'none' | 'flinch' | 'cower' | 'air' | 'lie' | 'getup';
+type React = 'none' | 'flinch' | 'cower' | 'air' | 'lie' | 'getup' | 'rag';
 const GRAVITY = 13.5; // m/s²: a touch heavier than real for snappy cartoon arcs
 
 interface Actor {
@@ -44,6 +44,8 @@ interface Actor {
   vz: number;
   spin: number;
   front: boolean;
+  /** C03: the ragdoll body flying for this actor ('rag'), -1 = none. */
+  ragId: number;
 }
 
 const _v = new THREE.Vector3();
@@ -118,7 +120,7 @@ export class CharDirector {
     const y = ground + (AIRBORNE.has(clip) ? 0.7 : 0);
     const yaw = Math.atan2(lookFrom.x - x, lookFrom.z - z);
     h.setPose(x, y, z, yaw);
-    const a: Actor = { h, clip, x, y, z, yaw0: yaw, yaw, turnTo: null, turnT: 0, t: Math.random() * 1.2, react: 'none', reactAt: 0, reactT: 0, vx: 0, vy: 0, vz: 0, spin: 0, front: false };
+    const a: Actor = { h, clip, x, y, z, yaw0: yaw, yaw, turnTo: null, turnT: 0, t: Math.random() * 1.2, react: 'none', reactAt: 0, reactT: 0, vx: 0, vy: 0, vz: 0, spin: 0, front: false, ragId: -1 };
     this.actors.push(a);
     if (fighter(clip)) h.play('guard', 0);
     return a;
@@ -279,7 +281,11 @@ export class CharDirector {
 
   clear(): string {
     const n = this.actors.length;
-    for (const a of this.actors) a.h.dispose();
+    for (const a of this.actors) {
+      if (a.ragId >= 0) this.ctx.ragdolls?.release(a.ragId);
+      a.ragId = -1;
+      a.h.dispose();
+    }
     this.actors.length = 0;
     this.aimActor = null;
     this.aimLeft = 0;
@@ -301,7 +307,7 @@ export class CharDirector {
         a.turnTo = a.yaw0 + Math.max(-1.1, Math.min(1.1, rel * 0.6));
         a.turnT = 2.6;
       }
-      if (a.react === 'air' || a.react === 'lie' || a.react === 'getup') continue; // already down / flying
+      if (a.react === 'air' || a.react === 'lie' || a.react === 'getup' || a.react === 'rag') continue; // already down / flying
       a.reactT = 0;
       if (d < radius) {
         // thrown by the shock front: away from the blast, up, spinning, flailing
@@ -337,7 +343,7 @@ export class CharDirector {
         continue;
       }
       a.t += dt;
-      const down = a.react === 'air' || a.react === 'lie' || a.react === 'getup';
+      const down = a.react === 'air' || a.react === 'lie' || a.react === 'getup' || a.react === 'rag';
       // body turn toward a blast and back (not while thrown / lying)
       if (!down) {
         if (a.turnT > 0) {
@@ -382,7 +388,15 @@ export class CharDirector {
         if (a.reactT <= dt) h.play('cower', 0.15, 1, true);
         else if (a.reactT > 2.4) this.back(a);
         break;
+      case 'rag':
+        // C03: the ragdoll draws this person; follow its pelvis (blasts / distance)
+        if (this.ctx.ragdolls?.pelvisOf(a.ragId, _v)) {
+          a.x = _v.x;
+          a.z = _v.z;
+        }
+        break;
       case 'air': {
+        if (a.reactT <= dt && this.toRagdoll(a)) break;
         if (a.reactT <= dt) h.play(a.vy > 2 ? 'tumble' : 'flail', 0.12, 1, true);
         a.vy -= GRAVITY * dt;
         a.x += a.vx * dt;
@@ -423,6 +437,60 @@ export class CharDirector {
         }
         break;
     }
+  }
+
+  /** C03: hand a thrown actor to the ragdoll system (hidden here until it gets back up). False = ballistic fallback. */
+  private toRagdoll(a: Actor): boolean {
+    const rd = this.ctx.ragdolls;
+    if (!rd) return false;
+    const h = a.h;
+    const ref = { id: -1 };
+    const id = rd.launch({
+      look: h.appearance,
+      scale: h.appearance.scale,
+      from: { matrix: h.matrix, clip: h.clip === 'guard' ? 'guard' : h.clip, t: 0 },
+      velocity: { x: a.vx, y: a.vy, z: a.vz },
+      spin: { x: (Math.random() - 0.5) * 8, y: a.spin, z: (Math.random() - 0.5) * 8 },
+      source: 'blast',
+      soot: h.soot,
+      owner: {
+        kind: 'char',
+        id: h.id,
+        onReturn: (r) => {
+          if (a.ragId !== ref.id || !h.alive) return;
+          a.ragId = -1;
+          h.visible = true;
+          a.x = r.x;
+          a.y = r.y;
+          a.z = r.z;
+          a.yaw = r.yaw;
+          a.front = r.front;
+          h.setSoot(Math.max(h.soot, r.soot));
+          h.setPose(a.x, a.y, a.z, a.yaw);
+          if (r.standing) {
+            a.yaw0 = a.yaw;
+            this.back(a);
+            return;
+          }
+          a.react = 'getup';
+          a.reactAt = 0;
+          a.reactT = 0;
+          h.play(a.front ? 'getUpFront' : 'getUpBack', 0, 1, true);
+        },
+        onLost: () => {
+          if (a.ragId !== ref.id || !h.alive) return;
+          a.ragId = -1;
+          h.visible = true;
+          this.back(a);
+        },
+      },
+    });
+    if (id < 0) return false;
+    ref.id = id;
+    a.ragId = id;
+    a.react = 'rag';
+    h.visible = false;
+    return true;
   }
 
   private back(a: Actor): void {

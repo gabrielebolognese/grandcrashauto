@@ -104,13 +104,15 @@ export class LivePoses {
   /** Write precomputed skin texels (SKIN_ROW_FLOATS floats: per bone rows 0..2 of world · T(-pivot)). */
   writeRaw(row: number, src: Float32Array, srcOffset = 0): void {
     if (row < 0) return;
+    // a row-sized source at offset 0 (C03's per-frame ragdoll skin) is copied without a subarray view (no garbage)
+    const whole = srcOffset === 0 && src.length === SKIN_ROW_FLOATS;
     if (row < this.liveRows) {
-      this.liveData.set(src.subarray(srcOffset, srcOffset + SKIN_ROW_FLOATS), row * SKIN_ROW_FLOATS);
+      this.liveData.set(whole ? src : src.subarray(srcOffset, srcOffset + SKIN_ROW_FLOATS), row * SKIN_ROW_FLOATS);
       this.markLive(row);
     } else {
       const r = row - this.liveRows;
       if (r >= this.frozenRows) return;
-      this.frozenData.set(src.subarray(srcOffset, srcOffset + SKIN_ROW_FLOATS), r * SKIN_ROW_FLOATS);
+      this.frozenData.set(whole ? src : src.subarray(srcOffset, srcOffset + SKIN_ROW_FLOATS), r * SKIN_ROW_FLOATS);
       this.markFrozen(r);
     }
   }
