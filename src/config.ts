@@ -679,6 +679,33 @@ export const CONFIG = {
       turbulence: 1.2, // random flap kicks: rad/s² per m/s of speed
       windRipSpeed: 33, // m/s: a door open past 40° faster than this rips off after windRipTime s
       windRipTime: 1.8,
+      // engine (Wreckage.ts): front zone dp (× zone scale) → smoke / fire; total dp past hp → fire too
+      hp: 400, // the car's damage points budget: past 60 % it smokes, past 100 % the engine burns
+      engineSmoke: 150,
+      engineFire: 250,
+      cookOff: 6, // s an engine fire burns before the car cooks off (explodes) unless water reaches it
+      heatFire: 60, // fire / lava damage points on the car that set the engine bay alight
+      smokePower: 0.85, // drive force × this while smoking …
+      firePower: 0.6, // … and while burning (it misfires)
+      // fuel leak: rear / side zone ≥ leakDp (× zone scale) or a blast hit ≥ leakBlast dp → leaking leakTime s
+      leakDp: 50,
+      leakBlast: 30,
+      leakTime: 60,
+    },
+    /** Fuel trails (T6 · V05, src/vehicle/FuelTrail.ts): the leak's glossy line on the road and its racing flame. */
+    fuel: {
+      spacing: 1.5, // m between segment drops
+      gap: 12, // m: a longer jump between drops (airborne, teleport) breaks the line
+      width: 0.55, // m (× 0.75..1.25 per segment)
+      speed: 12, // m/s: the flame front along the trail, both ways
+      scrapeR: 2, // m: a scrape spark this close to a wet segment lights it
+      exhaustR: 2.2, // m: turbo flames light a wet segment this close to an exhaust tip
+      catchR: 3, // m: the flame reaching the head of a trail this close to the tank blows the car
+      flameSize: 1.3, // fx fuel fire on every 4th burning segment …
+      burnTime: 7, // … burning this long (s)
+      scorchTime: 25, // s the scorch line stays after it burned
+      life: 90, // s a wet trail takes to evaporate
+      heatDp: 10, // D01 'fire' damage of every 4th burning segment (r 2.2 m): fleet cars, props, people
     },
   },
 

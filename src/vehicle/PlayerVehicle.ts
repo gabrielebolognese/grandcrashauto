@@ -13,6 +13,8 @@ import { Damage, Z_FRONT, Z_LEFT, Z_REAR, Z_RIGHT, Z_ROOF, ZONE_NAMES, type Dama
 import { Panels, type PanelFrame, type PanelHost, type PanelName } from './Panels';
 import { sfxClunk, sfxTear } from './sfx';
 import { bindDamage2 } from './damage2';
+import { FuelTrail } from './FuelTrail';
+import { Wreckage, type WreckageHost } from './Wreckage';
 import type { DamageHit, DestructibleHandle } from '../features/damage/types';
 import { Turbo } from './Turbo';
 import { Stunts, type StuntFrame, type StuntHost } from './Stunts';
@@ -79,7 +81,7 @@ interface Freeze {
   park: boolean;
 }
 
-export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, PanelHost {
+export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, PanelHost, WreckageHost {
   readonly name = 'vehicle';
   active = false;
   object: THREE.Object3D | null = null;
@@ -113,6 +115,9 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   private shield: Shield;
   /** V05: sprung doors / hood / trunk swinging on their hinges. */
   private panels: Panels;
+  /** V05: engine smoke / fire / cook-off and the fuel leak (FuelTrail: the shared road trails). */
+  private wreckage: Wreckage;
+  private fuel: FuelTrail;
   private panelFrame: PanelFrame = { field: new THREE.Vector3(), vF: 0 };
   private accPrev = new THREE.Vector3();
   private accInit = false;
@@ -240,6 +245,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.tyres = new Tyres(ctx);
     this.shield = new Shield(ctx);
     this.panels = new Panels(this);
+    this.fuel = FuelTrail.of(ctx);
+    this.wreckage = new Wreckage(this, this.fuel);
     bindDamage2(ctx);
     this.state = {
       position: new THREE.Vector3(),
@@ -340,6 +347,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (this.ctx.debug) (window as unknown as { __RAPIER: typeof RAPIER }).__RAPIER = RAPIER; // test scripts build tracks
     this.headlights = new Headlights(this.ctx.engine.scene);
     this.shield.init();
+    this.fuel.init();
     this.ctx.events.on('contact', (e) => {
       const col = this.chassisCollider;
       if (!this.active || !col) return;
@@ -510,6 +518,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.frozen = null;
     this.unregisterDamage();
     this.panels.attach(null);
+    this.wreckage.reset();
     this.turbo.cut();
     this.engineStall.clear();
     const parts = this.debris.clear();
@@ -733,6 +742,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.debris.fixedUpdate(dt);
     this.damage.tick(dt);
     this.tyres.tick(dt);
+    this.wreckage.step(dt);
     // engine stall timeline (runs through flips / freezes); when it catches, the revs blip
     if (this.engineStall.step(dt) === 'run') {
       const P0 = this.params;
@@ -869,7 +879,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
 
     // ── drivetrain
     const clutchIn = hb && P.driveFront < 0.01;
-    const driveForce = this.drivetrain.step(dt, P, drive, this.reverse, vF, nContact > 0, clutchIn);
+    // V05: a smoking engine is down on power, a burning one misfires
+    const driveForce = this.drivetrain.step(dt, P, drive, this.reverse, vF, nContact > 0, clutchIn) * this.wreckage.powerK;
     if (dead) this.drivetrain.rpm = this.engineStall.rpm; // spun down / chugging on the starter
 
     // ── grip states: handbrake / power slide / lift-off kick / ESC
@@ -1323,6 +1334,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   }
 
   update(dt: number, alpha: number): void {
+    this.fuel.update(dt); // V05: trails burn on without a car
     const visual = this.visual;
     const obj = this.object;
     if (!this.active || !visual || !obj || !this.build) return;
@@ -1358,6 +1370,9 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     // V05: sprung panels + the D01 handle follow the car (registered lazily once ctx.damage exists)
     this.panels.update();
     s.hoodOpen = this.panels.hoodOpen;
+    this.wreckage.frame(dt, !!s.turboActive);
+    s.engine = this.wreckage.engine;
+    s.leaking = Math.max(0, this.wreckage.leakT);
     if (this.dmgHandle) this.dmgHandle.setPose(this.damageCenter(), Math.atan2(s.forward.x, s.forward.z));
     else if (this.ctx.damage) this.registerDamage();
 
@@ -1648,6 +1663,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
 
   /** DamageHost (V05): a face zone took dp → its panel (front: hood · rear: trunk · sides: the door nearest the hit). */
   zonePanels(zone: number, dp: number, lp: THREE.Vector3, kick: number): string {
+    // the tank (rear / sides) and the engine (front, or the whole car worn out)
+    const z = this.damage.zones;
+    const D2 = CONFIG.vehicle.damage2;
+    if ((zone === Z_REAR || zone === Z_LEFT || zone === Z_RIGHT) && z[zone] >= D2.leakDp * this.zoneScale && !this.wreckage.leaking) this.wreckage.startLeak();
+    this.wreckage.updateEngine(z[Z_FRONT], this.damage.total);
     let name: PanelName | null = null;
     if (zone === Z_FRONT) name = 'hood';
     else if (zone === Z_REAR) name = 'trunk';
@@ -1790,6 +1810,33 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (depth >= 0.15) this.ctx.cameraRig.shake(Math.min(0.5, depth), 0.35);
   }
 
+  /** WreckageHost (V05): the engine cooked off / the fuel fire reached the tank. */
+  cookOff(_cause: 'engine' | 'fuel'): void {
+    if (!this.active || this.state.exploded) return;
+    if (this.ctx.game.state === 'driving' && (this.ctx.game.mode ?? 'car') === 'car') this.ctx.game.explodeOrReset();
+    else this.explode();
+  }
+
+  /** WreckageHost (V05): LOCAL tank point (under the rear seats, low). */
+  tankPoint(out: THREE.Vector3): boolean {
+    const visual = this.visual;
+    const obj = this.object;
+    if (!visual || !obj) return false;
+    const d = visual.dims;
+    out.set(0, d.colliderOffset.y - d.halfExtents.y * 0.55, d.colliderOffset.z - d.halfExtents.z * 0.62).applyMatrix4(obj.matrixWorld);
+    return true;
+  }
+
+  /** WreckageHost (V05): ground height under the tank = the rear wheels' contacts (NaN airborne). */
+  tankGround(): number {
+    const w = this.state.wheels;
+    let y = 0;
+    let n = 0;
+    for (let i = Math.max(0, this.nW - 2); i < this.nW; i++) if (w[i]?.contact) (y += w[i].position.y), n++;
+    if (!n) for (let i = 0; i < this.nW; i++) if (w[i]?.contact) (y += w[i].position.y), n++;
+    return n ? y / n : NaN;
+  }
+
   /** V05: D01 handle centre (LOCAL): the chassis box centre. */
   private damageCenter(): THREE.Vector3 {
     const s = this.state;
@@ -1857,11 +1904,18 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       }
     }
     const dp = hit.amount;
-    // heat, water and quakes don't spring panels (fire / lava heat the engine bay: Damage 2.0 slice B)
-    if (kind === 'fire' || kind === 'lava' || kind === 'electric' || kind === 'flood' || kind === 'shake') {
-      this.damage.total += dp;
+    // water puts an engine fire out; heat sets the bay alight; quakes and shocks don't spring panels
+    if (kind === 'flood') {
+      this.wreckage.extinguish();
       return;
     }
+    if (kind === 'fire' || kind === 'lava' || kind === 'electric' || kind === 'shake') {
+      this.damage.total += dp;
+      if (kind === 'fire' || kind === 'lava') this.wreckage.heat += dp;
+      this.wreckage.updateEngine(this.damage.zones[Z_FRONT], this.damage.total);
+      return;
+    }
+    if (kind === 'explosion' && dp >= CONFIG.vehicle.damage2.leakBlast) this.wreckage.startLeak();
     const zone = kind === 'crush' ? Z_ROOF : this.damage.classify(lp, out);
     // a close blast hits like a fast crash (wheels come off); everything else has no hit speed
     const speed = kind === 'explosion' || kind === 'crush' ? hit.input.impulse * hit.falloff * 1.5 : 0;
@@ -1932,8 +1986,32 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       if (ok && !off) sfxClunk(this.ctx, 0.6);
       return ok ? `${name} ${off ? 'torn off' : 'sprung open'}` : `${name}: nothing to do (${this.panels.summary()[name] ?? '?'})`;
     }
+    if (sub === 'leak') {
+      if (!this.active || this.state.exploded) return 'error: no car';
+      if (rest[0] === 'off' || rest[0] === 'stop') {
+        this.wreckage.stopLeak();
+        return 'leak stopped';
+      }
+      this.wreckage.startLeak();
+      return `leaking fuel for ${Math.round(this.wreckage.leakT)} s: a trail every ${CONFIG.vehicle.fuel.spacing} m (wreck ignite lights its far end)`;
+    }
+    if (sub === 'ignite' || sub === 'light') {
+      if (this.wreckage.igniteTrail()) return `the far end of your fuel trail is burning: the flame races back at ${CONFIG.vehicle.fuel.speed} m/s (drive faster or blow up)`;
+      const s = this.state;
+      return this.fuel.igniteNear(s.position, 30) ? 'lit the nearest fuel trail' : 'error: no fuel trail to light (wreck leak first)';
+    }
+    if (sub === 'fire' || sub === 'smoke') {
+      if (!this.active || this.state.exploded) return 'error: no car';
+      this.wreckage.setEngine(sub === 'fire' ? 2 : 1);
+      return sub === 'fire' ? `engine fire: cooks off in ${CONFIG.vehicle.damage2.cookOff} s unless water reaches it (wreck extinguish)` : 'engine smoking (down on power)';
+    }
+    if (sub === 'extinguish' || sub === 'water') return this.wreckage.extinguish() ? 'engine fire out' : 'no engine fire';
     if (sub === 'stats' || sub === 'status') {
       return JSON.stringify({
+        engine: ['ok', 'smoking', 'burning'][this.wreckage.engine],
+        cookOffIn: this.wreckage.engine === 2 ? Math.max(0, Math.round((CONFIG.vehicle.damage2.cookOff - this.wreckage.fireT) * 10) / 10) : null,
+        leaking: Math.round(this.wreckage.leakT),
+        trail: { segments: this.fuel.segments, burning: this.fuel.burning },
         zones: this.damageZones(),
         total: Math.round(this.damage.total),
         panels: this.panels.summary(),
@@ -2012,6 +2090,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (this.frozen) this.unfreeze();
     const X = CONFIG.vehicle.explosion;
     const s = this.state;
+    this.wreckage.onExplode();
     s.exploded = true;
     this.turbo.cut();
     this.engineStall.clear();
@@ -2120,6 +2199,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.damage.reset();
     this.tyres.reset();
     this.panels.reset();
+    this.wreckage.reset();
     this.clearWreckState();
     this.stunts.reset();
     this.turbo.cut();

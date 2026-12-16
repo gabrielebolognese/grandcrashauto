@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 262 · 2026-12-16
+Endpoint version: 263 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3164,6 +3164,16 @@ destruction core too (rockets also push it).
 - **Crumple:** one hit of 150 dp or more folds the body in where it landed (a wall: the whole nose; a pole: a narrow
   V), up to 0.6 m deep, with accordion folds. It stays folded until R.
 - **Tyres:** a bullet within 0.5 m of a wheel bursts that tyre.
+- **Engine:** past 150 dp on the front (or 60 % of the car's 400 dp in total) it smokes from the hood and loses
+  power; past 250 dp (or the whole 400, or enough fire / lava on it) the engine bay catches fire and the car **cooks
+  off 6 s later** (toast countdown, the fire grows, then the normal explosion) unless water reaches it (D01 `flood`:
+  the fire truck's water cannon) or `wreck extinguish`. A burning engine misfires.
+- **Fuel leak — the fuse chase:** rear or side damage ≥ 50 dp, or a blast hit ≥ 30 dp, ruptures the tank: it drips
+  and leaves a glossy dark fuel line on the road (a segment every 1.5 m, 60 s of leaking, evaporates after ~90 s).
+  A spark lights it: a scrape within 2 m (your sparking rim or bumper!), a blast or fire hit, turbo flames at your
+  exhausts (Shift while leaking), `wreck ignite`. The flame races along the line at **12 m/s in both directions**,
+  flaring into fuel fires and leaving a scorch line; when it reaches your tank the car explodes. Drive faster than
+  ~45 km/h and you outrun it; stop and you blow up. Burning fuel heats what stands in it (D01 fire).
 - R / RESET / ↺ repairs everything. Generated vehicles you drive (fleet, trucks) use the same model, with thresholds
   scaled by their hit points (a bus or a semi is much tougher).
 
@@ -3177,9 +3187,20 @@ Commands (`gca.do("…")`):
 - `wreck wheel fl|fr|rl|rr|all` — tear a wheel off.
 - `wreck door l|r [off]`, `wreck hood [off]`, `wreck trunk [off]` — spring a panel open (or tear it off).
 - `wreck tyre fl|fr|rl|rr|front|rear|left|right|all|random [n]` — burst tyres (see V05 · Blown tyres).
-- `wreck stats` — JSON: zones, total, panels (`shut 12dp` / `open 34°` / `gone`), wheelsOff mask, flatTyres, glass.
+- `wreck leak [off]` — rupture your tank (or stop the leak). `wreck ignite` — light the FAR end of your trail (the
+  fuse), else the nearest trail within 30 m.
+- `wreck smoke` / `wreck fire` — smoke / set the engine on fire (cooks off in 6 s); `wreck extinguish` — put it out.
+- `wreck stats` — JSON: engine (ok / smoking / burning), cookOffIn, leaking (s), trail {segments, burning}, zones,
+  total, panels (`shut 12dp` / `open 34°` / `gone`), wheelsOff mask, flatTyres, glass.
 - `wreck fix` — repair everything in place (no reset).
-- God menu: Chaos → Vehicles → **Wreck my car (doors, hood, a wheel)**.
+- God menu: Chaos → Vehicles → **Wreck my car (doors, hood, a wheel)**, **Leak fuel (the fuse chase)**, **Set my
+  engine on fire**.
+
+Events: `vehicle.leak {position}` when the tank ruptures. State `vehicle.damage` → `engine` 0 / 1 / 2, `leaking` s.
+
+Scene (the fuse chase, ~12 s): `day; car; teleport highway; wait 2; wreck leak; gas 5; wait 5; wreck ignite; wait 1;
+brake 3; wait 4` (the flame runs up the line and the car explodes when it stops). Outrun it instead: `…; wreck ignite;
+gas 8; turbo 3; wait 6`. Engine cook-off: `car; teleport highway; gas 6; wreck fire; wait 7`.
 
 Scene (doors flapping down the highway, ~8 s): `day; car; teleport highway; wait 2; wreck left 60; wreck right 60;
 wreck hood; gas 9; wait 3; steer left 1.5 0.5; wait 1.5; steer right 1.5 0.5; wait 1.5; brake 1`.
@@ -3701,6 +3722,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v263 · 2026-12-16:** Wrecked engines now smoke, catch fire and cook off 6 s later unless water reaches them; a ruptured tank draws a glossy fuel line you can light (sparks, blasts, turbo flames) and the flame races after your car at 12 m/s: outrun it or blow up. Try: wreck leak, drive, wreck ignite; or Tab → Chaos → Vehicles → Leak fuel / Set my engine on fire.
 
 - **v262 · 2026-12-16:** The Nova Beam's release now punches the lens (chromatic split), the air shimmers where it bites and facades keep scorched holes; the ground pound grows with the hero's form, and hero slam from 300 dives and pounds a 55 m ring of flipping cars.
 

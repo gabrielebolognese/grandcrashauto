@@ -52,6 +52,51 @@ registerGodItem({
   command: 'wreck left 60; wreck right 60; wreck front 70; wreck wheel rr',
 });
 
+registerGodItem({
+  id: 'vehicle.damage2.leak',
+  tab: 'chaos',
+  section: 'Vehicles',
+  label: 'Leak fuel (the fuse chase)',
+  icon: '⛽',
+  feature: 'vehicle',
+  kind: 'button',
+  onPress: () => {
+    const v = live?.vehicle as unknown as ZoneReader | undefined;
+    v?.wreckCommand?.('leak', []);
+  },
+  command: 'wreck leak',
+});
+
+registerGodItem({
+  id: 'vehicle.damage2.fire',
+  tab: 'chaos',
+  section: 'Vehicles',
+  label: 'Set my engine on fire',
+  icon: '🔥',
+  feature: 'vehicle',
+  kind: 'button',
+  onPress: () => {
+    const v = live?.vehicle as unknown as ZoneReader | undefined;
+    v?.wreckCommand?.('fire', []);
+  },
+  command: 'wreck fire',
+});
+
+registerCodex({
+  id: 'vehicle.fuse',
+  title: 'The fuse chase',
+  pitch:
+    'A ruptured tank draws a glossy fuel line on the road. One spark lights it (your own scraping bumper, a sparking rim, a shot, a blast, turbo flames) and the flame races along it at 12 m/s in both directions, chasing the car that drew it. Drive faster than the fire or blow up.',
+  category: 'Destruction',
+  feature: 'vehicle',
+  controls: {
+    pc: 'Rear or side crashes rupture the tank (or Tab → Chaos → Vehicles → Leak fuel). Shift (turbo) lights your own trail at the exhaust: then keep above 45 km/h. R repairs.',
+    pad: 'Crash it open (or GOD → Chaos → Vehicles → Leak fuel); BOOST lights the trail. RESET repairs.',
+    phone: 'Crash it open (or ☰ GOD → Chaos → Vehicles → Leak fuel); TURBO lights the trail. ↺ repairs.',
+  },
+  tryIt: 'car; teleport highway; wreck leak; gas 5; wait 4; wreck ignite',
+});
+
 registerAgentState('vehicle.damage', (ctx) => {
   const v = ctx.vehicle as unknown as { damageZones?(): Record<string, number> };
   const s = ctx.vehicle.state;
