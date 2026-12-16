@@ -576,7 +576,14 @@ export class CameraRig implements ICameraRig {
     // Controllers. The chase cam always runs with a car: it is "home" for every return blend.
     const needs = (k: Ctrl) => this.active === k || this.blendFrom === k;
     if (hasCar) this.chase.update(ctx, f, dt, lbW);
-    if (hasCar && needs('hood')) this.hood.update(f, dt, lbHeld);
+    if (hasCar && needs('hood')) {
+      this.hood.update(f, dt, lbHeld);
+      // V05: a popped hood slamming up against its stop right in front of the lens
+      if (this.active === 'hood' && this.hood.slam > 0) {
+        this.shakeFx.add(this.hood.slam * c.hoodSlamShake, 0.35);
+        this.shakeFx.kick(this.hood.slam * c.hoodSlamKick);
+      }
+    }
     if (hasCar && needs('orbit')) this.orbit.update(ctx, f, this.chase.pivot, this.chase.dist, dt);
     if (needs('cine')) this.cine.update(ctx, f, dt);
     if (needs('show')) this.show.update(dt);

@@ -341,7 +341,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   after flat / earth lines. Nav map skips feature 'flatworld' places; god Teleport tab groups them "Flat worlds".
   Smoke (v306 code): entered fine (car at local 0,0.1,0), no shader errors.
 
+- **Hood cam vs V05's flying hood** (ASK from T6): `CarFrame.measureHood` reads `visual.parts.hood` like Panels.ts
+  (pivot = rear-top edge, half width, length; re-measured when the part's identity changes) + `hoodOpen` from the
+  state. `HoodCam`: (1) arc: the eye's angle around the pivot stays ≥ θ + asin(hoodClear / r) (smooth max), exact
+  because every hood point lies under the plane through the TOP rear edge at θ → the paint slams into the frame at
+  0.17 m, never through the near plane; (2) lean-out after `hoodLeanDelay` 0.3 s at hoodOpen ≥ 0.6 (back below 0.3):
+  x out first (lean 0→0.6), then back/down to the driver's head (P.z − 0.8, P.y + 0.3, outside `bmax.x` + 0.06,
+  left side = `hoodLeanSide` 1), + toe-in / head tilt / wind buffet / +4° FOV; entering the hood view with the hood
+  up starts leaned out (`hPrev` −1 sentinel); (3) `slam` (hoodOpen ≥ 0.95 reached faster than `hoodSlamRate`) → the rig
+  adds shake + an FOV kick while the hood view is live. Config `CONFIG.camera.hood*`. Codex `core.hoodcam`
+  (entries.ts), fragment `V05-hoodcam.md`.
+
 ## Gotchas
+- Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
+  camera on the paint side of a swinging panel.
 - Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
 - U01's pad map puts SPECIAL3 (lights / gear / forms) on d-pad ↑ and WHEEL on d-pad ↓ in most modes: raw d-pad

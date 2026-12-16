@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 317 · 2026-12-16
+Endpoint version: 318 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3540,6 +3540,30 @@ Convoy scene: `teleport highway; truck convoy 3 tanker; car; gas 9; wait 8` — 
 Tipper scene: `teleport highway; truck tipper; gas 4; wait 3; brake 2; truck dump; wait 5`.
 Road-train scythe: `teleport highway; truck roadtrain; gas 9; wait 12; steer left 1 0.9; brake 3; wait 5`.
 
+### V05 · Hood cam vs the flying hood (camera side)
+
+**The hood camera reacts to a popped hood.** The hood swings up about its rear edge, right through where the hood
+camera sits, so the camera now gets out of its way instead of clipping through it:
+- A popped hood that stands up (tented, flapping) rises into the lower half of the frame; the lens rides up and back
+  around the hinge just enough to stay clear of it.
+- Past ~120 km/h the wind flips it up and **slams it against the windshield**: painted metal fills the frame, the view
+  jolts (shake + a short lens punch on the impact).
+- About 0.3 s later the view **leans out of the driver's window** (left side): out sideways, then back to head height
+  beside the mirror, head tilted a few degrees, buffeted by the wind. The raised hood is a wall on the right third
+  of the frame, and the road ahead is visible again. Slow down and the hood drops back (the view leans back in, ~0.7 s);
+  past ~160 km/h it tears off over the roof and the normal hood view returns.
+- Switching to the hood camera while the hood is already up starts leaned out.
+
+Commands (`gca.do("…")`):
+- `cam hood`: the hood camera (car only). `wreck hood`: pop the hood now (`wreck hood off` tears it off).
+- `gca.json().features["vehicle.damage"].hood` = how far the hood stands up (0..1). The view leans out once it holds
+  ≥ 0.6 for 0.3 s and leans back in below 0.3.
+- Codex: **Hood cam: blinded by your own hood** (`try core.hoodcam`).
+
+Scene (hood slams into the lens, then the lean-out, ~12 s):
+`car; teleport highway; cam hood; wreck hood; gas 10; turbo 6; wait 10`.
+Tear-off ending: the same, then `turbo 8; wait 6` (≥ 160 km/h rips it off over the roof).
+
 ### V05 · Engine stall (lightning hits your car)
 
 **Engine stall.** When lightning strikes the player car (E03, first hit) the engine dies for ~3 s: the lamps blaze with
@@ -4338,6 +4362,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v318 · 2026-12-16:** In the hood camera a popped hood now slams up into the lens (jolt + punch), then the view leans out of the driver's window to see the road past it. Try it: C until Hood camera, crash the nose (or Tab → Chaos → Vehicles → Wreck my car), floor it past 120 km/h; or try core.hoodcam.
 
 - **v317 · 2026-12-16:** The Codex's Trucks page now lists the flatbed rig and its CHAINS function (four steel coils roll off); towing with the tow truck no longer allocates every frame.
 

@@ -849,6 +849,25 @@ export const CONFIG = {
     hoodStabilize: 0.55, // 0..1 roll horizon stabilization
     hoodShake: 0.45, // shake multiplier in the hood cam
     freeLookReturn: 1.6, // s idle before hood free-look recenters
+    // hood cam vs a popped hood (V05 hoodOpen): the eye arcs over the rising panel, then leans out of the window
+    hoodClear: 0.17, // m the eye keeps above the hood's swing plane (the paint never reaches the near plane)
+    hoodLeanOn: 0.6, // hoodOpen that has the driver lean out of the window (after hoodLeanDelay s up there) …
+    hoodLeanOff: 0.3, // … and back in once it drops below this (or tears off)
+    hoodLeanDelay: 0.3, // s of "hood in your face" before leaning out
+    hoodLeanTime: 0.55, // s to lean out
+    hoodBackTime: 0.7, // s to come back in
+    hoodLeanSide: 1, // 1 = driver's window on the left (+X), -1 = right
+    hoodLeanX: 0.06, // m outside the car's widest point (mirrors)
+    hoodLeanBack: 0.8, // m behind the hood hinge (the driver's head)
+    hoodLeanUp: 0.3, // m above the hood hinge
+    hoodLeanArc: 0.1, // m extra rise mid-move (clears the A-pillar)
+    hoodLeanYaw: 2, // deg toe-in toward the road ahead
+    hoodLeanRoll: 4, // deg head tilt outward
+    hoodLeanFov: 4, // deg wider while leaning out
+    hoodLeanBuffet: 0.012, // m wind buffeting of the head at ~145 km/h
+    hoodSlamRate: 2.2, // hoodOpen/s: hitting the stop faster = a slam (shake + lens punch in the hood view)
+    hoodSlamShake: 0.6, // trauma of a full slam
+    hoodSlamKick: 3, // deg FOV punch of a full slam
     // orbit / look-back
     orbitSensitivity: 0.0055, // rad per pixel dragged
     orbitReturnDelay: 2.5, // s idle before returning to chase

@@ -71,6 +71,15 @@ export class CarFrame {
   readonly hoodEye = new THREE.Vector3(0, 1.05, 1.0);
   /** Local rear (look-back) camera eye. */
   readonly rearEye = new THREE.Vector3(0, 1.0, -2.2);
+  /**
+   * V05 hinged hood (car space, measured once per car like Panels.ts does): the pivot = the rear-top edge it swings
+   * about (+X axis, front edge up), its half width and length. `hoodLen` 0 = this car has no swinging hood.
+   */
+  readonly hoodPivot = new THREE.Vector3();
+  hoodHalfW = 0;
+  hoodLen = 0;
+  /** 0..1 how far a popped hood stands up (`VehicleState.hoodOpen`, 1 = slammed against the windshield). */
+  hoodOpen = 0;
 
   private obj: THREE.Object3D | null = null;
   private prevYaw = 0;
@@ -84,13 +93,17 @@ export class CarFrame {
       this.active = false;
       return false;
     }
+    const hoodPart = v.visual?.parts?.hood ?? null;
     if (obj !== this.obj) {
       this.obj = obj;
       this.measure(obj);
+      this.measureHood(hoodPart, obj);
       this.fresh = true;
-    }
+    } else if (hoodPart !== this.hoodPart) this.measureHood(hoodPart, obj); // kit swap / repaired after a tear-off
     this.active = true;
     const s = v.state;
+    const ho = s.hoodOpen ?? 0;
+    this.hoodOpen = this.hoodLen > 0 && ho > 0 ? Math.min(1, ho) : 0; // NaN → 0
     // T6 hook (V03): a generated vehicle / truck rig reports its size (its proxy visual can't be measured)
     this.rigLength = s.rigLength ?? 0;
     this.rigHeight = s.rigHeight ?? 0;
@@ -211,6 +224,59 @@ export class CarFrame {
   }
 
   private meshes: THREE.Mesh[] = [];
+  private hoodPart: THREE.Object3D | null = null;
+
+  /**
+   * The hood part's swing geometry, the same way V05's Panels.ts reads it: its bounds in the root frame at home (an
+   * unrotated child of the root: geometry box, else its mesh children's), pivot = (centre x, top, rear edge).
+   */
+  private measureHood(part: THREE.Object3D | null, root: THREE.Object3D): void {
+    this.hoodPart = part;
+    if (!part || part.parent !== root) {
+      this.hoodLen = 0;
+      return;
+    }
+    const q = part.quaternion;
+    if (Math.abs(q.x) + Math.abs(q.y) + Math.abs(q.z) > 1e-4) {
+      this.hoodPart = null; // swinging right now: keep the last numbers, measure again once it is home
+      return;
+    }
+    try {
+      const box = new THREE.Box3();
+      const mesh = part as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        if (mesh.geometry.boundingBox) box.copy(mesh.geometry.boundingBox);
+      } else {
+        const tmp = new THREE.Box3();
+        for (const c of part.children) {
+          const cm = c as THREE.Mesh;
+          if (!cm.isMesh || !cm.geometry) continue;
+          if (!cm.geometry.boundingBox) cm.geometry.computeBoundingBox();
+          if (!cm.geometry.boundingBox) continue;
+          c.updateMatrix();
+          box.union(tmp.copy(cm.geometry.boundingBox).applyMatrix4(c.matrix));
+        }
+      }
+      if (box.isEmpty()) {
+        this.hoodLen = 0;
+        return;
+      }
+      box.min.multiply(part.scale).add(part.position);
+      box.max.multiply(part.scale).add(part.position);
+      const len = box.max.z - box.min.z;
+      const halfW = (box.max.x - box.min.x) * 0.5;
+      if (!(len > 0.2 && len < 5 && halfW > 0.1 && halfW < 2.5)) {
+        this.hoodLen = 0;
+        return;
+      }
+      this.hoodPivot.set((box.min.x + box.max.x) * 0.5, box.max.y, box.min.z);
+      this.hoodHalfW = halfW;
+      this.hoodLen = len;
+    } catch {
+      this.hoodLen = 0;
+    }
+  }
 
   private measureBounds(obj: THREE.Object3D): void {
     obj.updateMatrixWorld(true);

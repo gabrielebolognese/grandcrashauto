@@ -41,6 +41,17 @@ const ENTRIES: Entry[] = [
     tryIt: 'teleport jump; turbo 4; wait 2.2; barrel left',
   },
   {
+    id: 'core.hoodcam', title: 'Hood cam: blinded by your own hood', category: 'Vehicles', icon: '🎥',
+    pitch: 'Ride the hood camera with a popped hood and floor it: past ~120 km/h the wind flips the hood up and SLAMS it into the lens (the view jolts, painted metal fills the frame), then you lean out of the driver\'s window to see the road past it, buffeted by the wind. Slow down and it drops back; go faster and it tears off over the roof.',
+    controls: {
+      pc: 'C cycles chase → hood → orbit · crash the nose (or Tab → Chaos → Vehicles → Wreck my car) to pop the hood · Shift turbo · drag = look around',
+      pad: 'R3 cycles the camera · crash the nose to pop the hood · A turbo · right stick looks around',
+      phone: 'Camera in the top bar (tap until Hood camera) · crash the nose to pop the hood · TURBO · drag to look around',
+    },
+    caption: { pc: 'C for the hood cam, then floor it', pad: 'R3 for the hood cam, then floor it', phone: 'Camera → Hood camera, then floor it' },
+    tryIt: 'car; teleport highway; cam hood; wreck hood; gas 10; turbo 6; wait 8',
+  },
+  {
     id: 'core.planes', title: 'Fly any plane', category: 'Air', icon: '✈',
     pitch: 'A prop plane, a private jet, an airliner and a jumbo, all flyable, all breakable, from the first second.',
     controls: {
