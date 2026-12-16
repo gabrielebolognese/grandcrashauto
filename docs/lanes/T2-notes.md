@@ -533,6 +533,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   one undo step; finished before PLAY / undo / leaving BUILD). Weapons are never armed in mode 'editor' (no host), so
   raw D-pad ↓ does not fight the weapon wheel.
 
+- **G08 contraption kit (in progress)** (feature `src/features/contraptions/`, name 'contraptions', ids ['G08'], slot
+  postVehicle, `ctx.features.contraptions: KitApi`; config `CONFIG.features.contraptions` (`KIT`); save `contraptions`
+  {last: params per type}). Spawnables `kit.<type>` (lowercase ids: the command language lowercases), group
+  'Contraptions', with `params` (NEW `SpawnableDef.params?: ParamDef[]`, declared in `src/features/spawn/params.ts` +
+  helpers resolveParams / takeParamWords / describeParams / paramWords). `Kit.ts` (prefabs, placement, caps, handles
+  with setFrozen / setPose / bounds, `kit` command, bookmark part 'kit', agent state), `Pieces.ts` (ONE InstancedMesh per
+  piece kind: domino (pip atlas via instanced `aTile`), pin, barrel, explosive barrel, crate, cow; bodies only when live,
+  built ≤ 50/frame asleep; awake pass = `islands.forEachActiveRigidBodyHandle`; PROP|DEBRIS members so D01 sweeps push
+  them; tip / bowl assist on the first outside hit; crates: D01 hp 50 or a hard contact → fuse → fx.blast),
+  `Statics.ts` (ramps kicker/mega/curved = convex hulls; loop = helix trimesh; half-pipe = trimesh; DoubleSide static
+  material), `build.ts` (pure layouts: domino paths incl. inward spiral, pin triangle, tetrahedral barrel pyramid),
+  `parts/` (towers / car walls / cannon / pads / trampolines / loop assist plug in as makers; types needing a part are
+  only registered once their maker exists: NEEDS_PART / PART_TYPES). G04 bookmark lines skip `kit.*` (the 'kit' part
+  saves them with params).
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

@@ -768,6 +768,7 @@ export class Spawner implements FeatureSystem, SpawnApi {
     const out: string[] = [];
     for (const e of this.entries.slice(-32)) {
       if (!/^[a-z0-9._-]+$/.test(e.id)) continue;
+      if (e.id.startsWith('kit.')) continue; // G08 saves its contraptions itself, with their params (bookmark part 'kit')
       const p = e.handle.position;
       if (!p) continue;
       out.push(`spawn ${e.id} at ${Math.round((p.x + off.x) * 10) / 10} ${Math.round((p.z + off.z) * 10) / 10} yaw ${Math.round(e.yaw / DEG)} quiet`);

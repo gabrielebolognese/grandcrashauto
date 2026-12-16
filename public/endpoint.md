@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 457 · 2026-12-16
+Endpoint version: 458 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2852,6 +2852,45 @@ target crowd in 12` → a jumbo at crowd height into 120 people, every body silh
 six cars, plates tip and they slide into black water.
 **"Neon shockwaves":** `flat grid; wait 1; spawn tanker x10 ring; wait 2; spawn meteor ahead 150` → each blast rolls
 a glowing ring across the grid.
+
+### G08 · Contraption kit
+
+**Contraption kit** — big physical toys, each ONE placeable object that turns into many real physics pieces: `kit list`
+shows the prefabs and what is alive (pieces, how many **fell**); `kit <type> ahead 40 key=value` spawns one live;
+`kit reset` stands everything back up; `kit clear` removes them. They are ordinary spawnables in the group
+**Contraptions** (`kit.<type>`, lowercase; `kit dominoWall` = `kit dominowall`): Tab → Spawn → Contraptions (U repeats
+the last one at the crosshair with the same settings), and the world editor palette (frozen in BUILD, live on PLAY).
+
+| Prefab | Params (`key value` or `key=value`) | What it is |
+|---|---|---|
+| `kit.dominowall` | `count` 10–200 (60), `height` 2–14 m (4), `path` straight\|arc\|spiral, `color` rainbow\|ivory\|coral\|neon\|gold\|ebony | dominoes with real pips, spacing 0.6 × height; the spiral winds inward from the first one; 200 kg–25 t each |
+| `kit.ramp` | `kind` kicker\|mega\|curved, `lip` 10–35° (20), `height` 1–20 m (3) | low lip at the spot, facing you; mega = long run-in + smooth transition (1.5× wide), curved = a circular launcher; D01: blow it up = planks |
+| `kit.loop` | `radius` 8–30 m (12) | a full vertical loop (entry and exit lanes side by side); hit it fast (≥ √(5 g r): 90 km/h for 12 m) |
+| `kit.halfpipe` | `length` 20–120 m (60), `height` 4–12 m (8) | a U along your heading: ride the walls |
+| `kit.barrelpyramid` | `levels` 3–10 (6), `explosive` 0–100 % (30) | a tetrahedral stack (levels 10 = 220 barrels); explosive ones (red, hazard band) chain through D01 |
+| `kit.pins` | `height` 2–20 m (10), `color` classic\|gold\|neon\|rainbow | ten bowling pins in a triangle, head pin toward you: you are the ball |
+| `kit.crate` | `blast` 5–60 m (18), `fuse` 0–5 s (1.5) | a hazard crate: any damage (D01 ≥ 50) or a hard knock lights the fuse (it blinks faster and beeps), then an F01 blast; crates light each other |
+
+Placement: `ahead D` (default by size), `at X Z` (ABSOLUTE; then `yaw D` = absolute heading, 0 = +Z), `here`,
+`crosshair`; `yaw D` with `ahead` = degrees turned from your heading; `scale S` (0.1–10, the whole prefab);
+`frozen` = no physics until touched by the editor; `quiet`. Pieces sleep until touched; a first hit by anything that
+is not a domino tips a domino **away** from it (along the path) and sends a pin flying like a bowling ball.
+
+Caps: 400 live pieces on phones, 1,500 on desktop (big prefabs shrink and say "reduced for your device"); low quality
+halves domino walls over 100. Awake pieces beyond 600 m go to sleep. `gca.json().features.contraptions` = {prefabs,
+byType, pieces, cap, fallen, awake, building, blasts, kinds}.
+
+| Command | Effect |
+|---|---|
+| `kit dominowall ahead 40 count 120 height 5 path spiral` | a 120-domino spiral 40 m ahead |
+| `kit ramp ahead 15 kind kicker lip 18 height 2` | a kicker in front of you |
+| `kit barrelpyramid ahead 30 levels 8 explosive 50` | 120 barrels, half of them explosive |
+| `kit pins ahead 35 height 12` · `kit crate ahead 20 blast 40 fuse 3` | |
+| `kit list` · `kit params dominowall` · `kit reset` · `kit clear [all]` | state + fallen count · the params · stand everything again · remove (all = the editor's too) |
+
+Filmable scene (the TRY IT): `flat salt; wait 1; kit dominowall ahead 45 count 120 path spiral height 5; kit ramp ahead 22
+lip 18 height 2; wait 1; gas 6` then film the spiral collapsing from a chase or orbit camera; `kit list` reports how
+many fell; `kit reset` and drive again for the next take.
 
 ### G09 · Physics sliders
 
@@ -6220,6 +6259,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v458 · 2026-12-16:** New Spawn → Contraptions group and kit command: domino walls (up to 200, line / arc / inward spiral), 10 m bowling pins, barrel pyramids with explosive barrels, fused explosive crates, kicker / mega / curved ramps, loops and half-pipes. Try: kit dominowall ahead 45 count 120 path spiral, then kit ramp ahead 22 and drive in.
 
 - **v457 · 2026-12-16:** Stadiums near every city: 12,000 fans doing the wave, 22 players mid-match, 60 m floodlights and a giant scoreboard hanging on 4 cables. Tab ▸ World ▸ Arenas (or arena go stadium); shoot a cable (arena scoreboard) to drop the board and black out the floodlights, or fly an airliner onto the pitch (Chaos ▸ Arenas ▸ Pitch invasion).
 
