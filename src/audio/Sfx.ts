@@ -1768,6 +1768,35 @@ export class Sfx {
     }
   }
 
+  /**
+   * H05 ki strings (centred: it is your power). take: a deep thrum swelling under a rising shimmer + a plucked string
+   * bending down · snap: the string whips home (delay s after the impact): a crack, a falling whip, a low thump, the
+   * string ringing down · lost: a soft falling twang (let go).
+   */
+  kiString(kind: 'take' | 'snap' | 'lost', level: number, delay = 0): void {
+    const v = this.voice('sfx', 6, null);
+    if (!v) return;
+    this.count('kiString');
+    const t = this.now + 0.004 + Math.max(0, delay);
+    const d = v.out;
+    const a = level;
+    if (kind === 'take') {
+      this.osc(v, d, t, 'sine', 52, 78, 0.5, a * 0.5, 0.12, 0.45, 0.25);
+      this.osc(v, d, t, 'triangle', 104, 156, 0.5, a * 0.12, 0.1, 0.4, 0.2);
+      this.noise(v, d, t, 'pink', 'bandpass', 700, 5200, 6, a * 0.22, 0.25, 0.35, 0.1);
+      this.osc(v, d, t + 0.05, 'triangle', 330, 262, 0.35, a * 0.16, 0.003, 0.5);
+      this.osc(v, d, t + 0.05, 'sine', 495, 393, 0.35, a * 0.08, 0.003, 0.35);
+    } else if (kind === 'snap') {
+      this.noise(v, d, t, 'white', 'highpass', 3500, 3500, 0.7, a * 0.9, 0.0005, 0.012);
+      this.noise(v, d, t + 0.004, 'white', 'bandpass', 6500, 900, 3, a * 0.45, 0.002, 0.05);
+      this.thump(v, d, t + 0.01, a * 0.55, 120, 45, 0.12);
+      this.osc(v, d, t + 0.02, 'triangle', 660, 220, 0.25, a * 0.1, 0.002, 0.25);
+    } else {
+      this.osc(v, d, t, 'triangle', 300, 150, 0.4, a * 0.1, 0.004, 0.35);
+      this.noise(v, d, t, 'pink', 'bandpass', 2500, 800, 4, a * 0.12, 0.01, 0.2);
+    }
+  }
+
   // ─────────────────────────────── UI ───────────────────────────────
   ui(kind: 'click' | 'confirm' | 'back' | 'toggle'): void {
     const v = this.voice('ui', 9, null);

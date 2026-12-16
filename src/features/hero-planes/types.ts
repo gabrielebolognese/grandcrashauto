@@ -1,0 +1,84 @@
+import type * as THREE from 'three';
+
+/**
+ * H05 · Hero vs planes (owner T8): public API + events. Slice C (PUPPET) is built first, hero-independent: from the map
+ * (any mode) or the `puppet` command, violet ki strings take any sky plane and fly it into any target. The hero (H01)
+ * adds G / crosshair picking and the strings from his open hand (`setAnchor`), slices A/B/D add grab / ride / ships.
+ */
+
+/** What a puppet crashes into. `me` = whatever you control (live), `plane` = another sky plane (a mid-air). */
+export type PuppetTargetKind = 'place' | 'ground' | 'plane' | 'ship' | 'me';
+
+/** A puppet target. ABSOLUTE x/z (LOCAL = absolute − ctx.origin.offset); ay = absolute aim height (NaN = automatic:
+ * a tower at 60 % of its height, else the tallest building near it, else the ground). */
+export interface PuppetTargetSpec {
+  kind: PuppetTargetKind;
+  ax: number;
+  az: number;
+  ay?: number;
+  name: string;
+  /** Sky plane id (kind 'plane') or ship marker id (kind 'ship'). */
+  id?: string;
+}
+
+export type PuppetPhase = 'lift' | 'cruise' | 'dive' | 'impact';
+
+/** One puppet, for the agent state / HUD (a snapshot). */
+export interface PuppetInfo {
+  /** Sky plane id (`traffic` lists them). */
+  id: number;
+  name: string;
+  type: string;
+  target: string;
+  targetKind: PuppetTargetKind;
+  phase: PuppetPhase;
+  /** Metres to the aim point (decreases to impact). */
+  dist: number;
+  /** Game seconds to impact once it flies at the target, −1 while it still turns. */
+  eta: number;
+  speed: number;
+  /** Absolute height (m). */
+  alt: number;
+  /** Seconds since the strings took it. */
+  age: number;
+}
+
+export interface HeroPlanesApi {
+  /** Live puppets (snapshot, allocates: for commands / state, not per frame). */
+  puppets(): PuppetInfo[];
+  /** How many puppets fly right now (cheap). */
+  readonly flying: number;
+  /** Take sky plane `id` and fly it into `target`. Report text ('error: …' on failure). cam: ride it (default true). */
+  puppet(id: number, target: PuppetTargetSpec, opts?: { cam?: boolean }): string;
+  /** A fresh plane of `type` placed `seconds` of flight away from the target, then puppeted into it. */
+  spawnPuppet(type: string, target: PuppetTargetSpec, opts?: { seconds?: number; fromDeg?: number; cam?: boolean }): string;
+  /** Let go (the plane flies on by itself); no id = all. */
+  release(id?: number): string;
+  /** The map flow: pick a plane, then what it crashes into (false = the map cannot open now). */
+  pickPlane(): boolean;
+  /** The map flow for a known plane: pick what it crashes into. */
+  pickTargetFor(id: number): boolean;
+  /** PUPPET CAM: ride behind the newest puppet (true) or your own camera (false). Report text. */
+  setCam(on: boolean): string;
+  readonly camOn: boolean;
+  /** LOCAL point the puppet cam looks at while it is on (H01: the hero's Playable focus streams terrain there), else null. */
+  readonly camFocus: THREE.Vector3 | null;
+  /** H01: where the strings start (the hero's open hand, LOCAL); null = back to the default (what you control). */
+  setAnchor(fn: ((out: THREE.Vector3) => boolean) | null): void;
+}
+
+/** H01–H10 action events (declared here first; H01 extends the kinds). */
+export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppet' | 'puppetHit' | 'puppetLost';
+
+declare module '../../game/features' {
+  interface FeatureMap {
+    heroPlanes: HeroPlanesApi;
+  }
+}
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** A hero move happened (audio, director, stats). `position` LOCAL, shared temp: copy it. size = plane span (m). */
+    heroAction: { kind: HeroActionKind; position: THREE.Vector3; id?: number; size?: number; distance?: number };
+  }
+}

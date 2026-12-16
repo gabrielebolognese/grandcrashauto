@@ -174,6 +174,14 @@ export class Audio implements IAudio {
     // C03 ragdolls: thuds (6/s, near ones first) + an "oof" now and then; screams in flight (4/s, nearest first)
     ev.on('ragdollImpact', (e) => this.onRagdollImpact(e.position, e.speed, e.material));
     ev.on('ragdollScream', (e) => this.onRagdollScream(e.position));
+    // H05 ki strings (centred: your power); the snap cracks when the string reaches home (~0.3 s after the impact)
+    ev.on('heroAction', (e) => {
+      const s = this.live();
+      if (!s) return;
+      if (e.kind === 'puppet') s.kiString('take', 0.8);
+      else if (e.kind === 'puppetHit') s.kiString('snap', 0.85, 0.3);
+      else if (e.kind === 'puppetLost') s.kiString('lost', 0.6);
+    });
     ev.on('settingsChanged', () => this.applyMix());
     ev.on('qualityChanged', ({ level }) => {
       if (this.pool) this.pool.cap = this.voiceCap(level);

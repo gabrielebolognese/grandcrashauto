@@ -181,6 +181,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     compile on software GPUs, so shockwave ring / shell / NPC materials compile on first use THERE only (real GPUs
     compile them at boot: `userData.warmup` / visible at boot).
 
+- **H05 slice C · PUPPET** (2026-12-16, ask ASK-T2-mxpw3u7e: U02 map API). Hero-independent, `src/features/hero-planes/`
+  (feature `heroPlanes`, slot fx, `ctx.features.heroPlanes`): `Puppet.ts` (PuppetSystem: `skyTraffic.control(id, slot.ctrl)`
+  guidance per fixed step inside AirTraffic: hold height → 14° glide → dive, lead pursuit, 6/15/30°/s + escalation,
+  far boost; analytic impact (25 m of the aim / floor + 2 m) = D01 apply → `planeImpact` → `breakup.explodeTotal`;
+  physical hits (p.hit) → same aftermath in `watch()`; aims: towers.aimAt, tallest `world.data.buildings` within 70 m
+  (60 % h), ground / `terrain.waterAt`; targets place/ground/plane (mid-air)/ship (map markers)/me; lift-off for parked
+  planes; `spawnPuppet` = `skyTraffic.adopt` + puppet), `PuppetCam.ts` (CameraOverride: chase → side shot + time hold
+  'heroPlanes.puppet' 0.35 → 4 s hold → soonest next puppet / home; cancellable by C), `Strings.ts` (1 additive mesh:
+  strings, wingtip trails, flashes; noOriginShift, warm-up), `slot.ts` (preallocated slots), `types.ts` (API,
+  `heroAction` event declared HERE: H01 should extend its kinds, not redeclare it), `index.ts` (map action
+  `plane.puppet` keepOpen → `pickTargetFor` → `map.pickTarget`, god items Chaos → Puppet strings, Codex H05,
+  `puppet` command, state `puppet`). Pad CAM = `heroPlanes.cam` (when a puppet is live), 🎥 context button.
+  Audio: `Sfx.kiString(take|snap|lost)` on `heroAction`.
+  H01 hooks ready: `setAnchor(fn)` (strings from the hand), `camFocus` (hero focus → terrain streams around a far
+  puppet; core modes keep the player's focus on purpose: terrain colliders under the car must stay), `puppet(id, target)`.
+
 ## Gotchas
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near
   you are physical and arrive as `parkedCarHit`. R04 event positions are shared temps: copy them at once.
@@ -207,6 +223,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- H05 rest: slices A (grab/carry/throw/drag), B (ride, punches, engine sniping), D (ships) + hero G flow (crosshair
+  pick: soft lock 6° up to 10 km), Codex title back to "Hero vs planes & ships", agent state under `hero.puppets`
+  (acceptance) once H01 registers 'hero'. Nothing of slice C was seen on screen (build rule): tune
+  `heroPlanes.cam.*` (side shot distance is max(110, 2.6 L)) and `heroPlanes.strings.widthK / glow` live in ?debug.
 - **P04 `ctx.skyTraffic` landed (T7, v128; ask ASK-T7-mxpv5m4z)**: H05 puppet/carry = `control(id, ctrl)` (+
   `markHit` to release), H06 board = `board(id)` or `remove(id)` + spawnAir, leave-behind = `adopt({…, pilotless:
   true})`, C08 pilotless jets = `control(id, …)` with H05's guidance. No AirTraffic hook needed. The mapping and the
