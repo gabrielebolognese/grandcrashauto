@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 441 · 2026-12-16
+Endpoint version: 442 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5990,6 +5990,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v442 · 2026-12-16:** Pad players in the World editor: holding D-pad ↓ while flying no longer picks a wheel slot by accident; a stick you were already pushing only counts after it returns to centre.
 
 - **v441 · 2026-12-16:** World editor (Tab → World → World editor): crates, TNT stacks, dumb cars and ramps now follow the gizmo live and really grow when scaled (a 6× dumb car is a two-storey wall); try 'editor select all; editor scale 6 over 4' to watch it swell on camera. Pad: hold D-pad ↓ for a palette wheel (stick points, LB/RB pages); phone: hold a finger still, then drag to box-select or paint a row.
 

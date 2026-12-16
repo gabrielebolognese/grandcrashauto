@@ -165,6 +165,9 @@ export class Editor implements FeatureSystem {
   private ddT = -1;
   private ddCancel = false;
   private radialPage = 0;
+  /** A stick already pushed when the wheel opened (you were flying) points nothing until it has been centred once. */
+  private radLockL = false;
+  private radLockR = false;
   private readonly recent: string[] = [];
   // scripted live edits (`editor scale S over T`…): the selection glides / grows on camera
   private anim: { list: Placed[]; before: LayoutObject[]; t: number; T: number; dp: Vec3; dyaw: number; s1: number | null } | null = null;
@@ -1800,18 +1803,24 @@ export class Editor implements FeatureSystem {
     }
     if (this.ddT >= 0) {
       if (b[PAD_DDOWN]?.pressed) {
-        if (!this.radial?.open && !this.ddCancel && performance.now() - this.ddT >= ED.radialHoldMs) this.openRadial();
+        const ax = gp.axes;
+        const lx = ax[0] ?? 0;
+        const ly = ax[1] ?? 0;
+        const rx = ax[2] ?? 0;
+        const ry = ax[3] ?? 0;
+        const l2 = lx * lx + ly * ly;
+        const r2 = rx * rx + ry * ry;
+        if (!this.radial?.open && !this.ddCancel && performance.now() - this.ddT >= ED.radialHoldMs) {
+          this.openRadial();
+          this.radLockL = l2 > 0.12;
+          this.radLockR = r2 > 0.12;
+        }
         if (this.radial?.open) {
-          const ax = gp.axes;
-          let x = ax[2] ?? 0;
-          let y = ax[3] ?? 0;
-          const lx = ax[0] ?? 0;
-          const ly = ax[1] ?? 0;
-          if (lx * lx + ly * ly > x * x + y * y) {
-            x = lx;
-            y = ly;
-          }
-          this.radial.point(x, y);
+          if (this.radLockL && l2 < 0.09) this.radLockL = false;
+          if (this.radLockR && r2 < 0.09) this.radLockR = false;
+          // the stronger free stick points (either one works)
+          if (!this.radLockL && (this.radLockR || l2 >= r2)) this.radial.point(lx, ly);
+          else if (!this.radLockR) this.radial.point(rx, ry);
           if (lb) this.radial.turn(-1);
           if (rb) this.radial.turn(1);
           return;

@@ -513,6 +513,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   group), Ctrl+A, ⟂ align (pitch / roll from 4 surface samples), effect markers = 1.2 × 3 m beacons, G04 ramps honour
   `SpawnAt.scale` (5 % steps, one cached geometry per size) + `rotation` and say so (`scaled` / `rotated`: the rotate
   gizmo shows all rings only when every selected handle rotates).
+- **G06-b editor polish** (v441+): SpawnHandle augmentation (editor/Placed.ts) gained `setScale(s)` (live re-size) and
+  `bounds(toFrame, out)` (exact boxes for instanced pools). G04 built-ins implement them: `Crates.ts` = every spawn is a
+  rigid GROUP (gp / gq / gs + per-crate offset ox/oy/oz + lq; per-axis edges sx/sy/sz; freezeGroup / poseGroup /
+  scaleGroup (setHalfExtents + mass + force threshold + D01 setBounds) / boundsGroup; frozen crates skip postStep, never
+  wait), `DumbCars.ts` (full rotation, per-axis scale on root + both colliders (setHalfExtents / setTranslationWrtParent),
+  mass × volume clamped 0.05–60, hp / blast / wreck hop scale; freeze / pose (wheels' contact = placement point) /
+  rescale; `object` = root; gp shifted on originShift), `Ramps.ts` setPose (fixed body + mesh; size still respawns: the
+  editor previews it by scaling `object`). PlacedOps: `live(p, a, preview)` = setScale + setPose when the type / params
+  match (`tAt` / `oAt` / `sAt` recorded at spawn), mid-drag object-scale preview for handles without setScale (`objS`);
+  bounds are stored MEASURED in the yaw frame (`mhx..`, `mox..`, `msx..`) and `fitBounds` re-places them for drags (no
+  jump to the footprint guess). Editor: onDrag / padEdit / undo / Q-E / endDrag go through `live` (respawn only when it
+  says no). Phone: `touchTool` pending → (still `touchHoldMs` 420) box (nothing armed) / paint (an item armed), ring
+  `.ed-hold` + vibrate, release without a drag = a tap, a 2nd finger cancels; `finishBox` / `finishPaint` shared with
+  the mouse. Pad: `Radial.ts` (DOM wheel, 8 slots, page 1 = ✋ / 🚩 / recents + RADIAL_DEFAULTS, then every group 8 a
+  page): D-pad ↓ tap = next item, hold `radialHoldMs` 220 = wheel (stronger free stick points; a stick already pushed
+  when it opened is locked until centred; LB / RB pages; release picks; B cancels via editor.cancel + `ddCancel`); the
+  wheel freezes the camera. Commands `editor scale S | move DX DY DZ | turn D [over T]` (scripted live edits, smoothstep,
+  one undo step; finished before PLAY / undo / leaving BUILD). Weapons are never armed in mode 'editor' (no host), so
+  raw D-pad ↓ does not fight the weapon wheel.
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
@@ -617,10 +636,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   deck stays on that surface. Middle / two-finger drag grabs the ground (it follows the pointer).
 
 ## Follow-ups
-- **G06 left**: owners can add `setFrozen` / `setPose` / `scaled` / `rotated` / `object` to their SpawnHandles (types
-  augmented in editor/Placed.ts): live drags without respawns, real scaling (fleet cars, barrels X04, structures D03,
-  G04 crates and dumb cars are mine and not done). Pad "WHEEL hold = radial palette" is D-pad ↓ = next item; phones
-  have no box select / paint rows. Z12 `load: 'firstUse'` not declared (FeatureDef has no `load`). NPC / animal
+- **G06 left**: owners can add `setFrozen` / `setPose` / `setScale` / `bounds` / `scaled` / `rotated` / `object` to
+  their SpawnHandles (types augmented in editor/Placed.ts; G04 crates / dumb cars / ramps are the reference): asked T6
+  (V01 fleet cars) and T7 (X04 barrels) on 2026-12-16; D03 structures not asked. G04 crowds (`god.crowd*`, ambient
+  spots) still walk in BUILD. Z12 `load: 'firstUse'` not declared (FeatureDef has no `load`). NPC / animal
   spawnables walk around in BUILD (no bodies to freeze); kinematic AI bodies are not frozen. `scripts/scenarios/g06.mjs`
   not written (build-don't-test). G05's BrushCam could become an `EditorCamera` (exported) one day.
 - **G05 left**: X04 bullets (`npcs.personRay` / `peopleNear`) are not wrapped: guns don't hit painted people (wrap them in
