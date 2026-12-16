@@ -1436,6 +1436,30 @@ export class Sfx {
     return true;
   }
 
+  // T4 hook (F04): an incoming meteor's roar (centred, rises for `seconds`, cut at the impact: the blast boom takes
+  // over) and its sonic boom (a double crack + rumble tail). F11 may take both over.
+  meteorRoar(seconds: number, gain: number, big: number): void {
+    const v = this.voice('sfx', 8, null, { send: 0.3 });
+    if (!v) return;
+    this.count('meteorRoar');
+    const t = this.now + 0.01, d = v.out, a = CONFIG.audio.plane.boomLevel * clamp(gain, 0.05, 1.2);
+    this.noise(v, d, t, 'brown', 'lowpass', 80, 320 + 260 * big, 0.8, a * 0.9, seconds, 0.12);
+    this.noise(v, d, t, 'pink', 'bandpass', 260, 1400, 1.1, a * 0.3, seconds, 0.08);
+    this.osc(v, d, t, 'sine', 30, 46, seconds, a * 0.45 * (0.4 + big), seconds, 0.15);
+  }
+
+  meteorBoom(pos: Vec3Like, gain: number): void {
+    const v = this.voice('sfx', 9, pos, { send: 0.6, ref: 220, maxDist: CONFIG.audio.farMaxDistance * 1.5 });
+    if (!v) return;
+    this.count('meteorBoom');
+    const t = this.now + 0.005, d = v.out, a = CONFIG.audio.plane.bangLevel * clamp(gain, 0.1, 1.2);
+    for (const dt of [0, 0.12]) {
+      this.noise(v, d, t + dt, 'white', 'highpass', 900, 900, 0.7, a, 0.0005, 0.035);
+      this.thump(v, d, t + dt, a, 75, 30, 0.13);
+    }
+    this.noise(v, d, t + 0.06, 'brown', 'lowpass', 420, 90, 0.7, a * 0.6, 0.05, 1.3);
+  }
+
   // ─────────────────────────────── UI ───────────────────────────────
   ui(kind: 'click' | 'confirm' | 'back' | 'toggle'): void {
     const v = this.voice('ui', 9, null);

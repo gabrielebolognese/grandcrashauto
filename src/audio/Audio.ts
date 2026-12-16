@@ -161,6 +161,12 @@ export class Audio implements IAudio {
         });
       } else this.later(e.position, (p) => this.sfx?.bang(p, e.radius));
     });
+    // T4 hook (F04): meteors — the incoming roar and the sonic boom (distance-delayed), the airburst bang
+    ev.on('meteors.sfx', (e) => {
+      if (e.kind === 'roar') this.live()?.meteorRoar(e.seconds, e.gain, e.big);
+      else if (e.kind === 'boom') this.later(e.position, (p) => this.live()?.meteorBoom(p, e.gain), CONFIG.audio.farMaxDistance * 1.5);
+      else this.later(e.position, (p) => this.sfx?.bigBoom(p, e.radius, 'secondary'), CONFIG.audio.farMaxDistance * 1.5);
+    });
     ev.on('turbo', (e) => {
       this.turboEvt = e.on;
       const s = this.live();
