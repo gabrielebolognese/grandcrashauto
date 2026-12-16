@@ -723,3 +723,289 @@
     font-size: 10.5px;
   }
 }
+
+/* ── U02 slice C: layer strip + world-speed chip (left edge) ── */
+.nm-layers {
+  position: absolute;
+  left: var(--gl);
+  top: calc(var(--gt) + 64px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+.nm-chip {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px 0 8px;
+  border-radius: 16px;
+  font: 800 11.5px/1 var(--font);
+  letter-spacing: 0.03em;
+  color: var(--c-ink);
+  background: var(--glass-strong);
+  box-shadow: 0 2px 0 rgba(34, 48, 77, 0.16), var(--shadow-sm);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  transition: opacity 0.2s, transform 0.12s var(--ease-out), background 0.2s;
+  outline: none;
+}
+.nm-chip:active {
+  transform: scale(0.94);
+}
+.nm-chip:focus-visible {
+  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--c-sea);
+}
+.nm-chip.off {
+  opacity: 0.45;
+  filter: grayscale(0.8);
+}
+.nm-chip-ic {
+  font-size: 14px;
+}
+.nm-chip-k {
+  min-width: 1.5em;
+  height: 1.5em;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 5px;
+  font: 800 9.5px/1 var(--font);
+  color: var(--c-ink-soft);
+  background: rgba(34, 48, 77, 0.08);
+}
+.nm-time {
+  color: #fff;
+  background: linear-gradient(180deg, #4fbad3, var(--c-sea));
+  box-shadow: 0 2px 0 var(--c-deep), var(--shadow-sm);
+  padding: 0 12px;
+}
+.nm-time.on {
+  background: linear-gradient(180deg, #8a86b0, #5d5a85);
+  box-shadow: 0 2px 0 #3d3a63, var(--shadow-sm);
+}
+.nav-map.picking .nm-layers .nm-layer,
+.nav-map.searching .nm-layers .nm-layer {
+  opacity: 0.25;
+}
+
+/* ── search (top centre) ── */
+.nm-search {
+  position: absolute;
+  left: 50%;
+  top: var(--gt);
+  transform: translate(-50%, -12px);
+  width: min(440px, calc(100vw - 260px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s, transform 0.18s var(--ease-out), visibility 0s linear 0.18s;
+  z-index: 3;
+}
+.nav-map.searching .nm-search {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+  transition: opacity 0.18s, transform 0.18s var(--ease-out);
+}
+.nm-search-in {
+  appearance: none;
+  border: 0;
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font: 700 15px/1 var(--font);
+  color: var(--c-ink);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: inset 0 0 0 2px rgba(42, 163, 196, 0.5);
+  outline: none;
+}
+.nm-sres {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.nm-sres:empty {
+  display: none;
+}
+.nm-sres-i {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--c-ink);
+  background: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.nm-sres-i.focus,
+.nm-sres-i:hover {
+  background: var(--c-butter);
+}
+.nm-sres-ic {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  border-radius: 50%;
+  background: #fffaf1;
+}
+.nm-sres-none {
+  padding: 8px 10px;
+  font: 700 12px/1 var(--font);
+  color: var(--c-ink-soft);
+}
+
+/* ── pick banner (top centre) ── */
+.nm-banner {
+  position: absolute;
+  left: 50%;
+  top: var(--gt);
+  transform: translate(-50%, -16px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 240px);
+  padding: 8px 8px 8px 14px;
+  border-radius: 18px;
+  color: #fff;
+  background: linear-gradient(180deg, rgba(40, 30, 52, 0.92), rgba(24, 18, 34, 0.94));
+  box-shadow: 0 0 0 2px #ff4d3d, 0 8px 22px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.25s var(--ease-back), visibility 0s linear 0.2s;
+  z-index: 4;
+}
+.nav-map.picking .nm-banner {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+  transition: opacity 0.2s, transform 0.25s var(--ease-back);
+}
+.nm-banner-ic {
+  font-size: 22px;
+  animation: nm-banner-bob 1.4s ease-in-out infinite;
+}
+@keyframes nm-banner-bob {
+  50% {
+    transform: translateY(-2px) scale(1.08);
+  }
+}
+.nm-banner-t {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.nm-banner-n {
+  font: 900 14px/1.1 var(--font);
+  letter-spacing: 0.02em;
+}
+.nm-banner-h {
+  font: 600 11px/1.2 var(--font);
+  opacity: 0.8;
+}
+.nm-banner .btn {
+  min-height: 36px;
+  padding: 0 0.9em;
+  font-size: 11.5px;
+  flex: none;
+}
+.nm-banner .btn[disabled] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.nav-map.picking .nm-places,
+.nav-map.picking .nm-hint {
+  opacity: 0.35;
+}
+.nav-map.picking .nm-canvas {
+  cursor: crosshair;
+}
+
+/* ── the live card's close button ── */
+.nm-sky .nm-card-x {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 30px;
+  height: 30px;
+  box-shadow: var(--shadow-sm);
+}
+.nm-sky .nm-card-x .nv-ic {
+  width: 14px;
+  height: 14px;
+}
+.nm-sky .nm-card-t {
+  padding-right: 30px;
+}
+
+/* ── the HUD under the map while it is open: toasts come over it, SHOOT DOWN marks / the weapon wheel stay under ── */
+#ui-root.nav-map-open .toasts {
+  z-index: 18;
+  top: calc(var(--gt) + 60px);
+}
+#ui-root.nav-map-open .sd-mark,
+#ui-root.nav-map-open .sd-radio,
+#ui-root.nav-map-open .sd-cap,
+#ui-root.nav-map-open .sd-bars,
+#ui-root.nav-map-open .wpn-wheel {
+  visibility: hidden !important;
+}
+
+@media (max-height: 500px), (max-width: 760px) {
+  .nm-layers {
+    top: calc(var(--gt) + 56px);
+    gap: 5px;
+  }
+  .nm-chip {
+    min-height: 30px;
+    padding: 0 8px;
+  }
+  .nm-chip-l,
+  .nm-chip-k {
+    display: none;
+  }
+  .nm-time {
+    padding: 0 9px;
+    font-size: 10.5px;
+  }
+  .nm-search {
+    width: min(420px, calc(100vw - 200px));
+  }
+  .nm-banner {
+    max-width: calc(100vw - 150px);
+    gap: 8px;
+  }
+  .nm-banner-h {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .nm-chip-k {
+    display: none;
+  }
+}

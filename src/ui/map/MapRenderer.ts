@@ -5,7 +5,39 @@ import type { NavPoi } from '../../nav/pois';
 import type { DistrictId, RoadKind } from '../../world/types';
 import { RING_COLORS, RING_WORDS } from '../../terrain/biomes/types';
 import { radiusAlong } from '../../terrain/gen/field';
+import { EVENT_STYLE, gatherMarkers, mapEvents, type MapEvent, type MapMarker } from './live';
 import type { TileCache } from './TileCache';
+
+/** U02 slice C · the map's layer switches (keys 1–6, chips along the top; saved). */
+export interface MapLayers {
+  places: boolean;
+  wonders: boolean;
+  roads: boolean;
+  air: boolean;
+  sea: boolean;
+  chaos: boolean;
+}
+export const LAYER_IDS: readonly (keyof MapLayers)[] = ['places', 'wonders', 'roads', 'air', 'sea', 'chaos'];
+
+/** Wonders layer = these place categories (the rest of the pins are the Places layer). */
+const WONDER_CATS = new Set(['wonder', 'tower', 'site', 'island', 'megastructure', 'landmark']);
+
+/** A drawn / picked polyline (ABSOLUTE). */
+export interface MapLine {
+  pts: { ax: number; az: number }[];
+}
+
+/** A plane cluster drawn this frame (tap = zoom in on it). */
+interface Cluster {
+  x: number;
+  y: number;
+  r: number;
+  n: number;
+  spread: number;
+}
+
+const PLANE_COL: Record<string, string> = { jumbo: '#ff7a6b', airliner: '#5cc8d6', bizjet: '#ffe39a', prop: '#9ee0c8' };
+const JET_COL = '#ff4fd8';
 
 const DISTRICT_TINT: Record<DistrictId, string> = {
   downtown: '#ece3ee',
@@ -60,6 +92,35 @@ export class MapRenderer {
   /** SHOOT picked: the turrets glow, a dashed line runs from each to the target plane — tap one to fire from it. */
   shootMode = false;
   private skyHits: { id: number; x: number; y: number }[] = [];
+  private skyHitN = 0;
+  // ── U02 slice C ──
+  layers: MapLayers = { places: true, wonders: true, roads: true, air: true, sea: true, chaos: true };
+  /** Phones / low quality: fewer plane glyphs (CONFIG.nav.mapSkyMaxPhone). */
+  phone = false;
+  /** The selected ship / vehicle marker (kind + id), null = none. */
+  markSelected: { kind: string; id: string } | null = null;
+  /** The drawn line (line card / pick-line draft), ABSOLUTE. */
+  line: MapLine | null = null;
+  /** Pick mode on screen: the centre reticle (pad / keyboard aim) + its colour. */
+  pickReticle: 'point' | 'line' | 'target' | null = null;
+  /** Planes / ships / rings counted in the last render (chrome + agent state). */
+  stats = { planes: 0, shown: 0, clusters: 0, ships: 0, rings: 0 };
+  private clusters: Cluster[] = [];
+  private clusterN = 0;
+  private markHits: { m: MapMarker; x: number; y: number }[] = [];
+  private markHitN = 0;
+  private markers: MapMarker[] = [];
+  private eventHits: { seq: number; x: number; y: number; r: number }[] = [];
+  private eventHitN = 0;
+  private eventList: MapEvent[] = [];
+  // pooled clustering buffers (grown on demand)
+  private px = new Float32Array(256);
+  private py = new Float32Array(256);
+  private pi = new Int32Array(256);
+  private nextI = new Int32Array(256);
+  private cellHead = new Int32Array(1024);
+  private cellCnt = new Int32Array(1024);
+  private glows = new Map<string, HTMLCanvasElement>();
   /** Player marker screen position from the last render (the screen positions a CSS pulse there). */
   playerX = -1e4;
   playerY = -1e4;
@@ -107,7 +168,8 @@ export class MapRenderer {
   hitSky(x: number, y: number): number | null {
     let best: number | null = null;
     let bd = 22;
-    for (const h of this.skyHits) {
+    for (let i = 0; i < this.skyHitN; i++) {
+      const h = this.skyHits[i];
       const d = Math.hypot(h.x - x, h.y - y);
       if (d < bd) {
         bd = d;
@@ -117,98 +179,646 @@ export class MapRenderer {
     return best;
   }
 
-  /** The perpetual sky traffic: plane glyphs along their heading (selectable), wrecks greyed out. */
-  private drawSky(): void {
-    const list = this.ctx.missiles?.sky ?? [];
-    this.skyHits.length = 0;
-    if (!list.length) return;
-    const g = this.g;
-    const tgt = this.shootMode ? list.find((q) => q.id === this.skySelected) : null;
-    if (tgt) {
-      const tx = this.sx(tgt.ax), ty = this.sy(tgt.az);
-      const pulse = 0.5 + 0.5 * Math.sin(this.t * 0.006);
-      for (const s of this.ctx.missiles?.sites ?? []) {
-        const x = this.sx(s.ax), y = this.sy(s.az);
-        g.save();
-        g.setLineDash([8, 7]);
-        g.strokeStyle = s.ready ? 'rgba(255,77,61,0.75)' : 'rgba(150,150,150,0.5)';
-        g.lineWidth = 2;
-        g.beginPath();
-        g.moveTo(x, y);
-        g.lineTo(tx, ty);
-        g.stroke();
-        g.setLineDash([]);
-        g.beginPath();
-        g.arc(x, y, 22 + 8 * pulse, 0, Math.PI * 2);
-        g.strokeStyle = s.ready ? '#ff4d3d' : '#888';
-        g.lineWidth = 4;
-        g.stroke();
-        g.font = `700 12px ${FONT}`;
-        g.textAlign = 'center';
-        g.textBaseline = 'top';
-        const label = `${s.kind} · ${s.ready}/${s.tubes} · ${(Math.hypot(s.ax - tgt.ax, s.az - tgt.az) / 1000).toFixed(1)} km`;
-        g.lineWidth = 4;
-        g.strokeStyle = 'rgba(0,0,0,0.7)';
-        g.strokeText(label, x, y + 34);
-        g.fillStyle = '#fff';
-        g.fillText(label, x, y + 34);
-        g.restore();
+  /** A plane cluster under (x, y): where to zoom (ABSOLUTE centre + px per metre), else null. */
+  hitCluster(x: number, y: number): { ax: number; az: number; ppm: number; n: number } | null {
+    let best: Cluster | null = null;
+    let bd = Infinity;
+    for (let i = 0; i < this.clusterN; i++) {
+      const c = this.clusters[i];
+      const d = Math.hypot(c.x - x, c.y - y);
+      if (d < c.r + 8 && d < bd) {
+        bd = d;
+        best = c;
       }
     }
-    const col: Record<string, string> = { jumbo: '#ff7a6b', airliner: '#5cc8d6', bizjet: '#ffe39a', prop: '#9ee0c8' };
-    for (const p of list) {
-      const x = this.sx(p.ax), y = this.sy(p.az);
-      if (x < -40 || y < -40 || x > this.W + 40 || y > this.H + 40) continue;
-      const sel = p.id === this.skySelected;
-      const s = p.type === 'jumbo' ? 1.25 : p.type === 'prop' ? 0.75 : 1;
+    if (!best) return null;
+    const k = Math.min(6, Math.max(2.2, 70 / Math.max(6, best.spread)));
+    return { ax: this.wx(best.x), az: this.wz(best.y), ppm: this.view.ppm * k, n: best.n };
+  }
+
+  /** A ship / vehicle marker under (x, y). */
+  hitMarker(x: number, y: number): MapMarker | null {
+    let best: MapMarker | null = null;
+    let bd = 24;
+    for (let i = 0; i < this.markHitN; i++) {
+      const h = this.markHits[i];
+      const d = Math.hypot(h.x - x, h.y - y);
+      if (d < bd) {
+        bd = d;
+        best = h.m;
+      }
+    }
+    return best;
+  }
+
+  /** An explosion ring under (x, y) (its centre within its radius, at least 30 px): its seq, else 0. */
+  hitEvent(x: number, y: number): number {
+    let best = 0;
+    let bd = Infinity;
+    for (let i = 0; i < this.eventHitN; i++) {
+      const h = this.eventHits[i];
+      const d = Math.hypot(h.x - x, h.y - y);
+      if (d < Math.max(30, h.r) && d < bd) {
+        bd = d;
+        best = h.seq;
+      }
+    }
+    return best;
+  }
+
+  private pushSkyHit(id: number, x: number, y: number): void {
+    let h = this.skyHits[this.skyHitN];
+    if (!h) this.skyHits[this.skyHitN] = h = { id, x, y };
+    h.id = id;
+    h.x = x;
+    h.y = y;
+    this.skyHitN++;
+  }
+
+  private grow(n: number): void {
+    if (this.px.length >= n) return;
+    const m = Math.max(n, this.px.length * 2);
+    this.px = new Float32Array(m);
+    this.py = new Float32Array(m);
+    this.pi = new Int32Array(m);
+    this.nextI = new Int32Array(m);
+  }
+
+  /**
+   * The busy skies (P04, every flight of every tier): planes on screen are bucketed into a screen grid; crowded cells
+   * become count bubbles (tap = zoom in), the rest are glyphs along their heading (dots + heading ticks when there are
+   * more than `mapGlyphMax`), at most `mapSkyMax` (phones `mapSkyMaxPhone`) drawn; the selected one is always drawn,
+   * with its route ahead. Wrecks are grey crosses.
+   */
+  private drawSky(): void {
+    this.skyHitN = 0;
+    this.clusterN = 0;
+    this.stats.planes = this.stats.shown = this.stats.clusters = 0;
+    const list = this.ctx.missiles?.sky ?? [];
+    if (!list.length) return;
+    const g = this.g;
+    const C = CONFIG.nav;
+    const tgt = this.shootMode ? list.find((q) => q.id === this.skySelected) : null;
+    if (tgt) this.drawShootLines(tgt.ax, tgt.az);
+    // 1. visible planes → screen positions
+    this.grow(list.length);
+    const W = this.W;
+    const H = this.H;
+    let n = 0;
+    let sel = -1;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const x = this.sx(p.ax);
+      const y = this.sy(p.az);
+      if (x < -30 || y < -30 || x > W + 30 || y > H + 30) continue;
+      if (p.id === this.skySelected) {
+        sel = i;
+        continue;
+      }
+      this.px[n] = x;
+      this.py[n] = y;
+      this.pi[n] = i;
+      n++;
+    }
+    this.stats.planes = n + (sel >= 0 ? 1 : 0);
+    if (!this.layers.air) {
+      if (sel >= 0) this.drawPlaneGlyph(list[sel], this.sx(list[sel].ax), this.sy(list[sel].az), true, true);
+      return;
+    }
+    // 2. grid clustering (cells grow when there are more planes than the cap)
+    const cap = Math.max(20, this.phone ? C.mapSkyMaxPhone ?? 150 : C.mapSkyMax ?? 400);
+    const cell = Math.max(16, (C.mapClusterPx ?? 46) * (n > cap ? Math.sqrt(n / cap) : 1));
+    const cols = Math.ceil((W + 60) / cell) + 1;
+    const rows = Math.ceil((H + 60) / cell) + 1;
+    const cells = cols * rows;
+    if (this.cellHead.length < cells) {
+      this.cellHead = new Int32Array(cells * 2);
+      this.cellCnt = new Int32Array(cells * 2);
+    }
+    const head = this.cellHead;
+    const cnt = this.cellCnt;
+    head.fill(-1, 0, cells);
+    cnt.fill(0, 0, cells);
+    for (let k = 0; k < n; k++) {
+      const c = Math.floor((this.px[k] + 30) / cell) + Math.floor((this.py[k] + 30) / cell) * cols;
+      this.nextI[k] = head[c];
+      head[c] = k;
+      cnt[c]++;
+    }
+    const crowd = n > cap ? 2 : 3;
+    // 3. singles first (counted), clusters after
+    let singles = 0;
+    for (let c = 0; c < cells; c++) if (cnt[c] > 0 && cnt[c] < crowd) singles += cnt[c];
+    const glyphs = singles <= (C.mapGlyphMax ?? 90);
+    const labels = this.view.ppm > 0.06;
+    let labelN = 0;
+    if (!glyphs) {
+      // dots + heading ticks, batched by colour (one path per colour + one for the ticks)
+      for (const col of ['#5cc8d6', '#ff7a6b', '#ffe39a', '#9ee0c8', JET_COL, '#7d7f86']) {
+        g.beginPath();
+        let any = false;
+        for (let c = 0; c < cells; c++) {
+          if (cnt[c] === 0 || cnt[c] >= crowd) continue;
+          for (let k = head[c]; k >= 0; k = this.nextI[k]) {
+            const p = list[this.pi[k]];
+            if ((p.hit ? '#7d7f86' : PLANE_COL[p.type] ?? JET_COL) !== col) continue;
+            g.moveTo(this.px[k] + 3.2, this.py[k]);
+            g.arc(this.px[k], this.py[k], 3.2, 0, Math.PI * 2);
+            any = true;
+          }
+        }
+        if (!any) continue;
+        g.fillStyle = col;
+        g.fill();
+        g.lineWidth = 1.2;
+        g.strokeStyle = '#1b2030';
+        g.stroke();
+      }
+      g.beginPath();
+      for (let c = 0; c < cells; c++) {
+        if (cnt[c] === 0 || cnt[c] >= crowd) continue;
+        for (let k = head[c]; k >= 0; k = this.nextI[k]) {
+          const p = list[this.pi[k]];
+          if (p.hit) continue;
+          const a = (p.heading * Math.PI) / 180;
+          g.moveTo(this.px[k] + Math.sin(a) * 3.5, this.py[k] - Math.cos(a) * 3.5);
+          g.lineTo(this.px[k] + Math.sin(a) * 10, this.py[k] - Math.cos(a) * 10);
+        }
+      }
+      g.lineWidth = 1.6;
+      g.strokeStyle = 'rgba(255,255,255,0.9)';
+      g.stroke();
+    }
+    for (let c = 0; c < cells; c++) {
+      if (cnt[c] === 0) continue;
+      if (cnt[c] < crowd) {
+        for (let k = head[c]; k >= 0; k = this.nextI[k]) {
+          const p = list[this.pi[k]];
+          if (glyphs) this.drawPlaneGlyph(p, this.px[k], this.py[k], false, labels && labelN++ < 40);
+          if (!p.hit) this.pushSkyHit(p.id, this.px[k], this.py[k]);
+          this.stats.shown++;
+        }
+        continue;
+      }
+      // a cluster: count bubble at the members' centroid
+      let sx = 0;
+      let sy = 0;
+      for (let k = head[c]; k >= 0; k = this.nextI[k]) {
+        sx += this.px[k];
+        sy += this.py[k];
+      }
+      const m = cnt[c];
+      const cx = sx / m;
+      const cy = sy / m;
+      let spread = 0;
+      for (let k = head[c]; k >= 0; k = this.nextI[k]) spread = Math.max(spread, Math.hypot(this.px[k] - cx, this.py[k] - cy));
+      const r = 12 + Math.min(10, 3 * Math.log2(m));
+      let cl = this.clusters[this.clusterN];
+      if (!cl) this.clusters[this.clusterN] = cl = { x: 0, y: 0, r: 0, n: 0, spread: 0 };
+      cl.x = cx;
+      cl.y = cy;
+      cl.r = r;
+      cl.n = m;
+      cl.spread = spread;
+      this.clusterN++;
+    }
+    // bubbles on top of the singles
+    if (this.clusterN) {
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      for (let i = 0; i < this.clusterN; i++) {
+        const cl = this.clusters[i];
+        g.beginPath();
+        g.arc(cl.x, cl.y + 2, cl.r + 1, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(10,16,30,0.28)';
+        g.fill();
+        g.beginPath();
+        g.arc(cl.x, cl.y, cl.r, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(28,40,66,0.9)';
+        g.fill();
+        g.lineWidth = 2.5;
+        g.strokeStyle = '#8fd0ec';
+        g.stroke();
+        g.font = `900 ${cl.n >= 100 ? 10.5 : 12}px ${FONT}`;
+        g.fillStyle = '#fff';
+        g.fillText(`✈${cl.n}`, cl.x, cl.y + 0.5);
+      }
+      this.stats.clusters = this.clusterN;
+    }
+    // the selected plane on top, with its route ahead (P04 skyTraffic.route)
+    if (sel >= 0) {
+      const p = list[sel];
+      const x = this.sx(p.ax);
+      const y = this.sy(p.az);
+      this.drawSkyRoute(p.id, x, y);
+      this.drawPlaneGlyph(p, x, y, true, true);
+      if (!p.hit) this.pushSkyHit(p.id, x, y);
+    }
+  }
+
+  /** The selected flight's route ahead to its destination (dashed, a ring at the end). */
+  private drawSkyRoute(id: number, x: number, y: number): void {
+    let r: [number, number][] = [];
+    try {
+      r = this.ctx.skyTraffic?.route(id) ?? [];
+    } catch {
+      r = [];
+    }
+    if (r.length < 2) return;
+    const g = this.g;
+    g.save();
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let i = 1; i < r.length; i++) g.lineTo(this.sx(r[i][0]), this.sy(r[i][1]));
+    g.setLineDash([10, 8]);
+    g.lineWidth = 2.5;
+    g.strokeStyle = 'rgba(255,255,255,0.85)';
+    g.stroke();
+    g.setLineDash([]);
+    const e = r[r.length - 1];
+    g.beginPath();
+    g.arc(this.sx(e[0]), this.sy(e[1]), 7, 0, Math.PI * 2);
+    g.lineWidth = 3;
+    g.strokeStyle = '#ff7a6b';
+    g.stroke();
+    g.restore();
+  }
+
+  /** SHOOT picked: each turret glows, a dashed line runs from it to the target plane. */
+  private drawShootLines(tax: number, taz: number): void {
+    const g = this.g;
+    const tx = this.sx(tax);
+    const ty = this.sy(taz);
+    const pulse = 0.5 + 0.5 * Math.sin(this.t * 0.006);
+    for (const s of this.ctx.missiles?.sites ?? []) {
+      const x = this.sx(s.ax);
+      const y = this.sy(s.az);
+      g.save();
+      g.setLineDash([8, 7]);
+      g.strokeStyle = s.ready ? 'rgba(255,77,61,0.75)' : 'rgba(150,150,150,0.5)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(tx, ty);
+      g.stroke();
+      g.setLineDash([]);
+      g.beginPath();
+      g.arc(x, y, 22 + 8 * pulse, 0, Math.PI * 2);
+      g.strokeStyle = s.ready ? '#ff4d3d' : '#888';
+      g.lineWidth = 4;
+      g.stroke();
+      g.font = `700 12px ${FONT}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'top';
+      const label = `${s.kind} · ${s.ready}/${s.tubes} · ${(Math.hypot(s.ax - tax, s.az - taz) / 1000).toFixed(1)} km`;
+      g.lineWidth = 4;
+      g.strokeStyle = 'rgba(0,0,0,0.7)';
+      g.strokeText(label, x, y + 34);
+      g.fillStyle = '#fff';
+      g.fillText(label, x, y + 34);
+      g.restore();
+    }
+  }
+
+  private drawPlaneGlyph(p: { id: number; type: string; name: string; heading: number; alt: number; hit: boolean }, x: number, y: number, sel: boolean, label: boolean): void {
+    const g = this.g;
+    const s = p.type === 'jumbo' ? 1.25 : p.type === 'prop' ? 0.75 : 1;
+    g.save();
+    g.translate(x, y);
+    if (sel) {
+      g.beginPath();
+      g.arc(0, 0, 18, 0, Math.PI * 2);
+      g.strokeStyle = '#ff4d3d';
+      g.lineWidth = 3;
+      g.stroke();
+    }
+    g.rotate((p.heading * Math.PI) / 180);
+    g.scale(s, s);
+    g.beginPath();
+    g.moveTo(0, -11);
+    g.lineTo(2.2, -3);
+    g.lineTo(11, 2);
+    g.lineTo(11, 4.5);
+    g.lineTo(2.2, 2);
+    g.lineTo(1.6, 8);
+    g.lineTo(5, 10.5);
+    g.lineTo(5, 12);
+    g.lineTo(0, 10.8);
+    g.lineTo(-5, 12);
+    g.lineTo(-5, 10.5);
+    g.lineTo(-1.6, 8);
+    g.lineTo(-2.2, 2);
+    g.lineTo(-11, 4.5);
+    g.lineTo(-11, 2);
+    g.lineTo(-2.2, -3);
+    g.closePath();
+    g.fillStyle = p.hit ? '#7d7f86' : PLANE_COL[p.type] ?? JET_COL;
+    g.strokeStyle = '#1b2030';
+    g.lineWidth = 2;
+    g.stroke();
+    g.fill();
+    g.restore();
+    if (sel || label) {
+      g.font = `600 11px ${FONT}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'top';
+      g.lineWidth = 3;
+      g.strokeStyle = 'rgba(0,0,0,0.6)';
+      const t = p.hit ? '✖ shot down' : `${p.name.split(' · ')[0]} · ${Math.round(p.alt)} m`;
+      g.strokeText(t, x, y + 14);
+      g.fillStyle = '#fff';
+      g.fillText(t, x, y + 14);
+    }
+  }
+
+  // ─────────────────────────────── U02 slice C · sea layer (ships) ───────────────────────────────
+  /** Ships (SH01) and other registered movers: hull glyphs along their heading with a wake, sized by length. */
+  private drawMarkers(): void {
+    this.markHitN = 0;
+    this.stats.ships = 0;
+    const list = gatherMarkers(this.ctx, this.markers);
+    if (!list.length) return;
+    const g = this.g;
+    const ppm = this.view.ppm;
+    const labels = ppm > 0.03;
+    for (const m of list) {
+      if (m.kind === 'ship' && !this.layers.sea) continue;
+      const x = this.sx(m.ax);
+      const y = this.sy(m.az);
+      if (x < -60 || y < -60 || x > this.W + 60 || y > this.H + 60) continue;
+      this.stats.ships++;
+      const sel = !!this.markSelected && this.markSelected.kind === m.kind && this.markSelected.id === m.id;
+      const len = Math.min(90, Math.max(m.kind === 'ship' ? 14 : 9, (m.length ?? 40) * ppm));
+      const wid = Math.max(5, len * 0.24);
       g.save();
       g.translate(x, y);
+      g.rotate((m.heading * Math.PI) / 180);
+      // wake: a V behind the stern, longer with speed
+      const sp = Math.max(0, m.speed ?? 6);
+      if (!m.hit && sp > 0.5) {
+        const wl = len * 0.5 + Math.min(40, sp * 2.2);
+        g.beginPath();
+        g.moveTo(-wid * 0.4, len * 0.45);
+        g.lineTo(-wid * 1.6, len * 0.45 + wl);
+        g.moveTo(wid * 0.4, len * 0.45);
+        g.lineTo(wid * 1.6, len * 0.45 + wl);
+        g.strokeStyle = 'rgba(255,255,255,0.55)';
+        g.lineWidth = 2;
+        g.stroke();
+      }
       if (sel) {
         g.beginPath();
-        g.arc(0, 0, 18, 0, Math.PI * 2);
+        g.arc(0, 0, len * 0.6 + 8, 0, Math.PI * 2);
         g.strokeStyle = '#ff4d3d';
         g.lineWidth = 3;
         g.stroke();
       }
-      g.rotate((p.heading * Math.PI) / 180);
-      g.scale(s, s);
+      // hull: pointed bow at -y (north = heading 0)
       g.beginPath();
-      g.moveTo(0, -11);
-      g.lineTo(2.2, -3);
-      g.lineTo(11, 2);
-      g.lineTo(11, 4.5);
-      g.lineTo(2.2, 2);
-      g.lineTo(1.6, 8);
-      g.lineTo(5, 10.5);
-      g.lineTo(5, 12);
-      g.lineTo(0, 10.8);
-      g.lineTo(-5, 12);
-      g.lineTo(-5, 10.5);
-      g.lineTo(-1.6, 8);
-      g.lineTo(-2.2, 2);
-      g.lineTo(-11, 4.5);
-      g.lineTo(-11, 2);
-      g.lineTo(-2.2, -3);
+      g.moveTo(0, -len / 2);
+      g.quadraticCurveTo(wid / 2, -len * 0.25, wid / 2, 0);
+      g.lineTo(wid / 2, len * 0.42);
+      g.lineTo(wid * 0.35, len / 2);
+      g.lineTo(-wid * 0.35, len / 2);
+      g.lineTo(-wid / 2, len * 0.42);
+      g.lineTo(-wid / 2, 0);
+      g.quadraticCurveTo(-wid / 2, -len * 0.25, 0, -len / 2);
       g.closePath();
-      g.fillStyle = p.hit ? '#7d7f86' : col[p.type] ?? '#fff';
+      g.fillStyle = m.hit ? '#6f7480' : m.color ?? '#f4f6fa';
       g.strokeStyle = '#1b2030';
       g.lineWidth = 2;
       g.stroke();
       g.fill();
+      // bridge block
+      g.fillStyle = m.hit ? '#555' : '#22304d';
+      g.fillRect(-wid * 0.28, len * 0.18, wid * 0.56, Math.max(2, len * 0.12));
       g.restore();
-      if (sel || this.view.ppm > 0.06) {
-        g.font = `600 11px ${FONT}`;
+      if (sel || labels) {
+        g.font = `700 11px ${FONT}`;
         g.textAlign = 'center';
         g.textBaseline = 'top';
         g.lineWidth = 3;
         g.strokeStyle = 'rgba(0,0,0,0.6)';
-        const t = p.hit ? '✖ shot down' : `${p.name.split(' · ')[0]} · ${Math.round(p.alt)} m`;
-        g.strokeText(t, x, y + 14);
+        const t = m.hit ? `✖ ${m.name}` : m.name;
+        g.strokeText(t, x, y + len * 0.5 + 6);
         g.fillStyle = '#fff';
-        g.fillText(t, x, y + 14);
+        g.fillText(t, x, y + len * 0.5 + 6);
       }
-      if (!p.hit) this.skyHits.push({ id: p.id, x, y });
+      if (!m.hit) {
+        let h = this.markHits[this.markHitN];
+        if (!h) this.markHits[this.markHitN] = h = { m, x, y };
+        h.m = m;
+        h.x = x;
+        h.y = y;
+        this.markHitN++;
+      }
     }
+  }
+
+  // ─────────────────────────────── U02 slice C · live chaos layer ───────────────────────────────
+  /** A soft radial glow sprite per colour (built once). */
+  private glow(color: string): HTMLCanvasElement {
+    let c = this.glows.get(color);
+    if (c) return c;
+    c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const cg = c.getContext('2d')!;
+    const gr = cg.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, color);
+    gr.addColorStop(0.35, color + 'aa');
+    gr.addColorStop(1, color + '00');
+    cg.fillStyle = gr;
+    cg.fillRect(0, 0, 64, 64);
+    this.glows.set(color, c);
+    return c;
+  }
+
+  /**
+   * Every explosion of the world as an expanding ring in real time (scaled by its radius, coloured by kind: fire
+   * orange, nuke white, chain-reaction red pulses, meteors violet, plane crashes red); older ones stay as faded scars
+   * for `mapEventKeep` s; persistent marks (burning sites, countdowns, incoming meteors) glow with their label.
+   */
+  private drawEvents(): void {
+    this.eventHitN = 0;
+    this.stats.rings = 0;
+    if (!this.layers.chaos) return;
+    const list = mapEvents.list(this.eventList);
+    if (!list.length) return;
+    const g = this.g;
+    const now = mapEvents.now();
+    const ppm = this.view.ppm;
+    g.save();
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (let i = list.length - 1; i >= 0; i--) {
+      const e = list[i];
+      const x = this.sx(e.ax);
+      const y = this.sy(e.az);
+      if (x < -240 || y < -240 || x > this.W + 240 || y > this.H + 240) continue;
+      const st = EVENT_STYLE[e.kind] ?? EVENT_STYLE.blast;
+      const age = now - e.t0;
+      const base = Math.max(8, e.r * ppm);
+      let hitR = 18;
+      if (e.glow) {
+        // persistent mark: a pulsing glow + its label (countdown, "burning")
+        const pulse = 0.75 + 0.25 * Math.sin(now * 5 + e.seq);
+        const s = Math.min(160, Math.max(26, base * 2.2)) * pulse;
+        g.globalAlpha = 0.85;
+        g.drawImage(this.glow(st.color), x - s / 2, y - s / 2, s, s);
+        g.globalAlpha = 1;
+        g.font = `${14}px ${FONT}`;
+        g.fillText(st.icon, x, y);
+        if (e.label) this.tag(e.label, x, y - Math.max(16, s * 0.32) - 8, st.color);
+        hitR = Math.max(22, s * 0.4);
+      } else if (age < e.life) {
+        const k = age / e.life;
+        const ease = 1 - Math.pow(1 - k, 3);
+        const rad = base * (0.25 + 0.95 * ease) + 34 * ease;
+        const a = Math.pow(1 - k, 1.4);
+        // flash fill in the first instant
+        if (k < 0.12) {
+          const s = rad * 2.6;
+          g.globalAlpha = (1 - k / 0.12) * 0.9;
+          g.drawImage(this.glow(st.color), x - s / 2, y - s / 2, s, s);
+        }
+        const rings = e.kind === 'chain' ? 3 : e.kind === 'nuke' ? 2 : 1;
+        for (let j = 0; j < rings; j++) {
+          const kk = e.kind === 'chain' ? (k * 3 + j / rings) % 1 : k;
+          const rr = e.kind === 'chain' ? base * 0.4 + (base * 0.9 + 26) * kk : j === 0 ? rad : rad * 0.62;
+          const aa = e.kind === 'chain' ? (1 - kk) * a : a * (j === 0 ? 1 : 0.6);
+          g.globalAlpha = Math.max(0, aa);
+          g.beginPath();
+          g.arc(x, y, Math.max(2, rr), 0, Math.PI * 2);
+          g.lineWidth = e.kind === 'nuke' ? 4.5 - 3 * k : 3.5 - 2.4 * k;
+          g.strokeStyle = e.kind === 'nuke' && j === 1 ? '#8fe9ff' : st.color;
+          g.stroke();
+        }
+        g.globalAlpha = Math.min(1, a * 1.4);
+        g.beginPath();
+        g.arc(x, y, 4, 0, Math.PI * 2);
+        g.fillStyle = st.color;
+        g.fill();
+        if (k < 0.6) {
+          g.font = `${16}px ${FONT}`;
+          g.fillText(st.icon, x, y - 15);
+        }
+        if (e.label && k < 0.8) this.tag(e.label, x, y + Math.min(rad, 60) + 12, st.color);
+        g.globalAlpha = 1;
+        hitR = rad;
+        this.stats.rings++;
+      } else {
+        // a scar: what happened here recently
+        g.globalAlpha = 0.5;
+        g.beginPath();
+        g.arc(x, y, Math.max(5, Math.min(base, 40)), 0, Math.PI * 2);
+        g.fillStyle = 'rgba(34,24,30,0.35)';
+        g.fill();
+        g.lineWidth = 1.5;
+        g.strokeStyle = st.color;
+        g.stroke();
+        g.font = `${11}px ${FONT}`;
+        g.fillText(st.icon, x, y);
+        g.globalAlpha = 1;
+      }
+      let h = this.eventHits[this.eventHitN];
+      if (!h) this.eventHits[this.eventHitN] = h = { seq: 0, x: 0, y: 0, r: 0 };
+      h.seq = e.seq;
+      h.x = x;
+      h.y = y;
+      h.r = hitR;
+      this.eventHitN++;
+    }
+    g.restore();
+  }
+
+  /** A small dark pill with coloured text (ring labels, countdowns). */
+  private tag(text: string, x: number, y: number, color: string): void {
+    const g = this.g;
+    g.font = `800 11px ${FONT}`;
+    const w = g.measureText(text).width + 12;
+    g.fillStyle = 'rgba(16,22,38,0.78)';
+    roundRect(g, x - w / 2, y - 9, w, 18, 9);
+    g.fill();
+    g.fillStyle = color === '#ffffff' ? '#fff' : color;
+    g.fillText(text, x, y + 0.5);
+  }
+
+  // ─────────────────────────────── U02 slice C · drawn lines + pick reticle ───────────────────────────────
+  private drawLine(): void {
+    const L = this.line;
+    if (!L || L.pts.length < 1) return;
+    const g = this.g;
+    const pts = L.pts;
+    g.save();
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(this.sx(pts[0].ax), this.sy(pts[0].az));
+    for (let i = 1; i < pts.length; i++) g.lineTo(this.sx(pts[i].ax), this.sy(pts[i].az));
+    g.lineWidth = 11;
+    g.strokeStyle = 'rgba(255,77,61,0.28)';
+    g.stroke();
+    g.setLineDash([14, 9]);
+    g.lineDashOffset = -(this.t * 0.03) % 23;
+    g.lineWidth = 4;
+    g.strokeStyle = '#ff4d3d';
+    g.stroke();
+    g.setLineDash([]);
+    // start dot, end arrow
+    const a = pts[0];
+    g.beginPath();
+    g.arc(this.sx(a.ax), this.sy(a.az), 7, 0, Math.PI * 2);
+    g.fillStyle = '#fff';
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = '#ff4d3d';
+    g.stroke();
+    if (pts.length >= 2) {
+      const b = pts[pts.length - 1];
+      const c = pts[pts.length - 2];
+      const bx = this.sx(b.ax);
+      const by = this.sy(b.az);
+      const ang = Math.atan2(by - this.sy(c.az), bx - this.sx(c.ax));
+      g.translate(bx, by);
+      g.rotate(ang);
+      g.beginPath();
+      g.moveTo(10, 0);
+      g.lineTo(-8, 8);
+      g.lineTo(-4, 0);
+      g.lineTo(-8, -8);
+      g.closePath();
+      g.fillStyle = '#ff4d3d';
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = '#fff';
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  private drawReticle(): void {
+    if (!this.pickReticle) return;
+    const g = this.g;
+    const x = this.W / 2;
+    const y = this.H / 2;
+    const pulse = 0.5 + 0.5 * Math.sin(this.t * 0.008);
+    g.save();
+    g.strokeStyle = '#ff4d3d';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(x, y, 14 + 4 * pulse, 0, Math.PI * 2);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x - 26, y);
+    g.lineTo(x - 9, y);
+    g.moveTo(x + 9, y);
+    g.lineTo(x + 26, y);
+    g.moveTo(x, y - 26);
+    g.lineTo(x, y - 9);
+    g.moveTo(x, y + 9);
+    g.lineTo(x, y + 26);
+    g.stroke();
+    g.restore();
   }
 
   hitPoi(x: number, y: number): NavPoi | null {
@@ -238,12 +848,16 @@ export class MapRenderer {
     this.drawRings();
     this.drawCity();
     this.drawAirport();
-    this.drawGraphHighways();
+    if (this.layers.roads) this.drawGraphHighways();
     this.drawRoute();
-    this.drawCrowds();
+    if (this.layers.places) this.drawCrowds();
+    this.drawEvents();
+    this.drawMarkers();
     this.drawPois();
     this.drawSky();
+    this.drawLine();
     this.drawPlayer();
+    this.drawReticle();
   }
 
   // ─────────────────────────────── tiles ───────────────────────────────
@@ -444,7 +1058,7 @@ export class MapRenderer {
   private citySig(): string {
     const d = this.ctx.world?.data;
     if (!d) return 'none';
-    return `${d.seed}|${d.roads?.edges?.length ?? 0}|${d.buildings?.length ?? 0}|${d.wanderAreas?.length ?? 0}|${d.districtGrid?.length ?? 0}`;
+    return `${d.seed}|${d.roads?.edges?.length ?? 0}|${d.buildings?.length ?? 0}|${d.wanderAreas?.length ?? 0}|${d.districtGrid?.length ?? 0}|${this.layers.roads ? 1 : 0}`;
   }
 
   private drawCity(): void {
@@ -538,8 +1152,8 @@ export class MapRenderer {
         }
       }
     }
-    // roads: casing then fill, by kind order
-    const edges = d.roads?.edges ?? [];
+    // roads: casing then fill, by kind order (U02: the Roads layer switch)
+    const edges = this.layers.roads ? d.roads?.edges ?? [] : [];
     if (!edges.length) return;
     const px = k / Math.max(1e-6, cssK); // canvas px per CSS px
     g.lineCap = 'round';
@@ -765,12 +1379,15 @@ export class MapRenderer {
     g.textBaseline = 'middle';
     // the selected / destination last (on top)
     const sorted = [...list].sort((a, b) => rank(a, this.selected, dest) - rank(b, this.selected, dest));
+    const lay = this.layers;
     for (const p of sorted) {
       const x = this.sx(p.ax);
       const y = this.sy(p.az);
       if (x < -40 || y < -40 || x > this.W + 40 || y > this.H + 40) continue;
       const sel = p === this.selected;
       const isDest = !!dest && p.id === dest.id;
+      // U02 slice C: the Places / Wonders layer switches (the pin, the selection and the destination always show)
+      if (!sel && !isDest && p.source !== 'pin' && !(WONDER_CATS.has(p.cat ?? '') ? lay.wonders : lay.places)) continue;
       const place = p.source === 'place' || p.source === 'pin';
       const r = sel ? 19 : isDest ? 17 : far ? (place ? 11 : p.discovered ? 10 : 6) : 14;
       if (far && !place && !p.discovered && !sel && !isDest) {

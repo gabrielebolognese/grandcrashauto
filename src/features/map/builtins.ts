@@ -6,6 +6,9 @@
  *  - place / ground: 🛫 Take off here (airports, asked by T5: replaces the S02-b pill), ☄️ Meteor here, ☢️ Nuke here.
  *  - plane (sky traffic, migrated from the old sky card): 🎯 Shoot (pick a turret), ✈ Shoot down (T7 P02),
  *    💥 Ram it + 👁 Watch it (while flying), ☄️ Meteor it, ☢️ Nuke.
+ *  - ship (SH01 markers): ☄️ Meteor it, ☢️ Nuke it (+ teleport commands).
+ *  - line (right-drag / long-press + drag, `map line …`): ☄️ Meteor rain walks down it, ✈ Strafe run lines a jet up
+ *    on it (P06 bomber run, X06 laser register theirs).
  * Adapters over other lanes' public APIs (airports, missiles, meteors) live here until their owners register their
  * own: an owner registering the same id makes a duplicate (boot error), so move it, don't copy it.
  */
@@ -13,6 +16,7 @@ import * as THREE from 'three';
 import type { GameContext, SkyPlaneInfo } from '../../game/contracts';
 import type { Nav } from '../../nav/Nav';
 import { registerMapAction, type MapTarget } from '../../ui/map/actions';
+import { lineLength, pointAlong } from '../../ui/map/pick';
 
 const FEATURE = 'map';
 const nav = (ctx: GameContext) => ctx.nav as unknown as Nav;
@@ -46,7 +50,7 @@ for (const [id, agl, label, aliases] of TELEPORTS) {
     id,
     label,
     icon: '🌀',
-    targets: ['place', 'ground'],
+    targets: ['place', 'ground', 'ship'],
     feature: FEATURE,
     order: 1,
     inCard: false,
@@ -100,9 +104,9 @@ registerMapAction({
 
 registerMapAction({
   id: 'meteor.here',
-  label: 'Meteor here',
+  label: (t) => (t.kind === 'ship' ? 'Meteor it' : 'Meteor here'),
   icon: '☄️',
-  targets: ['ground', 'place'],
+  targets: ['ground', 'place', 'ship'],
   feature: FEATURE,
   order: 20,
   tone: 'danger',
@@ -123,9 +127,9 @@ registerMapAction({
 
 registerMapAction({
   id: 'nuke.here',
-  label: 'Nuke here',
+  label: (t) => (t.kind === 'ship' ? 'Nuke it' : 'Nuke here'),
   icon: '☢️',
-  targets: ['ground', 'place'],
+  targets: ['ground', 'place', 'ship'],
   feature: FEATURE,
   order: 30,
   tone: 'ghost',
@@ -256,4 +260,74 @@ registerMapAction({
   doc: 'the nuke turret fires at that plane (C / NUKE CAM rides it)',
   when: (t, ctx) => !!ctx.missiles && !!skyPlane(t, ctx),
   run: (t, ctx) => ctx.missiles?.nuke(Number(t.id)) ?? 'error: no missiles',
+});
+
+// ─────────────────────────────── lines (U02 slice C) ───────────────────────────────
+
+/** Meteors per line: one every ~110 m, 3–8 (the meteor pool caps the rest). */
+const rainCount = (len: number) => Math.max(3, Math.min(8, Math.round(len / 110)));
+
+// METEOR RAIN: big rocks land one after another down the line (0.55 s apart), all coming from behind its start
+registerMapAction({
+  id: 'line.meteors',
+  label: (t) => (t.points && t.points.length >= 2 ? `Meteor rain · ${rainCount(lineLength(t.points))}` : null),
+  icon: '☄️',
+  targets: ['line'],
+  feature: FEATURE,
+  order: 10,
+  primary: true,
+  tone: 'danger',
+  toast: 'all',
+  aliases: ['meteorrain', 'rain'],
+  doc: 'big meteors land one after another down the line (0.55 s apart, from behind its start): a carpet of craters',
+  when: (_t, ctx) => !!ctx.features.meteors,
+  run: (t, ctx) => {
+    const M = ctx.features.meteors;
+    const pts = t.points ?? [];
+    if (!M) return 'error: meteors are off';
+    if (pts.length < 2) return 'error: draw a line first';
+    const len = lineLength(pts);
+    const n = rainCount(len);
+    const from = (pointAlong(pts, 0).heading + 180) % 360;
+    let ok = 0;
+    for (let i = 0; i < n; i++) {
+      const p = pointAlong(pts, (len * (i + 0.5)) / n);
+      const id = M.drop({ target: local({ kind: 'ground', ax: p.ax, az: p.az, name: '' }, ctx), size: 'big', from, angle: 38, eta: 7 + i * 0.55, source: 'map' });
+      if (id) ok++;
+    }
+    if (!ok) return 'error: no meteor slot free (wait for the last ones to land)';
+    return `☄️ Meteor rain: ${ok} rocks walking ${Math.round(len)} m down the line · first impact in 7 s`;
+  },
+});
+
+// STRAFE RUN: a jet lined up on the line, 1.2 km short of its start, 260 m up, at cruise: dive in and follow it
+registerMapAction({
+  id: 'line.strafe',
+  label: 'Strafe run',
+  icon: '✈',
+  targets: ['line'],
+  feature: FEATURE,
+  order: 20,
+  tone: 'primary',
+  toast: 'all',
+  aliases: ['strafe', 'run'],
+  doc: 'you arrive in a jet lined up on the line (1.2 km short of its start, 260 m up, at cruise): follow it in with guns and missiles',
+  run: (t, ctx) => {
+    const pts = t.points ?? [];
+    if (pts.length < 2) return 'error: draw a line first';
+    const h = pointAlong(pts, 0).heading;
+    const rad = (h * Math.PI) / 180;
+    const back = 1200;
+    const n = nav(ctx);
+    const r = n.teleportAbs({ ax: pts[0].ax - Math.sin(rad) * back, az: pts[0].az + Math.cos(rad) * back, agl: 260, heading: h, jet: true, name: 'the strafe run' });
+    if (r.startsWith('error')) return r;
+    // the route ribbon / map show where the line ends
+    try {
+      const end = pts[pts.length - 1];
+      n.setPin(end.ax, end.az);
+    } catch {
+      /* no pin */
+    }
+    return `✈ Strafe run: lined up on the line, ${Math.round(lineLength(pts))} m long, heading ${Math.round(h)}°`;
+  },
 });

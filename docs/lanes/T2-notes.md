@@ -79,6 +79,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Keys in the map: F = focused action; pad D-pad ↑/↓ focus (not while View held: chords), RB run, A on a plane under
   the centre = its card (A again = run). Commands `map act <word> <target>` (word = id / alias / id segment: 'nuke'
   → nuke.here or sky.nuke by target), `map actions [target]`, `map plane [nearest|id|type]` (Codex TRY IT).
+- **U02 slice C, the live god map** (landed after v122). The map no longer pauses: `MapScreen.open()` holds
+  `game.holdTimeScale('map', timeScale())` (CONFIG.nav.mapTimeScale 0.1; ⏸ chip / K / pad LB = freeze, saved in
+  `ctx.save.feature('map')` with the layer switches; `map time` = session override) + `blockInput('map')`; `close()`
+  releases both (Nav.openMap no longer calls pause; opened from the pause menu it stays paused). `src/ui/map/live.ts`:
+  `registerMapMarkers({ id, kind: 'ship'|'vehicle', feature, list(ctx) })` (SH01 plugs ships in; hull glyphs + wake,
+  'ship' targets on the live card) + `mapEvents` (64-entry ring buffer, ABSOLUTE, real time, merges duplicate blasts
+  within 0.35 s / 12 m; persistent marks by `key` = countdowns / fires) + `mapHooks.cut`. The map feature
+  (`src/features/map/index.ts`, `ctx.features.map: MapApi`) feeds the log from explosion / planeExplosion /
+  engineExplode / blast / meteorIncoming (countdown marks, 4 Hz from `meteors.status()`) / meteorImpact / lightning
+  (≥ 1.2 s apart) / chaosEvent / chaos.combo / skytraffic.down / damage.destroyed (size ≥ 14), and owns the ring →
+  director cut (`ctx.director.cut(at, {radius, seconds})`, new on DirectorApi; `Director.force` got a radius; deferred
+  to the feature's update() because `blocked()` reads `input.enabled`; > `mapCutRange` 5 km = teleport in a jet 400 m
+  up facing it, then the cut). Renderer (`MapRenderer`): `layers` (places / wonders / roads / air / sea / chaos, keys
+  1–6, chips on the left), clustered air layer (screen grid, pooled typed arrays, crowded cells = ✈N bubbles, tap =
+  zoom; > `mapGlyphMax` singles = batched dots + heading ticks; selected plane drawn on top with `skyTraffic.route()`),
+  `drawMarkers`, `drawEvents` (expanding rings by kind, glow sprites cached per colour, scars for `mapEventKeep` s),
+  `drawLine`, `drawReticle`. MapScreen: one live card for plane / marker / line (`setLive`), search (`search.ts`: places,
+  biomes, flights by flightNo / dest, ships), line gesture (right-drag; touch long-press then drag), pick modes
+  (`pick.ts` types + RDP `simplifyLine`; `startPick(kind, kinds, cb, opts, opened)`, banner + crosshair, Esc / B /
+  Cancel → cb(null), the map closes BEFORE the callback unless keepOpen), pad B = back step by step, View+↑ closes.
+  Line actions in builtins (`line.meteors` Meteor rain, `line.strafe` Strafe run via `teleportAbs({ jet: true })`),
+  meteor.here / nuke.here / teleport also take 'ship'. Commands: `map time|layers|layer|search|find|line|ship|events|
+  cut|pick`, `map act <a> line x z …` / `ship <id>`. CSS: toasts raised over the open map, SHOOT DOWN marks + weapon
+  wheel hidden under it.
 - **G01 god menu** (landed v99 + v105; `src/features/god/`, feature 'god', slot postCamera, `ctx.features.god:
   GodApi` {isOpen, tab, open(tab), close(), surprise(seed)}): `index.ts` (registerFeature ids ['G01']: add G02/G03/
   G04/G11/G14 to `ids` when they land, Z11 health checks every id; Codex G01, commands `god [open <tab> | close |
@@ -131,6 +155,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - The command language lowercases every word: a card whose id is not `[a-z0-9._-]` must not be sent by id (teleport
   cards fall back to `map go X Z`).
 
+- The map runs the game in 'driving' behind it now: anything that assumed "map open = paused" (audio duck, HUD
+  hidden) no longer holds. Toasts are raised above it in map.css; the HUD stays under (z 16). Pick callbacks run AFTER
+  the map closed (game at full speed again).
+
 ## Decisions
 - K = on/off from any state; Shift+K (pad: LT held) = freeze ⇄ crawl. Speed changes persist (`ctx.save.feature('slowmo')`).
 - Auto dips also on today's events: `planeImpact` crash outcomes, `planeExplosion` total (600 m) / nuke (2.5 km).
@@ -167,10 +195,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Nav delegate: the TODO(G02) in Nav.teleportAbs). Still missing there: arrive moving on a road (60 km/h via
   `highways.findRespawn`), cars falling from altitude (the vehicle's reset freeze snaps a car to the ground, so for
   now altitude = fly in by jet), meteor arrival, `teleport` command override.
-- U02 rest (slice C): live air/sea layers (P04 ≤ 400 dots, SH01 ships → 'ship' targets), chaos layer (explosion rings),
-  search, 10 % time while open (`holdTimeScale('map', 0.1)`), line gestures ('line' targets), pick modes
-  (`pickPoint/pickLine/pickTarget`: X05, P06, X06, H05, G04 wait for them). Owners should move their adapters out of
-  `features/map/builtins.ts` (meteor → F04, nuke/sky → missiles/P02) when they touch them: same id = duplicate boot error.
+- U02 follow-ups: SH01 registers its ships with `registerMapMarkers` (asked T7); owners should move their adapters out
+  of `features/map/builtins.ts` (meteor → F04, nuke/sky → missiles/P02) when they touch them: same id = duplicate boot
+  error. S07 chain sites / S12 rocket countdowns / D05 fires can `ctx.features.map.mark({ kind, ax, az, key, label,
+  seconds })` (persistent glow + label). G12 thumbnails in the place card are not done (no G12 yet). Map tiles' baked
+  roads stay when the Roads layer is off (only the vector overlay toggles). The video maker's `wait` inside the open
+  map runs on game time (10 %): documented, `map time live` for filming.
 - After U01 lands (any T2 session, 2 min): confirm Agent.onKey has no KeyK (→ K toggles bullet time in ?agent) and
   MissileSystem.onKey has no KeyK (NUKE CAM via the C cycle); then K during NUKE CAM = bullet time (`ui: true`).
 - F12 (mine): pause the recorder ring while the effective time scale is 0 (spec F08 "Freeze").

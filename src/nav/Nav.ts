@@ -19,6 +19,8 @@ type NextTurn = { direction: TurnDir; distance: number };
 
 /** U02 teleport request: an ABSOLUTE point + how to arrive. */
 export interface TeleportTarget {
+  /** U02 slice C: arrive in a jet whatever you are (strafe runs from the map: on foot / the hero too). */
+  jet?: boolean;
   ax: number;
   az: number;
   /** Real surface height to land on (road / deck pose), else the ground there. */
@@ -780,7 +782,7 @@ export class Nav implements INav {
     const flies = ctx.game.mode === 'plane' || !!def?.air;
     // cars, trucks, machines and ships can't hover: they come in a jet; characters (on foot, the hero) drop / hover
     const groundVehicle = ctx.game.mode === 'car' || (!!def && !flies && (def.group === 'Cars' || def.group === 'Trucks' || def.group === 'Machines' || def.group === 'Ships'));
-    const flyIn = agl > 0.5 && groundVehicle ? FLY_IN.find((id) => registry.playable(id)) : undefined;
+    const flyIn = agl > 0.5 && (groundVehicle || (t.jet && !flies)) ? FLY_IN.find((id) => registry.playable(id)) : undefined;
     const air = flies || !!flyIn;
     const C = CONFIG.nav;
     const finalAgl = air ? Math.max(agl, C.teleportPlaneAgl) : agl;
@@ -859,8 +861,9 @@ export class Nav implements INav {
     if (this.mapOpen || !this.map) return;
     const st = ctx.game.state;
     if (st !== 'driving' && st !== 'paused') return;
-    this.pausedByMap = st === 'driving';
-    if (this.pausedByMap) ctx.game.pause();
+    // U02 slice C: no pause any more: the world runs at 10 % behind the map (MapScreen holds time + blocks input),
+    // so planes, ships and explosion rings move live. Opened from the pause menu it stays paused.
+    this.pausedByMap = false;
     this.mapOpen = true;
     this.refreshPois();
     this.refreshPlaces();

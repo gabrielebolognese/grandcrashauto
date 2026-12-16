@@ -49,6 +49,11 @@ export interface DirectorApi {
   request(o: DirectorRequest): boolean;
   /** Hand the camera back now. */
   cancel(): void;
+  /**
+   * U02 slice C (a tapped ring on the map): cut to a LOCAL point now, framed for a moment of `radius` m (a wide shot
+   * for big blasts, an orbit otherwise), for `seconds` (real). Works with the director off (one take). Report text.
+   */
+  cut?(at: THREE.Vector3, o?: { radius?: number; seconds?: number; kind?: ShotKind }): string;
 }
 
 declare module '../../game/contracts' {
@@ -1119,7 +1124,7 @@ export class Director implements DirectorApi {
    * Force a shot now (`director shot`, `cam director`, the god menu): kind null = the best for the current subject.
    * `at` (LOCAL) = what to frame (default: your subject, or the last big moment of the last 15 s).
    */
-  force(kind: ShotKind | null, at: THREE.Vector3 | null, seconds: number): string {
+  force(kind: ShotKind | null, at: THREE.Vector3 | null, seconds: number, radius?: number): string {
     const why = this.blocked();
     if (why) return `error: the director can't take the camera now (${why})`;
     if (this.phase !== 'idle') this.cancel('force');
@@ -1143,6 +1148,7 @@ export class Director implements DirectorApi {
       pos.y = groundAt(ctx, pos.x, pos.z);
     } else pos.copy(this.focus);
     if (!at && !recent && (k === 'orbit' || k === 'wide' || k === 'top' || k === 'witness')) R = ctx.game.mode === 'plane' ? 25 : 6;
+    if (at && radius !== undefined && Number.isFinite(radius) && radius > 0) R = clamp(radius, 4, 400); // U02: the map's ring size
     const own = needsSubject || k === 'anticipation' || (!at && !recent);
     this.followHint = !at && !recent && !needsSubject && k !== 'anticipation';
     const dur = Number.isFinite(seconds) && seconds > 0 ? seconds : -1;

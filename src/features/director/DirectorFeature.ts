@@ -172,6 +172,12 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     this.core.cancel('user');
   }
 
+  /** U02 slice C: a tapped map ring = a cut there (wide for big blasts, orbit otherwise), director on or off. */
+  cut(at: THREE.Vector3, o: { radius?: number; seconds?: number; kind?: ShotKind } = {}): string {
+    const r = o.radius ?? 20;
+    return this.core.force(o.kind ?? (r > 90 ? 'wide' : 'orbit'), at, o.seconds ?? 5, r);
+  }
+
   /** O / pad DIRECTOR: off → on → on + quick replay → off. */
   cycle(): void {
     const next = this.core.mode === 'off' ? 'on' : this.core.mode === 'on' ? 'auto' : 'off';

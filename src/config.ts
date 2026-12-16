@@ -1827,6 +1827,19 @@ export const CONFIG = {
     teleportPlaneAgl: 150, // m — a plane "on the ground" arrives this high, at cruise
     teleportAlts: [0, 500, 3000, 10000] as number[], // the card's altitude chips (m above the ground)
     pinLongPressMs: 520, // touch: hold still this long on the map to drop a pin
+    // U02 slice C · live layers, chaos rings, pick modes, search, time while open
+    mapTimeScale: 0.1, // the world runs at this speed while the map is open (⏸ chip / K = 0, `map time` overrides)
+    mapLayerHz: 10, // live layers (planes, ships, rings) redraw rate while the map is open (phones: half)
+    mapRingHz: 30, // redraw rate while an explosion ring is still expanding (phones: half)
+    mapSkyMax: 400, // plane glyphs / dots drawn at most (phones / low quality: mapSkyMaxPhone); the rest cluster
+    mapSkyMaxPhone: 150,
+    mapClusterPx: 46, // screen cell (px) planes / ships are clustered in when crowded
+    mapGlyphMax: 90, // more single planes than this on screen → dots + heading ticks instead of full glyphs
+    mapEventLife: 7, // s (real) an explosion ring stays on the map
+    mapEventKeep: 45, // s (real) of history shown faded when the map opens
+    mapCutRange: 5000, // m: a tapped ring closer than this = a director cut; farther = fly there first, then the cut
+    mapLineMaxPoints: 64, // a drawn line is simplified to at most this many points
+    mapLineMinPx: 36, // a drag shorter than this is not a line
   },
 
   // ───────────────────────────── ui / hud / touch (owner: src/ui) ───────────────
