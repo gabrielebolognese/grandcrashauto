@@ -1,6 +1,7 @@
 import type { GameContext } from '../../../game/contracts';
 import { registry } from '../../../game/registry';
 import { crowdCards } from '../../god-crowdbrush/godCards';
+import { cloneCards } from '../../god-clones/godCards';
 import { accentOf, hayOf, type BuildEnv, type Card, type TabLive } from '../model';
 
 /**
@@ -96,6 +97,8 @@ export function spawnCards(env: BuildEnv): Card[] {
   }
   // G05: the crowd brush + its one-tap scenes (its own group, near the top)
   for (const c of crowdCards(env)) out.push(c);
+  // Y12: the clone army's options + finale / dismiss (same group as its two spawnables)
+  for (const c of cloneCards(env)) out.push(c);
   return out;
 }
 

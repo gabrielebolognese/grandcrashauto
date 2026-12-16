@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 585 · 2026-12-16
+Endpoint version: 586 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7492,6 +7492,47 @@ null when dry; `chords` counts piano KLANGs, `blasts` barrel / car blasts). Even
 on the street at +12 s, the giant double-decker drops at 27 s and lands ≈ 32 s. Also: `sunset; teleport concert; wait
 2; rain pianos for 30 here`, or `become fleet.sports; rain mix` and drive at full speed through it.
 
+### Y12 · Clone army
+
+**A hundred of you.** Up to 100 copies (phones / low quality: 40) of the **ki hero** (his current look, form colour and
+ki hair) or **your own on-foot character** blink in round you in a ring (6–20 m, one flash every 30 ms), cross their
+arms / power up, then all go at once. **Hero clones** fly at 80 m/s; far from the target they streak across the sky in a
+loose **V with glowing ki trails** (the director follows the flight), within 300 m they break up and attack what is
+around the target every 2–4 s: **ki volleys** (real H02 blasts, global cap 24 per second, phones 12), **dive punches**
+that hole a facade and carry on straight THROUGH the tower, **car uppercuts** (24 m/s up), dive punches on people, and
+at most **2 Nova Beams** at once (1.5 s charge, 2.2 s sweeping beam carving with D01). Sky planes within 1 km get
+volleys with lead or a ramming punch. **Character clones** charge on foot at 8 m/s like a horde, jump at every car
+(bounce off / over it, the car takes a shove), dive at people (both fly as C03 ragdolls) and splat into walls; they get
+up and keep charging up to 3 times, then stay down. **Guard me**: they circle you 30–60 m out and hit sky planes /
+creatures within 200 m. Blasts throw clones too (heroes tumble and recover, characters ragdoll, lowest C03 priority).
+**Mirror:** in the first seconds, whatever the hero does (a punch, H04 transformation, a wave, a pose) ripples round the
+ring like a stadium wave. **Dismiss:** they turn to the camera, wave and blink out in a 2 s cascade. Reset (R) removes
+them at once. God menu: Tab / GOD / ☰ → **Spawn → Clone army** (Hero clone army / My character army, count, behaviour,
+one-tap scenes, Finale, Dismiss; the Where chip = crosshair or a map pick); **U** / pad AGAIN repeats the last army at
+the crosshair; phones: the **CLONES** chip (tap = finale, hold = dismiss).
+
+| Command | Effect |
+|---|---|
+| `clones 100 hero at downtown` · `clones 60 hero` | spawn N hero clones round you, attacking a place / the crosshair |
+| `clones 40 me charge nearest traffic` · `clones me at 1200 -3400` | character clones charging a target (any `target` phrase, `nearest car|traffic|plane|people`, `tallest tower`, ABSOLUTE x z, `crosshair`) |
+| `clones charge <target>` · `clones attack <target>` | send the live army somewhere else |
+| `clones guard` · `clones 30 hero guard` | they guard you |
+| `clones finale` | hero clones: the **Army Orb** · character clones: the pile |
+| `clones dismiss` · `clones off` | salute + blink-out cascade · gone at once |
+| `clones status` | `{count, state, kind, behaviour, attacking, down, beams, blastsPerS, target, max, stats}` |
+
+`gca.json().features.clones` = the same object (`state` = off · go · finale · pile · dismiss). Spawnables
+`clones.hero` / `clones.me` (group "Clone army"; `spawn clones.hero map` picks the target on the map).
+
+**Army orb (§8 filmable):** `clones finale` with hero clones: every clone flies to a point 300 m above the target, they
+spiral in over 4 s and vanish one by one into a growing sun (radius 1.2 × (count + 50) m, max 250), which drops on the
+target as an H07 Sky Orb (dome, ring, crater, cloud hole). With character clones: everyone sprints to the target and
+leaps into one giant pile in 4 s of slow motion.
+
+**Scene (30 s):** `sunset; hero at downtown agl 400; wait 2; clones 100 hero at downtown; wait 18; clones finale; wait 10`
+— the ring of flashes at +1 s, the swarm falling on the towers from +5 s (volleys, punches through, two beams), the
+spiral at +20 s, the orb lands ≈ +27 s. Also: `teleport downtown; clones 40 me charge nearest traffic; wait 15`.
+
 ### Y13 · Damage counter
 
 A just-for-fun dollar tally of everything you wreck, top-centre under the HUD bar. The digits roll like a slot machine
@@ -7712,6 +7753,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v586 · 2026-12-16:** Up to 100 copies of the ki hero or your character blink in round you and attack the crosshair or a place: ki volleys, punches through towers, car uppercuts, Nova Beams; character clones charge traffic and ragdoll. Tab → Spawn → Clone army (U repeats), clones finale = the Army Orb, clones dismiss = salute + blink out; phones: CLONES chip.
 
 - **v585 · 2026-12-16:** Integration health check: the game boots without errors on desktop and phone; command aliases armageddon, endoftheworld, damagecounter and heliramp are now in the docs.
 

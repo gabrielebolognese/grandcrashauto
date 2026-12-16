@@ -465,6 +465,38 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     this.stats.blasts++;
   }
 
+  // T2 hook (Y12): a ki blast from anywhere (the clone army): `from` toward the LOCAL point `to` in the ki colour
+  // `col` (default: the hero's form). It flies and bursts like his own. False = the pool is full.
+  fireFrom(from: THREE.Vector3, to: THREE.Vector3, col?: readonly number[]): boolean {
+    const cap = Math.min(MAXB, BEAMS.blast.pool[this.ctx.quality.level] ?? 40);
+    if (this.bn >= cap) return false;
+    _e.subVectors(to, from);
+    const l = _e.length();
+    if (l < 1e-3) return false;
+    _e.multiplyScalar(BEAMS.blast.speed / l);
+    const c = col ?? this.color();
+    const i = this.bn++;
+    const o = i * 3;
+    this.bp[o] = this.bq[o] = from.x;
+    this.bp[o + 1] = this.bq[o + 1] = from.y;
+    this.bp[o + 2] = this.bq[o + 2] = from.z;
+    this.bv[o] = _e.x;
+    this.bv[o + 1] = _e.y;
+    this.bv[o + 2] = _e.z;
+    this.bd[i] = 0;
+    this.bc[o] = c[0];
+    this.bc[o + 1] = c[1];
+    this.bc[o + 2] = c[2];
+    this.btk[i] = 3;
+    this.btr[i] = 0;
+    this.bte[i] = 0;
+    this.btp[o] = to.x;
+    this.btp[o + 1] = to.y;
+    this.btp[o + 2] = to.z;
+    this.stats.blasts++;
+    return true;
+  }
+
   private removeBlast(i: number): void {
     const last = --this.bn;
     if (i === last || last < 0) return;

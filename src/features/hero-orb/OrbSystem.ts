@@ -423,6 +423,47 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
     this.emit('orbFizzle', this.fizzleAt, 0);
   }
 
+  // T2 hook (Y12): a Sky Orb nobody holds (the clone army's finale). extHold = draw it at a LOCAL centre with radius r
+  // this frame (call every frame while it grows; the sky dims); extLaunch = it flies from there along dir (unit) at the
+  // drop speed and bursts like a thrown one. False = an orb is gathering / flying.
+  private extT = 0;
+  private extR = 0;
+  private readonly extC = new THREE.Vector3();
+  extHold(center: THREE.Vector3, r: number): boolean {
+    if (this.phase === 'gather' || this.phase === 'fly') return false;
+    if (this.extT <= 0) this.dimOn();
+    this.extC.copy(center);
+    this.extR = r;
+    this.extT = 0.25;
+    return true;
+  }
+  extLaunch(center: THREE.Vector3, r: number, dir: THREE.Vector3): boolean {
+    if (this.phase === 'gather' || this.phase === 'fly') return false;
+    this.extT = 0;
+    this.dimOn();
+    this.center.copy(center);
+    this.radius = r;
+    this.sizeK = Math.max(1, r / Math.max(1, ORB.gather.r1));
+    this.charge = 1;
+    this.hasTarget = false;
+    this.dropping = true;
+    this.dir.copy(dir).normalize();
+    this.phase = 'fly';
+    this.speed = ORB.throw.drop;
+    this.travelled = 0;
+    this.flyT = 0;
+    this.stepN = 0;
+    this.flyRadius = r;
+    this.prevC.copy(center);
+    this.currC.copy(center);
+    this.well.reset();
+    this.surge(1);
+    this.stats.orbs++;
+    if (r > this.stats.maxRadius) this.stats.maxRadius = r;
+    this.emit('orbThrow', this.center, 1, 1);
+    return true;
+  }
+
   // ───────────────────────────── throw / flight ─────────────────────────────
   private throwOrb(drop: boolean): void {
     const hero = this.hero!;
@@ -723,6 +764,15 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
     }
     if (this.phase === 'fly') this.flyFrame(dt, alpha, oct);
     else if (this.phase !== 'gather' && this.fizzleT < 0) orb.hide();
+    // T2 hook (Y12): the clone army's orb, held by nobody
+    if (this.extT > 0 && this.phase !== 'fly' && this.phase !== 'gather') {
+      this.extT -= realDt;
+      orb.set(this.extC, this.extR, this.col, 1, 0.7, this.clock, oct, 0, ORB.glow);
+      if (this.extT <= 0) {
+        orb.hide();
+        this.dimOff(0.8);
+      }
+    }
     if (this.fizzleT >= 0) this.fizzleFrame(dt, oct);
     // threads: live while gathering, the last ones finish their way in
     const tVis = this.phase === 'gather' || (this.phase === 'fly' && this.flyT < ORB.threads.life1 + 0.2);
