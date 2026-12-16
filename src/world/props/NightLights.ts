@@ -120,7 +120,9 @@ export class NightLights {
   lamp(x: number, y: number, z: number, size: number, poolR: number, groundY: number, candidate: boolean, d2: number, color = -1): void {
     if (!this.active) return;
     // T8 hook (F02): a passing shock front blinks the streetlights off in a ring for ~3 s (1 = lit)
-    const dim = this.shock?.live ? this.shock.lampDim(x, z) : 1;
+    let dim = this.shock?.live ? this.shock.lampDim(x, z) : 1;
+    const emp = this.ctx.features.doomsday; // T7 hook (X06): an EMP kills the streetlights for 20 s
+    if (emp?.empLive) dim *= emp.empDim(x, z);
     if (dim < 0.02) return;
     const gi = CONFIG.props.glowIntensity * dim;
     const tint = color >= 0;
@@ -199,6 +201,7 @@ export class NightLights {
       s.cur += (t - s.cur) * k;
       if (s.cur < 0.01 && t === 0) s.cur = 0;
       s.light.intensity = this.shock?.live ? s.cur * this.shock.lampDim(s.x, s.z) : s.cur; // T8 hook (F02): blink off
+      if (this.ctx.features.doomsday?.empLive) s.light.intensity *= this.ctx.features.doomsday.empDim(s.x, s.z); // T7 hook (X06): EMP
       s.light.distance = CONFIG.props.lightDistance;
     }
   }

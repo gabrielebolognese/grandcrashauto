@@ -1251,54 +1251,86 @@ export class MissileSystem implements IMissiles {
     this.watchId = null;
   }
 
-  /** The nuke: a blinding flash, a fireball, a mushroom cloud and a shock wave through the sky and the ground. (WATCH IT keeps far: nukeT) */
+  /**
+   * The nuke: a blinding flash, a fireball, a mushroom cloud and a shock wave through the sky and the ground. X06
+   * (src/features/doomsday) owns the staged blast on game time (white-out, fireball, shock ring, mushroom, EMP, fires)
+   * and calls `nukeSky` back for the sky planes. Without it: F01's nuke tier (or the legacy fireball) + nukeSky.
+   * (WATCH IT keeps far: nukeT)
+   */
   private nukeBlast(pos: THREE.Vector3): void {
     this.nukeT = this.clock;
     const { ctx } = this;
     const N = CONFIG.missiles.nuke;
-    ctx.fx.explosionEx?.({ position: pos.clone(), velocity: new THREE.Vector3(), radius: N.fireball, kind: 'plane', light: true });
-    ctx.fx.flash?.(pos.x, pos.y, pos.z, 900, 0.6, N.skyRadius);
-    ctx.events.emit('planeExplosion', { position: pos.clone(), velocity: new THREE.Vector3(), radius: N.fireball, kind: 'nuke' });
-    ctx.events.emit('explosion', { position: pos.clone(), radius: N.groundRadius * 0.6, force: 3 });
     if (!this.hud) this.buildHud();
     this.flashT = 1;
-    // the mushroom: a rising column of fireballs and smoke, a wide cap
-    for (let k = 1; k <= 7; k++) {
-      window.setTimeout(() => {
-        const p = pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 40, k * N.fireball * 0.32, (Math.random() - 0.5) * 40));
-        ctx.fx.explosionEx?.({ position: p, velocity: new THREE.Vector3(0, 30, 0), radius: N.fireball * (k === 7 ? 1.25 : 0.55), kind: 'secondary', light: k === 7 });
-        ctx.fx.smoke(p, 3);
-      }, k * 380);
+    const doom = ctx.features.doomsday;
+    if (doom) {
+      doom.nuke(pos, { size: 'nuke', source: 'missiles.nuke', air: pos.y - this.groundAt(pos.x, pos.z) > 60 });
+      return;
     }
-    // P04: far flights inside the shock wave (data / impostor tier) become real now, so it catches them too
-    const off = ctx.origin.offset;
+    if (ctx.fx.blast) ctx.fx.blast({ position: pos.clone(), tier: 'nuke', fireball: N.fireball, source: 'missiles.nuke' });
+    else {
+      ctx.fx.explosionEx?.({ position: pos.clone(), velocity: new THREE.Vector3(), radius: N.fireball, kind: 'plane', light: true });
+      ctx.fx.flash?.(pos.x, pos.y, pos.z, 900, 0.6, N.skyRadius);
+      ctx.events.emit('explosion', { position: pos.clone(), radius: N.groundRadius * 0.6, force: 3 });
+    }
+    ctx.events.emit('planeExplosion', { position: pos.clone(), velocity: new THREE.Vector3(), radius: N.fireball, kind: 'nuke' });
+    this.nukeSky(pos, N.skyRadius);
+    const gy = this.groundAt(pos.x, pos.z);
+    if (pos.y - gy < N.groundRadius) {
+      ctx.terrain.blastTrees?.(new THREE.Vector3(pos.x, gy, pos.z), N.groundRadius * (1 - (pos.y - gy) / N.groundRadius));
+    }
+  }
+
+  /** Nuke shock queue (GAME time, slow-mo aware): sky planes break as the front reaches them. */
+  private skyQ: { p: SkyPlane | null; at: number; warhead: 'nuke' | 'big'; me: boolean }[] = [];
+
+  /**
+   * X06: a nuke's shock wave through the sky at a LOCAL point, reach `skyR` m: far flights inside it become real now
+   * (P04), every sky plane within reach breaks up d / 340 s later (game time), your own plane too within 0.7 × reach.
+   * Returns the planes queued.
+   */
+  nukeSky(pos: THREE.Vector3, skyR: number): number {
+    const off = this.ctx.origin.offset;
+    this.nukeT = this.clock;
     const near: number[] = [];
     for (const f of this.flights.live) {
       if (f.real) continue;
-      if (len3(f.x - off.x - pos.x, f.y - pos.y, f.z - off.z - pos.z) < N.skyRadius) near.push(f.id);
+      if (len3(f.x - off.x - pos.x, f.y - pos.y, f.z - off.z - pos.z) < skyR) near.push(f.id);
     }
     for (const id of near) this.flights.pin(id, 60);
-    // the shock wave: sky planes (and you) within reach break up, a moment later the further you are
+    let n = 0;
     for (const p of this.traffic.planes) {
       const d = p.pos.distanceTo(pos);
-      if (d > N.skyRadius || p.hit) continue;
-      window.setTimeout(() => this.hitPlane(p, p.pos.clone(), 'fuselageCenter', d < N.skyRadius * 0.5 ? 'nuke' : 'big'), (d / 340) * 1000);
+      if (d > skyR || p.hit) continue;
+      this.skyQ.push({ p, at: this.clock + d / 340, warhead: d < skyR * 0.5 ? 'nuke' : 'big', me: false });
+      n++;
     }
     const me = this.ctx.planes.currentTracked;
-    if (me?.body && this.ctx.game.mode === 'plane' && this.ctx.planes.state.position.distanceTo(pos) < N.skyRadius * 0.7) {
-      window.setTimeout(() => {
-        try {
-          this.ctx.breakup.explodeTotal(me);
-        } catch {
-          /* gone */
-        }
-      }, (this.ctx.planes.state.position.distanceTo(pos) / 340) * 1000);
+    if (me?.body && this.ctx.game.mode === 'plane') {
+      const d = this.ctx.planes.state.position.distanceTo(pos);
+      if (d < skyR * 0.7) this.skyQ.push({ p: null, at: this.clock + d / 340, warhead: 'nuke', me: true });
     }
-    // the ground below: trees flattened
-    const gy = this.groundAt(pos.x, pos.z);
-    if (pos.y - gy < N.groundRadius) {
-      const terrain = ctx.terrain as { blastTrees?: (c: THREE.Vector3, r: number) => number };
-      terrain.blastTrees?.(new THREE.Vector3(pos.x, gy, pos.z), N.groundRadius * (1 - (pos.y - gy) / N.groundRadius));
+    return n;
+  }
+
+  private runSkyQ(): void {
+    const q = this.skyQ;
+    if (!q.length) return;
+    for (let i = q.length - 1; i >= 0; i--) {
+      const e = q[i];
+      if (this.clock < e.at) continue;
+      q.splice(i, 1);
+      if (e.me) {
+        const me = this.ctx.planes.currentTracked;
+        if (me?.body && this.ctx.game.mode === 'plane') {
+          try {
+            this.ctx.breakup.explodeTotal(me);
+          } catch {
+            /* gone */
+          }
+        }
+      } else if (e.p && !e.p.gone && !e.p.hit) this.hitPlane(e.p, e.p.pos.clone(), 'fuselageCenter', e.warhead);
     }
   }
 
@@ -1362,6 +1394,7 @@ export class MissileSystem implements IMissiles {
     this.flashT = Math.max(0, this.flashT - dt * 0.7);
     if (this.el.flash) this.el.flash.style.opacity = String(this.flashT * this.flashT);
     this.clock += dt;
+    this.runSkyQ();
     this.updateSpec(dt);
     this.interceptor.update(dt);
     const c = this.control;

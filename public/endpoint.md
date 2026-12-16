@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 472 · 2026-12-16
+Endpoint version: 473 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6278,6 +6278,42 @@ lance: { falling, phase, readyIn }, carpet: { runs, bombsLeft }, cam: { on, film
 - *Danger close*: `car; teleport downtown; wait 1; strike artillery tome length 400; wait 16` — the walk starts 400 m out
   where you look and comes down the street toward your car, ⚠ DANGER CLOSE, the last cut is your car flying.
 
+### X06 · Doomsday weapons (nuke upgraded, Sunbreaker, nuke bomb)
+
+Weapons that end neighbourhoods. **Every nuke** (the Doomsday Silo, `nuke …` commands, map nukes, the jets' nuke bomb,
+the handheld Sunbreaker) is now a staged blast on GAME time (slow-mo stretches every stage): a white-out and a sky flash
+(day and night), the fireball, a ground **shock ring** racing out at 420 → 340 m/s flattening forests and flipping cars,
+a **mushroom cloud** that climbs to 6 km over 40 s and stays on the horizon for 5 minutes, an **EMP** (streetlights die,
+your engine stalls, a plane's cockpit glass goes dark, the screen fills with static for 20 s) and a **ring of fires**
+lit as the front passes 1 km out. Sky planes within 1.8 km break up as the front reaches them.
+
+| weapon | what it does | timing |
+|---|---|---|
+| ☢ **nuke** (silo, map, `doomsday nuke`) | fireball 240 m, ground 700 m (everything inside 400 m destroyed), shock ring to 3.5 km, mushroom to 6 km, EMP 3 km / 20 s, 12 fires on a 1 km ring | flash 0 s · EMP 0.05 s · mushroom from 0.35 s, top at ≈ 40 s, gone after 5 min · fires ≈ 3 s |
+| ☀ **sunbreaker** (handheld launcher) | lobbed in a 90 m/s arc (≤ 8 s flight, range 3.5 km): fireball 90 m, ground 280 m, ring to 1.2 km, mushroom to 2.6 km, EMP 1.2 km / 12 s, 6 fires on a 400 m ring | flight ≤ 8 s, then the same stages (smaller) |
+| ☢ **nuke bomb** (jets / planes) | dropped from the belly with the plane's speed; the full nuke where it lands | fall time |
+
+**Controls.** PC: weapon wheel (hold Z) → ☀ Sunbreaker (jets: ☢ Nuke bomb) · J / left mouse = fire (from a plane: drop)
+· hold I / right mouse = the blast radius drawn on the ground at the crosshair. Pad: WHEEL hold → the weapon, ALT hold =
+radius, FIRE. Phone: WEAPON chip long-press → the weapon, hold ALT = radius, FIRE. God menu **Chaos → Doomsday**: each
+weapon at the crosshair or on the map; Spawn → Doomsday; the map (a spot / ship card): ☢ Nuke here · ☀ Sunbreaker here.
+
+| command | what it does |
+|---|---|
+| `doomsday nuke downtown` · `doomsday nuke here` · `doomsday nuke 0 -900` | the full nuke at a place / the crosshair (6 km) / ABSOLUTE x z / `me` (instant, no flight) |
+| `doomsday sunbreaker here` | the small one |
+| `doomsday log` | the last nuke's stages (`flash@0 fireball@0 ring@0 emp@0.05 mushroom@0.35 trees@… fires@… done@…`), ring speed (m/s, measured on the F02 wave), fires, sky planes hit |
+| `doomsday end` · `doomsday clear` | end every field / also fade the mushrooms |
+| `weapon sunbreaker` | equip the Sunbreaker (`trigger` fires it at the crosshair) |
+
+`gca.json().features.doomsday`: `nukesStaging`, `mushrooms`, `empFields`, `empPulses`, `inAir` (munitions, ABSOLUTE),
+`calls`, `lastNuke { at, size, age, ringSpeed, fires, skyHit, stages }`. Event `emp { position, radius, seconds }`.
+
+**Filmable scene — the Sunbreaker from a hill.** `day; car; teleport downtown; wait 2; doomsday sunbreaker 0 -900;
+wait 1.5; slowmo 0.3; wait 4; slowmo off; wait 20` — the flash, the silence, then the shock ring sweeping toward the car
+and the mushroom climbing over the skyline. At night the EMP blackout of the streetlights reads best: `night; car;
+teleport downtown; doomsday nuke 1500 -1500; wait 30`.
+
 ### Z00 · Plug-in infrastructure (the registry)
 
 What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
@@ -6379,6 +6415,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v473 · 2026-12-16:** Every nuke is now a staged blast: white-out, shock ring, a mushroom that climbs to 6 km and stays, an EMP that kills streetlights and your engine, a ring of fires. New handheld Sunbreaker (weapon wheel, hold I for the blast radius) and a jet nuke bomb; try 'doomsday nuke downtown' or Tab → Chaos → Doomsday.
 
 - **v472 · 2026-12-16:** The Sky Orb (hero, hold 4) now raises a ring wall of water and rolling crests on the sea that heel over and capsize ships in the ring, blows a volcano apart when thrown down its crater, and leaves its bowl smoking. Try: hero orb drop over the harbour, or hero orb charge 4 at a volcano.
 

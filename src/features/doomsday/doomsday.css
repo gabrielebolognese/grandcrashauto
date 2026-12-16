@@ -1,0 +1,49 @@
+/* X06 doomsday: the EMP's HUD static (scanlines + jitter + a stamped NO SIGNAL). No backdrop-filter over the canvas. */
+.dd-static {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 39;
+  opacity: 0;
+  transition: opacity 0.25s linear;
+}
+.dd-static.on {
+  opacity: var(--dd-static, 0.5);
+}
+.dd-static-n {
+  position: absolute;
+  inset: -40px;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.11) 0 1px, rgba(0, 0, 0, 0.16) 1px 3px),
+    repeating-linear-gradient(90deg, rgba(200, 230, 255, 0.05) 0 2px, rgba(0, 0, 0, 0) 2px 5px),
+    radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0) 40%, rgba(10, 20, 40, 0.55) 100%);
+  mix-blend-mode: screen;
+}
+.dd-static.on .dd-static-n {
+  animation: dd-static-jit 0.16s steps(4) infinite;
+}
+.dd-static-t {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  font: 800 clamp(16px, 3.4vw, 34px) / 1 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  letter-spacing: 0.2em;
+  color: #e8f6ff;
+  text-shadow: 2px 0 rgba(255, 40, 80, 0.7), -2px 0 rgba(40, 220, 255, 0.7);
+  white-space: nowrap;
+}
+.dd-static.on .dd-static-t {
+  animation: dd-static-blink 0.9s steps(2) infinite;
+}
+@keyframes dd-static-jit {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-7px, 11px); }
+  50% { transform: translate(5px, -9px); }
+  75% { transform: translate(-3px, 4px); }
+  100% { transform: translate(8px, -2px); }
+}
+@keyframes dd-static-blink {
+  0% { opacity: 1; }
+  100% { opacity: 0.35; }
+}
