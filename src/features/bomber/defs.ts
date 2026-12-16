@@ -3,14 +3,14 @@ import type { WeaponDef } from '../weapons/types';
 /**
  * P06 bombs (X01 `dropped` projectiles, `persist`: a Reset doesn't stop bombs already falling). Impulses are N·s-scale
  * (Δv = impulse / 700): the spec's 40 000 (Δv 57 m/s) throws buses into orbit, 30 000 (43 m/s) still flips them.
- * `merge` 15 m: blasts within 15 m / 0.1 s merge into one fireball, ≤ 8 fireballs per 0.25 s (4 on low); every bomb
- * still damages (D01: fractures, craters, fires).
+ * `merge` 31 m / 0.2 s: the next bomb of a string (30 m, 0.15 s later) shares its neighbour's fireball → ≤ 30 fireballs
+ * per 60-bomb run (spec ≤ 32), ≤ 8 per 0.25 s (4 on low); every bomb still damages (D01: fractures, craters, fires).
  */
 export const BOMB250: WeaponDef = {
   id: 'bomb250', name: '250 kg bomb', icon: '💣', hosts: [], category: 'air',
   fire: { mode: 'semi', rate: 1, spreadRad: 0 }, alt: 'none', mag: 1, reloadS: 0,
   projectile: { kind: 'dropped', speed: 1, gravity: 1, drag: 0.012, life: 60, model: 'bomb', persist: true },
-  hit: { kind: 'explosion', radius: 22, impulse: 30000, fx: 'big', dp: 250, merge: 15 },
+  hit: { kind: 'explosion', radius: 22, impulse: 30000, fx: 'big', dp: 250, merge: 31, mergeS: 0.2 },
   color: 0xffc290, sound: 'none', blurb: 'The Stormcrow bomber\'s bay: a string of 250 kg bombs walking down your line (P06).',
 };
 

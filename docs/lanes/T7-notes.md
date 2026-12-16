@@ -791,8 +791,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - P06 open (never seen in a browser; one smoke boot OK): tune the bomber's look (designs.ts bomberDesign: wing y /
   sweep, nacelle positions, glazing rects), BOMBER CAM framing (config cam.*, BomberCam.compose), escort slot feel.
   Not built: BOMBER CAM in the C camera cycle (U01 spectator rule), r2 BOMBER CAM while Become-played, Y11 formation
-  slots for escorts (own SlotFollower), scripts/scenarios/p06.mjs (lead rule). The fx cap is X01's merge ring (bomb250
-  merge 15 m): ~1 fireball per bomb (≤ 60 per run, spec says ≤ 32: raise merge to ~31 m if it's too much).
+  slots for escorts (own SlotFollower), scripts/scenarios/p06.mjs (lead rule). Fireballs: bomb250 merge 31 m / 0.2 s =
+  every other bomb shares a fireball (≤ 30 per run); lower it if the walk looks gappy.
 - P05 open (never flown in a browser: build-don't-test; the one smoke run booted to driving with no heli errors): tune
   CONFIG.features.heli (attOmega / yawGain / cyclicAccel / drift gains / downwashShove, crash thresholds), the models'
   proportions (models.ts stations), disc look (visual.ts DISC_FS), NEWS CAM zoom speed (NewsCam.update `push`, 0.45
