@@ -119,7 +119,9 @@ const DOC =
   'chains — chain-reaction sites near you (refineries, fuel depots, fireworks factories, power plants, gas stations): id, nodes intact/burning/exploded · ' +
   'chain ignite <id|nearest|refinery|depot|fireworks|power|gas> [node #|kind] — light one (the reaction walks the site for ~30 s) · ' +
   'chain go <id|kind> [air] — teleport to its gate (air: 600 m out, 250 m up) · chain watch [id] (= watch chain) — director orbit over the chain · ' +
-  'chains reset — rebuild every burnt site · chain dump — spawn a fuel dump ahead · chain info <id>';
+  'chains reset — rebuild every burnt site (near and far) · chain dump — spawn a fuel dump ahead · chain info <id> · ' +
+  'chain far — the far view: sites drawn as silhouettes out to 8–15 km, beacons, smoke columns, burnt sites remembered · ' +
+  'chain burn <id|kind|nearest|all> — set dressing: a site out of reach goes up from afar (burnt silhouettes + its smoke column on the horizon; a loaded one is lit for real)';
 
 function cmd(args: string[], raw: string, ctx: GameContext): string {
   if (!sys) return 'error: chain sites are off (?no=chain)';
@@ -165,6 +167,12 @@ function cmd(args: string[], raw: string, ctx: GameContext): string {
       return goSite(ctx, args.slice(1));
     case 'watch':
       return watchChain(ctx, args.slice(1));
+    case 'far':
+    case 'horizon':
+      return farReport(ctx);
+    case 'burn':
+    case 'ablaze':
+      return burnCmd(ctx, args.slice(1));
     case 'dump':
     case 'spawn': {
       const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
@@ -208,10 +216,50 @@ function listSites(ctx: GameContext): string {
   const far = latticeNear(ctx).filter((e) => !keys.has(e.site.key)).slice(0, 6);
   for (const e of far) {
     const k = kindOfType(e.site.type) ?? 'refinery';
-    lines.push(`${SITE_ICON[k]} ${e.site.key} · ${e.site.name} · ${fmtKm(e.dist)} · not loaded (chain go ${e.site.key})`);
+    lines.push(`${SITE_ICON[k]} ${e.site.key} · ${e.site.name} · ${fmtKm(e.dist)} · not loaded${memoTag(e.site.key)} (chain go ${e.site.key})`);
   }
   if (!lines.length) return 'no chain sites known near you yet (they load within ~5 km; chain go fireworks finds the nearest)';
   return `💥 chain sites, nearest first:\n${lines.join('\n')}`;
+}
+
+/** ' · 🔥 burning' / ' · burnt' for a site the burn memory keeps. */
+function memoTag(key: string): string {
+  const m = sys?.memory.get(key);
+  if (!m) return '';
+  return sys!.plumes.has(key) && sys!.clock - m.lastBlast < (CHAIN.plume.hold[m.kind] ?? 150) ? ' · 🔥 burning' : ' · burnt';
+}
+
+function farReport(ctx: GameContext): string {
+  const S = sys!;
+  const st = S.far.stats;
+  const rows = S.far.describe();
+  const lines = rows.slice(0, 10).map((r) => `${SITE_ICON[r.kind]} ${r.key} · ${r.name} · ${fmtKm(r.dist)} · ${r.drawn ? 'silhouette' : 'built near'}${memoTag(r.key)}`);
+  const cols = S.plumes.describe(S.clock).map((p) => `${p.key} ${Math.round(p.alpha * 100)}%`);
+  const head =
+    `🔭 far view (radius ${fmtKm(st.radius || CHAIN.far.radius[ctx.quality.level ?? 'medium'] || 12000)}): ${rows.length} site${rows.length === 1 ? '' : 's'}, ` +
+    `${st.shown} as silhouettes (${st.instances} parts) · ${S.glows.count} glow points (beacons, flare flames, fires) · ` +
+    `smoke columns ${cols.length ? cols.join(', ') : 'none'}${S.plumes.stats.f10 ? ` (+${S.plumes.stats.f10} handed to F10)` : ''} · burnt sites remembered: ${S.memory.size}`;
+  if (!rows.length) return `${head}\n(no chain site settled within range yet: the lattice settles around you in a few seconds; chains lists the known ones)`;
+  return `${head}\n${lines.join('\n')}`;
+}
+
+/** `chain burn <id|kind|nearest|all>`: set dressing from afar (loaded sites are lit for real). */
+function burnCmd(ctx: GameContext, words: string[]): string {
+  const S = sys!;
+  const q = words.join(' ').trim();
+  if (/^(all|every|everything|in view|all in view)$/.test(q)) {
+    const R = CHAIN.far.radius[ctx.quality.level ?? 'medium'] ?? 12000;
+    const list = latticeNear(ctx, R + 2000).filter((e) => e.dist <= R).slice(0, 12);
+    if (!list.length) return 'error: no chain site within the far view yet (chains lists the known ones; the lattice settles in a few seconds)';
+    const out = list.map((e) => `${S.burnRemote(e.site).startsWith('error') ? '⚠️' : '🔥'} ${e.site.name} (${fmtKm(e.dist)})`);
+    return `🔥 ${list.length} chain site${list.length === 1 ? '' : 's'} ablaze: ${out.join(' · ')}`;
+  }
+  const loaded = q && !CHAIN_WORD.test(q) && q !== 'nearest' ? resolveLoaded(words) : null;
+  if (loaded && loaded.source !== 'lattice') return S.ignite(loaded);
+  const e = resolveLattice(ctx, words);
+  if (!e) return `error: no ${q || 'chain'} site known within 60 km (chains)`;
+  const r = S.burnRemote(e.site);
+  return r.startsWith('error') ? r : `${r} · ${fmtKm(e.dist)} away: its smoke column stands on the horizon (chain far)`;
 }
 
 function goSite(ctx: GameContext, words: string[]): string {
@@ -375,7 +423,9 @@ registerAgentState('chains', () => {
     return { id: sys!.idOf(e.site), kind: e.site.kind, name: e.site.name, dist: Math.round(e.dist), nodes: e.site.nodes.length, ...c, active: e.site.active };
   });
   const sh = sys.shells as { active?: number; launched?: number; bursts?: number } | null;
-  return { ...sys.stats, loaded: sys.stats.sites, sites, shells: sh ? { flying: sh.active ?? 0, launched: sh.launched ?? 0, bursts: sh.bursts ?? 0 } : null };
+  const f = sys.far.stats;
+  const far = { radius: f.radius, sites: f.sites, silhouettes: f.shown, parts: f.instances, glows: sys.glows.count, columns: sys.plumes.count, columnsF10: sys.plumes.stats.f10, burnt: sys.memory.size };
+  return { ...sys.stats, loaded: sys.stats.sites, sites, far, shells: sh ? { flying: sh.active ?? 0, launched: sh.launched ?? 0, bursts: sh.bursts ?? 0 } : null };
 });
 
 registerSpawnable({
@@ -432,6 +482,11 @@ registerGodItem({
   command: 'night; chain go fireworks air; wait 7; chain ignite fireworks; watch chain',
 });
 registerGodItem({
+  id: 'chain.burn-all', tab: 'chaos', section: 'Chain reactions', label: 'Set every chain site in view ablaze', icon: '🌋', feature: NAME, kind: 'button',
+  onPress: () => gctx && gctx.events.emit('toast', { text: cmd(['burn', 'all'], 'chain burn all', gctx).replace(/^error: /, '⚠️ ').slice(0, 140), ms: 3200 }),
+  command: 'chain burn all',
+});
+registerGodItem({
   id: 'chain.dump', tab: 'chaos', section: 'Chain reactions', label: 'Fuel dump ahead', icon: '🛢️', feature: NAME, kind: 'button',
   onPress: () => gctx && gctx.commands.run('chain dump'),
   command: 'chain dump',
@@ -441,7 +496,8 @@ registerCodex({
   id: 'S07',
   title: 'Chain-reaction sites',
   pitch:
-    'One spark, thirty seconds of explosions. Refineries, fuel depots, fireworks factories, power plants and the gas station at every highway rest stop: hit one tank and the fire walks through the whole site, tank after tank, with burning fuel pools, flying roofs, toppling columns and collapsing cooling towers. At night the fireworks factory fills the sky.',
+    'One spark, thirty seconds of explosions. Refineries, fuel depots, fireworks factories, power plants and the gas station at every highway rest stop: hit one tank and the fire walks through the whole site, tank after tank, with burning fuel pools, flying roofs, toppling columns and collapsing cooling towers. At night the fireworks factory fills the sky. ' +
+    'You see them coming from 15 km: cooling towers, flare stacks and tank farms stand on the horizon, red beacons blinking at night, and a burning site keeps a smoke column you can see for kilometres. What you burnt stays burnt.',
   category: 'Destruction',
   feature: NAME,
   controls: {
@@ -450,4 +506,5 @@ registerCodex({
     phone: 'FIRE / 💥 or crash into it. ☰ GOD → Teleport → Sites (💥); 💥 pins on the Map.',
   },
   tryIt: 'chain go refinery air; wait 7; chain ignite refinery; wait 1; watch chain',
+  // S07-b: the far view (night beacons + columns on the horizon): `night; chain burn all; fly viper agl 1500`
 });

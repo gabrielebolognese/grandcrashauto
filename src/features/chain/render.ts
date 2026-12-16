@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GameContext } from '../../game/contracts';
 import { warmMaterials } from '../../core/warm';
+import { patchChainMaterial } from './farMaterial';
 import { BOX, CYL, PRISM, SHAPES, SPH, TANK, TOWER } from './layouts';
 
 /**
@@ -21,7 +22,7 @@ const _s = new THREE.Vector3();
 const _c = new THREE.Color();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 
-function paint(g: THREE.BufferGeometry, fn: (x: number, y: number, z: number) => number): THREE.BufferGeometry {
+export function paint(g: THREE.BufferGeometry, fn: (x: number, y: number, z: number) => number): THREE.BufferGeometry {
   const ng = g.index ? g.toNonIndexed() : g;
   if (ng !== g) g.dispose();
   const p = ng.getAttribute('position');
@@ -78,7 +79,7 @@ function towerGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-function prismGeometry(): THREE.BufferGeometry {
+export function prismGeometry(): THREE.BufferGeometry {
   // gable roof: base 1 × 1 at y 0, ridge along z at y 1
   const v = [
     // left slope
@@ -137,6 +138,8 @@ export class ChainRender {
   init(): void {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.18 });
     mat.name = 'chain-sites';
+    // S07-b: far squash + W04 haze (the terrain's): visible out to the build radius, hands over to far.ts seamlessly
+    patchChainMaterial(mat, 'chain-near-v1');
     this.material = mat;
     for (let s = 0; s < SHAPES; s++) {
       const geo = shapeGeometry(s);

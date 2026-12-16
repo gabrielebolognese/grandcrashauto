@@ -55,4 +55,37 @@ export const CHAIN = defineFeatureConfig('chain', {
   flashPeak: 90000,
   flashDecay: 3.2,
   flashDist: 900,
+  /**
+   * S07-b far view: every lattice site within `radius` (per quality) that is not built near is drawn as cheap
+   * silhouettes (towers, columns, stacks, tanks, spheres, big buildings; one BatchedMesh) + glow points (beacons,
+   * the flare flame). Refreshed every refreshS or after `move` m of travel; at most buildsPerPass new sites a frame.
+   */
+  far: {
+    radius: { low: 8000, medium: 12000, high: 15000 } as Record<string, number>,
+    refreshS: 1,
+    move: 350,
+    buildsPerPass: 2,
+    /** Red obstacle lights on cooling towers, chimneys, flare stacks and columns taller than this (m). */
+    beaconMinH: 58,
+  },
+  /**
+   * S07-b burn memory: a site that burnt stays burnt after it unloads (far silhouettes charred, towers down; the near
+   * rebuild comes back burnt) until `chains reset` / Reset destruction. Oldest forgotten beyond `memory` sites.
+   */
+  memory: 64,
+  /** Pool fires re-lit on a burnt site rebuilt within this many s of its last blast (fuel still burning). */
+  memoryFireS: 120,
+  /**
+   * S07-b smoke columns (F10 stand-in until fx.plume exists): hold after the last burning moment (s, per kind),
+   * fade in / out (s), climb time (s), max alpha, lean = wind (m/s) × lean × height, columns per quality.
+   */
+  plume: {
+    hold: { refinery: 360, depot: 300, power: 180, fireworks: 150, gas: 120, custom: 120 } as Record<string, number>,
+    fadeIn: 6,
+    fadeOut: 60,
+    climbS: 40,
+    alpha: 0.82,
+    lean: 0.06,
+    cap: { low: 4, medium: 6, high: 8 } as Record<string, number>,
+  },
 });

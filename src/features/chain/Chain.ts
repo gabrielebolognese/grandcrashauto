@@ -10,8 +10,11 @@ import type { DamageHit, DamageMaterial, DebrisSpawn, DestructibleHandle } from 
 import type { StructureInstance } from '../structures/Streamer';
 import type { StructureSite } from '../structures/types';
 import { CHAIN } from './config';
+import { ChainFar, type BurnMemo } from './far';
 import { CHAIN_KINDS, SITE_LABEL, SITE_SIZE, kindOfType, type ChainKindDef, type ChainNodeKind, type ChainSiteKind } from './gen';
+import { ChainGlows } from './glows';
 import { BOX, TANK, chainEstimate, fuelDump, gasStation, ignitionGraph, siteLayout, type IgnitionGraph, type Layout, type NodeSpec } from './layouts';
+import { ChainPlumes } from './plumes';
 import { ChainRender } from './render';
 import { Shells } from './Shells';
 
@@ -167,6 +170,13 @@ export class ChainSystem implements FeatureSystem, ChainApi {
   readonly name = 'chain';
   readonly render: ChainRender;
   readonly sites = new Map<string, ChainSite>();
+  /** S07-b: far silhouettes (far.ts), glow points (glows.ts), smoke columns (plumes.ts, F10 stand-in). */
+  readonly glows: ChainGlows;
+  readonly far: ChainFar;
+  readonly plumes: ChainPlumes;
+  /** S07-b burn memory: sites that burnt stay burnt after they unload (key → state), until a restore. */
+  readonly memory = new Map<string, BurnMemo>();
+  private memoVer = 0;
   clock = 0;
   readonly stats = { sites: 0, nodes: 0, burning: 0, blasts: 0, bigBlasts: 0, queued: 0, maxPerSec: 0, colliders: 0 };
   /** Fireworks hook (slice C): launch shells from a node. */
@@ -196,13 +206,26 @@ export class ChainSystem implements FeatureSystem, ChainApi {
   constructor(private ctx: GameContext) {
     this.render = new ChainRender(ctx);
     this.marks = new LiveMarks(ctx, 2, 6);
+    this.glows = new ChainGlows(ctx);
+    this.far = new ChainFar(ctx, this, this.glows);
+    this.plumes = new ChainPlumes(ctx, this.glows);
   }
 
   init(): void {
     this.render.init();
+    this.glows.init();
+    this.far.init();
+    this.plumes.init();
     this.shells = new Shells(this.ctx);
     const off = this.ctx.damage?.onRestore?.((o) => this.onDamageRestore(o));
     if (off) this.offs.push(off);
+    this.offs.push(
+      this.ctx.events.on('originShift', () => {
+        this.far.onShift();
+        this.glows.onShift();
+      }),
+      this.ctx.events.on('qualityChanged', () => this.far.poke()),
+    );
   }
 
   dispose(): void {
@@ -215,6 +238,10 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     for (const a of this.anchors) a.removeFromParent();
     this.anchors.length = 0;
     this.ctx.tasks.cancel('chain');
+    this.plumes.dispose();
+    this.far.dispose();
+    this.glows.dispose();
+    this.memory.clear();
     this.render.dispose();
   }
 
@@ -236,8 +263,11 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     return s;
   }
 
-  /** Allocate + write the parts (sliced), register the nodes with D01, precompute the ignition graph. */
-  private *populate(s: ChainSite): Generator<void, void, void> {
+  /**
+   * Allocate + write the parts (sliced), register the nodes with D01, precompute the ignition graph. `memo` (S07-b):
+   * the site burnt before it unloaded: its burnt nodes come back as wrecks, quietly (no D01 handle until a restore).
+   */
+  private *populate(s: ChainSite, memo?: BurnMemo): Generator<void, void, void> {
     const L = s.layout;
     for (let i = 0; i < L.parts.length; i++) {
       const p = L.parts[i];
@@ -245,8 +275,8 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       this.writePart(s, i);
       if (i % 120 === 119) yield;
     }
+    const m = memo && memo.gone.length === L.nodes.length ? memo : undefined;
     // nodes
-    const o = this.ctx.origin.offset;
     for (let i = 0; i < L.nodes.length; i++) {
       const spec = L.nodes[i];
       const def = CHAIN_KINDS[spec.kind];
@@ -257,34 +287,44 @@ export class ChainSystem implements FeatureSystem, ChainApi {
         handle: null, fire: null, anchor: null, smokeT: 0, ventT: 0, catchAt: -1, bi: -1,
       };
       s.nodes.push(n);
-      const dmg = this.ctx.damage;
-      if (dmg) {
-        try {
-          const center = _v.set(ax - o.x, n.ay, az - o.z);
-          const sphere = spec.kind === 'sphere';
-          n.handle = dmg.register({
-            kind: def.dkind, material: MATERIAL[spec.kind] ?? 'metal', center,
-            radius: sphere ? spec.hx : undefined,
-            half: sphere ? undefined : new THREE.Vector3(spec.hx, spec.hy, spec.hz),
-            yaw: s.yaw + spec.yaw, hp: def.hp, height: spec.hy * 2, owner: n,
-            resist: spec.kind === 'buriedTank' ? { explosion: 0.4, impact: 0.2, bullet: 0 } : spec.kind === 'tower' ? { bullet: 0.05 } : undefined,
-            onHit: (_h, hit) => this.onHit(n, hit),
-            onDestroyed: () => this.onDead(n),
-            onRestore: () => {
-              /* restores go through the D01 restore hook (onDamageRestore): auto-restores keep burnt sites burnt */
-            },
-          });
-        } catch (err) {
-          reportError('[chain] damage register failed', err);
-        }
-      }
+      if (!m || !m.gone[i]) this.registerNode(n);
       if (i % 24 === 23) yield;
     }
     this.buildGraph(s);
+    // the memo as it is now (`chain burn` may have written one while this site was building)
+    const late = this.memory.get(s.key);
+    if (late && late.gone.length === L.nodes.length) this.applyMemo(s, late);
     this.sites.set(s.key, s);
     this.list.push(s);
     this.stats.sites = this.sites.size;
     this.stats.nodes += s.nodes.length;
+    this.far.nearChanged(s.key);
+  }
+
+  /** The node as a D01 destructible (any weapon, crash, bomb or neighbour blast reaches it). */
+  private registerNode(n: ChainNode): void {
+    const dmg = this.ctx.damage;
+    if (!dmg || n.handle) return;
+    const s = n.site, spec = n.spec, def = n.def;
+    const o = this.ctx.origin.offset;
+    try {
+      const center = _v.set(n.ax - o.x, n.ay, n.az - o.z);
+      const sphere = spec.kind === 'sphere';
+      n.handle = dmg.register({
+        kind: def.dkind, material: MATERIAL[spec.kind] ?? 'metal', center,
+        radius: sphere ? spec.hx : undefined,
+        half: sphere ? undefined : new THREE.Vector3(spec.hx, spec.hy, spec.hz),
+        yaw: s.yaw + spec.yaw, hp: def.hp, height: spec.hy * 2, owner: n,
+        resist: spec.kind === 'buriedTank' ? { explosion: 0.4, impact: 0.2, bullet: 0 } : spec.kind === 'tower' ? { bullet: 0.05 } : undefined,
+        onHit: (_h, hit) => this.onHit(n, hit),
+        onDestroyed: () => this.onDead(n),
+        onRestore: () => {
+          /* restores go through the D01 restore hook (onDamageRestore): auto-restores keep burnt sites burnt */
+        },
+      });
+    } catch (err) {
+      reportError('[chain] damage register failed', err);
+    }
   }
 
   private buildGraph(s: ChainSite): void {
@@ -318,6 +358,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
 
   private disposeSite(s: ChainSite): void {
     if (s.disposed) return;
+    this.remember(s);
     s.disposed = true;
     for (const n of s.nodes) {
       this.stopFire(n);
@@ -340,7 +381,8 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       s.slots[i] = -1;
     }
     s.root.removeFromParent();
-    this.marks.clear(`chain:${s.key}`);
+    // a burning site keeps its fire mark on the map after it unloads (the burn memory refreshes it)
+    if (!this.memory.get(s.key)?.markOn) this.marks.clear(`chain:${s.key}`);
     if (this.sites.get(s.key) === s) {
       this.sites.delete(s.key);
       this.stats.nodes -= s.nodes.length;
@@ -348,6 +390,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const li = this.list.indexOf(s);
     if (li >= 0) this.list.splice(li, 1);
     this.stats.sites = this.sites.size;
+    this.far.nearChanged(s.key);
   }
 
   /** S01 builder: lattice site → layout → parts → nodes (sliced). */
@@ -361,7 +404,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const s = this.makeSite(site.key, kind, site.name, layout, site.ax, site.ay, site.az, site.yaw, 'lattice', site);
     let done = false;
     try {
-      yield* this.populate(s);
+      yield* this.populate(s, this.memory.get(site.key));
       done = true;
       return {
         root: s.root,
@@ -381,7 +424,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const out: 1 | -1 = g.ox * g.fz - g.oz * g.fx >= 0 ? 1 : -1;
     const layout = gasStation(out);
     const s = this.makeSite(key, 'gas', g.name ? `${g.name} gas station` : 'Gas station', layout, g.x, g.y, g.z, yaw, 'gas', null);
-    const job = this.populate(s);
+    const job = this.populate(s, this.memory.get(key));
     let r = job.next();
     while (!r.done) r = job.next();
   }
@@ -546,6 +589,9 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const target = SITE_SIZE[s.kind].target;
     s.pacing = Math.min(CHAIN.pacingMax, Math.max(CHAIN.pacingMin, target / Math.max(1, est.seconds)));
     s.columnT = 1.5;
+    // S07-b: the column you see from 10 km (F10's when it exists); it outlives the site unloading
+    const pa = this.toWorld(s, s.layout.aim.x, 0, s.layout.aim.z, _v3);
+    this.plumes.start(s.key, s.kind, pa.x, s.ay, pa.z, this.clock, hashString(s.key));
     const p = this.toLocal(s, s.layout.aim.x, 0, s.layout.aim.z, this.evPos);
     this.ctx.events.emit('chain.started', { site: s.key, kind: s.kind, name: s.name, position: p });
     if (s.kind !== 'gas' || this.nearCamera(s, 1500)) this.ctx.events.emit('toast', { text: `🔥 ${s.name}: chain reaction!`, ms: 2400 });
@@ -1001,6 +1047,16 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       }
       this.restoreSite(s);
     }
+    // S07-b: burnt sites that are not loaded (far silhouettes, smoke columns, map marks) come back too
+    for (const m of [...this.memory.values()]) {
+      if (this.sites.has(m.key)) continue;
+      if (o?.near) {
+        const dx = m.ax - off.x - o.near.x, dz = m.az - off.z - o.near.z;
+        const r = (o.radius ?? Infinity) + m.radius;
+        if (dx * dx + dz * dz > r * r) continue;
+      }
+      this.forget(m.key);
+    }
   }
 
   restore(site?: ChainSite): void {
@@ -1010,6 +1066,8 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       if (dmg) dmg.restoreAll({ near: this.toLocal(s, 0, 0, 0, new THREE.Vector3()), radius: s.radius + 20 });
       else this.restoreSite(s);
     }
+    // S07-b: every burnt site out of reach too (far silhouettes whole again, columns thin out, marks gone)
+    if (!site) for (const k of [...this.memory.keys()]) if (!this.sites.has(k)) this.forget(k);
   }
 
   private restoreSite(s: ChainSite): void {
@@ -1028,8 +1086,9 @@ export class ChainSystem implements FeatureSystem, ChainApi {
         } catch {
           /* D01 gone */
         }
-      }
+      } else if (!n.handle) this.registerNode(n); // came back burnt from the memory: no handle yet
     }
+    this.forget(s.key);
     if (!touched && !s.char.some((c) => c > 0)) return;
     this.catching = this.catching.filter((n) => n.site !== s);
     this.anims = this.anims.filter((a) => a.site !== s);
@@ -1045,6 +1104,136 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     this.marks.clear(`chain:${s.key}`);
     // colliders come back with the next physics pass
     this.dropPhysics(s);
+  }
+
+  // ─────────────────────────────── burn memory (S07-b) ───────────────────────────────
+  /** A site unloads: keep what burnt (a chain still running completes while you are away). */
+  private remember(s: ChainSite): void {
+    if (s.source === 'spawn' || s.disposed) return;
+    let running = s.burning > 0;
+    if (!running) for (const n of this.catching) if (n.site === s) {
+      running = true;
+      break;
+    }
+    let touched = running || s.exploded > 0;
+    if (!touched) for (let i = 0; i < s.char.length; i++) if (s.char[i] > 0) {
+      touched = true;
+      break;
+    }
+    if (!touched) return;
+    const N = s.nodes.length;
+    const gone = new Uint8Array(N);
+    let ex = 0;
+    for (const n of s.nodes) if (running || n.state !== INTACT) {
+      gone[n.i] = 1;
+      ex++;
+    }
+    const lastBlast = running ? this.clock : s.lastBlast;
+    const m: BurnMemo = {
+      key: s.key, kind: s.kind, name: s.name, ax: s.ax, ay: s.ay, az: s.az, radius: s.radius, gone, char: s.char.slice(),
+      exploded: ex, total: N, lastBlast, ver: ++this.memoVer, markOn: this.clock - lastBlast < CHAIN.markFireS,
+    };
+    this.memory.set(s.key, m);
+    if (this.memory.size > CHAIN.memory) {
+      let old: BurnMemo | null = null;
+      for (const x of this.memory.values()) if (x !== m && (!old || x.lastBlast < old.lastBlast)) old = x;
+      if (old) this.forget(old.key);
+    }
+  }
+
+  /** The site was rebuilt (restore / chains reset): no more burnt look, column or fire mark. */
+  private forget(key: string): void {
+    const m = this.memory.get(key);
+    if (!m) return;
+    this.memory.delete(key);
+    this.memoVer++;
+    if (m.markOn && !this.sites.has(key)) this.marks.clear(`chain:${key}`);
+    this.plumes.stop(key, this.clock);
+    this.far.memoChanged(key);
+  }
+
+  /** A burnt site rebuilt near: its wrecks back quietly (no blasts, no slow-mo), still burning if it was recent. */
+  private applyMemo(s: ChainSite, m: BurnMemo): void {
+    if (m.char.length === s.char.length) {
+      for (let i = 0; i < s.char.length; i++) {
+        if (m.char[i] <= s.char[i]) continue;
+        s.char[i] = m.char[i];
+        const p = s.layout.parts[i];
+        this.render.color(p.shape, s.slots[i], p.color, s.char[i]);
+      }
+    }
+    let ex = 0;
+    for (const n of s.nodes) {
+      if (!m.gone[n.i]) continue;
+      n.state = GONE;
+      ex++;
+      this.wreckLook(n, false);
+    }
+    s.exploded = ex;
+    s.lastBlast = m.lastBlast;
+    s.firstBig = true;
+    s.bigN = Math.max(1, s.bigN);
+    s.active = this.clock - m.lastBlast < CHAIN.markFireS;
+    if (s.active) this.updateMark(s);
+    // fuel still burning: pool fires on a few wrecks
+    const left = m.lastBlast + CHAIN.memoryFireS - this.clock;
+    if (left > 5) {
+      const o = this.ctx.origin.offset;
+      let k = 0;
+      for (const n of s.nodes) {
+        if (k >= 4 || n.state !== GONE || n.def.pool <= 0) continue;
+        try {
+          this.ctx.fx.fuelFire?.({ position: _v3.set(n.ax - o.x, s.ay + 0.05, n.az - o.z), size: n.def.pool * Math.min(1.6, Math.max(0.6, n.r / 12)), duration: Math.min(n.def.poolS, left), onWater: false });
+          k++;
+        } catch {
+          break;
+        }
+      }
+    }
+  }
+
+  /** Every 0.5 s: the fire marks of burnt sites that are not loaded (their own updateMark runs while loaded). */
+  private memoryMarks(): void {
+    if (!this.memory.size) return;
+    for (const m of this.memory.values()) {
+      if (!m.markOn || this.sites.has(m.key)) continue;
+      if (this.clock - m.lastBlast < CHAIN.markFireS) {
+        this.marks.set(`chain:${m.key}`, 'fire', m.ax, m.az, Math.max(40, m.radius * 0.8), `${SITE_LABEL[m.kind]} · ${m.exploded}/${m.total}`);
+      } else {
+        m.markOn = false;
+        this.marks.clear(`chain:${m.key}`);
+      }
+    }
+  }
+
+  /**
+   * Set dressing (S07-b, `chain burn`): a lattice site that is not loaded goes up from afar: burnt silhouettes, its
+   * smoke column, a fire mark. A loaded one is simply lit (the real chain).
+   */
+  burnRemote(st: StructureSite): string {
+    const kind = kindOfType(st.type);
+    if (!kind) return `error: ${st.name} is not a chain site`;
+    const loaded = this.sites.get(st.key);
+    if (loaded && !loaded.disposed) return this.ignite(loaded);
+    let L: Layout;
+    try {
+      L = siteLayout(kind, st.seed);
+    } catch (err) {
+      reportError('[chain] layout failed', err);
+      return 'error: layout failed';
+    }
+    const N = L.nodes.length;
+    const radius = Math.sqrt(L.hx * L.hx + L.hz * L.hz);
+    const m: BurnMemo = {
+      key: st.key, kind, name: st.name, ax: st.ax, ay: st.ay, az: st.az, radius, gone: new Uint8Array(N).fill(1),
+      char: new Float32Array(L.parts.length).fill(0.55), exploded: N, total: N, lastBlast: this.clock, ver: ++this.memoVer, markOn: true,
+    };
+    this.memory.set(st.key, m);
+    const cs = Math.cos(st.yaw), sn = Math.sin(st.yaw);
+    this.plumes.start(st.key, kind, st.ax + L.aim.x * cs + L.aim.z * sn, st.ay, st.az - L.aim.x * sn + L.aim.z * cs, this.clock, st.seed);
+    this.marks.set(`chain:${st.key}`, 'fire', st.ax, st.az, Math.max(40, radius * 0.8), `${SITE_LABEL[kind]} · ${N}/${N}`);
+    this.far.memoChanged(st.key);
+    return `🔥 ${st.name} is burning`;
   }
 
   // ─────────────────────────────── physics ───────────────────────────────
@@ -1234,11 +1423,15 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     // sites: chain end, columns, marks (labels at most every 0.5 s: no per-frame strings)
     this.markT -= dt;
     const markNow = this.markT <= 0;
-    if (markNow) this.markT = 0.5;
+    if (markNow) {
+      this.markT = 0.5;
+      this.memoryMarks();
+    }
     for (let si = 0; si < this.list.length; si++) {
       const s = this.list[si];
       if (!s.active) continue;
       if (s.burning > 0) {
+        if (markNow) this.plumes.touch(s.key, this.clock);
         s.columnT -= dt;
         if (s.columnT <= 0) {
           s.columnT = CHAIN.columnEvery;
@@ -1266,6 +1459,10 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       this.flarePass();
     }
     this.render.update();
+    // S07-b: far silhouettes + beacons, smoke columns
+    this.far.update(dt);
+    this.plumes.update(dt, this.clock);
+    this.glows.update();
     void perf;
   }
 

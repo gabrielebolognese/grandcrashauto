@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 272 · 2026-12-16
+Endpoint version: 273 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2757,8 +2757,20 @@ its neighbours: the reaction walks the whole site for ~30 s (refinery ~40 s, gas
 blasts per second, with burning fuel pools, flying tank roofs, hot shell plates, a pipe blast racing along every rack,
 distillation columns toppling, the gas station canopy dropping onto the pumps (the buried tank goes up last) and the
 cooling towers telescoping down into their own dust. The first big blast dips into slow motion; a smoke column rises
-over the site. Burnt sites stay burnt (charred wrecks) while loaded; `chains reset`, Reset destruction or leaving the
-area rebuilds them.
+over the site. **Burnt sites stay burnt**, even after you leave (charred wrecks, cooling towers down; a chain still
+running when you leave completes while you are away) until `chains reset` or Reset destruction rebuilds them.
+
+**Seen from 15 km (far view):** beyond the build radius (4.5–7 km) every refinery, depot, fireworks factory and power
+plant is drawn as a silhouette out to 15 km (high; medium 12, low 8): cooling towers, distillation columns, the flare
+stack, the 160 m chimney, the tank farm, the LPG spheres and the big halls, in the same haze as the land around them.
+At night **red obstacle lights blink** on the cooling-tower rims, chimneys, flare stacks and tall columns (in sync per
+site, a few pixels even at 15 km) and the refinery's **flare flame** flickers orange on the horizon. A burnt site looks
+burnt from afar too (charred, towers reduced to stumps, tanks squashed, columns lying, beacons and flare out).
+**Smoke columns:** a burning site raises a column that climbs to ~1.2 km (refinery; depot 950 m, power plant 720 m,
+fireworks 620 m, gas station 340 m) over ~40 s, leans downwind, spreads into an anvil, glows orange at its base at
+night (with a fire glow under it) and holds for minutes after the last blast (refinery 6 min, depot 5, power 3,
+fireworks 2.5) before fading over a minute. It stays when you fly away (it marks the place on the horizon and on the
+map) and fades out near the camera so the real smoke owns the close view.
 
 **Night sky show (fireworks factory):** every burning crate stack and shed sends its stored shells up (~600 over the
 30 s chain on high, ~360 medium, ~150 low): peonies, gold willows, crackles, rings, chrysanthemums with gold tails and
@@ -2775,8 +2787,14 @@ Commands:
 - `chain go <id|refinery|depot|fireworks|power|gas> [air]` → teleport to the site's gate facing it (`air`: 600 m
   out, 250 m up). Places: Teleport → Sites (💥 `chain-<key>`), 💥 pins on the map.
 - `chain watch [id]` (also `watch chain`) → director orbit over the burning (or nearest) site for 35 s.
-- `chains reset` → rebuild every burnt site. `chain dump` / `spawn chain.dump` → a fuel dump (6 tanks + a pipe
-  rack) 70 m ahead, anywhere.
+- `chains reset` → rebuild every burnt site (loaded or far). `chain dump` / `spawn chain.dump` → a fuel dump (6 tanks
+  + a pipe rack) 70 m ahead, anywhere.
+- `chain far` → the far view: radius, sites drawn as silhouettes (`built near` when loaded), glow points, smoke
+  columns (alpha), burnt sites remembered. State: `gca.json().features.chains.far` =
+  `{ radius, sites, silhouettes, parts, glows, columns, columnsF10, burnt }`.
+- `chain burn <id|refinery|depot|fireworks|power|nearest|all>` → set dressing: a site out of reach goes up from afar
+  (burnt silhouette + its smoke column + a fire mark on the map); a loaded one is lit for real. `chain burn all` = every
+  chain site within the far view (≤ 12). God menu: Chaos → Chain reactions → Set every chain site in view ablaze.
 - Targets: `target refinery`, `fly hammerhead target refinery in 12`, `target fireworks`, `target gas station`,
   `target power plant` (aim = the next intact big node).
 - Map: a burning site glows on the chaos layer, e.g. `Refinery · 12/40`.
@@ -2786,6 +2804,11 @@ film 35 s (state: `gca.json().features.chains.shells` = `{ flying, launched, bur
 
 Filmable scene — "Refinery unzips": `chain go refinery air; wait 8; chain ignite refinery; wait 1; watch chain`,
 film 40 s. Or by hand: `fly hammerhead target refinery in 12` and fire a missile into the first tank.
+
+Filmable scene — "Count your crimes" (far view): `sunset; chain burn all; wait 30; fly viper agl 1500` (or `night` for
+the beacons and the orange glow under each column), film 20 s: smoke columns standing over the horizon, cooling towers
+and flare flames in the haze. `chain far` lists what is on screen. Columns persist after Reset: `chains reset` clears
+them for clean takes.
 
 ### U01 · One control scheme
 
@@ -3844,6 +3867,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v273 · 2026-12-16:** Refineries, fuel depots, fireworks factories and power plants now stand on the horizon up to 15 km away (cooling towers, flare stacks, tank farms, red beacons blinking at night), and a burning site raises a smoke column you can see for kilometres. What you burn stays burnt, even after you leave. Try it: god menu → Chaos → Set every chain site in view ablaze (or chain burn all), then climb to 1.5 km.
 
 - **v272 · 2026-12-16:** The flight crash-choices panel, the title prompt, main menu, pause/settings panels and the debug drawer no longer blur the live game behind them (a per-frame canvas read-back): they are near-opaque glass cards with a white hairline edge. Crash a plane and look top-left, or open the pause menu.
 
