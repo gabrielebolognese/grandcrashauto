@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 427 · 2026-12-16
+Endpoint version: 428 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5565,8 +5565,9 @@ first, e.g. `truck convoy` and drive past it, or let traffic follow you).
 
 ### X03 · Guns (twin hood guns, minigun, ricochets, breaches)
 
-Guns you can hold down forever. In a car, **two machine guns pop out of the hood**, track the crosshair and chatter in
-alternation (brass bounces off the hood and stays behind on the road). On foot, the **minigun** whirs up for half a
+Guns you can hold down forever. In a car, **two machine guns pop out of the hood** the moment you fire (or aim with
+ALT), track the crosshair and chatter in alternation (brass bounces off the hood and stays behind on the road); they
+fold away a few seconds after the last shot. On foot, the **minigun** whirs up for half a
 second, then pours 40 rounds a second (every round a tracer after dark: a river of orange light; you walk at 60 %
 while it fires). Barrels glow orange as they heat up; an overheated gun stays locked until the glow fades.
 
@@ -5816,6 +5817,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v428 · 2026-12-16:** The twin hood machine guns now stay hidden while you cruise: they pop out of the hood with a clack the moment you fire (J / left mouse) or aim (I / right mouse), and fold away a few seconds after the last shot.
 
 - **v427 · 2026-12-16:** Fixed a rare road-network crash: a highway junction cut off by water made nearby terrain lose its road cuttings and embankments, and kept giant neon trees from seeing the highway. Roads and country lanes around lakes and islands now carve cleanly; drive or fly anywhere to see it.
 

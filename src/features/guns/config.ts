@@ -34,8 +34,9 @@ export const GCFG = defineFeatureConfig('guns', {
   smokeEvery: 0.5,
   /** At night every n-th round strobes a pooled light (0 = never). */
   nightStrobeEvery: 4,
-  /** Hood guns: deploy / fold times (s), fold delay after switching away (s), yaw / pitch limits (deg), track speed. */
-  hood: { deployS: 0.35, foldDelayS: 2, yawDeg: 28, pitchUpDeg: 24, pitchDownDeg: 8, track: 14 },
+  /** Hood guns: deploy time (s); they stay out idleS after the last shot (or while ALT aims) + foldDelayS, then fold;
+   * yaw / pitch limits (deg), track speed. */
+  hood: { deployS: 0.3, idleS: 3, foldDelayS: 2, yawDeg: 28, pitchUpDeg: 24, pitchDownDeg: 8, track: 14 },
   /** Soft target scan (twin MG auto-aim) per second. */
   softScanHz: 5,
   /** Built-in synth sounds (ricochet whine, minigun motor, brass tinkle, hood clack, breach crunch). */

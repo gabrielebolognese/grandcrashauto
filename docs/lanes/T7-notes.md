@@ -524,7 +524,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `heliGun` in guns/defs.ts.
   - `models.ts` GunModels: hood pair = 2 InstancedMeshes (body ×2, barrels ×2) children of `ctx.vehicle.object`, hood
     measured once per visual (`visual.parts.hood` local box, else 3 down rays, else 62 % of the collider), pivots ±0.62
-    hood half-width at 42 % of its length; deploy 0.35 s ease-back (clack), fold 2 s after the last gun; each unit yaws
+    hood half-width at 42 % of its length; deploy 0.3 s ease-back (clack) when a car gun FIRES or ALT aims, fold
+    `idleS` 3 + `foldDelayS` 2 s after the last shot (clean cars while cruising); each unit yaws
     ±28° / pitches −8…24° toward `w.aimPoint`, recoil per mount, and WRITES X01's car mounts gunL / gunR (root-local
     muzzle). Held (foot): body + barrel meshes (minigun cluster spins 38 rad/s × spin; rifle for mg) written from the
     foot host's view proxy (FP offset (−0.24, −0.26, 0.3) × 0.8, TP (−0.3, −0.3, 0.12)), writes mount `gun`. Heat glow =

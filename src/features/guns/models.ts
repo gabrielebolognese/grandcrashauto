@@ -354,8 +354,10 @@ export class GunModels {
     if (v.active && v.object && v.visual) this.attachCar(v.object, v.visual);
     else this.attachCar(null, null);
     const carHost = !!host && (host.kind === 'car' || host.kind === 'truck') && host.object === v.object;
-    const gunOut = carHost && !!cur && cur.category === 'gun' && !!cur.gun && cur.gun.model !== 'none' && w.armed;
+    // they pop out when you fire (or aim with ALT) a car gun and fold away a while after the last shot
+    const gunSel = carHost && !!cur && cur.category === 'gun' && !!cur.gun && cur.gun.model !== 'none' && w.armed;
     const H = GCFG.hood;
+    const gunOut = gunSel && (w.clock - w.lastShot < H.idleS || w.altHeld());
     if (gunOut) this.foldT = H.foldDelayS;
     else this.foldT = Math.max(0, this.foldT - realDt);
     const up = this.foldT > 0 && !!this.root && !v.state.exploded;
