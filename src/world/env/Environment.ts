@@ -4,7 +4,8 @@ import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext, IEnvironment, WeatherKind, WeatherState } from '../../game/contracts';
 import { applyWeather, makePalette, samplePalette, type Palette } from './atmosphere';
 import { AmbientParticles } from './AmbientParticles';
-import { BIOME_FLAGS, biomeIndexOf, BIOMES } from '../../terrain/biomes/registry';
+import { DEFAULT_WEATHER } from '../../terrain/biomes/define';
+import { biomeIndexOf, BIOMES } from '../../terrain/biomes/registry';
 import type { BiomeDef, BiomeSky } from '../../terrain/biomes/types';
 import { Clock } from './Clock';
 import { Clouds } from './Clouds';
@@ -92,6 +93,7 @@ export class Environment implements IEnvironment {
   private bFogK = 0;
   private bFar = 1;
   private bWaterK = 0;
+  private bWaves = 1;
   private bDeep = new THREE.Color();
   private bMid = new THREE.Color();
   private bShallow = new THREE.Color();
@@ -413,7 +415,8 @@ export class Environment implements IEnvironment {
     this.bDef = A ?? null;
     this.bWeight = wa;
     this.biomeSky = A?.sky ?? null;
-    this.weatherSim.odds = A && !BIOME_FLAGS.temperate[biomeIndexOf(A.key)] ? A.weather : null;
+    // a biome's own odds (B01's lake-mist mornings…); a def without them keeps the global, live-tunable weights
+    this.weatherSim.odds = A && !DEFAULT_WEATHER.has(A.weather) ? A.weather : null;
     // targets
     let fw = 0;
     let far = 1 - wa - wb;
@@ -422,8 +425,10 @@ export class Environment implements IEnvironment {
     const deep = this.c1.setRGB(0, 0, 0);
     const mid = this.c2.setRGB(0, 0, 0);
     const shallow = this.bTmp2.setRGB(0, 0, 0);
+    let waves = 1 - wa - wb;
     const add = (d: BiomeDef | undefined, w: number) => {
       if (!d || w <= 0) return;
+      waves += w * (d.water?.waves ?? 1);
       far += w * (d.fog?.distanceMul ?? 1);
       if (d.fog?.color !== undefined) {
         _col.set(d.fog.color);
@@ -467,6 +472,10 @@ export class Environment implements IEnvironment {
       this.bShallow.lerp(shallow, kk);
     }
     this.bWaterK += (Math.min(1, ww) - this.bWaterK) * k;
+    // B01: lakes have softer waves (choppier again in storms)
+    const wTarget = waves + (1 - waves) * (this.weatherSim.state.storm ?? 0);
+    this.bWaves += (wTarget - this.bWaves) * k;
+    if (this.ocean) this.ocean.biomeWaves = this.bWaves;
     if (this.bFogK > 0.002) {
       // keep the weather's brightness (night, storms): tint toward the biome hue at the palette's luminance
       const lum = p.fog.r * 0.3 + p.fog.g * 0.55 + p.fog.b * 0.15;

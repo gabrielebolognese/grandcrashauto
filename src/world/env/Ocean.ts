@@ -441,6 +441,8 @@ export class Ocean {
   private detail = -1;
   private radius = 0;
   private gridS0 = 1;
+  /** W03/B01: the camera biome's wave multiplier (Environment.applyBiome; lakes 0.7, storms push it back to 1). */
+  biomeWaves = 1;
   private vertWaves = 4;
   private fragWaves = 6;
   private omegas: number[] = [];
@@ -728,7 +730,7 @@ export class Ocean {
     this.mesh.updateMatrix();
 
     // Wave phases in double precision on the CPU, including the floating origin (waves never jump).
-    this.scaleWaves(cfg.waveScale * (0.72 + 0.05 * windSpeed));
+    this.scaleWaves(cfg.waveScale * this.biomeWaves * (0.72 + 0.05 * windSpeed));
     const A = u.uWaveA.value as THREE.Vector4[];
     const B = u.uWaveB.value as THREE.Vector4[];
     const t = time * cfg.waveSpeed;

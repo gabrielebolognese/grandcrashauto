@@ -2,6 +2,9 @@ import { CONFIG } from '../../config';
 import { TEMPERATE_SCATTER, temperateHeight, temperateShade } from '../gen/temperate';
 import type { BiomeDef, BiomeInput } from './types';
 
+/** The weather-odds objects defineBiome filled in (a def without its own odds keeps the global, live-tunable ones). */
+export const DEFAULT_WEATHER = new WeakSet<object>();
+
 /**
  * W02 + W03 · `export default defineBiome({ … })` in every `defs/bNN-<key>.ts`. Fills the defaults: today's temperate
  * height / shade / scatter, ground style 'standard', snow line 600 m, beach shores, water multipliers 1, the global
@@ -9,6 +12,8 @@ import type { BiomeDef, BiomeInput } from './types';
  * workers too (no three.js, no DOM).
  */
 export function defineBiome(d: BiomeInput): BiomeDef {
+  const weather = d.weather ?? { ...(CONFIG.env.weather.weights as unknown as Record<string, number>) };
+  if (!d.weather) DEFAULT_WEATHER.add(weather);
   return {
     ...d,
     icon: d.icon ?? '🌍',
@@ -27,7 +32,7 @@ export function defineBiome(d: BiomeInput): BiomeDef {
     models: d.models ?? {},
     scatter: d.scatter ?? TEMPERATE_SCATTER,
     clusters: d.clusters ?? [],
-    weather: d.weather ?? { ...(CONFIG.env.weather.weights as unknown as Record<string, number>) },
+    weather,
     explosionStyle: d.explosionStyle ?? 'default',
   };
 }

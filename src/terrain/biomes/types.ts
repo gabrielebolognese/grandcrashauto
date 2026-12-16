@@ -273,7 +273,8 @@ export interface BiomeInput {
   rivers?: number;
   /** Ground below y = 0 counts as sea-level water (B10). */
   wetland?: boolean;
-  water?: { shallow: Hex; mid: Hex; deep: Hex; foam?: Hex; glow?: number; ice?: boolean; lava?: boolean };
+  /** Water look: colours, foam, glow; `waves` = wave height × (B01's lake 0.7: softer, choppier only in storms). */
+  water?: { shallow: Hex; mid: Hex; deep: Hex; foam?: Hex; glow?: number; ice?: boolean; lava?: boolean; waves?: number };
   /** Model recipes by key (scatter rules and clusters refer to them; the table key is `${biomeKey}.${model}`). */
   models?: Record<string, ModelRecipe>;
   /** Scatter rules (default: today's temperate trees / palms / bushes / rocks + farms, houses, turbines, pylons). */

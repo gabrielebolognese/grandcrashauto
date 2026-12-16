@@ -4,7 +4,7 @@ import { buildTile } from '../gen/tile';
 import { newInfo, rawHeight, sampleTerrain } from '../gen/height';
 import { riverNear, riversInRect, type RiverSample } from '../gen/river';
 import { cliffZonesInRect, straitsInRect } from '../gen/coastSites';
-import { basinD, GEO_STATS, FIELD, homeSeaD, noiseSeaD, seaField, seasNear, seaSigned } from '../gen/geo';
+import { basinD, features, GEO_STATS, FIELD, homeSeaD, noiseSeaD, seaField, seasNear, seaSigned, southShoreZ } from '../gen/geo';
 
 const INFO = newInfo();
 
@@ -316,6 +316,29 @@ function places(argv: string[]): void {
   console.log(`cached: ${(performance.now() - t1).toFixed(2)} ms`);
 }
 
+/** B01: the city's south shore between the pier and the lighthouse (waterline z, depth profile, features). */
+function lakecity(argv: string[]): void {
+  const seed = CONFIG.game.seed;
+  const F = features(seed);
+  console.log(`pierX ${F.pierX.toFixed(1)} lighthouseX ${F.lighthouseX.toFixed(1)} lighthouseZ ${F.lighthouseZ.toFixed(1)} coveX ${F.coveX}`);
+  const x0 = arg(argv, 'x0', 1500);
+  const x1 = arg(argv, 'x1', 4600);
+  const step = arg(argv, 'step', 50);
+  for (let x = x0; x <= x1; x += step) {
+    // waterline: first z (from 0 southward) where the ground drops below 0
+    let zw = NaN;
+    for (let z = -200; z < 2000; z += 2) {
+      if (sampleTerrain(x, z, INFO) < 0) {
+        zw = z;
+        break;
+      }
+    }
+    const prof: string[] = [];
+    for (const dz of [-150, -80, -40, -15, 0, 30, 80, 150, 250, 400]) prof.push(sampleTerrain(x, zw + dz, INFO).toFixed(1));
+    console.log(`x ${x}  shoreZ ${southShoreZ(x, seed).toFixed(0)}  water@ ${zw}  h[-150,-80,-40,-15,0,30,80,150,250,400] ${prof.join(' ')}`);
+  }
+}
+
 export async function main(argv: string[]): Promise<void> {
   const seed = arg(argv, 'seed', CONFIG.game.seed);
   CONFIG.game.seed = seed;
@@ -331,4 +354,5 @@ export async function main(argv: string[]): Promise<void> {
   if (mode === 'rivers') rivers(argv);
   if (mode === 'sites') sites(argv);
   if (mode === 'iso') iso(argv);
+  if (mode === 'lakecity') lakecity(argv);
 }
