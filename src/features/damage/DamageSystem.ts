@@ -15,6 +15,7 @@ import type { FeatureSystem } from '../../game/features';
 import type {
   DamageHit, DamageInput, DamageKind, DamageMaterial, DestructibleHandle, DestructibleKind, DestructibleSpec, IDamage,
 } from './types';
+import { len2, len3 } from '../../core/math';
 
 /** Recursion depth of apply() (a callback applying again); deeper applies are deferred to the next frame. */
 const MAX_DEPTH = 6;
@@ -359,7 +360,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     const dx = dir.x / len, dy = dir.y / len, dz = dir.z / len;
     const c = this.cands[Math.min(this.depth, MAX_DEPTH - 1)];
     const stamp = this.hash.nextStamp();
-    const h2 = Math.hypot(dx, dz);
+    const h2 = len2(dx, dz);
     const m = this.hash.gatherRay(origin.x + this.originX, origin.z + this.originZ, h2 > 1e-9 ? dx / h2 : 1, h2 > 1e-9 ? dz / h2 : 0, max * Math.max(h2, 1e-3), c, 0, stamp, MAX_CANDS);
     let best: Destructible | null = null, bestT = max, bestPart = -1;
     for (let i = 0; i < m; i++) {
@@ -636,7 +637,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     dv = Math.min(cfg.pushCap, dv);
     const t = body.translation();
     let dx = t.x - from.x, dy = t.y - from.y, dz = t.z - from.z;
-    const d = Math.hypot(dx, dy, dz);
+    const d = len3(dx, dy, dz);
     if (d > 1e-3) {
       dx /= d;
       dy /= d;
@@ -647,7 +648,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       dz = 0;
     }
     dy = Math.max(0, dy) + cfg.pushUpBias;
-    const l = Math.hypot(dx, dy, dz) || 1;
+    const l = len3(dx, dy, dz) || 1;
     const m = body.mass();
     const k = (dv * m) / l;
     body.applyImpulse({ x: dx * k, y: dy * k, z: dz * k }, true);
@@ -668,7 +669,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
         if (!body || !body.isDynamic() || !body.isEnabled() || seen.has(body.handle)) return true;
         seen.add(body.handle);
         const t = body.translation();
-        const de = Math.min(1, Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) / r);
+        const de = Math.min(1, len3(t.x - p.x, t.y - p.y, t.z - p.z) / r);
         const f = mode === 'none' ? 1 : mode === 'smooth' ? (1 - de * de) * (1 - de * de) : 1 - de;
         if (f > 0) this.pushBodyAt(body, p, imp * f);
         return true;

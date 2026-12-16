@@ -3,6 +3,7 @@ import { box, cyl, cylX, cylZ, extrude, lathe } from '../../../world/props/GeoBu
 import { PART, QUIRK, type VehicleDef } from '../types';
 import { M, seg, VehGeoBuilder } from './VehGeoBuilder';
 import { cabinHalf, clipZ, outline, profileOf, topAt, type Profile } from './recipe';
+import { len2 } from '../../../core/math';
 
 /**
  * V01 · Vehicle geometry from a recipe. L0 (1.5–2.5k tris, sliced body + proud doors / hood / trunk over a dark
@@ -307,7 +308,7 @@ function glassOneBox(b: VehGeoBuilder, def: VehicleDef, p: Profile, Wg: number):
   // windshield: along the greenhouse front edge, pushed 1.5 cm out
   const az = p.zCowl, ay = p.belt, bz = p.zAT, by = p.H;
   const dz = bz - az, dy = by - ay;
-  const len = Math.hypot(dz, dy) || 1;
+  const len = len2(dz, dy) || 1;
   const nz = dy / len, ny = -dz / len;
   const pa = (t: number, o: number) => [az + dz * t + nz * o, ay + dy * t + ny * o];
   const [z0, y0] = pa(0.08, 0.016);

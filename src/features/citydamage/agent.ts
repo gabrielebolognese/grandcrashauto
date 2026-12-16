@@ -3,6 +3,7 @@ import type { GameContext } from '../../game/contracts';
 import { focusPose } from '../damage/agent';
 import type { CityDamage } from './CityDamage';
 import type { LotRec } from './lots';
+import { len2 } from '../../core/math';
 
 export const CITY_DOC =
   'city blast tallest|nearest|ahead|<lotId> [floor N] [power P] [r R] · an explosion at that floor\'s facade (power 40 at floor 3 brings a tower down; ahead = the building in the middle of the view) · ' +
@@ -26,7 +27,7 @@ export function runCityCommand(ctx: GameContext, sys: CityDamage, args: string[]
   focusPose(ctx, pos, fwd);
   const o = ctx.origin.offset;
   const fx = pos.x + o.x, fz = pos.z + o.z;
-  const distOf = (l: LotRec) => Math.hypot(l.ax - fx, l.az - fz);
+  const distOf = (l: LotRec) => len2(l.ax - fx, l.az - fz);
   const lots = sys.lots();
   const pick = (q: string | undefined): LotRec | null => {
     if (!q || q === 'tallest' || q === 'tall' || q === 'tower') {
@@ -43,14 +44,14 @@ export function runCityCommand(ctx: GameContext, sys: CityDamage, args: string[]
       // the building in the middle of the camera's view, 25–450 m away (smallest angle off the view axis, nearer first)
       const cam = ctx.engine.camera;
       const dir = cam.getWorldDirection(new THREE.Vector3());
-      const hl = Math.hypot(dir.x, dir.z) || 1;
+      const hl = len2(dir.x, dir.z) || 1;
       const vx = dir.x / hl, vz = dir.z / hl;
       const camX = cam.position.x + o.x, camZ = cam.position.z + o.z;
       let best: LotRec | null = null, bs = Infinity;
       for (const l of lots) {
         if (l.ruined || l.top < 8) continue;
         const dx = l.ax - camX, dz = l.az - camZ;
-        const d = Math.hypot(dx, dz);
+        const d = len2(dx, dz);
         if (d < 25 || d > 450) continue;
         const c = (dx * vx + dz * vz) / d;
         if (c < 0.82) continue;

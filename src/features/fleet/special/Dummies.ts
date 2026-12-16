@@ -6,6 +6,7 @@ import { packShape } from '../../../npc/appearance';
 import { profileOf } from '../gen/recipe';
 import { GenVisual } from '../GenVisual';
 import type { SpecialHook, VehicleDef } from '../types';
+import { len3 } from '../../../core/math';
 
 /**
  * V02 · The school bus (Marlin Scholar) carries 20 seated crash-test dummies (C01 characters in a yellow / black test
@@ -160,8 +161,8 @@ export class Dummies {
         const lv = host.body.linvel();
         const tp = host.body.translation();
         // a crash = > 15 m/s of velocity change in one step (not a reset / teleport: those jump the position too)
-        const jumped = Math.hypot(tp.x - prevPos.x, tp.y - prevPos.y, tp.z - prevPos.z) > 12;
-        const dv = Math.hypot(lv.x - prevVel.x, lv.y - prevVel.y, lv.z - prevVel.z);
+        const jumped = len3(tp.x - prevPos.x, tp.y - prevPos.y, tp.z - prevPos.z) > 12;
+        const dv = len3(lv.x - prevVel.x, lv.y - prevVel.y, lv.z - prevVel.z);
         if (!first && !jumped && dv > 15 && !crash && !ctx.vehicle.state.exploded) {
           crash = true;
           crashVel.copy(prevVel);

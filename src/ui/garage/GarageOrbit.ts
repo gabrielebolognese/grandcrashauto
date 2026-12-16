@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { ROOM_MAX_CAM_DIST } from './GarageScene';
+import { len2 } from '../../core/math';
 
 const DEG = Math.PI / 180;
 
@@ -248,7 +249,7 @@ export class GarageOrbit {
 
   private pinchDistance(): number {
     const [a, b] = [...this.pointers.values()];
-    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+    return a && b ? len2(a.x - b.x, a.y - b.y) : 0;
   }
 
   private touch(): void {

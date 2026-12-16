@@ -8,6 +8,7 @@ import type { Bridges } from './Bridges';
 import type { Chimneys } from './Chimneys';
 import type { Collapse } from './Collapse';
 import { S_INTACT, type Structure } from './Structure';
+import { len2 } from '../../core/math';
 
 export const COLLAPSE_DOC =
   'collapse topple tallest|nearest|ahead|<lotId> [toward nearest | dir DEG | away | at me] [floor N] · a city building: the charge blows out that side of floor N (default 2) and the tower topples that way (default: onto its nearest neighbour, which may fall on: DOMINO) · ' +
@@ -39,7 +40,7 @@ export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimne
   const label = (st: Structure): string => {
     let off = 0;
     for (let i = 0; i < st.n; i++) if (st.state[i] !== S_INTACT) off++;
-    const d = Math.hypot(st.hc.x - pos.x, st.hc.z - pos.z);
+    const d = len2(st.hc.x - pos.x, st.hc.z - pos.z);
     return `#${st.id} ${st.name} (${st.spec.kind}, ${Math.round(st.topY - st.baseY)} m, ${st.n} segments${off ? `, ${off} down` : ''}, ${Math.round(d)} m away)`;
   };
   const pick = (q: string | undefined): Structure | null => {
@@ -50,7 +51,7 @@ export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimne
       for (const st of list) {
         if (q === 'chimney' && st.name !== 'chimney') continue;
         if (q === 'column' && !st.name.startsWith('column')) continue;
-        const d = Math.hypot(st.hc.x - pos.x, st.hc.z - pos.z);
+        const d = len2(st.hc.x - pos.x, st.hc.z - pos.z);
         const s = q === 'tallest' ? -(st.topY - st.baseY) + d * 0.01 : d;
         if (s < bs) {
           bs = s;
@@ -75,7 +76,7 @@ export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimne
       let best: Structure | null = null, bd = Infinity;
       for (const s of sys.structs) {
         if (s === st) continue;
-        const d = Math.hypot(s.hc.x - st.hc.x, s.hc.z - st.hc.z);
+        const d = len2(s.hc.x - st.hc.x, s.hc.z - st.hc.z);
         if (d < bd) {
           bd = d;
           best = s;
@@ -96,7 +97,7 @@ export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimne
     }
     case 'list': {
       if (!sys.structs.length) return 'no structures registered (collapse spawn chimney ahead 80)';
-      const all = [...sys.structs].sort((a, b) => Math.hypot(a.hc.x - pos.x, a.hc.z - pos.z) - Math.hypot(b.hc.x - pos.x, b.hc.z - pos.z));
+      const all = [...sys.structs].sort((a, b) => len2(a.hc.x - pos.x, a.hc.z - pos.z) - len2(b.hc.x - pos.x, b.hc.z - pos.z));
       return all.slice(0, 10).map(label).join(' · ');
     }
     case 'restore':
@@ -200,7 +201,7 @@ function toppleLot(ctx: GameContext, sys: Collapse, w: string[], pos: THREE.Vect
   const o = ctx.origin.offset;
   const fx0 = pos.x + o.x, fz0 = pos.z + o.z;
   const lots = cd.lots();
-  const dist = (l: LotRec) => Math.hypot(l.ax - fx0, l.az - fz0);
+  const dist = (l: LotRec) => len2(l.ax - fx0, l.az - fz0);
   const q = w[1] ?? 'tallest';
   let lot: LotRec | null = null;
   if (q === 'tallest' || q === 'tall' || q === 'tower') {
@@ -214,14 +215,14 @@ function toppleLot(ctx: GameContext, sys: Collapse, w: string[], pos: THREE.Vect
   } else if (q === 'ahead' || q === 'view' || q === 'front') {
     const cam = ctx.engine.camera;
     const dir = cam.getWorldDirection(new THREE.Vector3());
-    const hl = Math.hypot(dir.x, dir.z) || 1;
+    const hl = len2(dir.x, dir.z) || 1;
     const vx = dir.x / hl, vz = dir.z / hl;
     const cx = cam.position.x + o.x, cz = cam.position.z + o.z;
     let bs = Infinity;
     for (const l of lots) {
       if (l.ruined || l.top < 15) continue;
       const dx = l.ax - cx, dz = l.az - cz;
-      const d = Math.hypot(dx, dz);
+      const d = len2(dx, dz);
       if (d < 25 || d > 600) continue;
       const c = (dx * vx + dz * vz) / d;
       if (c < 0.8) continue;
@@ -261,7 +262,7 @@ function toppleLot(ctx: GameContext, sys: Collapse, w: string[], pos: THREE.Vect
     let bd = Infinity;
     for (const l of lots) {
       if (l === lot || l.ruined || l.top < 12) continue;
-      const dd = Math.hypot(l.ax - lot.ax, l.az - lot.az);
+      const dd = len2(l.ax - lot.ax, l.az - lot.az);
       if (dd < 4 || dd > Math.max(60, lot.top * 1.1)) continue;
       // prefer tall neighbours a little
       const sc = dd - Math.min(20, l.top * 0.15);

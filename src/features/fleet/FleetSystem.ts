@@ -18,6 +18,7 @@ import { defInfo, FleetRenderer, type DefBatch, type DefInfo } from './render/Fl
 import { LIGHT, QUIRK, type FleetBatch, type FleetSpawnOpts, type FleetVehicleHandle, type IFleet, type SpecialHook, type VehicleDef } from './types';
 import { packDent } from './render/FleetMaterial';
 import { FleetSpecials } from './special';
+import { len3 } from '../../core/math';
 
 /**
  * V01 · ctx.fleet: the vehicle generator service. Owns the defs, the instanced renderer, spawned physics vehicles
@@ -660,7 +661,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
       oMass = ob.mass();
     }
     if (v.frozen) v.unfreeze();
-    const closing = Math.hypot(v.preVel.x - ovx, v.preVel.y - ovy, v.preVel.z - ovz);
+    const closing = len3(v.preVel.x - ovx, v.preVel.y - ovy, v.preVel.z - ovz);
     if (closing < FLEET.impactMinSpeed) return;
     this.hitCd.set(v.id, this.time + 0.3);
     const massK = THREE.MathUtils.clamp(oMass / v.mass, 0.35, 3);

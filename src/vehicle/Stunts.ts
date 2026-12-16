@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { RAPIER, G, groups } from '../core/Physics';
 import type { GameContext } from '../game/contracts';
+import { len2, len3 } from '../core/math';
 
 /** What the stunt system needs from the vehicle each fixed step (reused object, no allocation). */
 export interface StuntFrame {
@@ -126,7 +127,7 @@ export class Stunts {
     }
     if (i.active) {
       i.time = this.airT;
-      i.distance = Math.hypot(f.pos.x - this.start.x, f.pos.z - this.start.z);
+      i.distance = len2(f.pos.x - this.start.x, f.pos.z - this.start.z);
     }
 
     // ── barrel roll
@@ -203,7 +204,7 @@ export class Stunts {
       const nz = pz + vz * step;
       vy += gy * step;
       const dx = nx - px, dy = ny - py, dz = nz - pz;
-      const len = Math.hypot(dx, dy, dz);
+      const len = len3(dx, dy, dz);
       if (len > 1e-4) {
         this.ray.origin.x = px;
         this.ray.origin.y = py;

@@ -38,4 +38,20 @@ export const TRUCKS = defineFeatureConfig('trucks', {
   dragSparkSpeed: 3,
   /** Trailer sway assist: damping rate (1/s) of the trailer's yaw relative to the tractor below 30°, off under hard braking. */
   swayAssist: 1.2,
+  /**
+   * V05-b container trailer buckle: one D01 hit of buckleDp (× scale^1.5; a hit at an end counts half) or a jolt of
+   * buckleJolt m/s in one step faster than buckleSpeed m/s breaks its back. The fold's revolute joint holds buckleHold s
+   * (limits ± buckleMaxFold rad), kicked at buckleKick m/s; the rear half rolls on balls (friction buckleRoll) with a
+   * lateral grip rate (1/s); slow-mo for the player's rig.
+   */
+  buckleDp: 85,
+  buckleJolt: 4.5,
+  buckleSpeed: 15,
+  buckleHold: 1,
+  buckleMaxFold: 0.8,
+  buckleKick: 7,
+  buckleRoll: 0.08,
+  buckleGrip: 6,
+  buckleSlowMo: 0.35,
+  buckleSlowTime: 0.9,
 });

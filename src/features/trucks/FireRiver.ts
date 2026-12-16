@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { TRUCKS } from './config';
+import { len2 } from '../../core/math';
 
 /**
  * V03 · The fire river: a ruptured tanker's fuel runs downhill along the ground and burns. Burning patches are laid
@@ -61,7 +62,7 @@ export class FireRiver {
     let y = this.ground(x, z, at.y);
     // initial heading: the lowest of 8 directions if the ground falls away, else the given direction
     let hx = dir.x, hz = dir.z;
-    const hl = Math.hypot(hx, hz);
+    const hl = len2(hx, hz);
     if (hl > 1e-3) (hx /= hl), (hz /= hl);
     else (hx = 0), (hz = 1);
     let best = 0.12;

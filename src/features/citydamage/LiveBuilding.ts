@@ -9,6 +9,7 @@ import { A_ACC, A_COL, A_EXTRA, A_LOOK, A_MAT, A_PARENT, A_PIECE, A_STYLE, type 
 import type { RoofMesh } from './RoofMesh';
 import type { DustWall } from './DustWall';
 import { F_APARTMENT, F_GLASS, F_HOUSE, F_NEON, F_AWNING, MAX_SEC, MAX_SLAB, forEachLayer, type LotRec } from './lots';
+import { len3, len2 } from '../../core/math';
 
 export const MAXC = 400;
 const MAXL = 256;
@@ -653,12 +654,12 @@ export class LiveBuilding {
       const kx = qx < cx - hx ? cx - hx : qx > cx + hx ? cx + hx : qx;
       const ky = qy < y0 ? y0 : qy > y1 ? y1 : qy;
       const kz = qz < cz - hz ? cz - hz : qz > cz + hz ? cz + hz : qz;
-      const d = Math.hypot(qx - kx, qy - ky, qz - kz);
+      const d = len3(qx - kx, qy - ky, qz - kz);
       const touching = h.direct && d < 0.6;
       if (d > r && !touching) continue;
       let f = 1;
       if (!touching) {
-        if (inner > 0 && d + Math.hypot(hx, (y1 - y0) / 2, hz) < inner) continue;
+        if (inner > 0 && d + len3(hx, (y1 - y0) / 2, hz) < inner) continue;
         const de = Math.max(d, inner) / r;
         f = h.mode === 2 ? 1 : h.mode === 1 ? (1 - de * de) * (1 - de * de) : 1 - de;
         if (f <= 0) continue;
@@ -681,7 +682,7 @@ export class LiveBuilding {
           dxw = _v.x - bx;
           dyw = _v.y - by;
           dzw = _v.z - bz;
-          const l = Math.hypot(dxw, dyw, dzw) || 1;
+          const l = len3(dxw, dyw, dzw) || 1;
           dxw /= l;
           dyw /= l;
           dzw /= l;
@@ -779,7 +780,7 @@ export class LiveBuilding {
     const o = this.ctx.origin.offset;
     const dx = bx - (s.ax - o.x), dz = bz - (s.az - o.z);
     const lx = s.cos * dx - s.sin * dz - this.px[i], lz = s.sin * dx + s.cos * dz - this.pz[i];
-    const l = Math.hypot(lx, lz) || 1;
+    const l = len2(lx, lz) || 1;
     const nx = lx / l, nz = lz / l;
     let best = 0, bestDot = 0.3;
     if (f & F_PX && nx > bestDot) {
@@ -1019,7 +1020,7 @@ export class LiveBuilding {
       // lean toward the side that lost its support (opposite to the remaining mass), lot frame → world
       const lx = Math.abs(ix) > bal ? -Math.sign(ix) : 0, lz = Math.abs(iz) > bal ? -Math.sign(iz) : 0;
       const wx = lot.cos * lx + lot.sin * lz, wz = -lot.sin * lx + lot.cos * lz;
-      const l = Math.hypot(wx, wz) || 1;
+      const l = len2(wx, wz) || 1;
       this.leanX = wx / l;
       this.leanZ = wz / l;
       this.leanMax = CITY.pancake.leanMax * Math.min(1, 0.45 + Math.max(Math.abs(ix), Math.abs(iz)));
@@ -1189,7 +1190,7 @@ export class LiveBuilding {
     const cx = lot.ax - o.x, cz = lot.az - o.z;
     const yRel = inStack ? this.crushY : lot.slabY[j];
     const y = lot.y + yRel;
-    const R = 0.5 * Math.hypot(lot.w, lot.d);
+    const R = 0.5 * len2(lot.w, lot.d);
     let alive = 0;
     for (let i = 0; i < this.n; i++) if (this.slab[i] === j && this.state[i] === ST_ALIVE) alive++;
     const want = Math.min(alive, 4 + Math.round(Math.random() * 6));
@@ -1200,7 +1201,7 @@ export class LiveBuilding {
       if (spawned < want && this.kind[i] !== K_CORE && Math.random() < (want - spawned) / Math.max(1, alive)) {
         this.centre(i, _v);
         const dx = _v.x - cx, dz = _v.z - cz;
-        const l = Math.hypot(dx, dz) || 1;
+        const l = len2(dx, dz) || 1;
         const sp = 3 + Math.random() * 6;
         const s = lot.secs[this.sec[i]];
         const vy = inStack ? -this.vel * 0.5 : 0;
@@ -1248,7 +1249,7 @@ export class LiveBuilding {
     this.ctx.events.emit('citydamage.crush', { position: _v, size: R, slab: j });
     // the camera feels every floor
     const cam = this.ctx.engine.camera.position;
-    const dist = Math.hypot(cam.x - cx, cam.y - y, cam.z - cz);
+    const dist = len3(cam.x - cx, cam.y - y, cam.z - cz);
     const reach = Math.max(60, lot.top * CITY.shakeReach);
     if (dist < reach) {
       try {
@@ -1788,8 +1789,8 @@ export class LiveBuilding {
     for (let i = 0; i < this.n; i++) {
       if (this.state[i] !== ST_ALIVE || this.slabState[this.slab[i]] !== SL_STAND) continue;
       this.centre(i, _v);
-      const h = 0.5 * Math.hypot(this.sx[i], this.sy[i], this.sz[i]);
-      if (Math.hypot(_v.x - p.x, _v.y - p.y, _v.z - p.z) - h < r) return true;
+      const h = 0.5 * len3(this.sx[i], this.sy[i], this.sz[i]);
+      if (len3(_v.x - p.x, _v.y - p.y, _v.z - p.z) - h < r) return true;
     }
     return false;
   }

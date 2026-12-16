@@ -3,6 +3,7 @@ import type { GameContext } from '../../game/contracts';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
 import { SEMI } from './geo';
 import type { TowLink, TrailerRig } from './TrailerRig';
+import { len2 } from '../../core/math';
 
 /**
  * V03-b · An AI rig: a fleet "semi" on the fleet cruise AI (holds a speed, steers to a heading) towing a real trailer
@@ -63,7 +64,7 @@ export class AiRig {
     }
     if (tr.frozen || tr.ai !== 'cruise') return;
     const lv = tr.body!.linvel(_rv);
-    const v = Math.hypot(lv.x, lv.z);
+    const v = len2(lv.x, lv.z);
     this.braking = v > this.speed + 2 ? Math.min(1, (v - this.speed) / 6) : 0;
     this.steerT -= dt;
     if (this.steerT > 0) return;

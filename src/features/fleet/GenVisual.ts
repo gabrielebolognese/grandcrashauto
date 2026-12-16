@@ -5,6 +5,7 @@ import { FLEET } from './config';
 import { packDent } from './render/FleetMaterial';
 import { F_FORCE, F_NOWHEELS, F_PART, type DefBatch, type DefInfo, type LooseWheel } from './render/FleetRenderer';
 import { LIGHT, PART } from './types';
+import { len3 } from '../../core/math';
 
 /**
  * V01 Slice C · CarVisual of a generated vehicle for the PLAYER car (src/vehicle/PlayerVehicle drives it like the hero
@@ -244,7 +245,7 @@ export class GenVisual implements CarVisual {
       const rr = pk - zz * 65536;
       const yy = Math.floor(rr / 256);
       const xx = rr - yy * 256;
-      const d = Math.hypot((xx / 255) * 16 - 8 - x, (yy / 255) * 16 - 8 - y, (zz / 255) * 16 - 8 - z);
+      const d = len3((xx / 255) * 16 - 8 - x, (yy / 255) * 16 - 8 - y, (zz / 255) * 16 - 8 - z);
       if (d < bestD) {
         bestD = d;
         best = i;

@@ -23,6 +23,7 @@ import { SPECS, type CarSpec } from './specs';
 import { PANELS, getHighTemplate, getLowTemplate, type HighTemplate, type KitKey, type LowTemplate, type PanelKey } from './templates';
 import { createTrimAtlas, drawPlate, getBeamTexture, getGlowTexture } from './textures';
 import { getLowWheel, getRim, getTyre, sidewallFrac, wheelRadius } from './wheels';
+import { len3 } from '../../core/math';
 
 /** Host hooks provided by the factory. */
 export interface VisualHost {
@@ -581,7 +582,7 @@ export class CarVisualImpl implements CarVisual {
       const s = depth * f * f * noise;
       let nx = x + dir.x * s, ny = y + dir.y * s, nz = z + dir.z * s;
       const ox = nx - o[i * 3], oy = ny - o[i * 3 + 1], oz = nz - o[i * 3 + 2];
-      const ol = Math.hypot(ox, oy, oz);
+      const ol = len3(ox, oy, oz);
       if (ol > maxDef) {
         const k = maxDef / ol;
         nx = o[i * 3] + ox * k;
@@ -641,7 +642,7 @@ export class CarVisualImpl implements CarVisual {
         sy += uz * wx - ux * wz;
         sz += ux * wy - uy * wx;
       }
-      const l = Math.hypot(sx, sy, sz);
+      const l = len3(sx, sy, sz);
       if (l > 1e-12) {
         na[v * 3] = sx / l;
         na[v * 3 + 1] = sy / l;
@@ -678,7 +679,7 @@ export class CarVisualImpl implements CarVisual {
       const hp = this.home.get(name)?.p ?? mesh.position;
       const px = localPoint.x - hp.x, py = localPoint.y - hp.y, pz = localPoint.z - hp.z;
       const bs = mesh.geometry.boundingSphere;
-      if (bs && Math.hypot(bs.center.x - px, bs.center.y - py, bs.center.z - pz) > bs.radius + Math.sqrt(R2) + reach) continue;
+      if (bs && len3(bs.center.x - px, bs.center.y - py, bs.center.z - pz) > bs.radius + Math.sqrt(R2) + reach) continue;
       const pa = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
       const arr = pa.array as Float32Array;
       const o = dd.pos;

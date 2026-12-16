@@ -3,6 +3,8 @@ import type { FleetBatch, VehicleDef } from '../types';
 import { buildFar, buildL0, buildL1, buildWheelUnit, farClassOf, FAR_REF, type BuiltGeo, type FarClass } from '../gen/build';
 import { profileOf, type Profile } from '../gen/recipe';
 import { createFleetDepthMaterial, createFleetMaterial } from './FleetMaterial';
+import { setUpdateRange } from '../../../core/nogc';
+import { len3 } from '../../../core/math';
 
 /**
  * V01 · Instanced rendering of every generated vehicle. Per def: an L0 and an L1 InstancedMesh (re-packed every frame
@@ -56,7 +58,7 @@ export function defInfo(def: VehicleDef): DefInfo {
   return {
     def, p, far,
     farScale: new THREE.Vector3(r.width / ref.W, H / ref.H, r.length / ref.L),
-    radius: Math.hypot(r.length / 2, H / 2, r.width / 2) + 0.2,
+    radius: len3(r.length / 2, H / 2, r.width / 2) + 0.2,
     centerY: H / 2,
     wheels,
     partBox: new Float32Array(16 * 6).fill(NaN),
@@ -192,21 +194,16 @@ class InstLayer {
     m.visible = n > 0;
     if (n === 0) return;
     const im = m.instanceMatrix;
-    im.clearUpdateRanges();
-    im.addUpdateRange(0, n * 16);
+    setUpdateRange(im, n * 16);
     im.needsUpdate = true;
-    this.col.clearUpdateRanges();
-    this.col.addUpdateRange(0, n * 3);
+    setUpdateRange(this.col, n * 3);
     this.col.needsUpdate = true;
-    this.st.clearUpdateRanges();
-    this.st.addUpdateRange(0, n * 4);
+    setUpdateRange(this.st, n * 4);
     this.st.needsUpdate = true;
     if (this.dents) {
-      this.dp.clearUpdateRanges();
-      this.dp.addUpdateRange(0, n * 4);
+      setUpdateRange(this.dp, n * 4);
       this.dp.needsUpdate = true;
-      this.ds.clearUpdateRanges();
-      this.ds.addUpdateRange(0, n * 4);
+      setUpdateRange(this.ds, n * 4);
       this.ds.needsUpdate = true;
     }
   }
@@ -370,7 +367,7 @@ export class DefBatch implements FleetBatch {
 }
 
 function scaleOf(m: Float32Array, o: number): number {
-  return Math.hypot(m[o], m[o + 1], m[o + 2]);
+  return len3(m[o], m[o + 1], m[o + 2]);
 }
 
 // ─────────────────────────────── renderer ───────────────────────────────

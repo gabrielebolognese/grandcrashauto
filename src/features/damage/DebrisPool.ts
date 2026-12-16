@@ -9,6 +9,7 @@ import { createDebrisMaterial, LOOKS } from './materials';
 import { createFractureFacadeMaterial } from './facadeMaterial';
 import type { DebrisLook, DebrisShape, DebrisSpawn, IDebrisPool } from './types';
 import type { SliderCtx } from './DamageSystem';
+import { setUpdateRange } from '../../core/nogc';
 
 /** Mesh indices: the four shapes + the facade-mapped box. */
 const M_BOX = 0, M_SLAB = 1, M_WEDGE = 2, M_CYL = 3, M_FACADE = 4;
@@ -165,8 +166,7 @@ function copy(arr: Float32Array, size: number, from: number, to: number): void {
 }
 
 function range(a: THREE.BufferAttribute, lo: number, n: number): void {
-  a.clearUpdateRanges();
-  a.addUpdateRange(lo * a.itemSize, n * a.itemSize);
+  setUpdateRange(a, n * a.itemSize, lo * a.itemSize);
   a.needsUpdate = true;
 }
 

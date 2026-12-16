@@ -5,8 +5,10 @@ import type { GameContext } from '../../game/contracts';
 import type { DamageHit } from '../damage/types';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
 import type { Cargo } from './cargo/Cargo';
+import { TrailerBuckle } from './Buckle';
 import { TRUCKS } from './config';
 import type { TrailerSpec } from './defs';
+import { len2 } from '../../core/math';
 
 /**
  * V03 · One trailer and its hitch. The trailer is a V01 fleet vehicle (body, raycast wheels, batch slot, D01
@@ -75,6 +77,8 @@ export class TrailerRig {
   onDeath: ((rig: TrailerRig) => void) | null = null;
   /** What it carries (cars, logs, a container), null = nothing (tanker, flatbed, dolly). */
   cargo: Cargo | null = null;
+  /** V05-b: container trailers buckle at the middle (two halves on a revolute joint that snaps), null = can't. */
+  buckle: TrailerBuckle | null = null;
 
   constructor(
     readonly ctx: GameContext,
@@ -96,6 +100,7 @@ export class TrailerRig {
       this.onDeath?.(this);
     };
     this.makeLegs();
+    if (spec.kind === 'container') this.buckle = new TrailerBuckle(ctx, this);
   }
 
   get alive(): boolean {
@@ -156,6 +161,7 @@ export class TrailerRig {
     _v.set(lv.x, lv.y, lv.z);
     this.wake();
     fv.teleport(_p, _q, _v);
+    this.buckle?.resetSense(); // that velocity jump is a placement, not a crash
     this.angle = 0;
     return true;
   }
@@ -227,7 +233,7 @@ export class TrailerRig {
     this.link?.setLoad?.(0, 0);
     const b = this.fv.body;
     const lv = b ? b.linvel(_rv) : ZERO;
-    const speed = Math.hypot(lv.x, lv.z);
+    const speed = len2(lv.x, lv.z);
     const slow = speed < TRUCKS.legsSpeed && why === 'manual';
     this.setLegs(slow);
     this.fv.brakeOverride = slow ? -1 : 0;
@@ -257,7 +263,7 @@ export class TrailerRig {
     this.waiting = false;
     const b = this.fv.body;
     const lv = b ? b.linvel(_rv) : ZERO;
-    if (Math.hypot(lv.x, lv.z) < TRUCKS.legsSpeed) this.setLegs(true);
+    if (len2(lv.x, lv.z) < TRUCKS.legsSpeed) this.setLegs(true);
     this.setOwned(false);
   }
 
@@ -292,6 +298,7 @@ export class TrailerRig {
   fixedUpdate(dt: number): void {
     const fv = this.fv;
     if (!this.alive) return;
+    this.buckle?.fixedUpdate(dt); // first: a crash folds it before the container's own spill check
     this.cargo?.fixedUpdate(dt);
     const link = this.link;
     if (!link) {
@@ -335,7 +342,7 @@ export class TrailerRig {
     // brakes: 70 % of the tractor's pedal, the parking brake locks them, a stopped rig holds still
     const nW = Math.max(1, fv.def.axles.length * 2);
     const lv = tb.linvel(_rv);
-    const towSpeed = Math.hypot(lv.x, lv.z);
+    const towSpeed = len2(lv.x, lv.z);
     let k = link.handbrake() ? 1 : link.pedal() * TRUCKS.trailerBrake;
     if (towSpeed < 0.4 && k < 0.05) k = 0.35;
     fv.brakeOverride = (k * CONFIG.vehicle.brakes.decel * fv.mass * dt) / nW;
@@ -347,7 +354,7 @@ export class TrailerRig {
     const r2 = rb.rotation(_rq);
     _q2.set(r2.x, r2.y, r2.z, r2.w);
     _f2.set(0, 0, 1).applyQuaternion(_q2);
-    const l1 = Math.hypot(_f.x, _f.z), l2 = Math.hypot(_f2.x, _f2.z);
+    const l1 = len2(_f.x, _f.z), l2 = len2(_f2.x, _f2.z);
     if (l1 > 0.3 && l2 > 0.3) this.angle = Math.atan2(_f.z * _f2.x - _f.x * _f2.z, _f.x * _f2.x + _f.z * _f2.z);
     const deg = Math.abs(this.angle) * DEG;
     if (this.jackArmed && deg > TRUCKS.jackDeg) {
@@ -371,8 +378,14 @@ export class TrailerRig {
     if (this.overT > TRUCKS.unhitchTime) this.detach('jackknife');
   }
 
+  /** V05-b: the buckled rear half's interpolation sample. */
+  postStep(): void {
+    this.buckle?.postStep();
+  }
+
   /** Render-rate effects: cargo locked to the trailer, a dropped nose dragging in sparks for a while. */
   update(dt: number, alpha: number): void {
+    this.buckle?.update(dt, alpha);
     if (this.alive) this.cargo?.update(dt, alpha);
     if (this.hitched || this.legsDown || !this.alive || this.fv.dead || this.looseT > 12) return;
     this.sparkT -= dt;
@@ -380,7 +393,7 @@ export class TrailerRig {
     this.sparkT = 0.06;
     const b = this.fv.body!;
     const lv = b.linvel(_rv);
-    const speed = Math.hypot(lv.x, lv.z);
+    const speed = len2(lv.x, lv.z);
     if (speed < TRUCKS.dragSparkSpeed) return;
     // the nose: front underside of the body
     const s = this.fv.scale;
@@ -406,6 +419,7 @@ export class TrailerRig {
   }
 
   private onHit(hit: DamageHit): void {
+    if (this.alive) this.buckle?.onHit(hit);
     if (!this.hitched || !this.alive) return;
     this.kingWorld(_p);
     if (_p.distanceTo(hit.point) > TRUCKS.hitchRadius * this.fv.scale) return;
@@ -415,6 +429,8 @@ export class TrailerRig {
 
   /** The rig is over (trailer despawned): drop the joint and the tractor's load. */
   dispose(): void {
+    this.buckle?.dispose();
+    this.buckle = null;
     this.cargo?.dispose();
     this.cargo = null;
     this.dropJoint();

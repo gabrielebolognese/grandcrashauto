@@ -5,6 +5,7 @@ import { specialPoint } from '../gen/build';
 import type { FleetVehicle } from '../FleetVehicle';
 import { GenVisual } from '../GenVisual';
 import type { SpecialHook, VehicleDef } from '../types';
+import { len3 } from '../../../core/math';
 
 /**
  * V02 · Tow truck: G (`fleet.special2`) hooks the nearest fleet car within 6 m behind the boom with a real Rapier rope
@@ -172,9 +173,9 @@ export class TowHook {
     }
     const lv = ch.linvel();
     const tv = t.body.linvel();
-    const rel = Math.hypot(lv.x - tv.x, lv.y - tv.y, lv.z - tv.z);
+    const rel = len3(lv.x - tv.x, lv.y - tv.y, lv.z - tv.z);
     const tr = ch.translation();
-    const far = Math.hypot(tr.x - t.position.x, tr.y - t.position.y, tr.z - t.position.z) > 15 + v.state.velocity.length() * 0.1;
+    const far = len3(tr.x - t.position.x, tr.y - t.position.y, tr.z - t.position.z) > 15 + v.state.velocity.length() * 0.1;
     if (rel > 60 || far) this.detach(rel > 60 ? 'snapped' : '');
   }
 

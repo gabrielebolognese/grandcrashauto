@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
 import { createRoofMaterial } from '../../world/render/materials';
+import { len3 } from '../../core/math';
+import { addUpdateRange } from '../../core/nogc';
 
 export const ROOF_CAP = 256;
 
@@ -131,12 +133,12 @@ export class RoofMesh {
     if (this.hi < 0 || !this.mesh) return;
     const lo = this.lo, n = this.hi - lo + 1;
     const m = this.mesh;
-    m.instanceMatrix.addUpdateRange(lo * 16, n * 16);
+    addUpdateRange(m.instanceMatrix, lo * 16, n * 16);
     m.instanceMatrix.needsUpdate = true;
-    m.instanceColor!.addUpdateRange(lo * 3, n * 3);
+    addUpdateRange(m.instanceColor!, lo * 3, n * 3);
     m.instanceColor!.needsUpdate = true;
     const w = m.geometry.getAttribute('aWhich') as THREE.InstancedBufferAttribute;
-    w.addUpdateRange(lo, n);
+    addUpdateRange(w, lo, n);
     w.needsUpdate = true;
     this.lo = 0x7fffffff;
     this.hi = -1;
@@ -164,7 +166,7 @@ function roofTankGeometry(): THREE.BufferGeometry {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
+    const l = len3(nx, ny, nz) || 1;
     nx /= l;
     ny /= l;
     nz /= l;

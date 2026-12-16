@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../../game/contracts';
 import type { TrailerRig } from '../TrailerRig';
+import { len3 } from '../../../core/math';
 
 /**
  * V03 · What a trailer carries (cars, logs, a container…): drawn locked to the trailer, with cargo colliders on the
@@ -19,6 +20,11 @@ export interface Cargo {
   /** The trailer was destroyed: everything goes. */
   onDeath(): void;
   dispose(): void;
+  /**
+   * V05-b: the trailer buckled at model z `zCut`: keep only what is in front of it on the trailer body (the rear half
+   * now rides its own body, see Buckle.ts). false = nothing to split.
+   */
+  splitAt?(zCut: number): boolean;
 }
 
 const _up = new THREE.Vector3();
@@ -52,8 +58,8 @@ export class TrailerSense {
     }
     const v = b.linvel(_rv);
     if (this.primed) {
-      this.jolt = Math.hypot(v.x - this.vx, v.y - this.vy, v.z - this.vz);
-      this.preSpeed = Math.hypot(this.vx, this.vy, this.vz);
+      this.jolt = len3(v.x - this.vx, v.y - this.vy, v.z - this.vz);
+      this.preSpeed = len3(this.vx, this.vy, this.vz);
       if (this.jolt > 4) this.lost.set(this.vx - v.x, this.vy - v.y, this.vz - v.z);
     }
     this.vx = v.x;

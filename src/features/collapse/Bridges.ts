@@ -6,6 +6,7 @@ import type { GameContext } from '../../game/contracts';
 import type { SpawnHandle } from '../../game/registry';
 import type { Collapse } from './Collapse';
 import type { Structure } from './Structure';
+import { len2 } from '../../core/math';
 
 const CAP = 256;
 const _m = new THREE.Matrix4();
@@ -99,7 +100,7 @@ export class Bridges {
     while (this.list.length >= 3) this.remove(this.list[0]);
     const width = 11, th = 1.8;
     const ax = axis.x, az = axis.z;
-    const al = Math.hypot(ax, az) || 1;
+    const al = len2(ax, az) || 1;
     const ux = ax / al, uz = az / al;
     const len = spans * span;
     const deckY = this.sys.groundAt(at.x, at.z) + h + th / 2;
@@ -270,7 +271,7 @@ export class Bridges {
   nearest(p: THREE.Vector3): Bridge | null {
     let best: Bridge | null = null, bd = Infinity;
     for (const b of this.list) {
-      const d = Math.hypot(b.st.hc.x - p.x, b.st.hc.z - p.z);
+      const d = len2(b.st.hc.x - p.x, b.st.hc.z - p.z);
       if (d < bd) {
         bd = d;
         best = b;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { box, cyl, cylX, cylZ, extrude, lathe } from '../../world/props/GeoBuilder';
 import { M, seg, VehGeoBuilder } from '../fleet/gen/VehGeoBuilder';
 import { PART } from '../fleet/types';
+import { len2 } from '../../core/math';
 
 /**
  * V03 · Truck and trailer geometry in the V01 fleet layout (VehGeoBuilder: paint mask, part bits; `def.build(lod)`
@@ -45,17 +46,34 @@ function dish(b: VehGeoBuilder, rx: number, ry: number, depth: number, y: number
 }
 
 /** Baked tyres for L1 (one per axle side, duals as one wide tyre). */
-function l1Wheels(b: VehGeoBuilder, axles: { z: number; halfTrack: number; radius: number; width: number; dual?: boolean }[]): void {
+function l1Wheels(b: VehGeoBuilder, axles: { z: number; halfTrack: number; radius: number; width: number; dual?: boolean }[], part: number = PART.misc): void {
   for (const a of axles) {
     for (const s of [-1, 1]) {
       const w = a.dual ? a.width * 2 + 0.04 : a.width;
-      b.add(cylX(a.radius, w, 7), TYRE, { part: PART.misc, ao: false }, M(s * (a.halfTrack - (a.dual ? a.width / 2 + 0.02 : 0)), a.radius, a.z));
+      b.add(cylX(a.radius, w, 7), TYRE, { part, ao: false }, M(s * (a.halfTrack - (a.dual ? a.width / 2 + 0.02 : 0)), a.radius, a.z));
     }
   }
 }
 
 function lamp(b: VehGeoBuilder, color: number, w: number, h: number, x: number, y: number, z: number, part: number): void {
   b.add(box(w, h, 0.05), color, { paint: LAMP, part }, M(x, y, z));
+}
+
+/**
+ * V05-b · a container trailer folds at model z = BUCKLE.z: every piece behind it is drawn with a part bit that def
+ * leaves unused (the chassis with `chassisBit`, the container's rear half with `boxBit`), so the rear half can be a
+ * show-only instance of the same batch (src/features/trucks/Buckle.ts) while the trailer's own slot hides it.
+ */
+export const BUCKLE = { z: 0, chassisBit: PART.mid, boxBit: PART.roof } as const;
+
+/** An axis-aligned box spanning z0..z1 at (x, y), cut at `cut`: the front piece with part `front`, the rear with `rear`. */
+function boxCut(b: VehGeoBuilder, w: number, h: number, z0: number, z1: number, x: number, y: number, color: number, paint: number, front: number, rear: number, cut: number): void {
+  if (z1 <= cut || z0 >= cut) {
+    b.add(box(w, h, z1 - z0), color, { paint, part: z1 <= cut ? rear : front }, M(x, y, (z0 + z1) / 2));
+    return;
+  }
+  b.add(box(w, h, z1 - cut), color, { paint, part: front }, M(x, y, (cut + z1) / 2));
+  b.add(box(w, h, cut - z0), color, { paint, part: rear }, M(x, y, (z0 + cut) / 2));
 }
 
 // ─────────────────────────────── Ferro Hauler (semi tractor) ───────────────────────────────
@@ -139,15 +157,17 @@ export function buildSemi(lod: 0 | 1): THREE.BufferGeometry {
 
 // ─────────────────────────────── trailers ───────────────────────────────
 /** Common semi-trailer frame bits: kingpin plate, landing legs, rear sub-frame, fenders, ICC bumper, lamps. */
-function trailerBase(b: VehGeoBuilder, L: number, kingZ: number, legsZ: number, axlesZ: readonly number[], floorY: number, rails = true): void {
+function trailerBase(b: VehGeoBuilder, L: number, kingZ: number, legsZ: number, axlesZ: readonly number[], floorY: number, rails = true, cut: number | null = null): void {
   const zr = -L / 2;
+  // V05-b: a trailer that can buckle draws its chassis behind the fold with BUCKLE.chassisBit (its rear half)
+  const misc = (z: number): number => (cut !== null && z < cut ? BUCKLE.chassisBit : PART.misc);
   // upper coupler plate (its underside = the hitch height) + kingpin
   b.add(box(1.5, 0.08, 1.5), DARK, { part: PART.misc }, M(0, floorY + 0.02, kingZ));
   b.add(cyl(0.05, 0.05, 0.12, 8), STEEL, { part: PART.misc }, M(0, floorY - 0.06, kingZ));
   // main beams: from behind the fifth wheel to the tail, above the tractor's rails and fenders
   if (rails) {
     const z0 = kingZ - 0.9, z1 = zr + 0.1;
-    for (const s of [-1, 1]) b.add(box(0.14, 0.2, z0 - z1), UNDER, { part: PART.misc }, M(s * 0.5, floorY - 0.1, (z0 + z1) / 2));
+    for (const s of [-1, 1]) boxCut(b, 0.14, 0.2, z1, z0, s * 0.5, floorY - 0.1, UNDER, 0, PART.misc, misc(-1e9), cut ?? -1e9);
   }
   // landing legs (feet 0.3 m above the road while hitched)
   for (const s of [-1, 1]) {
@@ -158,14 +178,18 @@ function trailerBase(b: VehGeoBuilder, L: number, kingZ: number, legsZ: number, 
   b.add(box(1.7, 0.06, 0.06), DARK, { part: PART.misc }, M(0, 0.75, legsZ));
   // rear sub-frame, fenders, mud flaps, side guards, bumper, lamps
   const a0 = axlesZ[0], a1 = axlesZ[axlesZ.length - 1];
-  b.add(box(0.9, 0.3, a0 - a1 + 1.6), UNDER, { part: PART.misc }, M(0, floorY - 0.2, (a0 + a1) / 2));
+  b.add(box(0.9, 0.3, a0 - a1 + 1.6), UNDER, { part: misc((a0 + a1) / 2) }, M(0, floorY - 0.2, (a0 + a1) / 2));
   for (const s of [-1, 1]) {
-    b.add(box(0.72, 0.05, a0 - a1 + 1.4), DARK, { part: PART.misc }, M(s * 1.0, 1.12, (a0 + a1) / 2));
-    b.add(box(0.6, 0.55, 0.03), DARK, { part: PART.misc }, M(s * 1.0, 0.75, a1 - 0.7));
-    for (const y of [0.55, 0.85]) b.add(box(0.05, 0.08, Math.max(0.5, legsZ - a0 - 1.0)), STEEL, { part: PART.misc }, M(s * 1.2, y, (legsZ + a0) / 2 - 0.1));
+    b.add(box(0.72, 0.05, a0 - a1 + 1.4), DARK, { part: misc((a0 + a1) / 2) }, M(s * 1.0, 1.12, (a0 + a1) / 2));
+    b.add(box(0.6, 0.55, 0.03), DARK, { part: misc(a1 - 0.7) }, M(s * 1.0, 0.75, a1 - 0.7));
+    const gl = Math.max(0.5, legsZ - a0 - 1.0), gz = (legsZ + a0) / 2 - 0.1;
+    for (const y of [0.55, 0.85]) boxCut(b, 0.05, 0.08, gz - gl / 2, gz + gl / 2, s * 1.2, y, STEEL, 0, PART.misc, misc(-1e9), cut ?? -1e9);
     lamp(b, TAIL, 0.26, 0.15, s * 0.9, 0.95, zr + 0.02, PART.rear);
     b.add(box(0.1, 0.1, 0.05), AMBER, { part: PART.rear }, M(s * 1.12, 0.95, zr + 0.02));
-    for (let i = 0; i < 4; i++) b.add(box(0.03, 0.06, 0.1), AMBER, { part: PART.misc }, M(s * 1.24, floorY + 0.05, kingZ - 1 - i * ((kingZ - zr - 1.5) / 3.5)));
+    for (let i = 0; i < 4; i++) {
+      const z = kingZ - 1 - i * ((kingZ - zr - 1.5) / 3.5);
+      b.add(box(0.03, 0.06, 0.1), AMBER, { part: misc(z) }, M(s * 1.24, floorY + 0.05, z));
+    }
   }
   b.add(box(2.3, 0.14, 0.12), DARK, { part: PART.bumperR }, M(0, 0.55, zr + 0.12));
   b.add(box(0.3, 0.25, 0.4), DARK, { part: PART.rear }, M(0, 0.95, zr - 0.15)); // pintle hook (road-train dollies)
@@ -298,7 +322,7 @@ export function buildLogUnit(): THREE.BufferGeometry {
   for (let i = 0; i < pos.count; i++) {
     const ny = nrm.getY(i);
     if (Math.abs(ny) > 0.5) {
-      const r = Math.hypot(pos.getX(i), pos.getZ(i));
+      const r = len2(pos.getX(i), pos.getZ(i));
       c.setHex(r < 0.05 ? 0x9a6b3e : 0xd9b47c);
     } else {
       const a = Math.atan2(pos.getZ(i), pos.getX(i));
@@ -322,31 +346,40 @@ export function buildContainerTrailer(lod: 0 | 1): THREE.BufferGeometry {
   const T = CONTAINER;
   const b = new VehGeoBuilder(0.2, 0.18);
   const y0 = T.boxY, y1 = T.boxY + T.boxH;
+  // V05-b: everything is cut at the fold (BUCKLE.z): rear chassis = CB, rear container half = BB
+  const C = BUCKLE.z, CB = BUCKLE.chassisBit, BB = BUCKLE.boxBit;
   // skeleton chassis: two beams, cross members, twist-lock corners
-  for (const s of [-1, 1]) b.add(box(0.16, 0.26, T.L - 0.3), UNDER, { part: PART.misc }, M(s * 0.5, T.floor + 0.02, 0));
-  for (let i = 0; i < 6; i++) b.add(box(T.W - 0.1, 0.1, 0.14), DARK, { part: PART.misc }, M(0, T.floor + 0.06, -T.L / 2 + 0.4 + (i * (T.L - 0.8)) / 5));
+  for (const s of [-1, 1]) boxCut(b, 0.16, 0.26, -(T.L - 0.3) / 2, (T.L - 0.3) / 2, s * 0.5, T.floor + 0.02, UNDER, 0, PART.misc, CB, C);
+  for (let i = 0; i < 6; i++) {
+    const z = -T.L / 2 + 0.4 + (i * (T.L - 0.8)) / 5;
+    b.add(box(T.W - 0.1, 0.1, 0.14), DARK, { part: z < C ? CB : PART.misc }, M(0, T.floor + 0.06, z));
+  }
   b.add(box(1.6, 0.1, 1.4), DARK, { part: PART.front }, M(0, T.floor + 0.04, T.kingZ));
-  // the container (PART.box: freed / hidden as one piece): painted ribbed walls, a darker roof, cream doors at the rear
-  b.add(box(T.boxW, T.boxH, T.boxL), PAINT, { paint: 1, part: PART.box }, M(0, (y0 + y1) / 2, 0));
+  // the container (PART.box front half + BB rear half: freed / hidden together; a buckle tears it in two): painted
+  // ribbed walls, a darker roof, cream doors at the rear
+  boxCut(b, T.boxW, T.boxH, -T.boxL / 2, T.boxL / 2, 0, (y0 + y1) / 2, PAINT, 1, PART.box, BB, C);
+  // the torn ends: dark caps just past each half's end face (inside the other half while whole, the open end once torn)
+  b.add(box(T.boxW - 0.08, T.boxH - 0.08, 0.02), DARK, { part: PART.box }, M(0, (y0 + y1) / 2, C - 0.012));
+  b.add(box(T.boxW - 0.08, T.boxH - 0.08, 0.02), DARK, { part: BB }, M(0, (y0 + y1) / 2, C + 0.012));
   const ribs = 22;
   for (let i = 0; i < ribs; i++) {
     const z = -T.boxL / 2 + 0.3 + (i * (T.boxL - 0.6)) / (ribs - 1);
-    for (const s of [-1, 1]) b.add(box(0.04, T.boxH - 0.2, 0.12), PAINT, { paint: 1, part: PART.box }, M(s * (T.boxW / 2 + 0.015), (y0 + y1) / 2, z));
+    for (const s of [-1, 1]) b.add(box(0.04, T.boxH - 0.2, 0.12), PAINT, { paint: 1, part: z < C ? BB : PART.box }, M(s * (T.boxW / 2 + 0.015), (y0 + y1) / 2, z));
   }
   for (const s of [-1, 1]) {
-    b.add(box(0.06, 0.12, T.boxL), TRIM, { part: PART.box }, M(s * (T.boxW / 2), y1 - 0.06, 0));
-    b.add(box(0.06, 0.12, T.boxL), TRIM, { part: PART.box }, M(s * (T.boxW / 2), y0 + 0.06, 0));
+    boxCut(b, 0.06, 0.12, -T.boxL / 2, T.boxL / 2, s * (T.boxW / 2), y1 - 0.06, TRIM, 0, PART.box, BB, C);
+    boxCut(b, 0.06, 0.12, -T.boxL / 2, T.boxL / 2, s * (T.boxW / 2), y0 + 0.06, TRIM, 0, PART.box, BB, C);
   }
-  b.add(box(T.boxW - 0.1, 0.03, T.boxL - 0.1), 0xbdb6aa, { part: PART.box }, M(0, y1 + 0.005, 0));
+  boxCut(b, T.boxW - 0.1, 0.03, -(T.boxL - 0.1) / 2, (T.boxL - 0.1) / 2, 0, y1 + 0.005, 0xbdb6aa, 0, PART.box, BB, C);
   // rear doors (PART.trunk: they fly on a hard hit) with locking bars
   for (const s of [-1, 1]) {
     b.add(box(T.boxW / 2 - 0.04, T.boxH - 0.12, 0.04), PAINT, { paint: 1, part: PART.trunk }, M(s * (T.boxW / 4), (y0 + y1) / 2, -T.boxL / 2 - 0.02));
     for (const x of [0.25, 0.7]) b.add(box(0.04, T.boxH - 0.3, 0.04), CHROME, { part: PART.trunk }, M(s * x, (y0 + y1) / 2, -T.boxL / 2 - 0.05));
   }
   // corner castings
-  for (const s of [-1, 1]) for (const z of [-T.boxL / 2, T.boxL / 2]) for (const y of [y0 + 0.08, y1 - 0.08]) b.add(box(0.18, 0.16, 0.18), TRIM, { part: PART.box }, M(s * (T.boxW / 2 - 0.05), y, z - Math.sign(z) * 0.05));
-  trailerBase(b, T.L, T.kingZ, T.legsZ, T.axles, T.floor, false);
-  if (lod === 1) l1Wheels(b, T.axles.map((z) => ({ z, halfTrack: 1.0, radius: 0.52, width: 0.3, dual: true })));
+  for (const s of [-1, 1]) for (const z of [-T.boxL / 2, T.boxL / 2]) for (const y of [y0 + 0.08, y1 - 0.08]) b.add(box(0.18, 0.16, 0.18), TRIM, { part: z < C ? BB : PART.box }, M(s * (T.boxW / 2 - 0.05), y, z - Math.sign(z) * 0.05));
+  trailerBase(b, T.L, T.kingZ, T.legsZ, T.axles, T.floor, false, C);
+  if (lod === 1) l1Wheels(b, T.axles.map((z) => ({ z, halfTrack: 1.0, radius: 0.52, width: 0.3, dual: true })), CB);
   return b.build();
 }
 

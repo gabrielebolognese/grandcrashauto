@@ -12,6 +12,7 @@ import { buildColumn } from './column';
 import { S_BROKEN, S_DOOMED, S_FALLING, S_INTACT, S_LANDED, Structure, aabbHalf, type StructureHost } from './Structure';
 import { P_DONE, P_FREE, P_HINGE, P_LANDED, Toppler } from './Toppler';
 import type { ChainOpts, ColumnOpts, CollapseStats, ICollapse, StructureHandle, StructureSpec } from './types';
+import { len2, len3 } from '../../core/math';
 
 const PEND = 64;
 const CRUSH_Q = 128;
@@ -250,12 +251,12 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       } else {
         dx = st.px[i] - inp.position.x;
         dz = st.pz[i] - inp.position.z;
-        const l = Math.hypot(dx, dz);
+        const l = len2(dx, dz);
         // a blast on the axis: no side to fall away from
         if (l < 0.25 * Math.max(st.ax[i], st.az[i])) dx = dz = 0;
       }
     }
-    const hl = Math.hypot(dx, dz);
+    const hl = len2(dx, dz);
     p.hasDir = hl > 1e-4;
     p.dx = p.hasDir ? dx / hl : 0;
     p.dz = p.hasDir ? dz / hl : 0;
@@ -269,7 +270,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     const p = this.pend[this.nPend++];
     p.st = st;
     p.seg = seg;
-    const hl = Math.hypot(dir.x, dir.z);
+    const hl = len2(dir.x, dir.z);
     p.hasDir = hl > 1e-6;
     p.dx = p.hasDir ? dir.x / hl : 0;
     p.dz = p.hasDir ? dir.z / hl : 0;
@@ -557,7 +558,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       sx /= W;
       sz /= W;
       const ox = cx - sx, oz = cz - sz;
-      const off = Math.hypot(ox, oz);
+      const off = len2(ox, oz);
       const hw = 0.5 * Math.max(0.5, Math.abs(ox) > Math.abs(oz) ? x1 - x0 : z1 - z0);
       if (off > COLLAPSE.toppleOffset * hw) {
         t.dir.set(ox / off, 0, oz / off);
@@ -603,12 +604,12 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     t.gap = t.dropOnly ? 1e5 : Math.max(0, lowY - support);
     // rod: CoM lever from the pivot (never statically stable: it IS falling)
     const hx = (cx - t.pivot.x) * t.dir.x + (cz - t.pivot.z) * t.dir.z, vy = cy - t.pivot.y;
-    const lever = Math.max(0.5, Math.hypot(hx, vy));
+    const lever = Math.max(0.5, len2(hx, vy));
     t.phi0 = Math.max(0, Math.atan2(hx, vy));
     t.L = 2 * lever;
     let tipR = 0;
     for (const i of comp) {
-      const r = Math.hypot(st.rx[i] - t.pivot.x, st.ry[i] - t.pivot.y, st.rz[i] - t.pivot.z) + Math.max(st.ax[i], st.ay[i], st.az[i]);
+      const r = len3(st.rx[i] - t.pivot.x, st.ry[i] - t.pivot.y, st.rz[i] - t.pivot.z) + Math.max(st.ax[i], st.ay[i], st.az[i]);
       if (r > tipR) tipR = r;
     }
     t.tipR = Math.max(1, tipR);
@@ -711,7 +712,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     if (mode !== 'rigid') {
       if (t.height > R.maxH) return false;
       const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
-      if (Math.hypot(f.x - t.pivot.x, f.z - t.pivot.z) > R.maxDist) return false;
+      if (len2(f.x - t.pivot.x, f.z - t.pivot.z) > R.maxDist) return false;
     }
     let n = 0;
     for (const a of this.active) if (a.mode === 'rigid') n++;
@@ -831,7 +832,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   private announce(t: Toppler): void {
     if (t.dropOnly || t.height < 30) return;
     const cam = this.ctx.engine.camera.position;
-    const d = Math.hypot(cam.x - t.pivot.x, cam.z - t.pivot.z);
+    const d = len2(cam.x - t.pivot.x, cam.z - t.pivot.z);
     if (d > Math.max(1500, t.height * 4)) return;
     const eta = t.predict(this.groundAt(t.pivot.x + t.dir.x * t.tipR, t.pivot.z + t.dir.z * t.tipR));
     _v.copy(t.pivot).addScaledVector(t.dir, t.tipR * 0.45);
@@ -1133,7 +1134,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       // colliders at once when the player is near (cars riding a span down land on it, not through it)
       const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
       const dx = Math.max(0, st.lmin.x - f.x, f.x - st.lmax.x), dz = Math.max(0, st.lmin.z - f.z, f.z - st.lmax.z);
-      this.rebuildLandColliders(st, Math.hypot(dx, dz) < Math.max(20, COLLAPSE.colliderDist));
+      this.rebuildLandColliders(st, len2(dx, dz) < Math.max(20, COLLAPSE.colliderDist));
       this.reposeDamage(st);
     }
     this.landingShow(t, energy, st.spec.debrisLook ?? st.spec.segments[t.members[0] ?? 0]?.material ?? 'concrete', st.spec.color, st.spec.kind);
@@ -1155,7 +1156,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       bx = st.px[i1];
       bz = st.pz[i1];
     }
-    const len = Math.max(1, Math.hypot(bx - ax, bz - az));
+    const len = Math.max(1, len2(bx - ax, bz - az));
     // half-width of the strip: the widest box across the fall line
     let hwMax = 1;
     for (let k = 0; k < t.nb; k++) hwMax = Math.max(hwMax, Math.min(t.bh[k * 3], t.bh[k * 3 + 2]));
@@ -1262,7 +1263,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
 
   private shake(at: THREE.Vector3, height: number, dur: number): void {
     const cam = this.ctx.engine.camera.position;
-    const d = Math.hypot(cam.x - at.x, cam.y - at.y, cam.z - at.z);
+    const d = len3(cam.x - at.x, cam.y - at.y, cam.z - at.z);
     const reach = Math.max(150, height * 5);
     if (d >= reach) return;
     try {
@@ -1379,7 +1380,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
         continue;
       }
       const dx = Math.max(0, st.lmin.x - f.x, f.x - st.lmax.x), dz = Math.max(0, st.lmin.z - f.z, f.z - st.lmax.z);
-      const d = Math.hypot(dx, dz);
+      const d = len2(dx, dz);
       if (!st.landBody && d < dist) this.rebuildLandColliders(st, true);
       else if (st.landBody && d > dist + 60) this.clearLandColliders(st);
     }
@@ -1553,7 +1554,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   sideOfView(out: THREE.Vector3): THREE.Vector3 {
     this.ctx.engine.camera.getWorldDirection(out);
     const fx = out.x, fz = out.z;
-    const l = Math.hypot(fx, fz);
+    const l = len2(fx, fz);
     if (l < 1e-4) return out.set(1, 0, 0);
     return out.set(-fz / l, 0, fx / l);
   }
@@ -1594,5 +1595,5 @@ function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz:
   const vx = bx - ax, vz = bz - az;
   const vv = vx * vx + vz * vz;
   const u = vv > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / vv)) : 0;
-  return Math.hypot(px - (ax + vx * u), pz - (az + vz * u));
+  return len2(px - (ax + vx * u), pz - (az + vz * u));
 }

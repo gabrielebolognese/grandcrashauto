@@ -7,6 +7,7 @@ import { FLEET } from './config';
 import { packDent } from './render/FleetMaterial';
 import type { DefBatch, DefInfo } from './render/FleetRenderer';
 import { PART, type FleetVehicleHandle, type VehicleDef } from './types';
+import { len3 } from '../../core/math';
 
 /**
  * V01 · One spawned vehicle: a dynamic Rapier body (round cuboid from the recipe, mass × s³), a
@@ -81,6 +82,8 @@ export class FleetVehicle implements FleetVehicleHandle {
   wheelsGone = 0;
   /** V05: split: the body box only covers the front part. */
   shrunk = false;
+  /** V05-b: centre of mass z (scaled) while shrunk (a buckled trailer's front half), 0 = the body origin. */
+  private comZ = 0;
   private interp = new BodyInterpolator();
   private pose = new THREE.Object3D();
   /** Controller wheel per visual wheel spot (dual inner tyres follow the outer one). */
@@ -104,6 +107,8 @@ export class FleetVehicle implements FleetVehicleHandle {
   onHitCb: ((hit: DamageHit) => void) | null = null;
   /** Called once when it is destroyed (tanker fire river). */
   onDeathCb: (() => void) | null = null;
+  /** V05-b: called first thing on repair / D01 restore (a buckled trailer drops its rear half). */
+  onRepairCb: (() => void) | null = null;
   /** Chassis boxes after the first (def.colliders). */
   extraColliders: RAPIER.Collider[] = [];
 
@@ -215,7 +220,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     const w = this.half.x * 2, h = this.half.y * 2, l = this.half.z * 2;
     body.setAdditionalMassProperties(
       m,
-      { x: 0, y: this.def.handling.comH * this.scale, z: 0 },
+      { x: 0, y: this.def.handling.comH * this.scale, z: this.comZ },
       { x: (m / 12) * (h * h + l * l), y: (m / 12) * (w * w + l * l), z: (m / 12) * (w * w + h * h) },
       { x: 0, y: 0, z: 0, w: 1 },
       true,
@@ -492,7 +497,7 @@ export class FleetVehicle implements FleetVehicleHandle {
       const rr = pk - z * 65536;
       const y = Math.floor(rr / 256);
       const x = rr - y * 256;
-      const d = Math.hypot((x / 255) * 16 - 8 - lp.x, (y / 255) * 16 - 8 - lp.y, (z / 255) * 16 - 8 - lp.z);
+      const d = len3((x / 255) * 16 - 8 - lp.x, (y / 255) * 16 - 8 - lp.y, (z / 255) * 16 - 8 - lp.z);
       if (d < bestD) {
         bestD = d;
         best = i;
@@ -518,7 +523,7 @@ export class FleetVehicle implements FleetVehicleHandle {
       const dx = Math.max(0, Math.abs(lp.x - pb[o]) - pb[o + 3]);
       const dy = Math.max(0, Math.abs(lp.y - pb[o + 1]) - pb[o + 4]);
       const dz = Math.max(0, Math.abs(lp.z - pb[o + 2]) - pb[o + 5]);
-      const d = Math.hypot(dx, dy, dz);
+      const d = len3(dx, dy, dz);
       if (d < bd) {
         bd = d;
         best = p;
@@ -697,7 +702,13 @@ export class FleetVehicle implements FleetVehicleHandle {
     if (!b || !this.shrunk) return;
     const { physics } = this.host.ctx;
     this.shrunk = false;
+    this.comZ = 0;
     this.mass = this.def.mass * this.scale * this.scale * this.scale;
+    if (this.def.colliders?.length) {
+      this.buildBoxes(b, null);
+      this.applyMass();
+      return;
+    }
     if (this.collider) {
       this.host.colliders.delete(this.collider.handle);
       physics.removeCollider(this.collider);
@@ -705,6 +716,69 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.collider = this.makeBox(b, this.half.x, this.half.y, this.half.z, 0);
     this.destructible?.bindCollider(this.collider.handle);
     this.applyMass();
+  }
+
+  /**
+   * V05-b buckle: a multi-box body (a trailer) keeps only the parts of its def boxes at model z ≥ zCut (unscaled) and
+   * `keep` of its mass, its centre of mass moved to the middle of what is left (the rest now rides another body).
+   * Single-box bodies use shrinkTo. Repair (unshrink) builds the def's boxes again.
+   */
+  cutBoxes(zCut: number, keep: number): void {
+    const b = this.body;
+    if (!b || this.shrunk) return;
+    if (!this.def.colliders?.length) {
+      this.shrinkTo(zCut);
+      return;
+    }
+    this.buildBoxes(b, zCut);
+    this.shrunk = true;
+    this.comZ = ((zCut + this.def.body.length / 2) / 2) * this.scale;
+    this.mass *= keep;
+    this.applyMass();
+  }
+
+  /** The def's chassis boxes again (zCut null) or clipped to model z ≥ zCut; the old body boxes go. */
+  private buildBoxes(b: RAPIER.RigidBody, zCut: number | null): void {
+    const { physics } = this.host.ctx;
+    const s = this.scale;
+    for (const c of [this.collider, ...this.extraColliders]) {
+      if (!c) continue;
+      this.host.colliders.delete(c.handle);
+      if (c.isValid()) physics.removeCollider(c);
+    }
+    this.collider = null;
+    this.extraColliders.length = 0;
+    for (const bx of this.def.colliders ?? []) {
+      const z0 = zCut === null ? bx.z - bx.hz : Math.max(bx.z - bx.hz, zCut);
+      const z1 = bx.z + bx.hz;
+      if (z1 - z0 < 0.1) continue;
+      const c = this.boxAt(b, bx.hx * s, bx.hy * s, ((z1 - z0) / 2) * s, bx.x * s, bx.y * s, ((z0 + z1) / 2) * s);
+      if (!this.collider) this.collider = c;
+      else this.extraColliders.push(c);
+    }
+    // nothing left in front of the cut (odd defs): a token box so the body stays solid
+    this.collider ??= this.boxAt(b, this.half.x, 0.15 * s, 0.3 * s, 0, this.colY, ((zCut ?? 0) + 0.3) * s);
+    for (const c of [this.collider, ...this.extraColliders]) this.destructible?.bindCollider(c.handle);
+  }
+
+  /** One round box collider at body offset (x, y, z), sizes and offsets scaled. */
+  private boxAt(b: RAPIER.RigidBody, hx: number, hy: number, hz: number, x: number, y: number, z: number): RAPIER.Collider {
+    const { physics } = this.host.ctx;
+    const br = Math.min(0.12 * this.scale, hy * 0.4, hx * 0.4, hz * 0.4);
+    const c = physics.world.createCollider(
+      RAPIER.ColliderDesc.roundCuboid(hx - br, hy - br, hz - br, br)
+        .setTranslation(x, y, z)
+        .setDensity(0)
+        .setFriction(0.55)
+        .setRestitution(0.12)
+        .setCollisionGroups(groups(G.PARKED, G.ALL))
+        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+        .setContactForceEventThreshold(this.mass * 160),
+      b,
+    );
+    physics.tag(c, { kind: 'parkedCar', material: 'metal', data: { fleet: this.id } });
+    this.host.colliders.set(c.handle, this);
+    return c;
   }
 
   /** One round body box (the same as createBody's single box) at model z offset `oz` (scaled). */
@@ -783,6 +857,7 @@ export class FleetVehicle implements FleetVehicleHandle {
   /** D01 restore / fleet repair: like new. */
   repair(): void {
     this.host.repaired?.(this);
+    this.onRepairCb?.();
     this.dead = false;
     this.dp = 0;
     this.char = 0;
@@ -791,8 +866,8 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.sprungMask = 0;
     this.wheelDp.fill(0);
     this.rearDp = 0;
+    this.unshrink(); // first: the wheels' max force follows the restored mass
     this.restoreWheels();
-    this.unshrink();
     this.partDmg.fill(0);
     const bt = this.batch;
     const o = this.slot * 4;
@@ -849,6 +924,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.extraColliders.length = 0;
     this.onHitCb = null;
     this.onDeathCb = null;
+    this.onRepairCb = null;
     if (this.controller) physics.world.removeVehicleController(this.controller);
     physics.removeBody(this.body);
     this.controller = null;

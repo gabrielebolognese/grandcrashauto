@@ -14,6 +14,7 @@ import { LiveBuilding, PendingHit, resistOf, type LiveHost } from './LiveBuildin
 import { LotRec, type SetRec } from './lots';
 import { citySet } from './cityset';
 import type { BuildingSetSpec, CityDamageStats, ICityDamage, SectionLike } from './types';
+import { len3, len2 } from '../../core/math';
 
 const PENDING_CAP = 512;
 const _p = new THREE.Vector3();
@@ -229,7 +230,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     p.inner = Math.max(0, inp.innerRadius ?? 0);
     p.mode = inp.falloff === 'smooth' ? 1 : inp.falloff === 'none' ? 2 : 0;
     const d = inp.dir;
-    const dl = d ? Math.hypot(d.x, d.y, d.z) : 0;
+    const dl = d ? len3(d.x, d.y, d.z) : 0;
     p.hasDir = dl > 1e-6;
     p.dx = p.hasDir ? d!.x / dl : 0;
     p.dy = p.hasDir ? d!.y / dl : 0;
@@ -417,7 +418,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     let best: LiveBuilding | null = null, bestS = -Infinity;
     for (const b of this.live) {
       if (b.collapsing) continue;
-      const dist = Math.hypot(b.lot.ax - o.x - cam.x, b.lot.az - o.z - cam.z);
+      const dist = len2(b.lot.ax - o.x - cam.x, b.lot.az - o.z - cam.z);
       const s = this.clock - b.lastHitT + dist / 40;
       if (s > bestS) {
         bestS = s;
@@ -466,7 +467,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
   private groundImpact(lot: LotRec): void {
     const o = this.ctx.origin.offset;
     const cx = lot.ax - o.x, cz = lot.az - o.z;
-    const R = 0.5 * Math.hypot(lot.w, lot.d);
+    const R = 0.5 * len2(lot.w, lot.d);
     const I = CITY.impact;
     try {
       this.ctx.damage?.apply({
@@ -477,7 +478,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
       reportError('[citydamage] ground impact failed', err);
     }
     const cam = this.ctx.engine.camera.position;
-    const d = Math.hypot(cam.x - cx, cam.y - lot.y, cam.z - cz);
+    const d = len3(cam.x - cx, cam.y - lot.y, cam.z - cz);
     const reach = Math.max(120, lot.top * 4);
     if (d < reach) {
       try {
@@ -530,7 +531,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
   private dustWall(lot: LotRec): void {
     const o = this.ctx.origin.offset;
     const cx = lot.ax - o.x, cz = lot.az - o.z;
-    const R = 0.5 * Math.hypot(lot.w, lot.d);
+    const R = 0.5 * len2(lot.w, lot.d);
     const D = CITY.dust;
     const lvl = this.level;
     const n = lvl === 'low' ? 14 : lvl === 'medium' ? 24 : 36;
@@ -740,7 +741,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
   private moment(lot: LotRec, eta: number, subject: THREE.Object3D | null, y: number): void {
     const o = this.ctx.origin.offset;
     const D = CITY.director;
-    const radius = Math.max(15, (lot.top * 0.85 - 25) / 1.2, 0.65 * Math.hypot(lot.w, lot.d));
+    const radius = Math.max(15, (lot.top * 0.85 - 25) / 1.2, 0.65 * len2(lot.w, lot.d));
     try {
       this.ctx.events.emit('bigMoment', {
         position: _p.set(lot.ax - o.x, y, lot.az - o.z),
@@ -767,7 +768,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     for (const set of this.sets.values())
       for (const lot of set.lots.values()) {
         if (lot.ruined) continue;
-        const rr = radius + 0.5 * Math.hypot(lot.w, lot.d);
+        const rr = radius + 0.5 * len2(lot.w, lot.d);
         if ((lot.ax - ax) ** 2 + (lot.az - az) ** 2 > rr * rr) continue;
         for (let i = 0; i < lot.secs.length; i++) {
           const s = lot.secs[i];
@@ -898,7 +899,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
       const dx = fx - l.ax, dz = fz - l.az;
       const lx = l.cos * dx - l.sin * dz, lz = l.sin * dx + l.cos * dz;
       const ex = Math.max(0, Math.abs(lx) - l.w / 2), ez = Math.max(0, Math.abs(lz) - l.d / 2);
-      S[i] = Math.hypot(ex, ez) - (b.detailed ? Math.max(0, C.margin) : 0);
+      S[i] = len2(ex, ez) - (b.detailed ? Math.max(0, C.margin) : 0);
     }
     const near = Math.max(0, C.near[this.level] ?? 2);
     for (let i = 0; i < n; i++) {

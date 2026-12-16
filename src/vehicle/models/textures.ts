@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
+import { len3, len2 } from '../../core/math';
 
 /**
  * Canvas textures for the cars. Shared ones (crack, tread, glow, beam) are created once and never disposed;
@@ -199,7 +200,7 @@ export function getTreadNormalMap(): THREE.Texture {
       let nx = (l - r) * 1.2;
       let ny = (d - u) * 1.2;
       const nz = 1;
-      const len = Math.hypot(nx, ny, nz);
+      const len = len3(nx, ny, nz);
       nx /= len;
       ny /= len;
       const i = (y * W + x) * 4;
@@ -229,7 +230,7 @@ export function getGlowTexture(): THREE.Texture {
       // distance outside an inner rounded rect (car footprint)
       const dx = Math.max(0, u - 0.55) / 0.45;
       const dy = Math.max(0, v - 0.72) / 0.28;
-      const d = Math.min(1, Math.hypot(dx, dy));
+      const d = Math.min(1, len2(dx, dy));
       const a = Math.pow(1 - d, 2.2);
       const i = (y * 128 + x) * 4;
       img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(a * 255);

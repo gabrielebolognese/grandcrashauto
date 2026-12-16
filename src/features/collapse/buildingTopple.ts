@@ -4,6 +4,7 @@ import type { LotRec } from '../citydamage/lots';
 import type { Collapse } from './Collapse';
 import { COLLAPSE } from './config';
 import type { BlockSink, Toppler } from './Toppler';
+import { len2, len3 } from '../../core/math';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
@@ -16,7 +17,7 @@ const bal = { sx: 0, sz: 0, cx: 0, cy: 0, cz: 0, n: 0 };
 const forced = new Map<LotRec, { dx: number; dz: number; until: number }>();
 
 export function forceTopple(sys: Collapse, lot: LotRec, dx: number, dz: number): void {
-  const l = Math.hypot(dx, dz) || 1;
+  const l = len2(dx, dz) || 1;
   forced.set(lot, { dx: dx / l, dz: dz / l, until: sys.clock + 2 });
 }
 
@@ -49,7 +50,7 @@ class BuildingSink implements BlockSink {
     const dmg = ctx.damage;
     const C = COLLAPSE.buildings;
     const ax = t.pivot.x, az = t.pivot.z, bx = t.tip.x, bz = t.tip.z;
-    const len = Math.max(4, Math.hypot(bx - ax, bz - az) + t.boxSize(t.tipBox));
+    const len = Math.max(4, len2(bx - ax, bz - az) + t.boxSize(t.tipBox));
     // lateral half-width of the stack: the widest box across the fall line
     let hw = 3;
     for (let k = 0; k < t.nb; k++) hw = Math.max(hw, Math.min(t.bh[k * 3], t.bh[k * 3 + 2]));
@@ -103,10 +104,10 @@ export function toppleBuilding(sys: Collapse, b: LiveBuilding, k: number): boole
   }
   _v.set(lot.ax - o.x, lot.y + lot.slabY[k], lot.az - o.z);
   // pushed by a falling block (a domino): it goes on in that block's direction
-  chain = sys.dominoFind(_v, 0.5 * Math.hypot(lot.w, lot.d) + 6, Math.max(0.5, C.pushS));
+  chain = sys.dominoFind(_v, 0.5 * len2(lot.w, lot.d) + 6, Math.max(0.5, C.pushS));
   if (!force && chain >= 0) {
     sys.dominoDir(chain, _d);
-    const l = Math.hypot(_d.x, _d.z);
+    const l = len2(_d.x, _d.z);
     if (l > 0.3) {
       dx = _d.x / l;
       dz = _d.z / l;
@@ -118,7 +119,7 @@ export function toppleBuilding(sys: Collapse, b: LiveBuilding, k: number): boole
     b.balance(k, bal);
     if (bal.n === 0) return false; // nothing holds it: a straight pancake
     const ox = bal.cx - bal.sx, oz = bal.cz - bal.sz;
-    const off = Math.hypot(ox, oz);
+    const off = len2(ox, oz);
     if (off < 1e-3) return false;
     const ux = ox / off, uz = oz / off;
     const hw = halfAlong(lot, ux, uz);
@@ -169,13 +170,13 @@ export function toppleBuilding(sys: Collapse, b: LiveBuilding, k: number): boole
   // hinge: the footprint's fall-side edge at the failed floor (the block tips over it, nothing to dig into)
   t.pivot.set(cxL + dx * far, lot.y + lot.slabY[k], czL + dz * far);
   const hx = (mx - t.pivot.x) * dx + (mz - t.pivot.z) * dz, vy = my - t.pivot.y;
-  const lever = Math.max(0.5, Math.hypot(hx, vy));
+  const lever = Math.max(0.5, len2(hx, vy));
   t.phiRaw = Math.atan2(hx, vy);
   t.phi0 = Math.max(0, t.phiRaw);
   t.L = 2 * lever;
   let tipR = 1;
   for (let j = 0; j < t.nb; j++) {
-    const r = Math.hypot(t.bx[j] - t.pivot.x, t.by[j] - t.pivot.y, t.bz[j] - t.pivot.z) + t.boxSize(j);
+    const r = len3(t.bx[j] - t.pivot.x, t.by[j] - t.pivot.y, t.bz[j] - t.pivot.z) + t.boxSize(j);
     if (r > tipR) tipR = r;
   }
   t.tipR = tipR;

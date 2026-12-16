@@ -7,6 +7,7 @@ import { specialPoint } from '../gen/build';
 import { GenVisual } from '../GenVisual';
 import type { SpecialHook, VehicleDef } from '../types';
 import { audioOut, glide, noiseBuffer } from './audio';
+import { len2 } from '../../../core/math';
 
 /**
  * V02 · The fire truck's water cannon: a 60 m arc of 256 instanced droplets (1 draw call) from the roof monitor,
@@ -202,7 +203,7 @@ export class WaterCannon {
     const n = this.nozzle, a = this.aim;
     const g = Math.abs(CONFIG.physics.gravity);
     const dx = a.x - n.x, dz = a.z - n.z;
-    const d = Math.hypot(dx, dz);
+    const d = len2(dx, dz);
     const h = a.y - n.y;
     const v = SPEED;
     let th: number;
@@ -345,7 +346,7 @@ export class WaterCannon {
     const p = this.land;
     const v = this.landV;
     this.hits++;
-    const hs = Math.hypot(v.x, v.z) || 1;
+    const hs = len2(v.x, v.z) || 1;
     _d.set(v.x / hs, 0, v.z / hs);
     ctx.damage?.apply({ position: p, radius: 3, impulse: 6, kind: 'flood', source: 'fleet.watercannon', damage: 3, dir: _d, velocity: v });
     const kx = _d.x * Math.min(14, hs * 0.7), kz = _d.z * Math.min(14, hs * 0.7);

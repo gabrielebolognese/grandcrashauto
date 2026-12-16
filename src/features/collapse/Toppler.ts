@@ -3,6 +3,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { DebrisLook } from '../damage/types';
 import { COLLAPSE } from './config';
 import { S_FALLING, type Structure } from './Structure';
+import { len3 } from '../../core/math';
 
 export const P_HINGE = 0, P_FREE = 1, P_LANDED = 2, P_DONE = 3;
 /** Boxes per block: ground samples, sweep probes and the rigid body's cuboids. */
@@ -189,7 +190,7 @@ export class Toppler {
     const tmp = sortTmp;
     tmp.length = 0;
     for (const i of m) {
-      const d = Math.hypot(st.rx[i] - this.pivot.x, st.ry[i] - this.pivot.y, st.rz[i] - this.pivot.z);
+      const d = len3(st.rx[i] - this.pivot.x, st.ry[i] - this.pivot.y, st.rz[i] - this.pivot.z);
       // integer key: distance in 1/16 m, segment index in the low 12 bits
       tmp.push(Math.floor(d * 16) * 4096 + (i & 4095));
     }
@@ -225,7 +226,7 @@ export class Toppler {
     this.omega = this.dropOnly ? 0 : Math.min(this.cap, Math.max(0, omega0));
     let far = -1;
     for (let k = 0; k < this.nb; k++) {
-      const r = Math.hypot(this.bx[k] - this.pivot.x, this.by[k] - this.pivot.y, this.bz[k] - this.pivot.z);
+      const r = len3(this.bx[k] - this.pivot.x, this.by[k] - this.pivot.y, this.bz[k] - this.pivot.z);
       this.bR[k] = r;
       this.bGx[k] = Infinity;
       this.bGz[k] = Infinity;
@@ -288,7 +289,7 @@ export class Toppler {
     _v.copy(this.pivot).applyQuaternion(this.Qc);
     this.Tc.set(p.x - _v.x, p.y - _v.y, p.z - _v.z);
     const lv = b.linvel(), av = b.angvel();
-    this.tipSpeed = Math.hypot(lv.x, lv.y, lv.z) + Math.hypot(av.x, av.y, av.z) * this.tipR;
+    this.tipSpeed = len3(lv.x, lv.y, lv.z) + len3(av.x, av.y, av.z) * this.tipR;
   }
 
   /** Interpolated transform for this frame → (Q, T). */

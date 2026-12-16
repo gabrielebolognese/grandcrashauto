@@ -17,6 +17,7 @@ import { MixerRig, TipperRig, type RigidPart } from './RigidRigs';
 import { FireRiver } from './FireRiver';
 import { RIGID, SEMI } from './geo';
 import { TrailerRig, type TowLink, type UnhitchWhy } from './TrailerRig';
+import { len3 } from '../../core/math';
 
 /**
  * V03 · ctx.trucks: big rigs with real trailers. Owns every trailer rig (the player's and loose ones), the semi's
@@ -99,7 +100,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   private prevSpeed = 0;
   private brakeT = 0;
   private sootT = 0;
-  readonly stats = { trailers: 0, jackknifes: 0, unhitches: 0, tankers: 0, spills: 0, rivers: 0 };
+  readonly stats = { trailers: 0, jackknifes: 0, unhitches: 0, tankers: 0, spills: 0, rivers: 0, buckles: 0 };
   /** Next become snaps the rig onto the nearest road (the `truck <kind>` command). */
   snapToRoad = false;
   private readonly hitch = new THREE.Vector3(0, SEMI.hitch.y, SEMI.hitch.z);
@@ -180,6 +181,9 @@ export class TruckSystem implements FeatureSystem, ITrucks {
       this.ctx.events.emit('bigMoment', { position: e.position, score: 2, kind: 'jackknife', radius: 18 });
     });
     ev.on('trucks.unhitch', () => this.stats.unhitches++);
+    ev.on('trucks.buckle', (e) => {
+      if (e.phase === 'fold') this.stats.buckles++;
+    });
     ev.on('trucks.spill', (e) => (this.stats.spills += e.count));
   }
 
@@ -311,7 +315,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     const tb = this.link.body()!;
     const lv = tb.linvel();
     const rv = n.fv.body?.linvel();
-    const rel = rv ? Math.hypot(lv.x - rv.x, lv.y - rv.y, lv.z - rv.z) : 0;
+    const rel = rv ? len3(lv.x - rv.x, lv.y - rv.y, lv.z - rv.z) : 0;
     if (this.nearD > TRUCKS.rehitchDist * this.semiScale()) return `Back up closer (${this.nearD.toFixed(1)} m to the kingpin)`;
     if (rel > TRUCKS.rehitchSpeed) return 'Too fast to hitch';
     if (this.player && this.player !== n) this.player.release();
@@ -343,7 +347,8 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     const r = this.player;
     if (!r || !this.link.body()) return;
     this.river.clear();
-    if (!r.alive || r.fv.dead || this.train.some((t) => !t.alive || t.fv.dead)) {
+    // a wrecked (or buckled: V05-b) trailer stays where it lies; a new one comes
+    if (!r.alive || r.fv.dead || r.buckle?.buckled || this.train.some((t) => !t.alive || t.fv.dead)) {
       const kind = this.kind;
       this.dropPlayer();
       if (kind) this.attachNew(kind);
@@ -426,6 +431,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   }
 
   postStep(): void {
+    for (const r of this.rigs) r.postStep();
     this.logs?.postStep();
     this.rigid?.postStep?.();
   }

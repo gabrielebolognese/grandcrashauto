@@ -7,6 +7,7 @@ import type { CarSpec, QuadInfo } from './specs';
 import { PLATE_UV } from './textures';
 import { GeoAcc, MAT, gray, lerp, mtx, mtxLook, sweep, clamp, type MatCode, type RGB } from './util';
 import { latheX } from './wheels';
+import { len2, len3 } from '../../core/math';
 
 /** Detail geometry generators. All output is in car space (root-local). */
 
@@ -405,7 +406,7 @@ export function addInterior(sf: Surface, grid: BodyGrid, trim: GeoAcc): void {
     const b = Math.min(S - 1, j + 1);
     let tx = r.x[b] - r.x[a];
     let ty = r.y[b] - r.y[a];
-    const l = Math.hypot(tx, ty) || 1;
+    const l = len2(tx, ty) || 1;
     tx /= l;
     ty /= l;
     // outward in-plane normal on the left side = (ty, -tx)
@@ -573,7 +574,7 @@ export function addBays(grid: BodyGrid, trim: GeoAcc): void {
             dx -= dn * n[0];
             dy -= dn * n[1];
             dz -= dn * n[2];
-            const l = Math.hypot(dx, dy, dz);
+            const l = len3(dx, dy, dz);
             if (l > 1e-5) {
               x += (dx / l) * 0.03;
               y += (dy / l) * 0.03;

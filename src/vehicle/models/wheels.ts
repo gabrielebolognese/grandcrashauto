@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { TyreProfile } from '../CarBuild';
 import { GeoAcc, MAT, gray, mtx, type MatCode, type RGB } from './util';
+import { len2, len3 } from '../../core/math';
 
 /**
  * Procedural wheels. Wheel local frame: axle = X, outer face toward +X (right-side wheels are rotated π about Y).
@@ -30,7 +31,7 @@ export function latheX(profile: ReadonlyArray<readonly [number, number]>, segs: 
   let total = 0;
   const acc: number[] = [0];
   for (let i = 1; i < P; i++) {
-    total += Math.hypot(profile[i][0] - profile[i - 1][0], profile[i][1] - profile[i - 1][1]);
+    total += len2(profile[i][0] - profile[i - 1][0], profile[i][1] - profile[i - 1][1]);
     acc.push(total);
   }
   const ph = opts.phase ?? 0;
@@ -64,7 +65,7 @@ export function latheX(profile: ReadonlyArray<readonly [number, number]>, segs: 
     const a = i;
     const b = segs * P + i;
     const x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b);
-    const l = Math.hypot(x, y, z) || 1;
+    const l = len3(x, y, z) || 1;
     n.setXYZ(a, x / l, y / l, z / l);
     n.setXYZ(b, x / l, y / l, z / l);
   }
@@ -100,7 +101,7 @@ export function tyreGeometry(R: number, sidewall: number, width: number, segs: n
   const pos = g.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) {
     const x = pos.getX(i);
-    const r = Math.hypot(pos.getY(i), pos.getZ(i));
+    const r = len2(pos.getY(i), pos.getZ(i));
     const onTread = r > R - 0.016;
     const v = onTread ? 0.5 - (x / hw) * 0.25 : x > 0 ? 0.15 * ((r - rim) / sw) : 1 - 0.15 * ((r - rim) / sw);
     uv.setXY(i, uv.getX(i) * 4, v);
@@ -251,7 +252,7 @@ export function rimGeometry(design: number, rimR: number, width: number, hi: boo
     const sx = p.getX(i);
     const sy = p.getY(i);
     const sz = p.getZ(i);
-    const r = Math.hypot(sx, sy) / ro;
+    const r = len2(sx, sy) / ro;
     const x = faceX - thick + sz - dish * (1 - Math.min(1, r) ** 1.6);
     p.setXYZ(i, x, sy, sx);
   }
@@ -337,7 +338,7 @@ function cullHidden(g: THREE.BufferGeometry, ro: number, backX: number): void {
     c.fromBufferAttribute(p, idx.getX(i + 2));
     n.subVectors(b, a).cross(c.clone().sub(a)).normalize();
     const mx = (a.x + b.x + c.x) / 3;
-    const mr = (Math.hypot(a.y, a.z) + Math.hypot(b.y, b.z) + Math.hypot(c.y, c.z)) / 3;
+    const mr = (len2(a.y, a.z) + len2(b.y, b.z) + len2(c.y, c.z)) / 3;
     if (n.x < -0.85 && mx < backX + 0.012) continue; // back cap
     if (mr > ro * 0.985 && Math.abs(n.x) < 0.4) continue; // outer wall under the barrel
     keep.push(idx.getX(i), idx.getX(i + 1), idx.getX(i + 2));

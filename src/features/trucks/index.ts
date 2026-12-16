@@ -5,7 +5,8 @@
  * burning fuel river downhill. ctx.trucks (TruckSystem).
  */
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerPlayable, registerSpawnable } from '../../game/registry';
+import type { GameContext } from '../../game/contracts';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable } from '../../game/registry';
 import type { Playable } from '../../game/registry';
 import { AI_KINDS, RIG_KINDS, TRUCK_DOC, truckCommand } from './agent';
 import { rigPlayable } from './playable';
@@ -13,12 +14,14 @@ import { TruckSystem } from './TruckSystem';
 import './config';
 
 let sys: TruckSystem | null = null;
+let live: GameContext | null = null;
 
 registerFeature({
   name: 'trucks',
   ids: ['V03'],
   slot: 'postVehicle',
   create: (ctx) => {
+    live = ctx;
     sys = new TruckSystem(ctx);
     ctx.trucks = sys;
     return sys;
@@ -70,6 +73,29 @@ registerCodex({
 });
 
 registerAgentCommand('truck', (args, _raw, ctx) => (sys ? truckCommand(sys, args, ctx) : 'error: trucks not created'), TRUCK_DOC, { feature: 'trucks', aliases: ['trucks'] });
+
+// V05-b · the container trailer that breaks its back
+registerCodex({
+  id: 'V05-buckle', title: 'Trailer buckle', category: 'Destruction', feature: 'trucks',
+  pitch: 'Crash a container rig hard (or hit its trailer with a rocket) and the trailer breaks its back: it folds at the middle on a groaning hinge, the roof tears open and the cargo erupts out of the gap, then a second later the hinge snaps. The front half drags its torn end behind your cab in sparks, the rear half rolls on alone.',
+  controls: {
+    pc: 'Tab ▸ Become ▸ Trucks ▸ Container rig, then slam into a wall above ~55 km/h (or Tab ▸ Chaos ▸ Vehicles ▸ Buckle a container trailer). R brings a fresh trailer.',
+    pad: 'GOD ▸ Become ▸ Trucks ▸ Container rig, then crash it at speed (or GOD ▸ Chaos ▸ Vehicles ▸ Buckle a container trailer). RESET brings a fresh one.',
+    phone: '☰ ▸ Become ▸ Trucks ▸ Container rig, then crash it at speed (or ☰ ▸ Chaos ▸ Vehicles ▸ Buckle a container trailer). ↺ brings a fresh one.',
+  },
+  tryIt: 'teleport highway; truck container; wait 2; gas 6; wait 4; truck buckle; wait 3',
+});
+
+registerGodItem({
+  id: 'trucks.buckle', tab: 'chaos', section: 'Vehicles', label: 'Buckle a container trailer', icon: '📦', feature: 'trucks', kind: 'button',
+  onPress: () => {
+    const c = live;
+    if (!c) return;
+    // yours (or the nearest container trailer); none around: an AI container rig rolls in and folds
+    if (c.commands.exec('truck buckle').startsWith('error')) c.commands.run('truck convoy 1 container speed 20; wait 3; truck buckle');
+  },
+  command: 'truck buckle',
+});
 
 registerAgentState('trucks', () => {
   const s = sys;

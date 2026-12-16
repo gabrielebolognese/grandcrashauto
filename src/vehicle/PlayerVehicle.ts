@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { RAPIER, G, groups, BodyInterpolator, type SurfaceMaterial } from '../core/Physics';
-import { KMH, approach, clamp, damp, lerp, smoothstep } from '../core/math';
+import { KMH, approach, clamp, damp, lerp, smoothstep, len2, len3 } from '../core/math';
 import { stockBuild, type CarBuild, type CarModelId } from './CarBuild';
 import type { CarVisual, FireHandle, GameContext, IPlayerVehicle, VehicleState, WheelState } from '../game/contracts';
 import type { Playable } from '../game/registry';
@@ -1263,7 +1263,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const fwd = this.fwd.set(0, 0, 1).applyQuaternion(this.q);
     const upY = this.up.set(0, 1, 0).applyQuaternion(this.q).y;
     s.speed = s.velocity.dot(fwd);
-    s.speedKmh = Math.hypot(s.velocity.x, s.velocity.z) * KMH;
+    s.speedKmh = len2(s.velocity.x, s.velocity.z) * KMH;
     const t = body.translation();
 
     // Out of the world / deep water → reset (not while the player flies a plane)
@@ -1455,7 +1455,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const r = body.rotation(this.rq);
     this.q.set(r.x, r.y, r.z, r.w);
     const f = this.v1.set(0, 0, 1).applyQuaternion(this.q);
-    if (Math.hypot(f.x, f.z) > 0.25) return Math.atan2(f.x, f.z);
+    if (len2(f.x, f.z) > 0.25) return Math.atan2(f.x, f.z);
     const u = this.v2.set(0, 1, 0).applyQuaternion(this.q);
     const sg = f.y < 0 ? 1 : -1;
     return Math.atan2(u.x * sg, u.z * sg);
@@ -1501,7 +1501,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     for (const b of this.blastSrc) {
       const age = now - b.t;
       if (age < 0 || age > 12) continue;
-      const err = Math.abs(age - Math.hypot(b.x - (p.x + o.x), b.y - p.y, b.z - (p.z + o.z)) / 343);
+      const err = Math.abs(age - len3(b.x - (p.x + o.x), b.y - p.y, b.z - (p.z + o.z)) / 343);
       if (err < bestErr) {
         bestErr = err;
         best = b;
@@ -1520,14 +1520,14 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (src) {
       const o = this.ctx.origin.offset;
       const d = this.v1.set(src.x - o.x - s.position.x, 0, src.z - o.z - s.position.z).applyQuaternion(this.qb.copy(s.quaternion).invert());
-      const l = Math.hypot(d.x, d.z);
+      const l = len2(d.x, d.z);
       if (l > 1) (dx = d.x / l), (dz = d.z / l);
     }
     const score = this.wheelScore;
     const nW = this.nW;
     for (let i = 0; i < nW; i++) {
       const wp = visual.dims.wheelPositions[i];
-      const l = Math.hypot(wp.x, wp.z) || 1;
+      const l = len2(wp.x, wp.z) || 1;
       score[i] = this.tyres.flat[i] ? -9 : dx || dz ? (wp.x * dx + wp.z * dz) / l + Math.random() * 0.15 : Math.random();
     }
     for (let k = 0; k < n; k++) {

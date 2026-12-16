@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
 import { createFractureFacadeMaterial, fracturize } from '../damage/facadeMaterial';
+import { addUpdateRange } from '../../core/nogc';
 
 /** Physical instance capacity (the highest quality budget + one building of headroom). */
 export const CHUNK_CAP = 6400;
@@ -188,7 +189,7 @@ export class ChunkMesh {
       const lo = this.lo[i];
       const a = this.attrs[i];
       if (a) {
-        a.addUpdateRange(lo * a.itemSize, (hi - lo + 1) * a.itemSize);
+        addUpdateRange(a, lo * a.itemSize, (hi - lo + 1) * a.itemSize);
         a.needsUpdate = true;
       }
       this.lo[i] = 0x7fffffff;

@@ -9,6 +9,7 @@ import { COLLAPSE } from './config';
 import type { Collapse } from './Collapse';
 import { S_BROKEN, S_LANDED, type Structure } from './Structure';
 import type { LinkDef, SegmentDef, StructureSpec } from './types';
+import { len2 } from '../../core/math';
 
 const CAP = 640;
 const _m = new THREE.Matrix4();
@@ -266,7 +267,7 @@ export class Chimneys {
   nearest(p: THREE.Vector3): Chimney | null {
     let best: Chimney | null = null, bd = Infinity;
     for (const c of this.list) {
-      const d = Math.hypot(c.st.rx[0] - p.x, c.st.rz[0] - p.z);
+      const d = len2(c.st.rx[0] - p.x, c.st.rz[0] - p.z);
       if (d < bd) {
         bd = d;
         best = c;

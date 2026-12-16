@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
 import { CITY } from './config';
+import { setUpdateRange } from '../../core/nogc';
 
 const CAP = 256;
 
@@ -261,11 +262,9 @@ export class DustWall {
     this.geo.instanceCount = this.n;
     this.mesh.visible = this.n > 0;
     if (this.n > 0) {
-      this.aP.clearUpdateRanges();
-      this.aP.addUpdateRange(0, this.n * 4);
+      setUpdateRange(this.aP, this.n * 4);
       this.aP.needsUpdate = true;
-      this.aQ.clearUpdateRanges();
-      this.aQ.addUpdateRange(0, this.n * 4);
+      setUpdateRange(this.aQ, this.n * 4);
       this.aQ.needsUpdate = true;
       // sun direction in view space for the fake sphere lighting
       const cam = this.ctx.engine.camera;

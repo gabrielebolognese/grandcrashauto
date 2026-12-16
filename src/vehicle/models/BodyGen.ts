@@ -1,6 +1,7 @@
 import { clamp, lerp, smoothstep } from './util';
 import { R, REGION_INFO, REGION_COUNT, gapBetween } from './regions';
 import type { CarSpec, QuadInfo } from './specs';
+import { len2, len3 } from '../../core/math';
 
 /**
  * Procedural car body: a loft of cross-section rings along Z (rear → front) closed by "ladder" end caps.
@@ -189,7 +190,7 @@ export function evalRing(s: CarSpec, z: number, mode: number, o: RingOut): void 
     }
   }
   PA[0] = 0;
-  for (let i = 1; i < n; i++) PA[i] = PA[i - 1] + Math.hypot(PX[i] - PX[i - 1], PY[i] - PY[i - 1]);
+  for (let i = 1; i < n; i++) PA[i] = PA[i - 1] + len2(PX[i] - PX[i - 1], PY[i] - PY[i - 1]);
   const total = PA[n - 1];
   if (H > 1e-4) {
     const rr = Math.min(s.cabin.cornerR, H * 0.45, Math.min(s.cabin.roofW(z), cW - 0.004) * 0.45);
@@ -566,14 +567,14 @@ export function buildGrid(s: CarSpec, lod: 'high' | 'low'): BodyGrid {
     let id = bld.map.get(key);
     if (id !== undefined) return id;
     let nx = NA[key * 3], ny = NA[key * 3 + 1], nz = NA[key * 3 + 2];
-    let len = Math.hypot(nx, ny, nz);
+    let len = len3(nx, ny, nz);
     if (len < 1e-12) {
       // fall back to any variant with data
       for (let vv = 0; vv < 4 && len < 1e-12; vv++) {
         nx = NA[(v * 4 + vv) * 3];
         ny = NA[(v * 4 + vv) * 3 + 1];
         nz = NA[(v * 4 + vv) * 3 + 2];
-        len = Math.hypot(nx, ny, nz);
+        len = len3(nx, ny, nz);
       }
       if (len < 1e-12) {
         nx = 0;
@@ -601,7 +602,7 @@ export function buildGrid(s: CarSpec, lod: 'high' | 'low'): BodyGrid {
         dx -= dn * nx;
         dy -= dn * ny;
         dz -= dn * nz;
-        const dl = Math.hypot(dx, dy, dz);
+        const dl = len3(dx, dy, dz);
         if (dl > 1e-6) {
           const m = Math.min(g * 0.5, dl * 0.45) / dl;
           off = [dx * m, dy * m, dz * m];
@@ -622,7 +623,7 @@ export function buildGrid(s: CarSpec, lod: 'high' | 'low'): BodyGrid {
   const triArea2 = (pos: number[], a: number, b: number, c: number) => {
     const ux = pos[b * 3] - pos[a * 3], uy = pos[b * 3 + 1] - pos[a * 3 + 1], uz = pos[b * 3 + 2] - pos[a * 3 + 2];
     const vx = pos[c * 3] - pos[a * 3], vy = pos[c * 3 + 1] - pos[a * 3 + 1], vz = pos[c * 3 + 2] - pos[a * 3 + 2];
-    return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    return len3(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
   };
   for (let t = 0; t < quadCount; t++) {
     const r = qreg[t];
@@ -671,7 +672,7 @@ export function baseNormal(g: BodyGrid, v: number, out: number[]): number[] {
     y += g.NA[(v * 4 + k) * 3 + 1];
     z += g.NA[(v * 4 + k) * 3 + 2];
   }
-  const l = Math.hypot(x, y, z) || 1;
+  const l = len3(x, y, z) || 1;
   out[0] = x / l;
   out[1] = y / l;
   out[2] = z / l;
@@ -681,7 +682,7 @@ export function baseNormal(g: BodyGrid, v: number, out: number[]): number[] {
 /** Normal of a specific (base, variant). */
 export function variantNormal(g: BodyGrid, v: number, variant: number, out: number[]): number[] {
   const o = (v * 4 + variant) * 3;
-  const l = Math.hypot(g.NA[o], g.NA[o + 1], g.NA[o + 2]);
+  const l = len3(g.NA[o], g.NA[o + 1], g.NA[o + 2]);
   if (l < 1e-12) return baseNormal(g, v, out);
   out[0] = g.NA[o] / l;
   out[1] = g.NA[o + 1] / l;

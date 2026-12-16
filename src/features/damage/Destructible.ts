@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DamageHit, DestructibleHandle, DestructibleSpec } from './types';
 import type { HashItem } from './SpatialHash';
+import { len2, len3 } from '../../core/math';
 
 /** What a handle needs from the system (kept narrow so Destructible stays a plain data object). */
 export interface HandleHost {
@@ -107,8 +108,8 @@ export class Destructible implements DestructibleHandle, HashItem {
     this.hx = Math.max(0.01, Math.abs(h.x));
     this.hy = Math.max(0.01, Math.abs(h.y));
     this.hz = Math.max(0.01, Math.abs(h.z));
-    this.br = Math.hypot(this.hx, this.hz);
-    this.vr = Math.hypot(this.hx, this.hy, this.hz);
+    this.br = len2(this.hx, this.hz);
+    this.vr = len3(this.hx, this.hy, this.hz);
     this.r = this.vr;
   }
 
@@ -182,7 +183,7 @@ export class Destructible implements DestructibleHandle, HashItem {
     }
     if (this.isBox) return boxClosest(px, py, pz, cx, cy, cz, this.hx, this.hy, this.hz, this.cos, this.sin, out);
     const dx = px - cx, dy = py - cy, dz = pz - cz;
-    const d = Math.hypot(dx, dy, dz);
+    const d = len3(dx, dy, dz);
     if (d <= this.r) {
       out.set(px, py, pz);
       return 0;
@@ -195,7 +196,7 @@ export class Destructible implements DestructibleHandle, HashItem {
   /** Distance from p (LOCAL) to the farthest point of the bounds (approx: centre distance + bounding radius). */
   farthest(px: number, py: number, pz: number): number {
     const cx = this.ax - this.host.originX, cz = this.az - this.host.originZ;
-    return Math.hypot(px - cx, py - this.ay, pz - cz) + this.vr;
+    return len3(px - cx, py - this.ay, pz - cz) + this.vr;
   }
 
   /** Ray (LOCAL origin, unit dir) vs bounds (or part); returns the entry distance or -1. */
@@ -238,7 +239,7 @@ export function boxClosest(
   lz = lz < -hz ? -hz : lz > hz ? hz : lz;
   // box frame → world
   out.set(cx + lx * cos + lz * sin, cy + ly, cz - lx * sin + lz * cos);
-  return Math.hypot(px - out.x, py - out.y, pz - out.z);
+  return len3(px - out.x, py - out.y, pz - out.z);
 }
 
 /** Slab test of a ray (origin relative to the box centre, world axes) against a yawed box; entry t or -1. */
