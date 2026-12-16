@@ -40,6 +40,8 @@ export interface AuditOwner {
   instances: number;
   /** Main-pass draw target from CONFIG.perf.audit.budgets (0 = none). */
   budget: number;
+  /** What draws: object paths with numbers folded to '#' ("world-root/chunk #,#") and their main draws, top 8. */
+  kinds: [string, number][];
 }
 
 export type AuditFlagKind = 'instance' | 'merge' | 'share' | 'casters' | 'budget' | 'untagged';
@@ -263,13 +265,13 @@ export function auditFrame(ctx: GameContext): AuditReport {
   const props = renderer.properties;
 
   // per owner
-  type Acc = AuditOwner & { mats: Set<THREE.Material>; geos: Set<THREE.BufferGeometry>; progs: Set<unknown> };
+  type Acc = AuditOwner & { mats: Set<THREE.Material>; geos: Set<THREE.BufferGeometry>; progs: Set<unknown>; kindMap: Map<string, number> };
   const by = new Map<string, Acc>();
   let mainDraws = 0;
   let shadowDraws = 0;
   for (const d of draws) {
     let a = by.get(d.owner);
-    if (!a) by.set(d.owner, (a = { owner: d.owner, draws: 0, tris: 0, shadowDraws: 0, shadowTris: 0, programs: 0, materials: 0, geometries: 0, instancedDraws: 0, instances: 0, budget: B[d.owner] ?? 0, mats: new Set(), geos: new Set(), progs: new Set() }));
+    if (!a) by.set(d.owner, (a = { owner: d.owner, draws: 0, tris: 0, shadowDraws: 0, shadowTris: 0, programs: 0, materials: 0, geometries: 0, instancedDraws: 0, instances: 0, budget: B[d.owner] ?? 0, kinds: [], mats: new Set(), geos: new Set(), progs: new Set(), kindMap: new Map() }));
     if (d.pass === 'shadow') {
       a.shadowDraws++;
       a.shadowTris += d.tris;
@@ -281,6 +283,8 @@ export function auditFrame(ctx: GameContext): AuditReport {
     a.tris += d.tris;
     a.mats.add(d.material);
     a.geos.add(d.geometry);
+    const kind = pathOf(d.object).replace(/\d+/g, '#');
+    a.kindMap.set(kind, (a.kindMap.get(kind) ?? 0) + 1);
     if (d.instanced) {
       a.instancedDraws++;
       a.instances += d.instances;
@@ -298,9 +302,10 @@ export function auditFrame(ctx: GameContext): AuditReport {
     a.programs = a.progs.size;
     a.materials = a.mats.size;
     a.geometries = a.geos.size;
+    a.kinds = [...a.kindMap].sort((x, y) => y[1] - x[1]).slice(0, 8);
   }
   const byOwner: AuditOwner[] = [...by.values()]
-    .map(({ mats: _m, geos: _g, progs: _p, ...o }) => o)
+    .map(({ mats: _m, geos: _g, progs: _p, kindMap: _k, ...o }) => o)
     .sort((x, y) => y.draws - x.draws || y.tris - x.tris || y.shadowDraws - x.shadowDraws);
 
   const flags: AuditFlag[] = [];
@@ -397,6 +402,20 @@ export function auditFrame(ctx: GameContext): AuditReport {
 }
 
 const k = (n: number) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+
+/** One owner in detail (the `draws <owner>` command): numbers, what draws, its flags. */
+export function auditOwnerText(r: AuditReport, owner: string): string {
+  const o = r.byOwner.find((x) => x.owner === owner) ?? r.byOwner.find((x) => x.owner.includes(owner));
+  if (!o) return `no draws by "${owner}" in this frame (owners: ${r.byOwner.slice(0, 12).map((x) => x.owner).join(', ')}…)`;
+  const lines = [
+    `${o.owner}: ${o.draws} main draws${o.budget ? ` (target ≤ ${o.budget})` : ''} · ${k(o.tris)} tris · ${o.shadowDraws} shadow draws (${k(o.shadowTris)} tris) · ${o.programs} programs · ${o.materials} materials · ${o.geometries} geometries${o.instancedDraws ? ` · ${o.instancedDraws} instanced draws (${k(o.instances)} instances)` : ''}`,
+    'what draws (main pass, numbers folded to #):',
+    ...o.kinds.map(([p, n]) => `  ${String(n).padStart(4)} × ${p}`),
+  ];
+  const fl = r.flags.filter((f) => f.owner.split(', ').some((x) => x.replace(/ ×\d+$/, '') === o.owner));
+  if (fl.length) lines.push('flags:', ...fl.map((f) => `  [${f.kind}] ${f.text}${f.objects?.length ? ` (e.g. ${f.objects.slice(0, 3).join(' · ')})` : ''}`));
+  return lines.join('\n');
+}
 
 /** The report as text lines (the `draws` command, the ?debug "Draws" section). */
 export function auditText(r: AuditReport, top = 30, sortBy: 'draws' | 'tris' = 'draws'): string {

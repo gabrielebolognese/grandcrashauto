@@ -1,0 +1,1632 @@
+{
+ "profiles": {
+  "desktop": {
+   "quality": "medium",
+   "gpu": false,
+   "gpuName": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+   "viewpoints": {
+    "city": {
+     "status": "ok",
+     "camera": {
+      "x": -33,
+      "y": 2,
+      "z": -41
+     },
+     "calls": 167,
+     "tris": 475380,
+     "mainDraws": 147,
+     "shadowDraws": 20,
+     "programs": 129,
+     "owners": [
+      [
+       "world",
+       34,
+       94279,
+       6,
+       5,
+       6,
+       34,
+       5,
+       1704
+      ],
+      [
+       "towers",
+       32,
+       3420,
+       0,
+       3,
+       5,
+       31,
+       0,
+       0
+      ],
+      [
+       "vehicle",
+       19,
+       25282,
+       1,
+       6,
+       7,
+       13,
+       0,
+       0
+      ],
+      [
+       "props",
+       18,
+       58287,
+       7,
+       3,
+       3,
+       18,
+       18,
+       260
+      ],
+      [
+       "missiles",
+       8,
+       47194,
+       0,
+       2,
+       2,
+       8,
+       7,
+       153
+      ],
+      [
+       "highways",
+       8,
+       20017,
+       0,
+       3,
+       4,
+       8,
+       0,
+       0
+      ],
+      [
+       "terrain",
+       5,
+       54512,
+       1,
+       5,
+       3,
+       5,
+       3,
+       1330
+      ],
+      [
+       "env",
+       4,
+       33753,
+       0,
+       4,
+       4,
+       4,
+       1,
+       160
+      ],
+      [
+       "npcs",
+       4,
+       24012,
+       0,
+       4,
+       4,
+       4,
+       4,
+       198
+      ],
+      [
+       "traffic",
+       3,
+       22126,
+       1,
+       2,
+       1,
+       3,
+       3,
+       112
+      ],
+      [
+       "lakecity",
+       3,
+       3576,
+       1,
+       5,
+       3,
+       3,
+       3,
+       116
+      ],
+      [
+       "dams",
+       2,
+       576,
+       2,
+       1,
+       1,
+       2,
+       2,
+       48
+      ],
+      [
+       "chain",
+       2,
+       408,
+       1,
+       2,
+       2,
+       2,
+       2,
+       36
+      ],
+      [
+       "animals",
+       1,
+       1692,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "ships",
+       1,
+       603,
+       0,
+       1,
+       1,
+       1,
+       1,
+       1
+      ],
+      [
+       "titans",
+       1,
+       476,
+       0,
+       1,
+       1,
+       1,
+       1,
+       4480
+      ],
+      [
+       "eruption",
+       1,
+       112,
+       0,
+       1,
+       1,
+       1,
+       1,
+       2
+      ],
+      [
+       "islands",
+       1,
+       80,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ]
+     ],
+     "flags": [
+      {
+       "kind": "budget",
+       "owner": "towers",
+       "count": 32,
+       "text": "over budget: towers 32 main draws (target ≤ 12 at medium)"
+      },
+      {
+       "kind": "budget",
+       "owner": "missiles",
+       "count": 8,
+       "text": "over budget: missiles 8 main draws (target ≤ 6 at medium)"
+      },
+      {
+       "kind": "instance",
+       "owner": "vehicle",
+       "count": 4,
+       "text": "instance me: 4 meshes draw BufferGeometry 1328 tris with MeshStandard \"carDetail\" #ffffff r1 m1 vc (hooked: check its uniforms) → one InstancedMesh (core/InstancedPool.ts)",
+       "objects": [
+        "car/wheelRL/Object3D/rim",
+        "car/wheelRR/Object3D/rim",
+        "car/wheelFL/Object3D/rim",
+        "car/wheelFR/Object3D/rim"
+       ]
+      },
+      {
+       "kind": "instance",
+       "owner": "vehicle",
+       "count": 4,
+       "text": "instance me: 4 meshes draw BufferGeometry 624 tris with MeshStandard \"carTyre\" #1a1a1c r0.86 m0 (hooked: check its uniforms) → one InstancedMesh (core/InstancedPool.ts)",
+       "objects": [
+        "car/wheelRL/Object3D/tyre",
+        "car/wheelRR/Object3D/tyre",
+        "car/wheelFL/Object3D/tyre",
+        "car/wheelFR/Object3D/tyre"
+       ]
+      },
+      {
+       "kind": "merge",
+       "owner": "world",
+       "count": 28,
+       "text": "merge me: 28 draws of MeshStandard \"world-ground\" #ffffff r0.9 m0 vc (hooked: check its uniforms) over 28 small geometries (≤ 2k tris) → merge them per chunk / per LOD",
+       "objects": [
+        "world-root/chunk 0,2",
+        "world-root/world-lod",
+        "world-root/chunk 0,-1",
+        "world-root/chunk -1,-1",
+        "world-root/chunk -2,-1",
+        "world-root/world-highway-elevated",
+        "world-root/chunk 1,-2",
+        "world-root/chunk -1,-2"
+       ]
+      },
+      {
+       "kind": "merge",
+       "owner": "towers",
+       "count": 24,
+       "text": "merge me: 24 draws of MeshStandard #ffffff r0.92 m0 vc over 24 small geometries (≤ 2k tris) → merge them per chunk / per LOD",
+       "objects": [
+        "tower-wizard-seg",
+        "tower-sky-seg"
+       ]
+      },
+      {
+       "kind": "share",
+       "owner": "vehicle",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard \"carDetail\" #ffffff r1 m1 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      }
+     ],
+     "untagged": [],
+     "auditMs": 22.9,
+     "setup": [
+      "weather clear → weather clear",
+      "time 12 → time 12:00",
+      "chaos off → chaos off: calm, every running event stopped",
+      "autoslowmo off → auto slow-mo off",
+      "car → back in the car",
+      "teleport downtown → teleporting to Downtown (260 m W) · control in ~1–3 s",
+      "gas 15 0.35 → gas 15.0 s"
+     ]
+    },
+    "highway300": {
+     "status": "ok",
+     "camera": {
+      "x": 358,
+      "y": 322,
+      "z": -130
+     },
+     "calls": 78,
+     "tris": 268761,
+     "mainDraws": 59,
+     "shadowDraws": 19,
+     "programs": 140,
+     "owners": [
+      [
+       "missiles",
+       8,
+       47768,
+       0,
+       2,
+       2,
+       8,
+       7,
+       155
+      ],
+      [
+       "world",
+       8,
+       45768,
+       5,
+       5,
+       5,
+       8,
+       4,
+       745
+      ],
+      [
+       "airports",
+       8,
+       28744,
+       6,
+       5,
+       5,
+       8,
+       6,
+       45
+      ],
+      [
+       "terrain",
+       5,
+       26298,
+       1,
+       5,
+       3,
+       5,
+       3,
+       1691
+      ],
+      [
+       "highways",
+       5,
+       14088,
+       1,
+       2,
+       3,
+       5,
+       0,
+       0
+      ],
+      [
+       "giants",
+       5,
+       3629,
+       2,
+       3,
+       4,
+       5,
+       5,
+       156
+      ],
+      [
+       "env",
+       4,
+       28473,
+       0,
+       4,
+       4,
+       4,
+       1,
+       94
+      ],
+      [
+       "lakecity",
+       3,
+       3576,
+       1,
+       5,
+       3,
+       3,
+       3,
+       116
+      ],
+      [
+       "traffic",
+       2,
+       3144,
+       0,
+       2,
+       1,
+       2,
+       2,
+       30
+      ],
+      [
+       "dams",
+       2,
+       576,
+       2,
+       1,
+       1,
+       2,
+       2,
+       48
+      ],
+      [
+       "chain",
+       2,
+       408,
+       1,
+       2,
+       2,
+       2,
+       2,
+       36
+      ],
+      [
+       "npcs",
+       1,
+       3072,
+       0,
+       1,
+       1,
+       1,
+       1,
+       64
+      ],
+      [
+       "animals",
+       1,
+       1692,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "ships",
+       1,
+       603,
+       0,
+       1,
+       1,
+       1,
+       1,
+       1
+      ],
+      [
+       "titans",
+       1,
+       476,
+       0,
+       1,
+       1,
+       1,
+       1,
+       4480
+      ],
+      [
+       "eruption",
+       1,
+       112,
+       0,
+       1,
+       1,
+       1,
+       1,
+       2
+      ],
+      [
+       "islands",
+       1,
+       80,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "landmarks",
+       1,
+       36,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ]
+     ],
+     "flags": [
+      {
+       "kind": "budget",
+       "owner": "missiles",
+       "count": 8,
+       "text": "over budget: missiles 8 main draws (target ≤ 6 at medium)"
+      },
+      {
+       "kind": "share",
+       "owner": "giants",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard \"terrain.giant\" #ffffff r0.86 m0 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      }
+     ],
+     "untagged": [],
+     "auditMs": 11.4,
+     "setup": [
+      "weather clear → weather clear",
+      "time 12 → time 12:00",
+      "chaos off → chaos off: calm, every running event stopped",
+      "autoslowmo off → auto slow-mo off",
+      "car → back in the car",
+      "teleport highway → teleporting to Highway Interchange (400 m E) · control in ~1–3 s",
+      "fly jumbo at 358 -120 agl 300 heading 180 → Jumbo (747) in the air, 300 m above the ground, at 358 -120"
+     ]
+    },
+    "sky3000": {
+     "status": "ok",
+     "camera": {
+      "x": 1408,
+      "y": 3025,
+      "z": 170
+     },
+     "calls": 125,
+     "tris": 333509,
+     "mainDraws": 86,
+     "shadowDraws": 39,
+     "programs": 141,
+     "owners": [
+      [
+       "planes",
+       30,
+       58636,
+       24,
+       3,
+       7,
+       30,
+       0,
+       0
+      ],
+      [
+       "missiles",
+       14,
+       57218,
+       0,
+       4,
+       8,
+       14,
+       7,
+       146
+      ],
+      [
+       "airports",
+       8,
+       28744,
+       6,
+       5,
+       5,
+       8,
+       6,
+       45
+      ],
+      [
+       "world",
+       6,
+       8374,
+       4,
+       5,
+       5,
+       6,
+       4,
+       739
+      ],
+      [
+       "ships",
+       5,
+       29592,
+       0,
+       2,
+       2,
+       5,
+       5,
+       41
+      ],
+      [
+       "giants",
+       5,
+       3582,
+       2,
+       3,
+       4,
+       5,
+       5,
+       168
+      ],
+      [
+       "env",
+       4,
+       26393,
+       0,
+       4,
+       4,
+       4,
+       1,
+       68
+      ],
+      [
+       "lakecity",
+       4,
+       4984,
+       1,
+       6,
+       3,
+       4,
+       4,
+       130
+      ],
+      [
+       "terrain",
+       2,
+       17516,
+       0,
+       2,
+       1,
+       2,
+       1,
+       260
+      ],
+      [
+       "dams",
+       2,
+       576,
+       2,
+       1,
+       1,
+       2,
+       2,
+       48
+      ],
+      [
+       "highways",
+       1,
+       5128,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "animals",
+       1,
+       1692,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "titans",
+       1,
+       476,
+       0,
+       1,
+       1,
+       1,
+       1,
+       4480
+      ],
+      [
+       "chain",
+       1,
+       132,
+       0,
+       1,
+       1,
+       1,
+       1,
+       13
+      ],
+      [
+       "eruption",
+       1,
+       112,
+       0,
+       1,
+       1,
+       1,
+       1,
+       2
+      ],
+      [
+       "islands",
+       1,
+       80,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ]
+     ],
+     "flags": [
+      {
+       "kind": "budget",
+       "owner": "missiles",
+       "count": 14,
+       "text": "over budget: missiles 14 main draws (target ≤ 6 at medium)"
+      },
+      {
+       "kind": "share",
+       "owner": "planes ×5, missiles ×3",
+       "count": 8,
+       "text": "share me: 8 separate MeshStandard #ffffff r1 m1 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      },
+      {
+       "kind": "share",
+       "owner": "giants",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard \"terrain.giant\" #ffffff r0.86 m0 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      }
+     ],
+     "untagged": [],
+     "auditMs": 12.6,
+     "setup": [
+      "weather clear → weather clear",
+      "time 12 → time 12:00",
+      "chaos off → chaos off: calm, every running event stopped",
+      "autoslowmo off → auto slow-mo off",
+      "fly jumbo agl 3000 → Jumbo (747) in the air, 3000 m above the ground, east of the city, heading west toward it"
+     ]
+    }
+   }
+  },
+  "phone": {
+   "quality": "medium",
+   "gpu": false,
+   "gpuName": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+   "viewpoints": {
+    "city": {
+     "status": "ok",
+     "camera": {
+      "x": -33,
+      "y": 2,
+      "z": -41
+     },
+     "calls": 134,
+     "tris": 427926,
+     "mainDraws": 114,
+     "shadowDraws": 20,
+     "programs": 129,
+     "owners": [
+      [
+       "world",
+       24,
+       91706,
+       6,
+       5,
+       6,
+       24,
+       5,
+       1694
+      ],
+      [
+       "vehicle",
+       19,
+       25282,
+       1,
+       6,
+       7,
+       13,
+       0,
+       0
+      ],
+      [
+       "props",
+       18,
+       49041,
+       7,
+       3,
+       3,
+       18,
+       18,
+       208
+      ],
+      [
+       "towers",
+       12,
+       886,
+       0,
+       3,
+       3,
+       12,
+       0,
+       0
+      ],
+      [
+       "missiles",
+       8,
+       47194,
+       0,
+       2,
+       2,
+       8,
+       7,
+       153
+      ],
+      [
+       "highways",
+       6,
+       15822,
+       0,
+       3,
+       4,
+       6,
+       0,
+       0
+      ],
+      [
+       "terrain",
+       4,
+       33646,
+       1,
+       5,
+       3,
+       4,
+       2,
+       874
+      ],
+      [
+       "env",
+       4,
+       33113,
+       0,
+       4,
+       4,
+       4,
+       1,
+       152
+      ],
+      [
+       "npcs",
+       4,
+       29642,
+       0,
+       4,
+       4,
+       4,
+       4,
+       242
+      ],
+      [
+       "traffic",
+       3,
+       18747,
+       1,
+       2,
+       1,
+       3,
+       3,
+       101
+      ],
+      [
+       "lakecity",
+       3,
+       3576,
+       1,
+       5,
+       3,
+       3,
+       3,
+       116
+      ],
+      [
+       "dams",
+       2,
+       576,
+       2,
+       1,
+       1,
+       2,
+       2,
+       48
+      ],
+      [
+       "chain",
+       2,
+       408,
+       1,
+       2,
+       2,
+       2,
+       2,
+       36
+      ],
+      [
+       "animals",
+       1,
+       1692,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "ships",
+       1,
+       603,
+       0,
+       1,
+       1,
+       1,
+       1,
+       1
+      ],
+      [
+       "titans",
+       1,
+       476,
+       0,
+       1,
+       1,
+       1,
+       1,
+       4480
+      ],
+      [
+       "eruption",
+       1,
+       112,
+       0,
+       1,
+       1,
+       1,
+       1,
+       2
+      ],
+      [
+       "islands",
+       1,
+       80,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ]
+     ],
+     "flags": [
+      {
+       "kind": "budget",
+       "owner": "missiles",
+       "count": 8,
+       "text": "over budget: missiles 8 main draws (target ≤ 6 at medium)"
+      },
+      {
+       "kind": "instance",
+       "owner": "vehicle",
+       "count": 4,
+       "text": "instance me: 4 meshes draw BufferGeometry 1328 tris with MeshStandard \"carDetail\" #ffffff r1 m1 vc (hooked: check its uniforms) → one InstancedMesh (core/InstancedPool.ts)",
+       "objects": [
+        "car/wheelRL/Object3D/rim",
+        "car/wheelRR/Object3D/rim",
+        "car/wheelFL/Object3D/rim",
+        "car/wheelFR/Object3D/rim"
+       ]
+      },
+      {
+       "kind": "instance",
+       "owner": "vehicle",
+       "count": 4,
+       "text": "instance me: 4 meshes draw BufferGeometry 624 tris with MeshStandard \"carTyre\" #1a1a1c r0.86 m0 (hooked: check its uniforms) → one InstancedMesh (core/InstancedPool.ts)",
+       "objects": [
+        "car/wheelRL/Object3D/tyre",
+        "car/wheelRR/Object3D/tyre",
+        "car/wheelFL/Object3D/tyre",
+        "car/wheelFR/Object3D/tyre"
+       ]
+      },
+      {
+       "kind": "merge",
+       "owner": "world",
+       "count": 18,
+       "text": "merge me: 18 draws of MeshStandard \"world-ground\" #ffffff r0.9 m0 vc (hooked: check its uniforms) over 18 small geometries (≤ 2k tris) → merge them per chunk / per LOD",
+       "objects": [
+        "world-root/world-lod",
+        "world-root/chunk 0,-1",
+        "world-root/chunk -1,-1",
+        "world-root/chunk -2,-1",
+        "world-root/world-highway-elevated",
+        "world-root/chunk 1,-2",
+        "world-root/chunk 0,-2",
+        "world-root/chunk -1,-2"
+       ]
+      },
+      {
+       "kind": "share",
+       "owner": "vehicle",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard \"carDetail\" #ffffff r1 m1 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      }
+     ],
+     "untagged": [],
+     "auditMs": 23.4,
+     "setup": [
+      "weather clear → weather clear",
+      "time 12 → time 12:00",
+      "chaos off → chaos off: calm, every running event stopped",
+      "autoslowmo off → auto slow-mo off",
+      "car → back in the car",
+      "teleport downtown → teleporting to Downtown (260 m W) · control in ~1–3 s",
+      "gas 15 0.35 → gas 15.0 s"
+     ]
+    },
+    "highway300": {
+     "status": "ok",
+     "camera": {
+      "x": 358,
+      "y": 42,
+      "z": -178
+     },
+     "calls": 185,
+     "tris": 491169,
+     "mainDraws": 137,
+     "shadowDraws": 48,
+     "programs": 140,
+     "owners": [
+      [
+       "planes",
+       26,
+       49680,
+       24,
+       3,
+       3,
+       26,
+       0,
+       0
+      ],
+      [
+       "vehicle",
+       19,
+       25282,
+       1,
+       6,
+       7,
+       13,
+       0,
+       0
+      ],
+      [
+       "world",
+       16,
+       53483,
+       6,
+       6,
+       7,
+       16,
+       5,
+       886
+      ],
+      [
+       "missiles",
+       8,
+       47168,
+       0,
+       2,
+       2,
+       8,
+       7,
+       153
+      ],
+      [
+       "airports",
+       8,
+       28744,
+       6,
+       5,
+       5,
+       8,
+       6,
+       45
+      ],
+      [
+       "terrain",
+       7,
+       51864,
+       2,
+       5,
+       3,
+       7,
+       5,
+       1438
+      ],
+      [
+       "highways",
+       7,
+       19334,
+       2,
+       2,
+       3,
+       7,
+       0,
+       0
+      ],
+      [
+       "showrooms",
+       7,
+       4316,
+       0,
+       7,
+       5,
+       5,
+       4,
+       45
+      ],
+      [
+       "fleet",
+       7,
+       1696,
+       0,
+       1,
+       1,
+       7,
+       7,
+       7
+      ],
+      [
+       "props",
+       5,
+       20115,
+       0,
+       3,
+       3,
+       5,
+       5,
+       113
+      ],
+      [
+       "giants",
+       5,
+       3629,
+       2,
+       3,
+       4,
+       5,
+       5,
+       157
+      ],
+      [
+       "env",
+       4,
+       26953,
+       0,
+       4,
+       4,
+       4,
+       1,
+       75
+      ],
+      [
+       "lakecity",
+       3,
+       3576,
+       1,
+       5,
+       3,
+       3,
+       3,
+       116
+      ],
+      [
+       "traffic",
+       2,
+       12072,
+       1,
+       2,
+       1,
+       2,
+       2,
+       115
+      ],
+      [
+       "npcs",
+       2,
+       9552,
+       0,
+       2,
+       2,
+       2,
+       2,
+       186
+      ],
+      [
+       "dams",
+       2,
+       576,
+       2,
+       1,
+       1,
+       2,
+       2,
+       48
+      ],
+      [
+       "chain",
+       2,
+       408,
+       1,
+       2,
+       2,
+       2,
+       2,
+       36
+      ],
+      [
+       "animals",
+       1,
+       1692,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "structures",
+       1,
+       1210,
+       0,
+       1,
+       1,
+       1,
+       1,
+       65
+      ],
+      [
+       "ships",
+       1,
+       603,
+       0,
+       1,
+       1,
+       1,
+       1,
+       1
+      ],
+      [
+       "titans",
+       1,
+       476,
+       0,
+       1,
+       1,
+       1,
+       1,
+       4480
+      ],
+      [
+       "eruption",
+       1,
+       112,
+       0,
+       1,
+       1,
+       1,
+       1,
+       2
+      ],
+      [
+       "islands",
+       1,
+       80,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "landmarks",
+       1,
+       36,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ]
+     ],
+     "flags": [
+      {
+       "kind": "budget",
+       "owner": "missiles",
+       "count": 8,
+       "text": "over budget: missiles 8 main draws (target ≤ 6 at medium)"
+      },
+      {
+       "kind": "instance",
+       "owner": "vehicle",
+       "count": 4,
+       "text": "instance me: 4 meshes draw BufferGeometry 1328 tris with MeshStandard \"carDetail\" #ffffff r1 m1 vc (hooked: check its uniforms) → one InstancedMesh (core/InstancedPool.ts)",
+       "objects": [
+        "car/wheelRL/Object3D/rim",
+        "car/wheelRR/Object3D/rim",
+        "car/wheelFL/Object3D/rim",
+        "car/wheelFR/Object3D/rim"
+       ]
+      },
+      {
+       "kind": "instance",
+       "owner": "vehicle",
+       "count": 4,
+       "text": "instance me: 4 meshes draw BufferGeometry 624 tris with MeshStandard \"carTyre\" #1a1a1c r0.86 m0 (hooked: check its uniforms) → one InstancedMesh (core/InstancedPool.ts)",
+       "objects": [
+        "car/wheelRL/Object3D/tyre",
+        "car/wheelRR/Object3D/tyre",
+        "car/wheelFL/Object3D/tyre",
+        "car/wheelFR/Object3D/tyre"
+       ]
+      },
+      {
+       "kind": "share",
+       "owner": "giants",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard \"terrain.giant\" #ffffff r0.86 m0 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      },
+      {
+       "kind": "share",
+       "owner": "props ×1, airports ×1",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard \"prop\" #ffffff r0.8 m0 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      },
+      {
+       "kind": "share",
+       "owner": "vehicle",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard \"carDetail\" #ffffff r1 m1 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      }
+     ],
+     "untagged": [],
+     "auditMs": 18.2,
+     "setup": [
+      "weather clear → weather clear",
+      "time 12 → time 12:00",
+      "chaos off → chaos off: calm, every running event stopped",
+      "autoslowmo off → auto slow-mo off",
+      "car → back in the car",
+      "teleport highway → teleporting to Highway Interchange (400 m E) · control in ~1–3 s",
+      "fly jumbo at 358 -120 agl 300 heading 180 → Jumbo (747) in the air, 300 m above the ground, at 358 -120"
+     ]
+    },
+    "sky3000": {
+     "status": "ok",
+     "camera": {
+      "x": 1311,
+      "y": 3026,
+      "z": 170
+     },
+     "calls": 129,
+     "tris": 390600,
+     "mainDraws": 89,
+     "shadowDraws": 40,
+     "programs": 142,
+     "owners": [
+      [
+       "planes",
+       26,
+       49680,
+       24,
+       3,
+       3,
+       26,
+       0,
+       0
+      ],
+      [
+       "missiles",
+       14,
+       58220,
+       0,
+       4,
+       8,
+       12,
+       7,
+       144
+      ],
+      [
+       "airports",
+       8,
+       28744,
+       6,
+       5,
+       5,
+       8,
+       6,
+       45
+      ],
+      [
+       "world",
+       6,
+       8374,
+       4,
+       5,
+       5,
+       6,
+       4,
+       739
+      ],
+      [
+       "giants",
+       6,
+       3324,
+       2,
+       4,
+       4,
+       6,
+       6,
+       170
+      ],
+      [
+       "ships",
+       5,
+       15415,
+       0,
+       2,
+       2,
+       5,
+       5,
+       20
+      ],
+      [
+       "env",
+       4,
+       26393,
+       0,
+       4,
+       4,
+       4,
+       1,
+       68
+      ],
+      [
+       "lakecity",
+       4,
+       4984,
+       1,
+       6,
+       3,
+       4,
+       4,
+       130
+      ],
+      [
+       "rails",
+       3,
+       55402,
+       1,
+       1,
+       1,
+       3,
+       3,
+       1145
+      ],
+      [
+       "structures",
+       3,
+       1032,
+       0,
+       1,
+       1,
+       3,
+       3,
+       93
+      ],
+      [
+       "terrain",
+       2,
+       13450,
+       0,
+       2,
+       1,
+       2,
+       1,
+       256
+      ],
+      [
+       "dams",
+       2,
+       576,
+       2,
+       1,
+       1,
+       2,
+       2,
+       48
+      ],
+      [
+       "highways",
+       1,
+       5560,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "animals",
+       1,
+       1692,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "titans",
+       1,
+       476,
+       0,
+       1,
+       1,
+       1,
+       1,
+       4480
+      ],
+      [
+       "chain",
+       1,
+       132,
+       0,
+       1,
+       1,
+       1,
+       1,
+       13
+      ],
+      [
+       "eruption",
+       1,
+       112,
+       0,
+       1,
+       1,
+       1,
+       1,
+       2
+      ],
+      [
+       "islands",
+       1,
+       80,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ]
+     ],
+     "flags": [
+      {
+       "kind": "budget",
+       "owner": "missiles",
+       "count": 14,
+       "text": "over budget: missiles 14 main draws (target ≤ 6 at medium)"
+      },
+      {
+       "kind": "share",
+       "owner": "missiles ×3, planes ×1",
+       "count": 4,
+       "text": "share me: 4 separate MeshStandard #ffffff r1 m1 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      },
+      {
+       "kind": "share",
+       "owner": "giants",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard \"terrain.giant\" #ffffff r0.86 m0 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      }
+     ],
+     "untagged": [],
+     "auditMs": 10.3,
+     "setup": [
+      "weather clear → weather clear",
+      "time 12 → time 12:00",
+      "chaos off → chaos off: calm, every running event stopped",
+      "autoslowmo off → auto slow-mo off",
+      "fly jumbo agl 3000 → Jumbo (747) in the air, 3000 m above the ground, east of the city, heading west toward it"
+     ]
+    }
+   }
+  }
+ },
+ "date": "2026-12-16T22:04:24.398Z",
+ "commit": "a0a33eb5"
+}

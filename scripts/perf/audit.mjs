@@ -9,7 +9,7 @@
  *
  * perf/audit.json: { date, commit, profiles: { desktop | phone: { quality, gpu, viewpoints: { city | highway300 |
  * sky3000: { status, camera, calls, tris, mainDraws, shadowDraws, programs, owners: [[owner, draws, tris, shadow,
- * programs, materials, geometries, instancedDraws, instances]], flags: [{kind, owner, count, text, objects}],
+ * programs, materials, geometries, instancedDraws, instances]], kinds: { owner: [[path, draws]] }, flags: [{kind, owner, count, text, objects}],
  * untagged: [...] } } } }. Owner: T1.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -52,6 +52,7 @@ const pick = (r) => ({
   shadowDraws: r.shadowDraws,
   programs: r.programs,
   owners: r.byOwner.map((o) => [o.owner, o.draws, o.tris, o.shadowDraws, o.programs, o.materials, o.geometries, o.instancedDraws, o.instances]),
+  kinds: Object.fromEntries(r.byOwner.filter((o) => o.draws >= 4).map((o) => [o.owner, o.kinds])),
   flags: r.flags,
   untagged: r.untagged,
   auditMs: r.ms,

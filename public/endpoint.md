@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 550 · 2026-12-16
+Endpoint version: 551 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7355,6 +7355,7 @@ that should have been instanced. Developer tool: not part of the stable contract
 |---|---|
 | `draws` (alias `drawaudit`) | one audited frame: top 30 owners (draws · triangles · shadow draws · programs · materials · geometries · instanced draws / instances) + the flags |
 | `draws 50 tris` | top 50, sorted by triangles |
+| `draws traffic` | one owner in detail: what draws it (object paths, numbers folded to #) and its flags |
 | `draws flags` | only the flags (instance me, merge me, share me, casters, over budget, untagged objects) |
 | `draws json` | the whole report as JSON (`mainDraws`, `shadowDraws`, `programs`, `byOwner`, `flags`, `untagged`) |
 | `xray` / `xray on` / `xray off` | the X-ray look (doubles the draw calls while on; also the `?xray` URL parameter) |
@@ -7394,6 +7395,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v551 · 2026-12-16:** `draws <owner>` (e.g. `draws traffic`) shows what one feature draws (object paths, draw counts) and its flags, so each lane can see where its draw calls go.
 
 - **v550 · 2026-12-16:** Blow up a steep mountainside (any explosion ≥ 8 m on snow ≥ 24° / rock ≥ 28°) and it comes down: a crack, a racing powder cloud or bouncing boulders, then a deposit that buries the road (and your car). Try it: Tab → Chaos → Avalanches & landslides → "Try it: outrun an avalanche", or FACE RELEASE at the crosshair; command `slide try snow`.
 
