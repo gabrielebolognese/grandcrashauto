@@ -255,6 +255,8 @@ export interface IProps extends GameSystem {
   isDisturbed(propIndex: number): boolean;
   /** Remove debris/reset knocked props near pos (optional cleanup). */
   resetAll?(): void;
+  /** T7 hook (X07-b): snap a heavy (fixed) prop loose — item = the collider tag's id; LOCAL dir. false = no live body. */
+  topple?(item: number, dir: THREE.Vector3, speed: number): boolean;
   /**
    * S05 (T5): extra lamp heads for the props night pass (glow sprite, ground light pool, pooled real-light candidate).
    * `fn` runs in every props cull pass with the LOCAL camera position and calls `lamp(x, y, z, size, poolRadius,

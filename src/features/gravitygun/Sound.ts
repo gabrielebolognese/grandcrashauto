@@ -140,6 +140,22 @@ export class GravitySound {
     this.tone(t, 0.28, 300, 90, 0.25, 'triangle');
   }
 
+  /** X07-b: something torn out of the ground — roots (wood creak + soil) or a post out of the pavement (metal). */
+  rip(wood: boolean, heavy: number): void {
+    if (!this.ready()) return;
+    const t = this.ac!.currentTime;
+    if (wood) {
+      // fibres snapping: a crackle of short clicks, a groaning creak, the soil letting go
+      for (let k = 0; k < 7; k++) this.burst(t + k * 0.045 + Math.random() * 0.03, 0.05, 'bandpass', 1800 + Math.random() * 1400, 900, 4, 0.35);
+      this.tone(t, 0.7, 140 + Math.random() * 30, 70, 0.35, 'sawtooth');
+      this.burst(t + 0.1, 0.9, 'lowpass', 700, 90, 0.7, 0.55 + heavy * 0.3);
+    } else {
+      this.burst(t, 0.12, 'highpass', 2600, 1800, 1, 0.6);
+      this.tone(t, 0.5, 620, 240, 0.25, 'square');
+      this.burst(t + 0.04, 0.6, 'lowpass', 1200, 120, 0.8, 0.45);
+    }
+  }
+
   fizz(): void {
     if (!this.ready()) return;
     const t = this.ac!.currentTime;

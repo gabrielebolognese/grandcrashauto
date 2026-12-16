@@ -761,6 +761,11 @@ export class Herds {
     return this.blast(c, r, speed, r * 4, 0.6, 'hero');
   }
 
+  // T7 hook (X07-b): the gravity gun lifts ONE animal into its ragdoll (or tumble) — launch is private. LOCAL m/s.
+  launchOne(i: number, vx: number, vy: number, vz: number): void {
+    this.launch(i, vx, vy, vz, null, 'hero');
+  }
+
   // ═══════════════════════════════ launch / ragdolls ═══════════════════════════════
   private launch(i: number, vx: number, vy: number, vz: number, hit: THREE.Vector3 | null, src: string): void {
     if (!this.used[i] || !this.baked) return;

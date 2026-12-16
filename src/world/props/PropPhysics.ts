@@ -393,6 +393,15 @@ export class PropPhysics {
     }
   }
 
+  // T7 hook (X07-b): topple by item index (the collider tag's id). true = it is dynamic now.
+  toppleItem(i: number, dir: THREE.Vector3, speed: number): boolean {
+    const ri = i >= 0 ? this.store.rec[i] : -1;
+    const rec = ri >= 0 ? this.recs[ri] : null;
+    if (!rec || rec.item !== i) return false;
+    if (!rec.dynamic) this.topple(rec, dir, speed);
+    return true;
+  }
+
   /** Snap a heavy prop: it becomes dynamic, base kicked with the hit, top lagging (falls over). */
   topple(rec: Rec, dir: THREE.Vector3, speed: number): void {
     const s = this.store;

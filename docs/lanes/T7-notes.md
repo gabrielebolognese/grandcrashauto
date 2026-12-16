@@ -618,6 +618,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Pad distance: D-pad ↑ = `gravitygun.far` (foot only: SPECIAL3 is hero forms), D-pad ↓ (WHEEL tap) = closer, wraps.
   - Commands `grab …`, `throw …` (aliases hurl, yeet), `ungrab` (letgo), `gravitygun setup|info` (gg, x07); agent state;
     Codex X07; god Weapons → Gravity gun; fragment `public/endpoint/features/X07.md`.
+- **X07-b gravity gun: animals, trees, signs** (same feature):
+  - `AnimalGrip.ts`: C05 has no pick/pin API → reads the Herds SoA (public fields) through
+    `ctx.features.animals.herdsSys`; T5 hook `Herds.launchOne(i, v)` (launch is private). Pick = ray vs a sphere per
+    animal; lift = launchOne (ragdoll row or rigid tumble for chickens / no free row); pin = the 14 Verlet particles'
+    common velocity eased toward (target − centroid)·rate (+ host vel, gravity cancelled), spin = ω × r; fling = kick.
+    Identity = slot + herd id. Thrown animals have no collider: `stepFlying` sweeps each step's path vs G.WORLD →
+    D01 impact + bounce (fully charged into a building = punch through, no bounce).
+  - `Uproot.ts`: scatter pine / round / palm. Beam on a trunk collider (ScatterColTag) → T3 hook
+    `terrain.breakScatterInstance(cx, cz, t, i, …)` → our `scatterIntercept('pine'|'round'|'palm')` (armed only for that
+    call) takes the break → instance gone → own dynamic body (trunk cylinder + crown ball, tagged debris/wood) drawn
+    by one InstancedMesh per type (≤ 8, oldest recycled, meshes noOriginShift, matrices from the bodies).
+    `damage.restored` (R) clears them (scatter regrows). Geometry = terrain's pure `scatterModels` builders.
+  - Heavy props (signs, lamps, city trees): T5 hook `props.topple(item, dir, speed)` (Props → PropPhysics.toppleItem)
+    then the normal body grab. Only colliders whose tag data has a `prop` key (isPropTag) are toppled.
+  - Commands: `grab cow|sheep|pig|horse|chicken|animal|tree|sign`, `gravitygun farm` (+ god item "8 cows").
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
@@ -692,9 +707,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 ## Follow-ups
 - X07 open (never seen in a browser: build-don't-test): tune CONFIG.features.gravitygun (omega / zeta by mass, beam look
-  in GravityGun.curve, punch numbers). Not built: animals (C05 has no per-animal pick/pin: `grab cow` = error), D01
-  `promote` of static destructibles (no such API: "anchored to the world" toast), P05 heli host (def lists 'heli': works
-  once P05 registers a 'heli' host provider), x07.mjs scenario (lead rule).
+  in GravityGun.curve, punch numbers; X07-b animalRate / animalMaxV / animalSpin / animalImpactV / ripKick, tree masses
+  in Uproot SHAPE). Not built: biome tree models (B03 foliage keys) and D01-registered destructibles without a Rapier
+  body (neon forest / titan trees) stay anchored; C05 may replace AnimalGrip with a real pick/pin API (TODO there);
+  P05 heli host (def lists 'heli'); x07.mjs scenario (lead rule).
 - X06 open (never seen in a browser: build-don't-test, no smoke run): tune CONFIG.features.doomsday (mushroom look in
   Mushroom.ts VS/FS + puffs, laser width / dp / decal look, black-hole k / swirl / knot radius, freeze shell padding,
   tornado lift / swirl). Not built: C03 ragdolls freezing mid-pose (no C03 freeze API; asked T8), car headlights off by

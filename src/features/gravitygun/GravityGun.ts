@@ -12,6 +12,8 @@ import type { HostKind, WeaponDef, WeaponHost, WeaponTarget } from '../weapons/t
 import type { Weapons } from '../weapons/Weapons';
 import { GG } from './config';
 import { GravitySound } from './Sound';
+import { AnimalGrip, type AnimalPick } from './AnimalGrip';
+import { Uproot } from './Uproot';
 
 /**
  * X07 · GRAVITY GUN (T7). A humming cyan beam that picks up anything with a body.
@@ -24,7 +26,7 @@ import { GravitySound } from './Sound';
  */
 
 export const GRAVITY_ID = 'gravityGun';
-export type GrabKind = 'car' | 'truck' | 'prop' | 'piece' | 'plane' | 'person' | 'thing';
+export type GrabKind = 'car' | 'truck' | 'prop' | 'piece' | 'plane' | 'person' | 'thing' | 'animal' | 'tree';
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -67,13 +69,17 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** What the beam is on (seeking: the candidate; holding: the grip). */
 interface Target {
   /** 'body' (any dynamic / wakeable Rapier body, incl. sky planes) or 'person' (C03 body / NPC). */
-  type: 'body' | 'person' | 'anchored' | 'none';
+  type: 'body' | 'person' | 'anchored' | 'none' | 'animal' | 'promote';
   /** Rapier body handle (bit-cast f64: keep in a plain number). */
   body: number;
   collider: number;
   /** C03 body id (-1 = not a ragdoll yet: an NPC to knock loose at `point`). */
   rag: number;
   sky: SkyPlane | null;
+  /** X07-b: C05 animal slot + its herd id ('animal'); 'promote' = a fixed thing the beam rips loose first. */
+  animal: number;
+  herd: number;
+  promo: 'tree' | 'prop' | null;
   /** LOCAL point where the ray touched it (rewritten every seek). */
   readonly point: THREE.Vector3;
   dist: number;
@@ -85,6 +91,9 @@ interface Grip {
   body: number;
   rag: number;
   sky: SkyPlane | null;
+  /** X07-b: C05 animal slot (-1 = not an animal) + its herd id. */
+  animal: number;
+  herd: number;
   mass: number;
   radius: number;
   /** 0 light … 1 heaviest (log mass). */
@@ -120,6 +129,19 @@ interface Thrown {
   readonly cur: THREE.Vector3;
 }
 
+/** X07-b: a thrown C05 animal (slot + herd id), swept for walls. */
+interface Flying {
+  i: number;
+  herd: number;
+  t: number;
+  mass: number;
+  radius: number;
+  charge: number;
+  hits: number;
+  readonly prev: THREE.Vector3;
+  readonly cur: THREE.Vector3;
+}
+
 export interface GravityInfo {
   state: 'idle' | 'seeking' | 'holding';
   armed: boolean;
@@ -128,6 +150,8 @@ export interface GravityInfo {
   candidate: string | null;
   held: { kind: GrabKind; mass: number; radius: number; distance: number; holdDistance: number; offset: number; speed: number; spin: boolean; charge: number; t: number; sky: number | null } | null;
   thrown: number;
+  /** X07-b: scatter trees uprooted this session (bodies live: ≤ 8). */
+  uprooted: number;
   last: { grabs: number; throws: number; drops: number; impacts: number; lastThrowSpeed: number; lastImpactDp: number; lastImpactKind: string | null; punches: number; settleS: number | null; overshoot: number; restored: string | null; anchored: number };
 }
 
@@ -136,7 +160,13 @@ export class GravityGun implements FeatureSystem {
   readonly def: WeaponDef;
   private sound: GravitySound;
   state: 'idle' | 'seeking' | 'holding' = 'idle';
-  private cand: Target = { type: 'none', body: -1, collider: -1, rag: -1, sky: null, point: new THREE.Vector3(), dist: 0 };
+  private cand: Target = { type: 'none', body: -1, collider: -1, rag: -1, sky: null, animal: -1, herd: -1, promo: null, point: new THREE.Vector3(), dist: 0 };
+  /** X07-b: C05 animals (pick / pin / fling adapter) and uprooted scatter trees. */
+  readonly animals: AnimalGrip;
+  readonly uproot: Uproot;
+  private apick: AnimalPick = { i: -1, dist: 0, point: new THREE.Vector3() };
+  /** Thrown animals (no Rapier body): swept each step for walls → D01 impacts. */
+  private flying: Flying[] = [];
   grip: Grip | null = null;
   private thrown: Thrown[] = [];
   private seekT = 0;
@@ -171,6 +201,8 @@ export class GravityGun implements FeatureSystem {
 
   constructor(private ctx: GameContext) {
     this.sound = new GravitySound(ctx);
+    this.animals = new AnimalGrip(ctx);
+    this.uproot = new Uproot(ctx);
     this.def = {
       id: GRAVITY_ID, name: 'Gravity gun', icon: '🧲',
       hosts: ['foot', 'hero', 'heli'], category: 'tool',
@@ -206,6 +238,7 @@ export class GravityGun implements FeatureSystem {
     const w = this.weapons;
     if (!w) return;
     w.registerWeapon(this.def);
+    this.uproot.init();
     const off = w.addRenderHook?.((T, now) => this.render(T, now));
     if (off) this.offs.push(off);
     const ev = this.ctx.events;
@@ -219,6 +252,10 @@ export class GravityGun implements FeatureSystem {
       for (const r of this.thrown) {
         r.prev.sub(delta);
         r.cur.sub(delta);
+      }
+      for (const f of this.flying) {
+        f.prev.sub(delta);
+        f.cur.sub(delta);
       }
     }));
     this.offs.push(ev.on('carReset', () => this.drop('reset')));
@@ -382,9 +419,10 @@ export class GravityGun implements FeatureSystem {
     }
   }
 
-  postStep(): void {
+  postStep(dt: number): void {
+    this.uproot.postStep(dt);
     const g = this.grip;
-    if (g && !g.person) {
+    if (g && !g.person && g.animal < 0) {
       const b = this.bodyOf(g.body);
       if (b) {
         g.prev.copy(g.cur);
@@ -429,8 +467,9 @@ export class GravityGun implements FeatureSystem {
     const w = this.weapons!;
     const c = this.cand;
     c.type = 'none';
-    c.body = c.collider = c.rag = -1;
+    c.body = c.collider = c.rag = c.animal = -1;
     c.sky = null;
+    c.promo = null;
     // start where the aim line passes the muzzle (third person: never the player's own back)
     const along = Math.max(0, _o.copy(_muz).sub(w.aimOrigin).dot(_aim));
     _o.copy(w.aimOrigin).addScaledVector(_aim, along);
@@ -452,8 +491,21 @@ export class GravityGun implements FeatureSystem {
       c.point.copy(pr.point);
       c.dist = _muz.distanceTo(pr.point);
     }
+    // X07-b: animals (C05 herds: no colliders, a sphere per animal) in front of anything else
+    const ap = this.apick;
+    if (this.animals.ray(_o, _aim, Math.min(best, reach), 0.35, ap) && ap.dist < best) {
+      best = ap.dist;
+      c.type = 'animal';
+      c.animal = ap.i;
+      c.herd = this.animals.herdOf(ap.i);
+      c.body = -1;
+      c.sky = null;
+      c.promo = null;
+      c.point.copy(ap.point);
+      c.dist = _muz.distanceTo(ap.point);
+    }
     const found = c.type as Target['type'] as string;
-    if (found === 'body' || found === 'person') return;
+    if (found === 'body' || found === 'person' || found === 'animal' || found === 'promote') return;
     // assist: a fat ball along the ray finds the car you almost pointed at (static world not included)
     const world = ctx.physics.world;
     if (!world) return;
@@ -511,6 +563,15 @@ export class GravityGun implements FeatureSystem {
       c.body = body.handle;
       return true;
     }
+    // X07-b: fixed things the beam can rip loose — scatter trees (uprooted), heavy props (signs, lamps, city trees)
+    c.promo = null;
+    if (this.uproot.isTree(collider)) c.promo = 'tree';
+    else if (tag?.kind === 'staticProp' && isPropTag(tag) && body && ctx.props.topple) c.promo = 'prop';
+    if (c.promo) {
+      c.type = 'promote';
+      c.body = body ? body.handle : -1;
+      return true;
+    }
     c.type = 'anchored';
     c.body = -1;
     return true;
@@ -521,6 +582,13 @@ export class GravityGun implements FeatureSystem {
   grab(host: WeaponHost, c: Target, latched: boolean): boolean {
     const { ctx } = this;
     if (c.type === 'person') return this.grabPerson(host, c.rag, c.point, latched);
+    if (c.type === 'animal') return this.grabAnimal(c.animal, c.herd, latched);
+    if (c.type === 'promote' && !this.promote(c)) {
+      this.toast('🧲 anchored to the world');
+      this.stats.anchored++;
+      c.type = 'none';
+      return false;
+    }
     if (c.type !== 'body') return false;
     let b = this.bodyOf(c.body);
     if (!b) return false;
@@ -570,10 +638,10 @@ export class GravityGun implements FeatureSystem {
     const radius = this.radiusOf(b, mass, c.sky);
     const heavy = THREE.MathUtils.clamp(Math.log(mass / GG.lightMass) / Math.log(GG.heavyMass / GG.lightMass), 0, 1);
     const tag = ctx.physics.tagOf(c.collider);
-    const kind: GrabKind = c.sky || tag?.kind === 'plane' ? 'plane' : tag?.kind === 'wreck' || tag?.kind === 'debris' ? 'piece' : mass > 6000 ? 'truck' : mass >= 500 ? 'car' : mass > 5 ? 'prop' : 'thing';
+    const kind: GrabKind = this.uproot.logOf(b.handle) ? 'tree' : c.sky || tag?.kind === 'plane' ? 'plane' : tag?.kind === 'wreck' || tag?.kind === 'debris' ? 'piece' : mass > 6000 ? 'truck' : mass >= 500 ? 'car' : mass > 5 ? 'prop' : 'thing';
     const t = b.translation(_rt);
     const g: Grip = {
-      kind, person: false, body: b.handle, rag: -1, sky: c.sky, mass, radius, heavy,
+      kind, person: false, body: b.handle, rag: -1, sky: c.sky, animal: -1, herd: -1, mass, radius, heavy,
       linDamp: b.linearDamping(), angDamp: b.angularDamping(), grav: b.gravityScale(), ccd: b.isCcdEnabled(),
       t: 0, latched, prev: new THREE.Vector3(t.x, t.y, t.z), cur: new THREE.Vector3(t.x, t.y, t.z),
     };
@@ -645,7 +713,7 @@ export class GravityGun implements FeatureSystem {
     if (this.grip) this.drop('regrab');
     const p = R.pelvisOf(id, _p) ?? _p.copy(point);
     const g: Grip = {
-      kind: 'person', person: true, body: -1, rag: id, sky: null, mass: 70, radius: 0.6, heavy: 0,
+      kind: 'person', person: true, body: -1, rag: id, sky: null, animal: -1, herd: -1, mass: 70, radius: 0.6, heavy: 0,
       linDamp: 0, angDamp: 0, grav: 1, ccd: false, t: 0, latched,
       prev: new THREE.Vector3().copy(p), cur: new THREE.Vector3().copy(p),
     };
@@ -653,6 +721,74 @@ export class GravityGun implements FeatureSystem {
     this.holdDist = THREE.MathUtils.clamp(_muz.distanceTo(p) - 0.6, GG.holdMin, GG.holdDefault);
     this.afterGrab(g, p);
     return true;
+  }
+
+  /** X07-b: a C05 animal — popped into its ragdoll (or a tumble) and steered by its centre. */
+  private grabAnimal(i: number, herd: number, latched: boolean): boolean {
+    const A = this.animals;
+    const inf = A.info(i);
+    if (!inf || A.herdOf(i) !== herd) return false;
+    if (!A.alive(i, herd) && !A.lift(i)) return false;
+    const p = A.pointOf(i, herd, _p);
+    if (!p) return false;
+    if (this.grip) this.drop('regrab');
+    for (let k = this.flying.length - 1; k >= 0; k--) if (this.flying[k].i === i) this.flying.splice(k, 1);
+    const heavy = THREE.MathUtils.clamp(Math.log(inf.mass / GG.lightMass) / Math.log(GG.heavyMass / GG.lightMass), 0, 1);
+    const g: Grip = {
+      kind: 'animal', person: false, body: -1, rag: -1, sky: null, animal: i, herd, mass: inf.mass, radius: inf.radius, heavy,
+      linDamp: 0, angDamp: 0, grav: 1, ccd: false, t: 0, latched,
+      prev: new THREE.Vector3().copy(p), cur: new THREE.Vector3().copy(p),
+    };
+    this.grip = g;
+    this.holdDist = THREE.MathUtils.clamp(_muz.distanceTo(p) - inf.radius, GG.holdMin, GG.holdDefault + 4);
+    this.afterGrab(g, p);
+    if (this.clock - this.toastT > 2) {
+      this.toastT = this.clock;
+      this.ctx.events.emit('toast', { text: `${inf.icon} ${inf.name.toUpperCase()} LEVITATED`, ms: 1300 });
+    }
+    return true;
+  }
+
+  /**
+   * X07-b: rip a fixed thing loose so the grab can take it — a scatter tree is uprooted (Uproot: a new dynamic body),
+   * a heavy prop (sign, lamp, city tree) snaps off its base (T5 hook `props.topple`). c becomes a 'body' target.
+   */
+  private promote(c: Target): boolean {
+    const { ctx } = this;
+    _d.copy(_muz).sub(c.point).setY(0);
+    if (_d.lengthSq() < 1e-6) _d.set(0, 0, 1);
+    _d.normalize();
+    if (c.promo === 'tree') {
+      const b = this.uproot.uproot(c.collider, _d);
+      if (!b) return false;
+      c.type = 'body';
+      c.body = b.handle;
+      c.promo = null;
+      this.sound.rip(true, 0.7);
+      ctx.cameraRig.shake(0.3, 0.45);
+      ctx.events.emit('vibrate', { pattern: [30, 20, 40] });
+      return true;
+    }
+    if (c.promo === 'prop') {
+      const tag = ctx.physics.tagOf(c.collider);
+      const id = tag?.id;
+      if (typeof id !== 'number' || !ctx.props.topple?.(id, _d, GG.ripKick)) return false;
+      const b = this.bodyOf(c.body);
+      if (!b || !b.isDynamic()) return false;
+      c.type = 'body';
+      c.promo = null;
+      const t = b.translation(_rt);
+      const gy = ctx.world.groundHeightAt(t.x, t.z);
+      _p.set(t.x, Number.isFinite(gy) ? gy + 0.2 : t.y, t.z);
+      const wood = tag!.material === 'foliage' || tag!.material === 'wood';
+      this.sound.rip(wood, 0.3);
+      if (!wood) ctx.fx.sparks(_p, UP, 0.9);
+      ctx.fx.dust(_p, 0.9, wood ? 0x7a5a3a : 0xb8b0a4);
+      ctx.damage?.debris?.burst(_p, { count: 8, size: 0.25, look: wood ? 'dirt' : 'concrete', velocity: _v.set(0, 5, 0), speed: 4 });
+      ctx.cameraRig.shake(0.12, 0.25);
+      return true;
+    }
+    return false;
   }
 
   private retryPerson(): void {
@@ -715,6 +851,19 @@ export class GravityGun implements FeatureSystem {
         return;
       }
       const p = R.pelvisOf(g.rag, _p);
+      if (p) {
+        g.prev.copy(g.cur);
+        g.cur.copy(p);
+      }
+      return;
+    }
+    if (g.animal >= 0) {
+      const spin = this.spinNow ? GG.animalSpin : 0;
+      if (!this.animals.pin(g.animal, g.herd, _t, _hv, GG.animalRate, GG.animalMaxV, spin ? _aim : null, spin)) {
+        this.drop('lost');
+        return;
+      }
+      const p = this.animals.pointOf(g.animal, g.herd, _p);
       if (p) {
         g.prev.copy(g.cur);
         g.cur.copy(p);
@@ -845,7 +994,7 @@ export class GravityGun implements FeatureSystem {
   private restore(g: Grip, keepCcd: boolean): void {
     const ms = missileSystem(this.ctx);
     if (g.sky && ms) ms.traffic.held.delete(g.sky.id);
-    if (g.person) return;
+    if (g.person || g.animal >= 0) return;
     const b = this.bodyOf(g.body);
     if (!b) return;
     b.setLinearDamping(g.linDamp);
@@ -887,6 +1036,11 @@ export class GravityGun implements FeatureSystem {
     this.stats.lastThrowSpeed = Math.round(speed);
     if (g.person) {
       ctx.ragdolls?.fling?.(g.rag, _hv.x + _d.x * speed, _hv.y + _d.y * speed, _hv.z + _d.z * speed, GG.throwSpin);
+    } else if (g.animal >= 0) {
+      if (this.animals.fling(g.animal, g.herd, _hv.x + _d.x * speed, _hv.y + _d.y * speed, _hv.z + _d.z * speed, GG.throwSpin * 2)) {
+        this.flying.push({ i: g.animal, herd: g.herd, t: 0, mass: g.mass, radius: g.radius, charge: chargeS, hits: 0, prev: new THREE.Vector3().copy(g.cur), cur: new THREE.Vector3().copy(g.cur) });
+        if (this.flying.length > 8) this.flying.shift();
+      }
     } else {
       const b = this.bodyOf(g.body);
       if (b) {
@@ -932,6 +1086,10 @@ export class GravityGun implements FeatureSystem {
     const { ctx } = this;
     if (c.type === 'person') {
       ctx.npcs.ragdollHit?.(c.point.x, c.point.y, c.point.z, 1.2, _aim.x * GG.puntDv, 4 + _aim.y * GG.puntDv, _aim.z * GG.puntDv);
+    } else if (c.type === 'animal') {
+      // a gravity punt sends the cow over the barn
+      const k = GG.puntDv * 0.8;
+      if (this.animals.herdOf(c.animal) !== c.herd || !this.animals.lift(c.animal, _aim.x * k, 6 + Math.max(0, _aim.y) * k, _aim.z * k)) return;
     } else if (c.type === 'body') {
       if (c.sky) return;
       const b = this.bodyOf(c.body);
@@ -959,6 +1117,7 @@ export class GravityGun implements FeatureSystem {
 
   // ───────────────────────────── thrown bodies: impacts ─────────────────────────────
   private stepThrown(dt: number): void {
+    if (this.flying.length) this.stepFlying(dt);
     for (let i = this.thrown.length - 1; i >= 0; i--) {
       const r = this.thrown[i];
       const b = this.bodyOf(r.body);
@@ -980,6 +1139,66 @@ export class GravityGun implements FeatureSystem {
       }
       if (r.t > GG.thrownS) this.endThrown(i);
     }
+  }
+
+  /** X07-b: thrown animals have no collider — sweep each step's path against the static world for impacts. */
+  private stepFlying(dt: number): void {
+    const A = this.animals;
+    const hs = this.weapons?.hs;
+    for (let k = this.flying.length - 1; k >= 0; k--) {
+      const f = this.flying[k];
+      f.t += dt;
+      const p = A.pointOf(f.i, f.herd, _p);
+      if (!p || f.t > GG.thrownS) {
+        this.flying.splice(k, 1);
+        continue;
+      }
+      f.prev.copy(f.cur);
+      f.cur.copy(p);
+      const v = A.velocityOf(f.i, f.herd, _v);
+      if (!v || !hs || f.hits >= 3) continue;
+      const sp = v.length();
+      if (sp < GG.animalImpactV) continue;
+      _d.copy(v).multiplyScalar(1 / sp);
+      const hit = hs.cast(f.prev, _d, sp * dt + f.radius, null, false, WORLD_GROUPS);
+      if (!hit) continue;
+      f.hits++;
+      this.animalImpact(f, hit.point, hit.normal, v, sp, hit.collider, hit.tag?.kind ?? null);
+    }
+  }
+
+  private animalImpact(f: Flying, at: THREE.Vector3, n: THREE.Vector3, v: THREE.Vector3, sp: number, col: number, tagKind: string | null): void {
+    const { ctx } = this;
+    const dp = Math.min(GG.impactDpMax, (0.5 * f.mass * sp * sp) / GG.impactJPerDp);
+    _c.copy(at);
+    _d.copy(v).multiplyScalar(1 / sp);
+    const chargeK = Math.min(1, f.charge / GG.maxChargeS);
+    ctx.damage?.apply({
+      position: _c, radius: f.radius + 1.5 + chargeK, impulse: Math.min(30, sp * 0.3), kind: 'impact',
+      source: 'gravitygun.animal', damage: dp, dir: _d, velocity: v, collider: col >= 0 ? col : undefined,
+    });
+    ctx.npcs.ragdollHit?.(_c.x, _c.y, _c.z, f.radius + 1.5, v.x * 0.3, 4, v.z * 0.3);
+    ctx.fx.dust(_c, Math.min(1.8, 0.6 + dp / 1500), 0x9a8a70);
+    this.animals.thud(_c.x, _c.y, _c.z, Math.min(1, sp / 30));
+    const camD = ctx.engine.camera.position.distanceTo(_c);
+    ctx.cameraRig.shake(Math.min(0.5, (dp / 2500) * (40 / (40 + camD))), 0.3);
+    this.stats.impacts++;
+    this.stats.lastImpactDp = Math.round(dp);
+    this.stats.lastImpactKind = `animal → ${tagKind ?? 'ground'}`;
+    // the cow cannon: fully charged it goes THROUGH a wall (blasts along its path), else it bounces off
+    const punch = f.charge >= GG.punchCharge && (tagKind === 'building' || tagKind === 'staticProp' || tagKind === 'misc');
+    if (punch) {
+      this.stats.punches++;
+      const dmg = ctx.damage;
+      if (dmg) {
+        for (let k = 1; k <= 2; k++) {
+          _s.copy(_c).addScaledVector(_d, 5 * k);
+          dmg.schedule({ position: _s.clone(), radius: f.radius + 2.5, impulse: 15, kind: 'impact', source: 'gravitygun.punch', damage: dp * 0.7, dir: _d.clone() }, 0.04 * k);
+        }
+      }
+      ctx.fx.glassShards(_c, 16);
+    } else this.animals.bounce(f.i, f.herd, n, 0.25);
+    ctx.events.emit('gravitygun.impact', { kind: 'animal', position: _c, speed: sp, dp, punched: punch });
   }
 
   private endThrown(i: number): void {
@@ -1055,7 +1274,8 @@ export class GravityGun implements FeatureSystem {
   }
 
   // ───────────────────────────── per frame ─────────────────────────────
-  update(): void {
+  update(_dt: number, alpha?: number): void {
+    this.uproot.update(alpha ?? this.weapons?.frameAlpha ?? 1);
     // hum: seeking soft, holding by weight, charge raises it
     const lvl = this.grip ? 0.7 + (this.charge > 0 ? 0.3 : 0) : this.state === 'seeking' ? 0.35 : 0;
     this.sound.humTo(lvl, this.grip && this.charge > 0 ? Math.min(1, this.charge / GG.maxChargeS) : 0, this.grip?.heavy ?? 0);
@@ -1085,6 +1305,16 @@ export class GravityGun implements FeatureSystem {
       const fade = 1 - r.t / 1.4;
       const k = Math.min(1, r.charge / GG.maxChargeS);
       T.streak(_p.x, _p.y, _p.z, _v.x, _v.y, _v.z, Math.min(60, l * 60 * 0.25), r.radius * (0.8 + k), 0.6 * fade, 1.6 * fade * (0.6 + k), 2.2 * fade);
+    }
+    for (const f of this.flying) {
+      if (f.t > 1.2 || f.charge < 0.4) continue;
+      _p.lerpVectors(f.prev, f.cur, alpha);
+      _v.subVectors(f.cur, f.prev);
+      const l = _v.length();
+      if (l < 0.05) continue;
+      _v.multiplyScalar(1 / l);
+      const fade = 1 - f.t / 1.2;
+      T.streak(_p.x, _p.y, _p.z, _v.x, _v.y, _v.z, Math.min(50, l * 15), f.radius, 0.6 * fade, 1.6 * fade, 2.2 * fade);
     }
     if (!host || !this.armed) return;
     this.muzzle(host, _muz);
@@ -1117,10 +1347,13 @@ export class GravityGun implements FeatureSystem {
         _p.copy(c.point);
         has = true;
       }
+    } else if (c.type === 'animal' || c.type === 'promote') {
+      _p.copy(c.point);
+      has = true;
     }
     if (has) {
       // highlight: four motes circling what the beam would take
-      const rr = c.type === 'person' ? 0.8 : 1.6;
+      const rr = c.type === 'person' ? 0.8 : c.type === 'animal' ? 1.3 : 1.6;
       for (let i = 0; i < 4; i++) {
         const a = now * 2.4 + i * Math.PI * 0.5;
         T.sprite(_p.x + Math.cos(a) * rr, _p.y + 0.4 * Math.sin(now * 3 + i), _p.z + Math.sin(a) * rr, 0.32, 0.25, 1.3, 1.8);
@@ -1205,6 +1438,8 @@ export class GravityGun implements FeatureSystem {
     c.sky = null;
     c.rag = -1;
     c.body = -1;
+    c.animal = -1;
+    c.promo = null;
     const ms = missileSystem(ctx);
     if (what === 'plane' || id !== undefined) {
       let best: SkyPlane | null = null;
@@ -1242,6 +1477,18 @@ export class GravityGun implements FeatureSystem {
         c.type = 'person';
         c.point.set(_p.x, _p.y + 1, _p.z);
       }
+    } else if (what === 'animal' || what.startsWith('animal:')) {
+      const sp = what.startsWith('animal:') ? what.slice(7) : null;
+      if (!this.animals.ready) return 'error: animals are off (C05)';
+      const i = this.animals.nearest(_muz, Math.max(reach, 150), sp);
+      if (i < 0) return `error: no ${sp ?? 'animal'} within ${Math.round(Math.max(reach, 150))} m ("herd add cow" / "farm here" puts some near you)`;
+      c.type = 'animal';
+      c.animal = i;
+      c.herd = this.animals.herdOf(i);
+      const h = this.animals.herds()!;
+      c.point.set(h.x[i], h.y[i] + 0.8, h.z[i]);
+    } else if (what === 'tree' || what === 'sign') {
+      if (!this.nearestStatic(what, reach)) return `error: no ${what === 'tree' ? 'standing tree (forest pine / round tree / palm, or a city tree prop)' : 'sign / lamp / post'} within ${Math.round(reach)} m`;
     } else {
       const found = this.nearestBody(what, reach);
       if (!found) return `error: no ${what === 'any' ? 'body' : what} within ${Math.round(reach)} m`;
@@ -1250,6 +1497,10 @@ export class GravityGun implements FeatureSystem {
     const ok = this.grab(host, c, true);
     if (!ok) return this.pendingPerson.tries > 0 ? 'grabbing: knocking them loose…' : 'error: could not grab it (anchored or gone)';
     const g = this.grip!;
+    if (g.animal >= 0) {
+      const inf = this.animals.info(g.animal);
+      return `grabbed a ${inf?.name ?? 'animal'} (${Math.round(g.mass)} kg) at ${Math.round(c.dist)} m: it flails in the beam; hold ${Math.round(this.holdDist)} m`;
+    }
     return `grabbed ${g.kind}${g.sky ? ` #${g.sky.id}` : ''} (${Math.round(g.mass)} kg, r ${round2(g.radius)} m) at ${Math.round(c.dist)} m; hold ${Math.round(this.holdDist)} m (allow 1–2 s to settle)`;
   }
 
@@ -1310,6 +1561,56 @@ export class GravityGun implements FeatureSystem {
     return true;
   }
 
+  /** X07-b: the nearest fixed tree ('tree': scatter trunks + foliage props) or sign / lamp / post ('sign': other heavy
+   * props) within r of the muzzle → this.cand as a 'promote' target. */
+  private nearestStatic(what: 'tree' | 'sign', r: number): boolean {
+    const { ctx } = this;
+    const world = ctx.physics.world;
+    if (!world) return false;
+    if (!this.ball) this.ball = new RAPIER.Ball(r);
+    this.ball.radius = r;
+    _rt.x = _muz.x;
+    _rt.y = _muz.y;
+    _rt.z = _muz.z;
+    let bestCol = -1, bd = Infinity;
+    let promo: 'tree' | 'prop' | null = null;
+    try {
+      world.intersectionsWithShape(_rt, _rot, this.ball, (col) => {
+        const h = col.handle;
+        const tag = ctx.physics.tagOf(h);
+        if (tag?.kind !== 'staticProp') return true;
+        let p: 'tree' | 'prop' | null = null;
+        if (this.uproot.isTree(h)) p = what === 'tree' ? 'tree' : null;
+        else if (isPropTag(tag) && col.parent() && ctx.props.topple) {
+          const foliage = tag.material === 'foliage' || tag.material === 'wood';
+          if (what === 'tree' ? foliage : !foliage) p = 'prop';
+        }
+        if (!p) return true;
+        const t = col.translation();
+        const d = len3(t.x - _muz.x, t.y - _muz.y, t.z - _muz.z);
+        if (d < bd) {
+          bd = d;
+          bestCol = h;
+          promo = p;
+          _p2.set(t.x, t.y, t.z);
+        }
+        return true;
+      }, undefined, WORLD_GROUPS);
+    } catch {
+      return false;
+    }
+    if (bestCol < 0 || !promo) return false;
+    const c = this.cand;
+    const col = world.getCollider(bestCol);
+    const b = col?.parent() ?? null;
+    c.type = 'promote';
+    c.promo = promo;
+    c.collider = bestCol;
+    c.body = b ? b.handle : -1;
+    c.point.copy(_p2);
+    return true;
+  }
+
   /** Agent throw: at an ABSOLUTE point (x, y, z) or along the aim (null), charge 0..2 s. */
   throwNow(at: THREE.Vector3 | null, chargeS: number): string {
     const w = this.weapons;
@@ -1360,8 +1661,8 @@ export class GravityGun implements FeatureSystem {
     let held: GravityInfo['held'] = null;
     if (g) {
       _t.copy(_muz).addScaledVector(_aim, this.holdDist + g.radius);
-      const b = g.person ? null : this.bodyOf(g.body);
-      const v = b ? b.linvel(_rv) : null;
+      const b = g.person || g.animal >= 0 ? null : this.bodyOf(g.body);
+      const v = b ? b.linvel(_rv) : g.animal >= 0 ? this.animals.velocityOf(g.animal, g.herd, _v) : null;
       held = {
         kind: g.kind, mass: Math.round(g.mass), radius: round2(g.radius), distance: round2(g.cur.distanceTo(_muz)), holdDistance: round2(this.holdDist),
         offset: round2(g.cur.distanceTo(_t)), speed: v ? round2(len3(v.x, v.y, v.z)) : 0, spin: this.spinNow || this.spinOn,
@@ -1371,20 +1672,28 @@ export class GravityGun implements FeatureSystem {
     const c = this.cand;
     return {
       state: this.state, armed: this.armed, host: this.hostKind, reach: this.reach,
-      candidate: c.type === 'none' ? null : c.type === 'body' ? (c.sky ? `plane #${c.sky.id}` : 'body') : c.type,
-      held, thrown: this.thrown.length, last: { ...this.stats },
+      candidate: c.type === 'none' ? null : c.type === 'body' ? (c.sky ? `plane #${c.sky.id}` : 'body') : c.type === 'promote' ? `${c.promo} (rips loose)` : c.type === 'animal' ? (this.animals.info(c.animal)?.name ?? 'animal') : c.type,
+      held, thrown: this.thrown.length + this.flying.length, uprooted: this.uproot.uprooted, last: { ...this.stats },
     };
   }
 
   dispose(): void {
     this.drop('dispose');
     for (let i = this.thrown.length - 1; i >= 0; i--) this.endThrown(i);
+    this.flying.length = 0;
+    this.uproot.dispose();
     for (const f of this.offs) f();
     this.offs = [];
     this.spinBtn?.remove();
     this.ctx.game.holdTimeScale('gravitygun.crack', null);
     this.sound.dispose();
   }
+}
+
+/** A collider tagged by the city props (PropPhysics: id = item index, data = { prop }), not some other staticProp. */
+function isPropTag(tag: { id?: number; data?: unknown }): boolean {
+  const d = tag.data;
+  return typeof tag.id === 'number' && !!d && typeof d === 'object' && 'prop' in d && !('scatterCol' in d);
 }
 
 function round2(v: number): number {

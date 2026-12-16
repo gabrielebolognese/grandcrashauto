@@ -51,6 +51,8 @@ declare module '../game/contracts' {
      * and removes the heightfield colliders; `false` resumes and rebuilds around the focus.
      */
     setSuspended?(on: boolean): void;
+    /** T7 hook (X07-b): break one scatter instance (ScatterColTag rec cx / cz / t / i) as an impact (energy m/s, push LOCAL). */
+    breakScatterInstance?(cx: number, cz: number, t: number, i: number, energy: number, push: THREE.Vector3): boolean;
     /** W01: signed distance to the nearest sea (m, > 0 on land, < 0 offshore), its cliffiness, noise-sea flag. */
     seaDistance?(x: number, z: number): { c: number; cliff: number; noise: boolean };
     /** W02: the biome mix at a LOCAL point (exact field, ~2 µs; REUSED result). */

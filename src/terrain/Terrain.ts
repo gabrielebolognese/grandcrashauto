@@ -490,6 +490,14 @@ export class Terrain implements ITerrain {
 
   private pendingIntercepts = new Map<number, ScatterInterceptor>();
 
+  // T7 hook (X07-b): break ONE scatter instance (a ScatterColTag's rec: chunk cx/cz, type t, index i) as an impact;
+  // the gravity gun's scatterIntercept on that type takes it over (an uprooted tree becomes its own dynamic body).
+  breakScatterInstance(cx: number, cz: number, t: number, i: number, energy: number, push: THREE.Vector3): boolean {
+    if (!this.scatter) return false;
+    const off = this.ctx.origin.offset;
+    return this.scatter.breakInstance(cx, cz, t, i, energy, push, off.x, off.z);
+  }
+
   /** B02: a live module stages the breaks of a scatter model itself (see api.ts). false = unknown model key. */
   scatterIntercept(model: string, fn: ScatterInterceptor | null): boolean {
     const t = MODEL_KEYS.indexOf(model);

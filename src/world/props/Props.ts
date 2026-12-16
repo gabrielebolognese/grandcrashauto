@@ -457,6 +457,11 @@ export class Props implements IProps {
   }
   private lampSources: ((lamp: LampSink, camX: number, camY: number, camZ: number) => void)[] = [];
 
+  // T7 hook (X07-b): the gravity gun rips a sign / lamp / tree prop loose (fixed -> dynamic), then grabs it.
+  topple(item: number, dir: THREE.Vector3, speed: number): boolean {
+    return this.phys?.toppleItem(item, dir, speed) ?? false;
+  }
+
   isDisturbed(propIndex: number): boolean {
     if (propIndex < 0 || propIndex >= this.store.nProps) return false;
     return (this.store.flags[propIndex] & F.DISTURBED) !== 0;

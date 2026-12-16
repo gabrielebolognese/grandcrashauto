@@ -58,6 +58,14 @@ export const GG = defineFeatureConfig('gravitygun', {
   /** People: pelvis steering rate (1/s) and speed cap (m/s) while held. */
   personRate: 7,
   personMaxV: 40,
+  /** X07-b animals (C05 ragdolls): centre steering rate (1/s), speed cap (m/s), spin (rad/s) while held. */
+  animalRate: 5,
+  animalMaxV: 32,
+  animalSpin: 4,
+  /** A thrown animal hitting a wall / the ground faster than this (m/s) = an impact (D01 dp, dust, thud). */
+  animalImpactV: 14,
+  /** X07-b: ripping a fixed prop (sign, lamp, city tree) or a scatter tree out of the ground: kick speed (m/s). */
+  ripKick: 3,
   /** Sound volume. */
   volume: 0.55,
 });
