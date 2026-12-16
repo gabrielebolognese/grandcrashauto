@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 318 · 2026-12-16
+Endpoint version: 319 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -638,6 +638,29 @@ Filmable scenes:
 - **Silo row**: `day; biome go farmland; silos go; wait 2; silos blast; wait 6` (or `fly viper target silo in 8`).
 - **Balloon morning**: `time 07:00; weather clear; biome go farmland agl 220; balloons; wait 3; fly viper agl 300 speed 200 target …` and fly through them.
 - **Fire wheels**: `time 18:40; biome go farmland; bales 8; cam director; wait 15` (golden hour, burning bales rolling down a hill).
+
+### B03 · Temperate forest & hills
+
+What it is: **north and north-west of the city (ring 0, bearing ~330°) the hills fold up to ~650 m under a dense
+mixed forest**: dark spires of pine (15–25 m) on the cool slopes and the high ground, round oaks and slim white
+birches in the valleys and along the rivers (more rivers and lakes than anywhere in ring 0), **autumn stands of
+orange, red and gold** (only the leaves turn: trunks keep their bark), ferns carpeting the floor near the camera,
+mossy rocks, fallen logs, meadows in the clearings (fireflies at night), cabins by the lakes. Green-blue day haze,
+darker nights with more stars. Every tree topples, burns and chars; fallen logs shatter into chips. **Planes clip the
+crowns**: a jumbo skimming the canopy at 90 m/s topples every tree its wings and engines touch and sets the fast hits
+alight (burning lane).
+
+No new keys: Tab → Teleport → Biomes → Temperate forest (pad GOD → Teleport → Biomes, phone ☰ GOD → Teleport → Biomes).
+
+| Command | Example / what it prints |
+|---|---|
+| `biome go forest` · `biome go forest agl 300` | arrive in the forest (on the ground / 300 m up) |
+
+`gca.json().features.world.biome` reads `'forest'` there.
+
+Filmable scenes:
+- **Autumn from above**: `day; biome go forest agl 300; wait 3` (pine slopes, oak and birch valleys, autumn patches, a river).
+- **Burning lane**: `time 20:30; weather clear; biome go forest agl 60; fly jumbo agl 25 speed 95 heading 330; wait 4; dive; wait 20`.
 
 ### B16 · Titan trees
 
@@ -4362,6 +4385,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v319 · 2026-12-16:** North-west of the city the hills now wear a dense mixed forest: tall pine spires on the slopes, round oaks and white birches in the valleys, orange/red/gold autumn stands, ferns, mossy rocks, fallen logs and lakeside cabins; jets and airliners clip the treetops and fast hits set them alight. Try it: Tab → Teleport → Biomes → Temperate forest (or biome go forest agl 300).
 
 - **v318 · 2026-12-16:** In the hood camera a popped hood now slams up into the lens (jolt + punch), then the view leans out of the driver's window to see the road past it. Try it: C until Hood camera, crash the nose (or Tab → Chaos → Vehicles → Wreck my car), floor it past 120 km/h; or try core.hoodcam.
 

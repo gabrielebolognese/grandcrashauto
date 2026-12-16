@@ -311,11 +311,32 @@ export function createFoliageMaterial(ctx: GameContext): THREE.MeshStandardMater
   } catch {
     /* optional */
   }
-  chain(mat, 'terrain-foliage-v1', (shader) => {
+  chain(mat, 'terrain-foliage-v2', (shader) => {
     addSway(shader);
+    addLeafTint(shader);
     addHaze(shader);
   });
   return mat;
+}
+
+/**
+ * B03 leaf tints (`ModelRecipe.leafTint`): the scatter writes those instances' colours NEGATED. Leaves (green-dominant
+ * vertex colours) take the full tint (autumn orange = green × [6.2, 0.69, 0.29]); bark / wood vertices only the
+ * tint's brightness, capped at 1 (no orange trunks, charcoal stays black). Every other instance is untouched.
+ */
+function addLeafTint(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.vertexShader = shader.vertexShader.replace(
+    '#include <color_vertex>',
+    `#include <color_vertex>
+#if defined( USE_INSTANCING_COLOR ) && defined( USE_COLOR ) && !defined( USE_COLOR_ALPHA )
+if (instanceColor.r < 0.0) {
+  vec3 ltI = -instanceColor.rgb;
+  float ltLeaf = step(color.r + 0.004, color.g);
+  float ltLum = min(1.0, dot(ltI, vec3(0.2126, 0.7152, 0.0722)));
+  vColor.rgb = color * mix(vec3(ltLum), ltI, ltLeaf);
+}
+#endif`,
+  );
 }
 
 /** Foliage wind sway (instanced, height-weighted, phase from the ABSOLUTE instance position). */

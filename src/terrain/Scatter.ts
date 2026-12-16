@@ -143,6 +143,10 @@ const heightOf = (t: number): number => BEHAVIOUR[t]?.height ?? 4;
 const lookOf = (t: number): DebrisLook => BEHAVIOUR[t]?.look ?? 'wood';
 /** Instance key of (type, index) inside a chunk. */
 const ik = (t: number, i: number) => t * 65536 + i;
+/** B03: types whose instance colours go to the GPU negated (`ModelRecipe.leafTint`: leaves-only tints, foliage shader). */
+const LEAF_TINT: readonly boolean[] = MODEL_RECIPES.map((r) => !!r?.leafTint && r.mat === 'foliage');
+/** B03: biome trees (foliage models that topple): planes clip them by the same trunk / crown test as the legacy trees. */
+const TREE_MODEL: readonly boolean[] = MODEL_KEYS.map((_, t) => t >= ST_COUNT && MODEL_RECIPES[t]?.mat === 'foliage' && BEHAVIOUR[t]?.breaks === 'topple');
 /** Geometry of the legacy structures for their topple / melt pools (the BatchedMesh holds the drawn copies). */
 const LEGACY_GEO: Partial<Record<number, () => THREE.BufferGeometry>> = {
   [ST.farmhouse]: M.farmhouseGeometry,
@@ -197,6 +201,7 @@ interface FireLike {
 }
 const _f = new THREE.Vector3();
 const _w = new THREE.Vector3();
+const _push = new THREE.Vector3();
 
 /** W03-b · a bouncy thing wobbling after a hit (its matrix pulses in place, restored exactly at the end). */
 interface Wobble {
@@ -240,7 +245,7 @@ export class ScatterRenderer {
   private modelBuckets: MBucket[] = [];
   private buildQueue: number[] = [];
   private queued = new Uint8Array(MODEL_COUNT);
-  private anims = new Map<number, { mesh: THREE.InstancedMesh; list: Anim[]; tints: boolean }>();
+  private anims = new Map<number, { mesh: THREE.InstancedMesh; list: Anim[]; tints: boolean; lt: number }>();
   private animDirty = false;
   private warm: THREE.Object3D[] = [];
   private prewarmT = 0;
@@ -451,9 +456,82 @@ export class ScatterRenderer {
         }
       }
     }
-    // W03: biome models in the box's bounding sphere
-    if (speed > 4) mass += 0.5 * this.breakModels(center, r + 2, 'impact', speed, offX, offZ, vel);
+    // B03: biome trees (oaks, birches, giant ferns…) by the same trunk segment test, the crown a little wider
+    if (speed > 4) mass += 0.35 * this.hitModelTrees(center, half, vel, speed, r, offX, offZ);
+    // W03: biome models in the box's bounding sphere (trees done above)
+    if (speed > 4) mass += 0.5 * this.breakModels(center, r + 2, 'impact', speed, offX, offZ, vel, true);
     return mass;
+  }
+
+  /**
+   * B03 · biome trees (TREE_MODEL types) whose trunk line, grown by ~a quarter of the tree height (the crown), crosses
+   * the oriented box (`_qi` = its inverse rotation, set by hitTrees) topple the way the box moves; fast ones ignite
+   * (the rule's `ignite`, B03's burning lane). Drawn instances only. Returns the count.
+   */
+  private hitModelTrees(center: THREE.Vector3, half: THREE.Vector3, vel: THREE.Vector3, speed: number, r: number, offX: number, offZ: number): number {
+    const ax = center.x + offX;
+    const az = center.z + offZ;
+    const c0 = Math.floor((ax - r - 12) / CH), c1 = Math.floor((ax + r + 12) / CH);
+    const r0 = Math.floor((az - r - 12) / CH), r1 = Math.floor((az + r + 12) / CH);
+    _push.set(vel.x, 0, vel.z);
+    this.fxBursts = 0;
+    this.fxDusts = 0;
+    let n = 0;
+    for (let cz = r0; cz <= r1; cz++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const c = this.chunks.get(ck(cx, cz));
+        const D = c?.data;
+        if (!c || !D || !c.models) continue;
+        for (let k = 0; k < c.models.length; k++) {
+          const type = c.models[k];
+          if (!TREE_MODEL[type]) continue;
+          const cnt: number = D.counts[type];
+          if (!cnt) continue;
+          const off: number = D.offsets[type];
+          const H = BEHAVIOUR[type].height;
+          let touched = false;
+          for (let i = 0; i < cnt; i++) {
+            if (D.ranks[off + i] >= this.density) break; // ranks ascend within a type: the rest are not drawn
+            const o = (off + i) * ST_MAT;
+            const M2 = D.mats;
+            const sy = M2[o + 5];
+            if (M2[o] === 0 && sy === 0 && M2[o + 10] === 0) continue; // already down
+            const sc = len2(M2[o], M2[o + 2]) || 1;
+            const rad = Math.max(0.9, 0.22 * H) * sc;
+            const tx = cx * CH + M2[o + 12], tz = cz * CH + M2[o + 14];
+            const dx = tx - ax, dz = tz - az;
+            if (dx * dx + dz * dz > (r + rad + 2) * (r + rad + 2)) continue;
+            const ty = M2[o + 13];
+            _a.set(tx - offX, ty, tz - offZ).sub(center).applyQuaternion(_qi);
+            _b.set(tx - offX, ty + H * sy, tz - offZ).sub(center).applyQuaternion(_qi);
+            let t0 = 0, t1 = 1;
+            let hit = true;
+            for (let e = 0; e < 3 && hit; e++) {
+              const a = e === 0 ? _a.x : e === 1 ? _a.y : _a.z;
+              const b = e === 0 ? _b.x : e === 1 ? _b.y : _b.z;
+              const hh = (e === 0 ? half.x : e === 1 ? half.y : half.z) + rad;
+              const d = b - a;
+              if (Math.abs(d) < 1e-6) {
+                if (a < -hh || a > hh) hit = false;
+              } else {
+                let u0 = (-hh - a) / d, u1 = (hh - a) / d;
+                if (u0 > u1) [u0, u1] = [u1, u0];
+                t0 = Math.max(t0, u0);
+                t1 = Math.min(t1, u1);
+                if (t0 > t1) hit = false;
+              }
+            }
+            if (!hit) continue;
+            if (this.breakOne(c, type, i, 'impact', speed, _push, 0, r, offX, offZ)) {
+              touched = true;
+              n++;
+            }
+          }
+          if (touched) this.dirtyType(type);
+        }
+      }
+    }
+    return n;
   }
 
   /**
@@ -540,7 +618,7 @@ export class ScatterRenderer {
    * Toughness: impacts need impactSpeed × tough m/s, explosions a reach ≥ 2.5 × tough m (a grenade doesn't fell a
    * turbine). Returns the count.
    */
-  private breakModels(center: THREE.Vector3, R: number, kind: string, energy: number, offX: number, offZ: number, vel: THREE.Vector3 | null): number {
+  private breakModels(center: THREE.Vector3, R: number, kind: string, energy: number, offX: number, offZ: number, vel: THREE.Vector3 | null, skipTrees = false): number {
     if (!(R > 0)) return 0;
     const B = CONFIG.terrain.biomes;
     const ax = center.x + offX, az = center.z + offZ;
@@ -557,6 +635,7 @@ export class ScatterRenderer {
         const D = c?.data;
         if (!c || !D || !c.breakTypes) continue;
         for (const t of c.breakTypes) {
+          if (skipTrees && TREE_MODEL[t]) continue; // B03: hitTrees tested them precisely
           const mode = breakOf(t);
           if (!canBreak(mode, kind, hot)) continue;
           const tough = BEHAVIOUR[t].tough;
@@ -1201,7 +1280,7 @@ export class ScatterRenderer {
       mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
       mesh.receiveShadow = true;
       this.group.add(mesh);
-      P = { mesh, list: [], tints: true };
+      P = { mesh, list: [], tints: true, lt: LEAF_TINT[type] ? -1 : 1 };
       this.anims.set(type, P);
     }
     const max = CONFIG.terrain.scatter.fallenMax;
@@ -1311,6 +1390,7 @@ export class ScatterRenderer {
     let any = this.animDirty;
     this.animDirty = false;
     for (const P of this.anims.values()) {
+      const lt = P.lt;
       let moved = P.tints;
       const list = P.list;
       for (let i = list.length - 1; i >= 0; i--) {
@@ -1350,9 +1430,9 @@ export class ScatterRenderer {
         _m.elements[14] += f.z;
         mesh.setMatrixAt(i, _m);
         if (P.tints) {
-          col[i * 3] = f.r;
-          col[i * 3 + 1] = f.g;
-          col[i * 3 + 2] = f.b;
+          col[i * 3] = lt < 0 ? -Math.max(0.001, f.r) : f.r;
+          col[i * 3 + 1] = f.g * lt;
+          col[i * 3 + 2] = f.b * lt;
         }
       }
       mesh.count = list.length;
@@ -1387,7 +1467,9 @@ export class ScatterRenderer {
 
   /** W03: draw radius of a biome model (quality-scaled). */
   private modelRadius(t: number): number {
-    return MODEL_RADIUS[t] * (this.ctx.quality.level === 'low' ? CONFIG.terrain.biomes.lowRadiusMul : 1);
+    if (this.ctx.quality.level !== 'low') return MODEL_RADIUS[t];
+    const lr = MODEL_RECIPES[t]?.lowRadius; // B03: ferns are not drawn on low
+    return lr !== undefined ? lr : MODEL_RADIUS[t] * CONFIG.terrain.biomes.lowRadiusMul;
   }
 
   /** W03: a chunk's membership code for a biome model: 0 / 1 / 2 LOD band, 3 out of range. */
@@ -1769,6 +1851,7 @@ export class ScatterRenderer {
       if (m <= 0) continue;
       mat.set(D.mats.subarray(off * ST_MAT, (off + m) * ST_MAT), n * 16);
       col.set(D.cols.subarray(off * ST_COL, (off + m) * ST_COL), n * 3);
+      if (LEAF_TINT[t]) negateTints(col, n, m);
       const tx = c.cx * CH - offX;
       const tz = c.cz * CH - offZ;
       for (let i = n * 16, e = (n + m) * 16; i < e; i += 16) {
@@ -2065,6 +2148,15 @@ export class ScatterRenderer {
 }
 
 /** D01 kinds that heat (char toppled things, melt, light houses). */
+/** B03: leaf-tint instances go to the GPU negated (the foliage shader's flag; red kept < 0 even for a 0 tint). */
+function negateTints(col: Float32Array, start: number, count: number): void {
+  for (let i = start * 3, e = (start + count) * 3; i < e; i += 3) {
+    col[i] = -Math.max(0.001, col[i]);
+    col[i + 1] = -col[i + 1];
+    col[i + 2] = -col[i + 2];
+  }
+}
+
 function isHot(kind: string): boolean {
   return kind === 'fire' || kind === 'lava' || kind === 'explosion' || kind === 'beam' || kind === 'electric';
 }

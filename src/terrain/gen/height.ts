@@ -9,6 +9,7 @@ import { newRiverInfo, riverCarve, riverField } from './river';
 import { PAD_HOOK } from '../../features/airports/padHook'; // T5 hook (S02)
 import { lakeCityDredge } from '../../features/biome-lakecity/gen'; // B01: dredged harbour / marina / ferry channel
 import { harbourDredge, resetHarbourCaches } from './harbour';
+import { resetForestSites } from './forestSites';
 import { len2 } from '../../core/math';
 
 /**
@@ -249,7 +250,7 @@ export function mixInto(ax: number, az: number, seed: number, out: TerrainInfo):
 export function newGen(seed = CONFIG.game.seed): GenSample {
   return {
     ax: 0, az: 0, r: 0, bearing: 0, wx: 0, wz: 0, cont: 0, valley: 1, c: 0, cliff: 0, river: 1e9, relief: 0, seed, n: noiseFor(seed),
-    mtn: 0, hillAmp: 0, flat: 0, city: 0, w: 1,
+    mtn: 0, hillAmp: 0, flat: 0, city: 0, w: 1, lakeR: 9,
   };
 }
 
@@ -277,6 +278,7 @@ export function genFromInfo(g: GenSample, ax: number, az: number, info: TerrainI
   g.flat = info.flat;
   g.city = info.city;
   g.w = 1 - info.bt - info.bu;
+  g.lakeR = info.lakeR; // B03: cabins by the lakes (cluster masks)
   return g;
 }
 
@@ -523,6 +525,7 @@ export function resetHeightCaches(): void {
   nbKey = NaN;
   resetGeoCaches(); // W03-b: a forced biome may change the seas
   resetHarbourCaches(); // O01: harbour sites follow the seas
+  resetForestSites(); // B03: lookouts / logging camps follow the forest
 }
 
 /** Lakes whose influence may touch the absolute rectangle. */

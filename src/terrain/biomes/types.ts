@@ -71,6 +71,9 @@ export interface GenSample {
   city: number;
   /** Weight of THIS def at the point (1 = pure, < 1 in a border blend). */
   w: number;
+  /** B03: normalised radius inside the nearest lake (r / R, < 1 = in it, 9 = none near). Scatter / cluster masks only
+   *  (genFromInfo fills it from the sampled TerrainInfo; a def's height() sees 9). */
+  lakeR?: number;
 }
 
 /** Per-vertex shading inputs (besides the GenSample). */
@@ -144,6 +147,14 @@ export interface ModelRecipe {
   /** B02: toughness (1 = a tree; default height / 9 clamped 1..8): impacts need impactSpeed × tough, explosions a
    *  reach ≥ 2.5 × tough. Silos full of grain dust go off easily (1.4). */
   tough?: number;
+  /**
+   * B03: instance tints colour the LEAVES only (vertices whose linear colour is green-dominant, g > r); bark / wood
+   * vertices take just the tint's brightness, capped at 1. Lets a rule paint autumn oranges and reds (`tintsLin`,
+   * multipliers > 1) without orange trunks; charred trees still go black. Foliage material only.
+   */
+  leafTint?: boolean;
+  /** B03: draw radius on LOW quality (m; default the rule's radius × biomes.lowRadiusMul). 0 = not drawn on low. */
+  lowRadius?: number;
 }
 
 /**
@@ -177,6 +188,9 @@ export interface ScatterRule {
   yScale?: [number, number];
   /** Instance tints (multiplied with the vertex colours; default white). */
   tints?: Hex[];
+  /** B03: raw linear tint multipliers (may exceed 1: green leaves × [6.2, 0.69, 0.29] = autumn orange); wins over
+   *  `tints`. Pair with a `leafTint` model so the bark keeps its colour. */
+  tintsLin?: [number, number, number][];
   /** Sink into the ground (m at scale 1). */
   sink?: number;
   /** Random tilt (rad). */

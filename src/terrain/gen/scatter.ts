@@ -8,6 +8,10 @@ import { hash2, mix, noiseFor, sstep } from './noise';
 import { MODEL_COUNT, modelIndex, ST, ST_MAT, type ScatterData } from './scatterTypes';
 import { farmMaskW, ORCHARD, orchardField, TEMPERATE_SCATTER } from './temperate';
 import { len2 } from '../../core/math';
+import { installForestSites } from './forestSitesSampler';
+
+// B03: the forest def's masks keep its lookout clearings / logging camps free (gen/forestSites.ts needs a sampler)
+installForestSites();
 
 /**
  * Seeded scatter for one 128 m chunk (runs in a worker): trees, bushes, rocks, fences, farmsteads, suburb houses,
@@ -178,7 +182,12 @@ function compileDef(d: BiomeDef): CDef {
       continue;
     }
     const coarseGrid = r.grid === 'coarse';
-    const tints = r.tints?.length ? r.tints.flatMap((h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255]) : null;
+    // B03: raw linear multipliers (autumn leaves > 1) win over the hex tints
+    const tints = r.tintsLin?.length
+      ? r.tintsLin.flatMap((t) => [t[0], t[1], t[2]])
+      : r.tints?.length
+        ? r.tints.flatMap((h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255])
+        : null;
     let attach: CRule['attach'] = null;
     for (const a of r.attach ?? []) {
       const at = modelIndex(d.key, a.model);
