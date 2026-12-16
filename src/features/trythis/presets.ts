@@ -1,4 +1,5 @@
 import type { GameContext } from '../../game/contracts';
+import { registry, type PlaceDef } from '../../game/registry';
 import { BIOMES } from '../../terrain/biomes/registry';
 
 /**
@@ -8,6 +9,12 @@ import { BIOMES } from '../../terrain/biomes/registry';
  *  - as + vehicle + climax           = WHO and HOW IT ENDS (the second preset brings these, its `remix` block).
  * Lines may hold `{ahead N}` (ABSOLUTE "X Z" N m in front of you when the line runs) and start with `@phone ` /
  * `@desk ` (only on phones / low quality, or only elsewhere: the per-quality caps of the spec).
+ *
+ * Other lanes' features are wired in two ways, both live (nothing to do when they land):
+ *  - `cmds`: the gca commands a preset's scripts use (F07 `tornado`, Y04 `ufo`, Y05 `kaiju`, B09 `volcano`). Until
+ *    every one exists the card is hidden (greyed "coming soon" in ?debug); the day the feature lands it appears, NEW.
+ *  - `upgrades`: a better version of a running preset once its dependency is here (S06's stadium instead of the beach
+ *    concert, P08's AI dogfighters instead of a pilotless formation). `live()` resolves them at use time.
  */
 
 export type Script = string | ((ctx: GameContext) => string | null);
@@ -40,8 +47,18 @@ export interface Preset {
   tags: string[];
   /** Feature folder names (Z00 registry: ctx.features[name]); any missing = the card is hidden. */
   needs: string[];
+  /** gca commands the scripts need (`ctx.commands.has`): other lanes' features found by what they let you do. */
+  cmds?: string[];
+  /** Who brings the missing commands, for "coming soon" ("F07 tornadoes"). */
+  dep?: string;
   /** A runtime condition on top (a place that must exist). */
   ok?(ctx: GameContext): boolean;
+  /** Where it happens, for remix titles ("on a farm in a twister's path"); else Remix's table, else the title. */
+  where?: string;
+  /** Better versions once a dependency is here: the first whose `when` holds replaces these fields (`live()`). */
+  upgrades?: Upgrade[];
+  /** Set by `live()`: the label of the upgrade in use ("S06 stadium"). */
+  upgraded?: string;
   /** Not buildable yet (its features are other lanes' future work): shown greyed in ?debug only. */
   soon?: boolean;
   /** Length of the complete scene in seconds (the endpoint's filming table). */
@@ -68,9 +85,47 @@ export interface Preset {
   escalateAfter?: number;
   /** The countdown's line: what to do. */
   aim: string;
-  /** As the second preset of a remix. */
+  /** As the second preset of a remix (`as` '' = place-bound: never the second one, still a first). */
   remix: RemixPart;
 }
+
+/** A dependency's version of a preset: these fields replace the base ones while `when` holds. */
+export interface Upgrade {
+  /** "S06 stadium", "P08 dogfight" (card badge, `preset list`, the NEW key). */
+  label: string;
+  when(ctx: GameContext): boolean;
+  patch: Partial<Omit<Preset, 'id' | 'upgrades' | 'upgraded' | 'soon'>>;
+}
+
+/** The preset as it runs here: the first upgrade that applies merged over it (a new object only when one does). */
+export function live(ctx: GameContext, p: Preset): Preset {
+  const ups = p.upgrades;
+  if (!ups) return p;
+  for (const u of ups) {
+    let on = false;
+    try {
+      on = !!u.when(ctx);
+    } catch {
+      on = false;
+    }
+    if (on) return { ...p, ...u.patch, upgraded: u.label };
+  }
+  return p;
+}
+
+/** Every preset resolved for this world, catalogue order. */
+export function catalogue(ctx: GameContext): Preset[] {
+  return PRESETS.map((p) => live(ctx, p));
+}
+
+const hasFeature = (ctx: GameContext, name: string) => !!(ctx.features as Record<string, unknown>)[name];
+const hasCmd = (ctx: GameContext, name: string) => {
+  try {
+    return ctx.commands.has(name);
+  } catch {
+    return false;
+  }
+};
 
 // ─────────────────────────────── places computed at run time ───────────────────────────────
 /** The concert stage, ABSOLUTE (null when the city has no concert). */
@@ -118,6 +173,96 @@ function concertMeteor(ctx: GameContext): string | null {
   const s = concertAbs(ctx);
   return s ? `meteor giant at ${Math.round(s.x)} ${Math.round(s.z)} from w in 10` : null;
 }
+
+// ── S06 stadiums (T5): the full stadium instead of the beach concert, the day S06 registers its places ──
+interface Spot {
+  x: number;
+  z: number;
+  name: string;
+}
+
+const STADIUM = /stadium/i;
+const stadiumMemo: { t: number; v: Spot | null } = { t: -1e9, v: null };
+
+/**
+ * The stadium nearest to you, ABSOLUTE: a registry place whose id or name says stadium (S06 registers `arena-<key>`
+ * places, the stadium's pitch-side), else `findTarget('stadium')` (its homing target: the pitch). Cached 2 s: the
+ * card list and the agent state ask often, the place providers are not free.
+ */
+export function stadiumAbs(ctx: GameContext): Spot | null {
+  const now = performance.now();
+  if (now - stadiumMemo.t < 2000) return stadiumMemo.v;
+  stadiumMemo.t = now;
+  stadiumMemo.v = findStadium(ctx);
+  return stadiumMemo.v;
+}
+
+function findStadium(ctx: GameContext): Spot | null {
+  const o = ctx.origin.offset;
+  const cam = ctx.engine.camera.position;
+  const px = cam.x + o.x;
+  const pz = cam.z + o.z;
+  let list: readonly PlaceDef[] = [];
+  try {
+    list = registry.places(ctx);
+  } catch {
+    list = [];
+  }
+  let best: Spot | null = null;
+  let bd = Infinity;
+  for (const p of list) {
+    if (!STADIUM.test(p.id) && !STADIUM.test(p.name)) continue;
+    if (!Number.isFinite(p.ax) || !Number.isFinite(p.az)) continue;
+    const d = (p.ax - px) * (p.ax - px) + (p.az - pz) * (p.az - pz);
+    if (d < bd) {
+      bd = d;
+      best = { x: p.ax, z: p.az, name: p.name };
+    }
+  }
+  if (best) return best;
+  try {
+    const t = ctx.commands.findTarget(['stadium']);
+    if (t && STADIUM.test(t.name) && Number.isFinite(t.x) && Number.isFinite(t.z)) return { x: t.x, z: t.z, name: t.name };
+  } catch {
+    /* no target resolver */
+  }
+  return null;
+}
+
+/** 430 m south of the pitch looking north: the dusk sun lights the bowl from the left, the rock (from the west)
+ * crosses the frame. With the hero you hover over the stands' height; on foot you stand there. */
+function stadiumVantage(ctx: GameContext): string | null {
+  const s = stadiumAbs(ctx);
+  if (!s) return null;
+  const ax = Math.round(s.x);
+  const az = Math.round(s.z + 430);
+  return `teleport at ${ax} ${az} heading ${headingTo(ax, az, s.x, s.z)}`;
+}
+
+function stadiumMeteor(ctx: GameContext): string | null {
+  const s = stadiumAbs(ctx);
+  return s ? `meteor giant at ${Math.round(s.x)} ${Math.round(s.z)} from w in 10` : null;
+}
+
+const STADIUM_PATCH: Upgrade['patch'] = {
+  title: 'Meteor on a full stadium',
+  blurb: 'Dusk, 12,000 fans mid-match, a giant meteor 10 seconds out',
+  icon: '🏟️',
+  tags: ['meteor', 'stadium', 'crowd', 'sunset', 'match'],
+  where: 'at the packed stadium',
+  ok: (ctx) => !!stadiumAbs(ctx),
+  place: stadiumVantage,
+  scene: stadiumMeteor,
+  climax: (ctx) => {
+    const s = stadiumAbs(ctx);
+    return s ? `meteors shower count 14 for 12 radius 420 at ${Math.round(s.x)} ${Math.round(s.z)}` : 'meteors shower count 14 for 12 radius 420';
+  },
+  climaxText: 'The sky keeps falling on the stands',
+  aim: 'Mid-match, the stands are full. Look up over the pitch: a giant meteor lands in 10 seconds',
+};
+
+// ── P08 AI dogfights (T7): real fighters that hunt you instead of a pilotless formation, the day `dogfight` exists ──
+const hasDogfight = (ctx: GameContext) => hasCmd(ctx, 'dogfight');
 
 const hasBiome = (key: string) => BIOMES.some((b) => b.key === key);
 const hasConcert = (ctx: GameContext) => !!ctx.world?.data?.concert;
@@ -180,7 +325,6 @@ export const PRESETS: readonly Preset[] = [
     alt: 1500,
     exact: true,
     speed: 0,
-    // TODO(P08): AI dogfighters instead of a pilotless formation when P08 lands
     vehicle: '@desk spawn plane.viper x12 grid ahead 2200 toward speed 140 quiet; @phone spawn plane.viper x6 grid ahead 2200 toward speed 140 quiet',
     climax: 'hero form gold; hero beam charge 1.4 sweep right 40; wait 3; hero dash 2',
     climaxText: 'Kestrel unleashes a Nova Beam',
@@ -191,10 +335,28 @@ export const PRESETS: readonly Preset[] = [
       scene: '@desk spawn plane.viper x8 grid ahead 2000 toward speed 140 quiet; @phone spawn plane.viper x4 grid ahead 2000 toward speed 140 quiet',
       climax: 'hero form gold; hero beam charge 1.4 sweep right 40', climaxText: 'Nova Beam!',
     },
+    upgrades: [
+      {
+        // P08: a 6-on-6 (phones 3-on-3) centred 2.6 km ahead at your height: Red flies with you, Blue hunts you
+        label: 'P08 dogfight',
+        when: hasDogfight,
+        patch: {
+          blurb: 'Kestrel 1.5 km over the city, a 6-on-6 dogfight closing in: Blue\'s fighters hunt him',
+          tags: ['hero', 'jets', 'air', 'city', 'dogfight'],
+          vehicle: '@desk dogfight {ahead 2600} size 6 alt 1500; @phone dogfight {ahead 2600} size 3 alt 1500; dogfight join red',
+          aim: 'Blue\'s fighters are hunting you, Red flies with you. Punch through them, or charge a Nova Beam',
+          remix: {
+            who: 'Kestrel the ki hero in a dogfight', as: 'hero', alt: 1500, exact: true, speed: 0,
+            scene: '@desk dogfight {ahead 2400} size 4 alt 1500; @phone dogfight {ahead 2400} size 2 alt 1500; dogfight join red',
+            climax: 'hero form gold; hero beam charge 1.4 sweep right 40', climaxText: 'Nova Beam!',
+          },
+        },
+      },
+    ],
   },
   {
-    // TODO(S06): the stadium with a match and full stands when S06 lands (place + `meteor … at stadium`); the packed
-    // beach concert until then (same shot: you on a rooftop 400 m away, the meteor on the stage)
+    // the packed beach concert until S06's stadiums exist (same shot: you on a rooftop 400 m away, the meteor on the
+    // stage); then the full stadium mid-match, Kestrel hovering over the stands' height (on foot without the hero)
     id: 'stadium-meteor',
     title: 'Meteor on a packed concert',
     blurb: 'Dusk, the crowd is singing, a giant meteor is 10 seconds out',
@@ -216,9 +378,14 @@ export const PRESETS: readonly Preset[] = [
     escalateAfter: 14,
     aim: 'Look up over the stage: a giant meteor lands in 10 seconds',
     remix: { who: 'you on foot', as: 'foot', alt: 'ground', climax: 'meteor giant ahead 380 in 7', climaxText: 'Incoming!' },
+    upgrades: [
+      { label: 'S06 stadium', when: (ctx) => !!stadiumAbs(ctx) && hasFeature(ctx, 'hero'), patch: { ...STADIUM_PATCH, as: 'hero', alt: 110, exact: true, speed: 0 } },
+      { label: 'S06 stadium', when: (ctx) => !!stadiumAbs(ctx), patch: { ...STADIUM_PATCH, as: 'foot', alt: 'ground' } },
+    ],
   },
   {
-    // TODO(P08): six AI dogfighters (P08) instead of a pilotless formation; sky traffic as collateral
+    // a pilotless Hammerhead formation until P08's AI dogfights exist; then a 3-on-3 (phones 2-on-2): you fly with
+    // Blue, Red hunts you; the airliners stay as collateral for stray missiles
     id: 'violet-dogfight',
     title: 'Dogfight over the violet forest',
     blurb: 'Night, the forest glows, six Hammerheads come at your Wraith',
@@ -242,6 +409,22 @@ export const PRESETS: readonly Preset[] = [
       scene: '@desk spawn plane.hammerhead x4 grid ahead 2400 toward speed 180 quiet; @phone spawn plane.hammerhead x2 grid ahead 2400 toward speed 180 quiet',
       climax: 'shootdown nearest; wait 9; meteor big on nearest plane', climaxText: 'SHOOT DOWN',
     },
+    upgrades: [
+      {
+        label: 'P08 dogfight',
+        when: hasDogfight,
+        patch: {
+          blurb: 'Night, the forest glows, a 3-on-3 dogfight: Red\'s fighters hunt your Wraith',
+          vehicle: '@desk dogfight {ahead 3200} size 3 alt 800; @phone dogfight {ahead 3200} size 2 alt 800; dogfight join blue; spawn plane.airliner x2 scatter ahead 3400 quiet',
+          aim: 'You fly with Blue. Red is coming head-on over the glowing forest. Guns: fire · missiles: alt',
+          remix: {
+            who: 'a Wraith jet in a dogfight', as: 'plane.wraith', alt: 800,
+            scene: '@desk dogfight {ahead 3000} size 3 alt 800; @phone dogfight {ahead 3000} size 2 alt 800; dogfight join blue',
+            climax: 'shootdown nearest; wait 9; meteor big on nearest plane', climaxText: 'SHOOT DOWN',
+          },
+        },
+      },
+    ],
   },
   {
     id: 'refinery',
@@ -481,11 +664,115 @@ export const PRESETS: readonly Preset[] = [
     remix: { who: 'a muscle car at a farm gate', as: 'car.muscle', alt: 'ground', climax: 'farms ignite; wait 2; gas 6; turbo 3', climaxText: 'The silos blow' },
   },
 
-  // ── coming soon (other lanes' features; greyed in ?debug, never run until their scripts are written) ──
-  { id: 'tornado-farm', title: 'Tornado vs the farm', blurb: 'A twister through the barns, cows in the air', icon: '🌪️', gradient: ['#9e9e9e', '#4e342e'], tags: ['tornado', 'farm'], needs: ['tornado', 'farmland'], soon: true, length: 30, place: 'teleport farmland', climax: '', climaxText: '', aim: '', remix: { who: '', as: 'car', alt: 'ground', climax: '', climaxText: '' } },
-  { id: 'ufo', title: 'UFO over Lake City', blurb: 'A mothership parks over the city and starts lasering', icon: '🛸', gradient: ['#00e5ff', '#1a237e'], tags: ['ufo', 'city'], needs: ['ufo'], soon: true, length: 30, place: 'teleport downtown', climax: '', climaxText: '', aim: '', remix: { who: '', as: 'car', alt: 'ground', climax: '', climaxText: '' } },
-  { id: 'kaiju', title: 'Kaiju at sunset', blurb: 'Something huge wades out of the lake', icon: '🦖', gradient: ['#ff8a65', '#263238'], tags: ['kaiju', 'city'], needs: ['kaiju'], soon: true, length: 40, place: 'teleport downtown', climax: '', climaxText: '', aim: '', remix: { who: '', as: 'car', alt: 'ground', climax: '', climaxText: '' } },
-  { id: 'volcano', title: 'Volcano dive', blurb: 'Straight into the crater; it answers', icon: '🌋', gradient: ['#ff6f00', '#212121'], tags: ['volcano', 'plane'], needs: ['volcano'], soon: true, length: 30, place: 'teleport volcano', climax: '', climaxText: '', aim: '', remix: { who: '', as: 'car', alt: 'ground', climax: '', climaxText: '' } },
+  // ── dormant until their lanes land: written against the specs' commands, hidden while a command is missing
+  // (greyed in ?debug), live and NEW the day it exists ──
+  {
+    // F07 tornadoes (T4): a big one coming at you across an S03 farm; the climax lights the silos and turns the
+    // monster that follows into a firenado
+    id: 'tornado-farm',
+    title: 'Tornado vs the farm',
+    blurb: 'A twister tearing through the barns and silos, coming for your car',
+    icon: '🌪️',
+    gradient: ['#9e9e9e', '#4e342e'],
+    tags: ['tornado', 'farm', 'storm', 'car', 'fire'],
+    needs: ['farms'],
+    cmds: ['tornado'],
+    dep: 'F07 tornadoes',
+    where: 'on a farm in a twister\'s path',
+    length: 35,
+    time: 17.2,
+    weather: 'overcast',
+    place: 'farms go',
+    as: 'car.muscle',
+    alt: 'ground',
+    exact: true,
+    speed: 10,
+    scene: 'tornado big ahead 650 chase',
+    climax: 'farms ignite; wait 3; tornado monster ahead 320 chase fire',
+    climaxText: 'The silos blow: FIRENADO',
+    escalateAfter: 14,
+    aim: 'A twister is crossing the farm toward you. Outrun it, or drive straight into the funnel',
+    remix: { who: 'a muscle car with a tornado on its tail', as: 'car.muscle', alt: 'ground', scene: 'tornado big ahead 650 chase', climax: 'tornado monster ahead 320 chase fire', climaxText: 'FIRENADO' },
+  },
+  {
+    // Y04 UFO mothership (T8): it parks over downtown, beams up a car, then lasers a tower and comes for you
+    id: 'ufo',
+    title: 'UFO over Lake City',
+    blurb: 'A mothership parks over downtown, beams up the traffic and lasers the towers',
+    icon: '🛸',
+    gradient: ['#00e5ff', '#1a237e'],
+    tags: ['ufo', 'city', 'beam', 'car'],
+    needs: [],
+    cmds: ['ufo'],
+    dep: 'Y04 UFO mothership',
+    where: 'under a mothership over downtown',
+    length: 40,
+    time: 17.8,
+    weather: 'clear',
+    place: 'teleport downtown',
+    as: 'car.muscle',
+    alt: 'ground',
+    speed: 12,
+    scene: 'ufo over city',
+    go: 'wait 9; ufo beam nearest car',
+    climax: 'ufo laser nearest tower; wait 4; ufo beam me',
+    climaxText: 'The beam locks onto YOU',
+    escalateAfter: 16,
+    aim: 'A mothership is parking over downtown. Drive under the beam, or shoot its pods out of the sky',
+    remix: { who: 'you under a mothership', as: 'car.muscle', alt: 'ground', scene: 'ufo over me', climax: 'ufo laser nearest tower; wait 4; ufo beam me', climaxText: 'ABDUCTION' },
+  },
+  {
+    // Y05 kaiju (T8): out of the sea at sunset, straight for you on the beach road; the climax breathes on a tower and
+    // reaches for your car
+    id: 'kaiju',
+    title: 'Kaiju at sunset',
+    blurb: 'Something huge wades out of the sea, heading for the beach road',
+    icon: '🦖',
+    gradient: ['#ff8a65', '#263238'],
+    tags: ['kaiju', 'city', 'beach', 'sunset', 'car'],
+    needs: [],
+    cmds: ['kaiju'],
+    dep: 'Y05 kaiju',
+    where: 'on the beach with a kaiju wading in',
+    length: 45,
+    time: 19,
+    weather: 'clear',
+    place: 'teleport beach',
+    as: 'car.muscle',
+    alt: 'ground',
+    speed: 8,
+    scene: 'kaiju from sea to me',
+    climax: 'kaiju breath nearest tower; wait 6; kaiju grab me',
+    climaxText: 'It is reaching for your car',
+    escalateAfter: 20,
+    aim: 'A kaiju is wading out of the sea toward you. Drive between its legs, or run for it',
+    remix: { who: 'you with a kaiju on your heels', as: 'car.muscle', alt: 'ground', scene: 'kaiju from n to me', climax: 'kaiju grab me', climaxText: 'GRABBED' },
+  },
+  {
+    // B09 volcanoes (T3) + E02 crater dive / E01 eruptions (T4) when present: night, a jumbo on autopilot into the lava
+    // lake (E02's craterdive, else B09's homing recipe); the climax makes the volcano answer. Place-bound: never the
+    // second preset of a remix, a fine first one (B's machine over a volcano at night)
+    id: 'volcano',
+    title: 'Volcano dive',
+    blurb: 'Night, a jumbo on autopilot straight into a lava lake. The volcano answers',
+    icon: '🌋',
+    gradient: ['#ff6f00', '#212121'],
+    tags: ['volcano', 'plane', 'lava', 'night', 'eruption'],
+    needs: [],
+    cmds: ['volcano', 'volcanoes'],
+    dep: 'B09 volcanic lands',
+    where: 'over a volcano',
+    length: 40,
+    time: 21,
+    weather: 'clear',
+    place: 'volcano go air',
+    vehicle: (ctx) => (hasCmd(ctx, 'craterdive') ? 'craterdive jumbo nearest 450' : 'fly jumbo agl 900 speed 200 target crater in 14'),
+    climax: (ctx) => (hasCmd(ctx, 'erupt') ? 'erupt nearest paroxysm 1' : 'volcano blow'),
+    climaxText: 'The volcano answers',
+    escalateAfter: 20,
+    aim: 'The autopilot is diving into the lava lake. Ride it in, or pull up through the ash',
+    remix: { who: '', as: '', alt: 'ground', climax: '', climaxText: '' },
+  },
 ];
 
 /** The 6 of the launch first (the row order), then the extras. */
@@ -496,11 +783,12 @@ export function presetById(id: string): Preset | undefined {
   return PRESETS.find((p) => p.id === q) ?? PRESETS.find((p) => p.id.startsWith(q)) ?? PRESETS.find((p) => p.tags.includes(q) && !p.soon);
 }
 
-/** Its needs are all here (features created, runtime condition true) and it is not a coming-soon card. */
+/** Its needs are all here (features created, commands registered, runtime condition true), not a coming-soon card.
+ * Pass the `live()` preset (an upgrade may bring its own condition). */
 export function available(ctx: GameContext, p: Preset): boolean {
   if (p.soon) return false;
-  const f = ctx.features as Record<string, unknown>;
-  for (const n of p.needs) if (!f[n]) return false;
+  for (const n of p.needs) if (!hasFeature(ctx, n)) return false;
+  if (p.cmds) for (const c of p.cmds) if (!hasCmd(ctx, c)) return false;
   try {
     return p.ok ? !!p.ok(ctx) : true;
   } catch {
@@ -510,8 +798,9 @@ export function available(ctx: GameContext, p: Preset): boolean {
 
 /** What a preset is missing (for "coming soon" cards and `preset list`). */
 export function missing(ctx: GameContext, p: Preset): string[] {
-  const f = ctx.features as Record<string, unknown>;
-  const out = p.needs.filter((n) => !f[n]);
+  const out = p.needs.filter((n) => !hasFeature(ctx, n));
+  const cmds = (p.cmds ?? []).filter((c) => !hasCmd(ctx, c));
+  if (cmds.length) out.push(p.dep ?? cmds.map((c) => `the ${c} command`).join(', '));
   if (!out.length && p.ok) {
     let ok = false;
     try {

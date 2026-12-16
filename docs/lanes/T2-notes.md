@@ -379,8 +379,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Aftermath card (Countdown `.tt-end`): 5 s after the last bigMoment, ≥ 10 s after GO, "That was … 💥 ×N" + ↻ Again /
   🔀 Remix (pointerdown buttons; any input hides it; never in recMode). 16 runnable presets (launch 6 + storm-concert,
   meteor-hunt, neon-rush, fireworks, skyfall, apocalypse, roadtrain, nuke-jam, crown-fire (B03 forest), silo-chain
-  (S03 farms)) + 4 coming-soon. Remix rule: PLACE-bound actions belong in `scene` (fireworks ignite, skyfall, chaos all,
+  (S03 farms)) + 4 dormant. Remix rule: PLACE-bound actions belong in `scene` (fireworks ignite, skyfall, chaos all,
   farms ignite), only what follows YOU goes in `vehicle` (it is dropped when the preset is the first of a fusion).
+- **G13-b, deps wired before they land** (none of S06 / P08 / F07 / Y04 / Y05 / B09 / E02 existed): presets.ts
+  `cmds` (gca commands the scripts use; all must exist, else hidden / greyed with `dep` "F07 tornadoes") + `upgrades`
+  (`{label, when(ctx), patch}`: the first that holds is merged over the preset by `live()`; `catalogue(ctx)` = all
+  resolved; index / Remix / list use resolved presets, `upgraded` = the label). `stadium-meteor` → "Meteor on a full
+  stadium" when a registry place id/name matches /stadium/ (nearest, else `findTarget('stadium')`; `stadiumAbs`
+  cached 2 s): hero hover 110 m (foot without H01), 430 m south facing north. `hero-jets` / `violet-dogfight` → P08
+  `dogfight {ahead N} size S alt A; dogfight join red|blue` when `dogfight` exists. Dormant full scripts:
+  `tornado-farm` (cmds tornado), `ufo`, `kaiju`, `volcano` (cmds volcano + volcanoes; craterdive / erupt variants
+  inside its Script functions; remix.as '' = place-bound: Remix now lets ANY available preset be the first half, only
+  `portable` ones the second). Each dep spec (S06 P08 F07 Y04 Y05 B09 E02) got a "Try this! preset (G13)" section with
+  the exact lines (owners keep the syntax or fix presets.ts). NEW badges: save `known` (seeded on the first list()
+  with everything there, `id` / `id@upgrade`, marked on run) → `PresetCard.fresh` → G01 pill / "✨ UPGRADED" badge,
+  `preset list` ✨, json `fresh` + `upgraded`; one toast per new key 8 s into a session (save `told`). Remix chaos pool
+  also takes ufo / kaiju / dogfight events when registered.
+- **G13 × G10 holds**: the preset's hour = `env.holdClock('trythis')` for lockS (no more `settings.timeLocked`
+  writes), weather = `env.holdWeather('trythis', kind)` until give-back (`snapshot.ts holdWeather / releaseHolds`,
+  `restore()` releases first); a player's weather lock on another kind is lifted to auto (snapshot gives it back).
+  `Snapshot.holds` true = don't restore timeLocked (old saved snapshots still do). Blend: duck-typed
+  `env.settleWeather(owner, kind|null)` (ASKED T3: hold + settle at once + snapshot / restore the sim) else the old
+  lockedTransition lowering (TODO(G13-b)).
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
@@ -469,12 +489,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Highway Interchange pose (358, −120) = `preset pileup` ran from the boot bookmark. Flow past that unverified.
 
 ## Follow-ups
-- **G13 left**: S06 stadium → switch `stadium-meteor` to it (title "Meteor on a full stadium", place + `meteor … at
-  stadium`; TODO(S06) in presets.ts); P08 → real AI dogfighters in `hero-jets` / `violet-dogfight` (TODO(P08));
-  F07 / Y04 / Y05 / E02 → write the coming-soon scripts (tornado-farm, ufo, kaiju, volcano; `soon: true` records);
-  G10 (T3) → replace the `lockedTransition` blend hack + the timeLocked lock with its time / weather hold; the meteor
-  anticipation shot relies on F03 keeping F04's predicted bigMoment (announced under the cover, while input is
-  blocked) until GO: if the director misses it, re-request after GO from `meteors.status()`.
+- **G13 left (verify when they land, any T2 session, ~5 min each)**: `preset stadium-meteor` with S06 (does a place
+  match /stadium/ at the pitch? the vantage clear?), `hero-jets` / `violet-dogfight` with P08 (`dogfight X Z size N alt
+  A`, `join red|blue`, does Blue hunt the hero?), `tornado-farm` (F07), `ufo` (Y04), `kaiju` (Y05), `volcano` (B09 /
+  E02 / E01): one run each, fix syntax drift in presets.ts. When T3's `env.settleWeather` lands, delete the
+  lockedTransition fallback (`lowerBlend`, `blendPrev/blendT` in PresetRunner). The meteor anticipation shot relies on
+  F03 keeping F04's predicted bigMoment (announced under the cover, while input is blocked) until GO: if the director
+  misses it, re-request after GO from `meteors.status()`.
 - **G07 left**: G06 layouts declaring `world: { kind: 'flat', flat }` (when G06 lands: call `features.flatworld.enter`);
   G05 crowds are G04's `god.crowd*` for now; G10 (T3) should own the clock / weather hold (replace the env hook's
   `g07` fields); spec's pooled REAL lights for the night lamps not done (shader pools + mirror instead: props' NightLights

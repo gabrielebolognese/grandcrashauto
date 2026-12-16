@@ -75,8 +75,11 @@ export function tryThisCards(env: BuildEnv, surprise: () => string): Card[] {
   }
   list.forEach((p, i) => {
     const c = base(`try.${p.id}`, 10 + i, p.icon, p.title, p.blurb, p.gradient[0], p.gradient[1]);
-    c.detail = `${p.blurb}. ${p.aim} About ${p.length} s; if you just watch, it ends in destruction on its own.`;
+    c.detail = `${p.blurb}. ${p.aim} About ${p.length} s; if you just watch, it ends in destruction on its own.${p.upgraded ? ` (Now with ${p.upgraded}.)` : ''}`;
     c.badge = `~${p.length} s`;
+    // its feature (or an upgrade) landed since you last looked: NEW (G01's pill) / UPGRADED until you run it
+    if (p.fresh && p.upgraded) c.badge = '✨ UPGRADED';
+    else if (p.fresh) c.fresh = true;
     c.hay = hayOf(p.title, p.blurb, p.id, p.tags.join(' '), 'try this preset scene disaster');
     c.command = () => p.command;
     c.run = () => api.run(p.id);

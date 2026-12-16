@@ -13,7 +13,7 @@ import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
 import { TRY } from './config';
 import { PresetRunner, type RunSpec } from './PresetRunner';
-import { available, LAUNCH_IDS, missing, presetById, PRESETS, scriptOf, type Preset } from './presets';
+import { available, catalogue, LAUNCH_IDS, live, missing, presetById, scriptOf, type Preset } from './presets';
 import { freshSeed, fuse, todaySeed, whereOf, type Fusion } from './Remix';
 import type { Snapshot } from './snapshot';
 
@@ -36,6 +36,10 @@ export interface PresetCard {
   launch: boolean;
   /** Missing features (coming soon cards; empty = runnable). */
   missing: string[];
+  /** New here since you last ran it: its feature just landed, or an upgrade did (G01 shows a NEW / UPGRADED badge). */
+  fresh: boolean;
+  /** The dependency's version in use ("S06 stadium", "P08 dogfight"), null = the base preset. */
+  upgraded: string | null;
 }
 
 export interface RemixCard {
@@ -95,9 +99,18 @@ interface TrySave {
   /** Keys of the last remixes (never repeated). */
   history: string[];
   rolls: number;
+  /** Preset keys (`id` / `id@upgrade`) you have seen run or that were there on your first look: the rest is NEW.
+   * null = not seeded yet (the first card list seeds it with everything available, so NEW = what lands after). */
+  known: string[] | null;
+  /** NEW keys already announced with a toast (once each). */
+  told: string[];
 }
 
-const DEFAULTS: TrySave = { snap: null, last: null, history: [], rolls: 0 };
+const DEFAULTS: TrySave = { snap: null, last: null, history: [], rolls: 0, known: null, told: [] };
+
+/** The NEW key of a resolved preset: a new upgrade of a known preset is new again. */
+const keyOf = (p: Preset) => (p.upgraded ? `${p.id}@${p.upgraded}` : p.id);
+const cardKey = (c: PresetCard) => (c.upgraded ? `${c.id}@${c.upgraded}` : c.id);
 
 class TryThis implements FeatureSystem, TryThisApi {
   readonly name = NAME;
@@ -105,6 +118,8 @@ class TryThis implements FeatureSystem, TryThisApi {
   private store: FeatureSave<TrySave>;
   private next: Fusion | null = null;
   private ver = 0;
+  /** Driving seconds before the "new scene in Try this!" check (once per session). */
+  private tellT = 8;
 
   constructor(private ctx: GameContext) {
     this.store = ctx.save.feature<TrySave>(NAME, DEFAULTS);
@@ -125,6 +140,25 @@ class TryThis implements FeatureSystem, TryThisApi {
 
   uiUpdate(realDt: number): void {
     this.runner.uiUpdate(realDt);
+    if (this.tellT > 0 && this.ctx.game.state === 'driving') {
+      this.tellT -= Math.min(0.1, realDt);
+      if (this.tellT <= 0) this.tellNew();
+    }
+  }
+
+  /** A feature landed since your last session and brought a scene (or upgraded one): say so once, where to find it. */
+  private tellNew(): void {
+    if (this.ctx.ui.recMode || this.runner.busy) return;
+    const told = new Set(this.store.data.told ?? []);
+    const fresh = this.list().filter((p) => p.fresh && !told.has(cardKey(p)));
+    if (!fresh.length) return;
+    this.store.update((d) => {
+      d.told = [...(Array.isArray(d.told) ? d.told : []), ...fresh.map(cardKey)].slice(-200);
+    });
+    const f = fresh[0];
+    const more = fresh.length > 1 ? ` (+${fresh.length - 1} more)` : '';
+    const where = this.ctx.input.lastDevice === 'touch' ? '☰ → Chaos' : this.ctx.input.lastDevice === 'gamepad' ? 'GOD → Chaos' : 'Tab → Chaos';
+    this.ctx.events.emit('toast', { text: `✨ ${f.upgraded ? 'Upgraded' : 'New'} in Try this!: ${f.icon} ${f.title}${more} · ${where}`, ms: 4500 });
   }
 
   dispose(): void {
@@ -146,12 +180,36 @@ class TryThis implements FeatureSystem, TryThisApi {
 
   list(): PresetCard[] {
     const ctx = this.ctx;
-    return ordered().filter((p) => available(ctx, p)).map((p) => card(p, []));
+    const ready = ordered(ctx).filter((p) => available(ctx, p));
+    const known = this.knownSet(ready);
+    return ready.map((p) => card(p, [], !known.has(keyOf(p))));
   }
 
   soon(): PresetCard[] {
     const ctx = this.ctx;
-    return ordered().filter((p) => !available(ctx, p)).map((p) => card(p, missing(ctx, p)));
+    return ordered(ctx).filter((p) => !available(ctx, p)).map((p) => card(p, missing(ctx, p), false));
+  }
+
+  /** The known keys; seeded with what is here on the very first look (only what lands later is NEW). */
+  private knownSet(ready: Preset[]): Set<string> {
+    const d = this.store.data;
+    if (!Array.isArray(d.known)) {
+      const keys = ready.map(keyOf);
+      this.store.update((x) => (x.known = keys));
+      return new Set(keys);
+    }
+    return new Set(d.known);
+  }
+
+  /** You ran it: no longer NEW. */
+  private markKnown(p: Preset): void {
+    const k = keyOf(p);
+    const d = this.store.data;
+    if (Array.isArray(d.known) && d.known.includes(k)) return;
+    this.store.update((x) => {
+      x.known = [...(Array.isArray(x.known) ? x.known : []), k].slice(-200);
+    });
+    this.ver++;
   }
 
   peekRemix(): RemixCard | null {
@@ -207,15 +265,18 @@ class TryThis implements FeatureSystem, TryThisApi {
       if (!f) return this.notEnough();
       return this.start(fusionSpec(this.ctx, f, true));
     }
-    const p = presetById(w.join('-')) ?? presetById(sub);
-    if (!p) return `error: no preset "${w.join(' ')}" (preset list)`;
+    const base = presetById(w.join('-')) ?? presetById(sub);
+    if (!base) return `error: no preset "${w.join(' ')}" (preset list)`;
+    const p = live(this.ctx, base);
     if (!available(this.ctx, p)) {
       const m = missing(this.ctx, p);
       return `error: ${p.title} needs ${m.join(', ')} (not in this build yet)`;
     }
     const spec = presetSpec(this.ctx, p);
     if (typeof spec === 'string') return spec;
-    return this.start(spec);
+    const r = this.start(spec);
+    if (!r.startsWith('error')) this.markKnown(p);
+    return r;
   }
 
   private notEnough(): string {
@@ -235,12 +296,17 @@ class TryThis implements FeatureSystem, TryThisApi {
   json(): Record<string, unknown> {
     const r = this.runner;
     const nx = this.next ? remixCard(this.next, false) : null;
+    const ready = this.list();
+    const upgraded: Record<string, string> = {};
+    for (const p of ready) if (p.upgraded) upgraded[p.id] = p.upgraded;
     return {
       last: this.store.data.last ? { id: this.store.data.last.id, title: this.store.data.last.title, command: this.store.data.last.command } : null,
       running: r.busy ? r.json() : null,
       countdown: r.shown,
       settingsHeld: r.active,
-      available: this.list().map((p) => p.id),
+      available: ready.map((p) => p.id),
+      fresh: ready.filter((p) => p.fresh).map((p) => p.id),
+      upgraded,
       soon: this.soon().map((p) => p.id),
       remix: nx ? { seed: nx.seed, title: nx.title } : null,
       runs: r.runs,
@@ -248,14 +314,18 @@ class TryThis implements FeatureSystem, TryThisApi {
   }
 }
 
-/** Row order: the launch six, then the rest of the catalogue. */
-function ordered(): Preset[] {
-  const first = LAUNCH_IDS.map((id) => PRESETS.find((p) => p.id === id)).filter((p): p is Preset => !!p);
-  return [...first, ...PRESETS.filter((p) => !LAUNCH_IDS.includes(p.id))];
+/** Row order: the launch six, then the rest of the catalogue; each preset as it runs here (upgrades applied). */
+function ordered(ctx: GameContext): Preset[] {
+  const all = catalogue(ctx);
+  const first = LAUNCH_IDS.map((id) => all.find((p) => p.id === id)).filter((p): p is Preset => !!p);
+  return [...first, ...all.filter((p) => !LAUNCH_IDS.includes(p.id))];
 }
 
-function card(p: Preset, miss: string[]): PresetCard {
-  return { id: p.id, title: p.title, blurb: p.blurb, aim: p.aim, icon: p.icon, gradient: p.gradient, command: `preset ${p.id}`, length: p.length, tags: p.tags, launch: LAUNCH_IDS.includes(p.id), missing: miss };
+function card(p: Preset, miss: string[], fresh: boolean): PresetCard {
+  return {
+    id: p.id, title: p.title, blurb: p.blurb, aim: p.aim, icon: p.icon, gradient: p.gradient, command: `preset ${p.id}`, length: p.length,
+    tags: p.tags, launch: LAUNCH_IDS.includes(p.id), missing: miss, fresh, upgraded: p.upgraded ?? null,
+  };
 }
 
 function remixCard(f: Fusion, isPick: boolean): RemixCard {
@@ -337,8 +407,10 @@ function listText(): string {
   if (!s) return 'error: Try this! is off (?no=trythis)';
   const ctx = gctx;
   const lines = s.list().map((p) => {
-    const pr = PRESETS.find((x) => x.id === p.id);
-    return `${p.icon} ${p.id} · ${p.title} · ~${p.length} s${pr && ctx ? ` · ${whereOf(pr)}` : ''}`;
+    const base = presetById(p.id);
+    const pr = base && ctx ? live(ctx, base) : null;
+    const tag = p.fresh ? (p.upgraded ? ' · ✨ UPGRADED' : ' · ✨ NEW') : '';
+    return `${p.icon} ${p.id} · ${p.title} · ~${p.length} s${pr ? ` · ${whereOf(pr)}` : ''}${p.upgraded ? ` · with ${p.upgraded}` : ''}${tag}`;
   });
   const soon = s.soon().map((p) => `   ${p.icon} ${p.id} · ${p.title} · needs ${p.missing.join(', ')}`);
   const rx = s.peekRemix();

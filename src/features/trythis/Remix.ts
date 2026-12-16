@@ -1,7 +1,7 @@
 import { Rng } from '../../core/rng';
 import type { GameContext } from '../../game/contracts';
 import { chaosRegistry } from '../chaos/registry';
-import { available, clockText, PRESETS, type Preset } from './presets';
+import { available, catalogue, clockText, type Preset } from './presets';
 
 /**
  * G13 · Remix: two presets fused into a new one. Place, time and weather (and the place's own scene: the foggy
@@ -22,11 +22,13 @@ export interface Fusion {
   title: string;
 }
 
-/** Events that work anywhere (place-free), most cinematic first; the ones registered by F06 (and F07 later) only. */
-const PORTABLE = ['tornado', 'skyfall', 'storm', 'meteor', 'shower', 'plane', 'quake', 'rain', 'lightning'];
+/** Events that work anywhere (place-free), most cinematic first; only the ones registered (F06's own, F07's tornado,
+ * Y04's ufo, Y05's kaiju, P08's dogfight when they land: unregistered ids leave today's seeds as they are). */
+const PORTABLE = ['tornado', 'ufo', 'kaiju', 'skyfall', 'dogfight', 'storm', 'meteor', 'shower', 'plane', 'quake', 'rain', 'lightning'];
 const CHAOS_NAME: Record<string, string> = {
-  tornado: 'a tornado', skyfall: 'a skyfall', storm: 'a lightning storm', meteor: 'a meteor', shower: 'a meteor shower',
-  plane: 'a falling airliner', quake: 'an earthquake', rain: 'raining cars', lightning: 'a lightning bolt',
+  tornado: 'a tornado', ufo: 'a UFO', kaiju: 'a kaiju', skyfall: 'a skyfall', dogfight: 'a dogfight', storm: 'a lightning storm',
+  meteor: 'a meteor', shower: 'a meteor shower', plane: 'a falling airliner', quake: 'an earthquake', rain: 'raining cars',
+  lightning: 'a lightning bolt',
 };
 
 /** Where a preset's place is, for titles ("in the titan forest"). */
@@ -38,8 +40,9 @@ const WHERE: Record<string, string> = {
   'crown-fire': 'in a burning forest', 'silo-chain': 'at a lamp-lit farm',
 };
 
+/** Where a preset happens (its own `where`, an upgrade's included, else the table, else its title). */
 export function whereOf(p: Preset): string {
-  return WHERE[p.id] ?? `at "${p.title}"`;
+  return p.where ?? WHERE[p.id] ?? `at "${p.title}"`;
 }
 
 export function timeWord(h: number | undefined): string {
@@ -57,10 +60,13 @@ export function timeWord(h: number | undefined): string {
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-/** Available presets, catalogue order (stable for a seed). */
+/** Available presets as they run here (upgrades applied), catalogue order (stable for a seed). Any can be the first
+ * of a fusion (place, time, weather, scene); only those with a portable remix block can be the second. */
 export function pool(ctx: GameContext): Preset[] {
-  return PRESETS.filter((p) => available(ctx, p) && !!p.remix.as && !!p.remix.climax);
+  return catalogue(ctx).filter((p) => available(ctx, p));
 }
+
+const portable = (p: Preset) => !!p.remix.as && !!p.remix.climax;
 
 function chaosPool(ctx: GameContext): string[] {
   if (!ctx.features.chaos) return [];
@@ -79,8 +85,10 @@ export function fuse(ctx: GameContext, seed: number): Fusion | null {
   if (list.length < 2) return null;
   const rng = Rng.from(seed >>> 0, 0x9e1c);
   const a = rng.pick(list);
-  const rest = list.filter((p) => p !== a && p.remix.as !== (a.as ?? ''));
-  const b = rng.pick(rest.length ? rest : list.filter((p) => p !== a));
+  let rest = list.filter((p) => p !== a && portable(p) && p.remix.as !== (a.as ?? ''));
+  if (!rest.length) rest = list.filter((p) => p !== a && portable(p));
+  if (!rest.length) return null;
+  const b = rng.pick(rest);
   const ch = chaosPool(ctx);
   const chaos = ch.length ? rng.weighted(ch, ch.map((_, i) => Math.max(1, ch.length - i))) : '';
   const chaosTitle = chaos ? CHAOS_NAME[chaos] ?? chaos : '';

@@ -1,11 +1,15 @@
 import { CONFIG } from '../../config';
-import type { GameContext } from '../../game/contracts';
+import type { GameContext, WeatherKind } from '../../game/contracts';
 
 /**
  * G13 · The player's own world before a preset changed it: director (mode + frequency), chaos (level + rate), the
  * clock (hour + lock), the weather setting and the road-traffic density. Taken once before the first preset of a
  * chain, restored on a reset, on the next preset (under its warp) and on boot when the last session ended mid-preset.
  * Plain JSON (it is saved).
+ *
+ * The preset's own hour and weather are G10 holds (env `holdClock` / `holdWeather`, owner 'trythis', session-only):
+ * the player's settings (`timeLocked`, `weather`) are not written, except a weather lock on another kind, which beats
+ * every hold and is lifted to auto for the preset (the snapshot gives it back).
  */
 export interface Snapshot {
   director: { mode: string; freq: string } | null;
@@ -14,7 +18,21 @@ export interface Snapshot {
   timeLocked: boolean;
   weather: string;
   traffic: string | null;
+  /** Taken by a build that holds the clock (G10) instead of writing `timeLocked`: the lock is not restored. Snapshots
+   * saved by the first G13 builds (no field) still give `timeLocked` back. */
+  holds?: boolean;
 }
+
+const OWNER = 'trythis';
+
+/** env's G10 side, read duck-typed: `settleWeather` is the hold that jumps at once (asked of T3, see holdWeather). */
+interface EnvHolds {
+  holdClock?(owner: string, on: boolean): void;
+  holdWeather?(owner: string, kind: WeatherKind | null): void;
+  settleWeather?(owner: string, kind: WeatherKind | null): void;
+}
+
+const holds = (ctx: GameContext) => ctx.env as unknown as EnvHolds;
 
 interface DirectorLike {
   readonly mode?: string;
@@ -36,11 +54,13 @@ export function take(ctx: GameContext): Snapshot {
     timeLocked: !!ctx.settings.values.timeLocked,
     weather: String(ctx.settings.values.weather ?? 'auto'),
     traffic: ctx.features.traffic?.density ?? null,
+    holds: true,
   };
 }
 
 /** Put the world back. `hour` = also turn the clock back (only behind a cover: it jumps). */
 export function restore(ctx: GameContext, s: Snapshot, hour: boolean): void {
+  releaseHolds(ctx);
   const d = dir(ctx);
   try {
     if (s.director && d?.setMode && d.mode !== s.director.mode) d.setMode(s.director.mode);
@@ -60,7 +80,7 @@ export function restore(ctx: GameContext, s: Snapshot, hour: boolean): void {
   try {
     const v = ctx.settings.values;
     const patch: Record<string, unknown> = {};
-    if (!!v.timeLocked !== s.timeLocked) patch.timeLocked = s.timeLocked;
+    if (!s.holds && !!v.timeLocked !== s.timeLocked) patch.timeLocked = s.timeLocked; // (old snapshots wrote the lock)
     if (String(v.weather) !== s.weather) patch.weather = s.weather;
     if (Object.keys(patch).length) ctx.settings.set(patch as never);
     if (hour && s.hours !== null && ctx.env.setTime) ctx.env.setTime(s.hours);
@@ -76,32 +96,74 @@ export function restore(ctx: GameContext, s: Snapshot, hour: boolean): void {
 }
 
 /** The `weather` command's words → the setting's kinds. */
-const WEATHER: Record<string, string> = {
+const WEATHER: Record<string, WeatherKind | 'auto'> = {
   clear: 'clear', sunny: 'clear', clouds: 'fewClouds', fewclouds: 'fewClouds', cloudy: 'cloudy', overcast: 'overcast',
   drizzle: 'lightRain', rain: 'heavyRain', storm: 'storm', thunder: 'storm', fog: 'fog', snow: 'snow', auto: 'auto',
 };
 
-export function weatherKind(word: string): string | null {
+export function weatherKind(word: string): WeatherKind | 'auto' | null {
   return WEATHER[word.toLowerCase()] ?? null;
 }
 
-/**
- * Lock the weather to `kind`, blending in `blendS` s instead of env's slower locked blend (the warp lasts ~2 s): env
- * reads CONFIG.env.weather.lockedTransition when the lock changes, so it is lowered for a moment and given back by
- * `releaseBlend` (call it ~1 s later). Returns the value to give back (NaN = nothing changed).
- */
-export function setWeather(ctx: GameContext, kind: string, blendS: number): number {
-  const W = (CONFIG.env as unknown as { weather?: { lockedTransition?: number } }).weather;
-  let prev = NaN;
-  if (W && Number.isFinite(W.lockedTransition) && blendS > 0) {
-    prev = W.lockedTransition!;
-    W.lockedTransition = Math.min(prev, blendS);
-  }
+// ─────────────────────────────── G10 holds ───────────────────────────────
+/** Hold (or release) the clock at the preset's hour: a G10 hold, the player's own `timeLocked` is never written. */
+export function holdClock(ctx: GameContext, on: boolean): void {
   try {
-    if (String(ctx.settings.values.weather) !== kind) ctx.settings.set({ weather: kind as never });
+    holds(ctx).holdClock?.(OWNER, on);
   } catch (err) {
-    console.warn('[trythis] weather failed', err);
+    console.warn('[trythis] clock hold failed', err);
   }
+}
+
+/**
+ * The preset's weather as a G10 hold (behind the warp's cover). The player's own lock (settings) beats every hold, so a
+ * lock on another kind is lifted to auto (the snapshot gives it back). Settled at once when env offers
+ * `settleWeather` (the hold that jumps: no rain carried into a dry scene, and the player's weather back exactly on
+ * release); until then env blends a held kind in over `CONFIG.env.weather.lockedTransition` (8 s, too slow under a
+ * 2 s warp), so that is lowered to `blendS` for a moment: call `releaseBlend` with the returned value ~1 s later
+ * (NaN = nothing to give back). An env without holds: the setting itself, as the first G13 builds did.
+ */
+export function holdWeather(ctx: GameContext, kind: WeatherKind, blendS: number): number {
+  const env = holds(ctx);
+  const own = String(ctx.settings.values.weather ?? 'auto');
+  try {
+    if (!env.holdWeather) {
+      const prev = lowerBlend(blendS);
+      if (own !== kind) ctx.settings.set({ weather: kind as never });
+      return prev;
+    }
+    if (own !== 'auto' && own !== kind) ctx.settings.set({ weather: 'auto' as never });
+    if (env.settleWeather) {
+      env.settleWeather(OWNER, kind);
+      return NaN;
+    }
+    // TODO(G13-b): drop this blend with T3's env.settleWeather (asked)
+    const prev = lowerBlend(blendS);
+    env.holdWeather(OWNER, kind);
+    return prev;
+  } catch (err) {
+    console.warn('[trythis] weather hold failed', err);
+    return NaN;
+  }
+}
+
+/** Both holds off (the clock runs, the weather goes back to the player's / auto; settled back exactly when env can). */
+export function releaseHolds(ctx: GameContext): void {
+  const env = holds(ctx);
+  try {
+    env.holdClock?.(OWNER, false);
+    if (env.settleWeather) env.settleWeather(OWNER, null);
+    else env.holdWeather?.(OWNER, null);
+  } catch (err) {
+    console.warn('[trythis] releasing the holds failed', err);
+  }
+}
+
+function lowerBlend(blendS: number): number {
+  const W = (CONFIG.env as unknown as { weather?: { lockedTransition?: number } }).weather;
+  if (!W || !Number.isFinite(W.lockedTransition) || !(blendS > 0)) return NaN;
+  const prev = W.lockedTransition!;
+  W.lockedTransition = Math.min(prev, blendS);
   return prev;
 }
 

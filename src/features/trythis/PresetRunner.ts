@@ -6,7 +6,7 @@ import { uiSound } from '../../ui/widgets';
 import type { TeleportOpts } from '../teleport/Teleporter';
 import { TRY } from './config';
 import { Countdown } from './Countdown';
-import { releaseBlend, restore, setWeather, take, weatherKind, type Snapshot } from './snapshot';
+import { holdClock, holdWeather, releaseBlend, releaseHolds, restore, take, weatherKind, type Snapshot } from './snapshot';
 
 /** A preset (or a remix) resolved for one run: every part is a gca script of the command language. */
 export interface RunSpec {
@@ -51,7 +51,8 @@ const _h = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 
 
 /**
  * G13 · Runs one preset: warp (G02 cover; the preset's hooks are armed for whichever command warps) → under the cover:
- * the previous preset's settings back, a clean slate, time + weather (clock locked lockS) → you are placed → the scene
+ * the previous preset's settings back, a clean slate, time + weather (G10 holds: the clock held lockS, the weather
+ * held until the world is given back; the player's own settings untouched) → you are placed → the scene
  * and your machine set up out of sight → reveal → 3-2-1 (DOM, the world in slow motion so things settle, input
  * blocked; Esc / pad B / ✕ cancels) → GO: control, the director on for it, then the hidden escalation (climax after
  * escalateAfter s without input, or forceAfter s with nothing big). The settings snapshot (the player's own world)
@@ -218,14 +219,14 @@ export class PresetRunner {
     if (TRY.cleanSlate) for (const c of ['target off', 'meteors cancel', 'chaos stop', 'strike cancel', 'despawn all']) this.execLine(c, true);
     if (s.time !== undefined && ctx.env.setTime) {
       ctx.env.setTime(s.time);
-      if (!ctx.settings.values.timeLocked) ctx.settings.set({ timeLocked: true });
+      holdClock(ctx, true); // G10 hold: the preset's hour for lockS, then the clock runs on from it
       this.lockT = Math.max(1, Number(TRY.lockS) || 60);
     }
     const wk = s.weather ? weatherKind(s.weather) : null;
-    if (wk) {
+    if (wk && wk !== 'auto') {
       releaseBlend(this.blendPrev);
-      this.blendPrev = setWeather(ctx, wk, Number(TRY.weatherSnapS) || 0.6);
-      this.blendT = 1.5;
+      this.blendPrev = holdWeather(ctx, wk, Number(TRY.weatherSnapS) || 0.6);
+      this.blendT = Number.isFinite(this.blendPrev) ? 1.5 : -1;
     }
     this.applied = true;
     this.appliedNow = true;
@@ -296,8 +297,8 @@ export class PresetRunner {
     }
     if (this.lockT >= 0 && ctx.game.state === 'driving') {
       this.lockT -= dt;
-      // the clock runs on from the preset's hour (unless the player had locked it)
-      if (this.lockT < 0 && this.snap && !this.snap.timeLocked && ctx.settings.values.timeLocked) ctx.settings.set({ timeLocked: false });
+      // the clock runs on from the preset's hour (the player's own lock, if any, keeps it still)
+      if (this.lockT < 0) holdClock(ctx, false);
     }
     if (this.rampT >= 0) {
       this.rampT += dt;
@@ -655,6 +656,8 @@ export class PresetRunner {
     for (const off of this.offs) off();
     this.offs.length = 0;
     releaseBlend(this.blendPrev);
+    this.blendPrev = NaN;
+    if (this.applied) releaseHolds(this.ctx); // the saved snapshot gives the rest back on the next boot
     this.view?.dispose();
     this.view = null;
   }
