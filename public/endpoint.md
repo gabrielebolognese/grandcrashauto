@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 616 · 2026-12-17
+Endpoint version: 617 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1902,6 +1902,43 @@ Filmable scene (forest at sunset, wind-driven front, then a whirl):
 `sunset; weather clear; biome go forest car; wait 3; burn wind 10; burn ahead 120 r 40; wait 25; burn whirl; wait 15`
 Night city block: `night; teleport city.downtown; wait 2; burn ahead 60 r 20; wait 30` (facades burn, smoke glows).
 Wall of fire racing across wheat: `farms go; wait 3; burn wind 12; burn line 250 ahead 90; wait 20`.
+
+### D06 · Glass everywhere
+
+Every window of every building can break, and stays broken. Shop fronts burst into the street, office towers lose their
+windows floor by floor, glass towers pour **glass waterfalls** down their faces. A broken window is a black jagged hole
+with teeth of glass left in the frame; at night the holes of lit offices keep a faint warm glow, so a wrecked skyline
+still sparkles.
+
+- **Blasts pop windows at the speed of sound.** An explosion breaks windows out to 2.5 × its radius (near ones
+  certainly, far ones less and less often), each one when the shock front reaches it (d / 340 m/s): a big blast in
+  downtown makes a ring of popping windows racing outward building after building, the tinkling arriving with it. Slow-mo
+  slows the wave too.
+- **Bullets, crashes, punches** break the windows within 1.5 m of the hit; beams along their length; falling buildings
+  and debris the windows they crush; quakes 10 % of the windows of tall buildings per shake; fires now and then.
+- **Glass waterfalls**: break 4+ curtain-wall panes of a glass tower within a second and a sheet of shards pours down
+  its face for 2 s, glinting, and lands as a glitter carpet on the pavement.
+- Shop fronts throw the most glass (40 shards), curtain panes 30, windows 14; every 8th window also drops a real glass
+  wedge you can drive over. Glass sounds: up to 12 per second, nearest first.
+- Buildings blown open (D02 live chunks) take over their windows. Caps (low / medium / high): 600 / 1,500 / 4,096
+  holes (the oldest far ones heal), 1 / 2 / 4 waterfalls at once. **Tab ▸ World ▸ Restore destruction**
+  (`damage restore`) makes every window whole again.
+- God menu: **Tab ▸ World ▸ Destruction ▸ Shatter wave** (= `glass wave r 500`).
+
+Commands (`glass …` and `windows …` are the same; plain `glass` / `glass here` stay the storm realm's glass scars):
+- `glass wave r 400` — a speed-of-sound shatter wave from the camera's ground point · `glass wave at 120 -300 r 300`
+  (absolute X Z) · options `speed 340`, `chance 1`.
+- `glass shoot` — breaks the windows under the crosshair (3 m, `r 5` for more) · `glass blast r 30` — a shatter
+  sphere at the crosshair.
+- `glass stats` — `broken`, holes drawn, pending, waterfalls (also `gca.json().features.glass`).
+- `glass restore` — every window whole again (windows only).
+
+Other features call `ctx.glass?.shatterSphere(center, radius, { speed })` (shock fronts, sonic booms, dashes),
+`registerPanes` (greenhouses, bus shelters, glass bridges: drawn and broken by glass) and `shardBurst` (crystals).
+
+Filmable scene: `night; teleport city.downtown; wait 2; slowmo 0.5; glass wave r 500; wait 6` — the skyline pops
+outward in a ring, warm glowing holes left behind. Waterfall: `teleport city.downtown; wait 2; glass blast r 25`
+aimed high at a glass tower.
 
 ### D07 · Controlled demolition
 
@@ -8018,6 +8055,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v617 · 2026-12-17:** Explosions now pop building windows at the speed of sound (a ring of breaking glass racing outward), bullets and crashes break the windows they hit, glass towers pour glass waterfalls, and broken windows stay as jagged holes that glow warm at night. Try Tab ▸ World ▸ Destruction ▸ Shatter wave, or 'night; teleport city.downtown; glass wave r 500'.
 
 - **v616 · 2026-12-17:** Water on fire now boils off in a white steam plume with a hiss, and it also cancels a crater's pending cook-offs. Try it: blast huge ahead 120, then blast douse ahead 120 r 60 (R06 fire trucks do this on their own). Police light bars can now borrow a spare fx light at night.
 

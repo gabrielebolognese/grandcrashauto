@@ -307,6 +307,8 @@ function stormCommand(args: string[], ctx: GameContext): string {
 }
 
 function glassCommand(w: string[], ctx: GameContext): string {
+  // T6 hook (D06): `glass wave|shoot|blast|stats|restore` are the window-breaking verbs of src/features/glass
+  if (ctx.glass && ['wave', 'shoot', 'blast', 'stats', 'restore', 'reset', 'clear'].includes(w[0] ?? '')) return ctx.glass.command(w);
   const s = sys;
   if (!s) return 'error: the storm realm is not running';
   if (w[0] === 'here' || w[0] === 'fuse') {
@@ -557,7 +559,7 @@ registerAimProvider((ax, az) => {
   if (lt && len2(lt.ax - ax, lt.az - az) < lt.H * 0.3) return lt.y + lt.H * 0.6;
   return null;
 }, NAME);
-registerAgentCommand('glass', (a, _r, ctx) => glassCommand(a, ctx), 'glass [here] · the glass scars superbolts fused into the storm realm (nearest first), or fuse one next to you', { feature: NAME });
+registerAgentCommand('glass', (a, _r, ctx) => glassCommand(a, ctx), 'glass [here] · the glass scars superbolts fused into the storm realm (nearest first), or fuse one next to you · glass wave|shoot|blast|stats|restore = D06 windows (see windows)', { feature: NAME });
 registerAgentState(NAME, () => (sys ? sys.status() : null));
 
 // ─────────────────────────────── places ───────────────────────────────

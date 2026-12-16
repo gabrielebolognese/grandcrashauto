@@ -235,6 +235,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `LiveBuilding.subject`, an Object3D under the main chunk root at the falling block's top) + impact beat on
     buildingDown / `stackLanded`. `city blast|collapse|activate ahead` = building in the middle of the view.
 
+- **D06 glass everywhere** `src/features/glass/` → `ctx.glass` (IGlass in `types.ts`: shatterSphere / shatterAt /
+  registerPanes / shardBurst / restore / stats; event `glass.waterfall`). Config `CONFIG.features.glass`.
+  - `WindowMath.ts` = TS MIRROR of the facade shader's window layout (world/render/materials.ts `createFacadeMaterial`):
+    `FaceLayout.set(section, face)` (faces 0 +Z · 1 +X · 2 −Z · 3 −X, u/v as the vertex shader), `rect(idx)` (inner
+    glass rect; hotel band / house + garage doors excluded), `forCells` (cells in a disc only), `toFace/fromFace`.
+    If T5 changes the shader's grid constants, change them here too.
+  - `GlassSystem.ts`: two-level schedule on GAME time, ABSOLUTE positions (no shift handler): shatterSphere →
+    `cityDamage.forEachSection` → one FACE record per reached face (t = closest point / speed) → when due, the face's
+    cells in the sphere → WINDOW records at d / 340 (`TimedQueue.ts` min-heaps, faces ≤ 48/frame, windows ≤ 140/frame).
+    Broken state = per-lot per-section bitsets (lotKey = setIdx·2³² + lotId+2³¹). Break = `HoleMesh` slot (ONE
+    InstancedMesh, MeshBasic + jagged-hole shader, night glow × uNight × lit), fx.glassShards (≤ 60 bursts/frame,
+    scaled when a wave breaks > 60/frame), a D01 glass wedge every 8th (< 220 m), nearest `glassBreak` ≤ 12/s (fx also
+    adds 34 shards for it). Over the cap: `reclaim` frees the oldest far holes (their bits clear = whole again).
+    Curtain panes: `trackPane` (≥ 4 panes of one face in 1 s, ≥ 12 m tall) → `updateFalls` (fx.glassShards strips
+    between the descending front and the break line, 2 s) + `craters.mark(..., 'glitter')`.
+  - Rules (`onHit` on `damage.hit`): explosion 2.5 r quad falloff at 340 m/s · impact/bullet 1.5 m now · crush r at
+    80 m/s 85 % · beam ≤ 17 spheres along its length · shake 10 % of sections taller than 30 m · fire 6 % now and then.
+  - D02 hand-off: `citydamage.activated` → the lot's holes go + `liveLots` (deleted when forEachSection reports it
+    standing again). `damage.restored` → all (or near the partial restore).
+  - Panes (`registerPanes`): ABSOLUTE copies, `PaneMesh` (ONE instanced glossy quad set for `render: true`, slot
+    ranges reused), broken through the window queue (kind 3, lot = group id). Nobody registers panes yet.
+  - Command: `glass` belongs to biome-storm (glass scars) → marked T6 hook in `biome-storm/index.ts glassCommand`
+    routes `wave|shoot|blast|stats|restore` to `ctx.glass.command`; mine is `windows …` (same verbs). God item World ▸
+    Destruction ▸ Shatter wave, Codex D06, agent state `glass`, endpoint `public/endpoint/features/D06.md`.
+
 - **V03 trucks** `src/features/trucks/` → `ctx.trucks` (ITrucks in TruckSystem.ts; events `trucks.jackknife|unhitch|spill`).
   - PlayerVehicle N-wheel (`MAX_WHEELS` 12, `nW` = dims.wheelPositions.length, 2 per axle, left first): per-wheel roles
     `steerK / frontW / hbW / radiusK / axleDrive` from the def's axles (`setupWheels`; hero cars = the old FL FR / RL RR
@@ -689,6 +714,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
 
 ## Follow-ups
+- D06 NEVER SEEN IN A BROWSER (no smoke run). First look: `night; teleport city.downtown; wait 2; slowmo 0.5; glass
+  wave r 500; wait 6` (ring speed, hole look / teeth, night glow, alignment on a deco facade zoomed in: holes must sit on
+  the window frames), `glass blast r 25` at a glass tower (waterfall), X next to a shop front (storefront burst).
+  Tune `CONFIG.features.glass`. Asks to send when useful: S03 greenhouses / bus shelters / R02 glass bridges / S04
+  showroom fronts → `ctx.glass?.registerPanes`; B13 crystals → `shardBurst`; F02 / F15 / H01 → `shatterSphere`.
 - **R03: NEVER SEEN IN A BROWSER** (the one smoke run booted clean with no rails errors, but its boot link fired
   `train go` before the survey finished, so nothing was filmed; `ensureLines()` fixes that). First live look: `train go;
   wait 3; train spawn freight cars 24 speed 110; wait 1; train block 600; cam orbit; wait 22` (derail pile-up, tank
