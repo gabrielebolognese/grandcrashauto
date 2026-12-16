@@ -167,6 +167,8 @@ export const FERRY: ShipDesign = {
     { name: 'superFwd', kind: 'super' },
     { name: 'funnelL', kind: 'funnel', massW: 0.25 },
     { name: 'funnelR', kind: 'funnel', massW: 0.25 },
+    // SH03: the lifeboats (hidden while the instanced ones are lowered)
+    { name: 'boats', kind: 'misc', massW: 0.03 },
   ],
   build(k: ShipKit) {
     const L = 186;
@@ -233,12 +235,13 @@ export const FERRY: ShipDesign = {
     for (const s of [1, -1]) {
       for (let i = 0; i < 4; i++) {
         const z = -40 + i * 12;
-        k.part(z < 0 ? 'superAft' : 'superFwd');
+        k.part('boats');
         if (k.lod === 2) {
           if (i === 0) k.box(s * 13.9, y0 + H + 1.3, -22, 0.9, 1.0, 22, P.orange);
           continue;
         }
         lifeboat(k, s * 13.9, y0 + H + 1.3, z, 9, 1.4, P.orange, P.white);
+        k.part(z < 0 ? 'superAft' : 'superFwd');
         if (k.at(0)) for (const dz of [-3, 3]) k.box(s * 13.2, y0 + H + 2.4, z + dz, 0.9, 0.12, 0.12, P.steel);
       }
     }

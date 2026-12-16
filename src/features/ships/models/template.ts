@@ -77,6 +77,9 @@ export interface ShipTemplate {
   rudders: THREE.Vector3[];
   funnels: THREE.Vector3[];
   boards: THREE.Vector3[];
+  /** SH03: lifeboats in davits (root space): position, length, radius; `boatsPart` = their part (−1 = none) */
+  boats: { p: THREE.Vector3; l: number; r: number }[];
+  boatsPart: number;
   helm: THREE.Vector3;
   bowThruster: THREE.Vector3 | null;
   regions: { name: string; center: THREE.Vector3; half: THREE.Vector3 }[];
@@ -263,6 +266,8 @@ export function buildShipTemplate(type: ShipTypeId): ShipTemplate {
     rudders: k0.rudders.map(R),
     funnels: k0.funnels.map(R),
     boards: k0.boards.map(R),
+    boats: k0.boats.map((b) => ({ p: new THREE.Vector3(b.x, b.y, b.z).sub(com), l: b.l, r: b.r })),
+    boatsPart: parts.findIndex((p) => p.name === 'boats'),
     helm: R(k0.helm),
     bowThruster: k0.bowThruster ? R(k0.bowThruster) : null,
     regions: k0.regions.map((r) => ({ name: r.name, center: new THREE.Vector3(r.c[0], r.c[1], r.c[2]).sub(com), half: new THREE.Vector3(r.h[0], r.h[1], r.h[2]) })),

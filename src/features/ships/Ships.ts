@@ -214,6 +214,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
   private perfFrame = -1;
   /** split pieces alive (cap flicker) */
   private caps = 0;
+  /** SH03: lanes owed a ship (a traffic ship sank there): refill at `at` (traffic clock) */
+  private laneRefill: { lane: string; at: number }[] = [];
   /** hulls that broke on a hard landing this frame (split after the ship loop) */
   private breakQ: string[] = [];
   private capT = 0;
@@ -499,6 +501,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
 
   private remove(r: ShipRec): void {
     if (r.dead) return;
+    // SH03: a traffic ship that sank / broke is replaced on its lane after laneRefillS (out of view)
+    if (!r.spawned && !r.root && r.laneHome && (r.kind === 'wreck' || r.sunkEv)) this.laneRefill.push({ lane: r.laneHome, at: this.clock + SHIPS_CFG.laneRefillS });
     r.hold?.end();
     this.stopFires(r);
     this.demote(r);
@@ -908,11 +912,49 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.manageRams();
     this.manageAI();
     this.manageFree(cax, caz);
+    this.refillLanes(cax, caz);
     const reach = (phone ? SHIPS_CFG.radiusPhone : SHIPS_CFG.radius) + 3000;
     for (let i = this.recs.length - 1; i >= 0; i--) {
       const r = this.recs[i];
       if (r.spawned || r.rail || r.helm || r.laneId || r.ancId || r.dead || r.dist < reach) continue;
       this.remove(r);
+    }
+  }
+
+  /** SH03: traffic ships that sank come back on their lane after laneRefillS, at a free phase out of view (≥ 2.5 km). */
+  private refillLanes(cax: number, caz: number): void {
+    const q = this.laneRefill;
+    for (let i = q.length - 1; i >= 0; i--) {
+      const e = q[i];
+      if (e.at > this.clock) continue;
+      const lane = this.lanes.lanes.get(e.lane);
+      const list = this.laneRecs.get(e.lane);
+      if (!lane || !list || SHIPS_CFG.traffic === 0) {
+        q.splice(i, 1);
+        continue;
+      }
+      const plan = planLane(lane, SHIPS_CFG.traffic);
+      if (!plan || list.length >= plan.phases.length) {
+        q.splice(i, 1);
+        continue;
+      }
+      let done = false;
+      for (const ph of plan.phases) {
+        const s = ph + plan.speed * this.clock;
+        loopPos(plan.loop, s, PP);
+        const busy = list.some((o) => (o.ax - PP.x) ** 2 + (o.az - PP.z) ** 2 < 400 * 400);
+        if (busy || (PP.x - cax) ** 2 + (PP.z - caz) ** 2 < 2500 * 2500) continue;
+        const r = this.newRec(plan.type, PP.x, PP.z, PP.yaw, CONFIG.world.waterLevel, 'lane', plan.speed);
+        r.loop = plan.loop;
+        r.s = s;
+        r.vCruise = plan.speed;
+        r.laneId = e.lane;
+        list.push(r);
+        done = true;
+        break;
+      }
+      if (done) q.splice(i, 1);
+      else e.at = this.clock + 10;
     }
   }
 

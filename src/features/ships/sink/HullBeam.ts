@@ -80,6 +80,24 @@ export class HullBeam {
     for (let j = 0; j < this.nj; j++) if (Math.abs(this.zj[j] - z) <= Math.max(0.25 * B, 6)) this.weak[j] = Math.min(this.weak[j], SHIPS_CFG.weakBlast);
   }
 
+  /**
+   * Where a hull past the trim failsafe lets go: its most loaded joint when that one is near its limit, else the joint
+   * nearest midships (a long stern half keeps air enough to stand up and hang before it goes).
+   */
+  snapJoint(): number {
+    if (this.worst >= 0 && this.worstRatio > 0.9) return this.worst;
+    let best = -1;
+    let bd = Infinity;
+    for (let j = 0; j < this.nj; j++) {
+      const d = Math.abs(this.u[j] - 0.5);
+      if (d < bd) {
+        bd = d;
+        best = j;
+      }
+    }
+    return best;
+  }
+
   /** The joint nearest a root z (−1 = none). */
   nearest(z: number): number {
     let best = -1;

@@ -87,7 +87,7 @@ export class Flooding {
   readonly binS: Int16Array;
   readonly vshare: Float32Array;
   /** Σ capacity, Σ water (m³) */
-  readonly capAll: number;
+  capAll: number;
   waterAll = 0;
   /** Σ free-surface inertia (m⁴) of the partly filled compartments (GM loss = fsI / ∇) */
   fsI = 0;
@@ -96,8 +96,14 @@ export class Flooding {
   private holedAll = 0;
   /** inflow of the last step (m³/s of game time, × sinkSpeed) */
   inflow = 0;
+  /** torn faces open progressively (× their hole area: the stern sequence starts it low) */
+  openK = 1;
 
-  constructor(tpl: ShipTemplate, st: FloodStations, parts: readonly number[]) {
+  /** a broken piece: its torn internal bulkheads leak (low crests, faster spill) */
+  readonly leaky: boolean;
+
+  constructor(tpl: ShipTemplate, st: FloodStations, parts: readonly number[], leaky = false) {
+    this.leaky = leaky;
     const n = st.n;
     const secs = parts.filter((k) => !!tpl.parts[k] && (tpl.parts[k].kind === 'hull' || tpl.parts[k].kind === 'cargo')).sort((a, b) => tpl.parts[a].z0 - tpl.parts[b].z0);
     // station bin extents (root z)
@@ -213,7 +219,7 @@ export class Flooding {
       const z0 = lo[b0];
       const z1 = hi[b1 - 1];
       const wl = st.wl;
-      const bh = Math.max(keel + 0.3 * (deck - keel), Math.min(deck, wl + 0.75 * (deck - wl)));
+      const bh = leaky ? keel + SHIPS_CFG.pieceCrest * (deck - keel) : Math.max(keel + 0.3 * (deck - keel), Math.min(deck, wl + 0.75 * (deck - wl)));
       for (let k = 0; k < 2; k++) {
         const c = u * 2 + k;
         this.side[c] = k === 0 ? 1 : -1;
@@ -305,6 +311,13 @@ export class Flooding {
     for (const i of [c, this.other[c]]) {
       if (i < 0) continue;
       const H = Math.max(0.5, this.deck[i] - this.keel[i]);
+      // torn open: the machinery / cabins there are wreckage, the section holds water fully
+      if (this.perm[i] < 1) {
+        const raw = this.cap[i] / this.perm[i];
+        this.capAll += raw - this.cap[i];
+        this.perm[i] = 1;
+        this.cap[i] = raw;
+      }
       this.open[i] = 1;
       this.hole[i] += this.hb[i] * H * k;
       this.holedAll++;
@@ -354,7 +367,7 @@ export class Flooding {
     const sink = C.sinkSpeed;
     const k = dt * sink;
     const dfW = C.downflood;
-    const spillW = C.spillOpen;
+    const spillW = C.spillOpen * (this.leaky ? C.pieceSpill : 1);
     const r0 = R[0], r1 = R[1], r2 = R[2], r3 = R[3], r4 = R[4], r5 = R[5], r6 = R[6], r7 = R[7], r8 = R[8];
     let inflow = 0;
     let holed = 0;
@@ -384,7 +397,7 @@ export class Flooding {
       const seaC = sea.seaAt(zm, tx + r0 * xm + r1 * ym + r2 * zm, tz + r6 * xm + r7 * ym + r8 * zm);
       let q = 0;
       // holes (Torricelli), both ways
-      const A = this.hole[c];
+      const A = this.hole[c] * (this.open[c] ? this.openK : 1);
       if (A > 0) {
         holed++;
         const hx = this.hx[c];
@@ -405,7 +418,7 @@ export class Flooding {
       if (still === still && w < cap) {
         const dmin = ty + (rx < 0 ? rx : 0) + rd + (ra < rb ? ra : rb);
         const sill = level > dmin ? level : dmin;
-        if (still > sill + 0.2) {
+        if (still > sill + C.downfloodSill) {
           const h = still - sill;
           q += 1.7 * dfW * this.len[c] * h * Math.sqrt(h);
           down = true;
@@ -437,13 +450,28 @@ export class Flooding {
           crest = ty + (rx < 0 ? rx : 0) + rh + r5 * zj;
           wLen = this.hb[c];
         } else {
+          // the centreline bulkhead runs up to the deck (one-sided flooding stays one-sided: she lists, then rolls)
           const ra = r5 * this.z0[c];
           const rb = r5 * this.z1[c];
-          crest = ty + rh + (ra < rb ? ra : rb);
+          crest = ty + r4 * (this.leaky ? this.bh[c] : this.deck[c]) + (ra < rb ? ra : rb);
           wLen = this.len[c];
         }
         const L = this.lvl[c];
         const Ln = this.lvl[nb];
+        if (j === 2 && L > Ln + 0.05 && !this.leaky) {
+          // cross-flooding ducts through the centreline bulkhead: a slow pipe that evens the sides out
+          const room0 = this.cap[nb] - this.water[nb];
+          if (room0 > 0) {
+            const A = C.crossDuct * Math.cbrt(this.cap[c] * this.cap[c]);
+            let mv = 0.6 * A * Math.sqrt(2 * g * (L - Ln)) * k;
+            const lim = Math.min(this.water[c] * 0.25, room0, (this.water[c] - this.water[nb]) * 0.5);
+            if (mv > lim) mv = lim;
+            if (mv > 0) {
+              this.water[c] -= mv;
+              this.water[nb] += mv;
+            }
+          }
+        }
         if (L <= crest || L <= Ln + 0.01) continue;
         const h = L - (crest > Ln ? crest : Ln);
         const room = this.cap[nb] - this.water[nb];

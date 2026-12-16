@@ -22,6 +22,8 @@ export const LINER: ShipDesign = {
     { name: 'super4', kind: 'super' },
     { name: 'funnel', kind: 'funnel', massW: 0.3 },
     { name: 'slide', kind: 'misc', massW: 0.05 },
+    // SH03: the tenders (hidden while the instanced ones are lowered)
+    { name: 'boats', kind: 'misc', massW: 0.03 },
   ],
   build(k: ShipKit) {
     const L = 300;
@@ -97,12 +99,13 @@ export const LINER: ShipDesign = {
     for (const s of [1, -1]) {
       for (let i = 0; i < 10; i++) {
         const z = -95 + i * 17;
-        k.part(z < -6 ? 'super1' : 'super2');
+        k.part('boats');
         if (k.lod === 2) {
           if (i === 0) k.box(s * 17.4, y0 + 3.2, -19, 1.5, 1.3, 85, P.orange);
           continue;
         }
         lifeboat(k, s * 17.4, y0 + 3.2, z, 11, 1.65, P.orange, P.white);
+        k.part(z < -6 ? 'super1' : 'super2');
         if (k.at(0)) for (const dz of [-4, 4]) k.box(s * 16.4, y0 + 4.8, z + dz, 1.1, 0.14, 0.14, P.steel);
       }
     }

@@ -7,6 +7,8 @@ import type { ShipFloat } from '../ShipFloat';
 import type { ShipRec, ShipsSystem } from '../Ships';
 import type { Flooding } from './Flooding';
 import { HullBeam } from './HullBeam';
+import { Lifeboats } from './Lifeboats';
+import { Crowd } from './People';
 import { OilSpill } from './OilSpill';
 import { splitSetPiece } from './ShipBreakup';
 import { ShipDamage } from './ShipDamage';
@@ -116,6 +118,8 @@ export class SinkSystem {
   readonly sound: SinkSound;
   readonly whirl: Whirlpool;
   readonly oil: OilSpill;
+  readonly boats: Lifeboats;
+  readonly crowd: Crowd;
   private clock = 0;
   private readonly timers: { t: number; fn: () => void }[] = [];
   readonly counts = { groans: 0, breaks: 0, sunk: 0, whirlpools: 0, fires: 0, slicks: 0, jumpers: 0, boats: 0, boilers: 0 };
@@ -127,6 +131,8 @@ export class SinkSystem {
     this.sound = new SinkSound(ctx);
     this.whirl = new Whirlpool(ctx);
     this.oil = new OilSpill(ctx);
+    this.boats = new Lifeboats(ctx, this.whirl);
+    this.crowd = new Crowd(ctx);
     this.dmg = new ShipDamage(ctx, sys, this);
   }
 
@@ -138,11 +144,25 @@ export class SinkSystem {
     } catch (err) {
       console.warn('[ships] whirlpool init failed', err);
     }
-    this.ctx.events.on('originShift', ({ delta }) => this.whirl.shift(delta.x, delta.z));
+    const mat = this.sys.factory?.cargoMat;
+    if (mat) {
+      try {
+        this.boats.init(mat);
+      } catch (err) {
+        console.warn('[ships] lifeboats init failed', err);
+      }
+    }
+    this.ctx.events.on('originShift', ({ delta }) => {
+      this.whirl.shift(delta.x, delta.z);
+      this.boats.shift(delta.x, delta.z);
+      this.crowd.shift(delta.x, delta.z);
+    });
   }
 
   dispose(): void {
     this.whirl.dispose();
+    this.boats.dispose();
+    this.crowd.dispose();
     this.timers.length = 0;
   }
 
@@ -305,10 +325,12 @@ export class SinkSystem {
     void type;
   }
 
-  /** R: whirlpools, slicks (fx.clearAll puts the fires out) and pending blasts go. */
+  /** R: whirlpools, slicks (fx.clearAll puts the fires out), lifeboats, the crowd and pending blasts go. */
   clearAll(): void {
     this.whirl.clear();
     this.oil.clear();
+    this.boats.clear();
+    this.crowd.detach();
     this.timers.length = 0;
   }
 
@@ -328,7 +350,11 @@ export class SinkSystem {
     }
     this.oil.update(dt);
     this.whirl.update(dt);
+    this.boats.update(dt);
     const recs = this.sys.recs;
+    let crowdR: ShipRec | null = null;
+    let crowdD = Infinity;
+    const cam = ctx.engine.camera.position;
     for (let i = 0; i < recs.length; i++) {
       const r = recs[i];
       if (r.dead) continue;
@@ -352,8 +378,52 @@ export class SinkSystem {
       this.oilStep(r, st, f, dt);
       this.lights(r, st, f, dt);
       if (st.slamT > 0) this.slam(r, st, f, dt);
+      // lifeboats: ABANDON SHIP, 30 % flooded, a heavy list / trim
+      const listDeg = f.roll * DEG;
+      if (st.boats === 0 && (st.abandon || f.floodFrac >= SHIPS_CFG.boatsAt || Math.abs(listDeg) > 12 || trim > 8 || st.split)) {
+        st.boats = this.boats.launch(r) ? 1 : 2;
+        if (st.boats === 1) this.counts.boats++;
+      }
+      // the deck crowd goes to the nearest sinking big ship in view
+      if ((f.floodFrac > 0.03 || st.abandon || st.split) && f.under < -2 && SHIP_SPECS[r.type].L >= 60) {
+        const d = rail.visual.root.position.distanceTo(cam) - SHIP_SPECS[r.type].L;
+        if (d < 900 && d < crowdD) {
+          crowdD = d;
+          crowdR = r;
+        }
+      }
     }
+    this.crowdStep(dt, crowdR);
     ctx.perf.end(this.perf);
+  }
+
+  /** The deck crowd: attach to the chosen ship, run uphill, jump. */
+  private crowdStep(dt: number, r: ShipRec | null): void {
+    const c = this.crowd;
+    if (!r) {
+      if (c.rec && (c.rec.dead || !c.rec.rail)) c.detach();
+      else if (c.rec) {
+        // keep falling people going after she slid under / left the view
+        c.update(dt, 0, 0, false);
+      }
+      return;
+    }
+    if (c.rec !== r) {
+      // a piece of the same hull keeps the crowd it had
+      if (!c.rec || (c.rec.root || c.rec.id) !== (r.root || r.id) || c.rec.dead) c.attach(r);
+    }
+    const st = r.sink;
+    const f = r.rail?.float;
+    if (!st || !f) return;
+    const list = f.roll * DEG;
+    const trim = -f.pitch * DEG;
+    const jump = Math.abs(list) > SHIPS_CFG.jumpListDeg || st.split || (st.abandon && st.age > 3) || trim > 10;
+    const before = c.jumped;
+    c.update(dt, list, trim, jump);
+    if (c.jumped !== before) {
+      st.jumped += c.jumped - before;
+      this.counts.jumpers += c.jumped - before;
+    }
   }
 
   /** The hull girder: groans, creaks, the snap. true = it split (the record's rail changed). */
@@ -400,7 +470,7 @@ export class SinkSystem {
       this.sound.creak(_w, k);
     }
     // the Titanic moment: a flooding hull past breakTrimDeg lets go at its most loaded joint
-    if (brk < 0 && trim > C.breakTrimDeg && f.floodFrac > 0.05) brk = j >= 0 ? j : beam.nearest(0);
+    if (brk < 0 && trim > C.breakTrimDeg && f.floodFrac > 0.05) brk = beam.snapJoint();
     if (brk < 0) return false;
     const pieces = this.sys.split(r.id, beam.u[brk]);
     return !!pieces;
@@ -598,7 +668,7 @@ export class SinkSystem {
   }
 
   /** SH03 block of the agent state for one ship. */
-  info(r: ShipRec): { flooded: number; trim: number; list: number; listSide: string; gm: number; beam: number; pieces: number; sinking: boolean; burning: number; whirlpool: string; splitTrim: number | null } | null {
+  info(r: ShipRec): { flooded: number; trim: number; list: number; listSide: string; gm: number; beam: number; pieces: number; sinking: boolean; burning: number; whirlpool: string; splitTrim: number | null; boats: number; jumped: number } | null {
     const f = r.rail?.float;
     const st = r.sink;
     if (!f) return null;
@@ -621,6 +691,8 @@ export class SinkSystem {
       burning,
       whirlpool: wp ? `${Math.round(wp.d)} m off (r ${Math.round(wp.R)} m, ${Math.round(wp.t)} s)` : 'none',
       splitTrim: st && st.splitTrim === st.splitTrim ? Math.round(st.splitTrim * 10) / 10 : null,
+      boats: this.boats.out,
+      jumped: st?.jumped ?? 0,
     };
   }
 }

@@ -133,6 +133,13 @@ export class ShipFloat implements FloodSea {
   readonly flood: Float32Array;
   /** SH03: the watertight compartments of this body */
   readonly fl: Flooding;
+  /** SH03 pieces: +1 = the torn end is at the bow side (a stern piece), −1 = at the stern side (a bow piece), 0 = whole */
+  readonly openEnd: number;
+  /** SH03 stern sequence (big stern pieces): seconds since the break, when the hang ends (s) */
+  seqT = 0;
+  hangEnd = 0;
+  /** the stern sequence's phase: 0 none · 1 falls back · 2 rises · 3 hangs · 4 slides under */
+  phase = 0;
   /** structure mass per station (kg, real): the hull beam's weight curve */
   readonly wm: Float32Array;
   /** transverse metacentric radius BM (m, design waterline) and the deck-edge immersion angle (rad) */
@@ -369,8 +376,21 @@ export class ShipFloat implements FloodSea {
     this.vTop = spec.topSpeed / 3.6;
     this.a0 = (0.9 * this.vTop) / Math.max(2, dsp?.a ?? 60);
     // SH03: compartments (port / starboard per hull section); torn ends flood through the open face
-    this.fl = new Flooding(tpl, this, parts);
+    this.fl = new Flooding(tpl, this, parts, !!piece);
     if (piece) for (const zo of piece.open) this.fl.openFace(zo, C.openFace);
+    {
+      let oe = 0;
+      if (piece && piece.open.length) {
+        const zc = (this.z[0] + this.z[nb - 1]) / 2;
+        for (const zo of piece.open) oe += zo > zc ? 1 : -1;
+      }
+      this.openEnd = Math.sign(oe);
+      if (this.openEnd > 0 && spec.L >= C.sternSeqMinL) {
+        this.phase = 1;
+        this.hangEnd = C.sternFallS + C.sternRiseS + C.hangMinS + Math.random() * (C.hangMaxS - C.hangMinS);
+        this.fl.openK = 0.12;
+      }
+    }
     // structure weight curve: every part's mass over the stations under it (the hull beam)
     {
       const lo = (b: number) => (b > 0 ? (this.z[b - 1] + this.z[b]) / 2 : this.z[b] - (nb > 1 ? (this.z[1] - this.z[0]) / 2 : 1));
@@ -643,8 +663,9 @@ export class ShipFloat implements FloodSea {
     for (let c = 0; c < fl.nc; c++) {
       const w = fl.water[c];
       if (w <= 0) continue;
+      // at the c.o.m. height like the buoyancy (GM does the stability; a low point would act as a pendulum keel)
       const lx = fl.side[c] * fl.hb[c] * 0.5;
-      const ly = fl.keel[c] + (fl.deck[c] - fl.keel[c]) * fl.fill[c] * 0.5;
+      const ly = cy;
       const lz = fl.zc[c];
       addF(tx + R[0] * lx + R[1] * ly + R[2] * lz, ty + R[3] * lx + R[4] * ly + R[5] * lz, tz + R[6] * lx + R[7] * ly + R[8] * lz, 0, -this.K * w * ps, 0);
     }
@@ -711,6 +732,55 @@ export class ShipFloat implements FloodSea {
       QX += I.z * aR * fwx + I.x * aP * rtx + I.y * aY * upx;
       QY += I.z * aR * fwy + I.x * aP * rty + I.y * aY * upy;
       QZ += I.z * aR * fwz + I.x * aP * rtz + I.y * aY * upz;
+    }
+    // ── SH03 pieces. A big stern piece plays the Titanic: it FALLS BACK onto the sea (the break opens slowly), FILLS
+    // through the break and RISES toward vertical, HANGS there (trapped air: it sinks no faster than hangSink), then
+    // SLIDES UNDER. A bow piece that is under planes away nose down at ~40°. ──
+    if (this.phase > 0) {
+      this.seqT += dt;
+      const t = this.seqT;
+      const fall = C.sternFallS;
+      const rise = C.sternRiseS;
+      let tgt = NaN;
+      if (t < fall) {
+        this.phase = 1;
+        tgt = 0;
+      } else if (t < fall + rise) {
+        this.phase = 2;
+        this.fl.openK = 1;
+        tgt = (-C.sternDeg * Math.PI) / 180 * Math.min(1, (t - fall) / rise);
+      } else if (t < this.hangEnd) {
+        this.phase = 3;
+        tgt = (-C.sternDeg * Math.PI) / 180;
+      } else this.phase = 4;
+      if (tgt === tgt && this.under < 0 && wet > 0.02) {
+        const err = tgt - this.pitch;
+        const I = this.inertia;
+        const wp = wx * rtx + wy * rty + wz * rtz;
+        const ap2 = (err * 0.5 + wp * 1.4) * Math.min(1, wetC * 2);
+        QX -= I.x * ap2 * rtx;
+        QY -= I.x * ap2 * rty;
+        QZ -= I.x * ap2 * rtz;
+      }
+      if (this.phase <= 3 && this.under < 2) {
+        // the air in the stern holds her up: no faster than hangSink down (the rise sinks the open end, not the hull)
+        const vmin = this.phase === 3 ? -C.hangSink : this.phase === 2 ? -C.hangSink * 2 : -C.hangSink * 4;
+        if (vy < vmin) FY += (M * (vmin - vy)) / dt * 0.5;
+      }
+    }
+    if (this.openEnd !== 0 && wet > 0.05) {
+      if (this.openEnd < 0 && this.under > 0) {
+        // pitch toward −diveDeg (the bow end down) about the hull's right axis
+        const tgt = (-C.diveDeg * Math.PI) / 180;
+        const err = tgt - this.pitch;
+        const I = this.inertia;
+        const wp = wx * rtx + wy * rty + wz * rtz;
+        // ω about +X (port) dips the bow: d(pitch)/dt = −ω·X, so the pitch acceleration wanted maps to −X torque
+        const ap2 = (err * 0.6 + wp * 1.2) * wetC;
+        QX -= I.x * ap2 * rtx;
+        QY -= I.x * ap2 * rty;
+        QZ -= I.x * ap2 * rtz;
+      }
     }
     // ── ramming thrust (props wet: the stern station in the water) ──
     if (this.thrust > 0 && this.imm[0] > 0.2) {

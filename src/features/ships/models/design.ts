@@ -50,6 +50,7 @@ export function deckPlan(k: ShipKit, z0: number, z1: number, inset: number, n = 
 
 /** Lifeboat / tender: an elongated lathe (axis z) with a canopy, length l, radius r, at (x, y, z). */
 export function lifeboat(k: ShipKit, x: number, y: number, z: number, l: number, r: number, hull: RGB, roof: RGB): void {
+  if (k.lod === 0) k.boats.push({ x, y, z, l, r });
   if (k.lod === 2) {
     k.box(x, y, z, r, r * 0.9, l / 2, hull);
     return;

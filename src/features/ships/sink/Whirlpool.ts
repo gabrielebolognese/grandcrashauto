@@ -177,6 +177,34 @@ export class Whirlpool {
     return best ? { d: bd, R: best.R, t: best.t } : null;
   }
 
+  /**
+   * The vortex flow at a LOCAL x / z (m/s, out.x / out.z: tangential + inward) for things we move ourselves (lifeboats);
+   * returns how close to an eye it is (0 outside … 1 in the eye).
+   */
+  velocityAt(x: number, z: number, out: { x: number; z: number }): number {
+    out.x = 0;
+    out.z = 0;
+    let eye = 0;
+    const C = SHIPS_CFG;
+    for (const w of this.v) {
+      if (!w.on) continue;
+      const dx = x - w.x;
+      const dz = z - w.z;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d > w.R || d < 1e-3) continue;
+      const s = this.env(w) * (1 - Math.max(0, (d - 0.7 * w.R) / (0.3 * w.R)));
+      const ix = -dx / d;
+      const iz = -dz / d;
+      const vt = C.whirlSwirl * s * Math.min(1, d / (0.15 * w.R));
+      const vin = C.whirlIn * s * Math.min(1, d / 4);
+      out.x += -iz * vt + ix * vin;
+      out.z += ix * vt + iz * vin;
+      const e = s * (1 - d / (0.12 * w.R));
+      if (e > eye) eye = e;
+    }
+    return eye;
+  }
+
   /** A vortex at a LOCAL surface point, radius R (m), for life s. */
   spawn(at: THREE.Vector3, R: number, life: number, big: boolean): void {
     let w = this.v.find((x) => !x.on);

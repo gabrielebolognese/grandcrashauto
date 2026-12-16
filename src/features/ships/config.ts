@@ -52,7 +52,7 @@ export const SHIP_DRIVE: Record<ShipTypeId, ShipDriveSpec> = {
  */
 export function hullStrengthOf(t: ShipTypeId): number {
   const s = SHIP_SPECS[t];
-  return Math.round(6.5 * ((s.displacement * s.L) / (78000 * 300)) * 1000) / 1000;
+  return Math.round(5.8 * ((s.displacement * s.L) / (78000 * 300)) * 1000) / 1000;
 }
 
 /** CONFIG.features.ships (live in ?debug; read at use time). */
@@ -197,12 +197,30 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   ramSlowMJ: 150,
 
   // ── SH03 · damage, flooding, hull beam, breakup, sinking (sink/*.ts) ──
-  /** downflooding: opening width (m) per metre of compartment length once the sea is above its deck corner */
-  downflood: 0.05,
+  /** downflooding: opening width (m) per metre of compartment length once the still sea is downfloodSill (m: door
+   * sills, vents) above its lowest deck corner */
+  downflood: 0.015,
+  downfloodSill: 1.5,
   /** progressive flooding: share of a bulkhead crest that lets water over (weir width × this) */
-  spillOpen: 0.3,
+  spillOpen: 0.1,
+  /** cross-flooding ducts between the port / starboard compartments: area = crossDuct × capacity^⅔ (m²) */
+  crossDuct: 0.05,
   /** an intact hull's bilge pumps: share of a compartment cleared per second (real time, not × sinkSpeed) */
   pumpRate: 0.01,
+  /** split pieces: torn internal bulkheads leak: crest at this share of the hull depth, spill × pieceSpill */
+  pieceCrest: 0.85,
+  pieceSpill: 1,
+  /** the stern sequence (stern pieces of hulls ≥ sternSeqMinL m): falls back (s), rises to sternDeg over sternRiseS (s),
+   * hangs hangMinS..hangMaxS (s) sinking no faster than hangSink (m/s), then slides under */
+  sternSeqMinL: 120,
+  sternFallS: 4,
+  sternRiseS: 14,
+  sternDeg: 78,
+  hangMinS: 20,
+  hangMaxS: 40,
+  hangSink: 0.25,
+  /** a bow piece under water planes away nose down at this angle (deg) */
+  diveDeg: 40,
   /** free-surface GM loss × (1 = the full Σ i / ∇) */
   freeSurfaceK: 1,
   /** hull beam: evaluated every (s); hulls shorter than beamMinL (m) never snap from bending */
@@ -215,11 +233,13 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   weakFire: 0.6,
   weakBlast: 0.2,
   /** a flooding intact hull past this trim (deg) snaps at its most loaded joint anyway (the Titanic moment) */
-  breakTrimDeg: 18,
+  breakTrimDeg: 13,
   /** SCUTTLE: the bow seacocks are sized to sink the ship in about this long (s of game time at sinkSpeed 6) */
-  scuttleS: 170,
+  scuttleS: 260,
   /** X: engine-room hole (m², both sides) */
   engineHole: 30,
+  /** a traffic ship that sank is replaced on its lane after this long (s) */
+  laneRefillS: 120,
   /** removal: a sunk body goes once its top is this deep (m), or after sunkMaxS (s) */
   sunkDepth: 80,
   sunkMaxS: 150,

@@ -132,6 +132,8 @@ export class ShipKit {
   colliders: ColliderSpec[] = [];
   party: Spot[] = [];
   boards: THREE.Vector3[] = [];
+  /** SH03: lifeboats in davits (design space; filled by design.lifeboat at LOD 0): x, y, z, length, radius */
+  boats: { x: number; y: number; z: number; l: number; r: number }[] = [];
   props: { x: number; y: number; z: number; r: number; side: -1 | 0 | 1 }[] = [];
   rudders: THREE.Vector3[] = [];
   funnels: THREE.Vector3[] = [];

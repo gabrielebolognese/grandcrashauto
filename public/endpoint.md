@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 375 · 2026-12-16
+Endpoint version: 376 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3886,7 +3886,13 @@ debris, jet skis and you toward the eye), bubbles boil up, deck chairs pop to th
 **boilers** dome the sea white with a muffled boom. Fires spread section to section (soot, windows going dark, put out
 when the section goes under). A holed **tanker** leaks a **burning slick** every 4–6 s per tank: the sea catches fire
 (≤ 24 alive, phones 10). Tanker cargo tanks hit by a blast go up in **120 m fireballs**, deck plates flying.
-`sinkspeed` scales time: 6 (default) = a scuttled liner is gone in ~3–4 min. Any weapon holes hulls through D01
+**People and boats**: as she floods (30 %), lists past 12°, trims past 8° or on ABANDON SHIP, the liner's 20 and the
+ferry's 12 lifeboats swing out of the davits one by one, are lowered down her side and motor away with red hand flares
+(a blast flips them: they tumble as bodies and float keel up; a whirlpool swallows them). A deck crowd on the nearest
+sinking ship runs to the high side / uphill, and past 8° of list, after the snap or on ABANDON they go over the rail
+(C03 ragdolls that splash and float; up to 24, phones 8). Traffic ships that sank come back on their lane 2 min later.
+`sinkspeed` scales time: 6 (default) = a scuttled liner is gone in ~3 min (snap at ~13° of trim after ~2 min, the stern
+stands ~70° with its propellers 90 m up for 20–40 s, then slides under). Any weapon holes hulls through D01
 (explosions A = π (0.25 r)², bullets pinholes, beams slits, fire / lava set sections burning).
 
 Controls at a helm: **X** engine room explodes (fireball, 30 m² below the waterline, the joints there weakened) ·
@@ -5193,6 +5199,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v376 · 2026-12-16:** Sinking ships now play out like the Titanic: the hull snaps at ~13 degrees of trim, the stern falls back, stands up with its propellers in the air, hangs, then slides under. Lifeboats swing out and motor away with red flares, people run uphill and jump, traffic ships come back 2 min later. Try: 'ship spawn liner ahead 700 anchored; ship scuttle liner; ship look liner', or 4 / ABANDON SHIP at a helm.
 
 - **v375 · 2026-12-16:** Two landmarks in the violet forest: the Lavender Arch, a 100-250 m natural stone arch with glowing crystal veins (fly under it, then break the keystone and watch it come down in stages), and the Pillar Garden, stone pillars with hanging gardens that topple into each other like dominoes. Teleport > Places > Lavender Arch / Pillar Garden, or arch fly / arch collapse / pillars topple.
 
