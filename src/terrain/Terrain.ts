@@ -25,14 +25,21 @@ import type { ScatterData } from './gen/scatterTypes';
 import { buildChunk } from './gen/chunk';
 import { buildScatter } from './gen/scatter';
 import { buildTile, type TileMesh } from './gen/tile';
-import { createFoliageMaterial, createGlassMaterial, createGlowMaterial, createRotorMaterial, createSolidMaterial, createTerrainMaterial, createWaterMaterial, updateTerrainUniforms } from './material';
+import { createFoliageMaterial, createGlassMaterial, createGlowMaterial, createRiverMaterial, createRotorMaterial, createSolidMaterial, createTerrainMaterial, createWaterMaterial, updateTerrainUniforms } from './material';
+import { Rivers, type RiverSurge } from './Rivers';
+import { warmMaterials } from '../core/warm';
+
+const NO_SURGES: RiverSurge[] = [];
+/** O01: rivers are a little greener / murkier than the ocean palette */
+const RIVER_TINT = new THREE.Color(0.9, 1.0, 0.86);
+import type { RiverBlockData } from './gen/riverStrip';
 import { MountainRing } from './MountainRing';
 import { SpireSeam } from './Seam';
 import type { SeamBlockData } from './gen/seam';
 import { ScatterRenderer } from './Scatter';
 import { ScatterColliders, type ScatterColTag } from './ScatterColliders';
 import { TileManager } from './TileManager';
-import { WorkerPool, type JobType } from './WorkerPool';
+import { genOf, WorkerPool, type JobType } from './WorkerPool';
 
 /**
  * Endless procedural terrain beyond the city + airport (SPEC-PART3 §2–§3, §10).
@@ -68,6 +75,9 @@ export class Terrain implements ITerrain {
   private winfo = newWaterInfo();
   /** O01: lake polygon material (tinted from the env palette every frame) */
   private lakeMat: THREE.MeshStandardMaterial | null = null;
+  /** O01: river strips + their shared material */
+  private rivers: Rivers | null = null;
+  private riverMat: THREE.MeshStandardMaterial | null = null;
   private corrCache = new Map<number, CorridorSet>();
   private camAbs = new THREE.Vector3();
   private uploadMs = 0;
@@ -116,7 +126,8 @@ export class Terrain implements ITerrain {
     const water = (this.lakeMat = createWaterMaterial());
     const glow = createGlowMaterial(ctx);
     const glass = createGlassMaterial(ctx);
-    this.mats.push(terrainMat, foliage, rock, solid, rotor, water, glow, glass);
+    const river = (this.riverMat = createRiverMaterial());
+    this.mats.push(terrainMat, foliage, rock, solid, rotor, water, glow, glass, river);
 
     // W03: ?biome=<key> starts with the whole world forced into one biome (filming, tests)
     try {
@@ -142,6 +153,7 @@ export class Terrain implements ITerrain {
 
     const scene = ctx.engine.scene;
     scene.add(this.tiles.mesh, this.ring.mesh, this.scatter.group, this.features.group);
+    this.rivers = new Rivers(scene, this.pool, river); // O01: river water strips (worker 'river' jobs)
     this.wave = new RealityWave();
     scene.add(this.wave.mesh);
     // W03: ONE D01 listener: every damage.apply breaks scatter (trees topple, crystals shatter, candy pops…)
@@ -170,6 +182,7 @@ export class Terrain implements ITerrain {
       this.tiles.onOriginShift(delta.x, delta.z);
       this.scatter.onOriginShift(delta.x, delta.z);
       this.features.onOriginShift(delta.x, delta.z);
+      this.rivers?.shift(delta.x, delta.z);
       this.focus.x -= delta.x;
       this.focus.z -= delta.z;
     });
@@ -199,6 +212,15 @@ export class Terrain implements ITerrain {
     }
     this.scatter.unlimited = false;
     this.colliders.maxBuildsPerFrame = 1;
+    // O01: the river material compiles behind the loading bar (river blocks stream in later)
+    if (this.riverMat) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+      g.setAttribute('aRiver', new THREE.BufferAttribute(new Float32Array(12), 4));
+      g.setAttribute('aFlow', new THREE.BufferAttribute(new Float32Array(6), 2));
+      warmMaterials(this.ctx, [{ material: this.riverMat, geometry: g }]);
+    }
     console.info(`[terrain] warmup ${Math.round(performance.now() - t0)} ms, tiles ${this.tiles.stats.drawn}, holes ${this.tiles.stats.holes}`);
   }
 
@@ -219,6 +241,7 @@ export class Terrain implements ITerrain {
     this.scatter.group.visible = !on;
     this.features.setEnabled(!on);
     this.seam.setHidden(on);
+    this.rivers?.setSuspended(on);
     if (on) {
       this.colliders.clearColliders();
       this.scatterCols.clear();
@@ -315,8 +338,11 @@ export class Terrain implements ITerrain {
     this.ring.update(camX, camZ, this.viewDist);
     this.tick('ring');
     this.features.update(dt, camX, camZ);
-    // O01: lakes wear the ocean palette (turquoise by day, ink at night, the biome's water tint)
+    // O01: lakes wear the ocean palette (turquoise by day, ink at night, the biome's water tint); rivers a greener mix
     if (this.lakeMat) this.lakeMat.color.copy(WATER_COLORS.mid).lerp(WATER_COLORS.deep, 0.35);
+    if (this.riverMat) this.riverMat.color.copy(WATER_COLORS.mid).lerp(WATER_COLORS.shallow, 0.2).multiply(RIVER_TINT);
+    if (!this.suspended) this.rivers?.update(dt, camX, camZ, off.x, off.z, lvl === 'low' ? 0 : lvl === 'high' ? 2 : 1);
+    this.tick('rivers');
     updateTerrainUniforms(cam, this.viewDist, q.terrainViewDistance ?? 2200);
     this.tick('features');
   }
@@ -328,6 +354,11 @@ export class Terrain implements ITerrain {
     else if (type === 'scatter') this.scatter.onScatter(data as ScatterData, key);
     else if (type === 'ring') this.ring.onRing(key, data as RingMesh, off.x, off.z);
     else if (type === 'seam') this.seam.onBlock(key, data as SeamBlockData);
+    else if (type === 'river') {
+      // O01: river strips (stale generations of a forced biome are dropped)
+      const gen = CONFIG.terrain.biomes.genVersion;
+      if (genOf(key, gen) === gen) this.rivers?.onBlock(key, data as RiverBlockData, off.x, off.z);
+    }
   }
 
   // ─────────────────────────────── queries (LOCAL coordinates) ───────────────────────────────
@@ -478,6 +509,21 @@ export class Terrain implements ITerrain {
     const c = this.codesAbs(ax, az);
     if (c.h > this.snowLine() && c.flat > 0.6 && c.biome !== BIOME.ocean && c.biome !== BIOME.lake) return 'snow';
     return BIOME_NAMES[c.biome] ?? 'meadow';
+  }
+
+  /** O01: a dam-burst surge rolling downstream from a LOCAL river point (see api.ts). */
+  riverSurge(x: number, z: number, amp = 1.5, seconds = 10): boolean {
+    const off = this.ctx.origin.offset;
+    return this.rivers?.surge(x, z, off.x, off.z, amp, seconds) ?? false;
+  }
+
+  riverSurges(): readonly RiverSurge[] {
+    return this.rivers?.surges ?? NO_SURGES;
+  }
+
+  riverStats(): { blocks: number; drawn: number; tris: number; pending: number; surges: number } {
+    const s = this.rivers?.stats;
+    return { blocks: s?.blocks ?? 0, drawn: s?.drawn ?? 0, tris: s?.tris ?? 0, pending: s?.pending ?? 0, surges: this.rivers?.surges.length ?? 0 };
   }
 
   /** O01 (env): the ocean grid draws this lake now → hide its polygon mesh (null = show every lake mesh). */
@@ -703,6 +749,7 @@ export class Terrain implements ITerrain {
     this.scatter.newGeneration();
     this.ring.invalidate();
     this.features.clearLakes();
+    this.rivers?.clear(); // O01: dry biomes have no rivers
     this.findCache.clear();
     if (idx >= 0) this.scatter.queueBiome(idx);
     this.lastCam.ok = false; // the camera biome snaps (title card, env) instead of easing for seconds
@@ -891,6 +938,7 @@ export class Terrain implements ITerrain {
     this.scatter?.dispose();
     this.ring?.dispose();
     this.features?.dispose();
+    this.rivers?.dispose();
     this.seam?.dispose();
     this.wave?.dispose();
     for (const m of this.mats) m.dispose();

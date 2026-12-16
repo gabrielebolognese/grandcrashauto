@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 190 · 2026-12-16
+Endpoint version: 191 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1521,6 +1521,15 @@ waves, glitter, turquoise shallows, foam) follows you: within 3 km of a sea it i
 3 km) the same water **moves up to the lake's level** (masked to that lake, never over the valley below; distant seas
 keep drawing at 0 m). Lakes always wear the ocean palette (turquoise by day, ink at night, biome tints).
 
+**Rivers are drawn**: glossy murky-teal water strips (one per 2 km block, the 6 nearest blocks within 2.6 / 4.2 /
+6.5 km by quality) with ripples racing downstream at the current's speed, white rapids streaks (slope > 1.5 %, gorge
+sections of narrow rivers, choppy mouths) and lacy bank foam; they meet the sea at the shoreline.
+
+**Dam-burst river** (the spectacular touch): any blast of radius ≥ 40 m on (or next to) a river throws a **60 m water
+column** with a ring curtain, the spray **falls back as rain** on the banks (short local rain burst when you are
+within 1.5 km), and a **1.5 m surge mound rolls downstream for 10 s** (white churning crest, the strip visibly lifts)
+**sweeping cars, props and debris along** at ~11 m/s.
+
 Water behaves: hit it fast and flat and **the car skips like a stone (2 skips)**, then **floats nose-up for 4 s,
 sinks for 8 s trailing bubbles** and resets (no instant reset any more, any water at any height). Any body (car,
 debris, props, ragdolls) that hits water above 15 m/s throws a splash (size ∝ ∛mass); in shallow water (< 3 m) a
@@ -1532,10 +1541,12 @@ rivers grip 0.45 and drag. Jets skimming a river throw spray (the river is water
 | `water [km]` | `water: Halcyon Sea (sea, level 0 m) 1.2 km S · Heron Tarn (lake, 1,412 m) 9 km N · river (64 m wide, 3.1 m) 2.4 km E` + what you are on (level, depth, river current) + which body the ocean grid shows |
 | `shore sea\|lake\|river [speed N]` | car on the nearest shore of that kind, facing the water, at N m/s (default 25). `lake` picks a high lake (≥ 300 m when one is within 40 km) and its best launch bank (downhill run to the water) |
 | `fly <type> [agl N] over lake\|river` | (the `fly` command's `over` option) `over lake`: 1.2 km before the nearest high lake, heading straight across it; `over river`: 1.5 km upstream on the nearest river, flying downstream (the river bends: hold the heading). Low agl = terrain-following, e.g. `fly viper agl 6 over river` |
+| `surge [radius]` | a demolition blast (radius 48 m default, 40–120) on the nearest river within 4 km: the dam-burst column + rain + surge. Alias `damburst` |
 | `lanes [km]` | shipping within 20 km: `lane.<cell>.<k>` (open / coastal, length, heading, min depth, ends ABSOLUTE), harbours (`harbour.<cell>`, berths, 20 m at the quay; Coastline Harbour = `harbour.lakecity`), anchorages (`anchorage.<cell>`, the Halcyon Anchorage `anchorage.halcyon`: depth, offshore distance, carrier spot). Aliases `shipping`, `harbours`, `anchorages` |
 
 State: `gca.json().features.water` = `{ here: {kind, level, depth, body} | null, grid: {id, level, name}, car:
-'dry'|'float'|'sink'|'done', entries, lastEntry: {kind, speed, mass, depth} }`. Event `waterEntry {position,
+'dry'|'float'|'sink'|'done', entries, lastEntry: {kind, speed, mass, depth}, bursts, rivers: {blocks, drawn, tris,
+pending, surges} }`. Event `waterEntry {position,
 velocity, mass, depth, kind}` (LOCAL position on the surface) fires once per entry.
 
 Teleport: Tab → Teleport → **Seas & sites** lists the seas (W01), the 5 nearest lakes (on their best bank), the
@@ -1545,6 +1556,9 @@ Shipping (for ship scenes, SH01–SH05): lanes are straight runs 3–9 km long t
 with ≥ 35 % of their area deeper than 25 m get 1–3); harbours sit on straight open coasts (one per ~20 km of shore)
 with a basin dredged to 20 m in front of 2–6 berths; anchorages (one per ~3 sea cells, ≥ 40 m deep, ≥ 3 km
 offshore) are where carriers wait. The Halcyon Sea always has the Halcyon Anchorage and the Coastline Harbour.
+
+Filmable scene — "River burst": `day; weather clear; shore river speed 0; wait 3; cam orbit; surge 60; wait 8` — the
+column erupts in front of the car, rain patters on the bank, the surge lifts the river and carries the car off.
 
 Filmable scene — "Lake launch": `day; weather clear; shore lake speed 45; wait 1; turbo on; wait 6` — the car runs
 down the bank, flies off, skips twice across the lake, bobs nose-up, then slides under in a column of bubbles.
@@ -2767,6 +2781,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v191 · 2026-12-16:** Rivers are now real water: rippling strips racing downstream with white rapids. Blow one up with a big blast (or the 'surge' command) and a 60 m water column erupts, rains back on the banks, and a surge rolls downstream sweeping cars along.
 
 - **v190 · 2026-12-16:** Lane notes for the Neon realm (no game change).
 

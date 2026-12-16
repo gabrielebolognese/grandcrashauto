@@ -481,3 +481,107 @@ export function updateTerrainUniforms(camera: THREE.PerspectiveCamera, viewDista
   T.uTHaze.value.z = 1;
   T.uTSnowJitter.value = CONFIG.terrain.snowJitter;
 }
+
+/** O01 · river surge discs (LOCAL x, z, radius, amplitude m): Rivers writes them, the river vertex shader rises. */
+export const RIVER_UNIFORMS = {
+  uSurge: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+};
+
+/**
+ * O01 · River water (one shared material for every strip block): glossy murky water in the env palette, ripples that
+ * travel downstream at the current's speed (world-space, uOrigin-continuous), white rapids streaks where the strip
+ * says foam (slope > 1.5 %, gorges, mouths), lacy bank foam, and the dam-burst surge (a 1.5 m mound rolling
+ * downstream with a churning white crest). Opaque, haze like the terrain.
+ */
+export function createRiverMaterial(): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ color: 0x2a8f9e, roughness: 0.1, metalness: 0.04, fog: false, envMapIntensity: 1.15 });
+  mat.name = 'terrain.river';
+  chain(mat, 'terrain-river-v1', (shader) => {
+    shader.uniforms.uTime = GLOBAL_UNIFORMS.uTime;
+    shader.uniforms.uOrigin = GLOBAL_UNIFORMS.uOrigin;
+    shader.uniforms.uSurge = RIVER_UNIFORMS.uSurge;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute vec4 aRiver;
+attribute vec2 aFlow;
+uniform vec4 uSurge[2];
+varying vec4 vRiver;
+varying vec2 vFlow;
+varying float vSurge;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+{
+  vRiver = aRiver;
+  vFlow = aFlow;
+  vec2 wxz = (modelMatrix * vec4(transformed, 1.0)).xz;
+  float b = 0.0;
+  for (int i = 0; i < 2; i++) {
+    vec4 q = uSurge[i];
+    if (q.w <= 0.0) continue;
+    vec2 e = wxz - q.xy;
+    float k = clamp(1.0 - dot(e, e) / (q.z * q.z), 0.0, 1.0);
+    b += q.w * k * k;
+  }
+  transformed.y += b;
+  vSurge = b;
+}`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uTime;
+uniform vec3 uOrigin;
+varying vec4 vRiver;
+varying vec2 vFlow;
+varying float vSurge;
+float rvFoam;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  vec2 fl = normalize(vFlow + vec2(1e-5));
+  vec2 p = vTWorld.xz + uOrigin.xz;
+  vec2 pr = vec2(dot(p, fl), dot(p, vec2(-fl.y, fl.x)));
+  float u = pr.x - uTime * vRiver.z * 1.2;
+  float streak = sin(u * 0.42 + sin(pr.y * 0.31 + u * 0.05) * 2.2) * 0.5 + 0.5;
+  float streak2 = sin(u * 1.07 - pr.y * 0.53 + 1.7) * 0.5 + 0.5;
+  float rap = vRiver.y * smoothstep(0.35, 0.85, streak * 0.65 + streak2 * 0.45);
+  float bank = smoothstep(0.86, 0.99, abs(vRiver.x)) * smoothstep(0.3, 0.8, streak2);
+  float surge = smoothstep(0.25, 1.2, vSurge) * (0.55 + 0.45 * streak);
+  rvFoam = clamp(max(max(rap, bank * 0.6), surge), 0.0, 1.0);
+  diffuseColor.rgb *= 0.92 + 0.12 * streak;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 0.97), rvFoam * 0.92);
+}`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, 0.75, rvFoam);`,
+      )
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+{
+  vec2 fl = normalize(vFlow + vec2(1e-5));
+  vec2 sd = vec2(-fl.y, fl.x);
+  vec2 p = vTWorld.xz + uOrigin.xz;
+  vec2 pr = vec2(dot(p, fl), dot(p, sd));
+  float u = pr.x - uTime * vRiver.z;
+  float a = sin(u * 0.55 + sin(pr.y * 0.21) * 1.7) + 0.6 * sin(u * 1.13 - pr.y * 0.37 + 1.3) + 0.35 * sin(u * 2.3 + pr.y * 0.9 - uTime * 0.7);
+  float b = 0.6 * cos(pr.y * 0.45 + u * 0.2) + 0.4 * cos(u * 0.9 + pr.y * 1.3);
+  vec2 g = fl * (a * 0.055) + sd * (b * 0.035);
+  g *= 1.0 + vRiver.y * 2.2 + vSurge * 0.8;
+  vec3 wn = normalize(vec3(g.x, 1.0, g.y));
+  normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+}`,
+      );
+    addHaze(shader);
+  });
+  return mat;
+}

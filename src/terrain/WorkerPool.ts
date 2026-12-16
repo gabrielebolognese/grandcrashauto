@@ -4,6 +4,7 @@ import { buildRing } from './gen/ring';
 import { buildScatter } from './gen/scatter';
 import { buildTile } from './gen/tile';
 import { buildSeamBlock } from './gen/seam';
+import { buildRiverBlock } from './gen/riverStrip';
 
 /**
  * Pool of 2–4 terrain generation workers with a de-duplicated, re-prioritised job queue.
@@ -11,7 +12,7 @@ import { buildSeamBlock } from './gen/seam';
  * before dispatch. Lower priority value = sooner. Falls back to (time-sliced) main-thread generation if workers fail.
  */
 
-export type JobType = 'tile' | 'chunk' | 'scatter' | 'ring' | 'seam';
+export type JobType = 'tile' | 'chunk' | 'scatter' | 'ring' | 'seam' | 'river';
 export interface JobMsg {
   type: JobType;
   [k: string]: unknown;
@@ -29,6 +30,8 @@ export const KEY_SCATTER = 2 ** 47;
 export const KEY_RING = 2 ** 48;
 /** W02 ring-border seam blocks: KEY_SEAM + border·1e6 + block. */
 export const KEY_SEAM = 2 ** 49;
+/** O01 river strip blocks: KEY_RIVER + (bi + 32768) · 65536 + (bj + 32768). */
+export const KEY_RIVER = 2 ** 49 + 2 ** 47;
 /** W03: every key above is < 2^50; the generation version (mod 4) rides on top (a forced biome = new jobs). */
 export const KEY_GEN = 2 ** 50;
 /** A job key tagged with a generation version. */
@@ -198,6 +201,7 @@ export class WorkerPool {
         else if (m.type === 'chunk') resolve(buildChunk(m.cx, m.cz, seed));
         else if (m.type === 'scatter') resolve(buildScatter(m.cx, m.cz, seed));
         else if (m.type === 'seam') resolve(buildSeamBlock(m.b, m.blk, seed));
+        else if (m.type === 'river') resolve(buildRiverBlock(m.cx, m.cz, seed));
         else resolve(null);
         return;
       }
@@ -245,6 +249,7 @@ export class WorkerPool {
     else if (m.type === 'scatter') data = buildScatter(m.cx, m.cz, seed);
     else if (m.type === 'ring') data = buildRing(m.cx, m.cz, m.rIn, m.rOut, m.segments, m.rings, seed);
     else if (m.type === 'seam') data = buildSeamBlock(m.b, m.blk, seed);
+    else if (m.type === 'river') data = buildRiverBlock(m.cx, m.cz, seed);
     this.stats.done++;
     this.onResult(m.type, j.key, data, performance.now() - t0);
   }

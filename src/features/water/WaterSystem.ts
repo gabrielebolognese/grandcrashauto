@@ -95,8 +95,91 @@ export class WaterSystem implements FeatureSystem {
     WATER_HOOK.flyOver = flyOver;
     this.unsubs.push(
       this.ctx.events.on('carReset', () => this.resetCar()),
+      // dam-burst river: every big blast (D01 path + the legacy event, deduped by place and time)
+      this.ctx.events.on('damage.hit', ({ input }) => {
+        if (input.kind === 'explosion' || input.radius >= this.cfg.surgeRadius * 1.5) this.damBurst(input.position, input.radius);
+      }),
+      this.ctx.events.on('explosion', (e) => this.damBurst(e.position, e.radius)),
     );
   }
+
+  // ─────────────────────────────── dam-burst river ───────────────────────────────
+
+  private lastBurstT = -99;
+  private lastBurst = new THREE.Vector3();
+  bursts = 0;
+
+  /** A blast of radius ≥ 40 m on a river: 60 m water column, rain on the banks, a surge rolling downstream. */
+  private damBurst(p: THREE.Vector3, radius: number): void {
+    const ctx = this.ctx;
+    const cfg = this.cfg;
+    if (radius < cfg.surgeRadius || !ctx.terrain?.waterInfo || !ctx.terrain.riverSurge) return;
+    if (this.time - this.lastBurstT < 0.5 && this.lastBurst.distanceToSquared(p) < 60 * 60) return;
+    let I = ctx.terrain.waterInfo(p.x, p.z, this.wiScan);
+    if (I.kind !== 'river') {
+      // the blast reaches a river within its radius? (bombs on the bank)
+      const r = ctx.terrain.waterInfo(p.x + radius * 0.4, p.z, this.wiScan).kind === 'river' ? 1 : ctx.terrain.waterInfo(p.x - radius * 0.4, p.z, this.wiScan).kind === 'river' ? -1 : 0;
+      if (!r) return;
+      I = ctx.terrain.waterInfo(p.x + r * radius * 0.4, p.z, this.wiScan);
+    }
+    if (p.y > I.level + radius * 0.8) return; // an air burst high above the water
+    const level = I.level;
+    if (!ctx.terrain.riverSurge(p.x, p.z, cfg.surgeAmp * Math.min(1.6, radius / cfg.surgeRadius), cfg.surgeS)) return;
+    this.lastBurstT = this.time;
+    this.lastBurst.copy(p);
+    this.bursts++;
+    // the column: one tall core + a ring curtain falling back as spray on the banks
+    const up = Math.sqrt(2 * 9.81 * cfg.columnHeight);
+    _pos.set(p.x, level, p.z);
+    ctx.fx.splash?.({ position: _pos, velocity: _vel.set(0, up, 0), size: 4 });
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + Math.random() * 0.5;
+      const rr = radius * 0.35;
+      _pos.set(p.x + Math.cos(a) * rr, level, p.z + Math.sin(a) * rr);
+      ctx.fx.splash?.({ position: _pos, velocity: _vel.set(Math.cos(a) * 9, up * 0.7, Math.sin(a) * 9), size: 3 });
+    }
+    // it falls back as rain where the camera is (a short local burst)
+    const cam = ctx.engine.camera.position;
+    if (Math.hypot(cam.x - p.x, cam.z - p.z) < 1500) ctx.env.rainBurst?.(0.9, cfg.rainS);
+    ctx.cameraRig.shake(0.6, 0.8);
+  }
+
+  /** Surges drag every dynamic body in them downstream and lift it onto the mound (fixed step). */
+  private sweep(dt: number): void {
+    const surges = this.ctx.terrain?.riverSurges?.();
+    if (!surges || !surges.length) return;
+    this.sweepDt = dt;
+    this.sweepList = surges;
+    this.ctx.physics.world.forEachRigidBody(this.sweepFn);
+  }
+  private sweepDt = 0;
+  private sweepList: readonly import('../../terrain/Rivers').RiverSurge[] = [];
+  private sweepFn = (b: RAPIER.RigidBody): void => {
+    if (!b.isDynamic()) return;
+    const t = b.translation(_t as RAPIER.Vector);
+    for (const s of this.sweepList) {
+      if (s.amp < 0.15) continue;
+      const dx = t.x - s.x;
+      const dz = t.z - s.z;
+      const d2 = dx * dx + dz * dz;
+      const r = s.radius * 1.2;
+      if (d2 > r * r) continue;
+      const I = this.ctx.terrain?.waterInfo?.(t.x, t.z, this.wiScan);
+      if (!I || I.kind === 'none' || t.y > I.level + s.amp + 2.5) continue;
+      const k = (1 - d2 / (r * r)) * Math.min(1, s.amp / this.cfg.surgeAmp);
+      const m = Math.min(b.mass(), 60000);
+      const lv = b.linvel(_v as RAPIER.Vector);
+      const along = lv.x * s.dx + lv.z * s.dz;
+      const target = this.cfg.surgePush + s.speed * 0.3;
+      const dv = Math.max(0, target - along) * Math.min(1, 2.2 * this.sweepDt) * k;
+      const lift = t.y < I.level + s.amp ? Math.max(0, 2.5 - lv.y) * Math.min(1, 3 * this.sweepDt) * k : 0;
+      _lv.x = s.dx * dv * m;
+      _lv.y = lift * m;
+      _lv.z = s.dz * dv * m;
+      b.applyImpulse(_lv, true);
+      break;
+    }
+  };
 
   private resetCar(): void {
     this.phase = 'dry';
@@ -135,6 +218,7 @@ export class WaterSystem implements FeatureSystem {
   }
 
   fixedUpdate(dt: number): void {
+    this.sweep(dt);
     const ctx = this.ctx;
     const v = ctx.vehicle;
     const body = v?.chassis;

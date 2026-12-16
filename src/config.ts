@@ -1704,6 +1704,12 @@ export const CONFIG = {
       valleyMin: 6, // valley half width (× w), opens with the cut depth (wallRun m per m), capped at valleyMax
       valleyMax: 25,
       wallRun: 2.5,
+      // O01 · river water strips (src/terrain/gen/riverStrip.ts, src/terrain/Rivers.ts)
+      block: 2048, // m: strip blocks (absolute grid), one draw call each
+      viewDist: [2600, 4200, 6500] as [number, number, number], // m by quality (low / medium / high)
+      maxBlocks: 8, // nearest blocks drawn (draw-call cap)
+      rapidsSlope: 0.015, // level slope that foams white (spec: 1.5 %)
+      gorgeRapids: 1, // 0..1 seeded rapids sections on narrow (gorge) rivers
     },
     // W02 · weirdness rings (src/terrain/gen/field.ts, ABSOLUTE metres from the world centre (0,0) = Coastline).
     // Warped radius rw = r + clamp(warp·r, warpMin, warpMax)·fbm(x/warpScale…) → ring 0 realistic … ring 4 absurd.

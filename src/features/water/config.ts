@@ -22,6 +22,13 @@ export const WATER_CFG = defineFeatureConfig('water', {
   sprayDepth: 3, // m: shallower → spray wall
   scanEvery: 2, // frames
   scanMax: 40, // fast bodies checked per scan
+  // dam-burst river (explosion radius ≥ surgeRadius on a river)
+  surgeRadius: 40,
+  surgeAmp: 1.5, // m
+  surgeS: 10,
+  surgePush: 11, // m/s downstream the surge drags bodies toward
+  columnHeight: 60, // m
+  rainS: 7,
 });
 
 export type WaterCfg = typeof WATER_CFG;

@@ -5,7 +5,9 @@
  *  - behaviour: car skips / floats / sinks (WaterSystem), `waterEntry`, `applyBuoyancy` (buoyancy.ts) for everyone
  *  - god menu / video maker: `water`, `shore`, Teleport lakes + river, Codex O01, gca.json().features.water
  */
+import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
+import { riverNear } from '../../terrain/gen/river';
 import { playerPose } from '../../game/coreCommands';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
@@ -118,6 +120,35 @@ function lanesCmd(args: string[], _raw: string, ctx: GameContext): string {
   return lines.join('\n');
 }
 
+/** `surge [radius]`: a demolition charge on the nearest river (≤ 4 km): the dam-burst touch on demand. */
+function surgeCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const p = playerAbs(ctx);
+  const radius = Math.max(40, Math.min(120, Number(args[0]) || 48));
+  const o = ctx.origin.offset;
+  const here = ctx.terrain?.waterInfo?.(p.x - o.x, p.z - o.z, WI);
+  let ax = p.x;
+  let az = p.z;
+  if (!here || here.kind !== 'river') {
+    const r = riverNear(p.x, p.z, 4000);
+    if (!r) return 'error: no river within 4 km — shore river first';
+    ax = r.x;
+    az = r.z;
+  }
+  const lx = ax - o.x;
+  const lz = az - o.z;
+  const level = ctx.terrain?.waterAt(lx, lz) ?? 0;
+  const pos = new THREE.Vector3(lx, level + 1, lz);
+  if (ctx.damage) ctx.damage.apply({ position: pos, radius, impulse: radius * 900, kind: 'explosion', source: 'water.surge', legacyEvent: true });
+  else {
+    ctx.fx.explosionEx?.({ position: pos, radius, kind: 'secondary', nearSurface: 'water', light: true });
+    ctx.events.emit('explosion', { position: pos, radius, force: radius * 900 });
+  }
+  const s = ctx.terrain?.riverSurges?.() ?? [];
+  return s.length ? `💥 river blast (radius ${radius} m) at abs ${Math.round(ax)} ${Math.round(az)}: 60 m water column, rain on the banks, a ${(s[s.length - 1].peak).toFixed(1)} m surge rolling downstream for ${Math.round(s[s.length - 1].life)} s` : `💥 blast at abs ${Math.round(ax)} ${Math.round(az)} (no surge: not on the river channel)`;
+}
+
+registerAgentCommand('surge', surgeCmd, 'surge [radius=48] · blow up the nearest river (≤ 4 km): 60 m water column, rain on the banks, a 1.5 m surge rolls downstream 10 s sweeping cars and props', { feature: NAME, aliases: ['damburst'] });
+
 registerAgentCommand('lanes', lanesCmd, 'lanes [km=20] · shipping lanes (id, class, length, min depth, distance), harbours (berths) and carrier anchorages around you — the data SH01–SH05 ships use', { feature: NAME, aliases: ['shipping', 'harbours', 'anchorages'] });
 
 registerAgentCommand('water', waterCmd, 'water [km=20] · the seas, lakes (any height) and the nearest river around you with levels and distances; what the ocean grid shows', { feature: NAME, aliases: ['lakes'] });
@@ -168,6 +199,8 @@ registerAgentState(NAME, (ctx) => {
     car: sys?.phase ?? 'dry',
     entries: sys?.entries ?? 0,
     lastEntry: sys?.lastEntry ?? null,
+    bursts: sys?.bursts ?? 0,
+    rivers: ctx.terrain?.riverStats?.() ?? null,
   };
 });
 

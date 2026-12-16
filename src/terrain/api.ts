@@ -106,6 +106,15 @@ declare module '../game/contracts' {
     waterInfo?(x: number, z: number, out?: import('./gen/water').WaterInfo): import('./gen/water').WaterInfo;
     /** O01 (env → terrain): the ocean grid now draws this lake ('lake.<key>') → its polygon mesh hides; null = none. */
     setActiveWater?(bodyId: string | null): void;
+    /**
+     * O01 dam-burst: a surge mound (`amp` m, default 1.5) rolls downstream from a LOCAL point on a river for `seconds`
+     * (default 10), drawn by the river strips; false when there is no river there. ≤ 2 at a time (oldest replaced).
+     */
+    riverSurge?(x: number, z: number, amp?: number, seconds?: number): boolean;
+    /** O01: live surges (LOCAL front x/z, downstream dx/dz, radius, amp m, t / life s, speed m/s) — READ ONLY. */
+    riverSurges?(): readonly import('./Rivers').RiverSurge[];
+    /** O01: river strip blocks loaded / drawn, triangles drawn, blocks pending in the workers. */
+    riverStats?(): { blocks: number; drawn: number; tris: number; pending: number; surges: number };
     /** W03-b · scatter colliders near the player: live count, built / removed / broken / wobbles, current radius. */
     scatterInfo?(): { colliders: number; built: number; removed: number; broken: number; wobbles: number; radius: number; hits: number; brokenThings: number } | null;
   }

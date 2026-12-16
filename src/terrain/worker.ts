@@ -5,6 +5,7 @@ import { buildScatter } from './gen/scatter';
 import { buildSeamBlock } from './gen/seam';
 import { buildTile } from './gen/tile';
 import { resetHeightCaches } from './gen/height';
+import { buildRiverBlock } from './gen/riverStrip';
 
 /**
  * Terrain generation worker (Vite module worker). Pure generation code only; results are transferred back.
@@ -18,7 +19,8 @@ type Msg =
   | { type: 'chunk'; id: number; cx: number; cz: number }
   | { type: 'scatter'; id: number; cx: number; cz: number }
   | { type: 'ring'; id: number; cx: number; cz: number; rIn: number; rOut: number; segments: number; rings: number }
-  | { type: 'seam'; id: number; b: number; blk: number };
+  | { type: 'seam'; id: number; b: number; blk: number }
+  | { type: 'river'; id: number; cx: number; cz: number };
 
 const scope = self as unknown as {
   postMessage(msg: unknown, transfer?: Transferable[]): void;
@@ -74,6 +76,12 @@ scope.onmessage = (e) => {
       case 'seam': {
         const r = buildSeamBlock(m.b, m.blk, seed);
         scope.postMessage({ type: 'seam', id: m.id, ms: performance.now() - t0, data: r }, [r.data.buffer]);
+        return;
+      }
+      case 'river': {
+        // O01: river water strips of one block (cx, cz = block indices)
+        const r = buildRiverBlock(m.cx, m.cz, seed);
+        scope.postMessage({ type: 'river', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.river.buffer, r.flow.buffer, r.index.buffer, r.line.buffer]);
         return;
       }
       case 'ring': {
