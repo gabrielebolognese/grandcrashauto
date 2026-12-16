@@ -341,14 +341,14 @@ export class MissileSystem implements IMissiles {
       const p = this.traffic.planes.find((x) => x.id === planeId);
       if (!p) return 'that plane is gone';
       this.launch(silo, i, p, null, 0, 0, false, 0);
-      return `nuke launched at the ${p.name} — K / NUKE CAM rides it`;
+      return `nuke launched at the ${p.name} — C / NUKE CAM rides it`;
     }
     if (!at) return 'nuke what?';
     const o = this.ctx.origin.offset;
     const g = new THREE.Vector3(at.x - o.x, 0, at.z - o.z);
     g.y = this.groundAt(g.x, g.z) + 30; // airburst
     this.launch(silo, i, null, g, 0, 0, false, 0);
-    return 'nuke launched — K / NUKE CAM rides it';
+    return 'nuke launched — C / NUKE CAM rides it';
   }
 
   // ───────────────────────────── spectator cameras ─────────────────────────────
@@ -1062,17 +1062,7 @@ export class MissileSystem implements IMissiles {
 
   // ───────────────────────────── control room ─────────────────────────────
   private onKey(e: KeyboardEvent, down: boolean): void {
-    if (!this.control && down && !e.repeat && e.code === 'KeyK' && this.ctx.game.state === 'driving' && !this.ctx.replay.active) {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-      if (this.spec) this.spectate(null);
-      else if (this.watchable()) this.toast(this.spectate('missile'));
-      else if (this.hitWatchable()) this.toast(this.spectate('hit'));
-      else return;
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
+    // T1 hook (U01): K is slow-mo (F08) now; NUKE / MISSILE / HIT PLANE CAM joined the C camera cycle (Game.cycleCamera)
     if (!this.control && this.spec && down && !e.repeat && (e.code === 'Escape' || e.code === 'KeyB')) {
       this.spectate(null);
       e.preventDefault();

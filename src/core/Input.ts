@@ -2,7 +2,7 @@ import { CONFIG } from '../config';
 import type { HudSlot, PlayerMode } from '../game/contracts';
 import { reportError } from './debugOverlay';
 import { approach, clamp } from './math';
-import { PAD } from './padMap';
+import { PAD, PAD_BUTTONS, PAD_CHORD_HOLD, PAD_CHORD_PARTNERS, PAD_LOOK_BACK, PAD_TAP_MS, PAD_TRIGGER_ON } from './padMap';
 
 /**
  * One input layer (spec §14): keyboard, gamepad and touch all map into the same actions. Owner: core.
@@ -16,27 +16,35 @@ import { PAD } from './padMap';
  *  - Part 4 (Z00): features register named actions (`registerAction('hero.slam', { keys, pad, touch, modes })`) and
  *    read them with pressed() / released() / held() / heldFor(). A key, pad button or claimed mouse button bound twice
  *    in one mode is a boot error (debug overlay); the second registration is ignored.
+ *  - U01 (one control scheme): the gamepad speaks LOGICAL buttons (src/core/padMap.ts: FIRE, ALT, BOOST, SPECIAL1–3,
+ *    View chords, Y tap / hold…). A live registered action owns its logical buttons; the core meaning of a button
+ *    (barrel roll, gear, next engine…) only fires when no live action claims it. `spec.when` gates an action (weapons:
+ *    only while armed), so an unarmed plane's FIRE explodes the next engine and an unarmed left click orbits.
  *
- * Keyboard — car: WASD/arrows drive, Space handbrake, H horn, C camera, X explode, R reset, Q/B look back,
- *   F interact (board plane / flip car), N map, Esc/P pause.
+ * Keyboard (physical keys, any layout) — global: Tab god menu · N map · F1 or / Codex · Esc/P pause · C camera ·
+ *   X explode · R reset · F interact · Enter skip · F8 recording mode · ` debug (features add K slow-mo, O director,
+ *   Y Become, U spawn last…). Tab / F1 / / fall back to a toast while no feature registers them.
+ * Keyboard — car: WASD/arrows drive, Space handbrake, Shift turbo, Q/E barrel rolls, H horn, L lights, B look back.
  * Keyboard — plane (SPEC-PART2 §6): W/S pitch (W = nose down), A/D bank, Q/E rudder, Shift/Ctrl (or =/-, PgUp/PgDn)
- *   throttle up/down, B or Space brakes, G gear, 1–4 engine explode, X explode, M explode middle, T explode tail,
- *   C camera, R reset, F board/exit, N map, Enter skip sequence.
+ *   throttle up/down, B or Space brakes, G gear, 1–4 engine explode, M explode middle, T explode tail, V switch part.
  * Keyboard — any other mode: WASD/arrows move, Space up, Ctrl/Minus/PgDn down, Shift boost (+ the mode's actions).
- * Tab is reserved for the god menu (U01 decision; N opens the map).
  */
 
 export type TriggerAction =
   | 'explode' | 'reset' | 'camera' | 'pause' | 'flip' | 'fullscreen'
   | 'interact' | 'map' | 'gear' | 'engine1' | 'engine2' | 'engine3' | 'engine4' | 'explodeMiddle' | 'explodeTail' | 'skip'
-  | 'barrelLeft' | 'barrelRight' | 'lights' | 'switchTarget' | 'window';
+  | 'barrelLeft' | 'barrelRight' | 'lights' | 'switchTarget' | 'window'
+  // U01: pad FIRE unarmed in a plane = the next intact engine; pad BOOST from standstill = AIRBORNE; menu keys nobody
+  // registered yet (Tab / View tap → god menu, F1 / / / View+D↓ → Codex) so Game can say what is coming
+  | 'engineNext' | 'airborne' | 'godMenu' | 'codex';
 export type InputDevice = 'keyboard' | 'touch' | 'gamepad';
 /** Kept for older imports: the input mode is the player mode. */
 export type InputMode = PlayerMode;
 
 /** Logical gamepad buttons (physical indices in src/core/padMap.ts, finalised by U01). */
 export type PadButton = 'FIRE' | 'ALT' | 'WHEEL' | 'BOOST' | 'UP' | 'DOWN' | 'BRAKE' | 'SPECIAL1' | 'SPECIAL2'
-  | 'SPECIAL3' | 'INTERACT' | 'HORN' | 'EXPLODE' | 'RESET' | 'GOD' | 'MAP' | 'CAM' | 'SLOWMO' | 'DIRECTOR' | 'CODEX' | 'PAUSE';
+  | 'SPECIAL3' | 'INTERACT' | 'HORN' | 'EXPLODE' | 'RESET' | 'GOD' | 'MAP' | 'CAM' | 'SLOWMO' | 'DIRECTOR' | 'CODEX'
+  | 'BECOME' | 'AGAIN' | 'PAUSE';
 
 export interface ActionSpec {
   label: string;
@@ -50,6 +58,12 @@ export interface ActionSpec {
   kind?: 'press' | 'hold';
   /** Also fires while gameplay input is blocked (menus, god menu, Codex, pause): menu toggles. Default false. */
   ui?: boolean;
+  /**
+   * U01: the action is live only while this returns true (weapons: only while armed). A closed action does not fire
+   * and does not claim its pad buttons / mouse buttons, so their core meaning comes back (unarmed plane: FIRE = next
+   * engine; unarmed left drag = orbit). Polled every frame: keep it a cheap field read.
+   */
+  when?: () => boolean;
 }
 
 export interface ActionBinding {
@@ -101,50 +115,58 @@ const zero = (): ControlState => ({
   up: 0, down: 0, boost: false,
 });
 
-/** Core key bindings per mode (the onKey switch + merge() below): registered actions may not reuse them. */
+/**
+ * Core bindings per mode (the onKey switch, merge() and pollGamepad below): registered actions may not reuse the KEYS
+ * (boot error). The pad column documents the U01 grammar; a registered action may take a core pad button in its modes
+ * (it wins, the core meaning is off while it is live).
+ */
 const MOVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 /** 'generic' = every mode except car and plane (hero, foot, truck, heli, ship…). */
 const GENERIC = 'generic' as unknown as readonly PlayerMode[];
-const core = (id: string, label: string, keys: string[], modes: readonly string[] | 'all'): ActionBinding => ({ id, label, keys, pad: [], modes, builtin: true });
+const core = (id: string, label: string, keys: string[], modes: readonly string[] | 'all', pad: PadButton[] = []): ActionBinding => ({ id, label, keys, pad, modes, builtin: true });
 const BUILTIN: ActionBinding[] = [
-  core('explode', 'Explode / reset', ['KeyX'], 'all'),
-  core('reset', 'Reset', ['KeyR'], 'all'),
-  core('camera', 'Camera', ['KeyC'], 'all'),
-  core('interact', 'Enter / exit / interact', ['KeyF'], 'all'),
-  core('map', 'Map', ['KeyN'], 'all'),
-  core('pause', 'Pause', ['Escape', 'KeyP'], 'all'),
+  core('explode', 'Explode (pad: Y tap)', ['KeyX'], 'all', ['EXPLODE']),
+  core('reset', 'Reset (pad: hold Y 0.6 s)', ['KeyR'], 'all', ['RESET']),
+  core('camera', 'Camera', ['KeyC'], 'all', ['CAM']),
+  core('interact', 'Enter / exit / interact', ['KeyF'], 'all', ['INTERACT']),
+  core('map', 'Map', ['KeyN'], 'all', ['MAP']),
+  core('pause', 'Pause', ['Escape', 'KeyP'], 'all', ['PAUSE']),
   core('skip', 'Skip sequence', ['Enter'], 'all'),
   core('debug', 'Debug panel (?debug)', ['Backquote'], 'all'),
-  core('drive', 'Drive (gas / brake / steer)', MOVE, ['car']),
-  core('handbrake', 'Handbrake', ['Space'], ['car']),
-  core('turbo', 'Turbo', ['ShiftLeft', 'ShiftRight'], ['car']),
-  core('horn', 'Horn', ['KeyH'], ['car']),
-  core('lookBack', 'Look back', ['KeyB'], ['car']),
-  core('barrelLeft', 'Barrel roll left', ['KeyQ'], ['car']),
-  core('barrelRight', 'Barrel roll right', ['KeyE'], ['car']),
-  core('lights', 'Headlights', ['KeyL'], ['car']),
+  core('rec', 'Recording mode', ['F8'], 'all'),
+  core('agentFreeze', 'Agent freeze / go (?agent)', ['F4'], 'all'),
+  core('drive', 'Drive (gas / brake / steer)', MOVE, ['car'], ['UP', 'DOWN']),
+  core('handbrake', 'Handbrake', ['Space'], ['car'], ['BRAKE']),
+  core('turbo', 'Turbo', ['ShiftLeft', 'ShiftRight'], ['car'], ['BOOST']),
+  core('horn', 'Horn', ['KeyH'], ['car'], ['HORN']),
+  core('lookBack', 'Look back (pad: right stick back)', ['KeyB'], ['car']),
+  core('barrelLeft', 'Barrel roll left', ['KeyQ'], ['car'], ['SPECIAL1']),
+  core('barrelRight', 'Barrel roll right', ['KeyE'], ['car'], ['SPECIAL2']),
+  core('lights', 'Headlights', ['KeyL'], ['car'], ['SPECIAL3']),
   core('fly', 'Pitch / bank', MOVE, ['plane']),
-  core('rudder', 'Rudder (on foot: window / grab)', ['KeyQ', 'KeyE'], ['plane']),
-  core('throttle', 'Throttle + / −', ['ShiftLeft', 'ShiftRight', 'Equal', 'NumpadAdd', 'PageUp', 'ControlLeft', 'ControlRight', 'Minus', 'NumpadSubtract', 'PageDown'], ['plane']),
-  core('planeBrake', 'Wheel brakes (on foot: jump)', ['KeyB', 'Space'], ['plane']),
-  core('gear', 'Gear', ['KeyG'], ['plane']),
-  core('explodeMiddle', 'Explode middle', ['KeyM'], ['plane']),
-  core('explodeTail', 'Explode tail', ['KeyT'], ['plane']),
-  core('engines', 'Explode engine 1–4', ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Numpad1', 'Numpad2', 'Numpad3', 'Numpad4'], ['plane']),
-  core('switchTarget', 'Switch wreck piece', ['KeyV'], ['plane']),
+  core('rudder', 'Rudder (pad: right stick X; on foot: window / grab)', ['KeyQ', 'KeyE'], ['plane']),
+  core('throttle', 'Throttle + / − (pad A: full power, AIRBORNE when stopped)', ['ShiftLeft', 'ShiftRight', 'Equal', 'NumpadAdd', 'PageUp', 'ControlLeft', 'ControlRight', 'Minus', 'NumpadSubtract', 'PageDown'], ['plane'], ['UP', 'DOWN', 'BOOST']),
+  core('planeBrake', 'Wheel brakes (on foot: jump)', ['KeyB', 'Space'], ['plane'], ['BRAKE']),
+  core('gear', 'Gear', ['KeyG'], ['plane'], ['SPECIAL3']),
+  core('explodeMiddle', 'Explode middle', ['KeyM'], ['plane'], ['SPECIAL1']),
+  core('explodeTail', 'Explode tail', ['KeyT'], ['plane'], ['SPECIAL2']),
+  core('engines', 'Explode engine 1–4 (pad: FIRE when unarmed = next engine)', ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Numpad1', 'Numpad2', 'Numpad3', 'Numpad4'], ['plane'], ['FIRE']),
+  core('switchTarget', 'Switch wreck piece (pad: ALT when unarmed)', ['KeyV'], ['plane'], ['ALT']),
   core('move', 'Move', MOVE, GENERIC),
-  core('up', 'Up / jump', ['Space'], GENERIC),
-  core('down', 'Down', ['ControlLeft', 'ControlRight', 'Minus', 'PageDown'], GENERIC),
-  core('boost', 'Boost / run', ['ShiftLeft', 'ShiftRight'], GENERIC),
+  core('up', 'Up / jump', ['Space'], GENERIC, ['UP']),
+  core('down', 'Down (Ctrl, or - / PgDn: Ctrl+W closes the tab)', ['ControlLeft', 'ControlRight', 'Minus', 'PageDown'], GENERIC, ['DOWN']),
+  core('boost', 'Boost / run', ['ShiftLeft', 'ShiftRight'], GENERIC, ['BOOST']),
+  core('grab', 'Grab (pad B)', [], GENERIC, ['BRAKE']),
 ];
 
 const isGeneric = (m: string) => m !== 'car' && m !== 'plane';
-
-/** Legacy pad edges per mode (U01 replaces them with logical buttons). */
-const PAD_EDGES_WALK: readonly [number, TriggerAction][] = [[3, 'camera'], [9, 'pause'], [2, 'interact'], [4, 'window'], [8, 'reset']];
-const PAD_EDGES_PLANE: readonly [number, TriggerAction][] = [[3, 'explode'], [1, 'reset'], [8, 'reset'], [11, 'camera'], [9, 'pause'], [2, 'gear'], [10, 'interact'],
-  [14, 'engine1'], [12, 'engine2'], [13, 'engine3'], [15, 'engine4']];
-const PAD_EDGES_CAR: readonly [number, TriggerAction][] = [[3, 'explode'], [1, 'reset'], [8, 'reset'], [11, 'camera'], [9, 'pause'], [12, 'interact'], [4, 'barrelLeft'], [5, 'barrelRight'], [14, 'lights']];
+const NO_PAD: readonly PadButton[] = [];
+const NPAD = 17; // standard mapping: 16 buttons + the home button
+const blankPad = (): Record<PadButton, boolean> => {
+  const r = {} as Record<PadButton, boolean>;
+  for (const b of PAD_BUTTONS) r[b] = false;
+  return r;
+};
 
 interface ActionState {
   id: string;
@@ -189,16 +211,30 @@ export class Input {
   private keyRoll = 0;
   private keyPitch = 0;
   private pad: ControlState = zero();
-  private padPrev: boolean[] = [];
   // part 4 actions
   private actions = new Map<string, ActionState>();
   private actionList: ActionState[] = [];
   private keyIndex = new Map<string, ActionState[]>();
-  private claimsMode = '';
-  private claimsEnabled = false;
-  private claimsCount = -1;
-  private padClaims = new Set<number>();
-  private mouseClaims = new Set<string>();
+  private whenErr = new Set<string>();
+  // U01 pad machine: physical buttons → logical states (padMap.ts), all preallocated (no per-frame allocations)
+  private padLive = false;
+  private padRaw: boolean[] = new Array<boolean>(NPAD).fill(false);
+  private padPrev: boolean[] = new Array<boolean>(NPAD).fill(false);
+  /** A chord partner pressed while View was held: its own meaning stays off until it is released. */
+  private padSup: boolean[] = new Array<boolean>(NPAD).fill(false);
+  /** Partner + View both held since the partner went down under View. */
+  private chordOn: boolean[] = new Array<boolean>(NPAD).fill(false);
+  private lg = blankPad();
+  private lgPrev = blankPad();
+  /** A live registered action binds this logical button in the current mode (refreshed every frame). */
+  private padClaims = blankPad();
+  private viewT = -1;
+  private viewChord = false;
+  private yT = -1;
+  private yFired = false;
+  private pulseGod = 0;
+  private pulseExplode = 0;
+  private pulseReset = 0;
 
   constructor() {
     window.addEventListener('keydown', (e) => this.onKey(e, true));
@@ -264,7 +300,6 @@ export class Input {
       if (l) l.push(st);
       else this.keyIndex.set(k, [st]);
     }
-    this.claimsCount = -1;
     return true;
   }
 
@@ -350,10 +385,23 @@ export class Input {
     return out;
   }
 
-  /** Some action of the current mode binds this mouse button (the UI's orbit drag yields to it). */
+  /** Some live action of the current mode binds this mouse button (the UI's orbit drag yields to it). Read on
+   * pointerdown only. */
   mouseClaimed(button: number): boolean {
-    this.refreshClaims();
-    return this.mouseClaims.has(`Mouse${button}`);
+    const code = `Mouse${button}`;
+    for (const a of this.keyIndex.get(code) ?? []) if (this.live(a)) return true;
+    return false;
+  }
+
+  /** A live action documented on this phone slot is held right now (touch drive-by latch: FIRE / ALT down). */
+  slotHeld(slot: HudSlot): boolean {
+    for (const a of this.actionList) if (a.down && a.spec.touch === slot && this.inMode(a)) return true;
+    return false;
+  }
+
+  /** The logical pad button is claimed by a live registered action (its core meaning is off). */
+  padClaimed(b: PadButton): boolean {
+    return this.padClaims[b];
   }
 
   /** Mouse buttons + wheel for registered actions (Game calls it with the canvas). */
@@ -396,9 +444,24 @@ export class Input {
     return m === 'all' || m.includes(this.mode);
   }
 
-  /** The action can fire now: its mode is active and input is not blocked (or it is a menu action). */
+  /** The action's own gate (spec.when) is open. A throwing gate counts as closed (reported once). */
+  private gateOpen(a: ActionState): boolean {
+    const w = a.spec.when;
+    if (!w) return true;
+    try {
+      return !!w();
+    } catch (err) {
+      if (!this.whenErr.has(a.id)) {
+        this.whenErr.add(a.id);
+        reportError(`[input] action "${a.id}": when() threw`, err);
+      }
+      return false;
+    }
+  }
+
+  /** The action can fire now: its mode is active, its gate is open and input is not blocked (or it is a menu action). */
   private live(a: ActionState): boolean {
-    return this.inMode(a) && (this.enabled || !!a.spec.ui);
+    return this.inMode(a) && (this.enabled || !!a.spec.ui) && this.gateOpen(a);
   }
 
   private edgeDown(a: ActionState, force: boolean): void {
@@ -428,20 +491,15 @@ export class Input {
     return false;
   }
 
+  /** Every frame: which logical pad buttons live registered actions own (gates can open / close any time). */
   private refreshClaims(): void {
-    if (this.claimsMode === this.mode && this.claimsEnabled === this.enabled && this.claimsCount === this.actionList.length) return;
-    this.claimsMode = this.mode;
-    this.claimsEnabled = this.enabled;
-    this.claimsCount = this.actionList.length;
-    this.padClaims.clear();
-    this.mouseClaims.clear();
-    for (const a of this.actionList) {
-      if (!this.live(a)) continue;
-      for (const p of a.spec.pad ?? []) {
-        const i = PAD[p];
-        this.padClaims.add(i >= 100 ? i - 100 : i);
-      }
-      for (const k of a.spec.keys ?? []) if (k.startsWith('Mouse')) this.mouseClaims.add(k);
+    const c = this.padClaims;
+    for (let i = 0; i < PAD_BUTTONS.length; i++) c[PAD_BUTTONS[i]] = false;
+    for (let i = 0; i < this.actionList.length; i++) {
+      const a = this.actionList[i];
+      const ps = a.spec.pad ?? NO_PAD;
+      if (!ps.length || !this.live(a)) continue;
+      for (let j = 0; j < ps.length; j++) c[ps[j]] = true;
     }
   }
 
@@ -473,15 +531,33 @@ export class Input {
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     this.lastDevice = 'keyboard';
+    // registered actions of the current mode first: a feature's key (Tab = god menu, F1 = Codex…) beats a core fallback
+    const list = this.keyIndex.get(e.code);
+    let claimed = false;
+    if (list) {
+      for (const a of list) {
+        if (!this.inMode(a)) continue;
+        if (!down) {
+          this.sourceUp(a);
+          continue;
+        }
+        if (!this.gateOpen(a)) continue;
+        claimed = true;
+        if (!e.repeat && !a.down) this.edgeDown(a, false);
+      }
+    }
     if (down && !e.repeat) {
       const plane = this.mode === 'plane';
       const car = this.mode === 'car';
+      const bare = !e.ctrlKey && !e.metaKey && !e.altKey;
       switch (e.code) {
         case 'KeyX': this.press('explode'); break;
         case 'KeyR': this.press('reset'); break;
         case 'KeyC': this.press('camera'); break;
         case 'KeyF': this.press('interact'); break;
-        case 'KeyN': this.press('map'); break; // Tab is the god menu's (U01)
+        case 'KeyN': this.press('map'); break;
+        case 'Tab': if (!claimed && bare) this.press('godMenu'); break; // G01 registers Tab (god.menu)
+        case 'F1': case 'Slash': if (!claimed && bare) this.press('codex'); break; // G11 registers them (god.codex)
         case 'Escape': case 'KeyP': this.press('pause'); break;
         case 'KeyG': if (plane) this.press('gear'); break;
         case 'KeyM': if (plane) this.press('explodeMiddle'); break;
@@ -497,28 +573,16 @@ export class Input {
         case 'KeyV': if (plane) this.press('switchTarget'); break;
       }
     }
-    // registered actions of the current mode
-    const list = this.keyIndex.get(e.code);
-    let claimed = false;
-    if (list) {
-      for (const a of list) {
-        if (!this.inMode(a)) continue;
-        claimed = true;
-        if (down) {
-          if (!e.repeat && !a.down) this.edgeDown(a, false);
-        } else this.sourceUp(a);
-      }
-    }
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'PageUp', 'PageDown'].includes(e.code)) e.preventDefault();
-    else if (claimed && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault(); // F1, '/', … bound by a feature
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'PageUp', 'PageDown', 'F1'].includes(e.code)) e.preventDefault(); // F1 = browser help
+    else if ((claimed || e.code === 'Slash') && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault(); // '/' = Firefox quick find
     // Block browser shortcuts that fight flight controls (Ctrl+S/D/A…). Ctrl+W can't be blocked: =/- also work.
     if (this.mode === 'plane' && (e.ctrlKey || e.metaKey) && e.code !== 'KeyW') e.preventDefault();
   }
 
   /** Called once per rendered frame by the game. */
   update(dt: number): void {
-    this.merge(dt);
     this.refreshClaims();
+    this.merge(dt);
     this.updateActions(dt);
     if (this.enabled && this.agentOverride) Object.assign(this.state, this.agentOverride);
   }
@@ -539,7 +603,7 @@ export class Input {
     const kPitchTarget = (down ? 1 : 0) - (up ? 1 : 0); // S = pull (nose up), W = push
     this.keyPitch = approach(this.keyPitch, kPitchTarget, (kPitchTarget === 0 ? 5 : 3) * dt);
 
-    this.pollGamepad();
+    this.pollGamepad(dt);
 
     const s = this.state;
     const t = this.touch;
@@ -624,81 +688,206 @@ export class Input {
       s.throttleAxis = clamp(pick(kThr, p.throttleAxis, t.throttleAxis), -1, 1);
       s.throttleSet = t.throttleSet;
       s.planeBrake = k.has('KeyB') || k.has('Space') || t.planeBrake || p.planeBrake;
+      s.boost = p.boost; // U01: pad BOOST held = full power (jets read it as the afterburner)
     }
   }
 
-  private pollGamepad(): void {
+  private pollGamepad(dt: number): void {
     const pads = navigator.getGamepads?.() ?? [];
     let gp: Gamepad | null = null;
     for (const g of pads) if (g && g.connected) { gp = g; break; }
     const p = this.pad;
     if (!gp) {
-      Object.assign(p, zero());
-      for (const a of this.actionList) a.pad = false;
+      if (this.padLive) this.padGone();
       return;
     }
-    const dz = CONFIG.input.gamepadDeadzone;
-    // a registered action of this mode owns its pad buttons: the legacy meaning of that button is off (U01 table)
-    this.refreshClaims();
-    const claims = this.padClaims;
-    const raw = (i: number) => gp!.buttons[i]?.pressed ?? false;
-    const btn = (i: number) => !claims.has(i) && raw(i);
-    const val = (i: number) => gp!.buttons[i]?.value ?? 0;
-    const axis = (i: number) => {
-      const v = gp!.axes[i] ?? 0;
-      return Math.abs(v) < dz ? 0 : clamp((v - Math.sign(v) * dz) / (1 - dz), -1, 1);
-    };
-    const plane = this.mode === 'plane';
-    // car
-    p.steer = axis(0);
-    p.throttle = val(7); // RT
-    p.brake = val(6); // LT
-    p.turbo = !plane && btn(0); // A / Cross (part 3)
-    p.handbrake = !plane && btn(2); // X / Square
-    p.horn = !plane && btn(10); // L3
-    p.lookBack = !plane && btn(13); // D-pad down
-    // plane: left stick = pitch/bank, triggers = throttle, bumpers = rudder, A = brakes
-    p.roll = axis(0);
-    p.pitch = axis(1); // stick pulled back (+Y) = nose up
-    p.yaw = (btn(5) ? 1 : 0) - (btn(4) ? 1 : 0);
-    p.throttleAxis = val(7) - val(6);
-    p.planeBrake = plane && btn(0);
-    // on foot: left stick walk, right stick look, A jump, RB grab, L3 run
-    p.moveX = axis(0);
-    p.moveY = -axis(1);
-    p.lookX = axis(2);
-    p.lookY = axis(3);
-    p.jump = this.walking && btn(0);
-    p.grab = this.walking && (btn(5) || btn(1));
-    p.run = this.walking && btn(10);
-    // part 4 generic block (hero, on foot…): RT up, LT down, A boost
-    p.up = val(PAD.UP);
-    p.down = val(PAD.DOWN);
-    p.boost = raw(PAD.BOOST) && !this.claimedBoost();
-
-    const edges = plane && this.walking ? PAD_EDGES_WALK : plane ? PAD_EDGES_PLANE : PAD_EDGES_CAR;
-    for (const [i, a] of edges) {
-      const now = btn(i);
-      if (now && !this.padPrev[i]) this.press(a);
+    this.padLive = true;
+    const raw = this.padRaw;
+    const prev = this.padPrev;
+    let any = false;
+    for (let i = 0; i < NPAD; i++) {
+      prev[i] = raw[i];
+      raw[i] = gp.buttons[i]?.pressed ?? false;
+      if (raw[i] && !prev[i]) any = true;
     }
-    // registered actions: chords (>= 100) = View held + that button
-    for (const a of this.actionList) {
-      let on = false;
-      const ps = a.spec.pad;
-      if (ps) for (const b of ps) {
-        const i = PAD[b];
-        if (i >= 100 ? raw(8) && raw(i - 100) : raw(i)) on = true;
+
+    // ── View = chord key: a D-pad / Y / X press while it is held is a chord (that button's own meaning stays off
+    //    until it is released); View released with no chord within PAD_TAP_MS = GOD ──
+    const V = PAD_CHORD_HOLD;
+    if (raw[V] && !prev[V]) {
+      this.viewT = 0;
+      this.viewChord = false;
+    }
+    if (raw[V] && this.viewT >= 0) this.viewT += dt;
+    for (let k = 0; k < PAD_CHORD_PARTNERS.length; k++) {
+      const b = PAD_CHORD_PARTNERS[k];
+      if (raw[b] && !prev[b] && raw[V]) {
+        this.viewChord = true;
+        this.chordOn[b] = true;
+        this.padSup[b] = true;
       }
+      if (!raw[b]) this.padSup[b] = this.chordOn[b] = false;
+      else if (!raw[V]) this.chordOn[b] = false;
+    }
+    if (!raw[V] && prev[V]) {
+      if (!this.viewChord && this.viewT >= 0 && this.viewT * 1000 < PAD_TAP_MS) this.pulseGod = 2;
+      this.viewT = -1;
+    }
+    // ── Y: tap = EXPLODE (on release), held CONFIG.ui.longPressResetMs = RESET (fires while still held) ──
+    const Y = 3;
+    if (raw[Y] && !prev[Y] && !this.padSup[Y]) {
+      this.yT = 0;
+      this.yFired = false;
+    }
+    if (this.yT >= 0) {
+      if (raw[Y] && !this.padSup[Y]) {
+        this.yT += dt;
+        if (!this.yFired && this.yT * 1000 >= CONFIG.ui.longPressResetMs) {
+          this.yFired = true;
+          this.pulseReset = 2;
+        }
+      } else {
+        if (!this.yFired && !this.padSup[Y]) this.pulseExplode = 2;
+        this.yT = -1;
+      }
+    }
+
+    // ── logical states (pulses last 2 frames, so registered actions see a press AND a release) ──
+    const L = this.lg;
+    const LP = this.lgPrev;
+    for (let i = 0; i < PAD_BUTTONS.length; i++) LP[PAD_BUTTONS[i]] = L[PAD_BUTTONS[i]];
+    const rt = gp.buttons[PAD.UP]?.value ?? 0;
+    const lt = gp.buttons[PAD.DOWN]?.value ?? 0;
+    L.FIRE = raw[PAD.FIRE];
+    L.ALT = raw[PAD.ALT];
+    L.WHEEL = raw[PAD.WHEEL] && !this.padSup[PAD.WHEEL];
+    L.BOOST = raw[PAD.BOOST];
+    L.UP = rt > PAD_TRIGGER_ON;
+    L.DOWN = lt > PAD_TRIGGER_ON;
+    L.BRAKE = raw[PAD.BRAKE];
+    L.SPECIAL1 = raw[PAD.SPECIAL1] && !this.padSup[PAD.SPECIAL1];
+    L.SPECIAL2 = raw[PAD.SPECIAL2] && !this.padSup[PAD.SPECIAL2];
+    L.SPECIAL3 = raw[PAD.SPECIAL3] && !this.padSup[PAD.SPECIAL3];
+    L.INTERACT = raw[PAD.INTERACT] && !this.padSup[PAD.INTERACT];
+    L.HORN = raw[PAD.HORN];
+    L.CAM = raw[PAD.CAM];
+    L.PAUSE = raw[PAD.PAUSE];
+    L.EXPLODE = this.pulseExplode > 0;
+    L.RESET = this.pulseReset > 0;
+    L.GOD = this.pulseGod > 0;
+    L.MAP = this.chordOn[PAD.MAP - 100];
+    L.CODEX = this.chordOn[PAD.CODEX - 100];
+    L.SLOWMO = this.chordOn[PAD.SLOWMO - 100];
+    L.DIRECTOR = this.chordOn[PAD.DIRECTOR - 100];
+    L.BECOME = this.chordOn[PAD.BECOME - 100];
+    L.AGAIN = this.chordOn[PAD.AGAIN - 100];
+    if (this.pulseExplode > 0) this.pulseExplode--;
+    if (this.pulseReset > 0) this.pulseReset--;
+    if (this.pulseGod > 0) this.pulseGod--;
+
+    // ── continuous fields per mode (a logical button a live registered action owns does not count here) ──
+    const mode = this.mode;
+    const plane = mode === 'plane';
+    const walking = plane && this.walking;
+    const generic = isGeneric(mode);
+    const lx = this.padAxis(gp, 0);
+    const ly = this.padAxis(gp, 1);
+    const rx = this.padAxis(gp, 2);
+    const ry = this.padAxis(gp, 3);
+    // car: left stick steer, RT gas, LT brake, A turbo, B handbrake, L3 horn, right stick pushed back = look back
+    p.steer = lx;
+    p.throttle = rt;
+    p.brake = lt;
+    p.turbo = mode === 'car' && this.lgOn('BOOST');
+    p.handbrake = mode === 'car' && this.lgOn('BRAKE');
+    p.horn = mode === 'car' && this.lgOn('HORN');
+    p.lookBack = mode === 'car' && ry > PAD_LOOK_BACK;
+    // plane: left stick pitch / bank, right stick X rudder, RT / LT throttle (A = full power), B wheel brakes
+    p.roll = lx;
+    p.pitch = ly; // stick pulled back (+Y) = nose up
+    p.yaw = plane && !walking ? rx : 0;
+    p.throttleAxis = plane && !walking && this.lgOn('BOOST') ? 1 : rt - lt;
+    p.planeBrake = plane && !walking && this.lgOn('BRAKE');
+    // on foot (cabin / ground) and every part-4 mode: left stick move, right stick look, RT up / jump, LT down,
+    // A boost / sprint, B grab
+    p.moveX = lx;
+    p.moveY = -ly;
+    p.lookX = plane && !walking ? 0 : rx;
+    p.lookY = ry;
+    p.jump = walking && this.lgOn('UP');
+    p.run = walking && this.lgOn('BOOST');
+    p.grab = (walking || generic) && this.lgOn('BRAKE');
+    p.up = this.padClaims.UP ? 0 : rt;
+    p.down = this.padClaims.DOWN ? 0 : lt;
+    p.boost = (generic || (plane && !walking)) && this.lgOn('BOOST');
+
+    // ── core triggers (edges of unclaimed logical buttons) ──
+    if (this.lgEdge('PAUSE')) this.press('pause');
+    if (this.lgEdge('CAM')) this.press('camera');
+    if (this.lgEdge('INTERACT')) this.press('interact');
+    if (this.lgEdge('EXPLODE')) this.press('explode');
+    if (this.lgEdge('RESET')) this.press('reset');
+    if (this.lgEdge('MAP')) this.press('map');
+    if (this.lgEdge('GOD')) this.press('godMenu');
+    if (this.lgEdge('CODEX')) this.press('codex');
+    if (mode === 'car') {
+      if (this.lgEdge('SPECIAL1')) this.press('barrelLeft');
+      if (this.lgEdge('SPECIAL2')) this.press('barrelRight');
+      if (this.lgEdge('SPECIAL3')) this.press('lights');
+    } else if (walking) {
+      if (this.lgEdge('SPECIAL1')) this.press('window');
+    } else if (plane) {
+      if (this.lgEdge('SPECIAL1')) this.press('explodeMiddle');
+      if (this.lgEdge('SPECIAL2')) this.press('explodeTail');
+      if (this.lgEdge('SPECIAL3')) this.press('gear');
+      if (this.lgEdge('FIRE')) this.press('engineNext'); // unarmed (an armed plane's FIRE belongs to the weapons)
+      if (this.lgEdge('ALT')) this.press('switchTarget');
+      if (this.lgEdge('BOOST')) this.press('airborne'); // Game: only from a standstill on the ground
+    }
+
+    // ── registered actions: their logical buttons ──
+    for (let i = 0; i < this.actionList.length; i++) {
+      const a = this.actionList[i];
+      const ps = a.spec.pad;
+      let on = false;
+      if (ps) for (let j = 0; j < ps.length; j++) if (L[ps[j]]) on = true;
       if (on && !a.pad && this.live(a) && !a.down) this.edgeDown(a, false);
       a.pad = on;
       if (!on) this.sourceUp(a);
     }
-    for (let i = 0; i < gp.buttons.length; i++) this.padPrev[i] = raw(i);
-    if (p.throttle || p.brake || p.steer || p.handbrake || p.pitch || p.throttleAxis) this.lastDevice = 'gamepad';
+    if (any || lx || ly || rx || ry || rt > 0.05 || lt > 0.05) this.lastDevice = 'gamepad';
   }
 
-  /** An action of the current mode uses pad BOOST itself (then the generic boost stays off). */
-  private claimedBoost(): boolean {
-    return this.padClaims.has(PAD.BOOST);
+  /** The pad was unplugged: everything it held lets go. */
+  private padGone(): void {
+    this.padLive = false;
+    Object.assign(this.pad, zero());
+    this.padRaw.fill(false);
+    this.padPrev.fill(false);
+    this.padSup.fill(false);
+    this.chordOn.fill(false);
+    for (const b of PAD_BUTTONS) this.lg[b] = this.lgPrev[b] = false;
+    this.viewT = this.yT = -1;
+    this.pulseGod = this.pulseExplode = this.pulseReset = 0;
+    for (const a of this.actionList) {
+      a.pad = false;
+      this.sourceUp(a);
+    }
+  }
+
+  private padAxis(gp: Gamepad, i: number): number {
+    const dz = CONFIG.input.gamepadDeadzone;
+    const v = gp.axes[i] ?? 0;
+    return Math.abs(v) < dz ? 0 : clamp((v - Math.sign(v) * dz) / (1 - dz), -1, 1);
+  }
+
+  /** Logical button held and not owned by a live registered action. */
+  private lgOn(b: PadButton): boolean {
+    return this.lg[b] && !this.padClaims[b];
+  }
+
+  /** Logical button went down this frame and no live registered action owns it. */
+  private lgEdge(b: PadButton): boolean {
+    return this.lg[b] && !this.lgPrev[b] && !this.padClaims[b];
   }
 }

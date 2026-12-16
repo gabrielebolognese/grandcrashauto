@@ -1,4 +1,4 @@
-import type { GameContext } from '../game/contracts';
+import type { GameContext, HudSlot } from '../game/contracts';
 import type { Tilt } from './touch/Tilt';
 
 /** What screens/components need from the UI orchestrator (keeps imports one-directional). */
@@ -18,6 +18,10 @@ export interface UIHost {
   /** Recording mode (every button tiny in one corner). */
   readonly recMode: boolean;
   setRecMode(on: boolean): void;
+  /** U01: screen rect of the shown button in a HUD slot (read on pointerdown only), else null. */
+  slotRect(slot: HudSlot): DOMRect | null;
+  /** U01: press / release the shown button of a HUD slot from another pointer (the gas thumb sliding onto FIRE). */
+  slotHold(slot: HudSlot, down: boolean): boolean;
 }
 
 export interface ConfirmOpts {

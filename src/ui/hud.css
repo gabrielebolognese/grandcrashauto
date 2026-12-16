@@ -1108,3 +1108,40 @@
     padding: 6px 10px 7px;
   }
 }
+
+/* ───────────────────────────── U01: one control scheme ───────────────────────────── */
+/* MAP owns the top-right corner (HUD slot), the mode card (speed) sits left of it */
+.speedo {
+  right: calc(var(--gr) + 54px);
+}
+/* the ☰ GOD button owns the top-left corner: the clock steps right of it */
+#ui-root.has-god .hud-tl {
+  left: calc(var(--gl) + 54px);
+}
+/* chips sit inside the cluster, which already fades as a whole */
+#ui-root.moving .tb-cluster .fade-ctl {
+  opacity: 1;
+}
+/* short phones: the pedals give FIRE / ALT room above the gas column (slots.css counts on 155 / 107 px columns) */
+@media (max-height: 399.98px) {
+  .p-gas {
+    height: calc(96px * var(--cs));
+    padding-top: calc(14px * var(--cs));
+  }
+  .p-brake {
+    height: calc(58px * var(--cs));
+  }
+  .turbo-btn {
+    width: calc(50px * var(--cs));
+    height: calc(50px * var(--cs));
+  }
+}
+/* drive-by: the gas pedal stays lit (and breathes) while FIRE / ALT hold full throttle */
+.p-gas.latched {
+  animation: u01-driveby 0.55s ease-in-out infinite alternate;
+}
+@keyframes u01-driveby {
+  to {
+    filter: brightness(1.22) saturate(1.2);
+  }
+}

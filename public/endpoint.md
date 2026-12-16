@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 73 · 2026-12-16
+Endpoint version: 74 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -124,7 +124,7 @@ ffmpeg -i ref.mp4 -vf "fps=2,scale=480:-2,tile=4x4" -frames:v 1 ref-sheet.jpg
   - **Your camera stays yours:** when a plane you shot, nuked or rammed blows up, your camera no longer cuts away to it (only your own plane's explosion gets the crash cinematic).
   - **WATCH IT** (map: tap a plane, next to RAM IT; flying only): your plane flies in **formation** beside and a little behind that plane (its heading, its speed) and your camera looks past your plane at it. Distance: about 14 of its lengths (0.7–1.2 km), and **about 2.7 km while a nuke is on its way** (the blast destroys planes within about 1.3 km), so you see the explosion from your plane and survive it. A plane slower than yours (a prop plane): your plane loops back and passes it again. After the hit your plane flies on straight, the camera stays on the falling plane. **STOP WATCHING** (button column on the right) ends it; RAM IT replaces it. A jumbo turns slowly: if the plane flies the other way, settling into formation takes 20–30 s.
   - The missile cameras are steady: no zoom pumping or flicker while you follow a missile or watch the plane go down, and a salvo no longer strobes the screen.
-  - **Camera switches (K or the camera buttons: flying, they join the button column on the right under PLANE / REPLAY; in the car, on the right under the speed card):** **NUKE CAM / MISSILE CAM** rides your newest nuke or missile in flight (also one fired from the map with NUKE, or after BACK), then follows the plane it hits all the way down. **HIT PLANE CAM** follows the sky plane you just rammed, crashed into or shot. Your own plane waits in the air while you watch; K or BACK returns. While you watch (and in the control room, and during a replay) the top menu bar and the Explode / Reset buttons are hidden, so nothing covers the view or the camera controls.
+  - **Camera switches (C, the camera cycle, or the ☢ / 🎯 chips in the top bar; in a car or a plane):** **NUKE CAM / MISSILE CAM** rides your newest nuke or missile in flight (also one fired from the map with NUKE, or after BACK), then follows the plane it hits all the way down. **HIT PLANE CAM** follows the sky plane you just rammed, crashed into or shot. Your own plane waits in the air while you watch; C goes on to your next camera, BACK returns. While you watch (and in the control room, and during a replay) the top menu bar and the Explode / Reset buttons are hidden, so nothing covers the view or the camera controls.
   - After a ram, the replay shows **both planes**, with a whole pass on the plane you hit (camera "Hit plane").
 - **Towers:** 7 crashable towers in the countryside around the city, each a teleport place:
   - **Medieval:** `tower-keep` Old Keep (round, battlements, red flag) · `tower-watch` Watchtower (square, timber lookout) · `tower-redroof` Red Roof Tower.
@@ -171,13 +171,13 @@ and 1080p.
    - Read `gca.state()` and take a screenshot.
 5. **Keys** also work after a click on the game. A tap counts as holding the key for 1 s, and taps add up.
    - Planes: S nose up · W nose down · A/D bank · Q/E rudder · M split · T tail · 1–4 engines · X explode
-   - Always: K freeze/unfreeze · `.` steps 1 s · Backspace releases everything · C camera · U recording mode
+   - Always: F4 freeze/unfreeze · `.` steps 1 s · Backspace releases everything · C camera · K slow-mo · F8 recording mode
 6. **Screenshots** show the look: lighting, framing, how big the fire is. The text gives the numbers.
 7. **Background tabs:** the game keeps simulating when its tab is in the background (agent mode has a worker clock),
    but it only draws while the tab is visible. Bring the tab to the front before a screenshot.
 8. Commands are plain JavaScript calls. Nothing in the game opens alert or confirm dialogs.
 
-**Recording mode** (`&rec`, the ● button, the U key, or the command `rec on`) shrinks every button and stacks them
+**Recording mode** (`&rec`, the F8 key, the god menu's ● item, or the command `rec on`) shrinks every button and stacks them
 in one corner so the screen stays clear. It only matters when someone records the live screen. The recorder films
 the 3D view directly, so its videos never contain any buttons.
 
@@ -1064,6 +1064,62 @@ Scenes:
 - Altiport cliff launch: `fly wraith at nearest altiport runway; throttle max; wait 14` — rolls downhill and drops off
   the ledge (an altiport's `airport-<id>-rwy` place is the TOP end, facing down the slope).
 
+### U01 · One control scheme
+
+What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
+kind of thing: FIRE is fire in a car, a jet, as the hero or on foot; BOOST is always A / Shift; the god menu is always
+Tab / View / ☰. Changing mode only changes what the mode buttons show, never where things are. Commands never depend
+on keys, so every recipe keeps working; this section is for live play and for describing controls in a video.
+
+**Keyboard** (physical keys, any layout):
+
+| Where | Keys |
+|---|---|
+| Everywhere | Tab god menu · N map · F1 or / Codex · Esc or P pause · C camera (also NUKE / HIT PLANE CAM while on offer) · K slow-mo · X explode · R reset · F enter / exit · Enter skip · F8 recording mode · ` debug (`?debug`) |
+| Weapons (any mode with a loadout) | left mouse or J fire · right mouse or I alt (hold: aim / lock / charge) · mouse wheel or [ ] cycle · hold Z wheel. While armed the left mouse fires and the camera orbits with the middle mouse; unarmed, left-drag orbits as before |
+| Car | WASD / arrows · Space handbrake · Shift turbo · Q/E barrel rolls · H horn · L lights · B look back |
+| Plane / jet | W/S pitch · A/D bank · Q/E rudder · Shift/Ctrl (or = / -) throttle · B or Space brakes · G gear · 1–4 engines · M / T split middle / tail · V switch part |
+| Hero / on foot | WASD move · Space up / jump · Ctrl, - or PgDn down · Shift boost / run |
+| Agent mode (`?agent`) | F4 freeze / go (K is slow-mo now) · `.` steps 1 s |
+
+**Gamepad** (standard mapping):
+
+| Button | Car | Plane / jet | Hero | On foot |
+|---|---|---|---|---|
+| RT / LT | gas / brake | throttle + / − | fly up / down | jump / crouch |
+| RB (FIRE) | fire | fire (unarmed: explode the next engine) | punch / ki blast | fire |
+| LB (ALT) | alt / aim | lock (unarmed: switch part) | charge | aim |
+| A (BOOST) | turbo | full power (stopped on the ground: AIRBORNE) | boost / dash | sprint |
+| B (BRAKE) | handbrake | wheel brakes | grab / throw | grab |
+| X | enter / exit / flip | board / exit / walk | board / exit | enter |
+| Y tap · hold 0.6 s | explode · reset | explode · respawn | burst · reset | self-destruct · reset |
+| D-pad ← → ↑ | barrel L / R · lights | split middle / tail · gear | slam / blink / forms | – |
+| D-pad ↓ | tap next weapon, hold the wheel | same | same | same |
+| L3 · R3 | horn · camera | – · camera | puppet · camera | – · 1st / 3rd person |
+| View (tap) | god menu | | | |
+| View + D-pad ↑ ← → ↓ | map · slow-mo · director · Codex | | | |
+| View + Y · View + X | Become quick list · spawn the last thing again | | | |
+| Menu | pause | | | |
+
+Sticks: left steers / flies / moves; right = camera (car: pushed fully back = look back; planes: X = rudder).
+
+**Phone**: ☰ GOD top-left, MAP top-right (the speed card sits left of it), top-centre bar = camera, the chips
+(⏱ slow-mo, 🎬 director, ☢ NUKE CAM, 🎯 HIT CAM, ☀ day / night), fullscreen, pause. Right thumb: a big FIRE (hold =
+auto) with ALT above it and the WEAPON chip beside it (tap = next, long-press = wheel); up to six mode buttons in
+fixed spots that never overlap: car LIGHTS · HORN · LOOK BACK (+ BARREL ROLL buttons in the air), plane GEAR · WINGS ·
+WALK · PART · PLANE · REPLAY, on foot GRAB · JUMP · VIEW. In the car, FIRE sits right above the gas pedal: slide
+the thumb up from gas onto FIRE and the car **keeps full throttle** while the missiles leave the roof (drive-by,
+until you let go of FIRE or touch the brake). Day / night and recording mode are also god-menu items.
+
+| Command | Effect |
+|---|---|
+| `keys` · `keys plane` · `keys hero` | the live binding table of the current (or a named) mode: keys, pad (`RB (FIRE)`, `View+D↑ (MAP)`, `Y hold (RESET)`) and phone slot |
+| `rec on` · `rec off` | recording mode (F8 on the keyboard) |
+
+Filmable scene (drive-by): `become car; day; spawn damage.gastank x6 ahead 60; gas 4; wait 1; trigger 2; wait 2`
+(on a phone: hold gas, slide the thumb up onto FIRE). Ride the nuke: launch one, then press C (the camera cycle
+reaches NUKE CAM while it flies).
+
 ### V01 · Vehicle generator (fleet)
 
 One parametric recipe builds every generated car, van, bus and truck: side profile with wheel arches, glasshouse,
@@ -1289,6 +1345,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v74 · 2026-12-16:** Controls now follow one grammar everywhere. Keyboard: Tab = god menu, N = map, K = slow-mo (NUKE / HIT PLANE CAM moved into the C camera cycle), F8 = recording mode (was U), agent freeze is F4 (was K). Gamepad: RB fire, LB alt, A boost, B brake, X enter, Y explode (hold = reset), D-pad specials, View = god menu with View + D-pad for map / slow-mo / director / Codex; unarmed planes explode the next engine on RB. Phone: MAP top-right, FIRE / ALT above the gas pedal (slide your thumb up from gas onto FIRE: the car keeps full throttle while firing), LIGHTS / HORN / LOOK above the brake, the plane's GEAR / WINGS / WALK / PART / PLANE / REPLAY beside the throttle, slow-mo / day-night chips in the top bar. Try it: keys (or the Codex page Controls).
 
 - **v73 · 2026-12-16:** Bolts now hit the tallest tree nearby (storms, Lightning around me, chains). A blue spiral of current races down the trunk, the bark bursts off in steam, and the tree splits and falls sideways across your view, charred and burning. Try it in any forest outside the city with `lightning strike tree` (add `super` to flatten a charred clearing).
 

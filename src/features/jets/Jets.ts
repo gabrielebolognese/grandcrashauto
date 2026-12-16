@@ -18,8 +18,10 @@ export class JetsSystem implements FeatureSystem {
 
   constructor(private ctx: GameContext) {
     const inp = ctx.input;
-    inp.registerAction('jets.afterburner', { label: 'Afterburner (hold) · on the ground: AIRBORNE', pad: ['BOOST'], modes: ['plane'], kind: 'hold' });
-    inp.registerAction('jets.speedbrake', { label: 'Speed brake (hold, in the air) / wheel brakes', pad: ['BRAKE'], touch: 'r3', modes: ['plane'], kind: 'hold' });
+    // T1 hook (U01): `when` = not while walking the cabin (there pad A / B are sprint / grab)
+    const seated = () => !ctx.walker?.active;
+    inp.registerAction('jets.afterburner', { label: 'Afterburner (hold) · on the ground: AIRBORNE', pad: ['BOOST'], modes: ['plane'], kind: 'hold', when: seated });
+    inp.registerAction('jets.speedbrake', { label: 'Speed brake (hold, in the air) / wheel brakes', pad: ['BRAKE'], touch: 'r3', modes: ['plane'], kind: 'hold', when: seated });
     const P = ctx.planes;
     const flyingJet = () => P.active && !P.crashed && isJet(P.currentType ?? null);
     ctx.ui.addButton({

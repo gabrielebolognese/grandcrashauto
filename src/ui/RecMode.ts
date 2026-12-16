@@ -3,15 +3,27 @@ import './rec.css';
 /**
  * Recording mode (user request): every button tiny and gathered in ONE spot (top-left corner, stacked), everything
  * else hidden (speed card, clock, alerts, toasts, hints, stunt pops; touch sticks/pedals fade to ghosts but still work)
- * so the rest of the screen is clear for filming. Toggle: ?rec, U, the ● button in the top cluster, agent "rec on".
+ * so the rest of the screen is clear for filming. Toggle: ?rec, F8 (U01), the god menu's ● item, agent "rec on".
+ * HUD slot buttons (MAP, FIRE / ALT / WEAPON, r1–r6, CONTEXT) stack like any other group.
  * The groups keep their own visibility logic; this only re-positions the visible ones into one column.
  */
 const STACK = [
   '.topbar .tb-cluster',
   '.topbar .boom-wrap',
+  '.hud-slots .hs-map',
+  '.hud-slots .hs-god',
+  '.hud-slots .hs-fire',
+  '.hud-slots .hs-alt',
+  '.hud-slots .hs-weapon',
+  '.hud-slots .hs-r1',
+  '.hud-slots .hs-r2',
+  '.hud-slots .hs-r3',
+  '.hud-slots .hs-r4',
+  '.hud-slots .hs-r5',
+  '.hud-slots .hs-r6',
+  '.hud-slots .hs-context',
   '.flight-hud .fl-engines',
-  '.flight-hud .fl-dock',
-  '.flight-hud .switch-part-btn',
+  '.flight-hud .fl-pop',
   '.flight-hud .airborne-btn',
   '.flight-hud .skip-btn',
   '.hud .hud-prompts',

@@ -54,6 +54,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   another lane's look: it may already be in flight. Quick static checks that paid off: the
   endpoint node one-liner (version chain, §13 vs fragments, every registerAgentCommand name/alias in endpoint.md),
   `git diff --numstat` of the shared files (add-only), feature CSS selector prefixes + duplicate `@keyframes`.
+- **U01 one control scheme** (2026-12-16):
+  - `src/core/padMap.ts`: final logical table (+ `BECOME` View+Y, `AGAIN` View+X), `PAD_BUTTONS`, chord constants,
+    `padLabel` (used by `keys`: "RB (FIRE)"). `src/core/Input.ts` `pollGamepad(dt)`: physical → logical states
+    (View chord window: partner pressed under View = chord, its own meaning off until released; View tap < 450 ms
+    = GOD; Y tap = EXPLODE on release, Y held `CONFIG.ui.longPressResetMs` = RESET), per-mode continuous fills, core
+    triggers only for UNCLAIMED logical buttons (`padClaims` refreshed every frame), registered actions read logical
+    states. New `ActionSpec.when` gate (X01 weapons: `when: armed`, marked T1 hook in Weapons.ts) → unarmed plane:
+    RB = `engineNext`, LB = switch part; unarmed LMB drag orbits (middle button always orbits). New triggers
+    `engineNext airborne godMenu codex` (Game: next intact engine, AIRBORNE from standstill, fallback toasts while
+    G01 / G11 have not registered Tab / F1 / View / View+D↓). `input.slotHeld(slot)`, `input.padClaimed(b)`.
+  - Keys: F8 recording mode (UI.ts), agent freeze F4 (Agent.ts), K left to F08 (MissileSystem K branch removed,
+    marked T1 hook); Game.cycleCamera: C / R3 cycle includes NUKE / MISSILE / HIT PLANE CAM (period = rig views + 1,
+    a new launch makes the next C ride it; 4 Hz `camOffer` poll).
+  - Phone: `slots.css` = final geometry via anchor custom properties on `.hud-slots` (`--fr/--fb` FIRE, `--ar/--ab`
+    ALT, `--wr/--wb` WEAPON, `--xa/--xb` columns, `--y0` first row); layouts: default, car+touch (pedals: FIRE/ALT
+    above gas, r1–3 above brake, r4–6 beside, WEAPON left of the pedals), plane+touch (throttle = gas column, r-slots
+    left of it bottom-up), desktop (rows above X01's .wpn-chip). < 400 px tall: 44 / 68 / 48 and shorter pedals
+    (hud.css). `.hs-thumb` wraps the right-thumb slots and is mirrored with `scale: -1 1` in `.lefty`.
+  - `src/ui/hud/CoreButtons.ts`: core slot buttons (MAP; car LIGHTS/HORN/LOOK/BARREL; plane GEAR/WINGS/WALK/PART/
+    PLANE/REPLAY = old FlightHud dock, popovers stay in FlightHud `.fl-pop`; foot GRAB/JUMP/VIEW via
+    WalkControls.setHold) + chips (missile / hit cam, stop watching, day/night prio -10) + god items core.dayNight,
+    core.rec. TopBar cluster = camera · chips (UI moves `.hs-chip` into it) · fullscreen · pause.
+  - Drive-by latch in TouchControls (slide gas → FIRE/ALT via `HudSlots.hold()` virtual press; or FIRE/ALT down
+    within 300 ms of gas) → `touch.throttle` 1 until FIRE/ALT released or brake touched; gas pedal `.latched`.
+  - Codex `core.controls`; core pages' pad/phone lines updated; endpoint fragment `public/endpoint/features/U01.md`.
+  - Exclusive slots SHARE by visibility: two buttons in one slot + mode are a boot error only when both lack
+    `visible()`; at runtime the higher `priority` wins (core mode buttons -1, so P01's jet SPEED BRAKE on r3 and V01's
+    fleet specials on r4/r5 replace core's while up). Marked T1 hooks adding `when` gates: X01 Weapons.ts (armed),
+    V01 FleetSystem.ts (vehicle has the special: else D-pad ←/→ = barrel rolls), P01 Jets.ts (not while walking the
+    cabin: A / B = sprint / grab). `.hud-slots` hidden under `#ui-root.msl-control` (missile views).
 - **Shadowed command check** (HEALTH-30): `reserveCommandNames(BUILTIN_COMMANDS)` (Agent.ts, at import) → registry.ts
   reports any registered command / alias named like a built-in agent word without `override: true` (it would never
   run: Agent.exec dispatches registered commands first only when override or not built-in).
@@ -88,9 +118,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
-- U01: final slot geometry (slots.css), the onKey switch → BUILTIN_ACTIONS table with logical pad buttons (the
-  BUILTIN list in Input.ts is already the per-mode key table used for duplicate checks), generic touch stick for
-  hero / other modes (foot reuses WalkControls), rec mode U → F8, agent K vs slow-mo K, TopBar 💥 label in part-4 modes.
+- U01 leftovers: generic touch move stick for hero / other part-4 modes (foot reuses WalkControls; the hero lane may
+  bring its own); TopBar 💥 label in part-4 modes; plane / foot phone layouts were reasoned from CSS only (the one
+  smoke run showed car phone 844×390 + desktop: clean); `scripts/scenarios/u01.mjs` not written (build-don't-test).
+- When G01 / G11 / F03 / G03 / G04 land they register `god.menu` (Tab, GOD, slot god), `god.codex` (F1, Slash,
+  CODEX), director (O, DIRECTOR, chip), BECOME (View+Y), AGAIN + U: nothing to change in core (fallback toasts stop
+  by themselves because the keys / pad buttons become claimed).
 - Become from a plane ends the flight (the plane returns to its stand): an "abandoned plane keeps flying and crashes"
   needs a PlaneSystem API (T7).
 - Z11 could assert `registry` duplicates = 0 via the overlay.

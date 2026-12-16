@@ -63,6 +63,11 @@ export class Stunts {
     });
   }
 
+  /** The big swipe BARREL ROLL button is up (U01: the car's r4 / r5 roll buttons step aside). */
+  get rollOffered(): boolean {
+    return this.visible && this.rollShown;
+  }
+
   setVisible(on: boolean): void {
     if (on === this.visible) return;
     this.visible = on;

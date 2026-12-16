@@ -16,8 +16,8 @@ export function installCoreContent(): void {
     pitch: 'Your car: fast, tough, made to be crashed. Hit the ramps, roll it, launch it off the highway.',
     controls: {
       pc: 'WASD / arrows drive · Space handbrake · Shift turbo · Q/E barrel rolls in the air · H horn · L lights · B look back · C camera',
-      pad: 'left stick steer · RT gas · LT brake · A turbo · X handbrake · LB/RB barrel rolls · R3 camera',
-      phone: 'left: steering slider (or buttons / tilt in Settings) · right: gas, brake, handbrake, TURBO',
+      pad: 'left stick steer · RT gas · LT brake · A turbo · B handbrake · D-pad ←/→ barrel rolls · D-pad ↑ lights · L3 horn · right stick back = look back · R3 camera · X enter / exit',
+      phone: 'left: steering slider (or buttons / tilt in Settings) · right: gas, brake, handbrake, TURBO; FIRE / ALT above the gas (slide up from gas: full speed while firing) · LIGHTS, HORN, LOOK above the brake',
     },
     tryIt: 'become car; day; gas 3; turbo 2',
   });
@@ -26,8 +26,8 @@ export function installCoreContent(): void {
     pitch: 'Four planes from a prop to a jumbo. Fly them, blow their engines one by one, split them in half.',
     controls: {
       pc: 'W/S pitch · A/D bank · Q/E rudder · Shift/Ctrl throttle · G gear · 1–4 explode engines · M split · T tail · F walk the cabin',
-      pad: 'left stick pitch / bank · RT/LT throttle · LB/RB rudder · X gear · D-pad engines · Y explode',
-      phone: 'flight stick on the left, throttle slider, explode buttons on the right',
+      pad: 'left stick pitch / bank · right stick X rudder · RT/LT throttle · A full power (stopped: AIRBORNE) · B brakes · D-pad ↑ gear · D-pad ←/→ split middle / tail · RB fire (unarmed: next engine) · LB lock (unarmed: switch part) · Y explode',
+      phone: 'flight stick on the left, throttle slider on the right with FIRE / ALT above it; GEAR, WINGS, WALK, PART, PLANE, REPLAY beside it; engines above 💥',
     },
     tryIt: 'fly jumbo agl 300; wait 4; engine 1; wait 3; split',
   });
@@ -36,16 +36,27 @@ export function installCoreContent(): void {
     pitch: 'Step out anywhere, or jump out of a flying plane and skydive down. Self-destruct sends you flying.',
     controls: {
       pc: 'WASD walk · Shift run · Space jump · mouse look (click) · C first / third person · X self-destruct · F get back in your car',
-      pad: 'left stick walk · right stick look · RT jump · A run',
-      phone: 'walk stick on the left, drag to look, JUMP · VIEW · FLY AGAIN · CAR',
+      pad: 'left stick walk · right stick look · RT jump · A sprint · B grab · R3 first / third person · RB fire · LB aim',
+      phone: 'walk stick on the left, drag to look, FIRE / ALT bottom right, GRAB · JUMP · VIEW above them, FLY AGAIN · CAR',
     },
     tryIt: 'fly jumbo agl 700; wait 3; become foot',
   });
   registerCodex({
     id: 'core.explode', title: 'Explode & reset', category: 'Basics', feature: 'core',
     pitch: 'Whatever you are, X blows it up in slow motion. X again (or R) and you are back, repaired.',
-    controls: { pc: 'X explode · R reset', pad: 'Y explode · B reset', phone: '💥 at the bottom (hold = reset)' },
+    controls: { pc: 'X explode · R reset', pad: 'Y tap explode · hold Y 0.6 s reset', phone: '💥 at the bottom (hold = reset)' },
     tryIt: 'become car; gas 2; wait 1.5; explode',
+  });
+  registerCodex({
+    id: 'core.controls', title: 'Controls', category: 'Basics', feature: 'core',
+    pitch: 'One grammar for every machine: FIRE, ALT, BOOST, SPECIAL, GOD. The same key, pad button and thumb spot mean the same thing in a car, a jet, as the hero or on foot.',
+    controls: {
+      pc: 'Tab god menu · N map · F1 or / Codex · C camera · K slow-mo · X explode · R reset · F enter / exit · LMB or J fire · RMB or I alt (hold: aim / lock / charge) · wheel or [ ] weapons · hold Z wheel · Shift boost · Esc pause · F8 recording mode · hero / plane "down" is also - or PgDn (Ctrl+W closes the tab)',
+      pad: 'RB fire · LB alt · A boost · B brake / grab · X enter · Y explode (hold: reset) · RT up / gas · LT down / brake · D-pad ← → ↑ specials · D-pad ↓ weapons (hold: wheel) · L3 horn · R3 camera · View god menu · View + ↑ map · View + ← slow-mo · View + → director · View + ↓ Codex · View + Y Become · View + X spawn again · Menu pause',
+      phone: '☰ GOD top-left · MAP top-right · right thumb: FIRE (hold = auto) with ALT above it and the WEAPON chip beside it (long-press = wheel) · up to six mode buttons in fixed spots · 💥 bottom centre (hold = reset) · ⏱ slow-mo and 🎬 director in the top bar',
+    },
+    actions: ['weapon.fire', 'weapon.alt', 'weapon.wheel', 'god.menu', 'god.codex', 'slowmo.toggle'],
+    tryIt: 'become car; spawn damage.gastank x6 ahead 60; gas 4; wait 1; trigger 2',
   });
   registerCodex({
     id: 'core.map', title: 'Map & teleport', category: 'Basics', feature: 'core',

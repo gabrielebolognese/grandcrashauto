@@ -700,8 +700,9 @@ export interface IUI extends GameSystem {
   readonly recMode?: boolean;
   /**
    * Part 4 (Z00): a HUD button in a fixed slot (phone buttons never overlap; U01 lays the slots out). Works before
-   * init (features call it in create()). A second button in an exclusive slot for an intersecting mode set is a boot
-   * error (debug overlay) and is not shown.
+   * init (features call it in create()). Exclusive slots show one button at a time: buttons with visible() may share
+   * a slot (priority decides while both are up); a second UNCONDITIONAL button in an exclusive slot for an
+   * intersecting mode set is a boot error (debug overlay) and is not shown.
    */
   addButton(spec: HudButtonSpec): HudButtonHandle;
 }
@@ -733,7 +734,8 @@ export interface HudButtonSpec {
   active?(): boolean;
   /** 0..1 ring (charge, cooldown, reload), polled at 5 Hz; negative hides it. */
   progress?(): number;
-  /** chip / context: higher wins the visible places. */
+  /** chip / context: higher wins the visible places. Exclusive slots (U01): when two buttons of one slot want to show
+   * at once, the higher wins (core's own mode buttons use -1; ties: the first registered). */
   priority?: number;
   /** Only on touch screens (desktop players use the key). */
   touchOnly?: boolean;

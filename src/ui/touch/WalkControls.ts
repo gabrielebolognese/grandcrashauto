@@ -167,6 +167,13 @@ export class WalkControls {
     t.run = d > R * 1.25;
   }
 
+  /** U01: on foot (mode 'foot') the HUD slot buttons r1 GRAB / r2 JUMP hold these (the walk layer keeps writing them). */
+  setHold(kind: 'grab' | 'jump', down: boolean): void {
+    if (kind === 'grab') this.holdGrab = down;
+    else this.holdJump = down;
+    if (down) this.host.vibrate(10);
+  }
+
   releaseAll(): void {
     const t = this.host.ctx.input.touch;
     t.moveX = t.moveY = 0;
@@ -203,9 +210,11 @@ export class WalkControls {
     const ground = w.mode === 'ground';
     setVisible(this.zone, touch);
     setVisible(this.hint, !touch && cabin);
-    setVisible(this.btnGrab, cabin);
+    const foot = ctx.game.mode === 'foot'; // U01: on foot the HUD slots carry GRAB / JUMP / VIEW (r1–r3)
+    setVisible(this.btnGrab, cabin && !foot);
     setVisible(this.btnWindow, cabin);
-    setVisible(this.btnJump, cabin || ground);
+    setVisible(this.btnJump, (cabin || ground) && !foot);
+    setVisible(this.btnView, !foot);
     setVisible(this.btnPilot, w.canTakeControls);
     setVisible(this.btnOut, !w.canTakeControls && w.canStepOut);
     setVisible(this.btnFly, ground || w.mode === 'fall');

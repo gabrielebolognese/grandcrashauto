@@ -5,14 +5,20 @@ import { h } from '../dom';
 
 /**
  * Z00 · HUD slots: fixed places for feature buttons, so phone buttons never overlap whatever lane registered them.
- *  - Exclusive slots (r1..r6, fire, alt, weapon, god, map): one button per mode; a second one in an intersecting
- *    mode set is a boot error (debug overlay, both owners) and is not shown.
- *  - chip (max 4 shown, top centre) and context (1 shown, bottom centre): priority queues, any number of posters.
- * visible / active / progress are polled at 5 Hz; DOM writes only on change. U01 owns the final geometry
- * (src/ui/hud/slots.css). Owner: T1.
+ *  - Exclusive slots (r1..r6, fire, alt, weapon, god, map): one button shown per slot. Two buttons may share a slot in
+ *    one mode when at least one of them has visible() (U01: P01 jets put SPEED BRAKE on the plane's r3, V01 fleet
+ *    specials on the car's r4 / r5): when both want to show, the higher priority wins (core's own mode buttons use
+ *    -1, so a feature's button replaces them while it is up; ties: the first registered). Two UNCONDITIONAL buttons
+ *    in one exclusive slot and an intersecting mode set are a boot error (debug overlay, both owners).
+ *  - chip (max 4 shown, inside the top-centre cluster) and context (1 shown, bottom centre): priority queues, any
+ *    number of posters.
+ * visible / active / progress are polled at 5 Hz; DOM writes only on change. U01 geometry: src/ui/hud/slots.css
+ * (the right-thumb group r1–r6 / fire / alt / weapon lives in .hs-thumb, mirrored for left-handed play). Owner: T1.
  */
 
 const EXCLUSIVE: ReadonlySet<HudSlot> = new Set(['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'fire', 'alt', 'weapon', 'god', 'map']);
+/** The right-thumb group (mirrored together for left-handed play). */
+const THUMB: ReadonlySet<HudSlot> = new Set(['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'fire', 'alt', 'weapon']);
 const SLOTS: readonly HudSlot[] = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'fire', 'alt', 'weapon', 'context', 'chip', 'god', 'map'];
 const MAX_SHOWN: Partial<Record<HudSlot, number>> = { chip: 4, context: 1 };
 
@@ -30,6 +36,8 @@ interface Btn {
   lpTimer: number;
   lpFired: boolean;
   ptr: number | null;
+  /** Press / release without a pointer of its own (a pedal thumb sliding onto FIRE: drive-by). */
+  virt: ((down: boolean) => void) | null;
 }
 
 const KEY_NAMES: Record<string, string> = {
@@ -52,7 +60,10 @@ const modesMeet = (a: readonly string[] | 'all', b: readonly string[] | 'all') =
 
 export class HudSlots {
   readonly el: HTMLDivElement;
+  /** The right-thumb group container (mirrored for left-handed play). */
+  readonly thumb: HTMLDivElement;
   private slotEls = new Map<HudSlot, HTMLDivElement>();
+  private godShown = false;
   private buttons: Btn[] = [];
   private pollT = 0;
   private dirty = true;
@@ -62,11 +73,38 @@ export class HudSlots {
 
   constructor(private ctx: GameContext) {
     this.el = h('div', { class: 'hud-slots', 'aria-hidden': 'true' });
+    this.thumb = h('div', { class: 'hs-thumb' });
+    this.el.append(this.thumb);
     for (const s of SLOTS) {
       const d = h('div', { class: `hs-slot hs-${s}`, 'data-slot': s });
       this.slotEls.set(s, d);
-      this.el.append(d);
+      (THUMB.has(s) ? this.thumb : this.el).append(d);
     }
+  }
+
+  /** The container of a slot (UI moves the chip row into the top-centre cluster). */
+  slotEl(slot: HudSlot): HTMLDivElement | null {
+    return this.slotEls.get(slot) ?? null;
+  }
+
+  /** Screen rect of the shown button of an exclusive slot (read on pointerdown only), else null. */
+  rect(slot: HudSlot): DOMRect | null {
+    const b = this.shownIn(slot);
+    return b ? b.el.getBoundingClientRect() : null;
+  }
+
+  /** Press (true) / release (false) the shown button of a slot as if touched (drive-by: the gas thumb slid onto
+   * FIRE). Returns false when nothing is shown there. */
+  hold(slot: HudSlot, down: boolean): boolean {
+    const b = this.shownIn(slot);
+    if (!b || !b.virt) return false;
+    b.virt(down);
+    return true;
+  }
+
+  private shownIn(slot: HudSlot): Btn | null {
+    for (const b of this.buttons) if (b.shown && b.spec.slot === slot) return b;
+    return null;
   }
 
   add(spec: HudButtonSpec): HudButtonHandle {
@@ -75,7 +113,7 @@ export class HudSlots {
     const label = h('span', { class: 'hs-label', text: spec.label ?? '' });
     const kbd = h('kbd', { class: 'hs-kbd' });
     const el = h('button', { class: `hs-btn fade-ctl hs-in-${spec.slot}`, type: 'button', 'aria-label': spec.label, 'data-id': spec.id }, icon, label, kbd);
-    const b: Btn = { spec, el, icon, label, kbd, shown: false, want: false, active: false, prog: -1, removed: !ok, lpTimer: 0, lpFired: false, ptr: null };
+    const b: Btn = { spec, el, icon, label, kbd, shown: false, want: false, active: false, prog: -1, removed: !ok, lpTimer: 0, lpFired: false, ptr: null, virt: null };
     if (ok) {
       this.bindPress(b);
       this.slotEls.get(spec.slot)?.append(el);
@@ -121,8 +159,8 @@ export class HudSlots {
       reportError(`[registry] duplicate HUD button id "${spec.id}": the second one is ignored`);
       return false;
     }
-    if (EXCLUSIVE.has(spec.slot)) {
-      const taken = this.buttons.find((b) => b.spec.slot === spec.slot && modesMeet(b.spec.modes, spec.modes));
+    if (EXCLUSIVE.has(spec.slot) && !spec.visible) {
+      const taken = this.buttons.find((b) => b.spec.slot === spec.slot && !b.spec.visible && modesMeet(b.spec.modes, spec.modes));
       if (taken) {
         const m = spec.modes === 'all' ? taken.spec.modes : spec.modes;
         const where = m === 'all' ? 'every mode' : `mode ${(m as readonly string[]).filter((x) => taken.spec.modes === 'all' || taken.spec.modes.includes(x as PlayerMode)).join('/')}`;
@@ -194,6 +232,16 @@ export class HudSlots {
     el.addEventListener('pointercancel', end);
     el.addEventListener('lostpointercapture', end);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
+    // a pointer owned by someone else (the pedal thumb) pressing this button: same as a touch, no long-press
+    let vDown = false;
+    b.virt = (down: boolean) => {
+      if (down === vDown) return;
+      vDown = down;
+      if (b.ptr !== null) return; // a real finger is on it too: that one owns the hold
+      el.classList.toggle('down', down);
+      hold(down);
+      if (down) press();
+    };
   }
 
   /** Per frame (UI.update): context changes re-poll at once, otherwise 5 Hz. */
@@ -226,12 +274,29 @@ export class HudSlots {
       const q = this.buttons.filter((b) => b.want && b.spec.slot === slot).sort((a, c) => (c.spec.priority ?? 0) - (a.spec.priority ?? 0));
       for (let i = max; i < q.length; i++) q[i].want = false;
     }
+    // exclusive slots shared by visibility: one button per slot, the highest priority (then the first registered)
+    for (let i = 0; i < this.buttons.length; i++) {
+      const a = this.buttons[i];
+      if (!a.want || !EXCLUSIVE.has(a.spec.slot)) continue;
+      for (let j = i + 1; j < this.buttons.length; j++) {
+        const c = this.buttons[j];
+        if (!c.want || c.spec.slot !== a.spec.slot) continue;
+        if ((c.spec.priority ?? 0) > (a.spec.priority ?? 0)) {
+          a.want = false;
+          break;
+        }
+        c.want = false;
+      }
+    }
+    let god = false;
     for (const b of this.buttons) {
       if (b.want !== b.shown) {
         b.shown = b.want;
         b.el.hidden = !b.want;
         if (!b.want && b.ptr !== null) b.el.dispatchEvent(new PointerEvent('pointercancel', { pointerId: b.ptr }));
+        if (!b.want) b.virt?.(false);
       }
+      if (b.shown && b.spec.slot === 'god') god = true;
       if (!b.shown) continue;
       const s = b.spec;
       if (s.active) {
@@ -250,6 +315,11 @@ export class HudSlots {
           if (q >= 0) b.el.style.setProperty('--p', String(q));
         }
       }
+    }
+    // the clock (top-left) steps aside for the ☰ GOD button
+    if (god !== this.godShown) {
+      this.godShown = god;
+      this.el.parentElement?.classList.toggle('has-god', god);
     }
   }
 

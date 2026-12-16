@@ -74,8 +74,9 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     this.parts = new FleetParts(ctx);
     for (const d of STARTER_DEFS) this.registerDef(d);
     // one binding for every vehicle special (V02 sirens, V03 dump beds, V07 chutes…): visible only when the driven def has one
-    ctx.input.registerAction('fleet.special', { label: 'Vehicle special', keys: ['KeyV'], pad: ['SPECIAL2'], touch: 'r5', modes: ['car'] });
-    ctx.input.registerAction('fleet.special2', { label: 'Vehicle special 2', keys: ['KeyG'], pad: ['SPECIAL1'], touch: 'r4', modes: ['car'] });
+    // T1 hook (U01): `when` = only while the driven vehicle has that special, so D-pad ← / → stay barrel rolls otherwise
+    ctx.input.registerAction('fleet.special', { label: 'Vehicle special', keys: ['KeyV'], pad: ['SPECIAL2'], touch: 'r5', modes: ['car'], when: () => !!this.hook?.onSpecial });
+    ctx.input.registerAction('fleet.special2', { label: 'Vehicle special 2', keys: ['KeyG'], pad: ['SPECIAL1'], touch: 'r4', modes: ['car'], when: () => !!this.hook?.onSpecial2 });
     const b1 = ctx.ui.addButton({ id: 'fleet.special', slot: 'r5', label: 'Special', icon: '✦', modes: ['car'], action: 'fleet.special', visible: () => !!this.hook?.onSpecial });
     const b2 = ctx.ui.addButton({ id: 'fleet.special2', slot: 'r4', label: 'Special 2', icon: '✧', modes: ['car'], action: 'fleet.special2', visible: () => !!this.hook?.onSpecial2 });
     this.btnLabels = [(t) => b1.setLabel(t), (t) => b2.setLabel(t)];

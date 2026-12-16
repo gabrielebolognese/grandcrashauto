@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { padLabel } from '../core/padMap';
 import { featureList } from './features';
 import type { GameContext, PlayerMode } from './contracts';
 import { findPlayable } from './control/ControlManager';
@@ -228,7 +229,8 @@ function keys(args: string[], _raw: string, ctx: GameContext): string {
   const rows = ctx.input
     .bindings()
     .filter((b) => b.modes === 'all' || b.modes.includes(mode) || (mode !== 'car' && mode !== 'plane' && b.modes[0] === 'every mode but car / plane'));
-  return [`KEYS · mode ${mode}`, ...rows.map((b) => `  ${b.label.padEnd(30)} ${b.keys.join(' ') || '-'}${b.pad.length ? ` · pad ${b.pad.join(' ')}` : ''}${b.touch ? ` · phone ${b.touch}` : ''}  (${b.id}${b.builtin ? ', core' : ''})`)].join('\n');
+  // U01: pad shown as physical (logical): "RB (FIRE)", "View+D↑ (MAP)", "Y hold (RESET)"
+  return [`KEYS · mode ${mode}`, ...rows.map((b) => `  ${b.label.padEnd(30)} ${b.keys.join(' ') || '-'}${b.pad.length ? ` · pad ${b.pad.map((x) => `${padLabel(x)} (${x})`).join(' ')}` : ''}${b.touch ? ` · phone ${b.touch}` : ''}  (${b.id}${b.builtin ? ', core' : ''})`)].join('\n');
 }
 
 function dump(_args: string[], _raw: string, ctx: GameContext): string {

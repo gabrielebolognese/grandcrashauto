@@ -6,7 +6,7 @@ import type { GameState } from '../core/events';
 import type { InputDevice } from '../core/Input';
 import { isMobileDevice } from '../core/Quality';
 import { toggleFullscreen } from '../game/Game';
-import type { GameContext, HudButtonHandle, HudButtonSpec, IUI } from '../game/contracts';
+import type { GameContext, HudButtonHandle, HudButtonSpec, HudSlot, IUI } from '../game/contracts';
 import { DebugPanel } from './debug/DebugPanel';
 import { h, isTouchPrimary } from './dom';
 import { installGestureGuards } from './gestures';
@@ -31,6 +31,7 @@ import { Stunts } from './hud/Stunts';
 import { setWidgetSound } from './widgets';
 import { RecMode } from './RecMode';
 import { HudSlots } from './hud/Slots';
+import { installCoreButtons } from './hud/CoreButtons';
 
 type SubScreen = { kind: 'settings' | 'credits'; parent: GameState };
 
@@ -100,6 +101,14 @@ export class UI implements IUI, UIHost {
     return this.slots.list();
   }
 
+  slotRect(slot: HudSlot): DOMRect | null {
+    return this.slots.rect(slot);
+  }
+
+  slotHold(slot: HudSlot, down: boolean): boolean {
+    return this.slots.hold(slot, down);
+  }
+
   // ─────────────────────────────── IUI ───────────────────────────────
   init(): void {
     if (this.inited) return;
@@ -160,6 +169,15 @@ export class UI implements IUI, UIHost {
       this.debugPanel = new DebugPanel(this);
       root.append(this.debugPanel.el);
     }
+    // U01: feature chips (⏱ slow-mo, 🎬 director…) live inside the top-centre cluster; the core playables' slot buttons
+    const chips = this.slots.slotEl('chip');
+    if (chips) this.topbar.cluster.insertBefore(chips, this.topbar.chipAnchor);
+    installCoreButtons(this, {
+      add: (spec) => this.addButton(spec),
+      flight: this.flightHud,
+      walk: this.walkCtl,
+      rollOffered: () => this.stunts.rollOffered,
+    });
 
     // ── events ──
     ctx.events.on('stateChanged', ({ to }) => this.applyState(to));
@@ -198,13 +216,16 @@ export class UI implements IUI, UIHost {
       if (document.hidden && this.state === 'driving' && !ctx.agent) ctx.game.pause(); // agent mode keeps running
     });
 
-    // ── recording mode: ?rec, U, the ● button in the top cluster ──
+    // ── recording mode: ?rec, F8 (U01: U is G04's spawn-again), the god menu's ● item, agent "rec on" ──
     this.rec = new RecMode(root);
     if (new URLSearchParams(location.search).has('rec')) this.setRecMode(true);
     window.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      if (e.code === 'KeyU' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) this.setRecMode(!this.rec.on);
+      if (e.code === 'F8' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        this.setRecMode(!this.rec.on);
+      }
     });
 
     this.applySettings();
@@ -219,7 +240,7 @@ export class UI implements IUI, UIHost {
   setRecMode(on: boolean): void {
     if (!this.rec || on === this.rec.on) return;
     this.rec.set(on);
-    this.toast(on ? '● Recording mode — U to exit' : 'Recording mode off', 1200);
+    this.toast(on ? '● Recording mode — F8 to exit' : 'Recording mode off', 1200);
   }
 
   setLoading(progress: number, label: string): void {
@@ -381,8 +402,11 @@ export class UI implements IUI, UIHost {
   private bindOrbitDrag(cv: HTMLCanvasElement): void {
     cv.addEventListener('pointerdown', (e) => {
       if (this.state !== 'driving' || this.dragId !== null) return;
-      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
-      if (e.pointerType === 'mouse' && this.ctx.input.mouseClaimed(e.button)) return; // a feature's fire / aim button
+      // U01: left / right drag orbit unless a live action of this mode owns that button (armed: LMB fires, RMB aims);
+      // the middle button always orbits
+      if (e.pointerType === 'mouse' && e.button > 2) return;
+      if (e.pointerType === 'mouse' && e.button !== 1 && this.ctx.input.mouseClaimed(e.button)) return;
+      if (e.pointerType === 'mouse' && e.button === 1) e.preventDefault(); // no autoscroll
       this.dragId = e.pointerId;
       this.dragX = e.clientX;
       this.dragY = e.clientY;

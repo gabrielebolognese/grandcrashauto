@@ -21,7 +21,8 @@ import { fallForecast, forecastFlight, wreckG, type FlightForecast, type GhostCo
  *    can still fly and drive. Opposite key = switch direction, Backspace = release everything.
  *  - Commands with timing: gca.do("night; fly jumbo agl 25; alt 25; wait 4; pitch up 2; wait 2; split").
  *  - Autopilot helpers: terrain-following altitude hold, heading hold, bank hold, speed hold.
- *  - Turn-based: K freezes the world (the frame stays), "." / "run 1" advances exactly 1 s of game time.
+ *  - Turn-based: F4 freezes the world (the frame stays), "." / "run 1" advances exactly 1 s of game time (U01:
+ *    K is slow-mo now).
  *  - The game keeps running when the browser window is in the background (engine worker clock).
  */
 
@@ -400,8 +401,9 @@ export class Agent implements IAgent, ICommands {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     if (e.repeat || e.ctrlKey && e.code !== 'ControlLeft' && e.code !== 'ControlRight' || e.metaKey || e.altKey) return;
-    // freeze / step work in any playing state
-    if (e.code === 'KeyK') {
+    // freeze / step work in any playing state (U01: F4; K is F08's slow-mo)
+    if (e.code === 'F4') {
+      e.preventDefault();
       this.run(this.frozen ? 'go' : 'freeze');
       return;
     }
@@ -1550,7 +1552,7 @@ export class Agent implements IAgent, ICommands {
       : plane
         ? 'tap = hold 1 s (taps add): S nose up · W nose down · A/D bank · Q/E rudder · Shift/Ctrl throttle ±10 % · Backspace release · M split · T tail · 1-4 engines · X explode · C camera · F walk'
         : 'tap = hold: W gas 1 s · S brake 1 s · A/D steer 0.5 s · Space handbrake · Shift turbo · Q/E barrel roll · X explode · R reset · C camera';
-    return [`KEYS    ${keys} · K freeze · . step 1 s · U rec mode`, 'JS      gca.do("cmd; wait 2; cmd") · gca.help() · gca.state() · gca.json()'];
+    return [`KEYS    ${keys} · F4 freeze · . step 1 s · K slow-mo · F8 rec mode`, 'JS      gca.do("cmd; wait 2; cmd") · gca.help() · gca.state() · gca.json()'];
   }
 
   private json(): Record<string, unknown> {

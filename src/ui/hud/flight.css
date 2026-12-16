@@ -626,7 +626,8 @@
 
 /* ── Quick placement (crash-first): spammable ±100 m nudge cross (top-right) + AIRBORNE (top-centre) ── */
 .fl-nudge {
-  position: absolute; right: calc(env(safe-area-inset-right, 0px) + 12px); top: calc(env(safe-area-inset-top, 0px) + 12px);
+  /* U01: MAP owns the top-right corner, the nudge cross takes the mode-card place left of it */
+  position: absolute; right: calc(env(safe-area-inset-right, 0px) + 72px); top: calc(env(safe-area-inset-top, 0px) + 12px);
   display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 34px); gap: 3px;
   grid-template-areas: ". up ." "back mid fwd" ". down ."; pointer-events: auto;
 }

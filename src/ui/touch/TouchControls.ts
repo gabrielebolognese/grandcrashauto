@@ -1,5 +1,6 @@
 import { CONFIG } from '../../config';
 import { approach, clamp } from '../../core/math';
+import type { HudSlot } from '../../game/contracts';
 import { h, setVisible } from '../dom';
 import type { UIHost } from '../host';
 import { icon } from '../icons';
@@ -8,10 +9,16 @@ import { uiSound } from '../widgets';
 type PedalId = 'gas' | 'brake' | 'hand' | 'turbo';
 type SteerMode = 'slider' | 'buttons' | 'tilt';
 
+/** U01 drive-by: gas held this recently when FIRE / ALT goes down keeps full throttle. */
+const DRIVE_BY_MS = 300;
+
 /**
  * Multi-touch driving controls (spec §9) built on Pointer Events. Each finger is tracked by pointerId with pointer
  * capture, so gas + steer + handbrake can be held together, and a thumb can slide between the right-hand pedals.
  * Writes continuous values into ctx.input.touch.
+ * U01 drive-by latch: the gas thumb sliding up onto FIRE / ALT presses them (and back down onto a pedal releases
+ * them), and FIRE / ALT going down within 300 ms of gas keeps input.touch.throttle at 1 until FIRE / ALT is released
+ * or the brake is touched: full speed while the missiles leave the roof.
  */
 export class TouchControls {
   readonly el: HTMLDivElement;
@@ -42,6 +49,15 @@ export class TouchControls {
   private btnSteer = 0;
   private tiltFallbackToasted = false;
   private lastCharge = -1;
+  // U01 drive-by
+  private latch = false;
+  private gasOn = false;
+  private gasUpAt = -1e9;
+  private fireWas = false;
+  private slidePtr: number | null = null;
+  private slideSlot: HudSlot | null = null;
+  private fireRect: DOMRect | null = null;
+  private altRect: DOMRect | null = null;
 
   constructor(private host: UIHost) {
     // ── steering zone ──
@@ -133,6 +149,8 @@ export class TouchControls {
   releaseAll(): void {
     this.releaseSteer();
     for (const id of [...this.pedalPtrs.keys()]) this.pedalPtrs.delete(id);
+    this.endSlide();
+    this.latch = false;
     this.applyPedals();
     const t = this.host.ctx.input.touch;
     t.throttle = 0;
@@ -277,16 +295,48 @@ export class TouchControls {
     });
     el.addEventListener('pointermove', (e) => {
       const cur = this.pedalPtrs.get(e.pointerId);
-      if (!cur) return;
+      if (cur) {
+        const hit = this.hitPedal(e.clientX, e.clientY);
+        // Slide between pedals; slipping off every pedal keeps the last one held (thumbs drift).
+        if (hit && hit !== cur) {
+          this.pedalPtrs.set(e.pointerId, hit);
+          this.applyPedals();
+        } else if (!hit && this.slidePtr === null) {
+          // U01 drive-by: the thumb slid up onto FIRE / ALT
+          const ws = this.hitWeapon(e.clientX, e.clientY);
+          if (ws && this.host.slotHold(ws, true)) {
+            this.pedalPtrs.delete(e.pointerId);
+            this.slidePtr = e.pointerId;
+            this.slideSlot = ws;
+            if (cur === 'gas' || cur === 'turbo') this.latch = true;
+            this.applyPedals();
+          }
+        }
+        return;
+      }
+      if (e.pointerId !== this.slidePtr) return;
       const hit = this.hitPedal(e.clientX, e.clientY);
-      // Slide between pedals; slipping off every pedal keeps the last one held (thumbs drift).
-      if (hit && hit !== cur) {
+      if (hit) {
+        // back down onto a pedal: FIRE / ALT let go, the pedal takes the thumb again
+        this.endSlide();
         this.pedalPtrs.set(e.pointerId, hit);
         this.applyPedals();
+        return;
+      }
+      const ws = this.hitWeapon(e.clientX, e.clientY);
+      if (ws && ws !== this.slideSlot) {
+        this.host.slotHold(this.slideSlot!, false);
+        this.host.slotHold(ws, true);
+        this.slideSlot = ws;
       }
     });
     const end = (e: PointerEvent) => {
       if (this.pedalPtrs.delete(e.pointerId)) this.applyPedals();
+      if (e.pointerId === this.slidePtr) {
+        this.endSlide();
+        this.latch = false;
+        this.applyPedals();
+      }
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
@@ -295,6 +345,23 @@ export class TouchControls {
 
   private cacheRects(): void {
     this.rects = (Object.keys(this.pedalEls) as PedalId[]).map((k) => [k, this.pedalEls[k].getBoundingClientRect()]);
+    // U01: the weapon buttons the thumb can slide onto (read on pointerdown only)
+    this.fireRect = this.host.slotRect('fire');
+    this.altRect = this.host.slotRect('alt');
+  }
+
+  private hitWeapon(x: number, y: number): HudSlot | null {
+    const pad = 4;
+    const inR = (r: DOMRect | null) => !!r && r.width > 0 && x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+    return inR(this.fireRect) ? 'fire' : inR(this.altRect) ? 'alt' : null;
+  }
+
+  /** The sliding thumb lets go of FIRE / ALT. */
+  private endSlide(): void {
+    if (this.slidePtr === null) return;
+    if (this.slideSlot) this.host.slotHold(this.slideSlot, false);
+    this.slidePtr = null;
+    this.slideSlot = null;
   }
 
   private hitPedal(x: number, y: number): PedalId | null {
@@ -316,12 +383,17 @@ export class TouchControls {
     }
     const t = this.host.ctx.input.touch;
     if (turbo && !t.turbo) this.host.vibrate(18);
-    t.throttle = gas || turbo ? 1 : 0; // boosting implies full throttle (thumb can slide gas → turbo)
+    if (brake) this.latch = false; // drive-by ends the moment the brake is touched
+    const gasNow = gas || turbo;
+    if (this.gasOn && !gasNow) this.gasUpAt = performance.now();
+    this.gasOn = gasNow;
+    t.throttle = gasNow || this.latch ? 1 : 0; // boosting implies full throttle (thumb can slide gas → turbo)
     t.brake = brake ? 1 : 0;
     t.handbrake = hand;
     t.turbo = turbo;
     this.pedalEls.turbo.classList.toggle('down', turbo);
-    this.pedalEls.gas.classList.toggle('down', gas);
+    this.pedalEls.gas.classList.toggle('down', gas || this.latch);
+    this.pedalEls.gas.classList.toggle('latched', this.latch && !gas);
     this.pedalEls.brake.classList.toggle('down', brake);
     this.pedalEls.hand.classList.toggle('down', hand);
   }
@@ -338,6 +410,19 @@ export class TouchControls {
   update(dt: number): void {
     if (!this.visible) return;
     const t = this.host.ctx.input.touch;
+    // U01 drive-by latch: FIRE / ALT down within 300 ms of gas (or slid onto from gas) holds full throttle
+    const input = this.host.ctx.input;
+    const fireDown = input.slotHeld('fire') || input.slotHeld('alt');
+    if (fireDown !== this.fireWas) {
+      this.fireWas = fireDown;
+      if (fireDown && !this.latch && (this.gasOn || performance.now() - this.gasUpAt < DRIVE_BY_MS)) {
+        this.latch = true;
+        this.applyPedals();
+      } else if (!fireDown && this.latch && this.slidePtr === null) {
+        this.latch = false;
+        this.applyPedals();
+      }
+    }
     // Turbo charge ring (part 3; hidden until the vehicle reports a turbo meter).
     const vs = this.host.ctx.vehicle.state;
     const tb = this.pedalEls.turbo;

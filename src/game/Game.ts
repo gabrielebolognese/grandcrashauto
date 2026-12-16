@@ -63,6 +63,11 @@ export class Game implements GameActions {
   private resetting = false;
   private focus = new THREE.Vector3();
   private hornWasOn = false;
+  /** U01: the C cycle with the missile / hit-plane cams (see cycleCamera). */
+  private camSteps = 0;
+  private camSpec: 'missile' | 'hit' | null = null;
+  private camOfferHad = false;
+  private camOfferT = 0;
   /** Part 4: created feature systems in update order. */
   private features: { def: FeatureDef; sys: FeatureSystem }[] = [];
   /** Part 4: blockInput owners (god menu, Codex, editor…). */
@@ -430,16 +435,16 @@ export class Game implements GameActions {
     if (this.state === 'driving') {
       if (input.consume('pause')) this.pause();
       if (input.consume('map')) nav.openMap();
-      if (input.consume('camera')) {
-        if (walker.active) walker.toggleView();
-        else cameraRig.cycleMode();
-      }
+      if (input.consume('camera')) this.cycleCamera();
+      // U01: Tab / View tap / F1 / / with no god menu (G01) or Codex (G11) registered yet
+      if (input.consume('godMenu')) this.unbound('☰ God menu (Tab · View · ☰): arriving soon', 'god.menu');
+      if (input.consume('codex')) this.unbound('📖 Codex (F1 · / · View+D↓): arriving soon', 'god.codex');
       if (this.mode !== 'plane' && this.mode !== 'car') {
         // part 4 modes (hero, foot, truck…): the active playable gets explode / reset / interact
         if (input.consume('explode')) this.explodeOrReset();
         if (input.consume('reset')) this.requestReset();
         if (input.consume('interact')) this.ctx.control.active.interact?.();
-        for (const a of ['flip', 'gear', 'engine1', 'engine2', 'engine3', 'engine4', 'explodeMiddle', 'explodeTail', 'skip', 'switchTarget', 'window', 'barrelLeft', 'barrelRight', 'lights'] as const) input.consume(a);
+        for (const a of ['flip', 'gear', 'engine1', 'engine2', 'engine3', 'engine4', 'engineNext', 'airborne', 'explodeMiddle', 'explodeTail', 'skip', 'switchTarget', 'window', 'barrelLeft', 'barrelRight', 'lights'] as const) input.consume(a);
       } else if (this.mode === 'plane') {
         if (input.consume('explode')) this.explodeOrReset();
         if (input.consume('reset')) this.requestReset();
@@ -452,6 +457,11 @@ export class Game implements GameActions {
         if (input.consume('explodeMiddle')) planes.explodeMiddle();
         if (input.consume('explodeTail')) planes.explodeTail();
         for (let i = 1; i <= 4; i++) if (input.consume(`engine${i}` as 'engine1')) planes.explodeEngine(i);
+        if (input.consume('engineNext')) this.explodeNextEngine();
+        if (input.consume('airborne')) {
+          const ps = planes.state;
+          if (!walker.active && !planes.crashed && ps?.onGround && ps.airspeedKmh < 10) planes.takeOff?.();
+        }
         if (input.consume('skip')) planes.skipSequence();
         if (input.consume('switchTarget')) planes.cycleTarget?.();
         // 'gear' is consumed by the plane system itself.
@@ -464,7 +474,7 @@ export class Game implements GameActions {
           if (planes.boardCandidate) planes.board();
           else if (vehicle.state.upsideDown) vehicle.flip();
         }
-        for (const a of ['gear', 'engine1', 'engine2', 'engine3', 'engine4', 'explodeMiddle', 'explodeTail', 'skip', 'switchTarget', 'window'] as const) input.consume(a);
+        for (const a of ['gear', 'engine1', 'engine2', 'engine3', 'engine4', 'engineNext', 'airborne', 'explodeMiddle', 'explodeTail', 'skip', 'switchTarget', 'window'] as const) input.consume(a);
         const horn = input.state.horn && vehicle.active;
         if (horn !== this.hornWasOn) {
           this.hornWasOn = horn;
@@ -480,7 +490,78 @@ export class Game implements GameActions {
     if (input.consume('fullscreen')) toggleFullscreen();
   }
 
+  /**
+   * U01 · C / R3: the next camera. While your missile / nuke flies or a plane you hit is still around, those views join
+   * the cycle (K no longer opens them): the cycle is [your views…, NUKE / MISSILE CAM, HIT PLANE CAM], and a new
+   * launch makes the very next press ride it.
+   */
+  private cycleCamera(): void {
+    const { cameraRig, walker, missiles } = this.ctx;
+    if (walker.active) {
+      walker.toggleView();
+      return;
+    }
+    const len = this.mode === 'plane' ? 4 : 3; // chase / cockpit / wing / orbit · chase / hood / orbit
+    if (missiles?.viewing && missiles.spectate) {
+      if (this.camSpec === 'missile') {
+        const t = missiles.spectate('hit'); // riding the missile → the plane you hit, if there is one
+        if (t.startsWith('🎯')) {
+          this.camSpec = 'hit';
+          this.ctx.events.emit('toast', { text: t, ms: 1400 });
+          return;
+        }
+      }
+      missiles.spectate(null);
+      this.camSpec = null;
+      cameraRig.cycleMode(); // back into the regular cycle, one view on
+      this.camSteps = 1;
+      return;
+    }
+    this.camSpec = null;
+    const offer = this.mode === 'car' || this.mode === 'plane' ? missiles?.camOffer?.() : null;
+    if (offer && (offer.missile || offer.hit) && missiles?.spectate && this.camSteps >= len) {
+      const kind = offer.missile ? 'missile' : 'hit';
+      const t = missiles.spectate(kind);
+      if (missiles.viewing) {
+        this.camSpec = kind;
+        this.camSteps = 0;
+        if (t) this.ctx.events.emit('toast', { text: t, ms: 1400 });
+        return;
+      }
+    }
+    cameraRig.cycleMode();
+    this.camSteps++;
+  }
+
+  /** 4 Hz: a missile cam newly on offer → the next C rides it. */
+  private pollCamOffer(realDt: number): void {
+    this.camOfferT -= realDt;
+    if (this.camOfferT > 0) return;
+    this.camOfferT = 0.25;
+    const m = this.ctx.missiles;
+    const o = this.state === 'driving' && !m?.viewing ? m?.camOffer?.() : null;
+    const has = !!(o && (o.missile || o.hit));
+    if (has && !this.camOfferHad) this.camSteps = 99;
+    this.camOfferHad = has;
+  }
+
+  /** A menu key whose feature has not registered yet: say so once in a while (and log the action id). */
+  private unbound(text: string, id: string): void {
+    console.info(`[input] ${id} (no feature registered it yet)`);
+    this.ctx.events.emit('toast', { text, ms: 1400 });
+  }
+
+  /** Pad FIRE in an unarmed plane: the next intact engine goes, 1 → n. */
+  private explodeNextEngine(): void {
+    const { planes } = this.ctx;
+    const ps = planes.state;
+    if (!ps || planes.crashed || planes.wrecked) return;
+    const i = ps.engines.findIndex((e) => e.status === 'ok' || e.status === 'fire');
+    if (i >= 0) planes.explodeEngine(i + 1);
+  }
+
   private updateTimers(realDt: number): void {
+    this.pollCamOffer(realDt);
     if (this.slowMoT >= 0) {
       this.slowMoT += realDt;
       const t = Math.min(1, this.slowMoT / this.slowMoDuration);

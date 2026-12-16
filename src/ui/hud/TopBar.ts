@@ -15,26 +15,29 @@ export const isFullscreen = (): boolean => !!(document.fullscreenElement || (doc
 
 /**
  * Driving controls that are not pedals/steering:
- *  - one grouped cluster (top-centre): map, camera, lights, horn (hold), look-back (hold), fullscreen, pause;
+ *  - one grouped cluster (top-centre): camera, the feature chips (⏱ slow-mo, 🎬 director…: HUD slot 'chip', moved in
+ *    here by UI), fullscreen, pause. U01: map, lights, horn, look-back moved to HUD slots (MAP top-right, car r1–r3);
+ *    day / night and ● recording mode are god-menu items (+ a low-priority day/night chip);
  *  - 💥 Explode / ↺ Reset at the bottom-centre (tap; long-press = reset at any time, with a progress ring), and in
  *    plane mode also Explode middle, Explode tail and Reset.
  */
 export class TopBar {
   readonly el: HTMLDivElement;
+  /** The top-centre cluster (UI inserts the chip row before `chipAnchor`). */
+  readonly cluster: HTMLDivElement;
+  readonly chipAnchor: HTMLButtonElement;
   private boom: HTMLButtonElement;
   private boomLabel: HTMLSpanElement;
   private boomEmoji: HTMLSpanElement;
   private ring: SVGRectElement;
   private camLabel: HTMLDivElement;
   private fsBtn: HTMLButtonElement;
-  private lightsBtn: HTMLButtonElement;
   private midBtn: HTMLButtonElement;
   private tailBtn: HTMLButtonElement;
   private lpPtr: number | null = null;
   private lpStart = -1;
   private lpFired = false;
   private boomState = '';
-  private lightsState = '';
   private camPending = 0;
   private camLabelT = 0;
 
@@ -80,54 +83,13 @@ export class TopBar {
       });
       return b;
     };
-    const hold = (name: IconName, label: string, key: string, cls: string, set: (on: boolean) => void) => {
-      const b = h('button', { class: `tb-btn touch-ctl ${cls}`, type: 'button', 'aria-label': label, title: label }, icon(name), h('kbd', { class: 'tb-key', text: key }));
-      let ptr: number | null = null;
-      b.addEventListener('pointerdown', (e) => {
-        if (ptr !== null) return;
-        e.preventDefault();
-        ptr = e.pointerId;
-        try {
-          b.setPointerCapture(e.pointerId);
-        } catch {
-          /* ignore */
-        }
-        b.classList.add('down');
-        set(true);
-      });
-      const end = (e: PointerEvent) => {
-        if (e.pointerId !== ptr) return;
-        ptr = null;
-        b.classList.remove('down');
-        set(false);
-      };
-      b.addEventListener('pointerup', end);
-      b.addEventListener('pointercancel', end);
-      b.addEventListener('lostpointercapture', end);
-      return b;
-    };
-    const map = tap('map', 'Map', 'N', () => ctx.nav?.openMap?.());
     const cam = tap('camera', 'Camera', 'C', () => {
       ctx.input.press('camera');
       this.camPending = 2;
     });
-    this.lightsBtn = tap('headlight', 'Headlights', 'L', () => ctx.input.press('lights'), 'only-car');
-    const horn = hold('horn', 'Horn', 'H', 'only-car only-touch', (on) => (ctx.input.touch.horn = on));
-    const look = hold('lookBack', 'Look back', 'B', 'only-car only-touch', (on) => (ctx.input.touch.lookBack = on));
     this.fsBtn = tap('fullscreen', 'Fullscreen', null, () => toggleFullscreen());
     if (!fullscreenSupported()) this.fsBtn.style.display = 'none';
     const pause = tap('pause', 'Pause', 'Esc', () => ctx.game.pause());
-    // Recording mode: every button tiny in one corner, the rest of the screen clear (U)
-    const rec = tap('rec', 'Recording mode', 'U', () => host.setRecMode(!host.recMode), 'rec-btn');
-    // One-tap time of day: day → sunset → night → day (user request).
-    const dayNight = tap('sun', 'Day / night', null, () => {
-      const env = ctx.env;
-      if (!env?.setTime) return;
-      const hr = env.clockHours ?? 12;
-      const next = hr >= 6.5 && hr < 17.5 ? 19.3 : hr >= 17.5 && hr < 21.5 ? 23 : 12;
-      env.setTime(next);
-      ctx.events.emit('toast', { text: next === 12 ? '☀ Day' : next === 23 ? '🌙 Night' : '🌇 Sunset', ms: 900 });
-    });
     // Plane: Explode middle / tail live behind a small "more" toggle so the view stays clear.
     const more = h('button', { class: 'round-act touch-ctl boom-fade only-plane more-btn', type: 'button', 'aria-label': 'More explosions', title: 'Explode middle / tail' }, h('span', { text: '⋯' }));
     this.midBtn.classList.add('extra');
@@ -143,10 +105,12 @@ export class TopBar {
     document.addEventListener('fullscreenchange', onFs);
     document.addEventListener('webkitfullscreenchange', onFs);
 
+    this.cluster = h('div', { class: 'tb-cluster fade-ctl', role: 'toolbar', 'aria-label': 'Game controls' }, cam, this.fsBtn, pause);
+    this.chipAnchor = this.fsBtn;
     this.el = h(
       'div',
       { class: 'topbar', 'aria-hidden': 'true' },
-      h('div', { class: 'tb-cluster fade-ctl', role: 'toolbar', 'aria-label': 'Game controls' }, map, cam, dayNight, this.lightsBtn, horn, look, this.fsBtn, rec, pause),
+      this.cluster,
       h('div', { class: 'boom-wrap' }, this.midBtn, this.boom, this.tailBtn, more),
       this.camLabel,
     );
@@ -230,14 +194,6 @@ export class TopBar {
       const crashed = !!ctx.planes?.crashed;
       this.midBtn.disabled = crashed || !!ps?.damage.split;
       this.tailBtn.disabled = crashed || !!ps?.damage.split || !!ps?.damage.tailLost;
-    } else {
-      const hl = ctx.vehicle.state.headlights ?? 'off';
-      if (hl !== this.lightsState) {
-        this.lightsState = hl;
-        this.lightsBtn.classList.toggle('on', hl === 'low');
-        this.lightsBtn.classList.toggle('hi', hl === 'high');
-        this.lightsBtn.title = `Headlights: ${hl}`;
-      }
     }
     // Long-press progress ring → reset at any time.
     if (this.lpStart >= 0 && !this.lpFired) {

@@ -76,18 +76,9 @@ export class FlightHud {
   private crash: HTMLDivElement;
   private nudgePad: HTMLDivElement;
   private airborne: HTMLButtonElement;
-  private switchPart: HTMLButtonElement;
-  private dock: HTMLDivElement;
-  private planeBtn: HTMLButtonElement;
-  private walkBtn: HTMLButtonElement;
-  private replayBtn: HTMLButtonElement;
-  private camMBtn: HTMLButtonElement;
-  private camMText: HTMLSpanElement;
-  private camHBtn: HTMLButtonElement;
-  private camHKey: HTMLElement;
-  private watchBtn: HTMLButtonElement;
-  private watchText: HTMLSpanElement;
-  private wingsBtn: HTMLButtonElement;
+  /** U01: the dock's buttons are HUD slot buttons now (src/ui/hud/CoreButtons.ts); the PLANE picker and the WINGS
+   * panel stay here as popovers next to them. */
+  private pop: HTMLDivElement;
   private wingsPanel: HTMLDivElement;
   private replayBar: HTMLDivElement;
   private replayCam: HTMLSpanElement;
@@ -171,14 +162,7 @@ export class FlightHud {
       this.host.vibrate(20);
     });
 
-    this.switchPart = h('button', { class: 'airborne-btn switch-part-btn touch-ctl', type: 'button', 'aria-label': 'Switch camera part' }, icon('camera'), h('span', { text: '⇄ SWITCH PART' }), h('kbd', { class: 'pb-key', text: 'V' }));
-    this.switchPart.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      uiSound('click');
-      ctx.planes.cycleTarget?.();
-    });
-
-    // Dock: switch plane mid-air (picker) + get up and walk the cabin
+    // PLANE picker (switch plane mid-air): opened by the plane's r5 slot button
     const NAMES: Record<PlaneTypeId, string> = { prop: 'Prop', bizjet: 'Jet', airliner: 'Airliner', jumbo: 'Jumbo', viper: 'Viper', hammerhead: 'Hammerhead', wraith: 'Wraith' }; // T7 hook (P01): jets
     this.picker = h('div', { class: 'fl-picker' });
     for (const t of PLANE_TYPES) {
@@ -191,41 +175,6 @@ export class FlightHud {
       this.pickerBtns.push({ t, b });
       this.picker.append(b);
     }
-    this.planeBtn = h('button', { class: 'fl-dock-btn', type: 'button', 'aria-label': 'Switch plane' }, icon('plane'), h('span', { text: 'PLANE' }));
-    this.planeBtn.addEventListener('click', () => {
-      uiSound('click');
-      this.picker.classList.toggle('open');
-    });
-    this.walkBtn = h('button', { class: 'fl-dock-btn fl-walk', type: 'button', 'aria-label': 'Walk the cabin' }, h('span', { text: '🚶 WALK' }), h('kbd', { text: 'F' }));
-    this.walkBtn.addEventListener('click', () => {
-      uiSound('confirm');
-      ctx.walker.start();
-    });
-    this.replayBtn = h('button', { class: 'fl-dock-btn fl-replay', type: 'button', 'aria-label': 'Replay the crash' }, h('span', { text: '🎬 REPLAY' }));
-    this.replayBtn.addEventListener('click', () => {
-      uiSound('confirm');
-      ctx.replay.start();
-    });
-    // Camera switches (user request): ride your nuke / missile, follow the plane you hit — in the dock, never on the top bar
-    const spec = (kind: 'missile' | 'hit') => {
-      uiSound('confirm');
-      const t = ctx.missiles?.spectate?.(kind);
-      if (t) ctx.events.emit('toast', { text: t, ms: 1600 });
-    };
-    this.camMText = h('span', { text: '☢ NUKE CAM' });
-    this.camMBtn = h('button', { class: 'fl-dock-btn fl-camm', type: 'button', 'aria-label': 'Ride your missile' }, this.camMText, h('kbd', { text: 'K' }));
-    this.camMBtn.addEventListener('click', () => spec('missile'));
-    this.camHKey = h('kbd', { text: 'K' });
-    this.camHBtn = h('button', { class: 'fl-dock-btn fl-camh', type: 'button', 'aria-label': 'Follow the plane you hit' }, h('span', { text: '🎯 HIT PLANE CAM' }), this.camHKey);
-    this.camHBtn.addEventListener('click', () => spec('hit'));
-    // WATCH IT is on: your plane keeps its distance from that plane, the camera on it — this stops it
-    this.watchText = h('span', { text: '👁 STOP WATCHING' });
-    this.watchBtn = h('button', { class: 'fl-dock-btn fl-watch', type: 'button', 'aria-label': 'Stop watching the plane' }, this.watchText);
-    this.watchBtn.addEventListener('click', () => {
-      uiSound('click');
-      const t = ctx.missiles?.watchPlane?.(null);
-      if (t) ctx.events.emit('toast', { text: t, ms: 1400 });
-    });
     // Wing break buttons: per wing, break FAR (wingtip: hard to fly) or HALF (fades into a stall + spin in 30 s)
     this.wingsPanel = h('div', { class: 'fl-wings' });
     for (const side of ['L', 'R'] as const) {
@@ -241,22 +190,7 @@ export class FlightHud {
       }
       this.wingsPanel.append(row);
     }
-    this.wingsBtn = h('button', { class: 'fl-dock-btn fl-wingbtn', type: 'button', 'aria-label': 'Break a wing' }, h('span', { text: '✂ WINGS' }));
-    this.wingsBtn.addEventListener('click', () => {
-      uiSound('click');
-      this.wingsPanel.classList.toggle('open');
-    });
-    this.dock = h(
-      'div',
-      { class: 'fl-dock' },
-      h('div', { style: 'display:flex;gap:6px;align-items:center' }, this.picker, this.planeBtn),
-      h('div', { style: 'display:flex;gap:6px;align-items:flex-start' }, this.wingsPanel, this.wingsBtn),
-      this.walkBtn,
-      this.replayBtn,
-      this.camMBtn,
-      this.camHBtn,
-      this.watchBtn,
-    );
+    this.pop = h('div', { class: 'fl-pop' }, this.picker, this.wingsPanel);
     // replay bar (while replaying)
     const rb = (label: string, cls: string, fn: () => void) => {
       const b = h('button', { class: `rp-btn ${cls}`, type: 'button', text: label });
@@ -278,10 +212,9 @@ export class FlightHud {
       'div',
       { class: 'flight-hud', 'aria-hidden': 'true' },
       this.nudgePad,
-      this.dock,
+      this.pop,
       this.replayBar,
       this.airborne,
-      this.switchPart,
       // User request: keep the plane visible — no instrument tapes / heading / status chips, only alerts.
       h('div', { class: 'fl-top' }, h('div', { class: 'fl-alerts' }, this.oomBanner, this.caution, this.stall)),
       this.engines,
@@ -338,6 +271,31 @@ export class FlightHud {
     this.engines.append(this.fireMeter);
   }
 
+  /** PLANE slot button: the picker (switch plane mid-air). */
+  togglePicker(): void {
+    this.wingsPanel.classList.remove('open');
+    this.picker.classList.toggle('open');
+  }
+
+  /** ✂ WINGS slot button: break a wing FAR / HALF. */
+  toggleWings(): void {
+    this.picker.classList.remove('open');
+    this.wingsPanel.classList.toggle('open');
+  }
+
+  get pickerOpen(): boolean {
+    return this.picker.classList.contains('open');
+  }
+
+  get wingsOpen(): boolean {
+    return this.wingsPanel.classList.contains('open');
+  }
+
+  closePops(): void {
+    this.picker.classList.remove('open');
+    this.wingsPanel.classList.remove('open');
+  }
+
   update(dt: number): void {
     if (!this.visible) return;
     const { ctx } = this.host;
@@ -354,25 +312,12 @@ export class FlightHud {
     const walking = !!ctx.walker?.active;
     setVisible(this.nudgePad, !crashed && !seq && !walking && typeof planes.nudge === 'function');
     setVisible(this.airborne, !crashed && !walking && !!ps.onGround && ps.airspeedKmh < 10 && typeof planes.takeOff === 'function');
-    setVisible(this.planeBtn, !seq && typeof planes.switchType === 'function');
-    setVisible(this.walkBtn, !walking && !!ctx.walker?.canStart());
-    setVisible(this.wingsBtn, !crashed && !seq && typeof planes.breakWing === 'function' && !!planes.currentTracked?.body);
-    if (crashed) this.wingsPanel.classList.remove('open');
+    if (crashed || walking || seq) this.closePops();
     const rp = ctx.replay;
-    setVisible(this.replayBtn, !!rp?.canReplay);
-    const offer = rp?.active ? null : (ctx.missiles?.camOffer?.() ?? null);
-    setVisible(this.camMBtn, !!offer?.missile);
-    if (offer?.missile) setText(this.camMText, offer.missile === 'nuke' ? '☢ NUKE CAM' : '🚀 MISSILE CAM');
-    setVisible(this.camHBtn, !!offer?.hit);
-    this.camHKey.style.display = offer?.missile ? 'none' : ''; // K rides the missile first
-    const wn = rp?.active ? null : (ctx.missiles?.watchingName ?? null);
-    setVisible(this.watchBtn, !!wn);
-    if (wn) setText(this.watchText, `👁 STOP WATCHING · ${wn.toUpperCase()}`);
     setVisible(this.replayBar, !!rp?.active);
     this.el.classList.toggle('replaying', !!rp?.active);
     if (rp?.active) setText(this.replayCam, `CAM · ${rp.camName}${rp.speed < 0.9 ? ' · SLOW-MO' : ''}`);
     for (const pb of this.pickerBtns) pb.b.classList.toggle('cur', planes.currentType === pb.t);
-    setVisible(this.switchPart, !!planes.canCycleTarget);
     const fm = planes.fireMeter ?? null;
     const fmKey = fm ? fm.points + '/' + fm.needed : '';
     if (fmKey !== this.fireMeterKey) {

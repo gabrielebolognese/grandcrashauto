@@ -1,8 +1,17 @@
 /*
- * Z00 · HUD slots (src/ui/hud/Slots.ts). Fixed places for feature buttons; U01 owns the final geometry.
- * Right thumb: FIRE in the corner, ALT above it, WEAPON chip left of FIRE, mode buttons r1–r3 (column A, bottom-up
- * above ALT) and r4–r6 (column B, inward). Top: GOD left, MAP right, chips centre. CONTEXT above the 💥 button.
- * In car mode on a touch screen the pedals own the bottom-right corner: the cluster shifts left of them.
+ * U01 · HUD slot geometry (src/ui/hud/Slots.ts). One right-thumb grammar for every mode, buttons never overlap:
+ *  - default (on foot, hero, every part-4 mode, and desktop): FIRE 76 in the corner, ALT 54 directly above it, the
+ *    WEAPON chip left of FIRE; mode buttons in two columns of three 48 px buttons above ALT (column A at the edge =
+ *    r1–r3 bottom-up, column B inward = r4–r6).
+ *  - car on a touch screen: the pedals keep the bottom-right corner. FIRE / ALT sit above the gas column (the thumb
+ *    slides gas → turbo → FIRE: drive-by), r1–r3 in column B above the brake column, r4–r6 in column C beside it, the
+ *    WEAPON chip just left of the pedals.
+ *  - plane on a touch screen: the throttle slider is the "gas column": FIRE / ALT above it, r1–r3 / r4–r6 in two
+ *    columns left of it, from the bottom up.
+ *  - under 400 px tall: mode buttons 44, FIRE 68, ALT 48 (and the pedals shrink a little, hud.css).
+ *  - left-handed (.lefty): the whole thumb group (.hs-thumb) is mirrored, like the pedals / throttle.
+ * GOD top-left, MAP top-right (the mode card sits left of it), chips inside the top-centre cluster (UI moves the
+ * chip row there), CONTEXT bottom centre. Anchors are custom properties, so each layout only moves its anchors.
  */
 .hud-slots {
   position: absolute;
@@ -13,20 +22,91 @@
   visibility: hidden;
   transition: opacity 0.3s ease, visibility 0s linear 0.3s;
   --u: calc(var(--cs, 1) * 1px);
-  --shift: 0px;
-  --lift: 0px;
+  --b: calc(48 * var(--u)); /* mode button */
+  --f: calc(76 * var(--u)); /* FIRE */
+  --a: calc(54 * var(--u)); /* ALT */
+  --g: calc(6 * var(--u)); /* gap between stacked buttons */
+  /* default anchors (right / bottom offsets) */
+  --fr: calc(var(--sr) + 16 * var(--u));
+  --fb: calc(var(--gb) + 10 * var(--u));
+  --ar: calc(var(--fr) + (var(--f) - var(--a)) / 2);
+  --ab: calc(var(--fb) + var(--f) + var(--g));
+  --wr: calc(var(--fr) + var(--f) + 10 * var(--u));
+  --wb: calc(var(--fb) + (var(--f) - 30 * var(--u)) / 2);
+  --xa: calc(var(--fr) + (var(--f) - var(--b)) / 2);
+  --xb: calc(var(--xa) + var(--b) + 8 * var(--u));
+  --y0: calc(var(--ab) + var(--a) + 8 * var(--u));
+}
+@media (max-height: 399.98px) {
+  .hud-slots {
+    --b: calc(44 * var(--u));
+    --f: calc(68 * var(--u));
+    --a: calc(48 * var(--u));
+  }
 }
 .hud-slots.visible {
   opacity: 1;
   visibility: visible;
   transition: opacity 0.3s ease;
 }
-#ui-root.is-touch[data-mode='car'] .hud-slots {
-  --shift: calc(178 * var(--u));
-}
 #ui-root.replaying .hud-slots,
-#ui-root.ui-hidden .hud-slots {
-  display: none;
+#ui-root.ui-hidden .hud-slots,
+#ui-root.msl-control .hud-slots {
+  display: none; /* replays, hidden UI, the missile control room / NUKE CAM views (they bring their own bar) */
+}
+
+/* desktop: FIRE / ALT / WEAPON are touch-only; the mode buttons start above the weapon info card (X01 .wpn-chip) */
+#ui-root:not(.is-touch) .hud-slots {
+  --y0: calc(var(--gb) + 176px);
+}
+/* car + touch: the pedals (hud.css .pedals: right sr+14px, bottom gb+6px; gas column 76 wide × 179 tall, brake
+   column 72 × 115 left of it, 9 apart; 155 / 107 tall under 400 px) */
+#ui-root.is-touch[data-mode='car'] .hud-slots {
+  --gas-top: calc(var(--gb) + 6px + 179 * var(--u));
+  --brk-top: calc(var(--gb) + 6px + 115 * var(--u));
+  --fr: calc(var(--sr) + 14px + (76 * var(--u) - var(--f)) / 2);
+  --fb: calc(var(--gas-top) + 8 * var(--u));
+  --wr: calc(var(--sr) + 14px + 167 * var(--u));
+  --wb: calc(var(--gb) + 14 * var(--u));
+  --xa: calc(var(--sr) + 14px + 121 * var(--u) - var(--b) / 2);
+  --y0: calc(var(--brk-top) + 8 * var(--u));
+}
+@media (max-height: 399.98px) {
+  #ui-root.is-touch[data-mode='car'] .hud-slots {
+    --gas-top: calc(var(--gb) + 6px + 155 * var(--u));
+    --brk-top: calc(var(--gb) + 6px + 107 * var(--u));
+  }
+}
+/* plane + touch: the throttle slider (flight.css .fc-right: right sr+14px, bottom gb+8px, 52 wide × 176 tall; 150
+   under 400 px) is the gas column; the mode buttons stand left of it from the bottom up */
+#ui-root.is-touch[data-mode='plane'] .hud-slots {
+  --thr-top: calc(var(--gb) + 8px + 176 * var(--u));
+  --fr: calc(var(--sr) + 14px + 26 * var(--u) - var(--f) / 2);
+  --fb: calc(var(--thr-top) + 8 * var(--u));
+  --xa: calc(var(--sr) + 14px + 62 * var(--u));
+  --y0: calc(var(--gb) + 8px);
+}
+@media (max-height: 399.98px) {
+  #ui-root.is-touch[data-mode='plane'] .hud-slots {
+    --thr-top: calc(var(--gb) + 8px + 150 * var(--u));
+  }
+}
+
+/* the right-thumb group, mirrored for left-handed play (buttons flip back so their text reads) */
+.hs-thumb {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#ui-root.lefty .hs-thumb {
+  scale: -1 1;
+}
+#ui-root.lefty .hs-thumb .hs-btn {
+  scale: -1 1;
+}
+#ui-root.rec .hs-thumb,
+#ui-root.rec .hs-thumb .hs-btn {
+  scale: none;
 }
 
 .hs-slot {
@@ -39,26 +119,22 @@
   display: none;
 }
 .hs-fire {
-  right: calc(var(--sr) + 18 * var(--u) + var(--shift));
-  bottom: calc(var(--gb) + 14 * var(--u) + var(--lift));
+  right: var(--fr);
+  bottom: var(--fb);
 }
 .hs-alt {
-  right: calc(var(--sr) + 29 * var(--u) + var(--shift));
-  bottom: calc(var(--gb) + 102 * var(--u) + var(--lift));
+  right: var(--ar);
+  bottom: var(--ab);
 }
 .hs-weapon {
-  right: calc(var(--sr) + 104 * var(--u) + var(--shift));
-  bottom: calc(var(--gb) + 36 * var(--u) + var(--lift));
+  right: var(--wr);
+  bottom: var(--wb);
 }
-.hs-r1, .hs-r2, .hs-r3 {
-  right: calc(var(--sr) + 18 * var(--u) + var(--shift));
-}
-.hs-r4, .hs-r5, .hs-r6 {
-  right: calc(var(--sr) + 74 * var(--u) + var(--shift));
-}
-.hs-r1, .hs-r4 { bottom: calc(var(--gb) + 166 * var(--u) + var(--lift)); }
-.hs-r2, .hs-r5 { bottom: calc(var(--gb) + 220 * var(--u) + var(--lift)); }
-.hs-r3, .hs-r6 { bottom: calc(var(--gb) + 274 * var(--u) + var(--lift)); }
+.hs-r1, .hs-r2, .hs-r3 { right: var(--xa); }
+.hs-r4, .hs-r5, .hs-r6 { right: var(--xb); }
+.hs-r1, .hs-r4 { bottom: var(--y0); }
+.hs-r2, .hs-r5 { bottom: calc(var(--y0) + var(--b) + var(--g)); }
+.hs-r3, .hs-r6 { bottom: calc(var(--y0) + 2 * (var(--b) + var(--g))); }
 .hs-god {
   left: calc(var(--sl) + 10 * var(--u));
   top: calc(var(--st) + 10 * var(--u));
@@ -77,6 +153,10 @@
   transform: translateX(-50%);
   bottom: calc(var(--gb) + 74 * var(--u));
 }
+/* plane: the engine buttons sit above 💥 */
+#ui-root[data-mode='plane'] .hs-context {
+  bottom: calc(var(--gb) + 118 * var(--u));
+}
 
 /* ── buttons ── */
 .hs-btn {
@@ -87,8 +167,8 @@
   align-items: center;
   justify-content: center;
   gap: 1px;
-  width: calc(48 * var(--u));
-  height: calc(48 * var(--u));
+  width: var(--b);
+  height: var(--b);
   padding: 0;
   border-radius: 50%;
   border: 1.5px solid rgba(255, 255, 255, 0.38);
@@ -100,6 +180,7 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: pointer;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
@@ -161,8 +242,8 @@
 
 /* the weapon cluster */
 .hs-in-fire {
-  width: calc(76 * var(--u));
-  height: calc(76 * var(--u));
+  width: var(--f);
+  height: var(--f);
   background: rgba(214, 64, 52, 0.62);
   border-color: rgba(255, 210, 190, 0.7);
 }
@@ -170,8 +251,8 @@
   font-size: calc(28 * var(--u));
 }
 .hs-in-alt {
-  width: calc(54 * var(--u));
-  height: calc(54 * var(--u));
+  width: var(--a);
+  height: var(--a);
 }
 .hs-in-weapon,
 .hs-in-chip,
@@ -200,4 +281,78 @@
   width: calc(44 * var(--u));
   height: calc(44 * var(--u));
   border-radius: calc(12 * var(--u));
+}
+.hs-in-map {
+  color: var(--c-ink, #22304d);
+  background: rgba(255, 248, 238, 0.92);
+  border-color: rgba(255, 170, 130, 0.75);
+}
+
+/* chips inside the top-centre cluster (UI moves .hs-chip into .tb-cluster): they read as cluster buttons */
+.tb-cluster .hs-chip {
+  position: static;
+  transform: none;
+  display: flex;
+  gap: 0;
+}
+.tb-cluster .hs-chip:empty {
+  display: none;
+}
+.tb-cluster .hs-in-chip {
+  min-width: 0;
+  width: auto;
+  height: 40px;
+  padding: 0 10px;
+  gap: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--c-ink, #22304d);
+  box-shadow: none;
+  font: 800 9px/1 var(--font, system-ui);
+}
+.tb-cluster .hs-in-chip .hs-icon {
+  font-size: 16px;
+}
+.tb-cluster .hs-in-chip.down {
+  background: var(--c-butter, #ffe39a);
+}
+.tb-cluster .hs-in-chip.active {
+  color: #fff;
+  background: linear-gradient(180deg, #ffb38a, #ff7a6b);
+  box-shadow: none;
+}
+.tb-cluster .hs-in-chip .hs-kbd {
+  top: auto;
+  bottom: -14px;
+  right: 50%;
+  transform: translateX(50%);
+}
+/* phones: chip labels go, the icon says it */
+#ui-root.is-touch .tb-cluster .hs-in-chip .hs-label {
+  display: none;
+}
+
+/* plane: the PLANE picker and the WINGS panel open beside their mode buttons */
+.fl-pop {
+  position: absolute;
+  right: calc(var(--sr) + 156px);
+  bottom: calc(var(--gb) + 200px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: auto;
+}
+#ui-root.is-touch[data-mode='plane'] .fl-pop {
+  right: calc(var(--sr) + 180px);
+  bottom: calc(var(--gb) + 170px);
+}
+#ui-root.lefty .fl-pop {
+  right: auto;
+  left: calc(var(--sl) + 156px);
+  align-items: flex-start;
+}
+#ui-root.lefty.is-touch[data-mode='plane'] .fl-pop {
+  left: calc(var(--sl) + 180px);
 }

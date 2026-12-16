@@ -159,11 +159,13 @@ export class Weapons implements IWeapons {
     this.registerTargetSource(buildingSource(ctx));
     this.registerTargetSource(playerSource(ctx));
     const inp = this.input;
-    inp.registerAction('weapon.fire', { label: 'Fire', keys: ['Mouse0', 'KeyJ'], pad: ['FIRE'], touch: 'fire', modes: 'all', kind: 'hold' });
-    inp.registerAction('weapon.alt', { label: 'Alt fire (aim / lock / charge / detonate)', keys: ['Mouse2', 'KeyI'], pad: ['ALT'], touch: 'alt', modes: 'all', kind: 'hold' });
+    // T1 hook (U01): `when` = only while armed, so unarmed FIRE / ALT / left drag get their core meaning back
+    const armed = () => this.armed;
+    inp.registerAction('weapon.fire', { label: 'Fire', keys: ['Mouse0', 'KeyJ'], pad: ['FIRE'], touch: 'fire', modes: 'all', kind: 'hold', when: armed });
+    inp.registerAction('weapon.alt', { label: 'Alt fire (aim / lock / charge / detonate)', keys: ['Mouse2', 'KeyI'], pad: ['ALT'], touch: 'alt', modes: 'all', kind: 'hold', when: armed });
     inp.registerAction('weapon.next', { label: 'Next weapon (also mouse wheel)', keys: ['BracketRight'], modes: 'all' });
     inp.registerAction('weapon.prev', { label: 'Previous weapon (also mouse wheel)', keys: ['BracketLeft'], modes: 'all' });
-    inp.registerAction('weapon.wheel', { label: 'Weapon wheel (hold)', keys: ['KeyZ'], pad: ['WHEEL'], touch: 'weapon', modes: 'all', kind: 'hold' });
+    inp.registerAction('weapon.wheel', { label: 'Weapon wheel (hold)', keys: ['KeyZ'], pad: ['WHEEL'], touch: 'weapon', modes: 'all', kind: 'hold', when: armed });
     // phone: FIRE (hold = auto), ALT above it, the WEAPON chip beside FIRE (tap = next, long-press = wheel)
     const ui = ctx.ui;
     this.btnFire = ui.addButton({
