@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 467 · 2026-12-16
+Endpoint version: 468 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4584,16 +4584,34 @@ the other cables snap one after another (sparks, a twang), it falls onto the pit
 sparks, and the **floodlights flicker out one tower at a time** (sparks at each head), leaving the stadium lit only by
 the burning board.
 
+**Racetracks** (about one per 30 km on flat farmland / savanna / salt flats / desert, one guaranteed 7–17 km from the
+city): a 2.2 km circuit (1 km main straight, two hairpins, kerbs, gravel traps, Armco, tyre walls), a chequered
+start line with a five-light gantry, a pit lane + pit building with garages and a control tower, two **300 m
+grandstands** packed with fans (they do the wave, jump up at every crash) and **12 race cars** (low quality 6) lapping
+at 150–220 km/h: braking zones (brake lights), slipstream, overtakes, headlights at night. Anything that touches a
+car (you, a wreck, a blast) turns it into a real fleet car with its speed: dents, parts, glass, fire, and the pack
+behind piles into it (yellow flags: the others slow and steer round the wreck). Wrecks are towed and the field
+refilled from the pit exit once you leave (or `arenas reset`). Grandstand sections collapse like the stadium's.
+
+**Derby bowls** (about one per 20 km, one guaranteed 2.4–7.5 km from the city): a round dirt ring 120 m across inside
+a wall of concrete blocks and tyres (the gate on one side), 11 bleacher sections of fans around it and **10 battered
+cars ramming each other nonstop** (each picks a victim every 2–4 s, reverses out of jams, random reverse bursts).
+**Drive in through the gate and they come for you too.** Big hits make the crowd jump; a wrecked car is towed and a
+fresh one rolls in through the gate 20 s later while you are within 500 m. From afar (no physics) the cars wait in
+the ring.
+
 **Commands**
 - `arenas` — the nearest stadiums / tracks / derby bowls with distance and live state; `arena info <id>`.
-- `arena go <stadium|track|derby|arena-id> [air]` — teleport there (stadium: on the touchline at halfway; `air`:
-  700 m out, 260 m up, looking at it).
+- `arena go <stadium|track|derby|arena-id> [air]` — teleport there (stadium: on the touchline at halfway; track: the
+  pit lane exit; derby: outside the gate facing the ring; `air`: 700 m out, 260 m up, looking at it).
+- `arena go track wrongway` — on the main straight facing the oncoming pack.
 - `arena scoreboard [cable 1-4]` — cut a cable: swing, drop, blackout. `arena blackout` — floodlights out.
 - `arena wave` — start the wave now. `arena goal` — the home side scores (cheer, GOAL! on the board).
 - `arenas reset` — rebuild stands, floodlights, the scoreboard, every fan (also: Reset destruction).
 - Targets (`target …`, `fly <type> … target …`): `stadium` (the centre circle), `scoreboard` (homes at 46 m: the board
-  itself), `grandstand` / `stand` (the north stand), `floodlight`, `arena-<id>`.
-- Places: `arena-<key>` (🏟️, Teleport ▸ Arenas, pinned on the map) = the pitch centre.
+  itself), `grandstand` / `stand` (the north stand), `floodlight`, `racetrack` / `track` (the start line), `derby` (the
+  ring centre), `arena-<id>`.
+- Places: `arena-<key>` (🏟️ / 🏁 / 💥, Teleport ▸ Arenas, pinned on the map) = the pitch centre / the pit lane / the gate.
 
 **Filmable scenes**
 - *Pitch invasion:* `night; arena go stadium air; wait 3; fly airliner agl 30 target stadium in 10; wait 12; replay`
@@ -4602,9 +4620,12 @@ the burning board.
   the floodlights die one tower at a time.
 - *The wave:* `arena go stadium air; wait 3; arena wave; wait 8`.
 - *Jumbo on the scoreboard:* `fly jumbo target scoreboard in 12`.
+- *Wrong way:* `arena go track wrongway; wait 1; turbo 4; gas 4` — turbo head-on into 12 cars at 200 km/h.
+- *Derby:* `arena go derby; wait 4; gas 3` — drive into the ring; the cars turn on you.
+- *Grandstand strike:* `fly jet target track in 10` on the start line (the main grandstand behind it).
 
-Limits: racetracks and derby bowls have their grounds and access roads but open in the next slices (they list as
-"grounds ready"); fans are cards (billboards) beyond a few metres; corner fans and the plaza don't collapse.
+Limits: fans are cards (billboards); corner fans and the plaza don't collapse; race cars are on rails until something
+touches them (no race timing); derby cars only run while you are within ~700 m (beyond, they wait in the ring).
 
 ### S07 · Chain-reaction sites
 
@@ -6341,6 +6362,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v468 · 2026-12-16:** Racetracks (12 cars lapping at 200 km/h that pile into anything they touch, two packed grandstands) and demolition-derby bowls (10 cars ramming nonstop: drive in and they come for you). Tab ▸ World ▸ Arenas, or Chaos ▸ Arenas ▸ Wrong way into the race pack (arena go track wrongway / arena go derby).
 
 - **v467 · 2026-12-16:** Every wildfire now has its own voice from its nearest edge: a breathing roar (louder in wind), crackle, sap pops, trunks splitting, a firestorm rumble under huge fires, fire whirls howl and big fires WHOOMP as they catch. Try: forest fire 300, then fly low over the front (or sound fire / sound whirl).
 

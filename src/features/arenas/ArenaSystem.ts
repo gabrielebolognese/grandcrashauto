@@ -10,7 +10,9 @@ import { ARENAS } from './config';
 import { arenaKindOf, type ArenaKind } from './gen';
 import { ballGeometry, boardGeometry, crowdGeometry, crowdUniforms, glowGeometry, glowMaterial, goalGeometry, headGeometry, makeCrowdMaterial, makeSolid, mastGeometry, standSectionGeometry, unitBox, type Flood } from './kit';
 import { ArenaSound } from './sound';
+import { Derby } from './Derby';
 import { Stadium } from './Stadium';
+import { Track } from './Track';
 import type { Arena, ArenaHost, ArenaKit } from './types';
 
 /**
@@ -45,6 +47,8 @@ export class ArenaSystem implements FeatureSystem, ArenaHost, ArenasApi {
   private warm: THREE.Material[] = [];
   private warmObjs: THREE.Object3D[] = [];
   readonly stats = { live: 0, built: 0, ragdolls: 0, hits: 0 };
+  private readonly engineNear = { d: Infinity, v: 0, closing: 0 };
+  private readonly engineTmp = { d: Infinity, v: 0, closing: 0 };
 
   constructor(readonly ctx: GameContext) {}
 
@@ -157,7 +161,8 @@ export class ArenaSystem implements FeatureSystem, ArenaHost, ArenasApi {
 
   private make(kind: ArenaKind, site: StructureSite): Arena | null {
     if (kind === 'stadium') return new Stadium(this, site);
-    return null; // TODO(S06-b/c): racetrack + derby bowl
+    if (kind === 'track') return new Track(this, site);
+    return new Derby(this, site);
   }
 
   private drop(a: Arena): void {
@@ -281,9 +286,20 @@ export class ArenaSystem implements FeatureSystem, ArenaHost, ArenasApi {
       this.pruneRags();
     }
     let bedDist = Infinity, panic = 0, cheer = 0;
+    const cam = ctx.engine.camera.position;
+    const eng = this.engineNear;
+    eng.d = Infinity;
     for (const a of this.arenas.values()) {
       try {
         a.update(dt);
+        if (a.engine) {
+          a.engine(cam, this.engineTmp);
+          if (this.engineTmp.d < eng.d) {
+            eng.d = this.engineTmp.d;
+            eng.v = this.engineTmp.v;
+            eng.closing = this.engineTmp.closing;
+          }
+        }
       } catch (err) {
         reportError(`[arenas] ${a.key} update failed`, err);
       }
@@ -297,7 +313,10 @@ export class ArenaSystem implements FeatureSystem, ArenaHost, ArenasApi {
         }
       }
     }
-    if (!this.flat) this.sound?.updateBed(bedDist, panic, cheer);
+    if (!this.flat) {
+      this.sound?.updateBed(bedDist, panic, cheer);
+      this.sound?.updateEngine(eng.d, eng.v, eng.closing, 0);
+    }
     this.stats.live = this.arenas.size;
     this.stats.ragdolls = this.rags.length;
   }

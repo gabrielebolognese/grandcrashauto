@@ -20,8 +20,10 @@ export interface SectionDef {
   w: number;
   /** Share of home shirts (0..1). */
   home: number;
-  /** Rows used (default all 28), seat pitch along the row (m). */
+  /** Rows used (default all 28). */
   rows?: number;
+  /** Profile scale (bleachers: 0.5 = half-size rows; default 1). */
+  k?: number;
 }
 
 export interface ArcDef {
@@ -67,8 +69,9 @@ export class Crowd {
       const n = Math.max(1, Math.floor(s.w / SEAT));
       const cs = Math.cos(s.yaw), sn = Math.sin(s.yaw);
       const nr = Math.min(S.rows, s.rows ?? S.rows);
+      const k = s.k ?? 1;
       for (let r = 0; r < nr; r++) {
-        const d = rowDepth(r), y = rowTop(r);
+        const d = rowDepth(r) * k, y = rowTop(r) * k;
         for (let k = 0; k < n; k++) {
           const u = -s.w / 2 + (k + 0.5) * (s.w / n);
           // section-local (u across, d outward) → arena: x' = (cos, −sin) u + (sin, cos) d

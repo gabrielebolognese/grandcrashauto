@@ -34,7 +34,7 @@ declare module '../../core/events' {
 }
 
 /** Kinds that have a builder today (the others still get their pads, roads and list entries). */
-const BUILT: ReadonlySet<ArenaKind> = new Set<ArenaKind>(['stadium']);
+const BUILT: ReadonlySet<ArenaKind> = new Set<ArenaKind>(['stadium', 'track', 'derby']);
 
 let sys: ArenaSystem | null = null;
 let gctx: GameContext | null = null;
@@ -136,16 +136,18 @@ function siteHeading(s: StructureSite, dx: number, dz: number): number {
 }
 
 /** Where you arrive at an arena (site frame point + facing). */
-function arrival(kind: ArenaKind): { x: number; z: number; dx: number; dz: number } {
+function arrival(kind: ArenaKind, wrong = false): { x: number; z: number; dx: number; dz: number } {
   if (kind === 'stadium') return { x: 0, z: -STADIUM.pitchHZ - 2.5, dx: 0, dz: 1 };
-  if (kind === 'track') return { x: -60, z: 150, dx: 1, dz: 0 };
-  return { x: 0, z: 70, dx: 0, dz: -1 };
+  // track: the pit lane exit (the pack comes down the main straight toward +X) · wrong: ON the main straight facing the pack
+  if (kind === 'track') return wrong ? { x: 260, z: 150, dx: -1, dz: 0 } : { x: -120, z: 132, dx: 1, dz: 0 };
+  return { x: 0, z: 74, dx: 0, dz: -1 };
 }
 
 // ─────────────────────────────── commands ───────────────────────────────
 const DOC =
   'arenas — stadiums (a live match, 12,000 fans doing the wave), racetracks and demolition-derby bowls near you: distance + live state · ' +
-  'arena go <stadium|track|derby|id> [air] — teleport there (stadium: on the touchline at halfway) · ' +
+  'arena go <stadium|track|derby|id> [air] — teleport there (stadium: on the touchline at halfway · track: the pit lane exit · derby: at the gate) · ' +
+  'arena go track wrongway — on the main straight facing the pack (12 cars at 200 km/h) · ' +
   'arena scoreboard [cable 1-4] — shoot a cable: the giant scoreboard swings, drops onto the pitch and the floodlights die one tower at a time · ' +
   'arena blackout — the floodlights flicker out (lights on: arenas reset) · arena wave — start the wave now · arena goal — the home side scores · ' +
   'arenas reset — rebuild stands, floodlights, the scoreboard and every fan · arena info [id] · ' +
@@ -168,7 +170,8 @@ function listArenas(ctx: GameContext): string {
 
 function goArena(ctx: GameContext, words: string[]): string {
   const air = words.includes('air') || words.includes('sky');
-  const w = words.filter((x) => x !== 'air' && x !== 'sky');
+  const wrong = words.includes('wrongway') || words.includes('wrong');
+  const w = words.filter((x) => x !== 'air' && x !== 'sky' && x !== 'wrongway' && x !== 'wrong' && x !== 'way');
   const tp = ctx.features.teleport;
   if (!tp) return 'error: teleport is off (?no=teleport)';
   const e = resolve(ctx, w);
@@ -180,7 +183,7 @@ function goArena(ctx: GameContext, words: string[]): string {
     const heading = ((Math.atan2(s.ax - x, -(s.az - z)) * 180) / Math.PI + 360) % 360;
     return tp.go({ name: s.name, icon: ARENA_ICON[e.kind], ax: x, az: z, heading }, { alt: 260, heading });
   }
-  const A = arrival(e.kind);
+  const A = arrival(e.kind, wrong);
   const p = siteAbs(s, A.x, A.z);
   const heading = siteHeading(s, A.dx, A.dz);
   return tp.go({ name: s.name, icon: ARENA_ICON[e.kind], ax: p.x, az: p.z, ay: s.ay, heading }, { alt: 'ground', heading, exact: true, y: s.ay });
@@ -352,7 +355,10 @@ registerPlace((ctx: GameContext): PlaceDef[] => {
       id: `arena-${s.key}`, name: s.name, icon: ARENA_ICON[e.kind], category: 'site', feature: NAME,
       ax: p.x, az: p.z, ay: s.ay, yaw: s.yaw, ring: s.ring,
       arrive: { heading: siteHeading(s, A.dx, A.dz) },
-      blurb: e.kind === 'stadium' ? 'Live match · 12,000 fans · the scoreboard hangs on 4 cables' : ARENA_LABEL[e.kind],
+      blurb:
+        e.kind === 'stadium' ? 'Live match · 12,000 fans · the scoreboard hangs on 4 cables'
+          : e.kind === 'track' ? '2.2 km circuit · 12 cars racing at 200 km/h · two 300 m grandstands'
+            : 'Demolition derby · 10 battered cars ramming nonstop · drive in to join',
     });
   }
   placeCache.t = now;
@@ -367,9 +373,12 @@ const godRun = (script: string) => () => {
 };
 registerGodItem({ id: 'arenas.stadium', tab: 'world', section: 'Arenas', label: 'Stadium: walk onto the pitch mid-match', icon: '🏟️', feature: NAME, kind: 'button', onPress: godRun('arena go stadium'), command: 'arena go stadium' });
 registerGodItem({ id: 'arenas.air', tab: 'world', section: 'Arenas', label: 'Above the stadium', icon: '🪂', feature: NAME, kind: 'button', onPress: godRun('arena go stadium air'), command: 'arena go stadium air' });
+registerGodItem({ id: 'arenas.track', tab: 'world', section: 'Arenas', label: 'Racetrack: the pit lane mid-race', icon: '🏁', feature: NAME, kind: 'button', onPress: godRun('arena go track'), command: 'arena go track' });
+registerGodItem({ id: 'arenas.derby', tab: 'world', section: 'Arenas', label: 'Derby bowl: drive into the ring', icon: '💥', feature: NAME, kind: 'button', onPress: godRun('arena go derby'), command: 'arena go derby' });
 registerGodItem({ id: 'arenas.wave', tab: 'world', section: 'Arenas', label: 'Start the wave', icon: '🌊', feature: NAME, kind: 'button', onPress: godRun('arena wave'), command: 'arena wave' });
 registerGodItem({ id: 'arenas.reset', tab: 'world', section: 'Arenas', label: 'Rebuild the arenas', icon: '♻️', feature: NAME, kind: 'button', onPress: godRun('arenas reset'), command: 'arenas reset' });
 registerGodItem({ id: 'arenas.board', tab: 'chaos', section: 'Arenas', label: 'Scoreboard drop (cut a cable)', icon: '📺', feature: NAME, kind: 'button', onPress: godRun('arena scoreboard'), command: 'arena scoreboard' });
+registerGodItem({ id: 'arenas.wrongway', tab: 'chaos', section: 'Arenas', label: 'Wrong way into the race pack', icon: '🏎️', feature: NAME, kind: 'button', onPress: godRun('arena go track wrongway'), command: 'arena go track wrongway' });
 registerGodItem({ id: 'arenas.blackout', tab: 'chaos', section: 'Arenas', label: 'Floodlights out', icon: '💡', feature: NAME, kind: 'button', onPress: godRun('arena blackout'), command: 'arena blackout' });
 registerGodItem({
   id: 'arenas.invasion', tab: 'chaos', section: 'Arenas', label: 'Pitch invasion: an airliner onto the pitch (night)', icon: '✈️', feature: NAME, kind: 'button',
@@ -386,7 +395,7 @@ registerCodex({
   category: 'Places',
   feature: NAME,
   controls: {
-    pc: 'No new keys: drive, fly or walk in. Tab ▸ Teleport ▸ Arenas · Tab ▸ World ▸ Arenas · shoot the scoreboard cables (J / left mouse)',
+    pc: 'No new keys: drive, fly or walk in (drive into the derby ring and the 10 cars come for you too). Tab ▸ Teleport ▸ Arenas · Tab ▸ World ▸ Arenas · Tab ▸ Chaos ▸ Arenas ▸ Wrong way into the race pack · shoot the scoreboard cables (J / left mouse)',
     pad: 'GOD ▸ Teleport ▸ Arenas · FIRE at the cables',
     phone: '☰ GOD ▸ Teleport ▸ Arenas · 🏟️ pins on the Map · FIRE at the cables',
   },

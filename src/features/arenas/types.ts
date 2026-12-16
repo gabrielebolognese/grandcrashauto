@@ -57,6 +57,8 @@ export interface Arena extends ArenaInfo {
   restore(): void;
   setHidden(on: boolean): void;
   dispose(): void;
+  /** Racetracks: the nearest racing car to a LOCAL point (one engine voice for all arenas). */
+  engine?(p: THREE.Vector3, out: { d: number; v: number; closing: number }): void;
   /** Debug / state counters. */
   stats(): Record<string, number | string | boolean>;
 }

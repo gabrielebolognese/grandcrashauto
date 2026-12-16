@@ -479,6 +479,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   window/document = main-thread mode for towns / farms; `iso.ts` lists isolated junctions; `sweep.ts` random rects).
   Main-thread cost stays: an uncached area routes synchronously (cold node: 1–15 s for the first query).
 
+- **S06 Stadiums & arenas** (`src/features/arenas/`, slot postVehicle, `ctx.features.arenas`): three S01 lattice
+  types in gen.ts (`arena.stadium|track|derby`, pads = level 'road' corridor strips, R01 gates, guarantees). ArenaSystem
+  = shared kit + warm-up, D01 hit dispatch, ragdoll budget, ONE engine voice (nearest `Arena.engine?`). Stadium.ts
+  (+ Match, Crowd, kit, bowlGeo, sound): bowl, 64 D03 stand sections, 12k crowd cards, match, floodlight columns,
+  scoreboard on cables. Track.ts (+ Race.ts, trackGeo.ts): kinematic racers on `trackPath` (fleet batches) → real
+  fleet vehicles on contact / blast; Grandstands.ts = reusable D03 rows + crowd (+ wave / cheer) for the track (2×20
+  sections) and the derby (11 half-size `k: 0.5` bleachers). Derby.ts (+ derbyGeo.ts): 10 fleet cars in 'cruise' mode
+  steered by writing `heading` / `speed` on the FleetVehicle (duck-typed `Drv`), live only while physics is built
+  (≤ ~840 m), instanced placeholders in the ring otherwise; wreck respawn at the gate.
+
 ## Gotchas
 - Minified stack from a smoke run (e.g. another lane's ASK): the build stays in `%TEMP%/crashgame-smoke-<tag>/assets/
   index-*.js`; slice line:col there to map the frames back to source (how ASK-T4-mxqbfyts was found in minutes).
@@ -569,7 +579,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   are decals on the levelled pad (terrain collider), not in the nav graph. Parked cars are our own bodies (not R04
   sim cars). Terrain pads are 'road' corridors (gravel look): the town ground mesh dresses sidewalks / lawns / squares.
 
+- S06: Geo.boxR yaw = THREE yaw (local +X → (cos, −sin)): a ring wall block at angle a uses yaw a (not a + π/2).
+- S06: FleetVehicle cruise AI reads public `heading` / `speed` every fixed step: negative speed reverses.
+
 ## Follow-ups
+- S06: derby cars could start battered (pre-dents via the V05 destructible); race timing / leaderboard; the racers
+  ignore the player when you are airborne > 6 m; track Armco = ~180 cuboid colliders within ~1 km (could be merged
+  into a few trimesh colliders).
 - S07: S05 towns call `ctx.features.chain.addGasStation(key, spec)`; S03 silos / S09 ammo dumps / S12 tank farm reuse
   CHAIN_KINDS + a layout (+ `fuelDump`-style builder); D08 pipelines could start races into sites; D05 fire spread
   could ignite nodes (kind 'fire' hits already do, at 4 % hp). S07-b: when F10 lands, check its `fx.plume` signature
