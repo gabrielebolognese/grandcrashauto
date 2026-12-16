@@ -93,6 +93,7 @@ export class Audio implements IAudio {
     });
     ev.on('horn', (e) => this.onHorn(e.on, e.position));
     ev.on('explosion', (e) => this.onExplosion(e));
+    ev.on('blast', (e) => this.onBlast(e));
     ev.on('carReset', () => this.onCarReset());
     ev.on('carSpawned', (e) => {
       this.engine?.ensureBaked(e.build.model);
@@ -358,13 +359,53 @@ export class Audio implements IAudio {
     this.veh?.hornOn(pos, (v.build?.model ?? null) as CarModelId | null);
   }
 
+  /** F01: the last fx.blast (x, y, z, performance.now()); its legacy 'explosion' right after must not boom twice. */
+  private readonly lastBlast = new THREE.Vector4(0, 0, 0, -1e9);
+
   private onExplosion(e: GameEvents['explosion']): void {
     if (!this.live() || !this.ac) return;
+    const b = this.lastBlast;
+    if (performance.now() - b.w < 350 && (e.position.x - b.x) ** 2 + (e.position.z - b.z) ** 2 < 100) return;
     const now = this.ac.currentTime;
-    this.explosionT = now;
-    this.fireStartAt = now + CONFIG.audio.explosion.fireDelay;
-    this.veh?.silence();
+    const camD = this.ctx.engine.camera.position.distanceTo(e.position);
+    if (camD < Math.max(150, (e.radius || 6) * 6)) this.explosionT = now;
+    // only the player's own car blowing up silences its engine and lights the wreck-fire loop (part-4 blasts are everywhere)
+    const v = this.ctx.vehicle;
+    if (v?.active && v.state.exploded && v.state.position.distanceToSquared(e.position) < 144) {
+      this.fireStartAt = now + CONFIG.audio.explosion.fireDelay;
+      this.veh?.silence();
+    }
     this.later(e.position, (p) => this.sfx?.explosion(p, e.force));
+  }
+
+  /** F01 tiered boom, delayed by distance like every far sound (the camera shake is queued the same way). */
+  private onBlast(e: GameEvents['blast']): void {
+    this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now());
+    if (!e.sound || !this.live() || !this.ac) return;
+    const R = e.fireball;
+    const camD = this.ctx.engine.camera.position.distanceTo(e.position);
+    if (e.tier !== 'small' && camD < Math.max(150, e.radius * 4)) this.explosionT = this.ac.currentTime;
+    const far = CONFIG.audio.farMaxDistance;
+    switch (e.tier) {
+      case 'small':
+        this.later(e.position, (p) => this.sfx?.bang(p, Math.max(2.5, R * 1.6)));
+        break;
+      case 'medium':
+        this.later(e.position, (p) => {
+          this.sfx?.explosion(p, Math.min(2, 0.8 + R / 10));
+          if (R > 10) this.sfx?.bigBoom(p, R, 'secondary');
+        }, far);
+        break;
+      case 'huge':
+        this.later(e.position, (p) => this.sfx?.bigBoom(p, R, 'blast'), far * 1.5);
+        break;
+      case 'nuke':
+        this.later(e.position, (p) => {
+          this.sfx?.bigBoom(p, R, 'nuke');
+          this.sfx?.bigBoom(p, R * 0.5, 'blast');
+        }, far * 3);
+        break;
+    }
   }
 
   private onPlaneImpact(e: GameEvents['planeImpact']): void {

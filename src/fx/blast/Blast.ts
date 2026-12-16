@@ -1,0 +1,573 @@
+import * as THREE from 'three';
+import { reportError } from '../../core/debugOverlay';
+import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { CONFIG } from '../../config';
+import type { GameContext } from '../../game/contracts';
+import type { DamageInput, DebrisLook } from '../../features/damage/types';
+import type { ExplosionOpts, StreamerSink } from '../Explosion';
+import type { FxKit } from '../kit';
+import { CELL, RAMP } from '../textures';
+import { rnd } from '../kit';
+import { BLAST, type BlastTierCfg } from './config';
+import { FireballMesh, type FireballSpawn } from './FireballMesh';
+import { BLAST_STYLES, type BlastHandle, type BlastOpts, type BlastStyle, type BlastTier } from './types';
+
+/**
+ * F01 · Cinematic explosion kit (`ctx.fx.blast`), owned by Fx. One call = a layered, film-grade explosion:
+ *  0     flash light spike (pooled lights) + white core + star, ground bounce glow (additive ground quad, no light)
+ *  0.02  shader fireball (FireballMesh) boiling white → orange → red → soot, tearing open on the smoke under it
+ *  0–1.6 the particle kit (spawnExplosion: shock dome, dust ring, puffs −35 % under the shader fireball, sparks,
+ *        chips, embers, burning streamers), hot physical chunks (D01 debris), crater fires, a smoke column
+ *  d/343 the camera shake + FOV kick arrive with the boom (Audio delays the boom the same way)
+ * Huge blasts add satellites + cook-offs, nukes a mushroom of shader stages. Contract with D01: see ./types.ts.
+ * Floating origin: fireballs/particles live in the fx root (core shifts it); queued cook-offs shift on originShift.
+ */
+
+/** What the kit needs from Fx (Fx implements it). */
+export interface BlastHost extends FxKit, StreamerSink {
+  /** GPU particle path usable (else the fallback blast mesh). */
+  readonly fxOk: boolean;
+  /** Crash replay running (no cook-offs / shakes / new damage). */
+  readonly replaying: boolean;
+  blastSurface(p: THREE.Vector3, R: number, out: SurfaceOut): void;
+  blastParticles(o: ExplosionOpts, dust: number[]): void;
+  /** Record a fresh blast so the generic 'explosion' handler does not draw a second fireball. */
+  markRecent(x: number, z: number, r: number): void;
+  /** Fallback mesh fireball (particle path failed). */
+  fallbackBlast(p: THREE.Vector3, R: number): void;
+  fuelFire(o: { position: THREE.Vector3; velocity?: THREE.Vector3; size: number; duration: number; onWater: boolean }): void;
+}
+
+export interface SurfaceOut {
+  surface: 'ground' | 'water' | null;
+  y: number;
+  dust: number[];
+}
+
+/** Style name → shader / tint id. */
+const STYLE_ID: Record<BlastStyle, number> = { default: 0, neon: 1, candy: 2, voxel: 3, ash: 4, crystal: 5, storm: 6 };
+/** Flash colour per style. */
+const STYLE_LIGHT: Record<BlastStyle, [number, number, number]> = {
+  default: [1, 0.82, 0.6], neon: [1, 0.3, 0.95], candy: [1, 0.75, 0.88], voxel: [1, 0.8, 0.55],
+  ash: [1, 0.62, 0.4], crystal: [0.8, 0.9, 1], storm: [0.85, 0.82, 1],
+};
+/** Hot chunks look per style (ground blasts; air blasts throw metal). */
+const STYLE_CHUNK: Record<BlastStyle, DebrisLook> = {
+  default: 'dirt', neon: 'neon', candy: 'candy', voxel: 'voxel', ash: 'ash', crystal: 'crystal', storm: 'dirt',
+};
+
+interface Cookoff {
+  active: boolean;
+  due: number;
+  x: number;
+  y: number;
+  z: number;
+  style: BlastStyle;
+}
+
+interface QueuedShake {
+  active: boolean;
+  due: number;
+  trauma: number;
+  time: number;
+  fov: number;
+}
+
+type EnvFlash = { addFlash?(peak: number, decayS?: number, color?: THREE.ColorRepresentation): void };
+type BiomeStyle = { biomeDefAt?(x: number, z: number): { explosionStyle?: string } | null | undefined };
+
+const MAX_DEPTH = 4;
+const DEAD: BlastHandle = { id: 0, tier: 'small', radius: 0, fireball: 0, style: 'default', reached: 0 };
+const _cam = new THREE.Vector3();
+const _fire = new THREE.Vector3();
+const _chunk = new THREE.Vector3();
+const _cook = new THREE.Vector3();
+const _g = new THREE.Vector3();
+
+export class BlastKit {
+  /** Shader fireballs (null when the particle path failed or their program did not link on this GPU). */
+  fireballs: FireballMesh | null;
+  /** Session style forced by `blast style …` (null = auto: the biome's, else default). */
+  forcedStyle: BlastStyle | null = null;
+  /** Stats for gca.json().features.blast. */
+  readonly last = { tier: '' as BlastTier | '', x: 0, z: 0, t: -1, radius: 0, fireball: 0, style: 'default' as BlastStyle, source: '' };
+  total = 0;
+  lastShakeAt = -1;
+
+  private seq = 0;
+  private depth = 0;
+  private realClock = 0;
+  /** Death times (fx clock) of recent blasts → live count. */
+  private lives = new Float64Array(32).fill(-1);
+  private livesHead = 0;
+  private cookoffs: Cookoff[] = [];
+  private shakes: QueuedShake[] = [];
+  private readonly surf: SurfaceOut = { surface: 'ground', y: 0, dust: [0.8, 0.76, 0.7] };
+  private readonly ex: ExplosionOpts = {
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, radius: 1, kind: 'car', surface: null, surfaceY: 0, light: false,
+  };
+  private readonly fb: FireballSpawn = {
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, R: 1, T: 1, style: 0, rise: 1, squash: 1, lifeK: 1, heat: 1, delay: 0, riseDelay: 0,
+  };
+  /** D01 inputs / event payloads, one per nesting level (a damage callback may blast again). */
+  private inputs: DamageInput[] = [];
+  private evPos: THREE.Vector3[] = [];
+
+  constructor(
+    private readonly ctx: GameContext,
+    private readonly host: BlastHost,
+    fireballs: FireballMesh | null,
+  ) {
+    this.fireballs = fireballs;
+    for (let i = 0; i < MAX_DEPTH; i++) {
+      this.inputs.push({ position: new THREE.Vector3(), radius: 1, impulse: 0, kind: 'explosion' });
+      this.evPos.push(new THREE.Vector3());
+    }
+    for (let i = 0; i < 24; i++) this.cookoffs.push({ active: false, due: 0, x: 0, y: 0, z: 0, style: 'default' });
+    for (let i = 0; i < 16; i++) this.shakes.push({ active: false, due: 0, trauma: 0, time: 0, fov: 0 });
+    this.onQuality();
+  }
+
+  /** The fireball program failed on this device: drop the layer (the particle puffs come back at full count). */
+  disableFireballs(): void {
+    if (!this.fireballs) return;
+    this.fireballs.dispose();
+    this.fireballs = null;
+  }
+
+  onQuality(): void {
+    if (this.fireballs) this.fireballs.cap = BLAST.maxFireballs[this.ctx.quality.level] ?? 8;
+  }
+
+  /** Blasts whose main layers are still running. */
+  get live(): number {
+    const now = this.host.time;
+    let n = 0;
+    for (let i = 0; i < this.lives.length; i++) if (this.lives[i] > now) n++;
+    return n;
+  }
+
+  get queued(): number {
+    let n = 0;
+    for (const c of this.cookoffs) if (c.active) n++;
+    for (const s of this.shakes) if (s.active) n++;
+    return n;
+  }
+
+  get fireballsLive(): number {
+    return this.fireballs?.live(this.host.time) ?? 0;
+  }
+
+  get pendingShakes(): number {
+    let n = 0;
+    for (const s of this.shakes) if (s.active) n++;
+    return n;
+  }
+
+  get clock(): number {
+    return this.realClock;
+  }
+
+  // ─────────────────────────────── resolve ───────────────────────────────
+  tierFromRadius(radius: number): BlastTier {
+    const t = BLAST.tierRadius;
+    return radius < t.medium ? 'small' : radius < t.huge ? 'medium' : radius < t.nuke ? 'huge' : 'nuke';
+  }
+
+  private tierFromFireball(R: number): BlastTier {
+    const T = BLAST.tiers;
+    return R < (T.small.rMax + T.medium.rMin) / 2 ? 'small' : R < (T.medium.rMax + T.huge.rMin) / 2 ? 'medium' : R < (T.huge.rMax + T.nuke.rMin) / 2 ? 'huge' : 'nuke';
+  }
+
+  resolveStyle(s: BlastOpts['style'], x: number, z: number): BlastStyle {
+    if (s && s !== 'auto' && BLAST_STYLES.includes(s)) return s;
+    if (this.forcedStyle) return this.forcedStyle;
+    try {
+      const def = (this.ctx.terrain as unknown as BiomeStyle | undefined)?.biomeDefAt?.(x, z);
+      const st = def?.explosionStyle as BlastStyle | undefined;
+      if (st && BLAST_STYLES.includes(st)) return st;
+    } catch {
+      /* terrain not ready */
+    }
+    return 'default';
+  }
+
+  // ─────────────────────────────── blast ───────────────────────────────
+  blast(o: BlastOpts): BlastHandle {
+    const p = o?.position;
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return DEAD;
+    if (this.depth >= MAX_DEPTH) return DEAD;
+    const depth = this.depth++;
+    try {
+      return this.blastAt(o, p, depth);
+    } finally {
+      this.depth--;
+    }
+  }
+
+  private blastAt(o: BlastOpts, p: THREE.Vector3, depth: number): BlastHandle {
+    const cfg = BLAST;
+    const host = this.host;
+    let radius = o.radius !== undefined && o.radius > 0 && Number.isFinite(o.radius) ? o.radius : undefined;
+    let R = o.fireball !== undefined && o.fireball > 0 && Number.isFinite(o.fireball) ? o.fireball : undefined;
+    const tier: BlastTier = o.tier && cfg.tiers[o.tier] ? o.tier : radius !== undefined ? this.tierFromRadius(radius) : R !== undefined ? this.tierFromFireball(R) : 'medium';
+    const tc = cfg.tiers[tier];
+    const gy = host.ground(p.x, p.z);
+    const agl = p.y - gy;
+    if (R === undefined) R = radius !== undefined ? Math.min(tc.rMax * 1.6, Math.max(tc.rMin * 0.6, radius / tc.dmgK)) : tc.rDefault;
+    if (radius === undefined) radius = tier === 'nuke' ? (agl > cfg.groundMax * R ? cfg.nukeAirRadius : cfg.nukeGroundRadius) : R * tc.dmgK;
+    const T = Math.min(3, Math.max(0.7, Math.pow(R / 6, 0.3)));
+    const style = this.resolveStyle(o.style, p.x, p.z);
+    const id = ++this.seq;
+    const impulse = o.impulse !== undefined && Number.isFinite(o.impulse) ? Math.max(0, o.impulse) : tc.impulse;
+    const source = o.source ?? 'blast';
+    const replay = host.replaying;
+
+    // ── 1. damage first (D01): its dedupe ring then skips the legacy event below ──
+    let reached = 0;
+    const dmg = this.ctx.damage;
+    if (o.damage !== false && dmg && !replay) {
+      const inp = this.inputs[depth];
+      inp.position.copy(p);
+      inp.radius = radius;
+      inp.impulse = impulse;
+      inp.kind = 'explosion';
+      inp.source = source;
+      inp.sourceRef = o.sourceRef;
+      inp.damage = o.dp;
+      inp.collider = o.collider;
+      inp.dir = o.dir;
+      inp.normal = o.normal;
+      inp.velocity = o.velocity;
+      inp.legacyEvent = false;
+      try {
+        reached = dmg.apply(inp);
+      } catch (err) {
+        reportError('[blast] damage.apply threw', err);
+      }
+      inp.sourceRef = undefined;
+      inp.dir = inp.normal = inp.velocity = undefined;
+    }
+
+    // ── 2. the look ──
+    const live = this.live;
+    try {
+      this.visual(o, p, R, T, tier, tc, style, live);
+    } catch (err) {
+      reportError('[blast] visuals failed', err);
+    }
+    this.lives[this.livesHead] = host.time + 2.4 * T + 1;
+    this.livesHead = (this.livesHead + 1) % this.lives.length;
+
+    // ── 3. events: 'blast' first (camera + audio take it, then skip the legacy one), then the legacy 'explosion' ──
+    const ev = this.ctx.events;
+    const pos = this.evPos[depth].copy(p);
+    const sound = o.sound !== false;
+    const camera = o.camera !== false;
+    ev.emit('blast', { position: pos, tier, radius, fireball: R, style, source, sound, camera, id });
+    if (o.legacy !== false) {
+      host.markRecent(p.x, p.z, R);
+      pos.copy(p);
+      ev.emit('explosion', { position: pos, radius, force: Math.min(4, Math.max(0.2, impulse / 13)) });
+    }
+
+    // ── 4. the world: trees flatten, cook-offs, the shake on arrival, the night sky ──
+    if (!replay) {
+      if (o.legacy !== false && tier !== 'small' && agl < cfg.groundMax * R && radius >= 6) {
+        try {
+          this.ctx.terrain?.blastTrees?.(_g.set(p.x, gy, p.z), radius * cfg.trees);
+        } catch (err) {
+          reportError('[blast] blastTrees threw', err);
+        }
+      }
+      if (tc.cookoffs[1] > 0 && agl < cfg.groundMax * R) this.queueCookoffs(p, R, tc, style);
+      if (camera) this.queueShake(p, tc);
+      if ((tier === 'huge' || tier === 'nuke') && GLOBAL_UNIFORMS.uNight.value > 0.3) {
+        const env = this.ctx.env as unknown as EnvFlash;
+        const peak = tier === 'nuke' ? cfg.skyFlash.nuke : cfg.skyFlash.huge;
+        env.addFlash?.(peak, cfg.skyFlash.decay, style === 'neon' ? 0xff40e0 : 0xffa050);
+      }
+    }
+
+    this.total++;
+    const L = this.last;
+    L.tier = tier;
+    L.x = p.x + this.ctx.origin.offset.x;
+    L.z = p.z + this.ctx.origin.offset.z;
+    L.t = this.realClock;
+    L.radius = radius;
+    L.fireball = R;
+    L.style = style;
+    L.source = source;
+    return { id, tier, radius, fireball: R, style, reached };
+  }
+
+  // ─────────────────────────────── layers ───────────────────────────────
+  private visual(o: BlastOpts, p: THREE.Vector3, R: number, T: number, tier: BlastTier, tc: BlastTierCfg, style: BlastStyle, live: number): void {
+    const cfg = BLAST;
+    const host = this.host;
+    const sid = STYLE_ID[style];
+    if (!host.fxOk) {
+      host.fallbackBlast(p, R);
+      const X = CONFIG.fx.explosion;
+      const peak = tc.light * (tc.lightRef > 0 ? (R / tc.lightRef) ** 2 : 1);
+      host.flash(p.x, p.y + R * 0.3, p.z, peak, tc.decay, X.flashDistance * R);
+      return;
+    }
+    const surf = this.surf;
+    host.blastSurface(p, R, surf);
+    const near = surf.surface !== null;
+    const onGround = surf.surface === 'ground';
+    const crowded = live > cfg.maxLive && tier === 'small';
+    const vel = o.velocity;
+    const vx = vel ? vel.x : 0, vy = vel ? vel.y : 0, vz = vel ? vel.z : 0;
+    const fireballs = this.fireballs;
+    const shader = !!fireballs && tc.core > 0 && !crowded;
+    const now = host.time;
+
+    // the particle kit (flash light below, with the tier's numbers)
+    const ex = this.ex;
+    ex.x = p.x;
+    ex.y = p.y;
+    ex.z = p.z;
+    ex.vx = vx;
+    ex.vy = vy;
+    ex.vz = vz;
+    ex.radius = R;
+    ex.kind = tier === 'small' ? 'secondary' : tier === 'medium' ? 'car' : 'plane';
+    ex.surface = surf.surface;
+    ex.surfaceY = surf.y;
+    ex.light = false;
+    ex.fireK = shader ? cfg.puffCut : 1;
+    ex.streamers = crowded ? 0 : tc.streamers;
+    const neon = style === 'neon'; // pure light: no soot column, no sooty crater fires
+    ex.column = onGround && !neon && Math.hypot(vx, vz) < 8 ? tc.column : 0;
+    ex.columnScale = tier === 'nuke' ? 0.5 : 1;
+    ex.style = sid;
+    host.blastParticles(ex, surf.dust);
+
+    // light spike (pooled point lights; never created here)
+    const lc = STYLE_LIGHT[style];
+    const peak = tc.light * (tc.lightRef > 0 ? (R / tc.lightRef) ** 2 : 1);
+    host.flash(p.x, p.y + 0.3 * R, p.z, peak, tc.decay, CONFIG.fx.explosion.flashDistance * R, 0, lc[0], lc[1], lc[2]);
+
+    // shader fireball(s)
+    if (shader && fireballs) {
+      const fb = this.fb;
+      const inh = cfg.inherit;
+      const set = (x: number, y: number, z: number, r: number, delay: number, rise: number, squash: number, lifeK: number, heat: number, riseDelay: number) => {
+        fb.x = x;
+        fb.y = y;
+        fb.z = z;
+        fb.vx = vx * inh;
+        fb.vy = vy * inh;
+        fb.vz = vz * inh;
+        fb.R = r;
+        fb.T = T;
+        fb.style = sid;
+        fb.rise = rise;
+        fb.squash = squash;
+        fb.lifeK = lifeK;
+        fb.heat = heat;
+        fb.delay = delay;
+        fb.riseDelay = riseDelay;
+        fireballs.spawn(fb, now, true);
+      };
+      // the core, born a beat after the flash
+      set(p.x, p.y, p.z, R, 0.02 * T, tier === 'nuke' ? 2.6 : 1, 1, tier === 'nuke' ? 3 : 1, 1, 0);
+      for (let i = 0; i < tc.satellites; i++) {
+        const a = rnd(0, Math.PI * 2);
+        const d = rnd(0.55, 0.85) * R;
+        set(p.x + Math.cos(a) * d, p.y + rnd(0.1, 0.45) * R, p.z + Math.sin(a) * d, R * rnd(0.4, 0.55), rnd(0.08, 0.22) * T, 1.3, 1, 0.85, 0.9, 0.1);
+      }
+      // the nuke: a stem of rising stages, then a wide flattened cap rolling over the top
+      for (let i = 0; i < tc.stages; i++) {
+        const cap = i >= tc.stages - 3;
+        const k = i / Math.max(1, tc.stages - 1);
+        const r = cap ? R * (0.85 + 0.2 * (i - (tc.stages - 3))) : R * (0.42 + 0.06 * i);
+        set(p.x + rnd(-0.08, 0.08) * R, p.y + (0.35 + 0.5 * k) * R, p.z + rnd(-0.08, 0.08) * R, r, (0.12 + 0.35 * k) * T, cap ? 3.2 : 2.2 + k, cap ? 0.55 : 1, cap ? 4 : 2.6, cap ? 0.9 : 0.8, cap ? 0.5 : 0.2);
+      }
+    }
+
+    // ground bounce glow: an additive quad on the ground lights it without a real light
+    if (onGround) {
+      const s = host.s;
+      s.reset();
+      s.x = p.x;
+      s.y = surf.y + 0.25;
+      s.z = p.z;
+      s.floor = surf.y + 0.15;
+      s.stretch = -1;
+      s.cell = CELL.GLOW;
+      s.ramp = RAMP.FLASH;
+      s.size0 = tc.glow * R * 0.7;
+      s.size1 = tc.glow * R;
+      s.life = tc.glowLife * T;
+      s.heat = 2.5;
+      s.rot = rnd(0, 6.28);
+      s.tint(lc[0], lc[1] * 0.92, lc[2] * 0.8, 0.9);
+      host.glow.emit(s, now);
+    }
+
+    // lingering fires in the crater (burning slicks on water)
+    if (o.fires !== false && near && !neon && tc.fires > 0 && Math.random() < tc.fireChance) {
+      const n = tc.fires;
+      for (let i = 0; i < n; i++) {
+        const ring = tier === 'nuke';
+        const a = ring ? (i / n) * Math.PI * 2 + rnd(-0.15, 0.15) : rnd(0, Math.PI * 2);
+        const d = ring ? R * rnd(0.85, 1.05) : R * rnd(0.1, 0.8);
+        _fire.set(p.x + Math.cos(a) * d, surf.y, p.z + Math.sin(a) * d);
+        host.fuelFire({ position: _fire, size: tc.fireSize * rnd(0.75, 1.2), duration: tc.fireLife * rnd(0.8, 1.15), onWater: surf.surface === 'water' });
+      }
+    }
+
+    // hot physical chunks (D01's pooled debris: real bodies that glow molten, then settle into rubble)
+    const debris = this.ctx.damage?.debris;
+    if (o.chunks !== false && debris && tc.chunks > 0 && !this.host.replaying) {
+      const air = !near;
+      _chunk.set(p.x, air ? p.y : Math.max(p.y, surf.y + 0.6), p.z);
+      try {
+        debris.burst(_chunk, {
+          count: air ? Math.ceil(tc.chunks * 0.5) : tc.chunks,
+          size: tc.chunkSize * rnd(0.85, 1.15),
+          look: air ? 'metal' : surf.surface === 'water' ? 'ash' : STYLE_CHUNK[style],
+          velocity: vel,
+          speed: Math.min(45, 8 + R * 0.6),
+          hot: 0.85,
+        });
+      } catch (err) {
+        reportError('[blast] debris burst failed', err);
+      }
+    }
+  }
+
+  /**
+   * Legacy explosions (the player car's `explosion` event, explosionEx from planes / missiles) get the shader
+   * fireball too, so every explosion in the game shares the new look. No damage, no events, no shake (their
+   * owners already did those).
+   */
+  decorate(p: THREE.Vector3, vel: THREE.Vector3, R: number): void {
+    const fireballs = this.fireballs;
+    if (!fireballs || !this.host.fxOk || !(R >= 3) || this.live > BLAST.maxLive) return;
+    const T = Math.min(3, Math.max(0.7, Math.pow(R / 6, 0.3)));
+    const fb = this.fb;
+    const inh = BLAST.inherit;
+    fb.x = p.x;
+    fb.y = p.y;
+    fb.z = p.z;
+    fb.vx = vel.x * inh;
+    fb.vy = vel.y * inh;
+    fb.vz = vel.z * inh;
+    fb.R = R * 0.92;
+    fb.T = T;
+    fb.style = STYLE_ID[this.resolveStyle('auto', p.x, p.z)];
+    fb.rise = 1;
+    fb.squash = 1;
+    fb.lifeK = 1;
+    fb.heat = 1;
+    fb.delay = 0.02 * T;
+    fb.riseDelay = 0;
+    fireballs.spawn(fb, this.host.time, true);
+    this.lives[this.livesHead] = this.host.time + 2.4 * T + 1;
+    this.livesHead = (this.livesHead + 1) % this.lives.length;
+  }
+
+  // ─────────────────────────────── queues ───────────────────────────────
+  private queueCookoffs(p: THREE.Vector3, R: number, tc: BlastTierCfg, style: BlastStyle): void {
+    const [a, b] = tc.cookoffs;
+    const n = Math.round(rnd(a, b + 0.99) - 0.49);
+    const [d0, d1] = BLAST.cookoffDelay;
+    for (let i = 0; i < n; i++) {
+      const c = this.cookoffs.find((x) => !x.active);
+      if (!c) return;
+      const ang = rnd(0, Math.PI * 2);
+      const d = rnd(0.3, 1) * BLAST.cookoffSpread * R;
+      c.active = true;
+      c.due = this.host.time + rnd(d0, d1);
+      c.x = p.x + Math.cos(ang) * d;
+      c.z = p.z + Math.sin(ang) * d;
+      c.y = this.host.ground(c.x, c.z) + rnd(0.5, 2.5);
+      c.style = style;
+    }
+  }
+
+  private queueShake(p: THREE.Vector3, tc: BlastTierCfg): void {
+    const cfg = BLAST;
+    const cam = _cam.copy(this.ctx.engine.camera.position);
+    const d = cam.distanceTo(p);
+    if (!(d < tc.range)) return;
+    const f = Math.pow(1 - d / tc.range, cfg.shakeFalloff);
+    let trauma = tc.trauma * f;
+    if (trauma < 0.01) return;
+    try {
+      if (this.ctx.highways?.inTunnel?.(cam)) trauma = Math.min(1, trauma * 2);
+    } catch {
+      /* highways not ready */
+    }
+    const delay = d < cfg.instantShake ? 0 : d / Math.max(1, cfg.speedOfSound);
+    let slot = this.shakes.find((s) => !s.active);
+    if (!slot) {
+      slot = this.shakes[0];
+      for (const s of this.shakes) if (s.trauma < slot.trauma) slot = s;
+      if (slot.trauma > trauma) return;
+    }
+    slot.active = true;
+    slot.due = this.realClock + delay;
+    slot.trauma = trauma;
+    slot.time = tc.shakeTime * (0.6 + 0.4 * f);
+    slot.fov = tc.fov * f;
+    if (delay === 0) this.runShakes();
+  }
+
+  private runShakes(): void {
+    const rig = this.ctx.cameraRig;
+    for (const s of this.shakes) {
+      if (!s.active || s.due > this.realClock) continue;
+      s.active = false;
+      try {
+        if (rig.blastShake) rig.blastShake(s.trauma, s.time, s.fov);
+        else rig.shake(s.trauma, s.time);
+      } catch (err) {
+        reportError('[blast] camera shake failed', err);
+      }
+      this.lastShakeAt = this.realClock;
+    }
+  }
+
+  // ─────────────────────────────── per frame ───────────────────────────────
+  update(): void {
+    const host = this.host;
+    this.fireballs?.update(host.time);
+    if (host.replaying) return;
+    this.realClock += Math.min(0.25, Math.max(0, this.ctx.engine.realDt || 0));
+    this.runShakes();
+    const now = host.time;
+    for (const c of this.cookoffs) {
+      if (!c.active || c.due > now) continue;
+      c.active = false;
+      _cook.set(c.x, c.y, c.z);
+      this.blast({ position: _cook, tier: 'small', fireball: rnd(2.2, 3.4), style: c.style, source: 'blast.cookoff' });
+    }
+  }
+
+  shift(dx: number, dz: number): void {
+    for (const c of this.cookoffs) {
+      if (!c.active) continue;
+      c.x -= dx;
+      c.z -= dz;
+    }
+  }
+
+  /** clearAll (reset): fireballs die, pending cook-offs and shakes are dropped. */
+  clear(): void {
+    this.fireballs?.clear();
+    for (const c of this.cookoffs) c.active = false;
+    for (const s of this.shakes) s.active = false;
+    this.lives.fill(-1);
+  }
+
+  dispose(): void {
+    this.clear();
+    this.fireballs?.dispose();
+  }
+}

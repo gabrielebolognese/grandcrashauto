@@ -25,7 +25,29 @@ export interface ExplosionOpts {
   surface: 'ground' | 'water' | null;
   surfaceY: number;
   light: boolean;
+  // ── F01 overrides (src/fx/blast): all optional, the legacy callers leave them unset ──
+  /** × fireball puff count (0.65 while a shader fireball draws over them). */
+  fireK?: number;
+  /** Burning streamers (count before the quality scale); undefined = the legacy rule. */
+  streamers?: number;
+  /** Smoke column seconds (0 = none); undefined = the legacy rule. Scorch is always drawn when set. */
+  column?: number;
+  /** × column scale (the nuke's stem is narrower than its fireball). */
+  columnScale?: number;
+  /** Style id (0 default, 1 neon, 2 candy, 3 voxel, 4 ash, 5 crystal, 6 storm): tints the layers. */
+  style?: number;
 }
+
+/** F01 style tints: fireball puffs, sparks / embers, smoke (count ×, tint). */
+const STYLE_FX: { fire: [number, number, number]; spark: [number, number, number]; smokeK: number; smoke: [number, number, number] }[] = [
+  { fire: [1, 1, 1], spark: [1, 1, 1], smokeK: 1, smoke: [1, 1, 1] }, // default
+  { fire: [1, 0.32, 0.95], spark: [0.35, 1, 1], smokeK: 0, smoke: [1, 1, 1] }, // neon: no soot
+  { fire: [1, 0.78, 0.9], spark: [1, 0.75, 0.95], smokeK: 0.7, smoke: [2.6, 2, 2.4] }, // candy: pastel smoke
+  { fire: [1, 0.95, 0.85], spark: [1, 1, 1], smokeK: 1, smoke: [1, 1, 1] }, // voxel
+  { fire: [0.95, 0.72, 0.6], spark: [1, 0.7, 0.5], smokeK: 1.5, smoke: [0.75, 0.75, 0.78] }, // ash
+  { fire: [0.75, 0.9, 1.25], spark: [0.75, 0.95, 1.4], smokeK: 0.4, smoke: [2.2, 2.4, 2.8] }, // crystal
+  { fire: [0.85, 0.82, 1.3], spark: [0.85, 0.85, 1.5], smokeK: 0.8, smoke: [1.2, 1.2, 1.5] }, // storm
+];
 
 export interface StreamerSink {
   addStreamer(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, scale: number, floor: number): void;
@@ -52,6 +74,9 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
   const glowCap = Math.floor(kit.glow.capacity * 0.22);
   const mainCap = Math.floor(kit.main.capacity * 0.22);
   const small = o.kind === 'secondary' || o.kind === 'engine';
+  const f01 = o.column !== undefined;
+  const st = STYLE_FX[o.style ?? 0] ?? STYLE_FX[0];
+  const [fr, fg, fb] = st.fire;
 
   // ── 1. flash: light spike, white-hot core, star flare ──
   if (o.light) kit.flash(o.x, o.y + 0.3 * R, o.z, cfg.flashIntensity * sc * sc * (small ? 0.5 : 1), cfg.flashDecay / Math.sqrt(ls), cfg.flashDistance * R);
@@ -67,7 +92,7 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
   s.size1 = 4.0 * R;
   s.life = 0.16 * ls;
   s.heat = 3;
-  s.tint(1, 0.85, 0.6, 0.85);
+  s.tint(fr, 0.85 * fg, 0.6 * fb, 0.85);
   kit.glow.emit(s, now);
 
   s.cell = CELL.STAR;
@@ -76,7 +101,7 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
   s.life = 0.14 * ls;
   s.heat = 5;
   s.rot = rnd(0, Math.PI);
-  s.tint(1, 0.92, 0.8, 0.85);
+  s.tint(fr, 0.92 * fg, 0.8 * fb, 0.85);
   kit.glow.emit(s, now);
 
   for (let i = 0; i < 2; i++) {
@@ -93,11 +118,12 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
     s.heat = 3;
     s.rot = rnd(0, 6.28);
     s.spin = rndS();
+    s.tint(fr, fg, fb, 1);
     kit.glow.emit(s, now);
   }
 
   // ── 2. fireball: optically thick puffs on the blackbody ramp ──
-  const nFire = count(cfg.counts.fireball, cs * (small ? 0.5 : 1), glowCap);
+  const nFire = count(cfg.counts.fireball, cs * (small ? 0.5 : 1) * (o.fireK ?? 1), glowCap);
   const lift = cfg.fireballLift * Math.pow(R, 0.75);
   for (let i = 0; i < nFire; i++) {
     randDir(dir);
@@ -125,7 +151,7 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
     s.cell = Math.random() < 0.6 ? CELL.BILLOW : pick(CELL.SMOKE_A, CELL.SMOKE_B);
     s.ramp = RAMP.FIREBALL;
     const v = rnd(0.9, 1.05);
-    s.tint(v, v, v, 1);
+    s.tint(v * fr, v * fg, v * fb, 1);
     kit.glow.emit(s, now);
   }
 
@@ -162,6 +188,7 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
         s.spin = rndS();
         s.cell = CELL.BILLOW;
         s.ramp = RAMP.FIREBALL;
+        s.tint(fr, fg, fb, 1);
         kit.glow.emit(s, now);
       }
     }
@@ -237,7 +264,7 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
       kit.main.emit(s, now);
     }
 
-    if (!small) {
+    if (!small || f01) {
       s.reset();
       s.x = o.x + o.vx * 0.05;
       s.y = gy + 0.035;
@@ -251,8 +278,10 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
       s.rot = rnd(0, 6.28);
       s.tint(0.045, 0.04, 0.038, 0.92);
       kit.decals.emit(s, now);
-      if (Math.hypot(o.vx, o.vz) < 8) sink.addColumn(o.x, gy, o.z, sc, cfg.columnSeconds * ls);
     }
+    if (o.column !== undefined) {
+      if (o.column > 0) sink.addColumn(o.x, gy, o.z, sc * (o.columnScale ?? 1), o.column);
+    } else if (!small && Math.hypot(o.vx, o.vz) < 8) sink.addColumn(o.x, gy, o.z, sc, cfg.columnSeconds * ls);
   } else if (near && o.surface === 'water') {
     // basic spray ring (part 2 extends this)
     const wy = o.surfaceY;
@@ -280,7 +309,8 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
   }
 
   // ── 5. smoke: lingering dark billows (drawn under the fireball) ──
-  const nSmoke = count(cfg.counts.smoke, cs * (small ? 0.5 : 1), mainCap);
+  const nSmoke = count(cfg.counts.smoke, cs * (small ? 0.5 : 1) * st.smokeK, mainCap);
+  const [sr, sg, sb] = st.smoke;
   for (let i = 0; i < nSmoke; i++) {
     randInBall(tmp, 0.45 * R);
     randDir(dir);
@@ -304,6 +334,7 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
     s.turb = 0.1 * R;
     s.cell = pick(CELL.SMOKE_A, CELL.SMOKE_B);
     s.ramp = RAMP.SMOKE_DARK;
+    s.tint(sr, sg, sb, 1);
     kit.main.emit(s, now);
   }
 
@@ -331,6 +362,7 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
     s.heat = rnd(2.5, 4.5);
     s.cell = CELL.SPARK;
     s.ramp = RAMP.SPARK;
+    s.tint(st.spark[0], st.spark[1], st.spark[2], 1);
     kit.glow.emit(s, now);
   }
 
@@ -381,12 +413,13 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
     s.cell = CELL.STAR;
     s.ramp = RAMP.EMBER;
     s.rot = rnd(0, 6.28);
+    s.tint(st.spark[0], st.spark[1], st.spark[2], 1);
     kit.glow.emit(s, now);
   }
 
   // ── 9. burning streamers (CPU emitters leaving fire + smoke trails) ──
-  if (!small) {
-    const nStr = count(cfg.counts.streamers, Math.sqrt(q) * Math.pow(sc, 0.3));
+  if (!small || o.streamers !== undefined) {
+    const nStr = o.streamers !== undefined ? count(o.streamers, Math.sqrt(q)) : count(cfg.counts.streamers, Math.sqrt(q) * Math.pow(sc, 0.3));
     for (let i = 0; i < nStr; i++) {
       randDir(dir);
       dir.y = rnd(0.35, 0.95);

@@ -88,6 +88,8 @@ export class CameraRig implements ICameraRig {
   private readonly push = new THREE.Vector3();
   private readonly pushVel = new THREE.Vector3();
   private pushOn = false;
+  /** T8 hook (F01): last fx.blast (x, y, z, performance.now()); its legacy 'explosion' must not shake a second time. */
+  private readonly lastBlast = new THREE.Vector4(0, 0, 0, -1e9);
 
   constructor(private readonly ctx: GameContext) {
     this.show = new Showcase(ctx);
@@ -101,6 +103,7 @@ export class CameraRig implements ICameraRig {
     this.plane.init();
     this.unsubs.push(
       events.on('explosion', (e) => this.onExplosion(e.position, e.force, e.radius)),
+      events.on('blast', (e) => this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now())), // T8 hook (F01)
       events.on('impact', (e) => this.onImpact(e.strength)),
       events.on('stateChanged', ({ to }) => {
         // The showcase overlay must never linger over the garage or the drive.
@@ -168,6 +171,13 @@ export class CameraRig implements ICameraRig {
 
   shake(intensity: number, duration: number): void {
     this.shakeFx.add(intensity, duration);
+  }
+
+  /** T8 hook (F01): an fx.blast's shake + FOV kick, called by fx when its boom reaches the camera (d / 343 s). */
+  blastShake(trauma: number, duration: number, fovKick: number): void {
+    if (this._mode === 'showcase') return;
+    this.shakeFx.add(trauma, duration);
+    this.shakeFx.kick(fovKick);
   }
 
   startCinematic(target: THREE.Vector3, duration: number): void {
@@ -510,6 +520,11 @@ export class CameraRig implements ICameraRig {
     const ownDeath = !this.deathCine && !!v?.active && !!v.state?.exploded;
     if (ownDeath) this.deathCine = true;
     if (this._mode === 'showcase' || this.ctx.game?.state !== 'driving' || this.planeMode()) return;
+    const b = this.lastBlast; // T8 hook (F01): an fx.blast's legacy event: its shake arrives later (blastShake), the shove stays
+    if (performance.now() - b.w < 350 && (pos.x - b.x) ** 2 + (pos.z - b.z) ** 2 < 100) {
+      if (this._mode !== 'cinematic') this.blastPush(pos, this.ctx.engine.camera.position.distanceTo(pos), radius, force);
+      return;
+    }
     const c = CONFIG.camera;
     const d = this.ctx.engine.camera.position.distanceTo(pos);
     const k = clamp(1 - d / Math.max(1, c.explosionShakeRange), 0.15, 1) * clamp(Number.isFinite(force) && force > 0 ? force : 1, 0.4, 1.5);

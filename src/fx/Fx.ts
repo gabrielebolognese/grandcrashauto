@@ -14,6 +14,10 @@ import { FallbackBlast } from './FallbackBlast';
 import * as W from './WorldFx';
 import { CELL, RAMP, createAtlas, createRamps } from './textures';
 import { type FxKit, count, pick, randDir, rnd, rndS } from './kit';
+import { BlastKit, type BlastHost, type SurfaceOut } from './blast/Blast';
+import { FireballMesh } from './blast/FireballMesh';
+import { BLAST } from './blast/config';
+import type { BlastHandle, BlastOpts } from './blast/types';
 
 /**
  * Effects system (spec §6, §10; SPEC-PART2 §12; SPEC-PART3 §6–8). Owner: fx.
@@ -51,7 +55,9 @@ const _d = new THREE.Vector3();
 const _c = new THREE.Color();
 const _m4 = new THREE.Matrix4();
 
-export class Fx implements IFx, FxKit, StreamerSink {
+const DEAD_BLAST: BlastHandle = { id: 0, tier: 'small', radius: 0, fireball: 0, style: 'default', reached: 0 };
+
+export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   readonly name = 'fx';
   time = 0;
   dt = 0;
@@ -89,6 +95,8 @@ export class Fx implements IFx, FxKit, StreamerSink {
   private ok = false;
   private fallback: FallbackBlast | null = null;
   private checkFrames = 6;
+  /** F01 cinematic explosion kit (fx.blast). */
+  private kit: BlastKit | null = null;
 
   constructor(private ctx: GameContext) {}
 
@@ -118,6 +126,18 @@ export class Fx implements IFx, FxKit, StreamerSink {
       reportError('[fx] particle system init failed - using fallback blasts', err);
       this.ok = false;
     }
+    let fireballs: FireballMesh | null = null;
+    if (this.ok) {
+      try {
+        fireballs = new FireballMesh(this.u, this.root);
+        this.root.add(fireballs.mesh);
+        fireballs.warmup(4);
+      } catch (err) {
+        reportError('[fx] shader fireball init failed', err);
+        fireballs = null;
+      }
+    }
+    this.kit = new BlastKit(ctx, this, fireballs);
 
     const ev = ctx.events;
     this.offs.push(
@@ -204,12 +224,21 @@ export class Fx implements IFx, FxKit, StreamerSink {
     }
     for (const p of [this.main, this.glow, this.decals]) p.warmup(4);
     this.skid.warmup(4);
+    this.kit?.fireballs?.warmup(4);
     this.checkFrames = 6;
   }
 
   /** After the warm-up frames: if a particle shader failed to compile/link on this device, switch to the fallback. */
   private checkPrograms(): void {
     const r = this.ctx.engine.renderer;
+    const fbm = this.kit?.fireballs?.mat;
+    if (fbm) {
+      const prog = (r.properties.get(fbm) as { currentProgram?: { diagnostics?: { runnable: boolean } } }).currentProgram;
+      if (prog?.diagnostics && prog.diagnostics.runnable === false) {
+        reportError('[fx] shader fireball failed on this device - particle fireballs only', new Error(fbm.name));
+        this.kit?.disableFireballs();
+      }
+    }
     const mats: THREE.Material[] = [...this.materials, this.skid.mesh.material as THREE.Material];
     for (const m of mats) {
       const prog = (r.properties.get(m) as { currentProgram?: { diagnostics?: { runnable: boolean } } }).currentProgram;
@@ -228,6 +257,7 @@ export class Fx implements IFx, FxKit, StreamerSink {
   }
 
   private onQuality(): void {
+    this.kit?.onQuality();
     if (!this.ok || !this.main) return;
     const lvl = this.ctx.quality.level as Level;
     if (lvl === this.level) return;
@@ -242,6 +272,7 @@ export class Fx implements IFx, FxKit, StreamerSink {
       f.x -= dx;
       f.z -= dz;
     }
+    this.kit?.shift(dx, dz);
     if (!this.ok) return;
     // Pools/decals/skids live in the root's space (core already shifted the root); cached scene-space state:
     for (const f of this.fires) if (f.active) f.shift(dx, dz);
@@ -259,6 +290,8 @@ export class Fx implements IFx, FxKit, StreamerSink {
     this.offs.length = 0;
     this.fallback?.dispose();
     this.lights?.dispose();
+    this.kit?.dispose();
+    this.kit = null;
     this.root.removeFromParent();
     if (!this.main) return;
     this.main.dispose();
@@ -274,6 +307,7 @@ export class Fx implements IFx, FxKit, StreamerSink {
     this.fallback?.update(dt);
     if (!this.ok) {
       this.time += dt;
+      this.kit?.update();
       if (this.lights) this.updateLights();
       return;
     }
@@ -286,6 +320,7 @@ export class Fx implements IFx, FxKit, StreamerSink {
     this.wind.y = 0;
     this.dt = dt;
     this.time += dt;
+    this.kit?.update();
     const u = this.u;
     u.uFxTime.value = this.time;
     u.uNearFade.value.set(cfg.nearFade[0], cfg.nearFade[1]);
@@ -485,6 +520,7 @@ export class Fx implements IFx, FxKit, StreamerSink {
       }
     }
     this.explode(pos, vel ?? ZERO, cfg.fireballRadius * scale, 'car', undefined, true);
+    this.kit?.decorate(pos, vel ?? ZERO, cfg.fireballRadius * scale);
   }
 
   explosion(pos: THREE.Vector3, scale: number): void {
@@ -501,6 +537,78 @@ export class Fx implements IFx, FxKit, StreamerSink {
     this.recent[r + 3] = o.radius * 0.5;
     this.recentHead = (this.recentHead + 1) % 6;
     this.explode(o.position, o.velocity ?? ZERO, o.radius, o.kind ?? 'plane', o.nearSurface, o.light ?? true);
+    const k = o.kind ?? 'plane';
+    if (k === 'plane' || k === 'car') this.kit?.decorate(o.position, o.velocity ?? ZERO, o.radius);
+  }
+
+  // ─────────────────────────────── F01 · cinematic blasts ───────────────────────────────
+  /** F01: a tiered, layered explosion (see src/fx/blast/types.ts for the D01 contract). */
+  blast(o: BlastOpts): BlastHandle {
+    return this.kit ? this.kit.blast(o) : DEAD_BLAST;
+  }
+
+  /** The F01 kit (feature folder: commands, state). */
+  get blastKit(): BlastKit | null {
+    return this.kit;
+  }
+
+  get fxOk(): boolean {
+    return this.ok;
+  }
+
+  get replaying(): boolean {
+    return this.rpClock !== null;
+  }
+
+  blastSurface(p: THREE.Vector3, R: number, out: SurfaceOut): void {
+    let surface: 'ground' | 'water' | null = 'ground';
+    let y = this.ground(p.x, p.z);
+    let mat: SurfaceMaterial = 'asphalt';
+    try {
+      mat = this.ctx.world.surfaceAt(p.x, p.z);
+    } catch {
+      /* world not ready */
+    }
+    try {
+      if (mat === 'water' || this.ctx.world.isDeepWater(p.x, p.z)) surface = 'water';
+      const w = this.ctx.terrain?.waterAt?.(p.x, p.z);
+      if (w !== null && w !== undefined && w > y) {
+        surface = 'water';
+        y = w;
+      }
+    } catch {
+      /* ignore */
+    }
+    if (surface === 'water') y = Math.max(y, this.waterY());
+    if (p.y - y > BLAST.groundMax * R) surface = null;
+    out.surface = surface;
+    out.y = y;
+    const d = this.dustColorFor(mat);
+    out.dust[0] = d[0];
+    out.dust[1] = d[1];
+    out.dust[2] = d[2];
+  }
+
+  blastParticles(o: ExplosionOpts, dust: number[]): void {
+    if (!this.ok) return;
+    try {
+      spawnExplosion(this, o, this, dust);
+    } catch (err) {
+      reportError('[fx] blast particles failed', err);
+    }
+  }
+
+  markRecent(x: number, z: number, r: number): void {
+    const i = this.recentHead * 4;
+    this.recent[i] = x;
+    this.recent[i + 1] = z;
+    this.recent[i + 2] = this.time;
+    this.recent[i + 3] = r * 0.5;
+    this.recentHead = (this.recentHead + 1) % 6;
+  }
+
+  fallbackBlast(p: THREE.Vector3, R: number): void {
+    if (CONFIG.fx.fallbackBlast) this.fallback?.trigger(p, R);
   }
 
   private explode(p: THREE.Vector3, vel: THREE.Vector3, radius: number, kind: ExKind, near: 'ground' | 'water' | null | undefined, light: boolean): void {
@@ -1110,6 +1218,7 @@ export class Fx implements IFx, FxKit, StreamerSink {
   // ─────────────────────────────── reset ───────────────────────────────
   clearAll(): void {
     this.fallback?.clear();
+    this.kit?.clear();
     for (const f of this.flashes) f.active = false;
     this.lights?.off();
     if (!this.ok || !this.main) return;
@@ -1147,6 +1256,8 @@ export class Fx implements IFx, FxKit, StreamerSink {
       fires: this.fires.filter((f) => f.active).length,
       emitters: this.emitters.filter((e) => e.kind !== EmKind.None).length,
       lights: this.lights.lights.filter((l) => l.intensity > 0).length,
+      blasts: this.kit?.live ?? 0,
+      fireballs: this.kit?.fireballs?.live(this.time) ?? 0,
       visibleMeshes: this.root.children.filter((c) => c.visible).length,
       ok: 1,
     };

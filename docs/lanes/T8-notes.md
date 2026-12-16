@@ -32,7 +32,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     blended in `npcAnimSetup` when the boom reaches each fan). T4's lightning calls `npcs.xray?.()` and
     `onExplosion` (marked hook), so strikes X-ray and rubberneck people too.
 
+- **F01 explosion kit, slice A** (2026-12-16, task ASK-T6 = the D01 contract).
+  - `ctx.fx.blast(o)` (src/fx/blast/): `types.ts` (BlastOpts/BlastHandle, `blast` event, IFx.blast? + ICameraRig.blastShake?
+    by augmentation), `config.ts` (`CONFIG.features.blast`, the tier table), `Blast.ts` (BlastKit, owned by Fx: tier
+    resolve, D01 contract, layers, cook-offs, shake queue), `FireballMesh.ts` (1 draw call, closed-form GPU fireball).
+  - D01 contract: damage!==false → `ctx.damage.apply` FIRST, then `blast` event, then legacy `explosion` (D01's ring
+    dedupes it). damage:false (D01's own blasts) still emits both. legacy:false = visual only.
+  - `radius` = DAMAGE reach (what D01/X01 pass); fireball R = radius / dmgK (3 small, 2.5 medium+), tier from radius.
+  - Camera: fx queues the shake (real time, d/343 s) → `cameraRig.blastShake` (T8 hook in src/camera/CameraRig.ts,
+    which also skips the legacy event right after a `blast`). Audio: tiered boom on `blast`, skips that legacy event;
+    only the player's own car explosion now silences the engine / starts the wreck-fire loop (was: any explosion).
+  - Legacy paths (car `explosion`, explosionEx kind plane/car) get a shader fireball via `kit.decorate`.
+  - `src/features/blast/`: Spawn → Explosions (blast.small/medium/huge/nuke/neon), `blast` command, state, Codex F01.
+
 ## Gotchas
+- Python edits on Windows: open with `newline=''` or files flip to CRLF.
 - Euler order is ZXY (twist, pitch, roll). For arms raised past horizontal, rz flips its lateral meaning: author
   arms with `reach()`/`aim()`, not raw angles. `keyed()` interpolates raw angles: keep keys' decompositions close.
 - `.smoke/c01tool/posecheck.ts` (git-ignored): bundles clips.ts with rolldown and renders stick figures to PNG
@@ -49,7 +63,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
-- `ctx.damage` (D01) used through a cast in director.ts `blast()` (TODO(D01)): switch to the typed API when it lands.
+- F01 left for its own task: heat haze (HeatHaze.ts + Post.ts setHeat hook), F02 shock ring call, tyres/glass pop
+  near the player car, F11 near-silence, voxel/crystal chip cells, `blast nuke` mushroom polish with F10.
 - C03 ragdolls: use `ctx.characters.acquireRow()/writeRow()` + `handle.useRow(row)`; replace the director's
   ballistic "thrown" actors with real ragdolls; frozen rows for settled bodies.
 - Not verified visually (lead rule 2026-12-16: build, don't test): the lineup spacing, the aim IK on a live

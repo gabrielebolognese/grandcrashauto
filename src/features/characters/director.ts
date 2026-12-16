@@ -239,8 +239,8 @@ export class CharDirector {
     this.frame(0, _target); // refresh _fwd / _right
     const p = c.clone().addScaledVector(_right, d * 0.6).addScaledVector(_fwd, d * 0.8);
     p.y = this.ctx.world.groundHeightAt(p.x, p.z) + 1;
-    const dmg = (this.ctx as unknown as { damage?: { apply(o: object): void } }).damage; // TODO(D01): typed ctx.damage
-    if (dmg) dmg.apply({ position: p, radius: r, impulse: r * 600, kind: 'explosion', source: 'characters' });
+    // F01: one call = damage (D01) + the tiered look + the legacy event the people react to
+    if (this.ctx.fx.blast) this.ctx.fx.blast({ position: p, radius: r, tier: r < 14 ? 'small' : 'medium', source: 'characters' });
     else this.ctx.events.emit('explosion', { position: p, radius: r, force: 1 });
     return `ok: blast r=${r} m, ${d} m from the people`;
   }

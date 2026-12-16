@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 42 · 2026-12-16
+Endpoint version: 43 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -643,6 +643,36 @@ Scene (jumbo taken apart by the storm, ~45 s):
 Close-up variant: `lightning strike plane wingl3; wait 3; lightning strike plane wingl3 nowarn; wait 3;
 lightning strike plane engine2 nowarn; wait 2; lightning strike plane engine2 nowarn; wait 4; lightning strike plane fin nowarn; wait 2; lightning strike plane fin nowarn`.
 
+### F01 · Explosions (cinematic explosion kit)
+
+Every explosion is a layered, film-grade event in four sizes: **small** (barrel, grenade), **medium** (car, missile,
+propane sphere), **huge** (airliner, fuel depot), **nuke**. A white flash pops, a boiling shader fireball rolls from
+white-yellow to orange to deep red and tears open into soot, a shock dome and a dust ring race out, hot chunks fly
+(real bodies that glow molten and settle into rubble), burning streamers arc away, the crater keeps burning and a smoke
+column climbs (20 s medium, 90 s huge, 300 s nuke). Huge blasts add satellite fireballs and 2–5 **cook-offs** (small
+delayed pops of fuel and ammo over 1–6 s); a nuke grows a mushroom (a rising stem and a flattened cap). **Far away
+you see it first: the boom AND the camera shake arrive together at distance / 343 s** (2 s late at 700 m), so a
+recording shows the delay even without sound. Weapons, chain reactions (`damage …`) and spawned explosions all use it;
+the car's own explosion (X) and plane crashes get the shader fireball too. Damage goes through D01 exactly once.
+
+| Command | Effect |
+|---|---|
+| `blast huge ahead 700` | a huge blast 700 m in front of what you control (defaults: small 25 m, medium 60 m, huge 400 m, nuke 3000 m) |
+| `blast medium here` | right on top of you |
+| `blast nuke at downtown air 600` | at a place (`places` lists them, map places too) or `at X Z` (absolute metres); `air H` = H m above the ground (air bursts: no crater, no fires, metal chunks rain down) |
+| `blast small ahead 30 r 12` | `r` = damage reach in metres (what gets hit, pushed, knocked over); `fireball F` = visual fireball radius |
+| `blast medium ahead 80 style neon` | one blast in a look: `neon` (pure magenta / cyan / acid-green light, no soot), `candy` (pastel), `voxel` (blocky, stepped), `ash` (dark, heavy), `crystal` (prismatic), `storm` (white-violet) |
+| `blast style neon` | every blast from now on in that look (`blast style auto` = each biome's own look, default elsewhere) |
+| `blast huge ahead 300 visual` | looks and sounds only: nothing is damaged, nobody reacts |
+| `spawn blast.huge x3 ahead 500` | through the Spawn registry (`blast.small`, `blast.medium`, `blast.huge`, `blast.nuke`, `blast.neon`); `x20 sky` = air bursts raining over you |
+| `blast stats` | `live, fireballs, total, pendingShakes, sinceBlast, sinceShake, last {tier, x, z, radius, fireball, style}`; the same object is `gca.json().features.blast` |
+
+`pendingShakes` > 0 means a shake is still travelling to the camera; `sinceShake` resets when it lands (read it to
+prove "the boom arrives late"). At night huge blasts and nukes light the sky orange.
+
+Scene (12 s, "the boom arrives late": the flash, 2 s of silent fireball, then the shake hits):
+`sunset; weather clear; car; teleport highway; wait 2; blast huge ahead 700; wait 8; blast medium ahead 120`
+
 ### F05 · Lightning strikes
 
 **Lightning that hunts around YOU, in any weather.** Turn on "Lightning around me" and branching bolts slam down
@@ -879,6 +909,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v43 · 2026-12-16:** Every explosion is now a layered film-grade blast in 4 sizes (small, medium, huge, nuke): boiling shader fireball, hot flying chunks, crater fires, smoke column, cook-offs, and far away the boom and camera shake arrive 2 s late. Try Tab → Spawn → Explosions, or the gca command 'blast huge ahead 700'.
 
 - **v42 · 2026-12-16:** F05 Lightning strikes: Tab → Chaos → Lightning → "Lightning around me" makes bolts hunt around you in any weather (crowds light up like an X-ray then fly, cars spark and wail, trees split and burn, glowing burn figures race over the ground). Also Ball lightning (Chaos button or Spawn → Disasters) and gca: lightning strike crowd | lightning ball ahead 30.
 
