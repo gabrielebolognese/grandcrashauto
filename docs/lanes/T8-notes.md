@@ -852,3 +852,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `quality.current.crowdCap` (its desktop values 300/1500/6000 are lower than C2's 1200/2600/4000 on low/medium).
 - `NpcSystem.staticBudget` → `PeopleStats.budget` → `people count` prints `static N/budget`.
 - Gotcha: python text-mode writes on Windows turn LF files into CRLF: strip `\r` afterwards (`sed -i 's/\r$//'`).
+- **ASK-T5 (R06) extinguish + light borrow** (2026-12-17). F01 crater fires were already `FuelFire` emitters, so
+  T5's `fx.extinguish` covered them; added: each put-out fire / patch boils off in `W.steam`, `BlastKit.douse(c, r)`
+  cancels pending crater cook-offs, event `fx.extinguished {position, count, size}` → Audio (≤ 3/s) `Sfx.steamHiss`.
+  Command `blast douse [here | ahead N] [r R]`. Light borrow: `fx.borrowLight?(x,y,z,I,r,g,b,dist)` (src/fx/fxApi.ts
+  augments IFx) → `LightPool.borrow` (8-slot buffer, ranks below every fx request, max `CONFIG.fx.lightBorrow` = 1 lent
+  per frame, requests made after fx's `end()` count next frame, shifted on originShift, cleared by `off()`). Caller
+  (R06) decides "at night" and calls it every frame while wanted.

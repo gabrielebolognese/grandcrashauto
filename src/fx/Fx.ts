@@ -7,6 +7,7 @@ import type { FireHandle, GameContext, IFx, TrailHandle } from '../game/contract
 import { ParticlePool, Spawn, createParticleMaterial, type FxSharedUniforms } from './ParticlePool';
 import { SkidMarks } from './SkidMarks';
 import { LightPool } from './LightPool';
+import './fxApi';
 import { CpuEmitter, EmKind, FireEmitter } from './Emitters';
 import { spawnExplosion, type ExplosionOpts, type StreamerSink } from './Explosion';
 import { VehicleFx } from './VehicleFx';
@@ -298,6 +299,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       f.z -= dz;
     }
     this.kit?.shift(dx, dz);
+    this.lights?.shift(dx, dz);
     if (!this.ok) return;
     // Pools/decals/skids live in the root's space (core already shifted the root); cached scene-space state:
     for (const f of this.fires) if (f.active) f.shift(dx, dz);
@@ -431,7 +433,14 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       e.patchPos(_v2);
       L.request(_v2.x, _v2.y + 1 + e.scale * 0.15, _v2.z, I, 1, 0.5, 0.18, 10 + e.scale * 4);
     }
-    L.end();
+    L.end(CONFIG.fx.lightBorrow ?? 1);
+  }
+
+  borrowLight(x: number, y: number, z: number, intensity: number, r: number, g: number, b: number, distance: number): boolean {
+    const L = this.lights;
+    if (!L) return false;
+    L.borrow(x, y, z, intensity, r, g, b, distance);
+    return L.lent > 0;
   }
 
   // ─────────────────────────────── FxKit / StreamerSink ───────────────────────────────
@@ -1313,13 +1322,17 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   }
 
   // T5 hook (R06): firefighters' water puts out attached fires and burning fuel patches within radius (LOCAL).
+  // T8: also F01 crater fires (they are FuelFire emitters) + pending crater cook-offs, with a steam burst and a hiss.
   extinguish(center: THREE.Vector3, radius: number): number {
     const r2 = radius * radius;
     let n = 0;
+    let size = 0;
     for (const f of this.fires) {
       if (!f.active || f.stopping || !f.hasPrev || f.cur.distanceToSquared(center) > r2) continue;
       f.stopping = true;
       n++;
+      size = Math.max(size, f.size);
+      if (this.ok) W.steam(this, f.cur, 0.8 + f.size * 0.8);
     }
     for (const e of this.emitters) {
       if (e.kind !== EmKind.FuelFire || e.life - e.age < 1.6) continue;
@@ -1329,7 +1342,15 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       e.age = 0.65 * (1.5 / 0.35);
       e.life = 1.5 / 0.35;
       n++;
+      size = Math.max(size, e.scale);
+      // the hosed patch boils off: a white steam plume rises where the flames were
+      if (this.ok) W.steam(this, _v, Math.min(6, 0.8 + e.scale * 0.6));
     }
+    // F01: a soaked crater does not cook off any more
+    const cooled = this.kit?.douse(center, radius) ?? 0;
+    if (cooled > 0 && this.ok) W.steam(this, center, Math.min(6, 1 + radius * 0.3));
+    n += cooled;
+    if (n > 0) this.ctx.events.emit('fx.extinguished', { position: center, count: n, size: Math.max(size, cooled > 0 ? 2 : 0) });
     return n;
   }
 

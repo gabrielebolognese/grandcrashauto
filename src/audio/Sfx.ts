@@ -2147,6 +2147,27 @@ export class Sfx {
   }
 
   /**
+   * Water hits fire (fx.extinguish): a sizzling crackle that collapses into a long white hiss of steam, a soft wet
+   * thud under it. sz ≈ fire size in metres (0.5 small patch … 9 nuke crater fire).
+   */
+  steamHiss(pos: Vec3Like, sz: number): boolean {
+    const k = Math.min(1, Math.max(0, sz / 6));
+    const v = this.voice('sfx', 3, pos, { send: 0.25 + 0.2 * k, ref: 6 + 10 * k, maxDist: 220 + 300 * k });
+    if (!v) return false;
+    this.count('steamHiss');
+    const t = this.now + 0.005;
+    const d = this.farLp(v, this.sp.dist);
+    const a = 0.5 + 0.4 * k;
+    // sizzle: bright crackly band, fast
+    this.noise(v, d, t, 'white', 'bandpass', 5200, 3400, 1.4, a * 0.35, 0.01, 0.25, 0.05, 1.6);
+    // the steam: a long highpassed hiss that drifts down as the plume rises
+    this.noise(v, d, t + 0.04, 'white', 'highpass', 3800, 2200, 0.6, a * 0.42, 0.08, 0.9 + 1.2 * k, 0.25 + 0.4 * k);
+    // body: a muffled wet whump of the boil-off
+    this.noise(v, d, t, 'brown', 'lowpass', 600, 180, 0.7, a * 0.4, 0.02, 0.3 + 0.3 * k);
+    return true;
+  }
+
+  /**
    * F11 slice 6 (D05 wildfire): a fire catching big / a fire whirl spinning up. The air is sucked in (a rising pink
    * rush), then the WHOOMP of the flame front (brown body bright → dark + a sub thump), then the flames tearing (hiss).
    * sz 0..1. `delay` s: scheduled late on the audio clock (distance / 343: no queue slot needed).

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 615 · 2026-12-17
+Endpoint version: 616 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2221,6 +2221,7 @@ the car's own explosion (X) and plane crashes get the shader fireball too. Damag
 | `blast style neon` | every blast from now on in that look (`blast style auto` = each biome's own look, default elsewhere) |
 | `blast huge ahead 300 visual` | looks and sounds only: nothing is damaged, nobody reacts |
 | `spawn blast.huge x3 ahead 500` | through the Spawn registry (`blast.small`, `blast.medium`, `blast.huge`, `blast.nuke`, `blast.neon`, `blast.crystal`, `blast.voxel`, `blast.candy`, `blast.storm`); `x20 sky` = air bursts raining over you |
+| `blast douse ahead 60 r 40` | water on the fires (what R06's fire trucks spray): crater fires, burning fuel patches, attached fires and pending cook-offs within `r` m (default 40 m ahead, r 40; `here`) go out in a white steam plume with a hiss; returns how many |
 | `blast stats` | `live, fireballs, total, pendingShakes, nextShakeIn, lastShakeLate, sinceBlast, sinceShake, haze, hazeDrawn, punch, whiteout, last {tier, x, z, radius, fireball, style}`; the same object is `gca.json().features.blast` |
 
 `pendingShakes` > 0 means a shake is still travelling to the camera (`nextShakeIn` = seconds until it lands);
@@ -8017,6 +8018,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v616 · 2026-12-17:** Water on fire now boils off in a white steam plume with a hiss, and it also cancels a crater's pending cook-offs. Try it: blast huge ahead 120, then blast douse ahead 120 r 60 (R06 fire trucks do this on their own). Police light bars can now borrow a spare fx light at night.
 
 - **v615 · 2026-12-17:** Endpoint: the Bone wastes' Rib Organ is documented (fly fast past the ribs to play them).
 

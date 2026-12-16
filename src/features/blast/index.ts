@@ -78,7 +78,8 @@ const DOC =
   'blast <small|medium|huge|nuke> [here | ahead N | at <place> | at X Z] [air H] [r R] [fireball F] [style S] [visual] · a cinematic ' +
   'explosion (flash, shader fireball, heat haze, shock dome, base surge, hot debris, crater fires, smoke column; nukes white the screen out); ' +
   'far away the boom, the camera shake and the lens punch arrive d/343 s late, and a huge one within 250 m bursts your car\'s glass · ' +
-  'blast style neon|candy|voxel|ash|crystal|storm|default|auto (session look) · blast stats';
+  'blast style neon|candy|voxel|ash|crystal|storm|default|auto (session look) · blast douse [here | ahead N] [r R] (water on the fires: ' +
+  'crater fires, burning patches, pending cook-offs go out in steam) · blast stats';
 
 const DEFAULT_AHEAD: Record<BlastTier, number> = { small: 25, medium: 60, huge: 400, nuke: 3000 };
 const _p = new THREE.Vector3();
@@ -99,6 +100,19 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
     return `blast style ${s} (every blast from now on)`;
   }
   if (w[0] === 'stats') return JSON.stringify(state(ctx));
+  if (w[0] === 'douse' || w[0] === 'extinguish') {
+    // the firefighters' water (fx.extinguish): crater fires, burning patches, attached fires, pending cook-offs
+    const i = w.indexOf('ahead');
+    const ahead = i >= 0 ? parseFloat(w[i + 1] ?? '') : NaN;
+    const ri = Math.max(w.indexOf('r'), w.indexOf('radius'));
+    const rr = ri >= 0 ? parseFloat(w[ri + 1] ?? '') : NaN;
+    const me = playerPose(ctx);
+    const d = w.includes('here') ? 0 : Number.isFinite(ahead) ? Math.max(0, ahead) : 40;
+    _p.copy(me.position).addScaledVector(me.forward, d);
+    const r = Number.isFinite(rr) ? Math.max(1, rr) : 40;
+    const n = ctx.fx.extinguish?.(_p, r) ?? 0;
+    return `douse ${Math.round(d)} m ahead, r ${Math.round(r)} m: ${n} fire${n === 1 ? '' : 's'} out (steam + hiss)`;
+  }
   const tier = (BLAST_TIERS.includes(w[0] as BlastTier) ? w[0] : 'medium') as BlastTier;
   const num = (k: string): number | undefined => {
     const i = w.indexOf(k);

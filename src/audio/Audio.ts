@@ -152,6 +152,12 @@ export class Audio implements IAudio {
       if (e.tier === 'small' || e.tier === 'medium') this.later(e.position, (p) => this.sfx?.bang(p, R * 1.4), far);
       else this.later(e.position, (p) => this.sfx?.bigBoom(p, R, e.tier === 'nuke' ? 'nuke' : 'blast'), far * (e.tier === 'nuke' ? 3 : 1.5));
     });
+    ev.on('fx.extinguished', (e) => {
+      // T8 (R06 ask): hoses on fire → steam hiss, ≤ 3 per second so a spraying cannon doesn't machine-gun it
+      if (!this.ac || this.ac.currentTime < this.hissAt) return;
+      this.hissAt = this.ac.currentTime + 0.33;
+      this.live()?.steamHiss(e.position, e.size);
+    });
     ev.on('shockwave.front', (e) => {
       if (!this.ac) return;
       const now = this.ac.currentTime;
@@ -828,6 +834,8 @@ export class Audio implements IAudio {
   }
 
   /** Sfx if the context is actually running (events while suspended are dropped, not queued). */
+  private hissAt = 0;
+
   private live(): Sfx | null {
     return this.ac && this.ac.state === 'running' ? this.sfx : null;
   }

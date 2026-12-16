@@ -1217,6 +1217,7 @@ export const CONFIG = {
     decalCap: 32,
     skidCap: { low: 1000, medium: 1600, high: 2000 },
     lights: { low: 1, medium: 2, high: 3 }, // pooled point lights, created once at init (count fixed per session)
+    lightBorrow: 1, // max pooled lights lent per frame to borrowers (fx.borrowLight: police light bars…), below all fx
     nearFade: [0.25, 1.4], // m: sprites whose front is closer than this to the camera fade (fill-rate + clipping)
     nightDim: 0.2, // lit smoke brightness at full night
     minPixels: 2, // minimum on-screen sprite size (px) so sparks/embers never vanish

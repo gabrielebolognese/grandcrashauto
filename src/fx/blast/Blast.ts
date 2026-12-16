@@ -778,6 +778,21 @@ export class BlastKit {
     this.haze.shift(dx, dz);
   }
 
+  /** Water on the crater (fx.extinguish): pending cook-offs within radius of a LOCAL point are cancelled. */
+  douse(center: THREE.Vector3, radius: number): number {
+    let n = 0;
+    const r2 = radius * radius;
+    for (const c of this.cookoffs) {
+      if (!c.active) continue;
+      const dx = c.x - center.x;
+      const dz = c.z - center.z;
+      if (dx * dx + dz * dz > r2) continue;
+      c.active = false;
+      n++;
+    }
+    return n;
+  }
+
   /** clearAll (reset): fireballs die, pending cook-offs and shakes are dropped. */
   clear(): void {
     this.fireballs?.clear();
