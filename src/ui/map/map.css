@@ -665,3 +665,61 @@
     display: none;
   }
 }
+
+/* ── U02 slice B: registered map actions (card row + sky card) ── */
+.nav-map .nm-card {
+  flex-wrap: wrap;
+}
+.nm-acts {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nm-acts:empty {
+  display: none;
+}
+.nm-act.btn {
+  min-height: 38px;
+  padding: 0 0.95em;
+  gap: 0.45em;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+.nm-act.focus {
+  outline: 2.5px solid var(--c-sea);
+  outline-offset: 2px;
+}
+.nm-act .nm-act-k {
+  display: none;
+  min-width: 1.7em;
+  height: 1.7em;
+  font-size: 10px;
+  margin-left: 0.15em;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.nm-act.focus .nm-act-k {
+  display: inline-grid;
+}
+.nm-act-more {
+  opacity: 0.85;
+}
+@media (pointer: coarse) {
+  .nm-act.focus {
+    outline: none;
+  }
+  .nm-act.focus .nm-act-k {
+    display: none;
+  }
+}
+@media (max-height: 500px), (max-width: 760px) {
+  .nm-acts {
+    gap: 6px;
+  }
+  .nm-act.btn {
+    min-height: 34px;
+    padding: 0 0.75em;
+    font-size: 10.5px;
+  }
+}

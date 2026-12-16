@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 119 · 2026-12-16
+Endpoint version: 120 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1469,7 +1469,7 @@ Filmable scene (drive-by): `become car; day; spawn damage.gastank x6 ahead 60; g
 (on a phone: hold gas, slide the thumb up onto FIRE). Ride the nuke: launch one, then press C (the camera cycle
 reaches NUKE CAM while it flies).
 
-### U02 · Map 2.0: the biome map, teleport anywhere
+### U02 · Map 2.0: the biome map, teleport anywhere, map actions
 
 The map (N · pad MAP · phone MAP) now zooms out to the **whole world, about 5,000 km across** (the rings are 10× bigger since 2026-12-16). The land is painted in
 the colours of its 27 biomes (W02): lilac violet forests, white salt flats, pink candy land, the dark neon realm with a
@@ -1510,6 +1510,34 @@ always absolute). Tiles are generated in the background: give a fresh zoom level
 
 Scene (map reveal, ~14 s): `map world; wait 3; map center violet 0.02; wait 2; map go violet 3000; wait 6` — the
 whole world in colour, a glide onto the violet forest, then you are in a jet 3 km above it.
+
+**Map actions (slice B).** Every card on the map now carries action buttons from a registry other features add to
+(`registerMapAction`). A place or a dropped pin shows them in a row under its card, a sky plane (tap a moving plane
+on the map) in its own card. Built in today: on airports **🛫 Take off here · <plane>** (fade, lined up on that
+airport's active runway into the wind), on any spot or place **☄️ Meteor here** (a big meteor falls there) and
+**☢️ Nuke here** (the nuke turret fires at it, airburst); on a sky plane **🎯 Shoot** (pick a glowing air-defence turret
+on the map → its control room), **✈ Shoot down** (a jet puts you on its tail), **💥 Ram it** and **👁 Watch it** (while
+flying), **☄️ Meteor it** (a meteor hunts the plane), **☢️ Nuke**. One action is highlighted: F (pad RB) runs it, pad
+D-pad ↑/↓ chooses, pad A on a plane under the centre opens its card. Phones show at most 4 under a place card (+ More).
+An action closes the map and plays at once (the game resumes first).
+
+| Command | Effect |
+|---|---|
+| `map act <action> <target>` | runs a map action exactly like its button. Targets: `x z` (absolute), a place id / name / biome key, `selected` (the card on screen), `me`, `center`; plane actions take `nearest`, a sky plane id or a type (`jumbo`). Examples: `map act meteor 1200 -800` · `map act meteor downtown` · `map act nuke selected` · `map act takeoff airport-home` · `map act shootdown nearest` · `map act meteor jumbo` (hunts the nearest jumbo) · `map act teleport3k violet` |
+| `map actions [target]` | every registered action (id, targets, aliases), or what a target offers right now (`map actions airport-home`, `map actions nearest`) |
+| `map plane [nearest / id / type]` | opens the map on a sky plane with its card (its actions are listed in the reply) |
+
+Action words: `teleport` (`tp`) · `teleport.ground` / `teleport.500` / `teleport.3k` / `teleport.10k` (also `teleport500`,
+`teleport3k`, `teleport10k`) · `directions` · `takeoff` · `meteor` (a spot; on a plane = Meteor it) · `nuke` (a spot or a
+plane) · `shoot` · `shootdown` · `ram` · `watch`. `gca.json().features.map` adds `sky` (the selected plane id) and
+`actions` (the buttons on the card on screen).
+
+Scene (map strike, ~16 s): `map go downtown; wait 3; map pin downtown; wait 2; map act meteor selected; wait 10` —
+the map opens on downtown with the pin's card (Meteor here · Nuke here), the action closes it and the meteor comes down
+on the street in front of you.
+
+Scene (scramble, ~14 s): `map act takeoff airport-home; wait 12` — fade, you are on the runway into the wind, full
+power. Scene (map intercept, ~25 s): `map plane jumbo; wait 2; map act shootdown selected; wait 20`.
 
 ### V01 · Vehicle generator (fleet)
 
@@ -1816,6 +1844,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v120 · 2026-12-16:** Every map card now has action buttons: right-click anywhere (or long-press) and hit ☄️ Meteor here or ☢️ Nuke here, airports get 🛫 Take off here, and tapping a plane in the sky offers Shoot down, Meteor it, Ram, Nuke. F (pad RB) runs the highlighted one; video maker: map act meteor 1200 -800.
 
 - **v119 · 2026-12-16:** R01 lane notes and endpoint docs for the road commands (roads, drive road, route).
 

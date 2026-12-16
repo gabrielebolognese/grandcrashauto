@@ -8,6 +8,8 @@ import { navIcon, type NavIconName } from '../../nav/icons';
 import type { Nav } from '../../nav/Nav';
 import type { NavPoi } from '../../nav/pois';
 import { RING_COLORS, RING_WORDS } from '../../terrain/biomes/types';
+import { ActionRow } from './ActionRow';
+import { runMapAction, type MapActionDef, type MapTarget } from './actions';
 import { MAP_MAX_LEVEL, MapRenderer, mapLevel } from './MapRenderer';
 import { TileCache } from './TileCache';
 
@@ -59,13 +61,15 @@ export class MapScreen {
   private pressTimer = 0;
   private pressId = -1;
   private pressFired = false;
-  // T5 hook (S02-b): airport pins get "🛫 Take off here". TODO(U02): a registerMapAction({ targets: ['place'] }) replaces it
-  private toBtn: HTMLButtonElement | null = null;
-  // sky plane card (missiles): SHOOT → pick a site, RAM (flying), NUKE
+  /** U02 slice B: registered map actions of the place / pin card (Take off here, Meteor here, Nuke here…). */
+  private acts!: ActionRow;
+  private actsT = 0;
+  // sky plane card (missiles): its buttons are registered 'plane' map actions (Shoot → pick a site, Shoot down, Ram…)
   private sky!: HTMLDivElement;
   private skyName!: HTMLDivElement;
   private skyMeta!: HTMLDivElement;
   private skyBody!: HTMLDivElement;
+  private skyActs!: ActionRow;
   private skyMode: 'actions' | 'pick' = 'actions';
   private skyT = 0;
   private listOpen = false;
@@ -151,7 +155,7 @@ export class MapScreen {
     this.scaleLabel = el('span', '', '');
     const scale = el('div', 'nm-scale');
     scale.append(this.scaleLabel, this.scaleBar);
-    const hint = el('div', 'nm-hint', 'Drag to pan · scroll to zoom out to the whole world · tap a place · right-click / long-press anywhere to drop a pin');
+    const hint = el('div', 'nm-hint', 'Drag to pan · scroll to zoom out to the whole world · tap a place or a plane · right-click / long-press anywhere: a pin + its actions (F)');
     this.loading = el('div', 'nm-loading', 'Charting the land…');
 
     // places panel
@@ -190,20 +194,9 @@ export class MapScreen {
     this.dirBtn = this.bigBtn('route', 'Directions', 'btn btn-mint', () => this.onDirections());
     this.tpBtn = this.bigBtn('teleport', 'Teleport', 'btn btn-primary', () => this.onTeleport());
     cb.append(this.dirBtn, this.tpBtn);
-    this.card.append(this.cardIc, ct, cb);
-    // T5 hook (S02-b): a pill above the card: fade, lined up on that airport's runway into the wind
-    this.toBtn = el('button', 'btn btn-primary');
-    this.toBtn.type = 'button';
-    this.toBtn.style.cssText = 'display:none;position:absolute;right:10px;bottom:calc(100% + 8px);min-height:46px;padding:0 1.2em;font-size:14px;letter-spacing:.05em;white-space:nowrap';
-    this.toBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const p = this.renderer.selected;
-      if (!p || !this.ctx.airports) return;
-      this.click();
-      this.nav.dismissMap();
-      this.ctx.airports.takeOff(p.id);
-    });
-    this.card.append(this.toBtn);
+    // U02 slice B: a row of registered actions under the card (≤ 4 on phones + Teleport / Directions = 6)
+    this.acts = new ActionRow(el('div', 'nm-acts'), 'place', this.ctx, 4, (d) => this.runAct(d, this.acts.target));
+    this.card.append(this.cardIc, ct, cb, this.acts.host);
 
     // selected sky plane card
     this.sky = el('div', 'nm-card nm-sky panel');
@@ -213,6 +206,7 @@ export class MapScreen {
     this.skyMeta = el('div', 'nm-card-m');
     st.append(this.skyName, this.skyMeta);
     this.skyBody = el('div', 'nm-sky-b');
+    this.skyActs = new ActionRow(this.skyBody, 'plane', this.ctx, 6, (d) => this.runAct(d, this.skyActs.target));
     this.sky.append(sic, st, this.skyBody);
     this.sky.addEventListener('pointerdown', (e) => e.stopPropagation());
     root.append(top, this.routeChip, ctrls, compass, scale, hint, this.loading, places, this.card, this.sky);
@@ -573,6 +567,7 @@ export class MapScreen {
   }
 
   private selectSky(id: number | null): void {
+    if (id !== this.renderer.skySelected) this.skyActs.reset();
     this.renderer.skySelected = id;
     this.skyMode = 'actions';
     this.renderer.shootMode = false;
@@ -582,7 +577,10 @@ export class MapScreen {
     this.markDirty();
   }
 
-  /** The sky plane card: what it is, and SHOOT (→ the air-defence sites) / RAM / NUKE. */
+  /**
+   * The sky plane card: what it is + its registered 'plane' map actions (src/features/map/builtins.ts: Shoot →
+   * the air-defence sites, Shoot down, Ram it, Watch it, Meteor it, Nuke; owners add theirs), or the turret pick.
+   */
   private fillSky(rebuild = false): void {
     const M = this.ctx.missiles;
     const id = this.renderer.skySelected;
@@ -595,72 +593,111 @@ export class MapScreen {
     const units = this.ctx.settings.values.units;
     this.skyName.textContent = p.name;
     this.skyMeta.textContent = `${Math.round(p.alt)} m up · ${Math.round(p.speed * 3.6)} km/h · ${formatDistance(Math.hypot(p.ax - f.x, p.az - f.z), units)} away`;
-    if (!rebuild) return;
-    const b = this.skyBody;
-    b.textContent = '';
-    const btn = (label: string, cls: string, fn: () => void) => {
-      const e = el('button', cls, label) as HTMLButtonElement;
-      e.type = 'button';
-      e.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        this.click();
-        fn();
-      });
-      b.append(e);
-      return e;
-    };
+    const t = this.skyActs.target;
+    t.id = String(p.id);
+    t.ax = p.ax;
+    t.az = p.az;
+    t.name = p.name;
+    t.cat = p.type;
+    t.ref = p;
     if (this.skyMode === 'actions') {
-      btn('🎯 Shoot', 'btn btn-primary', () => {
-        this.skyMode = 'pick';
-        this.renderer.shootMode = true;
-        // show the plane and every turret at once
-        const xs = [p.ax, ...M.sites.map((s) => s.ax)], zs = [p.az, ...M.sites.map((s) => s.az)];
-        const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
-        const R = this.renderer;
-        const ppm = Math.min((R.W * 0.8) / Math.max(200, maxX - minX), (R.H * 0.62) / Math.max(200, maxZ - minZ));
-        this.flyTo((minX + maxX) / 2, (minZ + maxZ) / 2 + (maxZ - minZ) * 0.12, ppm);
-        this.fillSky(true);
-      });
-      // T7 hook (P02): SHOOT DOWN — a jet flies you onto its tail (from the car / on foot you arrive in a Viper behind it)
-      if (M.shootDown) {
-        btn('✈ Shoot down', 'btn btn-primary', () => {
-          this.nav.dismissMap(); // the map paused the game: back to playing first
-          const t = M.shootDown?.(p.id) ?? '';
-          if (t.startsWith('error')) this.ctx.events.emit('toast', { text: t.slice(7), ms: 2400 });
-        });
-      }
-      if (this.ctx.game.mode === 'plane' && this.ctx.planes.active && !this.ctx.planes.crashed) {
-        btn('💥 Ram it', 'btn btn-mint', () => {
-          this.ctx.events.emit('toast', { text: M.ram(p.id), ms: 2200 });
-          this.nav.dismissMap();
-        });
-        // WATCH IT (user request): your plane keeps a good distance (far enough for a nuke), your camera on it
-        btn('👁 Watch it', 'btn btn-ghost', () => {
-          this.ctx.events.emit('toast', { text: M.watchPlane?.(p.id) ?? 'not available', ms: 2600 });
-          this.nav.dismissMap();
-        });
-      }
-      btn('☢️ Nuke', 'btn btn-ghost', () => {
-        this.ctx.events.emit('toast', { text: M.nuke(p.id), ms: 2200 });
-        this.nav.dismissMap();
-      });
-    } else {
-      b.append(el('div', 'nm-pick', 'Tap a glowing turret 🚀 on the map to fire from it'));
-      btn('Cancel', 'btn btn-ghost', () => {
-        this.renderer.shootMode = false;
-        this.skyMode = 'actions';
-        this.fillSky(true);
-      });
+      // the set changes with your mode (Ram / Watch only while flying): re-checked at the sky redraw rate (5 Hz)
+      this.skyActs.refresh(rebuild);
+      return;
     }
+    if (!rebuild) return;
+    this.skyActs.clear();
+    const b = this.skyBody;
+    b.append(el('div', 'nm-pick', 'Tap a glowing turret 🚀 on the map to fire from it'));
+    const c = el('button', 'btn btn-ghost', 'Cancel');
+    c.type = 'button';
+    c.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.click();
+      this.renderer.shootMode = false;
+      this.skyMode = 'actions';
+      this.fillSky(true);
+    });
+    b.append(c);
+  }
+
+  /**
+   * 🎯 Shoot (the 'sky.shoot' map action, map open): frame the plane and every air-defence turret, then a tap on a
+   * glowing turret puts you in its control room aiming at that plane.
+   */
+  startShootPick(planeId: number): string {
+    const M = this.ctx.missiles;
+    const p = M?.sky.find((q) => q.id === planeId && !q.hit);
+    if (!M || !p) return 'error: that plane is gone';
+    if (!this.isOpen) return 'error: the map is closed';
+    const sites = M.sites;
+    if (!sites.length) return 'error: no air-defence turret';
+    if (this.renderer.skySelected !== planeId) {
+      this.select(null);
+      this.selectSky(planeId);
+    }
+    this.skyMode = 'pick';
+    this.renderer.shootMode = true;
+    // show the plane and every turret at once
+    let minX = p.ax;
+    let maxX = p.ax;
+    let minZ = p.az;
+    let maxZ = p.az;
+    for (const s of sites) {
+      minX = Math.min(minX, s.ax);
+      maxX = Math.max(maxX, s.ax);
+      minZ = Math.min(minZ, s.az);
+      maxZ = Math.max(maxZ, s.az);
+    }
+    const R = this.renderer;
+    const ppm = Math.min((R.W * 0.8) / Math.max(200, maxX - minX), (R.H * 0.62) / Math.max(200, maxZ - minZ));
+    this.flyTo((minX + maxX) / 2, (minZ + maxZ) / 2 + (maxZ - minZ) * 0.12, ppm);
+    this.fillSky(true);
+    this.markDirty();
+    return `🎯 tap a glowing turret to shoot the ${p.name} from it`;
+  }
+
+  /** A card button / F / pad RB: run a registered map action on a copy of the card's target. */
+  private runAct(d: MapActionDef, t: MapTarget): void {
+    this.click();
+    try {
+      this.ctx.events.emit('vibrate', { pattern: [10] });
+    } catch {
+      /* no haptics */
+    }
+    runMapAction(d, { ...t }, this.ctx);
+  }
+
+  /** F / pad RB: the focused action of the card on screen (the sky plane card first). */
+  private runFocusedAct(): boolean {
+    if (this.renderer.skySelected !== null) return this.skyMode === 'actions' && this.skyActs.runFocused();
+    return !!this.renderer.selected && this.acts.runFocused();
+  }
+
+  /** Pad D-pad ↑/↓: move the focus along the card's actions. */
+  private stepAct(d: number): void {
+    if (this.renderer.skySelected !== null) {
+      if (this.skyMode === 'actions') this.skyActs.step(d);
+    } else if (this.renderer.selected) this.acts.step(d);
+  }
+
+  /** Show RB (pad) or F (keyboard) on the focused action. */
+  private setPadHint(on: boolean): void {
+    if (!this.built || this.acts.padHint === on) return;
+    this.acts.padHint = on;
+    this.skyActs.padHint = on;
+    if (this.renderer.selected) this.acts.refresh();
+    if (this.renderer.skySelected !== null && this.skyMode === 'actions') this.skyActs.refresh();
   }
 
   private select(p: NavPoi | null): void {
     const prev = this.renderer.selected;
     this.renderer.selected = p;
     this.root.classList.toggle('has-sel', !!p);
+    if (p && this.renderer.skySelected !== null) this.selectSky(null); // one card at a time
+    if (p !== prev) this.acts.reset(); // a new target: focus on its primary action again
     if (p && p !== prev) this.setAlt(this.defaultAltIndex(p), false);
-    if (!p && this.toBtn) this.toBtn.style.display = 'none'; // T5 hook (S02-b): the pill leaves with the card
-    if (p) this.fillCard(p);
+    if (p) this.fillCard(p, true);
     this.markDirty();
   }
 
@@ -688,7 +725,7 @@ export class MapScreen {
     return this.ctx.game.mode === 'car';
   }
 
-  private fillCard(p: NavPoi): void {
+  private fillCard(p: NavPoi, forceActs = false): void {
     const units = this.ctx.settings.values.units;
     const f = this.nav.focusAbs();
     if (this.cardIc.textContent !== p.icon) this.cardIc.textContent = p.icon;
@@ -726,11 +763,20 @@ export class MapScreen {
     this.dirBtn.classList.toggle('btn-primary', false);
     this.dirBtn.classList.toggle('btn-mint', !isDest);
     this.dirBtn.classList.toggle('btn-ghost', isDest);
-    // T5 hook (S02-b): airport pins show "Take off here" (label names the plane)
-    const to = this.ctx.airports?.takeOffLabel(p.id) ?? null;
-    if (this.toBtn) {
-      if (this.toBtn.style.display !== (to ? '' : 'none')) this.toBtn.style.display = to ? '' : 'none';
-      if (to && this.toBtn.textContent !== to) this.toBtn.textContent = to;
+    // U02 slice B: the registered actions for this place / the pin (Take off here, Meteor here…), ≤ 4 Hz while panning
+    const t = this.acts.target;
+    t.kind = p.source === 'pin' ? 'ground' : 'place';
+    t.id = p.id;
+    t.ax = p.ax;
+    t.az = p.az;
+    t.name = p.name;
+    t.agl = agl;
+    t.cat = p.cat;
+    t.ref = p;
+    const now = performance.now();
+    if (forceActs || now - this.actsT > 250) {
+      this.actsT = now;
+      this.acts.refresh(forceActs);
     }
   }
 
@@ -811,10 +857,22 @@ export class MapScreen {
     this.markDirty();
   }
 
-  /** The current view (ABSOLUTE centre, px per metre) + tile level. */
-  viewState(): { cx: number; cz: number; ppm: number; level: number; selected: string | null; tiles: number } {
+  /** The current view (ABSOLUTE centre, px per metre) + tile level + the card on screen and its action buttons. */
+  viewState(): { cx: number; cz: number; ppm: number; level: number; selected: string | null; sky: number | null; actions: string[]; tiles: number } {
     const v = this.built ? this.renderer.view : { cx: 0, cz: 0, ppm: this.savedPpm };
-    return { cx: Math.round(v.cx), cz: Math.round(v.cz), ppm: +v.ppm.toFixed(4), level: mapLevel(v.ppm), selected: this.built ? this.renderer.selected?.id ?? null : null, tiles: this.tiles?.size ?? 0 };
+    const sky = this.built ? this.renderer.skySelected : null;
+    const actions = !this.built ? [] : sky !== null ? (this.skyMode === 'actions' ? this.skyActs.ids() : ['(pick a turret)']) : this.renderer.selected ? this.acts.ids() : [];
+    return { cx: Math.round(v.cx), cz: Math.round(v.cz), ppm: +v.ppm.toFixed(4), level: mapLevel(v.ppm), selected: this.built ? this.renderer.selected?.id ?? null : null, sky, actions, tiles: this.tiles?.size ?? 0 };
+  }
+
+  /** Select a sky plane by id (its card + its actions), flying the view to it. False when it is gone. */
+  selectSkyPlane(id: number): boolean {
+    const p = this.ctx.missiles?.sky.find((q) => q.id === id && !q.hit);
+    if (!p || !this.built) return false;
+    this.select(null);
+    this.selectSky(id);
+    this.flyTo(p.ax, p.az, Math.max(this.renderer.view.ppm, 0.02));
+    return true;
   }
 
   // ─────────────────────────────── view helpers ───────────────────────────────
@@ -1048,6 +1106,7 @@ export class MapScreen {
     if (!this.isOpen) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    this.setPadHint(false);
     const stop = () => {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1085,9 +1144,9 @@ export class MapScreen {
         stop();
         if (!e.repeat) this.dropPin(this.renderer.view.cx, this.renderer.view.cz);
         return;
-      case 'KeyF': // T5 hook (S02-b): F = the "Take off here" pill when it shows
+      case 'KeyF': // U02 slice B: the card's focused map action (Take off here on airports, Shoot down on planes…)
         stop();
-        if (!e.repeat && this.toBtn?.style.display === '') this.toBtn.click();
+        if (!e.repeat) this.runFocusedAct();
         return;
       case 'KeyC':
         stop();
@@ -1154,10 +1213,15 @@ export class MapScreen {
       return now && !was;
     };
     if (edge(0)) {
-      // A: select the place nearest the centre, else teleport to the selected one, else drop a pin at the centre
+      // A: select the plane / place nearest the centre, else teleport to the selected place, else drop a pin there
       const R = this.renderer;
-      const hit = R.hitPoi(R.W / 2, R.H / 2);
-      if (hit && hit !== R.selected) this.select(hit);
+      const sky = R.hitSky(R.W / 2, R.H / 2);
+      const hit = sky === null ? R.hitPoi(R.W / 2, R.H / 2) : null;
+      if (sky !== null && sky !== R.skySelected) {
+        this.select(null);
+        this.selectSky(sky);
+      } else if (sky !== null) this.runFocusedAct(); // A again on the selected plane = its highlighted action
+      else if (hit && hit !== R.selected) this.select(hit);
       else if (R.selected) this.primaryAction();
       else this.dropPin(R.view.cx, R.view.cz);
     }
@@ -1166,7 +1230,16 @@ export class MapScreen {
     // d-pad ←/→: arrival height (Ground · 500 m · 3 km · 10 km) of the selected place
     if (edge(14) && this.renderer.selected) this.setAlt(this.alt - 1);
     if (edge(15) && this.renderer.selected) this.setAlt(this.alt + 1);
-    if (edge(5) && this.toBtn?.style.display === '') this.toBtn.click(); // T5 hook (S02-b): RB = Take off here
+    // U02 slice B: d-pad ↑/↓ move along the card's actions, RB runs the focused one (View held = a chord, not ours)
+    const chord = gp.buttons[8]?.pressed ?? false;
+    if (edge(12) && !chord) this.stepAct(-1);
+    if (edge(13) && !chord) this.stepAct(1);
+    if (edge(5)) this.runFocusedAct();
+    for (let i = 0; i < gp.buttons.length; i++)
+      if (gp.buttons[i]?.pressed) {
+        this.setPadHint(true);
+        break;
+      }
     return res;
   }
 

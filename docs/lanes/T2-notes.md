@@ -64,6 +64,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   long-press (touch only) / P / pad A on empty = pin, 🌍 (Home) world view, 🎲 surprise. Feature
   `src/features/map/` (Codex U02, command `map …`, agent state `map`), fragment `public/endpoint/features/U02.md`.
 
+- **U02 slice B, map actions** (ASK from T5, replaces T5's S02-b take-off pill + T7's P02 button in the sky card).
+  Registry `src/ui/map/actions.ts`: `registerMapAction({ id, label (string | (t, ctx) => string | null = hidden),
+  icon, targets, feature, when?, run(t, ctx), primary?, order?, keepOpen?, toast 'errors'|'all'|'none', tone,
+  inCard?, aliases?, doc? })`, `mapActions.get / all / forTarget`, `runMapAction` (dismisses the map BEFORE run unless
+  keepOpen, toasts by policy). `MapTarget` ABSOLUTE {kind ground|place|plane|ship|vehicle|line, id, ax, az, name, agl,
+  cat, ref}; the pin card = 'ground', registry places / POIs = 'place', sky traffic = 'plane' (id = String(planeId)).
+  `src/ui/map/ActionRow.ts`: one row per card (place card row under the card, sky card body), rebuilds only when the
+  visible set / labels change (signature), place card re-checked ≤ 4 Hz, sky card 5 Hz; focus = first `primary`, key
+  badge F (RB after a pad press), phones max 4 (place) / 6 (sky) + "More". Built-ins `src/features/map/builtins.ts`:
+  teleport(.ground/.500/.3k/.10k) + directions (inCard false: the card has its own buttons), airport.takeoff (label =
+  `ctx.airports.takeOffLabel`, primary), meteor.here, nuke.here, sky.shoot (keepOpen → `MapScreen.startShootPick`,
+  closed map → nearest ready turret), sky.shootdown (primary), sky.ram / sky.watch (flying), sky.meteor, sky.nuke.
+  Keys in the map: F = focused action; pad D-pad ↑/↓ focus (not while View held: chords), RB run, A on a plane under
+  the centre = its card (A again = run). Commands `map act <word> <target>` (word = id / alias / id segment: 'nuke'
+  → nuke.here or sky.nuke by target), `map actions [target]`, `map plane [nearest|id|type]` (Codex TRY IT).
 - **G01 god menu** (landed v99 + v105; `src/features/god/`, feature 'god', slot postCamera, `ctx.features.god:
   GodApi` {isOpen, tab, open(tab), close(), surprise(seed)}): `index.ts` (registerFeature ids ['G01']: add G02/G03/
   G04/G11/G14 to `ids` when they land, Z11 health checks every id; Codex G01, commands `god [open <tab> | close |
@@ -152,8 +167,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Nav delegate: the TODO(G02) in Nav.teleportAbs). Still missing there: arrive moving on a road (60 km/h via
   `highways.findRespawn`), cars falling from altitude (the vehicle's reset freeze snaps a car to the ground, so for
   now altitude = fly in by jet), meteor arrival, `teleport` command override.
-- U02 rest: map action registry + ground sheet with registered actions, live air/sea layers, chaos layer, search, 10 %
-  time while open (`holdTimeScale('map', 0.1)`), line gestures, pick modes.
+- U02 rest (slice C): live air/sea layers (P04 ≤ 400 dots, SH01 ships → 'ship' targets), chaos layer (explosion rings),
+  search, 10 % time while open (`holdTimeScale('map', 0.1)`), line gestures ('line' targets), pick modes
+  (`pickPoint/pickLine/pickTarget`: X05, P06, X06, H05, G04 wait for them). Owners should move their adapters out of
+  `features/map/builtins.ts` (meteor → F04, nuke/sky → missiles/P02) when they touch them: same id = duplicate boot error.
 - After U01 lands (any T2 session, 2 min): confirm Agent.onKey has no KeyK (→ K toggles bullet time in ?agent) and
   MissileSystem.onKey has no KeyK (NUKE CAM via the C cycle); then K during NUKE CAM = bullet time (`ui: true`).
 - F12 (mine): pause the recorder ring while the effective time scale is 0 (spec F08 "Freeze").
