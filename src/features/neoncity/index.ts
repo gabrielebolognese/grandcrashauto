@@ -16,6 +16,7 @@ import { NEON_DISTRICT_ICONS, NEON_DISTRICT_KEYS, NEON_DISTRICT_NAMES, neonDistr
 import { cellKey, CELL, genCell, KIND_NAMES, LEVEL_Y, nearestMetro, nearestWayPoint, PLAZA_R, wayPoint, K_SLAB, K_ZIG, type Metro, type TowerCell } from './gen';
 import { NeonCity } from './NeonCity';
 import { HOLO_KINDS, type HoloKind } from './Holograms';
+import { bindNeonChaos } from './chaos';
 
 const NAME = 'neoncity';
 
@@ -26,6 +27,7 @@ declare module '../../game/features' {
 }
 
 let sys: NeonCity | null = null;
+bindNeonChaos(() => sys);
 const TEST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nctest');
 
 registerFeature({

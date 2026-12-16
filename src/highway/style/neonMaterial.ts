@@ -3,6 +3,8 @@ import { CONFIG } from '../../config';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
 import { roadStyle } from './styles';
+// T4 hook (B27-b): the B27 blackout wave / city cut (NEON_UNIFORMS, written by the neoncity feature) darkens the roads
+import { NEON_UNIFORMS } from '../../terrain/neon/shader';
 
 export { NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_TUBE, NEON_MINOR } from './styles';
 
@@ -53,6 +55,24 @@ uniform vec3 uNGlass;
 uniform vec4 uNBlast[4];
 varying vec4 vNeon;
 varying vec2 vNPos;
+uniform vec4 uNeonCut;
+uniform vec4 uNeonCutB;
+uniform vec4 uNeonCity;
+// T4 hook (B27-b): city power 0..1 (+ a spark band riding the blackout front), mirrors the B23 grid's nPw
+float nRoadPower(float s) {
+  float p = 1.0;
+  if (uNeonCutB.w > 0.5) {
+    float d = length(vNPos - uNeonCut.xy);
+    float r = min(uNeonCut.w, max(0.0, uTime - uNeonCut.z) * uNeonCutB.z);
+    float inside = 1.0 - smoothstep(r - 40.0, r, d);
+    float h = fract(sin(floor(s / 40.0) * 12.9898 + 4.1) * 43758.5453);
+    float rt = uTime - (uNeonCutB.x + h * uNeonCutB.y);
+    float on = rt < 0.0 ? 0.0 : (rt < 0.7 ? step(0.45, fract(sin(h * 91.7 + floor(uTime * 22.0)) * 43758.5453)) * 1.4 : 1.0);
+    p = mix(1.0, on, inside) + (1.0 - smoothstep(0.0, 30.0, abs(d - r))) * step(r, uNeonCut.w - 1.0) * 3.0;
+  }
+  if (uNeonCity.w > 0.0) p *= 1.0 - uNeonCity.w * (1.0 - smoothstep(uNeonCity.z, uNeonCity.z + 250.0, length(vNPos - uNeonCity.xy)));
+  return p;
+}
 
 float nBand(float d, float hw, float aa) {
   return 1.0 - smoothstep(hw - aa, hw + aa, d);
@@ -84,7 +104,7 @@ vec3 neonRoadEmit(vec3 col) {
   if (kind > 0.5) {
     // 1 = light tube (pulses with the traffic of its side), 2 = steady lamp
     float pulse = kind < 1.5 ? pow(fract((sp - t) / spacing + 0.21), 12.0) : 0.0;
-    return (col * (kind < 1.5 ? 1.5 * throb : 2.4) + hot * pulse * 4.0 + hot * rip * 2.5) * night;
+    return (col * (kind < 1.5 ? 1.5 * throb : 2.4) + hot * pulse * 4.0 + hot * rip * 2.5) * night * nRoadPower(s);
   }
   float al = abs(l);
   float aa = max(fwidth(l), 0.003) * 0.75;
@@ -109,7 +129,7 @@ vec3 neonRoadEmit(vec3 col) {
   float trail = exp(-lc * lc * 18.0) * inLane * on * pow(fract((sp - t * 0.85) / (spacing * 1.9) + floor(u) * 0.61 + 0.13), 7.0);
   vec3 e = col * lines * 1.6 * throb + hot * head * track * 4.5 + col * trail * 0.45;
   e += hot * rip * (0.22 + lines * 2.5);
-  return e * night;
+  return e * night * nRoadPower(s);
 }
 `;
 
@@ -132,6 +152,9 @@ export function createNeonRoadMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uNBeat = U.uNBeat;
     shader.uniforms.uNGlass = U.uNGlass;
     shader.uniforms.uNBlast = U.uNBlast;
+    shader.uniforms.uNeonCut = NEON_UNIFORMS.uNeonCut; // T4 hook (B27-b)
+    shader.uniforms.uNeonCutB = NEON_UNIFORMS.uNeonCutB;
+    shader.uniforms.uNeonCity = NEON_UNIFORMS.uNeonCity;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT_MAIN}`);

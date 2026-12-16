@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 470 · 2026-12-16
+Endpoint version: 471 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1224,6 +1224,10 @@ Commands:
 - `powercut [here|city|<x> <z>|restore] [radius]` (same as `blackout here|city|restore|<x> <z>`; a bare `blackout [s]` is the
   planes' avionics blackout) — here = a wave from you (2.5 km), city = blow the reactor (dark until restore), x z = an
   ABSOLUTE point, restore = everything back on.
+- Chaos director (F06): `chaos event blackout [reactor]` — inside a metropolis a substation in front of you blows and
+  the wave rolls out (2.5 km at 400 m/s): towers, screens, holograms, the grid ground AND the neon roads / expressways
+  go dark, sparks ride the front, the lights flicker back 6–10 s later; `reactor` (or 25 % at Mayhem+) = the reactor
+  goes and the city stays dark until `powercut restore`. Picked by the director on its own while you are in a metropolis.
 - `droneshow [heart|skull|koi|car|stop]` — start the show now (optionally opening with one shape).
 - God menu: Chaos → Neon metropolis → Blackout here · Blackout: blow the reactor · Power back on · Drone show ·
   Hologram koi / jellyfish / dancer here.
@@ -6375,6 +6379,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v471 · 2026-12-16:** In the neon metropolis a blackout now kills the neon road lines too, and the chaos director can black out the city by blowing a substation (chaos event blackout, or Tab → Chaos → Trigger now → City blackout).
 
 - **v470 · 2026-12-16:** Lane notes for the contraption kit (no gameplay change).
 
