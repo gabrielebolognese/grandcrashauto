@@ -17,9 +17,16 @@ import { castSolid, Occluder } from '../Occluder';
  *  wide          establishing: 3–6R away, 0.8R up, a slow dolly in
  *  top           60 m straight down, slow spin
  *  witness       a bystander's phone: head height, handheld, startled, pinch-zoom (the overlay adds the 9:16 frame)
+ *
+ * W04 giants (kilometre-scale subjects; they read ShotScene.g*, only the director's giant sequence uses them):
+ *  timber        the felled giant in profile, side-on to its fall, ~1 H away (low, or a high 3/4 every other take)
+ *  worm          at its foot, looking straight up the trunk as it goes over (ultra wide, handheld)
+ *  crown         a lens in the drop zone looking up at the crown coming down out of the sky at it
+ *  trunk         after the landing: low at the crown end looking back down the trunk, craning up into a 3/4 aerial
  */
 
-export type ShotKind = 'anticipation' | 'track' | 'orbit' | 'flyby' | 'wide' | 'top' | 'witness';
+export type ShotKind = 'anticipation' | 'track' | 'orbit' | 'flyby' | 'wide' | 'top' | 'witness' | 'timber' | 'worm' | 'crown' | 'trunk';
+/** The shots a command may force (the giant shots need a falling giant: `director giant`). */
 export const SHOT_KINDS: readonly ShotKind[] = ['anticipation', 'track', 'orbit', 'flyby', 'wide', 'top', 'witness'];
 
 const _a = new THREE.Vector3();
@@ -62,9 +69,17 @@ export class ShotScene {
   sideOn = false;
   /** Sight checks (≈ raycasts) still allowed this frame; the director refills it every frame. */
   budget = 4;
+  /**
+   * W04 giants (giant shots only): base on the ground (LOCAL), unit horizontal fall direction, height (m) and the live
+   * tip / crown (LOCAL). The director fills them for its giant sequence (`impact` = the predicted crown landing).
+   */
+  readonly gBase = new THREE.Vector3();
+  readonly gDir = new THREE.Vector3(1, 0, 0);
+  readonly gTip = new THREE.Vector3();
+  gH = 0;
 
   shift(dx: number, dz: number): void {
-    for (const v of [this.impact, this.subject, this.witness]) {
+    for (const v of [this.impact, this.subject, this.witness, this.gBase, this.gTip]) {
       v.x -= dx;
       v.z -= dz;
     }
@@ -536,6 +551,213 @@ export class WitnessShot extends Shot {
 }
 
 
+// ─────────────────────────────── W04 giants ───────────────────────────────
+/** Centre of the arc the falling trunk sweeps (LOCAL). */
+function arcCentre(sc: ShotScene, out: THREE.Vector3): THREE.Vector3 {
+  const H = sc.gH;
+  out.copy(sc.gBase).addScaledVector(sc.gDir, 0.4 * H);
+  out.y = sc.gBase.y + 0.4 * H;
+  return out;
+}
+
+/** The felled giant in profile: side-on to its fall, ~1 H out, low on the ground (every other take: a high 3/4). */
+export class TimberShot extends Shot {
+  readonly kind = 'timber' as const;
+  private readonly from = this.keep(new THREE.Vector3());
+  private readonly aim = this.keep(new THREE.Vector3());
+  private readonly aimVel = new THREE.Vector3();
+  /** Horizontal unit dolly direction (a direction, not a point: no origin shift). */
+  private readonly push = new THREE.Vector3();
+  private dist = 1000;
+  private fov0 = 55;
+  private high = false;
+  private takes = 0;
+
+  /** A new giant: its first profile is the low one. */
+  newSequence(): void {
+    this.takes = 0;
+  }
+
+  protected place(ctx: GameContext, sc: ShotScene): void {
+    const H = Math.max(40, sc.gH);
+    this.high = this.takes++ % 2 === 1;
+    sc.sideDir(_a);
+    arcCentre(sc, _c);
+    this.dist = clamp((this.high ? 1.1 : 0.95) * H, 240, 3400);
+    const back = (this.high ? 0.3 : 0.12) * H;
+    const lift = this.high ? 0.45 * H : clamp(0.02 * H, 2, 60);
+    const p = this.from;
+    let best = -1;
+    for (const deg of this.high ? [0, 22] : [0, 18, -18]) {
+      yawRotate(_a, sc.side * deg * DEG, _b);
+      _d.copy(_c).addScaledVector(_b, this.dist).addScaledVector(sc.gDir, -back);
+      _d.y = groundAt(ctx, _d.x, _d.z) + lift;
+      const blocked = sight(ctx, sc, _d, _c);
+      if (blocked > best) {
+        best = blocked;
+        p.copy(_d);
+      }
+      if (blocked === Infinity) break;
+    }
+    // a ridge between the low lens and the giant: up onto it
+    if (best !== Infinity && !this.high) p.y += 0.12 * H;
+    this.push.subVectors(_c, p).setY(0);
+    if (this.push.lengthSq() < 1e-6) this.push.copy(sc.gDir);
+    this.push.normalize();
+    this.aim.copy(_c);
+    this.aimVel.set(0, 0, 0);
+    this.pose.pos.copy(p);
+    this.fov0 = this.fit(sc, p, _c);
+    this.pose.fov = this.fov0;
+  }
+
+  /** FOV that holds the base, the top and the landing zone around `aim`, seen from `p` (conservative: vertical). */
+  private fit(sc: ShotScene, p: THREE.Vector3, aim: THREE.Vector3): number {
+    const H = sc.gH;
+    _a.subVectors(aim, p).normalize();
+    let worst = 0;
+    for (let i = 0; i < 3; i++) {
+      _b.copy(sc.gBase);
+      if (i === 1) _b.y += H;
+      else if (i === 2) _b.addScaledVector(sc.gDir, H);
+      _b.sub(p).normalize();
+      const ang = Math.acos(clamp(_a.dot(_b), -1, 1));
+      if (ang > worst) worst = ang;
+    }
+    return clamp(((2 * worst) / DEG) * 1.1, 36, 80);
+  }
+
+  protected frame(ctx: GameContext, sc: ShotScene, dt: number): void {
+    const H = sc.gH;
+    // the aim drifts with the lean: between the arc's centre and the middle of the trunk
+    arcCentre(sc, _d);
+    _c.addVectors(sc.gBase, sc.gTip).multiplyScalar(0.5).lerp(_d, 0.45);
+    smoothDampVec3(this.aim, _c, this.aimVel, 0.6, dt);
+    // a slow push-in and a breath of crane
+    const p = this.pose.pos.copy(this.from).addScaledVector(this.push, this.dist * Math.min(0.15, 0.025 * this.t));
+    p.y += this.n(this.t * 0.2, 1) * 0.004 * H;
+    const g = groundAt(ctx, p.x, p.z) + 1.5;
+    if (p.y < g) p.y = g;
+    this.pose.fov = this.fov0 - 4 * smooth01(this.t / Math.max(1, this.length));
+    this.pose.lookAt(this.aim, this.high ? sc.side * 2.5 * DEG : this.n(this.t * 0.3, 2) * 0.006);
+  }
+}
+
+/** At the giant's foot, looking up the trunk as it goes over: ultra wide, handheld, the ground shaking. */
+export class WormShot extends Shot {
+  readonly kind = 'worm' as const;
+  private readonly aim = this.keep(new THREE.Vector3());
+  private readonly aimVel = new THREE.Vector3();
+
+  protected place(ctx: GameContext, sc: ShotScene): void {
+    const H = Math.max(40, sc.gH);
+    sc.sideDir(_a);
+    // beside the trunk, a little behind the fall: it leans away from us, overhead
+    const p = this.pose.pos.copy(sc.gBase).addScaledVector(_a, 0.13 * H + 30).addScaledVector(sc.gDir, -0.05 * H);
+    p.y = groundAt(ctx, p.x, p.z) + 1.6;
+    this.aim.lerpVectors(sc.gBase, sc.gTip, 0.62);
+    this.aimVel.set(0, 0, 0);
+    this.pose.fov = 84;
+  }
+
+  protected frame(_ctx: GameContext, sc: ShotScene, dt: number): void {
+    _c.lerpVectors(sc.gBase, sc.gTip, 0.62);
+    smoothDampVec3(this.aim, _c, this.aimVel, 0.3, dt);
+    this.pose.fov = lerp(84, 74, smooth01(this.t / Math.max(1, this.length)));
+    // handheld in an earthquake
+    this.pose.lookAt(this.aim, this.n(this.t * 0.8, 3) * 0.03 + this.n(this.t * 7, 4) * 0.006);
+  }
+}
+
+/** A lens in the drop zone, low, looking up at the crown coming down at it; at the hit it punches in. */
+export class CrownShot extends Shot {
+  readonly kind = 'crown' as const;
+  private readonly aim = this.keep(new THREE.Vector3());
+  private readonly aimVel = new THREE.Vector3();
+  private readonly fovS: SpringState = { v: 0 };
+  private hitFov = -1;
+
+  protected place(ctx: GameContext, sc: ShotScene): void {
+    const H = Math.max(40, sc.gH);
+    sc.sideDir(_a);
+    const p = this.pose.pos;
+    let best = -1;
+    // beside the landing zone on our side, a little beyond it: the crown comes down toward the lens
+    for (const k of [1, 1.5]) {
+      _d.copy(sc.impact).addScaledVector(_a, (0.28 * H + 40) * k).addScaledVector(sc.gDir, 0.1 * H);
+      _d.y = groundAt(ctx, _d.x, _d.z) + 2;
+      const blocked = sight(ctx, sc, _d, sc.gTip);
+      if (blocked > best) {
+        best = blocked;
+        p.copy(_d);
+      }
+      if (blocked === Infinity) break;
+    }
+    this.hitFov = -1;
+    this.target(sc, this.aim);
+    this.aimVel.set(0, 0, 0);
+    this.fovS.v = 0;
+    this.pose.fov = this.wantFov(sc);
+  }
+
+  private target(sc: ShotScene, out: THREE.Vector3): THREE.Vector3 {
+    if (sc.sinceImpact >= 0) {
+      out.copy(sc.impact);
+      out.y += 0.03 * sc.gH;
+      return out;
+    }
+    return out.lerpVectors(sc.impact, sc.gTip, sc.eta > 0 ? clamp(sc.eta / 4, 0.35, 0.75) : 0.3);
+  }
+
+  /** Wide enough to hold the crown and the spot it will hit. */
+  private wantFov(sc: ShotScene): number {
+    _a.subVectors(sc.gTip, this.pose.pos).normalize();
+    _b.subVectors(sc.impact, this.pose.pos).normalize();
+    return clamp((Math.acos(clamp(_a.dot(_b), -1, 1)) / DEG) * 1.3 + 22, 40, 88);
+  }
+
+  protected frame(_ctx: GameContext, sc: ShotScene, dt: number): void {
+    smoothDampVec3(this.aim, this.target(sc, _c), this.aimVel, sc.sinceImpact >= 0 ? 0.2 : 0.35, dt);
+    if (sc.sinceImpact >= 0) {
+      if (this.hitFov < 0) this.hitFov = this.pose.fov;
+      this.pose.fov = Math.max(30, this.hitFov - 14 * smooth01(sc.sinceImpact / 1.2));
+    } else this.pose.fov = smoothDamp(this.pose.fov, this.wantFov(sc), this.fovS, 0.5, dt);
+    this.pose.lookAt(this.aim, this.n(this.t * 0.5, 5) * 0.015);
+  }
+}
+
+/** After the landing: low at the crown end looking back down the fallen trunk, craning up into a 3/4 aerial of it. */
+export class TrunkShot extends Shot {
+  readonly kind = 'trunk' as const;
+  private readonly p0 = this.keep(new THREE.Vector3());
+  private readonly p1 = this.keep(new THREE.Vector3());
+  private readonly a0 = this.keep(new THREE.Vector3());
+  private readonly a1 = this.keep(new THREE.Vector3());
+
+  protected place(ctx: GameContext, sc: ShotScene): void {
+    const H = Math.max(40, sc.gH);
+    sc.sideDir(_a);
+    const p0 = this.p0.copy(sc.gBase).addScaledVector(sc.gDir, 1.1 * H).addScaledVector(_a, 0.14 * H);
+    p0.y = groundAt(ctx, p0.x, p0.z) + clamp(0.025 * H, 3, 80);
+    const a0 = this.a0.copy(sc.gBase).addScaledVector(sc.gDir, 0.35 * H);
+    a0.y = groundAt(ctx, a0.x, a0.z) + 0.04 * H;
+    const p1 = this.p1.copy(sc.gBase).addScaledVector(sc.gDir, 0.8 * H).addScaledVector(_a, 0.55 * H);
+    p1.y = Math.max(groundAt(ctx, p1.x, p1.z) + 20, sc.gBase.y + 0.45 * H);
+    const a1 = this.a1.copy(sc.gBase).addScaledVector(sc.gDir, 0.5 * H);
+    a1.y = groundAt(ctx, a1.x, a1.z);
+  }
+
+  protected frame(ctx: GameContext, sc: ShotScene, _dt: number): void {
+    const k = smooth01(this.t / Math.max(1, this.length));
+    const p = this.pose.pos.lerpVectors(this.p0, this.p1, k);
+    const g = groundAt(ctx, p.x, p.z) + 2;
+    if (p.y < g) p.y = g;
+    _c.lerpVectors(this.a0, this.a1, k);
+    this.pose.fov = lerp(58, 50, k);
+    this.pose.lookAt(_c, sc.side * 2 * DEG * (1 - k));
+  }
+}
+
 /** One instance of every shot (reused; no allocation per take-over). */
 export function createShots(): Record<ShotKind, Shot> {
   return {
@@ -546,5 +768,9 @@ export function createShots(): Record<ShotKind, Shot> {
     wide: new WideShot(),
     top: new TopShot(),
     witness: new WitnessShot(),
+    timber: new TimberShot(),
+    worm: new WormShot(),
+    crown: new CrownShot(),
+    trunk: new TrunkShot(),
   };
 }

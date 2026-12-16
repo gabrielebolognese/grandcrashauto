@@ -52,6 +52,20 @@ export const DIRECTOR = defineFeatureConfig('director', {
   /** Lens hits: debris / bodies faster than lensHitSpeed (m/s) within lensHitRadius (m) of a live lens. */
   lensHitRadius: 3,
   lensHitSpeed: 6,
+  /**
+   * W04 giants (T3's giantFall / giantImpact): proximity reaches giantRange × the giant's height; the intro (timber
+   * profile ⇄ looking up the trunk) runs up to giantIntro s, then hands the camera back when the landing is more than
+   * giantBack s away (WATCH IT LAND offered meanwhile); the drop-zone lens comes up giantLand s before the predicted
+   * landing; the impact holds giantHold s before the crane-up along the fallen trunk. Shot lengths in real s.
+   */
+  giantRange: 5,
+  giantIntro: 9.5,
+  giantBack: 9,
+  giantLand: 4.5,
+  giantHold: 2,
+  timberLen: 5.5,
+  wormLen: 3.2,
+  trunkLen: 4.2,
   /** 2.39:1 letterbox bars + HUD fade while a shot runs (DOM, 0 draw calls). */
   letterbox: true,
   /** The shot's name in the corner (🎬 ORBIT). */

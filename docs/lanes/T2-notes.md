@@ -177,6 +177,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   'director.offer' (priority 30, action = director.toggle, so O / pad DIRECTOR run the offer while it is up instead of
   cycling the mode).
 
+- **F03 × W04 falling giants** (ASK from T3): `src/camera/director/GiantFalls.ts` tracks up to 4 falls from `giantFall`
+  (base LOCAL, dir, height; tip = D03's topple subject, adopted from D03's `director.request({kind:'collapse', subject,
+  predictedAt})` captured in `Director.request()` in the same frame (`lastReq`), else W04's rod θ'' = (3g/2L) sin θ from
+  `CONFIG.terrain.giants.fall`), landing = `giantImpact` along the trunk (`match()`), state poll 3 Hz via
+  `terrain.giants.get(id)` only as a late fallback. Director: `pollGiants()` every frame (giants preempt any non-forced,
+  non-giant take, bypass the cooldown), `startGiant(f, 'intro' | 'landing' | 'impact', forced)`; intro = timber ⇄ worm
+  (Shots.ts `TimberShot` low/high alternating, `WormShot`), hand-back after `giantIntro` 9.5 s when the landing is >
+  `giantBack` 9 s away (stage 'away' + 👁 WATCH IT LAND offer through `DirectorView.offer`), auto-return `giantLand` 4.5 s
+  before it with `CrownShot`, impact hold `giantHold` 2 s, post = `TrunkShot` crane-up. `ShotScene.gBase/gDir/gTip/gH`.
+  Camera touch / fire = `declined` (no auto-return, the offer stays). D03's 'collapse' candidate / bigMoment for a
+  tracked giant are swallowed. Command `director giant [id]` (+ `director watch giant …` when one falls, `director shot`
+  with no kind), json `giant`. Shatters = intake 'giant.hit' (SHATTERED).
 - **G02 teleport anywhere** (landed v171+; feature `src/features/teleport/`, name 'teleport', ids ['G02'], slot postCamera
   order 50, `ctx.features.teleport: TeleportApi` {busy, phase, go(dest, opts), teleportTo({placeId | ax/az}, opts):
   Promise, resolve(q)}). `Teleporter.ts`: one flow for every entry point: go() closes map / god menu, blocks input
@@ -332,6 +344,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   moment). Own feature folder `spawn` instead of the spec's `god/spawn.ts` (own update slot / perf owner / config).
 
 ## Follow-ups
+- **G12 (T3's W04 contract, v212)**: far-giant horizon labels can read `ctx.terrain.giants.list(n, ax, az)` / `near(x, z, r)`
+  (LOCAL) / `get(id)` → `GiantInfo {id, kind, biome, ax/ay/az ABSOLUTE, height, distance, bearing, state}`; names
+  `GIANT_NAMES` (terrain/giants/Giants.ts), icons in features/giants/index.ts; `commands.findTarget` resolves
+  `giant <id|nearest|kind>` (so `jet to` / `jumbo into` can target giants), places `giant.<id>` are registered by T3.
+  `get()` with an unknown long id re-creates the site from the seed (keep polls rare).
+- F03 giants: D03 giants read state 'fallen' whenever D03 skipped a write (freeze / slow motion between fixed steps):
+  never trust a single 'fallen' poll mid-fall. Ask T3 for a public tip / eta per giant if the rod fallback looks off.
 - G03 left: "wreck stays" when you Become a car out of an EXPLODED car (today the wreck is reset into the new car):
   needs a silent dead + charred fleet spawn from T6 (`fleet.spawn(…, { wreck: true })`, asked) → then `leaveCarTwin`
   for exploded cars too. When H01 / P05 / SH02 / C02 register hero / helicopters / ships / your character, check their

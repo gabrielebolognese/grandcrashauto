@@ -28,7 +28,7 @@ registerCodex({
   category: 'Camera & time',
   feature: NAME,
   controls: {
-    pc: 'O: director off → on → on + second angle · C or any camera drag hands the camera back at once · it takes over for big moments near you (mega jumps, blasts, plane crashes, meteors)',
+    pc: 'O: director off → on → on + second angle · C or any camera drag hands the camera back at once · it takes over for big moments near you (mega jumps, blasts, plane crashes, meteors, falling giants: TIMBER → looking up → drop zone → crane up) · O while 👁 WATCH IT is up films that instead',
     pad: 'DIRECTOR (View + D-pad →): off → on → on + second angle · CAM hands the camera back',
     phone: '🎬 chip in the top bar: tap = on/off, long-press = settings (how often, impact slow-mo, second angle) · a one-finger drag on the screen hands the camera back',
   },
@@ -62,7 +62,7 @@ registerGodItem({
 registerAgentCommand(
   NAME,
   (args) => sys?.cmd(args) ?? 'error: the director is not running',
-  'director on|off|auto · director freq low|normal|high · director slowmo on|off · director shot <anticipation|track|orbit|flyby|wide|top|witness> [at <where>] [for S] · director watch <where> [for S] · director cancel — the director camera (F03): big moments get filmed (anticipation / low track → impact slow-mo → orbit or wide → home); "director off" = fully manual cameras',
+  'director on|off|auto · director freq low|normal|high · director slowmo on|off · director shot <anticipation|track|orbit|flyby|wide|top|witness> [at <where>] [for S] · director watch <where> [for S] · director giant [id] (film a falling giant: timber → looking up → drop zone → crane up) · director cancel — the director camera (F03): big moments get filmed (anticipation / low track → impact slow-mo → orbit or wide → home); "director off" = fully manual cameras',
   { feature: NAME },
 );
 registerAgentCommand(

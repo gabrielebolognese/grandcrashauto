@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
+import { len2 } from '../../core/math';
 import { G, groups, RAPIER } from '../../core/Physics';
 import type { CameraOverride, CameraOverridePose, GameContext } from '../../game/contracts';
 import { CamPose, easeInOutSine } from '../camMath';
-import { createShots, groundAt, type Shot, type ShotKind, ShotScene } from './Shots';
+import { type GiantFall, GiantFalls, type LastRequest } from './GiantFalls';
+import { createShots, groundAt, type Shot, type ShotKind, ShotScene, type TimberShot } from './Shots';
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -132,6 +134,14 @@ export interface DirectorTuning {
   fireGuard: number;
   lensHitRadius: number;
   lensHitSpeed: number;
+  giantRange: number;
+  giantIntro: number;
+  giantBack: number;
+  giantLand: number;
+  giantHold: number;
+  timberLen: number;
+  wormLen: number;
+  trunkLen: number;
 }
 
 /** What the feature shows around the shots (DOM: letterbox, witness phone frame, lens crack). */
@@ -139,14 +149,16 @@ export interface DirectorView {
   cinematic(on: boolean, instant?: boolean): void;
   shot(kind: ShotKind | null): void;
   lensHit(): void;
-  /** A take-over starts: take number + the moment's kind (slate, clap). */
-  take?(n: number, kind: string): void;
+  /** A take-over starts: take number + the moment's kind (slate, clap) + an optional note (a giant's name). */
+  take?(n: number, kind: string, note?: string): void;
   /** The impact slow-mo hits. */
   impact?(): void;
+  /** W04 giants: offer a take as the WATCH IT context button (null = withdraw `id`). */
+  offer?(o: DirectorOffer | null, id?: string): void;
 }
 
 type Phase = 'idle' | 'pre' | 'hold' | 'post';
-type SubjectMode = 'none' | 'car' | 'plane' | 'walker' | 'playable' | 'object';
+type SubjectMode = 'none' | 'car' | 'plane' | 'walker' | 'playable' | 'object' | 'giant';
 type CancelReason = 'camera' | 'replaced' | 'state' | 'mode' | 'reset' | 'menu' | 'blocked' | 'user' | 'force' | 'fire';
 
 interface Cand {
@@ -181,6 +193,9 @@ const BLAST_TIER: Record<string, number> = { small: 0.35, medium: 0.8, large: 1.
 const LENS_GROUPS = groups(G.ALL, G.PROP | G.NPC | G.DEBRIS | G.PLANE | G.PARKED);
 const ROT = { x: 0, y: 0, z: 0, w: 1 };
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+
+const GIANT_SHOTS: ReadonlySet<ShotKind> = new Set(['timber', 'worm', 'crown']);
+const km = (m: number) => (m < 950 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
 
 const _p = new THREE.Vector3();
 const _v = new THREE.Vector3();
@@ -261,6 +276,16 @@ export class Director implements DirectorApi {
   /** G03 follow(): the subject falling toward its impact (flyby passes → the waiting lens → the hit). */
   private fol: DirectorFollow | null = null;
 
+  // W04 giants: the falls in progress and the one this sequence films
+  private readonly falls: GiantFalls;
+  private gp: GiantFall | null = null;
+  /** Asked for (command / WATCH IT / director off): no hand-back during the intro. */
+  private gForced = false;
+  private gIntroEnd = 0;
+  /** The landing happened before this take started: the cut without slow motion. */
+  private gLate = false;
+  private readonly lastReq: LastRequest = { at: -1, kind: '', subject: null, pos: new THREE.Vector3(), eta: -1 };
+
   // impact slow-mo ('director' time hold)
   private slowT = -1;
   private slowS = 0.25;
@@ -315,6 +340,7 @@ export class Director implements DirectorApi {
     for (let i = 0; i < RING; i++) {
       this.ring.push({ live: false, kind: '', score: 0, pos: new THREE.Vector3(), radius: 10, own: false, subject: null, eta: -1, prefer: null, sideOn: false, dur: -1, impact: true, force: false, at: 0 });
     }
+    this.falls = new GiantFalls(ctx);
   }
 
   // ─────────────────────────────── API ───────────────────────────────
@@ -348,6 +374,15 @@ export class Director implements DirectorApi {
   }
 
   request(o: DirectorRequest): boolean {
+    // W04 × D03: a giant's topple is announced here (tip subject + predicted landing) right before 'giantFall'
+    if (o?.subject && o.position && Number.isFinite(o.position.x)) {
+      const r = this.lastReq;
+      r.at = this.clock;
+      r.kind = o.kind ?? '';
+      r.subject = o.subject;
+      r.pos.copy(o.position);
+      r.eta = Number.isFinite(o.predictedAt) ? (o.predictedAt as number) : -1;
+    }
     if (!this.on || !o?.position || !Number.isFinite(o.position.x)) return false;
     const prefer = o.prefer === 'side' ? 'wide' : o.prefer && this.shots[o.prefer] ? o.prefer : null;
     const eta = Number.isFinite(o.predictedAt) && (o.predictedAt as number) > 0 ? (o.predictedAt as number) / Math.max(0.05, this.ctx.engine.timeScale) : -1;
@@ -360,6 +395,18 @@ export class Director implements DirectorApi {
     if (this.phase === 'idle') return;
     this.phase = 'idle';
     this.fol = null;
+    const g = this.gp;
+    this.gp = null;
+    if (g) {
+      // you took the camera back (or fired: you aim with it): no automatic return for the landing (WATCH IT LAND
+      // stays offered); anything else (a reset, a mode change, a menu) still gets the landing
+      const user = reason === 'camera' || reason === 'user' || reason === 'fire';
+      if (user) g.declined = true;
+      if (!g.landed && (g.stage === 'intro' || (g.stage === 'landing' && !user))) {
+        g.stage = 'away';
+        this.offerGiant(g);
+      } else g.stage = 'done';
+    }
     const kind = this.cur?.kind ?? '';
     this.cur = null;
     this.lastEnd = this.clock;
@@ -391,6 +438,9 @@ export class Director implements DirectorApi {
       if (p && s > this.cfg.impactMin && this.ctx.game.mode === 'car') this.intake('impact', p, s * this.cfg.impactMag, 5, true);
     });
     on('stunt', (e) => this.onStunt(String((e as { kind?: unknown }).kind ?? '')));
+    // W04 giants (T3 ask): a toppling giant gets its own sequence; a landing / a shatter is a huge impact
+    on('giantFall', (e) => this.onGiantFall(e));
+    on('giantImpact', (e) => this.onGiantImpact(e));
     // other lanes' events, duck-typed (their owners declare them): F01 blasts, F04 meteors, F06 chaos events
     on('blast', (e) => {
       const p = vecOf(e);
@@ -413,6 +463,8 @@ export class Director implements DirectorApi {
       const p = vecOf(e);
       const score = Number(m.score);
       if (!p || !(score > 0)) return;
+      // D03's landing beat of a giant we track: the giant sequence (giantImpact) owns that moment
+      if (m.kind === 'collapse' && this.falls.match(_p.set(p.x, p.y, p.z), true)) return;
       const pa = Number(m.predictedAt);
       const eta = Number.isFinite(pa) && pa > 0 ? pa / Math.max(0.05, this.ctx.engine.timeScale) : -1;
       const subj = m.subject instanceof THREE.Object3D ? m.subject : null;
@@ -440,6 +492,8 @@ export class Director implements DirectorApi {
   dispose(): void {
     for (const u of this.unsubs) u();
     this.unsubs = [];
+    this.falls.clear(); // before the cancel: nothing to offer any more
+    this.lastReq.subject = null;
     this.cancel('state');
     this.stopSlow();
     if (this.ctx.cameraRig.override === this.ovr) this.ctx.cameraRig.setOverride?.(null, 0);
@@ -453,7 +507,8 @@ export class Director implements DirectorApi {
       c.pos.x -= dx;
       c.pos.z -= dz;
     }
-    for (const v of [this.out.pos, this.focus, this.prevRaw, this.lastMoment]) {
+    this.falls.shift(dx, dz);
+    for (const v of [this.out.pos, this.focus, this.prevRaw, this.lastMoment, this.lastReq.pos]) {
       v.x -= dx;
       v.z -= dz;
     }
@@ -470,6 +525,10 @@ export class Director implements DirectorApi {
     const blocked = this.blocked();
     if (this.phase !== 'idle' && blocked) this.cancel(blocked === 'menu' ? 'menu' : 'blocked');
     try {
+      // W04 giants: advance the falls (game time), start / resume their takes
+      this.falls.step(rdt * Math.max(0, ctx.engine.timeScale), rdt, this.clock);
+      if (this.gp) this.falls.tip(this.gp, this.scene.gTip);
+      if (!blocked && !ctx.agent?.frozen) this.pollGiants();
       if (this.phase === 'idle') {
         if (this.on && !blocked && !ctx.agent?.frozen) {
           this.pollPredictions();
@@ -539,6 +598,8 @@ export class Director implements DirectorApi {
   ): number {
     // off: nothing takes the camera, but a running watch / forced shot still gets its impact
     if (!(mag > 0) || (!this.on && !force && this.phase !== 'pre')) return 0;
+    // a giant's take waits for ITS landing (giantImpact / its state), not for the next blast nearby
+    if (this.gp && this.phase !== 'idle' && !force) return 0;
     const R = clamp(Number.isFinite(radius) ? radius : 10, 1, 3000);
     if (impact && eta < 0) {
       this.lastMoment.set(pos.x, pos.y, pos.z);
@@ -718,6 +779,209 @@ export class Director implements DirectorApi {
     if (kind === 'crashLanding') this.intake('crashLanding', p, 1, 6, true);
   }
 
+  // ─────────────────────────────── W04 giants ───────────────────────────────
+  /** `giantFall` {id, kind, position LOCAL (a shared temp), height, dirX, dirZ}: track it; update() films it. */
+  private onGiantFall(e: unknown): void {
+    const m = e as { id?: unknown; kind?: unknown; height?: unknown; dirX?: unknown; dirZ?: unknown };
+    const p = vecOf(e);
+    const H = Number(m.height);
+    if (!p || !(H > 20)) return;
+    _p.set(p.x, p.y, p.z);
+    const f = this.falls.add(String(m.id ?? ''), String(m.kind ?? ''), _p, H, Number(m.dirX), Number(m.dirZ), this.clock, this.lastReq);
+    if (!f) return;
+    if (this.lastReq.subject === f.subject) this.lastReq.subject = null;
+    // D03's generic side-on 'collapse' request for this very fall: the giant sequence replaces it
+    for (const c of this.ring) {
+      if (c.live && c.kind === 'collapse' && len2(c.pos.x - p.x, c.pos.z - p.z) < 0.8 * H + 60) c.live = false;
+    }
+    f.score = this.giantScore(f);
+  }
+
+  /** `giantImpact` {position LOCAL, length, energy}: the landing of a fall we track, else (a shatter) a huge impact. */
+  private onGiantImpact(e: unknown): void {
+    const p = vecOf(e);
+    if (!p) return;
+    _p.set(p.x, p.y, p.z);
+    const f = this.falls.match(_p);
+    if (f) {
+      this.falls.land(f, _p, this.clock);
+      if (this.gp === f && this.phase === 'pre') this.impactNow(f.impact, this.scene.radius, false);
+      return;
+    }
+    // a later piece of a giant already down (D03 lands the blocks one by one): that landing was the moment
+    if (this.falls.match(_p, true)) return;
+    const L = Number((e as { length?: unknown }).length);
+    if (Number.isFinite(L) && L > 0) this.intake('giant.hit', p, clamp(1.4 + L / 1200, 1.4, 3.2), clamp(0.25 * L, 30, 600), false);
+  }
+
+  /** magnitude (by height) × proximity (reaches giantRange × its height) × novelty. */
+  private giantScore(f: GiantFall): number {
+    const H = f.height;
+    const cfg = this.cfg;
+    const dx = f.base.x + f.dir.x * 0.5 * H - this.focus.x;
+    const dz = f.base.z + f.dir.z * 0.5 * H - this.focus.z;
+    const range = Math.max(2.5 * cfg.proximityRange, cfg.giantRange * H);
+    const prox = this.focusOk ? clamp(1 - len2(dx, dz) / range, 0, 1) : 1;
+    const last = this.novelty.get('giant');
+    const nov = last !== undefined && this.clock - last < cfg.noveltyWindow ? 0.7 : 1;
+    return clamp(1.5 + H / 1000, 1.6, 4) * prox * nov;
+  }
+
+  /** Every frame (not blocked): start a new fall's intro, come back for a landing, offer WATCH IT otherwise. */
+  private pollGiants(): void {
+    const ts = Math.max(0.05, this.ctx.engine.timeScale);
+    for (const f of this.falls.list) {
+      if (!f.live || f.stage === 'done' || f === this.gp) continue;
+      const eta = this.falls.eta(f) / ts;
+      if (f.stage === 'new') {
+        if (!this.on || f.score < this.threshold()) {
+          // not ours to take: offer it (the director off, or too far for a take-over)
+          f.stage = 'away';
+          f.declined = true;
+          if (f.score > 0) this.offerGiant(f);
+          continue;
+        }
+        // giants outrank anything else on screen (the blast that felled it included), but not another giant nor a
+        // shot somebody asked for (it starts when that one ends)
+        if (this.gp || (this.forced && this.phase !== 'idle') || this.clock - this.lastFireAt < this.cfg.fireGuard) continue;
+        if (f.landed && this.clock - f.landedAt > 1.5) {
+          f.stage = 'done';
+          continue;
+        }
+        if (this.phase !== 'idle') this.cancel('force');
+        this.startGiant(f, f.landed ? 'impact' : eta <= this.cfg.giantLand + 1 ? 'landing' : 'intro', false);
+        return;
+      }
+      if (f.stage !== 'away' || f.declined || !this.on || this.phase !== 'idle' || this.clock - this.lastFireAt < 1.5) continue;
+      // the landing we promised to come back for (or it came down early)
+      if (f.landed) {
+        if (this.clock - f.landedAt < 1) {
+          this.startGiant(f, 'impact', false);
+          return;
+        }
+        f.stage = 'done';
+      } else if (eta <= this.cfg.giantLand) {
+        this.startGiant(f, 'landing', false);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Take the camera for a giant: 'intro' (timber ⇄ looking up), 'landing' (the drop-zone lens until the hit) or
+   * 'impact' (it just landed: the impact beat, then the crane-up along the trunk).
+   */
+  private startGiant(f: GiantFall, stage: 'intro' | 'landing' | 'impact', forced: boolean): void {
+    const { ctx, cfg } = this;
+    const sc = this.scene;
+    const H = f.height;
+    if (this.phase !== 'idle') this.cancel('force');
+    if (stage === 'intro') (this.shots.timber as TimberShot).newSequence();
+    sc.gH = H;
+    sc.gBase.copy(f.base);
+    sc.gDir.copy(f.dir);
+    this.falls.tip(f, sc.gTip);
+    sc.impact.copy(f.impact);
+    sc.radius = clamp(0.3 * H, 30, 1200);
+    sc.eta = -1;
+    sc.sinceImpact = -1;
+    sc.sideOn = true;
+    sc.hasWitness = false;
+    // the line of action is the fall; every lens stays on the side the camera is on now (180° rule)
+    sc.line.copy(f.dir);
+    const cam = ctx.engine.camera.position;
+    sc.side = (cam.x - f.base.x) * sc.line.z - (cam.z - f.base.z) * sc.line.x >= 0 ? 1 : -1;
+    this.gp = f;
+    this.gForced = forced;
+    this.gLate = stage === 'impact' && this.clock - f.landedAt > 0.6;
+    f.declined = false;
+    this.subjMode = 'giant';
+    this.subjObj = null;
+    this.subjInit = false;
+    sc.subjectSize = clamp(0.15 * H, 10, 400);
+    sc.flying = true;
+    sc.hasSubject = true;
+    this.trackSubject(0);
+    this.seqKind = stage === 'intro' ? 'giant' : 'giant.land';
+    this.seqStart = this.clock;
+    this.prefer = null;
+    this.reqDur = -1;
+    this.forced = forced;
+    this.hadPre = stage !== 'impact';
+    this.landingCut = false;
+    this.impactAt = -1;
+    this.expectAt = this.clock + this.falls.eta(f) / Math.max(0.05, ctx.engine.timeScale);
+    this.lensDone = false;
+    this.lensT = 0.2;
+    this.lastStart = this.clock;
+    this.lastScore = Math.max(1.4, f.score);
+    this.novelty.set('giant', this.clock);
+    this.takeovers++;
+    this.view?.take?.(this.takeovers, this.seqKind, `${f.icon} ${f.name} · ${km(H)}`);
+    this.view?.offer?.(null, `giant.${f.id}`);
+    this.fresh = true;
+    this.followSubject = false;
+    this.followHint = false;
+    this.ovr.blendIn = Math.max(0, cfg.blendIn);
+    this.ovr.blendOut = Math.max(0, cfg.blendOut);
+    for (const r of this.ring) r.live = false;
+    if (stage === 'impact') {
+      f.stage = 'landing';
+      this.phase = 'post';
+      this.impactNow(f.impact, sc.radius, false);
+    } else {
+      f.stage = stage;
+      this.phase = 'pre';
+      this.gIntroEnd = this.clock + cfg.giantIntro;
+      this.startShot(stage === 'intro' ? 'timber' : 'crown');
+    }
+    if ((this.phase as Phase) === 'idle') return;
+    ctx.cameraRig.setOverride?.(this.ovr);
+    this.view?.cinematic(true);
+  }
+
+  /** WATCH IT FALL / LAND: the context button for a giant we are not filming (O / pad DIRECTOR / a tap). */
+  private offerGiant(f: GiantFall): void {
+    if (!this.view?.offer || !f.live || f.landed) return;
+    const eta = this.falls.eta(f) / Math.max(0.05, this.ctx.engine.timeScale);
+    if (eta < 1.5) return;
+    const id = `giant.${f.id}`;
+    this.view.offer({
+      id, icon: f.icon, seconds: eta,
+      label: f.stage === 'new' || this.clock - f.startedAt < 2 ? 'WATCH IT FALL' : 'WATCH IT LAND',
+      run: () => this.watchGiant(f.id),
+    });
+  }
+
+  /** `director giant [id]` / WATCH IT: film a falling giant now (works with the director off: a take you asked for). */
+  watchGiant(id: string | null = null): string {
+    const why = this.blocked();
+    if (why) return `error: the director can't take the camera now (${why})`;
+    const f = this.falls.find(id, this.focus);
+    if (!f) return id ? `error: giant ${id} is not falling (giant fell ${id})` : 'error: no giant is falling (giant fell nearest drops one)';
+    if (f.landed && this.clock - f.landedAt > 6) return `error: the ${f.name} is already down`;
+    const eta = this.falls.eta(f) / Math.max(0.05, this.ctx.engine.timeScale);
+    if (this.gp === f && this.phase !== 'idle') {
+      // already on it (the director took it by itself): just no break until it lands
+      this.gForced = true;
+      this.forced = true;
+      return `director: filming the ${f.name} (${km(f.height)}) to the end${f.landed ? '' : ` · it lands in ~${Math.round(eta)} s`}`;
+    }
+    this.startGiant(f, f.landed ? 'impact' : eta <= this.cfg.giantLand + 1 ? 'landing' : 'intro', true);
+    if (this.phase === 'idle') return 'error: no shot to show';
+    return `director: filming the ${f.name} (${km(f.height)})${f.landed ? ' on the ground' : ` · it lands in ~${Math.round(eta)} s`} · C / any camera drag hands the camera back`;
+  }
+
+  /** gca state: the giant being filmed (or the nearest falling one). */
+  giantJson(): Record<string, unknown> | null {
+    const f = this.gp ?? this.falls.find(null, this.focus);
+    if (!f) return null;
+    return {
+      id: f.id, kind: f.kind, height: Math.round(f.height), stage: f.stage, filming: f === this.gp,
+      landed: f.landed, eta: +(this.falls.eta(f) / Math.max(0.05, this.ctx.engine.timeScale)).toFixed(1),
+    };
+  }
+
   // ─────────────────────────────── the sequence ───────────────────────────────
   private takeOver(c: Cand): void {
     const { ctx, cfg } = this;
@@ -805,6 +1069,10 @@ export class Director implements DirectorApi {
 
   private lengthFor(kind: ShotKind): number {
     const c = this.cfg;
+    if (kind === 'timber') return clamp(c.timberLen, c.shotMin, 12);
+    if (kind === 'worm') return clamp(c.wormLen, c.shotMin, 12);
+    if (kind === 'trunk') return clamp(c.trunkLen, c.shotMin, 12);
+    if (kind === 'crown') return 30; // held until the landing
     const req = this.reqDur > 0 ? this.reqDur : -1;
     const base = kind === 'orbit' ? c.orbitLen : kind === 'wide' ? c.wideLen : kind === 'top' ? c.topLen : kind === 'witness' ? c.witnessLen : 4;
     return clamp(req > 0 && this.postN <= 1 ? req : base, c.shotMin, c.shotMax);
@@ -825,6 +1093,14 @@ export class Director implements DirectorApi {
       this.followSubject = true;
       if (this.reqDur <= 0) this.reqDur = 2;
     }
+    if (this.gp) this.gp.stage = 'landing';
+    if (this.gp && this.gLate) {
+      // a giant that landed before this take: straight to the crane-up, no slow motion after the fact
+      this.queuePost(false);
+      this.phase = 'post';
+      this.nextPost();
+      return;
+    }
     if (this.slowmo && cfg.slowScale < 1) {
       if (light) this.startSlow(Math.max(cfg.slowScale, 0.45), 0.5, 0.5);
       else {
@@ -836,9 +1112,9 @@ export class Director implements DirectorApi {
     }
     this.queuePost(light);
     const k = this.cur?.kind;
-    if (this.phase === 'pre' && (k === 'anticipation' || k === 'track')) {
+    if (this.phase === 'pre' && (k === 'anticipation' || k === 'track' || (k && GIANT_SHOTS.has(k)))) {
       this.phase = 'hold';
-      this.holdUntil = this.clock + (light ? 0.6 : cfg.impactHold);
+      this.holdUntil = this.clock + (light ? 0.6 : this.gp ? cfg.giantHold : cfg.impactHold);
     } else {
       this.phase = 'post';
       this.nextPost();
@@ -850,7 +1126,8 @@ export class Director implements DirectorApi {
     const p = this.posts;
     let n = 0;
     const pref = this.prefer && POST_KINDS.has(this.prefer) ? this.prefer : null;
-    if (pref) {
+    if (this.gp) p[n++] = 'trunk';
+    else if (pref) {
       p[n++] = pref;
       if (pref === 'witness') p[n++] = 'wide';
     } else if (!light && this.witnessRoll()) {
@@ -898,6 +1175,9 @@ export class Director implements DirectorApi {
     const kind = this.cur?.kind ?? '';
     this.phase = 'idle';
     this.fol = null;
+    const g = this.gp;
+    this.gp = null;
+    if (g && g.stage !== 'away') g.stage = 'done';
     this.cur = null;
     this.lastEnd = this.clock;
     this.ctx.cameraRig.setOverride?.(null, blendOut);
@@ -912,6 +1192,14 @@ export class Director implements DirectorApi {
     const { ctx } = this;
     const sc = this.scene;
     const ts = Math.max(0.05, ctx.engine.timeScale);
+    const g = this.gp;
+    if (g) {
+      // W04: restored mid-fall → home; landed (state poll, a missed event) → the impact beat
+      if (!g.live) this.finish(this.cfg.blendOut);
+      else if (g.landed) this.impactNow(g.impact, sc.radius, false);
+      else this.expectAt = this.clock + this.falls.eta(g) / ts;
+      return;
+    }
     const fol = this.fol;
     if (fol) {
       // G03 WATCH IT: it hit (or is gone) → the impact beat where it was; else keep the lens on the predicted spot
@@ -955,6 +1243,30 @@ export class Director implements DirectorApi {
   private stepSequence(rdt: number): void {
     const sc = this.scene;
     const cfg = this.cfg;
+    if (this.phase === 'pre' && this.gp) {
+      // W04 giant: timber ⇄ looking up while it leans, hand back if the landing is far off, the drop-zone lens at the end
+      const g = this.gp;
+      sc.eta = Math.max(0, this.expectAt - this.clock);
+      const k = this.cur?.kind;
+      if (k !== 'crown') {
+        if (sc.eta <= cfg.giantLand && this.clock - this.shotStart >= 0.8) {
+          g.stage = 'landing';
+          this.startShot('crown');
+        } else if (!this.gForced && this.clock >= this.gIntroEnd && sc.eta > cfg.giantBack) {
+          g.stage = 'away';
+          this.offerGiant(g);
+          this.finish(cfg.blendOut);
+          return;
+        } else if (this.clock >= this.shotEnd) this.startShot(k === 'timber' ? 'worm' : 'timber');
+      } else if (g.t > g.total + 8) {
+        // it never came down (stuck on a ridge, unloaded): give the camera back
+        this.finish(cfg.blendOut);
+        return;
+      }
+      if ((this.phase as Phase) === 'idle' || !this.cur) return;
+      this.out.copy(this.cur.step(this.ctx, sc, rdt));
+      return;
+    }
     if (this.phase === 'pre') {
       sc.eta = this.expectAt > 0 && (!this.forced || this.fol) ? Math.max(0, this.expectAt - this.clock) : -1;
       if (this.fol) {
@@ -1058,6 +1370,10 @@ export class Director implements DirectorApi {
         o.getWorldPosition(out);
         return true;
       }
+      case 'giant':
+        if (!this.gp) return false;
+        out.copy(this.scene.gTip);
+        return true;
       default:
         return false;
     }

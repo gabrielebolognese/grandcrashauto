@@ -12,6 +12,10 @@ const LABELS: Record<ShotKind, string> = {
   wide: 'WIDE',
   top: 'TOP',
   witness: 'WITNESS',
+  timber: 'TIMBER',
+  worm: 'LOOKING UP',
+  crown: 'DROP ZONE',
+  trunk: 'CRANE UP',
 };
 
 /** Minimum letterbox time (U03 rule: no flicker). */

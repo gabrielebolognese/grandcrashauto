@@ -67,11 +67,13 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
         ov.shot(k);
       },
       lensHit: () => ov.lensHit(),
-      take: (n, kind) => {
-        ov.take(n, takeTitle(kind));
+      take: (n, kind, note) => {
+        ov.take(n, note ? `${takeTitle(kind)} · ${note}` : takeTitle(kind));
         snd.slate();
       },
       impact: () => snd.impact(),
+      // W04 giants: WATCH IT FALL / LAND on the same context button as G03's ghost planes
+      offer: (o, id) => this.offer(o, id),
     };
     this.chip = new DirectorChip(ctx, this, DIRECTOR.longPressMs);
     // G03: a take on offer (WATCH IT your abandoned plane): bottom-centre context button; O / pad DIRECTOR run it
@@ -286,6 +288,7 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
       slowActive: c.slowActive,
       takeovers: c.takeovers,
       score: +c.lastScore.toFixed(2),
+      giant: c.giantJson(),
     };
   }
 
@@ -327,9 +330,20 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
       return had ? 'director: camera handed back' : 'director: no shot running';
     }
     if (a0 === 'shot' || a0 === 'film') return this.cmdShot(args.slice(1));
-    if (a0 === 'watch') return this.cmdWatch(args.slice(1));
+    if (a0 === 'watch') {
+      // `director watch giant …`: a falling one gets the giant sequence, a standing one is framed like any place
+      if ((args[1] === 'giant' || args[1] === 'titan') && this.core.giantJson()) return this.giant(args[2] ?? null);
+      return this.cmdWatch(args.slice(1));
+    }
+    if (a0 === 'giant' || a0 === 'titan' || a0 === 'timber') return this.giant(args[1] ?? null);
     if (ALIAS[a0]) return this.cmdShot(args);
-    return 'error: director on|off|auto · director freq low|normal|high · director slowmo on|off · director shot <kind> [at <where>] [for S] · director watch <where> [for S] · director cancel';
+    return 'error: director on|off|auto · director freq low|normal|high · director slowmo on|off · director shot <kind> [at <where>] [for S] · director watch <where> [for S] · director giant [id] · director cancel';
+  }
+
+  /** director giant [id | nearest]: film a falling giant now (W04: `giant fell …` drops one). */
+  giant(id: string | null): string {
+    this.offered = null;
+    return this.core.watchGiant(id && id !== 'nearest' ? id : null);
   }
 
   /** God menu "Film this now": the best shot on what's happening (errors become a toast). */
@@ -340,6 +354,8 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
 
   /** director shot [kind] [at <where>] [for S]  (also `cam director …`). */
   cmdShot(args: string[]): string {
+    // "the best shot on what's happening": a giant coming down beats everything
+    if (!args.length && this.core.giantJson()?.landed === false) return this.giant(null);
     const { forS, rest } = splitFor(args);
     let kind: ShotKind | null = null;
     let i = 0;
@@ -437,7 +453,7 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
 const TITLES: Record<string, string> = {
   jump: 'MEGA JUMP', homing: 'INCOMING', explosion: 'EXPLOSION', blast: 'BLAST', planeImpact: 'PLANE CRASH',
   planeExplosion: 'PLANE DOWN', meteor: 'METEOR', impact: 'IMPACT', crashLanding: 'BAD LANDING', watch: 'STANDING BY',
-  chaos: 'CHAOS', request: 'ACTION',
+  chaos: 'CHAOS', request: 'ACTION', giant: 'TIMBER!', 'giant.land': 'GIANT DOWN', 'giant.hit': 'SHATTERED',
 };
 
 /** The slate's name for a moment kind. */
