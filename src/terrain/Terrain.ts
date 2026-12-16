@@ -14,6 +14,7 @@ import { addMod, clearMods, modsCount, modsList, modsVersion, type TerrainMod } 
 import { newWaterInfo, waterInfoAbs, type WaterInfo } from './gen/water';
 import { WATER_COLORS } from '../world/env/waterColors';
 import { GEO_STATS, halcyonSea, seaSigned, shoreToward } from './gen/geo';
+import { ISLAND_STATS, islandAt as islandAtAbs, islandsInRect as islandsInRectAbs, type Island } from './gen/islands';
 import { biomeSearchKm, FIELD_STATS, findBiome as findBiomeSite, newBiomeMix, ringOfRadius, sampleBiome, warpedRadius } from './gen/field';
 import { BIOME_FLAGS, biomeIndexOf, BIOMES } from './biomes/registry';
 import type { BiomeDef } from './biomes/types';
@@ -707,6 +708,20 @@ export class Terrain implements ITerrain {
     return oceanDistanceAbs(x + off.x, z + off.z);
   }
 
+  /**
+   * O02: islands whose centre lies in an ABSOLUTE rectangle (records ABSOLUTE: key, type, name, ax, az, R, peak, …;
+   * memoized per 4 km cell, ~40 µs per new cell). E01 wraps the volcanic ones (`erupt island`).
+   */
+  islandsInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed): Island[] {
+    return islandsInRectAbs(minX, minZ, maxX, maxZ, seed);
+  }
+
+  /** O02: the island on (or within `reach` m of the shore of) a LOCAL point, else null. */
+  islandAt(x: number, z: number, reach = 0): Island | null {
+    const off = this.ctx.origin.offset;
+    return islandAtAbs(x + off.x, z + off.z, reach);
+  }
+
   /** W01: signed distance to the nearest sea at a LOCAL point (> 0 land, < 0 offshore) + its cliffiness. */
   seaDistance(x: number, z: number): { c: number; cliff: number; noise: boolean } {
     const off = this.ctx.origin.offset;
@@ -1062,6 +1077,7 @@ export class Terrain implements ITerrain {
       profMax: Object.fromEntries(Object.entries(this.prof).map(([k, v]) => [k, +v.toFixed(2)])),
       fogFar: Math.round(GLOBAL_UNIFORMS.uFogFar.value),
       geo: { ...GEO_STATS },
+      islands: { ...ISLAND_STATS },
       field: { ...FIELD_STATS, uniformRate: +FIELD_STATS.uniformRate.toFixed(3) },
       biome: this.curBiome >= 0 ? { key: this.here.key, weight: +this.here.weight.toFixed(2), ring: this.curRing } : null,
       seam: { ...this.seam.stats },

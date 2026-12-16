@@ -1885,6 +1885,30 @@ export const CONFIG = {
     // O01 · shipping lanes + anchorages (src/terrain/gen/water.ts shippingInRect, SH01's lane rule)
     shipping: { cell: 8000, deep: 25, deepFrac: 0.35, laneDepth: 20, laneMin: 3000, laneMax: 9000, anchorDepth: 40, anchorOffshore: 3000, anchorChance: 0.34 },
     islet: { cell: 900, chance: 0.32 },
+    // O02 · islands everywhere (src/terrain/gen/islands.ts, PURE): one jittered candidate per cell where the sea is
+    // ≥ minOffshore from every shore; `chance` per cell + a 3×3 guarantee; types weighted per W02 ring (rows) ×
+    // biome: archipelago, volcanic, sandbar, cliff, resort. Island land keeps `gap` m of water to the mainland and
+    // half `neighbourGap` to a neighbour's candidate. homeVolcano: the most offshore point of that arc (bearing deg
+    // from the city, distance m) always holds a volcanic island (E01 `erupt island` from the start).
+    islands: {
+      on: true,
+      cell: 4000,
+      chance: 0.6,
+      minOffshore: 1200,
+      gap: 600,
+      neighbourGap: 300,
+      cityClear: 3500, // m from the city's sea front (the start area's sea view keeps the env's own islands)
+      ferryClear: 1500, // m either side of Lake City's straight ferry line (due south from the terminal)
+      airport: { len: 14000, width: 3000, disc: 6000 }, // no tall island (volcanic / cliff) in the home airport's west climb-out
+      weights: [
+        [3.5, 1.2, 1.4, 1.6, 2.2],
+        [2, 3, 1.5, 2, 1],
+        [1.5, 3, 1, 2, 0.4],
+        [1, 3, 1, 1.5, 0],
+        [1, 3, 0.5, 1, 0],
+      ] as number[][],
+      homeVolcano: { on: true, bearings: [200, 255] as [number, number], dist: [10500, 15500] as [number, number] },
+    },
     // Coast features (ABSOLUTE x on the south coast; seeded jitter is added).
     lighthouseX: 3500,
     pierX: 2250,

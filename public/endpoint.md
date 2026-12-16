@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 449 · 2026-12-16
+Endpoint version: 450 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3551,6 +3551,45 @@ column erupts in front of the car, rain patters on the bank, the surge lifts the
 Filmable scene — "Lake launch": `day; weather clear; shore lake speed 45; wait 1; turbo on; wait 6` — the car runs
 down the bank, flies off, skips twice across the lake, bobs nose-up, then slides under in a column of bubbles.
 
+### O02 · Islands everywhere
+
+What it is: **every sea is dotted with islands, and they are real ground** (terrain tiles, colliders, shading, trees,
+the horizon ring, the turquoise shallows round them): you can drive them, belly-land on them, plough into them. Five
+kinds, one candidate per 4 km of open sea (≥ 1.2 km from any shore; a sea point is never far from one):
+
+- **archipelago** — 5–14 palm islets over ~3 km, channels between them wide enough for a liner;
+- **volcanic** — a dark cone 1.2–3 km across, 300–900 m high, ash and basalt above a green apron, black-sand beaches,
+  a sulphur-yellow crater on top. **The home volcano** sits ~10 km south-west of the city (seen from the beach);
+- **sandbar** — a white bar 1.5–4 km long, 40–120 m wide and 1.5 m high, a shoal all round (ships run aground);
+- **cliff** — a grassy plateau 60–140 m up with sheer sides, wind-bent pines on top;
+- **resort** — a low lawn island with a white beach ring, palms, a hill and a flat 1.4 km runway strip.
+
+Islands are seeded (same seed = same islands) and never sit on Lake City's ferry crossing; the 12 nearest are in
+Teleport → Islands (`island.<key>`), so every island is also a `fly … target`.
+
+| Command | What it does |
+|---|---|
+| `islands [n] [type]` | the nearest islands: `#key name type distance bearing · size`, e.g. `islands`, `islands 5 volcanic` |
+| `island [key\|name\|type\|nearest] [info]` | one island: type, size, peak, ring / biome, centre (ABSOLUTE), where `go` puts you |
+| `island <…> go` / `air` | teleport to its arrival pose (black-sand beach under a volcano, a resort's runway threshold, the end of a sandbar looking along it, a cliff top facing the sea, an islet beach) / 500 m above it; alias `isle` |
+| `island land [sandbar\|resort\|key] [prop\|jet\|airliner\|jumbo]` | a plane on final approach to the nearest sandbar (or resort strip): 900 m out, 26 m above the water, gear down, idle; `gear` raises it for a belly slide |
+| `teleport island.<key>` | any listed island (Teleport → Islands) |
+
+Targets: `fly jumbo target island volcanic in 14` (into the crater), `target island sandbar`, `target sandbar`,
+`target archipelago`, or by name: `fly airliner target sulphurcrown`.
+
+For other lanes: `ctx.terrain.islandsInRect(minX, minZ, maxX, maxZ, seed?)` → ABSOLUTE records `{ key, type, name, ax,
+az, R, peak, craterR, rimY, floorY, runway, islets, … }` (E01 wraps the volcanic ones: `erupt island` drops a flank of
+the home volcano into the sea); `ctx.terrain.islandAt(x, z, reach)` (LOCAL); pure `shoalAt(ax, az)` in
+src/terrain/gen/islands.ts (SH03 groundings). `gca.json().features.islands` = how many within 25 km by type, the
+nearest, the one you are on.
+
+Filmable scenes:
+- "Sandbar belly slide": `day; island land sandbar airliner; wait 3; gear; wait 14`
+- "Into the crater": `day; fly jumbo target island volcanic in 16; cam director; wait 18`
+- "Island hopping": `day; island resort go; wait 2; islands`
+- "The volcano wakes": `day; island volcanic air; wait 3; erupt island`
+
 ### P01 · Fighter jets (Viper, Hammerhead, Wraith)
 
 Three original fighter jets, parked in three hardened shelters past the jumbo stand at the start airport (noses
@@ -6085,6 +6124,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v450 · 2026-12-16:** Every sea now has real islands you can drive, land on or crash into: palm archipelagos, smoking-dark volcanic cones with a crater (the home volcano sits ~10 km south-west of the city beach), kilometre-long white sandbars, sheer cliff islands and resort islands with a runway strip. Try Tab → Teleport → Islands, or the commands islands / island volcanic go / island land sandbar then gear (belly slide).
 
 - **v449 · 2026-12-16:** Fires now spread on their own: explosions, napalm, beams, plane crashes and lightning light the ground, the front runs downwind and uphill through forests, wheat and grass, stops at roads and rivers, burns cars and buildings, leaves black scars and leaning smoke columns, and big fires spin up fire whirls. Try Tab ▸ World ▸ Wildfire, or 'burn ahead 100 r 30' / 'burn whirl' / 'burn out'.
 

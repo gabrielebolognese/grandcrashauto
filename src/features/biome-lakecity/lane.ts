@@ -90,9 +90,13 @@ export function ferryLane(seed = CONFIG.game.seed): FerryLane {
   }
   cands.sort((a, b) => a.score - b.score);
 
-  // the first candidate whose lane is clear of islets / shallows (centre + both traffic sides)
+  // the first candidate whose lane is clear of islets / shallows (centre + both traffic sides). O02: islands keep a
+  // corridor clear due south of the terminal (deg 0), so that line is always tried before the blind fallback
   let pick: Cand | null = null;
-  for (const c of cands.slice(0, 8)) {
+  const zero = cands.find((c) => c.deg === 0) ?? null;
+  const tries = cands.slice(0, 8);
+  if (zero && !tries.includes(zero)) tries.push(zero);
+  for (const c of tries) {
     const fxC = c.sx - c.dx * (FAR_PIER + LINK.len + FERRY.len / 2 + 0.6);
     const fzC = c.sz - c.dz * (FAR_PIER + LINK.len + FERRY.len / 2 + 0.6);
     const ax = fxC - c.dx * 700;
@@ -102,7 +106,7 @@ export function ferryLane(seed = CONFIG.game.seed): FerryLane {
       break;
     }
   }
-  if (!pick && cands.length) pick = cands[0];
+  if (!pick && cands.length) pick = zero ?? cands[0];
 
   const pts: number[] = [bx, bz, ex, ez];
   let far: FarLanding | null = null;

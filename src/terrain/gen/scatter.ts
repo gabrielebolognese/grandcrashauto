@@ -369,6 +369,94 @@ function clusters(out: Out, corr: CorridorSet, cx: number, cz: number, seed: num
   }
 }
 
+/**
+ * O02 · one fine candidate on an island (INFO holds its sample): the island type's own cover. Resort / archipelago =
+ * palms + bushes (never on the resort's runway strip), cliff = wind-bent pines, heather and rim rocks, volcanic = palms
+ * and broadleaves on the green apron, dark lava boulders on the ash; sandbars stay bare.
+ */
+function islandCandidate(out: Out, corr: CorridorSet, ax: number, az: number, h: number, gx: number, gz: number, r0: number, x0: number, z0: number, seed: number): void {
+  const code = INFO.isle;
+  if (code === 3 || r0 > 0.16) return;
+  const q = INFO.isleQ;
+  const k = INFO.isleK;
+  const coast = INFO.coast;
+  const hx = groundAt(corr, ax + 1.5, az, PROBE, seed);
+  const hz = groundAt(corr, ax, az + 1.5, PROBE, seed);
+  const gxs = (hx - h) / 1.5;
+  const gzs = (hz - h) / 1.5;
+  const ny = 1 / Math.sqrt(1 + gxs * gxs + gzs * gzs);
+  if (ny < 0.6) return;
+  const rank = hash2(seed, gx, gz, 506);
+  const yaw = hash2(seed, gx, gz, 507) * Math.PI * 2;
+  const sc = 0.72 + 0.6 * hash2(seed, gx, gz, 508);
+  const tint = 0.88 + 0.24 * hash2(seed, gx, gz, 509);
+  const lx = ax - x0;
+  const lz = az - z0;
+  let acc = 0;
+  if (code === 1 || code === 5) {
+    if (code === 5 && k > 0.05) return; // the runway strip stays clear
+    const pPalm = coast > 5 && ny > 0.8 ? (code === 5 ? 0.04 + 0.06 * (1 - sstep(50, 170, coast)) : 0.09) : 0;
+    acc += pPalm;
+    if (r0 < acc) {
+      out.trs(ST.palm, lx, h - 0.2, lz, yaw, sc, sc * (0.9 + 0.45 * hash2(seed, gx, gz, 512)), sc, 1, 1, 1, rank);
+      return;
+    }
+    acc += ny > 0.7 ? 0.03 : 0;
+    if (r0 < acc) {
+      const bs = 0.7 + 0.7 * hash2(seed, gx, gz, 513);
+      out.trs(ST.bush, lx, h - 0.15, lz, yaw, bs, bs * 0.8, bs, tint * 1.05, tint, tint * 0.9, rank);
+      return;
+    }
+    if (code === 1 && r0 < acc + 0.006) {
+      const rs = 0.6 + 1.2 * hash2(seed, gx, gz, 515);
+      out.trs(ST.rock, lx, h - rs * 0.25, lz, yaw, rs, rs * 0.7, rs, tint, tint, tint, rank);
+    }
+    return;
+  }
+  if (code === 4) {
+    if (q < 0.86 && ny > 0.8) {
+      acc += 0.07;
+      if (r0 < acc) {
+        const sy = sc * (0.62 + 0.25 * hash2(seed, gx, gz, 511)); // wind-bent, squat
+        out.trs(ST.pine, lx, h - 0.25, lz, yaw, sc, sy, sc, tint * 0.95, tint, tint * 0.95, rank);
+        return;
+      }
+      acc += 0.045;
+      if (r0 < acc) {
+        const bs = 0.6 + 0.6 * hash2(seed, gx, gz, 513);
+        out.trs(ST.bush, lx, h - 0.15, lz, yaw, bs, bs * 0.7, bs, tint * 1.08, tint * 0.86, tint * 1.08, rank); // heather
+        return;
+      }
+    }
+    if (r0 < acc + 0.02) {
+      const rs = 0.6 + 1.6 * hash2(seed, gx, gz, 515);
+      out.trs(ST.rock, lx, h - rs * 0.25, lz, yaw, rs, rs * 0.7, rs, tint, tint, tint, rank);
+    }
+    return;
+  }
+  // volcanic: vegetation only on the apron, below the ash line
+  if (q > 0.7) {
+    const veg = sstep(0.7, 0.86, q);
+    acc += coast > 8 && coast < 160 && ny > 0.82 ? 0.05 * veg : 0;
+    if (r0 < acc) {
+      out.trs(ST.palm, lx, h - 0.2, lz, yaw, sc, sc * (0.9 + 0.4 * hash2(seed, gx, gz, 512)), sc, 1, 1, 1, rank);
+      return;
+    }
+    acc += ny > 0.75 ? 0.05 * veg : 0;
+    if (r0 < acc) {
+      const sy = sc * (0.9 + 0.3 * hash2(seed, gx, gz, 511));
+      out.trs(ST.round, lx, h - 0.25, lz, yaw, sc, sy, sc, tint * 0.9, tint, tint * 0.85, rank);
+      return;
+    }
+  }
+  if (r0 < acc + 0.012) {
+    const big = hash2(seed, gx, gz, 514) < 0.15;
+    const rs = big ? 2 + 2.5 * hash2(seed, gx, gz, 515) : 0.6 + 1.4 * hash2(seed, gx, gz, 515);
+    const d = 0.42 + 0.1 * hash2(seed, gx, gz, 516); // dark lava rock
+    out.trs(big ? ST.boulder : ST.rock, lx, h - rs * 0.25, lz, yaw, rs, rs * 0.65, rs * 0.9, d, d * 0.95, d * 0.95, rank);
+  }
+}
+
 export function buildScatter(cx: number, cz: number, seed: number): ScatterData {
   const out = new Out();
   const x0 = cx * CH;
@@ -410,6 +498,12 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
       const ax = x0 + (i + 0.1 + 0.8 * hash2(seed, gx, gz, 502)) * step;
       const az = z0 + (j + 0.1 + 0.8 * hash2(seed, gx, gz, 503)) * step;
       const h = groundAt(corr, ax, az, INFO, seed);
+      // O02: island vegetation by island type, whatever the biome (palms on resorts / islets, wind-bent pines on
+      // cliff islands, a green apron + lava boulders on a volcano, bare sandbars)
+      if (INFO.isle !== 0) {
+        if (h > 0.5) islandCandidate(out, corr, ax, az, h, gx, gz, r0, x0, z0, seed);
+        continue;
+      }
       let FD: FarmlandSpec | null = null;
       if (mixed) {
         // W03: this candidate's biome; non-temperate defs run their own rule cascade
@@ -508,12 +602,15 @@ function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
         const ax = x0 + (i + 0.15 + 0.7 * hash2(seed, gx, gz, 2998)) * (CH / COARSE);
         const az = z0 + (j + 0.15 + 0.7 * hash2(seed, gx, gz, 2997)) * (CH / COARSE);
         const h = groundAt(corr, ax, az, INFO, seed);
+        if (INFO.isle !== 0) continue; // O02: islands keep their own cover
         const D = CDEFS[pickBiome(INFO, seed, gx, gz, 2996)];
         if (D && D.coarse.length) ruleCandidate(out, corr, D.coarse, D.coarseMax, ax, az, h, gx, gz, r0, x0, z0, seed);
       }
     }
-    clusters(out, corr, cx, cz, seed);
+    if (CEN.isle === 0) clusters(out, corr, cx, cz, seed);
   }
+  // O02: no farmsteads / fences / cabins / turbines / power lines on islands
+  if (CEN.isle !== 0) return;
 
   // ── farmsteads (house + barn + yard fence + hay; B02 farmland: more of them, with a row of silos) ──
   const CD = mixed ? CDEFS[CEN.ba] : undefined;

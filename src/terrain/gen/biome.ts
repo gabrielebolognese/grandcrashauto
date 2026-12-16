@@ -154,6 +154,13 @@ export function shadeAt(ax: number, az: number, info: TerrainInfo, ny: number, c
     blend(PAL.seabed, sstep(0.2, 1.5, -h));
     blend(PAL.seabedDeep, sstep(3, 22, -h));
     if (ny < 0.72) blend(look.rockDark, 0.6);
+    // O02: island shallows (white lagoon sand around resorts / sandbars / islets, dark basalt round a volcano)
+    const isle = info.isle;
+    if (isle !== 0) {
+      const w = 1 - sstep(1, 16, -h);
+      if (isle === 2 || isle === 4) blend(isle === 2 ? ISLE_BASALT_BED : ISLE_ROCK_BED, w * 0.75);
+      else blend(ISLE_LAGOON, w * 0.85);
+    }
     biome = BIOME.ocean;
     surf = SURF.sand;
     return finish(jit, biome, surf, 0.05);
@@ -207,8 +214,9 @@ export function shadeAt(ax: number, az: number, info: TerrainInfo, ny: number, c
   }
   const steep = sstep(0.82, 0.62, ny);
 
-  // ── beaches + dunes (the dominant def's shore) ──
-  const sand = look.sand;
+  // ── beaches + dunes (the dominant def's shore; O02 islands bring their own: black volcanic sand, white coral) ──
+  const isle = info.isle;
+  const sand = isle === 0 ? look.sand : isle === 2 ? ISLE_BLACK_SAND : isle === 4 ? (look.sand ?? PAL.sand) : ISLE_WHITE_SAND;
   if (sand) {
     const sandW = (1 - sstep(14, 40, c + n.n(ax / 60, az / 60) * 9)) * (1 - info.cliff * sstep(0.65, 0.85, 1 - ny + 0.3)) * (h < 6 ? 1 : 0);
     if (info.dune > 0.05) {
@@ -222,7 +230,7 @@ export function shadeAt(ax: number, az: number, info: TerrainInfo, ny: number, c
     }
     if (sandW > 0.02) {
       blend(sand, sandW);
-      blend(look.wetSand, sandW * (1 - sstep(0.15, 0.9, h)));
+      blend(isle === 2 ? ISLE_BLACK_WET : isle === 0 || isle === 4 ? look.wetSand : ISLE_WHITE_WET, sandW * (1 - sstep(0.15, 0.9, h)));
       if (sandW > 0.5) {
         biome = BIOME.beach;
         surf = SURF.sand;
@@ -278,8 +286,65 @@ export function shadeAt(ax: number, az: number, info: TerrainInfo, ny: number, c
     if (vs > 0.5) surf = SURF.rock;
   }
 
+  // ── O02 islands: the type's own look over the def's land ──
+  if (isle !== 0 && carve === CARVE.none) {
+    const q = info.isleQ;
+    const k = info.isleK;
+    if (isle === 2) {
+      // volcanic: ash + basalt from the summit down to a green (biome) apron, oxidised rim, sulphur crater floor
+      const ash = sstep(0.93, 0.62, q + (n.n(ax / 90 + 3.3, az / 90 - 1.7) - 0.5) * 0.12);
+      if (ash > 0.01) {
+        blend(steep > 0.3 ? VOLC_ROCK : VOLC_ASH, ash);
+        // dark lava tongues down the gullies
+        if (n.n(ax / 55 - 7.1, az / 55 + 2.2) > 0.35) blend(ISLE_LAVA_OLD, ash * 0.7);
+        if (ash > 0.5) {
+          biome = BIOME.rock;
+          surf = SURF.rock;
+        }
+      }
+      if (k > 0.02) {
+        blend(ISLE_CRATER, k);
+        if (n.n(ax / 14 + 9.9, az / 14 - 4.4) > 0.3) blend(ISLE_SULPHUR, k * 0.85);
+      } else if (q < 0.3) blend(ISLE_RIM, (1 - sstep(0.12, 0.3, q)) * 0.45);
+    } else if (isle === 5) {
+      // resort: manicured lawns inside the beach ring, a pale prepared strip along the runway
+      const lawn = (1 - sstep(0.72, 0.84, q)) * (1 - steep);
+      if (lawn > 0.01) {
+        blend(ISLE_LAWN, lawn * 0.7);
+        if (lawn > 0.5) {
+          biome = BIOME.suburbs;
+          surf = SURF.grass;
+        }
+      }
+      if (k > 0.02) {
+        blend(ISLE_STRIP, k * 0.85);
+        if (k > 0.5) surf = SURF.gravel;
+      }
+    } else if (isle === 3) {
+      // sandbar: bleached crest, wet flanks
+      set(ISLE_WHITE_SAND);
+      blend(ISLE_WHITE_WET, 1 - sstep(0.15, 0.6, k));
+      biome = BIOME.beach;
+      surf = SURF.sand;
+    }
+  }
+
   return finish(jit, biome, surf, 0.11);
 }
+// O02 island palette (sRGB)
+const ISLE_BLACK_SAND: RGB = [62, 58, 60];
+const ISLE_BLACK_WET: RGB = [40, 38, 42];
+const ISLE_WHITE_SAND: RGB = [248, 238, 214];
+const ISLE_WHITE_WET: RGB = [222, 208, 178];
+const ISLE_LAGOON: RGB = [236, 226, 196];
+const ISLE_BASALT_BED: RGB = [70, 66, 70];
+const ISLE_ROCK_BED: RGB = [120, 112, 104];
+const ISLE_LAVA_OLD: RGB = [44, 38, 38];
+const ISLE_CRATER: RGB = [92, 64, 52];
+const ISLE_SULPHUR: RGB = [214, 196, 92];
+const ISLE_RIM: RGB = [128, 76, 58];
+const ISLE_LAWN: RGB = [118, 188, 92];
+const ISLE_STRIP: RGB = [196, 192, 182];
 const VOLC_ROCK: RGB = [58, 52, 50]; // T4 hook (E01)
 const VOLC_ASH: RGB = [104, 97, 92]; // T4 hook (E01)
 

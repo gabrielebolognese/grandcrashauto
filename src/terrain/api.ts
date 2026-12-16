@@ -159,6 +159,14 @@ declare module '../game/contracts' {
     clearModifiers?(): void;
     /** W06 Slice C: the live modifiers (ABSOLUTE), oldest first. */
     modifiers?(): import('./gen/mods').TerrainMod[];
+    /**
+     * O02: islands whose centre lies in an ABSOLUTE rectangle: records { key, type ('archipelago' | 'volcanic' |
+     * 'sandbar' | 'cliff' | 'resort'), name, ax, az (ABSOLUTE centre), R, peak (m above sea level; volcanic = the crater
+     * rim), craterR, rimY, floorY, … } (src/terrain/gen/islands.ts). Memoized per 4 km cell (~40 µs per new cell).
+     */
+    islandsInRect?(minX: number, minZ: number, maxX: number, maxZ: number, seed?: number): import('./gen/islands').Island[];
+    /** O02: the island on (or within `reach` m of the shore of) a LOCAL point, else null. */
+    islandAt?(x: number, z: number, reach?: number): import('./gen/islands').Island | null;
   }
 }
 

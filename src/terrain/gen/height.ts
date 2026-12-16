@@ -12,6 +12,7 @@ import { harbourDredge, resetHarbourCaches } from './harbour';
 import { resetForestSites } from './forestSites';
 import { resetVioletSites } from './violetSites';
 import { resetJungleSites } from './jungleSites';
+import { islandSample, newIsleHit, resetIslandCaches } from './islands';
 import { len2 } from '../../core/math';
 
 /**
@@ -73,12 +74,19 @@ export interface TerrainInfo {
   bt: number;
   bc: number;
   bu: number;
+  // ── O02: islands (gen/islands.ts) — the island whose surface makes this point (0 = none) ──
+  /** ISLE code (1 archipelago, 2 volcanic, 3 sandbar, 4 cliff, 5 resort), 0 = not an island. */
+  isle: number;
+  /** Normalised island radius (1 = its shoreline). */
+  isleQ: number;
+  /** Island extra 0..1: volcanic crater, resort runway strip, sandbar crest. */
+  isleK: number;
 }
 
 export function newInfo(): TerrainInfo {
   return {
     h: 0, coast: 0, cliff: 0, mtn: 0, flat: 0, city: 0, lake: NaN, lakeR: 9, zone: 0, dune: 0, relief: 0, river: 1e9, riverLevel: NaN,
-    cont: 0, valley: 1, wx: 0, wz: 0, hillAmp: 0, ba: 0, bb: 0, bt: 0, bc: 0, bu: 0,
+    cont: 0, valley: 1, wx: 0, wz: 0, hillAmp: 0, ba: 0, bb: 0, bt: 0, bc: 0, bu: 0, isle: 0, isleQ: 9, isleK: 0,
   };
 }
 
@@ -110,6 +118,9 @@ export class InfoGrid {
   readonly bc: Uint8Array;
   readonly bt: Float32Array;
   readonly bu: Float32Array;
+  readonly isle: Uint8Array;
+  readonly isleQ: Float32Array;
+  readonly isleK: Float32Array;
   constructor(readonly size: number) {
     const f = () => new Float32Array(size);
     this.coast = f();
@@ -134,6 +145,9 @@ export class InfoGrid {
     this.bc = new Uint8Array(size);
     this.bt = f();
     this.bu = f();
+    this.isle = new Uint8Array(size);
+    this.isleQ = f();
+    this.isleK = f();
   }
   private static cache = new Map<number, InfoGrid>();
   /** The shared grid of this size (valid until the next build of the same size on this thread). */
@@ -168,6 +182,9 @@ export class InfoGrid {
     this.bc[v] = s.bc;
     this.bt[v] = s.bt;
     this.bu[v] = s.bu;
+    this.isle[v] = s.isle;
+    this.isleQ[v] = s.isleQ;
+    this.isleK[v] = s.isleK;
   }
   /** Restores everything but `h` (the builders keep heights in their own grid). */
   load(v: number, s: TerrainInfo): void {
@@ -193,6 +210,9 @@ export class InfoGrid {
     s.bc = this.bc[v];
     s.bt = this.bt[v];
     s.bu = this.bu[v];
+    s.isle = this.isle[v];
+    s.isleQ = this.isleQ[v];
+    s.isleK = this.isleK[v];
   }
 }
 
@@ -335,6 +355,7 @@ export function baseHeight(ax: number, az: number, seed = CONFIG.game.seed): num
 const SEA = newSeaInfo();
 const RAW_SEA = newSeaInfo();
 const RIV = newRiverInfo();
+const ISH = newIsleHit();
 
 /** Signed inland distance to the nearest sea (m, < 0 offshore) — W01 geo.seaSigned(…).c. */
 export function coastDistance(ax: number, az: number, seed = CONFIG.game.seed): number {
@@ -530,6 +551,7 @@ export function resetHeightCaches(): void {
   resetForestSites(); // B03: lookouts / logging camps follow the forest
   resetVioletSites(); // B14-b: walkways / lodges / domes / arches / pillar gardens follow the violet forest
   resetJungleSites(); // B06-rope: rope bridges follow the jungle (its ravines are pure)
+  resetIslandCaches(); // O02: island types follow the ring / biome mapping and the seas
 }
 
 /** Lakes whose influence may touch the absolute rectangle. */
@@ -600,6 +622,9 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
   out.wx = ax;
   out.wz = az;
   out.hillAmp = 0;
+  out.isle = 0;
+  out.isleQ = 9;
+  out.isleK = 0;
   // W03: which biome(s) shape this point (all 0 while every def is the temperate default)
   mixInto(ax, az, seed, out);
 
@@ -707,6 +732,21 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
   if (zone > 0) {
     if (az > BEACH_START_Z) h = mix(h, cityBeach(ax, az), zone);
     else h = mix(h, mix(0.12, h, sstep(0, 170, SEA_WALL_Z - az)), zone);
+  }
+  // O02 · islands (gen/islands.ts): real terrain rising out of the sea (after the promenade seabed, which covers
+  // the whole sea column in front of the city). Its own shore distance (the nearest island shore when closer than the
+  // mainland's), cliffs and dunes let shading / scatter / the horizon ring see land.
+  if (c < -60) {
+    const ih = islandSample(ax, az, seed, ISH);
+    if (ISH.coast > out.coast) out.coast = ISH.coast;
+    if (ih > h) {
+      h = ih;
+      out.isle = ISH.code;
+      out.isleQ = ISH.q;
+      out.isleK = ISH.k;
+      out.cliff = ISH.cliff;
+      out.dune = ISH.dune;
+    }
   }
   // B01: the Lake City waterfront's dredged basins (harbour 14 m, marina 4 m, ferry channel 9 m); sea points only
   if (c < -5) {
