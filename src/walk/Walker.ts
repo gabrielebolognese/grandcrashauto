@@ -11,6 +11,7 @@ import type { AvatarHandle, GameContext, IWalker } from '../game/contracts';
 import type { PlaneCabin, PlaneTypeId, PlaneVisual, TrackedPlane } from '../plane/types';
 import { FpHand } from './FpHand';
 import { CabinPeople } from './Cabin';
+import { deckHeightAt } from '../terrain/decks'; // T3 hook (B14-b): walkable structure decks
 
 type Mode = 'off' | 'cabin' | 'fall' | 'ground';
 const G = 9.81;
@@ -398,6 +399,13 @@ export class Walker implements IWalker {
       } catch {
         /* ignore */
       }
+    }
+    // T3 hook (B14-b): tree-top walkways, ramps, rope bridges, lodge decks (src/terrain/decks.ts): the highest deck
+    // under the feet (≤ 0.7 m above them) wins over the ground and the water
+    const dk = deckHeightAt(x, z, this.wp.y + 0.7);
+    if (dk > g && (w === null || dk > w - 0.2)) {
+      this.inWater = false;
+      return dk;
     }
     this.inWater = w !== null && w > g + 0.3;
     return this.inWater ? (w as number) - 1.15 : g; // wading / swimming: chest deep

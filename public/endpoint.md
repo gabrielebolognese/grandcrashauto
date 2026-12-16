@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 369 · 2026-12-16
+Endpoint version: 370 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -692,6 +692,36 @@ Filmable scenes:
 - **Lookout down**: `day; biome go forest; lookouts go; wait 2; lookouts fell; wait 6`.
 - **Burning lane**: `time 20:30; weather clear; biome go forest agl 60; fly jumbo agl 25 speed 95 heading 330; wait 4; dive; wait 20`.
 - **Crown fire at night**: `time 21:30; weather clear; biome go forest; lookouts go; forest fire 220; cam director; wait 40` (the fire runs at the tower: it chars, buckles and falls against the glow).
+
+### B14-b · Violet forest structures
+
+What it is: **built places inside the violet forest (ring 2, ~120 km north-east)**, generated with the world (same
+seed, same places), standing in clearings of the woods and streamed in around you while you are in or near the forest.
+
+- **Lantern Walk (tree-top walkway)**: in about half of the Lantern Groves, a hub lantern tree (deck 22 m up, a
+  crow's nest 6 m above it, a canopy of glowing crowns) and up to 5 ring trees (decks 11–24 m up) joined by
+  **verlet rope bridges** 25–45 m long (ring neighbours + 3 spokes to the hub). A **spiral plank ramp** winds 1.25
+  turns up the first ring tree: **drive a car up it and across the bridges**: they sag into a V under the car and
+  swing in the wind; on foot every step bobs the planks. **Shoot a rope** (any gun, within ~1 m of a side rope or its
+  handrail) and that side lets go: the deck flips and hangs from the other rope; **blast a bridge** and its planks
+  blow out, both ropes gone and the two halves swing down against the trunks (cars ride them down). Gold **lantern
+  pods** hang along every handrail and under the decks: shoot, blast or fly through one and it pops like the forest's
+  bloom pods, sets off its neighbours and the lantern trees of the grove around (a crackling chain across the canopy).
+
+No new keys: Tab → Teleport → Places → **Lantern Walk** (pad GOD → Teleport → Places, phone ☰ GOD → Teleport →
+Places).
+
+| Command | Example / what it prints |
+|---|---|
+| `walkway` | `🌉 nearest Lantern Walk walkway.51_-47: 2.3 km NE · at 133120 -121890 · 🌉 Lantern Walk 51_-47: 6 trees, 8 rope bridges (0 broken), spiral ramp, pods 70/70` |
+| `walkway go` | your car 16 m before the foot of the spiral ramp, facing it (drive up: ~20 % grade, then across the bridges) |
+| `walkway walk` | on foot on the hub deck, 22 m up in the lantern canopy |
+| `walkway cut` · `walkway cut left` | snaps the bridge nearest to you: both ropes (it swings down) or one rope (the deck flips and hangs) |
+| `walkway pods` | the walkway lantern nearest to you pops: the chain runs along the bridges and into the grove |
+
+Filmable scene: "The walkway comes down" — `time 21:30; walkway walk; wait 4; walkway pods; wait 5; walkway cut;
+cam orbit` (the lanterns crackle off one after another along the bridges in the dark, then a bridge snaps and its two
+halves swing down through the glowing canopy). `gca.json().features.violet.structures` lists what stands around you.
 
 ### B14 · Violet forest
 
@@ -5072,6 +5102,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v370 · 2026-12-16:** Lantern groves in the violet forest now hold a tree-top walkway: glowing lantern trees with decks 11-24 m up, joined by swaying verlet rope bridges and a spiral ramp you can drive up. Shoot a rope and the bridge flips or swings down; the lanterns pop in chains. Teleport > Places > Lantern Walk, or walkway go / walkway walk / walkway cut.
 
 - **v369 · 2026-12-16:** Ships now flood compartment by compartment: a hole lists her toward the damage, the bow settles, the hull groans and snaps in two (slow-mo + break camera), the stern stands up and slides under, big hulls leave a whirlpool and a boiler blast, holed tankers set the sea on fire. At a ship's helm: X engine room, 2 scuttle, 3 split, 4 abandon ship (phone: SINK; pad D-pad up); or 'ship scuttle liner'.
 

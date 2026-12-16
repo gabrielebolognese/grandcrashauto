@@ -9,9 +9,12 @@ import { MODEL_COUNT, modelIndex, ST, ST_MAT, type ScatterData } from './scatter
 import { farmMaskW, ORCHARD, orchardField, TEMPERATE_SCATTER } from './temperate';
 import { len2 } from '../../core/math';
 import { installForestSites } from './forestSitesSampler';
+import { installVioletSites } from './violetSitesSampler';
 
 // B03: the forest def's masks keep its lookout clearings / logging camps free (gen/forestSites.ts needs a sampler)
 installForestSites();
+// B14-b: the violet def's masks keep its walkways / lodges / domes / arches / pillar gardens clear (gen/violetSites.ts)
+installVioletSites();
 
 /**
  * Seeded scatter for one 128 m chunk (runs in a worker): trees, bushes, rocks, fences, farmsteads, suburb houses,

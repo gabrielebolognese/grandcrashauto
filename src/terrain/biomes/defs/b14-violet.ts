@@ -2,6 +2,7 @@ import { BIOME, SURF } from '../../gen/codes';
 import { mix, sstep } from '../../gen/noise';
 import { temperateHeightWith } from '../../gen/temperate';
 import { GLOW, groveAt, PILLAR, pillarAt, VIOLET, violetCanopy, violetPetals, violetVeil } from '../../gen/violet';
+import { violetClear } from '../../gen/violetSites';
 import { registerGiantModel, type GiantModel, type GiantPart } from '../../giants/models';
 import { defineBiome } from '../define';
 import type { GenSample, ShadeIn, ShadeOut } from '../types';
@@ -109,7 +110,7 @@ function violetShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
 let mX = NaN;
 let mZ = NaN;
 let mH = NaN;
-const M = { can: 0, veil: 0, grove: 0, stone: 0 };
+const M = { can: 0, veil: 0, grove: 0, stone: 0, clear: 1 };
 function fields(g: GenSample, h: number): typeof M {
   if (g.ax === mX && g.az === mZ && h === mH) return M;
   mX = g.ax;
@@ -120,27 +121,29 @@ function fields(g: GenSample, h: number): typeof M {
   M.grove = groveAt(g.ax, g.az, g.seed);
   pillarAt(g.ax, g.az, g.seed, g.n);
   M.stone = PILLAR.stone;
+  // B14-b: walkways, lodges, domes, arches and pillar gardens stand in clearings (gen/violetSites.ts)
+  M.clear = violetClear(g.ax, g.az, g.seed);
   return M;
 }
 const treeMask = (g: GenSample, h: number) => {
   const F = fields(g, h);
-  return F.can * (1 - 0.75 * F.veil) * (1 - 0.7 * F.grove) * (1 - F.stone);
+  return F.can * (1 - 0.75 * F.veil) * (1 - 0.7 * F.grove) * (1 - F.stone) * F.clear;
 };
 const veilMask = (g: GenSample, h: number) => {
   const F = fields(g, h);
-  return (0.25 + 0.75 * F.can) * F.veil * (1 - F.stone);
+  return (0.25 + 0.75 * F.can) * F.veil * (1 - F.stone) * F.clear;
 };
 const lanternMask = (g: GenSample, h: number) => {
   const F = fields(g, h);
-  return (0.06 + 0.94 * F.grove) * (1 - F.stone);
+  return (0.06 + 0.94 * F.grove) * (1 - F.stone) * F.clear;
 };
 const tuftMask = (g: GenSample, h: number) => {
   const F = fields(g, h);
-  return (0.3 + 0.7 * (1 - 0.6 * F.can)) * (1 - F.stone);
+  return (0.3 + 0.7 * (1 - 0.6 * F.can)) * (1 - F.stone) * F.clear;
 };
 const rockMask = (g: GenSample, h: number, ny: number) => {
   const F = fields(g, h);
-  return 0.25 + 2.2 * F.stone + 0.5 * sstep(0.95, 0.8, ny);
+  return (0.25 + 2.2 * F.stone + 0.5 * sstep(0.95, 0.8, ny)) * F.clear;
 };
 
 // instance tints: pinkish (glow pink) and bluish (glow cyan) violets — material.ts picks the glow by the tint's hue

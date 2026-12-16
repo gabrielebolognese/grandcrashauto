@@ -10,6 +10,7 @@ import { PAD_HOOK } from '../../features/airports/padHook'; // T5 hook (S02)
 import { lakeCityDredge } from '../../features/biome-lakecity/gen'; // B01: dredged harbour / marina / ferry channel
 import { harbourDredge, resetHarbourCaches } from './harbour';
 import { resetForestSites } from './forestSites';
+import { resetVioletSites } from './violetSites';
 import { len2 } from '../../core/math';
 
 /**
@@ -526,6 +527,7 @@ export function resetHeightCaches(): void {
   resetGeoCaches(); // W03-b: a forced biome may change the seas
   resetHarbourCaches(); // O01: harbour sites follow the seas
   resetForestSites(); // B03: lookouts / logging camps follow the forest
+  resetVioletSites(); // B14-b: walkways / lodges / domes / arches / pillar gardens follow the violet forest
 }
 
 /** Lakes whose influence may touch the absolute rectangle. */

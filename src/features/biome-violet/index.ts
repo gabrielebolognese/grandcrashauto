@@ -21,9 +21,15 @@ import { sampleBiome } from '../../terrain/gen/field';
 import { grovesNear, type GroveSite } from '../../terrain/gen/violet';
 import { lakesNear, type WaterBody } from '../../terrain/gen/water';
 import type { ScatterBreak } from '../../terrain/Scatter';
+import { installVioletSites } from '../../terrain/gen/violetSitesSampler';
+import type { VioletSiteKind, VioletSiteRef, WalkwaySite } from '../../terrain/gen/violetSites';
 import { CFG } from './config';
 import { LANTERN, Pods } from './pods';
 import { PollenTrail } from './pollenTrail';
+import { disposeVioletMaterials, warmVioletMaterials } from './structures/kit';
+import { VioletStreamer } from './structures/streamer';
+import type { VStructure } from './structures/types';
+import { Walkway, walkwayDriveIn, walkwayHubSpot } from './structures/walkway';
 
 const NAME = 'violet';
 /** Scatter models of the violet forest (`${biomeKey}.${model}`): their breaks stir up glowing pollen. */
@@ -36,6 +42,17 @@ class Violet implements FeatureSystem {
   readonly name = NAME;
   readonly trail: PollenTrail;
   readonly pods: Pods;
+  /** B14-b: walkways, lodges, domes, arches, pillar gardens (structures/*). */
+  readonly structures: VioletStreamer;
+  /** Player touch state (LOCAL last focus, speed m/s). */
+  private touchLast = new THREE.Vector3();
+  private touchHas = false;
+  private rayO = new THREE.Vector3();
+  private rayD = new THREE.Vector3();
+  private readonly rayEach = (s: VStructure) => s.ray?.(this.rayO, this.rayD);
+  private touchSpeed = 0;
+  private touchMass = 0;
+  private readonly touchEach = (s: VStructure) => s.touch?.(this.touchLast, this.touchSpeed, this.touchMass);
   private offs: (() => void)[] = [];
   private built = false;
   /** The violet forest is within 3 km of the camera (checked every second). */
@@ -56,11 +73,15 @@ class Violet implements FeatureSystem {
   constructor(private ctx: GameContext) {
     this.trail = new PollenTrail(ctx);
     this.pods = new Pods(ctx, this.trail);
+    this.structures = new VioletStreamer(ctx);
   }
 
   init(): void {
     const ctx = this.ctx;
     ctx.engine.scene.add(this.trail.mesh);
+    installVioletSites();
+    const St = this.structures;
+    St.register('walkway', (ref) => new Walkway(ctx, ref.site as WalkwaySite, this.pods));
     const T = ctx.terrain;
     for (const m of MODELS) T?.scatterIntercept?.(m, (b) => this.onBreak(b));
     const ev = ctx.events;
@@ -69,11 +90,15 @@ class Violet implements FeatureSystem {
         this.pods.originShift(delta.x, delta.z);
         this.last.x -= delta.x;
         this.last.z -= delta.z;
+        this.touchLast.x -= delta.x;
+        this.touchLast.z -= delta.z;
+        this.structures.shift(delta.x, delta.z);
       }),
       ev.on('damage.restored', (e) => {
         if (e.near) return; // a partial restore (one chain site) is not ours
         this.pods.clear();
         this.trail.clear();
+        this.structures.restore();
       }),
       ev.on('damage.hit', ({ input }) => {
         if (!this.active || input.source === 'violet.pod') return;
@@ -88,6 +113,11 @@ class Violet implements FeatureSystem {
       }),
       ev.on('weaponFired', (e) => {
         if (this.active) this.pods.ray(e.position, e.dir);
+        if (this.structures.live.size) {
+          this.rayO.copy(e.position);
+          this.rayD.copy(e.dir);
+          this.structures.forEachBuilt(this.rayEach);
+        }
       }),
     );
     this.built = true;
@@ -95,6 +125,7 @@ class Violet implements FeatureSystem {
 
   warmup(): void {
     warmMaterials(this.ctx, [this.trail.warmEntry()]);
+    warmVioletMaterials(this.ctx);
   }
 
   /** A violet scatter thing breaks (blast, ram, plane, bolt): glowing pollen bursts from its crown; lanterns go off. */
@@ -132,6 +163,29 @@ class Violet implements FeatureSystem {
     else this.hasLast = false;
     if (this.pendingPods) this.tryPendingPods(dt);
     this.trail.update(dt);
+    this.structures.update(dt);
+    if (this.structures.live.size && dt > 0) this.touchStructures(dt);
+    else this.touchHas = false;
+  }
+
+  fixedUpdate(dt: number): void {
+    if (this.built) this.structures.fixedUpdate(dt);
+  }
+
+  /** The player's weight on the rope bridges, pods brushed off in passing (every built structure). */
+  private touchStructures(dt: number): void {
+    const f = this.here();
+    if (!this.touchHas) {
+      this.touchLast.copy(f);
+      this.touchHas = true;
+      return;
+    }
+    const d = f.distanceTo(this.touchLast);
+    this.touchSpeed = d > 250 ? 0 : d / dt;
+    const mode = this.ctx.control?.active?.mode ?? this.ctx.game.mode;
+    this.touchMass = mode === 'car' ? CFG.structures.carMass : mode === 'foot' ? CFG.structures.footMass : 0;
+    this.touchLast.copy(f);
+    this.structures.forEachBuilt(this.touchEach);
   }
 
   /** The player body paints the night air; it also brushes pods off the lantern trees. */
@@ -232,8 +286,10 @@ class Violet implements FeatureSystem {
     for (const f of this.offs) f();
     this.offs.length = 0;
     for (const m of MODELS) this.ctx.terrain?.scatterIntercept?.(m, null);
+    this.structures.dispose();
     this.trail.dispose();
     this.pods.clear();
+    disposeVioletMaterials();
     this.built = false;
   }
 }
@@ -378,6 +434,91 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+// ─────────────────────────────── B14-b · structures: walkway, lodge, dome, arch, pillar garden ───────────────────────────────
+
+const STRUCT_NAMES: Record<VioletSiteKind, string> = { walkway: 'Lantern Walk', lodge: 'Glass Lodge', dome: 'Pollen Dome', arch: 'Lavender Arch', garden: 'Pillar Garden' };
+const STRUCT_ICONS: Record<VioletSiteKind, string> = { walkway: '🌉', lodge: '🏡', dome: '🔮', arch: '🌈', garden: '🗿' };
+
+/** The nearest site of a kind: around the player (in / near the violet woods) or around the nearest violet site. */
+function nearestStructure(ctx: GameContext, kind: VioletSiteKind): { ref: VioletSiteRef; far: boolean } | null {
+  if (!sys) return null;
+  const p = playerAbs(ctx);
+  let ox = p.x;
+  let oz = p.z;
+  let far = false;
+  if (!violetDominant(p.x, p.z) && (ctx.terrain?.biomeWeightNear?.(NAME, 6000) ?? 0) <= 0) {
+    const s = ctx.terrain?.findBiome?.(NAME, p.x, p.z);
+    if (!s) return null;
+    ox = s.ax;
+    oz = s.az;
+    far = true;
+  }
+  for (const r of [5000, 11000, 20000]) {
+    const ref = sys.structures.nearestSite(kind, ox, oz, r);
+    if (ref) return { ref, far };
+  }
+  return null;
+}
+
+/** The built structure of a site (after `expect` it builds during the teleport fade). */
+function builtOf<T extends VStructure>(ref: VioletSiteRef): T | null {
+  return (sys?.structures.get(ref.key) as T | null) ?? null;
+}
+
+function structureLine(ctx: GameContext, kind: VioletSiteKind): string {
+  const n = nearestStructure(ctx, kind);
+  if (!n) return `${STRUCT_ICONS[kind]} no ${STRUCT_NAMES[kind]} found (the violet forest is ring 2, ~120 km north-east: biome go violet first)`;
+  const p = playerAbs(ctx);
+  const d = len2(n.ref.x - p.x, n.ref.z - p.z);
+  const b = builtOf(n.ref);
+  return `${STRUCT_ICONS[kind]} nearest ${STRUCT_NAMES[kind]} ${n.ref.key}: ${km(d)} ${compass(n.ref.x - p.x, n.ref.z - p.z)} · at ${Math.round(n.ref.x)} ${Math.round(n.ref.z)}${b ? ` · ${b.info()}` : ' · (builds within view)'}`;
+}
+
+registerAgentCommand(
+  'walkway',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the violet module is not running';
+    const sub = args[0] ?? '';
+    if (sub === '' || sub === 'info') return structureLine(ctx, 'walkway');
+    const n = nearestStructure(ctx, 'walkway');
+    if (!n) return 'error: no Lantern Walk found (biome go violet first)';
+    const site = n.ref.site as WalkwaySite;
+    if (sub === 'go' || sub === 'drive') {
+      const a = walkwayDriveIn(site);
+      S.structures.expect(n.ref);
+      if (!a) return ctx.commands.exec(`teleport at ${Math.round(site.x + 70)} ${Math.round(site.z + 70)} agl 30 heading 315`);
+      if (ctx.control?.active?.mode !== 'car') ctx.commands.exec('become car');
+      const res = ctx.commands.exec(`teleport at ${a.x.toFixed(1)} ${a.z.toFixed(1)} agl 0.6 heading ${Math.round(a.heading)}`);
+      if (res.startsWith('error')) return res;
+      return `🌉 Lantern Walk ${site.key}: your car faces the spiral ramp up the first tree (deck ~15 m up) · gas: up the ramp, then across the rope bridges (they sag under the car) · walkway cut = snap the bridge you are nearest to`;
+    }
+    if (sub === 'walk' || sub === 'foot') {
+      const a = walkwayHubSpot(site);
+      S.structures.expect(n.ref);
+      if (ctx.control?.active?.mode !== 'foot') ctx.commands.exec('become foot');
+      const res = ctx.commands.exec(`teleport at ${a.x.toFixed(1)} ${a.z.toFixed(1)} agl ${a.agl.toFixed(1)} heading 0`);
+      if (res.startsWith('error')) return res;
+      return `🌉 Lantern Walk ${site.key}: on foot on the hub deck, 22 m up in the lantern canopy · walk the rope bridges (they bob under every step), climb to the crow's nest · time 22:00 for the glow`;
+    }
+    const w = builtOf<Walkway>(n.ref);
+    if (!w) return 'error: the Lantern Walk is not built yet (walkway go first, then wait a second)';
+    if (sub === 'cut') {
+      const side = args[1] === 'left' || args[1] === 'right' ? args[1] : 'both';
+      const r = w.cutNearest(S.here(), side);
+      return r ? `✂️ the rope bridge nearest to you snaps (${side === 'both' ? 'both ropes' : `${side} rope`}, ${r}): it swings down against the trunks` : 'error: every bridge is already down (Tab → World → Restore destruction)';
+    }
+    if (sub === 'pods') {
+      const f = S.here();
+      const i = w.popPodNear(f);
+      return i ? '🎆 the walkway lanterns go off: each pod sets off its neighbours and the lantern trees around' : 'error: no lantern pod left on the walkway';
+    }
+    return 'error: walkway [go|walk|cut [left|right]|pods]';
+  },
+  'walkway [go|walk|cut [left|right]|pods] · the tree-top Lantern Walk of the violet forest (a hub lantern tree + ring trees with decks 11–24 m up, verlet rope bridges, a spiral ramp): distance / state · go = car at the foot of the spiral ramp (drive up and across the bridges: they sag under the car) · walk = on foot on the hub deck · cut = snap the nearest bridge (left / right = one rope: the deck flips and hangs) · pods = set off the walkway lanterns',
+  { feature: NAME },
+);
+
 registerAgentState(NAME, (ctx) => ({
   active: sys?.active ?? false,
   night: +GLOBAL_UNIFORMS.uNight.value.toFixed(2),
@@ -390,6 +531,8 @@ registerAgentState(NAME, (ctx) => ({
   sparks: sys?.trail.stats.sparks ?? 0,
   trail: sys?.stats.trailMotes ?? 0,
   weight: +(ctx.terrain?.biomeWeightNear?.(NAME, 3000) ?? 0).toFixed(2),
+  // B14-b: the structures standing around you (keys: walkway.<cell>, lodge.<cell>, dome.<cell>, arch.<cell>, garden.<cell>)
+  structures: sys ? { live: sys.structures.stats.live, built: sys.structures.stats.built, keys: Array.from(sys.structures.live.keys()) } : null,
 }));
 
 // ─────────────────────────────── Teleport → places ───────────────────────────────
@@ -419,6 +562,52 @@ registerPlace(
     { feature: NAME },
   ),
 );
+
+// B14-b places: the nearest walkway / lodge / dome / arch / garden (searched only in or near the violet woods: the
+// Teleport menu stays cheap anywhere; far away it lists what was found last time)
+let structCache: { x: number; z: number; t: number; refs: { kind: VioletSiteKind; ref: VioletSiteRef }[] } | null = null;
+registerPlace(
+  Object.assign(
+    (ctx: GameContext): PlaceDef[] => {
+      if (!sys || !ctx.origin) return [];
+      const p = playerAbs(ctx);
+      const now = performance.now();
+      const c = structCache;
+      const near = (ctx.terrain?.biomeWeightNear?.(NAME, 6000) ?? 0) > 0;
+      if (near && (!c || len2(c.x - p.x, c.z - p.z) > 3000 || now - c.t > 120000)) {
+        const refs: { kind: VioletSiteKind; ref: VioletSiteRef }[] = [];
+        for (const kind of ['walkway', 'lodge', 'dome', 'arch', 'garden'] as VioletSiteKind[]) {
+          const ref = sys.structures.nearestSite(kind, p.x, p.z, kind === 'arch' ? 16000 : 9000);
+          if (ref) refs.push({ kind, ref });
+        }
+        structCache = { x: p.x, z: p.z, t: now, refs };
+      }
+      const out: PlaceDef[] = [];
+      for (const { kind, ref } of structCache?.refs ?? []) {
+        if (kind === 'walkway') {
+          const a = walkwayDriveIn(ref.site as WalkwaySite);
+          if (a) out.push({ id: 'violet.walkway', name: 'Lantern Walk', icon: '🌉', category: 'site', feature: NAME, ax: a.x, az: a.z, ring: 2, blurb: 'tree-top walkway: drive up the spiral ramp and across the rope bridges (walkway cut snaps one)', arrive: { agl: 0.6, heading: Math.round(a.heading) } });
+        }
+      }
+      return out;
+    },
+    { feature: NAME },
+  ),
+);
+
+registerCodex({
+  id: 'B14-b',
+  title: 'Violet forest structures',
+  pitch: 'A tree-top walkway of rope bridges in the lantern canopy: drive across it, then cut the ropes.',
+  category: 'Biomes',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys: Tab → Teleport → Places → Lantern Walk puts your car at the foot of a spiral ramp winding up a lantern tree; drive up and across the sagging rope bridges (or walk them on foot). Shoot a rope (left mouse / J) and that side lets go; blast a bridge and its planks blow out and the halves swing down. The lanterns along the handrails pop like the forest\'s bloom pods.',
+    pad: 'No new buttons: GOD → Teleport → Places → Lantern Walk, then FIRE at the ropes.',
+    phone: 'No new buttons: ☰ GOD → Teleport → Places → Lantern Walk, then FIRE at the ropes.',
+  },
+  tryIt: 'time 21:30; walkway walk; wait 4; walkway pods; wait 5; walkway cut',
+});
 
 registerCodex({
   id: 'B14',

@@ -312,6 +312,38 @@ export class Pods {
     }
   }
 
+  /**
+   * B14-b · a STRUCTURE pod (walkway lanterns, lodge / dome lamps) popped at a LOCAL point: the same firework (sparks,
+   * pollen puff, rate-limited neon flash + boom, the 6 m D01 blast) and the lantern trees within reach follow (one
+   * chain per call when `chain` is 0, else that chain). Returns the chain id.
+   */
+  firework(x: number, y: number, z: number, chain = 0, camera = false): number {
+    const ctx = this.ctx;
+    const P = CFG.pods;
+    this.stats.pops++;
+    _p.set(x, y, z);
+    this.trail.sparks(x, y, z, P.sparks, 12);
+    this.trail.burst(x, y, z, 6, 1.5, 2.5);
+    if (this.blastTokens >= 1 && ctx.fx.blast) {
+      this.blastTokens -= 1;
+      ctx.fx.blast({ position: _p, tier: 'small', fireball: 1.3, radius: P.radius, style: 'neon', damage: false, legacy: false, shock: false, chunks: false, fires: false, camera, sound: true, source: 'violet.pod' });
+    }
+    ctx.damage?.apply({ position: _p, radius: P.radius, impulse: P.impulse, kind: 'explosion', source: 'violet.pod' });
+    const id = chain || this.newChain();
+    const T = ctx.terrain;
+    if (!T?.scatterNear) return id;
+    const n = T.scatterNear(LANTERN, _p, P.neighbour, NEAR, 16);
+    for (let k = 0; k < n; k++) {
+      const o = k * 5;
+      const key = this.keyOf(NEAR[o], NEAR[o + 2]);
+      const s2 = this.trees.get(key);
+      if (s2 && (s2.popped | s2.queued) !== 0) continue;
+      const D = P.delay;
+      this.queueTree(NEAR[o], NEAR[o + 1], NEAR[o + 2], NEAR[o + 3], NEAR[o + 4], x, y, z, D[0] + (D[1] - D[0]) * Math.random(), id);
+    }
+    return id;
+  }
+
   /** Floating origin: queued pods are LOCAL. */
   originShift(dx: number, dz: number): void {
     for (let k = 0; k < this.nPending; k++) {
