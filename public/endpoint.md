@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 189 · 2026-12-16
+Endpoint version: 190 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2767,6 +2767,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v190 · 2026-12-16:** Lane notes for the Neon realm (no game change).
 
 - **v189 · 2026-12-16:** The Neon realm's pyramids, arches and rings stream in with smaller GPU uploads, and a jumbo shattering a pyramid no longer interrupts the damage system mid-hit. No new controls.
 

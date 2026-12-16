@@ -175,6 +175,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     D01 debris slabs. `sticks.ts`: GPU-ballistic pool (anchor-relative). `whales.ts`: one instanced LineSegments.
     `trails.ts`, `fences.ts` (road graph, snap = sticks + sparks + E03 `arc` + F05 zap sfx), `burn.ts`, `glitch.ts`
     (overlay + F01 `kit.haze.punch` duck-typed), `beat.ts`.
+  - Fly-throughs: rings (plane-side flip inside the hoop), arches + the Sun Gate (flare = instance colours held
+    white, restored by the next rebuild), the Lightwell (white-out + glitch, 3 s cooldown). Ring Road arrival:
+    `neon.ringRoad` place sets `ay` (deck + 5 m); kit + realm rescan for 4 frames after any >400 m focus jump so the
+    deck colliders exist before the car lands. D01 `onDestroyed` → shatter in a microtask (never inside D01's loop).
+  - The one B23 smoke run (`--params biome=neon --seconds 6`, slice 1 only): no page / shader errors (terrain grid
+    branch, sky adapter, retro sun, drop path). It showed the muddy pink→green sky lerp (fixed: hue at the base
+    luminance) and far too dense pylons (now 0.14/ha). Slices 2–4 shaders are unverified in a browser.
   - Commands `neon district drop pyramid whale`; places `neon.district.*`, `neon.grandPyramid|sunGate|lightwell|ringRoad`;
     `findTarget` / `towers.aimAt` wrapped on the first update (after the wonders' wrap); Codex B23; fragment B23.md.
   - Hooks in other lanes' files: Environment.ts (`skyHook`, `rainHook`), material.ts (grid branch + uniforms),
