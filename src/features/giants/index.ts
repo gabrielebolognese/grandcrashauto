@@ -51,8 +51,10 @@ class GiantsFeature implements FeatureSystem {
   init(): void {
     this.wrap();
   }
-  update(): void {
+  update(dt: number): void {
     if (!this.wrapped) this.wrap();
+    // W04-b: D03 (feature collapse, order −5) wrote this frame's segment poses before us: draw them now (no lag)
+    this.ctx.terrain?.giants?.syncSegments(dt);
   }
 
   /**
@@ -126,7 +128,7 @@ function giantsCmd(args: string[], _raw: string, ctx: GameContext): string {
   const list = G.list(n, p.x, p.z);
   const S = G.stats;
   const head = `giants: ${S.sites} known within the horizon (${km(ctx.terrain?.horizon ?? 0)}) · drawn near ${S.near} / mid ${S.mid} / far ${S.far} · glow ${S.glow} · colliders ${S.colliders} · falling ${S.falling} · down ${S.fallen}`;
-  if (!list.length) return `${head}\nnone within the horizon here: they live in the far rings (titans 300 km+, mushrooms / crystals 120 km+, granite sentinels in the alps 40 km+ north). Try "biome go titans", "biome go alpine", "horizon 90".`;
+  if (!list.length) return `${head}\nnone within the horizon here: they live in the far rings (mushrooms / crystals 120 km+, neon titans / bone giants / monoliths 300 km+, granite sentinels in the alps 40 km+ north; titan trees are the titans biome's own). Try "biome go mushrooms", "biome go alpine", "horizon 90".`;
   return [head, ...list.map(line)].join('\n');
 }
 
@@ -148,8 +150,9 @@ function giantCmd(args: string[], _raw: string, ctx: GameContext): string {
       return `error: no standing giant "${id}" within the horizon (giants lists them)`;
     }
     const dir = d ? (args[2] ?? '').toUpperCase() : 'away from you';
-    const secs = g.height > 1500 ? '~30 s' : g.height > 500 ? '~20 s' : '~12 s';
-    return `🪓 ${nameOf(g)} ${g.id} (${km(g.height)}, ${km(g.distance)} ${compass(g.bearing)}) is going down ${dir}: ${secs} of fall, then impact. Anything in its path goes too (dominoes).`;
+    // W04-b: D03's hinged topple (the notch blows out, the trunk drops onto the stump, then goes over)
+    const secs = `~${Math.max(5, Math.round(0.36 * Math.sqrt(g.height)))} s`;
+    return `🪓 ${nameOf(g)} ${g.id} (${km(g.height)}, ${km(g.distance)} ${compass(g.bearing)}) is going down ${dir}: the notch blows out, the trunk drops onto its stump and goes over, ${secs} of fall (tall ones break the sound barrier at the tip), then impact. Anything in its path goes too (dominoes).`;
   }
   if (sub === 'go' || sub === 'goto' || sub === 'tp' || sub === 'teleport' || sub === 'view') {
     const g = G.get(args[1] ?? 'nearest', p.x, p.z);
@@ -206,7 +209,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
 registerCodex({
   id: 'W04',
   title: 'Giants on the horizon',
-  pitch: 'If you can see it, you can fly to it and bring it down. The world now reaches 30–90 km: a horizon ring carries the land and its seas to the edge of the sky, the air thickens in the colour of the biome you are in, and everything big out there is real: 3 km titan trees with a city glittering in the canopy, giant mushrooms, crystal colossi, bone giants, granite needles in the alps, icebergs, monoliths. Hit one hard enough (bombs, missiles, a jumbo) and it falls for half a minute, crushes what it lands on and knocks over the next giant in its path: giant dominoes.',
+  pitch: 'If you can see it, you can fly to it and bring it down. The world now reaches 30–90 km: a horizon ring carries the land and its seas to the edge of the sky, the air thickens in the colour of the biome you are in, and everything big out there is real: 3 km titan trees with a city glittering in the canopy, giant mushrooms, crystal colossi, bone giants, granite needles in the alps, icebergs, monoliths. Hit one hard enough (bombs, missiles, a jumbo) and it comes down through the structural collapse: blow out the base and the trunk drops onto its stump and hinges over, the tip of a tall one breaking the sound barrier; hit it higher and it breaks there. The pieces stay where they land, crushing what they hit, and the falling trunk knocks over the next giant in its path: giant dominoes.',
   category: 'World',
   feature: NAME,
   controls: {
@@ -214,7 +217,7 @@ registerCodex({
     pad: 'No new buttons · GOD → Teleport → Places → a giant',
     phone: 'No new buttons · ☰ GOD → Teleport → Places → a giant',
   },
-  tryIt: 'day; weather clear; biome go titans agl 900; wait 3; giant fell nearest e',
+  tryIt: 'day; weather clear; biome go mushrooms agl 300; wait 3; giant fell nearest e',
 });
 
 registerAgentState(NAME, (ctx) => {

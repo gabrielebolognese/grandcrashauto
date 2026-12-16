@@ -3,14 +3,15 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { G, groups, RAPIER as R } from '../../core/Physics';
 import { warmMaterials } from '../../core/warm';
-import type { DamageHit, DestructibleHandle } from '../../features/damage/types';
+import type { DamageHit, DamageMaterial, DestructibleHandle } from '../../features/damage/types';
+import type { LinkDef, SegmentDef, StructureHandle } from '../../features/collapse/types';
 import type { GameContext } from '../../game/contracts';
-import { createGiantGlowMaterial, createGiantMaterial, type GiantBandUniforms } from '../material';
+import { createGiantDepthMaterial, createGiantGlowMaterial, createGiantMaterial, type GiantBandUniforms } from '../material';
 import { KEY_GIANTS, type WorkerPool } from '../WorkerPool';
 import { buildGiantGeometry, giantShapes, type GiantShape } from './build';
 import { FALL_SAMPLES, groundAlong, newFall, stepFall, type Fall } from './fell';
 import { GREC, giantRules, giantsAround, giantSite, type GiantRuleRef, type GiantsBlock } from './gen';
-import { GIANT_MODELS, type GiantModel } from './models';
+import { columnOf, GIANT_MODELS, type GiantColumn, type GiantModel } from './models';
 import { newInfo, sampleTerrain } from '../gen/height';
 
 const INFO = newInfo();
@@ -22,9 +23,11 @@ const INFO = newInfo();
  * far ≤ the horizon (≤ 600-tri silhouette, capped 60 / 150 / 300 nearest-and-biggest first); 300 m dithered
  * cross-fades between them (no pop), instance matrices rebuilt from ABSOLUTE records on every refresh / origin shift.
  * Near the player (≤ 1.5 km, ≤ 60 colliders): one body per giant with a collider per part (planes crash into
- * canopies, cars bounce off mushroom caps) + a D01 destructible (its HP from the rule). Dead → falls (rigid-rod
- * topple, fell.ts; D03 takes it over when it lands), crushes what it lands on, knocks over the giants in its path
- * (dominoes), or shatters. Fallen / shattered giants stay so until the world is restored (D01 restore).
+ * canopies, cars bounce off mushroom caps). `fell` giants are D03 structures (W04-b: stump, notch, trunk pieces,
+ * crown; D03 runs the hinged topple, crush sweep, sonic boom and landing show, we draw its blocks as clipped
+ * instances of the model and add dominoes + events + the landing trench), the rest a plain D01 destructible (its HP
+ * from the rule); without D03 a fall is fell.ts' rigid rod. Fallen / shattered giants stay so until the world is
+ * restored (D01 restore).
  */
 
 type GState = 'standing' | 'falling' | 'fallen' | 'shattered';
@@ -62,6 +65,8 @@ export interface GiantsApi {
   ensureAround(ax: number, az: number): void;
   /** S01 / W05 / Z04: draw ≤ 600-tri silhouettes of your structure type in the far band (ABSOLUTE poses). */
   registerFarModel(typeId: string, geometry: THREE.BufferGeometry, opts?: { glow?: number }): FarModelHandle;
+  /** W04-b: after D03's update (the giants feature): draw what D03 wrote this frame (falling blocks, pieces). */
+  syncSegments(dt: number): void;
   readonly stats: Readonly<Record<string, number>>;
 }
 
@@ -111,8 +116,54 @@ interface Site {
   forced: boolean;
   body: RAPIER.RigidBody | null;
   cols: RAPIER.Collider[];
+  /** Segment of each collider (parallel to cols; D03 giants). */
+  colSeg: number[];
   dmg: DestructibleHandle | null;
   hitT: number;
+  /** W04-b · D03 structure (fell giants: registered with the colliders; kept while broken, until a restore). */
+  st: StructureHandle | null;
+  seg: SegState | null;
+}
+
+/**
+ * W04-b · a D03 giant's segments as D03 last wrote them (ABSOLUTE frames) and the rigid "runs" they form: consecutive
+ * visible segments moving together. Each run = one instance of the whole model clipped to its height range.
+ */
+interface SegState {
+  n: number;
+  col: GiantColumn;
+  defs: SegmentDef[];
+  /** 0 rest · 1 moved (frame below) · 2 hidden (broken). */
+  state: Uint8Array;
+  fx: Float64Array;
+  fy: Float64Array;
+  fz: Float64Array;
+  fq: Float32Array;
+  lastWrite: number;
+  /** Frame a fall was requested (grace until D03's first write). */
+  armed: number;
+  queued: boolean;
+  broken: boolean;
+  announced: boolean;
+  landed: boolean;
+  /** Fall direction we asked D03 for (ABSOLUTE frame, 0, 0 = unknown). */
+  dirX: number;
+  dirZ: number;
+  struck: number[];
+  /** Previous tip (ABSOLUTE) → tip speed for the domino kick. */
+  tipX: number;
+  tipY: number;
+  tipZ: number;
+  tipV: number;
+  runN: number;
+  runA: Int16Array;
+  runB: Int16Array;
+  /** Band / slot each run got at the last refresh (−1 = not drawn), and the layout drawn then. */
+  runBand: Int8Array;
+  runSlot: Int16Array;
+  drawnN: number;
+  drawnA: Int16Array;
+  drawnB: Int16Array;
 }
 
 interface Broken {
@@ -123,7 +174,14 @@ interface Broken {
 }
 
 const BANDS = 3;
-const CAPS = [64, 320, 360];
+/** Instances per model per band (near also holds the blocks of felled giants: one per rigid run). */
+const CAPS = [128, 384, 400];
+/** aInst: force, glow, clip lo, clip hi (model-space y). */
+const IS = 4;
+const NO_CLIP = 1e6;
+/** D03 segment roles. */
+const SEG_NOTCH = 1;
+const DENSITY: Record<string, number> = { wood: 600, soft: 300, stone: 2600, concrete: 2400, crystal: 2600, ice: 900, bone: 1900, neon: 600 };
 const UP = new THREE.Vector3(0, 1, 0);
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
@@ -138,6 +196,13 @@ const _c = new THREE.Color();
 const _h = new THREE.Vector3();
 const _cv = new THREE.Vector3();
 const _pv = new THREE.Matrix4();
+const _sq = new THREE.Quaternion();
+const _sq2 = new THREE.Quaternion();
+const _rv = new THREE.Vector3();
+const _rp = new THREE.Vector3();
+const _p0 = new THREE.Vector3();
+const _p1 = new THREE.Vector3();
+const _dir = new THREE.Vector3();
 
 export class Giants implements GiantsApi {
   private sites = new Map<number, Site>();
@@ -163,8 +228,14 @@ export class Giants implements GiantsApi {
   private colliderCount = 0;
   private scratch: Site[] = [];
   private scratch2: Site[] = [];
-  /** D01 handles to unregister next frame (never from inside D01's own callbacks). */
-  private unreg: DestructibleHandle[] = [];
+  /** D01 / D03 handles to unregister next frame (never from inside D01's / D03's own callbacks). */
+  private unreg: { unregister(): void }[] = [];
+  /** W04-b · D03 giants D03 wrote this frame (runs to recompute) and the ones falling now. */
+  private segQ: Site[] = [];
+  private d03Moving: Site[] = [];
+  private depthMat: THREE.MeshDepthMaterial;
+  private lastHorizon = 30000;
+  private lastSync = 0;
   private syncX = 1e18;
   private syncZ = 1e18;
   private farModels: { id: string; mesh: THREE.InstancedMesh; inst: THREE.InstancedBufferAttribute; list: { ax: number; ay: number; az: number; yaw: number; scale: number }[] }[] = [];
@@ -174,7 +245,9 @@ export class Giants implements GiantsApi {
     const G2 = CONFIG.terrain.giants;
     this.band = [0, 1, 2].map(() => ({ uGBand: { value: new THREE.Vector4(-2, -1, 1e9, 2e9) }, uGDither: { value: 0 } }));
     this.band[1].uGDither.value = 1; // mid draws the complementary dither cells of near and far
-    this.mats = this.band.map((b) => createGiantMaterial(b));
+    // near: double-sided (dark back faces = a cut trunk's core) + a clipped shadow depth; mid / far share one program
+    this.mats = this.band.map((b, i) => createGiantMaterial(b, i === 0));
+    this.depthMat = createGiantDepthMaterial();
     this.glowMat = createGiantGlowMaterial();
     const quad = new THREE.PlaneGeometry(1, 1);
     this.glowMesh = new THREE.InstancedMesh(quad, this.glowMat, CAPS[2] + 32);
@@ -198,11 +271,29 @@ export class Giants implements GiantsApi {
     g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9).fill(1), 3));
     g.setAttribute('aGlow', new THREE.Float32BufferAttribute(new Float32Array(3), 1));
     warmMaterials(this.ctx, [
-      { material: this.mats[0], instanced: 'color', geometry: g, shadow: true },
+      { material: this.mats[0], instanced: 'color', geometry: g },
+      { material: this.mats[1], instanced: 'color', geometry: g },
       { material: this.glowMat, instanced: 'color', geometry: this.glowMesh.geometry },
     ]);
+    // the near band's clipped shadow-depth program: an opt-in hidden caster drawn in the boot warm frames (Z02)
+    const wg = g.clone();
+    const wi = new THREE.InstancedBufferAttribute(new Float32Array([1, 0, -NO_CLIP, NO_CLIP]), IS);
+    wg.setAttribute('aInst', wi);
+    wg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e-3);
+    const wm = new THREE.InstancedMesh(wg, this.mats[0], 1);
+    wm.setColorAt(0, _c.set(1, 1, 1));
+    wm.customDepthMaterial = this.depthMat;
+    wm.castShadow = true;
+    wm.receiveShadow = true;
+    wm.frustumCulled = false;
+    wm.visible = false;
+    wm.userData.warmup = true;
+    wm.name = 'warmup:terrain.giantDepth';
+    this.group.add(wm);
+    this.warmMesh = wm;
     for (const r of giantRules()) this.modelRT(r.model);
   }
+  private warmMesh: THREE.InstancedMesh | null = null;
 
   // ─────────────────────────────── models ───────────────────────────────
 
@@ -227,10 +318,11 @@ export class Giants implements GiantsApi {
       const built = buildGiantGeometry(mt.model, b as 0 | 1 | 2, mt.key);
       const cap = CAPS[b];
       const geo = built.geometry;
-      const inst = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2);
+      const inst = new THREE.InstancedBufferAttribute(new Float32Array(cap * IS), IS);
       inst.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aInst', inst);
       const mesh = new THREE.InstancedMesh(geo, this.mats[b], cap);
+      if (b === 0) mesh.customDepthMaterial = this.depthMat; // W04-b: blocks cast their own (clipped) shadows
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
       mesh.count = 0;
@@ -293,7 +385,7 @@ export class Giants implements GiantsApi {
   setSuspended(on: boolean): void {
     this.suspended = on;
     this.group.visible = !on;
-    if (on) for (const s of this.sites.values()) if (s.state !== 'falling') this.dropColliders(s);
+    if (on) for (const s of this.sites.values()) if (s.state !== 'falling' && !s.seg?.broken) this.dropColliders(s);
   }
 
   private blockX = 1e18;
@@ -323,9 +415,10 @@ export class Giants implements GiantsApi {
       }
       s.seen = seenGen;
     }
-    // forget what left the horizon (falling ones and those with colliders stay until they're done / dropped)
+    // forget what left the horizon (falling ones and those with colliders stay until they're done / dropped; a felled
+    // D03 giant keeps its structure, pieces and colliders until a world restore)
     for (const [num, s] of this.sites) {
-      if (s.seen === seenGen || s.state === 'falling' || s.body) continue;
+      if (s.seen === seenGen || s.state === 'falling' || s.body || s.st) continue;
       this.dropSite(s);
       this.sites.delete(num);
     }
@@ -360,8 +453,11 @@ export class Giants implements GiantsApi {
       forced: false,
       body: null,
       cols: [],
+      colSeg: [],
       dmg: null,
       hitT: 0,
+      st: null,
+      seg: null,
     };
     const br = this.broken.get(num);
     if (br) {
@@ -399,6 +495,8 @@ export class Giants implements GiantsApi {
       this.unreg.length = 0;
     }
     this.request(camX, camZ, horizon);
+    // W04-b: the giants feature syncs D03's writes after D03's update; without it (?no=giants) do it here, a frame late
+    if (this.frame - this.lastSync > 2) this.syncSegments(dt);
     // falls (game time)
     this.stepPending(dt);
     if (this.falls.length) this.stepFalls(dt);
@@ -505,6 +603,8 @@ export class Giants implements GiantsApi {
     let nNear = 0;
     let nMid = 0;
     let nFar = 0;
+    let d03Down = 0;
+    this.lastHorizon = horizon;
     for (const s of this.sites.values()) {
       const dx = s.ax - camX;
       const dz = s.az - camZ;
@@ -512,6 +612,26 @@ export class Giants implements GiantsApi {
       s.slot = -1;
       s.forced = false;
       if (s.state === 'shattered' || !s.mt.ready) continue;
+      const g = s.seg;
+      if (g && g.broken) {
+        d03Down++;
+        // W04-b: a D03 giant in pieces: one forced instance per rigid run, in the band of its distance
+        const band = s.d < E.near + f2 ? 0 : E.hasMid && s.d < E.mid + f2 ? 1 : 2;
+        const drawn = s.d <= horizon + 500;
+        for (let r = 0; r < g.runN; r++) {
+          g.runBand[r] = band;
+          g.runSlot[r] = drawn ? this.putRun(s, g, r, band, off.x, off.z) : -1;
+          g.drawnA[r] = g.runA[r];
+          g.drawnB[r] = g.runB[r];
+        }
+        g.drawnN = g.runN;
+        if (drawn) {
+          if (band === 0) nNear++;
+          else if (band === 1) nMid++;
+          else nFar++;
+        }
+        continue;
+      }
       if (s.state === 'falling') {
         s.slot = this.put(s, 0, 1, off.x, off.z);
         nNear++;
@@ -577,8 +697,8 @@ export class Giants implements GiantsApi {
     S.culled = culled;
     S.drawCalls = calls;
     S.tris = tris;
-    S.falling = this.falls.length;
-    S.fallen = this.broken.size;
+    S.falling = this.falls.length + this.d03Moving.length;
+    S.fallen = this.broken.size + d03Down;
     for (const fm of this.farModels) this.writeFarModel(fm, off.x, off.z);
   }
 
@@ -608,9 +728,44 @@ export class Giants implements GiantsApi {
     _c.setScalar(s.tint);
     mesh.setColorAt(i, _c);
     const A = mt.inst[b]!.array as Float32Array;
-    A[i * 2] = force;
-    A[i * 2 + 1] = s.glow ? 1 : 0.15;
+    A[i * IS] = force;
+    A[i * IS + 1] = s.glow ? 1 : 0.15;
+    A[i * IS + 2] = -NO_CLIP;
+    A[i * IS + 3] = NO_CLIP;
     return i;
+  }
+
+  /** W04-b · one run of a D03 giant (forced visible, clipped to its segments' height range); returns its slot. */
+  private putRun(s: Site, g: SegState, r: number, b: number, offX: number, offZ: number): number {
+    const mt = s.mt;
+    const mesh = mt.meshes[b];
+    if (!mesh) return -1;
+    const i = mt.counts[b];
+    if (i >= CAPS[b]) return -1;
+    mt.counts[b] = i + 1;
+    mesh.setMatrixAt(i, this.runPose(s, g, r, offX, offZ, _m));
+    _c.setScalar(s.tint);
+    mesh.setColorAt(i, _c);
+    const A = mt.inst[b]!.array as Float32Array;
+    A[i * IS] = 1;
+    A[i * IS + 1] = s.glow ? 1 : 0.15;
+    A[i * IS + 2] = g.runA[r] === 0 ? -NO_CLIP : g.col.y[g.runA[r]];
+    A[i * IS + 3] = g.runB[r] === g.n - 1 ? NO_CLIP : g.col.y[g.runB[r] + 1];
+    return i;
+  }
+
+  /** Instance pose (LOCAL with offX/offZ; ABSOLUTE with 0, 0) of run r: its first segment's frame × the segment's
+   *  offset from the model origin, or the rest pose. */
+  private runPose(s: Site, g: SegState, r: number, offX: number, offZ: number, out: THREE.Matrix4): THREE.Matrix4 {
+    const i = g.runA[r];
+    if (g.state[i] !== 1) return this.poseOf(s, offX, offZ, out);
+    const o = i * 4;
+    _sq.set(g.fq[o], g.fq[o + 1], g.fq[o + 2], g.fq[o + 3]);
+    const ym = (g.col.y[i] + g.col.y[i + 1]) * 0.5 * s.scale;
+    _rv.set(0, -ym, 0).applyQuaternion(_sq);
+    _rp.set(g.fx[i] - offX + _rv.x, g.fy[i] + _rv.y, g.fz[i] - offZ + _rv.z);
+    _s.setScalar(s.scale);
+    return out.compose(_rp, _sq, _s);
   }
 
   private refreshGlow(camX: number, camZ: number, horizon: number, offX: number, offZ: number): void {
@@ -626,7 +781,18 @@ export class Giants implements GiantsApi {
         const m = s.mt.model;
         const ga = m.glowAt;
         if (!ga) continue;
-        this.poseOf(s, offX, offZ, _m2);
+        const g = s.seg;
+        if (g && g.broken) {
+          // W04-b: the glow rides the block that holds it (none if that part was blown away)
+          let run = -1;
+          for (let r = 0; r < g.runN && run < 0; r++) {
+            const lo = g.runA[r] === 0 ? -NO_CLIP : g.col.y[g.runA[r]];
+            const hi = g.runB[r] === g.n - 1 ? NO_CLIP : g.col.y[g.runB[r] + 1];
+            if (ga[1] >= lo && ga[1] <= hi) run = r;
+          }
+          if (run < 0) continue;
+          this.runPose(s, g, run, offX, offZ, _m2);
+        } else this.poseOf(s, offX, offZ, _m2);
         _v.set(ga[0], ga[1], ga[2]).applyMatrix4(_m2);
         const size = (m.glowSize ?? 200) * s.scale * (s.state === 'fallen' ? 0.6 : 1);
         _m.makeScale(size, size, size).setPosition(_v);
@@ -663,6 +829,8 @@ export class Giants implements GiantsApi {
     let count = 0;
     for (const s of this.sites.values()) {
       if (!s.body) continue;
+      // W04-b: a felled D03 giant keeps its stump colliders + structure until a restore (D03 holds their handles)
+      if (s.seg?.broken) continue;
       const d = Math.hypot(s.ax - fx, s.az - fz);
       if ((d > G2.colliderDrop + s.ref.radius * s.scale && s.state !== 'falling') || s.state === 'shattered') this.dropColliders(s);
       else count += s.cols.length;
@@ -671,7 +839,7 @@ export class Giants implements GiantsApi {
     let best: Site | null = null;
     let bd = Infinity;
     for (const s of this.sites.values()) {
-      if (s.body || s.state === 'shattered' || G2.colliderRadius <= 0) continue;
+      if (s.body || s.st || s.state === 'shattered' || G2.colliderRadius <= 0) continue;
       const d = Math.hypot(s.ax - fx, s.az - fz) - s.ref.radius * s.scale;
       if (d < G2.colliderRadius && d < bd) {
         bd = d;
@@ -704,9 +872,11 @@ export class Giants implements GiantsApi {
       return;
     }
     s.body = body;
+    s.colSeg.length = 0;
     const sc = s.scale;
     const bounce = s.ref.rule.bounce ?? 0;
     const surface = s.mt.model.surface;
+    const colY = this.useD03(s) ? columnOf(s.mt.model).y : null;
     for (const sh of s.mt.shapes) {
       let cd: RAPIER.ColliderDesc | null = null;
       if (sh.kind === 'cyl') cd = R.ColliderDesc.cylinder(sh.dims[0] * sc, sh.dims[1] * sc);
@@ -729,11 +899,15 @@ export class Giants implements GiantsApi {
         const col = world.createCollider(cd, body);
         this.ctx.physics.tag(col, { kind: 'building', material: surface, data: { giant: s.id } });
         s.cols.push(col);
+        s.colSeg.push(colY ? segOfY(colY, sh.c[1]) : 0);
       } catch {
         /* degenerate shape */
       }
     }
-    if (s.state === 'standing') this.register(s);
+    if (s.state === 'standing') {
+      // W04-b: fell giants break through D03 (segments + support links); the rest through a plain D01 destructible
+      if (!(this.useD03(s) && this.registerD03(s))) this.register(s);
+    }
   }
 
   private dropColliders(s: Site): void {
@@ -741,11 +915,18 @@ export class Giants implements GiantsApi {
       this.unreg.push(s.dmg);
       s.dmg = null;
     }
+    if (s.st) {
+      // W04-b: the D03 structure goes with its colliders (deferred: never from inside D01 / D03 callbacks)
+      this.unreg.push(s.st);
+      s.st = null;
+      this.forgetSeg(s);
+    }
     if (s.body) {
       this.ctx.physics.removeBody(s.body); // removes its colliders too
       s.body = null;
     }
     s.cols.length = 0;
+    s.colSeg.length = 0;
   }
 
   private register(s: Site): void {
@@ -766,6 +947,391 @@ export class Giants implements GiantsApi {
       onHit: (_hd, hit) => this.onHit(s, hit),
       onDestroyed: (_hd, hit) => this.onDestroyed(s, hit),
     });
+  }
+
+  // ─────────────────────────────── W04-b · D03 hand-off ───────────────────────────────
+
+  /** Fell giants break through D03 when it is there (CONFIG.terrain.giants.d03 = false → W04's own rod topple). */
+  private useD03(s: Site): boolean {
+    return !!this.ctx.collapse && CONFIG.terrain.giants.d03 && (s.ref.rule.breaks ?? 'fell') === 'fell';
+  }
+
+  /**
+   * Register a standing fell giant as a D03 structure: its column (stump, notch, trunk pieces, crown) as boxes with
+   * support links, the giant's colliders per segment (D03 switches them off when a segment moves / breaks, back on at
+   * a restore), D01 parts with HP from the rule. D03 then owns the fall: support solve, hinged topple, crush sweep,
+   * sonic boom, landing show; we draw what it writes (runs) and add the giant's own touches (events, dominoes, trench).
+   */
+  private registerD03(s: Site): boolean {
+    const C = this.ctx.collapse;
+    if (!C || s.st || s.state !== 'standing') return false;
+    const col = columnOf(s.mt.model);
+    const n = col.y.length - 1;
+    if (n < 2 || col.half.length < n) return false;
+    const off = this.ctx.origin.offset;
+    const sc = s.scale;
+    const m = s.mt.model;
+    const mat = m.material as DamageMaterial;
+    const rho = DENSITY[m.material] ?? 1000;
+    const hp = s.ref.rule.hp ?? 100000;
+    const q = _sq2.setFromAxisAngle(UP, s.yaw);
+    const g: SegState = {
+      n,
+      col,
+      defs: [],
+      state: new Uint8Array(n),
+      fx: new Float64Array(n),
+      fy: new Float64Array(n),
+      fz: new Float64Array(n),
+      fq: new Float32Array(n * 4),
+      lastWrite: -10,
+      armed: -1000,
+      queued: false,
+      broken: false,
+      announced: false,
+      landed: false,
+      dirX: 0,
+      dirZ: 0,
+      struck: [],
+      tipX: NaN,
+      tipY: 0,
+      tipZ: 0,
+      tipV: 0,
+      runN: 1,
+      runA: new Int16Array(n),
+      runB: new Int16Array(n),
+      runBand: new Int8Array(n).fill(-1),
+      runSlot: new Int16Array(n).fill(-1),
+      drawnN: 0,
+      drawnA: new Int16Array(n),
+      drawnB: new Int16Array(n),
+    };
+    g.runB[0] = n - 1;
+    const write = (i: number, mm: THREE.Matrix4 | null) => this.segWrite(s, g, i, mm);
+    const links: LinkDef[] = [];
+    for (let i = 0; i < n; i++) {
+      const y0 = col.y[i];
+      const y1 = col.y[i + 1];
+      const hx = col.half[i][0] * sc;
+      const hz = col.half[i][1] * sc;
+      const hy = ((y1 - y0) / 2) * sc;
+      const cols: number[] = [];
+      for (let k = 0; k < s.cols.length; k++) if (s.colSeg[k] === i) cols.push(s.cols[k].handle);
+      g.defs.push({
+        center: new THREE.Vector3(s.ax - off.x, s.ay + ((y0 + y1) / 2) * sc, s.az - off.z),
+        half: new THREE.Vector3(hx, hy, hz),
+        quat: q.clone(),
+        // a box → a column (π/4) of the giant's material
+        mass: Math.max(1000, 0.785 * 8 * hx * hy * hz * rho),
+        // the notch gives first; stump / trunk at the rule's HP, the crown a little weaker
+        hp: i === SEG_NOTCH ? hp * 0.5 : i === n - 1 ? hp * 0.8 : hp,
+        material: mat,
+        write,
+        colliders: cols.length ? cols : undefined,
+      });
+      links.push({ a: i - 1, b: i, strength: 1 });
+    }
+    const tree = m.material === 'wood' || m.material === 'soft';
+    try {
+      s.st = C.register({
+        name: `giant ${s.id}`,
+        kind: tree ? 'tree' : 'tower',
+        damageKind: tree ? 'tree' : 'structure',
+        segments: g.defs,
+        links,
+        mode: 'kinematic',
+        onFall: () => this.onD03Fall(s, g),
+        onLand: (p, energy) => this.onD03Land(s, g, p, energy),
+        onRestore: () => this.onD03Restore(s, g),
+      });
+    } catch (err) {
+      console.warn('[giants] D03 registration failed', err);
+      s.st = null;
+      return false;
+    }
+    s.seg = g;
+    return true;
+  }
+
+  /** A D03 structure for this giant now (fell / dominoes beyond the collider range): colliders + registration. */
+  private ensureD03(s: Site): boolean {
+    if (s.st) return true;
+    if (s.state !== 'standing' || !this.useD03(s)) return false;
+    if (!s.body) this.buildColliders(s); // registers D03 (bypasses the collider budget: it is about to fall)
+    if (!s.st) this.registerD03(s); // collider 'none' / a failed body: structure without colliders
+    return !!s.st;
+  }
+
+  private forgetSeg(s: Site): void {
+    const g = s.seg;
+    s.seg = null;
+    if (!g) return;
+    const i = this.d03Moving.indexOf(s);
+    if (i >= 0) this.d03Moving.splice(i, 1);
+  }
+
+  /** D03 → owner: segment i's frame (LOCAL, no scale) or null (gone). Stored ABSOLUTE, synced after D03's update. */
+  private segWrite(s: Site, g: SegState, i: number, m: THREE.Matrix4 | null): void {
+    if (s.seg !== g || i < 0 || i >= g.n) return;
+    if (!m) g.state[i] = 2;
+    else {
+      const e = m.elements;
+      const off = this.ctx.origin.offset;
+      const ax = e[12] + off.x;
+      const ay = e[13];
+      const az = e[14] + off.z;
+      _sq.setFromRotationMatrix(m);
+      _sq2.setFromAxisAngle(UP, s.yaw);
+      const ym = (g.col.y[i] + g.col.y[i + 1]) * 0.5 * s.scale;
+      if (Math.abs(ax - s.ax) + Math.abs(ay - s.ay - ym) + Math.abs(az - s.az) < 0.02 && Math.abs(_sq.dot(_sq2)) > 0.999999) g.state[i] = 0;
+      else {
+        g.state[i] = 1;
+        g.fx[i] = ax;
+        g.fy[i] = ay;
+        g.fz[i] = az;
+        const o = i * 4;
+        g.fq[o] = _sq.x;
+        g.fq[o + 1] = _sq.y;
+        g.fq[o + 2] = _sq.z;
+        g.fq[o + 3] = _sq.w;
+      }
+    }
+    g.lastWrite = this.frame;
+    if (!g.queued) {
+      g.queued = true;
+      this.segQ.push(s);
+    }
+  }
+
+  /** Same instance transform for two segments (both at rest, or one rigid block)? */
+  private sameXf(s: Site, g: SegState, a: number, b: number): boolean {
+    const sa = g.state[a];
+    if (sa !== g.state[b]) return false;
+    if (sa === 0) return true;
+    const oa = a * 4;
+    const ob = b * 4;
+    const dot = g.fq[oa] * g.fq[ob] + g.fq[oa + 1] * g.fq[ob + 1] + g.fq[oa + 2] * g.fq[ob + 2] + g.fq[oa + 3] * g.fq[ob + 3];
+    if (Math.abs(dot) < 0.99999) return false;
+    // origins of both segments' model instances
+    const sc = s.scale;
+    _sq.set(g.fq[oa], g.fq[oa + 1], g.fq[oa + 2], g.fq[oa + 3]);
+    _rv.set(0, -(g.col.y[a] + g.col.y[a + 1]) * 0.5 * sc, 0).applyQuaternion(_sq);
+    const ax = g.fx[a] + _rv.x;
+    const ay = g.fy[a] + _rv.y;
+    const az = g.fz[a] + _rv.z;
+    _sq.set(g.fq[ob], g.fq[ob + 1], g.fq[ob + 2], g.fq[ob + 3]);
+    _rv.set(0, -(g.col.y[b] + g.col.y[b + 1]) * 0.5 * sc, 0).applyQuaternion(_sq);
+    return Math.abs(g.fx[b] + _rv.x - ax) + Math.abs(g.fy[b] + _rv.y - ay) + Math.abs(g.fz[b] + _rv.z - az) < 0.1;
+  }
+
+  /** Runs from the segment states; returns true when the layout differs from what the last refresh drew. */
+  private computeRuns(s: Site, g: SegState): boolean {
+    let k = 0;
+    let broken = false;
+    for (let i = 0; i < g.n; i++) {
+      const st = g.state[i];
+      if (st !== 0) broken = true;
+      if (st === 2) continue;
+      if (k > 0 && g.runB[k - 1] === i - 1 && this.sameXf(s, g, i - 1, i)) {
+        g.runB[k - 1] = i;
+        continue;
+      }
+      g.runA[k] = i;
+      g.runB[k] = i;
+      k++;
+    }
+    g.runN = k;
+    if (broken !== g.broken) {
+      g.broken = broken;
+      return true;
+    }
+    if (!broken) return false;
+    if (k !== g.drawnN) return true;
+    for (let r = 0; r < k; r++) if (g.runA[r] !== g.drawnA[r] || g.runB[r] !== g.drawnB[r]) return true;
+    return false;
+  }
+
+  /**
+   * After D03's update (the giants feature calls it in the same frame): recompute the runs of every giant D03 wrote,
+   * move the falling blocks' instances (or rebuild the lists when a block split off), states, dominoes.
+   */
+  syncSegments(dt: number): void {
+    this.lastSync = this.frame;
+    if (!this.segQ.length && !this.d03Moving.length) return;
+    let relayout = false;
+    for (let k = 0; k < this.segQ.length; k++) {
+      const s = this.segQ[k];
+      const g = s.seg;
+      if (!g) continue;
+      g.queued = false;
+      if (this.computeRuns(s, g)) relayout = true;
+      // written again after a freeze / replay (or a new block): back on the moving list
+      if (g.broken && this.frame - g.lastWrite <= 1 && !this.d03Moving.includes(s)) this.d03Moving.push(s);
+    }
+    this.segQ.length = 0;
+    // states: falling while D03 writes (or within the grace after we asked it to topple), then fallen
+    for (let k = this.d03Moving.length - 1; k >= 0; k--) {
+      const s = this.d03Moving[k];
+      const g = s.seg;
+      if (!g) {
+        this.d03Moving.splice(k, 1);
+        continue;
+      }
+      const moving = this.frame - g.lastWrite <= 1 || (!g.broken && this.frame - g.armed < 90);
+      if (moving) {
+        s.state = 'falling';
+        if (g.broken) this.dominoesD03(s, g, dt);
+      } else {
+        s.state = g.broken ? 'fallen' : 'standing';
+        this.d03Moving.splice(k, 1);
+        relayout = true;
+      }
+    }
+    if (relayout) {
+      const off = this.ctx.origin.offset;
+      const cam = this.ctx.engine.camera.position;
+      this.refresh(cam.x + off.x, cam.z + off.z, this.lastHorizon);
+      return;
+    }
+    // same layout: move the falling blocks' instances in place
+    const off = this.ctx.origin.offset;
+    for (const s of this.d03Moving) {
+      const g = s.seg;
+      if (!g || !g.broken || this.frame - g.lastWrite > 1) continue;
+      for (let r = 0; r < g.drawnN; r++) {
+        const b = g.runBand[r];
+        const slot = g.runSlot[r];
+        if (b < 0 || slot < 0 || g.state[g.runA[r]] !== 1) continue;
+        const mesh = s.mt.meshes[b];
+        if (!mesh || slot >= mesh.count) continue;
+        mesh.setMatrixAt(slot, this.runPose(s, g, r, off.x, off.z, _m));
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+
+  /** Falling D03 block vs the standing giants around: the block's axis passing through another's column = struck. */
+  private dominoesD03(s: Site, g: SegState, dt: number): void {
+    // the block that carries the top segment
+    let r = -1;
+    for (let k = 0; k < g.runN; k++) if (g.runB[k] === g.n - 1) r = k;
+    if (r < 0 || g.state[g.runA[r]] !== 1) return;
+    this.runPose(s, g, r, 0, 0, _m2); // ABSOLUTE
+    const sc = s.scale;
+    _p0.set(0, g.col.y[g.runA[r]], 0).applyMatrix4(_m2);
+    _p1.set(0, g.col.y[g.n], 0).applyMatrix4(_m2);
+    // tip speed (domino kick)
+    if (g.tipX === g.tipX && dt > 0) {
+      const v = Math.hypot(_p1.x - g.tipX, _p1.y - g.tipY, _p1.z - g.tipZ) / dt;
+      g.tipV += (Math.min(1500, v) - g.tipV) * Math.min(1, dt * 6);
+    }
+    g.tipX = _p1.x;
+    g.tipY = _p1.y;
+    g.tipZ = _p1.z;
+    const dx = _p1.x - _p0.x;
+    const dz = _p1.z - _p0.z;
+    const h2 = dx * dx + dz * dz;
+    if (h2 < 1) return; // still upright
+    const L = (g.col.y[g.n] - g.col.y[g.runA[r]]) * sc;
+    const hl = Math.sqrt(h2);
+    const ux = dx / hl;
+    const uz = dz / hl;
+    const myR = Math.max(s.ref.radius * sc, 0.1 * L);
+    for (const o of this.sites.values()) {
+      if (o === s || o.state !== 'standing') continue;
+      const ox = o.ax - _p0.x;
+      const oz = o.az - _p0.z;
+      if (ox * ox + oz * oz > (hl + o.ref.radius * o.scale + myR + 50) ** 2) continue;
+      const t = Math.max(0, Math.min(1, (ox * dx + oz * dz) / h2));
+      const px = _p0.x + dx * t;
+      const py = _p0.y + (_p1.y - _p0.y) * t;
+      const pz = _p0.z + dz * t;
+      const reach = o.ref.radius * o.scale + myR;
+      if (Math.hypot(px - o.ax, pz - o.az) > reach) continue;
+      if (py > o.ay + o.height * 0.9 || py < o.ay - 60) continue;
+      if (g.struck.includes(o.num)) continue;
+      g.struck.push(o.num);
+      const off = this.ctx.origin.offset;
+      // the blow lands on the near side of its trunk (D03 topples a broken segment away from the blow)
+      const oR = o.ref.radius * o.scale;
+      const pt = _w.set(o.ax - ux * oR - off.x, Math.max(o.ay, Math.min(o.ay + o.height, py)), o.az - uz * oR - off.z);
+      this.ctx.fx.dust(pt, 2.5);
+      this.ctx.damage?.apply({ position: pt, radius: Math.max(20, oR * 1.5), impulse: 6000, kind: 'crush', source: 'giant.domino' });
+      // it goes the same way, deflected by where it was hit
+      const side = ox * uz - oz * ux;
+      const defl = Math.max(-0.35, Math.min(0.35, (side / Math.max(1, reach)) * 0.35));
+      const kick = 1 + Math.min(2, g.tipV / 150);
+      this.pendingFalls.push({ site: o, dirX: ux + uz * defl, dirZ: uz - ux * defl, kick, delay: 0.05 });
+    }
+  }
+
+  /** D03 started a block falling (once per block): the giant's announcement, a burst at the base. */
+  private onD03Fall(s: Site, g: SegState): void {
+    if (s.seg !== g) return;
+    s.state = 'falling';
+    g.lastWrite = this.frame;
+    if (!this.d03Moving.includes(s)) this.d03Moving.push(s);
+    if (g.announced) return;
+    g.announced = true;
+    const off = this.ctx.origin.offset;
+    const pos = _w.set(s.ax - off.x, s.ay, s.az - off.z);
+    this.ctx.events.emit('giantFall', { id: s.id, kind: s.ref.model, position: pos, height: s.height, dirX: g.dirX, dirZ: g.dirZ });
+    const r = s.ref.radius * s.scale;
+    const look = s.mt.model.material === 'wood' ? 'wood' : 'stone';
+    this.ctx.damage?.debris.burst(_v.set(pos.x, pos.y + r * 0.4, pos.z), { count: 16, size: Math.min(6, 1 + r * 0.03), look, speed: 18 });
+    this.ctx.fx.dust(_v.set(pos.x, pos.y + 2, pos.z), 3);
+  }
+
+  /** D03 landed a block (LOCAL point near its far end): impact event, toast, the trench. */
+  private onD03Land(s: Site, g: SegState, p: THREE.Vector3, energy: number): void {
+    if (s.seg !== g) return;
+    this.ctx.events.emit('giantImpact', { position: p.clone(), length: s.height, energy });
+    if (!g.landed) {
+      g.landed = true;
+      this.ctx.events.emit('toast', { text: `🌳 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} down · ${(s.height / 1000).toFixed(1)} km` });
+    }
+    this.dirty = true;
+  }
+
+  /** D03 restore: the structure stands again (D03 already wrote every segment back to rest). */
+  private onD03Restore(s: Site, g: SegState): void {
+    if (s.seg !== g) return;
+    g.state.fill(0);
+    g.broken = false;
+    g.announced = false;
+    g.landed = false;
+    g.struck.length = 0;
+    g.armed = -1000;
+    g.tipX = NaN;
+    g.tipV = 0;
+    g.runN = 1;
+    g.runA[0] = 0;
+    g.runB[0] = g.n - 1;
+    s.state = 'standing';
+    this.forgetMoving(s);
+    this.dirty = true;
+  }
+
+  private forgetMoving(s: Site): void {
+    const i = this.d03Moving.indexOf(s);
+    if (i >= 0) this.d03Moving.splice(i, 1);
+  }
+
+  /** Topple a D03 giant toward (dirX, dirZ): the notch is blown out, the trunk drops onto the stump and goes over. */
+  private toppleD03(s: Site, dirX: number, dirZ: number, kick: number): boolean {
+    const st = s.st;
+    const g = s.seg;
+    if (!st || !g) return false;
+    g.dirX = dirX;
+    g.dirZ = dirZ;
+    g.armed = this.frame;
+    s.state = 'falling';
+    if (!this.d03Moving.includes(s)) this.d03Moving.push(s);
+    _dir.set(dirX, 0, dirZ);
+    if (st.topple) st.topple(_dir, kick > 1.01 ? { segment: SEG_NOTCH, omega0: 0.06 * kick } : { segment: SEG_NOTCH });
+    else st.breakSegment(SEG_NOTCH);
+    this.dirty = true;
+    return true;
   }
 
   private onHit(s: Site, hit: DamageHit): void {
@@ -817,7 +1383,7 @@ export class Giants implements GiantsApi {
       this.shatter(s, dirX, dirZ);
       return true;
     }
-    if (this.falls.length >= CONFIG.terrain.giants.fall.maxFalling) {
+    if (this.falls.length + this.d03Moving.length >= CONFIG.terrain.giants.fall.maxFalling) {
       // D03's limit: wait for a slot (the domino line keeps going)
       if (!this.pendingFalls.some((p) => p.site === s)) this.pendingFalls.push({ site: s, dirX, dirZ, kick, delay: 0 });
       return true;
@@ -832,7 +1398,7 @@ export class Giants implements GiantsApi {
     for (let i = 0; i < this.pendingFalls.length; i++) {
       const p = this.pendingFalls[i];
       p.delay -= dt;
-      if (p.delay > 0 || this.falls.length >= max) continue;
+      if (p.delay > 0 || this.falls.length + this.d03Moving.length >= max) continue;
       this.pendingFalls.splice(i, 1);
       i--;
       if (p.site.state === 'standing' && this.sites.get(p.site.num) === p.site) this.startFall(p.site, p.dirX, p.dirZ, p.kick);
@@ -840,6 +1406,8 @@ export class Giants implements GiantsApi {
   }
 
   private startFall(s: Site, dirX: number, dirZ: number, kick: number): void {
+    // W04-b: D03 runs the fall (hinged topple, crush sweep, sonic boom, landing show); fell.ts is the fallback
+    if (this.useD03(s) && this.ensureD03(s) && this.toppleD03(s, dirX, dirZ, kick)) return;
     const off = this.ctx.origin.offset;
     const L = s.height;
     // ground along the fall line: the natural terrain (no highway-corridor queries: cold ones cost ms each)
@@ -907,7 +1475,7 @@ export class Giants implements GiantsApi {
         i--;
       }
     }
-    this.stats.falling = this.falls.length;
+    this.stats.falling = this.falls.length + this.d03Moving.length;
   }
 
   /** The falling rod reaches another giant in its path: that one is struck and starts to go too. */
@@ -1053,7 +1621,8 @@ export class Giants implements GiantsApi {
     for (const s of this.falls) s.fall = null;
     this.falls.length = 0;
     for (const s of this.sites.values()) {
-      if (s.state === 'standing') continue;
+      // W04-b: D03 giants come back through D03's own restore (onD03Restore)
+      if (s.state === 'standing' || s.st) continue;
       this.dropColliders(s);
       s.state = 'standing';
       s.theta = 0;
@@ -1221,7 +1790,7 @@ export class Giants implements GiantsApi {
     if (!geo.getAttribute('color')) geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
     if (!geo.getAttribute('normal')) geo.computeVertexNormals();
     if (!geo.getAttribute('aGlow')) geo.setAttribute('aGlow', new THREE.Float32BufferAttribute(new Float32Array(n).fill(opts?.glow ?? 0), 1));
-    const inst = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2);
+    const inst = new THREE.InstancedBufferAttribute(new Float32Array(cap * IS), IS);
     geo.setAttribute('aInst', inst);
     const mesh = new THREE.InstancedMesh(geo, this.mats[2], cap);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
@@ -1255,8 +1824,10 @@ export class Giants implements GiantsApi {
       _q.setFromAxisAngle(UP, e.yaw);
       _m.compose(_p.set(e.ax - offX, e.ay, e.az - offZ), _q, _s.setScalar(e.scale));
       fm.mesh.setMatrixAt(i, _m);
-      A[i * 2] = 0;
-      A[i * 2 + 1] = 1;
+      A[i * IS] = 0;
+      A[i * IS + 1] = 1;
+      A[i * IS + 2] = -NO_CLIP;
+      A[i * IS + 3] = NO_CLIP;
     }
     fm.mesh.count = fm.list.length;
     fm.mesh.visible = fm.list.length > 0;
@@ -1283,8 +1854,18 @@ export class Giants implements GiantsApi {
     this.glowMesh.geometry.dispose();
     this.glowMat.dispose();
     for (const m of this.mats) m.dispose();
+    this.depthMat.dispose();
+    this.warmMesh?.geometry.dispose();
+    this.segQ.length = 0;
+    this.d03Moving.length = 0;
     this.group.removeFromParent();
   }
+}
+
+/** The column segment holding model-space height y (clamped to the first / last). */
+function segOfY(y: number[], v: number): number {
+  for (let i = 0; i + 1 < y.length; i++) if (v < y[i + 1]) return i;
+  return y.length - 2;
 }
 
 /** Display names of the shared giant models. */

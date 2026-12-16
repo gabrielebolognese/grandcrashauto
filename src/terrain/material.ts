@@ -602,10 +602,13 @@ export interface GiantBandUniforms {
  * visibility (falling giants live in the near band at any distance). Night: emissive = vertex colour × aGlow ×
  * aInst.y (canopy cities, neon veins, mushroom spots). Far squash + the shared aerial perspective (horizon haze).
  */
-export function createGiantMaterial(band: GiantBandUniforms): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, fog: false });
+export function createGiantMaterial(band: GiantBandUniforms, doubleSided = false): THREE.MeshStandardMaterial {
+  // W04-b: `aInst.zw` = the model-space height range this instance draws (D03 blocks: a felled giant is several
+  // instances of the same model, each clipped to its segments); the near band is double-sided with dark back faces so
+  // a cut trunk reads as a solid broken core, not a hollow tube
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, fog: false, side: doubleSided ? THREE.DoubleSide : THREE.FrontSide });
   mat.name = 'terrain.giant';
-  chain(mat, 'terrain-giant-v1', (shader) => {
+  chain(mat, 'terrain-giant-v2', (shader) => {
     shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
     shader.uniforms.uGBand = band.uGBand;
     shader.uniforms.uGDither = band.uGDither;
@@ -614,14 +617,16 @@ export function createGiantMaterial(band: GiantBandUniforms): THREE.MeshStandard
         '#include <common>',
         `#include <common>
 attribute float aGlow;
-attribute vec2 aInst;
+attribute vec4 aInst;
 uniform vec4 uGBand;
 uniform vec4 uTHaze;
 ${FAR_SQUASH_PARS}
 varying float vGlow;
-varying float vFade;`,
+varying float vFade;
+varying float vGMy;
+varying vec2 vGClip;`,
       )
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow * aInst.y;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow * aInst.y;\nvGMy = position.y;\nvGClip = aInst.zw;');
     addHaze(
       shader,
       /* glsl */ `
@@ -644,11 +649,14 @@ varying float vFade;`,
 uniform float uGDither;
 varying float vGlow;
 varying float vFade;
+varying float vGMy;
+varying vec2 vGClip;
 const float G_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);`,
       )
       .replace(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
+if (vGMy < vGClip.x || vGMy > vGClip.y) discard;
 if (vFade < 0.999) {
   vec2 gq = mod(floor(gl_FragCoord.xy), 4.0);
   float gt = (G_BAYER[int(gq.x) + int(gq.y) * 4] + 0.5) / 16.0;
@@ -657,14 +665,43 @@ if (vFade < 0.999) {
 }`,
       )
       .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+#ifdef DOUBLE_SIDED
+if (!gl_FrontFacing) diffuseColor.rgb *= 0.2;
+#endif`,
+      )
+      .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+#ifdef DOUBLE_SIDED
+if (gl_FrontFacing)
+#endif
 totalEmissiveRadiance += vColor.rgb * vGlow * (0.12 + 2.2 * smoothstep(0.15, 0.75, uNight));
 #endif`,
       );
   });
   return mat;
+}
+
+/**
+ * W04-b · the near band's shadow depth: the same model-space height clip as the giant material (`aInst.zw`), so the
+ * blocks of a felled giant cast their own shadows (a stump's instance must not cast the whole standing tree).
+ */
+export function createGiantDepthMaterial(): THREE.MeshDepthMaterial {
+  const m = new THREE.MeshDepthMaterial();
+  m.name = 'terrain.giantDepth';
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aInst;\nvarying float vGMy;\nvarying vec2 vGClip;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGMy = position.y;\nvGClip = aInst.zw;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGMy;\nvarying vec2 vGClip;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vGMy < vGClip.x || vGMy > vGClip.y) discard;');
+  };
+  m.customProgramCacheKey = () => 'terrain-giant-depth-v1';
+  return m;
 }
 
 /**

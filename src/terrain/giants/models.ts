@@ -48,6 +48,36 @@ export interface GiantModel {
   surface: 'wood' | 'rock' | 'glass' | 'snow' | 'concrete' | 'foliage';
   /** Fallen-tree look: lies this much lower than the topple pivot (m, the trunk radius). */
   lieDrop?: number;
+  /** W04-b · D03 column for `fell` giants (default: `columnOf`). */
+  column?: GiantColumn;
+}
+
+/**
+ * W04-b · how a `fell` giant breaks in D03 (`ctx.collapse.register`): stacked segments along the model's +Y axis.
+ * `y` = the breaks in model space (ascending, metres at scale 1): segment 0 = the stump (stays standing), segment 1 =
+ * the felling notch (what `giant fell` blows out: the trunk drops onto the stump, then topples), then the trunk
+ * pieces; the last one carries the crown. `half` = each segment's box half extents [x, z] (model space, yawed with
+ * the giant): D01 parts, D03's crush sweep, ground contact and landed colliders. Keep the falling part's boxes slimmer
+ * than tall / 1.2 (D03 drops wide blocks instead of toppling them). The visuals are NOT split: every rigid block draws
+ * the whole model clipped to its height range (giant material `aInst.zw`).
+ */
+export interface GiantColumn {
+  y: number[];
+  half: [number, number][];
+}
+
+/** The model's D03 column (its own, else a generic stump / notch / three trunk pieces from height + radius). */
+export function columnOf(m: GiantModel): GiantColumn {
+  if (m.column) return m.column;
+  const H = m.height;
+  const R = m.radius;
+  const y = [-0.03 * H, 0.04 * H, 0.065 * H, 0.35 * H, 0.65 * H, 1.0 * H];
+  const half: [number, number][] = [];
+  for (let i = 0; i + 1 < y.length; i++) {
+    const r = R * (1 - 0.55 * Math.max(0, (y[i] + y[i + 1]) / 2 / H));
+    half.push([r, r]);
+  }
+  return { y, half };
 }
 
 /** Deterministic little PRNG for model layout (same model everywhere). */
@@ -143,6 +173,12 @@ function titanTree(neon: boolean): GiantModel {
     material: 'wood',
     surface: 'wood',
     lieDrop: 100 * k,
+    // stump, 60 m notch, 4 trunk pieces, the crown (D03 settles every landed piece on its own box: a crown box much
+    // thicker than the trunk would leave a step at the joint, so it stays slim and the foliage sinks into the ground)
+    column: {
+      y: [-30, 50, 110, 700, 1250, 1800, 2300, 3300].map((v) => v * k),
+      half: ([[135, 135], [132, 132], [120, 120], [101, 101], [81, 81], [60, 60], [90, 90]] as [number, number][]).map(([a, b]) => [a * k, b * k] as [number, number]),
+    },
   };
 }
 
@@ -167,7 +203,20 @@ function parasol(): GiantModel {
     const sz = 6 + rnd() * 7;
     parts.push({ k: 'blob', c: [8 + Math.cos(a) * r, y, Math.sin(a) * r], s: [sz, sz * 0.4, sz], seg: 0, color: 0xfaf4ea, glow: 0.55, minor: true, col: false });
   }
-  return { height: 266, radius: 17, parts, glowAt: [8, 250, 0], glowColor: 0xffa6e0, glowSize: 160, material: 'soft', surface: 'foliage', lieDrop: 10 };
+  return {
+    height: 266,
+    radius: 17,
+    parts,
+    glowAt: [8, 250, 0],
+    glowColor: 0xffa6e0,
+    glowSize: 160,
+    material: 'soft',
+    surface: 'foliage',
+    lieDrop: 10,
+    // bulb stump, notch, three stem pieces, the cap (a slim box: D03 must topple it, not drop it, and a landed cap
+    // must not prop its piece far above the stem's)
+    column: { y: [-8, 6, 16, 80, 150, 205, 270], half: [[26, 26], [17, 17], [16.5, 16.5], [13, 13], [11.5, 11.5], [30, 30]] },
+  };
 }
 
 /** Crystal colossus (B13): a 420 m cluster of hexagonal prisms. */
@@ -238,7 +287,15 @@ function sentinel(): GiantModel {
   }
   parts.push({ k: 'cone', a: [px, 780, pz], b: [px + 4, 830, pz - 3], r0: 15, seg: 7, color: 0xf2f6fa, jitter: 0.15 });
   parts.push({ k: 'blob', c: [px * 0.6, 640, pz * 0.6], s: [34, 10, 34], seg: 0, color: 0xeef4f8, minor: true, col: false });
-  return { height: 830, radius: 72, parts, material: 'stone', surface: 'rock', lieDrop: 40 };
+  return {
+    height: 830,
+    radius: 72,
+    parts,
+    material: 'stone',
+    surface: 'rock',
+    lieDrop: 40,
+    column: { y: [-40, 25, 45, 250, 480, 650, 835], half: [[72, 72], [70, 70], [66, 66], [54, 54], [40, 40], [22, 22]] },
+  };
 }
 
 /** Tabular iceberg (B08): a 420 m table of ice on the sea (80 m above the water). */
@@ -274,6 +331,7 @@ function monolith(): GiantModel {
     material: 'concrete',
     surface: 'concrete',
     lieDrop: 35,
+    column: { y: [-10, 45, 80, 450, 820, 1190, 1500], half: [[160, 35], [160, 35], [160, 35], [160, 35], [160, 35], [160, 35]] },
   };
 }
 

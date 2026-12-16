@@ -1,8 +1,8 @@
 import { CONFIG } from '../../config';
 
 /**
- * W04 · Fell fallback (D03's kinematic Toppler isn't there yet: TODO(D03) hand falls to `ctx.collapse.column`): a
- * rigid rod hinged at its base, θ'' = (3g / 2L)·sin θ, from a small kick (θ0, ω0 in CONFIG.terrain.giants.fall) so
+ * W04 · Fell fallback (W04-b: fell giants topple through D03's `ctx.collapse` when it is there, see Giants.ts
+ * registerD03; this rod runs with `?no=collapse` or CONFIG.terrain.giants.d03 = false): a rigid rod hinged at its base, θ'' = (3g / 2L)·sin θ, from a small kick (θ0, ω0 in CONFIG.terrain.giants.fall) so
  * a 3 km giant takes ~30 s, a 260 m mushroom ~12 s. The giant lands when its tip (minus the crown's thickness)
  * reaches the ground under it (sampled along the fall line at the start). Pure state + step; Giants.ts applies the
  * pose to its instances, the kinematic collider body and the crush / domino checks.

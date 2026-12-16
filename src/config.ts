@@ -1699,6 +1699,9 @@ export const CONFIG = {
       cull: { on: true, marginDeg: 9, refreshDeg: 5 },
       // near band receives the sun's shadow (car / plane shadows on trunks and caps; a uniform, no recompile)
       receiveShadow: true,
+      // W04-b · fell giants break through D03 (ctx.collapse: segments, hinged topple, sonic boom, landing show) when it
+      // is there; false = W04's own rod topple (fell.ts)
+      d03: true,
     },
     lake: { cell: 3200, chance: 0.55, maxLevel: 2500 as number }, // O01: lakes at any height 4 … maxLevel m
     // O01 · harbours (src/terrain/gen/harbour.ts): one candidate per cell on a straight open coast, basin dredged
