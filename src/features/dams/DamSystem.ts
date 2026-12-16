@@ -1,0 +1,481 @@
+/**
+ * S08 slice C · DamSystem: finds the dams around you (pure gen, one lake cell per sliced step), builds the ones within
+ * `buildR` (Dam: blocks + colliders + D03), runs crack → water-pressure unzip → breach, the lake drawdown (env water
+ * dip on the active lake + the terrain's lake polygon + the reservoir plane) and ONE flood (Flood) at a time.
+ * Restore: D01 restore / `dams reset` / unload; the lake refills over `refillS`.
+ */
+import * as THREE from 'three';
+import { CONFIG } from '../../config';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import { playerPose } from '../../game/coreCommands';
+import { lakeAtCell, type Lake } from '../../terrain/gen/height';
+import { warmMaterials } from '../../core/warm';
+import { earthHidden } from '../../world/flat';
+import { len2 } from '../../core/math';
+import { DAMS } from './config';
+import { Dam, damBlockGeometry, R_LOW, R_UP, type DamKit } from './Dam';
+import { damOfLakeSteps, floodPathSteps, newFloodPath, type DamSite, type FloodPath } from './gen';
+import { Flood } from './Flood';
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** S08: a dam cracked (first column open) / breached (the flood starts). LOCAL position of the breach. */
+    'dams.crack': { id: string; position: THREE.Vector3 };
+    'dams.breach': { id: string; position: THREE.Vector3; height: number };
+  }
+}
+
+const _p = new THREE.Vector3();
+const _v = new THREE.Vector3();
+
+export class DamSystem implements FeatureSystem {
+  readonly name = 'dams';
+  /** every dam found so far (lake key → site), nearest-first lists are computed on demand */
+  readonly known = new Map<number, DamSite>();
+  readonly built = new Map<number, Dam>();
+  flood: Flood | null = null;
+  /** the dam whose water is in the flood (drain owner) */
+  floodDam: Dam | null = null;
+  kit: DamKit | null = null;
+  private scanI = 0;
+  private scanCx = NaN;
+  private scanCz = NaN;
+  private scanList: [number, number][] = [];
+  private pathJob: Generator<void, FloodPath, void> | null = null;
+  private siteJob: Generator<void, DamSite | null, void> | null = null;
+  private pathDam: Dam | null = null;
+  /** T3's lake polygons per lake key (found every 2 s while drained) */
+  private lakeMeshes = new Map<number, { t: number; meshes: THREE.Mesh[] }>();
+  /** a dam to break as soon as it is built (`dam break` on a far dam teleports first) */
+  pendingBreak: number | null = null;
+  private pendingBreakT = 0;
+  private hidden = false;
+  stats = { known: 0, built: 0, cracks: 0, breaches: 0, scanned: 0 };
+
+  constructor(private ctx: GameContext) {}
+
+  init(): void {
+    const kit: DamKit = {
+      lower: damBlockGeometry(R_LOW, 0.66, 0.9, false),
+      upper: damBlockGeometry(R_UP, 0.9, 0.97, true),
+      mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }),
+      water: new THREE.MeshStandardMaterial({ color: 0x1f5f6e, roughness: 0.08, metalness: 0.15, side: THREE.DoubleSide }),
+    };
+    this.kit = kit;
+    this.flood = new Flood(this.ctx);
+    try {
+      warmMaterials(this.ctx, [
+        { material: kit.mat, instanced: 'color', shadow: true, geometry: kit.lower },
+        { material: kit.water },
+        { material: this.flood.material, geometry: this.flood.mesh.geometry },
+      ]);
+    } catch {
+      /* warm-up is best effort */
+    }
+    this.ctx.events.on('originShift', () => this.flood?.onOriginShift());
+  }
+
+  /** Focus (ABSOLUTE): the player. */
+  focus(): { ax: number; az: number } {
+    const p = playerPose(this.ctx).position;
+    const o = this.ctx.origin.offset;
+    this.foc.ax = p.x + o.x;
+    this.foc.az = p.z + o.z;
+    return this.foc;
+  }
+  private readonly foc = { ax: 0, az: 0 };
+  private markT = 0;
+
+  /** Known dams, nearest first (ABSOLUTE distance from the focus). */
+  list(max = 12): { site: DamSite; d: number; dam: Dam | null }[] {
+    const { ax, az } = this.focus();
+    const out: { site: DamSite; d: number; dam: Dam | null }[] = [];
+    for (const s of this.known.values()) out.push({ site: s, d: len2(s.ax - ax, s.az - az), dam: this.built.get(s.lakeKey) ?? null });
+    out.sort((a, b) => a.d - b.d);
+    return out.slice(0, max);
+  }
+
+  stateOf(d: Dam | null): string {
+    if (!d) return 'standing (far)';
+    if (d.state === 'breached') return this.flood?.active && this.floodDam === d ? `BREACHED · flood ${Math.round(this.flood.front)} m down the valley, ${Math.round(this.flood.height)} m high` : 'breached';
+    if (d.state === 'cracked') return `cracked (${d.openCount} column${d.openCount > 1 ? 's' : ''} open)`;
+    return 'standing';
+  }
+
+  // ─────────────────────────────── scan + build ───────────────────────────────
+  private scanStep(budgetMs: number): void {
+    const t0 = performance.now();
+    const { ax, az } = this.foc;
+    const cell = CONFIG.terrain.lake.cell;
+    if (!(len2(ax - this.scanCx, az - this.scanCz) < 1500)) {
+      // re-centre: cells by distance
+      this.scanCx = ax;
+      this.scanCz = az;
+      const R = Math.ceil(DAMS.scanR / cell);
+      const ci = Math.floor(ax / cell), cj = Math.floor(az / cell);
+      const L: [number, number, number][] = [];
+      for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) L.push([ci + i, cj + j, i * i + j * j]);
+      L.sort((a, b) => a[2] - b[2]);
+      this.scanList = L.map((e) => [e[0], e[1]]);
+      this.scanI = 0;
+    }
+    const seed = CONFIG.game.seed;
+    while (performance.now() - t0 < budgetMs) {
+      if (this.siteJob) {
+        const r = this.siteJob.next();
+        if (!r.done) continue;
+        this.siteJob = null;
+        this.stats.scanned++;
+        if (r.value) this.known.set(r.value.lakeKey, r.value);
+        continue;
+      }
+      if (this.scanI >= this.scanList.length) break;
+      const [i, j] = this.scanList[this.scanI++];
+      let L: Lake | null = null;
+      try {
+        L = lakeAtCell(seed, i, j);
+      } catch {
+        L = null;
+      }
+      if (!L || this.known.has(L.key)) continue;
+      this.siteJob = damOfLakeSteps(L, seed);
+    }
+    this.stats.known = this.known.size;
+  }
+
+  private plan(): void {
+    if (!this.kit) return;
+    const { ax, az } = this.foc;
+    for (const [key, d] of this.built) {
+      const s = d.site;
+      if (len2(s.ax - ax, s.az - az) > DAMS.dropR) this.unbuild(key, d);
+    }
+    let made = 0;
+    for (const s of this.known.values()) {
+      if (made >= 1 || this.built.has(s.lakeKey)) continue;
+      if (len2(s.ax - ax, s.az - az) > DAMS.buildR) continue;
+      try {
+        const d = new Dam(this.ctx, s, this.kit, (dam, what, segs) => this.onDamEvent(dam, what, segs));
+        this.built.set(s.lakeKey, d);
+        made++;
+      } catch (err) {
+        console.warn('[dams] build failed', err);
+      }
+    }
+    this.stats.built = this.built.size;
+  }
+
+  private unbuild(key: number, d: Dam): void {
+    if (this.floodDam === d) {
+      this.flood?.stop();
+      this.floodDam = null;
+    }
+    if (this.pathDam === d) {
+      this.pathJob = null;
+      this.pathDam = null;
+    }
+    this.clearDip(d);
+    this.setLakeMeshDrop(d.site.lake, 0);
+    d.dispose();
+    this.built.delete(key);
+  }
+
+  // ─────────────────────────────── breaks ───────────────────────────────
+  private onDamEvent(d: Dam, what: 'fall' | 'restore', _segs?: number[]): void {
+    if (what === 'restore') {
+      d.state = 'standing';
+      d.open.fill(0);
+      d.openCount = 0;
+      d.pendingT = -1;
+      d.refilling = true;
+      if (this.floodDam === d) {
+        this.flood?.stop();
+        this.floodDam = null;
+      }
+      if (this.pathDam === d) {
+        this.pathJob = null;
+        this.pathDam = null;
+      }
+    }
+  }
+
+  /** Scripted break (`dam break`): a notch in the crest now (water jets), the centre columns give way 1.8 s later. */
+  breakDam(d: Dam): string {
+    if (!d.h) return 'error: that dam is not breakable (D03 off)';
+    const k = d.kMax;
+    d.breakSeg(d.n + k, 1);
+    d.pendingT = 1.8;
+    d.pendingK = k;
+    return `💥 ${d.site.name}: the crest is cracking (${Math.round(d.site.height)} m tall, ${Math.round(d.site.width)} m wide) · the centre gives way in 2 s · "watch flood" rides the wave`;
+  }
+
+  resetAll(): number {
+    let n = 0;
+    for (const d of this.built.values()) {
+      if (d.state === 'standing' && d.drop <= 0.01) continue;
+      try {
+        d.h?.restore();
+      } catch {
+        /* D03 */
+      }
+      // D03 calls onRestore; make sure even without it
+      this.onDamEvent(d, 'restore');
+      n++;
+    }
+    this.pendingBreak = null;
+    return n;
+  }
+
+  private breach(d: Dam): void {
+    d.state = 'breached';
+    d.breachT = 0;
+    this.stats.breaches++;
+    const L = d.site.lake;
+    d.dropTarget = Math.min(60, L.depth + 5);
+    d.drainS = DAMS.drainMinS + (DAMS.drainMaxS - DAMS.drainMinS) * Math.max(0, Math.min(1, (L.R - 110) / 230));
+    d.refilling = false;
+    const pos = d.toeLocal(d.kMax, new THREE.Vector3());
+    this.ctx.events.emit('dams.breach', { id: d.site.id, position: pos, height: d.site.height });
+    this.ctx.events.emit('toast', { text: `🌊 ${d.site.name.toUpperCase()} HAS BURST · the valley floods`, ms: 3200 });
+    try {
+      this.ctx.features.map?.mark({ kind: 'collapse', ax: d.site.tx, az: d.site.tz, radius: d.site.width / 2, label: `🌊 ${d.site.name}` });
+    } catch {
+      /* map */
+    }
+    // the slow-mo breath when you can see it
+    const cam = this.ctx.engine.camera.position;
+    if (cam.distanceTo(pos) < 3500) {
+      this.ctx.game.holdTimeScale('dams.breach', 0.3);
+      window.setTimeout(() => this.ctx.game.holdTimeScale('dams.breach', null), 1800);
+    }
+    // the flood path (sliced, a few frames)
+    this.pathDam = d;
+    this.pathJob = floodPathSteps(d.site, newFloodPath());
+  }
+
+  /** Per-dam game-time logic. */
+  private stepDam(d: Dam, dt: number): void {
+    if (d.pendingT >= 0) {
+      d.pendingT -= dt;
+      if (d.pendingT < 0) {
+        const k = d.pendingK;
+        d.breakSeg(k, 1);
+        const k2 = k + 1 < d.n ? k + 1 : k - 1;
+        d.breakSeg(k2, 1);
+      }
+    }
+    const open = d.poll();
+    if (open > 0 && d.state === 'standing') {
+      d.state = 'cracked';
+      d.crackT = 0;
+      d.pressT = DAMS.pressureS;
+      this.stats.cracks++;
+      this.ctx.events.emit('dams.crack', { id: d.site.id, position: d.toeLocal(d.kMax, new THREE.Vector3()) });
+      this.ctx.events.emit('toast', { text: `💧 ${d.site.name} is cracking…`, ms: 2200 });
+    }
+    if (d.state === 'standing') {
+      this.stepDrain(d, dt);
+      return;
+    }
+    d.crackT += dt;
+    // water pressure widens the gap: every open column fails a closed neighbour, until breachCols are open
+    d.pressT -= dt;
+    if (d.pressT <= 0) {
+      d.pressT = DAMS.pressureS;
+      if (open < DAMS.breachCols) {
+        let added = 0;
+        for (let k = 0; k < d.n && added < 2; k++) {
+          if (!d.open[k]) continue;
+          for (const nk of [k - 1, k + 1]) {
+            if (nk < 0 || nk >= d.n || d.open[nk] || added >= 2) continue;
+            if (open + added >= DAMS.breachCols) break;
+            d.breakSeg(nk, 0.8);
+            added++;
+          }
+        }
+      }
+    }
+    if (d.state === 'cracked' && d.adjacentOpen()) this.breach(d);
+    if (d.state === 'breached') d.breachT += dt;
+    this.stepDrain(d, dt);
+    this.jets(d);
+  }
+
+  /** Spray out of the open columns (the jet through the crack, the torrent through the breach). */
+  private jets(d: Dam): void {
+    const fx = this.ctx.fx;
+    if (!fx.spraySheet || d.drop >= d.dropTarget * 0.98 && d.state === 'breached') return;
+    const low = this.ctx.quality.level === 'low';
+    let n = 0;
+    const s = d.site;
+    for (let k = 0; k < d.n && n < (low ? 2 : 4); k++) {
+      if (!d.open[k]) continue;
+      d.toeLocal(k, _p);
+      const head = Math.max(0.15, 1 - d.drop / Math.max(1, d.dropTarget || 1));
+      _p.y = s.crest - (s.crest - s.base[k]) * (d.state === 'breached' ? 0.75 : 0.25);
+      const sp = 22 * head;
+      fx.spraySheet(_p, _v.set(s.dx * sp, 4 + 8 * head, s.dz * sp), Math.min(1, 0.5 + head));
+      n++;
+    }
+  }
+
+  /** Lake drawdown while breached, refill after a restore. */
+  private stepDrain(d: Dam, dt: number): void {
+    if (d.state === 'breached') {
+      const p = Math.min(1, d.breachT / d.drainS);
+      const e = 1 - (1 - p) * (1 - p);
+      d.setDrop(d.dropTarget * e);
+      if (this.floodDam === d && this.flood) this.flood.drain = 1 - p;
+    } else if (d.refilling) {
+      d.setDrop(Math.max(0, d.drop - (Math.max(1, d.dropTarget) / DAMS.refillS) * dt));
+      if (d.drop <= 0) {
+        d.refilling = false;
+        this.clearDip(d);
+        this.setLakeMeshDrop(d.site.lake, 0);
+        return;
+      }
+    } else return;
+    this.applyDip(d);
+    this.setLakeMeshDrop(d.site.lake, d.drop);
+  }
+
+  /** The ocean grid's active lake: a dip disc over the whole lake (uniforms only). */
+  private applyDip(d: Dam): void {
+    const env = this.ctx.env;
+    if (!env.setWaterDip) return;
+    const L = d.site.lake;
+    const o = this.ctx.origin.offset;
+    const ext = (L.R + L.W) * 1.15;
+    const R = ext * 2.2;
+    const q = (ext / R) * (ext / R);
+    const edge = (1 - q) * (1 - q);
+    const depth = Math.min(60, d.drop / edge);
+    if (depth <= 0.01) return;
+    d.dipSlot = env.setWaterDip(L.x - o.x, L.z - o.z, R, depth, d.dipSlot >= 0 ? d.dipSlot : undefined);
+  }
+
+  private clearDip(d: Dam): void {
+    if (d.dipSlot < 0) return;
+    try {
+      this.ctx.env.setWaterDip?.(0, 0, 0, 0, d.dipSlot);
+    } catch {
+      /* env */
+    }
+    d.dipSlot = -1;
+  }
+
+  /**
+   * The terrain's flat lake polygon (low quality / far / not the ocean grid's active body): moved down with the drop.
+   * T3's mesh (src/terrain/Features.ts, name 'terrain.lake', userData.lake): we only move its y while the lake is
+   * drained and put it back at the lake level (found by a scene search every 2 s, never per frame).
+   */
+  private setLakeMeshDrop(L: Lake, drop: number): void {
+    const now = performance.now();
+    let e = this.lakeMeshes.get(L.key);
+    if (!e || now - e.t > 2000) {
+      if (!e) this.lakeMeshes.set(L.key, (e = { t: now, meshes: [] }));
+      e.t = now;
+      const list = e.meshes;
+      list.length = 0;
+      this.ctx.engine.scene.traverse((o) => {
+        if (o.name === 'terrain.lake' && (o.userData.lake as Lake | undefined)?.key === L.key) list.push(o as THREE.Mesh);
+      });
+    }
+    for (const m of e.meshes) if (m.parent) m.position.y = L.level - drop;
+    if (drop <= 0) this.lakeMeshes.delete(L.key);
+  }
+
+  // ─────────────────────────────── frame ───────────────────────────────
+  update(dt: number): void {
+    const ctx = this.ctx;
+    const hide = earthHidden(ctx);
+    if (hide !== this.hidden) {
+      this.hidden = hide;
+      if (hide) for (const [k, d] of [...this.built]) this.unbuild(k, d);
+    }
+    if (hide) return;
+    this.focus();
+    this.scanStep(1);
+    this.plan();
+    for (const d of this.built.values()) this.stepDam(d, dt);
+    // flood path job (≤ 2 ms per frame)
+    if (this.pathJob && this.pathDam) {
+      const t0 = performance.now();
+      let done: FloodPath | null = null;
+      try {
+        while (performance.now() - t0 < 2) {
+          const r = this.pathJob.next();
+          if (r.done) {
+            done = r.value;
+            break;
+          }
+        }
+      } catch (err) {
+        console.warn('[dams] flood path failed', err);
+        this.pathJob = null;
+      }
+      if (done && this.flood) {
+        const d = this.pathDam;
+        this.pathJob = null;
+        this.pathDam = null;
+        this.floodDam = d;
+        this.flood.start(done, d.site.name);
+      }
+    }
+    if (this.flood?.active) {
+      this.flood.update(dt, ctx.engine.realDt);
+      const f = this.flood;
+      this.markT -= ctx.engine.realDt;
+      if (f.active && f.path && this.markT <= 0) {
+        this.markT = 0.5;
+        try {
+          const o = ctx.origin.offset;
+          const c = f.at(f.front, _p);
+          ctx.features.map?.mark({ kind: 'chaos', key: 'dams:flood', ax: c.x + o.x, az: c.z + o.z, radius: Math.max(60, f.widthAt(f.front)), label: `🌊 FLOOD · ${Math.round(f.height)} m`, seconds: 3 });
+        } catch {
+          /* map */
+        }
+      }
+    }
+    // a dam asked to break before it was built (teleport + stream)
+    if (this.pendingBreak !== null) {
+      const d = this.built.get(this.pendingBreak);
+      if (d && d.h) {
+        this.pendingBreakT += dt;
+        if (this.pendingBreakT > 2.5) {
+          this.pendingBreak = null;
+          this.pendingBreakT = 0;
+          if (d.state === 'standing') this.breakDam(d);
+        }
+      }
+    }
+  }
+
+  /** Nearest built dam. */
+  nearestBuilt(): Dam | null {
+    const { ax, az } = this.focus();
+    let best: Dam | null = null;
+    let bd = Infinity;
+    for (const d of this.built.values()) {
+      const dd = len2(d.site.ax - ax, d.site.az - az);
+      if (dd < bd) {
+        bd = dd;
+        best = d;
+      }
+    }
+    return best;
+  }
+
+  dispose(): void {
+    for (const [k, d] of [...this.built]) this.unbuild(k, d);
+    this.flood?.dispose();
+    this.flood = null;
+    if (this.kit) {
+      this.kit.lower.dispose();
+      this.kit.upper.dispose();
+      this.kit.mat.dispose();
+      this.kit.water.dispose();
+    }
+  }
+}

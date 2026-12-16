@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 485 · 2026-12-16
+Endpoint version: 486 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4871,6 +4871,32 @@ Scene "Drive off the edge": `bridge go speed 24; wait 5; bridge break ahead; wai
 you brake; film from the car or `cam orbit`). Scene "Unzip": `bridge go speed 0; wait 3; cam orbit; bridge unzip; wait
 20`. Agent state: `gca.json().features.bridges` = { sections, pieces, piers, down, falls, splashes, standIns }.
 
+#### Dams & valley floods
+
+Lakes above a valley are held back by **concrete arch dams** (24 columns, 300–900 m wide, 40–80 m tall near the start;
+the nearest is ~5 km from the city). Between the lake and the dam the valley is a **reservoir**. Blow a block
+(missiles, a jumbo, a nuke, or the command): the crest cracks and **water jets out**, pressure fails the neighbouring
+columns one by one, the **centre gives way** and the lake **drains through the gap for 60–90 s** (the lake and the
+reservoir visibly drop) as a **25 m foaming wall racing down the valley** at ~25 m/s (decaying to 3 m over 15 km):
+it shoves cars, debris and traffic along, flattens trees in a 60 m swathe, smashes buildings / parked planes (D01
+'flood'), throws animals, sprays off its crest, roars, and dips into slow motion when it reaches you. Its front glows
+on the Map (`🌊 FLOOD · 18 m`). Dams appear in Teleport (🏞️, category site) and as Map pins.
+
+Commands:
+- `dams` → the dams near you, nearest first: `1. Pine Water Dam · 550 m wide, 53 m tall, valley drops 42 m · 5.1 km
+  NE · standing · dam-65519` (the list fills within a few seconds as lakes are surveyed, 22 km around you).
+- `dam go [n]` → fade to the valley floor 1.1 km below the dam, facing it (right in the flood's path).
+- `dam break [nearest|n|dam-<key>]` → crack the crest now, the centre gives way 2 s later. A dam that is not streamed
+  in yet (> 6 km) teleports you to its foot first and bursts ~2.5 s after it appears.
+- `watch flood` (or `dam watch`) → the camera rides 150 m above the wave front for 30 s (C / CAM ends it).
+- `dams reset` (or `dam reset`) → every dam rebuilt, the lakes refill over 20 s (Restore destruction works too).
+- Targets: `target dam`, `fly jumbo target dam`.
+
+Scene "Valley flood": `dam go; wait 6; dam break nearest; wait 4; watch flood; wait 30`. Scene "Run from the wall":
+`dam go; wait 6; dam break nearest; wait 3` then drive down the valley at full turbo. Agent state:
+`gca.json().features.dams` = { known, built, cracks, breaches, nearest {id, name, distance, height, width, state},
+flood {front, height, length, lakeDrop, pushes, trees} | null }.
+
 ### SH01 · Ships (eight real-scale ships + a jet ski, sea traffic on the lanes)
 
 The seas are alive. Nine original ships, built in code at **real proportions**, each with a silhouette you can tell
@@ -6556,6 +6582,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v486 · 2026-12-16:** Lakes above valleys are now held by huge concrete arch dams with a reservoir behind them (nearest ~5 km from the city). Blow the wall (or type dam go; dam break nearest; watch flood, or Tab > World > Dams): the crest cracks, water jets, the centre gives way and a 25 m foaming wave races down the valley, sweeping cars and trees while the lake drains.
 
 - **v485 · 2026-12-16:** Integration health run: build and phone smoke pass, every command documented, no new errors; no gameplay change.
 
