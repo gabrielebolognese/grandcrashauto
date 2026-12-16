@@ -163,6 +163,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     count / airports / density / route / info) and `board`; god items World → Sky traffic (density choice, board
     nearest); spawnables `plane.<type>` = pilotless sky planes (adopt); bookmark part; agent state `skytraffic`.
 
+- **X05 slice: ARTILLERY BARRAGE** (answer to T2's U02 map-API ask) `src/features/airstrikes/` (feature `airstrikes`,
+  `ctx.features.airstrikes` = { artillery(BarrageOpts), cancel(), info() }). `Artillery.ts`: barrages keep ABSOLUTE
+  polylines (no originShift handler needed); a ranging round (`artillerySpotter`, white smoke, "Splash, over") then FFE
+  shells (`artilleryShell`, hosts [] = never in a loadout) every `gap` 0.5 s; each shell = X01 `spawnProjectile`
+  ballistic spawned `flightS` 1.6 s before impact on a solved arc (p0 = P − vi·T + ½gT², v0 = vi − gT, arrival 65° /
+  280 m/s, battery bearing = walk heading + 50°). New optional `projectile.streak` (m) in X01 types → hot streak in
+  Weapons.render. `sound.ts`: whistle per shell + distant battery booms (synth on ctx.audio.ac). `weaponHit` listener:
+  spotter smoke, DANGER CLOSE (< 60 m of you: `.as-danger` DOM flash + vibrate), one slow-mo dip / 10 s (< 320 m of
+  the camera). Map: line action `line.artillery` (order 15), point action `strike.artillery` (ground/place/ship; ships
+  follow the SH01 marker's predicted position stern→bow via `mapMarkers.find`), persistent chaos mark per barrage
+  (`map.mark` key `airstrikes.arty.<id>`). God Chaos → Airstrikes (where you look / `pickLine` / `pickPoint` / cease
+  fire), Spawn `strike.artillery`, command `strike` (alias `airstrike`), agent state `airstrikes`, Codex X05,
+  fragment `public/endpoint/features/X05.md`. CONFIG.features.airstrikes.artillery.
+
 ## Gotchas
 - P04: sky planes used to fly with the GEAR DOWN (the visual's rest pose; AirTraffic never called setControls):
   `AirTraffic.setGear` now sets gear / flaps / landing lights, only on change.
@@ -202,6 +216,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the car playable before.
 
 ## Follow-ups
+- **U02 map API (T2, v141) — use it when building these:** `registerMapMarkers({ id: 'ships.traffic', kind: 'ship',
+  feature, list(ctx) => MapMarker[] })` from `src/ui/map/live.ts` (ABSOLUTE ax/az, heading deg 0 = north, length m,
+  speed m/s, icon, sub, hit = sinking, ref) for SH01 ships → hull glyphs + wakes + tappable 'ship' targets (meteor.here,
+  nuke.here and my `strike.artillery` "Shell it" already accept 'ship'); SH01/SH05 add Ram / Bomb with
+  `registerMapAction({ targets: ['ship'] })`. P06 bomber: `ctx.features.map.pickLine(cb, { maxPoints: 2 })` + a
+  `registerMapAction({ targets: ['line'] })` (t.points ABSOLUTE) next to Meteor rain / Strafe run / 🎯 Artillery;
+  X06 laser path: `pickLine` (≤ 64 points); X05 rest: `pickPoint(cb, { title, icon })`, `pickTarget(kinds, cb)`
+  (cb(null) = cancelled; the map closes before cb). X05's carpet type = P06's run; cruise / lance / designator /
+  STRIKE CAM go into `src/features/airstrikes/` next to Artillery (the `strike` command already errors for them).
 - P02 open: handover selects `cannon*` → `minigun` → `mg` (< 600 m) / `aam` → `homing`: P03's ids slot in by prefix;
   P03 gunsight lead pip (the breath beat uses its own 1.2° pipper test, 1 km/s rounds); F11 heartbeat cue (local
   synth now, TODO(F11) in Intercept.thump); F12 auto replay pass on `shootdown.kill`; never flown in a browser (build-don't-test): tune

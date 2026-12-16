@@ -1620,6 +1620,12 @@ export class Weapons implements IWeapons {
       } else if (kind === PK_THROWN || kind === PK_BALLISTIC || kind === PK_DROPPED) {
         const spin = P.flags[i] & F_STUCK ? 0 : P.t[i] * 14;
         M.put(model, x, y, z, P.dx[i], P.dy[i], P.dz[i], spin);
+        const st = def.projectile.streak ?? 0;
+        if (st > 0 && !(P.flags[i] & F_STUCK)) {
+          // incoming shells: a hot streak behind them (the shell itself is a blur at 300 m/s)
+          _col.setHex(def.color ?? 0xffc290);
+          T.streak(x, y, z, P.dx[i], P.dy[i], P.dz[i], st, 0.55, _col.r * 1.5 * night, _col.g * 1.2 * night, _col.b * 0.9 * night);
+        }
         if (def.projectile.sticky || (def.projectile.fuseS ?? 0) > 0) {
           // blinking light: faster as the fuse runs out
           const f = def.projectile.fuseS ? 2 + 10 * Math.min(1, P.t[i] / def.projectile.fuseS) : 2.2;

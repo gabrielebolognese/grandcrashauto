@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 164 · 2026-12-16
+Endpoint version: 165 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2377,6 +2377,40 @@ Scene "airliner duel": `traffic` (pick a plane id N), then `fly jumbo at X Z agl
 `weapon mg; aim #N; trigger 4; wait 4; weapon homing; trigger tap 2` (MG tracers walk across the airliner, parts
 break off, then two seekers finish it).
 
+### X05 · Airstrikes: artillery barrage (draw a line, shells walk down it)
+
+An **unseen battery beyond the horizon** walks a string of shells down any line you give it. First you hear the guns
+(low distant booms), then a **ranging round** comes in with a falling whistle and lands in a column of **white smoke**
+("Splash, over."), then **FIRE FOR EFFECT**: one shell every 0.5 s, each visibly coming in (a hot streak on a 65°
+dive, its own shriek growing louder), walking the explosions from the line's start to its end. Every shell is a real
+X01 projectile (r 12 m blast, F01 fireball + D01 damage: cars flip, glass bursts, trees go), so it hits whatever is in
+the way first (a tower roof, a bridge deck). A shell landing within 60 m of you flashes **⚠ DANGER CLOSE** (red edge
+glow, phone buzz); the first impact within 320 m of the camera dips into slow-mo. Barrages run in game time (slowed
+with slow-mo / the map's 10 %); Reset (R) does not stop them (shells already in the air vanish with X01's clear).
+
+- **Map (U02)**: draw a line (PC right-drag · phone long-press + drag · pad: A start, A end) → line card **🎯 Artillery
+  · n** (one shell per 17 m, 8–60); a ground pin / place card → **🎯 Artillery here** (24 shells over 400 m centred on
+  the spot, walking away from you); a ship card (SH01) → **🎯 Shell it** (every shell chases the ship's predicted
+  position, stern to bow).
+- **God menu** Chaos → **Airstrikes**: Artillery · where you look · draw the line on the map · tap a spot on the map ·
+  Cease fire. **Spawn** → Airstrikes → Artillery barrage (at the crosshair / on the map).
+
+| command | what it does |
+|---|---|
+| `strike artillery here [heading 90] [length 500] [count 30]` | from the crosshair along a heading (default: your camera's), 400 m, 24 shells |
+| `strike artillery me` | starts on your own position: DANGER CLOSE |
+| `strike artillery downtown heading 0` / `strike artillery 1200 -800` | from a place / an ABSOLUTE point |
+| `strike artillery line x1 z1 x2 z2 [x3 z3 …]` | down an ABSOLUTE polyline (≤ 3 km used) |
+| `map act artilleryline line 0 -300 600 -300` · `map act artillery 1200 -800` | the map buttons (same path) |
+| `strike cancel` · `strike` | cease fire (shells in the air still land) · status |
+
+Timing: ranging round ≈ 3.4 s after the call, first FFE shell ≈ 6.4 s, then 0.5 s apart (24 shells ≈ 18 s in all).
+`gca.json().features.airstrikes` = `{ barrages, shellsLeft, nextS, called }`.
+
+**Filmable scene**: `day; car; teleport downtown; wait 1; strike artillery here heading 90 length 500; wait 7; slowmo 0.5`
+— the whistles, the smoke marker, then the walk of fireballs down the boulevard. From the map: draw a line toward your
+own parked car and watch it come closer until DANGER CLOSE.
+
 ### Z00 · Plug-in infrastructure (the registry)
 
 What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
@@ -2465,6 +2499,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v165 · 2026-12-16:** Draw a line on the map (right-drag / long-press + drag) → 🎯 Artillery: a ranging round with white smoke, then a shell every 0.5 s walks explosions down your line; also 🎯 Artillery here on any spot, god menu Chaos → Airstrikes (where you look / draw on the map / tap a spot), and gca `strike artillery here heading 90`. DANGER CLOSE flashes when it lands near you.
 
 - **v164 · 2026-12-16:** The start city now has a waterfront on the Halcyon Sea: a marina with 24 boats and a fuel dock that chains for 15 s (marina fuel), a harbour whose three 60 m cranes fall like dominoes (teleport harbour; cranes topple 1), and car ferries every 6 min from a terminal at the end of the promenade with a lifting launch ramp (teleport ferry; ferry go; ferry board).
 

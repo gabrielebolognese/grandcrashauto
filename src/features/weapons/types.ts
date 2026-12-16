@@ -62,6 +62,8 @@ export interface WeaponDef {
     seek?: { cone: number; range: number; turnRate: number; terminal: number };
     /** Hitscan range (m), default 1500. */
     range?: number;
+    /** Ballistic / thrown / dropped: a hot streak this long (m) behind it, tinted `color` (X05 artillery shells). */
+    streak?: number;
   };
   hit: {
     kind: DamageKind;
