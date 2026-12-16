@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 630 · 2026-12-17
+Endpoint version: 631 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8291,6 +8291,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v631 · 2026-12-17:** After R the respawned car no longer shows up behind leftover cinematic letterbox bars: the director's bars drop at once on every reset. Try it: X, wait 2 s, R.
 
 - **v630 · 2026-12-17:** The alps (ring 1, north) get larch forests, mountain huts and ski resorts: chalets and hotels that collapse, a 276 m CAR SKI JUMP that throws you 250–350 m over the valley (type skijump, or Teleport → Places → Ski jump) and a cable car whose ropes you can shoot or cut (cable cut) to drop the cabins hundreds of metres.
 

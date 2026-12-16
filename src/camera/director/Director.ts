@@ -486,7 +486,12 @@ export class Director implements DirectorApi {
       if ((e as { to?: string }).to !== 'driving') this.cancel('state');
     });
     on('modeChanged', () => this.cancel('mode'));
-    on('carReset', () => this.cancel('reset'));
+    on('carReset', () => {
+      this.cancel('reset');
+      // T1 hook (HEALTH-609): a shot that already ended (skipCinematic / natural end) left the bars on their
+      // minimum on-time / fade-out, so the respawned car showed up letterboxed: bars off at once on every reset
+      this.view?.cinematic(false, true);
+    });
     on('planeSpawned', () => this.cancel('reset'));
     on('originShift', (e) => {
       const d = (e as { delta?: Vec }).delta;

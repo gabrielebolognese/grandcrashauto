@@ -95,7 +95,10 @@ export class DirectorOverlay implements DirectorView {
       this.apply(true, false);
       return;
     }
-    if (!this.cineOn) return;
+    if (!this.cineOn) {
+      if (instant) this.apply(false, true); // T1 hook (HEALTH-609): an instant off also cuts a running bar fade-out
+      return;
+    }
     const left = MIN_ON_MS - (performance.now() - this.onAt);
     if (instant || left <= 0) {
       this.cineOn = false;

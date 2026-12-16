@@ -20,6 +20,25 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-17 00:30 UTC · HEALTH-609 · main 2a3d377 (endpoint v624) · YELLOW → fixed
+- Checks: typecheck ok · build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 64 / 38 s at 90–93 %
+  machine CPU) · page errors none · overlay none · console: SwiftShader ReadPixels stalls only · alerts.md: no open
+  alert · static (`--since 0726d0b`, 26 commits): no FAIL · endpoint v624 = changelog head, v1–v624 contiguous, §13 =
+  133 fragments, 412 command names / aliases documented · shared files add-only · ownership: 7 cross-lane edits, all
+  marked · 1 WARN: `body.translation()` without a target in biome-bones/skeleton.ts addCollider (per collider add,
+  not per frame: ok)
+- Perf (smoke, quality medium, desktop / phone): 118 / 117 calls · 421k / 295k tris · 454 / 435 bodies · 366 / 357 MB ·
+  145 / 145 programs (phone triangles now under the 300k budget)
+- Broke: desktop reset frame showed the F03 letterbox + dimmed HUD around the respawned car: when the director shot
+  had already ended (natural end / `skipCinematic`), `cancel('reset')` returned early on `phase === 'idle'` and the bars
+  stayed through their 1.2 s minimum on-time / fade-out (repro `?autostart`, X, wait 2 s, R). Phone reset frame = the
+  sunburst fade still running at +1.2 s under SwiftShader (timing, not a bug)
+- Action: T1 hooks in camera/director/Director.ts (`carReset` → `view.cinematic(false, true)` always) and
+  features/director/Overlay.ts (an instant off also cuts a running fade-out)
+- Watch: distant place labels still overlap in the explode / reset frames ("Pyramid of Mormar" / "Kings Hollow" /
+  "Stony Ashford Mill"; label declutter, owner of the place labels); heap 366 MB (349 at HEALTH-566). Next run:
+  `--since 2a3d377`.
+
 ## 2026-12-16 23:05 UTC · HEALTH-583 · main 0726d0b (endpoint v598) · YELLOW → fixed
 - Checks: typecheck ok · build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 54 / 41 s at 91–92 %
   machine CPU) · page errors none · overlay none · console: SwiftShader ReadPixels stalls only · alerts.md: no open
