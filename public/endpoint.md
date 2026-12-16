@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 34 · 2026-12-16
+Endpoint version: 35 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -781,6 +781,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v35 · 2026-12-16:** Lane notes for dense traffic (R04); no gameplay change.
 
 - **v34 · 2026-12-16:** Traffic slice C (R04): ram a car carrier and its 7 cars tumble off the decks as physics cars; a badly damaged tanker leaks, drags a burning fuel trail, then goes up in a huge fireball that throws the traffic around it; cars torn apart by a blast go up a moment later (chain reactions). Queues stuck behind a wreck honk in a wave of horns and flashing headlights. Big pileups near you get a slow-motion beat and a PILEUP ×N counter. Headlight beams at night on high quality. Lightning near the road makes drivers stop.
 
