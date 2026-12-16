@@ -317,7 +317,8 @@ ${FACADE}`,
       )
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = fRough;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = fMetal;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += emis;')
+      // S05: aExtra.w = power off (0 = lit; a town blackout cuts windows, shop neon and storefront glow)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += emis * (1.0 - clamp(vExtra.w, 0.0, 1.0));')
       .replace(
         '#include <opaque_fragment>',
         /* glsl */ `

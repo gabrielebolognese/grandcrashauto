@@ -234,6 +234,14 @@ export class PooledBuildingRenderer {
     this.dirty = true;
   }
 
+  /** S05 blackout: every box of a set loses power (windows, shop neon and storefront glow go dark; 0 = lit). */
+  setPower(key: string, off: number): void {
+    const S = this.sets.get(key);
+    if (!S) return;
+    for (let i = 0; i < S.nb; i++) S.bEx[i * 4 + 3] = off;
+    this.dirty = true;
+  }
+
   /** D02: hide / show one lot's instances (boxes, roofs, tanks with that lot id). */
   setLotHidden(lot: number, hidden: boolean): void {
     if (lot < 0 || hidden === this.hidden.has(lot)) return;

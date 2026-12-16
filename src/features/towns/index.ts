@@ -387,7 +387,7 @@ registerCodex({
   id: 'S05',
   title: 'Towns & villages',
   pitch:
-    'Every road leads to a town worth crashing into. Country roads run through small towns and villages styled by the land around them: pastel main streets, alpine chalets, adobe desert towns, swamp villages on stilts, candy towns with frosting roofs, neon towns that glow all night, blocky voxel villages. Each has a gas station that goes up in a chain, a chrome diner with a neon sign, a two-storey motel, a 30 m water tower with the town\'s name on it, a chapel with a bell tower and a square with a fountain and people. Every building breaks floor by floor. At dusk the windows and the street lamps light up.',
+    'Every road leads to a town worth crashing into. Country roads run through small towns and villages styled by the land around them: pastel main streets, alpine chalets, adobe desert towns, swamp villages on stilts, candy towns with frosting roofs, neon towns that glow all night, blocky voxel villages. Each has a gas station that goes up in a chain, a chrome diner with a neon sign, a two-storey motel, a 30 m water tower with the town\'s name on it, a chapel with a bell tower and a square with a fountain and people. Every building breaks floor by floor; shoot a leg of the water tower and it tips over and floods the main street. At dusk the windows and the street lamps light up, and when the gas station goes up the whole town blacks out.',
   category: 'Places',
   feature: NAME,
   controls: {

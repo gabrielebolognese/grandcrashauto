@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 388 · 2026-12-16
+Endpoint version: 389 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3711,7 +3711,10 @@ translucent water front with spray, ~250 m each way, 16 m/s slowing down): it sh
 into the shop fronts and drags cars along the street. **Parked cars** line the main-street parking lanes and the motel
 car park: within ~220 m of you they are real 1.3 t bodies (ram them, blast them, flood them); enough damage blows one
 up and its blast lights its neighbours. At dusk the windows light up (neon towns glow all night) and the street lamps
-glow, light the pavement and borrow the pooled real lights (no lights are added).
+glow, light the pavement and borrow the pooled real lights (no lights are added); the water tower's red beacon blinks
+and the motel's VACANCY tube flickers. **Blackout:** when a town's gas station starts its chain (or the flood hits the
+street) the town loses power 1–2 s later: windows, shop neon, signs and street lamps go dark (`⚡ BLACKOUT` toast at
+night), only the fires light the street; ~30 s later the power flickers back on.
 
 Commands:
 - `towns [style]` → known towns / villages nearest first: `name (town-<id>) · style size · distance bearing ·
@@ -3734,6 +3737,9 @@ gear; wait 10`, film the jumbo coming down the main street at dusk: welcome boar
 water tower, lit windows, people scattering on the square.
 
 Filmable scene — "Gas station chain": `towns go; wait 3; fly hammerhead target gas station in 6; wait 10`.
+
+Filmable scene — "Blackout": `night; towns go; wait 4; fly hammerhead target gas station in 6; wait 14`, film the main
+street from the square: the forecourt goes up pump by pump, then every window and lamp in town cuts out.
 
 Filmable scene — "Water tower flood": `towns go; wait 4; towns flood; wait 9`, film from the street ~80 m from the
 tower: the leg snaps, the tower leans and falls across the lots, the tank bursts, the wave comes down the street and
@@ -5361,6 +5367,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v389 · 2026-12-16:** Blow up a town's gas station at night (towns go, then fly hammerhead target gas station in 6) and the whole town loses power: windows, shop neon and street lamps cut out, then flicker back ~30 s later. Water tower beacons now blink and motel VACANCY signs flicker.
 
 - **v388 · 2026-12-16:** Broken tankers and container ships keep bending after the first snap and break again: three pieces. With the director on (O) it films every ship break side-on, the stern standing up and the plunge; ship groans, breaks and sinkings now play through the game's sound mix. Try: director on; ship spawn tanker ahead 1000 anchored; ship split tanker.
 

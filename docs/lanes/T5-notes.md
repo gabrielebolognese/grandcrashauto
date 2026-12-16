@@ -370,6 +370,43 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   hidden), roads cards off, Highways (rest-stop ambient NPC spots removed / re-added via `addAmbient(c)`, debugFlush
   no-op while suspended). Endpoint lines in R01 / R04 / S02 / C05 fragments.
 
+- **S05 Towns & villages** (`src/features/towns/`, feature `towns`, slot postVehicle, `ctx.features.towns`):
+  - `gen.ts` PURE (workers too): one candidate per R01 COUNTRY edge (lattice + T-links) on a seeded hash (town 0.2 /
+    village 0.36), chord point, rings 0–3, ≥ 1.5 km from home, dry (stilt style excepted); `townKept` = no better
+    candidate within `SPACING` 1.5 km (towns beat villages). Names: lattice slot (i mod 19, j mod 19, dir) scrambled
+    onto 57 stems × 19 style suffixes = unique within 30 km. `townWindow(site, route)`: the main street = a window of
+    the REAL route (plain road, no water / crossings / grade > 7.5 % / turn > 1.2 rad, 170 m off the junction trims).
+    `layoutTown(site, route)` (memo LRU 64): parking lanes + sidewalks + lamps both sides, landmark reservations
+    (square side A, gas side B near the entrance, motel near the far end, diner, chapel behind the square / own lot,
+    water tower behind the lots across from the square / own lot, 1–3 cross streets), then shops downtown / houses
+    outward (SAT overlap + corner-to-route clearance), welcome boards, shop sign labels, pads (level strips beside the
+    street, `townPadSegments` → `highway/net/corridors.ts`; stilt towns skip the side strips), `street` polyline.
+    `townWindowForRoute(r)` → chunkBuild `guardPosts()` skips posts / chevrons on main streets (T5 file).
+  - `styles.ts` 7 styles (pastel alpine adobe stilt candy neon voxel) + `BIOME_STYLE` fallback (W03 `townStyle` wins;
+    B02 says 'village' → pastel alias).
+  - `src/world/render/PooledBuildings.ts` `PooledBuildingRenderer`: city facade / roof / tank shaders (same program
+    keys), add/remove by key (ABSOLUTE Float64), per-lot hide (D02), re-pack on change / origin move (noOriginShift).
+  - `render.ts`: `TownKit` (ONE BatchedMesh of unit shapes; colour alpha = 1 + glow: < 2 night glow, ≥ 2 always),
+    `TownLabels` (512×2048 canvas atlas, 64 ref-counted rows, one InstancedMesh, `aLabel` uv/glow), `TownGround`
+    (world ground shader, one merged mesh rebuilt on add/remove), `TownFlood` (instanced translucent wave fronts).
+  - `TownSystem.ts`: ONE ctx.tasks job 'towns' (scan 7 km one country cell per step → routes: waits for Highways'
+    `peekRoute`, routes itself after 2.5 s → layout → build). Per town: pool + kit + labels + ground, S07
+    `chain.addGasStation('<key>-gas')`, D02 `cityDamage.registerSet('town-<id>')` (global lot ids from 7 000 000,
+    `hide` → pool / kit / labels, `collider(id)` → the lot cuboid), colliders < 500 m, NPC ambient spots < 900 m
+    (low 300), lamps → props night pass via NEW `IProps.addLampSource` (PropRender calls sources before
+    `lights.end()`), low quality: 40 buildings max, villages ≤ 1.5 km. View 1.8/2.4/3 km, capped 0.55 × camera.far.
+  - `Cars.ts` parked cars: ONE BatchedMesh with R04 `KINDS` geometries + `makeTrafficMaterial()` (shared program;
+    alpha = state code, 224 = charred), sleeping dynamic bodies + D01 vehicle handles (pushBody, explodes r9) within
+    220 m (≤ 48 bodies), `push()` for the flood.
+  - `Tower.ts` water tower = D03 structure: foot (hp ∞) → 4 legs (hp 240) → tank (links 0.25 each); a dead leg →
+    `topple(dir to that leg, { segment: 0 })` (the foot breaks: the whole tower falls as one block); `onLand` → splash +
+    flood: two fronts along `L.street` (16 m/s slowing, 250 m), every 0.12 s D01 radial shove from the street centre +
+    car kicks + spray; slow-mo breath < 450 m. `towns flood` = `shootLeg(focus)`.
+  - Commands `towns [style]`, `towns go|find|flood|reset|info`; targets town / <name> / village / water tower / motel /
+    diner / chapel / square (+ chain's gas station); places `town-<id>` (🏘️ city, the 10 nearest, at the street
+    arrival point); god World → Towns, Chaos → Towns (flood, jumbo landing); Codex S05; events `towns.loaded|unloaded|
+    flood`; state `features.towns`; endpoint `public/endpoint/features/S05.md`.
+
 ## Gotchas
 - C05: Herds.ts animal clips: locomotion clips are driven by `ph` (strides), the rest by `clipT` (seconds):
   `clipTime(i)` picks. Live rows: 0..ragCap−1 = ragdoll bodies (row = body index), then 16 get-up blend slots.
@@ -430,6 +467,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `earthHidden(ctx)`. City-bound systems (props, towers, NPCs) are not hidden (the floor is 30.7 km south; T2's call).
   Known gap: D01 / D03 handles of hidden chain sites / bridges still take blasts set off at their exact Earth spot.
 
+- S05: a town layout depends on its edge's ROUTE: workers (pads) and the main thread (build) must route identically
+  (they do: same pure code). Never let `townsInRect(…, cachedOnly = false)` run on the main thread outside the sliced
+  scan / commands (kept verdicts build country junctions). `layoutTown` memo is an LRU of 64: keep your own reference.
+- S05: D02 lot ids must be globally unique (D02 matches colliders by tag id): towns allocate from 7 000 000 up.
+
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
 - Pileup setup forces fog sight 70 m + slow reactions for 90 s (the weather itself fades in slowly).
@@ -445,6 +487,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S03: fences are the farm's own instanced panels, not `props.addPlacements` (the props store is a fixed CSR of city
   data; a dynamic store would be a risky rewrite). Farms are not S01 types (own lattice, same site shape), no R01 spur
   (a corridor dirt track to the nearest country chord instead).
+
+- S05: towns live on country roads only (highways have barriers / medians); the road is the main street, cross streets
+  are decals on the levelled pad (terrain collider), not in the nav graph. Parked cars are our own bodies (not R04
+  sim cars). Terrain pads are 'road' corridors (gravel look): the town ground mesh dresses sidewalks / lawns / squares.
 
 ## Follow-ups
 - S07: S05 towns call `ctx.features.chain.addGasStation(key, spec)`; S03 silos / S09 ammo dumps / S12 tank farm reuse
@@ -478,3 +524,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S03: D05 (T6): `ctx.fire.ignite` is
   used duck-typed by the silo field ring; `fieldFuelAt` / `farms.fieldFuelAt` is the fuel data. V04 (T6): spawnables
   `fleet.tractor` / `fleet.combine` are picked up automatically.
+- S05: cross streets into the nav graph (RoadGraph fragment) + R04 traffic on them; town names on highway gantries;
+  storefront glass → `fx.glassShards` when a lot goes live; voxel houses popping into cubes; neon light colour for the
+  NightLights glows (fixed warm today); W05 `sitesInRect` overlap check (a town may touch a site's yard); lay-bys
+  inside a main street window are not suppressed; D02 'wood' for alpine / stilt houses only.

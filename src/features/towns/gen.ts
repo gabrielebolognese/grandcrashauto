@@ -1052,7 +1052,7 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
         for (const f of [1, -1]) {
           const yy = f > 0 ? yaw : yaw + Math.PI;
           labels.push({ text: 'MOTEL', x: ps.x + f * sn * 0.27, y: gy + 9.4, z: ps.z + f * c * 0.27, yaw: yy, h: 1.3, color: 0xffffff, glow: 1.8, lot: li });
-          labels.push({ text: 'VACANCY', x: ps.x + f * sn * 0.22, y: gy + 7.5, z: ps.z + f * c * 0.22, yaw: yy, h: 0.6, color: 0xff4040, glow: 2.6, lot: li });
+          labels.push({ text: 'VACANCY', x: ps.x + f * sn * 0.22, y: gy + 7.5, z: ps.z + f * c * 0.22, yaw: yy, h: 0.6, color: 0xff4040, glow: 12.6, lot: li }); // flickers
         }
       }
       continue;
@@ -1176,7 +1176,7 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
     kit.push(part('cyl', x, gy + legH, z, 0, r2, tankH, r2, st.tower.tank, 0, -6));
     kit.push(part('cyl', x, gy + legH + tankH * 0.38, z, 0, r2 + 0.04, tankH * 0.3, r2 + 0.04, st.tower.band, 0, -6));
     kit.push(part('cone', x, gy + legH + tankH, z, 0, r2 + 0.35, 2.6, r2 + 0.35, st.tower.cap, 0, -6));
-    kit.push(part('sphere', x, gy + legH + tankH + 2.4, z, 0, 0.35, 0.7, 0.35, 0xff3030, 1.8, -6));
+    kit.push(part('sphere', x, gy + legH + tankH + 2.4, z, 0, 0.35, 0.7, 0.35, 0xff3030, 12.4, -6)); // blinking beacon
     // the town's name on the band, both faces
     for (const f of [0, 1]) {
       const a = yaw + f * Math.PI;

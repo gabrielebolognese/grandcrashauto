@@ -84,8 +84,9 @@ export class TownKit {
     mat.name = 'towns-kit';
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTNight = GLOBAL_UNIFORMS.uNight;
+      sh.uniforms.uTTime = GLOBAL_UNIFORMS.uTime;
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTNight;')
+        .replace('#include <common>', '#include <common>\nuniform float uTNight;\nuniform float uTTime;')
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
@@ -98,11 +99,12 @@ export class TownKit {
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          float tG = tGlow >= 2.0 ? (tGlow - 2.0) * (0.45 + 0.55 * uTNight) : tGlow * uTNight;
+          // glow codes: (0, 2) night only · [2, 10) always · ≥ 10 blinking beacon (1.1 s period)
+          float tG = tGlow >= 10.0 ? (tGlow - 10.0) * (0.4 + 0.6 * uTNight) * step(0.55, fract(uTTime * 0.9)) : tGlow >= 2.0 ? (tGlow - 2.0) * (0.45 + 0.55 * uTNight) : tGlow * uTNight;
           totalEmissiveRadiance += diffuseColor.rgb * tG;`,
         );
     };
-    mat.customProgramCacheKey = () => 'towns-kit-v1';
+    mat.customProgramCacheKey = () => 'towns-kit-v2';
     this.material = mat;
     let verts = 0;
     const geos: THREE.BufferGeometry[] = [];
@@ -162,6 +164,14 @@ export class TownKit {
     this.live.add(id);
     this.triangles += this.tris.get(p.shape) ?? 0;
     return id;
+  }
+
+  /** Glow on / off (S05 blackout) for a part (its colour + glow code from the layout). */
+  setGlow(id: number, p: KitPart, on: boolean): void {
+    const b = this.batch;
+    if (!b || id < 0 || !this.live.has(id)) return;
+    _c.setHex(p.color);
+    b.setColorAt(id, _v4.set(_c.r, _c.g, _c.b, 1 + (on ? p.glow : 0)));
   }
 
   remove(id: number, shape: KitShape): void {
@@ -270,6 +280,8 @@ interface LabelSet {
   lot: Int32Array;
   rows: (RowRec | null)[];
   texts: string[];
+  /** Blackout: glows off. */
+  off: boolean;
 }
 
 export class TownLabels {
@@ -311,19 +323,22 @@ export class TownLabels {
       mat.name = 'towns-labels';
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.uTNight = GLOBAL_UNIFORMS.uNight;
+        sh.uniforms.uTTime = GLOBAL_UNIFORMS.uTime;
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nattribute vec4 aLabel;\nvarying float vLGlow;')
           .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vec2(uv.x * aLabel.z, mix(aLabel.y, aLabel.x, uv.y));\nvLGlow = aLabel.w;');
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform float uTNight;\nvarying float vLGlow;')
+          .replace('#include <common>', '#include <common>\nuniform float uTNight;\nuniform float uTTime;\nvarying float vLGlow;')
           .replace(
             '#include <emissivemap_fragment>',
             `#include <emissivemap_fragment>
-            float lG = vLGlow >= 2.0 ? (vLGlow - 2.0) * (0.5 + 0.5 * uTNight) : vLGlow * uTNight;
+            // ≥ 10: a tired neon tube (VACANCY): on, with short random drop-outs
+            float lFl = step(0.13, fract(sin(floor(uTTime * 9.0) * 12.9898) * 43758.5453));
+            float lG = vLGlow >= 10.0 ? (vLGlow - 10.0) * (0.5 + 0.5 * uTNight) * (0.15 + 0.85 * lFl) : vLGlow >= 2.0 ? (vLGlow - 2.0) * (0.5 + 0.5 * uTNight) : vLGlow * uTNight;
             totalEmissiveRadiance += diffuseColor.rgb * lG;`,
           );
       };
-      mat.customProgramCacheKey = () => 'towns-labels-v1';
+      mat.customProgramCacheKey = () => 'towns-labels-v2';
       this.mat = mat;
       this.mesh = this.makeMesh(this.cap);
       this.ctx.engine.scene.add(this.mesh);
@@ -402,7 +417,7 @@ export class TownLabels {
     const n = labels.length;
     const S: LabelSet = {
       key, n, pos: new Float64Array(n * 2), y: new Float32Array(n), yaw: new Float32Array(n), h: new Float32Array(n),
-      col: new Float32Array(n * 3), glow: new Float32Array(n), lot: new Int32Array(n), rows: [], texts: [],
+      col: new Float32Array(n * 3), glow: new Float32Array(n), lot: new Int32Array(n), rows: [], texts: [], off: false,
     };
     for (let i = 0; i < n; i++) {
       const l = labels[i];
@@ -436,6 +451,14 @@ export class TownLabels {
     if (hidden === this.hidden.has(lot)) return;
     if (hidden) this.hidden.add(lot);
     else this.hidden.delete(lot);
+    this.dirty = true;
+  }
+
+  /** S05 blackout: a set's lit / neon labels go dark (painted ones stay). */
+  setPower(key: string, on: boolean): void {
+    const S = this.sets.get(key);
+    if (!S || S.off === !on) return;
+    S.off = !on;
     this.dirty = true;
   }
 
@@ -512,7 +535,7 @@ export class TownLabels {
         A[n * 4] = vTop;
         A[n * 4 + 1] = vBot;
         A[n * 4 + 2] = r.u;
-        A[n * 4 + 3] = S.glow[i];
+        A[n * 4 + 3] = S.off ? 0 : S.glow[i];
         n++;
       }
     }

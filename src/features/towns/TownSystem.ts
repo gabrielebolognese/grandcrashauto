@@ -11,6 +11,7 @@ import { countryCellKeys } from '../../highway/net/country';
 import { parseIJ } from '../../highway/net/lattice';
 import { earthHidden } from '../../world/flat';
 import { warmMaterials } from '../../core/warm';
+import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { PooledBuildingRenderer, type PooledBox, type PooledRoof } from '../../world/render/PooledBuildings';
 import type { LotSpec } from '../citydamage/types';
 import { TOWNS } from './config';
@@ -48,6 +49,12 @@ export class Town {
   tower: TownTower | null = null;
   /** Lots drawn (low quality caps a town's buildings). */
   drawn: Uint8Array;
+  /** Blackout: power off (windows, shop neon, lamps), countdown to it (−1 = none), dark seconds left, flicker phase. */
+  dark = false;
+  pendingDark = -1;
+  darkT = 0;
+  flickT = 0;
+  flickNext = 0;
   readonly stats = { lots: 0, hiddenLots: 0, cars: 0 };
 
   constructor(readonly site: TownSite, readonly L: TownLayout) {
@@ -120,6 +127,14 @@ export class TownSystem implements FeatureSystem {
     const unLamps = ctx.props?.addLampSource?.((lamp, cx, cy, cz) => this.feedLamps(lamp, cx, cy, cz));
     if (unLamps) this.offs.push(unLamps);
     this.offs.push(
+      // the gas station goes up → the town's power goes out (a flood shorts it too)
+      ctx.events.on('chain.started', (e) => {
+        for (const t of this.list) if (t.gasKey === e.site) this.blackout(t, 1.4);
+      }),
+      ctx.events.on('towns.flood', (e) => {
+        const t = this.towns.get(e.key);
+        if (t) this.blackout(t, 2.2);
+      }),
       ctx.events.on('qualityChanged', () => this.poke()),
       ctx.events.on('carReset', () => this.cars.onReset()),
     );
@@ -168,7 +183,11 @@ export class TownSystem implements FeatureSystem {
       this.plan(f.x, f.z);
     }
     for (const [k, t] of this.waitRoute) this.waitRoute.set(k, t + ctx.engine.realDt);
-    for (let k = 0; k < this.list.length; k++) this.list[k].tower?.update(dt);
+    for (let k = 0; k < this.list.length; k++) {
+      const t = this.list[k];
+      t.tower?.update(dt);
+      if (t.pendingDark >= 0 || t.dark || t.flickT > 0) this.powerStep(t, dt);
+    }
     this.cars.update(dt);
     if (this.job || this.pending.length || this.cellK < this.cells.length || this.routeJob) this.ensureTask();
   }
@@ -585,13 +604,63 @@ export class TownSystem implements FeatureSystem {
     return list.length;
   }
 
+  // ─────────────────────────────── blackout ───────────────────────────────
+  /** Cut a town's power in `delay` s for ~30 s (then it flickers back on). */
+  blackout(t: Town, delay: number): void {
+    if (t.pendingDark >= 0 || t.dark || t.flickT > 0) return;
+    t.pendingDark = delay;
+  }
+
+  private powerStep(t: Town, dt: number): void {
+    if (t.pendingDark >= 0) {
+      t.pendingDark -= dt;
+      if (t.pendingDark >= 0) return;
+      t.pendingDark = -1;
+      this.setPower(t, false);
+      t.darkT = 26 + Math.random() * 8;
+      if (GLOBAL_UNIFORMS.uNight.value > 0.2) this.ctx.events.emit('toast', { text: `⚡ BLACKOUT · ${t.site.name} goes dark`, ms: 2400 });
+      return;
+    }
+    if (t.darkT > 0) {
+      t.darkT -= dt;
+      if (t.darkT <= 0) {
+        t.flickT = 2.4;
+        t.flickNext = 0;
+      }
+      return;
+    }
+    if (t.flickT > 0) {
+      t.flickT -= dt;
+      t.flickNext -= dt;
+      if (t.flickT <= 0) {
+        this.setPower(t, true);
+        return;
+      }
+      if (t.flickNext <= 0) {
+        t.flickNext = 0.08 + Math.random() * 0.3;
+        this.setPower(t, t.dark);
+      }
+    }
+  }
+
+  private setPower(t: Town, on: boolean): void {
+    if (t.dark === !on) return;
+    t.dark = !on;
+    this.pool.setPower(t.key, on ? 0 : 1);
+    this.labels.setPower(t.key, on);
+    for (let k = 0; k < t.L.kit.length; k++) {
+      const p = t.L.kit[k];
+      if (p.glow > 0 && p.glow < 10) this.kit.setGlow(t.kitIds[k], p, on);
+    }
+  }
+
   /** Props night pass: every loaded town's lamp heads within 650 m of the camera (LOCAL). */
   private feedLamps(lamp: LampSink, cx: number, cy: number, cz: number): void {
     if (this.hidden) return;
     const o = this.ctx.origin.offset;
     for (let k = 0; k < this.list.length; k++) {
       const t = this.list[k];
-      if (!t.shown) continue;
+      if (!t.shown || t.dark) continue;
       const tx = t.L.cx - o.x - cx, tz = t.L.cz - o.z - cz;
       if (tx * tx + tz * tz > (650 + t.L.radius) ** 2) continue;
       const size = t.L.style.lamp === 'neon' ? 1.25 : t.L.style.lamp === 'lollipop' ? 1.1 : 0.9;
