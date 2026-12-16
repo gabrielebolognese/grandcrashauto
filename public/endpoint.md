@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 158 · 2026-12-16
+Endpoint version: 159 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2409,6 +2409,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v159 · 2026-12-16:** Lane notes only: where the plane leave-behind and the director's WATCH IT follow live.
 
 - **v158 · 2026-12-16:** After you leave a plane in the air, the map (N) shows a glowing mark where it will hit with a live countdown (tap it for a director cut there); sky-plane cards now say if a flight is taking off, on final, landing or parked.
 

@@ -130,6 +130,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   pill, `GodHost.tabBadge`). Interim "How often" slider `god.chaosRate` (index.ts) writes `ctx.features.chaos.rateScale`
   (0–3), session only like `chaos rate N`. Hook: F06's Codex pad line (`// T2 hook (G01)`: A selects in the menu).
 
+- **G03 slice 1, leave-behind** (ASK from T7 after P04, landed v154 + v158). Feature `src/features/become/` (name
+  'become', `ids: []` until G03 is complete, slot postVehicle, `ctx.features.become: BecomeApi` {ghosts, watch, watchSoon,
+  drop, leaveBehind}; config `CONFIG.features.become`). `LeaveBehind.ts`: captures your plane's pose every frame while you
+  fly intact in the air (visual root world pos/quat, state velocity, engine fires; `postStep` counts physics steps since
+  → extrapolation); on `controlChanged` (any Become) or `skytraffic.boarded` it `skyTraffic.adopt`s a FRESH pilotless
+  airframe there (dedupe: skip if a same-type sky plane is within 30 m; plane → plane swaps park it off your left wing,
+  back and down so the two never touch; burning engines re-applied with `skyTraffic.damage`) and flies it with
+  `skyTraffic.control` = ghost controller (nose drops: dive diveMin → diveMax over diveRamp s, spiral bank, gravity speed
+  in [0.5, 1.7] × cruise; analytic ground ends it far from you, colliders + breakup near you). Max 3 (a 4th `markHit`s
+  the oldest), ghostLife 150 s. Predicts the impact at 4 Hz (simulates its controller 20 s ahead, else straight on;
+  ballistic once hit) → map mark `become.ghost.<id>` (glow + `👻 N s`) + WATCH IT re-offer under 14 s. Already listens
+  (duck-typed) for T7's future `planes.leftBehind { skyId }` (asked: hand over the REAL airframe with its damage).
+  Command `ghost [watch|drop|on|off]` (alias leavebehind), agent state `become`, Codex G03 (partial), god Become tab
+  group "Leave-behind" (switch + watch card, built in `god/tabs/become.ts`, not GodItems: GodItem.tab has no 'become').
+  Fragment `public/endpoint/features/G03.md` (leave-behind part).
+- F03 additions: `Director.follow(DirectorFollow)` (subject Object3D + predict(out) → game s + alive() + velocity?):
+  forced 'pre' sequence of flyby passes, cut to the anticipation lens when eta ≤ antLead, impact via alive() false or an
+  event near the predicted point, then wide / orbit; `DirectorFeature.offer(o | null, id?)` = context HUD button
+  'director.offer' (priority 30, action = director.toggle, so O / pad DIRECTOR run the offer while it is up instead of
+  cycling the mode).
+
 ## Gotchas
 - Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
@@ -179,7 +200,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   close the menu after acting (stay-open setting), sliders never do. R in the grid = close + reset, N = close + map.
   The 'surprise' card is first in every tab; its command shows the NEXT seed (`surprise 4821`).
 
+- `input.enabled` is recomputed at the start of Game.update: anything run from a menu click right after the menu
+  closes still sees it blocked (the director refuses: 'menu'). Defer to the next update (`BecomeApi.watchSoon`, the
+  map's deferred cut).
+- No playable 'hero' yet (H01): recipes use `become foot` (skydive) / `car` / `plane.viper`.
+
 ## Follow-ups
+- G03 rest: quick list (Y / View+Y / long-press ☰), `become.ts` rules (applyRules + altitude chips → ControlManager),
+  swap flash / FOV punch, car leave-behind (V01 `fleet.*` cars: spawn their twin with the car's velocity), `become …
+  keep|drop` override, then `ids: ['G03']` in `features/become/index.ts`. When T7 lands `planes.leftBehind`, delete the
+  fresh-airframe path in `LeaveBehind.leave()` (keep the capture only as a fallback) and the engine-fire re-apply.
 - **G09 (T4's contract):** the chaos slider writes `ctx.features.chaos.rateScale` (0–3, × event rate; F06 also scales
   F05's ambient strikes with it). The Chaos tab already has `god.chaosRate` (session only): when G09 lands, either
   keep it and let G09 persist + preset the value (Blockbuster 1.5), or move the item into god-physics. ONE persistence
