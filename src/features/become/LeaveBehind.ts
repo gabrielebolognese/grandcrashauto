@@ -13,6 +13,8 @@ const GRAV = 9.81;
 const ZERO = { x: 0, y: 0, z: 0 };
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _q = new THREE.Quaternion();
+/** Reused Rapier getter target (fly() runs every frame per ghost). */
+const _bt = { x: 0, y: 0, z: 0 } as RAPIER_T.Vector;
 const _w = new THREE.Vector3();
 const _lw = new THREE.Vector3();
 const _lv = { x: 0, y: 0, z: 0 };
@@ -270,7 +272,7 @@ export class LeaveBehind {
    */
   private fly(g: Ghost, p: SkyPlane, b: RAPIER_T.RigidBody, dt: number): void {
     g.t += dt;
-    const t = b.translation();
+    const t = b.translation(_bt);
     if (t.y < this.groundY(t.x, t.z) + 1.5) {
       this.crash(g, p);
       return;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 310 · 2026-12-16
+Endpoint version: 311 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4291,6 +4291,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v311 · 2026-12-16:** Pilotless planes left in the sky by Become no longer create garbage every frame (smoother long flights).
 
 - **v310 · 2026-12-16:** Entering a flat world no longer stalls while its floors compile (one look per frame behind the warp); fewer lamp posts on low quality. Try Tab → World → Flat worlds.
 
