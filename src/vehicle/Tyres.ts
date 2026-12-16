@@ -218,7 +218,7 @@ export class Tyres {
 let liveCtx: GameContext | null = null;
 
 const WRECK_DOC =
-  'wreck tyre fl|fr|rl|rr|front|rear|left|right|all|random [n] — burst tyres of your car (bang, rubber shreds; the car pulls to that side, the rim sparks); wreck fix — re-inflate them; wreck stats (more wreck parts arrive with Damage 2.0). Alias: tyre …';
+  'wreck front|rear|left|right|roof [dp=100] — damage a zone of your car (door springs open at 50 dp, off at 100; hood 60/110; trunk 60/110; bumpers 40/70; ≥150 dp folds the body in) · wreck wheel fl|fr|rl|rr|all — tear a wheel off (the corner drops and sparks) · wreck door l|r [off] · wreck hood [off] · wreck trunk [off] · wreck tyre fl|fr|rl|rr|front|rear|left|right|all|random [n] — burst tyres · wreck stats — zones, panels, wheels · wreck fix — repair everything in place. Alias: tyre …';
 
 /** Wheel indices named by `spec` (+ how many for random). V03: trucks have 2 wheels per axle (left = even). */
 function wheelsFor(spec: string[], v: { state: { flatTyres?: number; wheels?: unknown[] } }): number[] | null {
@@ -262,10 +262,17 @@ function flatList(mask: number): string {
   return out.join(' ') || 'none';
 }
 
+/** V05 Damage 2.0 sub-commands live on the player vehicle (zones, wheels, panels, leak, fire, split, stats, fix). */
+interface WreckCommander {
+  wreckCommand?(sub: string, rest: string[]): string | null;
+}
+
 function runWreck(args: string[], ctx: GameContext): string {
   const v = ctx.vehicle;
   let sub = args[0] ?? 'stats';
   let rest = args.slice(1);
+  const v5 = (v as unknown as WreckCommander).wreckCommand?.(sub, rest);
+  if (v5 != null) return v5;
   if (sub === 'tyre' || sub === 'tyres' || sub === 'tire' || sub === 'tires') sub = 'tyre';
   else if (wheelsFor([sub], { state: { flatTyres: 0 } })) {
     rest = args;

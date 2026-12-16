@@ -154,6 +154,8 @@ export function resolveParams(build: CarBuild, dims?: { mass: number; wheelRadiu
 /** The slice of a V01 VehicleDef the player physics needs (src/features/fleet/types.ts VehicleDef fits it). */
 export interface GenPhysicsDef {
   mass: number;
+  /** V05: damage points the vehicle is built for (zone thresholds scale by it; a 120 hp sedan = a hero car). */
+  hp?: number;
   /** V03: steer share, handbrake and z per axle too (fleet AxleDef); missing = front steers, rear handbrakes. */
   axles: { radius: number; drive: number; steer?: number; handbrake?: boolean; z?: number }[];
   engine: { torquePerT: number; redline: number; finalDrive: number; topKmh: number; drag: number; brake: number; turbo?: number };

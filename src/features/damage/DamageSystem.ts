@@ -1137,6 +1137,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     const massKg = this.ctx.vehicle?.visual?.dims.mass ?? B.carMassKg;
     const impulse = closing * Math.sqrt(Math.max(0.3, massKg / 1000));
     this.resetBridge(p, B.buildingImpactRadius, impulse, 'impact', 'vehicle');
+    this.bridgeIn.sourceRef = this.ctx.vehicle; // V05: the car's own handle takes its crashes through Damage zones
     const k = Math.min(this.bridgeDepth, 3);
     if (normal) this.bridgeIn.dir = this.bridgeDirs[k].copy(normal).negate();
     const v = this.ctx.vehicle?.state.velocity;

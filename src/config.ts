@@ -636,6 +636,50 @@ export const CONFIG = {
       color: '#86e6ff',
       volume: 0.5, // ping / hum loudness (sfx bus)
     },
+    /**
+     * Damage 2.0 (T6 · V05, src/vehicle/Damage.ts zones + Panels.ts + Wreckage.ts): contacts → damage points
+     * dp = Δv × dpPerDv × √(mass t) into 9 zones (front rear left right roof + the 4 wheel corners); thresholds in dp
+     * for hero cars (driven generated vehicles scale them by def hp / 120).
+     */
+    damage2: {
+      dpPerDv: 4, // D01's impact formula: a 30 m/s wall hit in a 1.3 t car ≈ 137 dp
+      minDv: 0.8, // m/s Δv in one step below which a contact adds no damage points (pushing, resting)
+      hitWindow: 0.3, // s: contacts with the same partner this close together are ONE hit (split / wheel checks)
+      cornerR: 0.95, // m (xz) from a wheel centre: the hit also lands on that wheel's corner zone
+      bumperHang: 40,
+      bumperOff: 70,
+      hoodOpen: 60, // hood pops (wind lifts it at speed: the hood camera is half blind) …
+      hoodOff: 110, // … and tears off
+      doorOpen: 50, // door springs open and flaps (hinge at its front edge) …
+      doorOff: 100, // … and tears off
+      trunkOpen: 60,
+      trunkOff: 110,
+      wheelOff: 120, // dp at a wheel corner …
+      wheelOffSpeed: 18, // … from a hit faster than this (m/s): the wheel flies, the corner drops and scrapes
+      cornerGrip: 0.3, // friction of the bare corner on the road (pull toward the missing wheel)
+      tyreHitR: 0.5, // m: a D01 'bullet' hit this close to a wheel (+ half its radius) bursts the tyre
+      cornerSpark: 0.12, // m: corner this close to the ground → sparks + scrape events
+      thinWidth: 0.8, // m: contact points spread less than this = a thin obstacle (pole, tree, pier)
+      roofPerCrash: 100, // roof zone dp per unit of crash strength (rollovers, crash landings, blast waves)
+      crumpleMin: 150, // one hit ≥ this many dp folds the body in at the impact (up to crumpleMax m deep)
+      crumpleMax: 0.6,
+      crumplePerDp: 0.0022, // m of crumple per dp above crumpleMin
+      crumpleSpeed: 8, // m/s closing speed a hit needs to crumple (a long grind along a wall only scuffs)
+      // hinged panels (Panels.ts): angles in degrees, accelerations in rad/s²
+      doorMax: 70, // a sprung door swings 0..doorMax around its front hinge
+      doorAjar: 5, // never latches again: rests this far open
+      hoodMax: 78, // the wind slams a popped hood up against the windshield
+      hoodAjar: 14, // a popped hood stands this far up (tented)
+      trunkMax: 85,
+      trunkAjar: 6,
+      hingeDamp: 1.6, // angular damping of a hinge
+      slamBounce: 0.4, // restitution off the frame / the stop
+      windDoor: 0.006, // wind closing a door: × v² sin θ
+      windHood: 0.025, // wind lifting a popped hood: × v² sin(θ + 0.25) (flies up past ~120 km/h)
+      turbulence: 1.2, // random flap kicks: rad/s² per m/s of speed
+      windRipSpeed: 33, // m/s: a door open past 40° faster than this rips off after windRipTime s
+      windRipTime: 1.8,
+    },
   },
 
   // ───────────────────────────── camera (owner: src/camera) ─────────────────────

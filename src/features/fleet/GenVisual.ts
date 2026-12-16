@@ -220,6 +220,13 @@ export class GenVisual implements CarVisual {
     b.ds[o + i] = Math.min(FLEET.dentMax, b.ds[o + i] + Math.max(0, strength) * 0.11);
   }
 
+  /** V05: a big hit folds the body in: two deep dents along the impact line (the fleet dent shader's slots). */
+  crumple(localPoint: THREE.Vector3, localDir: THREE.Vector3, depth: number, _radius: number): void {
+    this.dent(localPoint, localDir, depth * 20);
+    _p.copy(localPoint).addScaledVector(localDir, Math.min(0.6, depth) * this.scale);
+    this.dent(_p, localDir, depth * 14);
+  }
+
   setGlassDamage(level: 0 | 1 | 2): void {
     this.batch.setState(this.slot, { glass: level });
   }

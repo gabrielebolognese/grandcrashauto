@@ -13,8 +13,8 @@ Commands (`gca.do("…")`):
 - `wreck tyre fl|fr|rl|rr` — burst one tyre (front-left, front-right, rear-left, rear-right). Alias: `tyre fl`.
 - `wreck tyre front|rear|left|right|all` — burst a pair, or all four.
 - `wreck tyre random [n]` — burst n random intact tyres (default 1).
-- `wreck fix` — re-inflate every tyre without a reset.
-- `wreck stats` — `{flatTyres: "FL RR", exploded}`; also `gca.json().features["vehicle.tyres"]` → `{flat: "FL RR"}`.
+- `wreck fix` — repair the whole car in place (tyres, zones, panels, wheels, glass, dents; see V05 · Damage 2.0).
+- `wreck stats` — JSON with `flatTyres` (bit mask) and the Damage 2.0 zones; also `gca.json().features["vehicle.tyres"]` → `{flat: "FL RR"}`.
 - God menu: Chaos → Vehicles → **Blow two of my tyres**.
 
 Scene (a huge blast ahead pops the front tyres, the car limps on its rims in a shower of sparks, ~10 s):

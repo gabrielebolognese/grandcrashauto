@@ -514,6 +514,19 @@ export interface CarVisual {
   readonly headlightPoints?: THREE.Vector3[];
   /** Part 4 (T6): multiplier of every lamp's glow (1 normal, 0 dark, > 1 surge): engine-stall flicker. */
   setLampLevel?(k: number): void;
+  /**
+   * Part 4 (T6 · V05): fold the body in at a local point: everything within ~`radius` of the impact line moves
+   * `depth` m along `localDir` (into the car), less with depth (a crumple zone, wrinkled), no per-dent cap. Repair
+   * undoes it. Absent = callers fall back to dent().
+   */
+  crumple?(localPoint: THREE.Vector3, localDir: THREE.Vector3, depth: number, radius: number): void;
+  /**
+   * Part 4 (T6 · V05): clip the visual at a car-space plane (x, y, z = normal, w = offset): fragments with
+   * dot(n, p) + w > 0 are cut away when `side` = 1, kept when −1; 0 = whole. Always compiled (no shader change).
+   */
+  setSplit?(plane: THREE.Vector4, side: number): void;
+  /** Part 4 (T6 · V05): a second visual sharing this one's geometry (its own cloned materials) for the split rear half. */
+  splitClone?(): CarVisual | null;
 }
 
 export interface ICarFactory extends GameSystem {
@@ -584,6 +597,17 @@ export interface VehicleState {
    */
   rigLength?: number;
   rigHeight?: number;
+  // -- Part 4 (T6 · V05 Damage 2.0) --
+  /** 0..1 how far a popped hood stands up (hood-camera hint: > 0.5 = the hood blocks the lower half of the view). */
+  hoodOpen?: number;
+  /** Bit i = wheel i was torn off (the corner rides on the chassis). 0 or absent = all on. */
+  wheelsOff?: number;
+  /** Engine: 0 fine, 1 smoking, 2 burning (cooks off after a few seconds unless extinguished). */
+  engine?: number;
+  /** Seconds of fuel leak left (a glossy trail you can light). 0 or absent = no leak. */
+  leaking?: number;
+  /** Split in two at the mid-plane (you drive the front half). */
+  split?: boolean;
 }
 
 export interface IPlayerVehicle extends GameSystem {

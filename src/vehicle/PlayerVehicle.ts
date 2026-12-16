@@ -9,7 +9,11 @@ import type { Pose } from '../world/types';
 import { createParams, predictTopSpeed, resolveParams, resolveParamsDef, type GenPhysicsDef } from './tuning';
 import { Drivetrain } from './Drivetrain';
 import { DebrisSystem } from './Debris';
-import { Damage, type DamageHost } from './Damage';
+import { Damage, Z_FRONT, Z_LEFT, Z_REAR, Z_RIGHT, Z_ROOF, ZONE_NAMES, type DamageHost } from './Damage';
+import { Panels, type PanelFrame, type PanelHost, type PanelName } from './Panels';
+import { sfxClunk, sfxTear } from './sfx';
+import { bindDamage2 } from './damage2';
+import type { DamageHit, DestructibleHandle } from '../features/damage/types';
 import { Turbo } from './Turbo';
 import { Stunts, type StuntFrame, type StuntHost } from './Stunts';
 import { Headlights } from './Headlights';
@@ -75,7 +79,7 @@ interface Freeze {
   park: boolean;
 }
 
-export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
+export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, PanelHost {
   readonly name = 'vehicle';
   active = false;
   object: THREE.Object3D | null = null;
@@ -107,6 +111,22 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   private tyres: Tyres;
   /** G02-b: invincibility timer + the hex bubble (IPlayerVehicle.invincible). */
   private shield: Shield;
+  /** V05: sprung doors / hood / trunk swinging on their hinges. */
+  private panels: Panels;
+  private panelFrame: PanelFrame = { field: new THREE.Vector3(), vF: 0 };
+  private accPrev = new THREE.Vector3();
+  private accInit = false;
+  /** V05: wheels torn off (no suspension, no grip: the corner rides on the chassis). */
+  private wheelGone = perWheel(() => false);
+  private wheelsOffMask = 0;
+  /** V05: the car's D01 handle (explosions, bullets, beams reach it; never dies through D01). */
+  private dmgHandle: DestructibleHandle | null = null;
+  /** V05: true while our own explosion event is out (its D01 bridge must not hit us again). */
+  private selfBlast = false;
+  private hitLp = new THREE.Vector3();
+  private hitOut = new THREE.Vector3();
+  private hitIn = new THREE.Vector3();
+  private dmgCenter = new THREE.Vector3();
   /** F01 blast waves: the last huge / nuke flashes, so blastWave knows which side the wave hits (ring of 4). */
   private blastSrc: BlastSource[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, t: -1e9, nuke: false }));
   private blastHead = 0;
@@ -219,6 +239,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.engineStall = new EngineStall(ctx);
     this.tyres = new Tyres(ctx);
     this.shield = new Shield(ctx);
+    this.panels = new Panels(this);
+    bindDamage2(ctx);
     this.state = {
       position: new THREE.Vector3(),
       quaternion: new THREE.Quaternion(),
@@ -270,6 +292,17 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
 
   get mass(): number {
     return this.params.mass;
+  }
+
+  /** DamageHost (V05): zone thresholds × this: hero cars 1, generated vehicles by their hp (a 120 hp sedan = 1). */
+  get zoneScale(): number {
+    const g = this.gen;
+    return g ? clamp(((g.def.hp ?? 120) * Math.pow(g.scale, 1.5)) / 120, 0.6, 8) : 1;
+  }
+
+  /** DamageHost (V05): raycast wheels of what is driven. */
+  get wheelCount(): number {
+    return this.nW;
   }
 
   /** DamageHost (G02-b): invincible right now (Damage skips dents / glass / bumpers / crash()). */
@@ -455,6 +488,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.turbo.reset();
     this.stunts.reset();
     this.engineStall.clear();
+    this.panels.attach(visual);
+    this.clearWreckState();
     this.turboTop = predictTopSpeed(P) * this.turbo.topFactorFor(build.perf.turbo ?? 0);
     this.headlights?.setColor(build.extras.headlightColor);
     this.state.exploded = false;
@@ -464,6 +499,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.charT = 1;
     this.placeAt(pose);
     this.lightsDirty = true;
+    this.registerDamage();
     this.ctx.events.emit('carSpawned', { build });
   }
 
@@ -472,6 +508,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const { physics, engine } = this.ctx;
     this.flipAnim = null;
     this.frozen = null;
+    this.unregisterDamage();
+    this.panels.attach(null);
     this.turbo.cut();
     this.engineStall.clear();
     const parts = this.debris.clear();
@@ -522,6 +560,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     }
     this.build = build;
     this.visual.applyBuild(build);
+    if (!this.panels.openMask && !this.panels.goneMask) this.panels.attach(this.visual); // V05: kit parts moved
     this.halfLength = this.visual.dims.halfExtents.z;
     this.updateWheelbase();
     this.headlights?.setColor(build.extras.headlightColor);
@@ -666,13 +705,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       }
       c.setWheelSuspensionRestLength(i, P.restLength);
       c.setWheelMaxSuspensionTravel(i, P.travel);
-      c.setWheelRadius(i, P.wheelRadius * this.radiusK[i] * this.tyres.radius[i]);
-      c.setWheelSuspensionStiffness(i, P.stiffness * this.loadK[i]);
+      // V05: a torn-off wheel = a stub that never supports nor grips (the corner rides on the chassis box)
+      const gone = this.wheelGone[i];
+      c.setWheelRadius(i, gone ? 0.05 : P.wheelRadius * this.radiusK[i] * this.tyres.radius[i]);
+      c.setWheelSuspensionStiffness(i, gone ? 0 : P.stiffness * this.loadK[i]);
       // Rapier's spring / damper forces scale with the chassis mass: a hitch load (loadK) keeps the damping ratio
       const dk = this.loadK[i] === 1 ? 1 : Math.sqrt(this.loadK[i]);
-      c.setWheelSuspensionCompression(i, P.compression * dk);
-      c.setWheelSuspensionRelaxation(i, P.relaxation * dk);
-      c.setWheelMaxSuspensionForce(i, P.maxSuspForce * this.loadK[i]);
+      c.setWheelSuspensionCompression(i, gone ? 0 : P.compression * dk);
+      c.setWheelSuspensionRelaxation(i, gone ? 0 : P.relaxation * dk);
+      c.setWheelMaxSuspensionForce(i, gone ? 0 : P.maxSuspForce * this.loadK[i]);
     }
     this.applyMassProps();
   }
@@ -734,6 +775,21 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const vL = vel.dot(left);
     const absV = Math.abs(vF);
     const speed = vel.length();
+    // V05: sprung panels swing in the felt field (gravity − the chassis acceleration, car space)
+    if (this.panels.openMask) {
+      const fe = this.panelFrame.field.set(0, -g, 0);
+      if (this.accInit) {
+        const k = 1 / Math.max(1e-3, dt);
+        fe.x -= (vel.x - this.accPrev.x) * k;
+        fe.y -= (vel.y - this.accPrev.y) * k;
+        fe.z -= (vel.z - this.accPrev.z) * k;
+      }
+      fe.applyQuaternion(this.qb.copy(this.q).invert());
+      this.panelFrame.vF = vF;
+      this.panels.step(dt, this.panelFrame);
+    }
+    this.accPrev.copy(vel);
+    this.accInit = true;
 
     // ── contacts from the previous controller update
     let nContact = 0;
@@ -886,6 +942,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const turboSide = Math.max(0.5, 1 - (1 - V.turbo.sideGrip) * tl * Math.min(2, this.wild));
     const staticN = (P.mass * g) / nW;
     for (let i = 0; i < nW; i++) {
+      if (this.wheelGone[i]) {
+        // V05: no wheel here any more
+        c.setWheelBrake(i, 0);
+        c.setWheelEngineForce(i, 0);
+        c.setWheelFrictionSlip(i, 0);
+        c.setWheelSideFrictionStiffness(i, 0);
+        this.absActive[i] = false;
+        continue;
+      }
       const front = this.frontW[i];
       const N = this.contact[i] ? Math.max(this.suspForce[i], staticN * 0.25) : staticN;
       const surf = this.surfaceGrip[i] * weatherGrip;
@@ -922,7 +987,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     nContact = 0;
     let dragSurf = 0;
     for (let i = 0; i < nW; i++) {
-      const inContact = c.wheelIsInContact(i);
+      const inContact = c.wheelIsInContact(i) && !this.wheelGone[i];
       this.contact[i] = inContact;
       this.suspForce[i] = c.wheelSuspensionForce(i) ?? 0;
       this.suspPrev[i] = this.suspCurr[i];
@@ -941,6 +1006,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.airTime = nContact === 0 ? this.airTime + dt : 0;
     const airborne = nContact === 0;
     if (this.tyres.count > 0 && nContact > 0) this.stepFlats(dt, fwd, up, vF, P.mass, P.wheelRadius);
+    if (this.wheelsOffMask) this.stepCorners(pos, up);
 
     // ── extra forces (impulses): drag, rolling resistance, surface drag, downforce, crosswind, turbo, glide
     const imp = this.imp.copy(vel).multiplyScalar(-P.drag * speed * dt);
@@ -1289,6 +1355,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       else ws.normal.set(0, 1, 0).applyQuaternion(obj.quaternion);
     }
     this.debris.update(alpha);
+    // V05: sprung panels + the D01 handle follow the car (registered lazily once ctx.damage exists)
+    this.panels.update();
+    s.hoodOpen = this.panels.hoodOpen;
+    if (this.dmgHandle) this.dmgHandle.setPose(this.damageCenter(), Math.atan2(s.forward.x, s.forward.z));
+    else if (this.ctx.damage) this.registerDamage();
 
     if (s.exploded && this.charT < 1) {
       this.charT = Math.min(1, this.charT + dt / Math.max(0.05, CONFIG.vehicle.explosion.charTime));
@@ -1558,6 +1629,329 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     return true;
   }
 
+  // ─────────────────────────────── Damage 2.0 (V05) ───────────────────────────────
+  /** Damage points per zone (agent state / HUD). */
+  damageZones(): Record<string, number> {
+    const z: Record<string, number> = {};
+    ZONE_NAMES.forEach((n, i) => (z[n] = Math.round(this.damage.zones[i])));
+    return z;
+  }
+
+  /** Wheels back on, V05 state fields cleared (spawn / repair). */
+  private clearWreckState(): void {
+    this.wheelGone.fill(false);
+    this.wheelsOffMask = 0;
+    const s = this.state;
+    s.hoodOpen = 0;
+    s.wheelsOff = 0;
+  }
+
+  /** DamageHost (V05): a face zone took dp → its panel (front: hood · rear: trunk · sides: the door nearest the hit). */
+  zonePanels(zone: number, dp: number, lp: THREE.Vector3, kick: number): string {
+    let name: PanelName | null = null;
+    if (zone === Z_FRONT) name = 'hood';
+    else if (zone === Z_REAR) name = 'trunk';
+    else if (zone === Z_LEFT || zone === Z_RIGHT) name = this.panels.doorAt(zone === Z_LEFT ? 1 : -1, lp.z);
+    const st = name ? this.panels.stateOf(name) : -1;
+    if (!name || (st !== 0 && st !== 1)) return '';
+    const obj = this.visual?.parts[name];
+    if (obj) this.rememberPristine(obj);
+    const r = this.panels.addDp(name, dp, this.zoneScale, kick);
+    if (r === 'open') {
+      sfxClunk(this.ctx, Math.min(1, dp / 80));
+      this.ctx.events.emit('partDetached', { part: `${name}:open`, position: this.state.position });
+    }
+    return r ? `${name}:${r}` : '';
+  }
+
+  /** PanelHost (V05): tear a panel off its hinges as flying debris (from its current swing pose). */
+  tearPanel(name: PanelName, _swing: number, cause: 'damage' | 'wind'): void {
+    const body = this.chassis;
+    const visual = this.visual;
+    const part = visual?.parts[name];
+    if (!body || !visual || !part || part.parent !== visual.root) return;
+    const s = this.state;
+    visual.root.updateMatrixWorld(true);
+    const wp = part.getWorldPosition(this.v1);
+    const vp = body.velocityAtPoint(wp, this.rv);
+    // outward from the car's middle, up, and (wind) peeled back by the airflow
+    const lo = this.v2.copy(part.position).sub(visual.dims.colliderOffset);
+    lo.y = Math.max(0.25, lo.y);
+    lo.normalize().applyQuaternion(s.quaternion);
+    const lin = this.hitIn.set(vp.x, vp.y, vp.z).addScaledVector(lo, cause === 'wind' ? 1.5 : 3 + Math.random() * 3);
+    lin.y += cause === 'wind' ? 2.5 : 1.5 + Math.random() * 2;
+    if (cause === 'wind') lin.addScaledVector(s.forward, -Math.min(12, Math.abs(s.speed) * 0.3));
+    const ang = this.panels.swingAxis(name, this.hitOut).applyQuaternion(s.quaternion);
+    ang.x += (Math.random() - 0.5) * 6;
+    ang.y += (Math.random() - 0.5) * 6;
+    ang.z += (Math.random() - 0.5) * 6;
+    if (!this.detachAsDebris(name, lin, ang)) return;
+    try {
+      this.ctx.fx.sparks(wp, lo, 0.7);
+    } catch {
+      /* fx not ready */
+    }
+    sfxTear(this.ctx, cause === 'wind' ? 0.6 : 1);
+    this.ctx.events.emit('vibrate', { pattern: [30, 20, 50] });
+  }
+
+  /** PanelHost (V05): a sprung panel banged its frame / stop. */
+  panelSlam(_name: PanelName, k: number): void {
+    sfxClunk(this.ctx, k);
+  }
+
+  /**
+   * DamageHost (V05): tear wheel `i` off (a hard hit on its corner, a blast, `wreck wheel`). The wheel flies as debris,
+   * its raycast wheel stops supporting and gripping, the corner drops onto the chassis and scrapes. false = gone already.
+   */
+  wheelOff(i: number, _out: THREE.Vector3 | null = null, _speed = 0): boolean {
+    const visual = this.visual;
+    const body = this.chassis;
+    if (!this.active || !visual || !body || this.state.exploded || i < 0 || i >= this.nW || this.wheelGone[i]) return false;
+    const wv = visual.wheels[i];
+    if (!wv || !wv.pivot.visible) return false;
+    const s = this.state;
+    visual.root.updateMatrixWorld(true);
+    wv.spin.updateWorldMatrix(true, false);
+    const clone = wv.spin.clone(true);
+    wv.spin.matrixWorld.decompose(clone.position, clone.quaternion, clone.scale);
+    this.ctx.engine.scene.add(clone);
+    wv.pivot.visible = false;
+    const wp = visual.dims.wheelPositions[i];
+    const out = this.side.set(wp.x >= 0 ? 1 : -1, 0, 0).applyQuaternion(s.quaternion);
+    const vp = body.velocityAtPoint(clone.position, this.rv);
+    const lin = this.hitIn.set(vp.x, vp.y, vp.z).addScaledVector(out, 4 + Math.random() * 4);
+    lin.y += 3 + Math.random() * 3;
+    // it keeps spinning about its axle, plus a wobble
+    const ang = this.hitOut.set(1, 0, 0).applyQuaternion(s.quaternion).multiplyScalar(this.spinVel[i] || 0);
+    ang.x += (Math.random() - 0.5) * 8;
+    ang.y += (Math.random() - 0.5) * 8;
+    ang.z += (Math.random() - 0.5) * 8;
+    this.debris.spawn(clone, 'clone', 'plastic', lin, ang, 18);
+    this.wheelGone[i] = true;
+    this.wheelsOffMask |= 1 << i;
+    s.wheelsOff = this.wheelsOffMask;
+    this.contact[i] = false;
+    s.wheels[i].contact = false;
+    try {
+      this.ctx.fx.sparks(clone.position, out, 1);
+      this.ctx.fx.debrisBurst?.({ position: clone.position, velocity: lin, count: 6, size: 0.12, kind: 'metal' });
+    } catch {
+      /* fx not ready */
+    }
+    sfxTear(this.ctx, 1);
+    this.ctx.events.emit('partDetached', { part: 'wheel' + (WHEEL_NAMES[i] ?? `W${i}`), position: clone.position });
+    this.ctx.events.emit('vibrate', { pattern: [60, 30, 90] });
+    this.ctx.cameraRig.shake(0.22, 0.3);
+    return true;
+  }
+
+  /** V05: the bare corners of torn-off wheels: sparks + scrape events and a drag that pulls toward them. */
+  private stepCorners(pos: THREE.Vector3, up: THREE.Vector3): void {
+    const body = this.chassis!;
+    const d = this.visual!.dims;
+    const D2 = CONFIG.vehicle.damage2;
+    const yb = d.colliderOffset.y - d.halfExtents.y;
+    const nLoad = (this.params.mass * Math.abs(CONFIG.physics.gravity)) / Math.max(3, this.nW);
+    for (let i = 0; i < this.nW; i++) {
+      if (!this.wheelGone[i]) continue;
+      const wp = d.wheelPositions[i];
+      const p = this.v1.set(wp.x, yb, wp.z).applyQuaternion(this.q).add(pos);
+      this.ray.origin.x = p.x + up.x * 0.3;
+      this.ray.origin.y = p.y + up.y * 0.3;
+      this.ray.origin.z = p.z + up.z * 0.3;
+      this.ray.dir.x = 0;
+      this.ray.dir.y = -1;
+      this.ray.dir.z = 0;
+      const hit = this.ctx.physics.world.castRay(this.ray, 0.6 + D2.cornerSpark, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, this.wheelGroups, undefined, body);
+      if (!hit) continue;
+      const gap = hit.timeOfImpact - 0.3 * up.y;
+      if (gap > D2.cornerSpark) continue;
+      const vp = body.velocityAtPoint(p, this.rv);
+      const sp = Math.sqrt(vp.x * vp.x + vp.z * vp.z);
+      if (sp < 1.5) continue;
+      // drag of the bare corner (μ · its share of the weight), opposite to its sliding
+      const k = D2.cornerGrip * nLoad * (1 - Math.max(0, gap) / Math.max(0.01, D2.cornerSpark)) * this.ctx.physics.dt;
+      body.applyImpulseAtPoint(this.v2.set((-vp.x / sp) * k, 0, (-vp.z / sp) * k), p, true);
+      p.y -= Math.max(0, gap);
+      this.damage.addScrape(p, Math.min(1, 0.3 + sp / 25));
+    }
+  }
+
+  /** DamageHost (V05): fold the body in at a car-space point (the hero visual's crumple, else deep dents). */
+  crumpleAt(lp: THREE.Vector3, dirIn: THREE.Vector3, depth: number, radius: number): void {
+    const visual = this.visual;
+    if (!visual || this.state.exploded) return;
+    if (visual.crumple) visual.crumple(lp, dirIn, depth, radius);
+    else {
+      visual.dent(lp, dirIn, Math.min(2, depth * 8));
+      visual.dent(this.v2.copy(lp).addScaledVector(dirIn, depth * 0.6), dirIn, Math.min(2, depth * 6));
+    }
+    if (depth >= 0.15) this.ctx.cameraRig.shake(Math.min(0.5, depth), 0.35);
+  }
+
+  /** V05: D01 handle centre (LOCAL): the chassis box centre. */
+  private damageCenter(): THREE.Vector3 {
+    const s = this.state;
+    const d = this.visual?.dims;
+    return d ? this.dmgCenter.copy(d.colliderOffset).applyQuaternion(s.quaternion).add(s.position) : this.dmgCenter.copy(s.position);
+  }
+
+  /** V05: register the car with D01 (explosions, bullets, beams, falling mass reach it; hp ∞: V05 decides its death). */
+  private registerDamage(): void {
+    const dmg = this.ctx.damage;
+    const col = this.chassisCollider;
+    const visual = this.visual;
+    if (this.dmgHandle || !dmg || !col || !visual || !this.active) return;
+    const cols = [col.handle];
+    for (const c of this.extraCols) cols.push(c.handle);
+    // no pushBody: X01 already pushes the player car in its blasts (a second D01 push would double it)
+    this.dmgHandle = dmg.register({
+      kind: 'vehicle',
+      material: 'metal',
+      center: this.damageCenter(),
+      half: visual.dims.halfExtents.clone(),
+      yaw: Math.atan2(this.state.forward.x, this.state.forward.z),
+      hp: Infinity,
+      owner: this,
+      noTarget: true,
+      colliders: cols,
+      onHit: (_h, hit) => this.onDamageHit(hit),
+    });
+  }
+
+  private unregisterDamage(): void {
+    const h = this.dmgHandle;
+    this.dmgHandle = null;
+    try {
+      h?.unregister();
+    } catch {
+      /* damage system gone */
+    }
+  }
+
+  /** V05: a D01 hit (rockets, bullets, beams, fire, falling mass) → zone damage points, dents, glass, tyres, wheels. */
+  private onDamageHit(hit: DamageHit): void {
+    const visual = this.visual;
+    const s = this.state;
+    if (!this.active || !visual || !this.chassis || s.exploded || this.selfBlast) return;
+    const kind = hit.input.kind;
+    const qi = this.qb.copy(s.quaternion).invert();
+    const lp = this.hitLp.copy(hit.point).sub(s.position).applyQuaternion(qi);
+    const out = this.hitOut.copy(hit.dir).negate().applyQuaternion(qi); // car → source
+    if (this.shield.left > 0) {
+      if (hit.amount >= 5) this.shield.absorb(kind === 'explosion' ? 'blast' : 'contact', Math.min(1, hit.amount / 100), this.v2.copy(lp).sub(visual.dims.colliderOffset), this.object, visual);
+      return;
+    }
+    // bullets: a tyre within reach of the hit bursts
+    if (kind === 'bullet') {
+      const R = CONFIG.vehicle.damage2.tyreHitR;
+      for (let i = 0; i < this.nW; i++) {
+        if (this.tyres.flat[i] || this.wheelGone[i]) continue;
+        const wp = visual.dims.wheelPositions[i];
+        const dx = lp.x - wp.x, dy = lp.y - wp.y, dz = lp.z - wp.z;
+        if (dx * dx + dy * dy + dz * dz <= (R + visual.dims.wheelRadius * 0.5) ** 2) {
+          this.burstTyre(i, 'bullet');
+          break;
+        }
+      }
+    }
+    const dp = hit.amount;
+    // heat, water and quakes don't spring panels (fire / lava heat the engine bay: Damage 2.0 slice B)
+    if (kind === 'fire' || kind === 'lava' || kind === 'electric' || kind === 'flood' || kind === 'shake') {
+      this.damage.total += dp;
+      return;
+    }
+    const zone = kind === 'crush' ? Z_ROOF : this.damage.classify(lp, out);
+    // a close blast hits like a fast crash (wheels come off); everything else has no hit speed
+    const speed = kind === 'explosion' || kind === 'crush' ? hit.input.impulse * hit.falloff * 1.5 : 0;
+    this.damage.applyDp(zone, dp, lp, out, hit.point, speed, kind === 'bullet' ? -1 : this.damage.cornerWheel(lp));
+    if (kind === 'bullet' || s.exploded) return;
+    const dirIn = this.hitIn.copy(out).negate();
+    if (dp >= 12) visual.dent(lp, dirIn, Math.min(1.6, dp / 80));
+    if (dp >= 160) this.crumpleAt(lp, dirIn, Math.min(CONFIG.vehicle.damage2.crumpleMax, 0.1 + (dp - 160) * 0.002), 1.2);
+    if (kind === 'explosion' || kind === 'beam' || kind === 'crush') {
+      if (dp >= 70) this.damage.breakGlass(2, hit.point);
+      else if (dp >= 25) this.damage.breakGlass(1, hit.point);
+    }
+  }
+
+  /**
+   * V05 · `wreck …` sub-commands beyond the tyres (Tyres.ts runs the command): zones, wheels, panels, stats, fix.
+   * null = not a Damage 2.0 sub-command.
+   */
+  wreckCommand(sub: string, rest: string[]): string | null {
+    const zi = (ZONE_NAMES as readonly string[]).indexOf(sub);
+    if (zi >= 0 && zi <= Z_ROOF) {
+      if (!this.active || !this.visual) return 'error: no car';
+      if (this.state.exploded) return 'error: the car is a wreck (reset first)';
+      const dp = Math.max(1, Math.min(2000, Number(rest[0] ?? 100) || 100));
+      const d = this.visual.dims;
+      const c = d.colliderOffset, h = d.halfExtents;
+      const lp = this.hitLp.set(0, c.y, 0);
+      const out = this.hitOut.set(0, 0, 0);
+      if (zi === Z_FRONT) (lp.z = c.z + h.z), (out.z = 1);
+      else if (zi === Z_REAR) (lp.z = c.z - h.z), (out.z = -1);
+      else if (zi === Z_LEFT) (lp.x = h.x), (out.x = 1);
+      else if (zi === Z_RIGHT) (lp.x = -h.x), (out.x = -1);
+      else (lp.y = c.y + h.y), (out.y = 1);
+      const world = this.v2.copy(lp).applyQuaternion(this.state.quaternion).add(this.state.position);
+      const what = this.damage.applyDp(zi, dp, lp, out, world, 0);
+      if (dp >= 12) this.visual.dent(lp, this.hitIn.copy(out).negate(), Math.min(1.6, dp / 80));
+      if (dp >= CONFIG.vehicle.damage2.crumpleMin) this.crumpleAt(lp, this.hitIn.copy(out).negate(), Math.min(CONFIG.vehicle.damage2.crumpleMax, 0.08 + (dp - CONFIG.vehicle.damage2.crumpleMin) * CONFIG.vehicle.damage2.crumplePerDp), 1.1);
+      return `${ZONE_NAMES[zi]} +${Math.round(dp)} dp (zone ${Math.round(this.damage.zones[zi])})${what ? ': ' + what : ''}`;
+    }
+    if (sub === 'wheel' || sub === 'wheels') {
+      if (!this.active) return 'error: no car';
+      const w = rest[0] ?? 'fl';
+      const ids = ['fl', 'fr', 'rl', 'rr'];
+      let list: number[] = [];
+      if (w === 'all') list = Array.from({ length: this.nW }, (_, i) => i);
+      else if (ids.includes(w)) {
+        const k = ids.indexOf(w);
+        list = [k < 2 ? k : this.nW - 4 + k];
+      } else if (Number.isFinite(Number(w))) list = [Number(w) | 0];
+      else return 'error: which wheel? fl|fr|rl|rr|all|<index>';
+      const n = list.filter((i) => this.wheelOff(i, null, 30)).length;
+      return n ? `${n} wheel${n > 1 ? 's' : ''} torn off (off: ${this.wheelsOffMask.toString(2)})` : 'nothing to tear off';
+    }
+    if (sub === 'door' || sub === 'hood' || sub === 'trunk') {
+      if (!this.active || !this.visual) return 'error: no car';
+      let name: PanelName | null = sub === 'door' ? null : sub;
+      let rest2 = rest;
+      if (sub === 'door') {
+        const sd = rest[0] ?? 'l';
+        name = this.panels.doorAt(sd.startsWith('r') ? -1 : 1, Number(rest[1]) || 0.5);
+        rest2 = rest.slice(1);
+      }
+      if (!name || !this.panels.has(name)) return `error: this car has no ${sub} panel`;
+      const obj = this.visual.parts[name];
+      if (obj) this.rememberPristine(obj);
+      const off = rest2.includes('off');
+      const ok = off ? this.panels.tearOff(name) : this.panels.open(name, 1.5);
+      if (ok && !off) sfxClunk(this.ctx, 0.6);
+      return ok ? `${name} ${off ? 'torn off' : 'sprung open'}` : `${name}: nothing to do (${this.panels.summary()[name] ?? '?'})`;
+    }
+    if (sub === 'stats' || sub === 'status') {
+      return JSON.stringify({
+        zones: this.damageZones(),
+        total: Math.round(this.damage.total),
+        panels: this.panels.summary(),
+        wheelsOff: this.wheelsOffMask,
+        flatTyres: this.state.flatTyres ?? 0,
+        glass: this.damage.glassLevel,
+        exploded: this.state.exploded,
+      });
+    }
+    if (sub === 'fix' || sub === 'repair') {
+      if (!this.active) return 'error: no car';
+      if (this.state.exploded) return 'error: the car is a wreck: reset (R) repairs it';
+      this.restoreCar();
+      return 'repaired (zones, panels, wheels, tyres, glass, dents)';
+    }
+    return null;
+  }
+
   // ─────────────────────────────── invincible (G02-b) ───────────────────────────────
   /**
    * Part 4 (asked by T2 · G02 ☄ meteor arrival): for `seconds` of game time blast waves, crash landings, contact
@@ -1681,7 +2075,12 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.fire?.stop();
     this.fire = this.ctx.fx.attachFire(visual.root, new THREE.Vector3(0, visual.dims.colliderOffset.y + visual.dims.halfExtents.y * 0.6, visual.dims.halfExtents.z * 0.35), 1);
     this.lightsDirty = true;
-    this.ctx.events.emit('explosion', { position: center, radius: X.radius, force: X.force });
+    this.selfBlast = true; // V05: D01 bridges this event: our own handle must not take it again
+    try {
+      this.ctx.events.emit('explosion', { position: center, radius: X.radius, force: X.force });
+    } finally {
+      this.selfBlast = false;
+    }
     this.ctx.events.emit('vibrate', { pattern: [120, 50, 220] });
   }
 
@@ -1720,6 +2119,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     }
     this.damage.reset();
     this.tyres.reset();
+    this.panels.reset();
+    this.clearWreckState();
     this.stunts.reset();
     this.turbo.cut();
     this.engineStall.clear();
@@ -1745,6 +2146,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     body.resetTorques(true);
     this.interp.reset(body);
     if (this.object) this.interp.apply(this.object, 1);
+    this.accInit = false;
     const s = this.state;
     s.position.set(pose.position.x, y, pose.position.z);
     s.quaternion.copy(qy);
@@ -1838,6 +2240,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const g = cast(base + 2.5, 10) ?? cast(base + 600, 1500);
     const y = (g ?? base) + lift;
     body.setEnabled(true);
+    this.accInit = false;
     body.setTranslation({ x: f.x, y: f.park ? Math.max(y, f.y) : y, z: f.z }, true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
@@ -1901,6 +2304,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.accInit = false;
     this.applyMassProps(true);
     this.rearSide = 1;
     this.esc = 1;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 258 · 2026-12-16
+Endpoint version: 259 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3077,13 +3077,53 @@ Commands (`gca.do("…")`):
 - `wreck tyre fl|fr|rl|rr` — burst one tyre (front-left, front-right, rear-left, rear-right). Alias: `tyre fl`.
 - `wreck tyre front|rear|left|right|all` — burst a pair, or all four.
 - `wreck tyre random [n]` — burst n random intact tyres (default 1).
-- `wreck fix` — re-inflate every tyre without a reset.
-- `wreck stats` — `{flatTyres: "FL RR", exploded}`; also `gca.json().features["vehicle.tyres"]` → `{flat: "FL RR"}`.
+- `wreck fix` — repair the whole car in place (tyres, zones, panels, wheels, glass, dents; see V05 · Damage 2.0).
+- `wreck stats` — JSON with `flatTyres` (bit mask) and the Damage 2.0 zones; also `gca.json().features["vehicle.tyres"]` → `{flat: "FL RR"}`.
 - God menu: Chaos → Vehicles → **Blow two of my tyres**.
 
 Scene (a huge blast ahead pops the front tyres, the car limps on its rims in a shower of sparks, ~10 s):
 `day; weather clear; car; teleport highway; wait 2; gas 9; wait 2; blast huge ahead 170; wait 7`.
 On demand at speed: `car; teleport highway; gas 8; wait 3; wreck tyre fl; wait 4`.
+
+### V05 · Damage 2.0 (zones, flapping doors, popped hood, wheels off)
+
+**Damage 2.0.** Your car takes damage by zone: front, rear, left, right, roof and the four wheel corners. Every
+contact turns its velocity change into damage points (`dp = Δv × 4 × √(mass in t)`: a 30 m/s wall hit in a 1.3 t car
+≈ 137 dp) on the zone under the contact. Explosions, bullets, beams, fire and falling mass reach the car through the
+destruction core too (rockets also push it).
+- **Bumpers** hang at 40 dp and fall off at 70 (front / rear zone).
+- **Doors** spring open at 50 dp on their side (the door nearest the hit) and swing on a real hinge at their front
+  edge: brake hard and they fling wide, accelerate and they slam shut, the outer door swings out in a turn, and the
+  airflow flaps them. A broken latch never catches: it bounces off the frame with a clunk. At 100 dp they tear off;
+  a door hanging wide open above ~120 km/h is ripped off by the wind after a moment.
+- **Hood** pops at 60 dp (it stands up, tented); above ~120 km/h the wind slams it up against the windshield (the
+  hood camera is half blind: `vehicle.state.hoodOpen` 0..1). It tears off at 110 dp. The **trunk** opens at 60 and
+  tears off at 110 (braking throws it up).
+- **Wheels** come off at 120 dp on their corner from a hit faster than 18 m/s (or a close blast): the wheel bounces
+  away, that corner drops onto the chassis, drags (the car pulls that way) and throws sparks on hard ground.
+- **Crumple:** one hit of 150 dp or more folds the body in where it landed (a wall: the whole nose; a pole: a narrow
+  V), up to 0.6 m deep, with accordion folds. It stays folded until R.
+- **Tyres:** a bullet within 0.5 m of a wheel bursts that tyre.
+- R / RESET / ↺ repairs everything. Generated vehicles you drive (fleet, trucks) use the same model, with thresholds
+  scaled by their hit points (a bus or a semi is much tougher).
+
+Events: `vehicle.zone {zone, dp, total, position, what}` (`what` = what broke this hit: `doorL:open`, `hood:off`,
+`bumperF:hang`, `wheel:2`, …), `partDetached` for every flying part. State: `gca.json().features["vehicle.damage"]`
+→ `{zones: {front, rear, left, right, roof, fl, fr, rl, rr}, hood, wheelsOff, engine, leaking, split}`.
+
+Commands (`gca.do("…")`):
+- `wreck front|rear|left|right|roof [dp]` — damage a zone of your car (default 100 dp), e.g. `wreck left 60` (the left
+  door springs open), `wreck left 120` (it tears off), `wreck front 160` (bumper off, hood off, the nose folds in).
+- `wreck wheel fl|fr|rl|rr|all` — tear a wheel off.
+- `wreck door l|r [off]`, `wreck hood [off]`, `wreck trunk [off]` — spring a panel open (or tear it off).
+- `wreck tyre fl|fr|rl|rr|front|rear|left|right|all|random [n]` — burst tyres (see V05 · Blown tyres).
+- `wreck stats` — JSON: zones, total, panels (`shut 12dp` / `open 34°` / `gone`), wheelsOff mask, flatTyres, glass.
+- `wreck fix` — repair everything in place (no reset).
+- God menu: Chaos → Vehicles → **Wreck my car (doors, hood, a wheel)**.
+
+Scene (doors flapping down the highway, ~8 s): `day; car; teleport highway; wait 2; wreck left 60; wreck right 60;
+wreck hood; gas 9; wait 3; steer left 1.5 0.5; wait 1.5; steer right 1.5 0.5; wait 1.5; brake 1`.
+Wheel-off: `car; teleport highway; gas 8; wait 3; wreck wheel fr; wait 4`.
 
 ### W01 · Forests: the tallest tree, charred blasts
 
@@ -3601,6 +3641,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v259 · 2026-12-16:** Crashes now wreck your car by zone: doors spring open and flap on real hinges (brake and they swing wide), a popped hood flies up against the windshield at speed, hard corner hits rip wheels off so the car drops onto its sparking chassis, and big hits fold the body in. Try: wreck left 60, wreck front 160, wreck wheel fr, or Tab → Chaos → Vehicles → Wreck my car; R repairs.
 
 - **v258 · 2026-12-16:** The giant commands now include B16's titan trees: 'giants' lists them (id titan-<i>_<j>), 'giant fell tree e' / 'giant fell titan-12_-80 w' fells one, 'fly jumbo target giant tree' crashes into one, and the dominoes run across kinds: a falling neon titan or monolith fells the titan tree it hits, a falling titan tree takes every giant in its path. Try: biome go titans agl 1500; giant fell tree e
 

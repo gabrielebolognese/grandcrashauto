@@ -54,6 +54,8 @@ interface DeformData {
   adjStart?: Uint32Array;
   adjTris?: Uint32Array;
   dirty: boolean;
+  /** V05: pristine + crumple (the reference dents are capped against), created by the first crumple. */
+  base?: Float32Array;
 }
 
 let unitPlane: THREE.PlaneGeometry | null = null;
@@ -559,7 +561,7 @@ export class CarVisualImpl implements CarVisual {
   private dentGeometry(g: THREE.BufferGeometry, dd: DeformData, p: THREE.Vector3, dir: THREE.Vector3, radius: number, depth: number, maxDef: number): void {
     const pa = g.getAttribute('position') as THREE.BufferAttribute;
     const arr = pa.array as Float32Array;
-    const o = dd.pos;
+    const o = dd.base ?? dd.pos; // V05: dents are capped around the crumpled shape
     const r2 = radius * radius;
     const touched: number[] = [];
     for (let i = 0; i < pa.count; i++) {
@@ -643,6 +645,78 @@ export class CarVisualImpl implements CarVisual {
     nrm.needsUpdate = true;
   }
 
+  /**
+   * V05 · fold the body in: every vertex near the impact line (within ~2 × radius across it) moves `depth` m along
+   * `localDir`, fading out over `reach` m into the car (a crumple zone: the nose shortens instead of punching through),
+   * wrinkled by accordion folds. Accumulates on top of earlier crumples (dents are then capped around the crumpled
+   * shape); the total per vertex stays under crumpleMax + 0.15 m. Rare event: O(vertices) of the meshes in reach.
+   */
+  crumple(localPoint: THREE.Vector3, localDir: THREE.Vector3, depth: number, radius: number): void {
+    if (this.disposed || !(depth > 0)) return;
+    _dir.copy(localDir);
+    if (_dir.lengthSq() < 1e-8) return;
+    _dir.normalize();
+    // a fold direction across the impact (world up projected off the impact direction, else X)
+    _d.set(0, 1, 0).addScaledVector(_dir, -_dir.y);
+    if (_d.lengthSq() < 0.05) _d.set(1, 0, 0).addScaledVector(_dir, -_dir.x);
+    _d.normalize();
+    const reach = 1.1;
+    const R2 = Math.max(0.2, radius) ** 2 * 4;
+    const maxTotal = CONFIG.vehicle.damage2.crumpleMax + 0.15;
+    const dx = _dir.x, dy = _dir.y, dz = _dir.z;
+    for (const [name, mesh] of this.meshes) {
+      if (mesh.parent !== this.root) continue;
+      const dd = this.deform.get(mesh.geometry);
+      if (!dd) continue;
+      // parts sit unrotated at home: mesh space = root space − home position
+      const hp = this.home.get(name)?.p ?? mesh.position;
+      const px = localPoint.x - hp.x, py = localPoint.y - hp.y, pz = localPoint.z - hp.z;
+      const bs = mesh.geometry.boundingSphere;
+      if (bs && Math.hypot(bs.center.x - px, bs.center.y - py, bs.center.z - pz) > bs.radius + Math.sqrt(R2) + reach) continue;
+      const pa = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = pa.array as Float32Array;
+      const o = dd.pos;
+      if (!dd.base) dd.base = o.slice();
+      const base = dd.base;
+      const touched: number[] = [];
+      for (let i = 0; i < pa.count; i++) {
+        const i3 = i * 3;
+        const ox = o[i3] - px, oy = o[i3 + 1] - py, oz = o[i3 + 2] - pz;
+        const along = ox * dx + oy * dy + oz * dz; // + = deeper into the car
+        if (along > reach) continue;
+        const lat2 = ox * ox + oy * oy + oz * oz - along * along;
+        if (lat2 >= R2) continue;
+        const wl = 1 - lat2 / R2;
+        const sv = depth * wl * wl * (along <= 0 ? 1 : 1 - along / reach);
+        if (sv < 1e-4) continue;
+        const h = Math.sin(o[i3] * 91.7 + o[i3 + 1] * 47.3 + o[i3 + 2] * 13.1) * 43758.5;
+        const fold = Math.sin(along * 21 + (h - Math.floor(h)) * 1.5) * 0.24 * sv;
+        let ex = dx * sv + _d.x * fold, ey = dy * sv + _d.y * fold, ez = dz * sv + _d.z * fold;
+        // cap the total crumple of this vertex (from pristine)
+        const tx = base[i3] + ex - o[i3], ty = base[i3 + 1] + ey - o[i3 + 1], tz = base[i3 + 2] + ez - o[i3 + 2];
+        const tl = Math.sqrt(tx * tx + ty * ty + tz * tz);
+        if (tl > maxTotal) {
+          const k = maxTotal / tl;
+          ex = o[i3] + tx * k - base[i3];
+          ey = o[i3 + 1] + ty * k - base[i3 + 1];
+          ez = o[i3 + 2] + tz * k - base[i3 + 2];
+        }
+        base[i3] += ex;
+        base[i3 + 1] += ey;
+        base[i3 + 2] += ez;
+        arr[i3] += ex;
+        arr[i3 + 1] += ey;
+        arr[i3 + 2] += ez;
+        touched.push(i);
+      }
+      if (!touched.length) continue;
+      dd.dirty = true;
+      pa.needsUpdate = true;
+      this.recomputeNormals(mesh.geometry, dd, touched);
+      mesh.geometry.computeBoundingSphere();
+    }
+  }
+
   setGlassDamage(level: 0 | 1 | 2): void {
     this.glassLevel = level;
     this.applyGlassUniforms();
@@ -702,6 +776,7 @@ export class CarVisualImpl implements CarVisual {
       if (trim && dd) for (const pl of this.hi.plates) if (pl.mesh === 'trim') setRangeCollapsed(trim.geometry, pl.info.start, pl.info.count, false, dd.pos);
     }
     for (const [g, dd] of this.deform) {
+      dd.base = undefined;
       if (!dd.dirty) continue;
       (g.getAttribute('position').array as Float32Array).set(dd.pos);
       (g.getAttribute('normal').array as Float32Array).set(dd.nrm);
