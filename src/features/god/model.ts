@@ -84,6 +84,8 @@ export interface Card {
   keepOpen?: boolean;
   /** G13: a big gradient card (Try this! presets): CSS colours top-left → bottom-right. */
   art?: { from: string; to: string };
+  /** G12: fill the icon box with a picture (wonder thumbnails: now or a frame later); the box gets class gc-thumb. */
+  thumb?(el: HTMLElement): void;
   /** The gca equivalent with the current option chips ('' when there is none). */
   command(): string;
   /** Do it now (the menu decides whether it closes). Returns the report line. */

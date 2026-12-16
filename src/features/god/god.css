@@ -1550,3 +1550,22 @@
 .feat-god.gm-phone .gc-art .gc-ht {
   font-size: 10.5px;
 }
+
+/* G12: wonder thumbnails in the icon boxes (Teleport → Wonders) */
+.feat-god .gc-ic.gc-thumb {
+  width: 64px;
+  height: 48px;
+  border-radius: 10px;
+  font-size: 24px;
+}
+.feat-god .gd-ic.gc-thumb {
+  width: 112px;
+  height: 84px;
+  border-radius: 14px;
+}
+.feat-god .gc-thumb.wui-has {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  color: transparent;
+}

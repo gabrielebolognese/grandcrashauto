@@ -300,6 +300,7 @@ export class GodView {
       if (c.kind === 'toggle' && it) el.append(h('span', { class: `gc-sw${readBool(it) ? ' on' : ''}` }, h('i')));
     }
     el.style.setProperty('--a', c.accent);
+    if (c.thumb) withThumb(c, parts[0] as HTMLElement);
     // G13: Try this! presets are big gradient cards
     if (c.art) {
       el.classList.add('gc-art');
@@ -360,7 +361,7 @@ export class GodView {
       : null;
     d.replaceChildren(
       ...kids(
-      h('div', { class: 'gd-top' }, h('span', { class: 'gd-ic', text: c.icon }), h('div', { class: 'gd-tt' }, h('div', { class: 'gd-nm', text: c.name }), h('div', { class: 'gd-sub', text: `${tabDef(c.tab).label} · ${c.group}` })), favBtn),
+      h('div', { class: 'gd-top' }, withThumb(c, h('span', { class: 'gd-ic', text: c.icon })), h('div', { class: 'gd-tt' }, h('div', { class: 'gd-nm', text: c.name }), h('div', { class: 'gd-sub', text: `${tabDef(c.tab).label} · ${c.group}` })), favBtn),
       c.detail || c.hint ? h('p', { class: 'gd-txt', text: c.detail || c.hint }) : null,
       c.at ? this.compass(c.at.ax, c.at.az) : null,
       // (phones: a tab with a chip toolbar keeps its chips there only: the bottom bar stays one line)
@@ -744,4 +745,16 @@ function copy(text: string): void {
   } catch {
     /* no clipboard */
   }
+}
+
+/** G12: a card's picture in its icon box (wonder thumbnails). */
+function withThumb(c: Card, el: HTMLElement): HTMLElement {
+  if (!c.thumb) return el;
+  el.classList.add('gc-thumb');
+  try {
+    c.thumb(el);
+  } catch {
+    /* the icon stays */
+  }
+  return el;
 }

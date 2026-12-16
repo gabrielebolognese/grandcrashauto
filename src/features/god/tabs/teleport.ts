@@ -3,6 +3,8 @@ import type { Nav } from '../../../nav/Nav';
 import { RING_WORDS } from '../../../terrain/biomes/types';
 import { destAt, distanceLabel, parseCoords, ringAt } from '../../teleport/places';
 import type { BookmarkEntry, BookmarksApi } from '../../bookmarks/Bookmarks';
+import type { WonderEntry } from '../../wonders-ui/Catalog';
+import type { WondersUiApi } from '../../wonders-ui/WondersUi';
 import { accentOf, hayOf, type BuildEnv, type Card, type CardExtra } from '../model';
 
 /**
@@ -29,7 +31,8 @@ const RING_ACCENT = ['#9ee0c8', '#ffb38a', '#b8a6e8', '#ff7a6b', '#ff5fb4'];
 
 function groupOf(p: PlaceDef, ring: number): [string, number] {
   if (p.feature === 'flatworld') return ['Flat worlds', 4]; // G07: empty endless floors, right under the bookmarks
-  if (p.feature === 'arenas') return ['Arenas', 52]; // T5 hook (S06): stadiums, racetracks, derby bowls (spec: Teleport ▸ Arenas)
+  if (p.feature === 'arenas') return ['Arenas', 52];
+  if (p.feature === 'giants') return CAT_GROUP.wonder; // G12: W04's giants are wonders too // T5 hook (S06): stadiums, racetracks, derby bowls (spec: Teleport ▸ Arenas)
   if (p.category === 'biome') return [`Biomes · ring ${ring} ${RING_WORDS[ring]}`, 30 + ring];
   return CAT_GROUP[p.category] ?? ['Other places', 90];
 }
@@ -63,6 +66,15 @@ export function teleportCards(env: BuildEnv): Card[] {
     list = [];
   }
   const from = env.here;
+  // G12: the wonder catalog (thumbnails, ✓ seen, wreck counts, jet / jumbo buttons)
+  const wui = ctx.features.wondersUi;
+  if (wui && !wui.catalog.list.length) {
+    try {
+      wui.catalog.refresh();
+    } catch {
+      /* sources not ready */
+    }
+  }
   for (const p of list) {
     if (!p || !p.id || seen.has(p.id) || !Number.isFinite(p.ax) || !Number.isFinite(p.az)) continue;
     seen.add(p.id);
@@ -87,6 +99,8 @@ export function teleportCards(env: BuildEnv): Card[] {
       run: () => ctx.commands.run(card.command()),
     };
     if (p.blurb) card.detail = p.blurb;
+    const we = wui?.catalog.byId.get(p.id);
+    if (wui && we) decorateWonder(card, we, wui, ring);
     out.push(card);
   }
   // ── anywhere: the map pin, pick a point on the map, a random place ──
@@ -142,6 +156,25 @@ export function teleportCards(env: BuildEnv): Card[] {
     out.push(card);
   }
   return out;
+}
+
+/**
+ * G12 · a landmark card: nearest first inside its group (rank = km), a painted / captured thumbnail for wonders, ✓ once
+ * seen, "destroyed N×", and the detail strip's Take me there in a jet (pad X) · Crash a jumbo into it.
+ */
+function decorateWonder(card: Card, we: WonderEntry, wui: WondersUiApi, ring: number): void {
+  const seen = wui.isSeen(we.id);
+  const w = wui.wrecks(we.id);
+  card.rank = Math.min(49, Math.round(we.d / 1000));
+  card.badge = `R${ring}${seen ? ' ✓' : ''}`;
+  card.hint = `${card.hint} · ${we.kindLabel}${w ? ` · destroyed ${w}×` : ''}`;
+  card.hay += ' landmark wonder jet jumbo crash';
+  if (we.wonder) card.thumb = (el) => wui.thumbs.apply(we, el);
+  card.extra = [
+    { id: 'jet', icon: '✈', label: 'Take me there in a jet', run: () => wui.jetTo(we) },
+    { id: 'jumbo', icon: '🛫', label: 'Crash a jumbo into it', danger: true, run: () => wui.jumboInto(we) },
+  ];
+  card.detail = `${card.detail ? `${card.detail} · ` : ''}${seen ? '✓ seen' : 'not seen yet'}${w ? ` · destroyed ${w}×` : ''}`;
 }
 
 /** Search "12000 -40000" (or "12000, -40000"): a "Go to X Z" card on top of the Teleport results. */

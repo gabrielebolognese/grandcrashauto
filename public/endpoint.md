@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 477 · 2026-12-16
+Endpoint version: 478 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3060,6 +3060,35 @@ Filmable scenes:
 - **The manual itself** (~8 s): `codex open core.split; wait 1` (screenshot the page), then `try core.split; wait 10`
   (the jumbo skims the trees, noses up and splits in two).
 - **One feature, fast**: `try F04; wait 8` · `try H02; wait 6` · `try X02; wait 6`.
+
+### G12 · Wonders & discovery
+
+Every landmark has a name, a pin and a picture. Look toward the horizon and a small **label** fades in over anything
+big out there ("🌉 Arch of Dusk · 18 km"): wonders (S01 arches, pyramids, Sentinels, the tether, ring walls, monolith
+fields), W04 giants, islands, airports, towns and sites, 1.5–40 km away, within ~10° of the screen centre, never
+hidden behind a ridge, **at most 3 at once**. Click / tap a label for its card: **Take me there in a jet** (a warp, then
+you fly a Viper 6 km out on the line from you to it, nose on it at 900 km/h, at 0.6 × its height, 300–3,000 m) ·
+**Crash a jumbo into it** (you fly a jumbo on the homing dive, impact in ≈ 14 s) · Teleport (ground) · Map. Gamepad: a
+label shows MAP: View + ↑ opens the map on that place's card (the map card has **Jet there** and **Crash a jumbo into
+it** too). God menu: Tab → Teleport → **Wonders** (nearest first, thumbnails, ✓ once seen, "destroyed N×", the same two
+buttons in the detail strip, pad X = jet). A wonder seen within 10 km for 1 s gets a ✓ (saved) and the first time it
+plays a 3 s **postcard** (letterbox, telephoto drift, its name in big type, a chime; any input skips; off on phones by
+default; that frame becomes its thumbnail). Labels never show in replays, menus or **recording mode unless `labels on`**.
+
+Commands:
+- `landmarks [kind]`: the nearest of every kind (id, name, distance, bearing, height, ✓ seen, wrecks); with a kind
+  (`arch`, `pyramid`, `sentinel`, `tether`, `ringwall`, `monoliths`, `giant`, `island`, `airport`, `city`, `site`) the
+  10 nearest of it. Ids are `wonder-<key>`, `giant.<id>` or place ids.
+- `jet to <id | name | kind> [viper|hammerhead|wraith]`: take me there in a jet (`jet to nearest arch wraith`; the
+  last jet is remembered). Arrival 1–3 s (G02 warp).
+- `jumbo into <id | name | kind>`: crash a jumbo into it (`jumbo into tether`), coming from your side.
+- `labels on|off|auto`: horizon labels on (also while filming in `?rec`), off, or the setting.
+- `postcard on|off|<name>`: first-sight postcards on / off, or play one now.
+- State: `gca.json().features['wonders-ui']` = { labels (names on screen), labelCount, labelPeak, seen, postcards,
+  lastJet, lastJumbo, jet, wrecks }. S01's `wonders` state shows the collapse.
+
+Filmable scene ("Wonder dive"): `labels on; jet to nearest arch wraith; wait 12; replay`. Or: `jumbo into nearest
+pyramid; wait 16` and watch it come down.
 
 ### G13 · Try this! scene presets
 
@@ -6436,6 +6465,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v478 · 2026-12-16:** Horizon labels name every wonder, giant and landmark out there (click / tap one: Take me there in a jet · Crash a jumbo into it); Tab → Teleport → Wonders has thumbnails, ✓ seen and wreck counts; first sight of a wonder plays a postcard. Try: labels on; jet to nearest arch wraith.
 
 - **v477 · 2026-12-16:** Every land now also runs a static boot-order check that catches import cycles that would leave the dev preview stuck at 0 % while loading (invisible to tsc and the build).
 
