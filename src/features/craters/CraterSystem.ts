@@ -63,6 +63,8 @@ class Rec {
   refY = 0;
   /** Unit radius: rc (craters) / the mark radius. */
   r = 1;
+  /** The biggest single blast merged into it: growth stops at 2× that (X spam at one respawn point). */
+  base = 1;
   rim = 0;
   depth = 0;
   cut = false;
@@ -443,6 +445,7 @@ export class CraterSystem implements FeatureSystem, ICraters {
     rec.y = g;
     rec.refY = g;
     rec.r = rc;
+    rec.base = rc;
     rec.birth = now;
     rec.touched = now;
     rec.heat = o.heat;
@@ -503,7 +506,9 @@ export class CraterSystem implements FeatureSystem, ICraters {
     const fresh = now - c.touched < CRATERS.freshMergeS;
     const r0 = c.r;
     // fresh (same blast, D01 + the direct call): the bigger wins; later blasts grow it by 30 % of the smaller one
-    c.r = fresh ? Math.max(c.r, rc) : Math.min(CRATERS.rcMax, Math.max(c.r, rc) + (CRATERS.mergeGrow - 1) * Math.min(c.r, rc));
+    c.base = Math.max(c.base, rc);
+    c.r = fresh ? Math.max(c.r, rc) : Math.min(CRATERS.rcMax, 2 * c.base, Math.max(c.r, rc) + (CRATERS.mergeGrow - 1) * Math.min(c.r, rc));
+    c.r = Math.max(c.r, r0);
     c.rim = Math.max(o.rim ?? 0, c.r === r0 ? c.rim : Math.max(c.rim, this.rimFor(c.r)));
     c.depth = Math.max(c.depth, o.depth ?? CRATERS.cutDepthK * c.r);
     if (RANK[k] > RANK[c.kind]) {

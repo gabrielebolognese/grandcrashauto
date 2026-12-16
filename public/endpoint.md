@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 360 · 2026-12-16
+Endpoint version: 361 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4964,6 +4964,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v361 · 2026-12-16:** Blowing up again and again at the same spot now widens a crater to at most twice its biggest blast instead of without limit. Try: crater here 6, then press X a few times.
 
 - **v360 · 2026-12-16:** Hero rush combos: each punch now lands on the fist's full extension (the fist reaches for the car / person), then the world freezes; V pressed during the uppercut blinks you above the target the moment it launches. Try: become hero, tap FIRE next to a car, V, FIRE.
 

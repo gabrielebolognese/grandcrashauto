@@ -319,7 +319,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     applyMassProps, zoneScale × hpK, D01 glass needs ≥ glassMin, `Damage` contact glass only for huge hits via
     `DamageHost.glassArmoured`).
 
-- **D04 craters & scorch marks** (landed v353, from ASK-T3-mxq1fr1r) `src/features/craters/` → `ctx.craters` (ICraters in
+- **D04 craters & scorch marks** (landed v353 + v358, from ASK-T3-mxq1fr1r) `src/features/craters/` → `ctx.craters` (ICraters in
   `types.ts`: add / mark / clear / fill / command / stats; event `craters.added`; optional GameContext member).
   - `PatchBuffer.ts`: POLAR patch ring buffers (template rings × segs + centre; rings sit on the rim's bends: 0.82 inner
     foot, 0.97 / 1.03 crest, 1.6 outer foot), dead decal slots collapsed in the shader (aMark.x = −1), dead rim slots
@@ -330,7 +330,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     Rims = vertex-coloured MeshStandard (env-patched). Ponds = instanced discs (muddy, rain rings, hot glow).
   - `CraterSystem.ts`: D01 `damage.hit` listener (explosion / crush / lava, ground, r ≥ 3, no annuli: rc = 0.35 r),
     direct `add` (meteors, lava bombs, falling planes, lightning already call it), merge (inside an older crater: fresh
-    < 0.6 s = upgrade, else grow by 30 % of the smaller), caps by quality (oldest far one sinks 3 s), ground sampled in
+    < 0.6 s = upgrade, else grow by 30 % of the smaller, ≤ 2× the biggest blast merged in), caps by quality (oldest far
+    one sinks 3 s), decals + ponds use renderOrder −30..−28 (before smoke / fire in the transparent pass), ground sampled in
     ≤ buildMs slices (jobs FIFO), terrain cut (W06 `addModifier`) for rc ≥ cutMin 20 on open terrain (not city /
     airport / highway / deck; token bucket 6, +1 / 4 s; `cutting` guard against re-entry), else rim mesh + convex-hull
     colliders (16 / 24 per crater, one fixed body, ≤ 400 m from the focus, dropped > 600 m), D01 rubble heaps on big
@@ -338,6 +339,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     rim dirt kicked up by the car, pond spray (`fx.spraySheet`). `agent.ts` = `crater …` (terra's `crater` routes here
     via a marked T6 hook in `src/features/terra/index.ts`), also `craters …` / `scorch …`.
   - Codex D04, god items World ▸ Destruction ▸ Molten crater ahead / Flood the craters, endpoint `D04.md`.
+  - NEVER SEEN IN A BROWSER: the one smoke run (`--params "fleet=crater ahead 45 r 12 molten fire;wait 1;crater fill
+    0.7"`) booted to driving with no shader / D04 errors (87 programs) but starved before the first screenshot (CPU
+    100 %). First live look: `teleport downtown; crater ahead 50 r 16; wait 1; gas 6` (rim kicker), `farms go; wait 3;
+    crater ahead 120 r 40 molten fire` (terrain cut + molten floor + rubble), `weather rain; crater fill 0.8` (ponds).
+    Asked T8: H01 landings could call `ctx.craters.add` (kind 'impact' is not auto-cratered).
 
 ## Gotchas
 - Fleet hide masks live in a Float32 state: `-1 >>> 1` rounds to 2^31 and hides NOTHING in the shader (RigidRigs had
