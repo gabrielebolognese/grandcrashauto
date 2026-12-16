@@ -120,6 +120,8 @@ export class QuickList {
     uiSound('confirm');
     ctx.events.emit('vibrate', { pattern: 10 });
     ctx.events.emit('become.quick', { open: true });
+    // Z02 predictive warm-up: whatever owns these playables may compile them now, before you pick (once per key)
+    for (const t of this.tiles) ctx.events.emit('perf.prewarm', { key: `became:${t.def.id}` });
     return this.report();
   }
 
@@ -180,7 +182,8 @@ export class QuickList {
     // the god menu's ★ Become cards (raw read: never merge another feature's save defaults)
     const god = (this.ctx.save.data.features as Record<string, unknown> | undefined)?.god as { fav?: unknown } | undefined;
     if (Array.isArray(god?.fav)) for (const k of god!.fav as unknown[]) if (typeof k === 'string' && k.startsWith('become:')) add(k.slice(7), null, 'fav');
-    for (const p of s.recent) add(p.id, p.agl, 'recent');
+    const cur = this.swap.currentId();
+    for (const p of s.recent) if (p.id !== cur || p.agl !== null) add(p.id, p.agl, 'recent'); // you already are that, here
     for (const p of STARTERS) add(p.id, p.agl, 'pick');
     // still room: one of every group not shown yet
     for (const d of registry.playables()) {

@@ -317,6 +317,7 @@ export class CameraRig implements ICameraRig {
   swapEase(from: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number }, seconds: number, punchDeg = 0, punchS = 0.25): void {
     if (this._mode === 'showcase') return;
     if (seconds > 0 && Number.isFinite(from.pos.x) && Number.isFinite(from.pos.y)) {
+      this.fadeT = -1; // `from` already is what was on screen (an override's fade home included)
       this.easePose.pos.copy(from.pos);
       this.easePose.quat.copy(from.quat);
       this.easePose.fov = from.fov;

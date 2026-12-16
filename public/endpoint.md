@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 210 · 2026-12-16
+Endpoint version: 211 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1510,7 +1510,7 @@ The thing you leave does not vanish: a plane flies on empty and crashes on its o
 
 **Command:** `become <id|name> [agl M | 500m | 3km] [speed V [kmh]] [keep|drop]`. Names resolve loosely: `jumbo`,
 `viper`, `jet.viper` (= `plane.viper`), `taxi` (= `fleet.taxi`), `coupe` (= `car.coupe`), `tanker` (= `trucks.tanker`).
-`become` alone or `playables [group]` lists everything by group (flying ones with their start height and cruise; YOU
+`become back` = what you were just before, right here. `become` alone or `playables [group]` lists everything by group (flying ones with their start height and cruise; YOU
 marks what you are). `gca.json().control = { playable, mode }`; `gca.json().features.become.current` also names
 `car.<model>`.
 
@@ -3104,6 +3104,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v211 · 2026-12-16:** New 'become back' swaps you into what you were just before, right where you are. Becoming something during a director shot now hands the camera straight back and sweeps it to your new body; the quick list (Y) pre-loads its tiles while you choose.
 
 - **v210 · 2026-12-16:** no gameplay change. GAME_OVERVIEW.md describes the whole game: stack, controls, cameras and recording, automation, performance, how to add objects, quirks, the top 10 and 80+ scenarios.
 

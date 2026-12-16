@@ -130,23 +130,47 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   pill, `GodHost.tabBadge`). Interim "How often" slider `god.chaosRate` (index.ts) writes `ctx.features.chaos.rateScale`
   (0–3), session only like `chaos rate N`. Hook: F06's Codex pad line (`// T2 hook (G01)`: A selects in the menu).
 
-- **G03 slice 1, leave-behind** (ASK from T7 after P04, landed v154 + v158; real airframe since T7's v193). Feature
-  `src/features/become/` (name 'become', `ids: []` until G03 is complete, slot postVehicle, `ctx.features.become:
-  BecomeApi` {ghosts, watch, watchSoon, drop, leaveBehind}; config `CONFIG.features.become`). **The plane system (T7)
-  decides and does the hand-over** (`PlaneSystem.canLeaveBehind` / `leaveInSky`: gate = `features.become.leaveBehind`
-  + our minSpeed / minAgl, intact + airborne; the REAL airframe with its damage + fires → `skyTraffic.adopt` pilotless,
-  moved aside by our swapGap / swapDrop on plane → plane swaps; emits typed `'planes.leftBehind' {skyId, type}`
-  (src/plane/jetEvents.ts) synchronously for Become exits, switchType swaps and boarding while flying). `LeaveBehind.ts`
-  only listens to that (no pose capture, no fresh airframe any more) and flies it with `skyTraffic.control` = the ghost
-  controller: `drift()` (pure, shared by fly() and predict(): nose drops diveMin → diveMax over diveRamp s, spiral bank,
-  gravity speed in [0.5, 1.7] × cruise; analytic ground ends it far from you, colliders + breakup near you), shaped by
-  `assess()` at the hand-over: `asym` −1..1 (wing area lost + dead engines per side, root +X = left → spiral side,
-  bank up to 1.35 rad, faster roll) and `hurt` 0..1 (dives sooner / steeper). Max 3 (a 4th `markHit`s the oldest),
-  ghostLife 150 s. Predicts the impact at 4 Hz (20 s of drift, else straight on; ballistic once hit) → map mark
-  `become.ghost.<id>` (glow + `👻 N s`) + WATCH IT re-offer under 14 s. Command `ghost [watch|drop|on|off]` (alias
-  leavebehind), agent state `become` (rows + bank, hurt), Codex G03 (partial), god Become tab group "Leave-behind"
-  (switch + watch card, built in `god/tabs/become.ts`, not GodItems: GodItem.tab has no 'become'). Fragment
-  `public/endpoint/features/G03.md` (leave-behind part).
+- **G03 Become anything** (complete: v154/v158 leave-behind, v208+ the rest). Feature `src/features/become/` (name
+  'become', `ids: ['G03']`, slot postVehicle, `ctx.features.become: BecomeApi` {become(q, opts), current, quick(open?,
+  phone?), quickOpen, ghosts, watch, watchSoon, drop, leaveBehind}; config `CONFIG.features.become`).
+  - `Swap.ts` (Swapper): THE swap path (command `become` override registered in create(), god Become cards → the
+    command, quick list): `resolvePlayable` (exact → kind aliases jet.x → plane.x, car.x → fleet.x… → last id segment →
+    name → Z00 findPlayable) → same id + no chip + not crashed = no-op toast → hand-off + camera pose captured →
+    `rules.ts applyRules(h, def, chip)` (pure: air = lift to max(agl, minAglOf: planes 300 / jets 200 / helis 30, ≥
+    def.minAgl) at clamp(|v|, cruise, 1.8 × cruise); hero / flying Characters hover v × 0.3; ground targets > fallAgl
+    30 m = keep pos + vel ('fall' / foot 'skydive'); chip = agl ('drop')) → passes `{agl, speed}` to
+    `ControlManager.becomeNow` (duck-typed, like coreCommands) → cars that should be airborne are lifted back after
+    their reset (`liftCar`, like G02) → SwapFx + `cameraRig.swapEase` → recents → `become.swapped` event → car WATCH IT.
+    keep / drop = session overrides of BECOME.leaveBehind / minSpeed / minAgl around the call (T7's plane gate reads them).
+  - Car leave-behind (`cars.ts leaveCarTwin`): ONLY car-mode → car-mode swaps at speed / > 50 m (they would teleport
+    the one ctx.vehicle): a V01 fleet twin (driven def, or the garage model's look-alike TWIN_DEFS, your paint, the
+    driven scale read duck-typed from PlayerVehicle.gen) with the chassis rotation / linvel / angvel, `ai: 'none'`,
+    placed halfOld + halfNew + carGap back along the velocity; parked (`setAi('parked')`, sleeps) after 2 s still.
+    Not for truck rigs (the trailer hangs on ctx.vehicle) or an exploded car (the wreck is reset into the new car:
+    see follow-ups). Car → anything else: the real car stays in the world and keeps its momentum (PlayerVehicle's
+    out-of-world reset is car-mode only).
+  - `car.coupe|muscle|hatch|suv` (cars.ts): stock build + your garage paint via applyBuild + reset (spawn when the
+    vehicle is a fleet car). Z00's `control.active` stays the core 'car' for them: `Swapper.carModel` tracks it
+    (`currentId()`), `become car` re-applies the garage build itself (Z00 only re-places "the same" car).
+  - `SwapFx.ts`: fx.flash + 2 pooled additive fresnel shells (warmed at init, real time) + whoomp/chime (audio
+    internals like F08). `CameraRig.swapEase(from, s, punchDeg, punchS)` (contract `ICameraRig.swapEase?`): own
+    easeT/easePose branch in lateUpdate (snap() does NOT cancel it; a live override does) + sin² FOV punch guarded
+    against re-punching an FOV nobody rewrote (`punchWrote/punchBase`).
+  - `QuickList.ts` + `quick.css` (`.feat-become-quick[data-feature=become]`, z 15): action `become.quick` (Y, pad
+    BECOME = View+Y, `ui: true`), phone = god button `onLongPress` in GodMenu.ts; tiles = own ★ combos (save
+    `become` {recent, fav} as {id, agl}) → god save `fav` `become:<id>` (RAW read of save.data.features.god: never
+    call save.feature('god', partial) — it would mark 'god' merged and the god menu's own defaults would not merge) →
+    recents (not the current one at 'here') → STARTERS → one per group; chips (chip touched this open wins over a
+    combo's own height); 'become.quick' time hold 0.2 ramped, released at once on a pick; window capture keys; raw
+    pad poll (A / B / X ★ / LB RB LT RT height / D-pad); emits `perf.prewarm became:<id>` per tile on open.
+  - Commands: `become … [agl M|3km] [speed V kmh] [keep|drop]`, `become back|quick|pin|unpin|recent`, `playables
+    [group]`, `ghost … | ghost car`. Agent state `become` {current, swaps, lastRule, lastFrom, quickOpen, twins, …}.
+    Game.ts hook (requestReset): a playable without reset() → `control.become('car')`.
+  - Plane leave-behind (slice 1): **the plane system (T7) decides and does the hand-over** (`PlaneSystem.canLeaveBehind` /
+    `leaveInSky`: gate = `features.become.leaveBehind` + our minSpeed / minAgl, intact + airborne; the REAL airframe →
+    `skyTraffic.adopt` pilotless, moved aside by swapGap / swapDrop on plane → plane swaps; emits `'planes.leftBehind'`).
+    `LeaveBehind.ts` flies it with the ghost controller `drift()` (dive + spiral shaped by `assess()` asym / hurt), max
+    3, ghostLife 150 s, impact prediction → map mark `become.ghost.<id>` + WATCH IT offers.
 - F03 additions: `Director.follow(DirectorFollow)` (subject Object3D + predict(out) → game s + alive() + velocity?):
   forced 'pre' sequence of flyby passes, cut to the anticipation lens when eta ≤ antLead, impact via alive() false or an
   event near the predicted point, then wide / orbit; `DirectorFeature.offer(o | null, id?)` = context HUD button
@@ -272,11 +296,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   closes still sees it blocked (the director refuses: 'menu'). Defer to the next update (`BecomeApi.watchSoon`, the
   map's deferred cut).
 - No playable 'hero' yet (H01): recipes use `become foot` (skydive) / `car` / `plane.viper`.
+- G03: `ctx.control.become()` called directly (G02 teleports, map cuts, surprise) skips the G03 rules / fx / recents on
+  purpose (they place you themselves); user-facing Become goes through `features.become.become()` / the command.
 
 ## Follow-ups
-- G03 rest: quick list (Y / View+Y / long-press ☰), `become.ts` rules (applyRules + altitude chips → ControlManager),
-  swap flash / FOV punch, car leave-behind (V01 `fleet.*` cars: spawn their twin with the car's velocity), `become …
-  keep|drop` override, then `ids: ['G03']` in `features/become/index.ts`. (T7's real-airframe hand-over is done: v193.)
+- G03 left: "wreck stays" when you Become a car out of an EXPLODED car (today the wreck is reset into the new car):
+  needs a silent dead + charred fleet spawn from T6 (`fleet.spawn(…, { wreck: true })`, asked) → then `leaveCarTwin`
+  for exploded cars too. When H01 / P05 / SH02 / C02 register hero / helicopters / ships / your character, check their
+  groups ('Characters' + air = hover rule, 'Helicopters' = 30 m) and that `become hero keep` works; a `leaveBehind`
+  spawnable per def (spec) was not added to PlayableDef (T1 registry): cars use the fleet twin, planes T7's hand-over.
 - **G09 (T4's contract):** the chaos slider writes `ctx.features.chaos.rateScale` (0–3, × event rate; F06 also scales
   F05's ambient strikes with it). The Chaos tab already has `god.chaosRate` (session only): when G09 lands, either
   keep it and let G09 persist + preset the value (Blockbuster 1.5), or move the item into god-physics. ONE persistence
@@ -285,10 +313,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   override: true, title, icon, feature: 'skyrain', weight 1.3, minLevel 3, place: 'land', run → start the timed rain at
   `where.position` }` to replace F06's fleet-based fallback (src/features/chaos/catalog.ts 'rain'). The override keeps
   the same "Trigger now" card (`chaos.event.rain`).
-- G03/G04/G11 plug into G01: replace `tabs/become.ts` / `spawn.ts` / `codex.ts` (card builders, same Card model), add
+- G04/G11 plug into G01: replace `tabs/spawn.ts` / `codex.ts` (card builders, same Card model; G03 kept tabs/become.ts), add
   OPTIONS chips in `model.ts` (+ `TOOLBAR_TABS` for a chip bar on top), add the ids to `index.ts`'s registerFeature
-  (or own feature folders like G02's `teleport`). G04's ↻ AGAIN chip
-  and G03's quick list are separate HUD pieces. The god menu has no Screen/MenuNav integration (by design).
+  (or own feature folders like G02's `teleport`). G04's ↻ AGAIN chip is a separate HUD piece (G03's quick list is
+  done: src/features/become/QuickList.ts, pad AGAIN = View + X is free for G04). The god menu has no Screen/MenuNav integration (by design).
 - G02 left: when T6 lands `vehicle.invincible`, delete the local shield (`shieldT` / `stepShield`, TODO(G02-b)). When
   Z09 lands, check its boom skips `alt === 'meteor'` and that `control.place` does not prepare a second time. Pad
   D-pad ←/→ for the arrival (spec) is LT/RT instead (D-pad moves the grid focus).

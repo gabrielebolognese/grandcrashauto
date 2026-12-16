@@ -237,6 +237,9 @@ export class Swapper {
     }
     // 6. the swap moment
     this.fx.play(this.at, leftSize, GROUP_ACCENT[def.group]);
+    // you acted: a director shot hands the camera back (its own cancel: it resets its phase); the ease starts from
+    // the frame that was on screen. Other overrides (free cam / photo mode) stay: the ease waits under them.
+    if (ctx.director?.shot) ctx.director.cancel();
     ctx.cameraRig.swapEase?.(this.camFrom, BECOME.easeS, BECOME.punchFov, BECOME.punchS);
     ctx.events.emit('vibrate', { pattern: [14, 40, 22] });
     this.swaps++;

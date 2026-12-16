@@ -187,7 +187,7 @@ registerFeature({
 
 // ─────────────────────────────── commands ───────────────────────────────
 const BECOME_DOC =
-  'become <id|name> [agl M | 500m | 3km] [speed V [kmh]] [keep|drop] — G03: be anything registered right here, same heading and speed: into a plane / jet you are lifted to ≥ 300 m / 200 m (helicopters 30 m) at cruise, level; into a car or on foot from the air you keep your height and velocity (a car falls, on foot = skydive); agl = an altitude chip (drop from there); keep = the old one always flies / rolls on empty, drop = it never does (it parks). Aliases: jumbo, viper, jet.viper, taxi, coupe, hero… · become (list) · become quick [open|close] (the Y quick list) · become pin <id> [agl M] (★ a quick-list combo) · become recent';
+  'become <id|name> [agl M | 500m | 3km] [speed V [kmh]] [keep|drop] — G03: be anything registered right here, same heading and speed: into a plane / jet you are lifted to ≥ 300 m / 200 m (helicopters 30 m) at cruise, level; into a car or on foot from the air you keep your height and velocity (a car falls, on foot = skydive); agl = an altitude chip (drop from there); keep = the old one always flies / rolls on empty, drop = it never does (it parks). Aliases: jumbo, viper, jet.viper, taxi, coupe, hero… · become (list) · become back (what you were just before, right here) · become quick [open|close] (the Y quick list) · become pin <id> [agl M] (★ a quick-list combo) · become recent';
 
 const num = (s: string | undefined) => (s === undefined ? NaN : parseFloat(s));
 const fmtAgl = (a: number | null) => (a === null ? 'here' : a >= 1000 ? `${+(a / 1000).toFixed(1)} km` : `${Math.round(a)} m`);
@@ -244,6 +244,13 @@ function becomeCommand(args: string[]): string {
     if (w === 'close' || w === 'off') return s.quick(false);
     if (w === 'list' || w === 'show') return `quick list tiles: ${s.quickList.preview().join(' · ')}`;
     return s.quick(true, w === 'phone');
+  }
+  if (a0 === 'back' || a0 === 'previous' || a0 === 'last') {
+    // what you were just before, right here (not at its old height)
+    const cur = s.current;
+    const prev = s.swap.store.data.recent.find((p) => p.id !== cur);
+    if (!prev) return 'error: nothing to go back to yet';
+    return s.become(prev.id, { agl: null });
   }
   if (a0 === 'recent' || a0 === 'recents') {
     const r = s.swap.store.data.recent;
