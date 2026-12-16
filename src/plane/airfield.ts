@@ -32,9 +32,11 @@ export interface AirfieldInfo {
 }
 
 export function airfieldFromCity(ap: AirportData): AirfieldInfo {
+  // T5 hook (S02): StandData.type also names jets / helis; keep the stands whose type the plane system knows
+  const known = (t: string): t is PlaneTypeId => t in CONFIG.planes;
   return {
     runways: ap.runways.map((r) => ({ a: new THREE.Vector3(r.a.x, r.a.y, r.a.z), b: new THREE.Vector3(r.b.x, r.b.y, r.b.z), width: r.width })),
-    stands: ap.stands.map((s) => ({ type: s.type, p: new THREE.Vector3(s.p.x, s.p.y, s.p.z), yaw: s.yaw })),
+    stands: ap.stands.filter((s) => known(s.type)).map((s) => ({ type: s.type as PlaneTypeId, p: new THREE.Vector3(s.p.x, s.p.y, s.p.z), yaw: s.yaw })),
     elevation: ap.elevation,
     temp: false,
   };

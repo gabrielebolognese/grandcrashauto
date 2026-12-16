@@ -2,6 +2,7 @@ import { CONFIG } from '../../config';
 import type { Rng } from '../../core/rng';
 import { cfg, type EdgeDesc } from './lattice';
 import { H } from './terrainSample';
+import { insideAirportPad } from '../../features/airports/gen';
 
 /**
  * Plan (x/z centreline) of one macro edge — PURE, worker-safe, ABSOLUTE coordinates.
@@ -134,7 +135,7 @@ function inForbidden(x: number, z: number): boolean {
   const cb = CONFIG.world.cityBounds, ab = CONFIG.world.airportBounds;
   if (x > cb.minX - 60 && x < cb.maxX + 60 && z > cb.minZ - 60 && z < cb.maxZ + 60) return true;
   if (x > ab.minX - 90 && x < ab.maxX + 90 && z > ab.minZ - 90 && z < ab.maxZ + 90) return true;
-  return false;
+  return insideAirportPad(x, z, 160); // S02: route around the airports
 }
 
 export function* planGen(d: EdgeDesc, rng: Rng): Generator<void, PlanOut> {

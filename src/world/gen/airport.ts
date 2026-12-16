@@ -1,6 +1,6 @@
 import { CONFIG } from '../../config';
 import { Rng } from '../../core/rng';
-import type { AirportData, CityData, PropKind, Vec3 } from '../types';
+import type { AirportData, CityData, PropKind, StandData, StandType, Vec3 } from '../types';
 import { Facade, Mat, type BoxPart, type Cylinder, type Decal, type Island, type Solid } from './model';
 import { ISLAND_TOP } from './layout';
 import type { PedBuilder } from './ped';
@@ -44,7 +44,26 @@ export interface AirportModel {
   islands: Island[];
   /** Fence: polyline segments [x0,z0,x1,z1]. */
   fence: number[][];
-  arches: { cx: number; cz: number; w: number; d: number; y: number; h: number; col: number }[];
+  /** Barrel roofs (hangars, jet shelters): the arch spans local x, runs along local z (yaw = rotation, S02). */
+  arches: { cx: number; cz: number; w: number; d: number; y: number; h: number; col: number; yaw?: number; open?: boolean }[];
+  /** S02 sites: the oriented pad (grass, ground collider): centre, runway heading yaw, half length / half width. */
+  frame?: SiteFrame;
+  /** S02 sites: apron vehicles / windsocks (ABSOLUTE ground position). */
+  vehicles?: { kind: 'fuelTruck' | 'baggageCart' | 'windsock'; x: number; y: number; z: number; yaw: number }[];
+  /** S02 sites: building collider boxes (ABSOLUTE, bottom y). */
+  lots?: { x: number; y: number; z: number; w: number; h: number; d: number; yaw: number; glass: boolean }[];
+  /** S02 sites: ground colours (grass checker) and the paved-surface tint. */
+  ground?: { a: number; b: number };
+}
+
+/** S02: an airport site's oriented pad. yaw = runway heading (direction A→B), hl along it, hw across. */
+export interface SiteFrame {
+  ax: number;
+  az: number;
+  yaw: number;
+  hl: number;
+  hw: number;
+  elevation: number;
 }
 
 const RWY = 0x3b3d43, SHOULDER = 0x55575d, TAXI = 0x45474d, APRON = 0xa9aaa6, WHITE = 0xf4f2ec, YELLOW = 0xf2c84b;
@@ -232,8 +251,30 @@ export function generateAirport(seed: number, city: CityData, ped: PedBuilder, a
     dec(s.x, (az0 + cz) / 2, 0, 1, (cz - az0) / 2, 0.12, YELLOW);
     dec(s.x, cz - s.bd * 0.42, 1, 0, Math.min(6, s.bw / 4), 0.3, YELLOW);
     paintText(s.label, s.x, cz + s.bd / 2 - 5, 0, -1, 6, 2.4, 0.5);
-    return { id: i, type: s.type, p: { x: s.x, y: E + 0.03, z: cz }, yaw: Math.PI };
+    return { id: i, type: s.type, p: { x: s.x, y: E + 0.03, z: cz }, yaw: Math.PI } as StandData;
   });
+  // S02: the three fighter jets in hardened shelters (open toward the taxiway, noses out) + a helipad (P05)
+  for (const [type, x] of [['viper', -2060], ['hammerhead', -2110], ['wraith', -2160]] as [StandType, number][]) {
+    const z = -40;
+    m.arches.push({ cx: x, cz: z, w: 24, d: 30, y: E, h: 9.5, col: 0xb7b1a4, yaw: Math.PI, open: true });
+    for (const sx of [-1, 1]) m.solids.push({ cx: x + sx * 11.4, cy: E, cz: z, w: 1.2, h: 4.5, d: 30, yaw: 0, col: -1, mat: Mat.Concrete, collide: true });
+    m.solids.push({ cx: x, cy: E, cz: z + 14.4, w: 24, h: 9, d: 1.2, yaw: 0, col: -1, mat: Mat.Concrete, collide: true });
+    dec(x, z - 17, 1, 0, 12, 0.5, YELLOW);
+    dec(x, (az0 + z - 17) / 2, 0, 1, (z - 17 - az0) / 2, 0.12, YELLOW);
+    stands.push({ id: stands.length, type, p: { x, y: E + 0.03, z }, yaw: Math.PI });
+  }
+  const heli = { x: -2265, z: 5 };
+  for (let k = 0; k < 24; k++) {
+    const a0 = (k / 24) * Math.PI * 2, a1 = ((k + 1) / 24) * Math.PI * 2, R = 11;
+    const xa = heli.x + Math.cos(a0) * R, za = heli.z + Math.sin(a0) * R, xb = heli.x + Math.cos(a1) * R, zb = heli.z + Math.sin(a1) * R;
+    const l = Math.hypot(xb - xa, zb - za);
+    dec((xa + xb) / 2, (za + zb) / 2, (xb - xa) / l, (zb - za) / l, l / 2 + 0.1, 0.3, k % 2 ? WHITE : YELLOW);
+  }
+  for (const dx of [-3, 3]) dec(heli.x + dx, heli.z, 0, 1, 4.5, 0.6, WHITE);
+  dec(heli.x, heli.z, 1, 0, 3, 0.6, WHITE);
+  for (let k = 0; k < 8; k++) light(heli.x + Math.cos((k / 8) * Math.PI * 2) * 11.8, heli.z + Math.sin((k / 8) * Math.PI * 2) * 11.8, 0x9cff7a, 0.9, E + 0.25);
+  const heliP = { x: heli.x, y: E + 0.03, z: heli.z }; // shared with data.helipads (shifted once)
+  stands.push({ id: stands.length, type: 'heli', p: heliP, yaw: Math.PI });
 
   // ── terminal, jet bridges, tower, hangars ──
   const T = { x0: -2300, x1: -1800, z0: 75, z1: 125 };
@@ -362,6 +403,9 @@ export function generateAirport(seed: number, city: CityData, ped: PedBuilder, a
   for (const hx of [-2590, -2720]) lot(hx, -55, 100, 90, 18, 5);
 
   m.data = {
+    id: 'home', kind: 'hub', name: 'Coastline International',
+    helipads: [{ p: heliP, yaw: Math.PI }],
+    gate: { position: { x: AB.maxX, y: E, z: fz }, yaw: Math.PI / 2 },
     runways: [
       { id: 'main', a: { x: rx1, y: E + 0.03, z: rz }, b: { x: rx0, y: E + 0.03, z: rz }, width: rw, designatorA: '27', designatorB: '09' },
       { id: 'crosswind', a: { x: cA[0], y: E + 0.03, z: cA[1] }, b: { x: cB[0], y: E + 0.03, z: cB[1] }, width: cw, designatorA: '07', designatorB: '25' },

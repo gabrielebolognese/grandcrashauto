@@ -2,6 +2,7 @@ import type { CorridorSegment } from '../../core/genTypes';
 import { edgesNearRect } from './lattice';
 import { KIND_NAMES, getRoute } from './route';
 import { checkSeed } from './terrainSample';
+import { airportPadSegments } from '../../features/airports/gen';
 
 /**
  * Highway corridor segments intersecting an ABSOLUTE rectangle (PURE, deterministic from CONFIG.game.seed and
@@ -33,6 +34,12 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
       if (Math.max(az, bz) + hw < minZ || Math.min(az, bz) - hw > maxZ) continue;
       out.push({ ax, az, bx, bz, ya: s[o + 4], yb: s[o + 5], halfWidth: hw, kind: KIND_NAMES[s[o + 7]] });
     }
+  }
+  // S02: airport pads as formation strips (no trees on the airport, gravel under it)
+  try {
+    airportPadSegments(minX, minZ, maxX, maxZ, out);
+  } catch {
+    /* never break terrain generation */
   }
   return out;
 }

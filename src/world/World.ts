@@ -303,6 +303,11 @@ export class World implements IWorld {
     this.concert?.update(this.ctx.engine.camera.position);
   }
 
+  /** S02: ground / facade / roof materials shared with the remote airport sites (same shaders, no recompiles). */
+  sharedMaterials(): { ground: THREE.Material; facade: THREE.Material; roof: THREE.Material } {
+    return { ground: this.groundMat, facade: this.buildings.facade, roof: this.buildings.roofMat };
+  }
+
   // ───────────────────────────── queries ─────────────────────────────
   private ox(): number {
     return this.ctx.origin?.offset.x ?? 0;

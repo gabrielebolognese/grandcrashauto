@@ -54,6 +54,8 @@ export function shiftCityData(d: CityData, dx: number, dz: number): void {
       vOnce(r.b);
     }
     for (const s of d.airport.stands) vOnce(s.p);
+    for (const h of d.airport.helipads ?? []) vOnce(h.p); // T5 hook (S02): helipads + gate of the home airport
+    if (d.airport.gate) vOnce(d.airport.gate.position);
     pose(d.airport.carPark);
     vOnce(d.airport.terminal);
     vOnce(d.airport.tower);

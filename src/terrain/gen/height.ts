@@ -2,6 +2,7 @@ import { CONFIG } from '../../config';
 import { features, newSeaInfo, SHORE_Z, seaSigned } from './geo';
 import { hash2, mix, noiseFor, sstep, type Noise2 } from './noise';
 import { newRiverInfo, riverCarve, riverField } from './river';
+import { PAD_HOOK } from '../../features/airports/padHook'; // T5 hook (S02)
 
 /**
  * NATURAL terrain height (before highway corridor carving) in ABSOLUTE coordinates. PURE + worker-safe.
@@ -453,6 +454,7 @@ export function sampleTerrain(ax: number, az: number, out: TerrainInfo, seed = C
     const edge = out.zone > 0 && az > BEACH_START_Z ? cityBeach(ax, az) : zoneGround;
     h = mix(edge, h, sstep(0, 300, flat));
   }
+  if (PAD_HOOK.fn) h = PAD_HOOK.fn(ax, az, h); // T5 hook (S02): airport pads flatten every LOD (TODO(W05): padsInRect)
   out.h = h;
   return h;
 }

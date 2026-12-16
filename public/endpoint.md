@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 49 · 2026-12-16
+Endpoint version: 50 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -822,6 +822,43 @@ Variants: `convoy tankers 8; wait 3; gas 6` (ram the convoy: tanker roulette) ·
 (spill the car carriers) · `jam here 1500` then drive the wrong way along it ·
 `cars rush` downtown at 17:30, then a big explosion at an intersection: cars scatter and fly.
 
+### S02 · Airports everywhere
+
+**Airports** — wherever you are, an airport is a short drive or flight away (about one every 9 km in every
+direction, ~15 within 30 km of the city). Kinds: **international hub** (two parallel 3.2 km runways, terminal with jet
+bridges, control tower, hangars, fuel farm, 2 helipads), **regional field** (1.4 km runway, small terminal, tower,
+hangar), **desert air base** (2.8 km runway, sand ground, 4 hangars, jet shelters), **military air base** (3 km runway,
+hardened jet shelters, an alert line of jets, barracks, helipads); mountain altiports, island and tree-branch
+airstrips follow. Every airport has full runway paint (designators match the real heading), edge / threshold /
+approach / taxiway lights that glow at night (visible ~15 km away at night), a windsock, a fence and a car park with
+a gate. Planes are parked on every stand (jumbos, airliners, bizjets, props; the three fighter jets Viper, Hammerhead
+and Wraith get shelters at every airport as soon as they are in the game): drive up and press F / BOARD to take one.
+The home airport west of the city is `home` (now with 3 jet shelters and a helipad). The terrain levels itself under
+each airport (hill airports sit on terraces).
+
+Commands (`gca.do("…")`):
+- `airports [km] [kind]` — airports around you, nearest first: `id · kind · name · distance bearing · elevation ·
+  jets ready · parked`. Kinds: hub regional desert military (altiport island branch later). Default 30 km.
+- `fly <type> at <id | nearest [kind] | home> [stand]` — start lined up on that airport's runway (into the wind),
+  brakes on; `throttle max` to roll. `stand` = in the parked plane on its stand instead. Types: prop, bizjet,
+  airliner, jumbo (viper, hammerhead, wraith when the jets land; until then they fall back to the bizjet).
+  Examples: `fly airliner at nearest hub`, `fly prop at 2_0`, `fly jumbo at home`.
+- `airport go <id | nearest [kind]>` — teleport (car) to that airport's car park, facing the apron.
+- `airport fly <type> <id | nearest [kind]> [stand]` — same as `fly … at …`.
+- `airport board <type>` — board the nearest parked plane of that type at a loaded airport (fade, then you are in it
+  on its stand).
+- `airport info <id | nearest>` — kind, elevation, runways, active runway, stands.
+- Teleport places: `airport-<id>` (car park) and `airport-<id>-rwy` (runway threshold, lined up), e.g.
+  `teleport airport-home-rwy`. Tab → Teleport → Airports lists them.
+- State: `gca.json().features.airports` = `{ nearest: { id, type, name, km, bearing, stands }, within30km, types,
+  loaded: [{ id, type, near, parked }] }`.
+
+Scenes:
+- Night departure: `night; fly airliner at nearest hub; throttle max; wait 25` (runway lights streaming past).
+- Sunset line-up: `sunset; fly jumbo at nearest hub; wait 2; throttle max` — the parked jumbos and the terminal on the
+  left as you roll.
+- Military: `fly bizjet at nearest military; throttle max; wait 18` over the shelters.
+
 ### V05 · Engine stall (lightning hits your car)
 
 **Engine stall.** When lightning strikes the player car (E03, first hit) the engine dies for ~3 s: the lamps blaze with
@@ -935,6 +972,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v50 · 2026-12-16:** There is now an airport about every 9 km in every direction (international hubs, regional fields, desert air bases, military bases), each with runway lights, terminal or shelters and planes parked on every stand: drive up and press F to take one. Try: Tab → Teleport → Airports, or the command "fly airliner at nearest hub".
 
 - **v49 · 2026-12-16:** Jams stuck behind a wreck now honk in a wave down the queue (every car its own horn, trucks with air horns, angrier the longer it lasts), far pileups crunch a beat after you see them, a wreck's horn can stay stuck on, and when you honk (H) the drivers around you honk back. Try: pileup setup, or 'sound honk 8' / 'sound crash 12'.
 

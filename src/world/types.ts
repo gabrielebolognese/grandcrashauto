@@ -158,14 +158,28 @@ export interface RunwayData {
   designatorB: string;
 }
 
+/** Part 4 (S02): fighter jets (P01) and helicopters (P05) get stands too. */
+export type StandType = 'prop' | 'bizjet' | 'airliner' | 'jumbo' | 'viper' | 'hammerhead' | 'wraith' | 'heli';
+
 export interface StandData {
   id: number;
-  type: 'prop' | 'bizjet' | 'airliner' | 'jumbo'; // which plane parks here
+  type: StandType; // which plane parks here
   p: Vec3; // stand centre on the ground (plane centre-of-mass ground projection goes here)
   yaw: number; // plane nose direction
 }
 
+/** Part 4 (S02): the seven airport kinds. */
+export type AirportKind = 'hub' | 'regional' | 'desert' | 'altiport' | 'island' | 'branch' | 'military';
+
 export interface AirportData {
+  /** Part 4 (S02): site id ('home' for the start airport), kind, display name. */
+  id?: string;
+  kind?: AirportKind;
+  name?: string;
+  /** Part 4 (S02): helipads (P05 parks a helicopter here). */
+  helipads?: { p: Vec3; yaw: number }[];
+  /** Part 4 (S02): where the access road leaves the airport (R01 spur), facing out. */
+  gate?: Pose;
   runways: RunwayData[]; // [0] = main 2200 × 45 m, [1] = crosswind 1200 m
   stands: StandData[]; // one per plane type
   /** Car park next to the apron (~40 m from it), facing the planes: directions/teleport destination. */

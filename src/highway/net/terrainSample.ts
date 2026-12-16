@@ -1,5 +1,6 @@
 import { CONFIG } from '../../config';
 import * as TH from '../../terrain/gen/height';
+import { PAD_STATE } from '../../features/airports/padHook';
 const { baseHeight } = TH;
 
 /**
@@ -10,7 +11,13 @@ export const sampleStats = { calls: 0 };
 
 export function H(ax: number, az: number): number {
   sampleStats.calls++;
-  return baseHeight(ax, az);
+  // S02: the network is planned on NATURAL terrain (airport pads must not change node positions / profiles)
+  PAD_STATE.off++;
+  try {
+    return baseHeight(ax, az);
+  } finally {
+    PAD_STATE.off--;
+  }
 }
 
 let cacheSeed = NaN;

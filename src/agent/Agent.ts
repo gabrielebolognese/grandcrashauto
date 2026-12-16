@@ -1030,6 +1030,11 @@ export class Agent implements IAgent, ICommands {
     const { ctx } = this;
     const ti = w.indexOf('target') >= 0 ? w.indexOf('target') : w.indexOf('into');
     if (ti >= 0) return this.cmdFlyTarget(w, ti);
+    // T5 hook (S02): "fly <type> at <airport id | nearest [kind] | home> [runway|stand]" starts on that airport
+    const ai = w.indexOf('at');
+    if (ai > 0 && ctx.airports && w[ai + 1] && !Number.isFinite(parseFloat(w[ai + 1]))) {
+      return ctx.airports.flyAt(w[1] ?? 'bizjet', w.slice(ai + 1).filter((x) => x !== 'runway' && x !== 'stand').join(' '), w.slice(ai + 1));
+    }
     const type = TYPE_ALIAS[w[1] ?? 'jumbo'] ?? (w[1] && !['agl', 'alt', 'speed', 'heading', 'over', 'at'].includes(w[1]) ? null : 'jumbo');
     if (!type) return 'error: fly prop|jet|airliner|jumbo [agl m] [speed m/s|kmh] [heading deg|n|e|s|w] [over forest|city|sea] [at x z]';
     const get = (k: string) => {

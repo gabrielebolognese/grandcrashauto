@@ -1,0 +1,17 @@
+import { defineFeatureConfig } from '../../game/features';
+
+/** S02 live config: CONFIG.features.airports (read at use time). */
+export const AIRPORTS = defineFeatureConfig('airports', {
+  /** m: remote airports within this distance of the focus are built and drawn (nearest first). */
+  renderRadius: 12000,
+  /** Max remote airports drawn at once (far: low mesh + lights + buildings ≈ 3 calls each). */
+  maxRendered: 4,
+  /** m from the pad: colliders + parked planes (one PlaneVisual per stand, LOD). */
+  nearRadius: 3000,
+  /** m from the pad: detail mesh (paint, fixtures, fence) instead of the low mesh. */
+  detailDist: 1500,
+  /** m: lattice cells placed in the background (1 per frame) for lists, places and the map. */
+  scanRadius: 30000,
+  /** ms per frame for building airports (time-sliced). */
+  budgetMs: 3,
+});
