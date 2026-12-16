@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 651 · 2026-12-17
+Endpoint version: 652 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1182,6 +1182,13 @@ everything squishes and sprinkles fly. `soda go car; gas; wait 4; geyser`.
   cream and jam fillings in the walls, icing dripping over every tier edge, sprinkled icing on every ledge, gumdrops
   on the ledges, a cream slump at the foot. 400–1,100 m tall. **The Great Layer Cake** (1 in ~6): 1.2 km, 6 tiers, a
   cherry the size of a stadium on top. `cake go [great] [air|top] [viper|car]`. Some cake tops hold a little soda pool.
+- **Cake collapse (destruction):** blast the FOOT of a cake mountain (the bottom tier's wall, below its first ledge):
+  each blast fills a squish meter by its reach (40 m total: one big bomb, or ~3 rockets; smaller hits just puff
+  cream). Then it goes like a dropped cake: the bottom tier squishes and bulges, the tiers above slump and **slide off
+  one another toward the blow** (top first, tilting, dropping, crushing whatever they run over), the ground re-forms
+  as a squashed stump with frosting heaps where the tiers came to rest, and a **frosting avalanche** (E05, white) rolls
+  off the slumped side into the valley. Slow-mo and a deep wet rumble when you are within 4 km.
+  `cake collapse` brings down the nearest standing cake (≤ 9 km) toward you. Collapsed until a world restore.
 - **Scatter:** lollipop trees 6–18 m (swirled discs that glow softly at night), gumdrop bushes, candy-cane posts,
   marshmallow boulders and jelly cubes 2–8 m (bouncy: cars bounce off them), cupcake cottages, cotton-candy trees;
   sugar villages (cupcake cottages round a gumball machine, a gingerbread-style hall, a candy factory with pipes and
@@ -1210,17 +1217,20 @@ everything squishes and sprinkles fly. `soda go car; gas; wait 4; geyser`.
   broken until a world restore (`candy restore` brings it back; `gumballs` again on a broken globe restores and
   shatters it anew).
 - **Commands:** `candy [status|go|soda|geyser|cake|globe|gumballs|wobble|restore]`, `soda go [car|air]`, `geyser`,
-  `cake go [great] [air|top]`, `globe go [air]`, `gumballs`. Target words for `fly … target`: `soda`, `cake`,
-  `globe` / `gumball` (aims at the middle of the glass). `gca.json().features.candy`: `{ near, sodaLakes, geysers,
+  `cake go [great] [air|top]`, `cake collapse`, `globe go [air]`, `gumballs`. Target words for `fly … target`: `soda`, `cake`,
+  `globe` / `gumball` (aims at the middle of the glass). `gca.json().features.candy`: `{ cakesCollapsed, near, sodaLakes, geysers,
   eruptions, launched, discs, popped, wobbled, globe, globesBroken, gumballs, gumballsRapier, gumballsFrozen }`;
   `gca.json().features.world.biome` is `'candy'` inside.
 - **God menu:** Chaos → Pastel Sugarlands → Erupt the nearest soda lake · Drive into a soda lake · Fly to the Great
-  Layer Cake · Jiggle the candy around you · Go to the Gumball Globe · Shatter the Gumball Globe.
+  Layer Cake · Jiggle the candy around you · Go to the Gumball Globe · Shatter the Gumball Globe · Collapse the
+  nearest cake mountain.
 - **Filmable scenes:**
   - *Soda launch:* `day; soda go car; gas; wait 4; geyser; cam director; wait 10` — the car rolls into a cola lake
     and the lake erupts under it, flinging it 100 m up between the foam columns.
   - *Cake flyby:* `day; weather clear; cake go great air viper speed 160; wait 12` — the Great Layer Cake and its
     cherry fill the windscreen.
+  - *Dropped cake:* `day; cake go great air viper speed 120; wait 4; cake collapse; cam director; wait 14` — the
+    Great Layer Cake slumps, its tiers sliding off one another, a white frosting avalanche pouring into the valley.
   - *Gumball flood:* `day; weather clear; teleport gumball-globe; fly hammerhead agl 300 target globe in 10; wait 30`
     — the jet punches into the glass, the globe bursts and 1,500 gumballs flood the pad and the dunes.
   - *Lollipop stampede:* `day; biome go candy agl 3; wait 3; gas; wait 8` through a grove, or a rocket into one.
@@ -8639,6 +8649,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v652 · 2026-12-17:** Bomb the foot of a cake mountain in Pastel Sugarlands and it goes like a dropped cake: the bottom tier squishes, the tiers slide off one another crushing everything, and a frosting avalanche rolls into the valley. Try: cake go great air viper; cake collapse (or God → Chaos → Pastel Sugarlands).
 
 - **v651 · 2026-12-17:** Debug only: with ?debug or ?leak, 'mem alive' after a cleanup now names leaked ships (ships.<type>, ships.rail, ships.rec), plane wreck pieces (breakup.piece) and plane visuals (planes.visual).
 

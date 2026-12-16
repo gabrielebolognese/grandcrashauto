@@ -31,4 +31,6 @@ export const CC = defineFeatureConfig('candy', {
   discSpeedMin: 7,
   discSpeedMax: 15,
   discLife: 24,
+  /** Cake collapse: Σ blast reach (m) at a cake's foot that brings it down (a big bomb, or 3 rockets). */
+  cakeSquish: 40,
 });

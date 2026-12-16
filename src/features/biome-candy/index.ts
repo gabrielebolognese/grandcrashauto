@@ -16,6 +16,7 @@ import { CAKE_CELL, GLOBE, SODA, cakesInRect, globePadLevel, tierR, type CakeSit
 import { lakeWobble } from '../../terrain/gen/height';
 import { noiseFor } from '../../terrain/gen/noise';
 import { CC } from './config';
+import { CakeCollapse } from './cake';
 import { Geysers } from './geysers';
 import { GumballGlobe } from './gumballs';
 import { JellyWobble } from './jelly';
@@ -41,6 +42,7 @@ export class CandySystem implements FeatureSystem {
   readonly discs: LollyDiscs;
   readonly jelly: JellyWobble;
   readonly globe: GumballGlobe;
+  readonly cake: CakeCollapse;
   /** The sugarlands are within 9 km (checked every second). */
   near = false;
   private nearT = 0;
@@ -53,11 +55,12 @@ export class CandySystem implements FeatureSystem {
     this.discs = new LollyDiscs(ctx, this.sound);
     this.jelly = new JellyWobble(ctx, this.sound);
     this.globe = new GumballGlobe(ctx, this.sound);
+    this.cake = new CakeCollapse(ctx, this.sound);
   }
 
   init(): void {
     const ctx = this.ctx;
-    ctx.engine.scene.add(this.soda.mesh, this.geysers.mesh, this.discs.mesh, this.globe.group, this.globe.shardMesh, this.globe.flood.mesh);
+    ctx.engine.scene.add(this.soda.mesh, this.geysers.mesh, this.discs.mesh, this.globe.group, this.globe.shardMesh, this.globe.flood.mesh, this.cake.group);
     this.discs.hook();
     const ev = ctx.events;
     this.offs.push(
@@ -65,6 +68,7 @@ export class CandySystem implements FeatureSystem {
         if (!this.near) return;
         this.jelly.onBlast(e.position, e.radius);
         this.sodaHit(e.position, e.tier === 'small' ? 0.6 : 1);
+        if (e.source !== 'candy.cake') this.cake.onBlast(e.position, e.radius);
       }),
       ev.on('explosion', (e) => {
         if (this.near) this.sodaHit(e.position, 1);
@@ -84,7 +88,9 @@ export class CandySystem implements FeatureSystem {
         if (this.near && e.speed > 22 && this.globe.isGlass(e.other)) this.globe.shatter(e.position);
       }),
       ev.on('damage.restored', (e) => {
-        if (!e.near) this.globe.restore();
+        if (e.near) return;
+        this.globe.restore();
+        this.cake.restore();
       }),
       ev.on('originShift', (e) => {
         this.soda.onOriginShift();
@@ -103,6 +109,7 @@ export class CandySystem implements FeatureSystem {
       { material: this.geysers.material, instanced: 'color', geometry: this.geysers.mesh.geometry },
       { material: this.discs.mesh.material as THREE.Material, instanced: 'color', geometry: this.discs.mesh.geometry },
       ...this.globe.materials(),
+      { material: this.cake.material },
     ]);
   }
 
@@ -134,6 +141,7 @@ export class CandySystem implements FeatureSystem {
     this.geysers.update(dt);
     this.discs.update(dt);
     this.globe.update(dt, realDt, this.near && !suspended);
+    this.cake.update(dt, realDt);
   }
 
   status(): Record<string, unknown> {
@@ -146,6 +154,7 @@ export class CandySystem implements FeatureSystem {
       jelly: { ...this.jelly.stats },
       globe: { site: this.globe.site?.key ?? null, broken: this.globe.broken.size, ...this.globe.stats },
       gumballs: { ...this.globe.flood.stats },
+      cake: { collapsed: this.cake.collapsed.size, ...this.cake.stats },
     };
   }
 
@@ -155,6 +164,7 @@ export class CandySystem implements FeatureSystem {
     this.geysers.dispose();
     this.discs.dispose();
     this.globe.dispose();
+    this.cake.dispose();
     this.soda.dispose();
     this.sound.dispose();
   }
@@ -291,6 +301,14 @@ function cakeName(c: CakeSite): string {
 }
 
 function cakeCommand(w: string[], ctx: GameContext): string {
+  if (w[0] === 'collapse' || w[0] === 'drop' || w[0] === 'slump') {
+    const S = sys;
+    if (!S) return 'error: the sugarlands are not running';
+    const p = focusAbs(ctx);
+    const c = S.cake.nearest(p.x, p.z, 9000);
+    if (!c) return 'error: no standing cake mountain within 9 km (cake go first)';
+    return S.cake.collapse(c, p.x - c.ax, p.z - c.az);
+  }
   const great = w.includes('great') || w.includes('biggest');
   const f = findCake(ctx, great);
   if (!f) return 'error: no cake mountain found (biome go candy first)';
@@ -355,7 +373,7 @@ function gumballsCommand(_w: string[], ctx: GameContext): string {
 
 // ─────────────────────────────── commands ───────────────────────────────
 
-const DOC_CANDY = 'candy [status | go [air|car] | soda [car|air] | geyser | cake [great] [air|top] | globe [air] | gumballs | wobble | restore] — B18 Pastel Sugarlands';
+const DOC_CANDY = 'candy [status | go [air|car] | soda [car|air] | geyser | cake [great] [air|top|collapse] | globe [air] | gumballs | wobble | restore] — B18 Pastel Sugarlands';
 
 function candyCommand(args: string[], ctx: GameContext): string {
   const S = sys;
@@ -393,12 +411,12 @@ function candyCommand(args: string[], ctx: GameContext): string {
 registerAgentCommand('candy', (a, _r, ctx) => candyCommand(a, ctx), DOC_CANDY, { feature: NAME, aliases: ['sugarlands'] });
 registerAgentCommand('soda', (a, _r, ctx) => sodaCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'soda go [car|truck|air|viper] — the nearest soda lake of the Pastel Sugarlands: on its shore facing the fizz (car: drive in and it erupts)', { feature: NAME });
 registerAgentCommand('geyser', (a, _r, ctx) => geyserCommand(a, ctx), 'geyser — the nearest soda lake (≤ 7 km) erupts now: 5–12 foam columns 80–200 m high for 8 s, throwing cars, boats and planes within 15 m into the air', { feature: NAME, aliases: ['sodageyser'] });
-registerAgentCommand('cake', (a, _r, ctx) => cakeCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'cake go [great] [air|top] [viper|car] — the nearest cake mountain of the sugarlands (great = the Great Layer Cake, 1.2 km, 6 tiers, a cherry on top): at its foot, 2.6 km out in the air, or on top', { feature: NAME, aliases: ['cakemountain'] });
+registerAgentCommand('cake', (a, _r, ctx) => cakeCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'cake go [great] [air|top] [viper|car] — the nearest cake mountain of the sugarlands (great = the Great Layer Cake, 1.2 km, 6 tiers, a cherry on top): at its foot, 2.6 km out in the air, or on top · cake collapse — the nearest standing cake (≤ 9 km) slumps toward you like a dropped cake, a frosting avalanche rolls into the valley', { feature: NAME, aliases: ['cakemountain'] });
 
 registerAgentCommand('gumballs', (a, _r, ctx) => gumballsCommand(a, ctx), 'gumballs — the Gumball Globe near you shatters: 1,500 gumballs pour out and roll across the dunes for 30 s, bouncing over cars and down the roads (globe go first)', { feature: NAME, aliases: ['gumballflood'] });
 registerAgentCommand('globe', (a, _r, ctx) => globeCommand(a[0] === 'go' ? a.slice(1) : a, ctx), 'globe go [air] [viper|hammerhead|car] — the Gumball Globe of the sugarlands (a 200 m glass sphere full of gumballs): 520 m from it on the ground, or 2.2 km out in the air', { feature: NAME, aliases: ['gumballglobe'] });
 
-registerAgentState(NAME, () => (sys ? { near: sys.near, sodaLakes: sys.soda.stats.lakes, geysers: sys.geysers.active, eruptions: sys.geysers.stats.eruptions, launched: sys.geysers.stats.launched, discs: sys.discs.stats.rolling, popped: sys.discs.stats.popped, wobbled: sys.jelly.stats.wobbled, globe: sys.globe.site?.key ?? null, globesBroken: sys.globe.broken.size, gumballs: sys.globe.flood.stats.balls, gumballsRapier: sys.globe.flood.stats.rapier, gumballsFrozen: sys.globe.flood.stats.frozen } : null));
+registerAgentState(NAME, () => (sys ? { cakesCollapsed: sys.cake.collapsed.size, near: sys.near, sodaLakes: sys.soda.stats.lakes, geysers: sys.geysers.active, eruptions: sys.geysers.stats.eruptions, launched: sys.geysers.stats.launched, discs: sys.discs.stats.rolling, popped: sys.discs.stats.popped, wobbled: sys.jelly.stats.wobbled, globe: sys.globe.site?.key ?? null, globesBroken: sys.globe.broken.size, gumballs: sys.globe.flood.stats.balls, gumballsRapier: sys.globe.flood.stats.rapier, gumballsFrozen: sys.globe.flood.stats.frozen } : null));
 
 // ─────────────────────────────── places, targets ───────────────────────────────
 
@@ -465,6 +483,7 @@ const GOD: { id: string; label: string; icon: string; command: string }[] = [
   { id: 'candy.wobble', label: 'Jiggle the candy around you', icon: '🍮', command: 'candy wobble' },
   { id: 'candy.globe', label: 'Go to the Gumball Globe', icon: '🍬', command: 'globe go' },
   { id: 'candy.gumballs', label: 'Shatter the Gumball Globe', icon: '💥', command: 'gumballs' },
+  { id: 'candy.cakeCollapse', label: 'Collapse the nearest cake mountain', icon: '🎂', command: 'cake collapse' },
 ];
 for (const g of GOD) {
   registerGodItem({
@@ -487,7 +506,7 @@ registerCodex({
   id: 'B18',
   title: 'Candy pastel land',
   pitch:
-    'Pink dunes, cake mountains and soda lakes: everything squishes and sprinkles fly. East-south-east in the fantasy ring the world melts into sugar: pink sugar dunes and pastel meadows, lollipop groves, gumdrop bushes, candy-cane posts, marshmallow boulders, wobbling jelly cubes, cupcake cottages and cotton-candy farms under a candy-floss sky. Cake mountains rise in 3 to 6 tiers of sponge and cream, icing dripping over every edge (the Great Layer Cake stands 1.2 km tall with a cherry the size of a stadium on top). Soda lakes fizz cola, lime and berry: drive in, drop a bomb or crash a plane into one and it erupts, a dozen foam columns up to 200 m high that throw cars and boats into the sky. Plough through a lollipop grove and the discs pop off their sticks and roll away like wheels; every blast makes the squashy world jiggle, and explosions throw sprinkles and pastel smoke instead of soot. Chocolate rivers wind between the cakes; powdered sugar dusts the tops. And on its checkered pad stands the Gumball Globe, a 200 m glass sphere full of gumballs: crash into it and it shatters, 1,500 gumballs flooding out across the dunes, bouncing over cars and rolling down the roads.',
+    'Pink dunes, cake mountains and soda lakes: everything squishes and sprinkles fly. East-south-east in the fantasy ring the world melts into sugar: pink sugar dunes and pastel meadows, lollipop groves, gumdrop bushes, candy-cane posts, marshmallow boulders, wobbling jelly cubes, cupcake cottages and cotton-candy farms under a candy-floss sky. Cake mountains rise in 3 to 6 tiers of sponge and cream, icing dripping over every edge (the Great Layer Cake stands 1.2 km tall with a cherry the size of a stadium on top): bomb the foot of one and it goes like a dropped cake, the bottom tier squishing, the tiers above sliding off one another, a frosting avalanche rolling into the valley. Soda lakes fizz cola, lime and berry: drive in, drop a bomb or crash a plane into one and it erupts, a dozen foam columns up to 200 m high that throw cars and boats into the sky. Plough through a lollipop grove and the discs pop off their sticks and roll away like wheels; every blast makes the squashy world jiggle, and explosions throw sprinkles and pastel smoke instead of soot. Chocolate rivers wind between the cakes; powdered sugar dusts the tops. And on its checkered pad stands the Gumball Globe, a 200 m glass sphere full of gumballs: crash into it and it shatters, 1,500 gumballs flooding out across the dunes, bouncing over cars and rolling down the roads.',
   category: 'World',
   feature: NAME,
   controls: {

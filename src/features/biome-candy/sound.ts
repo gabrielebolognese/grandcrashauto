@@ -163,6 +163,42 @@ export class CandySound {
     r.stop(t + 26);
   }
 
+  /** A cake mountain slumping: a deep wet rumble with a squelch on top. */
+  slump(dist: number): void {
+    const ac = this.ready();
+    if (!ac || !this.noise || !this.out) return;
+    const k = this.gainAt(dist, 900);
+    if (k < 0.02) return;
+    const t = ac.currentTime;
+    const r = ac.createBufferSource();
+    r.buffer = this.noise;
+    r.loop = true;
+    const lp = ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(320, t);
+    lp.frequency.exponentialRampToValueAtTime(90, t + 6);
+    const rg = ac.createGain();
+    rg.gain.setValueAtTime(0, t);
+    rg.gain.linearRampToValueAtTime(1.2 * k, t + 0.4);
+    rg.gain.setTargetAtTime(0, t + 4, 2.2);
+    r.connect(lp).connect(rg).connect(this.out);
+    r.start(t);
+    r.stop(t + 14);
+    const o = ac.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(140, t);
+    o.frequency.exponentialRampToValueAtTime(45, t + 1.4);
+    const f = ac.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 400;
+    const og = ac.createGain();
+    og.gain.setValueAtTime(0.4 * k, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
+    o.connect(f).connect(og).connect(this.out);
+    o.start(t);
+    o.stop(t + 1.7);
+  }
+
   dispose(): void {
     this.out?.disconnect();
     this.out = null;
