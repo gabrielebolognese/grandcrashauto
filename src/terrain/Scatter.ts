@@ -203,10 +203,6 @@ export interface ScatterBreak {
 }
 export type ScatterInterceptor = (b: ScatterBreak) => boolean;
 
-/** W03-b · D05's fire API (duck-typed until it lands: TODO(D05) replace with the typed ctx.fire). */
-interface FireLike {
-  ignite?(pos: THREE.Vector3, radius: number, intensity?: number): void;
-}
 const _f = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _push = new THREE.Vector3();
@@ -1030,10 +1026,10 @@ export class ScatterRenderer {
 
   // ── W03-b · fire, charring, wobble, drive-through, contact breaks ──
 
-  /** Start a fire at a LOCAL point: D05's ctx.fire when it exists, else a burning patch (rate-limited). */
+  /** Start a fire at a LOCAL point: D05's wildfire (`ctx.fire`), else (`?no=wildfire`) a burning patch, rate-limited. */
   private ignite(p: THREE.Vector3, r: number, intensity: number): void {
-    const fire = (this.ctx as unknown as { fire?: FireLike }).fire; // TODO(D05): replace with the typed ctx.fire
-    if (fire?.ignite) {
+    const fire = this.ctx.fire;
+    if (fire) {
       fire.ignite(p, r, intensity);
       return;
     }

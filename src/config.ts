@@ -1797,7 +1797,7 @@ export const CONFIG = {
       // drive-through breaks (fences, bushes, hay bales: no collider): a focus moving faster than `speed` m/s within
       // `height` m of the ground breaks them within `radius` m
       touch: { speed: 7, radius: 2.8, height: 3.5 },
-      // D05 fallback while ctx.fire is missing: burning patches from fx.fuelFire, at most this many per second
+      // fallback while D05's ctx.fire is off (?no=wildfire): burning patches from fx.fuelFire, at most this many per second
       fallbackFires: 5,
     },
     // W03 · biome framework (src/terrain/biomes): lazy model buckets, breaks, ambient particles, the reality wave.

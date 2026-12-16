@@ -406,7 +406,7 @@ function scatterCmd(args: string[], _raw: string, ctx: GameContext): string {
   }
   const s = t.scatterInfo();
   if (!s) return 'error: terrain not ready';
-  const fire = (ctx as unknown as { fire?: unknown }).fire ? 'D05 fire spread' : 'burning patches (D05 not landed yet)';
+  const fire = ctx.fire ? 'D05 wildfire (spreads through the trees)' : 'burning patches (wildfire off: ?no=wildfire)';
   const S = CONFIG.terrain.scatter;
   return [
     `scatter colliders: ${s.colliders} live within ${s.radius} m · ${s.built} built · ${s.hits} hits · ${s.broken} broken through · ${s.wobbles} wobbles · ${s.brokenThings} things broken in the world`,

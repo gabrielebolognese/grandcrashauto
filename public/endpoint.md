@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 459 · 2026-12-16
+Endpoint version: 460 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -612,8 +612,9 @@ bands of bent stalks (faster in a stronger wind; best from 100–300 m up, `weat
 - **Windmills** burst into boards and rubble: the slate cap is thrown off, the upper tower topples and the two sail
   bars cartwheel away, still spinning.
 - **Rolling hay bales**: blast a bale (any bale in the world) and it doesn't pop, it **rolls**: a real wheel aimed
-  down the slope, **on fire**, setting the trees it passes and the barn it hits alight, knocking the next bales loose
-  (≤ 12 rolling at once). Ram one with a car and it rolls away (not burning).
+  down the slope, **on fire**, setting the trees it passes and the barn it hits alight, **leaving a trail of wildfire
+  across the wheat** (D05 spreads it downwind through the dry crops), knocking the next bales loose (≤ 12 rolling at
+  once). Ram one with a car and it rolls away (not burning).
 - **Balloon mornings**: on clear farmland mornings (05:30–08:30) 6–12 hot-air balloons (quality) drift with the wind
   150–600 m up. **Fly through one, shoot it or blast it: it pops** — the envelope collapses (burning after a blast),
   the basket drops away tumbling and crashes into the fields.
@@ -662,12 +663,14 @@ and engines touch and sets the fast hits alight (burning lane).
 - **Fire lookout towers** (30 m, 1 per 2.5 km on the hilltops, seen 4.5 km away): rockets, planes and rams bring them
   down: the legs buckle at 11 m, the top (cabin + roof) swings over and smashes into the slope (felling trees under
   it, crushing what is there), slow-mo close by.
-- **Wildfire** (stand-in for D05 until it lands; it serves every ignition in the world: trees a plane clips faster
-  than 55 m/s, blasts, burning wrecks): fire seeds char the crowns black for good, bring burnt trees down in flames and
-  **spread downwind through the trees for minutes** (10–19 m jumps onto unburnt fuel; rain slows it). Crown flames
-  lick out of the canopy 4–18 m up, ground fires light the trees from below at night (pooled fire lights), a smoke
-  column stands over the fire, **embers stream around you after dusk** within 1.5 km, and **lookout towers the fire
-  reaches char and collapse**. The jumbo burning lane: `fly jumbo agl 25 speed 95` low over the trees, `dive`.
+- **Wildfire in the forest** (the fire itself is D05's: it spreads cell by cell downwind and uphill through the
+  trees, chars them black for good, flames 9–17 m tall in the stands, smoke columns, embers after dusk, fire whirls in
+  strong wind; trees a plane clips faster than 55 m/s, blasts and burning wrecks all light it). The forest adds:
+  **burning trees come down** at the fires near you (a tall tree in a hot cell topples, charred, outward from the fire
+  and bent downwind, every 1.5–3 s around a big fire), and **where its crown lands it throws sparks and ash, crushes
+  what is there (cars, people) and lights a SPOT FIRE: the fire jumps the roads and rivers its front can't cross**.
+  **Lookout towers** a fire reaches char black and then buckle toward the flames. The jumbo burning lane:
+  `fly jumbo agl 25 speed 95` low over the trees, `dive`.
 
 No new keys: Tab → Teleport → Biomes → Temperate forest, or Places → Fire lookout / Logging camp (pad GOD → Teleport,
 phone ☰ GOD → Teleport). Destruction persists through R; Tab → World → Restore destruction refills the piles, rebuilds
@@ -682,10 +685,11 @@ the sheds, cranes and towers, and clears the fallen logs.
 | `lookouts` (alias `lookout`) | `🗼 4 fire lookouts within 9 km (nearest first): 1. 1.2 km N · 412 m hilltop · at -3010 -8420 …` |
 | `lookouts go [n]` | a view of tower n from 70 m |
 | `lookouts fell [n]` | tower n buckles and topples away from you |
-| `forest fire [width]` (alias `forest burn`) | `🔥 a fire front 160 m wide, 90 m in front of you: 12 seeds, spreading downwind through the trees …` |
-| `forest` | forest weight around you, nearest camp / lookout, logs released / rolling / lying, towers down, fire seeds burning / ignited / spread |
+| `forest fire [width]` (alias `forest burn`) | `🔥 a fire front 160 m wide, 90 m in front of you (15 ignition points): the wildfire runs downwind and uphill through the trees …` (width 20–400 m; D05's `burn …` commands work on it: `burn wind 12` fire weather, `burn whirl`, `burn out`) |
+| `forest` | forest weight around you, nearest camp / lookout, logs released / rolling / lying, towers down, `wildfire: 212 cells burning · 96 burnt · 2 fires · burning trees down 7 · spot fires 3 · lookouts burnt 1` |
 
-`gca.json().features.forest` = `{ camps, released, logsLive, logsFrozen, slides, lookouts, lookoutsDown, fires, fireIgnited, fireSpread }`;
+`gca.json().features.forest` = `{ camps, released, logsLive, logsFrozen, slides, lookouts, lookoutsDown, fires, fireFronts, treesDown, spotFires, lookoutsBurnt }`
+(`fires` = D05 cells burning; the fire's own numbers are in `gca.json().features.wildfire`);
 `gca.json().features.world.biome` reads `'forest'` there.
 
 Filmable scenes:
@@ -694,6 +698,7 @@ Filmable scenes:
 - **Lookout down**: `day; biome go forest; lookouts go; wait 2; lookouts fell; wait 6`.
 - **Burning lane**: `time 20:30; weather clear; biome go forest agl 60; fly jumbo agl 25 speed 95 heading 330; wait 4; dive; wait 20`.
 - **Crown fire at night**: `time 21:30; weather clear; biome go forest; lookouts go; forest fire 220; cam director; wait 40` (the fire runs at the tower: it chars, buckles and falls against the glow).
+- **The fire jumps the road**: `time 19:30; weather clear; biome go forest car; burn wind 10; forest fire 300; wait 45` (burning trees crash down across the clearings and roads; their crowns light new fires on the far side).
 
 ### B06-rope · Jungle ravines & rope bridges
 
@@ -6259,6 +6264,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v460 · 2026-12-16:** Forest fires now run on the real wildfire: burning trees crash down and their crowns start new fires across roads and rivers, lookout towers burn and collapse, and burning hay bales leave a trail of fire through the wheat. Try: Tab → Teleport → Biomes → Temperate forest, then type forest fire 300 (or Tab → World → Wildfire).
 
 - **v459 · 2026-12-16:** Wildfire damage ticks and fire events no longer create garbage every call, so big blazes stay smooth. Light one with 'burn ahead 100 r 30' or Tab ▸ World ▸ Wildfire.
 

@@ -10,7 +10,8 @@ import { CFG } from './config';
  * B02 · rolling hay bales: a blast (or a fast car) doesn't just pop a round bale any more, it frees it as a real
  * rolling wheel — a pooled Rapier body (≤ 12, a cylinder lying on its side) aimed down the slope and kicked by the
  * blow. Blasted bales burn (attached fire, charring to black over ~26 s) and set what they roll through alight (trees
- * char, the barn catches: `terrain.breakAt(…, 'fire')`); fast ones knock the next bales loose (chains). Any hay bale in
+ * char, the barn catches: `terrain.breakAt(…, 'fire')`, the crop catches: D05 `ctx.fire.ignite`); fast ones knock the
+ * next bales loose (chains). Any hay bale in
  * the world qualifies (the interceptor is global), the farmland just has the most. LOCAL coordinates; core shifts the
  * bodies, we shift our interpolation samples.
  */
@@ -310,6 +311,8 @@ export class RollingBales {
             b.chainT = C.chainEvery;
             const terr = this.ctx.terrain;
             terr?.charTrees?.(_p, 3);
+            // D05: the burning straw it sheds lights the wheat / grass it rolls through (a trail of fire across the field)
+            this.ctx.fire?.ignite(_p, 2.5, 0.8);
             const lit = terr?.breakAt?.(_p, 2.6, 'fire', 0) ?? 0;
             if (lit > 0 && b.t - b.litT > 3) {
               // a structure caught (barn, house): flames stay on it after the bale has rolled on

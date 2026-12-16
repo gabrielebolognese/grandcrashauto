@@ -11,7 +11,7 @@ import { CFG } from './config';
 /**
  * B03 · fire lookout towers (sites: src/terrain/gen/forestSites.ts, hilltops, 1 per 2.5 km). Two InstancedMeshes
  * (the stump below the hinge, the top above it: one instance each per tower) drawn within `lookout.drawR`; colliders
- * (legs + cabin) and a D01 target within `lookout.bodyR` of the focus. Destroyed (rocket, plane, ram, the crown fire
+ * (legs + cabin) and a D01 target within `lookout.bodyR` of the focus. Destroyed (rocket, plane, ram, a wildfire
  * at its legs) it COLLAPSES: the stump buckles a few degrees, the top (upper legs + cabin + roof, 19 m) topples about
  * the hinge (rod pendulum θ'' = 3g/2L · sin θ), the cabin smashes into the slope (crush damage + felled trees along
  * the top, dust, debris, a slow-mo dip close by). A burning tower chars black before it goes. Persistent until a world
@@ -30,7 +30,7 @@ interface TowerState {
   theta: number;
   omega: number;
   lean: number;
-  /** 0..1 charring (the crown fire). */
+  /** 0..1 charring (a wildfire at its legs). */
   char: number;
   /** Seconds of fire at its legs. */
   heat: number;
@@ -318,7 +318,8 @@ export class Lookouts {
     return true;
   }
 
-  /** The crown fire at a tower's legs (LOCAL point, radius m, dt s): it chars, then buckles after `lookout.burnS`. */
+  /** A fire at a tower's legs (LOCAL point, radius m, dt s; fire.ts feeds D05's `ctx.fire.at` samples): it chars, then
+   *  buckles toward the point after `lookout.burnS`. */
   heat(p: THREE.Vector3, radius: number, dt: number): void {
     const off = this.ctx.origin.offset;
     for (const t of this.order) {

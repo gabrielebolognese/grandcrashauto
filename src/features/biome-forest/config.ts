@@ -12,18 +12,27 @@ export const CFG = defineFeatureConfig('forest', {
   logs: { max: 60, lowMax: 24, mass: 2600, friction: 0.55, restitution: 0.12, kick: 7, spread: 0.65, freezeS: 22, frozenMax: 240, crushEvery: 0.25 },
   /** Cabin chimney smoke: the nearest cabins within `radius` m puff every `every` s. */
   chimneys: { radius: 420, max: 3, every: 1.4 },
-  /** The crown fire (TODO(D05) stand-in): seeds by quality, merge distance (m), seed life (s), spread interval (s),
-   *  spreads per seed, spread distance (m), chance a burnt tree comes down per check, ground fires by quality
-   *  (fx.fuelFire emitters + their pooled lights), within `visualR` m of the camera. */
+  /** The forest's side of a D05 wildfire (fire.ts). `forest fire`: ignition points every `frontStep` m (radius
+   *  `frontR` m, head start `frontI` 0..1). Burning trees come down at D05's nearest fires within `fellRange` m of the
+   *  camera: per 1 Hz cluster report a `fellChance` × size × heat chance, ≥ `fellEvery` s apart, in cells hotter than
+   *  `fellHeat`, the tallest tree within `fellPick` m (≥ `fellMinH` m, else whatever stands there), bent downwind by
+   *  wind × `fellWind`, a `fellR` m charred topple. Where a crown lands: a crush + a spot fire (`spotR` m, `spotI`).
+   *  Lookouts check D05 at their legs every `lookoutCheckS` s. */
   fire: {
-    max: { low: 20, medium: 36, high: 48 },
-    merge: 14,
-    lifeS: [38, 70],
-    spreadS: [2.6, 4.2],
-    spreads: 3,
-    spreadDist: [11, 19],
-    fellChance: 0.4,
-    ground: { low: 5, medium: 10, high: 16 },
-    visualR: 1500,
+    frontStep: 12,
+    frontR: 9,
+    frontI: 1,
+    fellRange: 1400,
+    fellMinCells: 3,
+    fellChance: 0.6,
+    fellEvery: 1.4,
+    fellHeat: 0.3,
+    fellPick: 10,
+    fellMinH: 7,
+    fellWind: 0.06,
+    fellR: 2.6,
+    spotR: 6,
+    spotI: 0.9,
+    lookoutCheckS: 0.5,
   },
 });

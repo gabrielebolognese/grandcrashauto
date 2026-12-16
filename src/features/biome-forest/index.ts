@@ -2,8 +2,10 @@
  * B03 · Temperate forest & hills (ring 0): the live module of the forest biome (src/terrain/biomes/defs/b03-forest.ts).
  *  - Logging camps (camps.ts): piles of 12 m logs above a skidway down the hill; a hit (or `timber`) starts the TIMBER
  *    SLIDE: up to 60 pooled log bodies thunder down onto the road below (logs.ts), then freeze where they stop.
- *  - Fire lookout towers on the hilltops (lookouts.ts): they collapse when destroyed or when the crown fire reaches
+ *  - Fire lookout towers on the hilltops (lookouts.ts): they collapse when destroyed or when a wildfire (D05) reaches
  *    their legs.
+ *  - The forest's side of a wildfire (fire.ts): `forest fire` fronts, burning trees that come down and throw spot
+ *    fires where their crowns land. D05 (`ctx.fire`) is the fire itself.
  *  - Smoke from the lakeside cabins' chimneys.
  * Sites come from the pure lattice src/terrain/gen/forestSites.ts (the scatter keeps the trees clear of them).
  * Commands: timber, lookouts, forest · places: lookouts and logging camps near you · Codex B03.
@@ -58,14 +60,13 @@ class Forest implements FeatureSystem {
     installSampler();
     this.logs.build();
     this.lookouts.build();
-    this.fire.build(); // TODO(D05): stands in as ctx.fire while D05 is missing
+    this.fire.build();
     this.built = true;
     const ev = this.ctx.events;
     this.offs.push(
       ev.on('originShift', ({ delta }) => {
         this.logs.originShift(delta.x, delta.z);
         this.lookouts.originShift();
-        this.fire.originShift(delta.x, delta.z);
       }),
       ev.on('damage.restored', (e) => {
         if (e.near) return; // a partial restore (one chain site) is not ours
@@ -79,8 +80,6 @@ class Forest implements FeatureSystem {
 
   warmup(): void {
     warmMaterials(this.ctx, [{ material: this.mat, instanced: 'color', shadow: true }, { material: this.mat, instanced: true, shadow: true }, { material: this.mat, shadow: true }]);
-    const fl = this.fire.warmEntry();
-    if (fl) warmMaterials(this.ctx, [{ material: fl.material, geometry: fl.geometry }]);
   }
 
   postStep(): void {
@@ -167,6 +166,13 @@ function playerAbs(ctx: GameContext): { x: number; z: number } {
 }
 /** Heading (deg, 0 = north = −Z) of the direction (dx, dz). */
 const headingOf = (dx: number, dz: number) => Math.round(((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360);
+/** The `forest` status line of the wildfire (D05's cells + this module's burning trees / spot fires / lookouts). */
+function fireLine(ctx: GameContext, S: Forest): string {
+  const F = S.fire.stats;
+  const w = ctx.fire?.stats;
+  const ours = `burning trees down ${F.felled} · spot fires ${F.spots} · lookouts burnt ${F.lookouts}`;
+  return w ? `wildfire: ${w.burning} cells burning · ${w.burnt} burnt · ${w.clusters} fire${w.clusters === 1 ? '' : 's'} · ${ours}` : `wildfire: off (?no=wildfire) · ${ours}`;
+}
 
 // ─────────────────────────────── commands ───────────────────────────────
 
@@ -244,7 +250,7 @@ registerAgentCommand(
       '(lookouts go [n] · lookouts fell [n])',
     ].join('\n');
   },
-  'lookouts [go [n] | fell [n]] · the fire lookout towers (30 m, on the forest hilltops) within 9 km with distance, bearing, hilltop height and absolute x z · go = a view of tower n from 70 m · fell = it buckles at the legs and topples away from you (it also comes down to rockets, planes, rams and the crown fire at its legs)',
+  'lookouts [go [n] | fell [n]] · the fire lookout towers (30 m, on the forest hilltops) within 9 km with distance, bearing, hilltop height and absolute x z · go = a view of tower n from 70 m · fell = it buckles at the legs and topples away from you (it also comes down to rockets, planes, rams and a wildfire at its legs: it chars black, then buckles toward the flames)',
   { feature: NAME, aliases: ['lookout'] },
 );
 
@@ -258,8 +264,9 @@ registerAgentCommand(
       cam.getWorldDirection(_p);
       const f = S.here();
       const width = Math.max(20, Math.min(400, parseFloat(args[1] ?? '') || 160));
+      if (!S.fire.live) return 'error: the wildfire (D05) is off (?no=wildfire): nothing to light';
       const n = S.fire.front(f.x, f.y, f.z, _p.x, _p.z, 90, width);
-      return n ? `🔥 a fire front ${Math.round(width)} m wide, 90 m in front of you: ${n} seeds, spreading downwind through the trees (crown flames, embers after dusk, the smoke column)` : 'error: the fire is already at its size limit (CONFIG.features.forest.fire.max)';
+      return `🔥 a fire front ${Math.round(width)} m wide, 90 m in front of you (${n} ignition points): the wildfire runs downwind and uphill through the trees, burning trees come down and throw spot fires across roads and rivers, lookouts it reaches collapse · burn wind 12 = fire weather · burn out = put it out`;
     }
     const w = ctx.terrain?.biomeWeightNear?.('forest', 3000) ?? 0;
     const p = playerAbs(ctx);
@@ -271,15 +278,15 @@ registerAgentCommand(
       `🌲 forest weight around you ${w.toFixed(2)}${w > 0 ? '' : ' (biome go forest)'}`,
       `nearest logging camp ${camp ? `${km(len2(camp.x - p.x, camp.z - p.z))} ${compass(camp.x - p.x, camp.z - p.z)}` : 'none within 9 km'} · nearest lookout ${look ? `${km(len2(look.x - p.x, look.z - p.z))} ${compass(look.x - p.x, look.z - p.z)}` : 'none within 6 km'}`,
       `camps built ${C.camps} · logs released ${C.released} · rolling ${L.live} · lying ${L.frozen} · slides ${S.camps.stats.slides} · lookouts drawn ${S.lookouts.stats.drawn}, down ${S.lookouts.stats.down}`,
-      `fire: ${S.fire.stats.active} seeds burning · ${S.fire.stats.ignited} ignited · ${S.fire.stats.spread} spread · ${S.fire.stats.burntCells} burnt cells`,
+      fireLine(ctx, S),
       'commands: timber [now|list] · lookouts [go|fell] · forest fire [width] · biome go forest',
     ].join('\n');
   },
-  'forest [fire [width]] · the B03 status: forest weight around you, the nearest logging camp and lookout, logs released / rolling / lying, lookouts down, fire seeds burning / ignited / spread · forest fire [width] = a fire front (default 160 m wide) 90 m in front of you that spreads downwind through the trees for minutes (crown flames, ground fires with their light, embers after dusk, a smoke column; lookouts it reaches collapse)',
+  'forest [fire [width]] · the B03 status: forest weight around you, the nearest logging camp and lookout, logs released / rolling / lying, lookouts down, the wildfire (cells burning / burnt, fires, burning trees down, spot fires, lookouts burnt) · forest fire [width] = a wildfire front (default 160 m wide, 20–400) 90 m in front of you: D05 spreads it downwind and uphill through the trees for minutes, burning trees come down in flames and light spot fires where their crowns land (the fire jumps roads and rivers), lookouts it reaches char and collapse',
   { feature: NAME },
 );
 
-registerAgentState(NAME, () => ({
+registerAgentState(NAME, (ctx) => ({
   camps: sys?.camps.summary().camps ?? 0,
   released: sys?.camps.summary().released ?? 0,
   logsLive: sys?.logs.stats.live ?? 0,
@@ -287,9 +294,11 @@ registerAgentState(NAME, () => ({
   slides: sys?.camps.stats.slides ?? 0,
   lookouts: sys?.lookouts.stats.drawn ?? 0,
   lookoutsDown: sys?.lookouts.stats.down ?? 0,
-  fires: sys?.fire.stats.active ?? 0,
-  fireIgnited: sys?.fire.stats.ignited ?? 0,
-  fireSpread: sys?.fire.stats.spread ?? 0,
+  fires: ctx.fire?.stats.burning ?? 0,
+  fireFronts: sys?.fire.stats.fronts ?? 0,
+  treesDown: sys?.fire.stats.felled ?? 0,
+  spotFires: sys?.fire.stats.spots ?? 0,
+  lookoutsBurnt: sys?.fire.stats.lookouts ?? 0,
 }));
 
 // ─────────────────────────────── Teleport → places ───────────────────────────────

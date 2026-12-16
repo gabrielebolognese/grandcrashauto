@@ -102,7 +102,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     postStep: Δv = force·dt/m ≥ breakDv × tough AND m·Δv ≥ breakMomentum × tough → renderer.breakInstance + impulse
     back (× through); bouncy (restitution, Max) → wobbleInstance. renderer.onGone drops a collider at once.
   - Scatter.ts: `breakOne` (every type incl. legacy), `breakTypes` per chunk, toughness (impact ×, explosion reach
-    ≥ 2.5 × tough, no bullets on tough > 1.5), `ignite` (D05 duck-typed, else rate-limited fuelFire), `charTrees`,
+    ≥ 2.5 × tough, no bullets on tough > 1.5), `ignite` (typed `ctx.fire`, else rate-limited fuelFire), `charTrees`,
     `touchBreak` (fences by segment distance), wobbles (in-place matrix pulse, restored exactly), anim pools for
     structures / legacy types (`animSource`, owned geometry in animGeo), rotor falls about the tower base
     (`keepOffset` basis translation). Terrain: `touchStep` (focus speed ≥ 7 m/s within 3.5 m of the ground).
@@ -327,11 +327,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     1.8 km, skidway 14 m × 66 m of rails on trestles, sheds, crane, fixed body + D01 targets within 600 m; `release()`
     = TIMBER SLIDE), `logs.ts` (static InstancedMesh: piles + frozen logs ≤ 240 with capsules on ONE fixed body;
     live InstancedMesh + ≤ 60 pooled capsule bodies, freeze ≤ 22 s), `lookouts.ts` (stump + top InstancedMeshes,
-    hinge topple, D01 + leg colliders within 500 m, `heat()` from the fire), `fire.ts` (TODO(D05) stand-in installed
-    as `ctx.fire` when absent: seeds ≤ 20/36/48, merge 14 m, spread downwind onto `fuelNear`, charTrees/blastTrees,
-    fx.fuelFire ground fires (pooled lights), ONE additive instanced crown-flame draw, embers override after dusk,
-    stacked-smoke column TODO(F10)). Commands `timber [now|list]` (alias logs), `lookouts [go|fell]`, `forest [fire]`;
-    places `forest.lookout.<i_j>` / `forest.camp.<i_j>`; Codex B03; fragment B03.md.
+    hinge topple, D01 + leg colliders within 500 m, `heat()` from the fire), `fire.ts` (the forest's side of D05's
+    wildfire, see ASK-T6-mxqdhk3r below). Commands `timber [now|list]` (alias logs), `lookouts [go|fell]`, `forest
+    [fire]`; places `forest.lookout.<i_j>` / `forest.camp.<i_j>`; Codex B03; fragment B03.md.
+
+- **ASK-T6-mxqdhk3r · B03 on D05's wildfire** (2026-12-16): the crown-fire stand-in is GONE (seeds, crown-flame draw,
+  ground fires, embers, smoke column: D05 does all of it, incl. B14's magenta flames via `palette.fire`). `fire.ts`
+  `ForestFire` now: `front()` = `forest fire [width]` → a line of `ctx.fire.ignite` points every 12 m (r 9); burning
+  trees come down: on D05's 1 Hz `wildfire.cluster` (nearest 3, LOCAL REUSED position, `distance` from the camera) a
+  chance × size × heat (≥ 1.4 s apart, ≤ 1.4 km) → a hot point (`fire.at` ≥ 0.3) → `treesNear` (legacy pines / round
+  only) → `blastTrees` 2.6 m from 1.2 m behind the trunk (outward from the cluster, bent downwind, ±17°) → the crown
+  lands after 1.05 + 0.028 h s at 0.72 h: sparks + ash + D01 'crush' r 3 (→ W03-b's listener topples the trees it hits)
+  + a SPOT FIRE (`fire.ignite`, r 6) = fire jumps roads / rivers. Lookouts: every 0.5 s `fire.at` at the tower cell + 4
+  points 12 m out → `Lookouts.heat` (falls toward the hottest). Scatter.ignite / world `scatter` line use the typed
+  `ctx.fire`; B02 burning bales `ctx.fire.ignite(_p, 2.5, 0.8)` each chain tick (a fire trail across the wheat).
+  State keys now `fires` (D05 cells), `fireFronts`, `treesDown`, `spotFires`, `lookoutsBurnt`. NOT touched (other
+  lanes, duck types still work): T5's `src/features/farms/FarmSystem.ts`, T4's `src/features/lightning/Outcomes.ts`,
+  T6's comments in WaterCannon / FuelTrail / wildfire index (they mention the stand-in).
 
 - **ASK-T2-mxq511zp · G07 flat-world env, taken over + G10 holds** (2026-12-16): T2's marked hook in Environment.ts is
   gone; `onWorldProfile` (T3's) handles `worldProfile {profile, kind, hours, weather, fog, change}`. While flat: ocean +
@@ -368,8 +380,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     rule: no scenario scripts; scripts/ is T1's).
   - `ModelRecipe.ash` (per-type burnt tint, Scatter `ASH` table replaces the charcoal constants for every char path:
     breakOne squash/burn/topple, charTrees, fuelNear's burnt test, chunk-regen re-apply); violet = 0x332140 (dark enough
-    that the glow's tint-luminance gate turns them off). Fire stand-in (biome-forest/fire.ts): per-seed `tint` = 1 when
-    the seed's biome palette has `fire` (only B14) → magenta crown flames (aG.w).
+    that the glow's tint-luminance gate turns them off). D05's flames turn magenta where the biome palette has `fire`
+    (only B14).
 
 - **B14-b Violet structures** (2026-12-16): local adapter (TODO(W05)) — no S01 lattice types (its 72 km warm scan +
   30k memo cap can't take 2.6 km cells).
@@ -497,7 +509,6 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - B03: the forest def's masks call `forestClear` → `sampleTerrain` inside a scatter mask (memoized per 2.5/4 km cell).
   Safe because ruleCandidate consumes INFO before the masks and height.ts' scratch is per call; never call it from a
   def's `height()`. A leafTint model needs green-dominant leaves and r ≥ g bark (the shader's test).
-- B03: `ctx.fire` is ours until D05 lands (fire.ts installs only when absent and removes itself on dispose).
 - W04-b: D03 settles every landed piece on its OWN box: keep the top segment's box near the trunk's thickness (a fat
   crown box props its piece up → a step at the joint). D03 drops (instead of toppling) a block whose AABB width × 1.2
   exceeds its height: keep falling boxes slim. Each run draws the whole model's vertices (clipped by fragments).
@@ -595,11 +606,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (rays / touch / onFall only). The dome is solid (hull) until it breaches: nobody walks inside.
 - B14: F18 (T3) should make B14's lakes glow violet at night (def `water.glow` 0.8 is data nobody reads yet). The B14
   structures + arch / pillar garden are built (B14-b, above). R02 (T5) reads `road`
-  (lilac lines glowing, petals, lantern-pod lights); F11/F14 (T8) `ambience` (softWind, chimes, violet-dream). D05 (T6)
-  may read `palette.fire` (#ff5ad8) for its own flames. The spec's "violet within 13–16 km" is pre-×10 (ring 2 = 120 km).
-- B03: D05 (T6) replaces fire.ts's `ctx.fire` (then drop the stand-in or keep its crown flames as a look); F10 (T8)
-  owns the smoke column (`fx.plume`, TODO(F10) in fire.ts); W05 landmarks (Old Giant, viaduct, radio mast, timber
-  dam) are def data only; R02 reads `road` (yellow centre line, gravel logging roads, timber bridges); C05 reads
+  (lilac lines glowing, petals, lantern-pod lights); F11/F14 (T8) `ambience` (softWind, chimes, violet-dream). The
+  spec's "violet within 13–16 km" is pre-×10 (ring 2 = 120 km).
+- B03: W05 landmarks (Old Giant, viaduct, radio mast, timber dam) are def data only; R02 reads `road` (yellow centre line, gravel logging roads, timber bridges); C05 reads
   `fauna` (deer); V03 parked log truck at the camps not done; F16 god rays / W07 valley fog only via dawn mist.
 - B02 follow-ups: W05 landmarks (grain elevator 60 m = S07 chain site, water tower, stone windmill, radio mast,
   Hanging Oak) are data in the def only; S03 big farms / S05 villages / R02 country roads read `structures` / `road`;
@@ -624,8 +633,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   craters through `terrain.addModifier` (meteors + falling planes duck-type `ctx.craters`), rockfall, relief.
 - R01 (T5): drop lattice nodes in seas (c < 150) / long sea chords; noise seas start ~13 km out.
 - U02 (T2) / Minimap (T1): don't draw the flight-limit line when planeWarnOffshore ≥ 1e8 (it's off-screen now).
-- D05 (T6): `ctx.fire.ignite` is duck-typed in Scatter.ignite (TODO(D05)); `terrain.charTrees?(center, r)` exists for
-  its burnt cells. Until D05 lands, ignitions are rate-limited `fx.fuelFire` patches (`scatter.fallbackFires`/s).
+- D05 landed (v449): with `?no=wildfire` Scatter.ignite falls back to rate-limited `fx.fuelFire` patches
+  (`scatter.fallbackFires`/s) and `forest fire` refuses. Only legacy pines / round trees throw spot fires (treesNear
+  gives their base + height); biome oaks / birches topple in the same blast without one (a model-aware treesNear).
 - B12 / B18 / B13: rules set `collider` / `bounce` / `ignite`; giants (W04) need their own colliders (segments).
 - G10 (when built): Lock / speed / manual weather picks go through `env.holdClock/holdWeather` (owner 'timeweather') or
   settings; decide whether `time unlock` / `timespeed` in a flat world release the 'flatworld' clock hold (today it holds).
