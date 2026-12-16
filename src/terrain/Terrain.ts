@@ -85,6 +85,9 @@ export class Terrain implements ITerrain {
   private viewDist = 2200;
   private frame = 0;
   private groundUnderCam = 0;
+  /** W06: low-passed ground around the camera (9 samples over ±3 km, refreshed every 30 frames / on jumps). */
+  private regionalBase = 0;
+  private rbAt = { x: NaN, z: NaN, frame: -1e9 };
   private info = newInfo();
   private winfo = newWaterInfo();
   /** O01: lake polygon material (tinted from the env palette every frame) */
@@ -348,10 +351,14 @@ export class Terrain implements ITerrain {
       const g = this.colliders.heightAt(camX, camZ);
       this.groundUnderCam = g === g ? g : sampleTerrain(camX, camZ, this.info);
     }
-    const alt = Math.max(0, camY - this.groundUnderCam - 60);
+    // W06: standing on a summit extends the view like flying: the altitude is max(agl, 0.7 · height over the
+    // low-passed regional ground)
+    this.updateRegionalBase(camX, camZ);
+    const aglV = Math.max(camY - this.groundUnderCam, 0.7 * (camY - this.regionalBase));
+    const alt = Math.max(0, aglV - 60);
     this.viewDist = Math.min(T.maxViewDistance, (q.terrainViewDistance ?? 2200) * (1 + (T.altitudeView * alt) / 1000));
     const lvl = this.ctx.quality.level;
-    this.horizonM = horizonDistance(lvl, camY - this.groundUnderCam);
+    this.horizonM = horizonDistance(lvl, aglV);
     const lod0 = lvl === 'low' ? T.lodRadius.low : lvl === 'high' ? T.lodRadius.high : T.lodRadius.medium;
 
     this.profT = performance.now();
@@ -387,6 +394,28 @@ export class Terrain implements ITerrain {
     this.tick('rivers');
     updateTerrainUniforms(cam, this.viewDist, q.terrainViewDistance ?? 2200, this.horizonM, this.ctx.env?.biomeDistanceMul ?? 1);
     this.tick('features');
+  }
+
+  /** W06: the regional base (mean natural ground of a 3×3 lattice, 3 km apart, snapped to 1 km) under the camera. */
+  private updateRegionalBase(camX: number, camZ: number): void {
+    const R = this.rbAt;
+    const jump = !(Math.abs(camX - R.x) < 1500 && Math.abs(camZ - R.z) < 1500);
+    if (!jump && this.frame - R.frame < 30) return;
+    R.frame = this.frame;
+    const sx = Math.round(camX / 1000) * 1000;
+    const sz = Math.round(camZ / 1000) * 1000;
+    if (!jump && sx === R.x && sz === R.z) return;
+    let sum = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) sum += Math.max(0, sampleTerrain(sx + i * 3000, sz + j * 3000, this.info));
+    const base = sum / 9;
+    this.regionalBase = jump ? base : this.regionalBase + (base - this.regionalBase) * 0.5;
+    R.x = sx;
+    R.z = sz;
+  }
+
+  /** W06: regional base (m) under the camera (low-passed natural ground: the `relief` command reports it). */
+  get regionalGround(): number {
+    return this.regionalBase;
   }
 
   private onResult(type: JobType, key: number, data: unknown, _ms: number, modV: number): void {
@@ -561,6 +590,71 @@ export class Terrain implements ITerrain {
   heightAt(x: number, z: number): number {
     const off = this.ctx.origin.offset;
     return this.heightAbs(x + off.x, z + off.z);
+  }
+
+  // ─────────────────────────────── W06 · relief queries ───────────────────────────────
+
+  private steepH = new Float64Array(25);
+  private steepMemo = { x: NaN, z: NaN, r: NaN, frame: -1, v: 0 };
+
+  /**
+   * W06: the steepest slope (deg) within `r` m of a LOCAL point (5×5 exact height lookups, memoized per frame). V01
+   * turns the player car's CCD on near walls steeper than 60°.
+   */
+  steepNear(x: number, z: number, r: number): number {
+    const M = this.steepMemo;
+    if (M.frame === this.frame && M.x === x && M.z === z && M.r === r) return M.v;
+    const off = this.ctx.origin.offset;
+    const ax = x + off.x;
+    const az = z + off.z;
+    const rr = Math.max(2, r);
+    const st = (2 * rr) / 4;
+    const H = this.steepH;
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) H[j * 5 + i] = this.heightAbs(ax - rr + i * st, az - rr + j * st);
+    let g2 = 0;
+    for (let j = 0; j < 4; j++) {
+      for (let i = 0; i < 4; i++) {
+        const a = H[j * 5 + i];
+        const gx = (H[j * 5 + i + 1] - a) / st;
+        const gz = (H[(j + 1) * 5 + i] - a) / st;
+        const q = gx * gx + gz * gz;
+        if (q > g2) g2 = q;
+      }
+    }
+    const v = (Math.atan(Math.sqrt(g2)) * 180) / Math.PI;
+    M.x = x;
+    M.z = z;
+    M.r = r;
+    M.frame = this.frame;
+    M.v = v;
+    return v;
+  }
+
+  /**
+   * W06 `relief` readout at a LOCAL point: ground (m), slope (deg, 8 m), the regional base (low-passed ground under the
+   * camera), and how deep the point sits in a canyon / gorge (min of the highest ground on both sides, best of 4 axes,
+   * natural ground within 1.2 km).
+   */
+  reliefAt(x: number, z: number): { ground: number; slope: number; regionalBase: number; canyonDepth: number } {
+    const off = this.ctx.origin.offset;
+    const ax = x + off.x;
+    const az = z + off.z;
+    const ground = this.heightAbs(ax, az);
+    const slope = this.steepNear(x, z, 8);
+    let depth = 0;
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 4;
+      const ux = Math.cos(a);
+      const uz = Math.sin(a);
+      let l = -1e9;
+      let r = -1e9;
+      for (let d = 200; d <= 1200; d += 200) {
+        l = Math.max(l, sampleTerrain(ax + ux * d, az + uz * d, this.info));
+        r = Math.max(r, sampleTerrain(ax - ux * d, az - uz * d, this.info));
+      }
+      depth = Math.max(depth, Math.min(l, r) - ground);
+    }
+    return { ground, slope, regionalBase: this.regionalBase, canyonDepth: Math.max(0, depth) };
   }
 
   // ─────────────────────────────── W06 Slice C · runtime modifiers ───────────────────────────────

@@ -237,19 +237,7 @@ registerAgentState(NAME, (ctx) => {
   return { seaDistance: Math.round(S.c), overSea: S.c < 0, sea: S.c < 0 ? seaAt(p.x, p.z)?.id ?? null : null, worldLimit: false, scars: ctx.terrain?.modifiers?.().length ?? 0 };
 });
 
-registerCodex({
-  id: 'W06',
-  title: 'Scars in the ground',
-  pitch: 'The ground can be wounded and stays wounded: a felled giant digs a trench as long as its trunk (it lands IN it), and craters and trenches cut by the video-maker commands are real terrain: the heightfield and its colliders change, you can drive down into them. Every scar stays until Restore destruction.',
-  category: 'World',
-  feature: NAME,
-  controls: {
-    pc: 'No new keys · fell a giant (bombs, missiles, a jumbo) · Tab → World → Restore destruction heals the ground',
-    pad: 'No new buttons · GOD → World → Restore destruction heals the ground',
-    phone: 'No new buttons · ☰ GOD → World → Restore destruction heals the ground',
-  },
-  tryIt: 'crater 70 28; wait 2; trench 300 18 9',
-});
+// W06's Codex entry lives in src/features/relief (Terrain at real scale: relief, overlays, rockfall, these scars)
 
 // ─────────────────────────────── Codex ───────────────────────────────
 

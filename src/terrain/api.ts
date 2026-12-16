@@ -51,6 +51,13 @@ declare module '../game/contracts' {
      * and removes the heightfield colliders; `false` resumes and rebuilds around the focus.
      */
     setSuspended?(on: boolean): void;
+    /**
+     * W06: the steepest slope (deg) within `r` m of a LOCAL point (5×5 exact height lookups, memoized per frame).
+     * V01 enables the player car's CCD near walls steeper than 60° (`steepNear(x, z, 12) > 60`).
+     */
+    steepNear?(x: number, z: number, r: number): number;
+    /** W06 `relief`: ground (m), slope (deg), regional base (m, low-passed ground under the camera), canyon depth (m). */
+    reliefAt?(x: number, z: number): { ground: number; slope: number; regionalBase: number; canyonDepth: number };
     /** T7 hook (X07-b): break one scatter instance (ScatterColTag rec cx / cz / t / i) as an impact (energy m/s, push LOCAL). */
     breakScatterInstance?(cx: number, cz: number, t: number, i: number, energy: number, push: THREE.Vector3): boolean;
     /** W01: signed distance to the nearest sea (m, > 0 on land, < 0 offshore), its cliffiness, noise-sea flag. */

@@ -166,7 +166,8 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
   }
 
   // ── skirts (hide cracks between neighbouring LODs) ──
-  const skirt = cell * 1.6 + 3;
+  // W06: deeper on tall tiles (a coarse neighbour's edge can sit far below on 6 km slopes)
+  const skirt = cell * 1.6 + 3 + (maxY > minY ? (0.25 * (maxY - minY)) / N : 0);
   const base = V * V;
   const adjCell = (e: number, k: number): number => {
     if (e === 0) return 0 * N + k;
