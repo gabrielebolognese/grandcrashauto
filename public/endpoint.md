@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 269 · 2026-12-16
+Endpoint version: 270 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3844,6 +3844,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v270 · 2026-12-16:** With Settings → Auto-reset on, Becoming a new car within 6 s of a blast no longer fades and respawns it; the countdown now also starts for every way the car blows up (crash, cook-off, missile), not only X.
 
 - **v269 · 2026-12-16:** Fleet and traffic cars now crumple like yours: doors and hoods spring open and swing as they drive on, fast corner hits throw wheels, rear hits rupture tanks that draw a fuel line the flame can chase, and a tanker past 120 dp ruptures and burns. Try: fleet spawn sedan ahead 12, then damage blast ahead 12 r 5 power 6.
 

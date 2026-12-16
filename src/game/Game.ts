@@ -69,6 +69,8 @@ export class Game implements GameActions {
   private simSystems: GameSystem[] = [];
   private errorCounts = new Map<string, number>();
   private autoResetT = -1;
+  /** The player car was a wreck last frame (auto-reset arms on the rising edge). */
+  private wasWreck = false;
   private slowMoT = -1;
   private slowMoScale = CONFIG.game.slowMoScale;
   private slowMoDuration = CONFIG.game.slowMoDuration;
@@ -749,7 +751,28 @@ export class Game implements GameActions {
       }
     }
     this.applyTimeScale();
-    if (this.autoResetT >= 0 && this.state === 'driving' && this.mode === 'car') {
+    this.updateAutoReset(realDt);
+  }
+
+  /**
+   * Setting "auto-reset": the reset comes `autoResetDelay` real seconds after the player car blew up, whatever blew
+   * it up (X, a crash, a cook-off, a missile, a strike): armed on the wreck's rising edge while you drive it.
+   * Cancelled the moment the car is no longer a wreck (Become a fresh car, a rebuild, a manual reset), so it never
+   * fades and respawns a FRESH car 6 s after the old one's blast (T2 ask: G03 leaves the wreck as a fleet twin).
+   */
+  private updateAutoReset(realDt: number): void {
+    const v = this.ctx.vehicle;
+    if (!v.active || !v.state.exploded) {
+      this.wasWreck = false;
+      this.autoResetT = -1;
+      return;
+    }
+    const driving = this.state === 'driving' && this.mode === 'car';
+    if (!this.wasWreck) {
+      this.wasWreck = true;
+      if (driving && this.ctx.settings.values.autoReset) this.autoResetT = CONFIG.game.autoResetDelay;
+    }
+    if (this.autoResetT >= 0 && driving) {
       this.autoResetT -= realDt;
       if (this.autoResetT < 0) this.requestReset();
     }
@@ -959,7 +982,7 @@ export class Game implements GameActions {
     ctx.vehicle.explode(); // vehicle emits 'explosion'
     this.slowMo(CONFIG.game.slowMoScale, CONFIG.game.slowMoDuration);
     ctx.save.update((d) => d.stats.explosions++);
-    this.autoResetT = ctx.settings.values.autoReset ? CONFIG.game.autoResetDelay : -1;
+    // auto-reset arms itself on the wreck's rising edge (updateAutoReset), for every way the car can blow up
   }
 
   requestReset(): void {

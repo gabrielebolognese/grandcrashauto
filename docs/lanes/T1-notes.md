@@ -234,6 +234,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     Shadow substitutes are `markStableShadowMaterial` (skipped); MeshDistanceMaterial passes through (three keeps the
     point light in its properties). Counters matShadow / matAlphaMixed / shadowSubs (perf, tour line). Kill switch
     CONFIG.perf.shadowDepth (off → materialVariants handles three's shared one as a family).
+- **Auto-reset follows the wreck** (ASK-T2-mxq2cnq3, 2026-12-16): `Game.updateAutoReset()` (from updateTimers) arms
+  the setting's countdown on the rising edge of `vehicle.active && state.exploded` while driving the car (every way the
+  car blows up: X, crash, cook-off, missiles, strikes; explodeOrReset no longer arms it) and clears it the moment the
+  car is not a wreck (Become a fresh car keeps mode 'car' so setMode never cleared it → the fresh car got faded +
+  respawned 6 s after the old blast). Still real time, still only counts in driving + car mode.
 
 ## Gotchas
 - D01 partial restores: `ctx.damage.restoreAll({ near, radius })` (S07 `chains reset`) emit `damage.restored` with
