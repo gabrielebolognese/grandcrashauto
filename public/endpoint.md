@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 341 · 2026-12-16
+Endpoint version: 342 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4697,6 +4697,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v342 · 2026-12-16:** The Mine dropper (weapon wheel / WEAPON chip) now shows ⏬ instead of the barrel icon. Pick it in any car: a hatch box folds out of the bumper; hold FIRE to lay a trail of mines, ALT sets them off.
 
 - **v341 · 2026-12-16:** Sticky bombs, C4 and timed bombs now stick to pedestrians: they bolt screaming while the crowd scatters, and the charge rides their body through the blast flight (walkers set mines off too). Try: ragdoll here 30 25; ragdoll bomb 4 timed
 

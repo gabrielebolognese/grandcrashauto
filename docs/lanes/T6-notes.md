@@ -291,6 +291,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Audio: marked T6 hook (D03) in `src/audio/Audio.ts` (rumble on fall, thud on the stump drop, bigBoom on landing,
     meteorBoom for the sonic boom; buildings are voiced by D02's events).
 
+- **V08 vehicle weapon mounts** (slices A + B, landed v336 / v340 from ASK-T7-mxq2ki9i) `src/features/mounts/` →
+  `ctx.features.mounts` (IMounts in `types.ts`: loadout / armoured / preset / set / clear / mountsFor; events
+  `mounts.changed|mineDropped|plough|spikes`). Slot postCamera order 8 (after X01 0, X02 6, X04 7).
+  - `MountPoints.ts`: `frameFromDef` (recipe profile × GenVisual.scale; V03 custom builds: the first collider = cab roof;
+    `VehicleDef.mounts` overrides) / `frameFromVisual` (hero cars: part bounds hood/trunk/doorL + 16 centreline rays,
+    once per visual; skips wheels and X02's rack by name) → `MountFrame` (roof, hood 0.35 × hood length ahead of the
+    cowl, rear bumper top, front bumper, greenhouse stations for armour).
+  - `geometry.ts` (merged vertex-coloured pieces + `aPaint`; `prismX` convex prism helper shared by the plough mesh and
+    collider), `Hardware.ts` (immediate-mode instancing: one InstancedMesh per piece kind, top-level, noOriginShift,
+    matrices = vehicle root × piece every frame; instanceColor = paint mixed by aPaint; armour = per-vehicle Mesh),
+    `Mounts.ts` (loadout per vehicle key = defId or 'car', saved in `save.feature('mounts')` with the car's pre-V08 X01
+    list `prevIds`; the mounted weapons become X01's 'car' loadout; X01 car host `gunL/gunR` moved onto the hood barrels
+    (else the turret), turret mounts `tur.L/R` (store 'minigun'), chute mount `drop` (store 'mineDropper'); bolt-on drop
+    + ratchet + clank + sparks; blown off as hot D01 debris on explode, re-bolted on R), `sound.ts`, `agent.ts`
+    (`mount …`, bookmark part), `index.ts` (Codex V08, god items Weapons ▸ Vehicle mounts), endpoint `V08.md`.
+  - Weapons: roof pod = X02's rack (carHoming / carSalvo / bunkerBuster), turret = X01 minigun (180°/s toward X01's
+    aimPoint; auto = nearest target every 0.2 s via `weapons.targets`, `aimAt(target)` while FIRE is held), hood guns =
+    X01 mg (barrels recoil on `weaponFired` mount gunL/gunR), rear = V08's own X01 weapon `mineDropper` (auto 2.5 Hz,
+    custom fire → `explosives.dropMine(chute, carVel × 0.9 − fwd × 3 − up × 1.5)`, ALT → `detonate('mine')`; picking it
+    folds the dropper out of ANY car's bumper).
+  - Passive: plough = convex-hull collider on the chassis (density 0, friction 0.05 Min, groups PLAYER vs
+    PROP|PARKED|DEBRIS, contact events) + launch assist (Δv up = 0.34 × closing ≤ 14, somersault spin about our left
+    axis, D01 impact × 1.8, slow-mo 0.35 + bigMoment ≥ 18 m/s); spikes / hub spikes = our chassis contacts with a fleet
+    collider → nearest wheel within reach → NEW `FleetVehicle.burstTyre(wi, gripK, kick)` (flatMask, restored by
+    repair) + D01 bullet 60 dp; armour = NEW `PlayerVehicle.setArmour(on, {mass, hpK, glassMin})` (mass in
+    applyMassProps, zoneScale × hpK, D01 glass needs ≥ glassMin, `Damage` contact glass only for huge hits via
+    `DamageHost.glassArmoured`).
+
 ## Gotchas
 - Fleet hide masks live in a Float32 state: `-1 >>> 1` rounds to 2^31 and hides NOTHING in the shader (RigidRigs had
   it); "hide everything" = `0xffff`. Negative = show only those bits.
@@ -338,6 +366,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (always compiled, `uSplitSide` 0): don't add a material to the car without `patchSplit` or the split shows it whole.
 - V05: hero part meshes sit UNROTATED at home (recentred geometry): Panels / crumple rely on root space = local + home.
 
+- three r187: `vColor` is a **vec4** in every built-in shader (color_pars_vertex). An onBeforeCompile replacing
+  `#include <color_vertex>` must write `vColor = vec4(1.0); vColor.rgb *= color;` (V08 shipped vec3 in v336: the
+  hardware never compiled; fixed v340).
+- X01's car host is ONE cached object: features move its mount locals in place (X02 pods, V08 guns) and may push / splice
+  their own mounts (V08 `tur.L/R`, `drop` with `store`); a `store` mount makes that weapon fire only from there.
+
 ## Decisions
 - "ahead" for agent commands = the controlled thing (walker / plane / car) else the camera, flattened.
 - `damage blast at X Z` uses ABSOLUTE coordinates.
@@ -347,6 +381,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   chunk from the hit position).
 
 ## Follow-ups
+- **V08 slice C (its queue item)**: AI equip (`mounts.equip(handle, preset)` for fleet vehicles: Hardware already takes
+  several carriers, needs a carrier = FleetVehicle pose (interpolated position/quaternion) + an X01 'ai' host and
+  `fireFrom`, for R06 police / chaos chases), the garage Weapons tab with a 3D preview (S04 / src/ui/garage), the truck
+  trailer "deck" slot, front spikes impaling props (2 s), plough self-damage × 0.3 routed into V05's front zone (now 0).
+  NOTHING of V08 was seen in a browser: the one smoke run (`--params "fleet=mount preset wasteland;…"`) starved on a
+  saturated machine before the first screenshot (no V08 errors logged). First live look: `car; mount preset sentinel`
+  (bolt-on drop, turret sweep), `mount preset wasteland; weapon mineDropper; gas 6; trigger 3` (hatch + mine trail),
+  `teleport highway; mount preset wasteland; fleet spawn sedan x6 ahead 60; gas 6; turbo 3` (plough launches: tune
+  `CONFIG.features.mounts.plough.launchK / launchMax`, the wedge height `PLOUGH_RISE`), `mount set armour on` on the
+  garage car and on `become fleet.bus` (plate placement from the measured frame), hood-gun muzzle positions vs tracers.
 - V05 (seen only through the one smoke run: boot + leak + split + blast command, X, R → no errors): tune live in ?debug
   `CONFIG.vehicle.damage2` / `fuel` / `features.fleet` (hinge wind / turbulence, crumple, split thresholds). T2 may
   use `vehicle.state.hoodOpen` in the hood camera. V04 can call `FleetVehicle.crush()` / `PlayerVehicle.crushRoof()`.

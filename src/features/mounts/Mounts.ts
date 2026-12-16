@@ -162,7 +162,7 @@ export class Mounts implements FeatureSystem, IMounts {
     this.w = w;
     if (!weaponDef('mineDropper')) {
       const def: WeaponDef = {
-        id: 'mineDropper', name: 'Mine dropper', icon: '🛢️', hosts: ['car', 'truck'], category: 'explosive',
+        id: 'mineDropper', name: 'Mine dropper', icon: '⏬', hosts: ['car', 'truck'], category: 'explosive',
         fire: { mode: 'auto', rate: 2.5, spreadRad: 0 },
         alt: 'detonate', mag: 20, reloadS: 2,
         // never flies itself (custom): X04's mine weapon is what lands on the road
