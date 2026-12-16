@@ -54,14 +54,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   another lane's look: it may already be in flight. Static checks are ONE command now (HEALTH-62):
   `node scripts/health.mjs --static --since <previous health run's main hash>` (endpoint version chain, §13 vs
   fragments, every registerAgentCommand name/alias in endpoint.md or a fragment, per-feature Codex/command/fragment,
-  feature CSS scoping, duplicate `@keyframes`, shared-file removed lines, new backdrop-filter / light constructors).
-  It is the seed of Z11's `scripts/health.mjs` (`--quick/--full` steps still to build). Last runs: HEALTH-103 =
-  smoked main 76d69e9 (v118), static through 938a610 (v122); HEALTH-148 = smoked 6049f54 (v163), static through
-  867b188 (v165); next run: `--since 867b188`. A feature with an explicit `ids: []` is a host service (S01's
-  `structures`): health.mjs only asks it for a command / state. Lands keep arriving during a run: commit, `git rebase
-  main`, re-run `--static --since <smoked hash>` + typecheck before writing the log entry. Cross-lane hook audit
-  (which commit edited another terminal's dirs, marked or not): map landed.log hashes → lane, `git show --name-only`
-  per commit vs the SPEC-PART4 §3 dirs (an ad-hoc node script, ~60 lines; Z11's `scripts/ownership.mjs` is still to build). No lane writes scenarios any more (build-don't-test): the
+  feature CSS scoping, duplicate `@keyframes`, shared-file removed lines, new backdrop-filter / light constructors,
+  since HEALTH-224 also: any command name / alias registered twice = FAIL (a boot-overlay error on every load; core
+  fallbacks replaced with `override: true` are fine) and the cross-lane lint `scripts/ownership.mjs --since <rev>
+  [--all|--json]` (lane = land footer / landed.log / the lane/Tn branch for unlanded commits; a file belongs to the
+  lane that CREATED it, else feature folder creator, biome def BNN, §3 dirs; WARN = unmarked or > 30 lines).
+  It is the seed of Z11's `scripts/health.mjs` (`--quick/--full` steps still to build). Last runs: HEALTH-148 =
+  smoked 6049f54 (v163), static through 867b188 (v165); HEALTH-224 = smoked 6eb8534 (v240), static through e69eb53
+  (v247); next run: `--since e69eb53`. A feature with an explicit `ids: []` is a host service: health.mjs only asks it
+  for a command / state. Lands keep arriving during a run: commit, `git rebase main`, re-run `--static --since <smoked
+  hash>` + typecheck before writing the log entry, AND re-check any fix of another lane's file against the new
+  lands (HEALTH-224: T4 resolved the `titan` duplicate its own way in v243 while T1 was fixing it in T3's file; the
+  T1 edit was dropped). No lane writes scenarios any more (build-don't-test): the
   "existing scenarios" of a health task are checked statically. The director's WITNESS take (F03) only rolls on
   medium+ with a bystander near: phone smoke frames may show it (9:16 window, REC / 4K captions) — not a bug.
   HEALTH-62: F03's shot label sat under the EXPLODE / RESET button (T1 hook in director.css: bottom-left);
@@ -265,7 +269,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   double-pass). All asks answered: T5 (v223-v230), T7, T8 (v173), T4 (v201); T2 adopted the holdCover hooks (v202).
   Since then: `origin.warm()` at boot (cold first shift), tour parser reads the core `registry` dump (G03 changed the
   `become` listing: that run had 0 playables = no Become actions), culprit totals by kind. Asked T6 (damage shift
-  listener 0.9–2.7 ms, top in 4/5 shifts), T3 (duplicate 'titan' alias = boot overlay).
+  listener 0.9–2.7 ms, top in 4/5 shifts), T3 (duplicate 'titan' = boot overlay; resolved by T4 in v243: B16 verbs moved to 'titans', so that ask is moot).
   Next: re-run `node scripts/perf/hitch-tour.mjs --gpu` when the machine is calm (HEALTH run; ideally the 5999 preview
   idle): the PASS verdict can't be judged under that contention. Remaining alloc top: three uniform setters ~1.7 MB/s
   (boxed doubles per draw: fewer draws / material switches), traffic ~1.3 MB/s on that run (T5 measured ~40 kB/s:

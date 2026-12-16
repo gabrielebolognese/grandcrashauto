@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 248 · 2026-12-16
+Endpoint version: 249 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1875,7 +1875,7 @@ Y burst. Phone: stick + drag look, FIRE, ▲ UP, BOOST, SLAM, BLINK, ▼ DOWN, P
 
 | Command | Effect |
 |---|---|
-| `hero` | become Kestrel right here (from a plane: above it, 30 % of its speed) |
+| `hero` (alias `kestrel`) | become Kestrel right here (from a plane: above it, 30 % of its speed) |
 | `hero at downtown agl 600` · `hero at 1200 -800 agl 300` | teleport as the hero (G02 warp), hovering N m up (no agl = standing) |
 | `hero fly n` · `hero fly 135 speed 300` · `hero fly e agl 20` | autopilot on a heading (n/e/s/w or degrees, 0 = north), m/s, hold N m above the ground |
 | `hero fly to park speed 420` · `hero fly to 1200 -800` | fly to a place (or absolute X Z) and hover above it; the camera rides behind (> 200 m/s: a launch crack). Steering with the keys / stick takes over |
@@ -2154,11 +2154,11 @@ camera = a slow-motion beat and a callout ("✂ LEFT WINGTIP OFF", "💥 SPLASH 
 
 | Command | Effect |
 |---|---|
-| `jetweapons setup [viper\|hammerhead\|wraith]` | the demo: your jet (default Hammerhead) 600 m behind an airliner 1,500 m up, a second airliner 3 km ahead |
+| `jetweapons setup [viper\|hammerhead\|wraith]` (alias `jw`) | the demo: your jet (default Hammerhead) 600 m behind an airliner 1,500 m up, a second airliner 3 km ahead |
 | `weapon cannon` · `weapon aam` · `weapon rockets` · `weapon bomb` | pick a jet weapon (`cannon` = this jet's own gun; prefixes and `missile`, `rockets`, `cluster`, `guided` work) |
 | `trigger 2` · `trigger alt 1.2` then `trigger tap` | hold the cannon 2 s · lock a heat-seeker, then launch |
-| `planedamage engine2 40` · `planedamage wingL3 100%` · `planedamage list` | damage one part of the plane you fly (amount = points, or `%` of the part's HP; `damage engine2 40` works too). Jumbo engine HP 140, airliner 100, jets 80 |
-| `weapon clusterBomb; trigger tap` · `bombcam` | drop a cluster bomb, ride it down (`bombcam off` = back) |
+| `planedamage engine2 40` · `planedamage wingL3 100%` · `planedamage list` | damage one part of the plane you fly (amount = points, or `%` of the part's HP; `damage engine2 40` works too; aliases `hurt`, `pdamage`). Jumbo engine HP 140, airliner 100, jets 80 |
+| `weapon clusterBomb; trigger tap` · `bombcam` | drop a cluster bomb, ride it down (`bombcam off` = back; alias `bomb-cam`) |
 | `flares` · `flares wings` | a flare burst · ANGEL WINGS (any plane you fly; ignores the cooldown) |
 | `jetweapons incoming [n] [m]` | film helper: n (1–4) heat-seekers fired at you from m metres behind (default 1800) — then `flares` |
 | `jetweapons info` | gunsight state: target, range, pip on the cross, heat, live flares, missiles inbound |
@@ -2408,7 +2408,7 @@ racing out through the road's lines, and the B23 bass drop (`drop`) ripples the 
 ground grid. The shoulders did not move, so T4's laser fences still stand 3.5 m off them.
 
 Commands:
-- `roadstyle` → the style of the road under the car (neon: its colour district, pulse speed, tyre surface), the styles
+- `roadstyle` (alias `roadstyles`) → the style of the road under the car (neon: its colour district, pulse speed, tyre surface), the styles
   routed around you with distance / compass bearing, and the nearest biome of every other style.
 - `drive style neon [speed N [kmh]]` → the car on the nearest neon road, middle lane, rolling at N m/s (default 30).
   Within 8 km: straight onto it behind a fade. Further away (the usual case: the realm is far south), it finds the
@@ -3337,7 +3337,7 @@ launch kicks the car's nose up, flashes and smokes out of the tube and the backb
 | `trigger tap` | Homing: one missile (`trigger tap 4` = the whole rack) · Salvo: the full 8-rocket ripple · Buster: launch |
 | `rearlaunch` | Homing locks the nearest thing within 1.5 km BEHIND your car and fires one missile backward (the loop) |
 | `bustercam on` · `bustercam off` | the automatic MISSILE CAM on the buster's dive |
-| `carmissiles setup` | the Codex demo: 90 km/h, Homing up, three tanker rigs ahead (do `car; teleport highway; wait 3` first) |
+| `carmissiles setup` (aliases `cm`, `missiletruck`) | the Codex demo: 90 km/h, Homing up, three tanker rigs ahead (do `car; teleport highway; wait 3` first) |
 | `carmissiles info` | rack (deploy, roof), ammo, the mark, logs of the last salvo / buster / rear launch |
 
 `gca.json().features.carmissiles` = `{ rack, current, ammo, inFlight, mark, lockInFlight, busterCam, salvo { fired,
@@ -3488,6 +3488,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v249 · 2026-12-16:** Integration health check: desktop + phone smoke clean apart from a duplicate 'titan' command (fixed upstream in v243), 7 command aliases added to the endpoint docs (kestrel, jw, pdamage, bomb-cam, roadstyles, cm, missiletruck). The health script now catches duplicate command names and unmarked cross-lane edits without a browser.
 
 - **v248 · 2026-12-16:** God menu → Weapons → Car loadout has a new 'Car missiles + MG' preset (Homing, Salvo, Bunker Buster, MG); 'Explosives' now includes the car missiles too.
 

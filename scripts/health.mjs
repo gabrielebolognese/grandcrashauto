@@ -7,9 +7,11 @@
  * Checks (exit 1 when one FAILs; WARN lines are drift to note in docs/part4/HEALTH-LOG.md):
  *  - endpoint: "Endpoint version" = changelog head, v1..vN contiguous + newest first, §13 block = the fragments
  *    (public/endpoint/features/*.md, sorted, as land.mjs compiles them)
- *  - commands: every registerAgentCommand name / alias in src (not _template) appears in public/endpoint.md
+ *  - commands: every registerAgentCommand name / alias in src (not _template) appears in public/endpoint.md; no name or
+ *    alias registered twice (a duplicate is a boot error on every load)
  *  - registry: every src/features/<name> has ids, a Codex entry, an agent command or state, a fragment per id
- *  - since <rev>: shared files add-only (removed lines listed), new backdrop-filter, runtime lights, feature CSS
+ *  - since <rev>: shared files add-only (removed lines listed), new backdrop-filter, runtime lights, cross-lane edits
+ *    = marked hooks ≤ 30 lines (scripts/ownership.mjs), feature CSS
  *    selectors without the feature's prefix, duplicate @keyframes names (whole tree)
  * The smoke run (one per task) stays separate: node scripts/smoke.mjs --tag T1-healthN --mobile --seconds 3
  */
@@ -70,23 +72,51 @@ console.log('commands');
 const src = walk(join(root, 'src'), /\.tsx?$/).filter((p) => !p.includes('_template'));
 const texts = src.map((p) => [rel(p), readFileSync(p, 'utf8')]);
 const names = new Map();
+// a name registered twice (command or alias, any feature) = a boot error on every load (registry.ts), unless a
+// feature replaces core's fallback (src/game/coreCommands.ts) with `override: true`
+const cmdDupes = [];
+const CORE_CMDS = 'src/game/coreCommands.ts';
+const put = (n, f, override) => {
+  const prev = names.get(n);
+  const coreSwap = prev && (prev.f.startsWith(CORE_CMDS) ? override : f.startsWith(CORE_CMDS) && prev.override);
+  if (prev && !coreSwap && !f.includes('featureTest') && !prev.f.includes('featureTest')) cmdDupes.push(`"${n}": ${prev.f} and ${f}`);
+  if (!prev || !f.startsWith(CORE_CMDS)) names.set(n, { f, override });
+};
+// end of a call's argument list (strings and comments skipped): the aliases / override of THIS call only
+const callEnd = (s, i) => {
+  let depth = 1;
+  let q = null;
+  for (; i < s.length; i++) {
+    const c = s[i];
+    if (q) {
+      if (c === '\\') i++;
+      else if (c === q) q = null;
+    } else if (c === '"' || c === "'" || c === '`') q = c;
+    else if (c === '/' && s[i + 1] === '/') i = s.indexOf('\n', i) < 0 ? s.length : s.indexOf('\n', i);
+    else if (c === '/' && s[i + 1] === '*') i = s.indexOf('*/', i + 2) < 0 ? s.length : s.indexOf('*/', i + 2) + 1;
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return i;
+  }
+  return s.length;
+};
 for (const [f, s] of texts) {
   const consts = new Map([...s.matchAll(/const\s+([A-Z_]+)\s*=\s*['"]([^'"]+)['"]/g)].map((m) => [m[1], m[2]]));
   for (const m of s.matchAll(/registerAgentCommand\(\s*(?:(['"`])([^'"`]+)\1|([A-Z_]+)\s*,)/g)) {
     const n = m[2] ?? consts.get(m[3]);
-    if (n) names.set(n, f);
-    // aliases of THIS call: look until the next registerAgentCommand
-    const rest = s.slice(m.index + 10);
-    const end = rest.indexOf('registerAgentCommand(');
-    const a = /aliases:\s*\[([^\]]*)\]/.exec(end >= 0 ? rest.slice(0, end) : rest);
-    if (a) for (const x of a[1].matchAll(/(['"`])([^'"`]+)\1/g)) names.set(x[2], f + ' (alias)');
+    const open = m.index + 'registerAgentCommand('.length;
+    const call = s.slice(open, callEnd(s, open));
+    const override = /\boverride:\s*true\b/.test(call);
+    if (n) put(n, f, override);
+    const a = /aliases:\s*\[([^\]]*)\]/.exec(call);
+    if (a) for (const x of a[1].matchAll(/(['"`])([^'"`]+)\1/g)) put(x[2], f + ' (alias)', override);
   }
 }
+for (const d of cmdDupes) fail(`command name registered twice (boot error on every load): ${d}`);
 const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const docs = ep + '\n' + body; // fragments count: land.mjs compiles them into §13
-const undoc = [...names].filter(([n, f]) => !f.includes('featureTest') && !new RegExp('(^|[^\\w.-])' + esc(n) + '([^\\w-]|$)', 'm').test(docs));
+const undoc = [...names].filter(([n, { f }]) => !f.includes('featureTest') && !new RegExp('(^|[^\\w.-])' + esc(n) + '([^\\w-]|$)', 'm').test(docs));
 if (!undoc.length) ok(`${names.size} registered command names / aliases all in endpoint.md`);
-else for (const [n, f] of undoc) fail(`command "${n}" (${f}) is not in endpoint.md`);
+else for (const [n, { f }] of undoc) fail(`command "${n}" (${f}) is not in endpoint.md`);
 
 // ── registry (per feature folder) ──
 console.log('registry');
@@ -135,7 +165,7 @@ if (since) {
   if (!removed.length) ok('shared files add-only');
   else warn(`shared files: ${removed.length} removed/changed lines (check they only widen):\n        ` + removed.slice(0, 12).map((l) => l.slice(0, 140)).join('\n        '));
   const added = git(['diff', '-U0', `${since}..HEAD`, '--', 'src']).split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++'));
-  const bf = added.filter((l) => /backdrop-filter\s*:/.test(l));
+  const bf = added.filter((l) => /backdrop-filter\s*:/.test(l) && !/^\+\s*(\/\/|\/\*|\*)/.test(l) && !/backdrop-filter\s*:\s*none/.test(l));
   if (bf.length) warn(`new backdrop-filter (over the canvas = GPU read-back):\n        ${bf.slice(0, 6).join('\n        ')}`);
   else ok('no new backdrop-filter');
   const lights = added.filter((l) => /new (THREE\.)?(PointLight|SpotLight|DirectionalLight|HemisphereLight|AmbientLight|RectAreaLight)\(/.test(l));
@@ -143,6 +173,13 @@ if (since) {
   else ok('no new light constructors');
   const files = git(['diff', '--name-only', `${since}..HEAD`]).split('\n').filter(Boolean);
   console.log(`  info  ${files.length} files changed, ${git(['rev-list', '--count', `${since}..HEAD`]).trim()} commits`);
+  // cross-lane edits (scripts/ownership.mjs): every edit in another lane's file must be a marked hook, ≤ 30 lines
+  const own = spawnSync(process.execPath, [join(root, 'scripts/ownership.mjs'), '--since', since], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 });
+  const ol = (own.stdout || '').trim().split('\n');
+  const ow = ol.filter((l) => l.trimStart().startsWith('WARN'));
+  if (own.status !== 0) warn(`ownership lint failed: ${(own.stderr || '').trim().split('\n')[0]}`);
+  else if (ow.length) warn(`${ol[0]}\n        ${ow.map((l) => l.trim().replace(/^WARN\s+/, '')).join('\n        ')}`);
+  else ok(ol[0].replace(/^ownership /, 'ownership ') + ' (all marked hooks, ≤ 30 lines)');
 }
 
 console.log(fails ? `\n${fails} FAIL` : '\nstatic checks: no FAIL');

@@ -17,6 +17,46 @@ Entry format:
 GREEN = nothing to do. YELLOW = works, but a budget or doc drifts (noted under Watch). RED = broken (fixed or
 reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-part-4, desktop medium: 115 calls,
 383k triangles, 197 bodies, 177 MB, 64 programs). Rule: one smoke run per health task (desktop + `--mobile`).
+Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
+`scripts/ownership.mjs`, the cross-lane edit lint).
+
+## 2026-12-16 11:20 UTC · HEALTH-224 · main 6eb8534 (endpoint v240) · YELLOW
+Lands since HEALTH-148 (82, v166–v247): B23 neon realm ×8 + B16 titan trees ×3 + wonders streaming (T4), V03 trucks
+×5 + D03 structural collapse ×5 + invincible shield + burnt-out wrecks (T6), H01 Kestrel the ki hero ×4 + H05 puppet
+strings ×2 + crowd alloc fixes ×2 + falling-giant audio (T8), P03 jet weapons ×4 + planes keep their damage + weapon
+card + smoother teleports (T7), G02 teleport ×3 + bookmarks + G03 Become ×2 + G04 spawn ×4 + corkscrew + arrivals
+(T2), B01 Lake City ×2 + O01 water ×4 + W04 giant horizon ×6 + W04-b ×2 (T3), neon roads / traffic, birds, airport /
+teleport / traffic smoothing ×4 (T5), Z02-b ×2 (T1), GAME_OVERVIEW (T0). v241–v247 (incl. X02 car missiles, T7)
+landed during the run: statically checked + typecheck, not smoked.
+- Checks: typecheck ok (v247 too) · build ok (smoke build) · smoke desktop ok · smoke phone ok · page errors 0 ·
+  console errors: only the overlay one + SwiftShader ReadPixels warnings · error overlay FAIL on v240:
+  `[registry] duplicate agent command "titan" from "titans" and "giants"` on every load (on phones the red box covers
+  EXPLODE in ?debug) · car reset ok on both (`exploded: false`, back at spawn) · endpoint ok (v247 = changelog head,
+  v1–v247 contiguous, §13 = the 57 fragments, every command name / alias documented after this run's fixes) · registry
+  ok (43 features: ids, Codex, command / state, fragments) · shared files add-only (6 changed lines, all widen: W04
+  `ring.outerRings`, O01 `lake.maxLevel`, highways build budget split, G03 `backToCar(opts?)` / `spawnAir(…, opts?)`) ·
+  CSS scoped, 87 `@keyframes` unique, no new backdrop-filter (the hit was a comment: health.mjs skips comments now),
+  no runtime lights · ownership: 21 cross-lane code edits, all marked hooks ≤ 30 lines (T4's biome files under
+  src/terrain are T4's own, §3) · floating origin: the new features (neon, titans, trucks, collapse, hero, puppet
+  planes, jet weapons, animals, spawn, bookmarks, water) handle `originShift` or keep ABSOLUTE positions (spot-read:
+  jet weapons shifts pip / lock / flares / bombs / CCIP) · no new scenario files (build-don't-test) · `alerts.md`
+  still does not exist (nothing to handle).
+- Perf desktop: 149 calls (+34 vs baseline; HEALTH-148: 152) · 531k tris (+39 %; 531k) · 289 bodies (+92; 282) ·
+  233 MB (+56; 240) · 89 programs (+25; 82). Phone: 145 calls (139; budget 150) · 473k tris (445k; budget 300k) ·
+  290 bodies (276) · 245 MB (228) · 87 programs (82). Load 36 s desktop / 17 s phone (36 / 21 s).
+- Broke: (1) duplicate `titan`: B16's `titan` command (T4, v225) × W04's `giant` alias `titan` (T3, v212) = boot
+  overlay error on every load for ~75 min; only lane smokes saw it (lands no longer smoke). (2) 7 command aliases in
+  no endpoint doc: `kestrel` (H01, T8), `jw` / `pdamage` / `bomb-cam` (P03, T7), `roadstyles` (R02, T5), `cm` /
+  `missiletruck` (X02, T7, v245).
+- Action: (1) fixed upstream DURING the run: T4 moved every titan verb under `titans` in v243 and B16.md documents
+  `titan` = W04's alias of `giant` (this run's own giants edit was dropped again; T3 told its two queued asks are
+  moot). health.mjs now FAILs on any command name / alias registered twice, statically (core fallbacks replaced with
+  `override: true` are fine): checked against v240, it names both files. (2) aliases added to the command rows of
+  H01.md / P03.md / R02.md / X02.md (one cell each). New: `scripts/ownership.mjs` (Z11's cross-lane lint, run by health.mjs).
+- Watch: phone draw calls 145 of 150: the next feature visible from the city start breaks the budget (Z03 attributes
+  with `perf.drawOwners()`, Z07) · phone triangles 473k (+28k; 300k) · programs +7 on both (neon, titans, jet weapons,
+  hero, trucks: Z02 warm-up must compile them behind the loading bar) · phone heap 245 MB (+17) · duplicate key
+  bindings / slots / feature ids are still browser-only checks (smoke overlay): consider a static pass like commands.
 
 ## 2026-12-16 09:25 UTC · HEALTH-148 · main 6049f54 (endpoint v163) · YELLOW
 Lands since HEALTH-103 (43, v123–v165): S01 wonders ×5 (arch, pyramids / sentinels / monoliths, tether + ring walls,
