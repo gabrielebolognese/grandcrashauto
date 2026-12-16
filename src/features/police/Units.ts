@@ -102,6 +102,7 @@ export interface SpawnSpot {
 export class Units {
   readonly list: Unit[] = [];
   private step = 0;
+  private frame = 0;
   private spot: SpawnSpot = { x: 0, y: 0, z: 0, yaw: 0, nav: null };
   private spotNav = new RoadFollower();
   private rankBuf: Unit[] = [];
@@ -137,7 +138,7 @@ export class Units {
    * A spot on the road network in a ring [minR, maxR] around ABSOLUTE (cx, cz), facing the goal (gx, gz), ≤ 440 m from
    * you (the ground colliders stream within 450 m) and, if it can, out of view. null = nowhere.
    */
-  findSpot(cx: number, cz: number, minR: number, maxR: number, gx: number, gz: number, behind: boolean): SpawnSpot | null {
+  findSpot(cx: number, cz: number, minR: number, maxR: number, gx: number, gz: number, behind: boolean, maxFromYou = 440): SpawnSpot | null {
     const ctx = this.ctx;
     const off = ctx.origin.offset;
     const net = this.net;
@@ -162,7 +163,7 @@ export class Units {
       } else if (net && t < 12) continue;
       const dpx = x - px, dpz = z - pz;
       const dp = Math.sqrt(dpx * dpx + dpz * dpz);
-      if (dp > 440 || dp < Math.min(minR, 120) * 0.6) continue;
+      if (dp > maxFromYou || dp < Math.min(minR, 120) * 0.6) continue;
       const lx = x - off.x, lz = z - off.z;
       if (ctx.world.isDeepWater(lx, lz)) continue;
       if (!onRoad) {
@@ -308,7 +309,7 @@ export class Units {
       }
     }
     if (anyLos) this.lastSeen = time;
-    if (++this.step % 15 === 0) this.rank();
+    if (++this.frame % 15 === 0) this.rank();
     this.sirens(dt);
   }
 
@@ -382,7 +383,7 @@ export class Units {
       if (v.frozen) {
         if (v.awaitGround) continue;
         v.setAi('cruise', u.want); // thaw: setAi wakes it
-      }
+      } else if (u.want > 0.5 && v.body.isSleeping()) v.body.wakeUp();
       if ((this.step + i * 3) % 6 === 0) this.retarget(u, heat);
       // heading to the aim point
       const dx = u.tx - off.x - v.position.x, dz = u.tz - off.z - v.position.z;

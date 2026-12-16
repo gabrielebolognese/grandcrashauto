@@ -4,7 +4,10 @@ import type { FeatureSystem } from '../../game/features';
 import { POLICE, type PoliceMode } from './config';
 import { POLICE_DEFS } from './defs';
 import { Heat } from './Heat';
+import { Chopper } from './Chopper';
+import { Emergency } from './Emergency';
 import { Hud } from './Hud';
+import { Roadblocks } from './Roadblock';
 import type { PoliceApi, PoliceUnitInfo } from './types';
 import { Units, type PlayerInfo, type Unit, type UnitKind } from './Units';
 
@@ -17,6 +20,16 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
   readonly heatS: Heat;
   readonly P: PlayerInfo = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, 1), speed: 0, flying: false };
   readonly squad: Units;
+  readonly blocks: Roadblocks;
+  readonly rescue: Emergency;
+  heli: Chopper | null = null;
+  news: Chopper | null = null;
+  /** News chopper interest (s left) and its story point (ABSOLUTE; NaN = follow you). */
+  newsT = 0;
+  private storyX = NaN;
+  private storyZ = NaN;
+  private story = new THREE.Vector3();
+  private cam = { position: new THREE.Vector3(), target: new THREE.Vector3() };
   protected hud = new Hud();
   protected offs: (() => void)[] = [];
   time = 0;
@@ -31,11 +44,20 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
     this.heatS.mode = m === 'off' || m === 'max' ? m : 'on';
     this.squad = new Units(ctx, this.P);
     this.squad.onDeath = (u) => this.onUnitDeath(u);
+    this.blocks = new Roadblocks(ctx, this.P, this.squad);
+    this.blocks.onSmash = () => this.heatS.add(0.5);
+    this.rescue = new Emergency(ctx, this.P, this.squad);
   }
 
   init(): void {
     const ctx = this.ctx;
     for (const d of POLICE_DEFS) ctx.fleet?.registerDef(d);
+    this.blocks.init();
+    this.rescue.init();
+    this.heli = new Chopper(ctx, 'police', this.P);
+    this.heli.onDown = () => this.heatS.add(POLICE.heat.policeKill);
+    this.news = new Chopper(ctx, 'news', this.P);
+    this.news.onDown = () => this.heatS.add(1);
     const ev = ctx.events;
     this.offs.push(
       ev.on('impact', (e) => {
@@ -54,11 +76,28 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
       ev.on('blast', (e) => {
         if (e.tier === 'huge' || e.tier === 'nuke') {
           if (!this.tallyLive) this.heatS.add(POLICE.heat.blastHuge);
+          if (POLICE.mode !== 'off') this.rescue.auto(e.position);
         } else if (e.tier === 'medium' && !this.tallyLive) this.heatS.add(POLICE.heat.blastMedium);
       }),
       ev.on('damageTally', (e) => {
         this.lastTally = this.time;
         this.heatS.tally(e.delta);
+      }),
+      ev.on('planeImpact', (e) => {
+        if (e.replay || POLICE.mode === 'off') return;
+        if (e.outcome === 'groundCrash' || e.outcome === 'building') this.rescue.auto(e.position);
+      }),
+      ev.on('traffic.crash', (e) => {
+        if (e.size >= 6 && POLICE.mode !== 'off') this.rescue.auto(e.position);
+      }),
+      ev.on('police.emergencyDispatched', (e) => {
+        if (!this.lowTier) this.newsAt(e.position, 90);
+      }),
+      ev.on('originShift', (e) => {
+        // LOCAL caches: the velocity estimate's last position, the searchlight's lagged aim
+        this.prevPos.sub(e.delta);
+        const h = this.heli;
+        if (h && h.aim.lengthSq() > 0) h.aim.sub(e.delta);
       }),
       ev.on('carReset', (e) => {
         this.squad.clearNear(e.position, POLICE.units.resetClear);
@@ -68,6 +107,46 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
 
   private get tallyLive(): boolean {
     return this.time - this.lastTally < 12;
+  }
+
+  /** Phones / low quality: no helicopters on their own (commands still call them). */
+  get lowTier(): boolean {
+    return this.ctx.quality.isMobile || this.ctx.quality.level === 'low';
+  }
+
+  /** News chopper on a story (LOCAL point; null = you) for s seconds. */
+  newsAt(p: THREE.Vector3 | null, s: number): void {
+    const off = this.ctx.origin.offset;
+    this.storyX = p ? p.x + off.x : NaN;
+    this.storyZ = p ? p.z + off.z : NaN;
+    this.newsT = Math.max(this.newsT, s);
+    this.news?.call();
+  }
+
+  private choppers(dt: number): void {
+    const level = this.heatS.level;
+    const heli = this.heli, news = this.news;
+    if (heli) {
+      const want = !this.lowTier && level > 0 && level >= (this.P.flying ? 2 : POLICE.heli.heat);
+      if (want) heli.call();
+      else heli.dismiss();
+      heli.update(dt, this.P.pos, this.time);
+    }
+    if (news) {
+      if (level >= 3 && !this.lowTier) {
+        this.newsT = Math.max(this.newsT, 30);
+        if (this.storyX === this.storyX && this.newsT < 31) this.storyX = this.storyZ = NaN;
+        news.call();
+      }
+      if (this.newsT > 0) {
+        this.newsT -= dt;
+        if (this.newsT <= 0) news.dismiss();
+      }
+      const off = this.ctx.origin.offset;
+      if (this.storyX === this.storyX) this.story.set(this.storyX - off.x, this.P.pos.y, this.storyZ - off.z);
+      else this.story.copy(this.P.pos);
+      news.update(dt, this.story, this.time);
+    }
   }
 
   /** Physical units allowed now (quality tier; phones = low). */
@@ -91,6 +170,9 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
     this.squad.update(dt, this.time);
     this.lost();
     this.manageSquad(dt);
+    this.blocks.update(dt, this.heatS.level);
+    this.rescue.update(dt);
+    this.choppers(dt);
   }
 
   uiUpdate(): void {
@@ -199,6 +281,7 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
   }
 
   private onUnitDeath(u: Unit): void {
+    if (u.scene >= 0) this.rescue.onDeath(u);
     if (u.d < 150 && (u.role === 'chase' || u.role === 'block')) this.heatS.add(POLICE.heat.policeKill);
   }
 
@@ -222,16 +305,20 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
     this.heatS.set(level);
   }
 
-  roadblock(_ahead?: number): string {
-    return 'error: roadblocks are not built yet';
+  roadblock(ahead?: number): string {
+    return this.blocks.ahead(ahead);
   }
 
-  dispatch(_at: THREE.Vector3, _what?: 'all' | 'fire' | 'ambulance'): string {
-    return 'error: emergency services are not built yet';
+  dispatch(at: THREE.Vector3, what: 'all' | 'fire' | 'ambulance' = 'all'): string {
+    return this.rescue.dispatch(at, what);
   }
 
   get newsCam(): { position: THREE.Vector3; target: THREE.Vector3 } | null {
-    return null;
+    const n = this.news;
+    if (!n || !n.flying) return null;
+    this.cam.position.copy(n.group.position);
+    this.cam.target.copy(n.look);
+    return this.cam;
   }
 
   units(): PoliceUnitInfo[] {
@@ -241,12 +328,20 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
   }
 
   json(): Record<string, unknown> {
-    return { heat: this.heatS.level, heatValue: Math.round(this.heatS.value * 100) / 100, mode: this.heatS.mode, units: this.units(), cap: this.cap };
+    return { heat: this.heatS.level, heatValue: Math.round(this.heatS.value * 100) / 100, mode: this.heatS.mode, units: this.units(), cap: this.cap,
+      roadblocks: this.blocks.count, smashed: this.blocks.smashedTotal,
+      emergency: { scenes: this.rescue.active, dispatched: this.rescue.dispatched, firesOut: this.rescue.firesOut },
+      heli: this.heli?.state ?? 'off', news: this.news?.state ?? 'off',
+      newsCam: this.newsCam ? { x: Math.round(this.cam.position.x), y: Math.round(this.cam.position.y), z: Math.round(this.cam.position.z) } : null };
   }
 
   dispose(): void {
     for (const o of this.offs) o();
     this.offs.length = 0;
+    this.blocks.dispose();
+    this.rescue.dispose();
+    this.heli?.dispose();
+    this.news?.dispose();
     this.squad.clear();
     this.hud.dispose();
   }

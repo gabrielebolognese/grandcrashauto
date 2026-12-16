@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 600 · 2026-12-16
+Endpoint version: 601 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5148,17 +5148,45 @@ arrests you: they just chase and crash. `wanted 3` sets the level directly.
   Ferro Rampart ram truck. Units spawn 260–420 m away on the road network, out of view, drive the lanes (overtaking
   traffic) and leave them for an intercept once you are in sight within ~120 m. They are real fleet cars with full
   damage: they dent, lose panels, burn and blow up. Caps: 14 units desktop high, 8 medium, 4 low / phones.
+- **Roadblocks (heat ≥ 3, every 45 s, or `roadblock`):** 300–600 m ahead on your route (the straightest road on
+  from yours): 3–4 units parked across the road at 35°, 6 striped sawhorse barriers 8 m in front, a taper of 8 cones
+  16–32 m before. Barriers (18 kg) and cones (3.5 kg) are light physics props: smash through and they fly ("💥
+  ROADBLOCK SMASHED", a 0.35× slow-mo beat above ~65 km/h, +0.5 heat). Once you pass, its cars join the chase.
+- **Helicopters:** heat ≥ 4 (≥ 2 while you fly) a police chopper circles you 90 m out at 70 m (a flying player: it
+  follows 300 m behind). At night it sweeps a **searchlight** over you (additive cone + ground pool, no real light).
+  At heat ≥ 3 and after big crashes a **news chopper** (white / coral) circles the story 300 m out at 140 m. Both
+  are D01 targets: shoot or blast them, they spin down trailing fire and explode (+2 / +1 heat). Not on phones / low
+  quality (except `newschopper`).
+- **Emergency:** a huge / nuke blast, a plane ground crash or a traffic pileup of 6+ within 1.5 km (and near a road):
+  a fire truck, an ambulance and a cruiser race in from 220–420 m along the roads with sirens, park in a 25–40 m ring
+  around the site with lights flashing, crews step out (3 firefighters in tan + yellow, 2 medics in white + green,
+  an officer). Firefighters walk up to 11–14 m and hose the fire (water jets + mist), the truck's roof monitor sprays
+  too: every 8 s of water puts out the fires within 6 m of the aim spot (fx fires, burning fuel patches, burning fleet
+  wrecks, wildfire), then the next spot (7 spots). They leave after 60 s on site. Fair targets: a destroyed fire truck
+  sheds its ladder as a long physical piece and the crews run.
 - New fleet vehicles (also in Spawn / Become): `fleet.policesuv` (Corvan Warden), `fleet.swatvan` (Corvan Bastion),
   `fleet.armored` (Ferro Rampart).
 
 Commands:
 - `police on|off|max|clear|status` → mode (max = always level 5), clear = every unit home + heat 0.
 - `wanted 0..5` (alias `heat`) → set the wanted level.
+- `roadblock [ahead N]` → a roadblock N m ahead on your route (default 300–600 by speed).
+- `emergency [here | ahead N | at <place>] [fire|ambulance]` → responders to that spot (default all three, to you).
+- `newschopper [here|off]` → the news chopper circles you for 2 min.
+- Spawn menu (Tab → Spawn → Traffic): `spawn police.roadblock ahead 200`, `spawn police.firetruck ahead 60`,
+  `spawn police.ambulance ahead 60` (a responding vehicle drives to that spot). God menu: World → Police (mode,
+  wanted level, Roadblock ahead, Call fire & rescue here).
 
-State: `gca.json().features.police = { heat, heatValue, mode, units: [{ kind, role, d }], cap }` (role chase /
-block / respond / parked / leave, d = metres from you).
+State: `gca.json().features.police = { heat, heatValue, mode, units: [{ kind, role, d }], cap, roadblocks, smashed,
+emergency: { scenes, dispatched, firesOut }, heli, news, newsCam: {x,y,z}|null }` (role chase / block / respond /
+parked / leave, d = metres from you; heli / news = off / in / on / out / down). Events: `police.heatChanged {level,
+prev}`, `police.emergencyDispatched {position}`, `police.roadblockSmashed {position}`.
 
-Scene (chase, ~30 s): `night; teleport downtown; become fleet.muscle2; wanted 3; wait 2; turbo 3; gas 10`.
+Scenes:
+- Night chase + roadblock (~30 s): `night; teleport downtown; become fleet.muscle2; wanted 3; wait 2; turbo 3; gas 10`.
+- Searchlight: `night; teleport downtown; wanted 4; wait 12` (the chopper arrives in ~10 s).
+- Fire crew at work: `teleport downtown; blast huge ahead 200; wait 40` (responders arrive in 20–40 s, film them
+  hosing the fire down; a fuel slick going up under the truck is a bonus).
 
 ### S01 · Megastructures (wonders)
 
@@ -7860,6 +7888,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v601 · 2026-12-16:** R06: at wanted 3 roadblocks wait across the road ahead (smash through: barriers and cones fly); after huge blasts, plane crashes and pileups a fire truck, ambulance and cruiser race in, park around the wreck and firefighters hose the fires out; at wanted 4 a police chopper sweeps a searchlight over you at night, a news chopper circles big crashes. Try: wanted 3, roadblock, emergency, newschopper.
 
 - **v600 · 2026-12-16:** The map now names every island of the ocean with its type icon (🌋 volcanic, 🏖️ sandbar, 🏨 resort, 🗼 cliff, 🏝️ archipelago): zoom out on the Map (N) and tap one for its card, or run map island volcanic.
 
