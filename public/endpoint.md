@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 428 · 2026-12-16
+Endpoint version: 429 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -778,6 +778,7 @@ No new keys: Tab → Teleport → Places → **Lantern Walk** / **Glass Lodge** 
 | `walkway walk` | on foot on the hub deck, 22 m up in the lantern canopy |
 | `walkway cut` · `walkway cut left` | snaps the bridge nearest to you: both ropes (it swings down) or one rope (the deck flips and hangs) |
 | `walkway pods` | the walkway lantern nearest to you pops: the chain runs along the bridges and into the grove |
+| `walkway fell` · `walkway fell 0` | topples a ring tree (0 = the hub) away from the hub: a D03 fall, its deck and crown come down with it and every rope bridge tied to it lets go of that end and swings down (also: a rocket or bomb at any walkway trunk) |
 | `lodge` · `lodge go` | the nearest Glass Lodge · your car 45 m behind its back ramp, facing it (gas: through the house and into the lake) |
 | `lodge shatter` · `lodge collapse` | every pane bursts outward · the ground floor gives way, the upper storey drops |
 | `dome` · `dome go` | the nearest Pollen Dome · 12 m up in front of its airlock, facing it |
@@ -5817,6 +5818,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v429 · 2026-12-16:** Violet forest walkway trees now topple (rocket or bomb a trunk, or 'walkway fell'): the deck and crown come down and every rope bridge tied to that tree lets go and swings down. Try 'walkway walk' then 'walkway fell'.
 
 - **v428 · 2026-12-16:** The twin hood machine guns now stay hidden while you cruise: they pop out of the hood with a clack the moment you fire (J / left mouse) or aim (I / right mouse), and fold away a few seconds after the last shot.
 

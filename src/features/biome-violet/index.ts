@@ -520,9 +520,14 @@ registerAgentCommand(
       const i = w.popPodNear(f);
       return i ? '🎆 the walkway lanterns go off: each pod sets off its neighbours and the lantern trees around' : 'error: no lantern pod left on the walkway';
     }
-    return 'error: walkway [go|walk|cut [left|right]|pods]';
+    if (sub === 'fell' || sub === 'topple') {
+      const n = args[1] !== undefined ? Number(args[1]) : -1;
+      const i = w.fellTree(Number.isFinite(n) ? n : -1);
+      return i >= 0 ? `🌲 walkway tree ${i} falls away from the hub: its deck and crown come down with it and every rope bridge tied to it lets go of that end` : 'error: no standing walkway tree to fell (or the collapse system is off; Tab → World → Restore destruction)';
+    }
+    return 'error: walkway [go|walk|cut [left|right]|pods|fell [i]]';
   },
-  'walkway [go|walk|cut [left|right]|pods] · the tree-top Lantern Walk of the violet forest (a hub lantern tree + ring trees with decks 11–24 m up, verlet rope bridges, a spiral ramp): distance / state · go = car at the foot of the spiral ramp (drive up and across the bridges: they sag under the car) · walk = on foot on the hub deck · cut = snap the nearest bridge (left / right = one rope: the deck flips and hangs) · pods = set off the walkway lanterns',
+  'walkway [go|walk|cut [left|right]|pods|fell [i]] · the tree-top Lantern Walk of the violet forest (a hub lantern tree + ring trees with decks 11–24 m up, verlet rope bridges, a spiral ramp): distance / state · go = car at the foot of the spiral ramp (drive up and across the bridges: they sag under the car) · walk = on foot on the hub deck · cut = snap the nearest bridge (left / right = one rope: the deck flips and hangs) · pods = set off the walkway lanterns · fell = topple a ring tree (or tree i, 0 = the hub) away from the hub: its bridges let go of it and swing down',
   { feature: NAME },
 );
 

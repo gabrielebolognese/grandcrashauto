@@ -8,6 +8,7 @@ import { registerDeck } from '../../../terrain/decks';
 import { GLOW, VIOLET } from '../../../terrain/gen/violet';
 import type { WalkwaySite } from '../../../terrain/gen/violetSites';
 import type { DestructibleHandle } from '../../damage/types';
+import type { StructureHandle } from '../../collapse/types';
 import type { Pods } from '../pods';
 import { Batch, glowOf, Kit, poseM, violetMaterials } from './kit';
 import { PodSet } from './podset';
@@ -22,6 +23,9 @@ import type { VStructure } from './types';
  * blast a bridge and its planks blow out, both ropes gone and the halves swing down against the trunks. Lantern pods
  * hang along the handrails and under the decks: they pop like the grove's bloom pods and chain into the lantern trees.
  * Draws: 1 BatchedMesh (trees, decks, ramp) + 1 InstancedMesh (every plank / rope / post) + 1 pod InstancedMesh.
+ * B06-rope: every tree is a D03 COLUMN (stump · 2 trunk pieces · deck + crown): a rocket / bomb at a trunk fells it
+ * away from the hit, its deck and crown topple with it and the rope bridges tied to it let go of that end (they swing
+ * down and hang from the other tree; the walker / car on that deck falls).
  */
 
 const _m = new THREE.Matrix4();
@@ -33,6 +37,11 @@ const _d = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _hit = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const _one = new THREE.Vector3(1, 1, 1);
+/** B06-rope: D03 trunk segments per walkway tree (+ the crown = the deck and above) and batch pieces per tree. */
+const TRUNK_SEGS = 3;
+const TREE_PARTS = TRUNK_SEGS + 1;
+const _box = { center: new THREE.Vector3(), half: new THREE.Vector3(), quat: new THREE.Quaternion() };
 
 const WOOD = 0xc8a06a;
 const WOOD_D = 0x9a7448;
@@ -55,6 +64,11 @@ interface Tree {
   handle: DestructibleHandle | null;
   firstPod: number;
   pods: number;
+  /** B06-rope: D03 column (3 trunk pieces, deck + crown), its colliders per segment, standing. */
+  column: StructureHandle | null;
+  segCols: number[][];
+  colObjs: RAPIER_T.Collider[];
+  standing: boolean;
 }
 
 interface Span {
@@ -100,7 +114,7 @@ export class Walkway implements VStructure {
   private offDeck: (() => void) | null = null;
   private hidden = false;
   private windT = 0;
-  stats = { cuts: 0, pops: 0 };
+  stats = { cuts: 0, pops: 0, felled: 0 };
 
   constructor(
     private ctx: GameContext,
@@ -131,7 +145,7 @@ export class Walkway implements VStructure {
       const x = t.x - o.x;
       const z = t.z - o.z;
       const gy = this.ground(x, z);
-      this.trees.push({ x, gy, z, deck: gy + t.h, r: t.r, trunk: t.hub ? 1.7 : t.ramp ? 1.35 : 1.1, hub: t.hub, ramp: t.ramp, gaps: [], handle: null, firstPod: 0, pods: 0 });
+      this.trees.push({ x, gy, z, deck: gy + t.h, r: t.r, trunk: t.hub ? 1.7 : t.ramp ? 1.35 : 1.1, hub: t.hub, ramp: t.ramp, gaps: [], handle: null, firstPod: 0, pods: 0, column: null, segCols: [[], [], [], []], colObjs: [], standing: true });
     }
     const hub = this.trees[0];
     hub.deck = hub.gy + 22;
@@ -154,9 +168,12 @@ export class Walkway implements VStructure {
     const geos: THREE.BufferGeometry[] = [];
     const kit = new Kit(S.ci * 7 + S.cj * 13);
     for (let i = 0; i < this.trees.length; i++) {
-      kit.reset();
-      this.treeGeometry(kit, this.trees[i], i);
-      geos.push(kit.geometry());
+      // B06-rope: three pieces per tree (D03 segments): lower trunk, upper trunk, deck + crown
+      for (let part = 0; part < TREE_PARTS; part++) {
+        kit.reset();
+        this.treeGeometry(kit, this.trees[i], i, part);
+        geos.push(kit.geometry());
+      }
       yield;
     }
     if (this.ramp) {
@@ -170,6 +187,9 @@ export class Walkway implements VStructure {
     yield;
     // ── colliders: trunks, decks, the crow's nest, the ramp ──
     this.buildColliders();
+    yield;
+    // ── B06-rope: every tree a D03 column (its bridges let go when it falls) ──
+    for (let i = 0; i < this.trees.length; i++) this.registerTree(i);
     yield;
     // ── bridges ──
     let inst = 0;
@@ -293,23 +313,43 @@ export class Walkway implements VStructure {
 
   // ─────────────────────────────── geometry ───────────────────────────────
 
-  /** A lantern tree with its deck, railing, braces, crown and (hub) crow's nest. LOCAL coordinates. */
-  private treeGeometry(k: Kit, t: Tree, idx: number): void {
+  /** D03 trunk segment k of a tree spans [segY(t, k), segY(t, k + 1)] (equal heights from 1 m under the ground to the deck). */
+  private segY(t: Tree, k: number): number {
+    const base = t.gy - 1;
+    return base + ((t.deck - 0.3 - base) * k) / TRUNK_SEGS;
+  }
+
+  /**
+   * A lantern tree with its deck, railing, braces, crown and (hub) crow's nest. LOCAL coordinates. `part` (B06-rope,
+   * the D03 segments): 0 = the stump with its flare and roots, 1 / 2 = the trunk up to the deck, 3 = the deck and
+   * everything on / above it.
+   */
+  private treeGeometry(k: Kit, t: Tree, idx: number, part: number): void {
     const top = t.deck + (t.hub ? 14 : 9);
     // trunk: indigo with silver bands, flared base, buttress roots
-    k.tube(t.x, t.gy - 1.5, t.z, t.x, t.gy + 3, t.z, t.trunk * 1.45, t.trunk, 9, BARK, 0, false, 0.12);
-    k.tube(t.x, t.gy + 3, t.z, t.x, t.deck - 0.4, t.z, t.trunk, t.trunk * 0.85, 9, BARK, 0, false, 0.08);
+    if (part < TRUNK_SEGS) {
+      const y0 = part === 0 ? t.gy - 1.5 : this.segY(t, part);
+      const y1 = part === TRUNK_SEGS - 1 ? t.deck - 0.4 : this.segY(t, part + 1);
+      const r0 = t.trunk * (1 - 0.15 * ((y0 - t.gy) / Math.max(1, t.deck - t.gy)));
+      const r1 = t.trunk * (1 - 0.15 * ((y1 - t.gy) / Math.max(1, t.deck - t.gy)));
+      if (part === 0) {
+        k.tube(t.x, y0, t.z, t.x, t.gy + 3, t.z, t.trunk * 1.45, t.trunk, 9, BARK, 0, false, 0.12);
+        if (y1 > t.gy + 3) k.tube(t.x, t.gy + 3, t.z, t.x, y1, t.z, t.trunk, r1, 9, BARK, 0, false, 0.08);
+        for (let r = 0; r < 5; r++) {
+          const a = r * 1.2566 + idx;
+          k.tube(t.x + Math.sin(a) * t.trunk * 2.6, t.gy - 0.6, t.z + Math.cos(a) * t.trunk * 2.6, t.x + Math.sin(a) * t.trunk * 0.6, t.gy + 3.2, t.z + Math.cos(a) * t.trunk * 0.6, t.trunk * 0.32, t.trunk * 0.5, 5, BARK, 0, true, 0.15);
+        }
+      } else k.tube(t.x, y0, t.z, t.x, y1, t.z, r0, r1, 9, BARK, 0, false, 0.08);
+      for (let b = 0; b < 3; b++) {
+        const y = t.gy + 5 + b * ((t.deck - t.gy - 6) / 3);
+        if (y < y0 || y >= y1) continue;
+        k.tube(t.x, y, t.z, t.x, y + 0.6, t.z, t.trunk * 0.9 + 0.06, t.trunk * 0.9 + 0.06, 9, SILVER, 0, false);
+        // a glowing cyan band under each silver one (the trunk breathes at night)
+        k.tube(t.x, y - 0.25, t.z, t.x, y - 0.05, t.z, t.trunk * 0.9 + 0.08, t.trunk * 0.9 + 0.08, 9, VIOLET.glowCyan, glowOf(GLOW.cyan, 0.8), false);
+      }
+      return;
+    }
     k.tube(t.x, t.deck + 0.2, t.z, t.x, top, t.z, t.trunk * 0.8, t.trunk * 0.35, 8, BARK, 0, true, 0.08);
-    for (let b = 0; b < 3; b++) {
-      const y = t.gy + 5 + b * ((t.deck - t.gy - 6) / 3);
-      k.tube(t.x, y, t.z, t.x, y + 0.6, t.z, t.trunk * 0.9 + 0.06, t.trunk * 0.9 + 0.06, 9, SILVER, 0, false);
-      // a glowing cyan band under each silver one (the trunk breathes at night)
-      k.tube(t.x, y - 0.25, t.z, t.x, y - 0.05, t.z, t.trunk * 0.9 + 0.08, t.trunk * 0.9 + 0.08, 9, VIOLET.glowCyan, glowOf(GLOW.cyan, 0.8), false);
-    }
-    for (let r = 0; r < 5; r++) {
-      const a = r * 1.2566 + idx;
-      k.tube(t.x + Math.sin(a) * t.trunk * 2.6, t.gy - 0.6, t.z + Math.cos(a) * t.trunk * 2.6, t.x + Math.sin(a) * t.trunk * 0.6, t.gy + 3.2, t.z + Math.cos(a) * t.trunk * 0.6, t.trunk * 0.32, t.trunk * 0.5, 5, BARK, 0, true, 0.15);
-    }
     // deck: planked polygon, darker rim beam, braces from the trunk
     const n = t.r > 6 ? 14 : 10;
     k.disc(t.x, t.deck - 0.22, t.z, t.r, 0.44, n, WOOD);
@@ -447,10 +487,20 @@ export class Walkway implements VStructure {
     };
     for (const t of this.trees) {
       const top = t.deck + (t.hub ? 14 : 9);
-      const h = (top - t.gy) / 2;
-      add(RAPIER.ColliderDesc.cylinder(h, t.trunk), t.x, t.gy + h, t.z);
-      add(RAPIER.ColliderDesc.cylinder(0.22, t.r), t.x, t.deck - 0.22, t.z);
-      if (t.hub) add(RAPIER.ColliderDesc.cylinder(0.18, 3.6), t.x, t.deck + 6 - 0.18, t.z);
+      // B06-rope: one set per D03 segment (trunk pieces · deck, nest and the trunk above it = the crown)
+      const seg = (s: number, c: RAPIER_T.Collider) => {
+        t.segCols[s].push(c.handle);
+        t.colObjs.push(c);
+      };
+      for (let s = 0; s < TRUNK_SEGS; s++) {
+        const y0 = this.segY(t, s);
+        const hh = (this.segY(t, s + 1) - y0) / 2;
+        seg(s, add(RAPIER.ColliderDesc.cylinder(hh, t.trunk * (s ? 0.9 : 1)), t.x, y0 + hh, t.z));
+      }
+      seg(TRUNK_SEGS, add(RAPIER.ColliderDesc.cylinder(0.22, t.r), t.x, t.deck - 0.22, t.z));
+      const h2 = (top - t.deck) / 2;
+      seg(TRUNK_SEGS, add(RAPIER.ColliderDesc.cylinder(h2, t.trunk * 0.6), t.x, t.deck + h2, t.z));
+      if (t.hub) seg(TRUNK_SEGS, add(RAPIER.ColliderDesc.cylinder(0.18, 3.6), t.x, t.deck + 6 - 0.18, t.z));
     }
     if (this.ramp) {
       const K = 30;
@@ -467,6 +517,99 @@ export class Walkway implements VStructure {
         add(RAPIER.ColliderDesc.cuboid(RAMP_W / 2, 0.18, L / 2 + 0.06), (p0.x + p1.x) / 2 - _v.x * 0.18, (p0.y + p1.y) / 2 - _v.y * 0.18, (p0.z + p1.z) / 2 - _v.z * 0.18, _q);
       }
     }
+  }
+
+  // ─────────────────────────────── B06-rope · trees as D03 columns ───────────────────────────────
+
+  /**
+   * Tree i as a D03 column: segments 0–2 = the trunk (0 = the stump), 3 (the crown) = the deck and everything above it
+   * (batch pieces 4i … 4i + 3 ride the segment frames). A hit that breaks a trunk piece fells the rest away from it.
+   */
+  private registerTree(i: number): void {
+    const C = this.ctx.collapse;
+    const t = this.trees[i];
+    const batch = this.batch;
+    if (!C || !batch) return;
+    const base = new THREE.Vector3(t.x, t.gy - 1, t.z);
+    const H = t.deck - 0.3 - (t.gy - 1);
+    const slot0 = i * TREE_PARTS;
+    const crownR = Math.min(3.2, t.r * 0.5);
+    try {
+      const h = C.column({
+        base,
+        height: H,
+        radius: t.trunk,
+        topRadius: t.trunk * 0.85,
+        segments: TRUNK_SEGS,
+        crown: { radius: crownR, mass: t.hub ? 14000 : 8000 },
+        write: (s, m) => batch.write(slot0 + s, m),
+        material: 'wood',
+        massPerM: Math.PI * t.trunk * t.trunk * 650,
+        hp: 320,
+        name: `lantern walk ${this.site.key}/${i}`,
+        kind: 'tree',
+        colliders: t.segCols,
+        mode: 'auto',
+        color: BARK,
+        onFall: () => this.treeFalls(i),
+        onRestore: () => {
+          t.standing = true;
+        },
+      });
+      t.column = h;
+      const count = h.count ?? TREE_PARTS;
+      for (let s = 0; s < count && s < TREE_PARTS; s++) {
+        if (!h.segment?.(s, _box)) continue;
+        _m.compose(_box.center, _box.quat, _one);
+        batch.bindSegment(slot0 + s, _m, [slot0 + s]);
+      }
+    } catch {
+      t.column = null; // D03 off / failed: the tree stays a static trunk
+    }
+  }
+
+  /** A walkway tree starts to fall: its bridges let go of it, its lanterns go off. */
+  private treeFalls(i: number): void {
+    const t = this.trees[i];
+    if (!t.standing) return;
+    t.standing = false;
+    this.stats.felled++;
+    for (const s of this.spans) {
+      if (s.a === i) s.bridge.release(0);
+      if (s.b === i) s.bridge.release(1);
+    }
+    for (let k = 0; k < t.pods; k++) this.podset?.queue(t.firstPod + k, 0.15 + k * 0.12);
+    _v.set(t.x, t.deck, t.z);
+    this.ctx.fx.dust(_v, 1.2, 0xd8c8f0);
+  }
+
+  /** Command: fell tree i (default: a ring tree with bridges, away from the hub). Returns its index or −1. */
+  fellTree(i = -1): number {
+    let idx = i;
+    if (idx < 0) {
+      for (let k = this.trees.length - 1; k >= 1; k--) {
+        const t = this.trees[k];
+        if (t.standing && t.column?.topple && this.spans.some((s) => s.a === k || s.b === k)) {
+          idx = k;
+          break;
+        }
+      }
+    }
+    const t = this.trees[idx];
+    if (!t || !t.standing || !t.column?.topple) return -1;
+    const hub = this.trees[0];
+    let dx = t.x - hub.x;
+    let dz = t.z - hub.z;
+    const l = Math.sqrt(dx * dx + dz * dz);
+    if (l < 1) {
+      dx = 1;
+      dz = 0;
+    } else {
+      dx /= l;
+      dz /= l;
+    }
+    t.column.topple(new THREE.Vector3(dx, 0, dz), { segment: 1 }); // the stump stays
+    return idx;
   }
 
   // ─────────────────────────────── runtime ───────────────────────────────
@@ -489,6 +632,7 @@ export class Walkway implements VStructure {
     if (this.hidden) return -Infinity;
     let best = -Infinity;
     for (const t of this.trees) {
+      if (!t.standing) continue;
       const dx = x - t.x;
       const dz = z - t.z;
       const d2 = dx * dx + dz * dz;
@@ -623,6 +767,7 @@ export class Walkway implements VStructure {
   }
 
   restore(): void {
+    for (const t of this.trees) t.standing = true;
     for (const s of this.spans) {
       s.bridge.reset();
       s.bridge.writeMatrices();
@@ -637,6 +782,8 @@ export class Walkway implements VStructure {
     if (this.planks) this.planks.visible = !this.hidden;
     this.podset?.setVisible(!this.hidden);
     for (const c of this.cols) c.setEnabled(!this.hidden);
+    // a felled tree's colliders belong to D03 (off while fallen)
+    if (!this.hidden) for (const t of this.trees) if (!t.standing) for (const c of t.colObjs) c.setEnabled(false);
     for (const s of this.spans) s.bridge.setActive(!this.hidden);
   }
 
@@ -648,7 +795,8 @@ export class Walkway implements VStructure {
 
   info(): string {
     const broken = this.spans.filter((s) => s.bridge.broken).length;
-    return `🌉 ${this.name} ${this.site.key}: ${this.trees.length} trees, ${this.spans.length} rope bridges (${broken} broken), ${this.ramp ? 'spiral ramp' : 'no ramp'}, pods ${this.podset?.live ?? 0}/${this.podset?.count ?? 0}`;
+    const felled = this.trees.filter((t) => !t.standing).length;
+    return `🌉 ${this.name} ${this.site.key}: ${this.trees.length} trees (${felled} felled), ${this.spans.length} rope bridges (${broken} broken), ${this.ramp ? 'spiral ramp' : 'no ramp'}, pods ${this.podset?.live ?? 0}/${this.podset?.count ?? 0}`;
   }
 
   view(): { x: number; z: number; heading: number; agl: number } {
@@ -676,7 +824,11 @@ export class Walkway implements VStructure {
     this.offDeck = null;
     for (const s of this.spans) s.bridge.dispose();
     this.spans.length = 0;
-    for (const t of this.trees) t.handle?.unregister();
+    for (const t of this.trees) {
+      t.handle?.unregister();
+      t.column?.unregister();
+      t.column = null;
+    }
     for (const c of this.cols) this.ctx.physics.removeCollider(c);
     this.cols.length = 0;
     this.batch?.dispose();
