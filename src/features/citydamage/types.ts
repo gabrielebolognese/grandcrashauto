@@ -37,6 +37,12 @@ export interface BuildingSetSpec {
   hide(lotId: number, hidden: boolean): void;
   /** The lot's own static collider (disabled while live/ruined, re-enabled on restore). Optional. */
   collider?(lotId: number): RAPIER.Collider | null;
+  /**
+   * Optional chunk material (B27 neon facades): a material DEDICATED to D02, derived from the world facade shader (its
+   * vertex shader keeps `vec3 lp = position * scl;`). D02 patches it once with the fracture attributes (aPiece / aParent)
+   * and draws this set's chunks with it (+1 draw call while any of them is live). Not disposed by D02.
+   */
+  material?: THREE.Material;
 }
 
 export interface CityDamageStats { live: number; chunks: number; collapsed: number; ruins: number; registered: number; activations: number }

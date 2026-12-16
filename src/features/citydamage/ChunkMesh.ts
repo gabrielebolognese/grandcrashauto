@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
-import { createFractureFacadeMaterial } from '../damage/facadeMaterial';
+import { createFractureFacadeMaterial, fracturize } from '../damage/facadeMaterial';
 
 /** Physical instance capacity (the highest quality budget + one building of headroom). */
 export const CHUNK_CAP = 6400;
@@ -21,7 +21,7 @@ export const A_MAT = 0, A_COL = 1, A_STYLE = 2, A_EXTRA = 3, A_ACC = 4, A_PIECE 
 export class ChunkMesh {
   readonly root = new THREE.Group();
   mesh: THREE.InstancedMesh | null = null;
-  private mat: THREE.MeshStandardMaterial | null = null;
+  private mat: THREE.Material | null = null;
   M: Float32Array = new Float32Array(0);
   C: Float32Array = new Float32Array(0);
   ST: Float32Array = new Float32Array(0);
@@ -41,7 +41,8 @@ export class ChunkMesh {
   rootAbsX = 0;
   rootAbsZ = 0;
 
-  constructor(private ctx: GameContext) {}
+  /** cap = instance capacity; custom = a set's own facade material (B27 neon…), fracturized once, not disposed here. */
+  constructor(private ctx: GameContext, readonly cap = CHUNK_CAP, private custom: THREE.Material | null = null) {}
 
   init(): void {
     const { ctx } = this;
@@ -50,9 +51,16 @@ export class ChunkMesh {
     const o = ctx.origin?.offset;
     this.rootAbsX = o?.x ?? 0;
     this.rootAbsZ = o?.z ?? 0;
-    let mat: THREE.MeshStandardMaterial;
+    let mat: THREE.Material;
     try {
-      mat = createFractureFacadeMaterial();
+      if (this.custom) {
+        const c = this.custom as THREE.Material & { __d02Fracture?: boolean };
+        if (!c.__d02Fracture) {
+          c.__d02Fracture = true;
+          fracturize(c, c.name || c.uuid.slice(0, 8));
+        }
+        mat = c;
+      } else mat = createFractureFacadeMaterial();
     } catch (err) {
       reportError('[citydamage] fracture facade material failed', err);
       mat = new THREE.MeshStandardMaterial({ color: 0xa9a39a, roughness: 0.92 });
@@ -66,7 +74,7 @@ export class ChunkMesh {
     this.mat = mat;
     const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     geo.deleteAttribute('uv');
-    const N = CHUNK_CAP;
+    const N = this.cap;
     const mk = (name: string, size: number) => {
       const a = new THREE.InstancedBufferAttribute(new Float32Array(N * size), size);
       a.setUsage(THREE.DynamicDrawUsage);
@@ -118,7 +126,7 @@ export class ChunkMesh {
       }
       pos = r.start + r.n;
     }
-    if (pos + n > CHUNK_CAP) return -1;
+    if (pos + n > this.cap) return -1;
     this.ranges.splice(at, 0, { start: pos, n });
     this.used += n;
     this.refreshCount();
@@ -194,7 +202,7 @@ export class ChunkMesh {
       this.mesh.dispose();
       this.root.remove(this.mesh);
     }
-    this.mat?.dispose();
+    if (!this.custom) this.mat?.dispose();
     this.mesh = null;
     this.mat = null;
     this.root.removeFromParent();

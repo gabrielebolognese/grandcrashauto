@@ -29,7 +29,9 @@ const _p2 = new THREE.Vector3();
 export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
   readonly name = 'citydamage';
   readonly stats: CityDamageStats = { live: 0, chunks: 0, collapsed: 0, ruins: 0, registered: 0, activations: 0 };
+  /** The main chunk mesh (world facade); sets with their own material get theirs in `meshes`. */
   readonly chunks: ChunkMesh;
+  private meshes = new Map<THREE.Material, ChunkMesh>();
   readonly roofs: RoofMesh;
   readonly dust: DustWall;
   /** Game clock (s), advanced by fixed steps. */
@@ -67,6 +69,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
       ev.on('qualityChanged', () => {
         const sh = !!this.ctx.quality.current.shadows;
         this.chunks.setShadows(sh);
+        for (const m of this.meshes.values()) m.setShadows(sh);
         this.roofs.setShadows(sh);
       }),
     );
@@ -95,6 +98,8 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     this.offs.length = 0;
     for (const s of [...this.sets.values()]) this.unregisterSet(s);
     this.chunks.dispose();
+    for (const m of this.meshes.values()) m.dispose();
+    this.meshes.clear();
     this.roofs.dispose();
     this.dust.dispose();
     this.ready = false;
@@ -328,24 +333,50 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     return this.ctx.quality?.level ?? 'medium';
   }
 
+  /** The chunk mesh a set draws with (its own material → its own mesh, made on first use). */
+  private meshFor(lot: LotRec): ChunkMesh {
+    const m = lot.set.spec.material;
+    if (!m) return this.chunks;
+    let cm = this.meshes.get(m);
+    if (!cm) {
+      cm = new ChunkMesh(this.ctx, 2600, m);
+      try {
+        cm.init();
+      } catch (err) {
+        reportError('[citydamage] set material mesh failed', err);
+        return this.chunks;
+      }
+      this.meshes.set(m, cm);
+    }
+    return cm;
+  }
+
+  /** Chunk instances in use over every mesh (the quality budget). */
+  private get chunksUsed(): number {
+    let n = this.chunks.used;
+    for (const m of this.meshes.values()) n += m.used;
+    return n;
+  }
+
   activateLot(lot: LotRec): boolean {
     if (lot.live) return true;
     if (lot.ruined || !this.chunks.mesh) return false;
+    const cm = this.meshFor(lot);
     const maxLive = Math.max(1, CITY.live[this.level] ?? 6);
     const maxChunks = Math.max(100, CITY.chunks[this.level] ?? 2500);
     const need = Math.max(1, lot.nChunks || 400);
     let guard = 0;
-    while ((this.live.length >= maxLive || this.chunks.used + need > maxChunks) && guard++ < 16) {
+    while ((this.live.length >= maxLive || this.chunksUsed + need > maxChunks) && guard++ < 16) {
       const v = this.pickVictim();
       if (!v) return false;
       this.ruinLot(v.lot, false);
     }
-    let slot0 = this.chunks.alloc(need);
+    let slot0 = cm.alloc(need);
     while (slot0 < 0 && guard++ < 16) {
       const v = this.pickVictim();
       if (!v) break;
       this.ruinLot(v.lot, false);
-      slot0 = this.chunks.alloc(need);
+      slot0 = cm.alloc(need);
     }
     if (slot0 < 0) return false;
     const nr = Math.min(16, lot.roofs.length + lot.tanks.length);
@@ -353,7 +384,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     const b = this.pool.pop() ?? new LiveBuilding(this);
     b.cap = need;
     try {
-      b.build(lot, slot0, rSlot0, this.clock);
+      b.build(lot, cm, slot0, rSlot0, this.clock);
     } catch (err) {
       reportError('[citydamage] activation failed', err);
       b.release();
@@ -747,21 +778,34 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     this.updatePaper(dt);
     this.rebaseIfFar();
     this.chunks.flush();
+    for (const m of this.meshes.values()) m.flush();
     this.roofs.flush();
     const st = this.stats;
     st.live = this.live.length;
-    st.chunks = this.chunks.used;
+    st.chunks = this.chunksUsed;
   }
 
   /** The roots drift with the floating origin: past 4 km, move them back to 0 and rewrite the live matrices. */
   private rebaseIfFar(): void {
+    for (const cm of this.meshes.values()) {
+      const p = cm.root.position;
+      if (Math.abs(p.x) < 4000 && Math.abs(p.z) < 4000) continue;
+      const dx = p.x, dz = p.z;
+      cm.rootAbsX -= dx;
+      cm.rootAbsZ -= dz;
+      for (const b of this.live) if (b.cm === cm) b.rebaseChunks(dx, dz);
+      p.set(0, 0, 0);
+    }
     const r = this.chunks.root.position;
     if (Math.abs(r.x) < 4000 && Math.abs(r.z) < 4000) return;
     const dx = r.x, dz = r.z;
     this.chunks.rootAbsX -= dx;
     this.chunks.rootAbsZ -= dz;
-    // every root-relative position moves by +(dx, dz) when the root goes back to 0
-    for (const b of this.live) b.rebase(dx, dz);
+    // every root-relative position moves by +(dx, dz) when the root goes back to 0 (roofs share this frame)
+    for (const b of this.live) {
+      if (b.cm === this.chunks) b.rebaseChunks(dx, dz);
+      b.rebaseRoofs(dx, dz);
+    }
     r.set(0, 0, 0);
     this.roofs.root.position.set(0, 0, 0);
     this.dust.root.position.set(0, 0, 0);

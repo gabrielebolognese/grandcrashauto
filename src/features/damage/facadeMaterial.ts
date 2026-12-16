@@ -42,6 +42,32 @@ export function createFractureFacadeMaterial(): THREE.MeshStandardMaterial {
   }
   base.onBeforeCompile = (shader, renderer) => {
     orig.call(base, shader, renderer);
+    applyFracture(shader);
+  };
+  base.customProgramCacheKey = () => 'damage-fracture-facade-v1';
+  base.name = 'damage-fracture-facade';
+  return base;
+}
+
+/**
+ * D02 per-set chunk materials (B27 neon facades…): patch ANY facade-derived material (its vertex shader must contain
+ * `vec3 lp = position * scl;` and its fragment `float ft = vFace.w;`, like the world facade) so instances draw a
+ * PIECE of a parent box (aPiece / aParent). Mutates and returns `mat` (pass one dedicated to the chunk mesh).
+ * Without the needle the material is left as is (chunks then draw their own facade, not aligned).
+ */
+export function fracturize<T extends THREE.Material>(mat: T, key: string): T {
+  const orig = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey?.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    orig.call(mat, shader, renderer);
+    if (shader.vertexShader.includes(NEEDLE) && shader.fragmentShader.includes('float ft = vFace.w;')) applyFracture(shader);
+  };
+  mat.customProgramCacheKey = () => `damage-fracture-${key}|${prevKey ? prevKey() : ''}`;
+  return mat;
+}
+
+function applyFracture(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  {
     shader.uniforms.uDTime = GLOBAL_UNIFORMS.uTime;
     shader.uniforms.uDHot = HOT_TIME;
     shader.vertexShader = shader.vertexShader
@@ -94,8 +120,5 @@ vDHeat = aLook.z * pow(1.0 - clamp((uDTime - aLook.w) / max(0.1, uDHot), 0.0, 1.
   diffuseColor.rgb *= 1.0 - 0.5 * clamp(vDHeat * 1.4, 0.0, 1.0);
 }`,
       );
-  };
-  base.customProgramCacheKey = () => 'damage-fracture-facade-v1';
-  base.name = 'damage-fracture-facade';
-  return base;
+  }
 }

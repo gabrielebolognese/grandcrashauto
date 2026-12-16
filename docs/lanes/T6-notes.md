@@ -67,6 +67,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     hits ABSOLUTE processed in update, ≤ 2 activations/frame, budgets, ruin = rubble + kill handle, punch-through,
     paper jobs, re-base > 4 km), `cityset.ts` (start city set; lot collider found by intersectionsWithPoint + tag id),
     `agent.ts` (`city …`, `?city=<cmd>` deep link), endpoint `public/endpoint/features/D02.md`.
+  - Per-set chunk material (B27 asked for it): `BuildingSetSpec.material` → CityDamage.meshFor() makes one extra
+    ChunkMesh (cap 2600) per material, patched once with D01's new `fracturize(mat, key)`; roofs stay in the main
+    mesh's frame (`translationFor`), re-base per mesh (`rebaseChunks` / `rebaseRoofs`).
   - D01 changes: `onRestore(fn)` hooks receive restoreAll's options (partial restores near a point);
     `DestructibleSpec.noTarget` (city lots: X01's own 'buildings' source lists them, no duplicate lock targets).
   - Extras: punch-through (car keeps 55 % of its pre-impact speed into the hole), glass shards + `glassBreak` for

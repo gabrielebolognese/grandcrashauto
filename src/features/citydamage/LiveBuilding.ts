@@ -75,6 +75,8 @@ const _resist = new Float32Array(5);
  */
 export class LiveBuilding {
   lot!: LotRec;
+  /** The chunk mesh of the lot's set (main one, or the set's own material). */
+  cm!: ChunkMesh;
   n = 0;
   /** Chunk slots allocated for this building (build never exceeds it). */
   cap = MAXC;
@@ -184,8 +186,9 @@ export class LiveBuilding {
 
   // ─────────────────────────────── build ───────────────────────────────
   /** Cut the lot into chunks (instances only, no geometry), write the instance range, build colliders. */
-  build(lot: LotRec, slot0: number, rSlot0: number, t: number): void {
+  build(lot: LotRec, cm: ChunkMesh, slot0: number, rSlot0: number, t: number): void {
     this.lot = lot;
+    this.cm = cm;
     this.slot0 = slot0;
     this.rSlot0 = rSlot0;
     this.n = 0;
@@ -319,7 +322,7 @@ export class LiveBuilding {
   /** Rest matrix (root-relative) of chunk i: section T·R × T(piece) × S(size). */
   private composeBase(i: number): void {
     const s = this.lot.secs[this.sec[i]];
-    const cm = this.host.chunks;
+    const cm = this.cm;
     const c = s.cos, sn = s.sin;
     const ox = s.ax - cm.rootAbsX, oy = s.y, oz = s.az - cm.rootAbsZ;
     const X = this.px[i], Y = this.py[i], Z = this.pz[i];
@@ -344,7 +347,7 @@ export class LiveBuilding {
   }
 
   private writeChunk(i: number): void {
-    const cm = this.host.chunks;
+    const cm = this.cm;
     const slot = this.slot0 + i;
     const s = this.lot.secs[this.sec[i]];
     this.composeBase(i);
@@ -380,7 +383,7 @@ export class LiveBuilding {
   }
 
   private writeAll(): void {
-    const cm = this.host.chunks;
+    const cm = this.cm;
     for (let i = 0; i < this.n; i++) this.writeChunk(i);
     const a = this.slot0, b = this.slot0 + Math.max(0, this.n - 1);
     for (const at of [A_MAT, A_COL, A_STYLE, A_EXTRA, A_ACC, A_PIECE, A_PARENT, A_LOOK]) cm.markRange(at, a, b);
@@ -391,7 +394,7 @@ export class LiveBuilding {
       const slot = this.rSlot0 + k;
       const o = k * 16;
       const B = this.rBase;
-      const ox = this.host.chunks.rootAbsX, oz = this.host.chunks.rootAbsZ;
+      const ox = this.host.chunks.rootAbsX, oz = this.host.chunks.rootAbsZ; // roofs live in the main mesh's frame
       let color: number;
       if (this.rKind[k] === 0) {
         const r = lot.roofs[this.rIdx[k]];
@@ -689,7 +692,7 @@ export class LiveBuilding {
   /** LOCAL centre of chunk i (stack transform included). */
   centre(i: number, out: THREE.Vector3): THREE.Vector3 {
     const B = this.base, o = i * 16;
-    const root = this.host.chunks.root.position;
+    const root = this.cm.root.position;
     out.set(B[o + 12] + B[o + 4] * 0.5 + root.x, B[o + 13] + B[o + 5] * 0.5, B[o + 14] + B[o + 6] * 0.5 + root.z);
     if (this.hasStack && this.slabState[this.slab[i]] === SL_STACK) this.applyBlock(out, root);
     return out;
@@ -699,7 +702,7 @@ export class LiveBuilding {
     if (this.state[i] !== ST_ALIVE) return;
     this.state[i] = ST_BROKEN;
     this.broken++;
-    this.host.chunks.hide(this.slot0 + i);
+    this.cm.hide(this.slot0 + i);
     const j = this.slab[i];
     if (this.kind[i] === K_PERIM && this.perimA[j] > 0) this.perimA[j]--;
     else if (this.kind[i] === K_CORE && this.coreA[j] > 0) this.coreA[j]--;
@@ -774,7 +777,7 @@ export class LiveBuilding {
     }
     this.face[i] &= ~best;
     this.writeChunk(i);
-    const cm = this.host.chunks;
+    const cm = this.cm;
     const slot = this.slot0 + i;
     cm.mark(A_MAT, slot);
     cm.mark(A_PIECE, slot);
@@ -1094,7 +1097,7 @@ export class LiveBuilding {
       }
       alive--;
       this.state[i] = ST_GONE;
-      this.host.chunks.hide(this.slot0 + i);
+      this.cm.hide(this.slot0 + i);
     }
     this.slabState[j] = SL_GONE;
     this.perimA[j] = 0;
@@ -1235,14 +1238,22 @@ export class LiveBuilding {
       R[7] = 0;
       R[8] = 1;
     }
-    // pivot: lot centre at the crush plane (root-relative); t = p - R p + R (0, off, 0)
-    const cm = this.host.chunks;
-    const px = this.lot.ax - cm.rootAbsX, py = this.lot.y + this.crushY, pz = this.lot.az - cm.rootAbsZ;
+    this.blockOff = off;
+    this.translationFor(this.cm.rootAbsX, this.cm.rootAbsZ, this.bt);
+  }
+
+  private blockOff = 0;
+  private bt2 = new Float32Array(3);
+
+  /** Block translation in a root-relative frame: pivot p = lot centre at the crush plane; t = p - R p + R (0, off, 0). */
+  private translationFor(absX: number, absZ: number, out: Float32Array): void {
+    const R = this.R, off = this.blockOff;
+    const px = this.lot.ax - absX, py = this.lot.y + this.crushY, pz = this.lot.az - absZ;
     // R stored column-major: R[0..2] = column 0
     const rpx = R[0] * px + R[3] * py + R[6] * pz, rpy = R[1] * px + R[4] * py + R[7] * pz, rpz = R[2] * px + R[5] * py + R[8] * pz;
-    this.bt[0] = px - rpx + R[3] * off;
-    this.bt[1] = py - rpy + R[4] * off;
-    this.bt[2] = pz - rpz + R[5] * off;
+    out[0] = px - rpx + R[3] * off;
+    out[1] = py - rpy + R[4] * off;
+    out[2] = pz - rpz + R[5] * off;
   }
 
   /** Apply the current block transform to a LOCAL point (root position given). */
@@ -1255,7 +1266,7 @@ export class LiveBuilding {
   private writeStack(alpha: number): void {
     this.blockFor(alpha);
     const R = this.R, T = this.bt;
-    const cm = this.host.chunks;
+    const cm = this.cm;
     const M = cm.M, B = this.base;
     let lo = 0x7fffffff, hi = -1;
     for (let i = 0; i < this.n; i++) {
@@ -1267,16 +1278,24 @@ export class LiveBuilding {
     }
     if (hi >= 0) cm.markRange(A_MAT, lo, hi);
     const rm = this.host.roofs;
-    for (let k = 0; k < this.nR; k++) {
-      if (this.rState[k] !== ST_ALIVE || this.slabState[this.rSlab[k]] !== SL_STACK) continue;
-      const slot = this.rSlot0 + k;
-      mulBlock(R, T, this.rBase, k * 16, rm.M, slot * 16);
-      rm.mark(slot);
+    if (this.nR > 0) {
+      const main = this.host.chunks;
+      let T2 = T;
+      if (main !== this.cm) {
+        this.translationFor(main.rootAbsX, main.rootAbsZ, this.bt2);
+        T2 = this.bt2;
+      }
+      for (let k = 0; k < this.nR; k++) {
+        if (this.rState[k] !== ST_ALIVE || this.slabState[this.rSlab[k]] !== SL_STACK) continue;
+        const slot = this.rSlot0 + k;
+        mulBlock(R, T2, this.rBase, k * 16, rm.M, slot * 16);
+        rm.mark(slot);
+      }
     }
   }
 
   private updateLights(t: number): void {
-    const cm = this.host.chunks;
+    const cm = this.cm;
     const ns = this.lot.nSlabs;
     const fl = CITY.lights.flicker;
     let any = false;
@@ -1313,7 +1332,7 @@ export class LiveBuilding {
   // ─────────────────────────────── lifecycle ───────────────────────────────
   /** Every chunk / roof slot back to the meshes, colliders and body removed. */
   release(): void {
-    const cm = this.host.chunks;
+    const cm = this.cm;
     if (this.slot0 >= 0) cm.free(this.slot0);
     if (this.rSlot0 >= 0) this.host.roofs.free(this.rSlot0);
     for (let L = 0; L < this.nL; L++) this.clearColliders(L);
@@ -1330,9 +1349,9 @@ export class LiveBuilding {
     this.paperUntil = 0;
   }
 
-  /** Re-base: root-relative matrices move by (dx, dz) (the root went back to 0). */
-  rebase(dx: number, dz: number): void {
-    const cm = this.host.chunks;
+  /** Re-base of the chunk mesh: root-relative matrices move by (dx, dz) (the root went back to 0). */
+  rebaseChunks(dx: number, dz: number): void {
+    const cm = this.cm;
     for (let i = 0; i < this.n; i++) {
       this.base[i * 16 + 12] += dx;
       this.base[i * 16 + 14] += dz;
@@ -1343,6 +1362,10 @@ export class LiveBuilding {
       }
     }
     if (this.n > 0) cm.markRange(A_MAT, this.slot0, this.slot0 + this.n - 1);
+  }
+
+  /** Re-base of the roof mesh (it shares the main chunk mesh's frame). */
+  rebaseRoofs(dx: number, dz: number): void {
     const rm = this.host.roofs;
     for (let k = 0; k < this.nR; k++) {
       this.rBase[k * 16 + 12] += dx;
