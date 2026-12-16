@@ -201,26 +201,27 @@ function buildPrompt(task, cfg) {
 
 Your queue is empty. Invent the next features for your terminal. Read docs/SPEC-PART4.md (direction: god-mode
 destruction sandbox, endless world from realistic to absurd, cinematic, nothing gated, phone + PC), skim the specs in
-docs/part4/ and C:/gca/control/landed.log to see what exists, and play the current build through a smoke run if useful.
+docs/part4/ and C:/gca/control/landed.log to see what exists.
 Then invent 3 features that would make the user say "uhh, let me crash into that": more destruction, more spectacle,
 more things to do, inside your terminal's ownership. Write each as a full spec docs/part4/${lane}-N<2 digits>.md in the
 same format as the other specs (at least 2,000 characters), queue each with
 \`node scripts/lanes/task.mjs followup <ID> "one-line pitch"\`, land the spec files
-(\`node scripts/lanes/land.mjs --title "Specs: …" --changelog "Planned: …" --no-smoke\`), then \`node scripts/lanes/task.mjs done\`.`;
+(\`node scripts/lanes/land.mjs --title "Specs: …" --changelog "Planned: …"\`), then \`node scripts/lanes/task.mjs done\`.`;
   }
   if (task.id === 'POLISH') {
     return head.join('\n') + `
 
-Feature freeze: no new features. Play-test your terminal's features (docs/lanes/${lane}-notes.md lists them) with smoke
-scenarios on desktop and --mobile, fix bugs, polish visuals, feel, sound and phone controls, and cut perf costs.
+Feature freeze: no new features. Review your terminal's features (docs/lanes/${lane}-notes.md lists them) in the code,
+fix bugs, polish visuals, feel, sound and phone controls, and cut perf costs (at most one smoke run in this task).
 Land each fix. Check that every feature has a Codex entry and an endpoint fragment. Then \`node scripts/lanes/task.mjs done\`.`;
   }
   if (task.id.startsWith('HEALTH-')) {
     return head.join('\n') + `
 
-Integration health check (your Z11 duty). Smoke the default scenario on desktop and --mobile, run the existing
-scenarios that cover recent lands (C:/gca/control/landed.log), read C:/gca/control/alerts.md and the perf trend
-C:/gca/control/perf/trend.jsonl, and check public/endpoint.md stays coherent. Fix what's broken. If another terminal's
+Integration health check (your Z11 duty), the only regular test of the run. Run \`npm run build\` and ONE smoke run
+(\`node scripts/smoke.mjs --tag health --mobile --seconds 3\`: default scenario, desktop + phone), read the JSON (page
+errors, overlay errors, draw calls, triangles) and the screenshots once, read C:/gca/control/alerts.md, and check
+public/endpoint.md stays coherent. Fix what's broken. If another terminal's
 land broke main badly and the fix isn't small, \`git revert\` that commit on your branch, land the revert, and
 \`node scripts/lanes/task.mjs ask <Tn> "what broke and how to reproduce"\`. Move handled alerts to the bottom of
 alerts.md under "## Handled". Then \`node scripts/lanes/task.mjs done\`.`;

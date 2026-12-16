@@ -3,13 +3,14 @@
  * Land the current lane's work on main: ONE squashed commit per land, one land at a time machine-wide.
  *
  *   node scripts/lanes/land.mjs --title "Short commit title" --changelog "User-facing changelog line" [--id W01]
- *                               [--changelog-file notes.md] [--no-smoke] [--dry]
+ *                               [--changelog-file notes.md] [--build] [--smoke] [--dry]
  *
  * Run it from your lane worktree (C:/gca/Tn, branch lane/Tn). Steps:
  *   1. commit any WIP on lane/Tn and squash the branch into one commit on top of its merge-base with main
  *   2. rebase onto main (conflict → exit 2, rebase left in progress: resolve, `git rebase --continue`, run again)
- *   3. npm run typecheck (exit 3) → smoke test incl. build (exit 4; --no-smoke = build only)
- *   4. [land lock] if main moved meanwhile: rebase again + typecheck + build
+ *   3. npm run typecheck (exit 3): THE gate (part-4 rule: build, don't test). Opt-in: --build (vite build, exit 4),
+ *      --smoke (headless run, counts as the task's one smoke run). --no-smoke is accepted and ignored.
+ *   4. [land lock] if main moved meanwhile: rebase again + typecheck
  *   5. endpoint: raise "Endpoint version", add the Changelog line, regenerate the part-4 features section from
  *      public/endpoint/features/*.md → commit → fast-forward main (exit 5 if the main checkout is dirty)
  *   6. push main → origin/<pushBranch> (part4, never origin main: that is the live Netlify app) (throttled by control/config.json pushEveryMin) → record in control/landed.log
@@ -108,11 +109,13 @@ if (!diffToMain) {
 let r = run('npm', ['run', 'typecheck'], 'typecheck (whole project, must be clean)');
 if (!r.ok) fail(3, 'typecheck failed. Fix every error (in your lane worktree the whole project must be clean), then land again.', r.out);
 
+// Part-4 rule (user): BUILD, don't test. The typecheck above is the gate; a build or a smoke run only on request.
 let perf = null;
-if (flag('no-smoke')) {
+if (flag('build')) {
   r = run('npm', ['run', 'build'], 'build');
   if (!r.ok) fail(4, 'build failed.', r.out);
-} else {
+}
+if (flag('smoke')) {
   r = run(process.execPath, ['scripts/smoke.mjs', '--tag', `land-${lane}`, '--seconds', '3'], 'smoke test (build + headless run; may wait for a slot)', 25);
   const jsonStart = r.out.lastIndexOf('\n{\n') >= 0 ? r.out.lastIndexOf('\n{\n') + 1 : r.out.indexOf('{');
   let sum = null;
@@ -150,8 +153,10 @@ try {
     if (c) bail(2, 'rebase conflict with main (it moved while you were testing). Resolve, `git rebase --continue`, land again.', `Conflicted files:\n${c}`);
     r = run('npm', ['run', 'typecheck'], 'typecheck again');
     if (!r.ok) bail(3, 'typecheck failed after catching up with main.', r.out);
-    r = run('npm', ['run', 'build'], 'build again');
-    if (!r.ok) bail(4, 'build failed after catching up with main.', r.out);
+    if (flag('build')) {
+      r = run('npm', ['run', 'build'], 'build again');
+      if (!r.ok) bail(4, 'build failed after catching up with main.', r.out);
+    }
   }
 
   // 5: one commit with the endpoint bump

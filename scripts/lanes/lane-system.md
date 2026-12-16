@@ -17,15 +17,15 @@ write the decision down in your lane notes, and keep going.
 ## The work loop
 1. Read the spec, then the code it names. Plan briefly (no plan mode).
 2. Implement in slices. Land each playable slice; don't wait for perfection. **Land at least every ~2 hours.**
-3. Verify:
-   - `npm run typecheck`: the WHOLE project must be clean in your worktree.
-   - Smoke: `node scripts/smoke.mjs --tag <Tn>-<id> --params "…" --script scripts/scenarios/<id>.mjs`
-     (Bash timeout 600000; the machine allows one or two smoke runs at a time, so you may wait in line).
-   - **Look at the screenshots with the Read tool** and judge them honestly: does it look as described, cinematic, no
-     z-fighting, no floating objects, nothing black or missing? Fix and re-run. At most ~5 smoke runs per task.
-   - Check the JSON: no page errors, no debug-overlay errors, draw calls and triangles within budget.
+3. Verify. **Rule from the user: BUILD, don't test. Every minute goes into building.**
+   - `npm run typecheck`: the WHOLE project must be clean in your worktree. This is THE check.
+   - Before landing, read your own diff once for obvious runtime bugs (null refs, init order, missing dispose,
+     floating-origin shift, per-frame allocations). That's it.
+   - No smoke runs, no screenshot reviews, no scenario scripts, whatever a spec's acceptance/test section says.
+     At most ONE smoke run per task, only when strictly necessary (e.g. you can't tell from the code whether the game
+     still boots): `node scripts/smoke.mjs --tag <Tn>-<id>` (Bash timeout 600000). smoke.mjs enforces the budget.
 4. Land: `node scripts/lanes/land.mjs --title "Short user-facing title" --changelog "What changed, for players and the video maker"`.
-   - It squashes, rebases on main, typechecks, smokes, bumps the endpoint version, fast-forwards main and pushes it to the `part4` branch (not the live app).
+   - It squashes, rebases on main, typechecks (the only gate), bumps the endpoint version, fast-forwards main and pushes it to the `part4` branch (not the live app).
    - Exit 2 = rebase conflict: resolve EVERY conflicted file keeping both sides' intent (other lanes' code must
      keep working), `git add`, `git rebase --continue`, land again. Exit 3/4 = fix the errors, land again.
 5. Finish: update `docs/lanes/<Tn>-notes.md` (short: what you built, where, gotchas, follow-ups; it lands with your
@@ -36,7 +36,7 @@ write the decision down in your lane notes, and keep going.
      local adapter marked `// TODO(<ID>): replace with …` so you are not blocked.
 
 ## Every feature ships with (definition of done)
-- The spec's acceptance list met, verified with your own smoke scenario `scripts/scenarios/<id>.mjs`.
+- The spec built: its acceptance list is the target, checked by typecheck and by reading your code (no tests).
 - Controls on PC (keyboard + mouse), gamepad (logical buttons) and phone (touch slots), as in the master control map.
   Register keys with `ctx.input.registerAction` and phone buttons with `ctx.ui.addButton` once those exist (Z00).
 - A Codex entry (`registerCodex`: title, pitch, controls per device, TRY IT setup) once Z00/G11 exist.
@@ -62,7 +62,7 @@ write the decision down in your lane notes, and keep going.
   names, looks or move names.
 
 ## Machine rules (8 sessions share one 15 GB laptop)
-- No subagents, no Workflow tool, no parallel smoke runs, no `npm install`.
+- No subagents, no Workflow tool, no test loops (one smoke run per task at most), no `npm install`.
 - A dev server only if you really need one: port 600N for terminal TN (e.g. T3 → 6003), started in the background,
   and stopped before you finish. Never touch port 5999 (the user's live preview) or another terminal's port.
 - No browsers besides smoke.mjs. Kill only processes you started.

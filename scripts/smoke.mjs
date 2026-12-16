@@ -89,6 +89,32 @@ function releaseSlot() {
 }
 process.on('exit', releaseSlot);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(sig, () => process.exit(130));
+// Part-4 rule (user): BUILD, don't test. A lane session gets at most control/config.json smokePerTask (default 1)
+// smoke runs per task; more are skipped (exit 0) so nobody loops on screenshots.
+if (process.env.GCA_LANE && process.env.GCA_TASK) {
+  const fs = await import('node:fs');
+  const ctrl = 'C:/gca/control';
+  let max = 1;
+  try {
+    max = JSON.parse(fs.readFileSync(ctrl + '/config.json', 'utf8').replace(/^\uFEFF/, '')).smokePerTask ?? 1;
+  } catch {}
+  const f = ctrl + '/state/smokes-' + process.env.GCA_LANE + '.json';
+  let s = { task: '', n: 0 };
+  try {
+    s = JSON.parse(fs.readFileSync(f, 'utf8'));
+  } catch {}
+  if (s.task !== process.env.GCA_TASK) s = { task: process.env.GCA_TASK, n: 0 };
+  if (s.n >= max) {
+    console.log('[smoke] SKIPPED, not a failure: the smoke budget of task ' + s.task + ' (' + max + ' run) is used up. '
+      + 'Part-4 rule: the check is npm run typecheck. Do not retry; keep building.');
+    console.log(JSON.stringify({ ok: true, skipped: true, reason: 'smoke budget used' }));
+    process.exit(0);
+  }
+  s.n++;
+  try {
+    fs.writeFileSync(f, JSON.stringify(s));
+  } catch {}
+}
 await acquireSlot();
 console.error(`[smoke] slot acquired (${tag})`);
 

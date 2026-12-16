@@ -106,8 +106,8 @@ floating origin (`originShift`) respected · quality tiers (`ctx.quality.current
 T1 watches `C:/gca/control/perf/trend.jsonl` and `alerts.md` and fixes regressions.
 
 ## 7. Definition of done (every feature)
-Spec acceptance met and verified with its own smoke scenario (`scripts/scenarios/<id>.mjs`, screenshots looked at)
-· typecheck clean · controls on PC, pad and phone · Codex entry · video-maker command(s) + endpoint fragment ·
+Spec built, its acceptance list as the target (user rule: BUILD, don't test: typecheck clean is the check, at most
+one smoke run per task, no scenario scripts or screenshot loops) · controls on PC, pad and phone · Codex entry · video-maker command(s) + endpoint fragment ·
 within budget · floating-origin safe · nothing gated · cinematic, plus one surprise the user didn't ask for.
 
 ## 8. Lead decisions (cross-terminal conflicts found while writing the specs; binding)

@@ -22,6 +22,8 @@ conventions, ownership and how to verify your work.
   `--params "seed=7&foo"`, `--quality low|medium|high`, `--seconds N`, `--script my-scenario.mjs` (see header of smoke.mjs).
   View screenshots with the Read tool. SwiftShader is a slow CPU renderer: fps numbers in smoke runs are NOT representative,
   but draw calls / triangles are. Don't loop smoke runs back-to-back; the machine is shared by several agents.
+  **Part 4 (user rule): BUILD, don't test.** The check is `npm run typecheck`; at most one smoke run per task, no
+  scenario scripts, no screenshot loops (smoke.mjs enforces the budget in lane sessions).
 - URL params: `?debug` (error overlay, `window.__game = {game, ctx, CONFIG}`, debug panel), `?autostart` (skip title/menu),
   `?agent` (agent mode, src/agent: text view + ghost-physics forecast + latched keys + `window.gca` command API, first
   in simSystems; `scripts/scenarios/agent*.mjs`), `?rec` (recording mode, src/ui/RecMode.ts),
@@ -168,7 +170,7 @@ REPLACES the old per-module table. Rules in short (full version: `scripts/lanes/
 - Shared files are add-only: `src/config.ts` (your section; prefer per-feature config), `src/game/contracts.ts`,
   `src/core/events.ts` (prefer module augmentation), `src/world/types.ts`, `src/plane/types.ts`.
 - Git: work and commit in your worktree on `lane/<Tn>`; land ONLY with `node scripts/lanes/land.mjs` (it squashes,
-  rebases, typechecks, smokes, bumps the endpoint, fast-forwards main and pushes it to the GitHub branch `part4`, never to the live app). Never edit the main checkout, never
+  rebases, typechecks (the only gate), bumps the endpoint, fast-forwards main and pushes it to the GitHub branch `part4`, never to the live app). Never edit the main checkout, never
   push, never force-push, never rewrite main's history. Never edit "Endpoint version" or the Changelog by hand: write
   `public/endpoint/features/<ID>.md` and pass `--changelog` to land.mjs.
 - In your worktree the WHOLE project must typecheck clean (nobody else edits your worktree).

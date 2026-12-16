@@ -20,7 +20,7 @@ OneDrive\…\crashgame         main: NOBODY edits it; land.mjs fast-forwards it;
 2. It starts `claude -p` (fresh context; model/effort/permissions from config.json; the system prompt is appended
    from `scripts/lanes/lane-system.md`; no MCP servers; a Stop hook keeps the session working until its task is
    landed or blocked).
-3. The session reads its spec, implements, verifies (typecheck + smoke + reads its screenshots), lands with
+3. The session reads its spec, implements, verifies (typecheck only: user rule "build, don't test"; at most one smoke run per task), lands with
    `node scripts/lanes/land.mjs`, updates `docs/lanes/Tn-notes.md`, and runs `node scripts/lanes/task.mjs done`.
 4. Unfinished? The runner resumes the same session (up to `maxResumes`); on a usage limit it waits for the reset.
    If it's still unfinished, the WIP is committed on the lane branch and the next task is told about it.
@@ -28,7 +28,7 @@ OneDrive\…\crashgame         main: NOBODY edits it; land.mjs fast-forwards it;
    skipped and empty queues run POLISH sessions (bugs, feel, phone, perf).
 
 ## Landing (`scripts/lanes/land.mjs`)
-Squash the lane branch → rebase on main → typecheck → smoke (build + headless run) → [machine-wide land lock] catch
+Squash the lane branch → rebase on main → typecheck (the only gate; `--build`/`--smoke` opt-in) → [machine-wide land lock] catch
 up if main moved → one commit with the endpoint bump (version + changelog + generated features section from
 `public/endpoint/features/*.md`) → fast-forward main → push to GitHub branch `part4` (throttled; never origin main, which is the live Netlify app) → record. Exit 2 = rebase conflict (resolve in
 the worktree, `git rebase --continue`, land again), 3 = typecheck, 4 = build/smoke, 5 = main checkout dirty.
