@@ -155,6 +155,10 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     return this.registerInternal(buildChain(o, this.groundFn));
   }
 
+  registerInternalChain(o: ChainOpts): Structure {
+    return this.registerInternal(buildChain(o, this.groundFn));
+  }
+
   byIdOf(id: number): Structure | null {
     return this.byId.get(id) ?? null;
   }
@@ -602,6 +606,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   activate(t: Toppler, kind: string, mode: 'rigid' | 'kinematic' | 'auto'): void {
     t.mode = 'kinematic';
     if (this.wantRigid(t, mode)) this.makeRigid(t);
+    this.wakeAbove(t);
     this.active.push(t);
     this.stats.falling = this.active.length;
     if (!t.dropOnly) this.stats.toppled++;
@@ -610,6 +615,35 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     t.subject.position.copy(t.tip);
     this.ctx.events.emit('collapse.fall', { position: _v.set(t.pivot.x, t.pivot.y, t.pivot.z), height: t.height, kind, mode: t.dropOnly ? 'drop' : t.mode });
     this.announce(t);
+  }
+
+  /**
+   * Whatever rests on the falling block wakes up (sleeping cars on a bridge span ride it down / fall with it): a box
+   * query just above each box.
+   */
+  private wakeAbove(t: Toppler): void {
+    const w = this.world;
+    if (!w || !t.nb) return;
+    try {
+      for (let k = 0; k < t.nb; k++) {
+        const o = k * 4;
+        _q.set(t.bq[o], t.bq[o + 1], t.bq[o + 2], t.bq[o + 3]);
+        _v2.set(0, t.bh[k * 3 + 1] + 1.5, 0).applyQuaternion(_q);
+        const shape = new RAPIER.Cuboid(t.bh[k * 3] + 0.5, 2, t.bh[k * 3 + 2] + 0.5);
+        w.intersectionsWithShape(
+          { x: t.bx[k] + _v2.x, y: t.by[k] + _v2.y, z: t.bz[k] + _v2.z },
+          { x: _q.x, y: _q.y, z: _q.z, w: _q.w },
+          shape,
+          (col) => {
+            const b = col.parent();
+            if (b && b.isDynamic() && b.isSleeping()) b.wakeUp();
+            return true;
+          },
+        );
+      }
+    } catch (err) {
+      reportError('[collapse] wake query failed', err);
+    }
   }
 
   /** D02 hand-off (CityDamage.startCollapse duck-types this): true = D03 topples the stack above slab k. */
@@ -991,7 +1025,6 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   /** The block reached the ground: pieces settle where they fell, then the show along the whole length. */
   private land(t: Toppler): void {
     const st = t.st;
-    const wasRigid = t.mode === 'rigid' && t.phase === P_FREE;
     t.phase = P_LANDED;
     // the body goes at once (the landed pieces get their own static colliders)
     this.dropRigid(t);
@@ -1037,9 +1070,9 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       aabbHalf(st.pq, o, st.hx[i], st.hy[i], st.hz[i], _v2);
       const g = this.groundAt(_v.x, _v.z);
       const bottom = _v.y - _v2.y;
-      // kinematic: the rod breaks and its pieces follow the terrain; rigid: they stay where physics left them
-      // (leaning on a neighbour), never under the ground
-      if (bottom < g - 0.2 || (!wasRigid && bottom > g + 0.2)) _v.y += g - 0.15 - bottom;
+      // pieces stay where the block came to rest (a span from its pier down to the ground, a tower on a ridge, a
+      // block leaning on a neighbour), never under the ground
+      if (bottom < g - 0.2) _v.y += g - 0.15 - bottom;
       st.px[i] = _v.x;
       st.py[i] = _v.y;
       st.pz[i] = _v.z;
@@ -1061,7 +1094,10 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
         st.lmax.set(Math.max(st.lmax.x, lx1), 0, Math.max(st.lmax.z, lz1));
       }
       st.landed += n;
-      this.rebuildLandColliders(st);
+      // colliders at once when the player is near (cars riding a span down land on it, not through it)
+      const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+      const dx = Math.max(0, st.lmin.x - f.x, f.x - st.lmax.x), dz = Math.max(0, st.lmin.z - f.z, f.z - st.lmax.z);
+      this.rebuildLandColliders(st, Math.hypot(dx, dz) < Math.max(20, COLLAPSE.colliderDist));
       this.reposeDamage(st);
     }
     this.landingShow(t, energy, st.spec.debrisLook ?? st.spec.segments[t.members[0] ?? 0]?.material ?? 'concrete', st.spec.color, st.spec.kind);

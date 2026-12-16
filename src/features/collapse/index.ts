@@ -5,8 +5,10 @@
  * register as segments + support links (`register`), or with the `column()` (chimneys, trees, pylons) and `chain()`
  * (bridges, walls) builders. Slot postVehicle, order −5 (after D01 at −10, before D02 at 0).
  */
+import * as THREE from 'three';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerSpawnable } from '../../game/registry';
+import { Bridges } from './Bridges';
 import { Chimneys } from './Chimneys';
 import { Collapse } from './Collapse';
 import { COLLAPSE_DOC, runCollapseCommand } from './agent';
@@ -14,6 +16,7 @@ import './types';
 
 let sys: Collapse | null = null;
 let chim: Chimneys | null = null;
+let bridges: Bridges | null = null;
 let gctx: import('../../game/contracts').GameContext | null = null;
 
 class CollapseFeature extends Collapse {
@@ -26,16 +29,26 @@ class CollapseFeature extends Collapse {
       console.error('[collapse] chimneys init failed', err);
       chim = null;
     }
+    bridges = new Bridges(this.ctx, this);
+    try {
+      bridges.init();
+    } catch (err) {
+      console.error('[collapse] bridges init failed', err);
+      bridges = null;
+    }
   }
 
   override update(dt: number, alpha: number): void {
     super.update(dt, alpha);
     chim?.update(dt);
+    bridges?.update();
   }
 
   override dispose(): void {
     chim?.dispose();
     chim = null;
+    bridges?.dispose();
+    bridges = null;
     super.dispose();
   }
 }
@@ -55,7 +68,13 @@ registerFeature({
 
 registerAgentCommand(
   'collapse',
-  (args, _raw, ctx) => (sys ? runCollapseCommand(ctx, sys, chim, args.map((a) => a.toLowerCase())) : 'error: collapse not ready'),
+  (args, raw, ctx) => {
+    if (!sys) return 'error: collapse not ready';
+    const a = args.map((x) => x.toLowerCase());
+    // the `topple …` alias: its own name is the sub-command
+    if (/^\s*topple\b/i.test(raw) && a[0] !== 'topple') a.unshift('topple');
+    return runCollapseCommand(ctx, sys, chim, a, bridges);
+  },
   COLLAPSE_DOC,
   { feature: 'collapse', aliases: ['topple'] },
 );
@@ -73,6 +92,22 @@ registerSpawnable({
   spawn(at) {
     const c = chim?.spawn(at.position, 'chimney');
     return c ? c.handle : null;
+  },
+});
+
+registerSpawnable({
+  id: 'collapse.bridge',
+  name: 'Viaduct with traffic (180 m)',
+  icon: '🌉',
+  group: 'Structures',
+  feature: 'collapse',
+  cost: { bodies: 5, draws: 0 },
+  footprint: 40,
+  spawn(at, ctx) {
+    // across your view, so its spans fall side-on
+    const fwd = ctx.engine.camera.getWorldDirection(new THREE.Vector3());
+    const b = bridges?.spawn(at.position, new THREE.Vector3(-fwd.z, 0, fwd.x));
+    return b ? b.handle : null;
   },
 });
 
@@ -114,7 +149,7 @@ registerGodItem({
   feature: 'collapse',
   kind: 'button',
   onPress: () => {
-    if (sys && gctx) gctx.events.emit('toast', { text: runCollapseCommand(gctx, sys, chim, ['topple', 'tallest', 'toward', 'nearest']).slice(0, 90), ms: 2600 });
+    if (sys && gctx) gctx.events.emit('toast', { text: runCollapseCommand(gctx, sys, chim, ['topple', 'tallest', 'toward', 'nearest'], bridges).slice(0, 90), ms: 2600 });
   },
   command: 'collapse topple tallest toward nearest',
 });

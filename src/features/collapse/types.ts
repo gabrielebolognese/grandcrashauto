@@ -13,6 +13,25 @@ import type { DamageHit, DamageMaterial } from '../damage/types';
  * axes = its (rotated) quaternion, NO scale. Instanced owners multiply by their own instance scale / offset
  * (`m × S`), and subtract their mesh root's position if the root is a top-level group (core shifts it). `null` = the
  * segment is gone (hide it). D03 writes only when something changes (falling, landed, broken, restored).
+ *
+ * Integration recipes (other lanes):
+ *  - B16 titan tree / S11 pylon / Y06 crane / any chimney: `const h = ctx.collapse?.column({ base, height: 3000, radius: 60,
+ *    topRadius: 22, segments: 40, crown: { radius: 380, mass: 4e9 }, material: 'wood', massPerM: 2e6, kind: 'tree',
+ *    write: (i, m) => trunk.setSegment(i, m) })`. Segments 0…n−1 bottom → top, n = the crown. A weapon / crash / blast
+ *    that destroys a trunk segment fells everything above it AWAY from the hit (a 3 km tree: ~27 s, its tip goes
+ *    supersonic: `collapse.boom`); the landing crushes (D01 'crush') and fells trees (terrain.blastTrees) along the
+ *    whole length and a 'huge' F02 ring flips cars within 600 m. Keep drawing it yourself; `h.unregister()` on unload.
+ *  - S08 bridge / viaduct / dam crest: `const h = ctx.collapse?.chain({ points (the deck centre line), width, thickness,
+ *    piers: [1, 2, 3], material: 'concrete', massPerM: 26000, write })`. Segment order: deck pieces (≤ maxSeg m each,
+ *    in point order), then one pier per `piers` entry, then 2 invisible abutments (ignore them in `write`). After it is
+ *    built, read each piece with `h.segment(i, out)` to make its visual / collider and `h.bindColliders(i, [handle])`
+ *    (disabled while it falls, re-enabled on restore). Losing a pier swings both spans on it down about their other
+ *    support (cars ride them down, then slide off); losing both supports drops a span flat.
+ *  - S01 wonders / B19 megastructures: `register({ name, kind: 'wonder', segments, links, stageDelay: [0.5, 6] })`.
+ *    Links "a supports b" (strength = b's share; −1 = ground); a segment fails under 0.45 of live support. With
+ *    stageDelay every failure waits a seeded delay (the structure crumbles in stages); without it, everything that lost
+ *    its support falls in the same step, split into connected blocks. An arch: keystone + 2 halves linked to it.
+ *  - D02 buildings need nothing: unbalanced floor failures of tall live buildings topple through D03 by themselves.
  */
 
 export interface SegmentDef {
@@ -75,6 +94,12 @@ export interface StructureHandle {
   breakSegment(i: number, hit?: DamageHit): void;
   /** Topple everything above segment i (default 0) toward a horizontal LOCAL direction. */
   topple?(dir: THREE.Vector3, o?: { segment?: number; tilt0?: number; omega0?: number }): void;
+  /** Segment count (builders decide it: read it after chain() / column()). */
+  readonly count?: number;
+  /** Rest box of segment i (LOCAL centre, half extents in its own frame, rotation) → out; false if out of range. */
+  segment?(i: number, out: { center: THREE.Vector3; half: THREE.Vector3; quat: THREE.Quaternion }): boolean;
+  /** Attach existing colliders to segment i after registration (disabled while it moves / is broken). */
+  bindColliders?(i: number, handles: number[]): void;
   restore(): void;
   unregister(): void;
 }

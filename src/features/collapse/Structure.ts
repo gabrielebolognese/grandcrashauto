@@ -200,6 +200,34 @@ export class Structure implements StructureHandle {
     if (this.registered) this.host.restoreStructure(this);
   }
 
+  get count(): number {
+    return this.n;
+  }
+
+  segment(i: number, out: { center: THREE.Vector3; half: THREE.Vector3; quat: THREE.Quaternion }): boolean {
+    if (!(i >= 0 && i < this.n)) return false;
+    out.center.set(this.rx[i], this.ry[i], this.rz[i]);
+    out.half.set(this.hx[i], this.hy[i], this.hz[i]);
+    const o = i * 4;
+    out.quat.set(this.rq[o], this.rq[o + 1], this.rq[o + 2], this.rq[o + 3]);
+    return true;
+  }
+
+  bindColliders(i: number, handles: number[]): void {
+    if (!(i >= 0 && i < this.n) || !handles?.length) return;
+    const seg = this.spec.segments[i];
+    (seg.colliders ??= []).push(...handles);
+    for (const h of handles) {
+      try {
+        this.handle?.bindCollider(h);
+      } catch {
+        /* D01 gone */
+      }
+    }
+    // a segment that is already down keeps them off
+    if (!this.alive(i)) this.setColliders(i, false);
+  }
+
   unregister(): void {
     if (this.registered) this.host.unregisterStructure(this);
   }

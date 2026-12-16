@@ -4,6 +4,7 @@ import type { CityDamage } from '../citydamage/CityDamage';
 import type { LotRec } from '../citydamage/lots';
 import { focusPose, groundAt } from '../damage/agent';
 import { forceTopple, halfAlong } from './buildingTopple';
+import type { Bridges } from './Bridges';
 import type { Chimneys } from './Chimneys';
 import type { Collapse } from './Collapse';
 import { S_INTACT, type Structure } from './Structure';
@@ -12,11 +13,12 @@ export const COLLAPSE_DOC =
   'collapse topple tallest|nearest|ahead|<lotId> [toward nearest | dir DEG | away | at me] [floor N] · a city building: the charge blows out that side of floor N (default 2) and the tower topples that way (default: onto its nearest neighbour, which may fall on: DOMINO) · ' +
   'collapse spawn chimney [ahead 80] [h 120] · a 120 m brick chimney (blast or ram its base: it topples away from you) · ' +
   'collapse spawn column [1000] [ahead 300] [stand] · a 1 km concrete test column that topples at once (stand = it waits) · ' +
+  'collapse spawn bridge [ahead 70] [spans 5] [span 36] [h 16] [cars 4] · a viaduct across your view with parked cars on it · collapse topple bridge [pier N] · blow a pier (default the middle one): both spans on it swing down, cars and all · ' +
   'collapse topple chimney|column|#<id> [dir DEG | toward nearest | away | at me] [segment N] · cut a structure at that segment and fell it (DEG: 0 = north, 90 = east; default: to the right of your view) · ' +
   'collapse break <id> <segment> · destroy one segment (support solve) · collapse list · collapse stats → registered, falling, toppled, domino · collapse restore';
 
 /** `collapse …` agent command. args = words after "collapse" (lowercased). */
-export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimneys | null, args: string[]): string {
+export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimneys | null, args: string[], bridges: Bridges | null = null): string {
   const w = args;
   const sub = w[0] ?? 'stats';
   const num = (key: string, d: number): number => {
@@ -105,8 +107,16 @@ export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimne
       return 'structures restored';
     }
     case 'spawn': {
-      if (!chim) return 'error: demo structures not ready';
       const what = w[1] ?? 'chimney';
+      if (what === 'bridge' || what === 'viaduct') {
+        if (!bridges) return 'error: bridges not ready';
+        const at = ahead(num('ahead', 70));
+        const axis = new THREE.Vector3(-fwd.z, 0, fwd.x);
+        const b = bridges.spawn(at, axis, num('spans', 5), num('span', 36), num('h', 16), num('cars', 4));
+        if (!b) return 'error: no room for a bridge';
+        return `bridge #${b.st.id}: ${b.nPier} piers, ${b.nDeck} deck pieces at (${Math.round(at.x + o.x)}, ${Math.round(at.z + o.z)}) across your view · collapse topple bridge`;
+      }
+      if (!chim) return 'error: demo structures not ready';
       if (what === 'column' || what === 'pillar' || what === 'test') {
         const hNum = parseFloat(w[2] ?? '');
         const H = Math.max(100, Math.min(5000, Number.isFinite(hNum) ? hNum : num('h', 1000)));
@@ -130,6 +140,25 @@ export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimne
     case 'fell':
     case 'drop': {
       const q = w[1];
+      if (q === 'bridge' || q === 'viaduct') {
+        const br = bridges?.nearest(pos);
+        if (!br || !br.nPier) return 'error: no bridge (collapse spawn bridge ahead 70)';
+        const pi = w.indexOf('pier');
+        const pn = pi >= 0 && Number.isFinite(parseFloat(w[pi + 1] ?? '')) ? Math.round(parseFloat(w[pi + 1])) - 1 : Math.floor(br.nPier / 2);
+        const seg = br.nDeck + Math.max(0, Math.min(br.nPier - 1, pn));
+        if (!br.st.alive(seg)) return `pier ${pn + 1} of bridge #${br.st.id} is already gone`;
+        // the charge on the pier (visual), then the pier goes
+        const fxA = ctx.fx as unknown as { blast?: (o: Record<string, unknown>) => unknown; explosion: (p: THREE.Vector3, s: number) => void };
+        const bp = new THREE.Vector3(br.st.rx[seg], br.st.ry[seg] - br.st.hy[seg] * 0.4, br.st.rz[seg]);
+        try {
+          if (typeof fxA.blast === 'function') fxA.blast.call(ctx.fx, { position: bp, radius: 7, impulse: 8, damage: false, source: 'collapse' });
+          else fxA.explosion(bp, 2);
+        } catch {
+          /* fx */
+        }
+        br.st.breakSegment(seg);
+        return `pier ${pn + 1}/${br.nPier} of bridge #${br.st.id} blown: the spans on it swing down`;
+      }
       const isStruct = !!q && (q === 'chimney' || q === 'column' || q.startsWith('#') || q === 'structure');
       if (!isStruct && ctx.cityDamage) return toppleLot(ctx, sys, w, pos);
       const st = pick(q === 'structure' ? w[2] : q);
