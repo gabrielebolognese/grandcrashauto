@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 588 · 2026-12-16
+Endpoint version: 589 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4693,6 +4693,13 @@ climbs out and banks away over the smoke. Height: 900 m over the highest ground 
   craters, fires); fireballs batched (≤ 8 per 0.25 s, 4 on low). X05's carpet bombing (map line ✈, laser, `strike
   carpet`) now calls the bomber too.
 
+**Fly it yourself.** Become → Planes → **Stormcrow B-12 bomber** (`become plane.bomber`): its weapon is the **bomb bay**
+(selected at once): ALT (I / right mouse · pad ALT · phone ALT or the 🚪 BAY button) opens / closes the doors, hold FIRE
+(J / left mouse · pad FIRE · phone FIRE) streams 250 kg bombs, 6.7 a second, 60 in the bay, 20 s to reload; FIRE with
+the doors shut opens them first. The sight shows the CCIP fall line and impact cross. Any other plane can select the
+bomb bay too (weapon wheel) and drops them from its belly. Agent: `become plane.bomber; wait 1; trigger alt 0.2; wait 1.5; trigger 4`
+(or just `trigger 4`: the first round opens the doors).
+
 **Controls.** PC / pad / phone: god menu Chaos → **Airstrikes** → ✈ *Call a bomber · draw the line on the map* (drag
 start → end, or tap start, tap end; pad: stick moves the cursor, FIRE sets each end) · 💣 *Call a bomber here* (the
 crosshair is the start, your camera heading, 1.2 km) · 🎥 BOMBER CAM toggle. Spawn → Airstrikes → *Bomber run*.
@@ -7386,7 +7393,7 @@ when the mark is within 60 m of you: the strike still comes and the last cut is 
 |---|---|---|
 | 🚀 **cruise** | 3 missiles (count 1–6) launched 6 km out (`far` = 15 km) on the bearing with the lowest ground, 270 m/s, hugging the terrain at 50 m (15 m over water), pop-up to 300 m 2 km out, then a dive; aims scattered within 25 m; r 20 blasts | first impact ≈ 25 s (far ≈ 58 s), then every 1.5 s |
 | 💥 **artillery** | a ranging round (white smoke, "Splash, over"), then 24 shells (8–60) walking 400 m (100–3,000) along the heading, ± 10 m | ranging ≈ 3.4 s, first shell ≈ 6.4 s, then every 0.5 s (≈ 18 s in all) |
-| ✈ **carpet** | a flight of three Hammerhead jets screams in 450 m over the run and lays three sticks of bombs walking 1.2 km (300–2,500) from the point along the heading (≤ 48 bombs, r 16) | first impact ≈ 18–22 s |
+| ✈ **carpet** | P06's Stormcrow B-12 bomber (+ two Viper escorts) lays a string of bombs walking 1.2 km (300–2,500) from the point along the heading (see P06 · Bomber runs; the old three-Hammerhead flight only flies when the bomber feature is off) | first impact ≈ 35 s |
 | ☄ **lance** | the Sky Lance: a glowing white line drawn from the top of the sky to the mark in 4 s (scream, sonic crack 0.3 s before), it punches in (≤ 30 m, to the bottom of a building), the ground HEAVES into a 120 m dome that lifts everything on it, then bursts: blast r 60, D04 crater r 45. On a summit the top shears off into a landslide; on water a bulge of sea bursts into a spray column. One per 20 s | descent 4 s, heave 0.4 s, blast at 4.4 s |
 
 Cruise missiles are real targets: lock them (heat 0.8) and shoot them down (any blast near one, or 3 rounds of gunfire
@@ -7821,6 +7828,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v589 · 2026-12-16:** Become → Planes → Stormcrow B-12: ALT (I / right mouse) opens the clamshell bomb bay, hold FIRE to stream 250 kg bombs with a CCIP fall line on the sight; X05's carpet bombing now sends the bomber too.
 
 - **v588 · 2026-12-16:** R06: cause chaos (crash into traffic, run people over, blow things up) and police cruisers with flashing light bars and sirens chase you; level 2+ they PIT-ram your rear wheel, level 4 vans box you in, level 5 an armoured truck rams. Try: wanted 3 (or Tab → World → Police / Wanted level); siren dots under the top bar.
 

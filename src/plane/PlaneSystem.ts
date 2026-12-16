@@ -6,7 +6,7 @@ import { approach, clamp, damp, DEG, lerp, smoothstep, len3, len2 } from '../cor
 import { reportError } from '../core/debugOverlay';
 import type { FlightSnapshot, GameContext, IPlaneSystem, PlaneCameraTarget, TrailHandle } from '../game/contracts';
 import {
-  ALL_PLANE_TYPES, JET_TYPES, PLANE_TYPES, isJet, type CrashOutcome, type ImpactInfo, type ImpactSurface, type PlaneEngineInfo, type PlaneEngineState,
+  AI_PLANE_TYPES, ALL_PLANE_TYPES, JET_TYPES, PLANE_TYPES, isJet, type CrashOutcome, type ImpactInfo, type ImpactSurface, type PlaneEngineInfo, type PlaneEngineState,
   type PlaneEngineStatus, type PlaneState, type PlaneTypeId, type PlaneVisual, type TrackedPlane, type WreckPiece, type AutopilotCmd, type AutopilotFn,
 } from './types';
 import { FlightModel, ceilingOf, defaultInputs, jetCfg, planeCfg, speedPush, type FlightInputs, type JetCfg, type PlaneCfg } from './FlightModel';
@@ -223,6 +223,8 @@ export class PlaneSystem implements IPlaneSystem {
   private ab = 0;
   private abLit = false;
   private speedBrake = 0;
+  /** P06: bomb-bay doors shown 0 shut … 1 open (the bomber feature animates it while you fly the Stormcrow). */
+  bayDoors = 0;
   private hookPos = 0;
   private hookTarget = 0;
   private machOver = false;
@@ -445,6 +447,12 @@ export class PlaneSystem implements IPlaneSystem {
     const { physics } = this.ctx;
     physics.removeBody(rec.body);
     rec.body = null;
+    // P06: AI types (the bomber) are never parked: "parking" one takes it out of the scene
+    if ((AI_PLANE_TYPES as readonly string[]).includes(rec.type)) {
+      rec.visual.root.removeFromParent();
+      rec.lights = -1;
+      return;
+    }
     const cfg = planeCfg(rec.type);
     const gy = this.groundAt(rec.pos.x, rec.pos.z, rec.pos.y + 60, rec.pos.y);
     rec.pos.y = gy;
@@ -461,12 +469,26 @@ export class PlaneSystem implements IPlaneSystem {
     rec.lights = -1;
   }
 
+  /** P06: the flyable record of a type; AI types (the bomber) get theirs on first use, out of the scene. */
+  private recOf(type: PlaneTypeId): Parked | undefined {
+    let rec = this.parked.get(type);
+    if (rec || !(AI_PLANE_TYPES as readonly string[]).includes(type)) return rec;
+    try {
+      const visual = this.ctx.planeModels.create(type);
+      rec = { type, visual, body: null, pos: new THREE.Vector3(), yaw: 0, occupied: false, lod: -1, lights: -1 };
+      this.parked.set(type, rec);
+    } catch (err) {
+      reportError(`[planes] could not create ${type}`, err);
+    }
+    return rec;
+  }
+
   // ─────────────────────────────── flight start / end ───────────────────────────────
   private startFlight(type: PlaneTypeId, where: SpawnWhere, pose?: { pos: THREE.Vector3; dir: THREE.Vector3; speed?: number }, leave = false): void {
     const { ctx } = this;
     const keep = this.keepDeparture;
     this.keepDeparture = false;
-    const rec = this.parked.get(type);
+    const rec = this.recOf(type);
     if (!rec) return;
     // R / Respawn comes back here: where it was boarded (a Spawn spot, its stand), else its home stand
     if (!keep) this.departure = where === 'parked' ? { type, p: rec.pos.clone(), yaw: rec.yaw, remote: false } : null;
@@ -498,6 +520,7 @@ export class PlaneSystem implements IPlaneSystem {
     this.abLit = false;
     this.speedBrake = 0;
     this.speedBrakeTimer = 0;
+    this.bayDoors = 0;
     this.hookPos = this.hookTarget = 0;
     this.machOver = false;
     this.cookOffs.length = 0;
@@ -1345,7 +1368,7 @@ export class PlaneSystem implements IPlaneSystem {
 
   /** Agent: straight into the air at local (x, z) with the wheels `agl` m above the ground/water, heading (dirX, dirZ). */
   spawnAir(type: PlaneTypeId, x: number, z: number, agl: number, dirX: number, dirZ: number, speed?: number, opts?: { leaveBehind?: boolean }): void {
-    const rec = this.parked.get(type);
+    const rec = this.recOf(type);
     if (!rec) return;
     const rest = PlaneGear.restHeight(rec.visual, planeCfg(type));
     const g = Math.max(0, this.groundAt(x, z, 2500));
@@ -1395,7 +1418,7 @@ export class PlaneSystem implements IPlaneSystem {
         this.startFlight(type, 'parked');
         const name = dep.remote ? this.airportNameAt(dep.p) : null;
         if (name) this.ctx.events.emit('toast', { text: `🛫 ${this.visual?.name ?? type} · back at ${name}`, ms: 2200 });
-      } else this.startFlight(type, 'stand');
+      } else this.startFlight(type, (AI_PLANE_TYPES as readonly string[]).includes(type) ? 'air' : 'stand'); // P06: the bomber has no stand
     });
   }
 
@@ -2685,7 +2708,7 @@ export class PlaneSystem implements IPlaneSystem {
     const cam = ctx.engine.camera.position;
     const night = ctx.env.nightFactor ?? 0;
     for (const rec of this.parked.values()) {
-      if (rec.occupied) continue;
+      if (rec.occupied || !rec.visual.root.parent) continue;
       this.applyLod(rec.visual, cam, rec);
       const key = night > 0.3 ? 1 : 0;
       if (rec.lights !== key) {
@@ -2767,7 +2790,7 @@ export class PlaneSystem implements IPlaneSystem {
     visual.setControls({
       aileron: c?.aileron ?? 0, elevator: c?.elevator ?? 0, rudder: c?.rudder ?? 0,
       flaps: this.flaps, gear: this.cfg?.retractable ? this.gearPos : 1, propAngle: this.propAngles,
-      speedBrake: this.speedBrake, hook: this.hookPos,
+      speedBrake: this.speedBrake, hook: this.hookPos, bay: this.bayDoors,
     });
     if (this.jet && visual.setAfterburner) {
       for (const e of this.engines) visual.setAfterburner(e.info.index, e.st.status === 'ok' && !!this.body ? this.ab : 0, e.st.spool);
@@ -3225,7 +3248,7 @@ export class PlaneSystem implements IPlaneSystem {
     let best = Infinity;
     let pick: Parked | null = null;
     for (const rec of this.parked.values()) {
-      if (rec.occupied) continue;
+      if (rec.occupied || !rec.visual.root.parent) continue;
       const root = rec.visual.root;
       const bp = rec.visual.boardPoint;
       const dims = rec.visual.dims;

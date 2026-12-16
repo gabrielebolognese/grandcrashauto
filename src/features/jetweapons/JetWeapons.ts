@@ -209,7 +209,9 @@ export class JetWeapons implements FeatureSystem {
     this.bombs.update(dt);
     this.updateBombCam();
     const host = w.host;
-    if (!host || host.kind !== 'jet') {
+    // T7 (P06): the bomb bay selected in a plane (the Stormcrow) gets the sight too: its CCIP line
+    const bay = host?.kind === 'plane' && w.current?.id === 'bombBay';
+    if (!host || (host.kind !== 'jet' && !bay)) {
       this.loadType = null;
       this.target = null;
       this.sd.target = false;
@@ -590,7 +592,7 @@ export class JetWeapons implements FeatureSystem {
     const w = this.w;
     const S = this.sight;
     if (!S) return;
-    const vis = !!w && w.armed && w.host?.kind === 'jet' && ctx.game.state === 'driving' && !ctx.replay?.active && !ctx.ui.recMode && !((ctx.planes.state.blackout ?? 0) > 0);
+    const vis = !!w && w.armed && (w.host?.kind === 'jet' || (w.host?.kind === 'plane' && w.current?.id === 'bombBay')) && ctx.game.state === 'driving' && !ctx.replay?.active && !ctx.ui.recMode && !((ctx.planes.state.blackout ?? 0) > 0);
     if (!vis) {
       S.hide();
       return;

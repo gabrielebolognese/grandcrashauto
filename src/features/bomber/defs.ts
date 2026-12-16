@@ -33,7 +33,7 @@ export const BOMB_DUD: WeaponDef = {
 /** The full-bay crash: every bomb left goes at once (damage + the giant fireball are ours). */
 export const BAY_BLAST: WeaponDef = {
   ...BOMB250,
-  id: 'bomberBay', name: 'Bomber bay', icon: '☢',
+  id: 'bomberFullBay', name: 'Bomber bay (full)', icon: '☢',
   hit: { kind: 'explosion', radius: 60, impulse: 60000, fx: 'huge', dp: 900 },
   blurb: 'A Stormcrow going down with a full bay (P06).',
 };

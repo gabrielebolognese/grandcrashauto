@@ -11,7 +11,8 @@
 import * as THREE from 'three';
 import type { GameContext, HudButtonHandle } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerSpawnable } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable } from '../../game/registry';
+import { planePlayable } from '../../game/control/planePlayable';
 import type { MapPoint } from '../../ui/map/pick';
 import { StrikeSound } from '../airstrikes/sound';
 import { DangerFlash, DEG, headingOf, playerAt, surfaceAt } from '../airstrikes/util';
@@ -21,6 +22,7 @@ import { BCFG } from './config';
 import { BomberRuns, type RunOpts } from './BomberRun';
 import { BomberCam } from './BomberCam';
 import { Duds } from './Dud';
+import { BecomeBomber } from './Become';
 
 const NAME = 'bomber';
 
@@ -56,6 +58,7 @@ class BomberFeature implements FeatureSystem, BomberApi {
   readonly runs: BomberRuns;
   readonly duds: Duds;
   readonly cam: BomberCam;
+  readonly become: BecomeBomber;
   private save: { readonly data: Saved; update(fn: (d: Saved) => void): void } | null = null;
   private chip: HudButtonHandle | null = null;
   private offs: (() => void)[] = [];
@@ -66,6 +69,7 @@ class BomberFeature implements FeatureSystem, BomberApi {
     this.runs = new BomberRuns(ctx, this.sound, this.danger);
     this.duds = new Duds(ctx, this.sound);
     this.cam = new BomberCam(ctx, this.runs, this.duds);
+    this.become = new BecomeBomber(ctx, this.sound);
     this.runs.onEvent = (k, r) => this.cam.event(k, r);
     this.runs.onDud = (ax, ay, az, dx, dz) => void this.duds.add(ax, ay, az, dx, dz);
     // 🎥 BOMBER CAM chip (top bar) while a run is on: tap = on / off
@@ -81,6 +85,7 @@ class BomberFeature implements FeatureSystem, BomberApi {
     BCFG.cam.on = this.save.data.cam !== false;
     this.runs.init();
     this.duds.init();
+    this.become.init();
     this.offs.push(
       // Reset (R) ends the cinematic; bombs already falling land, the bomber flies on
       ctx.events.on('carReset', () => this.cam.stop()),
@@ -91,6 +96,7 @@ class BomberFeature implements FeatureSystem, BomberApi {
   update(dt: number): void {
     this.runs.update(dt);
     this.duds.update(dt);
+    this.become.update(dt);
   }
 
   dispose(): void {
@@ -99,6 +105,7 @@ class BomberFeature implements FeatureSystem, BomberApi {
     this.cam.dispose();
     this.runs.dispose();
     this.duds.dispose();
+    this.become.dispose();
     this.sound.dispose();
     this.danger.dispose();
     this.chip?.remove();
@@ -141,6 +148,12 @@ class BomberFeature implements FeatureSystem, BomberApi {
 
 let sys: BomberFeature | null = null;
 registerFeature({ name: NAME, ids: ['P06'], slot: 'postVehicle', order: 3, create: (ctx) => (sys = new BomberFeature(ctx)) });
+
+// Become → Planes → the Stormcrow (FIRE = bombs, ALT = bay doors: Become.ts)
+registerPlayable({
+  id: 'plane.bomber', name: 'Stormcrow B-12 bomber', icon: '✈', group: 'Planes', mode: 'plane', feature: NAME, air: true,
+  minAgl: 300, cruise: 200, get: (ctx) => planePlayable(ctx, 'bomber'),
+});
 
 // ───────────────────────────── helpers ─────────────────────────────
 const report = (ctx: GameContext, r: string) => ctx.events.emit('toast', { text: r.startsWith('error') ? `⚠ ${r.slice(7)}` : r.split(' · ')[0], ms: 2200 });
@@ -395,9 +408,9 @@ registerSpawnable({
 registerCodex({
   id: 'P06', title: 'Bomber runs', pitch: 'Draw a line, a heavy bomber walks explosions down it.', category: 'Air', feature: NAME,
   controls: {
-    pc: 'Tab → Chaos → Airstrikes → "Call a bomber" → drag the line on the map (or tap start, tap end) · "… here" = the crosshair + your heading · 🎥 chip = BOMBER CAM · shoot it down mid-run: FULL BAY',
-    pad: 'GOD → Chaos → Airstrikes → Call a bomber · on the map: stick moves the cursor, FIRE sets the start, FIRE again the end',
-    phone: '☰ GOD → Airstrikes → Call a bomber → drag the line with one finger · 🎥 BOMBER CAM chip',
+    pc: 'Tab → Chaos → Airstrikes → "Call a bomber" → drag the line on the map (or tap start, tap end) · "… here" = the crosshair + your heading · 🎥 chip = BOMBER CAM · shoot it down mid-run: FULL BAY · Become → Planes → Stormcrow: I / right mouse = bay doors, hold J / left mouse = bombs (CCIP line)',
+    pad: 'GOD → Chaos → Airstrikes → Call a bomber · on the map: stick moves the cursor, FIRE sets the start, FIRE again the end · as the bomber: ALT = bay, FIRE = drop',
+    phone: '☰ GOD → Airstrikes → Call a bomber → drag the line with one finger · 🎥 BOMBER CAM chip · as the bomber: BAY (r1) / ALT = doors, FIRE = drop',
   },
   tryIt: 'day; car; teleport downtown; wait 2; bomber run downtown heading 90 length 1200',
 });
