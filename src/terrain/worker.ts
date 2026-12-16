@@ -2,6 +2,7 @@ import { CONFIG } from '../config';
 import { buildChunk } from './gen/chunk';
 import { buildRing } from './gen/ring';
 import { buildScatter } from './gen/scatter';
+import { buildSeamBlock } from './gen/seam';
 import { buildTile } from './gen/tile';
 
 /**
@@ -14,7 +15,8 @@ type Msg =
   | { type: 'tile'; id: number; level: number; tx: number; tz: number }
   | { type: 'chunk'; id: number; cx: number; cz: number }
   | { type: 'scatter'; id: number; cx: number; cz: number }
-  | { type: 'ring'; id: number; cx: number; cz: number; rIn: number; rOut: number; segments: number; rings: number };
+  | { type: 'ring'; id: number; cx: number; cz: number; rIn: number; rOut: number; segments: number; rings: number }
+  | { type: 'seam'; id: number; b: number; blk: number };
 
 const scope = self as unknown as {
   postMessage(msg: unknown, transfer?: Transferable[]): void;
@@ -58,6 +60,11 @@ scope.onmessage = (e) => {
       case 'scatter': {
         const r = buildScatter(m.cx, m.cz, seed);
         scope.postMessage({ type: 'scatter', id: m.id, ms: performance.now() - t0, data: r }, [r.counts.buffer, r.offsets.buffer, r.mats.buffer, r.cols.buffer, r.ranks.buffer]);
+        return;
+      }
+      case 'seam': {
+        const r = buildSeamBlock(m.b, m.blk, seed);
+        scope.postMessage({ type: 'seam', id: m.id, ms: performance.now() - t0, data: r }, [r.data.buffer]);
         return;
       }
       case 'ring': {

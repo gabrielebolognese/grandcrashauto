@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 51 · 2026-12-16
+Endpoint version: 52 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -951,6 +951,57 @@ Filmable scene — "Far shore": `rec on; day; weather clear; fly jumbo at 0 2000
 (open sea, then the far Halcyon cliffs climb over the horizon at ~16 km; no out-of-map warning ever appears).
 River run: `river` (note the abs x z), then `fly jet at <x> <z> agl 40 speed 120` and steer along the valley.
 
+### W02 · Weirdness rings
+
+What it is: **the farther from Coastline, the stranger the world, and the direction decides how.** Five distance
+rings around the city: **0 realistic** (< 4 km: Lake City, farmland, temperate forest) · **1 dramatic** (4–12 km:
+alps, swamp, red desert, savanna, jungle, volcanic lands, arctic tundra) · **2 uncanny** (12–30 km: violet forest,
+mirror salt flats, giant mushrooms, crystal fields, floating isles) · **3 fantasy** (30–70 km: titan trees, bone
+wastes, candy land, neon titan forest, megastructures, clockwork plains) · **4 absurd** (70 km +, endless: giant's
+table, voxel lands, storm realm, neon realm, neon metropolis, upside-down lands). Borders are warped and blended
+over hundreds of metres to kilometres, never walls. Crossing the Halcyon Sea barely counts as distance: its far
+shores are already ring 1 (jungle and savanna to the south, volcanic lands to the south-west, red desert to the
+south-east). About 3 % of each ring's land is a biome from the NEXT ring ("weirdness bleed": a lone titan-tree cell
+beyond the farmland). The same seed always gives the same map. Each new biome greets you with a title card; crossing
+into a new ring adds "ENTERING RING 2 · UNCANNY" and a ring-coloured glow at the screen edges. Every border from
+12 km outward carries a broken line of **fractured rock spires** (40–160 m, every ~400 m, glowing ring-coloured
+cracks). Shoot them, bomb them or crash into them: the upper segments topple away from the blow as huge tumbling
+rocks, a rubble pile and a glowing stump remain (Tab → World → Restore destruction rebuilds them).
+Until each biome's own look lands (W03 + B-specs), every biome renders like today's temperate land: the rings
+already decide names, places, title cards and the map colours.
+
+Home bearings (0 = north, 90 = east; a biome is most common around its home, its neighbours mix in):
+
+| Ring | Biomes (key · home bearing) |
+|---|---|
+| 0 realistic | lakecity (the city disc + the Halcyon Sea) · farmland 060 · forest 330 |
+| 1 dramatic | alpine 000 · swamp 050 · desert 100 · savanna 145 · jungle 195 · volcanic 250 · arctic 315 |
+| 2 uncanny | violet 030 · saltflats 100 · mushrooms 170 · crystals 240 · isles 310 |
+| 3 fantasy | titans 000 · bones 060 · candy 120 · neontitan 180 · mega 240 · clockwork 300 |
+| 4 absurd | table 030 · voxel 090 · storm 135 · neon 180 · neoncity 192 · upsidedown 270 |
+
+| Command | Example / what it prints |
+|---|---|
+| `biome` | `biome: Violet forest (B14) · ring 2 uncanny · 72 % (28 % Mushroom forest) · 14.2 km from the city` |
+| `biome list` | all 27: id, icon, name, key, ring, distance and bearing of the nearest site from you |
+| `biome go <key\|id> [agl N] [jet\|car\|hero]` | `biome go violet agl 250` · `biome go B23 car` · teleports to the nearest site of that biome (default 400 m up in a jet, facing outward, deeper into the weirdness; the Viper once it exists, else the private jet; `hero` falls back to on foot until the hero lands) |
+| `biome <key>` | one biome: ring, home bearing, nearest site (absolute x z) |
+| `ring` | `ring 2 (uncanny) · 14.6 km from the city · next border 30 km at bearing 041 in 15.8 km (into ring 3, fantasy) · inner border 12 km at bearing 220 in 2.4 km` |
+| `teleport biome.<key>` | same as `biome go <key>` in whatever you are (Teleport menu → Biomes lists all 27 with ring and distance) |
+
+`gca.json().features.world` = `{ biome, name, id, ring, mix: { a, b, t, c, u }, distKm, camera: { biome, weight },
+lastChange, seam }` (`biome` = the key under you: `farmland`, `violet`…; `mix` = up to three blended biomes with
+weights 1 − t − u / t / u; `camera` = the smoothed biome the title cards follow; `seam` = spire counters: shown,
+colliders, felled).
+
+Filmable scenes:
+- "Four rings in one flight": `rec on; day; weather clear; biome go farmland agl 600; wait 3` then fly north-east
+  (heading 040) at full throttle for ~90 s: farmland → swamp → violet forest → bone wastes, a title card at every border.
+- "The threshold": `day; biome go violet agl 120`, turn back toward the city (heading opposite the arrival) and fly
+  low into the line of fractured spires at the 12 km border; fire into them or ram one.
+- "Across the Halcyon": `day; weather clear; fly jumbo at 0 2000 agl 300 speed 230 heading s; wait 70` — the far
+  shore is already ring 1 (savanna / jungle: "ENTERING RING 1 · DRAMATIC").
+
 ### X01 · Weapons (fire, cycle, the wheel)
 
 Whatever you control has a loadout: the car, the plane you fly, you on foot (later: trucks, jets, helis, ships, the
@@ -1016,6 +1067,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v52 · 2026-12-16:** The world now has 5 distance rings (realistic → dramatic → uncanny → fantasy → absurd) and 27 biome regions chosen by distance and direction; the Halcyon Sea's far shores are already the dramatic ring. Each new biome gets a title card, and a broken line of glowing rock spires you can topple marks every border from 12 km out. Try Tab → Teleport → Biomes, or the commands biome go violet / biome list / ring.
 
 - **v51 · 2026-12-16:** Three original fighter jets park past the jumbo at the airport and fly from the first second: throttle past 92 % lights a blue-white afterburner with shock diamonds, B in the air opens the speed brake, held stick = endless rolls and loops, crossing Mach 1 booms, and an exploding jet cooks off its missiles one by one. Try: Become → Jets, or the command runway viper then afterburner on (Codex: Fighter jets).
 

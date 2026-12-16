@@ -1,0 +1,149 @@
+/* W02 · biome title card + ring-crossing veil (src/features/world/card.ts). Pointer-events none, no backdrop-filter. */
+.wr-card {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  top: calc(var(--gt, 10px) + 15vh);
+  transform: translateX(-50%);
+  width: min(92vw, 760px);
+  text-align: center;
+  pointer-events: none;
+  color: #fff;
+  font-family: var(--font, system-ui, sans-serif);
+  text-shadow: 0 2px 14px rgba(20, 16, 40, 0.55), 0 0 2px rgba(20, 16, 40, 0.7);
+  opacity: 0;
+  visibility: hidden;
+}
+.wr-card.on {
+  visibility: visible;
+  animation: wr-card-in 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.wr-card.out {
+  visibility: visible;
+  animation: wr-card-out 0.9s ease-in both;
+}
+.wr-kicker {
+  display: none;
+  margin-bottom: 0.55em;
+  font: 800 clamp(10px, 1.35vw, 13px) / 1.2 var(--font, system-ui, sans-serif);
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  color: var(--wr-r, #b8a6e8);
+}
+.wr-card.ring .wr-kicker {
+  display: block;
+}
+.wr-name {
+  font: 800 clamp(24px, 5.4vw, 50px) / 1.05 var(--font, system-ui, sans-serif);
+  letter-spacing: 0.3em;
+  margin-right: -0.3em; /* the trailing tracking would push the word off centre */
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.wr-card.on .wr-name {
+  animation: wr-track 1.6s cubic-bezier(0.15, 0.75, 0.25, 1) both;
+}
+.wr-rule {
+  position: relative;
+  height: 2px;
+  width: min(62%, 420px);
+  margin: 0.7em auto 0.65em;
+}
+.wr-rule::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--wr-c, #fff) 22%, #fff 50%, var(--wr-c, #fff) 78%, transparent);
+  box-shadow: 0 0 12px var(--wr-c, #fff);
+  transform: scaleX(0);
+}
+.wr-card.on .wr-rule::before {
+  animation: wr-rule 1.3s 0.15s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.wr-rule i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: var(--wr-c, #fff);
+  box-shadow: 0 0 10px 2px var(--wr-c, #fff);
+}
+.wr-sub {
+  font: 650 clamp(10.5px, 1.5vw, 14px) / 1.3 var(--font, system-ui, sans-serif);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  opacity: 0.92;
+}
+.wr-sub b {
+  color: var(--wr-r, #fff);
+  font-weight: 800;
+}
+/* the ring-crossing veil: the screen edges glow in the new ring's colour for a breath */
+.wr-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 45%, transparent 48%, var(--wr-r, #b8a6e8) 140%);
+}
+.wr-veil.on {
+  animation: wr-veil 2.8s ease-out both;
+}
+@keyframes wr-card-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+@keyframes wr-card-out {
+  from {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-10px);
+  }
+}
+@keyframes wr-track {
+  from {
+    letter-spacing: 0.75em;
+    margin-right: -0.75em;
+    opacity: 0;
+    filter: blur(6px);
+  }
+  to {
+    letter-spacing: 0.3em;
+    margin-right: -0.3em;
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+@keyframes wr-rule {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes wr-veil {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+  }
+}

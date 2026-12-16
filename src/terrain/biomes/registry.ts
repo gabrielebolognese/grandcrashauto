@@ -1,0 +1,76 @@
+import type { BiomeDef, Ring } from './types';
+
+/**
+ * W02 · Biome registry (PURE: imported by the terrain workers and the main thread alike). Every file in ./defs/ that
+ * `export default defineBiome({…})` is a biome: adding a file adds a biome, no registry edit. Sorted by id, so the
+ * biome index (BiomeMix.a/b, chunk region bytes) is the same everywhere.
+ */
+
+const mods = import.meta.glob<{ default: BiomeDef }>('./defs/*.ts', { eager: true });
+
+function collect(): BiomeDef[] {
+  const list: BiomeDef[] = [];
+  for (const path of Object.keys(mods)) {
+    const d = mods[path]?.default;
+    if (!d || typeof d.id !== 'string' || typeof d.key !== 'string') {
+      console.warn(`[biomes] ${path}: no default defineBiome({…}) export, skipped`);
+      continue;
+    }
+    list.push(d);
+  }
+  list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // validation: unique ids / keys, ring 0–4, every ring has at least one site biome
+  const ids = new Set<string>();
+  const keys = new Set<string>();
+  const out: BiomeDef[] = [];
+  for (const d of list) {
+    if (ids.has(d.id) || keys.has(d.key)) {
+      console.error(`[biomes] duplicate biome id/key ${d.id}/${d.key}: the second one is ignored`);
+      continue;
+    }
+    if (!(d.ring >= 0 && d.ring <= 4) || (d.ring | 0) !== d.ring) {
+      console.error(`[biomes] ${d.id} ${d.key}: ring ${d.ring} is not 0–4, skipped`);
+      continue;
+    }
+    ids.add(d.id);
+    keys.add(d.key);
+    out.push(d);
+  }
+  for (let k = 0; k <= 4; k++) {
+    if (!out.some((d) => d.ring === k && !d.centre && d.weight > 0)) console.warn(`[biomes] ring ${k} has no biome: its sites borrow the nearest ring's`);
+  }
+  if (out.length > 250) console.error('[biomes] more than 250 biomes: region bytes overflow');
+  return out;
+}
+
+/** Every biome, sorted by id (index = biome index everywhere). */
+export const BIOMES: readonly BiomeDef[] = collect();
+
+/** key → index and id → index ('violet' → 13, 'B14' → 13). */
+export const BIOME_INDEX: Readonly<Record<string, number>> = (() => {
+  const m: Record<string, number> = {};
+  BIOMES.forEach((d, i) => {
+    m[d.key] = i;
+    m[d.id] = i;
+  });
+  return m;
+})();
+
+/** Biome index from an id or key, any case ('b14', 'Violet', 'violet'); −1 when unknown. */
+export function biomeIndexOf(idOrKey: string): number {
+  if (!idOrKey) return -1;
+  const s = idOrKey.trim();
+  const direct = BIOME_INDEX[s] ?? BIOME_INDEX[s.toLowerCase()] ?? BIOME_INDEX[s.toUpperCase()];
+  if (direct !== undefined) return direct;
+  // 'b2' → 'B02'
+  const m = /^b(\d{1,2})$/i.exec(s);
+  if (m) return BIOME_INDEX[`B${m[1].padStart(2, '0')}`] ?? -1;
+  return -1;
+}
+
+const ringCache: (readonly BiomeDef[])[] = [];
+
+/** The biomes of ring k, sorted by id (cached). */
+export function ringBiomes(k: Ring | number): readonly BiomeDef[] {
+  return (ringCache[k] ??= BIOMES.filter((d) => d.ring === k));
+}

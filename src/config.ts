@@ -1570,6 +1570,39 @@ export const CONFIG = {
       valleyMax: 25,
       wallRun: 2.5,
     },
+    // W02 · weirdness rings (src/terrain/gen/field.ts, ABSOLUTE metres from the world centre (0,0) = Coastline).
+    // Warped radius rw = r + clamp(warp·r, warpMin, warpMax)·fbm(x/warpScale…) → ring 0 realistic … ring 4 absurd.
+    // Inside a ring the biome is a direction-weighted Voronoi of jittered sites (cell m per ring).
+    rings: {
+      radii: [4000, 12000, 30000, 70000] as number[],
+      widths: [800, 2000, 3500, 5000] as number[], // ring border blend bands centred on the radii
+      warp: 0.1,
+      warpMin: 400,
+      warpMax: 5000,
+      warpScale: 12000,
+      cell: [2600, 5200, 8000, 12000, 16000] as number[], // Voronoi site spacing per ring
+      kappa: [2, 3, 2.5, 2.5, 2.5] as number[], // bearing concentration (home ≈ 57–62 % of its sector)
+      siteBlend: [300, 600, 900, 1200, 1500] as number[], // min border blend between two biomes (m)
+      reliefBlend: 0.6, // border blend ≥ this × (reliefA + reliefB)…
+      maxBlendCell: 0.5, // …and ≤ this × cell
+      siteWarp: 0.18, // sample point warp (× cell) before the Voronoi lookup: organic borders
+      siteWarpScale: 1.1, // warp noise wavelength (× cell)
+      rotateDeg: 15, // per-ring seeded rotation of all home bearings (±)
+      outliers: 0.03, // share of sites (rings 0–3) that take a biome from the next ring ("weirdness bleed")
+      cityDisc: [2200, 3000] as number[], // B01 owns rw < 2200, blending to ring 0's Voronoi by 3000
+      // the Halcyon Sea crossing barely counts toward the ring distance: ring 1 starts on its far shores (B06 jungle
+      // south of it, B09 volcanic lands west of it). farShore = how far past the ring-1 band edge the far shore sits.
+      halcyon: true,
+      farShore: 300,
+      halcyonSmooth: 7, // bearing bins (2°) of box smoothing, 3 passes
+      force: '' as string, // biome key or id: the whole world is that biome (debug; W03's reality wave)
+      // smoothed camera biome: time constant, weight a new biome must hold, and for how long (s)
+      camTau: 2.5,
+      enterWeight: 0.7,
+      enterHold: 3,
+      // ring-border seam of fractured spires (the destructive touch): along borders ≥ seamFrom (1 = 12 km)
+      seam: { from: 1, spacing: 400, minH: 40, maxH: 160, viewDist: 9000, colliderDist: 700 },
+    },
   },
 
   // ───────────────────────────── highway network (owner: src/highway) ──────────

@@ -11,6 +11,10 @@ import { CorridorSet } from './gen/carve';
 import type { ChunkData } from './gen/chunk';
 import { cityBeach, coastDistance, lakeLevelAt, newInfo, oceanDistanceAbs, rectDist, sampleTerrain, SEA_WALL_Z, SHORE_Z } from './gen/height';
 import { GEO_STATS, halcyonSea, seaSigned, shoreToward } from './gen/geo';
+import { FIELD_STATS, findBiome as findBiomeSite, newBiomeMix, ringOfRadius, sampleBiome, warpedRadius } from './gen/field';
+import { BIOMES } from './biomes/registry';
+import type { BiomeHere, BiomeRegion } from './api';
+import './events';
 import type { RingMesh } from './gen/ring';
 import type { ScatterData } from './gen/scatterTypes';
 import { buildChunk } from './gen/chunk';
@@ -18,6 +22,8 @@ import { buildScatter } from './gen/scatter';
 import { buildTile, type TileMesh } from './gen/tile';
 import { createFoliageMaterial, createRotorMaterial, createSolidMaterial, createTerrainMaterial, createWaterMaterial, updateTerrainUniforms } from './material';
 import { MountainRing } from './MountainRing';
+import { SpireSeam } from './Seam';
+import type { SeamBlockData } from './gen/seam';
 import { ScatterRenderer } from './Scatter';
 import { TileManager } from './TileManager';
 import { WorkerPool, type JobType } from './WorkerPool';
@@ -38,6 +44,7 @@ export class Terrain implements ITerrain {
   private scatter!: ScatterRenderer;
   private ring!: MountainRing;
   private features!: Features;
+  private seam!: SpireSeam;
   private mats: THREE.Material[] = [];
   private ready = false;
   private suspended = false;
@@ -51,6 +58,18 @@ export class Terrain implements ITerrain {
   private camAbs = new THREE.Vector3();
   private uploadMs = 0;
   private uploadMsMax = 0;
+  // W02 · smoothed camera biome (ABSOLUTE positions only: nothing to shift on originShift)
+  private bw = new Float32Array(BIOMES.length);
+  private bwTarget = new Float32Array(BIOMES.length);
+  private curBiome = -1;
+  private candHold = 0;
+  private curRing = -1;
+  private lastCam = { x: 0, z: 0, ok: false };
+  private camMix = newBiomeMix();
+  private regionMix = newBiomeMix();
+  private region: BiomeRegion = { a: 0, b: 0, t: 0, c: 0, u: 0, ring: 0, ringT: 0, margin: 0, id: '', key: '', name: '', keyB: '' };
+  private here: BiomeHere = { id: '', key: '', name: '', ring: 0, weight: 0, keyB: '', weightB: 0, mix: { a: 0, b: 0, t: 0, c: 0, u: 0 }, rw: 0, dist: 0 };
+  private findCache = new Map<string, { x: number; z: number; maxKm: number; res: { ax: number; az: number; ring: number } | null }>();
   /** decaying per-section maxima (ms) for profiling */
   private prof: Record<string, number> = { pump: 0, select: 0, upload: 0, vis: 0, colliders: 0, scatter: 0, ring: 0, features: 0 };
   private profT = 0;
@@ -87,6 +106,8 @@ export class Terrain implements ITerrain {
     this.ring = new MountainRing(terrainMat, this.pool);
     this.features = new Features(ctx.physics, solid, water);
     this.features.build(ctx.origin.offset.x, ctx.origin.offset.z);
+    this.seam = new SpireSeam(ctx, this.pool, rock);
+    this.seam.init();
     this.addHalcyonShore();
 
     const scene = ctx.engine.scene;
@@ -144,6 +165,7 @@ export class Terrain implements ITerrain {
     this.ring.mesh.visible = !on;
     this.scatter.group.visible = !on;
     this.features.setEnabled(!on);
+    this.seam.setHidden(on);
     if (on) this.colliders.clearColliders();
   }
 
@@ -186,6 +208,8 @@ export class Terrain implements ITerrain {
     this.scatter.updateFallen(dt);
     const t0 = performance.now();
     this.step(dt, this.ctx.engine.camera, CONFIG.terrain.uploadBudgetMs);
+    this.trackBiome(this.ctx.engine.realDt);
+    this.seam.update(dt);
     const ms = performance.now() - t0;
     this.uploadMs = this.uploadMs * 0.95 + ms * 0.05;
     if (this.frame > 60) this.uploadMsMax = Math.max(this.uploadMsMax * 0.999, ms);
@@ -242,6 +266,7 @@ export class Terrain implements ITerrain {
     else if (type === 'chunk') this.colliders.onChunk(data as ChunkData);
     else if (type === 'scatter') this.scatter.onScatter(data as ScatterData);
     else if (type === 'ring') this.ring.onRing(key, data as RingMesh, off.x, off.z);
+    else if (type === 'seam') this.seam.onBlock(key, data as SeamBlockData);
   }
 
   // ─────────────────────────────── queries (LOCAL coordinates) ───────────────────────────────
@@ -367,6 +392,141 @@ export class Terrain implements ITerrain {
     return { c: S.c, cliff: S.cliff, noise: S.which === 1 };
   }
 
+  // ─────────────────────────────── W02 · weirdness rings ───────────────────────────────
+
+  /** W02: the biome mix at a LOCAL point (REUSED result: copy what you keep). */
+  regionAt(x: number, z: number): BiomeRegion {
+    const off = this.ctx.origin.offset;
+    const m = sampleBiome(x + off.x, z + off.z, CONFIG.game.seed, this.regionMix);
+    const R = this.region;
+    R.a = m.a;
+    R.b = m.b;
+    R.t = m.t;
+    R.c = m.c;
+    R.u = m.u;
+    R.ring = m.ring;
+    R.ringT = m.ringT;
+    R.margin = m.margin;
+    const d = BIOMES[m.a];
+    R.id = d?.id ?? '';
+    R.key = d?.key ?? '';
+    R.name = d?.name ?? '';
+    R.keyB = BIOMES[m.b]?.key ?? R.key;
+    return R;
+  }
+
+  /** W02: the camera's smoothed biome (null before the first terrain frame). */
+  biomeHere(): BiomeHere | null {
+    return this.curBiome >= 0 ? this.here : null;
+  }
+
+  /** W02: nearest site of a biome to an ABSOLUTE point (ABSOLUTE result), cached until the point moves 5 km. */
+  findBiome(idOrKey: string, fromAx: number, fromAz: number, maxKm = 150): { ax: number; az: number; ring: number } | null {
+    const k = String(idOrKey ?? '').toLowerCase();
+    const c = this.findCache.get(k);
+    if (c && c.maxKm >= maxKm && Math.hypot(c.x - fromAx, c.z - fromAz) < 5000) {
+      if (!c.res || Math.hypot(c.res.ax - fromAx, c.res.az - fromAz) <= maxKm * 1000) return c.res;
+    }
+    const s = findBiomeSite(idOrKey, fromAx, fromAz, CONFIG.game.seed, maxKm * 1000);
+    const res = s ? { ax: s.ax, az: s.az, ring: s.ring } : null;
+    if (this.findCache.size > 64) this.findCache.clear();
+    this.findCache.set(k, { x: fromAx, z: fromAz, maxKm, res });
+    return res;
+  }
+
+  /** W02: every biome (menus, map legend), sorted by id. */
+  biomes(): { id: string; key: string; name: string; ring: number; farColor: number }[] {
+    return BIOMES.map((d) => ({ id: d.id, key: d.key, name: d.name, ring: d.ring, farColor: d.farColor }));
+  }
+
+  /**
+   * W02: smooth the camera's biome mix (τ camTau), announce a new biome once it holds > enterWeight for enterHold s
+   * (hysteresis: no flapping on borders), and the distance ring with a 150 m dead band. A camera jump > 1.5 km
+   * (teleport) snaps everything and announces the arrival at once.
+   */
+  private trackBiome(realDt: number): void {
+    const n = BIOMES.length;
+    if (!n) return;
+    const R = CONFIG.terrain.rings;
+    const ax = this.camAbs.x;
+    const az = this.camAbs.z;
+    const jump = this.lastCam.ok && Math.hypot(ax - this.lastCam.x, az - this.lastCam.z) > 1500;
+    const first = !this.lastCam.ok;
+    this.lastCam.x = ax;
+    this.lastCam.z = az;
+    this.lastCam.ok = true;
+    const m = sampleBiome(ax, az, CONFIG.game.seed, this.camMix);
+    const T = this.bwTarget;
+    T.fill(0);
+    T[m.a] += 1 - m.t - m.u;
+    T[m.b] += m.t;
+    T[m.c] += m.u;
+    const W = this.bw;
+    const snap = first || jump;
+    const k = snap ? 1 : 1 - Math.exp(-Math.max(0, realDt) / Math.max(0.05, R.camTau));
+    let best = 0;
+    let second = -1;
+    for (let i = 0; i < n; i++) {
+      W[i] += (T[i] - W[i]) * k;
+      if (W[i] > W[best]) best = i;
+    }
+    for (let i = 0; i < n; i++) if (i !== best && (second < 0 || W[i] > W[second])) second = i;
+    if (this.curBiome < 0 || (snap && best !== this.curBiome)) this.enterBiome(best);
+    else if (best !== this.curBiome && W[best] > R.enterWeight) {
+      this.candHold += realDt;
+      if (this.candHold >= R.enterHold) this.enterBiome(best);
+    } else this.candHold = 0;
+
+    // distance ring (dead band 150 m around each border radius)
+    const rw = warpedRadius(ax, az, CONFIG.game.seed);
+    const ring = ringOfRadius(rw);
+    if (this.curRing < 0) this.curRing = ring;
+    else if (ring !== this.curRing) {
+      const border = R.radii[Math.min(ring, this.curRing)];
+      if (snap || Math.abs(rw - border) > 150) {
+        const prev = this.curRing;
+        this.curRing = ring;
+        this.ctx.events.emit('ringChanged', { ring, prev });
+      }
+    }
+
+    const H = this.here;
+    const d = BIOMES[this.curBiome];
+    H.id = d.id;
+    H.key = d.key;
+    H.name = d.name;
+    H.ring = d.ring;
+    H.weight = W[this.curBiome];
+    const other = this.curBiome === best ? second : best;
+    H.keyB = other >= 0 ? BIOMES[other].key : d.key;
+    H.weightB = other >= 0 ? W[other] : 0;
+    H.mix.a = m.a;
+    H.mix.b = m.b;
+    H.mix.t = m.t;
+    H.mix.c = m.c;
+    H.mix.u = m.u;
+    H.rw = rw;
+    H.dist = Math.hypot(ax, az);
+  }
+
+  private enterBiome(idx: number): void {
+    const prev = this.curBiome;
+    this.curBiome = idx;
+    this.candHold = 0;
+    const d = BIOMES[idx];
+    this.ctx.events.emit('biomeChanged', { key: d.key, name: d.name, ring: d.ring, prev: prev >= 0 ? BIOMES[prev].key : null });
+  }
+
+  /** W02: the ring-border spire seam (counters for gca.json / debug). */
+  seamInfo(): Readonly<Record<string, number>> | null {
+    return this.ready ? this.seam.stats : null;
+  }
+
+  /** W02: the ring the camera is in (with the dead band), −1 before the first frame. */
+  get ringHere(): number {
+    return this.curRing;
+  }
+
   isReady(x: number, z: number, radius: number): boolean {
     if (!this.ready) return false;
     const off = this.ctx.origin.offset;
@@ -426,6 +586,9 @@ export class Terrain implements ITerrain {
       profMax: Object.fromEntries(Object.entries(this.prof).map(([k, v]) => [k, +v.toFixed(2)])),
       fogFar: Math.round(GLOBAL_UNIFORMS.uFogFar.value),
       geo: { ...GEO_STATS },
+      field: { ...FIELD_STATS, uniformRate: +FIELD_STATS.uniformRate.toFixed(3) },
+      biome: this.curBiome >= 0 ? { key: this.here.key, weight: +this.here.weight.toFixed(2), ring: this.curRing } : null,
+      seam: { ...this.seam.stats },
       suspended: this.suspended,
       far: Math.round(this.ctx.engine.camera.far),
     };
@@ -438,6 +601,7 @@ export class Terrain implements ITerrain {
     this.scatter?.dispose();
     this.ring?.dispose();
     this.features?.dispose();
+    this.seam?.dispose();
     for (const m of this.mats) m.dispose();
   }
 }

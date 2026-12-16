@@ -1,0 +1,17 @@
+import { defineBiome } from '../define';
+
+/**
+ * B19 · Megastructure wastes · ring 3 (fantasy). W02 metadata stub (T4 fills the look per docs/part4/B19.md;
+ * until then W03's defaults render today's temperate land here).
+ */
+export default defineBiome({
+  id: 'B19',
+  key: 'mega',
+  name: 'Megastructure wastes',
+  icon: '🏗️',
+  ring: 3,
+  homeBearingDeg: 240,
+  weight: 1,
+  relief: { min: 0, max: 500 },
+  farColor: 0x8a8a88,
+});
