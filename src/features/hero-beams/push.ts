@@ -40,7 +40,7 @@ export class BodyPush {
   private n = 0;
   /** Cars thrown by the last query (≥ 3 = the acceptance's "cars airborne"). */
   cars = 0;
-  private readonly seen = new Int32Array(64);
+  private readonly seen = new Float64Array(64); // T1 hook (HEALTH-257): body handles are bit-cast f64s (Int32Array = 0)
   private readonly filter = groups(G.ALL, G.PARKED | G.PROP | G.DEBRIS);
 
   private readonly fn = (col: RAPIER_T.Collider): boolean => {

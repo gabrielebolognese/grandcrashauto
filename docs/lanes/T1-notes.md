@@ -59,9 +59,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   fallbacks replaced with `override: true` are fine) and the cross-lane lint `scripts/ownership.mjs --since <rev>
   [--all|--json]` (lane = land footer / landed.log / the lane/Tn branch for unlanded commits; a file belongs to the
   lane that CREATED it, else feature folder creator, biome def BNN, §3 dirs; WARN = unmarked or > 30 lines).
-  It is the seed of Z11's `scripts/health.mjs` (`--quick/--full` steps still to build). Last runs: HEALTH-224 =
-  smoked 6eb8534 (v240), static through e69eb53 (v247); HEALTH-245 = smoked ad4e23d (v260), static through 5441dfb
-  (v265); next run: `--since 5441dfb`. A feature with an explicit `ids: []` is a host service: health.mjs only asks it
+  It is the seed of Z11's `scripts/health.mjs` (`--quick/--full` steps still to build). Since HEALTH-257 it also
+  FAILs a Rapier `.handle` stored in an Int* / Uint* typed array (WARN on a bare `h` / `handle`). Last runs:
+  HEALTH-245 = smoked ad4e23d (v260), static through 5441dfb (v265); HEALTH-257 = smoked 9558e28 (v272), static
+  through ed04291 (v273); next run: `--since ed04291`. A feature with an explicit `ids: []` is a host service: health.mjs only asks it
   for a command / state. Lands keep arriving during a run: commit, `git rebase main`, re-run `--static --since <smoked
   hash>` + typecheck before writing the log entry, AND re-check any fix of another lane's file against the new
   lands (HEALTH-224: T4 resolved the `titan` duplicate its own way in v243 while T1 was fixing it in T3's file; the
@@ -250,6 +251,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - D01 partial restores: `ctx.damage.restoreAll({ near, radius })` (S07 `chains reset`) emit `damage.restored` with
   `near` set and run every `onRestore` hook with `o.near`: anything that rebuilds the WHOLE world on restore must
   skip those (HEALTH-245 fixed 7 listeners). Check new `damage.restored` / `onRestore` users in every health run.
+- Rapier 0.21 handles are bit-cast f64s (5e-324…): an Int32Array stores 0 (HEALTH-257 fixed F08 Ghosts, H01
+  Controller.thru, H02 push.seen; health.mjs now checks). ASK-T7-mxq2kicv in the queue = this: `task.mjs done --nothing`.
+- A feature's `shift()` method is not proof it is called: check the `originShift` handler lists every sub-system
+  (HEALTH-257: X04 ChainCam.shift was never called).
 - Chrome keeps only the LAST `--disable-features` switch and Playwright puts its own list first: a script's own
   `--disable-features=X` silently re-enables Playwright's (PaintHolding, TcpPortRandomizationWin…). Use
   `disableFeatures()` from scripts/chromeArgs.mjs (list copied from playwright-core 1.65; update it if Playwright moves).

@@ -147,6 +147,7 @@ export class Explosives implements FeatureSystem, IExplosives, ChargeHost {
       ev.on('originShift', ({ delta }) => {
         this.charges.shift(delta.x, delta.z);
         this.barrelSys.shift(delta.x, delta.z);
+        this.cam.shift(delta.x, delta.z); // T1 hook (HEALTH-257): ChainCam.shift existed but was never called
       }),
       ev.on('stateChanged', ({ to }) => {
         if (to !== 'driving') {

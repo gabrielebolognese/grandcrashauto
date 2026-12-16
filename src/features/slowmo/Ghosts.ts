@@ -81,7 +81,7 @@ export class Ghosts {
   count = 0;
 
   // scan scratch (no per-frame allocation)
-  private candH = new Int32Array(16);
+  private candH = new Float64Array(16); // T1 hook (HEALTH-257): Rapier handles are bit-cast f64s, an Int32Array made every one 0
   private candScore = new Float32Array(16);
   private candN = 0;
   private readonly camPos = new THREE.Vector3();

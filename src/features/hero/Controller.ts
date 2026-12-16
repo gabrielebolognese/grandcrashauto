@@ -139,7 +139,7 @@ export class HeroController {
   /** Seconds of free fall on foot (catch yourself after a while). */
   private fallT = 0;
   /** Recently smashed colliders (handles) and their seconds left: ignored by the sweep while the ball is inside. */
-  private thru = new Int32Array(8).fill(-1);
+  private thru = new Float64Array(8).fill(-1); // T1 hook (HEALTH-257): Rapier handles are bit-cast f64s (Int32Array = 0)
   private thruT = new Float32Array(8);
   private ball: RAPIER_T.Ball | null = null;
   private readonly sweepGroups = groups(G.PLAYER, G.WORLD | G.PARKED | G.PLAYER | G.PLANE);

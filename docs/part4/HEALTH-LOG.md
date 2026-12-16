@@ -20,6 +20,37 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-16 12:00 UTC · HEALTH-257 · main 9558e28 (endpoint v272) · YELLOW
+Lands since HEALTH-245 (smoked v260, static through v265): X04 bombs & explosives ×2 (T7), B16-b titan forest
+landmarks (T4), V05 traffic-car Damage 2.0 (T6), auto-reset + no-blur menus + HEALTH-245 (T1); S07-b far chain sites
+(T5, v273) landed during the run: statically checked + typecheck, not smoked.
+- Checks: typecheck ok (v273 too) · build ok (smoke build) · smoke desktop ok · smoke phone ok · page errors 0 ·
+  console errors: only SwiftShader ReadPixels warnings · error overlay empty on both · car reset ok on both
+  (`exploded: false`, back at spawn; the `06-reset` frames are the fade, director ORBIT / witness shots in 04) ·
+  endpoint ok (v273 = changelog head, v1–v273 contiguous, §13 = the 62 fragments apart from this run's X04 line) ·
+  commands FAIL → fixed (X04's `x04` alias of `explosives` was undocumented; now 160 names / aliases) · registry ok
+  (47 features incl. `explosives` X04) · shared files add-only · CSS scoped, 90 `@keyframes` unique, no new
+  backdrop-filter, no runtime lights · ownership: 0 unmarked cross-lane edits · floating origin: X04 charges / barrels
+  shift (chain cam did not: fixed), B16-b landmarks (ABSOLUTE sites, fixed body + top-level batch), V05 fleet (nothing
+  world-space cached), S07-b far sites / glows (`noOriginShift`, rewritten on shift), plumes (rewritten per frame) ·
+  no new scenario files · `alerts.md` still does not exist (nothing to handle).
+- Perf desktop: 149 calls (+34 vs baseline; HEALTH-245: 151) · 532k tris (+39 %; 543k) · 283 bodies (+86; 286) ·
+  237 MB (+60; 240) · 90 programs (+26; 87). Phone: 146 calls (140; budget 150) · 457k tris (471k; budget 300k) ·
+  290 bodies (286) · 238 MB (237) · 87 programs (87). Load 47 s desktop / 33 s phone (46 / 20 s; 8 lanes busy).
+- Broke: Rapier 0.21 handles are bit-cast f64s (T7's ASK-T7-mxq2kicv); three features kept them in `Int32Array`s, so
+  every handle read 0: F08 slow-mo after-images (`Ghosts.candH`: every fast body became body 0 → at most one ghost
+  trail, on the wrong body; T2), H01 hero smash-through (`Controller.thru`: the smashed wall was never ignored → the
+  next sweep iteration hit it again: another smash, another −30 % speed, instead of passing through; collider 0 was
+  ignored instead; T8), H02 beam /
+  pound push dedupe (`push.seen`: a body with several colliders was shoved once per collider; T8). X04 CHAIN CAM
+  (T7): `ChainCam.shift()` existed but the `originShift` handler never called it → the camera jumps ≥ 128 m if the
+  origin shifts during a ripple. Repro (static): `grep -n "Int32Array" src/features/slowmo/Ghosts.ts` before this run.
+- Action: fixed in this run (marked T1 hooks, 1 line each: Float64Array; `this.cam.shift(…)`); `x04` added to the
+  X04 fragment. health.mjs: new contracts check (FAIL on `.handle` stored into an Int*/Uint* typed array, WARN on a
+  bare `h` / `handle` / `…Handle`): it found the three above.
+- Watch: phone calls 146 of 150 · phone triangles 457k (300k) · phone load 20 → 33 s (contention or boot: Z12) ·
+  desktop triangles down 11k (S07-b far sites not in the smoke yet: re-check next run).
+
 ## 2026-12-16 11:50 UTC · HEALTH-245 · main ad4e23d (endpoint v260) · YELLOW
 Lands since HEALTH-224 (13, v248–v260): X02 loadout preset (T7), W06 craters / trenches in the terrain + `titan`
 alias back (T3), S07 chain-reaction sites ×3 (T5), B16-b roads up the titans + titans join the giants (T4 / T3), F03

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 273 · 2026-12-16
+Endpoint version: 274 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3708,7 +3708,7 @@ will land. Placeable charges show a **pulsing ghost** where FIRE puts them. ALT 
 | `barrels boom` · `barrels clear` · `barrels info` | set off the one nearest the crosshair · remove all · stats (blasts, rockets, leaks, fx per 0.25 s) |
 | `spawn explosives.barrelPyramid` · `spawn explosives.mine x20` · `spawn explosives.barrel x12 sky` | G04 spawns (sky barrels go off where they land) |
 | `chaincam on` · `chaincam off` | the automatic CHAIN CAM |
-| `explosives setup` | the Codex demo: a 30-barrel pyramid 24 m ahead, 3 C4 at its foot, C4 in hand |
+| `explosives setup` (alias `x04`) | the Codex demo: a 30-barrel pyramid 24 m ahead, 3 C4 at its foot, C4 in hand |
 | `explosives info` | everything above as JSON (also `gca.json().features.explosives`) |
 
 `gca.json().features.explosives` = `{ charges { live, by { stickyBomb, c4, timedBomb, mine }, charges [ { kind, on,
@@ -3867,6 +3867,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v274 · 2026-12-16:** Slow-mo after-images trail the fastest cars again, Kestrel punches cleanly through walls at speed instead of stalling on them, ki blasts shove each car once, and the CHAIN CAM no longer jumps when the world recentres. Try: K for slow-mo in traffic, or fly Kestrel fast into a building. Health check after 257 lands: boots clean on desktop and phone.
 
 - **v273 · 2026-12-16:** Refineries, fuel depots, fireworks factories and power plants now stand on the horizon up to 15 km away (cooling towers, flare stacks, tank farms, red beacons blinking at night), and a burning site raises a smoke column you can see for kilometres. What you burn stays burnt, even after you leave. Try it: god menu → Chaos → Set every chain site in view ablaze (or chain burn all), then climb to 1.5 km.
 

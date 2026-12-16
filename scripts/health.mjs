@@ -14,7 +14,8 @@
  *    = marked hooks ≤ 30 lines (scripts/ownership.mjs), feature CSS
  *    selectors without the feature's prefix, duplicate @keyframes names (whole tree)
  *  - contracts: `damage.restored` listeners / D01 `onRestore` hooks that ignore their argument (WARN: a partial
- *    restore near one chain site would rebuild the whole world, HEALTH-245)
+ *    restore near one chain site would rebuild the whole world, HEALTH-245); Rapier handles stored in int typed
+ *    arrays (FAIL: 0.21 handles are bit-cast f64s, an Int32Array makes every one 0, HEALTH-257)
  * The smoke run (one per task) stays separate: node scripts/smoke.mjs --tag T1-healthN --mobile --seconds 3
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
@@ -173,6 +174,25 @@ for (const p of walk(join(root, 'src'), /\.ts$/)) {
 }
 if (!blind.length) ok('every damage.restored listener / D01 onRestore hook reads its argument (partial restores)');
 else for (const b of blind) warn(`${b}: D01 restore listener ignores its argument (a partial restore near one site would rebuild everything): skip when e.near / o?.near is set`);
+// Rapier handles (ASK-T7-mxq2kicv, HEALTH-257): 0.21 handles are bit-cast f64s (index | generation << 32 read as a
+// double: 5e-324, 1e-323…); an Int* / Uint* typed array truncates every one to 0 = body / collider index 0.
+// `.handle` stored into one = FAIL; a bare `h` / `handle` / `…Handle` stored into one = WARN (probably a handle).
+const intArr = /(\w+)\s*(?::[^=;\n]*)?=\s*new\s+(?:Int8|Uint8|Uint8Clamped|Int16|Uint16|Int32|Uint32)Array\b/g;
+let handleHits = 0;
+for (const p of walk(join(root, 'src'), /\.ts$/)) {
+  if (p.includes('_template')) continue;
+  const s = readFileSync(p, 'utf8');
+  const ints = new Set([...s.matchAll(intArr)].map((m) => m[1]));
+  if (!ints.size) continue;
+  s.split('\n').forEach((l, i) => {
+    for (const m of l.matchAll(/(\w+)(?:\[[^\]]+\]\s*=(?!=)|\.fill\(|\.set\()\s*([^;]+)/g)) {
+      if (!ints.has(m[1])) continue;
+      if (/\.handle\b/.test(m[2])) (handleHits++, fail(`${rel(p)}:${i + 1}: a Rapier handle stored in an int typed array (truncated to 0): use a Float64Array`));
+      else if (/^\s*(h|handle|\w+Handle)\s*\)?\s*$/.test(m[2])) (handleHits++, warn(`${rel(p)}:${i + 1}: \`${m[1]}\` (int typed array) gets \`${m[2].trim()}\`: if that is a Rapier handle use a Float64Array`));
+    }
+  });
+}
+if (!handleHits) ok('no Rapier handle stored in an int typed array (bit-cast f64s)');
 
 // ── since <rev> ──
 if (since) {
