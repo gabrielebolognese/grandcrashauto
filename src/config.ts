@@ -819,6 +819,8 @@ export const CONFIG = {
       // P04 slice C: the maxStreams nearest airports within streamR m keep an approach queue (2–5 planes by density,
       // joining at most finalMax m out on the 3° glide path) and send off departures
       streamR: 22000, maxStreams: 3, finalMax: 26000,
+      // P04-b: impostor haze length in clear air (m, true distance; weather fog shortens it)
+      hazeL: 26000,
     },
     // P04 sky-plane damage (skyTraffic.damage / damageSkyPlane): energy per failure of a part (E03 bolt ≈ 40, meteor 900)
     skyPartHp: 75,

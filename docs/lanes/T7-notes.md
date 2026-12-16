@@ -136,6 +136,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `chainFrom` → the one behind gets `hooks.chain` (MissileSystem.debrisRain) 3–7 s later, depth 1 medium / 2 small /
     3 engine fire only.
   - News ticker (the surprise): event `skytraffic.down` → "📰 BREAKING · SW 214 to Cloud Atoll · 168 on board…".
+  - **P04-b** (SkyFlights + `SkyFlyover.ts`): Flight mode 3 = VECTORED (integrated both tiers, real ones via `kinFn`):
+    pure pursuit along a ≤ 6-point polyline (MAXP 6; carrot 0.9–2.6 km ahead, `TURN` rate per type, banked, vy accel
+    limited), ends in `toFinal` (→ mode 2 whose first leg starts where the plane is: no snap) or `cruiseTo` (divert →
+    mode 0). Cruise flights with `arrId` join 16 km out (props 9) via `tryJoin` (straight-in cone, else downwind on
+    their side → base → FAF → join point `dj`); `slotFor` = behind everything still on final at its eta; > finalMax →
+    `reroute` (new seeded destination, also used at every route end near you: nobody vanishes in view). `sequence()`
+    (4 Hz): `checkBlock` (you via `playerAt` in any mode, `planes.forEachParked`, breakup pieces ≥ 1.5 t, down sky
+    planes; rect |c| < 42 m, a ∈ [−150, len+80], < 60 m up) → arrivals < GA_DECIDE 450 m out go around; gap < 650 m
+    → go around, < 0.7 spacing → vCmd 0.86 Vapp. `goAround`: circuit [here, upwind, crosswind, downwind end, FAF, join]
+    on `rw.side` (home: north, short upwind), 2nd in a row diverts. Rolling arrivals brake to a stop short of the
+    blocker; departures reject the take-off (rotation now at v ≥ Vr: `rotS`). Stream spawner counts joiners and keeps
+    off their slots. SkyFlyover: every real airport-phase plane passing < ~330 m × size of the camera roars (synth on
+    ctx.audio.ac); a 'blocked' go-around passing < 230 m = set piece (holdTimeScale 'skytraffic.flyover' 0.4 for 1.7 s
+    real, shake, vibrate, wake = applyRadialImpulse + dust). Commands `traffic goaround [#]`, `traffic block`; event
+    `skytraffic.goAround`; agent state `goArounds`.
+  - **P04-b impostor look**: car / foot camera.far = terrainViewDistance × 1.15 + 150 (1.8 / 2.7 / 4.3 km) CLIPPED the
+    whole impostor tier and most real sky planes from the ground. SkyImpostors now applies the terrain's radial squash
+    (`TERRAIN_UNIFORMS.uTSquash`, fallback 0.6 / 0.86 × far) on the CPU per instance (+ light sprites), hides intact real
+    planes beyond the squash start (`SkyPlane.farImp`, 3 % hysteresis) and draws them as impostors at their live pose;
+    the impostor material is fog: false with its own haze on the TRUE distance (`iGd.y`, `CONFIG.missiles.traffic.hazeL`
+    26 km, × uFogDensity); retractable gear legs (`aGear`) fold into the CoM unless `iGd.x` (gear) is 1; impostors bank
+    (`Flight.bank`, Euler z). AirTraffic's bank sign was inverted (left turns banked right): fixed.
   - Map: Board = map action `sky.board` (T2's registerMapAction, from my feature); the pax line on the card = a marked
     T7 hook in MapScreen.fillSky. Commands `traffic` (override of the Agent built-in, alias `sky`: n / all / real /
     count / airports / density / route / info) and `board`; god items World → Sky traffic (density choice, board
@@ -198,11 +220,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   if it double-reacts; P03 makes planes D01 destructibles → remove the sky-plane special case in `Weapons.damage`.
 - P03: `missiles.damageSkyPlane` exists (P04's per-part model in MissileSystem.damagePart): swap its body for
   `breakup.damagePart` when P03 lands. E03 / meteors already call it.
-- P04 open: never seen in a browser beyond one smoke boot (build-don't-test) — tune impostor look / strobe sizes
-  (SkyImpostors LIGHT_VERT px) and approach spacing if they read wrong; arrivals land on whatever sits on the runway
-  (no go-around when the player blocks it: a follow-up); cruise flights to an airport vanish 2.5 km out (they don't join
-  its approach queue); impostors have no gear; chaos 'falling plane' (T4) + stormstrike still read traffic.planes
-  (TODO(P04) there is theirs to swap to ctx.skyTraffic; asked T4 / T8 / T2).
+- P04 open: never seen in a browser (build-don't-test; P04-b had no smoke run either) — if circuits look wrong tune
+  CIRC_W / CIRC_UP / TURN / the pursuit lookahead (SkyFlights.stepVector), go-around drama GA_DECIDE; impostor strobe
+  sizes (LIGHT_VERT px). Sky planes still don't collide with cars (their collider filter has no G.PLAYER; the car's has
+  no G.PLANE): a rolling airliner can't plough into your car — it brakes instead. Contrails for high cruise flights
+  would sell "contrail-height jumbos" (not built). chaos 'falling plane' (T4) + stormstrike still read traffic.planes
+  (TODO(P04) there is theirs to swap to ctx.skyTraffic; asked T4 / T8 / T2). Other far objects (missiles, wrecks,
+  fx) are still clipped beyond camera.far from the ground: the squash trick in SkyImpostors.put is the pattern.
 - E03 (T4) still calls `(P as any).blackout?.(…)` with a TODO(T7): it can call `ctx.planes.blackout?.(s)` now.
 - X02/X03/X04/P03 add weapons with `ctx.weapons.registerWeapon` (they join loadouts automatically) or refine the
   starter defs (same lane).

@@ -53,6 +53,8 @@ export interface SkyPlane {
   gearShown: number;
   /** Taken out of the sky: stale references check this. */
   gone: boolean;
+  /** Beyond the camera's clip range: the real visual is hidden and SkyImpostors draws it (radially squashed). */
+  farImp: boolean;
 }
 
 export const SKY_LABEL: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo 747', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet' };
@@ -191,7 +193,7 @@ export class AirTraffic {
       yaw, speed, cruise: speed, alt, bank: 0, turn: 0, turnT: 6 + Math.random() * 12, climbCheck: Math.random() * 2, hit: false, hitT: 0, down: false,
       pos: pos.clone(), vel, prev: pos.clone(), collHandles: coll,
       flight: opts.flight ?? null, wp: opts.wp ?? 0, ctrl: null, pilotless: !!opts.pilotless, limp: 0, dmg: null, floorY: 0, pinnedUntil: 0, gone: false,
-      kin: null, gearShown: -1,
+      kin: null, gearShown: -1, farImp: false,
     };
     // in the air the gear is up (the visual's rest pose is gear down)
     this.setGear(p, 0);
@@ -371,7 +373,8 @@ export class AirTraffic {
       const wantY = p.pilotless || p.limp > 0 ? p.alt : Math.max(p.alt, p.floorY);
       p.yaw += p.turn * dt;
       const vy = p.pilotless ? -2 : p.ramNear && p.id === this.ramId ? THREE.MathUtils.clamp((wantY - t.y) * 1.2, -45, 45) : THREE.MathUtils.clamp((wantY - t.y) * 0.15, -12, 18);
-      const bankT = Math.atan((p.turn * speed) / 9.81);
+      // Euler z (YXZ): a left turn (turn > 0, toward +X = the left wing) banks the left wing DOWN = negative z
+      const bankT = -Math.atan((p.turn * speed) / 9.81);
       p.bank += (bankT - p.bank) * Math.min(1, dt * 0.8);
       const pitch = Math.asin(THREE.MathUtils.clamp(vy / Math.max(30, speed), -0.3, 0.3));
       _e.set(-pitch, p.yaw, p.bank);

@@ -13,13 +13,23 @@ export function buildImpostorGeometry(D: Design, com: THREE.Vector3): THREE.Buff
   const pos: number[] = [];
   const col: number[] = [];
   const em: number[] = [];
+  const gr: number[] = [];
   const cx = -com.x, cy = -com.y, cz = -com.z;
-  const tri = (a: number[], b: number[], c: number[], k: RGB, e = 0) => {
+  const tri = (a: number[], b: number[], c: number[], k: RGB, e = 0, gear = 0) => {
     pos.push(a[0] + cx, a[1] + cy, a[2] + cz, b[0] + cx, b[1] + cy, b[2] + cz, c[0] + cx, c[1] + cy, c[2] + cz);
     for (let i = 0; i < 3; i++) {
       col.push(k[0], k[1], k[2]);
       em.push(e);
+      gr.push(gear);
     }
+  };
+  /** A triangle wound to face away from the inside point o (closed solids built without thinking about winding). */
+  const faceOut = (a: number[], b: number[], c: number[], o: number[], k: RGB, gear: number) => {
+    const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+    const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+    const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    if (nx * (a[0] - o[0]) + ny * (a[1] - o[1]) + nz * (a[2] - o[2]) < 0) tri(a, c, b, k, 0, gear);
+    else tri(a, b, c, k, 0, gear);
   };
   /** Both faces of a quad a-b-c-d (thin plates are seen from above and below). */
   const plate = (a: number[], b: number[], c: number[], d: number[], top: RGB, bottom: RGB) => {
@@ -151,30 +161,114 @@ export function buildImpostorGeometry(D: Design, com: THREE.Vector3): THREE.Buff
     else pod(e.front.x, e.front.y, e.front.z + e.spinnerLen, e.spinnerLen, 0.02, e.spinnerR, D.colors.nacelle, D.colors.nacelle);
   }
 
+  // ── landing gear (P04-b): a strut prism + one wheel block per leg (twin / bogie sets as one wider block). Retractable
+  // legs carry aGear = 1: the shader folds them into the centre of mass while the instance's gear is up; fixed gear
+  // (the prop's spring legs + wheel pants) always shows.
+  const box = (bx: number, by: number, bz: number, hx: number, hy: number, hz: number, k: RGB, gear: number) => {
+    const o = [bx, by, bz];
+    const P = (sx: number, sy: number, sz: number) => [bx + sx * hx, by + sy * hy, bz + sz * hz];
+    for (const sx of [-1, 1]) {
+      const a = P(sx, -1, -1), b = P(sx, 1, -1), c = P(sx, 1, 1), d = P(sx, -1, 1);
+      faceOut(a, b, c, o, k, gear);
+      faceOut(a, c, d, o, k, gear);
+    }
+    for (const sy of [-1, 1]) {
+      const a = P(-1, sy, -1), b = P(1, sy, -1), c = P(1, sy, 1), d = P(-1, sy, 1);
+      faceOut(a, b, c, o, k, gear);
+      faceOut(a, c, d, o, k, gear);
+    }
+    for (const sz of [-1, 1]) {
+      const a = P(-1, -1, sz), b = P(1, -1, sz), c = P(1, 1, sz), d = P(-1, 1, sz);
+      faceOut(a, b, c, o, k, gear);
+      faceOut(a, c, d, o, k, gear);
+    }
+  };
+  const strut = (A: number[], B: number[], r: number, k: RGB, gear: number) => {
+    const ax = B[0] - A[0], ay = B[1] - A[1], az = B[2] - A[2];
+    const L = Math.hypot(ax, ay, az) || 1;
+    const ux = ax / L, uy = ay / L, uz = az / L;
+    // two unit vectors across the strut
+    let px = 0, py = uz, pz = -uy;
+    if (Math.abs(ux) > 0.9) {
+      px = -uz;
+      py = 0;
+      pz = ux;
+    }
+    const pl = Math.hypot(px, py, pz) || 1;
+    px /= pl;
+    py /= pl;
+    pz /= pl;
+    const qx = uy * pz - uz * py, qy = uz * px - ux * pz, qz = ux * py - uy * px;
+    const o = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2];
+    const ring = (C: number[]) => {
+      const out: number[][] = [];
+      for (let i = 0; i < 4; i++) {
+        const t = (i + 0.5) * (Math.PI / 2);
+        const c = Math.cos(t) * r, sn = Math.sin(t) * r;
+        out.push([C[0] + px * c + qx * sn, C[1] + py * c + qy * sn, C[2] + pz * c + qz * sn]);
+      }
+      return out;
+    };
+    const r0 = ring(A), r1 = ring(B);
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      faceOut(r0[i], r0[j], r1[j], o, k, gear);
+      faceOut(r0[i], r1[j], r1[i], o, k, gear);
+    }
+  };
+  const STRUT_C: RGB = [0.62, 0.63, 0.66];
+  const TYRE_C: RGB = [0.07, 0.07, 0.075];
+  for (const gd of D.gear ?? []) {
+    const gear = gd.retractAxis ? 1 : 0;
+    const top = [gd.top.x, gd.top.y, gd.top.z], wh = [gd.wheel.x, gd.wheel.y, gd.wheel.z];
+    strut(top, wh, Math.max(0.06, gd.strutR * 1.6), STRUT_C, gear);
+    const hw = gd.layout === 'single' ? gd.wheelW / 2 : (gd.track ?? gd.wheelW * 2.2) / 2 + gd.wheelW / 2;
+    const hl = gd.layout === 'bogie' ? (gd.axleSpacing ?? gd.wheelR * 2.4) / 2 + gd.wheelR : gd.wheelR;
+    box(wh[0], wh[1], wh[2], hw, gd.wheelR, hl, gd.pant ?? TYRE_C, gear);
+  }
+
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('aEm', new THREE.Float32BufferAttribute(em, 1));
+  g.setAttribute('aGear', new THREE.Float32BufferAttribute(gr, 1));
   g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
 }
 
+/** Impostor haze length (m, clear air): SkyImpostors writes it from CONFIG.missiles.traffic.hazeL every frame. */
+export const IMPOSTOR_UNIFORMS = { uHazeL: { value: 26000 } };
+
 /**
  * The impostor material: ONE MeshStandardMaterial program for every type (vertex colours), the window strips glowing
- * warm at night. Shared by all impostor meshes.
+ * warm at night. Shared by all impostor meshes, which must carry the per-instance `iGd` attribute (x = gear down 0..1,
+ * y = TRUE camera distance in m): instances beyond the clip range are radially squashed (same direction and angular
+ * size, nearer: SkyImpostors), so the scene fog would read the squashed depth — the haze here uses the true distance
+ * (fog: false). Gear up = the aGear vertices fold into the centre of mass.
  */
 export function createImpostorMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.3, side: THREE.FrontSide });
+  m.fog = false;
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = GLOBAL_UNIFORMS.uNight;
+    shader.uniforms.uFogColor = GLOBAL_UNIFORMS.uFogColor;
+    shader.uniforms.uFogDensity = GLOBAL_UNIFORMS.uFogDensity;
+    shader.uniforms.uHazeL = IMPOSTOR_UNIFORMS.uHazeL;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aEm;\nvarying float vEm;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEm = aEm;');
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float aEm;\nattribute float aGear;\nattribute vec2 iGd;\nuniform float uHazeL;\nuniform float uFogDensity;\nvarying float vEm;\nvarying float vHaze;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvEm = aEm;\ntransformed *= 1.0 - aGear * (1.0 - clamp(iGd.x, 0.0, 1.0));\nvHaze = 1.0 - exp(-iGd.y / max(600.0, uHazeL * (1.0 - 0.85 * uFogDensity)));',
+      );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vEm;\nuniform float uNight;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEm * uNight * vec3(1.0, 0.74, 0.42) * 2.2;');
+      .replace('#include <common>', '#include <common>\nvarying float vEm;\nvarying float vHaze;\nuniform float uNight;\nuniform vec3 uFogColor;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEm * uNight * vec3(1.0, 0.74, 0.42) * 2.2;')
+      .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, vHaze);');
   };
-  m.customProgramCacheKey = () => 'sky-impostor-v1';
+  m.customProgramCacheKey = () => 'sky-impostor-v2';
   return m;
 }

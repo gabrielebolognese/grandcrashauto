@@ -7,9 +7,10 @@ import { newInfo, sampleTerrain } from '../terrain/gen/height';
 import { airportSiteById } from '../features/airports/gen';
 import { SKY_ALT, SKY_LABEL, SKY_SPEED, type AirTraffic, type SkyPlane } from './AirTraffic';
 import type { ISkyTraffic, SkyAdopt, SkyCtrl, SkyFlightInfo } from './skyTraffic';
+import { SkyFlyover } from './SkyFlyover';
 
-/** Route points per flight (departure, ≤ 2 doglegs, destination; a re-anchored route only gets shorter). */
-const MAXP = 4;
+/** Route points per flight (departure, ≤ 2 doglegs, destination; a circuit: here, upwind, crosswind, base, fix, join). */
+const MAXP = 6;
 /** Synthetic corridor fixes: one per 16 km cell (seeded), used where no airport is known. */
 const CELL = 16000;
 
@@ -67,8 +68,9 @@ export interface Flight {
   /** Sky time it appeared (impostors grow in). */
   born: number;
   // ── Slice C: airports ──
-  /** 0 cruise (analytic) · 1 departure (take-off roll + 8° climb-out, integrated) · 2 approach + landing (integrated). */
-  mode: 0 | 1 | 2;
+  /** 0 cruise (analytic) · 1 departure (take-off roll + 8° climb-out, integrated) · 2 approach + landing (integrated) ·
+   * 3 vectored (P04-b: joining the queue, a go-around circuit, a divert; pursuit along its route, integrated). */
+  mode: 0 | 1 | 2 | 3;
   /** Speed now in an airport phase (m/s). */
   v: number;
   /** The runway of an airport phase (null in cruise). */
@@ -79,6 +81,35 @@ export interface Flight {
   parkT: number;
   /** Mid-air chain depth (a plane hit by the debris of the one ahead: 1, 2, 3). */
   chainD: number;
+  // ── P04-b: joining the queue, go-arounds, diverts ──
+  /** Destination airport id ('' = a corridor fix): cruise flights join its approach queue. */
+  arrId: string;
+  /** The join was tried (no runway / no slot: it flies on). */
+  joinTried: boolean;
+  /** Mode 3 (vectored: join / circuit / divert): the leg the pursuit is on, the join distance on final (m from the
+   * threshold), what happens at the end (0 = join the final → mode 2, 1 = cruise on → mode 0), its level (abs y),
+   * its speed target (m/s), the sky time it started. */
+  jk: number;
+  dj: number;
+  jEnd: 0 | 1;
+  lvl: number;
+  vT: number;
+  t3: number;
+  /** Go-arounds flown and why the last one ('blocked' = something on the runway, 'spacing' = too close behind). */
+  ga: number;
+  why: string;
+  /** Visual bank (Euler z, YXZ: negative = left wing down), smoothed. */
+  bank: number;
+  /** Mode 3 vertical speed (m/s), acceleration limited (the go-around pitch-up). */
+  vy: number;
+  /** Speed command on final from the sequencer (0 = its approach speed). */
+  vCmd: number;
+  /** Departure: route distance where it rotated (−1 = still on the ground). */
+  rotS: number;
+  /** Reroutes (seed salt), last low-pass roar (sky time), the go-around flyover played. */
+  rr: number;
+  roarT: number;
+  fxDone: boolean;
 }
 
 /** An airport runway in use by the sky (landing / take-off direction into the wind). ABSOLUTE. */
@@ -97,6 +128,35 @@ export interface Runway {
   dirT: number;
   nextDep: number;
   n: number;
+  /** The circuit side (+1 right of the landing direction, −1 left): go-arounds turn this way. */
+  side: number;
+  /** Something on the runway (4 Hz): along-distance of the nearest blocker from the threshold (1e9 = clear), the sky
+   * time it was last seen, whether it is you. */
+  blockA: number;
+  blockT: number;
+  byPlayer: boolean;
+  /** Go-arounds and queue joins so far (agent). */
+  gaN: number;
+  joinN: number;
+  /** Sequencer stamp (dedupe per tick). */
+  seq: number;
+}
+
+/** One airport the sky uses (agent `traffic airports`). */
+export interface SkyStream {
+  id: string;
+  name: string;
+  heading: number;
+  final: { id: number; out: number }[];
+  takeoff: number[];
+  parked: number[];
+  joining: number[];
+  circuit: number[];
+  diverting: number[];
+  blocked: boolean;
+  you: boolean;
+  goArounds: number;
+  joins: number;
 }
 
 interface Node {
@@ -105,6 +165,8 @@ interface Node {
   name: string;
   elev: number;
   apt: boolean;
+  /** Airport id ('' = corridor fix). */
+  id: string;
 }
 
 interface KnownAirport {
@@ -144,6 +206,24 @@ const TD = 300;
 const DECEL = 2.5;
 const ACCEL = 2.2;
 const TAXI = 9;
+/** P04-b: cruise flights to an airport with a runway join its approach queue this far before it (m; props closer). */
+const JOIN_AT = 16000;
+const JOIN_AT_PROP = 9000;
+/** Join point on final: never closer to the threshold than this (m); the final approach fix is FAF before it. */
+const DJ_MIN = 6000;
+const FAF = 2500;
+/** Circuit: downwind leg offset (m), upwind past the runway end (m), height above the runway (m). */
+const CIRC_W = 3200;
+const CIRC_UP = 1600;
+const CIRC_H: Record<PlaneTypeId, number> = { prop: 320, bizjet: 450, airliner: 480, jumbo: 560, viper: 520, hammerhead: 520, wraith: 520 };
+/** Max turn rate while vectored (rad/s). */
+const TURN: Record<PlaneTypeId, number> = { prop: 0.1, bizjet: 0.075, airliner: 0.062, jumbo: 0.052, viper: 0.11, hammerhead: 0.1, wraith: 0.11 };
+/** Go-around: an arrival this close to the threshold (m) with something on the runway goes around (≈ 38 m up: a balked
+ * landing that thunders ~90 m over whoever sits on the runway numbers). */
+const GA_DECIDE = 450;
+/** Spacing on final: closer than this behind the plane ahead (m) = go around. */
+const GA_SPACING = 650;
+const byOut = (a: Flight, b: Flight) => a.cl[1] - a.s - (b.cl[1] - b.s);
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _p = new THREE.Vector3();
@@ -156,8 +236,11 @@ function newFlight(): Flight {
     s0: 0, t0: 0, speed: 150, cruise: 2000, depAlt: 2000, arrAlt: 2000, depApt: false, arrApt: false,
     s: 0, seg: 0, x: 0, z: 0, y: 0, hdg: 0, pitch: 0, floor: 0, floorAt: 0, dist: 0, pinnedUntil: 0, real: null, imp: false, born: 0,
     mode: 0, v: 0, rw: null, gear: 0, parkT: -1, chainD: 0,
+    arrId: '', joinTried: false, jk: 0, dj: 0, jEnd: 0, lvl: 0, vT: 0, t3: 0, ga: 0, why: '', bank: 0, vy: 0, vCmd: 0, rotS: -1, rr: 0, roarT: -99, fxDone: false,
   };
 }
+
+const wrapA = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** A fantasy destination for a corridor fix (seeded). */
 function placeName(r: Rng): string {
@@ -189,8 +272,19 @@ export class SkyFlights implements ISkyTraffic {
   private home: KnownAirport | null = null;
   private tinfo = newInfo();
   private floorIdx = 0;
-  private A: Node = { x: 0, z: 0, name: '', elev: 0, apt: false };
-  private B: Node = { x: 0, z: 0, name: '', elev: 0, apt: false };
+  private A: Node = { x: 0, z: 0, name: '', elev: 0, apt: false, id: '' };
+  private B: Node = { x: 0, z: 0, name: '', elev: 0, apt: false, id: '' };
+  // P04-b sequencer: runways in use, one runway's final queue, where you are (LOCAL), pursuit scratch values
+  private rwUsed: Runway[] = [];
+  private q: Flight[] = [];
+  private seqN = 0;
+  private me = new THREE.Vector3();
+  private meOk = false;
+  private pu = 0;
+  private pd = 0;
+  private qx = 0;
+  private qz = 0;
+  private gaToastT = -99;
   private wx = new Array<number>(MAXP).fill(0);
   private wz = new Array<number>(MAXP).fill(0);
   // the contract list (missiles.sky): pooled infos, rebuilt once per frame
@@ -207,13 +301,16 @@ export class SkyFlights implements ISkyTraffic {
   private chains: { id: number; at: number; depth: number }[] = [];
   private nearApts: { a: KnownAirport; d: number }[] = [];
   private saved: { data: { density: number }; update(fn: (d: { density: number }) => void): void } | null = null;
+  private readonly flyover: SkyFlyover;
 
   constructor(
     private ctx: GameContext,
     private traffic: AirTraffic,
     /** Damage, board and mid-air chains need the missile system (strike, modes, fx); set by MissileSystem. */
     private hooks: { damage(p: SkyPlane, part: string, energy: number): void; beforeBoard(): void; chain(p: SkyPlane, depth: number): void },
-  ) {}
+  ) {
+    this.flyover = new SkyFlyover(ctx);
+  }
 
   init(): void {
     try {
@@ -260,6 +357,20 @@ export class SkyFlights implements ISkyTraffic {
     f.gear = 0;
     f.parkT = -1;
     f.chainD = 0;
+    f.arrId = '';
+    f.joinTried = false;
+    f.jk = 0;
+    f.dj = 0;
+    f.jEnd = 0;
+    f.ga = 0;
+    f.why = '';
+    f.bank = 0;
+    f.vy = 0;
+    f.vCmd = 0;
+    f.rotS = -1;
+    f.rr = 0;
+    f.roarT = -99;
+    f.fxDone = false;
     return f;
   }
 
@@ -329,6 +440,7 @@ export class SkyFlights implements ISkyTraffic {
     out.name = placeName(r);
     out.elev = 0;
     out.apt = false;
+    out.id = '';
     return out;
   }
 
@@ -353,6 +465,7 @@ export class SkyFlights implements ISkyTraffic {
       out.name = best.name;
       out.elev = best.elev;
       out.apt = true;
+      out.id = best.id;
       return out;
     }
     return this.synth(x, z, out);
@@ -439,6 +552,7 @@ export class SkyFlights implements ISkyTraffic {
     f.arrApt = B.apt;
     f.depAlt = A.apt ? A.elev : f.cruise;
     f.arrAlt = B.apt ? B.elev : f.cruise;
+    f.arrId = B.apt ? B.id : '';
     return f.len > (A.apt && B.apt ? 7000 : 3500);
   }
 
@@ -495,6 +609,7 @@ export class SkyFlights implements ISkyTraffic {
       w.arrApt = f.arrApt;
       w.depAlt = f.depAlt;
       w.arrAlt = f.arrAlt;
+      w.arrId = f.arrId;
       this.start(w, initial);
     }
   }
@@ -605,16 +720,22 @@ export class SkyFlights implements ISkyTraffic {
         f.s = f.cl[k] + u;
         f.seg = k;
         if (p.limp === 0) p.alt = this.targetAlt(f, f.s);
-        if (f.len - f.s < 2500 && p.wp >= f.n - 1) {
-          // the end of its route near you: over an airport it goes around (climbs away straight ahead), over a corridor
-          // fix it just flies on; either way it leaves the sky once far (AirTraffic)
-          if (f.arrApt) p.alt = Math.max(p.alt, f.y + 600);
-          p.turn = 0;
-          p.turnT = 1e9;
-          p.flight = null;
-          f.real = null;
-          this.kill(f);
+        // P04-b: its airport ahead: it joins the approach queue (vectored + kinematic from here on)
+        if (f.arrApt && !f.joinTried && f.len - f.s < (f.type === 'prop' ? JOIN_AT_PROP : JOIN_AT) && p.limp === 0 && !p.ctrl && !p.pilotless && p.id !== this.traffic.ramId) {
+          f.v = Math.max(30, Math.hypot(p.vel.x, p.vel.z));
+          f.bank = p.bank;
+          // from the physics pose (p.pos is last frame's interpolated visual): the kinematic driver takes over seamlessly
+          const b = this.traffic.body(p);
+          if (b) {
+            const bt = b.translation();
+            f.x = bt.x + off.x;
+            f.y = bt.y;
+            f.z = bt.z + off.z;
+          }
+          if (this.tryJoin(f)) continue;
         }
+        // the end of its route (a corridor fix, an airport it could not join): it flies on somewhere else
+        if (f.len - f.s < 2500 && p.wp >= f.n - 1) this.reroute(f);
         continue;
       }
       if (f.mode !== 0) {
@@ -623,8 +744,17 @@ export class SkyFlights implements ISkyTraffic {
         continue;
       }
       const s = f.s0 + f.speed * (this.t - f.t0);
+      if (f.arrApt && !f.joinTried && f.len - s < (f.type === 'prop' ? JOIN_AT_PROP : JOIN_AT)) {
+        this.evalAt(f, Math.min(s, f.len));
+        f.v = f.speed;
+        if (this.tryJoin(f)) continue;
+      }
       if (s >= f.len - (f.arrApt ? 2500 : 0)) {
-        this.kill(f); // arrived (the spawn loop replaces it); airports: on short final, low over the field
+        // the end of its route: one you can see flies on somewhere else (no pop), the rest leave the sky (replaced)
+        if (f.imp || f.dist < CONFIG.missiles.traffic.impostorR[this.level()]) {
+          this.evalAt(f, Math.min(s, f.len));
+          this.reroute(f);
+        } else this.kill(f);
         continue;
       }
       this.evalAt(f, s);
@@ -632,6 +762,7 @@ export class SkyFlights implements ISkyTraffic {
       const vy = Math.max(-12, Math.min(22, (want - f.y) * 0.3));
       f.y += vy * dt;
       f.pitch = Math.atan2(vy, f.speed);
+      if (f.bank !== 0) f.bank = Math.abs(f.bank) < 0.002 ? 0 : f.bank * Math.max(0, 1 - dt * 1.2); // out of a climb-out turn
     }
     // terrain floors: ≤ 2 flights sampled per frame (round robin over the due ones)
     let n = Math.min(L.length, 12);
@@ -649,6 +780,8 @@ export class SkyFlights implements ISkyTraffic {
       this.manageT = 0.25;
       this.manage();
     }
+    // P04-b: low passes roar; the go-around you caused thunders over in slow-mo
+    this.flyover.update(this.traffic.planes, this.t);
   }
 
   /** 4 Hz: distances, recycling, promotion / demotion (nearest first), impostor slots, keeping the count. */
@@ -756,6 +889,8 @@ export class SkyFlights implements ISkyTraffic {
       this.manageAirports(fx, fz);
     }
     this.runChains();
+    // P04-b: blocked runways send arrivals around, the final queue keeps its spacing
+    this.sequence();
     if (excess > 0 && this.density <= 0) {
       // sky off: the real ones leave too (unpinned, intact)
       for (let i = L.length - 1; i >= 0; i--) {
@@ -882,13 +1017,18 @@ export class SkyFlights implements ISkyTraffic {
   }
 
   /** The runway the sky uses at an airport (the longest, landing + taking off into the wind), null = none (altiports). */
-  private runwayOf(a: KnownAirport): Runway | null {
-    const rw = this.runways.get(a.id);
+  private runwayOf(id: string): Runway | null {
+    const rw = this.runways.get(id);
     if (rw === null) return null;
     if (rw && (this.t - rw.dirT < 300 || this.usesRunway(rw))) return rw;
-    const site = airportSiteById(a.id);
+    let site: ReturnType<typeof airportSiteById> = null;
+    try {
+      site = airportSiteById(id);
+    } catch {
+      site = null;
+    }
     if (!site || site.kind === 'altiport' || !site.runways?.length) {
-      this.runways.set(a.id, null);
+      this.runways.set(id, null);
       return null;
     }
     let best = site.runways[0];
@@ -896,7 +1036,7 @@ export class SkyFlights implements ISkyTraffic {
     const h = (best.headingDeg * Math.PI) / 180;
     let dx = Math.sin(h), dz = -Math.cos(h);
     const w = this.ctx.env.wind;
-    if (a.id === 'home') {
+    if (id === 'home') {
       // the home runway points at the city: always land from the sea (eastward), never skim the towers on final
       if (dx < 0) {
         dx = -dx;
@@ -907,7 +1047,10 @@ export class SkyFlights implements ISkyTraffic {
       dz = -dz;
     }
     const half = best.length / 2;
-    const next: Runway = rw ?? { id: a.id, name: site.name, kind: site.kind, tx: 0, tz: 0, dx: 0, dz: 0, len: 0, elev: 0, dirT: 0, nextDep: this.t + 6, n: 0 };
+    const next: Runway = rw ?? {
+      id, name: site.name, kind: site.kind, tx: 0, tz: 0, dx: 0, dz: 0, len: 0, elev: 0, dirT: 0, nextDep: this.t + 6, n: 0,
+      side: hashString(id) & 1 ? 1 : -1, blockA: 1e9, blockT: -99, byPlayer: false, gaN: 0, joinN: 0, seq: 0,
+    };
     next.tx = best.ax - dx * half;
     next.tz = best.az - dz * half;
     next.dx = dx;
@@ -915,7 +1058,9 @@ export class SkyFlights implements ISkyTraffic {
     next.len = best.length;
     next.elev = site.elevation;
     next.dirT = this.t;
-    this.runways.set(a.id, next);
+    // home: circuits on the north side (left of the eastward landing), never over downtown or out over the bay
+    if (id === 'home') next.side = dx >= 0 ? -1 : 1;
+    this.runways.set(id, next);
     if (this.runways.size > 96) {
       for (const [k, v] of this.runways) {
         if (v && this.usesRunway(v)) continue;
@@ -939,23 +1084,40 @@ export class SkyFlights implements ISkyTraffic {
     }
     near.sort((x, y) => x.d - y.d);
     const want = Math.max(2, Math.min(5, Math.round(2 + d)));
-    const spacing = d >= 3 ? 2400 : d >= 2 ? 3000 : 3800;
+    const spacing = this.spacing();
     const off = this.ctx.origin.offset;
     const cam = this.ctx.engine.camera.position;
     for (let k = 0; k < near.length && k < T.maxStreams; k++) {
-      const rw = this.runwayOf(near[k].a);
+      const rw = this.runwayOf(near[k].a.id);
       if (!rw) continue;
+      // the queue: planes on final + the ones joining it / flying a circuit back to it (P04-b)
       let n = 0, back = 0;
       for (const f of this.live) {
-        if (f.rw !== rw || f.mode !== 2) continue;
-        const out = f.cl[1] - f.s;
-        if (out > 0) {
-          n++;
-          back = Math.max(back, out);
-        }
+        if (f.rw !== rw) continue;
+        if (f.mode === 2) {
+          const out = f.cl[1] - f.s;
+          if (out > 0) {
+            n++;
+            back = Math.max(back, out);
+          }
+        } else if (f.mode === 3 && f.jEnd === 0) n++;
       }
       if (n < want) {
-        const dist = n === 0 ? 7000 : back + spacing;
+        let dist = n === 0 ? 7000 : back + spacing;
+        // not onto a joiner's slot: when it merges there, this one must be a spacing ahead or behind
+        for (let it = 0; it < 3; it++) {
+          let moved = false;
+          for (const f of this.live) {
+            if (f.rw !== rw || f.mode !== 3 || f.jEnd !== 0) continue;
+            const vapp = VAPP[f.type];
+            const tj = Math.max(0, f.len - f.s) / Math.max(40, f.v);
+            if (Math.abs(dist - vapp * tj - f.dj) < spacing) {
+              dist = f.dj + spacing + vapp * tj;
+              moved = true;
+            }
+          }
+          if (!moved) break;
+        }
         if (dist <= T.finalMax) this.spawnArrival(rw, dist);
       }
       if (this.t >= rw.nextDep) {
@@ -968,12 +1130,20 @@ export class SkyFlights implements ISkyTraffic {
   }
 
   private runwayClear(rw: Runway): boolean {
+    if (this.t - rw.blockT < 4) return false; // something on it (you, your plane, a wreck)
     for (const f of this.live) {
       if (f.rw !== rw) continue;
       if (f.mode === 1 && f.s < rw.len + 1500) return false; // still rolling / just airborne
       if (f.mode === 2 && f.parkT < 0 && f.cl[1] - f.s < 5000) return false;
+      if (f.mode === 3 && f.ga > 0 && f.jk === 0) return false; // a go-around climbing out over it
     }
     return true;
+  }
+
+  /** Spacing on final by density (m): holiday rush packs them in. */
+  private spacing(): number {
+    const d = this.density;
+    return d >= 3 ? 2400 : d >= 2 ? 3000 : 3800;
   }
 
   /** What flies from / into this runway: jets at air bases, jumbos on long runways, props on short strips. */
@@ -995,7 +1165,7 @@ export class SkyFlights implements ISkyTraffic {
   }
 
   /** A plane at the back of the approach queue, `dist` m out on the extended centre line, on the 3° glide path. */
-  private spawnArrival(rw: Runway, dist: number): void {
+  private spawnArrival(rw: Runway, dist: number): Flight {
     const r = Rng.from(CONFIG.game.seed, hashString(rw.id), rw.n++, 0x5c19);
     const type = this.airportType(rw, r);
     const f = this.alloc();
@@ -1023,11 +1193,14 @@ export class SkyFlights implements ISkyTraffic {
     f.arrApt = true;
     f.depAlt = f.cruise;
     f.arrAlt = rw.elev;
+    f.arrId = rw.id;
+    f.joinTried = true;
     f.from = placeName(r);
     f.dest = rw.name;
     f.y = f.cruise;
     this.nameFlight(f, r);
     this.start(f, false);
+    return f;
   }
 
   /** A take-off: the runway start, +2.2 m/s², rotation at Vr, an 8° climb-out, then a cruise flight to somewhere. */
@@ -1063,6 +1236,7 @@ export class SkyFlights implements ISkyTraffic {
     f.depAlt = rw.elev + this.restOf(type);
     f.arrApt = B.apt;
     f.arrAlt = B.apt ? B.elev : f.cruise;
+    f.arrId = B.apt ? B.id : '';
     f.from = rw.name;
     f.dest = B.name;
     f.y = f.depAlt;
@@ -1082,20 +1256,35 @@ export class SkyFlights implements ISkyTraffic {
       f.mode = 0;
       return;
     }
+    if (f.mode === 3) {
+      this.stepVector(f, rw, dt);
+      return;
+    }
     const g = rw.elev + this.restOf(f.type);
+    f.bank *= Math.max(0, 1 - dt * 1.5);
     if (f.mode === 2) {
       const sTh = f.cl[1], sTd = sTh + TD;
       if (f.parkT >= 0 || f.s >= f.len) f.v = 0;
-      else if (f.s < sTd) f.v = VAPP[f.type];
-      else if (f.s >= f.cl[2]) f.v = Math.min(f.v, TAXI);
-      else f.v = Math.max(TAXI, f.v - DECEL * dt);
+      else if (f.s < sTd) {
+        // the approach speed, or the sequencer's (stretching the gap behind the plane ahead)
+        const vt = f.vCmd > 0 ? f.vCmd : VAPP[f.type];
+        f.v = dt <= 0 ? vt : f.v + Math.max(-0.8 * dt, Math.min(0.8 * dt, vt - f.v));
+      } else if (f.s >= f.cl[2]) f.v = Math.min(f.v, TAXI);
+      else {
+        // roll-out; something on the runway ahead (you): full braking, stopping short of it if it can
+        const gap = rw.blockA - (f.s - sTh);
+        let dec = DECEL;
+        if (rw.blockA < 1e8 && gap > -25 && gap < 1100) dec = Math.min(7, Math.max(DECEL, (f.v * f.v) / (2 * Math.max(12, gap - 70))));
+        f.v = Math.max(dec > DECEL ? 0 : TAXI, f.v - dec * dt);
+      }
       f.s = Math.min(f.len, f.s + f.v * dt);
       const h0 = f.hdg;
       this.evalAt(f, f.s);
-      if (dt > 0 && f.s > sTd) {
-        // turning off the runway: no snap to the new leg's heading
+      if (dt > 0) {
+        // settling onto a joined final / turning off the runway: no snap to the new leg's heading
         const e = Math.atan2(Math.sin(f.hdg - h0), Math.cos(f.hdg - h0));
-        f.hdg = h0 + Math.max(-0.5 * dt, Math.min(0.5 * dt, e));
+        const r = f.s < sTh ? 0.09 : 0.5;
+        f.hdg = h0 + Math.max(-r * dt, Math.min(r * dt, e));
       }
       let want: number;
       if (f.s < sTh) {
@@ -1114,17 +1303,25 @@ export class SkyFlights implements ISkyTraffic {
       return;
     }
     // departure
-    f.v = Math.min(f.speed, f.v + ACCEL * dt);
+    const vr = VAPP[f.type] * 0.95;
+    const gap = rw.blockA - f.s;
+    if (f.rotS < 0 && rw.blockA < 1e8 && gap > -30 && gap < (f.v * f.v) / 8 + 320) {
+      // rejected take-off: something on the runway ahead (you). It stops short and waits for the runway
+      f.v = Math.max(0, f.v - 4.5 * dt);
+    } else f.v = Math.min(f.speed, f.v + ACCEL * dt);
     f.s += f.v * dt;
+    if (f.rotS < 0 && f.v >= vr) f.rotS = f.s;
     const h1 = f.hdg;
     this.evalAt(f, Math.min(f.s, f.len - 1));
     if (dt > 0 && f.s > f.cl[1]) {
       // the climb-out turn: banked round at ≤ 0.3 rad/s, no snap
       const e = Math.atan2(Math.sin(f.hdg - h1), Math.cos(f.hdg - h1));
-      f.hdg = h1 + Math.max(-0.3 * dt, Math.min(0.3 * dt, e));
+      const w = Math.max(-0.3 * dt, Math.min(0.3 * dt, e));
+      f.hdg = h1 + w;
+      const bankT = -Math.atan(Math.max(-0.55, Math.min(0.55, ((w / dt) * f.v) / 9.81)));
+      f.bank += (bankT - f.bank) * Math.min(1, dt * 2.5);
     }
-    const vr = VAPP[f.type] * 0.95;
-    const up = f.s - (vr * vr) / (2 * ACCEL);
+    const up = f.rotS < 0 ? 0 : f.s - f.rotS;
     f.y = up <= 0 ? g : Math.min(Math.max(f.cruise, g + 600), g + up * CLIMB);
     f.pitch = up <= 0 ? 0 : Math.min(0.14, (up / 300) * 0.14);
     f.gear = f.y - rw.elev < 120 ? 1 : 0;
@@ -1164,14 +1361,14 @@ export class SkyFlights implements ISkyTraffic {
     }
     const t = b.translation();
     const idt = dt > 0 ? 1 / dt : 0;
-    _e.set(-f.pitch, f.hdg, 0);
+    _e.set(-f.pitch, f.hdg, f.bank);
     _q.setFromEuler(_e);
     b.setRotation(_q, true);
     b.setAngvel({ x: 0, y: 0, z: 0 }, true);
     p.vel.set((lx - t.x) * idt, (y - t.y) * idt, (lz - t.z) * idt);
     b.setLinvel(p.vel, true);
     p.yaw = f.hdg;
-    p.bank = 0;
+    p.bank = f.bank;
     p.turn = 0;
     p.speed = Math.max(1, f.v);
     p.alt = y;
@@ -1202,6 +1399,498 @@ export class SkyFlights implements ISkyTraffic {
       this.kill(f);
       this.traffic.despawn(p);
     } else this.kill(f);
+  }
+
+  // ───────────────────────────── P04-b: joining the queue, circuits, go-arounds ─────────────────────────────
+  /** Projection of (x, z) on leg k: along-leg distance (clamped) → this.pu, squared distance → this.pd. */
+  private proj(f: Flight, k: number, x: number, z: number): void {
+    const segL = f.cl[k + 1] - f.cl[k];
+    const u = Math.max(0, Math.min(segL, (x - f.px[k]) * f.dx[k] + (z - f.pz[k]) * f.dz[k]));
+    const qx = f.px[k] + f.dx[k] * u, qz = f.pz[k] + f.dz[k] * u;
+    this.pu = u;
+    this.pd = (x - qx) * (x - qx) + (z - qz) * (z - qz);
+  }
+
+  /** The route point at distance s → this.qx / this.qz. */
+  private pointAt(f: Flight, s: number): void {
+    const ss = Math.max(0, Math.min(f.len, s));
+    let i = 0;
+    while (i < f.n - 2 && ss > f.cl[i + 1]) i++;
+    const u = ss - f.cl[i];
+    this.qx = f.px[i] + f.dx[i] * u;
+    this.qz = f.pz[i] + f.dz[i] * u;
+  }
+
+  /**
+   * Mode 3, vectored (both tiers): pure pursuit along its route (aims 0.9–2.6 km ahead, turn rate limited, banked),
+   * speed and height toward the leg's targets. A join ends on final (→ mode 2 from where it is: no snap), a divert
+   * becomes a cruise flight once past its climb-out point.
+   */
+  private stepVector(f: Flight, rw: Runway, dt: number): void {
+    const n = f.n;
+    let k = Math.min(f.jk, n - 2);
+    this.proj(f, k, f.x, f.z);
+    let u = this.pu, d2 = this.pd;
+    while (k < n - 2) {
+      const segL = f.cl[k + 1] - f.cl[k];
+      this.proj(f, k + 1, f.x, f.z);
+      if (u < segL - 1 && this.pd > d2) break; // still nearer this leg, not at its end
+      k++;
+      u = this.pu;
+      d2 = this.pd;
+    }
+    f.jk = k;
+    const sp = f.cl[k] + u;
+    f.s = sp;
+    const rem = Math.max(0, f.len - sp);
+    if (f.jEnd === 1) {
+      if (k >= 1) {
+        this.cruiseTo(f);
+        return;
+      }
+    } else if (rem < 60 || (k === n - 2 && u >= f.cl[n - 1] - f.cl[n - 2] - 2)) {
+      this.toFinal(f, rw);
+      return;
+    }
+    if (dt <= 0) return;
+    // pursuit
+    const L = Math.max(900, Math.min(2600, f.v * 22));
+    this.pointAt(f, sp + L);
+    const e = wrapA(Math.atan2(this.qx - f.x, this.qz - f.z) - f.hdg);
+    const wMax = TURN[f.type];
+    const w = Math.max(-wMax, Math.min(wMax, e * 0.5));
+    f.hdg = wrapA(f.hdg + w * dt);
+    // speed: its circuit / arrival speed, the approach speed over the last 3 km (a divert: back to cruise speed)
+    const vapp = VAPP[f.type];
+    const vT = f.jEnd === 1 ? f.speed : vapp + Math.min(Math.max(0, f.vT - vapp), Math.max(0, rem - 3000) * 0.006);
+    const acc = vT > f.v ? (f.ga > 0 && this.t - f.t3 < 25 ? 2.4 : 1.4) : 1.1;
+    f.v += Math.max(-acc * dt, Math.min(acc * dt, vT - f.v));
+    f.x += Math.sin(f.hdg) * f.v * dt;
+    f.z += Math.cos(f.hdg) * f.v * dt;
+    // height: its level, then down the 3° glide path toward the join point (a divert climbs to its level)
+    const g = rw.elev + this.restOf(f.type);
+    const wantY = f.jEnd === 1 ? f.lvl : Math.min(f.lvl, g + 15 + (rem + f.dj) * GLIDE);
+    const vyT = Math.max(-10, Math.min(13, (wantY - f.y) * 0.25));
+    const ay = f.ga > 0 && this.t - f.t3 < 8 ? 3.2 : 1.8; // the go-around pitch-up: from −3.7 to +12 m/s in ~5 s
+    f.vy += Math.max(-ay * dt, Math.min(ay * dt, vyT - f.vy));
+    f.y = Math.max(g, f.y + f.vy * dt);
+    f.pitch = Math.atan2(f.vy, Math.max(30, f.v)) + (f.gear ? 0.03 : 0.01);
+    // banked turns (Euler z: negative = left wing down, turning left)
+    const bankT = -Math.atan(Math.max(-0.62, Math.min(0.62, (w * f.v) / 9.81)));
+    f.bank += (bankT - f.bank) * Math.min(1, dt * 1.6);
+    // gear: up once the go-around climbs; down again on base / final below 900 m
+    f.gear = (f.ga > 0 && this.t - f.t3 < 4) || (f.jEnd === 0 && k >= n - 3 && f.y - rw.elev < 900) ? 1 : 0;
+  }
+
+  /** Joined: the approach from where it is (mode 2; the first leg runs from here to the threshold). */
+  private toFinal(f: Flight, rw: Runway): void {
+    const vapp = VAPP[f.type];
+    const roll = Math.max(150, Math.min(rw.len - TD - 150, (vapp * vapp - TAXI * TAXI) / (2 * DECEL)));
+    const side = f.id & 1 ? 1 : -1;
+    const px = -rw.dz * side, pz = rw.dx * side;
+    this.wx[0] = f.x;
+    this.wz[0] = f.z;
+    this.wx[1] = rw.tx;
+    this.wz[1] = rw.tz;
+    this.wx[2] = rw.tx + rw.dx * (TD + roll);
+    this.wz[2] = rw.tz + rw.dz * (TD + roll);
+    this.wx[3] = this.wx[2] + rw.dx * 60 + px * 75;
+    this.wz[3] = this.wz[2] + rw.dz * 60 + pz * 75;
+    this.setRoute(f, 4);
+    f.mode = 2;
+    f.s = 0;
+    f.s0 = 0;
+    f.parkT = -1;
+    f.vCmd = 0;
+    f.arrApt = true;
+    f.arrAlt = rw.elev;
+    f.jEnd = 0;
+    this.stamp++;
+  }
+
+  /** A divert past its climb-out point: a cruise flight from here to the end of its route. */
+  private cruiseTo(f: Flight): void {
+    this.wx[0] = f.x;
+    this.wz[0] = f.z;
+    this.wx[1] = f.px[f.n - 1];
+    this.wz[1] = f.pz[f.n - 1];
+    this.setRoute(f, 2);
+    f.speed = Math.max(40, f.v);
+    this.toCruise(f);
+  }
+
+  /** Back to the analytic cruise model on the route just set (s = 0 here, now). */
+  private toCruise(f: Flight): void {
+    f.mode = 0;
+    f.rw = null;
+    f.s0 = 0;
+    f.s = 0;
+    f.seg = 0;
+    f.t0 = this.t;
+    f.depApt = false;
+    f.depAlt = f.y;
+    f.gear = 0;
+    f.vCmd = 0;
+    f.joinTried = false;
+    f.floor = this.terrainFloor(f.x, f.z, f.hdg);
+    f.floorAt = this.t + 3;
+    const p = f.real;
+    if (p) {
+      // (inside kinFn the switch to mode 0 also clears p.kin)
+      p.wp = Math.min(f.n - 1, 1);
+      p.turnT = 5;
+      p.cruise = p.speed = f.speed;
+      p.bank = f.bank;
+    }
+    this.stamp++;
+  }
+
+  private setDest(f: Flight, B: Node): void {
+    f.dest = B.name;
+    f.arrApt = B.apt;
+    f.arrId = B.apt ? B.id : '';
+    f.arrAlt = B.apt ? B.elev : f.cruise;
+    f.name = `${SKY_LABEL[f.type]} · ${f.flightNo} · to ${f.dest}`;
+    if (f.real) f.real.name = f.name;
+  }
+
+  /** The end of its route (or no slot at its airport): it flies on to somewhere new beyond — nobody pops out of the sky. */
+  private reroute(f: Flight): void {
+    const r = Rng.from(CONFIG.game.seed, f.id, ++f.rr, 0x5c1c);
+    const ang = f.hdg + r.range(-0.7, 0.7);
+    const far = r.range(20000, 45000);
+    let B = this.snap(f.x + Math.sin(ang) * far, f.z + Math.cos(ang) * far, r, false, this.B);
+    if (Math.hypot(B.x - f.x, B.z - f.z) < 8000) B = this.synth(f.x + Math.sin(ang) * (far + CELL), f.z + Math.cos(ang) * (far + CELL), this.B);
+    this.wx[0] = f.x;
+    this.wz[0] = f.z;
+    this.wx[1] = B.x;
+    this.wz[1] = B.z;
+    this.setRoute(f, 2);
+    this.setDest(f, B);
+    this.toCruise(f);
+  }
+
+  /**
+   * GO AROUND: full power, nose up, gear up after a positive climb, straight ahead over the runway, then a circuit on
+   * the runway's side back to a free slot on final (a few minutes). The second one in a row diverts elsewhere.
+   */
+  private goAround(f: Flight, why: 'blocked' | 'spacing' | 'atc'): void {
+    const rw = f.rw;
+    if (!rw || f.mode !== 2 || f.parkT >= 0 || f.s >= f.cl[1] + TD) return;
+    f.ga++;
+    f.why = why;
+    rw.gaN++;
+    const dx = rw.dx, dz = rw.dz, nx = -dz, nz = dx;
+    const up = rw.id === 'home' ? 250 : CIRC_UP;
+    const ux = rw.tx + dx * (rw.len + up), uz = rw.tz + dz * (rw.len + up);
+    f.mode = 3;
+    f.jk = 0;
+    f.s = 0;
+    f.t3 = this.t;
+    f.vCmd = 0;
+    f.fxDone = false;
+    f.vT = Math.min(SKY_SPEED[f.type], VAPP[f.type] * 1.45);
+    f.vy = -f.v * GLIDE; // it was coming down the glide path
+    f.floorAt = 1e12;
+    this.wx[0] = f.x;
+    this.wz[0] = f.z;
+    let divert = f.ga >= 2;
+    if (!divert) {
+      const s = rw.side;
+      const W = f.type === 'prop' ? CIRC_W * 0.65 : CIRC_W;
+      const build = (dj: number): void => {
+        const fa = dj + FAF;
+        this.wx[1] = ux;
+        this.wz[1] = uz;
+        this.wx[2] = ux + nx * s * W;
+        this.wz[2] = uz + nz * s * W;
+        this.wx[3] = rw.tx - dx * fa + nx * s * W;
+        this.wz[3] = rw.tz - dz * fa + nz * s * W;
+        this.wx[4] = rw.tx - dx * fa;
+        this.wz[4] = rw.tz - dz * fa;
+        this.wx[5] = rw.tx - dx * dj;
+        this.wz[5] = rw.tz - dz * dj;
+        this.setRoute(f, 6);
+      };
+      build(DJ_MIN);
+      const dj = this.slotFor(rw, f, f.len / Math.max(40, VAPP[f.type] * 1.25));
+      if (dj > CONFIG.missiles.traffic.finalMax) divert = true;
+      else {
+        build(dj);
+        f.dj = dj;
+        f.jEnd = 0;
+        f.lvl = rw.elev + CIRC_H[f.type] + (rw.id === 'home' ? 120 : 0);
+      }
+    }
+    if (divert) {
+      // straight out and away on the circuit side, to another airport / corridor
+      const r = Rng.from(CONFIG.game.seed, f.id, 100 + ++f.rr, 0x5c1b);
+      const ang = Math.atan2(dx, dz) - rw.side * (rw.id === 'home' ? 1.2 : r.range(0.3, 1.1));
+      const far = r.range(25000, 50000);
+      let B = this.snap(ux + Math.sin(ang) * far, uz + Math.cos(ang) * far, r, false, this.B);
+      if (B.apt && B.id === rw.id) B = this.synth(ux + Math.sin(ang) * (far + CELL), uz + Math.cos(ang) * (far + CELL), this.B);
+      this.wx[1] = ux;
+      this.wz[1] = uz;
+      this.wx[2] = B.x;
+      this.wz[2] = B.z;
+      this.setRoute(f, 3);
+      const [a0, a1] = SKY_ALT[f.type];
+      f.cruise = (a0 + a1) / 2;
+      f.lvl = Math.max(rw.elev + CIRC_H[f.type] + 300, Math.min(f.cruise, rw.elev + 1500));
+      this.setDest(f, B);
+      f.jEnd = 1;
+      f.dj = 0;
+    }
+    this.stamp++;
+    const off = this.ctx.origin.offset, cam = this.ctx.engine.camera.position;
+    const camD = Math.hypot(f.x - off.x - cam.x, f.z - off.z - cam.z);
+    this.ctx.events.emit('skytraffic.goAround', { id: f.id, type: f.type, flightNo: f.flightNo, why, byPlayer: why === 'blocked' && rw.byPlayer, divert: f.jEnd === 1, ax: f.x, az: f.z });
+    if (why === 'blocked' && rw.byPlayer && camD < 12000 && this.t - this.gaToastT > 6) {
+      this.gaToastT = this.t;
+      this.ctx.events.emit('toast', {
+        text: `✈ GO AROUND! ${f.flightNo}${f.pax > 1 ? ` · ${f.pax} on board` : ''} · you are on the runway${f.jEnd === 1 ? ` · diverting to ${f.dest}` : ''}`,
+        ms: 2600,
+      });
+    }
+  }
+
+  /** A join distance on final (m) behind every plane that will still be out there when this one gets there (eta s). */
+  private slotFor(rw: Runway, self: Flight, eta: number): number {
+    const sp = this.spacing();
+    let dj = DJ_MIN;
+    for (const g of this.live) {
+      if (g === self || g.rw !== rw) continue;
+      if (g.mode === 2 && g.parkT < 0) {
+        const out = g.cl[1] - g.s - VAPP[g.type] * eta;
+        if (out > -1000) dj = Math.max(dj, out + sp);
+      } else if (g.mode === 3 && g.jEnd === 0) {
+        const tg = Math.max(0, g.len - g.s) / Math.max(40, g.v);
+        const out = g.dj - VAPP[g.type] * Math.max(0, eta - tg);
+        if (out > -1000) dj = Math.max(dj, out + sp);
+      }
+    }
+    return dj;
+  }
+
+  /**
+   * A cruise flight nearing its airport joins the approach queue: straight in when it comes from the approach side
+   * aimed down the final, else a downwind leg on its side of the runway, a base turn and the final; its slot is behind
+   * every plane still on final when it gets there. No runway: false (it flies on); no slot: it flies on elsewhere.
+   */
+  private tryJoin(f: Flight): boolean {
+    f.joinTried = true;
+    if (this.density <= 0 || !f.arrId) return false;
+    const rw = this.runwayOf(f.arrId);
+    if (!rw) return false;
+    const dx = rw.dx, dz = rw.dz, nx = -dz, nz = dx;
+    const rx = f.x - rw.tx, rz = f.z - rw.tz;
+    const a = rx * dx + rz * dz, c = rx * nx + rz * nz;
+    const al = Math.cos(f.hdg - Math.atan2(dx, dz));
+    const side = Math.abs(c) > 1500 ? Math.sign(c) : rw.side;
+    const W = f.type === 'prop' ? CIRC_W * 0.65 : CIRC_W;
+    const build = (dj: number): void => {
+      const fa = dj + FAF;
+      let n = 0;
+      this.wx[n] = f.x;
+      this.wz[n] = f.z;
+      n++;
+      const straight = a < -(fa + 1500) && Math.abs(c) < 0.9 * (-a - fa) && al > 0.2;
+      if (!straight) {
+        const aE = Math.max(-fa, Math.min(rw.len + 3500, a));
+        const ex = rw.tx + dx * aE + nx * side * W, ez = rw.tz + dz * aE + nz * side * W;
+        const bx = rw.tx - dx * fa + nx * side * W, bz = rw.tz - dz * fa + nz * side * W;
+        if (Math.hypot(ex - bx, ez - bz) > 1500) {
+          this.wx[n] = ex;
+          this.wz[n] = ez;
+          n++;
+        }
+        this.wx[n] = bx;
+        this.wz[n] = bz;
+        n++;
+      }
+      this.wx[n] = rw.tx - dx * fa;
+      this.wz[n] = rw.tz - dz * fa;
+      n++;
+      this.wx[n] = rw.tx - dx * dj;
+      this.wz[n] = rw.tz - dz * dj;
+      n++;
+      this.setRoute(f, n);
+    };
+    const vapp = VAPP[f.type];
+    const v0 = Math.max(vapp, f.v || f.speed);
+    build(DJ_MIN);
+    const dj = this.slotFor(rw, f, f.len / Math.max(vapp, (v0 + vapp) / 2));
+    if (dj > CONFIG.missiles.traffic.finalMax) {
+      this.reroute(f); // the queue is full: on to somewhere else
+      return true;
+    }
+    build(dj);
+    f.mode = 3;
+    f.rw = rw;
+    f.jEnd = 0;
+    f.jk = 0;
+    f.s = 0;
+    f.t3 = this.t;
+    f.dj = dj;
+    f.ga = 0;
+    f.why = '';
+    f.vCmd = 0;
+    f.fxDone = false;
+    f.lvl = Math.max(f.y, rw.elev + CIRC_H[f.type]);
+    f.vT = Math.max(vapp, Math.min(f.speed, vapp * 1.8));
+    f.vy = f.real ? f.real.vel.y : Math.tan(f.pitch) * f.speed;
+    f.v = v0;
+    f.floorAt = 1e12;
+    rw.joinN++;
+    const p = f.real;
+    if (p) {
+      p.kin = this.kinFn; // kinematic from here: the same integrator as the data tier
+      p.speed = f.v;
+    }
+    this.stamp++;
+    return true;
+  }
+
+  /** 4 Hz: something on a runway in use (you, your plane, a wreck) sends its arrivals around; spacing on final. */
+  private sequence(): void {
+    const used = this.rwUsed;
+    used.length = 0;
+    this.seqN++;
+    for (const f of this.live) {
+      const rw = f.rw;
+      if (!rw || f.mode === 0 || rw.seq === this.seqN) continue;
+      rw.seq = this.seqN;
+      used.push(rw);
+    }
+    if (!used.length) return;
+    this.playerAt();
+    const sp = this.spacing();
+    for (const rw of used) {
+      this.checkBlock(rw);
+      const q = this.q;
+      q.length = 0;
+      for (const f of this.live) if (f.rw === rw && f.mode === 2 && f.parkT < 0 && f.s < f.cl[1] + TD) q.push(f);
+      if (q.length > 1) q.sort(byOut);
+      let prevOut = -1e9;
+      for (let i = 0; i < q.length; i++) {
+        const f = q[i];
+        const out = f.cl[1] - f.s;
+        f.vCmd = 0;
+        if (rw.blockA < 1e8 && out < GA_DECIDE) {
+          this.goAround(f, 'blocked');
+          continue;
+        }
+        const gap = out - prevOut;
+        if (gap < GA_SPACING) {
+          this.goAround(f, 'spacing');
+          continue;
+        }
+        if (gap < sp * 0.7) f.vCmd = VAPP[f.type] * 0.86; // stretch the gap
+        prevOut = out;
+      }
+    }
+    this.q.length = 0;
+  }
+
+  /** Where you are (LOCAL): the walker, the car, the flown plane (or its wreck), any other playable. */
+  private playerAt(): void {
+    const { ctx } = this;
+    this.meOk = false;
+    try {
+      if (ctx.walker.active && ctx.walker.focus) this.me.copy(ctx.walker.focus);
+      else if (ctx.game.mode === 'car') {
+        if (!ctx.vehicle.active) return;
+        this.me.copy(ctx.vehicle.state.position);
+      } else if (ctx.game.mode === 'plane') {
+        const o = ctx.planes.cameraTarget?.object;
+        if (!o) return;
+        o.getWorldPosition(this.me);
+      } else {
+        const p = ctx.control.active?.focus;
+        if (!p) return;
+        this.me.copy(p);
+      }
+      this.meOk = Number.isFinite(this.me.x) && Number.isFinite(this.me.y) && Number.isFinite(this.me.z);
+    } catch {
+      this.meOk = false;
+    }
+  }
+
+  /** Blockers on a runway near you: you (any mode), your parked planes, wreck pieces, crashed sky planes. */
+  private checkBlock(rw: Runway): void {
+    rw.blockA = 1e9;
+    rw.byPlayer = false;
+    const off = this.ctx.origin.offset;
+    const cam = this.ctx.engine.camera.position;
+    const mx = rw.tx + rw.dx * rw.len * 0.5 - off.x, mz = rw.tz + rw.dz * rw.len * 0.5 - off.z;
+    if (Math.hypot(mx - cam.x, mz - cam.z) > rw.len * 0.5 + 5000) return;
+    if (this.meOk) this.blockAt(rw, this.me.x, this.me.y, this.me.z, true);
+    const P = this.ctx.planes as { forEachParked?: (fn: (x: number, y: number, z: number) => void) => void };
+    P.forEachParked?.((x, y, z) => this.blockAt(rw, x, y, z, false));
+    const pieces = this.ctx.breakup?.pieces;
+    if (pieces) {
+      for (const w of pieces) {
+        if (w.mass < 1500) continue;
+        try {
+          const t = w.body.translation();
+          this.blockAt(rw, t.x, t.y, t.z, false);
+        } catch {
+          /* removed meanwhile */
+        }
+      }
+    }
+    for (const p of this.traffic.planes) if (p.hit && p.down) this.blockAt(rw, p.pos.x, p.pos.y, p.pos.z, false);
+    if (rw.blockA < 1e8) rw.blockT = this.t;
+  }
+
+  private blockAt(rw: Runway, x: number, y: number, z: number, you: boolean): void {
+    const off = this.ctx.origin.offset;
+    const rx = x + off.x - rw.tx, rz = z + off.z - rw.tz;
+    const a = rx * rw.dx + rz * rw.dz;
+    const c = -rx * rw.dz + rz * rw.dx;
+    if (a < -150 || a > rw.len + 80 || Math.abs(c) > 42 || y - rw.elev > 60) return;
+    if (a < rw.blockA) rw.blockA = a;
+    if (you) rw.byPlayer = true;
+  }
+
+  /** Agent: send a plane on final around now (any tier). */
+  forceGoAround(id: number): string {
+    const f = this.ids.get(id);
+    if (!f || f.mode !== 2 || f.parkT >= 0 || f.s >= f.cl[1] + TD) return `error: #${id} is not on final ("traffic airports" lists the queues)`;
+    this.goAround(f, 'atc');
+    return `#${id} ${f.flightNo} goes around${f.jEnd === 1 ? ` and diverts to ${f.dest}` : ': a circuit and back onto final in a few minutes'}`;
+  }
+
+  /**
+   * Agent ("traffic block"): the nearest runway the sky uses (else home), a point on its numbers facing the approach
+   * (ABSOLUTE) — and the next arrival on final ≤ 5 km out (spawned 2.6 km out if there is none), pinned so it is real
+   * when it reaches you.
+   */
+  blockSpot(): { ax: number; az: number; heading: number; name: string; id: number } | null {
+    const off = this.ctx.origin.offset, cam = this.ctx.engine.camera.position;
+    const fx = cam.x + off.x, fz = cam.z + off.z;
+    let best: Runway | null = null, bd = Infinity;
+    for (const rw of this.runways.values()) {
+      if (!rw) continue;
+      const d = Math.hypot(rw.tx - fx, rw.tz - fz);
+      if (d < bd) {
+        bd = d;
+        best = rw;
+      }
+    }
+    if (!best || bd > 30000) best = this.runwayOf('home');
+    if (!best) return null;
+    const rw = best;
+    const a = 180; // on the numbers, short of the touchdown zone
+    const ax = rw.tx + rw.dx * a, az = rw.tz + rw.dz * a;
+    let next: Flight | null = null;
+    for (const f of this.live) {
+      if (f.rw !== rw || f.mode !== 2 || f.parkT >= 0 || f.s >= f.cl[1]) continue;
+      if (!next || f.cl[1] - f.s < next.cl[1] - next.s) next = f;
+    }
+    if (!next || next.cl[1] - next.s > 5000) next = this.spawnArrival(rw, 2600);
+    if (next) this.pin(next.id, 120);
+    return { ax, az, heading: compass(Math.atan2(-rw.dx, -rw.dz)), name: rw.name, id: next?.id ?? -1 };
   }
 
   /** A plane on final went down: its debris rains into the one behind it (up to 3 deep), a few seconds later. */
@@ -1311,7 +2000,7 @@ export class SkyFlights implements ISkyTraffic {
         type: f.type,
         pos: new THREE.Vector3(f.x - off.x, f.y, f.z - off.z),
         quat: new THREE.Quaternion().setFromEuler(_e),
-        vel: new THREE.Vector3(Math.sin(f.hdg) * f.speed, Math.sin(f.pitch) * f.speed, Math.cos(f.hdg) * f.speed),
+        vel: new THREE.Vector3(Math.sin(f.hdg) * spdOf(f), Math.sin(f.pitch) * spdOf(f), Math.cos(f.hdg) * spdOf(f)),
       };
       this.kill(f);
       return out;
@@ -1348,7 +2037,7 @@ export class SkyFlights implements ISkyTraffic {
   private poseOf(id: number): { type: PlaneTypeId; x: number; y: number; z: number; yaw: number; speed: number; hit: boolean; name: string } | null {
     const f = this.ids.get(id);
     const off = this.ctx.origin.offset;
-    if (f && !f.real) return { type: f.type, x: f.x - off.x, y: f.y, z: f.z - off.z, yaw: f.hdg, speed: f.speed, hit: false, name: f.name };
+    if (f && !f.real) return { type: f.type, x: f.x - off.x, y: f.y, z: f.z - off.z, yaw: f.hdg, speed: Math.max(30, spdOf(f)), hit: false, name: f.name };
     const p = f?.real ?? this.traffic.byId(id);
     if (!p || p.gone) return null;
     const hs = Math.hypot(p.vel.x, p.vel.z);
@@ -1399,7 +2088,7 @@ export class SkyFlights implements ISkyTraffic {
     if (f && !f.real) {
       return {
         id, type: f.type, name: f.name, flightNo: f.flightNo, dest: f.dest, from: f.from, pax: f.pax, ax: f.x, az: f.z, alt: f.y,
-        heading: compass(f.hdg), speed: f.speed, real: false, hit: false, pinned: this.pinnedF(f),
+        heading: compass(f.hdg), speed: spdOf(f), real: false, hit: false, pinned: this.pinnedF(f),
       };
     }
     const q = p!;
@@ -1438,7 +2127,7 @@ export class SkyFlights implements ISkyTraffic {
       o.az = f.z;
       o.alt = f.y;
       o.heading = compass(f.hdg);
-      o.speed = f.speed;
+      o.speed = spdOf(f);
       o.hit = false;
       o.real = false;
       o.dest = f.dest;
@@ -1486,20 +2175,25 @@ export class SkyFlights implements ISkyTraffic {
     return out.slice(0, n);
   }
 
-  /** The airports the sky uses now: runway direction, the approach queue (nearest the threshold first), departures. */
-  streams(): { id: string; name: string; heading: number; final: { id: number; out: number }[]; takeoff: number[]; parked: number[] }[] {
-    const out: { id: string; name: string; heading: number; final: { id: number; out: number }[]; takeoff: number[]; parked: number[] }[] = [];
-    const byRw = new Map<Runway, (typeof out)[number]>();
+  /** The airports the sky uses now: runway direction, the approach queue (nearest the threshold first), joiners /
+   * circuits, departures, parked planes, whether something blocks the runway (you?) and the go-arounds so far. */
+  streams(): SkyStream[] {
+    const out: SkyStream[] = [];
+    const byRw = new Map<Runway, SkyStream>();
     for (const f of this.live) {
       const rw = f.rw;
       if (!rw || f.mode === 0) continue;
       let e = byRw.get(rw);
       if (!e) {
-        e = { id: rw.id, name: rw.name, heading: Math.round(compass(Math.atan2(rw.dx, rw.dz))), final: [], takeoff: [], parked: [] };
+        e = {
+          id: rw.id, name: rw.name, heading: Math.round(compass(Math.atan2(rw.dx, rw.dz))), final: [], takeoff: [], parked: [], joining: [], circuit: [],
+          diverting: [], blocked: this.t - rw.blockT < 1, you: this.t - rw.blockT < 1 && rw.byPlayer, goArounds: rw.gaN, joins: rw.joinN,
+        };
         byRw.set(rw, e);
         out.push(e);
       }
       if (f.mode === 1) e.takeoff.push(f.id);
+      else if (f.mode === 3) (f.jEnd === 1 ? e.diverting : f.ga > 0 ? e.circuit : e.joining).push(f.id);
       else if (f.parkT >= 0) e.parked.push(f.id);
       else e.final.push({ id: f.id, out: Math.round(f.cl[1] - f.s) });
     }
@@ -1513,6 +2207,7 @@ export class SkyFlights implements ISkyTraffic {
   }
 
   dispose(): void {
+    this.flyover.dispose();
     for (let i = this.live.length - 1; i >= 0; i--) this.kill(this.live[i]);
     this.free.length = 0;
     this.ids.clear();
@@ -1521,10 +2216,16 @@ export class SkyFlights implements ISkyTraffic {
   }
 }
 
+/** Its speed now (m/s): the analytic cruise speed, or the integrated one of an airport phase. */
+function spdOf(f: Flight): number {
+  return f.mode !== 0 ? f.v : f.speed;
+}
+
 /** What a flight is doing (map / agent). */
 function phaseOf(f: Flight): string {
   if (f.mode === 1) return 'takeoff';
   if (f.mode === 2) return f.parkT >= 0 ? 'parked' : f.s >= f.cl[1] ? 'landing' : 'approach';
+  if (f.mode === 3) return f.jEnd === 1 ? 'diverting' : f.ga > 0 ? 'go-around' : 'joining';
   return 'cruise';
 }
 
@@ -1539,5 +2240,8 @@ declare module '../core/events' {
     'skytraffic.boarded': { id: number; type: PlaneTypeId };
     /** P04: a flight was hit (missile, nuke, bolt, collision) and is going down; ABSOLUTE ax / az where. */
     'skytraffic.down': { id: number; type: PlaneTypeId; flightNo: string; dest: string; pax: number; ax: number; az: number };
+    /** P04-b: an arrival went around ('blocked' = something on the runway, `byPlayer` = you; 'spacing'; 'atc' = a
+     * command), `divert` = it leaves for another airport instead of flying the circuit. ABSOLUTE ax / az. */
+    'skytraffic.goAround': { id: number; type: PlaneTypeId; flightNo: string; why: string; byPlayer: boolean; divert: boolean; ax: number; az: number };
   }
 }

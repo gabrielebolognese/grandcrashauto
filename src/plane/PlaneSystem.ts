@@ -2477,6 +2477,11 @@ export class PlaneSystem implements IPlaneSystem {
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
+  /** P04-b: your planes standing around (not flown, LOCAL ground points): runway blockers for the sky traffic. */
+  forEachParked(fn: (x: number, y: number, z: number) => void): void {
+    for (const rec of this.parked.values()) if (!rec.occupied && rec.visual.root.parent) fn(rec.pos.x, rec.pos.y, rec.pos.z);
+  }
+
   update(dt: number, alpha: number): void {
     const { ctx } = this;
     const realDt = ctx.engine.realDt;
