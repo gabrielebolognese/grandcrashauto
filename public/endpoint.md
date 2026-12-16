@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 409 · 2026-12-16
+Endpoint version: 410 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1052,6 +1052,60 @@ Commands:
 Filmable scene — "Border snap at noon": `time 12:00; weather clear; biome go neon agl 400; wait 4; district pink;
 wait 3; drop boom; wait 6` (noon sky turns to eternal night, then a pink district, a neon blast, the grid rippling out
 and the glitch). Neighbours: the neon titan forest (B26) and the neon metropolis (B27) continue the same districts.
+
+### B26 · Neon titan forest
+
+**Neon titan forest.** Glowing trees 1–2 km tall in five colour groves (eternal night). Pods pop in chains, canopies
+shatter into gliding petals, trunks fall for 30 s. `neonforest goto pink air 400`, `fell nearest`.
+
+Ring 3, due south on the road to the Neon Realm (`biome go neontitan`): the sky goes dark for good (the neon night)
+and the forest begins. One giant per ~0.7 km cell (more than half of them), 420 m apart at least, kept off the highways.
+
+- **The titans:** black glass trunks 110–220 m wide, threaded with veins glowing in the grove colour; every 6–10 s a
+  pulse of light climbs each trunk like sap (120 m/s). 3–6 stacked parasol canopies of glowing petals 500–1,200 m
+  across (ribs and rims blaze), 40–80 light-vines hanging up to 400 m with beads of light dripping down them, seed pods
+  the size of houses hanging in branches under the canopies, 6–10 root arches 100–200 m high you drive under, giant
+  glowing mushrooms at the foot.
+- **Groves:** Synth Pink, Toxic Green, Ice Cyan, Sunset Orange, Ultraviolet (B23's colour districts run on through the
+  forest into the realm). The forest floor is dark with glowing mycelium lines in the grove colour, rivers run as
+  liquid light, small glowing fungi and light-reeds grow everywhere, pollen motes drift in the glow.
+- **From afar** every titan stays on the skyline as a glowing silhouette (impostors to 20 km on High, more when you
+  fly high); LODs cross-fade with a dither, no popping.
+- **Pods:** any hit of 50+ (a few cannon rounds, any missile, lightning) pops a pod in a neon blast; every pod within
+  40 m goes 0.15–0.35 s later, so the whole branch goes off in a chain (`💥 Pod chain ×n`, event `podChain`). A bare
+  branch drops its petals.
+- **Canopies:** a missile or a crash into a tier sheds 6–12 petals that glide down for 20–40 s, see-sawing like
+  leaves, then rest glowing on the ground and fade; strip a tier below 30 % and it lets go entirely (its pods drop and pop).
+- **Felling:** a 100 m trunk band that takes ~900 damage (≈ 3 big missiles, a jet crash, a jumbo) breaks the trunk at
+  the nearest cut below the hit and everything above it falls AWAY from the hit (D03): ~30 s for a whole titan, the
+  parasols fold like umbrellas as it goes, the tip goes supersonic (sonic boom), slow-mo + a director side shot at the
+  impact, a shock ring in the grove colour (+ F02's 1.5 km ring), every pod on it pops along the log, the canopies
+  burst into hundreds of petals. It stays as a glowing log 1–2 km long (sap still runs along it) with colliders: drive
+  along it. Falling titans crush what they hit; a titan that keeps being crushed by a falling neighbour goes down too
+  (dominoes). A nuke fells every titan within 2 km, outward, as the shock reaches each one.
+- **The Heart Tree:** one per ~20 km, 3 km tall, six huge canopies and a white-hot core (≈ 120 m) beating at 60 % of
+  its height. The trunk has no collider through the core: **fly into it** → slow-mo, flash, a ring of light runs
+  through every titan of the forest at 2.4 km/s, and every pod branch nearby goes off in a cascade.
+- **Pollen storms** (surprise): every few minutes a grove exhales a drifting cloud of glowing pollen across your way;
+  any explosion inside it ignites the whole cloud in a sparkling flash wave (180 m/s).
+- Reset (R) resets only you. God → World → Restore regrows every titan (felled, popped, stripped).
+
+Commands:
+- `neonforest goto <pink|green|cyan|orange|violet|heart> [air|ground] [agl N] [speed S] [wraith|car]` — teleport
+  1.8 km out heading BETWEEN two giants of that grove (air, default 400 m), onto the forest floor facing a trunk
+  (ground), or level with the Heart Tree's core 2.4 km out (heart). `wraith` arrives in the Wraith jet at 250 m/s.
+- `fell [nearest | aim | heart | <id>] [towards <x> <z> | towards me | dir <deg>]` — fell a titan (aim = the one you
+  look at); default direction: across your view.
+- `podpop [nearest]` (= `neonforest pods pop`; `pods` is the violet forest's) — pop the pod nearest the camera (its branch chains).
+- `neonforest status` → `{trees, lod0, lod1, imp, falling, fallen, popped, petals, colliders, heart:{x,z,id}, weight,
+  nearest, pollen}` · `neonforest list` · `neonforest petals` (shed a tier) · `neonforest pollen [here]` ·
+  `neonforest heart` (the forest-wide light wave) · `neonforest restore`.
+- Events: `titanFell {position, height, color}`, `podChain {position, count}`, `neonforest.heart {position}`.
+- Places: Teleport → Neon titan forest · <colour> grove (arrive 400 m up at 250 m/s between two giants) and · the
+  Heart Tree. God → Chaos → Neon titan forest: fell nearest / fell the one you look at / pop a pod branch / pollen
+  storm / fly to the Heart Tree. Phone: a FELL TITAN button shows near a giant.
+
+Filmable scene: `neonforest goto pink air 400; fly wraith; speed 280; wait 8; fell nearest; cam director; wait 40`.
 
 ### C01 · People of the world (character system)
 
@@ -5516,6 +5570,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v410 · 2026-12-16:** Ring 3 due south now grows a neon forest of 1–2 km glowing titans in five colour groves under the eternal neon night: shoot a pod and its branch chain-pops, hit a canopy and petals glide down, hit a trunk hard enough and it falls for 30 s and lands as a glowing log. Try it: Tab → Teleport → Neon titan forest (or 'neonforest goto pink air 400 wraith'), then Tab → Chaos → Fell the nearest titan.
 
 - **v409 · 2026-12-16:** New command towns pop [n] (and God menu Chaos → Towns → Break the nearest buildings): voxel towns burst into cubes, other towns fracture their shops first with the storefront glass bursting onto the sidewalk.
 
