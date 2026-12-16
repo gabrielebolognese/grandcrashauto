@@ -17,7 +17,7 @@ import {
 } from './Projectiles';
 import { addWeapon, weaponAt, weaponDef, weaponDefs, weaponIndex, weaponsFor } from './registry';
 import { WeaponSound } from './Sound';
-import { buildingSource, parkedSource, skySource } from './targets';
+import { buildingSource, parkedSource, playerSource, skySource } from './targets';
 import { Tracers } from './Tracers';
 import { Trails } from './Trails';
 import { WeaponHud } from './Hud';
@@ -151,6 +151,7 @@ export class Weapons implements IWeapons {
     this.registerTargetSource(skySource(ctx));
     this.registerTargetSource(parkedSource(ctx));
     this.registerTargetSource(buildingSource(ctx));
+    this.registerTargetSource(playerSource(ctx));
     const inp = this.input;
     inp.registerAction('weapon.fire', { label: 'Fire', keys: ['Mouse0', 'KeyJ'], pad: ['FIRE'], touch: 'fire', modes: 'all', kind: 'hold' });
     inp.registerAction('weapon.alt', { label: 'Alt fire (aim / lock / charge / detonate)', keys: ['Mouse2', 'KeyI'], pad: ['ALT'], touch: 'alt', modes: 'all', kind: 'hold' });
@@ -1221,8 +1222,9 @@ export class Weapons implements IWeapons {
     const cc = Math.cos(cone);
     let best: WeaponTarget | null = null;
     let bs = -Infinity;
+    const own = P.hosts[i]?.team === 'player';
     for (const t of list) {
-      if (t.kind === 'building' || !t.alive()) continue;
+      if (t.kind === 'building' || !t.alive() || (own && t.key === 'player')) continue;
       _v.copy(t.pos).sub(_p);
       const d = _v.length();
       if (d < 1) continue;

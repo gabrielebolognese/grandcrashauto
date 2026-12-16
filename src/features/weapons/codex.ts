@@ -38,4 +38,32 @@ export function registerWeaponCodex(w: Weapons): void {
     onPress: () => w.select('next'),
     command: 'weapon next',
   });
+  // loadout presets per host (the wheel shows exactly these)
+  const presets: Record<string, string[] | null> = {
+    all: null,
+    guns: ['mg', 'minigun', 'laser'],
+    boom: ['rocket', 'homing', 'grenadeLauncher', 'stickyBomb', 'bomb'],
+    classic: ['mg', 'rocket'],
+  };
+  const options = [
+    { value: 'all', label: 'Everything' },
+    { value: 'guns', label: 'Guns + laser' },
+    { value: 'boom', label: 'Explosives' },
+    { value: 'classic', label: 'MG + rockets' },
+  ];
+  const picked: Record<string, string> = {};
+  for (const [host, label, icon] of [['car', 'Car', '🚗'], ['plane', 'Plane', '✈️'], ['foot', 'On foot', '🚶']] as const) {
+    registerGodItem({
+      id: `weapons.loadout.${host}`, tab: 'weapons', section: 'Loadout', label: `${label} loadout`, icon, feature: 'weapons', kind: 'choice',
+      options,
+      get: () => picked[host] ?? 'all',
+      set: (v) => {
+        const key = String(v);
+        picked[host] = key;
+        const ids = presets[key] ?? w.defs.filter((d) => d.hosts.includes(host)).map((d) => d.id);
+        w.setLoadout(host, ids.filter((id) => w.defs.some((d) => d.id === id && d.hosts.includes(host))));
+      },
+      command: `loadout ${host} mg,rocket`,
+    });
+  }
 }

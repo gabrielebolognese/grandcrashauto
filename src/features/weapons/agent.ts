@@ -155,7 +155,7 @@ function nearest(w: Weapons, ctx: GameContext, from: THREE.Vector3, kind: Target
   let best: WeaponTarget | null = null;
   let bd = Infinity;
   for (const t of list) {
-    if (t.kind !== kind || !t.alive()) continue;
+    if (t.kind !== kind || !t.alive() || t.key === 'player') continue;
     if (kind === 'plane') {
       const ms = missileSystem(ctx);
       const p = t.skyId !== undefined ? ms?.traffic.planes.find((x) => x.id === t.skyId) : null;

@@ -99,3 +99,35 @@ export function buildingSource(ctx: GameContext): TargetSource {
     },
   };
 }
+
+/**
+ * The player's controllable as a target, for AI hosts (P08 dogfights, turrets): kind follows the mode. The player's
+ * own lock / seekers skip it (key 'player').
+ */
+export function playerSource(ctx: GameContext): TargetSource {
+  const t = makeTarget('player', 'car', 'You', 0.6, () => ctx.game.state === 'driving');
+  return {
+    id: 'player',
+    collect(center, radius, out) {
+      if (ctx.game.state !== 'driving') return;
+      const mode = ctx.game.mode as string;
+      if (mode === 'plane' && ctx.planes.active && !ctx.walker.active) {
+        t.kind = 'plane';
+        t.pos.copy(ctx.planes.state.position);
+        t.vel.copy(ctx.planes.state.velocity);
+        t.radius = Math.max(8, (ctx.planes.visual?.dims.span ?? 30) * 0.5);
+      } else if (ctx.walker.active && ctx.walker.focus) {
+        t.kind = 'person';
+        t.pos.copy(ctx.walker.focus);
+        t.vel.copy(ctx.walker.worldVelocity ?? t.vel.set(0, 0, 0));
+        t.radius = 0.8;
+      } else if (ctx.vehicle.active) {
+        t.kind = 'car';
+        t.pos.copy(ctx.vehicle.state.position);
+        t.vel.copy(ctx.vehicle.state.velocity);
+        t.radius = 2.4;
+      } else return;
+      if (t.pos.distanceToSquared(center) <= radius * radius) out.push(t);
+    },
+  };
+}

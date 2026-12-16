@@ -100,7 +100,7 @@ export class Lock {
     let best: WeaponTarget | null = null;
     let bestA = Infinity;
     for (const t of list) {
-      if (!kinds.includes(t.kind) || !t.alive() || t.stealth >= 1) continue;
+      if (!kinds.includes(t.kind) || !t.alive() || t.stealth >= 1 || t.key === 'player') continue;
       _v.copy(t.pos).sub(o);
       const dist = _v.length();
       if (dist < 4 || dist > range) continue;

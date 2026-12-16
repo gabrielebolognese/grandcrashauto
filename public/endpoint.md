@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 32 · 2026-12-16
+Endpoint version: 33 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -775,6 +775,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v33 · 2026-12-16:** God menu ▸ Weapons: pick a loadout preset for the car, the plane and on foot (everything, guns + laser, explosives, MG + rockets); bottomless magazines toggle; clear all projectiles and charges. Seekers and lock-on never target yourself.
 
 - **v32 · 2026-12-16:** Tooling only, no gameplay change: the lane launcher now really opens the live-preview tab (vite on port 5999) in Windows Terminal. Its arguments are one quoted string and the inner ';' is escaped.
 
