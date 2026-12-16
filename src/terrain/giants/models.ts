@@ -294,18 +294,20 @@ export function registerGiantModel(key: string, m: GiantModel): void {
 }
 
 /**
- * W04 defaults per biome key, used while a def has no `giants` of its own (the B-spec owners move / replace them in
- * their def: `giants: []` turns them off). Cells / chances / heights from the specs (titans 3.5 km cells, mushrooms
- * 600 m, crystal colossi 900 m, bone giants 5 km) + two of W04's own: granite sentinels in the alps (a horizon from
- * home: ring 1 starts 40 km north) and bergs in arctic seas; monoliths stand in for B19 until its walls land.
+ * W04 giant rules, one per biome that has giants (W04-b: the defs own them now, `giants: [GIANT_RULES.x]`; an owner
+ * replaces / extends its list or sets `giants: []`). Cells / chances / heights from the B-specs (mushrooms 600 m,
+ * crystal colossi 900 m, bone giants 5 km) + two of W04's own: granite sentinels in the alps (a horizon from home: ring
+ * 1 starts 40 km north) and bergs in arctic seas; monoliths stand in for B19 until its walls land. B16's titans are
+ * T4's live module (src/features/biome-titans), so `titanTree` has no rule (the model stays for registerFarModel /
+ * tools). `fell` giants topple through D03 (`ctx.collapse`) when it is there.
  */
-export const DEFAULT_GIANTS: Record<string, GiantRule[]> = {
-  titans: [{ model: 'titanTree', cell: 3500, chance: 0.7, scale: [0.67, 1.33], collider: 'segments', breaks: 'fell', hp: 400000, glow: 0xffd08a, glowShare: 0.5 }],
-  neontitan: [{ model: 'neonTitan', cell: 3000, chance: 0.7, scale: [0.6, 1.15], collider: 'segments', breaks: 'fell', hp: 300000, glow: 0xff4fd8 }],
-  mushrooms: [{ model: 'parasol', cell: 750, chance: 0.55, scale: [0.55, 1.5], collider: 'segments', breaks: 'fell', hp: 30000, bounce: 0.65, glow: 0xffa6e0, glowShare: 0.6 }],
-  crystals: [{ model: 'colossus', cell: 900, chance: 0.55, scale: [0.5, 1.4], collider: 'segments', breaks: 'shatter', hp: 60000, glow: 0x9ad8ff }],
-  bones: [{ model: 'ribGiant', cell: 5000, chance: 0.6, scale: [0.6, 1.4], collider: 'segments', breaks: 'shatter', hp: 150000, slope: 0.35 }],
-  alpine: [{ model: 'sentinel', cell: 4000, chance: 0.45, scale: [0.6, 1.4], collider: 'segments', breaks: 'fell', hp: 200000, slope: 1.4 }],
-  arctic: [{ model: 'berg', cell: 2500, chance: 0.5, scale: [0.7, 1.5], collider: 'segments', breaks: 'shatter', hp: 80000, on: 'sea' }],
-  mega: [{ model: 'monolith', cell: 6000, chance: 0.5, scale: [0.6, 1.3], collider: 'segments', breaks: 'fell', hp: 500000, glow: 0x6af0ff }],
-};
+export const GIANT_RULES = {
+  neonTitan: { model: 'neonTitan', cell: 3000, chance: 0.7, scale: [0.6, 1.15], collider: 'segments', breaks: 'fell', hp: 300000, glow: 0xff4fd8 },
+  // B12: cell 600 / chance 0.75 / bounce 0.92 per spec; reach 16 km keeps the dense forest's job + far band cheap
+  parasol: { model: 'parasol', cell: 600, chance: 0.75, scale: [0.4, 1.5], collider: 'segments', breaks: 'fell', hp: 30000, bounce: 0.92, glow: 0xffa6e0, glowShare: 0.6, reach: 16000 },
+  colossus: { model: 'colossus', cell: 900, chance: 0.7, scale: [0.5, 1.4], collider: 'segments', breaks: 'shatter', hp: 60000, glow: 0x9ad8ff },
+  ribGiant: { model: 'ribGiant', cell: 5000, chance: 0.85, scale: [0.6, 1.4], collider: 'segments', breaks: 'shatter', hp: 150000, slope: 0.35 },
+  sentinel: { model: 'sentinel', cell: 4000, chance: 0.45, scale: [0.6, 1.4], collider: 'segments', breaks: 'fell', hp: 200000, slope: 1.4 },
+  berg: { model: 'berg', cell: 2500, chance: 0.5, scale: [0.7, 1.5], collider: 'segments', breaks: 'shatter', hp: 80000, on: 'sea' },
+  monolith: { model: 'monolith', cell: 6000, chance: 0.5, scale: [0.6, 1.3], collider: 'segments', breaks: 'fell', hp: 500000, glow: 0x6af0ff },
+} satisfies Record<string, GiantRule>;

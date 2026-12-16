@@ -1,3 +1,4 @@
+import { GIANT_RULES } from '../../giants/models';
 import { defineBiome } from '../define';
 
 /**
@@ -14,4 +15,6 @@ export default defineBiome({
   weight: 1,
   relief: { min: 300, max: 6000 },
   farColor: 0xb8c2d4,
+  // W04 granite sentinels (800 m needles, D03 topple)
+  giants: [GIANT_RULES.sentinel],
 });

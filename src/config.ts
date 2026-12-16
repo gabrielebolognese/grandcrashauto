@@ -1694,6 +1694,11 @@ export const CONFIG = {
       refreshMove: 120,
       fall: { theta0: 0.035, omega0: 0.025, gravityMul: 1, maxFalling: 2, crushEvery: 0.3 },
       impactSlowmo: { scale: 0.45, seconds: 1.6, within: 6000 },
+      // W04-b · per-instance frustum culling of the mid / far bands (side planes only: the far squash keeps directions),
+      // with an angular margin; the lists are rebuilt when the camera turns by `refreshDeg` (< marginDeg) or zooms
+      cull: { on: true, marginDeg: 9, refreshDeg: 5 },
+      // near band receives the sun's shadow (car / plane shadows on trunks and caps; a uniform, no recompile)
+      receiveShadow: true,
     },
     lake: { cell: 3200, chance: 0.55, maxLevel: 2500 as number }, // O01: lakes at any height 4 … maxLevel m
     // O01 · harbours (src/terrain/gen/harbour.ts): one candidate per cell on a straight open coast, basin dredged

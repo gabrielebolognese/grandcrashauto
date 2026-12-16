@@ -4,12 +4,12 @@ import { fetchCorridors } from '../gen/carve';
 import { biomeFieldForRect, newBiomeMix, sampleBiome, weightOf } from '../gen/field';
 import { genFromInfo, newGen, newInfo, sampleTerrain } from '../gen/height';
 import { hash2 } from '../gen/noise';
-import { DEFAULT_GIANTS, GIANT_MODELS } from './models';
+import { GIANT_MODELS } from './models';
 
 /**
  * W04 · Giant placement (PURE: the terrain workers run it, job 'giants'; the main thread only for one-off queries).
- * Every biome def's `giants` rules (or W04's defaults for its key) form ONE global rule table (order = biome index,
- * then rule order: part of the seed). Per rule: one candidate per `cell` (jitter 0.7, salt 4000 + rule index), kept
+ * Every biome def's `giants` rules form ONE global rule table (order = biome index, then rule order: part of the
+ * seed; W04-b moved the old per-key defaults into the defs B04 / B08 / B12 / B13 / B17 / B19 / B26). Per rule: one candidate per `cell` (jitter 0.7, salt 4000 + rule index), kept
  * with `chance`, where the site biome is the rule's (weight-dithered at borders), on dry land / the sea, off the
  * highways, ≥ 1.5 km from the city and airport, not too steep. Records are ABSOLUTE:
  *   [siteId, ruleIndex, ax, ay, az, yaw, scale, height] (GREC doubles each).
@@ -51,7 +51,7 @@ export function giantRules(): GiantRuleRef[] {
   const out: GiantRuleRef[] = [];
   for (let b = 0; b < BIOMES.length; b++) {
     const d = BIOMES[b];
-    const list = d.giants ?? DEFAULT_GIANTS[d.key] ?? [];
+    const list = d.giants ?? [];
     for (const rule of list) {
       const m = GIANT_MODELS[rule.model];
       const height = rule.height ?? m?.height ?? 500;
@@ -69,7 +69,7 @@ export function giantRules(): GiantRuleRef[] {
         scale,
         on: rule.on ?? 'land',
         slope: rule.slope ?? 0.5,
-        reach: Math.max(8000, height * scale[1] * 90),
+        reach: typeof rule.reach === 'number' && rule.reach > 0 ? rule.reach : Math.max(8000, height * scale[1] * 90),
       });
     }
   }

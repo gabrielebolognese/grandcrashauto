@@ -1,3 +1,4 @@
+import { GIANT_RULES } from '../../giants/models';
 import { defineBiome } from '../define';
 
 /**
@@ -14,4 +15,6 @@ export default defineBiome({
   weight: 1,
   relief: { min: 50, max: 450 },
   farColor: 0x9a7f8f,
+  // B12 parasols (cell 600, bouncy caps 0.92, D03 topple)
+  giants: [GIANT_RULES.parasol],
 });

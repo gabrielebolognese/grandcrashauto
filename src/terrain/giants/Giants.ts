@@ -81,6 +81,8 @@ interface ModelRT {
   tris: number[];
   ready: boolean;
   queued: boolean;
+  /** Model-space bounding sphere (union of the built bands): per-instance frustum culling of mid / far. */
+  sphere: THREE.Sphere | null;
 }
 
 interface Site {
@@ -134,6 +136,8 @@ const _s = new THREE.Vector3();
 const _ax = new THREE.Vector3();
 const _c = new THREE.Color();
 const _h = new THREE.Vector3();
+const _cv = new THREE.Vector3();
+const _pv = new THREE.Matrix4();
 
 export class Giants implements GiantsApi {
   private sites = new Map<number, Site>();
@@ -164,7 +168,7 @@ export class Giants implements GiantsApi {
   private syncX = 1e18;
   private syncZ = 1e18;
   private farModels: { id: string; mesh: THREE.InstancedMesh; inst: THREE.InstancedBufferAttribute; list: { ax: number; ay: number; az: number; yaw: number; scale: number }[] }[] = [];
-  readonly stats = { sites: 0, near: 0, mid: 0, far: 0, glow: 0, colliders: 0, bodies: 0, falling: 0, fallen: 0, jobs: 0, jobMs: 0, drawCalls: 0, tris: 0 };
+  readonly stats = { sites: 0, near: 0, mid: 0, far: 0, culled: 0, glow: 0, colliders: 0, bodies: 0, falling: 0, fallen: 0, jobs: 0, jobMs: 0, drawCalls: 0, tris: 0 };
 
   constructor(private ctx: GameContext, private pool: WorkerPool) {
     const G2 = CONFIG.terrain.giants;
@@ -207,7 +211,7 @@ export class Giants implements GiantsApi {
     if (mt) return mt;
     const model = GIANT_MODELS[key];
     if (!model) return null;
-    mt = { key, model, shapes: giantShapes(model), meshes: [null, null, null], inst: [null, null, null], counts: [0, 0, 0], tris: [0, 0, 0], ready: false, queued: false };
+    mt = { key, model, shapes: giantShapes(model), meshes: [null, null, null], inst: [null, null, null], counts: [0, 0, 0], tris: [0, 0, 0], ready: false, queued: false, sphere: null };
     this.models.set(key, mt);
     this.queueBuild(mt);
     return mt;
@@ -231,15 +235,21 @@ export class Giants implements GiantsApi {
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
       mesh.count = 0;
       mesh.visible = false;
-      mesh.frustumCulled = false;
+      mesh.frustumCulled = false; // mid / far: per-instance culling in refresh(); near: off-screen giants still cast shadows
       mesh.castShadow = b === 0;
-      mesh.receiveShadow = false;
+      // W04-b: the near band receives the sun's shadow (receiveShadow is a uniform in r187: same program)
+      mesh.receiveShadow = b === 0 && CONFIG.terrain.giants.receiveShadow;
       mesh.name = `terrain.giant.${mt.key}.${['near', 'mid', 'far'][b]}`;
       mesh.userData.owner = 'giants';
       this.group.add(mesh);
       mt.meshes[b] = mesh;
       mt.inst[b] = inst;
       mt.tris[b] = built.tris;
+      const bs = geo.boundingSphere;
+      if (bs) {
+        if (!mt.sphere) mt.sphere = bs.clone();
+        else mt.sphere.union(bs);
+      }
       b--;
       if (b < 0) {
         mt.ready = true;
@@ -393,9 +403,66 @@ export class Giants implements GiantsApi {
     this.stepPending(dt);
     if (this.falls.length) this.stepFalls(dt);
     if (this.crushQ.length) this.stepCrush();
-    // band lists: on demand, when the camera moved, or every half second
-    if (this.dirty || Math.hypot(camX - this.refX, camZ - this.refZ) > G2.refreshMove || this.frame % 30 === 0) this.refresh(camX, camZ, horizon);
+    // band lists: on demand, when the camera moved / turned / zoomed (frustum culling), or every half second
+    if (this.dirty || Math.hypot(camX - this.refX, camZ - this.refZ) > G2.refreshMove || this.frame % 30 === 0 || this.turned()) this.refresh(camX, camZ, horizon);
     if (this.frame % 8 === 3) this.updateColliders(focusX, focusZ);
+  }
+
+  // ─────────────────────────────── W04-b · per-instance frustum culling (mid / far) ───────────────────────────────
+
+  private frustum = new THREE.Frustum();
+  private cullOn = false;
+  private sinMargin = 0;
+  private camQ = new THREE.Quaternion(0, 0, 0, 0);
+  private camP0 = 0;
+  private camP5 = 0;
+
+  /** The camera turned / zoomed past the culling margin since the last refresh. */
+  private turned(): boolean {
+    const C = CONFIG.terrain.giants.cull;
+    if (!C.on) return this.cullOn; // switched off live: one refresh draws everything again
+    const cam = this.ctx.engine.camera;
+    const q = cam.quaternion;
+    const dot = Math.abs(q.x * this.camQ.x + q.y * this.camQ.y + q.z * this.camQ.z + q.w * this.camQ.w);
+    if (dot < Math.cos((C.refreshDeg * Math.PI) / 360)) return true;
+    const pe = cam.projectionMatrix.elements;
+    return Math.abs(pe[0] - this.camP0) > 0.03 * Math.abs(this.camP0) || Math.abs(pe[5] - this.camP5) > 0.03 * Math.abs(this.camP5);
+  }
+
+  /** Side planes of the current view (+ the margin) for this refresh. */
+  private setupCull(): void {
+    const C = CONFIG.terrain.giants.cull;
+    this.cullOn = C.on;
+    if (!C.on) return;
+    const cam = this.ctx.engine.camera;
+    cam.updateMatrixWorld();
+    _pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(_pv);
+    this.camQ.copy(cam.quaternion);
+    this.camP0 = cam.projectionMatrix.elements[0];
+    this.camP5 = cam.projectionMatrix.elements[5];
+    this.sinMargin = Math.sin((Math.max(C.marginDeg, C.refreshDeg + 1) * Math.PI) / 180);
+  }
+
+  /** Mid / far instance inside the (widened) view? Side planes only: the far squash keeps every direction. */
+  private inView(s: Site, offX: number, offZ: number): boolean {
+    const sp = s.mt.sphere;
+    if (!this.cullOn || !sp) return true;
+    if (s.theta === 0) {
+      // standing: base + R_yaw · (centre × scale), no matrix compose (dense forests have thousands of sites)
+      const c = sp.center;
+      const cy = Math.cos(s.yaw);
+      const sy = Math.sin(s.yaw);
+      _cv.set(s.ax - offX + s.scale * (c.x * cy + c.z * sy), s.ay + s.scale * c.y, s.az - offZ + s.scale * (c.z * cy - c.x * sy));
+    } else {
+      this.poseOf(s, offX, offZ, _m2);
+      _cv.copy(sp.center).applyMatrix4(_m2);
+    }
+    const cp = this.ctx.engine.camera.position;
+    const margin = sp.radius * s.scale + _cv.distanceTo(cp) * this.sinMargin;
+    const P = this.frustum.planes;
+    for (let k = 0; k < 4; k++) if (P[k].distanceToPoint(_cv) < -margin) return false;
+    return true;
   }
 
   private bandEdges(): { near: number; mid: number; fade: number; hasMid: boolean } {
@@ -409,6 +476,8 @@ export class Giants implements GiantsApi {
     this.dirty = false;
     this.refX = camX;
     this.refZ = camZ;
+    this.setupCull();
+    let culled = 0;
     const E = this.bandEdges();
     const f2 = E.fade / 2;
     // band windows (the shader fades by the live camera distance; lists include the fade zones)
@@ -453,8 +522,16 @@ export class Giants implements GiantsApi {
         s.slot = this.put(s, 0, 0, off.x, off.z);
         nNear++;
       }
-      if (E.hasMid && s.d > E.near - f2 - 150 && s.d < E.mid + f2 + 150) mid.push(s);
-      if (s.d > farStart) far.push(s);
+      const inMid = E.hasMid && s.d > E.near - f2 - 150 && s.d < E.mid + f2 + 150;
+      const inFar = s.d > farStart;
+      if (!inMid && !inFar) continue;
+      // W04-b: mid / far instances outside the (widened) view are not drawn (the caps go to what you see)
+      if (!this.inView(s, off.x, off.z)) {
+        culled++;
+        continue;
+      }
+      if (inMid) mid.push(s);
+      if (inFar) far.push(s);
     }
     // mid cap: nearest first; the rest show their far silhouette fully (forced) so nothing vanishes in a dense forest
     if (mid.length > midCap) mid.sort((a, b) => a.d - b.d);
@@ -497,6 +574,7 @@ export class Giants implements GiantsApi {
     S.near = nNear;
     S.mid = nMid;
     S.far = nFar;
+    S.culled = culled;
     S.drawCalls = calls;
     S.tris = tris;
     S.falling = this.falls.length;

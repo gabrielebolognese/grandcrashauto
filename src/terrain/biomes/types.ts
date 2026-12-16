@@ -243,6 +243,9 @@ export interface GiantRule {
   on?: 'land' | 'sea' | 'any';
   /** Max ground slope under the footprint (rise / run, default 0.5). */
   slope?: number;
+  /** W04-b: farthest distance it is placed / drawn (m, default max(8 km, 90 × the tallest height)): dense small giants
+   *  (mushrooms) keep their worker job and far band cheap. */
+  reach?: number;
   [k: string]: unknown;
 }
 /** S01 / W05 structure contract (W05 types.ts adopts it). Carried as data until W05 lands. */

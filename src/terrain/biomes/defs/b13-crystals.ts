@@ -1,3 +1,4 @@
+import { GIANT_RULES } from '../../giants/models';
 import { defineBiome } from '../define';
 
 /**
@@ -14,4 +15,6 @@ export default defineBiome({
   weight: 1,
   relief: { min: 80, max: 700 },
   farColor: 0xa6b4e0,
+  // B13 crystal colossi (cell 900, shatter)
+  giants: [GIANT_RULES.colossus],
 });

@@ -1,3 +1,4 @@
+import { GIANT_RULES } from '../../giants/models';
 import { defineBiome } from '../define';
 
 /**
@@ -14,4 +15,6 @@ export default defineBiome({
   weight: 1,
   relief: { min: 0, max: 600 },
   farColor: 0xa08a76,
+  // W04 rule moved here (W04-b): B17 replaces it with its skeletons
+  giants: [GIANT_RULES.ribGiant],
 });

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 227 · 2026-12-16
+Endpoint version: 228 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3311,6 +3311,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v228 · 2026-12-16:** Far and mid giants outside your view are no longer drawn (more of the ones you see fit the budget), near giants now catch car and plane shadows, and the mushroom forest is denser (B12 numbers, bouncier caps 0.92). Try: biome go mushrooms; giants 8.
 
 - **v227 · 2026-12-16:** Every canopy city titan now has a branch airstrip on a flattened limb (airstrip go, or Places → Branch Airstrip) with planes to board; big hits in a canopy shake loose 300 house-sized leaves that spiral down for a minute (leafstorm) and plaster your windscreen.
 

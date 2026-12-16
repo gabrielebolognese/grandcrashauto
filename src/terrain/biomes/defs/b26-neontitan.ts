@@ -1,3 +1,4 @@
+import { GIANT_RULES } from '../../giants/models';
 import { defineBiome } from '../define';
 
 /**
@@ -14,4 +15,6 @@ export default defineBiome({
   weight: 1,
   relief: { min: 0, max: 400 },
   farColor: 0x1f3350,
+  // W04 rule moved here (W04-b): B26 replaces it (or `giants: []` for its own forest)
+  giants: [GIANT_RULES.neonTitan],
 });

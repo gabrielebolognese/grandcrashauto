@@ -1,3 +1,4 @@
+import { GIANT_RULES } from '../../giants/models';
 import { defineBiome } from '../define';
 
 /**
@@ -14,4 +15,6 @@ export default defineBiome({
   weight: 1,
   relief: { min: 0, max: 500 },
   farColor: 0x8a8a88,
+  // W04 rule moved here (W04-b): B19 replaces it (monoliths / walls / arcologies)
+  giants: [GIANT_RULES.monolith],
 });

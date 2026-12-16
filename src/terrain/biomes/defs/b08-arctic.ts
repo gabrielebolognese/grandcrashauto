@@ -1,3 +1,4 @@
+import { GIANT_RULES } from '../../giants/models';
 import { defineBiome } from '../define';
 
 /**
@@ -14,4 +15,6 @@ export default defineBiome({
   weight: 1,
   relief: { min: 0, max: 1600 },
   farColor: 0xdde8f2,
+  // B08 tabular bergs 300–600 m (W04 giants, shatter)
+  giants: [GIANT_RULES.berg],
 });
