@@ -28,10 +28,11 @@ OneDrive\…\crashgame         main: NOBODY edits it; land.mjs fast-forwards it;
    skipped and empty queues run POLISH sessions (bugs, feel, phone, perf).
 
 ## Landing (`scripts/lanes/land.mjs`)
-Squash the lane branch → rebase on main → typecheck (the only gate; `--build`/`--smoke` opt-in) → [machine-wide land lock] catch
+Squash the lane branch → rebase on main → typecheck (the gate; `--build`/`--smoke` opt-in) + boot-order check
+(`src/terrain/smoke/cycles.mjs`, ~5 s: import cycle read at load = dev server stuck at 0 %; exit 3) → [machine-wide land lock] catch
 up if main moved → one commit with the endpoint bump (version + changelog + generated features section from
 `public/endpoint/features/*.md`) → fast-forward main → push to GitHub branch `part4` (throttled; never origin main, which is the live Netlify app) → record. Exit 2 = rebase conflict (resolve in
-the worktree, `git rebase --continue`, land again), 3 = typecheck, 4 = build/smoke, 5 = main checkout dirty.
+the worktree, `git rebase --continue`, land again), 3 = typecheck or boot-order crash, 4 = build/smoke, 5 = main checkout dirty.
 
 ## Machine limits (one 15 GB laptop)
 `scripts/lanes/slot.mjs` lets at most `HEAVY_SLOTS` (2) typecheck/build jobs run at once machine-wide

@@ -279,6 +279,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (`--glass-dark`), `.dbg-drawer` (0.94 navy: it was blurring while the Perf section measured). `--glass-blur` is
   still defined in theme.css for old CSS; nothing over the canvas should use it (health.mjs flags new ones).
 
+- ASK-T3-mxqa9o9u: land.mjs runs T3's boot-order check (`src/terrain/smoke/cycles.mjs --root <worktree>`) after
+  each typecheck (also after the catch-up rebase). Exit 1 + "BOOT CRASH" = fail(3); any other checker failure only
+  warns (never blocks a land on a broken checker). Off: `--no-cycles` or control config `"cyclesGate": false`.
+
 ## Gotchas
 - V8: `array.length = 0` frees the backing store (initialize_elements), so `length = 0` + push allocates every time;
   `length = k ≥ 1` keeps it unless 2k + 16 ≤ capacity (then it right-trims). three's `clearUpdateRanges` and its

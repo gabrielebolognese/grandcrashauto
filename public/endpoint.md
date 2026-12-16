@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 476 · 2026-12-16
+Endpoint version: 477 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6436,6 +6436,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v477 · 2026-12-16:** Every land now also runs a static boot-order check that catches import cycles that would leave the dev preview stuck at 0 % while loading (invisible to tsc and the build).
 
 - **v476 · 2026-12-16:** Integration health run: strike and crowd-brush cameras stay put across long flights (origin shift), highway/airport workers no longer give up under load, and the doom / holo / volcanodive / crowdbrush aliases are documented.
 

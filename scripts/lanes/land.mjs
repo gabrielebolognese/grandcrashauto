@@ -10,7 +10,9 @@
  *   2. rebase onto main (conflict → exit 2, rebase left in progress: resolve, `git rebase --continue`, run again)
  *      2b. nogc sweep of the lane's own src files (scripts/perf/nogc.mjs: Math.hypot → len2/len3, update ranges →
  *      core/nogc; reverted if it breaks the typecheck; --no-sweep or config "nogcSweep": false turns it off)
- *   3. npm run typecheck (exit 3): THE gate (part-4 rule: build, don't test). Opt-in: --build (vite build, exit 4),
+ *   3. npm run typecheck (exit 3): THE gate (part-4 rule: build, don't test), then the boot-order check
+ *      (src/terrain/smoke/cycles.mjs, static ~5 s: an import cycle that throws a TDZ ReferenceError while the dev
+ *      server loads = exit 3; off: --no-cycles or config "cyclesGate": false). Opt-in: --build (vite build, exit 4),
  *      --smoke (headless run, counts as the task's one smoke run). --no-smoke is accepted and ignored.
  *   4. [land lock] if main moved meanwhile: rebase again + typecheck
  *   5. endpoint: raise "Endpoint version", add the Changelog line, regenerate the part-4 features section from
@@ -68,6 +70,33 @@ function run(cmd, a, label, timeoutMin = 15) {
   });
   return { ok: r.status === 0, out: (r.stdout || '') + (r.stderr || '') };
 }
+
+/**
+ * T1 (ASK-T3-mxqa9o9u): boot-order gate. `node src/terrain/smoke/cycles.mjs` replays the native ES-module evaluation
+ * (dev-server semantics) and exits 1 when an import cycle reads an uninitialised binding at load time: the :5999
+ * preview hangs at 0 % while tsc, vite build and smoke all pass (the build turns let/const into var). Exit 1 = block;
+ * any other failure of the checker itself (missing file, rolldown API change, crash) only warns, never blocks a land.
+ */
+function cyclesGate() {
+  if (flag('no-cycles') || cfg.cyclesGate === false) return null;
+  const script = join(cwd, 'src', 'terrain', 'smoke', 'cycles.mjs');
+  if (!existsSync(script)) return null;
+  say('boot-order check (import cycles read at load time, dev-server semantics)…');
+  const c = spawnSync(process.execPath, [script, '--root', cwd], { cwd, encoding: 'utf8', timeout: 3 * 60_000, maxBuffer: 16 * 1024 * 1024 });
+  const out = ((c.stdout || '') + (c.stderr || '')).trim();
+  if (c.status === 1 && /BOOT CRASH/.test(out)) return out;
+  if (c.status === 0) {
+    const last = out.split('\n').filter(Boolean).pop();
+    if (last) say(last);
+  } else {
+    say(`boot-order check did not run cleanly (exit ${c.status ?? c.signal}), not blocking: ${out.split('\n').slice(-3).join(' | ').slice(0, 300)}`);
+  }
+  return null;
+}
+const CYCLES_MSG = 'boot-order check failed: an import cycle reads a binding before it is initialised, so the dev server '
+  + '(the :5999 preview) crashes at load (stuck at 0 %) even though tsc / vite build pass. Fix: never read a cycle '
+  + 'partner\'s exports at module top level (fill registries lazily), or move the shared value into a leaf module. '
+  + 'Details: node src/terrain/smoke/cycles.mjs --cycles; --trace src/x.ts shows how main reaches a module.';
 
 const conflictFiles = () => git(['diff', '--name-only', '--diff-filter=U'], cwd).out;
 
@@ -140,6 +169,8 @@ if (!r.ok && sweep?.files.length && sweep.files.some((f) => r.out.includes(f + '
   r = run('npm', ['run', 'typecheck'], 'typecheck without the sweep');
 }
 if (!r.ok) fail(3, 'typecheck failed. Fix every error (in your lane worktree the whole project must be clean), then land again.', r.out);
+let cyc = cyclesGate();
+if (cyc) fail(3, CYCLES_MSG, cyc);
 
 // Part-4 rule (user): BUILD, don't test. The typecheck above is the gate; a build or a smoke run only on request.
 let perf = null;
@@ -185,6 +216,8 @@ try {
     if (c) bail(2, 'rebase conflict with main (it moved while you were testing). Resolve, `git rebase --continue`, land again.', `Conflicted files:\n${c}`);
     r = run('npm', ['run', 'typecheck'], 'typecheck again');
     if (!r.ok) bail(3, 'typecheck failed after catching up with main.', r.out);
+    cyc = cyclesGate();
+    if (cyc) bail(3, 'after catching up with main: ' + CYCLES_MSG, cyc);
     if (flag('build')) {
       r = run('npm', ['run', 'build'], 'build again');
       if (!r.ok) bail(4, 'build failed after catching up with main.', r.out);
