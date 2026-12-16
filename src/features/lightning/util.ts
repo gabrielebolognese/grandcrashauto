@@ -26,6 +26,12 @@ export function lowQ(ctx: GameContext): boolean {
 }
 
 let _ball: RAPIER.Ball | null = null;
+let _handle = -1;
+
+/** Collider handle of the car the last nearestCar() found (-1 = none): traffic.wake(handle) makes it physical. */
+export function lastCarHandle(): number {
+  return _handle;
+}
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const _c = new THREE.Vector3();
 
@@ -37,6 +43,7 @@ export function nearestCar(ctx: GameContext, center: THREE.Vector3, radius: numb
   const ph = ctx.physics;
   if (!ph.world) return -1;
   let best = -1;
+  _handle = -1;
   const ball = (_ball ??= new RAPIER.Ball(radius));
   ball.radius = radius;
   try {
@@ -51,6 +58,7 @@ export function nearestCar(ctx: GameContext, center: THREE.Vector3, radius: numb
         const d = Math.hypot(t.x - center.x, t.z - center.z);
         if (best < 0 || d < best) {
           best = d;
+          _handle = col.handle;
           _c.set(t.x, t.y, t.z);
         }
         return true;

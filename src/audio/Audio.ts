@@ -150,7 +150,12 @@ export class Audio implements IAudio {
     // T4 hook (F05): lightning outcomes — the struck car's alarm, the ball-lightning pop (F11 may take them over)
     ev.on('lightning.sfx', (e) => {
       if (e.kind === 'alarm') this.later(e.position, (p) => this.live()?.alarm(p));
-      else this.later(e.position, (p) => this.sfx?.bang(p, e.radius));
+      else if (e.kind === 'zap') {
+        this.later(e.position, (p) => {
+          const s = this.live();
+          if (s) for (let k = 0; k < 4; k++) s.pop(s.now + k * 0.03 + Math.random() * 0.03, e.radius * (0.45 + Math.random() * 0.55), p);
+        });
+      } else this.later(e.position, (p) => this.sfx?.bang(p, e.radius));
     });
     ev.on('turbo', (e) => {
       this.turboEvt = e.on;

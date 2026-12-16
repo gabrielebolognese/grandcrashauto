@@ -44,6 +44,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (`hero.charge?(1)` + aura), Lichtenberg burn figure (glow + decal pools), chains (`Targeting.pick` `exclude`),
     blasts (F01 `fx.blast` or explosionEx + legacy `explosion` only in car/plane mode via `legacyBlastOk`).
   - `BallLightning.ts` (≤ 2 orbs, glow pool + pooled fx light), `XRay.ts` (1 InstancedMesh, +1 draw while visible).
+  - Uses landed APIs: C01 `npcs.xray` (dark bodies), T6 `vehicle.stall` (E03; F05 then leaves the headlights alone and
+    only drains the turbo), T5 `features.traffic.wake(handle)` (struck traffic car coasts to a stop) + `panic(p, r)`,
+    D01 `damage.apply/query` (electric damage; lightning rod also picks D01 structures/wonders ≥ 30 m).
+  - Sounds: `lightning.sfx` {alarm | pop | zap} → Audio T4 hook (zap = a train of Sfx.pop crackles; F11 may replace).
   - E03 additions it uses: `StrikeOptions.exact`, `arc()` (BoltKind 'arc': no flash/thunder/impact), `playerPos()`,
     command extensions `extendLightning / extendLightningTarget / extendLightningState` (stormstrike/commands.ts).
 

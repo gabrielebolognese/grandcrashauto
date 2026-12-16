@@ -164,6 +164,14 @@ export class Lightning implements FeatureSystem, LightningApi {
     const p = t.position;
     const cam = ctx.engine.camera.position;
     const d = cam.distanceTo(p);
+    // drivers flinch: brake, swerve, reverse around a bolt (T5 traffic)
+    if (t.kind !== 'plane' && t.kind !== 'water') {
+      try {
+        ctx.features.traffic?.panic(p, sup ? 90 : 55);
+      } catch (err) {
+        reportError('[lightning] traffic.panic failed', err);
+      }
+    }
     // chains: a tall thing struck while the sky is busy (around me ≥ 15/min) jumps to the next one
     const tall = t.sub === 'tower' || t.sub === 'building' || t.sub === 'destructible';
     if (tall) {

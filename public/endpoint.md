@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 43 · 2026-12-16
+Endpoint version: 44 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -909,6 +909,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v44 · 2026-12-16:** F05: struck traffic cars lose control and roll to a stop, drivers swerve around bolts and ball lightning, zaps and orbs crackle, and with Lightning around me on the tallest tower or wonder near you becomes a glowing lightning rod. Try: lightning around on rate 20, or Tab → Chaos → Lightning.
 
 - **v43 · 2026-12-16:** Every explosion is now a layered film-grade blast in 4 sizes (small, medium, huge, nuke): boiling shader fireball, hot flying chunks, crater fires, smoke column, cook-offs, and far away the boom and camera shake arrive 2 s late. Try Tab → Spawn → Explosions, or the gca command 'blast huge ahead 700'.
 

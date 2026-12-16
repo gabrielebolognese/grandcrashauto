@@ -248,10 +248,11 @@ export class BallLightning {
       o.lightT = rr(0.07, 0.13);
       blueFlash(ctx, o.pos, rr(260, 520), 16, 32);
     }
-    // tendrils to the ground now and then (one bolt slot for ~0.2 s)
+    // tendrils to the ground now and then (one bolt slot for ~0.2 s), each with a crackle
     o.arcT -= dt;
     if (o.arcT <= 0) {
       o.arcT = tier(ctx) >= 2 ? rr(0.45, 0.9) : rr(1.1, 1.8);
+      if (d < 90) ctx.events.emit('lightning.sfx', { kind: 'zap', position: o.pos, radius: 0.3 });
       if (d < 220) {
         const a = Math.random() * Math.PI * 2;
         const r = rr(1.2, 3);
@@ -298,6 +299,14 @@ export class BallLightning {
         o.carZ = _w.z;
         this.out.carHit(_w, false, false);
         o.hopV = 6.5; // jumps onto it
+      }
+    }
+    // drivers swerve away from it (T5 traffic), twice a second
+    if (Math.floor(o.t * 2) !== Math.floor((o.t - 0.18) * 2)) {
+      try {
+        ctx.features.traffic?.panic(o.pos, 30);
+      } catch {
+        /* traffic busy */
       }
     }
     // D01 'electric' damage around it

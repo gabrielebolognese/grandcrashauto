@@ -8,7 +8,7 @@ import type { StormStrikeApi } from '../stormstrike/StormStrike';
 import type { StrikeTarget } from '../stormstrike/Targeting';
 import { LC } from './config';
 import type { XRay } from './XRay';
-import { UP, fxKit, heroApi, heroMode, lowQ, rr, tier } from './util';
+import { UP, fxKit, heroApi, heroMode, lastCarHandle, lowQ, nearestCar, rr, tier } from './util';
 
 /** Optional APIs of other lanes, duck-typed until they land. */
 interface NpcsExt {
@@ -30,6 +30,8 @@ type FlashFn = (x: number, y: number, z: number, peak: number, decay: number, di
 /** TODO(V0x): T6's `vehicle.zap?(s)` (lights + turbo out). Until then: the PlayerVehicle internals, if present. */
 interface VehicleZapLike {
   zap?(seconds: number): void;
+  /** T6's engine stall (E03 calls it): its electrics already flicker the lamps, so F05 leaves the headlights alone. */
+  stall?(seconds: number): void;
   turbo?: { charge: number };
   headlights?: { override: 'off' | 'low' | 'high' | null } | null;
 }
@@ -150,6 +152,7 @@ export class LightningOutcomes {
       for (let i = 0; i < n; i++) this.xray.add(b[i * 5], b[i * 5 + 1], b[i * 5 + 2], b[i * 5 + 3], b[i * 5 + 4], LC.xrayS);
     }
     this.job(J_KNOCK, lo ? 0.02 : delay, center.x, center.y, center.z, radius, force, Math.min(max, 16));
+    ctx.events.emit('lightning.sfx', { kind: 'zap', position: _w.set(center.x, center.y + 1, center.z), radius: Math.min(1, 0.5 + n * 0.08) });
     // smoking bodies (where they stood; the bodies carry their own soot once C03 lands)
     const b = this.buf;
     for (let i = 0; i < Math.min(n, 4); i++) this.job(J_SMOKE, delay + 0.3 + i * 0.12, b[i * 5], b[i * 5 + 1], b[i * 5 + 2], LC.smokeS, 0.32);
@@ -194,6 +197,15 @@ export class LightningOutcomes {
       return;
     }
     const gy = this.S.targeting.ground(p.x, p.z);
+    // a traffic car loses its driver's control: it becomes physical and rolls to a stop (T5 traffic)
+    const traffic = ctx.features.traffic;
+    if (traffic && nearestCar(ctx, p, 3.5, _a) >= 0) {
+      try {
+        traffic.wake(lastCarHandle());
+      } catch (err) {
+        reportError('[lightning] traffic.wake failed', err);
+      }
+    }
     if (Math.random() < LC.carFireChance * (sup ? 2 : 1)) ctx.fx.fuelFire?.({ position: _v.set(p.x, gy + 0.25, p.z), size: 2.2 * (sup ? 1.5 : 1), duration: 18, onWater: false });
     if (Math.random() < LC.carBlastChance * (sup ? 3 : 1)) this.blast(p, 'medium', null);
     this.job(J_SMOKE, 0.45, p.x, p.y, p.z, 4, 0.45);
@@ -208,6 +220,7 @@ export class LightningOutcomes {
       return;
     }
     if (v.turbo && typeof v.turbo.charge === 'number') v.turbo.charge = 0;
+    if (typeof v.stall === 'function') return;
     const hl = v.headlights;
     if (hl && 'override' in hl) {
       if (this.lightsT <= 0) this.lightsSaved = hl.override;
@@ -382,6 +395,7 @@ export class LightningOutcomes {
     j.b -= dt;
     if (j.b <= 0 && tier(ctx) >= 1) {
       j.b = rr(0.22, 0.4);
+      ctx.events.emit('lightning.sfx', { kind: 'zap', position: _w.copy(f), radius: 0.35 });
       _a.set(f.x + rr(-1, 1), f.y + rr(-0.6, 1.1), f.z + rr(-1, 1));
       _b.set(f.x + rr(-1.2, 1.2), f.y + rr(-1, 0.8), f.z + rr(-1.2, 1.2));
       this.S.arc(_a, _b, 0.06, 0.14);
