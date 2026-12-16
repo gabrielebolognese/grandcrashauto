@@ -79,6 +79,9 @@ export class CameraRig implements ICameraRig {
   private dragging = false;
   private unsubs: (() => void)[] = [];
   private domCleanup: (() => void)[] = [];
+  /** F08 bullet time: FOV offset (deg) easing toward its target; tighter while time crawls, snaps back on exit. */
+  private slowFov = 0;
+  private slowFovTarget = 0;
 
   constructor(private readonly ctx: GameContext) {
     this.show = new Showcase(ctx);
@@ -108,6 +111,10 @@ export class CameraRig implements ICameraRig {
       events.on('stunt', (e) => this.onStunt(e.kind)),
       events.on('modeChanged', ({ mode }) => {
         if (mode === 'plane') this.plane.snap();
+      }),
+      events.on('slowmo', (e) => this.onSlowMo(e.on, e.freeze, e.auto)),
+      events.on('stateChanged', ({ to }) => {
+        if (to === 'menu' || to === 'title' || to === 'garage') this.slowFov = this.slowFovTarget = 0;
       }),
     );
     this.bindPointer();
@@ -370,8 +377,27 @@ export class CameraRig implements ICameraRig {
     else if (this.active === 'hood') scale = c.hoodShake;
     else if (this.active === 'plane' && this.plane.isMounted && !ctx.planes?.inCockpitSequence) scale = c.planeCockpitShake;
     this.shakeFx.sample(dt, vib, scale);
+    // bullet time: lens tightens slowly as time sinks, releases fast when it snaps back
+    const tighten = this.slowFovTarget < this.slowFov;
+    this.slowFov += (this.slowFovTarget - this.slowFov) * (1 - Math.exp(-dt * (tighten ? 3.2 : 9)));
+    if (Math.abs(this.slowFov) < 0.01 && this.slowFovTarget === 0) this.slowFov = 0;
     this.writeCamera(scale);
     f.settle();
+  }
+
+  /** F08 `slowmo` event: tighter lens while bullet time / a freeze runs, a kick + thump when it snaps back. */
+  private onSlowMo(on: boolean, freeze: boolean, auto: boolean): void {
+    if (this._mode === 'showcase') return;
+    const k = CONFIG.features.slowmo as { cameraFov?: number; cameraFreezeFov?: number; cameraExitKick?: number } | undefined;
+    if (auto) {
+      if (on) this.shakeFx.add(0.16, 0.3);
+      return;
+    }
+    this.slowFovTarget = on ? (freeze ? (k?.cameraFreezeFov ?? -8) : (k?.cameraFov ?? -5)) : 0;
+    if (!on) {
+      this.shakeFx.kick(k?.cameraExitKick ?? 6);
+      this.shakeFx.add(0.12, 0.25);
+    }
   }
 
   private writeCamera(shakeScale: number): void {
@@ -388,7 +414,7 @@ export class CameraRig implements ICameraRig {
       kick = s.fovKick;
     }
     let dirty = false;
-    const fov = this.aspectFov(this.out.fov + kick, cam.aspect);
+    const fov = this.aspectFov(this.out.fov + kick + this.slowFov, cam.aspect);
     if (Math.abs(fov - cam.fov) > 1e-3) {
       cam.fov = fov;
       dirty = true;

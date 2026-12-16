@@ -63,7 +63,8 @@ export class OrbitCam {
   updateAround(ctx: GameContext, pivot: THREE.Vector3, wantDist: number, moving: boolean, lookUp: number, refY: number, fov: number, dt: number): void {
     const c = CONFIG.camera;
     this.idle += dt;
-    this.moving = moving;
+    // bullet time (F08): the subject barely moves, so an explicit orbit turns around the frozen moment like a turntable
+    this.moving = moving && ctx.engine.timeScale >= 0.35;
     // Showroom turntable when parked and left alone.
     const turntable = this.explicit && !this.moving && this.idle > 1.2;
     this.spin += ((turntable ? c.orbitAutoRotate : 0) - this.spin) * expK(1.5, dt);

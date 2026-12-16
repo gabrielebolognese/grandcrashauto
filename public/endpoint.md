@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 23 · 2026-12-16
+Endpoint version: 24 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -556,6 +556,41 @@ Scene (jumbo taken apart by the storm, ~45 s):
 Close-up variant: `lightning strike plane wingl3; wait 3; lightning strike plane wingl3 nowarn; wait 3;
 lightning strike plane engine2 nowarn; wait 2; lightning strike plane engine2 nowarn; wait 4; lightning strike plane fin nowarn; wait 2; lightning strike plane fin nowarn`.
 
+### F08 · Slow-mo (bullet time)
+
+Bullet time anywhere. The world sinks to 10 % speed in a quarter of a second while the camera keeps full speed, so you
+can swing around a fireball, an impact or a jump while it hangs in the air. While time crawls, fast things (your car or
+plane, wreck pieces, debris) leave ghostly after-images, the frame cools down under a soft vignette, a ripple runs out
+from the centre, and the lens tightens; when real time returns, a ripple snaps back in and the lens kicks out.
+Huge moments near the camera get an automatic short dip to 25 % (at most once every 5 s, never in replays): a whole
+plane exploding, a plane crashing into the ground, water or a building, nukes, and, as those features arrive, huge
+blasts, meteor impacts and hero finishers. If your own car or plane blows up during bullet time, the first flash
+freezes for a third of a second.
+
+Controls: K on/off · Shift+K freeze ⇄ crawl · Alt + mouse wheel sets the speed (0–50 %) while it runs. Phone: the ⏱
+chip at the top (tap = on/off, hold = speed sheet: freeze, 5, 10, 25, 50 %, auto slow-mo on/off). Gamepad: hold
+View + D-pad ← (SLOWMO); with LT held it freezes.
+
+| Command | Effect |
+|---|---|
+| `bullettime on` · `bullettime on 0.08` | bullet time at the saved speed (default 10 %) or at 8 % (0.01–0.5; `bullettime on 10` also means 10 %) |
+| `bullettime 0.25` | on at 25 %, or change the speed while it runs |
+| `bullettime off` | back to full speed over 0.6 s |
+| `bullettime` | toggle |
+| `bullettime freeze` | total freeze, the camera still moves. **`wait` does not advance during a freeze**: end it with `bullettime off`, or use the timed form below |
+| `bullettime freeze 2` | freeze for 2 real seconds, then back to what was running before (bullet time or full speed) |
+| `autoslowmo on` · `autoslowmo off` | the automatic dips for huge moments (on by default) |
+
+`gca.json().features.slowmo` = `{ on, frozen, scale, current, effective, auto, autoActive, autoCount, ghosts }`.
+`effective` is the time scale actually running (bullet time × any explosion slow-mo, the slowest wins).
+
+Timing: `wait` counts game time, so waits stretch in slow motion. At 10 %, `wait 1` takes about 10 s of real time.
+`slowmo 0.3 3` and `timescale 0.5` still work; while bullet time is on, the slower of the two wins.
+
+Filmable scene (jumbo into the Wizard's Spire, orbiting the impact at 8 %):
+`fly jumbo target wizard in 8; wait 7.6; bullettime on 0.08; wait 0.6; cam orbit; wait 0.5; bullettime off`
+(about 15 s of real time. Car version: `car; gas 3; wait 2; bullettime on; explode; wait 0.4; cam orbit; wait 0.5; bullettime off`).
+
 ### Z00 · Plug-in infrastructure (the registry)
 
 What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
@@ -583,6 +618,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v24 · 2026-12-16:** New: bullet time (F08). K (phone: the ⏱ chip, pad: hold View + D-pad ←) sinks the world to 10 % in a quarter second while the camera keeps full speed; Shift+K (or the chip's long-press sheet) freezes it completely, Alt + mouse wheel sets 0–50 %. While time crawls, fast things leave ghostly after-images, the frame cools under a soft vignette, a ripple runs out from the centre and the lens tightens; leaving snaps it all back with a kick. Huge moments near the camera (whole-plane explosions, plane crashes, nukes) get an automatic 25 % dip (once per 5 s), and your own car or plane blowing up in bullet time freezes on the first flash. Commands: bullettime on|off [0.01–0.5], bullettime freeze [seconds], autoslowmo on|off; state in gca.json().features.slowmo. wait counts game time, so it stretches in slow motion and stops during a freeze.
 
 - **v23 · 2026-12-16:** The Codex has its first pages (driving, flying, on foot, explode & reset, map): try core.car / core.plane / core.foot / core.explode run their demos. New: teleport at X Z [agl M] [heading deg] [speed m/s] goes anywhere by absolute coordinates, whatever you are (a plane arrives flying). Becoming another plane type while flying now swaps in mid-air. Bookmarks (coming) can already save the time, the weather and who and where you are.
 
