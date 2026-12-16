@@ -3,7 +3,7 @@ import type { BreakJoint } from '../../../plane/types';
 import type { DeckRegion, HullTable, ShipPartInfo, ShipProp, ShipSpec, ShipTypeId, ShipVisual } from '../types';
 import { addUpdateRange, setUpdateRange } from '../../../core/nogc';
 import { buildCapGeometry, capMaterial } from './caps';
-import { createShipGlowMaterial, createShipMaterial, makeShipUniforms, type ShipGlowMaterial, type ShipUniforms } from './material';
+import { NPART, createShipGlowMaterial, createShipMaterial, makeShipUniforms, type ShipGlowMaterial, type ShipUniforms } from './material';
 import type { ShipTemplate } from './template';
 
 /** Shared resources a visual borrows from the factory (never disposed by a visual). */
@@ -166,12 +166,12 @@ export class ShipVisualImpl implements ShipVisual {
   }
 
   setCharred(part: number, amount: number): void {
-    if (part < 0 || part >= 32) return;
+    if (part < 0 || part >= NPART) return;
     this.U.uChar.value[part >> 2].setComponent(part & 3, Math.max(0, Math.min(1, amount)));
   }
 
   setPartHidden(part: number, hidden: boolean): void {
-    if (part < 0 || part >= 32) return;
+    if (part < 0 || part >= NPART) return;
     this.U.uPartOff.value[part >> 2].setComponent(part & 3, hidden ? 1 : 0);
     for (const c of this.cargo) if (c.part === part) c.mesh.visible = !hidden && this.lod < 2;
   }

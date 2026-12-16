@@ -169,6 +169,42 @@ export class DeckSound {
     this.track(dur + 0.4);
   }
 
+  /** A tower going over: the crack, a long steel groan falling, the rumble of it coming down (k 0..1 = height). */
+  topple(pos: THREE.Vector3, k: number): void {
+    if (!this.ready()) return;
+    const P = this.place(pos, 1500);
+    if (!P) return;
+    const ac = this.ac!;
+    const out = this.chain(P.pan);
+    const t = P.t;
+    const dur = 3 + 4 * k;
+    for (let i = 0; i < 5; i++) this.hiss(out, t + i * 0.07, 0.09, 0.5 * P.g, 'bandpass', 1800 - i * 200, 700, 1.6);
+    this.thump(out, t, 48, 1.2, 0.8 * P.g);
+    this.hiss(out, t + 0.3, dur, 0.55 * P.g, 'lowpass', 520, 70, 0.7);
+    const bp = ac.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 3;
+    bp.frequency.setValueAtTime(220, t);
+    bp.frequency.exponentialRampToValueAtTime(60, t + dur * 0.7);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.4 * P.g, t + 0.5);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.7);
+    bp.connect(g);
+    g.connect(out);
+    for (const m of [1, 1.02, 1.5]) {
+      const o = ac.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(70 * m, t);
+      o.frequency.exponentialRampToValueAtTime(34 * m, t + dur * 0.7);
+      o.connect(bp);
+      o.start(t);
+      o.stop(t + dur * 0.7 + 0.05);
+    }
+    this.thump(out, t + dur * 0.55, 38, 2, 0.9 * P.g);
+    this.track(dur + 0.5);
+  }
+
   cookoff(pos: THREE.Vector3): void {
     if (!this.ready()) return;
     const P = this.place(pos, 500);

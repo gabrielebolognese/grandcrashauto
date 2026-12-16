@@ -584,6 +584,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     megaliner LOD tris 20k/6.5k/1.2k, L/T/air exact; supercarrier 3.5k/1.7k/0.9k; driftcity 10k/4.8k/1.8k. One smoke
     boot OK (only error was the `jet` command clash, fixed).
 
+- **SH04-b** (landed v629 / v633 / this one; never seen in a browser, no smoke run):
+  - Deck park colliders (`Carrier.syncColliders`): one cuboid per PARKED/BURNT jet on the ship body (density 0, member
+    WORLD, filter without PLANE so taxiing / sky jets pass), rebuilt when `rail.body` changes, disabled when gone, moved
+    with the slide. Jet boxes from the impostor bbox (`jetBox`).
+  - `mega/DeckSound.ts` synth (hookup / stroke / trap / cookoff / topple; distance-delayed like SinkSound). Point-defence
+    heads = 1 InstancedMesh (8), yaw/pitch per deck (`tYaw/aYaw`), idle scan, fire gated on alignment ±0.2 rad.
+    `mega/Crew.ts` DeckCrew: avatar group (~22, phones 10) on the nearest LOD-0 supercarrier; cheer / run / flinch /
+    gone (`onLaunch`, `onBlast`, `reset` on `carrier reset`).
+  - Cook-offs: `breakupJet` adopts a pilotless sky plane at the park pose (P04 `adopt`) → `markHit` → `breakup.explodeTotal`
+    (3 per 20 s, phones 1, < 900 m); `inCook` keeps the chain at the cook-off rhythm.
+  - SH05 arrestor: `PlaneSystem.rideFrom(follow)` (new; kinematic ride like launchFrom). `Carrier.trapCheck` per frame:
+    hook auto-down within 2.2 km, wire crossing (prev/cur s on the angled axis `DOMINION.axis`, wires at s 52/64/76/88)
+    with wheels < rest + 2.6 m → `engage` (runout 95 − 4(k−1) m, slow-mo hold 'carrier.trap', cable = 2-instance mesh,
+    toast grade, `carrierTrap` event); else touchdown < 45 m/s relative → rollout 6 m/s². Stopped + full throttle →
+    a player Launch from the stop point (`trapFollow` delegates to `follow`). `carrier land|approach [jet]`: spawnAir
+    2.2 km astern + `lso()` autopilot (PlaneSystem.autopilot; handed back on stick input). Not tuned: if traps miss,
+    widen `low` in trapCheck or the LSO glide (hT = rest + 0.5 + (96 − s)·0.07).
+  - Driftcity towers: design parts t1..t30 (one per tower; districts d*L/R are gone; ship NPART 32 → 64),
+    `DRIFT.towers` (filled by the first LOD-0 build: footprint tiers, colour, part, beacon glow index).
+    `ShipRail.colliderPart[]` (parallel to colliders). `mega/CityTowers.ts` DriftTowers (`sys.mega.towers`): fallen set
+    per rec id (copied on `ships.split`, re-applied to rebuilt rails via `applied` WeakMap), part hide + colliders off,
+    beacon glow moved −1e5 on the SHARED glow geometry, stub (rides at once) + 2–7 dynamic DEBRIS cuboids (one
+    InstancedMesh, own window shader `gca-drifttower-v1`), ride after 1.5 s slow relative to the ship (root matrix +
+    cuboid collider on the ship body), splash + drop under water, domino at 10 Hz, cap 150 / 50 (evicts oldest riding;
+    no room = pancake). Triggers: `ships.hit` on a tower part (sum ≥ 90 + 0.8·tall), `blast` / `planeExplosion` ≥ 9 m
+    radius near a tower. Commands `driftcity topple|domino|rebuild|info`, god items, agent state `mega.towers`.
+
 - **X03 guns** (feature `src/features/guns/`, slot postCamera order 4 = after X01; `ctx.features.guns`). GunCore is
   X01's `Weapons.guns` (GunHook in weapons/types.ts): X01 keeps trigger / magazines / heat / mounts; hitscan defs with a
   `gun` block go through `GunCore.shoot` (seeded spread per weapon `Rng.from(seed, hashString(id))`, twinMg 4° auto-aim
@@ -895,10 +922,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - SH04 open (never seen in a browser beyond one smoke boot): tune the catapult feel (TAXI_S / STROKE_S / END_SPEED in
   Carrier.ts; the jet's rest height uses the impostor geometry's min y, may float / sink a little), the vee
   (VEE slots, leader orbit radius / speeds in `fly`), MEGAHORN shake numbers, Driftcity looks (tower palette, harbour).
-  Not built: deck-park box colliders (cars drive through parked jets), cook-off jets as real TrackedPlanes /
-  breakup pieces (a fuel blast + charred instance instead), deck crew avatars, rotating turret heads, catapult hiss /
-  thump sounds (F11 can listen to `carrierLaunch`), SH05 arrestor wires / deck landing, Driftcity towers toppling
-  (segmented like Towers.ts / D02: they only lean with their split pieces), sh04.mjs scenarios (lead rule).
+  Still not built: sh04.mjs scenarios (lead rule), AI jets trapping (only yours), crew ragdolls (they just vanish
+  inside a fireball), far impostors still show toppled Driftcity towers (Far.ts has no part hide).
 - P04/P05 from T5 (S02): `ctx.airports` (list / nearest(ax,az,kind?) / runwayFor(id) / flyAt / resolve / data), events
   `airports.loaded {id, kind, data}` / `airports.unloaded {id}`, pure `airportsNear(ax, az, r)` in
   `src/features/airports/gen.ts` (sky traffic routes between real airports). T5's remote statics are boarded through

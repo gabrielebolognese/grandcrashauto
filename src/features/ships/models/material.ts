@@ -14,7 +14,8 @@ import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../../te
  * distance (same as the ocean and the terrain, so a ship 8 km out sits on the squashed sea and fades with it).
  */
 
-export const NPART = 32;
+/** SH04-b: 64 (Driftcity = 6 sections + 30 towers, each its own part so one can topple) */
+export const NPART = 64;
 export const NSURF = 4;
 export const NSTYLE = 8;
 

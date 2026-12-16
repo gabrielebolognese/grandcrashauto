@@ -5,8 +5,9 @@ import { P, mast, type ShipDesign } from '../design';
 /**
  * SH04 slice C · Driftcity (1,600 × 600 m platform hull, 12 m draft): a floating city on six mega-sections, 30 towers
  * (60–300 m) in two districts either side of a 1,200 m runway down its spine, an inner harbour with moored yachts,
- * parks, a ring promenade. Parts: sec1..sec6 (hull, stern → bow) + 12 tower districts (d<sec>L / d<sec>R: they ride
- * their section, so a split takes them over with it) + harbour + runway lights mast. NPART 32.
+ * parks, a ring promenade. Parts: sec1..sec6 (hull, stern → bow) + 30 towers t1..t30 (SH04-b: one part each so one
+ * can topple: hidden + replaced by falling segments, `mega/CityTowers.ts`; each rides its section by its joint, so a
+ * split takes it over) + harbour. 37 parts (ship NPART 64).
  */
 
 const L = 1600;
@@ -27,7 +28,24 @@ export const DRIFT = {
   runway: { x: 0, z0: -600, z1: 600, hw: 22.5 },
   /** the inner harbour basin (x0, x1, z0, z1) */
   harbour: [130, 270, -380, 40] as [number, number, number, number],
+  /** SH04-b: the 30 towers (design space, filled by the first build): footprint, tiers, colour, window style, part */
+  towers: [] as DriftTower[],
 };
+
+export interface DriftTower {
+  x: number;
+  z: number;
+  /** height above the deck */
+  tall: number;
+  color: RGB;
+  /** tiers: [y0, y1] above the deck + half width / half depth */
+  tiers: { y0: number; y1: number; hw: number; hd: number }[];
+  part: string;
+  /** its red beacon's index in the LOD-0 glow list (-1 = none) */
+  glow: number;
+}
+
+const NTOWER = 30;
 
 const PASTEL: RGB[] = [rgb(0xfff4e0), rgb(0xffb38a), rgb(0x9ee0c8), rgb(0xb8a6e8), rgb(0xffe39a), rgb(0x8fd0ec), rgb(0xf3dcb2), rgb(0xff7a6b), rgb(0xe6e4dc)];
 const STYLES = [WIN.band, WIN.cabin, WIN.balcony, WIN.band, WIN.island];
@@ -38,7 +56,7 @@ export const DRIFTCITY: ShipDesign = {
   com: [30, 0],
   parts: [
     ...SECS.map((name, i) => ({ name, kind: 'hull' as const, compartments: 6, fuelKg: i === 0 ? 20_000_000 : 0 })),
-    ...SECS.flatMap((_, i) => [{ name: `d${i + 1}L`, kind: 'super' as const }, { name: `d${i + 1}R`, kind: 'super' as const }]),
+    ...Array.from({ length: NTOWER }, (_, i) => ({ name: `t${i + 1}`, kind: 'super' as const })),
     { name: 'harbour', kind: 'misc' as const, massW: 0.3 },
   ],
   build(k: ShipKit) {
@@ -148,8 +166,9 @@ export const DRIFTCITY: ShipDesign = {
       if (lots.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 75 * 75)) continue;
       lots.push({ x, z });
     }
+    const record = DRIFT.towers.length === 0 && k.lod === 0;
     lots.forEach(({ x, z }, i) => {
-      const part = `d${secOf(z) + 1}${x > 0 ? 'L' : 'R'}`;
+      const part = `t${i + 1}`;
       k.part(part);
       const tall = i === 0 ? 300 : i < 4 ? 190 + rnd() * 80 : 60 + rnd() * rnd() * 170;
       const w = 12 + rnd() * 10;
@@ -161,8 +180,10 @@ export const DRIFTCITY: ShipDesign = {
       let hw = w;
       let hd = d;
       const rf = rnd() < 0.4 ? Math.min(w, d) * 0.5 : 2;
+      const rec: DriftTower | null = record ? { x, z, tall, color: col, tiers: [], part, glow: -1 } : null;
       for (let t = 0; t < tiers; t++) {
         const h = t === tiers - 1 ? YD + tall - y0 : tall * (t === 0 ? 0.55 : 0.28);
+        rec?.tiers.push({ y0: y0 - YD, y1: y0 - YD + h, hw, hd });
         const plan = rrect(hw, z - hd, z + hd, rf, rf, k.lod === 0 ? 3 : 1).map(([a, b]) => [a + x, b] as Pt);
         k.prism(plan, y0, y0 + h, { color: col, style, frontStyle: style, topColor: rgb(0xd5dadd) });
         y0 += h;
@@ -174,6 +195,10 @@ export const DRIFTCITY: ShipDesign = {
         k.prism(rrect(hw * 0.7, z - hd * 0.7, z + hd * 0.7, 1, 1, 1).map(([a, b]) => [a + x, b] as Pt), y0, y0 + 4, { color: P.white, style: WIN.band, topColor: P.white });
         if (tall > 150) mast(k, x, y0 + 4, z, y0 + 4 + tall * 0.12, 0.6, P.white);
         if (i === 0) k.box(x, YD + tall * 0.55, z, w + 0.3, 1.2, d + 0.3, rgb(0xe8c25a), { mat: METAL });
+      }
+      if (rec) {
+        if (tall > 150) rec.glow = k.glows.length;
+        DRIFT.towers.push(rec);
       }
       if (tall > 150) k.glow(x, y0 + 4 + tall * 0.12, z, [1, 0.15, 0.1], 2, 2.4, [0, 1, 0], i * 0.3);
       k.solid(part, x, YD + tall / 2, z, w, tall / 2, d);
@@ -200,7 +225,7 @@ export const DRIFTCITY: ShipDesign = {
       }
     }
     // the control tower beside the runway (the helm)
-    k.part('d4R');
+    k.part(SECS[secOf(40)]);
     k.cyl(-60, YD, 40, -60, YD + 52, 40, 4.5, 3.6, 12, P.white);
     k.prism(rrect(7, 33, 47, 3, 3, k.lod === 0 ? 3 : 1).map(([a, b]) => [a - 60, b] as Pt), YD + 52, YD + 58, { color: rgb(0x26343f), style: WIN.bridge, frontStyle: WIN.bridge, topColor: P.white, mat: GLASS });
     k.glow(-60, YD + 60, 40, [1, 0.15, 0.1], 2, 1.6);

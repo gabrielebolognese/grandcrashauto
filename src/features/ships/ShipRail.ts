@@ -60,6 +60,8 @@ export function yawOfQ(q: { x: number; y: number; z: number; w: number }): numbe
 export class ShipRail {
   body: RAPIER_T.RigidBody | null = null;
   readonly colliders: RAPIER_T.Collider[] = [];
+  /** SH04-b: template part index of each collider (parallel to `colliders`) */
+  readonly colliderPart: number[] = [];
   handle: DestructibleHandle | null = null;
   readonly prevP = new THREE.Vector3();
   readonly curP = new THREE.Vector3();
@@ -140,6 +142,7 @@ export class ShipRail {
       const col = w.createCollider(desc, body);
       ctx.physics.tag(col, { kind: 'misc', material: 'metal', data: { ship: this.src.id, part: tpl.parts[c.part]?.name ?? '' } });
       this.colliders.push(col);
+      this.colliderPart.push(c.part);
     }
   }
 
@@ -383,5 +386,6 @@ export class ShipRail {
     }
     this.body = null;
     this.colliders.length = 0;
+    this.colliderPart.length = 0;
   }
 }

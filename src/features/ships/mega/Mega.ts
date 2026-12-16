@@ -4,6 +4,7 @@ import { Party } from '../Life';
 import type { ShipRec, ShipsSystem } from '../Ships';
 import { SHIP_SPECS } from '../config';
 import { CarrierDecks } from './Carrier';
+import { DriftTowers } from './CityTowers';
 
 /**
  * SH04 · mega ships: what the big ones add on top of SH01–SH03 (owned by ShipsSystem as `sys.mega`).
@@ -37,9 +38,12 @@ export class MegaShips {
 
   /** slice B: the supercarrier's deck (park, catapults, launch all, cook-offs) */
   readonly carrier: CarrierDecks;
+  /** SH04-b: Driftcity's towers topple (segmented, domino, rubble rides the city) */
+  readonly towers: DriftTowers;
 
   constructor(private ctx: GameContext, private sys: ShipsSystem) {
     this.carrier = new CarrierDecks(ctx, sys);
+    this.towers = new DriftTowers(ctx, sys, this.carrier.snd);
   }
 
   init(): void {
@@ -47,6 +51,11 @@ export class MegaShips {
       this.carrier.init();
     } catch (err) {
       console.warn('[ships] carrier deck init failed', err);
+    }
+    try {
+      this.towers.init();
+    } catch (err) {
+      console.warn('[ships] driftcity towers init failed', err);
     }
     const n = this.ctx.quality.isMobile ? 1 : 2;
     for (let i = 0; i < n; i++) this.crowds.push(new Party(this.ctx));
@@ -104,6 +113,7 @@ export class MegaShips {
   update(dt: number): void {
     const ctx = this.ctx;
     this.carrier.update(dt);
+    this.towers.update(dt);
     const q = this.pending;
     for (let i = q.length - 1; i >= 0; i--) {
       const e = q[i];
@@ -149,6 +159,7 @@ export class MegaShips {
 
   dispose(): void {
     this.carrier.dispose();
+    this.towers.dispose();
     for (const c of this.crowds) c.dispose();
     this.crowds.length = 0;
     this.pending.length = 0;

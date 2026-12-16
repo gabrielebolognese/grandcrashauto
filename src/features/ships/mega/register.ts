@@ -174,6 +174,33 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
   registerGodItem({ id: 'ships.trap', tab: 'world', section: 'Ships', label: 'Me: trap landing on the carrier', icon: '🪝', feature: NAME, kind: 'button', onPress: () => run('carrier land'), command: 'carrier land' });
   registerGodItem({ id: 'ships.jetCat', tab: 'world', section: 'Ships', label: 'Me: jet on the catapult', icon: '✈️', feature: NAME, kind: 'button', onPress: () => run('catapult'), command: 'catapult' });
 
+  // SH04-b · Driftcity's towers topple
+  const towerCmd = (a: string[], _raw: string, ctx: GameContext): string => {
+    const sys = getSys();
+    if (!sys) return 'error: the ships feature is off';
+    const T = sys.mega.towers;
+    const verb = a[0] ?? 'info';
+    if (verb === 'info') return JSON.stringify(T.info());
+    const r = nearestOf(sys, ctx, 'driftcity');
+    if (!r || !r.rail) {
+      if (sys.homeOf('driftcity') && verb !== 'rebuild') return ctx.commands.run(`teleport ships.driftcity; wait 4; driftcity ${a.join(' ')}`);
+      return 'error: no Driftcity near (teleport ships.driftcity, or ship spawn driftcity ahead 2000)';
+    }
+    if (verb === 'rebuild' || verb === 'reset') return `Driftcity rebuilt: ${T.rebuild(r)} towers back up`;
+    if (verb === 'topple' || verb === 'domino' || verb === 'all') {
+      const w = a[1] ?? (verb === 'topple' ? 'tallest' : '');
+      if (verb === 'all' || w === 'all') return T.toppleAll(r);
+      const n = Number(w);
+      const pick = Number.isFinite(n) && n >= 1 ? n - 1 : w === 'random' ? -2 : -1;
+      return T.command(r, pick, verb === 'domino');
+    }
+    return 'error: driftcity topple [n|tallest|random|all] · driftcity domino · driftcity rebuild · driftcity info';
+  };
+  registerAgentCommand('driftcity', towerCmd, 'driftcity topple [n|tallest|random|all] (a Driftcity tower goes over across the runway: stub stays, 2–7 segments tumble, dust, glass, slow-mo; falling segments knock other towers over) · driftcity domino (the tallest falls into its neighbours) · driftcity rebuild (every tower back, rubble cleared) · driftcity info (JSON: fallen per ship, segments, counts, last)', { feature: NAME });
+  registerGodItem({ id: 'ships.driftTopple', tab: 'world', section: 'Ships', label: 'Driftcity: topple the tallest tower', icon: '🏙️', feature: NAME, kind: 'button', onPress: () => run('driftcity topple tallest'), command: 'driftcity topple tallest' });
+  registerGodItem({ id: 'ships.driftDomino', tab: 'world', section: 'Ships', label: 'Driftcity: domino the skyline', icon: '🀱', feature: NAME, kind: 'button', onPress: () => run('driftcity domino'), command: 'driftcity domino' });
+  registerGodItem({ id: 'ships.driftRebuild', tab: 'world', section: 'Ships', label: 'Driftcity: rebuild towers', icon: '🏗️', feature: NAME, kind: 'button', onPress: () => run('driftcity rebuild'), command: 'driftcity rebuild' });
+
   registerAgentState('mega', () => {
     const sys = getSys();
     if (!sys) return null;
@@ -181,19 +208,19 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
       const r = sys.homeOf(t);
       return r ? { id: r.id, ax: Math.round(r.ax), az: Math.round(r.az), heading: Math.round(yawToHeading(r.yaw)), kn: Math.round(r.v / 0.514444), state: sys.stateOf(r) } : null;
     };
-    return { megaliner: one('megaliner'), supercarrier: one('supercarrier'), driftcity: one('driftcity'), megahorns: sys.mega.hornCount, searching: sys.homes.busy, carrier: sys.mega.carrier.info() };
+    return { megaliner: one('megaliner'), supercarrier: one('supercarrier'), driftcity: one('driftcity'), megahorns: sys.mega.hornCount, searching: sys.homes.busy, carrier: sys.mega.carrier.info(), towers: sys.mega.towers.info() };
   });
 
   registerCodex({
     id: 'SH04',
     title: 'Mega ships',
-    pitch: 'A 450 m liner and a supercarrier that launches jets: drive them, launch from them, sink them. The Colossus Aurelia is a floating city block: two white towers twenty decks high with a canyon of trees between them, a glass dome theatre on the bow, a waterpark with three spiral slides, forty lifeboats and a crowd on deck. Its MEGAHORN is heard 10 km away and rattles your camera from a kilometre. Scuttle it and it breaks twice: three pieces, three whirlpools. The Dominion supercarrier runs at 30 knots with 24 jets parked on deck: walk up to one and press F, it taxis onto a catapult, the blast deflector rises, steam hisses, full throttle and you are flung off the bow at 270 km/h. Order a launch and six jets roar off two by two and form a vee overhead, then fly past the island at 60 m; send them on a strike and they dive into the target one after another. Set the deck park on fire and the jets cook off one by one, holing the deck until she floods.',
+    pitch: 'A 450 m liner and a supercarrier that launches jets: drive them, launch from them, sink them. The Colossus Aurelia is a floating city block: two white towers twenty decks high with a canyon of trees between them, a glass dome theatre on the bow, a waterpark with three spiral slides, forty lifeboats and a crowd on deck. Its MEGAHORN is heard 10 km away and rattles your camera from a kilometre. Scuttle it and it breaks twice: three pieces, three whirlpools. The Dominion supercarrier runs at 30 knots with 24 jets parked on deck: walk up to one and press F, it taxis onto a catapult, the blast deflector rises, steam hisses, full throttle and you are flung off the bow at 270 km/h. Order a launch and six jets roar off two by two and form a vee overhead, then fly past the island at 60 m; send them on a strike and they dive into the target one after another. Set the deck park on fire and the jets cook off one by one, blowing apart and holing the deck until she floods. Come back in a jet and the hook drops by itself: catch a wire and you are slammed to a stop in a slow-mo beat while the deck crew cheers, then full throttle taxis you straight back onto a catapult. Out in the far seas, Driftcity\'s thirty towers can be knocked over: hit one hard enough and it topples across the runway in pieces, and the falling pieces knock its neighbours over like dominoes.',
     category: 'Vehicles',
     feature: NAME,
     controls: {
-      pc: 'Tab → Teleport → Colossus Aurelia / Dominion (deck) / Dominion (approach) · Tab → Spawn → Ships · F next to a parked jet = board → taxi → catapult → Shift to full throttle = LAUNCH · H at the Aurelia\'s helm = MEGAHORN · Tab → World → Ships: Carrier launch all / strike / me on the catapult',
-      pad: 'X (INTERACT) next to a parked jet = board · RT throttle to full = LAUNCH · GOD → World → Ships: launch all, strike, jet on the catapult',
-      phone: 'JET button next to a parked jet · throttle slider to full or the LAUNCH chip = launch · ☰ GOD → World → Ships: launch all, strike, jet on the catapult',
+      pc: 'Tab → Teleport → Colossus Aurelia / Dominion (deck) / Dominion (approach) · Tab → Spawn → Ships · F next to a parked jet = board → taxi → catapult → Shift to full throttle = LAUNCH · H at the Aurelia\'s helm = MEGAHORN · Tab → World → Ships: Carrier launch all / strike / me on the catapult / trap landing / Driftcity topple, domino, rebuild · land a jet on the angled deck = trap (hook is automatic)',
+      pad: 'X (INTERACT) next to a parked jet = board · RT throttle to full = LAUNCH (also after a trap landing) · GOD → World → Ships: launch all, strike, jet on the catapult, trap landing, Driftcity towers',
+      phone: 'JET button next to a parked jet · throttle slider to full or the LAUNCH chip = launch · ☰ GOD → World → Ships: launch all, strike, jet on the catapult, trap landing, Driftcity towers',
     },
     actions: ['ship.horn'],
     tryIt: 'day; weather clear; catapult',
