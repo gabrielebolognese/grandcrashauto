@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 91 · 2026-12-16
+Endpoint version: 92 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1610,6 +1610,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v92 · 2026-12-16:** SHOOT DOWN: starting head-on, the jet now breaks out sideways and never passes within ~400 m of the target; while it flies you in, look at another plane and press L to switch onto it; a target too low to slot behind offers a 💥 RAM IT button.
 
 - **v91 · 2026-12-16:** Tab → World → Turn the world into… (or biome force testgarden wave): a shimmering wave races out from you at 2 km/s and rewrites terrain, trees and colliders behind it, popping everything it passes. Biome things now break their own way: crystals shatter, candy pops, voxels tumble.
 

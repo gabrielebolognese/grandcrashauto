@@ -29,6 +29,8 @@ export class ShootdownSystem implements FeatureSystem {
   cand: number | null = null;
   /** V / long-press pick (holds while valid). */
   private manual: number | null = null;
+  /** Intercepting: another plane within 5° of the view centre (L retargets onto it), else null. */
+  private alt: number | null = null;
   private manualT = 0;
   private pickT = 0;
   private padCycleAt = -1;
@@ -47,6 +49,10 @@ export class ShootdownSystem implements FeatureSystem {
   private cineOn = false;
   private radio: HTMLDivElement | null = null;
   private radioT = 0;
+  /** "TOO LOW — RAM IT?": the plane a RAM is offered on (context button), seconds left. */
+  private ramOffer: number | null = null;
+  private ramOfferT = 0;
+  private lblT = 0;
   /** Callouts already made for this target (bits: pursue 1, close 2, slot 4): the slot window may flicker. */
   private saidId = -1;
   private said = 0;
@@ -70,6 +76,17 @@ export class ShootdownSystem implements FeatureSystem {
       active: () => this.ms()?.interceptor.active === true,
       onPress: () => this.toggle(),
       onLongPress: () => this.cycle(),
+    });
+    // too low to slot behind: offer a RAM instead (bottom-centre context button, 6 s)
+    ctx.ui.addButton({
+      id: 'jet.ramOffer', slot: 'context', label: 'RAM IT', icon: '💥', modes: ['plane'], priority: 20,
+      visible: () => this.ramOffer !== null && this.ramOfferT > 0 && seated(),
+      onPress: () => {
+        const id = this.ramOffer;
+        this.ramOffer = null;
+        const ms = this.ms();
+        if (id !== null && ms) ctx.events.emit('toast', { text: ms.ram(id), ms: 2200 });
+      },
     });
     // V on an intact plane cycles the candidates (after a split V keeps switching wreck pieces)
     P.onCycleIntact = () => (seated() ? this.cycle() : false);
@@ -99,7 +116,9 @@ export class ShootdownSystem implements FeatureSystem {
     const ms = this.ms();
     if (!ms) return 'error: no sky traffic';
     const I = ms.interceptor;
-    if (I.active && (this.cand === null || this.cand === I.id)) {
+    if (I.active) {
+      // another plane right under the view centre: retarget onto it; else L = cancel
+      if (this.alt !== null && this.alt !== I.id) return ms.shootDown(this.alt);
       I.stop('INTERCEPT OFF — the stick is yours');
       return 'intercept off';
     }
@@ -181,13 +200,10 @@ export class ShootdownSystem implements FeatureSystem {
     if (!ms || !this.flying()) {
       this.cand = null;
       this.manual = null;
+      this.alt = null;
       return;
     }
     const I = ms.interceptor;
-    if (I.active) {
-      this.cand = I.id;
-      return;
-    }
     const cam = this.ctx.engine.camera;
     cam.getWorldDirection(_fwd);
     const cosCone = Math.cos((SD.coneDeg * Math.PI) / 180);
@@ -195,7 +211,7 @@ export class ShootdownSystem implements FeatureSystem {
     let best: SkyPlane | null = null;
     let bc = cosCone;
     for (const p of ms.traffic.planes) {
-      if (p.hit) continue;
+      if (p.hit || (I.active && p.id === I.id)) continue;
       _d.subVectors(p.pos, cam.position);
       const dist = _d.length();
       if (dist < 30 || dist > SD.range) continue;
@@ -205,6 +221,13 @@ export class ShootdownSystem implements FeatureSystem {
         best = p;
       }
     }
+    if (I.active) {
+      // intercepting: the diamond stays on its target; a plane within 5° of the view centre = L retargets onto it
+      this.cand = I.id;
+      this.alt = best && bc > cosTight ? best.id : null;
+      return;
+    }
+    this.alt = null;
     if (this.manual !== null) {
       const m = I.find(this.manual);
       if (m && !m.hit && m.pos.distanceTo(cam.position) < SD.range && this.manualT < 30 && !(best && best.id !== m.id && bc > cosTight)) {
@@ -228,6 +251,8 @@ export class ShootdownSystem implements FeatureSystem {
     this.drawMark();
     this.drawCine();
     this.drawButton(realDt);
+    if (this.ramOfferT > 0) this.ramOfferT -= realDt;
+    this.lblT -= realDt;
     if (this.radio && this.radioT > 0) {
       this.radioT -= realDt;
       if (this.radioT <= 0) this.radio.classList.remove('on');
@@ -298,12 +323,19 @@ export class ShootdownSystem implements FeatureSystem {
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       if (!on) el.style.setProperty('--rot', `${rot.toFixed(3)}rad`);
     }
+    if (this.lblT > 0 && this.lblText) return;
+    this.lblT = 0.1;
     let text: string;
     if (!active) text = `${short(p!)} · ${km(dist)} · L`;
     else if (ph === 'pursue') text = `INTERCEPT · ${short(p!)} · ${km(I!.range)}`;
     else if (ph === 'close') text = `CLOSING · ${km(I!.range)} · ${I!.dv >= 0 ? '+' : ''}${Math.round(I!.dv * 3.6)} km/h`;
     else if (ph === 'slot') text = `SLOT · ${Math.round(I!.range)} m`;
     else text = `LOCKED · ${short(p!)} · ${Math.round(dist)} m`;
+    if (active && this.alt !== null && ph !== 'yours') {
+      // another plane under the view centre: L switches the intercept onto it
+      const q = I!.find(this.alt);
+      if (q) text += ` · L → ${short(q)}`;
+    }
     if (text !== this.lblText && this.lbl) {
       this.lblText = text;
       this.lbl.textContent = text;
@@ -418,6 +450,10 @@ export class ShootdownSystem implements FeatureSystem {
       case 'off':
         if (reason) this.say(reason.toUpperCase(), 2);
         this.saidId = -1;
+        if (reason.startsWith('TOO LOW')) {
+          this.ramOffer = id;
+          this.ramOfferT = 6;
+        }
         break;
     }
   }

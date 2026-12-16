@@ -337,10 +337,21 @@ export class Intercept {
         _aim.set(_pT.x + fx * ax + rx * sgn * C.passSide, _ps.y, _pT.z + fz * ax + rz * sgn * C.passSide);
         v = vFloor;
       } else {
-        // in front of it / abeam: the conversion — a wide arc to its six on my side, never through it
+        // in front of it / abeam: the conversion — a wide arc to its six on my side, never through it. Aim where
+        // that point will be when I get there (it comes at me at the target's speed): a straight line in its frame,
+        // so a head-on start passes ≈ 1.2 km × D / (D + 1.75 km) to the side
         _aim.copy(_pT).addScaledVector(_fT, -(S + C.convBehind));
         _aim.x += rx * sgn * C.convSide;
         _aim.z += rz * sgn * C.convSide;
+        _k.subVectors(_aim, _me);
+        const dc = Math.max(1, _k.length());
+        const closingC = ((_vm.x - _vT.x) * _k.x + (_vm.y - _vT.y) * _k.y + (_vm.z - _vT.z) * _k.z) / dc;
+        _aim.addScaledVector(_vT, clamp(dc / Math.max(60, closingC), 0, 20));
+        // too close to its nose and not out to the side yet: break out sideways first (never within ≈ 400 m)
+        const yl = _rel.x * rx + _rel.z * rz;
+        if (r < C.passR && Math.abs(yl) < C.passMin && along > 0) {
+          _aim.set(_me.x + rx * sgn * 3000 + (_vm.x / Math.max(1, vM)) * 600, _me.y + 60, _me.z + rz * sgn * 3000 + (_vm.z / Math.max(1, vM)) * 600);
+        }
         v = r > C.farR && along < 0 ? top : clamp(sp + C.convPlus, 1.4 * stall, C.convTopFrac * top);
       }
       bank = this.bankTo(_aim, C.kHdg, C.bankMax * DEG);
