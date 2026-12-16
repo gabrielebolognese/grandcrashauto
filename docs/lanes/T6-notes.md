@@ -33,6 +33,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   speedo opacity flicker). Command `stall [s|off|status]`, god item Chaos ▸ Lightning ▸ Stall my engine, Codex
   `vehicle.stall`, endpoint `public/endpoint/features/V05-stall.md`.
 
+- **Burst tyres** (ask T8 → F01 "pops its tyres and windows"; first slice of V05) `src/vehicle/Tyres.ts` (`Tyres`: per-wheel
+  `radius` ×0.8 / `grip` ×0.4 / `flat` / `mask`, burst fx = pale puff + black shreds through the duck-typed fx kit `main`
+  pool + sparks, WebAudio bang + hiss on the sfx bus, event `vehicle.tyre`) + PlayerVehicle: `burstTyre(i, cause, delay)`,
+  `repairTyres()` (IPlayerVehicle optional), `stepFlats` (rim drag at the contact point = pull, one thump per wheel turn,
+  rim scrape → `Damage.addScrape` → scrape events = fx sparks + audio), pivot squash in `update`, `VehicleState.flatTyres`
+  bitmask. `blastWave` (T8's F01 hook) now bursts the 1–2 tyres facing the blast: PlayerVehicle records huge/nuke `blast`
+  events (ABSOLUTE, ring of 4) and picks the one whose wave is due (|age − d/343| min). Config `CONFIG.vehicle.tyreBurst`.
+  Command `wreck tyre fl|fr|rl|rr|front|rear|left|right|all|random [n]` / `wreck fix` / `wreck stats` (alias `tyre`),
+  god item Chaos ▸ Vehicles ▸ Blow two of my tyres, Codex `vehicle.tyres`, endpoint `V05-tyres.md`.
 - **V01 vehicle generator** `src/features/fleet/` → `ctx.fleet` (IFleet; `types.ts` = the FROZEN API V02–V08/R04/S04/Y08 import).
   - `gen/recipe.ts` (BodyRecipe → Profile: top contour, greenhouse, cowl/roof/rear-glass stations, door zone = slice cuts,
     bed/box floor with wheel tubs, arch clamp under low hoods), `gen/build.ts` (L0 sliced body + proud doors/hood/trunk
@@ -150,6 +159,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   chunk from the hit position).
 
 ## Follow-ups
+- V05 tyres: X03 bullets → `ctx.vehicle.burstTyre(i, 'bullet')` when a hit lands within 0.5 m of `state.wheels[i]`
+  (needs the D01 player registration of V05 slice A); fleet-driven cars (GenVisual) get no squash (the batch packs
+  only pivot y / steer / spin) → the wheel sinks 0.2 r; `wreck` = the V05 command, extend it there (zones, leak, split).
 - **D08 must REPLACE F06's gas-main fallback** (ASK-T4-mxpuabxa): from `src/features/gasmains/`, `import { registerChaosEvent }
   from '../chaos/registry'` and register `{ id: 'gasmain', override: true, feature: 'gasmains', title, icon, weight 2,
   minLevel 1, cooldown 25, place: 'street', range [140,700], rangeFlying [300,1500], headline, needs, run }` inside

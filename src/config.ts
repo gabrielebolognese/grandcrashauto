@@ -594,6 +594,22 @@ export const CONFIG = {
       surge: 1.35, // lamp level when it catches …
       surgeTime: 0.35, // … easing back to 1 over this
     },
+    /** Burst tyres (T6 · V05 tyres, src/vehicle/Tyres.ts): F01 blast waves (blastWave), `wreck tyre …`, burstTyre(i). */
+    tyreBurst: {
+      radius: 0.8, // Rapier wheel radius × this on a flat (that corner drops onto the rim)
+      grip: 0.4, // friction slip and side stiffness × this
+      drag: 0.3, // rim rolling resistance × the wheel load, at the contact point: the car pulls to that side
+      twitch: 0.3, // rad/s yaw kick toward the burst side when it blows at speed
+      thump: 0.09, // m/s up-kick at that corner once per wheel turn (the flapping carcass), fades at high speed
+      sparkSpeed: 6, // m/s: above it the bare rim throws sparks on hard ground (scrape events: fx sparks + audio)
+      sparkFull: 30, // m/s where the rim scrape reaches sparkMax
+      sparkMax: 0.7,
+      squash: 0.8, // visual wheel height × this on a flat …
+      widen: 1.07, // … and width × this (the sidewall bulges)
+      shreds: 12, // black rubber shreds thrown by the burst (× particle scale)
+      volume: 0.8, // bang + hiss loudness (sfx bus)
+      blastNear: 0.45, // huge blast: closer than this fraction of its range (0..1 = edge..centre) → 2 tyres, else 1; nuke → 2
+    },
   },
 
   // ───────────────────────────── camera (owner: src/camera) ─────────────────────

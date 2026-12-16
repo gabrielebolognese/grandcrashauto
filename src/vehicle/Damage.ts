@@ -206,6 +206,14 @@ export class Damage {
     this.applyDamage(p, this.normal.copy(up).negate(), strength, t);
   }
 
+  /** A scrape that is not a chassis contact (a flat tyre's rim on the road): the strongest of the step is emitted. */
+  addScrape(pos: THREE.Vector3, intensity: number): void {
+    if (intensity > this.scrapeIntensity) {
+      this.scrapeIntensity = intensity;
+      this.scrapePos.copy(pos);
+    }
+  }
+
   /** Called once per fixed step after physics: emits the strongest scrape of the step. */
   flushScrape(): void {
     if (this.scrapeIntensity > 0) {

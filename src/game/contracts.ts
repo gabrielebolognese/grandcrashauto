@@ -544,6 +544,8 @@ export interface VehicleState {
   stalled?: number;
   /** 0..~2 electrical level of the lamps and the dash: 1 normal, flickers / dims during a stall, > 1 = surge. */
   lampLevel?: number;
+  /** Part 4 (T6 · V05 tyres): bit i = tyre i is flat (FL FR RL RR = bits 0..3). 0 or absent = all inflated. */
+  flatTyres?: number;
 }
 
 export interface IPlayerVehicle extends GameSystem {
@@ -568,6 +570,14 @@ export interface IPlayerVehicle extends GameSystem {
    * 0 = crank it back to life now. Ignored when exploded / not spawned.
    */
   stall?(seconds: number): void;
+  /**
+   * Part 4 (T6 · V05 tyres): burst tyre `wheel` (0..3 = FL FR RL RR): bang + rubber shreds, radius × 0.8, grip × 0.4,
+   * the car pulls to that side and the rim sparks on hard ground (`vehicle.tyre` event). `delay` = s before the bang.
+   * false = already flat / no car / exploded. Reset (or repairTyres) re-inflates. F01 blast waves call it via blastWave.
+   */
+  burstTyre?(wheel: number, cause?: string, delay?: number): boolean;
+  /** Part 4 (T6 · V05 tyres): re-inflate every tyre now (no reset). */
+  repairTyres?(): void;
   /**
    * Part 4 (T6, V01): drive a GENERATED vehicle (a ctx.fleet def, any scale 0.5–4) instead of a garage build; same
    * physics / HUD / camera / reset / explode. `playable` = the Become entry that owns it (ctx.control.active).

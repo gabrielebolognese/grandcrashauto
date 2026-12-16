@@ -14,6 +14,7 @@ import { Turbo } from './Turbo';
 import { Stunts, type StuntFrame, type StuntHost } from './Stunts';
 import { Headlights } from './Headlights';
 import { EngineStall } from './Stall';
+import { Tyres } from './Tyres';
 
 /**
  * The player car (spec §6, §10, part 3 §6–§8b). Owner: src/vehicle.
@@ -33,6 +34,17 @@ import { EngineStall } from './Stall';
  */
 
 const WHEEL_NAMES = ['FL', 'FR', 'RL', 'RR'];
+const HARD_GROUND: ReadonlySet<SurfaceMaterial> = new Set<SurfaceMaterial>(['asphalt', 'concrete', 'metal', 'rock']);
+
+/** A recent huge / nuke blast (F01 `blast` event): where its pressure wave comes from (ABSOLUTE x/z). */
+interface BlastSource {
+  x: number;
+  y: number;
+  z: number;
+  /** performance.now() / 1000 at the flash. */
+  t: number;
+  nuke: boolean;
+}
 const DETACH_ON_EXPLODE = /hood|bonnet|door|bumper|trunk|boot|tailgate|spoiler|wing/i;
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -87,6 +99,14 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   private headlights: Headlights | null = null;
   private engineStall: EngineStall;
   private fire: FireHandle | null = null;
+  private tyres: Tyres;
+  /** F01 blast waves: the last huge / nuke flashes, so blastWave knows which side the wave hits (ring of 4). */
+  private blastSrc: BlastSource[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, t: -1e9, nuke: false }));
+  private blastHead = 0;
+  private hub = new THREE.Vector3();
+  private side = new THREE.Vector3();
+  private qb = new THREE.Quaternion();
+  private wheelScore = [0, 0, 0, 0];
   private flipAnim: FlipAnim | null = null;
   private frozen: Freeze | null = null;
   private pristine = new Map<THREE.Object3D, PristinePart>();
@@ -173,6 +193,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.turbo = new Turbo(ctx.events);
     this.stunts = new Stunts(this);
     this.engineStall = new EngineStall(ctx);
+    this.tyres = new Tyres(ctx);
     this.state = {
       position: new THREE.Vector3(),
       quaternion: new THREE.Quaternion(),
@@ -260,6 +281,18 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       else if (e.h2 === col.handle) this.damage.onContact(e.h1, e.tag1, e.force);
     });
     this.ctx.events.on('originShift', ({ delta }) => this.onOriginShift(delta.x, delta.z));
+    // F01: remember where big blasts flash, so their pressure wave (blastWave, d / 343 s later) bursts the facing tyres
+    this.ctx.events.on('blast', (e) => {
+      if (e.tier !== 'huge' && e.tier !== 'nuke') return;
+      const b = this.blastSrc[this.blastHead];
+      this.blastHead = (this.blastHead + 1) % this.blastSrc.length;
+      const o = this.ctx.origin.offset;
+      b.x = e.position.x + o.x;
+      b.y = e.position.y;
+      b.z = e.position.z + o.z;
+      b.t = performance.now() / 1000;
+      b.nuke = e.tier === 'nuke';
+    });
   }
 
   /** Floating origin: bodies/scene/interpolators are shifted by core — shift the world positions we cache. */
@@ -365,6 +398,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.syncSetup();
     this.drivetrain.reset(P);
     this.damage.reset();
+    this.tyres.reset();
     this.turbo.reset();
     this.stunts.reset();
     this.engineStall.clear();
@@ -486,7 +520,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       }
       c.setWheelSuspensionRestLength(i, P.restLength);
       c.setWheelMaxSuspensionTravel(i, P.travel);
-      c.setWheelRadius(i, P.wheelRadius);
+      c.setWheelRadius(i, P.wheelRadius * this.tyres.radius[i]);
       c.setWheelSuspensionStiffness(i, P.stiffness);
       c.setWheelSuspensionCompression(i, P.compression);
       c.setWheelSuspensionRelaxation(i, P.relaxation);
@@ -504,6 +538,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.stepCount++;
     this.debris.fixedUpdate(dt);
     this.damage.tick(dt);
+    this.tyres.tick(dt);
     // engine stall timeline (runs through flips / freezes); when it catches, the revs blip
     if (this.engineStall.step(dt) === 'run') {
       const P0 = this.params;
@@ -707,6 +742,9 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
         mu *= V.weather.aquaGrip;
         side *= V.weather.aquaSide;
       }
+      const tg = this.tyres.grip[i]; // a burst tyre (V05 tyres): the rim barely grips
+      mu *= tg;
+      side *= tg;
       const limit = 2 * mu * N * dt; // forward impulse at which the tyre saturates (Rapier fwd factor 0.5)
       // ABS: each wheel may use up to absLimit of its real grip (μ·load), pulsing gently at the limit — no lock-up
       const want = brakeTotal * (front ? B.frontBias : 1 - B.frontBias) * 0.5 * dt;
@@ -748,6 +786,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.nContact = nContact;
     this.airTime = nContact === 0 ? this.airTime + dt : 0;
     const airborne = nContact === 0;
+    if (this.tyres.count > 0 && nContact > 0) this.stepFlats(dt, fwd, up, vF, P.mass, P.wheelRadius);
 
     // ── extra forces (impulses): drag, rolling resistance, surface drag, downforce, crosswind, turbo, glide
     const imp = this.imp.copy(vel).multiplyScalar(-P.drag * speed * dt);
@@ -960,6 +999,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     s.turboActive = this.turbo.active && this.turbo.level > 0;
     s.aquaplaning = this.aquaT > 0;
     s.stalled = this.engineStall.left;
+    s.flatTyres = this.tyres.mask;
     if (this.frozen) return;
     const lv = body.linvel(this.rv);
     s.velocity.set(lv.x, lv.y, lv.z);
@@ -1006,7 +1046,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       const front = i < 2;
       const ws = s.wheels[i];
       ws.contact = this.contact[i];
-      const r0 = P.wheelRadius;
+      const r0 = P.wheelRadius * this.tyres.radius[i];
       const driven = front ? P.driveFront > 0 : P.driveFront < 1;
       let slip = 0;
       if (this.contact[i]) {
@@ -1085,8 +1125,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
         wv.pivot.rotation.z = wp.x > 0 ? camber : -camber; // left (+X) wheels: + tilts the top inward
         this.spinAngle[i] = (this.spinAngle[i] + this.spinVel[i] * dt) % (Math.PI * 2);
         wv.spin.rotation.x = this.spinAngle[i];
+        // a flat tyre is drawn squashed onto its rim (the sidewall bulges)
+        const sq = this.tyres.flat[i] ? CONFIG.vehicle.tyreBurst.squash : 1;
+        if (wv.pivot.scale.y !== sq) wv.pivot.scale.set(sq === 1 ? 1 : CONFIG.vehicle.tyreBurst.widen, sq, 1);
       }
-      ws.position.set(wp.x, this.hardY[i] - len - P.wheelRadius, wp.z).applyQuaternion(obj.quaternion).add(obj.position);
+      ws.position.set(wp.x, this.hardY[i] - len - P.wheelRadius * this.tyres.radius[i], wp.z).applyQuaternion(obj.quaternion).add(obj.position);
       if (this.contact[i]) ws.normal.copy(this.wheelNormal[i]);
       else ws.normal.set(0, 1, 0).applyQuaternion(obj.quaternion);
     }
@@ -1152,10 +1195,120 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     if (!belly) this.stunts.chassisContact();
   }
 
-  /** T8 hook (F01): a big blast's pressure wave reached the car (fx.blast queues it): glass bursts, roof dents. */
+  /**
+   * T8 hook (F01): a big blast's pressure wave reached the car (fx.blast queues it): glass bursts, roof dents.
+   * T6 (V05 tyres, ask from T8): and the tyres facing the blast pop: 2 for a nuke or a close huge blast, else 1.
+   */
   blastWave(strength: number): void {
     if (this.state.exploded || !this.chassis) return;
-    this.damage.crash(Math.min(1, Math.max(0, strength)));
+    const k = Math.min(1, Math.max(0, strength));
+    this.damage.crash(k);
+    const src = this.waveSource();
+    const near = (k - 0.85) / 0.15; // fx.blast: strength = 0.85 + 0.15 × (1 − d / range)
+    this.burstFacing(src, src?.nuke || near > CONFIG.vehicle.tyreBurst.blastNear ? 2 : 1);
+  }
+
+  /** The recorded big blast whose pressure wave is due now (|age − d / 343| smallest), else null. */
+  private waveSource(): BlastSource | null {
+    const now = performance.now() / 1000;
+    const o = this.ctx.origin.offset;
+    const p = this.state.position;
+    let best: BlastSource | null = null;
+    let bestErr = 3; // s (pauses / slow frames stretch the queue)
+    for (const b of this.blastSrc) {
+      const age = now - b.t;
+      if (age < 0 || age > 12) continue;
+      const err = Math.abs(age - Math.hypot(b.x - (p.x + o.x), b.y - p.y, b.z - (p.z + o.z)) / 343);
+      if (err < bestErr) {
+        bestErr = err;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  /** Burst the `n` intact tyres facing the blast at `src` (ABSOLUTE; null = random ones), a beat apart. */
+  private burstFacing(src: BlastSource | null, n: number): void {
+    const visual = this.visual;
+    if (!visual) return;
+    const s = this.state;
+    let dx = 0;
+    let dz = 0;
+    if (src) {
+      const o = this.ctx.origin.offset;
+      const d = this.v1.set(src.x - o.x - s.position.x, 0, src.z - o.z - s.position.z).applyQuaternion(this.qb.copy(s.quaternion).invert());
+      const l = Math.hypot(d.x, d.z);
+      if (l > 1) (dx = d.x / l), (dz = d.z / l);
+    }
+    const score = this.wheelScore;
+    for (let i = 0; i < 4; i++) {
+      const wp = visual.dims.wheelPositions[i];
+      const l = Math.hypot(wp.x, wp.z) || 1;
+      score[i] = this.tyres.flat[i] ? -9 : dx || dz ? (wp.x * dx + wp.z * dz) / l + Math.random() * 0.15 : Math.random();
+    }
+    for (let k = 0; k < n; k++) {
+      let bi = -1;
+      for (let i = 0; i < 4; i++) if (score[i] > -9 && (bi < 0 || score[i] > score[bi])) bi = i;
+      if (bi < 0) return;
+      score[bi] = -9;
+      this.burstTyre(bi, 'blast', k * 0.07);
+    }
+  }
+
+  /** V05 tyres: blow tyre `wheel` (0..3 = FL FR RL RR). See IPlayerVehicle.burstTyre. */
+  burstTyre(wheel: number, cause = 'command', delay = 0): boolean {
+    const visual = this.visual;
+    const body = this.chassis;
+    const i = wheel | 0;
+    if (!this.active || !visual || !body || this.state.exploded || i < 0 || i > 3 || this.tyres.flat[i]) return false;
+    const s = this.state;
+    const wp = visual.dims.wheelPositions[i];
+    const up = this.v2.set(0, 1, 0).applyQuaternion(s.quaternion);
+    const hub = this.hub.copy(s.wheels[i].position).addScaledVector(up, this.params.wheelRadius * this.tyres.radius[i]);
+    const lr = wp.x >= 0 ? 1 : -1; // +X = the car's left
+    const out = this.side.set(lr, 0, 0).applyQuaternion(s.quaternion);
+    if (!this.tyres.burst(i, hub, s.velocity, out, cause, delay)) return false;
+    s.flatTyres = this.tyres.mask;
+    // at speed the car snaps toward the dragging rim (+yaw turns toward +X = left)
+    const vF = s.velocity.dot(s.forward);
+    const tw = CONFIG.vehicle.tyreBurst.twitch * smoothstep(4, 25, Math.abs(vF));
+    if (tw > 0 && !this.frozen && !this.flipAnim) body.applyTorqueImpulse(this.v1.copy(up).multiplyScalar(lr * Math.sign(vF) * tw * this.inertia.y), true);
+    return true;
+  }
+
+  /** V05 tyres: re-inflate every tyre (no reset). */
+  repairTyres(): void {
+    this.tyres.reset();
+    this.state.flatTyres = 0;
+  }
+
+  /**
+   * Flat tyres (V05 tyres), each fixed step after the wheels: the rim drags its corner (the car pulls to that side),
+   * the carcass thumps once per wheel turn, the bare rim sparks on hard ground (scrape events: fx sparks + audio).
+   */
+  private stepFlats(dt: number, fwd: THREE.Vector3, up: THREE.Vector3, vF: number, mass: number, wheelRadius: number): void {
+    const body = this.chassis!;
+    const C = CONFIG.vehicle.tyreBurst;
+    const ty = this.tyres;
+    const absV = Math.abs(vF);
+    const thump = C.thump * smoothstep(1.5, 8, absV) * (1 - 0.6 * smoothstep(18, 40, absV)) * mass * 0.25;
+    for (let i = 0; i < 4; i++) {
+      if (!ty.flat[i] || !this.contact[i]) continue;
+      const cp = this.contactPoint[i];
+      if (absV > 0.4) {
+        const mag = Math.min(C.drag * Math.max(0, this.suspForce[i]) * dt, absV * mass * 0.02);
+        body.applyImpulseAtPoint(this.v1.copy(fwd).multiplyScalar(-Math.sign(vF) * mag), cp, true);
+      }
+      ty.phase[i] += (absV / Math.max(0.05, wheelRadius * ty.radius[i])) * dt;
+      if (ty.phase[i] >= Math.PI * 2) {
+        ty.phase[i] %= Math.PI * 2;
+        if (thump > 0) body.applyImpulseAtPoint(this.v1.copy(up).multiplyScalar(thump), cp, true);
+      }
+      if (absV > C.sparkSpeed && HARD_GROUND.has(this.state.wheels[i].surface)) {
+        const k = C.sparkMax * smoothstep(C.sparkSpeed, C.sparkFull, absV) * (0.45 + 0.55 * Math.min(1, ty.age[i] / 2));
+        this.damage.addScrape(cp, Math.max(0.08, k));
+      }
+    }
   }
 
   crashLanding(impactSpeed: number): void {
@@ -1363,6 +1516,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       for (const o of orphans) disposeUnused(o, used);
     }
     this.damage.reset();
+    this.tyres.reset();
     this.stunts.reset();
     this.turbo.cut();
     this.engineStall.clear();
