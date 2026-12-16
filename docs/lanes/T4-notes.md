@@ -440,10 +440,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (falls away from the hit). `fell()` = `topple(dir, { segment: 1 })`; `t.pin` keeps physics while D03 has the
     request queued. Fall: parts ride their segment (SEGD = now · rest⁻¹), parasols fold by the top's tilt, vines hang
     in world space; landing: F02 ring + grove-coloured glow ring + pods pop along the log + tiers burst into petals.
-  - `petals.ts` (≤ 256 gliders, CPU leaf sim, ABSOLUTE), `pollen.ts` (fx glow pool cloud + ignition wave),
-    HeartTrigger in index.ts (core fly-in: slow-mo, flash, forest-wide wave `uNFHeart`, pod cascade).
-  - Commands `neonforest …`, `fell …`, `podpop` (`pods` is B14's!), places neonforest.<colour>/heart, god items
-    (Chaos → Neon titan forest), phone context button FELL TITAN, Codex B26, `?nftest`.
+  - `petals.ts` (≤ 256 gliders, CPU leaf sim, ABSOLUTE), `pollen.ts` (fx glow pool cloud + ignition wave; blasts
+    and E03 `strike` set it off), HeartTrigger in index.ts (core fly-in: slow-mo, flash, forest-wide wave
+    `uNFHeart`, pod cascade, B23 `features.neon.drop` + `neon.sfx` drop).
+  - Pods are ball colliders (weapons only hit colliders) bound with the tier slabs to the canopy D01; collider kinds
+    `colKind` (0 trunk → trunk D01, 1 tier / 2 pod → canopy D01, 3 root, 4 mushroom), `colPod` (pod → its collider,
+    disabled on pop). Branches 4–6 pods (chain ≥ 4), ≤ 30 pods per titan (PB 32: last slot = the heart's core).
+  - Extras: pod halo InstancedMesh sharing the pod buffers (no-bloom tiers only, +1 draw), vine whip (uNFWhip from the
+    focus velocity), root feet + mushrooms sampled on the real ground, stump drawn 0.06 H below the base (aTr.w),
+    neon `huge` blast at the cut when a fall starts, B23 bass drop on landings (pod blasts capped < 30 m so chains
+    don't strobe it), the heart keeps a full slot out to lod1 + an impostor beacon (aTr.w = 1), LOD1 / impostor
+    tiers pack petal count + droop into the fractions of aT* (floor = metres), F06 chaos event `titanfall`.
+  - Commands `neonforest …` (+ `pods pop`), `fell … [towards road]`, `podpop` (`pods` is B14's!), places
+    neonforest.<colour>/heart, god items (Chaos → Neon titan forest), phone context button FELL TITAN, Codex B26,
+    `?nftest`.
   - The one B26 smoke run (`--params nftest --scenario idle --seconds 70`): caught a fragment shader using a
     vertex-only function (impostor `nfTrunkR`) + the `pods` command clash (both fixed); the run ended inside the
     teleport warp, so the LOD0 / LOD1 / petal / pod shaders are UNVERIFIED in a browser (re-read for cross-stage
@@ -517,6 +527,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   neighbouring titan's roots (country roads already can: T5 corridor avoidance of titan trunks would fix both).
   Landmarks don't check road corridors (a country road may cross an arena: rare, accepted). Landmarks have no far
   LOD (built within 4 / 5.5 / 7.5 km, nothing beyond): a W04 `registerFarModel` silhouette would stop the pop-in.
+- B26: asked T3 (water.glow → emissive river strips: the light rivers are only tinted until then) and T5
+  (corridorsInRect threw on the main thread in the smoke run → titans may then ignore highways). A real 'mycelium'
+  ground style (Worley cell edges) would replace the 'veins' fallback (T3). Fallen logs are only drawn within
+  fallenKeep 9 km (records > ~60 km away regrow); a falling titan that gets no slot (all taken) is invisible.
+  `scripts/scenarios/b26.mjs` skipped (user rule). Unverified in a browser: every B26 shader but the impostor.
 - B23: R02/R04 (asked T5): neon road style + dark traffic. F14: `features.music.beatPhase()` is read by beat.ts.
   W04/W05 may adopt gen.ts' lattices (far glow points, landmark density). Roads can still cross a pyramid (no pure
   corridor query is cheap on the main thread). Hologram palm flicker shader + halo shells for scatter recipes would

@@ -231,7 +231,8 @@ attribute vec4 aTr;
 void main() {
   float k = length(position.xz);
   float ang = aU * 6.2831853;
-  float yt = mix(aSeg.x, aSeg.y, position.y);
+  // aTr.w: extra depth below the segment's bottom (the stump reaches into slopes; its frame centre stays D03's)
+  float yt = mix(aSeg.x - aTr.w, aSeg.y, position.y);
   float H = aSeg.z;
   float R0 = aSeg.w;
   float r = nfTrunkR(yt, H, R0);
@@ -613,7 +614,7 @@ void main() {
   vB = vec2(0.0);
   vTn = 32.0;
   if (aK < 0.5) {
-    float yt = position.y * H;
+    float yt = mix(-0.06 * H, H, position.y);
     float r = nfTrunkR(yt, H, R0);
     float but = 1.0 - smoothstep(0.0, 0.09 * H, yt);
     r *= 1.0 + but * but * 0.5;

@@ -970,7 +970,7 @@ export class NeonForest implements FeatureSystem {
         this.pTrunk.setMatrix(i, null);
       }
       this.pTrunk.setColor(i, col);
-      this.pTrunk.set4('aTr', i, t0, dir, t.ph, 0);
+      this.pTrunk.set4('aTr', i, t0, dir, t.ph, k === 0 ? 0.06 * H : 0);
     }
     this.pTrunk.dirty(sl * TB, TB);
     // roots: arches whose feet sit on the real ground (slopes)
