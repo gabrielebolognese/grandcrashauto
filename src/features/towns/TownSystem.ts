@@ -4,7 +4,7 @@ import { G, RAPIER, groups } from '../../core/Physics';
 import { reportError } from '../../core/debugOverlay';
 import type { TaskHandle } from '../../core/Tasks';
 import { len2 } from '../../core/math';
-import type { GameContext } from '../../game/contracts';
+import type { GameContext, LampSink } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { peekRoute, routeGen, storeRoute, type EdgeRoute } from '../../highway/net/route';
 import { countryCellKeys } from '../../highway/net/country';
@@ -15,7 +15,7 @@ import { PooledBuildingRenderer, type PooledBox, type PooledRoof } from '../../w
 import type { LotSpec } from '../citydamage/types';
 import { TOWNS } from './config';
 import { layoutTown, rememberTown, townCellJob, type TownLayout, type TownSite } from './gen';
-import { TownGround, TownKit, TownLabels } from './render';
+import { TownFlood, TownGround, TownKit, TownLabels } from './render';
 import { TownTower } from './Tower';
 import { TownCars } from './Cars';
 
@@ -63,6 +63,7 @@ export class TownSystem implements FeatureSystem {
   readonly labels: TownLabels;
   readonly ground: TownGround;
   readonly cars: TownCars;
+  readonly flood: TownFlood;
   readonly towns = new Map<string, Town>();
   /** Every town site the scan has seen (ABSOLUTE), for places / commands / the map. */
   readonly known = new Map<string, TownSite>();
@@ -91,6 +92,7 @@ export class TownSystem implements FeatureSystem {
     this.labels = new TownLabels(ctx);
     this.ground = new TownGround(ctx);
     this.cars = new TownCars(ctx);
+    this.flood = new TownFlood(ctx);
   }
 
   init(): void {
@@ -101,17 +103,22 @@ export class TownSystem implements FeatureSystem {
     this.labels.init();
     this.ground.init();
     this.cars.init();
+    this.flood.init();
     // Z02: every program a town needs exists before the first one loads (the facade / roof ones are the city's)
     const warm: Parameters<typeof warmMaterials>[1] = [
       { material: this.pool.facade, instanced: 'color', shadow: true, geometry: this.pool.boxMesh.geometry },
       { material: this.pool.roofMat, instanced: 'color', shadow: true, geometry: this.pool.roofMesh.geometry },
     ];
     if (this.labels.material && this.labels.mesh) warm.push({ material: this.labels.material, instanced: 'color', geometry: this.labels.mesh.geometry });
+    if (this.flood.material && this.flood.mesh) warm.push({ material: this.flood.material, instanced: true, geometry: this.flood.mesh.geometry });
     try {
       warmMaterials(ctx, warm);
     } catch (err) {
       reportError('[towns] warm-up failed', err);
     }
+    // street lamps: glow sprites, light pools and the pooled real lights of the props night pass (no new lights)
+    const unLamps = ctx.props?.addLampSource?.((lamp, cx, cy, cz) => this.feedLamps(lamp, cx, cy, cz));
+    if (unLamps) this.offs.push(unLamps);
     this.offs.push(
       ctx.events.on('qualityChanged', () => this.poke()),
       ctx.events.on('carReset', () => this.cars.onReset()),
@@ -536,8 +543,8 @@ export class TownSystem implements FeatureSystem {
         this.labels.setLotHidden(t.lotBase + i, false);
       }
       this.pool.remove(t.key);
-      this.labels.remove(t.key);
       this.labels.setTowerHidden(t.key, false);
+      this.labels.remove(t.key);
       this.ground.remove(t.key);
       if (t.gasKey) ctx.features.chain?.removeGasStation(t.gasKey);
       t.gasKey = null;
@@ -576,6 +583,28 @@ export class TownSystem implements FeatureSystem {
       else this.pending.push(s);
     }
     return list.length;
+  }
+
+  /** Props night pass: every loaded town's lamp heads within 650 m of the camera (LOCAL). */
+  private feedLamps(lamp: LampSink, cx: number, cy: number, cz: number): void {
+    if (this.hidden) return;
+    const o = this.ctx.origin.offset;
+    for (let k = 0; k < this.list.length; k++) {
+      const t = this.list[k];
+      if (!t.shown) continue;
+      const tx = t.L.cx - o.x - cx, tz = t.L.cz - o.z - cz;
+      if (tx * tx + tz * tz > (650 + t.L.radius) ** 2) continue;
+      const size = t.L.style.lamp === 'neon' ? 1.25 : t.L.style.lamp === 'lollipop' ? 1.1 : 0.9;
+      const lamps = t.L.lamps;
+      for (let i = 0; i < lamps.length; i++) {
+        const l = lamps[i];
+        const x = l.x - o.x, z = l.z - o.z;
+        const dx = x - cx, dy = l.y - cy, dz = z - cz;
+        const d2 = dx * dx + dy * dy * 0.25 + dz * dz;
+        if (d2 > 650 * 650) continue;
+        lamp(x, l.y, z, size, 6.5, l.gy, d2 < 260 * 260, d2);
+      }
+    }
   }
 
   private countStats(): void {
@@ -623,6 +652,7 @@ export class TownSystem implements FeatureSystem {
     this.task = null;
     this.clear();
     this.cars.dispose();
+    this.flood.dispose();
     this.kit.dispose();
     this.labels.dispose();
     this.ground.dispose();

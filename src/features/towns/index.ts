@@ -159,8 +159,8 @@ const LANDMARK_WORD: Record<string, string> = { gas: '⛽ gas station', diner: '
 
 // ─────────────────────────────── command ───────────────────────────────
 const DOC =
-  `towns [go [n|id|name] [air] | find <style> | reset [id] | info [id]] · towns and villages along the country roads (styles: ${STYLE_IDS.join(', ')}): nearest first with id, name, style, size, distance, bearing, buildings · ` +
-  'towns go [n|name] = drive into town n on its main street (air = 90 m above the square) · towns find neon = nearest town of a style (searches that biome) · towns reset = rebuild the loaded towns (buildings, water tower, gas station) · ' +
+  `towns [go [n|id|name] [air] | find <style> | flood [id] | reset [id] | info [id]] · towns and villages along the country roads (styles: ${STYLE_IDS.join(', ')}): nearest first with id, name, style, size, distance, bearing, buildings · ` +
+  'towns go [n|name] = drive into town n on its main street (air = 90 m above the square) · towns find neon = nearest town of a style (searches that biome) · towns flood = snap a leg of the nearest water tower: it tips over, bursts and a wave runs down the main street · towns reset = rebuild the loaded towns (buildings, water tower, gas station) · ' +
   'targets for fly: target town | target <town name> | target water tower | target motel | target diner | target chapel | target gas station';
 
 registerAgentCommand(
@@ -182,6 +182,17 @@ registerAgentCommand(
       const e = pick(which, style);
       if (!e) return `error: no ${style ?? ''} town found${style ? ' (towns find ' + style + ')' : ''}`;
       return teleportTo(ctx, e, air);
+    }
+    if (sub === 'flood' || sub === 'topple' || sub === 'tower') {
+      const e = args[1] ? pick(args[1]) : null;
+      if (args[1] && !e?.town) return `error: town "${args[1]}" is not loaded (towns go ${args[1]} first)`;
+      const t = e?.town ?? sys.nearest().find((x) => x.tower && !x.tower.isDown && x.tower.handle) ?? null;
+      if (!t) return 'error: no standing water tower loaded nearby (towns go first; villages may have none)';
+      if (!t.tower?.handle) return `error: ${t.site.name} has no breakable water tower (D03 collapse not running)`;
+      if (t.tower.isDown) return `error: the ${t.site.name} water tower is already down (towns reset ${t.key.slice(5)})`;
+      const focus = ctx.control?.active?.focus;
+      if (!t.tower.shootLeg(focus ?? undefined)) return 'error: could not break a leg';
+      return `💧 ${t.site.name}: a leg of the water tower snaps · it tips toward you, bursts and floods the main street (${Math.round(t.dist)} m away)`;
     }
     if (sub === 'find' || sub === 'search') {
       const style = (args[1] ?? '').toLowerCase();
@@ -362,6 +373,10 @@ registerGodItem({ id: 'towns.go', tab: 'world', section: 'Towns', label: 'Drive 
 registerGodItem({ id: 'towns.village', tab: 'world', section: 'Towns', label: 'Nearest village', icon: '🏡', feature: NAME, kind: 'button', onPress: godGo('towns go village'), command: 'towns go village' });
 registerGodItem({ id: 'towns.air', tab: 'world', section: 'Towns', label: 'Above the nearest town', icon: '🪂', feature: NAME, kind: 'button', onPress: godGo('towns go air'), command: 'towns go air' });
 registerGodItem({ id: 'towns.reset', tab: 'world', section: 'Towns', label: 'Rebuild the towns', icon: '♻️', feature: NAME, kind: 'button', onPress: () => sys?.reset(), command: 'towns reset' });
+registerGodItem({
+  id: 'towns.flood', tab: 'chaos', section: 'Towns', label: 'Topple the nearest water tower (flood)', icon: '🌊', feature: NAME, kind: 'button',
+  onPress: godGo('towns flood'), command: 'towns flood',
+});
 registerGodItem({
   id: 'towns.landing', tab: 'chaos', section: 'Towns', label: 'Jumbo down main street (dusk)', icon: '✈️', feature: NAME, kind: 'button',
   onPress: () => gctx && gctx.commands.run('sunset; towns go air; wait 3; fly airliner agl 40 target town in 10'),

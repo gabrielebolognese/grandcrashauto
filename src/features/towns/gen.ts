@@ -236,6 +236,8 @@ export interface TownLayout {
   pads: CorridorSegment[];
   /** Cross streets: [x0, z0, x1, z1, y] (ABSOLUTE) for the map / nav. */
   spurs: number[][];
+  /** Main street centreline every ~10 m from s0 − 30 to s1 + 30: x, z, y triplets (ABSOLUTE): the flood runs on it. */
+  street: Float64Array;
   buildings: number;
 }
 
@@ -1278,10 +1280,15 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
     maxZ = Math.max(maxZ, p.z);
   }
   const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
+  const street: number[] = [];
+  for (let sS = Math.max(0, s0 - 30); sS <= Math.min(r.L, s1 + 30); sS += 10) {
+    const fp = frameAt(r, sS, FR);
+    street.push(fp.x, fp.z, fp.y);
+  }
   return {
     site, style: st, s0, s1, sc, half: hp, lots, kit, labels, ground, lamps, parked, ambient, gas, tower,
     square: sq, arrive: { x: apR.x, y: apR.y, z: apR.z, heading }, cx, cz, radius: len(maxX - minX, maxZ - minZ) / 2 + 60,
-    pads, spurs, buildings: lots.length,
+    pads, spurs, buildings: lots.length, street: Float64Array.from(street),
   };
 }
 

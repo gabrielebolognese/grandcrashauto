@@ -6,6 +6,7 @@ import { F, type ItemStore } from './store';
 import { farCarGeometry, impostorGeometry, kinds, type KindDef } from './registry';
 import type { NightLights } from './NightLights';
 import { setUpdateRange } from '../../core/nogc';
+import type { LampSink } from '../../game/contracts';
 
 type BatchType = 'lod' | 'impostor' | 'farCar';
 
@@ -265,8 +266,14 @@ export class PropRender {
       this.emit(i, def, lodMul, maxD, night, false);
     }
     for (const b of this.batches) this.flush(b, true);
+    // S05: lamp heads of other streamers (towns) share the glow sprites, pools and pooled real lights
+    if (night > 0.02) for (let k = 0; k < this.lampSources.length; k++) this.lampSources[k](this.lampSink, _camPos.x, _camPos.y, _camPos.z);
     this.lights.end();
   }
+
+  /** S05: external lamp sources (Props.addLampSource). */
+  readonly lampSources: ((lamp: LampSink, camX: number, camY: number, camZ: number) => void)[] = [];
+  private readonly lampSink: LampSink = (x, y, z, size, poolR, groundY, candidate, d2) => this.lights.lamp(x, y, z, size, poolR, groundY, candidate, d2);
 
   private emit(i: number, def: KindDef, lodMul: number, maxD: number, night: number, fromCell: boolean): void {
     const s = this.store;

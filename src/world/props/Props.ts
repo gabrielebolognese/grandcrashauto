@@ -13,6 +13,7 @@ import { buildRegistry, carCollider, carLampsFor, disposeRegistry, kindByName, k
 import { F, ItemStore } from './store';
 import { buildTestLayout } from './testLayout';
 import { len2 } from '../../core/math';
+import type { LampSink } from '../../game/contracts';
 
 /** Placement kind → render kind. Unknown kinds resolve to null (skipped). Extend here for new PropKinds. */
 const RESOLVERS: Record<string, (p: PropPlacement, seats: number | undefined) => string> = {
@@ -75,6 +76,7 @@ export class Props implements IProps {
     this.lights = new NightLights(ctx);
     this.lights.init();
     this.render = new PropRender(ctx, this.store, this.lights, this.mats);
+    for (const f of this.lampSources) this.render.lampSources.push(f); // S05: sources registered before init
     this.render.build();
     this.phys = new PropPhysics(ctx, this.store, {
       dirty: () => {
@@ -441,6 +443,20 @@ export class Props implements IProps {
   }
 
   // ───────────────────────────── IProps ─────────────────────────────
+  /** S05: extra lamp heads for the night pass (towns). Returns unregister. */
+  addLampSource(fn: (lamp: LampSink, camX: number, camY: number, camZ: number) => void): () => void {
+    this.lampSources.push(fn);
+    this.render?.lampSources.push(fn);
+    return () => {
+      const k = this.lampSources.indexOf(fn);
+      if (k >= 0) this.lampSources.splice(k, 1);
+      const r = this.render?.lampSources;
+      const j = r ? r.indexOf(fn) : -1;
+      if (r && j >= 0) r.splice(j, 1);
+    };
+  }
+  private lampSources: ((lamp: LampSink, camX: number, camY: number, camZ: number) => void)[] = [];
+
   isDisturbed(propIndex: number): boolean {
     if (propIndex < 0 || propIndex >= this.store.nProps) return false;
     return (this.store.flags[propIndex] & F.DISTURBED) !== 0;

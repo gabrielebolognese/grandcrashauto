@@ -634,3 +634,102 @@ export class TownGround {
     this.sets.clear();
   }
 }
+
+// ─────────────────────────────── flood fronts ───────────────────────────────
+export interface FrontSpec {
+  /** LOCAL centre on the street, unit travel direction, height, width (across), length (along). */
+  x: number;
+  y: number;
+  z: number;
+  tx: number;
+  tz: number;
+  h: number;
+  w: number;
+  len: number;
+}
+
+const FLOOD_CAP = 8;
+
+/** S05 · the water tower flood: translucent water fronts racing down the main street (one instanced draw). */
+export class TownFlood {
+  mesh: THREE.InstancedMesh | null = null;
+  material: THREE.MeshStandardMaterial | null = null;
+  private slots = new Map<string, number>();
+  private free: number[] = [];
+  private live = 0;
+
+  constructor(private ctx: GameContext) {}
+
+  init(): void {
+    // a wave: a box whose front face leans back (the crest leads), base at y = 0, front at +Z
+    const g = new THREE.BoxGeometry(1, 1, 1, 1, 1, 1).translate(0, 0.5, 0);
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i), z = pos.getZ(i);
+      if (y > 0.9) pos.setZ(i, z - 0.35); // the top trails behind the toe
+    }
+    g.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: 0x8fd4ea, transparent: true, opacity: 0.74, roughness: 0.06, metalness: 0.12, depthWrite: false });
+    mat.name = 'towns-flood';
+    const m = new THREE.InstancedMesh(g, mat, FLOOD_CAP);
+    m.name = 'towns-flood';
+    m.count = FLOOD_CAP;
+    m.frustumCulled = false;
+    m.castShadow = false;
+    m.receiveShadow = false;
+    m.matrixAutoUpdate = false;
+    m.userData.noOriginShift = true;
+    m.userData.perfOwner = 'towns';
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    _m.makeScale(0, 0, 0);
+    for (let i = 0; i < FLOOD_CAP; i++) m.setMatrixAt(i, _m);
+    m.visible = false;
+    m.renderOrder = 4;
+    this.ctx.engine.scene.add(m);
+    this.mesh = m;
+    this.material = mat;
+    for (let i = FLOOD_CAP - 1; i >= 0; i--) this.free.push(i);
+  }
+
+  setFront(key: string, f: number, s: FrontSpec | null): void {
+    const m = this.mesh;
+    if (!m) return;
+    const id = `${key}#${f}`;
+    let slot = this.slots.get(id);
+    if (!s) {
+      if (slot === undefined) return;
+      m.setMatrixAt(slot, _m.makeScale(0, 0, 0));
+      this.slots.delete(id);
+      this.free.push(slot);
+      this.live--;
+    } else {
+      if (slot === undefined) {
+        const got = this.free.pop();
+        if (got === undefined) return;
+        slot = got;
+        this.slots.set(id, slot);
+        this.live++;
+      }
+      _e.set(0, Math.atan2(s.tx, s.tz), 0, 'YXZ');
+      _q.setFromEuler(_e);
+      m.setMatrixAt(slot, _m.compose(_p.set(s.x, s.y - 0.1, s.z), _q, _s.set(s.w, s.h, s.len)));
+    }
+    m.instanceMatrix.needsUpdate = true;
+    m.visible = this.live > 0;
+  }
+
+  clear(key: string): void {
+    for (const f of [0, 1, 2, 3]) this.setFront(key, f, null);
+  }
+
+  dispose(): void {
+    const m = this.mesh;
+    if (m) {
+      m.removeFromParent();
+      m.geometry.dispose();
+      m.dispose();
+    }
+    this.material?.dispose();
+    this.mesh = null;
+  }
+}

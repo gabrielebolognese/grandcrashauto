@@ -255,7 +255,17 @@ export interface IProps extends GameSystem {
   isDisturbed(propIndex: number): boolean;
   /** Remove debris/reset knocked props near pos (optional cleanup). */
   resetAll?(): void;
+  /**
+   * S05 (T5): extra lamp heads for the props night pass (glow sprite, ground light pool, pooled real-light candidate).
+   * `fn` runs in every props cull pass with the LOCAL camera position and calls `lamp(x, y, z, size, poolRadius,
+   * groundY, realLightCandidate, d2)` (LOCAL coords; d2 = squared distance for the nearest-first light pick) per lamp.
+   * Returns unregister.
+   */
+  addLampSource?(fn: (lamp: LampSink, camX: number, camY: number, camZ: number) => void): () => void;
 }
+
+/** S05: a lamp head for the props night pass (see IProps.addLampSource). */
+export type LampSink = (x: number, y: number, z: number, size: number, poolR: number, groundY: number, candidate: boolean, d2: number) => void;
 
 // ─────────────────────────────── pedestrians (src/npc) ───────────────────────────
 export interface INpcSystem extends GameSystem {
