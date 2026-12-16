@@ -85,7 +85,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   releases both (Nav.openMap no longer calls pause; opened from the pause menu it stays paused). `src/ui/map/live.ts`:
   `registerMapMarkers({ id, kind: 'ship'|'vehicle', feature, list(ctx) })` (SH01 plugs ships in; hull glyphs + wake,
   'ship' targets on the live card) + `mapEvents` (64-entry ring buffer, ABSOLUTE, real time, merges duplicate blasts
-  within 0.35 s / 12 m; persistent marks by `key` = countdowns / fires) + `mapHooks.cut`. The map feature
+  within 0.35 s / 12 m; persistent marks by `key` = countdowns / fires; a full buffer evicts the oldest of the least
+  important kind, glows last; collapse rings ≤ 3/s) + `mapHooks.cut`. The map feature
   (`src/features/map/index.ts`, `ctx.features.map: MapApi`) feeds the log from explosion / planeExplosion /
   engineExplode / blast / meteorIncoming (countdown marks, 4 Hz from `meteors.status()`) / meteorImpact / lightning
   (≥ 1.2 s apart) / chaosEvent / chaos.combo / skytraffic.down / damage.destroyed (size ≥ 14), and owns the ring →

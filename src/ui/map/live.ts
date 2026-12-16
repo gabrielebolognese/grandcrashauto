@@ -202,8 +202,7 @@ class MapEventLog {
         }
       }
     }
-    const x = this.ring[this.i];
-    this.i = (this.i + 1) % RING_N;
+    const x = this.slot();
     x.seq = ++this.seq;
     x.key = e.key ?? '';
     x.kind = e.kind;
@@ -217,6 +216,28 @@ class MapEventLog {
     x.live = true;
     this.version++;
     return x.seq;
+  }
+
+  /**
+   * The entry a new ring takes: a free one, else the oldest of the least important (a city of collapses after a nuke
+   * must not push the nuke's own ring out); persistent marks go last.
+   */
+  private slot(): MapEvent {
+    let best: MapEvent | null = null;
+    let bs = Infinity;
+    for (let k = 0; k < RING_N; k++) {
+      const x = this.ring[(this.i + k) % RING_N];
+      if (!x.live) {
+        this.i = (this.i + k + 1) % RING_N;
+        return x;
+      }
+      const sc = (x.glow ? 1e9 : 0) + rank(x.kind) * 1e6 + x.seq;
+      if (sc < bs) {
+        bs = sc;
+        best = x;
+      }
+    }
+    return best ?? this.ring[0];
   }
 
   /** Remove a persistent mark (the rocket launched, the fire is out). */
@@ -271,7 +292,7 @@ class MapEventLog {
 }
 
 function rank(k: MapEventKind): number {
-  return k === 'nuke' ? 5 : k === 'chain' ? 4 : k === 'meteor' ? 3 : k === 'crash' ? 2 : k === 'blast' ? 1 : 0;
+  return k === 'nuke' ? 5 : k === 'chain' ? 4 : k === 'meteor' || k === 'chaos' ? 3 : k === 'crash' ? 2 : k === 'blast' ? 1 : 0;
 }
 
 /** The world's chaos as the map sees it (fed by the map feature from the game's events; owners may push their own). */

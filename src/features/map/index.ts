@@ -84,6 +84,7 @@ class MapFeature implements FeatureSystem, MapApi {
   /** A ring was tapped: the cut runs once the map is closed and input is live again (real seconds to wait). */
   private pendingCut: { ax: number; az: number; r: number; wait: number; label: string } | null = null;
   private lastBolt = -1e9;
+  private lastCollapse = -1e9;
   private incomingT = 0;
   private incoming = new Set<number>();
 
@@ -218,7 +219,11 @@ class MapFeature implements FeatureSystem, MapApi {
     on('damage.destroyed', (e) => {
       const p = posOf(e);
       const size = Number((e as { size?: unknown }).size);
-      if (p && size >= 14) add('collapse', p, size);
+      const t = performance.now();
+      // a nuke flattens a whole district at once: ≤ 3 collapse rings a second
+      if (!p || size < 14 || t - this.lastCollapse < 320) return;
+      this.lastCollapse = t;
+      add('collapse', p, size);
     });
     on('carReset', () => {
       /* rings stay: the map is about the world, not your car */

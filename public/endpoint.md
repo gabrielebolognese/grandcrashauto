@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 142 · 2026-12-16
+Endpoint version: 143 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2234,6 +2234,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v143 · 2026-12-16:** On the live map, a nuke's or meteor's ring is no longer pushed out by the hundreds of collapsing buildings after it: the map keeps the big moments and thins out the small ones (N, then nuke anything).
 
 - **v142 · 2026-12-16:** Every frame over 33 ms is now recorded with its culprit (shader compile, GC, physics, upload or the system / feature): run 'perf hitches', or 'perf show' for red ticks. Boot shader warm-up fixed for the High preset, plane shaders no longer thrown away after 20 s, and first-time spawns / Become compile in the background instead of freezing the frame.
 
