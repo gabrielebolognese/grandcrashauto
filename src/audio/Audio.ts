@@ -485,6 +485,32 @@ export class Audio implements IAudio {
         tone('triangle', 1320, 1320, 0.7, 0.25, t + 0.09);
       }
     });
+    // T4 hook (B17): bone wastes — a rib rings like a deep bell (pitch by its length, inharmonic partials, distance-
+    // delayed and faded), a bone cracks, a skeleton groans as its spine gives way
+    ev.on('bones.sfx', (e) => {
+      if (e.kind === 'groan') return this.later(e.position, (p, d) => this.sfx?.thunder(p, 0.9, d), CONFIG.audio.farMaxDistance * 2);
+      if (e.kind === 'crack') return this.later(e.position, (p) => this.live()?.bang(p, 4 + 6 * e.gain), CONFIG.audio.farMaxDistance);
+      this.later(e.position, (_p, d) => {
+        const ac = this.ac;
+        const bus = this.mixer?.buses.ambience.input;
+        if (!ac || !bus) return;
+        const g0 = e.gain * Math.max(0, 1 - d / 3500) * 0.5;
+        if (g0 < 0.01) return;
+        const t = ac.currentTime + 0.01;
+        for (const [ratio, amp, dur] of [[1, 1, 5.5], [2.76, 0.45, 2.6], [5.4, 0.2, 1.2], [8.9, 0.08, 0.35]] as const) {
+          const o = ac.createOscillator();
+          const g = ac.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(e.freq * ratio, t);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(Math.max(0.0002, g0 * amp), t + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          o.connect(g).connect(bus);
+          o.start(t);
+          o.stop(t + dur + 0.05);
+        }
+      }, 3500);
+    });
     // T6 hook (D02): destructible cities — a rolling rumble as a tower starts down, a debris thud per crushed floor,
     // a layered boom when it hits the ground (distance-delayed; F11 may take them over)
     ev.on('citydamage.collapse', (e) => {

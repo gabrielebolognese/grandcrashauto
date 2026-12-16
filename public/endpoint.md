@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 607 · 2026-12-17
+Endpoint version: 608 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1028,6 +1028,60 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
   the falling deck into the gorge).
 - *Arena collapse:* `titans arena inside; wait 2; titans arena break 6; wait 10`.
 - *Gate across the road:* `titans gate go; wait 2; titans gate break; wait 9` (the halves land on the road ahead).
+
+### B17 · Bone wastes
+
+**Bone wastes.** Ring 3, north-east: a grey-orange desert of ash dunes and cracked pans under a dim orange sky, with
+the bones of beasts that never existed lying across it. Rib cages a kilometre tall: slalom them, ring them, bring them
+down. `ribs go air viper speed 190`, `skeleton collapse nearest`.
+
+- **Where:** `biome go bones [agl N]` or `bones go [agl N] [car|viper|jet]` (the nearest bone wastes' centre). Places →
+  Bone wastes · The Rib Cathedral / Skull Arena / The Spine Bridge (listed once you are within ~10 km of them).
+- **The land:** ash dunes 10–40 m lined up across one seeded wind (dark ripples), rusty ground, pale cracked pans
+  (polygon cracks, 2 m steps) holding black tar pits, black basalt mesas (80 m terraces), dry gullies, a dead grey sea
+  here and there. Scatter: loose vertebrae 1–8 m, small rib cages breaking out of the ash, horned skulls, whole small
+  skeletons on the pans, dead thorn trees (they burn), basalt boulders, half-buried horns; fossil dig camps (crane,
+  tents, a humming generator lit at night). Everything bone shatters. Sky: dim orange, a big pale sun at half strength,
+  ash falling, few stars. At night the giant bones glow a cold mineral green along their veins.
+- **The skeletons** (one per 5 km cell, the species per cell; drawn far on the horizon by W04, for real within ~4 km):
+  - *Leviathan*: a serpent spine 3–6 km long (90 vertebrae) arching over the dunes like broken bridges, rib pairs
+    150–600 m on the arches, a 270 m serpent skull on the sand.
+  - *Titanbeast*: a collapsed quadruped, its rib cage 600–1,200 m tall on femur pillars (the tallest one in reach is
+    **The Rib Cathedral**), the spine broken in the middle (two vertebrae lie below the gap), a 450 m skull half sunk
+    in the ash, two tusks arching 800 m forward over the ground.
+  - *Skywing*: wing bones spread 2–4 km wide, half sunk, a long neck and a beaked skull.
+- **Rib bells:** every rib you clip, ram or shoot rings a deep bell (the longer the bone, the lower the note), once per
+  rib per 0.5 s, with a puff of bone dust. Bones have HP (ribs 30,000, vertebrae 60,000, skull 200,000, hits × 40):
+  a jet crashing into a rib shatters it, a car at 100 km/h shatters a rib, rockets take a few.
+- **The collapse:** shatter 3 ribs around one stretch of spine, break a vertebra or a leg, or use
+  `skeleton collapse nearest`, and the skeleton slumps: the spine gives way **vertebra by vertebra** in a rolling chain
+  (0.15–0.4 s apart, up to 40, stopping at the legs / where it rests on the ground), each vertebra falling hundreds of
+  metres onto the dunes, the ribs folding in, a wave of dust and ash rising behind, a boom and a crush where each one
+  lands (cars under it are crushed), the camera shaking near it. A Titanbeast back drops ~17 vertebrae, a Leviathan
+  arch ~25. Fallen bones stay down until a world restore (`bones restore` near you); a slumped skeleton leaves the
+  skyline.
+- **The Spine Bridge** (`spine go car` / `spine go air`): a 1.5 km vertebra chain with a road deck on top (bleached
+  concrete, bone-white kerbs) across a 1 km gorge 230 m deep, rib pairs hanging into the void. Drivable end to end.
+  `skeleton collapse nearest` (or blowing a vertebra) drops it into the gorge joint by joint, deck and all.
+- **Tar pits** (`tarpit go`, in the cracked pans, 40–160 m across): glossy black tar with bubbles swelling and
+  popping, fossils that surface and sink again. Stop your car in one and it sinks: heavy drag, then after ~3 s the pit
+  swallows you (reset). A blast in a pit sets it on fire (black smoke column); a big one (a tanker, `tarpit erupt`)
+  makes it erupt in a geyser of burning tar. `tarpit ignite` / `tarpit erupt`.
+- **Ash plumes:** a medium or bigger blast on the ash dunes throws a grey plume 300–600 m high that hangs for minutes
+  and drifts down the dune wind; a car within ~40 m gets buried in an ash slump. `bones plume` = a huge blast 80 m east
+  of you.
+- **Commands:** `bones status|go|collapse|plume|restore|list`, `ribs go [air] [agl N] [viper|jet|car] [speed S]`,
+  `spine go [car|air]`, `skeleton collapse [nearest] | list | go [leviathan|titanbeast|skywing] [ground]`,
+  `tarpit [go|ignite|erupt]`, `bones skull` (the Skull Arena: on the ground behind the Titanbeast skull, facing its open
+  back). Target words for `fly … target …` / `target`: `ribs` (a homing plane flies through the cage at 45 % of its
+  height), `skull`, `spine bridge`, `tar`. God menu → Chaos → Bone wastes (collapse, Rib Cathedral, Spine Bridge, tar
+  eruption). `gca.json().features.bones` = { near, skeletons, chains, fallen, pits, plumes }; `world.biome` reads
+  `bones` inside.
+- **Filmable scenes:**
+  - *Rib slalom:* `time 18:00; ribs go air; fly viper agl 300 speed 210 target ribs in 6; wait 15`.
+  - *Spine collapse:* `time 18:30; ribs go air viper speed 120; wait 4; skeleton collapse nearest; cam director; wait 30`.
+  - *Bridge drop:* `spine go car; wait 3; skeleton collapse nearest; wait 20`.
+  - *Tar eruption:* `tarpit go; wait 2; tarpit erupt; wait 10`.
 
 ### B23 · Neon realm
 
@@ -7896,6 +7950,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v608 · 2026-12-17:** B17 Bone wastes: a grey-orange ash desert under an orange sky with giant skeletons (serpent spines, kilometre-tall rib cages, winged ones) whose ribs ring like bells and whose spines collapse vertebra by vertebra; tar pits that swallow cars, ash plumes, the drivable Spine Bridge and the Skull Arena. Try: ribs go air viper speed 190; skeleton collapse nearest (or God menu → Chaos → Bone wastes).
 
 - **v607 · 2026-12-17:** R06: police cars steer within their tyres' grip at speed, so they stay on your tail at 200+ km/h instead of spinning out. Try: wanted 3 on a highway.
 

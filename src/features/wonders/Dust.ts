@@ -11,7 +11,7 @@ import { WONDER_UNIFORMS } from './material';
  * hazed with the same giant-scale haze. LOCAL positions; the mesh is `noOriginShift` and the data is shifted here.
  */
 
-const CAP = 256;
+const CAP_DEFAULT = 256;
 
 const VERT = /* glsl */ `
 attribute vec4 aP; // centre (local), size
@@ -92,36 +92,65 @@ export class WonderDust {
   private mat: THREE.ShaderMaterial | null = null;
   private aP: THREE.InstancedBufferAttribute | null = null;
   private aQ: THREE.InstancedBufferAttribute | null = null;
+  /** B17: pool size + dust colour (sRGB) per owner (wonders: 256 sandy puffs; bone wastes: ash plumes). */
+  private readonly CAP: number;
   // simulation (SoA)
-  private px = new Float32Array(CAP);
-  private py = new Float32Array(CAP);
-  private pz = new Float32Array(CAP);
-  private vx = new Float32Array(CAP);
-  private vy = new Float32Array(CAP);
-  private vz = new Float32Array(CAP);
-  private size = new Float32Array(CAP);
-  private grow = new Float32Array(CAP);
-  private age = new Float32Array(CAP);
-  private life = new Float32Array(CAP);
-  private peak = new Float32Array(CAP);
-  private seed = new Float32Array(CAP);
-  private rot = new Float32Array(CAP);
-  private spin = new Float32Array(CAP);
-  private dark = new Float32Array(CAP);
-  private drag = new Float32Array(CAP);
+  private px: Float32Array;
+  private py: Float32Array;
+  private pz: Float32Array;
+  private vx: Float32Array;
+  private vy: Float32Array;
+  private vz: Float32Array;
+  private size: Float32Array;
+  private grow: Float32Array;
+  private age: Float32Array;
+  private life: Float32Array;
+  private peak: Float32Array;
+  private seed: Float32Array;
+  private rot: Float32Array;
+  private spin: Float32Array;
+  private dark: Float32Array;
+  private drag: Float32Array;
+  /** B17: per-puff buoyancy (m/s², default 0.8: warm dust keeps rising a little; plumes that hang use ~0). */
+  private lift: Float32Array;
+  /** B17: a steady drift added to every puff (m/s, LOCAL x / z): ash plumes ride the wind. */
+  readonly wind = { x: 0, z: 0 };
   private n = 0;
   private uSunView = { value: new THREE.Vector3(0, 1, 0) };
   private uDust = { value: new THREE.Color(0xc4b29a) };
   private offs: (() => void)[] = [];
 
-  constructor(private ctx: GameContext) {}
+  constructor(
+    private ctx: GameContext,
+    private opts: { cap?: number; color?: number; name?: string } = {},
+  ) {
+    const C = (this.CAP = Math.max(16, opts.cap ?? CAP_DEFAULT));
+    this.px = new Float32Array(C);
+    this.py = new Float32Array(C);
+    this.pz = new Float32Array(C);
+    this.vx = new Float32Array(C);
+    this.vy = new Float32Array(C);
+    this.vz = new Float32Array(C);
+    this.size = new Float32Array(C);
+    this.grow = new Float32Array(C);
+    this.age = new Float32Array(C);
+    this.life = new Float32Array(C);
+    this.peak = new Float32Array(C);
+    this.seed = new Float32Array(C);
+    this.rot = new Float32Array(C);
+    this.spin = new Float32Array(C);
+    this.dark = new Float32Array(C);
+    this.drag = new Float32Array(C);
+    this.lift = new Float32Array(C);
+    if (opts.color !== undefined) this.uDust.value.setHex(opts.color);
+  }
 
   init(): void {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
-    this.aP = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4);
-    this.aQ = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4);
+    this.aP = new THREE.InstancedBufferAttribute(new Float32Array(this.CAP * 4), 4);
+    this.aQ = new THREE.InstancedBufferAttribute(new Float32Array(this.CAP * 4), 4);
     this.aP.setUsage(THREE.DynamicDrawUsage);
     this.aQ.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('aP', this.aP);
@@ -129,7 +158,7 @@ export class WonderDust {
     g.instanceCount = 0;
     const G = GLOBAL_UNIFORMS;
     this.mat = new THREE.ShaderMaterial({
-      name: 'wonders.dust',
+      name: this.opts.name ?? 'wonders.dust',
       vertexShader: VERT,
       fragmentShader: FRAG,
       transparent: true,
@@ -149,7 +178,7 @@ export class WonderDust {
     });
     this.geo = g;
     const m = new THREE.Mesh(g, this.mat);
-    m.name = 'wonders.dust';
+    m.name = this.opts.name ?? 'wonders.dust';
     m.frustumCulled = false;
     m.renderOrder = 3;
     m.userData.noOriginShift = true;
@@ -170,9 +199,9 @@ export class WonderDust {
   }
 
   /** One puff (LOCAL position). Returns false when full. */
-  puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, life: number, alpha: number, dark = 0, drag = 0.25): boolean {
+  puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, life: number, alpha: number, dark = 0, drag = 0.25, lift = 0.8): boolean {
     let i = this.n;
-    if (i >= CAP) {
+    if (i >= this.CAP) {
       // full: recycle the oldest-looking (most faded) slot
       let best = 0, bk = -1;
       for (let k = 0; k < this.n; k++) {
@@ -201,6 +230,7 @@ export class WonderDust {
     this.spin[i] = (Math.random() - 0.5) * 0.06;
     this.dark[i] = dark;
     this.drag[i] = drag;
+    this.lift[i] = lift;
     return true;
   }
 
@@ -255,10 +285,10 @@ export class WonderDust {
       const dr = Math.exp(-this.drag[i] * dt);
       this.vx[i] *= dr;
       this.vz[i] *= dr;
-      this.vy[i] = this.vy[i] * dr + 0.8 * dt; // warm dust keeps rising a little
-      this.px[i] += this.vx[i] * dt;
+      this.vy[i] = this.vy[i] * dr + this.lift[i] * dt; // warm dust keeps rising a little
+      this.px[i] += (this.vx[i] + this.wind.x) * dt;
       this.py[i] += this.vy[i] * dt;
-      this.pz[i] += this.vz[i] * dt;
+      this.pz[i] += (this.vz[i] + this.wind.z) * dt;
       this.size[i] += this.grow[i] * dt;
       this.grow[i] *= Math.exp(-0.06 * dt);
       this.rot[i] += this.spin[i] * dt;
@@ -298,6 +328,7 @@ export class WonderDust {
     this.spin[i] = this.spin[j];
     this.dark[i] = this.dark[j];
     this.drag[i] = this.drag[j];
+    this.lift[i] = this.lift[j];
   }
 
   clear(): void {

@@ -635,6 +635,41 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `apocalypse.here`, command `apocalypse` (aliases armageddon, endoftheworld), agent state, Codex, fragment E08.md.
   - Unverified in a browser (user rule): the Omen shader, the act pacing and the budget numbers on a phone.
 
+- **B17 Bone wastes** — def `src/terrain/biomes/defs/b17-bones.ts` (ash dunes across `duneWind(seed)`, cracked pans
+  `panMask` (2 m terraces), basalt mesas (80 m terraces), dry gullies = W06 `canyon(…, { rivers: false })` (rivers 0,
+  lakes 0, seas 0.3), tar bowls 1.5 m, the Spine Bridge pad + gorge; scatter via new builders
+  `src/terrain/models/builders/{vertebra,ribcage,skull,skeleton}.ts` on the leaf `src/terrain/models/boneGeo.ts`
+  (tube / blob / vertebra / skull with socket holes `skullHole` / `skullSocket`); a dig-camp cluster). Pure kit
+  `src/terrain/bones/kit.ts` (salts 6700+): species layouts (`skeletonLayout(0..2)` + the bridge `3`, MODEL space, +X =
+  head, BoneDef: kind vert / arc (Bézier P0..P3, P0 = attachment) / long / skull / deck, `on` = what it hangs on,
+  `anchor`, `grounded`, `holds` = the vertebra a leg holds), `bonesFarModel(species, band)` (W04 mid / far models),
+  `speciesOfCell` (one species per W04 5 km cell: the three rules' `accept` agree), Spine Bridge lattice
+  (`bridgeCell/bridgeNear/bridgeGround`, 14 km cells), tar pits (`tarAt/tarPitsInRect`, 640 m cells, pans only).
+  - W04 rules: leviathan replaces ribGiant in place (non-late), titanbeast + skywing are `late` (no other biome's ids
+    shift; W05 landmark ids DO shift by 2, accepted like B14). `collider/breaks: 'none'`, `proxyHide` = `BONES_PROXY`
+    (W04 draws only beyond it), `ruinable: true` + a 1-line **T4 hook in T3's Giants.ts `markRuin`** (non-extra
+    ruinable sites can be marked ruins: a slumped skeleton leaves the skyline).
+  - Live `src/features/biome-bones/` (feature `bones`, postVehicle order 6): `skeletons.ts` (sites from
+    `giants.near()` (yaw = W04's hash from the id, scale = height / layout height) + accepted bridges, one sliced build
+    at a time ('bones' task), ≤ 120 capsules within 1.5 km over all skeletons (refresh 0.4 s), ONE D01 handle per
+    skeleton (box bound, hp ∞, noTarget, NO collider binding: hits resolved per bone by capsule distance, × `hitMul` 40),
+    rib bells, chains (`startChain` → `fallVert` → neighbours by spine order |Δi| = 1 queued 0.15–0.4 s, stop at
+    anchors / grounded, ≤ 40), slump (3 ribs lost within ±2 vertebrae), legs (`checkAnchor`), landings (dust, boom via
+    `wonders.sfx`, D01 crush skipping our own handle, shake), ruin at 15 vertebrae down, `wrecked` persistence per
+    site key, the Skull Arena hulks (6 D01 debris boxes)); `skeleton.ts` NearSkeleton (ONE BatchedMesh: shared vertebra
+    + skull geometries, a unique tube per arc / long bone / deck slab, rel frame = world axes around the base; drape:
+    spine offsets smoothed ±3, rib tips / feet sunk 16–22 m into the real ground; anims: drop / fold (about the end in
+    the ground, top swings where it leans = ribs fold in) / ride (bridge decks + ribs follow their vertebra); colliders
+    capsule / cuboid (decks, socket plates) / trimesh (the hollow Titanbeast skull = arena)); `tar.ts` (disc InstancedMesh
+    + bubble shader, fossils, car drag + swallow → requestReset, fires / geyser on `blast`); `plumes.ts` (ash plumes in
+    the shared WonderDust (cap / colour / `lift` / `wind` added to src/features/wonders/Dust.ts), ash slump = D01
+    rubble pile); `material.ts` (bone detail + FAR_SQUASH + haze + night phosphor `BONE_UNIFORMS`).
+  - **T4 hook in T8's Audio.ts** (`bones.sfx`: bell = 4 sine partials 1 / 2.76 / 5.4 / 8.9, crack, groan).
+  - Commands `bones`, `ribs go [air]`, `spine go [car|air]`, `skeleton collapse|list|go`, `tarpit [go|ignite|erupt]`;
+    places bones.cathedral / skullArena / spineBridge; target words ribs / skull / spine bridge / tar; aim provider
+    (cage at 45 % height); god items Chaos → Bone wastes; Codex B17; fragment B17.md; `?bonestest`.
+  - Unverified in a browser (user rule): every bit of it (layout proportions, drape, the arena trimesh, bubble shader).
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -690,7 +725,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - E05: when B04 lands (alpine def, `biome-alpine/avalanche.ts`, cable cars): its cable-car cables could snap on a
   `slide` event (B04 hook, optional); TRY IT could teleport to its pass road. F11 should replace the re-triggered
   `meteors.sfx` roar of slides with a proper rumble loop. E04: `eruption.tsunami()` already prefers `tsunami.spawn`.
-- B17 / B19 / B26 defs carry W04's giant rules since W04-b (`giants: [GIANT_RULES.ribGiant | monolith | neonTitan]`,
+- B19 / B26 defs carry W04's giant rules since W04-b (`giants: [GIANT_RULES.monolith | neonTitan]`; B17 now has its own three skeleton rules,
   src/terrain/giants/models.ts): when building those biomes, keep them, replace them with own rules, or set
   `giants: []` (the B16 pattern) if the biome draws its own giants. W04 does fell / dominoes / shatter / D01 /
   colliders for rule giants; `registerGiantModel(key, model)` adds a model; `giantCandidates(biomeKey, minX, minZ,

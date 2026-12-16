@@ -999,7 +999,8 @@ export class Giants implements GiantsApi {
     let best: Site | null = null;
     let bd = within;
     for (const s of this.sites.values()) {
-      if (!s.ref.extra || s.state !== 'standing' || s.ref.rule.proxyHide === undefined) continue;
+      // T4 hook (B17): skeleton rules (`ruinable`) are proxies too: a collapsed skeleton leaves the skyline
+      if ((!s.ref.extra && !s.ref.rule.ruinable) || s.state !== 'standing' || s.ref.rule.proxyHide === undefined) continue;
       const d = len2(s.ax - ax, s.az - az);
       if (d < bd) {
         bd = d;
