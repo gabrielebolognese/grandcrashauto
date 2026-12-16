@@ -3,7 +3,7 @@ import type { PlanePartKind, PlaneTypeId, PlaneBreakModes, PlaneCabin } from '..
 import { CONFIG } from '../../config';
 import { GeoBuilder, PAINT, METAL, MATTE, DARK, VAR, type RGB, rgb, v3, mix } from './builder';
 import { getDesign, type Design, type WingDef, type FanDef, type PropDef, type JetDef, type FinDef } from './designs';
-import { buildJetNozzle, buildIntake, buildSpinePanel, buildRail, buildHook, buildStore } from './jetparts';
+import { buildJetNozzle, buildIntake, buildSpinePanel, buildRail, buildHook, buildStore, buildBayDoor } from './jetparts';
 import { loftFuselage, fuselageLines, closeTail, profileAt, fusPoint, type FusProfile } from './fuselage';
 import { buildSurface, stationAt, type WingStation, type TEPiece, type HingeInfo } from './surfaces';
 import { buildNacelle, buildPylon, buildPropeller } from './engines';
@@ -20,7 +20,7 @@ import { atlasRegion } from './atlas';
  * joints and break modes. Root space = design space − centre of mass.
  */
 
-export type SurfRole = 'aileron' | 'elevator' | 'rudder' | 'flap' | 'gear' | 'fan' | 'prop' | 'ruddervator' | 'speedbrake' | 'hook';
+export type SurfRole = 'aileron' | 'elevator' | 'rudder' | 'flap' | 'gear' | 'fan' | 'prop' | 'ruddervator' | 'speedbrake' | 'hook' | 'bay';
 
 export interface SurfRec {
   id: number;
@@ -537,6 +537,16 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
         const tip = lastSeg[`wing${sx > 0 ? 'L' : 'R'}`];
         for (let l = 0; l < 3; l++) buildRail(part(tip, 'wing').lod[l], sx * X.rails.x, X.rails.y, X.rails.z0, X.rails.z1, D.colors.wingTop);
       }
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------- P06 bomb-bay doors
+  if (D.bay) {
+    for (const side of [1, -1]) {
+      const id = nextSurf;
+      let hinge: { pivot: THREE.Vector3; axis: THREE.Vector3 } | null = null;
+      for (let l = 0; l < 2; l++) hinge = buildBayDoor(part('fuselageCenter', 'fuselage').lod[l], P, D.bay, D.colors.belly, id, side, l as 0 | 1);
+      if (hinge) allocSurf('bay', side, hinge.pivot, hinge.axis, 1.45);
     }
   }
 

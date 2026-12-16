@@ -138,6 +138,9 @@ export interface Design {
   vtail?: boolean;
   intakes?: IntakeDef[];
   jet?: JetExtras;
+  /** P06: a belly bomb bay on fuselageCenter: two clamshell doors (SurfRole 'bay', hinged at their outer edges),
+   * z range + half-angle from the keel (θ = π is the bottom), and a dark well painted under them. */
+  bay?: { z0: number; z1: number; theta: number };
   fairing?: { z0: number; z1: number; w: number; yTop: number; yBot: number };
   engines: (FanDef | PropDef | JetDef)[];
   gear: GearDef[];
@@ -844,12 +847,111 @@ function wraithDesign(): Design {
   };
 }
 
+// ================================================================================================ P06 Stormcrow B-12
+const B = {
+  slate: rgb(0x4b5261),
+  slateDk: rgb(0x3a3f4b),
+  slateLt: rgb(0x5d6574),
+  lilac: rgb(0xb8a6e8),
+  lilacDk: rgb(0x9d8bd2),
+  butter: rgb(0xffe39a),
+  coral: rgb(0xff7a6b),
+  metal: rgb(0x6a6e76),
+  well: rgb(0x23242a),
+};
+
+function bomberDesign(): Design {
+  const profile: FusProfile = {
+    zTail: -23,
+    zNose: 23,
+    w: curve([[-23, 0.3], [-22, 0.62], [-19.5, 1.22], [-16, 1.86], [-12, 2.25], [-8, 2.35], [14, 2.35], [16.5, 2.2], [18.5, 1.95], [20.3, 1.6], [21.6, 1.15], [22.5, 0.65], [23, 0]]),
+    yTop: curve([[-23, 1.4], [-20, 1.75], [-16, 2.1], [-12, 2.35], [-8, 2.45], [13, 2.45], [14.6, 2.62], [15.8, 2.7], [17.0, 2.55], [17.8, 2.2], [18.6, 1.75], [19.6, 1.45], [21, 1.2], [22.2, 0.75], [23, 0.0]]),
+    yBot: curve([[-23, 1.0], [-21, 0.4], [-18, -0.6], [-14, -1.7], [-10, -2.25], [-7, -2.35], [15, -2.35], [17.5, -2.15], [19.5, -1.75], [21, -1.25], [22.2, -0.7], [23, 0.0]]),
+    n: curve([[-23, 2.0], [0, 2.1], [23, 2.0]]),
+  };
+  const bay = { z0: -4.6, z1: 6.6, theta: 0.62 };
+  const rects: FusRect[] = [
+    // glazed bombardier nose (the whole lower nose) + stepped cockpit glazing
+    { z0: 20.1, z1: 23, t0: 0.42, t1: Math.PI, kind: 'glass' },
+    { z0: 17.05, z1: 18.45, t0: 0, t1: 0.95, kind: 'glass' },
+    { z0: 15.5, z1: 16.95, t0: 0.6, t1: 1.05, kind: 'glass' },
+    { z0: 18.45, z1: 20.1, t0: 0, t1: 0.42, kind: 'paint', color: B.slateDk, mat: { r: 0.85, m: 0 } },
+    // the bomb-bay well (seen when the clamshell doors swing open)
+    { z0: bay.z0, z1: bay.z1, t0: Math.PI - bay.theta - 0.02, t1: Math.PI, kind: 'paint', color: B.well, mat: { r: 0.9, m: 0 } },
+  ];
+  const liv: FusLivery = { bounds: [() => -0.62, () => -0.8], colors: [B.slate, B.butter, B.lilac], rects };
+  const le = (x: number) => 6.5 - 0.62 * x;
+  return {
+    type: 'bomber', name: 'Stormcrow B-12', livery: 'Stormcrow B-12', description: 'Four-engine heavy bomber',
+    length: 46, span: 52, height: 12.5,
+    profile, liv,
+    cuts: [20.1, 14.0, 7.5, -6.5, -15.5],
+    ring: [48, 20, 10], step: [0.7, 2.0, 6],
+    win: null,
+    wing: {
+      x0: 1.5, x1: 26,
+      le: (x) => le(x),
+      chord: plin([[0, 9.5], [9, 6.0], [26, 2.4]]),
+      y: (x) => 1.75 - 0.04 * x,
+      thick: plin([[0, 0.13], [9, 0.11], [26, 0.09]]),
+      camber: 0.02,
+      breaks: [9.5, 19],
+      extraX: [9],
+      flaps: [{ x0: 2.6, x1: 9.3, uh: 0.72 }, { x0: 9.7, x1: 18.8, uh: 0.74 }],
+      aileron: { x0: 19.3, x1: 25, uh: 0.75 },
+      tipColor: B.coral,
+    },
+    tailplane: {
+      x0: 0.5, x1: 9.5,
+      le: plin([[0, -15.8], [9.5, -15.8 - 9.5 * 0.65]]),
+      chord: plin([[0, 5.2], [9.5, 1.8]]),
+      y: plin([[0, 0.9], [9.5, 1.5]]),
+      thick: plin([[0, 0.11], [9.5, 0.09]]),
+      camber: 0,
+      breaks: [],
+      flaps: [],
+      aileron: { x0: 1.2, x1: 9.0, uh: 0.7 },
+      tipColor: B.coral,
+    },
+    fin: { y0: 2.2, y1: 11.5, le: plin([[2.2, -13.6], [11.5, -13.6 - 9.3 * 0.8]]), chord: plin([[2.2, 7.4], [11.5, 2.6]]), thick: 0.11, rudder: { y0: 3.2, y1: 11.2, uh: 0.68 } },
+    tTail: false,
+    bay,
+    engines: [
+      { kind: 'fan', front: v3(15.5, -0.47, le(15.5) + 2.6), length: 4.8, rMax: 1.0, rLip: 0.9, rFan: 0.8, blades: 22, mount: 'wingL2', pylon: 'wing', pylonTop: 0.92, pylonBack: le(15.5) - 2.6 },
+      { kind: 'fan', front: v3(7.5, -0.3, le(7.5) + 2.8), length: 5.0, rMax: 1.05, rLip: 0.95, rFan: 0.85, blades: 22, mount: 'wingL1', pylon: 'wing', pylonTop: 1.1, pylonBack: le(7.5) - 2.8 },
+      { kind: 'fan', front: v3(-7.5, -0.3, le(7.5) + 2.8), length: 5.0, rMax: 1.05, rLip: 0.95, rFan: 0.85, blades: 22, mount: 'wingR1', pylon: 'wing', pylonTop: 1.1, pylonBack: le(7.5) - 2.8 },
+      { kind: 'fan', front: v3(-15.5, -0.47, le(15.5) + 2.6), length: 4.8, rMax: 1.0, rLip: 0.9, rFan: 0.8, blades: 22, mount: 'wingR2', pylon: 'wing', pylonTop: 0.92, pylonBack: le(15.5) - 2.6 },
+    ],
+    gear: [
+      { name: 'gearNose', mount: 'cockpit', top: v3(0, -2.0, 16.5), wheel: v3(0, -4.4, 16.5), wheelR: 0.55, wheelW: 0.3, layout: 'twin', track: 0.6, strutR: 0.14, steerable: true, retractAxis: v3(-1, 0, 0), retractAngle: 1.62, door: B.slate },
+      { name: 'gearL', mount: 'fuselageCenter', top: v3(2.2, -1.6, -5.4), wheel: v3(2.9, -4.35, -5.4), wheelR: 0.62, wheelW: 0.38, layout: 'bogie', track: 1.0, axleSpacing: 1.4, strutR: 0.2, steerable: false, retractAxis: v3(0, 0, -1), retractAngle: 1.6, door: B.lilac },
+      { name: 'gearR', mount: 'fuselageCenter', top: v3(-2.2, -1.6, -5.4), wheel: v3(-2.9, -4.35, -5.4), wheelR: 0.62, wheelW: 0.38, layout: 'bogie', track: 1.0, axleSpacing: 1.4, strutR: 0.2, steerable: false, retractAxis: v3(0, 0, 1), retractAngle: 1.6, door: B.lilac },
+    ],
+    colors: {
+      wingTop: B.slate, wingBottom: B.lilac, wingLE: B.slateLt, flap: B.slate, tail: B.slate, nacelle: B.slateDk, nacelleLip: B.butter,
+      pylon: B.slate, gearDoor: B.lilac, belly: B.lilac, tailEnd: B.metal, interior: jetInterior,
+    },
+    weights: {
+      nose: 1.5, cockpit: 5, fuselageFwd: 9, fuselageCenter: 16, fuselageRear: 9, tailCone: 3, fin: 1.6, tailplaneL: 1.2, tailplaneR: 1.2,
+      wingL1: 9, wingR1: 9, wingL2: 4, wingR2: 4, wingL3: 1.6, wingR3: 1.6, engine1: 3, engine2: 3, engine3: 3, engine4: 3, gearNose: 0.7, gearL: 2.2, gearR: 2.2,
+    },
+    fuelFrac: { fuselageCenter: 0.3, wingL1: 0.25, wingR1: 0.25, wingL2: 0.1, wingR2: 0.1 },
+    cockpit: { eye: v3(0, 1.85, 17.2), dashZ: 17.9, dashTop: 1.6, floorY: 0.6, zFront: 18.6, seatX: 0.6, glass: true, panelW: 1.8 },
+    floorY: 0.5,
+    seatPitch: 1.2,
+    seatsAbreast: [1, 1],
+    lightSize: 0.5,
+    doorL1: 12,
+    ground: -4.97,
+  };
+}
+
 let cache: Record<PlaneTypeId, Design> | null = null;
 export function getDesign(t: PlaneTypeId): Design {
   if (!cache) {
     cache = {
       prop: propDesign(), bizjet: bizjetDesign(), airliner: airlinerDesign(), jumbo: jumboDesign(),
-      viper: viperDesign(), hammerhead: hammerheadDesign(), wraith: wraithDesign(),
+      viper: viperDesign(), hammerhead: hammerheadDesign(), wraith: wraithDesign(), bomber: bomberDesign(),
     };
   }
   return cache[t];

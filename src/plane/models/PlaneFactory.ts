@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext, IPlaneFactory, PlaneModelInfo } from '../../game/contracts';
 import type { PlaneTypeId, PlaneVisual } from '../types';
-import { ALL_PLANE_TYPES, PLANE_TYPES } from '../types';
+import { EVERY_PLANE_TYPE, PLANE_TYPES } from '../types';
 import { buildTemplate, type PlaneTemplate } from './template';
 import { getDesign } from './designs';
 import { PlaneVisualImpl } from './visual';
@@ -78,7 +78,7 @@ export class PlaneFactory implements IPlaneFactory {
    * light glows, instrument face, prop blur disc — so the lead's pre-compile covers every plane program.
    */
   warmup(): void {
-    for (const t of ALL_PLANE_TYPES) {
+    for (const t of EVERY_PLANE_TYPE) {
       try {
         this.template(t);
       } catch (err) {

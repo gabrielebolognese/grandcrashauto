@@ -201,6 +201,65 @@ export function buildSpinePanel(b: GeoBuilder, P: FusProfile, sb: { z0: number; 
   return { pivot: v3(0, pa.mid + pa.top + off * 0.5, sb.z1), axis: v3(1, 0, 0) };
 }
 
+/**
+ * P06 · one clamshell bomb-bay door (surface id `surf`) on the belly: `side` +1 = the left (+X) door, spanning θ from
+ * π − theta (its hinge, the outer edge) to the keel at π. Axis +Z (left) / −Z (right): a positive angle swings the
+ * inner edge DOWN and out. Skin outside, a dark ribbed inner face (seen open), the inner edge strip. Design space.
+ */
+export function buildBayDoor(b: GeoBuilder, P: FusProfile, bay: { z0: number; z1: number; theta: number }, color: RGB, surf: number, side: number, detail: 0 | 1): { pivot: THREE.Vector3; axis: THREE.Vector3 } {
+  const nz = detail === 0 ? 10 : 4;
+  const nt = detail === 0 ? 4 : 2;
+  const off = 0.02;
+  const grid: THREE.Vector3[][] = [];
+  const norm: THREE.Vector3[][] = [];
+  for (let i = 0; i <= nz; i++) {
+    const z = bay.z0 + ((bay.z1 - bay.z0) * i) / nz;
+    const row: THREE.Vector3[] = [];
+    const nrow: THREE.Vector3[] = [];
+    for (let j = 0; j <= nt; j++) {
+      // left door: θ from the hinge (π − theta) to the keel (π − 0.004); right door mirrored (θ > π)
+      const t = Math.PI - side * (bay.theta - ((bay.theta - 0.004) * j) / nt);
+      const n = fusNormal(P, z, t);
+      row.push(fusPoint(P, z, t).addScaledVector(n, off));
+      nrow.push(n);
+    }
+    grid.push(row);
+    norm.push(nrow);
+  }
+  b.surf = surf;
+  b.set({ color, mat: PAINT });
+  for (let i = 0; i < nz; i++) {
+    for (let j = 0; j < nt; j++) {
+      const a = grid[i][j], c = grid[i][j + 1], d = grid[i + 1][j + 1], e = grid[i + 1][j];
+      b.fquadF(a, c, d, e, norm[i][j]);
+    }
+  }
+  // inner face: dark, with a lighter rib every other row
+  const sh = (p: THREE.Vector3, n: THREE.Vector3) => p.clone().addScaledVector(n, -0.05);
+  for (let i = 0; i < nz; i++) {
+    b.set({ color: i % 2 ? rgb(0x34363d) : rgb(0x2a2b31), mat: MATTE });
+    for (let j = 0; j < nt; j++) {
+      const a = grid[i][j], c = grid[i][j + 1], d = grid[i + 1][j + 1], e = grid[i + 1][j];
+      b.fquadF(sh(a, norm[i][j]), sh(c, norm[i][j + 1]), sh(d, norm[i + 1][j + 1]), sh(e, norm[i + 1][j]), norm[i][j].clone().negate());
+    }
+  }
+  // inner edge strip (the keel side) + both ends
+  b.set({ color: rgb(0x3b3e44), mat: METAL });
+  for (let i = 0; i < nz; i++) {
+    const a = grid[i][nt], c = grid[i + 1][nt];
+    b.fquadF(a, c, sh(c, norm[i + 1][nt]), sh(a, norm[i][nt]), v3(-side, 0, 0));
+  }
+  for (const i of [0, nz]) {
+    for (let j = 0; j < nt; j++) {
+      const a = grid[i][j], c = grid[i][j + 1];
+      b.fquadF(a, c, sh(c, norm[i][j + 1]), sh(a, norm[i][j]), v3(0, 0, i === 0 ? -1 : 1));
+    }
+  }
+  b.surf = 0;
+  const h = fusPoint(P, (bay.z0 + bay.z1) / 2, Math.PI - side * bay.theta);
+  return { pivot: v3(h.x, h.y, 0), axis: v3(0, 0, side) };
+}
+
 /** Wingtip launch rail (Viper): a slim box with a dark slot, along z at |x|. */
 export function buildRail(b: GeoBuilder, x: number, y: number, z0: number, z1: number, color: RGB): void {
   const zc = (z0 + z1) / 2;

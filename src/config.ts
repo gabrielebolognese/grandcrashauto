@@ -1462,6 +1462,8 @@ export const CONFIG = {
       viper: { ref: 18, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.55, whine: 0.07, whineHz: 6400, fanHz: 1250, fan: 0.05, rumble: 0.34 },
       hammerhead: { ref: 22, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.6, whine: 0.055, whineHz: 5200, fanHz: 980, fan: 0.06, rumble: 0.42 },
       wraith: { ref: 20, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.5, whine: 0.08, whineHz: 7200, fanHz: 1400, fan: 0.04, rumble: 0.36 },
+      // T7 hook (P06): the Stormcrow bomber (deep four-engine drone)
+      bomber: { ref: 32, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.5, whine: 0.035, whineHz: 2600, fanHz: 380, fan: 0.1, rumble: 0.5 },
       windLevel: 0.3,
       windFullKmh: 750,
       fireLevel: 0.42,
@@ -1598,6 +1600,19 @@ export const CONFIG = {
       pitchRateDeg: 5, gammaK: 0.45, bankK: 0.7, pitchRateK: 2.5, rollRateK: 2.2,
       rotatePitchDeg: 8, rotateRateDeg: 3.5, brakeDecel: 3, steerDeg: 55, suspension: [0.7, 0.3, 1.1], turbulence: 0.25,
     },
+    // ── P06 Stormcrow B-12 heavy bomber (AI_PLANE_TYPES: called runs + Become; never parked). bay: X01 def, count,
+    // reload when Become-played, door open time (s), 'bay' part damage × on bay hits with the doors open.
+    bomber: {
+      mass: 120000, rotationKmh: 270, stallKmh: 230, topKmh: 950, takeoffRollM: 1600, takeoffS: 26, engines: 4, fuelKg: 40000, explosionRadius: 60, glideRatio: 14,
+      cruiseKmh: 780, wingArea: 370, span: 52, oswald: 0.8, cl0: 0.25, clAlpha: 5.0, stallDeg: 15.5, cd0: 0.015, cm0: -0.04,
+      incidenceDeg: 2, dihedralDeg: 3, wingAcFrac: 0.08, tailVolume: 0.75, finVolume: 0.08, munkPitch: 0.25, munkYaw: 0.07,
+      flapCL: 0.7, flapCD: 0.03, gearCD: 0.012, retractable: true, flapsUpKmh: 380, flapsLandKmh: 320,
+      thrust: 480000, propV0: 0, thrustLapse: 0.25, waveDrag: 0.2, spoolS: 3.5, idle: 0.06,
+      inertiaScale: [1.1, 1.05, 1.3], pitchAuthority: 1.3, rollRateDeg: 25, yawAccel: 0.4, damping: [0.07, 0.04, 0.06],
+      pitchRateDeg: 6, gammaK: 0.5, bankK: 0.8, pitchRateK: 2.6, rollRateK: 2.6,
+      rotatePitchDeg: 8, rotateRateDeg: 3.5, brakeDecel: 3, steerDeg: 55, suspension: [0.6, 0.3, 1.1], turbulence: 0.25,
+      bay: { def: 'bomb250', count: 60, reloadS: 20, doorS: 0.9, bayHitMul: 2 },
+    },
     // ── P01 fighter jets: every key of `prop` + a `jet` block (FlightModel / PlaneSystem read it via jetCfg()).
     // jet: abMul = afterburner thrust ×, dryTopFrac = share of topKmh the speed push aims at without AB, ceiling m,
     // speedBrakeCd (× wing area), assist bank/pitch limits (0 = off: endless rolls and loops), release capture limit
@@ -1679,14 +1694,14 @@ export const CONFIG = {
   planeModels: {
     instrumentHz: 10, // cockpit instrument canvas redraw rate
     /** Recommended LOD switch distances (m from the camera): [LOD0→1, LOD1→2] — see PlaneVisual.lodForDistance. */
-    lodDistance: { prop: [70, 260], bizjet: [120, 480], airliner: [170, 750], jumbo: [200, 950], viper: [90, 420], hammerhead: [90, 420], wraith: [90, 420] } as Record<'prop' | 'bizjet' | 'airliner' | 'jumbo' | 'viper' | 'hammerhead' | 'wraith', [number, number]>,
+    lodDistance: { prop: [70, 260], bizjet: [120, 480], airliner: [170, 750], jumbo: [200, 950], viper: [90, 420], hammerhead: [90, 420], wraith: [90, 420], bomber: [180, 600] } as Record<'prop' | 'bizjet' | 'airliner' | 'jumbo' | 'viper' | 'hammerhead' | 'wraith' | 'bomber', [number, number]>,
     /** P01: parked jets switch to the merged 1-draw-call LOD beyond this distance (m). */
     parkedJetLod: [40, 90] as [number, number],
   },
 
   // ───────────────────────────── breakup & crashes (owner: src/plane/breakup) ───
   breakup: {
-    maxBodies: { prop: 8, bizjet: 16, airliner: 22, jumbo: 24, viper: 8, hammerhead: 10, wraith: 9 }, // hard cap of wreck bodies per plane (incl. the main body)
+    maxBodies: { prop: 8, bizjet: 16, airliner: 22, jumbo: 24, viper: 8, hammerhead: 10, wraith: 9, bomber: 18 }, // hard cap of wreck bodies per plane (incl. the main body)
     lowQualityBodyScale: 0.75,
     keepMainFrac: 0.6, // the intact body survives a break if the cockpit/main component keeps ≥ this mass fraction
     debrisFrac: 0.012, // over budget: components lighter than this × plane mass become non-colliding debris

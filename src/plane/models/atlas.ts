@@ -46,6 +46,8 @@ const jetRects = {
 };
 
 export function atlasRegion(type: PlaneTypeId, which: 'title' | 'reg' | 'fin'): UVRect {
+  // P06 bomber: no art region of its own (the atlas is full): the plain white strip above the titles (vertex colours)
+  if (type === 'bomber') return toUV({ x: 16, y: 2, w: 400, h: 18 });
   const j = JETS.indexOf(type);
   if (j >= 0) return toUV(which === 'fin' ? jetRects.fin(j) : jetRects.reg(j));
   const k = TYPES.indexOf(type);
@@ -78,6 +80,10 @@ export const TEXT_INFO: Record<PlaneTypeId, { title: string; reg: string; titleF
   hammerhead: {
     title: 'BRIGHTWATER', reg: 'HX-2 21', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '900 30px "Arial Black", "Segoe UI", sans-serif',
     titleColor: '#ffe39a', regColor: '#ffe39a', titleBg: '#7d8fa8', regBg: '#7d8fa8',
+  },
+  bomber: {
+    title: 'STORMCROW', reg: 'B-12', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif',
+    titleColor: '#ffe39a', regColor: '#ffe39a', titleBg: '#4b5261', regBg: '#4b5261',
   },
   wraith: {
     title: 'LUMEN', reg: 'W-9 03', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif',

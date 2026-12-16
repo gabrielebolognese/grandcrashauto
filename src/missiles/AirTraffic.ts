@@ -59,10 +59,10 @@ export interface SkyPlane {
   farImp: boolean;
 }
 
-export const SKY_LABEL: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo 747', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet' };
+export const SKY_LABEL: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo 747', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet', bomber: 'Stormcrow bomber' };
 /** Cruise altitude band (absolute y) and cruise speed (m/s) per type (P04: jets 250 m/s at 6–9 km). */
-export const SKY_ALT: Record<PlaneTypeId, [number, number]> = { prop: [380, 750], bizjet: [1100, 1900], airliner: [1300, 2400], jumbo: [1500, 2600], viper: [6000, 9000], hammerhead: [6000, 8000], wraith: [7000, 9000] };
-export const SKY_SPEED: Record<PlaneTypeId, number> = { prop: 58, bizjet: 165, airliner: 150, jumbo: 160, viper: 250, hammerhead: 240, wraith: 260 };
+export const SKY_ALT: Record<PlaneTypeId, [number, number]> = { prop: [380, 750], bizjet: [1100, 1900], airliner: [1300, 2400], jumbo: [1500, 2600], viper: [6000, 9000], hammerhead: [6000, 8000], wraith: [7000, 9000], bomber: [900, 3000] };
+export const SKY_SPEED: Record<PlaneTypeId, number> = { prop: 58, bizjet: 165, airliner: 150, jumbo: 160, viper: 250, hammerhead: 240, wraith: 260, bomber: 200 };
 
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -72,6 +72,32 @@ const _w = new THREE.Vector3();
 const _ft: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
 const _rr: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
 const ZERO_V: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+
+/**
+ * P06 · one kinematic flight step for route controllers (`skyTraffic.control`): turn at `turn` rad/s (+ = left, toward
+ * +X), hold `alt` (absolute y) climbing / sinking at most `climbMax` m/s, fly `speed` m/s. Banks into the turn like
+ * AirTraffic's own steering (`bankExtra` rad added on top: a bank-away), noses up / down with the climb. Writes the
+ * body's rotation + velocity and the SkyPlane's yaw / speed / bank / vel. No allocation.
+ */
+export function kinematicStep(p: SkyPlane, b: RAPIER_T.RigidBody, turn: number, alt: number, speed: number, dt: number, climbMax = 8, bankExtra = 0): void {
+  const t = b.translation(_kt);
+  p.yaw += turn * dt;
+  p.turn = turn;
+  const vy = THREE.MathUtils.clamp((alt - t.y) * 0.4, -climbMax, climbMax);
+  const bankT = -Math.atan((turn * speed) / 9.81) + bankExtra;
+  p.bank += (bankT - p.bank) * Math.min(1, dt * 1.2);
+  const pitch = Math.asin(THREE.MathUtils.clamp(vy / Math.max(30, speed), -0.3, 0.3));
+  _ke.set(-pitch, p.yaw, p.bank);
+  _kq.setFromEuler(_ke);
+  b.setRotation(_kq, true);
+  b.setAngvel(ZERO_V, true);
+  p.speed = speed;
+  p.vel.set(Math.sin(p.yaw) * speed, vy, Math.cos(p.yaw) * speed);
+  b.setLinvel(p.vel, true);
+}
+const _kt: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const _kq = new THREE.Quaternion();
+const _ke = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /** Options of AirTraffic.spawnAt. */
 export interface SpawnOpts {

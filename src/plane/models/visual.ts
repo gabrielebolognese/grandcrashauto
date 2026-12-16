@@ -206,7 +206,7 @@ export class PlaneVisualImpl implements PlaneVisual {
   }
 
   // ------------------------------------------------------------------------------------------------ controls
-  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[]; speedBrake?: number; hook?: number }): void {
+  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[]; speedBrake?: number; hook?: number; bay?: number }): void {
     const A = this.mats.uniforms.uSurfA.value;
     const Pv = this.mats.uniforms.uSurfP.value;
     const cl = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -232,6 +232,10 @@ export class PlaneVisualImpl implements PlaneVisual {
           break;
         case 'hook':
           A[s.id].w = cl(c.hook ?? 0, 0, 1) * s.max;
+          break;
+        case 'bay':
+          // P06 clamshell bomb-bay doors (0 shut … 1 open)
+          A[s.id].w = cl(c.bay ?? 0, 0, 1) * s.max;
           break;
         case 'rudder':
           A[s.id].w = rud * s.max;

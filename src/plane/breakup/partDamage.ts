@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
+import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import type { DamageHit, DestructibleHandle } from '../../features/damage/types';
 import type { BlastInfo, PartDamageKind, PartDamageOpts, PlanePartInfo, PlaneTypeId, TrackedPlane, WreckPiece } from '../types';
@@ -19,7 +20,7 @@ import type { BlastInfo, PartDamageKind, PartDamageOpts, PlanePartInfo, PlaneTyp
  * falloff 1 − d/r). O(parts) per hit, no allocations on the hit path.
  */
 
-const TYPE_SIZE: Record<PlaneTypeId, number> = { prop: 0.4, bizjet: 0.7, airliner: 1, jumbo: 1.4, viper: 0.8, hammerhead: 0.8, wraith: 0.8 };
+const TYPE_SIZE: Record<PlaneTypeId, number> = { prop: 0.4, bizjet: 0.7, airliner: 1, jumbo: 1.4, viper: 0.8, hammerhead: 0.8, wraith: 0.8, bomber: 1.2 };
 const R_ENGINE = 1, R_WING = 2, R_TAIL = 3, R_FUSE = 4, R_NOSE = 5, R_OTHER = 6;
 const F_FIRE = 1, F_GONE = 2;
 const ENGINE_FIRE = 0.35;
@@ -247,6 +248,8 @@ export class PartDamage {
     let i = st.index.get(part) ?? -1;
     if (i < 0 && o.at) i = this.nearestPart(st, o.at);
     if (i < 0) i = st.index.get('fuselageCenter') ?? 0;
+    // P06: a hit into an open bomb bay (bombers, doors > half open) counts double on the centre fuselage
+    if ((plane.bayOpen ?? 0) > 0.5 && i === st.index.get('fuselageCenter')) amount *= CONFIG.planes.bomber.bay.bayHitMul;
     const at = o.at ?? this.partCentre(st, i, _a);
     this.apply(st, i, amount, o.kind, at, o.radius ?? 0, o.source ?? '');
   }

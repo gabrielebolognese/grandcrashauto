@@ -12,7 +12,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
  * intact plane (all parts). Units: m, kg, s, N.
  */
 
-export type PlaneTypeId = 'prop' | 'bizjet' | 'airliner' | 'jumbo' | JetTypeId;
+export type PlaneTypeId = 'prop' | 'bizjet' | 'airliner' | 'jumbo' | JetTypeId | AiPlaneTypeId;
 /** The 4 civil planes (stands, menus and pickers built for part 2 iterate these). */
 export const PLANE_TYPES: readonly PlaneTypeId[] = ['prop', 'bizjet', 'airliner', 'jumbo'];
 /** P01 · the fighter jets (Viper, Hammerhead, Wraith): parked on jet stands, flyable from the first second. */
@@ -21,6 +21,12 @@ export const JET_TYPES: readonly JetTypeId[] = ['viper', 'hammerhead', 'wraith']
 /** Every flyable plane type (civil + jets). */
 export const ALL_PLANE_TYPES: readonly PlaneTypeId[] = [...PLANE_TYPES, ...JET_TYPES];
 export const isJet = (t: PlaneTypeId | null | undefined): t is JetTypeId => t === 'viper' || t === 'hammerhead' || t === 'wraith';
+/** P06 · AI / special planes (the Stormcrow B-12 bomber): never parked, never in civil pickers or ALL_PLANE_TYPES;
+ * built on demand (bomber runs, Become). Records keyed by PlaneTypeId carry a key for them. */
+export type AiPlaneTypeId = 'bomber';
+export const AI_PLANE_TYPES: readonly AiPlaneTypeId[] = ['bomber'];
+/** Every plane type the model factory can build (flyable + AI). */
+export const EVERY_PLANE_TYPE: readonly PlaneTypeId[] = [...ALL_PLANE_TYPES, ...AI_PLANE_TYPES];
 
 /**
  * Canonical part names (a plane uses the subset it has):
@@ -157,7 +163,7 @@ export interface PlaneVisual {
    * Control surfaces / gear / props animation. Values in -1..1 (flaps & gear 0..1). propAngle per engine (rad).
    * Jets (P01): speedBrake 0..1 opens the spine panel, hook 0..1 lowers the tail hook.
    */
-  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[]; speedBrake?: number; hook?: number }): void;
+  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[]; speedBrake?: number; hook?: number; bay?: number }): void;
   /**
    * P01 jets: afterburner flame of engine `index` (1-based). level 0 = off (hidden), 0..1 = how hard it burns (cone
    * 3–9 m, shock diamonds), spool = engine spool 0..1.
@@ -271,6 +277,8 @@ export interface WreckPiece {
  * The breakup system calls the callbacks; the PlaneSystem keeps flying `body` while it is non-null.
  */
 export interface TrackedPlane {
+  /** P06: bomb-bay doors open 0..1 (bombers): hits on fuselageCenter count × CONFIG.planes.bomber.bay.bayHitMul while > 0.5. */
+  bayOpen?: number;
   /** Sky traffic: not the player's — kept through the player's respawns, never the crash camera's focus. */
   persistent?: boolean;
   readonly type: PlaneTypeId;
