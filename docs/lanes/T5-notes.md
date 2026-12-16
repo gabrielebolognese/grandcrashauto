@@ -498,6 +498,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     arrival point); god World → Towns, Chaos → Towns (flood, jumbo landing); Codex S05; events `towns.loaded|unloaded|
     flood`; state `features.towns`; endpoint `public/endpoint/features/S05.md`.
 
+- **ASK-T8 town crowds (C04 crowd areas)**: `TownLayout.crowd` (gen.ts, ABSOLUTE): the square = keyhole polygon
+  (paving inset 1 m minus a 4.6 m ring round the fountain, even-odd), kind plaza, y = paving; ~60 % of shop lots
+  (`shopFronts` recorded in `houseAt`) get a sidewalk strip (street, facing the shop, y = sidewalk top baseY + 0.38,
+  one area per shop so slopes stay right; strip depth 2.5 m: keep `TOWNS.crowds.street` ≥ ~1 or C04's tile centre
+  (TA/2 = sqrt(24/dens)/2 from the curb) lands inside the shop). `TownSystem.setCrowds` registers LOCAL polygons
+  within `TOWNS.crowds.radius` 1300 (low ×0.5, +150 hysteresis), removes on drop. Tower: `npcs.film` on the fall,
+  `npcs.scare(tp, 160)` on the flood. State `towns[].crowdAreas`.
 - **S05-b Towns polish** (same feature `towns` + hooks in my road / traffic / props files):
   - Cross streets are real roads: `TownLayout.streets` (junction station `s` on the route, side, cul-de-sac centre
     ABSOLUTE, y, len); every cross street ends in a cul-de-sac (asphalt bulb r 7.5 + sidewalk ring, own pad + rect;

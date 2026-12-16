@@ -47,6 +47,8 @@ export class Town {
   shown = true;
   gasKey: string | null = null;
   ambientIds: number[] = [];
+  /** ASK-T8: C04 crowd area ids (empty = not registered; [-1] = tried, nothing added). */
+  crowdIds: number[] = [];
   d02Off: (() => void) | null = null;
   tower: TownTower | null = null;
   /** Lots drawn (low quality caps a town's buildings). */
@@ -224,6 +226,9 @@ export class TownSystem implements FeatureSystem {
       else if (d > ph + 60) this.setPhysics(t, false);
       const amb = low ? 300 : TOWNS.ambient;
       this.setAmbient(t, d < amb);
+      const cr = TOWNS.crowds.radius * (low ? 0.5 : 1);
+      if (d < cr) this.setCrowds(t, true);
+      else if (d > cr + 150) this.setCrowds(t, false);
       this.cars.setNear(t, d < 260);
     }
     // pending builds: drop the ones out of range
@@ -427,6 +432,7 @@ export class TownSystem implements FeatureSystem {
       t.dist = Math.max(0, len2(L.cx - f.x, L.cz - f.z) - L.radius * 0.5);
       if (t.dist < TOWNS.physics) this.setPhysics(t, true);
       this.setAmbient(t, t.dist < (ctx.quality.level === 'low' ? 300 : TOWNS.ambient));
+      this.setCrowds(t, t.dist < TOWNS.crowds.radius * (ctx.quality.level === 'low' ? 0.5 : 1));
       this.cars.add(t);
       ctx.events.emit('towns.loaded', { key: s.key, name: s.name });
     } catch (err) {
@@ -790,6 +796,36 @@ export class TownSystem implements FeatureSystem {
     if (!t.ambientIds.length) t.ambientIds.push(-1); // nothing to add: remember we tried
   }
 
+  /** ASK-T8: C04 static crowds on the square and in front of the busy shops (LOCAL shapes; C04 shifts them). */
+  private setCrowds(t: Town, on: boolean): void {
+    const npcs = this.ctx.npcs;
+    if (on === t.crowdIds.length > 0) return;
+    if (!on) {
+      for (const id of t.crowdIds) if (id >= 0) npcs?.removeCrowdArea?.(id);
+      t.crowdIds = [];
+      return;
+    }
+    const C = TOWNS.crowds;
+    const o = this.ctx.origin.offset;
+    if (npcs?.addCrowdArea && t.L.crowd)
+      for (const a of t.L.crowd) {
+        const density = a.kind === 'plaza' ? C.plaza : C.street;
+        if (!(density > 0)) continue;
+        const points: number[] = new Array(a.pts.length);
+        for (let i = 0; i + 1 < a.pts.length; i += 2) {
+          points[i] = a.pts[i] - o.x;
+          points[i + 1] = a.pts[i + 1] - o.z;
+        }
+        try {
+          const id = npcs.addCrowdArea({ shape: { kind: 'polygon', points }, density, kind: a.kind, y: a.y, facing: a.facing });
+          if (id >= 0) t.crowdIds.push(id);
+        } catch (err) {
+          reportError('[towns] crowd area failed', err);
+        }
+      }
+    if (!t.crowdIds.length) t.crowdIds.push(-1); // nothing to add: remember we tried
+  }
+
   drop(t: Town): void {
     const ctx = this.ctx;
     try {
@@ -798,6 +834,7 @@ export class TownSystem implements FeatureSystem {
       this.cars.remove(t);
       this.setPhysics(t, false);
       this.setAmbient(t, false);
+      this.setCrowds(t, false);
       t.d02Off?.();
       t.d02Off = null;
       this.unregisterVoxels(t);

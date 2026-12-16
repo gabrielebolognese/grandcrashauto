@@ -221,6 +221,18 @@ export interface WaterTower {
   sty: number;
 }
 
+/**
+ * ASK-T8 (C04 crowd areas): a busy patch of people for `npcs.addCrowdArea` — the square (plaza: a ring round the
+ * fountain, even-odd keyhole polygon) or a shop front's sidewalk (street: window shoppers facing the shop).
+ * ABSOLUTE x, z pairs; surface y; facing yaw (street: toward the shop).
+ */
+export interface TownCrowd {
+  kind: 'plaza' | 'street';
+  pts: number[];
+  y: number;
+  facing?: number;
+}
+
 export interface TownLayout {
   site: TownSite;
   style: TownStyle;
@@ -253,6 +265,8 @@ export interface TownLayout {
    * leaves the main street's centreline there), side, the cul-de-sac centre (ABSOLUTE x / z), surface y, length (m).
    */
   streets: TownStreet[];
+  /** ASK-T8: crowd areas (square + busy shop fronts) for C04's static crowds. */
+  crowd: TownCrowd[];
   /** Main street centreline every ~10 m from s0 − 30 to s1 + 30: x, z, y triplets (ABSOLUTE): the flood runs on it. */
   street: Float64Array;
   buildings: number;
@@ -653,6 +667,8 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
   const spurs: number[][] = [];
   const streets: TownStreet[] = [];
   const rects: Rect[] = [];
+  const crowd: TownCrowd[] = [];
+  const shopFronts: { s: number; side: number; w: number }[] = [];
   let gas: GasSpec | null = null;
   let tower: WaterTower | null = null;
   const F = { x: 0, z: 0, y: 0, tx: 0, tz: 1 };
@@ -847,6 +863,7 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
       return false;
     }
     chimney(fr.x, fr.z, top + (roof ? roof.h * 0.5 : 0), yaw, w, d, li);
+    if (shop) shopFronts.push({ s, side, w });
     // front lawn / forecourt
     if (!shop && setback > 1.5 && !st.stilts) {
       const a = P(s - w / 2, side * front), b = P(s + w / 2, side * front), b2 = P(s + w / 2, side * (front + setback)), a2 = P(s - w / 2, side * (front + setback));
@@ -1011,6 +1028,18 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
       const padDep = town && has('chapel') ? dep + 46 : dep + 8;
       padStrip(q.s0 - 4, q.s1 + 4, side * (front + padDep / 2 - 2), padDep / 2 + 2);
       rects.push({ x: m.x, z: m.z, hw: fw / 2, hd: dep / 2, c, s: sn });
+      // ASK-T8: the square's crowd: the paving inset 1 m, minus a ring round the fountain (keyhole polygon, even-odd)
+      {
+        const o = [P(q.s0 + 1, side * (front + 1)), P(q.s1 - 1, side * (front + 1)), P(q.s1 - 1, side * (front + dep - 1)), P(q.s0 + 1, side * (front + dep - 1))];
+        const pts: number[] = [];
+        for (const p of o) pts.push(p.x, p.z);
+        pts.push(o[0].x, o[0].z);
+        for (let k = 0; k <= 10; k++) {
+          const a = ((k % 10) / 10) * Math.PI * 2;
+          pts.push(m.x + Math.cos(a) * 4.6, m.z + Math.sin(a) * 4.6);
+        }
+        crowd.push({ kind: 'plaza', pts, y: gy + 0.25 });
+      }
       // town: the chapel faces the square from its back + the water tower across the street behind the lots
       if (town && has('chapel')) chapelAt(back(dep + 14), gy, yaw, side, true);
       continue;
@@ -1299,6 +1328,17 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
     labels.push({ text: lot.sign, x: b.x + sn * (b.d / 2 + 0.06), y: yS, z: b.z + c * (b.d / 2 + 0.06), yaw: b.yaw, h: 0.55, color: 0xffffff, glow: st.glow ? 2.6 : 1.0, lot: li });
   }
 
+  // ── ASK-T8: busy shop fronts: window shoppers on the sidewalk in front of ~60 % of the shops (one area per shop:
+  //    its own surface y, so sloped streets keep everyone on the pavement) ──
+  for (const f of shopFronts) {
+    if (rnd(site, 90, Math.round(f.s * 7 + f.side)) > 0.6) continue;
+    const a = f.s - f.w / 2 + 0.6, b = f.s + f.w / 2 - 0.6;
+    if (b - a < 3) continue;
+    const p0 = P(a, f.side * (hp + PARK + 0.3)), p1 = P(b, f.side * (hp + PARK + 0.3)), p2 = P(b, f.side * (front - 0.2)), p3 = P(a, f.side * (front - 0.2));
+    // the lot faces the road (facing()): shoppers face the other way, at the window
+    crowd.push({ kind: 'street', pts: [p0.x, p0.z, p1.x, p1.z, p2.x, p2.z, p3.x, p3.z], y: baseY(f.s) + 0.38, facing: facing(p0.tx, p0.tz, f.side) + Math.PI });
+  }
+
   // ── centre / arrival ──
   const mid = P(sc, 0);
   if (!(sq.x || sq.z)) {
@@ -1332,7 +1372,7 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
   return {
     site, style: st, s0, s1, sc, half: hp, lots, kit, labels, ground, lamps, parked, ambient, gas, tower,
     square: sq, arrive: { x: apR.x, y: apR.y, z: apR.z, heading }, cx, cz, radius: len(maxX - minX, maxZ - minZ) / 2 + 60,
-    pads, spurs, streets, buildings: lots.length, street: Float64Array.from(street),
+    pads, spurs, streets, crowd, buildings: lots.length, street: Float64Array.from(street),
   };
 }
 

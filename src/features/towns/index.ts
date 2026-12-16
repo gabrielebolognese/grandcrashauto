@@ -373,6 +373,7 @@ registerAgentState(NAME, () => {
   const towns = sys.nearest().slice(0, 6).map((t) => ({
     id: t.key, name: t.site.name, style: t.site.style, size: t.site.size, dist: Math.round(t.dist), buildings: t.L.buildings,
     physics: t.physics, down: t.stats.hiddenLots, gas: !!t.gasKey, tower: !!t.L.tower,
+    crowdAreas: t.crowdIds.filter((i) => i >= 0).length,
   }));
   return { ...sys.stats, known: sys.known.size, pool: { ...sys.pool.stats }, towns };
 });

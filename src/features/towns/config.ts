@@ -14,6 +14,9 @@ export const TOWNS = defineFeatureConfig('towns', {
   physics: 500,
   /** People on the square / at the diner / gas station within this distance (m; low quality 300). */
   ambient: 900,
+  /** ASK-T8 (C04): static crowd areas (square + busy shop fronts) registered within this distance (m, low quality
+   *  ×0.5, +150 m hysteresis); people per m² on the square / on a shop front's sidewalk (0 = off). */
+  crowds: { radius: 1300, plaza: 0.09, street: 1.3 },
   /** ctx.tasks slice budget (ms) normal / behind a fade. */
   budgetMs: 1.6,
   budgetFadeMs: 6,

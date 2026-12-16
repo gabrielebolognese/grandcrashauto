@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 570 · 2026-12-16
+Endpoint version: 571 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5268,7 +5268,10 @@ streets and a square. Names are unique within 30 km (`Ashford`, `Cedar Springs`,
 the forecourt goes up pump by pump), a chrome **diner** with a DINER neon pole sign, a two-storey L-shaped **motel**
 behind its car park (MOTEL + red VACANCY neon), a 30 m **water tower** on four legs with the town's name on the tank and
 a red beacon on top, a **chapel** with an 18 m bell tower and spire, and the **square**: paved, a fountain, benches,
-corner trees, lamps and people chatting on it (more people at the diner and the gas station). Main streets have parking
+corner trees, lamps and people chatting on it (more people at the diner and the gas station). Towns are busy:
+a crowd fills the square round the fountain and window shoppers stand in front of most shops (C04 static crowds,
+within ~1.3 km; `fstate` → `features.towns.towns[].crowdAreas`). When a water tower goes over they film it, then
+run from the flood. Main streets have parking
 lanes, sidewalks, street lamps, striped shop awnings, storefront signs (BAKERY, CANTINA, BAIT, ARCADE…), front lawns.
 
 **Styles by biome:** `pastel` (ring 0 farmland / forest / Lake City: coral, mint, lilac, butter houses, gable roofs),
@@ -7585,6 +7588,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v571 · 2026-12-16:** Towns and villages now have crowds: people fill the square round the fountain and window-shop in front of most stores; topple a water tower (towns flood) and they film it, then run from the wave. Try: towns go, then walk the main street.
 
 - **v570 · 2026-12-16:** Painted people (crowd brush) now react like the city crowd: they film big moments, cheer far blasts, flee 'people panic' waves and do the stadium wave. Paint a block (Tab → Spawn → Crowd brush), then type 'crowd wave', 'crowd film' (they film you) or 'people wave'.
 

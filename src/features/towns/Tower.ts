@@ -239,6 +239,12 @@ export class TownTower {
     this.sys.labels.setTowerHidden(t.key, true);
     this.sys.stats.towersDown++;
     ctx.events.emit('toast', { text: `💧 The ${t.site.name} water tower is going down!`, ms: 2400 });
+    // ASK-T8: the town's crowds (square, shop fronts) pull their phones out and film it going over
+    try {
+      ctx.npcs?.film?.(this.tankPos, true, 12, 320, 0.7);
+    } catch {
+      /* C04 */
+    }
     // a breath of slow motion when it happens near you
     const p = ctx.control?.active?.focus ?? ctx.engine.camera.position;
     if (p.distanceTo(this.tankPos) < 450 && this.slowT <= 0) {
@@ -272,6 +278,12 @@ export class TownTower {
       /* D01 */
     }
     this.startFlood(tp);
+    // ASK-T8: …then run from the wave (a panic down the whole main street)
+    try {
+      ctx.npcs?.scare?.(_v.copy(tp), 160);
+    } catch {
+      /* C04 */
+    }
     this.sys.stats.floods++;
     ctx.events.emit('towns.flood', { key: this.town.key, name: this.town.site.name, position: _v.copy(tp) });
     ctx.events.emit('toast', { text: `🌊 FLOOD! 300 m³ down the main street of ${this.town.site.name}`, ms: 2600 });
