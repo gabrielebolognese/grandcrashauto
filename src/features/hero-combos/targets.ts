@@ -42,6 +42,8 @@ export class ComboTarget {
   /** Cars / trucks: half width / half length of the body box (m): the surface along any side (radiusAlong). */
   hw = 0;
   hl = 0;
+  /** Cars / trucks: half height of the body box (m), 0 = unknown (see `top`). */
+  hh = 0;
   /** Hull length (ships), plane size (m). */
   length = 0;
   label = '';
@@ -79,9 +81,27 @@ export class ComboTarget {
     return Number.isFinite(d) ? d + 0.05 : this.radius;
   }
 
+  /** Height of its top surface above the tracked point (m): where a hammer-fist lands. */
+  top(): number {
+    switch (this.kind) {
+      case 'person':
+        return 0.5; // pelvis → shoulders
+      case 'car':
+        return this.hh > 0 ? this.hh : this.radius * 0.75;
+      case 'piece':
+      case 'prop':
+        return this.radius;
+      case 'plane':
+      case 'ship':
+        return this.radius;
+      default:
+        return 0;
+    }
+  }
+
   clear(): void {
     this.on = false;
-    this.hw = this.hl = 0;
+    this.hw = this.hl = this.hh = 0;
     this.col = -1;
     this.person = 0;
     this.sky = -1;
@@ -95,6 +115,7 @@ export class ComboTarget {
     this.kind = o.kind;
     this.hw = o.hw;
     this.hl = o.hl;
+    this.hh = o.hh;
     this.on = o.on;
     this.col = o.col;
     this.person = o.person;
@@ -218,6 +239,7 @@ export function setCar(ctx: GameContext, t: ComboTarget, col: number, label = 'c
   // the body box: the collider's own half extents when it is a cuboid, else by mass
   t.hw = t.mass > 6000 ? 1.3 : t.mass > 3000 ? 1.05 : 0.95;
   t.hl = t.mass > 6000 ? 5.6 : t.mass > 3000 ? 2.7 : 2.3;
+  t.hh = t.mass > 6000 ? 1.5 : t.mass > 3000 ? 1.0 : 0.7;
   try {
     const c = ctx.physics.world.getCollider(col);
     const he = c && c.shapeType() === RAPIER.ShapeType.Cuboid ? c.halfExtents() : null;
@@ -225,6 +247,13 @@ export function setCar(ctx: GameContext, t: ComboTarget, col: number, label = 'c
       t.hw = Math.max(he.x, Math.min(he.z, t.hw));
       t.hl = Math.max(he.z, t.hl * 0.6);
       t.length = t.hl * 2;
+      // the top above the tracked point (the body origin): the box may sit higher on its body (fleet colY)
+      if (he.y > 0.3 && he.y < 3) {
+        const cy = c.translation(_t).y;
+        const by = b.translation(_t).y;
+        const top = cy - by + he.y;
+        if (top > 0.3 && top < 4.5) t.hh = top;
+      }
     }
   } catch {
     /* not a cuboid */

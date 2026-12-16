@@ -43,6 +43,9 @@ export function kestrelLook(): Appearance {
 
 type Strike = 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer';
 
+/** Strike one-shots play at this clip rate: game seconds = clip seconds / STRIKE_RATE (H03 contact timings). */
+export const STRIKE_RATE = 1.25;
+
 /**
  * H01 · the hero's body: one C01 pooled character (shared LOD meshes: +0–1 draw call) posed every frame. On foot:
  * idle / walk / run / jump, a power crouch after a superhero landing; flying: hover ↔ flyFwd by speed, the whole
@@ -110,13 +113,18 @@ export class HeroBody {
     this.strike = kind;
     this.strikeYaw = faceYaw ?? null;
     this.strikeT = kind === 'kick' ? 0.42 : kind === 'uppercut' || kind === 'hammer' ? 0.4 : kind === 'hook' ? 0.34 : 0.26;
-    this.handle?.play(kind, 0.05, 1.25, true);
+    this.handle?.play(kind, 0.05, STRIKE_RATE, true);
     this.clip = kind;
     if (at && kind !== 'kick') {
       this.strikeAt.copy(at);
       this.strikeArm = kind === 'jabL' ? 0 : kind === 'hammer' ? 2 : 1;
       this.strikeAimT = this.strikeT * 0.75;
     } else this.strikeAimT = 0;
+  }
+
+  /** H03: the swinging strike's fist(s) reach for a new LOCAL point (a moving target); no-op when no strike aims. */
+  aimStrike(at: THREE.Vector3): void {
+    if (this.strikeAimT > 0) this.strikeAt.copy(at);
   }
 
   update(dt: number, center: THREE.Vector3, s: Readonly<HeroState>, ctl: HeroController): void {
@@ -135,7 +143,7 @@ export class HeroBody {
     else if (this.holdClip && this.strikeT <= 0) want = this.holdClip;
     else if (this.strikeT > 0 && this.strike) {
       want = this.strike;
-      rate = 1.25;
+      rate = STRIKE_RATE;
     }
     else if (!air) {
       if (s.landT < 1.25) want = 'heroLand';

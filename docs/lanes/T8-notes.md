@@ -368,6 +368,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `comboHammer`; heroAction kinds combo / uppercut / hammer / hammerHit / rush / rushHit / rushEnd / comboLunge /
     comboBlink (+ optional `n`). Commands `hero combo|uppercut|rush|hammer`; scripted rush picks the clearest street
     (16 rays) and fights from the far side so the car flies ≥ 150 m.
+  - **H03-b integration** (2026-12-16): seams in IHero for H04 / H08: `damageScale()` / `effectScale()` (H01's
+    HeroSystem has H04's tables: damage 1 / 1.6 / 2.5 / 4, effect 1 / 1.3 / 1.7 / 2.2 by form; H04 should own them
+    and keep these names), `blinkTo(to, {vel, punch})` = THE blink path (V's crosshair blink calls it; combo
+    blink-behind + far-target commands too; it emits heroAction 'blink': H08 puts its afterimages / zip sound here),
+    `strikeAim(at)` (moves a swinging strike's fist IK target; HeroBody.aimStrike). `STRIKE_RATE` (1.25) exported
+    from HeroBody. Combos: D01 amounts × damageScale, velocities × √, rings / craters × √ / ^0.6 effectScale.
+    CONTACT = `HC.contact` (CLIP s of the fists' extension keys, live in ?debug) / STRIKE_RATE. `stopDist` 1.6 → 0.62
+    (the jab key's fist is 0.66 m × 1.08 ahead of him: at 1.6 every punch missed by ~1 m); car fists at his chest
+    height inside the car's top (`ComboTarget.hh` from the cuboid, `top()`); the fist IK re-aims every step while a
+    strike swings. Hammer = a DIVE onto the target over the wind-up (`hamFrom → hamTo`, u², ends 0.56 m behind / 0.1 m
+    above its top). Cars take explicit `HC.vehicleDp` (13 × move × D) so a 100 hp fleet sedan survives to the
+    finisher (it used to die at the hook). Impact: D04 `ctx.craters.add` (molten from damageScale ≥ `moltenDmg` 4 =
+    Violet; true → HeroFx.landing skips its scorch `decal: false`), HeroFx.landing `spare` radius (ring push /
+    ringImpulse skip the hammered body: it was blown back out of its crater), water under it → `hammerSplash`
+    (splash + `waterWall` ring + D01 on the surface, no crater), V05 fold ≥ `foldSpeed` 45 m/s: D01 owner
+    `crush()` (fleet), `traffic.crush?` (asked T5, cast TODO(R04)), else glass burst.
 
 ## Gotchas
 - **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
@@ -398,11 +414,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 ## Follow-ups
 - H03 (nothing seen on screen, build rule; the `hammer` clip was checked offline: bakes, no NaN): tune live in ?debug
-  `heroCombos.*` (CONTACT timings are consts in Combo.ts; reach / cone, launch speeds, rush numbers, juggle). Not done:
-  H04 damage scale (uses √form speed), H08 blink (own teleport), V05 crumple (D01 crush damage instead), the
-  `scripts/scenarios/h03.mjs` acceptance script (build rule). If the hero hovers 1 m above the street after a fight,
-  look at `HeroSystem.settle` (supportAt). If hits land before the fist, raise CONTACT; if the camera fights the
-  mouse, `heroFrame` backs off 0.7 s after any look input.
+  `heroCombos.*` (`contact` per move in clip s, stopDist, hammerFwd / hammerDown, vehicleDp, foldSpeed, reach / cone,
+  launch speeds, rush numbers, juggle). Not done: the `scripts/scenarios/h03.mjs` acceptance script (build rule);
+  traffic cars fold once T5 adds `traffic.crush` (asked); H04 must keep `damageScale/effectScale` (and may add holds
+  like setPowerScale); H08 must build its blink inside `HeroSystem.blinkTo`. If the hero hovers 1 m above the street
+  after a fight, look at `HeroSystem.settle` (supportAt). If hits land before the fist, raise `contact.<move>`; if
+  the fists sink into a car, raise stopDist; if the camera fights the mouse, `heroFrame` backs off 0.7 s after any
+  look input.
 - H02 (nothing seen on screen, build rule; GLSL reviewed against three's prefix, no smoke: SwiftShader skips warm-up
   compiles): tune live in ?debug `heroBeams.*` (beam.glow, r0/r1, dp0/dp1, blast.shake, pound.carUp). Ships: blasts /
   beam only reach hulls through D01 until SH03 (`ctx.ships.damage`, TODO(SH03) in blastImpact). Volcano: E01 reads the

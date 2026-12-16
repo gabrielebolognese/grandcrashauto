@@ -155,6 +155,8 @@ export class HeroFx {
   private pushR = 0;
   private pushDv = 0;
   private pushUp = 0;
+  /** Horizontal radius around the centre the push skips (H03: the hammered body lies there). */
+  private pushInner = 0;
   private pushed = 0;
   private readonly pushFn = (col: RAPIER_T.Collider): boolean => {
     const ctx = this.ctx;
@@ -170,6 +172,7 @@ export class HeroFx {
     }
     const p = body.translation(_bt);
     const dx = p.x - this.pushC.x, dy = p.y - this.pushC.y, dz = p.z - this.pushC.z;
+    if (this.pushInner > 0 && dx * dx + dz * dz < this.pushInner * this.pushInner) return true;
     const d = len3(dx, dy, dz) || 0.001;
     const fall = Math.max(0, 1 - d / this.pushR);
     if (fall <= 0) return true;
@@ -308,8 +311,12 @@ export class HeroFx {
     this.chips(feet, 6, 7, col);
   }
 
-  /** Superhero landing: crater, dust wall, chips, rubble rim, ring push of radius 10 + v / 8, D01 + F02. */
-  landing(at: THREE.Vector3, n: THREE.Vector3, speed: number, sourceRef: unknown, o?: { damage?: boolean; source?: string }): void {
+  /**
+   * Superhero landing: crater, dust wall, chips, rubble rim, ring push of radius 10 + v / 8, D01 + F02.
+   * o.damage false = no D01 (H03 applies its own) · o.spare = horizontal radius (m) the pushes / knocks skip (the
+   * hammered car or person lies there) · o.decal false = no scorch decals (D04 drew the crater).
+   */
+  landing(at: THREE.Vector3, n: THREE.Vector3, speed: number, sourceRef: unknown, o?: { damage?: boolean; source?: string; spare?: number; decal?: boolean }): void {
     const ctx = this.ctx;
     const v = Math.max(0, speed);
     const R = 10 + v / 8;
@@ -324,10 +331,13 @@ export class HeroFx {
         reportError('[hero] landing damage failed', err);
       }
     }
-    this.ringPush(at, R, Math.min(26, 5 + v / 18), 0.55);
+    const spare = Math.max(0, o?.spare ?? 0);
+    this.ringPush(at, R, Math.min(26, 5 + v / 18), 0.55, spare);
     try {
       ctx.npcs.ragdollBlast?.(at, R, Math.min(28, 8 + v / 16));
-      ctx.ragdolls?.impulseAt(at, R, Math.min(28, 8 + v / 16), 0.5);
+      const rag = ctx.ragdolls;
+      if (spare > 0 && rag?.ringImpulse) rag.ringImpulse(at, spare, R, Math.min(20, 5 + v / 22), 0.5);
+      else rag?.impulseAt(at, R, Math.min(28, 8 + v / 16), 0.5);
     } catch (err) {
       reportError('[hero] landing knock failed', err);
     }
@@ -356,7 +366,7 @@ export class HeroFx {
     if (!k) return;
     const s = k.s;
     // scorch / crack decal
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 2 && o?.decal !== false; i++) {
       s.reset();
       s.x = at.x;
       s.y = at.y + 0.05 + i * 0.02;
@@ -743,8 +753,8 @@ export class HeroFx {
   }
 
   // ───────────────────────────── helpers ─────────────────────────────
-  /** Every dynamic body (parked cars, props, debris) within r: pushed outward + up, cars rolled. */
-  ringPush(center: THREE.Vector3, r: number, dv: number, up: number): number {
+  /** Every dynamic body (parked cars, props, debris) within r (outside `inner`, horizontal): pushed outward + up, cars rolled. */
+  ringPush(center: THREE.Vector3, r: number, dv: number, up: number, inner = 0): number {
     const world = this.ctx.physics.world;
     if (!world || r <= 0) return 0;
     if (!this.ball) this.ball = new RAPIER.Ball(r);
@@ -753,6 +763,7 @@ export class HeroFx {
     this.pushR = r;
     this.pushDv = dv;
     this.pushUp = up;
+    this.pushInner = inner;
     this.pushed = 0;
     _cp.x = center.x;
     _cp.y = center.y;

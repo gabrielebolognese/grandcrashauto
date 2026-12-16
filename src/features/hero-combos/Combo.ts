@@ -9,12 +9,15 @@ import type { FeatureSystem } from '../../game/features';
 import { len2, len3 } from '../../npc/nogc';
 import { phrase } from '../hero/agent';
 import { HIP, worldGravity } from '../hero/Controller';
+import { STRIKE_RATE } from '../hero/HeroBody';
 import { HeroSystem } from '../hero/HeroSystem';
 import { breakAt, nearestPart, skyPlaneById } from '../hero/planeHit';
 import type { HeroActionId, HeroPower } from '../hero/types';
 import type { HeroActionKind } from '../hero-planes/types';
 import { realShip, shipDims, shipsOf } from '../hero-planes/shipLink';
 import type { ShipHold } from '../ships/types';
+import { waterWall } from '../../fx/WorldFx';
+import { kitOf } from '../hero-beams/kifx';
 import { HC } from './config';
 import { ComboHud, rankOf } from './ComboHud';
 import { GHOSTS, GhostFists } from './GhostFists';
@@ -55,8 +58,13 @@ const rr = (a: number, b: number) => a + Math.random() * (b - a);
 
 type Move = 'jabL' | 'jabR' | 'hook' | 'uppercut' | 'hammer';
 const CHAIN: readonly Move[] = ['jabL', 'jabR', 'hook', 'uppercut'];
-/** Game seconds from the swing to the contact (the clips' extension frames: src/npc/clips.ts jab / hook / uppercut / hammer). */
-const CONTACT: Record<Move, number> = { jabL: 0.075, jabR: 0.075, hook: 0.14, uppercut: 0.19, hammer: 0.17 };
+/** Fallback CONTACT clip seconds (a bad live value in ?debug). */
+const CONTACT0: Record<Move, number> = { jabL: 0.095, jabR: 0.095, hook: 0.205, uppercut: 0.265, hammer: 0.215 };
+/** Game seconds from the swing to the contact: HC.contact (clip s, the fists' extension frames) / the strike rate. */
+function contactS(move: Move): number {
+  const c = (HC.contact as Record<string, number> | undefined)?.[move];
+  return (typeof c === 'number' && c >= 0 && c < 1 ? c : CONTACT0[move]) / STRIKE_RATE;
+}
 
 const enum St {
   Idle = 0,
@@ -76,8 +84,14 @@ const enum Arrive {
   Rush = 3,
 }
 
-interface CratersLike {
-  add?(o: { position: THREE.Vector3; radius: number; depth: number; kind?: string; rim?: number; fire?: boolean; source?: string }): unknown;
+/** R04 traffic: flatten a physical traffic car like V05's `FleetVehicle.crush()` (asked of T5). */
+interface TrafficCrush {
+  crush?(colliderHandle: number): boolean;
+}
+/** V05 fleet vehicles are D01 destructibles owned by their FleetVehicle, which can be crushed flat. */
+interface Crushable {
+  crush(): void;
+  readonly alive?: boolean;
 }
 
 /**
@@ -137,8 +151,15 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
   private launchT = -9;
   private followT = 0;
   private hammerAt = -1;
+  /** The hammer dive: offsets from the target (LOCAL) he glides between over the wind-up, from game time hamT0. */
+  private hamT0 = 0;
+  private readonly hamFrom = new THREE.Vector3();
+  private readonly hamTo = new THREE.Vector3();
   private watchT = 0;
   private driveAge = 0;
+  /** Form scales at the hammer-fist (the impact lands later, maybe after a form change / Become). */
+  private driveD = 1;
+  private driveE = 1;
   private readonly impactAt = new THREE.Vector3();
   private impactT = -9;
   // ── storm rush ──
@@ -146,6 +167,9 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
   private rushN = 0;
   private flyAge = 0;
   private flyPrevSpeed = 0;
+  /** Form scales at the final punch (the explosion where it lands). */
+  private flyD = 1;
+  private flyE = 1;
   /** Scripted rush: the final punch goes down the clearest street (rushDir), he fights from the other side. */
   private rushAim = false;
   private keepSide = false;
@@ -215,6 +239,18 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
   private sys(): HeroSystem | null {
     const h = this.ctx.hero;
     return h instanceof HeroSystem ? h : null;
+  }
+
+  /** H04 damage scale of the form now (base 1 · gold 1.6 · blue 2.5 · violet 4): D01 amounts / energies. Velocities use √. */
+  private dmgScale(sys: HeroSystem): number {
+    const d = sys.damageScale();
+    return d > 0 && Number.isFinite(d) ? d : 1;
+  }
+
+  /** H04 effect size (1 · 1.3 · 1.7 · 2.2): rings, craters. */
+  private fxScale(sys: HeroSystem | null): number {
+    const e = sys ? sys.effectScale() : 1;
+    return e > 0 && Number.isFinite(e) ? e : 1;
   }
 
   // ───────────────────────────── lifecycle ─────────────────────────────
@@ -518,8 +554,12 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
   }
 
   // ───────────────────────────── hits ─────────────────────────────
-  /** Toward the target (flat for ground fights) → _d, the fist on its near surface at the fight's chest height → _f. */
-  private aimAt(sys: HeroSystem): number {
+  /**
+   * Toward the target (flat for ground fights) → _d, the fist on its near surface → _f: at his chest height (the jab /
+   * hook keys are shoulder-high) inside the target's height (a sedan's window, a bus's flank), people at their chest,
+   * hulls / facades / skins at the point itself; the uppercut a little lower (it rises into it).
+   */
+  private aimAt(sys: HeroSystem, move: Move | '' = ''): number {
     const t = this.target;
     const s = sys.ctl.state;
     _d.subVectors(t.pos, s.position);
@@ -527,8 +567,11 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     if (_d.lengthSq() < 1e-4) _d.copy(this.standDir).multiplyScalar(-1);
     _d.normalize();
     _f.copy(t.pos).addScaledVector(_d, -t.radiusAlong(this.ctx, -_d.x, -_d.z));
-    const chest = t.kind === 'person' ? t.pos.y + 0.3 : t.pos.y + (t.kind === 'car' ? 0.15 : 0);
-    _f.y = THREE.MathUtils.clamp(chest, s.position.y - 0.8, s.position.y + 1);
+    let y = t.pos.y;
+    if (t.kind === 'person') y = t.pos.y + 0.3;
+    else if (t.kind === 'car' || t.kind === 'piece' || t.kind === 'prop') y = Math.max(t.pos.y - 0.2, Math.min(s.position.y + 0.3, t.pos.y + t.top() - 0.15));
+    if (move === 'uppercut') y -= 0.25;
+    _f.y = THREE.MathUtils.clamp(y, s.position.y - 0.8, s.position.y + 1);
     return Math.atan2(_d.x, _d.z);
   }
 
@@ -541,10 +584,10 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     if (!t.on || this.pending) return;
     const move: Move = upper ? 'uppercut' : CHAIN[this.mi % 4];
     this.mi = upper ? 0 : this.mi + 1;
-    const faceYaw = this.aimAt(sys);
+    const faceYaw = this.aimAt(sys, move);
     sys.strike(move, faceYaw, _f);
     this.pending = move;
-    this.pendingAt = this.clock + CONTACT[move];
+    this.pendingAt = this.clock + contactS(move);
     const now = this.rclock;
     this.lastHitT = now;
     this.nextHitAt = now + HC.minGap + (move === 'uppercut' ? 0.12 : move === 'hook' ? 0.05 : 0);
@@ -560,8 +603,11 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.n++;
     this.stats.hits++;
     if (this.n > this.stats.best) this.stats.best = this.n;
-    const faceYaw = this.aimAt(sys);
-    const k = Math.sqrt(Math.max(1, sys.powerScale()));
+    const faceYaw = this.aimAt(sys, move);
+    // H04 forms: D01 amounts × the damage scale, velocities × its square root, rings × √ effect size
+    const D = this.dmgScale(sys);
+    const k = Math.sqrt(D);
+    const fx = Math.sqrt(this.fxScale(sys));
     const mult = move === 'hook' ? HC.hook : move === 'uppercut' ? HC.upper : HC.jab;
     // hit direction: jabs straight in, the hook sideways (a right hook throws it to his left), the uppercut up
     if (move === 'hook') {
@@ -570,12 +616,12 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     else _h.copy(_d);
     let launched = false;
     try {
-      launched = this.applyHit(sys, move, mult * k, _f, _h, k);
+      launched = this.applyHit(sys, move, mult, _f, _h, k, D);
     } catch (err) {
       reportError(`[heroCombos] ${move} failed`, err);
     }
     const big = move === 'uppercut';
-    const sz = (t.kind === 'plane' || t.kind === 'ship' ? 2.2 : 1) * (big ? 4.6 : move === 'hook' ? 3.4 : 2.6);
+    const sz = fx * (t.kind === 'plane' || t.kind === 'ship' ? 2.2 : 1) * (big ? 4.6 : move === 'hook' ? 3.4 : 2.6);
     this.rings?.spawn(_f, sz, big ? 0.24 : 0.17, WHITE, big ? 1.4 : 1);
     sys.fxs.punch(_f, _d, big ? 1 : 0.55, sys.kiColor);
     this.hitStop(big ? HC.hitStop4 : HC.hitStop);
@@ -596,17 +642,20 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
   }
 
   /**
-   * Apply one hit to the target (D01 + impulses / launches / plane breaks / ship holes). Returns true when an uppercut
-   * launched it (it flies: the chain goes to LAUNCHED).
+   * Apply one hit to the target (D01 + impulses / launches / plane breaks / ship holes). mult = the move's multiplier,
+   * k = √ the form's damage scale (velocities), D = the damage scale (D01 amounts, energies). Returns true when an
+   * uppercut launched it (it flies: the chain goes to LAUNCHED).
    */
-  private applyHit(sys: HeroSystem, move: Move, mult: number, fist: THREE.Vector3, dir: THREE.Vector3, k: number): boolean {
+  private applyHit(sys: HeroSystem, move: Move, mult: number, fist: THREE.Vector3, dir: THREE.Vector3, k: number, D: number): boolean {
     const ctx = this.ctx;
     const t = this.target;
     const upper = move === 'uppercut';
+    const mv = mult * k;
+    const md = mult * D;
     switch (t.kind) {
       case 'person': {
-        const sp = HC.baseDv * mult;
-        const vy = upper ? HC.launchPerson * k : 2.5 + 1.5 * mult;
+        const sp = HC.baseDv * mv;
+        const vy = upper ? HC.launchPerson * k : 2.5 + 1.5 * mv;
         const vx = upper ? dir.x * 3 : dir.x * sp;
         const vz = upper ? dir.z * 3 : dir.z * sp;
         ctx.npcs.ragdollHit?.(t.pos.x, t.pos.y, t.pos.z, 1.1, vx, vy, vz);
@@ -617,7 +666,8 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       case 'piece':
       case 'prop': {
         if (t.kind === 'car') ctx.features.traffic?.wake(t.col);
-        ctx.damage?.apply({ position: fist, radius: HC.hitRadius, impulse: HC.hitImpulse * mult, kind: 'impact', source: 'hero.combo', sourceRef: sys, dir, collider: t.col, push: false });
+        // cars: explicit dp (dents, survives to the finisher); pieces / props by the impulse
+        ctx.damage?.apply({ position: fist, radius: HC.hitRadius, impulse: HC.hitImpulse * md, kind: 'impact', source: 'hero.combo', sourceRef: sys, dir, collider: t.col, push: false, damage: t.kind === 'car' ? HC.vehicleDp * md : undefined });
         const b = t.body(ctx);
         if (!b || !b.isDynamic()) return false;
         b.wakeUp();
@@ -632,7 +682,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
           this.stats.launches++;
           return true;
         }
-        const dv = HC.baseDv * mult;
+        const dv = HC.baseDv * mv;
         b.applyImpulse({ x: dir.x * dv * m, y: 0.14 * dv * m, z: dir.z * dv * m }, true);
         const w = b.angvel(_t2);
         const spin = move === 'hook' ? 3.2 : 0.8;
@@ -643,7 +693,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
         const p = skyPlaneById(ctx, t.sky);
         if (!p) return false;
         const part = nearestPart(p.visual, fist);
-        breakAt(ctx, { tracked: p.tracked, sky: p }, fist, part, move === 'jabL' || move === 'jabR' ? 3 : HC.planeR, 1.5e6 * mult);
+        breakAt(ctx, { tracked: p.tracked, sky: p }, fist, part, move === 'jabL' || move === 'jabR' ? 3 : HC.planeR, 1.5e6 * md);
         // the uppercut pitches an intact plane's nose up 25°/s (it stalls into its fall)
         const b = p.tracked.body;
         if (upper && b && b.isDynamic()) {
@@ -656,16 +706,16 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       }
       case 'ship': {
         const ships = shipsOf(ctx);
-        ships?.damage?.(t.ship, { point: fist, area: 0.8 * mult, energy: 2.5e6 * mult });
-        ctx.damage?.apply({ position: fist, radius: HC.hitRadius, impulse: HC.hitImpulse * mult, kind: 'impact', source: 'hero.combo', sourceRef: sys, dir });
+        ships?.damage?.(t.ship, { point: fist, area: 0.8 * mv, energy: 2.5e6 * md });
+        ctx.damage?.apply({ position: fist, radius: HC.hitRadius, impulse: HC.hitImpulse * md, kind: 'impact', source: 'hero.combo', sourceRef: sys, dir });
         if (upper && t.launchable) return this.startToss(t.ship, HC.launchShip * k, dir);
         return false;
       }
       case 'building': {
         // the 4th hit punches clean through the facade (D02 crumbles the floors around the hole)
         ctx.damage?.apply({
-          position: fist, radius: upper ? 4 : HC.hitRadius, impulse: HC.hitImpulse * mult * (upper ? 2.2 : 1), kind: 'impact', source: 'hero.combo', sourceRef: sys,
-          dir, normal: t.normal, collider: t.col >= 0 ? t.col : undefined, damage: upper ? HC.facadeDmg * k : undefined,
+          position: fist, radius: upper ? 4 : HC.hitRadius, impulse: HC.hitImpulse * md * (upper ? 2.2 : 1), kind: 'impact', source: 'hero.combo', sourceRef: sys,
+          dir, normal: t.normal, collider: t.col >= 0 ? t.col : undefined, damage: upper ? HC.facadeDmg * D : undefined,
         });
         if (upper) {
           sys.fxs.smash(fist, t.normal, 260);
@@ -675,7 +725,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       }
       default: {
         // a volcano flank / a static prop: a dent (the hammer-fist and the rush wake volcanoes)
-        ctx.damage?.apply({ position: fist, radius: HC.hitRadius + 0.5, impulse: HC.hitImpulse * mult, kind: 'impact', source: 'hero.combo', sourceRef: sys, dir, normal: t.normal });
+        ctx.damage?.apply({ position: fist, radius: HC.hitRadius + 0.5, impulse: HC.hitImpulse * md, kind: 'impact', source: 'hero.combo', sourceRef: sys, dir, normal: t.normal });
         return false;
       }
     }
@@ -721,7 +771,11 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.hoverAt.copy(sys.ctl.state.position);
   }
 
-  /** V within 1.2 s of a launch: vanish, reappear 3 m above-behind the climbing target, slow-mo 0.35 for 0.5 s. */
+  /**
+   * V within 1.2 s of a launch: vanish, reappear 3 m above-behind the climbing target (beyond it, seen from where he
+   * stood), slow-mo 0.35 for 0.5 s. Through the hero's one blink path (`blinkTo`: streak, flares, camera cut, sound;
+   * H08's afterimages land there too), carrying the target's velocity so he hangs with it.
+   */
   private blinkBehind(sys: HeroSystem): void {
     const t = this.target;
     if (!t.on) return;
@@ -732,11 +786,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.followOff.copy(_a).multiplyScalar(HC.blinkBack + t.radius * 0.5);
     this.followOff.y = HC.blinkUp + t.radius * 0.6;
     _g.copy(t.pos).add(this.followOff);
-    _b.copy(s.position);
-    sys.fxs.streak(_b, _g, sys.kiColor);
-    sys.fxs.flare(_b, 0.35, sys.kiColor);
-    sys.teleport(_g, t.vel);
-    sys.fxs.flare(_g, 0.55, sys.kiColor);
+    sys.blinkTo(_g, { vel: t.vel, punch: 9 });
     // look back down at it (and the street it is about to meet)
     s.yaw = Math.atan2(-_a.x, -_a.z);
     s.pitch = -0.62;
@@ -746,7 +796,6 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.st = St.Follow;
     this.followT = 0;
     this.slow('blink', HC.blinkSlow, HC.blinkSlowS);
-    this.emit('comboBlink', _g, 1);
   }
 
   /** FIRE after a launch: blinked above it = the hammer-fist now; still below = a ki dash above it, then the hammer. */
@@ -774,17 +823,28 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.hammerNow(sys);
   }
 
-  /** The two-handed hammer-fist: wind-up clip now, contact ~0.13 s later (game time). */
+  /**
+   * The two-handed hammer-fist: the wind-up clip starts now and he DIVES onto it during the wind-up (from his follow
+   * spot to just behind / above its top: the clip's fists land 0.56 m ahead of him), so both fists smash its top on
+   * the contact frame (`contact.hammer` clip s later), then the world freezes.
+   */
   private hammerNow(sys: HeroSystem): void {
     const t = this.target;
     const s = sys.ctl.state;
     this.st = St.Follow;
-    _d.subVectors(t.pos, s.position);
+    _d.set(t.pos.x - s.position.x, 0, t.pos.z - s.position.z);
+    if (_d.lengthSq() < 1e-4) _d.set(-this.followOff.x, 0, -this.followOff.z);
+    if (_d.lengthSq() < 1e-4) _d.set(Math.sin(s.yaw), 0, Math.cos(s.yaw));
+    _d.normalize();
     const faceYaw = Math.atan2(_d.x, _d.z);
+    this.hamFrom.subVectors(s.position, t.pos);
+    this.hamTo.copy(_d).multiplyScalar(-HC.hammerFwd);
+    this.hamTo.y = t.top() + HC.hammerDown;
+    this.hamT0 = this.clock;
     _f.copy(t.pos);
-    _f.y += t.radius + 0.2;
+    _f.y += t.top();
     sys.strike('hammer', faceYaw, _f);
-    this.hammerAt = this.clock + CONTACT.hammer;
+    this.hammerAt = this.clock + contactS('hammer');
     this.emit('hammer', s.position, 1);
   }
 
@@ -796,10 +856,11 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.stats.hits++;
     this.stats.hammers++;
     if (this.n > this.stats.best) this.stats.best = this.n;
-    const k = Math.sqrt(Math.max(1, sys.powerScale()));
+    const D = this.dmgScale(sys);
+    const E = this.fxScale(sys);
     _f.copy(t.pos);
-    _f.y += t.radius + 0.25;
-    this.rings?.spawn(_f, 6.5, 0.28, WHITE, 1.5);
+    _f.y += t.top();
+    this.rings?.spawn(_f, 6.5 * Math.sqrt(E), 0.28, WHITE, 1.5);
     sys.fxs.punch(_f, DOWN, 1, sys.kiColor);
     this.hitStop(HC.hitStopHammer);
     sys.shake(0.6);
@@ -824,24 +885,25 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
             b.setAngvel({ x: rr(-1.5, 1.5), y: rr(-1, 1), z: rr(-1.5, 1.5) }, true);
             watch = true;
           }
-          ctx.damage?.apply({ position: _f, radius: 3, impulse: 18 * k, kind: 'crush', source: 'hero.hammer', sourceRef: sys, dir: DOWN, collider: t.col >= 0 ? t.col : undefined, push: false });
+          // cars: a dent on the roof, still alive for the fold when it meets the street
+          ctx.damage?.apply({ position: _f, radius: 3, impulse: 18 * D, kind: 'crush', source: 'hero.hammer', sourceRef: sys, dir: DOWN, collider: t.col >= 0 ? t.col : undefined, push: false, damage: t.kind === 'car' ? HC.vehicleDp * D : undefined });
           break;
         }
         case 'plane': {
           const p = skyPlaneById(ctx, t.sky);
           if (p) {
-            breakAt(ctx, { tracked: p.tracked, sky: p }, _f, nearestPart(p.visual, _f), HC.planeR + 2, 4e6 * k, { middle: true });
+            breakAt(ctx, { tracked: p.tracked, sky: p }, _f, nearestPart(p.visual, _f), HC.planeR + 2, 4e6 * D, { middle: true });
             // the front section (and everything torn loose near the fist) is driven down
             this.bodiesNear(_f, Math.min(45, Math.max(10, t.length * 0.45)), 1, -1, -60, DOWN);
           }
           break;
         }
         case 'ship':
-          this.hammerShip(t, _f, k);
+          this.hammerShip(t, _f, D);
           break;
         default:
           // a wall / a volcano flank: the impact is right here
-          this.hammerImpact(sys, t.pos, t.normal.y > 0.5 ? t.normal : UP, v, t.kind === 'volcano' ? t.volcano : '');
+          this.hammerImpact(sys, t.pos, t.normal.y > 0.5 ? t.normal : UP, v, t.kind === 'volcano' ? t.volcano : '', D, E, 0);
           break;
       }
     } catch (err) {
@@ -850,6 +912,8 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     if (watch) {
       this.drive.copyFrom(t);
       this.driveAge = 0;
+      this.driveD = D;
+      this.driveE = E;
     }
     // the chain is done: he hovers and watches it land (the camera looks down at it)
     this.st = St.Watch;
@@ -858,7 +922,8 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.target.on = false;
   }
 
-  private hammerShip(t: ComboTarget, at: THREE.Vector3, k: number): void {
+  /** D = the form's damage scale. */
+  private hammerShip(t: ComboTarget, at: THREE.Vector3, D: number): void {
     const ctx = this.ctx;
     const ships = shipsOf(ctx);
     if (!ships) return;
@@ -868,8 +933,8 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       this.tossDown = true;
       return;
     }
-    ships.damage?.(t.ship, { point: at, area: 6 * k, energy: 3e7 * k });
-    ctx.damage?.apply({ position: at, radius: HC.hammerDmgR, impulse: 30 * k, kind: 'impact', source: 'hero.hammer', dir: DOWN });
+    ships.damage?.(t.ship, { point: at, area: 6 * Math.sqrt(D), energy: 3e7 * D });
+    ctx.damage?.apply({ position: at, radius: HC.hammerDmgR, impulse: 30 * D, kind: 'impact', source: 'hero.hammer', dir: DOWN });
     if (t.length > 0 && t.length < HC.shipSnapLen) {
       const s = realShip(ctx, t.ship);
       const frac = s?.visual ? THREE.MathUtils.clamp((t.local.z - shipDims(s.visual).z0) / Math.max(1, shipDims(s.visual).L), 0.15, 0.85) : 0.5;
@@ -884,21 +949,26 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.emit('hammerHit', at, 1);
   }
 
-  /** The hammered target met the ground (or a wall / volcano was hammered): crater, D01 r 8, dust ring, cars hop. */
-  private hammerImpact(sys: HeroSystem | null, at: THREE.Vector3, n: THREE.Vector3, speed: number, volcano: string): void {
+  /**
+   * The hammered target met the ground (or a wall / volcano was hammered): crater (D04; molten from Violet), D01 r 8,
+   * dust ring, cars hop. D / E = the form's damage / effect scales at the hammer-fist; spare = the hammered body's
+   * radius (m): the landing kit's pushes skip it, so it stays down in its crater instead of being blown back out.
+   */
+  private hammerImpact(sys: HeroSystem | null, at: THREE.Vector3, n: THREE.Vector3, speed: number, volcano: string, D = 1, E = 1, spare = 0): void {
     const ctx = this.ctx;
     const k = THREE.MathUtils.clamp(speed / HC.hammerSpeed, 0.4, 1.6);
+    const e = Math.sqrt(E);
     try {
-      ctx.damage?.apply({ position: at, radius: HC.hammerDmgR * Math.sqrt(k), impulse: 26 * k, kind: 'impact', source: 'hero.hammer', normal: n });
+      ctx.damage?.apply({ position: at, radius: HC.hammerDmgR * Math.sqrt(k) * e, impulse: 26 * k * D, kind: 'impact', source: 'hero.hammer', normal: n });
     } catch (err) {
       reportError('[heroCombos] hammer damage failed', err);
     }
-    this.crater(at, HC.craterR * Math.sqrt(k), HC.craterDepth * k);
-    // H01's landing kit without its D01: scorch, dust wall + column, ground ring, flash, chips, the ring push (cars
-    // hop out to ~R), people bowled over, an F02 pure wave
+    const d04 = this.crater(at, HC.craterR * Math.sqrt(k) * Math.pow(E, 0.6), HC.craterDepth * k * e, D);
+    // H01's landing kit without its D01: scorch (unless D04 drew the crater), dust wall + column, ground ring, flash,
+    // chips, the ring push (cars hop out to ~R), people bowled over, an F02 pure wave
     if (sys) {
       try {
-        sys.fxs.landing(at, n, 60 + 50 * k, sys, { damage: false, source: 'hero.hammer' });
+        sys.fxs.landing(at, n, (60 + 50 * k) * e, sys, { damage: false, source: 'hero.hammer', spare, decal: !d04 });
       } catch (err) {
         reportError('[heroCombos] hammer fx failed', err);
       }
@@ -908,7 +978,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       }
     }
     _p.copy(at).addScaledVector(n, 0.6);
-    this.rings?.spawn(_p, 11, 0.36, WHITE, 1.5);
+    this.rings?.spawn(_p, 11 * e, 0.36, WHITE, 1.5);
     this.slow('impact', 0.3, 0.3);
     this.impactAt.copy(at);
     this.impactT = this.clock;
@@ -929,14 +999,19 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     }
   }
 
-  /** A crater: D04 when it lands; else a real bowl outside the city (W06 modifier), else the street caves in (rubble). */
-  private crater(at: THREE.Vector3, r: number, depth: number): void {
+  /**
+   * A crater: D04 (`ctx.craters.add`: a bowl + a drivable rim on streets, a real terrain bowl when big; from Violet
+   * (damage scale ≥ moltenDmg) a molten floor with glowing cracks). True = D04 drew it (the landing kit skips its
+   * scorch). No D04: a real bowl outside the city (W06 modifier), else the street caves in (rubble).
+   */
+  private crater(at: THREE.Vector3, r: number, depth: number, D = 1): boolean {
     const ctx = this.ctx;
-    const cr = (ctx as unknown as { craters?: CratersLike }).craters;
-    if (cr?.add) {
+    const cr = ctx.craters;
+    if (cr) {
       try {
-        cr.add({ position: at, radius: r, depth, kind: 'crater', rim: r * 0.18, fire: false, source: 'hero.hammer' });
-        return;
+        const molten = D >= HC.moltenDmg;
+        // −1 = water / craters switched off: nothing to fall back to
+        return cr.add({ position: at, radius: r, depth, kind: molten ? 'molten' : 'crater', rim: r * 0.18, fire: false, heat: molten ? 0.8 : undefined, source: 'hero.hammer' }) >= 0;
       } catch (err) {
         reportError('[heroCombos] craters.add failed', err);
       }
@@ -959,11 +1034,11 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       } catch (err) {
         reportError('[heroCombos] terrain crater failed', err);
       }
-      return;
+      return false;
     }
     // the street caves in: a ring of broken slabs heaped round the hole, chunks of asphalt thrown up
     const dmg = ctx.damage;
-    if (!dmg) return;
+    if (!dmg) return false;
     try {
       const piles = 5;
       const a0 = Math.random() * TAU;
@@ -978,6 +1053,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     } catch (err) {
       reportError('[heroCombos] rubble failed', err);
     }
+    return false;
   }
 
   // ───────────────────────────── collateral juggle (the surprise) ─────────────────────────────
@@ -1172,11 +1248,11 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     _f.x += rr(-sp, sp) * 0.5;
     _f.y += rr(-0.4, 0.8) * Math.min(1.6, 0.6 + t.radius * 0.5);
     _f.z += rr(-sp, sp) * 0.5;
-    const k = Math.sqrt(Math.max(1, sys.powerScale()));
+    const D = this.dmgScale(sys);
     try {
-      // D01 every 3rd blow (3 × 0.3×: the same total, a third of the queries)
+      // D01 every 3rd blow (3 × 0.3×: the same total, a third of the queries), × the form's damage scale
       if (i % 3 === 2) {
-        const m = 3 * HC.rushDmg * k;
+        const m = 3 * HC.rushDmg * D;
         if (t.kind === 'plane') {
           const p = skyPlaneById(ctx, t.sky);
           if (p && i % 6 === 5) breakAt(ctx, { tracked: p.tracked, sky: p }, _f, nearestPart(p.visual, _f), 2.5, 8e5 * m, { trail: false });
@@ -1184,7 +1260,8 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
           if (i % 9 === 8) shipsOf(ctx)?.damage?.(t.ship, { point: _f, area: 0.6, energy: 1e6 });
           ctx.damage?.apply({ position: _f, radius: 2, impulse: HC.hitImpulse * m, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _d });
         } else if (t.kind !== 'person') {
-          ctx.damage?.apply({ position: _f, radius: 2, impulse: HC.hitImpulse * m, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _d, collider: t.col >= 0 ? t.col : undefined, push: false, normal: t.mass === Infinity ? t.normal : undefined });
+          // a car shudders and dents but holds together for the final punch (it explodes where it lands)
+          ctx.damage?.apply({ position: _f, radius: 2, impulse: HC.hitImpulse * m, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _d, collider: t.col >= 0 ? t.col : undefined, push: false, normal: t.mass === Infinity ? t.normal : undefined, damage: t.kind === 'car' ? HC.vehicleDp * 0.5 * D : undefined });
         }
       }
       // the target shudders in place
@@ -1207,7 +1284,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     } catch (err) {
       reportError('[heroCombos] rush hit failed', err);
     }
-    if (i % 2 === 0) this.rings?.spawn(_f, rr(1.4, 2.4) * (t.kind === 'plane' || t.kind === 'ship' ? 1.8 : 1), 0.12, WHITE, 0.8);
+    if (i % 2 === 0) this.rings?.spawn(_f, rr(1.4, 2.4) * (t.kind === 'plane' || t.kind === 'ship' ? 1.8 : 1) * Math.sqrt(this.fxScale(sys)), 0.12, WHITE, 0.8);
     if (i % 2 === 1) sys.fxs.punch(_f, _d, 0.35, sys.kiColor);
     if (i % 3 === 0) sys.strike(i % 2 === 0 ? 'jabL' : 'jabR', Math.atan2(_d.x, _d.z));
     sys.shake(0.05);
@@ -1221,7 +1298,9 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.n++;
     this.stats.hits++;
     if (this.n > this.stats.best) this.stats.best = this.n;
-    const k = Math.sqrt(Math.max(1, sys.powerScale()));
+    // H04 forms: D01 / energies × the damage scale, flight speeds × its square root
+    const D = this.dmgScale(sys);
+    const k = Math.sqrt(D);
     if (this.rushAim) _v.copy(this.rushDir);
     else ctx.engine.camera.getWorldDirection(_v);
     this.rushAim = false;
@@ -1246,7 +1325,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
         case 'car':
         case 'piece':
         case 'prop': {
-          ctx.damage?.apply({ position: _f, radius: 3, impulse: HC.hitImpulse * HC.rushFinal * k, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _v, collider: t.col >= 0 ? t.col : undefined, push: false });
+          ctx.damage?.apply({ position: _f, radius: 3, impulse: HC.hitImpulse * HC.rushFinal * D, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _v, collider: t.col >= 0 ? t.col : undefined, push: false, damage: t.kind === 'car' ? HC.vehicleDp * 2 * D : undefined });
           const b = t.body(ctx);
           if (b && b.isDynamic()) {
             const sp = (t.kind === 'car' ? HC.rushCar : HC.rushCar * 0.8) * k;
@@ -1260,21 +1339,21 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
         case 'plane': {
           const p = skyPlaneById(ctx, t.sky);
           if (p) {
-            breakAt(ctx, { tracked: p.tracked, sky: p }, _f, nearestPart(p.visual, _f), HC.planeR + 3, 5e6 * k, { middle: true });
+            breakAt(ctx, { tracked: p.tracked, sky: p }, _f, nearestPart(p.visual, _f), HC.planeR + 3, 5e6 * D, { middle: true });
             this.bodiesNear(_f, Math.min(45, Math.max(10, t.length * 0.5)), 1, -1, 45, _v);
           }
           break;
         }
         case 'ship':
-          shipsOf(ctx)?.damage?.(t.ship, { point: _f, area: 5 * k, energy: 2e7 * k });
-          ctx.damage?.apply({ position: _f, radius: 6, impulse: 30 * k, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _v });
+          shipsOf(ctx)?.damage?.(t.ship, { point: _f, area: 5 * k, energy: 2e7 * D });
+          ctx.damage?.apply({ position: _f, radius: 6, impulse: 30 * D, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _v });
           break;
         case 'building':
-          ctx.damage?.apply({ position: _f, radius: 6, impulse: 40 * k, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _d, normal: t.normal, collider: t.col >= 0 ? t.col : undefined, damage: HC.facadeDmg * 2.5 * k });
+          ctx.damage?.apply({ position: _f, radius: 6, impulse: 40 * D, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _d, normal: t.normal, collider: t.col >= 0 ? t.col : undefined, damage: HC.facadeDmg * 2.5 * D });
           sys.fxs.smash(_f, t.normal, 400);
           break;
         default:
-          ctx.damage?.apply({ position: _f, radius: 5, impulse: 30 * k, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _d, normal: t.normal });
+          ctx.damage?.apply({ position: _f, radius: 5, impulse: 30 * D, kind: 'impact', source: 'hero.rush', sourceRef: sys, dir: _d, normal: t.normal });
           if (t.kind === 'volcano' && t.volcano) this.wakeVolcano(t.volcano);
           break;
       }
@@ -1282,7 +1361,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       reportError('[heroCombos] rush final failed', err);
     }
     sys.strike('uppercut', Math.atan2(_d.x, _d.z));
-    this.rings?.spawn(_f, 7.5, 0.3, WHITE, 1.6);
+    this.rings?.spawn(_f, 7.5 * Math.sqrt(this.fxScale(sys)), 0.3, WHITE, 1.6);
     sys.fxs.punch(_f, _v, 1, sys.kiColor);
     sys.fxs.flare(_f, 0.7, sys.kiColor);
     this.hitStop(HC.hitStopHammer);
@@ -1295,6 +1374,8 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       this.flyAge = 0;
       this.flyPrevSpeed = 0;
       this.lastRushDistance = 0;
+      this.flyD = D;
+      this.flyE = this.fxScale(sys);
     }
     this.ghosts?.hide();
     this.endFight();
@@ -1355,6 +1436,11 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     this.glue(sys, _g, dt, 16);
     if (this.pending) {
       if (this.clock >= this.pendingAt) this.contact(sys);
+      else {
+        // the swinging fist keeps reaching for the (knocked, sliding) target
+        this.aimAt(sys, this.pending);
+        sys.strikeAim(_f);
+      }
       return;
     }
     if (this.st !== St.Fight) return;
@@ -1420,13 +1506,21 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
   private stepFollow(sys: HeroSystem, dt: number): void {
     const t = this.target;
     this.followT += dt;
-    _g.copy(t.pos).add(this.followOff);
-    this.setHero(sys, _g, dt);
-    if (this.hammerAt >= 0 && this.clock >= this.hammerAt) {
-      this.hammerContact(sys);
+    if (this.hammerAt >= 0) {
+      // the hammer dive: off his spot slowly, onto its top fast (u²), arriving on the contact frame
+      const u = Math.min(1, (this.clock - this.hamT0) / Math.max(0.02, this.hammerAt - this.hamT0));
+      _p.lerpVectors(this.hamFrom, this.hamTo, u * u);
+      _g.copy(t.pos).add(_p);
+      this.setHero(sys, _g, dt);
+      _f.copy(t.pos);
+      _f.y += t.top();
+      sys.strikeAim(_f);
+      if (this.clock >= this.hammerAt) this.hammerContact(sys);
       return;
     }
-    if (this.hammerAt < 0 && this.followT > HC.followS) this.endFight();
+    _g.copy(t.pos).add(this.followOff);
+    this.setHero(sys, _g, dt);
+    if (this.followT > HC.followS) this.endFight();
   }
 
   private stepRush(sys: HeroSystem, dt: number): void {
@@ -1484,6 +1578,17 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     } catch {
       /* keep */
     }
+    // a lake / the sea under it: it meets the surface (a water column, no crater)
+    let water = false;
+    try {
+      const w = this.ctx.terrain?.waterAt?.(d.pos.x, d.pos.z);
+      if (typeof w === 'number' && Number.isFinite(w) && w > floor) {
+        floor = w;
+        water = true;
+      }
+    } catch {
+      /* no water source */
+    }
     const reach = Math.max(0, -vy * dt) + clear + 0.4;
     _n.set(0, 1, 0);
     _b.set(d.pos.x, floor, d.pos.z);
@@ -1516,7 +1621,21 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     d.on = false;
     const speed = Math.max(20, -vy);
     const ctx = this.ctx;
-    if (d.kind === 'car' || d.kind === 'piece' || d.kind === 'prop') {
+    const sys = this.sys();
+    const vehicle = d.kind === 'car' || d.kind === 'piece' || d.kind === 'prop';
+    if (water && _b.y <= floor + 0.5) {
+      // into the water: a column and a ring wall of water (no crater); the water brakes it (no 80 m/s into the bed)
+      if (vehicle) {
+        const b = d.body(ctx);
+        if (b && b.isDynamic()) {
+          const lv = b.linvel(_t);
+          b.setLinvel({ x: lv.x * 0.3, y: Math.max(lv.y, -7), z: lv.z * 0.3 }, true);
+        }
+      }
+      this.hammerSplash(sys, _b, speed);
+      return;
+    }
+    if (vehicle) {
       const b = d.body(ctx);
       if (b && b.isDynamic()) {
         b.setTranslation({ x: d.pos.x, y: _b.y + clear + 0.05, z: d.pos.z }, true);
@@ -1524,15 +1643,84 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
         b.setLinvel({ x: lv.x * 0.15, y: 3.2, z: lv.z * 0.15 }, true);
         b.setAngvel({ x: rr(-1.2, 1.2), y: rr(-0.6, 0.6), z: rr(-1.2, 1.2) }, true);
       }
-      // folded: a hammered car takes crushing damage from the fall (V05 dents / D01 death)
+      // folded: V05 crushes a fast-hammered car flat; slower ones take D01 crush damage (dents, a split car)
+      _p.set(d.pos.x, _b.y + clear, d.pos.z);
+      const folded = d.kind === 'car' && speed >= HC.foldSpeed && this.fold(d.col, _p);
       try {
-        _p.set(d.pos.x, _b.y + clear, d.pos.z);
-        ctx.damage?.apply({ position: _p, radius: 3.2, impulse: 30, kind: 'crush', source: 'hero.hammer', dir: DOWN, collider: d.col >= 0 ? d.col : undefined, push: false, damage: 900 * (speed / HC.hammerSpeed) });
+        ctx.damage?.apply({ position: _p, radius: 3.2, impulse: 30 * this.driveD, kind: 'crush', source: 'hero.hammer', dir: DOWN, collider: !folded && d.col >= 0 ? d.col : undefined, push: false, damage: 900 * (speed / HC.hammerSpeed) * this.driveD });
       } catch (err) {
         reportError('[heroCombos] car crush failed', err);
       }
     }
-    this.hammerImpact(this.sys(), _b, _n, speed, '');
+    // the landing kit's pushes spare the body it drove in (else they blow it straight back out of its crater)
+    const spare = d.kind === 'person' ? 1.6 : vehicle ? Math.max(1.4, Math.max(d.hw, d.radius) + 0.6) : 0;
+    this.hammerImpact(sys, _b, _n, speed, '', this.driveD, this.driveE, spare);
+  }
+
+  /**
+   * V05 fold: a hammered car meeting the street flat out is crushed flat (body at ~35 % height, glass out, tyres flat;
+   * dead and silent). Fleet vehicles (D01 destructibles owned by their FleetVehicle) fold now; R04 traffic once it has
+   * `crush` (asked of T5); anything else just bursts its glass. True = folded by its owner (D01 hits skip it).
+   */
+  private fold(col: number, at: THREE.Vector3): boolean {
+    const ctx = this.ctx;
+    let done = false;
+    try {
+      const h = col >= 0 ? ctx.damage?.byCollider(col) : null;
+      const o = h && !h.dead && h.spec.kind === 'vehicle' ? (h.spec.owner as Partial<Crushable> | undefined) : undefined;
+      if (o && typeof o.crush === 'function' && o.alive !== false) {
+        o.crush();
+        done = true;
+      }
+      // TODO(R04): drop the cast once T5's TrafficApi has crush(colliderHandle)
+      if (!done && col >= 0) done = !!(ctx.features.traffic as TrafficCrush | undefined)?.crush?.(col);
+    } catch (err) {
+      reportError('[heroCombos] car fold failed', err);
+    }
+    if (!done) {
+      // no crush API for it: the windows still go
+      try {
+        ctx.fx.glassShards(at, 14);
+        ctx.events.emit('glassBreak', { position: at, shattered: true });
+      } catch {
+        /* fx not ready */
+      }
+    }
+    return done;
+  }
+
+  /** The hammered target met water: a column, a ring wall (F09's curtain), D01 on the surface (E04 waves), no crater. */
+  private hammerSplash(sys: HeroSystem | null, at: THREE.Vector3, speed: number): void {
+    const ctx = this.ctx;
+    const k = THREE.MathUtils.clamp(speed / HC.hammerSpeed, 0.4, 1.6);
+    const e = Math.sqrt(this.driveE);
+    try {
+      ctx.damage?.apply({ position: at, radius: HC.hammerDmgR * e, impulse: 20 * k * this.driveD, kind: 'impact', source: 'hero.hammer' });
+    } catch (err) {
+      reportError('[heroCombos] hammer splash damage failed', err);
+    }
+    _v.set(0, -speed, 0);
+    ctx.fx.splash?.({ position: at, velocity: _v, size: Math.min(30, (10 + 8 * k) * e) });
+    const kit = kitOf(ctx);
+    if (kit) {
+      try {
+        _v.set(0, 6 + 10 * k, 0);
+        waterWall(kit, at, UP, 0, (5 + 4 * k) * e, _v, Math.min(60, (14 + 20 * k) * e), at.y);
+      } catch (err) {
+        reportError('[heroCombos] hammer water wall failed', err);
+      }
+    }
+    if (sys?.active) {
+      sys.shake(0.7);
+      sys.fovPunch(8);
+    }
+    _p.copy(at);
+    _p.y += 0.6;
+    this.rings?.spawn(_p, 11 * e, 0.36, WHITE, 1.5);
+    this.slow('impact', 0.3, 0.3);
+    this.impactAt.copy(at);
+    this.impactT = this.clock;
+    this.emit('hammerHit', at, k);
   }
 
   /** The rush-punched target in flight: distance (lastRushDistance), then it explodes where it stops / hits hard. */
@@ -1555,8 +1743,9 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     // and it explodes where it ends up
     const ctx = this.ctx;
     try {
-      if (ctx.fx.blast) ctx.fx.blast({ position: f.pos, radius: 9, source: 'hero.rush', collider: f.col >= 0 ? f.col : undefined, dp: 4000, impulse: 13 });
-      else ctx.damage?.apply({ position: f.pos, radius: 9, impulse: 13, kind: 'explosion', source: 'hero.rush', legacyEvent: true });
+      const r = 9 * Math.sqrt(this.flyE);
+      if (ctx.fx.blast) ctx.fx.blast({ position: f.pos, radius: r, source: 'hero.rush', collider: f.col >= 0 ? f.col : undefined, dp: 4000 * this.flyD, impulse: 13 * Math.sqrt(this.flyD) });
+      else ctx.damage?.apply({ position: f.pos, radius: r, impulse: 13 * Math.sqrt(this.flyD), kind: 'explosion', source: 'hero.rush', legacyEvent: true });
     } catch (err) {
       reportError('[heroCombos] rush explosion failed', err);
     }
@@ -1740,7 +1929,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       _p.copy(this.target.pos).addScaledVector(_d, this.target.radius + 14);
       const fl = sys.floorAt(_p.x, _p.z, _p.y);
       if (_p.y < fl + HIP + 0.5) _p.y = fl + HIP + 0.5;
-      sys.teleport(_p, this.target.vel);
+      sys.blinkTo(_p, { vel: this.target.vel });
     }
     if (sub === 'uppercut') return this.engage(sys, ['upper'], `uppercut on ${name}`);
     if (sub === 'rush') {

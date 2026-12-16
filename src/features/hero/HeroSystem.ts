@@ -26,6 +26,12 @@ const _h = (): Handoff => ({ position: new THREE.Vector3(), velocity: new THREE.
 const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
 type Form = (typeof FORMS)[number];
 const FORM_SCALE: Record<Form, number> = { base: 1, gold: 1.6, blue: 2.4, violet: 3.6 };
+/** H04's damage / effect-size tables (docs/part4/H04.md): H03 combos read them now through damageScale / effectScale. */
+const FORM_DAMAGE: Record<Form, number> = { base: 1, gold: 1.6, blue: 2.5, violet: 4 };
+const FORM_EFFECT: Record<Form, number> = { base: 1, gold: 1.3, blue: 1.7, violet: 2.2 };
+/** blinkTo only (its `to` may be a caller's temp). */
+const _bf = new THREE.Vector3();
+const _bt = new THREE.Vector3();
 
 /**
  * X01 weapon: Kestrel's fists (FIRE = punch / lunge / ki blast, 8 per second held). Custom fire: the hero decides what
@@ -178,6 +184,12 @@ export class HeroSystem implements FeatureSystem, IHero {
     if (k === null || !(k > 0)) this.scaleHolds.delete(owner);
     else this.scaleHolds.set(owner, k);
   }
+  damageScale(): number {
+    return FORM_DAMAGE[this.form];
+  }
+  effectScale(): number {
+    return FORM_EFFECT[this.form];
+  }
   knock(v: THREE.Vector3): void {
     if (!this.active) return;
     const s = this.ctl.state;
@@ -224,6 +236,9 @@ export class HeroSystem implements FeatureSystem, IHero {
   }
   strike(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut' | 'hammer', faceYaw?: number, at?: THREE.Vector3): void {
     if (this.active) this.body.hit(kind, faceYaw ?? this.ctl.state.yaw, at);
+  }
+  strikeAim(at: THREE.Vector3): void {
+    this.body.aimStrike(at);
   }
   settle(within = 1.6): void {
     const s = this.ctl.state;
@@ -876,19 +891,29 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.aim.update(0, this.center, true);
     let dist = 120;
     if (this.aim.has) dist = Math.min(600, Math.max(4, this.aim.target.point.distanceTo(this.center) - 3));
-    _a.copy(this.center);
     _b.copy(this.center).addScaledVector(_v, dist);
-    const g = this.ctl.floorAt(_b.x, _b.z);
-    if (_b.y < g + HIP + 0.3) _b.y = g + HIP + 0.3;
-    this.fxs.streak(_a, _b, this.kiColor);
-    this.fxs.flare(_a, 0.4, this.kiColor);
-    const air = s.mode !== 'ground' || _b.y - HIP - g > 0.8;
-    this.ctl.place(_b, s.velocity, air);
-    this.center.copy(_b);
-    this.fxs.flare(_b, 0.5, this.kiColor);
+    this.blinkTo(_b, { vel: s.velocity });
+  }
+
+  /**
+   * The one blink path (V, H03 blink-behind, commands; H08 adds its afterimages here): vanish, reappear at `to`
+   * (LOCAL, kept ≥ the floor), streak + flares + a camera cut + the blink sound.
+   */
+  blinkTo(to: THREE.Vector3, o?: { vel?: THREE.Vector3 | null; punch?: number }): void {
+    const s = this.ctl.state;
+    _bf.copy(this.center);
+    _bt.copy(to);
+    const g = this.ctl.floorAt(_bt.x, _bt.z);
+    if (_bt.y < g + HIP + 0.3) _bt.y = g + HIP + 0.3;
+    this.fxs.streak(_bf, _bt, this.kiColor);
+    this.fxs.flare(_bf, 0.4, this.kiColor);
+    const air = s.mode !== 'ground' || _bt.y - HIP - g > 0.8;
+    this.ctl.place(_bt, o?.vel ?? s.velocity, air);
+    this.center.copy(_bt);
+    this.fxs.flare(_bt, 0.5, this.kiColor);
     this.cam.snap();
-    this.cam.punch(7);
-    this.emitAction('blink', _b, 1);
+    this.cam.punch(o?.punch ?? 7);
+    this.emitAction('blink', _bt, 1);
   }
 
   /** 1 / 2 / 3, pad SPECIAL3, POWER: forms (H01: the ki colour + a speed multiplier; H04 adds the rest). */

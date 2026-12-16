@@ -168,6 +168,29 @@ export interface IHero {
   settle?(within?: number): void;
   /** Floor height (feet, LOCAL y) under x/z: analytic ground, raised by a roof / deck near `nearY`, or water. */
   floorAt?(x: number, z: number, nearY?: number): number;
+  // ── H03-b seams for H04 (forms) and H08 (blink) (optional) ──
+  /**
+   * H04: damage multiplier of the current form (base 1 · gold 1.6 · blue 2.5 · violet 4): D01 amounts, hit energies.
+   * Velocities a power gives (launches, knock-backs) use its square root. Read at use time.
+   */
+  damageScale?(): number;
+  /** H04: effect-size multiplier of the current form (1 · 1.3 · 1.7 · 2.2): rings, craters, flashes. */
+  effectScale?(): number;
+  /**
+   * H08: vanish and reappear at a LOCAL point (kept above the floor): streak + flares + camera cut + the blink sound
+   * (`heroAction` 'blink'). THE one blink path (V to the crosshair, H03 blink-behind, commands): H08's afterimages go here.
+   */
+  blinkTo?(to: THREE.Vector3, o?: HeroBlinkOpts): void;
+  /** H03: move the swinging strike's fist IK target (LOCAL) without restarting the clip (a moving target). */
+  strikeAim?(at: THREE.Vector3): void;
+}
+
+/** `blinkTo` options. */
+export interface HeroBlinkOpts {
+  /** Velocity after the blink (m/s, LOCAL); default: his own. */
+  vel?: THREE.Vector3 | null;
+  /** Camera FOV punch (deg, default 7). */
+  punch?: number;
 }
 
 declare module '../../game/contracts' {

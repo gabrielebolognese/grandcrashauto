@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 371 · 2026-12-16
+Endpoint version: 372 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2691,22 +2691,31 @@ next to FIRE, never over FIRE / ALT).
 
 - **Rhythm**: each hit opens a 0.35 s window; tap inside it and the chain goes on, miss it and it starts over. Taps
   sooner than the strike allows are buffered. W / S, UP or DOWN between hits = step out of the fight.
+- **Punches connect**: he squares up an arm's length from it (0.62 m from the surface) and every hit lands on the
+  clip's extension frame, the fist reaching for the (knocked, sliding) target the whole swing; cars are hit at his
+  chest height (a sedan's window, a bus's flank). Contact frames are live in `?debug` → `heroCombos.contact`.
+- **Forms scale it** (1 / 2 / 3: gold, blue, violet): damage × 1.6 / 2.5 / 4 (D01, plane / ship energy), launches and
+  knock-backs × the square root, impact frames and craters bigger. A Violet chain wrecks a sedan before the uppercut.
 - **Target**: what the crosshair is on (≤ 30 m), else the nearest person / car / sky plane within 30 m in a 35° cone
   (phones: wider, "in view"). Nothing there = FIRE is the old punch / ki blast.
 - **The uppercut launches** it: people 30 m/s up, cars 24, trucks / buses 14, small boats 12 (lifted out of the water).
   **Surprise: collateral juggle**: the uppercut's shock lifts everything within 6 m (people, bins, cones, parked cars,
   bikes) a few metres into the air, in slow-mo: one launch throws the whole bus stop.
-- **Blink behind** (V / pad D-pad → / phone BLINK within 1.2 s of a launch): he vanishes and reappears 3 m above-behind
-  the climbing target, looking down at it, time at 0.35 for 0.5 s.
-- **Hammer-fist** (FIRE from above; FIRE after a launch without the blink = a ki dash up to it first): both fists come
-  down, the target is **driven into the street at 80 m/s**: a crater (W06 bowl outside the city, a ring of broken slabs
-  + flying asphalt in it), a D01 impact r 8, a dust wall, a ground ring, **cars around hop and flip**, a deep boom and
-  a beat of slow-mo. A hammered car lands crushed (D01 crush damage).
+- **Blink behind** (V / pad D-pad → / phone BLINK within 1.2 s of a launch; V while the uppercut swings = blink the
+  moment it launches): the hero's blink (streak, flares, camera cut, the blink crack) puts him 3 m above-behind the
+  climbing target, looking down at it, time at 0.35 for 0.5 s.
+- **Hammer-fist** (FIRE from above; FIRE after a launch without the blink = a ki dash up to it first): he **dives onto
+  it** during the wind-up and both fists smash its roof / shoulders on the contact frame; the target is **driven into
+  the street at 80 m/s**: a **crater** (D04: a dark bowl with a drivable rim of thrown-up asphalt and ejecta rays; in
+  **Violet a molten crater** with glowing cracks), a D01 impact r 8, a dust wall, a ground ring, **cars around hop and
+  flip** (the hammered one stays down in its crater), a deep boom and a beat of slow-mo. **A car hammered flat out
+  folds**: spawned vehicles are crushed flat (V05: body squashed, glass out, tyres flat); traffic cars burst their
+  windows. Into a lake or the sea: a **water column and a ring wall of spray** instead of a crater.
 - **Storm Rush** (hold FIRE 0.6 s on a target): he hovers and lands **30 punches in 1.5 s** (each 0.3×), **8 ghost fists**
   in his ki colour hammer in around it, the target shudders; then a **4× punch sends it flying along the camera**
   (cars 90 m/s, people 60): a car flies hundreds of metres down the avenue and **explodes where it stops**.
 - **Shift / BOOST + FIRE** = the uppercut at once.
-- **On anything**: people (C03 ragdolls), cars / trucks / buses (impulses + D01 dents), **sky planes** (each hit breaks
+- **On anything**: people (C03 ragdolls), cars / trucks / buses (impulses + V05 dents that survive the chain), **sky planes** (each hit breaks
   the joints around the fist: parts tear off, engines burn; the uppercut pitches an intact plane's nose up; the
   hammer-fist **splits it in half** and drives the front section down), **ships** (holes that flood, small boats lifted
   by the uppercut and **snapped in two** by the hammer-fist, decks under 60 m snap), **buildings** (D01 dents; the 4th
@@ -2732,6 +2741,9 @@ hammers, rushes, launches }`; `gca.json().features.hero.lastRushDistance` = metr
 **Scene "Bus juggle" (10 s, not filmed yet):** `day; hero at park agl 2; hero combo nearest car; wait 4; slowmo 0.4`
 — the lunge, the chain with white impact frames, the uppercut throwing the car and everything around it up, the blink
 above it in slow-mo, the hammer-fist and the crater, cars hopping around it.
+**Scene "Violet hammer" (12 s):** `day; teleport downtown; cars off; hero; fleet spawn bus ahead 12; hero form violet;
+wait 2; hero combo nearest car; wait 5` — the spawned bus (traffic off: it is the nearest vehicle) launched, blinked
+over and hammered flat into a molten crater.
 **Scene "Storm Rush":** `day; hero at downtown; wait 2; hero rush nearest car; wait 6` — ghost fists, then the car flies
 down the street and explodes (`hero status` → `lastRushDistance`).
 **Scene "Jumbo brawl":** `day; hero at airport agl 300; wait 2; hero combo nearest plane; wait 8`.
@@ -5106,6 +5118,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v372 · 2026-12-16:** Hero combos now hit for real: Kestrel squares up an arm's length away so every punch lands, dives onto launched targets for the hammer-fist, and smashes them into a real crater (molten in Violet form); hammered spawned cars fold flat, a lake gets a water column. Forms 1/2/3 scale combo damage. Try: hero, tap FIRE by a car, V, FIRE.
 
 - **v371 · 2026-12-16:** New Try this! preset 'Cow stampede': a 9-tonne semi at full throttle on a farm's approach, forty cows grazing in its way, the yard right behind them. Do nothing and the whole farm stampedes, a herd flies and the silos blow. Tab / GOD / ☰ → Chaos → Try this! → 🐄, or the command 'preset cow-stampede'.
 
