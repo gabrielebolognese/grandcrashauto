@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 325 · 2026-12-16
+Endpoint version: 326 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2298,9 +2298,8 @@ across the towers from left to right, tops sliding off, a molten trench glowing 
 
 **Kestrel (the ki hero, `hero`) takes planes apart from the outside, and lifts ships out of the sea.** Everything works
 on the P04 sky planes (any of the hundreds of flights; a far one is made real at once). **Ships** are T7's fleet
-(SH01–SH03): the hero side is built and switches on by itself as the fleet's hooks land; `hero status` →
-`ships.api` lists what this build has (`list` = ships exist, `grab` = lifting / throwing, `split` = snapping in two,
-`damage` = holes, `ram` = ship puppets). Until a hook exists its move answers with a clear error.
+(`ships`, `ship spawn <type>`): every ship can be lifted, thrown, snapped and puppeted (`hero status` → `ships.api`
+lists the fleet hooks this build has: `list grab split damage ram`).
 
 **GRAB / CARRY / THROW.** E grabs a plane whose surface is within 30 m (or dashes to the one under the crosshair,
 ≤ 800 m) by the nearest point of its body: wingtip, nose, tail, engine. A violet ki tether runs from his hand to the
@@ -2348,7 +2347,7 @@ tap what it crashes into**; POWER again = the map). Everything of slice C below 
 | Command | Effect |
 |---|---|
 | `hero grab nearest plane` · `hero grab 42` | he blinks beside it and catches it (the nearest point of its body) |
-| `hero grab nearest ship` · `hero grab ship 12` | he blinks beside its hull at the waterline and lifts it out of the sea (too heavy for his form: he goes Violet first; a far ship: he blinks next to it, grab again) |
+| `hero grab nearest ship` · `hero grab ship 12` | he blinks beside its hull at the waterline and lifts it out of the sea (too heavy for his form: he goes Violet first; a far ship: he blinks next to it and lifts it as soon as it is real) |
 | `hero throw at downtown` (holding a ship) · `hero slam` · `hero snap` · `hero release` | throw the ship at a place (always connects) · slam it into the ground / sea below · tear it in two · let it fall |
 | `hero throw` · `hero throw at downtown` · `hero throw at nearest plane` · `hero throw at 1200 -800` | throw where he aims / at a place, X Z, a plane (named targets always connect: a lob of ≤ 14 s) |
 | `hero drag down` | he dives with it: the plane swings ahead and slams into the ground below; he pulls up |
@@ -2388,7 +2387,7 @@ Three from three sides: `puppet spawn airliner to downtown in 14 from n; puppet 
 (on the wing at speed, the engine tears off in slow motion and blows him clear, back on, the wing snaps and he rides it down).
 **Scene "Jumbo toss":** `day; hero at downtown agl 300; wait 1; hero grab nearest plane; wait 3; hero throw at downtown; wait 8`
 (he catches it, the pulled-back cam shows it swinging behind him, the throw, the throw cam watches it hit the towers).
-**Scene "Tanker toss"** (needs T7's fleet + `grab`): `sunset; hero at beach agl 60; wait 1; ship spawn tanker ahead 700; wait 3; hero grab nearest ship; wait 9; hero throw at downtown; wait 12`
+**Scene "Tanker toss"**: `sunset; hero at beach agl 60; wait 1; ship spawn tanker ahead 700; wait 3; hero grab nearest ship; wait 9; hero throw at downtown; wait 12`
 (he plunges in, the hull rises from the sea in a waterfall, he hurls it end over end, the throw cam rides it to the
 towers: fireball, shock ring, slow motion). Or out at sea: `… hero grab nearest ship; wait 9; hero slam; wait 8` (the water wall).
 
@@ -4500,6 +4499,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v326 · 2026-12-16:** As Kestrel press E on a ship: he plunges in and lifts it out of the sea in a waterfall (base form 600 t, Gold 20 kt, Blue/Violet any ship). E throws it (water wall on the sea, fireball on land), Ctrl slams it down, hold right mouse snaps it in two, G then G at a coast makes a ship ram it. Try: 'hero grab nearest ship' or god menu Chaos > Puppet strings.
 
 - **v325 · 2026-12-16:** Logging camps on the forest slopes: shoot the log piles (or type timber) and 60 twelve-metre logs thunder down the skidway onto the road, bowling over cars and trees. Fire lookout towers stand on the hilltops and topple when hit (lookouts fell). Try: biome go forest car; timber — or Tab → Teleport → Places → Logging camp / Fire lookout.
 

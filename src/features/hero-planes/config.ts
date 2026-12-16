@@ -162,8 +162,11 @@ export const HP = defineFeatureConfig('heroPlanes', {
     /** A land impact faster than this (m/s) breaks a hull longer than splitMinL (m) in two (SH03 split when it exists). */
     splitSpeed: 30,
     splitMinL: 50,
-    /** DOWN while holding: let go this high above contact (m) and it slams in. */
+    /** DOWN while holding: he drives it down (drift ramps at diveAccel m/s² up to diveMax × √form m/s) and lets go
+     * this high above contact (m): it slams in. */
     letGo: 6,
+    diveAccel: 45,
+    diveMax: 70,
     /** ALT held this long (s) = snap it in half. */
     snapHold: 1,
     /** A thrown ship is released (falls on its own) after this (s) without an impact. */

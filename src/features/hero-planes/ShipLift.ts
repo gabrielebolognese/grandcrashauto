@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
-import { skySurface } from '../../missiles/ground';
+import { skyGround, skySurface } from '../../missiles/ground';
 import { CELL, RAMP } from '../../fx/textures';
 import { waterWall } from '../../fx/WorldFx';
 import type { FxKit } from '../../fx/kit';
@@ -96,6 +96,9 @@ interface Thrown {
   aimKind: ShipAimKind;
   t: number;
   source: string;
+  /** D01 owner of the ship itself (excluded from its own plough), the plough's next tick (s). */
+  self: unknown;
+  sweepT: number;
 }
 
 /** A free ship / half falling on its own (snapped, dropped): only its splash / dust is ours. */
@@ -132,6 +135,11 @@ export class ShipLift {
   stats = { grabs: 0, lifts: 0, throws: 0, snaps: 0, slams: 0, impacts: 0, tooHeavy: 0 };
 
   private kinematic = false;
+  /** DOWN held: the downward drift speed he drives it down with (m/s). */
+  private diveV = 0;
+  /** The held ship's own D01 owner (its plough never hits itself) and the plough's next tick (s). */
+  private self: unknown = null;
+  private sweepT = 0;
   private yaw = 0;
   private tiltX = 0;
   private tiltZ = 0;
@@ -168,7 +176,7 @@ export class ShipLift {
     for (let i = 0; i < 4; i++) {
       this.thrown.push({
         hold: null, id: '', name: '', kinematic: false, dims: null, pos: new THREE.Vector3(), vel: new THREE.Vector3(), q: new THREE.Quaternion(),
-        w: new THREE.Vector3(), aim: new THREE.Vector3(), hasAim: false, aimKind: 'ground', t: 0, source: '',
+        w: new THREE.Vector3(), aim: new THREE.Vector3(), hasAim: false, aimKind: 'ground', t: 0, source: '', self: null, sweepT: 0,
       });
     }
     for (let i = 0; i < 6; i++) this.watched.push({ id: '', t: 0, H: 10 });
@@ -202,7 +210,7 @@ export class ShipLift {
       this.stats.tooHeavy++;
       return heavy;
     }
-    // TODO(H05-b): T7's grab hook (asked 2026-12-16); until it lands E on a ship only reports this
+    // T7's grab hook (v324); a build without it answers here
     if (!ships.grab) return 'error: lifting ships needs the ship physics hook (T7, coming): beam it or puppet a plane into it meanwhile';
     if (this.active) this.drop();
     let hold: ShipHoldLike | null = null;
@@ -223,6 +231,8 @@ export class ShipLift {
     this.tiltX = 0;
     this.tiltZ = 0;
     this.kinematic = b.isKinematic();
+    this.self = this.ownerOf(b);
+    this.sweepT = 0.5;
     // the anchor: under the keel below the centre of mass (shifted a little toward him: he holds where he dived in)
     _l.subVectors(hero.state.position, this.pos).applyQuaternion(_q.copy(this.q).invert());
     this.anchor.set(0, d.y0, Math.min(d.L * 0.12, Math.max(-d.L * 0.12, _l.z)));
@@ -272,8 +282,8 @@ export class ShipLift {
   step(hero: IHero, dt: number): void {
     const hold = this.hold;
     if (!this.active || !hold) return;
-    if (!bodyLive(this.ctx, hold.body)) {
-      // split / sunk / despawned under his hands
+    if (hold.active === false || !bodyLive(this.ctx, hold.body)) {
+      // split / sunk / despawned / grabbed by someone else under his hands
       this.drainVis = null;
       this.end('lost', hero);
       return;
@@ -373,15 +383,27 @@ export class ShipLift {
     if (this.vel.lengthSq() > 1500 * 1500) this.vel.copy(v);
     this.pos.copy(_c);
     driveBody(this.hold!.body, this.kinematic, this.pos, this.q, this.vel, dt, this.rbT);
+    // a hull dragged through the city: it ploughs (D01 along the keel, 4 Hz)
+    this.sweepT -= dt;
+    if (this.sweepT <= 0) {
+      this.sweepT = 0.25;
+      this.plough(this.pos, this.q, d, this.vel, this.self, 'hero.shipCarry');
+    }
     // dipping into the sea again: it drinks, then pours again when it comes out
     if (f.water && low < f.y + 0.5) this.drainT = this.drainMax;
-    // ── DOWN: slam it in (he lets go just above contact, it keeps his dive) ──
-    if (this.dive && v.y < -8) {
-      const gap = low - (f.water ? f.y : f.y);
-      if (gap < C.letGo + -v.y * dt * 3) {
-        this.slam(hero);
-        return;
-      }
+    // ── DOWN: he drives it down (a growing downward drift: input would cancel an autopilot) and lets go just above
+    // the surface; it keeps the dive ──
+    if (this.dive) {
+      this.diveV = Math.min(C.diveMax * Math.sqrt(this.form), this.diveV + C.diveAccel * dt);
+      hero.drift?.(_w.set(0, -this.diveV, 0));
+    } else if (this.diveV > 0) {
+      this.diveV = 0;
+      hero.drift?.(null);
+    }
+    const vy = this.vel.y;
+    if (this.dive && vy < -8 && low - f.y < C.letGo + -vy * dt * 3) {
+      this.slam(hero);
+      return;
     }
     // ── ALT held: snap it ──
     if (this.snapT >= 0) {
@@ -470,7 +492,7 @@ export class ShipLift {
       this.end('snap', hero);
       return;
     }
-    // TODO(H05-b): SH03 split; meanwhile the spec's fallback: a D01 'beam' capsule across midships (SH05 splits a hull
+    // no split (too small a hull, or a build without the hook): the spec's fallback, a D01 'beam' capsule across midships (SH05 splits a hull
     // a beam crosses), and he keeps holding whatever is left
     try {
       _a.set(d.x0 - 3, (d.y0 + d.y1) * 0.5, 0).applyQuaternion(this.q).add(this.pos);
@@ -517,9 +539,52 @@ export class ShipLift {
     if (h) {
       h.limit?.(OWNER, null);
       if (lifting) h.external?.(OWNER, false);
+      if (this.diveV > 0) h.drift?.(null);
     }
+    this.diveV = 0;
     this.phase = 'carry';
     this.onEnd(why, this.name);
+  }
+
+  /** The ship's own D01 destructible owner (SH01 registers each ship): its plough must not hit itself. */
+  private ownerOf(b: RAPIER_T.RigidBody): unknown {
+    const D = this.ctx.damage;
+    if (!D) return null;
+    try {
+      const n = b.numColliders();
+      for (let i = 0; i < n; i++) {
+        const h = D.byCollider(b.collider(i).handle);
+        if (h) return h.spec.owner ?? null;
+      }
+    } catch {
+      /* body gone */
+    }
+    return null;
+  }
+
+  /**
+   * A hull moving through the world (held low, or thrown): a D01 capsule along its keel line, so buildings, trees,
+   * cars and other ships it passes through take the hit (kinematic bodies pass static colliders untouched). Only
+   * within 320 m of the ground (above the tallest towers it is pointless) and when it moves.
+   */
+  private plough(pos: THREE.Vector3, q: THREE.Quaternion, d: ShipDims, vel: THREE.Vector3, self: unknown, source: string): void {
+    const ctx = this.ctx;
+    const D = ctx.damage;
+    if (!D) return;
+    const sp = vel.length();
+    if (sp < 10) return;
+    const low = lowestShipY(d, pos, q);
+    if (low - skyGround(ctx, pos.x, pos.z) > 320) return;
+    _a.set(0, d.y0 + (d.y1 - d.y0) * 0.35, d.z0).applyQuaternion(q).add(pos);
+    _b.copy(ZA).applyQuaternion(q);
+    try {
+      D.apply({
+        position: _a, dir: _b, length: d.L, radius: Math.max(4, d.B * 0.55), kind: 'impact', impulse: Math.min(45, 8 + sp * 0.4),
+        source, sourceRef: self ?? undefined, velocity: vel, falloff: 'smooth',
+      });
+    } catch (err) {
+      reportError('[heroPlanes] ship plough failed', err);
+    }
   }
 
   // ─────────────────────────────── thrown ships (feature step: they fly on without the hero) ───────────────────────────────
@@ -552,6 +617,8 @@ export class ShipLift {
     th.aimKind = kind;
     th.t = 0;
     th.source = source;
+    th.self = this.self;
+    th.sweepT = 0.1;
     return k;
   }
 
@@ -563,7 +630,7 @@ export class ShipLift {
       const hold = th.hold;
       if (!hold) continue;
       th.t += dt;
-      if (!bodyLive(ctx, hold.body)) {
+      if (hold.active === false || !bodyLive(ctx, hold.body)) {
         th.hold = null;
         continue;
       }
@@ -577,6 +644,11 @@ export class ShipLift {
       driveBody(hold.body, th.kinematic, th.pos, th.q, th.vel, dt, this.rbT);
       const d = th.dims;
       if (!d) continue;
+      th.sweepT -= dt;
+      if (th.sweepT <= 0) {
+        th.sweepT = 0.2;
+        this.plough(th.pos, th.q, d, th.vel, th.self, th.source);
+      }
       let hit = false;
       let building = false;
       if (th.hasAim && th.aimKind === 'building' && th.pos.distanceTo(th.aim) < Math.max(25, d.L * 0.4)) {

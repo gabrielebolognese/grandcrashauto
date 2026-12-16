@@ -1,16 +1,20 @@
 import * as THREE from 'three';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import type { GameContext } from '../../game/contracts';
+import type { IShips, ShipHold, ShipInfo, ShipVisual } from '../ships/types';
 import { HP } from './config';
 
 /**
- * H05 slice D · the hero's adapter over T7's ships (SH01 `ctx.ships` and the hooks asked of T7 on 2026-12-16:
- * `grab` / `split` / `damage` / `ram`, docs in the T8 lane notes). Every hook is optional: without `ctx.ships` the hero
- * has nothing to grab, without `grab` E on a ship reports what is missing.
- * TODO(H05-b): replace these structural types with `import type { IShips, ShipInfo, ShipVisual } from '../ships/types'`
- * once SH01 is on main (the shapes below mirror SH01's types.ts in T7's worktree). Root space = the ship's frame:
- * origin at the centre of mass, bow +Z, port +X, Y up.
+ * H05 slice D · the hero's side of T7's ships (SH01 fleet + the hooks T7 built for the hero in v324: `grab`, `damage`,
+ * `split`, `ram`; types in src/features/ships/types.ts). Every hook stays optional (`?.`): a build without one answers
+ * with a clear error and the hero's E / G keep their other meanings. Root space = the ship's frame: origin at the
+ * centre of mass, bow +Z, port +X, Y up.
  */
+
+export type ShipsLike = IShips;
+export type ShipInfoLike = ShipInfo;
+export type ShipVisualLike = ShipVisual;
+export type ShipHoldLike = ShipHold;
 
 export interface Vec3Like {
   x: number;
@@ -18,75 +22,9 @@ export interface Vec3Like {
   z: number;
 }
 
-export interface ShipSpecLike {
-  type: string;
-  name: string;
-  kind?: string;
-  L: number;
-  B: number;
-  T: number;
-  deckB?: number;
-  airDraft: number;
-  /** tonnes */
-  displacement: number;
-}
-
-export interface ShipPartLike {
-  name: string;
-  kind: string;
-  /** kg */
-  mass: number;
-  /** root space */
-  boxCenter: THREE.Vector3;
-  halfExtents: THREE.Vector3;
-}
-
-export interface ShipVisualLike {
-  readonly type: string;
-  readonly spec: ShipSpecLike;
-  readonly root: THREE.Object3D;
-  readonly parts: readonly ShipPartLike[];
-  /** root-space y of the design waterline */
-  readonly waterlineY: number;
-  setCharred?(part: number, amount: number): void;
-}
-
-export interface ShipInfoLike {
-  id: string;
-  type: string;
-  name: string;
-  /** ABSOLUTE */
-  ax: number;
-  az: number;
-  heading: number;
-  speedKn: number;
-  state: string;
-  visual: ShipVisualLike | null;
-  body: RAPIER_T.RigidBody | null;
-}
-
-/** T7's hold handle (asked for): the hero writes the body every fixed step; release() = a free ship again. */
-export interface ShipHoldLike {
-  readonly id: string;
-  readonly visual: ShipVisualLike;
-  readonly body: RAPIER_T.RigidBody;
-  readonly massT?: number;
-  release(linvel: Vec3Like, angvel: Vec3Like): void;
-}
-
-export interface ShipsLike {
-  list(): readonly ShipInfoLike[];
-  get(id: string): ShipInfoLike | null;
-  grab?(id: string): ShipHoldLike | null;
-  split?(id: string, at: number): string[] | null;
-  damage?(id: string, o: { point: THREE.Vector3; area: number; energy?: number }): void;
-  ram?(id: string, ax: number, az: number): boolean;
-}
-
-/** `ctx.ships` when T7's ships run (SH01), else null. */
-export function shipsOf(ctx: GameContext): ShipsLike | null {
-  const s = (ctx as unknown as { ships?: ShipsLike | null }).ships;
-  return s && typeof s.list === 'function' && typeof s.get === 'function' ? s : null;
+/** `ctx.ships` when T7's ships run, else null. */
+export function shipsOf(ctx: GameContext): IShips | null {
+  return ctx.ships ?? null;
 }
 
 /** A live real ship by id (visual + body), else null. */

@@ -255,6 +255,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     = `ram`), map card `ship.puppet`, `puppet ship <id|nearest> to <target>`, `hero grab nearest ship` (auto Violet),
     status `ship`, `ships.api`. Everything is GATED on the hooks (`grab` / `ram` missing → E slams, G opens the map).
     Hero `ignoreShip(id)` (Controller sweep skips that ship's colliders 1.5 s after release).
+    Held / thrown hulls PLOUGH: a D01 'impact' capsule along the keel at 4–5 Hz within 320 m of the ground,
+    `sourceRef` = the ship's own D01 owner (`damage.byCollider(body.collider(i)).spec.owner`) so it never hits itself.
+    T7's contract as built (their types.ts): the held body is KINEMATIC, `hold.active` false once released / split /
+    removed (checked every step), `split` → [stern id (= id), bow id] and ends the hold, `release` = a free dynamic ship
+    with analytic ground contact (beaches anywhere), events ships.split / released / beached / sunk.
+  - H02 ↔ ships: blasts on a ship collider → `ships.damage` (BEAMS.blast.shipHole), the Nova Beam → `shipOnSegment`
+    (slab test per real ship, shipLink.ts) every damage tick → holes, and ≥ shipCut s on one hull at charge ≥
+    shipCutCharge → `ships.split(id, at)` where it crosses. Targeting labels ship ray hits kind 'ship' + the ship name.
+  - Phone PUPPET by touch (`TapPick.ts`): POWER long-press with nothing in the sights arms it (POWER again = the map),
+    a tap (< 14 px, < 450 ms, passive canvas listeners) picks the plane / ship drawn nearest the finger, the next tap
+    the target (`tapTarget`: a plane near the finger = mid-air, else the physics ray / `marchTarget` along the tap).
 
 - **H01 ki hero KESTREL** (2026-12-16, task H01). `src/features/hero/` (feature 'hero', slot postCamera ORDER −2: the
   camera + the body matrix are written before ragdolls (−1) / the C01 pool (0) upload → no 1-frame lag at Mach 1).

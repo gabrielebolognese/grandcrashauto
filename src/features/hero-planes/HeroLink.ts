@@ -1230,7 +1230,7 @@ export class HeroLink {
     const ships = shipsOf(this.ctx);
     const name = this.shipName(id);
     if (!ships) return 'error: no ships in this world yet';
-    // TODO(H05-b): T7's SH02 helm (`ships.ram`, asked 2026-12-16)
+    // T7's helm (`ships.ram`, v324); a build without it answers here
     if (!ships.ram) return `error: ramming needs T7's ship helm (coming with SH02): ${name} sails on`;
     let ok = false;
     try {
@@ -1808,7 +1808,7 @@ export class HeroLink {
     const ctx = this.ctx;
     const ships = shipsOf(ctx);
     if (!ships) return 'error: no ships in this world yet (T7\'s fleet, SH01)';
-    // TODO(H05-b): T7's grab hook (asked 2026-12-16)
+    // T7's grab hook (v324); a build without it answers here
     if (!ships.grab) return 'error: lifting ships needs the ship physics hook (T7, coming): "hero status" → ships.api lists what this build has';
     const m = /ship\s+#?(\S+)/.exec(what);
     const want = m && m[1] !== 'nearest' ? m[1] : '';
