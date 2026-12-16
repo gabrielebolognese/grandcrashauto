@@ -83,6 +83,21 @@ export class Environment implements IEnvironment {
   private c1 = new THREE.Color();
   private c2 = new THREE.Color();
 
+  // T4 hook (E03): external lightning flashes + scheduler hand-off until W07 lands (same names as the W07 spec)
+  suppressAmbientLightning = false;
+  private extFlash = 0;
+  private extRate = 1;
+  get stormEffective(): number {
+    return this.weatherSim.state.storm;
+  }
+  addFlash(peak: number, decayS = 0.45): void {
+    const p = Math.min(1, Math.max(0, peak));
+    if (p > this.extFlash) {
+      this.extFlash = p;
+      this.extRate = p / Math.max(0.05, decayS);
+    }
+  }
+
   constructor(private ctx: GameContext) {
     const s = ctx.settings.values as { weather?: string };
     const initial = (s.weather && s.weather !== 'auto' ? s.weather : CONFIG.env.weather.initial) as WeatherKind;
@@ -440,7 +455,7 @@ export class Environment implements IEnvironment {
     const ws = this.weatherSim.state;
     const lightning = this.lightning;
     if (!lightning) return;
-    if (ws.storm > 0.3) {
+    if (ws.storm > 0.3 && !this.suppressAmbientLightning) {
       this.nextStrike -= realDt * ws.storm;
       if (this.nextStrike <= 0) {
         const cfg = CONFIG.env.weather;
@@ -449,8 +464,9 @@ export class Environment implements IEnvironment {
       }
     }
     const f = lightning.update(realDt);
-    this.flash = f;
-    GLOBAL_UNIFORMS.uLightning.value = f;
+    this.extFlash = Math.max(0, this.extFlash - this.extRate * realDt); // T4 hook (E03)
+    this.flash = Math.max(f, this.extFlash);
+    GLOBAL_UNIFORMS.uLightning.value = this.flash;
   }
 
   private strike(): void {

@@ -287,6 +287,10 @@ export class NpcSystem implements INpcSystem {
       ev.on('carReset', () => {
         this.fillT = 0.5;
       }),
+      // T4 hook (E03): a lightning strike knocks the people around it flying (C01 x-ray / C03 ragdolls come via knock)
+      ev.on('strike', (e) => {
+        if (e.target === 'npc' || e.target === 'ground' || e.target === 'car') this.onExplosion(e.position, e.superbolt ? 11 : 7, 1.3);
+      }),
       ev.on('originShift', (e) => this.onOriginShift(e.delta.x, e.delta.z)),
     );
   }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 19 · 2026-12-16
+Endpoint version: 20 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -500,6 +500,37 @@ update, so re-read it whenever the version goes up.
 
 <!-- features:begin -->
 
+### E03 · Lightning vs planes
+
+**Lightning vs planes.** In storms (and constantly in the Storm Realm) bolts target tall things and planes. Each hit
+damages one part; repeated hits set engines on fire, tear wing tips, stabilisers and tails off. Before a bolt takes
+your plane, blue St. Elmo's fire crawls over the wingtips, nose and fin for ~1.5 s (dive hard to dodge it). Every bolt
+grows down from the clouds as a stepped leader, then flashes 3–5 times, lights the whole sky and clouds, and the
+thunder follows by distance. 1 in 30 is a violet **superbolt**: twice as wide, hits two parts, and on a plane that has
+soaked up enough charge it blows the fuel tank. On the ground: cars stall (a second hit blows them up), people are
+knocked flying, tower tops blow off, roofs spark and smoke, water flashes a blue ring with stunned fish jumping, trees
+split and burn, open ground gets a glassy scorch. Spider bolts crawl along the cloud base, and above 3 km red sprites
+flicker over the storm.
+
+Commands (`gca.do("…")`):
+- `lightning strike [here|crosshair|plane|car|sky [id]|<x> <z>] [super] [part]` — one bolt. `plane` = your plane with
+  the St. Elmo's warning (add `nowarn` for an instant bolt); `part` = `wingl3`, `wingr2`, `engine2`, `fin`, `nose`,
+  `tailplanel`, `fuselagecenter`…; `sky` = the nearest sky-traffic plane (or `sky 12`); `<x> <z>` = absolute map coords.
+- `lightning magnet on [seconds]` / `lightning magnet off` — the storm comes for YOU: a bolt every 3–6 s at your plane
+  or car, in any weather.
+- `lightning rate 0.2..5` — storm strike frequency multiplier.
+- `lightning sprite` — a red sprite above the storm (looks best from above 3 km).
+- `lightning status` — `{rate, magnet, storm, alive, strikes, avgInterval, lastTarget, lastPart, plane:{part: charge},
+  planeTotal, failures:[…], ground}`; also in `gca.json().features.lightning`.
+
+Examples: `lightning strike plane engine2 nowarn` · `lightning strike plane super` · `lightning strike car` ·
+`lightning strike 1200 -800 super`.
+
+Scene (jumbo taken apart by the storm, ~45 s):
+`weather storm; time 18:40; fly jumbo agl 900 speed 150; wait 2; alt 900; cam chase; lightning magnet on 40; wait 40`.
+Close-up variant: `lightning strike plane wingl3; wait 3; lightning strike plane wingl3 nowarn; wait 3;
+lightning strike plane engine2 nowarn; wait 2; lightning strike plane engine2 nowarn; wait 4; lightning strike plane fin nowarn; wait 2; lightning strike plane fin nowarn`.
+
 ### Z00 · Plug-in infrastructure (the registry)
 
 What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
@@ -525,6 +556,8 @@ Filmable scene: `rec on; day; weather clear; become plane.jumbo; wait 4; become 
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v20 · 2026-12-16:** Storm lightning rebuilt (E03): branching bolts grow down from the clouds, flash 3–5 times, light the sky and clouds and the thunder follows by distance. In any storm the bolts hit the tallest things around you: towers lose their tops, roofs spark, cars stall (a second hit blows them up), people are knocked flying, water flashes a blue ring with stunned fish, trees split and burn. Flying? Blue St. Elmo's fire crawls over your wingtips, then the bolt takes a part: wing tips torn off, engines on fire, stabilisers and the tail blown away; a violet superbolt hits two parts and can blow the fuel tank. Spider bolts crawl along the cloud base and red sprites flicker above the storm from 3 km up. God menu: Spawn → Lightning bolt (U repeats), Chaos → Lightning magnet. Video maker: lightning strike [here|crosshair|plane|car|sky|x z] [super] [part], lightning magnet on [s]|off, lightning rate, lightning sprite, lightning status.
 
 - **v19 · 2026-12-16:** Part 4 plumbing is in: every new feature now plugs into the game by itself (god-menu data, keys, pad and phone buttons, its own commands). New commands that work for everything as it lands: registry (what exists, with its owner), become <id> (become plane.jumbo / become car at the same place, speed and height: become car in mid-air and the car drops out of the sky), spawn <id> [xN] [ahead M | sky | at X Z], teleport <place> (registered places and the old map places), places, try <codexId>, keys [mode]. gca.json() now has control ({ playable, mode }) and features. Tab no longer opens the map (N does): Tab is reserved for the god menu. Also fixed: steer left|right in a car no longer answers 'not in a control room'.
 
