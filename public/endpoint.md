@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 279 · 2026-12-16
+Endpoint version: 280 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3985,6 +3985,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v280 · 2026-12-16:** Internal: titan landmark bookkeeping and T4 lane notes (no gameplay change).
 
 - **v279 · 2026-12-16:** Cross into the Neon Realm and it is night forever (striped retro sun, ringed planet, square stars, lit city) while the clock says noon; the Storm Realm turns slate black with constant lightning, the Volcanic Lands get a red ash sky, the tundra aurora curtains. Try it: Tab → Time & Weather → Sky (force Neon / Storm / Volcanic / Aurora) or 'Fly into eternal night'; commands biomesky force neon / biomesky demo neon.
 

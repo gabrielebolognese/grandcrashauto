@@ -265,6 +265,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands: `titans landmarks`, `titans bridge|arena|gate [go|air|inside] [car]`, `titans bridge|gate break`,
     `titans arena break [n]`; places `titans.bridge|arena|rootgate`; aim words `fallen bridge`, `stump`, `root gate`;
     event `titans.landmark`; `?lmtest` runs the chain (go + break each).
+  - The one B16-b smoke run (`--params lmtest --scenario idle --seconds 300`): no page / console errors; forest
+    terrain with the landmark shaping generated in the workers; found Braanor's Fall 368 m from the teleport, built,
+    broke it; the Root Gate built + broke (director wide shot of the dust wall). The arena steps did not fit in the
+    300 s window (SwiftShader ≈ 0.15× real time): the stump builder / topple are unverified in a browser.
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
@@ -308,7 +312,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `titans.fallenBridge|stumpArena|rootGate`: either register thin StructureTypes that defer to the titan lattice or
   keep them out of W05's 3 km guarantee (they already fill the forest's empty cells). Spurs can still route through a
   neighbouring titan's roots (country roads already can: T5 corridor avoidance of titan trunks would fix both).
-  Landmarks don't check road corridors (a country road may cross an arena: rare, accepted).
+  Landmarks don't check road corridors (a country road may cross an arena: rare, accepted). Landmarks have no far
+  LOD (built within 4 / 5.5 / 7.5 km, nothing beyond): a W04 `registerFarModel` silhouette would stop the pop-in.
 - B23: W07 → delete sky.ts' adapter (it steps aside by itself) and the env hooks; W07 imports the kit/districts.
   R02/R04 (asked T5): neon road style + dark traffic. F14: `features.music.beatPhase()` is read by beat.ts.
   W04/W05 may adopt gen.ts' lattices (far glow points, landmark density). Roads can still cross a pyramid (no pure

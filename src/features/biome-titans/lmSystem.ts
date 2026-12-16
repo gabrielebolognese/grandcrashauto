@@ -169,9 +169,13 @@ export class TitanLandmarks {
     this.build(want[0], false);
   }
 
+  private readonly fAbs = { x: 0, z: 0 };
+  /** Focus (ABSOLUTE x/z, a reused object: read it before the next call). */
   private focusAbs(): { x: number; z: number } {
     const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
-    return { x: f.x + this.ctx.origin.offset.x, z: f.z + this.ctx.origin.offset.z };
+    this.fAbs.x = f.x + this.ctx.origin.offset.x;
+    this.fAbs.z = f.z + this.ctx.origin.offset.z;
+    return this.fAbs;
   }
 
   /** Build a landmark's model (sliced; `now` = drain it this frame: teleports / commands). */
