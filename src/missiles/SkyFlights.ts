@@ -114,6 +114,8 @@ export interface Flight {
   fxDone: boolean;
   /** Z02: a promotion (2) / demotion (1) waiting in the ctx.tasks queue (0 = none). */
   qOp: number;
+  /** Z07: queued for demotion because the real tier shrank (phone / quality drop), not for its distance. */
+  overCap: boolean;
 }
 
 /** An airport runway in use by the sky (landing / take-off direction into the wind). ABSOLUTE. */
@@ -244,7 +246,7 @@ function newFlight(): Flight {
     s0: 0, t0: 0, speed: 150, cruise: 2000, depAlt: 2000, arrAlt: 2000, depApt: false, arrApt: false,
     s: 0, seg: 0, x: 0, z: 0, y: 0, hdg: 0, pitch: 0, floor: 0, floorAt: 0, dist: 0, pinnedUntil: 0, real: null, imp: false, born: 0,
     mode: 0, v: 0, rw: null, gear: 0, parkT: -1, chainD: 0,
-    arrId: '', joinTried: false, jk: 0, dj: 0, jEnd: 0, lvl: 0, vT: 0, t3: 0, ga: 0, why: '', bank: 0, vy: 0, vCmd: 0, rotS: -1, rr: 0, roarT: -99, fxDone: false, qOp: 0,
+    arrId: '', joinTried: false, jk: 0, dj: 0, jEnd: 0, lvl: 0, vT: 0, t3: 0, ga: 0, why: '', bank: 0, vy: 0, vCmd: 0, rotS: -1, rr: 0, roarT: -99, fxDone: false, qOp: 0, overCap: false,
   };
 }
 
@@ -351,6 +353,24 @@ export class SkyFlights implements ISkyTraffic {
     return n;
   }
 
+  /** Z07: real-plane seats at use time (phones × phoneCount, ≥ 2; pins come on top). */
+  private realCap(q: 'low' | 'medium' | 'high'): number {
+    const T = CONFIG.missiles.traffic;
+    return this.ctx.quality.isMobile ? Math.max(2, Math.round(T.count[q] * T.phoneCount)) : T.count[q];
+  }
+
+  /** Z07: promote radius (phones: impostors beyond ~2.5 km). */
+  private promoteR(): number {
+    const T = CONFIG.missiles.traffic;
+    return this.ctx.quality.isMobile ? T.phonePromoteR : T.promoteR;
+  }
+
+  /** Z07: demote radius (phones shorter, always > the promote radius). */
+  private demoteR(): number {
+    const T = CONFIG.missiles.traffic;
+    return this.ctx.quality.isMobile ? Math.max(T.phoneDemoteR, T.phonePromoteR + 400) : T.demoteR;
+  }
+
   private level(): 'low' | 'medium' | 'high' {
     const l = this.ctx.quality.level;
     return l === 'low' || l === 'high' ? l : 'medium';
@@ -379,6 +399,7 @@ export class SkyFlights implements ISkyTraffic {
     f.roarT = -99;
     f.fxDone = false;
     f.qOp = 0;
+    f.overCap = false;
     return f;
   }
 
@@ -799,6 +820,8 @@ export class SkyFlights implements ISkyTraffic {
     const cam = ctx.engine.camera.position;
     let fx = cam.x + off.x, fz = cam.z + off.z;
     const R = T.dataR[q];
+    const promoteR = this.promoteR();
+    const demoteR = this.demoteR();
     this.aptT -= 0.25;
     if (this.aptT <= 0 || !this.home) {
       this.aptT = 5;
@@ -819,20 +842,28 @@ export class SkyFlights implements ISkyTraffic {
       const p = f.real;
       if (!p) continue;
       if (f.qOp === 1) continue; // leaving already
-      if (f.dist > T.demoteR && this.demotable(f)) this.queueOp(f, 1);
+      if (f.dist > demoteR && this.demotable(f)) this.queueOp(f, 1);
       else if (!this.pinnedF(f)) realN++;
+    }
+    // Z07: the tier shrank (quality / phone cap read at use time): the farthest extras go back to data
+    const cap = this.realCap(q);
+    for (let extra = realN - cap; extra > 0; extra--) {
+      const far = this.farthestReal();
+      if (!far) break;
+      far.overCap = true;
+      this.queueOp(far, 1);
+      realN--;
     }
     // promote nearest first (≤ 3 per tick); a full tier swaps its farthest plane for a nearer flight
     const S = this.sorted;
     S.length = 0;
     for (let i = 0; i < L.length; i++) if (!L[i].real) S.push(L[i]);
     S.sort(byDist);
-    const cap = T.count[q];
     for (let i = 0; i < S.length; i++) if (S[i].qOp === 2) realN++; // queued promotions hold their seats
     let made = 0;
     for (let i = 0; i < S.length && made < 3; i++) {
       const f = S[i];
-      if (f.dist > T.promoteR) break;
+      if (f.dist > promoteR) break;
       if (f.qOp === 2) continue;
       if (realN < cap) {
         this.queueOp(f, 2);
@@ -945,7 +976,6 @@ export class SkyFlights implements ISkyTraffic {
   }
 
   private runOps = (): boolean => {
-    const T = CONFIG.missiles.traffic;
     const t0 = performance.now();
     // the sky waits in menus / pause (a queued promotion would build a plane behind the pause screen)
     while (this.ctx.game.state === 'driving' && this.opHead < this.opF.length) {
@@ -956,8 +986,9 @@ export class SkyFlights implements ISkyTraffic {
       if (!f.live || f.id !== this.opId[i] || f.qOp !== k) continue;
       f.qOp = 0;
       if (k === 1) {
-        if (f.real && f.dist > T.demoteR && this.demotable(f)) this.demote(f);
-      } else if (!f.real && f.dist <= T.promoteR) this.promote(f);
+        if (f.real && (f.dist > this.demoteR() || f.overCap) && this.demotable(f)) this.demote(f);
+      } else if (!f.real && f.dist <= this.promoteR()) this.promote(f);
+      f.overCap = false;
       if (performance.now() - t0 > 1) break;
     }
     if (this.opHead < this.opF.length) return false;

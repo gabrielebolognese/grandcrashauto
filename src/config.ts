@@ -1097,6 +1097,9 @@ export const CONFIG = {
     // plane's slot waits replaceS s. despawnR: routeless planes / wrecks leave beyond it (wrecks after wreckKeepS s).
     traffic: {
       count: { low: 6, medium: 10, high: 14 }, maxPinned: 4, promoteR: 6000, demoteR: 7600,
+      // Z07 phone audit: phones keep count × phoneCount real planes, promoted within phonePromoteR / demoted beyond
+      // phoneDemoteR (an airliner at 6 km is a few pixels on a phone: the impostor tier takes over earlier)
+      phoneCount: 0.5, phonePromoteR: 2500, phoneDemoteR: 3300,
       flights: { low: 120, medium: 220, high: 400 }, dataR: { low: 20000, medium: 30000, high: 40000 },
       impostorR: { low: 12000, medium: 25000, high: 25000 }, impostorCap: { low: 32, medium: 64, high: 64 },
       farScale: 1.6, farFrom: 12000, farTo: 18000, density: 1, pinS: 120, replaceS: 20,

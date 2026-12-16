@@ -890,3 +890,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Rack.ts; CONFIG.features.carmissiles), the buster profile (above / tipS / hang; `trig` = 1.3 × height over the mark; the tip-over noses up 12° for its first third, then pitches over at 2.6 rad/s),
   whether the phone tap box is above U01's touch layer (z-index), SH01 ships as targets (`ctx.ships.list()`, TODO in
   targets.ts), V08 per-vehicle mounts (`VehicleDef.mounts.roof` unused yet), x02.mjs scenario not written (lead rule).
+- ASK-T1 phone sky (Z07/Z03 audit): SkyFlights reads the REAL-plane tier at use time (4 Hz manage): phones get
+  `count[level] × traffic.phoneCount` (0.5, ≥ 2) seats, promote < `phonePromoteR` 2.5 km, demote > `phoneDemoteR`
+  3.3 km (realCap / promoteR / demoteR in SkyFlights). A tier that shrinks (quality drop) demotes its farthest extras
+  (`Flight.overCap`), so qualityChanged needs no handler. Replacement spawns still keep the desktop demoteR ring.
