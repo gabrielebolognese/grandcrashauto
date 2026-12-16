@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 345 · 2026-12-16
+Endpoint version: 346 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4755,6 +4755,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v346 · 2026-12-16:** Moving ships now leave long curved wakes (two foam arms at 19.5°, churned prop wash, bow waves) that bend with every turn and fade over 30–90 s; your ship's funnels smoke with the engine load, thick and black in OVERDRIVE. Try 'ship speedboat at sea; telegraph full; rudder 25; cam top'.
 
 - **v345 · 2026-12-16:** While you drive a ship, nearby traffic ships switch to real physics: they follow their lane, blow 5 short blasts and turn away when you head at them, and a ram shoves and spins both hulls. Try 'ship container at sea' then 'ship ram nearest'.
 

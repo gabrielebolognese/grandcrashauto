@@ -16,6 +16,7 @@ import { ShipFloat, type PieceSpec } from './ShipFloat';
 import { ShipDynamics } from './ShipDynamics';
 import { Helm, nearestTel, TEL_STOP, type ShipInputs } from './ShipController';
 import { ShipPlayer } from './ShipPlayer';
+import { WakeRibbons } from './Wakes';
 import type { GameEvents } from '../../core/events';
 import { ShipRail, yawOfQ, type RailSource } from './ShipRail';
 import { LaneGatherer, anchorYaw, loopPos, planLane, setLaneSpeeds, superyachtAnchorage, type LoopPath, type PathPoint } from './ShipTraffic';
@@ -179,6 +180,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
   lastError = '';
   factory: ShipFactory | null = null;
   private far: FarShips | null = null;
+  /** SH02: curved Kelvin wakes of the near moving ships (1 draw) */
+  wakes: WakeRibbons | null = null;
   private gulls: Gulls | null = null;
   private party: Party | null = null;
   readonly horns: ShipHorns;
@@ -230,6 +233,11 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.factory.warm();
     this.factory.prebuild(() => (this.ready = true));
     this.far = new FarShips(ctx, this.factory);
+    try {
+      this.wakes = new WakeRibbons(ctx);
+    } catch (err) {
+      console.warn('[ships] wake ribbons failed', err);
+    }
     this.gulls = new Gulls(ctx, this.factory.cargoMat);
     this.party = new Party(ctx);
     this.perfManage = ctx.perf.id('ships.manage');
@@ -276,6 +284,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     for (const list of this.pool.values()) for (const v of list) v.dispose();
     this.pool.clear();
     this.far?.dispose();
+    this.wakes?.dispose();
     this.gulls?.dispose();
     this.party?.dispose();
     this.factory?.dispose();
@@ -1166,6 +1175,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       }
     }
     this.gulls?.end(dt);
+    this.wakes?.update(dt, this.recs, this.player.rec, SHIPS_CFG.wakes);
     while (this.breakQ.length) {
       const id = this.breakQ.pop()!;
       try {
@@ -1210,7 +1220,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
         const rl = r.rail;
         const fl = rl.float;
         const wakeOk = rl.mode === 'rail' || (rl.mode === 'free' && !!fl && fl.submerged > 0.4 && fl.grounded < 0.1 && Math.abs(fl.roll) < 0.4 && fl.under < -1);
-        if (C.wakes && wakeOk) {
+        if (C.wakes && wakeOk && !this.wakes?.has(r.id)) {
           const p = rl.visual.root.position;
           far.wakeAt(p.x + fx * tpl.sternZ, r.level + 0.3, p.z + fz * tpl.sternZ, r.yaw, spec.L, spec.B, r.v, r.n * 0.37);
         }

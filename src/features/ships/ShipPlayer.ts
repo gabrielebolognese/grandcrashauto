@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GameContext } from '../../game/contracts';
+import type { GameContext, TrailHandle } from '../../game/contracts';
 import type { Handoff, Playable } from '../../game/registry';
 import type { WeaponHost } from '../weapons/types';
 import { KN, SHIP_SPECS, SHIPS_CFG } from './config';
@@ -154,6 +154,9 @@ export class ShipPlayer {
   };
   private host: WeaponHost | null = null;
   private readonly focusV = new THREE.Vector3();
+  /** funnel smoke of the ship you drive (≤ 2 trails), its size */
+  private funnels: TrailHandle[] = [];
+  private funnelSize = 1;
 
   constructor(private ctx: GameContext, private sys: ShipsSystem) {
     this.cam = new ShipCam(ctx);
@@ -310,6 +313,7 @@ export class ShipPlayer {
     this.rigMode = this.ctx.cameraRig.mode;
     this.hud.show(true);
     this.stopRun = null;
+    this.startFunnels(r);
     const spec = SHIP_SPECS[r.type];
     this.ctx.events.emit('toast', { text: `${spec.icon} ${spec.name} · ${spec.kind}: ${r.wheel?.small ? 'W gas · S brake · A/D steer · Shift turbo' : 'W/S telegraph · A/D rudder · Space crash stop · Shift OVERDRIVE'}`, ms: 3200 });
   }
@@ -333,6 +337,7 @@ export class ShipPlayer {
       this.sys.releaseHelm(r);
     }
     this.hud.show(false);
+    this.stopFunnels();
     this.sound.engine(false, false, 0, 0);
     const t = this.ctx.input.touch;
     t.boost = false;
@@ -667,6 +672,34 @@ export class ShipPlayer {
     }
   }
 
+  private startFunnels(r: ShipRec): void {
+    this.stopFunnels();
+    const rail = r.rail;
+    const fx = this.ctx.fx;
+    if (!rail || !fx.attachTrail) return;
+    const spec = SHIP_SPECS[r.type];
+    this.funnelSize = Math.max(1.5, Math.min(9, spec.B * 0.16));
+    const list = rail.tpl.funnels;
+    for (let i = 0; i < list.length && i < 2; i++) {
+      try {
+        this.funnels.push(fx.attachTrail(rail.visual.root, list[i].clone().setY(list[i].y + 1), { fire: 0, smoke: 0.2, size: this.funnelSize }));
+      } catch (err) {
+        console.warn('[ships] funnel trail failed', err);
+      }
+    }
+  }
+
+  private stopFunnels(): void {
+    for (const h of this.funnels) {
+      try {
+        h.stop();
+      } catch {
+        /* gone */
+      }
+    }
+    this.funnels.length = 0;
+  }
+
   private smokeBurst(k: number): void {
     const rail = this.rec?.rail;
     if (!rail) return;
@@ -800,6 +833,13 @@ export class ShipPlayer {
         this.stopRun = null;
         ctx.events.emit('toast', { text: `🛑 Stopped in ${Math.round(d)} m (${Math.round(sr.t)} s) from ${Math.round(sr.v / KN)} kn`, ms: 2600 });
       }
+    }
+    // ── funnel smoke follows the engine load (black and thick in OVERDRIVE / after a telegraph ring) ──
+    if (this.funnels.length) {
+      const load = Math.abs(dyn.n) * (dyn.overdrive ? 1.6 : 1);
+      const sm = Math.min(1.6, 0.12 + 0.5 * load + (this.shudderT > 0 ? 0.6 : 0) + (dyn.overdrive ? 0.5 : 0));
+      const sz = this.funnelSize * (dyn.overdrive ? 1.5 : 1);
+      for (const h of this.funnels) h.setIntensity(0, sm, sz);
     }
     // ── sounds ──
     this.sound.engine(true, !!wheel.small, dyn.n * (dyn.overdrive ? 1.2 : 1), 1);
