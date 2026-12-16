@@ -9,9 +9,11 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { registry, type Handoff, type Playable } from '../../game/registry';
 import { resolveSpawnable } from '../spawn/resolve';
+import { DirectorSound } from '../director/Sound';
 import { ED } from './config';
 import { EditorCamera } from './EditorCamera';
 import { History, type EditOp } from './History';
+import { Library } from './Library';
 import { cloneLayout, cloneObj, clampScale, newLayout, uniformScale, type Layout, type LayoutObject, type LayoutStart, type Vec3 } from './Layout';
 import { BOX, Overlay } from './Overlay';
 import { Palette, type GizmoMode } from './Palette';
@@ -61,6 +63,7 @@ export class Editor implements FeatureSystem {
   readonly cam: EditorCamera;
   readonly ops: PlacedOps;
   readonly hist: History;
+  readonly lib: Library;
   private st: EditorState = 'off';
   private lay: Layout | null = null;
   private placed: Placed[] = [];
@@ -131,6 +134,8 @@ export class Editor implements FeatureSystem {
   private stickEl: HTMLDivElement | null = null;
   private knobEl: HTMLDivElement | null = null;
   private rewindEl: HTMLDivElement | null = null;
+  private slateEl: HTMLDivElement | null = null;
+  private clap: DirectorSound | null = null;
   private offs: (() => void)[] = [];
   private keyOff: (() => void) | null = null;
   // pad
@@ -151,6 +156,7 @@ export class Editor implements FeatureSystem {
     this.cam = new EditorCamera(ctx, 'editor');
     this.ops = new PlacedOps(ctx);
     this.hist = new History(() => ED.undoMax);
+    this.lib = new Library(ctx, this);
     this.cam.speed = ED.flySpeed;
     this.playable = this.makePlayable();
     const inp = ctx.input;
@@ -501,6 +507,7 @@ export class Editor implements FeatureSystem {
     this.ghostT = 0;
     this.plays++;
     this.overlay?.hideGhost();
+    this.slate();
     ctx.events.emit('editor.play', { objects: this.count(), playable: id });
     return `▶ PLAY as ${id}: ${this.count()} object${this.count() === 1 ? '' : 's'} live · \` or "build" puts everything back`;
   }
@@ -572,7 +579,41 @@ export class Editor implements FeatureSystem {
       this.overlay?.setGhost(this.ghostLocal, n);
     }
     this.parkCar = (this.lay?.start?.playable ?? 'car') === 'car';
+    // painted crowds (G05) stand back up where they were painted: the next take hits the same wall of people
+    try {
+      const cb = ctx.features.crowdbrush;
+      if (cb && cb.count().strokes > 0) cb.restore();
+    } catch {
+      /* crowd brush off */
+    }
     this.flashRewind();
+  }
+
+  /** PLAY: a clapperboard "TAKE n" slate + the clap (F03's sound). */
+  private slate(): void {
+    const el = this.slateEl;
+    if (el && !this.ctx.engine.filming) {
+      el.innerHTML = '';
+      const top = document.createElement('div');
+      top.className = 'ed-sl-top';
+      const body = document.createElement('div');
+      body.className = 'ed-sl-body';
+      body.textContent = `TAKE ${this.plays}`;
+      const sub = document.createElement('div');
+      sub.className = 'ed-sl-sub';
+      sub.textContent = `${this.lay?.name ?? 'layout'} · ${this.count()} object${this.count() === 1 ? '' : 's'}`;
+      body.append(sub);
+      el.append(top, body);
+      el.classList.remove('go');
+      void el.offsetWidth;
+      el.classList.add('go');
+    }
+    try {
+      this.clap ??= new DirectorSound(this.ctx);
+      this.clap.slate();
+    } catch {
+      /* audio not ready */
+    }
   }
 
   private flashRewind(): void {
@@ -1393,6 +1434,7 @@ export class Editor implements FeatureSystem {
 
   uiUpdate(realDt: number): void {
     this.overlay?.tick(realDt);
+    this.lib.tick(realDt);
     this.statusT -= realDt;
     if (this.statusT <= 0 && this.palette && this.st !== 'off') {
       this.statusT = 0.25;
@@ -1931,15 +1973,18 @@ export class Editor implements FeatureSystem {
     rw.textContent = '◀◀ REWIND';
     this.palette.root.append(rw);
     this.rewindEl = rw;
+    const sl = document.createElement('div');
+    sl.className = 'ed-slate';
+    this.palette.root.append(sl);
+    this.slateEl = sl;
     // keys (capture: before the Input's own listener, so ` and Esc can be swallowed)
     const kd = (e: KeyboardEvent) => this.onKey(e);
     window.addEventListener('keydown', kd, true);
     this.keyOff = () => window.removeEventListener('keydown', kd, true);
   }
 
-  /** Layout buttons (save / share / load land in slice B through these hooks). */
+  /** Layout buttons: save (current name), share code (copied + a link), load (the saved list / a pasted code). */
   layoutAction(a: 'save' | 'code' | 'load' | 'clear' | 'new'): void {
-    const cmds = this.ctx.commands;
     switch (a) {
       case 'clear':
         this.toast(this.clear());
@@ -1948,14 +1993,34 @@ export class Editor implements FeatureSystem {
         this.toast(this.fresh());
         break;
       case 'save':
-        this.toast(cmds.has?.('layout') ? cmds.exec('layout save') : 'error: saving arrives soon', 2200);
+        this.toast(this.lib.save(this.lay?.name), 2200);
         break;
-      case 'code':
-        this.toast(cmds.has?.('layout') ? cmds.exec('layout code copy') : 'error: share codes arrive soon', 3200);
+      case 'code': {
+        const r = this.lib.code((c) => this.copyCode(c));
+        if (r.startsWith('error')) this.toast(r);
         break;
+      }
       case 'load':
-        this.toast(cmds.has?.('layout') ? cmds.exec('layout list') : 'error: loading arrives soon', 4000);
+        this.palette?.showSaved(
+          this.lib.layouts.map((x, i) => ({ i: i + 1, name: x.name, n: x.n, flat: x.flat ?? '' })),
+          (i) => this.toast(this.lib.load(String(i)), 2000),
+          (code) => this.toast(this.lib.load(code), 2000),
+          (i) => this.toast(this.lib.remove(String(i)), 1400),
+        );
         break;
+    }
+  }
+
+  /** Copy a share code (and its link) to the clipboard, with a toast either way. */
+  copyCode(code: string): void {
+    const link = this.lib.link(code);
+    const done = (ok: boolean) => this.toast(ok ? `🔗 Copied a link to this layout (${code.length} chars): send it to anyone` : `🔗 ${code}`, ok ? 2600 : 9000);
+    try {
+      const p = navigator.clipboard?.writeText(link);
+      if (p) p.then(() => done(true), () => done(false));
+      else done(false);
+    } catch {
+      done(false);
     }
   }
 
@@ -1967,6 +2032,52 @@ export class Editor implements FeatureSystem {
     const loading = this.respawnQ.length ? ` · ⏳ ${this.respawnQ.length}` : '';
     const keys = this.phone ? '' : ' · WASD fly · RMB look · LMB place/select · 1 2 3 gizmo · Q/E turn · Enter PLAY';
     return `🏗️ BUILD · ${n}/${this.cap()}${sel}${armed}${loading} · snap ${this.snapLabel()} · ${Math.round(this.cam.speed)} m/s${keys}`;
+  }
+
+  // ───────────────────────────── library hooks ─────────────────────────────
+  renameLayout(name: string): void {
+    if (this.lay) this.lay.name = name;
+  }
+
+  /** Open a decoded layout in BUILD (the world is already where it belongs: flat / teleported), framing it. */
+  loadLayout(l: Layout): string {
+    if (this.st === 'play') this.build();
+    if (this.st !== 'build') {
+      if (!this.lay) this.newSession();
+      const r = this.open();
+      if (r.startsWith('error')) return r;
+    }
+    this.applyLayout(l, true);
+    this.snapshot = null;
+    this.camSave = null;
+    this.ghostN = 0;
+    this.overlay?.hideGhost();
+    // frame it: behind the centroid (as seen from the start, else from the south), up high enough to see it all
+    const a = this.anchor();
+    let cx = 0;
+    let cz = 0;
+    let n = 0;
+    for (const o of l.objects) {
+      cx += o.p[0];
+      cz += o.p[2];
+      n++;
+    }
+    if (n) {
+      cx /= n;
+      cz /= n;
+    }
+    let rad = 10;
+    for (const o of l.objects) rad = Math.max(rad, Math.sqrt((o.p[0] - cx) ** 2 + (o.p[2] - cz) ** 2));
+    const yaw = l.start ? l.start.yaw * DEG : Math.PI; // default: looking north (−Z)
+    const d = Math.min(400, rad * 1.3 + 25);
+    const tx = a.x + cx;
+    const tz = a.z + cz;
+    const ty = this.cam.ground(tx, tz);
+    this.cam.pos.set(tx - Math.sin(yaw) * d, ty + d * 0.55 + 6, tz - Math.cos(yaw) * d);
+    this.cam.lookAt(_v.set(tx, ty, tz));
+    this.cursorDirty = true;
+    this.ctx.events.emit('editor.loaded', { name: l.name, objects: l.objects.length });
+    return `📂 "${l.name}": ${l.objects.length} object${l.objects.length === 1 ? '' : 's'} in BUILD${l.start ? `, start as ${l.start.playable}` : ''} · Enter / play to go`;
   }
 
   // ───────────────────────────── command helpers ─────────────────────────────

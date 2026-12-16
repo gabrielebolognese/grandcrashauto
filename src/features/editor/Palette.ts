@@ -259,6 +259,50 @@ export class Palette {
     this.sync();
   }
 
+  /** 📂: the saved layouts in the item list (tap = open, ✕ = delete) + a box to paste a code. */
+  showSaved(
+    list: { i: number; name: string; n: number; flat: string }[],
+    open: (i: number) => void,
+    paste: (code: string) => void,
+    remove: (i: number) => void,
+  ): void {
+    if (this.host.phone) this.setSheet(true);
+    this.items.textContent = '';
+    this.items.append(el('div', 'ed-group', '📂 Saved layouts'));
+    const box = el('input', 'ed-search ed-paste');
+    box.placeholder = 'Paste a layout code or link (GL1-…)';
+    box.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.code === 'Enter' && box.value.trim()) paste(box.value.trim());
+      if (e.code === 'Escape') this.renderItems();
+    });
+    box.addEventListener('paste', () => setTimeout(() => box.value.trim() && paste(box.value.trim()), 0));
+    const wrap = el('div', 'ed-pastewrap');
+    wrap.append(box);
+    this.items.append(wrap);
+    if (!list.length) this.items.append(el('div', 'ed-empty', 'Nothing saved yet: 💾 Save keeps up to 20'));
+    for (const x of list) {
+      const b = el('button', 'ed-item ed-saved');
+      b.append(el('span', 'ed-ic', x.flat ? '⬜' : '🗺️'), el('span', 'ed-nm', `${x.name} · ${x.n}`));
+      b.onclick = () => {
+        open(x.i);
+        if (this.host.phone) this.setSheet(false);
+      };
+      const del = el('span', 'ed-del', '✕');
+      del.title = 'Delete';
+      del.onclick = (e) => {
+        e.stopPropagation();
+        remove(x.i);
+        b.remove();
+      };
+      b.append(del);
+      this.items.append(b);
+    }
+    const back = el('button', 'ed-btn ed-back', '← Back to the palette');
+    back.onclick = () => this.renderItems();
+    this.items.append(back);
+  }
+
   /** Reflect the host state (cheap: classes only). */
   sync(): void {
     const armed = this.host.armed();

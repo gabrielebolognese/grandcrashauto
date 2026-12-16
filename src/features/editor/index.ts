@@ -10,7 +10,7 @@
  */
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentState, registerCodex, registerGodItem, registerPlayable } from '../../game/registry';
+import { registerAgentState, registerBookmarkPart, registerCodex, registerGodItem, registerPlayable } from '../../game/registry';
 import { registerEditorCommands } from './commands';
 import './config';
 import { Editor, type EditorState } from './Editor';
@@ -50,6 +50,8 @@ declare module '../../core/events' {
     'editor.play': { objects: number; playable: string };
     /** Something was placed from the palette. */
     'editor.placed': { id: string; count: number };
+    /** A saved / shared layout was opened. */
+    'editor.loaded': { name: string; objects: number };
   }
 }
 
@@ -123,3 +125,9 @@ registerCodex({
 });
 
 registerAgentState(NAME, () => sys?.json() ?? { off: true });
+
+// G14: a bookmarked moment brings the open layout back (one `layout load GL…` line)
+registerBookmarkPart('layout', () => sys?.lib.bookmarkLine() ?? '');
+
+export { registerLayoutPart } from './Library';
+export { EditorCamera } from './EditorCamera';

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 432 · 2026-12-16
+Endpoint version: 433 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2619,6 +2619,15 @@ Coordinates: `at X Z` / `X Y Z` are **absolute** (like `teleport at`); `ahead D`
 | `editor snap 1\|5\|0.5\|off` · `editor gizmo move\|rotate\|scale` · `editor speed V` | tools |
 | `editor cam X Y Z [yaw D] [pitch D]` · `editor look X Z` | place / aim the free camera (ABSOLUTE) |
 | `editor status` | JSON: state, objects, selection, start, camera (also `gca.json().features.editor`) |
+| `layout save [name]` · `layout list` · `layout load <name \| n \| GL1-code>` · `layout delete <name \| n>` | up to 20 layouts in the save; load = flat world / teleport to its spot first, then BUILD, framed |
+| `layout code` · `layout link` | the share code (`GL0-…` at once, the short `GL1-…` when you run it again a moment later) / a link with `?layout=` |
+| `layout clear` · `layout new` · `layout json` | remove everything placed / a fresh empty layout here / the layout as JSON |
+
+**Share codes:** positions quantised to 5 cm, rotations 1°, packed (type table, delta-coded) and deflated: ~3 bytes per
+object in a wall, `GL1-` + base64url + a checksum byte. Open one with `layout load GL1-…` or the URL `?layout=GL1-…`
+(it enters the flat world / teleports to the layout's spot, then opens BUILD); a G14 bookmark of an editor scene
+carries its layout (`layout load …` line). The palette's 💾 saves, 🔗 copies a link, 📂 lists saves + a paste box.
+Painted crowds (G05) ride along in the code, and stand back up on every BUILD. Each PLAY shows a TAKE n clapperboard.
 
 Filmable scene, "Tanker spiral": `flat salt; wait 2; editor on; put truck.tanker ahead 70 count 30 spacing 12 spiral;
 put ramp ahead 22; put start ahead 4; editor start speed 90 kmh; play; turbo on; wait 12; build` — then `play`
@@ -5818,6 +5827,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v433 · 2026-12-16:** World editor layouts now save (💾, up to 20) and share as short codes: 🔗 copies a link with ?layout=GL1-…, 📂 opens a saved one or a pasted code (it takes you to the layout's spot or flat world first). Every PLAY shows a TAKE clapperboard; painted crowds stand back up on BUILD. Video maker: `layout code`, `layout load GL1-…`.
 
 - **v432 · 2026-12-16:** Jungle rope bridges: the ravine walls keep catching the falling halves after long drives (floating-origin fix) and the gate guy ropes and stakes draw correctly. Try 'ropebridge go', drive half way, then 'ropebridge cut'.
 

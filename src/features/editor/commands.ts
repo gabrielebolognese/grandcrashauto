@@ -342,6 +342,53 @@ export function registerEditorCommands(get: () => Editor | null): void {
     'put <type> [ahead D | at X Z | at X Y Z | X Y Z] [yaw Y] [pitch P] [roll R] [scale S] [count N] [spacing M] [wall|line|grid|ring|spiral] [delay S] · G06: add to the editor layout (opens the editor; same as "editor place …"). Type = any spawnable (barrel, tanker, ramp, explosives.barrelstack…); no position = the crosshair; yaw Y = degrees to the right of your view; count N = a wall across your view (line = along it, ring, spiral, grid); delay = seconds after PLAY for meteors / blasts / strikes; "put start ahead 5" = where PLAY drops you',
     { feature: NAME },
   );
+  registerAgentCommand(
+    'layout',
+    (args, raw) => {
+      const ed = get();
+      if (!ed) return off;
+      const lib = ed.lib;
+      const w = args[0] ?? 'list';
+      // names and codes keep their case: read them from the raw text
+      const rest = raw.replace(/^\s*\S+\s+\S+\s*/, '').trim();
+      switch (w) {
+        case 'save':
+          return lib.save(rest || undefined);
+        case 'load':
+        case 'open':
+          if (!rest) return 'error: layout load <name | n | GL1-code>';
+          return lib.load(rest);
+        case 'code':
+        case 'share': {
+          const c = lib.code(args[1] === 'copy' ? (x) => ed.copyCode(x) : undefined);
+          return c.startsWith('GL0-') ? `${c}  (works as is; the shorter GL1 code is ready a moment later: run "layout code" again)` : c;
+        }
+        case 'link': {
+          const c = lib.code();
+          return c.startsWith('error') ? c : lib.link(c);
+        }
+        case 'list':
+        case 'saved':
+          return lib.list();
+        case 'delete':
+        case 'remove':
+          if (!rest) return 'error: layout delete <name | n>';
+          return lib.remove(rest);
+        case 'clear':
+          return ed.clear();
+        case 'new':
+          return ed.fresh();
+        case 'json': {
+          const l = lib.capture();
+          return l ? JSON.stringify(l) : 'error: no layout';
+        }
+        default:
+          return 'error: layout save [name] | load <name|n|code> | code | link | list | delete <name|n> | clear | new | json';
+      }
+    },
+    'layout save [name] | load <name | n | GL1-code> | code | link | list | delete <name|n> | clear | new | json · G06 editor layouts: up to 20 saved; "layout code" prints a share code (GL0 at once, run it again a moment later for the short GL1); "layout load GL1-…" opens one anywhere (flat world / teleport to its spot first, then BUILD); also ?layout=GL1-… in the URL',
+    { feature: NAME },
+  );
   registerAgentCommand('undo', () => get()?.undo() ?? off, 'undo · G06 editor: undo the last edit (BUILD)', { feature: NAME });
   registerAgentCommand('redo', () => get()?.redo() ?? off, 'redo · G06 editor: redo', { feature: NAME });
   registerAgentCommand('build', () => get()?.build() ?? off, 'build · G06 editor: back to BUILD: everything snaps back exactly as placed, the camera where you left it, the last run as a ghost trail', { feature: NAME });
