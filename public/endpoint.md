@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 546 · 2026-12-16
+Endpoint version: 547 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7337,6 +7337,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v547 · 2026-12-16:** Sky rain meshes cost no draw calls when the sky is dry. Try: rain cows for 30.
 
 - **v546 · 2026-12-16:** Natural stone arches (200–600 m) now span the red desert's canyons: fly under them, or blow the keystone and the span crashes down in 3 pieces. Blasts and crashes near steep rock faces set off rockfalls. Try: arch go / arch fly, arch collapse, rockfall, or Teleport → Places → Great Arch.
 

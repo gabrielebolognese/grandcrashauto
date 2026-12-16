@@ -835,3 +835,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `SPAWN.maxBodies*` config numbers are now unused fallbacks.
 - Gravity zones (`Zones.add`) call `physicsBudget.thawNear(centre, r)` before their first ONLY_DYNAMIC pass (no cap
   when scale < 0.6 so frozen wrecks float too). Zones never grow, so add is the only place.
+
+- **Y02 It's raining cars** (feature `src/features/skyrain/`, name 'skyrain', ids ['Y02'], slot preVehicle,
+  `ctx.features.skyrain: SkyRainApi` {raining, kind, start({kind, seconds, at LOCAL | null = follow, radius}), stop,
+  finaleNow, lastKind, stats}; config `CONFIG.features.skyrain` (`SKYRAIN`)). `SkyRain.ts`: 160 pooled `Faller` records
+  fall ANALYTICALLY (gravity 14 + quadratic drag to the kind's terminal, spin), contact predicted at 4 Hz (ground, then
+  a reused `RAPIER.Ray` along the velocity below 170 m: roofs / decks / car roofs); `handoffAgl` 30 m over it cars →
+  `ctx.fleet.spawn(def, {velocity capped 45, rotation, color, seed, ai none})` + CCD + angvel (falling = V01
+  `fleet.batch(def).add/set/remove` slots, so the hand-off is seamless), cows → C05 `herdsSys.add(count 1, owner
+  'skyrain')` + set x/y/z/yaw + `launchOne` (ragdoll), barrels → G04 registry `explosives.barrel` how 'sky'. Pianos +
+  giant cow / piano / fuel tank stay analytic: piano = D01 debris (lid, legs, key rows, chunks) + bursts + KLANG;
+  inflatable cow = 3 bounces (`applyRadialImpulse` dv 9/6) → rest 7 s → deflate. Landed records: car impact detected
+  from the body (vy > −6 / near contact / 2.5 s) → D01 impact ½mv²/dmgDiv + crunch + 25 % fuelFire / 8 % explode +
+  F01 medium; everything despawned at fadeAfter 60 s (cow herds `removeHerd`). Live cap 60 / phones 18. Draws: 3
+  InstancedMeshes (cow / piano / barrel, `meshes.ts` procedural) + 1 shadow blob mesh (ShaderMaterial, `aDark`),
+  hidden at count 0. `holdWeather('skyrain','cloudy')` while raining, `npcs.hear` every 2 s, bullseye (car mode, ≤ 3.2
+  m of you) → toast + `director.cut(witness)` + slowmo hitStop + `skyrain.bullseye` event (for Y13). Spawnables
+  `skyrain.<kind>` (group Weather: how front/command = follow you, else fixed): the god cards start through
+  `spawn.spawnItem` so U repeats at the crosshair. Chaos entry 'skyrain' (minLevel 3). Command `rain` (alias skyrain).
+  Not done: C04 "point / run for cover" anims (only `hear`), F11 Doppler (own synth moo), real jumbo fuselage finale
+  (giant ×4 double-decker + huge blast instead), the y02 scenario script (build-don't-test rule).

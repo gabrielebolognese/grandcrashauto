@@ -161,6 +161,7 @@ export class SkyRain implements FeatureSystem, SkyRainApi {
     const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, owner: string): THREE.InstancedMesh => {
       const m = new THREE.InstancedMesh(geo, mat, INST_CAP);
       m.count = 0;
+      m.visible = false;
       m.frustumCulled = false;
       m.castShadow = shadows;
       m.userData.noOriginShift = true;
@@ -184,6 +185,7 @@ export class SkyRain implements FeatureSystem, SkyRainApi {
     this.mats.push(smat);
     const sh = new THREE.InstancedMesh(sg, smat, MAX_FALLERS);
     sh.count = 0;
+    sh.visible = false;
     sh.frustumCulled = false;
     sh.renderOrder = 2;
     sh.userData.noOriginShift = true;
@@ -912,11 +914,13 @@ export class SkyRain implements FeatureSystem, SkyRainApi {
       if (!mesh) continue;
       if (mesh.count !== counts[k] || counts[k] > 0) {
         mesh.count = counts[k];
+        mesh.visible = counts[k] > 0;
         mesh.instanceMatrix.needsUpdate = true;
       }
     }
     if (sh && dark) {
       sh.count = ns;
+      sh.visible = ns > 0;
       if (ns > 0) {
         sh.instanceMatrix.needsUpdate = true;
         dark.needsUpdate = true;
