@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 372 · 2026-12-16
+Endpoint version: 373 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -708,8 +708,22 @@ seed, same places), standing in clearings of the woods and streamed in around yo
   pods** hang along every handrail and under the decks: shoot, blast or fly through one and it pops like the forest's
   bloom pods, sets off its neighbours and the lantern trees of the grove around (a crackling chain across the canopy).
 
-No new keys: Tab → Teleport → Places → **Lantern Walk** (pad GOD → Teleport → Places, phone ☰ GOD → Teleport →
-Places).
+- **Glass Lodge**: on the shore of most violet lakes, a two-storey lodge of indigo timber and floor-to-ceiling glass on
+  a lavender stone plinth, slate shed roof, stone chimney with embers, a warm-lit living room (fireplace, sofas,
+  pendant lamps: the glass glows gold at night), a deck on stilts over the lake and a jetty. A stone ramp climbs to its
+  back door: **drive straight through it**: up the ramp, through the back glass, across the living room, out through
+  the lake-side glass, over the deck and into the violet lake. Every pane shatters on its own (a bullet, a blast, a
+  body through it); blow out the ground floor and **the upper storey and roof drop onto it** (D03 collapse).
+- **Pollen Dome**: a 24–32 m geodesic glass dome (~150 amber panels on white struts) with an airlock, a radio mast
+  and three pollen collectors; inside, under a catwalk ring, a 13 m glowing specimen bloom with a golden core, tanks
+  of glowing cyan liquid and floating gold pollen globes (they pop in chains). At night it glows like a lantern and
+  breathes pollen into the air. Shoot out 8 of its 24 glass sectors, hit the core, or crash into it and it
+  **BREACHES**: the core blows in a gold-neon blast, every remaining panel bursts outward, a **golden pollen storm**
+  erupts and hangs over the forest for half a minute (light painting), the tanks pop one by one, the bloom keels over
+  and the strut frame crumples.
+
+No new keys: Tab → Teleport → Places → **Lantern Walk** / **Glass Lodge** / **Pollen Dome** (pad GOD → Teleport →
+Places, phone ☰ GOD → Teleport → Places).
 
 | Command | Example / what it prints |
 |---|---|
@@ -718,10 +732,16 @@ Places).
 | `walkway walk` | on foot on the hub deck, 22 m up in the lantern canopy |
 | `walkway cut` · `walkway cut left` | snaps the bridge nearest to you: both ropes (it swings down) or one rope (the deck flips and hangs) |
 | `walkway pods` | the walkway lantern nearest to you pops: the chain runs along the bridges and into the grove |
+| `lodge` · `lodge go` | the nearest Glass Lodge · your car 45 m behind its back ramp, facing it (gas: through the house and into the lake) |
+| `lodge shatter` · `lodge collapse` | every pane bursts outward · the ground floor gives way, the upper storey drops |
+| `dome` · `dome go` | the nearest Pollen Dome · 12 m up in front of its airlock, facing it |
+| `dome breach` | the core blows, the glass bursts, the golden pollen storm erupts (best at night) |
 
-Filmable scene: "The walkway comes down" — `time 21:30; walkway walk; wait 4; walkway pods; wait 5; walkway cut;
+Filmable scenes: "The walkway comes down" — `time 21:30; walkway walk; wait 4; walkway pods; wait 5; walkway cut;
 cam orbit` (the lanterns crackle off one after another along the bridges in the dark, then a bridge snaps and its two
-halves swing down through the glowing canopy). `gca.json().features.violet.structures` lists what stands around you.
+halves swing down through the glowing canopy). "Through the lodge" — `time 20:30; lodge go; wait 2; gas 7; turbo 3`
+(the car bursts through two walls of lit glass and launches off the deck into the lake). "Pollen storm" — `time 23:00;
+dome go; wait 3; dome breach; wait 2; cam orbit` (a golden nebula over the violet woods). `gca.json().features.violet.structures` lists what stands around you.
 
 ### B14 · Violet forest
 
@@ -5118,6 +5138,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v373 · 2026-12-16:** Violet lakes now have a glass lodge you can drive straight through (up the back ramp, through the living room, off the deck into the lake), and the woods hide pollen research domes: shoot out the glass or hit the glowing core and it breaches in a golden pollen storm. Teleport > Places > Glass Lodge / Pollen Dome, or lodge go / dome go / dome breach.
 
 - **v372 · 2026-12-16:** Hero combos now hit for real: Kestrel squares up an arm's length away so every punch lands, dives onto launched targets for the hammer-fist, and smashes them into a real crater (molten in Violet form); hammered spawned cars fold flat, a lake gets a water column. Forms 1/2/3 scale combo damage. Try: hero, tap FIRE by a car, V, FIRE.
 

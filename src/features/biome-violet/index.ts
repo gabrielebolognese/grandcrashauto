@@ -22,7 +22,7 @@ import { grovesNear, type GroveSite } from '../../terrain/gen/violet';
 import { lakesNear, type WaterBody } from '../../terrain/gen/water';
 import type { ScatterBreak } from '../../terrain/Scatter';
 import { installVioletSites } from '../../terrain/gen/violetSitesSampler';
-import type { VioletSiteKind, VioletSiteRef, WalkwaySite } from '../../terrain/gen/violetSites';
+import type { DomeSite, LodgeSite, VioletSiteKind, VioletSiteRef, WalkwaySite } from '../../terrain/gen/violetSites';
 import { CFG } from './config';
 import { LANTERN, Pods } from './pods';
 import { PollenTrail } from './pollenTrail';
@@ -30,6 +30,8 @@ import { disposeVioletMaterials, warmVioletMaterials } from './structures/kit';
 import { VioletStreamer } from './structures/streamer';
 import type { VStructure } from './structures/types';
 import { Walkway, walkwayDriveIn, walkwayHubSpot } from './structures/walkway';
+import { Lodge, lodgeApproach } from './structures/lodge';
+import { Dome, domeView } from './structures/dome';
 
 const NAME = 'violet';
 /** Scatter models of the violet forest (`${biomeKey}.${model}`): their breaks stir up glowing pollen. */
@@ -82,6 +84,8 @@ class Violet implements FeatureSystem {
     installVioletSites();
     const St = this.structures;
     St.register('walkway', (ref) => new Walkway(ctx, ref.site as WalkwaySite, this.pods));
+    St.register('lodge', (ref) => new Lodge(ctx, ref.site as LodgeSite, this.pods));
+    St.register('dome', (ref) => new Dome(ctx, ref.site as DomeSite, this.pods, this.trail));
     const T = ctx.terrain;
     for (const m of MODELS) T?.scatterIntercept?.(m, (b) => this.onBreak(b));
     const ev = ctx.events;
@@ -519,6 +523,60 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+registerAgentCommand(
+  'lodge',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the violet module is not running';
+    const sub = args[0] ?? '';
+    if (sub === '' || sub === 'info') return structureLine(ctx, 'lodge');
+    const n = nearestStructure(ctx, 'lodge');
+    if (!n) return 'error: no Glass Lodge found (biome go violet first)';
+    const site = n.ref.site as LodgeSite;
+    if (sub === 'go' || sub === 'drive') {
+      const a = lodgeApproach(site);
+      S.structures.expect(n.ref);
+      if (ctx.control?.active?.mode !== 'car') ctx.commands.exec('become car');
+      const res = ctx.commands.exec(`teleport at ${a.x.toFixed(1)} ${a.z.toFixed(1)} agl ${a.agl} heading ${Math.round(a.heading)}`);
+      if (res.startsWith('error')) return res;
+      return `🏡 Glass Lodge ${site.key}: your car faces its back ramp 45 m ahead · gas straight on: up the ramp, through the glass, across the living room, out the lake-side glass, over the deck and into the violet lake (turbo for the splash)`;
+    }
+    const L = builtOf<Lodge>(n.ref);
+    if (!L) return 'error: the Glass Lodge is not built yet (lodge go first, then wait a second)';
+    if (sub === 'shatter' || sub === 'glass') return `💥 ${L.shatterAll()} glass panes burst outward, the deck lamps pop`;
+    if (sub === 'collapse' || sub === 'fall') return L.collapse() ? '🏚️ the ground floor gives way: the upper storey and the roof drop onto it' : 'error: it is already down (or the collapse system is off)';
+    return 'error: lodge [go|shatter|collapse]';
+  },
+  'lodge [go|shatter|collapse] · the Glass Lodge on a violet lake (two storeys of glass on a stone plinth, deck and jetty over the water, warm-lit at night): distance / state · go = car 45 m behind its back ramp, facing it (drive through the living room and into the lake) · shatter = every pane bursts · collapse = the ground floor gives way (the upper storey drops)',
+  { feature: NAME },
+);
+
+registerAgentCommand(
+  'dome',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the violet module is not running';
+    const sub = args[0] ?? '';
+    if (sub === '' || sub === 'info') return structureLine(ctx, 'dome');
+    const n = nearestStructure(ctx, 'dome');
+    if (!n) return 'error: no Pollen Dome found (biome go violet first)';
+    const site = n.ref.site as DomeSite;
+    if (sub === 'go' || sub === 'view') {
+      const a = domeView(site);
+      S.structures.expect(n.ref);
+      const res = ctx.commands.exec(`teleport at ${a.x.toFixed(1)} ${a.z.toFixed(1)} agl ${a.agl} heading ${Math.round(a.heading)}`);
+      if (res.startsWith('error')) return res;
+      return `🔮 Pollen Dome ${site.key}: ${Math.round(site.r)} m glass dome ahead (the airlock faces you) · shoot out 8 sectors, hit the glowing core or crash into it and it breaches: a golden pollen storm · dome breach does it now`;
+    }
+    const D = builtOf<Dome>(n.ref);
+    if (!D) return 'error: the Pollen Dome is not built yet (dome go first, then wait a second)';
+    if (sub === 'breach' || sub === 'burst') return D.breachNow() ? '🌟 the dome breaches: the core blows in a gold-neon blast, every panel bursts outward and a golden pollen storm erupts over the forest (best at night)' : 'error: it is already breached (Tab → World → Restore destruction)';
+    return 'error: dome [go|breach]';
+  },
+  'dome [go|breach] · the Pollen Research Dome of the violet forest (a 24–32 m geodesic glass dome with a glowing 13 m specimen bloom, sample tanks, a radio mast, pollen collectors): distance / state · go = 12 m up in front of its airlock · breach = the core blows, every panel bursts and a golden pollen storm hangs over the woods for half a minute (also: shoot out 8 glass sectors, hit the core, crash into it)',
+  { feature: NAME },
+);
+
 registerAgentState(NAME, (ctx) => ({
   active: sys?.active ?? false,
   night: +GLOBAL_UNIFORMS.uNight.value.toFixed(2),
@@ -587,6 +645,12 @@ registerPlace(
         if (kind === 'walkway') {
           const a = walkwayDriveIn(ref.site as WalkwaySite);
           if (a) out.push({ id: 'violet.walkway', name: 'Lantern Walk', icon: '🌉', category: 'site', feature: NAME, ax: a.x, az: a.z, ring: 2, blurb: 'tree-top walkway: drive up the spiral ramp and across the rope bridges (walkway cut snaps one)', arrive: { agl: 0.6, heading: Math.round(a.heading) } });
+        } else if (kind === 'lodge') {
+          const a = lodgeApproach(ref.site as LodgeSite);
+          out.push({ id: 'violet.lodge', name: 'Glass Lodge', icon: '🏡', category: 'site', feature: NAME, ax: a.x, az: a.z, ring: 2, blurb: 'a glass-walled lodge on a violet lake: drive straight through it and into the water', arrive: { agl: a.agl, heading: Math.round(a.heading) } });
+        } else if (kind === 'dome') {
+          const a = domeView(ref.site as DomeSite);
+          out.push({ id: 'violet.dome', name: 'Pollen Dome', icon: '🔮', category: 'site', feature: NAME, ax: a.x, az: a.z, ring: 2, blurb: 'a glass research dome with a glowing specimen: breach it for a golden pollen storm', arrive: { agl: a.agl, heading: Math.round(a.heading) } });
         }
       }
       return out;
@@ -598,13 +662,13 @@ registerPlace(
 registerCodex({
   id: 'B14-b',
   title: 'Violet forest structures',
-  pitch: 'A tree-top walkway of rope bridges in the lantern canopy: drive across it, then cut the ropes.',
+  pitch: 'Rope bridges in the lantern canopy, a glass lodge you can drive straight through, a dome full of golden pollen.',
   category: 'Biomes',
   feature: NAME,
   controls: {
-    pc: 'No new keys: Tab → Teleport → Places → Lantern Walk puts your car at the foot of a spiral ramp winding up a lantern tree; drive up and across the sagging rope bridges (or walk them on foot). Shoot a rope (left mouse / J) and that side lets go; blast a bridge and its planks blow out and the halves swing down. The lanterns along the handrails pop like the forest\'s bloom pods.',
-    pad: 'No new buttons: GOD → Teleport → Places → Lantern Walk, then FIRE at the ropes.',
-    phone: 'No new buttons: ☰ GOD → Teleport → Places → Lantern Walk, then FIRE at the ropes.',
+    pc: 'No new keys: Tab → Teleport → Places → Lantern Walk puts your car at the foot of a spiral ramp winding up a lantern tree; drive up and across the sagging rope bridges (or walk them on foot). Shoot a rope (left mouse / J) and that side lets go; blast a bridge and its halves swing down. Places → Glass Lodge: floor it through the glass house and into the lake. Places → Pollen Dome: shoot out its glass or hit its glowing core and it breaches in a golden pollen storm.',
+    pad: 'No new buttons: GOD → Teleport → Places → Lantern Walk / Glass Lodge / Pollen Dome, then FIRE at ropes, panes and the core.',
+    phone: 'No new buttons: ☰ GOD → Teleport → Places → Lantern Walk / Glass Lodge / Pollen Dome, then FIRE at ropes, panes and the core.',
   },
   tryIt: 'time 21:30; walkway walk; wait 4; walkway pods; wait 5; walkway cut',
 });

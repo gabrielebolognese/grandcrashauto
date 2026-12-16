@@ -277,6 +277,9 @@ function lodgeClear(s: LodgeSite, ax: number, az: number): number {
   const along = dx * fx + dz * fz;
   const side = Math.abs(-dx * fz + dz * fx);
   if (along > 0 && along < s.shore + 30 && side < C.deckClear + 4) v = Math.min(v, Math.max(0, (side - C.deckClear) / 4));
+  // the drive-in lane behind it (a car starts 52 m back, climbs the back ramp, crosses the living room)
+  const lane = Math.abs(-dx * fz + dz * fx - 2);
+  if (along < 0 && along > -62 && lane < 9) v = Math.min(v, Math.max(0, (lane - 5) / 4));
   return v;
 }
 

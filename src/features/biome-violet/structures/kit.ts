@@ -145,7 +145,7 @@ export class Kit {
   }
 
   /** A tube from a to b (n sides, radius r0 → r1, optional caps, deterministic jitter 0..1). */
-  tube(ax: number, ay: number, az: number, bx: number, by: number, bz: number, r0: number, r1: number, n: number, color: number, glow = 0, caps = true, jitter = 0, color1 = color): void {
+  tube(ax: number, ay: number, az: number, bx: number, by: number, bz: number, r0: number, r1: number, n: number, color: number, glow = 0, caps = true, jitter = 0, color1 = color, inward = false): void {
     n = Math.max(3, Math.min(24, n | 0));
     _d.set(bx - ax, by - ay, bz - az);
     const L = _d.length();
@@ -179,6 +179,11 @@ export class Kit {
     for (let k = 0; k < n; k++) {
       const i = k * 3;
       const j = (k + 1) * 3;
+      if (inward) {
+        this.tri(RX[i], RX[i + 1], RX[i + 2], RY[j], RY[j + 1], RY[j + 2], RX[j], RX[j + 1], RX[j + 2], color, glow);
+        if (r1 > 1e-4) this.tri(RX[i], RX[i + 1], RX[i + 2], RY[i], RY[i + 1], RY[i + 2], RY[j], RY[j + 1], RY[j + 2], color1, glow);
+        continue;
+      }
       this.tri(RX[i], RX[i + 1], RX[i + 2], RX[j], RX[j + 1], RX[j + 2], RY[j], RY[j + 1], RY[j + 2], color, glow);
       if (r1 > 1e-4) this.tri(RX[i], RX[i + 1], RX[i + 2], RY[j], RY[j + 1], RY[j + 2], RY[i], RY[i + 1], RY[i + 2], color1, glow);
     }
