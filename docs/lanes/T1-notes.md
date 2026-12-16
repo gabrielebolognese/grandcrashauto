@@ -290,7 +290,47 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   F03 DirectorFeature `at` and hero-planes Puppet now call `ctx.commands.aimAt` (marked T1 hooks). Old runtime
   wrappers (wonders, arenas, neon, titans, giants, farms, towns, bridges, chain) keep working; owners can migrate.
 
+- **Z05 physics budget** (2026-12-16, v518 + v524):
+  - `src/core/PhysicsBudget.ts` = `ctx.physicsBudget` (constructed in Game BEFORE every system: its 'explosion'
+    handler thaws frozen bodies + lifts graves before the owners push them; `init()` right after physics.init()).
+    Wraps `world.createRigidBody / removeRigidBody / createImpulseJoint / createMultibodyJoint` (instance) and
+    `RAPIER.RigidBody.prototype` once per page: touch methods (setTranslation … setEnabled, setNextKinematic*) thaw a
+    frozen body first; `isSleeping / isDynamic / isFixed / isMoving / bodyType` lie for frozen ones (= a sleeping
+    dynamic body); `setBodyType` by an owner clears our flag (owner wins). Flag = own property `__gf` (0 on every body).
+    `budgetHooks.quiet` (core/Physics.ts) = Origin's shift loop (no thaw). Slots = arena index (low 32 bits of the
+    handle), typed arrays; owner = `perf.owner` at creation (Game.call now sets perf.owner also while perf is off);
+    priority lazily from collider(0) membership (PLAYER ∞, PLANE 7, PARKED 6, NPC 5, PROP 2, DEBRIS 0, else 3).
+  - Pass every `CONFIG.physics.budget.passSteps` (15): active set via `islands.forEachActiveRigidBodyHandle` → CCD
+    on > 60 m/s (only ours, removed < 40), over cap → quickselect lowest `prio×1000 − d + speed bonus` → sleep();
+    then freeze (asleep ≥ freezeAfter 4 s or ≥ 1 s beyond 300 m; never within nearKeep 60 m, never jointed, never
+    disabled (pools), never ∞) = rawSetBodyType Fixed; thaw frozen within thawR 40 m of the focus or its look-ahead
+    (≤ 100 m); `perPass` 64 caps freezes / thaws; over maxBodies → oldest removable (track()ed with onRemove,
+    priority ≤ 3) shrink-fade / bury. Guard: step p95 (30-step ring fed by `physics.stepTimer`) > 8 ms →
+    `engine.subStepCap` 2 until 3 s < 5 ms. Solver iterations by quality (2/4/4). Quality fields maxActiveBodies,
+    maxBodies, debrisBodies, ragdolls, graveyard, solverIterations; `CONFIG.physics.budget.capScale` (asked T2: G09
+    Heavy Metal knob).
+  - `src/core/Graveyard.ts` (`physicsBudget.bury(obj, { owner, collider, dispose })`, `graveyardStore`): pools per
+    (owner, geometry.id, material ids) InstancedMesh (grow ×2, top-level scene children, compileBeforeShow on new
+    pools), one OBB static collider per grave via ctx.colliders, FIFO cap = quality graveyard, `blast()` on
+    explosions ≥ 30 m lifts graves into budget-owned box bodies (track bury: true → re-buried when settled far).
+    Opt-in: `track(body, { mesh, bury: true, onRemove })` → the freeze path buries + removes.
+  - `src/core/ColliderStreamer.ts` = `ctx.colliders` (+ `physics.streamer`): ABS-aabb entries, 64 m grid, near 450 /
+    far 650 + 3 s look-ahead + `setFocusExtra`, creation through ctx.tasks (1.5 ms slices, prio 2), focus jump > 200 m
+    → build within 150 m at once, 'explosion' → build its radius first (D02 then disables a far building's collider),
+    disabled flags survive rebuilds. T1 hook in T5's src/world/WorldPhysics.ts: city buildings stream (body-local
+    on the fixed city body; dispose removes the entries).
+  - Physics.applyRadialImpulse: no allocation (Ball per radius bucket, Float64 handle list + stamp array), cap
+    `CONFIG.physics.blastMaxBodies` 120 nearest (quickselect); bodies whose CENTRE is beyond the radius are skipped.
+  - `src/game/physicsCommands.ts`: `bodies [json]` (alias physics-stats), `cleanup [owner]` (alias clean; + fx.clearAll),
+    agent state 'physics', god item core.cleanup (World ▸ Physics), Codex core.physicsBudget. T1 hook in T2's
+    god-physics/agent.ts: `physics stats` = report(). Debug panel Perf section prints `physicsBudget.report()`.
+  - `chain` perf scenario = the convoy (barrels + fleet.random in 8 groups over 320 m on the highway, 25 s): its
+    baseline must be re-accepted (Z11).
+
 ## Gotchas
+- Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
+  controllers can't move it; owners' JS calls thaw it. Never cache "isFixed() at creation" assumptions in core.
+  Python edits on Windows: open(..., newline='') or the file turns CRLF.
 - V8: `array.length = 0` frees the backing store (initialize_elements), so `length = 0` + push allocates every time;
   `length = k ≥ 1` keeps it unless 2k + 16 ≤ capacity (then it right-trims). three's `clearUpdateRanges` and its
   update-range merge both hit this. Rapier 0.21 getters with a target allocate nothing (scratch buffer + fromBuffer);
@@ -353,6 +393,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
+- Z05 (asked T6 D01/vehicle debris/fleet/D02, T7 breakup/ships, T2 G09 capScale + G04 + zones thawNear, T5 traffic /
+  animals, T8 ragdolls cap): check their adoption in the next HEALTH run (`bodies` by owner; graveyard > 0 only once
+  someone passes `bury: true`). Not measured (build-don't-test): `perf/run.mjs --only chain --gpu` acceptance
+  (p95 ≤ 33 ms, active ≤ cap, stepMs p95 ≤ 4), 50× explode/reset leak, 2 km away-and-back building colliders: Z11.
+  Possible next: origin-shift cost is still one setTranslation per body (frozen included).
 - nogc (ASK-T8-mxpxvlfy): at its start 801 hypot + 50 range sites waited for the land-time sweep, plus 200 MANUAL
   target-less Rapier getters (57 in per-frame methods: T7 21, T5 11, T3 10, T6 7, T2 4, T8 3, T4 1); lanes get a
   land-time nudge. Next HEALTH runs: the `nogc` info line should fall to ~0 auto within a few lands per lane; if a
