@@ -207,6 +207,10 @@ conventions, ownership and how to verify your work.
   wheel direction (0,-1,0), axle (-1,0,0). Positive steering angle turns toward +X (left) → steer right = negative angle.
 - Collision groups: `groups(member, filter)` with bits `G.WORLD | G.PROP | G.PARKED | G.PLAYER | G.NPC | G.DEBRIS`.
   Tag every collider: `physics.tag(collider, { kind, material, id? })` so impacts get the right sound/fx.
+- Rapier 0.21 handles are bit-cast f64s (5e-324, 1e-323…): keep them in plain numbers / `Float64Array`, NEVER an
+  Int* / Uint* / Float32 typed array (every handle becomes 0; `scripts/health.mjs` FAILs it). Core makes lookups exact
+  (`world.getRigidBody / getCollider / bodies.get / colliders.get`): a stale handle (object removed, slot reused),
+  -1, NaN or undefined returns null, so always null-check a lookup of a handle you kept across frames.
 - Deterministic generation: `Rng.from(CONFIG.game.seed, …)`; per-chunk randomness `Rng.from(seed, chunkIndex, salt)`.
   Never use `Math.random()` for anything that affects city layout or placement (fine for particles/audio jitter).
 - Three.js r187, WebGL2 only. Imports from `three/examples/jsm/...` are allowed (e.g. `BufferGeometryUtils.mergeGeometries`,

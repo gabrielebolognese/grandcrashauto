@@ -52,6 +52,24 @@ export function groups(member: number, filter: number = G.ALL): number {
 
 export type StepListener = (dt: number) => void;
 
+type HandleSet = { get(h: number): { handle: number } | null };
+/**
+ * ASK-T7-mxq2kicv: Rapier 0.21 handles are bit-cast f64s (index | generation << 32), and its JS-side maps (Coarena)
+ * look one up by the low 32 bits only, ignoring the generation: a STALE handle (body / collider removed, its slot
+ * reused by a new one) returned the NEW, unrelated object, and -1 / NaN / undefined / an id passed as a handle
+ * returned slot 0 (the first body / collider ever made). Exact lookups: the object found must carry exactly the
+ * handle asked for, else null. Covers world.getRigidBody / getCollider / getImpulseJoint / getMultibodyJoint (they
+ * call these sets' get()) and Rapier's own internal lookups (always current handles: they pass unchanged).
+ */
+function exactHandleLookup(set: HandleSet | undefined): void {
+  if (!set || typeof set.get !== 'function') return;
+  const raw = set.get;
+  set.get = function (this: HandleSet, h: number) {
+    const o = raw.call(this, h);
+    return o != null && o.handle === h ? o : null;
+  };
+}
+
 export class Physics {
   world!: RAPIER.World;
   eventQueue!: RAPIER.EventQueue;
@@ -74,6 +92,11 @@ export class Physics {
     const w = this.world as unknown as { mapNewSoftBodies?: () => void; colliders: { unmapRemovedColliders?: () => void } };
     if (typeof w.mapNewSoftBodies === 'function') w.mapNewSoftBodies = () => {};
     if (typeof w.colliders.unmapRemovedColliders === 'function') w.colliders.unmapRemovedColliders = () => {};
+    const sets = this.world as unknown as Record<'bodies' | 'colliders' | 'impulseJoints' | 'multibodyJoints', HandleSet | undefined>;
+    exactHandleLookup(sets.bodies);
+    exactHandleLookup(sets.colliders);
+    exactHandleLookup(sets.impulseJoints);
+    exactHandleLookup(sets.multibodyJoints);
     this.eventQueue = new RAPIER.EventQueue(true);
   }
 

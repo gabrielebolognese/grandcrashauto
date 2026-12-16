@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 281 · 2026-12-16
+Endpoint version: 282 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3992,6 +3992,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v282 · 2026-12-16:** Under the hood: a physics lookup of a body or collider that was already destroyed now finds nothing instead of a random new piece that took its slot (rare glitches like a stuck arrow or charge suddenly riding unrelated debris after big crashes). Nothing to press: smash a lot of stuff and things stay attached to the right pieces.
 
 - **v281 · 2026-12-16:** Set a refinery 10 km away ablaze and watch it unzip on the horizon: flashes of light, cooling towers sinking, columns toppling, the smoke column climbing, and the booms arriving seconds later. Leave a burning site mid-chain and it keeps going without you. Try it: god menu → Chaos → Set every chain site in view ablaze (chain burn all), then fly viper agl 1500.
 

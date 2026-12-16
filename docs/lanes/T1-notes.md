@@ -251,8 +251,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - D01 partial restores: `ctx.damage.restoreAll({ near, radius })` (S07 `chains reset`) emit `damage.restored` with
   `near` set and run every `onRestore` hook with `o.near`: anything that rebuilds the WHOLE world on restore must
   skip those (HEALTH-245 fixed 7 listeners). Check new `damage.restored` / `onRestore` users in every health run.
-- Rapier 0.21 handles are bit-cast f64s (5e-324…): an Int32Array stores 0 (HEALTH-257 fixed F08 Ghosts, H01
-  Controller.thru, H02 push.seen; health.mjs now checks). ASK-T7-mxq2kicv in the queue = this: `task.mjs done --nothing`.
+- Rapier 0.21 handles are bit-cast f64s (5e-324…): an Int32Array / Float32Array stores 0 (HEALTH-257 fixed F08
+  Ghosts, H01 Controller.thru, H02 push.seen; health.mjs checks int + Float32/16 arrays, also object-literal pools).
+  AND its JS maps (Coarena `get`) index by the low 32 bits only, ignoring the generation: a stale handle returned the
+  NEW object in that slot, -1 / NaN / undefined / an integer id returned slot 0. Since ASK-T7-mxq2kicv core makes
+  bodies / colliders / joints `get()` exact (`exactHandleLookup` in src/core/Physics.ts: found `.handle === h` or null).
+  Never "fix" a lane's handle lookup by comparing generations yourself: core already does.
 - A feature's `shift()` method is not proof it is called: check the `originShift` handler lists every sub-system
   (HEALTH-257: X04 ChainCam.shift was never called).
 - Chrome keeps only the LAST `--disable-features` switch and Playwright puts its own list first: a script's own
