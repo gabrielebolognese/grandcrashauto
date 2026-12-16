@@ -91,8 +91,11 @@ export interface EruptionStatus {
 
 /** Public API on ctx.features.eruption (E02 dives, E08 apocalypse, F06 chaos, B09 `volcano blow`). */
 export interface EruptionApi {
-  /** Start (or escalate) an eruption. id = a volcano id or 'nearest'. Returns '' or 'error: …'. */
-  erupt(id: string, scale?: EruptionScale, delayS?: number): string;
+  /**
+   * Start (or escalate) an eruption. id = a volcano id or 'nearest'. Returns '' or 'error: …'. opts.unrestS = a
+   * short unrest (E02: the mountain answers a crater dive 3–6 s after the splash).
+   */
+  erupt(id: string, scale?: EruptionScale, delayS?: number, opts?: { unrestS?: number }): string;
   stop(id?: string): number;
   restore(id?: string): number;
   status(): EruptionStatus[];

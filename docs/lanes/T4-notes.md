@@ -389,6 +389,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
       chaos `islandparoxysm` (Mayhem+). Events `eruption.flank`, `eruption.landfall`. Unverified in a browser (user
       rule: no smoke): the three new shaders (slide rocks, ring wave, pumice) and the look of the slide.
 
+- **E02 Dive into the volcano** — inside E01's folder: `craterDive.ts` (CraterDive = `sys.dive`; EruptionSystem forwards
+  init / update / fixedUpdate / clear / dispose), `LavaLakes.ts`, `LavaBlobs.ts`, `HeatScreen.ts`, `diveCommands.ts`.
+  - Lava lakes (local adapter, TODO(B09): B09 records are skipped, B09 draws its own + owns `lavaSurfaceAt`): ONE
+    instanced disc draw at lavaY (the part outside the lake hides under the crater walls), crust plates / cracks / shore
+    line / upwelling relative to the lake centre (no origin jumps), far squash + haze, 2 impact-ring slots (uHitA/B),
+    halo via `AshPuffs.glow`. Lake radius measured from the live terrain (6 azimuths × bisection, one lake per frame).
+  - Local craters are deeper now (W06 crater depth 0.85 cr) and lava fills 30 % (lavaY = floor + 0.3 (rim − floor)):
+    lake ≈ 0.6 cr wide, ~48 m deep on a big cone. O02 records use the same 0.3.
+  - Zone / heat / updraft per spec (config `EC.dive`); heat also starts `heatAbove` 120 m over the rim so the shimmer
+    begins at the rim. Sky / shimmer / vignette follow the CAMERA's air, charring / engine fires / flicker the plane's.
+    Engine fire: heat > 0.7 for 2 s OR a dose ∫heat ≥ 1.1 (a dive is too short for the 2 s rule), then every 3 s.
+  - Contact: part boxes (root-space boxes rotated by the body) under the lake surface → crown (LavaBlobs + fx glow
+    spray), steam, F01 'ash' blast (source `eruption.dive`), coloured kit flash, lake ring, all engines `explodeEngine`
+    BEFORE `breakup.crash(groundCrash)` (a wrecked plane ignores engine blasts), charring ramp, 3 attachTrail fires.
+    Cars: `vehicle.explode()`. Lava physics = impulses only (horizontal drag, vertical relax to −2 m/s with gravity
+    carried, held still after 8 s). Answer: `erupt(id, scale, 0, { unrestS })`; spit on E01's `eruptionStage` blast
+    (or our own timer when the volcano was already erupting); 3 dives / 2 min = paroxysm; cars get coughed back too.
+  - `craterEnter` is emitted locally while B09 is absent (same type as B09's spec, so the augmentations merge).
+  - `craterdive` autopilot: chains `planes.autopilot` (see gotcha), approach → gate (rim + 50) → slope 0.5 rad, plus
+    terminal guidance impulses in fixedUpdate (bends the path, keeps the speed, lifts over the rim crest); `skim`
+    holds whatever path the updraft gives (volcano elevator). Places provider "Crater rim · <name>" (`eruption.rim.<id>`).
+  - Try this! `volcano` preset (T2 file, T4 hook): gated on `craterdive`, place `volcano go air` if B09 else
+    `eruption go air`, escalateAfter 38 (the climax escalates the dive's answer into a paroxysm).
+  - Unverified in a browser (user rule: no smoke): the lake shader, the blob look, the autopilot geometry.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -414,6 +439,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `unregister()` writes null for falling members (ignore writes while unregistering). Writes arrive in D03's update
   (postVehicle −5): read them in your own update. Its crush sweep skips only its own handle: it crushes yours.
 
+- `planes.autopilot` is owned by MissileSystem's interceptor (set ONCE at its init, returns false when idle): never
+  overwrite it for good — wrap it while yours flies and restore it (E02 `CraterDive.engage/releaseAp`).
 - Game overwrites `ctx.features[<feature name>]` with the created system: the system itself must be the public
   API (a separate api object assigned in create() is lost).
 - A biome def must never import (directly or not) `terrain/gen/field.ts`: field.ts reads BIOMES at module top level
@@ -488,5 +515,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   or delete it once `ctx.features.tsunami.spawn` exists (EruptionSystem.launchWave prefers it; confirm LOCAL vs ABSOLUTE).
   E02 should reuse `eruption.bomb()` / `erupt(id, …)`; F11 rumble when it lands (now meteors.sfx roar + wonders.sfx
   groans). D04 craters for bomb impacts are duck-typed (none until D04).
+- E02 when B09 lands: hand the lakes / `lavaSurfaceAt` / `craterEnter` to B09 (call its `claim(handle)` on contact so
+  its generic lava contact skips our bodies), keep LavaLakes for raised cones + O02 islands only.
 - F04 waits on: D04 `ctx.craters` (then the fallback crater code goes quiet by itself), F10 `fx.plume`, F09
   (`CONFIG.features.waterfx` → our water fallback stops), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).

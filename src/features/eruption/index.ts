@@ -1,25 +1,29 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerSpawnable } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerSpawnable, type PlaceDef } from '../../game/registry';
 import { registerChaosEvent } from '../chaos/registry';
 import { ERUPT_DOC, ERUPTION_DOC, eruptCommand, eruptionCommand } from './commands';
 import { EC } from './config';
+import { CRATERDIVE_DOC, craterdiveCommand } from './diveCommands';
 import { EruptionSystem } from './Eruption';
 import './types';
+import { groundAbs } from './volcanoes';
 
 /**
  * E01 · Volcano eruption (T4): wake a volcano: unrest, the blast, a 12 km ash column with violet lightning, a lava
  * fountain, lava bombs, pyroclastic flows down the fall lines, and the paroxysm that blows the summit apart into a
  * caldera. Tab → Chaos → Volcano; Spawn → Volcano (U repeats); `erupt` / `eruption` commands. Volcanoes come from B09
  * (ctx.features.volcanoes) or, until it lands, rise out of the ground (W06 cones). API: ctx.features.eruption.
+ * E02 · Dive into the volcano (craterDive.ts): fly (or drive) into a crater's lava lake; the volcano answers. Codex
+ * E02, `craterdive`, places "Crater rim".
  */
 
 let sys: EruptionSystem | null = null;
 
 registerFeature({
   name: 'eruption',
-  ids: ['E01'],
+  ids: ['E01', 'E02'],
   slot: 'fx',
   order: 3,
   create(ctx: GameContext) {
@@ -44,6 +48,11 @@ const GOD: { id: string; label: string; icon: string; cmd: string }[] = [
   { id: 'eruption.flank', label: 'Drop the nearest flank into the sea', icon: '⛰️', cmd: 'eruption flank nearest me' },
   { id: 'eruption.beach', label: 'Go to the shore facing the volcanic island', icon: '🏖️', cmd: 'eruption go beach island car' },
   { id: 'eruption.go', label: 'Fly to the nearest volcano', icon: '✈️', cmd: 'eruption go air' },
+  // E02 · dive into the volcano
+  { id: 'eruption.dive', label: 'Crater dive: JUMBO into the lava lake (autopilot)', icon: '🛬', cmd: 'craterdive jumbo nearest 450' },
+  { id: 'eruption.diveProp', label: 'Crater dive: prop plane (the volcano coughs)', icon: '🛩️', cmd: 'craterdive prop nearest' },
+  { id: 'eruption.elevator', label: 'Volcano elevator: skim the crater (airliner)', icon: '⬆️', cmd: 'craterdive airliner nearest skim' },
+  { id: 'eruption.diveCar', label: 'Car on the crater rim: over the edge', icon: '🚗', cmd: 'craterdive car' },
   { id: 'eruption.stop', label: 'Calm the volcanoes', icon: '🧯', cmd: 'eruption stop' },
 ];
 for (const g of GOD) {
@@ -59,7 +68,7 @@ for (const g of GOD) {
       const ctx = sys?.ctx;
       if (!ctx) return;
       const w = g.cmd.split(' ');
-      say(ctx, w[0] === 'erupt' ? eruptCommand(sys, w.slice(1)) : eruptionCommand(sys, w.slice(1), ctx));
+      say(ctx, w[0] === 'erupt' ? eruptCommand(sys, w.slice(1)) : w[0] === 'craterdive' ? craterdiveCommand(sys, w.slice(1), ctx) : eruptionCommand(sys, w.slice(1), ctx));
     },
     command: g.cmd,
   });
@@ -301,6 +310,60 @@ registerAgentState('eruption', (ctx) => {
     wave: sys.wave.on ? sys.wave.status() : null,
     pumice: sys.pumice.count,
   };
+});
+
+// ── E02 · dive into the volcano ──
+registerAgentCommand('craterdive', (w, _raw, ctx) => craterdiveCommand(sys, w, ctx), CRATERDIVE_DOC, { feature: 'eruption', aliases: ['volcanodive'] });
+registerAgentState('craterdive', () => (sys ? sys.dive.status() : null));
+
+// Teleport → Places → "Crater rim · <volcano>": on the edge of the lava lake, facing it (B09 lists its own rims)
+const headingTo = (ax: number, az: number, bx: number, bz: number): number => (((Math.atan2(bx - ax, -(bz - az)) * 180) / Math.PI) + 360) % 360;
+let rimCache: { x: number; z: number; key: string; list: PlaceDef[] } | null = null;
+registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
+  const S = sys;
+  if (!S || !ctx.game || !ctx.origin) return [];
+  const c = ctx.engine.camera.position;
+  const fx = c.x + ctx.origin.offset.x, fz = c.z + ctx.origin.offset.z;
+  const recs = S.volcanoes(fx, fz, 60000);
+  let key = '';
+  for (let i = 0; i < recs.length && i < 6; i++) key += `${recs[i].id}:${Math.round(recs[i].rimY)},`;
+  if (rimCache && rimCache.key === key && Math.abs(rimCache.x - fx) < 3000 && Math.abs(rimCache.z - fz) < 3000) return rimCache.list;
+  const list: PlaceDef[] = [];
+  for (let i = 0; i < recs.length && list.length < 6; i++) {
+    const rec = recs[i];
+    if (rec.source === 'b09') continue;
+    const a = 2.4;
+    const d = rec.craterR * 1.04;
+    const ax = rec.ax + Math.sin(a) * d, az = rec.az + Math.cos(a) * d;
+    list.push({
+      id: `eruption.rim.${rec.id}`,
+      name: `Crater rim · ${rec.name}`,
+      icon: '🌋',
+      category: 'site',
+      feature: 'eruption',
+      ax,
+      az,
+      ay: groundAbs(ctx, ax, az) + 1.5,
+      blurb: `On the edge of ${rec.name}'s lava lake, ${Math.round(rec.rimY - rec.lavaY)} m below: drive over it, or fly out and dive in`,
+      arrive: { heading: headingTo(ax, az, rec.ax, rec.az) },
+    });
+  }
+  rimCache = { x: fx, z: fz, key, list };
+  return list;
+}, { feature: 'eruption' }));
+
+registerCodex({
+  id: 'E02',
+  title: 'Fly into the volcano',
+  pitch: 'Dive a plane into a lava lake. The volcano will answer.',
+  category: 'Disasters',
+  feature: 'eruption',
+  controls: {
+    pc: 'Just fly (W/S pitch, A/D bank, Shift/Ctrl throttle) into a glowing crater: past the rim the air turns orange and shimmers, the updraft kicks you up, the instruments flicker, the paint blisters and the engines catch fire; hit the lava lake and the volcano answers 3–6 s later (a big plane gets spat back out, burning). Skim just over the rim instead: the volcano elevator throws you up. Tab → Chaos → Volcano → Crater dive (autopilot: touch the stick to take over), or Tab → Teleport → Places → Crater rim and drive over the edge.',
+    pad: 'Sticks as usual; GOD → Chaos → Volcano → Crater dive, or GOD → Teleport → Places → Crater rim.',
+    phone: 'Flight controls as usual; ☰ GOD → Chaos → Volcano → Crater dive, or ☰ GOD → Teleport → Places → Crater rim.',
+  },
+  tryIt: 'time 21:00; craterdive jumbo nearest 420',
 });
 
 registerCodex({

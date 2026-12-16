@@ -857,17 +857,19 @@ export const PRESETS: readonly Preset[] = [
     gradient: ['#ff6f00', '#212121'],
     tags: ['volcano', 'plane', 'lava', 'night', 'eruption'],
     needs: [],
-    cmds: ['volcano', 'volcanoes'],
-    dep: 'B09 volcanic lands',
+    // T4 hook (G13): E02's craterdive brings the scene today (E01 raises a volcano when no B09 volcano is near); the
+    // dive makes the mountain answer by itself (~37 s), the climax then escalates it into a paroxysm
+    cmds: ['craterdive'],
+    dep: 'E02 crater dive',
     where: 'over a volcano',
-    length: 40,
+    length: 50,
     time: 21,
     weather: 'clear',
-    place: 'volcano go air',
+    place: (ctx) => (hasCmd(ctx, 'volcano') ? 'volcano go air' : 'eruption go air'), // T4 hook (G13)
     vehicle: (ctx) => (hasCmd(ctx, 'craterdive') ? 'craterdive jumbo nearest 450' : 'fly jumbo agl 900 speed 200 target crater in 14'),
     climax: (ctx) => (hasCmd(ctx, 'erupt') ? 'erupt nearest paroxysm 1' : 'volcano blow'),
     climaxText: 'The volcano answers',
-    escalateAfter: 20,
+    escalateAfter: 38, // T4 hook (G13): after the dive's own answer
     aim: 'The autopilot is diving into the lava lake. Ride it in, or pull up through the ash',
     remix: { who: '', as: '', alt: 'ground', climax: '', climaxText: '' },
   },

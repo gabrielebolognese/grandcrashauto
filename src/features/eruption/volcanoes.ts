@@ -200,7 +200,8 @@ export class LocalVolcanoes implements VolcanoSource {
       { kind: 'mound', ax, az, r: R, depth: H * 0.45, source: src, shade: 1 },
       { kind: 'mound', ax, az, r: R * 0.55, depth: H * 0.35, source: src },
       { kind: 'mound', ax, az, r: R * 0.28, depth: H * 0.25, source: src },
-      { kind: 'crater', ax, az, r: cr, depth: cr * 0.6, rim: cr * 0.12, source: src },
+      // E02: a deep bowl (0.85 cr) with a lava lake filling its lower 30 % (the dive needs a lake to hit)
+      { kind: 'crater', ax, az, r: cr, depth: cr * 0.85, rim: cr * 0.12, source: src },
     ];
     for (const m of mods) T.addModifier(m);
     // an island when the sea (or a big lake) surrounds most of the footprint (O02-style volcanic island)
@@ -251,7 +252,7 @@ export class LocalVolcanoes implements VolcanoSource {
     rec.rimY = rim;
     rec.peakY = rim;
     rec.craterFloorY = groundAbs(this.ctx, rec.ax, rec.az);
-    rec.lavaY = rec.craterFloorY + 0.2 * Math.max(0, rim - rec.craterFloorY);
+    rec.lavaY = rec.craterFloorY + 0.3 * Math.max(0, rim - rec.craterFloorY);
   }
 
   /** The summit detonates: a caldera (two craters: wide + inner, so the floor is a bowl, not a central bump). */
@@ -557,7 +558,7 @@ export class O02Volcanoes implements VolcanoSource {
           craterR: cr,
           rimY: rim,
           craterFloorY: floor,
-          lavaY: floor + 0.2 * Math.max(0, rim - floor),
+          lavaY: floor + 0.3 * Math.max(0, rim - floor),
           state: 'dormant',
           sectors: false,
           island: true,

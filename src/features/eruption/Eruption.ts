@@ -7,6 +7,7 @@ import { CELL, RAMP } from '../../fx/textures';
 import type { SkyOverrideHandle } from '../../world/env/skyOverride';
 import { fxKit } from '../meteors/util';
 import { AshPuffs } from './AshPuffs';
+import { CraterDive } from './craterDive';
 import { BombKind, Bombs } from './Bombs';
 import { EC, type EruptionScale, type RaiseSize, type ScaleCfg } from './config';
 import { Flows } from './Flows';
@@ -90,8 +91,10 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
   readonly slide: FlankSlide;
   readonly wave: RingWave;
   readonly pumice: PumiceRafts;
+  /** E02: dive into the volcano (crater zone, updraft, heat, lava lakes, lava contact, the answer, `craterdive`). */
+  readonly dive: CraterDive;
   private runs: Run[] = [];
-  private pending: { at: number; id: string; scale: EruptionScale }[] = [];
+  private pending: { at: number; id: string; scale: EruptionScale; unrestS?: number }[] = [];
   /** Volcano id → game time it may wake again by itself (random / chaos triggers). */
   private rest = new Map<string, number>();
   private time = 0;
@@ -117,6 +120,7 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     this.slide = new FlankSlide(ctx, this.puffs);
     this.wave = new RingWave(ctx, this.puffs);
     this.pumice = new PumiceRafts(ctx, this.wind);
+    this.dive = new CraterDive(ctx, this);
   }
 
   init(): void {
@@ -127,6 +131,7 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     this.slide.init();
     this.wave.init();
     this.pumice.init();
+    this.dive.init();
     this.slide.onWave = (ax, az, A0, level) => this.launchWave(ax, az, A0, level);
     this.slide.onEntry = (ax, az) => {
       // a few rafts right where the slab went in (the rest ring the island after the blast)
@@ -161,6 +166,7 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
   private applyQuality(): void {
     const l = this.ctx.quality.level;
     this.puffs.setCap(EC.puffCap[l === 'low' ? 'low' : l === 'medium' ? 'medium' : 'high'] ?? 200);
+    this.dive.applyQuality();
   }
 
   // ─────────────────────────────── volcano lookup ───────────────────────────────
@@ -178,6 +184,11 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     if (!a.length && !c.length) return b;
     if (!b.length && !c.length) return a;
     return [...a, ...c, ...b].sort((p, q) => (p.ax - ax) ** 2 + (p.az - az) ** 2 - ((q.ax - ax) ** 2 + (q.az - az) ** 2));
+  }
+
+  /** A volcano by id ('nearest' = the nearest within 30 km of the camera), or null. */
+  getVolcano(id: string): VolcanoRec | null {
+    return this.find(id);
   }
 
   private find(id: string): VolcanoRec | null {
@@ -346,7 +357,7 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
 
   // ─────────────────────────────── API ───────────────────────────────
 
-  erupt(id: string, scale: EruptionScale = 'eruption', delayS = 0): string {
+  erupt(id: string, scale: EruptionScale = 'eruption', delayS = 0, opts?: { unrestS?: number }): string {
     let rec = this.find(id);
     if (!rec && (!id || id === 'nearest' || id === 'near')) {
       const spot = this.raiseSpot('big');
@@ -366,14 +377,14 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
       return `ok: ${rec.name} is already erupting (${running.stage})`;
     }
     if (delayS > 0) {
-      this.pending.push({ at: this.time + delayS, id: rec.id, scale });
+      this.pending.push({ at: this.time + delayS, id: rec.id, scale, unrestS: opts?.unrestS });
       return `ok: ${rec.name} (${rec.id}) erupts in ${delayS.toFixed(1)} s (${scale})`;
     }
-    const r = this.start(rec, scale);
+    const r = this.start(rec, scale, opts?.unrestS);
     return r ? `ok: ${rec.name} (${rec.id}) ${scale}: unrest ${r.unrestS.toFixed(0)} s, column to ${(r.hc / 1000).toFixed(1)} km, ${r.bombsTotal} bombs` : 'error: could not start';
   }
 
-  private start(rec: VolcanoRec, scale: EruptionScale): Run | null {
+  private start(rec: VolcanoRec, scale: EruptionScale, unrestS?: number): Run | null {
     if (rec.state === 'blown' && scale === 'paroxysm') scale = 'eruption';
     // one paroxysm at a time
     if (scale === 'paroxysm' && this.runs.some((r) => !r.ended && r.parox)) scale = 'eruption';
@@ -403,7 +414,8 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
       stage: 'unrest',
       t: 0,
       st: 0,
-      unrestS: rr(cfg.unrest[0], cfg.unrest[1]),
+      // E02: a dive's answer comes 3–6 s after the splash (a short unrest)
+      unrestS: unrestS !== undefined && unrestS > 0 ? unrestS : rr(cfg.unrest[0], cfg.unrest[1]),
       blastT: -1,
       flowsT: rr(cfg.flowsAt[0], cfg.flowsAt[1]),
       plume,
@@ -477,6 +489,7 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
       this.slide.clear();
       this.wave.clear();
       this.pumice.clear();
+      this.dive.clear();
       this.rest.clear();
       this.releaseSky();
     }
@@ -531,6 +544,8 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     for (const rec of this.volcanoes(ax, az, 2500)) {
       const d = Math.sqrt((rec.ax - ax) ** 2 + (rec.az - az) ** 2);
       if (d > rec.craterR * 1.35 || p.y > rec.rimY + 250) continue;
+      // E02: a crater dive answers on its own schedule (the wreck's fuel blast must not start a second one)
+      if (this.dive.answering(rec.id)) return;
       const big = radius >= EC.hitParoxysm;
       const r = this.erupt(rec.id, big ? 'paroxysm' : 'eruption', 0.6);
       if (!r.startsWith('error')) this.ctx.events.emit('toast', { text: big ? `💥 You woke ${rec.name}: PAROXYSM` : `🌋 You woke ${rec.name}`, ms: 2600 });
@@ -577,7 +592,7 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
         if (p.at > this.time) continue;
         this.pending.splice(i, 1);
         const rec = this.find(p.id);
-        if (rec) this.start(rec, p.scale);
+        if (rec) this.start(rec, p.scale, p.unrestS);
       }
       // wind (fx kit's, LOCAL m/s) with a floor so the umbrella always leans somewhere
       const kit = fxKit(ctx);
@@ -607,10 +622,16 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     } catch (err) {
       reportError('[eruption] update failed', err);
     }
+    this.dive.update(dt);
     this.puffs.update(dt);
     this.bombs.update(dt);
     this.flows.update(dt);
     if (this.perfId >= 0) perf?.end?.(this.perfId);
+  }
+
+  /** E02: the updraft, the dive autopilot's last metres, lava contact + lava drag (before the physics step). */
+  fixedUpdate(dt: number): void {
+    this.dive.fixedUpdate(dt);
   }
 
   uiUpdate(realDt: number): void {
@@ -1187,6 +1208,7 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     this.slide.dispose();
     this.wave.dispose();
     this.pumice.dispose();
+    this.dive.dispose();
     this.white?.remove();
     this.white = null;
   }

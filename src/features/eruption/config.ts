@@ -203,5 +203,65 @@ export const EC = defineFeatureConfig('eruption', {
   ashEngine: 4,
   /** Share of the column's bolts that go for a plane flying inside it (E03 strikePlayer: St. Elmo, then the hit). */
   planeBolt: 0.4,
+  // ── E02 · dive into the volcano (src/features/eruption/craterDive.ts) ──
+  dive: {
+    /** Crater zone: a cylinder zoneK·craterR around the crater, from the lava to rimY + top (m). */
+    zoneK: 1.3,
+    top: 600,
+    /** Thermal updraft a = up·(1 − r / (upK·craterR))²·k m/s² (k by state), full from rim − 0.5 depth to rim + upFull,
+     * fading out at rim + top; turbulence jolts (Δω rad/s at the core) every jolt[0..1] s. */
+    up: 18,
+    upK: 1.15,
+    upFull: 300,
+    k: { dormant: 1, rumbling: 1.6, erupting: 3, blown: 2 } as Record<string, number>,
+    jolt: [0.2, 0.6] as [number, number],
+    joltW: 0.06,
+    /** Heat = (rimY + heatAbove − y) / (rimY + heatAbove − lavaY): the air turns orange just before the rim. */
+    heatAbove: 120,
+    /** W07 'volcanic' sky weight = sky · heat. */
+    sky: 0.8,
+    /** Paint blisters: charring + charRate · heat per second (PlaneVisual.setCharred, every part). */
+    charRate: 0.3,
+    /** Engine fires: heat > fireHeat for fireAfter s, or a heat dose ∫heat dt ≥ fireDose, then one more every fireEvery s. */
+    fireHeat: 0.7,
+    fireAfter: 2,
+    fireDose: 1.1,
+    fireEvery: 3,
+    /** Instruments flicker (planes.blackout) above this heat. */
+    flicker: 0.35,
+    // ── lava ──
+    /** Lava drag F = −drag·m·v (horizontal); the lava carries the weight and the body relaxes to a `sink` m/s sink;
+     * frozen under the crust after freezeS s. */
+    drag: 6,
+    sink: 2,
+    freezeS: 8,
+    /** Crown splash: blobs = blobMin + (blobMax − blobMin)·√(E / 10 GJ) (× quality), launch speed (m/s). */
+    blobMin: 40,
+    blobMax: 160,
+    blobCap: { low: 40, medium: 80, high: 160 } as Record<string, number>,
+    blobSpeed: [20, 60] as [number, number],
+    /** Answer thresholds (J): E < puff → puff; < spit → eruption; ≥ spit → eruption + spit-back. */
+    puffJ: 20e6,
+    spitJ: 2e9,
+    /** The mountain answers this long after the contact (s) (E01 unrest shortened to it). */
+    answer: [3, 6] as [number, number],
+    /** Dives into one volcano within `angryS` s that make it blow (paroxysm). */
+    angry: 3,
+    angryS: 120,
+    /** Spit-back: up to `spitN` pieces, vy and horizontal speed (m/s). */
+    spitN: 6,
+    spitVy: [120, 200] as [number, number],
+    spitVh: [20, 60] as [number, number],
+    /** `craterdive`: spawn distance from the crater (m), height above the rim (m), dive slope (rad), gate above the rim (m). */
+    spawnDist: 4200,
+    spawnUp: 500,
+    slope: 0.5,
+    gate: 50,
+    /** Lava lakes drawn in craters within this (m) of the camera (local cones / islands; B09 draws its own). */
+    lakeView: 16000,
+    /** Show the heat vignette / windscreen crazing (cockpit view; other views at `vignetteOut`). */
+    vignette: true,
+    vignetteOut: 0.35,
+  },
   debug: false,
 });

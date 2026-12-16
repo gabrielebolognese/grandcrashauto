@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 376 · 2026-12-16
+Endpoint version: 377 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1441,6 +1441,47 @@ mirror.
 Island scene: `eruption raise island; wait 3; eruption go beach island car; director on; erupt island paroxysm 3;
 wait 90` — the island blows, its flank slides into the sea, the sea pulls back off your beach, the wall arrives and
 throws the car inland; then `eruption go air island` for the pumice rafts and the new islets from above.
+
+### E02 · Dive into the volcano
+
+**Crater dive.** `craterdive jumbo nearest` flies a plane into the nearest volcano's lava lake: heat shimmer, charring,
+lava crown splash, then the volcano erupts and throws the burning wreck back out.
+
+Every volcano's crater now holds a **lava lake** (black crust plates drifting out from a glowing upwelling, cracks and a
+bright shore line, a soft orange halo over it: a beacon at night). Fly (or drive) into it:
+- **Above the crater** (1.3 × crater radius, up to 600 m over the rim) a **thermal updraft** throws planes up
+  (`a = 18·(1 − r/R)²·k` m/s², k = 1 dormant, 1.6 rumbling, 3 erupting) with turbulence jolts: skim just over the rim
+  and the **volcano elevator** lifts you.
+- **Past the rim the heat rises** toward the lava: the sky turns orange (W07 `volcanic`), the air shimmers (F01 heat
+  haze; warm sprites on Low), the instruments flicker, the paint blisters black part by part, the engines overheat into
+  fire one after another (`ENGINE OVERHEAT` master caution), and in the cockpit view the canopy glows orange-red and
+  the windscreen crazes.
+- **Lava contact**: a crown of molten rock (40–160 glowing blobs, up to ~150 m high) rains back as splats, steam boils
+  off, an ash blast, an orange flash on the crater walls, a glowing ring races across the lake; the plane's every
+  engine catches fire, it burns end to end, the normal crash flow runs (crash buttons), and the wreck sinks slowly
+  (lava drag, ~2 m/s), frozen under the crust after 8 s. Cars explode and sink the same way.
+- **The volcano answers 3–6 s later** (E01): < 20 MJ (a prop plane, a car) a **puff**; < 2 GJ an **eruption**;
+  ≥ 2 GJ (a jumbo at 420+ km/h) an eruption that **spits the burning wreck back out** (up to 6 pieces at 120–200 m/s
+  among the lava bombs, the director follows the biggest); **3 dives into one volcano within 2 min = PAROXYSM** ("had
+  enough"). Even a car gets coughed back up.
+
+Commands:
+- `craterdive <prop|bizjet|airliner|jumbo|viper|hammerhead|wraith> [id|nearest] [speedKmh] [skim]` → the plane 4 km
+  out, 500 m over the rim, on an autopilot that dives into the lake (≈ 35 s; touch the stick to take over). Default
+  speeds: prop 260, jets 430, jumbo 450 km/h. No volcano within 30 km: one rises ahead first (huge for airliner/jumbo).
+  `skim` = the volcano elevator (level just over the rim; the autopilot lets the updraft lift it).
+  e.g. `craterdive jumbo nearest 450`, `craterdive prop nearest`, `craterdive airliner v1 400 skim`.
+- `craterdive car [id]` → your car on the crater rim facing the lake, shoved over the edge a second later.
+- `craterdive status` → `{inZone, heat, lavaContact, energyMJ, answer, volcano, autopilot, contactKmh, engineFires,
+  updraft, lakes, blobs, spit, enterCount}` (also `gca.json().features.craterdive`). `craterdive off` = autopilot off.
+- Places: `places` lists **Crater rim · <volcano>** for every volcano within 60 km (`teleport eruption.rim.<id>`).
+- Events: `craterEnter {volcanoId, kind, speed, position}` (once per entry below the rim), `craterDive {phase: heat |
+  contact | spit, energy, position}`.
+- God menu: Chaos → Volcano → Crater dive: JUMBO / prop plane, Volcano elevator, Car on the crater rim.
+
+Filmable scene (≈ 45 s): `time 21:00; craterdive jumbo nearest 450; cam chase; wait 25; cam director; wait 20`
+— the glowing crater ahead at night, the orange shimmer as the jumbo noses over the rim, the lava crown, the mountain
+waking 3–6 s later and throwing the burning halves back into the sky among the lava bombs.
 
 ### E03 · Avionics blackout (radome strike)
 
@@ -5199,6 +5240,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v377 · 2026-12-16:** Every crater now holds a glowing lava lake. Tab → Chaos → Volcano → Crater dive: a jumbo noses into it (orange shimmering air, blistering paint, engine fires, a lava crown splash) and 3–6 s later the volcano erupts and spits the burning wreck back out; also Volcano elevator (skim the rim) and Car on the crater rim. Command: craterdive jumbo nearest 450.
 
 - **v376 · 2026-12-16:** Sinking ships now play out like the Titanic: the hull snaps at ~13 degrees of trim, the stern falls back, stands up with its propellers in the air, hangs, then slides under. Lifeboats swing out and motor away with red flares, people run uphill and jump, traffic ships come back 2 min later. Try: 'ship spawn liner ahead 700 anchored; ship scuttle liner; ship look liner', or 4 / ABANDON SHIP at a helm.
 
