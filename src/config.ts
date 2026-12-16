@@ -1683,12 +1683,18 @@ export const CONFIG = {
     ribbonSpacing: 6, // m between chevrons
     ribbonOpacity: 0.95,
     // map screen
-    mapMinPpm: 0.012, // px per metre (zoomed out ≈ 80 km across a phone)
+    mapMinPpm: 0.002, // px per metre (U02: zoomed out ≈ 500 km across a laptop, every ring and biome)
     mapMaxPpm: 5, // px per metre (zoomed in)
     mapStartPpm: 0.35,
     mapTilePx: 128,
-    mapTileCache: 240, // tiles kept in memory (LRU)
+    mapTileCache: 320, // tiles kept in memory (LRU)
     mapWorkers: 2,
+    // U02 · biome map + teleport anywhere (no gates)
+    mapRingLabels: true, // ring names on the ring borders (the borders themselves are drawn in the tiles)
+    mapPlacePpm: { biome: 0.012, airport: 0.06, site: 0.03, default: 0.3 } as Record<string, number>, // zoom when a place is picked in the list
+    teleportPlaneAgl: 150, // m — a plane "on the ground" arrives this high, at cruise
+    teleportAlts: [0, 500, 3000, 10000] as number[], // the card's altitude chips (m above the ground)
+    pinLongPressMs: 520, // touch: hold still this long on the map to drop a pin
   },
 
   // ───────────────────────────── ui / hud / touch (owner: src/ui) ───────────────

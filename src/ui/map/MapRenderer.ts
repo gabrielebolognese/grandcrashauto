@@ -3,6 +3,8 @@ import type { GameContext } from '../../game/contracts';
 import type { Nav } from '../../nav/Nav';
 import type { NavPoi } from '../../nav/pois';
 import type { DistrictId, RoadKind } from '../../world/types';
+import { RING_COLORS, RING_WORDS } from '../../terrain/biomes/types';
+import { radiusAlong } from '../../terrain/gen/field';
 import type { TileCache } from './TileCache';
 
 const DISTRICT_TINT: Record<DistrictId, string> = {
@@ -233,6 +235,7 @@ export class MapRenderer {
     g.fillRect(0, 0, W, H);
     this.drawTiles();
     this.drawFlightLimit();
+    this.drawRings();
     this.drawCity();
     this.drawAirport();
     this.drawGraphHighways();
@@ -255,7 +258,7 @@ export class MapRenderer {
     const maxZ = this.wz(this.H);
     this.tiles.beginFrame();
     // coarse cover first (few tiles, fills the screen quickly), then the wanted level by distance to the centre
-    const coarse = Math.min(8, L + 2);
+    const coarse = Math.min(MAP_MAX_LEVEL, L + 2);
     if (coarse !== L) this.requestLevel(coarse, minX, maxX, minZ, maxZ, -1e6);
     const tw = size * Math.pow(2, L);
     const tx0 = Math.floor(minX / tw);
@@ -282,7 +285,7 @@ export class MapRenderer {
         }
         this.tiles.need(L, tx, tz, prio);
         // placeholder: the closest cached ancestor
-        for (let up = 1; up <= 5 && L + up <= 8; up++) {
+        for (let up = 1; up <= 5 && L + up <= MAP_MAX_LEVEL; up++) {
           const f = 1 << up;
           const ptx = Math.floor(tx / f);
           const ptz = Math.floor(tz / f);
@@ -304,6 +307,7 @@ export class MapRenderer {
 
   // ─────────────────────────────── flight limit ───────────────────────────────
   private drawFlightLimit(): void {
+    if (CONFIG.world.worldLimit === false) return; // part 4: no world edge (W01)
     const g = this.g;
     const c = CONFIG.world.coast;
     const ppm = this.view.ppm;
@@ -346,6 +350,89 @@ export class MapRenderer {
         const y = Math.max(40, Math.min(this.H - 40, this.H / 2));
         label(g, '✈ FLIGHT LIMIT', lx, y, '#e2584c');
       }
+    }
+    g.restore();
+  }
+
+  // ─────────────────────────────── U02 · ring labels ───────────────────────────────
+  /** Cached border radius per ring per 0.5° of bearing (radiusAlong is a 20-step bisection). */
+  private ringRad: Float64Array[] = [];
+  private ringSig = '';
+
+  private ringRadius(k: number, bearingDeg: number): number {
+    const R = CONFIG.terrain.rings;
+    const sig = `${CONFIG.game.seed}|${R.radii.join()}|${R.warp}|${R.warpScale}|${R.warpMax}`;
+    if (sig !== this.ringSig) {
+      this.ringSig = sig;
+      this.ringRad = R.radii.map(() => new Float64Array(720).fill(NaN));
+    }
+    const arr = this.ringRad[k];
+    if (!arr) return NaN;
+    const b = ((Math.round(bearingDeg * 2) % 720) + 720) % 720;
+    if (Number.isNaN(arr[b])) {
+      try {
+        arr[b] = radiusAlong((b / 2) * (Math.PI / 180), R.radii[k]);
+      } catch {
+        arr[b] = R.radii[k];
+      }
+    }
+    return arr[b];
+  }
+
+  /**
+   * The ring borders are drawn in the tiles (exact, dashed in the ring colours); here each visible border gets its
+   * name: a pill on the border at the bearing that points at the view centre (else the nearest on-screen bearing),
+   * "UNCANNY · 12 km" = crossing outward enters ring 2.
+   */
+  private drawRings(): void {
+    if (!CONFIG.nav.mapRingLabels) return;
+    const R = CONFIG.terrain?.rings;
+    if (!R?.radii?.length) return;
+    const g = this.g;
+    const v = this.view;
+    const c0 = Math.hypot(v.cx, v.cz);
+    const base = c0 > 50 ? ((Math.atan2(v.cx, -v.cz) * 180) / Math.PI + 360) % 360 : 45;
+    const mx = 70;
+    const myTop = 80;
+    const myBot = 96;
+    g.save();
+    g.font = `900 11px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (let k = 0; k < R.radii.length && k < 4; k++) {
+      // quick reject: the whole ring band (± max warp) misses the view
+      const rMax = R.radii[k] + (R.warpMax ?? 5000) + 3000;
+      const halfDiag = Math.hypot(this.W, this.H) / 2 / v.ppm;
+      if (c0 - halfDiag > rMax || c0 + halfDiag < R.radii[k] - (R.warpMax ?? 5000) - 3000) continue;
+      let px = NaN;
+      let py = NaN;
+      for (let n = 0; n <= 36; n++) {
+        const d = n === 0 ? 0 : (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 5;
+        const bd = base + d;
+        const r = this.ringRadius(k, bd);
+        if (!Number.isFinite(r)) continue;
+        const th = (bd * Math.PI) / 180;
+        const x = this.sx(Math.sin(th) * r);
+        const y = this.sy(-Math.cos(th) * r);
+        if (x > mx && x < this.W - mx && y > myTop && y < this.H - myBot) {
+          px = x;
+          py = y;
+          break;
+        }
+      }
+      if (!Number.isFinite(px)) continue;
+      const word = (RING_WORDS[k + 1] ?? '').toUpperCase();
+      const text = `RING ${k + 1} · ${word} · ${Math.round(R.radii[k] / 1000)} km`;
+      const w = g.measureText(text).width + 18;
+      const h = 20;
+      g.fillStyle = 'rgba(20, 24, 40, 0.55)';
+      roundRect(g, px - w / 2 + 1.5, py - h / 2 + 2, w, h, 10);
+      g.fill();
+      g.fillStyle = RING_COLORS[k + 1] ?? '#fff';
+      roundRect(g, px - w / 2, py - h / 2, w, h, 10);
+      g.fill();
+      g.fillStyle = k + 1 >= 3 ? '#fff' : '#22304d';
+      g.fillText(text, px, py + 0.5);
     }
     g.restore();
   }
@@ -653,6 +740,18 @@ export class MapRenderer {
   }
 
   // ─────────────────────────────── POIs + player ───────────────────────────────
+  /** Pin ring colour: biomes by ring, other registry places by category, POIs peach, the dropped pin coral. */
+  private pinStroke(p: NavPoi, sel: boolean, isDest: boolean): string {
+    if (sel) return '#ff7a6b';
+    if (isDest) return '#ffffff';
+    if (p.source === 'pin') return '#e2584c';
+    if (p.cat === 'biome' && p.ring !== undefined) return RING_COLORS[Math.max(0, Math.min(4, p.ring))] ?? '#ffb38a';
+    if (p.cat === 'airport') return '#5cc8d6';
+    if (p.cat === 'site' || p.cat === 'island') return '#2aa3c4';
+    if (p.cat === 'wonder') return '#ffe39a';
+    return '#ffb38a';
+  }
+
   private drawPois(): void {
     const g = this.g;
     this.hits.length = 0;
@@ -660,11 +759,11 @@ export class MapRenderer {
     const list = this.nav.entries();
     const ppm = this.view.ppm;
     const showLabels = ppm > 0.05;
-    const far = ppm < 0.035; // zoomed out: small badges, undiscovered ones as dots
+    const far = ppm < 0.035; // zoomed out: small badges; POIs you have never been near as dots
     const labels: { p: NavPoi; x: number; y: number; sel: boolean; rk: number }[] = [];
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    // draw undiscovered first, the selected / destination last (on top)
+    // the selected / destination last (on top)
     const sorted = [...list].sort((a, b) => rank(a, this.selected, dest) - rank(b, this.selected, dest));
     for (const p of sorted) {
       const x = this.sx(p.ax);
@@ -672,16 +771,41 @@ export class MapRenderer {
       if (x < -40 || y < -40 || x > this.W + 40 || y > this.H + 40) continue;
       const sel = p === this.selected;
       const isDest = !!dest && p.id === dest.id;
-      const r = sel ? 19 : isDest ? 17 : far ? (p.discovered ? 10 : 6) : 14;
-      if (far && !p.discovered && !sel && !isDest) {
+      const place = p.source === 'place' || p.source === 'pin';
+      const r = sel ? 19 : isDest ? 17 : far ? (place ? 11 : p.discovered ? 10 : 6) : 14;
+      if (far && !place && !p.discovered && !sel && !isDest) {
         g.beginPath();
         g.arc(x, y, r, 0, Math.PI * 2);
-        g.fillStyle = 'rgba(86, 96, 124, 0.85)';
+        g.fillStyle = 'rgba(255, 250, 241, 0.85)';
         g.fill();
         g.lineWidth = 1.5;
-        g.strokeStyle = 'rgba(255,255,255,0.8)';
+        g.strokeStyle = '#ffb38a';
         g.stroke();
         this.hits.push({ p, x, y, r: r + 4 });
+        continue;
+      }
+      if (p.source === 'pin') {
+        // a teardrop pin standing on the point
+        g.save();
+        g.translate(x, y);
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.bezierCurveTo(-4, -8, -13, -14, -13, -24);
+        g.arc(0, -24, 13, Math.PI, 0);
+        g.bezierCurveTo(13, -14, 4, -8, 0, 0);
+        g.closePath();
+        g.fillStyle = sel ? '#ff7a6b' : '#e2584c';
+        g.strokeStyle = '#fff';
+        g.lineWidth = 2.5;
+        g.fill();
+        g.stroke();
+        g.beginPath();
+        g.arc(0, -24, 5, 0, Math.PI * 2);
+        g.fillStyle = '#fff';
+        g.fill();
+        g.restore();
+        if (showLabels || sel || isDest) labels.push({ p, x, y: y + 12, sel, rk: 3 });
+        this.hits.push({ p, x, y: y - 22, r: 16 });
         continue;
       }
       // pin shadow + badge
@@ -691,26 +815,16 @@ export class MapRenderer {
       g.fill();
       g.beginPath();
       g.arc(x, y, r, 0, Math.PI * 2);
-      g.fillStyle = p.discovered ? (isDest ? '#2aa3c4' : '#fffaf1') : 'rgba(86, 96, 124, 0.82)';
+      g.fillStyle = isDest ? '#2aa3c4' : '#fffaf1';
       g.fill();
-      g.lineWidth = sel ? 3.5 : 2.5;
-      g.strokeStyle = sel ? '#ff7a6b' : p.discovered ? (isDest ? '#ffffff' : '#ffb38a') : 'rgba(255,255,255,0.7)';
+      g.lineWidth = sel ? 3.5 : place ? 3 : 2.5;
+      g.strokeStyle = this.pinStroke(p, sel, isDest);
       g.stroke();
-      g.globalAlpha = p.discovered ? 1 : 0.55;
+      g.globalAlpha = p.discovered || place ? 1 : 0.8;
       g.font = `${Math.round(r * 1.05)}px ${FONT}`;
       g.fillText(p.icon, x, y + 1);
       g.globalAlpha = 1;
-      if (!p.discovered) {
-        // tiny lock badge
-        g.beginPath();
-        g.arc(x + r * 0.72, y - r * 0.72, 6.5, 0, Math.PI * 2);
-        g.fillStyle = '#22304d';
-        g.fill();
-        g.font = `700 8px ${FONT}`;
-        g.fillStyle = '#fff';
-        g.fillText('?', x + r * 0.72, y - r * 0.72 + 0.5);
-      }
-      if (showLabels || sel || isDest) labels.push({ p, x, y: y + r + 12, sel, rk: rank(p, this.selected, dest) });
+      if (showLabels || sel || isDest || (place && p.cat === 'biome' && ppm < 0.03)) labels.push({ p, x, y: y + r + 12, sel, rk: rank(p, this.selected, dest) });
       this.hits.push({ p, x, y, r });
     }
     // labels: most important first, skipped when they would overlap one already placed
@@ -765,15 +879,18 @@ export class MapRenderer {
   }
 }
 
+/** Coarsest tile level (2 km per tile pixel: 262 km per tile, the U02 zoomed-out world). */
+export const MAP_MAX_LEVEL = 11;
+
 /** Tile level for a zoom (CSS px per metre): level L = 2^L metres per tile pixel. */
 export function mapLevel(ppm: number): number {
-  return Math.max(0, Math.min(8, Math.floor(Math.log2(1 / ppm) + 0.5)));
+  return Math.max(0, Math.min(MAP_MAX_LEVEL, Math.floor(Math.log2(1 / ppm) + 0.5)));
 }
 
 function rank(p: NavPoi, sel: NavPoi | null, dest: NavPoi | null): number {
   if (p === sel) return 3;
   if (dest && p.id === dest.id) return 2;
-  return p.discovered ? 1 : 0;
+  return p.discovered || p.source === 'place' || p.source === 'pin' ? 1 : 0;
 }
 
 function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {

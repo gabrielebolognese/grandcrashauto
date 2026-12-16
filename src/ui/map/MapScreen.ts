@@ -3,12 +3,16 @@ import * as THREE from 'three';
 import type { RenderView } from '../../core/Engine';
 import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
-import { formatDistance, niceScale } from '../../nav/format';
+import { compassOf, formatDistance, niceScale } from '../../nav/format';
 import { navIcon, type NavIconName } from '../../nav/icons';
 import type { Nav } from '../../nav/Nav';
 import type { NavPoi } from '../../nav/pois';
-import { MapRenderer, mapLevel } from './MapRenderer';
+import { RING_COLORS, RING_WORDS } from '../../terrain/biomes/types';
+import { MAP_MAX_LEVEL, MapRenderer, mapLevel } from './MapRenderer';
 import { TileCache } from './TileCache';
+
+/** "Ground", "500 m", "3 km", "10 km". */
+const altLabel = (m: number): string => (m < 0.5 ? 'Ground' : m < 1000 ? `${Math.round(m)} m` : `${+(m / 1000).toFixed(1)} km`);
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -45,8 +49,16 @@ export class MapScreen {
   private cardName!: HTMLDivElement;
   private cardMeta!: HTMLDivElement;
   private cardWhy!: HTMLDivElement;
+  private cardAlt!: HTMLDivElement;
+  private altBtns: HTMLButtonElement[] = [];
+  /** U02: the chosen arrival height (index into CONFIG.nav.teleportAlts). */
+  private alt = 0;
   private dirBtn!: HTMLButtonElement;
   private tpBtn!: HTMLButtonElement;
+  /** Touch long-press (drop a pin) timer + the pointer it belongs to. */
+  private pressTimer = 0;
+  private pressId = -1;
+  private pressFired = false;
   // sky plane card (missiles): SHOOT → pick a site, RAM (flying), NUKE
   private sky!: HTMLDivElement;
   private skyName!: HTMLDivElement;
@@ -131,7 +143,7 @@ export class MapScreen {
     this.scaleLabel = el('span', '', '');
     const scale = el('div', 'nm-scale');
     scale.append(this.scaleLabel, this.scaleBar);
-    const hint = el('div', 'nm-hint', 'Drag to pan · scroll to zoom · tap a place to teleport or get directions');
+    const hint = el('div', 'nm-hint', 'Drag to pan · scroll to zoom out to the whole world · tap a place · right-click / long-press anywhere to drop a pin');
     this.loading = el('div', 'nm-loading', 'Charting the land…');
 
     // places panel
@@ -151,7 +163,21 @@ export class MapScreen {
     this.cardName = el('div', 'nm-card-n');
     this.cardMeta = el('div', 'nm-card-m');
     this.cardWhy = el('div', 'nm-card-why');
-    ct.append(this.cardName, this.cardMeta, this.cardWhy);
+    // U02: arrival height chips (Ground · 500 m · 3 km · 10 km): V / pad d-pad ←→ cycle, tap one to pick
+    this.cardAlt = el('div', 'nm-alt');
+    this.altBtns = CONFIG.nav.teleportAlts.map((a, i) => {
+      const b = el('button', 'nm-alt-b', altLabel(a));
+      b.type = 'button';
+      b.title = a > 0 ? `Arrive ${altLabel(a)} above the ground (V)` : 'Arrive on the ground (V)';
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.click();
+        this.setAlt(i);
+      });
+      this.cardAlt.append(b);
+      return b;
+    });
+    ct.append(this.cardName, this.cardMeta, this.cardWhy, this.cardAlt);
     const cb = el('div', 'nm-card-b');
     this.dirBtn = this.bigBtn('route', 'Directions', 'btn btn-mint', () => this.onDirections());
     this.tpBtn = this.bigBtn('teleport', 'Teleport', 'btn btn-primary', () => this.onTeleport());
@@ -254,6 +280,9 @@ export class MapScreen {
     document.getElementById('ui-root')?.classList.remove('nav-map-open');
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    clearTimeout(this.pressTimer);
+    this.pressTimer = 0;
+    this.pressFired = false;
     this.pointers.clear();
     this.pinch = null;
     this.keysHeld.clear();
@@ -298,7 +327,7 @@ export class MapScreen {
     const halfW = window.innerWidth / 2 / ppm;
     const halfH = window.innerHeight / 2 / ppm;
     tiles.beginFrame();
-    for (const lv of [Math.min(8, L + 2), L]) {
+    for (const lv of [Math.min(MAP_MAX_LEVEL, L + 2), L]) {
       const tw = size * Math.pow(2, lv);
       for (let tz = Math.floor((f.z - halfH) / tw); tz <= Math.floor((f.z + halfH) / tw); tz++)
         for (let tx = Math.floor((f.x - halfW) / tw); tx <= Math.floor((f.x + halfW) / tw); tx++)
@@ -385,8 +414,7 @@ export class MapScreen {
   private updateChrome(): void {
     const units = this.ctx.settings.values.units;
     const list = this.nav.entries();
-    const disc = list.filter((p) => p.discovered).length;
-    const s = `📍 ${disc} / ${list.length} discovered`;
+    const s = `📍 ${list.length} places · teleport anywhere`;
     if (this.sub.textContent !== s) this.sub.textContent = s;
     // scale bar
     const sc = niceScale(1 / this.renderer.view.ppm, 90, units);
@@ -402,7 +430,7 @@ export class MapScreen {
     }
     this.loading.classList.toggle('show', !!this.tiles?.busy && (this.tiles?.size ?? 0) < 6);
     // places list (rebuild when membership / discovery / destination change; distances refresh on open)
-    const sig = list.map((p) => `${p.id}:${p.discovered ? 1 : 0}`).join(',') + `|${d?.id ?? ''}|${this.renderer.selected?.id ?? ''}|${units}|${this.ctx.vehicle.state.exploded}`;
+    const sig = list.map((p) => `${p.id}:${p.discovered ? 1 : 0}`).join(',') + `|${d?.id ?? ''}|${this.renderer.selected?.id ?? ''}|${units}|${this.nav.entry('pin')?.ax ?? ''}`;
     if (sig !== this.listSig) {
       this.listSig = sig;
       this.buildList(list);
@@ -410,44 +438,95 @@ export class MapScreen {
     if (this.renderer.selected) this.fillCard(this.renderer.selected);
   }
 
+  /**
+   * The places panel = the Teleport menu until G01/G02: your pin, places nearby (city / terrain / highways), airports,
+   * seas & sites, the 27 biomes by ring (nearest site of each), then anything else registered. Every row teleports.
+   */
   private buildList(list: NavPoi[]): void {
     const f = this.nav.focusAbs();
+    const fx = f.x;
+    const fz = f.z;
     const units = this.ctx.settings.values.units;
-    const sorted = [...list].sort((a, b) => Number(b.discovered) - Number(a.discovered) || Math.hypot(a.ax - f.x, a.az - f.z) - Math.hypot(b.ax - f.x, b.az - f.z));
-    this.list.textContent = '';
-    for (const p of sorted) {
-      const row = el('div', 'nm-row');
-      const b = el('button', `nm-item${p.discovered ? '' : ' locked'}${p === this.renderer.selected ? ' sel' : ''}`);
-      b.type = 'button';
-      const ic = el('span', 'nm-item-ic', p.icon);
-      const t = el('span', 'nm-item-t');
-      t.append(el('span', 'nm-item-n', p.name), el('span', 'nm-item-m', `${formatDistance(Math.hypot(p.ax - f.x, p.az - f.z), units)}${p.discovered ? '' : ' · undiscovered'}`));
-      b.append(ic, t);
-      if (this.nav.destination?.id === p.id) b.append(el('span', 'nm-item-dest', '🧭'));
-      b.addEventListener('click', () => {
-        this.click();
-        this.select(p);
-        this.flyTo(p.ax, p.az, Math.max(this.renderer.view.ppm, 0.3));
-        if (window.innerWidth < 1000) this.toggleList(false);
-      });
-      row.append(b);
-      // one-tap teleport for discovered places (the fastest way back to the fun)
-      if (p.discovered) {
-        const tp = el('button', 'nm-tp');
-        tp.type = 'button';
-        tp.title = `Teleport to ${p.name}`;
-        tp.setAttribute('aria-label', `Teleport to ${p.name}`);
-        tp.append(navIcon('teleport'));
-        tp.disabled = !this.nav.canTeleport(p).ok;
-        tp.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.select(p);
-          this.onTeleport();
-        });
-        row.append(tp);
-      }
-      this.list.append(row);
+    const groups = new Map<string, NavPoi[]>();
+    const keyOf = (p: NavPoi): string => {
+      if (p.source === 'pin') return 'pin';
+      if (p.source !== 'place') return 'near';
+      if (p.cat === 'biome') return `ring${Math.max(0, Math.min(4, p.ring ?? 0))}`;
+      if (p.cat === 'airport') return 'airport';
+      if (p.cat === 'site' || p.cat === 'island' || p.cat === 'wonder' || p.cat === 'tower') return 'site';
+      return 'other';
+    };
+    for (const p of list) {
+      const k = keyOf(p);
+      let g = groups.get(k);
+      if (!g) groups.set(k, (g = []));
+      g.push(p);
     }
+    const order: [string, string, string | null][] = [
+      ['pin', 'Your pin', '#e2584c'],
+      ['near', 'Nearby', null],
+      ['airport', 'Airports', '#5cc8d6'],
+      ['site', 'Seas, sites & wonders', '#2aa3c4'],
+      ...[0, 1, 2, 3, 4].map((k): [string, string, string] => [`ring${k}`, `Biomes · ring ${k} ${RING_WORDS[k]}`, RING_COLORS[k]]),
+      ['other', 'More places', null],
+    ];
+    this.list.textContent = '';
+    for (const [key, title, color] of order) {
+      const items = groups.get(key);
+      if (!items?.length) continue;
+      items.sort((a, b) => Math.hypot(a.ax - fx, a.az - fz) - Math.hypot(b.ax - fx, b.az - fz));
+      const h = el('div', 'nm-sec');
+      if (color) {
+        const dot = el('i');
+        dot.style.background = color;
+        h.append(dot);
+      }
+      h.append(el('span', '', title));
+      this.list.append(h);
+      for (const p of items) this.list.append(this.listRow(p, fx, fz, units));
+    }
+  }
+
+  private listRow(p: NavPoi, fx: number, fz: number, units: 'kmh' | 'mph'): HTMLDivElement {
+    const row = el('div', 'nm-row');
+    const b = el('button', `nm-item${p === this.renderer.selected ? ' sel' : ''}`);
+    b.type = 'button';
+    const ic = el('span', 'nm-item-ic', p.icon);
+    if (p.cat === 'biome' && p.ring !== undefined) ic.style.boxShadow = `inset 0 0 0 2.5px ${RING_COLORS[Math.max(0, Math.min(4, p.ring))]}`;
+    const t = el('span', 'nm-item-t');
+    const d = Math.hypot(p.ax - fx, p.az - fz);
+    const where = `${formatDistance(d, units)} ${d > 30 ? compassOf(p.ax - fx, p.az - fz) : ''}`.trim();
+    const extra = p.source === 'place' || p.source === 'pin' ? '' : p.discovered ? ' · ✓ been there' : '';
+    t.append(el('span', 'nm-item-n', p.name), el('span', 'nm-item-m', `${where}${extra}`));
+    b.append(ic, t);
+    if (this.nav.destination?.id === p.id) b.append(el('span', 'nm-item-dest', '🧭'));
+    b.addEventListener('click', () => {
+      this.click();
+      this.select(p);
+      this.flyTo(p.ax, p.az, this.placePpm(p));
+      if (window.innerWidth < 1000) this.toggleList(false);
+    });
+    row.append(b);
+    // one-tap teleport (at the place's own arrival height): the fastest way to the fun
+    const tp = el('button', 'nm-tp');
+    tp.type = 'button';
+    tp.title = `Teleport to ${p.name}`;
+    tp.setAttribute('aria-label', `Teleport to ${p.name}`);
+    tp.append(navIcon('teleport'));
+    tp.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.select(p);
+      this.onTeleport();
+    });
+    row.append(tp);
+    return row;
+  }
+
+  /** The zoom a picked place is shown at: whole biome regions, an airport with its runways, a street. */
+  private placePpm(p: NavPoi): number {
+    const P = CONFIG.nav.mapPlacePpm ?? {};
+    const want = p.source === 'pin' ? this.renderer.view.ppm : P[p.cat ?? ''] ?? (p.source === 'place' ? P.site : undefined) ?? Math.max(this.renderer.view.ppm, P.default ?? 0.3);
+    return want ?? 0.3;
   }
 
   private toggleList(on = !this.listOpen): void {
@@ -547,36 +626,75 @@ export class MapScreen {
   }
 
   private select(p: NavPoi | null): void {
+    const prev = this.renderer.selected;
     this.renderer.selected = p;
     this.root.classList.toggle('has-sel', !!p);
+    if (p && p !== prev) this.setAlt(this.defaultAltIndex(p), false);
     if (p) this.fillCard(p);
     this.markDirty();
+  }
+
+  /** The chip nearest the place's own arrival height (biomes 400 m → 500 m, POIs → ground). */
+  private defaultAltIndex(p: NavPoi): number {
+    const want = this.nav.defaultAgl(p);
+    const alts = CONFIG.nav.teleportAlts;
+    let best = 0;
+    for (let i = 1; i < alts.length; i++) if (Math.abs(alts[i] - want) < Math.abs(alts[best] - want)) best = i;
+    return best;
+  }
+
+  private setAlt(i: number, sound = true): void {
+    const n = CONFIG.nav.teleportAlts.length;
+    if (!n) return;
+    this.alt = ((i % n) + n) % n;
+    this.altBtns.forEach((b, k) => b.classList.toggle('on', k === this.alt));
+    if (sound) this.markDirty();
+    if (this.renderer?.selected) this.fillCard(this.renderer.selected);
+  }
+
+  /** Is the arrival a "fly in" (your car / truck / ship can't hover: it becomes a jet)? */
+  private flyInLabel(agl: number): boolean {
+    if (agl < 0.5) return false;
+    return this.ctx.game.mode === 'car';
   }
 
   private fillCard(p: NavPoi): void {
     const units = this.ctx.settings.values.units;
     const f = this.nav.focusAbs();
     if (this.cardIc.textContent !== p.icon) this.cardIc.textContent = p.icon;
+    const ringCol = p.ring !== undefined && (p.cat === 'biome' || p.source === 'pin') ? RING_COLORS[Math.max(0, Math.min(4, p.ring))] : '';
+    this.cardIc.style.boxShadow = ringCol ? `inset 0 0 0 3px ${ringCol}, var(--shadow-sm)` : '';
     if (this.cardName.textContent !== p.name) this.cardName.textContent = p.name;
-    this.card.classList.toggle('locked', !p.discovered);
-    const dist = formatDistance(Math.hypot(p.ax - f.x, p.az - f.z), units);
-    const metaSig = `${dist}|${p.discovered}`;
+    this.card.classList.remove('locked');
+    const d = Math.hypot(p.ax - f.x, p.az - f.z);
+    const dist = `${formatDistance(d, units)}${d > 30 ? ` ${compassOf(p.ax - f.x, p.az - f.z)}` : ''}`;
+    const metaSig = `${dist}|${p.discovered}|${p.ring ?? ''}|${p.source}`;
     if (this.cardMeta.dataset.sig !== metaSig) {
       this.cardMeta.dataset.sig = metaSig;
       this.cardMeta.textContent = '';
-      this.cardMeta.append(el('span', 'chip', `${dist} away`), el('span', p.discovered ? 'chip ok' : 'chip lock', p.discovered ? 'Discovered' : '🔒 Undiscovered'));
+      this.cardMeta.append(el('span', 'chip', `${dist} away`));
+      if (p.ring !== undefined && (p.cat === 'biome' || p.source === 'pin')) {
+        const rc = el('span', 'chip nm-ring', `ring ${p.ring} · ${RING_WORDS[Math.max(0, Math.min(4, p.ring))]}`);
+        rc.style.background = ringCol;
+        if (p.ring >= 3) rc.style.color = '#fff';
+        this.cardMeta.append(rc);
+      } else if (p.source !== 'place' && p.source !== 'pin' && p.discovered) this.cardMeta.append(el('span', 'chip ok', '✓ Been there'));
     }
-    const tp = this.nav.canTeleport(p);
     const isDest = this.nav.destination?.id === p.id;
-    const why = !tp.ok ? tp.reason : isDest ? 'Route active — follow the glowing chevrons' : 'Jump straight there, or follow directions';
+    const agl = CONFIG.nav.teleportAlts[this.alt] ?? 0;
+    const fly = this.flyInLabel(agl);
+    const why = isDest ? 'Route active — follow the glowing chevrons' : p.blurb ? p.blurb : fly ? 'Your car can’t hover: you fly in by jet' : 'Jump straight there, or follow directions';
     if (this.cardWhy.textContent !== why) this.cardWhy.textContent = why;
-    this.tpBtn.disabled = !tp.ok;
+    this.tpBtn.disabled = !this.nav.canTeleport(p).ok;
+    const tl = this.tpBtn.querySelector('.nm-lbl');
+    const tlabel = fly ? '✈ Fly in' : agl > 0.5 ? `Teleport ${altLabel(agl)}` : 'Teleport';
+    if (tl && tl.textContent !== tlabel) tl.textContent = tlabel;
     const dl = this.dirBtn.querySelector('.nm-lbl');
     const label = isDest ? 'Stop route' : 'Directions';
     if (dl && dl.textContent !== label) dl.textContent = label;
-    // Teleport is the primary action when available; otherwise Directions takes the coral style
-    this.dirBtn.classList.toggle('btn-primary', !isDest && !tp.ok);
-    this.dirBtn.classList.toggle('btn-mint', !isDest && tp.ok);
+    // Teleport is always the primary action (nothing is gated)
+    this.dirBtn.classList.toggle('btn-primary', false);
+    this.dirBtn.classList.toggle('btn-mint', !isDest);
     this.dirBtn.classList.toggle('btn-ghost', isDest);
   }
 
@@ -604,6 +722,7 @@ export class MapScreen {
     else this.onDirections();
   }
 
+  /** Teleport to the selected entry at the chosen arrival height (any mode; nothing gated). */
   private onTeleport(): void {
     const p = this.renderer.selected;
     if (!p) return;
@@ -613,7 +732,53 @@ export class MapScreen {
     } catch {
       /* ignore */
     }
-    this.nav.teleport(p.id);
+    const r = this.nav.teleport(p.id, CONFIG.nav.teleportAlts[this.alt] ?? 0);
+    if (r.startsWith('error')) this.ctx.events.emit('toast', { text: r.slice(6).trim(), ms: 2000 });
+  }
+
+  // ─────────────────────────────── U02 · pins + view API (commands) ───────────────────────────────
+  /** Drop the pin at an ABSOLUTE point and open its card (biome, ring, distance; Teleport / Directions). */
+  dropPin(ax: number, az: number): NavPoi {
+    const p = this.nav.setPin(ax, az);
+    this.selectSky(null);
+    this.select(p);
+    try {
+      this.ctx.events.emit('vibrate', { pattern: [12] });
+      this.ctx.audio?.ui?.('click');
+    } catch {
+      /* audio not ready */
+    }
+    return p;
+  }
+
+  /** Select a map entry by id (card + fly to it). */
+  selectEntry(id: string): NavPoi | null {
+    const p = this.nav.entry(id);
+    if (!p) return null;
+    this.select(p);
+    this.flyTo(p.ax, p.az, this.placePpm(p));
+    return p;
+  }
+
+  /** Centre the view on an ABSOLUTE point (optionally at a zoom, px per metre). */
+  setView(cx: number, cz: number, ppm?: number, animate = true): void {
+    const v = this.renderer.view;
+    const z = Math.min(CONFIG.nav.mapMaxPpm, Math.max(CONFIG.nav.mapMinPpm, ppm ?? v.ppm));
+    if (animate && this.isOpen) this.flyTo(cx, cz, z);
+    else {
+      this.anim = null;
+      v.cx = cx;
+      v.cz = cz;
+      v.ppm = z;
+      this.savedPpm = z;
+    }
+    this.markDirty();
+  }
+
+  /** The current view (ABSOLUTE centre, px per metre) + tile level. */
+  viewState(): { cx: number; cz: number; ppm: number; level: number; selected: string | null; tiles: number } {
+    const v = this.built ? this.renderer.view : { cx: 0, cz: 0, ppm: this.savedPpm };
+    return { cx: Math.round(v.cx), cz: Math.round(v.cz), ppm: +v.ppm.toFixed(4), level: mapLevel(v.ppm), selected: this.built ? this.renderer.selected?.id ?? null : null, tiles: this.tiles?.size ?? 0 };
   }
 
   // ─────────────────────────────── view helpers ───────────────────────────────
@@ -674,7 +839,26 @@ export class MapScreen {
     };
     cv.addEventListener('pointerdown', (e) => {
       const p = local(e);
+      if (e.button === 2) {
+        // right-click: drop a pin here (U02 ground card: biome, ring, Teleport at any height, Directions)
+        e.preventDefault();
+        this.dropPin(this.renderer.wx(p.x), this.renderer.wz(p.y));
+        return;
+      }
       this.pointers.set(e.pointerId, { x: p.x, y: p.y, sx: p.x, sy: p.y, t: performance.now() });
+      // long-press (one finger held still; the mouse has right-click): drop a pin
+      clearTimeout(this.pressTimer);
+      this.pressFired = false;
+      if (this.pointers.size === 1 && e.pointerType !== 'mouse') {
+        this.pressId = e.pointerId;
+        this.pressTimer = window.setTimeout(() => {
+          const ptr = this.pointers.get(this.pressId);
+          if (!ptr || this.pointers.size !== 1 || Math.hypot(ptr.x - ptr.sx, ptr.y - ptr.sy) > 8) return;
+          this.pressFired = true;
+          this.vel.x = this.vel.y = 0;
+          this.dropPin(this.renderer.wx(ptr.x), this.renderer.wz(ptr.y));
+        }, CONFIG.nav.pinLongPressMs);
+      } else clearTimeout(this.pressTimer);
       try {
         cv.setPointerCapture(e.pointerId);
       } catch {
@@ -694,6 +878,10 @@ export class MapScreen {
       const dy = p.y - ptr.y;
       ptr.x = p.x;
       ptr.y = p.y;
+      if (this.pressTimer && Math.hypot(ptr.x - ptr.sx, ptr.y - ptr.sy) > 8) {
+        clearTimeout(this.pressTimer);
+        this.pressTimer = 0;
+      }
       const v = this.renderer.view;
       if (this.pointers.size >= 2 && this.pinch) {
         const [a, b] = Array.from(this.pointers.values());
@@ -721,6 +909,14 @@ export class MapScreen {
       const ptr = this.pointers.get(e.pointerId);
       if (!ptr) return;
       this.pointers.delete(e.pointerId);
+      clearTimeout(this.pressTimer);
+      this.pressTimer = 0;
+      if (this.pressFired && e.pointerId === this.pressId) {
+        // the long-press dropped a pin: not a tap
+        this.pressFired = false;
+        if (!this.pointers.size) cv.classList.remove('dragging');
+        return;
+      }
       const now = performance.now();
       const moved = Math.hypot(ptr.x - ptr.sx, ptr.y - ptr.sy);
       if (this.pointers.size < 2) this.pinch = null;
@@ -827,6 +1023,15 @@ export class MapScreen {
         stop();
         if (!e.repeat) this.onTeleport();
         return;
+      case 'KeyV':
+        stop();
+        if (!e.repeat && this.renderer.selected) this.setAlt(this.alt + (e.shiftKey ? -1 : 1));
+        return;
+      case 'KeyP':
+        // drop a pin at the centre of the view
+        stop();
+        if (!e.repeat) this.dropPin(this.renderer.view.cx, this.renderer.view.cz);
+        return;
       case 'KeyC':
       case 'Home':
         stop();
@@ -889,14 +1094,18 @@ export class MapScreen {
       return now && !was;
     };
     if (edge(0)) {
-      // A: select the place nearest the centre, or get directions to the selected one
+      // A: select the place nearest the centre, else teleport to the selected one, else drop a pin at the centre
       const R = this.renderer;
       const hit = R.hitPoi(R.W / 2, R.H / 2);
       if (hit && hit !== R.selected) this.select(hit);
       else if (R.selected) this.primaryAction();
+      else this.dropPin(R.view.cx, R.view.cz);
     }
     if (edge(3)) this.onDirections();
     if (edge(2)) this.recenter();
+    // d-pad ←/→: arrival height (Ground · 500 m · 3 km · 10 km) of the selected place
+    if (edge(14) && this.renderer.selected) this.setAlt(this.alt - 1);
+    if (edge(15) && this.renderer.selected) this.setAlt(this.alt + 1);
     return res;
   }
 

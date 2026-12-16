@@ -24,6 +24,15 @@ interface WorkerSlot {
 
 const tileKey = (l: number, x: number, z: number) => `${l}:${x}:${z}`;
 
+/** U02: a structured-clone-safe copy of the W02 ring settings (the workers paint the same biomes as the world). */
+function ringSettings(): Record<string, unknown> | undefined {
+  try {
+    return JSON.parse(JSON.stringify(CONFIG.terrain.rings)) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+}
+
 function spawnWorker(onMsg: (slot: WorkerSlot, m: WorkerMsg) => void, onDead: (slot: WorkerSlot) => void): WorkerSlot | null {
   try {
     const w = new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module' });
@@ -34,7 +43,7 @@ function spawnWorker(onMsg: (slot: WorkerSlot, m: WorkerMsg) => void, onDead: (s
       slot.dead = true;
       onDead(slot);
     };
-    w.postMessage({ type: 'init', seed: CONFIG.game.seed, coast: { ...CONFIG.world.coast }, waterLevel: CONFIG.world.waterLevel });
+    w.postMessage({ type: 'init', seed: CONFIG.game.seed, coast: { ...CONFIG.world.coast }, waterLevel: CONFIG.world.waterLevel, rings: ringSettings() });
     return slot;
   } catch (err) {
     console.warn('[map] workers unavailable', err);

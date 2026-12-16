@@ -35,3 +35,10 @@ export function niceScale(mpp: number, targetPx: number, units: 'kmh' | 'mph'): 
   label = `${best} ${units === 'mph' ? 'ft' : 'm'}`;
   return { px: (best * small) / mpp, label };
 }
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+/** Compass word of a direction (dx, dz) in ABSOLUTE metres (north = −Z). */
+export function compassOf(dx: number, dz: number): string {
+  const deg = ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+  return COMPASS[Math.round(deg / 45) % 8];
+}

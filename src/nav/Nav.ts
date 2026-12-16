@@ -2,9 +2,13 @@ import './nav.css';
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { GameContext, INav } from '../game/contracts';
+import { registry, type Handoff, type PlaceDef } from '../game/registry';
+import { BIOMES } from '../terrain/biomes/registry';
+import { RING_WORDS } from '../terrain/biomes/types';
+import { sampleBiome } from '../terrain/gen/field';
 import type { Pose } from '../world/types';
 import { MapScreen } from '../ui/map/MapScreen';
-import { formatDistance } from './format';
+import { compassOf, formatDistance } from './format';
 import { type GraphSource, NavGraph, type RawPath } from './NavGraph';
 import { decodeDiscovered, encodeDiscovered, iconFor, makePoi, type NavPoi, type PoiSource, type SavedPoi } from './pois';
 import { Ribbon } from './Ribbon';
@@ -12,6 +16,25 @@ import { Route, type TurnDir } from './Route';
 import { TurnCard } from './TurnCard';
 
 type NextTurn = { direction: TurnDir; distance: number };
+
+/** U02 teleport request: an ABSOLUTE point + how to arrive. */
+export interface TeleportTarget {
+  ax: number;
+  az: number;
+  /** Real surface height to land on (road / deck pose), else the ground there. */
+  ay?: number;
+  /** m above the ground (0 = on the ground). */
+  agl?: number;
+  /** Heading on arrival (deg, 0 = north); default: the travel direction. */
+  heading?: number;
+  /** LOCAL yaw on arrival (used when no heading). */
+  yaw?: number;
+  speed?: number;
+  name: string;
+}
+
+/** The jets the map's "fly in" becomes (T7 P01 Viper first, the private jet before jets existed). */
+const FLY_IN = ['plane.viper', 'jet.viper', 'plane.bizjet'];
 
 /**
  * Navigation (SPEC-PART2 §3, SPEC-PART3 §2): points of interest (city + terrain + highways, discovery + save),
@@ -40,6 +63,14 @@ export class Nav implements INav {
   private card: TurnCard | null = null;
   private map: MapScreen | null = null;
   private poiMap = new Map<string, NavPoi>();
+  /** U02: registry places (biomes, airports, seas…) as map entries, refreshed when the map opens. */
+  private placeMap = new Map<string, NavPoi>();
+  private places: NavPoi[] = [];
+  /** U02: the point dropped on the map (long-press / right-click / pad A on empty ground). */
+  private pin: NavPoi | null = null;
+  private merged: NavPoi[] = [];
+  private mergedDirty = true;
+  private tpHandoff: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
   private saved = new Map<string, SavedPoi>();
   private discovered = new Set<string>();
   private pausedByMap = false;
@@ -87,6 +118,14 @@ export class Nav implements INav {
         p.pose.position.x = p.ax - ctx.origin.offset.x;
         p.pose.position.z = p.az - ctx.origin.offset.z;
       }
+      for (const p of this.placeMap.values()) {
+        p.pose.position.x = p.ax - ctx.origin.offset.x;
+        p.pose.position.z = p.az - ctx.origin.offset.z;
+      }
+      if (this.pin) {
+        this.pin.pose.position.x = this.pin.ax - ctx.origin.offset.x;
+        this.pin.pose.position.z = this.pin.az - ctx.origin.offset.z;
+      }
     });
     ctx.events.on('carReset', () => {
       this.forceRecalc = true;
@@ -101,11 +140,13 @@ export class Nav implements INav {
     return this.ctx.origin.offset;
   }
 
-  /** Player focus (car, or the plane in plane mode), absolute. */
+  /** Player focus (car, the plane in plane mode, else whatever you are: on foot, the hero…), absolute. */
   focusAbs(out = this.tmpV): THREE.Vector3 {
     const { ctx } = this;
     const o = ctx.origin.offset;
-    if (ctx.game.mode === 'plane' && ctx.planes?.state?.position) out.copy(ctx.planes.state.position);
+    const m = ctx.game.mode;
+    if (m === 'plane' && ctx.planes?.state?.position) out.copy(ctx.planes.state.position);
+    else if (m !== 'car' && this.otherFocus()) out.copy(this.fHandoff.position);
     else out.copy(ctx.vehicle.state.position);
     out.x += o.x;
     out.z += o.z;
@@ -115,12 +156,44 @@ export class Nav implements INav {
   /** Heading of the player in radians (yaw convention: 0 faces +Z). */
   focusYaw(): number {
     const { ctx } = this;
-    const f = ctx.game.mode === 'plane' && ctx.planes?.state?.forward ? ctx.planes.state.forward : ctx.vehicle.state.forward;
+    const m = ctx.game.mode;
+    if (m !== 'car' && m !== 'plane' && this.otherFocus()) return this.fHandoff.yaw;
+    const f = m === 'plane' && ctx.planes?.state?.forward ? ctx.planes.state.forward : ctx.vehicle.state.forward;
     return Math.atan2(f.x, f.z);
   }
 
+  /** U02: the pose of a registered playable (on foot, hero…) into fHandoff; false when unavailable. */
+  private fHandoff: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
+  private otherFocus(): boolean {
+    try {
+      this.ctx.control.handoff(this.fHandoff);
+      return Number.isFinite(this.fHandoff.position.x) && Number.isFinite(this.fHandoff.position.z);
+    } catch {
+      return false;
+    }
+  }
+
+  /** The Map screen (U02 commands / features), null before init. */
+  get mapScreen(): MapScreen | null {
+    return this.map;
+  }
+
+  /** Everything the map shows: POIs (city / terrain / highways / saved) + registry places + the dropped pin. */
   entries(): NavPoi[] {
-    return this.pois;
+    if (this.mergedDirty) {
+      this.mergedDirty = false;
+      const out = this.pois.slice();
+      const ids = new Set(out.map((p) => p.id));
+      for (const p of this.places) if (!ids.has(p.id)) out.push(p);
+      if (this.pin) out.push(this.pin);
+      this.merged = out;
+    }
+    return this.merged;
+  }
+
+  /** A map entry (POI, registry place or the pin) by id. */
+  entry(id: string): NavPoi | undefined {
+    return this.poiMap.get(id) ?? this.placeMap.get(id) ?? (this.pin?.id === id ? this.pin : undefined);
   }
 
   isDiscovered(id: string): boolean {
@@ -207,10 +280,104 @@ export class Nav implements INav {
       }
     }
     if (changed || this.pois.length !== this.poiMap.size) {
-      const order: Record<PoiSource, number> = { city: 0, highway: 1, terrain: 1, saved: 2 };
+      const order: Record<PoiSource, number> = { city: 0, highway: 1, terrain: 1, saved: 2, place: 3, pin: 4 };
       this.pois = Array.from(this.poiMap.values()).sort((a, b) => order[a.source] - order[b.source]);
+      this.mergedDirty = true;
       this.map?.markDirty();
     }
+  }
+
+  // ─────────────────────────────── U02 · registry places + pin ───────────────────────────────
+  /**
+   * Z00 registry places (Teleport menu sources: W02 biomes, S02 airports, W01 seas…) as map entries, ABSOLUTE.
+   * Providers can be slow on their first call (27 biome searches), so this runs when the map opens, not per frame.
+   * Runway variants ("…-rwy") are folded into their airport (one pin per place).
+   */
+  refreshPlaces(): void {
+    const { ctx } = this;
+    const o = ctx.origin.offset;
+    let list: readonly PlaceDef[] = [];
+    try {
+      list = registry.places(ctx);
+    } catch (err) {
+      console.warn('[nav] places failed', err);
+    }
+    const seen = new Set<string>();
+    const out: NavPoi[] = [];
+    for (const d of list) {
+      if (!d || !d.id || seen.has(d.id) || this.poiMap.has(d.id) || d.id.endsWith('-rwy')) continue;
+      if (!Number.isFinite(d.ax) || !Number.isFinite(d.az)) continue;
+      seen.add(d.id);
+      const hasY = typeof d.ay === 'number' && Number.isFinite(d.ay);
+      const yaw = d.yaw ?? (d.arrive?.heading !== undefined ? Math.PI - (d.arrive.heading * Math.PI) / 180 : 0);
+      let p = this.placeMap.get(d.id);
+      if (!p) {
+        p = makePoi(d.id, d.name || d.id, iconFor(d.id, d.name, d.icon), { position: { x: d.ax - o.x, y: hasY ? d.ay! : 0, z: d.az - o.z }, yaw }, o.x, o.z, 'place');
+        this.placeMap.set(d.id, p);
+      } else {
+        p.ax = d.ax;
+        p.az = d.az;
+        p.ay = hasY ? d.ay! : 0;
+        p.pose.position.x = d.ax - o.x;
+        p.pose.position.y = p.ay;
+        p.pose.position.z = d.az - o.z;
+        p.pose.yaw = yaw;
+        p.name = d.name || d.id;
+        p.icon = iconFor(d.id, d.name, d.icon);
+      }
+      p.discovered = true;
+      p.hasY = hasY;
+      p.cat = d.category;
+      p.ring = d.ring;
+      p.blurb = d.blurb;
+      p.arrive = d.arrive;
+      out.push(p);
+    }
+    for (const id of Array.from(this.placeMap.keys())) if (!seen.has(id) && this.destination?.id !== id) this.placeMap.delete(id);
+    this.places = out;
+    this.mergedDirty = true;
+    this.map?.markDirty();
+  }
+
+  /** The biome + ring under an ABSOLUTE point, for pins and the map's readouts. */
+  describePoint(ax: number, az: number): { name: string; icon: string; ring: number; key: string; blurb: string } {
+    let name = 'Somewhere';
+    let icon = '📍';
+    let ring = 0;
+    let key = '';
+    try {
+      const m = sampleBiome(ax, az);
+      const d = BIOMES[m.a];
+      if (d) {
+        name = d.name;
+        icon = d.icon;
+        key = d.key;
+      }
+      ring = m.ring;
+    } catch {
+      /* no biome field */
+    }
+    const f = this.focusAbs();
+    const dist = Math.hypot(ax - f.x, az - f.z);
+    const units = this.ctx.settings.values.units;
+    const blurb = `ring ${ring} · ${RING_WORDS[Math.max(0, Math.min(4, ring))]} · ${formatDistance(dist, units)} ${compassOf(ax - f.x, az - f.z)} of you · ${Math.round(ax)} ${Math.round(az)}`;
+    return { name, icon, ring, key, blurb };
+  }
+
+  /** Drop the map pin at an ABSOLUTE point (replaces the previous one). */
+  setPin(ax: number, az: number): NavPoi {
+    const o = this.ctx.origin.offset;
+    const d = this.describePoint(ax, az);
+    const keep = this.pin && this.destination?.id === 'pin' ? this.pin : null;
+    const p = makePoi('pin', d.name, '📍', { position: { x: ax - o.x, y: 0, z: az - o.z }, yaw: 0 }, o.x, o.z, 'pin');
+    p.cat = 'pin';
+    p.ring = d.ring;
+    p.blurb = `${d.icon} ${d.blurb}`;
+    if (keep) this.clearRoute();
+    this.pin = p;
+    this.mergedDirty = true;
+    this.map?.markDirty();
+    return p;
   }
 
   private checkDiscovery(): void {
@@ -240,7 +407,7 @@ export class Nav implements INav {
       if (s.discovered.length > 500) s.discovered.splice(0, s.discovered.length - 500);
     });
     ctx.events.emit('poiDiscovered', { id: p.id, name: p.name });
-    ctx.events.emit('toast', { text: `${p.icon} Discovered: ${p.name} — teleport unlocked`, ms: 3200 });
+    ctx.events.emit('toast', { text: `${p.icon} Discovered: ${p.name}`, ms: 3200 });
     ctx.events.emit('vibrate', { pattern: [20, 40, 30] });
     this.map?.markDirty();
   }
@@ -298,10 +465,10 @@ export class Nav implements INav {
       this.clearRoute();
       return;
     }
-    let p = this.poiMap.get(poiId);
+    let p = this.entry(poiId);
     if (!p) {
       this.refreshPois();
-      p = this.poiMap.get(poiId);
+      p = this.entry(poiId);
     }
     if (!p) {
       this.ctx.events.emit('toast', { text: 'Unknown destination' });
@@ -513,29 +680,136 @@ export class Nav implements INav {
   }
 
   // ─────────────────────────────── teleport ───────────────────────────────
+  /**
+   * U02 / SPEC-PART4: nothing is gated. Every place teleports, discovered or not, in whatever you are (car, plane,
+   * on foot, hero…); a wrecked car is rebuilt at the destination. Only a state that cannot play refuses.
+   */
   canTeleport(p: NavPoi | undefined | null): { ok: boolean; reason: string } {
-    const { ctx } = this;
     if (!p) return { ok: false, reason: 'Unknown place' };
-    if (!p.discovered) return { ok: false, reason: `Drive within ${Math.round(CONFIG.nav.discoverRadius)} m to unlock teleport` };
-    if (ctx.vehicle.state.exploded) return { ok: false, reason: 'Your car is wrecked — reset it first' };
-    if (!ctx.vehicle.active) return { ok: false, reason: 'No car to teleport' };
+    const st = this.ctx.game.state;
+    if (st === 'title' || st === 'garage' || st === 'boot') return { ok: false, reason: 'Start driving first' };
     return { ok: true, reason: '' };
   }
 
-  teleport(poiId: string): void {
+  /** Default arrival height of a map entry (m above the ground): registry places say, POIs are on the ground. */
+  defaultAgl(p: NavPoi): number {
+    return Math.max(0, p.arrive?.agl ?? 0);
+  }
+
+  /** Teleport to a map entry (POI / registry place / pin), at `agl` m above the ground (default: the entry's own). */
+  teleport(poiId: string, agl?: number): string {
     const { ctx } = this;
-    const p = this.poiMap.get(poiId);
+    const p = this.entry(poiId);
     const chk = this.canTeleport(p);
     if (!p || !chk.ok) {
       ctx.events.emit('toast', { text: chk.reason });
-      return;
+      return `error: ${chk.reason}`;
     }
-    const o = ctx.origin.offset;
-    const pose: Pose = { position: { x: p.ax - o.x, y: p.ay, z: p.az - o.z }, yaw: p.pose.yaw };
     if (this.destination?.id === poiId) this.clearRoute();
+    const a = agl ?? this.defaultAgl(p);
+    const pinned = p.source === 'pin';
+    return this.teleportAbs({
+      ax: p.ax,
+      az: p.az,
+      ay: p.hasY && !pinned ? p.ay : undefined,
+      agl: a,
+      heading: p.arrive?.heading,
+      yaw: p.source === 'place' || pinned ? undefined : p.pose.yaw,
+      speed: p.arrive?.speed,
+      name: p.name,
+    });
+  }
+
+  /**
+   * Teleport anything the player controls to an ABSOLUTE point (any mode, any height). Ground vehicles asked to
+   * arrive in the air come in a jet (crash-first: from there you dive into it); planes never arrive below
+   * `teleportPlaneAgl`; characters drop / hover. Behind the UI fade; control lands in < 0.5 s (the vehicle's own
+   * terrain-ready freeze holds a car until the ground under it has loaded).
+   * TODO(G02): delegate to the god-menu teleporter (streaming prepare, arrive moving on a road) when it lands.
+   */
+  teleportAbs(t: TeleportTarget): string {
+    const { ctx } = this;
+    if (!Number.isFinite(t.ax) || !Number.isFinite(t.az)) return 'error: bad coordinates';
     this.closeMap();
     if (ctx.game.state === 'paused') ctx.game.resume();
-    ctx.game.teleportCar(pose);
+    if (ctx.game.state !== 'driving') ctx.game.play();
+    if (ctx.game.state !== 'driving') return 'error: cannot teleport now';
+    const agl = Math.max(0, t.agl ?? 0);
+    const active = ctx.control.active;
+    const def = registry.playable(active.id);
+    const flies = ctx.game.mode === 'plane' || !!def?.air;
+    // cars, trucks, machines and ships can't hover: they come in a jet; characters (on foot, the hero) drop / hover
+    const groundVehicle = ctx.game.mode === 'car' || (!!def && !flies && (def.group === 'Cars' || def.group === 'Trucks' || def.group === 'Machines' || def.group === 'Ships'));
+    const flyIn = agl > 0.5 && groundVehicle ? FLY_IN.find((id) => registry.playable(id)) : undefined;
+    const air = flies || !!flyIn;
+    const C = CONFIG.nav;
+    const finalAgl = air ? Math.max(agl, C.teleportPlaneAgl) : agl;
+    // heading: the place's, else keep travelling the way you went (from here toward the target)
+    const f = this.focusAbs();
+    let yaw: number;
+    if (t.heading !== undefined && Number.isFinite(t.heading)) yaw = Math.PI - (t.heading * Math.PI) / 180;
+    else if (t.yaw !== undefined && Number.isFinite(t.yaw)) yaw = t.yaw;
+    else {
+      const dx = t.ax - f.x;
+      const dz = t.az - f.z;
+      yaw = dx * dx + dz * dz > 1 ? Math.atan2(dx, dz) : this.focusYaw();
+    }
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      try {
+        const run = () => this.placeAt(t, finalAgl, yaw, air, flyIn);
+        if (flyIn) void ctx.control.become(flyIn, { agl: finalAgl }).then(run, run);
+        else run();
+      } catch (err) {
+        console.error('[nav] teleport failed', err);
+      }
+    };
+    ctx.ui.fade(go);
+    window.setTimeout(go, 1500);
+    this.forceRecalc = true;
+    const units = ctx.settings.values.units;
+    const dist = formatDistance(Math.hypot(t.ax - f.x, t.az - f.z), units);
+    return `teleporting to ${t.name} (${dist} ${compassOf(t.ax - f.x, t.az - f.z)})${finalAgl > 0.5 ? `, ${Math.round(finalAgl)} m up` : ''}${flyIn ? ` in the ${registry.playable(flyIn)?.name ?? 'jet'}` : ''} · control in ~1 s`;
+  }
+
+  private placeAt(t: TeleportTarget, agl: number, yaw: number, air: boolean, flyIn: string | undefined): void {
+    const { ctx } = this;
+    const o = ctx.origin.offset;
+    const x = t.ax - o.x;
+    const z = t.az - o.z;
+    let g = 0;
+    try {
+      g = ctx.world.groundHeightAt(x, z);
+    } catch {
+      g = 0;
+    }
+    if (!Number.isFinite(g)) g = 0;
+    const h = this.tpHandoff;
+    // on a known surface (road deck, bridge) when it has one and we arrive on the ground; else the ground + agl
+    const onDeck = agl < 0.5 && t.ay !== undefined && Number.isFinite(t.ay);
+    const y = onDeck ? t.ay! + 0.4 : g + agl;
+    h.position.set(x, y, z);
+    h.agl = Math.max(0, y - g);
+    h.grounded = !onDeck && agl < 0.5;
+    h.yaw = yaw;
+    h.pitch = 0;
+    const def = registry.playable(flyIn ?? ctx.control.active.id);
+    const sp = t.speed ?? (air ? def?.cruise ?? 0 : 0);
+    h.velocity.set(Math.sin(yaw) * sp, 0, Math.cos(yaw) * sp);
+    ctx.control.place(h);
+    try {
+      ctx.fx.clearAll();
+      ctx.cameraRig.snap();
+    } catch {
+      /* fx / camera not ready */
+    }
+    try {
+      ctx.terrain?.isReady?.(x, z, 160); // asks the colliders around the arrival point at once
+    } catch {
+      /* terrain not ready */
+    }
     this.forceRecalc = true;
   }
 
@@ -549,6 +823,7 @@ export class Nav implements INav {
     if (this.pausedByMap) ctx.game.pause();
     this.mapOpen = true;
     this.refreshPois();
+    this.refreshPlaces();
     this.ensureGraph();
     this.updateCard();
     this.map.open();

@@ -1,6 +1,10 @@
 import { CONFIG } from '../../config';
 import * as TH from '../../terrain/gen/height';
 import * as TB from '../../terrain/gen/biome';
+import * as TF from '../../terrain/gen/field';
+import { BIOMES } from '../../terrain/biomes/registry';
+import { RING_COLORS } from '../../terrain/biomes/types';
+import { noiseFor } from '../../terrain/gen/noise';
 import { corridorsInRect } from '../../highway/net/corridors';
 
 /**
@@ -10,6 +14,12 @@ import { corridorsInRect } from '../../highway/net/corridors';
  * available, else the plain height function + our palette): sea depth, lakes, beaches, farmland, forest, rock, snow,
  * with hillshading, contour lines and a foam coast line. Highway corridors (seeded, order-independent) come from a
  * separate request (genRoads) because the highway generator can be slow on its first queries.
+ *
+ * U02 · biome map: the land is painted with the W02 biome field (each biome's `farColor`, blended where biomes meet):
+ * barely at street zoom (the detailed palette stays), dominant when zoomed out and everywhere in the weird rings
+ * (ring ≥ 1), with a few biome signatures drawn in absolute coordinates (neon grid, voxel checker, candy stripes, salt
+ * polygons, crystal sparkles, lava veins) and the ring borders (warped radius = 4 / 12 / 30 / 70 km) as dashed
+ * lines in the ring colours. Uniform 16-sample blocks skip the per-sample biome lookup (biomeFieldForRect).
  */
 
 export interface TileRequest {
@@ -88,6 +98,206 @@ function fallbackColor(col: number[], h: number, slope: number, ax: number, az: 
   if (steep > 0) mix(col, col, C_ROCK, steep);
 }
 
+// ─────────────────────────────── U02 · biome layer ───────────────────────────────
+
+type MixLike = { a: number; b: number; t: number; c: number; u: number; ring: number };
+type SampleBiomeFn = (ax: number, az: number, seed?: number, out?: MixLike) => MixLike;
+type RectFn = (minX: number, minZ: number, maxX: number, maxZ: number, seed?: number) => { uniform: boolean; a: number; ring: number };
+const TF_ = TF as unknown as Record<string, unknown>;
+
+/** Biome signature patterns drawn on the map (absolute coordinates, so they continue across tiles). */
+const PAT_NONE = 0;
+const PAT_NEON = 1;
+const PAT_VOXEL = 2;
+const PAT_CANDY = 3;
+const PAT_SALT = 4;
+const PAT_SPARKLE = 5;
+const PAT_LAVA = 6;
+const PAT_BY_KEY: Record<string, number> = { neon: PAT_NEON, neoncity: PAT_NEON, neontitan: PAT_NEON, voxel: PAT_VOXEL, candy: PAT_CANDY, saltflats: PAT_SALT, crystals: PAT_SPARKLE, volcanic: PAT_LAVA };
+
+/** Per-biome tables (index = biome index): far colour, "weird" (ring ≥ 1) and pattern. Built once per thread. */
+let bTab: { r: Float32Array; g: Float32Array; b: Float32Array; weird: Float32Array; pat: Uint8Array } | null = null;
+function biomeTables() {
+  if (bTab) return bTab;
+  const n = Math.max(1, BIOMES.length);
+  const T = { r: new Float32Array(n), g: new Float32Array(n), b: new Float32Array(n), weird: new Float32Array(n), pat: new Uint8Array(n) };
+  for (let i = 0; i < BIOMES.length; i++) {
+    const d = BIOMES[i];
+    const c = typeof d.farColor === 'number' ? d.farColor : 0x888888;
+    T.r[i] = (c >> 16) & 255;
+    T.g[i] = (c >> 8) & 255;
+    T.b[i] = c & 255;
+    T.weird[i] = d.ring >= 1 ? 1 : 0;
+    T.pat[i] = PAT_BY_KEY[d.key] ?? PAT_NONE;
+  }
+  return (bTab = T);
+}
+
+const RING_RGB = RING_COLORS.map((h) => {
+  const v = parseInt(h.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+});
+
+/** Per-sample biome data of one tile grid (G × G samples, sample (i, j) at x0 + (i − 0.5)·mpp). */
+interface BiomeGrid {
+  r: Float32Array;
+  g: Float32Array;
+  b: Float32Array;
+  weird: Float32Array;
+  /** Dominant biome (−1 unknown) and its weight. */
+  pa: Int16Array;
+  pw: Float32Array;
+  ring: Uint8Array;
+}
+
+function fillBiomes(x0: number, z0: number, mpp: number, G: number, seed: number): BiomeGrid | null {
+  if (!BIOMES.length) return null;
+  const sample = pick<SampleBiomeFn>(TF_, 'sampleBiome');
+  const rect = pick<RectFn>(TF_, 'biomeFieldForRect');
+  const colorAt = pick<(ax: number, az: number, seed?: number) => number>(TF_, 'biomeColorAt');
+  const ringAt = pick<(ax: number, az: number, seed?: number) => number>(TF_, 'ringAt');
+  if (!sample && !colorAt) return null;
+  const T = biomeTables();
+  const N = G * G;
+  const out: BiomeGrid = { r: new Float32Array(N), g: new Float32Array(N), b: new Float32Array(N), weird: new Float32Array(N), pa: new Int16Array(N).fill(-1), pw: new Float32Array(N), ring: new Uint8Array(N) };
+  const mixNew = pick<() => MixLike>(TF_, 'newBiomeMix');
+  const mix = mixNew ? mixNew() : undefined;
+  const B = 16;
+  for (let bj = 0; bj < G; bj += B) {
+    const j1 = Math.min(G, bj + B);
+    for (let bi = 0; bi < G; bi += B) {
+      const i1 = Math.min(G, bi + B);
+      // a uniform block (one biome, guaranteed by the field's Lipschitz margin) skips the per-sample lookups
+      let uni = -1;
+      let uniRing = 0;
+      if (rect && sample) {
+        try {
+          const rf = rect(x0 + (bi - 0.5) * mpp, z0 + (bj - 0.5) * mpp, x0 + (i1 - 1.5) * mpp, z0 + (j1 - 1.5) * mpp, seed);
+          if (rf.uniform && rf.a >= 0 && rf.a < T.r.length) {
+            uni = rf.a;
+            uniRing = rf.ring;
+          }
+        } catch {
+          uni = -1;
+        }
+      }
+      for (let j = bj; j < j1; j++) {
+        const az = z0 + (j - 0.5) * mpp;
+        for (let i = bi; i < i1; i++) {
+          const k = j * G + i;
+          if (uni >= 0) {
+            out.r[k] = T.r[uni];
+            out.g[k] = T.g[uni];
+            out.b[k] = T.b[uni];
+            out.weird[k] = T.weird[uni];
+            out.pa[k] = uni;
+            out.pw[k] = 1;
+            out.ring[k] = uniRing;
+            continue;
+          }
+          const ax = x0 + (i - 0.5) * mpp;
+          if (sample) {
+            const m = sample(ax, az, seed, mix);
+            const a = m.a, b = m.b, c = m.c;
+            const t = m.t > 0 ? m.t : 0;
+            const u = m.u > 0 ? m.u : 0;
+            const wa = 1 - t - u;
+            out.r[k] = T.r[a] * wa + T.r[b] * t + T.r[c] * u;
+            out.g[k] = T.g[a] * wa + T.g[b] * t + T.g[c] * u;
+            out.b[k] = T.b[a] * wa + T.b[b] * t + T.b[c] * u;
+            out.weird[k] = T.weird[a] * wa + T.weird[b] * t + T.weird[c] * u;
+            out.pa[k] = a;
+            out.pw[k] = wa;
+            out.ring[k] = m.ring;
+          } else if (colorAt) {
+            const col = colorAt(ax, az, seed);
+            out.r[k] = (col >> 16) & 255;
+            out.g[k] = (col >> 8) & 255;
+            out.b[k] = col & 255;
+            const rg = ringAt ? ringAt(ax, az, seed) : 0;
+            out.ring[k] = rg;
+            out.weird[k] = rg >= 1 ? 1 : 0;
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+const frac = (v: number) => v - Math.floor(v);
+/** Does the pixel [v − h, v + h) contain a multiple of `S`? (1-pixel grid lines at absolute positions) */
+const onLine = (v: number, h: number, S: number) => Math.floor((v + h) / S) !== Math.floor((v - h) / S);
+
+/** Surface signatures (before hillshade): voxel checker, candy stripes, salt polygons. */
+function surfacePattern(col: number[], pat: number, w: number, ax: number, az: number, mpp: number, level: number): void {
+  if (pat === PAT_VOXEL) {
+    const S = Math.max(32, Math.pow(2, level + 3));
+    const bx = Math.floor(ax / S);
+    const bz = Math.floor(az / S);
+    const f = ((bx + bz) & 1 ? 0.9 : 1.06) * (0.92 + 0.16 * hash2(bx * 7 + 3, bz * 13 + 1));
+    const k = 1 + (f - 1) * w;
+    col[0] *= k;
+    col[1] *= k;
+    col[2] *= k;
+  } else if (pat === PAT_CANDY) {
+    const P = Math.max(64, Math.pow(2, level + 4));
+    if (frac((ax + az) / P) < 0.5) {
+      const t = 0.38 * w;
+      col[0] += (255 - col[0]) * t;
+      col[1] += (244 - col[1]) * t;
+      col[2] += (250 - col[2]) * t;
+    }
+  } else if (pat === PAT_SALT) {
+    const S = Math.max(96, Math.pow(2, level + 4));
+    const h = mpp * 0.5;
+    const v = ax * 0.5 + az * 0.8660254;
+    const q = ax * 0.5 - az * 0.8660254;
+    if (onLine(ax, h, S) || onLine(v, h, S) || onLine(q, h, S)) {
+      const t = 0.42 * w;
+      col[0] += (176 - col[0]) * t;
+      col[1] += (182 - col[1]) * t;
+      col[2] += (194 - col[2]) * t;
+    }
+  }
+}
+
+/** Glowing signatures (after hillshade, on the final pixel): neon grid, crystal sparkles, lava veins. */
+const GLOW = [0, 0, 0];
+function glowPattern(px: Uint8ClampedArray, o: number, pat: number, w: number, ax: number, az: number, mpp: number, level: number, seed: number): void {
+  let t = 0;
+  if (pat === PAT_NEON) {
+    const S = Math.max(128, Math.pow(2, level + 4));
+    const h = mpp * 0.5;
+    const lx = onLine(ax, h, S);
+    const lz = onLine(az, h, S);
+    if (!lx && !lz) return;
+    setRgb(GLOW, lx && lz ? 0xfff0ff : lx ? 0xff2fa0 : 0x36e0ff);
+    t = 0.85 * w;
+  } else if (pat === PAT_SPARKLE) {
+    const hsh = hash2(Math.floor(ax / mpp) * 3 + 11, Math.floor(az / mpp) * 5 + 7);
+    if (hsh > 0.05) return;
+    setRgb(GLOW, hsh < 0.02 ? 0xecfcff : 0xaad6ff);
+    t = 0.8 * w;
+  } else if (pat === PAT_LAVA) {
+    const v = Math.abs(noiseFor(seed).fbm(ax / 2200 + 3.7, az / 2200 - 8.1, 3));
+    const core = Math.max(0.035, (mpp * 0.5) / 2200);
+    if (v > core * 2.2) return;
+    const hot = v < core;
+    setRgb(GLOW, hot ? 0xff8430 : 0xbe3e22);
+    t = (hot ? 0.9 : 0.45) * w;
+  } else return;
+  px[o] += (GLOW[0] - px[o]) * t;
+  px[o + 1] += (GLOW[1] - px[o + 1]) * t;
+  px[o + 2] += (GLOW[2] - px[o + 2]) * t;
+}
+
+function setRgb(out: number[], hex: number): void {
+  out[0] = (hex >> 16) & 255;
+  out[1] = (hex >> 8) & 255;
+  out[2] = hex & 255;
+}
+
 /** RGBA pixels of a terrain tile (size × size). */
 export function genTerrainTile(req: TileRequest): Uint8ClampedArray {
   const { level, tx, tz, size } = req;
@@ -98,7 +308,8 @@ export function genTerrainTile(req: TileRequest): Uint8ClampedArray {
   const seed = CONFIG.game.seed;
   const sample = pick<SampleFn>(TH_, 'sampleTerrain');
   const mkInfo = pick<() => Record<string, number>>(TH_, 'newInfo');
-  const shadeFn = pick<ShadeFn>(TB_, 'shadeAt');
+  // the detailed vertex palette matters at street zoom; zoomed far out the biome colours cover it (cheaper fallback)
+  const shadeFn = level <= 8 ? pick<ShadeFn>(TB_, 'shadeAt') : null;
   const base = pick<(ax: number, az: number, seed?: number) => number>(TH_, 'baseHeight');
   const info: Record<string, number> | null = sample && mkInfo ? mkInfo() : null;
   // numeric info fields, cached per grid sample so every pixel is sampled once
@@ -124,6 +335,15 @@ export function genTerrainTile(req: TileRequest): Uint8ClampedArray {
       hgt[j * G + i] = Number.isFinite(h) ? h : 0;
     }
   }
+  let bio: BiomeGrid | null = null;
+  try {
+    bio = fillBiomes(x0, z0, mpp, G, seed);
+  } catch {
+    bio = null; // the biome field failed: the plain palette
+  }
+  // biome tint: the realistic ring keeps its detailed palette up close, the weird rings show their colours always
+  const wReal = 0.12 + 0.68 * smooth(3, 8, level);
+  const wWeird = 0.62 + 0.3 * smooth(1, 6, level);
   const wl = CONFIG.world.waterLevel ?? 0;
   const px = new Uint8ClampedArray(size * size * 4);
   const col = [0, 0, 0];
@@ -132,7 +352,8 @@ export function genTerrainTile(req: TileRequest): Uint8ClampedArray {
   const lx = -0.55;
   const ly = 0.72;
   const lz = -0.42;
-  const contour = level <= 1 ? 50 : level <= 4 ? 100 : 200;
+  const contour = level <= 1 ? 50 : level <= 4 ? 100 : level <= 8 ? 200 : 400;
+  const dashM = 14 * mpp; // ring border dash period (m)
   for (let j = 0; j < size; j++) {
     const az = z0 + (j + 0.5) * mpp;
     for (let i = 0; i < size; i++) {
@@ -154,6 +375,8 @@ export function genTerrainTile(req: TileRequest): Uint8ClampedArray {
       const inLake = lake === lake && h < lake - 0.02;
       const water = !inLake && h < wl && (info ? coastD < 60 : true);
       let shade = 1;
+      let pat = PAT_NONE;
+      let patW = 0;
       if (inLake) {
         mix(col, C_LAKE, C_LAKE_D, smooth(0.5, 8, lake - h));
         if (hl >= lake || hr >= lake || hu >= lake || hd >= lake) mix(col, col, C_FOAM, 0.6);
@@ -185,6 +408,20 @@ export function genTerrainTile(req: TileRequest): Uint8ClampedArray {
         // snow above ~600 m (less on steep faces)
         const snow = smooth(600, 660, h) * (1 - 0.6 * smooth(0.45, 0.9, slope));
         if (snow > 0) mix(col, col, C_SNOW, snow);
+        // U02: the biome's own colour (+ its signature pattern)
+        if (bio) {
+          const wd = bio.weird[k];
+          tmp[0] = bio.r[k];
+          tmp[1] = bio.g[k];
+          tmp[2] = bio.b[k];
+          mix(col, col, tmp, wReal * (1 - wd) + wWeird * wd);
+          const pa = bio.pa[k];
+          if (pa >= 0 && bTab) {
+            pat = bTab.pat[pa];
+            patW = bio.pw[k];
+            if (pat !== PAT_NONE && patW > 0.25) surfacePattern(col, pat, patW, ax, az, mpp, level);
+          }
+        }
         // hillshade (light from the north-west)
         let nx = -dx * ex;
         let ny = 1;
@@ -208,6 +445,27 @@ export function genTerrainTile(req: TileRequest): Uint8ClampedArray {
       px[o + 1] = col[1] * shade;
       px[o + 2] = col[2] * shade;
       px[o + 3] = 255;
+      if (pat !== PAT_NONE && patW > 0.25) glowPattern(px, o, pat, patW, ax, az, mpp, level, seed);
+      // ring borders: where the dominant ring changes between neighbouring samples (2 px wide, dashed along the arc)
+      if (bio) {
+        const rg = bio.ring;
+        const rk = rg[k];
+        const rn = Math.max(rg[k - 1], rg[k + 1], rg[k - G], rg[k + G]);
+        const rm = Math.min(rg[k - 1], rg[k + 1], rg[k - G], rg[k + G]);
+        if (rn !== rk || rm !== rk) {
+          const outer = Math.max(rn, rk);
+          const r = Math.sqrt(ax * ax + az * az);
+          const s = Math.atan2(ax, -az) * r;
+          if (frac(s / dashM) < 0.62) {
+            const c = RING_RGB[Math.min(RING_RGB.length - 1, outer)] ?? RING_RGB[0];
+            // outer side bright, inner side a darker rim: a bevelled glowing seam
+            const f = rk === outer ? 1 : 0.62;
+            px[o] += (c[0] * f - px[o]) * 0.9;
+            px[o + 1] += (c[1] * f - px[o + 1]) * 0.9;
+            px[o + 2] += (c[2] * f - px[o + 2]) * 0.9;
+          }
+        }
+      }
     }
   }
   return px;

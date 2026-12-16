@@ -1,7 +1,8 @@
 import type { PointOfInterest } from '../game/contracts';
 import type { Pose } from '../world/types';
 
-export type PoiSource = 'city' | 'terrain' | 'highway' | 'saved';
+/** 'place' = a Z00 registry place (biomes, airports, seas…), 'pin' = the point dropped on the map (U02). */
+export type PoiSource = 'city' | 'terrain' | 'highway' | 'saved' | 'place' | 'pin';
 
 /** A point of interest as the nav module tracks it. `pose` is LOCAL (contract), ax/ay/az are ABSOLUTE. */
 export interface NavPoi extends PointOfInterest {
@@ -9,9 +10,20 @@ export interface NavPoi extends PointOfInterest {
   ay: number;
   az: number;
   source: PoiSource;
+  /** Been near it (cosmetic ✓ since U02: nothing is gated, every place teleports). */
   discovered: boolean;
   /** Present in a live list this refresh (vs only known from the save). */
   live: boolean;
+  /** U02: registry category ('biome', 'airport', 'site'…) or 'pin'. */
+  cat?: string;
+  /** U02: distance ring 0–4 (biomes). */
+  ring?: number;
+  /** U02: one line under the name (registry blurb / the biome under a pin). */
+  blurb?: string;
+  /** U02: how a registry place wants you to arrive (agl m, speed m/s, heading deg 0 = north). */
+  arrive?: { agl?: number; speed?: number; heading?: number };
+  /** `ay` is a real surface height (a road / deck pose), not just "the ground there". */
+  hasY?: boolean;
 }
 
 const ICON_BY_KEY: [RegExp, string][] = [
@@ -81,7 +93,8 @@ export function makePoi(id: string, name: string, icon: string, pose: Pose, ox: 
     ay: pose.position.y,
     az: pose.position.z + oz,
     source,
-    discovered: source === 'city',
+    discovered: source === 'city' || source === 'place' || source === 'pin',
     live: source !== 'saved',
+    hasY: source !== 'place' && source !== 'pin',
   };
 }

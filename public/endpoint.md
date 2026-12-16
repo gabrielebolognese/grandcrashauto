@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 78 · 2026-12-16
+Endpoint version: 79 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -206,7 +206,7 @@ the 3D view directly, so its videos never contain any buttons.
 | `fly jumbo agl 9` | **any `agl` below 150 starts over a forest along a straight stretch** and keeps terrain-following at that height, with the gear locked up. 9 m is just above the treetops. Without `agl` the plane starts 380 m up, east of the city, heading toward it |
 | `switch airliner` | swaps the plane type in mid-air |
 | `car` | back in the car |
-| `places` · `teleport <id>` | lists the map places · jumps to one. Teleport works **from the car** and only to places already discovered. A fresh session (every recorder run) knows the city places: `garage airport beach downtown park highway jump concert`; highway and terrain places (Mega Jump, rest stops, viewpoints) unlock once you drive within reach |
+| `places` · `teleport <id>` | lists the map places · jumps to one. **Nothing is locked**: every place works from the first second, discovered or not (the city places `garage airport beach downtown park highway jump concert`, the highway / terrain places generated so far, and every registered place: biomes, airports, seas, towers). Old map places from a plane: use `map go <id>` (any vehicle, any height) |
 
 **Flying (controls)**
 
@@ -1144,6 +1144,43 @@ Filmable scene (drive-by): `become car; day; spawn damage.gastank x6 ahead 60; g
 (on a phone: hold gas, slide the thumb up onto FIRE). Ride the nuke: launch one, then press C (the camera cycle
 reaches NUKE CAM while it flies).
 
+### U02 · Map 2.0: the biome map, teleport anywhere
+
+The map (N · pad MAP · phone MAP) now zooms out to the **whole world, about 500 km across**. The land is painted in
+the colours of its 27 biomes (W02): lilac violet forests, white salt flats, pink candy land, the dark neon realm with a
+glowing pink/cyan grid, voxel lands as a checkerboard, crystal fields that sparkle, volcanic land with lava veins.
+Up close the city and countryside keep their detailed colours; out in the weird rings the biome colour always shows.
+The four **ring borders** (4 · 12 · 30 · 70 km, wobbly) are dashed glowing lines in the ring colours (mint, peach,
+lilac, coral, neon pink), each named on the map: `RING 2 · UNCANNY · 12 km` means crossing outward enters ring 2.
+
+Every place is a pin and **nothing is locked**: the nearest site of each of the 27 biomes (ring-coloured pins),
+airports, named seas, towers, air-defence sites and the city places, discovered or not. The places panel (L) is a
+teleport list: your pin, nearby, airports, seas & sites, then **Biomes by ring** (0 realistic … 4 absurd), nearest
+first; every row has a teleport button. **Drop a pin anywhere**: right-click (P = at the centre), long-press on a
+phone, pad A on empty ground: its card names the biome and ring under it with the distance and direction.
+
+The card picks the **arrival height**: Ground · 500 m · 3 km · 10 km (V or pad D-pad ←/→; biomes default to 500 m).
+Teleport works in whatever you are: a plane arrives flying at cruise (never below 150 m), on foot you drop in; in the
+car "500 m / 3 km / 10 km" becomes **✈ Fly in**: you arrive in the Viper jet at that height. Control comes back in
+about a second (behind a fade); a car on the ground waits until the ground under it has loaded.
+
+| Command | Effect |
+|---|---|
+| `map world` | opens the map with every ring and biome on screen (`map world 0.004` = your zoom) |
+| `map open [ppm]` · `map close` | open (optionally at a zoom, px per metre: 0.002 whole world … 0.3 city … 5 street) / close |
+| `map center <x> <z> [ppm]` | centre on absolute coordinates; also `map center <place id / name / biome key> [ppm]` (selects it, card shown) or `map center me` |
+| `map zoom <ppm>` | zoom only |
+| `map pin <x> <z>` | drops the pin there and shows its card (biome, ring, distance); also `map pin <place>` |
+| `map go <place / biome key / x z> [ground / 500 / 3000 / 10000 / agl N]` | teleport there at that height, whatever you are (car → jet for heights). `map go violet 3000` · `map go 24000 -31000 500` · `map go downtown` |
+| `map biome [x z]` | the biome + ring under a point (default the map centre) |
+| `map` | the map state: open, centre (biome there), zoom, selected place |
+
+`gca.json().features.map` = `{ open, cx, cz, ppm, level, selected, tiles }`. Coordinates are absolute (the map is
+always absolute). Tiles are generated in the background: give a fresh zoom level `wait 2` before filming it.
+
+Scene (map reveal, ~14 s): `map world; wait 3; map center violet 0.02; wait 2; map go violet 3000; wait 6` — the
+whole world in colour, a glide onto the violet forest, then you are in a jet 3 km above it.
+
 ### V01 · Vehicle generator (fleet)
 
 One parametric recipe builds every generated car, van, bus and truck: side profile with wheel arches, glasshouse,
@@ -1369,6 +1406,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v79 · 2026-12-16:** The map (N) zooms out to ~500 km: 27 biomes painted in their colours (neon grid, candy stripes, salt polygons, lava veins), glowing ring borders with names, every biome/airport/sea as a pin with nothing locked. Right-click or long-press anywhere drops a pin; teleport at Ground/500 m/3 km/10 km (a car flies in by jet). Try: map world
 
 - **v78 · 2026-12-16:** Under the hood: the endless world is now built from 27 biome definition files (height, colours, scatter, snow line). Nothing looks different yet: the weird biomes switch on file by file.
 

@@ -597,3 +597,65 @@
 .nm-sky-b .btn { pointer-events: auto; }
 .nm-sky-b .nm-site { font-size: 12px; text-align: left; width: 100%; justify-content: flex-start; }
 .nm-pick { width: 100%; font-weight: 700; color: #ff4d3d; padding: 2px 4px; }
+
+/* ── U02: teleport list sections, arrival-height chips, ring badge ── */
+.nm-sec {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 8px 4px 0;
+  font: 900 10px/1 var(--font);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--c-ink-soft);
+}
+.nm-sec:first-child {
+  margin-top: 0;
+}
+.nm-sec i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8);
+}
+.nm-alt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.nm-alt-b {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0 9px;
+  min-height: 26px;
+  border-radius: 13px;
+  font: 800 11px/1 var(--font);
+  letter-spacing: 0.04em;
+  color: var(--c-ink);
+  background: rgba(255, 255, 255, 0.6);
+  box-shadow: inset 0 0 0 1.5px rgba(34, 48, 77, 0.14);
+  cursor: pointer;
+  touch-action: manipulation;
+  outline: none;
+}
+.nm-alt-b.on {
+  color: #fff;
+  background: var(--c-sea);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6), 0 2px 6px rgba(42, 163, 196, 0.35);
+}
+.nm-alt-b:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--c-coral);
+}
+.chip.nm-ring {
+  color: #22304d;
+  font-weight: 800;
+}
+@media (max-height: 500px), (max-width: 760px) {
+  .nm-alt-b {
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 10.5px;
+  }
+}
