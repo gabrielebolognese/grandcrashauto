@@ -721,12 +721,15 @@ export interface GiantBandUniforms {
  * visibility (falling giants live in the near band at any distance). Night: emissive = vertex colour × aGlow ×
  * aInst.y (canopy cities, neon veins, mushroom spots). Far squash + the shared aerial perspective (horizon haze).
  */
-export function createGiantMaterial(band: GiantBandUniforms, doubleSided = false): THREE.MeshStandardMaterial {
+export function createGiantMaterial(band: GiantBandUniforms, doubleSided = false, bandName = ''): THREE.MeshStandardMaterial {
   // W04-b: `aInst.zw` = the model-space height range this instance draws (D03 blocks: a felled giant is several
   // instances of the same model, each clipped to its segments); the near band is double-sided with dark back faces so
   // a cut trunk reads as a solid broken core, not a hollow tube
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, fog: false, side: doubleSided ? THREE.DoubleSide : THREE.FrontSide });
-  mat.name = 'terrain.giant';
+  // draw audit (ASK-T1 "share me"): one material per band ON PURPOSE: the hook reads per-band uniforms (uGBand fade
+  // window, uGDither half); every band already shares the one program, and each (model, band) InstancedMesh is one
+  // draw whatever its material, so sharing would save nothing. The name says so in 'draws flags'.
+  mat.name = bandName ? `terrain.giant.${bandName}: per-band uniforms` : 'terrain.giant';
   chain(mat, 'terrain-giant-v3', (shader) => {
     shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
     shader.uniforms.uGBand = band.uGBand;

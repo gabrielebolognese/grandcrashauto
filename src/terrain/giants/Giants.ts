@@ -406,7 +406,8 @@ export class Giants implements GiantsApi {
     this.band = [0, 1, 2].map(() => ({ uGBand: { value: new THREE.Vector4(-2, -1, 1e9, 2e9) }, uGDither: { value: 0 } }));
     this.band[1].uGDither.value = 1; // mid draws the complementary dither cells of near and far
     // near: double-sided (dark back faces = a cut trunk's core) + a clipped shadow depth; mid / far share one program
-    this.mats = this.band.map((b, i) => createGiantMaterial(b, i === 0));
+    // (one material per band on purpose: per-band uniforms; the audit's "share me" on mid / far is expected)
+    this.mats = this.band.map((b, i) => createGiantMaterial(b, i === 0, ['near', 'mid', 'far'][i]));
     this.depthMat = createGiantDepthMaterial();
     this.glowMat = createGiantGlowMaterial();
     const quad = new THREE.PlaneGeometry(1, 1);

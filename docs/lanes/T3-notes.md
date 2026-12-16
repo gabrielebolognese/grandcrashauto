@@ -778,3 +778,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   pushed out (0.3 R), CPU mirror `holeAt` keeps insideAmount (whiteout) in sync. Opens 1.2 s (ease-out), closes over s.
   Command `cloudhole [r] [s] | at x z [r] [s] | status | clear` lives in features/biomesky. Holes don't drift with wind
   and freeze while clouds are hidden (quality off).
+
+- ASK-T1-mxqojtfi (draw audit "share me" on 2 'terrain.giant' materials): NOT shareable. Each band (near/mid/far) has
+  its own uniforms (uGBand fade window, uGDither half); all bands already share the one program 'terrain-giant-v3',
+  and every (model, band) InstancedMesh is one draw whatever its material. Materials are now named
+  `terrain.giant.<band>: per-band uniforms` (same convention as the plane's per-plane material) so the flag explains itself.

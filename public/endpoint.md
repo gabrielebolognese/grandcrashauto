@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 574 · 2026-12-16
+Endpoint version: 575 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7632,6 +7632,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v575 · 2026-12-16:** Developer-only: the draw audit now shows the giants' near / mid / far materials by band name ('draws flags'), and explains why they stay separate (each band has its own fade uniforms). No visual change.
 
 - **v574 · 2026-12-16:** Every car's four wheels now draw as two instanced meshes (tyres + rims) instead of eight, and lamps share the rim material: about 6 fewer draw calls per car. Try 'draws vehicle' or 'xray on'; wheels still fly off on 'wreck wheel'.
 
