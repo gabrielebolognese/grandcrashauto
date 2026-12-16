@@ -851,7 +851,12 @@ registerChaosEvent({
       ctx.fx.dust(q, 6, 0xb8ab98);
     });
     ctx.director?.request({ position: base.clone().setY(base.y + height * 0.4), kind: 'chaos.collapse', prefer: 'side', score: 1.5, radius: Math.max(20, height * 0.6), predictedAt: 1.3 });
-    return { duration: 14 };
+    const k = target.spec.kind;
+    const headline = k === 'building' ? `Building collapses ${w.label}`
+      : k === 'wonder' ? `A wonder is coming down ${w.label}`
+      : height >= 25 ? `A ${Math.round(height)} m spire topples ${w.label}`
+      : `Explosion rips through a fuel depot ${w.label}`;
+    return { duration: 14, headline };
   },
 });
 

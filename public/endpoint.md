@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 103 · 2026-12-16
+Endpoint version: 104 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -948,8 +948,8 @@ The events (`chaos list`; each delegates to the feature that owns it):
   bucks, dust everywhere; under the city the gas mains rupture too.
 - `nuke` — a nuclear flash 2–3 km away (Apocalypse only, never near you).
 - `airport` — the nearest loaded airport's fuel farm goes up and the fire walks down the parked planes (within 3 km).
-- `collapse` — demolition charges race up a building's corners, then it gives way (needs buildings registered with
-  D01: arrives with D02/D03).
+- `collapse` — demolition charges race around a structure's base, then it gives way: a biome border spire topples,
+  a fuel tank goes up; buildings join when D02/D03 register them with D01.
 - A falling plane marks its crash site with a red ring pulsing faster as it comes down.
 
 **Chaos favours you:** 1 event in 8 aims at your surroundings (the road ahead of your car, what you fly toward): a
@@ -972,7 +972,7 @@ URL: `?chaos=wild` starts the session at a level (saved like the slider), `?chao
 
 Chaos is random: for reproducible scenes use `chaos event <id> …` at fixed places.
 
-Filmable scene: `sunset; teleport city.downtown; wait 3; director on; ticker off; chaos event gasmain ahead 220; wait 6; chaos event tanker ahead 400; wait 8`
+Filmable scene: `sunset; teleport downtown; wait 3; director on; ticker off; chaos event gasmain ahead 220; wait 6; chaos event tanker ahead 400; wait 8`
 (then for the wide shot: `chaos apocalypse; fly airliner agl 600; wait 60` and pick the best minute).
 
 For other lanes: `import { registerChaosEvent } from '../chaos/registry'` and register
@@ -1718,6 +1718,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v104 · 2026-12-16:** The chaos director's collapse event now brings down biome border spires and airport fuel tanks near you (buildings join when they become destructible), with a matching BREAKING headline. Try: chaos event collapse near a border spire.
 
 - **v103 · 2026-12-16:** Every person you hit with the car or a blast now becomes a real ragdoll: cartwheels, flailing arms, bounces, then lies in a crumpled pose until the next blast throws the pile again, then gets up. Try: ragdoll here 40; ragdoll blast (or drive into them).
 

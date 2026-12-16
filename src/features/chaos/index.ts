@@ -107,5 +107,5 @@ registerCodex({
     pad: 'GOD → Chaos → Chaos level with the left stick; FIRE on an event in "Trigger now" starts it.',
     phone: '☰ GOD → Chaos → level + the event grid (tap = trigger now). No HUD button: the ticker at the bottom names every event.',
   },
-  tryIt: 'sunset; teleport city.downtown; wait 2; director on; chaos mayhem; chaos event gasmain ahead 200',
+  tryIt: 'sunset; teleport downtown; wait 2; director on; chaos mayhem; chaos event gasmain ahead 200',
 });

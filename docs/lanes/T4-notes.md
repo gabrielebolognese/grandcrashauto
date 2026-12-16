@@ -102,12 +102,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     fuelFire + scorch every 25 m / 0.4 s along `walkRoad`), tanker (fleet boxtruck slewed across the lanes + huge blast
     + fire river), rain (fleet), pileup (traffic.spawnJam + blasts), quake (fallback: fissure decals, D01 'shake'
     pulses, radial jolts, car bucks, camera shake, gas mains under the city), airport (`airport ignite`), collapse
-    (D01 buildings: none registered until D02), nuke (Apocalypse, 1.8–3.2 km). Combos: meteor→tanker/pileup,
+    (D01 'building' | 'structure' | 'wonder': today W02 border spires + airport fuel tanks; buildings when D02
+    registers them), nuke (Apocalypse, 1.8–3.2 km). Combos: meteor→tanker/pileup,
     lightning→falling plane, plane→gasmain.
   - `sky.ts` Apocalypse red sky: tints what env wrote THIS frame (SKY_UNIFORMS, fog, hemi, sun, GLOBAL_UNIFORMS) —
     our update runs after env in simSystems, so it never compounds; TODO(W07) pushSkyOverride('apocalypse') when the
     preset exists (E08 should register it). `mood.ts`: embers + ash around the camera (fx pools), EMERGENCY ALERT.
-  - `Ticker.ts` + `chaos.css`: one DOM line, queue of 4, hidden in rec mode / `chaos ticker off`.
+  - `Ticker.ts` + `chaos.css`: one DOM line, queue of 4, hidden in rec mode / `chaos ticker off`; phones: under the
+    top bar (the bottom centre is the RESET button).
+  - The one F06 smoke run (`--params chaos=all --mobile`): no page errors on desktop or phone, ticker + director
+    filmed the events. It showed the linear-space gotcha below (the red sky read pastel at 80 %).
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
@@ -125,6 +129,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - SwiftShader smoke runs skip the warm-up shader compile: a smoke run cannot validate a new ShaderMaterial unless it
   is drawn; re-read GLSL carefully (`#include <tonemapping_fragment>` + `<colorspace_fragment>` at the end).
 - Typed events now on main: `bigMoment` (F03, no extra keys allowed), `sonicBoom { position, velocity }` (jets).
+
+- Colours are LINEAR in three.js: a 50–80 % lerp toward a saturated colour still reads pastel after the sRGB
+  output. Lerp to (near) 100 % or use absolute dark targets when you want a mood shift (F06 sky.ts).
+- Env writes the sky / fog / hemi / exposure / environmentIntensity every frame in `update` (first in simSystems):
+  a feature updating later in the same frame can tint them once without compounding.
 
 ## Decisions
 - Lead rule (2026-12-16): build, don't test — typecheck is the gate, ≤ 1 smoke per task, land with `--no-smoke`.
