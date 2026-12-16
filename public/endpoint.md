@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 474 · 2026-12-16
+Endpoint version: 475 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6420,6 +6420,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v475 · 2026-12-16:** Internal notes for the neon metropolis polish (no gameplay change).
 
 - **v474 · 2026-12-16:** Neon metropolises now stand on the horizon from up to 36 km away as a glowing skyline (fly out of one and look back: neoncity goto plaza air 900 viper), and their towers are built in a background worker so cities stream in without hitches.
 

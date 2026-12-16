@@ -501,6 +501,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     for reserved words (patch, sample, input, output, filter, active, common, smooth, flat, half…).
     places `neoncity.plaza|top|expressway|powerplant|district.<colour>`; god items Chaos → Neon metropolis; Codex B27;
     events `blackout`, `hologramHit`, `neoncity.billboard`; `?nctest` runs the whole chain after autostart.
+  - B27-b: `CellClient.ts` + `cellWorker.ts` (module worker, same pattern as airports/placeClient): the live city's
+    cells in batches of 6 (≤ 2 in flight; failed batches → main thread in the same tasks job; worker dead → old
+    one-cell-per-frame path), skyline summaries one at a time (2 failures → main-thread 1 ms slices). The worker
+    re-derives the Metro from (k, i, j) and syncs seed + `terrain.rings.force` per message; a metroKey mismatch = null.
+    `Skyline.ts` SkylineRenderer: 8 tallest towers per cell (`gen.ts` `addToSkyline` / `metroCells`), ONE InstancedMesh
+    sharing the far-LOD tower material (same program), cities within 12 / 22 / 36 km of their edge, draws what the
+    live renderer does not (beyond its draw radius, not-yet-generated cells, other cities; F_DOWN skipped), hidden
+    while `terrain.suspended`. F06 chaos event `blackout` in `chaos.ts` (substation in front of you blows; `reactor`
+    variant / 25 % at Mayhem+). T5 hook in `src/highway/style/neonMaterial.ts` (`nRoadPower`): the R02 neon roads read
+    `NEON_UNIFORMS.uNeonCut/uNeonCutB/uNeonCity` and go dark with the city. None of it was run in a browser.
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
@@ -612,9 +622,6 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   cones + O02 islands only. `scripts/scenarios/e02.mjs` skipped (user rule: no scenario scripts).
 - F04 waits on: D04 `ctx.craters` (then the fallback crater code goes quiet by itself), F10 `fx.plume`, F09
   (`CONFIG.features.waterfx` → our water fallback stops), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).
-- B27 follow-ups: the R02 neon roads (T5) don't go dark in a blackout (they could read `NEON_UNIFORMS.uNeonCut`);
-  traffic-network integration of the expressways (T5 lanes) would replace RealCars' lane following; cars spawn per
-  streak index order (not nearest first); W03 structure hook / workers for genCell (main thread today, ~0.5 ms per
-  cell, sliced); a far-skyline impostor beyond 8 km (W04 far models) would let the city read from 20 km; the needle's
-  D03 segments are upright boxes (no yaw) — fine for round towers; F06 chaos event `blackout` not registered yet;
-  `scripts/scenarios/b27.mjs` skipped (user rule).
+- B27 follow-ups: traffic-network integration of the expressways (T5 lanes) would replace RealCars' lane following;
+  cars spawn per streak index order (not nearest first); the needle's D03 segments are upright boxes (no yaw);
+  skyline at > 36 km would need W04's horizon ring; `scripts/scenarios/b27.mjs` skipped (user rule).
