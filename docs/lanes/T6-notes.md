@@ -169,7 +169,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the crush-front billow (`CITY.dust.billow`, added because the crush rings stay below the neighbours' roofs).
 - V01: R04 traffic still has its own models (`TODO(V01)` in TrafficRender) → T5 can draw through `fleet.batch(defId)`.
 - V01: N-wheel driving (3+ axles) for the player arrives with V03; defs with > 2 axles drive on first + last axle.
-- V02 follow-ups: AI cruising cars never switch headlights on (spawned taxis' roof signs only glow when driven at night);
-  stop arm / ladder are static; police in traffic don't chase. F11 may voice `fleet.siren` (the fallback stays).
+- V02 follow-ups: stop arm / ladder are static; police in traffic don't chase; nobody has SEEN the lineup / specials
+  in a screenshot yet (first live look: `teleport downtown; fleet lineup`, `fleet spawn icecream ahead 22; fleet explode`).
+  F11 may voice `fleet.siren` (the fallback stays). Cruising fleet cars use headlights at night (`FleetVehicle.lights`).
 - V01: smoke never exercised spawning (boot link counted frames then); first live look at fleet rain is pending.
 - D02 consumes `createFractureFacadeMaterial`, `debris.spawn({facade})`, `rubble.addPile`, `register({parts})`.

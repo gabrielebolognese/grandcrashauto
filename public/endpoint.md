@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 148 · 2026-12-16
+Endpoint version: 149 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2256,6 +2256,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v149 · 2026-12-16:** Notes only: no gameplay change.
 
 - **v148 · 2026-12-16:** Spawned cars that cruise (fleet spawn taxi x4 ahead 30 ai cruise) switch their headlights on at night, so taxi roof signs glow; sirens keep flashing on top. Try: night; fleet spawn taxi x4 ahead 30 ai cruise speed 14
 
