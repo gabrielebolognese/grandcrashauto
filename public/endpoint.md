@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 404 · 2026-12-16
+Endpoint version: 405 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5503,6 +5503,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v405 · 2026-12-16:** In the crowd brush (Tab → Spawn → Crowd brush) middle-drag / two-finger drag now grabs the ground and drags it; time only pauses while you paint from a flying plane, the hero or a speeding car.
 
 - **v404 · 2026-12-16:** R on a destroyed tank or dozer now brings the new machine 25 m further along the road instead of on top of the burning wreck. Try: machine tank; X; R
 

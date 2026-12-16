@@ -823,6 +823,7 @@ export class PaintedCrowd {
     if (this.compactPending) this.compact(false);
     this.launchesLeft = Math.max(1, Math.round(CB.blast.perFrame));
     if (this.pCount) this.processPending(now);
+    if (!this.strokes.length && !this.dirty) return; // nothing painted: no per-frame work
     for (const s of this.strokes) {
       if (s.boundsDirty) this.refreshBounds(s);
       if (s.lookUntil > 0 && now > s.lookUntil) {

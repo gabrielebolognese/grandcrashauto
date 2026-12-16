@@ -498,8 +498,9 @@ export class Brush {
     this.padMode = false;
     if (this.orbiting) this.cam.orbit(-dx * 0.006, dy * 0.005);
     else if (this.panning) {
+      // grab the ground: it follows the pointer
       const k = this.cam.metersPerPixel();
-      this.cam.pan(dx * k, dy * k);
+      this.cam.pan(-dx * k, dy * k);
     }
   }
 
@@ -581,7 +582,7 @@ export class Brush {
     const mx = (ax + bx) / 2;
     const my = (ay + by) / 2;
     const kk = this.cam.metersPerPixel();
-    this.cam.pan((mx - this.pinch.x) * kk, (my - this.pinch.y) * kk);
+    this.cam.pan(-(mx - this.pinch.x) * kk, (my - this.pinch.y) * kk);
     this.cam.zoom(this.pinch.d / d);
     let da = a - this.pinch.a;
     da = Math.atan2(Math.sin(da), Math.cos(da));
@@ -713,12 +714,12 @@ export class Brush {
           const side = Math.sqrt(s.count / Math.max(0.2, s.density));
           d.w = side * 1.3;
           d.d = side / 1.3;
-          d.pts = [this.sx, this.sz];
+          d.pts = this.pt2(this.sx, this.sz);
           d.n = s.count;
         } else {
           d.w = Math.max(1, Math.abs(lx));
           d.d = Math.max(1, Math.abs(lz));
-          d.pts = [this.sx + dx / 2, this.sz + dz / 2];
+          d.pts = this.pt2(this.sx + dx / 2, this.sz + dz / 2);
           d.n = Math.max(1, Math.min(s.count, Math.round(d.w * d.d * s.density)));
         }
         break;
@@ -726,7 +727,7 @@ export class Brush {
       case 'circle': {
         const rows = s.rows;
         const R = click || dragLen < 1.5 ? clampN((s.count * CB.circle.spacing) / (2 * Math.PI * Math.max(1, rows)), 3, 40) : Math.max(1.5, dragLen);
-        d.pts = [this.sx, this.sz];
+        d.pts = this.pt2(this.sx, this.sz);
         d.w = R;
         d.d = rows;
         break;
@@ -749,15 +750,23 @@ export class Brush {
           const cols = wordCols(word);
           d.w = clampN(dragLen / Math.max(1, cols), CB.text.min, CB.text.max);
           const H = 7 * d.w;
-          d.pts = [this.sx + dx / 2 + Math.sin(d.rot) * H * 0.5, this.sz + dz / 2 + Math.cos(d.rot) * H * 0.5];
+          d.pts = this.pt2(this.sx + dx / 2 + Math.sin(d.rot) * H * 0.5, this.sz + dz / 2 + Math.cos(d.rot) * H * 0.5);
         } else {
           d.w = s.cell;
-          d.pts = [this.cx, this.cz];
+          d.pts = this.pt2(this.cx, this.cz);
         }
         break;
       }
     }
     return true;
+  }
+
+  /** A reused 2-number point array (previews rebuild every frame while dragging; commit copies it). */
+  private readonly two = [0, 0];
+  private pt2(x: number, z: number): number[] {
+    this.two[0] = x;
+    this.two[1] = z;
+    return this.two;
   }
 
   private commit(): void {
@@ -880,9 +889,10 @@ export class Brush {
   private timeHold(): void {
     const ctx = this.ctx;
     let need = false;
-    if (ctx.game.mode === 'plane') need = !!ctx.planes?.active && !ctx.planes.crashed;
-    else if (ctx.game.mode === 'car') need = ctx.vehicle.active && Math.abs(ctx.vehicle.state.speed) > 8;
-    else if (ctx.game.mode !== 'foot') need = true;
+    const m = ctx.game.mode as string;
+    if (m === 'plane') need = !!ctx.planes?.active && !ctx.planes.crashed;
+    else if (m === 'car') need = ctx.vehicle.active && Math.abs(ctx.vehicle.state.speed) > 8;
+    else if (m === 'hero' || m === 'heli') need = true; // can be in the air
     if (need !== this.holding) {
       ctx.game.holdTimeScale('crowdbrush.brush', need ? 0.05 : null);
       this.holding = need;
