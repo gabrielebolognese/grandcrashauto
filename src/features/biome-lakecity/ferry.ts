@@ -362,7 +362,7 @@ export class Ferries {
         s.body = null;
       }
       if (s.body) {
-        s.body.setNextKinematicTranslation({ x: lx, y: POSE.y, z: lz });
+        s.body.setNextKinematicTranslation(_pa.set(lx, POSE.y, lz));
         s.body.setNextKinematicRotation(_qa);
       }
     }
@@ -375,7 +375,7 @@ export class Ferries {
     if (this.link.body) {
       _q4.setFromAxisAngle(_v3.set(1, 0, 0), (-this.link.deg * Math.PI) / 180);
       const T = this.L.terminal;
-      this.link.body.setNextKinematicTranslation({ x: S.rx + T.ax - S.ax, y: DECK.terminal, z: S.rz + T.zHinge - S.az });
+      this.link.body.setNextKinematicTranslation(_pa.set(S.rx + T.ax - S.ax, DECK.terminal, S.rz + T.zHinge - S.az));
       this.link.body.setNextKinematicRotation(_q4);
     }
   }

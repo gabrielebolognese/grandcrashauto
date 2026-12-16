@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 166 · 2026-12-16
+Endpoint version: 167 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2499,6 +2499,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v167 · 2026-12-16:** The Halcyon ferries and the terminal ramp no longer create garbage every physics step (steadier frame times near the terminal).
 
 - **v166 · 2026-12-16:** The harbour, marina and ferry channel are dredged (deep blue water at the quay, ready for ships), the Halcyon ferries trail white V wakes, and the ferry line never doubles up at a berth. Try: teleport ferry; ferry go.
 
