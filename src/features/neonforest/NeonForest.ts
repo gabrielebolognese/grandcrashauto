@@ -760,9 +760,10 @@ export class NeonForest implements FeatureSystem {
     _m.compose(_v, _q, _one);
     pool.setMatrix(i, _m);
     pool.setColor(i, t.col);
+    // per tier: floor = height / radius (m), fraction = droop / petal count ÷ 64 (the shaders unpack them)
     const T = t.tiers;
-    const ty = (k: number) => (k < T.length && !t.tierGone[k] ? T[k].y : 0);
-    const tr = (k: number) => (k < T.length && !t.tierGone[k] ? T[k].r : 0);
+    const ty = (k: number) => (k < T.length && !t.tierGone[k] ? Math.floor(T[k].y) + Math.min(0.999, T[k].droop) : 0);
+    const tr = (k: number) => (k < T.length && !t.tierGone[k] ? Math.floor(T[k].r) + Math.min(63, T[k].n) / 64 : 0);
     pool.set4('aT0', i, ty(0), tr(0), ty(1), tr(1));
     pool.set4('aT1', i, ty(2), tr(2), ty(3), tr(3));
     pool.set4('aT2', i, ty(4), tr(4), ty(5), tr(5));

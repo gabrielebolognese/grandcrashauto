@@ -571,6 +571,7 @@ ${OUT}
 
 // ─────────────────────────────── LOD1: the whole tree in ~640 triangles ───────────────────────────────
 
+/** Tier pairs (x, y): floor(x) = hub height, fract(x) = droop; floor(y) = radius, fract(y) × 64 = petal count. */
 const TREE_ATTRS = /* glsl */ `
 attribute vec4 aT0;
 attribute vec4 aT1;
@@ -593,6 +594,7 @@ varying vec3 vN;
 varying float vPh;
 varying float vK;
 varying vec2 vUW;
+varying float vTn;
 `;
 
 const LOD1_VERT = /* glsl */ `
@@ -609,6 +611,7 @@ void main() {
   vK = aK;
   vUW = vec2(0.0);
   vB = vec2(0.0);
+  vTn = 32.0;
   if (aK < 0.5) {
     float yt = position.y * H;
     float r = nfTrunkR(yt, H, R0);
@@ -625,10 +628,13 @@ void main() {
       return;
     }
     float u = position.y;
-    float rIn = nfTrunkR(tr.x, H, R0) * 0.92;
-    float rho = mix(rIn, tr.y, u);
-    float drop = 0.12 * (rho - rIn) * (0.5 + 0.5 * u);
-    lp = vec3(position.x * rho, tr.x - drop, position.z * rho);
+    float ty = floor(tr.x);
+    float tR = floor(tr.y);
+    vTn = max(8.0, floor(fract(tr.y) * 64.0 + 0.5));
+    float rIn = nfTrunkR(ty, H, R0) * 0.92;
+    float rho = mix(rIn, tR, u);
+    float drop = fract(tr.x) * (rho - rIn) * (0.5 + 0.5 * u);
+    lp = vec3(position.x * rho, ty - drop, position.z * rho);
     nl = normalize(vec3(position.x * 0.15, 1.0, position.z * 0.15));
     float ang = atan(position.z, position.x);
     vUW = vec2(u, ang);
@@ -675,8 +681,8 @@ void main() {
   vec3 col;
   vec3 em;
   if (vK > 0.5 && vK < 9.5) {
-    // the petal fan: 32 petals cut out of the cone (scalloped rim), same glow as the full petals
-    float n = 32.0;
+    // the petal fan: the tier's own petal count cut out of the cone (scalloped rim), same glow as the full petals
+    float n = vTn;
     float pw = fract((vUW.y + vPh * 6.283) * n / 6.2831853) * 2.0 - 1.0;
     float u = vUW.x;
     float shape = pow(sin(3.14159 * pow(clamp(u, 0.0, 1.0), 0.62)), 0.8) * 1.2;
@@ -775,10 +781,12 @@ ${OUT}
   }
   // canopy tiers: the disc seen from the camera (an ellipse squashed by the elevation angle), petals and glowing rims
   for (int k = 0; k < 6; k++) {
-    vec2 tr = impTier(k);
-    if (tr.y <= 0.0) continue;
+    vec2 trp = impTier(k);
+    if (trp.y <= 0.0) continue;
+    vec2 tr = floor(trp);
+    float tn = max(8.0, floor(fract(trp.y) * 64.0 + 0.5));
     float rIn = nfTrunkR(tr.x, H, R0) * 0.92;
-    float drop = 0.09 * (tr.y - rIn);
+    float drop = fract(trp.x) * 0.75 * (tr.y - rIn);
     float dy = vCamH - (tr.x - drop * 0.5);
     float sb = abs(dy) / length(vec2(dy, vHD));
     float cb = vHD / length(vec2(dy, vHD));
@@ -787,7 +795,7 @@ ${OUT}
     float rr = dot(e, e);
     if (rr >= 1.0) continue;
     float a = atan(e.y, e.x);
-    float pw = fract((a + ph * 6.283) * 32.0 / 6.2831853) * 2.0 - 1.0;
+    float pw = fract((a + ph * 6.283) * tn / 6.2831853) * 2.0 - 1.0;
     float u = sqrt(rr);
     float shape = pow(sin(3.14159 * pow(u, 0.62)), 0.8) * 1.2;
     if (u > 0.3 && abs(pw) > shape) continue;
@@ -815,8 +823,9 @@ ${OUT}
   if (!hit) {
     // light-vines hanging under the lowest tiers (18 columns per tier, pixel-wide floor)
     for (int k = 0; k < 6; k++) {
-      vec2 tr = impTier(k);
-      if (tr.y <= 0.0) continue;
+      vec2 trp = impTier(k);
+      if (trp.y <= 0.0) continue;
+      vec2 tr = floor(trp);
       float c = floor((q.x / tr.y + 1.0) * 9.0);
       if (c < 0.0 || c > 17.0) continue;
       float h = nfHash(vec2(c + float(k) * 31.0, ph * 97.0));
