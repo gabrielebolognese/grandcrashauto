@@ -314,6 +314,8 @@ export class Intercept {
     const e = _a.subVectors(_ps, _me).dot(_fT);
     const along = _rel.x * fx + _rel.z * fz; // − = behind it
     const inCone = r > 1 && -_rel.dot(_fT) / r > Math.cos(C.coneDeg * DEG);
+    // how well my (horizontal) flight path follows its line: 1 = same way, −1 = head-on
+    const aligned = (_vm.x * fx + _vm.z * fz) / Math.max(1, Math.hypot(_vm.x, _vm.z));
     this.range = r;
     this.lastE = e;
     this.dv = vM - sp;
@@ -358,7 +360,8 @@ export class Intercept {
       gamma = clamp(Math.atan2(_aim.y - _me.y, Math.max(1, Math.hypot(_aim.x - _me.x, _aim.z - _me.z))), -0.45, 0.45);
       const dV = Math.max(0, vM - sp);
       const rClose = Math.max(C.closeR, (dV * dV) / (2 * aDec) + 1000);
-      if (r <= rClose && inCone) this.enter('close');
+      // into the braking run only once roughly on its heading (a conversion can end inside the cone, still turning)
+      if (r <= rClose && inCone && (aligned > 0.5 || r < 1500)) this.enter('close');
       else if (this.t > C.pursueMax) this.timeout(r, inCone);
     } else {
       // CLOSE / SLOT / CINE / the slot assist: hold the slot line
@@ -377,6 +380,8 @@ export class Intercept {
       // height: toward the carrot (2 s of flight ahead on the slot line)
       const L = clamp(2 * vM, 400, 1200);
       carrot(_ps, _fT, e, L, _k);
+      // far off its heading (after a break-off, a wide conversion): turn onto the carrot first, the sideways law after
+      if (aligned < 0.3 && this.phase !== 'cine') bank = this.bankTo(_k, C.kHdg, C.bankMax * DEG);
       gamma = clamp(Math.atan2(_k.y - _me.y, Math.max(50, Math.hypot(_k.x - _me.x, _k.z - _me.z))), -0.45, 0.45);
       // speed: the braking curve onto the slot (+ the sideways part), a lead on the speed error, a slow integral
       let vd = Math.hypot(sp + profileSpeed(e, aDec), ydd);
@@ -385,6 +390,7 @@ export class Intercept {
         brake = 1;
       }
       vd = clamp(vd, vFloor, top);
+      if (aligned < 0.3 && this.phase !== 'cine') vd = clamp(sp + C.convPlus, 1.4 * stall, C.convTopFrac * top); // turn tight first
       if (Math.abs(e) < 150 && Math.abs(vM - vd) < 25) this.vInt = clamp(this.vInt + (vd - vM) * dt * C.kInt, -25, 25);
       v = vd + C.kLead * (vd - vM) + this.vInt;
       if (e >= -60) brake = clamp((vM - vd - 15) / 40, 0, 1);

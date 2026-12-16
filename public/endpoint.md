@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 94 · 2026-12-16
+Endpoint version: 95 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1105,7 +1105,8 @@ Press **L** (pad: D-pad ←, phone: the SHOOT DOWN button on the right, or the m
 autopilot takes the stick:
 
 1. `pursue`: full afterburner when it is far (> 8 km), a wide **conversion turn** around to its tail when you start in
-   front of it (it never flies through the target: it passes ≈ 1.2 km to the side), lead pursuit once behind it.
+   front of it (it never flies through the target: head-on it breaks out sideways and passes 0.6–1.2 km off its nose),
+   lead pursuit once behind it; ahead of it flying its way, it slows down beside its line and lets it pass.
 2. `close`: on its six it **brakes hard** (speed brake out, engines rumbling down) along a braking curve and slides
    into the firing slot **250 m behind and 12 m above** it, matching its speed exactly.
 3. `slot`: inside the slot window (≤ 70 m off, ≤ 10 m/s, ≤ 8°) for 1 s →
@@ -1123,10 +1124,11 @@ SLOT", "SPLASH · … · KILL 3"); kills are counted and saved.
 - **From any plane or none**: in a civil plane L swaps you into a Viper on the spot first; from the car, on foot or as
   the hero (map card **✈ Shoot down**) you arrive in a Viper 4 km behind the target at its height, already closing.
 - **Take over**: any stick input over 30 % for 0.25 s turns the autopilot off ("AUTOPILOT OFF"); the target stays
-  designated, L resumes. L again = cancel. V = next plane (by angle from the view centre; while intercepting it
-  retargets). RAM / WATCH IT and SHOOT DOWN cancel each other (one autopilot at a time).
+  designated, L resumes. L again = cancel; while it flies you in, look at another plane (within 5° of the view centre,
+  the label shows "L → Jumbo 747") and L switches onto it. V = next plane (by angle from the view centre; while
+  intercepting it retargets). RAM / WATCH IT and SHOOT DOWN cancel each other (one autopilot at a time).
 - **Failures**: the target hit by something else → "TARGET DOWN"; it vanished → "TARGET LOST"; under 60 m above the
-  ground → "TOO LOW — RAM IT?"; a nuke on its way to it → "NUKE INBOUND" and WATCH IT takes over; terrain ahead → it
+  ground → "TOO LOW — RAM IT?" (a 💥 RAM IT button for 6 s); a nuke on its way to it → "NUKE INBOUND" and WATCH IT takes over; terrain ahead → it
   climbs first ("TERRAIN"); 180 s pursuing / 60 s closing → "COULDN'T CATCH IT" (within 700 m behind: the CINE anyway).
   A target slower than your jet (prop planes) gets a 400 m slot, flaps down and S-turns to stay behind it.
 
@@ -1616,6 +1618,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v95 · 2026-12-16:** SHOOT DOWN: the autopilot now finishes its turn onto the target's heading before the braking run (no more chasing the slot sideways after a wide conversion), and slows for tighter turns while lining up.
 
 - **v94 · 2026-12-16:** Collapses now rumble, thud floor by floor and boom when they hit the ground; shop windows and glass towers burst into shards; a falling tower smashes its neighbours' shop fronts; a nuke turns every building it reaches into smoking rubble with dust walls. Try: city blast tallest floor 3 power 40, or blast nuke.
 
