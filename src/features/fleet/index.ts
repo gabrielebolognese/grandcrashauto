@@ -19,11 +19,11 @@ let sys: FleetSystem | null = null;
 const playables = new Map<string, Playable>();
 const _vel = new THREE.Vector3();
 
-function spawnAt(defId: string, at: SpawnAt): ReturnType<FleetSystem['spawn']> {
+function spawnAt(defId: string, at: SpawnAt, wreck = false): ReturnType<FleetSystem['spawn']> {
   if (!sys) return null;
   const sky = at.how === 'sky';
   const scale = FLEET.spawnScale !== 1 ? FLEET.spawnScale : undefined;
-  const h = sys.spawn(defId, { position: at.position, yaw: at.yaw }, { velocity: at.velocity ? _vel.copy(at.velocity) : undefined, scale });
+  const h = sys.spawn(defId, { position: at.position, yaw: at.yaw }, { velocity: at.velocity ? _vel.copy(at.velocity) : undefined, scale, wreck: wreck || undefined });
   if (h && sky) h.body?.setAngvel({ x: (Math.random() - 0.5) * 1.4, y: (Math.random() - 0.5), z: (Math.random() - 0.5) * 1.4 }, true);
   return h;
 }
@@ -66,6 +66,11 @@ registerSpawnable({
   id: 'fleet.random', name: 'Random car', icon: '🎲', group: 'Cars', feature: 'fleet', cost: { bodies: 1, draws: 0 }, footprint: 3,
   spawn: (at) => spawnAt('random', at),
 });
+// V01-wrecks: a silent burnt-out shell (FleetSpawnOpts.wreck): charred, glass out, crumpled, smoking
+registerSpawnable({
+  id: 'fleet.wreck', name: 'Burnt-out wreck', icon: '🔥', group: 'Cars', feature: 'fleet', cost: { bodies: 1, draws: 0 }, footprint: 3,
+  spawn: (at) => spawnAt('random', at, true),
+});
 
 registerCodex({
   id: 'V01', title: 'Vehicle generator', category: 'Vehicles', feature: 'fleet',
@@ -90,8 +95,19 @@ registerCodex({
   tryIt: 'teleport downtown; fleet lineup',
 });
 
+registerCodex({
+  id: 'V01-wrecks', title: 'Burnt-out wrecks', category: 'Vehicles', feature: 'fleet',
+  pitch: 'The aftermath, on demand: charred shells with the glass gone, crumpled roofs, hoods blown off, tyres burnt flat, some on their roofs or sides, the freshest still smoking. Real bodies: ram them, or blast them across the street.',
+  controls: {
+    pc: 'Tab ▸ Chaos ▸ Vehicles ▸ Aftermath · Tab ▸ Spawn ▸ Cars ▸ Burnt-out wreck (U repeats)',
+    pad: 'GOD ▸ Chaos ▸ Vehicles ▸ Aftermath · GOD ▸ Spawn ▸ Cars ▸ Burnt-out wreck',
+    phone: '☰ ▸ Chaos ▸ Vehicles ▸ Aftermath · ☰ ▸ Spawn ▸ Cars ▸ Burnt-out wreck',
+  },
+  tryIt: 'teleport downtown; fleet wrecks 10; wait 3; damage blast ahead 40 r 8 power 10',
+});
+
 registerAgentCommand('fleet', (args, raw, ctx) => (sys ? fleetCommand(sys, args, raw, ctx) : 'error: fleet not created'),
-  'fleet list · fleet spawn <id|random> [xN] [ahead M | behind M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed V] · fleet rain [N] [id] · fleet drive <id> [scale S] (= become fleet.<id>) · fleet lineup (every vehicle in 3 rows facing the camera) · fleet siren [on|off] · fleet tow (tow truck: hook / unhook) · fleet spray [s] (water cannon at the crosshair) · fleet sprinkle (sprinkle bomb ahead) · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S',
+  'fleet list · fleet spawn <id|random> [xN] [ahead M | behind M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed V] [wreck [smoulder S]] · fleet rain [N] [id] [wreck] · fleet wrecks [N] [id] [ahead M] (the aftermath: burnt-out wrecks along the road) · fleet drive <id> [scale S] (= become fleet.<id>) · fleet lineup (every vehicle in 3 rows facing the camera) · fleet siren [on|off] · fleet tow (tow truck: hook / unhook) · fleet spray [s] (water cannon at the crosshair) · fleet sprinkle (sprinkle bomb ahead) · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S',
   { feature: 'fleet' });
 
 registerAgentState('fleet', () => (sys ? { ...sys.stats, ...sys.extraStats, spawnScale: FLEET.spawnScale, ...(sys.jobs?.stats ?? {}) } : null));
@@ -103,6 +119,10 @@ registerGodItem({
 registerGodItem({
   id: 'fleet.rain', tab: 'chaos', section: 'Vehicles', label: 'Rain 20 cars', icon: '🌧️', feature: 'fleet', kind: 'button',
   onPress: () => sys?.ctx.commands.exec('fleet rain 20'), command: 'fleet rain 20',
+});
+registerGodItem({
+  id: 'fleet.wrecks', tab: 'chaos', section: 'Vehicles', label: 'Aftermath: 8 burnt-out wrecks', icon: '🔥', feature: 'fleet', kind: 'button',
+  onPress: () => sys?.ctx.commands.exec('fleet wrecks 8'), command: 'fleet wrecks 8',
 });
 registerGodItem({
   id: 'fleet.lineup', tab: 'world', section: 'Vehicles', label: 'Line up every vehicle', icon: '🚘', feature: 'fleet', kind: 'button',

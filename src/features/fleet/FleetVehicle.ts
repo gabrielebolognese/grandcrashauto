@@ -579,6 +579,49 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.onDeathCb?.();
   }
 
+  /**
+   * Silent wreck (spawn option `wreck`, G03 'wreck stays'): dead from the first frame, fully charred, glass out, lights
+   * off, crumpled (roof, nose, a side, a rear corner), the hood and a few panels gone (hidden: nothing flies), tyres
+   * burnt flat. The D01 handle dies silently: no blast, no `damage.destroyed`, no specials, no impulse. `R` = the spawn's
+   * seeded random (same seed → same wreck).
+   */
+  makeWreck(R: () => number): void {
+    if (!this.alive || this.dead) return;
+    this.dead = true;
+    this.char = 1;
+    this.glass = 2;
+    this.lights = 0;
+    this.dp = this.def.hp;
+    const bt = this.batch;
+    bt.setState(this.slot, { char: 1, glass: 2, lights: 0 });
+    // crumpled (model space, unscaled; full = FLEET.dentMax deep)
+    const r = this.def.body;
+    const W = r.width, L = r.length, H = r.height;
+    const side = R() < 0.5 ? 1 : -1;
+    const full = FLEET.dentMax / Math.max(1e-4, FLEET.dentPerDp);
+    this.dent(_l.set((R() - 0.5) * 0.4 * W, H, (R() - 0.5) * 0.3 * L), full * (0.65 + 0.35 * R()));
+    this.dent(_l.set((R() - 0.5) * 0.6 * W, Math.max(0.35, r.noseH * 0.9), L * 0.5), full * (0.75 + 0.25 * R()));
+    this.dent(_l.set(side * W * 0.5, Math.max(0.4, (r.ground + r.noseH) * 0.5 + 0.25), (R() - 0.5) * 0.5 * L), full * (0.55 + 0.4 * R()));
+    this.dent(_l.set(-side * W * 0.35, Math.max(0.35, r.tailH * 0.9), -L * 0.5), full * (0.45 + 0.4 * R()));
+    // panels burnt / blown off (hidden, no flying copies): the hood mostly, sometimes the trunk, a door, a bumper
+    const pb = this.info.partBox;
+    for (const p of DETACHABLE) {
+      if (Number.isNaN(pb[p * 6])) continue;
+      const chance = p === PART.hood ? 0.7 : p === PART.trunk || p === PART.bumperF || p === PART.bumperR ? 0.3 : 0.18;
+      if (R() < chance) this.hideMask |= 1 << p;
+    }
+    bt.setHide(this.slot, this.hideMask);
+    // tyres burnt flat: the shell rests on its belly (dead = no suspension), the rims ride up into the arches
+    const lift = (r.ground + 0.06) * 0.6;
+    for (let i = 0; i < bt.nW; i++) bt.wh[(this.slot * bt.nW + i) * 3] = lift;
+    for (let i = 0; i < this.nCtl; i++) {
+      this.controller?.setWheelEngineForce(i, 0);
+      this.controller?.setWheelBrake(i, 0);
+    }
+    const d = this.destructible;
+    if (d && !d.dead) d.kill(undefined, { silent: true });
+  }
+
   /** D01 restore / fleet repair: like new. */
   repair(): void {
     this.dead = false;
@@ -593,6 +636,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     bt.setHide(this.slot, 0);
     bt.setState(this.slot, { char: 0, glass: 0 });
     bt.whHide[this.slot] = 0;
+    for (let i = 0; i < bt.nW; i++) bt.wh[(this.slot * bt.nW + i) * 3] = 0; // a wreck's flat tyres
     this.host.extinguish(this);
   }
 

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 243 · 2026-12-16
+Endpoint version: 244 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2821,7 +2821,10 @@ Ids come from `fleet list` (now: `sedan`, `taxi`, `hatch`, `wagon`, `suv`, `pick
 | `fleet ai cruise 20` | every spawned vehicle drives off at 20 m/s |
 | `fleet repair` · `fleet clear` | repair them all · remove them all |
 | `fleet scale 3` | default scale for the Spawn menu and Become (god menu ▸ World ▸ Vehicles slider) |
-| `fleet stats` | `defs, live, physics, instances, draws, frozen, parts, fires, tris`; also `gca.json().features.fleet` |
+| `fleet wrecks 8` | **the aftermath**: 8 burnt-out wrecks strewn along the road ahead in two staggered lanes, skewed, about a third on their roofs or sides, scorched ground under each, the nearest three still smoking (`fleet wrecks 12 bus ahead 30`, up to 24; god menu ▸ Chaos ▸ Vehicles ▸ Aftermath) |
+| `fleet spawn taxi wreck ahead 20` | any vehicle as a **silent burnt-out wreck**: fully charred, glass gone, roof and nose crumpled, hood (and sometimes a door, the trunk, a bumper) gone, tyres burnt flat, embers + a smoke column fading over 40 s (`smoulder 0` = cold, `smoulder 90`). No blast. Still a real body: ram it, blast it. `fleet spawn wreck x5` = random wrecks · `fleet rain 15 wreck` drops wrecks trailing smoke |
+| `spawn fleet.wreck x6 sky` | the same through the Spawn registry (Tab ▸ Spawn ▸ Cars ▸ Burnt-out wreck; U repeats) |
+| `fleet stats` | `defs, live, physics, instances, draws, frozen, parts, fires, tris, wrecks`; also `gca.json().features.fleet` |
 | `spawn fleet.random x20 sky` · `become fleet.taxi` | the same through the Spawn / Become registries (`fleet.<id>`) |
 
 Deep link: `?fleet=rain 20` runs that fleet command 1.5 s after you start driving.
@@ -2831,6 +2834,7 @@ are removed (160 max; the oldest go first).
 
 Scene (25 s, raining cars then a giant taxi): `teleport downtown; day; fleet rain 25; wait 4; fleet spawn taxi scale 4 ahead 20; wait 1; fleet drive taxi; gas 4`
 Scene (chain): `fleet spawn sedan x6 ahead 30; wait 2; damage blast ahead 30 r 6 power 8; slowmo 0.4 5`
+Scene (aftermath, 20 s, smoke columns at sunset, then the wrecks fly): `teleport downtown; sunset; fleet wrecks 10; wait 4; damage blast ahead 40 r 8 power 10; slowmo 0.4 4`
 
 ### V02 · 28 cars (fleet)
 
@@ -3428,6 +3432,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v244 · 2026-12-16:** Spawn silent burnt-out wrecks: charred, glass gone, crumpled, hood blown off, some on their roofs, the freshest still smoking. Try god menu ▸ Chaos ▸ Vehicles ▸ Aftermath (fleet wrecks 8), Spawn ▸ Cars ▸ Burnt-out wreck, or fleet spawn taxi wreck.
 
 - **v243 · 2026-12-16:** Drive a 12 m road spiralling 1–2 km up a titan's trunk into its canopy city (spiral go, or Places → Spiral Road), then park on the cargo lift and ride it to the crown (lift go; lift cut drops it). Titan verbs now live under 'titans' (titans fell nearest e).
 

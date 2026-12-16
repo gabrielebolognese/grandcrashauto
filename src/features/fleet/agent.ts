@@ -4,13 +4,14 @@ import { playerPose } from '../../game/coreCommands';
 import { G, groups } from '../../core/Physics';
 import { FLEET } from './config';
 import type { FleetSystem } from './FleetSystem';
+import type { FleetVehicle } from './FleetVehicle';
 import { setNextBecome } from './playable';
 import type { FleetSpawnOpts, FleetVehicleHandle } from './types';
 
 /**
  * V01 · `fleet` command (video maker): list · spawn <id|random> [xN] [ahead M | sky | at X Z] [scale S] [color #hex]
- * [ai cruise|parked|none] [speed V] · rain [N] [id] · drive <id> [scale S] [color #hex] · explode [all|N] · ai <mode>
- * [speed] · repair · clear · stats · scale S.
+ * [ai cruise|parked|none] [speed V] [wreck [smoulder S]] · rain [N] [id] [wreck] · wrecks [N] [id] [ahead M] · drive <id>
+ * [scale S] [color #hex] · explode [all|N] · ai <mode> [speed] · repair · clear · stats · scale S.
  */
 
 const num = (s: string | undefined) => (s === undefined ? NaN : parseFloat(s));
@@ -20,6 +21,12 @@ const _p = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _p2 = new THREE.Vector3();
 const _down = new THREE.Vector3(0, -1, 0);
+const UP = new THREE.Vector3(0, 1, 0);
+const FWD = new THREE.Vector3(0, 0, 1);
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+/** Words that make a spawn a silent burnt-out wreck. */
+const isWreckWord = (t: string) => t === 'wreck' || t === 'wrecked' || t === 'burnt';
 
 function groundAt(ctx: GameContext, x: number, z: number): number {
   try {
@@ -47,10 +54,11 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
   const sub = args[0] ?? 'list';
   if (sub === 'list' || sub === 'help') {
     return `fleet defs (${sys.defs.length}): ${sys.defs.map((d) => `${d.id} (${d.name}, ${d.cls})`).join(' · ')}\n` +
-      'fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed 20] · fleet rain [N] [id] · fleet drive <id> [scale S] · fleet lineup · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S';
+      'fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed 20] [wreck [smoulder S]] · fleet rain [N] [id] [wreck] · fleet wrecks [N] [id] [ahead M] · fleet drive <id> [scale S] · fleet lineup · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S';
   }
   if (sub === 'stats') return JSON.stringify({ ...sys.stats, ...sys.extraStats });
   if (sub === 'lineup') return lineup(sys, ctx);
+  if (sub === 'wrecks' || sub === 'aftermath') return wrecks(sys, args, ctx);
   if (sub === 'preview') {
     const id = args[1] ?? 'off';
     if (id === 'off' || id === 'none') {
@@ -108,7 +116,8 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
   }
   if (sub === 'rain') {
     const n = Math.max(1, Math.min(60, Number.isFinite(num(args[1])) ? num(args[1]) : 20));
-    const id = args.find((a, i) => i >= 1 && !/^\d/.test(a) && a !== 'scale') ?? 'random';
+    const id = args.find((a, i) => i >= 1 && !/^\d/.test(a) && a !== 'scale' && !isWreckWord(a)) ?? 'random';
+    const wreck = args.some(isWreckWord);
     const s = num(opt(args, 'scale'));
     const me = playerPose(ctx);
     _f.copy(me.forward);
@@ -121,18 +130,24 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
       const x = base.x + Math.cos(a) * r, z = base.z + Math.sin(a) * r;
       const g = groundAt(ctx, x, z);
       const y = Math.max(g, me.position.y) + FLEET.rainHeight * (0.75 + ((i * 7.31) % 1) * 0.6);
-      const h = sys.spawn(id, { position: { x, y, z }, yaw: Math.random() * Math.PI * 2 }, { velocity: _v.set(0, -6 - Math.random() * 4, 0), scale: Number.isFinite(s) ? s : undefined });
+      // wrecks: the first three trail smoke on the way down (pooled wreck fires)
+      const h = sys.spawn(id, { position: { x, y, z }, yaw: Math.random() * Math.PI * 2 }, { velocity: _v.set(0, -6 - Math.random() * 4, 0), scale: Number.isFinite(s) ? s : undefined, wreck: wreck || undefined, smoulder: wreck && ok >= 3 ? 0 : undefined });
       if (!h) continue;
       ok++;
       h.body?.setAngvel({ x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.5) * 1.2, z: (Math.random() - 0.5) * 1.6 }, true);
     }
-    return ok ? `raining ${ok} vehicles ${Math.round(FLEET.rainHeight)} m above ${Math.round(base.distanceTo(me.position))} m ahead` : 'error: nothing spawned';
+    return ok ? `raining ${ok} ${wreck ? 'burnt-out wrecks' : 'vehicles'} ${Math.round(FLEET.rainHeight)} m above ${Math.round(base.distanceTo(me.position))} m ahead` : 'error: nothing spawned';
   }
-  if (sub === 'spawn' || sys.def(sub) || sub === 'random') {
+  if (sub === 'spawn' || sys.def(sub) || sub === 'random' || isWreckWord(sub)) {
     const a = sub === 'spawn' ? args.slice(1) : args;
-    const id = a[0] ?? 'random';
+    const id = a[0] === undefined || isWreckWord(a[0]) ? 'random' : a[0];
     if (id !== 'random' && !sys.def(id)) return `error: unknown vehicle "${id}" — fleet list`;
     const o: FleetSpawnOpts = {};
+    if (a.some(isWreckWord)) {
+      o.wreck = true;
+      const sm = num(opt(a, 'smoulder') ?? opt(a, 'smolder'));
+      if (Number.isFinite(sm)) o.smoulder = Math.max(0, sm);
+    }
     const s = num(opt(a, 'scale'));
     if (Number.isFinite(s)) o.scale = THREE.MathUtils.clamp(s, 0.5, 4);
     else if (FLEET.spawnScale !== 1) o.scale = FLEET.spawnScale;
@@ -172,7 +187,7 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
       const h = sys.spawn(id, { position: { x, y, z }, yaw: me.yaw }, o);
       if (h) ok++;
     }
-    return ok ? `spawned ${ok}× ${def?.name ?? 'random vehicles'}${o.scale && o.scale !== 1 ? ` at scale ${o.scale}` : ''}` : 'error: could not spawn';
+    return ok ? `spawned ${ok}× ${o.wreck ? 'burnt-out ' : ''}${def?.name ?? 'random vehicles'}${o.scale && o.scale !== 1 ? ` at scale ${o.scale}` : ''}` : 'error: could not spawn';
   }
   return `error: unknown fleet command "${sub}" — fleet help`;
 }
@@ -211,6 +226,59 @@ function lineup(sys: FleetSystem, ctx: GameContext): string {
     }
   });
   return n ? `lineup: ${n} vehicles in ${rows} rows 36–68 m ahead, facing the camera (fleet clear removes them)` : 'error: nothing spawned';
+}
+
+/**
+ * V01-wrecks · `fleet wrecks [N] [id] [ahead M] [scale S]`: the aftermath. N silent burnt-out wrecks (default 8, ≤ 24)
+ * strewn along the road ahead in two staggered lanes: skewed, ~30 % on their roofs, ~15 % on their sides, scorched
+ * ground under each, the nearest three still smoking. Real bodies: blasts push them, `fleet repair` restores them.
+ */
+function wrecks(sys: FleetSystem, args: string[], ctx: GameContext): string {
+  const nArg = num(args[1]);
+  const n = Math.round(THREE.MathUtils.clamp(Number.isFinite(nArg) ? nArg : 8, 1, 24));
+  const id = args.find((t, i) => i >= 1 && !/^[\d.-]/.test(t) && t !== 'ahead' && t !== 'scale' && !!sys.def(t)) ?? 'random';
+  const ah = num(opt(args, 'ahead'));
+  const start = Number.isFinite(ah) ? Math.max(4, ah) : 16;
+  const sc = num(opt(args, 'scale'));
+  const scale = Number.isFinite(sc) ? THREE.MathUtils.clamp(sc, 0.5, 4) : FLEET.spawnScale !== 1 ? FLEET.spawnScale : undefined;
+  const s = scale ?? 1;
+  const me = playerPose(ctx);
+  _f.copy(me.forward);
+  _f.y = 0;
+  if (_f.lengthSq() < 1e-6) _f.set(0, 0, 1);
+  _f.normalize();
+  _r.set(-_f.z, 0, _f.x);
+  let ok = 0;
+  let flipped = 0;
+  let far = start;
+  for (let i = 0; i < n; i++) {
+    const lane = i % 2 ? 1 : -1;
+    const along = start + i * 7 * s + (Math.random() - 0.5) * 3 * s;
+    const across = lane * (2 + Math.random() * 1.8) * s;
+    const x = me.position.x + _f.x * along + _r.x * across;
+    const z = me.position.z + _f.z * along + _r.z * across;
+    const g = surfaceAt(ctx, x, z, me.position.y);
+    const yaw = me.yaw + (Math.random() - 0.5) * 1.5 + (Math.random() < 0.2 ? Math.PI : 0);
+    const h = sys.spawn(id, { position: { x, y: g, z }, yaw }, { wreck: true, smoulder: ok < 3 ? undefined : 0, ai: 'none', scale });
+    if (!h) continue;
+    ok++;
+    far = along;
+    ctx.fx.scorch?.(_p.set(x, g + 0.02, z), UP, (2.4 + Math.random() * 1.4) * s);
+    const roll = Math.random();
+    if (roll < 0.45) {
+      // on its roof (roll π about its own nose axis) or on a side (± π/2): dropped from just above its resting height
+      const v = h as FleetVehicle;
+      const b = v.def.body;
+      const onSide = roll >= 0.3;
+      _q.setFromAxisAngle(UP, yaw).multiply(_q2.setFromAxisAngle(FWD, onSide ? (Math.random() < 0.5 ? 0.5 : -0.5) * Math.PI : Math.PI));
+      _p.set(x, g + (onSide ? b.width * 0.5 : b.height) * v.scale + 0.15, z);
+      v.teleport(_p, _q);
+      flipped++;
+    }
+  }
+  return ok
+    ? `aftermath: ${ok} burnt-out wrecks ${Math.round(start)}–${Math.round(far)} m ahead (${flipped} on their roofs / sides, ${Math.min(3, ok)} still smoking; fleet repair restores them, fleet clear removes them)`
+    : 'error: nothing spawned';
 }
 
 /** The colour as typed (args are lowercased; '#ff7a6b' survives but keep the raw spelling). */

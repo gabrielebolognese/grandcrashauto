@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CarVisual, FireHandle, GameContext } from '../../game/contracts';
+import type { CarVisual, FireHandle, GameContext, TrailHandle } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { Pose } from '../../world/types';
 import { G, groups } from '../../core/Physics';
@@ -42,6 +42,11 @@ interface Fire {
   h: FireHandle;
   proxy: THREE.Object3D;
   t: number;
+  /** Seconds at the start (smoulder fade). */
+  t0: number;
+  /** A silent wreck's embers + smoke column (fades out, does not spread fire). */
+  smoulder: boolean;
+  trail: TrailHandle | null;
 }
 
 /** mulberry32 */
@@ -283,6 +288,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     const R = rng(seed);
     const def = defId === 'random' ? this.randomDef(R) : this.def(defId);
     if (!def) return null;
+    const wreck = !!o.wreck;
     // over the cap: the oldest goes (V03: never a pinned rig part)
     while (this.vehicles.length >= FLEET.maxSpawned) {
       const i = this.vehicles.findIndex((x) => !x.pinned);
@@ -298,7 +304,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     let quirks = 0;
     let faded = false;
     let dented = false;
-    if (!o.color && R() < FLEET.quirkChance) {
+    if (!o.color && !wreck && R() < FLEET.quirkChance) {
       const pick = R();
       if (pick < 0.2) quirks |= QUIRK.roofBox;
       else if (pick < 0.36) quirks |= QUIRK.surfboard;
@@ -335,11 +341,14 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
         v.awaitGround = true;
       }
     }
-    v.setAi(o.ai ?? 'parked', o.speed);
+    // a silent burnt-out wreck (G03 'wreck stays', `fleet wrecks`): dead, charred, no blast / death event / specials
+    if (wreck) v.makeWreck(R);
+    v.setAi(o.ai ?? (wreck ? 'none' : 'parked'), o.speed);
     if (o.ai === 'cruise') v.heading = pose.yaw;
     this.vehicles.push(v);
     this.spawnedTotal++;
-    this.jobs?.onSpawn(v);
+    if (wreck) this.smoulder(v, o.smoulder ?? FLEET.wreckSmoulder);
+    else this.jobs?.onSpawn(v);
     this.lastSpawn = { defId: def.id, o: { ...o, seed: undefined } };
     return v;
   }
@@ -468,10 +477,14 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     };
   }
 
-  get extraStats(): { frozen: number; parts: number; fires: number; tris: number; spawnedTotal: number } {
+  get extraStats(): { frozen: number; parts: number; fires: number; tris: number; spawnedTotal: number; wrecks: number } {
     let frozen = 0;
-    for (const v of this.vehicles) if (v.frozen) frozen++;
-    return { frozen, parts: this.parts.count, fires: this.fires.length, tris: this.renderer?.stats.tris ?? 0, spawnedTotal: this.spawnedTotal };
+    let wrecks = 0;
+    for (const v of this.vehicles) {
+      if (v.frozen) frozen++;
+      if (v.dead) wrecks++;
+    }
+    return { frozen, parts: this.parts.count, fires: this.fires.length, tris: this.renderer?.stats.tris ?? 0, spawnedTotal: this.spawnedTotal, wrecks };
   }
 
   // ─────────────────────────────── FleetHost ───────────────────────────────
@@ -497,7 +510,34 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     proxy.position.copy(v.position);
     this.ctx.engine.scene.add(proxy);
     const h = this.ctx.fx.attachFire(proxy, _v.set(0, v.colY * 0.9, 0), Math.max(0.8, v.scale) * (v.def.body.length > 6 ? 1.6 : 1));
-    this.fires.push({ v, h, proxy, t: FLEET.fireTime });
+    this.fires.push({ v, h, proxy, t: FLEET.fireTime, t0: FLEET.fireTime, smoulder: false, trail: null });
+  }
+
+  /**
+   * A silent wreck still smouldering: low embers in the engine bay and a smoke column that thins out over `s` game
+   * seconds (pooled with the wreck fires; never spreads fire). Without fx trails: a small fire for ≤ 12 s.
+   */
+  smoulder(v: FleetVehicle, s: number): void {
+    if (!(s > 0) || !v.alive || this.fires.some((f) => f.v === v)) return;
+    // ≤ 3 smoulders at once (the fx fire pool is shared with planes and real fires): the oldest one goes out
+    let n = 0;
+    for (const f of this.fires) if (f.smoulder) n++;
+    if (n >= 3) {
+      const i = this.fires.findIndex((f) => f.smoulder);
+      this.stopFire(this.fires[i]);
+      this.fires.splice(i, 1);
+    }
+    while (this.fires.length >= FLEET.maxFires) this.stopFire(this.fires.shift()!);
+    const proxy = new THREE.Object3D();
+    proxy.position.copy(v.position);
+    proxy.quaternion.copy(v.quaternion);
+    this.ctx.engine.scene.add(proxy);
+    const size = Math.max(0.8, v.scale) * (v.def.body.length > 6 ? 1.4 : 0.95);
+    _v.set(0, v.colY + 0.15 * v.scale, v.def.body.length * 0.22 * v.scale);
+    const trail = this.ctx.fx.attachTrail?.(proxy, _v, { fire: FLEET.wreckEmbers, smoke: FLEET.wreckSmoke, size }) ?? null;
+    const t = trail ? s : Math.min(12, s);
+    const h = trail ?? this.ctx.fx.attachFire(proxy, _v, size * 0.45);
+    this.fires.push({ v, h, proxy, t, t0: t, smoulder: true, trail });
   }
 
   /** V01 FleetHost: a spawned vehicle was destroyed (V02 specials: sprinkle bomb, dummies). */
@@ -519,9 +559,9 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     return n;
   }
 
-  /** Is this vehicle a burning wreck right now? */
+  /** Is this vehicle a burning wreck right now? (a smouldering one is not: it only smokes) */
   burning(v: FleetVehicle): boolean {
-    for (const f of this.fires) if (f.v === v) return true;
+    for (const f of this.fires) if (f.v === v && !f.smoulder) return true;
     return false;
   }
 
@@ -548,6 +588,11 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
       }
       f.proxy.position.copy(f.v.position);
       f.proxy.quaternion.copy(f.v.quaternion);
+      // smoulder: the embers die first, the smoke column thins out
+      if (f.trail) {
+        const k = f.t / Math.max(1e-3, f.t0);
+        f.trail.setIntensity(FLEET.wreckEmbers * k * k, FLEET.wreckSmoke * (0.25 + 0.75 * k));
+      }
     }
   }
 

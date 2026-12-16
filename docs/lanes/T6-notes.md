@@ -69,6 +69,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     override tracks wheels thrown by PlayerVehicle.explode), `playable.ts` (Become fleet.<id>), `agent.ts` (`fleet …`).
   - PlayerVehicle `spawnDef()` + `resolveParamsDef()` (tuning.ts; final drive solved from topKmh·√s), fields
     `defId` / `playable`; hooks: ControlManager.active (car → vehicle.playable), carPlayable.enter (despawn a fleet car).
+  - **Silent wrecks** (ask T2 · G03 'wreck stays'): `FleetSpawnOpts.wreck` (+ `smoulder` s, default
+    `FLEET.wreckSmoulder` 40) → `FleetVehicle.makeWreck(R)`: dead, char 1, glass 2, lights 0, 4 seeded dents, panels
+    hidden (hood 70 %), wheel dy lifted (flat tyres; dead = no suspension, the shell rests on its belly), D01 handle
+    `kill(undefined, { silent: true })` (NEW D01 option: deadList only, no onDestroyed / event / blast / stat). No quirks,
+    no `jobs.onSpawn`. `FleetSystem.smoulder()` = fx `attachTrail` embers + smoke fading over t0 (Fire.smoulder: never
+    spreads fire, ≤ 3 at once). Commands `fleet spawn <id> wreck [smoulder S]`, `fleet wreck x5`, `fleet rain 15 wreck`,
+    `fleet wrecks [N] [id] [ahead M]` (aftermath: 2 staggered lanes, 30 % roof / 15 % side via `teleport`, fx.scorch),
+    spawnable `fleet.wreck`, god item Chaos ▸ Vehicles ▸ Aftermath, Codex `V01-wrecks`, endpoint in `V01.md`.
 
 - **V02 · 28 cars** `src/features/fleet/defs/` (`common.ts` helpers: `ax`, `def()`, `autoDrag` = drag solved from topKmh so
   every def reaches its table speed; `cars.ts` 19 · `service.ts` 5 · `big.ts` 5). Registered FIRST in FleetSystem so they

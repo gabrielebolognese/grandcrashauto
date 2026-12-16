@@ -690,7 +690,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   }
 
   // ─────────────────────────────── death / restore ───────────────────────────────
-  killHandle(h: Destructible, hit: DamageHit | null): void {
+  killHandle(h: Destructible, hit: DamageHit | null, silent = false): void {
     if (h._dead || !h.registered) return;
     h._dead = true;
     if (h.hp > 0 || !Number.isFinite(h.hp)) h.hp = 0;
@@ -698,6 +698,8 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     h.seenAt = this.clock;
     h.deadIdx = this.deadList.length;
     this.deadList.push(h);
+    // silent (a wreck spawned already burnt): dead for hits / targets, restorable, but no death, event or blast
+    if (silent) return;
     this.stats.destroyed++;
     const spec = h.spec;
     try {

@@ -43,6 +43,10 @@ export const FLEET = defineFeatureConfig('fleet', {
   /** Burning wrecks (pooled fire handles). */
   maxFires: 6,
   fireTime: 22,
+  /** Silent wrecks (spawn option `wreck`): default smoulder seconds (embers + smoke column fading out), ember / smoke level. */
+  wreckSmoulder: 40,
+  wreckEmbers: 0.35,
+  wreckSmoke: 0.9,
   /** Rain: spawn height above the ground (m). */
   rainHeight: 55,
   /** Personality quirk chance per spawn. */

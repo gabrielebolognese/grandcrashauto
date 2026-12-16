@@ -67,7 +67,9 @@ export interface DestructibleHandle {
   /** Movers: ≤ 1×/frame, re-buckets only on cell change. LOCAL centre. */
   setPose(center: THREE.Vector3, yaw?: number): void;
   setBounds(r: number | THREE.Vector3): void; bindCollider(handle: number): void;
-  kill(hit?: DamageHit): void; restore(): void; unregister(): void;
+  /** `silent` (G03 wreck twins, pre-burnt fleet wrecks): dead at once with no onDestroyed, no `damage.destroyed`, no
+   *  secondary blast, not counted; still pushed by blasts, restored by restore() / restoreAll() / auto-restore. */
+  kill(hit?: DamageHit, o?: { silent?: boolean }): void; restore(): void; unregister(): void;
 }
 
 export interface IDamage extends GameSystem {

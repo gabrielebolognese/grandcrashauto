@@ -76,6 +76,15 @@ export interface SpecialHook {
 export interface FleetSpawnOpts {
   color?: string; seed?: number; scale?: number; ai?: 'parked' | 'cruise' | 'none';
   speed?: number; physics?: boolean; velocity?: THREE.Vector3;
+  /**
+   * A silent burnt-out wreck (G03 'wreck stays', `fleet wrecks`): dead from the first frame, fully charred, glass out,
+   * lights off, crumpled (4 dents), the hood and a few panels gone, tyres burnt flat. NO blast, no D01 death
+   * (`damage.destroyed`), no flying panels / wheels, no specials (sirens, dummies, sprinkles). Still a physics body:
+   * blasts push it, cars hit it; `fleet repair` / restoreAll bring it back like new.
+   */
+  wreck?: boolean;
+  /** With `wreck`: seconds of embers + a thinning smoke column (default CONFIG.features.fleet.wreckSmoulder, 0 = none). */
+  smoulder?: number;
 }
 
 export interface FleetVehicleHandle {

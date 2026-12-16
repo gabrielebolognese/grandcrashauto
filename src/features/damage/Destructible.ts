@@ -8,7 +8,7 @@ export interface HandleHost {
   readonly originZ: number;
   rehash(h: Destructible): void;
   bindCollider(h: Destructible, collider: number): void;
-  killHandle(h: Destructible, hit: DamageHit | null): void;
+  killHandle(h: Destructible, hit: DamageHit | null, silent?: boolean): void;
   restoreHandle(h: Destructible): void;
   unregisterHandle(h: Destructible): void;
 }
@@ -137,8 +137,8 @@ export class Destructible implements DestructibleHandle, HashItem {
     this.host.bindCollider(this, handle);
   }
 
-  kill(hit?: DamageHit): void {
-    this.host.killHandle(this, hit ?? null);
+  kill(hit?: DamageHit, o?: { silent?: boolean }): void {
+    this.host.killHandle(this, hit ?? null, !!o?.silent);
   }
 
   restore(): void {
