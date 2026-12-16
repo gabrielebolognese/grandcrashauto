@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 610 · 2026-12-17
+Endpoint version: 611 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8012,6 +8012,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v611 · 2026-12-17:** Planned: a Wrath brush that paints rifts, firewalls, lightning and meteors along your strokes; live picture-in-picture news feeds of off-screen disasters; time loops where you crash into your own past takes.
 
 - **v610 · 2026-12-17:** Water fights back: every splash is now classed small/big/huge/cataclysm with spray curtains, a 900 m column + spray dome for meteors and nukes on the sea, flying fish, steam and real ring waves rolling to the shore; planes skip on their belly. Try: splash cataclysm in lake, or skip car speed 45.
 

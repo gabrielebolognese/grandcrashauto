@@ -781,6 +781,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   deck stays on that surface. Middle / two-finger drag grabs the ground (it follows the pointer).
 
 ## Follow-ups
+- **INVENT (2026-12-17)**: specs `docs/part4/T2-N01.md` (Wrath brush: paint destruction powers along strokes / words, map
+  line actions), `T2-N02.md` (Live feeds: PiP news inset via scissor passes after engine.render, Multicam wall),
+  `T2-N03.md` (Time loops: takes replayed as on-rails kinematic past selves that turn physical when hit). Queued in that
+  order. Keys picked as free in every mode: Semicolon (wrath), Quote + Backslash (feeds), Comma (loops); Backquote =
+  debug panel, Period = agent 'run 1' (?agent only). Recheck BUILTIN / registerAction before binding.
 - **G06 left**: owners can add `setFrozen` / `setPose` / `setScale` / `bounds` / `scaled` / `rotated` / `object` to
   their SpawnHandles (types augmented in editor/Placed.ts; G04 crates / dumb cars / ramps are the reference): asked T6
   (V01 fleet cars) and T7 (X04 barrels) on 2026-12-16; D03 structures not asked. G04 crowds (`god.crowd*`, ambient
