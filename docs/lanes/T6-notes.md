@@ -554,6 +554,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `highways.roadHeightAt` near the focus, re-checked when `graphVersion` changes; the line dips to the road ±3.5 %,
     deck + crossbucks + blinking lamps + barrier arms, `rails.crossing`), `hud.ts` (+ css), `sfx.ts` (horn chord,
     rumble, clickety-clack, squeal, diesel), `agent.ts` (`train …`, `loopSpot`), `index.ts`. Endpoint `R03.md`.
+  - **R03-b** (v563 + this): `lines.ts` = LINE_DEFS (Lakeside Loop, **Express Line** dead-straight 13 km ABS (700,−4750)
+    → (13700,−5350), speedKmh 300, **Summit Railway** 12 km spiral on the Summit cone (`terrain/gen/geo features()`,
+    march at 3.8 % of cone height, r + 60 sin 8θ kinks), each with its own profile params); `DemoLineBuilder(def, …)`
+    handles open lines (clamped windows, bridges never in the first / last 2 points), RailSystem surveys them one after
+    another (`builders[]`). Open lines: `spawnTrain` fits the train between the ends, `Train.reverse()` (AI shuttle after
+    6 s at the buffer: cars reversed + flip toggled, a loco runs round to the new front; bodies rebuilt), `hitEnd` >
+    crashSpeed = derail off the end, AI look-ahead = max(900, v²/2a + 300). Ambient: one train per open line, the express
+    line only express at its line speed, the mountain freight/passenger/tank at 70–90. `train go [loop|express|summit]`,
+    `train express`, `train mountain [ride]` (runaway from the top), `train viaduct [line] [here] [empty]`; places
+    `rails.express` / `rails.summit`; god items Express 300 / Mountain runaway (watch / ride) / Viaduct collapse.
+  - `Viaducts.ts`: every `line.bridges` run → 30 m bays (3 points), chunks ≤ 24 bays; 2 InstancedMeshes (girders unit-z,
+    piers unit-height) for all lines, ABSOLUTE slot matrices compacted within farDist (group at −origin). Within 1.3 km
+    (≤ 10, one per second; let go > 1.9 km when intact) a chunk is a D03 `collapse.chain` (one deck piece per bay,
+    piers = interior points, maxSeg 46), our own deck (ground/gravel) + pier (building) cuboids bound per segment;
+    `covers()` makes ensureBed skip those points, `dropBedRange` removes old bed boxes. `onFall` (added to D03
+    ChainOpts) → hide the TrackMesh pieces (`hidePieces`), Track.broken on the span, `spanFalls` derails every train
+    with cars over it (`derailTrain(t, cause, minDyn)` so all of them go dynamic) and thaws frozen wreck cars on it.
+    D03 restore → `onRestore` un-hides / unbreaks. TrackMesh no longer draws bays.
+  - `Loose.ts`: containers off the flats are our own 8 t bodies (G.DEBRIS, CCD when fast, BodyInterpolator) drawn via
+    `WagonRenderer.container()` (cap 40 / phone 16, far ones go after 3 min, `physicsBudget.cleanup` clears).
+  - Trees: derailed dynamic cars > 5 m/s call `terrain.hitTrees` (car box, 5 Hz each, felled trees brake them a
+    little); running locos mow trees on the line (4 Hz, box 8 m ahead). Scatter.hitTrees loops every tree of the
+    chunks it touches: keep the rates low.
 
 ## Gotchas
 - Fleet hide masks live in a Float32 state: `-1 >>> 1` rounds to 2^31 and hides NOTHING in the shader (RigidRigs had
@@ -637,12 +660,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   stats` (how many viaducts / crossings the loop got), night (lit coach windows, lamps). Tune live in ?debug
   `CONFIG.features.rails` (arcade, derailK, couplerLife, groundFriction, cam). Watch: wagon pivot heights vs the rails
   (body bottoms at y 0.9–1.2, bogie wheels r 0.46 on y 0), embankment colours vs farmland, kinematic tail vs pile.
-- R03 ideas: D03 viaduct collapse (register each `line.bridges` run as `ctx.collapse.chain`, draw the deck through
-  `write`, bind the bridge bed colliders, derail the cars on a falling span), a straight high-speed line for the express
-  to really hit 300 km/h (+ a mountain line with real grades for gravity runaways), loose containers drawn with the
-  corrugated container mesh instead of D01 paint boxes, trees knocked over by derailed cars (`terrain.hitTrees`),
-  stations, R04 traffic stopping at `rails.crossing`, F11 Doppler horn (`rails.horn`), scenario `scripts/scenarios/
-  r03.mjs` (user rule: not written).
+- R03-b NEVER SEEN: first look `train viaduct; wait 1; cam orbit; wait 11` (girder / pier look, the span swinging,
+  wagons riding it down, D03 mode rigid vs kinematic), `train express; wait 24`, `train mountain ride; wait 60`,
+  `train stats` (viaduct counts per line: the Express Line may be mostly viaduct, the Summit line may have tall ones;
+  piers are drawn from the surveyed ground − 2 m). Watch: the spiral's real ground (other ridges around the Summit can
+  push the line up onto tall viaducts), the shuttle reversal (loco run-round), express braking for the buffer stop.
+- R03 ideas: stations, buffer-stop meshes at open line ends, R04 traffic stopping at `rails.crossing`, F11 Doppler horn
+  (`rails.horn`), switches joining the lines, tunnels (needs terrain carving from T3).
 - D05: NEVER SEEN ON SCREEN. The one smoke run (`--scenario idle --seconds 60 --params "fleet=burn wind 10;biome go
   forest car;wait 6;burn ahead 45 r 40;wait 12;burn whirl"`): boot clean, no page errors, no wildfire shader errors (its
   3 programs compile in the boot warm-up); SwiftShader was still inside the 13 km `biome go` teleport at the end, so no

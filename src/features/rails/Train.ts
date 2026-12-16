@@ -47,6 +47,8 @@ export class Car {
   spill = -1;
   /** Next allowed contact crush (s). */
   crushT = 0;
+  /** R03-b: next tree check (s). */
+  treeT = 0;
   /** Render pose (LOCAL) + bogie poses, written every frame. */
   readonly pos = new THREE.Vector3();
   readonly quat = new THREE.Quaternion();

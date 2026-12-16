@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 566 · 2026-12-16
+Endpoint version: 567 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4816,8 +4816,10 @@ drag, grade); safe curve speed `√(1.4·R)`, above **2.2×** that the train lea
   until the first tight curve throws it off.
 - **Derailment**: the front cars become physics bodies keeping their speed, joined by couplers that snap (70° or
   after 0.8–3 s); the loco digs in, the cars pile into it in a zigzag, roll down the embankment; tank wagons cook off
-  one after another (D01 secondary blasts r 35); containers tumble off as 8 t boxes and burst into crates; hard hits
-  crush what they land on. Slow-mo + director beat (`bigMoment` kind `derail`). Max 24 dynamic cars (phones 10); the
+  one after another (D01 secondary blasts r 35); the containers tumble off as real 8 t corrugated shipping containers
+  (bodies of their own: blasts and the next train shove them; ≤ 40, phones 16) and some burst into crates; hard hits
+  crush what they land on; sliding wagons mow down the trees in their way (and a running loco clears any tree that
+  stands on the line). Slow-mo + director beat (`bigMoment` kind `derail`). Max 24 dynamic cars (phones 10); the
   rest of a long train stops on the rails.
 
 **Drive a locomotive** (player mode `train`): Tab ▸ Become ▸ Other ▸ Locomotive (or `become rails.loco`, or
@@ -7540,6 +7542,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v567 · 2026-12-16:** Derailed container trains now throw real corrugated shipping containers (physics bodies you can shove and blast), and sliding wagons mow down trees; running locos clear trees on the line. Try: train spawn container cars 16 speed 110; train block 500.
 
 - **v566 · 2026-12-16:** God → Chaos → ☢ APOCALYPSE (or `apocalypse start 2 moonfall titles on`): 130 s of scripted end of the world — red sky and a black sun, walking lightning, meteor showers, tornadoes, falling planes, eruptions, three nukes on the horizon, a tsunami, then the moon cracks and a piece of it falls (finales: moonfall, sky crack, quiet).
 

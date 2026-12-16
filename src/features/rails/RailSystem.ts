@@ -21,6 +21,7 @@ import { RailSound, type RailSoundIn } from './sfx';
 import { newPoint, Track } from './Track';
 import { TrackMesh } from './TrackMesh';
 import { Viaducts, type ViaductHost } from './Viaducts';
+import { LooseContainers } from './Loose';
 import { Car, Train } from './Train';
 import type { ConsistKind, IRailsFeature, RailLine } from './types';
 import { WAGONS } from './wagonGeo';
@@ -72,6 +73,8 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
   private renderer: WagonRenderer | null = null;
   /** R03-b: viaducts that come down (D03). */
   viaducts: Viaducts | null = null;
+  /** R03-b: containers that came off their flats (real bodies, the corrugated mesh). */
+  private loose: LooseContainers | null = null;
   private trackMeshes: TrackMesh[] = [];
   private crossings: Crossings[] = [];
   private builders: DemoLineBuilder[] = [];
@@ -102,6 +105,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
     ctx.engine.scene.add(this.renderer.group);
     this.viaducts = new Viaducts(ctx, this);
     ctx.engine.scene.add(this.viaducts.group);
+    this.loose = new LooseContainers(ctx);
     try {
       warmMaterials(ctx, [{ material: railMaterial(), instanced: true, shadow: true, geometry: this.renderer.all[0].geometry }]);
     } catch {
@@ -248,6 +252,8 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
     this.crossings.length = 0;
     this.viaducts?.dispose();
     this.viaducts = null;
+    this.loose?.dispose();
+    this.loose = null;
     this.renderer?.dispose();
     this.renderer = null;
     this.sound.stop();
@@ -442,6 +448,11 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
         else if (t.track.isBroken(t.s) && t.v > 3) this.derailTrain(t, 'broken');
         else if (t.track.isBroken(t.s)) t.v = 0;
       }
+      if (t.hasBodies && !t.derailed && t.v > 5 && this.now >= t.loco.treeT) {
+        // a tree that grew on the line is mown down by the loco (4 Hz, the front car's box)
+        t.loco.treeT = this.now + 0.25;
+        this.mowTrees(t);
+      }
       if (t.hasBodies && !t.derailed) {
         t.scanT -= dt;
         if (t.scanT <= 0) {
@@ -471,6 +482,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
   }
 
   postStep(dt: number): void {
+    this.loose?.postStep(dt);
     for (const t of this.trains) {
       if (!t.derailed) continue;
       t.postStep(dt);
@@ -767,6 +779,11 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
         if (c.handle && !c.handle.dead) c.handle.kill();
         else this.blastAt(c, 16, 14);
       }
+      // derailed cars plough through the trees (terrain.hitTrees: they fall the way the car moves)
+      if (this.now >= c.treeT) {
+        c.treeT = this.now + 0.2;
+        this.hitTrees(c, b);
+      }
       // nothing falls through the world: below the ground → frozen on it
       const p = b.translation(_tv);
       let g = -1e9;
@@ -784,13 +801,54 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
     }
   }
 
+  /** The loco's box + 8 m ahead vs the trees at its speed. */
+  private mowTrees(t: Train): void {
+    const tr = this.ctx.terrain;
+    if (!tr?.hitTrees) return;
+    const c = t.loco, s = c.spec;
+    t.heading(_tv).multiplyScalar(t.v);
+    _p.set(0, s.h / 2, 4 * (c.flip ? -1 : 1)).applyQuaternion(c.quat).add(c.pos);
+    _l.set(s.w / 2 + 0.3, s.h / 2, s.len / 2 + 4);
+    try {
+      tr.hitTrees(_p, c.quat, _l, _tv);
+    } catch {
+      /* terrain busy */
+    }
+  }
+
+  /** A moving dynamic car vs the trees (its box): felled trees take a little of its momentum. */
+  private hitTrees(c: Car, b: RAPIER.RigidBody): void {
+    const tr = this.ctx.terrain;
+    if (!tr?.hitTrees) return;
+    const lv = b.linvel(_w);
+    const sp2 = lv.x * lv.x + lv.y * lv.y + lv.z * lv.z;
+    if (sp2 < 25) return;
+    const s = c.spec;
+    _p.set(0, s.h / 2, 0).applyQuaternion(c.quat).add(c.pos);
+    _tv.set(lv.x, lv.y, lv.z);
+    _l.set(s.w / 2 + 0.4, s.h / 2, s.len / 2 + 0.6);
+    let hit = 0;
+    try {
+      hit = tr.hitTrees(_p, c.quat, _l, _tv);
+    } catch {
+      return;
+    }
+    if (hit > 0) {
+      const k = Math.min(0.12, 0.03 * hit);
+      b.applyImpulse({ x: -lv.x * c.mass * k, y: 0, z: -lv.z * c.mass * k }, true);
+    }
+  }
+
   private freeze(c: Car): void {
     if (!c.body || c.frozen) return;
     c.body.setBodyType(RAPIER.RigidBodyType.Fixed, false);
     c.frozen = true;
   }
 
-  /** The containers come off as 8 t D01 debris boxes; `dice` (a fast derail): thrown sideways, spinning, some burst. */
+  /**
+   * The containers come off as real 8 t bodies drawn with the corrugated container mesh (LooseContainers); `dice` (a
+   * fast derail): thrown sideways, spinning, some burst into a spill of crates.
+   */
   private freeContainers(t: Train, c: Car, dice = false): void {
     const dmg = this.ctx.damage;
     const b = c.body;
@@ -799,22 +857,24 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
     const lv = b.linvel(_w);
     const sp2 = lv.x * lv.x + lv.z * lv.z;
     const burst = dice || sp2 > 18 * 18;
+    const lx = lv.x, ly = lv.y, lz = lv.z;
     for (let k = 0; k < c.containers; k++) {
       _p.set(0, 1.52 + C.h / 2, k === 0 ? 3.12 : -3.12).applyQuaternion(c.quat).add(c.pos);
-      if (dmg) {
-        const side = t.rng.next() < 0.5 ? -1 : 1;
-        const kick = dice ? 3 + t.rng.next() * 5 : 1.5;
-        _l.set(side, 0, 0).applyQuaternion(c.quat);
-        _v.set(lv.x + _l.x * kick, lv.y + (dice ? 2.5 + t.rng.next() * 3.5 : 1.5), lv.z + _l.z * kick);
-        const spin = dice ? 5 : 2;
+      const side = t.rng.next() < 0.5 ? -1 : 1;
+      const kick = dice ? 3 + t.rng.next() * 5 : 1.5;
+      _l.set(side, 0, 0).applyQuaternion(c.quat);
+      _v.set(lx + _l.x * kick, ly + (dice ? 2.5 + t.rng.next() * 3.5 : 1.5), lz + _l.z * kick);
+      const spin = dice ? 5 : 2;
+      _f.set((t.rng.next() - 0.5) * spin, (t.rng.next() - 0.5) * spin, (t.rng.next() - 0.5) * spin * 1.4);
+      if (this.loose) this.loose.spawn(_p, c.quat, _v, _f, c.cColors[k], c.char * 0.8);
+      else if (dmg) {
         dmg.debris.spawn({
-          position: _p, quaternion: c.quat, half: _l.set(C.w / 2, C.h / 2, C.len / 2), shape: 'box', look: 'paint',
-          color: c.cColors[k].getHex(), velocity: _v, mass: C.mass * 1000, life: 45,
-          angular: _f.set((t.rng.next() - 0.5) * spin, (t.rng.next() - 0.5) * spin, (t.rng.next() - 0.5) * spin * 1.4),
+          position: _p, quaternion: c.quat, half: _tv.set(C.w / 2, C.h / 2, C.len / 2), shape: 'box', look: 'paint',
+          color: c.cColors[k].getHex(), velocity: _v, mass: C.mass * 1000, life: 45, angular: _f,
         });
-        // burst open: a spill of crates
-        if (burst && t.rng.next() < 0.45) dmg.debris.burst(_p, { count: 10, size: 0.55, look: 'wood', velocity: _v, speed: 5 });
       }
+      // burst open: a spill of crates
+      if (dmg && burst && t.rng.next() < 0.45) dmg.debris.burst(_p, { count: 10, size: 0.55, look: 'wood', velocity: _v, speed: 5 });
     }
     c.containers = 0;
     t.containerColliders(c);
@@ -1209,6 +1269,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
         if (dm < 300) this.sparks(t, dt);
       }
     }
+    this.loose?.render(r, alpha);
     r.end();
     this.stats.trains = this.trains.length;
     this.stats.cars = cars;
