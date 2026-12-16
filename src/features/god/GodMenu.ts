@@ -15,7 +15,7 @@ import { becomeCards } from './tabs/become';
 import { chaosBadge, chaosLive } from './tabs/chaos';
 import { codexCards } from './tabs/codex';
 import { itemCards } from './tabs/items';
-import { spawnCards } from './tabs/spawn';
+import { spawnBadge, spawnCards, spawnLive } from './tabs/spawn';
 import { coordCard, teleportCards } from './tabs/teleport';
 
 const OWNER = 'god';
@@ -239,6 +239,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
 
   /** Live content a tab shows besides the registries (G14: the saved bookmarks on the Teleport tab). */
   private extraVersion(tab: TabId): number {
+    if (tab === 'spawn') return this.ctx.features.spawn?.version ?? 0; // G04: the Again / Clear cards follow the log
     return tab === 'teleport' ? this.ctx.features.bookmarks?.version ?? 0 : 0;
   }
 
@@ -354,7 +355,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
 
   /** Step an option set's chip (pad LT / RT): the chips and the detail strip follow, a toast says which. */
   cycleOpt(key: string, d: number): void {
-    let set: { chips: { value: string; label: string }[] } | undefined;
+    let set: { label: string; chips: { value: string; label: string }[] } | undefined;
     for (const sets of Object.values(OPTIONS)) for (const o of sets ?? []) if (o.key === key) set = o;
     if (!set || !set.chips.length) return;
     const n = set.chips.length;
@@ -366,7 +367,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
       v.syncChips();
       if (v.selected) v.refreshCmd(v.selected);
     }
-    this.ctx.events.emit('toast', { text: `Arrive: ${next.label}`, ms: 800 });
+    this.ctx.events.emit('toast', { text: `${set.label}: ${next.label}`, ms: 800 });
   }
 
   /** SURPRISE ME (first card of every tab): the seed of the next roll is shown in its command. */
@@ -751,6 +752,10 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     if ((lt || rt) && (this.tab === 'teleport' || v.focusedCard()?.tab === 'teleport')) {
       any = true;
       this.cycleOpt('tpAlt', rt ? 1 : -1);
+    } else if ((lt || rt) && (this.tab === 'spawn' || v.focusedCard()?.tab === 'spawn')) {
+      // G04: LT / RT step the count (×1 · ×5 · ×10 · ×25)
+      any = true;
+      this.cycleOpt('spCount', rt ? 1 : -1);
     }
     if (edge(9)) {
       this.close();
@@ -797,7 +802,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
 
   tabLive(tab: TabId): TabLive | null {
     try {
-      return tab === 'chaos' ? chaosLive(this.ctx) : null;
+      return tab === 'chaos' ? chaosLive(this.ctx) : tab === 'spawn' ? spawnLive(this.ctx) : null;
     } catch {
       return null;
     }
@@ -814,7 +819,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
 
   tabBadge(tab: TabId): string {
     try {
-      return tab === 'chaos' ? chaosBadge(this.ctx) : '';
+      return tab === 'chaos' ? chaosBadge(this.ctx) : tab === 'spawn' ? spawnBadge(this.ctx) : '';
     } catch {
       return '';
     }

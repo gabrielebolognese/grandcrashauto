@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 231 · 2026-12-16
+Endpoint version: 232 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1488,7 +1488,8 @@ it and slides in eight tabs: **Teleport, Become, Spawn, Weapons, World, Time & W
 big, colourful and does its thing in one tap; the menu closes so you see it happen. Each tab has a Recent row (last 8)
 and a ★ Favourites row (saved), then the groups in a stable order (group, then name). The detail strip (desktop: right
 side, phone: bottom bar) shows the options of the selected card (Teleport: arrival height Auto · Ground · 500 m · 3 km
-· 10 km; Become: Here · 500 m · 3 km · 10 km; Spawn: ×1 · ×5 · ×10 · ×25, in front · 150 m · from the sky) and **the
+· 10 km; Become: Here · 500 m · 3 km · 10 km; Spawn (G04, a chip bar on top of the tab): ×1 · ×5 · ×10 · ×25, Auto ·
+Line · Grid · Ring · Scatter, In front · Crosshair · Map · Sky, Still · Moving · ▶ At me) and **the
 exact gca command the card runs**, in mono, for filming. Search runs across all tabs at once ("jumbo" lists Become,
 Spawn and Codex matches together). A Codex card opens its page (pitch, controls for PC / pad / phone with your device
 first, TRY IT). Empty tabs say "Coming soon" with the feature IDs that will fill them. Weapons / World / Time & Weather
@@ -1528,7 +1529,8 @@ world crawls; World → God menu has "Freeze the world while this menu is open" 
 open, 1 after closing).
 
 What the cards run (all plain gca commands you can also send yourself): Teleport `map go <place id> [ground | 500 |
-3000 | 10000]`, Become `become <id> [agl N]`, Spawn `spawn <id> [xN] [ahead 150 | sky]`, Codex `try <id>`.
+3000 | 10000]`, Become `become <id> [agl N]`, Spawn `spawn <id> [xN] [line|grid|ring|scatter] [crosshair | map | sky]
+[moving [toward]]` (G04), Codex `try <id>`.
 
 Filmable scene (the menu itself, then the jump it promises):
 `rec off; god open become; wait 1.5; god close; become plane.jumbo agl 3000; wait 6`
@@ -1697,6 +1699,59 @@ skydive · drop). Event `become.swapped {from, to, rule, agl}`.
 - Crippled corkscrew: `become plane.jumbo agl 2500; wait 2; engine 1; wait 1; engine 2; wait 2; become foot; wait 1;
   ghost watch; wait 30`.
 - The quick list on screen: `become quick open; wait 1` (screenshot), `become quick close`.
+
+### G04 · Spawn anything
+
+Drop anything registered (cars, trucks, sky planes, people, explosives, meteors, lightning… and the G04 toys below)
+**in front of you, on the crosshair, on a map point, at absolute coordinates or out of the sky**; one, five, ten or
+twenty-five at a time (any count up to the cap), **in a line, a grid, a ring or scattered**, standing still or
+**already driving at you (ONCOMING)**. Everything spawned is physical and destructible (each owner registers real
+objects; D01 damage). Reset (R) never clears spawned things: `despawn all` does (send it between takes).
+
+God menu: Tab → **Spawn**: a chip bar on top (count ×1 · ×5 · ×10 · ×25, shape, where, motion), then tap a card; a
+"Spawned" group has **↻ Again** and **Clear spawned**; the banner shows `alive / cap`. **U** (pad View + X, phone
+↻ AGAIN chip for 20 s after a spawn) repeats the last spawn at the screen centre.
+
+| Command | Effect |
+|---|---|
+| `spawn <id or name> [xN]` | `spawn god.crate-stack`, `spawn car x10`, `spawn truck.tanker x25 ring`, `spawn fuel tanker x5` (ids, kind words like car / truck / tanker / plane / crate / crowd, or names) |
+| `… line \| grid \| ring \| scatter` | formation (default: grid, scatter for sky). Line = along your heading (a wall across it when ONCOMING); grid = √n columns; **ring = around YOU** (in front, no distance) or around the target; scatter = seeded, 30 m+ disc. Spacing = footprint × 2.2 |
+| `… ahead M` | in front (default 25–60 m by size; the formation never lands on you) |
+| `… crosshair` | where the screen centre points (ray 2 km, terrain-marched beyond the streamed colliders; 40 m ahead when you aim at the sky) |
+| `… at X Z` | ABSOLUTE coordinates (G14 bookmark lines use it) |
+| `… map` | opens the map in pick mode: tap a spot (Esc cancels); the video maker should use `at X Z` |
+| `… sky [H]` | rains them from **80–160 m** above the target (random spin, a glowing **INCOMING ring** under each one + a falling whistle); `sky 300` = a 300–600 m drop. Sky planes come in at your height when you fly |
+| `… moving` | they start at 100 km/h along the heading (cars keep driving) |
+| `… moving toward` (or `toward`) | **ONCOMING**: 150 m ahead (planes 900 m), facing you, at 100 km/h: a wall of cars, a grid of trucks, crates sliding at you; with `ring` everything closes in on you from all sides |
+| `… speed V [kmh]` · `yaw D` · `seed S` · `quiet` | speed (m/s or km/h), facing (deg, 0 = +Z), scatter seed, no toast |
+| `spawn again` | the last spawn again at the crosshair (= U) |
+| `spawnables [group]` | every id by group |
+| `spawned` | what is alive (newest first, distance, absolute position), the cap and the active physics bodies |
+| `despawn all \| N \| <id>` | clear everything / the N newest / every one of an id |
+
+**Cap**: at most 32 spawned things alive on desktop medium (16 low, 80 high; phones × 0.75): a spawn that would pass
+it removes the oldest first (toast "Made room…"). A spawn whose bodies would push the active physics bodies past the
+budget is **trimmed** (toast "Trimmed to 12 to stay smooth"); the report line says it too. Heavy batches stream in
+over a few frames ("spawning 25× …, the rest over the next frames").
+
+G04 toys (ids under `god.*`):
+- `god.crate`, `god.crate-stack` (a 10 m pyramid wall of 15), real boxes in one instanced draw: hard hits **splinter**
+  them into planks (a car at 100 km/h shatters a few and sends the rest flying; a sky drop lands as a shower of
+  splinters).
+- `god.crate-tnt` / `god.tnt-stack`: red TNT crates that **go off on a hard knock** and chain into each other (D01).
+- `god.dumb-car.coupe|muscle|hatch|suv`: driverless cars on one box body: they dent where hit, the glass cracks then
+  shatters, at 0 hp they blow up and burn as charred wrecks.
+- `god.ramp` (14 m kicker) and `god.ramp.mega` (36 m launch ramp), low lip toward you; blast one and it goes in planks.
+- `god.crowd` (25), `god.crowd.small` (10), `god.crowd.big` (40): a crowd standing around.
+
+`gca.json().features.spawn` = `{ alive, cap, logged, crates, tnt, broken, dumbCars, ramps, markers, queued, trims,
+evictions, last, againS }`. Events: `spawn.spawned {id, count, position, sky, batch}`, `spawn.cleared {count}`.
+
+Filmable scenes:
+- Crate wall: `despawn all; spawn god.crate-stack ahead 45; spawn god.ramp ahead 20; gas 5`
+- ONCOMING: `despawn all; spawn car x10 line moving toward; wait 5`
+- Ring of fire: `teleport biome salt-flats; spawn truck.tanker x25 ring; wait 1; explode`
+- Crate rain: `spawn god.crate x25 sky; wait 5` · TNT chain: `spawn god.tnt-stack ahead 40; wait 1; gas 4`
 
 ### G14 · Bookmarks & share links
 
@@ -3315,6 +3370,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v232 · 2026-12-16:** Tab → Spawn now has chips for count (×1–×25), shape (line · grid · ring · scatter), where (in front · crosshair · map · sky) and motion (▶ At me = a wall of cars driving straight at you). New toys: crate stacks that splinter, TNT crates that chain-explode, kicker and mega ramps, dumb cars. U (pad View+X, phone ↻ AGAIN) repeats the last spawn at the crosshair; try spawn god.tnt-stack ahead 40.
 
 - **v231 · 2026-12-16:** D03: spawn a 180 m viaduct with parked cars (Spawn ▸ Structures ▸ Viaduct, or 'collapse spawn bridge ahead 70'), then 'collapse topple bridge' (or any weapon on a pier): both spans on that pier swing down about their other pier and slam into the ground, cars riding them down.
 

@@ -212,7 +212,7 @@ export class GodView {
       const live = host.tabLive(host.tab);
       if (live) frag.append(this.liveBanner(live, host.tab));
       // G02: the arrival / as chips on top of the Teleport tab (pick them first, then tap a place)
-      if (TOOLBAR_TABS.has(host.tab)) frag.append(h('div', { class: 'gm-tools' }, ...(OPTIONS[host.tab] ?? []).map((o) => this.optRow(o.key, o.label, o.chips))));
+      if (TOOLBAR_TABS.has(host.tab)) frag.append(h('div', { class: `gm-tools gm-tools-${host.tab}` }, ...(OPTIONS[host.tab] ?? []).map((o) => this.optRow(o.key, o.label, o.chips))));
       const cards = host.cards(host.tab);
       const first = [host.surpriseCard(), ...host.recents(host.tab)];
       frag.append(this.row(first.length > 1 ? 'Recent' : '', first, 'gm-first'));
@@ -339,7 +339,8 @@ export class GodView {
       h('div', { class: 'gd-top' }, h('span', { class: 'gd-ic', text: c.icon }), h('div', { class: 'gd-tt' }, h('div', { class: 'gd-nm', text: c.name }), h('div', { class: 'gd-sub', text: `${tabDef(c.tab).label} · ${c.group}` })), favBtn),
       c.detail || c.hint ? h('p', { class: 'gd-txt', text: c.detail || c.hint }) : null,
       c.at ? this.compass(c.at.ax, c.at.az) : null,
-      ...(c.kind === 'go' && opts.length ? opts.map((o) => this.optRow(o.key, o.label, o.chips)) : []),
+      // (phones: a tab with a chip toolbar keeps its chips there only: the bottom bar stays one line)
+      ...(c.kind === 'go' && opts.length && !(this.phone && TOOLBAR_TABS.has(c.tab)) ? opts.map((o) => this.optRow(o.key, o.label, o.chips)) : []),
       cmd ? h('div', { class: 'gd-cmd', title: 'The gca command (video maker)' }, h('code', { text: cmd }), h('button', { class: 'gd-copy', type: 'button', title: 'Copy', text: '⧉', onClick: () => copy(cmd) })) : null,
       extras,
       go ? h('button', { class: `gd-go${c.kind === 'surprise' ? ' coral' : ''}`, type: 'button', onClick: () => this.host.activate(c) }, h('span', { text: label }), h('b', { text: '▸' })) : null,
@@ -672,7 +673,7 @@ export class GodView {
     const dev = this.host.lastDevice;
     let t = '';
     if (this.phone) t = 'Tap = do it · long-press = options · ✕ or tap outside to close';
-    else if (dev === 'gamepad' || this.padFocus) t = `D-pad / stick move · A go · B back · LB / RB tabs · Y ★ favourite${this.host.tab === 'teleport' ? ' · LT / RT arrival height' : ''} · right stick scrolls · View closes`;
+    else if (dev === 'gamepad' || this.padFocus) t = `D-pad / stick move · A go · B back · LB / RB tabs · Y ★ favourite${this.host.tab === 'teleport' ? ' · LT / RT arrival height' : this.host.tab === 'spawn' ? ' · LT / RT count' : ''} · right stick scrolls · View closes`;
     else t = 'Type to search · ↑↓←→ / WASD move · Enter go · Q / E or 1–8 tabs · F ★ · Backspace back · Tab / Esc close';
     if (this.hints.textContent !== t) this.hints.textContent = t;
   }

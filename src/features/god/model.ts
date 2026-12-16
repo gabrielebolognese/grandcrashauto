@@ -27,8 +27,8 @@ export const TABS: readonly TabDef[] = [
 ];
 
 export const tabDef = (id: TabId): TabDef => TABS.find((t) => t.id === id) ?? TABS[0];
-/** G02: tabs whose option chips also sit on top of the tab (pick the arrival first, then tap a place). */
-export const TOOLBAR_TABS: ReadonlySet<TabId> = new Set<TabId>(['teleport']);
+/** G02 / G04: tabs whose option chips also sit on top of the tab (pick the arrival / the count first, then tap a card). */
+export const TOOLBAR_TABS: ReadonlySet<TabId> = new Set<TabId>(['teleport', 'spawn']);
 export const isTab = (s: string): s is TabId => TABS.some((t) => t.id === s);
 
 /** go = one tap does it · toggle / slider / choice = GodItems · codex = opens the page · surprise = SURPRISE ME. */
@@ -112,9 +112,18 @@ export const OPTIONS: Partial<Record<TabId, OptionSet[]>> = {
       chips: [{ value: 'here', label: 'Here' }, { value: '500', label: '500 m' }, { value: '3000', label: '3 km' }, { value: '10000', label: '10 km' }],
     },
   ],
+  // G04: count · formation · placement · motion (the card's command shows the result: spawn car x10 ring moving toward)
   spawn: [
     { key: 'spCount', label: 'Count', def: '1', chips: [{ value: '1', label: '×1' }, { value: '5', label: '×5' }, { value: '10', label: '×10' }, { value: '25', label: '×25' }] },
-    { key: 'spWhere', label: 'Where', def: 'front', chips: [{ value: 'front', label: 'In front' }, { value: 'far', label: '150 m' }, { value: 'sky', label: 'From the sky' }] },
+    {
+      key: 'spForm', label: 'Shape', def: 'auto',
+      chips: [{ value: 'auto', label: 'Auto' }, { value: 'line', label: '┃ Line' }, { value: 'grid', label: '▦ Grid' }, { value: 'ring', label: '◯ Ring' }, { value: 'scatter', label: '⁘ Scatter' }],
+    },
+    {
+      key: 'spWhere', label: 'Where', def: 'front',
+      chips: [{ value: 'front', label: 'In front' }, { value: 'crosshair', label: '⌖ Crosshair' }, { value: 'map', label: '🗺 Map' }, { value: 'sky', label: '☁ Sky' }],
+    },
+    { key: 'spMove', label: 'Motion', def: 'still', chips: [{ value: 'still', label: 'Still' }, { value: 'moving', label: 'Moving' }, { value: 'toward', label: '▶ At me' }] },
   ],
 };
 

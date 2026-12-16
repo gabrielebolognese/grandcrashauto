@@ -237,6 +237,28 @@
 .feat-god.gm-phone .gm-tools .gd-chip {
   min-height: 34px;
 }
+/* G04: the Spawn tab's four chip sets (count · shape · where · motion): on phones ONE row that swipes sideways */
+.feat-god.gm-phone .gm-tools-spawn {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  gap: 4px 14px;
+}
+.feat-god.gm-phone .gm-tools-spawn::-webkit-scrollbar {
+  display: none;
+}
+.feat-god.gm-phone .gm-tools-spawn .gd-opt {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+.feat-god.gm-phone .gm-tools-spawn .gd-chip {
+  white-space: nowrap;
+}
+.feat-god.gm-phone .gm-tools-spawn .gd-opt + .gd-opt {
+  padding-left: 14px;
+  border-left: 1.5px solid rgba(34, 48, 77, 0.08);
+}
 /* live banner on top of a tab (Chaos: level, next event, what is running) */
 .feat-god .gm-live {
   position: relative;
