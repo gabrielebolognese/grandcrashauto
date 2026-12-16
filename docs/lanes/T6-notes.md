@@ -376,6 +376,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Turret blow-off (`TurretBlow.ts`): real 12 t body + fire trail; turret = a part via `fv.onHitCb` (600 dp);
     `FleetVehicle.afterRepairCb` (NEW) re-hides parts after a D01 restore; loose turrets ≤ 4 / 120 s.
   - Ram: 'contact' events of the machine's colliders vs building / prop above 4 m/s → D01 impact speed × √t.
+  - Big trucks' V = the fleet's special hook of the driven def (`specials.ts`, `def.special` 'heavy.miner' /
+    'heavy.behemoth', registered in HeavySystem.init): MinerBed (DUMP: bed + rock load (PART.trunk) as a show-only
+    slot tipping about the rear hinge, 70 D01 stone debris + crush behind + rubble heap, `carReset` reloads) and
+    BehemothJump (13 m/s up, 3 s recharge → the landing quake). `machine dump|jump` taps `fleet.special`.
+  - Big tyres: `Crush.sweep` searches each tyre's volume 10×/s (a raycast wheel is one thin line).
+  - Switching machine → machine / behemoth: `exit()` remembers the parked one, `clearSpot` despawns it if the next
+    spawns on top (same kind = climb back in). Spawned machines capped (HEAVY.maxSpawned 4, phone / low 2).
+  - Extras of mine: engine drone + track clatter (`MachineSound`, stops in pause via uiUpdate), the orange gun
+    reticle while the turret lags, R on a wreck brings the new machine 25 m further on.
   - Hooks: `src/agent/Agent.ts` (T1, marked T6 hook (V04)): gas / brake / steer holds drive the generic block.
     PlayerVehicle: `raycast` getter; rigLength / rigHeight of gen vehicles = max(first box, def body × scale)
     (`GenPhysicsDef.body`): the chase cam was INSIDE the miner's bed.
