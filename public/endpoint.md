@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 541 · 2026-12-16
+Endpoint version: 542 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1469,6 +1469,30 @@ earlier with any movement key.
   the pile freezes at the top of its arc, hangs there, then rains down.
 - Dome of people (14 s): `ragdoll here 60 40; wait 1; blast nuke ahead 400`: sixty people blown outward in a
   dome at up to ~70 m/s, then raining down around the camera.
+
+### C04 · Crowds 2.0 (thousands of people, panic waves)
+
+The city is **busy**: window shoppers and chatting groups line every shop front, plazas pack with clusters and street
+audiences, the beach concert is full. Up to **4000 static people** on desktop (1200 on phones, + the concert's own
+crowd), drawn in 3 levels of detail: the far ones (beyond ~120 m, 80 m on Low) are 48-triangle "sticks" that still
+animate, so a city seen from a plane or from the hero's altitude is full of tiny moving people.
+
+**Panic rolls out as a wave.** Any explosion (or `people panic`) starts a ring at **6 m/s** from the centre: people
+within 2.2 × its radius bolt when the ring reaches them, nearest first. Then **contagion**: anyone who sees a runner
+(walkers within 8 m, whole crowds within ~24 m) runs 0.3–0.8 s later, street after street, out to 250 m past the
+ring. Runners always flee away from the blast and bend around buildings; the near ones (≤ 70 m from the camera) are real
+pedestrians (they can be hit, they ragdoll), the far crowd sprints on the GPU and fades out at the end of its run.
+**20 s after the last panic the fled walk back** to where they stood. People knocked by the blast itself still fly (C03).
+
+| Command | Effect |
+|---|---|
+| `people density 2.5` | people density 0.5×–3× (god menu World → People): walkers × it, the static crowd refills at it nearest first (extra shop-front and plaza groups appear above 1×) |
+| `people panic` | a panic wave from the crosshair point (no damage); `people panic downtown` / `people panic 120 -300` (absolute X Z) / `people panic concert r 30` (radius 30: ring reach 66 m) |
+| `people count` | `static` (drawn crowd members) · `dynamic` (walkers) · `fleeing` · `filming` · `cheering` · `gathering` · `sites`; the same object (+ `density`) is `gca.json().features.people` |
+
+**Filmable: the panic wave.** `day; people density 3; teleport downtown; wait 3; people panic r 15` then a wide or
+high shot (`director shot wide`, or `hero at downtown agl 80`): the ring of running people expands at 6 m/s and jumps
+from group to group along the sidewalks for ~40 s; `wait 22` later they drift back.
 
 ### C05 · Animals (herds + birds)
 
@@ -7230,6 +7254,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v542 · 2026-12-16:** Thousands of people: shop fronts and plazas fill up (far crowds are tiny animated stick people), and explosions now send panic rolling outward as a wave, street after street; the fled walk back 20 s later. God menu → World → People density 0.5–3×, or `people density 3` / `people panic`.
 
 - **v541 · 2026-12-16:** Internal notes only, no gameplay change.
 

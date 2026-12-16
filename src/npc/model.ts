@@ -964,6 +964,92 @@ export function buildLod1(): THREE.BufferGeometry {
   B.box(0, 1.72, -0.006, 0.128, 0.085, 0.138, BONE.Head);
   B.partId = EXT_PART_BASE + EXT.cape;
   B.frustum(0, 0.93, -0.16, 0.3, 0.012, 0.17, 0.012, 0.5, BONE.Chest);
+  // C04: the phone as a small glowing box (every face is screen): filmers read as points of light at 40–120 m
+  B.region = R.screen;
+  B.partId = PART.phone + 1;
+  B.box(-PIVOTS[BONE.UArmL][0] + 0.004, 0.8, 0.044, 0.04, 0.07, 0.02, BONE.LArmR);
   B.partId = 0;
   return B.build();
+}
+
+// ─────────────────────────────── LOD3 "stick" (C04) ───────────────────────────────
+/**
+ * C04 · the far static-crowd mesh (beyond ~120 m): 48 triangles. Box torso (pelvis → chest), box head with a hair
+ * top, and four triangular limb prisms whose top vertices ride the upper bone and bottom vertices the lower one
+ * (shoulder → wrist, hip → ankle), so with NPC_RIGID (one bone per vertex) the limbs still follow every clip. A
+ * double-sided oversized phone screen (part `phone`, region screen) glows when someone films at night.
+ */
+export function buildStick(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const skin: number[] = [];
+  const part: number[] = [];
+  const idx: number[] = [];
+  const R = REGION;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  /** One flat face (3 or 4 corners, counter-clockwise seen from outside) with a bone and region per corner. */
+  const face = (pts: number[][], bones: number[], region: number, pid = 0) => {
+    a.fromArray(pts[0]);
+    b.fromArray(pts[1]);
+    c.fromArray(pts[2]);
+    n.subVectors(b, a).cross(c.sub(a)).normalize();
+    const v0 = pos.length / 3;
+    for (let i = 0; i < pts.length; i++) {
+      pos.push(pts[i][0], pts[i][1], pts[i][2]);
+      nor.push(n.x, n.y, n.z);
+      skin.push(bones[i], bones[i], 1, region);
+      part.push(pid);
+    }
+    idx.push(v0, v0 + 1, v0 + 2);
+    if (pts.length === 4) idx.push(v0, v0 + 2, v0 + 3);
+  };
+  /** Box without its bottom face: bottom corners on b0, top corners on b1; top face region `topRegion`. */
+  const box5 = (cx: number, y0: number, y1: number, cz: number, bx: number, bz: number, tx: number, tz: number, b0: number, b1: number, region: number, topRegion = region) => {
+    const B = [[cx - bx, y0, cz - bz], [cx + bx, y0, cz - bz], [cx + bx, y0, cz + bz], [cx - bx, y0, cz + bz]];
+    const T = [[cx - tx, y1, cz - tz], [cx + tx, y1, cz - tz], [cx + tx, y1, cz + tz], [cx - tx, y1, cz + tz]];
+    face([B[3], B[2], T[2], T[3]], [b0, b0, b1, b1], region); // front (+Z)
+    face([B[1], B[0], T[0], T[1]], [b0, b0, b1, b1], region); // back
+    face([B[2], B[1], T[1], T[2]], [b0, b0, b1, b1], region); // +X
+    face([B[0], B[3], T[3], T[0]], [b0, b0, b1, b1], region); // -X
+    face([T[3], T[2], T[1], T[0]], [b1, b1, b1, b1], topRegion); // top
+  };
+  /** Triangular prism along a limb (no caps): top triangle on b0 at y0, bottom triangle on b1 at y1. */
+  const limb = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r0: number, r1: number, b0: number, b1: number, region: number) => {
+    const ring = (x: number, y: number, z: number, r: number) =>
+      [0, 1, 2].map((k) => {
+        const t = (k / 3) * Math.PI * 2 + Math.PI / 6;
+        return [x + Math.sin(t) * r, y, z + Math.cos(t) * r];
+      });
+    const T = ring(x0, y0, z0, r0), Bt = ring(x1, y1, z1, r1);
+    for (let k = 0; k < 3; k++) {
+      const k1 = (k + 1) % 3;
+      face([Bt[k], Bt[k1], T[k1], T[k]], [b1, b1, b0, b0], region);
+    }
+  };
+  // torso: pelvis → chest (shoulders)
+  box5(0, 0.86, 1.47, 0.005, 0.155, 0.1, 0.185, 0.11, BONE.Pelvis, BONE.Chest, R.top);
+  // head, hair on top
+  box5(0, 1.53, 1.76, 0.012, 0.085, 0.095, 0.1, 0.11, BONE.Head, BONE.Head, R.skin, R.hair);
+  for (const sx of [1, -1]) {
+    const L = sx > 0;
+    const sh = PIVOTS[BONE.UArmL][0] * sx;
+    limb(sh, 1.43, 0, sh * 1.05, 0.83, 0.01, 0.065, 0.042, L ? BONE.UArmL : BONE.UArmR, L ? BONE.LArmL : BONE.LArmR, R.sleeve);
+    const hx = PIVOTS[BONE.ULegL][0] * sx;
+    limb(hx, 0.93, 0, hx, 0.02, 0.03, 0.09, 0.055, L ? BONE.ULegL : BONE.ULegR, L ? BONE.LLegL : BONE.LLegR, R.shorts);
+  }
+  // phone in the right hand: an oversized screen, both sides (reads as a dot of light from 300 m)
+  const phx = -PIVOTS[BONE.UArmL][0] + 0.004;
+  const P = [[phx - 0.07, 0.72, 0.06], [phx + 0.07, 0.72, 0.06], [phx + 0.07, 0.9, 0.06], [phx - 0.07, 0.9, 0.06]];
+  const bones4 = [BONE.LArmR, BONE.LArmR, BONE.LArmR, BONE.LArmR];
+  face(P, bones4, R.screen, PART.phone + 1);
+  face([P[1], P[0], P[3], P[2]], bones4, R.screen, PART.phone + 1);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('aSkin', new THREE.Float32BufferAttribute(skin, 4));
+  g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
+  g.setIndex(idx);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.2);
+  g.boundingBox = new THREE.Box3(new THREE.Vector3(-0.6, -0.1, -0.6), new THREE.Vector3(0.6, 2.0, 0.6));
+  return g;
 }

@@ -15,6 +15,7 @@ import { PedNav, type AvoidOut, type NearestHit, type NavSource } from './nav';
 import { HIP_H, LIE_H } from './rig';
 import { buildTestWorld, type TestWorld } from './testWorld';
 import { CrowdManager, type CrowdMemberRef, type CrowdSite } from './crowds';
+import { C2 } from '../features/crowds2/config';
 import { Avatar } from './Avatar';
 import { AvatarGroup } from './AvatarGroup';
 import { PART } from './model';
@@ -85,7 +86,21 @@ interface Pending {
   wz: number;
   /** C01: soot carried over to a converted crowd member. */
   soot: number;
+  /** C04: the panic wave serial this reaction belongs to (0 = none). */
+  panic: number;
 }
+
+/** C04: a live panic wave (LOCAL centre; shifted on originShift). */
+interface Panic {
+  serial: number;
+  x: number;
+  z: number;
+  reach: number;
+  limit: number;
+  until: number;
+}
+/** C04: offsets (rad) tried for a crowd's run direction, nearest the straight-away line first. */
+const RUN_OFFS = [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8];
 
 interface Rag {
   body: RAPIER_T.RigidBody;
@@ -193,7 +208,18 @@ export class NpcSystem implements INpcSystem {
   private offs: (() => void)[] = [];
   private crowd!: CrowdManager;
   private memberRef: CrowdMemberRef = { x: 0, y: 0, z: 0, yaw: 0, app: null as unknown as CrowdMemberRef['app'], clip: 0, time: 0 };
-  private pending: Pending[] = Array.from({ length: 256 }, () => ({ active: false, t: 0, kind: 0, npc: -1, site: -1, member: -1, gen: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, soot: 0 }));
+  private pending: Pending[] = Array.from({ length: 512 }, () => ({ active: false, t: 0, kind: 0, npc: -1, site: -1, member: -1, gen: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, soot: 0, panic: 0 }));
+  // C04 panic waves + density
+  private panics: Panic[] = Array.from({ length: 8 }, () => ({ serial: 0, x: 0, z: 0, reach: 0, limit: 0, until: -1 }));
+  private panicSerial = 0;
+  private panicLive = -1;
+  private contagionT = 0;
+  private dynLeft = 0;
+  private candT = new Float64Array(256);
+  private candDone = new Uint8Array(256);
+  private cand: CrowdSite[] = [];
+  /** People density (god menu World → People, `people density`): spawn targets × this (caps unchanged). */
+  userDensity = 1;
   private pendingCount = 0;
   private pendingNext = 0;
   private animTime = 0;
@@ -550,6 +576,10 @@ export class NpcSystem implements INpcSystem {
       r.curr.x -= dx;
       r.curr.z -= dz;
     }
+    for (const pa of this.panics) {
+      pa.x -= dx;
+      pa.z -= dz;
+    }
     this.focus.x -= dx;
     this.focus.z -= dz;
     this.uniforms.uNpcLook.value.x -= dx;
@@ -637,7 +667,8 @@ export class NpcSystem implements INpcSystem {
     if (d2 > C.spawnMax * C.spawnMax) return -1;
     const pop = this.fillT > 0;
     if (!pop && d2 < minR * minR) return -1;
-    if (this.crowd.insideAny(x, z, 0.8)) return -1;
+    const cs = this.crowd.insideAny(x, z, 0.8, true);
+    if (cs && cs.kind !== 'street') return -1;
     const camD = len2(x - this.camPos.x, z - this.camPos.z);
     if (pop) return this.inView(x, y + 0.9, z, 1.2, 0.05) ? 0 : 1;
     if (!this.inView(x, y + 0.9, z, 1.5, 0.45)) return 1;
@@ -672,6 +703,8 @@ export class NpcSystem implements INpcSystem {
     n.xrayT = 0;
     n.curious = rand();
     n.calm = false;
+    n.panic = 0;
+    n.gather = -1;
     n.crowdSite = -1;
     n.crowdMember = -1;
     n.stuckT = 0;
@@ -1048,7 +1081,7 @@ export class NpcSystem implements INpcSystem {
   }
 
   // ───────────── staggered reactions ─────────────
-  private queue(kind: number, delay: number, npc: number, site: CrowdSite | null, member: number, vx = 0, vy = 0, vz = 0, wx = 0, wy = 0, wz = 0, soot = 0): void {
+  private queue(kind: number, delay: number, npc: number, site: CrowdSite | null, member: number, vx = 0, vy = 0, vz = 0, wx = 0, wy = 0, wz = 0, soot = 0, panic = 0): void {
     // scan from the slot after the last one taken (a big blast queues hundreds in a row: was O(n²) from slot 0)
     const P = this.pending, N = P.length;
     for (let k = 0; k < N; k++) {
@@ -1070,6 +1103,7 @@ export class NpcSystem implements INpcSystem {
       p.wy = wy;
       p.wz = wz;
       p.soot = soot;
+      p.panic = panic;
       if (site) site.pend[member] = 1;
       this.pendingCount++;
       return;
@@ -1115,6 +1149,7 @@ export class NpcSystem implements INpcSystem {
       if (p.kind === 0) this.knock(n, p.vx, p.vy, p.vz, p.wx, p.wy, p.wz, false);
       else if (p.kind === 1 || p.kind === 2) {
         if (n.st === S.Lying || n.st === S.GetUp) continue;
+        if (p.panic) n.panic = p.panic;
         n.calm = p.kind === 2;
         this.startFlee(n, p.vx, p.vz, p.wx, p.wy, p.wz);
       } else {
@@ -1430,11 +1465,29 @@ export class NpcSystem implements INpcSystem {
   private updateCrowds(): void {
     const lvl = this.ctx.quality.level;
     const C = CONFIG.npc.crowds;
-    const budget = (C.budget as Record<string, number>)[lvl] ?? 100;
+    // C04: static budgets per quality (phones capped), the concert keeps its own
+    let budget = (C2.budget as Record<string, number>)[lvl] ?? (C.budget as Record<string, number>)[lvl] ?? 100;
+    if (this.ctx.quality.isMobile) budget = Math.min(budget, C2.mobileBudget);
     const mob = this.ctx.quality.isMobile ? C.concert.mobile : 1;
     const big = Math.round(((C.concert.budget as Record<string, number>)[lvl] ?? 300) * mob);
     this.crowd.bigMidDist = ((C.concert.midDist as Record<string, number>)[lvl] ?? 12) * mob;
-    this.crowd.update(this.focus, this.camPos, this.frustum, this.animTime, budget, big, this.densityNow, this.farSpawnNow, this.blockedFn);
+    // static crowds thin less at night / in rain than walkers (the night plaza still fills with phones)
+    const dens = this.userDensity * (0.55 + 0.45 * this.densityNow);
+    this.crowd.update(this.focus, this.camPos, this.frustum, this.animTime, budget, big, dens, this.farSpawnNow, this.blockedFn, lvl);
+  }
+
+  /** C04: the people density (0.5–3): walkers × it (pool cap unchanged), static crowds refill at it. */
+  setDensity(v: number): number {
+    const d = Math.max(C2.densityMin, Math.min(C2.densityMax, Number.isFinite(v) ? v : 1));
+    if (Math.abs(d - this.userDensity) < 1e-3) return d;
+    this.userDensity = d;
+    this.crowd?.refill();
+    return d;
+  }
+
+  /** C04: the static crowd manager (film / cheer / wave / stats for the crowds2 feature). */
+  get crowds(): CrowdManager {
+    return this.crowd;
   }
 
   /**
@@ -1515,7 +1568,7 @@ export class NpcSystem implements INpcSystem {
     this.crowdSpotList = [];
     let cx = 0, cz = 0, cn = 0, tiles = 0;
     for (const s of sites) {
-      if (s.kind === 'stage') continue;
+      if (s.kind === 'stage' || s.kind === 'street' || s.dens > 0) continue; // C04: shop-front groups are not map spots
       if (s.kind === 'concert') {
         cx += s.x * s.count;
         cz += s.z * s.count;
@@ -1532,7 +1585,12 @@ export class NpcSystem implements INpcSystem {
     this.onExplosion(pos, Math.max(1, nominalRadius), 1, false);
   }
 
-  private onExplosion(pos: THREE.Vector3, radius: number, force: number, sooty = true): void {
+  /** C04 `people panic`: a scare at a point (no knocks, no soot): the panic wave alone. */
+  scare(pos: THREE.Vector3, radius: number): void {
+    this.onExplosion(pos, Math.max(2, radius), 1, false, false);
+  }
+
+  private onExplosion(pos: THREE.Vector3, radius: number, force: number, sooty = true, knocks = true): void {
     if (this.hidden) {
       // a crash down on the ground while we were "hidden" (flying high): wake up so crowds react (user request)
       if (pos.y - this.ground(pos.x, pos.z) > 90) return;
@@ -1543,8 +1601,12 @@ export class NpcSystem implements INpcSystem {
     const sw = this.ctx.features.shockwave;
     const knockR = Math.max(radius, sw?.knockReachAt(pos) ?? 0);
     const arrive = (d: number) => sw?.arrivalAt(pos, d) ?? d / 90;
-    const flee = Math.max(radius * CONFIG.npc.explosionFlee, knockR * 1.15);
+    const flee = Math.max(radius * Math.max(CONFIG.npc.explosionFlee, C2.panic.reach), knockR * 1.15);
     const fmul = Math.min(2, Math.max(0.4, force));
+    // C04: the panic wave: a ring at panic.speed m/s from the centre; the crowd beyond catches it by contagion
+    const P = C2.panic;
+    const pan = this.newPanic(pos.x, pos.z, flee);
+    this.dynLeft = Math.max(0, Math.min(P.dynMax, this.poolSize - this.activeCount + 20));
     // C01 rubberneck: every head within 25 r (≤ 1200 m) snaps toward the blast at the flash; soot within 1.5 r
     const R = Math.min(1200, 25 * radius);
     const sootR = sooty ? 1.5 * radius : 0;
@@ -1558,7 +1620,7 @@ export class NpcSystem implements INpcSystem {
       const d = len2(dx, dz) || 0.01;
       const ux = dx / d, uz = dz / d;
       const soot = d < sootR ? Math.min(1, 1.15 - d / sootR) : 0;
-      if (d < radius) {
+      if (knocks && d < radius) {
         const f = (1 - d / radius) * fmul;
         if (rag) {
           // C03: ragdolls fly for real: a dome of people expanding outward (speed grows with the blast size)
@@ -1571,14 +1633,24 @@ export class NpcSystem implements INpcSystem {
         // shockwave travels outward: staggered starts (and spread over frames)
         this.queue(0, arrive(d) + rand() * 0.03, npc, site, member, ux * sp, 3.5 + 5 * f, uz * sp, -uz * rr(3, 7), rr(-3, 3), ux * rr(3, 7), soot);
         count++;
-      } else if (d < knockR && sw) {
+      } else if (knocks && d < knockR && sw) {
         // F02: the wall of air floors them where it arrives (ragdolls when C03 runs)
         const dv = Math.min(rag ? 40 : 14, sw.dvAt(pos, d));
         const sp = (rag ? dv : 3 + 0.8 * dv) * rr(0.85, 1.1);
         this.queue(0, arrive(d) + rand() * 0.02, npc, site, member, ux * sp, 2 + sp * rr(0.25, 0.45), uz * sp, -uz * rr(2, 7), rr(-3, 3), ux * rr(2, 7), 0);
         count++;
       } else if (d < flee) {
-        this.queue(1, 0.12 + d / 60 + rand() * 0.25, npc, site, member, ux, 0, uz, rr(3, 6), pos.x, pos.z, soot);
+        // the ring reaches them at d / speed: the nearest run first
+        const t = d / P.speed + rand() * 0.3;
+        if (site) this.panicMember(site, member, ux, uz, t, soot, pan);
+        else {
+          this.npcs[npc].panic = pan.serial;
+          this.queue(1, t, npc, null, -1, ux, 0, uz, rr(P.fleeMin, P.fleeMax), pos.x, pos.z, soot, pan.serial);
+        }
+        count++;
+      } else if (site && d < pan.limit) {
+        // the back of a crowd the ring reached: they see the front runners
+        this.panicMember(site, member, ux, uz, d / P.speed + rr(P.contagionMin, P.contagionMax), 0, pan);
         count++;
       }
     };
@@ -1600,13 +1672,229 @@ export class NpcSystem implements INpcSystem {
         flinches++;
       }
     }
-    for (const site of this.crowd.sites) {
-      if (!site.on || site.noReact) continue;
-      if (len2(site.x - pos.x, site.z - pos.z) > flee + site.radius) continue;
+    const cand = this.cand;
+    cand.length = 0;
+    for (const site of this.crowd.live) {
+      if (site.noReact) continue;
+      const sd = len2(site.x - pos.x, site.z - pos.z);
+      if (sd > flee + site.radius) {
+        if (sd < pan.limit + site.radius) cand.push(site);
+        continue;
+      }
       for (let i = 0; i < site.n; i++) if (site.alive[i] && !site.pend[i]) blast(site.mx[i], site.mz[i], -1, site, i);
+      if (site.panicSerial !== pan.serial) {
+        site.panicSerial = pan.serial;
+        site.panicAt = this.animTime + Math.max(0, sd - site.radius) / P.speed;
+      }
+      this.crowd.commit(site);
     }
+    count += this.spreadSites(pan);
     if (count > 0) this.ctx.events.emit('npcStartled', { position: pos, count, scream: true });
   }
+
+  // ───────────── C04 panic waves ─────────────
+  private newPanic(x: number, z: number, reach: number): Panic {
+    const P = C2.panic;
+    let slot = this.panics[0];
+    for (const p of this.panics) if (p.until < slot.until) slot = p;
+    slot.serial = ++this.panicSerial;
+    slot.x = x;
+    slot.z = z;
+    slot.reach = reach;
+    slot.limit = reach + P.beyond;
+    slot.until = this.animTime + slot.limit / Math.max(1, P.speed) + 8;
+    if (slot.until > this.panicLive) this.panicLive = slot.until;
+    return slot;
+  }
+
+  private panicOf(serial: number): Panic | null {
+    if (serial <= 0) return null;
+    for (const p of this.panics) if (p.serial === serial) return p;
+    return null;
+  }
+
+  /**
+   * Static crowds beyond the ring (this.cand): the panic hops from crowd to crowd (a Dijkstra on arrival times): a crowd
+   * within 3 × contagionR of a running one catches it 0.3–0.8 s later (+ the gap at the ring speed), out to the limit.
+   */
+  private spreadSites(pan: Panic): number {
+    const cand = this.cand, N = cand.length;
+    if (N === 0) return 0;
+    if (this.candT.length < N) {
+      this.candT = new Float64Array(N * 2);
+      this.candDone = new Uint8Array(N * 2);
+    }
+    const T = this.candT, done = this.candDone;
+    for (let j = 0; j < N; j++) {
+      T[j] = Infinity;
+      done[j] = 0;
+    }
+    for (const s of this.crowd.live) if (s.panicSerial === pan.serial) this.relaxSites(s, s.panicAt, N);
+    let count = 0;
+    for (;;) {
+      let bj = -1, bt = Infinity;
+      for (let j = 0; j < N; j++) if (!done[j] && T[j] < bt) {
+        bt = T[j];
+        bj = j;
+      }
+      if (bj < 0) break;
+      done[bj] = 1;
+      count += this.panicSiteAt(cand[bj], bt, pan);
+      this.relaxSites(cand[bj], bt, N);
+    }
+    cand.length = 0;
+    return count;
+  }
+
+  private relaxSites(src: CrowdSite, t: number, N: number): void {
+    const P = C2.panic;
+    const gapMax = P.contagionR * 3;
+    const T = this.candT, done = this.candDone, cand = this.cand;
+    for (let j = 0; j < N; j++) {
+      if (done[j]) continue;
+      const c = cand[j];
+      const gap = len2(src.x - c.x, src.z - c.z) - src.radius - c.radius;
+      if (gap > gapMax) continue;
+      const tt = t + rr(P.contagionMin, P.contagionMax) + Math.max(0, gap) / P.speed;
+      if (tt < T[j]) T[j] = tt;
+    }
+  }
+
+  /** The panic reaches a static crowd at time t (animTime clock): everyone runs, front edge first. Returns how many. */
+  private panicSiteAt(site: CrowdSite, t: number, pan: Panic): number {
+    if (site.noReact || site.panicSerial === pan.serial) return 0;
+    site.panicSerial = pan.serial;
+    site.panicAt = t;
+    const P = C2.panic;
+    const dx = site.x - pan.x, dz = site.z - pan.z;
+    const d = len2(dx, dz) || 1;
+    const ex = site.x - (dx / d) * site.radius, ez = site.z - (dz / d) * site.radius;
+    const wait = Math.max(0, t - this.animTime);
+    let n = 0;
+    for (let i = 0; i < site.n; i++) {
+      if (!site.alive[i] || site.pend[i]) continue;
+      const mx = site.mx[i] - pan.x, mz = site.mz[i] - pan.z;
+      const md = len2(mx, mz) || 1;
+      this.panicMember(site, i, mx / md, mz / md, wait + len2(site.mx[i] - ex, site.mz[i] - ez) / P.speed + rand() * 0.4, 0, pan);
+      n++;
+    }
+    if (n) this.crowd.commit(site);
+    return n;
+  }
+
+  /** One static member panics after `delay` s: near the camera it becomes a real (dynamic) runner, else a GPU sprint. */
+  private panicMember(site: CrowdSite, i: number, ux: number, uz: number, delay: number, soot: number, pan: Panic): void {
+    const P = C2.panic;
+    const camD = len2(site.mx[i] - this.camPos.x, site.mz[i] - this.camPos.z);
+    if (camD < P.dynNear && this.dynLeft > 0) {
+      this.dynLeft--;
+      this.queue(1, delay, -1, site, i, ux, 0, uz, rr(P.fleeMin, P.fleeMax), pan.x, pan.z, soot, pan.serial);
+      return;
+    }
+    this.runDir(site, pan);
+    this.crowd.fleeMember(site, i, this.animTime + delay, site.runDir + rr(-0.28, 0.28), Math.min(site.runL, rr(P.runMin, P.runMax)));
+  }
+
+  /** A crowd's run direction for a panic: straight away from it, bent around buildings (6 m samples, ≤ 30 m). */
+  private runDir(site: CrowdSite, pan: Panic): void {
+    if (site.runFor === pan.serial) return;
+    site.runFor = pan.serial;
+    const base = Math.atan2(site.x - pan.x, site.z - pan.z);
+    let bestA = base, bestL = -1;
+    for (const k of RUN_OFFS) {
+      const a = base + k;
+      const sx = Math.sin(a), sz = Math.cos(a);
+      let L = 0;
+      for (let m = 6; m <= 30; m += 6) {
+        if (this.nav.insideBuilding(site.x + sx * m, site.z + sz * m, 0.6)) break;
+        L = m;
+      }
+      if (L > bestL) {
+        bestL = L;
+        bestA = a;
+        if (L >= 30) break;
+      }
+    }
+    site.runDir = bestA;
+    site.runL = Math.max(6, bestL);
+  }
+
+  private calmState(o: Npc): boolean {
+    const st = o.st;
+    return (st === S.Walk || st === S.Return || st === S.Wander || st === S.Stand || st === S.Approach || st === S.Sit || st === S.Group || st === S.WaitCross) && o.act !== ACT.Hold && o.reactT < 0 && !o.body;
+  }
+
+  private queueFlee(o: Npc, pan: Panic, delay: number): void {
+    const P = C2.panic;
+    const dx = o.x - pan.x, dz = o.z - pan.z;
+    const d = len2(dx, dz) || 1;
+    o.panic = pan.serial;
+    this.queue(1, delay, o.i, null, -1, dx / d, 0, dz / d, rr(P.fleeMin, P.fleeMax), pan.x, pan.z, 0, pan.serial);
+  }
+
+  /**
+   * C04 contagion (every 0.2 s while a wave spreads): a fresh panicked runner makes calm walkers within contagionR flee
+   * 0.3–0.8 s later and sets off static crowds next to it; calm walkers next to a running static crowd flee too.
+   */
+  private contagion(): void {
+    const P = C2.panic;
+    const R = P.contagionR, R2 = R * R;
+    const now = this.animTime;
+    const lowR = this.ctx.quality.level === 'low' ? P.lowContagionR : Infinity;
+    this.dynLeft = Math.max(0, Math.min(P.dynMax, this.poolSize - this.activeCount + 20));
+    for (const n of this.npcs) {
+      if (!n.active || n.panic === 0 || n.st !== S.Flee || n.calm || n.stT > 3) continue;
+      const pan = this.panicOf(n.panic);
+      if (!pan || now > pan.until) continue;
+      if (len2(n.x - this.camPos.x, n.z - this.camPos.z) > lowR) continue;
+      const cx = Math.floor(n.x / 2.5), cz = Math.floor(n.z / 2.5);
+      for (let gx = -3; gx <= 3; gx++)
+        for (let gz = -3; gz <= 3; gz++) {
+          const k = (((cx + gx) * 73856093) ^ ((cz + gz) * 19349663)) & 1023;
+          for (let j = this.hHead[k]; j >= 0; j = this.hNext[j]) {
+            const o = this.npcs[j];
+            if (o.panic === pan.serial || !o.active || !this.calmState(o)) continue;
+            const dx = o.x - n.x, dz = o.z - n.z;
+            if (dx * dx + dz * dz > R2 || len2(o.x - pan.x, o.z - pan.z) > pan.limit) continue;
+            this.queueFlee(o, pan, rr(P.contagionMin, P.contagionMax));
+          }
+        }
+      const site = this.crowd.insideAny(n.x, n.z, R, true);
+      if (site && !site.noReact && site.panicSerial !== pan.serial && len2(site.x - pan.x, site.z - pan.z) < pan.limit + site.radius) {
+        this.panicSiteAt(site, now + rr(P.contagionMin, P.contagionMax), pan);
+      }
+    }
+    // calm walkers next to a static crowd that is running right now
+    for (const o of this.npcs) {
+      if (!o.active || !this.calmState(o)) continue;
+      const site = this.crowd.insideAny(o.x, o.z, R, true);
+      if (!site || site.panicSerial === 0 || site.panicSerial === o.panic || now < site.panicAt || now > site.panicAt + 4) continue;
+      const pan = this.panicOf(site.panicSerial);
+      if (!pan || now > pan.until || len2(o.x - this.camPos.x, o.z - this.camPos.z) > lowR) continue;
+      this.queueFlee(o, pan, rr(P.contagionMin, P.contagionMax));
+    }
+  }
+
+  /** C04 `people count`: static (drawn) members, dynamic NPCs, how many run / film / gather right now. */
+  peopleStats(out: { static: number; dynamic: number; fleeing: number; filming: number; cheering: number; gathering: number; sites: number }): void {
+    const t = this.crowdTmp;
+    this.crowd.stats(t);
+    let flee = 0, film = 0, gather = 0;
+    for (const n of this.npcs) {
+      if (!n.active) continue;
+      if (n.st === S.Flee && !n.calm) flee++;
+      if (n.clipA === CLIP.phoneFilm) film++;
+      if (n.gather >= 0) gather++;
+    }
+    out.static = t.static;
+    out.dynamic = this.activeCount;
+    out.fleeing = t.fleeing + flee;
+    out.filming = t.filming + film;
+    out.cheering = t.cheering;
+    out.gathering = gather;
+    out.sites = t.sites;
+  }
+  private crowdTmp = { static: 0, fleeing: 0, filming: 0, cheering: 0, sites: 0 };
 
   private wake(): void {
     if (!this.hidden) return;
@@ -2838,7 +3126,7 @@ export class NpcSystem implements INpcSystem {
     this.updateCar();
     this.plow(dt);
     this.updateEnvironment();
-    const desired = Math.min(this.poolSize - 40, Math.round(ctx.quality.current.npcCount * this.densityNow));
+    const desired = Math.min(this.poolSize - 40, Math.round(ctx.quality.current.npcCount * this.densityNow * this.userDensity));
     this.debug.desired = desired;
     this.animTime += dt;
     this.uniforms.uNpcTime.value = this.animTime;
@@ -2852,7 +3140,7 @@ export class NpcSystem implements INpcSystem {
     this.carOnSidewalk = false;
     if (c.active) {
       if (this.nav.nearest(c.x, c.z, 4, this.hit, true)) this.carOnSidewalk = this.hit.dist < this.nav.edges[this.hit.edge].width / 2 + 0.9;
-      if (!this.carOnSidewalk) this.carOnSidewalk = this.crowd.insideAny(c.x, c.z, 5) !== null || this.inWanderArea(c.x, c.z);
+      if (!this.carOnSidewalk) this.carOnSidewalk = this.crowd.insideAny(c.x, c.z, 5, true) !== null || this.inWanderArea(c.x, c.z);
     }
     this.processPending(dt);
     // static mini crowds: site-level bookkeeping only (instance data rewritten only on change)
@@ -2860,6 +3148,14 @@ export class NpcSystem implements INpcSystem {
 
     this.rebuildHash();
     this.dangerScan();
+    // C04: panic contagion (only while a wave is spreading)
+    if (this.animTime < this.panicLive) {
+      this.contagionT -= dt;
+      if (this.contagionT <= 0) {
+        this.contagionT = 0.2;
+        this.contagion();
+      }
+    }
 
     // groups: speaker rotation
     for (const g of this.groupsArr) {
@@ -3088,8 +3384,17 @@ export class NpcSystem implements INpcSystem {
     }
     // static crowds are solid: walk around them (taken-over members may walk back in)
     if (n.act !== ACT.Crowd) {
-      const site = this.crowd.insideAny(n.x, n.z, 1.2);
-      if (site) {
+      const site = this.crowd.insideAny(n.x, n.z, 1.2, true);
+      if (site && site.kind === 'street') {
+        // C04 shop-front groups: a thin band along the building side, step a little toward the kerb past them
+        const fx = Math.sin(site.facing), fz = Math.cos(site.facing);
+        const depth = (n.x - site.x) * fx + (n.z - site.z) * fz;
+        if (depth > -1.2) {
+          const k = Math.min(2, (depth + 1.2) * 1.4);
+          ax -= fx * k;
+          az -= fz * k;
+        }
+      } else if (site) {
         const dx = n.x - site.x, dz = n.z - site.z;
         const d = len2(dx, dz) || 0.01;
         const s = Math.min(3, (site.radius + 1.2 - d) * 1.5 + 0.5);

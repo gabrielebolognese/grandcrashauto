@@ -137,6 +137,10 @@ export class Npc {
   crowdMember = -1;
   threatX = 0;
   threatZ = 0;
+  /** C04: serial of the panic wave this person caught (0 = none): contagion spreads it to calm neighbours once. */
+  panic = 0;
+  /** C04: gathering slot (ring around a wreck), -1 = none. */
+  gather = -1;
   // cached static avoidance (time-sliced)
   ax = 0;
   az = 0;

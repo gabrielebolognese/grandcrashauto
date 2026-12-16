@@ -593,6 +593,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     + 0.15 s look-ahead hug, ground samples skim instead of landing; a ground hero takes off), IHero `overdrive?`,
     `heroAction.from`. Audio.ts: dodge → heroBlink, speedDash → heroCrack, barrage → soft comboHit, barrageHit →
     heavy comboHit + bang. Base dash speed 360 (spec 340: so the base form breaks the barrier too).
+- **C04 Crowds 2.0** (2026-12-16, in progress: slice A landed). `src/features/crowds2/` (feature 'crowds2', slot fx,
+  `ctx.features.crowds2` = PeopleApi; config `CONFIG.features.crowds2` = `C2`, read by src/npc too).
+  - `src/npc/crowds.ts` (CrowdManager): 3 static meshes mid / far / **stick** (`buildStick` in model.ts, 48 tris, limb
+    prisms whose top verts ride the upper bone and bottom verts the lower one) + blobs. **Block buffers** (BS = 8 slots):
+    a site owns ⌈n/8⌉ blocks of the mesh its LOD picks, rewrites only its blocks (`writeSite`), freeing moves the last
+    block into the hole (`BlockMesh`); empty slots have iAnimA.y = 0 → the shader collapses them before skinning.
+    LOD: mid < `npc.crowds.midDist`, far < `C2.stickDist`, else stick, with hysteresis + member caps (`midMax`, `farMax`).
+    `s.want` stops retrying a placement a full mesh refused. Budgets `C2.budget` (4000 high, phones 1200).
+  - Sites: + 'street' (shop-front groups on the building side of every sidewalk / promenade edge, `generateStreets`),
+    extra plaza / beach groups; `site.dens` = density threshold (extra sites appear above it). Appearances are kept
+    across re-materializations (no garbage). `insideAny(x, z, pad, onlyOn)`; walkers only avoid materialized sites, and
+    street sites push them toward the kerb only (thin band).
+  - **GPU modes** (material.ts `NPC_CROWD` define, only CrowdManager's materials): iAnimB = (spawnT, despawnT, t0,
+    mode + 8a + 2048b); 1 flee (turn a, run b×0.25 m model space, fade out at despawnT), 2 walk back, 3 film (focus
+    slot a of `uNpcFocus[4]`, b×0.25 s, PHONE_BIT added on the CPU), 4 cheer/clap, 5 wave (baseMode of concert tiles:
+    `uNpcWave` / `uNpcWave2` band round a centre). Clip slots `uNpcMClip[8]` (set each frame from C2 speeds). Member
+    state: `mmode/mt0/ma/mb/mend/fled`, `pend` 2 = busy on the GPU (not at its spot: hit tests skip it), `site.nextT`
+    = next mode end (tickSite), `calmAt` = when the fled walk back.
+  - NpcSystem: `onExplosion` = ring at `C2.panic.speed` (d / 6 s) to 2.2 r, `newPanic` (8 slots, serials, shifted),
+    `panicMember` (≤ dynNear 70 m from the camera + pool → dynamic queue kind 1, else GPU `fleeMember` along
+    `runDir` (cleared of buildings)), `spreadSites` (Dijkstra over static sites: gap ≤ 3 × contagionR, +0.3–0.8 s +
+    gap/speed, to reach + 250 m), `contagion()` every 0.2 s while a wave lives (fresh runners → calm walkers within 8 m
+    via the hash, + static sites next to them; calm walkers next to a running site). `Npc.panic` serial, `Pending.panic`.
+    `setDensity` / `userDensity` / `scare` / `peopleStats` / `crowds` getter (INpcSystem augmented in crowds2/types.ts).
+  - One smoke run (slice A): boots, no GLSL errors (machine saturated: no screenshots).
 - **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
   H01 had peaks of 3–14 with decay 0.08–0.25 (invisible, slots held ~30 s): fixed in H02. VehicleFx still has 7 / 16.
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near

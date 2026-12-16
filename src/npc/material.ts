@@ -170,9 +170,121 @@ vec2 npcRubber() {
   return vec2(clamp(rel, -1.3, 1.3), clamp(atan(-d.y, hd + 0.1), -0.6, 0.4)) * env;
 }
 #endif
+#ifdef NPC_CROWD
+// ── C04 Crowds 2.0: GPU behaviour of static crowd members (zero CPU per frame; written once per change) ──
+// iAnimB = (spawnT, despawnT, mode start t0, packed mode + 8·a + 2048·b). Modes: 1 flee (a = turn, b = run length
+// ×0.25 m), 2 walk back home (a = direction out, b = length), 3 film (a = focus slot, b = seconds ×0.25), 4 cheer / clap
+// (a & 1, b = seconds ×0.25), 5 wave member (stands and cheers when the uNpcWave band passes its angle).
+uniform vec4 uNpcMClip[8];  // per clip slot: (start row, frames, fps, speed m/s): 1 flee 2 walk 3 film 4 cheer 5 clap 6 wave
+uniform vec4 uNpcFocus[4];  // film targets (LOCAL xyz)
+uniform vec4 uNpcWave;      // (centre x, centre z, start t, rad/s); start < -1e5 = off
+uniform vec4 uNpcWave2;     // (start angle, band width rad, duration s, 0)
+float npcCYaw = 0.0;
+vec3 npcCOff = vec3(0.0);
+float npcCBusy = 0.0;
+vec2 npcCLook = vec2(0.0);
+float npcWrapA(float a) { return mod(a + 3.14159265, 6.28318531) - 3.14159265; }
+vec4 npcSlotRows(int slot, float u) {
+  vec4 c = uNpcMClip[slot];
+  float fr = mod(max(u, 0.0) * c.z, max(c.y, 1.0));
+  float i0 = floor(fr);
+  return vec4(c.x + i0, c.x + mod(i0 + 1.0, max(c.y, 1.0)), fr - i0, 0.0);
+}
+// blend from the current pose (npcA) to the given rows with weight w (the old pose moves to npcB; the dither fade stays)
+void npcUseRows(vec4 rows, float w) {
+  if (w < 0.002) return;
+  npcB = vec4(npcA.xyz, npcB.w);
+  npcA = vec4(rows.xyz, 1.0 - w);
+}
+void npcCrowdSetup() {
+  float m = floor(iAnimB.w + 0.5);
+  if (m < 0.5) return;
+  float mode = mod(m, 8.0);
+  if (mode < 0.5) return;
+  float pa = mod(floor(m / 8.0), 256.0);
+  float pb = floor(m / 2048.0);
+  if (mode > 4.5) {
+    // the wave: a band sweeping round the bowl's centre; members stand and cheer as it passes their angle
+    if (uNpcWave.z < -1.0e5) return;
+    float wu = uNpcTime - uNpcWave.z;
+    if (wu < 0.0 || wu > uNpcWave2.z) return;
+    vec3 wo = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float th = atan(wo.x - uNpcWave.x, wo.z - uNpcWave.y);
+    float sg = uNpcWave.w < 0.0 ? -1.0 : 1.0;
+    float d = npcWrapA(uNpcWave2.x + uNpcWave.w * wu - th) * sg;
+    float W = max(0.05, uNpcWave2.y);
+    float w = smoothstep(-0.35 * W, 0.0, d) * (1.0 - smoothstep(0.45 * W, W, d));
+    w *= smoothstep(0.0, 0.8, wu) * (1.0 - smoothstep(uNpcWave2.z - 1.5, uNpcWave2.z, wu));
+    npcUseRows(npcSlotRows(6, wu + iAnimA.w), w);
+    return;
+  }
+  float u = uNpcTime - iAnimB.z;
+  if (mode < 1.5) {
+    // flee: turn away, sprint along the cleared direction (the CPU fades them out at the end)
+    if (u < 0.0) return;
+    float d = pa / 256.0 * 6.28318531 - 3.14159265;
+    vec4 c = uNpcMClip[1];
+    float s = min(max(u - 0.15, 0.0) * c.w, pb * 0.25 + 4.0);
+    npcCYaw = d * smoothstep(0.0, 0.3, u);
+    npcCOff = vec3(sin(d), 0.0, cos(d)) * s;
+    npcCBusy = 1.0;
+    npcUseRows(npcSlotRows(1, u + iAnimA.w), smoothstep(0.0, 0.2, u));
+  } else if (mode < 2.5) {
+    // walk back home from the end of the run (faded in at t0 by the CPU), then turn back to the old facing
+    if (u < 0.0) return;
+    float d = pa / 256.0 * 6.28318531 - 3.14159265;
+    vec4 c = uNpcMClip[2];
+    float L = pb * 0.25;
+    float ta = L / max(c.w, 0.1);
+    float back = npcWrapA(d + 3.14159265);
+    if (u < ta) {
+      npcCOff = vec3(sin(d), 0.0, cos(d)) * (L - u * c.w);
+      npcCYaw = back;
+      npcCBusy = 1.0;
+      npcUseRows(npcSlotRows(2, u + iAnimA.w), 1.0);
+    } else {
+      float k = 1.0 - smoothstep(0.0, 0.6, u - ta);
+      npcCYaw = back * k;
+      npcCBusy = k;
+      npcUseRows(npcSlotRows(2, u + iAnimA.w), k);
+    }
+  } else if (mode < 3.5) {
+    // film: turn toward the focus, phone up, head tracking it
+    float dur = pb * 0.25;
+    if (u < 0.0 || u > dur + 0.8) return;
+    vec4 f = uNpcFocus[int(pa) & 3];
+    mat4 im = modelMatrix * instanceMatrix;
+    vec3 o = (im * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    vec3 fw = (im * vec4(0.0, 0.0, 1.0, 0.0)).xyz;
+    float k = smoothstep(0.0, 0.7, u) * (1.0 - smoothstep(dur, dur + 0.8, u));
+    npcCYaw = npcWrapA(atan(f.x - o.x, f.z - o.z) - atan(fw.x, fw.z)) * k;
+    npcCBusy = k;
+    vec3 dd = f.xyz - o - vec3(0.0, 1.6, 0.0);
+    npcCLook = vec2(0.0, clamp(atan(-dd.y, length(dd.xz) + 0.1), -0.6, 0.3)) * k;
+    npcUseRows(npcSlotRows(3, u + iAnimA.w), smoothstep(0.0, 0.35, u) * (1.0 - smoothstep(dur, dur + 0.35, u)));
+  } else {
+    // cheer / clap for a few seconds over the base loop
+    float dur = pb * 0.25;
+    if (u < 0.0 || u > dur + 0.4) return;
+    npcUseRows(npcSlotRows(mod(pa, 2.0) > 0.5 ? 5 : 4, u + iAnimA.w), smoothstep(0.0, 0.3, u) * (1.0 - smoothstep(dur, dur + 0.4, u)));
+  }
+}
+#endif
 
 void npcSkin(out vec3 outP, out vec3 outN) {
+#ifdef NPC_CROWD
+  if (iAnimA.y < 0.5) {
+    // C04: an empty slot of a crowd block (collapsed, no skinning)
+    npcB = vec4(0.0);
+    outP = vec3(0.0, -1.0e4, 0.0);
+    outN = vec3(0.0, 1.0, 0.0);
+    return;
+  }
+#endif
   npcAnimSetup();
+#ifdef NPC_CROWD
+  npcCrowdSetup();
+#endif
   npcDecodeExtra();
   uint flags = uint(iCol1.w + 0.5);
   vec3 p = position;
@@ -238,7 +350,9 @@ void npcSkin(out vec3 outP, out vec3 outN) {
   if (reg == 6 || reg == 18) p.y = 1.655 + (p.y - 1.655) * (1.0 - 0.9 * npcBlink());
   // ── head look: CPU yaw/pitch (+ the GPU rubberneck for static crowds) ──
   vec2 look = iExtra.xy;
-#ifdef NPC_STATIC
+#ifdef NPC_CROWD
+  look += npcRubber() * (1.0 - npcCBusy) + npcCLook;
+#elif defined(NPC_STATIC)
   look += npcRubber();
 #endif
   // ── skinning (linear blend of two bones, each from a 2-clip crossfade) ──
@@ -263,6 +377,13 @@ void npcSkin(out vec3 outP, out vec3 outN) {
     bool npcOn = npcPart >= ${EXT_PART_BASE} ? ((npcExt >> uint(npcPart - ${EXT_PART_BASE})) & 1u) != 0u : npcBit(flags, uint(npcPart - 1));
     if (!npcOn) sp = vec3(0.0, -50.0, 0.0);
   }
+#ifdef NPC_CROWD
+  if (npcCYaw != 0.0 || dot(npcCOff, npcCOff) > 0.0) {
+    float ccy = cos(npcCYaw), csy = sin(npcCYaw);
+    sp = vec3(sp.x * ccy + sp.z * csy, sp.y, -sp.x * csy + sp.z * ccy) + npcCOff;
+    sn = vec3(sn.x * ccy + sn.z * csy, sn.y, -sn.x * csy + sn.z * ccy);
+  }
+#endif
   outP = sp;
   outN = normalize(sn);
 }
@@ -345,6 +466,11 @@ export interface NpcUniforms {
   uNpcTime: { value: number };
   /** H04 ki hair: the aura colour (linear rgb) + strength 0..1.5 of every instance with KI_HAIR_BIT (the hero). */
   uNpcAura: { value: THREE.Vector4 };
+  /** C04 static crowd behaviour (NPC_CROWD): clip slots (start, frames, fps, speed m/s), film targets, the wave. */
+  uNpcMClip: { value: THREE.Vector4[] };
+  uNpcFocus: { value: THREE.Vector4[] };
+  uNpcWave: { value: THREE.Vector4 };
+  uNpcWave2: { value: THREE.Vector4 };
 }
 
 /**
@@ -379,14 +505,20 @@ export function makeNpcUniforms(anim: THREE.Texture, live?: { live: THREE.Textur
     uNight: GLOBAL_UNIFORMS.uNight,
     uNpcTime: { value: 0 },
     uNpcAura: { value: new THREE.Vector4(1, 0.85, 0.4, 0) },
+    uNpcMClip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 1, 1, 0)) },
+    uNpcFocus: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1e4, 0, 0)) },
+    uNpcWave: { value: new THREE.Vector4(0, 0, -1e6, 0) },
+    uNpcWave2: { value: new THREE.Vector4(0, 0.5, 0, 0) },
   };
 }
 
-export function makeNpcMaterial(uniforms: NpcUniforms, rigid: boolean, statik = false): THREE.MeshStandardMaterial {
+export function makeNpcMaterial(uniforms: NpcUniforms, rigid: boolean, statik = false, crowd = false): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, envMapIntensity: 0.5 });
   const defines: Record<string, string> = { NPC_LIVE_ROWS: `${LIVE_ROWS}.0` };
   if (rigid) defines.NPC_RIGID = '';
   if (statik) defines.NPC_STATIC = '';
+  // C04: the static crowd manager's own meshes (GPU flee / film / cheer / wave modes, empty block slots)
+  if (statik && crowd) defines.NPC_CROWD = '';
   mat.defines = defines;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -404,7 +536,7 @@ export function makeNpcMaterial(uniforms: NpcUniforms, rigid: boolean, statik = 
         '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vNpcColor * vNpcEmit * (0.25 + 1.4 * uNight) + vNpcGlow;\n' + XRAY_RIM,
       );
   };
-  mat.customProgramCacheKey = () => `npc-skin-v4-${rigid ? 'r' : 's'}${statik ? '-static' : ''}`;
+  mat.customProgramCacheKey = () => `npc-skin-v4-${rigid ? 'r' : 's'}${statik ? '-static' : ''}${statik && crowd ? '-c04' : ''}`;
   return mat;
 }
 
