@@ -219,6 +219,11 @@ export class ChainFar {
     this.mesh = bm;
   }
 
+  /** G07 flat worlds: the far view (and the columns, Chain.ts) are hidden. */
+  get worldHidden(): boolean {
+    return this.hidden;
+  }
+
   /** Re-scan next frame (quality change, burn memory cleared). */
   poke(): void {
     this.dirty = true;

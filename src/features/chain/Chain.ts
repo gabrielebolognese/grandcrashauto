@@ -1264,7 +1264,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     for (const m of this.memory.values()) {
       if (!m.markOn || this.sites.has(m.key)) continue;
       if (this.clock - m.lastBlast < CHAIN.markFireS) {
-        const live = this.clock - m.lastBlast < CHAIN.quietS || this.remote.some((r) => r.key === m.key);
+        const live = this.clock - m.lastBlast < CHAIN.quietS || this.isRemote(m.key);
         this.marks.set(`chain:${m.key}`, live ? 'chain' : 'fire', m.ax, m.az, Math.max(40, m.radius * 0.8), `${SITE_LABEL[m.kind]} · ${m.exploded}/${m.total}`);
       } else {
         m.markOn = false;
@@ -1289,7 +1289,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       reportError('[chain] layout failed', err);
       return 'error: layout failed';
     }
-    if (this.remote.some((r) => r.key === st.key)) return `🔥 ${st.name} is already going up`;
+    if (this.isRemote(st.key)) return `🔥 ${st.name} is already going up`;
     const N = L.nodes.length;
     const g = ignitionGraph(L, CHAIN.fireGap);
     const old = this.memory.get(st.key);
@@ -1338,6 +1338,11 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     const at = new Float64Array(idx.length);
     for (let k = 0; k < idx.length; k++) at[k] = this.clock + delay + B[idx[k]] * pacing;
     this.remote.push({ key: m.key, memo: m, layout: L, ax, ay, az, cs: Math.cos(yaw), sn: Math.sin(yaw), order: Int32Array.from(idx), at, k: 0 });
+  }
+
+  private isRemote(key: string): boolean {
+    for (let i = 0; i < this.remote.length; i++) if (this.remote[i].key === key) return true;
+    return false;
   }
 
   private stopRemote(key: string): RemoteChain | null {
@@ -1657,6 +1662,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     if (this.remote.length) this.updateRemote();
     if (this.flashes.length) this.updateFlashes();
     this.far.update(dt);
+    this.plumes.setHidden(this.far.worldHidden);
     this.plumes.update(dt, this.clock);
     this.glows.update();
     void perf;

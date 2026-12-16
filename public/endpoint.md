@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 282 · 2026-12-16
+Endpoint version: 283 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3992,6 +3992,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v283 · 2026-12-16:** Smoke columns over burning chain sites now vanish with the rest of the world in flat empty worlds, like the far silhouettes do. Try it: chain burn all, then switch to a flat world from the god menu.
 
 - **v282 · 2026-12-16:** Under the hood: a physics lookup of a body or collider that was already destroyed now finds nothing instead of a random new piece that took its slot (rare glitches like a stuck arrow or charge suddenly riding unrelated debris after big crashes). Nothing to press: smash a lot of stuff and things stay attached to the right pieces.
 
