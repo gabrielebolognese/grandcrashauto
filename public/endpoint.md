@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 578 · 2026-12-16
+Endpoint version: 579 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4928,7 +4928,7 @@ Commands (`gca.do("…")`):
   nearest live traffic vehicle of that kind (in front of you preferred, ≤ 1.2 km); the aim follows it as it drives.
   Then `trigger 3`. Answers `aim: Tanker at 212 m — fire with "trigger 3" …` or `error: no tanker in traffic within
   1.2 km …`. `aim off` gives the aim back.
-- State: `gca.json().features.traffic` = `{ cars, kinematic, physical, wrecks, crushed, pileup: { size }, density, near, neon, simMs, draws, shot }`
+- State: `gca.json().features.traffic` = `{ cars, kinematic, physical, wrecks, crushed, pileup: { size }, density, near, neon, simMs, draws, shot, caps: { cars, kinematic, physical, near, phone } }` (`caps` = the limits in use; phones run half of every cap: cars / bodies / detailed cars)
   (`crushed` = flattened cars still on the road; `shot` = `{ hits, smoking, burning, booms, spins, hot }`: bullet
   hits on traffic so far, cars smoking / burning now, cars your bullets blew up, tyre spin-outs, far cars made solid
   by your aim right now).
@@ -7636,6 +7636,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v579 · 2026-12-16:** Phones now run half the traffic caps (cars, physical/kinematic bodies, detailed cars) to fit the mobile budget; see the limits in use with 'fstate traffic' (caps).
 
 - **v578 · 2026-12-16:** Performance: all seven towers now draw in 3 calls (was up to 32) and the city ground streams through one batched draw (was 18–28); towers still topple the same way when you crash into them.
 

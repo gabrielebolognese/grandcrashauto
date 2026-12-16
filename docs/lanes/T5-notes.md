@@ -746,3 +746,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   town's main street pieces / cross streets (pre-existing on the main street); the cross-street T-junctions have no
   painted stop line; left turns at town junctions don't yield to oncoming main-street cars (the sim has no
   crossing-path conflicts); gantry town panels need the towns scan first (cold start: blank).
+- R04 phone caps (ASK-T1-mxqpad8u, Z07): `TrafficSystem.applyQuality` multiplies cars / kinematic / physical / near by
+  `CONFIG.quality.mobileScale.crowd` (0.5) when `ctx.quality.isMobile` (mins 40/4/4/16), re-run on `qualityChanged`;
+  `sys.caps` → `fstate traffic` / `gca.json().features.traffic.caps`. Not mapped onto `quality.current.trafficCap`
+  (different meaning: R04 cars are mostly instanced silhouettes, not bodies).

@@ -185,7 +185,7 @@ registerAgentState('traffic', () => {
   const s = sys.stats;
   return {
     cars: s.cars, kinematic: s.kinematic, physical: s.physical, wrecks: s.wrecks, crushed: s.crushed, pileup: { size: s.pileup.size }, density: s.density, near: s.near, simMs: s.simMs, draws: s.draws,
-    shot: { ...s.shot },
+    shot: { ...s.shot }, caps: sys.caps,
   };
 });
 registerBookmarkPart('traffic', () => (TRAFFIC.density !== 'normal' ? `cars ${TRAFFIC.density}` : ''));

@@ -10,6 +10,7 @@ import { TrafficRender } from './TrafficRender';
 import { F_ALIVE, F_CHAR, F_CONVOY, F_HAZARD, F_PANIC, F_PHYS, F_REVERSE, F_SCRIPTED, F_WRECK, TrafficSim } from './TrafficSim';
 import { LiveMarks } from '../../world/liveMarks';
 import { len2 } from '../../core/math';
+import { CONFIG } from '../../config';
 import { earthHidden, flatHint } from '../../world/flat';
 import type { TargetSource, WeaponTarget } from '../weapons/types';
 
@@ -270,13 +271,18 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   private applyQuality(): void {
     const lvl = (this.ctx.quality?.level ?? 'medium') as 'low' | 'medium' | 'high';
     const caps = TRAFFIC.caps[lvl] ?? TRAFFIC.caps.medium;
-    this.sim.capCars = caps.cars;
+    // Z07 mobile tier: phones run the crowd multiplier (× 0.5) on every traffic cap (cars, bodies, detailed cars)
+    const k = this.ctx.quality?.isMobile ? (CONFIG.quality.mobileScale?.crowd ?? 0.5) : 1;
+    const sc = (v: number, min: number) => Math.max(min, Math.round(v * k));
+    this.sim.capCars = sc(caps.cars, 40);
     this.sim.radius = TRAFFIC.radius[lvl] ?? 800;
-    this.phys.capKin = caps.kinematic;
-    this.phys.capPhys = caps.physical;
+    this.phys.capKin = sc(caps.kinematic, 4);
+    this.phys.capPhys = sc(caps.physical, 4);
     this.phys.kinR = TRAFFIC.kinematicR[lvl] ?? 90;
     this.phys.hotCap = TRAFFIC.shoot.hotCap[lvl] ?? 16;
-    this.render.maxNear = Math.min(TRAFFIC.caps.high.near, caps.near);
+    this.render.maxNear = Math.min(TRAFFIC.caps.high.near, sc(caps.near, 16));
+    const c = this.caps;
+    c.cars = this.sim.capCars; c.kinematic = this.phys.capKin; c.physical = this.phys.capPhys; c.near = this.render.maxNear; c.phone = k !== 1;
     this.render.setShadows(this.ctx.quality?.current?.shadows !== false);
     this.render.beamsOn = lvl === 'high';
     this.render.glowOn = lvl !== 'low'; // R04 neon underglow pools
@@ -1085,6 +1091,9 @@ export class TrafficSystem implements GameSystem, TrafficApi {
       if (sim.flags[c.car] & F_ALIVE && sim.seed[c.car] === c.seed) this.crushCar(c.car, Infinity, true);
     }
   }
+
+  /** Caps in use (Z07: × mobileScale.crowd on phones) for fstate / gca.json(). */
+  readonly caps = { cars: 0, kinematic: 0, physical: 0, near: 0, phone: false };
 
   get stats(): TrafficStats {
     const s = this._stats;
