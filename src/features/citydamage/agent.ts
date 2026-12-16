@@ -5,8 +5,8 @@ import type { CityDamage } from './CityDamage';
 import type { LotRec } from './lots';
 
 export const CITY_DOC =
-  'city blast tallest|nearest|<lotId> [floor N] [power P] [r R] · an explosion at that floor\'s facade (power 40 at floor 3 brings a tower down) · ' +
-  'city collapse tallest|nearest|<lotId> [floor N] · that slab fails at once (pancake, dust wall, lights dying floor by floor) · ' +
+  'city blast tallest|nearest|ahead|<lotId> [floor N] [power P] [r R] · an explosion at that floor\'s facade (power 40 at floor 3 brings a tower down; ahead = the building in the middle of the view) · ' +
+  'city collapse tallest|nearest|ahead|<lotId> [floor N] · that slab fails at once (pancake, dust wall, lights dying floor by floor) · ' +
   'city activate <target> · city list (tallest near you) · city stats → live, chunks, collapsed, ruins · city restore';
 
 type BlastFn = (o: Record<string, unknown>) => unknown;
@@ -38,6 +38,29 @@ export function runCityCommand(ctx: GameContext, sys: CityDamage, args: string[]
         if (distOf(l) < 1500 && (!best || l.top > best.top)) best = l;
       }
       return best ?? g;
+    }
+    if (q === 'ahead' || q === 'view' || q === 'look' || q === 'front') {
+      // the building in the middle of the camera's view, 25–450 m away (smallest angle off the view axis, nearer first)
+      const cam = ctx.engine.camera;
+      const dir = cam.getWorldDirection(new THREE.Vector3());
+      const hl = Math.hypot(dir.x, dir.z) || 1;
+      const vx = dir.x / hl, vz = dir.z / hl;
+      const camX = cam.position.x + o.x, camZ = cam.position.z + o.z;
+      let best: LotRec | null = null, bs = Infinity;
+      for (const l of lots) {
+        if (l.ruined || l.top < 8) continue;
+        const dx = l.ax - camX, dz = l.az - camZ;
+        const d = Math.hypot(dx, dz);
+        if (d < 25 || d > 450) continue;
+        const c = (dx * vx + dz * vz) / d;
+        if (c < 0.82) continue;
+        const s = Math.acos(Math.min(1, c)) + d / 600;
+        if (s < bs) {
+          bs = s;
+          best = l;
+        }
+      }
+      return best ?? pick('nearest');
     }
     if (q === 'nearest' || q === 'near' || q === 'closest') {
       let best: LotRec | null = null, bd = Infinity;
@@ -121,7 +144,8 @@ export function runCityCommand(ctx: GameContext, sys: CityDamage, args: string[]
       let reached = 0;
       if (typeof blast === 'function') {
         reached = dmg.apply({ position: inside, radius: r, impulse: power, kind: 'explosion', source: 'agent.city', dir: new THREE.Vector3(-wnx, 0, -wnz) });
-        blast({ position: outside, radius: r, impulse: power, damage: false, source: 'agent.city' });
+        // a method of the fx system (F01 reads this.kit): call it bound
+        blast.call(ctx.fx, { position: outside, radius: r, impulse: power, damage: false, source: 'agent.city' });
       } else {
         const bn = (dmg as unknown as { blastNow?: (i: Record<string, unknown>) => number }).blastNow;
         reached = bn

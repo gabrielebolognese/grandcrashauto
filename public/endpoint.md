@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 113 · 2026-12-16
+Endpoint version: 114 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -647,17 +647,23 @@ blast, and when a floor loses its support **the floors above pancake one by one*
 into a crush front of dust, every floor throws facade pieces out, a **rolling dust wall** spreads to 2.5 × the
 footprint and swallows the camera, and a smoking rubble hill is left that you can drive over. At night the lit
 windows **flicker and die floor by floor, top to bottom**, and towers over 40 m release a storm of office paper that
-drifts out of the dust for 10 s. Off-centre damage makes the falling block lean toward the missing side.
+drifts out of the dust for 10 s. Off-centre damage makes the falling block lean toward the missing side (a balanced
+one still drifts a few degrees). **At night the rooms behind the holes glow**: every broken bay, peeled wall and exposed
+core of a lit floor shows a warm office interior (ceiling light strips, some rooms dark), and those rooms go dark with
+the windows when the tower comes down. **The director camera films every tower collapse near you** (towers over
+18 m): an anticipation lens holds on the falling block, the ground hit gets the slow-motion beat, then a cut through the
+dust wall (director on = default; O / 🎬 toggles it).
 
 | Command | Effect |
 |---|---|
-| `city blast tallest floor 3 power 40` | an explosion at the 3rd floor of the tallest building within 1.5 km, on the side facing the camera. `power` = push in m/s (40 drops a tower, 15 punches a hole), `r` = radius (default power × 0.6). Targets: `tallest`, `nearest`, or a lot id from `city list` |
+| `city blast tallest floor 3 power 40` | an explosion at the 3rd floor of the tallest building within 1.5 km, on the side facing the camera. `power` = push in m/s (40 drops a tower, 15 punches a hole), `r` = radius (default power × 0.6). Targets: `tallest`, `nearest`, `ahead` (the building in the middle of your view, 25–450 m away), or a lot id from `city list` |
+| `city blast ahead floor 2 power 40` | the building you are looking at comes down (best for filming: it is already in frame) |
 | `city collapse tallest floor 3` | that floor fails at once: everything above pancakes (no explosion) |
 | `city activate nearest` | turns a building into its fracture set without damage (look at it before you hit it) |
 | `city list` | the 8 tallest buildings near you with their ids, heights, slab counts and distances |
 | `city stats` | `live, chunks, collapsed, ruins` (+ rubble piles, registered lots); also `gca.json().features.citydamage` |
 | `city restore` | the whole skyline back, rubble and debris cleared (same as `damage restore` / god menu ▸ World ▸ Restore destruction) |
-| `?city=blast nearest floor 2 power 40` | URL deep link: runs that `city …` command 1.5 s after driving starts |
+| `?city=blast ahead floor 2 power 40` | URL deep link: runs that `city …` command 1.5 s after driving starts (`;`-separated, other commands allowed: `?city=night; blast ahead floor 2 power 40`); the result and the stats 12 s later are logged to the console |
 
 Anything that hurts buildings works too: crash into them, shoot them (rockets punch holes, enough of them drop a
 floor), `damage blast`, `blast huge`, meteors, a jet or a jumbo flown into the skyline (`fly jumbo target city`).
@@ -665,6 +671,9 @@ Budgets: 3 / 6 / 12 live buildings (low / medium / high quality); past that the 
 
 Scene (12 s, a night pancake with dust wall and dying lights):
 `night; teleport downtown; wait 2; city blast tallest floor 3 power 40; wait 1; slowmo 0.5 6; wait 6`
+
+Scene (night, glowing holes): `night; teleport downtown; wait 2; city blast ahead floor 4 power 15; wait 3` (a hole
+punched in the facade in front of you: the lit office behind it glows through the broken bays).
 
 ### E03 · Avionics blackout (radome strike)
 
@@ -1767,6 +1776,8 @@ Example: `perf reset; wait 10; perf` after setting up a heavy scene tells you wh
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v114 · 2026-12-16:** Towers that pancake are now filmed by the director camera (a lens on the falling block, slow-mo on the ground hit), and at night every hole you punch shows a warm lit office behind it. Try: night, then crash or shoot a building (J / left mouse), or the command city blast ahead floor 2 power 40.
 
 - **v113 · 2026-12-16:** R01: two-lane country roads now wind between the highways on a 1.6 km grid: dashed centre line, guard posts, curve chevrons, lay-bys, traffic. They meet highways at T-junctions (the median opens) and bridge over them elsewhere. Drive off any highway junction to try one.
 

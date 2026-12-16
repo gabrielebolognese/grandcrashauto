@@ -26,8 +26,10 @@ export const CITY = defineFeatureConfig('citydamage', {
   punch: 0.55,
   /** Facade peel: chunks facing a blast at this falloff drop a skin slab (m) without losing support; max per hit. */
   peel: { fMin: 0.25, fMax: 0.6, depth: 0.4, max: 6 },
-  /** Pancake: gravity, min time between crushes, velocity kept per crush, rubble rise per crushed slab (× slab height). */
-  pancake: { g: 14, stagger: 0.12, keep: 0.9, rise: 0.15, balance: 0.3, leanMax: 0.2, leanTime: 2.2, crushDown: 3 },
+  /** Pancake: gravity, min time between crushes, velocity kept per crush, rubble rise per crushed slab (× slab height).
+   *  An off-centre failure (remaining mass imbalance > balance) leans the falling block up to leanMax rad over leanTime
+   *  s (D02-b tune: earlier + a bit more, it read late behind the dust); a balanced one drifts up to wobble rad. */
+  pancake: { g: 14, stagger: 0.12, keep: 0.9, rise: 0.15, balance: 0.3, leanMax: 0.24, leanTime: 1.6, crushDown: 3, wobble: 0.06 },
   /** End state: rubble pile footprint × foot, height clamp(h × hK, hMin, hMax), smoke s. */
   rubble: { foot: 1.15, hK: 0.12, hMin: 3, hMax: 18, smoke: 20 },
   /** Dust wall: grows to `grow` × footprint radius in `time` s. */
@@ -40,6 +42,16 @@ export const CITY = defineFeatureConfig('citydamage', {
   /** Budgets by quality. */
   live: { low: 3, medium: 6, high: 12 } as Record<string, number>,
   chunks: { low: 1200, medium: 2500, high: 6000 } as Record<string, number>,
+  /** Colliders: the `near` nearest live buildings (by quality) plus any hit in the last `hot` s or collapsing get exact
+   *  colliders (merged runs of intact chunks: the holes are open, you can drive into them); the others keep one cuboid
+   *  per standing layer (fewer bodies for the solver). Re-ranked every `every` s; a detailed building keeps its tier
+   *  until another one is `margin` m nearer (no flip-flop between two equally near buildings). */
+  colliders: { near: { low: 1, medium: 2, high: 4 } as Record<string, number>, hot: 10, every: 0.25, margin: 15 },
+  /** Night: fracture faces of lit slabs (rooms seen through the holes, peeled walls) glow warm × this (0 = off). */
+  interiorGlow: 1,
+  /** F03 director: towers at least minH m tall announce their collapse (bigMoment, score = score + h / perH ≤ maxScore,
+   *  ≥ 2 also triggers F08's auto slow-mo); the landing time comes from a dry run of the pancake. */
+  director: { minH: 18, score: 0.8, perH: 45, maxScore: 2.4 },
   /** Activations processed per frame (a nuke spreads its city over a few frames). */
   activationsPerFrame: 2,
   /** A hit this strong (dp at the wall) on an intact building skips the live phase: straight to rubble + dust wall

@@ -3,6 +3,7 @@ import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { DAMAGE } from '../damage/config';
+import { INTERIOR_GLOW } from '../damage/facadeMaterial';
 import type { DamageHit, DestructiblePart } from '../damage/types';
 import type { SliderCtx } from '../damage/DamageSystem';
 import { CITY } from './config';
@@ -458,6 +459,7 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     const lot = b.lot;
     this.ruinLot(lot, true);
     this.groundImpact(lot);
+    if (lot.top >= CITY.director.minH) this.moment(lot, 0, null, lot.y);
   }
 
   /** The mass hitting the ground: neighbours' fronts take a 'crush' hit, the camera a big shake. */
@@ -672,8 +674,42 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     b.startCollapse(k, this.clock);
     const lot = b.lot;
     const o = this.ctx.origin.offset;
-    this.ctx.events.emit('citydamage.collapse', { set: lot.set.name, lot: lot.id, position: _p.set(lot.ax - o.x, lot.y + lot.slabY[k], lot.az - o.z), height: lot.top, lean: b.leanMax > 0 });
+    this.ctx.events.emit('citydamage.collapse', { set: lot.set.name, lot: lot.id, position: _p.set(lot.ax - o.x, lot.y + lot.slabY[k], lot.az - o.z), height: lot.top, lean: b.unbalanced });
     this.ctx.events.emit('vibrate', { pattern: [60, 40, 120, 40, 200] });
+    // F03 director (+ F08 auto slow-mo for big towers): an anticipation lens holds on the falling block (subject =
+    // its top) until it lands (buildingDown / stackLanded send the impact beat); ETA = a dry run of the pancake
+    if (b.collapsing && b.hasStack && lot.top >= CITY.director.minH) {
+      b.predictDown(this.eta);
+      this.moment(lot, Math.max(0.2, this.eta.t), b.subject, lot.y);
+    }
+  }
+
+  private eta = { t: 0, groundHit: false };
+
+  /** LiveHost: the falling block is all crushed, a stump still stands (impact beat at the crush front). */
+  stackLanded(b: LiveBuilding): void {
+    if (b.lot.top >= CITY.director.minH) this.moment(b.lot, 0, null, b.lot.y + b.crushY);
+  }
+
+  /**
+   * bigMoment for F03 / F08 (duck-typed listeners): eta > 0 = predicted landing (anticipation, the lens looks between
+   * the base and `subject`), 0 = the landing itself. radius frames the whole tower from the lens (dist ≈ 25 + 1.2 R).
+   */
+  private moment(lot: LotRec, eta: number, subject: THREE.Object3D | null, y: number): void {
+    const o = this.ctx.origin.offset;
+    const D = CITY.director;
+    const radius = Math.max(15, (lot.top * 0.85 - 25) / 1.2, 0.65 * Math.hypot(lot.w, lot.d));
+    try {
+      this.ctx.events.emit('bigMoment', {
+        position: _p.set(lot.ax - o.x, y, lot.az - o.z),
+        score: Math.min(D.maxScore, D.score + lot.top / Math.max(1, D.perH)),
+        kind: 'collapse',
+        radius,
+        ...(eta > 0 ? { predictedAt: eta, subject } : {}),
+      });
+    } catch (err) {
+      reportError('[citydamage] bigMoment failed', err);
+    }
   }
 
   slabs(set: string, lotId: number): number {
@@ -752,14 +788,23 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
         const w0 = (x.trim().split(/\s+/)[0] ?? '').toLowerCase();
         return SUBS.includes(w0) || !(w0 === 'wait' || cmds.has(w0)) ? 'city ' + x.trim() : x;
       }).join(';');
-      console.info('[citydamage] boot command:', line, '→', cmds.run(line));
+      // warn level: deep links are for filming / smoke runs, their result must show up in captured logs
+      console.warn('[citydamage] deep link:', line, '→', cmds.run(line));
+      this.bootStatsAt = this.clock + 12;
     } catch (err) {
       console.error('[citydamage] boot command failed', err);
     }
   }
 
+  private bootStatsAt = 0;
+
   uiUpdate(realDt: number): void {
     if (this.bootCmd) this.bootCommand(realDt);
+    if (this.bootStatsAt > 0 && this.clock >= this.bootStatsAt) {
+      this.bootStatsAt = 0;
+      const s = this.stats;
+      console.warn(`[citydamage] deep link +12 s: live ${s.live}, chunks ${s.chunks}, collapsed ${s.collapsed}, ruins ${s.ruins}, activations ${s.activations}, piles ${this.ctx.damage?.stats.piles ?? 0}, dust ${this.dust.active}, colliders ${this.ctx.physics.world?.colliders.len?.() ?? -1}`);
+    }
   }
 
   update(dt: number, alpha: number): void {
@@ -776,6 +821,9 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     }
     this.dust.update(dt);
     this.updatePaper(dt);
+    this.updateTiers(dt);
+    const g = CITY.interiorGlow;
+    INTERIOR_GLOW.value = Number.isFinite(g) ? Math.max(0, g) : 1;
     this.rebaseIfFar();
     this.chunks.flush();
     for (const m of this.meshes.values()) m.flush();
@@ -783,6 +831,47 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     const st = this.stats;
     st.live = this.live.length;
     st.chunks = this.chunksUsed;
+  }
+
+  private tierT = 0;
+  private tierS = new Float32Array(64);
+
+  /**
+   * Collider tiers (every CITY.colliders.every s): the `near` nearest live buildings to the player (distance to the
+   * footprint, the current exact ones get `margin` m of hysteresis), every collapsing one and every one hit in the
+   * last `hot` s keep exact colliders (holes open); the rest get one cuboid per standing layer.
+   */
+  private updateTiers(dt: number): void {
+    const C = CITY.colliders;
+    this.tierT -= dt;
+    if (this.tierT > 0 || !this.live.length) return;
+    this.tierT = Math.max(0.05, C.every);
+    const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+    const o = this.ctx.origin.offset;
+    const fx = f.x + o.x, fz = f.z + o.z;
+    const n = Math.min(this.live.length, this.tierS.length);
+    const S = this.tierS;
+    for (let i = 0; i < n; i++) {
+      const b = this.live[i], l = b.lot;
+      const dx = fx - l.ax, dz = fz - l.az;
+      const lx = l.cos * dx - l.sin * dz, lz = l.sin * dx + l.cos * dz;
+      const ex = Math.max(0, Math.abs(lx) - l.w / 2), ez = Math.max(0, Math.abs(lz) - l.d / 2);
+      S[i] = Math.hypot(ex, ez) - (b.detailed ? Math.max(0, C.margin) : 0);
+    }
+    const near = Math.max(0, C.near[this.level] ?? 2);
+    for (let i = 0; i < n; i++) {
+      const b = this.live[i];
+      let rank = 0;
+      for (let j = 0; j < n; j++) if (S[j] < S[i] || (S[j] === S[i] && j < i)) rank++;
+      const want = rank < near || b.collapsing || this.clock - b.lastHitT < C.hot;
+      if (want !== b.detailed) {
+        try {
+          b.setDetailed(want);
+        } catch (err) {
+          reportError('[citydamage] collider tier failed', err);
+        }
+      }
+    }
   }
 
   /** The roots drift with the floating origin: past 4 km, move them back to 0 and rewrite the live matrices. */

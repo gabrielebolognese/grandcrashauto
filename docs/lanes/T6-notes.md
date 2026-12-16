@@ -76,6 +76,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     glass bays, ground impact = D01 'crush' on the neighbours + big shake, overkill ruin queue (nukes past the live
     budget go straight to rubble, 2/frame), bullets × `bulletK` 0.3 with small-hit accumulation (`lot.acc`),
     audio hook in `src/audio/Audio.ts` (T8 file, marked): rumble on collapse, bang per crush, bigBoom on the ground.
+  - D02-b: collider tiers (`CityDamage.updateTiers`, `LiveBuilding.setDetailed`, `CITY.colliders`): the 1/2/4 nearest
+    live buildings (distance to the footprint, 15 m hysteresis) + any collapsing / hit in the last 10 s keep exact
+    colliders; the rest one cuboid per standing layer (bbox of its intact chunks). A hit on a coarse building promotes
+    it BEFORE debris spawns (applyHit marks every layer dirty). Night glow: `aParent.w` = chunk lit level (debris 0),
+    fracture faces glow warm in `facadeMaterial.ts` (`INTERIOR_GLOW` uniform ← `CITY.interiorGlow`). Director:
+    `bigMoment` kind 'collapse' at collapse start (predictedAt = `LiveBuilding.predictDown` dry run, subject =
+    `LiveBuilding.subject`, an Object3D under the main chunk root at the falling block's top) + impact beat on
+    buildingDown / `stackLanded`. `city blast|collapse|activate ahead` = building in the middle of the view.
 
 ## Gotchas
 - D02: a lot's D01 handle has hp ∞ → never "damaged" for D01; live buildings are restored by the global onRestore
@@ -92,6 +100,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Debris root + rubble root + tank root are top-level groups shifted by core; dynamic instances are written as
   `bodyPos − root.position`; roots re-base (rewrite settled matrices) once they drift > 4 km.
 - `DamageHit` and the `damage.hit` payload are reused per recursion depth (max 6, deeper applies are deferred).
+- `fx.blast` is a METHOD of the fx system (F01 reads `this.kit`): never call it detached (`const b = fx.blast; b()`
+  threw in `city blast` until D02-b), use `fx.blast(...)` or `.call(ctx.fx, …)`.
+- F03 reads an `Object3D` subject only while it has a parent (`readSubject`: `!o.parent` = no subject).
 
 - Fleet colliders are tagged `parkedCar` (data {fleet: id}), group PARKED: the player wheels ride over them; frozen = FIXED
   bodies (still solid). Slot matrices are LOCAL and shifted by the fleet on originShift (root is noOriginShift).
@@ -101,12 +112,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - "ahead" for agent commands = the controlled thing (walker / plane / car) else the camera, flattened.
 - `damage blast at X Z` uses ABSOLUTE coordinates.
 - Player impact bridge: closing speed = speed × (0.35 + 0.65 strength), impulse = closing × √(car mass t), r 2.5.
+- D02 "per-chunk colliders for the N nearest": the exact tier is merged runs of intact chunks (the same shape as one
+  cuboid per chunk, fewer colliders, no seams for wheels to catch); chunk ids are not needed (hits re-evaluate every
+  chunk from the hit position).
 
 ## Follow-ups
-- D02: D03 topple hand-off (unbalanced failures only lean now: `LiveBuilding.leanX/leanZ/leanMax`, block transform
-  `blockFor`/`R`/`bt`); D06 glass via `forEachSection`; "per-chunk colliders only for the N nearest" not done
-  (merged runs for all live buildings); S05 towns / B16 / B27 / S02 terminals must call `ctx.cityDamage?.registerSet`.
-- D02: the collapse was never seen on screen (the one smoke run's deep link hit the F01 `blast` name clash, fixed).
+- D02: D03 topple hand-off (unbalanced failures only lean now: `LiveBuilding.unbalanced/leanX/leanZ/leanMax`, block
+  transform `blockFor`/`R`/`bt`); D06 glass via `forEachSection`; S05 towns / B16 / B27 / S02 terminals must call
+  `ctx.cityDamage?.registerSet`.
+- D02 seen once (D02-b smoke, `?city=blast tallest floor 2 power 40`, day): activation + pancake + director take
+  ("TAKE 01 · COLLAPSE") work, no shader errors; the dust wall / rubble were not in frame (camera reset). Not seen:
+  the night glow, the tuned lean (leanMax 0.24 / leanTime 1.6 / wobble 0.06), the anticipation lens with a subject.
 - V01: R04 traffic still has its own models (`TODO(V01)` in TrafficRender) → T5 can draw through `fleet.batch(defId)`.
 - V01: N-wheel driving (3+ axles) for the player arrives with V03; defs with > 2 axles drive on first + last axle.
 - V01: smoke never exercised spawning (boot link counted frames then); first live look at fleet rain is pending.

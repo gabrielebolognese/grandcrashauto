@@ -57,6 +57,8 @@ export interface LiveHost {
   readonly dust: DustWall;
   /** The building came all the way down (rubble + dust wall + free). */
   buildingDown(b: LiveBuilding): void;
+  /** The falling block is all crushed but a stump still stands (the director's impact beat). */
+  stackLanded(b: LiveBuilding): void;
 }
 
 const _v = new THREE.Vector3();
@@ -132,6 +134,8 @@ export class LiveBuilding {
   readonly rIdx = new Uint8Array(MAXR);
   // ── physics ──
   body: RAPIER.RigidBody | null = null;
+  /** Collider tier: exact (merged runs of intact chunks, holes open) or coarse (one cuboid per standing layer). */
+  detailed = true;
   // ── status ──
   bornT = 0;
   lastHitT = 0;
@@ -153,6 +157,8 @@ export class LiveBuilding {
   leanX = 0;
   leanZ = 0;
   leanMax = 0;
+  /** The failed slab's remaining mass was off-centre (a real lean, D03's topple case). */
+  unbalanced = false;
   theta = 0;
   thetaPrev = 0;
   lightsActive = false;
@@ -178,7 +184,13 @@ export class LiveBuilding {
   private R = new Float32Array(9);
   private bt = new Float32Array(3);
 
-  constructor(private host: LiveHost) {}
+  /** F03 director subject: the falling block's top centre while collapsing (child of the main chunk root). */
+  readonly subject = new THREE.Object3D();
+
+  constructor(private host: LiveHost) {
+    this.subject.name = 'citydamage-collapse-subject';
+    host.chunks.root.add(this.subject);
+  }
 
   private get ctx(): GameContext {
     return this.host.ctx;
@@ -200,6 +212,7 @@ export class LiveBuilding {
     this.broken = 0;
     this.collapsing = false;
     this.hasStack = false;
+    this.detailed = true; // activated by a hit: exact colliders until it is far and quiet
     this.off = this.offPrev = 0;
     this.theta = this.thetaPrev = 0;
     this.lightsActive = false;
@@ -375,7 +388,8 @@ export class LiveBuilding {
     cm.PA[o4] = s.w;
     cm.PA[o4 + 1] = s.h;
     cm.PA[o4 + 2] = s.d;
-    cm.PA[o4 + 3] = 0;
+    // night glow of its fracture faces (rooms seen through the holes) = the slab's lit level
+    cm.PA[o4 + 3] = s.lit * this.slabLight[this.slab[i]];
     cm.LK[o4] = 0;
     cm.LK[o4 + 1] = 0;
     cm.LK[o4 + 2] = 0;
@@ -494,6 +508,21 @@ export class LiveBuilding {
       this.addCuboid(L, 0, cy, 0, s.w / 2, hy, s.d / 2);
       return;
     }
+    if (!this.detailed) {
+      // coarse tier (far and quiet): one cuboid round the layer's intact chunks
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let k = 0; k <= nx * nz; k++) {
+        const i = k < nx * nz ? this.lGrid[g0 + k] : core;
+        if (i < 0 || this.state[i] !== ST_ALIVE) continue;
+        const hx = this.sx[i] / 2, hz = this.sz[i] / 2;
+        if (this.px[i] - hx < x0) x0 = this.px[i] - hx;
+        if (this.px[i] + hx > x1) x1 = this.px[i] + hx;
+        if (this.pz[i] - hz < z0) z0 = this.pz[i] - hz;
+        if (this.pz[i] + hz > z1) z1 = this.pz[i] + hz;
+      }
+      if (x1 > x0 && z1 > z0) this.addCuboid(L, (x0 + x1) / 2, cy, (z0 + z1) / 2, (x1 - x0) / 2, hy, (z1 - z0) / 2);
+      return;
+    }
     // rows (gz = 0 and gz = nz-1) run along x; columns (gx = 0, nx-1) run along z between them
     const rows = nz > 1 ? [0, nz - 1] : [0];
     for (const gz of rows) {
@@ -548,10 +577,23 @@ export class LiveBuilding {
     if (core >= 0 && this.state[core] === ST_ALIVE) this.addCuboid(L, this.px[core], cy, this.pz[core], this.sx[core] / 2, hy, this.sz[core] / 2);
   }
 
+  /** Collider tier switch (CityDamage ranks live buildings by distance): rebuilds every standing layer now. */
+  setDetailed(on: boolean): void {
+    if (this.detailed === on) return;
+    this.detailed = on;
+    for (let L = 0; L < this.nL; L++) if (this.slabState[this.lSlab[L]] === SL_STAND) this.buildColliders(L);
+  }
+
   // ─────────────────────────────── damage ───────────────────────────────
   /** Re-evaluate every intact chunk against a hit (D01's falloff × material formula). Returns chunks broken. */
   applyHit(h: PendingHit, t: number): number {
     const lot = this.lot;
+    // a coarse (far) building that gets hit goes exact first: debris must not spawn inside a whole-layer cuboid
+    const promote = !this.detailed;
+    if (promote) {
+      this.detailed = true;
+      this.lDirty.fill(1, 0, this.nL);
+    }
     const o = this.ctx.origin.offset;
     const bx = h.ax - o.x, by = h.y, bz = h.az - o.z;
     const ns = Math.min(lot.secs.length, MAX_SEC);
@@ -641,7 +683,7 @@ export class LiveBuilding {
         if (big && peels < P.max && f >= P.fMin && f <= P.fMax && this.kind[i] !== K_CORE && this.peel(i, bx, bz, h.impulse * f)) peels++;
       }
     }
-    if (broken > 0 || peels > 0) this.flushPhysics();
+    if (broken > 0 || peels > 0 || promote) this.flushPhysics();
     if (broken > 0) this.supportDirty = true;
     return broken;
   }
@@ -960,7 +1002,8 @@ export class LiveBuilding {
     this.leanX = 0;
     this.leanZ = 0;
     this.leanMax = 0;
-    if (Math.abs(ix) > bal || Math.abs(iz) > bal) {
+    this.unbalanced = Math.abs(ix) > bal || Math.abs(iz) > bal;
+    if (this.unbalanced) {
       // lean toward the side that lost its support (opposite to the remaining mass), lot frame → world
       const lx = Math.abs(ix) > bal ? -Math.sign(ix) : 0, lz = Math.abs(iz) > bal ? -Math.sign(iz) : 0;
       const wx = lot.cos * lx + lot.sin * lz, wz = -lot.sin * lx + lot.cos * lz;
@@ -968,6 +1011,12 @@ export class LiveBuilding {
       this.leanX = wx / l;
       this.leanZ = wz / l;
       this.leanMax = CITY.pancake.leanMax * Math.min(1, 0.45 + Math.max(Math.abs(ix), Math.abs(iz)));
+    } else if (CITY.pancake.wobble > 0) {
+      // a balanced pancake still drifts a few degrees (a dead-straight drop reads like an elevator)
+      const a = Math.random() * Math.PI * 2;
+      this.leanX = Math.cos(a);
+      this.leanZ = Math.sin(a);
+      this.leanMax = CITY.pancake.wobble * (0.5 + Math.random() * 0.5);
     }
     this.collapsing = true;
     this.colT = 0;
@@ -1003,7 +1052,8 @@ export class LiveBuilding {
       this.paperT = 0;
       this.paper(lot.slabY[k] + (lot.top - lot.slabY[k]) * 0.5, 120);
     }
-    if (!this.hasStack) this.finish(t);
+    if (this.hasStack) this.placeSubject();
+    else this.finish(t);
   }
 
   /** Fixed step of the collapse: the stack falls (g), crushes slab after slab at the crush front. */
@@ -1057,6 +1107,7 @@ export class LiveBuilding {
 
   private finish(t: number): void {
     this.collapsing = false;
+    const hadStack = this.hasStack;
     this.hasStack = false;
     void t;
     if (this.stumpTop < 0) {
@@ -1065,6 +1116,58 @@ export class LiveBuilding {
     }
     // a stump stays standing: it keeps its colliders, re-check its support
     this.supportDirty = true;
+    if (hadStack) this.host.stackLanded(this);
+  }
+
+  /**
+   * Seconds until the falling block is all crushed (a dry run of stepCollapse's kinematics from the current state at
+   * the fixed step, no side effects): the director's predicted impact. groundHit = the stump goes too.
+   */
+  predictDown(out: { t: number; groundHit: boolean }, dt = 1 / 60): void {
+    const lot = this.lot;
+    const C = CITY.pancake;
+    let vel = this.vel, off = this.off, sb = this.stackBottom, st = this.stumpTop, crushY = this.crushY, acc = this.rubbleAcc;
+    const end = this.stackTop + 1;
+    let tt = 0, last = -1e9;
+    for (let it = 0; it < 1800 && sb < end; it++) {
+      tt += dt;
+      vel += C.g * dt;
+      off -= vel * dt;
+      let guard = 0;
+      while (sb < end && guard++ < 4) {
+        if (lot.slabY[sb] + off > crushY) break;
+        if (tt - last < C.stagger) {
+          off = crushY - lot.slabY[sb];
+          vel = Math.min(vel, 3);
+          break;
+        }
+        last = tt;
+        const stackN = end - sb;
+        if (st >= 0 && (stackN >= C.crushDown || stackN >= 0.25 * (st + 1))) {
+          const j = st--;
+          acc += C.rise * (lot.slabY[j + 1] - lot.slabY[j]);
+          crushY = lot.slabY[j] + acc;
+        } else {
+          const j = sb++;
+          const r = C.rise * (lot.slabY[j + 1] - lot.slabY[j]);
+          acc += r;
+          crushY += r;
+        }
+        vel *= C.keep;
+      }
+    }
+    out.t = tt;
+    out.groundHit = st < 0;
+  }
+
+  /** Move the director subject to the falling block's top centre (call after writeStack: uses this frame's block). */
+  private placeSubject(): void {
+    const lot = this.lot;
+    const o = this.ctx.origin.offset;
+    _v.set(lot.ax - o.x, lot.y + lot.top, lot.az - o.z);
+    this.applyBlock(_v, this.cm.root.position);
+    const r = this.host.chunks.root.position;
+    this.subject.position.set(_v.x - r.x, _v.y - r.y, _v.z - r.z);
   }
 
   /** Crush slab j (the failed one, a stump floor or the stack's bottom): chunks → a few facade pieces + dust ring. */
@@ -1198,7 +1301,10 @@ export class LiveBuilding {
   // ─────────────────────────────── per frame ───────────────────────────────
   /** Interpolated stack transform → falling chunk + roof matrices, dying lights, paper. */
   frame(alpha: number, t: number, dt: number): void {
-    if (this.hasStack) this.writeStack(alpha);
+    if (this.hasStack) {
+      this.writeStack(alpha);
+      this.placeSubject();
+    }
     if (this.lightsActive) this.updateLights(t);
     if (this.paperUntil > t) {
       this.paperT -= dt;
@@ -1322,9 +1428,14 @@ export class LiveBuilding {
       const secs = this.lot.secs;
       for (let i = 0; i < this.n; i++) {
         if (this.state[i] !== ST_ALIVE) continue;
-        cm.EX[(this.slot0 + i) * 4 + 1] = secs[this.sec[i]].lit * this.slabLight[this.slab[i]];
+        const lit = secs[this.sec[i]].lit * this.slabLight[this.slab[i]];
+        const o4 = (this.slot0 + i) * 4;
+        cm.EX[o4 + 1] = lit;
+        cm.PA[o4 + 3] = lit; // the rooms behind the holes go dark with the windows
       }
-      cm.markRange(A_EXTRA, this.slot0, this.slot0 + Math.max(0, this.n - 1));
+      const hi = this.slot0 + Math.max(0, this.n - 1);
+      cm.markRange(A_EXTRA, this.slot0, hi);
+      cm.markRange(A_PARENT, this.slot0, hi);
     }
     if (!any) this.lightsActive = false;
   }
