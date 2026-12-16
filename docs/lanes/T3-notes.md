@@ -366,6 +366,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     lantern `tough: 3` so a pod's own blast doesn't fell its tree). Commands `grove [go]`, `pods`, `violet`; places
     `violet.grove` / `violet.lake`; Codex B14; fragment B14.md. Spec's `scripts/scenarios/b14.mjs` NOT written (user
     rule: no scenario scripts; scripts/ is T1's).
+  - `ModelRecipe.ash` (per-type burnt tint, Scatter `ASH` table replaces the charcoal constants for every char path:
+    breakOne squash/burn/topple, charTrees, fuelNear's burnt test, chunk-regen re-apply); violet = 0x332140 (dark enough
+    that the glow's tint-luminance gate turns them off). Fire stand-in (biome-forest/fire.ts): per-seed `tint` = 1 when
+    the seed's biome palette has `fire` (only B14) → magenta crown flames (aG.w).
 
 ## Gotchas
 - B03: the forest def's masks call `forestClear` → `sampleTerrain` inside a scatter mask (memoized per 2.5/4 km cell).
@@ -460,6 +464,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- B14: F18 (T3) should make B14's lakes glow violet at night (def `water.glow` 0.8 is data nobody reads yet). W05 /
+  S01: B14 `landmarks` (lavender arch, violet lake, pillar garden) and `structures` (glass lodge, tree-top walkway with
+  B06's verlet rope bridges in a lantern grove: `grovesNear`, pollen dome) are data only. R02 (T5) reads `road`
+  (lilac lines glowing, petals, lantern-pod lights); F11/F14 (T8) `ambience` (softWind, chimes, violet-dream). D05 (T6)
+  may read `palette.fire` (#ff5ad8) for its own flames. The spec's "violet within 13–16 km" is pre-×10 (ring 2 = 120 km).
 - B03: D05 (T6) replaces fire.ts's `ctx.fire` (then drop the stand-in or keep its crown flames as a look); F10 (T8)
   owns the smoke column (`fx.plume`, TODO(F10) in fire.ts); W05 landmarks (Old Giant, viaduct, radio mast, timber
   dam) are def data only; R02 reads `road` (yellow centre line, gravel logging roads, timber bridges); C05 reads

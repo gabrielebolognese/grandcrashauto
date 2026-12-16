@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 351 · 2026-12-16
+Endpoint version: 352 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -711,7 +711,8 @@ breathing waves rolling across the canopy, the veil strands glow cyan, the pods 
   it: it **pops like a firework** (pink-gold sparks, a small neon flash and boom, a 6 m blast) and sets off its tree's
   other pods and then **every lantern tree within 25 m** after 0.15–0.4 s: a crackling chain through the canopy
   (≤ 60 pods per chain, ≥ 3 s). Popped trees go dark (their pods are gone) until Tab → World → Restore destruction.
-- Every violet tree topples, chars and burns (fire tint magenta); planes clip the crowns.
+- Every violet tree topples, chars and burns: **fires here burn with magenta flames** and leave the trees as dark
+  purple ash (they stop glowing); planes clip the crowns.
 
 No new keys: Tab → Teleport → Biomes → Violet forest, or Places → **Lantern Grove** / **Violet Lake** (pad GOD →
 Teleport → Places, phone ☰ GOD → Teleport → Places).
@@ -732,6 +733,7 @@ Filmable scenes:
 - **Glowing night**: `time 23:00; weather clear; biome go violet agl 120; wait 3` (pink and cyan canopy waves).
 - **Light painting**: `time 23:00; weather clear; biome go violet agl 40; fly jumbo agl 18 speed 90; wait 8; dive; wait 20; cam orbit`.
 - **Pod chain**: `time 22:00; grove go; pods; cam director; wait 8`.
+- **Magenta wildfire**: `time 22:30; weather clear; biome go violet; forest fire 200; cam director; wait 30`.
 
 ### B16 · Titan trees
 
@@ -4812,6 +4814,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v352 · 2026-12-16:** Endpoint: the violet forest's filmable scenes now include a magenta wildfire (time 22:30; biome go violet; forest fire 200).
 
 - **v351 · 2026-12-16:** Fires in the violet forest burn with magenta flames and leave the trees as dark purple ash (they stop glowing). Try: time 22:00; biome go violet; forest fire 160.
 
