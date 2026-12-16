@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 56 · 2026-12-16
+Endpoint version: 57 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1048,7 +1048,7 @@ Home bearings (0 = north, 90 = east; a biome is most common around its home, its
 |---|---|
 | `biome` | `biome: Violet forest (B14) · ring 2 uncanny · 72 % (28 % Mushroom forest) · 14.2 km from the city` |
 | `biome list` | all 27: id, icon, name, key, ring, distance and bearing of the nearest site from you |
-| `biome go <key\|id> [agl N] [jet\|car\|hero]` | `biome go violet agl 250` · `biome go B23 car` · teleports to the nearest site of that biome (default 400 m up in a jet, facing outward, deeper into the weirdness; the Viper once it exists, else the private jet; `hero` falls back to on foot until the hero lands) |
+| `biome go <key\|id> [agl N] [jet\|car\|hero]` | `biome go violet agl 250` · `biome go B23 car` · teleports to the nearest site of that biome (default 400 m up in the Viper fighter, facing outward, deeper into the weirdness; `hero` falls back to on foot until the hero lands) |
 | `biome <key>` | one biome: ring, home bearing, nearest site (absolute x z) |
 | `ring` | `ring 2 (uncanny) · 14.6 km from the city · next border 30 km at bearing 041 in 15.8 km (into ring 3, fantasy) · inner border 12 km at bearing 220 in 2.4 km` |
 | `teleport biome.<key>` | same as `biome go <key>` in whatever you are (Teleport menu → Biomes lists all 27 with ring and distance) |
@@ -1131,6 +1131,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v57 · 2026-12-16:** biome go <key> (and Teleport → Biomes jumps from the command) now puts you in the Viper fighter, 400 m up, heading deeper into the weirdness.
 
 - **v56 · 2026-12-16:** A fireball that rolls over the camera now fills the view with fire while it's hot, then clears to a faint smoky haze instead of a dark wall. Fireballs are also smoother (4x finer mesh). Try: blast medium here visual
 

@@ -205,8 +205,9 @@ function go(args: string[], ctx: GameContext): string {
   let id = want;
   let note = '';
   if (want === 'jet') {
-    id = registry.playable('jet.viper') ? 'jet.viper' : 'plane.bizjet';
-    if (id !== 'jet.viper') note = ' (the Viper is not in the hangar yet: private jet)';
+    // the Viper fighter (T7 jets: playable plane.viper); the private jet before it existed
+    id = ['plane.viper', 'jet.viper', 'plane.bizjet'].find((p) => registry.playable(p)) ?? 'plane.bizjet';
+    if (id === 'plane.bizjet') note = ' (no Viper in the hangar: private jet)';
   } else if (want === 'hero' && !registry.playable('hero')) {
     id = 'foot';
     note = ' (no hero yet: on foot)';
