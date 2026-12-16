@@ -43,6 +43,11 @@ export const HP = defineFeatureConfig('heroPlanes', {
     liftDeg: 24,
     /** D01 impact radius = wingspan × this (jumbo ≈ 52 m). */
     damageSpanK: 0.8,
+    /** The hero's G: the plane nearest the crosshair inside this cone (deg) and range (m) is picked; then the
+     * crosshair (up to targetRange m, analytic beyond the streamed colliders) picks what it crashes into. */
+    pickCone: 6,
+    pickRange: 10000,
+    targetRange: 10000,
   },
   cam: {
     /** Chase offsets in plane lengths (behind, above, to the side) and the lens (deg, 16:9 design FOV). */
@@ -65,6 +70,53 @@ export const HP = defineFeatureConfig('heroPlanes', {
     /** Blend in from your camera when it is closer than cutFar (m), else a straight cut. */
     blendIn: 0.6,
     cutFar: 1500,
+  },
+  grab: {
+    /** E grabs a plane whose surface is within this (m); else the one under the crosshair within dashRange (he dashes). */
+    reach: 30,
+    dashRange: 800,
+    /** Dash speed toward a far plane (m/s, × √form) and how long the chase may take (s). */
+    dashSpeed: 320,
+    dashS: 7,
+    /** Carry speed caps (m/s, × form speed) and turn caps (deg/s) by type; jets = viper / hammerhead / wraith. */
+    speed: { prop: 300, bizjet: 200, airliner: 140, jumbo: 110, jet: 240 },
+    turn: { prop: 90, bizjet: 55, airliner: 28, jumbo: 20, jet: 60 },
+    /** Throw speeds (m/s, × form speed) by type, the tumble (rad/s). */
+    throw: { prop: 160, bizjet: 130, airliner: 110, jumbo: 95, jet: 150 },
+    tumble: 0.5,
+    /** How fast the plane swings around the grip toward its trail (1/s): heavy (jumbo) … light (prop). */
+    swingHeavy: 1.5,
+    swingLight: 4.5,
+    /** The trail: anchor → centre of mass points against the velocity with this much gravity sag (hovering = hanging). */
+    sag: 0.15,
+    /** The grip sits this far from the hand along the trail (m): a short ki tether. */
+    gap: 1.8,
+    /** Aim assist: a target under the crosshair within this (m) bends the throw onto it; the throw may speed up to boostMax ×. */
+    assist: 3000,
+    boostMax: 1.8,
+    /** Drag into the ground (DOWN held): let go this high above contact (m). */
+    letGo: 4,
+    /** ALT held this long (s) while holding = snap it in half. */
+    snapHold: 1,
+  },
+  ride: {
+    /** Land on a top surface below this speed relative to the plane (m/s); E rides one within eRange above it (m). */
+    touchSpeed: 40,
+    eRange: 5,
+    /** Walking on the plane (m/s): walk, run (BOOST held). */
+    walk: 4.5,
+    run: 9,
+    /** Punch an engine within this (m, + its nacelle radius); joints within throughR (m) of a punch-through break. */
+    engineReach: 6,
+    throughR: 5,
+    /** Passengers sucked out of a punched-through fuselage (ragdolls, 0 = off). */
+    passengers: 4,
+    /** Ride camera: metres behind / above (in the plane's frame), lens (deg). */
+    camBack: 6.5,
+    camUp: 1.9,
+    camFov: 72,
+    /** Speed lines / wind streaks per second at 250 m/s (0 = off). */
+    streaks: 90,
   },
   strings: {
     /** A string is drawn up to this length (m); beyond, only the wingtip trails show the strings' pull. */

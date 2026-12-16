@@ -20,7 +20,10 @@ const V_TRAIL_R = V_TRAIL_L + TRAIL_S * 2;
 const V_FLASH_P = V_TRAIL_R + TRAIL_S * 2;
 const V_FLASH_A = V_FLASH_P + 4;
 const V_SLOT = V_FLASH_A + 4;
-const V_TOTAL = V_SLOT * MAX_SLOTS;
+/** After the slots: the carry tether (hand → grip) and its grip flash. */
+const V_TETHER = V_SLOT * MAX_SLOTS;
+const V_TFLASH = V_TETHER + STRING_N * 2;
+const V_TOTAL = V_TFLASH + 4;
 
 const VERT = /* glsl */ `
 attribute vec4 aCol;
@@ -68,6 +71,11 @@ export class PuppetStrings {
   private camX = 0;
   private camY = 0;
   private camZ = 0;
+  /** H05 carry: the short ki tether from the hand to the grip (LOCAL, set every frame while holding). */
+  private readonly tFrom = new THREE.Vector3();
+  private readonly tTo = new THREE.Vector3();
+  private tAlpha = 0;
+  private tClean = true;
 
   constructor(private readonly ctx: GameContext) {
     const geo = new THREE.BufferGeometry();
@@ -88,6 +96,16 @@ export class PuppetStrings {
       }
     };
     const quad = (v0: number) => idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
+    strip(V_TETHER, STRING_N);
+    quad(V_TFLASH);
+    for (let i = 0; i < STRING_N; i++) {
+      this.uv[(V_TETHER + i * 2) * 2 + 1] = -1;
+      this.uv[(V_TETHER + i * 2 + 1) * 2 + 1] = 1;
+    }
+    {
+      const c = [-1, -1, 1, -1, 1, 1, -1, 1];
+      for (let j = 0; j < 8; j++) this.uv[V_TFLASH * 2 + j] = c[j];
+    }
     for (let k = 0; k < MAX_SLOTS; k++) {
       const b = k * V_SLOT;
       strip(b + V_STRING, STRING_N);
@@ -130,6 +148,17 @@ export class PuppetStrings {
     warmMaterials(this.ctx, [{ material: this.mat, geometry: this.geo }]);
   }
 
+  /** The carry tether this frame (hand → grip, LOCAL); alpha 0 = none. Call before update(). */
+  tether(from: THREE.Vector3 | null, to: THREE.Vector3 | null, alpha: number): void {
+    if (!from || !to || alpha <= 0) {
+      this.tAlpha = 0;
+      return;
+    }
+    this.tFrom.copy(from);
+    this.tTo.copy(to);
+    this.tAlpha = Math.min(1.5, alpha);
+  }
+
   /**
    * Rewrite the live slots (after the camera is final this frame). anchor = where strings start (null = no string,
    * only trails / flashes). time = a running clock (s) for the shimmer.
@@ -167,11 +196,48 @@ export class PuppetStrings {
         this.writeQuad(base + V_FLASH_A, anchor.x, anchor.y, anchor.z, r, 0.9 * G, 0.7 * G, 1.0 * G, s.anchorFlash);
       } else this.collapse(base + V_FLASH_A, 4);
     }
+    // the carry tether: a thick, bright, writhing ribbon of ki from the hand to the grip
+    if (this.tAlpha > 0) {
+      this.writeTether(time);
+      this.tClean = false;
+      any = true;
+    } else if (!this.tClean) {
+      this.collapse(V_TETHER, STRING_N * 2 + 4);
+      this.tClean = true;
+      if (!any) {
+        this.posAttr.needsUpdate = true;
+        this.colAttr.needsUpdate = true;
+      }
+    }
     this.mesh.visible = any;
     if (any) {
       this.posAttr.needsUpdate = true;
       this.colAttr.needsUpdate = true;
     }
+  }
+
+  private writeTether(time: number): void {
+    const a = this.tFrom, e = this.tTo;
+    const dx = e.x - a.x, dy = e.y - a.y, dz = e.z - a.z;
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const sp = this.sp, sw = this.sw, sa = this.sa;
+    const amp = Math.min(0.35, len * 0.08);
+    for (let i = 0; i < STRING_N; i++) {
+      const u = i / (STRING_N - 1);
+      const bell = Math.sin(Math.PI * u);
+      // two crossing waves: the tether writhes like a live thing
+      const w1 = Math.sin(u * 9 - time * 23) * amp * bell;
+      const w2 = Math.cos(u * 7 + time * 17) * amp * bell;
+      sp[i * 3] = a.x + dx * u + w1;
+      sp[i * 3 + 1] = a.y + dy * u + w2;
+      sp[i * 3 + 2] = a.z + dz * u - w1 * 0.5;
+      sw[i] = Math.max(0.08, this.halfWidth(sp[i * 3], sp[i * 3 + 1], sp[i * 3 + 2]) * 2.2) * (1.2 - 0.4 * bell);
+      sa[i] = this.tAlpha * (0.85 + 0.15 * Math.sin(time * 31 + u * 12));
+    }
+    const G = HP.strings.glow * 1.3;
+    this.writeStrand(V_TETHER, STRING_N, STRING_N, 0.7 * G, 0.42 * G, 1.0 * G);
+    const r = Math.max(0.6, this.halfWidth(e.x, e.y, e.z) * 9);
+    this.writeQuad(V_TFLASH, e.x, e.y, e.z, r * (0.9 + 0.15 * Math.sin(time * 19)), 0.85 * G, 0.6 * G, 1.0 * G, 0.7 * this.tAlpha);
   }
 
   /** Half width (m) that stays ~2 px on screen at the camera distance of (x, y, z). */

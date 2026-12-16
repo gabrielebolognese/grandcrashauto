@@ -3,10 +3,12 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import type { GameContext, HudButtonHandle } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { SKY_LABEL, SKY_SPEED, type SkyPlane } from '../../missiles/AirTraffic';
+import { skyGround } from '../../missiles/ground';
 import type { CrashOutcome, ImpactSurface, PlaneTypeId } from '../../plane/types';
 import { gatherMarkers, type MapMarker } from '../../ui/map/live';
 import type { MapTarget } from '../../ui/map/actions';
 import { HP } from './config';
+import { HeroLink } from './HeroLink';
 import { PuppetCam } from './PuppetCam';
 import { MAX_SLOTS, TRAIL, makeSlot, type PuppetSlot } from './slot';
 import { PuppetStrings } from './Strings';
@@ -71,6 +73,8 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
   readonly slots: PuppetSlot[] = [];
   private readonly strings: PuppetStrings;
   readonly cam: PuppetCam;
+  /** H05 slices A/B: the hero's grab / carry / throw / ride / punches / G flow (a HeroPower when the hero is on). */
+  readonly link: HeroLink;
   private stampN = 0;
   /** Real clock (s) for the string shimmer. */
   private clock = 0;
@@ -109,24 +113,40 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
       id: 'heroPlanes.cam', slot: 'context', label: 'PUPPET CAM', icon: '🎥', modes: 'all', priority: 25, action: 'heroPlanes.cam',
       visible: () => this.liveN > 0,
     });
+    this.link = new HeroLink(ctx, this);
   }
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
   init(): void {
     this.strings.init();
+    this.link.attach();
     const ev = this.ctx.events;
     this.unsubs.push(
-      ev.on('originShift', ({ delta }) => this.onShift(delta.x, delta.z)),
+      ev.on('originShift', ({ delta }) => {
+        this.onShift(delta.x, delta.z);
+        this.link.shift(delta.x, delta.z);
+      }),
       ev.on('stateChanged', ({ to }) => {
         if (to === 'menu' || to === 'title' || to === 'garage') this.releaseAll(true);
       }),
     );
   }
 
+  fixedUpdate(dt: number): void {
+    if (this.ctx.game.state !== 'driving') return;
+    this.link.fixedUpdate(dt);
+  }
+
+  postStep(): void {
+    if (this.ctx.game.state !== 'driving') return;
+    this.link.postStep();
+  }
+
   update(dt: number): void {
     const ctx = this.ctx;
     const rdt = Math.min(0.1, Math.max(0, ctx.engine.realDt));
     this.clock += rdt;
+    this.link.frame(rdt);
     const C = HP.strings;
     let live = 0;
     let flying = 0;
@@ -176,10 +196,28 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
     if (this.cam.active && !ctx.features.director) ctx.cameraRig.lateUpdate?.();
     // the strings face the final camera of this frame
     this.anchorOk = live > 0 && this.readAnchor(this.anchor);
+    this.tetherFrame();
     this.strings.update(this.slots, this.anchorOk ? this.anchor : null, this.clock);
   }
 
+  /** The carry tether: from the hero's hand to the grip on the (interpolated) plane. */
+  private tetherFrame(): void {
+    const c = this.link.carry;
+    const hero = this.link.hero;
+    const p = c.plane;
+    if (!c.active || !p || !hero?.active) {
+      this.strings.tether(null, null, 0);
+      return;
+    }
+    hero.handPosition(this.tHand);
+    this.tGrip.copy(c.anchor).applyQuaternion(p.visual.root.quaternion).add(p.visual.root.position);
+    this.strings.tether(this.tHand, this.tGrip, c.snapT >= 0 ? 1 + c.snapT * 0.5 : 1);
+  }
+  private readonly tHand = new THREE.Vector3();
+  private readonly tGrip = new THREE.Vector3();
+
   dispose(): void {
+    this.link.dispose();
     for (const u of this.unsubs) u();
     this.unsubs.length = 0;
     this.releaseAll(true);
@@ -198,6 +236,14 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
     return this.cam.active;
   }
 
+  get holding(): number {
+    return this.link.holding;
+  }
+
+  get riding(): number {
+    return this.link.riding;
+  }
+
   get camFocus(): THREE.Vector3 | null {
     return this.cam.active ? this.cam.focus : null;
   }
@@ -213,8 +259,9 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
       const y = s.plane?.visual.root.position.y ?? s.hitAt.y;
       out.push({
         id: s.id, name: s.name, type: s.type, target: s.target.name, targetKind: s.target.kind, phase: s.phase,
-        dist: Math.round(s.flying ? s.dist : 0), eta: s.flying && s.eta >= 0 ? +s.eta.toFixed(1) : -1,
+        dist: Math.round(s.flying && s.target.kind !== 'hold' ? s.dist : 0), eta: s.flying && s.eta >= 0 ? +s.eta.toFixed(1) : -1,
         speed: Math.round(s.flying ? s.speed : 0), alt: Math.round(y), age: +s.age.toFixed(1),
+        brokenJoints: s.plane?.tracked?.brokenJoints.size ?? 0,
       });
     }
     return out;
@@ -286,6 +333,7 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
     tmp.target.az = target.az;
     tmp.target.ay = target.ay ?? NaN;
     tmp.target.id = target.id;
+    tmp.target.hitY = target.hitY;
     tmp.aimAx = tmp.aimAz = NaN;
     tmp.aimY = NaN;
     this.resolveAim(tmp);
@@ -457,12 +505,17 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
     T.ay = target.ay ?? NaN;
     T.name = target.name;
     T.id = target.id;
+    T.hitY = target.hitY;
     s.aimAx = s.aimAz = NaN;
     s.aimY = NaN;
     s.refined = false;
     s.nearT = 0;
     s.refT = 0;
     if (s.phase === 'dive') s.phase = 'cruise';
+    if (T.kind === 'hold') {
+      const pp = s.plane?.visual.root.position;
+      s.holdY = pp ? Math.max(pp.y, this.floorAt(pp.x, pp.z) + HP.puppet.minCruiseAgl) : s.holdY;
+    }
     this.resolveAim(s);
     if (T.kind === 'plane') this.ctx.skyTraffic?.pin(Number(T.id), 30);
     // a first aim point now (the cam / report read it before the first fixed step)
@@ -510,6 +563,10 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
       s.aimKind = 'me';
       return;
     }
+    if (T.kind === 'hold') {
+      s.aimKind = 'hold';
+      return;
+    }
     if (T.kind === 'ship') {
       s.aimKind = 'ship';
       const lx = T.ax - off.x, lz = T.az - off.z;
@@ -533,6 +590,12 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
       s.aimAx = b.x + off.x;
       s.aimAz = b.z + off.z;
       s.aimY = b.y + b.h * HP.puppet.buildingAimK;
+      s.aimKind = 'building';
+      return;
+    }
+    if (T.hitY !== undefined && Number.isFinite(T.hitY)) {
+      // a building outside the start city's data (another city, a megastructure): where the crosshair hit it
+      s.aimY = T.hitY;
       s.aimKind = 'building';
       return;
     }
@@ -598,6 +661,14 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
         sky?.pin(id, 20);
       }
       s.aim.copy(s.traw);
+    } else if (T.kind === 'hold') {
+      // straight on, 2 km ahead at the held altitude (it never closes in: no impact, no dive)
+      const pp = s.plane?.visual.root.position;
+      const x = Number.isFinite(px) ? px : pp?.x ?? 0;
+      const z = Number.isFinite(pz) ? pz : pp?.z ?? 0;
+      const hl = Math.sqrt(s.dir.x * s.dir.x + s.dir.z * s.dir.z) || 1;
+      s.aim.set(x + (s.dir.x / hl) * 2000, s.holdY, z + (s.dir.z / hl) * 2000);
+      return;
     } else if (T.kind === 'me') {
       if (this.readAnchor(s.aim)) {
         s.aim.y -= 0.6;
@@ -655,6 +726,8 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
       }
     }
     this.updateAim(s, dt, px, py, pz);
+    const hold = s.target.kind === 'hold';
+    if (hold && s.phase === 'lift') s.holdY = Math.max(s.holdY, py);
     const ax = s.aim.x, ay = s.aim.y, az = s.aim.z;
     const dx = ax - px, dy = ay - py, dz = az - pz;
     const dh = Math.sqrt(dx * dx + dz * dz);
@@ -728,6 +801,7 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
     let want = s.cruise * H.speedK;
     if (dist > H.farBoostM) want *= Math.min(H.farBoostMax, 1 + ((dist - H.farBoostM) / Math.max(1, H.farBoostM)) * (H.farBoostMax - 1));
     if (s.phase === 'dive') want *= 1.08;
+    if (hold) want = s.cruise;
     const acc = H.accel * dt;
     s.speed += Math.max(-acc, Math.min(acc, want - s.speed));
     // ── attitude: coordinated bank from the turn rate (+ the shudder when the strings bite) ──
@@ -754,7 +828,7 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
     p.alt = py;
     p.bank = s.bank;
     s.facing = (s.dir.x * dx + s.dir.y * dy + s.dir.z * dz) / Math.max(1e-3, dist);
-    s.eta = s.facing > 0.85 ? dist / Math.max(1, s.speed) : -1;
+    s.eta = s.facing > 0.85 && !hold ? dist / Math.max(1, s.speed) : -1;
   }
 
   // ─────────────────────────────── impacts ───────────────────────────────
@@ -984,7 +1058,8 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
 
   private ground(x: number, z: number): number {
     try {
-      const g = this.ctx.world.groundHeightAt(x, z);
+      // Z02: exact near the camera, the natural terrain height far away (no hitches 30 km out)
+      const g = skyGround(this.ctx, x, z);
       return Number.isFinite(g) ? g : 0;
     } catch {
       return 0;

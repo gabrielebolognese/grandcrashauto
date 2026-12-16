@@ -6,8 +6,9 @@ import type * as THREE from 'three';
  * adds G / crosshair picking and the strings from his open hand (`setAnchor`), slices A/B/D add grab / ride / ships.
  */
 
-/** What a puppet crashes into. `me` = whatever you control (live), `plane` = another sky plane (a mid-air). */
-export type PuppetTargetKind = 'place' | 'ground' | 'plane' | 'ship' | 'me';
+/** What a puppet crashes into. `me` = whatever you control (live), `plane` = another sky plane (a mid-air), `hold` =
+ * nothing yet: on the strings, holding its course (the hero's G picked it; the next G sends it). */
+export type PuppetTargetKind = 'place' | 'ground' | 'plane' | 'ship' | 'me' | 'hold';
 
 /** A puppet target. ABSOLUTE x/z (LOCAL = absolute − ctx.origin.offset); ay = absolute aim height (NaN = automatic:
  * a tower at 60 % of its height, else the tallest building near it, else the ground). */
@@ -19,6 +20,8 @@ export interface PuppetTargetSpec {
   name: string;
   /** Sky plane id (kind 'plane') or ship marker id (kind 'ship'). */
   id?: string;
+  /** A building hit by the crosshair: aim at this absolute height when no tower / start-city building is found there. */
+  hitY?: number;
 }
 
 export type PuppetPhase = 'lift' | 'cruise' | 'dive' | 'impact';
@@ -41,6 +44,8 @@ export interface PuppetInfo {
   alt: number;
   /** Seconds since the strings took it. */
   age: number;
+  /** Joints broken on the plane so far (> 0 after the impact). */
+  brokenJoints: number;
 }
 
 export interface HeroPlanesApi {
@@ -65,6 +70,9 @@ export interface HeroPlanesApi {
   readonly camFocus: THREE.Vector3 | null;
   /** H01: where the strings start (the hero's open hand, LOCAL); null = back to the default (what you control). */
   setAnchor(fn: ((out: THREE.Vector3) => boolean) | null): void;
+  /** H05 slices A/B: the sky plane id the hero holds / rides now, −1 = none. */
+  readonly holding: number;
+  readonly riding: number;
 }
 
 /** H01–H10 action events (declared here first; H01 extends the kinds). */
@@ -73,7 +81,10 @@ export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppe
   | 'jab' | 'kick' | 'takeoff' | 'dash' | 'smash' | 'burst' | 'blink' | 'slam' | 'aura' | 'blast'
   // H02: a ki blast burst on something · the Nova Beam started charging / fired (power = charge) / ended · its end point
   // carved into something (≤ 2 per second) · the ground pound (power = radius / 70)
-  | 'blastHit' | 'charge' | 'beam' | 'beamEnd' | 'beamHit' | 'pound';
+  | 'blastHit' | 'charge' | 'beam' | 'beamEnd' | 'beamHit' | 'pound'
+  // H05 slices A/B: drag it down (let go above the ground) · snap it in half · a thrown / dragged plane's analytic
+  // impact · an engine punched off its pylon · a wing / the tail torn off
+  | 'drag' | 'snap' | 'planeSmash' | 'enginePunch' | 'wingBreak';
 
 declare module '../../game/features' {
   interface FeatureMap {

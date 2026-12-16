@@ -8,6 +8,7 @@ import type { HeroTarget, HeroTargetKind } from './types';
 const DEG = Math.PI / 180;
 const _f = new THREE.Vector3();
 const _p = new THREE.Vector3();
+const _e = new THREE.Vector3();
 const _ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 
 /**
@@ -61,6 +62,7 @@ export class Targeting {
           tg.ref = hit.collider.handle;
           tg.locked = false;
           tg.label = tg.kind;
+          tg.part = '';
           tg.distance = tg.point.distanceTo(hero);
           this.has = true;
         }
@@ -95,8 +97,41 @@ export class Targeting {
         tg.ref = sp.id;
         tg.locked = true;
         tg.label = sp.name;
+        tg.part = '';
+        // H05 engine sniping: a real plane within 3 km locks onto the engine nearest the crosshair
+        this.snapEngine(sp.id, cam.position, _f);
         tg.distance = tg.point.distanceTo(hero);
         this.has = true;
+      }
+    }
+  }
+
+  /** The soft lock's point moves onto the attached engine nearest the crosshair ray (tg.part = 'engineN'). */
+  private snapEngine(id: number, eye: THREE.Vector3, f: THREE.Vector3): void {
+    let p: ReturnType<NonNullable<GameContext['skyTraffic']>['byId']> = null;
+    try {
+      p = this.ctx.skyTraffic?.byId(id) ?? null;
+    } catch {
+      p = null;
+    }
+    if (!p || p.gone || p.hit) return;
+    const root = p.visual.root;
+    if (root.position.distanceToSquared(eye) > 3000 * 3000) return;
+    const tg = this.target;
+    let bestCos = -2;
+    for (const e of p.visual.engines) {
+      const info = p.visual.partByName[e.part];
+      if (!info || info.object.parent !== root) continue; // torn off already
+      _e.copy(e.thrustPoint).applyQuaternion(root.quaternion).add(root.position);
+      const dx = _e.x - eye.x, dy = _e.y - eye.y, dz = _e.z - eye.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < 1) continue;
+      const c = (dx * f.x + dy * f.y + dz * f.z) / d;
+      if (c > bestCos) {
+        bestCos = c;
+        tg.point.copy(_e);
+        tg.part = e.part;
+        tg.label = `${p.name.split(' · ')[0]} · engine ${e.index}`;
       }
     }
   }

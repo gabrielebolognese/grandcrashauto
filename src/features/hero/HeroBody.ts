@@ -13,6 +13,7 @@ const DEG = Math.PI / 180;
 const _m = new THREE.Matrix4();
 const _t = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
+const _qq = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3(1, 1, 1);
@@ -60,6 +61,11 @@ export class HeroBody {
   /** H02: both arms reach toward this LOCAL point every frame (null = clips only). */
   readonly armsAt = new THREE.Vector3();
   armsOn = false;
+  /** H05: standing on a moving frame (a wing): the body's up = this frame's up; yaw / lean (rad) inside it. */
+  readonly frame = new THREE.Quaternion();
+  frameOn = false;
+  frameYaw = 0;
+  frameLean = 0;
   private yaw = 0;
   private climb = 0;
   private roll = 0;
@@ -164,8 +170,18 @@ export class HeroBody {
     const leanWant = air ? THREE.MathUtils.clamp(hs / 30, 0, 1) * 0.42 * (1 - flyK) : 0;
     this.lean += (leanWant - this.lean) * (1 - Math.exp(-dt * 5));
     // matrix: pivot at the pelvis → T(center) · Ry(yaw) · Rx(−climb + lean) · Rz(roll) · T(0, −HIP, 0)
-    _e.set(-this.climb + this.lean, this.yaw, this.roll, 'YXZ');
-    _q.setFromEuler(_e);
+    if (this.frameOn) {
+      // H05 riding: the frame (the wing under his feet) · Ry(yaw inside it) · Rx(lean into the wind)
+      _e.set(this.frameLean, this.frameYaw, 0, 'YXZ');
+      _q.copy(this.frame).multiply(_qq.setFromEuler(_e));
+      this.climb = this.roll = this.lean = 0;
+      // the world heading of the body (hands, head look, the next frame's turn)
+      _v.set(0, 0, 1).applyQuaternion(_q);
+      this.yaw = this.lastHeading = Math.atan2(_v.x, _v.z);
+    } else {
+      _e.set(-this.climb + this.lean, this.yaw, this.roll, 'YXZ');
+      _q.setFromEuler(_e);
+    }
     _p.copy(center);
     if (air && speed < 16) _p.y += 0.04 * Math.sin(performance.now() * 0.0021); // a breath of hover bob
     _m.compose(_p, _q, _s);

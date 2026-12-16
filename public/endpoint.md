@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 285 · 2026-12-16
+Endpoint version: 286 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2093,48 +2093,77 @@ across the towers from left to right, tops sliding off, a molten trench glowing 
 **Scene "Airliner down":** `day; hero at airport agl 300; wait 2; hero look nearest plane; hero beam charge 2; wait 5`.
 **Scene "Pancakes":** `day; teleport downtown; hero; wait 1; hero slam from 250; wait 5` (every car in a 50 m ring flips).
 
-### H05 · Puppet strings (Hero vs planes, slice C)
+### H05 · Hero vs planes: grab, throw, ride, punch through, PUPPET
 
-**Violet ki strings take any plane in the sky and fly it into anything.** Pick a sky plane (any of the hundreds of
-P04 flights, even one 40 km away: it is made real at once), pick a target (a place, a spot on the map, a tower,
-another plane, a ship, or **you**): the plane shudders as the strings bite, banks round in a big turn, **holds its
-height until the glide slope reaches 14°, then dives** at 1.3 × its cruise speed (harder from far away) and slams in.
-Towers are hit at 60 % of their height, a place aims at **the tallest building within 70 m** of it, else the ground
-or the water. Turn rate 6°/s far, 15°/s within 2 km, 30°/s within 600 m and escalating: **it always connects**.
-Impact = a D01 impact (radius = wingspan × 0.8: buildings, towers, cars, people react) + a total breakup fireball
-(burning pieces keep the momentum); over water a splash column. A parked or slow plane is **ripped into the air**
-climbing at 24°. Two puppets aimed at each other (or `to plane <id>`) = a **mid-air**: both go up.
+**Kestrel (the ki hero, `hero`) takes planes apart from the outside.** Everything works on the P04 sky planes (any of
+the hundreds of flights; a far one is made real at once). Ships are not in the game yet (SH01–SH05): `hero grab
+nearest ship` answers with an error until they land.
 
-**PUPPET CAM** (on by default): the camera rides behind and above the plane (2.4 lengths back, FOV 58, the horizon
-leans with its bank), **1.5 s before impact it cuts to a wide side shot next to the target in slow motion (0.35×
-for 1.2 s)**, holds 4 s on the fireball, then cuts to the next puppet still flying or blends back to you.
-C / a camera drag = back to your camera; the 🎥 PUPPET CAM button (or pad CAM) rides again.
-**The strings**: a glowing violet ribbon from what you control (car roof, plane, walker) to every puppet, sagging
-and shimmering (drawn up to 3 km; ~2 px wide at any distance), **violet light trails from both wingtips**; at
-impact the string **snaps home with a crack and a flash**. Up to 3 puppets at once (a 4th: the oldest lets go).
+**GRAB / CARRY / THROW.** E grabs a plane whose surface is within 30 m (or dashes to the one under the crosshair,
+≤ 800 m) by the nearest point of its body: wingtip, nose, tail, engine. A violet ki tether runs from his hand to the
+grip. He flies at most the type's carry speed (prop 300, bizjet 200, airliner 140, jumbo 110 m/s × form) and turns at
+most 90 … 20°/s; the plane **trails behind the motion and swings around the grip** (grab a wingtip and circle: the
+jumbo swings round him like a hammer; hovering, it hangs). Ctrl / DOWN swings it below and ahead: **drag it nose-first
+into the ground** (he lets go 4 m above contact). E / click throws it where he aims (hero velocity + aim × 95–160 m/s
+× form, tumbling); a building / the ground / another plane under the crosshair within 3 km bends the arc onto it.
+Hold right mouse / ALT 1 s = **snap it in half** (slow motion, cabin spill). Swing it into a tower: it crashes there
+(physical breakup). Thrown planes far away still hit: D01 impact + `planeImpact` + total breakup fireball.
+
+**RIDE.** Land on a plane's top at < 40 m/s relative speed (or E within 5 m above it): he stands on the wing /
+fuselage / tailplane in the plane's frame at 900 km/h, leaning into the wind, speed lines streaming past, the horizon
+leaning with the bank. WASD walks (BOOST runs), Ctrl crouches, Space jumps clear, E **lifts the plane he stands on**.
+Click punches what he faces: **an engine within 6 m tears off its pylon** (engine blast, he is blown off and
+recovers; the last engine = it rolls over and goes down), **a wing breaks off and he rides the falling wing**, the
+fuselage = **PUNCH THROUGH** (joints within 5 m break, panels / cushions / paper burst, passengers tumble out as
+ragdolls, he falls through and out below), the tailplane snaps the tail. Q stomps through the roof.
+**Engine sniping:** the soft lock on a plane within 3 km snaps to the engine nearest the crosshair; ki blasts home
+on that engine and tear it off.
+
+**PUPPET (G).** G on a plane in the 6° cone (≤ 10 km) picks it: the strings take it and it holds its course; aim at a
+building, the ground or another plane (≤ 10 km, analytic beyond the streamed world) and G / click / 🪄 SEND throws it
+in (the puppet cam rides it; C toggles plane cam ↔ hero cam; any attack takes the camera back). G with nothing in
+the sights = the map flow. Everything of slice C below works from any mode.
 
 | Command | Effect |
 |---|---|
-| `puppet nearest to downtown` | the nearest sky plane (any type, not parked) dives into downtown's tallest tower; the camera rides it |
-| `puppet nearest jumbo to airport` | the nearest jumbo (type prefix: prop, bizjet, airliner, jumbo, viper, hammerhead, wraith) |
-| `puppet 42 to beach` · `puppet 42 to 1200 -800` | sky plane #42 (`traffic` lists ids) into a place (`places`) / absolute X Z |
-| `puppet nearest to me` | it hunts **you** (live, leading your motion) |
-| `puppet 42 to plane 17` | a mid-air: it chases flight #17 (lead pursuit) and both explode |
-| `puppet spawn jumbo to downtown in 16` | a fresh jumbo placed 16 s of flight from the target (crossing your view, 60° off your line), puppeted at once · `from n|ne|e|se|s|sw|w|nw|<deg>` = the compass side it comes from |
-| `puppet … cam off` | no puppet cam for this one |
-| `puppet list` | `[{id, name, type, target, targetKind, phase: lift|cruise|dive|impact, dist, eta, speed, alt, age}]` |
-| `puppet cam on` · `puppet cam off` | ride the newest puppet / back to your camera |
-| `puppet release [id]` | the strings let go: it flies on by itself |
-| `puppet pick` · `puppet pick 42` | the map flow (pick a plane, then what it crashes into) |
-| `map act plane.puppet <plane>` | the 🪄 Puppet button of the map's sky-plane card (then pick the target on the map) |
+| `hero grab nearest plane` · `hero grab 42` | he blinks beside it and catches it (the nearest point of its body) |
+| `hero throw` · `hero throw at downtown` · `hero throw at nearest plane` · `hero throw at 1200 -800` | throw where he aims / at a place, X Z, a plane (named targets always connect: a lob of ≤ 14 s) |
+| `hero drag down` | he dives with it: the plane swings ahead and slams into the ground below; he pulls up |
+| `hero snap` | snapped in half in his hands |
+| `hero ride` · `hero ride wing left` · `hero ride wing right` · `hero ride tail` | onto the nearest plane (≤ 20 km): standing on top / the left / right wing / the tailplane |
+| `hero punch engine 1` · `hero punch wing left` · `hero punch through` · `hero punch tail` | while riding (plain `hero punch` = what he faces) |
+| `hero lift` | while riding: lift that plane (it becomes a carry) |
+| `hero release` | drop it / jump off / let every puppet go |
+| `hero puppet` · `hero puppet send` | G: pick the plane in his sights · send the picked one into the crosshair |
+| `hero puppet nearest to downtown [cam off]` | the `puppet` command, strings from his hand |
+| `hero status` | `holding {id,type,part,speed,dive}`, `riding {id,part,piece,crouch,speed}`, `puppets [...]`, `puppetPick`, `planes {grabs, throws, drags, snaps, impacts, rides, engines, wings, throughs, tails, picks, sends, dashes}` |
 
-`gca.json().features.puppet` = `{ puppets: [...same as list], cam, flying, hits, started }`: `puppets[0].dist` falls to
-the impact, `phase` turns `dive` when the 14° slope is reached, `eta` (game s) appears once it flies at the target.
-Map: N → tap a plane → **🪄 Puppet** → tap a place / spot / plane / ship. God menu → Chaos → Puppet strings.
+**PUPPET strings (any mode).** Violet ki strings take any plane in the sky and fly it into anything: a place, a
+spot, a tower, another plane, a ship marker, or **you**. It shudders as the strings bite, banks round, **holds its
+height until the glide slope reaches 14°, then dives** at 1.3 × cruise and slams in (towers at 60 % of their height,
+a place at the tallest building within 70 m, a building hit by the crosshair where it was hit). Turn rate 6 → 15 →
+30°/s and escalating: **it always connects**. Impact = D01 impact (wingspan × 0.8) + total breakup fireball. A
+parked plane is ripped into the air. **PUPPET CAM**: behind and above the plane, a wide slow-motion side shot 1.5 s
+before impact, 4 s on the fireball, back to you. Up to 3 puppets.
 
-**Scene "Puppet into downtown":** `day; teleport downtown; wait 2; puppet spawn jumbo to downtown in 16; wait 22`
-(the jumbo crosses the sky on violet strings, the chase cam rides it down, the wide slow-motion cut, the tower takes
-the fireball). Three from three sides: `puppet spawn airliner to downtown in 14 from n; puppet spawn jumbo to downtown in 16 from e; puppet spawn bizjet to downtown in 18 from w; wait 25`.
+| Command | Effect |
+|---|---|
+| `puppet nearest to downtown` · `puppet nearest jumbo to airport` | the nearest sky plane (type prefix optional) into a place |
+| `puppet 42 to beach` · `puppet 42 to 1200 -800` · `puppet nearest to me` · `puppet 42 to plane 17` | a place / absolute X Z / you (live) / a mid-air |
+| `puppet spawn jumbo to downtown in 16 [from n|ne|…|<deg>]` | a fresh jumbo 16 s of flight away, puppeted at once |
+| `puppet list` · `puppet cam on|off` · `puppet release [id]` · `puppet pick [id]` | `[{id, name, type, target, targetKind, phase, dist, eta, speed, alt, age, brokenJoints}]` · cameras · let go · the map flow |
+| `map act plane.puppet <plane>` | the 🪄 Puppet button of the map's sky-plane card |
+
+`gca.json().features.hero.puppets[0].dist` falls to the impact, `brokenJoints` > 0 after it;
+`gca.json().features.puppet` = `{ puppets, cam, flying, hits, started }` in any mode.
+
+**Scene "Puppet into downtown":** `day; hero at downtown agl 400; wait 1; hero puppet nearest to downtown; wait 25`
+(violet strings from his hand, the chase cam rides it down, the wide slow-motion cut, the fireball, back to the hero).
+Three from three sides: `puppet spawn airliner to downtown in 14 from n; puppet spawn jumbo to downtown in 16 from e; puppet spawn bizjet to downtown in 18 from w; wait 25`.
+**Scene "Wing rider":** `sunset; hero at downtown agl 600; wait 1.5; hero ride wing left; wait 3; hero punch engine 1; wait 4; hero ride wing left; wait 2.5; hero punch wing left; wait 8`
+(on the wing at speed, the engine tears off in slow motion and blows him clear, back on, the wing snaps and he rides it down).
+**Scene "Jumbo toss":** `day; hero at downtown agl 300; wait 1; hero grab nearest plane; wait 3; hero throw at downtown; wait 8`
+(he catches it, the pulled-back cam shows it swinging behind him, the throw, the throw cam watches it hit the towers).
 
 ### O01 · Seas, lakes & rivers
 
@@ -3993,6 +4022,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v286 · 2026-12-16:** As the hero (become hero): E grabs a plane (or dashes to the one in your sights) and swings it like a hammer; E / click throws it where you aim, Ctrl drags it into the ground, hold right mouse snaps it in half. Land on a wing to ride it at 900 km/h and punch engines off, wings off or straight through the roof. G picks a plane on violet strings, G again sends it into what you aim at. Try: hero ride wing left; hero punch engine 1.
 
 - **v285 · 2026-12-16:** Housekeeping for biome skies (no gameplay change): biomesky force neon still turns any place into the eternal neon night.
 

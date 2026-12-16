@@ -26,6 +26,8 @@ export interface HeroTarget {
   locked: boolean;
   /** Short readable label for HUD / status ('car', 'Jumbo 2', 'building'…). */
   label: string;
+  /** H05 engine sniping: a soft-locked plane's part the lock snapped to ('engine2'), '' = its centre. */
+  part?: string;
 }
 
 /** Live state (read-only for others; the vectors are reused every step). */
@@ -70,6 +72,8 @@ export type HeroActionId = 'fire' | 'alt' | 'blast' | 'grab' | 'slam' | 'blink' 
  */
 export interface HeroPower {
   id: string;
+  /** Higher runs first (default 0; H05 holds / rides claim FIRE / ALT before H02's beam). */
+  priority?: number;
   fixedUpdate?(dt: number): void;
   update?(dt: number): void;
   onAction?(action: HeroActionId, phase: 'press' | 'release'): boolean;
@@ -135,6 +139,26 @@ export interface IHero {
   strike?(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut'): void;
   /** A stance: movement input off while any owner holds it; the look (mouse, stick, drag, keyboard A/D turn) stays free. */
   hold?(owner: string, on: boolean): void;
+  // ── H05 helpers (optional) ──
+  /** Cap the flight speed (m/s) and turn rate (deg/s) while an owner holds it (carrying a jumbo); speed null = release. */
+  limit?(owner: string, speed: number | null, turnDeg?: number): void;
+  /** A power moves the hero itself (riding a plane): the controller only rolls the interpolation; write `setPose`. */
+  external?(owner: string, on: boolean): void;
+  /** While external: this step's pose (LOCAL pelvis, velocity m/s, metres above the ground). */
+  setPose?(pos: THREE.Vector3, vel: THREE.Vector3, agl: number): void;
+  /** The body stands on a moving frame (a wing): up = the frame's up, yaw / lean (rad) inside it; null = normal. */
+  bodyFrame?(q: THREE.Quaternion | null, yaw?: number, lean?: number): void;
+  /** Ignore this sky plane's colliders in the hero's sweeps (carried / ridden / just left); -1 = none. */
+  ignoreSky?(id: number): void;
+  /** The phone's r3 button text (GRAB / THROW / SLAM…); null = the default. */
+  grabLabel?(label: string | null, icon?: string): void;
+  /** The hero's own camera cycle (C) is suspended while this returns true (H05: C toggles the puppet cam instead). */
+  camCycleHook?(fn: (() => boolean) | null): void;
+  /** Autopilot to a LOCAL point at `speed` without braking on arrival (H05 dash to a plane: call every step with the
+   *  moving point); null = stop flying it. onArrive once within arriveR. */
+  flyTo?(p: THREE.Vector3 | null, speed?: number, arriveR?: number, onArrive?: (() => void) | null): void;
+  /** The rendered (interpolated) body centre → out (cameras of powers). */
+  centerOf?(out: THREE.Vector3): THREE.Vector3;
 }
 
 declare module '../../game/contracts' {

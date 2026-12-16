@@ -99,6 +99,22 @@ registerGodItem({
   command: 'puppet nearest to me',
 });
 registerGodItem({
+  id: 'heroPlanes.ride', tab: 'chaos', section: 'Puppet strings', label: 'Kestrel rides the nearest jumbo’s wing', icon: '🛩', feature: NAME, kind: 'button',
+  onPress: () => {
+    const ctx = gctx();
+    if (ctx) toast(ctx, ctx.commands.exec('hero ride wing left'));
+  },
+  command: 'hero ride wing left',
+});
+registerGodItem({
+  id: 'heroPlanes.grab', tab: 'chaos', section: 'Puppet strings', label: 'Kestrel grabs the nearest plane', icon: '✊', feature: NAME, kind: 'button',
+  onPress: () => {
+    const ctx = gctx();
+    if (ctx) toast(ctx, ctx.commands.exec('hero grab nearest plane'));
+  },
+  command: 'hero grab nearest plane',
+});
+registerGodItem({
   id: 'heroPlanes.release', tab: 'chaos', section: 'Puppet strings', label: 'Let go of every puppet', icon: '✂️', feature: NAME, kind: 'button',
   onPress: () => {
     const ctx = gctx();
@@ -110,17 +126,20 @@ registerGodItem({
 // ─────────────────────────────── Codex ───────────────────────────────
 registerCodex({
   id: 'H05',
-  title: 'Puppet strings',
-  pitch: 'Pick any plane in the sky, pick anything on the map: violet ki strings fly it in while the camera rides along.',
+  title: 'Hero vs planes & ships',
+  pitch: 'Grab a jumbo, ride its wing, punch through it, or puppet any plane into any target.',
   category: 'Hero',
   feature: NAME,
   controls: {
-    pc: 'N map → click a plane → 🪄 Puppet → click what it crashes into (a place, a spot, another plane) · C back to your camera · 🎥 PUPPET CAM button rides again',
-    pad: 'MAP → plane card → 🪄 Puppet (RB / A) → A on a target · CAM toggles the puppet cam while one flies',
-    phone: 'MAP → tap a plane → 🪄 Puppet → tap a target · 🎥 / ↩ button switches cameras · god menu → Chaos → Puppet strings',
+    pc:
+      'As Kestrel: E grabs a plane within 30 m (or dashes to the one under the crosshair, ≤ 800 m) · holding: WASD / mouse swing it, Ctrl drags it down into the ground, E or left click throws it where you aim, hold right mouse 1 s snaps it in half · ' +
+      'land on a plane (or E just above it) to RIDE: WASD walk, Ctrl crouch, click punches what you face (an engine off its pylon, a wing off, the roof = punch through), Q stomps through, E lifts it, Space jumps off · ' +
+      'G on a plane picks it (violet strings), aim at a building / the ground / another plane, G sends it · C plane cam ↔ hero cam · any mode: N map → plane → 🪄 Puppet',
+    pad: 'BRAKE grab / throw · DOWN while holding = drag it down · ALT hold = snap · FIRE on a wing = punch · HORN (L3) picks the plane in your sights, FIRE / L3 sends it to the crosshair · CAM toggles the puppet cam',
+    phone: 'GRAB (r3, reads THROW while holding, LIFT on a wing) · DOWN drags it down · hold ⚡ snaps it · FIRE punches on a wing · POWER long-press picks the plane in your sights (none: the map), 🪄 SEND throws it at the crosshair · 🎥 / ↩ switches cameras',
   },
-  actions: ['heroPlanes.cam'],
-  tryIt: 'puppet spawn jumbo to downtown in 16',
+  actions: ['hero.grab', 'weapon.fire', 'weapon.alt', 'hero.puppet', 'heroPlanes.cam'],
+  tryIt: 'sunset; hero at downtown agl 600; wait 1.5; hero ride wing left; wait 2; hero punch engine 1',
 });
 
 // ─────────────────────────────── video maker: puppet ───────────────────────────────

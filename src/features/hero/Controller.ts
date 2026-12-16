@@ -58,6 +58,8 @@ export interface Autopilot {
   onArrive: (() => void) | null;
   /** Stop within this distance of the target (m). */
   arriveR: number;
+  /** Brake to arrive (false = full speed into it: H05 chasing a moving plane). */
+  brake?: boolean;
 }
 
 /** Contact the step ended in (landing / smash), for the system's effects. */
@@ -146,12 +148,20 @@ export class HeroController {
   private readonly rayGroups = groups(G.PLAYER, G.WORLD);
   /** Sweeps this step (perf / status). */
   casts = 0;
+  /** H05: flight speed (m/s) / turn rate (deg/s) caps while carrying a plane (Infinity = none). */
+  limitSpeed = Infinity;
+  limitTurn = Infinity;
+  /** H05: a power moves the hero (riding a plane): step() only rolls the interpolation. */
+  external = false;
+  /** H05: this sky plane's colliders are ignored by the sweeps (carried / ridden / just left), -1 = none. */
+  ignoreSky = -1;
   private readonly keep = (col: RAPIER_T.Collider): boolean => {
     const h = col.handle;
     for (let i = 0; i < 8; i++) if (this.thru[i] === h) return false;
     const t = this.ctx.physics.tagOf(h);
     if (!t) return true;
     const k = t.kind;
+    if (k === 'plane' && this.ignoreSky >= 0 && (t.data as { sky?: number } | undefined)?.sky === this.ignoreSky) return false;
     return k !== 'water' && k !== 'npc' && k !== 'debris' && k !== 'prop';
   };
 
@@ -277,6 +287,16 @@ export class HeroController {
     this.prev.copy(s.position);
     if (s.landT < 9) s.landT += dt;
     if (this.tumble > 0) this.tumble = Math.max(0, this.tumble - dt);
+    if (this.external) {
+      // H05 riding: the power writes the pose after the physics step (setPose); keep the flags coherent
+      s.speed = s.velocity.length();
+      s.supersonic = s.speed > 343;
+      s.dash = 0;
+      this.curr.copy(s.position);
+      ev.tookOff = false;
+      this.toPending = false;
+      return;
+    }
     if (s.mode === 'ground') this.stepGround(dt, intent, scale);
     else this.stepAir(dt, intent, scale);
     // ceiling (absolute y = local y: the origin never shifts vertically)
@@ -446,6 +466,7 @@ export class HeroController {
   private steer(dt: number, d: THREE.Vector3, want: number, scale: number): void {
     const v = this.state.velocity;
     const sp = v.length();
+    if (want > this.limitSpeed) want = this.limitSpeed;
     const up = want > sp;
     const acc = (up ? HERO.accel * (this.state.dash > 0 ? 5 : this.state.boosting ? 1.6 : 1) : HERO.brake) * Math.max(1, scale);
     const nsp = sp + clampAbs(want - sp, acc * dt);
@@ -460,7 +481,7 @@ export class HeroController {
     }
     _u.copy(v).multiplyScalar(1 / sp);
     const k = smooth01((sp - 120) / 80);
-    const rate = (HERO.turnSlow + (HERO.turnFast - HERO.turnSlow) * k) * DEG;
+    const rate = Math.min(HERO.turnSlow + (HERO.turnFast - HERO.turnSlow) * k, this.limitTurn) * DEG;
     rotateToward(_u, d, rate * dt);
     v.copy(_u).multiplyScalar(nsp);
   }
@@ -492,6 +513,7 @@ export class HeroController {
         return 0;
       }
       out.copy(_q).multiplyScalar(1 / dist);
+      if (ap.brake === false) return ap.speed;
       // brake to arrive: v² = 2 a d
       const brakeV = Math.sqrt(2 * HERO.brake * 1.5 * Math.max(0, dist - ap.arriveR * 0.5));
       return Math.min(ap.speed, Math.max(8, brakeV));

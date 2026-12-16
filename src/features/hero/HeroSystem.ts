@@ -156,6 +156,9 @@ export class HeroSystem implements FeatureSystem, IHero {
   }
   addPower(p: HeroPower): () => void {
     this.powers.push(p);
+    // higher priority first (stable: equal priorities keep their registration order)
+    const pr = (x: HeroPower) => x.priority ?? 0;
+    this.powers.sort((a, b) => pr(b) - pr(a));
     return () => {
       const i = this.powers.indexOf(p);
       if (i >= 0) this.powers.splice(i, 1);
@@ -225,6 +228,88 @@ export class HeroSystem implements FeatureSystem, IHero {
   hold(owner: string, on: boolean): void {
     if (on) this.stances.add(owner);
     else this.stances.delete(owner);
+  }
+  // ── H05 helpers ──
+  private limits = new Map<string, { speed: number; turn: number }>();
+  private externals = new Set<string>();
+  private cycleHook: (() => boolean) | null = null;
+  private grabBtn: HudButtonHandle | null = null;
+  private grabText = '';
+  limit(owner: string, speed: number | null, turnDeg = Infinity): void {
+    if (speed === null) this.limits.delete(owner);
+    else this.limits.set(owner, { speed, turn: turnDeg });
+    let sp = Infinity;
+    let tr = Infinity;
+    for (const l of this.limits.values()) {
+      sp = Math.min(sp, l.speed);
+      tr = Math.min(tr, l.turn);
+    }
+    this.ctl.limitSpeed = sp;
+    this.ctl.limitTurn = tr;
+  }
+  external(owner: string, on: boolean): void {
+    if (on) this.externals.add(owner);
+    else this.externals.delete(owner);
+    const was = this.ctl.external;
+    this.ctl.external = this.externals.size > 0;
+    if (was && !this.ctl.external) {
+      // back to flying where the ride left him (no tumble, no landing)
+      const s = this.ctl.state;
+      if (s.mode === 'ground') this.ctl.toAir();
+      this.ctl.ap.on = false;
+    }
+  }
+  setPose(pos: THREE.Vector3, vel: THREE.Vector3, agl: number): void {
+    const s = this.ctl.state;
+    s.position.copy(pos);
+    s.velocity.copy(vel);
+    s.agl = agl;
+    s.speed = vel.length();
+    if (s.mode === 'ground') this.ctl.toAir();
+    this.ctl.curr.copy(pos);
+  }
+  bodyFrame(q: THREE.Quaternion | null, yaw = 0, lean = 0): void {
+    const b = this.body;
+    if (q) {
+      b.frame.copy(q);
+      b.frameOn = true;
+      b.frameYaw = yaw;
+      b.frameLean = lean;
+    } else b.frameOn = false;
+  }
+  ignoreSky(id: number): void {
+    this.ctl.ignoreSky = id;
+  }
+  grabLabel(label: string | null, icon?: string): void {
+    const text = `${label ?? 'SLAM'}|${icon ?? '✊'}`;
+    if (text === this.grabText) return;
+    this.grabText = text;
+    this.grabBtn?.setLabel(label ?? 'SLAM');
+    this.grabBtn?.setIcon(icon ?? '✊');
+  }
+  camCycleHook(fn: (() => boolean) | null): void {
+    this.cycleHook = fn;
+  }
+  flyTo(p: THREE.Vector3 | null, speed = HERO.boost, arriveR = 6, onArrive: (() => void) | null = null): void {
+    const ap = this.ctl.ap;
+    if (!p) {
+      if (ap.on && !ap.land && ap.brake === false) ap.on = false;
+      ap.brake = true;
+      return;
+    }
+    if (this.ctl.state.mode === 'ground') this.ctl.takeOff(HERO.takeoffSpeed);
+    ap.on = true;
+    ap.land = false;
+    ap.hasTarget = true;
+    ap.target.copy(p);
+    ap.agl = -1;
+    ap.speed = speed;
+    ap.arriveR = arriveR;
+    ap.onArrive = onArrive;
+    ap.brake = false;
+  }
+  centerOf(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this.center);
   }
   aimArms(p: THREE.Vector3 | null): void {
     if (p) this.body.armsAt.copy(p);
@@ -393,7 +478,8 @@ export class HeroSystem implements FeatureSystem, IHero {
       id: 'hero.boost', slot: 'r2', label: 'BOOST', icon: '⚡', modes: H, touchOnly: true, onHold: (d) => (t.boost = d),
       active: () => this.ctl.state.dash > 0,
     }));
-    add(ui.addButton({ id: 'hero.grab', slot: 'r3', label: 'SLAM', icon: '✊', modes: H, action: 'hero.grab', touchOnly: true }));
+    this.grabBtn = ui.addButton({ id: 'hero.grab', slot: 'r3', label: 'SLAM', icon: '✊', modes: H, action: 'hero.grab', touchOnly: true });
+    add(this.grabBtn);
     add(ui.addButton({ id: 'hero.blink', slot: 'r4', label: 'BLINK', icon: '✦', modes: H, action: 'hero.blink', touchOnly: true }));
     add(ui.addButton({ id: 'hero.down', slot: 'r5', label: 'DOWN', icon: '▼', modes: H, touchOnly: true, onHold: (d) => (t.down = d ? 1 : 0) }));
     add(ui.addButton({
@@ -598,8 +684,17 @@ export class HeroSystem implements FeatureSystem, IHero {
     // C cycles the hero camera: the rig's own cycle runs under it, its mode change is our cue
     const rm = ctx.cameraRig.mode;
     if (this.rigMode && rm !== this.rigMode && rm !== 'cinematic' && rm !== 'showcase') {
-      const m = this.cam.cycle();
-      ctx.events.emit('toast', { text: `🎥 ${m}`, ms: 900 });
+      // H05: while a puppet flies, C brings its camera back instead (the rig's own C already ends it when it is on)
+      let taken = false;
+      try {
+        taken = !!this.cycleHook?.();
+      } catch (err) {
+        reportError('[hero] camera cycle hook threw', err);
+      }
+      if (!taken) {
+        const m = this.cam.cycle();
+        ctx.events.emit('toast', { text: `🎥 ${m}`, ms: 900 });
+      }
     }
     this.rigMode = rm;
     const s = this.ctl.state;
@@ -714,7 +809,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     if (jump) {
       const cp = Math.cos(s.pitch);
       _v.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
-      const sp = Math.max(s.speed, HERO.dash * this.powerScale() * 0.75);
+      const sp = Math.min(Math.max(s.speed, HERO.dash * this.powerScale() * 0.75), this.ctl.limitSpeed);
       s.velocity.copy(_v).multiplyScalar(sp);
     }
     this.cam.punch(10);
@@ -891,6 +986,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     ap.on = true;
     ap.land = false;
     ap.hasTarget = true;
+    ap.brake = true;
     ap.target.copy(p);
     ap.agl = -1;
     ap.speed = HERO.lungeSpeed * Math.sqrt(this.powerScale());
@@ -992,6 +1088,14 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.altHeld = false;
     this.stances.clear();
     this.releaseHolds();
+    // H05 holds (the powers' onReset below drops the plane / leaves the wing too)
+    this.limits.clear();
+    this.ctl.limitSpeed = this.ctl.limitTurn = Infinity;
+    this.externals.clear();
+    this.ctl.external = false;
+    this.ctl.ignoreSky = -1;
+    this.body.frameOn = false;
+    this.ctl.state.grabbing = false;
     for (const p of this.powers) {
       try {
         p.onReset?.();

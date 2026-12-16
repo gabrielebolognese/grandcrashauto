@@ -9,7 +9,7 @@ const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const CAMS: readonly HeroCamMode[] = ['chase', 'far', 'shoulder', 'front', 'orbit'];
 const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
-const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound']);
+const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound', 'grab', 'throw', 'drag', 'ride', 'snap', 'release', 'lift', 'puppet']);
 
 /** `hero …` sub-commands wait for a running teleport (G02 warp) to land first (in order). */
 const pending: { args: string[]; raw: string }[] = [];
@@ -18,7 +18,9 @@ export const HERO_DOC =
   'hero [here] · hero at <place|x z> [agl N] · hero fly <n|e|s|w|deg|to place> [speed N] [agl N] · hero stop · hero dash [s] · hero land · ' +
   'hero look <nearest plane|nearest car|place|x y z> · hero punch [nearest car|nearest person] · hero cam chase|far|shoulder|front|orbit · ' +
   'hero form base|gold|blue|violet · hero burst · hero blink · hero slam [from <agl>] · ' +
-  'hero blast [n] [at <target>] · hero beam [charge 0.4–2.5] [at <target>] [sweep left|right <deg>] · hero pound · hero status';
+  'hero blast [n] [at <target>] · hero beam [charge 0.4–2.5] [at <target>] [sweep left|right <deg>] · hero pound · ' +
+  'hero grab [nearest plane|<id>] · hero throw [at <target>] · hero drag down · hero snap · hero ride [wing left|wing right|tail] · ' +
+  'hero punch engine <n>|wing left|wing right|through|tail · hero lift · hero release · hero puppet [send|nearest to <target>] · hero status';
 
 /** The number after `key` in args (NaN = absent). */
 function numAfter(args: readonly string[], key: string): number {
@@ -201,6 +203,7 @@ export function runHeroCommand(sys: HeroSystem, args: string[], raw: string): st
         // arrive above it: at the asked agl, else at the height you fly now
         _p.y = Number.isFinite(agl) ? _p.y + agl + HIP : Math.max(s.position.y, _p.y + 30 + HIP);
         ap.hasTarget = true;
+        ap.brake = true;
         ap.target.copy(_p);
         lookAt(sys, _p);
         if (speed > 200) launch(sys);

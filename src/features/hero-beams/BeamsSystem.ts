@@ -138,6 +138,8 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
   private readonly btk = new Uint8Array(MAXB);
   private readonly btr = new Float64Array(MAXB);
   private readonly btp = new Float64Array(MAXB * 3);
+  /** H05 engine sniping: the engine (1-based) a sky-plane blast homes on, 0 = the plane's centre. */
+  private readonly bte = new Uint8Array(MAXB);
   private trailT = 0;
   private handLeft = false;
   private lightT = 0;
@@ -402,11 +404,13 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     const t = this.cmdBlasts > 0 ? (hero.aimNow?.() ?? hero.target) : hero.target;
     let tk: TrackKind = 0;
     let tref = 0;
+    let eng = 0;
     if (t && t.distance < B.range && t.distance > 1) {
       _p.copy(t.point);
       if (t.kind === 'plane' && t.locked && typeof t.ref === 'number') {
         tk = 2;
         tref = t.ref;
+        if (t.part && t.part.startsWith('engine')) eng = parseInt(t.part.slice(6), 10) || 0;
       } else if (t.kind === 'car' && typeof t.ref === 'number') {
         tk = 1;
         tref = t.ref;
@@ -436,6 +440,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     this.bc[o + 2] = col[2];
     this.btk[i] = tk;
     this.btr[i] = tref;
+    this.bte[i] = eng;
     this.btp[o] = _p.x;
     this.btp[o + 1] = _p.y;
     this.btp[o + 2] = _p.z;
@@ -466,6 +471,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     this.bd[i] = this.bd[last];
     this.btk[i] = this.btk[last];
     this.btr[i] = this.btr[last];
+    this.bte[i] = this.bte[last];
   }
 
   /** Live position of blast i's homing target → out (false = gone). */
@@ -480,6 +486,18 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       const p = skyPlaneById(this.ctx, this.btr[i]);
       if (!p || p.gone) return false;
       out.copy(p.pos);
+      // H05 engine sniping: home on the locked engine while it hangs on the wing
+      const ei = this.bte[i];
+      if (ei) {
+        const list = p.visual.engines;
+        for (let k = 0; k < list.length; k++) {
+          const e = list[k];
+          if (e.index !== ei) continue;
+          const info = p.visual.partByName[e.part];
+          if (info && info.object.parent === p.visual.root) out.copy(e.thrustPoint).applyQuaternion(p.visual.root.quaternion).add(p.visual.root.position);
+          break;
+        }
+      }
       return true;
     }
     if (tk === 1) {
@@ -519,7 +537,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
           const dl = _a.length();
           if (this.btk[i] === 2) {
             const plane = skyPlaneById(ctx, this.btr[i]);
-            const prox = plane ? 4 + Math.max(plane.visual.dims.span, plane.visual.dims.length) * 0.35 : 6;
+            const prox = plane ? (this.bte[i] ? 7 : 4 + Math.max(plane.visual.dims.span, plane.visual.dims.length) * 0.35) : 6;
             if (dl < prox && plane) {
               _q.set(px, py, pz);
               this.blastPlane(plane.id, _q);

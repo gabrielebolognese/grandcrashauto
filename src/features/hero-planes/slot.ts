@@ -11,7 +11,7 @@ export const TRAIL = 32;
 export const STRING_N = 24;
 
 /** What the aim point is (decides the crash outcome and the D01 / fx flavour). */
-export type AimKind = 'tower' | 'building' | 'ground' | 'water' | 'plane' | 'ship' | 'me';
+export type AimKind = 'tower' | 'building' | 'ground' | 'water' | 'plane' | 'ship' | 'me' | 'hold';
 
 /**
  * One puppet slot: allocated once, reused (no per-frame allocation). LOCAL positions are shifted on originShift by
@@ -40,6 +40,8 @@ export interface PuppetSlot {
   readonly traw: THREE.Vector3;
   /** Re-resolve the aim height when closer than 2.5 km (terrain detail streams in), once. */
   refined: boolean;
+  /** 'hold' targets: the altitude it holds (absolute y) while it waits to be sent. */
+  holdY: number;
   /** Unit flight direction, speed (m/s), the type's cruise (m/s). */
   readonly dir: THREE.Vector3;
   speed: number;
@@ -100,7 +102,7 @@ export function makeSlot(index: number): PuppetSlot {
   return {
     index, live: false, flying: false, id: -1, plane: null, name: '', type: '',
     target: { kind: 'ground', ax: 0, az: 0, ay: NaN, name: '' },
-    aimY: NaN, aimKind: 'ground', aimAx: NaN, aimAz: NaN, aim: new THREE.Vector3(), traw: new THREE.Vector3(), refined: false,
+    aimY: NaN, aimKind: 'ground', aimAx: NaN, aimAz: NaN, aim: new THREE.Vector3(), traw: new THREE.Vector3(), refined: false, holdY: 0,
     dir: new THREE.Vector3(0, 0, 1), speed: 0, cruise: 150, yaw: 0, bank: 0, yawRate: 0,
     phase: 'cruise', age: 0, nearT: 0, jolt: 0, lift: 0, dist: 0, eta: -1, facing: 0,
     groundY: 0, groundT: 0, floorY: 0, floorT: 0, refT: 0, tvel: new THREE.Vector3(),

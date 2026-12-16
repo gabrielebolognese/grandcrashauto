@@ -217,6 +217,26 @@ export class Audio implements IAudio {
         this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now());
         this.later(e.position, (p) => this.sfx?.kiPound(p, 0.4 + (e.power ?? 0.4)));
       }
+      // H05: catching / throwing / riding / tearing planes apart
+      else if (e.kind === 'grab') {
+        s.heroPunch(e.position, 1, true);
+        s.kiString('take', 0.7);
+        this.later(e.position, (p) => this.sfx?.heavyCrash(p, 0.45));
+      } else if (e.kind === 'throw') {
+        s.heroCrack(e.position, 1);
+        s.kiString('snap', 0.6);
+      } else if (e.kind === 'drag') s.heroCrack(e.position, 0.8);
+      else if (e.kind === 'ride') s.slam(e.position, 0.5, false);
+      else if (e.kind === 'enginePunch') {
+        s.heroPunch(e.position, 1, true);
+        this.later(e.position, (p) => this.sfx?.bang(p, Math.max(6, (e.size ?? 2) * 4)));
+      } else if (e.kind === 'wingBreak' || e.kind === 'snap') {
+        s.heroPunch(e.position, 1, false);
+        this.later(e.position, (p) => this.sfx?.heavyCrash(p, 1));
+      } else if (e.kind === 'punchThrough') {
+        s.heroPunch(e.position, 1, true);
+        this.later(e.position, (p) => this.sfx?.heavyCrash(p, 0.9));
+      }
     });
     ev.on('heroBoom', (e) => this.live()?.sonicBoom(e.position, Math.min(1.3, e.speed / 343)));
     ev.on('heroLand', (e) => {
