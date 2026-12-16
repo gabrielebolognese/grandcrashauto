@@ -66,8 +66,10 @@ export const ANIMALS = defineFeatureConfig('animals', {
   dust: 1,
   /** Coop burst: chickens let out. */
   coopChickens: 30,
-  /** Box LOD beyond (m), nothing drawn beyond (m). */
+  /** Box LOD beyond (m), nothing drawn beyond (m). A species near the camera draws its far animals with the full
+   *  mesh too (one draw per species) unless more than lodSplit of them are far (then the LOD is a second draw). */
   lodDistance: 150,
+  lodSplit: 40,
   viewDistance: 1100,
 });
 

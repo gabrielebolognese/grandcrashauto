@@ -502,6 +502,25 @@ export class Herds {
     this.freeList.push(i);
   }
 
+  /** Quality went down: drop the farthest wild herds until the budget fits. */
+  fitBudget(): void {
+    const cap = this.budget();
+    const cam = this.ctx.engine.camera.position;
+    while (this.total > cap) {
+      let worst: Herd | null = null, wd = -1;
+      for (const h of this.herds) {
+        if (!h.wild) continue;
+        const d = len2(h.mx - cam.x, h.mz - cam.z);
+        if (d > wd) {
+          wd = d;
+          worst = h;
+        }
+      }
+      if (!worst) break;
+      this.remove(worst);
+    }
+  }
+
   clear(wildToo = true): number {
     let n = 0;
     for (let k = this.herds.length - 1; k >= 0; k--) {
@@ -1185,6 +1204,9 @@ export class Herds {
   }
 
   private lastHerd: Herd | null = null;
+  private readonly nearN = new Int32Array(SPECIES_IDS.length);
+  private readonly farN = new Int32Array(SPECIES_IDS.length);
+  private readonly useLod = new Uint8Array(SPECIES_IDS.length);
   private byIdFast(id: number): Herd | null {
     const l = this.lastHerd;
     if (l && l.id === id) return l;
@@ -1830,6 +1852,21 @@ export class Herds {
     const far2 = ANIMALS.viewDistance ** 2;
     const blob2 = 140 * 140;
     const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z;
+    // one draw per species present: a species with animals near uses the full mesh for all of them unless enough are
+    // far away to be worth a second (box LOD) draw
+    const nearN = this.nearN, farN = this.farN;
+    nearN.fill(0);
+    farN.fill(0);
+    for (let i = 0; i < CAP; i++) {
+      if (!this.used[i]) continue;
+      const dx = this.x[i] - cx, dy = this.y[i] - cy, dz = this.z[i] - cz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > far2) continue;
+      if (d2 > lod2 && this.st[i] !== AST.rag) farN[this.spc[i]]++;
+      else nearN[this.spc[i]]++;
+    }
+    const useLod = this.useLod;
+    for (let k = 0; k < useLod.length; k++) useLod[k] = nearN[k] === 0 || farN[k] > ANIMALS.lodSplit ? 1 : 0;
     const blob = this.blob!;
     const bArr = blob.instanceMatrix.array as Float32Array;
     const bCol = blob.instanceColor!.array as Float32Array;
@@ -1848,7 +1885,7 @@ export class Herds {
       if (!R) continue;
       const st = this.st[i];
       const live = st === AST.rag && this.rag[i] >= 0;
-      const D = d2 > lod2 && R.lod && !live && this.liveB[i] < 0 ? R.lod : R.full;
+      const D = d2 > lod2 && R.lod && useLod[this.spc[i]] && !live && this.liveB[i] < 0 ? R.lod : R.full;
       if (D.n >= D.cap) continue;
       const k = D.n++;
       // matrix

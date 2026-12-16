@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 361 · 2026-12-16
+Endpoint version: 362 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4964,6 +4964,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v362 · 2026-12-16:** Herds now draw in one call per species (the far box version only kicks in when many animals are far away) and drop distant wild herds when you lower the quality. Nothing new to press: spawn a herd from the god menu (World → Animals).
 
 - **v361 · 2026-12-16:** Blowing up again and again at the same spot now widens a crater to at most twice its biggest blast instead of without limit. Try: crater here 6, then press X a few times.
 

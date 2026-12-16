@@ -246,6 +246,7 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
   }
 
   private fitBudget(): void {
+    this.herdsSys?.fitBudget();
     const b = this.birdsSys;
     if (!b) return;
     const cap = b.budget();
