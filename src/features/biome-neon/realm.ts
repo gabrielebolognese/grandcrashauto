@@ -108,6 +108,14 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     this.offs.push(
       ev.on('blast', (e) => this.onBlast(e.position, e.radius, e.tier === 'nuke' ? 1 : e.tier === 'huge' ? 0.95 : e.tier === 'medium' ? 0.8 : 0.6, true)),
       ev.on('explosion', (e) => this.onBlast(e.position, e.radius, 0.8, false)),
+      ev.on('neon.well', () => {
+        this.glitch.fire(1);
+        try {
+          (this.ctx.env as unknown as EnvFlash).addFlash?.(0.9, 0.6);
+        } catch {
+          /* optional */
+        }
+      }),
       ev.on('neon.whale', (e) => {
         if (!e.near) return;
         // the screen glitches with it when it happens around you

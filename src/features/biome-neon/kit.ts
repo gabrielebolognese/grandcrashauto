@@ -64,6 +64,8 @@ declare module '../../core/events' {
     'neon.ring': { key: string; count: number };
     /** B23: a neon pyramid shattered into sticks (LOCAL position, size = its height in m). */
     'neon.shatter': { key: string; kind: string; position: THREE.Vector3; size: number };
+    /** B23: you went through the Lightwell's beam (the realm whites out). */
+    'neon.well': { key: string };
   }
 }
 
@@ -86,6 +88,11 @@ export class NeonKit {
   private readonly ringItems: NeonItem[] = [];
   private readonly ringSide = new Map<string, number>();
   private readonly ringFlash: number[] = [];
+  /** Arches drawn (tube instance ranges) for fly-through flares; the Lightwell axes (ABSOLUTE). */
+  private readonly arches: { item: NeonItem; yaw: number; span: number; h: number; start: number; count: number; flash: number; side: number }[] = [];
+  private readonly wells: NeonItem[] = [];
+  private wellCool = 0;
+  archPasses = 0;
   private readonly live = new Map<string, Live>();
   readonly decks: THREE.InstancedMesh;
   private readonly deckGeo: THREE.BoxGeometry;
@@ -242,6 +249,7 @@ export class NeonKit {
       if (active || this.nTubes + this.nBodies + this.nRings > 0) this.scan(active);
     }
     if (this.nRings) this.ringPass(dt);
+    if (this.arches.length || this.wells.length) this.archPass(dt);
   }
 
   // ─────────────────────────────── scan + rebuild ───────────────────────────────
@@ -281,6 +289,8 @@ export class NeonKit {
     this.grands.length = 0;
     this.ringItems.length = 0;
     this.ringFlash.length = 0;
+    this.arches.length = 0;
+    this.wells.length = 0;
     this.nTubes = 0;
     this.nBodies = 0;
     this.nRings = 0;
@@ -291,7 +301,11 @@ export class NeonKit {
       const x = it.ax - o.x;
       const z = it.az - o.z;
       if (it.kind === KIND_PYRAMID) this.addPyramid(it, x, z);
-      else if (it.kind === KIND_ARCH) this.addArch(x, it.ay, z, it.yaw, it.size, it.size2, NEON_DISTRICT_COLORS[it.district], NEON.whiteHot, Math.max(1.6, it.size * 0.008));
+      else if (it.kind === KIND_ARCH) {
+        const start = this.nTubes;
+        this.addArch(x, it.ay, z, it.yaw, it.size, it.size2, NEON_DISTRICT_COLORS[it.district], NEON.whiteHot, Math.max(1.6, it.size * 0.008));
+        this.arches.push({ item: it, yaw: it.yaw, span: it.size, h: it.size2, start, count: this.nTubes - start, flash: 0, side: 0 });
+      }
       else if (it.kind === KIND_RING) this.addRing(it, x, z);
     }
     for (const g of this.grandTmp) {
@@ -305,11 +319,14 @@ export class NeonKit {
         const gx = g.gate.ax - o.x;
         const gz = g.gate.az - o.z;
         // the Sun Gate: three nested arcs, pink → orange → gold, its opening facing north–south (yaw 0: span along x)
+        const start = this.nTubes;
         this.addArch(gx, g.gate.ay, gz, 0, g.gate.size, g.gate.size2, NEON.pink, 0xff8a1a, 5);
         this.addArch(gx, g.gate.ay, gz, 0, g.gate.size * 0.86, g.gate.size2 * 0.88, 0xffb03a, 0xffe84a, 3.5);
+        this.arches.push({ item: g.gate, yaw: 0, span: g.gate.size, h: g.gate.size2, start, count: this.nTubes - start, flash: 0, side: 0 });
       }
       if (g.well && !this.broken.has(g.well.key)) {
         this.items.push(g.well);
+        this.wells.push(g.well);
         const wx = g.well.ax - o.x;
         const wz = g.well.az - o.z;
         this.tube(wx, g.well.ay, wz, wx, g.well.ay + g.well.size, wz, 14, linColor(0xdff8ff, 6, _c));
@@ -565,6 +582,71 @@ export class NeonKit {
       }
     }
     if (flashDirty && this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+  }
+
+  /** Arches (and the Sun Gate): fly / drive through the opening → it flares white, a chime. The Lightwell: a white-out. */
+  private archPass(dt: number): void {
+    const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+    const o = this.ctx.origin.offset;
+    let dirty = false;
+    for (const a of this.arches) {
+      if (a.flash > 0) {
+        a.flash = Math.max(0, a.flash - dt);
+        const k = a.flash;
+        const e = this.tubes.instanceColor?.array as Float32Array | undefined;
+        if (e) {
+          // brighten toward white while flashing, back to the stored colours afterwards (rebuild restores exactly)
+          for (let i = a.start; i < a.start + a.count; i++) {
+            e[i * 3] = Math.max(e[i * 3], 6 * k);
+            e[i * 3 + 1] = Math.max(e[i * 3 + 1], 6 * k);
+            e[i * 3 + 2] = Math.max(e[i * 3 + 2], 6 * k);
+          }
+          dirty = true;
+          if (k <= 0) this.sig = -1; // restore the colours
+        }
+      }
+      const cx = a.item.ax - o.x;
+      const cz = a.item.az - o.z;
+      const dx = f.x - cx;
+      const dz = f.z - cz;
+      if (dx * dx + dz * dz > a.span * a.span) {
+        a.side = 0;
+        continue;
+      }
+      // the arch plane holds the span direction u = (cos yaw, −sin yaw) and up; its normal n = (sin yaw, cos yaw)
+      const ux = Math.cos(a.yaw);
+      const uz = -Math.sin(a.yaw);
+      const s = dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw);
+      const side = s >= 0 ? 1 : -1;
+      if (a.side !== 0 && side !== a.side) {
+        const along = dx * ux + dz * uz;
+        const y = f.y - a.item.ay;
+        const half = a.span * 0.5;
+        const q = Math.abs(along) / half;
+        if (q < 1 && y > 0 && y < a.h * Math.sqrt(Math.max(0, 1 - q * q))) {
+          a.flash = 0.9;
+          this.archPasses++;
+          this.ctx.events.emit('neon.sfx', { kind: 'chime', gain: 0.9 });
+          this.ctx.events.emit('toast', { text: a.item.kind === KIND_GATE ? '🌅 THROUGH THE SUN GATE' : `✨ ARCH ×${this.archPasses}` });
+        }
+      }
+      a.side = side;
+    }
+    if (dirty && this.tubes.instanceColor) this.tubes.instanceColor.needsUpdate = true;
+    // the Lightwell: through the beam = a white-out + glitch (3 s cooldown)
+    this.wellCool = Math.max(0, this.wellCool - dt);
+    if (this.wellCool <= 0) {
+      for (const w of this.wells) {
+        const dx = f.x - (w.ax - o.x);
+        const dz = f.z - (w.az - o.z);
+        if (dx * dx + dz * dz < 40 * 40 && f.y > w.ay && f.y < w.ay + w.size) {
+          this.wellCool = 3;
+          this.ctx.events.emit('neon.well', { key: w.key });
+          this.ctx.events.emit('neon.sfx', { kind: 'drop', gain: 0.5 });
+          this.ctx.events.emit('toast', { text: '🔦 THROUGH THE LIGHTWELL' });
+        }
+      }
+    }
   }
 
   private onRingPass(i: number): void {
@@ -1070,6 +1152,7 @@ export class NeonKit {
       sticks: this.sticks.alive ? this.sticks.cap : 0,
       ringPasses: this.ringPasses,
       ringRoads: this.roads.length,
+      archPasses: this.archPasses,
       deckBreaks: this.deckBreaks,
     };
   }
