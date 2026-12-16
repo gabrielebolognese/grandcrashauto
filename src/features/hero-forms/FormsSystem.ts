@@ -61,6 +61,8 @@ export class FormsSystem implements FeatureSystem, HeroFormsApi {
   private water = NaN;
   private crackDone = false;
   private rockDone = false;
+  /** The transformation stands on the real ground (cracks + rocks), not a roof / deck / water. */
+  private street = true;
   /** Post-burst: settle back onto the street (ground starts), the release pose, the shield. */
   private settleT = -1;
   private poseT = -1;
@@ -205,6 +207,8 @@ export class FormsSystem implements FeatureSystem, HeroFormsApi {
       this.powerDown(sys);
       return 'powering down to base';
     }
+    // another power moves him right now (riding a wing, carrying a jumbo, a combo): no hover-in-place transformation
+    if ((sys.ctl.external && !this.extOn) || sys.ctl.state.grabbing) return 'error: let go first (riding, carrying or fighting)';
     this.start(sys, form, fast);
     return fast ? `${FORM_LABEL[form]} (fast)` : `${FORM_LABEL[form]}: ${HF.dur[FORM_INDEX[form]]} s transformation`;
   }
@@ -256,19 +260,17 @@ export class FormsSystem implements FeatureSystem, HeroFormsApi {
     if (phase !== 'press') return false;
     switch (a) {
       case 'form1':
-        this.ascend('gold');
+        this.say(this.ascend('gold'));
         return true;
       case 'form2':
-        this.ascend('blue');
+        this.say(this.ascend('blue'));
         return true;
       case 'form3':
-        this.ascend('violet');
+        this.say(this.ascend('violet'));
         return true;
-      case 'formNext': {
-        const f = nextForm(this.form);
-        this.ascend(f);
+      case 'formNext':
+        this.say(this.ascend(nextForm(this.form)));
         return true;
-      }
       case 'burst':
         this.burst();
         return true;
@@ -287,8 +289,12 @@ export class FormsSystem implements FeatureSystem, HeroFormsApi {
       sys.action('puppet');
       return;
     }
-    const r = this.ascend(p);
-    if (r.startsWith('error')) this.ctx.events.emit('toast', { text: `⚠ ${r.slice(7)}`, ms: 1600 });
+    this.say(this.ascend(p));
+  }
+
+  /** Errors of a key press reach the player as a toast. */
+  private say(r: string): void {
+    if (r.startsWith('error')) this.ctx.events.emit('toast', { text: `✴ ${r.slice(7)}`, ms: 1600 });
   }
 
   /** `hero form <base|gold|blue|violet|next> [fast|quiet]` (asked before H01's own). */
@@ -380,6 +386,9 @@ export class FormsSystem implements FeatureSystem, HeroFormsApi {
     this.ground = s.mode === 'ground' || feet - this.floor < 1.2;
     // from the street (or half-settled after a chained burst): the rise starts at the floor
     if (this.ground) this.anchor.y = this.floor + HIP;
+    // the street splits only where the floor IS the ground (not a car roof, a deck or a rooftop of unknown size)
+    const g = sys.ctl.floorAt(this.anchor.x, this.anchor.z, this.floor);
+    this.street = this.ground && Math.abs(g - this.floor) < 0.6 && !(this.water === this.water && this.water >= this.floor - 0.3);
     // he stops dead where he is (the world holds its breath)
     s.velocity.set(0, 0, 0);
     s.dash = 0;
@@ -557,14 +566,14 @@ export class FormsSystem implements FeatureSystem, HeroFormsApi {
       if (!this.crackDone && this.t >= HF.crackAt) {
         this.crackDone = true;
         const i = FORM_INDEX[this.target];
-        if (this.ground && !(this.water === this.water && this.water >= this.floor - 0.3)) {
+        if (this.street) {
           this.cracks.start(_p.set(this.anchor.x, this.floor, this.anchor.z), HF.crackR[i] ?? 9, HF.color[i], HF.glow[i], HF.crackGlowS, HF.crackFadeS);
         }
       }
       if (!this.rockDone && this.t >= HF.rockAt) {
         this.rockDone = true;
         const i = FORM_INDEX[this.target];
-        if (this.ground && !(this.water === this.water && this.water >= this.floor - 0.3)) {
+        if (this.street) {
           const n = ctx.quality.level === 'low' ? HF.rocksLow : HF.rocks;
           this.rocks.start(this.anchor.x, this.floor, this.anchor.z, HF.crackR[i] ?? 9, n, HF.color[i], HF.effect[i]);
         }

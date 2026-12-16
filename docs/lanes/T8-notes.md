@@ -311,7 +311,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - X01: the hero is a weapon host ('hero' provider, camera aim) and his first weapon `ki` "Ki fists" (custom fire →
     `HeroSystem.fire()`: powers → melee → ki shot). FIRE / ALT / the wheel / the phone FIRE button come from X01.
     The first frame X01 resolves the hero host, `select('ki')`.
-  - H01 basic forms (H04 replaces): 1/2/3 = gold / blue / violet = speed × 1.6 / 2.4 / 3.6 + ki colour + aura motes.
+  - H01 basic forms (fallback only: H04 owns them through `formSource` when its feature is on): 1/2/3 = gold / blue /
+    violet = speed × 1.6 / 2.4 / 3.6 + ki colour + aura motes.
     Slam (E with nothing to grab, Q): air = meteor dive (ap.land), ground = stomp. Blink (V) = to the crosshair.
     Burst (X) = D01 explosion + F02 pure ring. Puppet (G) = `heroPlanes.pickPlane()`. Orb (4) = cosmetic until H07.
   - Audio: Sfx `heroPunch / heroCrack / sonicBoom / heroLand / heroBlink`, `src/audio/HeroWind.ts` (pink band + brown
@@ -418,6 +419,39 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   −1). `CINE.ships` (hornHz mirrors T7's Life.ts HORN_HZ). `sound ship hit|scrape|telegraph|echo`, `sound ships`,
   agent state `audio.ships`, Codex F11 retitled.
 
+- **H04 Ascend forms** (2026-12-16, landed v413+). `src/features/hero-forms/` (feature `heroForms`, postCamera order
+  −1.6, `ctx.features.heroForms` = HeroFormsApi: form / phase / target / t / dur / aura / `ascend(form, fast)` /
+  `burst()` / `sound`) = a HeroPower of priority 20 (sees form keys, X, and EVERY action during a transformation:
+  swallowed, = skip after 0.5 s). Owns the form + tables (`config.ts` HF arrays indexed base/gold/blue/violet: speed
+  1/1.5/2.2/3.5, damage 1/1.6/2.5/4, effect 1/1.3/1.7/2.2, colours) through H01's NEW `hero.formSource(src)` (H01's
+  basic tables stay as the fallback when the feature is off). The form is committed at the START of a transformation.
+  - `FormsSystem.ts`: start (stop dead, `external` + setPose hover 0.9 m in the power fixedUpdate, lockInput, shield,
+    pose powerUp, camera override, holdTimeScale 0.6) → real-time clock → cracks at 0.2 s, rocks at 0.3 s (only when
+    the floor IS the ground: `street`), skip (move keys / any action after 0.5 s) → `doBurst` (dip 0.3 for 0.35 s,
+    pose powerBurst, settle back to the street over 0.35 s, chain to a queued form after 0.25 s). Power-down 0.6 s.
+    Refuses while another power holds `external` / grabbing (toast). `hero form X quiet` = no cinematic, no burst
+    (bookmarks use it). Abort on R / Become / menus keeps the form.
+  - `AuraShell.ts` (C01 shell + `makeNpcAuraMaterial` + KI_HAIR_BIT/uNpcAura), `Cinematic.ts` (HeroCameraFn: low
+    front orbit 4 m, 120°, FOV 50→70, own shake, pull-back 0.7 s after the burst), `Cracks.ts` (canvas crack texture
+    R = split, G = halo; premultiplied quad, top-level), `Rocks.ts` (24 dodecahedron slabs, CPU, noOriginShift; rise
+    on real time, fall on game time; per-rock colour array because instances compact), `Vortex.ts` (log-spiral cloud
+    disc 400 m up, pulses on bolts / `strike`), `Burst.ts` (BurstFx: flash, D01 explosion, F02 wave reach 22/30/45/70,
+    legacy `explosion` (+ `fx.quietBlast` so Fx draws no car fireball; hero soot reset), C03 + npcs.ragdollBlast,
+    ringPush, water: splash + `waterWall` ring + spray disc; Violet: 6 bolts on the nearest parkedCar/prop colliders
+    (40 m ball) via `stormstrike.strike({exact})`, fallback flash + env lightning + D01 electric; `blastTrees(60)`),
+    `Answers.ts` (gold motes / leaves drifting up within 50 m, blue water/puddle rings, violet `stormstrike.arc`
+    crackles), `Radial.ts` + forms.css (phone POWER long-press radial: GOLD/BLUE/VIOLET/BASE + PUPPET).
+  - C01: `src/npc/material.ts` hair float + tip glow (bit 23 `KI_HAIR_BIT`, `uNpcAura` in NpcUniforms, varying
+    `vNpcGlow`, keys npc-skin-v4 / npc-depth-v3), `makeNpcAuraMaterial/Uniforms` (ShaderMaterial, PARS reused);
+    CharacterPool `addShell(material)` (shares L0 buffers, mirrors the target's slot every frame; dispose detaches the
+    shared attributes first), handle `setFlagBits`, ICharacters `shell?` / `uniforms?`. Clips `powerUp` (55, loop,
+    cached POWER_POSE + tremble) and `powerBurst` (56, keyed).
+  - H01 grew: `formSource / setForm(f, fx) / shield(owner, on)` (knocks ignored), `burst()` asks powers first
+    ('burst'), POWER long-press = action `powerMenu` (fallback puppet), exported FORMS/Form. Fx `quietBlast(x, z, r)`.
+  - Audio: `src/audio/HeroFormSound.ts` (held: saw stack + pink swell + sub while transforming, cut dead at the burst;
+    hum while in a form; Violet crackle), Sfx `formStart / formBurst (formant shout + sub drop + boom + shimmer) /
+    powerDown`; heroAction kinds formStart / formBurst (stamps lastBlast: the legacy boom is skipped) / powerDown.
+
 ## Gotchas
 - **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
   H01 had peaks of 3–14 with decay 0.08–0.25 (invisible, slots held ~30 s): fixed in H02. VehicleFx still has 7 / 16.
@@ -446,6 +480,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- H04 (nothing seen on screen, build rule; ONE smoke run: boots, NPC shader compiles, no errors; the aura / cracks /
+  vortex programs were NOT compiled there: SwiftShader skips warm-up and the smoke never transforms): tune live in
+  ?debug `heroForms.*` (pushMin/pushMax/flameSpeed/glow for the shell, camDist/camUp/fov0/fov1/arcDeg/camHold,
+  crackR/crackGlowS, rockRise, waveR/pushR/dmgR/force, bolts/boltR, goldRate, vortexAlt/vortexR). If the hair lift
+  reads too strong, the numbers are in material.ts (0.022 out, 0.03 + 0.016 up at the cap edge). Not done: the
+  `scripts/scenarios/h04.mjs` acceptance screenshots (build rule). C02 can plug a custom aura colour into
+  `HF.color` / AuraShell.color. If a GLSL error shows up in the aura shell: `makeNpcAuraMaterial` (the PARS chunk
+  is shared with the pedestrian material, so a PARS change must keep compiling in a ShaderMaterial too).
 - H03 (nothing seen on screen, build rule; the `hammer` clip was checked offline: bakes, no NaN): tune live in ?debug
   `heroCombos.*` (`contact` per move in clip s, stopDist, hammerFwd / hammerDown, vehicleDp, foldSpeed, reach / cone,
   launch speeds, rush numbers, juggle). Not done: the `scripts/scenarios/h03.mjs` acceptance script (build rule);

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 416 · 2026-12-16
+Endpoint version: 417 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5687,6 +5687,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v417 · 2026-12-16:** Ascend forms polish: the street only splits where he stands on the ground (not on car roofs or decks), no tree blast on low quality, forms refuse politely while riding or carrying a plane; hero form violet quiet sets a form without the cinematic (bookmarks use it).
 
 - **v416 · 2026-12-16:** The jungle (ring 1, south across the Halcyon Sea) now exists in every world and is cut by deep ravines spanned by drivable verlet rope bridges: drive across (the deck sags under the car), shoot the ropes or blow a gate and the span swings down into the gorge. Teleport → Places → Rope bridge, or 'ropebridge go' then 'ropebridge cut'.
 

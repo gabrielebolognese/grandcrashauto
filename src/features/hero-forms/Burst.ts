@@ -190,7 +190,7 @@ export class BurstFx {
     // ── Violet: six bolts on what stands around him, the trees flattened in a ring ──
     if (form === 'violet') {
       L.bolts = this.scheduleBolts(at, HF.boltR, Math.max(0, Math.round(HF.bolts)));
-      if (L.ground) {
+      if (L.ground && ctx.quality.level !== 'low') {
         try {
           ctx.terrain?.blastTrees?.(at, HF.trees);
         } catch (err) {
