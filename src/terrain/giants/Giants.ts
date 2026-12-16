@@ -14,7 +14,7 @@ import { GREC, giantRules, giantsAround, giantSite, type GiantRuleRef, type Gian
 import { columnOf, GIANT_MODELS, type GiantColumn, type GiantModel } from './models';
 import { newInfo, sampleTerrain } from '../gen/height';
 import { len2, len3 } from '../../core/math';
-import '../sites/lattice'; // W05: the landmark lattice rides this runtime (registers itself as the extra site source)
+import { setLivePads } from '../sites/lattice'; // W05: the landmark lattice rides this runtime (registers itself as the extra site source)
 import { LM_RUIN } from '../sites/models';
 
 const INFO = newInfo();
@@ -599,6 +599,7 @@ export class Giants implements GiantsApi {
     this.blockR = b.radius;
     this.stats.jobs++;
     this.stats.jobMs = +b.ms.toFixed(2);
+    setLivePads(b.recs, b.n); // W05-b: the main thread's landmark pads = the workers' records (heights match the tiles)
     const rules = giantRules();
     const seenGen = this.gen;
     const R = b.recs;
@@ -2044,6 +2045,7 @@ export class Giants implements GiantsApi {
       this.syncZ = az;
     }
     const b = giantsAround(ax, az, 9000, CONFIG.game.seed, extras);
+    if (extras) setLivePads(b.recs, b.n); // W05-b: a teleport's landmarks bring their pads before the worker block
     const rules = giantRules();
     for (let k = 0; k < b.n; k++) {
       const o = k * GREC;

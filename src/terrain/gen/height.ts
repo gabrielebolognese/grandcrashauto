@@ -7,6 +7,7 @@ import { features, newSeaInfo, resetGeoCaches, SHORE_Z, seaSigned } from './geo'
 import { hash2, mix, noiseFor, sstep, type Noise2 } from './noise';
 import { newRiverInfo, riverCarve, riverField } from './river';
 import { PAD_HOOK } from '../../features/airports/padHook'; // T5 hook (S02)
+import { LM_PAD } from '../sites/padHook'; // W05-b: landmark pads (installed by sites/lattice.ts)
 import { lakeCityDredge } from '../../features/biome-lakecity/gen'; // B01: dredged harbour / marina / ferry channel
 import { harbourDredge, resetHarbourCaches } from './harbour';
 import { resetForestSites } from './forestSites';
@@ -806,6 +807,7 @@ export function sampleTerrain(ax: number, az: number, out: TerrainInfo, seed = C
     h = mix(edge, h, sstep(0, 300, flat));
   }
   if (PAD_HOOK.fn) h = PAD_HOOK.fn(ax, az, h); // T5 hook (S02): airport pads flatten every LOD (TODO(W05): padsInRect)
+  if (LM_PAD.fn && LM_PAD.off === 0) h = LM_PAD.fn(ax, az, h); // W05-b: level pads under wide landmarks
   h = applyMods(h, ax, az); // W06 Slice C: runtime craters / trenches / mounds (no-op when none is near)
   out.h = h;
   return h;

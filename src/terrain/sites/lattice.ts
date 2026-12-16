@@ -6,6 +6,8 @@ import { fetchCorridors } from '../gen/carve';
 import { newBiomeMix, sampleBiome } from '../gen/field';
 import { baseHeight, coastDistance, lakeLevelAt, newInfo, rectDist, sampleTerrain, SHORE_Z } from '../gen/height';
 import { hash2 } from '../gen/noise';
+import { PAD_STATE } from '../../features/airports/padHook';
+import { LM_PAD } from './padHook';
 import { ropeBridgeAt, ropeBridgeCell } from '../gen/jungleSites';
 import { installJungleSites } from '../gen/jungleSitesSampler';
 import { archAt, gardenAt, VSITES } from '../gen/violetSites';
@@ -213,6 +215,16 @@ function settle(t: LandmarkType, x: number, z: number, yaw: number, sc: number, 
     }
     if (!loose && !t.spans && (hi - lo) / (2 * rr) > (t.slope ?? 0.3)) return NaN;
     ay = lo - Math.min(8, rr * 0.08);
+    if (t.pad && !loose) {
+      // W05-b: a padded landmark stands on its levelled pad (cut and fill to the mean of 5 samples across it)
+      const pr = t.pad * sc * 0.7;
+      let sum = h;
+      for (let k = 0; k < 4; k++) {
+        const a = k * 1.5708 + 0.4;
+        sum += sampleTerrain(x + Math.cos(a) * pr, z + Math.sin(a) * pr, INFO, seed);
+      }
+      ay = sum / 5 - PAD_SINK;
+    }
     if (t.accept && !loose) {
       probeSeed = seed;
       ay = t.accept(x, z, yaw, LM_PROBE);
@@ -337,7 +349,9 @@ function checkSeed(seed: number): void {
 export function resetLandmarkCaches(): void {
   MEMO.clear();
   CANDS.clear();
+  padGen++;
 }
+let padGen = 0;
 
 /** The cell is next to the city / home airport (the city is the landmark there). */
 export function landmarkCellSkipped(i: number, j: number): boolean {
@@ -355,7 +369,14 @@ export function landmarkAtCell(i: number, j: number, seed = CONFIG.game.seed): L
   const hit = MEMO.get(key);
   if (hit !== undefined) return hit;
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-  const site = computeCell(i, j, seed);
+  // W05-b: placement reads the NATURAL terrain (no landmark pads, nested calls included)
+  LM_PAD.off++;
+  let site: LandmarkSite | null;
+  try {
+    site = computeCell(i, j, seed);
+  } finally {
+    LM_PAD.off--;
+  }
   MEMO.set(key, site);
   LATTICE_STATS.cells++;
   if (site) {
@@ -619,3 +640,120 @@ registerExtraSites({
     BASE = -1;
   },
 });
+
+// ─────────────────────────────── W05-b · terrain pads ───────────────────────────────
+
+/** The base stands this far into its pad (m). */
+const PAD_SINK = 1;
+const PAD_BUCKET = 1024;
+/** Pad record stride: x, z, level, radius, skirt. */
+const PS = 5;
+let padKey = NaN;
+let padSeed = NaN;
+let padN = 0;
+let padBuf = new Float64Array(16 * PS);
+/** Main thread: pads come from the giants records (no lattice compute there: no hitches), null = workers (compute). */
+let livePads: Float64Array | null = null;
+let liveN = 0;
+
+function pushPad(s: { ax: number; az: number; ay: number; scale: number; type: LandmarkType }, into: 'bucket' | 'live'): void {
+  const R = (s.type.pad ?? 0) * s.scale;
+  if (!(R > 0)) return;
+  const skirt = Math.max(40, R * 0.45);
+  if (into === 'bucket') {
+    if ((padN + 1) * PS > padBuf.length) {
+      const nb = new Float64Array(padBuf.length * 2);
+      nb.set(padBuf);
+      padBuf = nb;
+    }
+    const o = padN++ * PS;
+    padBuf[o] = s.ax;
+    padBuf[o + 1] = s.az;
+    padBuf[o + 2] = s.ay + PAD_SINK;
+    padBuf[o + 3] = R;
+    padBuf[o + 4] = skirt;
+  } else {
+    let L = livePads!;
+    if ((liveN + 1) * PS > L.length) {
+      const nb = new Float64Array(L.length * 2);
+      nb.set(L);
+      livePads = L = nb;
+    }
+    const o = liveN++ * PS;
+    L[o] = s.ax;
+    L[o + 1] = s.az;
+    L[o + 2] = s.ay + PAD_SINK;
+    L[o + 3] = R;
+    L[o + 4] = skirt;
+  }
+}
+
+/**
+ * Main thread (W04 Giants.onBlock): the pads of the landmark records it got from the workers (the same pure sites,
+ * so the main thread's heights match the tiles' without computing a cell). `recs` null = switch to live mode, empty.
+ */
+export function setLivePads(recs: Float64Array | null, n: number): void {
+  if (!livePads) livePads = new Float64Array(64 * PS);
+  liveN = 0;
+  if (!recs) return;
+  const base = extraBase();
+  for (let k = 0; k < n; k++) {
+    const o = k * GREC;
+    const ti = recs[o + 1] - base;
+    if (ti < 0 || ti >= LANDMARK_TYPES.length) continue;
+    const t = LANDMARK_TYPES[ti];
+    if (!t.pad) continue;
+    pushPad({ ax: recs[o + 2], ay: recs[o + 3], az: recs[o + 4], scale: recs[o + 6], type: t }, 'live');
+  }
+}
+
+function blendPads(buf: Float64Array, n: number, ax: number, az: number, h: number): number {
+  for (let k = 0; k < n; k++) {
+    const o = k * PS;
+    const dx = ax - buf[o];
+    const dz = az - buf[o + 1];
+    const R = buf[o + 3];
+    const S = buf[o + 4];
+    const reach = R + S;
+    if (dx * dx + dz * dz >= reach * reach) continue;
+    const d = Math.sqrt(dx * dx + dz * dz);
+    const target = buf[o + 2];
+    if (d <= R) return target;
+    const t = (d - R) / S;
+    h = target + (h - target) * (t * t * (3 - 2 * t));
+  }
+  return h;
+}
+
+/** The terrain height hook: levelled pads under wide landmarks (natural reads skip it: LM_PAD.off / PAD_STATE.off). */
+function landmarkPadBlend(ax: number, az: number, h: number): number {
+  if (PAD_STATE.off > 0 || !CONFIG.terrain.sites.on || !CONFIG.terrain.sites.pads) return h;
+  if (livePads) return liveN ? blendPads(livePads, liveN, ax, az, h) : h;
+  const seed = CONFIG.game.seed;
+  const bi = Math.floor(ax / PAD_BUCKET);
+  const bj = Math.floor(az / PAD_BUCKET);
+  const key = (bi + 4e6) * 8e6 + (bj + 4e6);
+  if (key !== padKey || seed !== padSeed || padGen !== padBuiltGen) {
+    padKey = NaN; // stays invalid if the rebuild throws
+    padN = 0;
+    const L = CONFIG.terrain.sites.cell;
+    const reach = 400;
+    const x0 = bi * PAD_BUCKET - reach;
+    const z0 = bj * PAD_BUCKET - reach;
+    const x1 = (bi + 1) * PAD_BUCKET + reach;
+    const z1 = (bj + 1) * PAD_BUCKET + reach;
+    for (let i = Math.floor(x0 / L); i <= Math.floor(x1 / L); i++)
+      for (let j = Math.floor(z0 / L); j <= Math.floor(z1 / L); j++) {
+        const s = landmarkAtCell(i, j, seed);
+        if (s && s.type.pad && !s.fallback && s.ax > x0 && s.ax < x1 && s.az > z0 && s.az < z1) pushPad(s, 'bucket');
+      }
+    padKey = key;
+    padSeed = seed;
+    padBuiltGen = padGen;
+  }
+  return padN ? blendPads(padBuf, padN, ax, az, h) : h;
+}
+let padBuiltGen = -1;
+LM_PAD.fn = landmarkPadBlend;
+// the main thread (a window) never computes cells for pads: it starts in live mode (empty until the first giants block)
+if (typeof window !== 'undefined') setLivePads(null, 0);

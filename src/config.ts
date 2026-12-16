@@ -1908,6 +1908,8 @@ export const CONFIG = {
       ruin: { from: 600, embers: 900 },
       // W05-b · share of the 3 km cells whose jungle rope bridge (B06) becomes the landmark (else the temple pyramids…)
       bridgeShare: 0.5,
+      // W05-b · levelled terrain pads under wide landmarks (cooling towers, pyramids, skulls, grain elevators)
+      pads: true,
     },
     // W04 · giants (src/terrain/giants): bands near ≤ near m (full model), mid ≤ mid m (none on low: far → near at
     // lowNear), far ≤ the horizon (capped per quality, nearest-and-biggest first), dithered cross-fades `fade` m wide.

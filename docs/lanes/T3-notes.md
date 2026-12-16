@@ -523,10 +523,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     real site) + towers.aimAt wrap (aimCache for unloaded far targets), places `lm.<i>_<j>` (nearest 20 + ruins with
     🔥/🏚️ and U+0336 strike-through), Codex W05, state, fragment W05.md. Marked hooks: T2 teleport.ts group
     'Landmarks', T2 wonders-ui/Catalog.ts (40 nearest landmarks at their real base/height for G12 labels).
-  - Deviations: NO terrain pads (sites/pads.ts not built: a pad hook inside rawHeight would need the lattice → nested
-    sampleTerrain / cycle; bases sink to the lowest footprint sample + per-type slope limits instead). Type registry is
-    the static table (no `import.meta.glob('/src/features/*/gen.ts')` in workers: T4/T5 gen files aren't worker-safe).
-    Higher tiers are main-thread suppression (not in the worker lattice).
+  - Deviations: type registry is the static table (no `import.meta.glob('/src/features/*/gen.ts')` in workers: T4/T5
+    gen files aren't worker-safe). Higher tiers are main-thread suppression (not in the worker lattice).
+- **W05-b landmark polish** (2026-12-16, v507 / v514 / pads):
+  - Giants.ts `LmBatch`: ONE BatchedMesh per band (mid = mats[1], far = mats[2], same band uniforms) holds the mid / far
+    geometry of every `lm.*` model (ModelRT.lm / batchGeo; no per-type mid / far InstancedMesh for them) + the ruin
+    stump. Instance data rides the batching colour (giant material `USE_BATCHING_COLOR` branch: r tint, g glow + 4 ×
+    force, b / a clip lo / hi; key terrain-giant-v3); `perObjectFrustumCulled` off (refresh culls by side planes). D03
+    runs in mid / far go to the batch too (syncSegments moves them in place). Hidden warm BatchedMesh in warm().
+    stats lmMid / lmFar / ruins.
+  - Ruin stump: `LM_RUIN` (sites/models.ts, model space R 100 × H 100, not a registered giant) drawn in the far batch
+    (force) for shattered extras from `sites.ruin.from` 600 m; scale R = clamp(model r × 1.3, 14, 120), H = clamp(0.1 h,
+    10, 45); embers glow for `ruin.embers` 900 s (Broken.at).
+  - Proxies: LandmarkType `proxy` + GiantRule `proxyHide` (not drawn within it, × 0.75 on low; no colliders: the
+    collider pick skips `collider: 'none'`; breaks none). Types violetArch / violetGarden / ropeBridge APPENDED after the
+    sorted table (old type indices / ids unchanged). lattice `proxyOf` (before the pick): arch centre in the cell, else
+    garden, else (hash < `sites.bridgeShare` 0.5) a rope bridge; name from the cell's jitter point (= landmarkMetaOf).
+    `structureClear` keeps normal landmarks off them. lattice installs the violet / jungle samplers itself. Owners call
+    `giants.markRuin(ax, az, within)` (Arch keystone down, half the garden down, a snapped bridge) → ruin log / stump.
+    `landmark fell` on a proxy names the owner's command.
+  - Pads: LandmarkType `pad` (coolingTowers 135, templePyramid 128 (radius 110 → 140), neonPyramid 118, skull 72,
+    grainElevator 62); base = mean of 5 natural samples − 1. `sites/padHook.ts` LM_PAD {fn, off} called in
+    height.ts after the airport pads (skipped while LM_PAD.off or PAD_STATE.off). landmarkAtCell wraps computeCell in
+    LM_PAD.off++ (natural placement, no recursion). WORKERS compute pads per 1 km bucket via the lattice; the MAIN
+    thread (window) never computes cells: `setLivePads` from Giants.onBlock records (+ ensureAround extras on teleports)
+    so heights match the tiles without hitches. Pads exist under landmarks a higher tier (wonder / town) suppressed.
+    Workers without the lattice (map tiles, neoncity, airports placement) see no pads (natural).
 
 - **IN boot order** (2026-12-16, lead FYI after v356): builders import `models/parts.ts` (LEAF: defineModelBuilder,
   partsGeometry, randFor; three + types only), never recipe.ts → the recipe ↔ builders cycle is gone. recipe.ts keeps
@@ -637,12 +659,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
-- **W05 follow-ups:** far silhouettes cost up to 3 draws per landmark TYPE (near / mid / far InstancedMeshes, ~8–14
-  types in view in ring 0 → 15–25 calls): merge the far band of all `lm.*` models into one BatchedMesh if T1 flags it.
-  Shattered landmarks draw nothing far (only the smoke column + near rubble); a "ruin stump" far model would be nicer.
-  Violet / jungle structure sites (B14-b arch, B06 bridges) are not in the lattice yet. `landmark random` beyond 30 km
-  computes the cell on the main thread (corridor fetch: can hitch on a cold region). Lake City ferry line / airport
-  climb-out / city sea front are kept clear (lattice `blocksLane`).
+- **W05 follow-ups:** near band is still one InstancedMesh per landmark type (≤ 2.5 km: few). `landmark random` beyond
+  30 km computes the cell on the main thread (corridor fetch: can hitch on a cold region). Lake City ferry line /
+  airport climb-out / city sea front are kept clear (lattice `blocksLane`). W05-b: pads have no own ground style
+  (gravel / paving would need a tile attribute); the stump has no collider (near: D01 rubble pile); a proxy ruined
+  while out of the giants' site list is not marked; the arch silhouette pops at 7 km (no dither between the real
+  arch and the proxy). Duplicate `landmarks` command with T2's wondersUi (asked T2 to rename theirs).
 - **E01 → W06/B09 (T4 FYI, decided):** KEEP T4's marked `TerrainMod.shade` hook (mods.ts `modShade`, biome.ts shadeAt
   blends VOLC_ROCK/VOLC_ASH): it early-outs on `SHADED === 0` + the global bbox, so it costs nothing; don't fold it.
   B09 must expose `ctx.features.volcanoes` matching E01's duck type (src/features/eruption/volcanoes.ts `B09Like`,

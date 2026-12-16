@@ -43,6 +43,11 @@ export interface LandmarkType {
    * lattice gives it a name, a beacon, a ruin log entry and its far silhouette (`rule.proxyHide`).
    */
   proxy?: 'arch' | 'garden' | 'bridge';
+  /**
+   * W05-b · terrain pad: the ground within this radius (m at scale 1) is levelled to the site's base (cut and fill,
+   * a smoothstep skirt around it) in every terrain LOD, so a wide landmark never floats or sinks on a slope.
+   */
+  pad?: number;
 }
 
 /**

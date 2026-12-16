@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 519 · 2026-12-16
+Endpoint version: 520 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6258,6 +6258,10 @@ base with jagged stubs and a leaning slab, sized to the landmark that stood ther
 (nearer, the rubble pile shows). For 15 minutes after the blast its **embers glow orange at night**, so a night flight
 over a ruined valley shows where you've been.
 
+**Levelled pads.** Cooling towers, temple and neon pyramids, colossal skulls and grain elevators stand on a
+**levelled terrain pad** (cut into the hillside, filled on the downhill side, a smooth skirt around it) in every terrain
+LOD out to the horizon: no more half-buried pyramids or towers hanging over a slope. Land a plane on a temple's pad.
+
 **Biome structures are landmarks now.** In the violet forest every **Lavender Arch** and **Pillar Garden**, and in the
 jungle half the **rope bridges** over the ravines, are the landmark of their 3 km cell: a name ("… Arch", "… Pillars",
 "… Crossing"), a discovery beacon and card, a Teleport → Landmarks entry, and a silhouette on the horizon long before
@@ -6901,6 +6905,8 @@ then fly a lap and come back: the wrecks are still on the road (`bodies` shows t
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v520 · 2026-12-16:** Cooling towers, pyramids, skulls and grain elevators now stand on levelled terrain pads cut into the slope (every LOD to the horizon). Try: landmark go pyramid car.
 
 - **v519 · 2026-12-16:** Storm roads now have lightning rods every 100 m and the bolts walk along the shoulders beside you; from outside, the realm shows as a black 3 km wall of cloud flickering on the horizon. Try: storm go car, drive.
 
