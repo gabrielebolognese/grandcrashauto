@@ -904,7 +904,8 @@ export interface IPlaneSystem extends GameSystem {
   explodeTail(): void;
   respawnPlane(): void;
   retryInAir(): void;
-  backToCar(): void;
+  /** leaveBehind (G03, Become): an intact plane in the air is handed to the sky (flies on, empty) instead of re-parked. */
+  backToCar(opts?: { leaveBehind?: boolean }): void;
   skipSequence(): void;
   /** Quick placement (user request, crash-first design): move the intact plane `forward` m along its heading and `up` m
    * vertically, keeping velocity/attitude (clamped above the ground). Spammable. */
@@ -941,8 +942,9 @@ export interface IPlaneSystem extends GameSystem {
   gearLock?: 0 | 1 | null;
   /** Agent forecasts: the live flight model / inputs / body. */
   flightSnapshot?(): FlightSnapshot | null;
-  /** Agent: start in the air at local (x, z), agl m above the ground (wheels), heading (dirX, dirZ), speed m/s. */
-  spawnAir?(type: PlaneTypeId, x: number, z: number, agl: number, dirX: number, dirZ: number, speed?: number): void;
+  /** Agent: start in the air at local (x, z), agl m above the ground (wheels), heading (dirX, dirZ), speed m/s.
+   * opts.leaveBehind (G03: a swap): the plane flown until now, intact in the air, flies on empty instead of re-parking. */
+  spawnAir?(type: PlaneTypeId, x: number, z: number, agl: number, dirX: number, dirZ: number, speed?: number, opts?: { leaveBehind?: boolean }): void;
   /**
    * Avionics blackout (E03 radome strike, T7): the cockpit glass goes dark, the flight HUD dies, no stall warning and
    * no weapon lock for `seconds` (a longer one extends it), then the screens reboot. `state.blackout` = seconds left.
@@ -1011,6 +1013,11 @@ export interface IBreakup extends GameSystem {
    */
   retire?(plane: TrackedPlane): void;
   dropRetired?(plane: TrackedPlane): void;
+  /**
+   * G03 leave-behind: the airframe flies on under another record (the sky adopts its visual). Untracks it; the pieces
+   * it already shed (and their fires) stay as retired wreckage (dropRetired() removes them); its hidden parts stay hidden.
+   */
+  handOver?(plane: TrackedPlane): void;
 }
 
 // --------------------------- navigation + map screen (src/nav, src/ui/map) ---------------------------

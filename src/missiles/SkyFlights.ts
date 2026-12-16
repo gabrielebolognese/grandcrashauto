@@ -2079,6 +2079,17 @@ export class SkyFlights implements ISkyTraffic {
       visual: o.visual, quat: o.quat, vel: o.vel, brokenJoints: o.tracked?.brokenJoints, pilotless: o.pilotless,
     });
     if (o.tracked && o.tracked.brokenJoints.size) p.limp = 0.6;
+    if (o.burning?.length) {
+      // G03: engines that burned on your plane burn on (their fires came with the visual): one failure each
+      const HP = CONFIG.missiles.skyPartHp;
+      const dmg = (p.dmg ??= new Map<string, number>());
+      for (const k of o.burning) {
+        const info = p.visual.partByName[`engine${k}`];
+        if (!info || info.object.parent !== p.visual.root) continue;
+        dmg.set(info.name, Math.max(dmg.get(info.name) ?? 0, HP * 1.05));
+        p.limp = Math.max(p.limp, 0.5);
+      }
+    }
     p.pinnedUntil = this.t + 30;
     this.stamp++;
     return id;
@@ -2123,7 +2134,8 @@ export class SkyFlights implements ISkyTraffic {
       const r = C.becomeNow ? C.becomeNow(`plane.${pose.type}`, { agl, speed: pose.speed }) : (void ctx.control.become(`plane.${pose.type}`, { agl, speed: pose.speed }), '');
       if (r.startsWith('error')) return r;
     }
-    P.spawnAir(pose.type, pose.x, pose.z, agl, dirX, dirZ, pose.speed);
+    // G03: the plane you flew until now flies on, empty (only your own flight: not the one becomeNow just started)
+    P.spawnAir(pose.type, pose.x, pose.z, agl, dirX, dirZ, pose.speed, { leaveBehind: flying });
     if (!P.active || P.currentType !== pose.type) return 'error: could not start that plane';
     const short = pose.name.split(' · ').slice(0, 2).join(' · ');
     ctx.events.emit('toast', { text: `🛫 You have control: ${short} · ${Math.round(pose.y)} m · ${Math.round(pose.speed * 3.6)} km/h`, ms: 2600 });

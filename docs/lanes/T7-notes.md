@@ -200,6 +200,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     after the shader stall T1 fixed (warm group kept), not a one-time build; the lazy InstrumentPanel (first cockpit
     view) is the only lazy build left there.
 
+- **G03 hand-over (T2 ask)**: `PlaneSystem.leaveInSky(next)` hands the REAL airframe (visual + breakup damage + its
+  fires) to `ctx.skyTraffic.adopt({ visual, tracked, pilotless, burning })` and emits `'planes.leftBehind' {skyId, type}`
+  synchronously (declared in `plane/jetEvents.ts`; T2's LeaveBehind.onHanded attaches its ghost controller). Gate
+  `canLeaveBehind()`: active + intact (`!wrecked`) + airborne, agl ≥ 6 and (speed ≥ / agl ≥ CONFIG.features.become
+  minSpeed / minAgl), `ctx.features.become?.leaveBehind` (T2 session switch × config; feature absent = old re-park).
+  Entry points (explicit, never teleports / `fly` set-ups / the shootdown spawn): `switchType` (always a swap),
+  `spawnAir(…, { leaveBehind })` (SkyFlights.board only when you were flying; T1 planePlayable.start hook),
+  `backToCar({ leaveBehind })` (T1 planePlayable.exit hook = becomeNow). Swaps that leave skip `fx.clearAll()`. The stand
+  gets a fresh visual (`rec.lod = -1`). Airframe trails → `skyFires` (stopped 2 Hz once `skyTraffic.byId` is gone),
+  fallen-engine trails → looseFires (wreck schedule), Infinity half-wing stub fires → wreck schedule. `Breakup.handOver`
+  = retire + forget hidden + null owners of the main asm; the shed records are budgeted in `PlaneSystem.shed` (wreck keep).
+  Also fixed: teardown ends Infinity stub fires of a re-parked (repaired) plane; retireWreck resets `rec.lod`.
+
 ## Gotchas
 - P04: sky planes used to fly with the GEAR DOWN (the visual's rest pose; AirTraffic never called setControls):
   `AirTraffic.setGear` now sets gear / flaps / landing lights, only on change.
@@ -254,8 +267,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   CONFIG.missiles.intercept if the slot keeping oscillates (kLat / kVel / kLead / kInt).
 - P01 open: P03 stores/`damagePart` on jets (hardpoints are ready: `visual.hardpoints[].store`),
   P03 flares (r2), SH05 wires (`setHook`, `state.hook`, `visual.hookPoint`), C08 ejection (`canopy` part + joint,
-  `visual.seat`), F15 vapour cone on `sonicBoom`, F11 jet sounds (CONFIG.audio.plane.viper/hammerhead/wraith exist),
-  G03 leave-behind: `ctx.skyTraffic.adopt({…, pilotless: true})` exists (PlayableDef has no `leaveBehind` yet: T2).
+  `visual.seat`), F15 vapour cone on `sonicBoom`, F11 jet sounds (CONFIG.audio.plane.viper/hammerhead/wraith exist).
+- G03 hand-over open (never seen in a browser): T2 may now drop its fresh-airframe path (its 30 m dedupe stays safe). A
+  becomeNow swap to the SAME plane type is a no-op in planePlayable (no ghost). Hidden debris parts on a handed airframe
+  still get a sky collider (AirTraffic.spawnAt only skips parts off the root): harmless, invisible.
 - SH04 (carrier deck, ours): board deck jets with `startAt` (static copies like T5); a MOVING deck needs the departure
   pose refreshed (respawn reads `departure.p`): add a resolver option to startAt then.
 - P04/P05 from T5 (S02): `ctx.airports` (list / nearest(ax,az,kind?) / runwayFor(id) / flyAt / resolve / data), events

@@ -25,7 +25,7 @@ export function planePlayable(ctx: GameContext, type: PlaneTypeId): Playable {
       P.switchType(type);
       return;
     }
-    P.spawnAir?.(type, h.position.x, h.position.z, Math.max(h.agl, PLANE_MIN_AGL), dir.x, dir.z, speed);
+    P.spawnAir?.(type, h.position.x, h.position.z, Math.max(h.agl, PLANE_MIN_AGL), dir.x, dir.z, speed, { leaveBehind: true }); // T7 hook (G03 ask): a low plane → plane swap leaves the old one flying (no-op from the car)
   };
   return {
     id: `plane.${type}`,
@@ -35,7 +35,7 @@ export function planePlayable(ctx: GameContext, type: PlaneTypeId): Playable {
     },
     exit() {
       const h = this.handoff(blankHandoff());
-      ctx.planes.backToCar();
+      ctx.planes.backToCar({ leaveBehind: true }); // T7 hook (G03 ask): Become away in the air = the real airframe flies on (ghost)
       return h;
     },
     place(h) {

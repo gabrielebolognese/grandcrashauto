@@ -84,6 +84,8 @@ const _v3 = new THREE.Vector3();
 const _v4 = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const KMH = 3.6;
+/** A live tunable read from a feature config block (Record<string, unknown>), else the default. */
+const cfgNum = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 export class PlaneSystem implements IPlaneSystem {
   readonly name = 'planes';
@@ -442,7 +444,7 @@ export class PlaneSystem implements IPlaneSystem {
   }
 
   // ─────────────────────────────── flight start / end ───────────────────────────────
-  private startFlight(type: PlaneTypeId, where: SpawnWhere, pose?: { pos: THREE.Vector3; dir: THREE.Vector3; speed?: number }): void {
+  private startFlight(type: PlaneTypeId, where: SpawnWhere, pose?: { pos: THREE.Vector3; dir: THREE.Vector3; speed?: number }, leave = false): void {
     const { ctx } = this;
     const keep = this.keepDeparture;
     this.keepDeparture = false;
@@ -450,6 +452,8 @@ export class PlaneSystem implements IPlaneSystem {
     if (!rec) return;
     // R / Respawn comes back here: where it was boarded (a Spawn spot, its stand), else its home stand
     if (!keep) this.departure = where === 'parked' ? { type, p: rec.pos.clone(), yaw: rec.yaw, remote: false } : null;
+    // G03 swap (switchType / board): the plane flown until now flies on, empty; rec may get a fresh visual here
+    if (leave && pose) this.leaveInSky({ pos: pose.pos, span: rec.visual.dims.span });
     const prev = this.rec;
     this.teardownFlight();
     if (prev && prev !== rec) {
@@ -694,6 +698,135 @@ export class PlaneSystem implements IPlaneSystem {
   /** Remove the player plane's body/gear/trails and tracking (does NOT re-park it). */
   /** Crashed planes left in the world (user request): visual + main body, root follows the body until it settles. */
   private wrecks: { visual: PlaneVisual; body: RAPIER_T.RigidBody | null; t: number; tracked: TrackedPlane }[] = [];
+  /** G03: fires of airframes handed to the sky (they fly on with it), stopped once that sky plane is gone. */
+  private skyFires: { h: TrailHandle; id: number }[] = [];
+  private skyFireT = 0;
+  /** G03: the breakup records of handed-over airframes (what they had shed before), budgeted like the wrecks. */
+  private shed: TrackedPlane[] = [];
+
+  /** G03: an intact plane in the air, and T2's leave-behind is on (Become's ghost planes): it can fly on without you. */
+  private canLeaveBehind(): boolean {
+    const { ctx } = this;
+    const body = this.body;
+    if (!this.active || !this.type || !this.rec || !this.visual || !this.tracked || !body) return false;
+    if (this.wrecked || this.inCockpitSequence || this.onGround || ctx.features.become?.leaveBehind !== true || !ctx.skyTraffic) return false;
+    if (!ctx.physics.world.bodies.contains(body.handle)) return false;
+    const B = CONFIG.features.become ?? {};
+    const lv = this.frozenAt?.lv ?? body.linvel();
+    const speed = Math.hypot(lv.x, lv.y, lv.z);
+    return this.agl >= 6 && (speed >= cfgNum(B.minSpeed, 20) || this.agl >= cfgNum(B.minAgl, 50));
+  }
+
+  /**
+   * G03 LEAVE-BEHIND (T2 ask): you switched away from an intact plane in the air (Become, a mid-air swap, boarding a
+   * sky plane). The REAL airframe — torn parts, broken joints, charring, burning engines and their fires — goes on as a
+   * pilotless sky plane (ctx.skyTraffic.adopt; T2's ghost controller noses it into its spiral dive) instead of back to
+   * its stand; the stand (and the next flight of the type) gets a fresh airframe, like retireWreck. `next`: where the
+   * plane you swap to starts (LOCAL) and its span — the old one slides aside (left, back, down) when the two would
+   * touch. Emits 'planes.leftBehind' synchronously. Returns the sky id, or null (nothing handed: it re-parks as before).
+   * The caller tears the flight down right after (teardownFlight finds no visual / tracked to repair or untrack).
+   */
+  private leaveInSky(next: { pos: THREE.Vector3; span: number } | null): number | null {
+    const { ctx } = this;
+    const sky = ctx.skyTraffic;
+    const body = this.body, visual = this.visual, tracked = this.tracked, rec = this.rec, type = this.type;
+    if (!sky || !body || !visual || !tracked || !rec || !type || !this.canLeaveBehind()) return null;
+    const t = body.translation(), r = body.rotation();
+    const lv = this.frozenAt?.lv ?? body.linvel();
+    const pos = new THREE.Vector3(t.x, t.y, t.z);
+    const quat = new THREE.Quaternion(r.x, r.y, r.z, r.w);
+    const vel = new THREE.Vector3(lv.x, lv.y, lv.z);
+    const B = CONFIG.features.become ?? {};
+    if (next) {
+      const need = (visual.dims.span + next.span) * 0.5 + cfgNum(B.swapGap, 22);
+      if (next.pos.distanceToSquared(pos) < need * need * 1.6) {
+        // left = (fz, 0, -fx) (CLAUDE.md: right = (-cos yaw, 0, sin yaw)); a little back; down, never into the ground
+        const f = this.headingDir(_v4);
+        const back = visual.dims.length * 0.3;
+        pos.x += f.z * need - f.x * back;
+        pos.z += -f.x * need - f.z * back;
+        pos.y -= Math.min(cfgNum(B.swapDrop, 14), Math.max(0, this.agl - 15));
+      }
+    }
+    // engines still on the airframe that burn (their fires come along); everything else that burns there too
+    const burning: number[] = [];
+    for (const e of this.engines) {
+      if (e.st.status !== 'fire') continue;
+      const m = /^engine(\d+)$/.exec(e.info.part);
+      if (m && visual.partByName[e.info.part]?.object.parent === visual.root) burning.push(Number(m[1]));
+    }
+    let id: number;
+    try {
+      id = sky.adopt({ type, pos, quat, vel, visual, tracked, pilotless: true, burning });
+    } catch (err) {
+      reportError('[planes] leave-behind: the sky did not take the plane', err);
+      return null;
+    }
+    // from here on the airframe is the sky's: this flight lets go of it
+    const W = CONFIG.planes.wreck;
+    const rr = (a: number[]) => a[0] + Math.random() * (a[1] - a[0]);
+    for (const e of this.engines) {
+      if (!e.trail) continue;
+      // on the airframe: flies on with it; on an engine that fell off: fades like a wreck fire
+      if (visual.partByName[e.info.part]?.object.parent === visual.root) this.skyFires.push({ h: e.trail, id });
+      else this.looseFires.push({ h: e.trail, t: 0, life: rr(W.fireHold), fade: rr(W.fireFade), fire: 0.8, size: e.trailSize });
+      e.trail = null;
+    }
+    for (const h of this.tailTrails) this.skyFires.push({ h, id });
+    for (const h of this.engulfTrails) this.skyFires.push({ h, id });
+    this.tailTrails = [];
+    this.engulfTrails = [];
+    // a torn half-wing burns "for ever" on your plane: on the ghost it gets a wreck's schedule
+    for (const f of this.looseFires) {
+      if (f.life !== Infinity) continue;
+      f.life = f.t + rr(W.fireHold);
+      f.fade = rr(W.fireFade);
+    }
+    // nobody holds the throttle: the afterburner goes out
+    if (this.jet && visual.setAfterburner) for (const e of this.engines) visual.setAfterburner(e.info.index, 0, 0);
+    try {
+      if (ctx.breakup.handOver) ctx.breakup.handOver(tracked);
+      else ctx.breakup.untrack(tracked);
+    } catch (err) {
+      reportError('[planes] leave-behind: breakup hand-over failed', err);
+    }
+    this.shed.push(tracked);
+    const lvl = ctx.quality.level as 'low' | 'medium' | 'high';
+    const max = (W.keep as Record<string, number>)[lvl] ?? 2;
+    while (this.shed.length > max) {
+      const old = this.shed.shift()!;
+      try {
+        ctx.breakup.dropRetired?.(old);
+      } catch {
+        /* already gone */
+      }
+    }
+    this.tracked = null;
+    this.visual = null;
+    this.frozenAt = null;
+    // a fresh airframe of the type for the stand / the next flight
+    const fresh = ctx.planeModels.create(type);
+    ctx.engine.scene.add(fresh.root);
+    rec.visual = fresh;
+    rec.lod = -1;
+    ctx.events.emit('planes.leftBehind', { skyId: id, type });
+    return id;
+  }
+
+  /** G03: the fires that flew on with a handed-over airframe go out once its sky plane is gone (2 Hz). */
+  private updateSkyFires(realDt: number): void {
+    this.skyFireT -= realDt;
+    if (this.skyFireT > 0) return;
+    this.skyFireT = 0.5;
+    const sky = this.ctx.skyTraffic;
+    let n = 0;
+    for (const f of this.skyFires) {
+      const p = sky?.byId(f.id) ?? null;
+      if (!p || p.gone) f.h.stop();
+      else this.skyFires[n++] = f;
+    }
+    this.skyFires.length = n;
+  }
 
   /**
    * A crashed plane stays where it is (user request): its visual, main body (still collidable), wreck pieces and fires
@@ -738,6 +871,7 @@ export class PlaneSystem implements IPlaneSystem {
     const fresh = ctx.planeModels.create(rec.type);
     ctx.engine.scene.add(fresh.root);
     rec.visual = fresh;
+    rec.lod = -1; // the fresh one gets its stand LOD on the next frame (it was left at full detail)
     // budget: the oldest wrecks go
     const lvl = ctx.quality.level as 'low' | 'medium' | 'high';
     const max = (W.keep as Record<string, number>)[lvl] ?? 2;
@@ -821,6 +955,12 @@ export class PlaneSystem implements IPlaneSystem {
     const { ctx } = this;
     this.blast.reset();
     if ((this.crashed || this.wrecked) && this.visual && this.tracked && this.rec) this.retireWreck();
+    // ends intact (re-parked + repaired): a torn half-wing's endless stub fire goes out (wrecks / hand-overs converted theirs)
+    for (const f of this.looseFires) {
+      if (f.life !== Infinity) continue;
+      f.life = f.t;
+      f.fade = 1.5;
+    }
     for (const e of this.engines) e.trail?.stop();
     for (const tr of this.tailTrails) tr.stop();
     this.tailTrails = [];
@@ -1178,13 +1318,15 @@ export class PlaneSystem implements IPlaneSystem {
   }
 
   /** Agent: straight into the air at local (x, z) with the wheels `agl` m above the ground/water, heading (dirX, dirZ). */
-  spawnAir(type: PlaneTypeId, x: number, z: number, agl: number, dirX: number, dirZ: number, speed?: number): void {
+  spawnAir(type: PlaneTypeId, x: number, z: number, agl: number, dirX: number, dirZ: number, speed?: number, opts?: { leaveBehind?: boolean }): void {
     const rec = this.parked.get(type);
     if (!rec) return;
     const rest = PlaneGear.restHeight(rec.visual, planeCfg(type));
     const g = Math.max(0, this.groundAt(x, z, 2500));
-    this.ctx.fx.clearAll();
-    this.startFlight(type, 'air', { pos: new THREE.Vector3(x, g + rest + Math.max(2, agl), z), dir: new THREE.Vector3(dirX, 0, dirZ), speed });
+    // G03: a plane left flying keeps its smoke and fires (and so does the sky around it)
+    const leave = !!opts?.leaveBehind && this.canLeaveBehind();
+    if (!leave) this.ctx.fx.clearAll();
+    this.startFlight(type, 'air', { pos: new THREE.Vector3(x, g + rest + Math.max(2, agl), z), dir: new THREE.Vector3(dirX, 0, dirZ), speed }, leave);
   }
 
   /** Swap planes mid-air (user request): same spot and heading, the new plane at its cruise speed. */
@@ -1205,8 +1347,10 @@ export class PlaneSystem implements IPlaneSystem {
     }
     const g = Math.max(0, this.groundAt(p.x, p.z, p.y + 100));
     p.y = Math.max(p.y, g + (this.crashed || !this.body ? 400 : 150));
-    ctx.fx.clearAll();
-    this.startFlight(type, 'air', { pos: p, dir });
+    // G03: an intact plane you swap away from flies on, empty (with its smoke and fires: no fx wipe then)
+    const leave = this.canLeaveBehind();
+    if (!leave) ctx.fx.clearAll();
+    this.startFlight(type, 'air', { pos: p, dir }, leave);
     ctx.events.emit('toast', { text: `✈ ${this.visual?.name ?? type}`, ms: 1400 });
   }
 
@@ -1379,9 +1523,13 @@ export class PlaneSystem implements IPlaneSystem {
     }
   }
 
-  backToCar(): void {
+  backToCar(opts?: { leaveBehind?: boolean }): void {
     const { ctx } = this;
-    if (this.active) this.endFlightToStand();
+    if (this.active) {
+      // G03 (Become away from an intact plane in the air): it flies on, empty; its stand gets a fresh one
+      if (opts?.leaveBehind) this.leaveInSky(null);
+      this.endFlightToStand();
+    }
     if (ctx.game.mode === 'plane') ctx.game.setMode('car');
     try {
       ctx.cameraRig.setMode('chase');
@@ -2486,6 +2634,7 @@ export class PlaneSystem implements IPlaneSystem {
     const { ctx } = this;
     const realDt = ctx.engine.realDt;
     this.updateLooseFires(dt);
+    if (this.skyFires.length) this.updateSkyFires(realDt);
     if (this.wrecks.length) this.updateWrecks(dt);
     if (this.active && this.visual && dt > 0) this.treeStrikes(this.visual, dt);
     // Real airport appeared after init → drop the temporary airfield and re-park.

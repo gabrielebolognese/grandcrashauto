@@ -545,6 +545,26 @@ export class Breakup implements IBreakup {
     this.dropRetired(plane);
   }
 
+  /**
+   * G03 leave-behind: the airframe flies on under another record (the sky adopts its visual: its own body and its own
+   * registration). This one lets go: the pieces it already shed and their fires stay as retired wreckage (clear() keeps
+   * them, dropRetired() removes them); its debris-hidden parts stay hidden on the airframe (never shown again from here);
+   * torn edges of the airframe itself stop (their owner is gone); fires on the airframe burn on with it on their schedule.
+   */
+  handOver(plane: TrackedPlane): void {
+    for (const rt of this.planes) {
+      if (rt.plane !== plane || !rt.registered) continue;
+      rt.retired = true;
+      rt.hidden = [];
+      const a = rt.tracked;
+      if (!a) continue;
+      for (const p of a.parts) if (rt.owner[p] === a) rt.owner[p] = null;
+      rt.torn = rt.torn.filter((e) => rt.owner[e.part] !== null);
+    }
+    this.untrack(plane);
+    this.syncPieces();
+  }
+
   clear(): void {
     // retired wrecks (crashed planes left in the world) and the sky traffic stay; everything else goes
     const keepRt = (rt: PlaneRT) => rt.retired || !!rt.plane.persistent;

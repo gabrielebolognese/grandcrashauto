@@ -23,6 +23,9 @@ export interface SkyAdopt {
   tracked?: TrackedPlane;
   /** Nobody flies it: straight on, slowly descending (−2 m/s) until it hits something. */
   pilotless?: boolean;
+  /** Engines (1-based) already burning on the visual (their fires come along): the damage model counts one failure
+   * each (a further hit tears them off sooner) and the plane limps. No new blast, no new trail. */
+  burning?: readonly number[];
 }
 
 /** One flight of the sky (any tier). ABSOLUTE x/z, alt = absolute y, heading deg (0 = north), speed m/s. */
