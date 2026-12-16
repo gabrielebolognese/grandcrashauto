@@ -73,6 +73,11 @@ export interface HeroPlanesApi {
   /** H05 slices A/B: the sky plane id the hero holds / rides now, −1 = none. */
   readonly holding: number;
   readonly riding: number;
+  /**
+   * H06: the hero (active, just out of the cabin) grabs the root of sky plane `id`'s `side` wing ('L' = +X) and tears the
+   * whole wing off: he rides the falling wing (E / Space lets go), the plane rolls. Report text ('error: …').
+   */
+  ripWing?(id: number, side: 'L' | 'R'): string;
 }
 
 /** H01–H10 action events (declared here first; H01 extends the kinds). */
@@ -93,7 +98,12 @@ export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppe
   // final punch (rushEnd) · the lunge whoosh (comboLunge) · blinking behind a launched target (comboBlink)
   | 'combo' | 'uppercut' | 'hammer' | 'hammerHit' | 'rush' | 'rushHit' | 'rushEnd' | 'comboLunge' | 'comboBlink'
   // H04 forms: a transformation began (power = form 1/3 · 2/3 · 1) · its burst (or an X aura burst: n = 0) · power-down
-  | 'formStart' | 'formBurst' | 'powerDown';
+  | 'formStart' | 'formBurst' | 'powerDown'
+  // H06 inside planes: through a window into the cabin · a punch inside (power 0..1; n 1 = it hit a wall / person) ·
+  // the hull burst open and he is sucked out · up through the roof · the window over the wing popped (n 0) / the wing
+  // tore away (n 1) · the yoke shoved forward · gone in a blink · seat rows torn loose (n = rows) / the nose snapped
+  // off (n = 0) · a passenger carried out (n 0) / set down safe (n 1)
+  | 'board' | 'cabinPunch' | 'smashOut' | 'burstUp' | 'ripWing' | 'nosedive' | 'blinkOut' | 'bowl' | 'rescue';
 
 declare module '../../game/features' {
   interface FeatureMap {

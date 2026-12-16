@@ -249,6 +249,11 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
     return this.link.riding;
   }
 
+  /** H06: tear sky plane `id`'s wing off from its root, riding it down. */
+  ripWing(id: number, side: 'L' | 'R'): string {
+    return this.link.ripWing(id, side);
+  }
+
   get camFocus(): THREE.Vector3 | null {
     return this.cam.active ? this.cam.focus : null;
   }

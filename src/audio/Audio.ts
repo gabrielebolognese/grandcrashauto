@@ -271,6 +271,35 @@ export class Audio implements IAudio {
         s.heroPunch(e.position, 1, true);
         this.later(e.position, (p) => this.sfx?.heavyCrash(p, 0.9));
       }
+      // H06 inside planes: the window punched in, punches inside, the hull bursting, the roof, the wing, the yoke, the blink
+      else if (e.kind === 'board') {
+        s.heroPunch(e.position, 1, false);
+        this.later(e.position, (p) => this.sfx?.decompress(p, 0.4));
+      } else if (e.kind === 'cabinPunch') {
+        if ((e.n ?? 0) > 0) s.heroPunch(e.position, e.power ?? 0.8, (e.power ?? 0) > 0.95);
+        else s.heroCrack(e.position, 0.2);
+      } else if (e.kind === 'smashOut') {
+        s.heroPunch(e.position, 1, true);
+        this.later(e.position, (p) => {
+          this.sfx?.decompress(p, 1.1);
+          this.sfx?.tear(p, 0.8);
+        });
+      } else if (e.kind === 'burstUp') {
+        this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now());
+        s.heroCrack(e.position, 1.2);
+        this.later(e.position, (p) => {
+          this.sfx?.heavyCrash(p, 1);
+          this.sfx?.decompress(p, 0.8);
+        });
+      } else if (e.kind === 'ripWing') {
+        if ((e.n ?? 0) === 0) this.later(e.position, (p) => this.sfx?.decompress(p, 0.7));
+        else this.later(e.position, (p) => this.sfx?.tear(p, 1));
+      } else if (e.kind === 'nosedive') s.heroCrack(e.position, 0.5);
+      else if (e.kind === 'blinkOut') s.heroBlink(e.position);
+      else if (e.kind === 'bowl') {
+        if ((e.n ?? 1) > 0) this.later(e.position, (p) => this.sfx?.heavyCrash(p, Math.min(1, 0.35 + 0.08 * (e.n ?? 1))));
+        else this.later(e.position, (p) => this.sfx?.tear(p, 1));
+      } else if (e.kind === 'rescue') s.kiString('take', (e.n ?? 0) > 0 ? 0.5 : 0.8);
       // H05 slice D: ships (size = hull length m; shipSmash size 1 = on the sea)
       else if (e.kind === 'shipGrab') {
         const sz = Math.min(1, Math.max(0, (e.size ?? 100) / 400));

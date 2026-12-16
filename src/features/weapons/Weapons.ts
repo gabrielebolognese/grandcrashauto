@@ -202,7 +202,9 @@ export class Weapons implements IWeapons {
     const inp = this.input;
     // T1 hook (U01): `when` = only while armed, so unarmed FIRE / ALT / left drag get their core meaning back
     const armed = () => this.armed;
-    inp.registerAction('weapon.fire', { label: 'Fire', keys: ['Mouse0', 'KeyJ'], pad: ['FIRE'], touch: 'fire', modes: 'all', kind: 'hold', when: armed });
+    // T8 hook (H06): Kestrel's fists in a plane cabin (no weapon host there): FIRE stays live, H06 reads its held state
+    const fireLive = () => this.armed || ctx.features.heroCabin?.fists === true;
+    inp.registerAction('weapon.fire', { label: 'Fire', keys: ['Mouse0', 'KeyJ'], pad: ['FIRE'], touch: 'fire', modes: 'all', kind: 'hold', when: fireLive });
     inp.registerAction('weapon.alt', { label: 'Alt fire (aim / lock / charge / detonate)', keys: ['Mouse2', 'KeyI'], pad: ['ALT'], touch: 'alt', modes: 'all', kind: 'hold', when: armed });
     inp.registerAction('weapon.next', { label: 'Next weapon (also mouse wheel)', keys: ['BracketRight'], modes: 'all' });
     inp.registerAction('weapon.prev', { label: 'Previous weapon (also mouse wheel)', keys: ['BracketLeft'], modes: 'all' });

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 438 · 2026-12-16
+Endpoint version: 439 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -427,6 +427,7 @@ New features add their own commands; `gca.help()` lists them grouped by feature 
 | Tail off over the city | `fly airliner agl 250 over city; wait 4; tail; wait 1; cam` | 20 s | the tail goes, and the plane falls into the city |
 | Bus juggle (H03, new: not filmed yet) | `day; hero at park agl 2; hero combo nearest car; wait 4; slowmo 0.4` | 10 s | Kestrel lunges, chains four punches with white impact frames, the uppercut throws the car and everything near it up, he blinks above it in slow-mo and hammer-fists it into a crater |
 | Triple ascend (H04, new: not filmed yet) | `dusk; hero at downtown agl 0; wait 2; hero cam orbit; wait 1; hero form gold; wait 3; hero form blue; wait 3; hero form violet; wait 4` | 14 s | three transformations in a city street (low slow-mo orbit, glowing cracks, rocks rising, the aura shell and floating hair), each burst bigger: the last throws six bolts into the parked cars, bursts the windows on the block and raises a violet cloud vortex overhead |
+| Inside job (H06, new: not filmed yet) | `day; fly jumbo agl 1200; wait 1; hero; wait 1; hero board nearest; wait 4; hero smash out; wait 3; hero beam charge 2 at nearest plane; wait 5` | 16 s | you leave your jumbo as Kestrel (it flies on empty), he swoops to its window and crashes into the aisle among screaming passengers, the hull bursts, the decompression drags him out, the jumbo splits behind him, the Nova Beam finishes it |
 
 The forest start is the same spot every time (a fixed search), so a scene looks almost the same on every take.
 
@@ -3297,6 +3298,50 @@ Three from three sides: `puppet spawn airliner to downtown in 14 from n; puppet 
 (he plunges in, the hull rises from the sea in a waterfall, he hurls it end over end, the throw cam rides it to the
 towers: fireball, shock ring, slow motion). Or out at sea: `… hero grab nearest ship; wait 9; hero slam; wait 8` (the water wall).
 
+### H06 · Inside the plane: board it, smash out, burst up, rip a wing off, take the controls
+
+**Kestrel (the ki hero, `hero`) gets INTO a flying plane and takes it apart from inside.** Any airliner, jumbo or
+private jet in the sky (P04 traffic, a ghost you left behind, a fresh one with `hero board new jumbo`) that is still
+intact. **F within 40 m of its fuselage** (phone: 🛫 BOARD THE PLANE): he swoops to the nearest window, punches it
+in (glass everywhere, a short slow motion) and **tumbles over a seat row into the aisle** while the passengers scream
+and brace. The sky plane becomes YOUR flight at the same pose and speed (mode `plane`, the assists hold it), and he
+walks its cabin (the walker: real apparent gravity, anti-noclip, first / third person: C) as **the hero**: 1.3× faster,
+5 m/s jumps, **Shift double-tap = shoulder dash** (12 m/s along the aisle, passengers flying). Riding a plane's roof
+(H05), the **punch through** (or Q stomp) now **drops him into the cabin** instead. Damaged planes cannot be boarded
+("too broken to board: ride it instead").
+
+Inside: **click / J / pad RB punches** (a passenger in reach is thrown out of the seat; **a wall within 2.6 m along
+your look = SMASH OUT**: the hull bursts, glass / panels / cushions / paper and mist, the decompression drags him to
+the hole in slow motion and out; the plane (handed to the sky first) splits at his section and falls, passengers
+tumbling out with him). **Q = BURST UP** through the roof at 60 m/s through a shower of panels (the section blown
+apart). **Hold E 1.2 s facing a window over the wing = RIP THE WING**: the window pops, the wing tears in half (the
+plane starts to roll, you feel it), 0.6 s later the whole wing goes and he **rides it down** (H05 ride: Space / E jumps
+off). **F at the cockpit door = take the controls** (the hero is the pilot; there **Q shoves the yoke**: the plane
+noses over into a jammed 25° dive and he gets up to watch it from the aisle; F gets up any time). **V = BLINK OUT**:
+a flash, he is 25 m beside it with its speed while it flies on as a ghost (G03). **R** = out beside it, hovering. Thrown
+out by anything else (X, a split, the crash of his own dive) he comes out as the hero too: the plane is never a trap.
+
+| Command | Effect |
+|---|---|
+| `hero board nearest` · `hero board 42` · `hero board new jumbo` | into the nearest cabin plane (any distance; far ones are made real) / sky plane #42 / a fresh airliner \| jumbo \| bizjet 300 m ahead, 1.5 km up — straight in through a window (no swoop) |
+| `hero smash out` | the wall beside him (the side he faces) bursts: sucked out, the plane splits behind him |
+| `hero burst up` | up through the roof at 60 m/s, the section blown open (`traffic` still lists the falling plane) |
+| `hero rip wing left` · `hero rip wing right` | to the window over that wing: it pops, the wing tears, 0.6 s later he rides the whole wing down |
+| `hero pilot` · `hero walk` | to the cockpit and into the seat (mode `plane`, the hero flies) · up again into the aisle |
+| `hero nosedive` | the yoke shoved forward: the assists hold a 25° dive, he gets up and walks back to watch |
+| `hero blink out` · `hero blink out hover` | 25 m beside the plane with its speed / hovering (works from the aisle, a seat, the cockpit, mid-decompression) |
+| `hero cabin` | `{inside, pilot, phase, section, plane, candidate, overWing, nosedive, aboard, boarded, punches, smashOuts, burstUps, wings, blinks, dives, thrown}` (also `gca.json().features.heroCabin` and `hero status` → `cabin`) |
+
+After `hero smash out` / `hero burst up` / `hero blink out`: `gca.json().mode === 'hero'` and the plane is still a
+sky plane (`traffic` lists it: falling after a smash / burst, flying on empty after a blink).
+
+**Scene "Inside job" (16 s, not filmed yet):** `day; fly jumbo agl 1200; wait 1; hero; wait 1; hero board nearest; wait 4; hero smash out; wait 3; hero beam charge 2 at nearest plane; wait 5`
+(you leave your jumbo as the hero, it flies on as a ghost; he swoops to its window and crashes into the aisle among
+screaming passengers; the hull bursts, the decompression drags him out, the jumbo splits behind him; the Nova Beam
+finishes it). **Scene "Rip it off":** `sunset; hero board new airliner; wait 3; hero rip wing left; wait 8` (the
+window pops, the wing tears in half through the window, he is pulled out and rides the wing down).
+**Scene "Dive and walk away":** `day; hero board new jumbo; wait 2; hero pilot; wait 2; hero nosedive; wait 6; hero blink out; wait 8`.
+
 ### O01-glow · Liquid light: glowing rivers & lakes
 
 What it is: biomes whose water glows (`BiomeDef.water.glow` 0..3: the Neon titan forest B26 = 3, pink and violet;
@@ -5896,6 +5941,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v439 · 2026-12-16:** As Kestrel, F near a flying airliner or jumbo swoops him through a window into the cabin among screaming passengers: click a wall to smash out (the decompression sucks him out), Q bursts up through the roof, hold E at a window over the wing rips it off, F at the cockpit flies it (Q there = nosedive), V blinks out. Try: hero; hero board new jumbo.
 
 - **v438 · 2026-12-16:** Guns now wreck traffic: rake a car and its windows burst, it smokes, catches fire on the shoulder and goes up; tankers leak a burning trail then blow; low shots on fast cars blow a tyre and spin them out. Works far away (a rooftop minigun reaches the highway) and missiles lock onto traffic. Try: car; teleport highway; convoy tankers 6; weapon twinMg; cars aim tanker; trigger 3
 

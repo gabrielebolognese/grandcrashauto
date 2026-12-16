@@ -93,6 +93,11 @@ export interface HeroPower {
   dispose?(): void;
   /** `hero <sub> …` agent words (args[0] = the sub-command): a report, or null = not mine. Asked before H01's own. */
   command?(args: string[], raw: string): string | null;
+  /**
+   * H06: asked BEFORE the command makes the hero the controllable (`command` is asked after): sub-commands that work
+   * while he walks a plane cabin in mode 'plane' (board, smash out, blink out, pilot…). A report, or null = not mine.
+   */
+  preCommand?(args: string[], raw: string): string | null;
   /** Adds its keys to `hero status` / gca.json().features.hero (keep it cheap). */
   status?(out: Record<string, unknown>): void;
 }
@@ -201,6 +206,10 @@ export interface IHero {
   setForm?(form: string, fx?: boolean): void;
   /** While any owner holds it, knocks and blast kicks are ignored (H04: the transformation is invulnerable). */
   shield?(owner: string, on: boolean): void;
+  // ── H06 seams (optional) ──
+  /** H06: the R that is about to reach the hero's reset() was handled already (the hero left a plane cabin beside it):
+   *  his reset skips it (within 0.5 s real time). */
+  claimReset?(): void;
 }
 
 /** `blinkTo` options. */

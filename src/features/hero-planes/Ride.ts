@@ -505,6 +505,18 @@ export class Ride {
     const p = this.plane!;
     const vis = p.visual;
     const tracked = p.tracked;
+    // H06: an intact plane with a cabin: he crashes down through the roof INTO the cabin (boarding: the plane is yours,
+    // Kestrel walks the aisle) instead of tearing it open and falling out below
+    const hc = ctx.features.heroCabin;
+    if (!this.piece && hc?.boardable(p.id)) {
+      const roof = { x: q.x, y: q.y, z: q.z };
+      this.leave(hero, 'through', false);
+      const r = hc.board(p.id, { roof });
+      if (!r.startsWith('error')) {
+        this.stats.throughs++;
+        return `👊 Through the roof into the cabin · ${r}`;
+      }
+    }
     jointsNear(vis, q, HP.ride.throughR, tracked.brokenJoints, this.ids);
     const at = new THREE.Vector3().copy(q).applyQuaternion(this.frameQ).add(this.framePos);
     const down = new THREE.Vector3(0, -1, 0).applyQuaternion(this.frameQ);
@@ -529,7 +541,7 @@ export class Ride {
     hero.shake?.(0.85);
     this.slowMo(0.35, 0.7);
     ctx.events.emit('heroAction', { kind: 'punchThrough', position: at, id: p.id, size: vis.dims.span, power: 1 });
-    // TODO(H06): drop into the cabin when boarding lands; until then he falls through and out below
+    // a damaged plane / no cabin (H06 boards intact cabins above): he falls through and out below
     this.leave(hero, 'through', true, down.multiplyScalar(16));
     // through the hole: start below the skin
     const s = hero.state;

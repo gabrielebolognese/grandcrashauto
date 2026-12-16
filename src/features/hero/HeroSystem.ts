@@ -406,6 +406,25 @@ export class HeroSystem implements FeatureSystem, IHero {
       }
     }
   }
+  /** H06: `hero <sub>` words a power owns BEFORE the hero becomes the controllable (cabin sub-commands). */
+  powerPreCommand(args: string[], raw: string): string | null {
+    for (const p of this.powers) {
+      if (!p.preCommand) continue;
+      try {
+        const r = p.preCommand(args, raw);
+        if (r !== null && r !== undefined) return r;
+      } catch (err) {
+        reportError(`[hero] power ${p.id} preCommand threw`, err);
+        return `error: ${(err as Error)?.message ?? 'power command failed'}`;
+      }
+    }
+    return null;
+  }
+  /** H06: the next reset() within 0.5 s real time is handled already. */
+  private resetClaimT = -9;
+  claimReset(): void {
+    this.resetClaimT = performance.now();
+  }
   /** `hero <sub>` words a power owns (asked before H01's own). */
   powerCommand(args: string[], raw: string): string | null {
     for (const p of this.powers) {
@@ -1250,6 +1269,11 @@ export class HeroSystem implements FeatureSystem, IHero {
   /** R: the hero stays the hero, hovering 2 m above the nearest road. */
   private reset(): void {
     const ctx = this.ctx;
+    // H06: R inside a plane cabin put him outside beside the plane already (resetRequested came first)
+    if (performance.now() - this.resetClaimT < 500) {
+      this.resetClaimT = -9;
+      return;
+    }
     const pose = ctx.world.findRespawn(this.center, this.ctl.state.yaw);
     ctx.ui.fade(() => {
       _c.set(pose.position.x, pose.position.y + 2 + HIP, pose.position.z);

@@ -223,13 +223,16 @@ export class WalkControls {
     const cabin = w.mode === 'cabin';
     const ground = w.mode === 'ground';
     setVisible(this.zone, touch);
-    setVisible(this.hint, !touch && cabin);
+    // T8 hook (H06): Kestrel in a cabin gets HUD slot buttons (PUNCH, JUMP, BURST UP, DASH, RIP, BLINK OUT, CONTROLS,
+    // VIEW) and his own key hint: the walker's grab / window / jump / view / pilot buttons and hint would sit under them
+    const hero = !!(w as { hero?: boolean }).hero;
+    setVisible(this.hint, !touch && cabin && !hero);
     const foot = ctx.game.mode === 'foot'; // U01: on foot the HUD slots carry GRAB / JUMP / VIEW (r1–r3)
-    setVisible(this.btnGrab, cabin && !foot);
-    setVisible(this.btnWindow, cabin);
-    setVisible(this.btnJump, (cabin || ground) && !foot);
-    setVisible(this.btnView, !foot);
-    setVisible(this.btnPilot, w.canTakeControls);
+    setVisible(this.btnGrab, cabin && !foot && !hero);
+    setVisible(this.btnWindow, cabin && !hero);
+    setVisible(this.btnJump, (cabin || ground) && !foot && !hero);
+    setVisible(this.btnView, !foot && !hero);
+    setVisible(this.btnPilot, w.canTakeControls && !hero);
     setVisible(this.btnOut, !w.canTakeControls && w.canStepOut);
     setVisible(this.btnFly, ground || w.mode === 'fall');
     setVisible(this.btnCar, ground);

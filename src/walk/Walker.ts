@@ -8,6 +8,7 @@ import { approach, clamp, dampAngle, smoothstep, len3, len2 } from '../core/math
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { ControlState } from '../core/Input';
 import type { AvatarHandle, GameContext, IWalker } from '../game/contracts';
+import type { Appearance } from '../npc/appearance';
 import type { PlaneCabin, PlaneTypeId, PlaneVisual, TrackedPlane } from '../plane/types';
 import { FpHand } from './FpHand';
 import { CabinPeople } from './Cabin';
@@ -32,6 +33,68 @@ const _hp = { x: 0, y: 0, z: 0 };
 const _hr = { x: 0, y: 0, z: 0, w: 1 };
 /** C03: what can run the player over (cars, trucks, planes, flying props). */
 const HIT_GROUPS = groups(GRP.DEBRIS, GRP.PLAYER | GRP.PARKED | GRP.PLANE | GRP.PROP);
+const _pl = new THREE.Vector3();
+
+/** H06: Kestrel in the cabin: faster, higher jumps, the shoulder dash (double-tap run). */
+const HERO_SPEED = 1.3;
+const HERO_JUMP = 5;
+const DASH_SPEED = 12;
+const DASH_TIME = 0.5;
+const DASH_TAP = 0.32;
+
+/** `start()` options (H06: the hero boards through a window and tumbles in). */
+export interface WalkerStartOpts {
+  /** Walk as Kestrel (H06): hero speed / jump / dash, his arm and look; E / Q belong to H06 then. */
+  hero?: boolean;
+  /** Kestrel's look for the third-person body (kept for later hero starts). */
+  look?: Appearance;
+  /** Root-space start point (feet) instead of the cockpit door; vel (root space, relative to the cabin) = thrown in. */
+  at?: THREE.Vector3;
+  vel?: THREE.Vector3;
+  /** Look yaw relative to the plane (0 = toward the nose). */
+  yaw?: number;
+  /** No toast (the caller says it). */
+  quiet?: boolean;
+}
+
+/** H06 hooks while the hero walks a cabin. */
+export interface WalkerHeroHooks {
+  /** Q / pad D-pad ← / the WINDOW button in hero mode (H06: burst up through the roof). True = handled. */
+  window?(): boolean;
+}
+
+/** H06: where the character is in the cabin (a snapshot; vectors owned by the caller). */
+export interface CabinPose {
+  /** Cabin section index and its part name. */
+  sec: number;
+  part: string;
+  /** Root-space feet position / velocity (relative to the cabin). */
+  readonly p: THREE.Vector3;
+  readonly v: THREE.Vector3;
+  /** Look yaw (0 = toward the nose) / pitch (rad), root space. */
+  yaw: number;
+  pitch: number;
+  seat: number;
+  floating: boolean;
+  /** World (LOCAL) feet position, the world velocity of the cabin point, the section's world rotation. */
+  readonly world: THREE.Vector3;
+  readonly frameVel: THREE.Vector3;
+  readonly partQ: THREE.Quaternion;
+  /** The connected run of sections around him and whether its ends are torn open. */
+  front: number;
+  back: number;
+  zMin: number;
+  zMax: number;
+  openFront: boolean;
+  openRear: boolean;
+}
+
+declare module '../game/contracts' {
+  interface AvatarHandle {
+    /** H06: wear another look (Kestrel in a cabin), null = the player's own (src/npc/Avatar.ts). */
+    setLook?(app: Appearance | null): void;
+  }
+}
 
 /**
  * THE PLAYER ON FOOT (user request): get up from the pilot seat and walk the cabin of a flying airliner / jumbo / jet
@@ -96,6 +159,26 @@ export class Walker implements IWalker {
   private hand: FpHand | null = null;
   /** Passengers + flight attendants (user request). */
   private people: CabinPeople;
+  // H06: Kestrel walks the cabin
+  private heroOn = false;
+  private heroLookApp: Appearance | null = null;
+  /** planeSpawned count: the flight the hero boarded (F in the air gets him up as the hero again). */
+  private flightSerial = 0;
+  private heroSerial = -1;
+  heroHooks: WalkerHeroHooks | null = null;
+  /** H06: the phone's JUMP slot button (the walk layer's own JUMP is hidden in hero mode). */
+  touchJump = false;
+  private clock = 0;
+  private runPrev = false;
+  private lastRunT = -9;
+  private dashT = 0;
+  private readonly dashDir = new THREE.Vector3();
+  private readonly pullAt = new THREE.Vector3();
+  private pullT = 0;
+  private pullK = 0;
+  private strikeT = 0;
+  /** Seats torn out of their rows (H06 bowling): no collision there any more. */
+  private seatGone: Uint8Array | null = null;
   private bob = 0;
   private bobK = 0;
   private floatK = 0;
@@ -137,7 +220,10 @@ export class Walker implements IWalker {
     this.hand = new FpHand();
     ctx.engine.scene.add(this.hand.root);
     this.people.init();
-    ctx.events.on('planeSpawned', () => this.active && this.stop(false));
+    ctx.events.on('planeSpawned', () => {
+      this.flightSerial++;
+      if (this.active) this.stop(false);
+    });
     ctx.events.on('modeChanged', ({ mode }) => mode !== 'plane' && this.active && this.stop(false));
     ctx.events.on('originShift', ({ delta }) => {
       this.wp.sub(delta);
@@ -168,6 +254,18 @@ export class Walker implements IWalker {
   get seated(): boolean {
     return this.seat >= 0;
   }
+  /** H06: Kestrel walks the cabin (hero mode). */
+  get hero(): boolean {
+    return this.heroOn && this.mode !== 'off';
+  }
+  /** H06: the hero boarded the flight flown now (F in the air gets him up as the hero, not the passenger). */
+  get heroFlight(): boolean {
+    return this.heroSerial >= 0 && this.heroSerial === this.flightSerial;
+  }
+  /** H06: seconds of shoulder dash left (0 = none). */
+  get dashing(): number {
+    return this.dashT;
+  }
   get canTakeControls(): boolean {
     const planes = this.ctx.planes;
     return this.mode === 'cabin' && !!this.cabin && !!this.tracked?.body && !planes.crashed && this.chain.front === 0 && this.p.z > this.cabin.frontZ - 2.8;
@@ -187,7 +285,7 @@ export class Walker implements IWalker {
       !!planes.visual?.cabin && !!planes.currentTracked?.body && !this.active;
   }
 
-  start(): boolean {
+  start(opts?: WalkerStartOpts): boolean {
     const { ctx } = this;
     const planes = ctx.planes;
     if (!this.canStart()) {
@@ -200,24 +298,149 @@ export class Walker implements IWalker {
     this.cabin = cab;
     this.tracked = planes.currentTracked ?? null;
     this.type = planes.currentType ?? null;
+    // H06: the hero (asked, or he flew this flight: F in the air gets him up again as Kestrel)
+    if (opts?.look) this.heroLookApp = opts.look;
+    const hero = opts?.hero ?? this.heroFlight;
+    this.setHero(hero);
+    if (hero) this.heroSerial = this.flightSerial;
+    this.seatGone = cab.seats.length ? new Uint8Array(cab.seats.length) : null;
     const aisle = cab.aisles.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a), cab.aisles[0] ?? 0);
-    this.p.set(aisle, cab.floorY, cab.frontZ - 1.1);
-    this.v.set(0, 0, 0);
-    this.yaw = Math.PI;
+    if (opts?.at) this.p.copy(opts.at);
+    else this.p.set(aisle, cab.floorY, cab.frontZ - 1.1);
+    this.p.z = clamp(this.p.z, cab.rearZ + R + 0.1, cab.frontZ - R - 0.1);
+    this.p.y = Math.max(this.p.y, cab.floorY);
+    if (opts?.vel) this.v.copy(opts.vel);
+    else this.v.set(0, 0, 0);
+    this.yaw = opts?.yaw ?? Math.PI;
     this.pitch = -0.04;
-    this.bodyYaw = Math.PI;
+    this.bodyYaw = this.yaw;
     this.seat = -1;
     this.windowSeat = false;
-    this.floating = false;
+    this.floating = !!opts?.vel;
     this.hist = 0;
     this.gApp.set(0, -G, 0);
+    this.dashT = this.pullT = this.strikeT = 0;
+    this.runPrev = false;
     this.sec = this.secAt(this.p.z);
     this.mode = 'cabin';
     visual.setInteriorVisible?.(true);
     planes.walking = true;
-    this.avatar?.play('idle', 0);
-    ctx.events.emit('toast', { text: '🚶 Walking the cabin — autopilot on', ms: 1800 });
+    this.avatar?.play(opts?.vel ? 'tumble' : 'idle', 0);
+    if (!opts?.quiet) ctx.events.emit('toast', { text: hero ? '⚡ Kestrel walks the cabin: F at the cockpit takes the controls' : '🚶 Walking the cabin — autopilot on', ms: 1800 });
     return true;
+  }
+
+  /** H06: the hero's arm, look and powers on / off. */
+  private setHero(on: boolean): void {
+    this.heroOn = on;
+    this.hand?.setHero(on);
+    this.avatar?.setLook?.(on ? this.heroLookApp : null);
+  }
+
+  /** H06: forget that the hero flies this flight (he left it). */
+  forgetHero(): void {
+    this.heroSerial = -1;
+  }
+
+  /** H06: the shoulder dash (double-tap run, the phone's DASH): 0.5 s at 12 m/s along the look. */
+  heroDash(): boolean {
+    if (this.mode !== 'cabin' || !this.heroOn || this.seat >= 0) return false;
+    this.dashT = DASH_TIME;
+    this.dashDir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    this.shakeT = Math.max(this.shakeT, 0.3);
+    this.shakeK = Math.max(this.shakeK, 0.35);
+    this.ctx.events.emit('vibrate', { pattern: 30 });
+    return true;
+  }
+
+  /** H06: decompression toward a root-space point (a punched-out hole): k m/s² for `seconds`. */
+  pull(rootPoint: THREE.Vector3, k: number, seconds: number): void {
+    if (this.mode !== 'cabin') return;
+    this.pullAt.copy(rootPoint);
+    this.pullK = k;
+    this.pullT = seconds;
+    if (this.seat >= 0) this.standUp();
+  }
+
+  /** H06: put him at a root-space point of the cabin (standing, still), looking along yaw (0 = toward the nose). */
+  placeAt(rootPoint: THREE.Vector3, yaw: number): void {
+    if (this.mode !== 'cabin' || !this.cabin) return;
+    if (this.seat >= 0) this.standUp();
+    const cab = this.cabin;
+    this.p.copy(rootPoint);
+    this.p.z = clamp(this.p.z, cab.rearZ + R + 0.1, cab.frontZ - R - 0.1);
+    this.p.y = Math.max(cab.floorY, this.p.y);
+    this.v.set(0, 0, 0);
+    this.yaw = this.bodyYaw = yaw;
+    this.pitch = -0.04;
+    this.floating = false;
+    this.dashT = this.pullT = 0;
+    this.sec = this.secAt(this.p.z);
+    this.toWorld(this.p, this.focusV);
+  }
+
+  /** H06: a velocity kick (root space, relative to the cabin). */
+  kick(rootVel: THREE.Vector3): void {
+    if (this.mode !== 'cabin') return;
+    if (this.seat >= 0) this.standUp();
+    this.v.add(rootVel);
+    if (rootVel.y > 0.05) this.floating = true;
+  }
+
+  /** H06: the punch swing (first-person fist, third-person jab / hook). */
+  punchSwing(k = 1): void {
+    this.hand?.punch(k);
+    this.strikeT = 0.3;
+    this.avatar?.play(k > 1.2 ? 'hook' : 'jabR', 0.05, 1.25, true);
+  }
+
+  /** H06: camera shake (k 0..1.2 for t s). */
+  shake(k: number, t: number): void {
+    this.shakeT = Math.max(this.shakeT, t);
+    this.shakeK = Math.max(this.shakeK, k);
+  }
+
+  /** H06: a seat torn out of its row (bowling): the walker passes where it stood. */
+  tearSeat(i: number): void {
+    if (this.seatGone && i >= 0 && i < this.seatGone.length) this.seatGone[i] = 1;
+  }
+
+  seatTorn(i: number): boolean {
+    return !!this.seatGone && this.seatGone[i] === 1;
+  }
+
+  /** H06: where the character is in the cabin; null when not in a cabin. */
+  cabinPose(out: CabinPose): CabinPose | null {
+    if (this.mode !== 'cabin' || !this.cabin) return null;
+    out.sec = this.sec;
+    out.part = this.cabin.sections[this.sec]?.part ?? '';
+    out.p.copy(this.p);
+    out.v.copy(this.v);
+    out.yaw = this.yaw;
+    out.pitch = this.pitch;
+    out.seat = this.seat;
+    out.floating = this.floating;
+    this.toWorld(this.p, out.world);
+    out.frameVel.copy(this.frameVel);
+    out.partQ.copy(this.partQ);
+    const c = this.chain;
+    out.front = c.front;
+    out.back = c.back;
+    out.zMin = c.zMin;
+    out.zMax = c.zMax;
+    out.openFront = c.openFront;
+    out.openRear = c.openRear;
+    return out;
+  }
+
+  /** H06: a root-space cabin point → world (LOCAL) through the current section. */
+  rootToWorld(pr: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    return this.toWorld(pr, out);
+  }
+
+  /** H06: the world (LOCAL) feet position while out of the cabin (fall / ground). */
+  get worldPosition(): THREE.Vector3 {
+    return this.wp;
   }
 
   stop(snapCam = true): void {
@@ -257,9 +480,15 @@ export class Walker implements IWalker {
 
   interact(): void {
     if (this.canTakeControls) {
+      const hero = this.heroOn;
       this.stop();
-      this.ctx.events.emit('toast', { text: '✈ You have the controls', ms: 1400 });
+      this.ctx.events.emit('toast', { text: hero ? '⚡ Kestrel has the controls · Q shoves the yoke · F gets up' : '✈ You have the controls', ms: 1800 });
     } else if (this.canStepOut) this.stepOut();
+  }
+
+  /** H06: the people of the cabin (startle / throw / carry). */
+  get cabinPeople(): CabinPeople {
+    return this.people;
   }
 
   toggleView(): void {
@@ -274,6 +503,8 @@ export class Walker implements IWalker {
 
   lookOutWindow(): void {
     if (this.mode !== 'cabin' || !this.cabin) return;
+    // H06: Q in hero mode = burst up through the roof (the hero has no use for a window seat)
+    if (this.heroOn && this.heroHooks?.window?.()) return;
     if (this.seat >= 0 && this.windowSeat) {
       this.standUp();
       return;
@@ -416,6 +647,7 @@ export class Walker implements IWalker {
     if (this.ctx.game.state === 'driving') this.people.update(Math.min(0.05, Math.max(0, dtIn)));
     if (this.mode === 'off' || this.ctx.game.state !== 'driving') return;
     const dt = Math.min(0.05, Math.max(0, dtIn));
+    this.clock += dt;
     const inp = this.ctx.input.state;
     const W = CONFIG.walk;
     this.yaw -= inp.lookX * W.lookSens;
@@ -449,12 +681,22 @@ export class Walker implements IWalker {
     const ceil = this.sample(cab.ceil, this.p.z);
     const headroom = Math.min(1.75, ceil - floorY - 0.02);
 
-    // grab = hold a seat (sit down in the nearest one); window seats stay until you move
-    const grab = inp.grab;
+    // grab = hold a seat (sit down in the nearest one); window seats stay until you move. H06: the hero's E is H06's
+    // (rip a wing / carry a passenger): he never sits on it
+    const grab = inp.grab && !this.heroOn;
     if (grab && !this.grabHeld && this.seat < 0) this.trySit(false);
     if (!grab && this.grabHeld && this.seat >= 0 && !this.windowSeat) this.standUp();
     this.grabHeld = grab;
-    if (this.windowSeat && this.seat >= 0 && (Math.abs(inp.moveX) > 0.5 || Math.abs(inp.moveY) > 0.5)) this.standUp();
+    if (this.seat >= 0 && (this.windowSeat || this.heroOn) && (Math.abs(inp.moveX) > 0.5 || Math.abs(inp.moveY) > 0.5)) this.standUp();
+    // H06: double-tap run = the shoulder dash
+    if (this.heroOn) {
+      if (inp.run && !this.runPrev) {
+        if (this.clock - this.lastRunT < DASH_TAP) this.heroDash();
+        this.lastRunT = this.clock;
+      }
+      this.runPrev = inp.run;
+    }
+    if (this.strikeT > 0) this.strikeT -= dt;
 
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     let mx = -fz * inp.moveX + fx * inp.moveY;
@@ -472,26 +714,41 @@ export class Walker implements IWalker {
     } else {
       const support = -g.y;
       const onFloor = this.p.y <= floorY + 0.03 && this.v.y <= 0.05;
-      if (onFloor && support > W.minSupport) {
+      // H06: a decompression pull (a punched-out hole) takes him off his feet
+      const pulled = this.pullT > 0;
+      if (onFloor && support > W.minSupport && !pulled) {
         this.floating = false;
-        const speed = inp.run ? W.run : W.walk;
+        const hk = this.heroOn ? HERO_SPEED : 1;
+        const speed = (inp.run ? W.run : W.walk) * hk;
         const lat = len2(g.x, g.z);
         const slide = Math.max(0, lat - W.friction * support);
         const k = slide > 0.5 ? 0.35 : 1;
-        this.v.x = approach(this.v.x, mx * speed * k, W.accel * dt);
-        this.v.z = approach(this.v.z, mz * speed * k, W.accel * dt);
+        this.v.x = approach(this.v.x, mx * speed * k, W.accel * hk * dt);
+        this.v.z = approach(this.v.z, mz * speed * k, W.accel * hk * dt);
         if (slide > 0 && lat > 1e-3) {
           this.v.x += (g.x / lat) * slide * dt * 2;
           this.v.z += (g.z / lat) * slide * dt * 2;
         }
         this.v.y = 0;
-        if (inp.jump && !this.jumpHeld) this.v.y = W.jump;
+        if ((inp.jump || this.touchJump) && !this.jumpHeld) this.v.y = this.heroOn ? HERO_JUMP : W.jump;
         this.stumbling = slide > 2.2;
       } else {
         this.floating = true;
         this.v.addScaledVector(g, dt);
         this.v.x += mx * 1.2 * dt;
         this.v.z += mz * 1.2 * dt;
+      }
+      // H06: the shoulder dash drives him along its line whatever his feet do
+      if (this.dashT > 0) {
+        this.dashT = Math.max(0, this.dashT - dt);
+        this.v.x = this.dashDir.x * DASH_SPEED;
+        this.v.z = this.dashDir.z * DASH_SPEED;
+      }
+      if (pulled) {
+        this.pullT -= dt;
+        _pl.subVectors(this.pullAt, this.p);
+        const l = _pl.length();
+        if (l > 0.05) this.v.addScaledVector(_pl, (this.pullK * dt) / l);
       }
       // decompression: an open end at speed pulls you toward it
       const air = this.frameVel.length();
@@ -515,7 +772,7 @@ export class Walker implements IWalker {
         if (this.collide(floorY, headroom)) return;
       }
     }
-    this.jumpHeld = inp.jump;
+    this.jumpHeld = inp.jump || this.touchJump;
     this.sec = clamp(this.secAt(this.p.z), this.chain.front, this.chain.back);
     po = this.partOf(this.sec);
     if (po) this.toWorld(this.p, this.focusV);
@@ -574,8 +831,11 @@ export class Walker implements IWalker {
     const hx = 0.23;
     // below the seat pans the whole seat blocks; up to the top of the backs only the (tilted) back rest
     const low = p.y < floorY + 0.5;
-    for (const s of seats) {
+    const gone = this.seatGone;
+    for (let si = 0; si < seats.length; si++) {
+      const s = seats[si];
       if (Math.abs(s.z - p.z) > 0.9 || Math.abs(s.x - p.x) > 0.8) continue;
+      if (gone && gone[si] === 1) continue; // H06: torn out of its row
       const x0 = s.x - hx, x1 = s.x + hx, z0 = low ? s.z - 0.24 : s.z - 0.33, z1 = low ? s.z + 0.3 : s.z - 0.1;
       const cx = clamp(p.x, x0, x1), cz = clamp(p.z, z0, z1);
       const dx = p.x - cx, dz = p.z - cz;
@@ -1014,7 +1274,10 @@ export class Walker implements IWalker {
       vz = this.wv.z;
     }
     const sp = len2(vx, vz);
-    if (this.mode === 'cabin' && this.seat >= 0) {
+    if (this.strikeT > 0 && this.mode === 'cabin' && this.seat < 0) {
+      // H06: the punch plays out (jab / hook), the body turns to the look
+      this.bodyYaw = dampAngle(this.bodyYaw, this.yaw, 14, dt);
+    } else if (this.mode === 'cabin' && this.seat >= 0) {
       this.bodyYaw = 0;
       a.play('sit', 0.25);
     } else if (this.mode === 'fall' || (this.mode === 'cabin' && (this.floating || this.stumbling))) {

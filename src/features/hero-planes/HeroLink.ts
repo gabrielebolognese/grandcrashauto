@@ -14,7 +14,7 @@ import { CELL, RAMP } from '../../fx/textures';
 import { Carry, bodyOf, type CarryEnd } from './Carry';
 import { HP } from './config';
 import { floorOf } from './crash';
-import { nearestOnBoxes } from './geo';
+import { nearestOnBoxes, topAt } from './geo';
 import { Ride, type RideEnd } from './Ride';
 import type { PuppetSystem } from './Puppet';
 import { SHIP_STRINGS, type PuppetStrings } from './Strings';
@@ -208,6 +208,35 @@ export class HeroLink {
 
   get riding(): number {
     return this.ride.active ? this.ride.id : -1;
+  }
+
+  /**
+   * H06: out of the cabin through the popped window, the hero grabs the root of sky plane `id`'s `side` wing and tears
+   * the whole wing off: he rides the falling wing (H05 ride on the wreck piece: Space / E jumps off), the plane rolls.
+   */
+  ripWing(id: number, side: 'L' | 'R'): string {
+    const ctx = this.ctx;
+    const hero = this.hero;
+    if (!hero?.active) return 'error: the hero is not active';
+    const p = ctx.skyTraffic?.pin(id, 120) ?? null;
+    if (!p || p.gone || !bodyOf(ctx, p)) return 'error: that plane could not be reached';
+    const vis = p.visual;
+    const part = `wing${side}1`;
+    const info = vis.partByName[part];
+    if (!info || info.object.parent !== vis.root) return 'error: that wing is gone already';
+    if (this.carry.active) this.carry.drop();
+    if (this.ride.active) this.ride.leave(hero, 'teleport', false);
+    // the wing root: just outboard of the fuselage side, on the wing's top
+    const fus = vis.partByName.fuselageCenter;
+    const sx = Math.sign(info.boxCenter.x) || (side === 'L' ? 1 : -1);
+    const x = fus ? sx * Math.min(Math.abs(info.boxCenter.x), fus.halfExtents.x + 1.4) : info.boxCenter.x * 0.5;
+    const top = topAt(info, x, info.boxCenter.z, 0.5);
+    _a.set(x, top === top ? top : info.boxCenter.y + info.halfExtents.y, info.boxCenter.z);
+    _b.set(_a.x, _a.y + HIP, _a.z).applyQuaternion(vis.root.quaternion).add(vis.root.position);
+    hero.teleport(_b, p.vel);
+    this.ride.enter(hero, p, _a, part);
+    this.ride.place(hero);
+    return this.ride.punchNamed(hero, side === 'L' ? 'wing left' : 'wing right', 0);
   }
 
   // ─────────────────────────────── feature hooks ───────────────────────────────

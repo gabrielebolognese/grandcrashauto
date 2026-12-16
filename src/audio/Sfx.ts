@@ -1924,6 +1924,27 @@ export class Sfx {
     this.play(v, d, t + 0.3, pick(this.bank.debris), rnd(0.8, 0.95), a * 0.5);
   }
 
+  /**
+   * H06 · the hull gives way at altitude: the crack of the skin tearing, a pressure "pop" in your ears, then the roar of
+   * the cabin air rushing out through the hole (a falling, howling band) with paper and debris rattling in it. k 0..1.2.
+   */
+  decompress(pos: Vec3Like, k: number): void {
+    const v = this.voice('sfx', 9, pos, { send: 0.3, ref: 18, maxDist: 1500 });
+    if (!v) return;
+    this.count('decompress');
+    const t = this.now + 0.003;
+    const d = v.out;
+    const a = clamp(0.55 + 0.45 * k, 0.4, 1.2);
+    this.noise(v, d, t, 'white', 'highpass', 2200, 2200, 0.7, a * 0.8, 0.0004, 0.03);
+    this.thump(v, d, t, a * 0.95, 64, 22, 0.3);
+    this.play(v, d, t + 0.005, pick(this.bank.crunch), rnd(0.7, 0.85), a * 0.6, 5000);
+    // the rush: a band sweeping down (pressure falling), a howl on top, the brown body under it
+    this.noise(v, d, t + 0.02, 'pink', 'bandpass', 2400, 420, 1.6, a * 0.9, 0.03, 1.1 + 0.5 * k, 0.15);
+    this.noise(v, d, t + 0.02, 'white', 'bandpass', 900, 380, 9, a * 0.35, 0.05, 0.9, 0.2);
+    this.noise(v, d, t + 0.01, 'brown', 'lowpass', 900, 160, 0.7, a * 0.8, 0.02, 1.0 + 0.4 * k, 0.1);
+    this.play(v, d, t + 0.18, pick(this.bank.debris), rnd(1.1, 1.3), a * 0.35, 6000);
+  }
+
   /** Blink: a short reverse "fwip" and a glassy ping. */
   heroBlink(pos: Vec3Like): void {
     const v = this.voice('sfx', 7, pos, { send: 0.35, ref: 16, maxDist: 900 });

@@ -22,7 +22,9 @@ export const HERO_DOC =
   'hero grab [nearest plane|<id>|nearest ship|ship <id>] · hero throw [at <target>] · hero drag down · hero slam (holding a ship) · hero snap · hero ride [wing left|wing right|tail] · ' +
   'hero punch engine <n>|wing left|wing right|through|tail · hero lift · hero release · hero puppet [send|nearest to <target>] · ' +
   'hero combo [nearest car|nearest person|nearest plane|nearest ship|target] · hero uppercut <target> · hero rush <target> · hero hammer · ' +
-  'hero helm [nearest|<ship id>] (alias hero board ship …: take her helm, a swoop from far) · hero status';
+  'hero helm [nearest|<ship id>] (alias hero board ship …: take her helm, a swoop from far) · ' +
+  'hero board [nearest|<plane id>] (into a flying plane\'s cabin) · hero smash out · hero burst up · hero rip wing left|right · ' +
+  'hero pilot · hero walk · hero nosedive · hero blink out · hero bowl · hero rescue · hero status';
 
 /** The number after `key` in args (NaN = absent). */
 function numAfter(args: readonly string[], key: string): number {
@@ -148,6 +150,9 @@ export function runHeroCommand(sys: HeroSystem, args: string[], raw: string): st
     if (pending.length < 8) pending.push({ args: args.slice(), raw });
     return `hero ${sub}: queued until the teleport lands`;
   }
+  // H06: cabin sub-commands (board a plane, smash out, blink out, pilot, walk…) work before he becomes the controllable
+  const pre = sys.powerPreCommand(args, raw);
+  if (pre !== null) return pre;
   // H02–H10 powers own their sub-commands (blast, beam, pound, slam from …): asked first, the hero becomes first
   if (sub !== 'here' && sub !== 'become' && sub !== 'on' && sub !== 'at') {
     const e0 = becomeHero(ctx);

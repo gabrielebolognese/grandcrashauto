@@ -7,7 +7,7 @@ import type { AvatarGroupHandle, GameContext } from '../game/contracts';
 import type { PlaneCabin, PlaneVisual, TrackedPlane } from '../plane/types';
 
 type Kind = 'belted' | 'loose' | 'crew';
-type Mode = 'seat' | 'stand' | 'walk' | 'thrown' | 'fall' | 'ground';
+type Mode = 'seat' | 'stand' | 'walk' | 'thrown' | 'fall' | 'ground' | 'gone';
 
 interface Person {
   kind: Kind;
@@ -195,7 +195,7 @@ export class CabinPeople {
   // ───────────────────────────── reactions (hard-coded) ─────────────────────────────
   private reactTo(i: number, clip: string, dur: number, next: string | null = null, nextDur = 0, delay = 0): void {
     const p = this.people[i];
-    if (!p || p.mode === 'fall' || p.mode === 'ground' || p.mode === 'thrown') return;
+    if (!p || p.mode === 'fall' || p.mode === 'ground' || p.mode === 'thrown' || p.mode === 'gone') return;
     p.react = clip;
     p.start = this.t + delay;
     p.started = false;
@@ -242,6 +242,105 @@ export class CabinPeople {
       this.screamT = this.t;
       this.ctx.events.emit('npcStartled', { position: first, count: k > 0.9 ? 3 : 2, scream: true, level: CONFIG.walk.cabin.screamLevel * (0.8 + 0.4 * k) });
     }
+  }
+
+  // ───────────────────────────── H06: the hero among them ─────────────────────────────
+  /** Everyone panics then braces (the hero crashed in, a wall burst): screams from up to `n` seats near `at` (root). */
+  startle(at: THREE.Vector3 | null, n = 2, level = 1): void {
+    if (!this.people.length || !this.visual) return;
+    let best = -1, bd = Infinity;
+    this.people.forEach((p, i) => {
+      if (p.mode === 'gone' || p.mode === 'fall' || p.mode === 'ground') return;
+      const d = at ? p.p.distanceToSquared(at) : 0;
+      if (p.seat >= 0) this.reactTo(i, 'sitPanic', 1.4 + (i % 4) * 0.25 + Math.sqrt(d) * 0.03, 'sitBrace', 10, Math.min(0.5, Math.sqrt(d) * 0.02));
+      else if (p.mode === 'stand' || p.mode === 'walk') this.reactTo(i, 'cower', 2.5, 'flinch', 1);
+      if (p.seat >= 0 && d < bd) {
+        bd = d;
+        best = i;
+      }
+    });
+    if (best >= 0 && this.t - this.screamT > 0.5) {
+      this.screamT = this.t;
+      this.ctx.events.emit('npcStartled', { position: this.worldOf(this.people[best], new THREE.Vector3()), count: n, scream: true, level: CONFIG.walk.cabin.screamLevel * level });
+    }
+  }
+
+  /** The person nearest to root point `at` within r (cabin modes only), -1 = none. seated: only people in seats. */
+  nearest(at: THREE.Vector3, r: number, seated = false): number {
+    let best = -1, bd = r * r;
+    for (let i = 0; i < this.people.length; i++) {
+      const p = this.people[i];
+      if (p.mode === 'gone' || p.mode === 'fall' || p.mode === 'ground') continue;
+      if (seated && p.mode !== 'seat') continue;
+      // the body centre (seated people are lower)
+      const dy = at.y - (p.p.y + (p.mode === 'seat' ? 0.75 : 1.0));
+      const d = (p.p.x - at.x) ** 2 + dy * dy + (p.p.z - at.z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  /** Unbelt and throw a person (root-space velocity, relative to the cabin): a passenger is loose from now on. */
+  throwPerson(i: number, vel: THREE.Vector3): boolean {
+    const p = this.people[i];
+    if (!p || p.mode === 'gone' || p.mode === 'fall' || p.mode === 'ground') return false;
+    if (p.kind === 'belted') p.kind = 'loose';
+    p.seat = -1;
+    p.mode = 'thrown';
+    p.calm = 0;
+    p.react = null;
+    p.p.y += 0.25;
+    p.v.copy(vel);
+    this.group?.play(i, 'tumble', 0.1);
+    return true;
+  }
+
+  /** Everyone within r of root point `at` is thrown away from it (k m/s at the centre, `push` added to all). */
+  throwNear(at: THREE.Vector3, r: number, k: number, push?: THREE.Vector3): number {
+    let n = 0;
+    for (let i = 0; i < this.people.length; i++) {
+      const p = this.people[i];
+      if (p.mode === 'gone' || p.mode === 'fall' || p.mode === 'ground') continue;
+      _v.subVectors(p.p, at);
+      _v.y += 0.8;
+      const d = _v.length();
+      if (d > r) continue;
+      const f = k * (1 - d / r);
+      _v2.copy(_v).multiplyScalar(d > 1e-3 ? f / d : 0);
+      _v2.y = Math.max(_v2.y, f * 0.3);
+      if (push) _v2.add(push);
+      if (this.throwPerson(i, _v2)) n++;
+    }
+    return n;
+  }
+
+  /** The rescue (H06): the person leaves the cabin in the hero's arms (hidden from now on). True when taken. */
+  take(i: number): boolean {
+    const p = this.people[i];
+    if (!p || p.mode === 'gone' || p.mode === 'fall' || p.mode === 'ground') return false;
+    p.mode = 'gone';
+    p.seat = -1;
+    p.react = null;
+    this.group?.hide(i);
+    return true;
+  }
+
+  /** Root-space position of a person (feet), false when out of the cabin. */
+  rootOf(i: number, out: THREE.Vector3): boolean {
+    const p = this.people[i];
+    if (!p || p.mode === 'gone' || p.mode === 'fall' || p.mode === 'ground') return false;
+    out.copy(p.p);
+    return true;
+  }
+
+  /** People still aboard (cabin modes). */
+  get aboard(): number {
+    let n = 0;
+    for (const p of this.people) if (p.mode !== 'gone' && p.mode !== 'fall' && p.mode !== 'ground') n++;
+    return n;
   }
 
   // ───────────────────────────── physics ─────────────────────────────
@@ -524,6 +623,10 @@ export class CabinPeople {
     }
     for (let i = 0; i < this.people.length; i++) {
       const p = this.people[i];
+      if (p.mode === 'gone') {
+        group.hide(i);
+        continue;
+      }
       // reaction timeline
       if (p.react && !p.started && this.t >= p.start) {
         p.started = true;

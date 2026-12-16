@@ -24,6 +24,11 @@ export class Avatar implements AvatarHandle {
   private m = new THREE.Matrix4();
   private scl = new THREE.Matrix4();
   private fill = { value: 0 };
+  /** H06: the player's own look (setLook(null) brings it back). */
+  private readonly own: Appearance;
+  private col0: THREE.InstancedBufferAttribute;
+  private col1: THREE.InstancedBufferAttribute;
+  private extra: THREE.InstancedBufferAttribute;
 
   constructor(private clips: ClipInfo[], uniforms: NpcUniforms, private app: Appearance) {
     const g = buildHero();
@@ -36,9 +41,11 @@ export class Avatar implements AvatarHandle {
     g.setAttribute('iCol0', col0);
     g.setAttribute('iCol1', col1);
     g.setAttribute('iExtra', extra);
-    (col0.array as Float32Array).set([app.skin, app.top, app.bottom, app.shoes]);
-    (col1.array as Float32Array).set([app.hair, app.acc, app.inner, app.flags]);
-    (extra.array as Float32Array).set([0, 0, app.shape, 0]);
+    this.own = app;
+    this.col0 = col0;
+    this.col1 = col1;
+    this.extra = extra;
+    this.writeLook(app);
     const mat = makeNpcMaterial(uniforms, false);
     // fill light (cabin lights at night / a little outdoors at night): emissive on top of the pedestrian shading
     const base = mat.onBeforeCompile;
@@ -61,6 +68,24 @@ export class Avatar implements AvatarHandle {
     mesh.visible = false;
     this.object = mesh;
     this.scl.makeScale(app.scale, app.scale, app.scale);
+  }
+
+  /** H06: wear another look (Kestrel walking a plane cabin), null = the player's own again. */
+  setLook(app: Appearance | null): void {
+    const a = app ?? this.own;
+    if (a === this.app) return;
+    this.app = a;
+    this.writeLook(a);
+    this.scl.makeScale(a.scale, a.scale, a.scale);
+  }
+
+  private writeLook(app: Appearance): void {
+    (this.col0.array as Float32Array).set([app.skin, app.top, app.bottom, app.shoes]);
+    (this.col1.array as Float32Array).set([app.hair, app.acc, app.inner, app.flags]);
+    (this.extra.array as Float32Array).set([0, 0, app.shape, 0]);
+    this.col0.needsUpdate = true;
+    this.col1.needsUpdate = true;
+    this.extra.needsUpdate = true;
   }
 
   /** C03: the look (the player's ragdoll wears it) and the current clip frame (the ragdoll starts from it). */
