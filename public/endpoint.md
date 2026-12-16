@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 488 · 2026-12-16
+Endpoint version: 489 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6630,6 +6630,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v489 · 2026-12-16:** T2 lane notes for Map 2.0 (no game change).
 
 - **v488 · 2026-12-16:** Ring 4 south-east is now a black, glossy storm plain with fulgurite glass sculptures, lightning rods and dead trees; bolts land every 1–2 s and every superbolt fuses a glowing blue glass crater that stays. Try: storm go agl 1500 jumbo, or Tab → Chaos → Storm realm.
 

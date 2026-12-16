@@ -104,6 +104,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   meteor.here / nuke.here / teleport also take 'ship'. Commands: `map time|layers|layer|search|find|line|ship|events|
   cut|pick`, `map act <a> line x z …` / `ship <id>`. CSS: toasts raised over the open map, SHOOT DOWN marks + weapon
   wheel hidden under it.
+- **U02 slice D, the task proper** (v487; A–C had landed through asks). Audit vs the spec: everything else was there
+  (500 km+ zoom, biome tiles, no gates, registry, live air/sea/chaos, pick modes, search, 10 % time, pad / keys, Codex
+  TRY IT `map plane nearest`, `map center … ppm`, phone 5 Hz / 150 dots; roads at coarse zoom = routed corridors baked
+  into tiles up to level 9, not R01 macro edges: kept, T3 tuned it). Added the missing built-ins in
+  `features/map/builtins.ts`: `become.here` (🎭 Be <newest G03 recent ≠ current, else jumbo> here: `nav.teleportAbs({
+  as })` → new `TeleportTarget.as` → G02 `as`), `spawn.here` (↻ G04 `spawn.last` at the spot; > 1.5 km = `teleport.arm({
+  beforeReveal })` + teleportAbs + disarm, the spawn happens behind the cover), `bookmark.here` (🔖 new
+  `BookmarksApi.savePlace` = one `teleport at X Z alt A as <current>` line). `BecomeApi.recent` getter added. Map
+  draw: `drawGraphHighways` no longer allocates per edge, `pollPad` reuses its result.
 - **G01 god menu** (landed v99 + v105; `src/features/god/`, feature 'god', slot postCamera, `ctx.features.god:
   GodApi` {isOpen, tab, open(tab), close(), surprise(seed)}): `index.ts` (registerFeature ids ['G01']: add G02/G03/
   G04/G11/G14 to `ids` when they land, Z11 health checks every id; Codex G01, commands `god [open <tab> | close |
@@ -750,6 +759,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - G14 rest: bookmark pins on the map (PlaceDef.category has no
   'bookmark': needs T1 to add it, or 'custom'), thumbnails. `wait` in the agent is game time: during an edge freeze
   use `bookmark load … hold S` or `bookmark unleash` (documented).
+- U02 left: a general "Watch it" for sky planes when you are NOT flying (`sky.watch` needs you in a plane; far sky
+  planes have no 3D subject for `director.follow`), "Become it" on a ship target (T7 ships would need a hand-over of
+  that hull), pad logical buttons (MapScreen polls raw buttons: A select, X recentre, Y directions, RB action, LB freeze).
 - U02 follow-ups: SH01 registers its ships with `registerMapMarkers` (asked T7); owners should move their adapters out
   of `features/map/builtins.ts` (meteor → F04, nuke/sky → missiles/P02) when they touch them: same id = duplicate boot
   error. S07 chain sites / S12 rocket countdowns / D05 fires can `ctx.features.map.mark({ kind, ax, az, key, label,
