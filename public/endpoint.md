@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 315 · 2026-12-16
+Endpoint version: 316 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2879,8 +2879,10 @@ and are solid again once the dust settles. Then pyramids, Sentinels, the space-e
 fields:
 
 - **Pyramids** (rings 2–3, one always 21–26 km out): 3 km tall on a 4.2 km base, five stepped tiers with a staircase
-  up every face, a glowing doorway, a gold capstone. 20 wedge sections (tier × face): break a wedge and the column of
-  wedges above it on that face peels away outward; hit the capstone and it tumbles down the face.
+  up every face, a glowing doorway, a gold capstone. 20 wedge sections (tier × face): break a wedge and the wedges
+  above it on that face **crumble in stages** (D03's staged rule): each one waits a seeded 0.5–6 s, groaning and
+  spilling dust, then peels away outward with whatever still rests on it, so the face slides off from a random tier
+  and the tiers below follow one by one; hit the capstone and it tumbles down the face.
 - **Sentinels** (rings 2–4, one group always 12–17 km out): 1–3 original hooded, robed stone colossi, 1.2 km standing
   or ~0.96 km kneeling, amber eyes in a shadowed hood. 9 sections each: break the neck and the hood falls; break the
   robe and the whole statue topples like a felled tree.
@@ -2899,6 +2901,13 @@ fields:
 - **Sentinel awakening:** hit a Sentinel's hood and its eyes flare, it turns to look at you (2.6 s), cracks at the
   neck, and the hood falls 1 km and **rolls downhill like a boulder**, flattening the forest in its path (D01 crush,
   dust, shake), until it comes to rest.
+- **Every collapse, D03-style:** wonders keep their own collapse engine (km-scale pieces tumble free; D03's
+  `ctx.collapse` would land them as rigid blocks) but share D03's beats: a hinging piece whose tip passes Mach 1
+  (arch halves, pyramid faces) **booms** (vapour cone, an air shock, toast `💥 SONIC BOOM · <name> at N km/h`, event
+  `collapse.boom`); the biggest landings (sections ≥ 120 m, at most one per 2.5 s per wonder) throw an F02 shockwave
+  ring (`huge` from 400 m: cars within ~600 m flip), emit `collapse.impact` (F11's creaks + a layered boom) and a
+  director impact beat; the first big landing of a collapse within 4 km of the camera dips into slow motion
+  (×0.45 for 1.4 s).
 
 Where: God menu → Teleport → **Wonders** (each entry = the wonder's gate, a viewpoint ~7 km out facing it; pick
 ground / 500 m / 3 km / 10 km: in the air you arrive in a jet heading for it). Phone: ☰ GOD → Teleport → Wonders.
@@ -4329,6 +4338,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v316 · 2026-12-16:** Break a pyramid wedge (`wonders hit pyramid`): the face above now crumbles in stages, tier by tier over ~6 s. Falling arch halves and pyramid faces break the sound barrier (vapour cone + boom), and the biggest landings throw a shockwave ring that flips cars, with a slow-motion beat when you're close.
 
 - **v315 · 2026-12-16:** Flatbed and log trailers now buckle like the container: the logs leap out of the stakes and four 3.5 t steel coils are flung off and ROLL down the road (after a crash they keep rolling over the cab). New rig: Become ▸ Trucks ▸ Flatbed rig (V = CHAINS drops the coils). A buckled trailer's rear half has its own damage (shoot it: it dents, burns, blows up), the road train's rear half takes the rest of the train with it, and far-away halves draw as halves. Try: truck flatbed; gas 7; wait 5; truck buckle.
 

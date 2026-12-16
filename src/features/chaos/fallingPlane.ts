@@ -111,6 +111,8 @@ const _v = new THREE.Vector3();
 const _a = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const _c = new THREE.Vector3();
+/** Rapier getter target (no new object per frame). */
+const _tr = { x: 0, y: 0, z: 0 };
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const ZERO = { x: 0, y: 0, z: 0 };
@@ -423,7 +425,7 @@ export class FallingPlanes {
     const off = ctx.origin.offset;
     // where it must be after this step: the body's velocity takes it exactly there
     herm(d, Math.min(1, (d.t + dt) / d.T), _p, 0);
-    const tr = b.translation();
+    const tr = b.translation(_tr);
     _v.set((_p.x - off.x - tr.x) / dt, (_p.y - tr.y) / dt, (_p.z - off.z - tr.z) / dt);
     if (_v.lengthSq() > 640000) _v.setLength(800);
     b.setLinvel(_v, true);

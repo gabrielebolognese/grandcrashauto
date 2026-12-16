@@ -13,7 +13,8 @@ import { ST_INTACT, type Sec, type Wonder } from './Wonder';
  *  - ring wall: a breached arc cracks its neighbours, the breach widens;
  *  - Sentinel awakening: hit a head and its eyes flare, it turns to look at you, cracks at the neck, and the hood
  *    falls and rolls downhill like a boulder, flattening the forest.
- * TODO(D03): these become D03 `links` / `chain()` once ctx.collapse lands.
+ * D03 (`ctx.collapse`) landed; these timelines stay ours (ASK-T6-mxq0t8zz: they are kind-specific, and D03's rigid
+ * blocks would land a 36 km ribbon or a rolling hood as one piece). D03's staged rule runs in Wonder.stageGroup.
  */
 export function installPlan(w: Wonder): void {
   if (w.kind === 'monoliths') dominoes(w);

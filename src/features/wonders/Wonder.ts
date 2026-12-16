@@ -11,10 +11,14 @@ import { len2 } from '../../core/math';
 
 /**
  * S01 · One live wonder: a THREE.BatchedMesh (1 draw call: every section is an instance; a falling section is a
- * matrix update), fixed cuboid colliders near the player, ONE D01 destructible with a part per section, and the
- * kinematic collapse that D03 will take over (TODO(D03): register with ctx.collapse when it lands):
+ * matrix update), fixed cuboid colliders near the player, ONE D01 destructible with a part per section, and its own
+ * kinematic collapse. D03 (`ctx.collapse`) landed and the wonders stay off it on purpose (ASK-T6-mxq0t8zz): their
+ * km-scale pieces tumble free instead of landing as one rigid block, the kind plans (arch sag, tether whip, Sentinel
+ * awakening, ring-wall breach, monolith dominoes) need their own timelines, and the D01 handle carries weak spots,
+ * resistances and the keystone aim point that D03's own registration would duplicate. D03's conventions are adopted
+ * instead (WONDERS.d03): staged failures (`stageGroup`, D03's stageDelay rule), the sonic boom, the big-landing beat:
  *  - hinge groups: members rotate rigidly about a pivot edge (a slow "sag" phase, then a fall accelerated by the
- *    torque of their centre of mass, ω ≤ 25°/s), and detach one by one into free bodies;
+ *    torque of their centre of mass, ω ≤ 25°/s), and detach one by one into free bodies; a tip past Mach 1 booms;
  *  - free bodies: gravity, tumble, ground contact (terrain height under the box centre vs the box's lowest point),
  *    then the landing show (WondersSystem.landShow) and a slow sink into the dirt; landed pieces get colliders back.
  * Frame: the mesh sits at the site base (LOCAL position, a top-level object: core shifts it); section poses are in
@@ -86,6 +90,10 @@ interface Hinge {
   sagAngle: number;
   spillT: number;
   groanT: number;
+  /** Member farthest from the pivot (its centre) and that distance (m): the sonic boom check. */
+  tipM: number;
+  tipR: number;
+  boomed: boolean;
 }
 
 export interface WonderHost {
@@ -98,6 +106,8 @@ export interface WonderHost {
   chips(pos: THREE.Vector3, size: number, count: number, dir?: THREE.Vector3 | null): void;
   /** Every ~40 m a rolling boulder covers: trees flattened, dust, crush. */
   rollShow(w: Wonder, s: Sec, pos: THREE.Vector3, radius: number, speed: number): void;
+  /** A falling tip broke the sound barrier (scene point, velocity m/s). */
+  boom(w: Wonder, pos: THREE.Vector3, vel: THREE.Vector3): void;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -135,6 +145,9 @@ export class Wonder implements StructureInstance {
   private partSec: number[] = [];
   /** Distance from the camera to the bounds (m), refreshed 4×/s. */
   camDist = Infinity;
+  /** Game time of the last big-landing beat, and whether this collapse had its slow-mo dip (WondersSystem). */
+  beatT = -1e9;
+  slowDone = false;
   /** Game seconds since the build. */
   age = 0;
 
@@ -407,8 +420,49 @@ export class Wonder implements StructureInstance {
           }
         }
       }
-      this.toppleGroup(comp, hit);
+      if (WONDERS.d03.stageKinds[this.kind] && comp.length > 1) this.stageGroup(comp, hit);
+      else this.toppleGroup(comp, hit);
     }
+  }
+
+  /**
+   * D03's staged failure on our engine: every section of an unsupported group waits a seeded delay, then falls with
+   * whatever still rests on it (no floating stages), toppling away from the blow. The structure crumbles in stages
+   * (a pyramid face slides off from a random tier, the tiers below it follow one by one), groaning and spilling dust
+   * meanwhile. A section still standing keeps holding what rests on it until its time comes.
+   */
+  private stageGroup(comp: Sec[], hit: DamageHit | null): void {
+    const mesh = this.mesh;
+    if (!mesh) return;
+    const D = WONDERS.d03;
+    // the blow relative to the wonder (survives an origin shift during the wait)
+    const from = hit ? hit.input.position.clone().sub(mesh.position) : null;
+    const salt = (this.site.seed ?? 0) + this.wrecked * 7919;
+    for (const s of comp) {
+      const d = D.stage0 + (D.stage1 - D.stage0) * hash01(salt, s.i);
+      this.after(d, () => {
+        if (s.st !== ST_INTACT || !this.mesh) return;
+        const grp = [s];
+        for (let q = 0; q < grp.length; q++) {
+          for (const o of comp) if (o.st === ST_INTACT && !grp.includes(o) && o.spec.rests.includes(grp[q].i)) grp.push(o);
+        }
+        let dir: THREE.Vector3 | undefined;
+        if (from) {
+          const cm = this.center(grp[grp.length >> 1], new THREE.Vector3()).sub(from);
+          cm.y = 0;
+          if (cm.lengthSq() > 1) dir = cm.normalize();
+        }
+        this.center(s, _v).add(this.mesh.position);
+        this.host.spill(_v, 60 + s.size * 0.3);
+        this.host.sfx('crack', _v, s.size * grp.length);
+        this.toppleGroup(grp, null, dir);
+      });
+    }
+    // the warning: the doomed faces groan and spill dust before the first one goes
+    const mid = comp[comp.length >> 1];
+    this.center(mid, _v).add(mesh.position);
+    this.host.sfx('groan', _v, mid.size * comp.length);
+    this.host.spill(_v, 80 + mid.size * 0.4);
   }
 
   /** A rigid group falls over its lowest member's base edge, away from the hit (or outward). */
@@ -464,10 +518,18 @@ export class Wonder implements StructureInstance {
     }
     xc /= m;
     yc /= m;
+    let tipM = 0, tipR = 0;
+    for (let k = 0; k < members.length; k++) {
+      const r = this.center(members[k], _v).distanceTo(pivot) + members[k].size * 0.5;
+      if (r > tipR) {
+        tipR = r;
+        tipM = k;
+      }
+    }
     const h: Hinge = {
       members, restP: members.map((s) => s.p.clone()), restQ: members.map((s) => s.q.clone()), release: o.release,
       released: members.map(() => false), gap0: members.map((s) => this.groundGap(s)), pivot: pivot.clone(), axis, xc, yc, inertia: Math.max(1, l2 / m),
-      t: 0, theta: 0, omega: o.kick, sag: o.sag, sagAngle: o.sagAngle, spillT: 0, groanT: 0,
+      t: 0, theta: 0, omega: o.kick, sag: o.sag, sagAngle: o.sagAngle, spillT: 0, groanT: 0, tipM, tipR, boomed: false,
     };
     for (const s of members) {
       s.st = ST_HINGED;
@@ -616,6 +678,15 @@ export class Wonder implements StructureInstance {
         const torque = (h.xc * c + h.yc * sn) / h.inertia;
         h.omega = Math.min(maxRate, h.omega + gEff * Math.max(torque, 0.02 / Math.max(50, Math.sqrt(h.inertia))) * dt);
         h.theta += h.omega * dt;
+        // the tip through the sound barrier (D03's boom): once per hinge, while the tip member still rides it
+        if (!h.boomed && !h.released[h.tipM] && h.omega * h.tipR > WONDERS.d03.boomSpeed) {
+          h.boomed = true;
+          const tm = h.members[h.tipM];
+          this.center(tm, _v);
+          const r = _v2.copy(_v).sub(h.pivot);
+          const vel = new THREE.Vector3().crossVectors(h.axis, r).multiplyScalar(h.omega);
+          this.host.boom(this, _v.add(mesh.position).clone(), vel);
+        }
       }
       _q.setFromAxisAngle(h.axis, h.theta);
       let left = 0;
@@ -954,6 +1025,7 @@ export class Wonder implements StructureInstance {
       this.anims.length = 0;
       this.active = false;
       this.wrecked = 0;
+      this.slowDone = false;
       for (const s of this.secs) {
         this.dropCollider(s);
         s.st = ST_INTACT;
@@ -1002,4 +1074,13 @@ export class Wonder implements StructureInstance {
     this.hinges.length = 0;
     this.timers.length = 0;
   }
+}
+
+/** Deterministic 0..1 from two ints (staged delays). */
+function hash01(a: number, b: number): number {
+  let h = (Math.imul(a | 0, 0x9e3779b1) ^ Math.imul((b | 0) + 0x632be5ab, 0x85ebca6b)) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d) >>> 0;
+  h ^= h >>> 12;
+  return (h >>> 0) / 4294967296;
 }

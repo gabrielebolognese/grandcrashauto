@@ -185,6 +185,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     order with the far terrain is kept), giant-scale haze (WONDERS.haze; max 0.8 in clear air, fog swallows).
   - `Dust.ts`: ≤ 256 km-scale puffs, 1 instanced draw, squashed + hazed like the wonders, CPU sim, origin-shifted.
   - F06 `collapse` chaos event on a wonder → `wonders.hitOwner()` (staged collapse from the weak spot).
+  - **D03 decision (ASK-T6-mxq0t8zz):** wonders stay OFF `ctx.collapse` (km pieces tumble free, kind plans, own D01
+    handle with weak spots / resist / keystone aim; D03.register always adds its own D01 destructible = a duplicate).
+    D03's conventions on our engine instead (`WONDERS.d03`): `Wonder.stageGroup` = D03's stageDelay rule for
+    `stageKinds` (pyramid only: statues / monoliths keep the rigid topple + dominoes), hinge tip past Mach 1 →
+    `host.boom` (vapour, F02 air ring, `collapse.boom`, toast), `WondersSystem.beat` on landings ≥ 120 m (F02 ring,
+    `collapse.impact`, bigMoment, one slow-mo dip per collapse < 4 km; `uiUpdate` releases the hold).
   - The one S01 smoke run (`--params wondertest --scenario idle --seconds 80`): no page / shader errors; the
     pyramid's stepped silhouette and the tether line read on the horizon. At ~10 fps the game ran ≈ real time, so
     by the screenshot the jet had flown past the collapsed arch.
@@ -287,6 +293,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands: `titans landmarks`, `titans bridge|arena|gate [go|air|inside] [car]`, `titans bridge|gate break`,
     `titans arena break [n]`; places `titans.bridge|arena|rootgate`; aim words `fallen bridge`, `stump`, `root gate`;
     event `titans.landmark`; `?lmtest` runs the chain (go + break each).
+  - **D03 cuts (ASK-T6-mxq0t8zz):** NearTitan draws the trunk as BANDS (`trunkBandGeo` in terrain/titans/mesh.ts:
+    trunkGeo's rings restricted to a y-range + `heartCap` splinter caps, hidden inside the trunk while it stands):
+    foot (−0.03…`cut.lo` H), `cut.bands` cut bands up to `cut.hi` H, the upper trunk, + the crown blobs as their own
+    instance (index nb). `registerD03()` = ONE D03 structure (segment per standing band, crown on top; hull + ring-deck
+    colliders per band; hp ∞ except the cut bands). `d03Write` stores `bandPose[k]` (titan frame = T(−b0)·m·T(0,−ym,0));
+    `poseOf(band)` = bandPose for bands ≥ `cut` (lowest band D03 moved), else the trunk pose — limbs (socket band),
+    buildings (`Bld.band`), the lift (`liftBand`), inCrown, snap/nearestLimb all go through it. onFall: colliders +
+    D01 parts of riders go, lift cut, strip dropped, road `cutAbove(stumpY)`; while falling buildings detach past
+    detachTilt (velocity from bandPrev); onLand: the rest let go (still), lying limb capsules on the wreck body, host
+    `cutDown` (crown crater W06 + leaves + titans.impact + persistence + far-band `top`). Our base fell unregisters D03
+    first; a cut titan's `fell` = D03 `topple` from band 1. Persistence `wrecked.cut` (TitanCut: band poses, hidden,
+    strip) → `applyCut` on rebuild (static boxes + capsules, D03 only for the stump). bands.ts draws a cut titan as a
+    stump segment + the lying top (`cutY`, `top`). Base fell sonic boom: crown tip (max crown blob top) × ω > 340.
+    Command `titans cut [target] [low|mid|high|0.xx|N%] [dir]`, event `titans.cut`.
   - The one B16-b smoke run (`--params lmtest --scenario idle --seconds 300`): no page / console errors; forest
     terrain with the landmark shaping generated in the workers; found Braanor's Fall 368 m from the teleport, built,
     broke it; the Root Gate built + broke (director wide shot of the dust wall). The arena steps did not fit in the
@@ -311,6 +331,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - AirTraffic's own steering banks with Euler z = +atan(turn·v/g) (left wing UP in a left turn); fallingPlane.ts
   derives its bank from first principles (left = +X, Euler z < 0 = left wing down).
 - Typed events now on main: `bigMoment` (F03, no extra keys allowed), `sonicBoom { position, velocity }` (jets).
+- D03 (`ctx.collapse`): `register()` ALWAYS adds its own D01 destructible (one part per segment): an owner with its own
+  D01 handle gets two. Its kinematic hinge keeps the pivot on the support edge: a block shorter than its pivot is high
+  swings past hanging, tears off, drops and lands standing on its tip (keep D03 cut zones low on tall things).
+  `unregister()` writes null for falling members (ignore writes while unregistering). Writes arrive in D03's update
+  (postVehicle −5): read them in your own update. Its crush sweep skips only its own handle: it crushes yours.
 
 - Game overwrites `ctx.features[<feature name>]` with the created system: the system itself must be the public
   API (a separate api object assigned in create() is lost).
@@ -340,8 +365,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   src/terrain/giants/models.ts): when building those biomes, keep them, replace them with own rules, or set
   `giants: []` (the B16 pattern) if the biome draws its own giants. E01 calderas / E05 slide mounds / E09 moonfall:
   cut W06 modifiers (see the gotcha).
-- B16: D03 `ctx.collapse` could take the rod topple (titans + landmark pieces) later (ASK-T6-mxq0t8zz queued); keep
-  scar.ts' plan (the bed must be known before the landing). W05: when its `sitesInRect` lands, the def's `landmarks` list names
+- B16: the whole-tree fell stays ours (scars must be planned before the landing; D03 lands blocks with jitter). The
+  cuts are D03's. Unverified in a browser (user rule: no smoke): the band seams / heartwood caps, the stump drop
+  (≈ the broken band's height, ~4 s) and the lean-on-stump landing. Landmark pieces (lmWreck) could move to D03 too.
+  W05: when its `sitesInRect` lands, the def's `landmarks` list names
   `titans.fallenBridge|stumpArena|rootGate`: either register thin StructureTypes that defer to the titan lattice or
   keep them out of W05's 3 km guarantee (they already fill the forest's empty cells). Spurs can still route through a
   neighbouring titan's roots (country roads already can: T5 corridor avoidance of titan trunks would fix both).
@@ -359,6 +386,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `ctx.collapse` (segments/links, `chain()` for the tether) and keep plans.ts as the fallback. W04: hand the far
   boxes to `terrain.giants?.registerFarModel` + use its horizon haze. W05: adopt its `sitesInRect` (keep the
   StructureSite shape) and let the terrain flatten `pad`s (pyramid has one declared). R01: road spurs to the gates.
+  D03: decided (see S01 above): no registration; if D03 ever gets a `damage: false` / external-D01 option, the
+  generic plan (pyramid / statue bodies) could move onto it.
 
 - E08: push `apocalypse` (registered in chaos/sky.ts) at the omen, `meteors.winter(60)` for the aftermath; the spec's
   black sun with a white corona needs a sky-shader feature (F16's `eclipse` when it lands, else ask T3 for one).

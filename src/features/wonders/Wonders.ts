@@ -168,6 +168,7 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     const cam = this.ctx.engine.camera;
     const hPx = Math.max(240, this.ctx.engine.renderer.domElement.height || 720);
     WONDER_UNIFORMS.uPxK.value = (Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * 2 * 0.75) / hPx;
+    this.clock += dt;
     for (const w of this.live.values()) w.update(dt);
     this.dust.update(dt);
     for (let k = this.shakes.length - 1; k >= 0; k--) {
@@ -215,6 +216,67 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     }
     if (d < 500) this.chips(pos, Math.min(30, 4 + size * 0.03), 10, null);
     if (d < 4000) ctx.events.emit('vibrate', { pattern: [40, 30, 90] });
+    this.beat(w, pos, size, k, d);
+  }
+
+  /**
+   * D03's big-landing beat on a wonder's biggest pieces (≤ 1 per beatGap s per wonder): an F02 ring ('huge' flips
+   * cars within ~600 m), D03's `collapse.impact` (F11's creaks + the layered boom), the director's impact beat, and
+   * one slow-mo dip per collapse when the camera is close.
+   */
+  private beat(w: Wonder, pos: THREE.Vector3, size: number, k: number, camD: number): void {
+    const D = WONDERS.d03;
+    if (size < D.beatSize || k < 0.25 || this.clock - w.beatT < D.beatGap) return;
+    w.beatT = this.clock;
+    const { ctx } = this;
+    const huge = size >= D.hugeSize;
+    try {
+      ctx.features.shockwave?.spawn({ position: pos.clone(), tier: huge ? 'huge' : 'medium', source: 'wonders.fall' });
+    } catch {
+      /* F02 off */
+    }
+    ctx.events.emit('collapse.impact', { position: pos.clone(), energy: size * size * k, size, kind: 'wonder' });
+    ctx.events.emit('bigMoment', { position: pos.clone(), score: Math.min(2.6, 1 + size / 300), kind: 'wonders.impact', radius: Math.max(60, size * 0.6) });
+    if (!w.slowDone && camD < D.slowDist) {
+      w.slowDone = true;
+      ctx.game.holdTimeScale('wonders', Math.max(0.05, Math.min(1, D.slowmo)));
+      this.slowT = Math.max(this.slowT, D.slowS);
+    }
+  }
+
+  /** A falling tip broke the sound barrier: vapour cone, an air shock (F02), D03's boom event (F11's double crack). */
+  boom(w: Wonder, pos: THREE.Vector3, vel: THREE.Vector3): void {
+    const { ctx } = this;
+    const sp = vel.length();
+    const dir = vel.clone().multiplyScalar(1 / Math.max(1e-3, sp));
+    const mv = dir.clone().multiplyScalar(-Math.min(60, sp * 0.15));
+    for (let k = 0; k < 6; k++) {
+      try {
+        ctx.fx.mist?.(this._roll.copy(pos).addScaledVector(dir, -k * 25), mv, 30 + k * 12);
+      } catch {
+        /* fx */
+      }
+    }
+    try {
+      ctx.features.shockwave?.spawn({ position: pos.clone(), tier: 'medium', airOnly: true, damage: false, source: 'wonders.boom' });
+    } catch {
+      /* F02 off */
+    }
+    ctx.events.emit('collapse.boom', { position: pos.clone(), speed: sp });
+    ctx.events.emit('toast', { text: `💥 SONIC BOOM · ${w.site.name} at ${Math.round(sp * 3.6)} km/h`, ms: 2400 });
+  }
+
+  private clock = 0;
+  private slowT = 0;
+
+  /** Real time: the slow-mo dip ends (FeatureSystem.uiUpdate runs in every state). */
+  uiUpdate(realDt: number): void {
+    if (this.slowT <= 0) return;
+    this.slowT -= Math.min(0.1, Math.max(0, realDt));
+    if (this.slowT <= 0) {
+      this.slowT = 0;
+      this.ctx.game.holdTimeScale('wonders', null);
+    }
   }
 
   onBreakStart(w: Wonder, _s: Sec, hit: DamageHit | null): void {
@@ -474,6 +536,8 @@ export class WondersSystem implements FeatureSystem, WonderHost {
   }
 
   dispose(): void {
+    if (this.slowT > 0) this.ctx.game.holdTimeScale('wonders', null);
+    this.slowT = 0;
     for (const f of this.offs) f();
     this.offs.length = 0;
     for (const w of Array.from(this.live.values())) w.dispose();
