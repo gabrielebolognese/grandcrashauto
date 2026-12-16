@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 649 · 2026-12-17
+Endpoint version: 650 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1171,7 +1171,8 @@ down. `ribs go air viper speed 190`, `skeleton collapse nearest`.
 everything squishes and sprinkles fly. `soda go car; gas; wait 4; geyser`.
 
 - **Where:** `biome go candy [agl N]` or `candy go [air|car]` (the nearest sugarlands' centre). Places → Pastel
-  Sugarlands · <Flavour> Lake (the nearest soda lake's shore) / The Great Layer Cake (or Cake Mountain).
+  Sugarlands · <Flavour> Lake (`candy.soda-lake`, the nearest soda lake's shore) / The Great Layer Cake or Cake
+  Mountain (`candy.cake-mountain`) / Gumball Globe (`candy.gumball-globe`: `teleport gumball-globe` works).
 - **The land:** pink sugar dunes (smooth swells 10–60 m), pastel sugar meadows (mint, lemon, lavender, baby blue),
   sprinkles on the ground, fizzy foam lines on the lake shores, chocolate-brown banks along the rivers (the rivers
   and the far seas are chocolate). Sky candy-floss pink and blue, pink-white clouds, rainbow sprinkles drifting in
@@ -1198,17 +1199,30 @@ everything squishes and sprinkles fly. `soda go car; gas; wait 4; geyser`.
   with splashes, the whole lake boiling white), then collapse into falling foam. Everything within 15 m of a column
   in its first 2 s is thrown straight up at 25–40 m/s: cars, boats, planes. Cooldown 45 s per lake for the automatic
   trigger; `geyser` erupts the nearest soda lake (≤ 7 km) any time.
-- **Commands:** `candy [status|go|soda|geyser|cake|wobble|restore]`, `soda go [car|air]`, `geyser`,
-  `cake go [great] [air|top]`. Target words for `fly … target`: `soda`, `cake`. `gca.json().features.candy`:
-  `{ near, sodaLakes, geysers, eruptions, launched, discs, popped, wobbled }`; `gca.json().features.world.biome` is
-  `'candy'` inside.
+- **The Gumball Globe** (one per ~15 km of sugarlands, on a 600 m pink-and-white checkered pad, never on a cake): a
+  200 m glass sphere packed with gumballs on a red stand (coin box, crank, red cap), its top 270 m above the pad.
+  `globe go [air] [hammerhead|viper|car]`. Solid: cars bounce off the glass. **The gumball flood (the surprise):**
+  crash into the glass faster than ~80 km/h, fly a plane into it, shoot / blast it until it gives (D01 hp 2,600,
+  bullets weak) or run `gumballs`: the globe **shatters** (slow-mo, a flash, a crack and a shower of tinkling glass,
+  240 huge panes tumbling onto the pad), the heap inside drains to the cup and **1,500 gumballs** (400 on low) pour
+  out over 4.5 s and roll across the dunes and down the roads for 30 s, bouncing over cars (the ≤ 64 nearest to you
+  are real physics balls that hit your car), then freeze as a candy-coloured pile (≤ 35 s for all). The globe stays
+  broken until a world restore (`candy restore` brings it back; `gumballs` again on a broken globe restores and
+  shatters it anew).
+- **Commands:** `candy [status|go|soda|geyser|cake|globe|gumballs|wobble|restore]`, `soda go [car|air]`, `geyser`,
+  `cake go [great] [air|top]`, `globe go [air]`, `gumballs`. Target words for `fly … target`: `soda`, `cake`,
+  `globe` / `gumball` (aims at the middle of the glass). `gca.json().features.candy`: `{ near, sodaLakes, geysers,
+  eruptions, launched, discs, popped, wobbled, globe, globesBroken, gumballs, gumballsRapier, gumballsFrozen }`;
+  `gca.json().features.world.biome` is `'candy'` inside.
 - **God menu:** Chaos → Pastel Sugarlands → Erupt the nearest soda lake · Drive into a soda lake · Fly to the Great
-  Layer Cake · Jiggle the candy around you.
+  Layer Cake · Jiggle the candy around you · Go to the Gumball Globe · Shatter the Gumball Globe.
 - **Filmable scenes:**
   - *Soda launch:* `day; soda go car; gas; wait 4; geyser; cam director; wait 10` — the car rolls into a cola lake
     and the lake erupts under it, flinging it 100 m up between the foam columns.
   - *Cake flyby:* `day; weather clear; cake go great air viper speed 160; wait 12` — the Great Layer Cake and its
     cherry fill the windscreen.
+  - *Gumball flood:* `day; weather clear; teleport gumball-globe; fly hammerhead agl 300 target globe in 10; wait 30`
+    — the jet punches into the glass, the globe bursts and 1,500 gumballs flood the pad and the dunes.
   - *Lollipop stampede:* `day; biome go candy agl 3; wait 3; gas; wait 8` through a grove, or a rocket into one.
 
 ### B23 · Neon realm
@@ -8625,6 +8639,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v650 · 2026-12-17:** A 200 m glass Gumball Globe now stands in Pastel Sugarlands: crash into it, fly a jet into it or run gumballs, and it shatters in slow-mo, flooding the dunes with 1,500 gumballs that bounce over cars for 30 s. Try: teleport gumball-globe; fly hammerhead agl 300 target globe in 10 (or God → Chaos → Pastel Sugarlands → Shatter the Gumball Globe).
 
 - **v649 · 2026-12-17:** Debug: traffic cars, airports, towns, farms, bases, arenas, chain sites, bridges and police roadblocks/scenes are now named by the leak guard; run 'cleanup' then 'mem alive' with ?debug to see any survivors.
 
