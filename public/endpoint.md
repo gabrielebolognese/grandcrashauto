@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 498 · 2026-12-16
+Endpoint version: 499 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6707,6 +6707,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v499 · 2026-12-16:** Landmarks now get their horizon labels at the real tower (look at one from afar), radio masts and towers flash red aviation lights at night, and no landmark blocks the airport climb-out or the ferry lane. Try: night; landmark go mast agl 400.
 
 - **v498 · 2026-12-16:** Dams and their reservoirs now stay visible from several kilometres away (same far haze as the terrain); notes for the bridges & dams work.
 

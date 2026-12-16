@@ -118,6 +118,17 @@ export class Catalog {
         /* W04 off */
       }
     }
+    // T3 hook (W05): the 40 nearest landmarks at their exact base + height (their Teleport places sit 1.6 km out)
+    const LM = ctx.features.landmarks;
+    if (LM) {
+      for (let k = 0; k < LM.live.length && k < 40; k++) {
+        const l = LM.live[k];
+        if (l.d > R) break;
+        const t = l.meta.type;
+        const ent = this.get(`lm.${l.meta.key.slice(3)}`, l.meta.name, t.icon, 'landmark', t.label, l.view.ax, l.view.ay, l.view.az, l.view.height, `landmark ${l.meta.key}`, false, st);
+        ent.state = l.view.state === 'standing' ? 'intact' : 'ruin';
+      }
+    }
     // ── registry places of the big categories (cached 6 s: the providers do real work) ──
     const now = performance.now();
     if (now - this.placesT > 6000) {
@@ -130,7 +141,7 @@ export class Catalog {
     }
     const o = ctx.origin.offset;
     for (const p of this.placeCache) {
-      if (!p || !CATS.has(p.category) || p.feature === 'wonders' || p.feature === 'giants' || p.feature === 'flatworld') continue;
+      if (!p || !CATS.has(p.category) || p.feature === 'wonders' || p.feature === 'giants' || p.feature === 'flatworld' || p.feature === 'landmarks') continue; // T3 hook (W05): landmarks above
       if (p.id.endsWith('-rwy') || !Number.isFinite(p.ax) || !Number.isFinite(p.az)) continue;
       if (len2(p.ax - f.x, p.az - f.z) > R) continue;
       let ent = this.byId.get(p.id);

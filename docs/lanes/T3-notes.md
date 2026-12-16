@@ -497,6 +497,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     city's sea view; O02 islands start 3.5 km out), `land sandbar` = `island land sandbar` (autopilot-free glide, tune
     `APPROACH_SPEED` / 900 m / 26 m if it falls short).
 
+- **W05 landmark density guarantee** (2026-12-16, v497+):
+  - Pure `src/terrain/sites/`: `types.ts` (LandmarkType: model / noun / rings / radius / slope / water / waterOnly /
+    spans / accept / rule = Partial<GiantRule>; LandmarkSite; S01 types re-exported type-only), `models.ts` (26 W04
+    GiantModels 'lm.*', registered at import: radioMast 300 m guyed, stormMast 420, waterTower, grainElevator,
+    viaduct 380 m, windmill, obsTower, twin coolingTowers, lighthouse, skiJump, rockArch, templePyramid, skull,
+    neonPyramid, crystal / lantern spire, lollipop, clockTower, voxelTower, invertedPyramid, statue, rock / obsidian
+    spire, stele, seaStack, buoyTower), `landmarkTypes.ts` (LANDMARK_TYPES sorted by id = seed order, aliases for def
+    ids, BIOME_LANDMARKS per key merged with `def.landmarks`, RING_LANDMARKS, fallbacks by (i + 2j) mod 3, names =
+    seeded bijection of (i&7, j&7) over 12×12 words per ring / biome → no repeat within 24 km), `lattice.ts`
+    (`landmarkAtCell` memo, `landmarksInRect`, `nearestLandmarks`, `landmarkByKey`, `landmarkMetaOf(num)` = cheap
+    name/type/biome from a W04 site id, `LATTICE_STATS`, `CONFIG.terrain.sites`).
+  - Rides the W04 giants runtime: `giants/gen.ts registerExtraSites` (rule stand-ins appended AFTER every biome rule,
+    `extra: true`, skipped by the rule loop / giantsInRect / giantCandidates; `giantsAround(…, extras = true)` appends
+    the lattice's records; `giantSite` resolves them; `cellOfSite`). The lattice registers itself at import (worker.ts
+    + Giants.ts import it; giants/gen never imports it → no cycle). Giants.ts: `list(n, x, z, which)` excludes extras
+    by default, `find('nearest')` skips them, `extraSites()` live view, `extraFilter` (higher tiers), `onBroken`
+    (fell / shatter, every kind), `ensureAround(x, z, extras = false)` (main-thread placement only on request), no
+    giant toasts for extras. Glow shader: aviation red 0xff3020 FLASHES (masts at night).
+  - Feature `src/features/landmarks/`: system.ts (live list 4 Hz pooled, discovery < 2 km → beacon + card +
+    `landmarkDiscovered`; ruin log on onBroken → card, smoke column 10 min, `landmarkDestroyed`; suppression via S01
+    `sitesInRect(cachedOnly)` big / small type passes + `townsInRect(cachedOnly)`; partial restores), fx.ts (Beacon:
+    one additive cylinder; RuinSmoke: 6 × 18 puffs, 1 draw, squash + haze; TODO(F10) fx.plume), commands
+    `landmarks [n]`, `landmark go|random|fell|info|beacon|ruins|types`, findTarget wrap (`landmark …`, names → the
+    real site) + towers.aimAt wrap (aimCache for unloaded far targets), places `lm.<i>_<j>` (nearest 20 + ruins with
+    🔥/🏚️ and U+0336 strike-through), Codex W05, state, fragment W05.md. Marked hooks: T2 teleport.ts group
+    'Landmarks', T2 wonders-ui/Catalog.ts (40 nearest landmarks at their real base/height for G12 labels).
+  - Deviations: NO terrain pads (sites/pads.ts not built: a pad hook inside rawHeight would need the lattice → nested
+    sampleTerrain / cycle; bases sink to the lowest footprint sample + per-type slope limits instead). Type registry is
+    the static table (no `import.meta.glob('/src/features/*/gen.ts')` in workers: T4/T5 gen files aren't worker-safe).
+    Higher tiers are main-thread suppression (not in the worker lattice).
+
 - **IN boot order** (2026-12-16, lead FYI after v356): builders import `models/parts.ts` (LEAF: defineModelBuilder,
   partsGeometry, randFor; three + types only), never recipe.ts → the recipe ↔ builders cycle is gone. recipe.ts keeps
   the lazy `builders()` map + re-exports the old names (compat). Shared constants live in leaves beside it, never in
@@ -606,6 +637,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- **W05 follow-ups:** far silhouettes cost up to 3 draws per landmark TYPE (near / mid / far InstancedMeshes, ~8–14
+  types in view in ring 0 → 15–25 calls): merge the far band of all `lm.*` models into one BatchedMesh if T1 flags it.
+  Shattered landmarks draw nothing far (only the smoke column + near rubble); a "ruin stump" far model would be nicer.
+  Violet / jungle structure sites (B14-b arch, B06 bridges) are not in the lattice yet. `landmark random` beyond 30 km
+  computes the cell on the main thread (corridor fetch: can hitch on a cold region). Lake City ferry line / airport
+  climb-out / city sea front are kept clear (lattice `blocksLane`).
 - **E01 → W06/B09 (T4 FYI, decided):** KEEP T4's marked `TerrainMod.shade` hook (mods.ts `modShade`, biome.ts shadeAt
   blends VOLC_ROCK/VOLC_ASH): it early-outs on `SHADED === 0` + the global bbox, so it costs nothing; don't fold it.
   B09 must expose `ctx.features.volcanoes` matching E01's duck type (src/features/eruption/volcanoes.ts `B09Like`,

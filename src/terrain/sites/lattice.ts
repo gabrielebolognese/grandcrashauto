@@ -4,7 +4,7 @@ import type { StructureProbe } from '../../features/structures/types';
 import { BIOMES } from '../biomes/registry';
 import { fetchCorridors } from '../gen/carve';
 import { newBiomeMix, sampleBiome } from '../gen/field';
-import { baseHeight, coastDistance, lakeLevelAt, newInfo, rectDist, sampleTerrain } from '../gen/height';
+import { baseHeight, coastDistance, lakeLevelAt, newInfo, rectDist, sampleTerrain, SHORE_Z } from '../gen/height';
 import { hash2 } from '../gen/noise';
 import { cellOfSite, GREC, giantRules, giantsInRect, registerExtraSites, ruleOfSite, siteIdOf } from '../giants/gen';
 import { LANDMARK_MODELS } from './models';
@@ -115,6 +115,28 @@ function pickPos(c: Cands, i: number, j: number, seed: number): number {
 // ─────────────────────────────── placement ───────────────────────────────
 const AP: number[] = [];
 
+function segDist(ax: number, az: number, x0: number, z0: number, x1: number, z1: number): number {
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const L2 = dx * dx + dz * dz;
+  let t = L2 > 0 ? ((ax - x0) * dx + (az - z0) * dz) / L2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const px = ax - (x0 + dx * t);
+  const pz = az - (z0 + dz * t);
+  return Math.sqrt(px * px + pz * pz);
+}
+
+/**
+ * Lanes nothing tall may block: the home airport's west climb-out (runway 09/27 at z −300), and for water types B01's
+ * due-south ferry line + the city's sea front (the start view keeps the env's own scenery islands).
+ */
+function blocksLane(x: number, z: number, R: number, water: boolean): boolean {
+  if (segDist(x, z, -11350, -300, -3350, -300) < 900 + R) return true;
+  if (!water) return false;
+  const fx = CONFIG.terrain.seaWallEndX + 130;
+  return segDist(x, z, fx, 400, fx, 36500) < 450 + R || segDist(x, z, -4500, SHORE_Z, 8500, SHORE_Z) < 2000;
+}
+
 /** Footprint clear of highway corridors, airport pads and W04 giants? */
 function clearOf(x: number, z: number, R: number, seed: number): boolean {
   const S = CONFIG.terrain.sites;
@@ -192,7 +214,7 @@ function settle(t: LandmarkType, x: number, z: number, yaw: number, sc: number, 
       if (!(ay === ay)) return NaN;
     }
   }
-  if (!clearOf(x, z, R, seed)) return NaN;
+  if (blocksLane(x, z, R, wetOut.wet) || !clearOf(x, z, R, seed)) return NaN;
   return ay;
 }
 

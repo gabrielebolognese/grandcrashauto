@@ -865,6 +865,10 @@ void main() {
   }
   float ph = fract(instanceMatrix[3].x * 0.0013 + instanceMatrix[3].z * 0.0007);
   vA = smoothstep(0.12, 0.6, uNight) * (0.75 + 0.25 * sin(uTime * (1.1 + ph * 2.0) + ph * 40.0));
+  // W05: aviation red (0xff3020: masts, towers) flashes like an obstruction light instead of breathing
+  float avi = step(0.9, vCol.r) * step(vCol.g, 0.04) * step(vCol.b, 0.03);
+  float flash = smoothstep(0.3, 0.06, fract(uTime * 0.7 + ph * 3.0));
+  vA *= mix(1.0, 0.06 + 1.5 * flash, avi);
   c.xy += position.xy * size * k;
   gl_Position = projectionMatrix * c;
   if (vA < 0.003) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
