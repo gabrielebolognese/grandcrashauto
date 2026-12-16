@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { EventBus } from './EventBus';
 import type { GameEvents } from './events';
+import type { ColliderStreamer } from './ColliderStreamer';
 
 // ASK-T8-mxpxvlfy: Rapier getters without a target allocate a Vector3 / Quaternion per call
 const _bt: RAPIER.Vector = { x: 0, y: 0, z: 0 };
@@ -117,6 +118,8 @@ export class Physics {
     this.eventQueue = new RAPIER.EventQueue(true);
   }
 
+  /** Z05: static collider streaming (ctx.colliders; set by its constructor): modules without ctx reach it here. */
+  streamer: ColliderStreamer | null = null;
   /** Z05: told the ms of every world.step() (the physics budget's death-spiral guard). */
   stepTimer: ((ms: number) => void) | null = null;
 

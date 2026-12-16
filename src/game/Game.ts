@@ -6,6 +6,7 @@ import type { GameEvents, GameState } from '../core/events';
 import { Input } from '../core/Input';
 import { Physics } from '../core/Physics';
 import { PhysicsBudget } from '../core/PhysicsBudget';
+import { ColliderStreamer } from '../core/ColliderStreamer';
 import { Perf } from '../core/Perf';
 import { Tasks } from '../core/Tasks';
 import { compileTarget, installPrewarmBridges, showWarmGroup } from '../core/warm';
@@ -130,8 +131,10 @@ export class Game implements GameActions {
     const tasks = new Tasks(perf); // Z02: frame-budgeted job queue
     // Z05: constructed before every system: its 'explosion' handler (thaw frozen bodies) runs before theirs push them
     const physicsBudget = new PhysicsBudget(physics, engine, quality, events, perf);
-    const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {}, perf, tasks, physicsBudget } as unknown as GameContext;
+    const colliders = new ColliderStreamer(physics, origin, tasks, events); // Z05: static colliders stream with distance
+    const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {}, perf, tasks, physicsBudget, colliders } as unknown as GameContext;
     this.ctx = ctx;
+    physicsBudget.ctx = ctx; // Z05: the graveyard's colliders (ctx.colliders) + off-frame shader compiles
     tasks.covered = () => !!ctx.ui?.fadeCovered;
     perf.coveredFn = () => !!ctx.ui?.fadeFull; // Z02-b: stalls under the full fade are flagged (invisible)
     // Z02: what a constructor subscribes to is timed under that system (perf.owner = its name while it runs)
@@ -570,6 +573,7 @@ export class Game implements GameActions {
     ctx.highways.setFocus?.(this.focus);
     ctx.env.setShadowFocus(this.focus);
     ctx.physicsBudget.setFocus(this.focus, realDt); // Z05: sleep / freeze / thaw distances
+    ctx.colliders.update(this.focus, realDt); // Z05: static colliders within 450 m exist, beyond 650 m go
     if (timed) perf.leave(); // streaming focus + floating-origin shift (its listeners: their own owners)
 
     const agent = ctx.agent;

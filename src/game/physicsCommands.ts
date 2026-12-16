@@ -33,7 +33,8 @@ export function installPhysicsCommands(ctx: GameContext): void {
   );
   registerAgentState('physics', (c) => {
     const s = c.physicsBudget.stats;
-    return { active: s.active, cap: s.cap, asleep: s.asleep, frozen: s.frozen, total: s.total, stepMs: Math.round(s.stepP95 * 100) / 100, guard: s.guardSubSteps };
+    const st = c.colliders.stats;
+    return { active: s.active, cap: s.cap, asleep: s.asleep, frozen: s.frozen, total: s.total, stepMs: Math.round(s.stepP95 * 100) / 100, guard: s.guardSubSteps, graves: s.graves, gravePieces: s.gravePieces, streamed: st.live, streamedOf: st.entries };
   });
   registerGodItem({
     id: 'core.cleanup', tab: 'world', section: 'Physics', label: 'Clean up world', icon: '🧹', feature: 'core', kind: 'button',

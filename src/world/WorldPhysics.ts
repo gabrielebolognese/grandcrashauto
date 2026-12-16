@@ -16,6 +16,7 @@ import type { HighwayBuild } from './render/HighwayMesh';
 export class WorldPhysics {
   body!: RAPIER.RigidBody;
   count = 0;
+  private streamed: number[] = []; // T1 hook (Z05): streamed building entries (ctx.colliders ids)
 
   constructor(private physics: Physics) {}
 
@@ -88,7 +89,13 @@ export class WorldPhysics {
     // buildings
     for (const b of layout.data.buildings) {
       const q = { x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) };
-      add(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.y + b.h / 2, b.z).setRotation(q), 'building', b.style === 1 ? 'glass' : 'concrete', b.id);
+      // T1 hook (Z05): building colliders stream with distance (exist within 450 m of the player, gone beyond 650 m;
+      // body-local on the fixed city body, so a rebuild lands where the origin shift moved the body)
+      const bx = b.x, by = b.y, bz = b.z, bw = b.w, bh = b.h, bd = b.d, id = b.id, mat = b.style === 1 ? 'glass' : 'concrete';
+      const mk = (): RAPIER.Collider[] => [add(RAPIER.ColliderDesc.cuboid(bw / 2, bh / 2, bd / 2).setTranslation(bx, by + bh / 2, bz).setRotation(q), 'building', mat, id)];
+      const r = Math.sqrt(bw * bw + bd * bd) / 2;
+      if (physics.streamer) this.streamed.push(physics.streamer.addStaticLocal('world', { minX: bx - r, minY: by, minZ: bz - r, maxX: bx + r, maxY: by + bh, maxZ: bz + r }, mk));
+      else mk();
     }
     // solids
     const solids = layout.airport ? layout.solids.concat(layout.airport.solids) : layout.solids;
@@ -121,6 +128,8 @@ export class WorldPhysics {
   }
 
   dispose(): void {
+    for (const id of this.streamed) this.physics.streamer?.remove(id); // T1 hook (Z05)
+    this.streamed.length = 0;
     this.physics.removeBody(this.body);
   }
 }

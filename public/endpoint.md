@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 523 · 2026-12-16
+Endpoint version: 524 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6946,9 +6946,17 @@ Filmable scene (the convoy that stays):
 `weather clear; time 17; teleport highway; spawn fleet.random x30 ahead 120; wait 1; spawn explosives.barrel x20 ahead 120; wait 2; blast medium ahead 120; wait 25; bodies`
 then fly a lap and come back: the wrecks are still on the road (`bodies` shows them frozen). End with `cleanup`.
 
+**The wreck graveyard:** wrecks of features that support it turn into instanced static rubble when they settle away
+from you (up to 600 / 1,500 / 3,000 pieces by quality, the oldest go first): solid, cheap, there for the whole
+session. A blast of radius 30 m or more (`blast huge`, a nuke, a big airstrike) next to the graveyard throws its
+wrecks into the air again; they settle and stay where they land. `bodies` lists the graveyard (wrecks, pieces, draw
+pools) and how many city buildings currently have collision near you (static colliders stream with distance).
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v524 · 2026-12-16:** Settled wrecks can now become instanced static rubble that stays for the whole session (a 30 m+ blast throws them into the air again), and city building collisions stream with distance. Type 'bodies' to see awake / frozen / graveyard counts; 'cleanup' or god menu World > Physics > Clean up world clears it.
 
 - **v523 · 2026-12-16:** In the character editor (Tab → Become → My characters) the Aura tab now wraps your character in its aura colour live; Randomize ends in a cheer and Save gets a wave.
 

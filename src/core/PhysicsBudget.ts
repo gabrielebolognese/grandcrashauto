@@ -1,7 +1,9 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
 import { CONFIG } from '../config';
+import type { GameContext } from '../game/contracts';
 import type { Engine } from './Engine';
+import { Graveyard, type BuryOptions } from './Graveyard';
 import type { EventBus } from './EventBus';
 import type { GameEvents } from './events';
 import type { Perf } from './Perf';
@@ -44,8 +46,11 @@ export interface TrackOptions {
   /** The budget removes this body (cleanup / over maxBodies): drop your references and visuals. The body (and its
    * colliders) is removed right after, unless you removed it yourself. Without it a body is never removed. */
   onRemove?(body: RAPIER.RigidBody): void;
-  /** The visual: shrinks out over 0.5 s before onRemove (over maxBodies). */
+  /** The visual: shrinks out over 0.5 s before onRemove (over maxBodies), or is buried (see `bury`). */
   mesh?: THREE.Object3D;
+  /** With mesh + onRemove: when it settles (the freeze) or goes over maxBodies, `mesh` becomes instanced static
+   * rubble in the graveyard (stays for the session, 1 draw call per kind) and the body is removed (onRemove). */
+  bury?: boolean | BuryOptions;
 }
 
 export interface PhysicsBudgetStats {
@@ -74,6 +79,11 @@ export interface PhysicsBudgetStats {
   ccd: number;
   /** ms of the last pass (bookkeeping cost). */
   passMs: number;
+  /** Graveyard: buried wrecks, their instanced pieces, pools (= draw calls), graves flying again. */
+  graves: number;
+  gravePieces: number;
+  gravePools: number;
+  graveLifted: number;
 }
 
 type GBody = RAPIER.RigidBody & { __gf?: number };
@@ -151,8 +161,10 @@ function installBodyHooks(): void {
 export class PhysicsBudget {
   readonly stats: PhysicsBudgetStats = {
     active: 0, total: 0, frozen: 0, asleep: 0, byOwner: {}, stepMs: 0, stepP95: 0, cap: 0, maxBodies: 0, guardSubSteps: 0,
-    slept: 0, froze: 0, thawed: 0, removed: 0, ccd: 0, passMs: 0,
+    slept: 0, froze: 0, thawed: 0, removed: 0, ccd: 0, passMs: 0, graves: 0, gravePieces: 0, gravePools: 0, graveLifted: 0,
   };
+  /** The wreck graveyard (instanced static rubble): see core/Graveyard.ts. */
+  readonly graveyardStore: Graveyard;
 
   // ── per slot (arena index) ──
   private cap = 0;
@@ -210,9 +222,23 @@ export class PhysicsBudget {
     private perf: Perf,
   ) {
     this.grow(1024);
-    events.on('originShift', ({ delta }) => this.shift(delta.x, delta.z));
-    events.on('explosion', ({ position, radius }) => this.thawNear(position.x, position.y, position.z, Math.max(4, radius * 1.3 + 3), Infinity));
+    this.graveyardStore = new Graveyard(physics, engine.scene, () => this.graveyard, (body, group, bury, onRemove) =>
+      this.track(body, { owner: 'graveyard', priority: 1, mesh: group, bury, onRemove }),
+    );
+    events.on('originShift', ({ delta }) => {
+      this.shift(delta.x, delta.z);
+      this.graveyardStore.shift(delta.x, delta.z);
+    });
+    events.on('explosion', ({ position, radius }) => {
+      this.thawNear(position.x, position.y, position.z, Math.max(4, radius * 1.3 + 3), Infinity);
+      this.graveyardStore.blast(position, radius); // ≥ 30 m: buried wrecks fly again
+    });
     events.on('qualityChanged', () => this.applySolver());
+  }
+
+  /** Game: the context (graveyard colliders through ctx.colliders, off-frame shader compiles). */
+  set ctx(ctx: GameContext) {
+    this.graveyardStore.ctx = ctx;
   }
 
   /** After physics.init(): wraps the world's body creation / removal and RigidBody's prototype (once). */
@@ -301,6 +327,16 @@ export class PhysicsBudget {
     this.opts.delete(i);
   }
 
+  /**
+   * The wreck graveyard: copy `object`'s visible meshes into instanced static rubble (+ one static box collider)
+   * that stays for the session; then drop `object` (don't dispose shared geometries / materials). Returns pieces.
+   */
+  bury(object: THREE.Object3D, o?: BuryOptions): number {
+    const n = this.graveyardStore.bury(object, o);
+    this.graveStats();
+    return n;
+  }
+
   /** Is this body frozen by the budget right now? */
   isFrozen(body: RAPIER.RigidBody): boolean {
     return (body as GBody)?.__gf === 1;
@@ -331,8 +367,10 @@ export class PhysicsBudget {
   cleanup(owner?: string, events?: EventBus<GameEvents>): number {
     const oid = owner ? this.ownerIds.get(owner) : undefined;
     if (owner && oid === undefined) {
+      const n = this.graveyardStore.clear(owner);
+      this.graveStats();
       events?.emit('physicsBudget.cleanup', { owner });
-      return 0;
+      return n;
     }
     let removed = 0;
     for (let k = this.n - 1; k >= 0; k--) {
@@ -345,6 +383,8 @@ export class PhysicsBudget {
     }
     for (const f of this.fading) if (this.st[f.i] === S_FADING) this.finishFade(f);
     this.fading.length = 0;
+    removed += this.graveyardStore.clear(owner);
+    this.graveStats();
     events?.emit('physicsBudget.cleanup', { owner: owner ?? null });
     return removed;
   }
@@ -379,10 +419,13 @@ export class PhysicsBudget {
     const w = this.world;
     const all = w ? w.bodies.len() : 0;
     const cols = w ? w.colliders.len() : 0;
+    const st = this.physics.streamer?.stats;
     return (
       `physics: ${s.active} awake (cap ${s.cap}) · ${s.asleep} asleep · ${s.frozen} frozen · ${s.total} tracked (max ${s.maxBodies}) · ${all} bodies / ${cols} colliders in Rapier\n` +
       `step ${s.stepMs.toFixed(2)} ms (p95 ${s.stepP95.toFixed(2)})${s.guardSubSteps ? ` · GUARD: ${s.guardSubSteps} sub-steps/frame` : ''} · solver ${this.solverIters} it · ccd ${s.ccd} · pass ${s.passMs.toFixed(3)} ms\n` +
       `lifetime: slept ${s.slept} · froze ${s.froze} · thawed ${s.thawed} · removed ${s.removed}\n` +
+      `graveyard: ${s.graves} wrecks · ${s.gravePieces} pieces (cap ${this.graveyard}) · ${s.gravePools} draw pools${s.graveLifted ? ` · ${s.graveLifted} flying again` : ''}\n` +
+      (st ? `streamed static colliders: ${st.live} / ${st.entries} entries live (${st.colliders} colliders) · built ${st.created} · removed ${st.removed}${st.pending ? ` · ${st.pending} pending` : ''}\n` : '') +
       `by owner: ${owners || 'none'}`
     );
   }
@@ -537,6 +580,7 @@ export class PhysicsBudget {
   private readonly onStep = (dt: number): void => {
     this.simT += dt;
     if (this.fading.length) this.updateFades(dt);
+    this.graveyardStore.sync();
     if (++this.stepN < Math.max(1, CONFIG.physics.budget.passSteps)) return;
     this.stepN = 0;
     const t0 = performance.now();
@@ -694,6 +738,17 @@ export class PhysicsBudget {
           continue;
         }
         const o = this.opts.get(i);
+        if (o?.bury && o.mesh && o.onRemove) {
+          // the graveyard: the visual becomes instanced static rubble, the body goes
+          this.graveyardStore.bury(o.mesh, this.buryOpts(o, i));
+          oc[this.own[i]]--;
+          this.removeNow(i);
+          k--;
+          total--;
+          asleep--;
+          froze++;
+          continue;
+        }
         if (o?.onFreeze) {
           const r = o.onFreeze(b);
           if (r === false) {
@@ -752,7 +807,9 @@ export class PhysicsBudget {
       if (oc[o] > 0 || by[name] !== undefined) by[name] = oc[o];
     }
 
-    // 4 · over maxBodies: the oldest removable bodies shrink out
+    this.graveStats();
+
+    // 4 · over maxBodies: the oldest removable bodies shrink out (or are buried)
     if (on && total - this.fading.length > s.maxBodies) this.removeOldest(total - this.fading.length - s.maxBodies);
 
     // 5 · death-spiral guard
@@ -854,6 +911,11 @@ export class PhysicsBudget {
   private startFade(i: number): void {
     const o = this.opts.get(i);
     const mesh = o?.mesh ?? null;
+    if (o?.bury && mesh) {
+      this.graveyardStore.bury(mesh, this.buryOpts(o, i));
+      this.removeNow(i);
+      return;
+    }
     if (this.st[i] === S_FROZEN) this.stats.frozen--;
     this.st[i] = S_FADING;
     this.fading.push({ i, h: this.hnd[i], t: 0, mesh, sx: mesh?.scale.x ?? 1, sy: mesh?.scale.y ?? 1, sz: mesh?.scale.z ?? 1 });
@@ -881,6 +943,19 @@ export class PhysicsBudget {
     if (this.st[f.i] !== S_FADING || this.hnd[f.i] !== f.h) return;
     f.mesh?.scale.set(f.sx, f.sy, f.sz); // the owner may pool it
     this.removeNow(f.i);
+  }
+
+  private buryOpts(o: TrackOptions, i: number): BuryOptions {
+    return typeof o.bury === 'object' ? { owner: o.bury.owner ?? this.ownerNames[this.own[i]], collider: o.bury.collider, dispose: o.bury.dispose } : { owner: this.ownerNames[this.own[i]] };
+  }
+
+  private graveStats(): void {
+    const g = this.graveyardStore.stats;
+    const s = this.stats;
+    s.graves = g.graves;
+    s.gravePieces = g.pieces;
+    s.gravePools = g.pools;
+    s.graveLifted = g.lifted;
   }
 
   /** onRemove, then the body goes (unless the owner removed it). */

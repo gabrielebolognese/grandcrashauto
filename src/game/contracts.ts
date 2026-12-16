@@ -5,6 +5,7 @@ import type { Origin } from '../core/Origin';
 import type { Perf } from '../core/Perf';
 import type { Tasks } from '../core/Tasks';
 import type { PhysicsBudget } from '../core/PhysicsBudget';
+import type { ColliderStreamer } from '../core/ColliderStreamer';
 import type { EventBus } from '../core/EventBus';
 import type { GameEvents, GameState } from '../core/events';
 import type { Input } from '../core/Input';
@@ -101,6 +102,8 @@ export interface GameContext {
   /** Part 4 (Z05): every dynamic body tracked (owner, priority), over-cap sleeping, freezing of settled bodies, the
    * death-spiral guard, stats; track(body, { owner, priority, onFreeze, onRemove, mesh }) / untrack / cleanup. */
   physicsBudget: PhysicsBudget;
+  /** Part 4 (Z05): static colliders by ABSOLUTE aabb that exist only near the focus: addStatic(owner, aabb, build). */
+  colliders: ColliderStreamer;
   /** Part 4 (Z09, T1): fast teleport streaming. Optional until Z09 lands; G02 teleports / the god menu / the map call it. */
   streaming?: IStreaming;
 }

@@ -183,6 +183,20 @@ conventions, ownership and how to verify your work.
 - **Control** `ctx.control.active / become(id) / handoff() / place(h)`; core playables `car`, `foot`, `plane.<type>`.
   Become order: `prev.exit()` → `game.setMode(next.mode)` → `next.enter(handoff)`; your Playable's `enter` must not
   call setMode. In non-car/plane modes Game routes explode / reset / interact / streaming focus to `ctx.control.active`.
+- **Physics budget (Z05)** `ctx.physicsBudget`: EVERY dynamic body is tracked automatically (owner = the system /
+  feature running when it was created). Over `quality.current.maxActiveBodies` the farthest / least important sleep;
+  settled bodies (asleep 4 s, > 60 m from the player) FREEZE (Fixed inside Rapier, invisible to you: isSleeping() =
+  true, isDynamic() = true, and any write: setTranslation / setLinvel / applyImpulse / addForce / wakeUp / setEnabled /
+  setBodyType / a joint, thaws it first). Big piece counts: `track(body, { owner, priority, mesh, bury: true,
+  onRemove })` → when it settles far away the mesh becomes instanced static rubble for the session (the graveyard)
+  and the body goes (onRemove: drop refs, remove the mesh, don't dispose shared geometry / materials); or
+  `physicsBudget.bury(object, { owner })` yourself. Clear your own wreck lists on the `'physicsBudget.cleanup'` event
+  (`cleanup` command, god menu "Clean up world"). Caps for owners: `debrisBodies`, `ragdolls`, `graveyard`.
+  `thawNear(x, y, z, r)` before ONLY_DYNAMIC queries (frozen bodies are Fixed in WASM).
+- **Collider streaming (Z05)** `ctx.colliders.addStatic(owner, absAabb, build)`: static colliders that exist only
+  within 450 m of the player (gone beyond 650 m, built through ctx.tasks, a blast builds its radius first, a
+  disabled collider is rebuilt disabled). Handles change on rebuild: never keep a streamed collider without
+  `world.colliders.contains(c.handle)`. `addStaticLocal` takes a LOCAL aabb.
 - **Time** `ctx.game.holdTimeScale(owner, scale | null)`: effective = min(holds) × explosion dip. Never write
   `engine.timeScale` directly.
 - **Hitch-free (Z02)** — first-time work is THE hitch source (shader compiles 20–200 ms, big merges, collider batches):
