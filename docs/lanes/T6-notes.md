@@ -360,6 +360,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     crater ahead 120 r 40 molten fire` (terrain cut + molten floor + rubble), `weather rain; crater fill 0.8` (ponds).
     Asked T8: H01 landings could call `ctx.craters.add` (kind 'impact' is not auto-cratered).
 
+- **S04 showrooms** (landed v484 + v491) `src/features/showrooms/` → `ctx.showrooms` (IShowrooms in `types.ts`: addSite /
+  removeSite / sites / nearest / driveOut / command; events `showrooms.smash|sign|paint|open|wall`; `ctx.carInteract`
+  = the car-mode F claim, asked by a marked T6 hook in `src/game/Game.ts` handleTriggers before board / flip).
+  - `lot.ts pickShowroomLot(data)` (pure, deterministic): the lot ≥ 20 × 16 nearest `CityData.garage` = the HUB garage
+    building itself (35 × 35, yaw π/2, glass facing the spawn at x 228). D02's `cityset.ts` skips that lot; Sites hides
+    its instances (`world.setBuildingHidden`) and disables its lot collider. Hall clamp 22–40 × 18–30 m, H 9.
+  - `Showroom.ts` (one site, hall frame: origin = front-centre, glass at z 0 facing +Z): merged shell with `aPart`
+    (per-site `shellMaterials(hideU)` + depth twin from `geometry.ts`: discard hidden parts, vColor > 1 glows), pane
+    InstancedMesh + one cuboid collider per pane (D01 'glass' handle, parts = panes), platform InstancedMesh (+ cylinder
+    colliders), booth roller doors InstancedMesh, canvas-texture neon sign (D01 'misc/neon' handle → flicker → own
+    dynamic body). Shell D01 handle (kind building, parts roof/back/side/doorside/mezz/booth = aPart − 1, hp
+    `SHOWROOM.partHp`): `breakPart` hides + colliders off + D01 debris + dust; support rule dooms the roof (back + a
+    side, or both sides) → slabs + 'crush' 0.55 s later + all panes + sign + slow-mo. `restore()` on D01 onRestore.
+  - Glass smash = PREDICTIVE (`Sites.glassCheck`): a body heading through the front plane faster than `breakSpeed`
+    breaks the panes over its width + (|vz| − 4) × 0.16 m each side just before contact; slower = panes stay solid.
+    Checked for the player (control.handoff, any mode) and awake display cars.
+  - Display cars: fleet spawns `pinned`, `ai parked`, streamed in < 450 m / out > 700 m, one per frame; turntables
+    rotate any car still on its platform while its body sleeps / is fixed (`setTranslation/Rotation(…, false)`).
+  - Garage (`src/ui/garage`): `Garage.openShowroom({name, site})` (pendingTab → Showroom tab), `fleetSel` /
+    `mountSel`, `FleetPreview.ts` (fleet.createPreview dressed as a CarVisual), `GarageUI.pageShowroom` (filters, hero +
+    fleet cards, colour, size ×0.5–×4, Weapons presets). drive / back with a showroom → `showrooms.driveOut` (hero:
+    spawn at the exit pose + 15 km/h; fleet: `setNextBecome` + `becomeNow` + `control.place` at the pose, because the
+    car's handoff state is stale right after spawn; mounts preset applied 2 frames later, after V08 attached).
+  - Follow-ups: S05 towns must call `addSite` (asked T5); fleet paint FINISH (no free per-instance channel in
+    FleetMaterial: aState is full); D02-proper fracture of the shell (own part system instead: a hollow hall would
+    fill with D02 core chunks). NEVER SEEN IN A BROWSER beyond the boot smoke (no errors): first look
+    `showroom go nearest; wait 1; showroom smash`, `showroom collapse`, `showroom open; showroom pick bus color #ff7a6b; showroom drive`.
+
 - **V04 heavy machines** (landed v374 → v390+) `src/features/heavy/` → `ctx.features.heavy` (IHeavy in `types.ts`; new
   player mode `machine` by PlayerModes augmentation; events `heavy.fire|penetrate|plough|crush|quake`).
   - Machines are V01 defs (`defs.ts`, all `hidden`: their Spawn / Become entries are `heavy.*`, not `fleet.*`) with
