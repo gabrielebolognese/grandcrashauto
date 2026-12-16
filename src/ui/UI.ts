@@ -6,7 +6,7 @@ import type { GameState } from '../core/events';
 import type { InputDevice } from '../core/Input';
 import { isMobileDevice } from '../core/Quality';
 import { toggleFullscreen } from '../game/Game';
-import type { GameContext, HudButtonHandle, HudButtonSpec, HudSlot, IUI } from '../game/contracts';
+import type { GameContext, HudButtonHandle, HudButtonSpec, HudSlot, IUI, PlayerMode } from '../game/contracts';
 import { DebugPanel } from './debug/DebugPanel';
 import { h, isTouchPrimary } from './dom';
 import { installGestureGuards } from './gestures';
@@ -84,6 +84,7 @@ export class UI implements IUI, UIHost {
   private moving = false;
   private pedaling = false;
   private planeMode: boolean | null = null;
+  private noStick = new Set<string>();
 
   constructor(readonly ctx: GameContext) {
     this.device = isTouchPrimary() || this.isMobile ? 'touch' : 'keyboard';
@@ -99,6 +100,12 @@ export class UI implements IUI, UIHost {
   /** Every feature button (registry dump / debug panel). */
   hudButtons(): readonly { id: string; slot: string; modes: readonly string[] | 'all'; shown: boolean }[] {
     return this.slots.list();
+  }
+
+  /** U01: modes that bring their own touch controls (no core move stick / look surface). */
+  setMoveStick(mode: PlayerMode, on: boolean): void {
+    if (on) this.noStick.delete(mode);
+    else this.noStick.add(mode);
   }
 
   slotRect(slot: HudSlot): DOMRect | null {
@@ -479,10 +486,13 @@ export class UI implements IUI, UIHost {
     this.touch.setVisible(car && touch);
     // the replay bar lives in the flight HUD: up during any replay (one started from the control room in the car too)
     this.flightHud.setVisible(plane || (driving && !!this.ctx.replay?.active));
-    const walking = (plane || (driving && this.ctx.game.mode === 'foot')) && !!this.ctx.walker?.active; // part 4: become foot
+    const mode = this.ctx.game.mode;
+    const walking = (plane || (driving && mode === 'foot')) && !!this.ctx.walker?.active; // part 4: become foot
+    // U01: hero / truck / ship… without their own controls get the walk layer's move stick + look surface
+    const generic = driving && mode !== 'car' && mode !== 'plane' && mode !== 'foot' && !this.noStick.has(mode);
     const replay = !!this.ctx.replay?.active;
     this.flightCtl.setVisible(plane && touch && !planes?.crashed && !planes?.inCockpitSequence && !walking && !replay);
-    this.walkCtl.setVisible(walking && !replay);
+    this.walkCtl.setVisible((walking || generic) && !replay);
     this.root.classList.toggle('replaying', replay);
     this.stunts.setVisible(car);
   }

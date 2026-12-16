@@ -705,6 +705,12 @@ export interface IUI extends GameSystem {
    * intersecting mode set is a boot error (debug overlay) and is not shown.
    */
   addButton(spec: HudButtonSpec): HudButtonHandle;
+  /**
+   * U01: every mode except car / plane / foot gets core's left-thumb move stick (touch) + drag-to-look surface
+   * (writes input.touch.moveX/moveY/run and look). A mode with its own touch controls (editor, a custom vehicle UI)
+   * turns it off: `ctx.ui.setMoveStick?.('editor', false)`.
+   */
+  setMoveStick?(mode: PlayerMode, on: boolean): void;
 }
 
 /**

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 76 · 2026-12-16
+Endpoint version: 77 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1369,6 +1369,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v77 · 2026-12-16:** Phone: every mode without its own controls (hero, trucks, ships as they arrive) now gets the walk stick on the left and drag-anywhere-to-look, like on foot. Lanes: actions can be gated with when(), slot buttons can share a spot by visibility.
 
 - **v76 · 2026-12-16:** Lane notes only: no gameplay change.
 

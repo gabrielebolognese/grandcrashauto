@@ -36,6 +36,9 @@ export class WalkControls {
   private cy = 0;
   private holdGrab = false;
   private holdJump = false;
+  /** U01: shown for a part-4 mode (stick + look only); the walker's own buttons are hidden once. */
+  private borrowed = false;
+  private walkerEls: HTMLElement[] = [];
 
   constructor(private host: UIHost) {
     const { ctx } = host;
@@ -54,6 +57,7 @@ export class WalkControls {
     this.btnFly = btn('✈ FLY AGAIN', 'wk-fly', '');
     this.btnCar = btn('🚗 CAR', 'wk-car', '');
     this.hint = h('div', { class: 'wk-hint', text: 'WASD walk · Shift run · Space jump · hold E grab a seat · Q window seat · C view · F pilot · click to look' });
+    this.walkerEls = [this.hint, this.btnGrab, this.btnWindow, this.btnJump, this.btnView, this.btnPilot, this.btnOut, this.btnFly, this.btnCar];
     this.el = h(
       'div',
       { class: 'walk-layer', 'aria-hidden': 'true' },
@@ -206,6 +210,16 @@ export class WalkControls {
     t.jump = this.holdJump;
     const touch = this.host.touchMode();
     this.el.classList.toggle('touch', touch);
+    if (!w.active) {
+      // U01: a part-4 mode (hero, truck, ship…) borrowing the move stick + look surface: no walker buttons
+      setVisible(this.zone, touch);
+      if (!this.borrowed) {
+        this.borrowed = true;
+        for (const b of this.walkerEls) setVisible(b, false);
+      }
+      return;
+    }
+    this.borrowed = false;
     const cabin = w.mode === 'cabin';
     const ground = w.mode === 'ground';
     setVisible(this.zone, touch);

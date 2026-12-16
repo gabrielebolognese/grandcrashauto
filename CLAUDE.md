@@ -144,10 +144,15 @@ conventions, ownership and how to verify your work.
   (consumes; unconsumed presses expire after 0.35 s) · `released()` (read `heldFor()` first) · `held()` · `heldFor()` ·
   `tap()` · `setHeld()`. Non-`ui` actions don't fire while input is blocked (menus, `ctx.game.blockInput(owner, on)`).
   A key / pad button already bound in an intersecting mode (incl. core keys, see `BUILTIN` in Input.ts) = boot error.
-  Pad buttons are logical (`src/core/padMap.ts`). Modes other than car/plane get the generic block in `input.state`:
-  `moveX/moveY`, `lookX/lookY`, `up`, `down`, `boost` (+ `run`, `jump`). New modes: augment `PlayerModes`.
+  Pad buttons are logical (`src/core/padMap.ts`, U01 grammar table there). Modes other than car/plane get the generic
+  block in `input.state`: `moveX/moveY`, `lookX/lookY`, `up`, `down`, `boost` (+ `run`, `jump`). New modes: augment
+  `PlayerModes`. A live action OWNS its pad buttons (the core meaning is off): gate context actions with
+  `when: () => …` (only while armed / while the vehicle has that special), or you steal D-pad ← / → from barrel rolls.
 - **HUD** `ctx.ui.addButton({ id, slot, label, icon, modes, action | onPress | onHold, … })`: slots `r1..r6 fire alt
-  weapon god map` are one per mode, `chip` (4) / `context` (1) are priority queues. Never `backdrop-filter` over the canvas.
+  weapon god map` show one button at a time (two buttons may share one only if they have `visible()`; the higher
+  `priority` wins while both are up, core's mode buttons are -1), `chip` (4, inside the top bar) / `context` (1) are
+  priority queues. Every mode but car / plane / foot gets core's touch move stick + drag-to-look; a mode with its own
+  touch controls calls `ctx.ui.setMoveStick?.(mode, false)`. Never `backdrop-filter` over the canvas.
 - **Registries** (`src/game/registry.ts`): `registerPlayable` (Become) · `registerSpawnable` · `registerPlace`
   (ABSOLUTE coords) · `registerCodex` · `registerAgentCommand(name, handler, doc, { feature, aliases, override })` ·
   `registerAgentState` (gca.json().features; live in ?debug "Feature state" + `fstate`, keep readers cheap) ·
