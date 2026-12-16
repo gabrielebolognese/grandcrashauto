@@ -999,7 +999,14 @@ export class Weapons implements IWeapons {
         const tg = P.targets[i];
         if (kind === PK_HOMING && t > 0.15) {
           let tgt = tg && tg.alive() ? tg : null;
-          if (!tgt && pr.seek && (this.clock * 60 + i) % 15 < 1) tgt = P.targets[i] = this.seekTarget(i, pr.seek.cone, pr.seek.range);
+          tgt?.refresh?.();
+          // P03 heat-seekers: a target that leaves the seeker cone is lost (flares, an overshoot, a split plane)
+          if (tgt && pr.seek?.heat && t > 0.5) {
+            _v.set(tgt.pos.x - P.px[i], tgt.pos.y - P.py[i], tgt.pos.z - P.pz[i]);
+            const dd = _v.length();
+            if (dd > 1 && _v.dot(_d) / dd < Math.cos(pr.seek.cone)) tgt = P.targets[i] = null;
+          }
+          if (!tgt && pr.seek && (this.clock * 60 + i) % 15 < 1) tgt = P.targets[i] = this.seekTarget(i, pr.seek.cone, pr.seek.range, !!pr.seek.heat);
           if (tgt) {
             _p.set(P.px[i], P.py[i], P.pz[i]);
             const dist = _p.distanceTo(tgt.pos);
@@ -1248,8 +1255,12 @@ export class Weapons implements IWeapons {
     this.kill(i);
   }
 
-  /** The best seeker candidate for a homing projectile without a target (within cone / range of its nose). */
-  private seekTarget(i: number, cone: number, range: number): WeaponTarget | null {
+  /**
+   * The best seeker candidate for a homing projectile without a target (within cone / range of its nose). heat (P03
+   * heat-seekers): the hottest thing in the cone, heat × cos(angle): flares 1.4, burning wrecks / engine fires 1,
+   * afterburning jets 1, airliners 0.7 … a missed missile curves away into something nobody aimed at.
+   */
+  private seekTarget(i: number, cone: number, range: number, heat = false): WeaponTarget | null {
     const P = this.pool!;
     _p.set(P.px[i], P.py[i], P.pz[i]);
     _d.set(P.dx[i], P.dy[i], P.dz[i]);
@@ -1259,13 +1270,14 @@ export class Weapons implements IWeapons {
     let bs = -Infinity;
     const own = P.hosts[i]?.team === 'player';
     for (const t of list) {
-      if (t.kind === 'building' || !t.alive() || (own && t.key === 'player')) continue;
+      if ((!heat && t.kind === 'building') || !t.alive() || (own && (t.key === 'player' || t.key.startsWith('flare:player')))) continue;
+      if (heat && t.heat < 0.05) continue;
       _v.copy(t.pos).sub(_p);
       const d = _v.length();
       if (d < 1) continue;
       const c = _v.dot(_d) / d;
       if (c < cc) continue;
-      const s = c * 2 - d / range + t.heat * 0.5 - t.stealth;
+      const s = heat ? t.heat * c * (1 - t.stealth * 0.5) : c * 2 - d / range + t.heat * 0.5 - t.stealth;
       if (s > bs) {
         bs = s;
         best = t;

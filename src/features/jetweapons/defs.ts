@@ -33,7 +33,7 @@ export const JET_WEAPONS: WeaponDef[] = [
     alt: 'lock', mag: 4, reloadS: 6,
     projectile: {
       kind: 'homing', speed: 850, boostS: 0.6, life: 14, model: 'missile', trail: 'ribbon',
-      seek: { cone: 30 * DEG, range: 3000, turnRate: 1.1, terminal: 60, fuse: 9 },
+      seek: { cone: 30 * DEG, range: 3000, turnRate: 1.1, terminal: 60, fuse: 9, heat: true },
     },
     hit: { kind: 'explosion', radius: 9, impulse: 12000, fx: 'big', dp: 160, warhead: 'medium' },
     lock: { range: 8000, cone: 2.5 * DEG, time: 1, kinds: ['plane', 'heli', 'ship'] },

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 208 · 2026-12-16
+Endpoint version: 209 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1857,6 +1857,14 @@ box (red far · amber in range · **green** = under 1,200 m with the pip on the 
 targets off screen, a heat arc around the cross. With the pip inside 2.5° of the cross the cannon fires **at the pip**
 (aim assist), so lining up the pip = hits. The heat-seeker shows its 2.5° seeker circle and a diamond on what it hears.
 
+**Heat-seekers and flares**: a heat-seeker sees 30° around its nose; a target that leaves that cone (flares, an
+overshoot) is lost and it **re-acquires the hottest thing in its cone** (heat × cos angle: flares 1.4, burning wrecks and
+engine fires 1, afterburning jets 1, fighters 0.85, airliners 0.7) — missed missiles curve away into something nobody
+aimed at; nothing in the cone = unguided, it blows up at the end of its life. **Flares** (H · pad D-pad → · phone
+FLARES; 1.5 s cooldown, infinite): 6 burning decoys fan out behind you (3 per side), burn 4 s, decoy for 3 s: every
+hostile heat-seeker within 2 km chasing you diverts with probability 0.75 per burst. **Hold 1 s = ANGEL WINGS**: 24
+flares in two curling arcs (the air-show display; it decoys too). A heat-seeker homing on you raises "MISSILE INBOUND".
+
 **Part damage** (`planedamage`, also what lightning, punches and every weapon use): part HP = 100 × part (engine 1 ·
 wing tip 1.2 · mid wing 2 · wing root 3.5 · fin / tailplane 1.5 · tail cone 2 · fuselage 4 · cockpit 2.5) × size
 (prop 0.4 · bizjet 0.7 · jets 0.8 · airliner 1 · jumbo 1.4). Engine ≥ 35 % → **fire** (your plane: the same flow as
@@ -1873,9 +1881,15 @@ camera = a slow-motion beat and a callout ("✂ LEFT WINGTIP OFF", "💥 SPLASH 
 | `weapon cannon` · `weapon aam` · `weapon rockets` · `weapon bomb` | pick a jet weapon (`cannon` = this jet's own gun; prefixes and `missile`, `rockets`, `cluster`, `guided` work) |
 | `trigger 2` · `trigger alt 1.2` then `trigger tap` | hold the cannon 2 s · lock a heat-seeker, then launch |
 | `planedamage engine2 40` · `planedamage wingL3 100%` · `planedamage list` | damage one part of the plane you fly (amount = points, or `%` of the part's HP; `damage engine2 40` works too). Jumbo engine HP 140, airliner 100, jets 80 |
-| `jetweapons info` | gunsight state: target, range, pip on the cross, heat |
+| `flares` · `flares wings` | a flare burst · ANGEL WINGS (any plane you fly; ignores the cooldown) |
+| `jetweapons incoming [n] [m]` | film helper: n (1–4) heat-seekers fired at you from m metres behind (default 1800) — then `flares` |
+| `jetweapons info` | gunsight state: target, range, pip on the cross, heat, live flares, missiles inbound |
 
-`gca.json().features.jetweapons` = `{ jet, target: { label, skyId, range, inRange, pipOnCross } | null, assist, heat }`.
+`gca.json().features.jetweapons` = `{ jet, target: { label, skyId, range, inRange, pipOnCross } | null, assist, heat, flares, flaresReady, inbound }`.
+
+**Filmable scene — the decoy:** `jetweapons setup viper; wait 2; jetweapons incoming 2 1500; wait 1.5; flares; wait 0.4;
+flares wings` → two smoke ribbons close in from behind, the flares fan out like burning wings and both missiles curl
+away after them.
 
 **Filmable scene — the gun kill:** `jetweapons setup hammerhead; wait 1; weapon cannon; aim #<the airliner's id>;
 trigger 3; wait 2; trigger 3` → golden-red tracers stream into the airliner, sparks and panels walk across the wing,
@@ -3090,6 +3104,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v209 · 2026-12-16:** Jets fire heat-seekers that growl, lock with a steady tone and curl after the target, then hunt the hottest thing in view when they lose it. Press H (pad D-pad right, phone FLARES) for flares that decoy missiles; hold H 1 s for ANGEL WINGS, 24 flares in two burning arcs (try 'jetweapons incoming 2' then 'flares').
 
 - **v208 · 2026-12-16:** Press Y (pad View+Y, phone: long-press ☰) for the Become quick list: 8 tiles + height chips while the world slows to bullet time. Swap into a Viper off a jump (lifted to 200 m at cruise), a car from 3 km (it falls), car.coupe/muscle/hatch/suv; a car you leave at speed rolls on, and WATCH IT follows one you left mid-air.
 

@@ -89,10 +89,15 @@ registerAgentCommand(
     const k = args[0] ?? 'info';
     if (k === 'setup' || k === 'try') return setup(ctx, JETS[args[1] ?? ''] ?? 'hammerhead');
     if (!sys) return 'error: jet weapons not ready';
+    if (k === 'incoming' || k === 'missile') {
+      const n = parseInt(args[1] ?? '1', 10);
+      const d = parseFloat(args[2] ?? '1800');
+      return sys.incoming(Number.isFinite(n) ? n : 1, Number.isFinite(d) ? Math.max(300, Math.min(6000, d)) : 1800);
+    }
     const i = sys.info();
     return JSON.stringify(i);
   },
-  'jetweapons setup [viper|hammerhead|wraith] — the Codex demo: a jet 600 m behind an airliner at 1,500 m + a second one 3 km ahead · jetweapons info — gunsight state (target, range, pip on the cross)',
+  'jetweapons setup [viper|hammerhead|wraith] — the Codex demo: a jet 600 m behind an airliner at 1,500 m + a second one 3 km ahead · jetweapons incoming [n] [m] — n heat-seekers (1–4) fired at you from m metres behind (default 1800): pop flares · jetweapons info — gunsight state (target, range, pip on the cross)',
   { feature: NAME, aliases: ['jw'] },
 );
 
@@ -101,6 +106,13 @@ registerAgentCommand(
   (args, _raw, ctx) => partDamageCommand(ctx, args),
   'planedamage <part> <amount>[%] [explosion|bullet|electric|fire|impact|beam] — damage one part of the plane you fly (also "damage <part> <amount>"): engine HP = 100 × size (airliner 100, jumbo 140, jets 80); engine ≥ 35 % fire, 100 % torn off; wings / tail / fuselage break at 100 % · planedamage list',
   { feature: NAME, aliases: ['hurt', 'pdamage'] },
+);
+
+registerAgentCommand(
+  'flares',
+  (args) => (sys ? sys.flaresCommand(args[0]) : 'error: jet weapons not ready'),
+  'flares [wings] — a flare burst (6 decoys fanned out behind you; hostile heat-seekers within 2 km divert with p 0.75) · flares wings = ANGEL WINGS: 24 flares in two curling arcs (any plane you fly)',
+  { feature: NAME },
 );
 
 registerAgentState(NAME, () => sys?.info() ?? null);
@@ -112,10 +124,10 @@ registerCodex({
   category: 'Weapons',
   feature: NAME,
   controls: {
-    pc: 'J / left mouse fire · I / right mouse alt (cannon: zoom · heat-seeker: hold until the tone is steady = locked) · [ ] / wheel / hold Z pick a weapon · put the round pip on the target: the box turns green in range',
-    pad: 'FIRE · ALT (hold = lock) · WHEEL = weapons · line the gun cross up with the pip',
-    phone: 'FIRE (hold = cannon stream) · ALT (hold = lock) · WEAPON (tap = next, hold = wheel)',
+    pc: 'J / left mouse fire · I / right mouse alt (cannon: zoom · heat-seeker: hold until the growl turns into a steady tone = locked, then fire) · [ ] / wheel / hold Z pick a weapon · put the round pip on the target: the box turns green in range · H flares (hold 1 s = ANGEL WINGS)',
+    pad: 'FIRE · ALT (hold = lock) · WHEEL = weapons · D-pad → flares (hold = angel wings) · line the gun cross up with the pip',
+    phone: 'FIRE (hold = cannon stream) · ALT (hold = lock) · WEAPON (tap = next, hold = wheel) · FLARES (right column; hold = angel wings)',
   },
-  actions: ['weapon.fire', 'weapon.alt', 'weapon.wheel'],
+  actions: ['weapon.fire', 'weapon.alt', 'weapon.wheel', 'jet.flares', 'jet.flaresPad'],
   tryIt: 'jetweapons setup hammerhead; wait 0.6; weapon cannon',
 });

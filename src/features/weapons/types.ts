@@ -59,7 +59,8 @@ export interface WeaponDef {
     sticky?: boolean;
     /** Restitution 0..1 for bouncing projectiles. */
     bounce?: number;
-    seek?: { cone: number; range: number; turnRate: number; terminal: number; fuse?: number };
+    /** heat: a heat-seeker (P03): what leaves its cone is lost, it re-acquires the hottest thing (heat × cos angle). */
+    seek?: { cone: number; range: number; turnRate: number; terminal: number; fuse?: number; heat?: boolean };
     /** Hitscan range (m), default 1500. */
     range?: number;
     /** Ballistic / thrown / dropped: a hot streak this long (m) behind it, tinted `color` (X05 artillery shells).
@@ -128,6 +129,9 @@ export interface WeaponTarget {
   alive(): boolean;
   /** Sky-traffic plane id (ctx.missiles.sky). */
   skyId?: number;
+  /** Live update of pos / vel: homing projectiles call it every step (moving sources set it; collect() alone runs
+   * only when someone gathers targets). */
+  refresh?(): void;
 }
 
 export interface TargetSource {

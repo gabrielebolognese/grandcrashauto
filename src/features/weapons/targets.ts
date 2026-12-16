@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { jetCfg } from '../../plane/FlightModel';
+import { isJet } from '../../plane/types';
 import { missileSystem } from './compat';
 import type { TargetKind, TargetSource, WeaponTarget } from './types';
 
@@ -41,10 +42,22 @@ export function skySource(ctx: GameContext): TargetSource {
           });
           t.skyId = id;
           t.radius = Math.max(8, p.visual.dims.span * 0.5);
+          const tt = t;
+          tt.refresh = () => {
+            const q = missileSystem(ctx)?.traffic.byId(id);
+            if (q && !q.gone) {
+              tt.pos.copy(q.pos);
+              tt.vel.copy(q.vel);
+            }
+          };
+          // P03: the Wraith takes 3× longer to lock (stealth 2/3)
+          t.stealth = p.type === 'wraith' ? 2 / 3 : 0;
           cache.set(id, t);
         }
         t.pos.copy(p.pos);
         t.vel.copy(p.vel);
+        // P03 heat: burning / falling planes glow (1), jets 0.85, airliners 0.7, props 0.5
+        t.heat = p.hit || p.limp > 0 ? 1 : isJet(p.type) ? 0.85 : p.type === 'prop' ? 0.5 : 0.7;
         if (t.pos.distanceToSquared(center) <= r2) out.push(t);
       }
       if (cache.size > ids.size + 16) for (const k of cache.keys()) if (!ids.has(k)) cache.delete(k);
@@ -107,6 +120,18 @@ export function buildingSource(ctx: GameContext): TargetSource {
  */
 export function playerSource(ctx: GameContext): TargetSource {
   const t = makeTarget('player', 'car', 'You', 0.6, () => ctx.game.state === 'driving');
+  // live position for the missiles chasing you (P03 flares decoy them away)
+  t.refresh = () => {
+    const mode = ctx.game.mode as string;
+    if (mode === 'plane' && ctx.planes.active && !ctx.walker.active) {
+      t.pos.copy(ctx.planes.state.position);
+      t.vel.copy(ctx.planes.state.velocity);
+    } else if (ctx.walker.active && ctx.walker.focus) t.pos.copy(ctx.walker.focus);
+    else if (ctx.vehicle.active) {
+      t.pos.copy(ctx.vehicle.state.position);
+      t.vel.copy(ctx.vehicle.state.velocity);
+    }
+  };
   return {
     id: 'player',
     collect(center, radius, out) {

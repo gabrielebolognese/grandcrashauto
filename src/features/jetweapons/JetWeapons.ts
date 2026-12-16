@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
-import type { GameContext } from '../../game/contracts';
+import type { GameContext, HudButtonHandle } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { isJet, type JetTypeId } from '../../plane/types';
 import { missileSystem } from '../weapons/compat';
+import { PK_HOMING } from '../weapons/Projectiles';
 import { weaponDef } from '../weapons/registry';
-import type { WeaponDef, WeaponTarget } from '../weapons/types';
+import type { WeaponDef, WeaponHost, WeaponTarget } from '../weapons/types';
 import type { Weapons } from '../weapons/Weapons';
 import { JCFG } from './config';
 import { CANNON_OF, JET_STORES, JET_WEAPONS } from './defs';
+import { Flares } from './Flares';
 import { Gunsight, type SightData } from './Gunsight';
+import { heatSource } from './heat';
+import './events';
 import './jetweapons.css';
 
 const _o = new THREE.Vector3();
@@ -18,6 +22,21 @@ const _q = new THREE.Quaternion();
 const _vm = new THREE.Vector3();
 const _rv = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _lp = new THREE.Vector3();
+const _sd = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _bk = new THREE.Vector3();
+const _kick = new THREE.Vector3();
+const _wq = new THREE.Quaternion();
+
+/** A pending flare pair (bursts and angel wings release in sequence). */
+interface FlareQ {
+  on: boolean;
+  t: number;
+  u: number;
+  wing: boolean;
+  first: boolean;
+}
 
 const PART_LABEL: Record<string, string> = {
   wingL3: 'LEFT WINGTIP', wingR3: 'RIGHT WINGTIP', wingL2: 'LEFT WING', wingR2: 'RIGHT WING', wingL1: 'LEFT WING ROOT', wingR1: 'RIGHT WING ROOT',
@@ -56,9 +75,37 @@ export class JetWeapons implements FeatureSystem {
   };
   private tVel = new THREE.Vector3();
   private lockLive = new THREE.Vector3();
+  flares: Flares | null = null;
+  private flareT = -99;
+  private flareQ: FlareQ[] = [];
+  private pairSlots: number[] = [];
+  private wingsDone = false;
+  private warnT = 0;
+  private warned = 0;
+  private btnFlares: HudButtonHandle | null = null;
+  private flareEv = { position: new THREE.Vector3(), count: 0, wings: false };
+  /** The AI launcher of `jetweapons incoming` (a film helper: an AAM fired at you). */
+  private aiHost: WeaponHost | null = null;
 
   constructor(private ctx: GameContext) {
     this.attach();
+    for (let i = 0; i < 24; i++) this.flareQ.push({ on: false, t: 0, u: 0, wing: false, first: false });
+    const inp = ctx.input;
+    const P = ctx.planes;
+    // T1 hook (U01) pattern: seated only (cabin walking keeps its buttons); the pad's D-pad → only in a jet (civil
+    // planes keep it for EXPLODE TAIL)
+    const seated = () => !ctx.walker?.active;
+    const flyingJet = () => P.active && !P.crashed && isJet(P.currentType ?? null);
+    inp.registerAction('jet.flares', { label: 'Flares (hold 1 s: ANGEL WINGS)', keys: ['KeyH'], touch: 'r2', modes: ['plane'], kind: 'hold', when: () => seated() && P.active && !P.crashed });
+    inp.registerAction('jet.flaresPad', { label: 'Flares (hold 1 s: ANGEL WINGS)', pad: ['SPECIAL2'], modes: ['plane'], kind: 'hold', when: () => seated() && flyingJet() });
+    this.btnFlares = ctx.ui.addButton({
+      id: 'jet.flares', slot: 'r2', label: 'FLARES', icon: '✨', modes: ['plane'], action: 'jet.flares', touchOnly: true, priority: 5,
+      visible: () => seated() && flyingJet(),
+      progress: () => {
+        const left = JCFG.flares.cooldownS - (this.clock - this.flareT);
+        return left > 0 ? 1 - left / JCFG.flares.cooldownS : -1;
+      },
+    });
   }
 
   /** X01 is created before us (same slot, lower order): register the defs at once so saved loadouts resolve them. */
@@ -75,12 +122,25 @@ export class JetWeapons implements FeatureSystem {
     const { ctx } = this;
     this.sight = new Gunsight(ctx);
     this.saved = ctx.save.feature<SavedJet>('jetweapons', { v: 1, seeded: false });
+    const F = JCFG.flares;
+    this.flares = new Flares(ctx, () => F);
+    this.w?.registerTargetSource(this.flares.source);
+    this.w?.registerTargetSource(heatSource(ctx));
+    const reset = () => {
+      this.flares?.clear();
+      for (const q of this.flareQ) q.on = false;
+      this.flareT = -99;
+      this.aiHost = null;
+    };
     this.offs.push(
       ctx.events.on('planes.partDamage', (e) => this.onPartDamage(e)),
       ctx.events.on('planeSpawned', () => {
         this.loadType = null; // a fresh jet: its own cannon again
         this.target = null;
+        reset();
       }),
+      ctx.events.on('carReset', reset),
+      ctx.events.on('controlChanged', reset),
       // the pip is X01's aim assist until the next frame recomputes it: keep it in the shifted frame
       ctx.events.on('originShift', ({ delta }) => {
         const sd = this.sd;
@@ -88,6 +148,8 @@ export class JetWeapons implements FeatureSystem {
         sd.bore.sub(delta);
         sd.tPos.sub(delta);
         this.lockLive.sub(delta);
+        this.flares?.shift(delta.x, delta.z);
+        if (this.aiHost) this.aiHost.object.position.sub(delta);
       }),
     );
   }
@@ -105,7 +167,8 @@ export class JetWeapons implements FeatureSystem {
       const i = own.indexOf(id);
       return i >= 0 ? i : 10 + JET_STORES.indexOf(id);
     };
-    const stores = (seeded ? JET_STORES.filter((id) => ids.includes(id)) : JET_STORES.slice()).sort((a, b) => rank(a) - rank(b));
+    // every jet store is in every jet (god mode; new ones appear in old saves too), the jet's own first
+    const stores = JET_STORES.filter((id) => !!weaponDef(id)).sort((a, b) => rank(a) - rank(b));
     const rest = ids.filter((id) => !id.startsWith('cannon') && !JET_STORES.includes(id));
     const cannon = CANNON_OF[t];
     w.setLoadout('jet', [cannon, ...stores, ...rest]);
@@ -124,6 +187,7 @@ export class JetWeapons implements FeatureSystem {
     const w = this.w;
     if (!w) return;
     this.clock += dt;
+    this.updateFlares(dt);
     const host = w.host;
     if (!host || host.kind !== 'jet') {
       this.loadType = null;
@@ -249,6 +313,186 @@ export class JetWeapons implements FeatureSystem {
     return best;
   }
 
+  // ───────────────────────────── flares ─────────────────────────────
+  /** Press = a burst, hold 1 s = ANGEL WINGS; the release queue; the flare pool; the inbound-missile warning. */
+  private updateFlares(dt: number): void {
+    const { ctx } = this;
+    const inp = ctx.input;
+    const C = JCFG.flares;
+    const p1 = inp.pressed('jet.flares');
+    const p2 = inp.pressed('jet.flaresPad');
+    if (p1 || p2) {
+      this.burst(false);
+      this.wingsDone = false;
+    }
+    const held = inp.held('jet.flares') || inp.held('jet.flaresPad');
+    if (held && !this.wingsDone && Math.max(inp.heldFor('jet.flares'), inp.heldFor('jet.flaresPad')) >= C.wingsHoldS) {
+      this.wingsDone = true;
+      this.wings();
+    }
+    for (const q of this.flareQ) {
+      if (!q.on || q.t > this.clock) continue;
+      q.on = false;
+      this.ejectPair(q.u, q.wing, q.first);
+    }
+    this.flares?.update(dt);
+    this.flares?.render();
+    // MISSILE INBOUND: a hostile homing projectile on you within 4 km (4 Hz scan, a caution per new one)
+    this.warnT -= dt;
+    if (this.warnT <= 0) {
+      this.warnT = 0.25;
+      const n = this.inbound(4000);
+      if (n > this.warned && ctx.game.mode === 'plane') {
+        ctx.events.emit('masterCaution', { text: 'MISSILE INBOUND — FLARES', level: 'warning' });
+        ctx.events.emit('toast', { text: '⚠ MISSILE INBOUND — H / D-pad → / FLARES', ms: 1800 });
+      }
+      this.warned = n;
+    }
+  }
+
+  /** Hostile homing projectiles chasing you within r m. */
+  private inbound(r: number): number {
+    const P = this.w?.pool;
+    if (!P || !P.n) return 0;
+    const me = this.ctx.planes.state.position;
+    let n = 0;
+    for (let i = 0; i < P.hi; i++) {
+      if (!P.alive[i] || P.kind[i] !== PK_HOMING || P.targets[i]?.key !== 'player') continue;
+      const dx = P.px[i] - me.x, dy = P.py[i] - me.y, dz = P.pz[i] - me.z;
+      if (dx * dx + dy * dy + dz * dz < r * r) n++;
+    }
+    return n;
+  }
+
+  private enqueue(t: number, u: number, wing: boolean, first: boolean): void {
+    const q = this.flareQ.find((x) => !x.on);
+    if (!q) return;
+    q.on = true;
+    q.t = t;
+    q.u = u;
+    q.wing = wing;
+    q.first = first;
+  }
+
+  /** A burst: perBurst flares in pairs, 0.06 s apart (cooldown 1.5 s unless forced). False = not now. */
+  burst(force: boolean): boolean {
+    const { ctx } = this;
+    const P = ctx.planes;
+    const C = JCFG.flares;
+    if (!P.active || !P.visual || P.crashed || ctx.game.mode !== 'plane') return false;
+    if (!force && this.clock - this.flareT < C.cooldownS) return false;
+    this.flareT = this.clock;
+    const pairs = Math.max(1, Math.round(C.perBurst / 2));
+    for (let k = 0; k < pairs; k++) this.enqueue(this.clock + k * C.pairGapS, pairs > 1 ? k / (pairs - 1) : 0, false, k === 0);
+    this.announce(pairs * 2, false);
+    return true;
+  }
+
+  /** ANGEL WINGS: 24 flares in two curling arcs (an air-show display); also decoys like a burst. */
+  wings(): boolean {
+    const { ctx } = this;
+    const P = ctx.planes;
+    const C = JCFG.flares;
+    if (!P.active || !P.visual || P.crashed || ctx.game.mode !== 'plane') return false;
+    this.flareT = this.clock;
+    const pairs = Math.max(2, Math.round(C.wings / 2));
+    for (let k = 0; k < pairs; k++) this.enqueue(this.clock + k * C.wingsGapS, k / (pairs - 1), true, k === 0);
+    this.announce(pairs * 2, true);
+    ctx.events.emit('toast', { text: '😇 ANGEL WINGS', ms: 1600 });
+    return true;
+  }
+
+  private announce(count: number, wings: boolean): void {
+    const { ctx } = this;
+    const p = ctx.planes.state.position;
+    ctx.fx.flash?.(p.x, p.y - 2, p.z, 7, 0.3, 90);
+    this.w?.sound.shot('thump', p, 0.5);
+    const e = this.flareEv;
+    e.position.copy(p);
+    e.count = count;
+    e.wings = wings;
+    ctx.events.emit('flares', e);
+    ctx.events.emit('vibrate', { pattern: [15, 20, 15] });
+  }
+
+  /**
+   * One flare per side from under the rear fuselage: a burst fans 25 m/s sideways + down (u spreads the pairs), the
+   * angel wings sweep from out-and-up to down-and-back so the 12 pairs draw two curling arcs behind you.
+   */
+  private ejectPair(u: number, wing: boolean, first: boolean): void {
+    const { ctx } = this;
+    const P = ctx.planes;
+    const vis = P.visual;
+    const F = this.flares;
+    if (!F || !vis || !P.active) return;
+    const C = JCFG.flares;
+    const root = vis.root;
+    root.updateWorldMatrix(true, false);
+    root.getWorldQuaternion(_wq);
+    const L = vis.dims.length, H = vis.dims.height;
+    _up.set(0, 1, 0).applyQuaternion(_wq);
+    _bk.set(0, 0, -1).applyQuaternion(_wq);
+    this.pairSlots.length = 0;
+    for (const side of [1, -1]) {
+      _lp.set(side * 0.6, -H * 0.18, -L * 0.3).applyMatrix4(root.matrixWorld);
+      _sd.set(side, 0, 0).applyQuaternion(_wq);
+      const j = () => 1 + (Math.random() - 0.5) * 0.25;
+      if (wing) {
+        _kick.copy(_sd).multiplyScalar((38 - 24 * u) * j()).addScaledVector(_up, (16 - 44 * u) * j()).addScaledVector(_bk, (2 + 18 * u) * j());
+      } else {
+        const K = C.kick;
+        _kick.copy(_sd).multiplyScalar(K * (0.7 + 0.3 * u) * j()).addScaledVector(_up, -K * (0.45 + 0.3 * Math.random())).addScaledVector(_bk, 3);
+      }
+      this.pairSlots.push(F.eject(_lp, P.state.velocity, _kick));
+    }
+    if (first && this.w) {
+      const n = F.divert(this.w, P.state.position, this.pairSlots, C.divertP, C.divertR);
+      if (n > 0) ctx.events.emit('toast', { text: `✨ ${n} missile${n > 1 ? 's' : ''} decoyed`, ms: 1500 });
+    }
+  }
+
+  /** `flares` / `flares wings` (any plane you fly; the command ignores the cooldown). */
+  flaresCommand(word: string | undefined): string {
+    const P = this.ctx.planes;
+    if (!P.active || this.ctx.game.mode !== 'plane') return 'error: fly a plane first (fly hammerhead)';
+    if (word === 'wings' || word === 'angel') return this.wings() ? 'ANGEL WINGS: 24 flares in two curling arcs' : 'error: not now (crashed?)';
+    return this.burst(true) ? `flares: ${JCFG.flares.perBurst} decoys fanned out behind you (heat 1.4 for ${JCFG.flares.heatS} s)` : 'error: not now (crashed?)';
+  }
+
+  /**
+   * Film helper: n heat-seekers fired at you from `dist` m behind and below (an AI launcher riding with you), so the
+   * flares have something to decoy. Returns a report.
+   */
+  incoming(n: number, dist: number): string {
+    const { ctx } = this;
+    const w = this.w;
+    const P = ctx.planes;
+    if (!w || !P.active || ctx.game.mode !== 'plane') return 'error: fly a plane first';
+    const list = w.targets(P.state.position, 50, this.cands);
+    const me = list.find((t) => t.key === 'player');
+    if (!me) return 'error: you are not a target right now';
+    let h = this.aiHost;
+    if (!h) {
+      const vel = new THREE.Vector3();
+      h = this.aiHost = {
+        id: 'jetweapons.incoming', kind: 'ai', team: 'ai', object: new THREE.Object3D(), aim: 'boresight',
+        mounts: [{ name: 'pod', local: new THREE.Vector3(0, 0, 0), dir: new THREE.Vector3(0, 0, 1) }],
+        velocity: (out) => out.copy(vel.copy(P.state.velocity)),
+        excludeBody: null,
+      };
+    }
+    const fwd = _d.copy(P.state.velocity);
+    if (fwd.lengthSq() < 1) fwd.set(0, 0, 1);
+    fwd.normalize();
+    h.object.position.copy(P.state.position).addScaledVector(fwd, -dist);
+    h.object.position.y -= dist * 0.15;
+    h.object.lookAt(P.state.position);
+    h.object.updateMatrixWorld(true);
+    const k = Math.max(1, Math.min(4, n | 0));
+    for (let i = 0; i < k; i++) w.fireFrom(h, 'aam', { target: me });
+    return `${k} heat-seeker${k > 1 ? 's' : ''} fired at you from ${Math.round(dist)} m behind — flares now (H / "flares")`;
+  }
+
   /** The gun-kill beat: your cannon takes a wing / tail off → slow-mo, shake, a callout; engine fires get a callout. */
   private onPartDamage(e: { plane: { visual: { dims: { span: number } } }; part: string; source: string; what: string; first: boolean; position: THREE.Vector3; skyId: number | null }): void {
     const { ctx } = this;
@@ -296,6 +540,9 @@ export class JetWeapons implements FeatureSystem {
       target: t ? { label: t.label, skyId: t.skyId ?? null, range: Math.round(sd.range), inRange: sd.inRange, pipOnCross: sd.aligned } : null,
       assist: !!this.w?.assist,
       heat: +sd.heat.toFixed(2),
+      flares: this.flares?.n ?? 0,
+      flaresReady: this.clock - this.flareT >= JCFG.flares.cooldownS,
+      inbound: this.warned,
     };
   }
 
@@ -304,6 +551,10 @@ export class JetWeapons implements FeatureSystem {
     this.offs = [];
     this.sight?.dispose();
     this.sight = null;
+    this.flares?.dispose();
+    this.flares = null;
+    this.btnFlares?.remove();
+    this.btnFlares = null;
     if (this.w) this.w.assist = null;
   }
 }
