@@ -5,7 +5,7 @@ import type { ControlState } from '../core/Input';
 import { G, groups } from '../core/Physics';
 import { clamp, DEG } from '../core/math';
 import type { FlightSnapshot, GameContext, IAgent } from '../game/contracts';
-import type { ICommands } from '../game/commands';
+import type { CommandTarget, HomingTarget, ICommands } from '../game/commands';
 import { featureList } from '../game/features';
 import { registry, reserveCommandNames } from '../game/registry';
 import type { PlaneTypeId } from '../plane/types';
@@ -36,8 +36,8 @@ interface Autopilot {
   heading: number | null; // deg, 0 = north, 90 = east
   bank: number | null; // deg, + = right
   speed: number | null; // m/s airspeed
-  /** Homing (fly … target <place>): ABSOLUTE point the plane steers and dives into. */
-  target: { x: number; y: number; z: number; name: string } | null;
+  /** Homing (fly … target <place>): ABSOLUTE point the plane steers and dives into (public: ICommands.homingTarget). */
+  target: HomingTarget | null;
 }
 interface Queued {
   at: number;
@@ -86,6 +86,7 @@ export class Agent implements IAgent, ICommands {
   private simT = 0;
   private runUntil = Infinity;
   private holds = new Map<Axis, Hold>();
+  // keep the name `ap.target`: builds of F03's director before ASK-T2-mxpsobl1 read it duck-typed
   private ap: Autopilot = { alt: null, heading: null, bank: null, speed: null, target: null };
   private throttleCmd: number | null = null;
   private queue: Queued[] = [];
@@ -260,6 +261,11 @@ export class Agent implements IAgent, ICommands {
       this.textT = 0.25;
       this.render();
     }
+  }
+
+  /** ICommands: the live homing point (ABSOLUTE x / z, y = aim height) while a plane flies at it, else null. */
+  get homingTarget(): Readonly<HomingTarget> | null {
+    return this.ap.target && this.flying ? this.ap.target : null;
   }
 
   // ─────────────────────────────── controls ───────────────────────────────
@@ -952,13 +958,16 @@ export class Agent implements IAgent, ICommands {
     return f.c.toDataURL('image/jpeg', quality);
   }
 
-/** A target by name (concert, stage, crowd, city, downtown, beach, airport, park, any place id / name) or "x z" (absolute). */
-  private findTarget(words: string[]): { x: number; z: number; name: string } | null {
+  /**
+   * ICommands: a target by name (concert, stage, crowd, city, downtown, beach, airport, park, a map place, any registered
+   * place id / name, a tower) or "x z" (absolute). ABSOLUTE x / z. Public: F03's director resolves its places with it.
+   */
+  findTarget(words: readonly string[]): CommandTarget | null {
     const { ctx } = this;
     const o = ctx.origin.offset;
     const a = parseFloat(words[0] ?? ''), b = parseFloat(words[1] ?? '');
     if (Number.isFinite(a) && Number.isFinite(b)) return { x: a, z: b, name: `${Math.round(a)} ${Math.round(b)}` };
-    const q = words.join(' ').trim();
+    const q = words.join(' ').trim().toLowerCase();
     if (!q) return null;
     const c = ctx.world.data?.concert;
     // the concert = between the stage and the crowd (it takes both); stage / crowd = just that
@@ -969,6 +978,12 @@ export class Agent implements IAgent, ICommands {
     if (q === 'city' || q === 'town') return this.findTarget(['downtown']);
     const poi = ctx.nav.pois.find((p) => p.id === q) ?? ctx.nav.pois.find((p) => p.name.toLowerCase().includes(q));
     if (poi) return { x: poi.pose.position.x + o.x, z: poi.pose.position.z + o.z, name: poi.name };
+    // every registered place (the `places` list: airports, wonders, biomes, sites…) is a target too: "fly jumbo target <any place>"
+    const all = registry.places(ctx);
+    const pl = all.find((p) => p.id === q) ?? all.find((p) => p.id.endsWith('.' + q)) ?? all.find((p) => p.name.toLowerCase().includes(q));
+    if (pl && Number.isFinite(pl.ax) && Number.isFinite(pl.az)) return { x: pl.ax, z: pl.az, name: pl.name };
+    const tw = ctx.towers?.pois.find((p) => p.id === q) ?? ctx.towers?.pois.find((p) => p.name.toLowerCase().includes(q));
+    if (tw) return { x: tw.pose.position.x + o.x, z: tw.pose.position.z + o.z, name: tw.name };
     return null;
   }
 

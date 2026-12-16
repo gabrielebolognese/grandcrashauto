@@ -158,7 +158,8 @@ conventions, ownership and how to verify your work.
   `registerAgentState` (gca.json().features; live in ?debug "Feature state" + `fstate`, keep readers cheap) ·
   `registerGodItem` · `registerBookmarkPart`. Duplicate ids = boot error (both owners).
 - **Commands** `ctx.commands.run("a; wait 2; b")` / `exec` / `has` work without ?agent (headless Agent). Core
-  commands: `become spawn teleport places try keys registry fstate`.
+  commands: `become spawn teleport places try keys registry fstate`. Also `findTarget(words)` (place phrase → ABSOLUTE
+  x/z, the `fly … target` vocabulary) and `homingTarget` (the autopilot's live aim point while a plane homes, else null).
 - **Control** `ctx.control.active / become(id) / handoff() / place(h)`; core playables `car`, `foot`, `plane.<type>`.
   Become order: `prev.exit()` → `game.setMode(next.mode)` → `next.enter(handoff)`; your Playable's `enter` must not
   call setMode. In non-car/plane modes Game routes explode / reset / interact / streaming focus to `ctx.control.active`.

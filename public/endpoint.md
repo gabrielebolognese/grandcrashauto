@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 83 · 2026-12-16
+Endpoint version: 84 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1427,6 +1427,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v84 · 2026-12-16:** fly jumbo target <place> and target <place> now take every place that 'places' lists (wonders, biomes, airports, towers), and the director's anticipation shot reads the homing target through a stable API. Try: director on; fly jumbo target <any id from places> in 12
 
 - **v83 · 2026-12-16:** When the director camera films a shot, its name (e.g. ORBIT) now sits in the bottom-left of the letterbox instead of under the EXPLODE / RESET button, on desktop and phone. Try it: X to blow up the car with the director on (O).
 

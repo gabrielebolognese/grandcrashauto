@@ -12,4 +12,28 @@ export interface ICommands {
   exec(cmd: string): string;
   /** A built-in or registered command of this name (or alias) exists. */
   has(name: string): boolean;
+  /**
+   * The point the autopilot is homing on (`target <place>`, `fly <type> target <place>`), null when nothing is homing
+   * (no plane flying, crashed, `target off`). The live object, no allocation per read: read it, don't keep or mutate it.
+   * Public API (ASK-T2-mxpsobl1): F03's director reads it for its anticipation shot, keep the name.
+   */
+  readonly homingTarget: Readonly<HomingTarget> | null;
+  /**
+   * Resolve a target phrase the way `target` / `fly … target` do: concert · stage · crowd · city · a map place
+   * (downtown, beach, airport, park…) · any registered place id or name (`places` lists them) · a tower · "X Z"
+   * (absolute). Null when nothing matches. Public API (ASK-T2-mxpsobl1): F03's director uses it, keep the name.
+   */
+  findTarget(words: readonly string[]): CommandTarget | null;
+}
+
+/** A resolved target: x / z ABSOLUTE (local = x − ctx.origin.offset.x, z − ctx.origin.offset.z) + display name. */
+export interface CommandTarget {
+  x: number;
+  z: number;
+  name: string;
+}
+
+/** The autopilot's aim point: x / z ABSOLUTE, y = height of the aim point (tower top or ground; Y never shifts). */
+export interface HomingTarget extends CommandTarget {
+  y: number;
 }

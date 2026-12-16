@@ -608,10 +608,10 @@ export class Director implements DirectorApi {
   /** The point your plane is diving at: the gca homing target (`fly … target …`) or the missiles' ram intercept. */
   private homingTarget(out: THREE.Vector3): boolean {
     const { ctx } = this;
-    // TODO(F03): ask T1 for a public homing target on the agent; the autopilot's target is read duck-typed meanwhile
-    const t = (ctx.commands as unknown as { ap?: { target?: { x?: number; y?: number; z?: number } | null } }).ap?.target;
-    if (t && Number.isFinite(t.x) && Number.isFinite(t.y) && Number.isFinite(t.z)) {
-      out.set((t.x as number) - ctx.origin.offset.x, t.y as number, (t.z as number) - ctx.origin.offset.z);
+    // T1 hook (ASK-T2-mxpsobl1): the agent's public homing target (ABSOLUTE x / z, y = aim height), typed: a rename breaks the build
+    const t = ctx.commands.homingTarget;
+    if (t && Number.isFinite(t.x + t.y + t.z)) {
+      out.set(t.x - ctx.origin.offset.x, t.y, t.z - ctx.origin.offset.z);
       return true;
     }
     const ram = ctx.planes.ramTarget?.() ?? null;

@@ -352,15 +352,12 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     }
     if (q === 'me' || q === 'here' || q === 'you' || q === 'player') return out.copy(this.core.playerFocus);
     // the agent's own target vocabulary (wizard, concert, stage, crowd, city, beach, airport, places…)
-    // TODO(F03): ask T1 for a public findTarget on ICommands; duck-typed meanwhile
-    const ft = (ctx.commands as unknown as { findTarget?: (w: string[]) => { x: number; z: number } | null }).findTarget;
-    if (typeof ft === 'function') {
-      try {
-        const t = ft.call(ctx.commands, words);
-        if (t && Number.isFinite(t.x) && Number.isFinite(t.z)) return topAt(t.x, t.z);
-      } catch {
-        /* fall through */
-      }
+    // T1 hook (ASK-T2-mxpsobl1): ICommands.findTarget is public and typed (also resolves registered places and towers)
+    try {
+      const t = ctx.commands.findTarget(words);
+      if (t && Number.isFinite(t.x) && Number.isFinite(t.z)) return topAt(t.x, t.z);
+    } catch {
+      /* fall through */
     }
     const places = registry.places(ctx);
     const pl = places.find((p) => p.id === q) ?? places.find((p) => p.id.endsWith('.' + q)) ?? places.find((p) => p.name.toLowerCase().includes(q));

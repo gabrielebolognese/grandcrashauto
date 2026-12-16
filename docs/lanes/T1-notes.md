@@ -90,6 +90,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     fleet specials on r4/r5 replace core's while up). Marked T1 hooks adding `when` gates: X01 Weapons.ts (armed),
     V01 FleetSystem.ts (vehicle has the special: else D-pad ←/→ = barrel rolls), P01 Jets.ts (not while walking the
     cabin: A / B = sprint / grab). `.hud-slots` hidden under `#ui-root.msl-control` (missile views).
+- **Public homing API** (ASK-T2-mxpsobl1, 2026-12-16): `ICommands.homingTarget` (getter on the Agent = the live
+  `ap.target`, ABSOLUTE x/z + aim y, null unless a plane is flying at it) and `ICommands.findTarget(words)` (public;
+  query lowercased; now also every `registry.places` id/name + towers, so `fly … target <any place>` works) in
+  src/game/commands.ts + src/agent/Agent.ts. F03's duck-typed reads replaced by typed ones (marked T1 hooks in
+  src/camera/director/Director.ts `homingTarget()` and src/features/director/DirectorFeature.ts `where()`).
+  Never rename `homingTarget`, `findTarget` or `ap.target` (older builds of the director read it duck-typed).
 - **Shadowed command check** (HEALTH-30): `reserveCommandNames(BUILTIN_COMMANDS)` (Agent.ts, at import) → registry.ts
   reports any registered command / alias named like a built-in agent word without `override: true` (it would never
   run: Agent.exec dispatches registered commands first only when override or not built-in).
