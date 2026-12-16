@@ -411,8 +411,12 @@ export class Marina {
   }
 
   // ───────────────────────────── per frame ─────────────────────────────
+  /** Low quality: 12 boats, no mast lights. */
+  private lowQ = false;
+
   applyQuality(): void {
     const low = this.S.ctx.quality.level === 'low';
+    this.lowQ = low;
     for (const b of this.boats) {
       const hide = low && !b.low;
       b.hiddenLow = hide;
@@ -491,7 +495,7 @@ export class Marina {
       _v3.set(0, ly, lz);
       if (b.kind === 1 && mastA !== 0) _v3.set(Math.sin(mastA) * 14.1, fb + Math.cos(mastA) * 14.1, MAST_Z);
       _v3.applyMatrix4(_m4);
-      S.setBulb(b.bulb, _v3.x, _v3.y, _v3.z, b.state === 1 ? 0 : b.kind === 0 ? 0.1 : 0.16);
+      S.setBulb(b.bulb, _v3.x, _v3.y, _v3.z, b.state === 1 || this.lowQ ? 0 : b.kind === 0 ? 0.1 : 0.16);
     }
     for (const d of this.docks) {
       if (d.state !== 1) continue;

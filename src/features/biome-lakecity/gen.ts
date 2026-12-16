@@ -299,3 +299,62 @@ export function lakeCityHarbour(seed = CONFIG.game.seed): { id: string; name: st
     berths: [...L.harbour.berths, { id: 'lakecity-ferry', ax: T.berthX, az: T.berthZ, yaw: 0, len: FERRY.len, depth: 8 }],
   };
 }
+
+// ─────────────────────────────── dredged water (terrain hook, worker-safe) ───────────────────────────────
+interface Dredge {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  floor: number;
+  blend: number;
+}
+let dredgeSeed = NaN;
+let dredges: Dredge[] = [];
+const dredgeBox = { x0: 0, x1: 0, z0: 0, z1: 0 };
+
+function dredgeList(seed: number): Dredge[] {
+  if (seed === dredgeSeed) return dredges;
+  dredgeSeed = seed;
+  const L = lakeLayout(seed);
+  const H = L.harbour;
+  const M = L.marina;
+  const T = L.terminal;
+  dredges = [
+    // the harbour basin in front of the quay: 14 m (container ships at the 3 berths)
+    { x0: H.x0 - 30, x1: H.x1 + 30, z0: H.zFace - 2, z1: H.zFace + 150, floor: -14, blend: 70 },
+    // the marina basin: 4 m under the boats (keels), out past the finger ends
+    { x0: M.x0 - 12, x1: L.fuel.ax + 22, z0: M.walkZ - 3, z1: M.fingerZ1 + 30, floor: -4, blend: 40 },
+    // the ferry berth + channel straight out to sea
+    { x0: T.ax - 45, x1: T.ax + 45, z0: T.zHinge - 4, z1: T.zHinge + 520, floor: -9, blend: 60 },
+  ];
+  dredgeBox.x0 = Math.min(...dredges.map((d) => d.x0 - d.blend));
+  dredgeBox.x1 = Math.max(...dredges.map((d) => d.x1 + d.blend));
+  dredgeBox.z0 = Math.min(...dredges.map((d) => d.z0 - d.blend));
+  dredgeBox.z1 = Math.max(...dredges.map((d) => d.z1 + d.blend));
+  return dredges;
+}
+
+/**
+ * B01 · the dredged harbour, marina and ferry channel (terrain/gen/height.ts calls it for sea points, c < 0): the
+ * seabed is lowered toward each basin's floor (never raised), faded over `blend` m outside the basin and over the
+ * first 30 m offshore (beaches and the quay's land side stay untouched). Pure, ABSOLUTE, a few compares when far.
+ */
+export function lakeCityDredge(ax: number, az: number, h: number, c: number, seed: number): number {
+  const list = dredgeList(seed);
+  if (ax < dredgeBox.x0 || ax > dredgeBox.x1 || az < dredgeBox.z0 || az > dredgeBox.z1) return h;
+  const shore = c > -5 ? 0 : c < -30 ? 1 : (-5 - c) / 25;
+  if (shore <= 0) return h;
+  let out = h;
+  for (const d of list) {
+    const dx = Math.max(d.x0 - ax, ax - d.x1, 0);
+    const dz = Math.max(d.z0 - az, az - d.z1, 0);
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist >= d.blend) continue;
+    const t = dist / d.blend;
+    const inside = (1 - t * t * (3 - 2 * t)) * shore * shore * (3 - 2 * shore);
+    const v = h + inside * Math.min(0, d.floor - h);
+    if (v < out) out = v;
+  }
+  return out;
+}

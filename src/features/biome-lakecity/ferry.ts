@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { G, RAPIER, groups } from '../../core/Physics';
+import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { blankHandoff } from '../../game/control/carPlayable';
 import type { DamageHit, DestructibleHandle } from '../damage/types';
 import { CFG } from './config';
@@ -62,6 +63,56 @@ interface Timing {
   n: number;
 }
 
+/**
+ * A ferry's wake in its travel frame (z = 0 at the stern, trailing to −len): two Kelvin arms (±19.5°) and the
+ * churned centre wash, RGBA vertex colours (alpha fades along the wake and across each strip edge). Additive white.
+ */
+function wakeGeometry(len: number, half: number): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const seg = 10;
+  const strip = (x0: number, x1: number, w0: number, w1: number, l: number, a0: number) => {
+    for (let i = 0; i < seg; i++) {
+      const t0 = i / seg;
+      const t1 = (i + 1) / seg;
+      const z0 = -l * t0;
+      const z1 = -l * t1;
+      const c0 = x0 + (x1 - x0) * t0;
+      const c1 = x0 + (x1 - x0) * t1;
+      const h0 = (w0 + (w1 - w0) * t0) / 2;
+      const h1 = (w0 + (w1 - w0) * t1) / 2;
+      const al0 = a0 * (1 - t0) * (1 - t0);
+      const al1 = a0 * (1 - t1) * (1 - t1);
+      // three columns across the strip: edge (0) · centre (alpha) · edge (0)
+      const P = [
+        [c0 - h0, z0, 0],
+        [c0, z0, al0],
+        [c0 + h0, z0, 0],
+        [c1 - h1, z1, 0],
+        [c1, z1, al1],
+        [c1 + h1, z1, 0],
+      ];
+      const quad = (a: number, b: number, c: number, d: number) => {
+        for (const k of [a, b, c, a, c, d]) {
+          pos.push(P[k][0], 0, P[k][1]);
+          col.push(1, 1, 1, P[k][2]);
+        }
+      };
+      quad(0, 3, 4, 1);
+      quad(1, 4, 5, 2);
+    }
+  };
+  const tan = Math.tan((19.5 * Math.PI) / 180);
+  strip(-half * 0.8, -half * 0.8 - len * tan, 2.5, 16, len, 0.75);
+  strip(half * 0.8, half * 0.8 + len * tan, 2.5, 16, len, 0.75);
+  strip(0, 0, half * 1.4, half * 3.2, len * 0.55, 0.62);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  g.computeBoundingSphere();
+  return g;
+}
+
 const _P = { x: 0, z: 0, tx: 0, tz: 0 };
 const _P2 = { x: 0, z: 0, tx: 0, tz: 0 };
 const _pa = new THREE.Vector3();
@@ -82,6 +133,8 @@ export class Ferries {
   private clkPrev = 0;
   private hull: THREE.InstancedMesh | null = null;
   private cars: THREE.InstancedMesh | null = null;
+  private wake: THREE.InstancedMesh | null = null;
+  private wakeMat: THREE.MeshBasicMaterial | null = null;
   private bulbIds: number[] = [];
   private link = { inst: -1, body: null as RAPIER_T.RigidBody | null, deg: 0, target: 0 };
   private far: { mesh: THREE.Mesh; boxes: ColBox[]; cols: RAPIER_T.Collider[]; yaw: number; ax: number; az: number } | null = null;
@@ -128,6 +181,17 @@ export class Ferries {
       ctx.engine.scene.add(m);
     }
     for (let i = 0; i < MAX_VISIBLE * CARS; i++) this.cars.setColorAt(i, _cc.set(CAR_COLORS[i % CAR_COLORS.length]));
+    this.cars.castShadow = false; // tiny: no shadow pass draw for them
+    this.wakeMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.wakeMat.name = 'lakecity.wake';
+    this.wake = new THREE.InstancedMesh(wakeGeometry(230, FERRY.beam / 2), this.wakeMat, MAX_VISIBLE);
+    this.wake.name = 'lakecity.ferryWakes';
+    this.wake.count = 0;
+    this.wake.frustumCulled = false;
+    this.wake.renderOrder = 2;
+    this.wake.userData.noOriginShift = true;
+    this.wake.userData.owner = 'lakecity';
+    ctx.engine.scene.add(this.wake);
     for (let i = 0; i < MAX_VISIBLE; i++) {
       this.bulbIds.push(S.bulb(0, -50, 0, 0, 'white'), S.bulb(0, -50, 0, 0, 'red'), S.bulb(0, -50, 0, 0, 'green'), S.bulb(0, -50, 0, 0, 'lamp'));
     }
@@ -148,15 +212,19 @@ export class Ferries {
     if (!lane) return;
     const v = Math.max(1, CFG.ferryKn * KN);
     const a = Math.max(0.02, CFG.ferryAccel);
-    const dc = Math.max(30, CFG.ferryDockS);
     const interval = Math.max(60, CFG.ferryEveryMin * 60);
-    const tx = this.crossTime(lane.len, v, a);
-    const minCycle = 2 * dc + 2 * tx + Math.max(30, CFG.ferryFarDockS) - dc;
-    const n = Math.max(1, Math.ceil(minCycle / interval));
+    const dc = Math.min(interval - 20, Math.max(30, CFG.ferryDockS));
+    const df = Math.min(interval - 20, Math.max(30, CFG.ferryFarDockS));
+    const tx0 = this.crossTime(lane.len, v, a);
+    // N slots so the cycle (city dock + crossing + far dock + crossing) is a whole number of intervals: the slack goes
+    // into a slightly slower cruise (no two ferries ever share a berth)
+    const n = Math.max(1, Math.ceil((dc + 2 * tx0 + df) / interval));
     const cycle = n * interval;
-    const df = cycle - dc - 2 * tx;
+    const tx = (cycle - dc - df) / 2;
+    const disc = (a * tx) * (a * tx) - 4 * a * lane.len;
+    const vc = disc > 0 ? (a * tx - Math.sqrt(disc)) / 2 : v;
     const old = this.slots.length;
-    this.T = { v, a, dc, df, tx, cycle, interval, n };
+    this.T = { v: Math.min(v, vc), a, dc, df, tx, cycle, interval, n };
     for (let k = old; k < n; k++) {
       this.slots.push({ k, off: 0, sinkT: -1, dead: false, sKill: 0, vKill: 0, sideKill: 1, body: null, handle: null, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), seen: false, phase: 'docked', s: 0, v: 0 });
     }
@@ -286,14 +354,14 @@ export class Ferries {
       const d = ok ? Math.hypot(lx - f.x, lz - f.z) : Infinity;
       const want = ok && d < CFG.ferryPhys && bodies < 3 && POSE.y > -7;
       if (want) bodies++;
-      if (want && !s.body) s.body = this.makeBody(lx, lz);
+      _e3.set(POSE.pitch, POSE.yaw, POSE.roll, 'YXZ');
+      _qa.setFromEuler(_e3);
+      if (want && !s.body) s.body = this.makeBody(lx, POSE.y, lz, _qa);
       if (!want && s.body) {
         ctx.physics.removeBody(s.body);
         s.body = null;
       }
       if (s.body) {
-        _e3.set(POSE.pitch, POSE.yaw, POSE.roll, 'YXZ');
-        _qa.setFromEuler(_e3);
         s.body.setNextKinematicTranslation({ x: lx, y: POSE.y, z: lz });
         s.body.setNextKinematicRotation(_qa);
       }
@@ -324,10 +392,10 @@ export class Ferries {
     return null;
   }
 
-  private makeBody(lx: number, lz: number): RAPIER_T.RigidBody {
+  private makeBody(lx: number, ly: number, lz: number, q: THREE.Quaternion): RAPIER_T.RigidBody {
     const ctx = this.S.ctx;
     const w = ctx.physics.world;
-    const body = w.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(lx, 0, lz));
+    const body = w.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(lx, ly, lz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
     const hb = FERRY.beam / 2;
     const hl = FERRY.len / 2;
     const add = (hx: number, hy: number, hz: number, x: number, y: number, z: number, kind: 'road' | 'misc') => {
@@ -490,7 +558,10 @@ export class Ferries {
     const cam = ctx.engine.camera.position;
     const t = this.clkPrev + (this.clk - this.clkPrev) * alpha;
     let n = 0;
+    let nc = 0;
+    let nw = 0;
     const view = CFG.ferryView;
+    const vmax = this.T.v;
     for (const s of this.slots) {
       s.seen = false;
       const ok = this.poseAbs(s, t, POSE);
@@ -517,19 +588,31 @@ export class Ferries {
       s.seen = true;
       _ma.compose(s.pos, s.quat, _s3.set(1, 1, 1));
       this.hull.setMatrixAt(n, _ma);
-      const far = d > 2500;
-      for (let c = 0; c < CARS; c++) {
-        const i = n * CARS + c;
-        if (far) {
-          this.cars.setMatrixAt(i, ZERO);
-          continue;
+      // deck cars only close by (no draw call from afar)
+      if (d < 700) {
+        for (let c = 0; c < CARS; c++) {
+          const i = nc++;
+          const [cx, cz] = CAR_SPOTS[c];
+          // during the sinking the deck cars slide toward the low side
+          const slide = s.sinkT > 2 ? Math.min(9, (s.sinkT - 2) * 0.6) * (s.k % 2 ? 1 : -1) : 0;
+          _mb.makeTranslation(cx + slide, FERRY.deckY, cz).premultiply(_ma);
+          this.cars.setMatrixAt(i, _mb);
+          this.cars.setColorAt(i, _cc.set(CAR_COLORS[(s.k * 7 + c * 3) % CAR_COLORS.length]));
         }
-        const [cx, cz] = CAR_SPOTS[c];
-        // during the sinking the deck cars slide toward the low side
-        const slide = s.sinkT > 2 ? Math.min(9, (s.sinkT - 2) * 0.6) * (s.k % 2 ? 1 : -1) : 0;
-        _mb.makeTranslation(cx + slide, FERRY.deckY, cz).premultiply(_ma);
-        this.cars.setMatrixAt(i, _mb);
-        this.cars.setColorAt(i, _cc.set(CAR_COLORS[(s.k * 7 + c * 3) % CAR_COLORS.length]));
+      }
+      // the wake: Kelvin arms + churned wash behind the stern, longer with speed
+      const sp = Math.abs(s.v);
+      if (sp > 0.4 && this.wake && s.sinkT < 0) {
+        const back = s.v >= 0 ? 1 : -1; // outbound travels along +yaw, inbound backwards
+        const tyaw = POSE.yaw + (back > 0 ? 0 : Math.PI);
+        const k = Math.min(1, sp / vmax);
+        _q4.setFromAxisAngle(_v3.set(0, 1, 0), tyaw);
+        const fx = Math.sin(tyaw);
+        const fz = Math.cos(tyaw);
+        _mb.compose(_v3.set(lx - fx * FERRY.len * 0.5, 0.24, lz - fz * FERRY.len * 0.5), _q4, _s3.set(1, 1, 0.25 + 0.75 * k));
+        this.wake.setMatrixAt(nw, _mb);
+        this.wake.setColorAt(nw, _cc.setScalar(0.25 + 0.75 * k));
+        nw++;
       }
       // navigation lights: mast top, port red, starboard green, a deck lamp
       const b = n * BULBS_PER;
@@ -542,10 +625,20 @@ export class Ferries {
     }
     for (let i = n; i < MAX_VISIBLE; i++) for (let k = 0; k < BULBS_PER; k++) S.setBulb(this.bulbIds[i * BULBS_PER + k], 0, -50, 0, 0);
     this.hull.count = n;
-    this.cars.count = n * CARS;
+    this.hull.visible = n > 0;
+    this.cars.count = nc;
+    this.cars.visible = nc > 0;
     this.hull.instanceMatrix.needsUpdate = true;
     this.cars.instanceMatrix.needsUpdate = true;
     if (this.cars.instanceColor) this.cars.instanceColor.needsUpdate = true;
+    if (this.wake && this.wakeMat) {
+      this.wake.count = nw;
+      this.wake.visible = nw > 0;
+      this.wake.instanceMatrix.needsUpdate = true;
+      if (this.wake.instanceColor) this.wake.instanceColor.needsUpdate = true;
+      // foam is white by day, faint at night (additive)
+      this.wakeMat.color.setScalar(0.18 + 0.42 * (1 - GLOBAL_UNIFORMS.uNight.value));
+    }
     // a departure: the horn and a card when you are near the terminal
     const docked = this.dockedSlot(this.clk, 0);
     const di = docked ? docked.k : -1;
@@ -647,12 +740,13 @@ export class Ferries {
       s.handle = null;
     }
     if (this.link.body) ctx.physics.removeBody(this.link.body);
-    for (const m of [this.hull, this.cars]) {
+    for (const m of [this.hull, this.cars, this.wake]) {
       if (!m) continue;
       m.removeFromParent();
       m.geometry.dispose();
       m.dispose();
     }
+    this.wakeMat?.dispose();
     if (this.far) {
       this.far.mesh.removeFromParent();
       this.far.mesh.geometry.dispose();

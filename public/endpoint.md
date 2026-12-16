@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 165 · 2026-12-16
+Endpoint version: 166 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -541,7 +541,7 @@ mist on some mornings). New on the waterfront, west → east:
   (86 m, 12 cars on its open deck) loads here and leaves **every 6 minutes**; while the berth is empty the linkspan
   tilts up 15°: a launch ramp. Turbo down the pier as the ferry pulls out and land on its deck (or in the sea). The
   ferries cross the Halcyon Sea at 14 kn to the **Far Shore Ferry** landing and come back (several are always out on
-  the water; at night their navigation lights show across the sea). Ram one, bomb one: it lists, burns, the deck cars
+  the water, each trailing a white V wake; at night their navigation lights show across the sea). Ram one, bomb one: it lists, burns, the deck cars
   fly off and it goes down by the stern. Near the terminal a **⛴️ Board the ferry** button (car or on foot) puts you
   on the deck of the one at the berth.
 - **Marina** east of the Fishing Pier: floating docks (a main walkway + 4 fingers 90 m long), 24 moored boats
@@ -2499,6 +2499,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v166 · 2026-12-16:** The harbour, marina and ferry channel are dredged (deep blue water at the quay, ready for ships), the Halcyon ferries trail white V wakes, and the ferry line never doubles up at a berth. Try: teleport ferry; ferry go.
 
 - **v165 · 2026-12-16:** Draw a line on the map (right-drag / long-press + drag) → 🎯 Artillery: a ranging round with white smoke, then a shell every 0.5 s walks explosions down your line; also 🎯 Artillery here on any spot, god menu Chaos → Airstrikes (where you look / draw on the map / tap a spot), and gca `strike artillery here heading 90`. DANGER CLOSE flashes when it lands near you.
 

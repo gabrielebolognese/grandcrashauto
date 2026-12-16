@@ -126,6 +126,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (40 km+): `biome go alpine` first. Checked, no change needed: sky traffic (focus-relative), highways / R01 (no
   rings), wonders (ring ranges scale; guarantees keep one of each 7–26 km from the city on purpose), structures lattice.
 
+- **B01 Lake City** (2026-12-16): `src/features/biome-lakecity/` (feature name `lakecity`, slot postVehicle).
+  - `gen.ts` PURE layout from `features().pierX` + `southShoreZ` (ABSOLUTE, cached per seed): marina (walkway + 4
+    fingers × 6 sections, 24 boats, `low` = the 12 kept on low quality), fuel pier (8 tanks + barge), harbour quay
+    (pierX+300..+540, 3 cranes 70 m apart, 6 container blocks × 5 stacks = 120 boxes, 3 berths), ferry terminal at
+    `seaWallEndX + 130` (deliberately WEST of the pier: "turbo down the promenade" → its pier + linkspan). Also
+    `lakeCityHarbour()` (O01 harbour record stand-in) and `lakeCityDredge()` — height.ts calls it for sea points
+    (c < −5): harbour basin −14 m, marina −4, ferry channel −9 (lower-only, faded 30 m offshore + `blend` outside).
+  - `lane.ts` (main thread, ~20–100 ms once): far-shore landing search (±36° of south, scores cliffs/high/landY,
+    path cleared of islets with ±90 m side samples), filleted + densified lane, `laneAt`.
+  - `shared.ts`: root Object3D at the ABSOLUTE anchor (pierX, shoreZ) added to the scene (core shifts it), everything
+    stored root-relative; ONE BatchedMesh (`lakecity.batch`: boats 9 geos, mast, docks, tanks, containers, 4 crane
+    segments, linkspan), static merged mesh, bulbs InstancedMesh (night × distance-grown glints; stays visible far away).
+  - `marina.ts` (boats bob on the CPU near the camera, sink 8 s + mast topple; docks tip; fuel chain = own game-time
+    timeline of 9 pops calling `fx.blast` + `sinkNearest`), `cranes.ts` (fixed → kinematic topple θ''=3g/2H·sinθ →
+    dynamic at `craneDominoDeg` when a standing neighbour is next, else `craneEndDeg`; container pool ≤ 16 with
+    buoyancy, D01 debris as overflow), `ferry.ts` (local adapter ferry: N = ceil(cycle/interval) slots as a pure
+    function of the schedule clock; kinematic bodies ≤ 3 within 1.1 km; D01 hull within 3 km; wakes; far terminal).
+  - Env: `BiomeInput.water.waves` (Ocean.biomeWaves, storms push back to 1); biome weather odds apply whenever a def
+    has its own (`DEFAULT_WEATHER` WeakSet in define.ts) instead of only for non-temperate defs.
+  - Commands `cranes [reset|topple n east|west]`, `ferry [go|board|sink]`, `marina [fuel|sink n|reset]`, `lakecity`;
+    places `lakecity.marina|harbour|ferry|farshore`; Codex B01; context button ⛴️ Board the ferry; fragment B01.md.
+
 ## Gotchas
 - Ring distances: never hardcode km; read `CONFIG.terrain.rings.radii` / `biomeSearchKm()`. Float32 shader patterns
   from `vTWorld + uOrigin` quantize to ~6 cm at 700 km (fine for the ground styles; wrap periodic fields on the CPU).
@@ -171,6 +193,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   hay / bushes pop, fences shatter). Fire (kind 'fire') chars instead of felling / flattening.
 
 ## Decisions
+- B01: structures are decks over the water (no terrain pads), the ferry terminal sits at the promenade's end (west of
+  the pier, spec said east) so the ramp launch flows from the promenade; dock sections tip kinematically (no dynamic
+  body); a falling crane breaks into dynamic segments when it reaches its neighbour (no interpenetrating topple).
 - Place ids are `sea.<id>` (Z00 kind.variant), not the spec's `sea:<id>`; `teleport 0_-1` also works (endsWith).
 - Rivers use the existing valley noise (not a new 14 km field) so they lie in valleys; they dry out 1.5–3.5 km before
   the part-3 city coastline (old = 1) so the city coast stays exactly as it was.
@@ -185,6 +210,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- B01 → SH01 (T7): swap the local ferry (ferry.ts `TODO(SH01)`) for SH01's `ferry` model on the same lane/schedule;
+  ships can berth at `lakeCityHarbour().berths` (dredged 14 m). S07 (T5) may adopt the fuel dock as a chain site.
+- B01: F11/F14 read `ambience` (gulls, lapping, rigging clinks are not played by anyone yet). `ferry go` moves the
+  ferry only ~3 m in 10 s (realistic 0.1 m/s² start, the ramp-launch moment needs it): the spec's "≥ 50 m in 10 s"
+  would need `CONFIG.features.lakecity.ferryAccel` ≈ 1. Low quality keeps containers in the batch (1 draw anyway).
 - F05 (T4) switches `lightning strike tree` / Targeting to `treesNear` (their files): then no more probe-felling.
 - O01: render river water (riversInRect strips), extend `waterAt` to rivers, mask per body.
 - W04: far shore visibility (ring haze hides the far Halcyon cliffs at 15+ km).
