@@ -1,7 +1,7 @@
 import { CONFIG } from '../../config';
 import { CARVE, shadeAt } from './biome';
 import { CorridorSet } from './carve';
-import { lakesInRect, newInfo, sampleTerrain, type Lake } from './height';
+import { beginGenRect, endGenRect, InfoGrid, lakesInRect, newInfo, sampleTerrain, type Lake } from './height';
 import { hash2 } from './noise';
 
 /**
@@ -23,6 +23,8 @@ export interface TileMesh {
   colors: Uint8Array; // sRGB
   normals: Int8Array; // smooth vertex normals (normalized bytes)
   snow: Uint8Array; // x = flatness, y = jitter
+  /** W03 `aStyle`: x = ground style index, y = its weight (0..255), z = snow-line byte (128 = 600 m, 255 = never). */
+  style: Uint8Array;
   index: Uint16Array;
   indexCount: number;
   minY: number;
@@ -50,18 +52,12 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
   const corr = carveOn ? CorridorSet.forRect(x0 - cell, z0 - cell, x0 + size + cell, z0 + size + cell) : null;
 
   // ── pass 1: heights (bordered), per-vertex info for the interior ──
+  // W03: one biome over the whole bordered tile → no per-sample biome lookups (exact, see beginGenRect)
+  beginGenRect(x0 - cell, z0 - cell, x0 + size + cell, z0 + size + cell, seed);
   const H = new Float64Array(M * M);
-  const coast = new Float32Array(V * V);
-  const cliff = new Float32Array(V * V);
-  const mtn = new Float32Array(V * V);
-  const flat = new Float32Array(V * V);
-  const city = new Float32Array(V * V);
-  const lake = new Float32Array(V * V);
-  const lakeR = new Float32Array(V * V);
-  const zone = new Float32Array(V * V);
-  const dune = new Float32Array(V * V);
-  const river = new Float32Array(V * V);
-  const riverLevel = new Float32Array(V * V);
+  const IG = InfoGrid.of(V * V);
+  const flat = IG.flat;
+  const lake = IG.lake;
   const carve = new Uint8Array(V * V);
   let hasLake = false;
   for (let j = -1; j <= N + 1; j++) {
@@ -77,18 +73,8 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
       H[(j + 1) * M + (i + 1)] = h;
       if (i >= 0 && i <= N && j >= 0 && j <= N) {
         const v = j * V + i;
-        coast[v] = INFO.coast;
-        cliff[v] = INFO.cliff;
-        mtn[v] = INFO.mtn;
-        flat[v] = INFO.flat;
-        city[v] = INFO.city;
-        lake[v] = INFO.lake;
+        IG.save(v, INFO);
         if (INFO.lake === INFO.lake) hasLake = true;
-        lakeR[v] = INFO.lakeR;
-        zone[v] = INFO.zone;
-        dune[v] = INFO.dune;
-        river[v] = INFO.river;
-        riverLevel[v] = INFO.riverLevel;
         carve[v] = ck;
       }
     }
@@ -116,6 +102,7 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
   const colors = new Uint8Array(nV * 3);
   const normals = new Int8Array(nV * 3);
   const snow = new Uint8Array(nV * 2);
+  const style = new Uint8Array(nV * 3);
   let minY = 1e9;
   let maxY = -1e9;
   for (let j = 0; j <= N; j++) {
@@ -142,19 +129,8 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
       normals[v * 3] = Math.round(-gx * inv * 127);
       normals[v * 3 + 1] = Math.round(inv * 127);
       normals[v * 3 + 2] = Math.round(-gz * inv * 127);
-      const va = v;
       INFO.h = hAt(i, j);
-      INFO.coast = coast[va];
-      INFO.cliff = cliff[va];
-      INFO.mtn = mtn[va];
-      INFO.flat = flat[va];
-      INFO.city = city[va];
-      INFO.lake = lake[va];
-      INFO.lakeR = lakeR[va];
-      INFO.zone = zone[va];
-      INFO.dune = dune[va];
-      INFO.river = river[va];
-      INFO.riverLevel = riverLevel[va];
+      IG.load(v, INFO);
       const ck = carve[v];
       const jit = hash2(seed, latticeX + i, latticeZ + j, 77 + level);
       const sh = shadeAt(x0 + i * cell, z0 + j * cell, INFO, ny, ck, cell, 0.5 + (jit - 0.5) * 0.35, seed);
@@ -163,8 +139,12 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
       colors[v * 3 + 2] = sh.b < 0 ? 0 : sh.b > 255 ? 255 : sh.b;
       snow[v * 2] = Math.round(Math.max(0, Math.min(1, (ny - 0.55) / 0.4)) * 255);
       snow[v * 2 + 1] = Math.round(jit * 255);
+      style[v * 3] = sh.style;
+      style[v * 3 + 1] = Math.round(sh.styleW * 255);
+      style[v * 3 + 2] = sh.snow;
     }
   }
+  endGenRect();
 
   // ── indices ──
   const index = new Uint16Array(N * N * 6 + 4 * N * 6);
@@ -225,6 +205,9 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
       normals[bv * 3 + 2] = normals[top * 3 + 2];
       snow[bv * 2] = 0;
       snow[bv * 2 + 1] = snow[top * 2 + 1];
+      style[bv * 3] = style[top * 3];
+      style[bv * 3 + 1] = style[top * 3 + 1];
+      style[bv * 3 + 2] = style[top * 3 + 2];
     }
     for (let k = 0; k < N; k++) {
       const cc = adjCell(e, k);
@@ -251,7 +234,7 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
   }
 
   return {
-    level, tx, tz, cx, cz, size, positions, colors, normals, snow,
+    level, tx, tz, cx, cz, size, positions, colors, normals, snow, style,
     index: ic === index.length ? index : index.slice(0, ic),
     indexCount: ic, minY: cellsKept ? minY - skirt : 0, maxY: cellsKept ? maxY : 0, lakes,
   };

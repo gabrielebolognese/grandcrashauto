@@ -1,3 +1,4 @@
+import { TEMPERATE_SCATTER, temperateHeight, temperateShade } from '../gen/temperate';
 import type { BiomeDef, Ring } from './types';
 
 /**
@@ -67,6 +68,35 @@ export function biomeIndexOf(idOrKey: string): number {
   if (m) return BIOME_INDEX[`B${m[1].padStart(2, '0')}`] ?? -1;
   return -1;
 }
+
+/** W03: a def that renders exactly like the temperate default (nothing biome-specific to generate). */
+function isTemperate(d: BiomeDef): boolean {
+  const p = d.palette;
+  return (
+    d.height === temperateHeight &&
+    d.shade === temperateShade &&
+    d.scatter === TEMPERATE_SCATTER &&
+    d.clusters.length === 0 &&
+    d.groundStyle === 'standard' &&
+    d.snowLine === 600 &&
+    d.shore === 'beach' &&
+    d.lakes === 1 &&
+    d.rivers === 1 &&
+    p.sand === undefined &&
+    p.rock === undefined
+  );
+}
+
+/**
+ * W03 generator flags (identical in every worker: computed from the same files at import).
+ * `needMix`: some def differs from the temperate default, so generators look up the biome mix per sample (with the
+ * per-rect fast path); while false the world is byte-identical to the pre-W03 land at zero extra cost.
+ */
+export const BIOME_FLAGS = {
+  needMix: BIOMES.some((d) => !isTemperate(d)),
+  /** Per biome: renders like the temperate default. */
+  temperate: BIOMES.map(isTemperate),
+};
 
 const ringCache: (readonly BiomeDef[])[] = [];
 

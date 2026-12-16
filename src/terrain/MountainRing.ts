@@ -7,6 +7,16 @@ import { KEY_RING, type WorkerPool } from './WorkerPool';
  * Distant mountain ring: one cheap low-poly silhouette band beyond the loaded tiles (view distance × 0.92 → ~16 km),
  * regenerated in a worker when the camera moves far enough; drawn with the terrain material (haze + depth squash).
  */
+/** Standard ground, full weight, default snow line (128 = 600 m) for rings built without per-vertex styles. */
+function ringStyle(n: number): Uint8Array {
+  const s = new Uint8Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    s[i * 3 + 1] = 255;
+    s[i * 3 + 2] = 128;
+  }
+  return s;
+}
+
 export class MountainRing {
   readonly mesh: THREE.Mesh;
   private cx = 1e18;
@@ -22,6 +32,7 @@ export class MountainRing {
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
     g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(9), 3, true));
     g.setAttribute('aSnow', new THREE.BufferAttribute(new Uint8Array(6), 2, true));
+    g.setAttribute('aStyle', new THREE.BufferAttribute(new Uint8Array([0, 255, 128, 0, 255, 128, 0, 255, 128]), 3, true));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
     g.setIndex([0, 1, 2]);
     this.mesh = new THREE.Mesh(g, material);
@@ -66,6 +77,7 @@ export class MountainRing {
       snow[i * 2 + 1] = (i * 97) & 255;
     }
     g.setAttribute('aSnow', new THREE.BufferAttribute(snow, 2, true));
+    g.setAttribute('aStyle', new THREE.BufferAttribute(d.style ?? ringStyle(n), 3, true)); // W03: standard, 600 m snow line
     g.setIndex(new THREE.BufferAttribute(d.index, 1));
     g.computeVertexNormals(); // smooth shading (user request: the faceted mountains looked low quality)
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), d.rOut);

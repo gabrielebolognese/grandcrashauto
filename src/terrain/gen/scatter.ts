@@ -1,13 +1,19 @@
 import { CONFIG } from '../../config';
+import { BIOME_FLAGS, BIOMES } from '../biomes/registry';
+import type { BiomeDef, ClusterRule, GenSample, ScatterRule } from '../biomes/types';
 import { climate, cropOf, CROP_FALLOW, CROP_PASTURE, CROP_WHEAT, farmMaskAt, FIELD_BLOCK, fieldAt, fieldBlock, forestAt, type FieldBlock } from './biome';
 import { CorridorSet } from './carve';
-import { features, newInfo, sampleTerrain, SEA_WALL_Z, type TerrainInfo } from './height';
-import { hash2, noiseFor, sstep } from './noise';
-import { ST, ST_COUNT, ST_MAT, type ScatterData } from './scatterTypes';
+import { beginGenRect, endGenRect, features, genFromInfo, newGen, newInfo, sampleTerrain, SEA_WALL_Z, type TerrainInfo } from './height';
+import { hash2, mix, noiseFor, sstep } from './noise';
+import { MODEL_COUNT, modelIndex, ST, ST_MAT, type ScatterData } from './scatterTypes';
+import { TEMPERATE_SCATTER } from './temperate';
 
 /**
  * Seeded scatter for one 128 m chunk (runs in a worker): trees, bushes, rocks, fences, farmsteads, suburb houses,
  * cabins, wind turbines on ridges, power lines (pylons + cable spans), palms, boulders, hay bales.
+ * W03: every candidate belongs to a biome (the W02 mix's dominant, dithered toward the others across borders by
+ * hash 499); temperate defs run the legacy generator below, other defs run their ScatterRules (fine 26×26 grid and
+ * coarse 8×8 grid, one cascade per grid on a single hash) and ClusterRules (≤ 1 per chunk each).
  * Point-evaluated against the exact terrain function (+ corridor carving), so results never depend on LOD and every
  * chunk is generated identically in any order. Every instance carries a `rank` (0..1): the renderer keeps instances
  * with rank < quality.treeDensity, so quality changes don't need regeneration.
@@ -22,7 +28,7 @@ class Out {
   m: number[][] = [];
   c: number[][] = [];
   constructor() {
-    for (let i = 0; i < ST_COUNT; i++) {
+    for (let i = 0; i < MODEL_COUNT; i++) {
       this.m.push([]);
       this.c.push([]);
     }
@@ -31,6 +37,15 @@ class Out {
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
     this.m[t].push(c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sz, 0, c * sz, 0, x, y, z, 1);
+    this.c[t].push(r, g, b, rank);
+  }
+  /** W03: yaw, then a tilt about the local X axis (leaning trees, crystals, voxel blocks). */
+  trsTilt(t: number, x: number, y: number, z: number, yaw: number, tilt: number, sx: number, sy: number, sz: number, r: number, g: number, b: number, rank: number): void {
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const ct = Math.cos(tilt);
+    const st = Math.sin(tilt);
+    this.m[t].push(c * sx, 0, -s * sx, 0, s * st * sy, ct * sy, c * st * sy, 0, s * ct * sz, -st * sz, c * ct * sz, 0, x, y, z, 1);
     this.c[t].push(r, g, b, rank);
   }
   /** Affine span: local x ∈ [0,1] along the chord p0→p1, y up (m), z along `side` (m). */
@@ -42,10 +57,10 @@ class Out {
     this.c[t].push(1, 1, 1, rank);
   }
   pack(cx: number, cz: number): ScatterData {
-    const counts = new Int32Array(ST_COUNT);
-    const offsets = new Int32Array(ST_COUNT);
+    const counts = new Int32Array(MODEL_COUNT);
+    const offsets = new Int32Array(MODEL_COUNT);
     let total = 0;
-    for (let t = 0; t < ST_COUNT; t++) {
+    for (let t = 0; t < MODEL_COUNT; t++) {
       offsets[t] = total;
       counts[t] = this.m[t].length / ST_MAT;
       total += counts[t];
@@ -53,7 +68,7 @@ class Out {
     const mats = new Float32Array(total * ST_MAT);
     const cols = new Float32Array(total * 3);
     const ranks = new Float32Array(total);
-    for (let t = 0; t < ST_COUNT; t++) {
+    for (let t = 0; t < MODEL_COUNT; t++) {
       const n = counts[t];
       if (!n) continue;
       const M = this.m[t];
@@ -101,19 +116,233 @@ function excluded(ax: number, az: number, info: TerrainInfo, seed: number, pad: 
   return false;
 }
 
+// ─────────────────────────────── W03 · rule-driven scatter ───────────────────────────────
+
+/** Fine grid: 26×26 candidates per 128 m chunk (24.2 m² each); coarse grid: 8×8 (256 m²). */
+const FINE = 26;
+const COARSE = 8;
+const FINE_AREA = (CH / FINE) * (CH / FINE);
+const COARSE_AREA = (CH / COARSE) * (CH / COARSE);
+/** Salts: rules 2000 + 7·index (+0 brightness, +1 scale, +2 yaw, +3 tint, +4 rank, +5 y-scale, +6 tilt); the coarse grid's
+ * own candidate hashes 2996–2999; clusters 3000 + 7·index (+1 x, +2 z, +3 yaw, +4 rank). */
+const SALT_RULE = 2000;
+const SALT_CLUSTER = 3000;
+
+interface CRule {
+  rule: ScatterRule;
+  salt: number;
+  type: number;
+  /** density × cell area / 10000 (probability at mask 1) */
+  p: number;
+  tints: number[] | null; // r, g, b triples 0..1
+  slo: number;
+  shi: number;
+  alo: number;
+  ahi: number;
+  clear: number;
+}
+interface CCluster {
+  rule: ClusterRule;
+  salt: number;
+  parts: { type: number; at: [number, number]; yaw: number; scale: number }[];
+}
+interface CDef {
+  temperate: boolean;
+  fine: CRule[];
+  coarse: CRule[];
+  fineMax: number;
+  coarseMax: number;
+  clusters: CCluster[];
+}
+
+function compileDef(d: BiomeDef): CDef {
+  const temperate = d.scatter === TEMPERATE_SCATTER;
+  const fine: CRule[] = [];
+  const coarse: CRule[] = [];
+  const rules = temperate ? [] : d.scatter;
+  for (let k = 0; k < rules.length; k++) {
+    const r = rules[k];
+    const type = modelIndex(d.key, r.model);
+    if (type < 0) {
+      console.warn(`[biomes] ${d.id} ${d.key}: scatter rule ${k} uses unknown model "${r.model}", skipped`);
+      continue;
+    }
+    const coarseGrid = r.grid === 'coarse';
+    const tints = r.tints?.length ? r.tints.flatMap((h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255]) : null;
+    const c: CRule = {
+      rule: r,
+      salt: SALT_RULE + 7 * k,
+      type,
+      p: (Math.max(0, r.density) * (coarseGrid ? COARSE_AREA : FINE_AREA)) / 10000,
+      tints,
+      slo: r.slope?.[0] ?? 0.6,
+      shi: r.slope?.[1] ?? 1.01,
+      alo: r.alt?.[0] ?? 0.6,
+      ahi: r.alt?.[1] ?? 1e9,
+      clear: r.clear ?? 6,
+    };
+    (coarseGrid ? coarse : fine).push(c);
+  }
+  const clusters: CCluster[] = [];
+  d.clusters.forEach((cl, k) => {
+    const parts: CCluster['parts'] = [];
+    for (const p of cl.parts) {
+      const type = modelIndex(d.key, p.model);
+      if (type < 0) console.warn(`[biomes] ${d.id} ${d.key}: cluster ${cl.id} uses unknown model "${p.model}", part skipped`);
+      else parts.push({ type, at: p.at, yaw: p.yaw ?? 0, scale: p.scale ?? 1 });
+    }
+    if (parts.length) clusters.push({ rule: cl, salt: SALT_CLUSTER + 7 * k, parts });
+  });
+  const sum = (l: CRule[]) => l.reduce((a, c) => a + c.p, 0);
+  return { temperate, fine, coarse, fineMax: sum(fine), coarseMax: sum(coarse), clusters };
+}
+
+/** Compiled defs (same order as BIOMES; identical in every worker). */
+const CDEFS: CDef[] = BIOMES.map(compileDef);
+const GEN: GenSample = newGen();
+
+/** The candidate's biome: the dominant one, dithered toward b / c across borders (hash `salt`). */
+function pickBiome(info: TerrainInfo, seed: number, gx: number, gz: number, salt: number): number {
+  if (info.bt <= 0 && info.bu <= 0) return info.ba;
+  const r = hash2(seed, gx, gz, salt);
+  if (r < info.bt) return info.bb;
+  if (r < info.bt + info.bu) return info.bc;
+  return info.ba;
+}
+
+/** Does the dominant biome at this sampled point scatter the legacy temperate set (farms, houses, pylons…)? */
+const temperateAt = (info: TerrainInfo) => CDEFS[info.ba]?.temperate ?? true;
+
+/**
+ * One candidate of a rule cascade: the first rule (in def order) whose cumulative probability covers r0 places its
+ * model. Masks see the GenSample at the point, the ground height and the normal Y (2 probes).
+ */
+function ruleCandidate(out: Out, corr: CorridorSet, rules: CRule[], max: number, ax: number, az: number, h: number, gx: number, gz: number, r0: number, x0: number, z0: number, seed: number): void {
+  if (r0 >= max || INFO.flat < 6) return;
+  if (INFO.lake === INFO.lake && h < INFO.lake + 0.5) return;
+  if (INFO.riverLevel === INFO.riverLevel && h < INFO.riverLevel + 0.9) return;
+  if (excluded(ax, az, INFO, seed, 0)) return;
+  const e = corr.empty ? 1e9 : corr.edgeDistance(ax, az);
+  const hx = groundAt(corr, ax + 1.5, az, PROBE, seed);
+  const hz = groundAt(corr, ax, az + 1.5, PROBE, seed);
+  const gxs = (hx - h) / 1.5;
+  const gzs = (hz - h) / 1.5;
+  const ny = 1 / Math.sqrt(1 + gxs * gxs + gzs * gzs);
+  const g = genFromInfo(GEN, ax, az, INFO, seed);
+  let acc = 0;
+  for (let k = 0; k < rules.length; k++) {
+    const c = rules[k];
+    if (ny < c.slo || ny > c.shi || h < c.alo || h > c.ahi || e < c.clear) continue;
+    let p = c.p;
+    if (c.rule.mask) {
+      const m = c.rule.mask(g, h, ny);
+      p *= m > 1 ? 1 : m > 0 ? m : 0;
+    }
+    if (p <= 0) continue;
+    if (r0 < acc + p) {
+      placeRule(out, c, ax - x0, h, az - z0, gx, gz, seed);
+      return;
+    }
+    acc += p;
+  }
+}
+
+function placeRule(out: Out, c: CRule, lx: number, h: number, lz: number, gx: number, gz: number, seed: number): void {
+  const R = c.rule;
+  const s0 = c.salt;
+  const sc = mix(R.scale[0], R.scale[1], hash2(seed, gx, gz, s0 + 1));
+  const yaw = hash2(seed, gx, gz, s0 + 2) * Math.PI * 2;
+  const ys = R.yScale ? mix(R.yScale[0], R.yScale[1], hash2(seed, gx, gz, s0 + 5)) : 1;
+  const tilt = R.tilt ? (hash2(seed, gx, gz, s0 + 6) - 0.5) * 2 * R.tilt : 0;
+  const k = 0.9 + 0.2 * hash2(seed, gx, gz, s0); // brightness jitter
+  let r = k;
+  let gg = k;
+  let b = k;
+  const T = c.tints;
+  if (T) {
+    const ti = Math.min(T.length / 3 - 1, Math.floor(hash2(seed, gx, gz, s0 + 3) * (T.length / 3))) * 3;
+    r *= T[ti];
+    gg *= T[ti + 1];
+    b *= T[ti + 2];
+  }
+  const y = h - (R.sink ?? 0) * sc;
+  out.trsTilt(c.type, lx, y, lz, yaw, tilt, sc, sc * ys, sc, r, gg, b, hash2(seed, gx, gz, s0 + 4));
+}
+
+/** ClusterRules of the biomes present at the chunk centre: ≤ 1 per rule per chunk, on fairly flat ground. */
+function clusters(out: Out, corr: CorridorSet, cx: number, cz: number, seed: number): void {
+  const x0 = cx * CH;
+  const z0 = cz * CH;
+  const seen: number[] = [];
+  const slots = [CEN.ba, CEN.bt > 0 ? CEN.bb : -1, CEN.bu > 0 ? CEN.bc : -1];
+  for (const bi of slots) {
+    if (bi < 0 || seen.includes(bi)) continue;
+    seen.push(bi);
+    const D = CDEFS[bi];
+    if (!D || !D.clusters.length) continue;
+    for (const C of D.clusters) {
+      const R = C.rule;
+      if (hash2(seed, cx, cz, C.salt) >= R.chance) continue;
+      const fp = Math.max(4, R.footprint);
+      const m = Math.min(60, fp);
+      const px = x0 + m + (CH - 2 * m) * hash2(seed, cx, cz, C.salt + 1);
+      const pz = z0 + m + (CH - 2 * m) * hash2(seed, cx, cz, C.salt + 2);
+      const h = groundAt(corr, px, pz, INFO, seed);
+      if (INFO.ba !== bi || INFO.flat < fp + 10 || h < 0.8) continue;
+      if (INFO.lake === INFO.lake && h < INFO.lake + 1.5) continue;
+      if (INFO.riverLevel === INFO.riverLevel && h < INFO.riverLevel + 2) continue;
+      if (excluded(px, pz, INFO, seed, fp)) continue;
+      const e = corr.empty ? 1e9 : corr.edgeDistance(px, pz);
+      if (e < fp + 4) continue;
+      if (R.accept && !R.accept(genFromInfo(GEN, px, pz, INFO, seed), h)) continue;
+      let ok = true;
+      for (let k = 0; k < 4 && ok; k++) {
+        const a = (k * Math.PI) / 2 + 0.6;
+        const hk = groundAt(corr, px + Math.cos(a) * fp, pz + Math.sin(a) * fp, PROBE, seed);
+        if (Math.abs(hk - h) > R.flatTol) ok = false;
+      }
+      if (!ok) continue;
+      const yaw = hash2(seed, cx, cz, C.salt + 3) * Math.PI * 2;
+      const rank = hash2(seed, cx, cz, C.salt + 4) * 0.3;
+      const c = Math.cos(yaw);
+      const s = Math.sin(yaw);
+      for (const P of C.parts) {
+        const qx = px + P.at[0] * c + P.at[1] * s;
+        const qz = pz - P.at[0] * s + P.at[1] * c;
+        const y = groundAt(corr, qx, qz, PROBE, seed);
+        out.trs(P.type, qx - x0, y - 0.1, qz - z0, yaw + P.yaw, P.scale, P.scale, P.scale, 1, 1, 1, rank);
+      }
+    }
+  }
+}
+
 export function buildScatter(cx: number, cz: number, seed: number): ScatterData {
   const out = new Out();
+  const x0 = cx * CH;
+  const z0 = cz * CH;
+  sampleTerrain(x0 + CH / 2, z0 + CH / 2, CEN, seed);
+  // whole chunk inside the city/airport, or open sea far from any islet → nothing
+  if (CEN.flat < -120 || CEN.coast < -2400) return out.pack(cx, cz);
+  // W03: one biome around the whole chunk (incl. probes) → no per-sample biome lookups
+  beginGenRect(x0 - 100, z0 - 100, x0 + CH + 100, z0 + CH + 100, seed);
+  try {
+    scatterChunk(out, cx, cz, seed);
+  } finally {
+    endGenRect();
+  }
+  return out.pack(cx, cz);
+}
+
+function scatterChunk(out: Out, cx: number, cz: number, seed: number): void {
   const x0 = cx * CH;
   const z0 = cz * CH;
   const n = noiseFor(seed);
   const S = CONFIG.terrain.scatter;
   const corr = CorridorSet.forRect(x0 - 30, z0 - 30, x0 + CH + 30, z0 + CH + 30);
-  sampleTerrain(x0 + CH / 2, z0 + CH / 2, CEN, seed);
-  // whole chunk inside the city/airport, or open sea far from any islet → nothing
-  if (CEN.flat < -120 || CEN.coast < -2400) return out.pack(cx, cz);
+  const mixed = BIOME_FLAGS.needMix;
 
   // ── natural cover: jittered candidate grid ──
-  const G = 26;
+  const G = FINE;
   const step = CH / G;
   const area = step * step;
   const dens = (S.forestDensity / 100) * area;
@@ -125,6 +354,14 @@ export function buildScatter(cx: number, cz: number, seed: number): ScatterData 
       const ax = x0 + (i + 0.1 + 0.8 * hash2(seed, gx, gz, 502)) * step;
       const az = z0 + (j + 0.1 + 0.8 * hash2(seed, gx, gz, 503)) * step;
       const h = groundAt(corr, ax, az, INFO, seed);
+      if (mixed) {
+        // W03: this candidate's biome; non-temperate defs run their own rule cascade
+        const D = CDEFS[pickBiome(INFO, seed, gx, gz, 499)];
+        if (D && !D.temperate) {
+          if (D.fine.length) ruleCandidate(out, corr, D.fine, D.fineMax, ax, az, h, gx, gz, r0, x0, z0, seed);
+          continue;
+        }
+      }
       if (INFO.flat < 6 || h < 0.6) continue;
       if (INFO.lake === INFO.lake && h < INFO.lake + 0.5) continue;
       if (INFO.riverLevel === INFO.riverLevel && h < INFO.riverLevel + 0.9) continue; // W01: no trees in riverbeds
@@ -198,6 +435,24 @@ export function buildScatter(cx: number, cz: number, seed: number): ScatterData 
     }
   }
 
+  if (mixed) {
+    // ── W03: coarse grid (big things: giant mushrooms, crystal spires, lantern trees…) + clusters ──
+    for (let j = 0; j < COARSE; j++) {
+      for (let i = 0; i < COARSE; i++) {
+        const gx = cx * COARSE + i;
+        const gz = cz * COARSE + j;
+        const r0 = hash2(seed, gx, gz, 2999);
+        if (r0 >= 0.9) continue; // no def packs more than ~35 big things per hectare
+        const ax = x0 + (i + 0.15 + 0.7 * hash2(seed, gx, gz, 2998)) * (CH / COARSE);
+        const az = z0 + (j + 0.15 + 0.7 * hash2(seed, gx, gz, 2997)) * (CH / COARSE);
+        const h = groundAt(corr, ax, az, INFO, seed);
+        const D = CDEFS[pickBiome(INFO, seed, gx, gz, 2996)];
+        if (D && D.coarse.length) ruleCandidate(out, corr, D.coarse, D.coarseMax, ax, az, h, gx, gz, r0, x0, z0, seed);
+      }
+    }
+    clusters(out, corr, cx, cz, seed);
+  }
+
   // ── farmsteads (house + barn + yard fence + hay) ──
   if (hash2(seed, cx, cz, 520) < 0.17 && CEN.coast > 260 && CEN.mtn < 0.2 && CEN.flat > 300) {
     const px = x0 + 34 + 60 * hash2(seed, cx, cz, 521);
@@ -208,7 +463,7 @@ export function buildScatter(cx: number, cz: number, seed: number): ScatterData 
     const hz = groundAt(corr, px, pz + 12, PROBE, seed);
     const flatOk = Math.abs(hx - h) < 1.2 && Math.abs(hz - h) < 1.2;
     const e = corr.empty ? 1e9 : corr.edgeDistance(px, pz);
-    if (fm > 0.55 && flatOk && e > 30 && h > 1 && h < 170 && INFO.lake !== INFO.lake && !excluded(px, pz, INFO, seed, 20)) {
+    if (fm > 0.55 && flatOk && e > 30 && h > 1 && h < 170 && INFO.lake !== INFO.lake && temperateAt(INFO) && !excluded(px, pz, INFO, seed, 20)) {
       const fi = fieldAt(px, pz, seed);
       const yaw = fi.block.angle + (hash2(seed, cx, cz, 523) < 0.5 ? 0 : Math.PI / 2);
       const c = Math.cos(yaw);
@@ -270,7 +525,7 @@ export function buildScatter(cx: number, cz: number, seed: number): ScatterData 
         if (ax < x0 || ax >= x0 + CH || az < z0 || az >= z0 + CH) continue;
         const h = groundAt(corr, ax, az, INFO, seed);
         const p = 0.62 * (1 - sstep(400, 1750, INFO.city));
-        if (hash2(seed, i, j, 603) > p || INFO.flat < 25 || h < 0.8) continue;
+        if (hash2(seed, i, j, 603) > p || INFO.flat < 25 || h < 0.8 || !temperateAt(INFO)) continue;
         const e = corr.empty ? 1e9 : corr.edgeDistance(ax, az);
         if (e < 16 || excluded(ax, az, INFO, seed, 10)) continue;
         const h2 = groundAt(corr, ax + 6, az + 6, PROBE, seed);
@@ -292,7 +547,7 @@ export function buildScatter(cx: number, cz: number, seed: number): ScatterData 
         const ax = x0 + 15 + 98 * hash2(seed, cx, cz, 621 + k);
         const az = z0 + 15 + 98 * hash2(seed, cx, cz, 631 + k);
         const h = groundAt(corr, ax, az, INFO, seed);
-        if (h < 2 || (INFO.lake === INFO.lake && h < INFO.lake + 1)) continue;
+        if (h < 2 || (INFO.lake === INFO.lake && h < INFO.lake + 1) || !temperateAt(INFO)) continue;
         if (INFO.riverLevel === INFO.riverLevel && h < INFO.riverLevel + 1.5) continue;
         const cl = climate(ax, az, h, INFO.coast, seed);
         if (!lakeNear && forestAt(ax, az, cl.moist, seed) < 0.3) continue;
@@ -321,7 +576,7 @@ export function buildScatter(cx: number, cz: number, seed: number): ScatterData 
         const wind = n.n(ax / 5200 + 333.3, az / 5200 - 111.1);
         if (wind < 0.3 || hash2(seed, i, j, 703) > 0.75) continue;
         const h = groundAt(corr, ax, az, INFO, seed);
-        if (h < 30 || h > 620 || INFO.coast < 350 || INFO.flat < 900) continue;
+        if (h < 30 || h > 620 || INFO.coast < 350 || INFO.flat < 900 || !temperateAt(INFO)) continue;
         let mean = 0;
         for (let k = 0; k < 4; k++) {
           const a = (k * Math.PI) / 2 + 0.4;
@@ -347,8 +602,6 @@ export function buildScatter(cx: number, cz: number, seed: number): ScatterData 
 
   // ── pasture fences along field borders ──
   if (CEN.coast > 150 && CEN.mtn < 0.3 && CEN.flat > 200) fences(out, corr, x0, z0, seed);
-
-  return out.pack(cx, cz);
 }
 
 // ─────────────────────────────── power lines ───────────────────────────────
@@ -368,7 +621,7 @@ function powerNode(seed: number, i: number, j: number): { x: number; z: number }
 
 function pylonValid(corr: CorridorSet, x: number, z: number, info: TerrainInfo, seed: number): number {
   const h = groundAt(corr, x, z, info, seed);
-  if (info.flat < 30 || h < 1 || info.coast < 120) return NaN;
+  if (info.flat < 30 || h < 1 || info.coast < 120 || !temperateAt(info)) return NaN;
   if (info.lake === info.lake && h < info.lake + 1) return NaN;
   if (info.riverLevel === info.riverLevel && h < info.riverLevel + 2) return NaN;
   const e = corr.empty ? 1e9 : corr.edgeDistance(x, z);
@@ -478,7 +731,7 @@ function fences(out: Out, corr: CorridorSet, x0: number, z0: number, seed: numbe
             if (Math.floor(mx / FIELD_BLOCK) !== bi || Math.floor(mz / FIELD_BLOCK) !== bj) continue;
             const y0 = groundAt(corr, px, pz, INFO, seed);
             const fm = farmMaskAt(mx, mz, seed);
-            if (fm < 0.6 || INFO.flat < 200 || y0 < 1 || y0 > 165 || INFO.coast < 120) continue;
+            if (fm < 0.6 || INFO.flat < 200 || y0 < 1 || y0 > 165 || INFO.coast < 120 || !temperateAt(INFO)) continue;
             const e = corr.empty ? 1e9 : corr.edgeDistance(mx, mz);
             if (e < 5) continue;
             const y1 = groundAt(corr, qx, qz, PROBE, seed);

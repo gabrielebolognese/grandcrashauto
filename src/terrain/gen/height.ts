@@ -1,4 +1,7 @@
 import { CONFIG } from '../../config';
+import { BIOME_FLAGS, BIOMES } from '../biomes/registry';
+import type { GenSample } from '../biomes/types';
+import { biomeFieldForRect, newBiomeMix, sampleBiome } from './field';
 import { features, newSeaInfo, SHORE_Z, seaSigned } from './geo';
 import { hash2, mix, noiseFor, sstep, type Noise2 } from './noise';
 import { newRiverInfo, riverCarve, riverField } from './river';
@@ -50,11 +53,267 @@ export interface TerrainInfo {
   river: number;
   /** W01: river water level (m), NaN when none. */
   riverLevel: number;
+  // ── W03: the shared generator sample (GenSample fields) + the biome mix at the point ──
+  /** Continentalness, valley factor, warped coordinates, temperate hill amplitude (0 / 1 / ax / az / 0 offshore). */
+  cont: number;
+  valley: number;
+  wx: number;
+  wz: number;
+  hillAmp: number;
+  /** Biome mix (indices into BIOMES): a weight 1 − bt − bu, b weight bt, c weight bu. */
+  ba: number;
+  bb: number;
+  bt: number;
+  bc: number;
+  bu: number;
 }
 
 export function newInfo(): TerrainInfo {
-  return { h: 0, coast: 0, cliff: 0, mtn: 0, flat: 0, city: 0, lake: NaN, lakeR: 9, zone: 0, dune: 0, relief: 0, river: 1e9, riverLevel: NaN };
+  return {
+    h: 0, coast: 0, cliff: 0, mtn: 0, flat: 0, city: 0, lake: NaN, lakeR: 9, zone: 0, dune: 0, relief: 0, river: 1e9, riverLevel: NaN,
+    cont: 0, valley: 1, wx: 0, wz: 0, hillAmp: 0, ba: 0, bb: 0, bt: 0, bc: 0, bu: 0,
+  };
 }
+
+/**
+ * W03 · Per-vertex TerrainInfo storage for the tile / chunk builders (pass 1 samples heights, pass 2 shades). Float32
+ * like before (shading reads the same rounded values the pre-W03 builders stored). One grid per size, reused (a
+ * worker builds one thing at a time).
+ */
+export class InfoGrid {
+  readonly coast: Float32Array;
+  readonly cliff: Float32Array;
+  readonly mtn: Float32Array;
+  readonly flat: Float32Array;
+  readonly city: Float32Array;
+  readonly lake: Float32Array;
+  readonly lakeR: Float32Array;
+  readonly zone: Float32Array;
+  readonly dune: Float32Array;
+  readonly river: Float32Array;
+  readonly riverLevel: Float32Array;
+  readonly relief: Float32Array;
+  readonly cont: Float32Array;
+  readonly valley: Float32Array;
+  readonly wx: Float32Array;
+  readonly wz: Float32Array;
+  readonly hillAmp: Float32Array;
+  readonly ba: Uint8Array;
+  readonly bb: Uint8Array;
+  readonly bc: Uint8Array;
+  readonly bt: Float32Array;
+  readonly bu: Float32Array;
+  constructor(readonly size: number) {
+    const f = () => new Float32Array(size);
+    this.coast = f();
+    this.cliff = f();
+    this.mtn = f();
+    this.flat = f();
+    this.city = f();
+    this.lake = f();
+    this.lakeR = f();
+    this.zone = f();
+    this.dune = f();
+    this.river = f();
+    this.riverLevel = f();
+    this.relief = f();
+    this.cont = f();
+    this.valley = f();
+    this.wx = f();
+    this.wz = f();
+    this.hillAmp = f();
+    this.ba = new Uint8Array(size);
+    this.bb = new Uint8Array(size);
+    this.bc = new Uint8Array(size);
+    this.bt = f();
+    this.bu = f();
+  }
+  private static cache = new Map<number, InfoGrid>();
+  /** The shared grid of this size (valid until the next build of the same size on this thread). */
+  static of(size: number): InfoGrid {
+    let g = InfoGrid.cache.get(size);
+    if (!g) {
+      g = new InfoGrid(size);
+      InfoGrid.cache.set(size, g);
+    }
+    return g;
+  }
+  save(v: number, s: TerrainInfo): void {
+    this.coast[v] = s.coast;
+    this.cliff[v] = s.cliff;
+    this.mtn[v] = s.mtn;
+    this.flat[v] = s.flat;
+    this.city[v] = s.city;
+    this.lake[v] = s.lake;
+    this.lakeR[v] = s.lakeR;
+    this.zone[v] = s.zone;
+    this.dune[v] = s.dune;
+    this.river[v] = s.river;
+    this.riverLevel[v] = s.riverLevel;
+    this.relief[v] = s.relief;
+    this.cont[v] = s.cont;
+    this.valley[v] = s.valley;
+    this.wx[v] = s.wx;
+    this.wz[v] = s.wz;
+    this.hillAmp[v] = s.hillAmp;
+    this.ba[v] = s.ba;
+    this.bb[v] = s.bb;
+    this.bc[v] = s.bc;
+    this.bt[v] = s.bt;
+    this.bu[v] = s.bu;
+  }
+  /** Restores everything but `h` (the builders keep heights in their own grid). */
+  load(v: number, s: TerrainInfo): void {
+    s.coast = this.coast[v];
+    s.cliff = this.cliff[v];
+    s.mtn = this.mtn[v];
+    s.flat = this.flat[v];
+    s.city = this.city[v];
+    s.lake = this.lake[v];
+    s.lakeR = this.lakeR[v];
+    s.zone = this.zone[v];
+    s.dune = this.dune[v];
+    s.river = this.river[v];
+    s.riverLevel = this.riverLevel[v];
+    s.relief = this.relief[v];
+    s.cont = this.cont[v];
+    s.valley = this.valley[v];
+    s.wx = this.wx[v];
+    s.wz = this.wz[v];
+    s.hillAmp = this.hillAmp[v];
+    s.ba = this.ba[v];
+    s.bb = this.bb[v];
+    s.bc = this.bc[v];
+    s.bt = this.bt[v];
+    s.bu = this.bu[v];
+  }
+}
+
+// ─────────────────────────────── W03 · biome mix + GenSample ───────────────────────────────
+
+const MIXS = newBiomeMix();
+let rectOn = false;
+let rx0 = 0;
+let rz0 = 0;
+let rx1 = 0;
+let rz1 = 0;
+let rectA = 0;
+
+/**
+ * W03 fast path: a builder announces the ABSOLUTE rectangle it is about to sample (incl. borders / probes). When the
+ * W02 field guarantees it is ONE biome, points inside skip the per-sample field lookup (exact: a uniform claim is
+ * rigorous, so tiles, chunks and scatter agree whichever path they take). Points outside (lake settling, power-line
+ * nodes…) still sample. Always pair with `endGenRect()`.
+ */
+export function beginGenRect(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed): void {
+  rectOn = false;
+  if (!BIOME_FLAGS.needMix) return;
+  const rf = biomeFieldForRect(minX, minZ, maxX, maxZ, seed);
+  if (!rf.uniform) return;
+  rectOn = true;
+  rx0 = minX;
+  rz0 = minZ;
+  rx1 = maxX;
+  rz1 = maxZ;
+  rectA = rf.a;
+}
+export function endGenRect(): void {
+  rectOn = false;
+}
+
+/** The biome mix at a point into info.ba…bu (all 0 while every def is the temperate default: nothing to choose). */
+export function mixInto(ax: number, az: number, seed: number, out: TerrainInfo): void {
+  if (!BIOME_FLAGS.needMix) {
+    out.ba = out.bb = out.bc = 0;
+    out.bt = out.bu = 0;
+    return;
+  }
+  if (rectOn && ax >= rx0 && ax <= rx1 && az >= rz0 && az <= rz1) {
+    out.ba = out.bb = out.bc = rectA;
+    out.bt = out.bu = 0;
+    return;
+  }
+  const m = sampleBiome(ax, az, seed, MIXS);
+  out.ba = m.a;
+  out.bb = m.b;
+  out.bt = m.t;
+  out.bc = m.c;
+  out.bu = m.u;
+}
+
+/** A fresh GenSample (fill with `genFromInfo`). */
+export function newGen(seed = CONFIG.game.seed): GenSample {
+  return {
+    ax: 0, az: 0, r: 0, bearing: 0, wx: 0, wz: 0, cont: 0, valley: 1, c: 0, cliff: 0, river: 1e9, relief: 0, seed, n: noiseFor(seed),
+    mtn: 0, hillAmp: 0, flat: 0, city: 0, w: 1,
+  };
+}
+
+/** Fill a GenSample from a sampled TerrainInfo (weight `w` = the dominant biome's). */
+export function genFromInfo(g: GenSample, ax: number, az: number, info: TerrainInfo, seed: number): GenSample {
+  g.ax = ax;
+  g.az = az;
+  g.r = Math.sqrt(ax * ax + az * az);
+  const b = (Math.atan2(ax, -az) * 180) / Math.PI;
+  g.bearing = b < 0 ? b + 360 : b;
+  g.wx = info.wx;
+  g.wz = info.wz;
+  g.cont = info.cont;
+  g.valley = info.valley;
+  g.c = info.coast;
+  g.cliff = info.cliff;
+  g.river = info.river;
+  g.relief = info.relief;
+  if (g.seed !== seed) {
+    g.seed = seed;
+    g.n = noiseFor(seed);
+  }
+  g.mtn = info.mtn;
+  g.hillAmp = info.hillAmp;
+  g.flat = info.flat;
+  g.city = info.city;
+  g.w = 1 - info.bt - info.bu;
+  return g;
+}
+
+const GEN = newGen();
+
+/** Land height of the biome mix: the dominant def, plus the other slots' DIFFERING height functions weighted in. */
+function landOf(info: TerrainInfo, g: GenSample): number {
+  const A = BIOMES[info.ba];
+  if (!A) return 0;
+  const hA = A.height(g);
+  let land = hA;
+  const t = info.bt;
+  const u = info.bu;
+  if (t > 0) {
+    const B = BIOMES[info.bb];
+    if (B && B.height !== A.height) {
+      g.w = t;
+      land += (B.height(g) - hA) * t;
+    }
+  }
+  if (u > 0) {
+    const C = BIOMES[info.bc];
+    if (C && C.height !== A.height) {
+      g.w = u;
+      land += (C.height(g) - hA) * u;
+    }
+  }
+  g.w = 1 - t - u;
+  return land;
+}
+
+/** Weighted water multiplier (`lakes` / `rivers`) of the mix. */
+function waterMul(info: TerrainInfo, key: 'lakes' | 'rivers'): number {
+  const A = BIOMES[info.ba];
+  const ma = A ? A[key] : 1;
+  let m = ma;
+  if (info.bt > 0) m += ((BIOMES[info.bb]?.[key] ?? 1) - ma) * info.bt;
+  if (info.bu > 0) m += ((BIOMES[info.bc]?.[key] ?? 1) - ma) * info.bu;
+  return m;
+}
+const LAKE_MIX = newInfo();
 
 const SCRATCH = newInfo();
 
@@ -199,7 +458,13 @@ export function lakeAtCell(seed: number, ci: number, cj: number): Lake | null {
   if (hit !== undefined) return hit;
   let res: Lake | null = null;
   const T = CONFIG.terrain.lake;
-  if (hash2(seed, ci, cj, 401) < T.chance) {
+  let chance = T.chance;
+  if (BIOME_FLAGS.needMix) {
+    // W03: per-biome lake multiplier (violet × 1.3, desert 0…) from the mix at the cell centre
+    mixInto((ci + 0.5) * T.cell, (cj + 0.5) * T.cell, seed, LAKE_MIX);
+    chance *= waterMul(LAKE_MIX, 'lakes');
+  }
+  if (hash2(seed, ci, cj, 401) < chance) {
     const R = 110 + 230 * hash2(seed, ci, cj, 402);
     let x = (ci + 0.22 + 0.56 * hash2(seed, ci, cj, 403)) * T.cell;
     let z = (cj + 0.22 + 0.56 * hash2(seed, ci, cj, 404)) * T.cell;
@@ -238,6 +503,16 @@ export function lakeAtCell(seed: number, ci: number, cj: number): Lake | null {
   }
   lakeCache.set(key, res);
   return res;
+}
+
+/**
+ * W03: forget the cached islets / lakes / lake neighbourhood (they depend on the biome mapping: lake multipliers).
+ * Call after the mapping changes (`biome force`, live def edits).
+ */
+export function resetHeightCaches(): void {
+  isletCache.clear();
+  lakeCache.clear();
+  nbKey = NaN;
 }
 
 /** Lakes whose influence may touch the absolute rectangle. */
@@ -303,6 +578,13 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
   out.mtn = 0;
   out.river = 1e9;
   out.riverLevel = NaN;
+  out.cont = 0;
+  out.valley = 1;
+  out.wx = ax;
+  out.wz = az;
+  out.hillAmp = 0;
+  // W03: which biome(s) shape this point (all 0 while every def is the temperate default)
+  mixInto(ax, az, seed, out);
 
   let h: number;
   if (c >= 0) {
@@ -314,25 +596,27 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
     // long valleys through the hills/mountains (the highway likes them)
     const vn = Math.abs(n.n(wx / 5600 + 21.1, wz / 5600 - 8.8));
     const valley = sstep(0.015, 0.17, vn);
-    // rolling hills
+    // rolling hills (amplitude shared: the river carve reads it too)
     const hillAmp = (9 + 78 * sstep(300, 4200, inland + cont * 1400)) * relief;
-    let hills = hillAmp * (0.5 + 0.5 * n.fbm(wx / 1500, wz / 1500, 5));
-    hills *= 0.35 + 0.65 * valley;
-    const detail = (0.8 + 2.6 * relief) * n.fbm(ax / 170 + 5.5, az / 170 + 2.2, 3);
-    // mountains: ridged multifractal, gated by continentalness and distance from the flat zones
+    // mountain mask: continentalness and distance from the flat zones
     const mtn = sstep(1800, 7600, inland + cont * 2600) * sstep(1800, 5000, flat);
-    let mount = 0;
-    if (mtn > 0.001) {
-      const r = n.ridged(wx / 3500, wz / 3500, 6);
-      mount = 1010 * Math.pow(r, 1.6) * mtn * (0.28 + 0.72 * valley);
-      const pm = sstep(0.2, 0.42, n.n(ax / 7200 + 50.5, az / 7200 - 30.1)); // mesas / plateaus
-      if (pm > 0) {
-        const L = 250 + 160 * n.n(ax / 4000 + 9.9, az / 4000);
-        if (mount > L) mount = L + (mount - L) * mix(1, 0.14, pm);
-      }
-    }
     out.mtn = mtn;
-    let land = 1.0 + 1.2 * relief + hills + detail + mount;
+    out.cont = cont;
+    out.valley = valley;
+    out.wx = wx;
+    out.wz = wz;
+    out.hillAmp = hillAmp;
+    // W01 rivers: the channel field (independent of the land, so the defs can read g.river); carved further down
+    riverField(n, ax, az, wx, wz, c, flat, hillAmp, relief, S.old, RIV);
+    if (RIV.d < 1e9 && BIOME_FLAGS.needMix) {
+      const rm = waterMul(out, 'rivers'); // W03: dry biomes have no rivers, fading over their border band
+      if (rm <= 0) RIV.d = 1e9;
+      else RIV.weight *= rm;
+    }
+    // W03: the biome defs' land (temperateHeight by default: hills, valleys, ridged mountains, mesas)
+    const g = genFromInfo(GEN, ax, az, out, seed);
+    g.river = RIV.d;
+    let land = landOf(out, g);
 
     // the Summit: a dedicated tall peak (max with the natural ridges) with a viewpoint platform on top
     const sdx = ax - F.summitX;
@@ -366,8 +650,8 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
     const lr2 = ldx * ldx + ldz * ldz;
     if (lr2 < 90 * 90) h = mix(26, h, sstep(32, 80, Math.sqrt(lr2)));
 
-    // W01 rivers: along the valley floors, carved after the land/sea shaping (gorges through mountains, deltas)
-    riverField(n, ax, az, wx, wz, c, flat, hillAmp, relief, S.old, RIV);
+    // W01 rivers: along the valley floors, carved after the land/sea shaping (gorges through mountains, deltas);
+    // RIV was filled above (before the biome land)
     if (RIV.d < 1e9) {
       h = riverCarve(h, RIV);
       out.river = RIV.d;
@@ -390,6 +674,11 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
       const cont = n.fbm(ax / 11000 + 13.7, az / 11000 - 4.1, 3);
       const hillAmp = (9 + 78 * sstep(300, 4200, cont * 1400)) * relief;
       riverField(n, ax, az, rwx, rwz, c, flat, hillAmp, relief, S.old, RIV);
+      if (RIV.d < 1e9 && BIOME_FLAGS.needMix) {
+        const rm = waterMul(out, 'rivers');
+        if (rm <= 0) RIV.d = 1e9;
+        else RIV.weight *= rm;
+      }
       if (RIV.d < 1e9) {
         h = riverCarve(h, RIV);
         out.river = RIV.d;

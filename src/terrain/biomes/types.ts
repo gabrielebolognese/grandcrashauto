@@ -1,17 +1,208 @@
+import type { Noise2 } from '../gen/noise';
+
 /**
- * W02 · Biome definitions: the contract every `defs/bNN-<key>.ts` file fills. PURE (no three.js, no DOM): workers and
- * the main thread import the same files, so the world is deterministic from the seed in ABSOLUTE coordinates.
+ * W02 + W03 · Biome definitions: the contract every `defs/bNN-<key>.ts` file fills. PURE (no three.js, no DOM):
+ * workers and the main thread import the same files, so the world is deterministic from the seed in ABSOLUTE
+ * coordinates. A def file is the whole place: height shape, palette, ground style, scatter (trees, rocks…), clusters,
+ * giants, structures, road look, sky and fog, weather odds, sound mood, how its things break, explosion style.
+ * `defineBiome` (define.ts) fills the rest with today's temperate land, so a metadata-only stub renders exactly like
+ * the pre-part-4 world.
  *
- * W02 needs only the metadata below (ring, home bearing, weight, relief, far colour): the weirdness-ring field
- * (gen/field.ts) picks a biome per Voronoi site from it. W03 extends this interface with the look of each biome
- * (height, shade, scatter, models, sky, ambience…) and `defineBiome` fills those with today's temperate defaults,
- * so a stub renders exactly like the pre-part-4 land until its B-spec fills the file.
+ * Determinism rules: every random choice is `hash2(seed, cellX, cellZ, salt)` / `Rng.from(seed, …)` on ABSOLUTE integer
+ * lattices; a scatter rule's salt = 2000 + 7·ruleIndex (rule order is part of the def), a cluster's 3000 + 7·index;
+ * no Math.random, no Date, no main-thread state. Reserved salts: 0–999 legacy, 1000–1999 W02, 2000–2999 scatter
+ * rules, 3000–3999 clusters, 4000+ W04/W05.
  */
 
 /** sRGB colour 0xRRGGBB. */
 export type Hex = number;
 /** 0 realistic (< 4 km) · 1 dramatic (4–12 km) · 2 uncanny (12–30 km) · 3 fantasy (30–70 km) · 4 absurd (70 km +). */
 export type Ring = 0 | 1 | 2 | 3 | 4;
+
+/** How a scatter object breaks (explosions, impacts, any `damage.apply` reaching it). */
+export type BreakMode = 'topple' | 'shatter' | 'pop' | 'squash' | 'burn' | 'melt' | 'none';
+
+/** Ground shader style (per-vertex `aStyle`, one terrain program for all). Index = the byte in the tile meshes. */
+export type GroundStyle = 'standard' | 'mirror' | 'grid' | 'voxel' | 'gloss' | 'lava' | 'ice' | 'crystal' | 'ash' | 'veins';
+export const GROUND_STYLES: readonly GroundStyle[] = ['standard', 'mirror', 'grid', 'voxel', 'gloss', 'lava', 'ice', 'crystal', 'ash', 'veins'];
+
+/**
+ * One point of the generator, shared by every def's height / shade / scatter masks (REUSED scratch object: read,
+ * never keep). ABSOLUTE coordinates.
+ */
+export interface GenSample {
+  ax: number;
+  az: number;
+  /** Plain distance from the world centre (0,0) (m). */
+  r: number;
+  /** Bearing from the world centre (deg, 0 = north = −Z, 90 = east = +X). */
+  bearing: number;
+  /** Domain-warped coordinates (natural ridgelines, ±480 m). */
+  wx: number;
+  wz: number;
+  /** Continentalness (fbm at 11 km, ≈ −1..1). */
+  cont: number;
+  /** Long-valley factor: 0 on a valley floor … 1 away from it. */
+  valley: number;
+  /** Signed inland distance to the nearest sea (m, < 0 offshore). */
+  c: number;
+  /** 0..1 cliffiness of the nearest coast. */
+  cliff: number;
+  /** Distance to the nearest river centreline (m, 1e9 = none). */
+  river: number;
+  /** 0..1 relief scale (0 next to the city / airport flat zones). */
+  relief: number;
+  seed: number;
+  n: Noise2;
+  // ── W03 extras (also filled; handy for masks) ──
+  /** 0..1 temperate mountain mask (continentalness + distance from the flat zones). */
+  mtn: number;
+  /** Temperate rolling-hill amplitude (m). */
+  hillAmp: number;
+  /** Signed distance to the city / airport rectangles (m, < 0 inside). */
+  flat: number;
+  /** Signed distance to the city rectangle (m). */
+  city: number;
+  /** Weight of THIS def at the point (1 = pure, < 1 in a border blend). */
+  w: number;
+}
+
+/** Per-vertex shading inputs (besides the GenSample). */
+export interface ShadeIn {
+  /** Final ground height (m). */
+  h: number;
+  /** Normal Y (1 = flat). */
+  ny: number;
+  /** Grid cell size (m): fine detail (crop rows, hedges) only on small cells. */
+  cell: number;
+  /** Corridor carve kind (CARVE.*). */
+  carve: number;
+  /** Lake water level, NaN when none. */
+  lake: number;
+  /** 0..1 per-vertex random (colour jitter). */
+  jit: number;
+}
+
+/** A def's shade result: sRGB 0..255 colour, cover code (BIOME.*), surface code (SURF.*), ground style index. */
+export interface ShadeOut {
+  r: number;
+  g: number;
+  b: number;
+  cover: number;
+  surf: number;
+  /** GROUND_STYLES index (default: the def's groundStyle). */
+  style: number;
+}
+
+/** One primitive of a model recipe (local metres, +Y up, base at y = 0). */
+export interface ModelPart {
+  prim: 'box' | 'cyl' | 'cone' | 'ico' | 'sphere' | 'torus' | 'lathe' | 'blob';
+  /** box [w, h, d] · cyl [rTop, rBottom, h] · cone [r, h] · ico/sphere/blob [r] or [rx, ry, rz] · torus [R, tube] ·
+   *  lathe [r0, y0, r1, y1, …] profile pairs. */
+  size: number[];
+  /** Centre of the part (box/sphere/ico/blob/torus) or its base (cyl/cone/lathe). */
+  at?: [number, number, number];
+  /** Euler XYZ (rad). */
+  rot?: [number, number, number];
+  color: Hex;
+  /** Radial segments / detail (reduced on far LODs). */
+  seg?: number;
+  /** 0..1 vertex jitter (organic shapes), deterministic. */
+  jitter?: number;
+  /** 0..1 night glow (the shared `glow` material: emissive = colour × glow × night). */
+  glow?: number;
+  /** Dropped on far LODs. */
+  minor?: boolean;
+}
+
+/** A scatter model: primitives or a named builder (`src/terrain/models/builders/<name>.ts`). */
+export interface ModelRecipe {
+  parts?: ModelPart[];
+  builder?: string;
+  /** Shared material: foliage (wind sway) · solid (structures, BatchedMesh) · rock · glow · glass. */
+  mat: 'foliage' | 'solid' | 'rock' | 'glow' | 'glass';
+  /** 3 = near / mid / far LOD buckets (trees); 1 (default) = one bucket. */
+  lods?: 1 | 3;
+  /** Model height at scale 1 (m): fallen-tree length, lightning targets, break FX size. */
+  height: number;
+}
+
+/** One scatter rule: a model on the fine (26×26 per 128 m chunk) or coarse (8×8) candidate grid. */
+export interface ScatterRule {
+  /** Model key in the def's `models` (or a legacy one: 'pine' 'round' 'bush' 'rock' 'boulder' 'palm' 'hay'). */
+  model: string;
+  /** Instances per hectare at mask 1. */
+  density: number;
+  grid?: 'fine' | 'coarse';
+  /** 0..1 placement mask at a candidate (g = the point, h = ground height, ny = normal Y). */
+  mask?(g: GenSample, h: number, ny: number): number;
+  /** Allowed normal-Y range [min, max] (default [0.74, 1]). */
+  slope?: [number, number];
+  /** Allowed height range (m). */
+  alt?: [number, number];
+  /** Uniform scale range. */
+  scale: [number, number];
+  /** Extra Y scale range (× scale). */
+  yScale?: [number, number];
+  /** Instance tints (multiplied with the vertex colours; default white). */
+  tints?: Hex[];
+  /** Sink into the ground (m at scale 1). */
+  sink?: number;
+  /** Random tilt (rad). */
+  tilt?: number;
+  /** Clearance from road corridors (m, default 6). */
+  clear?: number;
+  /** Draw radius (m). */
+  radius: number;
+  breaks: BreakMode;
+  collider?: 'none' | 'trunk' | 'box' | 'hull';
+  bounce?: number;
+  shadow?: boolean;
+  /** m/s: hits faster than this also seed D05 fire. */
+  ignite?: number;
+}
+
+/** A group of models placed together (farmsteads, temples, camps): at most one per 128 m chunk per rule. */
+export interface ClusterRule {
+  id: string;
+  /** Chance per 128 m chunk. */
+  chance: number;
+  /** Radius (m) that must be clear of roads and fairly flat. */
+  footprint: number;
+  /** Max height difference across the footprint (m). */
+  flatTol: number;
+  accept?(g: GenSample, h: number): boolean;
+  /** Parts at local offsets (m, rotated by the cluster yaw). */
+  parts: { model: string; at: [number, number]; yaw?: number; scale?: number }[];
+}
+
+/** W04 giants (titan trees, colossi, isles…). W04 narrows this (module augmentation); W03 only carries the data. */
+export interface GiantRule {
+  model: string;
+  cell?: number;
+  chance?: number;
+  [k: string]: unknown;
+}
+/** S01 / W05 structure contract (W05 types.ts adopts it). Carried as data until W05 lands. */
+export interface StructureTypeRef {
+  id: string;
+  [k: string]: unknown;
+}
+/** R02's road style (src/highway/style, T5). Carried as data until R02 lands. */
+export interface RoadStyleRef {
+  id?: string;
+  [k: string]: unknown;
+}
+/** W07's sky override (a preset name and/or inline colours). W07 owns the real type. */
+export interface BiomeSky {
+  preset?: string;
+  [k: string]: unknown;
+}
+
+export type ParticleKind = 'pollen' | 'spores' | 'ash' | 'embers' | 'snow' | 'sprinkles' | 'fireflies' | 'sparks' | 'leaves' | 'dust';
+export const PARTICLE_KINDS: readonly ParticleKind[] = ['pollen', 'spores', 'ash', 'embers', 'snow', 'sprinkles', 'fireflies', 'sparks', 'leaves', 'dust'];
+
+export type ExplosionStyle = 'default' | 'neon' | 'candy' | 'voxel' | 'ash' | 'crystal' | 'storm';
 
 /** What a def file writes (the rest has defaults). */
 export interface BiomeInput {
@@ -35,16 +226,82 @@ export interface BiomeInput {
   relief: { min: number; max: number };
   /** Colour from afar (map, far LOD tint). */
   farColor: Hex;
-  /** Named colours (W03 + the B-specs). */
+  /** Named colours. Shared branches read `sand` (beaches) and `rock` (cliff/cut faces) when present. */
   palette?: Record<string, Hex>;
+
+  // ── W03 · the look ──
+  /**
+   * Land height before the sea / lake / river / flat-zone shaping (default `temperateHeight`; call it and reshape).
+   * Pure function of g: never call baseHeight / sampleTerrain from here (they share scratch state with the caller).
+   */
+  height?(g: GenSample): number;
+  /** Ground colour, cover, surface (default `temperateShade`). */
+  shade?(g: GenSample, s: ShadeIn, out: ShadeOut): void;
+  groundStyle?: GroundStyle;
+  /** Snow line (m, default 600); null = never snows here. */
+  snowLine?: number | null;
+  shore?: 'beach' | 'cliff' | 'ice' | 'salt' | 'lava' | 'none';
+  /** Multipliers on W01 water (0 = none; default 1). */
+  seas?: number;
+  lakes?: number;
+  rivers?: number;
+  /** Ground below y = 0 counts as sea-level water (B10). */
+  wetland?: boolean;
+  water?: { shallow: Hex; mid: Hex; deep: Hex; foam?: Hex; glow?: number; ice?: boolean; lava?: boolean };
+  /** Model recipes by key (scatter rules and clusters refer to them; the table key is `${biomeKey}.${model}`). */
+  models?: Record<string, ModelRecipe>;
+  /** Scatter rules (default: today's temperate trees / palms / bushes / rocks + farms, houses, turbines, pylons). */
+  scatter?: ScatterRule[];
+  clusters?: ClusterRule[];
+  /** W04. */
+  giants?: GiantRule[];
+  /** S01 / W05. */
+  structures?: StructureTypeRef[];
+  /** W05. */
+  landmarks?: { type: string; weight: number }[];
+  /** R02 (T5). */
+  road?: RoadStyleRef;
+  /** C05 reads it per chunk. */
+  fauna?: { species: string; herdsPerKm2: number; size: [number, number] }[];
+  /** S05 TownStyle id. */
+  townStyle?: string;
+  /** W07 owns the type and applies it (forced night, storm sky, sky FX). */
+  sky?: BiomeSky;
+  /** Fog tint, view distance × distanceMul, ground fog 0..1. */
+  fog?: { color?: Hex; distanceMul?: number; ground?: number };
+  particles?: { kind: ParticleKind; density: number; color?: Hex; nightOnly?: boolean };
+  /** Odds per weather kind (+ G10 kinds); default `CONFIG.env.weather.weights`. */
+  weather?: Record<string, number>;
+  /** F11 / F14. */
+  ambience?: { bed: string[]; birds: number; insects: number; night: string; wind: number; hum?: number; music: string };
+  /** F01. */
+  explosionStyle?: ExplosionStyle;
+  /** V01 reads grip / sink (mud, ice). */
+  surface?: { grip?: number; sink?: number };
+  /** `src/features/<live>/`: a runtime module, active while `biomeWeightNear(key, 3000) > 0`. */
+  live?: string;
 }
 
-/** A def after `defineBiome` (defaults filled). W03 adds the look fields here. */
+/** A def after `defineBiome` (defaults filled). */
 export interface BiomeDef extends BiomeInput {
   icon: string;
   weight: number;
   centre: boolean;
   palette: Record<string, Hex>;
+  height(g: GenSample): number;
+  shade(g: GenSample, s: ShadeIn, out: ShadeOut): void;
+  groundStyle: GroundStyle;
+  snowLine: number | null;
+  shore: 'beach' | 'cliff' | 'ice' | 'salt' | 'lava' | 'none';
+  seas: number;
+  lakes: number;
+  rivers: number;
+  wetland: boolean;
+  models: Record<string, ModelRecipe>;
+  scatter: ScatterRule[];
+  clusters: ClusterRule[];
+  weather: Record<string, number>;
+  explosionStyle: ExplosionStyle;
 }
 
 /** Ring names, shown in toasts and the `ring` command. */

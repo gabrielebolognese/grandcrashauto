@@ -75,6 +75,7 @@ export class TileManager {
     this.dummy.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(this.VPT * 3), 3, true));
     this.dummy.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(this.VPT * 3), 3, true));
     this.dummy.setAttribute('aSnow', new THREE.BufferAttribute(new Uint8Array(this.VPT * 2), 2, true));
+    this.dummy.setAttribute('aStyle', new THREE.BufferAttribute(new Uint8Array(this.VPT * 3), 3, true)); // W03 ground style
     this.dummy.setIndex(new THREE.BufferAttribute(new Uint16Array(this.IPT), 1));
     this.dummy.boundingBox = new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
     this.dummy.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
@@ -294,6 +295,7 @@ export class TileManager {
     g.setAttribute('color', new THREE.BufferAttribute(d.colors, 3, true));
     g.setAttribute('normal', new THREE.BufferAttribute(d.normals, 3, true));
     g.setAttribute('aSnow', new THREE.BufferAttribute(d.snow, 2, true));
+    g.setAttribute('aStyle', new THREE.BufferAttribute(d.style, 3, true));
     g.setIndex(new THREE.BufferAttribute(d.index, 1));
     const h = d.size / 2;
     g.boundingBox = new THREE.Box3(new THREE.Vector3(-h, d.minY, -h), new THREE.Vector3(h, Math.max(d.maxY, d.minY + 1), h));

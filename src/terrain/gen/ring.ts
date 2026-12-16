@@ -12,6 +12,8 @@ export interface RingMesh {
   rOut: number;
   positions: Float32Array; // relative to (cx, cz)
   colors: Uint8Array;
+  /** W03 aStyle per vertex (style, weight, snow-line byte); optional. */
+  style?: Uint8Array;
   index: Uint32Array;
   indexCount: number;
 }

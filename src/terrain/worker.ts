@@ -49,12 +49,12 @@ scope.onmessage = (e) => {
       }
       case 'tile': {
         const r = buildTile(m.level, m.tx, m.tz, seed);
-        scope.postMessage({ type: 'tile', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.colors.buffer, r.normals.buffer, r.snow.buffer, r.index.buffer]);
+        scope.postMessage({ type: 'tile', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.colors.buffer, r.normals.buffer, r.snow.buffer, r.style.buffer, r.index.buffer]);
         return;
       }
       case 'chunk': {
         const r = buildChunk(m.cx, m.cz, seed);
-        scope.postMessage({ type: 'chunk', id: m.id, ms: performance.now() - t0, data: r }, [r.heights.buffer, r.surf.buffer, r.biome.buffer, r.flat.buffer]);
+        scope.postMessage({ type: 'chunk', id: m.id, ms: performance.now() - t0, data: r }, [r.heights.buffer, r.surf.buffer, r.biome.buffer, r.region.buffer, r.style.buffer, r.flat.buffer]);
         return;
       }
       case 'scatter': {

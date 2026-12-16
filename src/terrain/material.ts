@@ -126,6 +126,7 @@ export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMater
         '#include <common>',
         `#include <common>
 attribute vec2 aSnow;
+attribute vec3 aStyle;
 uniform float uSnowLine;
 uniform float uSnow;
 uniform float uTSnowJitter;
@@ -144,7 +145,10 @@ varying float vSnowAmt;`,
       shader,
       /* glsl */ `
 {
-  float line = uSnowLine - uSnow * 420.0 + (aSnow.y - 0.5) * uTSnowJitter;
+  // W03: per-biome snow line (aStyle.z: 128 = the default 600 m, 255 = never), weather lowers every line alike
+  float sb = aStyle.z * 255.0;
+  float lineOff = sb > 254.5 ? 1e5 : (sb - 128.0) * 32.0;
+  float line = uSnowLine + lineOff - uSnow * 420.0 + (aSnow.y - 0.5) * uTSnowJitter;
   vSnowAmt = smoothstep(line - 14.0, line + 14.0, vTWorld.y) * smoothstep(0.3, 0.8, aSnow.x);
   float d = vTDist;
   if (uTHaze.z > 0.5 && d > uTSquash.x) {

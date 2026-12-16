@@ -1,6 +1,6 @@
 import { CARVE, shadeAt, SURF } from './biome';
 import { CorridorSet } from './carve';
-import { newInfo, sampleTerrain } from './height';
+import { beginGenRect, endGenRect, InfoGrid, newInfo, sampleTerrain } from './height';
 import { hash2 } from './noise';
 
 /**
@@ -19,6 +19,10 @@ export interface ChunkData {
   heights: Float32Array; // column-major (j + i·65)
   surf: Uint8Array; // same layout, SURF codes
   biome: Uint8Array; // same layout, BIOME codes
+  /** W03: dominant biome def index per sample (same layout; meaningful when BIOME_FLAGS.needMix) */
+  region: Uint8Array;
+  /** W03: ground style index per sample (same layout) */
+  style: Uint8Array;
   /** flatness (ny) per sample 0..255 — snow / surface decisions at query time */
   flat: Uint8Array;
   minY: number;
@@ -41,21 +45,15 @@ export function buildChunk(cx: number, cz: number, seed: number): ChunkData {
   const heights = new Float32Array(V * V);
   const surf = new Uint8Array(V * V);
   const biome = new Uint8Array(V * V);
+  const region = new Uint8Array(V * V);
+  const style = new Uint8Array(V * V);
   const flat = new Uint8Array(V * V);
   // per-sample info needed for shading, kept compactly
-  const coast = new Float32Array(V * V);
-  const cliff = new Float32Array(V * V);
-  const mtn = new Float32Array(V * V);
-  const flatD = new Float32Array(V * V);
-  const city = new Float32Array(V * V);
-  const lake = new Float32Array(V * V);
-  const lakeR = new Float32Array(V * V);
-  const zone = new Float32Array(V * V);
-  const dune = new Float32Array(V * V);
-  const river = new Float32Array(V * V);
-  const riverLevel = new Float32Array(V * V);
+  const IG = InfoGrid.of(V * V);
+  const flatD = IG.flat;
   const carve = new Uint8Array(V * V);
   let inside = true;
+  beginGenRect(x0 - CHUNK_CELL, z0 - CHUNK_CELL, x0 + CHUNK + CHUNK_CELL, z0 + CHUNK + CHUNK_CELL, seed);
   for (let j = -1; j <= V; j++) {
     const az = z0 + j * CHUNK_CELL;
     for (let i = -1; i <= V; i++) {
@@ -70,17 +68,7 @@ export function buildChunk(cx: number, cz: number, seed: number): ChunkData {
       if (i >= 0 && i < V && j >= 0 && j < V) {
         const v = j + i * V;
         if (INFO.flat >= 0) inside = false;
-        coast[v] = INFO.coast;
-        cliff[v] = INFO.cliff;
-        mtn[v] = INFO.mtn;
-        flatD[v] = INFO.flat;
-        city[v] = INFO.city;
-        lake[v] = INFO.lake;
-        lakeR[v] = INFO.lakeR;
-        zone[v] = INFO.zone;
-        dune[v] = INFO.dune;
-        river[v] = INFO.river;
-        riverLevel[v] = INFO.riverLevel;
+        IG.save(v, INFO);
         carve[v] = ck;
       }
     }
@@ -88,7 +76,7 @@ export function buildChunk(cx: number, cz: number, seed: number): ChunkData {
   const hAt = (i: number, j: number) => H[(j + 1) * M + (i + 1)];
   let minY = 1e9;
   let maxY = -1e9;
-  const counts = new Int32Array(8);
+  const counts = new Int32Array(16);
   for (let i = 0; i < V; i++) {
     for (let j = 0; j < V; j++) {
       const v = j + i * V;
@@ -101,23 +89,16 @@ export function buildChunk(cx: number, cz: number, seed: number): ChunkData {
       const ny = 1 / Math.sqrt(1 + gx * gx + gz * gz);
       flat[v] = Math.round(ny * 255);
       INFO.h = h;
-      INFO.coast = coast[v];
-      INFO.cliff = cliff[v];
-      INFO.mtn = mtn[v];
-      INFO.flat = flatD[v];
-      INFO.city = city[v];
-      INFO.lake = lake[v];
-      INFO.lakeR = lakeR[v];
-      INFO.zone = zone[v];
-      INFO.dune = dune[v];
-      INFO.river = river[v];
-      INFO.riverLevel = riverLevel[v];
+      IG.load(v, INFO);
       const s = shadeAt(x0 + i * CHUNK_CELL, z0 + j * CHUNK_CELL, INFO, ny, carve[v], CHUNK_CELL, hash2(seed, i, j, 9), seed);
       surf[v] = s.surf;
       biome[v] = s.biome;
+      region[v] = INFO.ba;
+      style[v] = s.style;
       if (flatD[v] >= 0) counts[s.surf]++;
     }
   }
+  endGenRect();
   let surface: number = SURF.grass;
   let best = -1;
   for (let k = 0; k < counts.length; k++) {
@@ -126,5 +107,5 @@ export function buildChunk(cx: number, cz: number, seed: number): ChunkData {
       surface = k;
     }
   }
-  return { cx, cz, heights, surf, biome, flat, minY, maxY, surface, inside };
+  return { cx, cz, heights, surf, biome, region, style, flat, minY, maxY, surface, inside };
 }
