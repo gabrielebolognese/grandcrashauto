@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 249 · 2026-12-16
+Endpoint version: 250 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3206,7 +3206,7 @@ the structural collapse system (D03)**: the giant is a stack of segments (stump,
 crown). Blow out the base and the notch bursts, the whole trunk drops onto its stump and hinges over, 10–20 s for a
 mushroom or a 2 km titan, the tip of a tall one breaking the sound barrier (vapour cone + boom), a director side shot,
 then it slams down in pieces with a dust wall along its length, a shock ring, slow motion and crushed everything in the
-strip. Hit it higher up (a missile into the trunk, a jumbo into the crown) and it **breaks there**: the top falls, the
+strip, **into a trench it digs as long as its trunk** (W06 scars: real terrain, stays until Restore destruction). Hit it higher up (a missile into the trunk, a jumbo into the crown) and it **breaks there**: the top falls, the
 rest keeps standing. The pieces stay where they landed (you can drive along a fallen trunk) and can be blown apart
 further. **Giant dominoes:** any giant the falling trunk sweeps through is struck and starts to fall the same way.
 Crystal colossi, bone giants and icebergs **shatter** instead. Fallen / shattered giants stay down until Tab → World →
@@ -3261,6 +3261,34 @@ Filmable scenes:
 - "Ninety kilometres": `day; weather clear; horizon 90; fly jumbo at 0 -14000 agl 2500 heading n; wait 20` (granite
   needles of the alps rising out of the haze 40+ km north)
 - "Into the cap": `time 17:30; biome go mushrooms agl 400; wait 3; fly jumbo target giant mushroom`
+
+### W06 · Terrain at real scale (Slice C: scars in the ground)
+
+What it is: **the ground can be wounded, for real.** Runtime terrain modifiers cut craters, trenches and mounds into
+the heightfield itself: the terrain tiles (every LOD, seen from the air) and the physics colliders change, so you can
+drive down into a crater or along a trench. Height queries see a new scar at once; the tiles and colliders around it
+regenerate in the background (~0.1–0.5 s; the old ground stays drawn until the new one arrives, no holes). Trees in it
+topple, rocks and small structures break. Scars stay until Tab → World → Restore destruction (R doesn't heal them);
+max 96 at once (the oldest heals first). The city and the airport keep their own ground (no scars there).
+
+**Felled giants dig their own trench**: just before a falling giant's trunk hits the ground, a trench as long as the
+trunk is cut along the fall line, so the trunk comes to rest IN it, with ridges of thrown-up earth along both sides
+(the landing toast says how long: `🌳 Neon titan down · 2.4 km · 2.1 km trench`).
+
+| Command | What it does |
+|---|---|
+| `crater [r=60] [depth=25]` | a real crater (bowl + rim) just ahead of you on the ground, or straight below you when flying, with a blast and dust; e.g. `crater 80 30` |
+| `trench [len=400] [r=22] [depth=11]` | a trench from just ahead of you along your heading, e.g. `trench 600 30 15` |
+| `mods` / `mods clear` | lists the scars (newest first: kind, size, distance, who cut it) / heals them all |
+
+For other lanes (D04 craters, E01 calderas, E05 slides, E09 moonfall): `ctx.terrain.addModifier({ kind: 'crater' |
+'trench' | 'mound', ax, az (ABSOLUTE), r, depth, rim?, dirX?, dirZ?, len?, source? })`, `clearModifiers()`,
+`modifiers()`. `gca.json().features.terra.scars` = how many there are.
+
+Filmable scenes:
+- "Drive into the crater": `day; crater 70 28; wait 2; gas 4` (car on the ground: the crater opens just ahead)
+- "Giant trench": `day; biome go mushrooms agl 300; wait 3; giant fell nearest e; cam director; wait 20; mods`
+- "Scarred valley": `day; fly jumbo at 0 3000 agl 300; crater 120 40; wait 2; trench 800 35 18; wait 3`
 
 ### X01 · Weapons (fire, cycle, the wheel)
 
@@ -3488,6 +3516,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v250 · 2026-12-16:** The ground can now be wounded for real: felled giants dig a trench as long as their trunk and land in it, and the new crater / trench commands cut real terrain you can drive into (tiles and colliders change; Restore destruction heals it). Try: crater 70 28, then gas 4.
 
 - **v249 · 2026-12-16:** Integration health check: desktop + phone smoke clean apart from a duplicate 'titan' command (fixed upstream in v243), 7 command aliases added to the endpoint docs (kestrel, jw, pdamage, bomb-cam, roadstyles, cm, missiletruck). The health script now catches duplicate command names and unmarked cross-lane edits without a browser.
 

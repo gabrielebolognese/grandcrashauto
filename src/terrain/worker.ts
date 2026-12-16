@@ -7,6 +7,7 @@ import { buildTile } from './gen/tile';
 import { resetHeightCaches } from './gen/height';
 import { buildRiverBlock } from './gen/riverStrip';
 import { giantsAround, resetGiantCaches } from './giants/gen';
+import { setMods, type TerrainMod } from './gen/mods';
 
 /**
  * Terrain generation worker (Vite module worker). Pure generation code only; results are transferred back.
@@ -16,6 +17,7 @@ import { giantsAround, resetGiantCaches } from './giants/gen';
 type Msg =
   | { type: 'init'; seed: number; config: { world: unknown; terrain: unknown; highway?: unknown } }
   | { type: 'config'; terrain: unknown }
+  | { type: 'mods'; version: number; list: TerrainMod[] }
   | { type: 'tile'; id: number; level: number; tx: number; tz: number }
   | { type: 'chunk'; id: number; cx: number; cz: number }
   | { type: 'scatter'; id: number; cx: number; cz: number }
@@ -59,6 +61,11 @@ scope.onmessage = (e) => {
         if (m.terrain) assignDeep(cfg.terrain, m.terrain as Record<string, unknown>);
         resetHeightCaches();
         resetGiantCaches(); // W04: giant sites depend on the biome mapping
+        return;
+      }
+      case 'mods': {
+        // W06 Slice C: the main thread's runtime modifiers (every job posted after this message is built with them)
+        setMods(m.list, m.version);
         return;
       }
       case 'tile': {

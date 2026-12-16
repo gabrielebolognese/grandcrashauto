@@ -4,6 +4,7 @@ import { G, groups, RAPIER as R, type Physics, type SurfaceMaterial } from '../c
 import { CHUNK, CHUNK_CELL, CHUNK_V, type ChunkData } from './gen/chunk';
 import { SURF_NAMES } from './gen/biome';
 import { genKey, genOf, KEY_CHUNK, needsRegen, type WorkerPool } from './WorkerPool';
+import { modsTouch, modsVersion } from './gen/mods';
 
 /**
  * 128 m query/collider chunks (2 m samples, identical to the L0 render tiles). Heightfield colliders (G.WORLD, tagged
@@ -20,6 +21,8 @@ interface ChunkRec {
   lastUsed: number;
   /** W03: generation version of the data (reality wave). */
   gen: number;
+  /** W06 Slice C: runtime-modifier version of the data (a newer crater / trench reaching it = rebuild + swap). */
+  modV: number;
 }
 
 const ck = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
@@ -125,30 +128,45 @@ export class ColliderChunks {
         const r = this.get(cx, cz);
         r.lastWanted = this.frame;
         r.lastUsed = this.frame;
-        // W03: missing, or an older generation the reality wave has passed (the collider swaps when it arrives)
-        if (!r.data || needsRegen(r.gen, chunkCx(r), chunkCz(r))) this.pool.wantJob(genKey(KEY_CHUNK + ck(cx, cz), CONFIG.terrain.biomes.genVersion), basePriority + d, 'chunk', cx, cz);
+        // W03: missing, or an older generation the reality wave has passed (the collider swaps when it arrives);
+        // W06: or a newer runtime modifier (crater, trench) reaches it
+        if (!r.data || needsRegen(r.gen, chunkCx(r), chunkCz(r)) || this.modStale(r)) this.pool.wantJob(genKey(KEY_CHUNK + ck(cx, cz), CONFIG.terrain.biomes.genVersion), basePriority + d, 'chunk', cx, cz);
       }
     }
+  }
+
+  /** W06 Slice C: a newer runtime modifier reaches this chunk's data (checked once per modifier change). */
+  private modStale(r: ChunkRec): boolean {
+    if (r.modV >= modsVersion()) return false;
+    const x0 = r.cx * CHUNK;
+    const z0 = r.cz * CHUNK;
+    if (modsTouch(r.modV, x0 - 4, z0 - 4, x0 + CHUNK + 4, z0 + CHUNK + 4)) return true;
+    r.modV = modsVersion();
+    return false;
   }
 
   private get(cx: number, cz: number): ChunkRec {
     const k = ck(cx, cz);
     let r = this.recs.get(k);
     if (!r) {
-      r = { cx, cz, data: null, collider: null, lastWanted: -1, lastUsed: -1, gen: CONFIG.terrain.biomes.genVersion };
+      r = { cx, cz, data: null, collider: null, lastWanted: -1, lastUsed: -1, gen: CONFIG.terrain.biomes.genVersion, modV: modsVersion() };
       this.recs.set(k, r);
     }
     return r;
   }
 
-  onChunk(data: ChunkData, key = -1): void {
+  onChunk(data: ChunkData, key = -1, modV = modsVersion()): void {
     const r = this.recs.get(ck(data.cx, data.cz));
     if (!r) return;
     const gen = key >= 0 ? genOf(key, CONFIG.terrain.biomes.genVersion) : CONFIG.terrain.biomes.genVersion;
     if (r.data && gen < r.gen) return; // an older generation never replaces a newer one
-    const swap = !!r.data && gen !== r.gen && !!r.collider;
+    if (r.data && gen === r.gen && modV < r.modV) return; // W06: nor older runtime modifiers
+    // W06: a crater / trench cut since the old data → the collider swaps in place too
+    const modSwap = !!r.data && modV > r.modV && modsTouch(r.modV, r.cx * CHUNK - 4, r.cz * CHUNK - 4, (r.cx + 1) * CHUNK + 4, (r.cz + 1) * CHUNK + 4);
+    const swap = !!r.data && (gen !== r.gen || modSwap) && !!r.collider;
     r.data = data;
     r.gen = gen;
+    r.modV = modV;
     if (this.lastRec === r) this.lastKey = -1;
     if (swap) {
       // W03 reality wave: the ground changes under you, collider swapped in place at once
@@ -216,6 +234,9 @@ export class ColliderChunks {
   heightAt(ax: number, az: number): number {
     const r = this.rec(ax, az);
     if (!r || !r.data) return NaN;
+    // W06 Slice C: a crater / trench newer than this chunk's data → NaN (callers take the exact function) until the
+    // regenerated chunk arrives (~0.1 s)
+    if (r.modV < modsVersion() && this.modStale(r)) return NaN;
     r.lastUsed = this.frame;
     const H = r.data.heights;
     const lx = (ax - r.cx * CHUNK) / CHUNK_CELL;

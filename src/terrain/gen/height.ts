@@ -1,3 +1,4 @@
+import { applyMods } from './mods';
 import { CONFIG } from '../../config';
 import { BIOMES, mixOn } from '../biomes/registry';
 import type { GenSample } from '../biomes/types';
@@ -757,6 +758,7 @@ export function sampleTerrain(ax: number, az: number, out: TerrainInfo, seed = C
     h = mix(edge, h, sstep(0, 300, flat));
   }
   if (PAD_HOOK.fn) h = PAD_HOOK.fn(ax, az, h); // T5 hook (S02): airport pads flatten every LOD (TODO(W05): padsInRect)
+  h = applyMods(h, ax, az); // W06 Slice C: runtime craters / trenches / mounds (no-op when none is near)
   out.h = h;
   return h;
 }

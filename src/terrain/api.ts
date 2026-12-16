@@ -123,6 +123,18 @@ declare module '../game/contracts' {
     readonly giants?: import('./giants/Giants').GiantsApi;
     /** W04: horizon state for gca / debug (distance, on, override km, the ring's last build). */
     horizonInfo?(): { horizon: number; on: boolean; override: number; ring: Readonly<Record<string, number>> };
+    /**
+     * W06 Slice C: cut a runtime modifier into the heightfield (ABSOLUTE ax / az; see src/terrain/gen/mods.ts):
+     * crater (bowl + rim), trench (a capsule from ax, az along dirX / dirZ for len m), mound. Tiles and collider chunks
+     * it reaches regenerate in the workers (old meshes stay drawn until the new ones arrive); height queries see it at
+     * once; standing scatter in it is knocked down. Persists until a world restore (R doesn't clear it); ≤ 96 (the
+     * oldest goes). Returns the modifier version. D04 craters / E01 calderas / E05 slides / E09 moonfall: call this.
+     */
+    addModifier?(m: import('./gen/mods').TerrainMod): number;
+    /** W06 Slice C: remove every runtime modifier (the terrain heals: tiles / chunks regenerate). */
+    clearModifiers?(): void;
+    /** W06 Slice C: the live modifiers (ABSOLUTE), oldest first. */
+    modifiers?(): import('./gen/mods').TerrainMod[];
   }
 }
 

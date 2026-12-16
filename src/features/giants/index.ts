@@ -176,7 +176,7 @@ function giantCmd(args: string[], _raw: string, ctx: GameContext): string {
 }
 
 registerAgentCommand('giants', giantsCmd, 'giants [n] · the n nearest giants (titan trees, mushrooms, crystal colossi, bone giants, granite sentinels, bergs, monoliths): id, kind, biome, distance, bearing, height, state (standing / falling / fallen / shattered)', { feature: NAME });
-registerAgentCommand('giant', giantCmd, 'giant fell <id | nearest | kind> [n|e|s|w] · fell a giant (default: away from you): a 3 km titan falls for ~30 s, sweeps the sky, crushes what it lands on and knocks over every giant in its path (dominoes) · giant go <id | nearest | kind> [agl N] · fly in front of it · giant info <id>', { feature: NAME, aliases: ['titan'] });
+registerAgentCommand('giant', giantCmd, 'giant fell <id | nearest | kind> [n|e|s|w] · fell a giant (default: away from you): the notch blows out, the trunk drops onto its stump and hinges over (D03: 10–20 s, the tip of a tall one goes supersonic), lands in pieces in the trench it digs, crushes what it lands on and knocks over every giant in its path (dominoes) · giant go <id | nearest | kind> [agl N] · fly in front of it · giant info <id>', { feature: NAME, aliases: ['giantfell'] });
 
 // ─────────────────────────────── Teleport → the nearest giants ───────────────────────────────
 

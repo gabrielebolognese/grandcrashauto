@@ -155,6 +155,9 @@ interface SegState {
   tipY: number;
   tipZ: number;
   tipV: number;
+  /** Vertical tip speed (m/s, smoothed; < 0 falling) and the W06 trench of the current fall (cut = length, 0 = not yet). */
+  tipVy: number;
+  trench: number;
   runN: number;
   runA: Int16Array;
   runB: Int16Array;
@@ -997,6 +1000,8 @@ export class Giants implements GiantsApi {
       tipY: 0,
       tipZ: 0,
       tipV: 0,
+      tipVy: 0,
+      trench: 0,
       runN: 1,
       runA: new Int16Array(n),
       runB: new Int16Array(n),
@@ -1220,10 +1225,11 @@ export class Giants implements GiantsApi {
     const sc = s.scale;
     _p0.set(0, g.col.y[g.runA[r]], 0).applyMatrix4(_m2);
     _p1.set(0, g.col.y[g.n], 0).applyMatrix4(_m2);
-    // tip speed (domino kick)
+    // tip speed (domino kick) and its vertical part (the trench's timing)
     if (g.tipX === g.tipX && dt > 0) {
       const v = Math.hypot(_p1.x - g.tipX, _p1.y - g.tipY, _p1.z - g.tipZ) / dt;
       g.tipV += (Math.min(1500, v) - g.tipV) * Math.min(1, dt * 6);
+      g.tipVy += ((_p1.y - g.tipY) / dt - g.tipVy) * Math.min(1, dt * 8);
     }
     g.tipX = _p1.x;
     g.tipY = _p1.y;
@@ -1236,6 +1242,7 @@ export class Giants implements GiantsApi {
     const hl = Math.sqrt(h2);
     const ux = dx / hl;
     const uz = dz / hl;
+    this.maybeTrench(s, g, r, ux, uz, L);
     const myR = Math.max(s.ref.radius * sc, 0.1 * L);
     for (const o of this.sites.values()) {
       if (o === s || o.state !== 'standing') continue;
@@ -1265,11 +1272,48 @@ export class Giants implements GiantsApi {
     }
   }
 
+  /**
+   * W06 impact trench: cut into the ground just before the falling block lands (≈ `trench.lead` s ahead), so D03's
+   * ground contact and settling already see it and the trunk comes to rest IN its trench (cut after the landing, the
+   * pieces would float over it). From just past the pivot along the fall line, as long as the block.
+   */
+  private maybeTrench(s: Site, g: SegState, r: number, ux: number, uz: number, L: number): void {
+    const T = CONFIG.terrain.giants.trench;
+    const terr = this.ctx.terrain;
+    if (!T.on || g.trench !== 0 || !terr?.addModifier) return;
+    const sc = s.scale;
+    const top = g.n - 1;
+    const seg0 = Math.min(g.runA[r], top);
+    const trunk = Math.max(g.col.half[seg0][0], g.col.half[seg0][1]) * sc;
+    const crown = Math.max(g.col.half[top][0], g.col.half[top][1]) * sc;
+    const fall = Math.max(0, -g.tipVy);
+    // the block's underside at 45 / 75 / 100 % of its length vs the ground under it (it may touch a hill mid-way)
+    let soon = false;
+    for (let k = 0; k < 3 && !soon; k++) {
+      const t = k === 0 ? 0.45 : k === 1 ? 0.75 : 1;
+      const px = _p0.x + (_p1.x - _p0.x) * t;
+      const py = _p0.y + (_p1.y - _p0.y) * t - (t < 1 ? trunk : crown);
+      const pz = _p0.z + (_p1.z - _p0.z) * t;
+      const gap = py - sampleTerrain(px, pz, INFO);
+      if (gap < Math.max(2, fall * t * T.lead)) soon = true;
+    }
+    if (!soon) return;
+    const hw = Math.max(2, T.widthK * trunk);
+    const depth = Math.min(T.maxDepth, Math.max(0.6, T.depthK * hw));
+    const len = Math.max(1, L - trunk * 0.5);
+    g.trench = len;
+    terr.addModifier({ kind: 'trench', ax: _p0.x + ux * trunk * 0.5, az: _p0.z + uz * trunk * 0.5, dirX: ux, dirZ: uz, len, r: hw, depth, rim: depth * T.rimK, source: `giant ${s.id}` });
+  }
+
   /** D03 started a block falling (once per block): the giant's announcement, a burst at the base. */
   private onD03Fall(s: Site, g: SegState): void {
     if (s.seg !== g) return;
     s.state = 'falling';
     g.lastWrite = this.frame;
+    // a new block: its own trench and tip tracking
+    g.trench = 0;
+    g.tipX = NaN;
+    g.tipVy = 0;
     if (!this.d03Moving.includes(s)) this.d03Moving.push(s);
     if (g.announced) return;
     g.announced = true;
@@ -1286,9 +1330,13 @@ export class Giants implements GiantsApi {
   private onD03Land(s: Site, g: SegState, p: THREE.Vector3, energy: number): void {
     if (s.seg !== g) return;
     this.ctx.events.emit('giantImpact', { position: p.clone(), length: s.height, energy });
+    // landed before the trench was cut (it hit something first): no trench under it now (the pieces would float)
+    const trench = g.trench;
+    if (g.trench === 0) g.trench = -1;
     if (!g.landed) {
       g.landed = true;
-      this.ctx.events.emit('toast', { text: `🌳 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} down · ${(s.height / 1000).toFixed(1)} km` });
+      const tr = trench > 0 ? ` · ${trench >= 950 ? `${(trench / 1000).toFixed(1)} km` : `${Math.round(trench)} m`} trench` : '';
+      this.ctx.events.emit('toast', { text: `🌳 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} down · ${(s.height / 1000).toFixed(1)} km${tr}` });
     }
     this.dirty = true;
   }
@@ -1304,6 +1352,8 @@ export class Giants implements GiantsApi {
     g.armed = -1000;
     g.tipX = NaN;
     g.tipV = 0;
+    g.tipVy = 0;
+    g.trench = 0;
     g.runN = 1;
     g.runA[0] = 0;
     g.runB[0] = g.n - 1;

@@ -145,6 +145,82 @@ function treesCmd(args: string[], _raw: string, ctx: GameContext): string {
   return `tallest tree within ${r} m: ${h.toFixed(1)} m tall · ${km(Math.hypot(dx, dz))} ${compass(dx, dz)} · top at y ${Math.round(_to.y + h)} m · a bolt finds it: lightning strike tree`;
 }
 
+// ─────────────────────────────── W06 Slice C · scars in the ground ───────────────────────────────
+
+const num = (s: string | undefined, d: number, lo: number, hi: number) => {
+  const v = parseFloat(s ?? '');
+  return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
+};
+
+/** Where a command cuts: in front of you on the ground (so you can drive in), straight below when flying. */
+function cutPoint(ctx: GameContext, ahead: number): { x: number; z: number; fx: number; fz: number; flying: boolean } {
+  const P = playerPose(ctx);
+  const o = ctx.origin.offset;
+  const g = ctx.terrain?.heightAt?.(P.position.x, P.position.z) ?? P.position.y;
+  const flying = P.position.y - g > 30;
+  const d = flying ? 0 : ahead;
+  return { x: P.position.x + o.x + P.forward.x * d, z: P.position.z + o.z + P.forward.z * d, fx: P.forward.x, fz: P.forward.z, flying };
+}
+
+const _cp = new THREE.Vector3();
+
+/** The blow that makes it: a blast + dust (visual only, the D01 damage is the caller's business). */
+function cutFx(ctx: GameContext, ax: number, az: number, r: number): void {
+  const o = ctx.origin.offset;
+  const y = ctx.terrain?.heightAt?.(ax - o.x, az - o.z) ?? 0;
+  _cp.set(ax - o.x, y + 2, az - o.z);
+  try {
+    ctx.fx.explosionEx?.({ position: _cp, radius: Math.min(90, 8 + r * 0.5), kind: 'secondary', nearSurface: 'ground', light: true });
+    ctx.fx.dust(_cp, Math.min(4, 1 + r / 30));
+    ctx.cameraRig.shake(Math.min(1, 0.3 + r / 150), 0.8);
+  } catch {
+    /* fx not ready */
+  }
+}
+
+function craterCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const t = ctx.terrain;
+  if (!t?.addModifier) return 'error: terrain not ready';
+  const r = num(args[0], 60, 3, 1500);
+  const depth = num(args[1], Math.min(25, r * 0.42), 0.5, 600);
+  const c = cutPoint(ctx, r * 1.4 + 12);
+  t.addModifier({ kind: 'crater', ax: c.x, az: c.z, r, depth, rim: depth * 0.22, source: 'command' });
+  cutFx(ctx, c.x, c.z, r);
+  return `💥 crater ${Math.round(r * 2)} m wide, ${Math.round(depth)} m deep ${c.flying ? 'below you' : 'just ahead'} (abs ${Math.round(c.x)} ${Math.round(c.z)}) · drive in: the ground and its colliders are cut for real · stays until Restore destruction`;
+}
+
+function trenchCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const t = ctx.terrain;
+  if (!t?.addModifier) return 'error: terrain not ready';
+  const len = num(args[0], 400, 10, 6000);
+  const r = num(args[1], 22, 2, 400);
+  const depth = num(args[2], Math.min(14, r * 0.5), 0.5, 300);
+  const c = cutPoint(ctx, r + 12);
+  t.addModifier({ kind: 'trench', ax: c.x, az: c.z, dirX: c.fx, dirZ: c.fz, len, r, depth, rim: depth * 0.3, source: 'command' });
+  cutFx(ctx, c.x, c.z, r);
+  cutFx(ctx, c.x + c.fx * len, c.z + c.fz * len, r);
+  return `⛏️ trench ${Math.round(len)} m long, ${Math.round(r * 2)} m wide, ${Math.round(depth)} m deep, running ${compass(c.fx, c.fz)} from ${c.flying ? 'below you' : 'just ahead'}`;
+}
+
+function modsCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const t = ctx.terrain;
+  if (!t?.modifiers) return 'error: terrain not ready';
+  if ((args[0] ?? '').toLowerCase() === 'clear') {
+    const n = t.modifiers().length;
+    t.clearModifiers?.();
+    return `the ground heals: ${n} crater(s) / trench(es) removed (tiles and colliders regenerate)`;
+  }
+  const list = t.modifiers();
+  if (!list.length) return 'no scars in the ground (crater [r] [depth], trench [len] [r] [depth]; felled giants cut trenches)';
+  const p = playerAbs(ctx);
+  const lines = list.slice(-12).reverse().map((m) => `· ${m.kind} r ${Math.round(m.r)} m, ${Math.round(m.depth)} m deep${m.kind === 'trench' ? `, ${km(m.len ?? 0)} long` : ''} · ${km(Math.hypot(m.ax - p.x, m.az - p.z))} ${compass(m.ax - p.x, m.az - p.z)} · ${m.source ?? ''}`);
+  return [`${list.length} scar(s) in the ground (newest first, max 96):`, ...lines].join('\n');
+}
+
+registerAgentCommand('crater', craterCmd, 'crater [r=60] [depth=25] · cuts a real crater (heightfield + colliders) just ahead of you, or below you when flying: drive into it, film D04 scenes. Stays until Restore destruction', { feature: NAME });
+registerAgentCommand('trench', trenchCmd, 'trench [len=400] [r=22] [depth=11] · cuts a trench from just ahead of you along your heading (felled giants cut one along their trunk)', { feature: NAME });
+registerAgentCommand('mods', modsCmd, 'mods [clear] · the scars cut into the ground (craters, trenches, giant impacts) / heal them all', { feature: NAME, aliases: ['scars'] });
+
 registerAgentCommand('sea', seaCmd, 'sea [list|cliffs|straits] · the water around you: nearest named sea, the 6 nearest (teleport sea.<id>), crumbling cliffs, narrows', { feature: NAME, aliases: ['seas'] });
 registerAgentCommand('river', riverCmd, 'river · nearest river: distance, width, water level, flow direction', { feature: NAME, aliases: ['rivers'] });
 registerAgentCommand('trees', treesCmd, 'trees [radius=150] · the tallest standing tree around you: height, distance, direction (lightning targets the tallest)', { feature: NAME, aliases: ['tree'] });
@@ -153,7 +229,21 @@ registerAgentState(NAME, (ctx) => {
   if (!ctx.origin) return null;
   const p = playerAbs(ctx);
   const S = seaSigned(p.x, p.z, undefined, SEA);
-  return { seaDistance: Math.round(S.c), overSea: S.c < 0, sea: S.c < 0 ? seaAt(p.x, p.z)?.id ?? null : null, worldLimit: false };
+  return { seaDistance: Math.round(S.c), overSea: S.c < 0, sea: S.c < 0 ? seaAt(p.x, p.z)?.id ?? null : null, worldLimit: false, scars: ctx.terrain?.modifiers?.().length ?? 0 };
+});
+
+registerCodex({
+  id: 'W06',
+  title: 'Scars in the ground',
+  pitch: 'The ground can be wounded and stays wounded: a felled giant digs a trench as long as its trunk (it lands IN it), and craters and trenches cut by the video-maker commands are real terrain: the heightfield and its colliders change, you can drive down into them. Every scar stays until Restore destruction.',
+  category: 'World',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys · fell a giant (bombs, missiles, a jumbo) · Tab → World → Restore destruction heals the ground',
+    pad: 'No new buttons · GOD → World → Restore destruction heals the ground',
+    phone: 'No new buttons · ☰ GOD → World → Restore destruction heals the ground',
+  },
+  tryIt: 'crater 70 28; wait 2; trench 300 18 9',
 });
 
 // ─────────────────────────────── Codex ───────────────────────────────

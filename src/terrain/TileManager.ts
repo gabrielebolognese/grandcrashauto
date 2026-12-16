@@ -3,6 +3,7 @@ import { CONFIG } from '../config';
 import type { TileMesh } from './gen/tile';
 import { tileSize } from './gen/tile';
 import { genKey, genOf, needsRegen, type WorkerPool } from './WorkerPool';
+import { modsTouch, modsVersion } from './gen/mods';
 
 /**
  * Render tiles: a quadtree of LOD levels (level L = 2·2^L m cells, 32×32 cells per tile), selected by distance from
@@ -26,6 +27,8 @@ interface TileRec {
   lakes: TileMesh['lakes'] | null;
   /** W03: generation version of the data shown (reality wave). */
   gen: number;
+  /** W06 Slice C: runtime-modifier version of the data shown (a newer crater / trench reaching it = regenerate). */
+  modV: number;
 }
 
 const OFF = 1 << 20;
@@ -187,18 +190,24 @@ export class TileManager {
     }
   }
 
-  /** W03: shown data of an older generation that the reality wave has reached. */
+  /** W03: shown data of an older generation that the reality wave has reached (W06: or a newer runtime modifier). */
   private stale(r: TileRec): boolean {
     if (r.data) return false; // the new one is already waiting for upload
     const size = tileSize(r.level);
-    return needsRegen(r.gen, r.tx * size + size / 2, r.tz * size + size / 2);
+    if (needsRegen(r.gen, r.tx * size + size / 2, r.tz * size + size / 2)) return true;
+    if (r.modV >= modsVersion()) return false;
+    const x0 = r.tx * size;
+    const z0 = r.tz * size;
+    if (modsTouch(r.modV, x0 - 4, z0 - 4, x0 + size + 4, z0 + size + 4)) return true;
+    r.modV = modsVersion(); // nothing newer reaches it: don't check again
+    return false;
   }
 
   private getRec(level: number, tx: number, tz: number): TileRec {
     const k = tileKey(level, tx, tz);
     let r = this.recs.get(k);
     if (!r) {
-      r = { key: k, level, tx, tz, slot: -1, data: null, minY: 0, maxY: 0, lastDrawn: -1, lastWanted: -1, lakes: null, gen: CONFIG.terrain.biomes.genVersion };
+      r = { key: k, level, tx, tz, slot: -1, data: null, minY: 0, maxY: 0, lastDrawn: -1, lastWanted: -1, lakes: null, gen: CONFIG.terrain.biomes.genVersion, modV: modsVersion() };
       this.recs.set(k, r);
     }
     return r;
@@ -241,13 +250,15 @@ export class TileManager {
 
   // ─────────────────────────────── results / uploads ───────────────────────────────
 
-  onTile(key: number, data: TileMesh): void {
+  onTile(key: number, data: TileMesh, modV = modsVersion()): void {
     const r = this.recs.get(tileKey(data.level, data.tx, data.tz));
     if (!r) return;
     // W03: results carry the generation they were requested with; an older one never replaces a newer one
     const gen = genOf(key, CONFIG.terrain.biomes.genVersion);
     if (r.slot >= 0 && gen < r.gen) return;
+    if (r.slot >= 0 && gen === r.gen && modV < r.modV) return; // W06: nor older modifiers
     r.gen = gen;
+    r.modV = modV;
     r.data = data;
     r.minY = data.minY;
     r.maxY = data.maxY;

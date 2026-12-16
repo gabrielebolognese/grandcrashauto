@@ -10,6 +10,7 @@ import { BIOME, BIOME_NAMES, shadeAt, SURF_NAMES } from './gen/biome';
 import { CorridorSet } from './gen/carve';
 import type { ChunkData } from './gen/chunk';
 import { cityBeach, newInfo, oceanDistanceAbs, rectDist, sampleTerrain, SEA_WALL_Z, SHORE_Z } from './gen/height';
+import { addMod, clearMods, modsCount, modsList, modsVersion, type TerrainMod } from './gen/mods';
 import { newWaterInfo, waterInfoAbs, type WaterInfo } from './gen/water';
 import { WATER_COLORS } from '../world/env/waterColors';
 import { GEO_STATS, halcyonSea, seaSigned, shoreToward } from './gen/geo';
@@ -145,7 +146,7 @@ export class Terrain implements ITerrain {
     } catch {
       /* no URL */
     }
-    this.pool = new WorkerPool((type, key, data, ms) => this.onResult(type, key, data, ms));
+    this.pool = new WorkerPool((type, key, data, ms, modV) => this.onResult(type, key, data, ms, modV));
     this.pool.start(CONFIG.game.seed);
     this.tiles = new TileManager(terrainMat, this.pool);
     this.tiles.onLakes = (lakes) => this.features.addLakes(lakes, ctx.origin.offset.x, ctx.origin.offset.z);
@@ -184,6 +185,7 @@ export class Terrain implements ITerrain {
       this.scatter.restoreAll();
       this.scatterCols.clear();
       this.giantsRT?.restoreAll(); // W04: felled / shattered giants stand again (R doesn't restore them)
+      this.clearModifiers(); // W06 Slice C: craters / trenches heal (tiles + chunks regenerate)
     });
     // W03-b: contact forces on scatter colliders (trees, houses, crystals…): breaks and bounces after the step
     ctx.events.on('contact', (e) => {
@@ -370,10 +372,10 @@ export class Terrain implements ITerrain {
     this.tick('features');
   }
 
-  private onResult(type: JobType, key: number, data: unknown, _ms: number): void {
+  private onResult(type: JobType, key: number, data: unknown, _ms: number, modV: number): void {
     const off = this.ctx.origin.offset;
-    if (type === 'tile') this.tiles.onTile(key, data as TileMesh);
-    else if (type === 'chunk') this.colliders.onChunk(data as ChunkData, key);
+    if (type === 'tile') this.tiles.onTile(key, data as TileMesh, modV);
+    else if (type === 'chunk') this.colliders.onChunk(data as ChunkData, key, modV);
     else if (type === 'scatter') this.scatter.onScatter(data as ScatterData, key);
     else if (type === 'ring') this.ring.onRing(key, data as RingMesh, off.x, off.z);
     else if (type === 'giants') this.giantsRT?.onBlock(key, data as GiantsBlock);
@@ -489,6 +491,43 @@ export class Terrain implements ITerrain {
   heightAt(x: number, z: number): number {
     const off = this.ctx.origin.offset;
     return this.heightAbs(x + off.x, z + off.z);
+  }
+
+  // ─────────────────────────────── W06 Slice C · runtime modifiers ───────────────────────────────
+
+  /** Cut a crater / trench / mound (ABSOLUTE): workers get the list, stale tiles + chunks regenerate (see api.ts). */
+  addModifier(m: TerrainMod): number {
+    if (!m || !Number.isFinite(m.ax) || !Number.isFinite(m.az) || !(m.r > 0)) return modsVersion();
+    const v = addMod(m);
+    this.pool.broadcastMods();
+    // what stood in the bowl goes down (trees topple, rocks / structures break): every r along a trench
+    if (this.ready && !this.suspended) {
+      const off = this.ctx.origin.offset;
+      const len = m.kind === 'trench' ? Math.max(0, m.len ?? 0) : 0;
+      const dl = Math.hypot(m.dirX ?? 0, m.dirZ ?? 0) || 1;
+      const ux = (m.dirX ?? 0) / dl;
+      const uz = (m.dirZ ?? 1) / dl;
+      const step = Math.max(8, m.r);
+      const n = Math.min(64, Math.floor(len / step) + 1);
+      for (let k = 0; k < n; k++) {
+        const t = n === 1 ? 0 : (k / (n - 1)) * len;
+        this.modV.set(m.ax + ux * t - off.x, 0, m.az + uz * t - off.z);
+        this.modV.y = this.heightAbs(m.ax + ux * t, m.az + uz * t);
+        this.breakAt(this.modV, m.r * 1.1, 'crush', 0); // trees topple, rocks / structures break (exact radius)
+      }
+    }
+    return v;
+  }
+  private modV = new THREE.Vector3();
+
+  clearModifiers(): void {
+    if (!modsCount()) return;
+    clearMods();
+    this.pool.broadcastMods();
+  }
+
+  modifiers(): TerrainMod[] {
+    return modsList();
   }
 
   private snowLine(): number {

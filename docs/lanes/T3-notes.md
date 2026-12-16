@@ -214,7 +214,39 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     viewpoint in front), wraps `commands.findTarget` ('giant <id|nearest|kind>') + `towers.aimAt` (TODO(Z00) aim
     registry), Codex W04, gca.json features.giants. Fragment W04.md.
 
+- **W04-b giants polish + W06 Slice C** (2026-12-16):
+  - Rules live in the defs: `GIANT_RULES` (giants/models.ts) → `giants: [GIANT_RULES.x]` in b04 (sentinel), b08 (berg),
+    b12 (parasol: cell 600 / chance 0.75 / bounce 0.92 / `reach` 16 km), b13 (colossus 0.7), b17 (ribGiant 0.85),
+    b19 (monolith), b26 (neonTitan). No titanTree rule: B16 is T4's live module (src/features/biome-titans).
+    `DEFAULT_GIANTS` is gone. New `GiantRule.reach` (placement + draw distance).
+  - Mid / far bands: per-instance frustum culling in `refresh()` (side planes, margin `cull.marginDeg`, re-run when
+    the camera turns `refreshDeg` / zooms 3 %; analytic sphere centre for standing giants). Near band not culled (it
+    casts shadows), `receiveShadow` on (a uniform in r187: no new program).
+  - D03 hand-off: `fell` giants register `ctx.collapse.register` (registerD03) with their colliders: `GiantModel.column`
+    (`y` breaks + box `half` per segment: stump, notch = segment 1, trunk pieces, crown; `columnOf` default). D03
+    writes segment frames → `segWrite` (ABSOLUTE) → `computeRuns` (consecutive segments with one rigid transform) →
+    each run = one instance of the whole model clipped to its model-space height range (`aInst` is vec4 now: force,
+    glow, clipLo, clipHi; near material double-sided with dark back faces; `createGiantDepthMaterial` clips the shadow
+    pass too, warmed by a hidden opt-in mesh). `syncSegments` runs from the giants feature AFTER collapse (order −5):
+    moves falling runs in place, relayouts on splits, D03 dominoes (`dominoesD03`: the block's axis vs the other
+    giants' columns → `pendingFalls` → `toppleD03` = `st.topple(dir, { segment: 1 })`). A broken D03 giant keeps
+    its structure + stump colliders + site until a restore (never forgotten). fell.ts = fallback (`?no=collapse` /
+    `giants.d03 = false`).
+  - W06 Slice C: `src/terrain/gen/mods.ts` (pure: crater / trench / mound, 512 m bins, versions, tombstones,
+    `modsTouch`), applied at the END of `sampleTerrain` (flat ≥ 0 only). WorkerPool `broadcastMods` + every result
+    carries the mod version it was built with (5th onResult param); TileManager / Colliders records keep `modV`,
+    stale when a newer modifier reaches them (regenerate in place, collider swapped); `Colliders.heightAt` returns NaN
+    for a stale chunk (callers fall back to the exact function). Terrain `addModifier / clearModifiers / modifiers`
+    (api.ts), cleared on `damage.restored`. Commands `crater`, `trench`, `mods [clear]` (terra), Codex W06,
+    fragment W06.md. Giant trench: `maybeTrench` cuts it ~0.45 s BEFORE the block lands (D03 then settles the pieces
+    in it; cut after landing they would float), skipped if D03 landed first.
+
 ## Gotchas
+- W04-b: D03 settles every landed piece on its OWN box: keep the top segment's box near the trunk's thickness (a fat
+  crown box props its piece up → a step at the joint). D03 drops (instead of toppling) a block whose AABB width × 1.2
+  exceeds its height: keep falling boxes slim. Each run draws the whole model's vertices (clipped by fragments).
+- W06 mods: scatter is NOT regenerated for modifiers (things in a scar are broken by `breakAt` instead; rocks
+  outside a giant's D03 strip can float over a trench). Shading has no "fresh earth" tint yet (glass flag unused).
 - W04 far squash: with the horizon on, seabeds / ring seas (y < −0.8) get a 0.3 % farther depth inside the squash
   zone (terrain ground shader), else they z-fight through the squashed ocean at 8–14 km from altitude. Anything new
   drawn beyond 0.6·far must use `farSquash` (src/terrain/horizon.ts) or the squashed land covers it.
@@ -297,11 +329,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   biome-lakecity/lane.ts). The nearest river is 8.7 km from the start (W01 placement). F18 reads
   `CONFIG.env.ocean.biolum` (reserved) and should chain its patch onto `terrain.river` + `terrain.lake` materials.
   V05 (T6) can drop the hook and call `applyBuoyancy` itself; SH02 uses `env.waveHeightAt(x, z, level)`.
-- W04 follow-ups: D03 (T6) lands → hand falls to `ctx.collapse.column` (TODO(D03) in fell.ts) and use its Toppler;
-  W06 trench modifier on landing (optional); B-specs move their giants into their defs (`giants: [...]`, B12 cell 600
-  per spec: the W04 default uses 750 / 0.55 for the instance budget). The ring job is ~4k × (sampleTerrain + shadeAt)
-  in a worker (~0.1 s): measure `debugStats().pool` when quiet. Giants don't receive shadows; mid/far meshes are
-  frustumCulled = false (no per-instance culling yet). `registerFarModel` is minimal (no LOD bands, far material).
+- W04 follow-ups: the ring job is ~4k × (sampleTerrain + shadeAt) in a worker (~0.1 s): measure `debugStats().pool`
+  when quiet. `registerFarModel` is minimal (no LOD bands, far material, no culling). D03 giant hits have no per-hit
+  debris (D03's onHit is empty). B12 / B13 / B08 tasks: add their own models (bell clusters, shelf fungi, spires,
+  drifting bergs) to their defs' `giants`. T4: B17 / B19 / B26 replace the moved rules in their defs.
+- W06 follow-ups (the W06 task): scatter regen inside modifiers, a disturbed-earth / glass tint in shading, D04 (T6)
+  craters through `terrain.addModifier` (meteors + falling planes duck-type `ctx.craters`), rockfall, relief.
 - R01 (T5): drop lattice nodes in seas (c < 150) / long sea chords; noise seas start ~13 km out.
 - U02 (T2) / Minimap (T1): don't draw the flight-limit line when planeWarnOffshore ≥ 1e8 (it's off-screen now).
 - D05 (T6): `ctx.fire.ignite` is duck-typed in Scatter.ignite (TODO(D05)); `terrain.charTrees?(center, r)` exists for

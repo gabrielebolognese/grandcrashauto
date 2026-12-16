@@ -6,6 +6,7 @@ import { buildTile } from './gen/tile';
 import { buildSeamBlock } from './gen/seam';
 import { buildRiverBlock } from './gen/riverStrip';
 import { giantsAround } from './giants/gen';
+import { modsList, modsVersion } from './gen/mods';
 
 /**
  * Pool of 2–4 terrain generation workers with a de-duplicated, re-prioritised job queue.
@@ -24,7 +25,8 @@ interface Job {
   priority: number;
   lastWanted: number;
 }
-export type ResultHandler = (type: JobType, key: number, data: any, ms: number) => void;
+/** `modV`: the runtime-modifier version (W06 Slice C, gen/mods.ts) the result was built with. */
+export type ResultHandler = (type: JobType, key: number, data: any, ms: number, modV: number) => void;
 /** Key namespaces (all numeric: no per-frame string allocations). */
 export const KEY_CHUNK = 2 ** 46;
 export const KEY_SCATTER = 2 ** 47;
@@ -63,7 +65,7 @@ const MAX_IN_FLIGHT = 3;
 export class WorkerPool {
   private workers: { w: Worker; inFlight: number }[] = [];
   private queue = new Map<number, Job>();
-  private inFlight = new Map<number, { key: number; type: JobType; worker: number }>();
+  private inFlight = new Map<number, { key: number; type: JobType; worker: number; modV: number }>();
   private inFlightKeys = new Set<number>();
   private nextId = 1;
   private frame = 0;
@@ -179,7 +181,7 @@ export class WorkerPool {
       const j = this.popBest();
       if (!j) break;
       const id = this.nextId++;
-      this.inFlight.set(id, { key: j.key, type: j.msg.type, worker: wi });
+      this.inFlight.set(id, { key: j.key, type: j.msg.type, worker: wi, modV: modsVersion() });
       this.inFlightKeys.add(j.key);
       wk.inFlight++;
       wk.w.postMessage({ ...j.msg, id });
@@ -237,7 +239,7 @@ export class WorkerPool {
     this.stats.done++;
     this.stats.ms += m.ms ?? 0;
     try {
-      this.onResult(job.type, job.key, m.data, m.ms ?? 0);
+      this.onResult(job.type, job.key, m.data, m.ms ?? 0, job.modV);
     } catch (err) {
       console.error('[terrain] result handler failed', err);
     }
@@ -256,7 +258,14 @@ export class WorkerPool {
     else if (m.type === 'river') data = buildRiverBlock(m.cx, m.cz, seed);
     else if (m.type === 'giants') data = giantsAround(m.cx, m.cz, m.radius, seed);
     this.stats.done++;
-    this.onResult(m.type, j.key, data, performance.now() - t0);
+    this.onResult(m.type, j.key, data, performance.now() - t0, modsVersion());
+  }
+
+  /** W06 Slice C: send the runtime modifiers to every worker (jobs posted after this are built with them). */
+  broadcastMods(): void {
+    if (!this.workers.length) return; // main-thread fallback: the module state is already current
+    const msg = { type: 'mods', version: modsVersion(), list: modsList() };
+    for (const { w } of this.workers) w.postMessage(msg);
   }
 
   dispose(): void {

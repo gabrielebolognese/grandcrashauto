@@ -1702,6 +1702,9 @@ export const CONFIG = {
       // W04-b · fell giants break through D03 (ctx.collapse: segments, hinged topple, sonic boom, landing show) when it
       // is there; false = W04's own rod topple (fell.ts)
       d03: true,
+      // W04-b · W06 impact trench (terrain.addModifier): cut `lead` s before the falling trunk lands (D03 then settles
+      // the pieces in it), half-width = widthK × the trunk's box half, depth = depthK × that (capped), rim = rimK × depth
+      trench: { on: true, lead: 0.45, widthK: 0.8, depthK: 0.28, maxDepth: 32, rimK: 0.35 },
     },
     lake: { cell: 3200, chance: 0.55, maxLevel: 2500 as number }, // O01: lakes at any height 4 … maxLevel m
     // O01 · harbours (src/terrain/gen/harbour.ts): one candidate per cell on a straight open coast, basin dredged
