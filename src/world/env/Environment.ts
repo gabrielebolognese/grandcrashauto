@@ -170,6 +170,19 @@ export class Environment implements IEnvironment {
   get lightningRate(): number {
     return this.override.lightningRate;
   }
+  /**
+   * H07 (IEnvironment.cloudHole, declared by hero-orb): punch a cloud-free disc of radius r (m) centred at the ABSOLUTE
+   * point (ax, az): the blast front clears it in ~1.2 s (rim clouds shoved out into a wall), then it closes over
+   * `seconds`. 2 holes at most (shader uniforms, no recompile).
+   */
+  cloudHole(ax: number, az: number, r: number, seconds = 60): void {
+    this.clouds?.addHole(ax, az, r, seconds);
+  }
+  /** H07: open cloud holes (absolute x/z, current radius) and `clear` for the `cloudhole` command. */
+  cloudHoles(clear = false): { x: number; z: number; r: number }[] {
+    if (clear) this.clouds?.clearHoles();
+    return this.clouds?.holeState() ?? [];
+  }
   /** W07: external flashes (strikes, bolides, blasts) light sky, clouds, sun and hemi like lightning; `color` tints. */
   addFlash(peak: number, decayS = 0.45, color?: THREE.ColorRepresentation): void {
     const p = Math.min(1, Math.max(0, peak));

@@ -727,3 +727,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - U02 (T2): colour the map with `biomeColorAt(ax, az)` / rings with `ringAt` (src/terrain/gen/field.ts).
 - Tile cost: geo adds ~0.1–0.5 µs/sample (lattice + memo); land now exists where the old ocean was (more land relief
   to generate in the 9–20 km ring) — re-measure `debugStats().pool` in game when the machine is quiet.
+- ASK-T8 cloud holes (landed): `env.cloudHole(ax, az, r, s)` (Environment → Clouds.addHole): 2 slots = uniforms
+  uHole0/1 (ABSOLUTE x, z, live radius) in the cloud VERT; whole clouds shrink toward their base (k) and rim clouds are
+  pushed out (0.3 R), CPU mirror `holeAt` keeps insideAmount (whiteout) in sync. Opens 1.2 s (ease-out), closes over s.
+  Command `cloudhole [r] [s] | at x z [r] [s] | status | clear` lives in features/biomesky. Holes don't drift with wind
+  and freeze while clouds are hidden (quality off).

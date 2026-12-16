@@ -285,6 +285,40 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+// H07 (asked by T8): cloud holes. `cloudhole [r] [seconds]` above the player · `cloudhole at <x> <z> [r] [s]` · `clear`.
+type HoleEnv = { cloudHole?(ax: number, az: number, r: number, s: number): void; cloudHoles?(clear?: boolean): { x: number; z: number; r: number }[] };
+registerAgentCommand(
+  'cloudhole',
+  (args, _raw, ctx) => {
+    const env = ctx.env as unknown as HoleEnv;
+    if (!env.cloudHole || !env.cloudHoles) return 'error: no cloud layer';
+    if (args[0] === 'clear') {
+      env.cloudHoles(true);
+      return 'cloud holes closed';
+    }
+    if (args[0] === 'status' || args[0] === 'list') return JSON.stringify(env.cloudHoles());
+    let ax: number, az: number, rest: string[];
+    if (args[0] === 'at') {
+      ax = Number(args[1]);
+      az = Number(args[2]);
+      rest = args.slice(3);
+      if (!Number.isFinite(ax) || !Number.isFinite(az)) return 'error: cloudhole at <x> <z> [radius] [seconds] (absolute)';
+    } else {
+      const p = playerPose(ctx).position;
+      const o = ctx.origin?.offset;
+      ax = p.x + (o?.x ?? 0);
+      az = p.z + (o?.z ?? 0);
+      rest = args;
+    }
+    const r = Math.max(50, Number(rest[0]) || 450);
+    const s = Math.max(1, Number(rest[1]) || 60);
+    env.cloudHole(ax, az, r, s);
+    return `cloud hole r ${Math.round(r)} m at ${Math.round(ax)} ${Math.round(az)} (absolute), closes over ${Math.round(s)} s`;
+  },
+  'cloudhole [radius 450] [seconds 60] (a cloud-free disc above the player: blasts open in ~1 s, rim clouds shoved out, knits shut) · cloudhole at <x> <z> [r] [s] (absolute) · cloudhole status | clear',
+  { feature: NAME },
+);
+
 registerAgentState('sky', (ctx) => {
   const s = status(ctx);
   return { dominant: s.dominant, weights: s.weights, night: s.night, stormEffective: s.stormEffective, force: s.force };

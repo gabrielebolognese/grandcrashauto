@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 524 · 2026-12-16
+Endpoint version: 525 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3795,6 +3795,23 @@ finishes it). **Scene "Rip it off":** `sunset; hero board new airliner; wait 3; 
 window pops, the wing tears in half through the window, he is pulled out and rides the wing down).
 **Scene "Dive and walk away":** `day; hero board new jumbo; wait 2; hero pilot; wait 2; hero nosedive; wait 6; hero blink out; wait 8`.
 
+### H07-cloudhole · Cloud holes
+
+What it is: a blast punches a **cloud-free disc** through the cumulus layer. The Sky Orb (H07) calls it after every
+burst (`env.cloudHole(ax, az, r, seconds)`, absolute x/z). The hole tears open in ~1.2 s as a blast front: clouds
+inside shrink away and the rim clouds are shoved outward into a ring wall. Then the sky slowly knits shut over
+`seconds` (default 60). Two holes at most; a hit near an open hole widens that one. Fly through the gap: no whiteout
+inside the hole.
+
+| Command | Example / what it prints |
+|---|---|
+| `cloudhole [radius] [seconds]` | `cloudhole 600 90` → `cloud hole r 600 m at 1520 -3310 (absolute), closes over 90 s` (above the player) |
+| `cloudhole at <x> <z> [r] [s]` | `cloudhole at 0 -1100 450 60` (absolute point) |
+| `cloudhole status` / `clear` | open holes `[{"x":0,"z":-1100,"r":430}]` / close them all |
+
+Filmable scene: `fly wraith agl 1500 speed 120; cloudhole 700 45; wait 1` then film looking down: the cumulus deck
+blasts open around the plane and the ground appears through the ring, which closes over 45 s (`time 16` for a warm light).
+
 ### H07 · Sky Orb (giant energy orb)
 
 **Kestrel gathers the light of the whole sky into one ball and throws it** (become the hero first: `hero`). He raises
@@ -6955,6 +6972,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v525 · 2026-12-16:** A Sky Orb burst now tears a cloud-free disc through the cumulus deck (rim clouds shoved out into a ring wall) that knits shut over a minute. Try it from the air: command cloudhole 600 60 (also cloudhole at x z, status, clear).
 
 - **v524 · 2026-12-16:** Settled wrecks can now become instanced static rubble that stays for the whole session (a 30 m+ blast throws them into the air again), and city building collisions stream with distance. Type 'bodies' to see awake / frozen / graveyard counts; 'cleanup' or god menu World > Physics > Clean up world clears it.
 
