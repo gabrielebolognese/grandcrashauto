@@ -264,8 +264,9 @@ export interface IProps extends GameSystem {
   addLampSource?(fn: (lamp: LampSink, camX: number, camY: number, camZ: number) => void): () => void;
 }
 
-/** S05: a lamp head for the props night pass (see IProps.addLampSource). */
-export type LampSink = (x: number, y: number, z: number, size: number, poolR: number, groundY: number, candidate: boolean, d2: number) => void;
+/** S05: a lamp head for the props night pass (see IProps.addLampSource). S05-b: optional `color` (hex, sRGB) tints the
+ *  glow, the light pool and the pooled real light (neon towns); omitted / < 0 = the warm street-lamp colour. */
+export type LampSink = (x: number, y: number, z: number, size: number, poolR: number, groundY: number, candidate: boolean, d2: number, color?: number) => void;
 
 // ─────────────────────────────── pedestrians (src/npc) ───────────────────────────
 export interface INpcSystem extends GameSystem {

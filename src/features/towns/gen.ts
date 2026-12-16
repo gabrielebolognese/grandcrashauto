@@ -5,6 +5,7 @@ import { cEdgeByKey, countryEdgesNearRect, isCountryNode, nodeAny, presentIncide
 import { nearHome, parseIJ, type EdgeRef } from '../../highway/net/lattice';
 import { K_ROAD, getRoute, halfPavedAt, peekRoute, type EdgeRoute } from '../../highway/net/route';
 import { H, checkSeed, onSeedChange } from '../../highway/net/terrainSample';
+import { TOWN_HOOK } from '../../highway/net/townHook';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { newBiomeMix, ringAt, sampleBiome } from '../../terrain/gen/field';
 import { lakeLevelAt } from '../../terrain/gen/height';
@@ -160,6 +161,8 @@ export interface TownLamp {
   y: number;
   z: number;
   gy: number;
+  /** S05-b: glow / light colour (hex): the neon tube or lollipop colour, else the style's lamp colour. */
+  c: number;
 }
 
 export interface TownParked {
@@ -902,13 +905,16 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const hx = x + s * 0.0, hz = z + c * 0.0;
     let gy = y + hgt;
+    let lc = st.lampColor;
     switch (k) {
       case 'lollipop':
-        kit.push(part('sphere', hx, gy - 0.2, hz, 0, 0.55, 1.1, 0.55, pick(st.accents, rnd(site, 70, Math.round(x))), 1.2));
+        lc = pick(st.accents, rnd(site, 70, Math.round(x)));
+        kit.push(part('sphere', hx, gy - 0.2, hz, 0, 0.55, 1.1, 0.55, lc, 1.2));
         gy += 0.35;
         break;
       case 'neon':
-        kit.push(part('cyl', hx, gy - 1.6, hz, 0, 0.12, 1.8, 0.12, pick(st.accents, rnd(site, 71, Math.round(x))), 3.4));
+        lc = pick(st.accents, rnd(site, 71, Math.round(x)));
+        kit.push(part('cyl', hx, gy - 1.6, hz, 0, 0.12, 1.8, 0.12, lc, 3.4));
         gy -= 0.6;
         break;
       case 'block':
@@ -926,10 +932,10 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
         kit.push(part('box', hx + s * 0.6, gy - 0.1, hz + c * 0.6, yaw, 0.08, 0.08, 1.3, pole));
         kit.push(part('box', hx + s * 1.2, gy - 0.55, hz + c * 1.2, yaw, 0.5, 0.45, 0.5, 0xfff0c8, 1.3));
         kit.push(part('cone', hx + s * 1.2, gy - 0.12, hz + c * 1.2, 0, 0.42, 0.3, 0.42, pole));
-        lamps.push({ x: hx + s * 1.2, y: gy - 0.35, z: hz + c * 1.2, gy: y });
+        lamps.push({ x: hx + s * 1.2, y: gy - 0.35, z: hz + c * 1.2, gy: y, c: lc });
         return;
     }
-    lamps.push({ x: hx, y: gy, z: hz, gy: y });
+    lamps.push({ x: hx, y: gy, z: hz, gy: y, c: lc });
   }
 
   // ── landmarks ──
@@ -1360,6 +1366,9 @@ export function townWindowForRoute(r: EdgeRoute): [number, number] | null {
   if (winMemo.size > 4000) winMemo.clear();
   return out;
 }
+
+// S05-b: R01 places no lay-by inside a main street (features.ts asks through the hook: no import cycle)
+TOWN_HOOK.window = townWindowForRoute;
 
 /** Main thread: the layout of a town whose route is cached (null = no fit / no route yet: `undefined`). */
 export function layoutIfRouted(s: TownSite): TownLayout | null | undefined {

@@ -273,7 +273,7 @@ export class PropRender {
 
   /** S05: external lamp sources (Props.addLampSource). */
   readonly lampSources: ((lamp: LampSink, camX: number, camY: number, camZ: number) => void)[] = [];
-  private readonly lampSink: LampSink = (x, y, z, size, poolR, groundY, candidate, d2) => this.lights.lamp(x, y, z, size, poolR, groundY, candidate, d2);
+  private readonly lampSink: LampSink = (x, y, z, size, poolR, groundY, candidate, d2, color) => this.lights.lamp(x, y, z, size, poolR, groundY, candidate, d2, color ?? -1);
 
   private emit(i: number, def: KindDef, lodMul: number, maxD: number, night: number, fromCell: boolean): void {
     const s = this.store;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 395 · 2026-12-16
+Endpoint version: 396 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3802,7 +3802,15 @@ into the shop fronts and drags cars along the street. **Parked cars** line the m
 car park: within ~220 m of you they are real 1.3 t bodies (ram them, blast them, flood them); enough damage blows one
 up and its blast lights its neighbours. At dusk the windows light up (neon towns glow all night) and the street lamps
 glow, light the pavement and borrow the pooled real lights (no lights are added); the water tower's red beacon blinks
-and the motel's VACANCY tube flickers. **Blackout:** when a town's gas station starts its chain (or the flood hits the
+and the motel's VACANCY tube flickers. **Voxel towns pop into cubes:** in a voxel town (`towns go voxel`) every building is a stack of cubes: ram it, shoot
+it or blast it and it bursts into ~120 tumbling cubes (190 on high, 46 on low) that fly off the hit point, bounce down
+the street and settle in a heap; ram one fast enough and the car keeps going straight through the cloud. Bullets knock
+single cubes off the walls. `R` (or `damage restore`) stands the houses back up. **Storefront glass:** when a shop,
+the diner or the gas-station shop breaks (D02), its whole window line bursts out onto the sidewalk. **Neon lamps:**
+street lamps glow, pool and light the street in their own colour (neon tubes in neon towns, lollipops in candy towns).
+Main streets never get an R01 lay-by.
+
+**Blackout:** when a town's gas station starts its chain (or the flood hits the
 street) the town loses power 1–2 s later: windows, shop neon, signs and street lamps go dark (`⚡ BLACKOUT` toast at
 night), only the fires light the street; ~30 s later the power flickers back on.
 
@@ -5481,6 +5489,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v396 · 2026-12-16:** Voxel town buildings burst into tumbling cubes when rammed, shot or blasted (try: towns go voxel, then drive into a house); shop windows shatter onto the sidewalk when a town shop breaks; neon and candy town lamps glow in their own colours at night.
 
 - **v395 · 2026-12-16:** Tab → Spawn → Crowd brush: drag to paint lines, blocks, circles, sprays or words in people (1–5 shapes, B behaviour: stand/cheer/dance/film/march/panic/domino, L look), Esc when done, then drive into them. One-tap scenes in the same Spawn group (Block of 300, Marching column, Domino row: press P to poke), or 'crowd here 300 cheer'.
 

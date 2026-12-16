@@ -14,11 +14,13 @@ import { warmMaterials } from '../../core/warm';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { PooledBuildingRenderer, type PooledBox, type PooledRoof } from '../../world/render/PooledBuildings';
 import type { LotSpec } from '../citydamage/types';
+import type { DamageHit, DebrisSpawn, DestructibleHandle } from '../damage/types';
 import { TOWNS } from './config';
 import { layoutTown, rememberTown, townCellJob, type TownLayout, type TownSite } from './gen';
 import { TownFlood, TownGround, TownKit, TownLabels } from './render';
 import { TownTower } from './Tower';
 import { TownCars } from './Cars';
+import { TownVoxels, type PopBox, type PopHit } from './Voxels';
 
 /**
  * S05 · Towns system (feature `towns`, slot postVehicle): streams the towns and villages along the country roads around
@@ -49,6 +51,10 @@ export class Town {
   tower: TownTower | null = null;
   /** Lots drawn (low quality caps a town's buildings). */
   drawn: Uint8Array;
+  /** S05-b voxel towns: one D01 handle per lot (no D02: they pop into cubes), popped lots, last chip time. */
+  vox: (DestructibleHandle | null)[] = [];
+  popped: Uint8Array | null = null;
+  chipT = 0;
   /** Blackout: power off (windows, shop neon, lamps), countdown to it (−1 = none), dark seconds left, flicker phase. */
   dark = false;
   pendingDark = -1;
@@ -71,6 +77,7 @@ export class TownSystem implements FeatureSystem {
   readonly ground: TownGround;
   readonly cars: TownCars;
   readonly flood: TownFlood;
+  readonly voxels: TownVoxels;
   readonly towns = new Map<string, Town>();
   /** Every town site the scan has seen (ABSOLUTE), for places / commands / the map. */
   readonly known = new Map<string, TownSite>();
@@ -100,6 +107,7 @@ export class TownSystem implements FeatureSystem {
     this.ground = new TownGround(ctx);
     this.cars = new TownCars(ctx);
     this.flood = new TownFlood(ctx);
+    this.voxels = new TownVoxels(ctx);
   }
 
   init(): void {
@@ -111,6 +119,7 @@ export class TownSystem implements FeatureSystem {
     this.ground.init();
     this.cars.init();
     this.flood.init();
+    this.voxels.init();
     // Z02: every program a town needs exists before the first one loads (the facade / roof ones are the city's)
     const warm: Parameters<typeof warmMaterials>[1] = [
       { material: this.pool.facade, instanced: 'color', shadow: true, geometry: this.pool.boxMesh.geometry },
@@ -118,6 +127,7 @@ export class TownSystem implements FeatureSystem {
     ];
     if (this.labels.material && this.labels.mesh) warm.push({ material: this.labels.material, instanced: 'color', geometry: this.labels.mesh.geometry });
     if (this.flood.material && this.flood.mesh) warm.push({ material: this.flood.material, instanced: true, geometry: this.flood.mesh.geometry });
+    if (this.voxels.material && this.voxels.mesh) warm.push({ material: this.voxels.material, instanced: 'color', shadow: true, geometry: this.voxels.mesh.geometry });
     try {
       warmMaterials(ctx, warm);
     } catch (err) {
@@ -136,6 +146,8 @@ export class TownSystem implements FeatureSystem {
         if (t) this.blackout(t, 2.2);
       }),
       ctx.events.on('qualityChanged', () => this.poke()),
+      // S05-b: a shop goes live (D02) → its storefront glass bursts out onto the sidewalk
+      ctx.events.on('citydamage.activated', (e) => this.storefront(e.set, e.lot)),
       ctx.events.on('carReset', () => this.cars.onReset()),
     );
   }
@@ -175,6 +187,7 @@ export class TownSystem implements FeatureSystem {
     this.pool.update(o.x, o.z);
     this.labels.update(o.x, o.z);
     this.ground.update(o.x, o.z);
+    this.voxels.update(dt, o.x, o.z);
     if (this.hidden) return;
     const f = this.focusAbs();
     this.scanT -= dt;
@@ -424,6 +437,11 @@ export class TownSystem implements FeatureSystem {
   }
 
   private registerLots(t: Town): void {
+    // S05-b: voxel towns pop into cubes (own D01 handles) instead of D02's floor-by-floor fracture
+    if (t.L.style.id === 'voxel' && this.ctx.damage) {
+      this.registerVoxels(t);
+      return;
+    }
     const cd = this.ctx.cityDamage;
     if (!cd) return;
     const o = this.ctx.origin.offset;
@@ -457,6 +475,197 @@ export class TownSystem implements FeatureSystem {
     const li = id - t.lotBase;
     for (let k = 0; k < t.L.kit.length; k++) if (t.L.kit[k].lot === li) this.kit.visible(t.kitIds[k], !hidden);
     t.stats.hiddenLots += hidden ? 1 : -1;
+  }
+
+  // ─────────────────────────────── S05-b: storefront glass, voxel pops ───────────────────────────────
+  /** D02 swapped a town lot for its fracture set: the shop window line bursts outward (glass on the sidewalk). */
+  private storefront(set: string, id: number): void {
+    if (!set.startsWith('town-')) return;
+    const t = this.towns.get(set);
+    if (!t) return;
+    const lot = t.L.lots[id - t.lotBase];
+    if (!lot) return;
+    const k = lot.kind;
+    const shopLike = k === 'shop' || k === 'diner' || k === 'gasShop';
+    if (!shopLike && k !== 'motel' && k !== 'house' && k !== 'hall') return;
+    const fx = this.ctx.fx;
+    const b = lot.box;
+    const o = this.ctx.origin.offset;
+    const c = Math.cos(b.yaw), sn = Math.sin(b.yaw);
+    // the front face (toward the street) at storefront height; houses: one front window
+    const y0 = b.y - b.baseOff + (shopLike ? 1.7 : 1.4);
+    const fxp = b.x + sn * (b.d / 2 + 0.2) - o.x, fzp = b.z + c * (b.d / 2 + 0.2) - o.z;
+    const n = shopLike ? Math.max(2, Math.min(5, Math.round(b.w / 4))) : k === 'motel' ? 3 : 1;
+    const v = this.glassV;
+    try {
+      for (let i = 0; i < n; i++) {
+        const u = n === 1 ? 0 : (i / (n - 1) - 0.5) * (b.w - 2);
+        v.set(fxp + c * u, y0 + (shopLike ? 0 : Math.random() * 2), fzp - sn * u);
+        // one burst per window bay; the middle one rings (glassBreak: audio + its own spray)
+        if (i === n >> 1) this.ctx.events.emit('glassBreak', { position: v, shattered: true });
+        else fx.glassShards(v, shopLike ? 16 : 10);
+      }
+    } catch {
+      /* fx not ready */
+    }
+  }
+
+  private readonly glassV = new THREE.Vector3();
+
+  /** Voxel towns: every drawn lot = one D01 destructible (brick, hp by volume); dying = popping into cubes. */
+  private registerVoxels(t: Town): void {
+    const dmg = this.ctx.damage;
+    if (!dmg) return;
+    const o = this.ctx.origin.offset;
+    t.vox = new Array(t.L.lots.length).fill(null);
+    t.popped = new Uint8Array(t.L.lots.length);
+    t.L.lots.forEach((lot, i) => {
+      if (!t.drawn[i]) return;
+      const b = lot.box;
+      const y0 = b.y - b.baseOff, h0 = b.h + b.baseOff;
+      try {
+        t.vox[i] = dmg.register({
+          kind: 'building',
+          material: 'brick',
+          center: this.tmpV.set(b.x - o.x, y0 + h0 / 2, b.z - o.z),
+          half: new THREE.Vector3(b.w / 2, h0 / 2, b.d / 2),
+          yaw: b.yaw,
+          hp: Math.max(40, Math.min(160, 30 + (b.w * h0 * b.d) / 40)),
+          height: h0,
+          owner: t,
+          onHit: (_h, hit) => this.voxelHit(t, i, hit),
+          onDestroyed: (_h, hit) => this.popLot(t, i, hit),
+          onRestore: () => this.unpopLot(t, i),
+        });
+      } catch (err) {
+        reportError('[towns] voxel lot register failed', err);
+      }
+    });
+  }
+
+  private unregisterVoxels(t: Town): void {
+    if (!t.vox.length) return;
+    const rubble = this.ctx.damage?.rubble;
+    const o = this.ctx.origin.offset;
+    for (let i = 0; i < t.vox.length; i++) {
+      const h = t.vox[i];
+      if (t.popped?.[i] && rubble) {
+        const b = t.L.lots[i].box;
+        try {
+          rubble.removeNear(this.tmpV.set(b.x - o.x, b.y - b.baseOff, b.z - o.z), Math.min(b.w, b.d) / 2);
+        } catch {
+          /* gone */
+        }
+      }
+      try {
+        h?.unregister();
+      } catch {
+        /* gone */
+      }
+    }
+    t.vox = [];
+    t.popped = null;
+  }
+
+  /** A hit that doesn't pop it yet knocks a few cubes off the wall (bullets, bumps). */
+  private voxelHit(t: Town, i: number, hit: DamageHit): void {
+    if (!t.popped || t.popped[i] || !(hit.amount >= 3)) return;
+    const now = performance.now();
+    if (now - t.chipT < 110) return;
+    t.chipT = now;
+    const lot = t.L.lots[i];
+    const b = lot.box;
+    const o = this.ctx.origin.offset;
+    const ax = hit.point.x + o.x, az = hit.point.z + o.z;
+    let nx = ax - b.x, nz = az - b.z;
+    const l = Math.sqrt(nx * nx + nz * nz) || 1;
+    nx /= l;
+    nz /= l;
+    this.voxels.chip(ax + nx * 0.3, hit.point.y, az + nz * 0.3, nx, nz, b.color, hit.amount > 20 ? 6 : 3, lot.gy + 0.24);
+  }
+
+  /** The lot dies: hide it (instances, kit, labels, collider) and burst it into cubes off the hit, + a voxel heap. */
+  private popLot(t: Town, i: number, hit: DamageHit | null): void {
+    if (!t.popped || t.popped[i]) return;
+    t.popped[i] = 1;
+    const ctx = this.ctx;
+    const lot = t.L.lots[i];
+    const b = lot.box;
+    const o = ctx.origin.offset;
+    this.hideLot(t, t.lotBase + i, true);
+    t.cols[i]?.setEnabled(false);
+    const y0 = b.y - b.baseOff, h0 = b.h + b.baseOff;
+    // what comes apart: the building, its cube roof / awnings (kit boxes + extras of this lot)
+    const boxes: PopBox[] = [{ x: b.x, z: b.z, y: y0, w: b.w, h: h0, d: b.d, yaw: b.yaw, color: b.color, top: -1, accent: 0x3d5a78 }];
+    for (const p of t.L.kit) if (p.lot === i && p.shape === 'box' && p.sx * p.sy * p.sz > 0.5) boxes.push({ x: p.x, z: p.z, y: p.y, w: p.sx, h: p.sy, d: p.sz, yaw: p.yaw, color: p.color, top: -1, accent: -1 });
+    for (const e of lot.extra) boxes.push({ x: e.x, z: e.z, y: e.y, w: e.w, h: e.h, d: e.d, yaw: e.yaw, color: e.accent, top: -1, accent: -1 });
+    const ph = this.popHit;
+    if (hit) {
+      ph.x = hit.point.x + o.x;
+      ph.y = hit.point.y;
+      ph.z = hit.point.z + o.z;
+      const d = hit.dir;
+      const dl = Math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+      ph.dx = dl > 1e-6 ? d.x / dl : 0;
+      ph.dy = dl > 1e-6 ? d.y / dl : 0;
+      ph.dz = dl > 1e-6 ? d.z / dl : 0;
+      const hp = t.vox[i]?.spec.hp ?? 60;
+      ph.power = Math.max(hit.input.kind === 'explosion' ? 0.75 : 0.3, Math.min(1, hit.amount / (hp * 1.6)));
+    } else {
+      ph.x = b.x;
+      ph.y = y0 + h0 * 0.4;
+      ph.z = b.z;
+      ph.dx = ph.dy = ph.dz = 0;
+      ph.power = 0.5;
+    }
+    this.voxels.pop(boxes, ph, lot.gy + 0.24);
+    const dmg = ctx.damage;
+    const cx = b.x - o.x, cz = b.z - o.z;
+    try {
+      // a few REAL cubes the car can bat around + the heap where it stood
+      if (dmg) {
+        const ds = this.debrisSpec;
+        for (let k = 0; k < 3; k++) {
+          const a = Math.random() * Math.PI * 2;
+          ds.position.set(cx + Math.cos(a) * b.w * 0.3, y0 + h0 * (0.3 + Math.random() * 0.5), cz + Math.sin(a) * b.d * 0.3);
+          ds.velocity!.set(Math.cos(a) * 5 + ph.dx * 6 * ph.power, 3 + Math.random() * 4, Math.sin(a) * 5 + ph.dz * 6 * ph.power);
+          ds.color = k === 2 ? 0x3d5a78 : b.color;
+          dmg.debris.spawn(ds);
+        }
+        dmg.rubble.addPile({ center: this.tmpV.set(cx, y0, cz), halfX: b.w * 0.42, halfZ: b.d * 0.42, height: Math.min(2.6, 0.7 + h0 * 0.12), yaw: b.yaw, look: 'voxel', color: b.color });
+      }
+      ctx.fx.dust(this.tmpV.set(cx, y0 + 1, cz), Math.min(2, 0.8 + h0 * 0.08));
+    } catch (err) {
+      reportError('[towns] voxel pop fx failed', err);
+    }
+    // the car rammed it: it keeps most of its speed and drives on through the cloud of cubes
+    if (hit && hit.input.source === 'vehicle' && hit.input.kind === 'impact') {
+      const pv = (ctx.vehicle as unknown as { preVelocity?: THREE.Vector3 }).preVelocity;
+      const ch = ctx.vehicle?.chassis;
+      if (pv && ch && ctx.vehicle.active) {
+        try {
+          const lv = ch.linvel();
+          const tx = pv.x * 0.7, tz = pv.z * 0.7;
+          if (lv.x * lv.x + lv.z * lv.z < tx * tx + tz * tz) ch.setLinvel({ x: tx, y: lv.y, z: tz }, true);
+        } catch {
+          /* body gone */
+        }
+      }
+    }
+  }
+
+  private readonly popHit: PopHit = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, power: 0 };
+  private readonly debrisSpec: DebrisSpawn = {
+    position: new THREE.Vector3(), half: new THREE.Vector3(0.45, 0.45, 0.45), shape: 'box', look: 'voxel', velocity: new THREE.Vector3(),
+    angular: new THREE.Vector3(3, 5, 2),
+  };
+
+  /** D01 restore (R, restoreAll, auto-restore): the building stands again. */
+  private unpopLot(t: Town, i: number): void {
+    if (!t.popped || !t.popped[i]) return;
+    t.popped[i] = 0;
+    this.hideLot(t, t.lotBase + i, false);
+    t.cols[i]?.setEnabled(true);
   }
 
   setPhysics(t: Town, on: boolean): void {
@@ -555,6 +764,7 @@ export class TownSystem implements FeatureSystem {
       this.setAmbient(t, false);
       t.d02Off?.();
       t.d02Off = null;
+      this.unregisterVoxels(t);
       for (let k = 0; k < t.kitIds.length; k++) if (t.kitIds[k] >= 0) this.kit.remove(t.kitIds[k], t.L.kit[k].shape);
       t.kitIds = [];
       for (let i = 0; i < t.L.lots.length; i++) {
@@ -580,6 +790,7 @@ export class TownSystem implements FeatureSystem {
   /** Dispose every town (flat worlds, feature dispose). */
   clear(): void {
     for (const t of [...this.list]) this.drop(t);
+    this.voxels.clear();
     this.pending.length = 0;
     this.job = null;
     this.routeJob = null;
@@ -671,7 +882,7 @@ export class TownSystem implements FeatureSystem {
         const dx = x - cx, dy = l.y - cy, dz = z - cz;
         const d2 = dx * dx + dy * dy * 0.25 + dz * dz;
         if (d2 > 650 * 650) continue;
-        lamp(x, l.y, z, size, 6.5, l.gy, d2 < 260 * 260, d2);
+        lamp(x, l.y, z, size, 6.5, l.gy, d2 < 260 * 260, d2, l.c ?? -1); // S05-b: neon / candy colours
       }
     }
   }
@@ -722,6 +933,7 @@ export class TownSystem implements FeatureSystem {
     this.clear();
     this.cars.dispose();
     this.flood.dispose();
+    this.voxels.dispose();
     this.kit.dispose();
     this.labels.dispose();
     this.ground.dispose();

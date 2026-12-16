@@ -8,6 +8,8 @@ import { setUpdateRange } from '../../core/nogc';
 const GLOW_CAP = 900;
 const POOL_CAP = 420;
 const CAND_CAP = 256;
+/** Candidate stride (x, y, z, d2, colour). */
+const CS = 5;
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -37,9 +39,10 @@ export class NightLights {
   private nPool = 0;
   private active = false;
   private slots: LightSlot[] = [];
-  private cand = new Float32Array(CAND_CAP * 4);
+  /** Real-light candidates: x, y, z, d2, colour (hex as a float: exact below 2^24, −1 = the warm default). */
+  private cand = new Float32Array(CAND_CAP * CS);
   private nCand = 0;
-  private candReady = new Float32Array(CAND_CAP * 4);
+  private candReady = new Float32Array(CAND_CAP * CS);
   private nCandReady = 0;
   private timer = 0;
   private lampCol = new THREE.Color('#ffc98a');
@@ -113,30 +116,35 @@ export class NightLights {
     this.nCand = 0;
   }
 
-  lamp(x: number, y: number, z: number, size: number, poolR: number, groundY: number, candidate: boolean, d2: number): void {
+  /** `color` (S05-b, hex sRGB, < 0 = the warm default): neon / candy town lamps tint their glow, pool and real light. */
+  lamp(x: number, y: number, z: number, size: number, poolR: number, groundY: number, candidate: boolean, d2: number, color = -1): void {
     if (!this.active) return;
     // T8 hook (F02): a passing shock front blinks the streetlights off in a ring for ~3 s (1 = lit)
     const dim = this.shock?.live ? this.shock.lampDim(x, z) : 1;
     if (dim < 0.02) return;
     const gi = CONFIG.props.glowIntensity * dim;
-    this.addGlow(x, y, z, size, 1.0 * gi, 0.8 * gi, 0.52 * gi, 1.15);
+    const tint = color >= 0;
+    const cr = tint ? ((color >> 16) & 255) / 255 : 1.0, cg = tint ? ((color >> 8) & 255) / 255 : 0.8, cb = tint ? (color & 255) / 255 : 0.52;
+    this.addGlow(x, y, z, size, cr * gi, cg * gi, cb * gi, 1.15);
     if (poolR > 0 && this.nPool < POOL_CAP && d2 < 180 * 180) {
       const i = this.nPool++;
       _m.compose(_p.set(x, groundY + 0.06, z), _q.identity(), _s.set(poolR, 1, poolR));
       _m.toArray(this.pool.instanceMatrix.array as Float32Array, i * 16);
       const pi = CONFIG.props.poolIntensity;
       const a = this.poolA.array as Float32Array;
-      a[i * 4] = 1.0;
-      a[i * 4 + 1] = 0.66;
-      a[i * 4 + 2] = 0.34;
-      a[i * 4 + 3] = pi * dim;
+      // the pool is a deeper shade of the lamp (the warm default: 1, 0.66, 0.34)
+      a[i * 4] = tint ? cr * Math.sqrt(cr) : 1.0;
+      a[i * 4 + 1] = tint ? cg * Math.sqrt(cg) : 0.66;
+      a[i * 4 + 2] = tint ? cb * Math.sqrt(cb) : 0.34;
+      a[i * 4 + 3] = pi * dim * (tint ? 1.25 : 1);
     }
     if (candidate && this.nCand < CAND_CAP) {
-      const c = this.nCand++ * 4;
+      const c = this.nCand++ * CS;
       this.cand[c] = x;
       this.cand[c + 1] = y;
       this.cand[c + 2] = z;
       this.cand[c + 3] = d2;
+      this.cand[c + 4] = tint ? color & 0xffffff : -1;
     }
   }
 
@@ -170,7 +178,7 @@ export class NightLights {
       }
     }
     // keep the latest candidate list for the (slower) light assignment
-    for (let k = 0; k < this.nCand * 4; k++) this.candReady[k] = this.cand[k];
+    for (let k = 0; k < this.nCand * CS; k++) this.candReady[k] = this.cand[k];
     this.nCandReady = this.nCand;
   }
 
@@ -205,7 +213,7 @@ export class NightLights {
       let best = -1, bd = Infinity;
       for (let j = 0; j < n; j++) {
         if (chosen.includes(j)) continue;
-        const d = c[j * 4 + 3];
+        const d = c[j * CS + 3];
         if (d < bd) {
           bd = d;
           best = j;
@@ -219,7 +227,7 @@ export class NightLights {
     taken.length = 0;
     for (const s of this.slots) s.assigned = false;
     for (const j of chosen) {
-      const x = c[j * 4], y = c[j * 4 + 1], z = c[j * 4 + 2];
+      const x = c[j * CS], y = c[j * CS + 1], z = c[j * CS + 2];
       for (const s of this.slots) {
         if (!s.assigned && Math.abs(s.x - x) < 0.3 && Math.abs(s.z - z) < 0.3 && Math.abs(s.y - y) < 0.3) {
           s.assigned = true;
@@ -232,10 +240,14 @@ export class NightLights {
       if (taken.includes(j)) continue;
       const s = this.slots.find((q) => !q.assigned);
       if (!s) break;
-      s.x = c[j * 4];
-      s.y = c[j * 4 + 1] - 0.25;
-      s.z = c[j * 4 + 2];
+      s.x = c[j * CS];
+      s.y = c[j * CS + 1] - 0.25;
+      s.z = c[j * CS + 2];
       s.light.position.set(s.x, s.y, s.z);
+      // S05-b: a neon / candy lamp lends its colour to the pooled light (a uniform: no recompile)
+      const col = c[j * CS + 4];
+      if (col >= 0) s.light.color.setHex(col);
+      else s.light.color.copy(this.lampCol);
       s.cur = 0;
       s.assigned = true;
     }
@@ -255,8 +267,8 @@ export class NightLights {
       s.light.position.set(s.x, s.y, s.z);
     }
     for (let j = 0; j < this.nCandReady; j++) {
-      this.candReady[j * 4] -= dx;
-      this.candReady[j * 4 + 2] -= dz;
+      this.candReady[j * CS] -= dx;
+      this.candReady[j * CS + 2] -= dz;
     }
   }
 

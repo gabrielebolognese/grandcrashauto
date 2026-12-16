@@ -3,6 +3,7 @@ import type { Rng } from '../../core/rng';
 import { cfg, getNode, isMinor, nodeFrame, otherEnd, presentIncident } from './lattice';
 import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, halfPavedMax, laneStart, type EdgeRoute } from './route';
 import { len2 } from '../../core/math';
+import { TOWN_HOOK } from './townHook';
 
 /**
  * Roadside features of one edge (PURE): rest stops, highway kickers (with the landing-zone SAFETY CHECK), mega
@@ -160,9 +161,17 @@ export function* placeFeaturesGen(r: EdgeRoute, rng: Rng): Generator<void, Featu
       const target = rng.range(0.25, 0.75) * L;
       const side: 1 | -1 = rng.chance(0.5) ? 1 : -1;
       const gr = (s: number) => (yAt(r, s + 6) - yAt(r, s - 6)) / 12;
+      // S05-b: never inside a town's main street (parking lanes, sidewalks, welcome boards: ± 60 m)
+      let win: [number, number] | null = null;
+      try {
+        win = TOWN_HOOK.window?.(r) ?? null;
+      } catch {
+        win = null;
+      }
       let best = -1, bestD = Infinity;
       for (let sc = 140; sc < L - 140; sc += 20) {
         if (Math.abs(sc - target) >= bestD) continue;
+        if (win && sc + 36 > win[0] - 60 && sc - 36 < win[1] + 60) continue;
         const kr = kindRange(r, sc - 50, sc + 50);
         if (kr.mixed || kr.first !== K_ROAD || Math.abs(gr(sc)) > 0.06 || straightness(r, sc, 50, 50, 1) > 6) continue;
         best = sc;
