@@ -3,7 +3,7 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { RAPIER, G, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { AirportModel } from '../../world/gen/airport';
-import { makePropMaterial } from '../../world/props/materials';
+import { makePropMaterial, sharedPropMaterial } from '../../world/props/materials';
 import { baggageCart, fuelTruck, windsock } from '../../world/props/models';
 import type { DestructibleHandle } from '../damage/types';
 import { warmMaterials } from '../../core/warm';
@@ -51,7 +51,7 @@ function getShared(): Shared {
   const tankMat = new THREE.MeshStandardMaterial({ color: 0xf2f1ec, roughness: 0.45, metalness: 0.35 });
   shared = {
     tankGeo, tankMat,
-    propMat: makePropMaterial(false),
+    propMat: sharedPropMaterial(),
     sockMat: makePropMaterial(true),
     geo: { fuelTruck: fuelTruck(), baggageCart: baggageCart(), windsock: windsock() },
   };

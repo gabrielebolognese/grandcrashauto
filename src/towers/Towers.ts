@@ -4,7 +4,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { G, RAPIER, groups } from '../core/Physics';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, GameSystem } from '../game/contracts';
-import { len2 } from '../core/math';
+import { len2, len3 } from '../core/math';
+import { reportError } from '../core/debugOverlay';
 
 type Kind = 'keep' | 'watch' | 'redroof' | 'wizard' | 'crystal' | 'moon' | 'sky';
 
@@ -27,11 +28,34 @@ const DEFS: TowerDef[] = [
   { id: 'tower-sky', name: 'Sky Citadel Spire', kind: 'sky', at: { x: 700, z: -2400 }, fantasy: true },
 ];
 
+type BatchKind = 'stone' | 'shiny' | 'crystal';
+
+/** ASK-T1 (Z03): one instance of a tower BatchedMesh (all towers: 1 opaque + 1 crystal multi-draw). */
 interface Segment {
-  mesh: THREE.Mesh;
+  inst: number;
+  crystal: boolean;
+  /** Current LOCAL transform of the section centre (rest pose, then its body while it falls). */
+  m: THREE.Matrix4;
   body: RAPIER_T.RigidBody;
   y0: number; // bottom, above the tower base
   y1: number;
+}
+
+/** Floating rings / crystals: an instance riding on a section (segment frame offset `oy`), turning about Y. */
+interface Spinner {
+  inst: number;
+  crystal: boolean;
+  seg: Segment;
+  oy: number;
+  angle: number;
+}
+
+/** A glow billboard (one slot of the shared instanced glow draw) riding on a section. */
+interface Glow {
+  slot: number;
+  seg: Segment;
+  oy: number;
+  size: number;
 }
 
 interface Tower {
@@ -40,8 +64,9 @@ interface Tower {
   height: number;
   radius: number;
   segs: Segment[];
-  spin: THREE.Object3D[]; // floating rings / crystals (children of the top segment)
-  glows: THREE.Sprite[];
+  spin: Spinner[]; // floating rings / crystals (riding on the top segment)
+  glows: Glow[];
+  vis: boolean;
   broken: boolean;
   settleT: number;
   ax: number;
@@ -50,6 +75,10 @@ interface Tower {
 
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _one = new THREE.Vector3(1, 1, 1);
+const _m = new THREE.Matrix4();
+const _m2 = new THREE.Matrix4();
+const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
 const _c = new THREE.Color();
 /** Z02: targets for the per-frame Rapier getters of falling sections */
 const _bt = { x: 0, y: 0, z: 0 };
@@ -106,10 +135,15 @@ export class Towers implements GameSystem {
   readonly name = 'towers';
   readonly list: Tower[] = [];
   private built = false;
-  private stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
-  private shiny = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.7 });
+  /** Stone + gold in ONE material: per-vertex `aMetal` (0 stone r0.92 m0 → 1 gold r0.35 m0.7). */
+  private stone = opaqueMaterial();
   private crystal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, metalness: 0.1, emissive: 0xffffff, emissiveIntensity: 0.25, transparent: true, opacity: 0.88 });
-  private glowMat: THREE.SpriteMaterial | null = null;
+  private opaqueBatch: THREE.BatchedMesh | null = null;
+  private crystalBatch: THREE.BatchedMesh | null = null;
+  private cap = { o: 65536, c: 16384, oi: 128, ci: 64 };
+  private dummies: [number, number] = [-1, -1];
+  private glowMesh: THREE.InstancedMesh | null = null;
+  private glowCount = 0;
   private visT = 0;
   private t = 0;
 
@@ -125,8 +159,115 @@ export class Towers implements GameSystem {
     });
     ev.on('explosion', (e) => this.hit(e.position, null, e.radius + 4));
     ev.on('originShift', ({ delta }) => {
-      for (const t of this.list) t.base.sub(delta);
+      for (const t of this.list) {
+        t.base.sub(delta);
+        for (const s of t.segs) {
+          const e = s.m.elements;
+          e[12] -= delta.x;
+          e[13] -= delta.y;
+          e[14] -= delta.z;
+          if (s.inst >= 0) this.batchOf(s.crystal)?.setMatrixAt(s.inst, s.m);
+        }
+      }
+      // spinners / glows are recomputed from their sections every frame they are visible
     });
+    this.makeBatches();
+  }
+
+  /** The two batches + the glow draw exist from boot (hidden warm-up dummies: programs compile behind the loading bar). */
+  private makeBatches(): void {
+    const scene = this.ctx.engine.scene;
+    const mk = (mat: THREE.Material, verts: number, inst: number, metal: boolean, name: string): [THREE.BatchedMesh, number] => {
+      const b = new THREE.BatchedMesh(inst, verts, 0, mat);
+      b.name = name;
+      b.frustumCulled = false; // spread over km: per-instance culling instead
+      b.perObjectFrustumCulled = true;
+      b.sortObjects = mat.transparent;
+      b.castShadow = true;
+      b.receiveShadow = true;
+      b.userData.noOriginShift = true; // instance matrices are LOCAL: shifted in our handler
+      b.userData.owner = 'towers';
+      b.userData.warmup = true;
+      b.visible = false;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0.01, 0, 0, 0, 0, 0.01]), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9).fill(1), 3));
+      if (metal) g.setAttribute('aMetal', new THREE.BufferAttribute(new Float32Array(3), 1));
+      const id = b.addInstance(b.addGeometry(g));
+      g.dispose();
+      b.setMatrixAt(id, _m.makeTranslation(0, -900, 0));
+      scene.add(b);
+      return [b, id];
+    };
+    const [o, od] = mk(this.stone, this.cap.o, this.cap.oi, true, 'towers-opaque');
+    const [c, cd] = mk(this.crystal, this.cap.c, this.cap.ci, false, 'towers-crystal');
+    this.opaqueBatch = o;
+    this.crystalBatch = c;
+    this.dummies = [od, cd];
+    const gm = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), glowMaterial(), 24);
+    gm.name = 'towers-glows';
+    gm.frustumCulled = false;
+    gm.renderOrder = 5;
+    gm.count = 1;
+    gm.setMatrixAt(0, _zero);
+    gm.setColorAt(0, _c.set(0xffffff));
+    gm.userData.noOriginShift = true;
+    gm.userData.owner = 'towers';
+    gm.userData.warmup = true;
+    gm.visible = false;
+    scene.add(gm);
+    this.glowMesh = gm;
+  }
+
+  private batchOf(crystal: boolean): THREE.BatchedMesh | null {
+    return crystal ? this.crystalBatch : this.opaqueBatch;
+  }
+
+  /** Geometry → a new instance of a batch (full: repack, then grow). -1 = failed. */
+  private addInstance(crystal: boolean, geo: THREE.BufferGeometry): number {
+    const b = this.batchOf(crystal);
+    if (!b) return -1;
+    const nv = geo.getAttribute('position').count;
+    let gid = -1;
+    for (let attempt = 0; attempt < 3 && gid < 0; attempt++) {
+      try {
+        gid = b.addGeometry(geo);
+      } catch {
+        if (attempt === 0) b.optimize();
+        else {
+          try {
+            const k = crystal ? 'c' : 'o';
+            this.cap[k] = Math.max(this.cap[k] * 2, this.cap[k] + nv * 2);
+            b.setGeometrySize(this.cap[k], 0);
+          } catch (err) {
+            reportError('[towers] batch grow failed', err);
+            return -1;
+          }
+        }
+      }
+    }
+    if (gid < 0) return -1;
+    try {
+      return b.addInstance(gid);
+    } catch {
+      try {
+        const k = crystal ? 'ci' : 'oi';
+        this.cap[k] *= 2;
+        b.setInstanceCount(this.cap[k]);
+        return b.addInstance(gid);
+      } catch (err) {
+        reportError('[towers] batch instances failed', err);
+        b.deleteGeometry(gid);
+        return -1;
+      }
+    }
+  }
+
+  /** Batch-ready geometry: the opaque batch carries `aMetal` (gold = 1). */
+  private prep(geo: THREE.BufferGeometry, kind: BatchKind): THREE.BufferGeometry {
+    if (kind !== 'crystal') geo.setAttribute('aMetal', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(kind === 'shiny' ? 1 : 0), 1));
+    return geo;
   }
 
   /** Teleport places (the car parks a little away from the foot). */
@@ -158,57 +299,51 @@ export class Towers implements GameSystem {
       const lx = d.at.x - o.x, lz = d.at.z - o.z;
       let y = Infinity;
       for (const [dx, dz] of [[0, 0], [5, 5], [-5, 5], [5, -5], [-5, -5]]) y = Math.min(y, this.ground(lx + dx, lz + dz));
-      const t: Tower = { def: d, base: new THREE.Vector3(lx, y - 0.3, lz), height: 0, radius: 0, segs: [], spin: [], glows: [], broken: false, settleT: 0, ax: d.at.x, az: d.at.z };
+      const t: Tower = { def: d, base: new THREE.Vector3(lx, y - 0.3, lz), height: 0, radius: 0, segs: [], spin: [], glows: [], vis: true, broken: false, settleT: 0, ax: d.at.x, az: d.at.z };
       this.shape(t);
       this.list.push(t);
     }
   }
 
-  /** One solid section: merged geometry + a fixed body with its collider (cylinder or box). */
-  private seg(t: Tower, parts: THREE.BufferGeometry[], y0: number, y1: number, collider: { r?: number; hx?: number; hz?: number }, mat = this.stone): Segment {
+  /** One solid section: merged geometry (one batch instance) + a fixed body with its collider (cylinder or box). */
+  private seg(t: Tower, parts: THREE.BufferGeometry[], y0: number, y1: number, collider: { r?: number; hx?: number; hz?: number }, kind: BatchKind = 'stone'): Segment {
     const geo = mergeGeometries(parts)!;
     for (const p of parts) p.dispose();
     const cy = (y0 + y1) / 2;
     geo.translate(0, -cy, 0); // origin at the section centre (it rotates about it when it falls)
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(t.base.x, t.base.y + cy, t.base.z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.name = `${t.def.id}-seg`;
-    this.ctx.engine.scene.add(mesh);
+    const crystal = kind === 'crystal';
+    const inst = this.addInstance(crystal, this.prep(geo, kind));
+    geo.dispose();
+    const m = new THREE.Matrix4().makeTranslation(t.base.x, t.base.y + cy, t.base.z);
+    if (inst >= 0) this.batchOf(crystal)!.setMatrixAt(inst, m);
     const P = this.ctx.physics;
-    const body = P.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(mesh.position.x, mesh.position.y, mesh.position.z));
+    const body = P.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.base.x, t.base.y + cy, t.base.z));
     const hh = (y1 - y0) / 2;
     const desc = collider.r !== undefined ? RAPIER.ColliderDesc.cylinder(hh, collider.r) : RAPIER.ColliderDesc.cuboid(collider.hx!, hh, collider.hz!);
     const col = P.world.createCollider(desc.setDensity(450).setFriction(0.8).setCollisionGroups(groups(G.WORLD, G.ALL)), body);
     P.tag(col, { kind: 'building', material: 'concrete' });
-    const s: Segment = { mesh, body, y0, y1 };
+    const s: Segment = { inst, crystal, m, body, y0, y1 };
     t.segs.push(s);
     return s;
   }
 
-  private glow(parent: THREE.Object3D, y: number, size: number, hex: number, t: Tower): void {
-    if (!this.glowMat) {
-      const cv = document.createElement('canvas');
-      cv.width = cv.height = 64;
-      const g = cv.getContext('2d')!;
-      const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      grd.addColorStop(0, 'rgba(255,255,255,1)');
-      grd.addColorStop(0.3, 'rgba(255,255,255,0.55)');
-      grd.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = grd;
-      g.fillRect(0, 0, 64, 64);
-      const tex = new THREE.CanvasTexture(cv);
-      this.glowMat = new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false });
-    }
-    const m = this.glowMat.clone();
-    m.color.set(hex);
-    const s = new THREE.Sprite(m);
-    s.position.y = y;
-    s.userData.size = size;
-    s.renderOrder = 5;
-    parent.add(s);
-    t.glows.push(s);
+  /** A turning ring / crystal riding on `seg` at `oy` (segment frame). */
+  private spinner(t: Tower, seg: Segment, geo: THREE.BufferGeometry, kind: BatchKind, oy: number): void {
+    const crystal = kind === 'crystal';
+    const inst = this.addInstance(crystal, this.prep(geo, kind));
+    geo.dispose();
+    if (inst >= 0) t.spin.push({ inst, crystal, seg, oy, angle: 0 });
+  }
+
+  private glow(seg: Segment, y: number, size: number, hex: number, t: Tower): void {
+    const gm = this.glowMesh;
+    if (!gm || this.glowCount >= gm.instanceMatrix.count) return;
+    const slot = this.glowCount++;
+    gm.count = this.glowCount;
+    gm.setColorAt(slot, _c.set(hex));
+    gm.setMatrixAt(slot, _zero);
+    if (gm.instanceColor) gm.instanceColor.needsUpdate = true;
+    t.glows.push({ slot, seg, oy: y, size });
   }
 
   private shape(t: Tower): void {
@@ -281,11 +416,9 @@ export class Towers implements GameSystem {
       roof.push(paint(at(new THREE.ConeGeometry(0.9, 4, 8).rotateZ(-0.9), 1.6, y + 14.5, 0), 0x5b3d9e, 0.1, 51));
       roof.push(paint(at(new THREE.SphereGeometry(0.45, 8, 6), 3.1, y + 15.6, 0), 0xffd23f, 0, 0));
       const top = this.seg(t, roof, y, y + 14, { r: r + 1.2 });
-      const crystal = new THREE.Mesh(paint(new THREE.OctahedronGeometry(1.6, 0).scale(1, 1.7, 1), 0x5ff2ff, 0.2, 9), this.crystal);
-      crystal.position.y = 14 + 6 - (14 / 2);
-      top.mesh.add(crystal);
-      t.spin.push(crystal);
-      this.glow(top.mesh, crystal.position.y, 14, 0x6ff6ff, t);
+      const cy = 14 + 6 - 14 / 2;
+      this.spinner(t, top, paint(new THREE.OctahedronGeometry(1.6, 0).scale(1, 1.7, 1), 0x5ff2ff, 0.2, 9), 'crystal', cy);
+      this.glow(top, cy, 14, 0x6ff6ff, t);
       t.height = y + 22;
     } else if (k === 'crystal') {
       // crystal spire: a rock base and stacked leaning crystal prisms, glowing
@@ -301,16 +434,14 @@ export class Towers implements GameSystem {
           const a = (s / 3) * Math.PI * 2 + i;
           parts.push(paint(at(new THREE.OctahedronGeometry(r * 0.5, 0).scale(0.6, 1.8, 0.6), Math.cos(a) * r * 0.95, y + h * 0.4, Math.sin(a) * r * 0.95), cols[(i + s + 1) % 6], 0.3, 80 + i * 3 + s));
         }
-        const s = this.seg(t, parts, y, y + h, { r: r * 0.9 }, this.crystal);
-        if (i % 2 === 1) this.glow(s.mesh, 0, 10 + r * 3, cols[i], t);
+        const s = this.seg(t, parts, y, y + h, { r: r * 0.9 }, 'crystal');
+        if (i % 2 === 1) this.glow(s, 0, 10 + r * 3, cols[i], t);
         y += h;
       }
-      const tip = new THREE.Mesh(paint(new THREE.OctahedronGeometry(1.2, 0).scale(1, 2.2, 1), 0xffffff, 0.1, 9), this.crystal);
       const last = t.segs[t.segs.length - 1];
-      tip.position.y = (last.y1 - last.y0) / 2 + 3.5;
-      last.mesh.add(tip);
-      t.spin.push(tip);
-      this.glow(last.mesh, tip.position.y, 16, 0xff9bff, t);
+      const ty = (last.y1 - last.y0) / 2 + 3.5;
+      this.spinner(t, last, paint(new THREE.OctahedronGeometry(1.2, 0).scale(1, 2.2, 1), 0xffffff, 0.1, 9), 'crystal', ty);
+      this.glow(last, ty, 16, 0xff9bff, t);
       t.height = y + 6;
     } else if (k === 'moon' || k === 'sky') {
       // moon tower / sky citadel spire: slender white towers with gold bands, floating gold rings, a beacon crystal
@@ -329,20 +460,16 @@ export class Towers implements GameSystem {
       }
       const y = n * h;
       const spireH = sky ? 30 : 18;
-      const top = this.seg(t, [paint(at(new THREE.ConeGeometry(R1 + 0.6, spireH, 14), 0, y + spireH / 2, 0), 0xd4a937, 0.08, 99)], y, y + spireH, { r: R1 * 0.7 }, this.shiny);
+      const top = this.seg(t, [paint(at(new THREE.ConeGeometry(R1 + 0.6, spireH, 14), 0, y + spireH / 2, 0), 0xd4a937, 0.08, 99)], y, y + spireH, { r: R1 * 0.7 }, 'shiny');
       // floating rings around the upper tower, turning
       const rings = sky ? 3 : 2;
       for (let i = 0; i < rings; i++) {
-        const ring = new THREE.Mesh(paint(new THREE.TorusGeometry(R1 + 3 + i * 1.6, 0.35, 6, 32).rotateX(Math.PI / 2 + 0.25 * (i % 2 ? 1 : -1)), 0xd4a937, 0.05, i), this.shiny);
-        ring.position.y = -spireH / 2 - 6 - i * (sky ? 14 : 8);
-        top.mesh.add(ring);
-        t.spin.push(ring);
+        const ring = paint(new THREE.TorusGeometry(R1 + 3 + i * 1.6, 0.35, 6, 32).rotateX(Math.PI / 2 + 0.25 * (i % 2 ? 1 : -1)), 0xd4a937, 0.05, i);
+        this.spinner(t, top, ring, 'shiny', -spireH / 2 - 6 - i * (sky ? 14 : 8));
       }
-      const beacon = new THREE.Mesh(paint(new THREE.OctahedronGeometry(sky ? 2.4 : 1.4, 0).scale(1, 1.6, 1), sky ? 0x8fd0ff : 0xfff2b0, 0.15, 5), this.crystal);
-      beacon.position.y = spireH / 2 + (sky ? 7 : 4);
-      top.mesh.add(beacon);
-      t.spin.push(beacon);
-      this.glow(top.mesh, beacon.position.y, sky ? 40 : 16, sky ? 0x9fdcff : 0xfff0b0, t);
+      const by = spireH / 2 + (sky ? 7 : 4);
+      this.spinner(t, top, paint(new THREE.OctahedronGeometry(sky ? 2.4 : 1.4, 0).scale(1, 1.6, 1), sky ? 0x8fd0ff : 0xfff2b0, 0.15, 5), 'crystal', by);
+      this.glow(top, by, sky ? 40 : 16, sky ? 0x9fdcff : 0xfff0b0, t);
       t.height = y + spireH + (sky ? 12 : 7);
     }
   }
@@ -403,56 +530,160 @@ export class Towers implements GameSystem {
       if (!ctx.world.data || ctx.game.state === 'boot') return;
       this.built = true;
       this.build();
+      // the warm-up dummies are done once real instances exist
+      this.opaqueBatch?.setVisibleAt(this.dummies[0], false);
+      this.crystalBatch?.setVisibleAt(this.dummies[1], false);
     }
+    const ob = this.opaqueBatch, cb = this.crystalBatch, gm = this.glowMesh;
+    if (!ob || !cb || !gm) return;
     this.t += dt;
     const night = GLOBAL_UNIFORMS.uNight.value;
     this.crystal.emissiveIntensity = 0.25 + 1.4 * night;
     const cam = ctx.engine.camera.position;
     this.visT -= dt;
-    const vis = this.visT <= 0;
-    if (vis) this.visT = 0.5;
-    for (const t of this.list) {
-      if (vis) {
+    if (this.visT <= 0) {
+      this.visT = 0.5;
+      let anyO = false, anyC = false, anyG = false;
+      for (const t of this.list) {
         const d = len2(cam.x - t.base.x, cam.z - t.base.z);
-        const far = t.def.kind === 'sky' ? 12000 : 5000;
-        for (const s of t.segs) s.mesh.visible = d < far;
+        const vis = d < (t.def.kind === 'sky' ? 12000 : 5000);
+        if (vis !== t.vis) {
+          t.vis = vis;
+          for (const s of t.segs) if (s.inst >= 0) this.batchOf(s.crystal)!.setVisibleAt(s.inst, vis);
+          for (const sp of t.spin) this.batchOf(sp.crystal)!.setVisibleAt(sp.inst, vis);
+        }
+        if (vis) for (const s of t.segs) s.crystal ? (anyC = true) : (anyO = true);
+        if (vis) for (const sp of t.spin) sp.crystal ? (anyC = true) : (anyO = true);
+        if (vis && t.glows.length) anyG = true;
       }
-      for (let i = 0; i < t.spin.length; i++) {
-        const o = t.spin[i];
-        o.rotation.y += dt * (i % 2 ? -0.25 : 0.35);
-      }
-      for (const g of t.glows) {
-        const d = cam.distanceTo(g.getWorldPosition(_v));
-        const k = (g.userData.size as number) * (0.45 + 0.9 * night) * (1 + Math.max(0, d - 400) / 1500) * (0.92 + 0.08 * Math.sin(this.t * 2.3));
-        g.scale.set(k, k, 1);
-      }
-      if (!t.broken) continue;
-      // fallen sections: meshes follow their bodies whenever they move (a later crash can knock them again)
-      t.settleT += dt;
-      for (const s of t.segs) {
-        if (!s.body.isDynamic() || s.body.isSleeping()) continue;
-        const p = s.body.translation(_bt), q = s.body.rotation(_br);
-        s.mesh.position.set(p.x, p.y, p.z);
-        s.mesh.quaternion.set(q.x, q.y, q.z, q.w);
-        // far from you there are no ground colliders: rest on the analytic ground, then freeze
-        const gy = this.ground(p.x, p.z);
-        if (p.y < gy - 1 || (t.settleT > 25 && !s.body.isSleeping())) {
-          if (p.y < gy - 1) s.body.setTranslation({ x: p.x, y: gy + 1, z: p.z }, true);
-          s.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
+      ob.visible = anyO;
+      cb.visible = anyC;
+      gm.visible = anyG;
+    }
+    for (const t of this.list) {
+      if (t.broken) {
+        // fallen sections: instances follow their bodies whenever they move (a later crash can knock them again)
+        t.settleT += dt;
+        for (const s of t.segs) {
+          if (!s.body.isDynamic() || s.body.isSleeping()) continue;
+          const p = s.body.translation(_bt), q = s.body.rotation(_br);
+          s.m.compose(_v.set(p.x, p.y, p.z), _q.set(q.x, q.y, q.z, q.w), _one);
+          if (s.inst >= 0) this.batchOf(s.crystal)!.setMatrixAt(s.inst, s.m);
+          // far from you there are no ground colliders: rest on the analytic ground, then freeze
+          const gy = this.ground(p.x, p.z);
+          if (p.y < gy - 1 || (t.settleT > 25 && !s.body.isSleeping())) {
+            if (p.y < gy - 1) s.body.setTranslation({ x: p.x, y: gy + 1, z: p.z }, true);
+            s.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
+          }
         }
       }
+      if (!t.vis) {
+        for (const g of t.glows) gm.setMatrixAt(g.slot, _zero);
+        continue;
+      }
+      for (let i = 0; i < t.spin.length; i++) {
+        const sp = t.spin[i];
+        sp.angle += dt * (i % 2 ? -0.25 : 0.35);
+        _m2.makeRotationY(sp.angle);
+        _m2.elements[13] = sp.oy;
+        this.batchOf(sp.crystal)!.setMatrixAt(sp.inst, _m.multiplyMatrices(sp.seg.m, _m2));
+      }
+      for (const g of t.glows) {
+        const e = g.seg.m.elements;
+        // world position of (0, oy, 0) in the section frame
+        const x = e[12] + e[4] * g.oy, y = e[13] + e[5] * g.oy, z = e[14] + e[6] * g.oy;
+        const d = len3(cam.x - x, cam.y - y, cam.z - z);
+        const k = g.size * (0.45 + 0.9 * night) * (1 + Math.max(0, d - 400) / 1500) * (0.92 + 0.08 * Math.sin(this.t * 2.3));
+        _m.makeScale(k, k, k).setPosition(x, y, z);
+        gm.setMatrixAt(g.slot, _m);
+      }
     }
-    void _q;
+    gm.instanceMatrix.needsUpdate = true;
   }
 
   dispose(): void {
-    for (const t of this.list) for (const s of t.segs) {
-      s.mesh.removeFromParent();
-      s.mesh.geometry.dispose();
-      this.ctx.physics.removeBody(s.body);
-    }
+    for (const t of this.list) for (const s of t.segs) this.ctx.physics.removeBody(s.body);
     this.list.length = 0;
+    for (const b of [this.opaqueBatch, this.crystalBatch]) {
+      b?.removeFromParent();
+      b?.dispose();
+    }
+    this.opaqueBatch = this.crystalBatch = null;
+    if (this.glowMesh) {
+      this.glowMesh.removeFromParent();
+      this.glowMesh.geometry.dispose();
+      (this.glowMesh.material as THREE.Material).dispose();
+      this.glowMesh.dispose();
+      this.glowMesh = null;
+    }
+    this.stone.dispose();
+    this.crystal.dispose();
   }
+}
+
+/** Stone + gold in one program: `aMetal` blends roughness 0.92 → 0.35 and metalness 0 → 0.7. */
+function opaqueMaterial(): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+  mat.name = 'towers-opaque';
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aMetal;\nvarying float vMetal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetal = aMetal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vMetal;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.35, vMetal);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.7, vMetal);');
+  };
+  mat.customProgramCacheKey = () => 'towers-opaque-v1';
+  return mat;
+}
+
+/** Additive camera-facing glow quads (instanced, instanceColor), soft radial falloff, faded by the scene fog. */
+function glowMaterial(): THREE.ShaderMaterial {
+  const mat = new THREE.ShaderMaterial({
+    name: 'towers-glow',
+    uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+    vertexShader: /* glsl */ `
+      #include <fog_pars_vertex>
+      varying vec2 vUv;
+      varying vec3 vCol;
+      void main() {
+        vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        float s = length(instanceMatrix[0].xyz);
+        mvPosition.xy += position.xy * s;
+        vUv = uv;
+        #ifdef USE_INSTANCING_COLOR
+          vCol = instanceColor;
+        #else
+          vCol = vec3(1.0);
+        #endif
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      #include <fog_pars_fragment>
+      varying vec2 vUv;
+      varying vec3 vCol;
+      void main() {
+        float d = length(vUv - 0.5) * 2.0;
+        float a = d < 0.3 ? mix(1.0, 0.55, d / 0.3) : mix(0.55, 0.0, clamp((d - 0.3) / 0.7, 0.0, 1.0));
+        #ifdef USE_FOG
+          #ifdef FOG_EXP2
+            float fogF = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+          #else
+            float fogF = smoothstep(fogNear, fogFar, vFogDepth);
+          #endif
+          a *= 1.0 - fogF * 0.85;
+        #endif
+        gl_FragColor = vec4(vCol, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: true,
+    toneMapped: false,
+  });
+  return mat;
 }
 
 function clamp01(v: number): number {

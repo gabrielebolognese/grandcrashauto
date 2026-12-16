@@ -8,7 +8,7 @@ import { hashf } from './GeoBuilder';
 import { NightLights } from './NightLights';
 import { PropPhysics } from './PropPhysics';
 import { PropRender } from './PropRender';
-import { PROP_UNIFORMS, makeCarMaterial, makePropMaterial } from './materials';
+import { PROP_UNIFORMS, makeCarMaterial, makePropMaterial, sharedPropMaterial } from './materials';
 import { buildRegistry, carCollider, carLampsFor, disposeRegistry, kindByName, kinds, type KindDef, type VariantOut } from './registry';
 import { F, ItemStore } from './store';
 import { buildTestLayout } from './testLayout';
@@ -68,7 +68,7 @@ export class Props implements IProps {
     buildRegistry();
     const env = ctx.env;
     this.mats = {
-      prop: makePropMaterial(false),
+      prop: sharedPropMaterial(),
       foliage: makePropMaterial(true, env.patchMaterial ? (m) => env.patchMaterial?.(m, 'foliage') : undefined),
       car: makeCarMaterial(env.patchMaterial ? (m) => env.patchMaterial?.(m, 'vehicle') : undefined),
     };

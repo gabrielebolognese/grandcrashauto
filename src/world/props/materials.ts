@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { sharedMaterial } from '../../core/materials';
 
 /**
  * Shared materials for props and parked cars (owner: props). Patches are INSERTED after the standard chunks (never
@@ -149,6 +150,11 @@ export function makePropMaterial(doubleSided: boolean, external?: (m: THREE.Mate
     external,
   );
   return mat;
+}
+
+/** ASK-T1 (Z03): THE plain prop material (vc, r0.8, no external patch), shared by Props and the S02 airport apron. */
+export function sharedPropMaterial(): THREE.MeshStandardMaterial {
+  return sharedMaterial('world.prop', () => makePropMaterial(false));
 }
 
 const CAR_VERT_PARS = /* glsl */ `

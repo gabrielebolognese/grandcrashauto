@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 577 · 2026-12-16
+Endpoint version: 578 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7636,6 +7636,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v578 · 2026-12-16:** Performance: all seven towers now draw in 3 calls (was up to 32) and the city ground streams through one batched draw (was 18–28); towers still topple the same way when you crash into them.
 
 - **v577 · 2026-12-16:** Cars no longer reset when they drop into deep canyons or abysses below sea level: the out-of-world reset now follows the ground (60 m under it). Near walls steeper than 60° the car gets extra collision prediction so it can't slip through mountain faces at speed.
 

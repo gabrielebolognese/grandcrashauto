@@ -588,6 +588,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     [speed N]` (+ `ramp open|close` → P05's `heliramp`: T5 hook renamed heli's command in heli/agent.ts), places
     `ramp-…`, god World → Stunt ramps, Codex R05, state `features.ramps`, endpoint `features/R05.md`.
 
+- **ASK-T1-mxqojj6m Z03 draw audit fixes:**
+  - Towers (`src/towers/Towers.ts`): ALL towers draw through 3 objects: `towers-opaque` BatchedMesh (stone + gold in
+    one material: per-vertex `aMetal` blends r0.92 m0 → r0.35 m0.7), `towers-crystal` BatchedMesh (transparent,
+    sorted), `towers-glows` InstancedMesh (24 slots, billboard ShaderMaterial, instanceColor, fades with scene fog).
+    Segment = batch instance + `m` (LOCAL matrix; body drives it while falling); spinners / glows ride on a segment
+    (`oy` in its frame), recomputed each frame only while their tower is visible. All three are `noOriginShift`:
+    the originShift handler shifts `s.m` and rewrites instances. Warm-up dummies (hidden, far below) from init.
+  - City ground (`World.ts`): detail chunks = geometries of ONE BatchedMesh `world-ground-chunks` (identity instances,
+    add on load / deleteGeometry on unload, full → optimize → grow ×2). `loaded` maps key → geometry id (-1 empty).
+  - `sharedPropMaterial()` (`world/props/materials.ts`, sharedMaterial 'world.prop') used by Props + ApronLife.
+
 ## Gotchas
 - Minified stack from a smoke run (e.g. another lane's ASK): the build stays in `%TEMP%/crashgame-smoke-<tag>/assets/
   index-*.js`; slice line:col there to map the frames back to source (how ASK-T4-mxqbfyts was found in minutes).

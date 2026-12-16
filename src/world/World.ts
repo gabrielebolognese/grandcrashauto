@@ -17,6 +17,7 @@ import { WorldPhysics } from './WorldPhysics';
 import { WorldDebug } from './WorldDebug';
 import { len2 } from '../core/math';
 import { setUpdateRange } from '../core/nogc';
+import { reportError } from '../core/debugOverlay';
 
 const SURF_NAMES: SurfaceMaterial[] = ['asphalt', 'concrete', 'grass', 'sand', 'water', 'metal'];
 
@@ -40,7 +41,13 @@ export class World implements IWorld {
   readonly root = new THREE.Group();
   private groundMat!: THREE.MeshStandardMaterial;
   private chunks!: ChunkBuilder;
-  private loaded = new Map<string, THREE.Mesh | null>();
+  /** Loaded chunk keys → geometry id in `groundBatch` (-1 = empty chunk). */
+  private loaded = new Map<string, number>();
+  /** ASK-T1 (Z03): every detail chunk is one geometry of ONE BatchedMesh (1 draw instead of 18–28). Chunk geometry is
+   *  world-space LOCAL with identity instance matrices, so the material's vWPos (modelMatrix * transformed) holds. */
+  private groundBatch!: THREE.BatchedMesh;
+  private gbVerts = 98304;
+  private gbIdx = 196608;
   private queue: string[] = [];
   private buildings!: BuildingRenderer;
   private airport: AirportRenderer | null = null;
@@ -125,6 +132,15 @@ export class World implements IWorld {
     this.lodMesh.name = 'world-lod';
     lod.geometry.setIndex(new THREE.Uint32BufferAttribute(new Uint32Array(lod.index.length), 1));
     this.root.add(this.lodMesh);
+    const gb = new THREE.BatchedMesh(Math.max(16, this.chunks.keys.length), this.gbVerts, this.gbIdx, this.groundMat);
+    gb.name = 'world-ground-chunks';
+    gb.frustumCulled = false; // spans the city; per-chunk culling below
+    gb.perObjectFrustumCulled = true;
+    gb.sortObjects = false;
+    gb.receiveShadow = true;
+    gb.visible = false;
+    this.groundBatch = gb;
+    this.root.add(gb);
 
     this.root.name = 'world-root';
     this.ctx.engine.scene.add(this.root);
@@ -202,14 +218,11 @@ export class World implements IWorld {
     want.sort((a, b) => a.d - b.d);
     this.queue = want.map((w) => w.k);
     // unload with hysteresis (r + 1)
-    for (const [k, mesh] of this.loaded) {
+    for (const [k, gid] of this.loaded) {
       const [cx, cz] = k.split(',').map(Number);
       const d = Math.max(Math.abs(cx - fcx), Math.abs(cz - fcz));
       if (d > r + 1 || this.altitudeMode > 0) {
-        if (mesh) {
-          this.root.remove(mesh);
-          mesh.geometry.dispose();
-        }
+        if (gid >= 0) this.groundBatch.deleteGeometry(gid);
         this.loaded.delete(k);
         this.lodDirty = true;
         this.bldDirty = true;
@@ -221,18 +234,47 @@ export class World implements IWorld {
   private loadChunk(k: string): void {
     const [cx, cz] = k.split(',').map(Number);
     const geo = this.chunks.buildDetail(cx, cz);
-    let mesh: THREE.Mesh | null = null;
+    let gid = -1;
     if (geo) {
-      mesh = new THREE.Mesh(geo, this.groundMat);
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
-      mesh.name = 'chunk ' + k;
-      this.root.add(mesh);
+      gid = this.addGround(geo);
+      geo.dispose();
     }
-    this.loaded.set(k, mesh);
+    this.loaded.set(k, gid);
     this.lodDirty = true;
     this.bldDirty = true;
+  }
+
+  /** One chunk geometry into the ground batch (full: repack freed ranges, then grow). -1 = failed. */
+  private addGround(geo: THREE.BufferGeometry): number {
+    const b = this.groundBatch;
+    const nv = geo.getAttribute('position').count, ni = geo.getIndex()?.count ?? 0;
+    let gid = -1;
+    for (let attempt = 0; attempt < 3 && gid < 0; attempt++) {
+      try {
+        gid = b.addGeometry(geo);
+      } catch {
+        if (attempt === 0) b.optimize();
+        else {
+          try {
+            this.gbVerts = Math.max(this.gbVerts * 2, this.gbVerts + nv * 2);
+            this.gbIdx = Math.max(this.gbIdx * 2, this.gbIdx + ni * 2);
+            b.setGeometrySize(this.gbVerts, this.gbIdx);
+          } catch (err) {
+            reportError('[world] ground batch grow failed', err);
+            return -1;
+          }
+        }
+      }
+    }
+    if (gid < 0) return -1;
+    try {
+      b.addInstance(gid); // identity matrix: the geometry is already in root space
+    } catch (err) {
+      reportError('[world] ground batch instance failed', err);
+      b.deleteGeometry(gid);
+      return -1;
+    }
+    return gid;
   }
 
   private applyStreamingChanges(): void {
@@ -250,6 +292,9 @@ export class World implements IWorld {
       setUpdateRange(idx, Math.max(1, n));
       idx.needsUpdate = true;
       this.lodMesh.visible = n > 0;
+      let any = false;
+      for (const g of this.loaded.values()) if (g >= 0) { any = true; break; }
+      this.groundBatch.visible = any;
     }
     if (this.bldDirty) {
       this.bldDirty = false;
@@ -515,7 +560,8 @@ export class World implements IWorld {
   dispose(): void {
     this.concert?.dispose();
     this.ctx.engine.scene.remove(this.root);
-    for (const m of this.loaded.values()) m?.geometry.dispose();
+    this.groundBatch.dispose();
+    this.loaded.clear();
     this.lodMesh.geometry.dispose();
     this.airport?.dispose();
     this.buildings.dispose();
