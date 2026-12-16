@@ -1,0 +1,125 @@
+import { CONFIG } from '../../config';
+import { reportError } from '../../core/debugOverlay';
+import { primeAirportCell, type AirportSite } from './gen';
+
+/**
+ * S02-b · main-thread side of the airport placement worker (placeWorker.ts). ≤ 2 cells in flight; each result is
+ * primed into gen.ts's memo (the terrain pad hook and airportSiteById reuse it) and handed to `onSite`. `ok` turns
+ * false when module workers are unavailable or the worker fails: AirportSystem then places on the main thread as
+ * before. The worker closes after 45 s without work and comes back on the next request.
+ */
+export class PlaceClient {
+  ok = true;
+  private w: Worker | null = null;
+  /** "i_j" → performance.now() when posted. */
+  private pending = new Map<string, number>();
+  private idle = 0;
+  private timeouts = 0;
+  readonly stats = { placed: 0, avgMs: 0, maxMs: 0, errors: 0, restarts: 0 };
+
+  constructor(private onSite: (i: number, j: number, site: AirportSite | null) => void) {}
+
+  get inFlight(): number {
+    return this.pending.size;
+  }
+
+  isPending(key: string): boolean {
+    return this.pending.has(key);
+  }
+
+  private ensure(): Worker | null {
+    if (this.w || !this.ok) return this.w;
+    try {
+      const w = new Worker(new URL('./placeWorker.ts', import.meta.url), { type: 'module', name: 'airports-place' });
+      w.onmessage = (e: MessageEvent) => this.handle(e.data);
+      w.onerror = (e: ErrorEvent) => {
+        reportError('[airports] placement worker failed: placing on the main thread from now on', e.message);
+        this.fail();
+      };
+      // the same config snapshot the terrain workers get (seed + world / terrain / highway sections)
+      const C = CONFIG as unknown as Record<string, unknown>;
+      const config = JSON.parse(JSON.stringify({ world: C.world, terrain: C.terrain, highway: C.highway ?? null }));
+      w.postMessage({ type: 'init', seed: CONFIG.game.seed, config });
+      this.w = w;
+      this.stats.restarts++;
+    } catch (err) {
+      reportError('[airports] no placement worker: placing on the main thread', err);
+      this.ok = false;
+      this.w = null;
+    }
+    return this.w;
+  }
+
+  /** Post a cell to the worker; false when it is unavailable or 2 cells are already in flight. */
+  request(i: number, j: number): boolean {
+    if (this.pending.size >= 2) return false;
+    const w = this.ensure();
+    if (!w) return false;
+    const k = `${i}_${j}`;
+    if (this.pending.has(k)) return true;
+    this.pending.set(k, performance.now());
+    this.idle = 0;
+    try {
+      w.postMessage({ type: 'cell', i, j, seed: CONFIG.game.seed });
+    } catch (err) {
+      reportError('[airports] placement request failed', err);
+      this.fail();
+      return false;
+    }
+    return true;
+  }
+
+  private handle(m: { type?: string; i: number; j: number; seed: number; site: AirportSite | null; error?: string; ms: number }): void {
+    if (!m || m.type !== 'cell') return;
+    this.pending.delete(`${m.i}_${m.j}`);
+    if (m.seed !== CONFIG.game.seed) return; // another world meanwhile: the scan asks again
+    let site = m.site;
+    if (m.error) {
+      // same as a main-thread throw: that cell has no airport (and the scan doesn't ask forever)
+      if (this.stats.errors++ < 3) reportError(`[airports] placing cell ${m.i}_${m.j} failed in the worker`, m.error);
+      site = null;
+    }
+    site = primeAirportCell(m.i, m.j, site, m.seed);
+    const n = ++this.stats.placed;
+    this.stats.avgMs += (m.ms - this.stats.avgMs) / n;
+    if (m.ms > this.stats.maxMs) this.stats.maxMs = m.ms;
+    this.onSite(m.i, m.j, site);
+  }
+
+  /** Per frame (real dt): drop requests stuck > 12 s (the scan re-queues them), close the worker when idle. */
+  update(realDt: number): void {
+    if (!this.w) return;
+    if (this.pending.size) {
+      const now = performance.now();
+      for (const [k, t] of this.pending)
+        if (now - t > 12000) {
+          this.pending.delete(k);
+          if (++this.timeouts >= 3) {
+            reportError('[airports] placement worker stopped answering: placing on the main thread');
+            this.fail();
+            return;
+          }
+        }
+      return;
+    }
+    this.idle += realDt;
+    if (this.idle > 45) {
+      this.w.terminate();
+      this.w = null;
+      this.idle = 0;
+    }
+  }
+
+  private fail(): void {
+    this.ok = false;
+    this.w?.terminate();
+    this.w = null;
+    this.pending.clear();
+  }
+
+  dispose(): void {
+    this.w?.terminate();
+    this.w = null;
+    this.pending.clear();
+  }
+}

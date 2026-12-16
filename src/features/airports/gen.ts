@@ -164,6 +164,19 @@ export function airportSiteAtCell(i: number, j: number): AirportSite | null {
   return site;
 }
 
+/**
+ * S02-b: a cell placed by the placement worker (same pure code, same seed): store it so main-thread callers (the
+ * terrain pad hook, airportSiteById, nearest) don't place it again. Ignored for another seed or a known cell.
+ */
+export function primeAirportCell(i: number, j: number, site: AirportSite | null, seed: number): AirportSite | null {
+  if (checkMemo() !== seed) return null;
+  const k = cellKey(i, j);
+  const hit = memo.get(k);
+  if (hit !== undefined) return hit;
+  memo.set(k, site);
+  return site;
+}
+
 const HOME_KEEP = { minX: -3400 - 3500, maxX: 400 + 3500, minZ: -2600 - 3500, maxZ: 420 + 3500 };
 
 function placeInCell(i: number, j: number, seed: number): AirportSite | null {

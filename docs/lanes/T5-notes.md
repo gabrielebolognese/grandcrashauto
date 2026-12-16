@@ -37,18 +37,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Terrain: `src/features/airports/padHook.ts` (no imports) breaks the cycle: `height.ts` sampleTerrain calls
     `PAD_HOOK.fn` (marked T5 hook), gen.ts installs it at load. `terrainSample.H()` and placement run with
     `PAD_STATE.off` (natural terrain) so the highway network never depends on pads. Corridor strips (gravel, no trees).
-  - `AirportSystem.ts`: cell scan (1 cell / 3 fast frames, 30 km), ≤ 4 rendered within 12 km (far job: model →
-    AirportRenderer deferred steps), near ≤ 3 km (site body: sloped slab pieces, lots, solids, cylinders; ApronLife;
-    a static PlaneVisual per stand with LOD + fixed colliders + D01 destructible that wrecks). Boarding: wraps
-    `planes.board` + injects `planes.boardCandidate`; `startAt` adapter (TODO(P01)). `flyAt`, `runwayFor` (into the
-    wind; altiport = downhill), places provider (`airport-<id>`, `airport-<id>-rwy`), `ignite`, state.
+  - `AirportSystem.ts`: cell scan (30 km; S02-b: cells placed in `placeWorker.ts` via `placeClient.ts`, ≤ 2 in
+    flight, results primed into gen.ts's memo with `primeAirportCell`; main-thread fallback 1 cell / 3 fast frames),
+    ≤ 4 rendered within 12 km (far job: model → AirportRenderer deferred steps), near ≤ 3 km (site body: sloped slab
+    pieces, lots, solids, cylinders; ApronLife; a static PlaneVisual per stand with LOD + fixed colliders + D01
+    destructible that wrecks). Boarding: wraps `planes.board` + injects `planes.boardCandidate`; starts through
+    P01's public `startAt(type, pose, 'ground', { before })` inside OUR fade (`fadeThen`), the pose computed at full
+    black (origin-shift safe); T7's departure memory makes R respawn on that stand. `flyAt(type, ref, extra, fade)`,
+    `takeOff(ref, type?)` (fade + runway, toast "Cleared for take-off"), `takeOffType` (save `airports.takeOffType`,
+    follows the last plane flown), `runwayFor` (into the wind; altiport = downhill), places provider
+    (`airport-<id>`, `airport-<id>-rwy`), `ignite`, state (+ `far`, `placement`).
+  - `FarPlanes.ts` (S02-b): rendered-but-not-near airports get instanced silhouettes, ONE InstancedMesh per plane type
+    for all far airports (the type's merged LOD-2 mesh found as child 'plane-lod2' of a throwaway PlaneVisual, damage
+    variants aFx.y 5–8 + interior aFx.z < −0.5 stripped, position/normal/colour only, shared MeshStandardMaterial,
+    instanceColor). Types build one per frame; boot warm-up mesh compiles the program. Every silhouette is a D01
+    destructible (no body): far chains cook off (fuelFire ≤ 3 per airport, toast), wrecked stands are kept in
+    `SiteRt.wrecked` (shared with the near statics: a far wreck arrives as a wreck, `wreckStatic(sp, quiet)`, no
+    handle; `onDamageRestore` brings those back). Low quality draws only types ≥ 25 m.
+  - Map "Take off here" (S02-b): U02 already pins every registered place (`airport-<id>`); T5 hook in
+    `src/ui/map/MapScreen.ts` (pill above the card, F / pad RB) calls `ctx.airports.takeOffLabel/takeOff`
+    (TODO(U02): move to `registerMapAction` when it exists).
   - `ApronLife.ts`: instanced tanks / fuel trucks / carts / windsocks (prop material + aTint/aInst), colliders on the
     site body, D01 `explodes` (tank r85, truck r26) → chain into the parked planes (STATIC_DMG r24–80), finale slow-mo.
   - `AirportRenderer` (src/world/render): bounds/elevation/render-origin per site, oriented + sloped grass, `pave()`
     sloped decals (`y1`), rotated/open arches, sloped fences ([x0,z0,x1,z1,y0,y1]), `buildStep()` time slicing.
   - Home airport: + 3 jet shelters (x −2060/−2110/−2160, z −40) + helipad; `airfieldFromCity` keeps known types only;
     `core/shiftData.ts` hook shifts `helipads` / `gate`. Agent hook: `fly <type> at <airport>` in `cmdFly`.
-  - Commands `airports`, `airport info|go|fly|board|ignite`; god item Chaos → Airports; Codex S02; events
+  - Commands `airports`, `airport info|go|fly|board|ignite|takeoff`; god items Chaos → Airports (finale), World →
+    Airports (take off at the nearest, take-off plane choice); Codex S02; events
     `airports.loaded` / `airports.unloaded`; endpoint `public/endpoint/features/S02.md`.
 
 ## Gotchas
@@ -70,11 +86,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S02: airport ids = lattice cell "i_j" (`home` for the start airport); places `airport-<id>` / `-rwy`.
 - S02: no remote statics at `home` (the plane system parks its own planes there, incl. P01 jets on the new stands).
 - S02: the terrain sits PAD_SINK 0.3 m under the airport ground meshes; the site slab collider is at the elevation.
+- S02-b: placement moved to a worker although control/perf has no frame-time traces of it (only calls/tris/bodies):
+  3–15 ms per cell on desktop ≈ 3× on phones, and a jet crosses a cell every 13 s. Same pure code + seed + config
+  snapshot as the terrain workers → identical sites; sync callers (nearest, resolve, list) still place on demand.
+- S02-b: our own fade around P01's startAt (not its `opts.fade`): the pose must be computed at full black.
 
 ## Follow-ups
 - R04: switch to V01 fleet batches/spawn, D01 registration, F11 honk audio (listen to `traffic.honk`), country-road
   traffic once R01 adds country roads, C08 drivers bailing out, V03 semis for "drive against the flow".
-- S02: P01 `startAt` (asked T7) → drop the private-field adapter; far parked-plane silhouettes (3–12 km, 1 call/type);
-  R01 spur from `AirportData.gate`; O02/B16 call `registerAirportSource`; S09 builds on kind `military`; P05 parks a
-  heli on `heli` stands / `helipads`; G12 map pin "Take off here"; W05 airport tier + `padsInRect` replace the lattice
-  and the height hook; placement could move to a worker if the main-thread scan shows in perf traces.
+- S02: R01 spur from `AirportData.gate`; O02/B16 call `registerAirportSource`; S09 builds on kind `military`; P05
+  parks a heli on `heli` stands / `helipads`; W05 airport tier + `padsInRect` replace the lattice and the height
+  hook; U02's `registerMapAction` (slice B) replaces the MapScreen "Take off here" hook; G12 wonder cards can reuse
+  `ctx.airports.takeOff`. Far silhouettes at night could blink beacons (one more instanced draw).

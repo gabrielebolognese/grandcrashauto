@@ -16,6 +16,7 @@ import { CELL, HOME_SITE, airportSiteAtCell, airportSiteById, externalSitesInRec
 import { AIRPORTS } from './config';
 import { ApronLife } from './ApronLife';
 import { FarPlanes, STATIC_DMG } from './FarPlanes';
+import { PlaceClient } from './placeClient';
 import type { DestructibleHandle } from '../damage/types';
 
 /**
@@ -151,6 +152,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   private offs: (() => void)[] = [];
   private save: { data: { takeOffType: string }; update(fn: (d: { takeOffType: string }) => void): void } | null = null;
   private lastFlownType = '';
+  /** S02-b: lattice cells are placed in a worker (main-thread fallback in scanStep). */
+  private placer: PlaceClient;
 
   constructor(private ctx: GameContext) {
     this.far = new FarPlanes(ctx, KNOWN_TYPES, (id, idx, wrecked) => {
@@ -158,6 +161,10 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       if (!rt) return;
       if (wrecked) rt.wrecked.add(idx);
       else rt.wrecked.delete(idx);
+    });
+    this.placer = new PlaceClient((i, j, site) => {
+      const k = `${i}_${j}`;
+      if (!this.known.has(k)) this.remember(k, site);
     });
   }
 
@@ -204,6 +211,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     this.updateFlown(this.ctx.engine.realDt || dt);
     this.updateBoard();
     this.far.update(ctx.engine.realDt || dt);
+    this.placer.update(ctx.engine.realDt || dt);
     // "Take off here" remembers the last plane you flew
     const ps = ctx.planes;
     const cur = ps.active ? (ps.currentType ?? ps.state.type ?? '') : '';
@@ -217,6 +225,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     for (const rt of this.sites.values()) this.unload(rt);
     this.sites.clear();
     this.far.dispose();
+    this.placer.dispose();
     for (const off of this.offs) off();
     this.offs.length = 0;
   }
@@ -277,7 +286,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     const q: [number, number, number][] = [];
     for (let j = j0; j <= j1; j++)
       for (let i = i0; i <= i1; i++) {
-        if (this.known.has(`${i}_${j}`)) continue;
+        const k = `${i}_${j}`;
+        if (this.known.has(k) || this.placer.isPending(k)) continue;
         const cx = (i + 0.5) * CELL, cz = (j + 0.5) * CELL;
         q.push([i, j, Math.hypot(cx - x, cz - z)]);
       }
@@ -286,8 +296,24 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     this.chooseLoaded();
   }
 
-  /** Place one unknown cell every 3rd fast frame (placement costs ~3–15 ms the first time; the cells are memoized). */
+  /**
+   * S02-b: unknown cells go to the placement worker (≤ 2 in flight, nearest first). Without a worker: one cell every
+   * 3rd fast frame on the main thread (placement costs ~3–15 ms the first time; the cells are memoized).
+   */
   private scanStep(): void {
+    if (this.placer.ok) {
+      while (this.scanQueue.length && this.placer.inFlight < 2) {
+        const [i, j] = this.scanQueue[0];
+        const k = `${i}_${j}`;
+        if (this.known.has(k) || this.placer.isPending(k)) {
+          this.scanQueue.shift();
+          continue;
+        }
+        if (!this.placer.request(i, j)) break;
+        this.scanQueue.shift();
+      }
+      if (this.placer.ok) return;
+    }
     if (++this.scanFrame % 3 !== 0 || (this.ctx.engine.realDt || 0) > 0.03) return;
     const c = this.scanQueue.shift();
     if (!c) return;
@@ -303,12 +329,16 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     } catch (err) {
       reportError('[airports] site placement threw', err);
     }
+    this.remember(k, s);
+    return s;
+  }
+
+  private remember(k: string, s: AirportSite | null): void {
     this.known.set(k, s);
     if (this.known.size > 4000) {
       const first = this.known.keys().next().value;
       if (first !== undefined) this.known.delete(first);
     }
-    return s;
   }
 
   /** Known sites (+ home) within r m of the focus, nearest first. Computes missing cells when `sync`. */
@@ -1136,6 +1166,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       loaded: [...this.sites.values()].filter((r) => r.rendered).map((r) => ({ id: r.site.id, type: r.site.kind, near: r.near, parked: r.statics.filter((s) => !s.hidden).length, wrecked: r.wrecked.size })),
       far: { ...this.far.stats },
       takeOffType: this.takeOffType,
+      placement: { worker: this.placer.ok, inFlight: this.placer.inFlight, queued: this.scanQueue.length, placed: this.placer.stats.placed, avgMs: +this.placer.stats.avgMs.toFixed(1), maxMs: +this.placer.stats.maxMs.toFixed(1) },
     };
   }
 }
