@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import {
-  dropBoxGeo, dropHatchGeo, hoodBarrelGeo, hoodBaseGeo, hubSpikeGeo, ploughGeo, spikeBarGeo, turretBaseGeo, turretHeadGeo,
+  dropBoxGeo, dropHatchGeo, hoodBarrelGeo, hoodBaseGeo, hubSpikeGeo, ploughGeo, podGeo, spikeBarGeo, turretBaseGeo, turretHeadGeo,
 } from './geometry';
 
 /** Piece kinds (one InstancedMesh each; a kind nobody carries is invisible = 0 draw calls). */
 export const K_TURRET_BASE = 0, K_TURRET_HEAD = 1, K_HOOD_BASE = 2, K_HOOD_BARREL = 3, K_DROP_BOX = 4, K_DROP_HATCH = 5,
-  K_PLOUGH = 6, K_SPIKE_BAR = 7, K_HUB = 8;
-export const KINDS = 9;
-const NAMES = ['turretBase', 'turretHead', 'hoodBase', 'hoodBarrel', 'dropBox', 'dropHatch', 'plough', 'spikeBar', 'hubSpike'];
+  K_PLOUGH = 6, K_SPIKE_BAR = 7, K_HUB = 8, K_POD = 9;
+export const KINDS = 10;
+const NAMES = ['turretBase', 'turretHead', 'hoodBase', 'hoodBarrel', 'dropBox', 'dropHatch', 'plough', 'spikeBar', 'hubSpike', 'pod'];
 /** Instances per kind: the player + AI carriers (hub spikes: up to 12 wheels each). */
-const CAP = [8, 8, 8, 16, 8, 8, 8, 8, 64];
+const CAP = [12, 12, 12, 24, 12, 12, 12, 12, 96, 12];
 
 /**
  * V08 · hardware renderer: immediate-mode instancing. Every frame the system pushes (kind, world matrix, paint) for
@@ -64,7 +64,7 @@ export class Hardware {
   build(scene: THREE.Scene): void {
     if (this.built) return;
     this.built = true;
-    const makers = [turretBaseGeo, turretHeadGeo, hoodBaseGeo, hoodBarrelGeo, dropBoxGeo, dropHatchGeo, ploughGeo, spikeBarGeo, hubSpikeGeo];
+    const makers = [turretBaseGeo, turretHeadGeo, hoodBaseGeo, hoodBarrelGeo, dropBoxGeo, dropHatchGeo, ploughGeo, spikeBarGeo, hubSpikeGeo, podGeo];
     for (let k = 0; k < KINDS; k++) {
       const g = makers[k]();
       this.geos.push(g);

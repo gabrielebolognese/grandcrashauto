@@ -33,7 +33,7 @@ registerFeature({
 registerAgentCommand(
   'mount',
   (args, _raw, ctx) => (sys ? mountCommand(ctx, sys, args) : 'error: mounts not ready'),
-  'mount [list | preset interceptor|wasteland|artillery|sentinel | set roof pod|turret|none | set hood guns|none | set rear mines|none | set front plough|spikes|none | set hubs|armour|auto on|off | clear | stats] — bolt hardware on the vehicle you drive (each vehicle keeps its own loadout). The mounted weapons become the car\'s weapon list: turret = minigun from the roof (auto = it tracks the nearest target, hold FIRE), hood guns = machine gun, pod = homing / salvo / bunker buster from the roof rack, rear mines = the Mine dropper (hold FIRE: a mine every 0.4 s; ALT sets them off). Plough: cars you hit ride up the wedge and somersault over you; spikes / hub spikes burst the tyres they touch; armour: +300 kg, hp × 2, glass shrugs off small hits. Example: mount preset wasteland',
+  'mount [list | preset interceptor|wasteland|artillery|sentinel | set roof pod|turret|none | set hood guns|none | set rear mines|none | set front plough|spikes|none | set hubs|armour|auto on|off | ai <preset|mixed|clear> [n] [chase] | chase [preset|mixed] [n] [def] | clear | stats] — bolt hardware on the vehicle you drive (each vehicle keeps its own loadout). `mount chase mixed 4` spawns 4 armed pursuers behind you (turrets, hood guns, missile pods, mine droppers, ploughs) that hunt you down and shoot from their visible hardware; `mount ai sentinel 3` arms the 3 nearest fleet vehicles (add chase to make them hunt). The mounted weapons become the car\'s weapon list: turret = minigun from the roof (auto = it tracks the nearest target, hold FIRE), hood guns = machine gun, pod = homing / salvo / bunker buster from the roof rack, rear mines = the Mine dropper (hold FIRE: a mine every 0.4 s; ALT sets them off). Plough: cars you hit ride up the wedge and somersault over you; spikes / hub spikes burst the tyres they touch; armour: +300 kg, hp × 2, glass shrugs off small hits. Example: mount preset wasteland',
   { feature: NAME, aliases: ['mounts', 'v08'] },
 );
 
@@ -94,6 +94,27 @@ const slotToggle = (slot: 'hubs' | 'armour' | 'auto', label: string, icon: strin
 slotToggle('hubs', 'Hub spikes (burst the tyres you touch)', '✴️', 'mount set hubs on');
 slotToggle('armour', 'Armour plates (+300 kg, hp × 2)', '🛡️', 'mount set armour on');
 slotToggle('auto', 'Turret auto-tracks the nearest target', '🤖', 'mount set auto on');
+registerGodItem({
+  id: 'mounts.chase', tab: 'weapons', section: SECTION, label: 'Armed chasers (4 behind you)', icon: '🚨', feature: NAME, kind: 'button',
+  onPress: () => {
+    const n = sys?.carriers.spawnChase('mixed', 4) ?? 0;
+    toast(n ? `🚨 ${n} ARMED CHASERS behind you` : 'No chasers (fleet not ready)');
+  },
+  command: 'mount chase mixed 4',
+});
+registerGodItem({
+  id: 'mounts.armai', tab: 'weapons', section: SECTION, label: 'Arm the traffic around me', icon: '🔫', feature: NAME, kind: 'button',
+  onPress: () => {
+    const n = sys?.carriers.armNearby('mixed', 5, true) ?? 0;
+    toast(n ? `🔫 ${n} nearby cars armed and hunting you` : 'No vehicles nearby to arm');
+  },
+  command: 'mount ai mixed 5 chase',
+});
+registerGodItem({
+  id: 'mounts.disarm', tab: 'weapons', section: SECTION, label: 'Disarm every AI vehicle', icon: '🕊️', feature: NAME, kind: 'button',
+  onPress: () => sys?.carriers.clear(),
+  command: 'mount ai clear',
+});
 registerGodItem({
   id: 'mounts.clear', tab: 'weapons', section: SECTION, label: 'Take everything off', icon: '🧹', feature: NAME, kind: 'button',
   onPress: () => sys?.clear(),

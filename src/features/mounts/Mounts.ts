@@ -17,8 +17,10 @@ import {
 import {
   Hardware, K_DROP_BOX, K_DROP_HATCH, K_HOOD_BARREL, K_HOOD_BASE, K_HUB, K_PLOUGH, K_SPIKE_BAR, K_TURRET_BASE, K_TURRET_HEAD,
 } from './Hardware';
+import { Carriers, PRESETS_REF } from './Carriers';
 import { frameFromDef, frameFromVisual, newFrame } from './MountPoints';
 import { MountSound } from './sound';
+import type { FleetVehicleHandle } from '../fleet/types';
 import type { FrontHw, HoodHw, IMounts, MountFrame, MountLoadout, MountPreset, MountSlot, RearHw, RoofHw } from './types';
 
 const _m = new THREE.Matrix4();
@@ -47,6 +49,7 @@ export const PRESETS: Record<MountPreset, MountLoadout> = {
   artillery: { ...EMPTY, roof: 'pod', armour: true },
   sentinel: { ...EMPTY, roof: 'turret', hood: 'guns', auto: true },
 };
+Object.assign(PRESETS_REF, PRESETS);
 /** The weapon a preset selects first. */
 const PRESET_FIRST: Record<MountPreset, string> = { interceptor: 'carHoming', wasteland: 'mineDropper', artillery: 'carSalvo', sentinel: 'minigun' };
 export const PRESET_INFO: Record<MountPreset, string> = {
@@ -97,6 +100,8 @@ export class Mounts implements FeatureSystem, IMounts {
   readonly name = 'mounts';
   readonly hw = new Hardware();
   readonly sound: MountSound;
+  /** Slice C: armed AI vehicles. */
+  readonly carriers: Carriers;
   private store: { readonly data: SavedMounts; update(fn: (d: SavedMounts) => void): void } | null = null;
   private cur: MountLoadout = { ...EMPTY };
   private key = 'car';
@@ -150,6 +155,7 @@ export class Mounts implements FeatureSystem, IMounts {
 
   constructor(readonly ctx: GameContext) {
     this.sound = new MountSound(ctx);
+    this.carriers = new Carriers(ctx, this.hw, this.sound);
     this.attachWeapons();
   }
 
@@ -243,6 +249,7 @@ export class Mounts implements FeatureSystem, IMounts {
     this.offs.push(
       ctx.events.on('weaponFired', (e) => this.onFired(e.host, e.mount)),
       ctx.events.on('contact', (e) => {
+        if (this.carriers.count && this.carriers.onContact(e.h1, e.h2)) return;
         if (this.ploughCol < 0 && !this.cur.hubs && this.cur.front !== 'spikes') return;
         if (e.h1 === this.ploughCol) this.onPlough(e.h2);
         else if (e.h2 === this.ploughCol) this.onPlough(e.h1);
@@ -265,6 +272,7 @@ export class Mounts implements FeatureSystem, IMounts {
     this.releaseAim();
     this.setHostMounts(false, false, false);
     this.removePlough();
+    this.carriers.dispose();
     this.hw.dispose();
   }
 
@@ -345,6 +353,18 @@ export class Mounts implements FeatureSystem, IMounts {
 
   mountsFor(): MountFrame | null {
     return this.hasFrame ? this.frame : null;
+  }
+
+  equip(handle: FleetVehicleHandle | number, preset: MountPreset | 'none', o?: { chase?: boolean }): boolean {
+    return this.carriers.equip(handle, preset, o);
+  }
+
+  chase(preset: MountPreset | 'mixed', n: number, defId?: string): number {
+    return this.carriers.spawnChase(preset, n, defId);
+  }
+
+  get armedAi(): number {
+    return this.carriers.count;
   }
 
   /** Put a loadout on the driven vehicle (bolt-on animation for what is new, sparks for what comes off). */
@@ -466,22 +486,27 @@ export class Mounts implements FeatureSystem, IMounts {
 
   // ─────────────────────────────── per frame ───────────────────────────────
   update(dt: number): void {
+    const hw = this.hw;
+    hw.begin();
+    this.carriers.update(dt);
+    this.updatePlayer(dt);
+    hw.end();
+  }
+
+  private updatePlayer(dt: number): void {
     const v = this.ctx.vehicle;
     const vis = v.active && v.visual && v.object ? v.visual : null;
     if (vis !== this.vis) this.attach(vis);
     const hw = this.hw;
-    hw.begin();
     if (!vis || !this.hasFrame || !v.object) {
       this.setHostMounts(false, false, false);
       hw.armour.visible = false;
-      hw.end();
       return;
     }
     if (v.state.exploded) {
       if (!this.blown) this.blowOff();
       this.setHostMounts(false, false, false);
       hw.armour.visible = false;
-      hw.end();
       return;
     }
     if (this.blown) {
@@ -514,7 +539,6 @@ export class Mounts implements FeatureSystem, IMounts {
     root.updateMatrix();
     _R.copy(root.matrix);
     this.render(_R, vis);
-    hw.end();
     this.setHostMounts(L.hood === 'guns' || L.roof === 'turret', L.roof === 'turret', wantDrop);
   }
 
@@ -1091,6 +1115,7 @@ export class Mounts implements FeatureSystem, IMounts {
       instances: this.hw.counts(),
       draws: this.hw.draws,
       stats: { ...this.stats },
+      ai: this.carriers.info(),
     };
   }
 }

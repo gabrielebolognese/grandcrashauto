@@ -25,6 +25,22 @@ export function mountCommand(ctx: GameContext, m: Mounts, args: string[]): strin
     return `${describe(m)}\nslots: roof ${ROOF_HW.join('|')} · hood ${HOOD_HW.join('|')} · rear ${REAR_HW.join('|')} · front ${FRONT_HW.join('|')} · hubs on|off · armour on|off · auto on|off\npresets: ${presets}`;
   }
   if (a === 'stats' || a === 'state') return JSON.stringify(m.info());
+  // slice C: armed AI vehicles
+  if (a === 'ai' || a === 'chase' || a === 'chasers') {
+    const words = args.slice(1).map((x) => x.toLowerCase());
+    if (a === 'ai' && (words[0] === 'clear' || words[0] === 'none' || words[0] === 'off')) return `${m.carriers.clear()} AI vehicles disarmed`;
+    const preset = (words.find((x) => (MOUNT_PRESETS as readonly string[]).includes(x) || x === 'mixed') ?? 'mixed') as MountPreset | 'mixed';
+    const nw = words.find((x) => /^x?\d+$/.test(x));
+    const n = Math.max(1, Math.min(10, nw ? parseInt(nw.replace('x', ''), 10) : 3));
+    if (a === 'ai') {
+      const chase = words.includes('chase');
+      const k = m.carriers.armNearby(preset, n, chase);
+      return k ? `${k} nearby vehicles armed (${preset})${chase ? ', hunting you' : ''}` : 'error: no fleet vehicle within 160 m (fleet spawn sedan x3 ahead 40 first)';
+    }
+    const def = words.find((x) => x !== preset && !/^x?\d+$/.test(x) && x !== 'mixed');
+    const k = m.carriers.spawnChase(preset, n, def);
+    return k ? `${k} armed chasers (${preset}) spawned behind you: drive!` : 'error: no chasers spawned (fleet not ready?)';
+  }
   if (a === 'clear' || a === 'off' || a === 'none') {
     m.clear();
     return `mounts cleared · ${describe(m)}`;
@@ -39,7 +55,7 @@ export function mountCommand(ctx: GameContext, m: Mounts, args: string[]): strin
   // mount set <slot> <value> · mount <slot> <value>
   const slot = (a === 'set' ? args[1] : a)?.toLowerCase() as MountSlot | undefined;
   const value = (a === 'set' ? args[2] : args[1]) ?? 'on';
-  if (!slot || !SLOTS.includes(slot)) return `error: mount list | preset <${MOUNT_PRESETS.join('|')}> | set <${SLOTS.join('|')}> <hardware> | clear | stats`;
+  if (!slot || !SLOTS.includes(slot)) return `error: mount list | preset <${MOUNT_PRESETS.join('|')}> | set <${SLOTS.join('|')}> <hardware> | ai <preset|mixed|clear> [n] [chase] | chase [preset|mixed] [n] [def] | clear | stats`;
   if (!m.set(slot, value)) return `error: mount set ${slot} ${slot === 'roof' ? ROOF_HW.join('|') : slot === 'hood' ? HOOD_HW.join('|') : slot === 'rear' ? REAR_HW.join('|') : slot === 'front' ? FRONT_HW.join('|') : 'on|off'}`;
   return `${describe(m)} · weapons: ${(m.info().weapons as string[]).join(', ') || 'passive'}`;
 }

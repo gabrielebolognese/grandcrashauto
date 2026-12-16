@@ -177,6 +177,33 @@ export function hoodBarrelGeo(): THREE.BufferGeometry {
   ]);
 }
 
+// ─────────────────────────────── roof missile pod (AI carriers; the player's is X02's rack) ───────────────────────────────
+/** Tube mouths of the 2 × 4 pod (x, y, z) in the pod frame: origin on the roof surface centre. */
+export const POD_TUBES: readonly [number, number, number][] = (() => {
+  const out: [number, number, number][] = [];
+  for (const y of [0.3, 0.12]) for (const x of [-0.27, -0.09, 0.09, 0.27]) out.push([x, y, 0.56]);
+  return out;
+})();
+export function podGeo(): THREE.BufferGeometry {
+  const parts = [
+    // pedestal + launcher box (painted), dark face plate, hazard band
+    part(box(0.5, 0.06, 0.7), DARK, 0, 0.03, 0),
+    part(box(0.82, 0.4, 1.06), PAINT, 0, 0.21, 0.02, 0, 0, 0, 1),
+    part(box(0.84, 0.03, 1.08), INK, 0, 0.42, 0.02),
+    part(box(0.8, 0.38, 0.03), INK, 0, 0.21, 0.55),
+    part(box(0.006, 0.08, 0.9), CORAL, 0.413, 0.32, 0.02),
+    part(box(0.006, 0.08, 0.9), CORAL, -0.413, 0.32, 0.02),
+    part(box(0.006, 0.04, 0.9), BUTTER, 0.413, 0.26, 0.02),
+    part(box(0.006, 0.04, 0.9), BUTTER, -0.413, 0.26, 0.02),
+    part(box(0.12, 0.12, 0.3), GUN, 0, 0.47, -0.3),
+  ];
+  for (const [x, y, z] of POD_TUBES) {
+    parts.push(part(tubeZ(0.07, 0.07, 0.05, 10), STEEL, x, y, z));
+    parts.push(part(new THREE.ConeGeometry(0.05, 0.1, 8).rotateX(H), CORAL, x, y, z - 0.01));
+  }
+  return merged(parts);
+}
+
 // ─────────────────────────────── rear mine dropper ───────────────────────────────
 /** Hatch hinge and the chute exit in the dropper frame (origin = rear bumper top centre at the rear face). */
 export const DROP_HINGE: readonly [number, number, number] = [0, -0.2, -0.29];

@@ -65,6 +65,33 @@ export const MCFG = defineFeatureConfig('mounts', {
     /** Front spikes impale props: they ride the bar this long (s). */
     impaleS: 2,
   },
+  ai: {
+    /** Armed AI vehicles (mounts.equip / `mount ai` / `mount chase`): at most this many carry hardware. */
+    max: 10,
+    /** They engage the player within these ranges (m): guns, pod, mines (target behind them). */
+    gunRange: 110,
+    podRange: 220,
+    mineRange: 45,
+    /** Gun bursts: on / off seconds, fire rate × rateK of the weapon's own, aim error (m at the target). */
+    burstOn: 1.3,
+    burstOff: 1.6,
+    rateK: 0.45,
+    spread: 1.6,
+    /** Seconds between homing missiles (+ up to podJitter random), between mines. */
+    podEvery: 5.5,
+    podJitter: 3,
+    mineEvery: 0.7,
+    /** Chase: speed over yours far away / near (m/s), cap, give up beyond leash m. */
+    chaseBoost: 14,
+    chaseNear: 4,
+    chaseMax: 50,
+    leash: 700,
+    /** Chasers spawn this far behind you (m) and this far apart. */
+    spawnBack: 55,
+    spawnGap: 14,
+    /** Hardware is drawn within this many m of the camera. */
+    drawDist: 450,
+  },
   armour: {
     /** Glass ignores hits below this many dp; extra mass (kg); hp multiplier (zone damage ÷ hpK). */
     glassMin: 80,

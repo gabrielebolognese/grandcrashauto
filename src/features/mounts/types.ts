@@ -74,6 +74,15 @@ export interface IMounts {
   clear(): void;
   /** Mount points of the driven vehicle (null = nothing driven). */
   mountsFor(): MountFrame | null;
+  /**
+   * Arm an AI fleet vehicle (a FleetVehicleHandle or its id) with a preset ('none' = take it off). It fires at the
+   * player from the visible hardware; `chase` = it also hunts you down (R06 police, chaos chases).
+   */
+  equip(handle: unknown, preset: MountPreset | 'none', o?: { chase?: boolean }): boolean;
+  /** Spawn n armed chasers behind the player ('mixed' = one of each preset); returns how many. */
+  chase(preset: MountPreset | 'mixed', n: number, defId?: string): number;
+  /** Armed AI vehicles alive. */
+  readonly armedAi: number;
 }
 
 declare module '../../game/features' {
