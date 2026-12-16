@@ -306,7 +306,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     draws, D01 sphere targets 1 HP, pop on fly-through / hits; clear mornings 05:30–08:30 while farmland weight > 0.4).
     Commands farmland, balloons, silos [go|blast], bales; findTarget wrap 'silo' / 'windmill'; Codex B02; fragment B02.md.
 
+- **B03 Temperate forest & hills** (2026-12-16): def `defs/b03-forest.ts` (rule cascade, non-temperate scatter).
+  - Land: `temperateHeightWith(g, 0.6, 1.2, 560, 90)` (≤ 650 m), rivers ×1.6, lakes ×1.3. Pure fields exported from the
+    def (`forestCanopy / forestConifer / forestBirch / forestAutumn`), memoized per candidate in the masks; shade =
+    meadow → loam/moss/needles/autumn litter, river stones, heath, rock, camp yards.
+  - Models: legacy `pine` (scaled ×1.45–2.3 spires), NEW builders `oak` / `birch` (LOD0 partsGeometry ~200 / 150 tris,
+    LOD1/2 Geo-built 28 / 8 tris), `fern` (48 tris, `lowRadius: 0` = none on low), recipe `log` (solid → structures
+    batch, shatter, box collider), legacy bush / rock (mossy tints), cluster `lakeCabin` (legacy cabin; `g.lakeR`).
+  - Framework (add-only): `ModelRecipe.leafTint` (the scatter writes those instance colours NEGATED; the foliage shader
+    `addLeafTint` tints green-dominant vertices fully, bark only by min(1, luminance)), `ScatterRule.tintsLin` (raw
+    multipliers > 1), `ModelRecipe.lowRadius`, `GenSample.lakeR`, `terrain.fuelNear` (api.ts), Scatter `hitModelTrees`
+    (planes clip biome trees by the trunk test, crown = 0.22 H; the sphere pass skips them), `env.setParticleOverride`
+    (api.ts), dawn mist × the camera biome's `fog.ground`.
+  - Sites: `gen/forestSites.ts` (PURE, no imports but noise: the def imports it while the registry initialises):
+    lookouts (2.5 km cells, hill-climbed tops), camps (4 km cells, 5–15° yard, fall ≥ 9 m, road score), `forestClear`
+    (scatter masks), `campYard` (shade), `peek*` (main thread computes ≤ 1 new cell per frame). The terrain queries
+    come from `gen/forestSitesSampler.ts installForestSites()` (gen/scatter.ts calls it at import; the live module too);
+    `resetForestSites` runs from resetHeightCaches.
+  - Live module `src/features/biome-forest/` (feature `forest`, postVehicle): `camps.ts` (merged mesh per camp within
+    1.8 km, skidway 14 m × 66 m of rails on trestles, sheds, crane, fixed body + D01 targets within 600 m; `release()`
+    = TIMBER SLIDE), `logs.ts` (static InstancedMesh: piles + frozen logs ≤ 240 with capsules on ONE fixed body;
+    live InstancedMesh + ≤ 60 pooled capsule bodies, freeze ≤ 22 s), `lookouts.ts` (stump + top InstancedMeshes,
+    hinge topple, D01 + leg colliders within 500 m, `heat()` from the fire), `fire.ts` (TODO(D05) stand-in installed
+    as `ctx.fire` when absent: seeds ≤ 20/36/48, merge 14 m, spread downwind onto `fuelNear`, charTrees/blastTrees,
+    fx.fuelFire ground fires (pooled lights), ONE additive instanced crown-flame draw, embers override after dusk,
+    stacked-smoke column TODO(F10)). Commands `timber [now|list]` (alias logs), `lookouts [go|fell]`, `forest [fire]`;
+    places `forest.lookout.<i_j>` / `forest.camp.<i_j>`; Codex B03; fragment B03.md.
+
 ## Gotchas
+- B03: the forest def's masks call `forestClear` → `sampleTerrain` inside a scatter mask (memoized per 2.5/4 km cell).
+  Safe because ruleCandidate consumes INFO before the masks and height.ts' scratch is per call; never call it from a
+  def's `height()`. A leafTint model needs green-dominant leaves and r ≥ g bark (the shader's test).
+- B03: `ctx.fire` is ours until D05 lands (fire.ts installs only when absent and removes itself on dispose).
 - W04-b: D03 settles every landed piece on its OWN box: keep the top segment's box near the trunk's thickness (a fat
   crown box props its piece up → a step at the joint). D03 drops (instead of toppling) a block whose AABB width × 1.2
   exceeds its height: keep falling boxes slim. Each run draws the whole model's vertices (clipped by fragments).
@@ -395,6 +426,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- B03: D05 (T6) replaces fire.ts's `ctx.fire` (then drop the stand-in or keep its crown flames as a look); F10 (T8)
+  owns the smoke column (`fx.plume`, TODO(F10) in fire.ts); W05 landmarks (Old Giant, viaduct, radio mast, timber
+  dam) are def data only; R02 reads `road` (yellow centre line, gravel logging roads, timber bridges); C05 reads
+  `fauna` (deer); V03 parked log truck at the camps not done; F16 god rays / W07 valley fog only via dawn mist.
 - B02 follow-ups: W05 landmarks (grain elevator 60 m = S07 chain site, water tower, stone windmill, radio mast,
   Hanging Oak) are data in the def only; S03 big farms / S05 villages / R02 country roads read `structures` / `road`;
   C05 reads `fauna` (cows, sheep). Quality: orchards are rank-thinned (not "none beyond 300 m" on low), sails spin at

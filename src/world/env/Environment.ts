@@ -961,10 +961,12 @@ export class Environment implements IEnvironment {
     // Dawn mist (calm mornings): thicker, paler haze for a couple of hours after sunrise.
     const hrs = this.clock.hours;
     const dawn = THREE.MathUtils.smoothstep(hrs, 4.6, 5.8) * (1 - THREE.MathUtils.smoothstep(hrs, 7.2, 8.8)) * (1 - Math.min(1, ws.rain + ws.storm)) * (1 - THREE.MathUtils.smoothstep(camH, 150, 600));
-    far *= 1 - 0.5 * dawn;
+    // B03: a biome's `fog.ground` (forest 0.6, farmland 0.3) thickens the morning mist in its valleys
+    const gfog = Math.max(0, Math.min(1, (this.bDef?.fog?.ground ?? 0) * this.bWeight));
+    far *= 1 - (0.5 + 0.35 * gfog) * dawn;
     far *= this.bFar; // W03: the camera biome's view distance (thick jungle air, crystal-clear salt flats)
     far *= this.override.fogFarMul; // W07: the sky presets' air (storm ×0.5 … aurora ×1.3)
-    if (dawn > 0.001) this.fog.color.lerp(this.c2.setRGB(0.86, 0.8, 0.84).multiplyScalar(0.25 + 0.75 * (1 - this.nightFactor)), 0.35 * dawn);
+    if (dawn > 0.001) this.fog.color.lerp(this.c2.setRGB(0.86, 0.8, 0.84).multiplyScalar(0.25 + 0.75 * (1 - this.nightFactor)), (0.35 + 0.25 * gfog) * dawn);
     this.dawnMist = dawn;
     // Weather: overcast/rain thicken the haze, fog → ~80 m.
     far *= 1 - 0.45 * THREE.MathUtils.smoothstep(ws.cloudCover, 0.5, 1) - 0.2 * (ws.rain + ws.snow);

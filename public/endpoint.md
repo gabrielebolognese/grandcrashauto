@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 330 · 2026-12-16
+Endpoint version: 331 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4507,6 +4507,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v331 · 2026-12-16:** Calm mornings now fill the forest valleys with a thicker pale mist; the crown-fire flames got a more robust shader. Try: time 06:30; weather clear; biome go forest.
 
 - **v330 · 2026-12-16:** Teleport → 🚜 always lists the farm by the city (farm-g), and farms go <id> / teleport farm-<id> now reach any farm, even far away.
 

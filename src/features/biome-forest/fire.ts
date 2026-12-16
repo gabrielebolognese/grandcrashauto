@@ -77,7 +77,7 @@ void main() {
   float wob = 0.22 * sin(y * 8.5 - uTime * 7.5 + vSeed * 13.0) + 0.1 * sin(y * 19.0 - uTime * 13.0 + vSeed * 3.0);
   float width = (1.0 - y) * (0.5 + 0.5 * sqrt(max(0.0, 1.0 - y))) + 0.04;
   float d = abs(x + wob * y) / max(width, 1e-3);
-  float a = smoothstep(1.0, 0.45, d) * smoothstep(0.0, 0.1, y) * smoothstep(1.0, 0.7, y);
+  float a = (1.0 - smoothstep(0.45, 1.0, d)) * smoothstep(0.0, 0.1, y) * (1.0 - smoothstep(0.7, 1.0, y));
   vec3 core = vec3(1.0, 0.9, 0.55);
   vec3 mid = vec3(1.0, 0.42, 0.07);
   vec3 tip = vec3(0.55, 0.07, 0.02);
