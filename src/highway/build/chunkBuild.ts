@@ -12,6 +12,7 @@ import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
 import { PIER_TAG, bridgePlanOf, chunkHasPieces, type BridgePlan } from '../net/bridgePlan';
 import { len2, len3 } from '../../core/math';
+import { townWindowForRoute } from '../../features/towns/gen';
 
 /**
  * Builds one streamed highway chunk (samples i0..i1 of an edge route): flat-shaded vertex-coloured geometry for the
@@ -1790,10 +1791,12 @@ export class ChunkBuilder {
   private guardPosts(): void {
     const r = this.r, g = this.out.main;
     const step = Math.max(1, Math.round(24 / r.ds));
+    const town = townWindowForRoute(r); // S05: no guard posts / chevrons on a main street (sidewalks, parked cars)
     for (let i = this.i0; i < this.i1; i++) {
       if (i % step !== 0 || r.kind[i] !== K_ROAD) continue;
       const s = this.sOf(i);
       if (s < r.trimA + 6 || s > r.L - r.trimB - 6) continue;
+      if (town && s > town[0] - 24 && s < town[1] + 24) continue;
       const fx = r.tx[i], fz = r.tz[i];
       for (const side of [1, -1]) {
         if (this.laybyAt(s, side)) continue;

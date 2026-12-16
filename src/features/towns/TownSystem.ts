@@ -1,0 +1,631 @@
+import * as THREE from 'three';
+import type RAPIER_T from '@dimforge/rapier3d-compat';
+import { G, RAPIER, groups } from '../../core/Physics';
+import { reportError } from '../../core/debugOverlay';
+import type { TaskHandle } from '../../core/Tasks';
+import { len2 } from '../../core/math';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import { peekRoute, routeGen, storeRoute, type EdgeRoute } from '../../highway/net/route';
+import { countryCellKeys } from '../../highway/net/country';
+import { parseIJ } from '../../highway/net/lattice';
+import { earthHidden } from '../../world/flat';
+import { warmMaterials } from '../../core/warm';
+import { PooledBuildingRenderer, type PooledBox, type PooledRoof } from '../../world/render/PooledBuildings';
+import type { LotSpec } from '../citydamage/types';
+import { TOWNS } from './config';
+import { layoutTown, rememberTown, townCellJob, type TownLayout, type TownSite } from './gen';
+import { TownGround, TownKit, TownLabels } from './render';
+import { TownTower } from './Tower';
+import { TownCars } from './Cars';
+
+/**
+ * S05 · Towns system (feature `towns`, slot postVehicle): streams the towns and villages along the country roads around
+ * the focus. ALL heavy work runs in ONE ctx.tasks job (owner 'towns', 1.6 ms per frame, 6 ms behind a fade): the
+ * lattice scan (one country cell per step), routing a town's road when the highway streamer hasn't yet (sliced), the
+ * layout (pure, ~1–2 ms), the build (renderers, D02 lots, S07 gas station, people). update() only plans (distances,
+ * physics on / off, drops) and runs the live parts (water towers, parked cars, the flood).
+ */
+
+const JUMP = 1500;
+const _q = new THREE.Quaternion();
+const _up = new THREE.Vector3(0, 1, 0);
+let LOT_BASE = 7_000_000;
+
+export class Town {
+  readonly key: string;
+  dist = 0;
+  lotBase = 0;
+  /** Kit instance ids parallel to L.kit (−1 = not added). */
+  kitIds: number[] = [];
+  cols: (RAPIER_T.Collider | null)[] = [];
+  extraCols: RAPIER_T.Collider[] = [];
+  physics = false;
+  shown = true;
+  gasKey: string | null = null;
+  ambientIds: number[] = [];
+  d02Off: (() => void) | null = null;
+  tower: TownTower | null = null;
+  /** Lots drawn (low quality caps a town's buildings). */
+  drawn: Uint8Array;
+  readonly stats = { lots: 0, hiddenLots: 0, cars: 0 };
+
+  constructor(readonly site: TownSite, readonly L: TownLayout) {
+    this.key = site.key;
+    this.drawn = new Uint8Array(L.lots.length);
+  }
+}
+
+export class TownSystem implements FeatureSystem {
+  readonly name = 'towns';
+  readonly pool = new PooledBuildingRenderer({ boxes: 1024, roofs: 512, tanks: 8 });
+  readonly kit: TownKit;
+  readonly labels: TownLabels;
+  readonly ground: TownGround;
+  readonly cars: TownCars;
+  readonly towns = new Map<string, Town>();
+  /** Every town site the scan has seen (ABSOLUTE), for places / commands / the map. */
+  readonly known = new Map<string, TownSite>();
+  readonly stats = { loaded: 0, physics: 0, colliders: 0, cells: 0, scanned: 0, builds: 0, drops: 0, routed: 0, maxSliceMs: 0, noFit: 0, buildings: 0, kit: 0, labels: 0, floods: 0, towersDown: 0 };
+  private list: Town[] = [];
+  private task: TaskHandle | null = null;
+  private scanT = 0;
+  private scanX = NaN;
+  private scanZ = NaN;
+  private cells: { i: number; j: number; d: number }[] = [];
+  private cellK = 0;
+  private job: Generator<void, TownSite[], void> | null = null;
+  private pending: TownSite[] = [];
+  /** Sites whose route we wait for (key → seconds waited). */
+  private waitRoute = new Map<string, number>();
+  private routeJob: { key: string; it: Generator<void, EdgeRoute | null> } | null = null;
+  /** Sites that have no fit (no layout): never retried this session. */
+  private noFit = new Set<string>();
+  private offs: (() => void)[] = [];
+  private hidden = false;
+  private readonly f = { x: 0, z: 0 };
+  private readonly tmpV = new THREE.Vector3();
+
+  constructor(readonly ctx: GameContext) {
+    this.kit = new TownKit(ctx);
+    this.labels = new TownLabels(ctx);
+    this.ground = new TownGround(ctx);
+    this.cars = new TownCars(ctx);
+  }
+
+  init(): void {
+    const ctx = this.ctx;
+    this.pool.group.userData.perfOwner = 'towns';
+    ctx.engine.scene.add(this.pool.group);
+    this.kit.init();
+    this.labels.init();
+    this.ground.init();
+    this.cars.init();
+    // Z02: every program a town needs exists before the first one loads (the facade / roof ones are the city's)
+    const warm: Parameters<typeof warmMaterials>[1] = [
+      { material: this.pool.facade, instanced: 'color', shadow: true, geometry: this.pool.boxMesh.geometry },
+      { material: this.pool.roofMat, instanced: 'color', shadow: true, geometry: this.pool.roofMesh.geometry },
+    ];
+    if (this.labels.material && this.labels.mesh) warm.push({ material: this.labels.material, instanced: 'color', geometry: this.labels.mesh.geometry });
+    try {
+      warmMaterials(ctx, warm);
+    } catch (err) {
+      reportError('[towns] warm-up failed', err);
+    }
+    this.offs.push(
+      ctx.events.on('qualityChanged', () => this.poke()),
+      ctx.events.on('carReset', () => this.cars.onReset()),
+    );
+  }
+
+  /** Rescan now (teleports, quality, seed). */
+  poke(): void {
+    this.scanT = 0;
+  }
+
+  focusAbs(out = this.f): { x: number; z: number } {
+    const p = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+    out.x = p.x + this.ctx.origin.offset.x;
+    out.z = p.z + this.ctx.origin.offset.z;
+    return out;
+  }
+
+  viewDistance(): number {
+    const v = TOWNS.view;
+    const q = this.ctx.quality.level;
+    const base = q === 'low' ? v.low : q === 'high' ? v.high : v.medium;
+    const far = this.ctx.engine.camera.far;
+    return Math.max(900, Math.min(base, far > 100 ? far * 0.55 : base));
+  }
+
+  // ─────────────────────────────── per frame ───────────────────────────────
+  update(dt: number): void {
+    const ctx = this.ctx;
+    // G07 flat worlds: nothing stands in the void
+    const susp = earthHidden(ctx);
+    if (susp !== this.hidden) {
+      this.hidden = susp;
+      if (susp) this.clear();
+      this.poke();
+    }
+    const o = ctx.origin.offset;
+    this.kit.update();
+    this.pool.update(o.x, o.z);
+    this.labels.update(o.x, o.z);
+    this.ground.update(o.x, o.z);
+    if (this.hidden) return;
+    const f = this.focusAbs();
+    this.scanT -= dt;
+    if (this.scanT <= 0 || !(Math.abs(f.x - this.scanX) < JUMP && Math.abs(f.z - this.scanZ) < JUMP)) {
+      this.scanT = 0.6;
+      this.plan(f.x, f.z);
+    }
+    for (const [k, t] of this.waitRoute) this.waitRoute.set(k, t + ctx.engine.realDt);
+    for (let k = 0; k < this.list.length; k++) this.list[k].tower?.update(dt);
+    this.cars.update(dt);
+    if (this.job || this.pending.length || this.cellK < this.cells.length || this.routeJob) this.ensureTask();
+  }
+
+  /** Distances, physics switches, drops, ambient people, and the cell list for the sliced scan. */
+  private plan(fx: number, fz: number): void {
+    const view = this.viewDistance();
+    const low = this.ctx.quality.level === 'low';
+    const moved = !(Math.abs(fx - this.scanX) < 250 && Math.abs(fz - this.scanZ) < 250);
+    for (let k = this.list.length - 1; k >= 0; k--) {
+      const t = this.list[k];
+      const d = Math.max(0, len2(t.L.cx - fx, t.L.cz - fz) - t.L.radius * 0.5);
+      t.dist = d;
+      const lim = low && t.site.size === 'village' ? Math.min(view, TOWNS.lowVillages) : low ? view * 0.8 : view;
+      if (d > lim * 1.3) {
+        this.drop(t);
+        continue;
+      }
+      const ph = TOWNS.physics;
+      if (d < ph) this.setPhysics(t, true);
+      else if (d > ph + 60) this.setPhysics(t, false);
+      const amb = low ? 300 : TOWNS.ambient;
+      this.setAmbient(t, d < amb);
+      this.cars.setNear(t, d < 260);
+    }
+    // pending builds: drop the ones out of range
+    for (let k = this.pending.length - 1; k >= 0; k--) {
+      const s = this.pending[k];
+      if (len2(s.ax - fx, s.az - fz) > view * 1.15 || this.towns.has(s.key)) this.pending.splice(k, 1);
+    }
+    if (moved || this.cellK >= this.cells.length) {
+      this.scanX = fx;
+      this.scanZ = fz;
+      this.collectCells(fx, fz);
+    }
+    // known sites in range become pending (incl. ones found by a search)
+    for (const s of this.known.values()) this.consider(s, fx, fz, view);
+    this.countStats();
+  }
+
+  private collectCells(fx: number, fz: number): void {
+    const R = TOWNS.scan;
+    this.cells.length = 0;
+    for (const key of countryCellKeys(fx - R, fz - R, fx + R, fz + R)) {
+      const p = parseIJ(key.slice(1));
+      if (!p) continue;
+      const C = 1600;
+      const d = len2((p[0] + 0.5) * C - fx, (p[1] + 0.5) * C - fz);
+      if (d > R + 1200) continue;
+      this.cells.push({ i: p[0], j: p[1], d });
+    }
+    this.cells.sort((a, b) => a.d - b.d);
+    this.cellK = 0;
+    this.job = null;
+    this.stats.cells = this.cells.length;
+  }
+
+  private consider(s: TownSite, fx: number, fz: number, view: number): void {
+    if (!this.known.has(s.key)) {
+      this.known.set(s.key, s);
+      rememberTown(s);
+      if (this.known.size > 600) {
+        const arr = [...this.known.values()].sort((a, b) => len2(a.ax - fx, a.az - fz) - len2(b.ax - fx, b.az - fz));
+        this.known.clear();
+        for (const x of arr.slice(0, 400)) this.known.set(x.key, x);
+      }
+    }
+    if (this.towns.has(s.key) || this.noFit.has(s.key) || this.pending.includes(s)) return;
+    const low = this.ctx.quality.level === 'low';
+    const lim = low && s.size === 'village' ? Math.min(view, TOWNS.lowVillages) : low ? view * 0.8 : view;
+    if (len2(s.ax - fx, s.az - fz) < lim) this.pending.push(s);
+  }
+
+  private ensureTask(): void {
+    if (this.task && !this.task.done && !this.task.cancelled) return;
+    this.task = this.ctx.tasks.enqueue('towns', this.step);
+  }
+
+  /** The ctx.tasks slice: builds first (nearest), then the lattice scan, within the budget. True = nothing left. */
+  private readonly step = (): boolean => {
+    if (this.hidden) return true;
+    const covered = this.ctx.tasks.covered();
+    const budget = Math.max(0.4, covered ? TOWNS.budgetFadeMs : TOWNS.budgetMs);
+    const t0 = performance.now();
+    const end = t0 + budget;
+    const f = this.focusAbs();
+    try {
+      // a road we route ourselves (the highway streamer didn't get to it)
+      if (this.routeJob) {
+        while (performance.now() < end) {
+          const r = this.routeJob.it.next();
+          if (r.done) {
+            storeRoute(this.routeJob.key, r.value);
+            this.stats.routed++;
+            this.routeJob = null;
+            break;
+          }
+        }
+      }
+      // builds: nearest first, one per pass unless covered
+      while (this.pending.length && performance.now() < end) {
+        let bi = 0, bd = Infinity;
+        for (let k = 0; k < this.pending.length; k++) {
+          const s = this.pending[k];
+          const d = (s.ax - f.x) ** 2 + (s.az - f.z) ** 2;
+          if (d < bd) {
+            bd = d;
+            bi = k;
+          }
+        }
+        const s = this.pending[bi];
+        const r = peekRoute(s.edge);
+        if (r === undefined) {
+          // wait for Highways; past routeWait route it ourselves (one at a time)
+          const w = this.waitRoute.get(s.key) ?? 0;
+          if (!this.waitRoute.has(s.key)) this.waitRoute.set(s.key, 0);
+          if (w > TOWNS.routeWait && !this.routeJob) this.routeJob = { key: s.edge, it: routeGen(s.edge) };
+          // try another pending town meanwhile (rotate)
+          this.pending.splice(bi, 1);
+          this.pending.push(s);
+          if (this.pending.every((p) => peekRoute(p.edge) === undefined)) break;
+          continue;
+        }
+        this.pending.splice(bi, 1);
+        this.waitRoute.delete(s.key);
+        if (!r) {
+          this.noFit.add(s.key);
+          continue;
+        }
+        if (!this.towns.has(s.key)) this.build(s, r);
+        if (!covered) break;
+      }
+      // the lattice scan, nearest cell first
+      while (this.cellK < this.cells.length && performance.now() < end) {
+        const c = this.cells[this.cellK];
+        if (!this.job) this.job = townCellJob(c.i, c.j);
+        const r = this.job.next();
+        if (r.done) {
+          this.job = null;
+          this.stats.scanned++;
+          const view = this.viewDistance();
+          for (const s of r.value) this.consider(s, f.x, f.z, view);
+          this.cellK++;
+        }
+      }
+    } catch (err) {
+      reportError('[towns] scan / build failed', err);
+      this.job = null;
+      this.routeJob = null;
+      this.cellK++;
+    }
+    const ms = performance.now() - t0;
+    this.stats.maxSliceMs = Math.max(this.stats.maxSliceMs * 0.995, ms);
+    return !(this.job || this.pending.length || this.cellK < this.cells.length || this.routeJob);
+  };
+
+  // ─────────────────────────────── build / drop ───────────────────────────────
+  private build(s: TownSite, r: EdgeRoute): void {
+    const ctx = this.ctx;
+    let L: TownLayout | null = null;
+    try {
+      L = layoutTown(s, r);
+    } catch (err) {
+      reportError(`[towns] layout ${s.key} failed`, err);
+    }
+    if (!L) {
+      this.noFit.add(s.key);
+      this.stats.noFit++;
+      return;
+    }
+    const t = new Town(s, L);
+    t.lotBase = LOT_BASE;
+    LOT_BASE += L.lots.length + 4;
+    const o = ctx.origin.offset;
+    try {
+      // low quality: the 40 buildings nearest the centre
+      const low = ctx.quality.level === 'low';
+      const order = L.lots.map((_, i) => i);
+      if (low && order.length > TOWNS.lowMaxBuildings) {
+        order.sort((a, b) => len2(L.lots[a].box.x - L.square.x, L.lots[a].box.z - L.square.z) - len2(L.lots[b].box.x - L.square.x, L.lots[b].box.z - L.square.z));
+        order.length = TOWNS.lowMaxBuildings;
+      }
+      for (const i of order) t.drawn[i] = 1;
+      const boxes: PooledBox[] = [];
+      const roofs: PooledRoof[] = [];
+      L.lots.forEach((lot, i) => {
+        if (!t.drawn[i]) return;
+        const id = t.lotBase + i;
+        boxes.push({ ...lot.box, lot: id });
+        for (const e of lot.extra) boxes.push({ ...e, lot: id });
+        if (lot.roof) roofs.push({ ...lot.roof, lot: id });
+      });
+      this.pool.add(s.key, boxes, roofs);
+      // kit parts (the tower's are owned by its D03 structure)
+      t.kitIds = new Array(L.kit.length).fill(-1);
+      for (let k = 0; k < L.kit.length; k++) {
+        const p = L.kit[k];
+        if (p.lot >= 0 && !t.drawn[p.lot]) continue;
+        t.kitIds[k] = this.kit.add(p, o.x, o.z);
+      }
+      this.labels.add(s.key, L.labels.filter((l) => l.lot < 0 || t.drawn[l.lot]), t.lotBase);
+      this.ground.add(s.key, L.ground);
+      // S07: the gas station is a chain site (canopy, pumps, buried tank: one hit and it walks)
+      const chain = ctx.features.chain;
+      if (chain && L.gas) {
+        try {
+          const gk = `${s.key}-gas`;
+          chain.addGasStation(gk, L.gas);
+          t.gasKey = gk;
+        } catch (err) {
+          reportError('[towns] gas station failed', err);
+        }
+      }
+      // D02: every building is a destructible lot (floor-by-floor fracture)
+      this.registerLots(t);
+      // the water tower (D03 topple → flood)
+      if (L.tower) t.tower = new TownTower(this, t);
+      this.towns.set(s.key, t);
+      this.list.push(t);
+      this.stats.builds++;
+      const f = this.focusAbs();
+      t.dist = Math.max(0, len2(L.cx - f.x, L.cz - f.z) - L.radius * 0.5);
+      if (t.dist < TOWNS.physics) this.setPhysics(t, true);
+      this.setAmbient(t, t.dist < (ctx.quality.level === 'low' ? 300 : TOWNS.ambient));
+      this.cars.add(t);
+      ctx.events.emit('towns.loaded', { key: s.key, name: s.name });
+    } catch (err) {
+      reportError(`[towns] build ${s.key} failed`, err);
+      this.towns.set(s.key, t);
+      this.list.push(t);
+      this.drop(t);
+      this.noFit.add(s.key);
+    }
+  }
+
+  private registerLots(t: Town): void {
+    const cd = this.ctx.cityDamage;
+    if (!cd) return;
+    const o = this.ctx.origin.offset;
+    const lots: LotSpec[] = [];
+    t.L.lots.forEach((lot, i) => {
+      if (!t.drawn[i]) return;
+      const b = lot.box;
+      lots.push({
+        id: t.lotBase + i, x: b.x - o.x, z: b.z - o.z, w: b.w, d: b.d, h: b.h, yaw: b.yaw, y: b.y,
+        sections: [{ cx: b.x - o.x, cz: b.z - o.z, y: b.y, w: b.w, h: b.h, d: b.d, yaw: b.yaw, style: b.style, color: b.color, accent: b.accent, seed: b.seed, floorH: b.floorH, baseOff: b.baseOff, groundH: b.groundH, lit: b.lit }],
+        roofs: lot.roof ? [{ cx: lot.roof.x - o.x, cz: lot.roof.z - o.z, y: lot.roof.y, w: lot.roof.w, d: lot.roof.d, h: lot.roof.h, yaw: lot.roof.yaw, color: lot.roof.color }] : undefined,
+        material: b.style === 1 ? 'glass' : lot.kind === 'house' && (t.L.style.id === 'alpine' || t.L.style.id === 'stilt') ? 'wood' : 'concrete',
+      });
+    });
+    try {
+      t.d02Off = cd.registerSet({
+        name: t.key,
+        lots,
+        hide: (id, hidden) => this.hideLot(t, id, hidden),
+        collider: (id) => t.cols[id - t.lotBase] ?? null,
+      });
+    } catch (err) {
+      reportError('[towns] D02 register failed', err);
+    }
+  }
+
+  /** D02 swaps a lot for its live fracture set (or brings it back): our instances, kit parts and labels follow. */
+  private hideLot(t: Town, id: number, hidden: boolean): void {
+    this.pool.setLotHidden(id, hidden);
+    this.labels.setLotHidden(id, hidden);
+    const li = id - t.lotBase;
+    for (let k = 0; k < t.L.kit.length; k++) if (t.L.kit[k].lot === li) this.kit.visible(t.kitIds[k], !hidden);
+    t.stats.hiddenLots += hidden ? 1 : -1;
+  }
+
+  setPhysics(t: Town, on: boolean): void {
+    if (on === t.physics) return;
+    const w = this.ctx.physics?.world;
+    if (!w) return;
+    if (!on) {
+      for (const c of t.cols) this.removeCollider(c);
+      for (const c of t.extraCols) this.removeCollider(c);
+      t.cols = [];
+      t.extraCols = [];
+      t.physics = false;
+      t.tower?.setPhysics(false);
+      return;
+    }
+    t.physics = true;
+    const o = this.ctx.origin.offset;
+    t.cols = new Array(t.L.lots.length).fill(null);
+    t.L.lots.forEach((lot, i) => {
+      if (!t.drawn[i]) return;
+      const b = lot.box;
+      _q.setFromAxisAngle(_up, b.yaw);
+      const desc = RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2)
+        .setTranslation(b.x - o.x, b.y + b.h / 2, b.z - o.z)
+        .setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w })
+        .setFriction(0.7)
+        .setCollisionGroups(groups(G.WORLD, G.ALL));
+      try {
+        const c = w.createCollider(desc);
+        this.ctx.physics.tag(c, { kind: 'building', material: 'concrete', id: t.lotBase + i });
+        t.cols[i] = c;
+      } catch (err) {
+        reportError('[towns] collider failed', err);
+      }
+    });
+    // solid little things: the fountain basin
+    for (const p of t.L.kit) {
+      if (p.shape !== 'cyl' || p.sx < 3 || p.sy > 1 || p.lot !== -1) continue;
+      const desc = RAPIER.ColliderDesc.cylinder(p.sy / 2, p.sx).setTranslation(p.x - o.x, p.y + p.sy / 2, p.z - o.z).setCollisionGroups(groups(G.WORLD, G.ALL));
+      try {
+        const c = w.createCollider(desc);
+        this.ctx.physics.tag(c, { kind: 'staticProp', material: 'concrete' });
+        t.extraCols.push(c);
+      } catch {
+        /* world gone */
+      }
+    }
+    // D02 lots whose building is already live / ruined keep their collider off
+    if (t.stats.hiddenLots > 0) for (let i = 0; i < t.cols.length; i++) if (this.pool.isLotHidden(t.lotBase + i)) t.cols[i]?.setEnabled(false);
+    t.tower?.setPhysics(true);
+  }
+
+  private removeCollider(c: RAPIER_T.Collider | null): void {
+    if (!c) return;
+    const w = this.ctx.physics?.world;
+    try {
+      if (w && w.colliders.contains(c.handle)) w.removeCollider(c, false);
+    } catch {
+      /* gone */
+    }
+  }
+
+  private setAmbient(t: Town, on: boolean): void {
+    const npcs = this.ctx.npcs;
+    if (on === t.ambientIds.length > 0) return;
+    if (!on) {
+      for (const id of t.ambientIds) npcs?.removeAmbientSpot?.(id);
+      t.ambientIds = [];
+      return;
+    }
+    if (!npcs?.addAmbientSpot) return;
+    const o = this.ctx.origin.offset;
+    for (const a of t.L.ambient) {
+      try {
+        const id = npcs.addAmbientSpot({
+          position: new THREE.Vector3(a.x - o.x, a.y, a.z - o.z),
+          radius: a.r,
+          count: a.count,
+          benches: a.benches.map((b) => ({ p: new THREE.Vector3(b.x - o.x, b.y, b.z - o.z), yaw: b.yaw })),
+        });
+        if (typeof id === 'number' && id >= 0) t.ambientIds.push(id);
+      } catch (err) {
+        reportError('[towns] ambient spot failed', err);
+      }
+    }
+    if (!t.ambientIds.length) t.ambientIds.push(-1); // nothing to add: remember we tried
+  }
+
+  drop(t: Town): void {
+    const ctx = this.ctx;
+    try {
+      t.tower?.dispose();
+      t.tower = null;
+      this.cars.remove(t);
+      this.setPhysics(t, false);
+      this.setAmbient(t, false);
+      t.d02Off?.();
+      t.d02Off = null;
+      for (let k = 0; k < t.kitIds.length; k++) if (t.kitIds[k] >= 0) this.kit.remove(t.kitIds[k], t.L.kit[k].shape);
+      t.kitIds = [];
+      for (let i = 0; i < t.L.lots.length; i++) {
+        this.pool.setLotHidden(t.lotBase + i, false);
+        this.labels.setLotHidden(t.lotBase + i, false);
+      }
+      this.pool.remove(t.key);
+      this.labels.remove(t.key);
+      this.labels.setTowerHidden(t.key, false);
+      this.ground.remove(t.key);
+      if (t.gasKey) ctx.features.chain?.removeGasStation(t.gasKey);
+      t.gasKey = null;
+    } catch (err) {
+      reportError('[towns] drop failed', err);
+    }
+    this.towns.delete(t.key);
+    const k = this.list.indexOf(t);
+    if (k >= 0) this.list.splice(k, 1);
+    this.stats.drops++;
+    ctx.events.emit('towns.unloaded', { key: t.key });
+  }
+
+  /** Dispose every town (flat worlds, feature dispose). */
+  clear(): void {
+    for (const t of [...this.list]) this.drop(t);
+    this.pending.length = 0;
+    this.job = null;
+    this.routeJob = null;
+  }
+
+  /** `towns reset`: rebuild one town (or every loaded one) from scratch: buildings, tower, gas station, cars. */
+  reset(t?: Town): number {
+    const list = t ? [t] : [...this.list];
+    for (const x of list) {
+      const s = x.site;
+      if (x.gasKey) {
+        const chain = this.ctx.features.chain;
+        const site = chain?.sites.get(x.gasKey);
+        if (site) chain?.restore(site);
+      }
+      this.drop(x);
+      this.noFit.delete(s.key);
+      const r = peekRoute(s.edge);
+      if (r) this.build(s, r);
+      else this.pending.push(s);
+    }
+    return list.length;
+  }
+
+  private countStats(): void {
+    let ph = 0, cols = 0, b = 0;
+    for (const t of this.list) {
+      if (t.physics) ph++;
+      for (const c of t.cols) if (c) cols++;
+      cols += t.extraCols.length;
+      b += t.L.lots.length;
+    }
+    this.stats.loaded = this.list.length;
+    this.stats.physics = ph;
+    this.stats.colliders = cols;
+    this.stats.buildings = b;
+    this.stats.kit = this.kit.count;
+  }
+
+  // ─────────────────────────────── API ───────────────────────────────
+  /** Loaded towns nearest first (with their distance to the focus). */
+  nearest(): Town[] {
+    const f = this.focusAbs();
+    for (const t of this.list) t.dist = Math.max(0, len2(t.L.cx - f.x, t.L.cz - f.z) - t.L.radius * 0.5);
+    return [...this.list].sort((a, b) => a.dist - b.dist);
+  }
+
+  /** Known sites nearest first. */
+  knownNearest(limit = 12): { site: TownSite; dist: number }[] {
+    const f = this.focusAbs();
+    const out: { site: TownSite; dist: number }[] = [];
+    for (const s of this.known.values()) out.push({ site: s, dist: len2(s.ax - f.x, s.az - f.z) });
+    out.sort((a, b) => a.dist - b.dist);
+    return out.slice(0, limit);
+  }
+
+  /** LOCAL position helper. */
+  local(ax: number, y: number, az: number, out = this.tmpV): THREE.Vector3 {
+    const o = this.ctx.origin.offset;
+    return out.set(ax - o.x, y, az - o.z);
+  }
+
+  dispose(): void {
+    for (const off of this.offs) off();
+    this.offs.length = 0;
+    this.ctx.tasks.cancel('towns');
+    this.task = null;
+    this.clear();
+    this.cars.dispose();
+    this.kit.dispose();
+    this.labels.dispose();
+    this.ground.dispose();
+    this.pool.dispose();
+  }
+}

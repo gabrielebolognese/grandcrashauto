@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 382 · 2026-12-16
+Endpoint version: 383 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3671,6 +3671,53 @@ Filmable scene — "Silo chain": `teleport farm-g; wait 2; fly hammerhead agl 12
 Filmable scene — "Harvest moon": `night; farms go air; wait 6; farms ignite`, film 20 s: lamp-lit silos, the
 grain-dust fireball, a column of embers 120 m into the night sky, then the wheat burning in a ring.
 
+### S05 · Towns & villages
+
+**Towns** — `towns` lists towns and villages (pastel, alpine, adobe, stilt, candy, neon, voxel styles); each is a place
+and a target; gas stations explode. Every country road leads somewhere: small towns and
+villages sit on the R01 country roads (the road itself is the main street), about one settlement per 2–4 km of road,
+never closer than 1.5 km to each other, in rings 0–3. A **village** is a 200–350 m main street with 8–20 houses and
+two landmarks; a **town** is a 500–900 m main street with 30–80 buildings, shops downtown, houses outward, 1–3 cross
+streets and a square. Names are unique within 30 km (`Ashford`, `Cedar Springs`, `Juniper Mesa`, `Lark Bayou`,
+`Pixel Blocks`…) and are painted on the water tower and on WELCOME TO boards at both ends of the main street.
+
+**Landmarks:** a **gas station** (canopy, 4 pumps, a buried tank, a snack shop: it is an S07 chain site: one hit and
+the forecourt goes up pump by pump), a chrome **diner** with a DINER neon pole sign, a two-storey L-shaped **motel**
+behind its car park (MOTEL + red VACANCY neon), a 30 m **water tower** on four legs with the town's name on the tank and
+a red beacon on top, a **chapel** with an 18 m bell tower and spire, and the **square**: paved, a fountain, benches,
+corner trees, lamps and people chatting on it (more people at the diner and the gas station). Main streets have parking
+lanes, sidewalks, street lamps, striped shop awnings, storefront signs (BAKERY, CANTINA, BAIT, ARCADE…), front lawns.
+
+**Styles by biome:** `pastel` (ring 0 farmland / forest / Lake City: coral, mint, lilac, butter houses, gable roofs),
+`alpine` (chalets with steep dark roofs, lantern lamps, cone trees), `adobe` (desert: flat roofs, domes, rafters
+poking out of the walls), `stilt` (swamp: wooden houses on piles over the water, no levelling), `candy` (frosting
+roofs with icing rims, lollipop lamps, pink trees), `neon` (dark walls, glowing neon fins on every shop, neon tube
+lamps, every window lit), `voxel` (cube houses with cube roofs, stacked-block lamps, cube trees).
+
+**Destruction:** every building is a D02 lot: crash into it, shoot it or blast it and it fractures where it was hit,
+floors pancake, rubble and dust (`city` command shows D02 stats). Gas stations chain. At dusk the windows light up
+(neon towns glow all night) and the lamp heads glow.
+
+Commands:
+- `towns [style]` → known towns / villages nearest first: `name (town-<id>) · style size · distance bearing ·
+  buildings · loaded · at x z` (searches around you when none is near). State: `gca.json().features.towns` =
+  `{ loaded, physics, colliders, buildings, kit, builds, drops, known, pool: { boxes, roofs }, towns: [{ id, name,
+  style, size, dist, buildings, physics, down, gas, tower }] }`.
+- `towns go [n|id|name|village|town|<style>] [air]` → drive into that town on its main street, ~120 m before the centre,
+  in the lane (air = 90 m above the square). `towns go neon` = the nearest neon town (searches the neon realm).
+- `towns find <style>` → the nearest town of a style. `towns info [id]` → layout details. `towns reset [id]` → rebuild.
+- Places: Teleport → 🏘️ `town-<id>` (the 10 nearest; pins with the names on the map).
+- Targets: `fly airliner agl 40 target town in 10` (the main street), `target <town name>`, `target village`,
+  `target water tower`, `target motel`, `target diner`, `target chapel`, `target square`, `target gas station` (S07).
+- God menu: World → Towns (drive into the nearest town / village, above the nearest town, rebuild),
+  Chaos → Towns → Jumbo down main street (dusk).
+
+Filmable scene — "Main street landing": `sunset; towns go air; wait 3; fly airliner agl 40 target town in 10; wait 3;
+gear; wait 10`, film the jumbo coming down the main street at dusk: welcome board, gas station, diner, motel sign, the
+water tower, lit windows, people scattering on the square.
+
+Filmable scene — "Gas station chain": `towns go; wait 3; fly hammerhead target gas station in 6; wait 10`.
+
 ### S07 · Chain-reaction sites
 
 **Chain reactions** — places built to blow up beautifully. `chains` lists the **refineries** (distillation columns,
@@ -5249,6 +5296,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v383 · 2026-12-16:** Small towns and villages now line the country roads, styled by biome (pastel, alpine, adobe, stilt, candy, neon, voxel), each with a gas station, diner, motel, water tower, chapel or square; every building breaks floor by floor. Try it: towns go, or Tab → World → Towns / Teleport → 🏘️.
 
 - **v382 · 2026-12-16:** Fixed the console error '[registry] feature ID SH02 claimed by both ships and shipdrive' logged on every load. Ships, the helm and the ship camera work as before (Tab → Become → Ships).
 
