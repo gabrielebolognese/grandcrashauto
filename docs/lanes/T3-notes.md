@@ -355,6 +355,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `src/world/env/holds.ts EnvHolds`: `env.holdClock(owner, on)`, `env.holdWeather(owner, kind|null)` (newest wins;
   settings.weather beats every hold), `env.clockRunning`, `env.holdsInfo`, `env.worldProfile` (api.ts). Biome fog /
   water now SNAP on camera jumps > 1.5 km (teleports) instead of a 1.5 s fade.
+- **ASK-T2-mxq7h9jd · `env.settleWeather(owner, kind|null)`** (2026-12-16, Environment.ts next to holdWeather, api.ts):
+  holdWeather + `Weather.settle(kind)` at once (skipped if the player's lock wins or a newer hold outranks it); first
+  call per owner snapshots the sim (`settleSnaps`, + which world); null releases and `restore`s it (then settles to a
+  still-held kind, if any). Snap taken on Earth but released in a flat world → becomes `earthWeather` (home = player's
+  weather); snap taken flat, released on Earth → dropped. T2's G13 Try this! calls it duck-typed (owner 'trythis');
+  G10 'snap' picks should use it too.
 
 - **B14 Violet forest** (2026-12-16): def `defs/b14-violet.ts` + pure `gen/violet.ts` (palette `VIOLET`, glow codes
   `GLOW`, `pillarAt` = Worley stone pillars 30–90 m per 1.4 km cell (90 %), `groveAt` / `groveSite` / `grovesNear` =

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 463 · 2026-12-16
+Endpoint version: 464 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6264,6 +6264,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v464 · 2026-12-16:** Try this! presets now switch the weather at once (no 8 s blend) and give your own rain, wet roads and snow back exactly when you leave the preset.
 
 - **v463 · 2026-12-16:** Eruptions on volcanic islands now use the island's exact crater rim and floor, so lava fills the real crater. Try: erupt island (the home volcano Sulphurcrown, ~10 km SW of the city).
 

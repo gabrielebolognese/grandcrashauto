@@ -70,6 +70,12 @@ declare module '../../game/contracts' {
     holdClock?(owner: string, on: boolean): void;
     /** Hold the weather at `kind` for `owner` (null releases): the newest hold wins; settings.weather beats every hold. */
     holdWeather?(owner: string, kind: WeatherKind | null): void;
+    /**
+     * Like holdWeather, but the sky jumps to `kind` at once (no blend, no rain carried in, roads dry unless it rains)
+     * unless the player's own lock wins. The first call per owner keeps a snapshot of the sim; null releases the hold
+     * and puts that snapshot back exactly (the player's shower, wet roads, snow cover). Try this! presets, G10 'snap'.
+     */
+    settleWeather?(owner: string, kind: WeatherKind | null): void;
     /** Is the clock moving (not locked in settings, not held)? */
     readonly clockRunning?: boolean;
     /** Who holds what, for status lines ('' = nothing held). */

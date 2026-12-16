@@ -135,6 +135,8 @@ export class Environment implements IEnvironment {
   private flatFogOn = false;
   /** Earth's weather while you are in a flat world: put back exactly on the way home. */
   private earthWeather: WeatherSnapshot | null = null;
+  /** settleWeather: the sim as it was before each owner's first settle (+ on which world), put back on release. */
+  private readonly settleSnaps = new Map<string, { snap: WeatherSnapshot; flat: boolean }>();
   private readonly profileView: { profile: 'earth' | 'flat'; kind: string | null } = { profile: 'earth', kind: null };
   // O01 · the active water body (the ocean grid's level + mask), rain bursts, hot-spot steam
   private waterT = 0;
@@ -258,6 +260,37 @@ export class Environment implements IEnvironment {
   /** Hold the weather at `kind` for `owner` (null releases): the newest hold wins, the player's lock beats every hold. */
   holdWeather(owner: string, kind: WeatherKind | null): void {
     this.holds.holdWeather(String(owner), kind && WEATHER_KINDS.includes(kind) ? kind : null);
+  }
+
+  /**
+   * Hold the weather at `kind` for `owner` and jump there at once (like a flat world: no blend, no rain carried in),
+   * unless the player's own lock wins. The first call per owner snapshots the sim; null releases the hold and restores
+   * that snapshot exactly (shower, wet roads, snow cover) if it was taken on the world you are on now; taken on Earth
+   * but released in a flat world, it becomes the Earth weather the flat world gives back on the way home.
+   */
+  settleWeather(owner: string, kind: WeatherKind | null): void {
+    const id = String(owner);
+    const k = kind && WEATHER_KINDS.includes(kind) ? kind : null;
+    if (k) {
+      if (!this.settleSnaps.has(id)) this.settleSnaps.set(id, { snap: this.weatherSim.snapshot(), flat: this.flat });
+      this.holds.holdWeather(id, k);
+      if (!this.playerWeather() && this.holds.weatherHold === k) this.weatherSim.settle(k);
+      return;
+    }
+    this.holds.holdWeather(id, null);
+    const saved = this.settleSnaps.get(id);
+    if (!saved) return;
+    this.settleSnaps.delete(id);
+    if (saved.flat === this.flat) {
+      if (!this.playerWeather()) {
+        this.weatherSim.restore(saved.snap);
+        // another owner still holds a kind (newest wins): jump to it rather than blending away from the restore
+        const still = this.holds.weatherHold;
+        if (still && still !== saved.snap.kind) this.weatherSim.settle(still);
+      }
+    } else if (!saved.flat && this.flat) {
+      this.earthWeather = saved.snap; // released in a flat world: Earth comes back as the player left it
+    }
   }
 
   /** Is the clock moving (not locked by the player, not held)? */
