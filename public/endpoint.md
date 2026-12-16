@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 511 · 2026-12-16
+Endpoint version: 512 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6810,6 +6810,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v512 · 2026-12-16:** Lane notes for the bridges & dams polish (no gameplay change).
 
 - **v511 · 2026-12-16:** Topple a sea-crossing tower (bridge break pylon): its main span now unzips into the sea piece by piece and a suspension bridge's cut cables whip; 'bridge ram' (Tab ▸ World ▸ Bridges ▸ Ram a pier with a ship) sends a ship into a pier. Dam floods are real water now (your car floats down the valley) and dams stay visible from 20 km.
 

@@ -383,6 +383,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     starves 90 s after the lake is empty; `FloodCam` override (`watch flood`). Commands `dams`, `dam break|go|watch|
     reset`, `watch flood` (exec wrapper), places `dam-<lakeKey>` (🏞️ site), targets `dam`, god World → Dams + Chaos →
     Floods, Codex S08b, state `features.dams`, endpoint S08.md "Dams & valley floods".
+- **S08-b polish** (v511):
+  - Tags: tower beacons (`out.flash` GeoBuf, BridgeChunkMesh kind 'flash') carry PIER_TAG + pj; suspension main cables
+    + hangers carry `CABLE_TAG + pj` (bridgePlan, 1 << 22) so they can vanish without the tower.
+  - Main spans (both supports = pylon piers, `mainSpan()`): pieces are HUNG (link a −1, strength 1), not chained.
+    `towerDown` (from onFall of a real pylon) queues `snap` zip entries outward from the tower, `BRIDGES.unzipS` 0.3 s
+    apart (cable-stayed: only that tower's half; suspension: whole span) + `cutCables` (hide cable tags in every chunk
+    of the route, 4 verlet ropes). Pylon restore → `restoreCables` (unhide, drop queued snaps).
+  - `Ropes.ts`: 8 pooled ropes × 12 points, ONE InstancedMesh (noOriginShift, points shifted on originShift), pinned at a
+    standing tower's saddle, floor = min route ground, water drag, 16 s life.
+  - SH05: `shipImpact` (≥ `shipRamJ` 2 MJ near a water pier) + a 4 Hz poll of ships in state ramming / driven / adrift /
+    spawned (bow + quarter point in the pier box) → `ram()` (breakSegment with the bow direction, ships.damage hole,
+    fx, slow-mo, event `bridges.ram`). Command `bridge ram [type]` (nearest ship ≤ 3 km else spawns one 400 m off,
+    broadside) + god item.
+  - Flood water: `src/features/dams/floodHook.ts` FLOOD_HOOK ← T5 hook in `Terrain.waterInfo` (last line). Flood builds
+    a nearest-sample raster per flood (≤ 160k cells) and raises `out` to the shader's surface (kind 'river', bodyId
+    'flood', current = front speed). The player's car floats via T3's WaterSystem; other dynamic bodies get lift +
+    current drag in the 0.1 s front tick (`floatFn`, ≤ 48).
+  - Dam far LOD: `dams.far` InstancedMesh (kit.mat, 16 dams × 32 cols) of not-built known dams within `farR` 20 km,
+    re-picked every 1.5 s / on build changes / origin shifts.
 
 - **S03 Big farms** (`src/features/farms/`, feature `farms`, slot postVehicle, `ctx.features.farms` = FarmsApi):
   - `gen.ts` PURE: OWN 1.2 km lattice (`farmAtCell`, `farmCellJob` sliced, `farmsInRect`, `farmByKey`, guaranteed
