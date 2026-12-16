@@ -259,6 +259,7 @@ export class Editor implements EditorHost {
   /** Re-apply the look to the preview and refresh every control's state (no DOM rebuild). */
   private apply(names: boolean): void {
     this.preview.setLook(this.look);
+    this.preview.setAura(this.tab === 'aura', this.look.aura ?? AURA_COLOURS[0]);
     if (this.heightEl) this.heightEl.textContent = `${L.heightOf(this.look).toFixed(2)} m`;
     if (names && this.nameIn) this.nameIn.value = this.look.name ?? '';
     for (const r of this.refreshers) r();
@@ -440,6 +441,7 @@ export class Editor implements EditorHost {
   private save(): void {
     const r = this.sys.saveLook(this.look);
     this.toast(r.startsWith('error') ? `⚠ ${r.slice(7)}` : `💾 Saved ${this.look.name || 'Me'} (Become → My characters)`);
+    if (!r.startsWith('error')) this.preview.react('wave', 1.8);
     this.ctx.audio.ui(r.startsWith('error') ? 'back' : 'confirm');
   }
 
@@ -537,6 +539,7 @@ export class Editor implements EditorHost {
       if (r.n >= CZ.rollLooks) {
         this.roll = null;
         this.preview.gustNow(1);
+        this.preview.react('cheer', 1.6);
         this.apply(true);
         this.ctx.audio.ui('confirm');
       }
@@ -733,5 +736,6 @@ export class Editor implements EditorHost {
   dispose(): void {
     this.close();
     this.crash.dispose();
+    this.preview.destroy();
   }
 }

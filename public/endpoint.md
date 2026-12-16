@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 522 · 2026-12-16
+Endpoint version: 523 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6949,6 +6949,8 @@ then fly a lap and come back: the wrecks are still on the road (`bodies` shows t
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v523 · 2026-12-16:** In the character editor (Tab → Become → My characters) the Aura tab now wraps your character in its aura colour live; Randomize ends in a cheer and Save gets a wave.
 
 - **v522 · 2026-12-16:** Character editor: Tab → Become → My characters (or look edit). Build a person (height, face, 7 hairstyles, outfits, beanie / helmet, a cape that flutters, aura colour), save 12, share a GCAC1 code (?char= in links), become them on foot or as the hero, and hit CRASH TEST for a slow-mo hatchback hit.
 

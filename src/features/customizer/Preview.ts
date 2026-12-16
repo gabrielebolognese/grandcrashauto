@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { CameraOverride, CameraOverridePose, GameContext } from '../../game/contracts';
+import { warmMaterials } from '../../core/warm';
 import { EXT, type Appearance } from '../../npc/appearance';
-import type { CharacterHandle } from '../characters/types';
+import { makeNpcAuraMaterial, makeNpcAuraUniforms, type NpcAuraUniforms } from '../../npc/material';
+import type { CharacterHandle, CharacterShell } from '../characters/types';
 import { CZ } from './config';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -38,6 +40,15 @@ export class Preview {
   private gust = 0;
   private t = 0;
   private clip = 'idle';
+  /** A one-shot reaction (cheer after a roll, wave on save) for this many real seconds. */
+  private reactClip = '';
+  private reactT = 0;
+  // ── the aura preview (Aura tab): the C01 shell drawn with H04's aura material (+1 draw call while shown) ──
+  private shell: CharacterShell | null = null;
+  private auraMat: THREE.ShaderMaterial | null = null;
+  private auraU: NpcAuraUniforms | null = null;
+  private auraOn = false;
+  private readonly auraCol = new THREE.Color();
   private readonly chest = new THREE.Vector3();
   private readonly ov: CameraOverride;
 
@@ -112,6 +123,31 @@ export class Preview {
 
   play(clip: string): void {
     this.clip = clip;
+    this.reactT = 0;
+  }
+
+  /** A short reaction clip, then back to the stance. */
+  react(clip: string, seconds: number): void {
+    this.reactClip = clip;
+    this.reactT = seconds;
+  }
+
+  /** Show / hide the aura (sRGB hex) around the preview. */
+  setAura(on: boolean, hex: number): void {
+    this.auraOn = on;
+    if (!on) return;
+    this.auraCol.setHex(hex);
+    if (this.shell) return;
+    const chars = this.ctx.characters;
+    if (!chars?.shell || !chars.uniforms) return;
+    try {
+      this.auraU = makeNpcAuraUniforms();
+      this.auraMat = makeNpcAuraMaterial(chars.uniforms, this.auraU);
+      this.shell = chars.shell(this.auraMat);
+      warmMaterials(this.ctx, [{ material: this.auraMat, instanced: true, geometry: this.shell.mesh.geometry }]);
+    } catch {
+      this.shell = null;
+    }
   }
 
   drag(dx: number, dy: number): void {
@@ -144,7 +180,17 @@ export class Preview {
     h.visible = visible;
     h.setPose(this.pos.x, this.pos.y, this.pos.z, this.yaw);
     const ts = Math.max(0.02, this.ctx.engine.timeScale);
-    h.play(this.clip, 0.25, 1 / ts);
+    if (this.reactT > 0) this.reactT -= realDt;
+    h.play(this.reactT > 0 ? this.reactClip : this.clip, 0.25, 1 / ts);
+    // aura: flames lick up around the body, breathing
+    if (this.shell) {
+      const on = this.auraOn && h.visible;
+      this.shell.target = on ? h : null;
+      const u = this.auraU!;
+      u.uAura.value.set(this.auraCol.r * 1.3, this.auraCol.g * 1.3, this.auraCol.b * 1.3, on ? 0.8 + 0.15 * Math.sin(this.t * 3.1) : 0);
+      u.uAuraT.value.set(this.t, 1.6, 0.06, 0.2);
+      u.uAuraDir.value.set(0, 1, 0);
+    }
     this.gust = Math.max(0, this.gust - realDt * 0.7);
     h.setCape?.(0.16 + 0.1 * Math.sin(this.t * 0.8) + 0.06 * Math.sin(this.t * 2.3) + this.gust);
     h.setHeadLook(null);
@@ -182,8 +228,20 @@ export class Preview {
   dispose(): void {
     const rig = this.ctx.cameraRig;
     if (rig.override === this.ov) rig.setOverride?.(null, 0.5);
+    if (this.shell) this.shell.target = null;
+    this.auraOn = false;
     this.handle?.dispose();
     this.handle = null;
     this.shot = null;
+    this.reactT = 0;
+  }
+
+  /** Feature unload: the aura shell and its material too (kept across editor sessions otherwise). */
+  destroy(): void {
+    this.dispose();
+    this.shell?.dispose();
+    this.auraMat?.dispose();
+    this.shell = null;
+    this.auraMat = null;
   }
 }

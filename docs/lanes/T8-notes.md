@@ -60,7 +60,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     ahead, real-time clip rate 1/timeScale, turntable, breeze + gust on the cape, F03 override framing it right of the
     panel / above the sheet, `shot` blend for the crash test), `CrashTest.ts` (hatch instancing geometry mesh, paint
     tint, warmMaterials, C03 launch with hood-roll spin dir×up, npcHit for thud + dust, 3 s follow), `lookEdit.ts`
-    (pure flag edits), `customizer.css`. Command `look …`, agent state `look`, Codex C02.
+    (pure flag edits), `customizer.css`. Command `look …`, agent state `look`, Codex C02. Polish: on the Aura tab the
+    preview wears a live aura (its own C01 shell + `makeNpcAuraMaterial`, same program as H04's, kept for the session,
+    target null when hidden); it cheers after a Randomize roll and waves on Save (`Preview.react`).
   - Hooks (T2): `god/tabs/become.ts` (customizer.becomeCards), `god-crowdbrush/Crowd.ts` playerLook (defaultLook).
 
 - **F01 explosion kit, slice A** (2026-12-16, task ASK-T6 = the D01 contract).
