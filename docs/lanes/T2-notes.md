@@ -28,6 +28,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   death (`deathCine` latch, cleared in `update()` when the car is whole; latched even on foot / in a plane), and only
   in car mode. Other blasts: shake + **near-miss shove** (`blastPush`: world-space critically damped spring, exact
   step, real time, cleared on snap/showcase; `CONFIG.camera.blastPush*`).
+- **F03 director camera** (on by default). Camera side `src/camera/director/`: `Shots.ts` (ShotScene + 7 shots:
+  anticipation / track / orbit / flyby / wide / top / witness, real time, `sight()` = castSolid + far terrain profile,
+  per-frame `sc.budget` of 4 checks; reusable by F12), `Director.ts` (16-slot candidate ring, score = mag × proximity ×
+  novelty, polls car jumps (`airborne3.predicted`) + plane homing (agent `ap.target` duck-typed / `planes.ramTarget`),
+  phases idle → pre (anticipation/track until the impact) → hold (impactHold) → post (orbit/wide/witness/top) → home;
+  'director' time hold 0.25 → eased out; lens hits via `intersectionsWithShape` at 10 Hz; declares `bigMoment`,
+  `directorShot`, `director.lensHit` and `ctx.director?`). **Rig override**: `ICameraRig.setOverride(o, blendOut?)` +
+  `lateUpdate()` (contracts `CameraOverride`): composed AFTER everything drove the camera (rig, walker, missiles,
+  heroes) by reading `engine.camera` back as "home"; shake + aspect FOV + bullet-time lens applied to the override;
+  C (`cycleMode`), the rig's own drags and UI `orbitDrag` call `touchCancel()`; fades home from the last written frame.
+  Feature `src/features/director/` (slot postCamera, order 100: it calls `rig.lateUpdate()` every frame): O / pad
+  DIRECTOR cycle off → on → auto, 🎬 chip + sheet (`Chip.ts`), DOM overlays (`Overlay.ts`: letterbox + HUD fade,
+  shot slate, witness 9:16 phone frame, lens crack + dirt), save `director` {mode, lastOn, freq, slowmo}, commands
+  `director …` + `cam` override (alias camera, old syntax kept, `cam director`), god items World → Camera, Codex F03.
 
 ## Gotchas
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
@@ -52,6 +66,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Your own car/plane exploding during bullet time = 0.35 s freeze-frame on the first flash; a `detonate` event (X04)
   during bullet time arms a 0.5 s freeze on the next blast.
 - The grade is a WebGL quad (it shows in filmed frames). Desaturation is left to F01's post pass (TODO(F01)).
+- F03: the director is ON by default (endpoint says "send `director off` for fully manual cameras"). The override is
+  a late pass (not a rig `Ctrl`): one code path for every mode, incl. the walker and future heroes. First shot = a cut
+  (`blendIn` 0, film grammar), home = 0.8 s blend, cancel = 0.25 s. Own car death scores ×1.5 (the director's sequence
+  replaces the rig's death orbit while novelty allows; otherwise the rig cine plays). Car `impact` events max 0.9 →
+  only freq 'high'. The anticipation lens sits BEYOND the impact (3/4, our side) looking back at the incoming subject.
+  'auto' mode adds a top-down second angle until F12's `replay.startAuto` exists (then it calls that).
 
 ## Follow-ups
 - After U01 lands (any T2 session, 2 min): confirm Agent.onKey has no KeyK (→ K toggles bullet time in ?agent) and
@@ -60,3 +80,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - X04 slow-mo detonation: X in bullet time with charges placed should detonate them all instead of the vehicle (X04 +
   Game's X routing); the freeze-frame side is done.
 - Game's auto-reset countdown runs on real time (with the setting on, bullet time resets the wreck after 6 real s): T1.
+- F03 adapters to replace: `ui.setCinematic` (U03; Overlay.ts uses it when present, else local bars + `#ui-root.f03-cine`),
+  F12 `replay.startAuto({ seconds, avoid, at })` (Director.quickReplay), F01 lens dirt (own DOM spatter now), a public
+  homing target + `findTarget` on the agent (duck-typed `ap.target` / `findTarget`; ask T1 if they get renamed).
+- F03 not done yet: pad CAM on foot does not cancel (only keyboard C via a window listener + drags); verlet ragdolls
+  (C03) don't trigger lens hits (only Rapier bodies); no audio of its own (F14 listens to `directorShot`).

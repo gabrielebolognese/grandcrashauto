@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
+import { reportError } from '../core/debugOverlay';
 import { clamp, DEG } from '../core/math';
-import type { CameraMode, GameContext, ICameraRig } from '../game/contracts';
+import type { CameraMode, CameraOverride, GameContext, ICameraRig } from '../game/contracts';
 import { blendPoses, CamPose, smooth01, smoother01 } from './camMath';
 import { CarFrame } from './CarFrame';
 import { ChaseCam } from './ChaseCam';
@@ -90,6 +91,27 @@ export class CameraRig implements ICameraRig {
   private pushOn = false;
   /** T8 hook (F01): last fx.blast (x, y, z, performance.now()); its legacy 'explosion' must not shake a second time. */
   private readonly lastBlast = new THREE.Vector4(0, 0, 0, -1e9);
+  // ── F03 camera override (director shots, G15 free cam…): composed in lateUpdate() over whatever drove the camera ──
+  private ovr: CameraOverride | null = null;
+  /** The override's own pose this frame, then the same with lens correction + shake. */
+  private readonly ovrPose = new CamPose();
+  private readonly ovrLens = new CamPose();
+  private ovrT = 0;
+  private ovrIn = 0;
+  /** Blend in from the live home pose (true) or from the frozen frame that was on screen (an override replaced). */
+  private ovrFromLive = true;
+  private readonly ovrFrom = new CamPose();
+  /** ≥ 0 while blending home after an override ended (seconds into the fade). */
+  private fadeT = -1;
+  private fadeDur = 0;
+  private readonly fadePose = new CamPose();
+  /** The camera as drove by the rig / walker / heroes this frame (read back in lateUpdate). */
+  private readonly home = new CamPose();
+  private readonly lateOut = new CamPose();
+  /** What lateUpdate wrote last frame (valid while lateValid). */
+  private readonly lastLate = new CamPose();
+  private lateValid = false;
+  private lateDone = true;
 
   constructor(private readonly ctx: GameContext) {
     this.show = new Showcase(ctx);
@@ -139,6 +161,8 @@ export class CameraRig implements ICameraRig {
 
   // ───────────────────────────── ICameraRig ─────────────────────────────
   cycleMode(): void {
+    // F03: C / pad CAM during a director shot (or any cancellable override) hands the camera back, nothing else
+    if (this.touchCancel()) return;
     if (this._mode === 'showcase') return;
     if (this.planeMode()) {
       const label = this.plane.cycle();
@@ -198,6 +222,7 @@ export class CameraRig implements ICameraRig {
     this.snapPending = true;
     this.cutNext = true;
     this.blendFrom = null;
+    this.fadeT = -1; // F03: home jumped (reset / teleport): no blend from a stale override frame
     this.clearPush();
     if (this.planeMode()) {
       this.plane.snap();
@@ -213,7 +238,141 @@ export class CameraRig implements ICameraRig {
 
   orbitDrag(dx: number, dy: number): void {
     this.externalDrag = true;
+    this.touchCancel(); // F03: a drag takes the camera back from a director shot (and keeps orbiting as usual)
     this.drag(dx, dy);
+  }
+
+  // ───────────────────────────── F03 camera override ─────────────────────────────
+  get override(): CameraOverride | null {
+    return this.ovr;
+  }
+
+  setOverride(o: CameraOverride | null, blendOut?: number): void {
+    const prev = this.ovr;
+    if (o === prev) return;
+    if (!o) {
+      if (prev) this.endOverride(null, blendOut ?? prev.blendOut);
+      return;
+    }
+    // Starting while another override (or its fade home) is on screen: blend from that frozen frame, not from home.
+    const busy = !!prev || this.fadeT >= 0;
+    this.ovrFromLive = !(busy && this.lateValid);
+    if (!this.ovrFromLive) this.ovrFrom.copy(this.lastLate);
+    this.ovr = o;
+    this.ovrT = 0;
+    this.ovrIn = Math.max(0, Number.isFinite(o.blendIn) ? o.blendIn : 0);
+    this.fadeT = -1;
+    if (prev) {
+      try {
+        prev.onEnd?.('replaced');
+      } catch (err) {
+        reportError('[camera] override onEnd threw', err);
+      }
+    }
+  }
+
+  /** The player touched the camera (C, pad CAM, a drag): a cancellable override ends at once. True when one did. */
+  private touchCancel(): boolean {
+    const o = this.ovr;
+    if (!o || o.cancellable === false) return false;
+    this.endOverride('cancel', Math.min(o.blendOut, CONFIG.camera.overrideCancelBlend));
+    return true;
+  }
+
+  /** Drop the override and blend home from the frame on screen; `reason` null = its owner let go (no callback). */
+  private endOverride(reason: 'done' | 'cancel' | null, blendOut: number): void {
+    const o = this.ovr;
+    if (!o) return;
+    this.ovr = null;
+    const dur = Number.isFinite(blendOut) ? Math.max(0, blendOut) : 0;
+    if (dur > 0 && this.lateValid) {
+      this.fadePose.copy(this.lastLate);
+      this.fadeT = 0;
+      this.fadeDur = dur;
+    } else this.fadeT = -1;
+    if (!reason) return;
+    try {
+      o.onEnd?.(reason);
+    } catch (err) {
+      reportError('[camera] override onEnd threw', err);
+    }
+  }
+
+  lateUpdate(): void {
+    if (this.lateDone) return; // once per frame (update() re-arms it)
+    this.lateDone = true;
+    const ctx = this.ctx;
+    const dt = Math.min(0.1, Math.max(0, ctx.engine.realDt));
+    const o = this.ovr;
+    if (o) {
+      let alive = false;
+      try {
+        alive = o.pose(dt, this.ovrPose) !== false;
+      } catch (err) {
+        reportError(`[camera] override "${o.owner}" pose threw`, err);
+      }
+      if (!alive) this.endOverride('done', o.blendOut);
+    }
+    if (!this.ovr && this.fadeT < 0) {
+      this.lateValid = false;
+      return;
+    }
+    // home = the camera exactly as the rig / walker / missiles / a hero wrote it this frame (shake + lens included)
+    const cam = ctx.engine.camera;
+    const home = this.home;
+    home.pos.copy(cam.position);
+    home.quat.copy(cam.quaternion);
+    home.fov = cam.fov;
+    const out = this.lateOut;
+    const live = this.ovr;
+    if (live) {
+      const shot = this.lensPose(this.ovrPose, live.shake !== false ? 1 : 0, cam.aspect);
+      this.ovrT += dt;
+      const w = this.ovrIn > 0 ? smoother01(this.ovrT / this.ovrIn) : 1;
+      if (this.ovrFromLive) blendPoses(home, shot, w, this.blendPivot(home, shot, live.pivot?.() ?? null), out);
+      else blendPoses(this.ovrFrom, shot, w, null, out);
+    } else {
+      this.fadeT += dt;
+      const w = this.fadeDur > 0 ? smoother01(this.fadeT / this.fadeDur) : 1;
+      blendPoses(this.fadePose, home, w, this.blendPivot(this.fadePose, home, this.homePivot()), out);
+      if (w >= 1) this.fadeT = -1;
+    }
+    cam.position.copy(out.pos);
+    cam.quaternion.copy(out.quat);
+    if (Math.abs(out.fov - cam.fov) > 1e-3) {
+      cam.fov = out.fov;
+      cam.updateProjectionMatrix();
+    }
+    this.lastLate.copy(out);
+    this.lateValid = true;
+  }
+
+  /** An override's design pose → what the lens shows: aspect-corrected FOV, bullet-time lens, trauma shake + FOV kick. */
+  private lensPose(p: CamPose, shake: number, aspect: number): CamPose {
+    const o = this.ovrLens.copy(p);
+    const s = this.shakeFx;
+    let kick = 0;
+    if (shake > 0) {
+      _e.set(s.pitch * shake, s.yaw * shake, s.roll * shake, 'YXZ');
+      o.quat.multiply(_q.setFromEuler(_e));
+      _v.set(s.x, s.y, s.z).multiplyScalar(shake).applyQuaternion(o.quat);
+      o.pos.add(_v);
+      kick = s.fovKick * shake;
+    }
+    o.fov = this.aspectFov(p.fov + kick + this.slowFov, aspect);
+    return o;
+  }
+
+  /** Swing around the subject only when both ends are near it (a 400 m cut would otherwise orbit through the sky). */
+  private blendPivot(a: CamPose, b: CamPose, pivot: THREE.Vector3 | null): THREE.Vector3 | null {
+    if (!pivot) return null;
+    const r = CONFIG.camera.overridePivotRange;
+    return a.pos.distanceToSquared(pivot) < r * r && b.pos.distanceToSquared(pivot) < r * r ? pivot : null;
+  }
+
+  private homePivot(): THREE.Vector3 | null {
+    if (this.planeMode()) return this.plane.active ? this.plane.pivot : null;
+    return this.frame.active ? this.chase.pivot : null;
   }
 
   // ───────────────────────────── mode plumbing ─────────────────────────────
@@ -231,6 +390,8 @@ export class CameraRig implements ICameraRig {
 
   private enterShowcase(): void {
     if (this._mode === 'showcase' && this.show.active) return;
+    if (this.ovr) this.endOverride('cancel', 0); // F03: title / menu: overrides end with a cut
+    this.fadeT = -1;
     this._mode = 'showcase';
     this.cutNext = true;
     this.blendFrom = null;
@@ -325,6 +486,7 @@ export class CameraRig implements ICameraRig {
   // ───────────────────────────── per frame ─────────────────────────────
   update(_dt: number, _alpha: number): void {
     const ctx = this.ctx;
+    this.lateDone = false; // F03: lateUpdate() composes an override once after everything drove the camera
     // the car is whole again (reset / respawn / new car): its next death gets the cinematic again
     if (this.deathCine && !ctx.vehicle?.state?.exploded) this.deathCine = false;
     // the control room / NUKE CAM / HIT PLANE CAM own the camera (they snap() it back when they let go): writing the
@@ -395,6 +557,7 @@ export class CameraRig implements ICameraRig {
     }
     let scale = 1;
     if (this.active === 'show') scale = 0;
+    else if (this.ovr) vib = 0; // F03: a director lens is not riding the car (full trauma shake, no engine rumble)
     else if (this.active === 'hood') scale = c.hoodShake;
     else if (this.active === 'plane' && this.plane.isMounted && !ctx.planes?.inCockpitSequence) scale = c.planeCockpitShake;
     this.shakeFx.sample(dt, vib, scale);
@@ -487,10 +650,11 @@ export class CameraRig implements ICameraRig {
   private onOriginShift(dx: number, dz: number): void {
     // Core already moved every scene child (incl. engine.camera); shift every cached world-space position too,
     // or springs/blends would swoop across kilometres.
-    for (const p of [this.out, this.holdPose, this.frozen]) {
+    for (const p of [this.out, this.holdPose, this.frozen, this.ovrPose, this.ovrLens, this.ovrFrom, this.fadePose, this.home, this.lateOut, this.lastLate]) {
       p.pos.x -= dx;
       p.pos.z -= dz;
     }
+    this.ovr?.shift?.(dx, dz);
     this.frame.shift(dx, dz);
     this.chase.shift(dx, dz);
     this.hood.shift(dx, dz);
@@ -624,7 +788,7 @@ export class CameraRig implements ICameraRig {
     const el = this.ctx.engine?.canvas;
     if (!el) return;
     const down = (e: PointerEvent) => {
-      if (this.dragId !== -1 || !this.canDrag()) return;
+      if (this.dragId !== -1 || !(this.canDrag() || this.ovr)) return; // F03: a drag during an override cancels it
       if (e.pointerType === 'touch' && this.externalDrag) return; // the UI forwards touch drags itself
       if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
       this.dragId = e.pointerId;
@@ -648,6 +812,7 @@ export class CameraRig implements ICameraRig {
         this.dragAccum += Math.abs(dx) + Math.abs(dy);
         if (this.dragAccum < 4) return;
         this.dragging = true;
+        this.touchCancel();
       }
       if (e.pointerType === 'touch' && this.externalDrag) return;
       this.drag(dx, dy);
@@ -696,5 +861,7 @@ export class CameraRig implements ICameraRig {
     this.domCleanup = [];
     this.show.stop();
     this.flash.dispose();
+    this.ovr = null;
+    this.fadeT = -1;
   }
 }

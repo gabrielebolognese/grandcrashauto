@@ -691,6 +691,9 @@ export const CONFIG = {
     blastPushRangeK: 2.5, // × blast radius where the shove fades out…
     blastPushRangeMin: 10, // …but at least this far (m)
     blastPushRangeMax: 30, // …and at most this far (m), so nukes far away only shake
+    // F03 camera override (director shots, free cam): composed over the live camera in CameraRig.lateUpdate
+    overrideCancelBlend: 0.3, // s back home when the player takes the camera (C / drag)
+    overridePivotRange: 60, // m: blends swing round the subject only when both ends are this close to it
     impactShake: 0.55, // trauma per unit impact strength
     impactMin: 0.06, // ignore weaker impacts
     landingShake: 0.4, // trauma for a hard landing

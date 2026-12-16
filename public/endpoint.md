@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 53 · 2026-12-16
+Endpoint version: 54 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -674,6 +674,59 @@ prove "the boom arrives late"). At night huge blasts and nukes light the sky ora
 Scene (12 s, "the boom arrives late": the flash, 2 s of silent fireball, then the shake hits):
 `sunset; weather clear; car; teleport highway; wait 2; blast huge ahead 700; wait 8; blast medium ahead 120`
 
+### F03 · Director camera
+
+An invisible film crew, **on by default**. When something big happens near you, the camera takes over for a few
+seconds and gives it back: a mega jump gets a bumper-height tracking shot alongside the car and a lens waiting at the
+landing; a plane diving at a target gets a lens pre-placed beyond the target, looking back at the plane coming at it;
+blasts, plane crashes, meteors and every feature that announces a big moment get the impact in slow motion (25 % for
+1.2 s, easing back over 0.8 s), one cut to an orbit round the fireball or a wide establishing shot (never crossing the
+line of action), then a 0.8 s glide back to your normal camera. Letterbox bars slide in while it films. Your controls
+never stop working, and touching the camera (C, pad CAM, a drag on the screen), pausing, a menu or a mode change hands
+the camera back at once.
+
+Shots: `anticipation` (lens waiting near the impact, low, looking back at what is coming) · `track` (1.2 m above the
+ground, 6–12 m to the side, matching speed) · `orbit` (radius 2.5× the blast, 4° dutch) · `flyby` (300 m ahead on the
+path, 30 m to the side, zooms as it approaches and whips round as it passes) · `wide` (establishing, slow dolly) ·
+`top` (straight down from 60 m+, slow spin) · `witness` (1 in 4 crowd-side impacts: a bystander's phone video, 9:16
+frame, REC dot, handheld and startled; not on Low quality). Surprise: debris flying within 3 m of the lens cracks the
+glass and spatters dirt on it for a second.
+
+What takes over: score = magnitude × proximity (1 for your own car / plane, fading to 0 at 1.5 km) × novelty (a kind
+it just filmed in the last 20 s counts half); threshold 1.0 (`freq low` 1.6, `freq high` 0.6); 4 s cooldown after a
+shot, never two take-overs within 6 s. Your car's ordinary crashes only take over on `freq high`.
+
+Controls: O cycles off → on → on + second angle (auto) · C or a camera drag cancels a shot. Pad: DIRECTOR (View + D-pad →)
+cycles, CAM cancels. Phone: the 🎬 chip in the top bar (tap = on/off, long-press = settings: how often, impact
+slow-mo, second angle); a one-finger drag cancels. God menu: World → Camera.
+
+| Command | Effect |
+|---|---|
+| `director off` | fully manual cameras: nothing takes over (send this first for hand-directed scenes) |
+| `director on` · `director auto` | on (default) · on + a second angle (top-down) after each shot (F12's quick replay later) |
+| `director freq low\|normal\|high` | how often it takes over (threshold 1.6 / 1.0 / 0.6) |
+| `director slowmo on\|off` | the 25 % impact slow-mo |
+| `director shot <anticipation\|track\|orbit\|flyby\|wide\|top\|witness> [at <where>] [for S]` | force a shot now (works even when the director is off). Without a kind: the best for what is happening |
+| `director watch <where> [for S]` | frame a point and wait (default 8 s): anything big there gets the slow-mo + cut. Good before a scripted meteor or a homing crash |
+| `director cancel` | hand the camera back now |
+| `cam director [kind] [at <where>] [for S]` | the same as `director shot` (all the old `cam` forms still work; any other `cam` cancels a director shot first) |
+
+`<where>`: `X Z` (absolute) · `ahead N` · `me` · `last` (the last big moment) · any `target` word (`wizard`,
+`concert`, `city`…) · a place / tower / map POI id or name.
+
+`gca.json().features.director` = `{ on, mode, freq, shot, phase, t, subject, moment, slowmo, slowActive, takeovers, score }`
+(`shot` null = your own camera; `phase` idle | pre (waiting for the impact) | hold (impact) | post).
+
+Timing: the director runs on real time; its impact slow-mo stretches `wait` (game time) by up to 4× for about 2 s.
+The letterbox, the witness phone frame and the lens crack are page overlays: they show on screen but not in
+`gca.film.frame()` captures (the camera moves and the slow-mo do).
+
+Filmable scene (anticipation → impact slow-mo → orbit → home):
+`director on; fly jumbo target wizard in 10; wait 14`
+Car version: `director on; car; teleport jump; turbo 3; gas 5; wait 8` (low track during the jump, a lens at the landing).
+A blast: `director on; blast huge ahead 400` (slow-mo + an orbit or wide from the first frame). A point you choose,
+framed before it goes off: `director watch ahead 300 for 10; wait 2; blast huge ahead 300`.
+
 ### F05 · Lightning strikes
 
 **Lightning that hunts around YOU, in any weather.** Turn on "Lightning around me" and branching bolts slam down
@@ -1067,6 +1120,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v54 · 2026-12-16:** Big moments near you now get filmed: mega jumps get a low tracking shot and a lens waiting at the landing, planes diving at a target get a lens beyond it, blasts and crashes get 25 % slow-mo and a cut to an orbit or wide shot, then your camera comes back. O (pad DIRECTOR, 🎬 chip) cycles off / on / on + second angle; C or a drag hands the camera back. Try: director on; fly jumbo target wizard in 10
 
 - **v53 · 2026-12-16:** Missile locks on a Wraith take 3x longer and a lit afterburner glows hot to seekers; the jets' speed brake now really slows you (about 9 m/s² at 900 km/h); breaking Mach 1 below 200 m drops a beat of slow motion with a camera jolt. Try: fly wraith agl 60 speed 1100 kmh over sea, then afterburner on.
 

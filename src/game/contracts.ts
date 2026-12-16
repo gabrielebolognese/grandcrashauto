@@ -565,6 +565,49 @@ export interface ICameraRig extends GameSystem {
    * crash/explosion shots → 'cinematic'; `view` names them exactly.
    */
   readonly view?: 'chase' | 'hood' | 'orbit' | 'cockpit' | 'wing' | 'cinematic' | 'showcase';
+  // -- Part 4 (F03, T2): camera override (director shots, G15 free cam / drone, …) --
+  /**
+   * Hand the camera to a pose provider (null = give it back, blending home over `blendOut` s, default the
+   * override's own blendOut). A new override replaces the current one (its onEnd gets 'replaced'). The rig
+   * composes it over whatever drove the camera this frame (chase, plane, walker, hero…) in lateUpdate().
+   */
+  setOverride?(o: CameraOverride | null, blendOut?: number): void;
+  /** The live override (null while none, or while only blending home). */
+  readonly override?: CameraOverride | null;
+  /**
+   * Compose the override over the camera as written this frame. Call it from a `postCamera` feature (after the
+   * walker / missiles / heroes drove the camera); several callers per frame are fine (it runs once per frame).
+   */
+  lateUpdate?(): void;
+}
+
+/** F03: the pose an override writes each frame (CamPose satisfies it). LOCAL coordinates, design FOV (16:9, deg). */
+export interface CameraOverridePose {
+  readonly pos: THREE.Vector3;
+  readonly quat: THREE.Quaternion;
+  fov: number;
+}
+
+/** F03: a camera driver plugged into the rig (ICameraRig.setOverride). Times are REAL seconds. */
+export interface CameraOverride {
+  /** Owner id ('director', 'photo', …). */
+  readonly owner: string;
+  /** Blend in from the live camera (0 = cut). */
+  blendIn: number;
+  /** Blend back home when it ends by itself (pose() returned false) or is cancelled (0 = cut). */
+  blendOut: number;
+  /** Apply the rig's trauma shake on top (F01 delayed shakes, blasts). Default true; free cam: false. */
+  shake?: boolean;
+  /** C / pad CAM / a camera drag ends it (onEnd 'cancel'). Default true. */
+  cancellable?: boolean;
+  /** Fill `out` with this frame's pose (dt = real seconds). Return false when finished: the rig blends home. */
+  pose(dt: number, out: CameraOverridePose): boolean;
+  /** Subject to swing around while blending (spherical blend), or null for a straight blend. */
+  pivot?(): THREE.Vector3 | null;
+  /** The rig ended it: done = pose() returned false, cancel = the player took the camera, replaced = another override. */
+  onEnd?(reason: 'done' | 'cancel' | 'replaced'): void;
+  /** Floating origin: subtract (dx, dz) from cached world-space points (only if the owner doesn't listen to originShift). */
+  shift?(dx: number, dz: number): void;
 }
 
 // ─────────────────────────────── effects (src/fx) ────────────────────────────────

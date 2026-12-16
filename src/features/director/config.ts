@@ -1,0 +1,58 @@
+import { defineFeatureConfig } from '../../game/features';
+
+/**
+ * F03 director camera tunables: CONFIG.features.director (live in the ?debug panel; read at use time).
+ * Every duration is REAL seconds (the director's lenses keep moving while the world crawls in slow motion).
+ */
+export const DIRECTOR = defineFeatureConfig('director', {
+  /** Take-over score (magnitude × proximity × novelty) at the 'normal' frequency; 'low' / 'high' use these. */
+  threshold: 1.0,
+  thresholdLow: 1.6,
+  thresholdHigh: 0.6,
+  /** After a take-over ends, wait this long; and never two take-overs closer than minGap. */
+  cooldown: 4,
+  minGap: 6,
+  /** Impact slow-mo (`holdTimeScale('director')`): scale, hold, ease back. */
+  slowScale: 0.25,
+  slowHold: 1.2,
+  slowOut: 0.8,
+  /** Shot length clamp. */
+  shotMin: 1.2,
+  shotMax: 6,
+  /** 1 in 4 crowd-side impacts is filmed by a bystander's phone (never on Low). */
+  witnessChance: 0.25,
+  /** Proximity falls to 0 this far from you (m); a kind taken over again within noveltyWindow s scores half. */
+  proximityRange: 1500,
+  noveltyWindow: 20,
+  /** A predicted impact ≥ antMin s ahead gets an anticipation lens antLead s before it. */
+  antMin: 1.5,
+  antLead: 3.2,
+  /** The pre-shot (anticipation / track) holds on the impact this long before the cut. */
+  impactHold: 1.1,
+  /** Shot lengths after the impact. */
+  orbitLen: 3.2,
+  wideLen: 3,
+  topLen: 2.4,
+  witnessLen: 2,
+  /** Into the first shot (0 = a cut, film grammar) and back home at the end; a cancel blends home this fast. */
+  blendIn: 0,
+  blendOut: 0.8,
+  cancelBlend: 0.25,
+  /** Car jumps: film flights of at least this many metres; the landing lens goes up this long before touchdown. */
+  jumpMinDist: 40,
+  landLead: 1.2,
+  /** Your car's own hits score strength × impactMag above impactMin (normal frequency: only "high" takes them). */
+  impactMin: 0.6,
+  impactMag: 0.9,
+  /** Lens hits: debris / bodies faster than lensHitSpeed (m/s) within lensHitRadius (m) of a live lens. */
+  lensHitRadius: 3,
+  lensHitSpeed: 6,
+  /** 2.39:1 letterbox bars + HUD fade while a shot runs (DOM, 0 draw calls). */
+  letterbox: true,
+  /** The shot's name in the corner (🎬 ORBIT). */
+  label: true,
+  /** Long-press on the 🎬 chip opens the settings sheet. */
+  longPressMs: 450,
+});
+
+export type DirectorConfig = typeof DIRECTOR;
