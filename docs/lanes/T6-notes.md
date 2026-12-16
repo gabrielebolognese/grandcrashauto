@@ -81,7 +81,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `tear()` first = flies from the open pose), ≤ 24 vehicles / 16 simulated; `FleetVehicle.dropWheel` (+ dual tyres,
     controller wheel dead, `restoreWheels` on repair); rear-half dp ≥ 25 or blast ≥ 30 → leak chain (caught = explode);
     tanker ≥ 120 dp: leak (2.2× wide) + fleet fire, which lights its own trail 1.5 s later. Fleet crash applies now carry
-    `velocity` (relative) for the wheel-off speed check.
+    `velocity` (relative) for the wheel-off speed check. Split (one hit ≥ FLEET.splitDp 150 × hp/120, cars only): rear
+    slice + trunk + bumperR + the wheels behind the cut = `FleetParts.spawnHalf` (F_FORCE instance, show-only mask,
+    whHide for the front wheels, heavy round box, 2 × partLife), body `shrinkTo(zCut)` (new box via `makeBox`, D01
+    bindCollider, mass × 0.55, `killWheel` for the rear raycast wheels); repair → `unshrink`.
   - `damage2.ts`: Codex vehicle.damage2 / vehicle.split / vehicle.fuse, god items (Wreck my car, Leak fuel, Set my engine
     on fire, Split my car in two), agent state `vehicle.damage`. `sfx.ts`: clunk / tear / whoomph (sfx bus).
   - VehicleState adds `hoodOpen` (0..1, hood-camera hint for T2), `wheelsOff`, `engine`, `leaking`, `split`.
@@ -287,11 +290,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   chunk from the hit position).
 
 ## Follow-ups
-- V05 (not seen in a browser beyond the one smoke run): tune live in ?debug `CONFIG.vehicle.damage2` / `fuel` (hinge
-  wind / turbulence, crumple, split thresholds). Not built: generated / fleet vehicles don't SPLIT (GenVisual.splitClone
-  absent; fleet slice masks PART.front/mid/rear exist for it), container trailer buckle (two halves + a revolute joint
-  breaking after 1 s), fleet engine smoke. T2 may use `vehicle.state.hoodOpen` in the hood camera. V04 can call
-  `FleetVehicle.crush()` / `PlayerVehicle.crushRoof()`. Scenario `scripts/scenarios/v05.mjs` not written (user rule).
+- V05 (seen only through the one smoke run: boot + leak + split + blast command, X, R → no errors): tune live in ?debug
+  `CONFIG.vehicle.damage2` / `fuel` / `features.fleet` (hinge wind / turbulence, crumple, split thresholds). Not built:
+  generated cars YOU drive don't split (GenVisual.splitClone absent: reuse FleetParts.spawnHalf's mask trick, a rear-mask
+  instance following a proxy), container trailer buckle (two halves + a revolute joint breaking after 1 s), fleet
+  engine smoke. T2 may use `vehicle.state.hoodOpen` in the hood camera. V04 can call `FleetVehicle.crush()` /
+  `PlayerVehicle.crushRoof()`. Scenario `scripts/scenarios/v05.mjs` not written (user rule).
 - Invincible (G02-b): the bubble was never seen in a screenshot (tune `CONFIG.vehicle.invincible` idle / pad / hexSize
   live in ?debug). A V03 truck's trailer is a separate fleet D01 handle: NOT covered (ok for G02: the crater blast
   fires before you are placed). T2 can delete Teleporter's local `shieldT` fallback (TODO(G02-b)); G03 Become / G14

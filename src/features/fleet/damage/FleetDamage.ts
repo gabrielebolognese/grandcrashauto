@@ -64,6 +64,8 @@ const _spin = new THREE.Vector3();
 const _tank = new THREE.Vector3();
 
 export interface FleetDamageHost {
+  /** The rear half of a split vehicle: an instance showing `mask` parts (+ its wheels) on a heavy box body. */
+  spawnHalf(v: FleetVehicle, mask: number, wheelHide: number, center: THREE.Vector3, half: THREE.Vector3, mass: number, vel: THREE.Vector3, spin: THREE.Vector3): boolean;
   /** Spawn a flying copy of `part` from the given pose (the panel's open pose). */
   spawnFlyer(v: FleetVehicle, part: number, p: THREE.Vector3, q: THREE.Quaternion, vel: THREE.Vector3, spin: THREE.Vector3): boolean;
   flyWheel(v: FleetVehicle, wheel: number, vel: THREE.Vector3, spin: THREE.Vector3): void;
@@ -81,13 +83,17 @@ export class FleetDamage {
     return this.states.size;
   }
 
-  /** After a D01 hit on `v` (lp = model space, unscaled): spring panels, wheels, leaks. */
+  /** After a D01 hit on `v` (lp = model space, unscaled): spring panels, wheels, leaks, the split. */
   onHit(v: FleetVehicle, hit: DamageHit, lp: THREE.Vector3, part: number): void {
     if (!v.alive || v.dead) return;
     const D = CONFIG.vehicle.damage2;
     const k = Math.max(0.15, (v.def.hp * Math.pow(v.scale, 1.5)) / D.hp);
     const kind = hit.input.kind;
     const amount = hit.amount;
+    // one monstrous hit (a 180 km/h T-bone, a rocket point blank) tears a car in two
+    if ((kind === 'impact' || kind === 'explosion' || kind === 'crush' || kind === 'beam') && amount >= FLEET.splitDp * Math.max(0.5, (v.def.hp * Math.pow(v.scale, 1.5)) / 120)) {
+      if (this.split(v, hit.dir)) return;
+    }
     // a hinged part past partOpen springs open (partDetach still throws it, through FleetSystem.flyPart)
     if (part >= 0 && HINGED.includes(part) && v.partDmg[part] >= FLEET.partOpen && v.partDmg[part] < FLEET.partDetach && !(v.hideMask & (1 << part))) {
       this.spring(v, part, Math.min(2.5, 0.6 + amount / 40));
@@ -161,6 +167,61 @@ export class FleetDamage {
     v.sprungMask |= 1 << part;
     v.hidePart(part);
     this.write(st, h);
+    return true;
+  }
+
+  /**
+   * Tear a car in two behind its cabin (V01 part masks: the rear slice, trunk and rear bumper + the wheels behind the
+   * cut become one heavy tumbling instance; the body keeps the front and middle, a shorter box, the rear raycast wheels
+   * dead so the torn end drags). `away` = the hit direction (the half is thrown along it). false = not a car / done.
+   */
+  split(v: FleetVehicle, away: THREE.Vector3 | null): boolean {
+    const cls = v.def.cls;
+    if (v.shrunk || !v.alive || !v.body || v.extraColliders.length || v.def.colliders?.length || cls === 'bus' || cls === 'truck' || cls === 'trailer' || cls === 'machine') return false;
+    const pb = v.info.partBox;
+    const o = PART.rear * 6;
+    if (Number.isNaN(pb[o])) return false;
+    const zCut = pb[o + 2] + pb[o + 5];
+    const ws = v.info.wheels;
+    let rearW = 0;
+    for (let i = 0; i < ws.length && i < 16; i++) if (ws[i].z < zCut) rearW |= 1 << i;
+    const allW = (1 << Math.min(16, ws.length)) - 1;
+    // a swinging trunk goes with the half
+    const st = this.states.get(v);
+    if (st) {
+      const i = st.hinges.findIndex((h) => h.part === PART.trunk);
+      if (i >= 0) {
+        v.batch.remove(st.hinges[i].slot);
+        st.hinges.splice(i, 1);
+        v.sprungMask &= ~(1 << PART.trunk);
+      }
+    }
+    let mask = 1 << PART.rear;
+    for (const p of [PART.trunk, PART.bumperR]) if (!Number.isNaN(pb[p * 6]) && !(v.hideMask & ~v.sprungMask & (1 << p))) mask |= 1 << p;
+    const center = _c.set(0, pb[o + 1], pb[o + 2]);
+    const half = _d.set(Math.max(0.3, pb[o + 3]), Math.max(0.3, pb[o + 4]), Math.max(0.3, pb[o + 5]));
+    const spin = _spin.set(0, 0, 1).applyQuaternion(v.quaternion).multiplyScalar((Math.random() < 0.5 ? -1 : 1) * (2 + Math.random() * 2));
+    spin.y += (Math.random() - 0.5) * 3;
+    const vel = _vel.copy(v.preVel);
+    if (away) vel.addScaledVector(away, 4);
+    vel.y += 2;
+    if (!this.host.spawnHalf(v, mask, allW & ~rearW, center, half, v.mass * 0.45, vel, spin)) return false;
+    for (const p of [PART.rear, PART.trunk, PART.bumperR]) if (mask & (1 << p)) v.hidePart(p);
+    v.batch.whHide[v.slot] |= rearW;
+    for (let i = 0; i < ws.length && i < 16; i++) if (rearW & (1 << i)) v.killWheel(i);
+    v.shrinkTo(zCut);
+    _p.set(0, pb[o + 1], zCut).multiplyScalar(v.scale).applyQuaternion(v.quaternion).add(v.position);
+    try {
+      const fx = this.ctx.fx;
+      fx.sparks(_p, _e.set(0, 1, 0), 1);
+      fx.debrisBurst?.({ position: _p, velocity: vel, count: 12, size: 0.15, kind: 'metal' });
+      fx.glassShards(_p, 12);
+    } catch {
+      /* fx not ready */
+    }
+    this.ctx.events.emit('partDetached', { part: 'fleet:rearHalf', position: _p });
+    this.ctx.events.emit('bigMoment', { position: _p, score: 0.6, kind: 'split', radius: 8 });
+    this.leak(v);
     return true;
   }
 

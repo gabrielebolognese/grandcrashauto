@@ -518,6 +518,11 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     return true;
   }
 
+  /** V05 FleetDamageHost: the rear half of a split vehicle (lives 2 × partLife). */
+  spawnHalf(v: FleetVehicle, mask: number, wheelHide: number, center: THREE.Vector3, half: THREE.Vector3, mass: number, vel: THREE.Vector3, spin: THREE.Vector3): boolean {
+    return this.parts.spawnHalf(v.batch, v.slot, mask, wheelHide, center, half, v.position, v.quaternion, v.scale, mass, vel, spin, FLEET.partLife * 2);
+  }
+
   /** V05 FleetHost: after a D01 hit. */
   damage2Hit(v: FleetVehicle, hit: DamageHit, lp: THREE.Vector3, part: number): void {
     this.damage2.onHit(v, hit, lp, part);

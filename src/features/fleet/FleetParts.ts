@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RAPIER, G, groups, BodyInterpolator } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
-import { F_NOWHEELS, F_PART, type DefBatch, type FleetRenderer, type LooseWheel } from './render/FleetRenderer';
+import { F_FORCE, F_NOWHEELS, F_PART, type DefBatch, type FleetRenderer, type LooseWheel } from './render/FleetRenderer';
 
 /**
  * V01 · Detached panels (doors, hood, trunk, bumpers) flying as show-only instances of the SAME vehicle mesh
@@ -150,6 +150,54 @@ export class FleetParts {
     const interp = new BodyInterpolator();
     interp.reset(body);
     const f: Flyer = { batch, slot, body, interp, cx, cy, cz, scale: s, life };
+    this.list.push(f);
+    this.write(f, 1);
+    return true;
+  }
+
+  /**
+   * V05 · the rear half of a split vehicle: an F_FORCE instance of slot `src` showing only the `mask` parts and its own
+   * wheels (`wheelHide` = the bits of the wheels that stayed with the front), on a heavy box body (model-space
+   * `center` / `half`, unscaled). Same pooling as flying panels.
+   */
+  spawnHalf(batch: DefBatch, src: number, mask: number, wheelHide: number, center: THREE.Vector3, half: THREE.Vector3, p: THREE.Vector3, q: THREE.Quaternion, s: number, mass: number, vel: THREE.Vector3, spin: THREE.Vector3, life: number): boolean {
+    while (this.list.length >= 48) this.remove(0);
+    _c.copy(center).multiplyScalar(s).applyQuaternion(q).add(p);
+    const { physics } = this.ctx;
+    const body = physics.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(_c.x, _c.y, _c.z)
+        .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+        .setLinvel(vel.x, vel.y, vel.z)
+        .setAngvel({ x: spin.x, y: spin.y, z: spin.z })
+        .setCanSleep(true)
+        .setCcdEnabled(true)
+        .setAngularDamping(0.25)
+        .setLinearDamping(0.05),
+    );
+    const hx = Math.max(0.1, half.x) * s, hy = Math.max(0.1, half.y) * s, hz = Math.max(0.1, half.z) * s;
+    const br = Math.min(0.1 * s, hx * 0.4, hy * 0.4, hz * 0.4);
+    const col = physics.world.createCollider(
+      RAPIER.ColliderDesc.roundCuboid(hx - br, hy - br, hz - br, br)
+        .setMass(mass)
+        .setFriction(0.55)
+        .setRestitution(0.12)
+        .setCollisionGroups(groups(G.DEBRIS, G.WORLD | G.PROP | G.PARKED | G.PLAYER | G.DEBRIS)),
+      body,
+    );
+    physics.tag(col, { kind: 'debris', material: 'metal' });
+    const slot = batch.add(new THREE.Matrix4(), _tmpColor.setRGB(batch.col[src * 3], batch.col[src * 3 + 1], batch.col[src * 3 + 2]), 0);
+    batch.flags[slot] |= F_FORCE;
+    batch.rim.set(batch.rim.subarray(src * 3, src * 3 + 3), slot * 3);
+    batch.st.set(batch.st.subarray(src * 4, src * 4 + 4), slot * 4);
+    batch.dp.set(batch.dp.subarray(src * 4, src * 4 + 4), slot * 4);
+    batch.ds.set(batch.ds.subarray(src * 4, src * 4 + 4), slot * 4);
+    batch.wh.set(batch.wh.subarray(src * batch.nW * 3, (src + 1) * batch.nW * 3), slot * batch.nW * 3);
+    batch.whHide[slot] = wheelHide;
+    batch.setHide(slot, -mask);
+    const interp = new BodyInterpolator();
+    interp.reset(body);
+    const f: Flyer = { batch, slot, body, interp, cx: center.x, cy: center.y, cz: center.z, scale: s, life };
     this.list.push(f);
     this.write(f, 1);
     return true;

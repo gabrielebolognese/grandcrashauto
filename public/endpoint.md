@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 289 · 2026-12-16
+Endpoint version: 290 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3341,8 +3341,12 @@ destruction core too (rockets also push it).
   beat, sparks, metal, glass, a fuel flash, the tank leaks. You keep the front half (55 % of the mass, its chassis
   box shrunk to it, the torn edge drags on the road and sparks, it spins); the rear half (45 %, its own visual sharing
   the dented geometry, its own body) inherits the speed and cartwheels at 2–4 rad/s. Hero cars only (trucks and
-  generated vehicles don't split yet). Event `vehicle.split {position, speed}` + a director `bigMoment` (kind
-  'split'); `vehicle.state.split` = true. R restores one intact car (bodies back to one).
+  generated vehicles you drive don't split yet). Event `vehicle.split {position, speed}` + a director `bigMoment`
+  (kind 'split'); `vehicle.state.split` = true. R restores one intact car (bodies back to one).
+  **Fleet cars split too:** one hit of ≥ 150 dp (× hp / 120: a 180 km/h T-bone, a rocket point blank) tears a traffic
+  car in two behind its cabin: the rear slice, trunk, rear bumper and rear wheels tumble away as one heavy instance
+  of the same batch (no new draw call), the front keeps a shorter body and drags its torn end; it leaks.
+  `fleet spawn sedan ahead 15; wait 1; damage blast ahead 15 r 3 power 14`.
 - **Crushed:** `wreck crush` (a monster truck's work): six roof dents fold the cabin down and the glass bursts. Fleet
   cars: `fleet crush [N|all]` flattens the nearest to 35 % height (glass out, tyres flat, dead, no blast).
 - **Tyres:** a bullet within 0.5 m of a wheel bursts that tyre.
@@ -4034,6 +4038,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v290 · 2026-12-16:** A monster hit on a traffic car (a 180 km/h T-bone, a rocket point blank) now tears it in two behind the cabin: the rear end tumbles away on its own while the front drags its torn edge. Try: fleet spawn sedan ahead 15, wait 1, damage blast ahead 15 r 3 power 14.
 
 - **v289 · 2026-12-16:** Riding a plane's wing as Kestrel without pointer lock, A / D now turn your view like in flight instead of side-stepping off the wing. Try: hero ride wing left.
 

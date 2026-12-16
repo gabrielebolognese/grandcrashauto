@@ -42,6 +42,8 @@ export const FLEET = defineFeatureConfig('fleet', {
   /** V05 fuel: rear-half damage points that rupture a fleet tank (≥, and ≥ the scaled leakDp); a tanker at this many dp. */
   leakMin: 25,
   tankerRupture: 120,
+  /** V05: one hit of this many dp (× hp / 120) tears a car in two: the rear slice tumbles away on its own body. */
+  splitDp: 150,
   /** Dent depth (m) per damage point, max per slot. */
   dentPerDp: 0.006,
   dentMax: 0.32,

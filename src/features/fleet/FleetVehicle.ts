@@ -79,6 +79,8 @@ export class FleetVehicle implements FleetVehicleHandle {
   readonly wheelDp: Float32Array;
   rearDp = 0;
   wheelsGone = 0;
+  /** V05: split: the body box only covers the front part. */
+  shrunk = false;
   private interp = new BodyInterpolator();
   private pose = new THREE.Object3D();
   /** Controller wheel per visual wheel spot (dual inner tyres follow the outer one). */
@@ -651,18 +653,78 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.host.flyWheel(this, wi, _v, _v2);
     const ci = this.wheelOf[wi];
     for (let j = 0; j < this.wheelOf.length; j++) if (this.wheelOf[j] === ci) bt.whHide[this.slot] |= 1 << j;
-    if (c && ci !== undefined && !(this.wheelsGone & (1 << ci))) {
-      this.wheelsGone |= 1 << ci;
-      c.setWheelSuspensionStiffness(ci, 0);
-      c.setWheelMaxSuspensionForce(ci, 0);
-      c.setWheelFrictionSlip(ci, 0);
-      c.setWheelSideFrictionStiffness(ci, 0);
-      c.setWheelRadius(ci, 0.05);
-    }
-    if (this.frozen) this.unfreeze();
+    this.killWheel(wi);
+    if (c && this.frozen) this.unfreeze();
     this.body?.wakeUp();
     this.host.ctx.fx.sparks(_v2.set(w.x, w.r, w.z).multiplyScalar(this.scale).applyQuaternion(this.quaternion).add(this.position), _l, 0.9);
     return true;
+  }
+
+  /** V05: the raycast wheel under visual wheel `wi` stops supporting / gripping (no visual change). */
+  killWheel(wi: number): void {
+    const c = this.controller;
+    const ci = this.wheelOf[wi];
+    if (!c || ci === undefined || this.wheelsGone & (1 << ci)) return;
+    this.wheelsGone |= 1 << ci;
+    c.setWheelSuspensionStiffness(ci, 0);
+    c.setWheelMaxSuspensionForce(ci, 0);
+    c.setWheelFrictionSlip(ci, 0);
+    c.setWheelSideFrictionStiffness(ci, 0);
+    c.setWheelRadius(ci, 0.05);
+  }
+
+  /** V05 split: the body keeps only model z ≥ zCut (unscaled): a shorter box, 55 % of the mass. */
+  shrinkTo(zCut: number): void {
+    const b = this.body;
+    const col = this.collider;
+    if (!b || !col || this.extraColliders.length || this.shrunk) return;
+    const { physics } = this.host.ctx;
+    const s = this.scale;
+    const zF = this.def.body.length / 2;
+    const hz = (Math.max(0.6, zF - zCut) * s) / 2;
+    this.host.colliders.delete(col.handle);
+    physics.removeCollider(col);
+    this.collider = this.makeBox(b, this.half.x, this.half.y, hz, ((zCut + zF) / 2) * s);
+    this.destructible?.bindCollider(this.collider.handle);
+    this.shrunk = true;
+    this.mass *= 0.55;
+    this.applyMass();
+  }
+
+  /** V05: the full box back after a split (repair). */
+  private unshrink(): void {
+    const b = this.body;
+    if (!b || !this.shrunk) return;
+    const { physics } = this.host.ctx;
+    this.shrunk = false;
+    this.mass = this.def.mass * this.scale * this.scale * this.scale;
+    if (this.collider) {
+      this.host.colliders.delete(this.collider.handle);
+      physics.removeCollider(this.collider);
+    }
+    this.collider = this.makeBox(b, this.half.x, this.half.y, this.half.z, 0);
+    this.destructible?.bindCollider(this.collider.handle);
+    this.applyMass();
+  }
+
+  /** One round body box (the same as createBody's single box) at model z offset `oz` (scaled). */
+  private makeBox(b: RAPIER.RigidBody, hx: number, hy: number, hz: number, oz: number): RAPIER.Collider {
+    const { physics } = this.host.ctx;
+    const br = Math.min(0.12 * this.scale, hy * 0.4, hx * 0.4, hz * 0.4);
+    const c = physics.world.createCollider(
+      RAPIER.ColliderDesc.roundCuboid(hx - br, hy - br, hz - br, br)
+        .setTranslation(0, this.colY, oz)
+        .setDensity(0)
+        .setFriction(0.55)
+        .setRestitution(0.12)
+        .setCollisionGroups(groups(G.PARKED, G.ALL))
+        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+        .setContactForceEventThreshold(this.mass * 160),
+      b,
+    );
+    physics.tag(c, { kind: 'parkedCar', material: 'metal', data: { fleet: this.id } });
+    this.host.colliders.set(c.handle, this);
+    return c;
   }
 
   /** V05: the raycast wheels torn off come back (repair). */
@@ -730,6 +792,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.wheelDp.fill(0);
     this.rearDp = 0;
     this.restoreWheels();
+    this.unshrink();
     this.partDmg.fill(0);
     const bt = this.batch;
     const o = this.slot * 4;
