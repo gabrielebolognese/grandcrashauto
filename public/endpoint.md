@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 126 · 2026-12-16
+Endpoint version: 127 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1434,14 +1434,23 @@ target (`fly jumbo target arch`); hits bring down sections in stages; `wonders r
 
 Kilometre-scale wonders that are not cities, placed by the seed (same seed → same list), visible from 30+ km (they
 render past the camera's far plane and keep a hazy silhouette in clear air; fog and storms swallow them), all
-crashable. This first slice ships the **stone arch**: a 5 km catenary of 36 voussoirs, apex 1.8 km up, one always
+crashable. Built so far: the **stone arch**: a 5 km catenary of 36 voussoirs, apex 1.8 km up, one always
 7–10 km from the start city (more every ~25 km in rings 1–2). Each wonder is ONE D01 destructible with a part per
 section: missiles, crashes, bombs and nukes break sections. Break the **keystone** and the two halves sag for ~6 s
 (creaking, dust spilling from the joints), then fall for ~25 s, voussoir by voussoir from the tip, each landing in a
 wall of dust kilometres wide, flattening the forest under it, crushing what it lands on, the ground shaking when the
 boom arrives (distance / 343 m/s). The stubs near the feet stay standing; fallen pieces lie half-sunk in the ground
 and are solid again once the dust settles. Pyramids, Sentinels, the space-elevator tether, ring walls and monolith
-fields follow in the next slices (`wonders` lists only the kinds that are built).
+fields: see below (`wonders` lists only the kinds that are built).
+
+- **Pyramids** (rings 2–3, one always 21–26 km out): 3 km tall on a 4.2 km base, five stepped tiers with a staircase
+  up every face, a glowing doorway, a gold capstone. 20 wedge sections (tier × face): break a wedge and the column of
+  wedges above it on that face peels away outward; hit the capstone and it tumbles down the face.
+- **Sentinels** (rings 2–4, one group always 12–17 km out): 1–3 original hooded, robed stone colossi, 1.2 km standing
+  or ~0.96 km kneeling, amber eyes in a shadowed hood. 9 sections each: break the neck and the hood falls; break the
+  robe and the whole statue topples like a felled tree.
+- **Monolith fields** (rings 2–3): 40 black slabs 300–800 m tall with cyan seams, the tallest in the middle, two
+  rows of them standing like dominoes: topple one (`wonders hit monoliths base`) and the row goes down slab by slab.
 
 Where: God menu → Teleport → **Wonders** (each entry = the wonder's gate, a viewpoint ~7 km out facing it; pick
 ground / 500 m / 3 km / 10 km: in the air you arrive in a jet heading for it). Phone: ☰ GOD → Teleport → Wonders.
@@ -1998,6 +2007,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v127 · 2026-12-16:** Megastructures (S01) grow: 3 km stepped pyramids with gold capstones (one 21–26 km from the city), hooded stone Sentinels 1.2 km tall (a group 12–17 km out) and fields of 40 black monoliths that fall like dominoes. God → Teleport → Wonders; break a wedge, a neck or a slab and watch it peel, topple and chain. Try: wonders hit pyramid · wonders hit sentinel neck · wonders hit monoliths base.
 
 - **v126 · 2026-12-16:** Trees, farmhouses, barns, wind turbines, boulders and biome crystals/candy are solid near you now: bump them and you stop, hit them fast and they go down (pines topple the way you hit them, houses pancake in a cloud of planks, turbines fall with their rotor still spinning) while your car ploughs on; fences, bushes and hay bales burst as you drive through, and fast crashes set trees and barns alight. Try it: 'biome go forest car', then full throttle + turbo into the trees (or 'scatter break 40' next to a farm).
 

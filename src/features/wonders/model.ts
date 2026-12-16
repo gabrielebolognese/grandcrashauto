@@ -20,6 +20,8 @@ export interface SectionSpec {
   /** Oriented box in the section frame (UNSCALED geometry units × scale): centre offset + half extents (m). */
   boxOff: THREE.Vector3;
   half: THREE.Vector3;
+  /** Convex hull points (section frame, unscaled; x y z …) for the collider + D01 part, else the box. */
+  hull?: Float32Array;
   /** Geometry indices into WonderModel.geos: [mid, far]. */
   geo: [number, number];
   hp: number;

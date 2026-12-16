@@ -190,8 +190,11 @@ export class Wonder implements StructureInstance {
     for (const s of this.secs) {
       if (s.spec.noPart) continue;
       let mnx = Infinity, mny = Infinity, mnz = Infinity, mxx = -Infinity, mxy = -Infinity, mxz = -Infinity;
-      for (let c = 0; c < 8; c++) {
-        this.corner(s, c, _v); // mesh frame
+      const hull = s.spec.hull;
+      const nc = hull ? hull.length / 3 : 8;
+      for (let c = 0; c < nc; c++) {
+        if (hull) _v.set(hull[c * 3], hull[c * 3 + 1], hull[c * 3 + 2]).multiply(s.scale).applyQuaternion(s.q).add(s.p);
+        else this.corner(s, c, _v); // mesh frame
         _v.sub(M.aim);
         // world offset → yawed frame (inverse of D01's R(yaw))
         const ox = _v.x * cs - _v.z * sn;
@@ -413,7 +416,11 @@ export class Wonder implements StructureInstance {
     for (const s of comp) top = Math.max(top, s.p.y - pivot.y);
     const rel = comp.map((s) => 0.75 + 0.3 * (1 - Math.min(1, (s.p.y - pivot.y) / Math.max(1, top))) + Math.random() * 0.1);
     this.hinge(comp, pivot, dir, { sag: 0.4 + Math.min(2.2, top / 600), sagAngle: THREE.MathUtils.degToRad(0.8), release: rel, kick: 0.025 });
+    this.kindTopple?.(comp, dir, pivot);
   }
+
+  /** Kind hook: a group started to topple (monolith dominoes). */
+  kindTopple: ((comp: Sec[], dir: THREE.Vector3, pivot: THREE.Vector3) => void) | null = null;
 
   /** Start a hinge group: members rotate about `pivot` so their tops move toward `dir` (horizontal unit). */
   hinge(members: Sec[], pivot: THREE.Vector3, dir: THREE.Vector3, o: { sag: number; sagAngle: number; release: number[]; kick: number }): void {
@@ -464,6 +471,15 @@ export class Wonder implements StructureInstance {
     this.dropCollider(s);
     this.zeroPart(s);
     this.mesh?.setVisibleAt(s.id, false);
+  }
+
+  /** Host effects for plans (dust spilling, sounds). */
+  hostSpill(pos: THREE.Vector3, size: number): void {
+    this.host.spill(pos, size);
+  }
+
+  hostSfx(kind: 'groan' | 'crack' | 'land', pos: THREE.Vector3, size: number): void {
+    this.host.sfx(kind, pos, size);
   }
 
   after(t: number, fn: () => void): void {
@@ -676,12 +692,19 @@ export class Wonder implements StructureInstance {
     this.dropCollider(s);
     const mesh = this.mesh!;
     const h = s.spec.half;
-    this.center(s, _v).add(mesh.position);
-    const desc = R.ColliderDesc.cuboid(Math.max(0.5, h.x * s.scale.x), Math.max(0.5, h.y * s.scale.y), Math.max(0.5, h.z * s.scale.z))
-      .setTranslation(_v.x, _v.y, _v.z)
-      .setRotation({ x: s.q.x, y: s.q.y, z: s.q.z, w: s.q.w })
-      .setCollisionGroups(groups(G.WORLD))
-      .setFriction(0.8);
+    let desc: RAPIER.ColliderDesc | null = null;
+    const hull = s.spec.hull;
+    if (hull) {
+      // hull points are in the section frame: the collider sits at the section origin
+      const pts = s.scale.x === 1 && s.scale.y === 1 && s.scale.z === 1 ? hull : hull.map((v, k) => v * (k % 3 === 0 ? s.scale.x : k % 3 === 1 ? s.scale.y : s.scale.z));
+      desc = R.ColliderDesc.convexHull(pts);
+      if (desc) desc.setTranslation(mesh.position.x + s.p.x, mesh.position.y + s.p.y, mesh.position.z + s.p.z);
+    }
+    if (!desc) {
+      this.center(s, _v).add(mesh.position);
+      desc = R.ColliderDesc.cuboid(Math.max(0.5, h.x * s.scale.x), Math.max(0.5, h.y * s.scale.y), Math.max(0.5, h.z * s.scale.z)).setTranslation(_v.x, _v.y, _v.z);
+    }
+    desc.setRotation({ x: s.q.x, y: s.q.y, z: s.q.z, w: s.q.w }).setCollisionGroups(groups(G.WORLD)).setFriction(0.8);
     const col = this.ctx.physics.world.createCollider(desc);
     this.ctx.physics.tag(col, { kind: 'building', material: 'concrete' });
     s.col = col;

@@ -14,6 +14,10 @@ import { aimOf, KIND_ICON, KIND_LABEL, kindOf, WONDER_KINDS, type WonderKind } f
 import { applyHaze, createWonderMaterial } from './material';
 import type { GroundFn, ModelJob } from './model';
 import { buildArch } from './models/arch';
+import { buildMonoliths } from './models/monoliths';
+import { buildPyramid } from './models/pyramid';
+import { buildSentinels } from './models/sentinel';
+import { installPlan } from './plans';
 import { Wonder, type Sec, type WonderHost } from './Wonder';
 
 /**
@@ -35,6 +39,9 @@ declare module '../../core/events' {
 /** The model generator per kind (slices add the rest). */
 const MODELS: Partial<Record<WonderKind, (site: StructureSite, ground: GroundFn) => ModelJob>> = {
   arch: (site) => buildArch(site),
+  pyramid: (site) => buildPyramid(site),
+  sentinel: (site, ground) => buildSentinels(site, ground),
+  monoliths: (site, ground) => buildMonoliths(site, ground),
 };
 
 export function registerWonderModel(kind: WonderKind, fn: (site: StructureSite, ground: GroundFn) => ModelJob): void {
@@ -130,6 +137,7 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     const model = yield* make(site, ground);
     const w = new Wonder(this, model);
     yield* w.create();
+    installPlan(w);
     this.live.set(site.key, w);
     const dispose = w.dispose.bind(w);
     w.dispose = () => {
