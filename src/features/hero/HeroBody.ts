@@ -114,7 +114,7 @@ export class HeroBody {
       rate = 1.25;
     }
     else if (!air) {
-      if (s.landT < 0.85) want = 'charge';
+      if (s.landT < 1.25) want = 'heroLand';
       else if (!ctl.grounded && s.agl > 0.4) want = v.y < -14 ? 'skydive' : 'jump';
       else if (hs < 0.6) want = 'idle';
       else if (hs < 9.5) {
@@ -130,7 +130,7 @@ export class HeroBody {
       rate = THREE.MathUtils.clamp(0.8 + speed / 200, 0.8, 2.4);
     }
     if (want !== this.clip) {
-      h.play(want, want === 'flyFwd' || this.clip === 'flyFwd' ? 0.32 : 0.18, rate);
+      h.play(want, want === 'heroLand' ? 0.04 : want === 'flyFwd' || this.clip === 'flyFwd' ? 0.32 : 0.18, rate, want === 'heroLand');
       this.clip = want;
     } else h.play(want, 0.2, rate);
     // ── orientation ──

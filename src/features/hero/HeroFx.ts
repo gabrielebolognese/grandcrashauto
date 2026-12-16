@@ -149,6 +149,7 @@ export class HeroFx {
   private cone: VapourCone | null = null;
   private ball: RAPIER_T.Ball | null = null;
   private wakeT = 0;
+  private trailT = 0;
   private wakeSlow = 0;
   private pushC = new THREE.Vector3();
   private pushR = 0;
@@ -564,6 +565,76 @@ export class HeroFx {
       s.ramp = RAMP.SPARK;
       s.heat = 1.3;
       s.tint(kiCol[0], kiCol[1], kiCol[2], 1);
+      k.glow.emit(s, k.time);
+    }
+  }
+
+  /**
+   * Per frame (30 Hz inside): a ki speed trail behind the body above 90 m/s, and in a form a rising aura of motes with
+   * a soft halo. Nothing on low quality.
+   */
+  trail(dt: number, at: THREE.Vector3, vel: THREE.Vector3, speed: number, kiCol: readonly number[], aura: number): void {
+    if (this.ctx.quality.level === 'low') return;
+    this.trailT -= dt;
+    if (this.trailT > 0) return;
+    this.trailT = 1 / 30;
+    const k = kit(this.ctx);
+    if (!k) return;
+    const s = k.s;
+    if (speed > 90) {
+      const inv = 1 / Math.max(1, speed);
+      const n = speed > 343 ? 3 : 2;
+      for (let i = 0; i < n; i++) {
+        s.reset();
+        s.x = at.x - vel.x * inv * rr(0.4, 1.6) + rr(-0.25, 0.25);
+        s.y = at.y - vel.y * inv * rr(0.4, 1.6) + rr(-0.35, 0.35);
+        s.z = at.z - vel.z * inv * rr(0.4, 1.6) + rr(-0.25, 0.25);
+        s.vx = vel.x * 0.15;
+        s.vy = vel.y * 0.15;
+        s.vz = vel.z * 0.15;
+        s.drag = 4;
+        s.life = rr(0.25, 0.45);
+        s.size0 = rr(0.3, 0.55);
+        s.size1 = 0.04;
+        s.stretch = speed > 200 ? 0.01 : 0;
+        s.cell = CELL.GLOW;
+        s.ramp = RAMP.SPARK;
+        s.heat = 1.3;
+        s.tint(kiCol[0], kiCol[1], kiCol[2], 0.9);
+        k.glow.emit(s, k.time);
+      }
+    }
+    if (aura > 0) {
+      for (let i = 0; i < 3; i++) {
+        const a = rr(0, TAU);
+        const r = rr(0.25, 0.55);
+        s.reset();
+        s.x = at.x + Math.cos(a) * r;
+        s.y = at.y + rr(-0.9, 0.5);
+        s.z = at.z + Math.sin(a) * r;
+        s.vx = vel.x * 0.9 + Math.cos(a) * 0.4;
+        s.vy = vel.y * 0.9 + rr(1.5, 3.5) * aura;
+        s.vz = vel.z * 0.9 + Math.sin(a) * 0.4;
+        s.drag = 2;
+        s.life = rr(0.35, 0.6);
+        s.size0 = rr(0.25, 0.45) * aura;
+        s.size1 = 0.03;
+        s.cell = CELL.FLAME_A;
+        s.ramp = RAMP.SPARK;
+        s.heat = 1.5;
+        s.tint(kiCol[0], kiCol[1], kiCol[2], 0.85);
+        k.glow.emit(s, k.time);
+      }
+      s.reset().pos(at);
+      s.vx = vel.x;
+      s.vy = vel.y;
+      s.vz = vel.z;
+      s.life = 0.12;
+      s.size0 = s.size1 = 1.6 + 0.6 * aura;
+      s.cell = CELL.GLOW;
+      s.ramp = RAMP.SPARK;
+      s.heat = 0.6;
+      s.tint(kiCol[0], kiCol[1], kiCol[2], 0.22 * aura);
       k.glow.emit(s, k.time);
     }
   }

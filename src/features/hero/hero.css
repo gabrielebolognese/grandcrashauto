@@ -1,0 +1,70 @@
+/*
+ * H01 ki hero HUD: a speed / Mach / altitude readout under the top bar and a first-time key hint (desktop).
+ * No backdrop-filter over the canvas; readable on a phone.
+ */
+.hero-hud {
+  position: absolute;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 58px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 2;
+  text-align: center;
+  font-family: var(--font-display);
+  color: #fffdf8;
+  text-shadow: 0 1px 2px rgba(20, 28, 48, 0.75), 0 0 6px rgba(20, 28, 48, 0.35);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s ease, visibility 0s linear 0.25s;
+}
+.hero-hud.on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.25s ease;
+}
+.hero-hud .hh-speed {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.hero-hud .hh-speed b {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.85;
+  margin-left: 3px;
+}
+.hero-hud .hh-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.9;
+}
+.hero-hud .hh-mach {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(143, 245, 234, 0.92);
+  color: #14303a;
+  text-shadow: none;
+}
+.hero-hud .hh-mach.off {
+  display: none;
+}
+.hero-hud .hh-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.85;
+  max-width: 92vw;
+}
+.hero-hud .hh-hint.off {
+  display: none;
+}
+.is-touch .hero-hud .hh-hint {
+  display: none;
+}
+.hero-hud.rec {
+  display: none;
+}

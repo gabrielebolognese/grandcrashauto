@@ -124,6 +124,10 @@ export class HeroController {
   /** Seconds Space has been held since the jump (take-off charge). */
   private holdUp = 0;
   private jumped = false;
+  private probeN = 0;
+  private probeAgl = Infinity;
+  /** DOWN held this air step (a slide onto a flat surface lands on it). */
+  private downHeld = false;
   /** A take-off happened since the last step's events (set between steps by dashes / commands too). */
   private toPending = false;
   /** Tumble (knocked by a blast) seconds left: input off, the body flails. */
@@ -211,6 +215,22 @@ export class HeroController {
       return w === null || w === undefined || !Number.isFinite(w) ? NaN : w;
     } catch {
       return NaN;
+    }
+  }
+
+  /** Metres from the feet down to the first collider (roof, deck) within max, Infinity = none. */
+  private probeDown(max: number): number {
+    const world = this.ctx.physics.world;
+    if (!world) return Infinity;
+    const p = this.state.position;
+    _ray.origin.x = p.x;
+    _ray.origin.y = p.y - HIP;
+    _ray.origin.z = p.z;
+    try {
+      const hit = world.castRay(_ray, max, true, undefined, this.rayGroups, undefined, undefined, this.keep);
+      return hit ? hit.timeOfImpact : Infinity;
+    } catch {
+      return Infinity;
     }
   }
 
@@ -397,6 +417,7 @@ export class HeroController {
       if (it.down > 0.5 && it.moveY <= 0 && s.dash <= 0 && s.agl < 30) want = Math.min(want, 5 + s.agl * 1.1);
     }
     s.boosting = want > HERO.cruise * scale * 1.05;
+    this.downHeld = it.down > 0.5 && this.tumble <= 0;
     if (this.tumble <= 0) this.steer(dt, _d, want, scale);
     // over water: a hover floor (no swimming); landing on ground happens in the sweep / samples
     _disp.copy(v).multiplyScalar(dt);
@@ -405,8 +426,16 @@ export class HeroController {
     // soft landing: Ctrl / DOWN near the ground (or the autopilot's land) with little speed
     const floor = this.floorUnder();
     s.agl = Math.max(0, s.position.y - HIP - floor);
+    // roofs / decks / bridges under a slow hero (10 Hz probe, 200 m): the height over what he would land on
+    if (s.speed < 60) {
+      if (--this.probeN <= 0) {
+        this.probeN = 6;
+        this.probeAgl = this.probeDown(200);
+      }
+      if (this.probeAgl < s.agl) s.agl = this.probeAgl;
+    } else this.probeN = 0;
     if (s.mode === 'air' && s.agl < 2.2 && (it.down > 0.5 || (ap.on && ap.land)) && s.speed < HERO.landSpeed + 5 && this.ev.water !== this.ev.water) {
-      this.land(_p.set(s.position.x, floor, s.position.z), UP, Math.max(0, -v.y));
+      this.land(_p.set(s.position.x, s.position.y - HIP - s.agl, s.position.z), UP, Math.max(0, -v.y));
     }
   }
 
@@ -650,7 +679,8 @@ export class HeroController {
       if (dn < 0) disp.addScaledVector(_n, -dn);
       // a hair of separation along the normal (never sticks)
       p.addScaledVector(_n, 0.005);
-      if (air && groundish && kind !== undefined && _n.y > 0.75 && speed < HERO.landSpeed && this.ap.on && this.ap.land) {
+      // easing down onto a roof / deck / road (Ctrl held, or the autopilot's land): stand on it
+      if (air && groundish && _n.y > 0.75 && speed < HERO.landSpeed + 5 && (this.downHeld || (this.ap.on && this.ap.land))) {
         this.land(_p.set(hit.witness1.x, hit.witness1.y, hit.witness1.z), _n, into);
         return;
       }

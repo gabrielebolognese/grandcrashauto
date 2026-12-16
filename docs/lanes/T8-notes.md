@@ -197,6 +197,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   H01 hooks ready: `setAnchor(fn)` (strings from the hand), `camFocus` (hero focus → terrain streams around a far
   puppet; core modes keep the player's focus on purpose: terrain colliders under the car must stay), `puppet(id, target)`.
 
+- **H01 ki hero KESTREL** (2026-12-16, task H01). `src/features/hero/` (feature 'hero', slot postCamera ORDER −2: the
+  camera + the body matrix are written before ragdolls (−1) / the C01 pool (0) upload → no 1-frame lag at Mach 1).
+  - `types.ts` (IHero = `ctx.hero` = `ctx.features.hero`, HeroPower plug-in API for H02–H10, PlayerModes 'hero', events
+    `heroBoom` / `heroLand`; `heroAction` stays declared in hero-planes/types.ts with H01's kinds added + `power`).
+  - `Controller.ts` (kinematic: ground walk/run/jump, Space held 0.25 s = take-off; air hover/cruise/boost/dash toward the
+    look, turn-rate limit; 1–3 Rapier castShape sweeps per step: slide < 60 m/s, SMASH THROUGH ≥ 60 (collider ignored
+    0.35 s, 70 % speed); analytic ground samples every 8 m of the step = no terrain tunnelling at 1500 m/s; superhero
+    landing when into-surface speed > 40; Ctrl eases down; 10 Hz 200 m probe = agl over roofs; autopilot `ap` for
+    commands / lunges; `toPending` latches take-offs made between steps).
+  - `HeroCamera.ts` (chase 5/8/14 m, far 40, shoulder, front/orbit; speed lag along the velocity; push-in ray; trauma;
+    FOV 62 → 84; aspect-corrected like the rig; far plane by agl). C = the rig's cycle: its mode CHANGE is the cue.
+  - `HeroBody.ts` (`kestrelLook()`: STYLE.wraps = bit 22 in src/npc/model.ts + material.ts regions 2/8/10: hips = acc
+    (coral sash), forearms = inner (white wraps), shins = shoes (black wraps); clips idle/walk/run/jump/skydive/
+    hover/flyFwd/flail/strikes + NEW `heroLand` clip (C01 clips.ts, id 53); pitch along the climb, bank, hover lean).
+  - `Melee.ts` (find person / car / anything in reach; lunge ≤ 45 m; jab-jab-kick; cars mass × 22 m/s + roll, traffic
+    wakes first; D01 for the rest), `Targeting.ts` (12 Hz camera ray 5 km + 4° sky-plane soft lock), `HeroFx.ts`
+    (vapour cone = the ONE mesh, take-off ring, crater + rubble rim + ring push + F02 pure wave, smash bursts, punch
+    rings, flares, blink streak, ki trail + form aura motes, wake: dust/leaves, rocked cars, bowled people, trees),
+    `HeroHud.ts` (+ hero.css: km/h, MACH badge, agl, 9 s key hint on desktop), `agent.ts` (`hero …` commands, queued
+    while a teleport warp runs; `heroStatus`), `index.ts` (playable 'hero', Codex H01, command + alias `kestrel`,
+    agent state, G14 bookmark part).
+  - X01: the hero is a weapon host ('hero' provider, camera aim) and his first weapon `ki` "Ki fists" (custom fire →
+    `HeroSystem.fire()`: powers → melee → ki shot). FIRE / ALT / the wheel / the phone FIRE button come from X01.
+    The first frame X01 resolves the hero host, `select('ki')`.
+  - H01 basic forms (H04 replaces): 1/2/3 = gold / blue / violet = speed × 1.6 / 2.4 / 3.6 + ki colour + aura motes.
+    Slam (E with nothing to grab, Q): air = meteor dive (ap.land), ground = stomp. Blink (V) = to the crosshair.
+    Burst (X) = D01 explosion + F02 pure ring. Puppet (G) = `heroPlanes.pickPlane()`. Orb (4) = cosmetic until H07.
+  - Audio: Sfx `heroPunch / heroCrack / sonicBoom / heroLand / heroBlink`, `src/audio/HeroWind.ts` (pink band + brown
+    rumble by speed), listeners in Audio.ts (heroAction kinds, heroBoom, heroLand). NpcSystem `nearestPerson()`.
+
 ## Gotchas
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near
   you are physical and arrive as `parkedCarHit`. R04 event positions are shared temps: copy them at once.
@@ -223,6 +253,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- H01 (not seen on screen, build rule): tune live in ?debug `hero.*` (camAir/camBoost/camLag, turnFast, accel, brake,
+  windLevel). If the `heroLand` clip pose looks off, it is `buildHeroLand()` in src/npc/clips.ts (keyed reachW/legToW).
+  Not done: ships in the soft lock (SH01), ragdoll-ish 'knocked' mode (H09), a real Sky Orb (H07), boarding (H06).
+
 - H05 rest: slices A (grab/carry/throw/drag), B (ride, punches, engine sniping), D (ships) + hero G flow (crosshair
   pick: soft lock 6° up to 10 km), Codex title back to "Hero vs planes & ships", agent state under `hero.puppets`
   (acceptance) once H01 registers 'hero'. Nothing of slice C was seen on screen (build rule): tune

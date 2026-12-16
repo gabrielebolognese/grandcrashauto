@@ -70,6 +70,8 @@ export const CLIP = {
   wave: 50,
   cower: 51,
   guard: 52,
+  // H01 the ki hero
+  heroLand: 53,
 } as const;
 export type ClipId = (typeof CLIP)[keyof typeof CLIP];
 export type ClipName = keyof typeof CLIP;
@@ -1355,6 +1357,29 @@ function buildKick(): PoseFn {
   ]);
 }
 
+/**
+ * H01 superhero landing: the impact drives him into a deep crouch, left knee down, right foot planted forward, the
+ * right fist on the ground, the left arm swept back; a beat of stillness, then the head comes up. 1.3 s one-shot.
+ */
+function buildHeroLand(): PoseFn {
+  const low = (headPitch: number, rootY: number, lean: number) => (p: Pose) => {
+    stand(p);
+    p.setRoot(0, rootY, -0.04);
+    p.set(BONE.Pelvis, 16 + lean, -6, 0).set(BONE.Spine, 14 + lean * 0.6, -4, 0).set(BONE.Chest, 10, -4, 0).set(BONE.Head, headPitch, 6, 0);
+    legToW(p, 1, -0.16, 0.085, 0.34, 0, 0.6, 1, 0);
+    legToW(p, 0, 0.13, 0.11, -0.5, 0, -1, 0.35, -35);
+    reachW(p, 1, -0.24, 0.12 + rootY * 0.1, 0.3, -0.7, 0.4, -1);
+    reachW(p, 0, 0.44, 0.74 + rootY * 0.2, -0.42, 0.8, 0.3, 0.2);
+  };
+  return keyed([
+    { t: 0, build: low(24, 0.4, 10) },
+    { t: 0.14, build: low(28, 0.36, 12) },
+    { t: 0.7, build: low(26, 0.37, 11) },
+    { t: 1.05, build: low(-6, 0.42, 6) },
+    { t: 1.3, build: low(-10, 0.43, 5) },
+  ]);
+}
+
 /** Roundhouse with the rear (right) leg: pivot, the shin whips round horizontally, recoil. */
 function buildRoundhouse(): PoseFn {
   const chamber = (yaw: number) => (p: Pose) => {
@@ -1602,6 +1627,7 @@ function defs(): ClipDef[] {
     { id: CLIP.wave, name: 'wave', duration: 2, loop: true, fps: 20, fn: wave },
     { id: CLIP.cower, name: 'cower', duration: 2, loop: true, fps: 15, fn: cower },
     { id: CLIP.guard, name: 'guard', duration: 1.25, loop: true, fps: 20, fn: guardLoop },
+    { id: CLIP.heroLand, name: 'heroLand', duration: 1.3, loop: false, fps: 30, fn: buildHeroLand() },
   ];
 }
 

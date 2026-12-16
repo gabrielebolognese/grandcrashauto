@@ -10,6 +10,7 @@ import { HIP, HeroController, type HeroIntent } from './Controller';
 import { HeroBody } from './HeroBody';
 import { HeroCamera } from './HeroCamera';
 import { HeroFx, KI } from './HeroFx';
+import { HeroHud } from './HeroHud';
 import { Melee, type MeleeHost } from './Melee';
 import { Targeting } from './Targeting';
 import type { HeroActionId, HeroCameraFn, HeroPower, HeroState, HeroTarget, IHero } from './types';
@@ -54,6 +55,7 @@ export class HeroSystem implements FeatureSystem, IHero {
   readonly fxs: HeroFx;
   readonly melee: Melee;
   readonly aim: Targeting;
+  readonly hud: HeroHud;
   readonly playable: Playable;
   active = false;
   private powers: HeroPower[] = [];
@@ -96,6 +98,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.fxs = new HeroFx(ctx);
     this.melee = new Melee(ctx);
     this.aim = new Targeting(ctx);
+    this.hud = new HeroHud(ctx);
     const sys = this;
     this.mh = {
       ctx,
@@ -277,6 +280,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.powers = [];
     this.releaseHolds();
     this.fxs.dispose();
+    this.hud.dispose();
     this.body.dispose();
     if (this.ctx.hero === this) this.ctx.hero = undefined;
   }
@@ -460,6 +464,7 @@ export class HeroSystem implements FeatureSystem, IHero {
       this.hitStopT -= realDt;
       if (this.hitStopT <= 0) ctx.game.holdTimeScale('hero.hitstop', null);
     }
+    this.hud.update(realDt, this.active && ctx.game.state === 'driving', this.ctl.state);
     if (!this.active) return;
     if ((ctx.game.mode as string) !== 'hero') {
       this.deactivate();
@@ -493,6 +498,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.cam.update(realDt, this.center, s);
     this.fxs.update(dt, this.center, s.velocity);
     this.fxs.wake(dt, this.center, s.velocity, s.speed, s.agl);
+    this.fxs.trail(dt, this.center, s.velocity, s.speed, this.kiColor, this.form === 'base' ? 0 : this.form === 'gold' ? 0.7 : this.form === 'blue' ? 0.85 : 1);
     this.aim.update(realDt, this.center);
     // first frame X01 sees the hero: fists in hand
     if (this.weaponPending && ctx.weapons?.host?.kind === 'hero') {
@@ -797,6 +803,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     });
     this.fxs.flare(this.center, 0.6, this.kiColor);
     this.emitAction('aura', this.center, 0.5);
+    this.hud.entered();
   }
 
   private exit(): Handoff {
