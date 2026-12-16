@@ -66,6 +66,8 @@ export interface EdgeRef {
   /** R01-b · Narrows: a sky-high crossing (deck skyDeck over the channel centre (x, z) ± half, ramps on viaducts,
    * straight plan, a cable-stayed main span) */
   sky?: { x: number; z: number; half: number; main: number; name: string; id: string };
+  /** R01-c · site spur ending at a viewpoint gate facing (x, z) (ABSOLUTE): turning circle + name board at node a */
+  vista?: { x: number; z: number };
 }
 
 /** How an edge leaves a node. */

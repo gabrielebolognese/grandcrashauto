@@ -2,12 +2,15 @@ import { edgeDesc, edgesNearRect, type EdgeDesc, type EdgeRef, type MNode } from
 import { countryEdgeDesc, countryEdgesNearRect, nodeAny } from './country';
 import { gateNode, spurEdgeDesc, spursNearRect } from './spurs';
 import { isNarrowsBridgeKey, narrowsEdgeDesc, narrowsEdgesNearRect, narrowsNode } from './narrows';
+// R01-c: structure-site gates (S01 / W05 sitesInRect) register as a spur source in every thread that builds the net
+import './siteGates';
 
 /**
  * R01 · one entry point for every road class (PURE, worker-safe): highway lattice edges (+ the R01-b mega-bridge),
  * country roads (+ their T-links into highway junctions), site spurs and (R01-b) the Narrows crossings. Keys: highway
  * "i,j>i,j+1" / "xN>0,1", country "c3,4>c4,4" / "2,1>c5,3" (a T-link from highway junction 2,1), spurs
- * "g:apt.3_-2>c5,3" (gate → junction), Narrows bridges "g:nw.<id>.a>g:nw.<id>.b" (their bridgeheads are spur gates).
+ * "g:apt.3_-2>c5,3" (gate → junction; R01-c sites "g:site.arch-2_1>c9,4"), Narrows bridges "g:nw.<id>.a>g:nw.<id>.b"
+ * (their bridgeheads are spur gates).
  */
 
 /** True for country / spur edge keys (they contain a country junction "c…" or start with "g:"). */

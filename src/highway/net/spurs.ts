@@ -8,8 +8,8 @@ import { cNodeFrame, cNodeY, ccfg, countryCellKeys, countryHalf, getCNode, hwJun
  * R01 slice C · Spurs (PURE, worker-safe, ABSOLUTE): every structure site with a gate gets an access road from its
  * gate to the nearest country junction (or highway junction) within `CONFIG.highway.spur.maxLen` (country-road
  * geometry; the next candidate when the first one is too steep or across water).
- *  - Gate sources: S02 airports (built in) + `registerSpurSource()` for W05 / S01 sites (TODO(W05): register
- *    `sitesInRect()` gates from src/terrain/sites when it lands — any pure module imported by the terrain workers).
+ *  - Gate sources: S02 airports (built in) + `registerSpurSource()`: R01-b Narrows bridgeheads (narrows.ts), R01-c
+ *    structure sites (siteGates.ts: S01 / W05 `sitesInRect` gates; the main thread primes them from netWorker.ts).
  *  - Keys: gate node "g:<source>.<id>", spur edge "g:<source>.<id>>c3,4". The spur never changes the target
  *    junction's own frame (it joins as a side road with a trim), so the rest of the network is independent of sites.
  */
@@ -27,6 +27,8 @@ export interface SpurGate {
   name: string;
   /** road class of its access road (default 'spur', a dead end; R01-b Narrows bridgeheads: 'country', a through road) */
   cls?: EdgeClass;
+  /** R01-c · a viewpoint gate (wonders, landmarks): the point it faces (ABSOLUTE site centre) → turning circle + board */
+  vista?: { x: number; z: number };
 }
 
 /** A PURE gate source: push the gates of every site whose gate lies in the ABSOLUTE rectangle. `known` = the main
@@ -128,7 +130,7 @@ export function spurOf(g: SpurGate): EdgeRef | null {
     const key = `${g.key}>${c2.key}`;
     const water = chordWater(key, g, c2.n);
     if (water > 260) continue;
-    res = { key, a: g.key, b: c2.key, cls: g.cls ?? 'spur', forced: true, coastal: null, sea: false, h: 0, water };
+    res = { key, a: g.key, b: c2.key, cls: g.cls ?? 'spur', forced: true, coastal: null, sea: false, h: 0, water, vista: g.vista };
     break;
   }
   targets.set(g.key, res);

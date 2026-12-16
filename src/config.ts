@@ -1786,7 +1786,7 @@ export const CONFIG = {
       overpass: 7.2, // m clearance of a country overpass over a highway
       laybyEvery: 3000, // m between lay-bys
     },
-    spur: { maxLen: 3000, routeRadius: 3000 },
+    spur: { maxLen: 3000, routeRadius: 3000, sites: true }, // R01-c sites: S01 / W05 structure gates get spurs
   },
 
   // ───────────────────────────── navigation / map (owner: src/nav) ──────────────

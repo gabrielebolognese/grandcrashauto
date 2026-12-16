@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 146 · 2026-12-16
+Endpoint version: 147 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1430,15 +1430,31 @@ Country roads appear within ~4 km of you (map and directions included) and as a 
 Filmable: drive off a highway at a T-junction (the median gap), floor it up a country road, launch off the overpass
 hump onto the highway below.
 
-**Spurs:** every airport (and, as they land, every wonder / town / farm / landmark site with a gate) has its own
-two-lane access road from its gate to the nearest country junction within 3 km, so every place on the map is
-reachable by road and by directions. **Junction cards:** on a highway, a "🛣️ <name> junction ahead" card pops up
-~300 m before each junction.
+**Spurs:** every airport and every wonder (and, as they land, every town / farm / landmark site whose type has a
+gate) has its own two-lane access road from its gate to the nearest country junction within 3 km (a highway
+junction as a fallback), so every place on the map is reachable by road and by directions. A board 22 m in from the
+junction names the place and the distance (blue for airports, brown for wonders: "Arch of Velmar · 2.4 km").
+**Junction cards:** on a highway, a "🛣️ <name> junction ahead" card pops up ~300 m before each junction.
+
+**Roads to the wonders (R01-c):** a wonder's spur starts at its gate, the viewpoint 3–8 km out that faces it
+(`teleport` to a wonder lands there), and leaves AWAY from the wonder: drive it in and the last kilometre aims
+straight at the arch / pyramid / Sentinel / Skyhook / ring wall / monolith field. The road ends at a **viewpoint**: a
+paved turning circle (24 m across) with a cream kerb, a low stone parapet on the wonder side, two mint coin
+telescopes aimed at it, a bench facing it and a brown "VIEWPOINT · <name>" board for arriving drivers. The parapet
+has a collider: hit it fast and you vault over toward the wonder.
+- `drive road vista [speed N]` (also `viewpoint` / `wonder`) — fade, then the car is on the access road of the
+  nearest wonder within 30 km whose gate has a road, ~480 m before the turning circle, driving in (toast "🔭 <name>
+  · viewpoint ahead"). God menu: World → Roads → "Drive to the nearest wonder viewpoint".
+- `roads` gains a line `🔭 viewpoints: <name> · 4.2 km · …` (the viewpoint gates known around you).
+- Recipe "Wonder reveal": `day; drive road vista speed 24; wait 1; director shot track for 12` — the wonder grows in
+  the windscreen until the road ends at the parapet. Variant: `turbo on` at 200 m and vault the parapet.
+- Note: the gates come from the structure-site lattice (`sitesInRect`, S01 today, W05 later); the main thread gets
+  them from a road-network worker within ~6.2 km of you, so a spur appears a moment after you arrive in a new area.
 
 Commands (`gca.do("…")`):
 - `roads [km]` — the nearest highway, country road and site spur: `name A → B · distance · road/bridge/tunnel ·
   lanes · heading your way · next junction in … · style · edge key`, plus how many edges are routed around you.
-- `drive road [highway|country|spur] [north|east|south|west] [speed N [kmh]]` — fade, then the car is on the nearest
+- `drive road [highway|country|spur|vista] [north|east|south|west] [speed N [kmh]]` — fade, then the car is on the nearest
   road of that class (middle lane), facing your current heading (or the compass word) at N m/s (default 25). Plain
   `drive` is still "back in the car".
 - `route <place | id | at X Z>` — map directions (ribbon + turn card) to any place: airports, towns, wonders, biomes,
@@ -2240,6 +2256,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v147 · 2026-12-16:** Every wonder now has its own road: a brown sign at the junction names it, and the road ends at a viewpoint (turning circle, stone parapet, telescopes, bench) facing the wonder. Try it: Tab → World → Roads → "Drive to the nearest wonder viewpoint" (or drive road vista).
 
 - **v146 · 2026-12-16:** In the police car, ambulance and fire truck the phone SIREN button shows a 🚨, the tow truck's HOOK a 🪝. The kart and bubble car keep their speed when you lift off the gas.
 

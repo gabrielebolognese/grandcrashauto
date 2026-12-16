@@ -1,31 +1,37 @@
 import { CONFIG } from '../config';
 import { reportError } from '../core/debugOverlay';
 import { narrowsCellCompute, primeNarrowsCell, type NarrowsCrossing } from './net/narrows';
+import { primeSiteGateCell, siteGateCellCompute } from './net/siteGates';
+import type { SpurGate } from './net/spurs';
+
+/** What the network worker computes per cell: W01 narrows crossings (R01-b) or structure-site spur gates (R01-c). */
+export type NetCellKind = 'narrows' | 'sites';
 
 /**
- * R01-b · main-thread side of the road-network discovery worker (netWorker.ts): ≤ 2 Narrows cells in flight, each
- * result primed into narrows.ts (then the streamer's `known` queries see that cell's crossings). `ok` turns false when
- * module workers are unavailable or the worker fails: cells are then computed on the main thread, one per `fallbackGap`
- * seconds (a hitch on shore cells, but the crossings still appear). The worker closes after 45 s without work.
+ * R01-b · main-thread side of the road-network discovery worker (netWorker.ts): ≤ 2 cells in flight (Narrows cells
+ * and, R01-c, site gate cells share the budget), each result primed into narrows.ts / siteGates.ts (then the
+ * streamer's `known` queries see that cell). `ok` turns false when module workers are unavailable or the worker fails:
+ * cells are then computed on the main thread, one per `fallbackGap` seconds (a hitch on shore cells, but the
+ * crossings and spurs still appear). The worker closes after 45 s without work.
  */
 export class NetClient {
   ok = true;
   private w: Worker | null = null;
-  /** "i_j" → performance.now() when posted */
+  /** "<kind>:i_j" → performance.now() when posted */
   private pending = new Map<string, number>();
   private idle = 0;
   private timeouts = 0;
   private fallbackT = 0;
-  readonly stats = { cells: 0, avgMs: 0, maxMs: 0, errors: 0, restarts: 0, mainThread: 0 };
+  readonly stats = { cells: 0, sites: 0, avgMs: 0, maxMs: 0, errors: 0, restarts: 0, mainThread: 0 };
 
-  constructor(private onCell: (i: number, j: number) => void) {}
+  constructor(private onCell: (kind: NetCellKind, i: number, j: number) => void) {}
 
   get inFlight(): number {
     return this.pending.size;
   }
 
-  isPending(i: number, j: number): boolean {
-    return this.pending.has(`${i}_${j}`);
+  isPending(kind: NetCellKind, i: number, j: number): boolean {
+    return this.pending.has(`${kind}:${i}_${j}`);
   }
 
   private ensure(): Worker | null {
@@ -34,7 +40,7 @@ export class NetClient {
       const w = new Worker(new URL('./netWorker.ts', import.meta.url), { type: 'module', name: 'roads-net' });
       w.onmessage = (e: MessageEvent) => this.handle(e.data);
       w.onerror = (e: ErrorEvent) => {
-        reportError('[highways] network worker failed: Narrows on the main thread from now on', e.message);
+        reportError('[highways] network worker failed: Narrows / site gates on the main thread from now on', e.message);
         this.fail();
       };
       // the same config snapshot the terrain workers get (seed + world / terrain / highway sections)
@@ -44,38 +50,40 @@ export class NetClient {
       this.w = w;
       this.stats.restarts++;
     } catch (err) {
-      reportError('[highways] no network worker: Narrows on the main thread', err);
+      reportError('[highways] no network worker: Narrows / site gates on the main thread', err);
       this.ok = false;
       this.w = null;
     }
     return this.w;
   }
 
-  /** Ask for a Narrows cell; false when busy (2 in flight / main-thread fallback cooling down). */
-  request(i: number, j: number): boolean {
+  /** Ask for a cell; false when busy (2 in flight / main-thread fallback cooling down). */
+  request(kind: NetCellKind, i: number, j: number): boolean {
     if (!this.ok) {
       // no worker: compute here, rarely
       if (this.fallbackT > 0) return false;
       this.fallbackT = 0.6;
       try {
-        narrowsCellCompute(i, j);
+        if (kind === 'narrows') narrowsCellCompute(i, j);
+        else siteGateCellCompute(i, j);
         this.stats.mainThread++;
       } catch (err) {
-        if (this.stats.errors++ < 3) reportError(`[highways] Narrows cell ${i}_${j} failed`, err);
-        primeNarrowsCell(i, j, [], CONFIG.game.seed);
+        if (this.stats.errors++ < 3) reportError(`[highways] ${kind} cell ${i}_${j} failed`, err);
+        if (kind === 'narrows') primeNarrowsCell(i, j, [], CONFIG.game.seed);
+        else primeSiteGateCell(i, j, [], CONFIG.game.seed);
       }
-      this.onCell(i, j);
+      this.onCell(kind, i, j);
       return true;
     }
     if (this.pending.size >= 2) return false;
     const w = this.ensure();
     if (!w) return false;
-    const k = `${i}_${j}`;
+    const k = `${kind}:${i}_${j}`;
     if (this.pending.has(k)) return true;
     this.pending.set(k, performance.now());
     this.idle = 0;
     try {
-      w.postMessage({ type: 'narrows', i, j, seed: CONFIG.game.seed });
+      w.postMessage({ type: kind, i, j, seed: CONFIG.game.seed });
     } catch (err) {
       reportError('[highways] network worker request failed', err);
       this.fail();
@@ -84,20 +92,26 @@ export class NetClient {
     return true;
   }
 
-  private handle(m: { type?: string; i: number; j: number; seed: number; list: NarrowsCrossing[]; error?: string; ms: number }): void {
-    if (!m || m.type !== 'narrows') return;
-    this.pending.delete(`${m.i}_${m.j}`);
+  private handle(m: { type?: string; i: number; j: number; seed: number; list: unknown; error?: string; ms: number }): void {
+    if (!m || (m.type !== 'narrows' && m.type !== 'sites')) return;
+    const kind: NetCellKind = m.type;
+    this.pending.delete(`${kind}:${m.i}_${m.j}`);
     if (m.seed !== CONFIG.game.seed) return; // another world meanwhile: the streamer asks again
     let list = m.list;
     if (m.error) {
-      if (this.stats.errors++ < 3) reportError(`[highways] Narrows cell ${m.i}_${m.j} failed in the worker`, m.error);
+      if (this.stats.errors++ < 3) reportError(`[highways] ${kind} cell ${m.i}_${m.j} failed in the worker`, m.error);
       list = [];
     }
-    primeNarrowsCell(m.i, m.j, Array.isArray(list) ? list : [], m.seed);
+    const arr = Array.isArray(list) ? list : [];
+    if (kind === 'narrows') primeNarrowsCell(m.i, m.j, arr as NarrowsCrossing[], m.seed);
+    else {
+      primeSiteGateCell(m.i, m.j, arr as SpurGate[], m.seed);
+      this.stats.sites += arr.length;
+    }
     const n = ++this.stats.cells;
     this.stats.avgMs += (m.ms - this.stats.avgMs) / n;
     if (m.ms > this.stats.maxMs) this.stats.maxMs = m.ms;
-    this.onCell(m.i, m.j);
+    this.onCell(kind, m.i, m.j);
   }
 
   /** Per frame (real dt): drop requests stuck > 12 s (the streamer asks again), close the worker when idle. */
@@ -110,7 +124,7 @@ export class NetClient {
         if (now - t > 12000) {
           this.pending.delete(k);
           if (++this.timeouts >= 3) {
-            reportError('[highways] network worker stopped answering: Narrows on the main thread');
+            reportError('[highways] network worker stopped answering: Narrows / site gates on the main thread');
             this.fail();
             return;
           }

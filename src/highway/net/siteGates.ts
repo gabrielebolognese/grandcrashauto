@@ -1,0 +1,165 @@
+import { CONFIG } from '../../config';
+import { insideAirportPad } from '../../features/airports/gen';
+import { sitesInRect, structureType, structureTypes } from '../../features/structures/lattice';
+import type { StructureSite } from '../../features/structures/types';
+// The S01 wonder types register at import: every thread that builds the network (terrain workers carving the spur
+// corridors, the network worker, the main thread) must see the same types. TODO(W05): its sites registry globs every
+// feature gen.ts itself (same list in every worker); this import is then redundant but harmless.
+import '../../features/wonders/gen';
+import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
+import { nearHome } from './lattice';
+import { registerSpurSource, type SpurGate, type SpurSource } from './spurs';
+
+/**
+ * R01-c · Structure sites → spur gates (PURE, worker-safe, ABSOLUTE coordinates).
+ *
+ * Every site of `sitesInRect` (S01's minimal lattice today; W05 keeps the name and the StructureSite shape when its
+ * tiered lattice replaces it) whose TYPE declares a `gate` gets an access road: its gate (the viewpoint facing the
+ * site) becomes a spur gate `g:site.<site key>`, and spurs.ts joins it to the nearest junction in front of it
+ * (away from the site, ≤ `CONFIG.highway.spur.maxLen`). Wonders and landmarks get a VISTA end: a paved turning
+ * circle at the gate facing the site, with a brown name board (chunkBuild `vista()`), so the last kilometres of the
+ * road aim at the wonder.
+ *
+ * Work is done per 4096 m gate cell (every site whose gate lies in the cell): the terrain workers compute cells on
+ * demand (corridor carving), the main thread asks the network worker (src/highway/netWorker.ts 'sites') and primes
+ * the result here — its `known` queries never place a site.
+ * W05: site placement may query road corridors (highways / country roads); while a gate cell is computed this source
+ * returns nothing (no recursion: sites never depend on their own spurs).
+ */
+
+/** Gate cell size (m). */
+export const SITE_CELL = 4096;
+
+// ───────────────────────────── caches (per gate cell) ─────────────────────────────
+const cells = new Map<number, SpurGate[]>();
+onSeedChange(() => cells.clear());
+const ck = (i: number, j: number) => i * 100003 + j;
+
+function remember(i: number, j: number, list: SpurGate[]): SpurGate[] {
+  cells.set(ck(i, j), list);
+  if (cells.size > 3000) {
+    let n = cells.size - 2200;
+    for (const k of cells.keys()) {
+      cells.delete(k);
+      if (--n <= 0) break;
+    }
+  }
+  return list;
+}
+
+let reachN = -1;
+let reachM = 0;
+/** m: the farthest a declared gate lies from its site centre (cell queries pad the site rect by it). */
+function gateReach(): number {
+  const T = structureTypes();
+  if (T.length !== reachN) {
+    reachN = T.length;
+    reachM = 0;
+    for (const t of T) if (t.gate) reachM = Math.max(reachM, t.gate.dist ?? t.radius * 1.6);
+  }
+  return reachM > 0 ? reachM + 80 : 0;
+}
+
+const clean = (s: string) => s.replace(/[>,]/g, '_');
+
+/** The spur gate of a site (null: its type declares no gate, or the gate is wet / at home / on an airport pad). */
+function gateOfSite(s: StructureSite): SpurGate | null {
+  const t = structureType(s.type);
+  const g = s.gate;
+  if (!t?.gate || !g) return null;
+  let dx = g.ax - s.ax, dz = g.az - s.az;
+  const L = Math.hypot(dx, dz);
+  if (L < 1) return null;
+  dx /= L;
+  dz /= L;
+  const x = g.ax, z = g.az;
+  if (nearHome(x, z, 300) || !dryLand(x, z, 60) || insideAirportPad(x, z, 120)) return null;
+  const y = H(x, z);
+  if (!(y > 1.5)) return null;
+  const vista = t.family === 'wonder' || t.family === 'landmark';
+  return {
+    key: `g:site.${clean(s.key)}`, x, z, y, dirX: dx, dirZ: dz, name: s.name,
+    vista: vista ? { x: s.ax, z: s.az } : undefined,
+  };
+}
+
+/** > 0 while a cell is being computed: a road query made from inside site placement (W05 keeps landmarks off the
+ * road corridors) sees no site spurs instead of recursing — sites never depend on their own access roads. */
+let busy = 0;
+
+/** Compute one gate cell (workers; the main thread only without a network worker). */
+export function siteGateCellCompute(i: number, j: number): SpurGate[] {
+  checkSeed();
+  const hit = cells.get(ck(i, j));
+  if (hit) return hit;
+  const out: SpurGate[] = [];
+  const D = gateReach();
+  if (D > 0) {
+    const x0 = i * SITE_CELL, z0 = j * SITE_CELL, x1 = x0 + SITE_CELL, z1 = z0 + SITE_CELL;
+    busy++;
+    try {
+      const list = sitesInRect(x0 - D, z0 - D, x1 + D, z1 + D, CONFIG.game.seed, []);
+      for (const s of list) {
+        const g = s.gate;
+        if (!g || g.ax < x0 || g.ax >= x1 || g.az < z0 || g.az >= z1) continue;
+        const sg = gateOfSite(s);
+        if (sg) out.push(sg);
+      }
+    } finally {
+      busy--;
+    }
+  }
+  out.sort((a, b) => (a.key < b.key ? -1 : 1));
+  return remember(i, j, out);
+}
+
+/** Main thread: a cell from the network worker (same pure code + seed + config snapshot as the terrain workers). */
+export function primeSiteGateCell(i: number, j: number, list: SpurGate[], seed: number): void {
+  if (seed !== CONFIG.game.seed) return;
+  checkSeed();
+  remember(i, j, list);
+}
+
+/** True when gate cell (i, j) is known on this thread (main: primed by the worker). */
+export function siteGateCellKnown(i: number, j: number): boolean {
+  checkSeed();
+  return cells.has(ck(i, j));
+}
+
+/** Gates of a cell: computed (or cached); `known` (main thread) → only cached, undefined when not primed yet. */
+export function siteGateCell(i: number, j: number, known: boolean): SpurGate[] | undefined {
+  checkSeed();
+  const hit = cells.get(ck(i, j));
+  if (hit || known) return hit;
+  return siteGateCellCompute(i, j);
+}
+
+/** Site gates switched on (CONFIG.highway.spur.sites, default true). */
+export const siteGatesOn = (): boolean => CONFIG.highway.spur?.sites !== false;
+
+/** Every known site gate within r of an ABSOLUTE point (main thread: primed cells only), nearest first. */
+export function siteGatesKnownNear(x: number, z: number, r: number, vistaOnly = false): SpurGate[] {
+  checkSeed();
+  const out: SpurGate[] = [];
+  const i0 = Math.floor((x - r) / SITE_CELL), i1 = Math.floor((x + r) / SITE_CELL);
+  const j0 = Math.floor((z - r) / SITE_CELL), j1 = Math.floor((z + r) / SITE_CELL);
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++)
+      for (const g of cells.get(ck(i, j)) ?? []) if ((!vistaOnly || g.vista) && Math.hypot(g.x - x, g.z - z) <= r) out.push(g);
+  out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+  return out;
+}
+
+// ───────────────────────────── the spur source ─────────────────────────────
+const SOURCE: SpurSource = (minX, minZ, maxX, maxZ, out, known) => {
+  if (!siteGatesOn() || busy > 0) return;
+  const i0 = Math.floor(minX / SITE_CELL), i1 = Math.floor(maxX / SITE_CELL);
+  const j0 = Math.floor(minZ / SITE_CELL), j1 = Math.floor(maxZ / SITE_CELL);
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const list = siteGateCell(i, j, known);
+      if (!list) continue;
+      for (const g of list) if (g.x >= minX && g.x <= maxX && g.z >= minZ && g.z <= maxZ) out.push(g);
+    }
+};
+registerSpurSource(SOURCE);

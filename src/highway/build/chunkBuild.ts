@@ -1,7 +1,7 @@
 import type { ColliderKind, SurfaceMaterial } from '../../core/Physics';
 import { hash32 } from '../../core/rng';
 import { CONFIG } from '../../config';
-import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, laneStart, laneWOf, lanesAt, outerOf, pylonHeightOf, type EdgeRoute } from '../net/route';
+import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, VISTA_OFF, VISTA_R, laneStart, laneWOf, lanesAt, outerOf, pylonHeightOf, type EdgeRoute } from '../net/route';
 import type { Kicker, Layby, MegaJump, RestStop } from '../net/features';
 import { isMinor } from '../net/lattice';
 import { teeDirsAt } from '../net/country';
@@ -93,6 +93,7 @@ const C_WOOD = rgb(0xb98a5a);
 const C_PYLON = rgb(0xf1eadc);
 const C_PYLON_SHADE = rgb(0xd9d0bf);
 const C_CABLE = rgb(0xe8edf1);
+const C_SIGN_BROWN = rgb(0x6e4426); // R01-c: tourist-attraction boards (viewpoints at wonders / landmarks)
 const KICK_COL: [number, number, number][] = [rgb(0xcfc8bb), rgb(0x7f8fa6), rgb(0xa07a52), rgb(0xc4935e)];
 const KICK_SIDE: [number, number, number][] = [rgb(0xb4ad9f), rgb(0x5f6d82), rgb(0x86643f), rgb(0x9c7144)];
 const KICK_MAT: SurfaceMaterial[] = ['concrete', 'metal', 'dirt', 'wood'];
@@ -278,6 +279,10 @@ export class ChunkBuilder {
       yield;
       for (const lb of this.r.features.laybys) if (this.ownsStation((lb.s0 + lb.s1) / 2)) this.layby(lb);
       this.trimPads();
+      if (this.r.cls === 'spur') {
+        this.vistaEnd();
+        this.siteSign();
+      }
       this.roadCollider();
       return this.out;
     }
@@ -1549,6 +1554,101 @@ export class ChunkBuilder {
         g.quad(Q, C_ASPH_C);
       } else g.quad(P, C_ASPH_C);
     }
+  }
+
+  // ───────────────────────────── R01-c: site spurs ─────────────────────────────
+  /**
+   * The gate end (s = 0) of a spur to a wonder / landmark viewpoint (EdgeRef.vista): a paved turning circle behind
+   * the road end (route.ts gives it a flat formation), a cream kerb, a low stone parapet on the site side with two
+   * coin telescopes aimed at the site, a bench facing it, and a brown VIEWPOINT board for arriving drivers.
+   */
+  private vistaEnd(): void {
+    const r = this.r, v = r.desc.ref.vista;
+    if (!v || this.i0 !== 0 || r.n < 2) return;
+    const g = this.out.main;
+    const tx = r.tx[0], tz = r.tz[0];
+    const y0 = r.y[0];
+    const R = VISTA_R, N = 28;
+    const cx = r.x[0] - tx * VISTA_OFF, cz = r.z[0] - tz * VISTA_OFF;
+    // toward the site (≈ −t: the spur leaves the site)
+    let sx = v.x - cx, sz = v.z - cz;
+    const sl = Math.hypot(sx, sz) || 1;
+    sx /= sl;
+    sz /= sl;
+    // pavement: a fan just under the road surface (the road's own pavement wins where they overlap) + its collider
+    const yd = y0 - 0.03;
+    const verts: number[] = [cx, yd, cz];
+    const idx: number[] = [];
+    for (let k = 0; k < N; k++) {
+      const a = (k / N) * Math.PI * 2;
+      verts.push(cx + Math.sin(a) * R, yd, cz + Math.cos(a) * R);
+    }
+    for (let k = 0; k < N; k++) {
+      const a = 1 + k, b = 1 + ((k + 1) % N);
+      idx.push(0, a, b); // increasing angle: CCW seen from above (normal up)
+      g.tri(cx, yd, cz, verts[3 * a], yd, verts[3 * a + 2], verts[3 * b], yd, verts[3 * b + 2], C_ASPH_C[0], C_ASPH_C[1], C_ASPH_C[2]);
+    }
+    this.out.cols.push({ type: 'trimesh', verts, idx, tag: TAG_ROAD });
+    // rim: kerb all round except the road entry, a parapet (with a collider) on the site-facing arc
+    const half = (Math.PI * R) / N + 0.05;
+    for (let k = 0; k < N; k++) {
+      const am = ((k + 0.5) / N) * Math.PI * 2;
+      const dx = Math.sin(am), dz = Math.cos(am);
+      const fx = Math.cos(am), fz = -Math.sin(am); // tangent
+      if (dx * tx + dz * tz > 0 && Math.abs(R * (-dx * tz + dz * tx)) < this.hw + 0.6) continue; // the road comes in here
+      if (dx * sx + dz * sz > 0.34) {
+        const rp = R + 0.35;
+        const px = cx + dx * rp, pz = cz + dz * rp;
+        g.box(px, y0 + 0.37, pz, fx, fz, 0.22, 0.4, half, C_PARAPET);
+        g.box(px, y0 + 0.8, pz, fx, fz, 0.28, 0.04, half + 0.02, C_CREAM);
+        this.out.cols.push({ type: 'cuboid', c: [px, y0 + 0.4, pz], h: [0.25, 0.45, half], fx, fz, pitch: 0, tag: TAG_CONCRETE });
+      } else g.box(cx + dx * (R + 0.15), y0 + 0.03, cz + dz * (R + 0.15), fx, fz, 0.15, 0.09, half, C_CREAM);
+    }
+    // two coin telescopes by the parapet, aimed at the site
+    for (const th of [-0.32, 0.32]) {
+      const c = Math.cos(th), sn = Math.sin(th);
+      const dx = sx * c - sz * sn, dz = sx * sn + sz * c;
+      const px = cx + dx * (R - 1.1), pz = cz + dz * (R - 1.1);
+      g.box(px, y0 + 0.5, pz, sx, sz, 0.07, 0.5, 0.07, C_STEEL);
+      g.box(px, y0 + 1.15, pz, sx, sz, 0.14, 0.14, 0.38, C_MINT, 0.12);
+      g.box(px - sx * 0.42, y0 + 1.1, pz - sz * 0.42, sx, sz, 0.07, 0.07, 0.06, C_BLACK);
+    }
+    // a bench to one side, facing the site
+    {
+      const th = 1.2, c = Math.cos(th), sn = Math.sin(th);
+      const dx = sx * c - sz * sn, dz = sx * sn + sz * c;
+      const px = cx + dx * (R - 2.4), pz = cz + dz * (R - 2.4);
+      g.box(px, y0 + 0.45, pz, sx, sz, 1.0, 0.05, 0.25, C_WOOD);
+      g.box(px, y0 + 0.22, pz, sx, sz, 0.8, 0.22, 0.06, C_TRUNK);
+      g.box(px - sx * 0.24, y0 + 0.78, pz - sz * 0.24, sx, sz, 1.0, 0.22, 0.04, C_WOOD);
+    }
+    // the board: on the right of arriving drivers (they travel −s), facing them
+    const sB = R - VISTA_OFF + 10;
+    if (sB < r.L - 20) this.board(sB, `VIEWPOINT · ${r.desc.a.name || 'Lookout'}`, 3);
+  }
+
+  /** Every site spur: a board 22 m in from its junction, facing drivers turning in ("<site> · 2.4 km"). */
+  private siteSign(): void {
+    const r = this.r;
+    const sS = r.L - r.trimB - 22;
+    if (sS < 40 || !this.ownsStation(sS)) return;
+    const name = r.desc.a.name;
+    if (!name) return;
+    this.board(sS, `${name} · ${(sS / 1000).toFixed(1)} km`, r.desc.ref.vista ? 3 : 1);
+  }
+
+  /** A roadside board on the right of drivers travelling −s (toward the gate), facing them: two posts + panel. */
+  private board(s: number, text: string, style: number): void {
+    const g = this.out.main;
+    const l = -(this.hw + 2.6);
+    const [fx, fz] = this.tanS(s);
+    for (const dl of [-1.7, 1.7]) {
+      this.ptS(s, l + dl, 1.15, this.t3, 0);
+      g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.07, 1.15, 0.07, C_STEEL);
+    }
+    this.ptS(s, l, 2.25, this.t3, 0);
+    g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 2.05, 0.6, 0.05, style === 3 ? C_SIGN_BROWN : C_SIGN_BLUE);
+    this.signQuad(s + 0.08, -1, l, 1.95, 1.72, 2.78, this.atlas.slot(text, style));
   }
 
   // ───────────────────────────── R01-b: Narrows cable-stayed main span ─────────────────────────────

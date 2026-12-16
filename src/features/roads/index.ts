@@ -7,6 +7,10 @@ import type { Highways } from '../../highway/Highways';
 import { getNode, megaBridgeFor } from '../../highway/net/lattice';
 import { narrowsKnownNear } from '../../highway/net/narrows';
 import { getRoute, laneStart, laneWOf, lanesAt, K_BRIDGE, K_TUNNEL, type EdgeRoute } from '../../highway/net/route';
+import { SITE_CELL, siteGateCellCompute, siteGatesKnownNear } from '../../highway/net/siteGates';
+import { gatesInRect, spurOf, type SpurGate } from '../../highway/net/spurs';
+import { sitesInRect, structureType } from '../structures/lattice';
+import type { StructureSite } from '../structures/types';
 
 /**
  * R01 · Endless road network — the player-facing side: video-maker commands (`roads`, `drive road …`, `route …`),
@@ -15,6 +19,8 @@ import { getRoute, laneStart, laneWOf, lanesAt, K_BRIDGE, K_TUNNEL, type EdgeRou
  * roads + T-links, spurs.ts site access roads, narrows.ts the sky-high Narrows crossings, net.ts the dispatcher).
  * R01-b: the Halcyon Bridge (lattice.ts `megaBridgeFor`, the S08 hook) and the Narrows crossings are Teleport places,
  * `drive road bridge|halcyon` puts the car on one, `roads` lists them.
+ * R01-c: every wonder (S01) / landmark (W05) gate has a spur ending at a viewpoint (siteGates.ts): `drive road vista`
+ * puts the car on the nearest one, driving in with the wonder ahead.
  */
 
 const NAME = 'roads';
@@ -69,7 +75,16 @@ function cmdRoads(args: string[], _raw: string, ctx: GameContext): string {
     );
   }
   lines.push(skyLine(ax, az));
+  lines.push(vistaLine(ax, az));
   return lines.join('\n');
+}
+
+/** R01-c: the viewpoint spurs known around you (wonders / landmarks). */
+function vistaLine(ax: number, az: number): string {
+  const parts = siteGatesKnownNear(ax, az, 30000, true)
+    .slice(0, 3)
+    .map((g) => `${g.name} · ${km(Math.hypot(g.x - ax, g.z - az))}`);
+  return `🔭 viewpoints: ${parts.length ? `${parts.join(' · ')} (drive road vista)` : 'none known yet (drive road vista finds the nearest wonder)'}`;
 }
 
 /** R01-b: the sky-high crossings: the Halcyon Bridge + the Narrows known around you. */
@@ -107,6 +122,7 @@ function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
   }
   speed = Math.max(0, Math.min(140, speed));
   if (rest.includes('bridge') || rest.includes('halcyon') || rest.includes('narrows')) return driveSky(ctx, hw, rest, speed);
+  if (rest.includes('vista') || rest.includes('viewpoint') || rest.includes('wonder')) return driveVista(ctx, hw, speed);
   const pose = me(ctx);
   const compass: Record<string, number> = { north: 0, east: 90, south: 180, west: 270 };
   const cw = rest.find((a) => a in compass);
@@ -229,6 +245,69 @@ function driveSky(ctx: GameContext, hw: Highways, rest: string[], speed: number)
   return `driving onto ${name} · ${Math.round(speed)} m/s (${Math.round(speed * 3.6)} km/h) · deck 55 m over the water${pick ? ' · cable-stayed main span ahead' : ` · ${km(m!.len)} of bridge ahead`}`;
 }
 
+/**
+ * R01-c · wonder / landmark sites whose type declares a gate within 30 km of the player, nearest gate first (the
+ * S01 / W05 lattice is memoized: the wonders feature lists ±30 km anyway, so this is cheap).
+ */
+function vistaSites(ax: number, az: number): StructureSite[] {
+  const R = 30000;
+  const out: StructureSite[] = [];
+  for (const s of sitesInRect(ax - R, az - R, ax + R, az + R)) {
+    const t = structureType(s.type);
+    if (s.gate && t?.gate && (t.family === 'wonder' || t.family === 'landmark')) out.push(s);
+  }
+  out.sort((a, b) => Math.hypot(a.gate!.ax - ax, a.gate!.az - az) - Math.hypot(b.gate!.ax - ax, b.gate!.az - az));
+  return out;
+}
+
+/** The spur gate of a site (its gate cell computed here once: pure, the same list the network worker primes). */
+function vistaGateOf(s: StructureSite): SpurGate | null {
+  const g = s.gate;
+  if (!g) return null;
+  const key = `g:site.${s.key.replace(/[>,]/g, '_')}`;
+  return siteGateCellCompute(Math.floor(g.ax / SITE_CELL), Math.floor(g.az / SITE_CELL)).find((q) => q.key === key) ?? null;
+}
+
+/**
+ * R01-c · `drive road vista`: the car on the access road of the nearest wonder / landmark, ~480 m before its viewpoint
+ * turning circle, driving in (the wonder fills the windscreen). Gate, spur and route are computed behind the fade.
+ */
+function driveVista(ctx: GameContext, hw: Highways, speed: number): string {
+  const { ax, az } = me(ctx);
+  const sites = vistaSites(ax, az).slice(0, 5);
+  if (!sites.length) return 'error: no wonder or landmark within 30 km ("wonders" lists them; teleport to one first)';
+  if (ctx.game.state !== 'driving') ctx.game.play();
+  if (ctx.game.mode === 'plane') ctx.planes.backToCar();
+  else if (ctx.game.mode !== 'car') void ctx.control.become('car');
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    try {
+      for (const site of sites) {
+        const g = vistaGateOf(site);
+        if (!g) continue;
+        gatesInRect(g.x - 1, g.z - 1, g.x + 1, g.z + 1, true); // spurs.ts remembers the gate (its node resolves)
+        const e = spurOf(g);
+        const r = e ? getRoute(e.key) : null;
+        if (!e || !r) continue;
+        hw.ensureRoute(e.key, e.a, e.b);
+        const s = Math.max(Math.min(30, r.L / 2), Math.min(r.L - r.trimB - 40, 480));
+        placeOn(ctx, hw, r, s, -1, speed);
+        ctx.events.emit('toast', { text: `🔭 ${g.name} · viewpoint ahead`, ms: 2600 });
+        return;
+      }
+      ctx.events.emit('toast', { text: `🔭 no road reaches a wonder viewpoint near you`, ms: 2600 });
+    } catch (err) {
+      console.error('[roads] drive road vista failed', err);
+    }
+  };
+  ctx.ui.fade(go);
+  window.setTimeout(go, 1500);
+  const first = sites[0];
+  return `driving to the viewpoint of ${first.name} (or the next wonder whose gate has a road) · gate ${km(Math.hypot(first.gate!.ax - ax, first.gate!.az - az))} from you · ${Math.round(speed)} m/s (${Math.round(speed * 3.6)} km/h) · the road ends at a turning circle facing it`;
+}
+
 function cmdRoute(args: string[], _raw: string, ctx: GameContext): string {
   const nav = ctx.nav as unknown as {
     entries?(): { id: string; name: string; ax: number; az: number }[];
@@ -275,7 +354,7 @@ function routeLen(ctx: GameContext): number {
 }
 
 registerAgentCommand('roads', cmdRoads, 'roads [km] · the nearest highway, country road and site spur: name, distance, bridge/tunnel, heading your way, next junction · how many edges are routed around you', { feature: NAME });
-registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge · plain "drive" = back in the car', { feature: NAME, override: true });
+registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon|vista] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge, vista = the access road of the nearest wonder / landmark, ~480 m before its viewpoint, driving in · plain "drive" = back in the car', { feature: NAME, override: true });
 registerAgentCommand('route', cmdRoute, 'route <place | id | at X Z> · set map directions (ribbon + turn card) to any place: airports, towns, wonders, biomes, coordinates · route off', { feature: NAME });
 
 // ───────────────────────────── junction cards + state ─────────────────────────────
@@ -358,6 +437,12 @@ registerGodItem({
 });
 
 registerGodItem({
+  id: 'roads.vista', tab: 'world', section: 'Roads', label: 'Drive to the nearest wonder viewpoint', icon: '🔭', feature: NAME, kind: 'button',
+  onPress: () => run('drive road vista speed 22'),
+  command: 'drive road vista speed 22',
+});
+
+registerGodItem({
   id: 'roads.halcyon', tab: 'world', section: 'Roads', label: 'Drive onto the Halcyon Bridge (16 km over the sea)', icon: '🌉', feature: NAME, kind: 'button',
   onPress: () => run('drive road halcyon speed 35'),
   command: 'drive road halcyon speed 35',
@@ -407,6 +492,20 @@ registerCodex({
     phone: 'Drive as usual · ☰ GOD → World → Roads → Halcyon Bridge / nearest sky-high bridge',
   },
   tryIt: 'drive road halcyon speed 40; wait 1; turbo on',
+});
+
+registerCodex({
+  id: 'R01c',
+  title: 'Roads to the wonders',
+  pitch: 'Every wonder has its own road. Brown signs at the junction point the way, and the road ends at a viewpoint: a turning circle with a stone parapet, telescopes and a bench, facing the wonder. The last kilometre aims straight at it.',
+  category: 'World',
+  feature: NAME,
+  controls: {
+    pc: 'Drive as usual · Tab → World → Roads → "Drive to the nearest wonder viewpoint" · N map → a wonder → Directions',
+    pad: 'Drive as usual · GOD → World → Roads → nearest wonder viewpoint · MAP → a wonder → Directions',
+    phone: 'Drive as usual · ☰ GOD → World → Roads → nearest wonder viewpoint · MAP → a wonder → Directions',
+  },
+  tryIt: 'day; drive road vista speed 24',
 });
 
 registerCodex({

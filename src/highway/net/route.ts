@@ -25,6 +25,9 @@ export const K_BRIDGE = 1;
 export const K_TUNNEL = 2;
 export const K_GALLERY = 3;
 export const KIND_NAMES = ['road', 'bridge', 'tunnel', 'gallery'] as const;
+/** R01-c · viewpoint turning circle at a site spur's gate end (EdgeRef.vista): radius, centre behind the road end. */
+export const VISTA_R = 12;
+export const VISTA_OFF = 5;
 
 export interface Span {
   s0: number;
@@ -509,6 +512,11 @@ function buildSegments(r: EdgeRoute): void {
     strip(rs.s0 - 30, rs.s1 + 30, lc, rs.w / 2 + 5, K_ROAD, 0);
   }
   for (const lb of r.features.laybys) strip(lb.s0, lb.s1, lb.side * (hwPave + lb.w / 2), lb.w / 2 + 2, K_ROAD, 0);
+  // R01-c: the viewpoint turning circle behind a site spur's gate end gets a flat formation (no trees on it)
+  if (r.desc.ref.vista && r.n > 0) {
+    const cx = r.x[0] - r.tx[0] * VISTA_OFF, cz = r.z[0] - r.tz[0] * VISTA_OFF, yv = r.y[0] - 0.05;
+    segs.push(cx - r.tx[0], cz - r.tz[0], cx + r.tx[0], cz + r.tz[0], yv, yv, VISTA_R + 2.5, K_ROAD);
+  }
   for (const m of r.features.megas) {
     const lo = Math.min(m.sA, m.sEnd), hi = Math.max(m.sA, m.sEnd);
     const gLo = Math.min(m.sLip, m.sLand0), gHi = Math.max(m.sLip, m.sLand0);

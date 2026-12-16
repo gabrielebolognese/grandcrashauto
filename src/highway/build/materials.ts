@@ -49,7 +49,8 @@ export class SignAtlas {
     this.texture.minFilter = THREE.LinearMipmapLinearFilter;
   }
 
-  /** UV rect [u0, v0, u1, v1] of a text slot (drawn on first use). Style: 0 green guide sign, 1 blue service, 2 amber warning. */
+  /** UV rect [u0, v0, u1, v1] of a text slot (drawn on first use). Style: 0 green guide sign, 1 blue service, 2 amber
+   * warning, 3 brown tourist attraction (R01-c viewpoints). */
   slot(text: string, style = 0): [number, number, number, number] {
     const key = style + '|' + text;
     let idx = this.slots.get(key);
@@ -75,7 +76,7 @@ export class SignAtlas {
     const g = this.ctx2d;
     const sw = SignAtlas.W / SignAtlas.COLS, sh = SignAtlas.H / SignAtlas.ROWS;
     const x = (idx % SignAtlas.COLS) * sw, y = Math.floor(idx / SignAtlas.COLS) * sh;
-    const bg = style === 1 ? '#2b5fa8' : style === 2 ? '#f4b63c' : '#2f7a59';
+    const bg = style === 1 ? '#2b5fa8' : style === 2 ? '#f4b63c' : style === 3 ? '#6e4426' : '#2f7a59';
     const fg = style === 2 ? '#1d1d22' : '#f7f5ee';
     g.fillStyle = bg;
     g.fillRect(x, y, sw, sh);

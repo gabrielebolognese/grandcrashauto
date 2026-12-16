@@ -13,7 +13,8 @@ import { K_GALLERY, K_TUNNEL, halfPavedAt, laneStart, laneWOf, lanesAt, peekRout
 import { ChunkBuilder, type ChunkOut, type ColliderSpec } from './build/chunkBuild';
 import { createHighwayMaterials, type HighwayMaterials } from './build/materials';
 import { GeoBuf, rgb } from './build/GeoBuf';
-import { NetClient } from './NetClient';
+import { NetClient, type NetCellKind } from './NetClient';
+import { SITE_CELL, siteGateCellKnown, siteGatesOn } from './net/siteGates';
 
 /**
  * Endless highway network (SPEC-PART3 §4, §8). Generation is PURE and ABSOLUTE (src/highway/net — also used by the
@@ -214,6 +215,16 @@ export class Highways implements IHighways {
     return { [Symbol.iterator]: () => this.routeListGen() };
   }
 
+  /** R01-c: stream an edge now (commands that computed its route behind a fade: it registers at once when cached). */
+  ensureRoute(key: string, a: string, b: string): void {
+    this.wantRoute(key, a, b, -1000);
+  }
+
+  /** R01-b / R01-c: the road-network worker's counters (Narrows + site gate cells). */
+  netStats(): Readonly<NetClient['stats']> {
+    return this.netClient.stats;
+  }
+
   update(_dt: number, _alpha: number): void {
     if (!this.ready) return;
     const realDt = this.ctx.engine.realDt;
@@ -275,9 +286,12 @@ export class Highways implements IHighways {
     // R01-b · the Narrows: ask the worker for the cells around you (nearest first), route their sky-high crossings
     // (their bridgeheads are spur gates: the approaches come with the spurs above)
     if (C.narrows?.on && CR > 0) {
-      this.requestNarrows(fx, fz, C.narrows.radius);
+      this.requestCells('narrows', NARROWS_CELL, narrowsCellKnown, fx, fz, C.narrows.radius);
       for (const e of narrowsEdgesNearRect(fx - CR, fz - CR, fx + CR, fz + CR, true)) this.wantRoute(e.key, e.a, e.b, 100);
     }
+    // R01-c · structure sites (S01 wonders, W05 landmarks): the worker places them and returns their spur gates (every
+    // gate a spur within SR may start from); the spurs themselves come with spursNearRect above
+    if (SR > 0 && CR > 0 && siteGatesOn()) this.requestCells('sites', SITE_CELL, siteGateCellKnown, fx, fz, SR + C.spur.maxLen + 200);
     if (CR > 0 && !this.cScanJob && (force || Math.hypot(fx - this.cScanAt.x, fz - this.cScanAt.z) > 300)) {
       this.cScanAt.set(fx, 0, fz);
       this.cScanJob = { pri: 300, key: 'cscan', it: this.countryScanIter(fx, fz, CR) };
@@ -352,25 +366,26 @@ export class Highways implements IHighways {
     this.jobs.push(job);
   }
 
-  /** R01-b: post the unknown Narrows cells within r of (fx, fz) to the worker, nearest first (≤ 2 in flight). */
-  private requestNarrows(fx: number, fz: number, r: number): void {
+  /** R01-b / R01-c: post the unknown Narrows / site-gate cells within r of (fx, fz) to the worker, nearest first
+   * (≤ 2 in flight for both kinds together). */
+  private requestCells(kind: NetCellKind, cell: number, known: (i: number, j: number) => boolean, fx: number, fz: number, r: number): void {
     const nc = this.netClient;
-    const i0 = Math.floor((fx - r) / NARROWS_CELL), i1 = Math.floor((fx + r) / NARROWS_CELL);
-    const j0 = Math.floor((fz - r) / NARROWS_CELL), j1 = Math.floor((fz + r) / NARROWS_CELL);
+    const i0 = Math.floor((fx - r) / cell), i1 = Math.floor((fx + r) / cell);
+    const j0 = Math.floor((fz - r) / cell), j1 = Math.floor((fz + r) / cell);
     for (let k = 0; k < 2; k++) {
       if (nc.ok && nc.inFlight >= 2) return;
       let bi = 0, bj = 0, bd = Infinity;
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
-          if (narrowsCellKnown(i, j) || nc.isPending(i, j)) continue;
-          const d = Math.hypot((i + 0.5) * NARROWS_CELL - fx, (j + 0.5) * NARROWS_CELL - fz);
+          if (known(i, j) || nc.isPending(kind, i, j)) continue;
+          const d = Math.hypot((i + 0.5) * cell - fx, (j + 0.5) * cell - fz);
           if (d < bd) {
             bd = d;
             bi = i;
             bj = j;
           }
         }
-      if (bd === Infinity || !nc.request(bi, bj) || !nc.ok) return;
+      if (bd === Infinity || !nc.request(kind, bi, bj) || !nc.ok) return;
     }
   }
 
@@ -1198,7 +1213,11 @@ export class Highways implements IHighways {
         }
     if (this.farMesh) tris += (this.farMesh.geometry.getAttribute('position')?.count ?? 0) / 3;
     for (const [k, v] of Object.entries(this.jobMax)) (this.stats as Record<string, number>)['max_' + k] = Math.round(v * 10) / 10;
-    return { ...this.stats, meshes, tris: Math.round(tris), jobs: this.jobs.length, gridCells: this.grid.size, graphNodes: this.graph.nodes.length, graphEdges: this.graph.edges.length, pois: this.pois.length };
+    const ns = this.netClient.stats;
+    return {
+      ...this.stats, meshes, tris: Math.round(tris), jobs: this.jobs.length, gridCells: this.grid.size, graphNodes: this.graph.nodes.length, graphEdges: this.graph.edges.length, pois: this.pois.length,
+      netCells: ns.cells, netSites: ns.sites, netMaxMs: Math.round(ns.maxMs), netMain: ns.mainThread,
+    };
   }
 
   /** Debug: route/sample info for smoke scripts (absolute coords). */

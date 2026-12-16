@@ -1,18 +1,20 @@
 import { CONFIG } from '../config';
 import { narrowsCellCompute } from './net/narrows';
+import { siteGateCellCompute } from './net/siteGates';
 
 /**
  * R01-b · road-network discovery worker (Vite module worker). Work the streamer must not do on the main thread:
  * W01's Narrows search costs up to ~40 ms on a shore cell. Pure code only (the same functions the terrain workers
  * run for corridor carving), the same seed + config snapshot → the same crossings everywhere.
- * Messages: {type:'init', seed, config:{world, terrain, highway}} then {type:'narrows', i, j, seed} →
- * {type:'narrows', i, j, seed, list, error, ms}.
- * TODO(W05): a 'sites' message for `sitesInRect` gates (spur sources the main thread may not place itself).
+ * Messages: {type:'init', seed, config:{world, terrain, highway}} then {type:'narrows'|'sites', i, j, seed} →
+ * {type, i, j, seed, list, error, ms}. 'narrows' = a W01 narrows cell's crossings (narrows.ts), R01-c 'sites' = the
+ * spur gates of the structure sites whose gate lies in a 4096 m gate cell (siteGates.ts: S01 / W05 `sitesInRect`,
+ * whose placement the main thread must not run itself).
  */
 
 type Msg =
   | { type: 'init'; seed: number; config: { world?: unknown; terrain?: unknown; highway?: unknown } }
-  | { type: 'narrows'; i: number; j: number; seed: number };
+  | { type: 'narrows' | 'sites'; i: number; j: number; seed: number };
 
 const scope = self as unknown as {
   postMessage(msg: unknown): void;
@@ -39,16 +41,16 @@ scope.onmessage = (e) => {
     }
     return;
   }
-  if (m.type === 'narrows') {
+  if (m.type === 'narrows' || m.type === 'sites') {
     if (CONFIG.game.seed !== m.seed) CONFIG.game.seed = m.seed; // the net caches drop on a seed change
     const t0 = performance.now();
     let list: unknown = [];
     let error = '';
     try {
-      list = narrowsCellCompute(m.i, m.j);
+      list = m.type === 'narrows' ? narrowsCellCompute(m.i, m.j) : siteGateCellCompute(m.i, m.j);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
-    scope.postMessage({ type: 'narrows', i: m.i, j: m.j, seed: m.seed, list, error, ms: performance.now() - t0 });
+    scope.postMessage({ type: m.type, i: m.i, j: m.j, seed: m.seed, list, error, ms: performance.now() - t0 });
   }
 };

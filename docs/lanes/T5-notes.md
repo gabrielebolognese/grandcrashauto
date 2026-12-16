@@ -128,6 +128,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     known Narrows bridgeheads), god items World → Roads (Halcyon / nearest sky-high), Codex `R01b`, POIs
     `hw-mega-halcyon` / `hw-narrows-<id>`. Endpoint: R01.md "Halcyon Bridge" / "Narrows" sections.
 
+- **R01-c Site spurs + wonder viewpoints** (pure net + Highways + feature `roads`):
+  - `src/highway/net/siteGates.ts` (PURE): spur source over `sitesInRect` (S01's `src/features/structures/lattice.ts`
+    today; W05 keeps the name) per 4096 m gate cell (sites in cell ± max declared `gate.dist` + 80). Only types that
+    DECLARE `gate` get a spur; gate key `g:site.<site key>`, y = natural H, skipped when wet / near home / on an
+    airport pad. Families wonder / landmark → `SpurGate.vista` = site centre → `EdgeRef.vista`. Imported by net.ts
+    (every thread) and side-imports `features/wonders/gen` (types in the workers). `busy` guard: a road query made
+    from inside site placement sees no site spurs (no recursion when W05 keeps landmarks off corridors).
+  - netWorker.ts `'sites'` message, NetClient `request(kind, i, j)` (narrows + sites share ≤ 2 in flight),
+    Highways `requestCells(kind…)` within SR + maxLen + 200; `known` = primed cells only. `debugStats` net counters.
+  - route.ts: `VISTA_R` 12 / `VISTA_OFF` 5 → flat corridor pad behind the gate end. chunkBuild (`cls === 'spur'`):
+    `vistaEnd()` turning circle (fan + trimesh), kerb, parapet arc with cuboid colliders, 2 telescopes, bench,
+    brown "VIEWPOINT · name" board; `siteSign()` board 22 m in from the junction ("name · 2.4 km", blue airports /
+    brown wonders). SignAtlas style 3 = brown.
+  - Feature `roads`: `drive road vista|viewpoint|wonder` (nearest wonder within 30 km by gate, gate cell + spur +
+    route computed behind the fade, `hw.ensureRoute`, car 480 m out driving in), `roads` 🔭 line, god item
+    World → Roads, Codex `R01c`, endpoint R01.md "Roads to the wonders".
+
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,
@@ -148,6 +165,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   cells, 1.7 ms avg / ≤ 40 ms per shore cell, memoized per worker): the first tile in a new coastal area pays it
   once. If terrain streaming lags at coasts, shrink the gate rect for the narrows source first.
 - Never `jobs.sort()` (or reorder) inside a running Highways job: runJobs shifts jobs[0] when it finishes.
+- R01-c: worker / main-thread site agreement needs the SAME registered StructureTypes everywhere: siteGates.ts
+  side-imports wonders/gen; a new feature registering types elsewhere must be imported there too (or W05's glob
+  registry). `drive road vista` computes a gate cell on the main thread (behind the fade) with the same rule.
 
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
@@ -164,9 +184,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - R04: switch to V01 fleet batches/spawn, D01 registration, F11 honk audio (listen to `traffic.honk`), C08 drivers
   bailing out, V03 semis for "drive against the flow"; country roads use MIX_HIGHWAY (semis on lanes 3.4 m wide).
-- R01-c: W05 (not landed on 2026-12-16) → register `sitesInRect` gates with `registerSpurSource` (pure, in its gen
-  module) and add a 'sites' message to netWorker.ts for the main thread's `known` mode; R02 renders
-  `EdgeRoute.style`. S08: suspension dressing of the Halcyon Bridge (`ref.mega`) and of `ref.sky` crossings,
+- W05 landing: if `sitesInRect` / `structureType(s)` move out of `src/features/structures/lattice.ts`, repoint the
+  imports in siteGates.ts + roads/index.ts; drop the wonders/gen side import once W05's registry globs gen.ts;
+  landmark types get spurs only if they declare `gate`. R02 renders `EdgeRoute.style`. S08: suspension dressing of the Halcyon Bridge (`ref.mega`) and of `ref.sky` crossings,
   mega-bridges for big noise seas (needs a local search per sea), O01 shipping lanes under the sky decks.
 - S02: O02/B16 call `registerAirportSource`; S09 builds on kind `military`; P05
   parks a heli on `heli` stands / `helipads`; W05 airport tier + `padsInRect` replace the lattice and the height
