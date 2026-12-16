@@ -1,0 +1,408 @@
+import type { Hex } from '../biomes/types';
+import { registerGiantModel, type GiantModel, type GiantPart, type V3 } from '../giants/models';
+
+/**
+ * W05 · Landmark models (PURE data: both threads import this file; the W04 runtime builds the three bands, colliders
+ * and D03 columns from it). Landmark scale: every model is ≥ 120 m tall or ≥ 300 m wide so it reads to the horizon
+ * through W04's far band (≤ 600 tris: minimum segments, no `minor` parts). Base centre at the origin, +Y up, local +Z
+ * = the front. Keys are 'lm.<type>' (no clash with the giants).
+ */
+
+type P = Partial<GiantPart>;
+const tube = (a: V3, b: V3, r0: number, r1: number, color: Hex, o: P = {}): GiantPart => ({ k: 'tube', a, b, r0, r1, color, ...o });
+const cone = (a: V3, b: V3, r0: number, color: Hex, o: P = {}): GiantPart => ({ k: 'cone', a, b, r0, color, ...o });
+const box = (c: V3, s: V3, color: Hex, o: P = {}): GiantPart => ({ k: 'box', c, s, color, ...o });
+const blob = (c: V3, s: V3, color: Hex, o: P = {}): GiantPart => ({ k: 'blob', c, s, color, ...o });
+const lathe = (c: V3, prof: number[], color: Hex, o: P = {}): GiantPart => ({ k: 'lathe', c, prof, color, ...o });
+const torus = (c: V3, R: number, r: number, color: Hex, o: P = {}): GiantPart => ({ k: 'torus', c, s: [R, r, 0], color, ...o });
+
+const RED = 0xd8452f;
+const WHITE = 0xeeeae2;
+const STEEL = 0x8c9096;
+const CONCRETE = 0xc9c3b6;
+const SAND = 0xc9b48f;
+
+/** A guyed lattice mast (H m) with alternating aviation bands, three guy levels to three anchors. */
+function mast(H: number, colA: Hex, colB: Hex, glow: Hex): GiantModel {
+  const parts: GiantPart[] = [];
+  const n = 7;
+  for (let i = 0; i < n; i++) {
+    const y0 = (i / n) * H;
+    const y1 = ((i + 1) / n) * H;
+    parts.push(tube([0, y0 - (i ? 0.5 : 3), 0], [0, y1 + 0.5, 0], 2.6 - i * 0.12, 2.6 - (i + 1) * 0.12, i % 2 ? colB : colA, { seg: 4 }));
+  }
+  parts.push(tube([0, H, 0], [0, H + 18, 0], 0.6, 0.3, STEEL, { seg: 4, col: false }));
+  parts.push(blob([0, H + 18, 0], [1.8, 1.8, 1.8], glow, { glow: 1, col: false, seg: 0 }));
+  const A = H * 0.47;
+  for (let k = 0; k < 3; k++) {
+    const a = (k * 2 * Math.PI) / 3 + 0.3;
+    const ax = Math.sin(a) * A;
+    const az = Math.cos(a) * A;
+    for (const f of [0.33, 0.66, 0.96]) parts.push(tube([Math.sin(a) * 2, f * H, Math.cos(a) * 2], [ax, -1, az], 0.35, 0.35, 0x9a9a9a, { seg: 3, minor: true, col: false }));
+    parts.push(box([ax, 1, az], [7, 4, 7], CONCRETE, { minor: true, col: false }));
+  }
+  parts.push(box([14, 3, 0], [12, 6, 9], 0xd9d2c5, { minor: true }));
+  return {
+    height: H + 18,
+    radius: 3,
+    parts,
+    glowAt: [0, H + 18, 0],
+    glowColor: glow,
+    glowSize: 26,
+    material: 'concrete',
+    surface: 'concrete',
+    lieDrop: 2,
+    column: { y: [-3, 8, 14, 0.36 * H, 0.68 * H, H + 18], half: [[3, 3], [3, 3], [2.8, 2.8], [2.5, 2.5], [2.2, 2.2]] },
+  };
+}
+
+function waterTower(): GiantModel {
+  const parts: GiantPart[] = [];
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2 + Math.PI / 4;
+    parts.push(tube([Math.sin(a) * 15, -2, Math.cos(a) * 15], [Math.sin(a) * 9, 84, Math.cos(a) * 9], 1.8, 1.5, 0x9aa4a8, { seg: 5 }));
+    for (const y of [24, 52]) {
+      const b = a + Math.PI / 2;
+      const r = 15 - (y / 84) * 6;
+      parts.push(tube([Math.sin(a) * r, y, Math.cos(a) * r], [Math.sin(b) * r, y + 18, Math.cos(b) * r], 0.5, 0.5, 0x9aa4a8, { seg: 3, minor: true, col: false }));
+    }
+  }
+  parts.push(tube([0, -2, 0], [0, 84, 0], 3, 3, 0xb8c0c4, { seg: 6 }));
+  parts.push(lathe([0, 80, 0], [0, 40, 6, 39, 18, 34, 24, 24, 24, 12, 18, 4, 6, 0, 0, 0], 0x5cc8d6, { seg: 14 }));
+  parts.push(torus([0, 104, 0], 24.3, 1.2, WHITE, { seg: 16, minor: true }));
+  parts.push(cone([0, 119, 0], [0, 126, 0], 3, RED, { seg: 6, col: false }));
+  parts.push(blob([0, 126.5, 0], [1.2, 1.2, 1.2], 0xff3020, { glow: 1, col: false, seg: 0 }));
+  return {
+    height: 126,
+    radius: 13,
+    parts,
+    glowAt: [0, 126, 0],
+    glowColor: 0xff3020,
+    glowSize: 18,
+    material: 'concrete',
+    surface: 'concrete',
+    lieDrop: 10,
+    column: { y: [-3, 6, 12, 50, 82, 126], half: [[12, 12], [12, 12], [11, 11], [10, 10], [14, 14]] },
+  };
+}
+
+function grainElevator(): GiantModel {
+  const parts: GiantPart[] = [];
+  for (let k = 0; k < 6; k++) {
+    const x = -40 + k * 16;
+    parts.push(tube([x, -4, 0], [x, 92, 0], 8, 8, k % 2 ? CONCRETE : 0xd4cdbd, { seg: 10 }));
+    parts.push(tube([x, -4, -16], [x, 92, -16], 8, 8, k % 2 ? 0xd4cdbd : CONCRETE, { seg: 10, minor: true }));
+  }
+  parts.push(box([-8, 104, -8], [104, 24, 34], 0xbfb8a8));
+  parts.push(box([-30, 128, -8], [30, 24, 22], 0xb3ab99));
+  parts.push(box([40, 50, 14], [6, 100, 6], 0x9a8f7a, { minor: true }));
+  parts.push(tube([-30, 138, 4], [70, 6, 50], 1.6, 1.6, STEEL, { seg: 4, minor: true, col: false }));
+  parts.push(box([-8, 117, 9.5], [100, 3, 1], 0xd8452f, { col: false }));
+  return { height: 140, radius: 55, parts, material: 'concrete', surface: 'concrete', lieDrop: 10 };
+}
+
+function viaduct(): GiantModel {
+  const parts: GiantPart[] = [];
+  const L = 380;
+  parts.push(box([0, 66, 0], [L, 8, 14], SAND));
+  parts.push(box([0, 71.5, 6.5], [L, 3, 1.2], 0xb5a07c, { minor: true }));
+  parts.push(box([0, 71.5, -6.5], [L, 3, 1.2], 0xb5a07c, { minor: true }));
+  for (let k = 0; k <= 7; k++) {
+    const x = -L / 2 + 10 + k * ((L - 20) / 7);
+    const end = k === 0 || k === 7;
+    parts.push(box([x, 16, 0], [end ? 18 : 11, 104, end ? 16 : 13], k % 2 ? SAND : 0xbda782));
+    // arch spandrels: two slim slabs leaning into the next pier
+    if (k < 7) {
+      const xn = x + (L - 20) / 7;
+      parts.push(tube([x + 4, 38, 0], [(x + xn) / 2, 60, 0], 4, 3, 0xbda782, { seg: 4, col: false }));
+      parts.push(tube([(x + xn) / 2, 60, 0], [xn - 4, 38, 0], 3, 4, 0xbda782, { seg: 4, col: false }));
+    }
+  }
+  return { height: 74, radius: 190, parts, material: 'stone', surface: 'rock', lieDrop: 4 };
+}
+
+function windmill(): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(lathe([0, 0, 0], [11, 100, 13, 70, 16, 30, 19, 2, 19, -6, 0, -6], 0xd8cdb4, { seg: 12 }));
+  parts.push(torus([0, 60, 0], 15.2, 1.4, 0x6a4a32, { seg: 14, minor: true }));
+  parts.push(cone([0, 99, 0], [0, 124, 0], 14, 0x6a4a32, { seg: 10 }));
+  const hub: V3 = [0, 104, 16];
+  parts.push(tube([0, 104, 8], hub, 2.4, 2.4, 0x4a3a2a, { seg: 6, col: false }));
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2 + Math.PI / 4;
+    parts.push(tube(hub, [Math.sin(a) * 64, 104 + Math.cos(a) * 64, 17], 3.2, 2.6, k % 2 ? 0xeee4cc : 0xd9cba8, { seg: 4 }));
+  }
+  parts.push(blob([0, 104, 16.5], [3, 3, 3], 0xffd27a, { glow: 0.8, col: false, seg: 0 }));
+  return { height: 168, radius: 16, parts, glowAt: [0, 104, 17], glowColor: 0xffd27a, glowSize: 12, material: 'stone', surface: 'rock', lieDrop: 8 };
+}
+
+function obsTower(): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(tube([0, -3, 0], [0, 150, 0], 8, 5.5, CONCRETE, { seg: 10 }));
+  parts.push(lathe([0, 138, 0], [5, 24, 20, 22, 23, 14, 21, 6, 10, 0, 5, 0], 0xe8e2d4, { seg: 14 }));
+  parts.push(torus([0, 152, 0], 22.5, 1.5, 0x5cc8d6, { seg: 16, glow: 0.6 }));
+  parts.push(tube([0, 160, 0], [0, 196, 0], 1.6, 0.6, RED, { seg: 4, col: false }));
+  parts.push(blob([0, 197, 0], [1.6, 1.6, 1.6], 0xff3020, { glow: 1, col: false, seg: 0 }));
+  return {
+    height: 197,
+    radius: 8,
+    parts,
+    glowAt: [0, 197, 0],
+    glowColor: 0xff3020,
+    glowSize: 22,
+    material: 'concrete',
+    surface: 'concrete',
+    lieDrop: 6,
+    column: { y: [-3, 8, 14, 70, 136, 197], half: [[8, 8], [8, 8], [7, 7], [6, 6], [9, 9]] },
+  };
+}
+
+function coolingTowers(): GiantModel {
+  const parts: GiantPart[] = [];
+  const prof = [43, 150, 39, 118, 44, 70, 52, 30, 61, 0];
+  for (const x of [-72, 72]) {
+    parts.push(lathe([x, -2, 0], prof, x < 0 ? 0xd9d4c8 : 0xcfc9bb, { seg: 16 }));
+    parts.push(torus([x, 141, 0], 40.5, 1.6, RED, { seg: 16, minor: true }));
+  }
+  parts.push(box([0, 14, 70], [70, 28, 40], 0xa9a296, { minor: true }));
+  parts.push(tube([20, 0, 80], [20, 90, 80], 3, 2.5, 0x9a9a9a, { seg: 6, minor: true }));
+  return { height: 152, radius: 130, parts, material: 'concrete', surface: 'concrete', lieDrop: 10 };
+}
+
+function lighthouse(): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(blob([0, -6, 0], [34, 22, 30], 0x6a6560, { jitter: 0.25 }));
+  for (let i = 0; i < 6; i++) {
+    const y0 = 8 + i * 16;
+    parts.push(tube([0, y0, 0], [0, y0 + 16.5, 0], 10 - i * 0.6, 10 - (i + 1) * 0.6, i % 2 ? WHITE : RED, { seg: 12 }));
+  }
+  parts.push(torus([0, 104, 0], 8.5, 1.4, 0x2a2a2a, { seg: 12, minor: true }));
+  parts.push(tube([0, 104, 0], [0, 116, 0], 5.6, 5.6, 0xfff1c0, { seg: 10, glow: 1 }));
+  parts.push(cone([0, 116, 0], [0, 126, 0], 7, 0x2a2a2a, { seg: 10 }));
+  return { height: 126, radius: 12, parts, glowAt: [0, 110, 0], glowColor: 0xfff1c0, glowSize: 40, material: 'stone', surface: 'rock', lieDrop: 6, column: { y: [-10, 12, 20, 56, 90, 126], half: [[10, 10], [9.5, 9.5], [9, 9], [7.5, 7.5], [7, 7]] } };
+}
+
+function skiJump(): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(tube([0, -3, -6], [0, 150, -6], 8, 6, CONCRETE, { seg: 8 }));
+  parts.push(box([0, 156, -6], [22, 14, 22], 0xd8452f));
+  // the inrun: from the start gate down and out to the takeoff table
+  parts.push(tube([0, 150, 0], [0, 72, 120], 5.5, 5.5, 0xe8e8ee, { seg: 4 }));
+  parts.push(tube([0, 72, 120], [0, 56, 168], 5.5, 5.5, 0xe8e8ee, { seg: 4 }));
+  for (const t of [0.3, 0.6, 0.85]) {
+    const z = 120 * t;
+    const y = 150 - 78 * t;
+    parts.push(tube([0, -3, z], [0, y - 4, z], 2.2, 2.2, STEEL, { seg: 5 }));
+  }
+  parts.push(tube([0, -3, 150], [0, 58, 160], 2.6, 2.6, STEEL, { seg: 5 }));
+  parts.push(blob([0, 164, -6], [2.5, 2.5, 2.5], 0xffffff, { glow: 1, col: false, seg: 0 }));
+  return { height: 164, radius: 10, parts, glowAt: [0, 164, -6], glowColor: 0xffffff, glowSize: 24, material: 'concrete', surface: 'concrete', lieDrop: 6 };
+}
+
+function rockArch(): GiantModel {
+  const parts: GiantPart[] = [];
+  const A = 0xb5523a;
+  const B = 0xc8643f;
+  parts.push(tube([-110, -12, 0], [-82, 130, 4], 32, 22, A, { seg: 9, jitter: 0.35 }));
+  parts.push(tube([110, -12, 0], [84, 128, -4], 30, 21, B, { seg: 9, jitter: 0.35 }));
+  parts.push(tube([-96, 132, 2], [98, 130, -2], 24, 23, A, { seg: 9, jitter: 0.3 }));
+  parts.push(blob([18, 176, 0], [34, 26, 30], 0xa8472f, { jitter: 0.3 }));
+  parts.push(blob([-130, 4, 20], [30, 18, 26], B, { jitter: 0.3, minor: true }));
+  return { height: 200, radius: 40, parts, material: 'stone', surface: 'rock', lieDrop: 10 };
+}
+
+function templePyramid(): GiantModel {
+  const parts: GiantPart[] = [];
+  const C = [0x8f8f72, 0x7d8466, 0x8a8a6c, 0x76805e, 0x8f8f72];
+  for (let i = 0; i < 5; i++) {
+    const s = 200 - i * 35;
+    parts.push(box([0, 12 + i * 24, 0], [s, 26, s], C[i], { jitter: 0.02 }));
+  }
+  parts.push(box([0, 132, 0], [34, 22, 34], 0x6f7a5a));
+  parts.push(box([0, 132, 17.3], [12, 14, 1], 0xff8a30, { glow: 1, col: false }));
+  parts.push(tube([0, -2, 112], [0, 122, 22], 11, 11, 0x9a9a7e, { seg: 4, col: false }));
+  parts.push(blob([60, 40, 85], [22, 14, 18], 0x3f6a32, { minor: true, jitter: 0.3 }));
+  parts.push(blob([-70, 70, -50], [26, 16, 22], 0x4f7a3a, { minor: true, jitter: 0.3 }));
+  return { height: 143, radius: 100, parts, glowAt: [0, 136, 18], glowColor: 0xff8a30, glowSize: 30, material: 'stone', surface: 'rock', lieDrop: 10 };
+}
+
+function skull(): GiantModel {
+  const parts: GiantPart[] = [];
+  const bone = 0xe8dcc0;
+  const dark = 0x241a12;
+  parts.push(blob([0, 100, 0], [78, 70, 86], bone, { jitter: 0.08 }));
+  parts.push(blob([0, 48, 42], [56, 36, 44], 0xdccfb0, { jitter: 0.08 }));
+  parts.push(blob([30, 92, 64], [19, 17, 14], dark, { col: false, seg: 0 }));
+  parts.push(blob([-30, 92, 64], [19, 17, 14], dark, { col: false, seg: 0 }));
+  parts.push(blob([0, 64, 82], [8, 12, 6], dark, { col: false, seg: 0 }));
+  for (let k = -3; k <= 3; k++) parts.push(box([k * 9, 36, 80 - Math.abs(k) * 2], [6.5, 12, 6], 0xf2ead4, { minor: true, col: false }));
+  parts.push(blob([30, 92, 70], [5, 5, 3], 0xff4020, { glow: 1, col: false, seg: 0 }));
+  parts.push(blob([-30, 92, 70], [5, 5, 3], 0xff4020, { glow: 1, col: false, seg: 0 }));
+  return { height: 170, radius: 80, parts, glowAt: [0, 92, 72], glowColor: 0xff4020, glowSize: 40, material: 'bone', surface: 'rock', lieDrop: 10 };
+}
+
+function neonPyramid(): GiantModel {
+  const parts: GiantPart[] = [];
+  const R = 150;
+  const H = 190;
+  parts.push(cone([0, -4, 0], [0, H, 0], R, 0x14122a, { seg: 4 }));
+  const corners: V3[] = [[0, 0, R], [R, 0, 0], [0, 0, -R], [-R, 0, 0]];
+  for (let k = 0; k < 4; k++) {
+    const c = corners[k];
+    parts.push(tube([c[0] * 1.004, 0, c[2] * 1.004], [0, H + 1, 0], 1.6, 1.2, k % 2 ? 0x4ff0ff : 0xff4fd8, { seg: 3, glow: 1, col: false }));
+    const n = corners[(k + 1) % 4];
+    parts.push(tube([c[0] * 1.01, 1, c[2] * 1.01], [n[0] * 1.01, 1, n[2] * 1.01], 1.8, 1.8, 0x4ff0ff, { seg: 3, glow: 1, col: false }));
+  }
+  parts.push(blob([0, H + 8, 0], [9, 9, 9], 0xfff0ff, { glow: 1, col: false }));
+  parts.push(torus([0, H * 0.55, 0], 62, 1.6, 0xff4fd8, { seg: 16, glow: 1, col: false, minor: true }));
+  return { height: H + 16, radius: 110, parts, glowAt: [0, H + 8, 0], glowColor: 0xff4fd8, glowSize: 90, material: 'neon', surface: 'concrete', lieDrop: 10 };
+}
+
+function crystalSpire(col: Hex, tip: Hex): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(cone([0, -8, 0], [10, 230, 6], 30, col, { seg: 6, glow: 0.35 }));
+  parts.push(cone([26, -8, 12], [60, 150, 24], 18, tip, { seg: 6, glow: 0.35 }));
+  parts.push(cone([-22, -8, -14], [-54, 126, -34], 16, col, { seg: 6, glow: 0.35 }));
+  parts.push(cone([6, -8, -26], [12, 96, -60], 12, tip, { seg: 5, glow: 0.35, minor: true }));
+  parts.push(blob([0, -4, 0], [44, 14, 40], 0x6a6a80, { jitter: 0.3, minor: true }));
+  return { height: 230, radius: 30, parts, glowAt: [10, 228, 6], glowColor: tip, glowSize: 50, material: 'crystal', surface: 'glass', lieDrop: 12 };
+}
+
+function lollipop(): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(tube([0, -3, 0], [0, 122, 0], 4.5, 4.5, 0xfff4e0, { seg: 8 }));
+  parts.push(blob([0, 146, 0], [42, 42, 11], 0xff7ab8, { seg: 1 }));
+  parts.push(torus([0, 146, 0], 30, 3, 0xfff4e0, { seg: 16, col: false }));
+  parts.push(blob([0, 146, 11.5], [12, 12, 2], 0xffe39a, { glow: 0.6, col: false }));
+  parts.push(blob([0, 146, -11.5], [12, 12, 2], 0x9ee0c8, { glow: 0.6, col: false }));
+  return { height: 188, radius: 5, parts, glowAt: [0, 146, 0], glowColor: 0xff7ab8, glowSize: 50, material: 'soft', surface: 'concrete', lieDrop: 6, column: { y: [-3, 10, 18, 60, 104, 188], half: [[5, 5], [5, 5], [5, 5], [5, 5], [11, 11]] } };
+}
+
+function clockTower(): GiantModel {
+  const parts: GiantPart[] = [];
+  const brass = 0xb08d57;
+  parts.push(box([0, 62, 0], [30, 132, 30], 0x7a5a3a));
+  for (const y of [30, 70]) parts.push(box([0, y, 0], [32, 3, 32], brass, { minor: true }));
+  parts.push(box([0, 112, 0], [34, 34, 34], 0x5a4632));
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2;
+    parts.push(blob([Math.sin(a) * 17.4, 112, Math.cos(a) * 17.4], k % 2 ? [1, 12, 12] : [12, 12, 1], 0xfff0c8, { glow: 0.9, col: false }));
+  }
+  parts.push(cone([0, 128, 0], [0, 168, 0], 25, brass, { seg: 4 }));
+  parts.push(tube([0, 168, 0], [0, 182, 0], 1, 0.4, brass, { seg: 4, col: false }));
+  return { height: 182, radius: 16, parts, glowAt: [0, 112, 18], glowColor: 0xfff0c8, glowSize: 30, material: 'stone', surface: 'rock', lieDrop: 12, column: { y: [-3, 8, 16, 62, 128, 182], half: [[15, 15], [15, 15], [15, 15], [15, 15], [17, 17]] } };
+}
+
+function voxelTower(): GiantModel {
+  const parts: GiantPart[] = [];
+  const cols = [0x7a5a3a, 0x8a6a46, 0x9a9a9a, 0x7a7a7a, 0x8a8a8a, 0x5aa04a];
+  let y = 0;
+  for (let k = 0; k < 6; k++) {
+    const s = 44 - k * 4;
+    const h = 26;
+    parts.push(box([((k * 7) % 3) * 4 - 4, y + h / 2 - 2, ((k * 5) % 3) * 4 - 4], [s, h, s], cols[k]));
+    y += h;
+  }
+  parts.push(box([0, y + 8, 0], [14, 16, 14], 0xffe39a, { glow: 0.6 }));
+  return { height: y + 16, radius: 22, parts, glowAt: [0, y + 8, 0], glowColor: 0xffe39a, glowSize: 30, material: 'stone', surface: 'rock', lieDrop: 10 };
+}
+
+function invertedPyramid(): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(tube([0, -3, 0], [0, 70, 0], 6, 6, 0x4a4a5a, { seg: 8 }));
+  parts.push(cone([0, 170, 0], [0, 56, 0], 80, 0xb8a6e8, { seg: 4 }));
+  parts.push(torus([0, 170, 0], 57, 1.8, 0xfff4e0, { seg: 4, glow: 0.8, col: false }));
+  parts.push(blob([0, 178, 0], [6, 6, 6], 0xfff4e0, { glow: 1, col: false }));
+  return { height: 184, radius: 7, parts, glowAt: [0, 178, 0], glowColor: 0xb8a6e8, glowSize: 40, material: 'stone', surface: 'rock', lieDrop: 6, column: { y: [-3, 10, 18, 40, 64, 184], half: [[6, 6], [6, 6], [6, 6], [6, 6], [20, 20]] } };
+}
+
+function statue(): GiantModel {
+  const parts: GiantPart[] = [];
+  const v = 0x6fa88f;
+  const w = 0x5f9880;
+  parts.push(box([0, 8, 0], [44, 18, 44], 0xa8a090));
+  parts.push(tube([-9, 16, 0], [-8, 66, 2], 8, 7, w, { seg: 7 }));
+  parts.push(tube([9, 16, 0], [8, 66, -2], 8, 7, w, { seg: 7 }));
+  parts.push(tube([0, 62, 0], [0, 104, 0], 17, 15, v, { seg: 8 }));
+  parts.push(blob([0, 116, 2], [9, 11, 9], v, { seg: 1 }));
+  parts.push(tube([15, 100, 0], [24, 140, 2], 5, 4, v, { seg: 6 }));
+  parts.push(tube([-15, 100, 0], [-20, 66, 8], 5, 4, w, { seg: 6 }));
+  parts.push(cone([24, 140, 2], [26, 152, 2], 6, 0xd8b45a, { seg: 6 }));
+  parts.push(blob([26, 157, 2], [4, 6, 4], 0xffb347, { glow: 1, col: false, seg: 0 }));
+  return { height: 160, radius: 18, parts, glowAt: [26, 157, 2], glowColor: 0xffb347, glowSize: 30, material: 'stone', surface: 'rock', lieDrop: 8, column: { y: [-3, 16, 24, 62, 104, 160], half: [[18, 18], [12, 9], [12, 9], [16, 16], [12, 12]] } };
+}
+
+function spire(H: number, a: Hex, b: Hex, glow: number): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(tube([0, -12, 0], [6, 0.45 * H, 3], 28, 19, a, { seg: 9, jitter: 0.3, glow }));
+  parts.push(tube([6, 0.43 * H, 3], [-4, 0.8 * H, -2], 19, 12, b, { seg: 8, jitter: 0.3, glow }));
+  parts.push(cone([-4, 0.78 * H, -2], [1, H, 1], 12, a, { seg: 7, jitter: 0.2, glow }));
+  parts.push(blob([20, -4, 18], [22, 14, 20], b, { jitter: 0.3, minor: true }));
+  return { height: H, radius: 26, parts, material: 'stone', surface: 'rock', lieDrop: 10 };
+}
+
+function stele(): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(box([0, 66, 0], [42, 140, 13], 0x3a3a44));
+  parts.push(box([0, 139, 0], [48, 8, 16], 0x2a2a32));
+  for (const y of [30, 52, 74, 96, 118]) parts.push(box([0, y, 6.7], [30, 2.4, 0.6], 0x6af0ff, { glow: 1, col: false }));
+  parts.push(box([0, 4, 0], [56, 10, 26], 0x5a5a60, { minor: true }));
+  return { height: 143, radius: 22, parts, glowAt: [0, 140, 0], glowColor: 0x6af0ff, glowSize: 30, material: 'stone', surface: 'rock', lieDrop: 6, column: { y: [-3, 10, 18, 60, 102, 143], half: [[21, 6.5], [21, 6.5], [21, 6.5], [21, 6.5], [21, 6.5]] } };
+}
+
+function seaStack(): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(tube([0, -60, 0], [8, 60, 4], 38, 26, 0x7a7068, { seg: 9, jitter: 0.35 }));
+  parts.push(tube([8, 58, 4], [-2, 124, -3], 26, 15, 0x8a8076, { seg: 8, jitter: 0.35 }));
+  parts.push(blob([-2, 126, -3], [17, 6, 15], 0x5f8a4a, { jitter: 0.3 }));
+  parts.push(tube([46, -40, 20], [52, 40, 26], 15, 9, 0x7a7068, { seg: 7, jitter: 0.3, minor: true }));
+  parts.push(blob([0, 0, 0], [50, 6, 46], 0xe8e8e4, { minor: true, col: false }));
+  return { height: 132, radius: 32, parts, material: 'stone', surface: 'rock', lieDrop: 10 };
+}
+
+function buoyTower(): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(tube([0, -10, 0], [0, 5, 0], 18, 18, RED, { seg: 12 }));
+  parts.push(torus([0, 5, 0], 18, 1.4, 0xffe39a, { seg: 12 }));
+  for (let k = 0; k < 3; k++) {
+    const a = (k * 2 * Math.PI) / 3;
+    parts.push(tube([Math.sin(a) * 14, 4, Math.cos(a) * 14], [Math.sin(a) * 3, 112, Math.cos(a) * 3], 1.6, 1.2, k ? 0xffe39a : 0x2a2a2a, { seg: 5 }));
+  }
+  for (const y of [30, 60, 88]) parts.push(torus([0, y, 0], 14 - (y / 112) * 11, 0.7, 0x2a2a2a, { seg: 9, minor: true, col: false }));
+  parts.push(tube([0, 110, 0], [0, 122, 0], 4, 4, 0xfff4c0, { seg: 8, glow: 1 }));
+  parts.push(box([0, 130, 0], [16, 3, 3], 0xffe39a, { col: false }));
+  parts.push(box([0, 130, 0], [3, 3, 16], 0xffe39a, { col: false }));
+  return { height: 132, radius: 18, parts, glowAt: [0, 116, 0], glowColor: 0xffe39a, glowSize: 34, material: 'concrete', surface: 'concrete', lieDrop: 4, column: { y: [-10, 6, 14, 50, 86, 132], half: [[16, 16], [12, 12], [10, 10], [7, 7], [5, 5]] } };
+}
+
+/** Every landmark model by key (registered with W04 at import). */
+export const LANDMARK_MODELS: Record<string, GiantModel> = {
+  'lm.radioMast': mast(300, RED, WHITE, 0xff3020),
+  'lm.stormMast': mast(420, 0x2a2a38, 0x6a6a88, 0x9ad8ff),
+  'lm.waterTower': waterTower(),
+  'lm.grainElevator': grainElevator(),
+  'lm.viaduct': viaduct(),
+  'lm.windmill': windmill(),
+  'lm.obsTower': obsTower(),
+  'lm.coolingTowers': coolingTowers(),
+  'lm.lighthouse': lighthouse(),
+  'lm.skiJump': skiJump(),
+  'lm.rockArch': rockArch(),
+  'lm.templePyramid': templePyramid(),
+  'lm.skull': skull(),
+  'lm.neonPyramid': neonPyramid(),
+  'lm.crystalSpire': crystalSpire(0x9ad8ff, 0xd8f4ff),
+  'lm.lanternSpire': crystalSpire(0xb8a6e8, 0xff9ad8),
+  'lm.lollipop': lollipop(),
+  'lm.clockTower': clockTower(),
+  'lm.voxelTower': voxelTower(),
+  'lm.invertedPyramid': invertedPyramid(),
+  'lm.statue': statue(),
+  'lm.rockSpire': spire(165, 0x9a8a78, 0xa89884, 0),
+  'lm.obsidianSpire': spire(180, 0x1c1820, 0x2a2430, 0.15),
+  'lm.stele': stele(),
+  'lm.seaStack': seaStack(),
+  'lm.buoyTower': buoyTower(),
+};
+
+for (const k in LANDMARK_MODELS) registerGiantModel(k, LANDMARK_MODELS[k]);

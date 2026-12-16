@@ -1846,6 +1846,25 @@ export const CONFIG = {
       tallMaxHaze: 0.82,
       altFalloff: 4000,
     },
+    // W05 · landmark lattice (src/terrain/sites): one landmark per `cell` m (ABSOLUTE cells, jitter × cell, salt),
+    // cells whose centre is < cityClear m from the city / home airport rectangles are skipped; ≤ tries spiral tries
+    // (radius ≤ spiral × cell) kept `inset` m inside the cell (no two sites closer than 2 × inset); ≥ roadClear m
+    // + the footprint from highway corridors. Drawn / collided / broken by the W04 giants runtime: records reach
+    // min(horizon, reach) (per type ≥ minReach, height × reachK).
+    sites: {
+      on: true,
+      cell: 3000,
+      jitter: 0.6,
+      salt: 4500,
+      tries: 8,
+      spiral: 0.35,
+      inset: 300,
+      cityClear: 1500,
+      roadClear: 20,
+      reach: 30000,
+      minReach: 14000,
+      reachK: 110,
+    },
     // W04 · giants (src/terrain/giants): bands near ≤ near m (full model), mid ≤ mid m (none on low: far → near at
     // lowNear), far ≤ the horizon (capped per quality, nearest-and-biggest first), dithered cross-fades `fade` m wide.
     // Colliders + D01 within colliderRadius m of the player (≤ maxColliders parts). Falls: rigid-rod topple

@@ -606,6 +606,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- **E01 → W06/B09 (T4 FYI, decided):** KEEP T4's marked `TerrainMod.shade` hook (mods.ts `modShade`, biome.ts shadeAt
+  blends VOLC_ROCK/VOLC_ASH): it early-outs on `SHADED === 0` + the global bbox, so it costs nothing; don't fold it.
+  B09 must expose `ctx.features.volcanoes` matching E01's duck type (src/features/eruption/volcanoes.ts `B09Like`,
+  `fromB09`): `near(ax, az, r)` ABSOLUTE → records `{id, name, ax, az, baseY, coneR, peakY, craterR, rimY,
+  craterFloorY, lavaY, state, island?, sectors?}`, `get(id)`, `setState(id, 'rumbling'|'erupting'|'blown'|'dormant')`,
+  `ventPoints(id)` ([{x,y,z}] or flat ABSOLUTE triplets), `fallLines(id)` (ABSOLUTE point arrays), `blowApart(id, {x,z})`.
+  Until B09 lands E01 raises its own W06 cones. B09 owns the `volcano` / `volcanoes` commands (E01 registers none);
+  `volcano blow` → `ctx.features.eruption.erupt(id, 'paroxysm')`.
 - B06 (the full biome task): keep `jungleHeight` (ravines) and add tower karst / terraces on top; tower-karst gaps make
   more bridge sites if `ropeBridgeAt` gets a second candidate source (pure profile search: `evaluate()` takes any
   axis). B06's own scatter (kapok, canopy, palms) must call `jungleClear` in its rule masks (the legacy path does it

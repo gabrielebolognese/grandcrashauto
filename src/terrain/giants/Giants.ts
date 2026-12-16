@@ -14,6 +14,7 @@ import { GREC, giantRules, giantsAround, giantSite, type GiantRuleRef, type Gian
 import { columnOf, GIANT_MODELS, type GiantColumn, type GiantModel } from './models';
 import { newInfo, sampleTerrain } from '../gen/height';
 import { len2, len3 } from '../../core/math';
+import '../sites/lattice'; // W05: the landmark lattice rides this runtime (registers itself as the extra site source)
 
 const INFO = newInfo();
 
@@ -50,6 +51,22 @@ export interface GiantInfo {
   state: GState;
   /** Footprint radius at the base (m): dominoes, aim. */
   radius: number;
+  /** W05: a landmark (extra site source), not a giant. */
+  extra?: boolean;
+}
+
+/** W05 · read-only view of a live site (landmarks): `giants.extraSites()`; read it, never keep it across frames. */
+export interface GiantSiteView {
+  readonly num: number;
+  readonly id: string;
+  readonly ax: number;
+  readonly ay: number;
+  readonly az: number;
+  readonly yaw: number;
+  readonly scale: number;
+  readonly height: number;
+  /** 'falling' / 'fallen' (D03: pieces down, the stump standing) / 'shattered' = a ruin. */
+  readonly state: 'standing' | 'falling' | 'fallen' | 'shattered';
 }
 
 /**
@@ -63,8 +80,8 @@ export type GiantSweep = (id: string, p0: Readonly<THREE.Vector3>, p1: Readonly<
 export interface GiantsApi {
   /** Giants whose base is within r m of a LOCAL point, nearest first (r ≤ the horizon). */
   near(x: number, z: number, r: number): GiantInfo[];
-  /** The n giants nearest to the camera (or to an ABSOLUTE point). */
-  list(n: number, fromAx?: number, fromAz?: number): GiantInfo[];
+  /** The n giants nearest to the camera (or to an ABSOLUTE point). W05: `which` 'extra' = landmarks only, 'all' = both. */
+  list(n: number, fromAx?: number, fromAz?: number, which?: 'giants' | 'extra' | 'all'): GiantInfo[];
   /** One giant by display id, 'nearest' or a kind word ('titan', 'mushroom', a biome key), nearest to the camera / point. */
   get(id: string, fromAx?: number, fromAz?: number): GiantInfo | null;
   /** Aim height (m) for a homing plane at an ABSOLUTE point within a giant's footprint (60 % of its height), else null. */
@@ -78,12 +95,21 @@ export interface GiantsApi {
   strike(id: string, dirX: number, dirZ: number, kick?: number): boolean;
   /** W04 × B16: called every frame while a giant's trunk falls (the giants feature sets it; null = nobody). */
   sweep: GiantSweep | null;
-  /** Make sure the giants around an ABSOLUTE point are known now (a teleport: computed on the main thread, ≤ ~30 ms). */
-  ensureAround(ax: number, az: number): void;
+  /**
+   * Make sure the giants around an ABSOLUTE point are known now (a teleport: computed on the main thread, ≤ ~30 ms).
+   * W05: `extras` = the landmarks too (placement probes: only landmark commands ask; the worker job brings them anyway).
+   */
+  ensureAround(ax: number, az: number, extras?: boolean): void;
   /** S01 / W05 / Z04: draw ≤ 600-tri silhouettes of your structure type in the far band (ABSOLUTE poses). */
   registerFarModel(typeId: string, geometry: THREE.BufferGeometry, opts?: { glow?: number }): FarModelHandle;
   /** W04-b: after D03's update (the giants feature): draw what D03 wrote this frame (falling blocks, pieces). */
   syncSegments(dt: number): void;
+  /** W05: the live landmark sites (records within reach): a reused array, rebuilt when the set changes. */
+  extraSites(): readonly GiantSiteView[];
+  /** W05: drop extra sites a higher tier owns (S01 wonders, S05 towns…): false = not created. Main thread only. */
+  extraFilter: ((num: number, ax: number, az: number) => boolean) | null;
+  /** W05: a site starts to break (fell / shatter): every kind, landmarks included. */
+  onBroken: ((id: string, num: number, how: 'fell' | 'shatter') => void) | null;
   readonly stats: Readonly<Record<string, number>>;
 }
 
@@ -258,10 +284,17 @@ export class Giants implements GiantsApi {
   private lastSync = 0;
   private syncX = 1e18;
   private syncZ = 1e18;
+  private syncEX = 1e18;
+  private syncEZ = 1e18;
   private farModels: { id: string; mesh: THREE.InstancedMesh; inst: THREE.InstancedBufferAttribute; list: { ax: number; ay: number; az: number; yaw: number; scale: number }[] }[] = [];
   readonly stats = { sites: 0, near: 0, mid: 0, far: 0, culled: 0, glow: 0, colliders: 0, bodies: 0, falling: 0, fallen: 0, jobs: 0, jobMs: 0, drawCalls: 0, tris: 0 };
   /** W04 × B16: the giants feature's titan sweep (cross-kind dominoes). */
   sweep: GiantSweep | null = null;
+  /** W05 (see GiantsApi). */
+  extraFilter: ((num: number, ax: number, az: number) => boolean) | null = null;
+  onBroken: ((id: string, num: number, how: 'fell' | 'shatter') => void) | null = null;
+  private extraList: Site[] = [];
+  private extraDirty = true;
 
   constructor(private ctx: GameContext, private pool: WorkerPool) {
     const G2 = CONFIG.terrain.giants;
@@ -430,10 +463,12 @@ export class Giants implements GiantsApi {
       let s = this.sites.get(num);
       if (!s) {
         const ref = rules[R[o + 1]];
+        if (ref?.extra && this.extraFilter && !this.extraFilter(num, R[o + 2], R[o + 4])) continue; // W05: a higher tier
         const mt = ref ? this.modelRT(ref.model) : null;
         if (!ref || !mt) continue;
         s = this.makeSite(num, ref, mt, R[o + 2], R[o + 3], R[o + 4], R[o + 5], R[o + 6], R[o + 7]);
         this.sites.set(num, s);
+        if (ref.extra) this.extraDirty = true;
       }
       s.seen = seenGen;
     }
@@ -443,6 +478,7 @@ export class Giants implements GiantsApi {
       if (s.seen === seenGen || s.state === 'falling' || s.body || s.st) continue;
       this.dropSite(s);
       this.sites.delete(num);
+      if (s.ref.extra) this.extraDirty = true;
     }
     this.stats.sites = this.sites.size;
     this.dirty = true;
@@ -1338,6 +1374,7 @@ export class Giants implements GiantsApi {
     if (!this.d03Moving.includes(s)) this.d03Moving.push(s);
     if (g.announced) return;
     g.announced = true;
+    this.onBroken?.(s.id, s.num, 'fell');
     const off = this.ctx.origin.offset;
     const pos = _w.set(s.ax - off.x, s.ay, s.az - off.z);
     this.ctx.events.emit('giantFall', { id: s.id, kind: s.ref.model, position: pos, height: s.height, dirX: g.dirX, dirZ: g.dirZ });
@@ -1357,7 +1394,7 @@ export class Giants implements GiantsApi {
     if (!g.landed) {
       g.landed = true;
       const tr = trench > 0 ? ` · ${trench >= 950 ? `${(trench / 1000).toFixed(1)} km` : `${Math.round(trench)} m`} trench` : '';
-      this.ctx.events.emit('toast', { text: `🌳 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} down · ${(s.height / 1000).toFixed(1)} km${tr}` });
+      if (!s.ref.extra) this.ctx.events.emit('toast', { text: `🌳 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} down · ${(s.height / 1000).toFixed(1)} km${tr}` }); // W05: landmarks show their own ruin card
     }
     this.dirty = true;
   }
@@ -1501,6 +1538,7 @@ export class Giants implements GiantsApi {
     if (s.body) s.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
     this.falls.push(s);
     this.dirty = true;
+    this.onBroken?.(s.id, s.num, 'fell');
     const pos = _w.set(s.ax - off.x, s.ay, s.az - off.z);
     this.ctx.events.emit('giantFall', { id: s.id, kind: s.ref.model, position: pos, height: s.height, dirX, dirZ });
     // the base gives way: a burst of splinters / rock and a dust ring
@@ -1658,7 +1696,7 @@ export class Giants implements GiantsApi {
       this.ctx.game.holdTimeScale('giants', SM.scale);
       window.setTimeout(() => this.ctx.game.holdTimeScale('giants', null), SM.seconds * 1000);
     }
-    this.ctx.events.emit('toast', { text: `🌳 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} down · ${(L / 1000).toFixed(1)} km` });
+    if (!s.ref.extra) this.ctx.events.emit('toast', { text: `🌳 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} down · ${(L / 1000).toFixed(1)} km` }); // W05: landmarks show their own ruin card
   }
 
   private shatter(s: Site, dirX: number, dirZ: number): void {
@@ -1669,6 +1707,7 @@ export class Giants implements GiantsApi {
     this.broken.set(s.num, { state: 'shattered', dirX, dirZ, theta: 0 });
     this.dropColliders(s);
     this.dirty = true;
+    this.onBroken?.(s.id, s.num, 'shatter');
     const dmg = this.ctx.damage;
     const m = s.mt.model;
     const look = m.material === 'crystal' ? 'crystal' : m.material === 'ice' ? 'ice' : m.material === 'bone' ? 'bone' : 'stone';
@@ -1687,7 +1726,7 @@ export class Giants implements GiantsApi {
     dmg?.apply({ position: base, radius: Math.max(30, r * 2), impulse: 8000, kind: 'crush', source: 'giant.shatter', legacyEvent: true });
     this.ctx.features?.shockwave?.spawn({ position: _v.set(base.x, base.y + 2, base.z), tier: 'medium', reach: Math.min(900, Math.max(90, s.height * 0.6)), source: 'giant.shatter', damage: false });
     this.ctx.events.emit('giantImpact', { position: base.clone(), length: s.height, energy: s.height * s.height * r });
-    this.ctx.events.emit('toast', { text: `💥 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} shattered` });
+    if (!s.ref.extra) this.ctx.events.emit('toast', { text: `💥 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} shattered` }); // W05: landmarks show their own ruin card
   }
 
   /** D01 restore: every giant stands again. */
@@ -1727,6 +1766,7 @@ export class Giants implements GiantsApi {
       bearing: ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360,
       state: s.state,
       radius: s.ref.radius * s.scale,
+      extra: s.ref.extra,
     };
   }
 
@@ -1743,35 +1783,56 @@ export class Giants implements GiantsApi {
     return out.map((o) => this.info(o.s));
   }
 
-  list(n: number, fromAx?: number, fromAz?: number): GiantInfo[] {
+  list(n: number, fromAx?: number, fromAz?: number, which: 'giants' | 'extra' | 'all' = 'giants'): GiantInfo[] {
     const cam = this.ctx.engine.camera.position;
     const off = this.ctx.origin.offset;
     const fx = fromAx ?? cam.x + off.x;
     const fz = fromAz ?? cam.z + off.z;
     this.ensureAround(fx, fz);
     const out: { s: Site; d: number }[] = [];
-    for (const s of this.sites.values()) out.push({ s, d: len2(s.ax - fx, s.az - fz) });
+    for (const s of this.sites.values()) {
+      if (which !== 'all' && !!s.ref.extra !== (which === 'extra')) continue;
+      out.push({ s, d: len2(s.ax - fx, s.az - fz) });
+    }
     out.sort((a, b) => a.d - b.d);
     return out.slice(0, Math.max(1, n)).map((o) => this.info(o.s, fx, fz));
   }
 
-  ensureAround(ax: number, az: number): void {
+  extraSites(): readonly GiantSiteView[] {
+    if (this.extraDirty) {
+      this.extraDirty = false;
+      const L = this.extraList;
+      L.length = 0;
+      for (const s of this.sites.values()) if (s.ref.extra) L.push(s);
+    }
+    return this.extraList;
+  }
+
+  ensureAround(ax: number, az: number, extras = false): void {
     if (len2(ax - this.blockX, az - this.blockZ) < this.blockR - 9000) return;
-    if (len2(ax - this.syncX, az - this.syncZ) < 2500) return;
-    this.syncX = ax;
-    this.syncZ = az;
-    const b = giantsAround(ax, az, 9000, CONFIG.game.seed);
+    if (extras) {
+      if (len2(ax - this.syncEX, az - this.syncEZ) < 2500) return;
+      this.syncEX = ax;
+      this.syncEZ = az;
+    } else {
+      if (len2(ax - this.syncX, az - this.syncZ) < 2500) return;
+      this.syncX = ax;
+      this.syncZ = az;
+    }
+    const b = giantsAround(ax, az, 9000, CONFIG.game.seed, extras);
     const rules = giantRules();
     for (let k = 0; k < b.n; k++) {
       const o = k * GREC;
       const num = b.recs[o];
       if (this.sites.has(num)) continue;
       const ref = rules[b.recs[o + 1]];
+      if (ref?.extra && this.extraFilter && !this.extraFilter(num, b.recs[o + 2], b.recs[o + 4])) continue;
       const mt = ref ? this.modelRT(ref.model) : null;
       if (!ref || !mt) continue;
       const s = this.makeSite(num, ref, mt, b.recs[o + 2], b.recs[o + 3], b.recs[o + 4], b.recs[o + 5], b.recs[o + 6], b.recs[o + 7]);
       s.seen = this.gen;
       this.sites.set(num, s);
+      if (ref.extra) this.extraDirty = true;
     }
     this.dirty = true;
   }
@@ -1791,6 +1852,7 @@ export class Giants implements GiantsApi {
     let bd = Infinity;
     for (const s of this.sites.values()) {
       if (s.state !== 'standing') continue;
+      if (any && s.ref.extra) continue; // W05: 'nearest' = the nearest GIANT (landmarks: `landmark …`)
       if (!any) {
         const k = s.ref.model.toLowerCase();
         const name = (GIANT_NAMES[s.ref.model] ?? '').toLowerCase();
@@ -1815,6 +1877,7 @@ export class Giants implements GiantsApi {
         if (ref && mt) {
           const s = this.makeSite(num, ref, mt, rec[2], rec[3], rec[4], rec[5], rec[6], rec[7]);
           this.sites.set(num, s);
+          if (ref.extra) this.extraDirty = true;
           this.dirty = true;
           return s;
         }

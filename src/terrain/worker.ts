@@ -8,6 +8,7 @@ import { resetHeightCaches } from './gen/height';
 import { buildRiverBlock } from './gen/riverStrip';
 import { giantsAround, resetGiantCaches } from './giants/gen';
 import { setMods, type TerrainMod } from './gen/mods';
+import './sites/lattice'; // W05: registers the landmark lattice as the giants' extra site source
 
 /**
  * Terrain generation worker (Vite module worker). Pure generation code only; results are transferred back.

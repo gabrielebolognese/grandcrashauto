@@ -24,6 +24,13 @@ const ID_R = 2 ** 36;
 const ID_OFF = 2 ** 17;
 export const siteIdOf = (rule: number, i: number, j: number): number => rule * ID_R + (i + ID_OFF) * ID_I + (j + ID_OFF);
 export const ruleOfSite = (id: number): number => Math.floor(id / ID_R);
+/** W05: the cell of a site id (rule index = ruleOfSite). */
+export function cellOfSite(id: number, out: { i: number; j: number }): { i: number; j: number } {
+  const rest = id - Math.floor(id / ID_R) * ID_R;
+  out.i = Math.floor(rest / ID_I) - ID_OFF;
+  out.j = (rest % ID_I) - ID_OFF;
+  return out;
+}
 
 export interface GiantRuleRef {
   /** Global rule index (salt 4000 + idx). */
@@ -41,6 +48,37 @@ export interface GiantRuleRef {
   slope: number;
   /** Max distance worth drawing it (m): tall things to the horizon, small ones closer. */
   reach: number;
+  /** W05: a rule stand-in of an extra site source (landmarks): placed by that source's own lattice, not per cell. */
+  extra?: boolean;
+}
+
+/**
+ * W05 · An extra site source (the landmark lattice, src/terrain/sites/lattice.ts): its sites ride the giants runtime
+ * (bands, colliders, D01 / D03, broken state) with rule stand-ins appended after every biome rule. Registered at
+ * import by the source (both threads import it before the first job), so giants/gen.ts never imports it (no cycle).
+ */
+export interface ExtraSiteSource {
+  /** Rule stand-ins (local index k → global rule base + k). */
+  rules(): { model: string; rule: GiantRule; height: number; radius: number; reach: number }[];
+  /** Records (GREC doubles) of the sites within `radius` of (cx, cz), appended to `out`. */
+  around(cx: number, cz: number, radius: number, seed: number, base: number, out: Float64Array[]): void;
+  /** One site by local rule index + cell (commands, bookmarks), or null. */
+  site(k: number, i: number, j: number, seed: number, base: number): Float64Array | null;
+  /** Forget every memo (forced biome / config change). */
+  reset(): void;
+}
+let EXTRA: ExtraSiteSource | null = null;
+let EXTRA_BASE = 0;
+
+export function registerExtraSites(src: ExtraSiteSource): void {
+  EXTRA = src;
+  RULES = null;
+}
+
+/** Global rule index of the first extra rule (W05 landmark type 0). */
+export function extraRuleBase(): number {
+  giantRules();
+  return EXTRA_BASE;
 }
 
 let RULES: GiantRuleRef[] | null = null;
@@ -76,6 +114,13 @@ export function giantRules(): GiantRuleRef[] {
       });
     }
   }
+  // W05: the extra source's stand-ins go last (a new one never shifts a biome rule's salt / ids)
+  EXTRA_BASE = out.length;
+  if (EXTRA) {
+    for (const x of EXTRA.rules()) {
+      out.push({ idx: out.length, biome: -1, biomeKey: 'landmark', rule: x.rule, model: x.model, height: x.height, radius: x.radius, cell: 3000, chance: 1, scale: [1, 1], on: 'any', slope: 1, reach: x.reach, extra: true });
+    }
+  }
   RULES = out;
   return out;
 }
@@ -93,6 +138,7 @@ const blockKey = (bi: number, bj: number) => (bi + 50000) * 100000 + (bj + 50000
 export function resetGiantCaches(): void {
   CELLS.clear();
   BLOCKS.clear();
+  EXTRA?.reset();
 }
 
 function blockBiome(bi: number, bj: number, seed: number): number {
@@ -208,11 +254,12 @@ export interface GiantsBlock {
 /**
  * Every giant within `radius` m of (cx, cz) (each rule also limited to its own reach). The worker job 'giants'.
  */
-export function giantsAround(cx: number, cz: number, radius: number, seed: number): GiantsBlock {
+export function giantsAround(cx: number, cz: number, radius: number, seed: number, extras = true): GiantsBlock {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   const rules = giantRules();
   const found: Float64Array[] = [];
   for (const R of rules) {
+    if (R.extra) continue;
     const reach = Math.min(radius, R.reach);
     const c = R.cell;
     const i0 = Math.floor((cx - reach) / c);
@@ -233,6 +280,8 @@ export function giantsAround(cx: number, cz: number, radius: number, seed: numbe
       }
     }
   }
+  // W05: the landmarks (one per 3 km cell, the source's own lattice and reach)
+  if (EXTRA && extras) EXTRA.around(cx, cz, radius, seed, EXTRA_BASE, found);
   const recs = new Float64Array(found.length * GREC);
   for (let k = 0; k < found.length; k++) recs.set(found[k], k * GREC);
   const ms = typeof performance !== 'undefined' ? performance.now() - t0 : 0;
@@ -247,6 +296,7 @@ export function giantSite(id: number, seed: number): Float64Array | null {
   const rest = id - rule * ID_R;
   const i = Math.floor(rest / ID_I) - ID_OFF;
   const j = (rest % ID_I) - ID_OFF;
+  if (R.extra) return EXTRA ? EXTRA.site(rule - EXTRA_BASE, i, j, seed, EXTRA_BASE) : null;
   return cellSite(R, i, j, seed);
 }
 
@@ -258,6 +308,7 @@ export function giantSite(id: number, seed: number): Float64Array | null {
 export function giantsInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed: number, out: number[]): number {
   let n = 0;
   for (const R of giantRules()) {
+    if (R.extra) continue; // W05: landmarks are not giants (their lattice reads this to keep clear of the giants)
     const c = R.cell;
     for (let i = Math.floor(minX / c); i <= Math.floor(maxX / c); i++) {
       for (let j = Math.floor(minZ / c); j <= Math.floor(maxZ / c); j++) {
@@ -280,7 +331,7 @@ export function giantsInRect(minX: number, minZ: number, maxX: number, maxZ: num
 export function giantCandidates(biomeKey: string, minX: number, minZ: number, maxX: number, maxZ: number, seed: number, out: number[]): number {
   let n = 0;
   for (const R of giantRules()) {
-    if (R.biomeKey !== biomeKey) continue;
+    if (R.biomeKey !== biomeKey || R.extra) continue;
     const c = R.cell;
     const salt = 4000 + R.idx;
     for (let i = Math.floor(minX / c); i <= Math.floor(maxX / c); i++) {

@@ -1,0 +1,496 @@
+import { CONFIG } from '../../config';
+import { insideAirportPad } from '../../features/airports/gen';
+import type { StructureProbe } from '../../features/structures/types';
+import { BIOMES } from '../biomes/registry';
+import { fetchCorridors } from '../gen/carve';
+import { newBiomeMix, sampleBiome } from '../gen/field';
+import { baseHeight, coastDistance, lakeLevelAt, newInfo, rectDist, sampleTerrain } from '../gen/height';
+import { hash2 } from '../gen/noise';
+import { cellOfSite, GREC, giantRules, giantsInRect, registerExtraSites, ruleOfSite, siteIdOf } from '../giants/gen';
+import { LANDMARK_MODELS } from './models';
+import { BIOME_LANDMARKS, FALLBACK_LAND, FALLBACK_WATER, LANDMARK_ALIASES, LANDMARK_INDEX, LANDMARK_TYPES, RING_LANDMARKS, landmarkName, typeHeight } from './landmarkTypes';
+import type { LandmarkSite, LandmarkType } from './types';
+
+/**
+ * W05 · Landmark density guarantee (PURE: the terrain workers run it inside the W04 'giants' job; the main thread for
+ * one-off queries). Every 3 × 3 km ABSOLUTE cell (i, j) = [iL, (i+1)L) holds exactly one landmark, chosen by the
+ * dominant biome at a jittered point (salt 4500): the def's `landmarks` (known ids) + the per-biome table, filtered by
+ * the type's rings, weighted hash pick, and a different type than the RAW picks of (i−1, j) / (i, j−1) in the same
+ * biome (raw picks don't recurse → order-independent). Placement: ≤ 8 tries on a golden spiral (≤ 0.35 L), every try
+ * kept `inset` m inside its cell (no two sites closer than 600 m), off the city / airport flats, the sea / lakes
+ * (unless the type stands in water), rivers (unless it spans them), too steep ground, highway corridors (footprint +
+ * 20 m), airport pads and W04 giants. All tries fail → the biome's fallback (any ground / any water, still clear of
+ * roads, pads and giants). Cells whose centre is within 1.5 km of the city / home airport rectangles are skipped.
+ * GUARANTEE: every other cell has exactly one site (unless a giant or a pad fills all eight tries).
+ *
+ * Records ride the W04 giants runtime (registerExtraSites): rule stand-ins appended after the biome rules, site id =
+ * siteIdOf(base + typeIndex, i, j). Higher tiers decided on the main thread (S01 wonders / S05 towns / S03 farms
+ * suppress the landmark of their cell: src/features/landmarks), not here: their lattices are not worker-safe.
+ */
+
+const INFO = newInfo();
+const MIX = newBiomeMix();
+const NMIX = newBiomeMix();
+const GOLDEN = 2.399963229728653;
+
+// ─────────────────────────────── probe (S01 shape) ───────────────────────────────
+let probeSeed = CONFIG.game.seed;
+export const LM_PROBE: StructureProbe = {
+  height: (ax, az) => baseHeight(ax, az, probeSeed),
+  coast: (ax, az) => coastDistance(ax, az, probeSeed),
+  lake: (ax, az) => lakeLevelAt(ax, az, probeSeed),
+  ring: (ax, az) => sampleBiome(ax, az, probeSeed, NMIX).ring,
+  dry: (ax, az, margin = 120) => {
+    if (coastDistance(ax, az, probeSeed) < margin) return false;
+    const l = lakeLevelAt(ax, az, probeSeed);
+    return !(l === l);
+  },
+};
+
+// ─────────────────────────────── candidates ───────────────────────────────
+
+/** Candidate list per (biome index, ring): type indices + cumulative weights. */
+interface Cands {
+  t: number[];
+  cum: number[];
+  total: number;
+}
+const CANDS = new Map<number, Cands>();
+
+function candidates(b: number, ring: number): Cands {
+  const key = b * 8 + ring;
+  const hit = CANDS.get(key);
+  if (hit) return hit;
+  const def = BIOMES[b];
+  const w = new Map<number, number>();
+  const add = (id: string, weight: number) => {
+    const ti = LANDMARK_INDEX.get(LANDMARK_ALIASES[id] ?? id);
+    if (ti === undefined || !(weight > 0)) return;
+    const t = LANDMARK_TYPES[ti];
+    if (ring < t.rings[0] || ring > t.rings[1] || t.waterOnly) return;
+    w.set(ti, (w.get(ti) ?? 0) + weight);
+  };
+  for (const e of def?.landmarks ?? []) add(e.type, e.weight);
+  for (const [id, weight] of (def && BIOME_LANDMARKS[def.key]) ?? []) add(id, weight);
+  if (!w.size) for (const [id, weight] of RING_LANDMARKS[Math.max(0, Math.min(4, ring))]) add(id, weight);
+  if (!w.size) add('stele', 1);
+  const t = Array.from(w.keys()).sort((a, b2) => a - b2);
+  const cum: number[] = [];
+  let total = 0;
+  for (const ti of t) {
+    total += w.get(ti)!;
+    cum.push(total);
+  }
+  const c = { t, cum, total };
+  CANDS.set(key, c);
+  return c;
+}
+
+/** The jittered point of a cell (ABSOLUTE). */
+function jitterOf(i: number, j: number, seed: number, out: { x: number; z: number }): void {
+  const S = CONFIG.terrain.sites;
+  const L = S.cell;
+  out.x = (i + 0.5 + S.jitter * (hash2(seed, i, j, S.salt + 1) - 0.5)) * L;
+  out.z = (j + 0.5 + S.jitter * (hash2(seed, i, j, S.salt + 2) - 0.5)) * L;
+}
+
+const JP = { x: 0, z: 0 };
+
+/** Raw (weighted hash) pick of a cell: list position, its biome. No neighbour rule (no recursion). */
+function rawPick(i: number, j: number, seed: number): { pos: number; b: number; c: Cands } {
+  jitterOf(i, j, seed, JP);
+  const m = sampleBiome(JP.x, JP.z, seed, NMIX);
+  const c = candidates(m.a, m.ring);
+  return { pos: pickPos(c, i, j, seed), b: m.a, c };
+}
+
+/** Weighted hash pick (list position) of a cell from its candidate list. */
+function pickPos(c: Cands, i: number, j: number, seed: number): number {
+  const r = hash2(seed, i, j, CONFIG.terrain.sites.salt + 3) * c.total;
+  let pos = 0;
+  while (pos < c.cum.length - 1 && r >= c.cum[pos]) pos++;
+  return pos;
+}
+
+// ─────────────────────────────── placement ───────────────────────────────
+const AP: number[] = [];
+
+/** Footprint clear of highway corridors, airport pads and W04 giants? */
+function clearOf(x: number, z: number, R: number, seed: number): boolean {
+  const S = CONFIG.terrain.sites;
+  const pad = R + S.roadClear;
+  const segs = fetchCorridors(x - pad, z - pad, x + pad, z + pad);
+  for (const g of segs) {
+    const dx = g.bx - g.ax;
+    const dz = g.bz - g.az;
+    const l2 = dx * dx + dz * dz;
+    let t = l2 > 1e-9 ? ((x - g.ax) * dx + (z - g.az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const qx = g.ax + dx * t - x;
+    const qz = g.az + dz * t - z;
+    if (Math.sqrt(qx * qx + qz * qz) - g.halfWidth < pad) return false;
+  }
+  if (insideAirportPad(x, z, R + 200)) return false;
+  // W04 giants (their own lattices: memoized per cell; the landmark stand-ins are skipped there)
+  AP.length = 0;
+  const reach = R + 700;
+  const n = giantsInRect(x - reach, z - reach, x + reach, z + reach, seed, AP);
+  if (n) {
+    const rules = giantRules();
+    for (let k = 0; k < n; k++) {
+      const o = k * GREC;
+      const ref = rules[AP[o + 1]];
+      const gr = (ref?.radius ?? 100) * AP[o + 6];
+      const dx = AP[o + 2] - x;
+      const dz = AP[o + 4] - z;
+      if (dx * dx + dz * dz < (R + gr + 60) * (R + gr + 60)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Settle type t at (x, z): base height or NaN. `loose` = fallback (any ground, any water; still off the flats, roads,
+ * pads and giants). `wet` reports whether it stands in water.
+ */
+function settle(t: LandmarkType, x: number, z: number, yaw: number, sc: number, loose: boolean, seed: number, wetOut: { wet: boolean }): number {
+  const S = CONFIG.terrain.sites;
+  const R = t.radius * sc;
+  const h = sampleTerrain(x, z, INFO, seed);
+  if (INFO.flat < S.cityClear + R) return NaN;
+  const coast = INFO.coast;
+  const lake = INFO.lake;
+  const inLake = lake === lake && h < lake + 2;
+  const sea = coast < Math.min(60, R * 0.4) || h < 0.5;
+  const river = INFO.river < R * 0.4 + 30;
+  let ay: number;
+  wetOut.wet = false;
+  if (t.waterOnly) {
+    if (sea && coast < -(R + 30) && h < -6) ay = 0;
+    else if (inLake && h < lake - 4) ay = lake;
+    else return NaN;
+    wetOut.wet = true;
+  } else {
+    if ((sea || inLake) && !loose) return NaN;
+    if (river && !t.spans && !loose) return NaN;
+    if (sea || inLake) return NaN; // a land fallback never stands in water (the water fallback does)
+    // footprint: 4 samples around the body; sink the base to the lowest (nothing floats)
+    const rr = Math.max(20, (LANDMARK_MODELS[t.model]?.radius ?? 20) * sc * 0.8);
+    let lo = h;
+    let hi = h;
+    for (let k = 0; k < 4; k++) {
+      const a = k * 1.5708 + 0.4;
+      const hk = sampleTerrain(x + Math.cos(a) * rr, z + Math.sin(a) * rr, INFO, seed);
+      if (hk < lo) lo = hk;
+      if (hk > hi) hi = hk;
+    }
+    if (!loose && !t.spans && (hi - lo) / (2 * rr) > (t.slope ?? 0.3)) return NaN;
+    ay = lo - Math.min(8, rr * 0.08);
+    if (t.accept && !loose) {
+      probeSeed = seed;
+      ay = t.accept(x, z, yaw, LM_PROBE);
+      if (!(ay === ay)) return NaN;
+    }
+  }
+  if (!clearOf(x, z, R, seed)) return NaN;
+  return ay;
+}
+
+// ─────────────────────────────── the lattice ───────────────────────────────
+
+const MEMO = new Map<number, LandmarkSite | null>();
+let memoSeed = NaN;
+const cellKey = (i: number, j: number) => (i + 1048576) * 2097152 + (j + 1048576);
+export const LATTICE_STATS = { cells: 0, sites: 0, fallbacks: 0, skipped: 0, ms: 0 };
+const WET = { wet: false };
+
+function checkSeed(seed: number): void {
+  if (seed !== memoSeed || MEMO.size > 60000) {
+    MEMO.clear();
+    memoSeed = seed;
+  }
+}
+
+/** Forget every memo (forced biome / restore of the config). */
+export function resetLandmarkCaches(): void {
+  MEMO.clear();
+  CANDS.clear();
+}
+
+/** The cell is next to the city / home airport (the city is the landmark there). */
+export function landmarkCellSkipped(i: number, j: number): boolean {
+  const S = CONFIG.terrain.sites;
+  const W = CONFIG.world;
+  const cx = (i + 0.5) * S.cell;
+  const cz = (j + 0.5) * S.cell;
+  return rectDist(cx, cz, W.cityBounds) < S.cityClear || rectDist(cx, cz, W.airportBounds) < S.cityClear;
+}
+
+/** The landmark of cell (i, j) (memoized), null when the cell is skipped / filled by a giant or a pad. */
+export function landmarkAtCell(i: number, j: number, seed = CONFIG.game.seed): LandmarkSite | null {
+  checkSeed(seed);
+  const key = cellKey(i, j);
+  const hit = MEMO.get(key);
+  if (hit !== undefined) return hit;
+  const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+  const site = computeCell(i, j, seed);
+  MEMO.set(key, site);
+  LATTICE_STATS.cells++;
+  if (site) {
+    LATTICE_STATS.sites++;
+    if (site.fallback) LATTICE_STATS.fallbacks++;
+  } else LATTICE_STATS.skipped++;
+  if (t0) LATTICE_STATS.ms += performance.now() - t0;
+  return site;
+}
+
+function computeCell(i: number, j: number, seed: number): LandmarkSite | null {
+  if (!CONFIG.terrain.sites.on || landmarkCellSkipped(i, j)) return null;
+  const S = CONFIG.terrain.sites;
+  const L = S.cell;
+  jitterOf(i, j, seed, JP);
+  const px = JP.x;
+  const pz = JP.z;
+  const m = sampleBiome(px, pz, seed, MIX);
+  const b = m.a;
+  const ring = m.ring;
+  const c = candidates(b, ring);
+  // the pick + the neighbour rule (raw picks of (i−1, j) and (i, j−1) in the same biome)
+  const own = pickPos(c, i, j, seed);
+  const nA = rawPick(i - 1, j, seed);
+  const avoidA = nA.b === b ? nA.c.t[nA.pos] : -1;
+  const nB = rawPick(i, j - 1, seed);
+  const avoidB = nB.b === b ? nB.c.t[nB.pos] : -1;
+  let pos = own;
+  for (let k = 0; k < c.t.length; k++) {
+    const p = (own + k) % c.t.length;
+    if (c.t[p] !== avoidA && c.t[p] !== avoidB) {
+      pos = p;
+      break;
+    }
+  }
+  const ti = c.t[pos];
+  const yaw0 = hash2(seed, i, j, S.salt + 4) * Math.PI * 2;
+  const x0 = i * L + S.inset;
+  const x1 = (i + 1) * L - S.inset;
+  const z0 = j * L + S.inset;
+  const z1 = (j + 1) * L - S.inset;
+  const a0 = hash2(seed, i, j, S.salt + 5) * Math.PI * 2;
+  const tries = Math.max(1, S.tries);
+  const tryPoint = (k: number, out: { x: number; z: number }) => {
+    const r = k === 0 ? 0 : S.spiral * L * Math.sqrt(k / (tries - 1));
+    const a = a0 + k * GOLDEN;
+    const x = px + Math.sin(a) * r;
+    const z = pz + Math.cos(a) * r;
+    out.x = x < x0 ? x0 : x > x1 ? x1 : x;
+    out.z = z < z0 ? z0 : z > z1 ? z1 : z;
+  };
+  const TP = { x: 0, z: 0 };
+  const t = LANDMARK_TYPES[ti];
+  const sc0 = t.scale ?? [0.9, 1.15];
+  const sc = sc0[0] + (sc0[1] - sc0[0]) * hash2(seed, i, j, S.salt + 6);
+  for (let k = 0; k < tries; k++) {
+    tryPoint(k, TP);
+    for (let y = 0; y < (t.spans ? 2 : 1); y++) {
+      const yaw = yaw0 + y * Math.PI * 0.5;
+      const ay = settle(t, TP.x, TP.z, yaw, sc, false, seed, WET);
+      if (ay === ay) return make(i, j, ti, TP.x, ay, TP.z, yaw, sc, ring, b, false, WET.wet, seed);
+    }
+  }
+  // fallback: the water one where the try stands in water, else the land one (never the same as a side neighbour)
+  const k3 = (((i + 2 * j) % 3) + 3) % 3;
+  const landSet = FALLBACK_LAND[Math.max(0, Math.min(4, ring))];
+  for (let k = 0; k < tries; k++) {
+    tryPoint(k, TP);
+    for (const id of [FALLBACK_WATER[k3], landSet[k3]]) {
+      const fi = LANDMARK_INDEX.get(id);
+      if (fi === undefined) continue;
+      const ft = LANDMARK_TYPES[fi];
+      const ay = settle(ft, TP.x, TP.z, yaw0, 1, true, seed, WET);
+      if (ay === ay) return make(i, j, fi, TP.x, ay, TP.z, yaw0, 1, ring, b, true, WET.wet, seed);
+    }
+  }
+  return null;
+}
+
+function make(i: number, j: number, ti: number, ax: number, ay: number, az: number, yaw: number, sc: number, ring: number, b: number, fallback: boolean, wet: boolean, seed: number): LandmarkSite {
+  const t = LANDMARK_TYPES[ti];
+  const key = BIOMES[b]?.key ?? '';
+  const base = extraBase();
+  return {
+    key: `lm-${i}_${j}`,
+    id: siteIdOf(base + ti, i, j),
+    type: t,
+    typeIndex: ti,
+    i,
+    j,
+    ax,
+    ay,
+    az,
+    yaw,
+    scale: sc,
+    height: typeHeight(t) * sc,
+    ring,
+    biome: b,
+    biomeKey: key,
+    name: landmarkName(i, j, ring, key, b, t.noun, seed),
+    fallback,
+    wet,
+  };
+}
+
+let BASE = -1;
+function extraBase(): number {
+  if (BASE < 0) {
+    const r = giantRules();
+    BASE = r.findIndex((x) => x.extra);
+    if (BASE < 0) BASE = r.length;
+  }
+  return BASE;
+}
+
+/** Every landmark whose cell overlaps the ABSOLUTE rect and whose base lies inside it, appended to `out`. */
+export function landmarksInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed, out: LandmarkSite[] = []): LandmarkSite[] {
+  const L = CONFIG.terrain.sites.cell;
+  for (let i = Math.floor(minX / L); i <= Math.floor(maxX / L); i++) {
+    for (let j = Math.floor(minZ / L); j <= Math.floor(maxZ / L); j++) {
+      const s = landmarkAtCell(i, j, seed);
+      if (s && s.ax >= minX && s.ax <= maxX && s.az >= minZ && s.az <= maxZ) out.push(s);
+    }
+  }
+  return out;
+}
+
+/** The n landmarks nearest to an ABSOLUTE point (searches outward ring by ring of cells; ≤ maxR m). */
+export function nearestLandmarks(ax: number, az: number, n: number, seed = CONFIG.game.seed, maxR = 30000): LandmarkSite[] {
+  const L = CONFIG.terrain.sites.cell;
+  const ci = Math.floor(ax / L);
+  const cj = Math.floor(az / L);
+  const out: { s: LandmarkSite; d: number }[] = [];
+  const maxK = Math.ceil(maxR / L);
+  for (let k = 0; k <= maxK; k++) {
+    for (let i = ci - k; i <= ci + k; i++) {
+      for (let j = cj - k; j <= cj + k; j++) {
+        if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== k) continue;
+        const s = landmarkAtCell(i, j, seed);
+        if (!s) continue;
+        const dx = s.ax - ax;
+        const dz = s.az - az;
+        out.push({ s, d: Math.sqrt(dx * dx + dz * dz) });
+      }
+    }
+    // every site of a cell ring k + 1 is ≥ k·L away: stop once n sites are closer than that
+    if (out.length >= n) {
+      out.sort((a, b) => a.d - b.d);
+      if (out[n - 1].d <= k * L) break;
+    }
+  }
+  out.sort((a, b) => a.d - b.d);
+  return out.slice(0, n).map((o) => o.s);
+}
+
+/** A site by its key 'lm-<i>_<j>' (or the giant display id / number), or null. */
+export function landmarkByKey(key: string, seed = CONFIG.game.seed): LandmarkSite | null {
+  const m = /^lm-(-?\d+)_(-?\d+)$/.exec(key.trim().toLowerCase());
+  if (!m) return null;
+  return landmarkAtCell(parseInt(m[1], 10), parseInt(m[2], 10), seed);
+}
+
+/** Per-type draw / placement reach (m): tall ones further. */
+export function typeReach(t: LandmarkType): number {
+  const S = CONFIG.terrain.sites;
+  return Math.max(S.minReach, Math.min(S.reach, typeHeight(t) * S.reachK));
+}
+
+function recordOf(s: LandmarkSite): Float64Array {
+  const r = new Float64Array(GREC);
+  r[0] = s.id;
+  r[1] = extraBase() + s.typeIndex;
+  r[2] = s.ax;
+  r[3] = s.ay;
+  r[4] = s.az;
+  r[5] = s.yaw;
+  r[6] = s.scale;
+  r[7] = s.height;
+  return r;
+}
+const RECS = new Map<number, Float64Array>();
+
+/** What a live site id says without placing anything (no terrain): cell, type, pick biome / ring, name. */
+export interface LandmarkMeta {
+  key: string;
+  i: number;
+  j: number;
+  type: LandmarkType;
+  typeIndex: number;
+  biome: number;
+  biomeKey: string;
+  ring: number;
+  name: string;
+}
+const CELL = { i: 0, j: 0 };
+
+/** Meta of a W04 site id when it is a landmark (cheap: one biome sample), else null. */
+export function landmarkMetaOf(num: number, seed = CONFIG.game.seed): LandmarkMeta | null {
+  const k = ruleOfSite(num) - extraBase();
+  if (k < 0 || k >= LANDMARK_TYPES.length) return null;
+  cellOfSite(num, CELL);
+  const { i, j } = CELL;
+  jitterOf(i, j, seed, JP);
+  const m = sampleBiome(JP.x, JP.z, seed, NMIX);
+  const t = LANDMARK_TYPES[k];
+  const bk = BIOMES[m.a]?.key ?? '';
+  return { key: `lm-${i}_${j}`, i, j, type: t, typeIndex: k, biome: m.a, biomeKey: bk, ring: m.ring, name: landmarkName(i, j, m.ring, bk, m.a, t.noun, seed) };
+}
+
+/** Is this W04 site id a landmark? */
+export function isLandmarkId(num: number): boolean {
+  const k = ruleOfSite(num) - extraBase();
+  return k >= 0 && k < LANDMARK_TYPES.length;
+}
+
+// ─────────────────────────────── W04 hand-off ───────────────────────────────
+registerExtraSites({
+  rules: () =>
+    LANDMARK_TYPES.map((t) => {
+      const m = LANDMARK_MODELS[t.model];
+      return { model: t.model, rule: { ...t.rule, model: t.model }, height: m?.height ?? 150, radius: m?.radius ?? 20, reach: typeReach(t) };
+    }),
+  around(cx, cz, radius, seed, _base, out) {
+    if (!CONFIG.terrain.sites.on) return;
+    const R = Math.min(radius, CONFIG.terrain.sites.reach);
+    const L = CONFIG.terrain.sites.cell;
+    const i0 = Math.floor((cx - R) / L), i1 = Math.floor((cx + R) / L);
+    const j0 = Math.floor((cz - R) / L), j1 = Math.floor((cz + R) / L);
+    const r2 = (R + L) * (R + L);
+    for (let i = i0; i <= i1; i++) {
+      const dxc = (i + 0.5) * L - cx;
+      for (let j = j0; j <= j1; j++) {
+        const dzc = (j + 0.5) * L - cz;
+        if (dxc * dxc + dzc * dzc > r2) continue;
+        const s = landmarkAtCell(i, j, seed);
+        if (!s) continue;
+        const reach = Math.min(R, typeReach(s.type));
+        const dx = s.ax - cx;
+        const dz = s.az - cz;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        let rec = RECS.get(s.id);
+        if (!rec) {
+          if (RECS.size > 20000) RECS.clear();
+          rec = recordOf(s);
+          RECS.set(s.id, rec);
+        }
+        out.push(rec);
+      }
+    }
+  },
+  site(k, i, j, seed) {
+    const s = landmarkAtCell(i, j, seed);
+    return s && s.typeIndex === k ? recordOf(s) : null;
+  },
+  reset() {
+    resetLandmarkCaches();
+    RECS.clear();
+    BASE = -1;
+  },
+});

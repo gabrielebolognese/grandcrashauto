@@ -31,6 +31,7 @@ const RING_ACCENT = ['#9ee0c8', '#ffb38a', '#b8a6e8', '#ff7a6b', '#ff5fb4'];
 
 function groupOf(p: PlaceDef, ring: number): [string, number] {
   if (p.feature === 'flatworld') return ['Flat worlds', 4]; // G07: empty endless floors, right under the bookmarks
+  if (p.feature === 'landmarks') return ['Landmarks', 42]; // T3 hook (W05): one landmark per 3 km cell, ruins too
   if (p.feature === 'arenas') return ['Arenas', 52];
   if (p.feature === 'giants') return CAT_GROUP.wonder; // G12: W04's giants are wonders too // T5 hook (S06): stadiums, racetracks, derby bowls (spec: Teleport ▸ Arenas)
   if (p.category === 'biome') return [`Biomes · ring ${ring} ${RING_WORDS[ring]}`, 30 + ring];
