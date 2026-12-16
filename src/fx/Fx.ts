@@ -138,6 +138,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       }
     }
     this.kit = new BlastKit(ctx, this, fireballs);
+    this.root.add(this.kit.whiteout.mesh);
 
     const ev = ctx.events;
     this.offs.push(
@@ -214,6 +215,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
 
   /** GameSystem warm-up (behind the loading bar): upload textures, compile programs, draw the empty pools once. */
   warmup(): void {
+    this.kit?.warmup();
     if (!this.ok || !this.main) return;
     const r = this.ctx.engine.renderer;
     try {

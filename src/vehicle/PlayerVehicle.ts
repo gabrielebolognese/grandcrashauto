@@ -1150,6 +1150,12 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     if (!belly) this.stunts.chassisContact();
   }
 
+  /** T8 hook (F01): a big blast's pressure wave reached the car (fx.blast queues it): glass bursts, roof dents. */
+  blastWave(strength: number): void {
+    if (this.state.exploded || !this.chassis) return;
+    this.damage.crash(Math.min(1, Math.max(0, strength)));
+  }
+
   crashLanding(impactSpeed: number): void {
     if (this.state.exploded) return;
     const S = CONFIG.vehicle.stunts;

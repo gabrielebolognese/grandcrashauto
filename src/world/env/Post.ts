@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import type { PostProcessor } from '../../core/Engine';
+import { createHeatPass, disposeHeatPass, writeHeat } from '../../fx/blast/HeatHaze'; // T8 hook (F01): blast heat haze
 
 /**
  * Post processing, installed as `engine.post` by the Environment:
@@ -62,6 +63,7 @@ export class BloomPost implements PostProcessor {
   private turbo: ShaderPass;
   private output: OutputPass;
   private renderPass: RenderPass;
+  private heat: ShaderPass; // T8 hook (F01): blast heat haze + shock chromatic split (src/fx/blast/HeatHaze.ts)
 
   private renderer: THREE.WebGLRenderer;
 
@@ -78,7 +80,9 @@ export class BloomPost implements PostProcessor {
     this.turbo = new ShaderPass({ uniforms: turboUniforms(), vertexShader: VERT, fragmentShader: TURBO_GLSL });
     this.turbo.enabled = false;
     this.output = new OutputPass();
+    this.heat = createHeatPass(); // T8 hook (F01): disabled until a blast's heat source lives
     this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.heat);
     this.composer.addPass(this.bloom);
     this.composer.addPass(this.turbo);
     this.composer.addPass(this.output);
@@ -101,6 +105,11 @@ export class BloomPost implements PostProcessor {
     this.composer.render(dt);
   }
 
+  /** T8 hook (F01): the projected heat sources (fx drives it every frame a blast's haze lives, then once with n = 0). */
+  setHeat(src: Float32Array, n: number, chroma: number, time: number, aspect: number): void {
+    this.heat.enabled = writeHeat(this.heat.uniforms, src, n, chroma, time, aspect);
+  }
+
   /**
    * Compile the normally-disabled turbo pass for the composer's render target (no full render: the scene/bloom
    * programs get compiled by the regular warm-up frames that render through this composer).
@@ -111,6 +120,7 @@ export class BloomPost implements PostProcessor {
     const scene = new THREE.Scene();
     const geo = new THREE.PlaneGeometry(2, 2);
     scene.add(new THREE.Mesh(geo, this.turbo.material));
+    scene.add(new THREE.Mesh(geo, this.heat.material)); // T8 hook (F01)
     r.setRenderTarget(this.target);
     r.compile(scene, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
     r.setRenderTarget(prev);
@@ -125,6 +135,7 @@ export class BloomPost implements PostProcessor {
   dispose(): void {
     this.bloom.dispose();
     this.turbo.dispose();
+    disposeHeatPass(this.heat); // T8 hook (F01)
     this.output.dispose();
     this.renderPass.dispose();
     this.composer.dispose();

@@ -88,4 +88,11 @@ declare module '../../game/contracts' {
     /** F01: shake + FOV kick NOW (fx.blast queues it so it lands with the boom, d / 343 s after the flash). */
     blastShake?(trauma: number, duration: number, fovKick: number): void;
   }
+  interface IPlayerVehicle {
+    /**
+     * F01 (T8 hook in src/vehicle/PlayerVehicle.ts): a big blast's pressure wave reached the car (fx.blast queues it
+     * d / 343 s after the flash: huge ≤ 250 m, nuke ≤ 1.5 km). strength 0..1 (≥ 0.8 bursts the glass).
+     */
+    blastWave?(strength: number): void;
+  }
 }

@@ -49,6 +49,10 @@ const SPAWNS: { id: string; tier: BlastTier; name: string; icon: string; foot: n
   { id: 'blast.huge', tier: 'huge', name: 'Huge blast (airliner, fuel depot)', icon: '🌋', foot: 70 },
   { id: 'blast.nuke', tier: 'nuke', name: 'Nuke', icon: '☢️', foot: 700 },
   { id: 'blast.neon', tier: 'medium', name: 'Neon blast', icon: '🌈', foot: 14, style: 'neon' },
+  { id: 'blast.crystal', tier: 'medium', name: 'Crystal blast (glitter shards)', icon: '💎', foot: 14, style: 'crystal' },
+  { id: 'blast.voxel', tier: 'medium', name: 'Voxel blast (block chips)', icon: '🧊', foot: 14, style: 'voxel' },
+  { id: 'blast.candy', tier: 'medium', name: 'Candy blast (sprinkles)', icon: '🍬', foot: 14, style: 'candy' },
+  { id: 'blast.storm', tier: 'medium', name: 'Storm blast (crawling sparks)', icon: '⚡', foot: 14, style: 'storm' },
 ];
 for (const sp of SPAWNS) {
   registerSpawnable({
@@ -72,8 +76,9 @@ for (const sp of SPAWNS) {
 // ── video maker: blast <tier> [here | ahead N | at <place> | at X Z] [air H] [r R] [fireball F] [style S] [visual] ──
 const DOC =
   'blast <small|medium|huge|nuke> [here | ahead N | at <place> | at X Z] [air H] [r R] [fireball F] [style S] [visual] · a cinematic ' +
-  'explosion (flash, shader fireball, shock dome, hot debris, crater fires, smoke column); far away the boom AND the camera shake arrive ' +
-  'd/343 s late · blast style neon|candy|voxel|ash|crystal|storm|default|auto (session look) · blast stats';
+  'explosion (flash, shader fireball, heat haze, shock dome, base surge, hot debris, crater fires, smoke column; nukes white the screen out); ' +
+  'far away the boom, the camera shake and the lens punch arrive d/343 s late, and a huge one within 250 m bursts your car\'s glass · ' +
+  'blast style neon|candy|voxel|ash|crystal|storm|default|auto (session look) · blast stats';
 
 const DEFAULT_AHEAD: Record<BlastTier, number> = { small: 25, medium: 60, huge: 400, nuke: 3000 };
 const _p = new THREE.Vector3();
@@ -158,6 +163,14 @@ function state(ctx: GameContext) {
     /** Seconds since the last blast / the last shake that landed (real time; -1 = never). */
     sinceBlast: L.t < 0 ? -1 : +(kit.clock - L.t).toFixed(2),
     sinceShake: kit.lastShakeAt < 0 ? -1 : +(kit.clock - kit.lastShakeAt).toFixed(2),
+    /** Seconds until the next queued shake lands (-1 = none travelling); how late the last one landed after its blast. */
+    nextShakeIn: +kit.nextShakeIn.toFixed(2),
+    lastShakeLate: +kit.lastShakeLate.toFixed(2),
+    /** Heat sources alive / drawn this frame (0 on Low), the lens punch (chromatic split) and the white-out now. */
+    haze: kit.haze.live,
+    hazeDrawn: kit.haze.drawn,
+    punch: +kit.haze.chroma.toFixed(2),
+    whiteout: +kit.whiteout.amount.toFixed(2),
     last: L.t < 0 ? null : { tier: L.tier, x: Math.round(L.x), z: Math.round(L.z), t: +L.t.toFixed(2), radius: Math.round(L.radius), fireball: Math.round(L.fireball), style: L.style, source: L.source },
   };
 }
@@ -174,7 +187,7 @@ registerCodex({
   category: 'Destruction',
   feature: NAME,
   controls: {
-    pc: 'Automatic for every blast (X on your vehicle, weapons, crashes, chain reactions). Tab → Spawn → Explosions places small / medium / huge / nuke (or the neon one) at the crosshair; U repeats it.',
+    pc: 'Automatic for every blast (X on your vehicle, weapons, crashes, chain reactions). Tab → Spawn → Explosions places small / medium / huge / nuke (or a neon, crystal, voxel, candy or storm one) at the crosshair; U repeats it.',
     pad: 'GOD → Spawn → Explosions → pick a size, FIRE places it at the crosshair.',
     phone: '☰ GOD → Spawn → Explosions → tap a size, then tap the screen (default: the crosshair, 80 m ahead). No HUD button.',
   },

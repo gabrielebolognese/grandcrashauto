@@ -7,9 +7,11 @@ import type { DamageInput, DebrisLook } from '../../features/damage/types';
 import type { ExplosionOpts, StreamerSink } from '../Explosion';
 import type { FxKit } from '../kit';
 import { CELL, RAMP } from '../textures';
-import { rnd } from '../kit';
+import { count, rnd } from '../kit';
 import { BLAST, type BlastTierCfg } from './config';
 import { FireballMesh, type FireballSpawn } from './FireballMesh';
+import { HeatHaze } from './HeatHaze';
+import { WhiteOut } from './WhiteOut';
 import { BLAST_STYLES, type BlastHandle, type BlastOpts, type BlastStyle, type BlastTier } from './types';
 
 /**
@@ -19,8 +21,11 @@ import { BLAST_STYLES, type BlastHandle, type BlastOpts, type BlastStyle, type B
  *  0–1.6 the particle kit (spawnExplosion: shock dome, dust ring, puffs −35 % under the shader fireball, sparks,
  *        chips, embers, burning streamers), hot physical chunks (D01 debris), crater fires, a smoke column
  *  d/343 the camera shake + FOV kick arrive with the boom (Audio delays the boom the same way)
- * Huge blasts add satellites + cook-offs, nukes a mushroom of shader stages. Contract with D01: see ./types.ts.
- * Floating origin: fireballs/particles live in the fx root (core shifts it); queued cook-offs shift on originShift.
+ * Huge blasts add satellites + cook-offs + base-surge rings, nukes a mushroom of shader stages and a white-out.
+ * Heat haze (HeatHaze: one screen distortion pass, Medium+), the boom's chromatic punch, F02's shock ring when present,
+ * and the wave shattering the player car's glass (huge ≤ 250 m, nuke ≤ 1.5 km). Contract with D01: see ./types.ts.
+ * Floating origin: fireballs/particles live in the fx root (core shifts it); queued cook-offs and heat sources shift
+ * on originShift.
  */
 
 /** What the kit needs from Fx (Fx implements it). */
@@ -71,7 +76,21 @@ interface QueuedShake {
   trauma: number;
   time: number;
   fov: number;
+  /** Real clock of the blast (→ lastShakeLate). */
+  born: number;
 }
+
+/** The pressure wave on its way to the player car (glass, later V05 tyres). */
+interface QueuedWave {
+  active: boolean;
+  due: number;
+  strength: number;
+}
+
+/** F02 (src/features/shockwave), when present. */
+type ShockwaveApi = {
+  spawn(o: { position: THREE.Vector3; tier?: BlastTier; reach?: number; strength?: number; source?: string; airOnly?: boolean }): number;
+};
 
 type EnvFlash = { addFlash?(peak: number, decayS?: number, color?: THREE.ColorRepresentation): void };
 type BiomeStyle = { biomeDefAt?(x: number, z: number): { explosionStyle?: string } | null | undefined };
@@ -79,10 +98,13 @@ type BiomeStyle = { biomeDefAt?(x: number, z: number): { explosionStyle?: string
 const MAX_DEPTH = 4;
 const DEAD: BlastHandle = { id: 0, tier: 'small', radius: 0, fireball: 0, style: 'default', reached: 0 };
 const _cam = new THREE.Vector3();
+const _dir = new THREE.Vector3();
 const _fire = new THREE.Vector3();
 const _chunk = new THREE.Vector3();
 const _cook = new THREE.Vector3();
 const _g = new THREE.Vector3();
+const _w = new THREE.Vector3();
+const _wv = new THREE.Vector3();
 
 export class BlastKit {
   /** Shader fireballs (null when the particle path failed or their program did not link on this GPU). */
@@ -93,6 +115,12 @@ export class BlastKit {
   readonly last = { tier: '' as BlastTier | '', x: 0, z: 0, t: -1, radius: 0, fireball: 0, style: 'default' as BlastStyle, source: '' };
   total = 0;
   lastShakeAt = -1;
+  /** Seconds between the last landed shake's blast and its arrival (≈ d / 343). */
+  lastShakeLate = -1;
+  /** Heat haze sources + the distortion pass routing. */
+  readonly haze: HeatHaze;
+  /** Full-screen white-out (nuke) / exposure pop (huge up close). */
+  readonly whiteout: WhiteOut;
 
   private seq = 0;
   private depth = 0;
@@ -102,6 +130,7 @@ export class BlastKit {
   private livesHead = 0;
   private cookoffs: Cookoff[] = [];
   private shakes: QueuedShake[] = [];
+  private waves: QueuedWave[] = [];
   private readonly surf: SurfaceOut = { surface: 'ground', y: 0, dust: [0.8, 0.76, 0.7] };
   private readonly ex: ExplosionOpts = {
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, radius: 1, kind: 'car', surface: null, surfaceY: 0, light: false,
@@ -124,8 +153,17 @@ export class BlastKit {
       this.evPos.push(new THREE.Vector3());
     }
     for (let i = 0; i < 24; i++) this.cookoffs.push({ active: false, due: 0, x: 0, y: 0, z: 0, style: 'default' });
-    for (let i = 0; i < 16; i++) this.shakes.push({ active: false, due: 0, trauma: 0, time: 0, fov: 0 });
+    for (let i = 0; i < 16; i++) this.shakes.push({ active: false, due: 0, trauma: 0, time: 0, fov: 0, born: 0 });
+    for (let i = 0; i < 4; i++) this.waves.push({ active: false, due: 0, strength: 0 });
+    this.haze = new HeatHaze(ctx);
+    this.whiteout = new WhiteOut();
     this.onQuality();
+  }
+
+  /** Behind the loading bar: the white-out quad draws (transparent) a few frames, the Medium heat pass compiles. */
+  warmup(): void {
+    this.whiteout.warmup(4);
+    this.haze.warm();
   }
 
   /** The fireball program failed on this device: drop the layer (the particle puffs come back at full count). */
@@ -162,6 +200,13 @@ export class BlastKit {
     let n = 0;
     for (const s of this.shakes) if (s.active) n++;
     return n;
+  }
+
+  /** Seconds until the next queued shake lands (-1 = none on its way). */
+  get nextShakeIn(): number {
+    let t = Infinity;
+    for (const s of this.shakes) if (s.active) t = Math.min(t, s.due - this.realClock);
+    return t === Infinity ? -1 : Math.max(0, t);
   }
 
   get clock(): number {
@@ -287,6 +332,19 @@ export class BlastKit {
         const peak = tier === 'nuke' ? cfg.skyFlash.nuke : cfg.skyFlash.huge;
         env.addFlash?.(peak, cfg.skyFlash.decay, style === 'neon' ? 0xff40e0 : 0xffa050);
       }
+      if (camera) this.flashOut(p, tier, style);
+      if (o.legacy !== false) this.queueWave(p, tier);
+      // F02: the ground shock ring + air shell (tier ≥ medium by default)
+      if (o.shock ?? tier !== 'small') {
+        const sw = (this.ctx.features as unknown as { shockwave?: ShockwaveApi }).shockwave;
+        if (sw) {
+          try {
+            sw.spawn({ position: pos.copy(p), tier, source, airOnly: agl > cfg.groundMax * R });
+          } catch (err) {
+            reportError('[blast] shockwave.spawn threw', err);
+          }
+        }
+      }
     }
 
     this.total++;
@@ -341,7 +399,7 @@ export class BlastKit {
     ex.fireK = shader ? cfg.puffCut : 1;
     ex.streamers = crowded ? 0 : tc.streamers;
     const neon = style === 'neon'; // pure light: no soot column, no sooty crater fires
-    ex.column = onGround && !neon && Math.hypot(vx, vz) < 8 ? tc.column : 0;
+    ex.column = onGround && !neon && Math.hypot(vx, vz) < 8 && !this.inTunnel(p) ? tc.column : 0;
     ex.columnScale = tier === 'nuke' ? 0.5 : 1;
     ex.style = sid;
     host.blastParticles(ex, surf.dust);
@@ -387,6 +445,21 @@ export class BlastKit {
         const r = cap ? R * (0.85 + 0.2 * (i - (tc.stages - 3))) : R * (0.42 + 0.06 * i);
         set(p.x + rnd(-0.08, 0.08) * R, p.y + (0.35 + 0.5 * k) * R, p.z + rnd(-0.08, 0.08) * R, r, (0.12 + 0.35 * k) * T, cap ? 3.2 : 2.2 + k, cap ? 0.55 : 1, cap ? 4 : 2.6, cap ? 0.9 : 0.8, cap ? 0.5 : 0.2);
       }
+    }
+
+    // heat haze: the air over the fireball shimmers (one screen pass; Medium+ only)
+    if (tc.haze > 0 && !crowded) {
+      const hz = cfg.haze;
+      const life = this.ctx.quality.isMobile ? Math.min(hz.mobileMax, tc.haze) : tc.haze;
+      this.haze.add(p.x, p.y + 0.3 * R, p.z, R * hz.radius, now + 0.05 * T, life, neon ? 0.7 : 1, (hz.rise * 0.35 * R) / T);
+    }
+
+    // huge / nuke: base-surge rings and a low dust skirt rolling out along the ground
+    if (onGround && (tier === 'huge' || tier === 'nuke')) this.baseSurge(p, R, T, surf, tier === 'nuke');
+    // on water: a tall column of spray instead of the dust
+    if (surf.surface === 'water' && tier !== 'small') {
+      const h = Math.min(90, R * 2.5);
+      this.ctx.fx.splash?.({ position: _w.set(p.x, surf.y, p.z), velocity: _wv.set(vx * 0.3, -Math.sqrt(70 * h), vz * 0.3), size: Math.min(60, R * 0.7) });
     }
 
     // ground bounce glow: an additive quad on the ground lights it without a real light
@@ -441,6 +514,112 @@ export class BlastKit {
     }
   }
 
+  /** Two base-surge dust rings (0.3 T, 0.8 T) and a skirt of low billows rolling outward (0.15 T). */
+  private baseSurge(p: THREE.Vector3, R: number, T: number, surf: SurfaceOut, nuke: boolean): void {
+    const host = this.host;
+    const s = host.s;
+    const now = host.time;
+    const sg = BLAST.surge;
+    const dc = surf.dust;
+    for (let i = 0; i < 2; i++) {
+      s.reset();
+      s.x = p.x;
+      s.y = surf.y + 0.4;
+      s.z = p.z;
+      s.floor = surf.y + 0.3;
+      s.stretch = -1;
+      s.cell = CELL.RING;
+      s.ramp = RAMP.RING_DUST;
+      s.size0 = R * (1.4 + i);
+      s.size1 = R * sg.size[i];
+      s.life = sg.life * T * (1 + 0.5 * i);
+      s.delay = sg.delays[i] * T;
+      s.rot = rnd(0, 6.28);
+      s.tint(dc[0], dc[1], dc[2], 0.8 - 0.2 * i);
+      host.main.emit(s, now);
+    }
+    const n = count(nuke ? 30 : 18, host.q, 48);
+    const w = host.wind;
+    for (let i = 0; i < n; i++) {
+      const a = (i / Math.max(1, n)) * Math.PI * 2 + rnd(-0.12, 0.12);
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const sp = rnd(0.9, 1.4) * R / T;
+      s.reset();
+      s.x = p.x + ca * 0.8 * R;
+      s.y = surf.y + rnd(0.05, 0.15) * R;
+      s.z = p.z + sa * 0.8 * R;
+      s.vx = ca * sp;
+      s.vy = rnd(0.02, 0.1) * R / T;
+      s.vz = sa * sp;
+      s.air(0.9 / T, w, -0.02 * R);
+      s.floor = surf.y;
+      s.size0 = rnd(0.35, 0.5) * R;
+      s.size1 = rnd(0.9, 1.3) * R;
+      s.life = rnd(3, 4.5) * T;
+      s.delay = 0.15 * T + rnd(0, 0.06) * T;
+      s.rot = rnd(0, 6.28);
+      s.spin = rnd(-0.2, 0.2);
+      s.turb = 0.05 * R;
+      s.cell = i & 1 ? CELL.DUST : CELL.SMOKE_B;
+      s.ramp = RAMP.DUST;
+      const v = rnd(0.85, 1.05);
+      s.tint(dc[0] * v, dc[1] * v, dc[2] * v, 0.85);
+      host.main.emit(s, now);
+    }
+  }
+
+  /** Nuke white-out / huge exposure pop, by distance and by how squarely the camera looks at it. */
+  private flashOut(p: THREE.Vector3, tier: BlastTier, style: BlastStyle): void {
+    if (tier !== 'nuke' && tier !== 'huge') return;
+    const W = BLAST.whiteout;
+    const cam = this.ctx.engine.camera;
+    cam.getWorldPosition(_cam);
+    const d = _cam.distanceTo(p);
+    const nuke = tier === 'nuke';
+    const range = nuke ? W.nukeRange : W.hugeRange;
+    if (!(d < range)) return;
+    cam.getWorldDirection(_dir);
+    const facing = d > 1 ? (_dir.x * (p.x - _cam.x) + _dir.y * (p.y - _cam.y) + _dir.z * (p.z - _cam.z)) / d : 1;
+    const sm = (a: number, b: number, x: number) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    const view = nuke ? 0.45 + 0.55 * sm(-0.2, 0.7, facing) : sm(0.15, 0.8, facing);
+    const fall = nuke ? 1 - 0.65 * sm(W.nukeFull, range, d) : 1 - d / range;
+    const amount = (nuke ? W.nuke : W.huge) * view * fall;
+    const lc = STYLE_LIGHT[style];
+    if (nuke) this.whiteout.trigger(amount, W.nukeRise, W.nukeHold, W.nukeFall, lc[0], 0.5 + 0.5 * lc[1], 0.5 + 0.5 * lc[2]);
+    else this.whiteout.trigger(amount, W.hugeRise, W.hugeHold, W.hugeFall, 1, 0.6 + 0.4 * lc[1], 0.4 + 0.6 * lc[2]);
+  }
+
+  /** The pressure wave reaches the player car d / 343 s later: its glass bursts (huge ≤ 250 m, nuke ≤ 1.5 km). */
+  private queueWave(p: THREE.Vector3, tier: BlastTier): void {
+    const range = tier === 'huge' ? BLAST.glassRange : tier === 'nuke' ? BLAST.nukeGlassRange : 0;
+    if (!(range > 0)) return;
+    const v = this.ctx.vehicle;
+    if (!v?.active || v.state.exploded || typeof v.blastWave !== 'function') return;
+    const d = v.state.position.distanceTo(p);
+    if (!(d < range)) return;
+    const strength = 0.85 + 0.15 * (1 - d / range);
+    let slot = this.waves.find((w) => !w.active);
+    if (!slot) {
+      slot = this.waves[0];
+      for (const w of this.waves) if (w.strength < slot.strength) slot = w;
+    }
+    slot.active = true;
+    slot.due = this.realClock + d / Math.max(1, BLAST.speedOfSound);
+    slot.strength = strength;
+  }
+
+  private inTunnel(p: THREE.Vector3): boolean {
+    try {
+      return !!this.ctx.highways?.inTunnel?.(p);
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Legacy explosions (the player car's `explosion` event, explosionEx from planes / missiles) get the shader
    * fireball too, so every explosion in the game shares the new look. No damage, no events, no shake (their
@@ -468,6 +647,10 @@ export class BlastKit {
     fb.delay = 0.02 * T;
     fb.riseDelay = 0;
     fireballs.spawn(fb, this.host.time, true);
+    // the air over it shimmers too (car / plane explosions)
+    const hz = BLAST.haze;
+    const life = Math.min(this.ctx.quality.isMobile ? hz.mobileMax : 99, R < 5 ? 1.2 : R < 20 ? 2.5 : 4);
+    this.haze.add(p.x, p.y + 0.3 * R, p.z, R * hz.radius, this.host.time + 0.05 * T, life, 1, (hz.rise * 0.35 * R) / T);
     this.lives[this.livesHead] = this.host.time + 2.4 * T + 1;
     this.livesHead = (this.livesHead + 1) % this.lives.length;
   }
@@ -513,6 +696,7 @@ export class BlastKit {
     }
     slot.active = true;
     slot.due = this.realClock + delay;
+    slot.born = this.realClock;
     slot.trauma = trauma;
     slot.time = tc.shakeTime * (0.6 + 0.4 * f);
     slot.fov = tc.fov * f;
@@ -530,17 +714,38 @@ export class BlastKit {
       } catch (err) {
         reportError('[blast] camera shake failed', err);
       }
+      // the wave punches the lens: a short chromatic split through the heat pass (Medium+)
+      this.haze.punch(Math.min(1, s.trauma), BLAST.haze.chromaTime);
       this.lastShakeAt = this.realClock;
+      this.lastShakeLate = this.realClock - s.born;
+    }
+  }
+
+  private runWaves(): void {
+    for (const w of this.waves) {
+      if (!w.active || w.due > this.realClock) continue;
+      w.active = false;
+      const v = this.ctx.vehicle;
+      if (!v?.active || v.state.exploded) continue;
+      try {
+        v.blastWave?.(w.strength);
+      } catch (err) {
+        reportError('[blast] vehicle blastWave threw', err);
+      }
     }
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
   update(): void {
     const host = this.host;
+    const realDt = this.ctx.engine.realDt || 0;
     this.fireballs?.update(host.time, this.ctx.engine.camera);
+    this.whiteout.update(realDt);
+    this.haze.update(host.time, realDt);
     if (host.replaying) return;
-    this.realClock += Math.min(0.25, Math.max(0, this.ctx.engine.realDt || 0));
+    this.realClock += Math.min(0.25, Math.max(0, realDt));
     this.runShakes();
+    this.runWaves();
     const now = host.time;
     for (const c of this.cookoffs) {
       if (!c.active || c.due > now) continue;
@@ -556,6 +761,7 @@ export class BlastKit {
       c.x -= dx;
       c.z -= dz;
     }
+    this.haze.shift(dx, dz);
   }
 
   /** clearAll (reset): fireballs die, pending cook-offs and shakes are dropped. */
@@ -563,11 +769,16 @@ export class BlastKit {
     this.fireballs?.clear();
     for (const c of this.cookoffs) c.active = false;
     for (const s of this.shakes) s.active = false;
+    for (const w of this.waves) w.active = false;
     this.lives.fill(-1);
+    this.haze.clear();
+    this.whiteout.clear();
   }
 
   dispose(): void {
     this.clear();
     this.fireballs?.dispose();
+    this.haze.dispose();
+    this.whiteout.dispose();
   }
 }

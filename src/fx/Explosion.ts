@@ -49,6 +49,28 @@ const STYLE_FX: { fire: [number, number, number]; spark: [number, number, number
   { fire: [0.85, 0.82, 1.3], spark: [0.85, 0.85, 1.5], smokeK: 0.8, smoke: [1.2, 1.2, 1.5] }, // storm
 ];
 
+/** Style chip colours: voxel blocks (grass, dirt, stone, sand), candy sprinkles, neon light, crystal prism. */
+const VOXEL = [
+  [0.36, 0.62, 0.24],
+  [0.46, 0.3, 0.17],
+  [0.52, 0.52, 0.55],
+  [0.86, 0.78, 0.52],
+  [0.3, 0.52, 0.2],
+];
+const CANDY = [
+  [1, 0.55, 0.78],
+  [0.58, 1, 0.82],
+  [1, 0.93, 0.55],
+  [0.8, 0.66, 1],
+  [0.55, 0.85, 1],
+  [1, 0.7, 0.45],
+];
+const NEON = [
+  [1, 0.15, 0.85],
+  [0.1, 0.95, 1],
+  [0.6, 1, 0.15],
+];
+
 export interface StreamerSink {
   addStreamer(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, scale: number, floor: number): void;
   addColumn(x: number, y: number, z: number, scale: number, seconds: number): void;
@@ -218,7 +240,54 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
 
   // ── 4. ground: dust ring, radial dust, scorch, smoke column ──
   const dc = dustColor ?? DUST_ASPHALT;
-  if (near && o.surface === 'ground') {
+  const sid = o.style ?? 0;
+  if (near && o.surface === 'ground' && sid === 1) {
+    // neon: a grid-lined shock ring of pure light (3 concentric rings + spokes racing out), no dust, no scorch
+    const gy = o.surfaceY;
+    for (let k = 0; k < 3; k++) {
+      const c = NEON[k];
+      s.reset();
+      s.x = o.x;
+      s.y = gy + 0.12 + 0.04 * k;
+      s.z = o.z;
+      s.floor = gy + 0.1;
+      s.stretch = -1;
+      s.cell = CELL.RING;
+      s.ramp = RAMP.SHOCK;
+      s.size0 = 0.6 * R;
+      s.size1 = cfg.ringGrow * (1.3 + 0.55 * k) * R;
+      s.life = cfg.ringLife * ls * (0.75 + 0.3 * k);
+      s.delay = 0.06 * k * ls;
+      s.heat = 2.4;
+      s.tint(c[0], c[1], c[2], 0.95);
+      kit.glow.emit(s, now);
+    }
+    const nSpoke = count(12, Math.sqrt(q), 16);
+    for (let i = 0; i < nSpoke; i++) {
+      const a = (i / Math.max(1, nSpoke)) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const sp = cfg.ringGrow * R * 0.9 / Math.max(0.2, cfg.ringLife * ls);
+      const c = NEON[i % 3];
+      s.reset();
+      s.x = o.x + ca * 0.6 * R;
+      s.y = gy + 0.14;
+      s.z = o.z + sa * 0.6 * R;
+      s.vx = ca * sp;
+      s.vz = sa * sp;
+      s.floor = gy + 0.1;
+      s.stretch = -1;
+      s.rot = a - Math.PI / 2; // the streak's long axis points away from the centre
+      s.cell = CELL.SPARK;
+      s.ramp = RAMP.SHOCK;
+      s.size0 = 0.4 * R;
+      s.size1 = 1.3 * R;
+      s.life = cfg.ringLife * ls * 0.9;
+      s.heat = 2.2;
+      s.tint(c[0], c[1], c[2], 0.9);
+      kit.glow.emit(s, now);
+    }
+  } else if (near && o.surface === 'ground') {
     const gy = o.surfaceY;
     s.reset();
     s.x = o.x;
@@ -339,7 +408,7 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
   }
 
   // ── 6. sparks: velocity-stretched streaks with gravity ──
-  const nSpark = count(cfg.counts.sparks, cs, glowCap);
+  const nSpark = count(cfg.counts.sparks, cs * (sid === 6 ? 1.6 : 1), glowCap);
   const ss = Math.pow(sc, 0.4);
   for (let i = 0; i < nSpark; i++) {
     randDir(dir);
@@ -362,12 +431,19 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
     s.heat = rnd(2.5, 4.5);
     s.cell = CELL.SPARK;
     s.ramp = RAMP.SPARK;
+    if (sid === 6) {
+      // storm: crackling sparks that crawl and jitter like little arcs
+      s.turb = rnd(0.12, 0.3) * R;
+      s.air(1.6, wind, g * 0.25);
+      s.stretch = 0.02;
+    }
     s.tint(st.spark[0], st.spark[1], st.spark[2], 1);
     kit.glow.emit(s, now);
   }
 
   // ── 7. debris chips: tumbling charred bits that land and slide ──
-  const nDeb = count(cfg.counts.debris, cs * (small ? 0.5 : 1), mainCap);
+  const debK = sid === 2 ? 1.6 : sid === 3 || sid === 5 ? 1.35 : 1;
+  const nDeb = count(cfg.counts.debris, cs * (small ? 0.5 : 1) * debK, sid === 1 || sid === 5 ? glowCap : mainCap);
   for (let i = 0; i < nDeb; i++) {
     randDir(dir);
     dir.y = Math.abs(dir.y) * 0.8 + 0.25;
@@ -386,15 +462,52 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
     s.life = rnd(2.5, 4.5);
     s.rot = rnd(0, 6.28);
     s.spin = rndS() * 14;
-    s.cell = Math.random() < 0.85 ? CELL.CHIP : CELL.SHARD;
-    s.ramp = RAMP.SOLID;
-    const v = rnd(0.05, 0.14);
-    s.tint(v * 1.1, v, v * 0.95, 1);
-    kit.main.emit(s, now);
+    if (sid === 3) {
+      // voxel: blocks (the three-faced chip reads as a little cube) tumbling slowly, in grass / dirt / stone colours
+      const c = VOXEL[(Math.random() * VOXEL.length) | 0];
+      s.size0 = s.size1 = rnd(0.22, 0.5) * Math.pow(sc, 0.5);
+      s.spin = rndS() * 2.5;
+      s.cell = CELL.CHIP;
+      s.ramp = RAMP.SOLID;
+      s.tint(c[0], c[1], c[2], 1);
+      kit.main.emit(s, now);
+    } else if (sid === 2) {
+      // candy: a burst of sprinkles
+      const c = CANDY[(Math.random() * CANDY.length) | 0];
+      s.size0 = s.size1 = rnd(0.1, 0.2) * Math.pow(sc, 0.5);
+      s.cell = CELL.LEAF;
+      s.ramp = RAMP.SOLID;
+      s.tint(c[0], c[1], c[2], 1);
+      kit.main.emit(s, now);
+    } else if (sid === 5) {
+      // crystal: glittering prismatic shards that flash as they spin
+      const h = Math.random();
+      s.cell = CELL.SHARD;
+      s.ramp = RAMP.GLINT;
+      s.heat = rnd(1.8, 3.2);
+      s.spin = rndS() * 9;
+      s.tint(0.6 + 0.4 * Math.cos(6.283 * h), 0.6 + 0.4 * Math.cos(6.283 * (h - 0.33)), 0.75 + 0.25 * Math.cos(6.283 * (h - 0.67)), 1);
+      kit.glow.emit(s, now);
+    } else if (sid === 1) {
+      // neon: chips of light
+      const c = NEON[i % 3];
+      s.cell = CELL.SHARD;
+      s.ramp = RAMP.SPARK;
+      s.heat = rnd(2, 3);
+      s.life = rnd(1.2, 2.2);
+      s.tint(c[0], c[1], c[2], 1);
+      kit.glow.emit(s, now);
+    } else {
+      s.cell = Math.random() < 0.85 ? CELL.CHIP : CELL.SHARD;
+      s.ramp = RAMP.SOLID;
+      const v = rnd(0.05, 0.14) * (sid === 4 ? 0.7 : 1);
+      s.tint(v * 1.1, v, v * 0.95, 1);
+      kit.main.emit(s, now);
+    }
   }
 
   // ── 8. embers: glowing motes drifting up on the heat ──
-  const nEmb = count(cfg.counts.embers, cs, glowCap);
+  const nEmb = count(cfg.counts.embers, cs * (sid === 4 ? 2.2 : 1), glowCap);
   for (let i = 0; i < nEmb; i++) {
     randInBall(tmp, 0.6 * R);
     s.reset();
@@ -405,8 +518,8 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
     s.vy = o.vy * 0.7 + rnd(0.2, 0.7) * R;
     s.vz = o.vz * 0.7 + rndS() * 0.5 * R;
     s.air(1.1, wind, 2.2);
-    s.size0 = s.size1 = rnd(0.06, 0.14) * Math.pow(sc, 0.4);
-    s.life = rnd(2, 4);
+    s.size0 = s.size1 = rnd(0.06, 0.14) * Math.pow(sc, 0.4) * (sid === 4 ? 1.4 : 1);
+    s.life = rnd(2, 4) * (sid === 4 ? 1.5 : 1);
     s.delay = rnd(0.05, 0.9) * ls;
     s.turb = 0.3 * Math.sqrt(sc);
     s.heat = rnd(2.5, 4);
