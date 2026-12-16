@@ -18,7 +18,7 @@ type Msg =
   | { type: 'tile'; id: number; level: number; tx: number; tz: number }
   | { type: 'chunk'; id: number; cx: number; cz: number }
   | { type: 'scatter'; id: number; cx: number; cz: number }
-  | { type: 'ring'; id: number; cx: number; cz: number; rIn: number; rOut: number; segments: number; rings: number }
+  | { type: 'ring'; id: number; cx: number; cz: number; rIn: number; rMid: number; rOut: number; segments: number; rings: number; outerRings: number }
   | { type: 'seam'; id: number; b: number; blk: number }
   | { type: 'river'; id: number; cx: number; cz: number };
 
@@ -85,8 +85,9 @@ scope.onmessage = (e) => {
         return;
       }
       case 'ring': {
-        const r = buildRing(m.cx, m.cz, m.rIn, m.rOut, m.segments, m.rings, seed);
-        scope.postMessage({ type: 'ring', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.colors.buffer, r.style!.buffer, r.index.buffer]);
+        // W04: the horizon ring (inner band + outer band to the horizon distance, seas included)
+        const r = buildRing(m.cx, m.cz, m.rIn, m.rMid, m.rOut, m.segments, m.rings, m.outerRings, seed);
+        scope.postMessage({ type: 'ring', id: m.id, ms: performance.now() - t0, data: r }, [r.positions.buffer, r.colors.buffer, r.snow.buffer, r.style.buffer, r.index.buffer]);
         return;
       }
     }

@@ -25,6 +25,8 @@ declare module '../../game/contracts' {
     readonly activeWater?: { id: string; kind: 'sea' | 'lake'; level: number; name: string };
     /** O01: a short local rain burst (dam-burst river column falling back as rain): strength 0..1 for `seconds`. */
     rainBurst?(strength: number, seconds: number): void;
+    /** W04: the camera biome's fog distance multiplier (smoothed; thick jungle air < 1, clear salt flats > 1). */
+    readonly biomeDistanceMul?: number;
   }
 }
 

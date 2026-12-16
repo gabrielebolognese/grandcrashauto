@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
 import { CONFIG } from '../../config';
 import { GLSL_ENV_PARS, GLSL_OUTPUT, envUniforms } from './shaders';
 import { makeWaterTexture } from './textures';
@@ -176,6 +177,8 @@ uniform vec4 uWaveB[MAX_WAVES]; // choppiness, -, phase, -
 uniform int uVertWaves;
 uniform vec2 uGrid;   // inner spacing, growth per metre
 uniform float uAmpNorm;
+uniform vec4 uHHaze;
+${FAR_SQUASH_PARS}
 ${GLSL_SEABED}
 varying vec3 vWorld;
 varying float vHeight;
@@ -203,7 +206,11 @@ void main() {
   wp.xyz += disp;
   vHeight = disp.y * uAmpNorm;
   vWorld = wp.xyz;
-  gl_Position = projectionMatrix * viewMatrix * wp;
+  // W04: with the horizon ring the ocean squashes like the terrain (src/terrain/horizon.ts): it reaches past the far
+  // plane and stays in front of the ring's seas (same monotonic pull, the surface is nearer than the ring's sea level)
+  vec4 mv = viewMatrix * wp;
+  if (uHHaze.w > 0.5) mv = farSquash(mv);
+  gl_Position = projectionMatrix * mv;
 }
 `;
 
@@ -224,6 +231,7 @@ uniform vec4 uDepthParams; // shallowDepth, deepDepth, clearDepth, foamWidth
 uniform vec4 uOcean;       // hazeDist, fadeStart, fadeEnd, glitter
 uniform vec2 uOrgMod;      // floating origin mod 1024 (texture continuity)
 uniform vec4 uHot[4];      // O01 · E07 lava hot spots: x, z (local), radius, intensity
+${HAZE_AMOUNT_PARS}
 varying vec3 vWorld;
 varying float vHeight;
 
@@ -335,9 +343,23 @@ void main() {
 
   // Haze to the horizon colour (seamless with the sky at the horizon).
   float haze = 1.0 - exp(-dist / uOcean.x);
-  haze = max(haze, smoothstep(uOcean.y, uOcean.z, dist));
+  float edgeA = 1.0;
+  if (uHHaze.w > 0.5) {
+    // W04: converge on the terrain's aerial perspective toward the far end, then fade out by alpha over the horizon
+    // ring's seas (same squash, same haze): no pale band where the grid / the land mask ends
+    haze = mix(haze, max(haze, hazeAmount(dist, cameraPosition.y, vWorld.y, uFogFar)), smoothstep(uOcean.y * 0.5, uOcean.y, dist));
+    edgeA = 1.0 - smoothstep(uOcean.y, uOcean.z, dist);
+    if (uMaskValid > 0.5 && uBody.x > 0.5) {
+      vec2 mq = (xz - uMaskBounds.xy) * uMaskBounds.zw;
+      vec2 me = min(mq, 1.0 - mq);
+      edgeA *= smoothstep(0.0, 0.07, min(me.x, me.y));
+    }
+  } else {
+    haze = max(haze, smoothstep(uOcean.y, uOcean.z, dist));
+  }
   col = envHaze(col, -V, haze);
   alpha = mix(alpha, 1.0, haze);
+  alpha *= edgeA;
   // No water at all over land that sits at / just above the water level (no fresnel or haze veil on flat ground).
   alpha *= smoothstep(-0.25, 0.03, depth);
   alpha *= uBody.y;
@@ -572,6 +594,10 @@ export class Ocean {
         uBody: { value: new THREE.Vector4(1, 1, 0, 0) },
         uDip: { value: [new THREE.Vector4(), new THREE.Vector4()] },
         uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+        // W04: shared horizon uniforms (squash + aerial perspective, written by the terrain every frame)
+        uTSquash: HORIZON_UNIFORMS.uTSquash,
+        uTHaze: HORIZON_UNIFORMS.uTHaze,
+        uHHaze: HORIZON_UNIFORMS.uHHaze,
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -1032,8 +1058,16 @@ export class Ocean {
     s2.z = (t * 1.5) % TAU;
 
     u.uDepthParams.value.set(cfg.shallowDepth, cfg.deepDepth, cfg.clearDepth, cfg.foamWidth);
-    const fadeEnd = Math.min(this.radius * 0.97, camera.far * 0.97);
-    u.uOcean.value.set(cfg.hazeDist * (1 + camH / 250) * hazeScale, fadeEnd * 0.6, fadeEnd, cfg.glitter);
+    if (HORIZON_UNIFORMS.uHHaze.value.w > 0.5) {
+      // W04: squashed like the terrain → the grid shows to its own edge / the land mask's, then fades out by alpha
+      // over the horizon ring's seas (the far plane no longer clips it)
+      const maskHalf = this.mask.valid && this.mask.extent > 0 ? this.mask.extent * 0.5 : this.radius;
+      const end = Math.min(this.radius, maskHalf) * 0.97;
+      u.uOcean.value.set(cfg.hazeDist * (1 + camH / 250) * hazeScale, end * 0.85, end, cfg.glitter);
+    } else {
+      const fadeEnd = Math.min(this.radius * 0.97, camera.far * 0.97);
+      u.uOcean.value.set(cfg.hazeDist * (1 + camH / 250) * hazeScale, fadeEnd * 0.6, fadeEnd, cfg.glitter);
+    }
   }
 
   setColors(deep: THREE.Color, mid: THREE.Color, shallow: THREE.Color): void {

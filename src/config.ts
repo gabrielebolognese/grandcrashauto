@@ -1657,7 +1657,22 @@ export const CONFIG = {
       /** Ambient particles (pollen, ash, snow…): instance count per weather level 0/1/2, box size (m). */
       particles: { count: [600, 1500, 3000], box: 90 },
     },
-    ring: { segments: 160, rings: 9, outer: 16000, rebuildDistance: 700 },
+    // W04 · horizon ring (src/terrain/HorizonRing.ts): inner band viewDist×0.92 → max(outer, 3.2×viewDist) in `rings`,
+    // then `outerRings` more to the horizon distance; rebuilt in a worker every rebuildDistance m of travel
+    ring: { segments: 192, rings: 9, outerRings: 10, outer: 16000, rebuildDistance: 1000 },
+    // W04 · giant-scale horizon (src/terrain/horizon.ts): horizon distance per quality × (1 + agl / altitudeRef), cap;
+    // `horizon <km>` sets overrideKm (0 = auto). Haze: e-folding = horizon × hazeEfold × the camera biome's fog
+    // distanceMul, altitude falloff altFalloff m, points above ~1 km capped at tallMaxHaze. on = false → part-3 look.
+    horizon: {
+      on: true,
+      distance: { low: 18000, medium: 30000, high: 60000 },
+      altitudeRef: 3000,
+      cap: 90000,
+      overrideKm: 0,
+      hazeEfold: 0.42,
+      tallMaxHaze: 0.82,
+      altFalloff: 4000,
+    },
     lake: { cell: 3200, chance: 0.55, maxLevel: 2500 as number }, // O01: lakes at any height 4 … maxLevel m
     // O01 · harbours (src/terrain/gen/harbour.ts): one candidate per cell on a straight open coast, basin dredged
     harbour: { cell: 8000, chance: 0.45, berthsMin: 2, berthsMax: 6, berthLen: 90, depth: 20, cityClear: 6000 },

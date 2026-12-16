@@ -117,6 +117,10 @@ declare module '../game/contracts' {
     riverStats?(): { blocks: number; drawn: number; tris: number; pending: number; surges: number };
     /** W03-b · scatter colliders near the player: live count, built / removed / broken / wobbles, current radius. */
     scatterInfo?(): { colliders: number; built: number; removed: number; broken: number; wobbles: number; radius: number; hits: number; brokenThings: number } | null;
+    /** W04: the horizon distance this frame (m): quality × (1 + agl / 3 km), cap 90 km, `horizon <km>` override. */
+    readonly horizon?: number;
+    /** W04: horizon state for gca / debug (distance, on, override km, the ring's last build). */
+    horizonInfo?(): { horizon: number; on: boolean; override: number; ring: Readonly<Record<string, number>> };
   }
 }
 

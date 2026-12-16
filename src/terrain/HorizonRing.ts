@@ -4,27 +4,22 @@ import type { RingMesh } from './gen/ring';
 import { KEY_RING, type WorkerPool } from './WorkerPool';
 
 /**
- * Distant mountain ring: one cheap low-poly silhouette band beyond the loaded tiles (view distance × 0.92 → ~16 km),
- * regenerated in a worker when the camera moves far enough; drawn with the terrain material (haze + depth squash).
+ * W04 · Horizon ring (was the distant mountain ring): ONE low-poly polar band from just inside the loaded tiles
+ * (view distance × 0.92, tucked under them) to the horizon distance (18–90 km), seas and lakes included, regenerated
+ * in a worker when the camera moves `ring.rebuildDistance` or the view / horizon distance changes a lot. Drawn with
+ * the terrain material (same shading, ground styles, snow line, haze and far squash as the tiles): 1 draw call.
  */
-/** Standard ground, full weight, default snow line (128 = 600 m) for rings built without per-vertex styles. */
-function ringStyle(n: number): Uint8Array {
-  const s = new Uint8Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    s[i * 3 + 1] = 255;
-    s[i * 3 + 2] = 128;
-  }
-  return s;
-}
-
-export class MountainRing {
+export class HorizonRing {
   readonly mesh: THREE.Mesh;
   private cx = 1e18;
   private cz = 1e18;
   private rIn = 0;
+  private rOut = 0;
   private pendingKey = -1;
   private pendingStr = '';
   private gen = 0;
+  /** Debug / gca: last built band. */
+  readonly stats = { rIn: 0, rMid: 0, rOut: 0, tris: 0, builds: 0 };
 
   constructor(material: THREE.Material, private pool: WorkerPool) {
     const g = new THREE.BufferGeometry();
@@ -50,26 +45,29 @@ export class MountainRing {
     this.pendingStr = '';
   }
 
-  /** cam ABSOLUTE; request a rebuild when needed. */
-  update(camX: number, camZ: number, viewDist: number): void {
+  /** cam ABSOLUTE; `horizon` = the horizon distance (m). Requests a rebuild when needed. */
+  update(camX: number, camZ: number, viewDist: number, horizon: number): void {
     const R = CONFIG.terrain.ring;
     const rIn = viewDist * 0.92;
+    const rMid = Math.max(R.outer, viewDist * 3.2);
+    const rOut = CONFIG.terrain.horizon.on ? Math.max(rMid, horizon) : rMid;
     const moved = Math.hypot(camX - this.cx, camZ - this.cz);
-    const need = moved > R.rebuildDistance || Math.abs(rIn - this.rIn) > this.rIn * 0.18;
+    const need = moved > R.rebuildDistance || Math.abs(rIn - this.rIn) > this.rIn * 0.18 || Math.abs(rOut - this.rOut) > this.rOut * 0.15;
     if (!need) return;
     // snap the centre to a coarse grid so requests are stable while moving
     const snap = 256;
     const cx = Math.round(camX / snap) * snap;
     const cz = Math.round(camZ / snap) * snap;
-    const rOut = Math.max(R.outer, viewDist * 3.2);
     const rq = Math.round(rIn / 50) * 50;
-    const str = `r${cx}:${cz}:${rq}`;
+    const mq = Math.round(rMid / 250) * 250;
+    const oq = Math.round(rOut / 1000) * 1000;
+    const str = `r${cx}:${cz}:${rq}:${oq}`;
     if (str !== this.pendingStr) {
       this.pendingStr = str;
       this.gen++;
       this.pendingKey = KEY_RING + this.gen;
     }
-    this.pool.want(this.pendingKey, 900, () => ({ type: 'ring', cx, cz, rIn: rq, rOut, segments: R.segments, rings: R.rings }));
+    this.pool.want(this.pendingKey, 900, () => ({ type: 'ring', cx, cz, rIn: rq, rMid: mq, rOut: Math.max(mq, oq), segments: R.segments, rings: R.rings, outerRings: R.outerRings }));
   }
 
   onRing(key: number, d: RingMesh, offX: number, offZ: number): void {
@@ -77,14 +75,8 @@ export class MountainRing {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(d.positions, 3));
     g.setAttribute('color', new THREE.BufferAttribute(d.colors, 3, true));
-    const n = d.positions.length / 3;
-    const snow = new Uint8Array(n * 2);
-    for (let i = 0; i < n; i++) {
-      snow[i * 2] = 210;
-      snow[i * 2 + 1] = (i * 97) & 255;
-    }
-    g.setAttribute('aSnow', new THREE.BufferAttribute(snow, 2, true));
-    g.setAttribute('aStyle', new THREE.BufferAttribute(d.style ?? ringStyle(n), 3, true)); // W03: standard, 600 m snow line
+    g.setAttribute('aSnow', new THREE.BufferAttribute(d.snow, 2, true));
+    g.setAttribute('aStyle', new THREE.BufferAttribute(d.style, 3, true));
     g.setIndex(new THREE.BufferAttribute(d.index, 1));
     g.computeVertexNormals(); // smooth shading (user request: the faceted mountains looked low quality)
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), d.rOut);
@@ -94,6 +86,13 @@ export class MountainRing {
     this.cx = d.cx;
     this.cz = d.cz;
     this.rIn = d.rIn;
+    this.rOut = d.rOut;
+    const S = this.stats;
+    S.rIn = d.rIn;
+    S.rMid = d.rMid;
+    S.rOut = d.rOut;
+    S.tris = d.indexCount / 3;
+    S.builds++;
   }
 
   dispose(): void {

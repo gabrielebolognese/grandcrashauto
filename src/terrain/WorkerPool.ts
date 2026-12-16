@@ -247,7 +247,7 @@ export class WorkerPool {
     if (m.type === 'tile') data = buildTile(m.level, m.tx, m.tz, seed);
     else if (m.type === 'chunk') data = buildChunk(m.cx, m.cz, seed);
     else if (m.type === 'scatter') data = buildScatter(m.cx, m.cz, seed);
-    else if (m.type === 'ring') data = buildRing(m.cx, m.cz, m.rIn, m.rOut, m.segments, m.rings, seed);
+    else if (m.type === 'ring') data = buildRing(m.cx, m.cz, m.rIn, m.rMid, m.rOut, m.segments, m.rings, m.outerRings, seed);
     else if (m.type === 'seam') data = buildSeamBlock(m.b, m.blk, seed);
     else if (m.type === 'river') data = buildRiverBlock(m.cx, m.cz, seed);
     this.stats.done++;

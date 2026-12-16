@@ -33,7 +33,8 @@ const NO_SURGES: RiverSurge[] = [];
 /** O01: rivers are a little greener / murkier than the ocean palette */
 const RIVER_TINT = new THREE.Color(0.9, 1.0, 0.86);
 import type { RiverBlockData } from './gen/riverStrip';
-import { MountainRing } from './MountainRing';
+import { HorizonRing } from './HorizonRing';
+import { horizonDistance } from './horizon';
 import { SpireSeam } from './Seam';
 import type { SeamBlockData } from './gen/seam';
 import { ScatterRenderer } from './Scatter';
@@ -60,7 +61,9 @@ export class Terrain implements ITerrain {
   /** W03-b: last focus (ABSOLUTE x/z, y) for the drive-through breaks. */
   private lastFocusAbs = { x: NaN, y: 0, z: NaN };
   private touchV = new THREE.Vector3();
-  private ring!: MountainRing;
+  private ring!: HorizonRing;
+  /** W04: horizon distance (m) this frame (quality × altitude, `horizon <km>` override). */
+  private horizonM = 30000;
   private features!: Features;
   private seam!: SpireSeam;
   private mats: THREE.Material[] = [];
@@ -144,7 +147,7 @@ export class Terrain implements ITerrain {
     this.colliders = new ColliderChunks(ctx.physics, this.pool);
     this.scatter = new ScatterRenderer(ctx, this.pool, { foliage, rock, solid, rotor, glow, glass });
     this.scatterCols = new ScatterColliders(ctx, this.scatter);
-    this.ring = new MountainRing(terrainMat, this.pool);
+    this.ring = new HorizonRing(terrainMat, this.pool);
     this.features = new Features(ctx.physics, solid, water);
     this.features.build(ctx.origin.offset.x, ctx.origin.offset.z);
     this.seam = new SpireSeam(ctx, this.pool, rock);
@@ -312,6 +315,7 @@ export class Terrain implements ITerrain {
     const alt = Math.max(0, camY - this.groundUnderCam - 60);
     this.viewDist = Math.min(T.maxViewDistance, (q.terrainViewDistance ?? 2200) * (1 + (T.altitudeView * alt) / 1000));
     const lvl = this.ctx.quality.level;
+    this.horizonM = horizonDistance(lvl, camY - this.groundUnderCam);
     const lod0 = lvl === 'low' ? T.lodRadius.low : lvl === 'high' ? T.lodRadius.high : T.lodRadius.medium;
 
     this.profT = performance.now();
@@ -335,7 +339,7 @@ export class Terrain implements ITerrain {
     this.scatter.update(camX, camY, camZ, this.groundUnderCam, off.x, off.z, deadline);
     this.scatterCols.update(fx, fz, off.x, off.z);
     this.tick('scatter');
-    this.ring.update(camX, camZ, this.viewDist);
+    this.ring.update(camX, camZ, this.viewDist, this.horizonM);
     this.tick('ring');
     this.features.update(dt, camX, camZ);
     // O01: lakes wear the ocean palette (turquoise by day, ink at night, the biome's water tint); rivers a greener mix
@@ -343,7 +347,7 @@ export class Terrain implements ITerrain {
     if (this.riverMat) this.riverMat.color.copy(WATER_COLORS.mid).lerp(WATER_COLORS.shallow, 0.2).multiply(RIVER_TINT);
     if (!this.suspended) this.rivers?.update(dt, camX, camZ, off.x, off.z, lvl === 'low' ? 0 : lvl === 'high' ? 2 : 1);
     this.tick('rivers');
-    updateTerrainUniforms(cam, this.viewDist, q.terrainViewDistance ?? 2200);
+    updateTerrainUniforms(cam, this.viewDist, q.terrainViewDistance ?? 2200, this.horizonM, this.ctx.env?.biomeDistanceMul ?? 1);
     this.tick('features');
   }
 
@@ -855,6 +859,16 @@ export class Terrain implements ITerrain {
   /** W02: the ring-border spire seam (counters for gca.json / debug). */
   seamInfo(): Readonly<Record<string, number>> | null {
     return this.ready ? this.seam.stats : null;
+  }
+
+  /** W04: the horizon distance (m) this frame: giants' far band + the horizon ring's outer edge. */
+  get horizon(): number {
+    return this.horizonM;
+  }
+
+  /** W04: the horizon ring's last build (radii, triangles) for gca / debug. */
+  horizonInfo(): { horizon: number; on: boolean; override: number; ring: Readonly<Record<string, number>> } {
+    return { horizon: this.horizonM, on: CONFIG.terrain.horizon.on, override: CONFIG.terrain.horizon.overrideKm, ring: this.ring ? this.ring.stats : {} };
   }
 
   /** W02: the ring the camera is in (with the dead band), −1 before the first frame. */

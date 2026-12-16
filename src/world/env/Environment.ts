@@ -97,6 +97,10 @@ export class Environment implements IEnvironment {
   private bFog = new THREE.Color(0xcfe6f0);
   private bFogK = 0;
   private bFar = 1;
+  /** W04: the camera biome's fog distance multiplier (the horizon haze e-folding follows it). */
+  get biomeDistanceMul(): number {
+    return this.bFar;
+  }
   private bWaterK = 0;
   private bWaves = 1;
   private bDeep = new THREE.Color();

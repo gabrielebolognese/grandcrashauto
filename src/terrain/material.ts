@@ -3,6 +3,7 @@ import { CONFIG } from '../config';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext } from '../game/contracts';
 import { NEON_GRID_BRANCH, NEON_GRID_PARS, NEON_UNIFORMS } from './neon/shader'; // T4 hook (B23): the neon grid ground
+import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS, updateHorizonUniforms } from './horizon';
 
 /**
  * Terrain-module materials (all MeshStandardMaterial + onBeforeCompile patches, created ONCE at init):
@@ -16,9 +17,11 @@ import { NEON_GRID_BRANCH, NEON_GRID_PARS, NEON_UNIFORMS } from './neon/shader';
 
 export const TERRAIN_UNIFORMS = {
   /** x = haze mul, y = terrain view distance incl. altitude boost (m), z = squash enabled (0/1), w = base (ground) view distance */
-  uTHaze: { value: new THREE.Vector4(0.62, 2200, 1, 0) },
-  /** x = squash start, y = squash limit, z = falloff (m) */
-  uTSquash: { value: new THREE.Vector3(1e6, 1e6 + 1, 1000) },
+  uTHaze: HORIZON_UNIFORMS.uTHaze,
+  /** x = squash start, y = squash limit, z = falloff (m) (W04: the shared FAR_SQUASH, src/terrain/horizon.ts) */
+  uTSquash: HORIZON_UNIFORMS.uTSquash,
+  /** W04 horizon haze: x = e-folding (m), y = max haze of tall points, z = altitude falloff, w = horizon on */
+  uHHaze: HORIZON_UNIFORMS.uHHaze,
   uTSnowJitter: { value: 45 },
 };
 
@@ -46,19 +49,14 @@ uniform float uFogFar;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform float uNight;
-uniform vec4 uTHaze;
+${HAZE_AMOUNT_PARS}
 varying vec3 vTWorld;
 varying float vTDist;
 vec3 terrainHaze(vec3 col) {
   float d = vTDist;
   vec3 V = (vTWorld - cameraPosition) / max(d, 1e-3);
-  // aerial perspective follows our view distance; dense weather fog / cloud whiteout (short env fog) takes over
-  float hd = uTHaze.y * uTHaze.x;
-  hd = mix(hd, max(uFogFar * 0.55, 22.0), 1.0 - smoothstep(0.3, 0.75, uFogFar / max(uTHaze.w, 1.0)));
-  float hz = 1.0 - exp(-pow(d / hd, 1.7));
-  // thinner air: less haze along rays that stay high (camera and point altitude)
-  hz *= exp(-max(0.0, 0.5 * (cameraPosition.y + vTWorld.y)) / 2600.0);
-  hz = max(hz, smoothstep(uTHaze.y * 0.82, uTHaze.y, d));
+  // aerial perspective (src/terrain/horizon.ts): near air + W04 horizon air, tall silhouettes capped
+  float hz = hazeAmount(d, cameraPosition.y, vTWorld.y, uFogFar);
   vec3 hazeCol = uFogColor + uSunColor * pow(max(dot(V, uSunDir), 0.0), 6.0) * (1.0 - uNight) * 0.2;
   float mid = smoothstep(200.0, 1800.0, d) * (1.0 - uNight * 0.7);
   col = mix(col, col * vec3(0.9, 0.95, 1.04) + hazeCol * 0.03, mid * 0.3);
@@ -95,6 +93,7 @@ function hazeUniforms(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.uniforms.uSunColor = G.uSunColor;
   shader.uniforms.uNight = G.uNight;
   shader.uniforms.uTHaze = TERRAIN_UNIFORMS.uTHaze;
+  shader.uniforms.uHHaze = TERRAIN_UNIFORMS.uHHaze;
 }
 
 function addHaze(shader: THREE.WebGLProgramParametersWithUniforms, extraVert = ''): void {
@@ -116,13 +115,14 @@ export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMater
   } catch (err) {
     console.warn('[terrain] env.patchMaterial failed', err);
   }
-  chain(mat, 'terrain-ground-v3', (shader) => {
+  chain(mat, 'terrain-ground-v4', (shader) => {
     const G = GLOBAL_UNIFORMS;
     shader.uniforms.uSnowLine = G.uSnowLine;
     shader.uniforms.uSnow = G.uSnow;
     shader.uniforms.uTime = G.uTime;
     shader.uniforms.uOrigin = G.uOrigin;
     shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
+    shader.uniforms.uHHaze = TERRAIN_UNIFORMS.uHHaze;
     shader.uniforms.uTSnowJitter = TERRAIN_UNIFORMS.uTSnowJitter;
     Object.assign(shader.uniforms, NEON_UNIFORMS); // T4 hook (B23): beat, drop ripple, burn mask of the grid style
     shader.vertexShader = shader.vertexShader
@@ -134,8 +134,9 @@ attribute vec3 aStyle;
 uniform float uSnowLine;
 uniform float uSnow;
 uniform float uTSnowJitter;
-uniform vec3 uTSquash;
 uniform vec4 uTHaze;
+uniform vec4 uHHaze;
+${FAR_SQUASH_PARS}
 varying float vSnowAmt;
 flat varying float vStyle;
 varying float vStyleW;
@@ -161,12 +162,9 @@ varying float vSnowOff;`,
   // W03 ground style (flat: a border triangle takes one style; its weight fades the effect toward the border)
   vStyle = floor(aStyle.x * 255.0 + 0.5);
   vStyleW = aStyle.y;
-  float d = vTDist;
-  if (uTHaze.z > 0.5 && d > uTSquash.x) {
-    float d2 = uTSquash.x + (uTSquash.y - uTSquash.x) * (1.0 - exp(-(d - uTSquash.x) / uTSquash.z));
-    // keep sea-bed vertices where they are (hidden behind the ocean), squash everything above water
-    if (vTWorld.y > -0.8) gl_Position = projectionMatrix * vec4(mvPosition.xyz * (d2 / d), 1.0);
-  }
+  // W04 FAR_SQUASH (src/terrain/horizon.ts). Without the horizon ring the ocean isn't squashed: keep sea-bed vertices
+  // where they are (hidden behind it); with it the ocean squashes alike, so everything does (depth order kept).
+  if (uTHaze.z > 0.5 && vTDist > uTSquash.x && (vTWorld.y > -0.8 || uHHaze.w > 0.5)) gl_Position = projectionMatrix * farSquash(mvPosition);
 }
 `,
     );
@@ -468,18 +466,13 @@ export function createWaterMaterial(): THREE.MeshStandardMaterial {
   return mat;
 }
 
-/** Keep the haze/squash uniforms in sync with the camera + view distance (call once per frame). */
-export function updateTerrainUniforms(camera: THREE.PerspectiveCamera, viewDistance: number, baseViewDistance = viewDistance): void {
-  const T = TERRAIN_UNIFORMS;
-  T.uTHaze.value.x = CONFIG.terrain.hazeMul;
-  T.uTHaze.value.y = viewDistance;
-  T.uTHaze.value.w = baseViewDistance;
-  const far = camera.far;
-  const start = far * 0.6;
-  const limit = far * 0.86; // inside the env sky sphere (0.9 × far)
-  T.uTSquash.value.set(start, limit, Math.max(200, (Math.max(viewDistance, CONFIG.terrain.ring.outer) - start) / 3.2));
-  T.uTHaze.value.z = 1;
-  T.uTSnowJitter.value = CONFIG.terrain.snowJitter;
+/**
+ * Keep the haze/squash uniforms in sync with the camera + view distance (call once per frame). W04: `horizon` = the
+ * horizon distance (m), `biomeFar` = the camera biome's fog distanceMul (env).
+ */
+export function updateTerrainUniforms(camera: THREE.PerspectiveCamera, viewDistance: number, baseViewDistance = viewDistance, horizon = 0, biomeFar = 1): void {
+  updateHorizonUniforms(camera.far, viewDistance, baseViewDistance, horizon, biomeFar);
+  TERRAIN_UNIFORMS.uTSnowJitter.value = CONFIG.terrain.snowJitter;
 }
 
 /** O01 · river surge discs (LOCAL x, z, radius, amplitude m): Rivers writes them, the river vertex shader rises. */

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 204 · 2026-12-16
+Endpoint version: 205 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2793,6 +2793,37 @@ Filmable scene · "Reality wave": `day; weather clear; fly viper at 0 -600 agl 3
 forests popping into crystal clusters and lollipops. Then `biome force off wave; wait 6` rolls it back. For the
 destruction beat: `biome force testgarden; teleport at 2000 -2500 agl 40; wait 4; damage blast ahead 60 r 25 power 40`.
 
+### W04 · Giant-scale horizon
+
+What it is: **the world reaches to the horizon.** From a jet at 3 km you see 30–90 km: the land does not fade into a
+fog wall at the terrain view distance anymore, it continues as one low-poly **horizon ring** (same colours, biome
+tints, snow lines and seas as the near terrain) out to the **horizon distance**, and the air thickens with distance
+in the colour of the biome you are in (violet haze in the violet forest, ochre in the desert…). Seas are part of the
+ring: from 10 km up you see the coastlines and the far seas, not a hazy void. Tall things (peaks, giants: everything
+above ~1 km) always read through the haze as silhouettes.
+
+View distances (horizon distance = giants' far band + the ring's outer edge):
+
+| Quality | On the ground | At 3 km agl | Cap |
+|---|---|---|---|
+| low | 18 km | 36 km | 90 km |
+| medium | 30 km | 60 km | 90 km |
+| high | 60 km | 90 km | 90 km |
+
+(× (1 + agl / 3 km).) The detailed terrain tiles keep their own distance (≤ 9 km when flying); beyond them the ring.
+
+| Command | Example / what it prints |
+|---|---|
+| `horizon` | the current horizon distance and the ring's last build (`horizon 30.0 km (auto…) · ring 2.0 km → 30 km (7296 tris)`) |
+| `horizon <km>` | override (2–250 km), e.g. `horizon 60` to film far vistas on medium quality |
+| `horizon auto` | back to quality × altitude |
+| `horizon off` / `horizon on` | the part-3 look (land fades out at the view distance) / back |
+
+`gca.json().features.giants` → `{ horizon, on, overrideKm, ring: { rIn, rMid, rOut, tris, builds } }`.
+
+Filmable scene: "Ninety kilometres": `day; weather clear; horizon 90; fly jumbo at 0 -14000 agl 2500 heading n; wait 20`
+(the lakes and ridgelines of the north to the edge of the sky).
+
 ### X01 · Weapons (fire, cycle, the wheel)
 
 Whatever you control has a loadout: the car, the plane you fly, you on foot (later: trucks, jets, helis, ships, the
@@ -2963,6 +2994,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v205 · 2026-12-16:** Fly high and the land no longer fades into a fog wall: a horizon ring carries the terrain, its seas and biome colours out to 30-90 km (by quality and altitude), with biome-tinted haze and tall peaks always readable. Try it: horizon 90; fly jumbo at 0 -14000 agl 2500 heading n
 
 - **v204 · 2026-12-16:** Roads in the neon realm are now black glass: edge lines glow in the colour district you are in, light pulses race along every lane at 60 m/s with the traffic, barriers and bridges carry light tubes, and blasts send a ring of light through the road. Try it: god menu World → Roads → Neon run, or drive style neon speed 70 (roadstyle tells you what you drive on).
 
