@@ -6,6 +6,7 @@ import type { AirportModel } from '../../world/gen/airport';
 import { makePropMaterial } from '../../world/props/materials';
 import { baggageCart, fuelTruck, windsock } from '../../world/props/models';
 import type { DestructibleHandle } from '../damage/types';
+import { warmMaterials } from '../../core/warm';
 
 /**
  * S02 · Apron life of a NEAR airport: the fuel-farm tanks and the apron vehicles (fuel trucks, baggage carts,
@@ -65,6 +66,17 @@ const _c = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class ApronLife {
+  /** S02 perf · boot: the shared apron geometries / materials exist and their programs (+ shadow depth) compile
+   * behind the loading bar, not when the first airport comes within 3 km. */
+  static warm(ctx: GameContext): void {
+    const S = getShared();
+    warmMaterials(ctx, [
+      { material: S.tankMat, instanced: true, shadow: true },
+      { material: S.propMat, instanced: true, shadow: true },
+      { material: S.sockMat, instanced: true, shadow: true },
+    ]);
+  }
+
   readonly group = new THREE.Group();
   private items: Item[] = [];
   private meshes: THREE.InstancedMesh[] = [];

@@ -19,6 +19,8 @@ import { FarPlanes, STATIC_DMG } from './FarPlanes';
 import { PlaceClient } from './placeClient';
 import type { DestructibleHandle } from '../damage/types';
 import { LiveMarks } from '../../world/liveMarks';
+import type { AirportGeo } from '../../world/render/airportGeo';
+import type { TaskHandle } from '../../core/Tasks';
 
 /**
  * S02 runtime: streams the airport sites around the focus (pure placement in gen.ts), builds the nearest ones
@@ -100,14 +102,22 @@ interface SiteRt {
   /** Fuel-farm tanks + apron vehicles (near only). */
   apron: ApronLife | null;
   near: boolean;
-  /** Far build (model + renderer) then near build (physics + planes): one generator at a time. */
-  job: Generator<void> | null;
+  /** Far build (model + renderer) then near build (physics + planes): one generator at a time. Yields WAIT while
+   * the airport worker builds the site (the slice moves on to the next site). */
+  job: Generator<symbol | void> | null;
   jobKind: 'far' | 'near' | null;
   rendered: boolean;
   dist: number;
   /** Stand indices whose plane is a wreck (far silhouettes and near statics share it; cleared on unload). */
   wrecked: Set<number>;
+  /** S02 perf: mesh arrays built by the airport worker (with `model`), handed to the renderer. */
+  geo: AirportGeo | null;
+  /** Being finished synchronously (teleport / runway start / the player on the pad): no waiting on the worker. */
+  sync: boolean;
 }
+
+/** A build job waiting on the airport worker: the slice moves on to the next site. */
+const WAIT = Symbol('airports.wait');
 
 /** A burning airport on the map's chaos layer: what went up, where (ABSOLUTE bounds), when (game seconds). */
 interface Burn {
@@ -129,7 +139,9 @@ const FIRE_S = 110;
 
 const newRt = (site: AirportSite, dist: number): SiteRt => ({
   site, model: null, renderer: null, body: null, statics: [], apron: null, near: false, job: null, jobKind: null, rendered: false, dist, wrecked: new Set(),
+  geo: null, sync: false,
 });
+const byDist = (a: SiteRt, b: SiteRt): number => a.dist - b.dist;
 
 export const PLANE_LABEL: Record<string, string> = {
   prop: 'Prop', bizjet: 'Bizjet', airliner: 'Airliner', jumbo: 'Jumbo', viper: 'Viper', hammerhead: 'Hammerhead', wraith: 'Wraith',
@@ -178,6 +190,24 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   private burns = new Map<string, Burn>();
   private clock = 0;
   private burnSweepT = 0;
+  /** S02 perf: loaded sites nearest first (re-sorted when sites come / go or the distances refresh, not per frame). */
+  private order: SiteRt[] = [];
+  private orderDirty = true;
+  /** S02 perf: the build jobs run as ONE ctx.tasks slice per frame (Z02 budget, 6 ms behind the fade). */
+  private task: TaskHandle | null = null;
+  private pid = { scan: -1, plan: -1, build: -1, statics: -1, far: -1 };
+  private readonly taskFn = (): boolean => {
+    const P = this.ctx.perf;
+    P.begin(this.pid.build);
+    let more = false;
+    try {
+      more = this.pump(this.ctx.ui.fadeCovered ? AIRPORTS.budgetFadeMs : AIRPORTS.budgetMs);
+    } finally {
+      P.end(this.pid.build);
+    }
+    if (!more) this.task = null;
+    return !more;
+  };
   private readonly sweepBurn = (b: Burn, id: string): void => {
     const key = `airport:${id}`;
     const age = this.clock - b.last;
@@ -199,10 +229,21 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       else rt.wrecked.delete(idx);
       if (wrecked) this.burn(id, 'plane', ax, az);
     });
-    this.placer = new PlaceClient((i, j, site) => {
-      const k = `${i}_${j}`;
-      if (!this.known.has(k)) this.remember(k, site);
-    });
+    this.placer = new PlaceClient(
+      (i, j, site) => {
+        const k = `${i}_${j}`;
+        if (!this.known.has(k)) this.remember(k, site);
+      },
+      // S02 perf: a worker-built airport (model + mesh arrays) for the far job waiting on it (else dropped)
+      (id, model, geo) => {
+        const rt = this.sites.get(id);
+        if (!rt || !model || !geo || rt.model || rt.jobKind !== 'far') return;
+        rt.model = model;
+        rt.geo = geo;
+      },
+    );
+    const P = ctx.perf;
+    if (P) this.pid = { scan: P.id('airports.scan'), plan: P.id('airports.plan'), build: P.id('airports.build'), statics: P.id('airports.statics'), far: P.id('airports.far') };
   }
 
   init(): void {
@@ -229,25 +270,42 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
 
   warmup(): void {
     this.far.warmup();
+    try {
+      ApronLife.warm(this.ctx);
+    } catch (err) {
+      reportError('[airports] apron warm-up failed', err);
+    }
   }
 
   // ─────────────────────────────── loop ───────────────────────────────
   update(dt: number): void {
     const { ctx } = this;
+    const P = ctx.perf, id = this.pid;
     this.computeFocus();
     this.scanT -= ctx.engine.realDt || dt;
+    P.begin(id.scan);
     if (this.scanT <= 0) {
       this.scanT = 0.5;
       this.rescan();
     }
     this.scanStep();
-    this.pump();
+    P.end(id.scan);
+    P.begin(id.plan);
+    this.plan();
     const vh = ctx.engine.size.height;
-    for (const rt of this.sites.values()) if (rt.renderer?.ready) rt.renderer.update(this.focusAbs.x, this.focusAbs.z, vh);
+    for (let k = 0; k < this.order.length; k++) {
+      const r = this.order[k].renderer;
+      if (r?.ready) r.update(this.focusAbs.x, this.focusAbs.z, vh);
+    }
+    P.end(id.plan);
+    P.begin(id.statics);
     this.updateStatics(dt);
     this.updateFlown(this.ctx.engine.realDt || dt);
     this.updateBoard();
+    P.end(id.statics);
+    P.begin(id.far);
     this.far.update(ctx.engine.realDt || dt);
+    P.end(id.far);
     this.placer.update(ctx.engine.realDt || dt);
     // burning airports on the map: chain (red) while blasts keep coming, then burning (orange), then gone
     this.clock += dt;
@@ -269,8 +327,11 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   }
 
   dispose(): void {
+    this.task?.cancel();
+    this.task = null;
     for (const rt of this.sites.values()) this.unload(rt);
     this.sites.clear();
+    this.order.length = 0;
     this.far.dispose();
     this.placer.dispose();
     this.marks.clearAll();
@@ -437,45 +498,91 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       }
       rt.dist = d;
     }
+    this.orderDirty = true;
   }
 
   // ─────────────────────────────── building (time-sliced) ───────────────────────────────
-  private pump(): void {
-    const t0 = performance.now();
-    const budget = AIRPORTS.budgetMs;
-    // nearest first
-    const list = [...this.sites.values()].sort((a, b) => a.dist - b.dist);
-    for (const rt of list) {
-      const pd = padDistance(rt.site, this.focusAbs.x, this.focusAbs.z);
-      const wantNear = pd < (rt.near ? AIRPORTS.nearRadius + 500 : AIRPORTS.nearRadius);
+  /** Loaded sites nearest first, rebuilt only when marked dirty (no per-frame array / sort). */
+  private refreshOrder(): void {
+    if (!this.orderDirty) return;
+    this.orderDirty = false;
+    this.order.length = 0;
+    for (const rt of this.sites.values()) this.order.push(rt);
+    this.order.sort(byDist);
+  }
+
+  /**
+   * Per frame, cheap: which site needs which build (far → near → drop near). The builds run as ctx.tasks slices
+   * (pump); a site whose pad the player is standing on is finished right now.
+   */
+  private plan(): void {
+    this.refreshOrder();
+    const fx = this.focusAbs.x, fz = this.focusAbs.z;
+    let work = false;
+    for (let k = 0; k < this.order.length; k++) {
+      const rt = this.order[k];
+      const pd = padDistance(rt.site, fx, fz);
       if (!rt.job) {
+        const wantNear = pd < (rt.near ? AIRPORTS.nearRadius + 500 : AIRPORTS.nearRadius);
         if (!rt.rendered) this.startJob(rt, 'far');
         else if (wantNear && !rt.near) this.startJob(rt, 'near');
         else if (!wantNear && rt.near && rt !== this.flownSite) this.dropNear(rt);
       }
       if (!rt.job) continue;
-      // inside / at the pad: finish now (the player is standing on it)
-      const urgent = pd < 60;
-      while (rt.job) {
-        let done = false;
-        try {
-          done = !!rt.job.next().done;
-        } catch (err) {
-          reportError(`[airports] building ${rt.site.id} failed`, err);
-          this.failed.add(rt.site.id);
-          this.unload(rt);
-          this.sites.delete(rt.site.id);
-          break;
-        }
-        if (done) {
-          rt.job = null;
-          rt.jobKind = null;
-          break;
-        }
-        if (!urgent && performance.now() - t0 > budget) return;
+      if (pd < 60) {
+        // inside / at the pad: finish now (the player is standing on it)
+        rt.sync = true;
+        this.runJob(rt, performance.now(), Infinity);
+        rt.sync = false;
+        if (!rt.job) continue;
       }
-      if (performance.now() - t0 > budget) return;
+      work = true;
     }
+    if (work) this.ensureTask();
+  }
+
+  private ensureTask(): void {
+    if (this.task && !this.task.done && !this.task.cancelled) return;
+    this.task = this.ctx.tasks.enqueue('airports', this.taskFn, 0);
+  }
+
+  /** The ctx.tasks slice: build jobs nearest site first until `budget` ms are spent. True while work remains. */
+  private pump(budget: number): boolean {
+    const t0 = performance.now();
+    this.refreshOrder();
+    let more = false;
+    for (let k = 0; k < this.order.length; k++) {
+      const rt = this.order[k];
+      if (!rt.job) continue;
+      if (!this.runJob(rt, t0, budget)) return true;
+      if (rt.job) more = true; // waiting on the worker
+    }
+    return more;
+  }
+
+  /** Step a site's job until it ends, waits on the worker or the budget is spent (false = out of budget). */
+  private runJob(rt: SiteRt, t0: number, budget: number): boolean {
+    while (rt.job) {
+      let r: IteratorResult<symbol | void>;
+      try {
+        r = rt.job.next();
+      } catch (err) {
+        reportError(`[airports] building ${rt.site.id} failed`, err);
+        this.failed.add(rt.site.id);
+        this.unload(rt);
+        this.sites.delete(rt.site.id);
+        this.orderDirty = true;
+        return true;
+      }
+      if (r.done) {
+        rt.job = null;
+        rt.jobKind = null;
+        return true;
+      }
+      if (r.value === WAIT) return true;
+      if (performance.now() - t0 > budget) return false;
+    }
+    return true;
   }
 
   private startJob(rt: SiteRt, kind: 'far' | 'near'): void {
@@ -483,21 +590,26 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     rt.job = kind === 'far' ? this.buildFar(rt) : this.buildNear(rt);
   }
 
-  /** Synchronously finish building a site (teleports / runway starts). */
+  /** Synchronously finish building a site (teleports / runway starts: behind the fade; no waiting on the worker). */
   ensureReady(rt: SiteRt): void {
-    let guard = 0;
-    while (guard++ < 400) {
-      if (!rt.job) {
-        if (!rt.rendered) this.startJob(rt, 'far');
-        else if (!rt.near) this.startJob(rt, 'near');
-        else return;
-      }
-      while (rt.job && guard++ < 400) {
-        if (rt.job.next().done) {
-          rt.job = null;
-          rt.jobKind = null;
+    rt.sync = true;
+    try {
+      let guard = 0;
+      while (guard++ < 100000) {
+        if (!rt.job) {
+          if (!rt.rendered) this.startJob(rt, 'far');
+          else if (!rt.near) this.startJob(rt, 'near');
+          else return;
+        }
+        while (rt.job && guard++ < 100000) {
+          if (rt.job.next().done) {
+            rt.job = null;
+            rt.jobKind = null;
+          }
         }
       }
+    } finally {
+      rt.sync = false;
     }
   }
 
@@ -510,12 +622,25 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     return m;
   }
 
-  private *buildFar(rt: SiteRt): Generator<void> {
+  private *buildFar(rt: SiteRt): Generator<symbol | void> {
     const s = rt.site;
-    rt.model = generateAirportSite(s.kind, s.ax, s.az, s.yaw, s.elevation, s.seed, { id: s.id, name: s.name });
-    yield;
+    // S02 perf: the airport worker builds the model + meshes (25–60 ms per hub on a desktop); here we only wrap them
+    let asked = false;
+    while (!rt.model && !rt.sync && this.placer.ok) {
+      if (this.placer.isBuilding(s.id)) asked = true;
+      else if (asked) break; // answered without a result (error / timeout / other seed): built here instead
+      else if (this.placer.requestBuild(s)) asked = true;
+      yield WAIT;
+    }
+    if (!rt.model) {
+      // main thread (no worker, or needed right now): the model in one step, the meshes sliced by the renderer
+      rt.model = generateAirportSite(s.kind, s.ax, s.az, s.yaw, s.elevation, s.seed, { id: s.id, name: s.name });
+      rt.geo = null;
+      yield;
+    }
     const m = this.materials();
-    const r = new AirportRenderer(rt.model, m.ground, m.facade, m.roof, { origin: { x: s.ax, z: s.az }, deferred: true, detailDist: AIRPORTS.detailDist });
+    const r = new AirportRenderer(rt.model, m.ground, m.facade, m.roof, { origin: { x: s.ax, z: s.az }, deferred: true, detailDist: AIRPORTS.detailDist, geo: rt.geo, sliceMs: AIRPORTS.sliceMs });
+    rt.geo = null;
     rt.renderer = r;
     r.group.name = `airport-${s.id}`;
     while (!r.buildStep()) yield;
@@ -534,9 +659,9 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     this.far.addSite({ id: rt.site.id, name: rt.site.name, stands: rt.model.data.stands, wrecked: rt.wrecked });
   }
 
-  private *buildNear(rt: SiteRt): Generator<void> {
+  private *buildNear(rt: SiteRt): Generator<symbol | void> {
     if (!rt.model) return;
-    this.buildPhysics(rt);
+    yield* this.buildPhysics(rt);
     rt.near = true;
     yield;
     const sid = rt.site.id;
@@ -575,6 +700,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
 
   private unload(rt: SiteRt): void {
     rt.job = null;
+    rt.jobKind = null;
+    rt.geo = null;
     if (this.burns.delete(rt.site.id)) this.marks.clear(`airport:${rt.site.id}`);
     this.far.removeSite(rt.site.id);
     rt.rendered = false;
@@ -589,13 +716,18 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     rt.model = null;
   }
 
-  /** One fixed body at the pad centre: ground slab (top = elevation), buildings, solids, tanks. */
-  private buildPhysics(rt: SiteRt): void {
+  /**
+   * One fixed body at the pad centre: ground slab (top = elevation), buildings, solids, tanks. S02 perf: colliders
+   * in batches of 24 (a hub has ~150: several ms in one frame on a phone); the slab comes first.
+   */
+  private *buildPhysics(rt: SiteRt): Generator<void> {
     const { physics } = this.ctx;
     const m = rt.model!;
     const s = rt.site;
     const off = this.ctx.origin.offset;
     const body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(s.ax - off.x, 0, s.az - off.z));
+    rt.body = body; // owned from now on: dropNear / unload remove it even mid-build
+    let n = 0;
     const grp = groups(G.WORLD, G.ALL);
     const yawQ = (yaw: number) => ({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
     const add = (desc: RAPIER.ColliderDesc, kind: 'ground' | 'building' | 'misc', material: 'asphalt' | 'concrete' | 'glass' | 'metal') => {
@@ -620,16 +752,24 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       _v.set(0, -1, 0).applyQuaternion(_q);
       add(RAPIER.ColliderDesc.cuboid(f.hw, 1, len / 2).setTranslation(um * sn + _v.x, ym + _v.y, um * cs + _v.z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }), 'ground', 'asphalt');
     }
-    for (const b of m.lots ?? []) add(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x - s.ax, b.y + b.h / 2, b.z - s.az).setRotation(yawQ(b.yaw)), 'building', b.glass ? 'glass' : 'concrete');
+    yield;
+    for (const b of m.lots ?? []) {
+      if (rt.body !== body) return; // dropped meanwhile
+      add(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x - s.ax, b.y + b.h / 2, b.z - s.az).setRotation(yawQ(b.yaw)), 'building', b.glass ? 'glass' : 'concrete');
+      if (++n % 24 === 0) yield;
+    }
     for (const so of m.solids) {
       if (!so.collide) continue;
+      if (rt.body !== body) return;
       add(RAPIER.ColliderDesc.cuboid(so.w / 2, so.h / 2, so.d / 2).setTranslation(so.cx - s.ax, so.cy + so.h / 2, so.cz - s.az).setRotation(yawQ(so.yaw)), so.mat === 8 ? 'misc' : 'building', so.mat === 8 ? 'metal' : 'concrete');
+      if (++n % 24 === 0) yield;
     }
     for (const c of m.cylinders) {
       if (!c.collide) continue;
+      if (rt.body !== body) return;
       add(RAPIER.ColliderDesc.cylinder(c.h / 2, c.r).setTranslation(c.cx - s.ax, c.cy + c.h / 2, c.cz - s.az), 'misc', 'concrete');
+      if (++n % 24 === 0) yield;
     }
-    rt.body = body;
   }
 
   // ─────────────────────────────── parked planes ───────────────────────────────
@@ -1067,10 +1207,23 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     return this.sites.get(id)?.model?.data ?? null;
   }
 
+  /** S02 perf: site data of an airport that isn't loaded (runway starts, retries): generated once, then cached. */
+  private dataCache = new Map<string, AirportData>();
+  private unloadedData(site: AirportSite): AirportData {
+    const key = site.id + ':' + site.seed; // ids are lattice cells: the world seed changes what stands there
+    let d = this.dataCache.get(key);
+    if (!d) {
+      d = generateAirportSite(site.kind, site.ax, site.az, site.yaw, site.elevation, site.seed, { id: site.id, name: site.name }).data;
+      this.dataCache.set(key, d);
+      if (this.dataCache.size > 48) this.dataCache.delete(this.dataCache.keys().next().value!);
+    }
+    return d;
+  }
+
   runwayFor(id: string, wind?: THREE.Vector3 | null): RunwayPick | null {
     const site = id === 'home' ? HOME_SITE : airportSiteById(id);
     if (!site) return null;
-    const data = this.data(id) ?? (site.id !== 'home' ? generateAirportSite(site.kind, site.ax, site.az, site.yaw, site.elevation, site.seed, { id: site.id, name: site.name }).data : null);
+    const data = this.data(id) ?? (site.id !== 'home' ? this.unloadedData(site) : null);
     if (!data || !data.runways.length) return null;
     const off = this.ctx.origin.offset;
     const w = wind ?? this.ctx.env.wind ?? null;
@@ -1125,6 +1278,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       if (!rt) {
         rt = newRt(site, 0);
         this.sites.set(site.id, rt);
+        this.orderDirty = true;
       }
       try {
         this.ensureReady(rt);
@@ -1244,6 +1398,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       burning: [...this.burns.entries()].map(([id, b]) => ({ id, name: b.name, tanks: b.tanks, vehicles: b.vehicles, planes: b.planes, chain: this.clock - b.last < CHAIN_S })),
       takeOffType: this.takeOffType,
       placement: { worker: this.placer.ok, inFlight: this.placer.inFlight, queued: this.scanQueue.length, placed: this.placer.stats.placed, avgMs: +this.placer.stats.avgMs.toFixed(1), maxMs: +this.placer.stats.maxMs.toFixed(1) },
+      // S02 perf: airports built in the worker (model + meshes) and the main-thread build slices still pending
+      builds: { inFlight: this.placer.buildsInFlight, built: this.placer.stats.built, avgMs: +this.placer.stats.buildAvgMs.toFixed(1), maxMs: +this.placer.stats.buildMaxMs.toFixed(1), jobs: this.order.filter((r) => r.job).map((r) => `${r.site.id}:${r.jobKind}`) },
     };
   }
 }

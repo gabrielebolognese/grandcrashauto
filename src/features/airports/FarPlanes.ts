@@ -7,6 +7,7 @@ import { PlaneGear } from '../../plane/PlaneGear';
 import type { PlaneTypeId, PlaneVisual } from '../../plane/types';
 import type { StandData } from '../../world/types';
 import type { DestructibleHandle } from '../damage/types';
+import type { TaskHandle } from '../../core/Tasks';
 import { AIRPORTS } from './config';
 
 /**
@@ -34,6 +35,13 @@ interface TypeRt {
   rest: number;
   dims: { length: number; span: number; height: number };
   tris: number;
+}
+
+/** The plane factory's per-type template, as far as the silhouettes need it (PlaneFactory.template). */
+interface TemplateLike {
+  merged: THREE.BufferGeometry;
+  gear: { wheel: THREE.Vector3; radius: number }[];
+  dims: { length: number; span: number; height: number };
 }
 
 /** One far parked plane (ABSOLUTE stand pose). */
@@ -74,6 +82,7 @@ export class FarPlanes {
   private mat: THREE.MeshStandardMaterial | null = null;
   private warm: THREE.InstancedMesh | null = null;
   private dirty = false;
+  private task: TaskHandle | null = null;
   /** Burst report: "<airport>: N parked planes destroyed" once the chain settles. */
   private burst = new Map<string, { n: number; t: number; name: string }>();
   private fires = new Map<string, number>();
@@ -215,14 +224,28 @@ export class FarPlanes {
     let rt: TypeRt | null = null;
     let visual: PlaneVisual | null = null;
     try {
-      visual = this.ctx.planeModels.create(type);
-      const merged = visual.root.getObjectByName('plane-lod2') as THREE.Mesh | undefined;
-      const src = merged?.isMesh ? merged.geometry : null;
-      if (src) {
+      // S02 perf: the factory's shared template (its `merged` IS the visuals' 'plane-lod2' geometry, + gear and dims)
+      // when it exposes one: no throwaway PlaneVisual per type. Read only (shared by every plane: never disposed here).
+      const tpl = (this.ctx.planeModels as unknown as { template?: (t: PlaneTypeId) => TemplateLike | undefined }).template?.(type);
+      let src: THREE.BufferGeometry | null = null;
+      let rest = 0.5;
+      let dims: TypeRt['dims'] | null = null;
+      if (tpl?.merged && tpl.gear && tpl.dims) {
+        src = tpl.merged;
+        rest = PlaneGear.restHeight({ gear: tpl.gear } as unknown as PlaneVisual, planeCfg(type)); // reads .gear only
+        dims = { ...tpl.dims };
+      } else {
+        visual = this.ctx.planeModels.create(type);
+        const merged = visual.root.getObjectByName('plane-lod2') as THREE.Mesh | undefined;
+        src = merged?.isMesh ? merged.geometry : null;
+        rest = PlaneGear.restHeight(visual, planeCfg(type));
+        dims = { ...visual.dims };
+      }
+      if (src && dims) {
         const geo = stripVariants(src);
         const cap = 16;
         const mesh = this.makeMesh(geo, cap, type);
-        rt = { type, geo, mesh, cap, rest: PlaneGear.restHeight(visual, planeCfg(type)), dims: { ...visual.dims }, tris: (geo.index?.count ?? 0) / 3 };
+        rt = { type, geo, mesh, cap, rest, dims, tris: (geo.index?.count ?? 0) / 3 };
       }
     } catch (err) {
       reportError(`[airports] far silhouette for ${type} failed`, err);
@@ -260,16 +283,35 @@ export class FarPlanes {
         this.burst.delete(id);
         if (b.n >= 2) this.ctx.events.emit('toast', { text: `🔥 ${b.name}: ${b.n} parked planes cooked off`, ms: 2600 });
       }
-    if (!this.dirty) return;
-    // one missing plane type per frame (a visual is created, its LOD-2 mesh filtered, then disposed: a few ms)
-    for (const s of this.sites.values())
-      for (const fp of s.planes)
-        if (!this.types.has(fp.type)) {
-          this.buildType(fp.type);
-          return;
-        }
-    this.flush();
+    // S02 perf: the type meshes + the instance rewrite run as ctx.tasks slices (Z02 frame budget), not in update
+    if (this.dirty && (!this.task || this.task.done || this.task.cancelled)) this.task = this.ctx.tasks.enqueue('airports', this.taskFn, 0);
   }
+
+  /** One missing plane type per slice (a visual is created, its LOD-2 mesh filtered, then disposed: a few ms), then
+   * the instance rewrite. */
+  private readonly taskFn = (): boolean => {
+    if (!this.dirty) {
+      this.task = null;
+      return true;
+    }
+    const P = this.ctx.perf;
+    if (this.pid < 0) this.pid = P.id('airports.farBuild');
+    P.begin(this.pid);
+    try {
+      for (const s of this.sites.values())
+        for (const fp of s.planes)
+          if (!this.types.has(fp.type)) {
+            this.buildType(fp.type);
+            return false;
+          }
+      this.flush();
+    } finally {
+      P.end(this.pid);
+    }
+    this.task = null;
+    return true;
+  };
+  private pid = -1;
 
   /** Rewrite every instance (≤ a few dozen): on site changes and wrecks only. */
   private flush(): void {
@@ -353,6 +395,8 @@ export class FarPlanes {
   }
 
   dispose(): void {
+    this.task?.cancel();
+    this.task = null;
     for (const id of [...this.sites.keys()]) this.removeSite(id);
     for (const T of this.types.values()) {
       if (!T) continue;

@@ -12,8 +12,12 @@ export const AIRPORTS = defineFeatureConfig('airports', {
   detailDist: 1500,
   /** m: lattice cells placed in the background (1 per frame) for lists, places and the map. */
   scanRadius: 30000,
-  /** ms per frame for building airports (time-sliced). */
-  budgetMs: 3,
+  /** ms per frame for building airports (one ctx.tasks slice: wrapping worker meshes, colliders, parked planes). */
+  budgetMs: 1.5,
+  /** ms per frame for building airports while the fade covers the screen. */
+  budgetFadeMs: 6,
+  /** Main-thread fallback (no worker): ms of airport mesh generation per step inside the slice. */
+  sliceMs: 1,
   /** S02-b: low quality draws far parked-plane silhouettes only for types at least this long (m): airliner, jumbo. */
   farMinLengthLow: 25,
   /** S02-b: map card "Take off here" / god menu: the plane you take off in when none was flown yet. */

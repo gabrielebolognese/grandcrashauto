@@ -66,6 +66,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `airports`, `airport info|go|fly|board|ignite|takeoff`; god items Chaos → Airports (finale), World →
     Airports (take off at the nearest, take-off plane choice); Codex S02; events
     `airports.loaded` / `airports.unloaded`; endpoint `public/endpoint/features/S02.md`.
+  - **S02 perf (ASK from T1, Z01 run: airports p95 128.7 ms city-drive → 4.2; flight-low 17.7 → 4.8, SwiftShader):**
+    `src/world/render/airportGeo.ts` (PURE, worker-safe) = the airport mesh code (low / detail / lights → typed
+    arrays + bounds) as a generator (`airportGeoSteps`, yields every ~96 decals / 24 boxes / 24 fence panels / 8k
+    vertices of conversion). `placeWorker.ts` `'build'` message: `generateAirportSite` + `buildAirportGeo`, transfers
+    the arrays, sends a SLIM model (no paved/decals/lights/fence/arches/islands, collide-only solids/cylinders).
+    `AirportRenderer` opts `geo` (wrap arrays, no copy) / `sliceMs` (fallback), ONE shared lights material
+    (`airportLightMaterial`). AirportSystem: `plan()` per frame (cheap: start/drop jobs, urgent = player on the pad →
+    finish now), jobs run in ONE `ctx.tasks` slice ('airports', `budgetMs` 1.5 / `budgetFadeMs` 6); far jobs yield
+    `WAIT` while the worker builds (≤ 1 build in flight; error / 20 s timeout → main-thread build); `rt.sync`
+    (ensureReady / urgent) never waits. `buildPhysics` is a generator (24 colliders per step, body owned at once).
+    FarPlanes builds types as task slices from `planeModels.template(type)` (merged + gear + dims, no throwaway
+    visual). `ApronLife.warm` at boot. Spans: `airports.scan|plan|build|statics|far|farBuild`. State `builds`.
 
 - **R01 Endless road network** (pure net in `src/highway/net/`, feature `roads` in `src/features/roads/`):
   - `lattice.ts` highways in ALL directions: junction (i,j) exists iff its low-point search finds dry land
@@ -178,6 +190,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   cells, 1.7 ms avg / ≤ 40 ms per shore cell, memoized per worker): the first tile in a new coastal area pays it
   once. If terrain streaming lags at coasts, shrink the gate rect for the narrows source first.
 - Never `jobs.sort()` (or reorder) inside a running Highways job: runJobs shifts jobs[0] when it finishes.
+- S02 perf: the airport worker bundles three (GeoBuilder) + airportSite + airportGeo: keep those DOM-free; never
+  import ChunkBuilder there (airportGeo has its own `mixHex`; islands only via the main-thread `islandFn`). Main
+  thread and worker convert vertex colours with three's default ColorManagement (nobody overrides it). Probes:
+  `.smoke/s02p/` (`eq.ts` old-vs-new geometry, `gaps.ts` slice gaps, `prof.ts` step timings).
+- ctx.tasks runs a sliced job at most ONCE per frame: do your own inner loop with a time check inside the slice.
 - R01-c: worker / main-thread site agreement needs the SAME registered StructureTypes everywhere: siteGates.ts
   side-imports wonders/gen; a new feature registering types elsewhere must be imported there too (or W05's glob
   registry). `drive road vista` computes a gate cell on the main thread (behind the fade) with the same rule.

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 168 · 2026-12-16
+Endpoint version: 169 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1807,8 +1807,11 @@ Commands (`gca.do("…")`):
 - Teleport places: `airport-<id>` (car park) and `airport-<id>-rwy` (runway threshold, lined up), e.g.
   `teleport airport-home-rwy`. Tab → Teleport → Airports lists them.
 - State: `gca.json().features.airports` = `{ nearest: { id, type, name, km, bearing, stands }, within30km, types,
-  loaded: [{ id, type, near, parked, wrecked }], far: { airports, planes, wrecked, draws, tris }, takeOffType }`
-  (`far` = the silhouettes of airports 3–12 km away).
+  loaded: [{ id, type, near, parked, wrecked }], far: { airports, planes, wrecked, draws, tris }, takeOffType,
+  placement, builds: { inFlight, built, avgMs, maxMs, jobs } }` (`far` = the silhouettes of airports 3–12 km away;
+  `builds` = airports built off the main thread by the airport worker and the build slices still pending, e.g.
+  `jobs: ["0_-1:near"]`). Streaming airports in no longer stutters: the worker builds each airport's meshes, the main
+  thread only finishes them in ≤ 1.5 ms slices (`perf` shows `airports.build` / `airports.plan` / `airports.statics`).
 
 Scenes:
 - Night departure: `night; fly airliner at nearest hub; throttle max; wait 25` (runway lights streaming past).
@@ -2499,6 +2502,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v169 · 2026-12-16:** Airports now build their runways, paint and lights in a background worker and finish in tiny frame slices, so driving or flying toward an airport no longer hitches (perf run: airports p95 128 ms → 4 ms). Try fly jumbo agl 25 toward the nearest hub; perf shows airports.build.
 
 - **v168 · 2026-12-16:** Health check after 148 lands: the game boots clean on desktop and phone with wonders, busy skies, shockwaves and artillery in. The ghost command (your empty planes still in the sky) is now documented under its alias leavebehind too: become plane.jumbo agl 2500; wait 3; become foot; leavebehind.
 
