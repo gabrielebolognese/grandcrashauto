@@ -381,3 +381,70 @@ export function buildExcavator(lod: 0 | 1): THREE.BufferGeometry {
   for (let k = 0; k < 5; k++) b.add(box(0.1, 0.1, 0.3), STEEL, { part: BK }, M(bx - 0.44 + k * 0.22, ty - 1.25, tz + 0.62, 0.1));
   return b.build();
 }
+
+// ─────────────────────────────── Bramble Furrow (tractor + plough) ───────────────────────────────
+/** Tractor layout (model m): the plough (PART.bumperR) hangs on the 3-point hitch and turns about `hitch`. */
+export const TRACTOR = {
+  L: 5.2, W: 2.5, height: 3.0,
+  frontZ: 1.55, frontR: 0.55, frontTrack: 0.92, frontW: 0.38,
+  rearZ: -1.0, rearR: 0.9, rearTrack: 1.02, rearW: 0.6,
+  hitch: { y: 0.85, z: -1.95 },
+  /** Plough working width (m), its centre (model, lowered), lift angle (rad). */
+  plough: { width: 4, z: -3.1, liftRad: 0.42 },
+};
+
+export function buildTractor(lod: 0 | 1): THREE.BufferGeometry {
+  const T = TRACTOR;
+  const b = new VehGeoBuilder(0.25, 0.22);
+  if (lod) {
+    for (const s of [-1, 1]) {
+      b.add(cylX(T.frontR, T.frontW, 8), TRACK, { part: PART.misc, ao: false }, M(s * T.frontTrack, T.frontR, T.frontZ));
+      b.add(cylX(T.rearR, T.rearW, 10), TRACK, { part: PART.misc, ao: false }, M(s * T.rearTrack, T.rearR, T.rearZ));
+    }
+  }
+  // chassis + engine block, front axle beam, front weights
+  b.add(box(0.8, 0.55, 2.6), DARK, { part: PART.misc }, M(0, 0.82, 0.55));
+  b.add(box(1.7, 0.16, 0.2), DARK, { part: PART.misc }, M(0, T.frontR, T.frontZ));
+  b.add(box(1.0, 0.36, 0.34), GUNMETAL, { part: PART.bumperF }, M(0, 0.78, 2.62));
+  for (let i = 0; i < 4; i++) b.add(box(0.98, 0.04, 0.32), DARK, { part: PART.bumperF }, M(0, 0.66 + i * 0.08, 2.79));
+  // hood (paint) + grille + lamps + stack + intake
+  b.add(sideX([[-0.2, 1.05], [2.3, 1.05], [2.46, 1.28], [2.4, 1.62], [-0.2, 1.76]], 0.96, 0.05), PAINT, { paint: 1, part: PART.hood });
+  b.add(box(0.8, 0.5, 0.05), DARK, { part: PART.front }, M(0, 1.33, 2.44));
+  for (let i = 0; i < 5; i++) b.add(box(0.74, 0.03, 0.04), STEEL, { part: PART.front }, M(0, 1.15 + i * 0.09, 2.47));
+  for (const s of [-1, 1]) b.add(box(0.14, 0.12, 0.05), HEAD, { paint: LAMP, part: PART.front }, M(s * 0.36, 1.58, 2.42));
+  b.add(box(0.98, 0.06, 2.4), CAMO, { paint: 1, part: PART.hood }, M(0, 1.7, 0.9, -0.03));
+  b.add(cyl(0.06, 0.07, 1.25, 8), GUNMETAL, { part: PART.extras }, M(0.33, 2.25, 1.65));
+  b.add(cyl(0.075, 0.06, 0.12, 8), CHROME_L, { part: PART.extras }, M(0.33, 2.9, 1.65));
+  b.add(cyl(0.1, 0.1, 0.8, 8), DARK, { part: PART.extras }, M(-0.33, 2.0, 1.55));
+  // cab (glass box on a painted frame) + roof beacon
+  if (!lod) cab(b, 0, 1.4, 2.9, -0.95, 1.35, 1.5, PART.roof);
+  else b.add(box(1.35, 1.5, 1.5), GLASS, { paint: 0.5, part: PART.glass }, M(0, 2.15, -0.95));
+  b.add(box(1.5, 0.12, 1.65), PAINT, { paint: 1, part: PART.roof }, M(0, 2.97, -0.95));
+  b.add(cyl(0.1, 0.12, 0.14, 8), 0xff9a2a, { paint: LAMP, part: PART.roof }, M(-0.5, 3.1, -0.6));
+  b.add(box(1.5, 0.35, 1.55), PAINT, { paint: 1, part: PART.mid }, M(0, 1.22, -0.95));
+  // rear fenders over the big wheels, steps, tail lamps
+  for (const s of [-1, 1]) {
+    b.add(box(0.7, 0.07, 1.9), PAINT, { paint: 1, part: s > 0 ? PART.doorL : PART.doorR }, M(s * T.rearTrack, 1.95, T.rearZ));
+    b.add(box(0.05, 0.6, 1.1), PAINT, { paint: 1, part: s > 0 ? PART.doorL : PART.doorR }, M(s * (T.rearTrack - 0.33), 1.65, T.rearZ));
+    b.add(box(0.12, 0.1, 0.05), TAIL, { paint: LAMP, part: PART.rear }, M(s * 0.95, 1.9, T.rearZ - 0.95));
+    b.add(box(0.35, 0.05, 0.25), STEEL, { part: PART.misc }, M(s * 0.85, 0.75, -0.2));
+  }
+  // 3-point hitch arms (fixed on the tractor)
+  for (const s of [-1, 1]) b.add(box(1, 1, 1), DARK, { part: PART.rear }, segM(s * 0.45, 0.65, -1.2, s * 0.55, T.hitch.y - 0.1, T.hitch.z, 0.08, 0.08));
+  // ── the plough (PART.bumperR): a diagonal beam with five mouldboards + shares, a gauge wheel, the headstock
+  const P = PART.bumperR;
+  const pz = T.plough.z;
+  b.add(box(0.5, 0.6, 0.3), PAINT, { paint: 1, part: P }, M(0, T.hitch.y - 0.05, T.hitch.z - 0.2));
+  b.add(box(1, 1, 1), GUNMETAL, { part: P }, segM(-1.9, 0.75, pz + 0.75, 1.9, 0.75, pz - 0.75, 0.16, 0.16));
+  b.add(box(1, 1, 1), GUNMETAL, { part: P }, segM(0, T.hitch.y, T.hitch.z - 0.3, 0, 0.75, pz, 0.14, 0.14));
+  for (let k = 0; k < 5; k++) {
+    const f = k / 4 - 0.5;
+    const x = -f * 3.6, z = pz + f * 1.5;
+    b.add(box(1, 1, 1), DARK, { part: P }, segM(x, 0.75, z, x, 0.28, z + 0.05, 0.08, 0.12));
+    // mouldboard: a twisted curved plate, painted, its share (point) in steel
+    b.add(box(0.06, 0.42, 0.62), PAINT, { paint: 1, part: P }, M(x + 0.18, 0.2, z + 0.02, 0, 0.6, 0.25));
+    b.add(box(0.1, 0.06, 0.38), STEEL, { part: P }, M(x + 0.05, 0.03, z + 0.24, 0, 0.35, 0));
+  }
+  b.add(cylX(0.26, 0.14, lod ? 6 : 12), TRACK, { part: P }, M(2.05, 0.26, pz - 0.95));
+  return b.build();
+}

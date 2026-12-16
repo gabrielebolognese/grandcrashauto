@@ -123,7 +123,7 @@ export class Arm {
     if (b) for (let i = 0; i < b.numColliders(); i++) b.collider(i).setCollisionGroups(groups(G.PARKED, G.ALL));
     if (this.body) this.ctx.physics.removeBody(this.body);
     this.body = null;
-    this.setHouseCol(0);
+    if (b) this.setHouseCol(0); // (a despawned excavator's colliders are gone with its body)
   }
 
   private setHouseCol(slew: number): void {

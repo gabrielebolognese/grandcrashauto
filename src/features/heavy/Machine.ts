@@ -12,7 +12,10 @@ import { Turret } from './Turret';
 import type { MachineKind } from './types';
 import { Arm } from './Arm';
 import { Blade } from './Blade';
+import { Plough } from './Plough';
 import { PART } from '../fleet/types';
+import { TurretBlow } from './TurretBlow';
+import type { DamageHit } from '../damage/types';
 
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -21,6 +24,8 @@ const _s = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _imp = { x: 0, y: 0, z: 0 };
 const _rv = { x: 0, y: 0, z: 0 };
+const _ring = new THREE.Vector3();
+const _trn = new THREE.Vector3();
 
 interface PartSlot {
   part: number;
@@ -44,6 +49,7 @@ export class Machine {
   readonly turret: Turret | null;
   readonly blade: Blade | null;
   readonly arm: Arm | null;
+  readonly plough: Plough | null;
   readonly batch: DefBatch;
   private parts: PartSlot[] = [];
   private lastFire = -1e9;
@@ -51,6 +57,11 @@ export class Machine {
   readonly hostObj = new THREE.Object3D();
   readonly hullM = new THREE.Matrix4();
   attached = false;
+  /** The turret blown off its ring (flying / lying there), and the damage its turret took. */
+  blow: TurretBlow | null = null;
+  private turretDp = 0;
+  /** Called when the turret goes (HeavySystem: slow-mo, toast). */
+  onTurretLost: ((m: Machine) => void) | null = null;
 
   constructor(
     private ctx: GameContext,
@@ -62,6 +73,8 @@ export class Machine {
     this.turret = kind === 'tank' ? new Turret(TANK.ring, TANK.trunnion, TANK.muzzleZ, fv.scale) : null;
     this.blade = kind === 'dozer' ? new Blade(ctx, fv, this.rig) : null;
     this.arm = kind === 'excavator' ? new Arm(ctx, fv) : null;
+    this.plough = kind === 'tractor' ? new Plough(ctx, fv, this.rig) : null;
+    this.rig.wheeled = kind === 'tractor';
   }
 
   get alive(): boolean {
@@ -90,17 +103,35 @@ export class Machine {
     }
     fv.hideMask |= hide;
     bt.setHide(fv.slot, fv.hideMask);
-    // graphite road wheels
-    bt.rim[fv.slot * 3] = 0.16;
-    bt.rim[fv.slot * 3 + 1] = 0.17;
-    bt.rim[fv.slot * 3 + 2] = 0.18;
+    // the tank's turret is a part: 600 dp landing on it blows it off the ring (the hull drives on, unarmed)
+    if (this.turret) fv.onHitCb = (hit) => this.onHit(hit);
+    // a D01 restore repairs the fleet vehicle (and unhides everything): hide the moving parts again, tracks back on
+    fv.afterRepairCb = () => this.repaired();
+    // graphite road wheels (a tractor: yellow rims)
+    const yel = this.kind === 'tractor';
+    bt.rim[fv.slot * 3] = yel ? 0.95 : 0.16;
+    bt.rim[fv.slot * 3 + 1] = yel ? 0.74 : 0.17;
+    bt.rim[fv.slot * 3 + 2] = yel ? 0.16 : 0.18;
   }
 
   /** Park it: parts back on the hull (default pose), the fleet takes it over. */
-  detach(): void {
-    if (!this.attached) return;
+  detach(): TurretBlow | null {
+    if (!this.attached) return null;
     this.attached = false;
     const fv = this.fv;
+    fv.onHitCb = null;
+    fv.afterRepairCb = null;
+    // a blown-off turret stays where it lies (its slots go with it); the wreck keeps its ring empty
+    const blow = this.blow;
+    this.blow = null;
+    if (blow) {
+      const t = this.parts.find((p) => p.part === PART.roof);
+      const g = this.parts.find((p) => p.part === PART.box);
+      if (t && g) {
+        blow.slots = { batch: this.batch, turret: t.slot, gun: g.slot };
+        this.parts = this.parts.filter((p) => p !== t && p !== g);
+      }
+    }
     for (const p of this.parts) {
       this.batch.remove(p.slot);
       fv.hideMask &= ~(1 << p.part);
@@ -108,23 +139,82 @@ export class Machine {
     this.parts.length = 0;
     this.arm?.detach();
     if (fv.alive) this.blade?.reset();
+    if (fv.alive) this.plough?.reset();
     if (fv.alive) {
       this.batch.setHide(fv.slot, fv.hideMask);
       this.rig.detach();
       fv.pinned = false;
       if (!fv.dead) fv.setAi('parked');
     }
+    return blow;
   }
 
+  /** D01 damage on the fleet vehicle: hits on the turret add up toward a blow-off. */
+  private onHit(hit: DamageHit): void {
+    const tur = this.turret;
+    if (!tur || tur.dead || !this.alive) return;
+    // hit point in hull model space: inside the turret's box?
+    _p.copy(hit.point).sub(this.fv.position).applyQuaternion(_q.copy(this.fv.quaternion).invert()).multiplyScalar(1 / this.fv.scale);
+    if (_p.y < TANK.hullTop - 0.2 || Math.abs(_p.x) > 1.8 || _p.z < -2.8 || _p.z > 2.4) return;
+    this.turretDp += hit.amount;
+    if (this.turretDp >= 600) this.blowTurret();
+  }
+
+  /** Throw the turret off its ring (12 t, ~20 m up, burning). */
+  blowTurret(): void {
+    const tur = this.turret;
+    if (!tur || this.blow || !this.fv.body) return;
+    tur.dead = true;
+    const lv = this.fv.body.linvel(_rv);
+    _v.set(lv.x, lv.y, lv.z);
+    // the turret slot's world matrix right now (composed this frame)
+    tur.compose(this.hullM, 0);
+    this.blow = new TurretBlow(this.ctx, tur.turretM, _ring.set(0, TANK.ring.y, TANK.ring.z), _trn.set(0, TANK.trunnion.y, TANK.trunnion.z), tur.pitch, this.fv.scale, _v);
+    _p.set(0, TANK.ring.y, TANK.ring.z).applyMatrix4(this.hullM);
+    try {
+      this.ctx.fx.blast?.({ position: _p, radius: 9, fireball: 4, tier: 'medium', damage: false, source: 'heavy.turret', sourceRef: this.fv });
+    } catch {
+      /* fx */
+    }
+    this.onTurretLost?.(this);
+  }
+
+  private repaired(): void {
+    const fv = this.fv;
+    let hide = 0;
+    for (const p of this.parts) hide |= 1 << p.part;
+    fv.hideMask |= hide;
+    this.batch.setHide(fv.slot, fv.hideMask);
+    this.rig.attach();
+    fv.setAi('none');
+    if (this.turret) {
+      this.turret.dead = false;
+      this.turretDp = 0;
+      this.blow?.dispose();
+      this.blow = null;
+    }
+  }
+
+  postStep(): void {
+    this.blow?.postStep();
+  }
+
+  /** The plough cut a furrow a → b (S03 flattens crops along it). */
+  private readonly furrowed = (a: THREE.Vector3, b: THREE.Vector3): void => {
+    this.ctx.events.emit('heavy.plough', { a, b, width: 4 });
+  };
+
   fixedUpdate(dt: number, inp: DriveInput, tool: ToolInput): void {
+    this.blow?.fixedUpdate(dt);
     if (!this.alive) return;
     this.rig.step(dt, inp);
     this.blade?.fixedUpdate(dt, tool.fire, tool.alt);
     this.arm?.fixedUpdate(dt, tool.fire, tool.alt, tool.aim);
+    this.plough?.fixedUpdate(dt, tool.fire, tool.alt, this.furrowed);
   }
 
   /** Per frame after the fleet wrote the hull slot: part slots follow (turret toward `aim`). */
-  update(dt: number, aim: THREE.Vector3 | null): void {
+  update(dt: number, aim: THREE.Vector3 | null, alpha = 1): void {
     const fv = this.fv;
     if (!fv.alive) return;
     const bt = this.batch;
@@ -134,9 +224,12 @@ export class Machine {
     if (tur) {
       if (aim && this.alive) tur.aimAt(aim, fv.position, fv.quaternion, dt);
       tur.compose(this.hullM, dt);
+      const blow = this.blow;
+      if (blow) blow.pose(alpha);
       for (const p of this.parts) {
-        bt.set(p.slot, p.part === MOVING.tank[0] ? tur.turretM : tur.gunM);
-        bt.st[p.slot * 4] = char;
+        const turretPart = p.part === MOVING.tank[0];
+        bt.set(p.slot, blow ? (turretPart ? blow.turretM : blow.gunM) : turretPart ? tur.turretM : tur.gunM);
+        bt.st[p.slot * 4] = blow ? Math.max(char, 0.85) : char;
       }
       // X01 host object: the turret ring, turned with the turret
       tur.turretM.decompose(this.hostObj.position, this.hostObj.quaternion, _s);
@@ -144,12 +237,14 @@ export class Machine {
       this.hostObj.position.copy(_p);
       this.hostObj.updateMatrix();
     } else {
-      const blade = this.blade, arm = this.arm;
+      const blade = this.blade, arm = this.arm, plough = this.plough;
       if (blade) blade.compose(this.hullM);
       if (arm) arm.compose(this.hullM);
+      if (plough) plough.compose(this.hullM);
       for (const p of this.parts) {
         let m = this.hullM;
         if (blade) m = blade.bladeM;
+        else if (plough) m = plough.ploughM;
         else if (arm) m = p.part === PART.roof ? arm.world.house : p.part === PART.box ? arm.world.boom : p.part === PART.trunk ? arm.world.stick : arm.world.bucket;
         bt.set(p.slot, m);
         bt.st[p.slot * 4] = char;

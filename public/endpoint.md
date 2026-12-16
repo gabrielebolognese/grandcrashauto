@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 389 · 2026-12-16
+Endpoint version: 390 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4494,7 +4494,15 @@ Filmable scene (crush, ≈ 12 s): `teleport highway; fleet spawn sedan x4 ahead 
 — the monster rolls over four cars, flattening each with a crunch. Quake: drive the behemoth off a ramp
 (`teleport ramp` if your build has one) or `machine behemoth; wait 1; gas 4; turbo 3`.
 
-Coming next: the Bramble Furrow tractor + plough.
+**Bramble Furrow** tractor (`machine tractor`, 7 t, 45 km/h, steers like a car: no pivot turns): a 4 m five-furrow
+plough on the 3-point hitch. V / FIRE lowers it, V / ALT lifts it (`machine plough down|up`). Lowered and moving it
+bites: heavy drag (top speed × 0.42), a 4 m furrow strip on the ground (fx.gouge), clods thrown off the mouldboards,
+event `heavy.plough { a, b, width }` every 0.25 s (crop fields can listen); its collider knocks hay bales, props and
+people over. Scene: `farms go; wait 3; machine tractor; wait 1; machine plough down; gas 8`.
+
+**Turret blow-off**: the tank's turret is a part — 600 damage points landing on it, or the tank's death, throw it off
+its ring: a real 12 t body flung ~20 m up with a tumble, trailing fire and smoke, slamming down (crush where it lands,
+dust, a clang) and lying there (≤ 4 loose turrets, 2 min). A tank that loses its turret drives on unarmed.
 
 ### V05 · Hood cam vs the flying hood (camera side)
 
@@ -5367,6 +5375,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v390 · 2026-12-16:** Become ▸ Machines ▸ Bramble Furrow: a farm tractor with a 4 m plough (V drops it: furrows, flying clods). Tank turrets now blow off their ring when the tank dies or the turret takes heavy fire: a 12 t burning turret flies 20 m up and crashes down. Try: farms go; machine tractor; machine plough down; gas 8
 
 - **v389 · 2026-12-16:** Blow up a town's gas station at night (towns go, then fly hammerhead target gas station in 6) and the whole town loses power: windows, shop neon and street lamps cut out, then flicker back ~30 s later. Water tower beacons now blink and motel VACANCY signs flicker.
 

@@ -17,6 +17,7 @@ import { Shells } from './Shells';
 import { heavyCommand } from './agent';
 import { bigTruckPlayable } from './bigtruck';
 import { Crush } from './Crush';
+import type { TurretBlow } from './TurretBlow';
 import { alarms, rumble } from './sfx';
 import { G } from '../../core/Physics';
 import { LIGHT } from '../fleet/types';
@@ -63,19 +64,22 @@ export class HeavySystem implements FeatureSystem, IHeavy {
   readonly counters = { crushed: 0, quakes: 0 };
   readonly crush: Crush;
   private toolIn: ToolInput = { fire: false, alt: false, aim: null };
+  private toolBtn: { setLabel(t: string): void; setIcon(i: string): void } | null = null;
   private bigPlayables = new Map<string, Playable>();
   /** Behemoth landing detection: seconds airborne, vertical speed of the last airborne step. */
   private airT = 0;
   private lastVy = 0;
   /** Fleet cars blinking their hazards after a quake (lights off again at t). */
   private alarmed: { v: FleetVehicle; t: number }[] = [];
+  /** Blown-off turrets lying around after their tank was parked / replaced (≤ 4, 120 s). */
+  private loose: TurretBlow[] = [];
 
   constructor(readonly ctx: GameContext) {
     this.cam = new MachineCam(ctx);
     this.crush = new Crush(ctx);
     // V / pad SPECIAL1 / phone r4: blade (dozer) or plough (tractor) up / down
     ctx.input.registerAction('heavy.tool', { label: 'Blade / plough up-down', keys: ['KeyV'], pad: ['SPECIAL1'], touch: 'r4', modes: ['machine'], when: () => this.hasToggle() });
-    ctx.ui.addButton({
+    this.toolBtn = ctx.ui.addButton({
       id: 'heavy.tool', slot: 'r4', label: 'BLADE', icon: '⛏️', modes: ['machine'], action: 'heavy.tool',
       visible: () => this.hasToggle(),
       active: () => this.toolDown(),
@@ -84,24 +88,25 @@ export class HeavySystem implements FeatureSystem, IHeavy {
 
   private hasToggle(): boolean {
     const m = this.machine;
-    return !!m && m.alive && !!m.blade;
+    return !!m && m.alive && !!(m.blade || m.plough);
   }
 
   private toolDown(): boolean {
-    const b = this.machine?.blade;
-    return !!b && b.want < 0.5;
+    const m = this.machine;
+    const t = m?.blade ?? m?.plough;
+    return !!t && t.want < 0.5;
   }
 
   /** V / BLADE: toggle the blade (or the plough). Returns a report. */
   toggleTool(down?: boolean): string {
     const m = this.machine;
     if (!m || !m.alive) return 'error: not in a machine';
-    const b = m.blade;
+    const b = m.blade ?? m.plough;
     if (!b) return `error: the ${NAMES[m.kind][0]} has no blade or plough`;
     if (down === undefined) down = b.toggle();
     else b.set(down);
-    const t = down ? 'Blade down: push into a building' : 'Blade up';
-    this.ctx.events.emit('toast', { text: `🚜 ${t}`, ms: 1200 });
+    const t = m.plough ? (down ? 'Plough down: it bites (slow)' : 'Plough up') : down ? 'Blade down: push into a building' : 'Blade up';
+    this.ctx.events.emit('toast', { text: `${m.plough ? '🌾' : '🚜'} ${t}`, ms: 1200 });
     return t.toLowerCase();
   }
 
@@ -143,6 +148,11 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     this.offs.push(
       ctx.events.on('originShift', ({ delta }) => {
         this.cam.shift(delta.x, delta.z);
+      }),
+      ctx.events.on('damage.restored', ({ near }) => {
+        if (near) return;
+        for (const b of this.loose) b.dispose();
+        this.loose.length = 0;
       }),
       ctx.events.on('modeChanged', ({ mode }) => {
         // someone else took us out of the machine (garage, plane, a menu): park it
@@ -319,6 +329,9 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     this.machine = m;
     this.dying = 0;
     fv.onDeathCb = () => this.onDeath(m);
+    m.onTurretLost = (mm) => this.onTurretLost(mm);
+    this.toolBtn?.setLabel(kind === 'tractor' ? 'PLOUGH' : 'BLADE');
+    this.toolBtn?.setIcon(kind === 'tractor' ? '🌾' : '⛏️');
     this.cam.snap(yawOf(fv.quaternion));
     this.aimHold = null;
     this.fireQueue = 0;
@@ -337,8 +350,13 @@ export class HeavySystem implements FeatureSystem, IHeavy {
   park(): void {
     const m = this.machine;
     if (!m) return;
-    m.detach();
+    const blow = m.detach();
+    if (blow) {
+      this.loose.push(blow);
+      while (this.loose.length > 4) this.loose.shift()!.dispose();
+    }
     if (m.fv.onDeathCb) m.fv.onDeathCb = null;
+    m.onTurretLost = null;
     this.machine = null;
   }
 
@@ -463,8 +481,21 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     ctx.game.slowMo(0.3, 1.4);
     this.cam.shake(1);
     emitDustRing(ctx, m.fv.position, 9, 22, 12, 0.55, 2.2);
-    if (m.turret) m.turret.dead = true;
+    m.blowTurret();
     ctx.events.emit('toast', { text: `${NAMES[m.kind][1]} destroyed · R for a new one`, ms: 2600 });
+  }
+
+  /** The turret went (600 dp on it) while the tank lives: it drives on unarmed. */
+  private onTurretLost(m: Machine): void {
+    if (m !== this.machine || !m.alive) return;
+    this.ctx.game.slowMo(0.35, 1);
+    this.cam.shake(0.8);
+    this.ctx.events.emit('toast', { text: '🛡️ Turret blown off! The hull drives on (R for a new tank)', ms: 2600 });
+  }
+
+  postStep(): void {
+    this.machine?.postStep();
+    for (const b of this.loose) b.postStep();
   }
 
   /** Behemoth: airborne > 0.25 s, then a touchdown faster than quake.minSpeed = a small earthquake. */
@@ -568,6 +599,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
       }
     }
     if (this.alarmed.length) this.alarmStep();
+    for (const b of this.loose) b.fixedUpdate(dt);
     const m = this.machine;
     if (!m) return;
     if (m.alive) this.crush.step(dt, m.fv.controller, m.fv, m.fv);
@@ -596,14 +628,22 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     }
   }
 
-  update(dt: number): void {
+  update(dt: number, alpha: number): void {
     const ctx = this.ctx;
     this.shells?.update();
+    for (let i = this.loose.length - 1; i >= 0; i--) {
+      const b = this.loose[i];
+      b.pose(alpha);
+      if (b.t > 120) {
+        b.dispose();
+        this.loose.splice(i, 1);
+      }
+    }
     const m = this.machine;
     if (!m) return;
     if (!m.fv.alive) {
       // the fleet dropped it (fleet clear, a restore far away): back to the car
-      this.machine = null;
+      this.park();
       if (ctx.game.mode === 'machine') void ctx.control.become('car');
       return;
     }
@@ -616,7 +656,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
       const o = ctx.origin.offset;
       aim = _aim.set(hold.ax - o.x, hold.y, hold.az - o.z);
     }
-    m.update(dt, aim);
+    m.update(dt, aim, alpha);
     if (!mode || ctx.game.state !== 'driving') return;
     // camera: the machine's orbit; ALT on the tank = the gunner sight
     const fv = m.fv;
@@ -650,6 +690,8 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     for (const f of this.offs) f();
     this.offs = [];
     this.park();
+    for (const b of this.loose) b.dispose();
+    this.loose.length = 0;
     this.shells?.dispose();
     this.shells = null;
   }

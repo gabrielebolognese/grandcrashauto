@@ -48,6 +48,10 @@ export class TrackedRig {
   blocked = 0;
   /** Track surface speeds (left, right), wheel spin. */
   readonly tracks = new Float32Array(2);
+  /** Top-speed factor (the plough's drag: 0.42 while it bites). */
+  dragK = 1;
+  /** Wheeled steering (the tractor): the yaw rate follows the speed (no pivot turns), the front wheels steer. */
+  wheeled = false;
   private halfTrack: number;
 
   constructor(
@@ -119,11 +123,18 @@ export class TrackedRig {
     this.speed = vF;
     this.yawRate = om;
     // targets: track speeds (throttle ± steer) → hull speed + yaw rate
-    const top = (D.top / 3.6) * (inp.boost ? D.boost : 1);
+    const top = (D.top / 3.6) * (inp.boost ? D.boost : 1) * this.dragK;
     const thr = clamp(inp.throttle, -1, 1);
     const vT = thr >= 0 ? thr * top : thr * top * D.reverse;
     const turnK = 1 - (1 - D.turnAtTop) * Math.min(1, Math.abs(vF) / Math.max(1, D.top / 3.6));
-    const wT = -clamp(inp.steer, -1, 1) * D.turn * DEG * turnK;
+    let wT = -clamp(inp.steer, -1, 1) * D.turn * DEG * turnK;
+    if (this.wheeled) {
+      // a car's turn: yaw rate = v / R (R ≈ 3.8 m at full lock), reversing turns the other way
+      wT = -clamp(inp.steer, -1, 1) * Math.min(D.turn * DEG, Math.abs(vF) / 3.8) * (vF < -0.2 ? -1 : 1);
+      const sa = -clamp(inp.steer, -1, 1) * 0.55;
+      c.setWheelSteering(0, sa);
+      if (nW > 1) c.setWheelSteering(1, sa);
+    }
     const want = inp.brake ? 0 : vT;
     let rate: number;
     if (inp.brake) rate = D.brake;

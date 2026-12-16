@@ -118,6 +118,8 @@ export class FleetVehicle implements FleetVehicleHandle {
   onDeathCb: (() => void) | null = null;
   /** V05-b: called first thing on repair / D01 restore (a buckled trailer drops its rear half). */
   onRepairCb: (() => void) | null = null;
+  /** V04: called last thing on repair (a driven machine hides its moving parts on the hull again). */
+  afterRepairCb: (() => void) | null = null;
   /** V04: a tracked machine's track speeds (left, right m/s) spin its road wheels instead of the forward speed. */
   trackSpeed: Float32Array | null = null;
   /** Chassis boxes after the first (def.colliders). */
@@ -947,6 +949,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     bt.whHide[this.slot] = 0;
     for (let i = 0; i < bt.nW; i++) bt.wh[(this.slot * bt.nW + i) * 3] = 0; // a wreck's flat tyres
     this.host.extinguish(this);
+    this.afterRepairCb?.();
   }
 
   explode(): void {
@@ -995,6 +998,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.onHitCb = null;
     this.onDeathCb = null;
     this.onRepairCb = null;
+    this.afterRepairCb = null;
     if (this.controller) physics.world.removeVehicleController(this.controller);
     physics.removeBody(this.body);
     this.controller = null;

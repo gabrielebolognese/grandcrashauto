@@ -28,7 +28,6 @@ registerFeature({
 });
 
 for (const kind of MACHINE_KINDS) {
-  if (kind === 'tractor') continue; // slice C
   const [name, icon] = NAMES[kind];
   registerPlayable({
     id: `heavy.${kind}`, name, icon, group: 'Machines', mode: 'machine', feature: 'heavy',
@@ -51,7 +50,7 @@ for (const kind of ['miner', 'behemoth'] as const) {
 }
 
 // Spawn ▸ Machines: parked machines (shoot them, crush them, or climb into one with `machine <kind>`)
-for (const kind of ['tank', 'dozer', 'excavator', 'miner', 'behemoth'] as const) {
+for (const kind of ['tank', 'dozer', 'excavator', 'tractor', 'miner', 'behemoth'] as const) {
   const [name, icon] = NAMES[kind];
   registerSpawnable({
     id: `heavy.${kind}`, name, icon, group: 'Machines', feature: 'heavy', cost: { bodies: 1, draws: 0 },
@@ -82,6 +81,18 @@ registerCodex({
   },
   actions: ['heavy.tool', 'weapon.fire', 'weapon.alt'],
   tryIt: 'teleport city.downtown; machine excavator; wait 1; machine dig 4',
+});
+
+registerCodex({
+  id: 'V04-tractor', title: 'Tractor & plough', category: 'Vehicles', feature: 'heavy',
+  pitch: 'The Bramble Furrow farm tractor (7 t, 45 km/h) with a 4 m five-furrow plough on its hitch: drop it and it bites the ground, the tractor crawls, a ploughed strip opens up behind you and the clods fly off the mouldboards. It knocks hay bales and fences flat.',
+  controls: {
+    pc: 'Tab ▸ Become ▸ Machines ▸ Bramble Furrow · WASD drive (it steers like a car) · V plough down / up (or J down, I up) · F climb out',
+    pad: 'GOD ▸ Become ▸ Machines · left stick drive · SPECIAL1 plough · FIRE down · ALT up',
+    phone: '☰ ▸ Become ▸ Machines · drive stick · PLOUGH button · FIRE down · ALT up',
+  },
+  actions: ['heavy.tool'],
+  tryIt: 'farms go; wait 3; machine tractor; wait 1; machine plough down; gas 8',
 });
 
 registerCodex({

@@ -1,7 +1,7 @@
 import type { VehicleDef } from '../fleet/types';
 import { PART } from '../fleet/types';
 import { ax, def } from '../fleet/defs/common';
-import { buildDozer, buildExcavator, buildMiner, buildTank, DOZER, EXCAV, MINER, TANK } from './geo';
+import { buildDozer, buildExcavator, buildMiner, buildTank, buildTractor, DOZER, EXCAV, MINER, TANK, TRACTOR } from './geo';
 import type { HeavyKind, MachineKind } from './types';
 
 /**
@@ -83,6 +83,34 @@ export const EXCAV_DEF: VehicleDef = {
   exhausts: [{ x: -1.0, y: 3.2, z: -1.2 }],
 };
 
+/** Bramble Furrow: a 7 t farm tractor, 45 km/h, a 4 m five-furrow plough on its hitch (the plough box = 4th collider). */
+export const TRACTOR_DEF: VehicleDef = {
+  ...def({
+    id: 'tractor', name: 'Bramble Furrow', brand: 'Bramble', cls: 'machine', icon: '🌾', mass: 7000, hp: 300,
+    axles: [
+      ax(TRACTOR.frontZ, TRACTOR.frontTrack, TRACTOR.frontR, TRACTOR.frontW, true, 0.3),
+      ax(TRACTOR.rearZ, TRACTOR.rearTrack, TRACTOR.rearR, TRACTOR.rearW, false, 0.7),
+    ],
+    body: {
+      length: TRACTOR.L, width: TRACTOR.W, height: TRACTOR.height, ground: 0.45, noseH: 1.4, tailH: 1.8, hoodLen: 2.4, hoodH: 1.7, wsRake: 0.05,
+      roofLen: 1.5, rearRake: 0.05, deckLen: 0.5, cabinInset: 0.25, round: 0.1, wedge: 0, doors: 0, lamps: 'round', trim: 'black',
+      palette: ['#4f9a5a', '#d8352a', '#2a6fdb', '#f2b705', '#9ee0c8', '#ff7a6b'],
+    },
+    engine: { torquePerT: 160, redline: 2300, topKmh: 45, brake: 1 },
+    handling: { ...H, gripF: 1.1, gripR: 1.2, comH: 0.95, stiffness: 0.9, damping: 1.2, rest: 0.36, travel: 0.22 },
+    seats: 1, sound: 'diesel', explodes: { radius: 9, impulse: 12 },
+  }),
+  build: buildTractor,
+  hidden: true,
+  colliders: [
+    { x: 0, y: 1.2, z: 0.4, hx: 0.62, hy: 0.5, hz: 2.05 }, // engine + hood
+    { x: 0, y: 2.15, z: -0.95, hx: 0.78, hy: 0.82, hz: 0.8 }, // cab
+    { x: 0, y: 1.0, z: TRACTOR.rearZ, hx: 1.3, hy: 0.6, hz: 0.85 }, // rear wheels
+    { x: 0, y: 0.62, z: TRACTOR.plough.z, hx: TRACTOR.plough.width / 2, hy: 0.28, hz: 0.85 }, // plough (Plough moves it)
+  ],
+  exhausts: [{ x: 0.33, y: 2.95, z: 1.65 }],
+};
+
 /** Ferro Colossus: a 220 t mining haul truck, true size (scale 1), driven like a car (mode 'car') with wheel crush. */
 export const MINER_DEF: VehicleDef = {
   ...def({
@@ -134,7 +162,7 @@ export const BEHEMOTH_DEF: VehicleDef = {
   hidden: true,
 };
 
-export const MACHINE_DEFS: VehicleDef[] = [TANK_DEF, DOZER_DEF, EXCAV_DEF, MINER_DEF, BEHEMOTH_DEF];
+export const MACHINE_DEFS: VehicleDef[] = [TANK_DEF, DOZER_DEF, EXCAV_DEF, TRACTOR_DEF, MINER_DEF, BEHEMOTH_DEF];
 
 /** Def id per heavy kind. */
 export const DEF_ID: Record<HeavyKind, string> = {
