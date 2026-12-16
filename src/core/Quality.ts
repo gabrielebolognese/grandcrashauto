@@ -4,6 +4,7 @@ import type { EventBus } from './EventBus';
 import type { GameEvents } from './events';
 import type { SaveStore } from './Save';
 import type { SettingsStore } from './Settings';
+import { gpuMemory } from './gpuMemory';
 
 /**
  * Quality presets, first-launch auto-detection (GPU tier + 3 s frame probe) and dynamic resolution (spec §4).
@@ -33,6 +34,13 @@ export class Quality {
   private dynScale = 1;
   /** Seconds of simulated play seen so far: the probe and dynamic resolution ignore the warm-up period. */
   private warmT = 0;
+  /**
+   * Z07: GPU-memory guard steps taken this session (phones: estimate > CONFIG.quality.mobile.gpuBudgetMB): 1 = sun
+   * shadow map 512, 2 = + impostor atlas halved (Z10's governor will own the full ladder). Never undone (freed GPU
+   * memory doesn't come back reliably on phones).
+   */
+  memoryDrops = 0;
+  private memT = 0;
 
   constructor(
     private engine: Engine,
@@ -41,7 +49,8 @@ export class Quality {
     private events: EventBus<GameEvents>,
   ) {
     events.on('settingsChanged', ({ keys }) => {
-      if (keys.some((k) => ['quality', 'shadows', 'bloom', 'npcDensity', 'renderScale', 'dynamicResolution'].includes(k))) this.applyFromSettings();
+      if (keys.some((k) => ['quality', 'shadows', 'bloom', 'npcDensity', 'renderScale', 'dynamicResolution', 'postFx'].includes(k))) this.applyFromSettings();
+      if (keys.includes('batterySaver')) this.applyBatterySaver();
     });
   }
 
@@ -86,6 +95,13 @@ export class Quality {
       this.probing = this.save.data.detectedQuality === null; // run the 3 s probe once on first launch
     }
     this.applyFromSettings(true);
+    this.applyBatterySaver();
+  }
+
+  /** Z07: Settings → Graphics → Battery saver = the engine renders at most CONFIG.quality.batterySaverFps (physics 60 Hz). */
+  private applyBatterySaver(): void {
+    const on = !!this.settings.values.batterySaver;
+    this.engine.setFrameCap(on ? CONFIG.quality.batterySaverFps : 0);
   }
 
   private applyFromSettings(force = false): void {
@@ -95,8 +111,10 @@ export class Quality {
     const base = CONFIG.quality.presets[this.level];
     const cap = this.isMobile ? Math.min(base.pixelRatioCap, 1.5) : base.pixelRatioCap;
     // Phones: keep visible triangles under the ~300k mobile budget (SPEC §4) by trimming distance/density knobs that
-    // every module reads (measured 420k → target < 300k on Medium in the city).
+    // every module reads (measured 420k → target < 300k on Medium in the city). Z07: + every part-4 cap.
     const m = this.isMobile ? CONFIG.quality.mobileScale : null;
+    const mob = CONFIG.quality.mobile;
+    const n = (v: number, k: number, min = 1) => Math.max(min, Math.round(v * k));
     this.current = {
       ...base,
       pixelRatioCap: cap,
@@ -112,9 +130,26 @@ export class Quality {
             treeDensity: base.treeDensity * m.trees,
             terrainViewDistance: Math.round(base.terrainViewDistance * m.view),
             particleScale: base.particleScale * m.particles,
+            // Z07 · mobile tier: phone values of every part-4 cap (lanes read them at use time + on qualityChanged)
+            renderScaleMin: Math.min(base.renderScaleMin, mob.renderScaleMin),
+            shadowMapSize: Math.min(base.shadowMapSize, mob.shadowMapMax),
+            postFx: base.postFx && this.level === 'high',
+            antialias: false,
+            ragdolls: n(base.ragdolls, m.bodies, 4),
+            spawnedCap: n(base.spawnedCap, m.bodies, 4),
+            debrisChunks: n(base.debrisChunks, m.effects, 64),
+            trails: n(base.trails, m.effects, 4),
+            crowdCap: n(base.crowdCap, m.crowd, 8),
+            trafficCap: n(base.trafficCap, m.crowd, 4),
+            farViewKm: Math.round(base.farViewKm * m.far * 10) / 10,
+            impostorAtlasSize: Math.min(base.impostorAtlasSize, mob.impostorAtlasMax),
+            shadowDistance: Math.round(base.shadowDistance * m.shadow),
           }
         : {}),
     };
+    // Z07 memory guard steps (phones over the GPU budget): smaller sun shadow map, then a smaller impostor atlas
+    if (this.memoryDrops >= 1) this.current.shadowMapSize = Math.min(this.current.shadowMapSize, 512);
+    if (this.memoryDrops >= 2) this.current.impostorAtlasSize = Math.max(256, Math.min(this.current.impostorAtlasSize, 1024) >> 1);
     this.engine.setPixelRatioCap(cap);
     this.dynScale = Math.min(this.dynScale, s.renderScale);
     this.engine.setRenderScale(s.dynamicResolution ? this.dynScale : s.renderScale);
@@ -123,9 +158,32 @@ export class Quality {
     this.events.emit('qualityChanged', { level: this.level });
   }
 
+  /** Z07: GPU memory budget for this device (MB, 0 = no guard). */
+  get gpuBudgetMB(): number {
+    const mob = CONFIG.quality.mobile;
+    return this.isMobile ? mob.gpuBudgetMB : mob.desktopGpuBudgetMB;
+  }
+
+  /** Z07: every guardEveryS real seconds: estimated GPU memory over the budget → one more drop step (max 2). */
+  private memoryGuard(realDt: number): void {
+    const budget = this.gpuBudgetMB;
+    if (!(budget > 0) || this.memoryDrops >= 2 || !gpuMemory.installed) return;
+    this.memT += realDt;
+    if (this.memT < CONFIG.quality.mobile.guardEveryS) return;
+    this.memT = 0;
+    const used = gpuMemory.totalMB();
+    if (used <= budget) return;
+    const c = this.current;
+    // step 1 only helps when shadows are on and the map is bigger than 512; else go straight to the atlas
+    this.memoryDrops = this.memoryDrops === 0 && c.shadows && c.shadowMapSize > 512 ? 1 : 2;
+    console.info(`[quality] GPU memory ≈ ${used.toFixed(0)} MB > ${budget} MB budget → drop step ${this.memoryDrops}`);
+    this.applyFromSettings();
+  }
+
   /** Per-frame: runs the first-launch probe and the dynamic resolution controller. */
   update(realDt: number, simulating: boolean): void {
     const ms = realDt * 1000;
+    this.memoryGuard(realDt);
     if (simulating) this.warmT += realDt;
     // Ignore the first seconds (streaming, late shader compiles) — measuring them picked too-low presets.
     if (this.warmT < 4) return;
@@ -142,13 +200,16 @@ export class Quality {
     }
     const s = this.settings.values;
     if (!s.dynamicResolution || !simulating) return;
-    const budget = 1000 / this.current.targetFps;
+    // Z07: under the battery saver's frame cap every frame takes ≥ minFrameMs by design: judge against the cap
+    const floor = this.engine.minFrameMs;
+    const budget = Math.max(1000 / this.current.targetFps, floor * 1.2);
+    const fastBelow = floor > 0 ? floor * 1.06 : budget * CONFIG.quality.dynRes.hysteresis;
     const frameMs = this.engine.stats.frameMs;
     const dr = CONFIG.quality.dynRes;
     if (frameMs > budget) {
       this.slowT += realDt;
       this.fastT = 0;
-    } else if (frameMs < budget * dr.hysteresis) {
+    } else if (frameMs < fastBelow) {
       this.fastT += realDt;
       this.slowT = 0;
     } else {
@@ -171,7 +232,9 @@ export class Quality {
     const avg = this.probeMs / Math.max(1, this.probeFrames);
     const fps = 1000 / avg;
     let idx = LEVELS.indexOf(this.level);
-    const target = this.current.targetFps;
+    // Z07: the battery saver caps the frame rate on purpose: don't read its 30 fps as a slow device
+    const capFps = this.engine.minFrameMs > 0 ? 1000 / this.engine.minFrameMs : Infinity;
+    const target = Math.min(this.current.targetFps, capFps);
     if (fps < target * 0.8 && idx > 0) idx--;
     else if (!this.isMobile && fps > 57 && idx < 2 && this.level !== 'low') idx++;
     const level = LEVELS[idx];

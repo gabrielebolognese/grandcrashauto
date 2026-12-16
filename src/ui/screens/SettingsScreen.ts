@@ -148,6 +148,7 @@ export class SettingsScreen implements Screen {
       if (typeof q.treeDensity === 'number') parts.push(`Trees ${Math.round(q.treeDensity * 100)}%`);
       if (typeof q.weatherLevel === 'number') parts.push(`Weather FX ${['low', 'medium', 'high'][q.weatherLevel] ?? q.weatherLevel}`);
       if (typeof q.realtimeLights === 'number') parts.push(`${q.realtimeLights} real-time lights`);
+      if (ctx.quality.isMobile) parts.push('phone tier: fewer people, cars and fragments'); // Z07 mobileScale
       details.textContent = parts.length ? `${parts.join(' · ')} (follow the preset)` : '';
     });
     presetRow.querySelector('.set-text')!.append(details);
@@ -169,6 +170,7 @@ export class SettingsScreen implements Screen {
       }, (v) => ({ npcDensity: v, qualityUserSet: true })),
       this.slider('Render scale', 'Maximum resolution — lower is faster', 'renderScale', 0.5, 1, 0.05, pct, (v) => ({ renderScale: v, qualityUserSet: true })),
       this.toggle('Dynamic resolution', 'Lowers the resolution when the frame rate drops', 'dynamicResolution'),
+      this.toggle(`Battery saver (${CONFIG.quality.batterySaverFps} fps)`, 'Half the frames, cooler phone, longer battery: physics stays smooth', 'batterySaver'),
       this.toggle('Show FPS', null, 'showFps'),
     );
   }

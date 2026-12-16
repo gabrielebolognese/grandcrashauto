@@ -1419,3 +1419,13 @@ html body #fatal.fatal-styled {
 .hud .minimap, .hud-tl .minimap { display: none !important; }
 /* Exit plane: small corner button instead of a big centred pill covering the plane */
 .hud-tl .prompt-btn.exit-mini { position: static; transform: scale(0.72); transform-origin: top left; margin: 6px 0 0; pointer-events: auto; }
+
+/* Z07 · WebGL context lost: "Tap to restore" (src/ui/contextLost.ts). Opaque, no backdrop-filter (the canvas is dead) */
+.ctx-lost { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, #2b3a5c 0%, #141a2b 70%); color: #fff4e0; font-family: var(--font); touch-action: manipulation; cursor: pointer; }
+.ctx-lost-card { max-width: min(420px, 86vw); padding: 26px 26px 22px; text-align: center; border-radius: 22px; background: rgba(255, 244, 224, 0.07); border: 1px solid rgba(255, 244, 224, 0.18); }
+.ctx-lost-icon { font-size: 44px; line-height: 1; margin-bottom: 10px; animation: ctxLostPulse 1.4s ease-in-out infinite; }
+.ctx-lost-title { font: 800 20px/1.2 var(--font-display); letter-spacing: 0.02em; margin-bottom: 8px; }
+.ctx-lost-text { font: 500 14px/1.45 var(--font); opacity: 0.85; margin-bottom: 18px; }
+.ctx-lost-btn { min-width: 200px; min-height: 52px; padding: 0 26px; border: 0; border-radius: 999px; background: #ff7a6b; color: #fff; font: 800 16px/1 var(--font-display); letter-spacing: 0.04em; box-shadow: 0 6px 22px rgba(255, 122, 107, 0.45); cursor: pointer; }
+@keyframes ctxLostPulse { 0%, 100% { transform: scale(1); opacity: 0.9; } 50% { transform: scale(1.12); opacity: 1; } }
+@media (max-height: 400px) { .ctx-lost-card { padding: 16px 20px 14px; } .ctx-lost-icon { font-size: 32px; margin-bottom: 6px; } .ctx-lost-text { margin-bottom: 12px; } }

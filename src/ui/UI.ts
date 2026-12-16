@@ -32,6 +32,8 @@ import { setWidgetSound } from './widgets';
 import { RecMode } from './RecMode';
 import { HudSlots } from './hud/Slots';
 import { installCoreButtons } from './hud/CoreButtons';
+import { Haptics } from './haptics';
+import { installContextLoss } from './contextLost';
 
 type SubScreen = { kind: 'settings' | 'credits'; parent: GameState };
 
@@ -79,6 +81,8 @@ export class UI implements IUI, UIHost {
   private dragX = 0;
   private dragY = 0;
   private lastImpactVib = 0;
+  /** Z07: blast → vibration pattern (radius, distance, shock-front delay). */
+  readonly haptics: Haptics;
   private rotateT = 0;
   private padHeld = true;
   private moving = false;
@@ -87,6 +91,7 @@ export class UI implements IUI, UIHost {
   private noStick = new Set<string>();
 
   constructor(readonly ctx: GameContext) {
+    this.haptics = new Haptics(ctx, (p) => this.vibrate(p));
     this.device = isTouchPrimary() || this.isMobile ? 'touch' : 'keyboard';
     this.seenInputDevice = 'keyboard';
     this.slots = new HudSlots(ctx);
@@ -198,7 +203,16 @@ export class UI implements IUI, UIHost {
       this.lastImpactVib = now;
       this.vibrate(Math.round(12 + Math.min(1, strength) * 60));
     });
-    ctx.events.on('explosion', () => this.vibrate([60, 40, 150]));
+    // Z07 haptic destruction: pattern by blast radius, scaled by distance, delayed until the shock front arrives
+    ctx.events.on('explosion', ({ position, radius }) => this.haptics.blast(position, radius));
+    ctx.events.on('planeExplosion', ({ position, radius, kind, replay }) => {
+      if (!replay) this.haptics.blast(position, kind === 'nuke' ? Math.max(300, radius) : radius);
+    });
+    ctx.events.on('damage.hit', ({ input }) => {
+      if (input.kind === 'explosion' && !input.legacyEvent) this.haptics.blast(input.position, input.radius);
+    });
+    ctx.events.on('carReset', () => this.haptics.clear());
+    installContextLoss(ctx); // Z07: "Tap to restore" after a WebGL context loss
     ctx.events.on('turbo', ({ on }) => on && this.vibrate(22));
     ctx.events.on('modeChanged', () => this.refreshMode());
 
@@ -464,6 +478,7 @@ export class UI implements IUI, UIHost {
   // ─────────────────────────────── per frame ───────────────────────────────
   update(dt: number): void {
     if (!this.inited) return;
+    this.haptics.update();
     const st = this.state;
     this.refreshTouchMode();
     this.refreshMode();

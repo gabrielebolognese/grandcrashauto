@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { gpuMemory } from './gpuMemory';
 import { CONFIG } from '../config';
 import type { Engine } from './Engine';
 import type { EventBus, EventTimer } from './EventBus';
@@ -138,6 +139,8 @@ export interface PerfCounters {
   /** Z02-c: … of which shadow-pass depth materials (custom / per-caster clones) and those whose casters mix alphaTest > 0. */
   matShadow: number;
   matAlphaMixed: number;
+  /** Z07: estimated GPU memory now (MB: textures + buffers + renderbuffers + canvas, core/gpuMemory.ts). */
+  gpuMB: number;
   /** Z02-c: shadow-pass substitutes of three's shared depth material (one per mesh kind × alphaTest > 0 seen). */
   shadowSubs: number;
 }
@@ -1013,6 +1016,7 @@ export class Perf implements EventTimer {
       matShadow: materialVariantStats.shadowFamilies,
       matAlphaMixed: materialVariantStats.alphaMixed,
       shadowSubs: shadowDepthStats.substitutes,
+      gpuMB: r1(gpuMemory.totalMB()),
     };
   }
 

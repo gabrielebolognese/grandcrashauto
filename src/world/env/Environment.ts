@@ -1136,7 +1136,11 @@ export class Environment implements IEnvironment {
     const cam = this.ctx.engine.camera;
     const sh = this.sun.shadow;
     const camDist = cam.position.distanceTo(this.focus);
-    const extent = Math.min(cfg.extent * 3, Math.max(cfg.extent, camDist * 1.6));
+    let extent = Math.min(cfg.extent * 3, Math.max(cfg.extent, camDist * 1.6));
+    // T1 hook (Z07): quality.current.shadowDistance caps the frustum (70 m medium / 160 high, phones × 0.75): sharper
+    // texels on phones' 1024 map and fewer casters per shadow pass. 0 / absent = no cap.
+    const sd = (this.ctx.quality.current as { shadowDistance?: number }).shadowDistance ?? 0;
+    if (sd > 0) extent = Math.min(extent, Math.max(30, sd));
     const fwd = cam.getWorldDirection(this.v1);
     fwd.y = 0;
     if (fwd.lengthSq() > 1e-6) fwd.normalize();

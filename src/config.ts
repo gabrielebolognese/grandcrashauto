@@ -66,7 +66,23 @@ export const CONFIG = {
   quality: {
     probeSeconds: 3,
     // Phones: multipliers applied on top of the chosen preset (visible-triangle budget ~300k on mobile).
-    mobileScale: { view: 0.75, density: 0.7, trees: 0.6, npc: 0.75, particles: 0.8 },
+    // Z07: bodies = ragdolls + spawnedCap, effects = debrisChunks + trails, crowd = crowdCap + trafficCap, far = farViewKm,
+    // shadow = shadowDistance (maxActiveBodies / maxBodies stay ×1: the low / medium presets are already phone-sized)
+    mobileScale: { view: 0.75, density: 0.7, trees: 0.6, npc: 0.75, particles: 0.8, bodies: 0.75, effects: 0.6, crowd: 0.5, far: 0.6, shadow: 0.75 },
+    // Z07 · mobile tier
+    mobile: {
+      renderScaleMin: 0.6, // dynamic resolution floor on phones (all presets)
+      shadowMapMax: 1024, // px, phones never allocate a bigger sun shadow map
+      impostorAtlasMax: 1024, // px, phones' impostor atlas cap (Z04 reads quality.current.impostorAtlasSize)
+      gpuBudgetMB: 350, // estimated GPU memory (core/gpuMemory.ts); over it the guard drops shadow map then atlas size
+      desktopGpuBudgetMB: 0, // 0 = no guard on desktop
+      guardEveryS: 2, // s between two memory checks
+    },
+    batterySaverFps: 30, // Settings → Graphics → Battery saver: rendered frames per second cap (physics stays 60 Hz)
+    // Z07 haptics (Android; iOS has no vibration API): blast radius r (m), distance d (m) from the camera →
+    // r < smallR: tick; r < midR: double thump; else rolling rumble (tail 200 + min(600, r × 4) ms, a swelling train
+    // when r ≥ rumbleR). Scale 1 − d / (r × reach), skipped below minScale; delayed by d / speedOfSound; ≤ 1 per gapMs.
+    haptics: { smallR: 8, midR: 40, rumbleR: 120, reach: 30, minScale: 0.1, speedOfSound: 343, gapMs: 250, maxDelayS: 4 },
     dynRes: { upAfter: 4, downAfter: 1.5, step: 0.1, hysteresis: 0.78 },
     presets: {
       low: {
@@ -78,6 +94,9 @@ export const CONFIG = {
         terrainViewDistance: 1400, treeDensity: 0.45, weatherLevel: 0, realtimeLights: 2, postFx: false,
         // Z05 physics budget: awake / total tracked dynamic bodies, D01 debris bodies, C03 ragdolls, frozen graveyard pieces
         maxActiveBodies: 100, maxBodies: 300, debrisBodies: 40, ragdolls: 32, graveyard: 600, solverIterations: 2,
+        // Z07 part-4 caps (desktop values; phones × mobileScale): D01/Z06 debris chunks + ribbon trails, C04 crowds,
+        // R04 traffic, G04 spawned items, Z04 far view (km) + impostor atlas (px), sun shadow distance (m, 0 = preset off)
+        debrisChunks: 2000, trails: 48, crowdCap: 300, trafficCap: 60, spawnedCap: 16, farViewKm: 8, impostorAtlasSize: 1024, shadowDistance: 0,
       },
       medium: {
         pixelRatioCap: 1.5, renderScaleMin: 0.65, targetFps: 40,
@@ -88,6 +107,8 @@ export const CONFIG = {
         terrainViewDistance: 2200, treeDensity: 0.75, weatherLevel: 1, realtimeLights: 4, postFx: true,
         // Z05 physics budget: awake / total tracked dynamic bodies, D01 debris bodies, C03 ragdolls, frozen graveyard pieces
         maxActiveBodies: 150, maxBodies: 500, debrisBodies: 80, ragdolls: 64, graveyard: 1500, solverIterations: 4,
+        // Z07 part-4 caps (desktop values; phones × mobileScale)
+        debrisChunks: 5000, trails: 96, crowdCap: 1500, trafficCap: 150, spawnedCap: 32, farViewKm: 20, impostorAtlasSize: 2048, shadowDistance: 70,
       },
       high: {
         pixelRatioCap: 2.0, renderScaleMin: 0.75, targetFps: 55,
@@ -98,6 +119,8 @@ export const CONFIG = {
         terrainViewDistance: 3600, treeDensity: 1.0, weatherLevel: 2, realtimeLights: 8, postFx: true,
         // Z05 physics budget: awake / total tracked dynamic bodies, D01 debris bodies, C03 ragdolls, frozen graveyard pieces
         maxActiveBodies: 400, maxBodies: 1200, debrisBodies: 250, ragdolls: 256, graveyard: 3000, solverIterations: 4,
+        // Z07 part-4 caps (desktop values; phones × mobileScale)
+        debrisChunks: 16000, trails: 256, crowdCap: 6000, trafficCap: 600, spawnedCap: 80, farViewKm: 40, impostorAtlasSize: 2048, shadowDistance: 160,
       },
     },
   },

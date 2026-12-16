@@ -2,6 +2,7 @@ import { CONFIG, type QualityLevel } from '../config';
 import type { EventBus } from './EventBus';
 import type { GameEvents } from './events';
 import type { SaveStore } from './Save';
+import { isMobileDevice } from './Quality';
 
 /** Player settings (spec §13). Persisted inside the SaveStore. Owner: core. */
 export interface Settings {
@@ -15,6 +16,7 @@ export interface Settings {
   dynamicResolution: boolean;
   timeOfDay: 'day' | 'sunset' | 'night';
   showFps: boolean;
+  batterySaver: boolean; // Z07: render at most CONFIG.quality.batterySaverFps (30) frames per second; physics stays 60 Hz
   // controls
   steeringMode: 'slider' | 'buttons' | 'tilt';
   leftHanded: boolean;
@@ -53,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dynamicResolution: true,
   timeOfDay: 'day',
   showFps: false,
+  batterySaver: false,
   steeringMode: 'slider',
   leftHanded: false,
   controlsScale: 1,
@@ -121,6 +124,8 @@ export class SettingsStore {
   /** Apply a quality preset: sets the preset and resets the per-feature toggles to the preset's values. */
   applyPreset(level: QualityLevel, userSet: boolean): void {
     const p = CONFIG.quality.presets[level];
-    this.set({ quality: level, qualityUserSet: userSet, shadows: p.shadows, bloom: p.bloom, npcDensity: 1, renderScale: 1, postFx: p.postFx });
+    // Z07: phones never get bloom from a preset (the user's own toggle still can) and post effects only on High
+    const phone = isMobileDevice();
+    this.set({ quality: level, qualityUserSet: userSet, shadows: p.shadows, bloom: p.bloom && !phone, npcDensity: 1, renderScale: 1, postFx: p.postFx && (!phone || level === 'high') });
   }
 }

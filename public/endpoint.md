@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 571 · 2026-12-16
+Endpoint version: 572 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -516,6 +516,8 @@ locked or sleeping Windows screen should not stall a long render.
 - **Wrecks stay in the world for the whole session** (settled wrecks freeze in place, they don't despawn). Start each
   take with `cleanup` (and `despawn all` for spawned items) when you need an empty road; `bodies` prints the physics
   counters.
+- **Phone presets show fewer people and fragments** (crowds and traffic × 0.5, debris × 0.6, ragdolls × 0.75, a nearer
+  far view): film on desktop `medium` (or `high`), never with a phone user agent. `phone` prints the tier in use.
 
 ## 12. The contract
 
@@ -7585,9 +7587,41 @@ session. A blast of radius 30 m or more (`blast huge`, a nuke, a big airstrike) 
 wrecks into the air again; they settle and stay where they land. `bodies` lists the graveyard (wrecks, pieces, draw
 pools) and how many city buildings currently have collision near you (static colliders stream with distance).
 
+### Z07 · Mobile tier (phones, battery saver, haptic blasts)
+
+What it is: the god-mode sandbox on a phone. Phones get their own tier on top of the chosen preset: every part-4 cap
+has a phone value (crowds and traffic × 0.5, debris chunks and trails × 0.6, ragdolls and spawned items × 0.75, far
+view × 0.6, impostor atlas 1024 px, sun shadows 1024 px and 75 % of the distance, no bloom from a preset, post effects
+only on High, resolution floor 0.6). The game keeps an estimate of its GPU memory (budget 350 MB on phones: over it the
+sun shadow map and then the impostor atlas shrink). **Battery saver** (Settings → Graphics, or the god menu World →
+Performance) renders at most 30 frames per second while physics keeps stepping at 60 Hz. If the phone takes the
+graphics away (a WebGL context loss) the game shows **"Tap to restore"**: the tap saves the moment as a bookmark,
+reloads and drops you back where you were. On Android every blast buzzes by its size: a car pop is a 20 ms tick, a
+tanker a double thump, a nuke a rolling 1.2 s rumble that swells and fades, arriving with the shock front (distance /
+343 m/s). iOS has no vibration API.
+
+| Command | What it does |
+|---|---|
+| `phone` (aliases `mobile`, `tier`) | the tier in use: preset, every part-4 cap after the phone multipliers, battery saver, render scale, GPU memory |
+| `phone json` · `phone modes` | the same as JSON · one playable per player mode (what the mobile tour becomes) |
+| `quality low` / `medium` / `high` / `auto` | switch the graphics preset live (phones apply their multipliers on top) |
+| `battery on` / `battery off` (alias `batterysaver`) | Battery saver: 30 fps rendering, physics 60 Hz; no argument = toggle |
+| `gpu` · `gpu json` | estimated GPU memory (textures, buffers, render targets, canvas) and the largest textures |
+| `gpu lose` · `gpu restore` | simulate a WebGL context loss (the "Tap to restore" overlay) · the tap (bookmark + reload) |
+| `haptics` (alias `haptic`) | the last vibration patterns (📳 fired, · skipped by the 250 ms gap) |
+| `haptics test 30 200` · `haptics blast 30 200` | the pattern a 30 m blast 200 m away gives · feel it (no explosion) |
+
+In `?agent`: `gca.json().features.phone` = `{ mobile, level, battery, gpuMB, drops }`; `gca.perf()` `counters.gpuMB`.
+Video makers: nothing to film here (the recorder runs desktop); film on desktop `medium`.
+
+Filmable scene (for a phone screen recording by hand, not the recorder): `become hero; teleport downtown; wait 2;
+fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockwave reaches you.
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v572 · 2026-12-16:** Phones get their own tier (fewer people/fragments, nearer far view, 1024 shadows), Settings → Graphics → Battery saver (30 fps, physics 60 Hz), haptic blasts on Android that arrive with the shock front, and 'Tap to restore' after a GPU reset. Commands: phone, quality, battery, gpu, haptics.
 
 - **v571 · 2026-12-16:** Towns and villages now have crowds: people fill the square round the fountain and window-shop in front of most stores; topple a water tower (towns flood) and they film it, then run from the wave. Try: towns go, then walk the main street.
 

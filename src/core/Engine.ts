@@ -4,6 +4,7 @@ import type { Perf } from './Perf';
 import { installShadowDepthVariants } from './shadowDepth';
 import { installMaterialVariants } from './materialVariants';
 import { tickPools } from './InstancedPool';
+import { gpuMemory, installGpuMemory } from './gpuMemory';
 
 /**
  * Renderer + main loop (spec §14). Owner: core.
@@ -91,6 +92,18 @@ export class Engine {
   sceneTarget: THREE.WebGLRenderTarget | null | undefined = undefined;
   /** Z03: drawn after every frame (the ?xray overlay; debug only), after stats were read. */
   afterRender: (() => void) | null = null;
+  /**
+   * Z07: battery saver frame cap. > 0 = animation frames closer than this to the last rendered one are skipped (a
+   * 60 Hz screen renders every 2nd, 120 Hz every 4th): ≤ 30 Hz rendering while the fixed 60 Hz physics just runs 2
+   * steps per frame. 0 = every frame. Set through `setFrameCap(fps)` (Quality applies settings.batterySaver).
+   */
+  minFrameMs = 0;
+  /** Z07: rAF callbacks skipped by the frame cap (total). */
+  capSkips = 0;
+  /** Z07: the WebGL context is lost: the loop does nothing until the page reloads (UI shows "Tap to restore"). */
+  contextLost = false;
+  /** Z07: called once when the context is lost (UI's overlay); the event's default is already prevented. */
+  onContextLost: (() => void) | null = null;
 
   constructor(container: HTMLElement, antialias: boolean) {
     this.canvas = document.createElement('canvas');
@@ -115,6 +128,26 @@ export class Engine {
     // … nor of three's shared shadow depth material (Z02 / Z02-c). Installed second = the OUTER wrapper: it replaces that
     // material before materialVariants sees the draw (its substitutes are marked stable there).
     installShadowDepthVariants(this.renderer);
+    // Z07: GPU memory bookkeeping (texture / buffer / renderbuffer bytes) for the phone budget + `gpu` command
+    installGpuMemory(this.renderer.getContext() as WebGL2RenderingContext, antialias);
+    // Z07: context loss (phones under memory pressure, GPU resets): keep the page, stop the loop, let the UI offer a
+    // reload that resumes from a bookmark (three's own handler only flags its state; restoring every custom GPU
+    // resource in place is not something this game can do reliably, so we never try)
+    this.canvas.addEventListener(
+      'webglcontextlost',
+      (e) => {
+        e.preventDefault();
+        if (this.contextLost) return;
+        this.contextLost = true;
+        gpuMemory.reset();
+        try {
+          this.onContextLost?.();
+        } catch (err) {
+          console.error('[engine] onContextLost', err);
+        }
+      },
+      false,
+    );
 
     this.camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
     this.scene.add(this.camera);
@@ -154,6 +187,11 @@ export class Engine {
   }
 
   /** 0.5..1 multiplier on top of the capped device pixel ratio (dynamic resolution). */
+  /** Z07: cap rendered frames per second (0 = no cap). Physics keeps its fixed 60 Hz step. */
+  setFrameCap(fps: number): void {
+    this.minFrameMs = fps > 0 ? 1000 / fps : 0;
+  }
+
   setRenderScale(scale: number): void {
     const s = Math.min(1, Math.max(0.4, scale));
     if (Math.abs(s - this.renderScale) < 0.001) return;
@@ -205,7 +243,14 @@ export class Engine {
     const loop = (now: number) => {
       if (!this.running) return;
       this.rafId = requestAnimationFrame(loop);
-      if (!this.filming) this.tick(now);
+      if (this.filming) return;
+      // Z07 battery saver: skip this animation frame when the next one is closer to the cap (2 ms of rAF jitter
+      // tolerance: a 60 Hz display then renders exactly every second frame, 33.3 ms apart)
+      if (this.minFrameMs > 0 && now - this.last < this.minFrameMs - 2) {
+        this.capSkips++;
+        return;
+      }
+      this.tick(now);
     };
     this.rafId = requestAnimationFrame(loop);
   }
@@ -222,7 +267,7 @@ export class Engine {
       this.clock = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
       this.clock.onmessage = () => {
         const now = performance.now();
-        if (this.running && !this.filming && now - this.lastTickAt > 30) this.tick(now);
+        if (this.running && !this.filming && now - this.lastTickAt > Math.max(30, this.minFrameMs + 6)) this.tick(now);
       };
     } catch {
       /* no workers: rAF only */
@@ -249,6 +294,10 @@ export class Engine {
   }
 
   private tick(now: number): void {
+    if (this.contextLost) {
+      this.last = now;
+      return;
+    }
     if (this.hidden && !this.keepAlive) {
       this.last = now;
       return;

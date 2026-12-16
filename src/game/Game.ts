@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { installMobileCommands } from './mobileCommands';
+import { takeContextRestore } from '../ui/contextLost';
 import { CONFIG } from '../config';
 import { Engine } from '../core/Engine';
 import { EventBus } from '../core/EventBus';
@@ -187,6 +189,7 @@ export class Game implements GameActions {
     installPerfCommands();
     installPhysicsCommands(ctx); // Z05: bodies / cleanup / god item / Codex
     installDrawCommands(); // Z03: draws / xray
+    installMobileCommands(ctx); // Z07: phone / quality / battery / gpu / haptics + Codex 'Play on your phone'
     if (params.has('featuretest')) registerTestFeature(params.get('featuretest') ?? '');
     this.createFeatures();
 
@@ -265,7 +268,9 @@ export class Game implements GameActions {
     const params = new URLSearchParams(location.search);
     if (params.has('perfhud')) showPerfHud(ctx, true); // Z01: live perf graph (phones: the manual test tool)
     if (params.has('xray')) setXray(ctx, true); // Z03: the draw audit as a look (tinted by owner, red = instance me)
-    if (params.has('autostart')) {
+    // Z07: back from a WebGL context loss ("Tap to restore" reloaded the page): straight into the game + its bookmark
+    const restored = takeContextRestore(ctx);
+    if (params.has('autostart') || restored) {
       this.titleDone();
       this.play();
     }
