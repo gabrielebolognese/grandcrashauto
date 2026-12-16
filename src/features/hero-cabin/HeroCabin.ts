@@ -343,7 +343,7 @@ export class HeroCabinSystem implements FeatureSystem, HeroCabinApi {
       if (this.phase === 'inside' || this.phase === 'breach' || this.phase === 'rip') {
         // thrown out of the plane by something else (X, a split, a crash): out comes the hero
         if (w && w.hero && (w.mode === 'fall' || w.mode === 'ground')) this.exitFall(w);
-        else if (!this.pilotOn) this.phase = 'off';
+        else if (!this.pilotOn && !(w && w.hero && w.mode === 'cabin')) this.phase = 'off'; // (boarded this frame: the flags catch up)
       }
       this.ripSide = null;
       this.ripT = 0;

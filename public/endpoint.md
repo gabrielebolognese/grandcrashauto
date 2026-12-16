@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 443 · 2026-12-16
+Endpoint version: 444 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6002,6 +6002,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v444 · 2026-12-16:** Boarding a plane as Kestrel now keeps the cabin controls from the very first frame. Try: hero; hero board new airliner; hero rip wing left.
 
 - **v443 · 2026-12-16:** Inside a plane as Kestrel, a shoulder dash (Shift twice) up the aisle tears every seat row loose and piles them on the front bulkhead until the nose snaps off in front of you; while it breaks up, hold E on a passenger to carry them down to the ground, where they cheer. Try: hero board new jumbo; hero bowl.
 

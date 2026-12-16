@@ -452,6 +452,50 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     hum while in a form; Violet crackle), Sfx `formStart / formBurst (formant shout + sub drop + boom + shimmer) /
     powerDown`; heroAction kinds formStart / formBurst (stamps lastBlast: the legacy boom is skipped) / powerDown.
 
+- **H06 Hero inside planes** (2026-12-16, landed v439 + v443). `src/features/hero-cabin/` (feature `heroCabin`, slot
+  **preVehicle**: its fixedUpdate writes `planes.autopilotGamma` after the agent cleared it and before the plane steps;
+  `ctx.features.heroCabin` = HeroCabinApi: fists / inside / pilot / candidate / boardable / board / smashOut / burstUp /
+  blinkOut). The hero is NOT active inside: mode stays 'plane', the walker runs in **hero mode** (src/walk/Walker.ts:
+  `start({hero, look, at, vel, yaw, quiet})`, ×1.3 speed, 5 m/s jump, double-tap run = `heroDash` 12 m/s (+`extendDash`),
+  `pull` (decompression), `kick`, `punchSwing`, `placeAt`, `cabinPose`, `rootToWorld`, `tearSeat/seatTorn`, `heroHooks.window`
+  (Q = burst up), `heroFlight` (F in the air gets him up as the hero again: planeSpawned serial), `touchJump`,
+  `startSerial`); FpHand `setHero/punch`; Avatar `setLook` (Kestrel's look in third person); CabinPeople `startle /
+  nearest / throwPerson / throwNear / take / rootOf / aboard` (+ mode 'gone').
+  - Board (`HeroCabin.board`): HeroPower 'heroCabin' (priority 11) claims F within `boardRange` of an intact cabin plane's
+    fuselage → swoop (`flyTo` the window, ≤ 1.4 s) → `skyTraffic.remove` + `becomeNow('plane.<type>')` + `spawnAir` at
+    the exact pose → walker hero start at the window (tumbling over the seat row) or the roof (H05 Ride.punchThrough /
+    Q stomp on an intact cabin plane now boards instead of tearing it open).
+  - **Every exit = `leavePlane()`**: BECOME.leaveBehind / minSpeed / minAgl forced for one `becomeNow('hero')` (like G03's
+    Swap), the sky id caught from 'planes.leftBehind' (fallback: adopt a fresh copy), THEN the SKY plane is broken
+    (`breakSky`: the section's joints near the hole, markHit) so `traffic` lists it (acceptance). Smash out = punch ray
+    ≤ `punchReach` 2.6 m hits a side wall / the roof → breach (pull, debris, mist, slow-mo) → out at the hole after 0.45 s.
+    Burst up / blink out (25 m beside, its speed; R = hover, HeroSystem `claimReset()` skips the hero's own reset) /
+    rip (window pop + `planes.breakWing(side,'half')` → 0.6 s → hand-over → H05 `heroPlanes.ripWing(id, side)` = Ride
+    enter on the wing root + punchWing: he rides the wing down) / thrown out (walker fall/ground → hero) / crash (near
+    the ground, or 4 s after any split: burst out of the wreck).
+  - Controls: F at the cockpit = the walker's own interact (the hero pilots). Pilot keys read RAW (`isKeyDown`): Q =
+    nosedive (autopilotGamma −0.55 → the assists' −25° limit; he gets up after 0.4 s), V = blink out; pad L3
+    (`heroCabin.dive`, HORN in 'plane'). Cabin: V / pad D-pad → = `heroCabin.blink` ('foot', when inside).
+  - FIRE in the cabin: **T8 hook in T7's Weapons.ts** (`weapon.fire` `when` also open while `heroCabin.fists`); H06 reads
+    `input.held('weapon.fire')` edges (X01 clears the press queue on unarmed frames). Phone: plane-mode slot buttons
+    (fire PUNCH, alt JUMP, r1 BURST UP, r2 DASH, r3 RIP / RESCUE, r4 BLINK OUT, r5 CONTROLS, r6 VIEW; pilot: r4
+    NOSEDIVE, r6 BLINK OUT; hero mode context 🛫 BOARD) + **T1 hook in WalkControls.update** (walker grab / window /
+    jump / view / pilot buttons and hint hidden while `walker.hero`). Desktop hint: `hint.ts` (bottom centre).
+  - **Bowling** (`SeatPile.ts`): seats are in T7's merged interior geometry SHARED by every plane of a type → this
+    plane's interior mesh gets its own BufferGeometry with the SAME vertex attributes and a copied index; torn seats =
+    degenerate triangles (index re-upload only). Seat triangles classified at boarding in a sliced ctx.tasks job
+    (owner 'heroCabin': all 3 vertices in the seat box, off the walls (`halfWidthAt − 0.03`), not flat on the floor).
+    restore() detaches the shared attributes BEFORE dispose (else three deletes the template's GPU buffers). Restored on
+    planeSpawned with the same visual or when the visual leaves the scene. Pile = 1 InstancedMesh (≤ 48, instance
+    colour sampled from the seat) on the front cabin part; plough ahead of a dashing hero, stacks on the bulkhead, spills
+    out when the nose goes. Dash ≥ 9 m/s tears seats within 0.62 m (z) / 1.85 m (x); ≥ 3 rows + the front wall →
+    the `cockpit|<front section>` joint breaks on YOUR plane (split → the walker's open-end suction pulls him out).
+  - Rescue: hold E 0.5 s on a passenger while breaking (joints / wing failure / dive) → `take(i)` + a C01 character
+    ('passenger' look, 'flail') under his left arm → `blinkOut(false, below)` → he flies down (flyTo, slowing) → set down
+    beside him: 'cheer' → 'wave', gone after 30 s / 600 m.
+  - Audio: Sfx `decompress` (crack, ear pop, falling howl band, debris); heroAction kinds board / cabinPunch / smashOut /
+    burstUp / ripWing / nosedive / blinkOut / bowl / rescue (Audio.ts).
+
 ## Gotchas
 - **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
   H01 had peaks of 3–14 with decay 0.08–0.25 (invisible, slots held ~30 s): fixed in H02. VehicleFx still has 7 / 16.
@@ -480,6 +524,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- H06 (nothing seen on screen, build rule; no smoke run: every HUD button has visible(), bindings checked by hand): tune
+  in ?debug `heroCabin.*` (boardRange, swoopSpeed, entryIn/Up, punchReach, breachPull/Time, holeOut, burstSpeed,
+  ripHold/Delay, blinkSide/Up, diveGamma, crashUp, bowlSpeed, rescueHold). If a torn seat stays drawn (or a hole opens
+  in the wall next to an outer seat), the thresholds are in `SeatPile.classify`. Not done: `scripts/scenarios/h06.mjs`
+  (build rule); thrown cabin passengers stay CabinPeople (C08 may turn them into C03 ragdolls: `throwPerson` is the
+  place); spec deviations: r6 = VIEW (POWER needs the hero active), JUMP on the ALT slot, the pilot's Q / V are raw keys
+  (Q is the rudder there), the window / roof entry is cosmetic (a real hole = broken joints = not boardable).
 - H04 (nothing seen on screen, build rule; ONE smoke run: boots, NPC shader compiles, no errors; the aura / cracks /
   vortex programs were NOT compiled there: SwiftShader skips warm-up and the smoke never transforms): tune live in
   ?debug `heroForms.*` (pushMin/pushMax/flameSpeed/glow for the shell, camDist/camUp/fov0/fov1/arcDeg/camHold,
@@ -504,8 +555,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   FL.IMPACT size in beamFrame; muzzle star is capped at 4 m on purpose (camera right behind).
 - H01 (not seen on screen, build rule): tune live in ?debug `hero.*` (camAir/camBoost/camLag, turnFast, accel, brake,
   windLevel). If the `heroLand` clip pose looks off, it is `buildHeroLand()` in src/npc/clips.ts (keyed reachW/legToW).
-  Not done: ships in the soft lock (SH01), ragdoll-ish 'knocked' mode (H09), a real Sky Orb (H07), boarding planes (H06;
-  ships done: Helm.ts).
+  Not done: ships in the soft lock (SH01), ragdoll-ish 'knocked' mode (H09), a real Sky Orb (H07).
 
 - H05 open: nothing of slice D was seen on screen (build rule; no smoke run: it is inert until E / G / commands):
   tune live in ?debug `heroPlanes.ships.*` (lift / carry / throw per type, hands, sway, drainRate, letGo, dive*,
@@ -513,14 +563,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   T7's held-visual interpolation vs `ShipLift.stepCarry` (the hero moves first, then we write the next kinematic
   pose). The ship cams ('ship' / 'shipThrow' in HeroLink) are first guesses (back 0.62 L + 30, up 0.1 L + 8).
   F09 should reuse `waterWall()` (src/fx/WorldFx.ts) for its curtains; F11 can voice T7's ships.split / beached /
-  sunk / released. H06 cabin drop on a punch-through (TODO(H06) in Ride.punchThrough). Nothing of A/B was seen on screen (build rule): tune live in ?debug `heroPlanes.grab.*` (swing rates, sag,
+  sunk / released. Nothing of A/B was seen on screen (build rule): tune live in ?debug `heroPlanes.grab.*` (swing rates, sag,
   gap, throw speeds), `heroPlanes.ride.*` (camBack / camUp / camFov, streaks, passengers). If a carried jumbo jitters,
   suspect the reel / the ground guard in Carry.step; if the rider slides on the wing, Ride.place (postStep order).
 - **P04 `ctx.skyTraffic` landed (T7, v128; ask ASK-T7-mxpv5m4z)**: H05 puppet/carry = `control(id, ctrl)` (+
   `markHit` to release), H06 board = `board(id)` or `remove(id)` + spawnAir, leave-behind = `adopt({…, pilotless:
   true})`, C08 pilotless jets = `control(id, …)` with H05's guidance. No AirTraffic hook needed. The mapping and the
-  gotchas (ctrl skips the analytic ground check, ctrl writes `p.vel/yaw/speed`, PlaneSystem keeps its visual for the
-  stand so `adopt({visual})` needs a T7 release API) are in the Technical plan of docs/part4/H05, H06, C08.
+  gotchas (ctrl skips the analytic ground check, ctrl writes `p.vel/yaw/speed`) are in the Technical plan of
+  docs/part4/H05, H06, C08. Handing YOUR damaged-but-intact airframe to the sky exists now: T7's PlaneSystem.leaveInSky
+  (G03 leave-behind, on Become / backToCar({leaveBehind})): H06's `leavePlane()` forces it for one becomeNow.
 - F11 weapons: X01's grenade first bounce calls `sound.impact` directly (no event): silent while F11 owns weapon
   sound (ask T7 for an event if it matters). Rocket motor sound per projectile needs live projectile positions from
   X01. Not listened to (build rule): levels in `CINE.weapons` are by ear-less estimate; tune live in ?debug.
