@@ -52,6 +52,8 @@ export function buildChunk(cx: number, cz: number, seed: number): ChunkData {
   const lakeR = new Float32Array(V * V);
   const zone = new Float32Array(V * V);
   const dune = new Float32Array(V * V);
+  const river = new Float32Array(V * V);
+  const riverLevel = new Float32Array(V * V);
   const carve = new Uint8Array(V * V);
   let inside = true;
   for (let j = -1; j <= V; j++) {
@@ -77,6 +79,8 @@ export function buildChunk(cx: number, cz: number, seed: number): ChunkData {
         lakeR[v] = INFO.lakeR;
         zone[v] = INFO.zone;
         dune[v] = INFO.dune;
+        river[v] = INFO.river;
+        riverLevel[v] = INFO.riverLevel;
         carve[v] = ck;
       }
     }
@@ -106,6 +110,8 @@ export function buildChunk(cx: number, cz: number, seed: number): ChunkData {
       INFO.lakeR = lakeR[v];
       INFO.zone = zone[v];
       INFO.dune = dune[v];
+      INFO.river = river[v];
+      INFO.riverLevel = riverLevel[v];
       const s = shadeAt(x0 + i * CHUNK_CELL, z0 + j * CHUNK_CELL, INFO, ny, carve[v], CHUNK_CELL, hash2(seed, i, j, 9), seed);
       surf[v] = s.surf;
       biome[v] = s.biome;

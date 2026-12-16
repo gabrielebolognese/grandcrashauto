@@ -97,6 +97,7 @@ function excluded(ax: number, az: number, info: TerrainInfo, seed: number, pad: 
   if (sx * sx + sz * sz < (60 + pad) * (60 + pad)) return true;
   if (Math.abs(ax - F.pierX) < 18 + pad && info.coast < 60) return true;
   if (info.zone > 0.3 && az > SEA_WALL_Z - 25) return true;
+  if (info.riverLevel === info.riverLevel && info.river < 90 + pad) return true; // W01: river channels + banks
   return false;
 }
 
@@ -126,6 +127,7 @@ export function buildScatter(cx: number, cz: number, seed: number): ScatterData 
       const h = groundAt(corr, ax, az, INFO, seed);
       if (INFO.flat < 6 || h < 0.6) continue;
       if (INFO.lake === INFO.lake && h < INFO.lake + 0.5) continue;
+      if (INFO.riverLevel === INFO.riverLevel && h < INFO.riverLevel + 0.9) continue; // W01: no trees in riverbeds
       const cl = climate(ax, az, h, INFO.coast, seed);
       const f = forestAt(ax, az, cl.moist, seed);
       const pineT = sstep(0.44, 0.24, cl.temp + (hash2(seed, gx, gz, 504) - 0.5) * 0.12);
@@ -291,6 +293,7 @@ export function buildScatter(cx: number, cz: number, seed: number): ScatterData 
         const az = z0 + 15 + 98 * hash2(seed, cx, cz, 631 + k);
         const h = groundAt(corr, ax, az, INFO, seed);
         if (h < 2 || (INFO.lake === INFO.lake && h < INFO.lake + 1)) continue;
+        if (INFO.riverLevel === INFO.riverLevel && h < INFO.riverLevel + 1.5) continue;
         const cl = climate(ax, az, h, INFO.coast, seed);
         if (!lakeNear && forestAt(ax, az, cl.moist, seed) < 0.3) continue;
         const h2 = groundAt(corr, ax + 7, az + 5, PROBE, seed);
@@ -367,6 +370,7 @@ function pylonValid(corr: CorridorSet, x: number, z: number, info: TerrainInfo, 
   const h = groundAt(corr, x, z, info, seed);
   if (info.flat < 30 || h < 1 || info.coast < 120) return NaN;
   if (info.lake === info.lake && h < info.lake + 1) return NaN;
+  if (info.riverLevel === info.riverLevel && h < info.riverLevel + 2) return NaN;
   const e = corr.empty ? 1e9 : corr.edgeDistance(x, z);
   if (e < 10) return NaN;
   return h;

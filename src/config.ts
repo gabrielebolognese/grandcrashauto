@@ -93,8 +93,10 @@ export const CONFIG = {
     airportBounds: { minX: -3500, maxX: -700, minZ: -900, maxZ: 300 }, // flat, west of the city by the west coast
     airportElevation: 1.2, // m: airport ground level (= CityData.airport.elevation); terrain blends to it at airportBounds
     // Planes: out-of-map applies only over the OCEAN: distance offshore from the coast (part 2 numbers).
-    planeWarnOffshore: 5500,
-    planeFailOffshore: 6500,
+    // T3 hook (W01, lead-approved): part 4 has no world edge — the limits are out of reach, worldLimit gates old code.
+    planeWarnOffshore: 1e9,
+    planeFailOffshore: 1e9,
+    worldLimit: false,
     // Part 2: the city sits on an island surrounded by ocean. Map boundary = circle around the island centre.
     island: {
       minX: -2000, maxX: 2000, minZ: -2600, maxZ: 400, // land bounds (~4 × 3 km); the city occupies [-400,400]²
@@ -1413,6 +1415,56 @@ export const CONFIG = {
     pierX: 2250,
     coveX: 6100, // shallow cove under the highway's Coastal Bridge (CONFIG.highway.bridgeCenterX)
     seaWallEndX: 1500, // the city sea wall + promenade beach continue east to here (and west to the airport)
+    // W01 · endless geography (src/terrain/gen/geo.ts, ABSOLUTE metres). The old west + south coasts are kept near
+    // the city and closed into the Halcyon Sea (union of two noisy ellipses); beyond ~9 km noise seas appear anywhere.
+    geo: {
+      homeSouth: { x: 2000, z: 9500, rx: 15000, rz: 9800 }, // Halcyon Sea, south lobe
+      homeWest: { x: -11000, z: -2000, rx: 8000, rz: 14000 }, // Halcyon Sea, west lobe
+      lobeBlend: 1500, // smin between the lobes
+      wobble: 1400, // m of boundary wobble (fbm at wobbleScale)
+      wobbleScale: 6000,
+      // the old coastline stays exactly where it was inside these capsules (city beach, pier, lighthouse, cove +
+      // Coastal Bridge, airport coast, scenery islands): segment + radius, ABSOLUTE
+      keepSouth: { x0: -4300, z0: 900, x1: 7900, z1: 900, r: 2400 },
+      keepWest: { x0: -4400, z0: -5200, x1: -4400, z1: 900, r: 2400 },
+      homeBlend: 500, // smooth max (old coast ∩ basin)
+      highCoast: 0.55, // 0..1 share of the far Halcyon shore that is high cliff country
+      // noise seas: sea where fbm(warped/scale) × fade > threshold
+      seaScale: 38000,
+      seaWarp: 6000,
+      seaWarpScale: 20000,
+      seaThreshold: 0.3,
+      seaFadeIn: [8500, 15500] as [number, number], // m from (0,0): fe = f·fade − offset·(1 − fade)
+      seaFadeOffset: 0.6,
+      seaUnion: 400, // smin of the inland distances (home ∪ noise seas)
+      seaGradFloor: 8e-5, // 1/m: distance estimate (thr − f) / √(|∇f|² + floor²) stays smooth where |∇f| → 0
+      seaGradTypical: 1e-4, // 1/m: beyond ~2 km from a noise-sea shore, c = (thr − f) / this (smooth proxy)
+      seaCliffScale: 2600,
+      // basin profile: depth = b0·s(0,40,d) + b1·s(15,320,d) + b2·s(150,1500,d) + b3·s(1500,8000,d)
+      basin: [1.4, 7, 30, 80] as [number, number, number, number],
+      seaCell: 40000, // m: sea ids = cell of the sea field's local maximum
+    },
+    // W01 Slice C · rivers (src/terrain/gen/river.ts): along the zero-lines of the long-valley noise
+    river: {
+      scale: 5600, // m: same field as height.ts' long valleys → rivers run along valley floors
+      maskScale: 30000, // regional density mask (≈ one river every 8–12 km)
+      maskLo: 0.05,
+      maskHi: 0.2,
+      cityClear: 3000, // m from (0,0): no rivers through the start area
+      flatClear: 900, // m from the city / airport rectangles
+      mouthOffshore: 200, // m: the channel continues this far into the sea
+      narrowAt: 15000, // m inland: width / depth go from the mouth values to the inland values
+      widthMouth: 70, // half width w (m)
+      widthInland: 18,
+      depthMouth: 9,
+      depthInland: 3,
+      deltaStart: 600, // m from the sea: the channel splits around sand bars
+      envHill: 0.06, // level = min(1 + 1.2·relief + envHill·hillAmp, 0.6 + slope·inland): a low envelope of the land
+      slope: 0.0015,
+      valleyMin: 6, // valley half width (× w), opens with the cut depth (wallRun m per m), capped at valleyMax
+      valleyMax: 25,
+      wallRun: 2.5,
+    },
   },
 
   // ───────────────────────────── highway network (owner: src/highway) ──────────

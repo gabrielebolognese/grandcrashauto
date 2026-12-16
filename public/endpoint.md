@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 30 · 2026-12-16
+Endpoint version: 31 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -83,9 +83,10 @@ ffmpeg -i ref.mp4 -vf "fps=2,scale=480:-2,tile=4x4" -frames:v 1 ref-sheet.jpg
 
 ## 4. The game in one minute
 
-- **The world:** a sunny pastel coastal city with a beach on the south coast, and an airport west of the city by the
-  west coast. Endless land goes north and east: forests, fields, mountains, lakes, and highways with jump ramps.
-  The ocean is west and south. There's a day/night cycle and weather (clear, clouds, rain, storm, fog, snow).
+- **The world:** a sunny pastel city with a beach on the north shore of the Halcyon Sea (a giant lake ~28 km across),
+  and an airport west of the city by its west shore. There is **no world edge**: land goes on forever in every
+  direction, with more named seas, rivers, forests, fields, mountains, lakes, and highways with jump ramps (see W01 in
+  §13). There's a day/night cycle and weather (clear, clouds, rain, storm, fog, snow).
 - **The player can:** drive a car (turbo, jumps, barrel rolls, explode) and fly four planes. In the two big planes
   the player can also walk around the cabin, even while the plane breaks apart.
 - **Destruction:** blow up engines one by one, split the plane in half, blow off the tail, tear a wing, or explode
@@ -682,6 +683,34 @@ Scene (the foggy highway pileup, film ~30 s):
 Variants: `convoy tankers 8; wait 3; gas 6` (ram the convoy) · `jam here 1500` then drive the wrong way along it ·
 `cars rush` downtown at 17:30, then a big explosion at an intersection: cars scatter and fly.
 
+### W01 · Endless world, no coast
+
+What it is: **no world edge.** The world never ends and there is no more "OUT OF MAP" countdown: fly any distance in
+any direction. Seas are giant lakes inside endless land. The city beach now looks out over the **Halcyon Sea**
+(~28 km across): fly south and its far shore rises out of the haze after ~16–19 km — high sea cliffs (up to ~200 m)
+with plateau country behind them. Past ~13 km from the city, other named seas 10–40 km wide appear in every direction
+("The Opal Reach", "Willow Sea", "Sea of Gullee"…), joined by straits and separated by isthmuses. Rivers wind along
+valley floors (wide near the seas, narrow inland), cut gorges where they cross mountains and split into deltas with
+sand bars where they reach a sea. Everything is the same every time for a seed. The city coast, beach, sea wall,
+pier, lighthouse, cove + Coastal Bridge and the three islands offshore are exactly where they were.
+
+| Command | Example / what it prints |
+|---|---|
+| `sea` | `nearest sea: Halcyon Sea (sea.halcyon) · shore 294 m S · ~28 km across · you are over land` (over water: offshore distance, nearest shore direction, depth) |
+| `sea list` | the 6 nearest named seas with their teleport id, shore distance + direction and size |
+| `teleport sea.<id>` | `teleport sea.halcyon` (far cliffs) · `teleport sea.0_-1` — arrives 500 m above that sea's shore, facing the water |
+| `sea cliffs` | crumbling sea-cliff zones within 3 km (cliffiness ≥ 0.6, ≥ 25 m high): height, distance, direction, absolute x z |
+| `sea straits` | "the Narrows" within 15 km: isthmus (land neck) or strait (water channel) ≤ 600 m wide, absolute x z |
+| `river` | `nearest river: 4.8 km SE (abs 9799 -3557) · 122 m wide · water level 6.4 m · flows E` |
+
+`gca.json().features.terra` = `{ seaDistance, overSea, sea, worldLimit: false }` (seaDistance: metres to the nearest
+shore, negative offshore). `gca.json().plane.outOfMap.state` stays `ok` forever, 30 km offshore or 300 km away.
+Teleport menu: Tab → Teleport → the named seas around you (+ "Halcyon Sea Shore" on the map, on the far cliffs).
+
+Filmable scene — "Far shore": `rec on; day; weather clear; fly jumbo at 0 2000 agl 300 speed 230 heading s; wait 70`
+(open sea, then the far Halcyon cliffs climb over the horizon at ~16 km; no out-of-map warning ever appears).
+River run: `river` (note the abs x z), then `fly jet at <x> <z> agl 40 speed 120` and steer along the valley.
+
 ### X01 · Weapons (fire, cycle, the wheel)
 
 Whatever you control has a loadout: the car, the plane you fly, you on foot (later: trucks, jets, helis, ships, the
@@ -746,6 +775,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v31 · 2026-12-16:** No world edge any more: the out-of-map limit is gone, fly any distance in any direction. The city beach now faces the Halcyon Sea (~28 km across) whose far shore is high sea cliffs; past ~13 km more named seas appear in every direction, joined by straits, plus rivers along the valley floors with gorges and deltas. New commands: sea, sea list, sea cliffs, sea straits, river; teleport sea.<id> arrives 500 m above that sea's shore. City coast, pier, lighthouse, cove and bridge unchanged.
 
 - **v30 · 2026-12-16:** New: whatever you control is armed (car, plane, on foot). Left mouse / J fires, right mouse / I is alt (zoom, lock-on, detonate), mouse wheel or [ ] cycles, hold Z for the weapon wheel (the world slows to 30 % while you pick; Alt + wheel still zooms the camera). Eight weapons from the first second: machine gun with tracers, rocket launcher, minigun, seeker missiles (hold ALT until the box turns green), grenade launcher, sticky bombs (ALT blows them all), a heat laser that leaves the ground burning, and bombs. FIRE + ALT held together for 1 s = everything at once. Sky planes lose parts to gunfire; one shot that downs an airliner drops into an OVERKILL slow-mo. Phones: FIRE, ALT and a WEAPON chip (tap = next, long-press = wheel). Video maker: weapon, trigger, aim, loadout and gca.json().features.weapons (section 13, X01).
 

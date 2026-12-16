@@ -9,11 +9,11 @@ import type { TerrainInfo } from './height';
 
 export const BIOME = {
   ocean: 0, beach: 1, dunes: 2, cliffs: 3, suburbs: 4, farmland: 5, meadow: 6, forest: 7, pine: 8,
-  rockyHills: 9, alpine: 10, rock: 11, snow: 12, lake: 13, road: 14,
+  rockyHills: 9, alpine: 10, rock: 11, snow: 12, lake: 13, road: 14, river: 15,
 } as const;
 export const BIOME_NAMES = [
   'ocean', 'beach', 'dunes', 'cliffs', 'suburbs', 'farmland', 'meadow', 'forest', 'pine',
-  'rockyHills', 'alpine', 'rock', 'snow', 'lake', 'road',
+  'rockyHills', 'alpine', 'rock', 'snow', 'lake', 'road', 'river',
 ];
 
 /** Surface codes (map to core SurfaceMaterial names via SURF_NAMES). */
@@ -35,6 +35,8 @@ export const PAL = {
   rockyHill: hex(0xb4a791), rock: hex(0x9b978c), rockDark: hex(0x7e7a70), cliff: hex(0xccb08e), cliffDark: hex(0xab9176),
   alpine: hex(0xa6c47f), alpineDry: hex(0xbab987),
   dirt: hex(0xb8936a), cut: hex(0xb69e80), gravel: hex(0xbdb6aa),
+  // W01 rivers: tinted bed (reads as water from the air until O01 renders the surface), shingle banks
+  riverShallow: hex(0x63b8b4), riverDeep: hex(0x2f86a0), shingle: hex(0xc9bfa8),
 };
 
 // Crop palette + weights. User request: only shades of green, yellows, and browns mixed with green (no purple).
@@ -327,6 +329,23 @@ export function shadeAt(ax: number, az: number, info: TerrainInfo, ny: number, c
     if (sandW > 0.5) {
       biome = BIOME.beach;
       surf = SURF.sand;
+    }
+  }
+
+  // ── rivers: tinted channel, wet sand / shingle banks and delta bars ──
+  const rl = info.riverLevel;
+  if (rl === rl) {
+    if (h < rl - 0.1) {
+      set(PAL.riverShallow);
+      blend(PAL.riverDeep, sstep(0.5, 4, rl - h));
+      if (ny < 0.8) blend(PAL.rockDark, 0.35);
+      return finish(jit, BIOME.river, SURF.gravel, 0.05);
+    }
+    if (h < rl + 1.6) {
+      const bank = 1 - sstep(0.2, 1.6, h - rl);
+      blend(PAL.shingle, bank * 0.8);
+      blend(PAL.wetSand, bank * (1 - sstep(0.1, 0.6, h - rl)) * 0.7);
+      if (bank > 0.5) surf = SURF.gravel;
     }
   }
 

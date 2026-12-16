@@ -209,9 +209,23 @@ export class Environment implements IEnvironment {
     void settings;
   }
 
+  /** Seabed depth + far land-mask samplers (once the world exists; world inits after env). */
+  private bindSeabed(): boolean {
+    if (this.seabedReady || !this.ctx.world?.data) return this.seabedReady;
+    this.seabedReady = true;
+    const world = this.ctx.world;
+    this.ocean?.setSampler((x, z) => world.groundHeightAt(x, z));
+    const terrain = this.ctx.terrain;
+    if (terrain?.oceanDistance) this.ocean?.setMaskSampler((x, z) => terrain.oceanDistance(x, z));
+    else if (world.oceanDistance) this.ocean?.setMaskSampler((x, z) => world.oceanDistance!(x, z));
+    return true;
+  }
+
   /** Pre-warm (behind the loading bar): post chains compiled, turbo pass ready, env map baked. Never compile mid-game. */
   warmup(): void {
     const { engine } = this.ctx;
+    // W01: the far land mask (where seas are) is baked before the first frame — no open-water holes, no sea inland
+    if (this.bindSeabed()) this.ocean?.bakeMaskNow(engine.camera);
     if (!this.envMap) this.refreshEnvMap();
     try {
       this.bloomPost?.warm();
@@ -248,14 +262,7 @@ export class Environment implements IEnvironment {
     if (this.envNeedsRefresh()) this.refreshEnvMap();
 
     // ── seabed sampler (world inits after env) ──
-    if (!this.seabedReady && this.ctx.world?.data) {
-      this.seabedReady = true;
-      const world = this.ctx.world;
-      this.ocean?.setSampler((x, z) => world.groundHeightAt(x, z));
-      const terrain = this.ctx.terrain;
-      if (terrain?.oceanDistance) this.ocean?.setMaskSampler((x, z) => terrain.oceanDistance(x, z));
-      else if (world.oceanDistance) this.ocean?.setMaskSampler((x, z) => world.oceanDistance!(x, z));
-    }
+    this.bindSeabed();
 
     // ── camera-dependent pieces ──
     const origin = this.ctx.origin?.offset ?? this.v1.set(0, 0, 0);

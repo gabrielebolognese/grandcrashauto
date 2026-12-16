@@ -374,6 +374,12 @@ export class Features {
     }
   }
 
+  /** Suspend / resume (G07 flat worlds): hide the meshes and switch the static colliders off. */
+  setEnabled(on: boolean): void {
+    this.group.visible = on;
+    for (const c of this.colliders) c.setEnabled(on);
+  }
+
   dispose(): void {
     for (const m of this.meshes) m.geometry.dispose();
     for (const m of this.lakes.values()) m.geometry.dispose();

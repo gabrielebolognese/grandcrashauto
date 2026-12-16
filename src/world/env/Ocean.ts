@@ -11,7 +11,10 @@ import { makeWaterTexture } from './textures';
  *
  * Seabed depth comes from a camera-following depth field (CONFIG.env.ocean.seabedRes² texels, extent growing with
  * altitude) baked progressively (time-budgeted) from `world.groundHeightAt`, so any coastline works (endless coast,
- * islets, lakes). Outside it / before it is ready: the analytic base coast lines of CONFIG.world.coast.
+ * islets, lakes). Far field: a coarse "metres offshore" land mask (terrain.oceanDistance) covering the whole view.
+ * W01 (no world edge, seas are giant lakes): outside the mask there is NO water; the mask is baked synchronously the
+ * first time and after teleports, so the sea is never missing or drawn over land. The analytic base coast lines of
+ * CONFIG.world.coast are only a fallback for worlds without a mask sampler (stub mode).
  * Floating origin: wave phases & texture offsets include the origin (CPU, double precision) → nothing jumps.
  */
 
@@ -123,17 +126,20 @@ uniform vec4 uMaskBounds;   // minX, minZ, 1/sizeX, 1/sizeZ
 uniform float uMaskValid;
 float seabedDepth(vec2 xz) {
   // Far field: coarse camera-centred mask of metres offshore (terrain.oceanDistance) — land → no water at all,
-  // so the sea never shows inland beyond the loaded terrain. Fallback: analytic base coast lines.
-  float w = uShore.x - xz.x;
-  float s = xz.y - uShore.y;
-  float d = ((w > 0.0 && s > 0.0) ? length(vec2(w, s)) : max(w, s)) * uShore.z;
-  d = max(d, 1.5);
+  // so the sea never shows inland beyond the loaded terrain. Outside the mask: land (W01: seas are giant lakes).
+  // Fallback without any mask (stub worlds): analytic base coast lines.
+  float d;
   if (uMaskValid > 0.5) {
+    d = -10.0;
     vec2 muv = (xz - uMaskBounds.xy) * uMaskBounds.zw;
     if (muv.x > 0.0 && muv.x < 1.0 && muv.y > 0.0 && muv.y < 1.0) {
       float od = textureLod(uLandMask, muv, 0.0).r * ${MASK_RANGE.toFixed(1)};
       d = od < 6.0 ? -10.0 : max(od * uShore.z, 1.5);
     }
+  } else {
+    float w = uShore.x - xz.x;
+    float s = xz.y - uShore.y;
+    d = max(((w > 0.0 && s > 0.0) ? length(vec2(w, s)) : max(w, s)) * uShore.z, 1.5);
   }
   // Near field: exact depth baked from the ground height (beaches, harbours, islets).
   if (uShore.w > 0.5) {
@@ -618,6 +624,28 @@ export class Ocean {
     this.maskSampler = sampler;
   }
 
+  /**
+   * Bake the far land mask around the camera NOW (synchronous, 128² samples ≈ 10–40 ms): first frame and after
+   * teleports, so open water is never missing (terrain tiles have holes over deep water) nor drawn over land.
+   */
+  bakeMaskNow(camera: THREE.PerspectiveCamera): void {
+    if (!this.maskSampler) return;
+    const want = THREE.MathUtils.clamp(camera.far * 2.1, 6000, 30000);
+    const res = 128;
+    const texel = want / res;
+    const m = new LandMask(res);
+    m.begin(this.maskSampler, Math.round(camera.position.x / texel) * texel, Math.round(camera.position.z / texel) * texel, want);
+    m.step_(Infinity);
+    this.maskBaking?.dispose();
+    this.maskBaking = null;
+    this.mask.dispose();
+    this.mask = m;
+    const u = this.material.uniforms;
+    u.uLandMask.value = m.texture;
+    u.uMaskBounds.value = m.bounds;
+    u.uMaskValid.value = 1;
+  }
+
   get seabedState(): 'baking' | 'baked' | 'analytic' {
     return this.baking ? 'baking' : this.seabed.valid ? 'baked' : 'analytic';
   }
@@ -671,6 +699,9 @@ export class Ocean {
     // Far land mask (coarse, big): re-bake when the camera drifts or the view range changes a lot.
     if (this.maskSampler) {
       const want = THREE.MathUtils.clamp(camera.far * 2.1, 6000, 30000);
+      // first frame / teleport: the visible area isn't covered by the current mask → bake it synchronously
+      const shown = this.mask.valid ? Math.hypot(camera.position.x - this.mask.cx, camera.position.z - this.mask.cz) : Infinity;
+      if (!this.mask.valid || shown > this.mask.extent * 0.4) this.bakeMaskNow(camera);
       const cur = this.maskBaking ?? this.mask;
       const drift = Math.hypot(camera.position.x - cur.cx, camera.position.z - cur.cz);
       if (!this.maskBaking && (cur.extent === 0 || drift > cur.extent * 0.15 || want > cur.extent * 1.4 || want < cur.extent * 0.55)) {

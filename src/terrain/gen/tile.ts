@@ -60,6 +60,8 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
   const lakeR = new Float32Array(V * V);
   const zone = new Float32Array(V * V);
   const dune = new Float32Array(V * V);
+  const river = new Float32Array(V * V);
+  const riverLevel = new Float32Array(V * V);
   const carve = new Uint8Array(V * V);
   let hasLake = false;
   for (let j = -1; j <= N + 1; j++) {
@@ -85,6 +87,8 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
         lakeR[v] = INFO.lakeR;
         zone[v] = INFO.zone;
         dune[v] = INFO.dune;
+        river[v] = INFO.river;
+        riverLevel[v] = INFO.riverLevel;
         carve[v] = ck;
       }
     }
@@ -149,6 +153,8 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
       INFO.lakeR = lakeR[va];
       INFO.zone = zone[va];
       INFO.dune = dune[va];
+      INFO.river = river[va];
+      INFO.riverLevel = riverLevel[va];
       const ck = carve[v];
       const jit = hash2(seed, latticeX + i, latticeZ + j, 77 + level);
       const sh = shadeAt(x0 + i * cell, z0 + j * cell, INFO, ny, ck, cell, 0.5 + (jit - 0.5) * 0.35, seed);

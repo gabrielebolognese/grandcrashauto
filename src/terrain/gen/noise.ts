@@ -75,6 +75,112 @@ export class Noise2 {
     return 70 * n;
   }
 
+  /** ∂/∂x, ∂/∂y of the last nd() / fbmd() call (analytic). */
+  gx = 0;
+  gy = 0;
+
+  /** Simplex noise in [-1, 1] with its analytic gradient in (this.gx, this.gy). Same value as n(). */
+  nd(x: number, y: number): number {
+    const perm = this.perm;
+    const pm = this.pm12;
+    const s = (x + y) * F2;
+    const i = Math.floor(x + s);
+    const j = Math.floor(y + s);
+    const t = (i + j) * G2;
+    const x0 = x - (i - t);
+    const y0 = y - (j - t);
+    let i1 = 0;
+    let j1 = 1;
+    if (x0 > y0) {
+      i1 = 1;
+      j1 = 0;
+    }
+    const x1 = x0 - i1 + G2;
+    const y1 = y0 - j1 + G2;
+    const x2 = x0 - 1 + 2 * G2;
+    const y2 = y0 - 1 + 2 * G2;
+    const ii = i & 255;
+    const jj = j & 255;
+    let n = 0;
+    let dx = 0;
+    let dy = 0;
+    let t0 = 0.5 - x0 * x0 - y0 * y0;
+    if (t0 > 0) {
+      const g = pm[ii + perm[jj]];
+      const dot = GX[g] * x0 + GY[g] * y0;
+      const t2 = t0 * t0;
+      const t4 = t2 * t2;
+      n += t4 * dot;
+      const k = -8 * t2 * t0 * dot;
+      dx += k * x0 + t4 * GX[g];
+      dy += k * y0 + t4 * GY[g];
+    }
+    let t1 = 0.5 - x1 * x1 - y1 * y1;
+    if (t1 > 0) {
+      const g = pm[ii + i1 + perm[jj + j1]];
+      const dot = GX[g] * x1 + GY[g] * y1;
+      const t2 = t1 * t1;
+      const t4 = t2 * t2;
+      n += t4 * dot;
+      const k = -8 * t2 * t1 * dot;
+      dx += k * x1 + t4 * GX[g];
+      dy += k * y1 + t4 * GY[g];
+    }
+    let t2_ = 0.5 - x2 * x2 - y2 * y2;
+    if (t2_ > 0) {
+      const g = pm[ii + 1 + perm[jj + 1]];
+      const dot = GX[g] * x2 + GY[g] * y2;
+      const t2 = t2_ * t2_;
+      const t4 = t2 * t2;
+      n += t4 * dot;
+      const k = -8 * t2 * t2_ * dot;
+      dx += k * x2 + t4 * GX[g];
+      dy += k * y2 + t4 * GY[g];
+    }
+    this.gx = 70 * dx;
+    this.gy = 70 * dy;
+    return 70 * n;
+  }
+
+  /** fbm() with its analytic gradient (w.r.t. x, y) in (this.gx, this.gy). Same octave layout as fbm(). */
+  fbmd(x: number, y: number, octaves: number, lacunarity = 2.03, gain = 0.5): number {
+    let sum = 0;
+    let amp = 1;
+    let norm = 0;
+    let fx = x;
+    let fy = y;
+    // (fx, fy) = M·(x, y): track M to chain the gradient back to the input coordinates
+    let a = 1;
+    let b = 0;
+    let c = 0;
+    let d = 1;
+    let sx = 0;
+    let sy = 0;
+    for (let o = 0; o < octaves; o++) {
+      const v = this.nd(fx + o * 17.13, fy - o * 9.71);
+      sum += amp * v;
+      sx += amp * (this.gx * a + this.gy * c);
+      sy += amp * (this.gx * b + this.gy * d);
+      norm += amp;
+      amp *= gain;
+      const nx = (fx * 0.8 - fy * 0.6) * lacunarity;
+      const ny = (fx * 0.6 + fy * 0.8) * lacunarity;
+      fx = nx;
+      fy = ny;
+      const a2 = (a * 0.8 - c * 0.6) * lacunarity;
+      const b2 = (b * 0.8 - d * 0.6) * lacunarity;
+      const c2 = (a * 0.6 + c * 0.8) * lacunarity;
+      const d2 = (b * 0.6 + d * 0.8) * lacunarity;
+      a = a2;
+      b = b2;
+      c = c2;
+      d = d2;
+    }
+    this.gx = sx / norm;
+    this.gy = sy / norm;
+    return sum / norm;
+  }
+
   /** Fractal sum, roughly [-1, 1]. Octaves are rotated/offset to hide lattice artefacts. */
   fbm(x: number, y: number, octaves: number, lacunarity = 2.03, gain = 0.5): number {
     let sum = 0;

@@ -1,18 +1,24 @@
 import { CONFIG } from '../../config';
-import { hash2, mix, noiseFor, smin, sstep, type Noise2 } from './noise';
+import { features, newSeaInfo, SHORE_Z, seaSigned } from './geo';
+import { hash2, mix, noiseFor, sstep, type Noise2 } from './noise';
+import { newRiverInfo, riverCarve, riverField } from './river';
 
 /**
  * NATURAL terrain height (before highway corridor carving) in ABSOLUTE coordinates. PURE + worker-safe.
  *
- * Layers: coastline (west + south ocean, procedural wiggle, headland, cove, cliffs, dunes, islets) → continentalness
- * (flat suburbs/farmland near the city and coast, rolling hills, ridged mountains up to ~950 m, valleys, mesas) →
- * the Summit peak → lakes in basins → flat zones blended to the city/airport ground.
+ * Layers: seas (W01 geo.ts: the Halcyon Sea around the old west + south coasts, noise seas anywhere beyond ~9 km;
+ * wiggle, headland, cove, cliffs, dunes, islets) → continentalness (flat suburbs/farmland near the city and coast,
+ * rolling hills, ridged mountains up to ~950 m, valleys, mesas) → the Summit peak → lakes in basins → flat zones
+ * blended to the city/airport ground.
  *
  * `baseHeight(ax, az)` is imported by the highway generator (route planning): keep it fast (~1–2 µs).
  */
 
+// The part-3 coastline + seeded coast features live in geo.ts now; re-exported for existing importers
+// (the highway's terrainSample reads southShoreZ / westShoreX through `import * as TH`).
+export { features, SHORE_Z, southShoreZ, westShoreX, type FeatureSet } from './geo';
+
 // City beach profile (mirrors the world module's city beach so the coast continues seamlessly).
-export const SHORE_Z = 335; // y = 0 water line next to the city
 export const SEA_WALL_Z = 300; // promenade sea wall centre line
 export const SAND_TOP = 0.85;
 const BEACH_START_Z = SEA_WALL_Z + 0.4;
@@ -39,10 +45,14 @@ export interface TerrainInfo {
   dune: number;
   /** 0..1 relief scale (0 next to the city/airport). */
   relief: number;
+  /** W01: distance to the nearest river channel centreline (m), 1e9 when none. */
+  river: number;
+  /** W01: river water level (m), NaN when none. */
+  riverLevel: number;
 }
 
 export function newInfo(): TerrainInfo {
-  return { h: 0, coast: 0, cliff: 0, mtn: 0, flat: 0, city: 0, lake: NaN, lakeR: 9, zone: 0, dune: 0, relief: 0 };
+  return { h: 0, coast: 0, cliff: 0, mtn: 0, flat: 0, city: 0, lake: NaN, lakeR: 9, zone: 0, dune: 0, relief: 0, river: 1e9, riverLevel: NaN };
 }
 
 const SCRATCH = newInfo();
@@ -52,87 +62,15 @@ export function baseHeight(ax: number, az: number, seed = CONFIG.game.seed): num
   return sampleTerrain(ax, az, SCRATCH, seed);
 }
 
-// ─────────────────────────────── features (seeded, analytic) ───────────────────────────────
+// ─────────────────────────────── coast distance ───────────────────────────────
 
-export interface FeatureSet {
-  seed: number;
-  lighthouseX: number;
-  pierX: number;
-  coveX: number;
-  summitX: number;
-  summitZ: number;
-  summitTop: number;
-  /** z of the lighthouse (70 m inland of the headland tip). */
-  lighthouseZ: number;
-}
+const SEA = newSeaInfo();
+const RAW_SEA = newSeaInfo();
+const RIV = newRiverInfo();
 
-let featCache: FeatureSet | null = null;
-export function features(seed = CONFIG.game.seed): FeatureSet {
-  if (featCache && featCache.seed === seed) return featCache;
-  const T = CONFIG.terrain;
-  featCache = {
-    seed,
-    lighthouseX: T.lighthouseX + (hash2(seed, 1, 2, 51) - 0.5) * 500,
-    pierX: T.pierX + (hash2(seed, 3, 4, 52) - 0.5) * 300,
-    coveX: T.coveX,
-    summitX: 4300 + (hash2(seed, 5, 6, 53) - 0.5) * 1800,
-    summitZ: -9400 + (hash2(seed, 7, 8, 54) - 0.5) * 1800,
-    summitTop: 978,
-    lighthouseZ: 0,
-  };
-  featCache.lighthouseZ = southShoreZ(featCache.lighthouseX, seed) - 70;
-  return featCache;
-}
-
-// ─────────────────────────────── coastline ───────────────────────────────
-
-/** z of the south coastline at absolute x (ocean at larger z). */
-export function southShoreZ(ax: number, seed = CONFIG.game.seed): number {
-  const n = noiseFor(seed);
-  const F = features(seed);
-  const T = CONFIG.terrain;
-  const ramp = sstep(T.seaWallEndX, T.seaWallEndX + 1300, ax);
-  let w = 0;
-  if (ramp > 0) {
-    const dp = (ax - F.pierX) / 380;
-    const calm = 1 - 0.75 * Math.exp(-dp * dp);
-    w = ramp * calm * CONFIG.world.coast.wiggle * (0.68 * n.n(ax / 1350, 11.3) + 0.32 * n.n(ax / 430, 37.9));
-    const dl = (ax - F.lighthouseX) / 230;
-    w += 300 * Math.exp(-dl * dl); // the lighthouse headland
-    const dc = (ax - F.coveX) / 520;
-    w -= 200 * Math.exp(-dc * dc); // shallow cove (the Coastal Bridge crosses its mouth)
-  }
-  return SHORE_Z + w;
-}
-
-/** x of the west coastline at absolute z (ocean at smaller x). */
-export function westShoreX(az: number, seed = CONFIG.game.seed): number {
-  const n = noiseFor(seed);
-  const ramp = sstep(-1300, -2700, az);
-  let w = 0;
-  if (ramp > 0) w = ramp * CONFIG.world.coast.wiggle * (0.65 * n.n(az / 1400, 71.1) + 0.35 * n.n(az / 450, 93.3));
-  return CONFIG.world.coast.westX - w;
-}
-
-function cliffSouth(n: Noise2, F: FeatureSet, ax: number): number {
-  const T = CONFIG.terrain;
-  let c = sstep(0.0, 0.42, n.n(ax / 2600, 5.5)) * sstep(T.seaWallEndX + 300, T.seaWallEndX + 1600, ax);
-  const dl = (ax - F.lighthouseX) / 420;
-  c = Math.max(c, Math.exp(-dl * dl));
-  const dp = (ax - F.pierX) / 420;
-  c *= 1 - Math.exp(-dp * dp);
-  return c;
-}
-
-function cliffWest(n: Noise2, az: number): number {
-  return sstep(-0.05, 0.38, n.n(az / 2800, 15.5)) * sstep(-1500, -2900, az);
-}
-
-/** Signed inland distance to the coastline (m, < 0 offshore) — cheap (no relief). */
+/** Signed inland distance to the nearest sea (m, < 0 offshore) — W01 geo.seaSigned(…).c. */
 export function coastDistance(ax: number, az: number, seed = CONFIG.game.seed): number {
-  const dW = ax - westShoreX(az, seed);
-  const dS = southShoreZ(ax, seed) - az;
-  return smin(dW, dS, 260);
+  return seaSigned(ax, az, seed, SEA).c;
 }
 
 /** Metres offshore (0 over land). */
@@ -205,7 +143,8 @@ function isletAt(seed: number, ci: number, cj: number): Islet | null {
   return res;
 }
 
-function isletHeight(n: Noise2, seed: number, ax: number, az: number): number {
+/** Islet heights (max over the 3×3 cells); each islet is a seamount whose skirt meets the seabed `hSea`. */
+function isletHeight(n: Noise2, seed: number, ax: number, az: number, hSea: number): number {
   const cell = CONFIG.terrain.islet.cell;
   const ci = Math.floor(ax / cell);
   const cj = Math.floor(az / cell);
@@ -217,10 +156,17 @@ function isletHeight(n: Noise2, seed: number, ax: number, az: number): number {
       const dx = ax - isl.x;
       const dz = az - isl.z;
       const r2 = (dx * dx + dz * dz) / (isl.R * isl.R);
-      if (r2 >= 1.44) continue;
-      const wob = 1 + 0.28 * n.n(ax / 48 + isl.x * 0.013, az / 48 - isl.z * 0.011);
-      const q = 1 - r2 / 1.44;
-      const s = isl.H * Math.pow(q, 1.6) * wob - 3.5;
+      if (r2 >= 6.76) continue;
+      let s: number;
+      if (r2 < 1.44) {
+        const wob = 1 + 0.28 * n.n(ax / 48 + isl.x * 0.013, az / 48 - isl.z * 0.011);
+        const q = 1 - r2 / 1.44;
+        s = isl.H * Math.pow(q, 1.6) * wob - 3.5;
+      } else {
+        // seamount skirt: from the islet's toe (−3.5 m at 1.2 R) down to the seabed at 2.6 R (W01 deep basins)
+        if (hSea >= -3.5) continue;
+        s = mix(-3.5, hSea, sstep(1.2, 2.6, Math.sqrt(r2)));
+      }
       if (s > best) best = s;
     }
   }
@@ -330,13 +276,13 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
   const W = CONFIG.world;
   const T = CONFIG.terrain;
 
-  // ── coastline ──
-  const dW = ax - westShoreX(az, seed);
-  const dS = southShoreZ(ax, seed) - az;
-  const c = smin(dW, dS, 260);
-  const tSouth = sstep(-150, 150, dW - dS); // 1 → the south coast is the nearer one
-  const cl = mix(cliffWest(n, az), cliffSouth(n, F, ax), tSouth);
-  const zone = (1 - sstep(T.seaWallEndX, T.seaWallEndX + 450, ax)) * sstep(W.coast.westX + 140, W.coast.westX + 420, ax) * tSouth;
+  // ── seas (W01 geo.ts): signed distance to the nearest shore, its cliffiness and kind ──
+  const S = seaSigned(ax, az, seed, RAW_SEA);
+  const c = S.c;
+  const cl = S.cliff;
+  const high = S.high;
+  // the city promenade zone only where the part-3 south coast is the shore (S.old = 1 around the city)
+  const zone = (1 - sstep(T.seaWallEndX, T.seaWallEndX + 450, ax)) * sstep(W.coast.westX + 140, W.coast.westX + 420, ax) * S.tSouth * S.old;
 
   // ── flat zones (city + airport) ──
   const city = rectDist(ax, az, W.cityBounds);
@@ -354,6 +300,8 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
   out.lakeR = 9;
   out.dune = 0;
   out.mtn = 0;
+  out.river = 1e9;
+  out.riverLevel = NaN;
 
   let h: number;
   if (c >= 0) {
@@ -405,7 +353,10 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
     out.dune = duneF;
     const landW = mix(650, 80, cl);
     const t = sstep(mix(25, 0, cl), landW, c);
-    const cliffBoost = cl * (15 + 22 * (0.5 + 0.5 * n.n(ax / 900 + 3.3, az / 900 - 5.1))) * sstep(4, 55, c);
+    let cliffBoost = cl * (15 + 22 * (0.5 + 0.5 * n.n(ax / 900 + 3.3, az / 900 - 5.1))) * sstep(4, 55, c);
+    // high cliff country (far Halcyon rim, some noise-sea shores): sea cliffs up to ~200 m, the plateau behind them
+    // easing back down over a few km inland
+    if (high > 0) cliffBoost *= 1 + 4.5 * high * (1 - sstep(1500, 5000, c));
     h = beach + dunes + (land + cliffBoost) * t;
 
     // the lighthouse headland: a flat grassy top
@@ -413,13 +364,35 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
     const ldz = az - F.lighthouseZ;
     const lr2 = ldx * ldx + ldz * ldz;
     if (lr2 < 90 * 90) h = mix(26, h, sstep(32, 80, Math.sqrt(lr2)));
+
+    // W01 rivers: along the valley floors, carved after the land/sea shaping (gorges through mountains, deltas)
+    riverField(n, ax, az, wx, wz, c, flat, hillAmp, relief, S.old, RIV);
+    if (RIV.d < 1e9) {
+      h = riverCarve(h, RIV);
+      out.river = RIV.d;
+      if (RIV.weight > 0.35) out.riverLevel = RIV.level;
+    }
   } else {
+    // W01 basin profile: beach shelf, slope, then deep enough for ships (≥ 35 m 1.5 km out, ~120 m at the centre)
     const d = -c;
     const steep = 1 + cl * 1.3;
-    h = -(1.4 * sstep(0, 40, d) + 7 * sstep(15, 320, d * steep) + 24 * sstep(150, 1700, d)) - cl * 9 * sstep(0, 35, d);
+    const B = T.geo.basin;
+    h = -(B[0] * sstep(0, 40, d) + B[1] * sstep(15, 320, d * steep) + B[2] * sstep(150, 1500, d) + B[3] * sstep(1500, 8000, d)) - cl * (9 + 26 * high) * sstep(0, 35, d);
     if (d > 60) {
-      const isl = isletHeight(n, seed, ax, az);
+      const isl = isletHeight(n, seed, ax, az, h);
       if (isl > h) h = isl;
+    }
+    // a river mouth keeps its channel a little way out into the sea
+    if (d < CONFIG.terrain.river.mouthOffshore) {
+      const rwx = ax + 480 * n.fbm(ax / 2700 + 3.1, az / 2700 - 1.7, 2);
+      const rwz = az + 480 * n.fbm(ax / 2700 - 7.3, az / 2700 + 4.9, 2);
+      const cont = n.fbm(ax / 11000 + 13.7, az / 11000 - 4.1, 3);
+      const hillAmp = (9 + 78 * sstep(300, 4200, cont * 1400)) * relief;
+      riverField(n, ax, az, rwx, rwz, c, flat, hillAmp, relief, S.old, RIV);
+      if (RIV.d < 1e9) {
+        h = riverCarve(h, RIV);
+        out.river = RIV.d;
+      }
     }
   }
 
@@ -452,13 +425,15 @@ export function sampleTerrain(ax: number, az: number, out: TerrainInfo, seed = C
         const L = near[k];
         const dx = ax - L.x;
         const dz = az - L.z;
-        const lim = (L.R + L.W) * 1.25 + 30;
+        // cull radius ≥ the bowl's reach at the largest wobble (1.2): (outer + 0.4) · 1.2 R
+        const lim = 1.7 * L.R + 1.25 * L.W + 30;
         if (dx * dx + dz * dz > lim * lim) continue;
         const re = Math.sqrt(dx * dx + dz * dz) / (L.R * lakeWobble(n, L, ax, az));
         const outer = 1 + L.W / L.R;
         if (re >= outer + 0.4) continue;
-        // bowl + gentle banks (only lowers)
-        const bowl = re < 1 ? L.level - 0.45 - L.depth * (1 - re * re) : L.level - 0.45 + (re - 1) * L.R * 0.12;
+        // bowl + gentle banks (only lowers), faded back into the terrain beyond the banks (no step on hillsides)
+        let bowl = re < 1 ? L.level - 0.45 - L.depth * (1 - re * re) : L.level - 0.45 + (re - 1) * L.R * 0.12;
+        if (re > outer) bowl = mix(bowl, h, sstep(outer, outer + 0.4, re));
         if (bowl < h) h = bowl;
         // closed rim (only raises): the water plane never floats over lower ground
         if (re >= 1 && re < outer) {

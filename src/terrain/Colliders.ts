@@ -234,6 +234,18 @@ export class ColliderChunks {
     return CODES;
   }
 
+  /** Remove every heightfield collider (sample data stays cached); update() rebuilds the wanted ones. */
+  clearColliders(): void {
+    for (const r of this.recs.values()) {
+      if (!r.collider) continue;
+      this.physics.removeCollider(r.collider);
+      r.collider = null;
+      this.colliderCount--;
+      this.stats.removed++;
+    }
+    this.stats.colliders = this.colliderCount;
+  }
+
   dispose(): void {
     for (const r of this.recs.values()) if (r.collider) this.physics.removeCollider(r.collider);
     this.recs.clear();

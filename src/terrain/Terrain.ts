@@ -10,6 +10,7 @@ import { BIOME, BIOME_NAMES, shadeAt, SURF_NAMES } from './gen/biome';
 import { CorridorSet } from './gen/carve';
 import type { ChunkData } from './gen/chunk';
 import { cityBeach, coastDistance, lakeLevelAt, newInfo, oceanDistanceAbs, rectDist, sampleTerrain, SEA_WALL_Z, SHORE_Z } from './gen/height';
+import { GEO_STATS, halcyonSea, seaSigned, shoreToward } from './gen/geo';
 import type { RingMesh } from './gen/ring';
 import type { ScatterData } from './gen/scatterTypes';
 import { buildChunk } from './gen/chunk';
@@ -39,6 +40,7 @@ export class Terrain implements ITerrain {
   private features!: Features;
   private mats: THREE.Material[] = [];
   private ready = false;
+  private suspended = false;
   private focus = new THREE.Vector3();
   private hasFocus = false;
   private viewDist = 2200;
@@ -85,6 +87,7 @@ export class Terrain implements ITerrain {
     this.ring = new MountainRing(terrainMat, this.pool);
     this.features = new Features(ctx.physics, solid, water);
     this.features.build(ctx.origin.offset.x, ctx.origin.offset.z);
+    this.addHalcyonShore();
 
     const scene = ctx.engine.scene;
     scene.add(this.tiles.mesh, this.ring.mesh, this.scatter.group, this.features.group);
@@ -130,8 +133,56 @@ export class Terrain implements ITerrain {
     this.hasFocus = true;
   }
 
+  /**
+   * G07 flat worlds: pause streaming, hide tiles / ring / scatter / features, remove the heightfield colliders.
+   * Resuming rebuilds everything around the focus (sample caches stay warm).
+   */
+  setSuspended(on: boolean): void {
+    if (!this.ready || on === this.suspended) return;
+    this.suspended = on;
+    this.tiles.mesh.visible = !on;
+    this.ring.mesh.visible = !on;
+    this.scatter.group.visible = !on;
+    this.features.setEnabled(!on);
+    if (on) this.colliders.clearColliders();
+  }
+
+  get isSuspended(): boolean {
+    return this.suspended;
+  }
+
+  /**
+   * W01: "Halcyon Sea Shore" — the far (south) shore of the home sea, on the tallest cliff top found along it,
+   * facing back across the water toward the city.
+   */
+  private addHalcyonShore(): void {
+    const H = halcyonSea();
+    let best: { x: number; z: number; yaw: number; h: number } | null = null;
+    for (let x = -4000; x <= 10000; x += 1000) {
+      if (seaSigned(x, H.cz).c > -300) continue; // start in open water
+      const sh = shoreToward(x, H.cz, x, H.cz + 40000);
+      if (sh.z <= H.cz) continue;
+      // a little inland of the lip, on the plateau
+      const ix = sh.x - Math.sin(sh.yaw) * 40;
+      const iz = sh.z - Math.cos(sh.yaw) * 40;
+      const h = sampleTerrain(ix, iz, this.info);
+      if (this.info.coast < 10) continue;
+      if (!best || h > best.h) best = { x: ix, z: iz, yaw: sh.yaw, h };
+    }
+    if (!best) return;
+    const off = this.ctx.origin.offset;
+    this.features.pois.push({
+      id: 'halcyon-shore',
+      name: 'Halcyon Sea Shore',
+      icon: '🌊',
+      ax: best.x,
+      az: best.z,
+      pose: { position: { x: best.x - off.x, y: best.h + 0.6, z: best.z - off.z }, yaw: best.yaw },
+    });
+  }
+
   update(dt: number): void {
-    if (!this.ready) return;
+    if (!this.ready || this.suspended) return;
     this.scatter.updateFallen(dt);
     const t0 = performance.now();
     this.step(dt, this.ctx.engine.camera, CONFIG.terrain.uploadBudgetMs);
@@ -309,6 +360,13 @@ export class Terrain implements ITerrain {
     return oceanDistanceAbs(x + off.x, z + off.z);
   }
 
+  /** W01: signed distance to the nearest sea at a LOCAL point (> 0 land, < 0 offshore) + its cliffiness. */
+  seaDistance(x: number, z: number): { c: number; cliff: number; noise: boolean } {
+    const off = this.ctx.origin.offset;
+    const S = seaSigned(x + off.x, z + off.z);
+    return { c: S.c, cliff: S.cliff, noise: S.which === 1 };
+  }
+
   isReady(x: number, z: number, radius: number): boolean {
     if (!this.ready) return false;
     const off = this.ctx.origin.offset;
@@ -367,6 +425,8 @@ export class Terrain implements ITerrain {
       updateMsMax: +this.uploadMsMax.toFixed(2),
       profMax: Object.fromEntries(Object.entries(this.prof).map(([k, v]) => [k, +v.toFixed(2)])),
       fogFar: Math.round(GLOBAL_UNIFORMS.uFogFar.value),
+      geo: { ...GEO_STATS },
+      suspended: this.suspended,
       far: Math.round(this.ctx.engine.camera.far),
     };
   }
