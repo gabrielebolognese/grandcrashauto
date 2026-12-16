@@ -9,6 +9,7 @@ import { DeckCrew } from './Crew';
 import { DeckSound } from './DeckSound';
 import { warmMaterials } from '../../../core/warm';
 import type { PlaneSystem, CatapultPose } from '../../../plane/PlaneSystem';
+import type { AutopilotFn } from '../../../plane/types';
 import type { PlaneFactory } from '../../../plane/models/PlaneFactory';
 import { JET_TYPES, type JetTypeId } from '../../../plane/types';
 import type { SkyPlane } from '../../../missiles/AirTraffic';
@@ -58,6 +59,8 @@ const _c = new THREE.Color();
 const _rt: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
 const _z: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
 const Y = new THREE.Vector3(0, 1, 0);
+const Z1 = new THREE.Vector3(0, 0, 1);
+const _s2 = new THREE.Vector3(1, 1, 1);
 
 export const jetOfSlot = (i: number): JetTypeId => JET_TYPES[i % 3];
 
@@ -141,6 +144,29 @@ interface Wing {
   wp: number;
 }
 
+/** SH05 · your jet on the deck after a trap / rollout (design-space pose; the wire decelerates it to a stop). */
+interface Trap {
+  deck: Deck;
+  type: JetTypeId;
+  x: number;
+  z: number;
+  /** travel direction (design / root frame, unit, horizontal) */
+  dx: number;
+  dz: number;
+  yaw: number;
+  pitch: number;
+  /** jet origin height over the deck */
+  h: number;
+  /** relative speed along (dx, dz), deceleration */
+  v: number;
+  a: number;
+  /** 1..4 = the wire caught, 0 = a rollout without a wire */
+  wire: number;
+  t: number;
+  stopT: number;
+  launch: Launch | null;
+}
+
 /** vee slots (right, up, back) for wingmen 1..5 */
 const VEE: [number, number, number][] = [[-22, 0, 18], [22, 0, 18], [-44, 2, 36], [44, 2, 36], [-66, 4, 54]];
 
@@ -169,6 +195,19 @@ export class CarrierDecks {
   private jetBox: { h: THREE.Vector3; c: THREE.Vector3 }[] = [];
   private headMesh: THREE.InstancedMesh | null = null;
   private crew: DeckCrew;
+  /** SH05 arrestor: your trapped jet, the crossing memory, the engaged wire's cable (2 segments), slow-mo timer */
+  private trap: Trap | null = null;
+  private prevS = NaN;
+  private prevDeck: Deck | null = null;
+  private cableMesh: THREE.InstancedMesh | null = null;
+  private trapSlow = 0;
+  /** cook-off breakups: count in the current 20 s window, its start, re-entrancy flag (planeExplosion inside) */
+  private realCooks = 0;
+  private realCookT = -99;
+  private inCook = false;
+  private hookAuto = false;
+  private lsoFn: AutopilotFn | null = null;
+  lastTrap: { wire: number; speed: number; runout: number; seconds: number; grade: string } | null = null;
 
   constructor(private ctx: GameContext, private sys: ShipsSystem) {
     this.snd = new DeckSound(ctx);
@@ -252,8 +291,21 @@ export class CarrierDecks {
     head.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     ctx.engine.scene.add(head);
     this.headMesh = head;
+    const cg = new THREE.BoxGeometry(1, 1, 1);
+    cg.translate(0, 0, 0.5);
+    const cm = sharedStandard({ color: 0x2c2f34, roughness: 0.4, metalness: 0.7 });
+    const cable = new THREE.InstancedMesh(cg, cm, 2);
+    cable.name = 'ships:arrestor-cable';
+    cable.count = 0;
+    cable.visible = false;
+    cable.frustumCulled = false;
+    cable.userData.noOriginShift = true;
+    cable.userData.owner = 'ships';
+    cable.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    ctx.engine.scene.add(cable);
+    this.cableMesh = cable;
     try {
-      warmMaterials(ctx, [{ material: pm, instanced: true, geometry: pg }, { material: hm, instanced: true, geometry: hg }]);
+      warmMaterials(ctx, [{ material: pm, instanced: true, geometry: pg }, { material: hm, instanced: true, geometry: hg }, { material: cm, instanced: true, geometry: cg }]);
     } catch {
       /* best effort */
     }
@@ -864,11 +916,303 @@ export class CarrierDecks {
     return `carrier strike: the vee is on its way to ${name} (${Math.round(len2(x - r.rail!.curP.x, z - r.rail!.curP.z))} m)`;
   }
 
+  // ─────────────────────────────── SH05 arrestor landing ───────────────────────────────
+
+  /**
+   * Your jet over a Dominion deck: the hook drops by itself on the approach (≤ 2 km astern, ≤ 400 m above the deck);
+   * crossing one of the 4 wires low (wheels within ~2.5 m of the deck, on the angled deck, 15–120 m/s relative) = TRAP:
+   * the jet rides the deck (PlaneSystem.rideFrom) and the wire stops it over ~95 m (≈ 3 g). Touching down anywhere
+   * else on the deck slower than 45 m/s relative = a braked rollout. Stopped: full throttle → taxi to a free catapult.
+   */
+  private trapCheck(): void {
+    const ps = this.planes;
+    if (this.trap || !ps.active || ps.onCatapult || ps.crashed || this.ctx.game.mode !== 'plane') {
+      this.prevS = NaN;
+      return;
+    }
+    const st = ps.state;
+    const type = st.type as JetTypeId | null;
+    if (!type || !JET_TYPES.includes(type)) return;
+    const pos = st.position;
+    let near: Deck | null = null;
+    for (const d of this.decks.values()) {
+      const rail = d.rec.rail;
+      if (!rail || d.rec.dead || rail.piece) continue;
+      if (pos.distanceToSquared(rail.curP) < 2200 * 2200) {
+        near = d;
+        break;
+      }
+    }
+    if (!near) {
+      if (this.hookAuto) {
+        ps.setHook(false);
+        this.hookAuto = false;
+      }
+      this.prevS = NaN;
+      return;
+    }
+    const d = near;
+    const rail = d.rec.rail!;
+    const com = rail.tpl.com;
+    rail.frame(pos, _u);
+    const x = _u.x + com.x;
+    const z = _u.z + com.z;
+    const h = _u.y - (DOMINION.deckY - com.y);
+    // the hook comes down on the approach (god mode: nothing to remember)
+    if (!this.hookAuto && (st.hook ?? 0) < 0.5 && h < 400 && h > -5) {
+      ps.setHook(true);
+      this.hookAuto = true;
+    }
+    _q.copy(rail.curQ).invert();
+    _v.copy(st.velocity).sub(rail.vel).applyQuaternion(_q);
+    const A = DOMINION.angle;
+    const SA = Math.sin(A);
+    const CA = Math.cos(A);
+    const ax = DOMINION.axis;
+    const sAx = (x - ax.x) * SA + (z - ax.z) * CA;
+    const off = (x - ax.x) * CA - (z - ax.z) * SA;
+    const vAx = _v.x * SA + _v.z * CA;
+    const t = JET_TYPES.indexOf(type);
+    const rest = this.restH[t] + 0.12;
+    const prev = this.prevDeck === d ? this.prevS : NaN;
+    this.prevS = sAx;
+    this.prevDeck = d;
+    const low = h < rest + 2.6 && h > rest - 3 && _v.y < 3;
+    if (low && Math.abs(off) < 18 && vAx > 15 && vAx < 120 && prev === prev) {
+      for (let k = 0; k < DOMINION.wires.length; k++) {
+        const ws = 52 + k * 12;
+        if (prev < ws && sAx >= ws) {
+          this.engage(d, type, x, z, h, k + 1);
+          return;
+        }
+      }
+    }
+    // a rollout anywhere on the deck: wheels on it, slow relative to the ship
+    const vh = Math.sqrt(_v.x * _v.x + _v.z * _v.z);
+    if (h < rest + 1.2 && h > rest - 2 && vh < 45 && Math.abs(x) < 44 && Math.abs(z) < 205 && (st.onGround || h < rest + 0.6)) this.engage(d, type, x, z, h, 0);
+  }
+
+  private engage(d: Deck, type: JetTypeId, x: number, z: number, h: number, wire: number): void {
+    const ctx = this.ctx;
+    const rail = d.rec.rail!;
+    const vh = Math.sqrt(_v.x * _v.x + _v.z * _v.z);
+    const dx = vh > 1 ? _v.x / vh : Math.sin(DOMINION.angle);
+    const dz = vh > 1 ? _v.z / vh : Math.cos(DOMINION.angle);
+    // the wire: the jet stops ~95 m past it whatever its speed (≈ v² / 190); a rollout brakes at 6 m/s²
+    const runout = wire ? 95 - (wire - 1) * 4 : 0;
+    const a = wire ? Math.max(8, (vh * vh) / (2 * runout)) : 6;
+    // nose along the travel, the landing attitude easing onto the deck
+    const T: Trap = { deck: d, type, x, z, dx, dz, yaw: Math.atan2(dx, dz), pitch: wire ? 0.12 : 0.04, h, v: vh, a, wire, t: 0, stopT: 0, launch: null };
+    const ok = this.planes.rideFrom((dt, out) => this.trapFollow(T, dt, out));
+    if (!ok) return;
+    this.trap = T;
+    this.prevS = NaN;
+    if (this.lsoFn && this.planes.autopilot === this.lsoFn) this.planes.autopilot = null;
+    this.lsoFn = null;
+    const at = this.worldOf(d.rec, x, z, 0.3, new THREE.Vector3());
+    if (wire) {
+      const grade = wire === 3 ? 'OK 3-WIRE · perfect' : wire === 2 || wire === 4 ? `${wire}-WIRE · good` : '1-WIRE · a bit short';
+      this.lastTrap = { wire, speed: Math.round(vh), runout, seconds: Math.round((vh / a) * 10) / 10, grade };
+      ctx.events.emit('toast', { text: `🪝 TRAPPED · ${grade} (${Math.round(vh * 3.6)} km/h → 0)`, ms: 3200 });
+      ctx.game.holdTimeScale('carrier.trap', 0.35);
+      this.trapSlow = 0.75;
+      ctx.cameraRig.shake(0.55, 0.7);
+      this.snd.trap(at, Math.min(1, vh / 80));
+      _w.set(0, 1, 0);
+      ctx.fx.sparks(at, _w, 1);
+      ctx.events.emit('carrierTrap', { position: at, wire, speed: vh });
+      this.crew.onLaunch(d.rec, x, z);
+      console.info(`[SH05] trap: ${type} caught wire ${wire} at ${vh.toFixed(1)} m/s relative, stops in ${(vh / a).toFixed(1)} s`);
+    } else {
+      ctx.events.emit('toast', { text: '🛬 On the deck: braking (full throttle later = taxi to a catapult)', ms: 2600 });
+      this.snd.hookup(at);
+    }
+    ctx.fx.dust(at, 0.8, 0xdddddd);
+  }
+
+  /** The trapped jet's pose each fixed step (LOCAL); later the taxi / catapult of a relaunch. */
+  private trapFollow(T: Trap, dt: number, out: CatapultPose): boolean {
+    if (T.launch) return this.follow(T.launch, dt, out);
+    const r = T.deck.rec;
+    const rail = r.rail;
+    if (!rail || r.dead) {
+      out.vel.set(0, 0, 0);
+      return false;
+    }
+    T.t += dt;
+    T.v = Math.max(0, T.v - T.a * dt);
+    T.x += T.dx * T.v * dt;
+    T.z += T.dz * T.v * dt;
+    const rest = this.restH[JET_TYPES.indexOf(T.type)] + 0.12;
+    const k = 1 - Math.exp(-dt / 0.12);
+    T.h += (rest - T.h) * k;
+    T.pitch += (0 - T.pitch) * (1 - Math.exp(-dt / 0.35));
+    let dy = Math.atan2(T.dx, T.dz) - T.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    T.yaw += dy * (1 - Math.exp(-dt / 0.4));
+    this.rootPt(r, T.x, T.z, T.h, _w);
+    rail.toWorld(_w, out.pos);
+    out.yaw = r.yaw + T.yaw;
+    out.pitch = T.pitch;
+    _w.set(T.dx * T.v, 0, T.dz * T.v).applyQuaternion(rail.curQ);
+    out.vel.copy(rail.vel).add(_w);
+    // ran off the deck (a rollout too fast): it goes over the edge with its speed
+    if (Math.abs(T.x) > 47 || Math.abs(T.z) > 209) return false;
+    if (T.v > 0) return true;
+    T.stopT += dt;
+    // stopped: full throttle → taxi to the nearest free catapult and launch again
+    if (T.stopT > 1.2 && (this.planes.throttleCmd ?? 0) >= 0.97) {
+      let cat = -1;
+      let bd = Infinity;
+      DOMINION.catapults.forEach((c, i) => {
+        if (T.deck.busy[i]) return;
+        const dd = (c.x - T.x) ** 2 + (c.z - T.z) ** 2;
+        if (dd < bd) {
+          bd = dd;
+          cat = i;
+        }
+      });
+      if (cat >= 0) {
+        const L: Launch = {
+          deck: T.deck, slot: -1, cat, type: T.type, phase: 'taxi', t: 0, auto: Infinity, player: true, skyId: -1,
+          x0: T.x, z0: T.z, yaw0: T.yaw, goAt: -1, steamT: 0, slotI: -1, dead: false, dive: null, spd: 0, boom: null,
+        };
+        T.deck.busy[cat] = L;
+        this.launches.push(L);
+        T.launch = L;
+        this.ctx.events.emit('toast', { text: `🛫 Taxiing to catapult ${cat + 1}…`, ms: 2200 });
+      }
+    }
+    return true;
+  }
+
+  /**
+   * `carrier approach|land [jet]`: you in a jet 2.2 km astern on the angled deck's centreline, 150 m above the deck,
+   * 68 m/s relative to the ship. `auto` = the LSO autopilot flies the 4° glide path down to a wire (any stick input
+   * hands it back to you).
+   */
+  approach(r: ShipRec, type: JetTypeId, auto: boolean): string {
+    const ctx = this.ctx;
+    const ps = this.planes;
+    const rail = r.rail;
+    if (!rail) return 'error: the carrier is too far (get within 2 km)';
+    if (typeof ps.spawnAir !== 'function') return 'error: no plane system';
+    if (ctx.game.mode !== 'plane') {
+      const cm = ctx.control as unknown as { becomeNow?: (id: string) => string };
+      const rep = cm.becomeNow?.(`plane.${type}`) ?? 'error: cannot become a jet';
+      if (rep.startsWith('error')) return rep;
+    }
+    const A = DOMINION.angle;
+    const ax = DOMINION.axis;
+    const SA = Math.sin(A);
+    const CA = Math.cos(A);
+    const back = 2200;
+    // the touchdown point and the axis direction (LOCAL)
+    this.worldOf(r, ax.x + SA * 80, ax.z + CA * 80, 0, _u);
+    _w.set(SA, 0, CA).applyQuaternion(rail.curQ).setY(0).normalize();
+    const deckY = _u.y;
+    const x = _u.x - _w.x * back;
+    const z = _u.z - _w.z * back;
+    _v.copy(rail.vel).setY(0).addScaledVector(_w, 68);
+    const sp = _v.length();
+    _v.multiplyScalar(1 / Math.max(1, sp));
+    const g = Math.max(CONFIG.world.waterLevel, ctx.world.groundHeightAt(x, z));
+    ps.spawnAir(type, x, z, Math.max(30, deckY + back * 0.07 - g), _v.x, _v.z, sp);
+    ps.setHook(true);
+    this.hookAuto = true;
+    if (auto) this.lso(r);
+    ctx.events.emit('toast', { text: auto ? '🛬 Carrier approach: the autopilot flies the ball down to a wire (stick = take over)' : '🛬 On final for the Dominion: hook down, fly the meatball down onto the wires', ms: 3600 });
+    return `${type} on final, ${back} m astern of the ${r.info.name}, ${Math.round(back * 0.07)} m above her deck, 68 m/s relative${auto ? ': LSO autopilot on' : ''}`;
+  }
+
+  /** The LSO autopilot: centreline by lateral velocity, the glide path by flight-path angle, 68 m/s relative. */
+  private lso(r: ShipRec): void {
+    const ps = this.planes;
+    if (ps.autopilot) return;
+    const SA = Math.sin(DOMINION.angle);
+    const CA = Math.cos(DOMINION.angle);
+    const ax = DOMINION.axis;
+    const pos = new THREE.Vector3();
+    const rel = new THREE.Vector3();
+    const qi = new THREE.Quaternion();
+    let grace = 0.6;
+    const fn: AutopilotFn = (dt, p, v, out) => {
+      const rail = r.rail;
+      const st = ps.state;
+      const type = st.type as JetTypeId | null;
+      grace -= dt;
+      if (!rail || r.dead || this.trap || !type || !JET_TYPES.includes(type) || (grace < 0 && ps.pilotInput > 0.3)) {
+        if (ps.autopilot === fn) ps.autopilot = null;
+        if (!this.trap && rail && ps.pilotInput > 0.3) this.ctx.events.emit('toast', { text: '🛬 You have control', ms: 1400 });
+        return false;
+      }
+      const com = rail.tpl.com;
+      rail.frame(pos.set(p.x, p.y, p.z), rel);
+      const x = rel.x + com.x;
+      const z = rel.z + com.z;
+      const h = rel.y - (DOMINION.deckY - com.y);
+      qi.copy(rail.curQ).invert();
+      rel.set(v.x - rail.vel.x, v.y - rail.vel.y, v.z - rail.vel.z).applyQuaternion(qi);
+      const s = (x - ax.x) * SA + (z - ax.z) * CA;
+      const off = (x - ax.x) * CA - (z - ax.z) * SA;
+      const vAx = rel.x * SA + rel.z * CA;
+      const vOff = rel.x * CA - rel.z * SA;
+      const rest = this.restH[JET_TYPES.indexOf(type)] + 0.12;
+      const hT = rest + 0.5 + Math.max(0, 96 - s) * 0.07;
+      const vyDes = Math.max(-12, Math.min(4, -Math.max(20, vAx) * 0.07 + 0.9 * (hT - h)));
+      const vh = Math.sqrt(v.x * v.x + v.z * v.z);
+      out.gamma = Math.atan2(vyDes + rail.vel.y, Math.max(20, vh));
+      const vOffDes = Math.max(-9, Math.min(9, -0.22 * off));
+      // + bank = right wing down = toward −x (starboard) in the ship frame
+      out.bank = Math.max(-0.45, Math.min(0.45, -0.05 * (vOffDes - vOff)));
+      out.speed = Math.max(40, vh - (vAx - 68));
+      out.brake = vAx > 76 ? Math.min(1, (vAx - 76) / 12) : 0;
+      return true;
+    };
+    ps.autopilot = fn;
+    this.lsoFn = fn;
+  }
+
+  /** The engaged wire: two cable segments from the deck-edge sheaves to the hook while it pays out. */
+  private renderCable(): void {
+    const m = this.cableMesh;
+    if (!m) return;
+    const T = this.trap;
+    const rail = T?.deck.rec.rail ?? null;
+    if (!T || !T.wire || !rail || T.launch || T.stopT > 1.5) {
+      if (m.visible) {
+        m.visible = false;
+        m.count = 0;
+      }
+      return;
+    }
+    const w = DOMINION.wires[T.wire - 1];
+    const SA = Math.sin(DOMINION.angle);
+    const CA = Math.cos(DOMINION.angle);
+    // the hook ~ 7 m behind the jet's origin, at the deck
+    const hx = T.x - T.dx * 7;
+    const hz = T.z - T.dz * 7;
+    this.worldOf(T.deck.rec, hx, hz, 0.25, _u);
+    for (let i = 0; i < 2; i++) {
+      const sgn = i ? 1 : -1;
+      this.worldOf(T.deck.rec, w.x + CA * w.half * sgn, w.z - SA * w.half * sgn, 0.2, _v);
+      _w.subVectors(_u, _v);
+      const len = _w.length();
+      _q.setFromUnitVectors(Z1, _w.multiplyScalar(1 / Math.max(0.01, len)));
+      _l.compose(_v, _q, _s2.set(0.09, 0.09, len));
+      m.setMatrixAt(i, _l);
+    }
+    m.count = 2;
+    m.visible = true;
+    m.instanceMatrix.needsUpdate = true;
+  }
+
   // ─────────────────────────────── cook-off ───────────────────────────────
 
   private onBlast(pos: THREE.Vector3, radius: number, source: string): void {
     if (!this.ready) return;
-    const cook = source === 'carrier.cookoff';
+    // a cook-off's own breakup fireball keeps the 1–3 s chain rhythm
+    const cook = source === 'carrier.cookoff' || this.inCook;
     for (const d of this.decks.values()) {
       const r = d.rec;
       const rail = r.rail;
@@ -888,6 +1232,54 @@ export class CarrierDecks {
         d.burnAt[i] = this.clock + (cook ? 1 + Math.random() * 2 : 0.15 + Math.random() * 0.4);
       }
     }
+  }
+
+  /**
+   * A cooking-off jet as a real airframe: adopted into the sky (P04) at its deck pose with the deck's velocity + a
+   * kick, marked hit and blown apart (breakup.explodeTotal: torn wings / tail / burning fuselage pieces that land on
+   * the deck or go over the side). Budget: 3 per 20 s (phones 1), within 900 m of the camera; the rest stay charred
+   * instances.
+   */
+  private breakupJet(d: Deck, i: number, at: THREE.Vector3): boolean {
+    const sky = this.ctx.skyTraffic;
+    const rail = d.rec.rail;
+    if (!sky || !rail) return false;
+    if (this.clock - this.realCookT > 20) {
+      this.realCookT = this.clock;
+      this.realCooks = 0;
+    }
+    if (this.realCooks >= (this.ctx.quality.isMobile ? 1 : 3)) return false;
+    if (at.distanceTo(this.ctx.engine.camera.position) > 900) return false;
+    const s = DOMINION.park[i];
+    const t = i % 3;
+    this.rootPt(d.rec, s.x + d.slide[i], s.z, this.restH[t] + 0.4, _w);
+    const pos = rail.toWorld(_w, new THREE.Vector3());
+    _q2.setFromAxisAngle(Y, s.yaw);
+    const quat = rail.curQ.clone().multiply(_q2);
+    const vel = rail.vel.clone().add(_v.set((Math.random() - 0.5) * 6, 9 + Math.random() * 5, (Math.random() - 0.5) * 6));
+    let id = -1;
+    try {
+      id = sky.adopt({ type: jetOfSlot(i), pos, quat, vel, pilotless: true });
+    } catch {
+      id = -1;
+    }
+    if (id < 0) return false;
+    const p = sky.byId(id);
+    if (!p) {
+      sky.remove(id);
+      return false;
+    }
+    this.realCooks++;
+    this.inCook = true;
+    try {
+      sky.markHit(p);
+      this.ctx.breakup.explodeTotal(p.tracked);
+    } catch (err) {
+      console.warn('[SH04] cook-off breakup failed', err);
+    } finally {
+      this.inCook = false;
+    }
+    return true;
   }
 
   /** `carrier cookoff`: light the jet nearest the island. */
@@ -913,6 +1305,8 @@ export class CarrierDecks {
     const s = DOMINION.park[i];
     this.rootPt(r, s.x + d.slide[i], s.z, 1.5, _w);
     const at = rail.toWorld(_w, new THREE.Vector3());
+    // the nearest few come apart for real (sky-plane breakup: wings, tail, burning pieces tumbling over the deck)
+    if (this.breakupJet(d, i, at)) d.status[i] = GONE;
     this.ctx.fx.blast?.({ position: at, velocity: rail.vel, tier: 'medium', radius: 16, fireball: 9, impulse: 18, source: 'carrier.cookoff' });
     this.ctx.fx.debrisBurst?.({ position: at, velocity: _v.copy(rail.vel).setY(14), count: 16, size: 0.8, kind: 'metal' });
     this.ctx.events.emit('cookOff', { position: at });
@@ -980,6 +1374,12 @@ export class CarrierDecks {
       }
     }
     if (this.wing && this.wing.launches.length && this.wing.launches.every((l) => l.dead)) this.wing = null;
+    if (this.trap && !this.planes.onCatapult) this.trap = null;
+    this.trapCheck();
+    if (this.trapSlow > 0) {
+      this.trapSlow -= ctx.engine.realDt;
+      if (this.trapSlow <= 0) ctx.game.holdTimeScale('carrier.trap', null);
+    }
     // cook-offs, sliding, the deflectors
     for (const d of this.decks.values()) {
       for (let i = 0; i < N_PARK; i++) if (d.burnAt[i] <= this.clock) this.cookOff(d, i);
@@ -1229,6 +1629,7 @@ export class CarrierDecks {
   }
 
   private render(): void {
+    this.renderCable();
     const meshes = this.meshes;
     if (!meshes.length) return;
     const n = [0, 0, 0];
@@ -1350,7 +1751,7 @@ export class CarrierDecks {
     });
     const W = this.wing;
     return {
-      decks, counts: { ...this.counts }, lastLaunch: this.lastLaunch, queued: this.queue.length,
+      decks, counts: { ...this.counts }, lastLaunch: this.lastLaunch, lastTrap: this.lastTrap, trapped: this.trap ? { wire: this.trap.wire, v: Math.round(this.trap.v), taxiing: !!this.trap.launch } : null, queued: this.queue.length,
       wing: W ? { mode: W.mode, jets: W.launches.filter((l) => !l.dead).length, airborne: W.launches.filter((l) => !l.dead && l.phase === 'air').length, formed: W.formedAt >= 0, target: W.targetName } : null,
     };
   }
@@ -1376,6 +1777,13 @@ export class CarrierDecks {
       this.headMesh.dispose();
     }
     this.headMesh = null;
+    if (this.cableMesh) {
+      this.cableMesh.removeFromParent();
+      this.cableMesh.geometry.dispose();
+      this.cableMesh.dispose();
+    }
+    this.cableMesh = null;
+    if (this.trapSlow > 0) this.ctx.game.holdTimeScale('carrier.trap', null);
     this.crew.dispose();
   }
 }

@@ -7,6 +7,10 @@ declare module '../../../core/events' {
     carrierLaunch: { position: THREE.Vector3; type: string };
     /** A parked jet on a carrier deck cooked off (LOCAL point). */
     cookOff: { position: THREE.Vector3 };
+    /** SH05: your jet caught an arresting wire (LOCAL point, wire 1..4, relative speed m/s). */
+    carrierTrap: { position: THREE.Vector3; wire: number; speed: number };
+    /** SH04-b: a Driftcity tower toppled (LOCAL base point, height m, tower index). */
+    driftTower: { position: THREE.Vector3; height: number; tower: number };
   }
 }
 

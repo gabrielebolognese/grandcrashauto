@@ -2015,6 +2015,20 @@ export class PlaneSystem implements IPlaneSystem {
     return true;
   }
 
+  /**
+   * SH05 · arrestor trap / deck rollout: the plane you fly (in the air or rolling) rides a carrier deck from now on —
+   * kinematic, `follow(dt, out)` every fixed step (the arresting wire pulls it to a stop, then it may taxi on to a
+   * catapult through the same follow); false from follow lets it go as a dynamic body with out.vel. False when there
+   * is no live intact flight or it already rides something.
+   */
+  rideFrom(follow: CatapultFollow): boolean {
+    const b = this.body;
+    if (!this.active || !b || this.crashed || this.catapult || this.busy) return false;
+    b.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    this.catapult = follow;
+    return true;
+  }
+
   /** The jet you fly is on a carrier deck / catapult (SH04). */
   get onCatapult(): boolean {
     return !!this.catapult;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 632 · 2026-12-17
+Endpoint version: 633 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6326,15 +6326,31 @@ seed): `fstate mega` / `gca.json().features.mega` gives where they are; Teleport
   wreck left on deck) and lights its neighbours 1–3 s later: a chain down the deck park. Each blast holes the deck →
   SH03 flooding (`carrier info` → decks[].flood %). Past 12° of list the parked jets slide downhill and fall into the sea.
 
+- **Trap landing (SH05 arrestor)**: fly any jet onto the Dominion's angled deck: the **hook drops by itself** within
+  2 km; crossing one of the 4 wires low (wheels within ~2.5 m of the deck, 15–120 m/s relative) = **TRAPPED**: slow-mo
+  beat, camera shake, cable whine, the wire (a V of cable to the hook) stops the jet in ~95 m (≈ 3 g), toast with the
+  wire grade (3-wire = perfect). Touching down elsewhere on the deck under 45 m/s relative = a braked rollout. Stopped:
+  **full throttle** = taxi to the nearest free catapult and launch again. `carrier info` → `lastTrap {wire, speed,
+  runout, seconds, grade}`, event `carrierTrap`. Console: `[SH05] trap: viper caught wire 3 at 68.0 m/s relative…`.
+- **Deck life**: ~22 deck crew (phones 10): a shooter by each catapult + two hands behind its deflector, plane
+  captains by the park; they cheer every shot / trap, run from blasts (inside a fireball they're gone), brace when she
+  lists; `carrier reset` brings them back. The 4 point-defence heads turn: an idle sky scan, slewing onto targets
+  (they only fire once on them). Parked jets are solid (cars, people, debris hit them). Catapult hiss / roar /
+  water-brake thump, arresting-wire whine, cook-off crackle (all synth, delayed by distance).
+- **Cook-offs come apart**: the first 3 cook-offs per 20 s near you (phones 1) are real airframes blown apart
+  (breakup: torn wings, tail, burning fuselage pieces tumbling over the deck / over the side).
 - **Point defence** (toggle, default off: `carrier defence on`, Tab → World → Ships): the Dominion's 4 mounts fire
   lead-computed minigun streams (X01/X03 rounds: real damage) at any plane diving at her within 2 km (never her own wing).
 
 Commands
 - `catapult` · you in a jet on the Dominion's free bow catapult, launched after 3 s (teleports to her deck first
   when she is far).
+- `carrier land [viper|hammerhead|wraith]` · you in a jet on final 2.2 km astern (150 m above her deck, 68 m/s
+  relative): the LSO autopilot flies the 4° glide path onto a wire (any stick input = you take over). `carrier approach
+  [jet]` = the same, you fly it.
 - `carrier launch [n] [viper|hammerhead|wraith]` (default 6) · `carrier strike <place>` (downtown, beach, a tower, `x z`;
-  launches 6 first when nobody is up) · `carrier defence on|off` · `carrier cookoff` · `carrier reset` (24 jets back) · `carrier info` (JSON: decks,
-  counts, lastLaunch, wing mode / airborne / formed).
+  launches 6 first when nobody is up) · `carrier defence on|off` · `carrier cookoff` · `carrier reset` (24 jets + crew back) · `carrier info` (JSON: decks,
+  counts, lastLaunch, lastTrap, trapped, wing mode / airborne / formed).
 - `megahorn` · the nearest mega-liner (or yours) blows the MEGAHORN.
 - `teleport ships.megaliner` (Colossus Aurelia, 520 m off her beam, 60 m up) · `teleport ships.dominion.deck` (on the
   flight deck) · `teleport ships.dominion.approach` (3 km astern down the angled deck, 250 m up, 75 m/s).
@@ -6346,6 +6362,7 @@ Filmable scenes:
 - "Megahorn": `day; weather clear; teleport ships.megaliner; wait 3; cam orbit; megahorn; wait 6`.
 - "Catapult": `day; weather clear; catapult; wait 8` (cockpit view: C).
 - "Strike group": `day; teleport ships.dominion.deck; wait 3; carrier launch 6; wait 45; carrier strike downtown; wait 40`.
+- "Trap": `day; weather clear; carrier land; wait 40` (then `cam orbit` while it rolls out; full throttle relaunches).
 - "Deck fire": `teleport ships.dominion.deck; wait 3; carrier cookoff; wait 25`.
 - "Driftcity": `day; become plane.jumbo; teleport ships.driftcity.approach; wait 60` (land it), then `ship split driftcity`.
 
@@ -8322,6 +8339,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v633 · 2026-12-17:** Land jets on the Dominion: the hook drops by itself, catch a wire for a slow-mo TRAPPED beat, then full throttle taxis you to a catapult. Try 'carrier land' (autopilot flies the approach) or God menu → World → Ships → 'Me: trap landing'. Cook-off jets now blow apart into real wreck pieces.
 
 - **v632 · 2026-12-17:** Every blast now has a deep sub rumble that arrives late with the boom; a close blast muffles the world, rings your ears and rains glass; bullet time stretches every sound into a low roar with a heartbeat; jet / meteor sonic booms crack late and shake the camera; airliners whoosh past. Try: blast huge ahead 1000, then blast huge ahead 40 (Settings → Audio → Cinematic mix / Ear ringing).
 

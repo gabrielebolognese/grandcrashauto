@@ -44,6 +44,8 @@ const [w2x, w2z] = ax(122, 9);
 export const DOMINION = {
   deckY: YD,
   angle: ANG,
+  /** angled-deck axis origin at the stern (design x, z): s along it = (x − x0)·sin(angle) + (z − z0)·cos(angle) */
+  axis: { x: AX0, z: AZ0 },
   catapults: [cat(-9, 106, 0, 95), cat(9, 104, 0, 95), cat(w1x, w1z, ANG, 95), cat(w2x, w2z, ANG, 95)] as CatapultDef[],
   /** arresting wires: centre + half span along the angled axis */
   wires: [52, 64, 76, 88].map((s) => {

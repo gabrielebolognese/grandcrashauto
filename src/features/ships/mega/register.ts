@@ -138,13 +138,14 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
       return 'deck park restored: 24 jets';
     }
     if (verb === 'cookoff' || verb === 'fire') return C.ignite(deck);
+    if (verb === 'land' || verb === 'approach' || verb === 'trap') return C.approach(r, jetWord(a[1]) ?? 'viper', verb !== 'approach');
     if (verb === 'defence' || verb === 'defense') {
       C.defence = a[1] === 'off' ? false : a[1] === 'on' ? true : !C.defence;
       return `point defence ${C.defence ? 'ON: the 4 mounts fire at planes diving at her within 2 km' : 'off'}`;
     }
-    return 'error: carrier launch [n] [viper|hammerhead|wraith] · carrier strike <place> · carrier defence on|off · carrier cookoff · carrier reset · carrier info';
+    return 'error: carrier launch [n] [viper|hammerhead|wraith] · carrier strike <place> · carrier defence on|off · carrier cookoff · carrier land|approach [jet] · carrier reset · carrier info';
   };
-  registerAgentCommand('carrier', carrierCmd, 'carrier launch [n] [viper|hammerhead|wraith] (AI jets off the catapults, 2 every 8 s, forming a vee that flies past the island) · carrier strike <place> (the vee flies there and dives in) · carrier defence on|off (point defence: 4 mounts fire at planes diving at her within 2 km) · carrier cookoff (a parked jet catches fire: the deck park cooks off one by one, the deck floods) · carrier reset (24 jets back) · carrier info', { feature: NAME });
+  registerAgentCommand('carrier', carrierCmd, 'carrier launch [n] [viper|hammerhead|wraith] (AI jets off the catapults, 2 every 8 s, forming a vee that flies past the island) · carrier strike <place> (the vee flies there and dives in) · carrier defence on|off (point defence: 4 mounts fire at planes diving at her within 2 km) · carrier cookoff (a parked jet catches fire: the deck park cooks off one by one, the deck floods) · carrier land [viper|hammerhead|wraith] (you in a jet on final 2.2 km astern, the LSO autopilot flies it down onto an arresting wire: TRAPPED, slow-mo, then full throttle = taxi to a catapult) · carrier approach [jet] (the same, you fly it: hook drops by itself) · carrier reset (24 jets back) · carrier info', { feature: NAME });
 
   registerAgentCommand('catapult', (a, _raw, ctx) => {
     const sys = getSys();
@@ -170,6 +171,7 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
     },
     command: 'carrier defence on|off',
   });
+  registerGodItem({ id: 'ships.trap', tab: 'world', section: 'Ships', label: 'Me: trap landing on the carrier', icon: '🪝', feature: NAME, kind: 'button', onPress: () => run('carrier land'), command: 'carrier land' });
   registerGodItem({ id: 'ships.jetCat', tab: 'world', section: 'Ships', label: 'Me: jet on the catapult', icon: '✈️', feature: NAME, kind: 'button', onPress: () => run('catapult'), command: 'catapult' });
 
   registerAgentState('mega', () => {
