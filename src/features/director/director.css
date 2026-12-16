@@ -179,6 +179,13 @@
   font-size: 11px;
   opacity: 0.85;
 }
+/* T1 hook (HEALTH-103): on a landscape phone the 9:16 window is ~220 px wide, so its caption sat on the centred
+   EXPLODE / RESET button: lift it above the button there */
+@media (max-height: 500px) {
+  .f03-meta {
+    bottom: 64px;
+  }
+}
 .f03-focus {
   position: absolute;
   left: 50%;

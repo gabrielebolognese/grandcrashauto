@@ -18,6 +18,38 @@ GREEN = nothing to do. YELLOW = works, but a budget or doc drifts (noted under W
 reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-part-4, desktop medium: 115 calls,
 383k triangles, 197 bodies, 177 MB, 64 programs). Rule: one smoke run per health task (desktop + `--mobile`).
 
+## 2026-12-16 08:25 UTC · HEALTH-103 · main 76d69e9 (endpoint v118) · YELLOW
+Lands since HEALTH-62 (41): W03 biome files / reality wave / biome air + rings ×10 (T3), U02 map 2.0 ×3 (T2), S02-b far
+airports ×3 (T5), F06 chaos director ×5 (T4), D02 destructible cities ×4 + D02-b ×2 (T6), P02 SHOOT DOWN ×4 (T7),
+R01 highways + country roads + road commands ×3 (T5), G01 god menu ×3 + Chaos tab (T2), C03 ragdolls ×4 (T8), Z01
+perf + bench ×2, homing API, cabin pad, HEALTH-62 (T1). v119–v122 (R01 notes, U02 map actions, chaos sirens, P04 busy
+skies) landed during the run: statically checked (P04 changed only its own `CONFIG.planes.traffic`; instanced
+impostors with per-type caps), not smoked.
+- Checks: typecheck ok (v122 too) · build ok (smoke build) · smoke desktop ok · smoke phone ok · page errors 0 ·
+  console errors 0 (SwiftShader "GPU stall due to ReadPixels" only) · error overlay empty (no duplicate bindings /
+  slots / commands / ids with the god menu, chaos, ragdolls, roads in) · endpoint ok (v122 = changelog head, v1–v122
+  contiguous, §13 = the 31 fragments, all 68 command names / aliases documented) · registry ok (24 features with
+  Codex + commands + fragment after this run's bench fix) · shared files add-only (W02 ring radii ×10 and P04 traffic
+  are their owners' own sections) · CSS scoped, 74 `@keyframes` unique, no new `backdrop-filter`, no runtime lights ·
+  floating origin: D02 / R01 / G01 / W03 store ABSOLUTE positions and add `origin.offset` at use; chaos + ragdolls
+  handle `originShift` · `alerts.md` does not exist (no BLOCKED / UNFINISHED / overlay / perf alerts so far).
+- Perf desktop: 136 calls (+21 vs baseline; HEALTH-62: 120) · 446k tris (+16 %; 423k) · 282 bodies (+85; 271) ·
+  218 MB (+41; 212) · 74 programs (+10; 75). Phone: 128 calls (121) · 387k tris (405k) · 275 bodies (275) · 215 MB ·
+  76 programs (77). Load 42 s desktop / 22 s phone (HEALTH-62: 16 / 15 s; all 8 lanes busy).
+- Broke: (1) F03 (T2): the witness take's 9:16 phone window is ~220 px wide on a landscape phone, so its
+  "4K · 60 · x1.0" caption sat on the centred RESET button (`.smoke/T1-health103/mobile-04-explode.png`,
+  `mobile-05-wreck.png`; repro `?autostart` on a phone, X until the director rolls WITNESS). (2) Endpoint §13 intro
+  still said the god menu was not in the game (stale since G01, v99). (3) Z01 `bench` (T1) had no Codex entry.
+- Action: (1) caption lifted above the button on screens < 500 px tall (marked T1 hook in `director.css`). (2) intro
+  rewritten (the god menu holds every "God menu ▸ / Tab → …" card; commands preferred for filming). (3) Codex Z01
+  "Benchmark Boulevard" (Destruction). Scenarios: none exist for this window's features and the one smoke of the task
+  was the health smoke, so W03 / U02 / S02-b / F06 / D02 / P02 / R01 / G01 / C03 were checked statically only.
+- Watch: desktop `06-reset` frame shows the letterbox + dimmed HUD over the normal chase view 1.2 s after R (the phone
+  frame is clean; the director cancels instantly on `carReset`, so most likely a new take: a parked car set burning
+  by the blast going up, or a D02 collapse moment); re-check next run, ask T2 if the bars outlive a quiet reset ·
+  desktop draw calls +16 in 41 lands (Z03 audit: D02 chunk / roof meshes, R01 roads, W03 biome air, C03 ragdolls?) ·
+  desktop triangles 446k (still climbing), phone 387k vs the 300k budget (Z07) · bodies 282 (Z05) · programs stable.
+
 ## 2026-12-16 07:34 UTC · HEALTH-62 · main 8026ef0 (endpoint v77) · YELLOW
 Lands since HEALTH-30 (29): traffic sounds (T8), S02 airports ×4 (T5), P01 jets ×3 + jet blast + weapon blast fix
 (T7), W02 biome rings ×2 (T3), F03 director ×5 (T2), fireball engulf (T8), V01 fleet ×2 (T6), F04 meteors ×3 (T4),

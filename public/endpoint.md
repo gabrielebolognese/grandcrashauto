@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 122 · 2026-12-16
+Endpoint version: 123 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -523,9 +523,9 @@ Part 4 is being built by eight parallel builder terminals over several days, so 
 feature below lists what it is, its commands and a filmable scene. This section is generated: it grows with every
 update, so re-read it whenever the version goes up.
 
-**The god menu (Tab, ☰ on phones) is not in the game yet**: it arrives with its own section here. Lines below that
-say "God menu ▸ …" describe items that are already registered and will appear in it. Until then use the commands
-listed with each feature; `registry` prints every registered god item with its owner.
+**The god menu** (Tab, pad View, ☰ on phones; see G01 below) holds every item the features register: lines below
+that say "God menu ▸ …" or "Tab → …" are cards in it. For filming, prefer the command listed with each feature (every
+card also shows its gca command); `registry` prints every registered god item with its owner.
 
 <!-- features:begin -->
 
@@ -1927,6 +1927,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v123 · 2026-12-16:** No new gameplay: integration health check after 103 part-4 lands (desktop and phone boot, drive, explode and reset with no errors). On phones the director's witness-cam caption no longer covers the Reset button. Benchmark Boulevard now has a Codex page (try Z01). Endpoint §13 now points to the god menu (Tab / ☰).
 
 - **v122 · 2026-12-16:** The sky now holds hundreds of flights between airports: open the map (N) and tap any plane, 2 km or 40 km away, for Shoot down / Ram / Watch / Nuke or the new 🛫 Board (you take its controls at its altitude and speed; command: board nearest). At night far planes blink with strobes; Tab → World → Sky traffic sets Off to Holiday rush.
 

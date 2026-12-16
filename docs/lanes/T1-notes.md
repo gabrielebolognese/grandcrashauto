@@ -56,7 +56,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   fragments, every registerAgentCommand name/alias in endpoint.md or a fragment, per-feature Codex/command/fragment,
   feature CSS scoping, duplicate `@keyframes`, shared-file removed lines, new backdrop-filter / light constructors).
   It is the seed of Z11's `scripts/health.mjs` (`--quick/--full` steps still to build). Last runs: HEALTH-62 =
-  main 8026ef0 (v77); next run: `--since 8026ef0`.
+  main 8026ef0 (v77); HEALTH-103 = smoked main 76d69e9 (v118), static through 938a610 (v122); next run:
+  `--since 938a610`. Lands keep arriving during a run: commit, `git rebase main`, re-run `--static --since <smoked
+  hash>` + typecheck before writing the log entry. No lane writes scenarios any more (build-don't-test): the
+  "existing scenarios" of a health task are checked statically. The director's WITNESS take (F03) only rolls on
+  medium+ with a bystander near: phone smoke frames may show it (9:16 window, REC / 4K captions) — not a bug.
   HEALTH-62: F03's shot label sat under the EXPLODE / RESET button (T1 hook in director.css: bottom-left);
   smoke's desktop `06-reset` frame is taken 1.2 s after R and SwiftShader may still be mid-fade: trust the final
   `info.car.exploded`, not that frame.
@@ -195,6 +199,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (theme.css `.glass`, ui.css, flight.css) use `backdrop-filter` over the canvas (U03: drop them all at once).
 - From HEALTH-30: desktop smoke heap 188 → 225 MB in 12 lands (no forced GC: Z08 should measure after `gc()`),
   phone draw calls 104 → 116, phone triangles back to 362k (still > the 300k budget, Z07).
-- Endpoint §13 intro says the god menu is not in yet: remove that paragraph when G01 (T2) lands.
+- From HEALTH-103: desktop draw calls 120 → 136 in 41 lands (Z03: attribute with `perf/run.mjs` draw owners), desktop
+  triangles 446k, phone 387k (> 300k, Z07). Desktop `06-reset` frame showed the letterbox after reset (phone clean):
+  re-check; if the bars outlive a quiet reset, ask T2 (F03 cancels on `carReset`).
 - From HEALTH-62: shader programs 67 → 75 desktop in 29 lands (Z02 warm-up must compile the new feature materials),
   desktop triangles 388k → 423k, phone 362k → 405k (Z03 / Z07: airports, fleet, W02 spires?), bodies flat (271).

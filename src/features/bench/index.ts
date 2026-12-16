@@ -3,7 +3,7 @@ import type { PerfRecent } from '../../core/Perf';
 import type { GameContext } from '../../game/contracts';
 import { blankHandoff } from '../../game/control/carPlayable';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerGodItem, registry, type SpawnableDef, type SpawnHandle } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registry, type SpawnableDef, type SpawnHandle } from '../../game/registry';
 
 /**
  * Z01 · Benchmark Boulevard (`bench`): the stress benchmark is itself a show. The nearest highway is packed with
@@ -383,6 +383,20 @@ registerAgentState(NAME, () => {
   if (!sys) return null;
   const l = sys.last;
   return { phase: sys.phase, vehicles: sys.vehicles, people: sys.people, last: l ? { fps: l.perf.fps, p95FrameMs: l.perf.p95FrameMs, maxFrameMs: l.perf.maxFrameMs, over33: l.perf.over33, maxCalls: l.perf.maxCalls, bodies: l.bodies } : null };
+});
+
+registerCodex({
+  id: 'Z01',
+  title: 'Benchmark Boulevard',
+  pitch: 'The stress test is the show: a packed highway, a crowd, and a jumbo that ploughs through it all in slow motion.',
+  category: 'Destruction',
+  feature: NAME,
+  controls: {
+    pc: 'Tab → Chaos → Showpieces → Benchmark Boulevard (or the command bench). The jumbo hits ≈ 8 s later; the numbers (fps, p95 frame, draw calls, bodies) pop up when the dust settles. bench stop clears the highway.',
+    pad: 'GOD → Chaos → Showpieces → Benchmark Boulevard. Sit back: R3 cycles the camera views.',
+    phone: '☰ GOD → Chaos → Showpieces → Benchmark Boulevard, then watch: the run measures itself.',
+  },
+  tryIt: 'sunset; weather clear; director on; bench',
 });
 
 registerGodItem({
