@@ -38,7 +38,7 @@ export class Markers {
 
   init(): void {
     const max = Math.max(4, Math.round(SPAWN.markerMax));
-    this.geo = new THREE.RingGeometry(0.78, 1, 40, 1);
+    this.geo = new THREE.RingGeometry(0.87, 1, 40, 1);
     this.mat = new THREE.MeshBasicMaterial({
       color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide, fog: false,
@@ -93,9 +93,10 @@ export class Markers {
       const h = p ? p.y - m.ground : 0;
       if (!p || h < 1.2 || m.age > 25) continue; // landed / gone: dropped below (compaction)
       const k = Math.max(0, Math.min(1, h / m.startH)); // 1 = just dropped, 0 = landing
-      const r = m.foot * 1.3 + k * (6 + m.foot);
+      // small and faint while it is high (a batch of 25 must not paint the road), tight and hot just before impact
+      const r = m.foot * 1.15 + k * (2.5 + m.foot * 1.5);
       const pulse = 0.5 + 0.5 * Math.sin(this.t * (6 + (1 - k) * 22) + i);
-      const glow = (0.35 + (1 - k) * 0.85) * (0.75 + 0.25 * pulse);
+      const glow = (0.12 + (1 - k) * (1 - k) * 0.85) * (0.7 + 0.3 * pulse);
       _p.set(p.x, m.ground + 0.18, p.z);
       _m.compose(_p, _q, _s.set(r, r, 1));
       mesh.setMatrixAt(n, _m);
