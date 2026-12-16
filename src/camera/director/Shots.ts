@@ -170,8 +170,15 @@ export class AnticipationShot extends Shot {
   private readonly aim = this.keep(new THREE.Vector3());
   private readonly aimVel = new THREE.Vector3();
   private readonly fovS: SpringState = { v: 0 };
+  // the impact's dolly zoom (vertigo): lens backs away while the lens narrows, the fireball keeps its size
+  private readonly lens0 = this.keep(new THREE.Vector3());
+  private readonly back = new THREE.Vector3();
+  private zoomFrom = -1;
+  private dist0 = 0;
+  private dolly = 0;
 
   protected place(ctx: GameContext, sc: ShotScene): void {
+    this.zoomFrom = -1;
     // incoming direction: from the impact toward the subject (else back along the line of action)
     if (sc.hasSubject) _a.subVectors(sc.subject, sc.impact).setY(0);
     else _a.set(0, 0, 0);
@@ -232,12 +239,39 @@ export class AnticipationShot extends Shot {
     return clamp(ang * 1.35 + 24, 32, 74);
   }
 
-  protected frame(_ctx: GameContext, sc: ShotScene, dt: number): void {
+  protected frame(ctx: GameContext, sc: ShotScene, dt: number): void {
     smoothDampVec3(this.aim, this.target(sc, _c), this.aimVel, sc.sinceImpact >= 0 ? 0.18 : 0.32, dt);
-    const push = sc.sinceImpact >= 0 ? smooth01(sc.sinceImpact / 0.9) * 7 : 0;
-    this.pose.fov = smoothDamp(this.pose.fov, this.wantFov(sc) - push, this.fovS, 0.45, dt);
+    if (sc.sinceImpact >= 0) this.vertigo(ctx, sc);
+    else this.pose.fov = smoothDamp(this.pose.fov, this.wantFov(sc), this.fovS, 0.45, dt);
     // a breath of handheld: the lens is somebody's, on a tripod in the wind
     this.pose.lookAt(this.aim, this.n(this.t * 0.4, 1) * 0.012);
+  }
+
+  /** The hit: zoom in 16° while dollying back so the fireball keeps its size and the world behind it stretches. */
+  private vertigo(ctx: GameContext, sc: ShotScene): void {
+    const p = this.pose.pos;
+    if (this.zoomFrom < 0) {
+      this.zoomFrom = this.pose.fov;
+      this.lens0.copy(p);
+      this.back.subVectors(p, sc.impact).setY(0);
+      const h = this.back.length();
+      if (h < 0.5) this.back.set(0, 0, 1);
+      else this.back.divideScalar(h);
+      this.dist0 = Math.max(5, p.distanceTo(sc.impact));
+      const f1 = Math.max(12, this.zoomFrom - 16);
+      const want = this.dist0 * (Math.tan((this.zoomFrom * DEG) / 2) / Math.tan((f1 * DEG) / 2) - 1);
+      // never back through a wall
+      _d.copy(p).addScaledVector(this.back, want + 1);
+      const hit = sight(ctx, sc, p, _d, 0);
+      this.dolly = hit === Infinity ? want : Math.max(0, hit - 1);
+    }
+    const k = smooth01(sc.sinceImpact / 1.1);
+    const f = Math.max(12, this.zoomFrom - 16 * k);
+    const d = this.dist0 * (Math.tan((this.zoomFrom * DEG) / 2) / Math.tan((f * DEG) / 2) - 1);
+    p.copy(this.lens0).addScaledVector(this.back, Math.min(this.dolly, d));
+    const g = groundAt(ctx, p.x, p.z) + 1;
+    if (p.y < g) p.y = g;
+    this.pose.fov = f;
   }
 }
 

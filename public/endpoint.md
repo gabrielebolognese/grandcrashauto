@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 63 · 2026-12-16
+Endpoint version: 64 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1226,6 +1226,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v64 · 2026-12-16:** When the director's waiting lens sees the hit, it zooms in while dollying back: the fireball holds its size and the world stretches behind it, in 25 % slow-mo. Try: director on; fly jumbo target wizard in 10
 
 - **v63 · 2026-12-16:** The director no longer steals the camera while you are shooting: firing a weapon hands the camera straight back, and it waits until you stop spraying. The anticipation lens now starts already framed on the incoming plane or car. Try: director on; car; teleport jump; turbo 3; gas 5
 
