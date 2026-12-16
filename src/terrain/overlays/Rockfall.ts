@@ -70,8 +70,9 @@ export class Rockfall {
       const k = 0.82 + 0.3 * hash2(7, Math.round(_v.x * 100), Math.round(_v.y * 100) * 7 + Math.round(_v.z * 100), 6301);
       pos.setXYZ(i, _v.x * k, _v.y * k * 0.86, _v.z * k);
     }
-    const flat = g.toNonIndexed();
-    g.dispose();
+    // PolyhedronGeometry is already non-indexed (flat facets after computeVertexNormals)
+    const flat = g.index ? g.toNonIndexed() : g;
+    if (flat !== g) g.dispose();
     flat.computeVertexNormals();
     const n = flat.getAttribute('position').count;
     const col = new Float32Array(n * 3).fill(1);
@@ -189,6 +190,30 @@ export class Rockfall {
       if (dc < 600) this.ctx.cameraRig.shake(0.5 * (1 - dc / 600), 1.2);
     }
     return made;
+  }
+
+  private flyT = 0;
+  private told = false;
+
+  /**
+   * The surprise: anything screaming past a rock face low and fast (a jet threading a canyon, a rocket car) shakes
+   * its boulders loose behind it. LOCAL focus position, its speed (m/s). Checked every 0.6 s.
+   */
+  flyBy(x: number, y: number, z: number, speed: number, dt: number): void {
+    this.flyT -= dt;
+    if (this.flyT > 0 || speed < 105 || speed > 1500 || !this.mesh) return;
+    this.flyT = 0.6;
+    const t = this.ctx.terrain;
+    if (!t.steepNear) return;
+    const g = t.heightAt(x, z);
+    if (y - g > 140) return;
+    if (t.steepNear(x, z, 60) < 52) return;
+    _p.set(x, y, z);
+    const n = this.trigger(_p, 16 + Math.min(30, (speed - 105) * 0.15), false);
+    if (n > 0 && !this.told) {
+      this.told = true;
+      this.ctx.events.emit('toast', { text: '💨 your sonic boom shakes the rock walls loose' });
+    }
   }
 
   private spawn(x: number, y: number, z: number, r: number, vx: number, vy: number, vz: number, h: number): boolean {

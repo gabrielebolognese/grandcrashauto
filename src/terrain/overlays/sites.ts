@@ -200,8 +200,101 @@ export function canyonWalk(ax: number, az: number, dx: number, dz: number, dist:
   return { x, z, dx, dz };
 }
 
+// ─────────────────────────────── overhangs ───────────────────────────────
+
+export interface LedgeSite {
+  id: string;
+  /** ABSOLUTE root point on the canyon rim (the ledge's top at `topY`). */
+  ax: number;
+  az: number;
+  /** Unit direction OUT over the canyon (toward its centreline). */
+  ox: number;
+  oz: number;
+  /** Reach over the drop (m, 40–120), back into the rim (m), width along the rim (m), root thickness (m). */
+  len: number;
+  back: number;
+  width: number;
+  thick: number;
+  topY: number;
+  /** Drop below the tip (m). */
+  drop: number;
+  seed: number;
+}
+
+export const LEDGE_CELL = 2000;
+const ledgeCache = new Map<number, LedgeSite | null>();
+let ledgeSeed = NaN;
+
+/** The overhang of a 2 km cell (cached; null = none): a rock ledge jutting from a desert canyon rim. */
+export function ledgeAtCell(i: number, j: number, seed = CONFIG.game.seed): LedgeSite | null {
+  if (ledgeSeed !== seed || ledgeCache.size > 8000) {
+    ledgeCache.clear();
+    ledgeSeed = seed;
+  }
+  const key = cellKey(i, j);
+  const hit = ledgeCache.get(key);
+  if (hit !== undefined) return hit;
+  let res: LedgeSite | null = null;
+  if (desertIdx === -2) desertIdx = biomeIndexOf('desert');
+  if (desertIdx >= 0 && hash2(seed, i, j, 6501) < 0.55) {
+    const p = onCentreline((i + 0.2 + 0.6 * hash2(seed, i, j, 6502)) * LEDGE_CELL, (j + 0.2 + 0.6 * hash2(seed, i, j, 6503)) * LEDGE_CELL, seed);
+    if (p && Math.floor(p.x / LEDGE_CELL) === i && Math.floor(p.z / LEDGE_CELL) === j) {
+      const m = sampleBiome(p.x, p.z, seed, MIX);
+      if (m.a === desertIdx && m.t + m.u < 0.12) {
+        const side = hash2(seed, i, j, 6504) < 0.5 ? -1 : 1;
+        const wx = side * p.gx;
+        const wz = side * p.gz;
+        const floor = sampleTerrain(p.x, p.z, INFO, seed);
+        // out to the rim: the wall stops rising after ≥ 200 m of climb
+        let prev = floor;
+        let rim = -1;
+        for (let d = 40; d <= 1400; d += 20) {
+          const h = sampleTerrain(p.x + wx * d, p.z + wz * d, INFO, seed);
+          if (h - floor > 200 && h - prev < 2.5) {
+            rim = d - 20;
+            break;
+          }
+          prev = h;
+        }
+        if (rim > 0) {
+          const rx = p.x + wx * rim;
+          const rz = p.z + wz * rim;
+          const topY = sampleTerrain(rx, rz, INFO, seed);
+          const len = 40 + 80 * hash2(seed, i, j, 6505);
+          // what lies under the tip: it must be a real drop
+          const below = sampleTerrain(rx - wx * len, rz - wz * len, INFO, seed);
+          if (topY - below > 60) {
+            res = {
+              id: `${i}_${j}`,
+              ax: rx,
+              az: rz,
+              ox: -wx,
+              oz: -wz,
+              len,
+              back: 24,
+              width: 30 + 50 * hash2(seed, i, j, 6506),
+              thick: 10 + 12 * hash2(seed, i, j, 6507),
+              topY: topY + 1.5,
+              drop: topY - below,
+              seed: Math.floor(hash2(seed, i, j, 6508) * 1e9),
+            };
+          }
+        }
+      }
+    }
+  }
+  ledgeCache.set(key, res);
+  return res;
+}
+
+/** The cached overhang of a cell (undefined = not computed). */
+export function ledgeCached(i: number, j: number, seed = CONFIG.game.seed): LedgeSite | null | undefined {
+  return ledgeSeed === seed ? ledgeCache.get(cellKey(i, j)) : undefined;
+}
+
 /** Forget cached sites (biome force / seed change). */
 export function resetArchSites(): void {
   cache.clear();
+  ledgeCache.clear();
   desertIdx = -2;
 }

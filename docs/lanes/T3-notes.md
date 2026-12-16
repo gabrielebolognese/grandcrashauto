@@ -241,6 +241,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     fragment W06.md. Giant trench: `maybeTrench` cuts it ~0.45 s BEFORE the block lands (D03 then settles the pieces
     in it; cut after landing they would float), skipped if D03 landed first.
 
+- **W06 terrain at real scale** (2026-12-16, task W06; Slice C basics were in W04-b above):
+  - `gen/relief.ts` (PURE): `erodedRidges` (derivative-damped ridged, 8 oct), `megaMountains(g, peak, scale)` (scale =
+    ridge spacing; noise freq 1/(2.6·scale); range mask; needles via `needlePeaks` hash > 0.97 / 6 km, +900 m),
+    `canyon(g, depth, width, wall, top, opts?, floorRef)` (main zero-line field CANYON_SCALE 16 km + side canyons +
+    a river canyon cut to ~14 m above the river: max of the three, continuous), `canyonSigned` (site finding),
+    `terraces`, `plateau`, `buttes` (flat-topped towers), `cliffBand`, `strataColor`, `rgb`. Bench:
+    `node src/terrain/smoke/reliefbench.mjs alpine|desert [km] [step] [parts|twice|arches]` (forces the biome).
+  - B04 `alpineHeight/alpineShade` (600 m plateau + mega ranges 5000/14000, U-valleys from g.valley, fade near seas /
+    flat zones, snowLine 2200, glacier ice style > 3 km, seas 0.6, shore cliff). B05 `desertHeight/desertShade/
+    desertRef` (plain 420 m, table land +560–760 terraced 45 m, mesas, buttes, canyons 1 km, strata, depth darkening,
+    cave-slot darkening, `scatter: []` (bare until B05), rivers 1.5, lakes 0.2, seas 0.4, no snow). Alps: max ~5 km in
+    a 20 km square, +~1 µs/sample; river gorges cut through the valleys (W01 river level ~8 m).
+  - tile.ts skirts + 0.25·(maxY − minY)/N. Terrain: view boost `max(agl, 0.7·(camY − regionalBase))` (9 samples over
+    ±3 km every 30 frames, `regionalGround`), `steepNear(x, z, r)` (deg, memo per frame), `reliefAt`, `overlays`.
+  - Overlays (`src/terrain/overlays/`, owned by Terrain like Seam, rock material): `sites.ts` (main thread: arches per
+    3 km cell = Newton onto the canyon centreline + desert ≥ 0.88 + depth ≥ 250; ledges per 2 km; `canyonWalk`),
+    `builders/arch.ts` (catenary tube, 5 pieces), `builders/ledge.ts`, `Overlays.ts` (≤ 4 arches drawn ≤ 9 km, trimesh
+    ≤ 1.2 km, D01 30k HP → 3 dynamic hull pieces, legs stay; slow-mo hold 'terrain.arch'), `Rockfall.ts` (D01
+    damage.hit explosion/impact/crush/shake within 80 m of ny < 0.6 → ≤ 30 balls, ≤ 60 live, fixed after settle,
+    one InstancedMesh noOriginShift; `flyBy` = sonic rockfall ≥ 105 m/s within 60 m of walls), `Caves.ts` (roof plugs
+    merged, trimesh ≤ 700 m), `Ledges.ts` (merged, hull colliders, D01 9k HP → tips off + rockfall).
+  - Caves = `gen/notch.ts` notch carve in sampleTerrain (after pads, before mods; only when the desert is in the mix;
+    site search uses height.ts' rawHeight via a closure, no cycle); cache + `notchShade` in leaf `gen/notchCache.ts`
+    (the B05 def imports it: defs must not reach the registry).
+  - Slice C additions: kinds caldera / flatten (`level`, Terrain fills it) / slab; `modScar` fresh-earth tint in
+    biome.ts (skips shaded / slide mounds); settled BAKE: mods pushed out over 96 rasterize into 8 m grids per 512 m bin
+    (≤ 320 bins), sent to workers only when `modsBakeVersion` changes.
+  - Feature `src/features/relief/` (W06): `relief`, `arch [list|go|fly|collapse]` (forwards to `lavender` in / near the
+    violet forest: B14's arch command was RENAMED `lavender`), `cave [go]`, `ledge [go|break]`, `rockfall`; places
+    relief.summit / relief.canyon / relief.arch (sliced background search from findBiome alpine / desert at 4 s);
+    Codex W06 (moved here from terra). Fragment W06.md.
+
 - **ASK-T4 W04 × B16 titans in the giant commands** (2026-12-16): `src/features/giants/titans.ts` reads T4's
   `ctx.features.titans` (TitansSystem; types via its FeatureMap augmentation, no runtime import of T4 code).
   `giants` merges W04 sites + `titansAround` (B16's scanned recs + a ≤ 15 km lattice pass, for right after a teleport)
@@ -575,7 +607,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   crown box props its piece up → a step at the joint). D03 drops (instead of toppling) a block whose AABB width × 1.2
   exceeds its height: keep falling boxes slim. Each run draws the whole model's vertices (clipped by fragments).
 - W06 mods: scatter is NOT regenerated for modifiers (things in a scar are broken by `breakAt` instead; rocks
-  outside a giant's D03 strip can float over a trench). Shading has no "fresh earth" tint yet (glass flag unused).
+  outside a giant's D03 strip can float over a trench). `delta(R, x, z, h)` takes the running height (flatten).
+- W06 relief: `megaMountains`' slope is set by peak / scale (first octave ≈ peak·1.8·|∇v|/(2.6·scale)): 5000 / 14000
+  gives ~40° median above 1.5 km; a smaller scale makes 60°+ walls everywhere. Never put a canyon floor on `top` with
+  terraces in it (pass a smooth `floorRef`), and keep every carve a max/min of continuous terms (no switching).
 - W04 far squash: with the horizon on, seabeds / ring seas (y < −0.8) get a 0.3 % farther depth inside the squash
   zone (terrain ground shader), else they z-fight through the squashed ocean at 8–14 km from altitude. Anything new
   drawn beyond 0.6·far must use `farSquash` (src/terrain/horizon.ts) or the squashed land covers it.
@@ -705,8 +740,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   when quiet. `registerFarModel` is minimal (no LOD bands, far material, no culling). D03 giant hits have no per-hit
   debris (D03's onHit is empty). B12 / B13 / B08 tasks: add their own models (bell clusters, shelf fungi, spires,
   drifting bergs) to their defs' `giants`. T4: B17 / B19 / B26 replace the moved rules in their defs.
-- W06 follow-ups (the W06 task): scatter regen inside modifiers, a disturbed-earth / glass tint in shading, D04 (T6)
-  craters through `terrain.addModifier` (meteors + falling planes duck-type `ctx.craters`), rockfall, relief.
+- W06 follow-ups: V01 (T6, asked): player-car CCD while `terrain.steepNear(x, z, 12) > 60`, killY relative to the
+  ground (B15/B24 abysses). Scatter is still not regenerated inside modifiers (breakAt instead). Arches / ledges /
+  caves exist only in the B05 desert (canyon field); no far silhouettes for arches (pop in at 9 km, hazed). Spires:
+  the W02 seam spires stand in for `rock.spire`. Highways (T5) through 5 km alps may need longer tunnels. The B04 /
+  B05 tasks own scatter, structures, sky, ambience there (the defs keep W06's height / shade).
 - R01 (T5): drop lattice nodes in seas (c < 150) / long sea chords; noise seas start ~13 km out.
 - U02 (T2) / Minimap (T1): don't draw the flight-limit line when planeWarnOffshore ≥ 1e8 (it's off-screen now).
 - D05 landed (v449): with `?no=wildfire` Scatter.ignite falls back to rate-limited `fx.fuelFire` patches

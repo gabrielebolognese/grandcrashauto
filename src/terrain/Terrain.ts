@@ -348,7 +348,7 @@ export class Terrain implements ITerrain {
     if (this.overlaysRT) {
       const off = this.ctx.origin.offset;
       const f = this.hasFocus ? this.focus : this.ctx.engine.camera.position;
-      this.overlaysRT.update(dt, this.camAbs.x, this.camAbs.z, f.x + off.x, f.z + off.z);
+      this.overlaysRT.update(dt, this.camAbs.x, this.camAbs.z, f.x + off.x, f.z + off.z, f.y);
     }
     const ms = performance.now() - t0;
     this.uploadMs = this.uploadMs * 0.95 + ms * 0.05;

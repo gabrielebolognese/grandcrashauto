@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 564 · 2026-12-16
+Endpoint version: 565 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6791,10 +6791,16 @@ In / near the violet forest `arch …` means its Lavender Arch (B14, same as `la
 into the wall down to the floor level (so the ground and its colliders are real), and a rock roof closes it 13–22 m up
 (a fixed collider too). Drive straight in.
 
+**Overhangs.** Sandstone ledges jut 40–120 m out over the canyons from their rims (solid: land on one, drive out to
+the tip). Blow one (9,000 HP) and it snaps off at the rim, tips over the edge as one slab, slams into the canyon floor,
+and the rim's boulders follow it down.
+
 **Rockfall.** Every steep slope (rock faces of the alps, canyon walls, sea cliffs) is a loose boulder field: an
 explosion, a hard crash or a quake within ~80 m lets 10–30 boulders (2–9 m) go. They bounce down the fall line,
 smash the trees and cars in their way and throw dust on every bounce, then freeze into static rubble within 20 s
-(≤ 60 rolling at once, 4 on low quality; each 128 m cell lets go once per 25 s).
+(≤ 60 rolling at once, 4 on low quality; each 128 m cell lets go once per 25 s). **Surprise:** anything screaming
+past a rock face low and fast (a jet threading a canyon at 400+ km/h, within ~60 m of the wall, < 140 m up) shakes the
+walls loose behind it: a trail of rockfalls chases you down the canyon.
 
 | Command | What it does |
 |---|---|
@@ -6804,12 +6810,15 @@ smash the trees and cars in their way and throw dust on every bounce, then freez
 | `arch collapse [n]` | the keystone goes (within 9 km): the span falls in 3 pieces |
 | `teleport relief.arch` | the Great Arch (the widest within 25 km of the nearest desert; Teleport → Places → Great Arch) |
 | `cave` / `cave go [n]` (alias `caves`) | the cave mouths near you (or near the deepest canyon) / onto the floor 45 m in front of one, facing in |
+| `ledge` / `ledge go [n]` / `ledge break [n]` (aliases `overhang`, `ledges`) | the rock overhangs near you (or near the deepest canyon) / onto the rim behind one, facing out / snap it off |
 | `rockfall` (alias `boulders`) | the nearest steep slope within 500 m lets its boulders go (e.g. after `biome go alpine` or `arch go`) |
 
 Filmable scenes:
 - "Under the arch": `day; arch go; fly viper agl 40 speed 220 heading <the heading arch go prints>; wait 8` (or `arch fly`)
 - "Arch down": `time 18:30; arch go; wait 2; cam orbit; arch collapse; wait 10`
 - "Rockfall": `day; biome go alpine agl 5; wait 3; rockfall; cam director; wait 12`
+- "Off the ledge": `time 18:40; ledge go; wait 2; turbo on; gas` (drive off the tip into the canyon), or `ledge go; wait 2; cam orbit; ledge break; wait 8`
+- "Sonic rockfall": `day; arch fly; wait 2; power full; wait 12` (stay low: the walls let go behind you; `power full` for more speed)
 - "Into the cave": `day; teleport relief.canyon; wait 3; cave go; wait 2; gas; wait 4`
 - "Canyon run": `day; teleport relief.canyon; wait 2; fly viper agl 40 speed 220; wait 15`
 - "Summit at sunset": `time 18:40; teleport relief.summit; wait 3; cam orbit` (the view reaches the horizon)
@@ -7498,6 +7507,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v565 · 2026-12-16:** Rock ledges now jut 40–120 m over the desert canyons: drive out to the tip, or blow one and it tips into the canyon with the rim's boulders behind it ('ledge go', 'ledge break'). Fly a jet low and fast past a rock wall and your sonic boom shakes rockfalls loose behind you (try 'arch fly; power full').
 
 - **v564 · 2026-12-16:** Ragdoll counts now follow the physics budget (32/64/256 by quality, more with Heavy Metal), and god menu 'Clean up world' / the cleanup command clears lying bodies too.
 

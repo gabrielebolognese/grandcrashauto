@@ -368,6 +368,44 @@ function caveCmd(args: string[], _raw: string, ctx: GameContext): string {
   return [`cave mouths (cave go [n] → 45 m in front, facing in):`, ...list.slice(0, 6).map((c, i) => `${i + 1}. ${fmt(c.w)} m wide, ${fmt(c.ceilY - c.floorY)} m high · ${km(len2(c.ax - ax, c.az - az))} ${compass(c.ax - ax, c.az - az)}`)].join('\n');
 }
 
+/** `ledge [go [n]|break [n]]`: rock overhangs jutting over the desert canyons. */
+function ledgeCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const lg = ctx.terrain?.overlays?.ledges;
+  if (!lg) return 'error: terrain overlays not ready';
+  const P = playerPose(ctx).position;
+  const o = ctx.origin.offset;
+  let ax = P.x + o.x;
+  let az = P.z + o.z;
+  let list = lg.nearest(ax, az, 8000);
+  if (!list.length) {
+    const c = sys?.canyon();
+    if (c) {
+      ax = c.ax;
+      az = c.az;
+      list = lg.nearest(c.ax, c.az, 8000);
+    }
+  }
+  if (!list.length) return 'no rock overhangs within 8 km (they jut over the red desert\'s canyons: teleport relief.canyon first)';
+  const sub = (args[0] ?? '').toLowerCase();
+  const n = Math.max(1, Math.min(list.length, Number(args[1]) || 1));
+  const L = list[n - 1];
+  if (sub === 'go') {
+    const x = L.ax - L.ox * 35;
+    const z = L.az - L.oz * 35;
+    const heading = ((Math.atan2(L.ox, -L.oz) * 180) / Math.PI + 360) % 360;
+    const r = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} agl 1 heading ${Math.round(heading)}`);
+    return `${r}\n🪨 on the rim, facing out along an overhang: ${fmt(L.len)} m of rock over a ${fmt(L.drop)} m drop, ${fmt(L.width)} m wide · drive out to the tip (gas), or blow it: ledge break`;
+  }
+  if (sub === 'break' || sub === 'collapse') {
+    const d = len2(L.ax - (P.x + o.x), L.az - (P.z + o.z));
+    if (d > 4500) return `error: the nearest overhang is ${km(d)} away (ledge go first)`;
+    return lg.breakNear(L.id) ? `🪨 the overhang snaps off at the rim and tips into the canyon (${fmt(L.drop)} m drop); the rim's boulders follow` : 'error: already down, or not built yet (fly closer)';
+  }
+  return [`rock overhangs (ledge go [n] → on the rim behind it, facing out · ledge break [n]):`, ...list.slice(0, 6).map((q, i) => `${i + 1}. ${fmt(q.len)} m out over a ${fmt(q.drop)} m drop · ${km(len2(q.ax - ax, q.az - az))} ${compass(q.ax - ax, q.az - az)}${lg.isBroken(q.id) ? ' · BROKEN' : ''}`)].join('\n');
+}
+
+registerAgentCommand('ledge', ledgeCmd, 'ledge [go [n]|break [n]] · rock overhangs jutting 40–120 m over the red desert\'s canyons: list / onto the rim behind one facing out (drive to the tip) / snap it off (it tips into the canyon, the rim\'s boulders follow)', { feature: NAME, aliases: ['overhang', 'ledges'] });
+
 registerAgentCommand('cave', caveCmd, 'cave [go [n]] · cave mouths cut into the red desert\'s canyon walls (20–40 m wide, 60 m deep, a rock roof 13–22 m up): list / teleport 45 m in front of one facing in (drive inside)', { feature: NAME, aliases: ['caves'] });
 
 registerAgentCommand('rockfall', rockfallCmd, 'rockfall · the nearest steep slope (within 500 m) lets its boulder field go: 10–30 boulders bounce down the fall line, smashing trees and cars (blasts and crashes near rock faces do it too)', { feature: NAME, aliases: ['boulders'] });
@@ -411,13 +449,13 @@ registerAgentState(NAME, (ctx) => {
 registerCodex({
   id: 'W06',
   title: 'Terrain at real scale',
-  pitch: '6 km peaks, 1 km canyons, and ground that scars. The alps rise 2–5 km with rare 6 km needles, glaciers and snow above 2.2 km; the red desert is table land cut by canyons a kilometre deep with banded strata walls; from a summit the view reaches the horizon. And the ground can be wounded for real: craters and trenches (a felled giant digs one as long as its trunk) cut the heightfield and its colliders, you can drive down into them; they stay until Restore destruction.',
+  pitch: '6 km peaks, 1 km canyons, stone arches, and ground that scars. The alps rise 2–5 km with 6 km needles, glaciers and snow; the red desert is table land cut by kilometre-deep canyons with banded walls, natural arches spanning them, rock ledges jutting over the drop and dark cave mouths at their feet. Blow an arch\'s keystone and the span crashes down in 3 pieces; blasts, crashes and low fast jets shake boulders loose from every rock face; craters and trenches cut the real ground and stay.',
   category: 'World',
   feature: NAME,
   controls: {
-    pc: 'No new keys · Tab → Teleport → Places → Summit / Deepest canyon · Tab → World → Restore destruction heals the ground',
-    pad: 'No new buttons · GOD → Teleport → Places → Summit / Deepest canyon',
-    phone: 'No new buttons · ☰ GOD → Teleport → Places → Summit / Deepest canyon',
+    pc: 'No new keys · Tab → Teleport → Places → Summit / Deepest canyon / Great Arch · Tab → World → Restore destruction heals the ground',
+    pad: 'No new buttons · GOD → Teleport → Places → Summit / Deepest canyon / Great Arch',
+    phone: 'No new buttons · ☰ GOD → Teleport → Places → Summit / Deepest canyon / Great Arch',
   },
-  tryIt: 'day; teleport relief.canyon; wait 2; fly viper agl 40 speed 220',
+  tryIt: 'day; arch fly',
 });

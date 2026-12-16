@@ -20,6 +20,7 @@ import { buildArch, type ArchGeometry } from './builders/arch';
 import { hash2 } from '../gen/noise';
 import { Rockfall } from './Rockfall';
 import { Caves } from './Caves';
+import { Ledges } from './Ledges';
 
 const ROCK = 0xb5532f;
 const DRAW_MAX = 4;
@@ -104,6 +105,8 @@ export class Overlays {
   readonly rockfall: Rockfall;
   /** Cave mouths cut into the canyon walls: their rock roofs (the slot itself is in the heightfield). */
   readonly caves: Caves;
+  /** Rock overhangs jutting over the canyon rims (breakable). */
+  readonly ledges: Ledges;
 
   constructor(
     private ctx: GameContext,
@@ -111,10 +114,12 @@ export class Overlays {
   ) {
     this.rockfall = new Rockfall(ctx, rockMat);
     this.caves = new Caves(ctx, rockMat);
+    this.ledges = new Ledges(ctx, rockMat, this.rockfall);
   }
 
   init(): void {
     this.rockfall.init();
+    this.ledges.init();
     // the plain (non-instanced) variant of the rock program: arches appear mid-game
     warmMaterials(this.ctx, [{ material: this.rockMat }]);
     const restore = this.ctx.damage?.onRestore?.((o) => {
@@ -164,8 +169,23 @@ export class Overlays {
 
   // ─────────────────────────────── per frame ───────────────────────────────
 
-  update(dt: number, camAx: number, camAz: number, focusAx: number, focusAz: number): void {
+  private lastF = { x: NaN, z: NaN, y: 0 };
+
+  update(dt: number, camAx: number, camAz: number, focusAx: number, focusAz: number, focusY = 0): void {
     this.frame++;
+    // focus speed (ABSOLUTE positions: origin shifts don't jump; teleports do, flyBy ignores > 1.5 km/s)
+    const L = this.lastF;
+    if (dt > 0 && L.x === L.x) {
+      const dx = focusAx - L.x;
+      const dz = focusAz - L.z;
+      const dy = focusY - L.y;
+      const sp = Math.sqrt(dx * dx + dy * dy + dz * dz) / dt;
+      const off = this.ctx.origin.offset;
+      if (!this.hidden) this.rockfall.flyBy(focusAx - off.x, focusY, focusAz - off.z, sp, dt);
+    }
+    L.x = focusAx;
+    L.z = focusAz;
+    L.y = focusY;
     if (this.slowT > 0) {
       this.slowT -= this.ctx.engine.realDt;
       if (this.slowT <= 0) this.ctx.game.holdTimeScale('terrain.arch', null);
@@ -192,6 +212,7 @@ export class Overlays {
     this.stats.pending = this.pending.length;
     this.sync(focusAx, focusAz, C.archColliderDist);
     this.caves.update(camAx, camAz, focusAx, focusAz);
+    this.ledges.update(dt, camAx, camAz, focusAx, focusAz);
   }
 
   private collect(cx: number, cz: number, r: number): void {
@@ -574,6 +595,7 @@ export class Overlays {
     this.hidden = on;
     this.rockfall.setHidden(on);
     this.caves.setHidden(on);
+    this.ledges.setHidden(on);
     if (on) {
       for (const rt of this.rts.values()) this.dropRT(rt);
       this.rts.clear();
@@ -587,6 +609,7 @@ export class Overlays {
     this.offs.length = 0;
     this.rockfall.dispose();
     this.caves.dispose();
+    this.ledges.dispose();
     for (const rt of this.rts.values()) this.dropRT(rt);
     this.rts.clear();
     if (this.slowT > 0) this.ctx.game.holdTimeScale('terrain.arch', null);
