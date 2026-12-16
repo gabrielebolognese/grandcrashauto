@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 461 · 2026-12-16
+Endpoint version: 462 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6264,6 +6264,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v462 · 2026-12-16:** Fixed a shader error (uNight declared twice) that made rivers and lakes invisible since 'Rivers of liquid light'. Fly or drive to any river and wait for night to see them glow again.
 
 - **v461 · 2026-12-16:** Lanes: big features, new models and textures run at xhigh effort, everything else at high (was max for all).
 

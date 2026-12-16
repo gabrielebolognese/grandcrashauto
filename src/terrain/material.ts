@@ -541,7 +541,7 @@ export function createWaterMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <common>', '#include <common>\nattribute vec4 aGlowL;\nvarying vec4 vGlowL;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlowL = aGlowL;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uTime;\nuniform float uNight;\nvarying vec4 vGlowL;\n${GLSL_GLOW_RIPPLES}`)
+      .replace('#include <common>', `#include <common>\nuniform float uTime;\nvarying vec4 vGlowL;\n${GLSL_GLOW_RIPPLES}`)
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
@@ -641,7 +641,6 @@ varying vec3 vGlowC;`,
         `#include <common>
 uniform float uTime;
 uniform vec3 uOrigin;
-uniform float uNight;
 varying vec4 vRiver;
 varying vec2 vFlow;
 varying float vSurge;

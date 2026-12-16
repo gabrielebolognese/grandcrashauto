@@ -501,6 +501,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   entry, `--cycles`, `--trace src/x.ts`, `--root DIR` (git archive). History: v324 OK, v325–v355 crash, v356 OK.
 
 ## Gotchas
+- terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
+  re-declare it in a chain() injection of a hazed material (river + lake did → 'redefinition', program invalid,
+  water invisible; fixed for ASK-T6). GLSL has no redefinition guard: grep HAZE_PARS before adding a uniform.
 - Import cycles (TDZ at boot): the :5999 preview is the Vite DEV server (native ESM: reading a cycle partner's
   let/const/class/default before it evaluated THROWS → stuck at 0 %). `vite build` (smoke, perf, Netlify) turns every
   top-level binding into `var` (undefined, silent): smoke runs never see it. Never read a glob member or a cycle
