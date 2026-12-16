@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CarBuild } from '../../vehicle/CarBuild';
 import type { CarDimensions, CarVisual, WheelVisual } from '../../game/contracts';
 import { FLEET } from './config';
-import { packDent } from './render/FleetMaterial';
+import { finishCode, packDent } from './render/FleetMaterial';
 import { F_FORCE, F_NOWHEELS, F_PART, type DefBatch, type DefInfo, type LooseWheel } from './render/FleetRenderer';
 import { LIGHT, PART } from './types';
 import { len3 } from '../../core/math';
@@ -198,6 +198,17 @@ export class GenVisual implements CarVisual {
   applyBuild(build: CarBuild): void {
     _c.set(build.paint.color);
     this.batch.setColor(this.slot, _c);
+    // S04-b: a re-paint (paint booth, garage) carries its finish; the spawn build doesn't reach here
+    this.setFinish(finishCode(build.paint.finish));
+  }
+
+  /** S04-b · paint finish code (FleetMaterial FINISH) or name. */
+  setFinish(f: number | string): void {
+    this.batch.setFinish(this.slot, typeof f === 'number' ? f : finishCode(f));
+  }
+
+  get finish(): number {
+    return this.batch.finishOf(this.slot);
   }
 
   setLights(st: { brake: boolean; reverse: boolean; headlights: boolean; underglow: boolean }): void {

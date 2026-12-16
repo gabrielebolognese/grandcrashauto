@@ -446,7 +446,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
    * V01 Slice C: drive a GENERATED vehicle (ctx.fleet def) at scale 0.5–4. A synthesized stock build (paint = the
    * def colour) keeps the headlight / turbo / audio code paths; the physics come from the def (resolveParamsDef).
    */
-  spawnDef(defId: string, pose: Pose, o?: { scale?: number; color?: string; seed?: number }, playable?: Playable | null): boolean {
+  spawnDef(defId: string, pose: Pose, o?: { scale?: number; color?: string; seed?: number; finish?: string }, playable?: Playable | null): boolean {
     const fleet = this.ctx.fleet;
     const def = fleet?.def(defId);
     if (!fleet || !def) return false;
@@ -460,7 +460,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     build.paint.color = color;
     this.gen = { def, scale, model };
     this.defId = def.id;
-    this.spawnWith(build, pose, fleet.createVisual(def.id, { color, scale, seed: o?.seed }));
+    this.spawnWith(build, pose, fleet.createVisual(def.id, { color, scale, seed: o?.seed, finish: o?.finish }));
     this.playable = playable ?? null;
     return true;
   }

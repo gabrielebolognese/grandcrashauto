@@ -89,6 +89,8 @@ export interface FleetSpawnOpts {
   editor?: boolean;
   /** G06 BUILD: spawn held (body disabled at its exact pose, no AI) until the editor's PLAY. */
   frozen?: boolean;
+  /** S04-b · paint finish: 'stock' (default) · 'gloss' · 'metallic' · 'matte' · 'pearl' · 'chrome' (CarBuild's 'shift' = pearl). */
+  finish?: string;
   /** With `wreck`: seconds of embers + a thinning smoke column (default CONFIG.features.fleet.wreckSmoulder, 0 = none). */
   smoulder?: number;
 }
@@ -103,6 +105,8 @@ export interface FleetBatch {
   add(m: THREE.Matrix4, color: THREE.Color, seed?: number): number;
   set(slot: number, m: THREE.Matrix4): void;
   setState(slot: number, s: { lights?: number; char?: number; glass?: number }): void;
+  /** S04-b · paint finish code (render/FleetMaterial FINISH). */
+  setFinish?(slot: number, code: number): void;
   remove(slot: number): void;
   readonly count: number;
 }

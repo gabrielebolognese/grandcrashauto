@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CarBuild } from '../../vehicle/CarBuild';
 import type { CarDimensions, CarVisual } from '../../game/contracts';
 import type { IFleet, VehicleDef } from '../../features/fleet/types';
+import { finishCode } from '../../features/fleet/render/FleetMaterial';
 
 /**
  * S04 · A V01 fleet vehicle on the garage turntable: `fleet.createPreview` (standalone instanced meshes in the fleet
@@ -12,6 +13,8 @@ export interface FleetPreviewVisual extends CarVisual {
   readonly defId: string;
   setColor(hex: string): void;
   setScale(s: number): void;
+  /** S04-b · paint finish (stock gloss metallic matte pearl chrome). */
+  setFinish(f: string): void;
 }
 
 const _c = new THREE.Color();
@@ -66,6 +69,15 @@ export function createFleetPreview(fleet: IFleet, def: VehicleDef, color: string
     },
     setScale(s: number) {
       fit(s);
+    },
+    setFinish(f: string) {
+      const a = body?.geometry.getAttribute('aState') as THREE.InstancedBufferAttribute | undefined;
+      if (!a) return;
+      const arr = a.array as Float32Array;
+      const v = finishCode(f) * 65536;
+      if (arr[2] === v) return;
+      arr[2] = v;
+      a.needsUpdate = true;
     },
   };
   return v;

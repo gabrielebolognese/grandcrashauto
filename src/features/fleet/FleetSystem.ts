@@ -16,7 +16,7 @@ import { FleetVehicle, type FleetHost } from './FleetVehicle';
 import { GenVisual } from './GenVisual';
 import { defInfo, FleetRenderer, type DefBatch, type DefInfo } from './render/FleetRenderer';
 import { LIGHT, QUIRK, type FleetBatch, type FleetSpawnOpts, type FleetVehicleHandle, type IFleet, type SpecialHook, type VehicleDef } from './types';
-import { packDent } from './render/FleetMaterial';
+import { finishCode, packDent } from './render/FleetMaterial';
 import { FleetSpecials } from './special';
 import { len3 } from '../../core/math';
 
@@ -334,6 +334,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     _m.compose(_p.set(x, y, z), _q, _s.set(s, s, s));
     const slot = batch.add(_m, _c, R());
     batch.setQuirks(slot, quirks);
+    if (o.finish) batch.setFinish(slot, finishCode(o.finish));
     if (dented && def.body.length < 6) {
       const sx = R() < 0.5 ? 1 : -1;
       const o4 = slot * 4;
@@ -417,7 +418,9 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     this.renderer!.ensureBuilt(b, 0);
     this.renderer!.ensureBuilt(b, 1);
     _c.set(o.color ?? def.body.palette[0]);
-    return new GenVisual(b, this.info(def), _c, THREE.MathUtils.clamp(o.scale ?? 1, 0.5, 4), o.seed ?? 1, () => this.renderer!.addLoose());
+    const vis = new GenVisual(b, this.info(def), _c, THREE.MathUtils.clamp(o.scale ?? 1, 0.5, 4), o.seed ?? 1, () => this.renderer!.addLoose());
+    if (o.finish) vis.setFinish(o.finish);
+    return vis;
   }
 
   registerSpecial(id: string, make: (ctx: GameContext, def: VehicleDef) => SpecialHook): void {

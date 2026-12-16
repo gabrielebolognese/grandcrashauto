@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 499 · 2026-12-16
+Endpoint version: 500 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4625,12 +4625,14 @@ drive-through paint booth with roller doors at the back. More showrooms appear i
   slabs onto the display cars, crushing them, bursting every pane left and dropping the sign, in slow motion.
 - **Drive in at the side door** (or stop anywhere inside the hall) under 25 km/h: the SHOWROOM prompt appears
   (F · pad INTERACT · phone SHOWROOM button). The garage opens on its **Showroom** tab: every hero car and every
-  generated vehicle (cars, sports, utility, service, buses…) as cards with a class filter, a colour row and a size
-  row (×0.5–×4 for generated vehicles), plus a **Weapons** row that bolts V08 mounts on at the door (Keep · Bare ·
+  generated vehicle (cars, sports, utility, service, buses…) as cards with a class filter, a colour row, a **finish**
+  row (Stock · Gloss · Metallic · Matte · Pearl · Chrome; hero cars: gloss to pearl) and a size row (×0.5–×4 for
+  generated vehicles), plus a **Weapons** row that bolts V08 mounts on at the door (Keep · Bare ·
   Interceptor · Sentinel · Artillery · Wasteland). DRIVE rolls you out of the service door in it at 15 km/h; Back returns you to
   the door in your car. Hero cars keep the full garage (paint, wheels, kit, stance, perf).
 - **Paint booth**: drive through it at any speed: three puffs of coloured mist, a confetti pop and a random two-tone
-  paint job with matching rims.
+  paint job with matching rims and a random finish (gloss, metallic, pearl, matte; a generated car comes out chrome
+  one time in five).
 - `damage restore` (or `showroom restore`) rebuilds the glass, the sign and the display cars.
 
 Commands:
@@ -4638,8 +4640,9 @@ Commands:
 - `showroom go nearest|<name|id> [dist 45]` · on its forecourt, facing the glass
 - `showroom smash [speed 150]` · 160 m in front of the nearest glass wall, facing it, already at 150 km/h
 - `showroom open [nearest|<name>]` · open the garage on the Showroom tab (DRIVE leaves by that door)
-- `showroom pick <defId|coupe|hatch|muscle|suv…> [color #hex] [size 2] [mounts none|interceptor|wasteland|artillery|sentinel]`
-  · choose in the open showroom (e.g. `showroom pick bus color #ff7a6b`, `showroom pick monster size 2 mounts sentinel`)
+- `showroom pick <defId|coupe|hatch|muscle|suv…> [color #hex] [size 2] [finish gloss|metallic|matte|pearl|chrome] [mounts none|interceptor|wasteland|artillery|sentinel]`
+  · choose in the open showroom (e.g. `showroom pick bus color #ff7a6b`, `showroom pick super color #ffb38a chrome`,
+  `showroom pick monster size 2 mounts sentinel`)
 - `showroom drive` · drive out of the service door in the pick (`gca.json().control.playable` = `fleet.<id>`)
 - `showroom paint` · a paint-booth job on your car right now
 - `showroom wall roof|back|side|door|mezzanine|booth` · knock one part down · `showroom collapse` · both walls go,
@@ -4652,6 +4655,9 @@ Collapse scene: `showroom go nearest dist 60; wait 2; showroom collapse; wait 5`
 turning display cars, every pane bursts outward.
 Second scene: `showroom open; showroom pick bus color #ff7a6b; showroom drive` — a coral city bus rolls out of
 the service door.
+Chrome scene: `showroom open; showroom pick super color #ffb38a chrome; showroom drive; wait 1; time 18` — a mirror
+supercar rolls out into a sunset and reflects the sky (also `fleet drive limo chrome`, `fleet spawn sports x6 ahead 20
+matte`, `fleet finish chrome all` re-finishes your generated car + every spawned one).
 
 ### S05 · Towns & villages
 
@@ -6707,6 +6713,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v500 · 2026-12-16:** Generated cars now have a paint finish: gloss, metallic, matte, pearl or chrome. Pick it on the showroom's new Finish row, or try 'fleet drive limo chrome' / 'fleet finish chrome all'; the paint booth sometimes turns a generated car chrome.
 
 - **v499 · 2026-12-16:** Landmarks now get their horizon labels at the real tower (look at one from afar), radio masts and towers flash red aviation lights at night, and no landmark blocks the airport climb-out or the ferry lane. Try: night; landmark go mast agl 400.
 

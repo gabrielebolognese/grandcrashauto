@@ -39,9 +39,9 @@ export interface GarageHost {
   // S04 showroom (optional: older hosts have no fleet)
   showroomName?(): string | null;
   fleetCards?(): FleetCard[];
-  fleetPick?(): { defId: string; color: string; scale: number } | null;
+  fleetPick?(): { defId: string; color: string; scale: number; finish?: string } | null;
   pickFleet?(defId: string): void;
-  setFleet?(o: { color?: string; scale?: number }): void;
+  setFleet?(o: { color?: string; scale?: number; finish?: string }): void;
   leaveFleet?(): void;
   mountPick?(): string | null;
   setMount?(m: string | null): void;
@@ -840,7 +840,27 @@ export class GarageUI {
       sizes.appendChild(b);
       return { b, v };
     });
-    r2.append(lab, custom, sw, this.sep(), this.label('Size'), sizes);
+    // S04-b paint finish: fleet = per-instance roughness / metalness (FleetMaterial), hero = CarBuild paint.finish
+    const FINS: { id: string; label: string; title: string; hero: boolean }[] = [
+      { id: 'stock', label: 'Stock', title: 'Factory paint', hero: false },
+      { id: 'gloss', label: 'Gloss', title: 'Deep wet gloss', hero: true },
+      { id: 'metallic', label: 'Metallic', title: 'Metal-flake shine', hero: true },
+      { id: 'matte', label: 'Matte', title: 'Flat satin, no reflections', hero: true },
+      { id: 'pearl', label: 'Pearl', title: 'Shifts hue at the edges', hero: true },
+      { id: 'chrome', label: 'Chrome', title: 'A tinted mirror', hero: false },
+    ];
+    const fins = el('div', 'gar-chips gar-sr-finish');
+    const finBtns = FINS.map((f) => {
+      const b = button('gar-chip', `<span>${f.label}</span>`, f.title);
+      b.addEventListener('click', () => {
+        if (host.fleetPick?.()) host.setFleet?.({ finish: f.id });
+        else if (f.hero) host.change((x) => (x.paint.finish = f.id as CarBuild['paint']['finish']), null);
+        host.sound('click');
+      });
+      fins.appendChild(b);
+      return { f, b };
+    });
+    r2.append(lab, custom, sw, this.sep(), this.label('Finish'), fins, this.sep(), this.label('Size'), sizes);
     p.appendChild(r2);
     this.refreshers.push((b) => {
       buildFleet();
@@ -866,6 +886,11 @@ export class GarageUI {
       custom.classList.toggle('is-on', !matched);
       custom.style.setProperty('--sw', matched ? 'transparent' : col);
       if (document.activeElement !== input && input.value !== col) input.value = col;
+      const curFin = fp ? fp.finish ?? 'stock' : b.paint.finish;
+      for (const { f, b: btn } of finBtns) {
+        btn.classList.toggle('is-on', f.id === curFin);
+        btn.disabled = !fp && !f.hero;
+      }
       sizes.classList.toggle('is-off', !fp);
       for (const { b: btn, v } of sizeBtns) {
         btn.classList.toggle('is-on', !!fp && Math.abs(fp.scale - v) < 0.01);

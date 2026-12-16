@@ -9,12 +9,13 @@ import { FLEET } from './config';
  * X explode. `become car` gives the garage car back (ControlManager / carPlayable hooks read vehicle.playable).
  */
 
-const opts = { scale: 0, color: '' };
+const opts = { scale: 0, color: '', finish: '' };
 
-/** One-shot overrides for the next become (fleet drive taxi scale 3 color #ff7a6b). */
-export function setNextBecome(scale: number, color: string): void {
+/** One-shot overrides for the next become (fleet drive taxi scale 3 color #ff7a6b finish chrome). */
+export function setNextBecome(scale: number, color: string, finish = ''): void {
   opts.scale = scale;
   opts.color = color;
+  opts.finish = finish;
 }
 
 export function fleetPlayable(ctx: GameContext, defId: string): Playable {
@@ -34,10 +35,12 @@ export function fleetPlayable(ctx: GameContext, defId: string): Playable {
       const v = ctx.vehicle;
       const scale = opts.scale > 0 ? opts.scale : FLEET.spawnScale;
       const color = opts.color || undefined;
+      const finish = opts.finish || undefined;
       opts.scale = 0;
       opts.color = '';
+      opts.finish = '';
       const pose = { position: { x: h.position.x, y: h.grounded ? groundAt(h.position.x, h.position.z) : h.position.y, z: h.position.z }, yaw: h.yaw };
-      const ok = v.spawnDef?.(defId, pose, { scale, color }, self);
+      const ok = v.spawnDef?.(defId, pose, { scale, color, finish }, self);
       if (!ok) throw new Error(`no vehicle def "${defId}"`);
       const b = v.chassis;
       if (b && h.velocity.lengthSq() > 0.01) b.setLinvel({ x: h.velocity.x, y: h.velocity.y, z: h.velocity.z }, true);

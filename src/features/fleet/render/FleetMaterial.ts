@@ -6,7 +6,7 @@ import { GLOBAL_UNIFORMS } from '../../../core/uniforms';
  * Geometry attribute aVeh = (paintMask, part bit, quirk mask). Per-instance attributes:
  *  - instanceColor: paint (where paintMask == 1)
  *  - aState (vec4): x char 0..1 · y glass 0 intact / 1 cracked / 2 shattered / 3 crushed flat (V05) · z lights (low byte, LIGHT bits)
- *    + 256 × quirks (QUIRK bits) · w part hide mask (bit per part; NEGATIVE = show ONLY those parts → a detached door
+ *    + 256 × quirks (QUIRK bits) + 65536 × paint finish (S04-b: FINISH codes, 0 stock) · w part hide mask (bit per part; NEGATIVE = show ONLY those parts → a detached door
  *    is another instance of the SAME mesh)
  *  - aDentP (vec4): 4 packed dent centres (model space, 8 bits per axis over ±8 m) · aDentS (vec4): their depths (m)
  * Lamp lenses (0.25) glow with the head / brake bits and at night; beacon lenses (0.15) flash red/blue/amber.
@@ -24,6 +24,7 @@ uniform float fTime;
 varying float vPM;
 varying float vChar;
 varying float vGlass;
+varying float vFin;
 varying vec3 vFEmit;
 varying vec3 vLP;
 varying vec3 vLN;
@@ -82,16 +83,20 @@ vLN = normal;
   float quirks = 0.0;
   vChar = 0.0;
   vGlass = 0.0;
+  vFin = 0.0;
   #ifdef USE_INSTANCING
     vChar = aState.x;
     vGlass = aState.y;
     lights = mod(floor(aState.z + 0.5), 256.0);
-    quirks = floor(aState.z / 256.0 + 0.001);
+    quirks = mod(floor(aState.z / 256.0 + 0.001), 256.0);
+    vFin = floor(aState.z / 65536.0 + 0.001);
   #endif
   vec3 paint = vec3(1.0);
   #ifdef USE_INSTANCING_COLOR
     paint = instanceColor.rgb;
   #endif
+  // S04-b chrome: the paint becomes a tinted mirror (metal reflects its diffuse colour)
+  if (vFin > 4.5) paint = mix(paint, vec3(0.96), 0.6);
   // personality: a mismatched (primer / junkyard red) right front door
   if (abs(aVeh.y - 6.0) < 0.5 && fleetBit(quirks, 8.0) > 0.5) {
     paint = mix(vec3(0.42, 0.44, 0.46), vec3(0.55, 0.1, 0.08), step(0.5, fract(paint.r * 13.7 + paint.g * 7.1)));
@@ -125,9 +130,13 @@ const FRAG_PARS = /* glsl */ `
 varying float vPM;
 varying float vChar;
 varying float vGlass;
+varying float vFin;
 varying vec3 vFEmit;
 varying vec3 vLP;
 varying vec3 vLN;
+// S04-b paint finish (FINISH codes): stock · gloss · metallic · matte · pearl · chrome
+const float FIN_R[6] = float[6](0.3, 0.1, 0.24, 0.84, 0.16, 0.04);
+const float FIN_M[6] = float[6](0.32, 0.1, 0.78, 0.0, 0.42, 1.0);
 `;
 
 const FRAG_GLASS = /* glsl */ `
@@ -141,6 +150,17 @@ if (vPM > 0.375 && vPM < 0.75 && vGlass > 0.5) {
   float e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
   diffuseColor.rgb = mix(vec3(0.38, 0.44, 0.5), vec3(0.76, 0.82, 0.86), h) * (e < 0.07 ? 0.4 : 1.0);
 }
+#ifndef FLAT_SHADED
+// S04-b pearl: the colour slides toward its neighbour hue at grazing angles
+if (vPM > 0.75 && vFin > 3.5 && vFin < 4.5) {
+  float fr = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb.brg * 0.75 + 0.2, fr * fr * 0.6);
+}
+#endif
+`;
+
+const FRAG_FINISH = /* glsl */ `
+int fFi = int(clamp(vFin, 0.0, 5.0) + 0.5);
 `;
 
 type Shader = THREE.WebGLProgramParametersWithUniforms;
@@ -158,12 +178,12 @@ export function createFleetMaterial(): THREE.MeshStandardMaterial {
     shader.vertexShader = vs;
     let fs = after(shader.fragmentShader, 'common', FRAG_PARS);
     fs = after(fs, 'color_fragment', FRAG_GLASS);
-    fs = after(fs, 'roughnessmap_fragment', 'roughnessFactor = vPM > 0.75 ? mix(0.3, 0.9, vChar) : (vPM > 0.375 ? (vGlass > 0.5 ? 0.5 : 0.04) : (vPM > 0.1 ? 0.14 : mix(0.62, 0.95, vChar)));');
-    fs = after(fs, 'metalnessmap_fragment', 'metalnessFactor = vPM > 0.75 ? 0.32 * (1.0 - vChar) : (vPM > 0.1 ? 0.0 : 0.08);');
+    fs = after(fs, 'roughnessmap_fragment', FRAG_FINISH + 'roughnessFactor = vPM > 0.75 ? mix(FIN_R[fFi], 0.9, vChar) : (vPM > 0.375 ? (vGlass > 0.5 ? 0.5 : 0.04) : (vPM > 0.1 ? 0.14 : mix(0.62, 0.95, vChar)));');
+    fs = after(fs, 'metalnessmap_fragment', 'metalnessFactor = vPM > 0.75 ? FIN_M[fFi] * (1.0 - vChar) : (vPM > 0.1 ? 0.0 : 0.08);');
     fs = after(fs, 'emissivemap_fragment', 'totalEmissiveRadiance += vFEmit;');
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => 'gca-fleet-v1';
+  mat.customProgramCacheKey = () => 'gca-fleet-v2';
   return mat;
 }
 
@@ -178,7 +198,7 @@ export function createFleetDepthMaterial(): THREE.MeshDepthMaterial {
     shader.uniforms.fNight = GLOBAL_UNIFORMS.uNight;
     shader.uniforms.fTime = GLOBAL_UNIFORMS.uTime;
   };
-  mat.customProgramCacheKey = () => 'gca-fleet-depth-v1';
+  mat.customProgramCacheKey = () => 'gca-fleet-depth-v2';
   return mat;
 }
 
@@ -186,4 +206,15 @@ export function createFleetDepthMaterial(): THREE.MeshDepthMaterial {
 export function packDent(x: number, y: number, z: number): number {
   const q = (v: number) => Math.max(0, Math.min(255, Math.round(((v + 8) / 16) * 255)));
   return q(x) + q(y) * 256 + q(z) * 65536;
+}
+
+/** S04-b · Paint finish codes (aState.z / 65536). 0 = the def's stock paint (the pre-S04-b look). */
+export const FINISH = { stock: 0, gloss: 1, metallic: 2, matte: 3, pearl: 4, chrome: 5 } as const;
+export type FleetFinish = keyof typeof FINISH;
+export const FLEET_FINISHES = Object.keys(FINISH) as FleetFinish[];
+/** Any finish name (CarBuild's gloss / metallic / matte / pearl / shift too) → code; unknown = stock. */
+export function finishCode(f: string | undefined | null): number {
+  if (!f) return 0;
+  if (f === 'shift') return FINISH.pearl;
+  return (FINISH as Record<string, number>)[f] ?? 0;
 }

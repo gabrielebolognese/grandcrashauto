@@ -6,6 +6,7 @@ import { FLEET } from './config';
 import type { FleetSystem } from './FleetSystem';
 import type { FleetVehicle } from './FleetVehicle';
 import { setNextBecome } from './playable';
+import { FLEET_FINISHES, finishCode } from './render/FleetMaterial';
 import type { FleetSpawnOpts, FleetVehicleHandle } from './types';
 
 /**
@@ -54,7 +55,7 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
   const sub = args[0] ?? 'list';
   if (sub === 'list' || sub === 'help') {
     return `fleet defs (${sys.defs.length}): ${sys.defs.map((d) => `${d.id} (${d.name}, ${d.cls})`).join(' · ')}\n` +
-      'fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed 20] [wreck [smoulder S]] · fleet rain [N] [id] [wreck] · fleet wrecks [N] [id] [ahead M] · fleet drive <id> [scale S] · fleet lineup · fleet explode [all|N] · fleet crush [all|N] · fleet smoke [all|N] [fire] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S';
+      'fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [gloss|metallic|matte|pearl|chrome] [ai cruise speed 20] [wreck [smoulder S]] · fleet rain [N] [id] [wreck] · fleet wrecks [N] [id] [ahead M] · fleet drive <id> [scale S] [color #hex] [chrome…] · fleet finish <gloss|metallic|matte|pearl|chrome|stock> [N|all] · fleet lineup · fleet explode [all|N] · fleet crush [all|N] · fleet smoke [all|N] [fire] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S';
   }
   if (sub === 'stats') return JSON.stringify({ ...sys.stats, ...sys.extraStats });
   if (sub === 'lineup') return lineup(sys, ctx);
@@ -130,8 +131,27 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
     if (!def) return `error: unknown vehicle "${id}" — fleet list`;
     const s = num(opt(args, 'scale'));
     const col = rawColor(raw);
-    setNextBecome(Number.isFinite(s) ? THREE.MathUtils.clamp(s, 0.5, 4) : 0, col ?? '');
+    setNextBecome(Number.isFinite(s) ? THREE.MathUtils.clamp(s, 0.5, 4) : 0, col ?? '', finishArg(args) ?? '');
     return ctx.commands.exec(`become fleet.${def.id}`);
+  }
+  if (sub === 'finish' || sub === 'paint') {
+    // S04-b: re-finish the driven generated car + the N nearest spawned ones (gloss metallic matte pearl chrome stock)
+    const f = finishArg(args.slice(1)) ?? args[1];
+    if (!f || !(FLEET_FINISHES as string[]).includes(f)) return `error: fleet finish <${FLEET_FINISHES.join('|')}> [N|all]`;
+    const code = finishCode(f);
+    let done = 0;
+    const vis = ctx.vehicle.visual as { setFinish?(c: number): void } | null;
+    if (vis?.setFinish) {
+      vis.setFinish(code);
+      done++;
+    }
+    const me = playerPose(ctx);
+    const list = sys.vehicles.filter((v) => v.alive).sort((a, b) => a.position.distanceToSquared(me.position) - b.position.distanceToSquared(me.position));
+    const nArg = args.find((a, i) => i >= 2 && (a === 'all' || Number.isFinite(num(a))));
+    const n = nArg === 'all' ? list.length : Math.min(list.length, nArg ? num(nArg) : vis?.setFinish ? 0 : 1);
+    for (let i = 0; i < n; i++) list[i].batch.setFinish(list[i].slot, code);
+    done += n;
+    return done ? `${done} vehicle${done === 1 ? '' : 's'} refinished ${f}` : 'error: no generated vehicle to refinish (fleet drive … / fleet spawn … first)';
   }
   if (sub === 'rain') {
     const n = Math.max(1, Math.min(60, Number.isFinite(num(args[1])) ? num(args[1]) : 20));
@@ -172,6 +192,8 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
     else if (FLEET.spawnScale !== 1) o.scale = FLEET.spawnScale;
     const col = rawColor(raw);
     if (col) o.color = col;
+    const fin = finishArg(a);
+    if (fin) o.finish = fin;
     const ai = opt(a, 'ai');
     if (ai === 'cruise' || ai === 'parked' || ai === 'none') o.ai = ai;
     const sp = num(opt(a, 'speed'));
@@ -298,6 +320,13 @@ function wrecks(sys: FleetSystem, args: string[], ctx: GameContext): string {
   return ok
     ? `aftermath: ${ok} burnt-out wrecks ${Math.round(start)}–${Math.round(far)} m ahead (${flipped} on their roofs / sides, ${Math.min(3, ok)} still smoking; fleet repair restores them, fleet clear removes them)`
     : 'error: nothing spawned';
+}
+
+/** S04-b: `finish chrome` or a bare finish word (gloss metallic matte pearl chrome). */
+function finishArg(a: readonly string[]): string | undefined {
+  const i = a.indexOf('finish');
+  if (i >= 0 && a[i + 1] && (FLEET_FINISHES as string[]).includes(a[i + 1])) return a[i + 1];
+  return a.find((t) => t !== 'stock' && (FLEET_FINISHES as string[]).includes(t));
 }
 
 /** The colour as typed (args are lowercased; '#ff7a6b' survives but keep the raw spelling). */

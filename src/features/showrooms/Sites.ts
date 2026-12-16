@@ -303,10 +303,17 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
     b.paint.twoTone = true;
     b.paint.roofColor = roof;
     b.wheels.rimColor = roof;
-    const fins = ['gloss', 'metallic', 'pearl'] as const;
+    const fins = ['gloss', 'metallic', 'pearl', 'matte'] as const;
     b.paint.finish = fins[Math.floor(Math.random() * fins.length)];
+    let fin: string = b.paint.finish;
     try {
       veh.applyBuild(b);
+      // S04-b: a generated car (fleet def) has one more finish the hero paint can't do: 1 in 5 comes out chrome
+      const gv = veh.visual as { setFinish?(f: string): void } | null;
+      if (gv?.setFinish && Math.random() < 0.2) {
+        gv.setFinish('chrome');
+        fin = 'chrome';
+      }
     } catch {
       return 'error: paint failed';
     }
@@ -330,9 +337,9 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
     } catch {
       /* audio */
     }
-    ctx.events.emit('toast', { text: `🎨 Fresh paint: ${colorName(body)} + ${colorName(roof)}`, ms: 1800 });
+    ctx.events.emit('toast', { text: `🎨 Fresh paint: ${colorName(body)} + ${colorName(roof)}, ${fin}`, ms: 1800 });
     ctx.events.emit('showrooms.paint', { site: s?.id ?? 0, color: body, roof });
-    return `painted ${body} with a ${roof} roof and rims`;
+    return `painted ${body} (${fin}) with a ${roof} roof and rims`;
   }
 
   // ───────────────────────────── garage ─────────────────────────────
@@ -354,7 +361,7 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
   }
 
   /** Garage → world: the hero build or a fleet def, rolling out of the service door at exitKmh. */
-  driveOut(o: { build?: CarBuild; defId?: string; color?: string; scale?: number; mounts?: string | null }): void {
+  driveOut(o: { build?: CarBuild; defId?: string; color?: string; scale?: number; finish?: string; mounts?: string | null }): void {
     const ctx = this.ctx;
     const s = this.openSite;
     this.openSite = null;
@@ -366,7 +373,7 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
     ctx.game.play();
     const v = s ? SHOWROOM.exitKmh / 3.6 : 0;
     if (o.defId) {
-      setNextBecome(o.scale ?? 1, o.color ?? '');
+      setNextBecome(o.scale ?? 1, o.color ?? '', o.finish === 'stock' ? '' : o.finish ?? '');
       const c = ctx.control as { becomeNow?(id: string): string };
       const r = c.becomeNow ? c.becomeNow(`fleet.${o.defId}`) : (void ctx.control.become(`fleet.${o.defId}`), '');
       if (r.startsWith('error')) ctx.events.emit('toast', { text: r, ms: 2400 });

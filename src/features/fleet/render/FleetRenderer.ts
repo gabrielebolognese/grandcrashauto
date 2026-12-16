@@ -331,7 +331,17 @@ export class DefBatch implements FleetBatch {
 
   setQuirks(slot: number, q: number): void {
     const o = slot * 4 + 2;
-    this.st[o] = (this.st[o] % 256) + (q & 255) * 256;
+    this.st[o] = (this.st[o] % 256) + (q & 255) * 256 + Math.floor(this.st[o] / 65536) * 65536;
+  }
+
+  /** S04-b · paint finish code (FleetMaterial FINISH: 0 stock, 1 gloss, 2 metallic, 3 matte, 4 pearl, 5 chrome). */
+  setFinish(slot: number, code: number): void {
+    const o = slot * 4 + 2;
+    this.st[o] = (this.st[o] % 65536) + Math.max(0, Math.min(5, code | 0)) * 65536;
+  }
+
+  finishOf(slot: number): number {
+    return Math.floor(this.st[slot * 4 + 2] / 65536);
   }
 
   setHide(slot: number, mask: number): void {
@@ -598,7 +608,7 @@ export class FleetRenderer {
           const fsa = fl.stateArray();
           fsa[k * 4] = b.st[s * 4];
           fsa[k * 4 + 1] = 0;
-          fsa[k * 4 + 2] = b.st[s * 4 + 2] % 256;
+          fsa[k * 4 + 2] = (b.st[s * 4 + 2] % 256) + Math.floor(b.st[s * 4 + 2] / 65536) * 65536;
           fsa[k * 4 + 3] = 0;
           inst++;
           tris += 120;

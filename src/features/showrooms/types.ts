@@ -31,7 +31,7 @@ export interface IShowrooms {
   readonly sites: readonly ShowroomSiteInfo[];
   nearest(p: THREE.Vector3): ShowroomSiteInfo | null;
   /** Garage UI → drive out of the site the garage was opened from (or the world spawn). */
-  driveOut(o: { build?: import('../../vehicle/CarBuild').CarBuild; defId?: string; color?: string; scale?: number; mounts?: string | null }): void;
+  driveOut(o: { build?: import('../../vehicle/CarBuild').CarBuild; defId?: string; color?: string; scale?: number; finish?: string; mounts?: string | null }): void;
   command(line: string): string;
 }
 

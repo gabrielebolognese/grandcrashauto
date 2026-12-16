@@ -1,7 +1,7 @@
 import { CONFIG } from '../../config';
 import { reportError } from '../../core/debugOverlay';
 import type { CarModelInfo, CarVisual, GameContext, IGarage } from '../../game/contracts';
-import { cloneBuild, stockBuild, type CarBuild, type CarModelId } from '../../vehicle/CarBuild';
+import { cloneBuild, stockBuild, PAINT_FINISHES, type CarBuild, type CarModelId, type PaintFinish } from '../../vehicle/CarBuild';
 import { randomizeBuild } from '../../vehicle/customization/randomize';
 import { decodeShareCode, encodeShareCode, quantizeBuild, runShareSelfTest, sameBuild, shareLink } from '../../vehicle/customization/shareCode';
 import { GarageOrbit } from './GarageOrbit';
@@ -32,7 +32,7 @@ export class Garage implements IGarage, GarageHost {
   private insetsDirty = true;
   /** S04: opened from a showroom door (drive out of it) / the fleet vehicle picked on the Showroom tab. */
   private showroom: { name: string; site: number } | null = null;
-  private fleetSel: { defId: string; color: string; scale: number } | null = null;
+  private fleetSel: { defId: string; color: string; scale: number; finish: string } | null = null;
   private fleetVis: FleetPreviewVisual | null = null;
   /** S04: V08 preset bolted on when driving out of a showroom (null = keep the vehicle's saved loadout). */
   private mountSel: string | null = null;
@@ -169,7 +169,7 @@ export class Garage implements IGarage, GarageHost {
     const f = this.fleetSel;
     // S04: a fleet vehicle (or any car picked in a showroom) rolls out of the showroom's service door
     const mounts = this.mountSel;
-    if (rooms && f) rooms.driveOut({ defId: f.defId, color: f.color, scale: f.scale, mounts });
+    if (rooms && f) rooms.driveOut({ defId: f.defId, color: f.color, scale: f.scale, finish: f.finish, mounts });
     else if (rooms && (this.showroom || mounts)) rooms.driveOut({ build: b, mounts });
     else this.ctx.game.driveFromGarage(b);
   }
@@ -217,7 +217,7 @@ export class Garage implements IGarage, GarageHost {
       .map((d) => ({ id: d.id, name: d.name, brand: d.brand, cls: d.cls, icon: d.icon, topKmh: d.engine.topKmh, mass: d.mass, color: d.body.palette[0] ?? '#ff7a6b' }));
   }
 
-  fleetPick(): { defId: string; color: string; scale: number } | null {
+  fleetPick(): { defId: string; color: string; scale: number; finish: string } | null {
     return this.fleetSel;
   }
 
@@ -225,16 +225,17 @@ export class Garage implements IGarage, GarageHost {
     const def = this.ctx.fleet?.def(defId);
     if (!def) return;
     const prev = this.fleetSel;
-    this.fleetSel = { defId, color: prev?.color ?? def.body.palette[0] ?? '#ff7a6b', scale: prev?.scale ?? 1 };
+    this.fleetSel = { defId, color: prev?.color ?? def.body.palette[0] ?? '#ff7a6b', scale: prev?.scale ?? 1, finish: prev?.finish ?? 'stock' };
     this.sound('click');
     this.dirty = true;
     this.ui?.refresh(this.build);
   }
 
-  setFleet(o: { color?: string; scale?: number }): void {
+  setFleet(o: { color?: string; scale?: number; finish?: string }): void {
     const f = this.fleetSel;
     if (!f) return;
     if (o.color) f.color = o.color;
+    if (o.finish) f.finish = o.finish;
     if (o.scale !== undefined) f.scale = Math.min(4, Math.max(0.5, o.scale));
     this.dirty = true;
     this.ui?.refresh(this.build);
@@ -248,8 +249,8 @@ export class Garage implements IGarage, GarageHost {
     this.ui?.refresh(this.build);
   }
 
-  /** Agent: `showroom pick <id> [color #hex] [size s]`. */
-  showroomPick(id: string, color?: string, scale?: number, mounts?: string): string {
+  /** Agent: `showroom pick <id> [color #hex] [size s] [finish f]`. */
+  showroomPick(id: string, color?: string, scale?: number, mounts?: string, finish?: string): string {
     if (mounts) this.mountSel = mounts === 'keep' ? null : mounts;
     if (!this.isOpen) return 'error: the garage is not open';
     const hero = this.models.find((m) => m.id === id || m.name.toLowerCase() === id);
@@ -257,17 +258,19 @@ export class Garage implements IGarage, GarageHost {
       this.leaveFleet();
       if (this.build.model !== hero.id) this.setModel(hero.id);
       if (color) this.change((b) => (b.paint.color = color), 'click');
+      const hf = finish === 'shift' || finish === 'chrome' ? (finish === 'chrome' ? 'metallic' : 'shift') : finish;
+      if (hf && hf !== 'stock' && (PAINT_FINISHES as readonly string[]).includes(hf)) this.change((b) => (b.paint.finish = hf as PaintFinish), 'click');
       this.ui?.refresh(this.build);
-      return `picked ${hero.name}${color ? ` in ${color}` : ''}`;
+      return `picked ${hero.name}${color ? ` in ${color}` : ''}${hf ? ` (${hf})` : ''}`;
     }
     const def = this.ctx.fleet?.def(id);
     if (!def) return `error: no vehicle "${id}" (try: ${this.fleetCards().slice(0, 12).map((c) => c.id).join(', ')}, …)`;
     this.pickFleet(def.id);
-    this.setFleet({ color, scale });
+    this.setFleet({ color, scale, finish });
     this.syncVisual(true);
     this.dirty = false;
     const f = this.fleetSel!;
-    return `picked ${def.name} in ${f.color} at ×${f.scale}`;
+    return `picked ${def.name} in ${f.color}${f.finish !== 'stock' ? ` ${f.finish}` : ''} at ×${f.scale}`;
   }
 
   randomize(): void {
@@ -435,6 +438,7 @@ export class Garage implements IGarage, GarageHost {
       if (!def) return false;
       if (!this.fleetVis || this.fleetVis.defId !== f.defId) {
         const v = createFleetPreview(fleet, def, f.color, f.scale);
+        v.setFinish(f.finish);
         const old = this.fleetVis;
         scene.setCar(v, animate);
         this.fleetVis = v;
@@ -447,6 +451,7 @@ export class Garage implements IGarage, GarageHost {
         this.orbit?.frame(scene.carSize, scene.carCenterY, false);
       } else {
         this.fleetVis.setColor(f.color);
+        this.fleetVis.setFinish(f.finish);
         const was = scene.carSize.z;
         this.fleetVis.setScale(f.scale);
         scene.refreshCar();
