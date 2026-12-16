@@ -39,11 +39,87 @@ function debouncedReload(): Plugin {
   };
 }
 
+/**
+ * LIVE_PREVIEW only (the user's preview on :5999): after every reload, a "JUST ADDED" card lists what landed since this
+ * browser last looked (changelog of public/endpoint.md + lane/title from the lanes' landed.log). Never in the build.
+ */
+function whatsNew(): Plugin {
+  const control = process.env.GCA_CONTROL || 'C:/gca/control';
+  const script = `(async () => {
+  const KEY = 'gca.preview.seenVersion';
+  let list = [];
+  try { list = await (await fetch('/__whatsnew.json', { cache: 'no-store' })).json(); } catch { return; }
+  if (!list.length) return;
+  const latest = list[0].v;
+  const raw = localStorage.getItem(KEY);
+  localStorage.setItem(KEY, String(latest));
+  if (raw === null) return; // first visit: start counting from now
+  const seen = Number(raw);
+  const fresh = list.filter((e) => e.v > seen).slice(0, 10);
+  if (!fresh.length) return;
+  const el = (tag, css, text) => { const n = document.createElement(tag); n.style.cssText = css; if (text) n.textContent = text; return n; };
+  const card = el('div', 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483000;width:min(620px,94vw);max-height:70vh;overflow:auto;background:rgba(255,244,224,.97);color:#2b2a3a;border-left:6px solid #ff7a6b;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.35);font:14px/1.4 system-ui,sans-serif;padding:12px 16px;transition:opacity .6s');
+  const head = el('div', 'display:flex;justify-content:space-between;align-items:center;margin-bottom:6px');
+  head.append(el('b', 'font-size:13px;letter-spacing:.12em;color:#ff7a6b', 'JUST ADDED · ' + fresh.length + (fresh.length > 1 ? ' changes' : ' change')));
+  const x = el('button', 'border:0;background:none;font-size:20px;cursor:pointer;color:#2b2a3a', '×');
+  x.onclick = () => card.remove();
+  head.append(x);
+  card.append(head);
+  for (const e of fresh) {
+    const row = el('div', 'padding:6px 0;border-top:1px solid rgba(0,0,0,.08)');
+    const t = el('div', 'font-weight:700');
+    t.textContent = e.title || e.text.split('. ')[0];
+    t.append(el('span', 'font-weight:400;font-size:12px;color:#7a7690;margin-left:8px', [e.lane, e.id, 'v' + e.v].filter(Boolean).join(' · ')));
+    row.append(t);
+    if (e.title) row.append(el('div', 'color:#3d3b52', e.text));
+    card.append(row);
+  }
+  document.body.append(card);
+  setTimeout(() => { card.style.opacity = '0'; setTimeout(() => card.remove(), 700); }, 45000);
+})();`;
+  return {
+    name: 'whats-new',
+    apply: 'serve',
+    transformIndexHtml(html) {
+      return process.env.LIVE_PREVIEW ? html.replace('</body>', `<script type="module">${script}</script></body>`) : html;
+    },
+    configureServer(server) {
+      server.middlewares.use('/__whatsnew.json', (_req, res) => {
+        const lanes = new Map<number, { lane: string; id: string; title: string }>();
+        try {
+          for (const line of readFileSync(control + '/landed.log', 'utf8').split('\n')) {
+            const [, lane, id, , v, title] = line.split('\t');
+            if (v) lanes.set(Number(v.slice(1)), { lane, id, title });
+          }
+        } catch {
+          /* no lanes on this machine */
+        }
+        let md = '';
+        try {
+          md = readFileSync(server.config.root + '/public/endpoint.md', 'utf8');
+        } catch {}
+        const out: object[] = [];
+        for (const m of md.matchAll(/^- \*\*v(\d+) · ([^*]+):\*\* (.*)$/gm)) {
+          const v = Number(m[1]);
+          const text = m[3].replace(/\*\*|`/g, '').trim();
+          const l = lanes.get(v);
+          if ((l && l.lane === 'T0') || /no gameplay change/i.test(text)) continue; // lead/infra lands
+          out.push({ v, date: m[2], text, ...l });
+        }
+        out.sort((a, b) => (b as { v: number }).v - (a as { v: number }).v);
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(JSON.stringify(out.slice(0, 40)));
+      });
+    },
+  };
+}
+
 // base './' => the build works from any static host or sub-path (GitHub Pages, Netlify, Vercel, file server).
 export default defineConfig({
   base: './',
   define: { __ENDPOINT_VERSION__: JSON.stringify(endpointVersion()) },
-  plugins: [debouncedReload()],
+  plugins: [debouncedReload(), whatsNew()],
   server: {
     host: false,
     port: 5999,

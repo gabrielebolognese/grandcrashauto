@@ -24,7 +24,8 @@ write the decision down in your lane notes, and keep going.
    - No smoke runs, no screenshot reviews, no scenario scripts, whatever a spec's acceptance/test section says.
      At most ONE smoke run per task, only when strictly necessary (e.g. you can't tell from the code whether the game
      still boots): `node scripts/smoke.mjs --tag <Tn>-<id>` (Bash timeout 600000). smoke.mjs enforces the budget.
-4. Land: `node scripts/lanes/land.mjs --title "Short user-facing title" --changelog "What changed, for players and the video maker"`.
+4. Land: `node scripts/lanes/land.mjs --title "Short user-facing title" --changelog "What was added and how to try it (key / button / god-menu entry), 1–2 sentences"`.
+   The title and changelog pop up as a "JUST ADDED" card in the user's live preview after the reload: make them say what's new and how to see it.
    - It squashes, rebases on main, typechecks (the only gate), bumps the endpoint version, fast-forwards main and pushes it to the `part4` branch (not the live app).
    - Exit 2 = rebase conflict: resolve EVERY conflicted file keeping both sides' intent (other lanes' code must
      keep working), `git add`, `git rebase --continue`, land again. Exit 3/4 = fix the errors, land again.

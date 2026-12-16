@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 17 · 2026-12-16
+Endpoint version: 18 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -491,6 +491,8 @@ _Nothing yet._
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v18 · 2026-12-16:** no gameplay change. The live preview shows what landed since the last reload.
 
 - **v17 · 2026-12-16:** no gameplay change. The 8 terminals now spend their time building features instead of testing them.
 
