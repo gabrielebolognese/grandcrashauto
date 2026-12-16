@@ -160,8 +160,9 @@ export class Explosives implements FeatureSystem, IExplosives, ChargeHost {
 
   private resetAll(): void {
     this.cam.stop();
-    this.charges.clear();
-    this.barrelSys.clear();
+    // an editor layout's charges and barrels stay (R in an editor take restarts the run, the scene stays)
+    this.charges.clearLoose();
+    this.barrelSys.clearLoose();
   }
 
   dispose(): void {

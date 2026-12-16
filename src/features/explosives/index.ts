@@ -97,7 +97,7 @@ registerCodex({
   category: 'Weapons',
   feature: NAME,
   controls: {
-    pc: 'Pick Sticky bombs, C4, Timed bombs or Mines with the mouse wheel / [ ] / hold Z · J / left mouse throws (hold up to 1 s = farther: the dotted arc shows where it lands) or places (the ghost shows where: a surface within 4 m, under the car for C4, behind it for mines, out of the belly in a plane) · I / right mouse = DETONATE (that kind, in placement order) · the grenade launcher\'s right click sets off every charge · in a car, look sideways and the throw leaves the side window · shoot an explosive barrel 3 times (or ram it) · Tab ▸ Weapons ▸ Explosives',
+    pc: 'Pick Sticky bombs, C4, Timed bombs or Mines with the mouse wheel / [ ] / hold Z · J / left mouse throws (hold up to 1 s = farther: the dotted arc shows where it lands) or places (the ghost shows where: a surface within 4 m, under the car for C4, behind it for mines, out of the belly in a plane) · I / right mouse = DETONATE (that kind, in placement order) · the grenade launcher\'s right click sets off every charge · in a car, look sideways and the throw leaves the side window · shoot an explosive barrel 3 times (or ram it) · in the world editor, scale a barrel up (×10 max): it blows to scale · Tab ▸ Weapons ▸ Explosives',
     pad: 'WHEEL picks · FIRE throws / places (hold = farther) · ALT detonates · GOD ▸ Weapons ▸ Explosives',
     phone: 'WEAPON chip picks (it counts your charges: "C4 3/10") · FIRE throws / places (hold = farther) · BOOM (the ALT button) detonates · ☰ ▸ Weapons ▸ Explosives',
   },
@@ -155,9 +155,13 @@ registerGodItem({
 });
 
 // ── G04 spawnables (group Explosives) ──
+// G06 editor: rotation (pitch / roll), per-axis scale and frozen BUILD spawns; the handles take live edits
+// (setFrozen / setPose / setScale / bounds, see Barrels G06 editor ops) and an editor layout's barrels survive R
 const barrelSpawn = (kind: 'one' | 'stack' | 'pyramid') => (at: SpawnAt): SpawnHandle | null => {
   if (!sys) return null;
-  return sys.barrelSys.spawn(kind, at.position, at.yaw, { sky: at.how === 'sky', velocity: at.velocity });
+  return sys.barrelSys.spawn(kind, at.position, at.yaw, {
+    sky: at.how === 'sky', velocity: at.velocity, rotation: at.rotation, scale: at.scale, frozen: at.frozen, editor: at.owner === 'editor',
+  });
 };
 registerSpawnable({ id: 'explosives.barrel', name: 'Explosive barrel', icon: '🛢️', group: 'Explosives', feature: NAME, cost: { bodies: 1, draws: 0 }, footprint: 0.9, spawn: barrelSpawn('one') });
 registerSpawnable({ id: 'explosives.barrelStack', name: 'Barrel stack (8)', icon: '🛢️', group: 'Explosives', feature: NAME, cost: { bodies: 8, draws: 0 }, footprint: 1.8, spawn: barrelSpawn('stack') });
@@ -171,6 +175,7 @@ const chargeSpawn = (kind: number) => (at: SpawnAt): SpawnHandle | null => {
   const i = C.add(kind, at.position, new THREE.Vector3(0, 1, 0), null, -1);
   if (i < 0) return null;
   if (at.how === 'sky') C.drop(i, at.velocity ?? new THREE.Vector3(0, -2, 0));
+  if (at.owner === 'editor') C.keep[i] = 1; // G06: R in an editor take keeps the layout's charges
   const seq = C.seq[i];
   const pos = new THREE.Vector3();
   return {

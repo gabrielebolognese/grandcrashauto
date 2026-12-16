@@ -320,6 +320,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     barrels blow where they LAND), fire / beam / lava hits, 2 s within 2.4 m of a barrel fire puddle (our spot ring).
     20 % → rocket barrels (rotation snapped so the closed bottom leads, thrust along body −Y, spin, CCD; boom on the
     first |Δv| > 6 after 0.35 s or 3 s after burnout).
+  - G06 editor (ASK-T2-mxqckhfi, Crates.ts pattern): every barrel spawn is a `BarrelGroup` frame (gp / gq / gs LOCAL;
+    each drum keeps its scale-1 offset bx/by/bz + lq) → handle `scaled / rotated / setFrozen / setPose / setScale /
+    bounds`. Size lives on the GROUP (r, hh, mass, mk = mass ÷ base, k = linear factor): drums stay round (stack
+    radius = min(sx, sz) so neighbours never overlap; a lone barrel = √(sx·sz)), instance matrix stretches the shared
+    geometry (geoR / geoHH), colliders via setRadius / setHalfHeight / setMass, D01 setBounds(max(hh, r) + 0.1k).
+    Frozen = bodies disabled at their read-back pose, `fixedUpdate` adds dt to `pending` (fuse held), onHit ignored,
+    postStep skipped; unfreeze zeroes velocities + lv and gives graceSteps (no false hard-impact kill). Blast scales
+    with kb = clamp(k, 0.35, 4): radius × kb, impulse × kb (× kb² was 400 m/s), dp × min(kb, 3), fx tier small → huge,
+    merge off from kb 1.7; puddle / scorch / cook reach × kb (spots stride 5 = x y z until reach); leak / rocket force
+    × mk. `SpawnAt.owner === 'editor'` → group.editor / Charges.keep: carReset uses `clearLoose()` (R in an editor
+    take keeps the layout's barrels, mines, C4); the cap evicts non-editor barrels first.
   - `ChainCam.ts` (CameraOverride, holdTimeScale 0.3 → wide hold 0.48): cuts to a low side shot of the next charge to
     fire (alternating sides of its surface normal), wide on the centroid after the last. DOM tag `.xp-cam`.
   - `Ghost.ts`: placement ghost (one Mesh, geometry swapped per kind) + throw arc (Points, 48 dots, raycast per step

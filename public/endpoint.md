@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 453 · 2026-12-16
+Endpoint version: 454 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5955,6 +5955,12 @@ will land. Placeable charges show a **pulsing ghost** where FIRE puts them. ALT 
   its neighbours. **ROCKET BARRELS** (the surprise): 20 % of shot / burning barrels blow their lid instead, turn their
   closed bottom to the sky and fly on a jet of flame, spinning, up to ~60 m, and go off where they land: often in the
   next stack. Fireballs are batched (≤ 8 per 0.25 s, 4 on low); every barrel still does its damage.
+- **Barrels in the G06 world editor**: a barrel, stack or pyramid is one rigid group. BUILD freezes it exactly where
+  it stands (fuses held: a barrel you set off in BUILD goes up after PLAY); move / rotate (tilt too) / scale
+  (×0.1–10) edits apply live (no respawn) and the editor's box hugs the real drums. Drums stay round: a stack's
+  wider axis spreads it out. **Scaled drums blow to scale**: a ×6 barrel (5.4 m tall) goes off like a fuel depot (36 m
+  blast, the biggest fireball tier, a 6 m burning pool, a 3.6 m lid spinning away), a ×0.1 one pops. R in an editor take keeps the layout's
+  barrels, mines and C4.
 - **CHAIN CAM**: detonating **5 or more charges at once** drops the game to 0.3× and the camera **cuts from charge to
   charge as each one fires**, then holds wide on the whole line (C skips it; `chaincam off`).
 
@@ -5970,13 +5976,14 @@ will land. Placeable charges show a **pulsing ghost** where FIRE puts them. ALT 
 | `barrels pyramid` · `barrels stack` · `barrels one 5` | barrels at the crosshair (≤ 120 m, else 25 m ahead) |
 | `barrels boom` · `barrels clear` · `barrels info` | set off the one nearest the crosshair · remove all · stats (blasts, rockets, leaks, fx per 0.25 s) |
 | `spawn explosives.barrelPyramid` · `spawn explosives.mine x20` · `spawn explosives.barrel x12 sky` | G04 spawns (sky barrels go off where they land) |
+| `put explosives.barrel ahead 25 scale 6` · `put explosives.barrelPyramid ahead 18 pitch 20` · `play` | G06 editor: a giant barrel / a tilted pyramid in the layout (frozen in BUILD), then PLAY |
 | `chaincam on` · `chaincam off` | the automatic CHAIN CAM |
 | `explosives setup` (alias `x04`) | the Codex demo: a 30-barrel pyramid 24 m ahead, 3 C4 at its foot, C4 in hand |
 | `explosives info` | everything above as JSON (also `gca.json().features.explosives`) |
 
 `gca.json().features.explosives` = `{ charges { live, by { stickyBomb, c4, timedBomb, mine }, charges [ { kind, on,
 offset, armed?, fuse? } ], lastRipple [s since the ripple started, per blast], mineLaunchVy }, barrels { live, cap,
-leaking, flying, waiting, blasts, rockets, leaks, fx, fxMax250, chainLen }, chainCam { on, active }, last, current }`.
+leaking, flying, waiting, frozen, editor, blasts, rockets, leaks, fx, fxMax250, chainLen }, chainCam { on, active }, last, current }`.
 `lastRipple` logs the C4 timing (6 charges → `[0, 0.083, 0.167, …]`), `mineLaunchVy` the highest vertical speed of your
 car within 0.5 s of a mine going off next to it, `fxMax250` the most barrel fireballs shown in any 0.25 s.
 
@@ -5994,6 +6001,9 @@ Scene "minefield": `car; wait 1; place mine 16 field; wait 2; gas 6; wait 4` (ca
 
 Scene "sticky on a moving car": `car; wait 1; spawn fleet.random ahead 20; wait 1; weapon stickyBomb; aim nearest car;
 trigger tap; wait 2; detonate`.
+
+Scene "giant barrel" (G06 editor, untested): `car; wait 1; put explosives.barrel ahead 25 scale 6; play; wait 2;
+barrels boom; wait 6`: a 5.4 m drum glows, then goes off with the huge fireball tier and throws the car.
 
 ### X05 · Airstrikes (laser designator, cruise missiles, artillery, carpet bombing, the Sky Lance)
 
@@ -6146,6 +6156,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v454 · 2026-12-16:** Barrels, stacks and pyramids placed in the world editor now freeze exactly in BUILD, move / tilt / scale live without respawning and get tight selection boxes; scale one up (put explosives.barrel ahead 25 scale 6; play; barrels boom) and it goes off like a fuel depot. R in an editor take keeps the layout's barrels, mines and C4.
 
 - **v453 · 2026-12-16:** Lane notes for the islands (no gameplay change).
 

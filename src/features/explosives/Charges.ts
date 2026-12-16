@@ -57,6 +57,8 @@ export class Charges {
   readonly kind = new Uint8Array(CAP);
   readonly flags = new Uint8Array(CAP);
   readonly seq = new Float64Array(CAP);
+  /** 1 = an editor layout's charge (G06): R (carReset) keeps it. */
+  readonly keep = new Uint8Array(CAP);
   readonly px = new Float32Array(CAP); readonly py = new Float32Array(CAP); readonly pz = new Float32Array(CAP);
   readonly ox = new Float32Array(CAP); readonly oy = new Float32Array(CAP); readonly oz = new Float32Array(CAP);
   readonly nx = new Float32Array(CAP); readonly ny = new Float32Array(CAP); readonly nz = new Float32Array(CAP);
@@ -188,6 +190,7 @@ export class Charges {
     this.alive[i] = 1;
     this.kind[i] = k;
     this.flags[i] = 0;
+    this.keep[i] = 0;
     this.seq[i] = ++this.seqN;
     this.px[i] = this.ox[i] = p.x + nnx * 0.01;
     this.py[i] = this.oy[i] = p.y + nny * 0.01;
@@ -277,6 +280,11 @@ export class Charges {
       }
     }
     return best;
+  }
+
+  /** carReset: every charge but an editor layout's (R in an editor take restarts the run, the scene stays). */
+  clearLoose(): void {
+    for (let i = 0; i < this.hi; i++) if (this.alive[i] && !this.keep[i]) this.remove(i);
   }
 
   clear(): void {
