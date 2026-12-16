@@ -323,6 +323,8 @@ export class Arch implements VStructure {
   /** A leg going takes its shoulder with it (and so the keystone, and the other shoulder): staged. */
   private onFall(segments: number[]): void {
     for (const s of segments) this.fallen.add(s);
+    // W05-b: the keystone down = the arch's landmark goes into the ruin log (stump on the skyline, smoke column)
+    if (this.fallen.has(5)) this.ctx.terrain?.giants?.markRuin(this.ax, this.az, 400);
     for (const s of segments) {
       if (s >= 1 && s <= 3 && !this.fallen.has(4)) this.queue.push([this.time + 0.6 + Math.random() * 0.9, 4]);
       if (s >= 7 && s <= 9 && !this.fallen.has(6)) this.queue.push([this.time + 0.6 + Math.random() * 0.9, 6]);
@@ -624,6 +626,10 @@ export class Garden implements VStructure {
     if (!P.standing) return;
     P.standing = false;
     this.stats.felled++;
+    // W05-b: half the garden down = its landmark is a ruin
+    let down = 0;
+    for (const q of this.pillars) if (!q.standing) down++;
+    if (down * 2 >= this.pillars.length) this.ctx.terrain?.giants?.markRuin(this.ax, this.az, 400);
     // its hanging garden's lanterns go off as it goes
     for (let k = 0; k < P.pods; k++) this.podset?.queue(P.pod0 + k, 0.2 + k * 0.15);
   }

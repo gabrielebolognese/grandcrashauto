@@ -376,7 +376,78 @@ function buoyTower(): GiantModel {
 }
 
 /** Every landmark model by key (registered with W04 at import). */
+/**
+ * W05-b · far proxies of B14-b / B06 structures (the real ones are built near the player by their modules): the
+ * Lavender Arch (feet along local ±X at span 220, apex 150), the Pillar Garden (a ring of lavender pillars, R 170) and
+ * a jungle rope bridge (gates at ±80, a sagging deck).
+ */
+function violetArch(): GiantModel {
+  const parts: GiantPart[] = [];
+  const BANDS = [0xb8a6d4, 0xa08cc4, 0xc4b4dc, 0x9a88b8];
+  const S = 110;
+  const pt = (k: number): [V3, number, number] => {
+    const th = Math.PI * (1 - k / 8);
+    const e = Math.pow(Math.max(0, Math.sin(th)), 0.85);
+    const t = (0.16 + (0.075 - 0.16) * e) * S;
+    const d = (0.17 + (0.09 - 0.17) * e) * S;
+    return [[S * Math.cos(th), 150 * e, 0], (t + d) * 0.5, e];
+  };
+  for (let k = 0; k < 8; k++) {
+    const [a, ra] = pt(k);
+    const [b, rb] = pt(k + 1);
+    parts.push(tube(a, b, ra, rb, BANDS[k % 4], { seg: 7, jitter: 0.12 }));
+  }
+  parts.push(tube([-S, -12, 0], [-S, 2, 0], 19, 18, 0x9a88b8, { seg: 7, jitter: 0.15 }));
+  parts.push(tube([S, -12, 0], [S, 2, 0], 19, 18, 0x9a88b8, { seg: 7, jitter: 0.15 }));
+  parts.push(blob([0, 138, 0], [5, 7, 5], 0xffd47a, { glow: 1, col: false, seg: 0 }));
+  parts.push(tube([-30, 140, 0], [-34, 96, 0], 0.8, 0.3, 0xd8b8ff, { glow: 0.9, seg: 3, minor: true, col: false }));
+  parts.push(tube([26, 141, 0], [29, 104, 0], 0.8, 0.3, 0xd8b8ff, { glow: 0.9, seg: 3, minor: true, col: false }));
+  return { height: 158, radius: 120, parts, glowAt: [0, 138, 0], glowColor: 0xffd47a, glowSize: 24, material: 'stone', surface: 'rock', lieDrop: 8 };
+}
+
+function violetGarden(): GiantModel {
+  const parts: GiantPart[] = [];
+  const STONE = [0xb8a6d4, 0xa08cc4, 0xc4b4dc];
+  const n = 11;
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.399963 + 0.4;
+    const r = 30 + 130 * ((i * 0.618034) % 1);
+    const h = 28 + 57 * ((i * 0.7548777 + 0.3) % 1);
+    const x = Math.sin(a) * r;
+    const z = Math.cos(a) * r;
+    const lean = 0.08 * (((i * 0.381966) % 1) - 0.5);
+    const tx = x + Math.sin(a) * h * lean;
+    const tz = z + Math.cos(a) * h * lean;
+    const pr = 6 + 3 * ((i * 0.31) % 1);
+    parts.push(tube([x, -4, z], [tx, h, tz], pr, pr * 0.78, STONE[i % 3], { seg: 6, jitter: 0.1 }));
+    if (i % 3 === 0) parts.push(cone([tx, h - 2, tz], [tx, h + 14, tz], pr * 0.7, 0x7fe6ff, { glow: 0.7, seg: 5, col: false }));
+    else if (i % 3 === 1) parts.push(blob([tx, h + 3, tz], [pr * 1.8, pr * 0.9, pr * 1.8], 0x8e5fc4, { glow: 0.35, jitter: 0.3, col: false }));
+  }
+  return { height: 100, radius: 170, parts, material: 'stone', surface: 'rock', lieDrop: 6 };
+}
+
+function ropeBridge(): GiantModel {
+  const parts: GiantPart[] = [];
+  const W = 0x7a5a38;
+  const half = 80;
+  const sag = 9;
+  for (const sx of [-1, 1]) for (const sz of [-1.8, 1.8]) parts.push(tube([sx * (half + 2), -3, sz], [sx * (half + 2), 10, sz], 0.7, 0.5, 0x5f4a30, { seg: 4 }));
+  for (let k = 0; k < 8; k++) {
+    const x0 = -half + (2 * half * k) / 8;
+    const x1 = -half + (2 * half * (k + 1)) / 8;
+    const y0 = 1 - sag * (1 - (x0 / half) ** 2);
+    const y1 = 1 - sag * (1 - (x1 / half) ** 2);
+    parts.push(tube([x0, y0, 0], [x1, y1, 0], 1.6, 1.6, k % 2 ? W : 0x8a6a44, { seg: 4, col: false }));
+    for (const sz of [-1.8, 1.8]) parts.push(tube([x0, y0 + 1.3, sz], [x1, y1 + 1.3, sz], 0.25, 0.25, 0xc8b48a, { seg: 3, minor: true, col: false }));
+  }
+  parts.push(blob([-half - 2, 11, 0], [1.2, 1.2, 1.2], 0xffb347, { glow: 1, col: false, seg: 0 }));
+  return { height: 14, radius: 84, parts, glowAt: [-half - 2, 11, 0], glowColor: 0xffb347, glowSize: 10, material: 'wood', surface: 'wood', lieDrop: 1 };
+}
+
 export const LANDMARK_MODELS: Record<string, GiantModel> = {
+  'lm.violetArch': violetArch(),
+  'lm.violetGarden': violetGarden(),
+  'lm.ropeBridge': ropeBridge(),
   'lm.radioMast': mast(300, RED, WHITE, 0xff3020),
   'lm.stormMast': mast(420, 0x2a2a38, 0x6a6a88, 0x9ad8ff),
   'lm.waterTower': waterTower(),

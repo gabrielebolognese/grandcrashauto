@@ -6,6 +6,10 @@ import { fetchCorridors } from '../gen/carve';
 import { newBiomeMix, sampleBiome } from '../gen/field';
 import { baseHeight, coastDistance, lakeLevelAt, newInfo, rectDist, sampleTerrain, SHORE_Z } from '../gen/height';
 import { hash2 } from '../gen/noise';
+import { ropeBridgeAt, ropeBridgeCell } from '../gen/jungleSites';
+import { installJungleSites } from '../gen/jungleSitesSampler';
+import { archAt, gardenAt, VSITES } from '../gen/violetSites';
+import { installVioletSites } from '../gen/violetSitesSampler';
 import { cellOfSite, GREC, giantRules, giantsInRect, registerExtraSites, ruleOfSite, siteIdOf } from '../giants/gen';
 import { LANDMARK_MODELS } from './models';
 import { BIOME_LANDMARKS, FALLBACK_LAND, FALLBACK_WATER, LANDMARK_ALIASES, LANDMARK_INDEX, LANDMARK_TYPES, RING_LANDMARKS, landmarkName, typeHeight } from './landmarkTypes';
@@ -153,6 +157,7 @@ function clearOf(x: number, z: number, R: number, seed: number): boolean {
     if (Math.sqrt(qx * qx + qz * qz) - g.halfWidth < pad) return false;
   }
   if (insideAirportPad(x, z, R + 200)) return false;
+  if (!structureClear(x, z, R, seed)) return false;
   // W04 giants (their own lattices: memoized per cell; the landmark stand-ins are skipped there)
   AP.length = 0;
   const reach = R + 700;
@@ -218,6 +223,101 @@ function settle(t: LandmarkType, x: number, z: number, yaw: number, sc: number, 
   return ay;
 }
 
+// ─────────────────────────────── W05-b · biome structure sites (proxies) ───────────────────────────────
+
+let samplers = false;
+/** The violet / jungle site samplers (idempotent; their modules install them too). Lazily: the registry must be up. */
+function ensureSamplers(): void {
+  if (samplers) return;
+  samplers = true;
+  installVioletSites();
+  installJungleSites();
+}
+
+/** Visit the cells (of size C) overlapping an ABSOLUTE rect. */
+function eachCell(C: number, x0: number, z0: number, x1: number, z1: number, fn: (ci: number, cj: number) => boolean | void): void {
+  for (let ci = Math.floor(x0 / C); ci <= Math.floor(x1 / C); ci++) for (let cj = Math.floor(z0 / C); cj <= Math.floor(z1 / C); cj++) if (fn(ci, cj)) return;
+}
+
+/** A normal landmark keeps clear of violet arches / pillar gardens and jungle rope bridges (their footprints + 60 m). */
+function structureClear(x: number, z: number, R: number, seed: number): boolean {
+  ensureSamplers();
+  const r = R + 400;
+  let ok = true;
+  const near = (sx: number, sz: number, sr: number) => {
+    const dx = sx - x;
+    const dz = sz - z;
+    if (dx * dx + dz * dz < (R + sr + 60) * (R + sr + 60)) ok = false;
+    return !ok;
+  };
+  eachCell(VSITES.arch.cell, x - r, z - r, x + r, z + r, (ci, cj) => {
+    const a = archAt(ci, cj, seed);
+    return a ? near(a.x, a.z, a.span * 0.5 + 30) : false;
+  });
+  if (ok)
+    eachCell(VSITES.garden.cell, x - r, z - r, x + r, z + r, (ci, cj) => {
+      const g = gardenAt(ci, cj, seed);
+      return g ? near(g.x, g.z, g.R) : false;
+    });
+  if (ok)
+    eachCell(ropeBridgeCell(), x - r, z - r, x + r, z + r, (ci, cj) => {
+      const b = ropeBridgeAt(ci, cj, seed);
+      return b ? near(b.x, b.z, b.span * 0.5 + 20) : false;
+    });
+  return ok;
+}
+
+/**
+ * The cell's landmark when it holds a biome structure site: a Lavender Arch (always), else a Pillar Garden (always),
+ * else a jungle rope bridge (in `bridgeShare` of the cells: the temple pyramids keep the rest). Site centre in the
+ * cell; base on the lower end / foot. Pure (the sites are pure + memoized), null = none.
+ */
+function proxyOf(i: number, j: number, seed: number): LandmarkSite | null {
+  ensureSamplers();
+  const S = CONFIG.terrain.sites;
+  const L = S.cell;
+  const x0 = i * L;
+  const z0 = j * L;
+  const x1 = x0 + L - 1e-6;
+  const z1 = z0 + L - 1e-6;
+  const inCell = (x: number, z: number) => x >= x0 && x < x0 + L && z >= z0 && z < z0 + L;
+  let out: LandmarkSite | null = null;
+  eachCell(VSITES.arch.cell, x0, z0, x1, z1, (ci, cj) => {
+    const a = archAt(ci, cj, seed);
+    if (!a || !inCell(a.x, a.z)) return false;
+    const ux = Math.cos(a.yaw);
+    const uz = -Math.sin(a.yaw);
+    const h = a.span * 0.5;
+    const ay = Math.min(sampleTerrain(a.x - ux * h, a.z - uz * h, INFO, seed), sampleTerrain(a.x + ux * h, a.z + uz * h, INFO, seed)) - 1;
+    out = proxySite(i, j, 'violetArch', a.x, ay, a.z, a.yaw, a.span / 220, seed);
+    return true;
+  });
+  if (out) return out;
+  eachCell(VSITES.garden.cell, x0, z0, x1, z1, (ci, cj) => {
+    const g = gardenAt(ci, cj, seed);
+    if (!g || !inCell(g.x, g.z)) return false;
+    out = proxySite(i, j, 'violetGarden', g.x, sampleTerrain(g.x, g.z, INFO, seed) - 2, g.z, hash2(seed, ci, cj, S.salt + 8) * Math.PI * 2, g.R / 170, seed);
+    return true;
+  });
+  if (out || hash2(seed, i, j, S.salt + 7) >= S.bridgeShare) return out;
+  eachCell(ropeBridgeCell(), x0, z0, x1, z1, (ci, cj) => {
+    const b = ropeBridgeAt(ci, cj, seed);
+    if (!b || !inCell(b.x, b.z)) return false;
+    out = proxySite(i, j, 'ropeBridge', b.x, Math.min(b.ay, b.by), b.z, Math.atan2(-(b.bz - b.az), b.bx - b.ax), b.span / 160, seed);
+    return true;
+  });
+  return out;
+}
+
+function proxySite(i: number, j: number, id: string, x: number, y: number, z: number, yaw: number, sc: number, seed: number): LandmarkSite | null {
+  const ti = LANDMARK_INDEX.get(id);
+  if (ti === undefined || !(y === y)) return null;
+  // the pick biome / ring of the cell's jittered point (what landmarkMetaOf reads: the same name everywhere)
+  jitterOf(i, j, seed, JP);
+  const m = sampleBiome(JP.x, JP.z, seed, MIX);
+  return make(i, j, ti, x, y, z, yaw, sc, m.ring, m.a, false, false, seed);
+}
+
 // ─────────────────────────────── the lattice ───────────────────────────────
 
 const MEMO = new Map<number, LandmarkSite | null>();
@@ -268,6 +368,9 @@ export function landmarkAtCell(i: number, j: number, seed = CONFIG.game.seed): L
 
 function computeCell(i: number, j: number, seed: number): LandmarkSite | null {
   if (!CONFIG.terrain.sites.on || landmarkCellSkipped(i, j)) return null;
+  // W05-b: a biome structure site (violet arch / pillar garden, jungle rope bridge) is the cell's landmark
+  const prox = proxyOf(i, j, seed);
+  if (prox) return prox;
   const S = CONFIG.terrain.sites;
   const L = S.cell;
   jitterOf(i, j, seed, JP);

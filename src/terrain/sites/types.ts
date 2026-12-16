@@ -37,6 +37,12 @@ export interface LandmarkType {
   accept?(ax: number, az: number, yaw: number, probe: StructureProbe): number;
   /** How the W04 runtime breaks it (D01 HP, fell = D03 hinged topple, shatter = debris + rubble), night glow colour. */
   rule: Partial<GiantRule>;
+  /**
+   * W05-b · the landmark of a cell holding a biome structure site (never picked by weight): violet Lavender Arch /
+   * Pillar Garden (B14-b) and jungle rope bridges (B06). Their modules build the real thing near the player; the
+   * lattice gives it a name, a beacon, a ruin log entry and its far silhouette (`rule.proxyHide`).
+   */
+  proxy?: 'arch' | 'garden' | 'bridge';
 }
 
 /**

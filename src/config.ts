@@ -1867,6 +1867,8 @@ export const CONFIG = {
       // W05-b · ruin stump of a shattered landmark: drawn from `from` m out (the D01 rubble pile is nearer), its embers
       // glow at night for `embers` s after the blast
       ruin: { from: 600, embers: 900 },
+      // W05-b · share of the 3 km cells whose jungle rope bridge (B06) becomes the landmark (else the temple pyramids…)
+      bridgeShare: 0.5,
     },
     // W04 · giants (src/terrain/giants): bands near ≤ near m (full model), mid ≤ mid m (none on low: far → near at
     // lowNear), far ≤ the horizon (capped per quality, nearest-and-biggest first), dithered cross-fades `fade` m wide.

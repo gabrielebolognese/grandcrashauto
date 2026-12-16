@@ -316,6 +316,12 @@ export interface GiantRule {
   reach?: number;
   /** B14: placed after every other rule in the global table (a new rule must not shift the existing rules' salts / ids). */
   late?: boolean;
+  /**
+   * W05-b · a far-only PROXY of a structure another module builds near the player (violet arch, pillar garden, jungle
+   * rope bridge): not drawn within this many m (× 0.75 on low quality, like the structure streamers), no colliders /
+   * D01 / breaking of its own; the owner marks it a ruin (`giants.markRuin`).
+   */
+  proxyHide?: number;
   [k: string]: unknown;
 }
 /** S01 / W05 structure contract (W05 types.ts adopts it). Carried as data until W05 lands. */

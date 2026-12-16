@@ -111,6 +111,12 @@ export interface GiantsApi {
   extraFilter: ((num: number, ax: number, az: number) => boolean) | null;
   /** W05: a site starts to break (fell / shatter): every kind, landmarks included. */
   onBroken: ((id: string, num: number, how: 'fell' | 'shatter') => void) | null;
+  /**
+   * W05-b: the module that builds a proxied structure (violet arch / pillar garden, jungle rope bridge) reports it
+   * destroyed: the nearest standing proxy landmark within `within` m of the ABSOLUTE point becomes a ruin (stump on
+   * the skyline, ruin log, smoke column) until a world restore. False = none there.
+   */
+  markRuin(ax: number, az: number, within?: number): boolean;
   readonly stats: Readonly<Record<string, number>>;
 }
 
@@ -811,6 +817,8 @@ export class Giants implements GiantsApi {
       s.d = Math.sqrt(dx * dx + dz * dz);
       s.slot = -1;
       s.forced = false;
+      // W05-b: a structure proxy draws only where its owner doesn't build the real thing
+      if (s.ref.rule.proxyHide !== undefined && s.d < this.proxyHide(s)) continue;
       if (s.state === 'shattered') {
         // W05-b: a shattered landmark leaves its ruin stump on the skyline (near: the D01 rubble pile)
         if (s.ref.extra && s.d > ruinFrom && s.d <= horizon + 500 && this.inView(s, off.x, off.z) && this.putRuin(s, off.x, off.z) >= 0) ruins++;
@@ -980,6 +988,31 @@ export class Giants implements GiantsApi {
     return i;
   }
 
+  /** W05-b · a proxy's hide distance (the structure streamers build × 0.75 as far on low quality). */
+  private proxyHide(s: Site): number {
+    return (s.ref.rule.proxyHide ?? 0) * (this.ctx.quality.level === 'low' ? 0.75 : 1);
+  }
+
+  markRuin(ax: number, az: number, within = 400): boolean {
+    let best: Site | null = null;
+    let bd = within;
+    for (const s of this.sites.values()) {
+      if (!s.ref.extra || s.state !== 'standing' || s.ref.rule.proxyHide === undefined) continue;
+      const d = len2(s.ax - ax, s.az - az);
+      if (d < bd) {
+        bd = d;
+        best = s;
+      }
+    }
+    if (!best) return false;
+    best.state = 'shattered';
+    this.broken.set(best.num, { state: 'shattered', dirX: 0, dirZ: 1, theta: 0, at: performance.now() });
+    this.dropColliders(best);
+    this.dirty = true;
+    this.onBroken?.(best.id, best.num, 'shatter');
+    return true;
+  }
+
   /** W05-b · the ruin stump of a shattered landmark in the far batch (always fully drawn: no band fade). */
   private putRuin(s: Site, offX: number, offZ: number): number {
     const lb = this.lmBatchOf(2);
@@ -1020,6 +1053,7 @@ export class Giants implements GiantsApi {
       for (const s of this.sites.values()) {
         if (!s.glow || s.state === 'shattered' || !s.mt.ready || n >= cap) continue;
         if (s.d > horizon || s.d < 700) continue;
+        if (s.ref.rule.proxyHide !== undefined && s.d < this.proxyHide(s)) continue;
         const m = s.mt.model;
         const ga = m.glowAt;
         if (!ga) continue;
@@ -1081,7 +1115,7 @@ export class Giants implements GiantsApi {
     let best: Site | null = null;
     let bd = Infinity;
     for (const s of this.sites.values()) {
-      if (s.body || s.st || s.state === 'shattered' || G2.colliderRadius <= 0) continue;
+      if (s.body || s.st || s.state === 'shattered' || G2.colliderRadius <= 0 || s.ref.rule.collider === 'none') continue;
       const d = len2(s.ax - fx, s.az - fz) - s.ref.radius * s.scale;
       if (d < G2.colliderRadius && d < bd) {
         bd = d;

@@ -408,6 +408,8 @@ export class JungleBridge implements SiteStructure {
     this.bridge.step(dt, W.x, W.z);
   }
 
+  private ruinSent = false;
+
   update(dt: number): void {
     this.dt = dt > 0 ? dt : this.dt;
     const br = this.bridge;
@@ -416,6 +418,10 @@ export class JungleBridge implements SiteStructure {
       if (this.slowT <= 0) this.ctx.game.holdTimeScale(`jungle.rope.${this.site.key}`, null);
     }
     if (this.hidden || !br) return;
+    // W05-b: a snapped bridge = its landmark goes into the ruin log (once per break; a restore re-arms it)
+    const down = this.broken;
+    if (down && !this.ruinSent) this.ctx.terrain?.giants?.markRuin(this.site.x, this.site.z, 300);
+    this.ruinSent = down;
     this.slapT -= dt;
     this.popT -= dt;
     if (br.awake) {

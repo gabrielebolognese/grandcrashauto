@@ -60,7 +60,14 @@ export const LANDMARK_TYPES: readonly LandmarkType[] = [
   T({ id: 'voxelTower', model: 'lm.voxelTower', label: 'Block tower', noun: 'Stack', icon: '🧱', rings: [2, 4], radius: 30, slope: 0.5, rule: { hp: 14000, breaks: 'shatter', glow: 0xffe39a } }),
   T({ id: 'waterTower', model: 'lm.waterTower', label: 'Water tower', noun: 'Water Tower', icon: '🚰', rings: [0, 2], radius: 30, slope: 0.3, rule: { hp: 9000, glow: 0xff3020 } }),
   T({ id: 'windmill', model: 'lm.windmill', label: 'Old windmill', noun: 'Mill', icon: '🌬️', rings: [0, 2], radius: 70, slope: 0.35, rule: { hp: 12000, glow: 0xffd27a } }),
-].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+]
+  .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  // W05-b: structure proxies are APPENDED (unsorted) so the existing type indices / site ids keep their seed
+  .concat([
+    T({ id: 'violetArch', model: 'lm.violetArch', label: 'Lavender arch', noun: 'Arch', icon: '🌈', rings: [0, 4], radius: 130, proxy: 'arch', rule: { collider: 'none', breaks: 'none', glow: 0xffd47a, proxyHide: 7000 } }),
+    T({ id: 'violetGarden', model: 'lm.violetGarden', label: 'Pillar garden', noun: 'Pillars', icon: '🗿', rings: [0, 4], radius: 200, proxy: 'garden', rule: { collider: 'none', breaks: 'none', proxyHide: 4500 } }),
+    T({ id: 'ropeBridge', model: 'lm.ropeBridge', label: 'Rope bridge', noun: 'Crossing', icon: '🌉', rings: [0, 4], radius: 90, proxy: 'bridge', rule: { collider: 'none', breaks: 'none', glow: 0xffb347, proxyHide: 1500 } }),
+  ]);
 
 export const LANDMARK_INDEX = new Map<string, number>(LANDMARK_TYPES.map((t, i) => [t.id, i]));
 

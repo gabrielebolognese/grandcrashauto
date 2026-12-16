@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 513 · 2026-12-16
+Endpoint version: 514 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6209,11 +6209,20 @@ base with jagged stubs and a leaning slab, sized to the landmark that stood ther
 (nearer, the rubble pile shows). For 15 minutes after the blast its **embers glow orange at night**, so a night flight
 over a ruined valley shows where you've been.
 
+**Biome structures are landmarks now.** In the violet forest every **Lavender Arch** and **Pillar Garden**, and in the
+jungle half the **rope bridges** over the ravines, are the landmark of their 3 km cell: a name ("… Arch", "… Pillars",
+"… Crossing"), a discovery beacon and card, a Teleport → Landmarks entry, and a silhouette on the horizon long before
+the real structure is built (the arch from 7 km out, its gold keystone eye glowing at night). Break the arch's
+keystone (`arch collapse`), topple half the pillar garden (`pillars topple`) or snap a rope bridge (`ropebridge cut`)
+and it goes into the ruin log with its smoke column and a stump on the skyline. `landmark fell` on one of them names
+the command that brings it down. Normal landmarks keep clear of these sites.
+
 Commands (W05's): `landmark fell nearest` (pick a shattering type: `landmark fell arch`, `landmark fell skull`,
 `landmark fell pyramid`), then fly away 1 km+ and look back: the stump stands in the smoke column.
 
 Filmable scene: `time 22; landmark fell skull; wait 3; landmark go skull agl 400` → a dusk/night pass over a burning
-ruin stump under its smoke column.
+ruin stump under its smoke column. Violet: `biome go violet; landmarks` → `landmark go arch agl 250`, then
+`arch go; arch collapse` and fly out past 7 km: the arch's stump smokes on the skyline.
 
 ### W05 · Landmarks everywhere (the 3 km guarantee)
 
@@ -6810,6 +6819,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v514 · 2026-12-16:** Lavender Arches, Pillar Gardens and half the jungle rope bridges are now named landmarks with beacons, Teleport entries and horizon silhouettes; collapse one and it joins the ruin log. Try: biome go violet, then landmarks.
 
 - **v513 · 2026-12-16:** Notes only: every S05 town already gets one S04 car showroom on its main street (wired in S04-b).
 
