@@ -426,3 +426,11 @@
   70% { transform: rotate(-24deg); }
   100% { transform: rotate(0deg); }
 }
+/* box select */
+.feat-editor .ed-box {
+  position: absolute;
+  display: none;
+  border: 1px dashed #5cf2ff;
+  background: rgba(92, 242, 255, 0.08);
+  pointer-events: none;
+}

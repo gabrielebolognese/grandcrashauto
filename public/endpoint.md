@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 433 · 2026-12-16
+Endpoint version: 434 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2596,7 +2596,8 @@ you can aim the next take. Up to 2000 objects (phones 300).
 
 Controls (PC): Tab → World → **World editor** (or `editor on`) · WASD fly · Space / Ctrl up / down · Shift ×4 · wheel =
 fly speed · hold right mouse = look · middle drag = pan · pick a palette item, left click places it (stays armed; Esc
-drops it) · left click selects (Shift adds) · 1 move · 2 rotate · 3 scale gizmo · Q / E turn 15° · G snap · Ctrl+D
+drops it; drag with it armed = a row of them along the drag) · left click selects (Shift adds) · drag on empty ground = box
+select · Ctrl+A all · Ctrl+G group (click one = the whole group) · ⟂ align new objects to the slope · 1 move · 2 rotate · 3 scale gizmo · Q / E turn 15° · G snap · Ctrl+D
 duplicate · Delete · Ctrl+Z / Ctrl+Shift+Z · Enter or F = PLAY · `` ` `` = BUILD ⇄ PLAY. Pad: left stick fly, right stick
 look, RT / LT up / down, A fast, RB place / select at the centre ring, D-pad ↓ next item, LB move → rotate → scale →
 fly (the left stick drags the selection), B drop, D-pad ← duplicate, → delete, ↑ undo (hold = redo), X PLAY.
@@ -2615,13 +2616,17 @@ Coordinates: `at X Z` / `X Y Z` are **absolute** (like `teleport at`); `ahead D`
 | `play` | PLAY (in an editor session; again = rewind + a fresh take). Outside the editor it still starts the game from the menu |
 | `build` | back to BUILD: everything snaps back exactly, camera where you left it, ghost trail of the run |
 | `undo` / `redo` | BUILD edits |
-| `editor select all\|none\|start\|<ids>` · `editor delete [all\|<ids>]` · `editor duplicate` | selection edits (ids: `editor status`) |
+| `editor select all\|none\|start\|<ids>` · `editor delete [all\|<ids>]` · `editor duplicate` · `editor group` / `ungroup` | selection edits (ids: `editor status`) |
+| `editor align on\|off` | new objects tilt with the ground slope (ramps bank with it; most things stay upright) |
 | `editor snap 1\|5\|0.5\|off` · `editor gizmo move\|rotate\|scale` · `editor speed V` | tools |
 | `editor cam X Y Z [yaw D] [pitch D]` · `editor look X Z` | place / aim the free camera (ABSOLUTE) |
 | `editor status` | JSON: state, objects, selection, start, camera (also `gca.json().features.editor`) |
 | `layout save [name]` · `layout list` · `layout load <name \| n \| GL1-code>` · `layout delete <name \| n>` | up to 20 layouts in the save; load = flat world / teleport to its spot first, then BUILD, framed |
 | `layout code` · `layout link` | the share code (`GL0-…` at once, the short `GL1-…` when you run it again a moment later) / a link with `?layout=` |
 | `layout clear` · `layout new` · `layout json` | remove everything placed / a fresh empty layout here / the layout as JSON |
+
+Scale: the editor stores any size (0.1–10×); G04's kicker and mega ramps follow it (a 3× mega ramp is a 100 m launch)
+and tilt with full rotations; other things keep their size until their owners read `SpawnAt.scale`.
 
 **Share codes:** positions quantised to 5 cm, rotations 1°, packed (type table, delta-coded) and deflated: ~3 bytes per
 object in a wall, `GL1-` + base64url + a checksum byte. Open one with `layout load GL1-…` or the URL `?layout=GL1-…`
@@ -5827,6 +5832,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v434 · 2026-12-16:** World editor: drag on empty ground to box-select, drag with an item armed to lay a whole row of it, Ctrl+G groups things (click one = all), ⟂ tilts new objects with the slope, and kicker / mega ramps now scale (3 = scale gizmo) and bank with full rotation.
 
 - **v433 · 2026-12-16:** World editor layouts now save (💾, up to 20) and share as short codes: 🔗 copies a link with ?layout=GL1-…, 📂 opens a saved one or a pasted code (it takes you to the layout's spot or flat world first). Every PLAY shows a TAKE clapperboard; painted crowds stand back up on BUILD. Video maker: `layout code`, `layout load GL1-…`.
 

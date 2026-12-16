@@ -79,6 +79,9 @@ export class Editor implements FeatureSystem {
   private armedId: string | null = null;
   private gm: GizmoMode = 'move';
   private snapIdx = 0;
+  /** Place objects tilted to the ground's slope (pitch / roll from the surface). */
+  align = false;
+  private gizmoBtn: { setIcon(i: string): void; setLabel(t: string): void } | null = null;
   private readonly lastPose = new Map<string, { yaw: number; pitch: number; roll: number; s: number | Vec3 }>();
   private readonly anchorL = new THREE.Vector3();
   private boxesDirty = true;
@@ -138,6 +141,12 @@ export class Editor implements FeatureSystem {
   private clap: DirectorSound | null = null;
   private offs: (() => void)[] = [];
   private keyOff: (() => void) | null = null;
+  // box select / paint placing (mouse drags)
+  private boxing = false;
+  private boxEl: HTMLDivElement | null = null;
+  private painting = false;
+  private paintMade: LayoutObject[] = [];
+  private readonly paintLast = new THREE.Vector3();
   // pad
   private padPrev: boolean[] = [];
   private padMode = false;
@@ -176,7 +185,7 @@ export class Editor implements FeatureSystem {
     const ui = ctx.ui;
     const E = ['editor'] as const;
     ui.addButton({ id: 'editor.palette', slot: 'r1', label: 'ADD', icon: '➕', modes: E, touchOnly: true, onPress: () => this.palette?.toggleSheet(), active: () => !!this.palette?.sheet });
-    ui.addButton({ id: 'editor.gizmo', slot: 'r2', label: 'GIZMO', icon: '↔', modes: E, touchOnly: true, onPress: () => this.cycleGizmo() });
+    this.gizmoBtn = ui.addButton({ id: 'editor.gizmo', slot: 'r2', label: 'MOVE', icon: '↔', modes: E, touchOnly: true, onPress: () => this.cycleGizmo() });
     ui.addButton({ id: 'editor.dup', slot: 'r3', label: 'COPY', icon: '⧉', modes: E, touchOnly: true, action: 'editor.dup' });
     ui.addButton({ id: 'editor.delete', slot: 'r4', label: 'DELETE', icon: '🗑', modes: E, touchOnly: true, action: 'editor.delete' });
     ui.addButton({ id: 'editor.undo', slot: 'r5', label: 'UNDO', icon: '↶', modes: E, touchOnly: true, onPress: () => this.toast(this.undo()), onLongPress: () => this.toast(this.redo()), longPressMs: 450 });
@@ -985,7 +994,7 @@ export class Editor implements FeatureSystem {
     this.proxy.updateMatrixWorld(true);
     const mode = this.startSel && this.gm === 'scale' ? 'move' : this.gm;
     tc.setMode(mode === 'move' ? 'translate' : mode);
-    const yawOnly = mode === 'rotate' && (this.startSel || !this.sel.some((p) => p.h?.setPose));
+    const yawOnly = mode === 'rotate' && (this.startSel || !this.sel.every((p) => p.h?.rotated || p.h?.setPose));
     tc.showX = !yawOnly;
     tc.showZ = !yawOnly;
     tc.showY = true;
@@ -1004,6 +1013,8 @@ export class Editor implements FeatureSystem {
 
   setGizmo(m: GizmoMode): void {
     this.gm = m;
+    this.gizmoBtn?.setIcon(m === 'move' ? '↔' : m === 'rotate' ? '⟳' : '⤢');
+    this.gizmoBtn?.setLabel(m === 'move' ? 'MOVE' : m === 'rotate' ? 'ROTATE' : 'SCALE');
     if (m === 'scale' && !this.toastOnceScale && this.sel.length && !this.sel.some((p) => p.h?.scaled)) {
       this.toastOnceScale = true;
       this.toast('⤢ Scale is stored in the layout; things that can grow show it (more every day)', 2600);
@@ -1301,12 +1312,41 @@ export class Editor implements FeatureSystem {
       this.selectStart();
       return;
     }
-    if (h.obj) this.select([h.obj], add);
+    if (h.obj) this.select(this.groupOf(h.obj), add);
     else if (!add) this.select([], false);
   }
 
+  /** The object and, when grouped, its whole group. */
+  private groupOf(p: Placed): Placed[] {
+    const g = p.o.g;
+    if (g === undefined) return [p];
+    return this.placed.filter((x) => x.o.g === g);
+  }
+
+  /** Ctrl+G: the selection becomes one group (clicking any member selects all); again (or Ctrl+Shift+G) ungroups. */
+  group(on?: boolean): string {
+    if (this.st !== 'build') return 'error: grouping works in BUILD';
+    if (this.sel.length < 1) return 'error: select what to group';
+    const grouped = this.sel.every((p) => p.o.g !== undefined && p.o.g === this.sel[0].o.g);
+    const make = on ?? !grouped;
+    const before = this.sel.map((p) => cloneObj(p.o));
+    let g = 0;
+    if (make) {
+      if (this.sel.length < 2) return 'error: select two or more to group (Shift+click / drag a box)';
+      for (const p of this.placed) if (p.o.g !== undefined) g = Math.max(g, p.o.g);
+      g++;
+    }
+    for (const p of this.sel) {
+      if (make) p.o.g = g;
+      else delete p.o.g;
+    }
+    this.hist.push({ kind: 'change', before, after: this.sel.map((p) => cloneObj(p.o)) });
+    this.boxesDirty = true;
+    return make ? `⛓ grouped ${this.sel.length}` : `⛓ ungrouped ${this.sel.length}`;
+  }
+
   /** Place one `id` at a LOCAL point (snapped; on top of the object hit). */
-  placeAt(id: string, at: THREE.Vector3, on: Placed | null): Placed | null {
+  placeAt(id: string, at: THREE.Vector3, on: Placed | null, record = true): Placed | null {
     if (!this.lay) return null;
     const def = registry.spawnable(id);
     if (!def) {
@@ -1319,14 +1359,26 @@ export class Editor implements FeatureSystem {
     else if (this.snapStep()) _w.y = this.surfaceAt(_w.x, _w.z, at.y + 1);
     const a = this.anchor();
     const lp = this.lastPose.get(id);
+    const yawDeg = lp ? lp.yaw : this.defaultYawDeg();
+    let pitch = lp?.pitch ?? 0;
+    let roll = lp?.roll ?? 0;
+    if (this.align && !on) {
+      // the slope under it: pitch along its heading, roll across
+      const y = yawDeg * DEG;
+      const fx = Math.sin(y) * 0.8;
+      const fz = Math.cos(y) * 0.8;
+      const h = (dx: number, dz: number) => this.surfaceAt(_w.x + dx, _w.z + dz, _w.y + 2);
+      pitch = round1(Math.atan2(h(fx, fz) - h(-fx, -fz), 1.6) / DEG);
+      roll = round1(-Math.atan2(h(-fz, fx) - h(fz, -fx), 1.6) / DEG);
+    }
     const o: LayoutObject = {
       id: 0,
       t: id,
       p: [round3(_w.x - a.x), round3(_w.y - a.y), round3(_w.z - a.z)],
-      r: [lp ? lp.yaw : this.defaultYawDeg(), lp?.pitch ?? 0, lp?.roll ?? 0],
+      r: [yawDeg, pitch, roll],
       s: lp ? (Array.isArray(lp.s) ? [lp.s[0], lp.s[1], lp.s[2]] : lp.s) : 1,
     };
-    const made = this.addObjects([o]);
+    const made = this.addObjects([o], record);
     if (made.length) this.ctx.events.emit('editor.placed', { id, count: 1 });
     return made[0] ?? null;
   }
@@ -1797,6 +1849,11 @@ export class Editor implements FeatureSystem {
     this.lastX = e.clientX;
     this.lastY = e.clientY;
     if ((e.clientX - this.downX) ** 2 + (e.clientY - this.downY) ** 2 > 36) this.moved = true;
+    if (this.downBtn === 0 && this.moved && !this.tcDragged && !(this.tc?.dragging ?? false) && !this.foreign()) {
+      if (this.armedId && this.armedId !== START_ID) this.paintStep(e.clientX, e.clientY);
+      else if (!this.armedId) this.boxStep(e.clientX, e.clientY);
+      return;
+    }
     if (this.looking) this.cam.look(dx, dy);
     else if (this.panning) {
       const d = this.hit.ok ? this.hit.dist : 30;
@@ -1823,9 +1880,104 @@ export class Editor implements FeatureSystem {
     this.downBtn = -1;
     if (btn === 2) this.looking = false;
     if (btn === 1) this.panning = false;
+    if (this.painting) {
+      this.painting = false;
+      if (this.paintMade.length) this.hist.push({ kind: 'add', objs: this.paintMade });
+      this.toast(`placed ${this.paintMade.length} in a row`, 900);
+      this.paintMade = [];
+    }
+    if (this.boxing) {
+      this.boxing = false;
+      if (this.boxEl) this.boxEl.style.display = 'none';
+      if (!cancel && this.st === 'build') this.boxSelect(this.downX, this.downY, e.clientX, e.clientY, e.shiftKey || e.ctrlKey);
+      this.tcDragged = false;
+      return;
+    }
     if (this.st !== 'build' || cancel) return;
     if (btn === 0 && !this.moved && !this.tcDragged && !this.foreign()) this.click(e.clientX, e.clientY, e.shiftKey || e.ctrlKey);
     this.tcDragged = false;
+  }
+
+  /** LMB drag with an item armed: one every `spacing` m along the drag (one undo step for the row). */
+  private paintStep(x: number, y: number): void {
+    const id = this.armedId;
+    if (!id) return;
+    const h = this.pick(x, y, true);
+    if (!h.ok) return;
+    const def = registry.spawnable(id);
+    const sp = Math.max(this.snapStep() || 0, (def?.footprint ?? 1.5) * 2.1, 0.8);
+    if (!this.painting) {
+      // the first one where the drag started
+      this.painting = true;
+      this.paintMade = [];
+      const h0 = this.pick(this.downX, this.downY, true);
+      const p0 = this.placeAt(id, h0.ok ? h0.p : h.p, h0.ok ? h0.obj : h.obj, false);
+      if (p0) {
+        this.paintMade.push(p0.o);
+        this.paintLast.set(p0.bx, p0.by, p0.bz);
+      } else this.paintLast.copy(h.p);
+    }
+    const dx = h.p.x - this.paintLast.x;
+    const dz = h.p.z - this.paintLast.z;
+    const d = Math.sqrt(dx * dx + dz * dz);
+    if (d < sp) return;
+    // lay them at exact steps along the drag, facing along it
+    const n = Math.min(20, Math.floor(d / sp));
+    const yawDeg = round1(Math.atan2(dx, dz) / DEG);
+    const lp = this.lastPose.get(id);
+    this.lastPose.set(id, { yaw: yawDeg, pitch: lp?.pitch ?? 0, roll: lp?.roll ?? 0, s: lp?.s ?? 1 });
+    for (let i = 1; i <= n; i++) {
+      _w.set(this.paintLast.x + (dx / d) * sp, h.p.y, this.paintLast.z + (dz / d) * sp);
+      _w.y = this.surfaceAt(_w.x, _w.z, h.p.y + 2);
+      const p = this.placeAt(id, _w, null, false);
+      this.paintLast.copy(_w);
+      if (!p) break;
+      this.paintMade.push(p.o);
+    }
+  }
+
+  /** LMB drag on empty space: the rectangle (DOM). */
+  private boxStep(x: number, y: number): void {
+    this.boxing = true;
+    let el = this.boxEl;
+    if (!el && this.palette) {
+      el = document.createElement('div');
+      el.className = 'ed-box';
+      this.palette.root.append(el);
+      this.boxEl = el;
+    }
+    if (!el) return;
+    const r = this.palette!.root.getBoundingClientRect();
+    el.style.display = 'block';
+    el.style.left = `${Math.min(x, this.downX) - r.left}px`;
+    el.style.top = `${Math.min(y, this.downY) - r.top}px`;
+    el.style.width = `${Math.abs(x - this.downX)}px`;
+    el.style.height = `${Math.abs(y - this.downY)}px`;
+  }
+
+  /** Select every placed object whose centre is inside the screen rectangle (Shift adds). */
+  private boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean): void {
+    const cam = this.ctx.engine.camera;
+    const r = this.ctx.engine.renderer.domElement.getBoundingClientRect();
+    const lx = Math.min(x0, x1);
+    const hx = Math.max(x0, x1);
+    const ly = Math.min(y0, y1);
+    const hy = Math.max(y0, y1);
+    cam.updateMatrixWorld();
+    const hits: Placed[] = [];
+    for (const p of this.placed) {
+      _v.set(p.bx, p.by, p.bz).project(cam);
+      if (_v.z > 1 || _v.z < -1) continue;
+      const sx = r.left + ((_v.x + 1) / 2) * r.width;
+      const sy = r.top + ((1 - _v.y) / 2) * r.height;
+      if (sx >= lx && sx <= hx && sy >= ly && sy <= hy) hits.push(p);
+    }
+    if (!add) this.sel = [];
+    for (const p of hits) if (!this.sel.includes(p)) this.sel.push(p);
+    this.startSel = false;
+    this.syncGizmo();
+    this.boxesDirty = true;
+    this.toast(`${this.sel.length} selected`, 800);
   }
 
   private onWheel(e: WheelEvent): void {
@@ -1886,6 +2038,13 @@ export class Editor implements FeatureSystem {
     } else if (ctrl && e.code === 'KeyD') {
       e.preventDefault();
       this.toast(this.duplicate(), 900);
+    } else if (ctrl && e.code === 'KeyG') {
+      e.preventDefault();
+      this.toast(this.group(e.shiftKey ? false : undefined), 1100);
+    } else if (ctrl && e.code === 'KeyA') {
+      e.preventDefault();
+      this.select(this.placed.slice(), false);
+      this.toast(`${this.sel.length} selected`, 800);
     } else if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       e.preventDefault();
       this.toast(this.play());
@@ -1915,10 +2074,16 @@ export class Editor implements FeatureSystem {
       gizmoMode: () => this.gm,
       snapCycle: () => this.snapCycle(),
       snapLabel: () => this.snapLabel(),
+      alignToggle: () => {
+        this.align = !this.align;
+        this.toast(this.align ? '⟂ New objects tilt with the slope' : '⟂ Align off: upright', 1000);
+      },
+      aligned: () => this.align,
       undo: () => this.toast(this.undo(), 900),
       redo: () => this.toast(this.redo(), 900),
       duplicate: () => this.toast(this.duplicate(), 900),
       remove: () => this.toast(this.removeSelected(), 900),
+      group: () => this.toast(this.group(), 1100),
       play: () => this.toast(this.toggle()),
       close: () => this.toast(this.close()),
       startAs: (id) => this.toast(this.startAs(id), 1200),

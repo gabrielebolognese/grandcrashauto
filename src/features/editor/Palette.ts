@@ -11,10 +11,13 @@ export interface PaletteHost {
   gizmoMode(): GizmoMode;
   snapCycle(): void;
   snapLabel(): string;
+  alignToggle(): void;
+  aligned(): boolean;
   undo(): void;
   redo(): void;
   duplicate(): void;
   remove(): void;
+  group(): void;
   play(): void;
   close(): void;
   startAs(id: string): void;
@@ -57,6 +60,7 @@ export class Palette {
   private readonly gizmoBtns = new Map<GizmoMode, HTMLButtonElement>();
   private readonly startBtns = new Map<string, HTMLButtonElement>();
   private snapBtn!: HTMLButtonElement;
+  private alignBtn!: HTMLButtonElement;
   private selectBtn!: HTMLButtonElement;
   private startBtn!: HTMLButtonElement;
   private cat = 'All';
@@ -123,6 +127,13 @@ export class Palette {
     this.snapBtn.title = 'Grid snap (G cycles 1 · 5 · 0.5 m · off)';
     this.snapBtn.onclick = () => host.snapCycle();
     row1.append(this.snapBtn);
+    this.alignBtn = el('button', 'ed-btn', '⟂');
+    this.alignBtn.title = 'Align new objects to the ground slope';
+    this.alignBtn.onclick = () => {
+      host.alignToggle();
+      this.sync();
+    };
+    row1.append(this.alignBtn);
     const row2 = el('div', 'ed-row');
     const mk = (t: string, title: string, fn: () => void) => {
       const b = el('button', 'ed-btn', t);
@@ -135,6 +146,7 @@ export class Palette {
     mk('↷', 'Redo (Ctrl+Shift+Z)', () => host.redo());
     mk('⧉', 'Duplicate (Ctrl+D)', () => host.duplicate());
     mk('🗑', 'Delete (Del)', () => host.remove());
+    mk('⛓', 'Group / ungroup the selection (Ctrl+G)', () => host.group());
     const row3 = el('div', 'ed-row');
     const mk3 = (t: string, title: string, a: 'save' | 'code' | 'load' | 'clear' | 'new') => {
       const b = el('button', 'ed-btn ed-small', t);
@@ -315,6 +327,7 @@ export class Palette {
     const gm = this.host.gizmoMode();
     for (const [m, b] of this.gizmoBtns) b.classList.toggle('on', m === gm);
     this.snapBtn.textContent = `# ${this.host.snapLabel()}`;
+    this.alignBtn.classList.toggle('on', this.host.aligned());
     const sp = this.host.startPlayable();
     for (const [id, b] of this.startBtns) {
       b.classList.toggle('on', id === sp);

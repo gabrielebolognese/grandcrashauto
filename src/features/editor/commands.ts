@@ -309,6 +309,13 @@ export function registerEditorCommands(get: () => Editor | null): void {
         case 'duplicate':
         case 'dup':
           return ed.duplicate();
+        case 'align':
+          ed.align = args[1] === 'on' ? true : args[1] === 'off' ? false : !ed.align;
+          return `align to the surface ${ed.align ? 'on (new objects tilt with the slope)' : 'off'}`;
+        case 'group':
+          return ed.group(true);
+        case 'ungroup':
+          return ed.group(false);
         case 'look': {
           const x = Number(args[1]);
           const z = Number(args[2]);
@@ -328,7 +335,7 @@ export function registerEditorCommands(get: () => Editor | null): void {
           return 'error: editor on|off|toggle|play|build|new|place <type> …|snap <1|5|0.5|off>|gizmo move|rotate|scale|speed V|start [as <id>|speed V [kmh]|ahead D|off]|select all|none|<id>…|delete [all|<id>…]|duplicate|look X Z|cam X Y Z [yaw D] [pitch D]|status';
       }
     },
-    'editor on|off|toggle|play|build|new|place <type> … (= put)|snap 1|5|0.5|off|gizmo move|rotate|scale|speed V|start as <playable>|start ahead D|start speed V [kmh]|select all|none|<ids>|delete [all|<ids>]|duplicate|look X Z|cam X Y Z [yaw D] [pitch D]|status · G06 world editor: a free-fly BUILD camera, place / move / rotate / duplicate / delete with undo, PLAY drops you in (everything goes live), BUILD rewinds the scene exactly',
+    'editor on|off|toggle|play|build|new|place <type> … (= put)|snap 1|5|0.5|off|gizmo move|rotate|scale|speed V|start as <playable>|start ahead D|start speed V [kmh]|select all|none|<ids>|delete [all|<ids>]|duplicate|group|ungroup|align on|off|look X Z|cam X Y Z [yaw D] [pitch D]|status · G06 world editor: a free-fly BUILD camera, place / move / rotate / duplicate / delete with undo, PLAY drops you in (everything goes live), BUILD rewinds the scene exactly',
     { feature: NAME },
   );
   // `place` is X04's (place c4 6): the editor's is `put` (and `editor place …`)

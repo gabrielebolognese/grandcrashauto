@@ -41,6 +41,8 @@ declare module '../../game/registry' {
     setFrozen?(on: boolean): void;
     /** It understood `SpawnAt.scale`. */
     readonly scaled?: boolean;
+    /** It understood `SpawnAt.rotation` (pitch / roll too, not only the yaw). */
+    readonly rotated?: boolean;
   }
 }
 
@@ -276,7 +278,8 @@ export class PlacedOps {
 
   /** Bounds from the spawnable's footprint (before / without a measurable spawn). */
   measureDefault(p: Placed, anchor: THREE.Vector3): void {
-    defaultHalf(p.def, _v);
+    if (p.effect) _v.set(1.2, 3, 1.2); // a beacon where it will strike (not its blast footprint)
+    else defaultHalf(p.def, _v);
     const s = uniformScale(p.o.s);
     p.hx = _v.x * s;
     p.hy = _v.y * s;

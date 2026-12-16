@@ -122,7 +122,10 @@ export class Ramps {
   spawn(mega: boolean, at: SpawnAt): SpawnHandle | null {
     const { ctx } = this;
     if (!this.mat) return null;
-    const s = mega ? SPAWN.megaScale : 1;
+    // G06: the editor's scale (rounded to 5 % steps: one cached geometry per size)
+    const sc = at.scale === undefined ? 1 : typeof at.scale === 'number' ? at.scale : (at.scale.x + at.scale.y + at.scale.z) / 3;
+    const ks = Math.round(Math.max(0.2, Math.min(10, Number.isFinite(sc) ? sc : 1)) * 20) / 20;
+    const s = (mega ? SPAWN.megaScale : 1) * ks;
     const { L, W, H, zk, hk } = this.profile(s);
     const yaw = at.yaw;
     const fx = Math.sin(yaw);
@@ -131,8 +134,9 @@ export class Ramps {
     let gy = at.position.y;
     if (at.how === 'sky') gy = ground(ctx, at.position.x, at.position.z);
     const lip = ground(ctx, at.position.x - fx * L * 0.5, at.position.z - fz * L * 0.5);
-    const y = Math.min(gy, lip) - 0.04;
-    _q.setFromAxisAngle(_ax, yaw);
+    const y = at.how === 'command' && at.owner === 'editor' ? gy - 0.04 : Math.min(gy, lip) - 0.04;
+    if (at.rotation) _q.copy(at.rotation); // G06: banked / tilted ramps
+    else _q.setFromAxisAngle(_ax, yaw);
     const body = ctx.physics.world.createRigidBody(
       R.RigidBodyDesc.fixed().setTranslation(at.position.x, y, at.position.z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }),
     );
@@ -184,6 +188,11 @@ export class Ramps {
       get position() {
         return ramp.alive ? pos.copy(ramp.mesh.position) : null;
       },
+      get object() {
+        return ramp.mesh;
+      },
+      scaled: true,
+      rotated: true,
       despawn: () => this.remove(ramp),
     };
   }
