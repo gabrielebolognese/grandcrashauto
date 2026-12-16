@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 358 · 2026-12-16
+Endpoint version: 359 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4964,6 +4964,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v359 · 2026-12-16:** Stampedes now kick up rolling dust clouds, ploughing a car through a herd at speed triggers a short slow-mo, a horn makes herds lift their heads (stampede within 40 m), and hero punches, ki blasts, beams and bullets launch animals. Try animals herd cows 40, then honk (H) or drive through.
 
 - **v358 · 2026-12-16:** Crater and scorch decals now render before smoke and fire, so plumes rising from a crater are no longer darkened by it; rim colliders build a few at a time after teleports. Try: crater ahead 50 r 20 molten fire.
 

@@ -194,22 +194,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   **S07 / S12 must use it:** chain sites `chain:<siteKey>` ('chain' while nodes explode, 'fire' while burning,
   label `Refinery · 12/40`); launch sites `rocket:<siteKey>` kind 'rocket', label `T-42` (countdown from T-60) /
   `LIFT-OFF` / climbing; explosions themselves already ring on the map (explosion / blast / damage.destroyed events).
-- **C05 birds slice (ASK-T8-mxpx12my)** (`src/features/animals/`, feature `animals`, slot postVehicle,
-  `ctx.features.animals`: `knockFlocks(centerLOCAL, r, strength01)` · `scatterFlocks` · `addFlock` · `removeFlock` ·
-  `flocks()` · `birds`). `birdMath.ts` = the flight function TWICE (GLSL + TS mirror, keep them op-for-op identical):
-  murmuration (warped twisting ball), circling gulls / pigeons, goose V's, ground blend (flushT/landT), 3 scatter
-  burst slots (2 s apart so a reused slot has faded). `Birds.ts`: ONE InstancedBufferGeometry draw (CAP 2400 slots,
-  contiguous range per flock, ≤ 8 flocks = 8 vec4 uniform arrays), MeshLambertMaterial + onBeforeCompile, pixel-size
-  floor (uPixK) so far murmurations stay visible; mesh `noOriginShift` (centres shift on the CPU, fallen birds are
-  ABSOLUTE in aKnockA). Knock = per-bird CPU eval → ballistic fall with drag written once to aKnockA/B (landing time by
-  bisection from the apex on a 5×5 ground grid per flock), lie `lieSeconds`, fade. Sweeps (player segment / sky planes)
-  hit birds; engines that swallow birds roll `strikeChance` (player: `planes.explodeEngine(info.index)`, sky:
-  `skyTraffic.damage(id, part)`), slow-mo + toast. `AnimalsSystem.ts`: explosion → knock (r×3+5) + startle (r×25+150),
-  horn flushes, ambient (pigeons on plazas/parks, beach gulls, coast gulls via oceanDistance probes, dusk murmuration
-  toward the sun, geese V's every ~150 s). F02 hook: `ShockwaveSystem.birds(w)` (huge / nuke, every fixed step).
-  Commands `animals …` (alias `birds`), spawnables `animals.*`, god World → Animals, Codex C05 "Birds", state
-  `features.animals`. The rest of C05 (herds, quad ragdolls, chickens, stampedes) is still to do: same feature folder,
-  add `Herds.ts` beside `Birds.ts`; keep the `animals` command (herd/stampede currently answer "not yet").
+- **C05 Animals** (`src/features/animals/`, feature `animals`, slot postVehicle, `ctx.features.animals` = AnimalsApi):
+  - Birds (ASK-T8-mxpx12my): `birdMath.ts` = the flight function TWICE (GLSL + TS mirror, keep them op-for-op
+    identical): murmurations, circling gulls / pigeons, goose V's, ground blend, 3 scatter slots. `Birds.ts` ONE
+    instanced draw (CAP 2400, ≤ 8 flocks = uniform arrays), knock = CPU fall written once to aKnockA/B, sweeps hit birds,
+    bird strikes (`planes.explodeEngine`, `skyTraffic.damage`). Ambient life in AnimalsSystem (plazas, beaches, coast,
+    dusk murmuration, geese). F02 hook `ShockwaveSystem.birds(w)` (also calls `ringLaunch` for herds, tiers ≥ medium).
+  - Herds: `species.ts` (9 species data, looks/patterns, `DEFAULT_FAUNA` per biome key for biomes without `fauna`),
+    `clips.ts` (ONE 14-bone quad rig, per-species pivots `RIGS`, procedural PoseFns baked into one RGBA32F texture,
+    C01 row layout; `clipRows`), `model.ts` (lofted low-poly meshes ~560 tris, regions in aSkin.w, box LOD, rigid
+    chicken with parts), `material.ts` (MeshStandard flatShading + own skinning, iAnimA/iAnimB/iLook, live rows,
+    patterns on bind-space position, eyeshine at night, CHICKEN define = vertex-shader peck/flap/walk, blob shadows),
+    `QuadRag.ts` (local verlet quad ragdolls, 14 particles; TODO(C03) quad template), `Herds.ts` (SoA cap 640, herds with
+    pen rect / pasture circle + 9×9 ground grid (5×5 far), boids 2/6/10/30 Hz, stampedes, car sweep hits (mass-ratio
+    momentum loss + D01 nose damage + slow-mo), rigid tumbles beyond the ragdoll rows, get-up blend from the live row,
+    coop burst, fences via `farms.breakFences`, people via `npcs.ragdollHit`, dust, wild herds per 640 m cell),
+    `voices.ts` (moo / oink / baa / neigh / bleat / bellow / cluck / thud / hoof rumble on `ctx.audio.ac`).
+  - API: addHerd (S03 calls it per pen), removeHerd, herdCount, herds, stampedeAt, launchAt, ringLaunch + the bird
+    calls. Events `animals.stampede|hit|coop` (+ birds' knock / birdStrike / scatter). Reactions: `explosion` +
+    `damage.hit` (explosion = launch + stampede, impact / beam / bullet = direct hits, others scare), `horn` (alert
+    100 m, stampede 40 m), `heroLand` (ring of airborne animals), `carReset` (stand up).
+  - Commands `animals herd|stampede|launch|calm|wild|list|clear …` (+ birds), spawnables `animals.herd.<species>` +
+    birds, god World → Animals, Codex C05 "Animals" + C05b "Birds", state `features.animals` {total, ragdolls, flocks…}.
 
 - **Z02 perf (ASK-T1-mxpwvikp, hitch tour)**:
   - Highways: jobs run as ONE `ctx.tasks` slice 'highways' (`CONFIG.highway.buildBudgetMs` 2 / `buildBudgetFadeMs` 6);
@@ -446,7 +452,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - R02 (queue task): the other presets (ice / crystal / candy / bone / chain / timber) as data in styles.ts + their
   builders; 200 m style transitions (style is per edge today, from the midpoint biome); crystal-arch shatter. The neon
   `shoulder: 'glow'` and `bridge` kinds are not drawn specially yet. Neon traffic could get coloured night beams.
-- C05 birds: murmurations could roost in trees at night (terrain scatter query); chickens + coop burst need S03.
+- C05: murmurations could roost in trees at night (terrain scatter query); traffic (R04) cars don't hit animals yet;
+  B07 `herdZonesInRect` / migration `path` columns are supported by addHerd but nobody calls them; quad ragdolls are
+  local (TODO(C03)); F11 could take over voices.ts. Animals have no colliders (sweeps only).
 - R04: switch to V01 fleet batches/spawn, D01 registration, F11 honk audio (listen to `traffic.honk`), C08 drivers
   bailing out, V03 semis for "drive against the flow"; country roads use MIX_HIGHWAY (semis on lanes 3.4 m wide).
 - W05 landing: if `sitesInRect` / `structureType(s)` move out of `src/features/structures/lattice.ts`, repoint the
@@ -462,8 +470,6 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   parks a heli on `heli` stands / `helipads`; W05 airport tier + `padsInRect` replace the lattice and the height
   hook; U02's `registerMapAction` (slice B) replaces the MapScreen "Take off here" hook; G12 wonder cards can reuse
   `ctx.airports.takeOff`. Far silhouettes at night could blink beacons (one more instanced draw).
-- S03 → C05 (next task): implement `addHerd / removeHerd / herdCount` in src/features/animals (types.ts has the
-  `HerdSpawn` contract: pen rect or pasture circle, species, count, seed, coop point); farms already call them when a
-  farm enters full detail; stampedes call `ctx.features.farms.breakFences(p, r, vel)`. D05 (T6): `ctx.fire.ignite` is
+- S03: D05 (T6): `ctx.fire.ignite` is
   used duck-typed by the silo field ring; `fieldFuelAt` / `farms.fieldFuelAt` is the fuel data. V04 (T6): spawnables
   `fleet.tractor` / `fleet.combine` are picked up automatically.

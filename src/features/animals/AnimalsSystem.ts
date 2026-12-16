@@ -22,6 +22,7 @@ import { earthHidden } from '../../world/flat';
  */
 
 const _p = new THREE.Vector3();
+const _dir = new THREE.Vector3();
 const _hand = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
 
 export class AnimalsSystem implements FeatureSystem, AnimalsApi {
@@ -67,16 +68,28 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
         this.herdBlast(e.position, r);
       }),
       ev.on('damage.hit', (e) => {
-        const k = e.input.kind;
-        const p = e.input.position;
-        if (k === 'explosion') this.herdBlast(p, Math.max(1, e.input.radius));
-        else if (k === 'bullet' || k === 'beam' || k === 'fire' || k === 'electric' || k === 'lava') this.herdsSys?.scareAt(p.x, p.z, 45 + e.input.radius, 1);
-        else if (k === 'impact' && e.input.radius > 2 && e.input.source !== 'animals' && e.input.source !== 'hero.land') this.herdsSys?.scareAt(p.x, p.z, 30 + e.input.radius * 3, 1);
-        this.coopHit(p, e.input.radius);
+        const H2 = this.herdsSys;
+        if (!H2 || !H2.total) return;
+        const I = e.input;
+        const k = I.kind;
+        const p = I.position;
+        const src = I.source ?? '';
+        if (k === 'explosion') this.herdBlast(p, Math.max(1, I.radius));
+        else if (src !== 'animals' && src !== 'hero.land') {
+          // direct hits: punches, ki blasts, smashes, weapon impacts, beams, bullets
+          if (k === 'impact' || k === 'beam' || k === 'bullet') {
+            const dir = I.dir ?? (I.velocity && I.velocity.lengthSq() > 0.01 ? _dir.copy(I.velocity).normalize() : null);
+            const speed = k === 'bullet' ? 4 : Math.min(36, 8 + Math.min(60, I.impulse) * 0.9);
+            H2.hitAt(p, k === 'bullet' ? 0.6 : Math.max(0.8, Math.min(12, I.radius)), speed, dir, k === 'beam' ? Math.min(400, I.length ?? 0) : 0);
+          }
+          if (k !== 'impact' || I.radius > 2) H2.scareAt(p.x, p.z, 40 + I.radius * 2, 1);
+        }
+        this.coopHit(p, I.radius);
       }),
       ev.on('horn', (e) => {
         if (!e.on) return;
         b.scatterNear(e.position, 45, 0.6);
+        this.herdsSys?.alertAt(e.position.x, e.position.z, ANIMALS.hornReach * 2.5);
         this.herdsSys?.scareAt(e.position.x, e.position.z, ANIMALS.hornReach, 1);
       }),
       ev.on('heroLand', (e) => {

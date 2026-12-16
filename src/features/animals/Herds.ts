@@ -73,6 +73,8 @@ export class Herd {
   minZ = 0;
   maxZ = 0;
   readonly grid = new Float32Array(GRID * GRID);
+  /** Grid size in use: 9 near the camera, 5 far away (terrain samples are costly beyond the collider ring). */
+  gn = GRID;
   gx0 = 0;
   gz0 = 0;
   gstep = 1;
@@ -83,6 +85,7 @@ export class Herd {
   calm = true;
   /** Seconds since the last scare (calming down). */
   quiet = 99;
+  dustT = 0;
 }
 
 interface Draw {
@@ -221,8 +224,13 @@ export class Herds {
   voices: AnimalVoices | null = null;
   private rumble = 0;
   private rumbleSent = 0;
+  /** Big-hit slow-mo (real seconds left) + cooldown. */
+  private slowT = 0;
+  private slowCd = 0;
+  private toastT = 0;
   private recentBlasts = new Float64Array(4 * 8);
   private recentN = 0;
+  private recentI = 0;
 
   constructor(private ctx: GameContext) {
     for (let i = CAP - 1; i >= 0; i--) this.freeList.push(i);
@@ -508,20 +516,24 @@ export class Herds {
 
   // ═══════════════════════════════ ground grid ═══════════════════════════════
   private refreshGrid(h: Herd, x0: number, z0: number, x1: number, z1: number): void {
-    const span = Math.max(x1 - x0, z1 - z0, 16);
-    const step = span / (GRID - 1);
+    const cam = this.ctx.engine.camera.position;
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const n = len2(cx - cam.x, cz - cam.z) > 350 ? 5 : GRID;
+    const span = Math.max(x1 - x0, z1 - z0, 16);
+    const step = span / (n - 1);
+    h.gn = n;
     h.gx0 = cx - span / 2;
     h.gz0 = cz - span / 2;
     h.gstep = step;
-    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) h.grid[j * GRID + i] = this.groundAt(h.gx0 + i * step, h.gz0 + j * step);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h.grid[j * n + i] = this.groundAt(h.gx0 + i * step, h.gz0 + j * step);
     h.gridOk = true;
   }
 
   /** Bilinear ground from the herd grid (direct sample outside it). Writes the slope into _gs. */
   private gridAt(h: Herd, x: number, z: number): number {
     const fx = (x - h.gx0) / h.gstep, fz = (z - h.gz0) / h.gstep;
-    if (!(fx >= 0 && fz >= 0 && fx < GRID - 1 && fz < GRID - 1)) {
+    const n = h.gn;
+    if (!(fx >= 0 && fz >= 0 && fx < n - 1 && fz < n - 1)) {
       this.gsX = 0;
       this.gsZ = 0;
       return this.groundAt(x, z);
@@ -529,7 +541,7 @@ export class Herds {
     const i = Math.floor(fx), j = Math.floor(fz);
     const u = fx - i, v = fz - j;
     const g = h.grid;
-    const a = g[j * GRID + i], b = g[j * GRID + i + 1], c = g[(j + 1) * GRID + i], d = g[(j + 1) * GRID + i + 1];
+    const a = g[j * n + i], b = g[j * n + i + 1], c = g[(j + 1) * n + i], d = g[(j + 1) * n + i + 1];
     this.gsX = ((b - a) * (1 - v) + (d - c) * v) / h.gstep;
     this.gsZ = ((c - a) * (1 - u) + (d - b) * u) / h.gstep;
     return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
@@ -607,8 +619,9 @@ export class Herds {
       const o = k * 4;
       if (this.recentBlasts[o + 3] === this.t && Math.abs(this.recentBlasts[o] - c.x) < 1.5 && Math.abs(this.recentBlasts[o + 2] - c.z) < 1.5) return 0;
     }
-    const o = (this.recentN++ % 8) * 4;
-    if (this.recentN > 8) this.recentN = 8;
+    this.recentI = (this.recentI + 1) % 8;
+    if (this.recentN < 8) this.recentN++;
+    const o = this.recentI * 4;
     this.recentBlasts[o] = c.x;
     this.recentBlasts[o + 1] = c.y;
     this.recentBlasts[o + 2] = c.z;
@@ -630,6 +643,75 @@ export class Herds {
         n++;
       }
       if (scare > 0) this.stampede(h, c.x, c.z, 1);
+    }
+    return n;
+  }
+
+  /** A dust cloud rolls behind a galloping herd near the camera. */
+  private stampedeDust(h: Herd, dtT: number): void {
+    h.dustT -= dtT;
+    if (h.dustT > 0 || !h.members.length) return;
+    const cam = this.ctx.engine.camera.position;
+    const d = len2(h.mx - cam.x, h.mz - cam.z);
+    if (d > 420) return;
+    h.dustT = 0.22 / ANIMALS.dust;
+    const i = h.members[Math.floor(Math.random() * h.members.length)];
+    if (this.st[i] !== AST.flee || this.spd[i] < 5) return;
+    const k = Math.min(1.6, 0.5 + h.sp.mass / 600) * Math.min(1.5, 0.6 + h.members.length / 30);
+    _ev.set(this.x[i] - Math.sin(this.yaw[i]) * h.sp.L, this.y[i] + 0.2, this.z[i] - Math.cos(this.yaw[i]) * h.sp.L);
+    this.ctx.fx.dust?.(_ev, k, 0xcdb48e);
+  }
+
+  /** Horns further out: heads up (no stampede). */
+  alertAt(x: number, z: number, r: number): void {
+    for (const h of this.herds) {
+      if (h.stampT > 0 || h.maxX < x - r || h.minX > x + r || h.maxZ < z - r || h.minZ > z + r) continue;
+      for (const i of h.members) {
+        const s = this.st[i];
+        if (s !== AST.graze && s !== AST.idle && s !== AST.walk) continue;
+        if ((this.x[i] - x) ** 2 + (this.z[i] - z) ** 2 > r * r) continue;
+        this.st[i] = AST.alert;
+        this.stT[i] = rr(2, 4.5);
+      }
+    }
+  }
+
+  /**
+   * A direct hit (hero punch / ki blast / smash, a weapon impact, a bullet, a beam): animals within r of the point (or
+   * of the beam segment p + dir·[0, len]) fly along dir (radially without one) at ~speed m/s.
+   */
+  hitAt(p: THREE.Vector3, r: number, speed: number, dir: THREE.Vector3 | null, len = 0): number {
+    let n = 0;
+    const reach = r + len + 3;
+    for (const h of this.herds) {
+      if (h.maxX < p.x - reach || h.minX > p.x + reach || h.maxZ < p.z - reach || h.minZ > p.z + reach) continue;
+      let hit = 0;
+      for (const i of h.members) {
+        const s = this.st[i];
+        const cyy = this.y[i] + h.sp.H * 0.55 * this.scl[i];
+        let dx = this.x[i] - p.x, dy = cyy - p.y, dz = this.z[i] - p.z;
+        if (dir && len > 0) {
+          const t = Math.max(0, Math.min(len, dx * dir.x + dy * dir.y + dz * dir.z));
+          dx -= dir.x * t;
+          dy -= dir.y * t;
+          dz -= dir.z * t;
+        }
+        const rr2 = (r + h.sp.W) ** 2;
+        if (dx * dx + dy * dy + dz * dz > rr2 || s === AST.rag && speed < 10) continue;
+        let ux = dx, uy = 0.35, uz = dz;
+        if (dir) {
+          ux = dir.x;
+          uy = Math.max(0.3, dir.y + 0.35);
+          uz = dir.z;
+        }
+        const l = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1;
+        const v = speed * Math.min(1.5, Math.pow(450 / Math.max(2.5, h.sp.mass), 0.2));
+        _hit.set(this.x[i], cyy, this.z[i]);
+        this.launch(i, (ux / l) * v, (uy / l) * v + 1.5, (uz / l) * v, _hit, 'hero');
+        hit++;
+      }
+      n += hit;
+      if (hit) this.stampede(h, p.x, p.z, 1);
     }
     return n;
   }
@@ -873,7 +955,14 @@ export class Herds {
     const R = this.rags!;
     R.centroid(B, _v);
     const d = len2(_v.x - B.x0, _v.z - B.z0);
-    if (d > this.stats.record) this.stats.record = Math.round(d);
+    if (d > this.stats.record) {
+      this.stats.record = Math.round(d);
+      const h = this.byIdFast(this.hd[i]);
+      if (h && d >= 25 && this.t > this.toastT) {
+        this.toastT = this.t + 3;
+        this.ctx.events.emit('toast', { text: `${h.sp.icon} ${h.sp.name.toUpperCase()} LAUNCHED ${Math.round(d)} m!`, ms: 1800 });
+      }
+    }
     if (speed > 6) {
       this.voices?.thud(_v.x, _v.y, _v.z, Math.min(1, speed / 20));
       if (speed > 9) this.ctx.fx.dust?.(_v, 1.2 + Math.min(2, speed * 0.06));
@@ -978,6 +1067,11 @@ export class Herds {
     if (bumped) {
       const M = body.mass();
       body.applyImpulse(_v.set(dvx * M, 0, dvz * M), true);
+      if (ANIMALS.hitSlowmo > 0 && this.slowCd <= 0 && (dmg > 70 || (bumped >= 2 && speed > 15))) {
+        this.slowT = ANIMALS.hitSlowmo;
+        this.slowCd = 5;
+        this.ctx.game.holdTimeScale('animals.hit', 0.3);
+      }
       this.ctx.events.emit('vibrate', { pattern: dmg > 60 ? [60, 30, 90] : 45 });
       if (dmg >= 4) {
         const dmgApi = this.ctx.damage;
@@ -1036,6 +1130,12 @@ export class Herds {
     ctx.perf.begin(this.perfId);
     this.t += dt;
     syncAnimalUniforms(this.t);
+    const rdt = ctx.engine.realDt ?? dt;
+    if (this.slowCd > 0) this.slowCd -= rdt;
+    if (this.slowT > 0) {
+      this.slowT -= rdt;
+      if (this.slowT <= 0) ctx.game.holdTimeScale('animals.hit', null);
+    }
     this.snapshotPlayer();
     // herds: boids ticks + threats
     const cam = ctx.engine.camera.position;
@@ -1153,8 +1253,10 @@ export class Herds {
     h.maxZ = maxZ;
     // ground grid follows the herd
     const m = 6;
-    const g1x = h.gx0 + h.gstep * (GRID - 1), g1z = h.gz0 + h.gstep * (GRID - 1);
-    if (!h.gridOk || minX < h.gx0 + m || maxX > g1x - m || minZ < h.gz0 + m || maxZ > g1z - m || h.gstep > Math.max(12, (maxX - minX + maxZ - minZ) / 6)) {
+    const g1x = h.gx0 + h.gstep * (h.gn - 1), g1z = h.gz0 + h.gstep * (h.gn - 1);
+    const cam = this.ctx.engine.camera.position;
+    const nearNow = h.gn < GRID && len2(h.mx - cam.x, h.mz - cam.z) < 300;
+    if (!h.gridOk || nearNow || minX < h.gx0 + m || maxX > g1x - m || minZ < h.gz0 + m || maxZ > g1z - m || (h.gn === GRID && h.gstep > Math.max(12, (maxX - minX + maxZ - minZ) / 6))) {
       const pad = h.stampT > 0 ? 40 : 14;
       this.refreshGrid(h, minX - pad, minZ - pad, maxX + pad, maxZ + pad);
     }
@@ -1162,6 +1264,7 @@ export class Herds {
     if (h.stampT > 0) {
       h.stampT -= dtT;
       if (h.stampT <= 0) this.calmDown(h);
+      else if (!sp.rigid && ANIMALS.dust > 0) this.stampedeDust(h, dtT);
     }
     this.threats(h);
     // wander centre drift (pastures, migration columns)
@@ -1866,7 +1969,7 @@ export class Herds {
   updateWild(dt: number, focusX: number, focusZ: number, allowed: boolean): void {
     this.wildT -= dt;
     if (this.wildT > 0) return;
-    this.wildT = 1.5;
+    this.wildT = 0.7;
     const o = this.ctx.origin.offset;
     if (!allowed || !ANIMALS.wild || !ANIMALS.herds) {
       if (this.wildCells.size) {
@@ -1891,11 +1994,11 @@ export class Herds {
         this.wildCells.delete(key);
       }
     }
-    // add new ones (nearest first, ≤ 2 per pass)
+    // add new ones (nearest first, one cell per pass: terrain samples far from the player are costly)
     let made = 0;
-    for (let r = 0; r <= R && made < 2; r++) {
-      for (let di = -r; di <= r && made < 2; di++) {
-        for (let dj = -r; dj <= r && made < 2; dj++) {
+    for (let r = 0; r <= R && made < 1; r++) {
+      for (let di = -r; di <= r && made < 1; di++) {
+        for (let dj = -r; dj <= r && made < 1; dj++) {
           if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
           const i = ci + di, j = cj + dj;
           const key = `${i},${j}`;

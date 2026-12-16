@@ -60,6 +60,10 @@ export const ANIMALS = defineFeatureConfig('animals', {
   /** Blasts: animals within radius × launchK + 4 m fly, herds within radius × stampedeK + 60 m stampede. */
   launchK: 2.2,
   stampedeK: 10,
+  /** Seconds (real time) of the slow-mo when the player ploughs through a herd (0 = off). */
+  hitSlowmo: 0.9,
+  /** Dust clouds behind stampedes (0 = off, 1 = normal, 2 = thick). */
+  dust: 1,
   /** Coop burst: chickens let out. */
   coopChickens: 30,
   /** Box LOD beyond (m), nothing drawn beyond (m). */
