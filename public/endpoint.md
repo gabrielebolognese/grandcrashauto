@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 539 · 2026-12-16
+Endpoint version: 540 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4719,7 +4719,7 @@ and `cars crush`. Parked cars in the towns fold the same way under the hammer-fi
 Commands (`gca.do("…")`):
 - `cars off|light|normal|rush|jam` — density (cars per km per lane: 0 / 4 / 9 / 18 / 60; `jam` = everybody crawls at
   ≤ 15 km/h). Normal is ×1.8 at rush hour (07–09 h and 17–19 h on the game clock). `cars` / `cars stats` = counts;
-  `cars clear` tows every wreck. (The word `traffic` still lists the sky planes.)
+  `cars clear` tows every wreck (the core `cleanup` command / god menu "Clean up world" does too). (The word `traffic` still lists the sky planes.)
 - `cars crush [n] [r]` — the n nearest cars within r m of you (default 8 within 80 m) stamped flat one after another,
   nearest first, ~0.14 s apart (an invisible giant walking down the street); `cars crush all 300` = every car within
   300 m. Cars beyond ~420 m fold as static wrecks. Answers `cars: 8 cars within 80 m about to be stamped flat…`.
@@ -7230,6 +7230,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v540 · 2026-12-16:** Crashed traffic cars now settle into cheap static wrecks under the global physics budget, and 'Clean up world' (god menu or the cleanup command) tows every traffic wreck too.
 
 - **v539 · 2026-12-16:** Three flyable helicopters: Become → Helicopters (or 'heli mantis'), Spawn → Helicopters, F to board a parked one. W/S/A/D lean, Space/Ctrl up/down, Q/E yaw, Shift dash; shoot the tail rotor for a spin-out, clip anything with the rotor and the blades fly off slicing ('rotor strike').
 

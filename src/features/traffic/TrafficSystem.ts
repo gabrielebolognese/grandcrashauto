@@ -213,6 +213,10 @@ export class TrafficSystem implements GameSystem, TrafficApi {
         if (keys.includes('traffic' as never)) this.setDensity(settings.traffic ? 'light' : 'off');
       }),
       ev.on('carReset', () => this.sim.refill()),
+      // Z05 "Clean up world": the budget already removed our physical wrecks (onRemove); tow the frozen / virtual ones
+      ev.on('physicsBudget.cleanup', ({ owner }) => {
+        if (owner === null || owner === 'traffic') this.clearWrecks();
+      }),
       // a bolt near the road: drivers flinch and stop
       ev.on('lightning', (e) => {
         const o = this.ctx.origin.offset;

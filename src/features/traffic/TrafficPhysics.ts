@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RAPIER, G, groups, type ColliderTag } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
+import type { TrackOptions } from '../../core/PhysicsBudget';
 import { TRAFFIC } from './config';
 import { CRUSH, KINDS } from './kinds';
 import { F_ALIVE, F_BRAKE, F_CHAR, F_CURVE, F_HAZARD, F_IND_L, F_IND_R, F_KIN, F_LC, F_PANIC, F_PHYS, F_REVERSE, F_WRECK, type TrafficSim } from './TrafficSim';
@@ -20,6 +21,8 @@ interface Slot {
   dynamic: boolean;
   rest: number;
   age: number;
+  /** Z05: physics-budget options of this pooled body (made once, reused every time it turns dynamic) */
+  track: TrackOptions | null;
 }
 
 const _q = new THREE.Quaternion();
@@ -120,7 +123,8 @@ export class TrafficPhysics {
           .setContactForceEventThreshold(TRAFFIC.wakeForce),
         body,
       );
-      s = { body, col, car: -1, dynamic: false, rest: 0, age: 0 };
+      s = { body, col, car: -1, dynamic: false, rest: 0, age: 0, track: null };
+      s.track = this.trackOpts(s);
     }
     this.shape(s, i);
     s.body.setEnabled(true);
@@ -134,6 +138,7 @@ export class TrafficPhysics {
       s.body.setLinearDamping(0.12);
       s.body.setAngularDamping(0.5);
       s.body.enableCcd(true);
+      this.budget(s);
     } else s.body.enableCcd(false);
     this.ctx.physics.tag(s.col, { kind: 'parkedCar', material: 'metal', data: { traffic: i } });
     this.colToCar.set(s.col.handle, i);
@@ -221,12 +226,58 @@ export class TrafficPhysics {
     return true;
   }
 
+  /**
+   * Z05 physics budget: a pooled body that just turned dynamic is tracked as owner 'traffic', priority 6 (parked-car
+   * class: slept late, never removed over maxBodies). When the budget would freeze it (settled 4 s, or far) we take
+   * over: the car becomes our own body-less static wreck (still drawn by the batch, still an obstacle in the sim, a
+   * sleeping body again within 40 m) and the body goes back to the pool. Cleanup (`cleanup`, god menu) tows it.
+   * No `bury`: traffic has no per-car mesh (one BatchedMesh) and a frozen traffic wreck already costs no body.
+   */
+  private budget(s: Slot): void {
+    if (s.track) this.ctx.physicsBudget?.track(s.body, s.track);
+  }
+
+  private trackOpts(s: Slot): TrackOptions {
+    return {
+      owner: 'traffic',
+      priority: 6,
+      onFreeze: () => {
+        const k = s.car >= 0 ? this.carSlot[s.car] : -1;
+        if (k < 0 || this.slots[k] !== s || !s.dynamic) return false;
+        this.freezeSlot(k);
+        return true;
+      },
+      onRemove: () => {
+        const k = s.car >= 0 ? this.carSlot[s.car] : -1;
+        if (k < 0 || this.slots[k] !== s) return;
+        const i = s.car;
+        if (s.dynamic) this.nPhys--;
+        else this.nKin--;
+        // the body + collider are removed by the budget right after: drop it from the slots, never pool it again
+        this.colToCar.delete(s.col.handle);
+        this.carSlot[i] = -1;
+        s.car = -1;
+        s.track = null;
+        const last = this.slots.length - 1;
+        if (k !== last) {
+          this.slots[k] = this.slots[last];
+          this.carSlot[this.slots[k].car] = k;
+        }
+        this.slots.pop();
+        this.sim.flags[i] &= ~F_KIN;
+        this.sim.remove(i); // towed: drops the visual (render.release) and the leak / fire
+      },
+    };
+  }
+
   private releaseSlot(idx: number): void {
     const s = this.slots[idx];
     if (!s) return;
     this.colToCar.delete(s.col.handle);
     this.carSlot[s.car] = -1;
     s.car = -1;
+    // Z05: a pooled body is ours alone (cleanup must never remove it); budget() tracks it again when it turns dynamic
+    this.ctx.physicsBudget?.untrack(s.body);
     s.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
     s.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
     s.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
@@ -501,6 +552,7 @@ export class TrafficPhysics {
         s.body.setLinearDamping(0.12);
         s.body.setAngularDamping(0.5);
         s.body.enableCcd(true);
+        this.budget(s);
         this.nPhys++;
       }
     } else {
