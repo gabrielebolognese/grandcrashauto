@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 540 · 2026-12-16
+Endpoint version: 541 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7230,6 +7230,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v541 · 2026-12-16:** Internal notes only, no gameplay change.
 
 - **v540 · 2026-12-16:** Crashed traffic cars now settle into cheap static wrecks under the global physics budget, and 'Clean up world' (god menu or the cleanup command) tows every traffic wreck too.
 

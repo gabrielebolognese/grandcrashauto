@@ -14,6 +14,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     else virtual wreck), horn cascade, spawning by lane-length density inside `rEff` (car cap), despawn, wreck towing.
   - `TrafficPhysics.ts` kinematic pool (nearest cars, predictive wake when the player closes in), dynamic conversion,
     rest → frozen wrecks (body freed), blasts (velocity kicks), crunch → `parkedCarHit` sounds + damage.
+    Z05 (ASK-T1): dynamic slots are `physicsBudget.track`ed (owner 'traffic', pri 6, ONE options object per pooled
+    slot): budget `onFreeze` → our `freezeSlot` (body-less static wreck, body back to the pool, return true);
+    `onRemove` (cleanup) drops the slot WITHOUT pooling + `sim.remove`; `releaseSlot` UNTRACKS (else cleanup would
+    delete a pooled body). `physicsBudget.cleanup` event → `clearWrecks()`. No `bury` (BatchedMesh, no per-car mesh).
+    C05 animals have no Rapier bodies (custom quad ragdolls): nothing to track. No T5 code caches city building
+    collider handles (T1 streams them now; only D02 citydamage looks them up).
   - `TrafficRender.ts` ONE BatchedMesh for near cars (multi-draw; per-instance RGBA: paint + state code bits
     brake/lights/indL/indR/flash/char×32) + 2 InstancedMesh far silhouettes + night beams (high). ~3–4 draws.
   - `kinds.ts`/`models.ts`: hero cars via `ctx.cars.instancingGeometry`, procedural van/bus/box/semi/tanker/carrier
