@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { EruptionScale } from './config';
+import type { EruptionScale, RaiseSize } from './config';
 
 /** E01 eruption stages (spec: unrest → blast → plinian → collapse → waning → cooldown; paroxysm adds silence). */
 export type EruptionStage = 'unrest' | 'silence' | 'blast' | 'plinian' | 'collapse' | 'waning' | 'cooldown';
@@ -29,11 +29,13 @@ export interface VolcanoRec {
   island: boolean;
   /** Raised by E01 (W06 modifiers), not a B09 volcano. */
   local: boolean;
+  /** E01-b: which source made it (absent = b09 / local by `local`). */
+  source?: 'b09' | 'o02' | 'local';
 }
 
 /** Where volcanoes come from (B09, or E01's local raised cones). ABSOLUTE coordinates. */
 export interface VolcanoSource {
-  readonly kind: 'b09' | 'local';
+  readonly kind: 'b09' | 'o02' | 'local';
   /** Volcanoes whose crater lies within r (m) of an ABSOLUTE point, nearest first. */
   near(ax: number, az: number, r: number): VolcanoRec[];
   get(id: string): VolcanoRec | null;
@@ -55,6 +57,14 @@ declare module '../../core/events' {
     eruptionStage: { id: string; stage: EruptionStage; position: THREE.Vector3; scale: EruptionScale };
     /** E01: a lava bomb landed (E07 steam on water, D04 craters). position LOCAL, size = diameter (m). */
     lavaBomb: { position: THREE.Vector3; size: number; onWater: boolean };
+    /**
+     * E01-b: an island / coastal flank collapse. phase crack (the head scarp splits) → slide (the slab lets go) →
+     * splash (it hits the sea; position = the entry) → wave (the tsunami leaves; amplitude = A0 m) → islets (the
+     * deposit pokes out of the sea). position LOCAL.
+     */
+    'eruption.flank': { id: string; phase: 'crack' | 'slide' | 'splash' | 'wave' | 'islets'; position: THREE.Vector3; amplitude: number };
+    /** E01-b local tsunami ring (until E04): the wall reached a shore near you (position LOCAL, amplitude m). */
+    'eruption.landfall': { position: THREE.Vector3; amplitude: number };
   }
 }
 
@@ -89,7 +99,16 @@ export interface EruptionApi {
   /** Volcanoes near an ABSOLUTE point (B09's or E01's raised cones). */
   volcanoes(ax: number, az: number, r: number): VolcanoRec[];
   /** Raise a volcano (local cone) centred at an ABSOLUTE point. Returns its record or null (flat zone, too close). */
-  raise(ax: number, az: number, size?: 'small' | 'big' | 'huge'): VolcanoRec | null;
+  raise(ax: number, az: number, size?: RaiseSize): VolcanoRec | null;
+  /**
+   * E01-b: erupt the nearest volcanic island (a new one rises in the nearest sea when none is within 30 km, or the
+   * nearest is already blown and scale = paroxysm). A paroxysm drops a flank into the sea: slab, tsunami, pumice.
+   */
+  eruptIsland(scale?: EruptionScale, delayS?: number): string;
+  /** E01-b: drop a volcano's sea-facing flank now (no eruption needed). Returns '' or 'error: …'. */
+  flank(id: string, towardX?: number, towardZ?: number): string;
+  /** E01-b: a tsunami from an ABSOLUTE sea point (E04's when it exists, else the local ring). */
+  tsunami(ax: number, az: number, A0: number): string;
   /** E02 / E07 reuse: throw one lava bomb (LOCAL position / velocity, diameter m). */
   bomb(p: THREE.Vector3, v: THREE.Vector3, size: number): boolean;
 }

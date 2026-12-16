@@ -357,6 +357,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - E03 addition: `stormstrike.ashBolt(from, to, ground?, width?)` (violet COL_ASH; crawler = no impact; ground = bolt
     kind without outcomes). Commands `erupt …`, `eruption status|stop|restore|volcanoes|raise|go|bomb` (NOT `volcano` /
     `volcanoes`: B09 owns those names). Codex E01, fragment E01.md.
+  - **E01-b island surprise** (B09 / O02 / E04 had NOT landed: built on local adapters):
+    - Islands: `LocalVolcanoes.raise(…, 'island')` (EC.raise.island R 1500, H 950 over the seabed) in the sea / a big
+      lake; `rec.island` = water at ≥ 6 of 8 points at 1.05 R; ISLE_NAMES. `EruptionSystem.seaSpot()` (fan ahead, then
+      8 rings × 16 to 28 km; footprint = water at the centre + 8 points at 0.75 R). `O02Volcanoes` (volcanoes.ts) duck-
+      types `islandsInRect` on `ctx.terrain` or `ctx.features.islands` (type 'volcanic' → rec, source 'o02', TODO(O02)).
+      VolcanoRec.source ('b09'|'o02'|'local') picks the run's source (`srcOf`; step() refreshes via `r.src.get`).
+    - `Slide.ts` FlankSlide (paroxysm of an island, or any cone with sea/lake (not river) within seaReach 1.8 R and
+      ≥ 10 m deep 350–600 m beyond the shore; `eruption flank` = quick): sliced plan (16 azimuths, camera / hint side
+      wins, shore refined, old surface sampled on 3 lines BEFORE the W06 scar) → crack (dust jets, crack sfx, director
+      on the shore) → go: W06 trench (0.85 T) + head crater, ≈ 90 chunks (1 instanced draw, own rock shader with
+      FAR_SQUASH + hazeAmount) ride the OLD surface sunk 0.6 T into the channel (ramps to 0 past the shore: no gap
+      under the blocks, no vanishing into the seabed), g·gK(sin − μcos), μ grows toward the back (the slab stretches),
+      tumble, lateral spread; entry = past the old shoreline AND moving (> 4 m/s): splashes, spray dome, O01 dip (slot
+      1, 6 s), `env.addHotSpot`, slow-mo < 8 km; wave at 30 % in or 1.2 s → `onWave`; islets 3 s later (W06 mounds
+      depth + 10–34 m where 0.5 < depth < 140); scar glow + steam 70 s; settle shrink at 75 s.
+    - `RingWave.ts` = the LOCAL E04 adapter (TODO(E04)): `EruptionSystem.launchWave` calls `ctx.features.tsunami.spawn
+      ({x, z, A0})` (LOCAL assumed) when it exists, else this. 128 samples (round-robin 24 waterInfo/frame, other water
+      bodies at another level = land), c = √(g·d)·1.6 ∈ [25, 140], A = A0·√(R0/r)·(d0/d)^¼ ≤ 0.8d + 4; landfall →
+      splash/spray/boom/`eruption.landfall`, surge inland (runup ≤ 1.5 km, stops where the ground climbs above
+      2.8·A), D01 'flood' ≤ 6/s near the camera, car shove (`pushPlayer`), drawdown via `env.setWaterDip` slot 0 + a
+      director 'witness' shot + "RUN" toast; `heightAt(ax, az)` (pumice ride it). Ring mesh: 128 × 9 verts rebuilt per
+      frame, renderOrder −9 (after the ocean), dFdx normals, WATER_COLORS by reference.
+    - `Pumice.ts`: ≤ 16 rafts × 36 rocks, ONE instanced draw, raft frames in uniform arrays (uRaftA/B), ABSOLUTE
+      centres; wind × 0.06 + decaying outward spread; strand on land (1 s water check); 10 min life. Spawns: paroxysm of
+      an island (9 rafts after 6 s), its eruption (3 after 25 s), the slab entry (3), `eruption pumice`.
+    - Flows: plane charring (`planes.visual.setCharred('*', v)`, +0.2/s, own accumulator; a new visual resets the
+      charring + the engine loss).
+    - Commands: `erupt island [scale]`, `eruption raise island`, `eruption go beach|… island`, `eruption flank [me]`,
+      `eruption wave [A0] [ahead|at]`, `eruption pumice [n]`, `eruption sea`. God items, spawnable `volcano.island`,
+      chaos `islandparoxysm` (Mayhem+). Events `eruption.flank`, `eruption.landfall`. Unverified in a browser (user
+      rule: no smoke): the three new shaders (slide rocks, ring wave, pumice) and the look of the slide.
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
@@ -449,10 +480,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - B25 calls `strike({ superbolt })` and should expose `realmWeight` on its feature API for the hand-off.
 - F06 follow-ups: F07 tornado / F13 sinkhole+quake / E01 / E04 / E05 register their own chaos entries (+ combos:
   tornado × fire = firenado, lightning × tornado debris); E08 calls `chaos.fireAll()`.
-- E01 follow-ups: when B09 lands, check its real API against `B09Volcanoes` (duck-typed field names, `near()` ABSOLUTE?)
-  and drop the local raise from `erupt nearest` if B09 volcanoes are within reach (it already prefers them). Island
-  paroxysm surprise (flank slab into the sea + E04 tsunami + pumice rafts) needs O02 islands / E04: raised cones in a lake
-  set `rec.island` (caldera only for now). E02 should reuse `eruption.bomb()` / `erupt(id, …)`; F11 rumble when it lands
-  (now meteors.sfx roar + wonders.sfx groans). D04 craters for bomb impacts are duck-typed (none until D04).
+- E01 follow-ups: when B09 lands, switch `B09Volcanoes` duck typing to its real types (field names, `near()` ABSOLUTE?)
+  and drop the local raise from `erupt nearest` if B09 volcanoes are within reach (it already prefers them). When O02
+  lands: check `O02Volcanoes` (volcanoes.ts) against the real `islandsInRect` (where it lives on the main thread, record
+  fields) and let `erupt island` prefer real volcanic islands (it already does when `near()` returns them). **E04**: lift
+  `RingWave.ts` into src/features/tsunami (it already has the √(gh) front, shoaling, landfall surge, drawdown, car push)
+  or delete it once `ctx.features.tsunami.spawn` exists (EruptionSystem.launchWave prefers it; confirm LOCAL vs ABSOLUTE).
+  E02 should reuse `eruption.bomb()` / `erupt(id, …)`; F11 rumble when it lands (now meteors.sfx roar + wonders.sfx
+  groans). D04 craters for bomb impacts are duck-typed (none until D04).
 - F04 waits on: D04 `ctx.craters` (then the fallback crater code goes quiet by itself), F10 `fx.plume`, F09
   (`CONFIG.features.waterfx` → our water fallback stops), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).

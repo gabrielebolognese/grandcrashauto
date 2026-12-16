@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONFIG } from '../../config';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
@@ -7,10 +8,13 @@ import type { SkyOverrideHandle } from '../../world/env/skyOverride';
 import { fxKit } from '../meteors/util';
 import { AshPuffs } from './AshPuffs';
 import { BombKind, Bombs } from './Bombs';
-import { EC, type EruptionScale, type ScaleCfg } from './config';
+import { EC, type EruptionScale, type RaiseSize, type ScaleCfg } from './config';
 import { Flows } from './Flows';
+import { PumiceRafts } from './Pumice';
+import { RingWave } from './RingWave';
+import { FlankSlide } from './Slide';
 import type { EruptionApi, EruptionStage, EruptionStatus, VolcanoRec, VolcanoSource } from './types';
-import { B09Volcanoes, LocalVolcanoes, flatZoneDist, groundAbs } from './volcanoes';
+import { B09Volcanoes, LocalVolcanoes, O02Volcanoes, flatZoneDist, groundAbs, waterDepthAbs } from './volcanoes';
 
 /**
  * E01 · Volcano eruption (T4). One state machine per eruption: unrest (tremors, steam, rockfall, the crater glow
@@ -78,9 +82,14 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
   readonly name = 'eruption';
   readonly local: LocalVolcanoes;
   readonly b09: B09Volcanoes;
+  readonly o02: O02Volcanoes;
   readonly puffs: AshPuffs;
   readonly bombs: Bombs;
   readonly flows: Flows;
+  /** E01-b: the island surprise (flank into the sea), its tsunami (local ring until E04), the pumice rafts. */
+  readonly slide: FlankSlide;
+  readonly wave: RingWave;
+  readonly pumice: PumiceRafts;
   private runs: Run[] = [];
   private pending: { at: number; id: string; scale: EruptionScale }[] = [];
   /** Volcano id → game time it may wake again by itself (random / chaos triggers). */
@@ -94,13 +103,20 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
   private offs: (() => void)[] = [];
   private perfId = -1;
   readonly wind = new THREE.Vector3(6, 0, 2);
+  /** The island the current flank slide comes off (ABSOLUTE): pumice drifts away from it. */
+  private slideFromX = 0;
+  private slideFromZ = 0;
 
   constructor(readonly ctx: GameContext) {
     this.local = new LocalVolcanoes(ctx);
     this.b09 = new B09Volcanoes(ctx);
+    this.o02 = new O02Volcanoes(ctx);
     this.puffs = new AshPuffs(ctx, EC.puffCap.high);
     this.bombs = new Bombs(ctx, this.puffs);
     this.flows = new Flows(ctx, this.puffs);
+    this.slide = new FlankSlide(ctx, this.puffs);
+    this.wave = new RingWave(ctx, this.puffs);
+    this.pumice = new PumiceRafts(ctx, this.wind);
   }
 
   init(): void {
@@ -108,6 +124,15 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     this.puffs.init();
     this.bombs.init();
     this.flows.init();
+    this.slide.init();
+    this.wave.init();
+    this.pumice.init();
+    this.slide.onWave = (ax, az, A0, level) => this.launchWave(ax, az, A0, level);
+    this.slide.onEntry = (ax, az) => {
+      // a few rafts right where the slab went in (the rest ring the island after the blast)
+      for (let k = 0; k < 3; k++) this.pumice.spawn(ax + rr(-500, 500), az + rr(-500, 500), this.slideFromX, this.slideFromZ);
+    };
+    this.pumice.waveAt = (ax, az) => this.wave.heightAt(ax, az);
     this.applyQuality();
     this.perfId = ctx.perf?.id?.('eruption.sim') ?? -1;
     const ev = ctx.events;
@@ -148,10 +173,11 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
 
   volcanoes(ax: number, az: number, r: number): VolcanoRec[] {
     const a = this.b09.available ? this.b09.near(ax, az, r) : [];
+    const c = this.o02.available ? this.o02.near(ax, az, Math.min(r, 60000)) : [];
     const b = this.local.near(ax, az, r);
-    if (!a.length) return b;
-    if (!b.length) return a;
-    return [...a, ...b].sort((p, q) => (p.ax - ax) ** 2 + (p.az - az) ** 2 - ((q.ax - ax) ** 2 + (q.az - az) ** 2));
+    if (!a.length && !c.length) return b;
+    if (!b.length && !c.length) return a;
+    return [...a, ...c, ...b].sort((p, q) => (p.ax - ax) ** 2 + (p.az - az) ** 2 - ((q.ax - ax) ** 2 + (q.az - az) ** 2));
   }
 
   private find(id: string): VolcanoRec | null {
@@ -159,15 +185,16 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
       const f = this.focusAbs(_a);
       return this.volcanoes(f.x, f.z, EC.raise.searchR)[0] ?? null;
     }
-    return this.local.get(id) ?? (this.b09.available ? this.b09.get(id) : null);
+    return this.local.get(id) ?? this.o02.get(id) ?? (this.b09.available ? this.b09.get(id) : null);
   }
 
   private srcOf(rec: VolcanoRec): VolcanoSource {
-    return rec.local ? this.local : this.b09;
+    return rec.local ? this.local : rec.source === 'o02' ? this.o02 : this.b09;
   }
 
   /** A good spot for a raised volcano ahead of the camera (ABSOLUTE), or null. */
-  raiseSpot(size: 'small' | 'big' | 'huge' = 'big', dist?: number): { ax: number; az: number } | null {
+  raiseSpot(size: RaiseSize = 'big', dist?: number): { ax: number; az: number } | null {
+    if (size === 'island') return this.seaSpot(dist);
     const ctx = this.ctx;
     const [R] = EC.raise[size] ?? EC.raise.big;
     const cam = ctx.engine.camera;
@@ -194,10 +221,10 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     return null;
   }
 
-  raise(ax: number, az: number, size: 'small' | 'big' | 'huge' = 'big'): VolcanoRec | null {
+  raise(ax: number, az: number, size: RaiseSize = 'big'): VolcanoRec | null {
     const rec = this.local.raise(ax, az, size);
     if (!rec) return null;
-    // the ground heaves: a dust ring rolls off the new cone, the camera shakes, a deep groan
+    // the ground heaves: a dust ring rolls off the new cone (out of the sea: the water boils white), a deep groan
     const off = this.ctx.origin.offset;
     const lx = ax - off.x, lz = az - off.z;
     const n = Math.round(14 * this.qShare());
@@ -205,17 +232,116 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
       const a = (k / n) * Math.PI * 2 + Math.random() * 0.3;
       const r = rec.coneR * rr(0.55, 0.95);
       const x = lx + Math.cos(a) * r, z = lz + Math.sin(a) * r;
-      const y = groundAbs(this.ctx, x + off.x, z + off.z);
-      this.puffs.puff(x, y + 60, z, Math.cos(a) * 18, 4, Math.sin(a) * 18, rr(260, 480), 6, rr(16, 26), 0.6, 0.45, 0, 0.3, 0.4);
+      const g = groundAbs(this.ctx, x + off.x, z + off.z);
+      const wet = waterDepthAbs(this.ctx, x + off.x, z + off.z) > 1;
+      const y = wet ? Math.max(g, CONFIG.world.waterLevel) : g;
+      this.puffs.puff(x, y + 60, z, Math.cos(a) * 18, wet ? 9 : 4, Math.sin(a) * 18, rr(260, 480), 6, rr(16, 26), wet ? 0.7 : 0.6, wet ? 0.05 : 0.45, 0, 0.3, wet ? 1.2 : 0.4);
     }
     const d = this.camDist(lx, lz);
     if (d < 15000) this.ctx.cameraRig.shake(0.5 * (1 - d / 15000), 1.4);
     _ev.set(lx, rec.peakY, lz);
     this.ctx.events.emit('wonders.sfx', { kind: 'groan', position: _ev.clone(), size: 2600 });
-    this.ctx.events.emit('toast', { text: `🌋 ${rec.name} rises out of the ground`, ms: 2600 });
+    this.ctx.events.emit('toast', { text: rec.island ? `🌋 ${rec.name} rises out of the sea` : `🌋 ${rec.name} rises out of the ground`, ms: 2600 });
     // fall lines start computing now (sliced), so the flows are ready when the column collapses
     this.local.fallLines(rec.id);
     return rec;
+  }
+
+  /**
+   * E01-b: a spot in the sea (or a big lake) for a volcanic island, ABSOLUTE: the cone's footprint must be water
+   * all round (centre + 8 points at 0.75 R deeper than 2 m), clear of the flat zones and other cones. Ahead of the
+   * camera first (3.5–10 km fan), then rings out to 30 km. Null when there is no sea that big near.
+   */
+  seaSpot(dist?: number): { ax: number; az: number } | null {
+    const ctx = this.ctx;
+    const [R] = EC.raise.island;
+    const f = this.focusAbs(_b);
+    const fx = f.x, fz = f.z;
+    const cam = ctx.engine.camera;
+    cam.getWorldDirection(_fwd);
+    _fwd.y = 0;
+    if (_fwd.lengthSq() < 1e-6) _fwd.set(0, 0, -1);
+    _fwd.normalize();
+    const ok = (ax: number, az: number): boolean => {
+      if (flatZoneDist(ax, az) < R * 1.05) return false;
+      if (this.local.near(ax, az, R * 2.2).length) return false;
+      if (waterDepthAbs(ctx, ax, az) < 6) return false;
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        if (waterDepthAbs(ctx, ax + Math.sin(a) * R * 0.75, az + Math.cos(a) * R * 0.75) < 2) return false;
+      }
+      return true;
+    };
+    const dists = dist ? [dist, dist * 1.3, dist * 0.8] : [4500, 6000, 3500, 8000, 10000];
+    for (const d of dists) {
+      for (const deg of [0, 20, -20, 40, -40, 65, -65]) {
+        const a = (deg * Math.PI) / 180;
+        const c = Math.cos(a), sn = Math.sin(a);
+        const dx = _fwd.x * c - _fwd.z * sn, dz = _fwd.x * sn + _fwd.z * c;
+        const ax = fx + dx * d, az = fz + dz * d;
+        if (ok(ax, az)) return { ax, az };
+      }
+    }
+    // then rings all round (a bounded number of probes: far terrain samples are not free)
+    for (const d of [3000, 5000, 7500, 10000, 13000, 17000, 22000, 28000]) {
+      const n = 16;
+      const a0 = Math.random() * Math.PI * 2;
+      for (let k = 0; k < n; k++) {
+        const a = a0 + (k / n) * Math.PI * 2;
+        const ax = fx + Math.cos(a) * d, az = fz + Math.sin(a) * d;
+        if (ok(ax, az)) return { ax, az };
+      }
+    }
+    return null;
+  }
+
+  eruptIsland(scale: EruptionScale = 'paroxysm', delayS = 0): string {
+    const f = this.focusAbs(_a);
+    let rec = this.volcanoes(f.x, f.z, EC.raise.searchR).find((v) => v.island && !(scale === 'paroxysm' && v.state === 'blown')) ?? null;
+    if (!rec) {
+      const spot = this.seaSpot();
+      rec = spot ? this.raise(spot.ax, spot.az, 'island') : null;
+      if (!rec) return 'error: no sea within 30 km wide enough for a volcanic island (try near a coast or a big lake)';
+      // let the new island settle a moment (its terrain tiles stream in) before it blows
+      delayS = Math.max(delayS, 3);
+    }
+    return this.erupt(rec.id, scale, delayS);
+  }
+
+  /** E01-b: drop a volcano's sea-facing flank now (toward an ABSOLUTE direction hint, else the camera's side). */
+  flank(id: string, towardX = 0, towardZ = 0): string {
+    const rec = this.find(id);
+    if (!rec) return `error: no volcano "${id}" near (try: erupt island)`;
+    if (rec.local) this.local.heal(rec.id);
+    if (!this.slide.start(rec, towardX, towardZ, true)) return 'error: a flank is already sliding';
+    this.slideFromX = rec.ax;
+    this.slideFromZ = rec.az;
+    return `ok: the flank of ${rec.name} gives way (if the sea is within ${(EC.slide.seaReach * rec.coneR / 1000).toFixed(1)} km of the crater)`;
+  }
+
+  tsunami(ax: number, az: number, A0: number): string {
+    const off = this.ctx.origin.offset;
+    const I = this.ctx.terrain?.waterInfo?.(ax - off.x, az - off.z);
+    if (!I || I.kind === 'none' || I.depth < 3) return 'error: that point is not on open water';
+    const level = I.level;
+    return this.launchWave(ax, az, Math.max(3, Math.min(120, A0)), level);
+  }
+
+  /** The slide's (or a command's) tsunami: E04's when it exists, else the local ring. ABSOLUTE source. */
+  private launchWave(ax: number, az: number, A0: number, level: number): string {
+    const T = (this.ctx.features as unknown as { tsunami?: { spawn?(o: { x: number; z: number; A0: number }): unknown } }).tsunami;
+    if (typeof T?.spawn === 'function') {
+      try {
+        // TODO(E04): E04's spawn coordinates (spec: { x, z, A0 }, assumed LOCAL like the rest of the runtime API)
+        const off = this.ctx.origin.offset;
+        T.spawn({ x: ax - off.x, z: az - off.z, A0 });
+        return `ok: E04 tsunami, A0 ${Math.round(A0)} m`;
+      } catch (err) {
+        reportError('[eruption] tsunami.spawn failed', err);
+      }
+    }
+    this.wave.launch(ax, az, A0, level);
+    return `ok: tsunami ring, A0 ${Math.round(A0)} m, from ${Math.round(ax)} ${Math.round(az)}`;
   }
 
   // ─────────────────────────────── API ───────────────────────────────
@@ -347,6 +473,10 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
       this.bombs.clear();
       this.flows.clear();
       this.local.clear();
+      this.o02.clear();
+      this.slide.clear();
+      this.wave.clear();
+      this.pumice.clear();
       this.rest.clear();
       this.releaseSky();
     }
@@ -465,6 +595,9 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
         if (r.ended) ended++;
       }
       if (this.runs.length) this.ashIngestion(dt);
+      this.slide.update(dt);
+      this.wave.update(dt);
+      this.pumice.update(dt);
       if (ended) {
         let j = 0;
         for (const r of this.runs) if (!r.ended) this.runs[j++] = r;
@@ -506,7 +639,7 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     // B09 records may change (blowApart, state): refresh now and then
     if ((r.refreshT -= dt) <= 0 && !r.rec.local) {
       r.refreshT = 1;
-      const fresh = this.b09.get(r.rec.id);
+      const fresh = r.src.get(r.rec.id);
       if (fresh) r.rec = fresh;
     }
     const rec = r.rec;
@@ -659,6 +792,8 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     if (d < 14000) ctx.cameraRig.shake(Math.max(0.2, 0.9 * (1 - d / 14000)), 1.6);
     this.lightPlume(r, vx, vz);
     ctx.events.emit('toast', { text: r.scale === 'puff' ? `🌋 ${rec.name} coughs up lava` : `🌋 ${rec.name} ERUPTS`, ms: 2600 });
+    // E01-b: an island's column rains pumice: a few grey rafts gather round its shores
+    if (rec.island && r.scale !== 'puff') this.pumice.around(rec.ax, rec.az, rec.coneR, 3, 25);
     // a third of the bombs go in the first seconds
     r.bombAcc += r.bombsTotal * 0.3;
   }
@@ -728,6 +863,12 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
       if (fresh) r.rec = fresh;
     }
     r.src.setState(rec.id, 'blown');
+    // E01-b · the surprise: an island (or a cone by the sea) drops its sea-facing flank: slab, tsunami, pumice
+    if ((rec.island || EC.slide.coastal) && this.slide.start(r.rec, 0, 0, false)) {
+      this.slideFromX = rec.ax;
+      this.slideFromZ = rec.az;
+    }
+    if (rec.island) this.pumice.around(rec.ax, rec.az, rec.coneR, ctx.quality.isMobile ? 5 : 9, 6);
     // 40 huge ejecta chunks + a collapse-dust ring rolling down the flanks
     this.bombs.ejectaPhysLeft = EC.ejectaPhys;
     const ne = Math.round(EC.ejecta * (ctx.quality.isMobile ? 0.5 : 1) * (ctx.quality.level === 'low' ? 0.6 : 1));
@@ -1043,6 +1184,9 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     this.puffs.dispose();
     this.bombs.dispose();
     this.flows.dispose();
+    this.slide.dispose();
+    this.wave.dispose();
+    this.pumice.dispose();
     this.white?.remove();
     this.white = null;
   }

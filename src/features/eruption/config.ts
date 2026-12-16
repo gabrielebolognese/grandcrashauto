@@ -3,6 +3,9 @@ import { defineFeatureConfig } from '../../game/features';
 /** E01 eruption scales (docs/part4/E01.md "Scales"). */
 export type EruptionScale = 'puff' | 'eruption' | 'paroxysm';
 export const ERUPTION_SCALES: readonly EruptionScale[] = ['puff', 'eruption', 'paroxysm'];
+/** Raised volcano sizes (`island` = a volcanic island raised in the sea, until O02's islands land). */
+export type RaiseSize = 'small' | 'big' | 'huge' | 'island';
+export const RAISE_SIZES: readonly RaiseSize[] = ['small', 'big', 'huge', 'island'];
 
 /** One row of the scale table. Seconds are GAME time (slow-mo slows the mountain too). */
 export interface ScaleCfg {
@@ -111,6 +114,8 @@ export const EC = defineFeatureConfig('eruption', {
     stopSlopeDeg: 3, stopV: 15, puffEvery: 120, damageEvery: 0.25, push: [30, 80] as [number, number], plane: 1.5,
     /** Over water: the flow runs on as a steam surge for this far (m). */
     surge: 1500,
+    /** E01-b: a plane inside a lobe chars (PlaneVisual.setCharred) this much per second. */
+    charRate: 0.2,
   },
   // ── paroxysm ──
   silence: 3,
@@ -134,10 +139,64 @@ export const EC = defineFeatureConfig('eruption', {
     small: [1700, 750, 170] as [number, number, number],
     big: [3200, 1500, 260] as [number, number, number],
     huge: [5000, 2400, 380] as [number, number, number],
+    /** E01-b: a volcanic island raised in the sea (O02's volcanic islands: cone R 600–1500 m, peak 300–900 m). */
+    island: [1500, 950, 170] as [number, number, number],
     /** `erupt nearest` with no volcano within this (m) raises one ahead first. */
     searchR: 30000,
     /** Distance ahead of the camera (m) for an automatic volcano (car / flying). */
     ahead: [6500, 9000] as [number, number],
+  },
+  // ── E01-b · the island surprise: a paroxysm drops one flank into the sea (also coastal cones) ──
+  slide: {
+    /** Slab width / thickness (m); rock chunks across × along (phones / low: about half). */
+    width: 400,
+    thick: 70,
+    across: 6,
+    along: 13,
+    /** Gravity × this on the slab (it has to read from 8 km away), basal friction range (front … back). */
+    gK: 1.5,
+    mu: [0.02, 0.13] as [number, number],
+    /** Seconds after the detonation: the head scarp cracks, then the slab lets go. */
+    crackAt: 2.2,
+    goAt: 4.2,
+    /** Water within this × coneR of the crater (along some azimuth) → that flank can fall (coastal cones too). */
+    seaReach: 1.8,
+    coastal: true,
+    /** Tsunami source amplitude A0 = clamp(aK · entry speed · width / 400, A0) (m). */
+    A0: [25, 60] as [number, number],
+    aK: 0.6,
+    /** The debris deposit offshore: hummocky islets poking out of the sea (W06 mounds). */
+    islets: 3,
+    isletR: [170, 360] as [number, number],
+    isletH: [10, 34] as [number, number],
+    /** Seconds the hot scar glows and steams. */
+    scarGlow: 70,
+  },
+  // ── E01-b · the slide's tsunami (local ring until E04's ctx.features.tsunami lands) ──
+  wave: {
+    /** Front speed = clamp(√(g · depth) · speedK, cMin, cMax) m/s (the real √(gh) is slow for a short-form toy). */
+    speedK: 1.6,
+    cMin: 25,
+    cMax: 140,
+    /** Spreading reference radius (m): A = A0 · √(R0 / r) · shoaling. */
+    R0: 350,
+    maxR: 16000,
+    /** Run-up: the surge climbs to runupK · A above the water and runs inland ≤ runupMax m. */
+    runupK: 2.8,
+    runupMax: 1500,
+    life: 240,
+    /** Drawdown: the sea pulls back off the shore in front of you before the wall arrives (O01 env.setWaterDip). */
+    drawdown: true,
+  },
+  // ── E01-b · pumice rafts drifting around the island ──
+  pumice: {
+    /** Rafts at most (phones half), rocks per raft (phones ~half), seconds a raft floats. */
+    rafts: 16,
+    per: 36,
+    life: 600,
+    /** Drift = wind × drift + outward spread (m/s, decays). */
+    drift: 0.06,
+    spread: [0.5, 1.4] as [number, number],
   },
   // ── planes in the cloud (the extra touch) ──
   /** Seconds inside the column / umbrella before an engine chokes on ash (then the next one at 2×). */

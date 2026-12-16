@@ -55,6 +55,10 @@ export class Flows {
   readonly stats = { blastTrees: 0, started: 0, damage: 0 };
   private inPlane = 0;
   private engineDone = false;
+  /** E01-b: the plane visual we are charring and our own accumulated value (setCharred is absolute). */
+  private charVis: object | null = null;
+  private char = 0;
+  private charSet = 0;
 
   constructor(private ctx: GameContext, private puffs: AshPuffs) {
     for (let i = 0; i < MAX_LOBES; i++) {
@@ -287,6 +291,7 @@ export class Flows {
       const s = ctx.planes?.state;
       if (s && this.inside(L, s.position.x + off.x, s.position.y, s.position.z + off.z)) {
         this.inPlane += dt;
+        this.charPlane(dt);
         if (this.inPlane > EC.flow.plane && !this.engineDone && !ctx.planes.crashed) {
           this.engineDone = true;
           try {
@@ -297,6 +302,28 @@ export class Flows {
           ctx.events.emit('toast', { text: '🔥 The burning cloud ate an engine', ms: 2200 });
         }
       }
+    }
+  }
+
+  /** E01-b: the burning cloud blackens the airframe (+charRate / s on every part, kept across lobes). */
+  private charPlane(dt: number): void {
+    const vis = this.ctx.planes?.visual;
+    if (!vis) return;
+    if (vis !== this.charVis) {
+      // a new plane (respawn, Become): its own charring and its own engine to lose
+      this.charVis = vis;
+      this.char = this.charSet = 0;
+      this.engineDone = false;
+      this.inPlane = 0;
+    }
+    this.char = Math.min(1, this.char + EC.flow.charRate * dt);
+    if (this.char - this.charSet < 0.02 && this.char < 1) return;
+    if (this.charSet >= 1) return;
+    this.charSet = this.char;
+    try {
+      vis.setCharred('*', this.char);
+    } catch {
+      /* a visual without charring */
     }
   }
 

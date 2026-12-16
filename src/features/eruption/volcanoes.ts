@@ -1,7 +1,7 @@
 import { CONFIG } from '../../config';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
-import { EC } from './config';
+import { EC, type RaiseSize } from './config';
 import type { VolcanoRec, VolcanoSource, VolcanoState } from './types';
 
 /**
@@ -18,6 +18,10 @@ import type { VolcanoRec, VolcanoSource, VolcanoState } from './types';
 const NAMES = [
   'Mount Cinder', 'Ashfang', 'Pyre Peak', 'Mount Ember', 'Smokecrown', 'Kilnback', 'Mount Brimstone', 'Scoria Dome',
   'Redmaw', 'Mount Tephra', 'Hearthstone', 'Old Furnace', 'Mount Clinker', 'Blackspire', 'Sulfur Throne', 'Mount Obsidian',
+];
+const ISLE_NAMES = [
+  'Ember Isle', 'Cinder Key', 'Smoke Atoll', 'Ashreef', 'Pumice Rock', 'Firewater Isle', 'Scoria Key', 'Steamhaven',
+  'Kettle Island', 'Brimstone Cay', 'Redwater Isle', 'Coalbank', 'Sulfur Skerry', 'Hissing Rock', 'Lantern of Ash', 'Boilmouth',
 ];
 
 const rectDist = (x: number, z: number, b: { minX: number; maxX: number; minZ: number; maxZ: number }): number => {
@@ -173,7 +177,7 @@ export class LocalVolcanoes implements VolcanoSource {
    * Raise a cone centred at an ABSOLUTE point. Sizes from CONFIG.features.eruption.raise. Refused (null) inside or
    * too close to the city / airport flat zones (W06 ignores modifiers there) or right under the player.
    */
-  raise(ax: number, az: number, size: 'small' | 'big' | 'huge' = 'big'): VolcanoRec | null {
+  raise(ax: number, az: number, size: RaiseSize = 'big'): VolcanoRec | null {
     const T = this.ctx.terrain;
     if (!T?.addModifier) return null;
     const [R, H, cr] = EC.raise[size] ?? EC.raise.big;
@@ -199,9 +203,17 @@ export class LocalVolcanoes implements VolcanoSource {
       { kind: 'crater', ax, az, r: cr, depth: cr * 0.6, rim: cr * 0.12, source: src },
     ];
     for (const m of mods) T.addModifier(m);
+    // an island when the sea (or a big lake) surrounds most of the footprint (O02-style volcanic island)
+    let wet = 0;
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      if (waterDepthAbs(this.ctx, ax + Math.sin(a) * R * 1.05, az + Math.cos(a) * R * 1.05) > 2) wet++;
+    }
+    const isle = wet >= 6;
+    const names = isle ? ISLE_NAMES : NAMES;
     const rec: VolcanoRec = {
       id,
-      name: NAMES[(Math.abs(Math.floor(ax / 97) * 31 + Math.floor(az / 89) * 17) + this.seq) % NAMES.length],
+      name: names[(Math.abs(Math.floor(ax / 97) * 31 + Math.floor(az / 89) * 17) + this.seq) % names.length],
       ax,
       az,
       baseY,
@@ -213,8 +225,9 @@ export class LocalVolcanoes implements VolcanoSource {
       lavaY: 0,
       state: 'dormant',
       sectors: false,
-      island: waterDepthAbs(this.ctx, ax + R * 0.95, az) > 2 && waterDepthAbs(this.ctx, ax - R * 0.95, az) > 2,
+      island: isle,
       local: true,
+      source: 'local',
     };
     this.measure(rec);
     const vents: number[] = [];
@@ -332,6 +345,7 @@ function fromB09(o: unknown): VolcanoRec | null {
     sectors: r.sectors !== false && r.island !== true,
     island: r.island === true || r.type === 'volcanic',
     local: false,
+    source: 'b09',
   };
 }
 
@@ -466,5 +480,152 @@ export class B09Volcanoes implements VolcanoSource {
       reportError('[eruption] volcanoes.blowApart threw', err);
       return false;
     }
+  }
+}
+
+// ── O02 (T3) volcanic islands: duck-typed until it lands ──
+// TODO(O02): replace with O02's real `islandsInRect` import / types when src/terrain/gen/islands.ts lands. Spec shape:
+// islandsInRect(minX, minZ, maxX, maxZ, seed) → { key, type: 'archipelago' | 'volcanic' | …, ax, az, R, peak } ABSOLUTE.
+type IslandsLike = { islandsInRect?(minX: number, minZ: number, maxX: number, maxZ: number, seed?: number): unknown };
+
+/**
+ * O02's volcanic islands wrapped into E01 records (cone R 600–1500 m, peak 300–900 m, no summit sectors): the crater
+ * and the seabed are measured from the live terrain once per island; a paroxysm cuts E01's own W06 caldera.
+ */
+export class O02Volcanoes implements VolcanoSource {
+  readonly kind = 'o02' as const;
+  private recs = new Map<string, VolcanoRec>();
+  private lines = new Map<string, { lines: number[][] | null; job: boolean }>();
+  private blown = new Set<string>();
+
+  constructor(private ctx: GameContext) {}
+
+  private api(): IslandsLike | null {
+    const t = this.ctx.terrain as unknown as IslandsLike | undefined;
+    if (t && typeof t.islandsInRect === 'function') return t;
+    const f = (this.ctx.features as unknown as { islands?: IslandsLike }).islands;
+    return f && typeof f.islandsInRect === 'function' ? f : null;
+  }
+
+  get available(): boolean {
+    return !!this.api();
+  }
+
+  near(ax: number, az: number, r: number): VolcanoRec[] {
+    const api = this.api();
+    if (!api?.islandsInRect) return [];
+    let list: unknown;
+    try {
+      list = api.islandsInRect(ax - r, az - r, ax + r, az + r, CONFIG.game.seed);
+    } catch (err) {
+      reportError('[eruption] islandsInRect threw', err);
+      return [];
+    }
+    if (!Array.isArray(list)) return [];
+    const out: VolcanoRec[] = [];
+    for (const o of list) {
+      if (!o || typeof o !== 'object') continue;
+      const q = o as Record<string, unknown>;
+      if (q.type !== 'volcanic') continue;
+      const x = num(q.ax, NaN), z = num(q.az, NaN);
+      if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+      if ((x - ax) ** 2 + (z - az) ** 2 > r * r) continue;
+      const id = `isle-${String(q.key ?? `${Math.round(x)}_${Math.round(z)}`)}`;
+      let rec = this.recs.get(id);
+      if (!rec) {
+        const R = Math.max(300, num(q.R, 1000));
+        const cr = Math.max(60, Math.min(200, R * 0.11));
+        let sea = 0;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          sea += groundAbs(this.ctx, x + Math.sin(a) * R * 1.08, z + Math.cos(a) * R * 1.08);
+        }
+        let rim = -Infinity;
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          rim = Math.max(rim, groundAbs(this.ctx, x + Math.sin(a) * cr, z + Math.cos(a) * cr));
+        }
+        const floor = groundAbs(this.ctx, x, z);
+        rec = {
+          id,
+          name: typeof q.name === 'string' ? q.name : `Isle ${String(q.key ?? id)}`,
+          ax: x,
+          az: z,
+          baseY: sea / 8,
+          coneR: R,
+          peakY: Math.max(rim, num(q.peak, rim)),
+          craterR: cr,
+          rimY: rim,
+          craterFloorY: floor,
+          lavaY: floor + 0.2 * Math.max(0, rim - floor),
+          state: 'dormant',
+          sectors: false,
+          island: true,
+          local: false,
+          source: 'o02',
+        };
+        this.recs.set(id, rec);
+      }
+      out.push(rec);
+    }
+    return out;
+  }
+
+  get(id: string): VolcanoRec | null {
+    return this.recs.get(id) ?? null;
+  }
+
+  setState(id: string, s: VolcanoState): void {
+    const r = this.recs.get(id);
+    if (r && !(r.state === 'blown' && s !== 'dormant')) r.state = s;
+  }
+
+  ventPoints(id: string): number[] {
+    const r = this.recs.get(id);
+    if (!r) return [];
+    const out: number[] = [];
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2 + 0.3;
+      const x = r.ax + Math.sin(a) * r.coneR * 0.3, z = r.az + Math.cos(a) * r.coneR * 0.3;
+      out.push(x, groundAbs(this.ctx, x, z), z);
+    }
+    return out;
+  }
+
+  fallLines(id: string): number[][] | null {
+    let e = this.lines.get(id);
+    if (!e) this.lines.set(id, (e = { lines: null, job: false }));
+    if (e.lines) return e.lines;
+    const rec = this.recs.get(id);
+    if (!rec || e.job) return null;
+    e.job = true;
+    const out: number[][] = [];
+    const it = fallLinesJob(this.ctx, rec, out);
+    const entry = e;
+    this.ctx.tasks.enqueue('eruption', () => {
+      try {
+        if (!it.next().done) return false;
+      } catch (err) {
+        reportError('[eruption] fall lines failed', err);
+      }
+      entry.lines = out;
+      return true;
+    });
+    return null;
+  }
+
+  /** No summit sectors on an island: E01's caldera fallback (detonate) cuts the W06 crater when this says false. */
+  blowApart(id: string, _dirX: number, _dirZ: number): boolean {
+    const r = this.recs.get(id);
+    if (!r || this.blown.has(id)) return false;
+    this.blown.add(id);
+    this.lines.delete(id);
+    return false;
+  }
+
+  clear(): void {
+    this.recs.clear();
+    this.lines.clear();
+    this.blown.clear();
   }
 }

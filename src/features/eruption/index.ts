@@ -39,6 +39,10 @@ const GOD: { id: string; label: string; icon: string; cmd: string }[] = [
   { id: 'eruption.paroxysm', label: 'Erupt nearest: PAROXYSM (blow it apart)', icon: '💥', cmd: 'erupt nearest paroxysm' },
   { id: 'eruption.raise', label: 'Raise a volcano ahead', icon: '⛰️', cmd: 'eruption raise big' },
   { id: 'eruption.raiseHuge', label: 'Raise a HUGE volcano ahead', icon: '🗻', cmd: 'eruption raise huge' },
+  { id: 'eruption.island', label: 'Volcanic island: PAROXYSM (flank into the sea + tsunami)', icon: '🌊', cmd: 'erupt island paroxysm' },
+  { id: 'eruption.raiseIsland', label: 'Raise a volcanic island offshore', icon: '🏝️', cmd: 'eruption raise island' },
+  { id: 'eruption.flank', label: 'Drop the nearest flank into the sea', icon: '⛰️', cmd: 'eruption flank nearest me' },
+  { id: 'eruption.beach', label: 'Go to the shore facing the volcanic island', icon: '🏖️', cmd: 'eruption go beach island car' },
   { id: 'eruption.go', label: 'Fly to the nearest volcano', icon: '✈️', cmd: 'eruption go air' },
   { id: 'eruption.stop', label: 'Calm the volcanoes', icon: '🧯', cmd: 'eruption stop' },
 ];
@@ -80,6 +84,38 @@ registerSpawnable({
       ctx.events.emit('toast', { text: '⚠ No room for a volcano there (city, airport or another cone)', ms: 2400 });
       return null;
     }
+    const p = new THREE.Vector3();
+    return {
+      get alive() {
+        return !!S.local.get(rec.id);
+      },
+      get position() {
+        return S.local.get(rec.id) ? p.set(rec.ax - ctx.origin.offset.x, rec.peakY, rec.az - ctx.origin.offset.z) : null;
+      },
+      despawn() {
+        S.stop(rec.id);
+      },
+    };
+  },
+});
+registerSpawnable({
+  id: 'volcano.island',
+  name: 'Volcanic island (rises out of the sea here)',
+  icon: '🏝️',
+  group: 'Volcano',
+  feature: 'eruption',
+  cost: { bodies: 0, draws: 0 },
+  footprint: EC.raise.island[0],
+  spawn(at, ctx) {
+    const S = sys;
+    if (!S) return null;
+    const a = off(ctx, at.position);
+    const rec = S.raise(a.ax, a.az, 'island');
+    if (!rec) {
+      ctx.events.emit('toast', { text: '⚠ No room for an island there (too close to the city, the airport or another cone)', ms: 2400 });
+      return null;
+    }
+    if (!rec.island) ctx.events.emit('toast', { text: '⛰️ Not much sea there: it rose as a coastal cone', ms: 2200 });
     const p = new THREE.Vector3();
     return {
       get alive() {
@@ -210,6 +246,45 @@ registerChaosEvent({
   },
 });
 
+// E01-b · Mayhem+: a volcanic island rises in the nearest sea and blows its flank into it (tsunami at your shore)
+registerChaosEvent({
+  id: 'islandparoxysm',
+  title: 'Island paroxysm',
+  icon: '🌊',
+  feature: 'eruption',
+  weight: 0.4,
+  minLevel: 3,
+  cooldown: 1200,
+  favour: false,
+  needs: (ctx) => !!sys && !!ctx.terrain?.addModifier && (sys?.active ?? 1) === 0 && !sys.slide.active && !sys.wave.on,
+  place(ctx, _req, out) {
+    const spot = sys?.seaSpot();
+    if (!spot) return false;
+    const o = ctx.origin.offset;
+    out.position.set(spot.ax - o.x, 0, spot.az - o.z);
+    const c = ctx.engine.camera.position;
+    out.dir.set(out.position.x - c.x, 0, out.position.z - c.z);
+    out.dist = out.dir.length();
+    out.dir.normalize();
+    out.road = null;
+    out.water = true;
+    out.near = false;
+    out.label = `${(out.dist / 1000).toFixed(0)} km offshore`;
+    return true;
+  },
+  headline: (w) => `A VOLCANO RISES FROM THE SEA ${w.label}: tsunami warning`,
+  run(ctx, w) {
+    const S = sys;
+    if (!S) return null;
+    const off = ctx.origin.offset;
+    const rec = S.raise(w.position.x + off.x, w.position.z + off.z, 'island');
+    if (!rec) return null;
+    S.erupt(rec.id, 'paroxysm', 6);
+    const id = rec.id;
+    return { duration: 200, alive: () => S.status().some((s) => s.id === id) || S.slide.active || S.wave.on, cancel: () => S.stop(id) };
+  },
+});
+
 // ── video maker ──
 registerAgentCommand('erupt', (w) => eruptCommand(sys, w), ERUPT_DOC, { feature: 'eruption' });
 registerAgentCommand('eruption', (w, _raw, ctx) => eruptionCommand(sys, w, ctx), ERUPTION_DOC, { feature: 'eruption', aliases: ['eruptions'] });
@@ -217,7 +292,15 @@ registerAgentState('eruption', (ctx) => {
   if (!sys) return null;
   const c = ctx.engine.camera.position;
   const v = sys.volcanoes(c.x + ctx.origin.offset.x, c.z + ctx.origin.offset.z, 30000);
-  return { eruptions: sys.status(), volcanoesNear: v.length, nearest: v[0] ? { id: v[0].id, name: v[0].name, state: v[0].state } : null, source: sys.b09.available ? 'b09' : 'raised' };
+  return {
+    eruptions: sys.status(),
+    volcanoesNear: v.length,
+    nearest: v[0] ? { id: v[0].id, name: v[0].name, state: v[0].state, island: v[0].island } : null,
+    source: sys.b09.available ? 'b09' : sys.o02.available ? 'o02+raised' : 'raised',
+    slide: sys.slide.phase,
+    wave: sys.wave.on ? sys.wave.status() : null,
+    pumice: sys.pumice.count,
+  };
 });
 
 registerCodex({
@@ -227,9 +310,9 @@ registerCodex({
   category: 'Disasters',
   feature: 'eruption',
   controls: {
-    pc: 'Tab → Chaos → Volcano → Erupt nearest (puff / ERUPTION / PAROXYSM), Raise a volcano ahead, Fly to the nearest volcano, Calm the volcanoes. Tab → Spawn → Volcano → "Volcano (rises here)" or "Wake volcano" at the crosshair; U repeats. Or drop a big bomb / meteor / jumbo into a crater.',
-    pad: 'GOD → Chaos → Volcano → Erupt nearest; GOD → Spawn → Volcano, FIRE confirms the crosshair point.',
-    phone: '☰ GOD → Chaos → Volcano → Erupt nearest (no HUD button); ☰ → Spawn → Volcano, then tap the screen or a map point.',
+    pc: 'Tab → Chaos → Volcano → Erupt nearest (puff / ERUPTION / PAROXYSM), Raise a volcano ahead, Fly to the nearest volcano, Calm the volcanoes. Volcanic island: PAROXYSM = an island rises in the nearest sea and its flank slides into it (tsunami + pumice rafts); "Go to the shore facing the volcanic island" to meet the wave. Tab → Spawn → Volcano → "Volcano (rises here)", "Volcanic island" or "Wake volcano" at the crosshair; U repeats. Or drop a big bomb / meteor / jumbo into a crater.',
+    pad: 'GOD → Chaos → Volcano → Erupt nearest / Volcanic island; GOD → Spawn → Volcano, FIRE confirms the crosshair point.',
+    phone: '☰ GOD → Chaos → Volcano → Erupt nearest / Volcanic island (no HUD button); ☰ → Spawn → Volcano, then tap the screen or a map point.',
   },
   tryIt: 'eruption go air; wait 4; erupt nearest eruption',
 });
