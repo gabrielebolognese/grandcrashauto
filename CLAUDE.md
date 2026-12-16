@@ -148,9 +148,10 @@ conventions, ownership and how to verify your work.
   weapon god map` are one per mode, `chip` (4) / `context` (1) are priority queues. Never `backdrop-filter` over the canvas.
 - **Registries** (`src/game/registry.ts`): `registerPlayable` (Become) · `registerSpawnable` · `registerPlace`
   (ABSOLUTE coords) · `registerCodex` · `registerAgentCommand(name, handler, doc, { feature, aliases, override })` ·
-  `registerAgentState` · `registerGodItem` · `registerBookmarkPart`. Duplicate ids = boot error (both owners).
+  `registerAgentState` (gca.json().features; live in ?debug "Feature state" + `fstate`, keep readers cheap) ·
+  `registerGodItem` · `registerBookmarkPart`. Duplicate ids = boot error (both owners).
 - **Commands** `ctx.commands.run("a; wait 2; b")` / `exec` / `has` work without ?agent (headless Agent). Core
-  commands: `become spawn teleport places try keys registry`.
+  commands: `become spawn teleport places try keys registry fstate`.
 - **Control** `ctx.control.active / become(id) / handoff() / place(h)`; core playables `car`, `foot`, `plane.<type>`.
   Become order: `prev.exit()` → `game.setMode(next.mode)` → `next.enter(handoff)`; your Playable's `enter` must not
   call setMode. In non-car/plane modes Game routes explode / reset / interact / streaming focus to `ctx.control.active`.

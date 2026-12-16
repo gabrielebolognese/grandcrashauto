@@ -31,6 +31,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `?featuretest` (src/game/featureTest.ts): test.cube spawnable etc.; `?featuretest=dupes` registers deliberate duplicates.
     Scenario `scripts/scenarios/z00.mjs` (params `agent&featuretest`).
 
+- **Feature state** (ASK-T6-mxpqrntd, 2026-12-16): ?debug panel section `src/ui/debug/featureState.ts` (every
+  registerAgentState value as `path value` chips, 0.5 s refresh while open, changed values flash with ↑/↓, per-reader
+  ms (coral > 1 ms), click a key = fold (not read), filter on keys/paths, Pause, Copy JSON; open/filter/folds in
+  sessionStorage). Formatter shared with the core command `fstate [filter]`: `src/game/stateFormat.ts`
+  (`StateFlattener`, pooled tokens). `registry.agentStateReaders()` exposes the readers for per-key timing.
+
 - **Health checks** (HEALTH-N tasks, Z11 duty): typecheck + ONE smoke `node scripts/smoke.mjs --tag T1-healthN
   --mobile --seconds 3` (its build replaces `npm run build`; the smoke budget is 1 per task, so feature scenarios
   can't run: check them statically) → append the numbers to `C:/gca/control/perf/trend.jsonl` (desktop fields +

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 40 · 2026-12-16
+Endpoint version: 41 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -353,6 +353,7 @@ Hits go through the destruction core: anything that can break, breaks.
 | `places` | every place you can teleport to |
 | `try <codexId>` | runs the TRY IT demo of a feature's Codex page (`try H02`) |
 | `keys` · `keys hero` | every key, pad button and phone slot of the current (or a named) mode |
+| `fstate` · `fstate damage` | every feature's live state as one readable line each (the same data as `gca.json().features`); the filter matches feature keys, else the values inside them (`fstate pileup`) |
 
 New features add their own commands; `gca.help()` lists them grouped by feature and section 13 documents each one.
 
@@ -819,6 +820,7 @@ key / pad button / phone button, and in the command language. For you it means g
 | `teleport <place>` | `teleport city.downtown` (registered places) · `teleport beach` (map places, as before) · `teleport at 2400 -5200 agl 300 heading 90` (anywhere, absolute coordinates) |
 | `try <codexId>` | `try H02` runs a feature's demo set-up |
 | `keys [mode]` | `keys hero` |
+| `fstate [filter]` | `fstate damage` · `fstate pileup` · every feature's live state as one readable line each (`damage: hits 12 · destroyed 3 · …`, the same data as `gca.json().features`) |
 
 `gca.json()` now also has `control` (`{ playable, mode }`) and `features` (one live block per feature).
 The Codex already has the basics (`try core.car`, `try core.plane`, `try core.foot`, `try core.explode`).
@@ -831,6 +833,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v41 · 2026-12-16:** The ?debug panel has a new Feature state section: every feature's live numbers (damage hits, traffic cars, weapons ammo…) refresh twice a second, changed values flash with ↑/↓, click a feature to fold it, filter, pause or copy the JSON. The same view as text: the new command fstate (fstate damage).
 
 - **v40 · 2026-12-16:** Only your own car blowing up cuts to the crash cinematic now; rockets, sticky bombs and tankers going off next to you just shake the camera and shove it away from the fireball. Try it: blow up a car 5-10 m away with a sticky bomb or rocket while driving.
 

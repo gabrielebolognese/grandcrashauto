@@ -4,6 +4,7 @@ import type { GameContext, PlayerMode } from './contracts';
 import { findPlayable } from './control/ControlManager';
 import { blankHandoff } from './control/carPlayable';
 import { registerAgentCommand, registry, type PlaceDef, type SpawnableDef } from './registry';
+import { featureStateText } from './stateFormat';
 
 /**
  * Z00 · Core's generic commands, part of the gca language from day one: become, spawn, teleport (registry-aware,
@@ -27,6 +28,7 @@ export function installCoreCommands(): void {
   registerAgentCommand('try', tryIt, 'try <codexId> · run the Codex TRY IT demo of a feature (try H02)');
   registerAgentCommand('keys', keys, 'keys [mode] · every key / pad / phone binding of a mode (default: the current one)');
   registerAgentCommand('registry', dump, 'registry · everything registered (features, playables, spawnables, places, codex, commands, actions, HUD buttons) with its owner');
+  registerAgentCommand('fstate', featureStateText, 'fstate [filter] · every feature\'s live state (gca.json().features) as one readable line each · the filter matches keys, else paths (fstate damage · fstate pileup)');
 }
 
 // ─────────────────────────────── helpers ───────────────────────────────

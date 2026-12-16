@@ -327,6 +327,10 @@ export const registry = {
     }
     return out;
   },
+  /** Every agent-state key with its reader (the debug panel's "Feature state" reads and times them one by one). */
+  agentStateReaders(): ReadonlyMap<string, { readonly read: (ctx: GameContext) => unknown; readonly feature: string }> {
+    return agentState;
+  },
   godItems(): readonly GodItem[] {
     return godItems;
   },

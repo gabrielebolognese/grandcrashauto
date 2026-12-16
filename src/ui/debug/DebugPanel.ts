@@ -3,8 +3,9 @@ import { CONFIG, type QualityLevel } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import { featureConfigDefaults } from '../../game/features';
 import type { DistrictId, Pose } from '../../world/types';
-import { h } from '../dom';
+import { h, isEditable } from '../dom';
 import type { UIHost } from '../host';
+import { copyText, FeatureStateView } from './featureState';
 
 /**
  * ?debug panel: collapsible drawer with live stats, quick actions (teleports, time of day, explode, presets) and
@@ -17,6 +18,8 @@ export class DebugPanel {
   private actions: HTMLDivElement;
   private config: HTMLDivElement;
   private reg: HTMLPreElement;
+  /** registerAgentState values, live (ASK from T6). */
+  private fstate: FeatureStateView;
   private open = false;
   private built = false;
   private statT = 0;
@@ -31,6 +34,7 @@ export class DebugPanel {
     this.actions = h('div', { class: 'dbg-actions' });
     this.config = h('div', { class: 'dbg-config' });
     this.reg = h('pre', { class: 'dbg-stats dbg-reg' });
+    this.fstate = new FeatureStateView(host);
     const copy = h('button', { class: 'dbg-btn', type: 'button', text: 'Copy config JSON' });
     copy.addEventListener('click', () => this.copyConfig());
     const reset = h('button', { class: 'dbg-btn', type: 'button', text: 'Reset all to defaults' });
@@ -47,12 +51,13 @@ export class DebugPanel {
       h('div', { class: 'dbg-h' }, h('b', { text: 'Debug' }), h('span', { class: 'dbg-close', text: '×', onClick: () => this.toggle(false) })),
       h('details', { class: 'dbg-sec', open: true }, h('summary', { text: 'Stats' }), this.stats),
       h('details', { class: 'dbg-sec', open: true }, h('summary', { text: 'Quick actions' }), this.actions),
+      this.fstate.el,
       h('details', { class: 'dbg-sec', onToggle: (e: Event) => (e.target as HTMLDetailsElement).open && this.fillRegistry() }, h('summary', { text: 'Registry (features, keys, slots, commands)' }), this.reg),
       h('details', { class: 'dbg-sec', open: true }, h('summary', { text: 'CONFIG (live)' }), h('div', { class: 'dbg-row-btns' }, copy, reset), this.config),
     );
     this.el = h('div', { class: 'dbg' }, tab, this.drawer);
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Backquote' && !e.repeat) this.toggle();
+      if (e.code === 'Backquote' && !e.repeat && !isEditable(e.target)) this.toggle();
     });
     try {
       if (sessionStorage.getItem('coastline.debugOpen') === '1') this.toggle(true);
@@ -78,6 +83,7 @@ export class DebugPanel {
 
   update(dt: number): void {
     if (!this.open) return;
+    this.fstate.update(dt);
     this.statT -= dt;
     if (this.statT > 0) return;
     this.statT = 0.25;
@@ -199,24 +205,9 @@ export class DebugPanel {
 
   private async copyConfig(): Promise<void> {
     const json = JSON.stringify(CONFIG, null, 2);
-    try {
-      await navigator.clipboard.writeText(json);
-      this.host.toast('CONFIG copied to clipboard');
-    } catch {
-      const ta = h('textarea', { style: 'position:fixed;left:-9999px;top:0' }) as HTMLTextAreaElement;
-      ta.value = json;
-      document.body.append(ta);
-      ta.select();
-      let ok = false;
-      try {
-        ok = document.execCommand('copy');
-      } catch {
-        ok = false;
-      }
-      ta.remove();
-      this.host.toast(ok ? 'CONFIG copied to clipboard' : 'Copy failed — see console');
-      if (!ok) console.log(json);
-    }
+    const ok = await copyText(json);
+    this.host.toast(ok ? 'CONFIG copied to clipboard' : 'Copy failed — see console');
+    if (!ok) console.log(json);
   }
 
   // ─────────────────────────────── config sliders ───────────────────────────────
