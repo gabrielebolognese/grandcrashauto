@@ -126,7 +126,7 @@ export const MINER_DEF: VehicleDef = {
     },
     engine: { torquePerT: 105, redline: 2100, topKmh: 64, brake: 0.9 },
     handling: { gripF: 1.0, gripR: 1.05, sideF: 0.95, sideR: 1.0, comH: 3.0, steerMax: 0.5, stiffness: 0.18, damping: 1.1, rollAssist: 0.4, rest: 0.9, travel: 0.5 },
-    seats: 1, sound: 'diesel', explodes: { radius: 22, impulse: 20 },
+    seats: 1, sound: 'diesel', explodes: { radius: 22, impulse: 20 }, special: 'heavy.miner',
   }),
   build: buildMiner,
   hidden: true,
@@ -157,7 +157,7 @@ export const BEHEMOTH_DEF: VehicleDef = {
   },
   engine: { torquePerT: 300, redline: 6000, topKmh: Math.round(110 / Math.sqrt(BEHEMOTH_SCALE)), turbo: 0.3 },
   handling: { gripF: 1.15, gripR: 1.18, sideF: 1.0, sideR: 1.0, comH: 2.1, steerMax: 0.5, stiffness: 0.24, damping: 0.75, rollAssist: 0.45, rest: 1.05, travel: 0.94 },
-  seats: 2, sound: 'v8', explodes: { radius: 14, impulse: 16 },
+  seats: 2, sound: 'v8', explodes: { radius: 14, impulse: 16 }, special: 'heavy.behemoth',
   }),
   hidden: true,
 };

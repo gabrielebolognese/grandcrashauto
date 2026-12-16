@@ -19,6 +19,7 @@ import { bigTruckPlayable } from './bigtruck';
 import { Crush } from './Crush';
 import type { TurretBlow } from './TurretBlow';
 import { alarms, MachineSound, rumble } from './sfx';
+import { BehemothJump, MinerBed } from './specials';
 import { G } from '../../core/Physics';
 import { LIGHT } from '../fleet/types';
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -150,7 +151,12 @@ export class HeavySystem implements FeatureSystem, IHeavy {
   init(): void {
     const ctx = this.ctx;
     const fleet = ctx.fleet;
-    if (fleet) for (const d of MACHINE_DEFS) fleet.registerDef(d);
+    if (fleet) {
+      for (const d of MACHINE_DEFS) fleet.registerDef(d);
+      // the big trucks' V button (the fleet's special hook of the driven def)
+      fleet.registerSpecial('heavy.miner', (c) => new MinerBed(c));
+      fleet.registerSpecial('heavy.behemoth', (c) => new BehemothJump(c));
+    }
     this.shells = new Shells(ctx);
     this.registerWeapons();
     this.offs.push(

@@ -226,7 +226,8 @@ export function buildMiner(lod: 0 | 1): THREE.BufferGeometry {
   if (!lod) {
     for (let k = 0; k < 9; k++) {
       const x = ((k % 3) - 1) * 2.6, z = z0 + 2.2 + Math.floor(k / 3) * 3.2;
-      b.add(new THREE.DodecahedronGeometry(1.5 + (k % 2) * 0.4, 0), 0x8e8576, { part: B, flat: true }, M(x, S.bedY + 1.0 + (k % 3 === 1 ? 0.5 : 0), z, k, k * 2, 0, 1.3, 0.8, 1.2));
+      // the rock load is its own part (PART.trunk): the DUMP hides it once the boulders are out
+      b.add(new THREE.DodecahedronGeometry(1.5 + (k % 2) * 0.4, 0), 0x8e8576, { part: PART.trunk, flat: true }, M(x, S.bedY + 1.0 + (k % 3 === 1 ? 0.5 : 0), z, k, k * 2, 0, 1.3, 0.8, 1.2));
     }
   }
   // hoist cylinders (frame → bed)

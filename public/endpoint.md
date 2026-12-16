@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 402 · 2026-12-16
+Endpoint version: 403 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4605,8 +4605,13 @@ Filmable scenes: `teleport city.downtown; machine dozer; machine aim nearest; wa
   12 m/s are a small earthquake**: D01 shake r 40 (windows pop, tall buildings crack), a crush dent (and a small D04
   crater) under every wheel, every loose thing within 40 m bounces, parked fleet cars blink their hazards and their
   alarms wail, a ring of dust, a sub rumble, slow-mo above 18 m/s. Event `heavy.quake`.
+  **JUMP** (V / pad SPECIAL2 / phone button, `machine jump`): its hydraulic legs fire 80 t into the air at 13 m/s
+  (≈ 8 m up, 3 s recharge) — the landing is the quake, on demand.
 - **Ferro Colossus** (`machine miner`): a 220 t mining haul truck, 15 × 9 × 7.5 m, six 3.5 m tyres (dual rears), the
-  cab on the left of the upper deck, a bed heaped with rock, 64 km/h.
+  cab on the left of the upper deck, a bed heaped with rock, 64 km/h. **DUMP** (V / SPECIAL2 / button, `machine
+  dump`): the bed rises 55° about its rear hinge in 3 s and 70 boulders (up to 2 m, D01 stone debris) avalanche off
+  the lip for 1.6 s while D01 crush hammers whatever stands behind the truck; a drivable rock heap, dust, a rumble.
+  R reloads the bed. Scene: `teleport downtown; fleet spawn sedan x3 behind 14; machine miner; wait 2; machine dump`.
 - **Crush** (behemoth, colossus, tank): wheels / tracks standing on a vehicle carrying more than max(8 t, 1.5 × its
   mass) crush it flat with a metal crunch — the V05 crushed state (roof down to the sills, glass out, tyres flat, no
   explosion) + D01 crush 400 dp under the wheel; a props parked car is slammed down. A bus (11 t) needs the colossus,
@@ -5498,6 +5503,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v403 · 2026-12-16:** In the Ferro Colossus press V to tip the bed: 70 boulders avalanche onto whatever is behind it. In the Rook Behemoth press V to fire its hydraulic legs and leap 8 m; the landing is an earthquake (windows pop, car alarms). Try: machine behemoth; machine jump
 
 - **v402 · 2026-12-16:** In the crowd brush, V now cycles which way painted people face (you / along / random / in / out). Panic crowds scream, a falling domino row (P) gets a director shot, and big painted crowds stay light on phones.
 

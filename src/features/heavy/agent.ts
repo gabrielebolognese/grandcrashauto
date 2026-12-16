@@ -9,7 +9,7 @@ import { HEAVY_KINDS, type HeavyKind } from './types';
 
 export const HEAVY_DOC =
   'machine tank|dozer|excavator|tractor|miner|behemoth (become it on the nearest road) · machine aim tallest|nearest|ahead|X Z|off (turret / arm / camera on it; X Z absolute) · ' +
-  'machine blade down|up (dozer) · machine dig [N] (excavator: N strokes at the aim, default the building ahead) · ' +
+  'machine blade down|up (dozer) · machine plough down|up (tractor) · machine dig [N] (excavator: N strokes at the aim, default the building ahead) · machine dump (miner: tips the bed, 70 boulders) · machine jump (behemoth: a hydraulic leap, the landing quakes) · ' +
   'machine fire [N] (N rounds, one per 3 s reload, each when the gun is on target) · machine exit (climb out: your car is beside it) · machine stats';
 
 /** `machine …` (args lowercased, after the command word). */
@@ -56,6 +56,14 @@ export function heavyCommand(sys: HeavySystem, args: string[]): string {
       m.arm.autoDig = n;
       m.arm.strokes = 0;
       return `digging ${n} stroke${n > 1 ? 's' : ''} (≈ ${Math.round(n * 4.4)} s)`;
+    }
+    case 'dump':
+    case 'jump':
+    case 'leap': {
+      const id = (ctx.vehicle as { defId?: string | null }).defId;
+      if (ctx.game.mode !== 'car' || (id !== 'miner' && id !== 'behemoth')) return 'error: drive the Ferro Colossus (machine miner: dump) or the Rook Behemoth (machine behemoth: jump) first';
+      ctx.input.tap('fleet.special');
+      return id === 'miner' ? 'dumping the bed (70 boulders)' : 'the behemoth jumps';
     }
     case 'exit':
     case 'out':

@@ -97,13 +97,14 @@ registerCodex({
 
 registerCodex({
   id: 'V04-crush', title: 'Monster crush', category: 'Vehicles', feature: 'heavy',
-  pitch: 'The Rook Behemoth (a 20 m monster truck on 10 m wheels with 3 m of suspension, 80 t, 110 km/h) and the Ferro Colossus (a 220 t mining truck the size of a house) roll over cars and buses and crush them flat with a crunch: roof down to the sills, glass out, tyres burst. The tank does it too. Jump the Behemoth off a ramp: its landing is a small earthquake that pops windows, dents the ground under every wheel and makes every parked car bounce with its alarm wailing.',
+  pitch: 'The Rook Behemoth (a 20 m monster truck on 10 m wheels with 3 m of suspension, 80 t, 110 km/h) and the Ferro Colossus (a 220 t mining truck the size of a house) roll over cars and buses and crush them flat with a crunch: roof down to the sills, glass out, tyres burst. The tank does it too. Jump the Behemoth (V: its hydraulic legs fire it 8 m up, or take a ramp): its landing is a small earthquake that pops windows, dents the ground under every wheel and makes every parked car bounce with its alarm wailing. V in the Colossus tips its bed: 70 boulders avalanche onto whatever is behind it.',
   controls: {
-    pc: 'Tab ▸ Become ▸ Machines ▸ Rook Behemoth / Ferro Colossus · drive like a car (WASD, Space, Shift turbo) · Tab ▸ Spawn ▸ Machines for parked ones',
-    pad: 'GOD ▸ Become ▸ Machines · the car controls',
-    phone: '☰ ▸ Become ▸ Machines · the car layout',
+    pc: 'Tab ▸ Become ▸ Machines ▸ Rook Behemoth / Ferro Colossus · drive like a car (WASD, Space, Shift turbo) · V jump (behemoth) / dump the bed (colossus) · Tab ▸ Spawn ▸ Machines for parked ones',
+    pad: 'GOD ▸ Become ▸ Machines · the car controls · SPECIAL2 jump / dump',
+    phone: '☰ ▸ Become ▸ Machines · the car layout · JUMP / DUMP button',
   },
-  tryIt: 'teleport highway; fleet spawn sedan x4 ahead 30; machine behemoth; wait 1; gas 6',
+  actions: ['fleet.special'],
+  tryIt: 'teleport highway; fleet spawn sedan x4 ahead 30; machine behemoth; wait 1; gas 6; wait 4; machine jump',
 });
 
 registerAgentCommand('machine', (args) => (sys ? sys.command(args) : 'error: heavy machines not created'), HEAVY_DOC, { feature: 'heavy', aliases: ['machines', 'heavy'] });
