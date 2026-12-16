@@ -285,6 +285,6 @@ registerCodex({
     pad: 'No new buttons: GOD → Teleport → 🚜 farms, or GOD → World → Farms.',
     phone: 'No new buttons: ☰ GOD → Teleport → 🚜 farms; 🚜 pins on the Map.',
   },
-  tryIt: 'dusk; farms go; wait 1; fly hammerhead agl 120 target silo in 8',
+  tryIt: 'sunset; farms go; wait 2; fly hammerhead agl 120 target silo in 8',
 });
 

@@ -7,7 +7,7 @@ import type { FeatureSystem } from '../../game/features';
 import { LiveMarks } from '../../world/liveMarks';
 import { FARMS } from './config';
 import { Farm, type FarmHost, type SiloRt } from './Farm';
-import { FARM_CELL, farmAtCellCached, farmCellJob, fieldFuelAt, guaranteedFarmSite, layoutFarm, type FarmSite } from './gen';
+import { FARM_CELL, farmAtCellCached, farmCellJob, farmJobWaiting, fieldFuelAt, guaranteedFarmSite, layoutFarm, type FarmSite } from './gen';
 import { FarmGlows } from './Glows';
 import { FarmRender } from './render';
 import { Bales } from './Bales';
@@ -262,7 +262,7 @@ export class FarmSystem implements FeatureSystem, FarmHost {
           this.stats.settled++;
           if (r.value) this.consider(r.value, f.x, f.z, R);
           this.cellK++;
-        }
+        } else if (farmJobWaiting()) break; // airport cells on their way from the worker: next frame
       }
     } catch (err) {
       reportError('[farms] scan / build failed', err);

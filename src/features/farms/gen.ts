@@ -9,8 +9,8 @@ import { baseHeight, coastDistance, lakeLevelAt } from '../../terrain/gen/height
 import { hash2 } from '../../terrain/gen/noise';
 import { newRiverInfo, riverAt } from '../../terrain/gen/river';
 import { CROP_FALLOW, CROP_WHEAT, farmMaskW, fieldAt } from '../../terrain/gen/temperate';
-import { airportSitesInRect, padDistance, type AirportSite } from '../airports/gen';
-import { nameOf, sitesInRect, structureType } from '../structures/lattice';
+import { CELL as AIRPORT_CELL, airportCellKnown, airportSitesInRect, padDistance, type AirportSite } from '../airports/gen';
+import { cellSiteJob, nameOf, sitesInRect, structureType, structureTypes } from '../structures/lattice';
 import type { StructureSite } from '../structures/types';
 
 /**
@@ -141,6 +141,14 @@ function checkSeed(seed: number): void {
   }
 }
 
+let waiting = false;
+/** True while the last farmCellJob step is waiting on another system (airport cells): skip the rest of the slice. */
+export function farmJobWaiting(): boolean {
+  const w = waiting;
+  waiting = false; // read-and-clear: an abandoned job never leaves it set
+  return w;
+}
+
 /** Memo misses so far (sliced jobs yield when it changes). */
 export function farmWork(): number {
   return work;
@@ -189,7 +197,7 @@ function settle(kind: FarmKind, ax: number, az: number, yaw0: number, seed: numb
     if (h > hi) hi = h;
     sum += h;
   }
-  if (hi - lo > 7) return null;
+  if (hi - lo > 10) return null;
   if (kind === 'big') {
     const fw = BIOMES[MIX.a]?.farmland?.farm ?? 1;
     if (farmMaskW(ax, az, seed, fw) < 0.45) return null;
@@ -269,30 +277,68 @@ function settle(kind: FarmKind, ax: number, az: number, yaw0: number, seed: numb
   };
 }
 
+/** The cheap part of a candidate (hashes, ring, biome): its position when the cell may hold a farm, else null. */
+const PRE = { ax: 0, az: 0, ring: 0, biome: '', kind: 'big' as FarmKind };
+function precheck(i: number, j: number, seed: number): typeof PRE | null {
+  const r0 = hash2(seed, i, j, SALT);
+  const ax = (i + 0.2 + 0.6 * hash2(seed, i, j, SALT + 1)) * FARM_CELL;
+  const az = (j + 0.2 + 0.6 * hash2(seed, i, j, SALT + 2)) * FARM_CELL;
+  const ring = ringAt(ax, az, seed);
+  if (ring > 1) return null;
+  sampleBiome(ax, az, seed, MIX);
+  const bk = BIOMES[MIX.a]?.key ?? '';
+  const bw = biomeWeight(bk);
+  if (!(r0 < bw.w)) return null;
+  PRE.ax = ax;
+  PRE.az = az;
+  PRE.ring = ring;
+  PRE.biome = bk;
+  PRE.kind = bw.kind;
+  return PRE;
+}
+
 /** Raw candidate of a lattice cell (own checks only), memoized. */
 function candidate(i: number, j: number, seed: number): FarmSite | null {
   const mk = ck(i, j);
   const got = memo.get(mk);
   if (got !== undefined) return got;
   let out: FarmSite | null = null;
-  const r0 = hash2(seed, i, j, SALT);
-  if (r0 < 1) {
-    const ax = (i + 0.2 + 0.6 * hash2(seed, i, j, SALT + 1)) * FARM_CELL;
-    const az = (j + 0.2 + 0.6 * hash2(seed, i, j, SALT + 2)) * FARM_CELL;
-    const ring = ringAt(ax, az, seed);
-    if (ring <= 1) {
-      sampleBiome(ax, az, seed, MIX);
-      const bk = BIOMES[MIX.a]?.key ?? '';
-      const bw = biomeWeight(bk);
-      if (r0 < bw.w) {
-        const yaw = hash2(seed, i, j, SALT + 3) * Math.PI * 2;
-        out = settle(bw.kind, ax, az, yaw, seed, ring, bk, `farm-${i}_${j}`, i, j, hash2(seed, i, j, SALT + 4));
-      }
-    }
+  const p = precheck(i, j, seed);
+  if (p) {
+    const yaw = hash2(seed, i, j, SALT + 3) * Math.PI * 2;
+    out = settle(p.kind, p.ax, p.az, yaw, seed, p.ring, p.biome, `farm-${i}_${j}`, i, j, hash2(seed, i, j, SALT + 4));
   }
   memo.set(mk, out);
   work++;
   return out;
+}
+
+/**
+ * Main thread: before a candidate's settle runs, its expensive dependencies are made ready in slices: the airport
+ * cells around it (placed by S02's worker, primed by the highway streamer: wait ≤ 4 s) and the S01 cells it checks
+ * (settled through S01's own sliced job). The settle then only hits memos (same result as a cold synchronous one).
+ */
+function* warmDeps(i: number, j: number, seed: number): Generator<void, void, void> {
+  if (memo.has(ck(i, j))) return;
+  const p = precheck(i, j, seed);
+  if (!p) return;
+  const ax = p.ax, az = p.az;
+  const t0 = performance.now();
+  for (;;) {
+    let known = true;
+    const r = 4000;
+    for (let cj = Math.floor((az - r) / AIRPORT_CELL); cj <= Math.floor((az + r) / AIRPORT_CELL) && known; cj++)
+      for (let ci = Math.floor((ax - r) / AIRPORT_CELL); ci <= Math.floor((ax + r) / AIRPORT_CELL) && known; ci++) if (!airportCellKnown(ci, cj)) known = false;
+    if (known || performance.now() - t0 > 4000) break;
+    waiting = true;
+    yield;
+  }
+  const sr = 7000;
+  for (const t of structureTypes()) {
+    const S = t.spacing;
+    for (let ci = Math.floor((ax - sr) / S); ci <= Math.floor((ax + sr) / S); ci++)
+      for (let cj = Math.floor((az - sr) / S); cj <= Math.floor((az + sr) / S); cj++) yield* cellSiteJob(t, ci, cj, seed);
+  }
 }
 
 /** The guaranteed farm 3–6 km from the world centre as a sliced job (one candidate per step). */
@@ -372,6 +418,7 @@ export function* farmCellJob(i: number, j: number, seed = CONFIG.game.seed): Gen
     yield* guaranteedJob(seed);
     yield;
   }
+  if (MAIN_THREAD) yield* warmDeps(i, j, seed);
   let w = work;
   const s = candidate(i, j, seed);
   if (work !== w) yield;
@@ -380,6 +427,7 @@ export function* farmCellJob(i: number, j: number, seed = CONFIG.game.seed): Gen
   for (let di = -1; di <= 1; di++) {
     for (let dj = -1; dj <= 1; dj++) {
       if (!di && !dj) continue;
+      if (MAIN_THREAD) yield* warmDeps(i + di, j + dj, seed);
       w = work;
       candidate(i + di, j + dj, seed);
       if (work !== w) yield;

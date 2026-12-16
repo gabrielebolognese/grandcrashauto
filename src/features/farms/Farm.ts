@@ -133,6 +133,9 @@ export class Farm {
   private lod: number[] = [];
   private props: number[] = [];
   private lamps: number[] = [];
+  /** Night glows of the farmhouse windows and the lantern over the barn door (gone when those fall). */
+  private houseLights: number[] = [];
+  private barnLight = -1;
   private cols: RAPIER_T.Collider[] = [];
   private mill: Struct | null = null;
   private millHead = -1;
@@ -553,6 +556,7 @@ export class Farm {
         const slot = this.host.glows.addLamp(l.x + LAMP_HEAD.x * c - o.x, this.gy + LAMP_HEAD.y, l.z - LAMP_HEAD.x * s - o.z, FARMS.lamps.glow, FARMS.lamps.halo);
         this.lamps.push(slot);
       }
+      this.lightUp();
       this.setLod(false);
     } else {
       this.detailed = false;
@@ -581,6 +585,8 @@ export class Farm {
       this.removeHerds();
       for (const s of this.lamps) this.host.glows.removeLamp(s);
       this.lamps.length = 0;
+      this.lightsOut('house');
+      this.lightsOut('barn');
       if (!this.disposed) this.setLod(true);
     }
   }
@@ -694,7 +700,6 @@ export class Farm {
     if (this.disposed) return;
     if (!this.detailed) this.setDetail(true);
     const R = this.host.render;
-    const sg = st.segs[i];
     const id = st.ids[i];
     if (st.kind === 'mill' && i === 2) {
       // crown = head + rotor
@@ -720,27 +725,76 @@ export class Farm {
       return;
     }
     R.visible(id, true);
-    if (st.kind === 'silo' || st.kind === 'mill') {
-      // columns carry no yaw: add the part's own
-      _q.setFromAxisAngle(_up, sg.yaw);
-      _m.makeRotationFromQuaternion(_q);
-      _m2.multiplyMatrices(m, _m);
-      R.matrix(id, _m2);
-      if (st.silo >= 0 && i === SILO.n - 1) {
-        const s = this.silos[st.silo];
-        s.top.copy(m);
-        if (!s.roofFly && !s.roofDown) {
-          R.visible(s.roof, true);
-          this.writeRoof(s);
-        }
+    // every segment frame already carries the part's yaw (registered as its quat)
+    R.matrix(id, m);
+    if (st.silo >= 0 && i === SILO.n - 1) {
+      const s = this.silos[st.silo];
+      s.top.copy(m);
+      if (!s.roofFly && !s.roofDown) {
+        R.visible(s.roof, true);
+        this.writeRoof(s);
       }
-    } else R.matrix(id, m);
+    }
+  }
+
+  /** Warm night glows: the farmhouse windows (front + back, both floors) and a lantern over the big barn door. */
+  private lightUp(): void {
+    if (!this.detailed) return;
+    const G = this.host.glows;
+    const o = this.ctx.origin.offset;
+    const house = this.structs.find((x) => x.kind === 'house');
+    if (house && !house.handle?.broken && !this.houseLights.length) {
+      const h = this.L.house;
+      const c = Math.cos(h.yaw), s = Math.sin(h.yaw);
+      const win: [number, number, number][] = [[-3.6, 1.7, 1], [3.6, 1.7, 1], [-3.6, 4.55, 1], [0, 4.55, 1], [3.6, 4.55, 1], [0, 1.7, -1]];
+      for (const [x, y, side] of win) {
+        const z = side * (HOUSE.d / 2 + 0.15);
+        const slot = G.addLamp(h.x + x * c + z * s - o.x, this.gy + y + 0.6, h.z - x * s + z * c - o.z, 0.75, 2.6);
+        if (slot >= 0) this.houseLights.push(slot);
+      }
+    }
+    const barn = this.structs.find((x) => x.kind === 'barn');
+    if (barn && !barn.handle?.broken && this.barnLight < 0) {
+      const b = this.L.barn;
+      const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+      const x = BARN.L / 2 + 0.6, y = 6.9;
+      this.barnLight = G.addLamp(b.x + x * c - o.x, this.gy + y, b.z - x * s - o.z, 0.9, 5);
+    }
+  }
+
+  private lightsOut(which: 'house' | 'barn'): void {
+    const G = this.host.glows;
+    if (which === 'house') {
+      for (const s of this.houseLights) G.removeLamp(s);
+      this.houseLights.length = 0;
+    } else if (this.barnLight >= 0) {
+      G.removeLamp(this.barnLight);
+      this.barnLight = -1;
+    }
   }
 
   private onFall(st: Struct, segs: number[]): void {
     this.broken = true;
     this.stats.sectionsDown += segs.length;
     const fx = this.ctx.fx;
+    if (st.kind === 'house') this.lightsOut('house');
+    if (st.kind === 'barn') {
+      this.lightsOut('barn');
+      // the hay loft spills: a golden cloud of loose hay out of a falling roof
+      for (const i of segs) {
+        if (st.segs[i].geo !== 'barnRoof') continue;
+        const sg = st.segs[i];
+        const o = this.ctx.origin.offset;
+        try {
+          this.hitPos.set(sg.ax - o.x, this.gy + 7, sg.az - o.z);
+          fx.dust(this.hitPos, 2.2, 0xe2be6a);
+          fx.debrisBurst?.({ position: this.hitPos, velocity: _v.set(0, 6, 0), count: 22, size: 0.5, kind: 'paper' });
+        } catch {
+          /* fx */
+        }
+        break;
+      }
+    }
     // roof sections come apart in planks
     if (st.kind === 'barn' || st.kind === 'house' || st.kind === 'shed') {
       for (const i of segs) {
@@ -760,6 +814,7 @@ export class Farm {
   private onStructRestore(st: Struct): void {
     if (st.kind === 'mill') this.millCrownSet = true;
     this.recheckBroken();
+    if (st.kind === 'house' || st.kind === 'barn') this.lightUp();
   }
 
   private recheckBroken(): void {
@@ -772,14 +827,14 @@ export class Farm {
   // ─────────────────────────────── silos ───────────────────────────────
   private restPoseTop(s: SiloRt): void {
     const o = this.ctx.origin.offset;
-    s.top.makeTranslation(s.ax - o.x, this.gy + SILO.seg * (SILO.n - 0.5), s.az - o.z);
+    _q.setFromAxisAngle(_up, s.yaw);
+    s.top.compose(_v.set(s.ax - o.x, this.gy + SILO.seg * (SILO.n - 0.5), s.az - o.z), _q, _s1);
   }
 
   private writeRoof(s: SiloRt): void {
     if (s.roof < 0) return;
-    // roof base = top of the top segment, turned by the silo's yaw
-    _q.setFromAxisAngle(_up, s.yaw);
-    _m.compose(_v.set(0, SILO.seg / 2, 0), _q, _s1);
+    // roof base = top of the top segment (its frame carries the silo's yaw)
+    _m.makeTranslation(0, SILO.seg / 2, 0);
     _m2.multiplyMatrices(s.top, _m);
     this.host.render.matrix(s.roof, _m2);
   }
