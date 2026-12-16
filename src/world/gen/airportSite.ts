@@ -59,7 +59,7 @@ export const PROFILE: Partial<Record<AirportKind, SiteProfile>> = {
 
 /** Car park centre per kind (site frame x', z'), shared with the places list. */
 export const CAR_PARK: Record<AirportKind, [number, number]> = {
-  hub: [160, 305], regional: [-150, 127], island: [-150, 127], branch: [-150, 184], desert: [540, 215], military: [480, 230], altiport: [500, 122],
+  hub: [160, 305], regional: [-150, 127], island: [-150, 127], branch: [150, 62], desert: [540, 215], military: [480, 230], altiport: [500, 122],
 };
 
 export const KIND_LABEL: Record<AirportKind, string> = {
@@ -156,6 +156,10 @@ class SiteBuilder {
   }
   vehicle(kind: 'fuelTruck' | 'baggageCart' | 'windsock', x: number, z: number, yawL: number, dy = 0.03): void {
     this.m.vehicles!.push({ kind, x: this.X(x, z), y: this.yAt(x) + dy, z: this.Z(x, z), yaw: this.W(yawL) });
+  }
+  /** Fuel tank (instanced + destructible at runtime: the fuel-farm chain). */
+  tank(x: number, z: number, r: number, h: number): void {
+    (this.m.tanks ??= []).push({ x: this.X(x, z), y: this.yAt(x), z: this.Z(x, z), r, h });
   }
   fixture(x: number, z: number): void {
     this.solid(x, 0, z, 0.3, 0.32, 0.3, 0, 0xdedad2, Mat.Metal, false);
@@ -434,8 +438,10 @@ export function generateAirportSite(kind: AirportKind, ax: number, az: number, y
     // hangars at the west end, doors toward the taxiway
     b.box2(-1340, -900, 14, 60, 0xa9aaa6, Mat.Concrete, 0.029, 'concrete');
     for (const hx of [-1250, -1010]) b.hangar(hx, 125, 200, 120, 16, Math.PI, 0xe9e4da);
-    // fuel farm beside the terminal (S02 surprise: the chain)
-    for (let k = 0; k < 4; k++) b.cyl(80 + k * 22, 0, 236, 8, 10, 0xf1f1ec, Mat.Concrete, 18, true);
+    // fuel farm at the west end of the apron, next to the jumbos: a crash here walks a fire chain down the stands
+    for (let k = 0; k < 4; k++) b.tank(-690 + (k & 1) * 26, 148 + (k >> 1) * 28, 9, 11);
+    b.dec(-677, 128, 1, 0, 26, 0.3, YELLOW);
+    for (const [fx, fz] of [[-640, 118], [-640, 150]]) b.vehicle('fuelTruck', fx, fz, rng.range(-0.2, 0.2));
     // landside: frontage road + car park + gate
     b.box2(-700, 300, 262, 276, 0x4a4d57, Mat.Asphalt, 0.02, 'asphalt');
     for (let x = -700; x < 300; x += 10) b.dec(x + 5, 269, 1, 0, 5, 0.07, YELLOW, 0.045);
@@ -456,7 +462,7 @@ export function generateAirportSite(kind: AirportKind, ax: number, az: number, y
     b.taxi(-L / 2 + 50, tz, 320, tz, 18);
     for (const x of [-L / 2 + 50, 0]) b.connector(x, tz, rz, rw, 18);
     b.connector(320, tz, rz, rw, 18);
-    const az0 = tz + 10, az1 = az0 + 100;
+    const az0 = tz + 10, az1 = az0 + (kind === 'branch' ? 80 : 100);
     b.box2(-240, 240, az0, az1, 0xa9aaa6, Mat.Concrete, 0.03, 'concrete');
     for (let x = -240; x < 240; x += 25) b.dec(x + 12.5, az0 + 0.4, 1, 0, 12.5, 0.12, YELLOW, 0.05);
     const civil: StandType[] = kind === 'island' ? ['bizjet', 'airliner'] : kind === 'branch' ? ['prop', 'airliner'] : ['prop', 'bizjet', 'airliner'];
@@ -468,8 +474,18 @@ export function generateAirportSite(kind: AirportKind, ax: number, az: number, y
       x += bw / 2 + 8;
     });
     JETS.forEach((t, i) => b.stand(t, 70 + i * 30, az0 + 18, 0, '', az0));
-    // small terminal + tower + one hangar
+    // small terminal + tower + one hangar (the branch deck has only its apron, a shed and the windsock)
     const tz0 = az1 + 8;
+    if (kind === 'branch') {
+      b.part(180, az0 + 40, 0, 26, 5, 14, Facade.House, 0xd9c09a, 0x7a5a3a, 2.5, 0, 0.6);
+      b.lot(180, az0 + 40, 26, 5, 14);
+      terminal = b.v3(180, 0, az0 + 40);
+      tower = terminal;
+      gateX = 180;
+      b.vehicle('fuelTruck', 120, az0 + 30, Math.PI / 2);
+      b.windsock(-L / 2 + 160, rz + rw / 2 + 20);
+      for (let xl = -230; xl < 240; xl += 120) b.light(xl, az1 - 2, 0xffe6b0, 1.3, 10);
+    } else {
     b.part(-120, tz0 + 13, 0, 180, 9, 26, Facade.Glass, glass, accent, 4.5, 0, 0.6);
     b.part(-120, tz0 + 13, 9, 182, 1, 28, Facade.Solid, 0xf4efe6, 0xffffff);
     b.part(-120, tz0 + 26.6, 10, 36, 3, 1, Facade.Neon, accent, accent, 3);
@@ -486,7 +502,8 @@ export function generateAirportSite(kind: AirportKind, ax: number, az: number, y
     for (let k = 0; k < 4; k++) b.vehicle('baggageCart', -200 + k * 24, az1 - 6 + rng.range(-2, 2), rng.range(0, Math.PI * 2));
     b.windsock(-L / 2 + 200, rz + rw / 2 + 35);
     for (let xl = -230; xl < 240; xl += 120) b.light(xl, az1 - 2, 0xffe6b0, 1.3, 12);
-    if (kind !== 'branch') b.perimeter(size.hl, size.hw, 10, gateX);
+    b.perimeter(size.hl, size.hw, 10, gateX);
+    }
   } else if (kind === 'desert') {
     b.runway('main', -170, -L / 2, L / 2, 45, 240);
     b.taxi(-L / 2 + 40, -80, L / 2 - 40, -80);
@@ -508,7 +525,7 @@ export function generateAirportSite(kind: AirportKind, ax: number, az: number, y
     b.lot(560, 150, 60, 7, 24);
     terminal = b.v3(560, 0, 150);
     // fuel bladders + tanks
-    for (let k = 0; k < 3; k++) b.cyl(-520 + k * 20, 0, 150, 7, 8, 0xe8e2d2, Mat.Concrete, 16, true);
+    for (let k = 0; k < 3; k++) b.tank(-560 + k * 20, 70, 7, 8);
     gateX = 600;
     b.landside(520, 640, 190, 250, gateX, size.hw);
     carPark = { x: 540, z: 215 };
@@ -542,7 +559,7 @@ export function generateAirportSite(kind: AirportKind, ax: number, az: number, y
       b.lot(330 + k * 70, 160, 50, 8, 18);
     }
     terminal = b.v3(400, 0, 160);
-    for (let k = 0; k < 4; k++) b.cyl(620 + k * 20, 0, 160, 7.5, 9, 0xd6d8cc, Mat.Concrete, 16, true);
+    for (let k = 0; k < 4; k++) b.tank(620 + k * 20, 160, 7.5, 9);
     gateX = 400;
     b.landside(460, 600, 200, 260, gateX, size.hw);
     carPark = { x: 480, z: 230 };

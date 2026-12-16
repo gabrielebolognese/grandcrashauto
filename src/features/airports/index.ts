@@ -1,6 +1,6 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
 import type { AirportData, AirportKind } from '../../world/types';
 import { KIND_LABEL } from '../../world/gen/airportSite';
 import { AirportSystem, type AirportsApi } from './AirportSystem';
@@ -36,6 +36,8 @@ declare module '../../core/events' {
 }
 
 let sys: AirportSystem | null = null;
+let ctxRef: GameContext | null = null;
+const toast = (text: string) => ctxRef?.events.emit('toast', { text, ms: 2400 });
 
 registerFeature({
   name: 'airports',
@@ -43,6 +45,7 @@ registerFeature({
   slot: 'postVehicle',
   create(ctx: GameContext) {
     sys = new AirportSystem(ctx);
+    ctxRef = ctx;
     ctx.features.airports = sys;
     ctx.airports = sys;
     return sys;
@@ -106,6 +109,7 @@ registerAgentCommand('airport', (args, _raw, ctx) => {
     const heading = ((Math.PI - p.yaw) * 180) / Math.PI;
     return ctx.commands.exec(`teleport at ${p.ax.toFixed(1)} ${p.az.toFixed(1)} heading ${(((heading % 360) + 360) % 360).toFixed(0)}`) + ` · ${site.name} car park`;
   }
+  if (sub === 'ignite' || sub === 'burn' || sub === 'finale') return sys.ignite();
   if (sub === 'board') {
     // board the nearest parked plane of a type at a loaded airport (the car drives there by teleport first)
     const type = args[1] ?? 'airliner';
@@ -116,7 +120,16 @@ registerAgentCommand('airport', (args, _raw, ctx) => {
   const rw = sys.runwayFor(site.id);
   const d = sys.data(site.id);
   return `${site.id} · ${site.kind} · ${site.name} · elevation ${Math.round(site.elevation)} m · runways ${site.runways.map((r) => `${Math.round(r.length)}×${r.width} m hdg ${Math.round(r.headingDeg)}°`).join(', ')}${rw ? ` · active ${rw.designator}` : ''}${d ? ` · stands ${d.stands.map((s) => s.type).join(' ')}` : ' · not loaded'}`;
-}, 'airport [info|go|fly|board] … · airport go <id|nearest [kind]> (car park) · airport fly <type> <id|nearest [kind]> [stand] (runway or stand) · airport board <type> (nearest parked one)', { feature: 'airports' });
+}, 'airport [info|go|fly|board|ignite] … · airport go <id|nearest [kind]> (car park) · airport fly <type> <id|nearest [kind]> [stand] (runway or stand) · airport board <type> (nearest parked one) · airport ignite (the nearest loaded fuel farm blows; the fire walks down the parked planes)', { feature: 'airports' });
+
+registerGodItem({
+  id: 'airports.ignite', tab: 'chaos', section: 'Airports', label: 'Fuel farm finale (nearest airport)', icon: '⛽', feature: 'airports', kind: 'button',
+  onPress: () => {
+    const r = sys?.ignite() ?? 'error: airports off';
+    if (r.startsWith('error')) toast(r.slice(7));
+  },
+  command: 'airport ignite',
+});
 
 registerAgentState('airports', () => sys?.state() ?? null);
 

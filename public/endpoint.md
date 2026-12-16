@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 66 · 2026-12-16
+Endpoint version: 67 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -992,17 +992,25 @@ Variants: `convoy tankers 8; wait 3; gas 6` (ram the convoy: tanker roulette) ·
 direction, ~15 within 30 km of the city). Kinds: **international hub** (two parallel 3.2 km runways, terminal with jet
 bridges, control tower, hangars, fuel farm, 2 helipads), **regional field** (1.4 km runway, small terminal, tower,
 hangar), **desert air base** (2.8 km runway, sand ground, 4 hangars, jet shelters), **military air base** (3 km runway,
-hardened jet shelters, an alert line of jets, barracks, helipads); mountain altiports, island and tree-branch
-airstrips follow. Every airport has full runway paint (designators match the real heading), edge / threshold /
+hardened jet shelters, an alert line of jets, barracks, helipads), **mountain altiport** (a 900 m strip on a ledge
+climbing +8 %: you take off DOWNHILL and the runway ends where the mountain drops away; a prop, a bizjet and the jets
+on the flat apron at the top); island and tree-branch airstrips follow. Every airport has full runway paint (designators match the real heading), edge / threshold /
 approach / taxiway lights that glow at night (visible ~15 km away at night), a windsock, a fence and a car park with
 a gate. Planes are parked on every stand (jumbos, airliners, bizjets, props; the three fighter jets Viper, Hammerhead
 and Wraith get shelters at every airport as soon as they are in the game): drive up and press F / BOARD to take one.
 The home airport west of the city is `home` (now with 3 jet shelters and a helipad). The terrain levels itself under
 each airport (hill airports sit on terraces).
 
+**Fuel farm finale:** hubs (and desert / military bases) have a fuel farm of big white tanks on the apron, next to the
+parked jumbos, plus fuel trucks and baggage carts. Everything parked is destructible: ram a parked plane or a fuel truck
+hard, crash a plane on the apron, or blast it, and it cooks off. A tank going up slows the world down for a beat
+("⛽ FUEL FARM — … is going up!"), and the blasts walk down the line of parked jumbos and airliners, each one exploding
+in turn and left as a charred, broken, burning wreck on its belly. Everything is repaired on reset (R) or when you
+come back later.
+
 Commands (`gca.do("…")`):
 - `airports [km] [kind]` — airports around you, nearest first: `id · kind · name · distance bearing · elevation ·
-  jets ready · parked`. Kinds: hub regional desert military (altiport island branch later). Default 30 km.
+  jets ready · parked`. Kinds: hub regional desert military altiport (island branch later). Default 30 km.
 - `fly <type> at <id | nearest [kind] | home> [stand]` — start lined up on that airport's runway (into the wind),
   brakes on; `throttle max` to roll. `stand` = in the parked plane on its stand instead. Types: prop, bizjet,
   airliner, jumbo (viper, hammerhead, wraith when the jets land; until then they fall back to the bizjet).
@@ -1012,6 +1020,8 @@ Commands (`gca.do("…")`):
 - `airport board <type>` — board the nearest parked plane of that type at a loaded airport (fade, then you are in it
   on its stand).
 - `airport info <id | nearest>` — kind, elevation, runways, active runway, stands.
+- `airport ignite` — the nearest LOADED airport's fuel farm blows up (start the chain on demand; be within ~3 km).
+  God menu: Tab → Chaos → Airports → Fuel farm finale.
 - Teleport places: `airport-<id>` (car park) and `airport-<id>-rwy` (runway threshold, lined up), e.g.
   `teleport airport-home-rwy`. Tab → Teleport → Airports lists them.
 - State: `gca.json().features.airports` = `{ nearest: { id, type, name, km, bearing, stands }, within30km, types,
@@ -1022,6 +1032,11 @@ Scenes:
 - Sunset line-up: `sunset; fly jumbo at nearest hub; wait 2; throttle max` — the parked jumbos and the terminal on the
   left as you roll.
 - Military: `fly bizjet at nearest military; throttle max; wait 18` over the shelters.
+- Fuel farm finale (~25 s): `airport go nearest hub; wait 3; airport ignite; wait 20` — or from the air:
+  `fly jumbo target airport-<hub id> in 14` dives into the apron next to the farm. Variant: `fly airliner at nearest hub stand; wait 2;
+  airport ignite` and watch the line of planes go up from the cockpit.
+- Altiport cliff launch: `fly wraith at nearest altiport runway; throttle max; wait 14` — rolls downhill and drops off
+  the ledge (an altiport's `airport-<id>-rwy` place is the TOP end, facing down the slope).
 
 ### V01 · Vehicle generator (fleet)
 
@@ -1245,6 +1260,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v67 · 2026-12-16:** Airports now have fuel farms, fuel trucks and baggage carts; ram or blast them (or crash a plane on the apron) and the fire walks down the line of parked jumbos and airliners, each cooking off into a burning wreck. Try: drive to an airport (Tab → Teleport → Airports) and use Tab → Chaos → Airports → Fuel farm finale, or the command "airport ignite".
 
 - **v66 · 2026-12-16:** Director camera docs: the vertigo zoom and the take slate are now described for video makers (send director off for fully manual cameras).
 

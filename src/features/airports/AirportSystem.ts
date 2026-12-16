@@ -12,8 +12,10 @@ import type { AirportData, AirportKind, StandData } from '../../world/types';
 import { planeCfg } from '../../plane/FlightModel';
 import { PlaneGear } from '../../plane/PlaneGear';
 import type { PlaneTypeId, PlaneVisual } from '../../plane/types';
-import { CELL, HOME_SITE, airportSiteAtCell, airportSiteById, padDistance, type AirportSite } from './gen';
+import { CELL, HOME_SITE, airportSiteAtCell, airportSiteById, externalSitesInRect, padDistance, type AirportSite } from './gen';
 import { AIRPORTS } from './config';
+import { ApronLife } from './ApronLife';
+import type { DestructibleHandle } from '../damage/types';
 
 /**
  * S02 runtime: streams the airport sites around the focus (pure placement in gen.ts), builds the nearest ones
@@ -72,7 +74,16 @@ interface StaticPlane {
   hidden: boolean;
   lod: number;
   length: number;
+  /** D01 destructible (explodes: the fuel-farm chain cooks off the parked planes). */
+  handle: DestructibleHandle | null;
+  destroyed: boolean;
 }
+
+/** Parked-plane HP and secondary blast radius per type (blasts reach the next stand: the chain walks the line). */
+const STATIC_DMG: Record<string, { hp: number; r: number }> = {
+  prop: { hp: 40, r: 24 }, bizjet: { hp: 60, r: 36 }, airliner: { hp: 90, r: 62 }, jumbo: { hp: 120, r: 80 },
+  viper: { hp: 55, r: 34 }, hammerhead: { hp: 60, r: 38 }, wraith: { hp: 55, r: 34 },
+};
 
 interface SiteRt {
   site: AirportSite;
@@ -80,6 +91,8 @@ interface SiteRt {
   renderer: AirportRenderer | null;
   body: RAPIER_T.RigidBody | null;
   statics: StaticPlane[];
+  /** Fuel-farm tanks + apron vehicles (near only). */
+  apron: ApronLife | null;
   near: boolean;
   /** Far build (model + renderer) then near build (physics + planes): one generator at a time. */
   job: Generator<void> | null;
@@ -105,6 +118,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   private scanCz = NaN;
   private scanQueue: [number, number][] = [];
   private scanFrame = 0;
+  private extTmp: AirportSite[] = [];
   private focus = new THREE.Vector3();
   private focusAbs = { x: 0, z: 0 };
   private injected: StaticPlane | null = null;
@@ -233,6 +247,12 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       }
     const dh = Math.hypot(HOME_SITE.ax - x, HOME_SITE.az - z);
     if (dh <= r) out.push({ site: HOME_SITE, d: dh });
+    // O02 island runways / B16 branch strips (registered pure sources)
+    for (const s of externalSitesInRect(x - r, z - r, x + r, z + r, this.extTmp)) {
+      const d = Math.hypot(s.ax - x, s.az - z);
+      if (d <= r) out.push({ site: s, d });
+    }
+    this.extTmp.length = 0;
     out.sort((a, b) => a.d - b.d);
     return out;
   }
@@ -251,7 +271,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     for (const { site, d } of want) {
       let rt = this.sites.get(site.id);
       if (!rt) {
-        rt = { site, model: null, renderer: null, body: null, statics: [], near: false, job: null, jobKind: null, rendered: false, dist: d };
+        rt = { site, model: null, renderer: null, body: null, statics: [], apron: null, near: false, job: null, jobKind: null, rendered: false, dist: d };
         this.sites.set(site.id, rt);
       }
       rt.dist = d;
@@ -351,6 +371,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     this.buildPhysics(rt);
     rt.near = true;
     yield;
+    if (rt.body) rt.apron = new ApronLife(this.ctx, rt.model, rt.body, rt.site.ax, rt.site.az, rt.site.name);
+    yield;
     for (const st of rt.model.data.stands) {
       if (!KNOWN_TYPES(st.type)) continue;
       const sp = this.createStatic(rt, st);
@@ -364,6 +386,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   private dropNear(rt: SiteRt): void {
     for (const sp of rt.statics) this.disposeStatic(sp);
     rt.statics.length = 0;
+    rt.apron?.dispose();
+    rt.apron = null;
     this.ctx.physics.removeBody(rt.body);
     rt.body = null;
     rt.near = false;
@@ -435,7 +459,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     } catch {
       return null;
     }
-    const sp: StaticPlane = { stand: st, type, visual, body: null, hidden: false, lod: -1, length: Math.max(8, visual.dims.length) };
+    const sp: StaticPlane = { stand: st, type, visual, body: null, hidden: false, lod: -1, length: Math.max(8, visual.dims.length), handle: null, destroyed: false };
     visual.root.name = `airport-${rt.site.id}-${type}`;
     try {
       visual.setLights({ nav: false, strobe: false, beacon: false, landing: false });
@@ -444,6 +468,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     }
     ctx.engine.scene.add(visual.root);
     this.placeStatic(sp);
+    this.registerStatic(sp);
     return sp;
   }
 
@@ -460,6 +485,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     root.position.set(sp.stand.p.x - off.x, sp.stand.p.y + rest, sp.stand.p.z - off.z);
     root.quaternion.setFromAxisAngle(UP, sp.stand.yaw);
     root.visible = true;
+    for (const part of visual.parts) part.object.visible = true;
     try {
       visual.repair();
       visual.setControls({ aileron: 0, elevator: 0, rudder: 0, flaps: 0, gear: 1, propAngle: visual.engines.map(() => 0) });
@@ -479,6 +505,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   }
 
   private hideStatic(sp: StaticPlane): void {
+    this.unregisterStatic(sp);
     this.ctx.physics.removeBody(sp.body);
     sp.body = null;
     sp.hidden = true;
@@ -486,6 +513,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   }
 
   private disposeStatic(sp: StaticPlane): void {
+    this.unregisterStatic(sp);
     this.ctx.physics.removeBody(sp.body);
     sp.body = null;
     if (sp.visual) {
@@ -535,7 +563,75 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     }
     this.flown = null;
     this.flownSite = null;
-    if (sp.visual) this.placeStatic(sp);
+    if (sp.visual) {
+      sp.destroyed = false;
+      this.placeStatic(sp);
+      this.registerStatic(sp);
+    }
+  }
+
+  // ─────────────────────────────── parked planes as destructibles (D01) ───────────────────────────────
+  private registerStatic(sp: StaticPlane): void {
+    const dmg = this.ctx.damage;
+    const v = sp.visual;
+    if (!dmg || !v || sp.handle) return;
+    const T = STATIC_DMG[sp.type] ?? { hp: 70, r: 40 };
+    sp.handle = dmg.register({
+      kind: 'plane', material: 'metal', center: v.root.position, half: new THREE.Vector3(v.dims.span / 2, v.dims.height / 2, v.dims.length / 2), yaw: sp.stand.yaw,
+      hp: T.hp, explodes: { radius: T.r, impulse: T.r * 0.55, delay: [0.35, 1.2] }, owner: sp,
+      onHit: () => {},
+      onDestroyed: () => this.wreckStatic(sp),
+      onRestore: () => {
+        if (sp.destroyed && sp.visual && !sp.hidden) {
+          sp.destroyed = false;
+          this.placeStatic(sp);
+        }
+      },
+    });
+  }
+
+  private unregisterStatic(sp: StaticPlane): void {
+    sp.handle?.unregister();
+    sp.handle = null;
+  }
+
+  /** A parked plane cooked off: charred, torn (fin / a wingtip / an engine gone), slumped on its belly, burning. */
+  private wreckStatic(sp: StaticPlane): void {
+    const v = sp.visual;
+    if (!v || sp.destroyed || sp.hidden) return;
+    sp.destroyed = true;
+    if (this.injected === sp) this.injected = null;
+    const lose = ['fin', Math.random() < 0.5 ? 'wingL3' : 'wingR3', Math.random() < 0.5 ? 'engine1' : 'engine2', Math.random() < 0.4 ? 'tailplaneL' : 'tailplaneR'];
+    const gone = new Set(lose.filter((n) => !!v.partByName[n]));
+    try {
+      for (const part of v.parts) {
+        v.setCharred(part.name, 1);
+        if (gone.has(part.name)) part.object.visible = false;
+      }
+      for (const j of v.joints) if (gone.has(j.a) || gone.has(j.b)) v.showBreak(j.id);
+      v.setControls({ aileron: 0, elevator: 0, rudder: 0, flaps: 0, gear: 0, propAngle: v.engines.map(() => 0) });
+    } catch {
+      /* visual API */
+    }
+    // belly on the ground, a little twisted
+    const root = v.root;
+    root.position.y -= PlaneGear.restHeight(v, planeCfg(sp.type)) * 0.8;
+    root.rotateZ((Math.random() - 0.5) * 0.14);
+    root.rotateX(-0.03 - Math.random() * 0.04);
+    // colliders follow the wreck (visible parts only)
+    this.ctx.physics.removeBody(sp.body);
+    const body = this.ctx.physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(root.position.x, root.position.y, root.position.z).setRotation(root.quaternion));
+    for (const part of v.parts) {
+      if (gone.has(part.name) || part.kind === 'gear') continue;
+      const h = part.halfExtents;
+      if (!(h.x > 0.01 && h.y > 0.01 && h.z > 0.01)) continue;
+      const desc = RAPIER.ColliderDesc.cuboid(h.x, h.y, h.z).setTranslation(part.boxCenter.x, part.boxCenter.y, part.boxCenter.z).setCollisionGroups(groups(G.PARKED, G.ALL)).setFriction(0.6);
+      this.ctx.physics.tag(this.ctx.physics.world.createCollider(desc, body), { kind: 'staticProp', material: 'metal', data: { parkedPlane: sp.type, part: part.name, airport: true, wreck: true } });
+    }
+    sp.body = body;
+    _v.copy(root.position);
+    _v.y += v.dims.height * 0.2;
+    this.ctx.fx.fuelFire?.({ position: _v, size: Math.max(4, v.dims.span * 0.32), duration: 90, onWater: false });
   }
 
   private updateBoard(): void {
@@ -553,7 +649,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       if (!rt.near) continue;
       for (const sp of rt.statics) {
         const v = sp.visual;
-        if (!v || sp.hidden) continue;
+        if (!v || sp.hidden || sp.destroyed) continue;
         const root = v.root;
         if (Math.abs(root.position.x - cp.x) > 120 || Math.abs(root.position.z - cp.z) > 120) continue;
         const bp = v.boardPoint;
@@ -576,6 +672,19 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     (ps as unknown as { boardCandidate: { type: PlaneTypeId; name: string } | null }).boardCandidate = { type: cand.type, name: cand.visual.name };
   }
 
+  /** Fuel-farm finale on demand: blow the first tank of the nearest loaded airport's farm (D01 runs the chain). */
+  ignite(): string {
+    const dmg = this.ctx.damage;
+    if (!dmg) return 'error: no destruction core (damage feature off)';
+    let best: SiteRt | null = null;
+    for (const rt of this.sites.values()) if (rt.apron && (!best || rt.dist < best.dist)) best = rt;
+    if (!best?.apron) return 'error: no airport loaded near you (airport go nearest hub, then try again)';
+    const at = best.apron.ignitionPoint(_v);
+    if (!at) return `error: ${best.site.name} has nothing left to burn`;
+    dmg.apply({ position: at, radius: 14, impulse: 80, kind: 'explosion', source: 'airports.ignite', legacyEvent: true });
+    return `🔥 ${best.site.name}: the fuel farm is going up — watch the parked planes`;
+  }
+
   /** Board the nearest visible parked plane of a type at a loaded airport (agent). */
   boardNearest(typeIn: string): string {
     const cam = this.focus;
@@ -583,7 +692,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     let bd = Infinity;
     for (const rt of this.sites.values())
       for (const sp of rt.statics) {
-        if (sp.hidden || !sp.visual || (typeIn !== 'any' && sp.type !== typeIn)) continue;
+        if (sp.hidden || sp.destroyed || !sp.visual || (typeIn !== 'any' && sp.type !== typeIn)) continue;
         const d = sp.visual.root.position.distanceTo(cam);
         if (d < bd) {
           bd = d;
@@ -654,7 +763,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     const fx = this.focusAbs.x, fz = this.focusAbs.z;
     return near.map(({ site, d }) => {
       const rt = this.sites.get(site.id);
-      const ready = rt?.near ? rt.statics.filter((s) => !s.hidden).map((s) => s.type) : this.standTypes(site);
+      const ready = rt?.near ? rt.statics.filter((s) => !s.hidden && !s.destroyed).map((s) => s.type) : this.standTypes(site);
       return {
         id: site.id, kind: site.kind, name: site.name, ax: site.ax, az: site.az, elevation: site.elevation, distance: d,
         bearing: (Math.atan2(site.ax - fx, -(site.az - fz)) * 180 / Math.PI + 360) % 360,
@@ -777,7 +886,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     if (site.id !== 'home') {
       let rt = this.sites.get(site.id);
       if (!rt) {
-        rt = { site, model: null, renderer: null, body: null, statics: [], near: false, job: null, jobKind: null, rendered: false, dist: 0 };
+        rt = { site, model: null, renderer: null, body: null, statics: [], apron: null, near: false, job: null, jobKind: null, rendered: false, dist: 0 };
         this.sites.set(site.id, rt);
       }
       try {
@@ -793,7 +902,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     const visualLen = type === 'jumbo' ? 70 : type === 'airliner' ? 40 : 20;
     if (atStand) {
       const rt = this.sites.get(site.id);
-      const sp = rt?.statics.find((s) => s.type === type && !s.hidden);
+      const sp = rt?.statics.find((s) => s.type === type && !s.hidden && !s.destroyed);
       if (sp) {
         return this.boardStatic(sp, false) ? `boarding the ${sp.visual?.name ?? type} on its stand at ${site.name}${note}` : 'error: the plane system is busy';
       }
@@ -803,7 +912,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     const where = `runway ${rw.designator} (${Math.round(rw.length)} m, heading ${Math.round(rw.heading)}°)`;
     // the static copy of this type at that airport steps aside while you fly it
     const rt = this.sites.get(site.id);
-    const sp = rt?.statics.find((s) => s.type === type && !s.hidden) ?? null;
+    const sp = rt?.statics.find((s) => s.type === type && !s.hidden && !s.destroyed) ?? null;
     const ok = this.startAt(type as PlaneTypeId, pose, false, () => {
       if (sp) this.hideStatic(sp);
     });

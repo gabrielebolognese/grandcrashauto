@@ -54,6 +54,8 @@ export interface AirportModel {
   vehicles?: { kind: 'fuelTruck' | 'baggageCart' | 'windsock'; x: number; y: number; z: number; yaw: number }[];
   /** S02 sites: building collider boxes (ABSOLUTE, bottom y). */
   lots?: { x: number; y: number; z: number; w: number; h: number; d: number; yaw: number; glass: boolean }[];
+  /** S02 sites: fuel-farm tanks (ABSOLUTE base centre): instanced, collidable and explosive at runtime. */
+  tanks?: { x: number; y: number; z: number; r: number; h: number }[];
   /** S02 sites: ground colours (grass checker) and the paved-surface tint. */
   ground?: { a: number; b: number };
 }

@@ -377,6 +377,39 @@ function clearOfHighways(x: number, z: number, yaw: number, hl: number, hw: numb
   return true;
 }
 
+// ─────────────────────────────── external sources (O02 islands, B16 branches) ───────────────────────────────
+/**
+ * Another lane's PURE site source: push AirportSite records (kind 'island' | 'branch' | any) whose pad centre lies in the
+ * ABSOLUTE rectangle. Register at module load of a worker-safe gen file (so workers and the main thread agree). Use ids
+ * like 'isl.<id>' / 'br.<id>', blend 0 (the source shapes its own ground) and SITE_SIZE[kind] for hl / hw.
+ */
+export type AirportSource = (minX: number, minZ: number, maxX: number, maxZ: number, out: AirportSite[]) => void;
+const sources: AirportSource[] = [];
+const externalById = new Map<string, AirportSite>();
+
+export function registerAirportSource(fn: AirportSource): void {
+  sources.push(fn);
+  nearKey = NaN;
+}
+
+/** Sites from the registered sources only, in the rectangle. */
+export function externalSitesInRect(minX: number, minZ: number, maxX: number, maxZ: number, out: AirportSite[] = []): AirportSite[] {
+  for (const fn of sources) {
+    const n0 = out.length;
+    try {
+      fn(minX, minZ, maxX, maxZ, out);
+    } catch {
+      out.length = n0;
+      continue;
+    }
+    for (let k = n0; k < out.length; k++) {
+      externalById.set(out[k].id, out[k]);
+      if (externalById.size > 2000) externalById.delete(externalById.keys().next().value!);
+    }
+  }
+  return out;
+}
+
 // ─────────────────────────────── queries ───────────────────────────────
 /** Every site whose pad centre lies in cells overlapping the rectangle (+ the home airport when it overlaps). */
 export function airportSitesInRect(minX: number, minZ: number, maxX: number, maxZ: number, out: AirportSite[] = []): AirportSite[] {
@@ -388,6 +421,7 @@ export function airportSitesInRect(minX: number, minZ: number, maxX: number, max
       const s = airportSiteAtCell(i, j);
       if (s) out.push(s);
     }
+  if (sources.length) externalSitesInRect(minX, minZ, maxX, maxZ, out);
   return out;
 }
 
@@ -408,6 +442,8 @@ export function airportsNear(ax: number, az: number, r: number): AirportNear[] {
 /** The site with this id ('home' or a cell key "i_j"), or null. */
 export function airportSiteById(id: string): AirportSite | null {
   if (id === 'home') return HOME_SITE;
+  const ext = externalById.get(id);
+  if (ext) return ext;
   const m = /^(-?\d+)_(-?\d+)$/.exec(id);
   if (!m) return null;
   return airportSiteAtCell(Number(m[1]), Number(m[2]));
