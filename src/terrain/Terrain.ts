@@ -513,6 +513,13 @@ export class Terrain implements ITerrain {
     return this.scatter.charTrees(center, radius, off.x, off.z);
   }
 
+  /** B03 · fire fuel: standing unburnt trees / foliage within radius of a LOCAL point (see api.ts). */
+  fuelNear(center: THREE.Vector3, radius: number, max = 64): number {
+    if (!this.ready || this.suspended) return 0;
+    const off = this.ctx.origin.offset;
+    return this.scatter.fuelNear(center, radius, off.x, off.z, max);
+  }
+
   /** W03-b · scatter collider counters (the `scatter` command, gca.json). */
   scatterInfo(): { colliders: number; built: number; removed: number; broken: number; wobbles: number; radius: number; hits: number; brokenThings: number } | null {
     if (!this.ready) return null;

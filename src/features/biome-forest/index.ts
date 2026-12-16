@@ -18,6 +18,7 @@ import { installForestSites as installSampler } from '../../terrain/gen/forestSi
 import { LOOKOUT } from '../../terrain/models/builders/lookout';
 import { Camps } from './camps';
 import { CFG } from './config';
+import { ForestFire } from './fire';
 import { Logs } from './logs';
 import { Lookouts } from './lookouts';
 
@@ -33,6 +34,7 @@ class Forest implements FeatureSystem {
   readonly logs: Logs;
   readonly camps: Camps;
   readonly lookouts: Lookouts;
+  readonly fire: ForestFire;
   private offs: (() => void)[] = [];
   private built = false;
   private activeT = 0;
@@ -49,21 +51,25 @@ class Forest implements FeatureSystem {
     this.logs = new Logs(ctx, this.mat);
     this.camps = new Camps(ctx, this.mat, this.logs);
     this.lookouts = new Lookouts(ctx, this.mat);
+    this.fire = new ForestFire(ctx, this.lookouts);
   }
 
   init(): void {
     installSampler();
     this.logs.build();
     this.lookouts.build();
+    this.fire.build(); // TODO(D05): stands in as ctx.fire while D05 is missing
     this.built = true;
     const ev = this.ctx.events;
     this.offs.push(
       ev.on('originShift', ({ delta }) => {
         this.logs.originShift(delta.x, delta.z);
         this.lookouts.originShift();
+        this.fire.originShift(delta.x, delta.z);
       }),
       ev.on('damage.restored', (e) => {
         if (e.near) return; // a partial restore (one chain site) is not ours
+        this.fire.clear();
         this.logs.clear();
         this.camps.restore();
         this.lookouts.restore();
@@ -73,6 +79,8 @@ class Forest implements FeatureSystem {
 
   warmup(): void {
     warmMaterials(this.ctx, [{ material: this.mat, instanced: 'color', shadow: true }, { material: this.mat, instanced: true, shadow: true }, { material: this.mat, shadow: true }]);
+    const fl = this.fire.warmEntry();
+    if (fl) warmMaterials(this.ctx, [{ material: fl.material, geometry: fl.geometry }]);
   }
 
   postStep(): void {
@@ -99,6 +107,7 @@ class Forest implements FeatureSystem {
     this.lookouts.update(dt, cam, focus, this.active);
     this.camps.flush();
     this.logs.update(dt, alpha);
+    this.fire.update(dt);
     if (this.pendingTimber) {
       const P = this.pendingTimber;
       P.t -= dt;
@@ -135,6 +144,7 @@ class Forest implements FeatureSystem {
   dispose(): void {
     for (const f of this.offs) f();
     this.offs.length = 0;
+    this.fire.dispose();
     this.camps.dispose();
     this.lookouts.dispose();
     this.logs.dispose();
@@ -240,9 +250,17 @@ registerAgentCommand(
 
 registerAgentCommand(
   'forest',
-  (_args, _raw, ctx) => {
+  (args, _raw, ctx) => {
     const S = sys;
     if (!S) return 'error: the forest module is not running';
+    if (args[0] === 'fire' || args[0] === 'burn') {
+      const cam = ctx.engine.camera;
+      cam.getWorldDirection(_p);
+      const f = S.here();
+      const width = Math.max(20, Math.min(400, parseFloat(args[1] ?? '') || 160));
+      const n = S.fire.front(f.x, f.y, f.z, _p.x, _p.z, 90, width);
+      return n ? `🔥 a fire front ${Math.round(width)} m wide, 90 m in front of you: ${n} seeds, spreading downwind through the trees (crown flames, embers after dusk, the smoke column)` : 'error: the fire is already at its size limit (CONFIG.features.forest.fire.max)';
+    }
     const w = ctx.terrain?.biomeWeightNear?.('forest', 3000) ?? 0;
     const p = playerAbs(ctx);
     const camp = S.camps.sitesNear(p.x, p.z, 9000)[0];
@@ -253,10 +271,11 @@ registerAgentCommand(
       `🌲 forest weight around you ${w.toFixed(2)}${w > 0 ? '' : ' (biome go forest)'}`,
       `nearest logging camp ${camp ? `${km(len2(camp.x - p.x, camp.z - p.z))} ${compass(camp.x - p.x, camp.z - p.z)}` : 'none within 9 km'} · nearest lookout ${look ? `${km(len2(look.x - p.x, look.z - p.z))} ${compass(look.x - p.x, look.z - p.z)}` : 'none within 6 km'}`,
       `camps built ${C.camps} · logs released ${C.released} · rolling ${L.live} · lying ${L.frozen} · slides ${S.camps.stats.slides} · lookouts drawn ${S.lookouts.stats.drawn}, down ${S.lookouts.stats.down}`,
-      'commands: timber [now|list] · lookouts [go|fell] · biome go forest',
+      `fire: ${S.fire.stats.active} seeds burning · ${S.fire.stats.ignited} ignited · ${S.fire.stats.spread} spread · ${S.fire.stats.burntCells} burnt cells`,
+      'commands: timber [now|list] · lookouts [go|fell] · forest fire [width] · biome go forest',
     ].join('\n');
   },
-  'forest · the B03 status: forest weight around you, the nearest logging camp and lookout, logs released / rolling / lying, lookouts down, and the forest commands',
+  'forest [fire [width]] · the B03 status: forest weight around you, the nearest logging camp and lookout, logs released / rolling / lying, lookouts down, fire seeds burning / ignited / spread · forest fire [width] = a fire front (default 160 m wide) 90 m in front of you that spreads downwind through the trees for minutes (crown flames, ground fires with their light, embers after dusk, a smoke column; lookouts it reaches collapse)',
   { feature: NAME },
 );
 
@@ -268,6 +287,9 @@ registerAgentState(NAME, () => ({
   slides: sys?.camps.stats.slides ?? 0,
   lookouts: sys?.lookouts.stats.drawn ?? 0,
   lookoutsDown: sys?.lookouts.stats.down ?? 0,
+  fires: sys?.fire.stats.active ?? 0,
+  fireIgnited: sys?.fire.stats.ignited ?? 0,
+  fireSpread: sys?.fire.stats.spread ?? 0,
 }));
 
 // ─────────────────────────────── Teleport → places ───────────────────────────────

@@ -3,7 +3,7 @@ import { CONFIG } from '../../config';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext, IEnvironment, WeatherKind, WeatherState } from '../../game/contracts';
 import { applyWeather, makePalette, samplePalette, type Palette } from './atmosphere';
-import { AmbientParticles } from './AmbientParticles';
+import { AmbientParticles, type ParticleWant } from './AmbientParticles';
 import { DEFAULT_WEATHER } from '../../terrain/biomes/define';
 import { biomeIndexOf, BIOMES } from '../../terrain/biomes/registry';
 import type { BiomeDef, BiomeSky } from '../../terrain/biomes/types';
@@ -113,6 +113,9 @@ export class Environment implements IEnvironment {
   private bTmp2 = new THREE.Color();
   private bDef: BiomeDef | null = null;
   private bWeight = 0;
+  /** B03: an ambient-particle override (the crown fire's embers) and its weight 0..1; null = the camera biome's. */
+  private pOverride: ParticleWant | null = null;
+  private pOverrideW = 0;
   /** W03: the camera biome's sky data (W07's SkyOverride resolves every biome's sky itself; kept for readers). */
   biomeSky: BiomeSky | null = null;
   // O01 · the active water body (the ocean grid's level + mask), rain bursts, hot-spot steam
@@ -160,6 +163,24 @@ export class Environment implements IEnvironment {
         if (m > 1e-4) this.extColor.multiplyScalar(1 / m);
       } else this.extColor.copy(Environment.FLASH_TINT);
     }
+  }
+
+  /**
+   * B03 · the ambient particles show `want` (embers over a forest fire at night…) at `weight` 0..1 instead of the camera
+   * biome's; null (or weight ≤ 0) hands them back. The cloud fades one kind out and the next in (≈ 1 s).
+   */
+  setParticleOverride(want: { kind: string; density: number; color?: number; nightOnly?: boolean } | null, weight = 1): void {
+    const ok = want && weight > 0.001 && (AmbientParticles.kinds() as readonly string[]).includes(want.kind);
+    if (!ok) {
+      this.pOverride = null;
+      this.pOverrideW = 0;
+      return;
+    }
+    const cur = this.pOverride;
+    if (!cur || cur.kind !== want.kind || cur.color !== want.color || cur.density !== want.density || cur.nightOnly !== want.nightOnly) {
+      this.pOverride = { kind: want.kind as ParticleWant['kind'], density: want.density, color: want.color, nightOnly: want.nightOnly };
+    }
+    this.pOverrideW = Math.min(1, weight);
   }
 
   // ── W07 · sky overrides API ──
@@ -497,7 +518,8 @@ export class Environment implements IEnvironment {
     this.updatePrecip(realDt);
     this.updateLightning(realDt);
     // W03: the camera biome's ambient particles (pollen, ash, sprinkles, fireflies…)
-    this.particles?.update(cam, realDt, this.bDef?.particles ?? null, this.bWeight, this.nightFactor);
+    if (this.pOverride) this.particles?.update(cam, realDt, this.pOverride, this.pOverrideW, this.nightFactor);
+    else this.particles?.update(cam, realDt, this.bDef?.particles ?? null, this.bWeight, this.nightFactor);
     // Height above the ground/sea (not sea level): mountain roads must not act like flying (trackCamera measured it).
     this.updateVisibility(this.agl, camH);
     if (this.g07) this.flatFrame(); // T2 hook (G07)

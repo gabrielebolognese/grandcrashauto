@@ -12,4 +12,18 @@ export const CFG = defineFeatureConfig('forest', {
   logs: { max: 60, lowMax: 24, mass: 2600, friction: 0.55, restitution: 0.12, kick: 7, spread: 0.65, freezeS: 22, frozenMax: 240, crushEvery: 0.25 },
   /** Cabin chimney smoke: the nearest cabins within `radius` m puff every `every` s. */
   chimneys: { radius: 420, max: 3, every: 1.4 },
+  /** The crown fire (TODO(D05) stand-in): seeds by quality, merge distance (m), seed life (s), spread interval (s),
+   *  spreads per seed, spread distance (m), chance a burnt tree comes down per check, ground fires by quality
+   *  (fx.fuelFire emitters + their pooled lights), within `visualR` m of the camera. */
+  fire: {
+    max: { low: 20, medium: 36, high: 48 },
+    merge: 14,
+    lifeS: [38, 70],
+    spreadS: [2.6, 4.2],
+    spreads: 3,
+    spreadDist: [11, 19],
+    fellChance: 0.4,
+    ground: { low: 5, medium: 10, high: 16 },
+    visualR: 1500,
+  },
 });

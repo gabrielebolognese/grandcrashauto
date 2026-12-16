@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 327 · 2026-12-16
+Endpoint version: 328 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -659,6 +659,12 @@ and engines touch and sets the fast hits alight (burning lane).
 - **Fire lookout towers** (30 m, 1 per 2.5 km on the hilltops, seen 4.5 km away): rockets, planes and rams bring them
   down: the legs buckle at 11 m, the top (cabin + roof) swings over and smashes into the slope (felling trees under
   it, crushing what is there), slow-mo close by.
+- **Wildfire** (stand-in for D05 until it lands; it serves every ignition in the world: trees a plane clips faster
+  than 55 m/s, blasts, burning wrecks): fire seeds char the crowns black for good, bring burnt trees down in flames and
+  **spread downwind through the trees for minutes** (10–19 m jumps onto unburnt fuel; rain slows it). Crown flames
+  lick out of the canopy 4–18 m up, ground fires light the trees from below at night (pooled fire lights), a smoke
+  column stands over the fire, **embers stream around you after dusk** within 1.5 km, and **lookout towers the fire
+  reaches char and collapse**. The jumbo burning lane: `fly jumbo agl 25 speed 95` low over the trees, `dive`.
 
 No new keys: Tab → Teleport → Biomes → Temperate forest, or Places → Fire lookout / Logging camp (pad GOD → Teleport,
 phone ☰ GOD → Teleport). Destruction persists through R; Tab → World → Restore destruction refills the piles, rebuilds
@@ -673,9 +679,10 @@ the sheds, cranes and towers, and clears the fallen logs.
 | `lookouts` (alias `lookout`) | `🗼 4 fire lookouts within 9 km (nearest first): 1. 1.2 km N · 412 m hilltop · at -3010 -8420 …` |
 | `lookouts go [n]` | a view of tower n from 70 m |
 | `lookouts fell [n]` | tower n buckles and topples away from you |
-| `forest` | forest weight around you, nearest camp / lookout, logs released / rolling / lying, towers down |
+| `forest fire [width]` (alias `forest burn`) | `🔥 a fire front 160 m wide, 90 m in front of you: 12 seeds, spreading downwind through the trees …` |
+| `forest` | forest weight around you, nearest camp / lookout, logs released / rolling / lying, towers down, fire seeds burning / ignited / spread |
 
-`gca.json().features.forest` = `{ camps, released, logsLive, logsFrozen, slides, lookouts, lookoutsDown }`;
+`gca.json().features.forest` = `{ camps, released, logsLive, logsFrozen, slides, lookouts, lookoutsDown, fires, fireIgnited, fireSpread }`;
 `gca.json().features.world.biome` reads `'forest'` there.
 
 Filmable scenes:
@@ -683,6 +690,7 @@ Filmable scenes:
 - **Timber slide**: `day; biome go forest car; timber; cam director; wait 12` (you stand at the foot of the skidway: the logs come at you).
 - **Lookout down**: `day; biome go forest; lookouts go; wait 2; lookouts fell; wait 6`.
 - **Burning lane**: `time 20:30; weather clear; biome go forest agl 60; fly jumbo agl 25 speed 95 heading 330; wait 4; dive; wait 20`.
+- **Crown fire at night**: `time 21:30; weather clear; biome go forest; lookouts go; forest fire 220; cam director; wait 40` (the fire runs at the tower: it chars, buckles and falls against the glow).
 
 ### B16 · Titan trees
 
@@ -4499,6 +4507,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v328 · 2026-12-16:** Fires now spread through the trees for minutes: crown flames lick out of the canopy, ground fires light the forest from below at night, embers swirl around you after dusk, a smoke column rises, and lookout towers the fire reaches burn and collapse. Skim the forest in a jumbo (fly jumbo agl 25 speed 95, then dive) or type forest fire at night.
 
 - **v327 · 2026-12-16:** Notes only: how Kestrel's ship lifting is wired and what to tune.
 

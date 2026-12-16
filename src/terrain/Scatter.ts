@@ -1044,6 +1044,41 @@ export class ScatterRenderer {
     return n;
   }
 
+  /**
+   * B03 · fire fuel: standing, unburnt trees and foliage (pine, round, palm, bush, foliage biome models) within `radius`
+   * of a LOCAL point (horizontal), counted up to `max`. Loaded chunks only (a fire spreads where the scatter exists).
+   */
+  fuelNear(center: THREE.Vector3, radius: number, offX: number, offZ: number, max = 64): number {
+    if (!(radius > 0)) return 0;
+    const ax = center.x + offX, az = center.z + offZ;
+    const r2 = radius * radius;
+    const c0 = Math.floor((ax - radius) / CH), c1 = Math.floor((ax + radius) / CH);
+    const r0 = Math.floor((az - radius) / CH), r1 = Math.floor((az + radius) / CH);
+    let n = 0;
+    for (let cz = r0; cz <= r1; cz++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const D = this.chunks.get(ck(cx, cz))?.data;
+        if (!D) continue;
+        const M2 = D.mats;
+        for (let t = 0; t < D.counts.length; t++) {
+          const cnt: number = D.counts[t];
+          if (!cnt || !charrable(t)) continue;
+          const off: number = D.offsets[t];
+          for (let i = 0; i < cnt; i++) {
+            const o = (off + i) * ST_MAT;
+            if (M2[o] === 0 && M2[o + 5] === 0 && M2[o + 10] === 0) continue; // gone
+            const dx = cx * CH + M2[o + 12] - ax, dz = cz * CH + M2[o + 14] - az;
+            if (dx * dx + dz * dz > r2) continue;
+            const ci = (off + i) * ST_COL;
+            if (Math.abs(D.cols[ci] - CHAR_R) < 2e-3 && Math.abs(D.cols[ci + 1] - CHAR_G) < 2e-3) continue; // burnt
+            if (++n >= max) return n;
+          }
+        }
+      }
+    }
+    return n;
+  }
+
   /** A bouncy thing hit softly squashes and stretches for `scatter.colliders.wobble` s (strength 0..0.35). */
   wobbleInstance(cx: number, cz: number, t: number, i: number, strength: number): void {
     const c = this.chunks.get(ck(cx, cz));

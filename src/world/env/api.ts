@@ -53,6 +53,11 @@ declare module '../../game/contracts' {
     hasSkyPreset?(id: string): boolean;
     /** W07: the sky you see: dominant preset (≥ 0.5), live weights per preset, their sum. */
     readonly sky?: SkyStateView;
+    /**
+     * B03: the ambient particle cloud shows `want` (kind = a W03 ParticleKind: 'embers', 'ash', 'snow'…) at `weight`
+     * 0..1 instead of the camera biome's; null hands it back. Call every frame or on changes (it keeps the last one).
+     */
+    setParticleOverride?(want: { kind: string; density: number; color?: number; nightOnly?: boolean } | null, weight?: number): void;
   }
 }
 

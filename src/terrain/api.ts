@@ -98,6 +98,11 @@ declare module '../game/contracts' {
      */
     charTrees?(center: THREE.Vector3, radius: number): number;
     /**
+     * B03 · fire fuel: how many standing, unburnt trees / foliage things (pine, round, palm, bush, foliage biome models)
+     * stand within `radius` m of a LOCAL point (horizontal), counted up to `max` (default 64). Loaded scatter only.
+     */
+    fuelNear?(center: THREE.Vector3, radius: number, max?: number): number;
+    /**
      * O01: water at a LOCAL point: still level (m, incl. E04 drawdown dips; NaN when dry), depth over the live ground,
      * kind ('sea' | 'lake' | 'river' | 'none'), surface current flowX/flowZ (m/s, rivers 2–6 downstream), bodyId
      * ('sea' | 'lake.<key>' | 'river' | ''). Fills `out` (default: a shared object, copy what you keep). ~1–6 µs.
