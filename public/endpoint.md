@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 348 · 2026-12-16
+Endpoint version: 349 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4771,6 +4771,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v349 · 2026-12-16:** Small boats now back up at a realistic ~20 % of top speed and the ship helm runs allocation-free; 'ship test stop' prints the crash-stop table for every ship.
 
 - **v348 · 2026-12-16:** Tornado vs the farm, UFO over Lake City, Kaiju at sunset and Volcano dive are scripted and pop into Tab → Chaos → Try this! (NEW badge + a toast) the day their features land; the stadium meteor and both dogfight cards upgrade themselves to S06's stadium and P08's AI fighters. Presets now hold the hour and weather without touching your own time/weather settings (preset list shows what is ready).
 

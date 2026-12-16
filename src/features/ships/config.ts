@@ -162,6 +162,8 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   thrusterMaxV: 3,
   /** astern-going thrust share of ahead (astern top speed ≈ √ of it) */
   asternShare: 0.36,
+  /** throttle boats (speedboat, jet ski): astern top ≈ √0.04 = 20 % */
+  asternShareSmall: 0.04,
   /** planing hulls bank into turns up to this (deg), small boats */
   leanDeg: 28,
   /** telegraph: held W/S repeats a step every (s) */

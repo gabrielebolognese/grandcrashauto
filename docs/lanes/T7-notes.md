@@ -398,7 +398,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     Director `cam` → T7 hook in DirectorFeature.cmdCam → `ships.camView`. Agent text view SHIP line = T7 hook in
     Agent.ts → `ships.helmLine`. `rudder` command overridden (planes: `hold yaw`).
   - shipImpact: ShipRail.impactEvents (contact force events) → core 'contact' → per-frame strongest → event + D01 +
-    holes above 40 MJ.
+    holes above 40 MJ; your ship: `player.impact` = shake + steel groan synth + slow-mo beat > `ramSlowMJ` 150 MJ.
+  - AI (slice B, `Ships.manageAI` 4 Hz): while you drive, real traffic ships within max(aiReach 1.5 km, 2.5 (L1+L2))
+    go `driver 'auto'` (cap `aiCap` 2/4/6, phones 2): `aiSteer` = pure pursuit on their loop (local ±150 m search of
+    r.s, carrot max(1.2 L, 25 s)), speedHold = vCruise·slow, anchored ones drop their anchor; give way = your ship within
+    3 L ahead → 5 short blasts + 0.6 rad to starboard at half speed for 15 s. A kinematic rail ship shoved hard by a free
+    hull converts on the spot (`aiHitT` 20 s keeps it over the cap). Out of reach: healthy → toRail + 'rejoin' its lane;
+    hurt → kind 'wreck' (manageFree).
+  - `Wakes.ts` (slice C): ribbon wakes, ring buffers of ABSOLUTE stern points (48/32/24 by quality, 8/6/4 ships, yours
+    first), one mesh (noOriginShift, positions rebuilt per frame from absolute), Kelvin half-width B/2 + tan 19.47°·s,
+    wave height per point within 1.6 km, bow sheet quad per ship. SH01's straight V (Far.ts) skips ribboned ships.
+  - Touches: beach heel torque (`beachHeelDeg` 10, toward the drift / a random side), funnel attachTrail per funnel (≤ 2,
+    setIntensity by engine load), anchor chain = one warmed THREE.Line (12 points), horn answers (the 2 nearest ships, 1–4 s
+    later), the engine revs free when the prop is out of the water, small boats reverse at ≈ 20 % (`asternShareSmall`).
+  - Decisions: speedboat / jet ski turns are capped at latG 1.3 / 1.6 g (the table's Ø 45 / 12 m would be 5 g at full
+    speed); OVERDRIVE = thrust × 4 with a wave-making resistance rise past vTop (odK) so the top is × 1.25; the telegraph
+    FLANK is n 1.1 (≈ 102.5 % speed); `ship <type>` now DRIVES (SH01 spawn stays `ship spawn <type>`); `cam` views at a
+    helm go through the director hook; no sh02.mjs scenario (user rule: build, don't test).
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
@@ -461,6 +477,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- SH02 open (never seen in a browser: build-don't-test): tune CONFIG.features.ships SH02 knobs if driving feels off —
+  types.<id>.drive (a / stop / spool / slew / planing / planeFrom / latG), yawT (yaw lag), wash, latLin / latQuad,
+  leanDeg, beachHeelDeg, anchor*, aiReach / aiCap. `ship test stop` prints model vs table (+ `run` measures in game).
+  SH03 should replace ShipPlayer.explode (TODO(SH03)), use r4 (SINK) on the phone, and hole / crumple on shipImpact
+  (energy is in the event). Hero boarding (T8 H06): `ctx.ships.boardFrom('hero')` (asked T8). Exit on foot onto a moving
+  deck needs walker support (we exit to the car on the shore road). Ferry ramp: a car within 30 m of a ferry boards it
+  (no drive-up ramp physics).
 - ASK-T8 ship hooks open (never seen in a browser): tune CONFIG.features.ships free-ship numbers (groundSink /
   groundZeta for landings, drag*, zeta*, sinkSpeed / openFace for the sinking pace, splitKick / splitSag, ramThrust /
   ramPushS for how far a beaching ship ploughs). SH02 must replace the rail AI with these dynamics (rudder, telegraph,

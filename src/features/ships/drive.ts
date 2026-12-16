@@ -208,7 +208,7 @@ function testStop(args: string[]): string {
     if (!d) continue;
     const vTop = SHIP_SPECS[t].topSpeed / 3.6;
     const a0 = (Math.atanh(0.9) * vTop) / Math.max(0.5, d.a);
-    const aRev = a0 * SHIPS_CFG.asternShare;
+    const aRev = a0 * (d.small ? SHIPS_CFG.asternShareSmall : SHIPS_CFG.asternShare);
     const aA = solveAstern(vTop, a0, d.spool, d.stop, aRev, odK);
     const sim = stopDistance(vTop, a0, d.spool, aA, aRev, odK);
     lines.push(`  ${t}: ${d.stop} m · ${Math.round(sim)} m (${sim >= d.stop ? '+' : ''}${Math.round(((sim - d.stop) / d.stop) * 100)} %) · ${aA.toFixed(aA < 1 ? 3 : 1)} m/s² · 0→90 % in ${d.a} s`);

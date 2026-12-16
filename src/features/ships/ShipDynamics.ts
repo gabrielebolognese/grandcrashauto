@@ -160,7 +160,8 @@ export class ShipDynamics implements FloatDrive {
     this.vTop = spec.topSpeed / 3.6;
     this.a0 = (ATANH09 * this.vTop) / Math.max(0.5, d.a);
     this.odK = overdriveK();
-    this.aRev = this.a0 * clamp(SHIPS_CFG.asternShare, 0.05, 1);
+    // astern-going thrust: big ships ≈ 60 % top speed astern, throttle boats back slowly (≈ 20 %)
+    this.aRev = this.a0 * clamp(d.small ? SHIPS_CFG.asternShareSmall : SHIPS_CFG.asternShare, 0.01, 1);
     this.aA = solveAstern(this.vTop, this.a0, d.spool, Math.max(1, d.stop), this.aRev, this.odK);
     this.Np = 1 / (Math.max(0.2, SHIPS_CFG.yawT) * spec.L);
     this.Kp = this.Np / Math.max(1, spec.turnDia / 2);

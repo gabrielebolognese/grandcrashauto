@@ -3,7 +3,7 @@ import type { GameContext, TrailHandle } from '../../game/contracts';
 import type { Handoff, Playable } from '../../game/registry';
 import type { WeaponHost } from '../weapons/types';
 import { KN, SHIP_SPECS, SHIPS_CFG } from './config';
-import { SHIP_CAMS, SHIP_CAM_NAMES, ShipCam, type ShipCamMode } from './ShipCam';
+import { SHIP_CAMS, SHIP_CAM_NAMES, ShipCam, type ShipCamMode, type ShipCamTarget } from './ShipCam';
 import { ShipAutopilot } from './ShipAutopilot';
 import { TEL_STOP, TELEGRAPH_NAMES } from './ShipController';
 import { DMAX } from './ShipDynamics';
@@ -29,6 +29,8 @@ const _w = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+/** '🚤 Rip Tide 38' per type (BOARD prompt / HUD: built once, no per-frame strings) */
+const LABEL = Object.fromEntries(SHIP_TYPES.map((t) => [t, `${SHIP_SPECS[t].icon} ${SHIP_SPECS[t].name}`])) as Record<ShipTypeId, string>;
 /** compass heading (deg, 0 = north) of a yaw (rad, 0 = +Z) */
 const yawToHeading = (yaw: number) => (((180 - (yaw * 180) / Math.PI) % 360) + 360) % 360;
 
@@ -269,7 +271,7 @@ export class ShipPlayer {
       ps.shipBoard = {
         near: (car) => {
           const c = this.candidate(car);
-          return c ? `${SHIP_SPECS[c.rec.type].icon} ${SHIP_SPECS[c.rec.type].name}` : null;
+          return c ? LABEL[c.rec.type] : null;
         },
         board: () => this.boardFrom('car'),
       };
@@ -505,8 +507,14 @@ export class ShipPlayer {
         best = r;
       }
     }
-    return best ? { rec: best, dist: bd } : null;
+    if (!best) return null;
+    const out = this.cand;
+    out.rec = best;
+    out.dist = bd;
+    return out;
   }
+  /** candidate()'s reused result (copy what you keep) */
+  private readonly cand: { rec: ShipRec; dist: number } = { rec: null as unknown as ShipRec, dist: 0 };
 
   private footCandidate(): ShipRec | null {
     const ctx = this.ctx;
@@ -956,7 +964,7 @@ export class ShipPlayer {
     // ── HUD ──
     const H = this.hudState;
     const spec = SHIP_SPECS[r.type];
-    H.name = `${spec.icon} ${spec.name}`;
+    H.name = LABEL[r.type];
     H.small = wheel.small;
     H.tel = wheel.tel;
     H.n = dyn.n;
@@ -978,6 +986,9 @@ export class ShipPlayer {
     this.hud.update(dt, H);
   }
 
+  /** the camera's reused target */
+  private readonly camT: ShipCamTarget = { root: new THREE.Object3D(), spec: SHIP_SPECS.speedboat, tpl: null as unknown as ShipCamTarget['tpl'], vel: new THREE.Vector3(), level: 0, speedN: 0, overdrive: false };
+
   /** postCamera: the ship camera (after the rig wrote the parked car's view). */
   camera(realDt: number): void {
     const r = this.rec;
@@ -985,15 +996,15 @@ export class ShipPlayer {
     if (!r || !rail || this.ctx.game.mode !== 'ship') return;
     const spec = SHIP_SPECS[r.type];
     const dyn = r.dyn;
-    this.cam.update(realDt, {
-      root: rail.visual.root,
-      spec,
-      tpl: rail.tpl,
-      vel: rail.vel,
-      level: r.level,
-      speedN: dyn ? Math.abs(dyn.vl) / dyn.vTop : r.v / (spec.topSpeed / 3.6),
-      overdrive: !!dyn?.overdrive,
-    });
+    const T = this.camT;
+    T.root = rail.visual.root;
+    T.spec = spec;
+    T.tpl = rail.tpl;
+    T.vel = rail.vel;
+    T.level = r.level;
+    T.speedN = dyn ? Math.abs(dyn.vl) / dyn.vTop : r.v / (spec.topSpeed / 3.6);
+    T.overdrive = !!dyn?.overdrive;
+    this.cam.update(realDt, T);
   }
 
   private spray(r: ShipRec): void {
