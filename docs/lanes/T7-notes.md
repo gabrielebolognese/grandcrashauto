@@ -309,6 +309,43 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     god Weapons → Explosives; spawnables `explosives.barrel|barrelStack|barrelPyramid|mine|c4`; Codex X04; fragment
     `public/endpoint/features/X04.md`. carReset (R, car teleports) clears charges + barrels (spec); Become keeps them.
 
+- **SH01 ship fleet** `src/features/ships/` (feature `ships`, slot postVehicle) → `ctx.ships` / `ctx.features.ships`
+  (IShips in `types.ts`: list / get / spawn / despawn / clearSpawned / nearest / traffic; events `ships.spawned`,
+  `ships.horn`, `ships.hit` (D01 → SH03); ShipVisual / ShipPartInfo / HullTable for SH02–SH05).
+  - Models `models/`: `kit.ts` (ShipKit: hull loft = stations, superellipse bilge + flare + boot-top bands, bulb,
+    transom, bulwark, split into named hull parts; prisms with window coords (aWin s/t), tiers, plates, glows, cargo
+    slots, pivots, LOD-2 colliders), `design.ts` (palette, deckPlan, lifeboat, mast, radar), `designs/*.ts` (9 ships),
+    `template.ts` (3 LODs merged per type in ROOT space = centre of mass, parts in order → contiguous index ranges per
+    part (`ranges`) for SH03 pieces; joints, hull table, instanced cargo / vehicles), `visual.ts` (ShipVisualImpl: 3 LOD
+    meshes, per-ship material uniforms: part hide / soot / surfaces radar spin, ferry visor + ramp), `material.ts` (ONE
+    ship program, procedural windows by style, night lit share, W04 far squash + aerial haze like the ocean; nav-light
+    glow shader with squash; wake shader), `ShipFactory.ts` (templates prebuilt one per ctx.tasks slice at init).
+  - Measured (node bundle of template.ts, `.smoke/t7tpl/`): L / B / T on spec (yacht L +2.6 % = swim platform), waterline
+    exact; LOD tris liner 7.7k / container 3.9k + 1,805 boxes (10 tris) / LOD2 ≤ 1.8k; build 26–78 ms per type.
+  - Traffic `ShipTraffic.ts`: O01 `shippingInRect` lanes gathered one 8 km cell per task slice (`LaneGatherer`), each lane
+    → a stadium LOOP (out on the lane, half turn, return leg 2R to the deep side; port-to-port), ONE type per lane
+    (open: container / tanker / liner; coastal: ferry / trawler / yacht / speedboat), 1–2 ships (dense ×2) at fixed
+    phases sharing the lane speed (never meet); anchorages (O01 `carrier`) → anchored Bastion; superyacht anchored off
+    the Lake City marina (`superyachtAnchorage`). Records are ABSOLUTE; `clock` = game seconds since start (t = 0
+    positions are a pure function of the seed).
+  - Tiers (`Ships.ts` manage 4 Hz): near (rail) inside 900 + 4L (phone 600 + 3L), caps traffic 2/4/6 by quality,
+    spawned 12 (phone 6); far = `Far.ts` one InstancedMesh per type from the LOD2 geometry (noOriginShift, rebuilt per
+    frame + on originShift) + ONE wake InstancedMesh for every moving ship. Rail = `ShipRail.ts`: kinematic body, convex
+    hull per hull section + cuboids, groups(G.WORLD) like B01's ferry (no G.SHIP exists), tag kind 'misc' material
+    'metal' data {ship, part}; wave heave/pitch/roll from env.waveHeightAt at bow/stern/sides eased with τ = 0.11 √L
+    (starts from 0: no pop on promotion), natural roll, planing trim, turn heel; D01 destructible (hp ∞, parts = part
+    boxes) → `ships.hit`.
+  - Rules: crossing lanes → the ship reaching the crossing later (+ its lane-mates) slows to 30 % + one long blast; big
+    ships (L ≥ 150) give two long blasts when you cross their bow < 300 m; spawned straight-sailing ships stop before
+    shallow water (1 long blast). Horns = synth on ctx.audio.ac delayed by distance / 343 (`Life.ts`), gulls over near
+    trawlers (one InstancedMesh, scatter on horn / explosion), yacht pool party = `npcs.createAvatarGroup` (dance /
+    cheer / clap / wave) while a yacht is at LOD 0. Speedboats / jet skis: `fx.spraySheet` rooster tail at 30 Hz.
+  - Registries: spawnables `ship.<type>` (front: L/2 + beam + 20 m ahead, broadside; spiral water search 50 m grid to
+    3 km, toast "No water here…"), places (Superyacht anchorage, Container / Tanker lane, Ferry crossing, Liner route,
+    Carrier at anchor: beside the nearest such ship), map markers `ships.traffic` + map action `ships.look` (Watch it),
+    god World → Ships (traffic choice, lineup, clear), commands `ships` / `ship` (alias boat), agent state `ships`,
+    Codex SH01, fragment `public/endpoint/features/SH01.md`.
+
 ## Gotchas
 - **Rapier 0.21 handles are bit-cast doubles** (index | generation << 32 as f64: 5e-324…): NEVER store them in an
   Int32Array / Uint32Array (truncates to 0 → `getRigidBody(0)` = some other body). X01's Projectiles `col` /
@@ -364,6 +401,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- SH01 open (never seen in a browser: the one smoke run hit main's "screenshot 01-start: renderer too slow" failure,
+  same as T1's health277 at 13:39 — no page / shader errors): tune hull curves / colours / window styles if they look
+  off (designs/*.ts, material.ts WIN_STYLES); wake length / foam (Far.ts wakeAt, WAKE_FRAG); LOD distances
+  (CONFIG.features.ships lod0* / lod1*). Not built yet: torn hull caps (`showBreak` is a no-op → SH03), ferry cars use a
+  local unit-car geometry (not `ctx.cars.instancingGeometry`), ship-specific D01 resist, the B01 Halcyon ferry still runs
+  T3's local adapter (their TODO(SH01): spawn our `ferry` through `ctx.ships`), carriers are anchored (SH04 may move
+  them), scripts/scenarios/sh01.mjs not written (lead rule). X02 `carmissiles/targets.ts` TODO(SH01) and
+  hero-beams TODO(SH03) can now read `ctx.ships.list()`.
 - X04 open (never seen in a browser: build-don't-test): tune CONFIG.features.explosives (barrels.blastResist /
   blastDp / impactDv for the pyramid chain length, rocketForce / rocketSpin for the ~60 m rocket flight, window throw
   numbers, ledPerM). People stuck with charges: when an NPC ragdolls its body goes → the charge re-attaches within 5 m

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 299 · 2026-12-16
+Endpoint version: 300 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3063,6 +3063,55 @@ Scene "Drive off the edge": `bridge go speed 24; wait 5; bridge break ahead; wai
 you brake; film from the car or `cam orbit`). Scene "Unzip": `bridge go speed 0; wait 3; cam orbit; bridge unzip; wait
 20`. Agent state: `gca.json().features.bridges` = { sections, pieces, piers, down, falls, splashes, standIns }.
 
+### SH01 · Ships (eight real-scale ships + a jet ski, sea traffic on the lanes)
+
+The seas are alive. Nine original ships, built in code at **real proportions**, each with a silhouette you can tell
+from 5 km and named breakable sections (SH03 splits them): **Skeeter** jet ski (3.3 m) · **Rip Tide 38** offshore
+speedboat (11.6 m, twin outboards, rooster tail) · **Marnie Gale** stern trawler (34 m, A-frame gantry, net drum,
+outriggers, gulls wheeling over it) · **Halcyon Azure** superyacht (92 m, navy hull, glass decks, helipad, beach club,
+a **pool party** dancing on the upper deck) · **Coastline Spirit** car ferry (186 m, bow visor, stern ramp, twin funnels,
+140 cars + 16 trucks) · **Meridian Atlas** container ship (300 m, deckhouse 2/3 aft, 20 bays × 16 rows × 6 tiers of
+boxes, lashing bridges) · **Pelican Crown** VLCC tanker (330 m black wall over a red underbody, pipe manifolds,
+catwalk) · **Solstice Grandeur** cruise liner (300 m, 66 m tall, 12 balcony rows: ~2,000 lit windows at night, glass
+atrium, spiral waterslide, 20 orange tenders) · **Bastion** aircraft carrier (320 m, 76 m angled flight deck, island,
+catapults, wires, elevators, deck lights).
+
+- **Traffic**: O01's shipping lanes become loops (out along the lane, a half turn, back on a parallel leg: opposing
+  ships pass port to port). Open-sea lanes carry container ships, tankers and liners; coastal lanes ferries, yachts,
+  trawlers, speedboats. Every carrier anchorage holds a Bastion; the superyacht rides at anchor off the Lake City
+  marina. Same seed = same ships in the same places at t = 0. ~24 ships within 13 km (phones 12). Far ships are
+  instanced impostors (the near ship's own far LOD: no pop), near ones (≤ 4, high 6, phones 2) are **real kinematic
+  ships** that heave, pitch and roll on the live waves: cars, planes, debris and ragdolls hit them like a moving cliff
+  (and can ride the decks). Every moving ship drags a wake (Kelvin V + churned centre); speedboats throw a rooster tail.
+- **Rules of the road**: where two lanes cross, the ship that reaches the crossing later slows to 30 % until clear and
+  gives one long blast; a big ship gives **two long blasts** when you cross its bow under 300 m. Horns are delayed by
+  distance (343 m/s): you see the ship, then you hear it.
+- **Night**: red / green sidelights, white masthead and stern lights, red beacons on the masts, the carrier's deck
+  lights; lit windows everywhere.
+- **Spawn**: Spawn → Ships (U repeats at the crosshair): it appears on the sea in front of you, broadside, sailing
+  across your view (a spiral search finds water ≥ draft + 2 m within 3 km, else "No water here: teleport to a sea").
+  Reset (R) never touches traffic; "Clear spawned ships" removes yours.
+- **Teleport**: Superyacht anchorage, Container lane, Tanker lane, Ferry crossing, Liner route, Carrier at anchor
+  (beside the nearest such ship, in the air facing it). **Map**: hull glyphs with heading and length; card → 🔭 Watch it.
+
+| Command | Effect |
+|---|---|
+| `ships` · `ships 20` | list: `#3 container "Meridian Atlas" 2.4 km NE, hdg 270, 23 kn · far` (nearest first) |
+| `ships traffic off\|on\|dense` | sea traffic density (spawned ships stay) |
+| `ships stats` | counts (near / far / spawned / lanes / wakes) + triangles per LOD and type |
+| `ship spawn <type> [here\|ahead <m>\|at <x> <z>] [heading <deg\|n\|e\|s\|w>] [speed <kn>\|anchored]` | e.g. `ship spawn liner ahead 800 heading e speed 18` · types: speedboat jetski trawler yacht ferry container tanker liner carrier |
+| `ship lineup [dist=750] [gap=150]` | all 9 types abeam, 150 m apart, anchored, bows toward the camera, 750 m in front (the row slides to water that floats them all) |
+| `ship look <id\|nearest\|type>` | slow orbit camera around it (C ends it) |
+| `ship horn [id] [long\|2]` · `ship info [id]` · `ship clear` · `ship despawn <id>` | horn / details / remove spawned / remove one |
+| `ship lights on\|off\|auto` · `ship visor\|ramp open\|close [ferry id]` | nav lights · the ferry's bow visor / stern ramp |
+
+`gca.json().features.ships` = { traffic, ships, near, far, spawned, lanes, nearest: [5 lines] }. `ctx.ships` (IShips:
+list / get / spawn / despawn / nearest) is the API SH02–SH05 build on.
+
+**Scene "Golden fleet"**: `sunset; weather clear; fly jumbo over sea agl 60; ship lineup 1000; wait 2; heading 90; wait 25`
+(the row of nine stands in the sea ahead, speedboat to carrier; fly low along it). Night variant: `night; ship spawn
+liner ahead 900; ship look nearest; wait 20` (the liner's 2,000 windows, nav lights, the wake).
+
 ### U01 · One control scheme
 
 What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
@@ -4196,6 +4245,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v300 · 2026-12-16:** The seas have traffic now: container ships, tankers, liners, ferries, yachts, trawlers and speedboats sail the lanes and a carrier waits at anchor. Try Tab → Spawn → Ships, or Tab → World → Ships → Fleet lineup (command: ship lineup).
 
 - **v299 · 2026-12-16:** North-east of the city the farmland biome opens up: golden fields everywhere, orchards, scarecrows, silo rows behind the barns, old windmills with turning sails. Bomb a silo (the row follows), blast hay bales into rolling burning wheels, fly through the morning balloons. Try: biome go farmland; silos go; silos blast · balloons · bales 8
 
