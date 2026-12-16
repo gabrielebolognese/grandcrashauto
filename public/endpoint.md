@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 584 · 2026-12-16
+Endpoint version: 585 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2084,7 +2084,7 @@ Medium 10, High 16; frame-time guard: −2 after 1 s of frames over 50 ms) makes
 (the shower) or drops it, so phones get a lighter apocalypse. Anything whose feature is missing or refuses (no sea, no
 volcano, no sky plane near) is listed in `skipped` and the show goes on. Optional letterbox bars + act title cards.
 
-Commands:
+Commands (aliases `armageddon`, `endoftheworld`):
 - `apocalypse start [level 1|2|3] [finale moonfall|skycrack|quiet] [at X Z] [titles on|off]` — default level 2,
   moonfall, centred on you, no titles (X Z ABSOLUTE). Shorthand: `apocalypse start 3 skycrack titles on`.
 - `apocalypse stop` — cancels every pending event (and a god-menu countdown); the sky fades back to the world palette
@@ -4598,7 +4598,7 @@ R = back to your car. F exits only when landed.
 | `hover` · `dash` | let go (hold height + kill the drift) · 3 s sprint |
 | `tailrotor off [boom]` | shoot the tail rotor (boom = the whole boom flies off): spin-out |
 | `rotor strike` | shear the main rotor: the blades fly and slice |
-| `ramp open\|close` | Atlas rear ramp |
+| `ramp open\|close` (also `heliramp open\|close`) | Atlas rear ramp |
 | `heli` · `heli list` · `heli log` | status · every heli · acceptance log (hover band, top speed, spin rate, blades / slices) |
 | `heli spawn <type> [air]` · `heli clear` | a parked (or hovering pilotless) one 40 m ahead · remove all but yours |
 | `heli damage <part> <hp>` · `heli engine off\|on` · `heli repair` | parts: mainRotor tailRotor tailBoom cabin engine stubL stubR |
@@ -7516,7 +7516,7 @@ compact $ pill, tap it to see the tickers for 4 s.
 
 | Command | Effect |
 |---|---|
-| `counter on` · `counter off` | show / hide (and start / stop counting) |
+| `counter on` · `counter off` (alias `damagecounter`) | show / hide (and start / stop counting) |
 | `counter reset` | back to $0, tickers cleared |
 | `counter receipt on` · `off` · `auto` | the receipt card: always (also in recording mode) · never · default (hidden in recording mode) |
 | `counter receipt show` | slide the receipt of the last 8 s in now |
@@ -7712,6 +7712,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v585 · 2026-12-16:** Integration health check: the game boots without errors on desktop and phone; command aliases armageddon, endoftheworld, damagecounter and heliramp are now in the docs.
 
 - **v584 · 2026-12-16:** Cars can now carry weapon mounts too: Tab ▸ Weapons ▸ Vehicle mounts ▸ Armed chasers (or 'mount chase mixed 4') spawns pursuers with roof turrets, missile pods, hood guns, mine droppers and ploughs that shoot at you from their visible hardware.
 

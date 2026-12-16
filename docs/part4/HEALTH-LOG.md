@@ -20,6 +20,21 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-16 22:42 UTC · HEALTH-566 · main c31a9af (endpoint v581) · RED → fixed
+- Checks: typecheck ok · build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 55 / 30 s at 86–93 %
+  machine CPU) · page errors none · console: SwiftShader ReadPixels stalls + ONE overlay error on every load:
+  `[registry] duplicate agent command "beach" from "lakecity" and "ships"` (B01 `beaches` landed with alias `beach`,
+  which shadowed SH0x's `beach` = run a ship aground) · static (`--since 6140373`, 28 commits): 4 FAIL = undocumented
+  aliases (`armageddon`, `endoftheworld` E08, `damagecounter` Y13, `heliramp` P05) · shared files: 1 changed line
+  (`mobileScale` config, phone tour) · 2 allocating Rapier getters in vehicle/Debris.ts `buryStandIn` (once per buried
+  piece, not per frame: ok) · ownership: 6 cross-lane edits, 5 marked (T2's `GodItem.hold?` in registry.ts: additive, ok)
+- Perf (smoke, quality medium, desktop / phone): 113 / 113 calls · 447k / 348k triangles · 453 / 434 bodies ·
+  349 / 344 MB · 140 / 139 programs (calls down from 154 at HEALTH-511: the lighter city / phone lands)
+- Broke: every load showed the duplicate-command overlay; `beach` ran the lake-city beach list instead of the ships one
+- Action: `beach` fixed in parallel by the B01 lane (kept theirs at rebase); T1 documented the 4 aliases
+  in the E08 / Y13 / P05 fragments)
+- Watch: heap 349 MB (316 at HEALTH-511); smoke car still never moves under SwiftShader (known); next `--since c31a9af`
+
 ## 2026-12-16 21:40 UTC · HEALTH-511 · main b14e1b1 (endpoint v526) · RED → fixed
 - Checks: typecheck ok · build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 40 / 28 s at 85 %
   machine CPU) · page errors none · console: SwiftShader ReadPixels stalls + ONE overlay error on every load:
