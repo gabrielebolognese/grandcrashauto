@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 212 · 2026-12-16
+Endpoint version: 213 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -848,6 +848,36 @@ Scene (12 s, a night pancake with dust wall and dying lights):
 
 Scene (night, glowing holes): `night; teleport downtown; wait 2; city blast ahead floor 4 power 15; wait 3` (a hole
 punched in the facade in front of you: the lit office behind it glows through the broken bays).
+
+### D03 · Structural collapse
+
+Big things now fall the way big things fall. Every structure registered with the collapse system is a stack of
+**segments held by a support graph**: destroy a segment and whatever it held loses its support in the same instant.
+The failed block **hinges over its remaining edge** (or tips away from the hit when nothing holds it), leans a few
+degrees first, then accelerates like a felled tree: a 120 m chimney takes about 8 s, a 1 km column about 15–20 s, a
+3 km titan tree half a minute, and **its tip breaks the sound barrier** (sonic boom, vapour cone, "SONIC BOOM · tip
+1,400 km/h"). On the way down it **crushes whatever it sweeps through**: buildings (they fracture and can come down in
+turn: "DOMINO ×N"), cars, gas tanks, other chimneys. It lands **in pieces that stay where they fell** (you can drive
+into them, blow them apart further), with a dust wall along the whole length, a shock ring, felled trees in the strip,
+slow motion for anything over 100 m, and a side-on director shot.
+
+| Command | Effect |
+|---|---|
+| `collapse spawn chimney ahead 80` | a 120 m brick factory chimney (smoking, red-and-white bands) 80 m ahead; `h 200` makes it taller. Also in the Spawn menu (`spawn collapse.chimney`) |
+| `damage blast ahead 74 r 6 power 20` | (with the chimney above) blows out the side of its base facing you: it falls **away from you**. A blast right on its axis drops it to the side of your view; ramming its base at 100+ km/h works too |
+| `collapse topple chimney dir 90` | cut it at the base and fell it toward the east (compass degrees: 0 north, 90 east); `toward nearest` = onto the nearest other structure, `away` = away from you, `at me` = onto you; default = to the right of your view (side-on) |
+| `collapse spawn column 1000` | a 1 km concrete test column 300 m ahead that topples at once to the right of your view (`stand` = it waits; `collapse spawn column 3000` breaks the sound barrier) |
+| `collapse break <id> <segment>` | destroy one segment (`collapse segments <id>` lists their states) |
+| `collapse list` / `collapse stats` | registered structures near you with ids / `registered, falling, toppled, domino, rigid, landed` (also `gca.json().features.collapse`) |
+| `collapse restore` | everything stands again (same as `damage restore`, Tab ▸ World ▸ Restore destruction) |
+
+Scene (10 s, a chimney felled toward the camera's right, dust wall along its length):
+`collapse spawn chimney ahead 90; wait 1.5; collapse topple chimney; wait 9`
+
+Scene (25 s, the 1 km column, side-on): `collapse spawn column 1000; wait 22`
+
+Scene (domino of chimneys, 16 s): `collapse spawn chimney ahead 80; collapse spawn chimney ahead 170; wait 1.5; collapse topple chimney toward nearest; wait 14`
+(the nearest chimney falls onto the second one, which breaks and topples on: "DOMINO ×2").
 
 ### E03 · Avionics blackout (radome strike)
 
@@ -3132,6 +3162,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v213 · 2026-12-16:** D03 structural collapse: spawn a 120 m smoking brick chimney (Spawn menu or 'collapse spawn chimney ahead 80'), blast or ram one side of its base and it hinges over away from you, crushes whatever it sweeps through and lands in drivable pieces under a dust wall; 'collapse spawn column 1000' fells a 1 km test column.
 
 - **v212 · 2026-12-16:** Titan trees, giant mushrooms, crystal colossi, bone giants, granite needles in the alps, icebergs and monoliths now stand at real places out to the horizon; bomb one, ram it or type giant fell nearest e and it falls for ~30 s, knocking over every giant in its path. Try: biome go titans agl 900; wait 3; giant fell nearest e (or giants to list them)
 
