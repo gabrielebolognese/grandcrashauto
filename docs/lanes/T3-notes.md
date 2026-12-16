@@ -279,8 +279,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     God → Time & Weather → Sky (choice with a live `options` getter) + "Fly into eternal night", Codex W07,
     gca.json().features.sky, toast on forced / pushed skies. Fragment W07.md.
   - Marked hooks: biome-neon/sky.ts `followW07` (T4's adapter steps aside when `pushSkyOverride` exists; the realm's
-    weight / district now mirror W07), b25-storm.ts `sky: { preset: 'storm' }`. T4's `neon sky on|off` still works
-    (W07 reads `CONFIG.features.neon.sky`).
+    weight / district now mirror W07), `sky: { preset }` in b25 (storm), b26 / b27 (neon). T4's `neon sky on|off`
+    still works (W07 reads `CONFIG.features.neon.sky`). The retro sun + horizon band pulse with `uOvBeat` (= the SAME
+    uniform object as B23's NEON_UNIFORMS.uNeonBeat). Force τ 1.0 (acceptance: night ≥ 0.98 within 4 s).
 
 ## Gotchas
 - W04-b: D03 settles every landed piece on its OWN box: keep the top segment's box near the trunk's thickness (a fat
@@ -389,8 +390,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - D05 (T6): `ctx.fire.ignite` is duck-typed in Scatter.ignite (TODO(D05)); `terrain.charTrees?(center, r)` exists for
   its burnt cells. Until D05 lands, ignitions are rate-limited `fx.fuelFire` patches (`scatter.fallbackFires`/s).
 - B12 / B18 / B13: rules set `collider` / `bounce` / `ignite`; giants (W04) need their own colliders (segments).
-- W07 follow-ups: B26 / B27 defs (T4) should name `sky: { preset: 'neon' }`; G10 registers bloodRed / eclipse and
-  writes `CONFIG.env.skyOverride.force`; E01 pushes `volcanic`; F16 replaces ovAurora; storm cloud base 400 m not done.
+- W07 follow-ups: G10 registers bloodRed / eclipse (`registerSkyPreset`) and writes `CONFIG.env.skyOverride.force`;
+  E01 pushes `volcanic`, E08 / E09 / meteors register 'apocalypse' / 'impactWinter' / 'meteorSky' (T4; chaos/sky.ts and
+  Meteors fall back while unregistered); F16 replaces `ovAurora` in shaders.ts; B16's `preset: 'titans'` is unregistered
+  (inline tint until someone registers it); the storm sky's 400 m cloud base is not done (cumulus base is per-cloud).
+  Marked hooks to keep when T4 fills defs: `sky: { preset }` in b25 / b26 / b27.
 - F01 reads `terrain.biomeDefAt(x,z).explosionStyle`; F11/F14 read `BIOMES[...].ambience` on `biomeChanged`; V01 reads
   `terrain.surfaceInfoAt` (grip/sink); live modules gate on `terrain.biomeWeightNear(key, 3000) > 0`.
 - B-specs: the sea surface is B01 (lake water) — O01/B01 may read `regionAt`.

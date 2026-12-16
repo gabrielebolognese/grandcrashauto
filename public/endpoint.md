@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 284 · 2026-12-16
+Endpoint version: 285 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3993,6 +3993,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v285 · 2026-12-16:** Housekeeping for biome skies (no gameplay change): biomesky force neon still turns any place into the eternal neon night.
 
 - **v284 · 2026-12-16:** The neon titan forest and the neon metropolis are eternal night too, the retro sun throbs with the realm beat, storm and ash skies fill up with clouds. Try it: biomesky demo neon (or Tab → Time & Weather → Sky → Fly into eternal night).
 
