@@ -775,6 +775,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Decisions: spawn 5 km before the release start (spec 12 km = 60 s inbound vs its own "≈ 25 s"); bomb impulse
     30 000 (spec 40 000 = Δv 57); "here" / me / x z = line START, a place = line CENTRED on it.
 
+- **S09 live SAM sites (T5 ask)** `src/missiles/SamSites.ts` (MissileSystem field `sam`, ticked in update): IMissiles
+  `addSite?({ id, pos ABSOLUTE, kind duo|quad|octo, hostileWhen?, armedWhen?, name?, onLaunch? })` / `removeSite?(id)`
+  (`SamSiteInput` in contracts.ts). 2 Hz: sites within activeR 9 km of the focus fire at you (hostileWhen, ≤ 3 in flight,
+  gap 4 s) else the nearest real sky plane ≥ 20 m above within 6 km (one SAM per plane, re-engage 20 s, gap 7 s).
+  Rounds = tubes, one reloads every 18 s. A SAM = X01 homing projectile def 'sam' (hosts [], registered lazily, team
+  'bases', `seek.heat` → P03 flares divert it, MISSILE INBOUND sees it), `projectile.flight` pop-up (popS) + pitch-over
+  (turnS) then guidance. Event `missiles.sam`, toast + vibrate on a launch at you. `CONFIG.missiles.sam`. Command
+  `sam [here [calm] | off]`, agent state `sam`, fragment `public/endpoint/features/S09-sam.md`. T5 wires Base.ts.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame

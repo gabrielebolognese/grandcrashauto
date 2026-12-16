@@ -381,6 +381,27 @@ export interface IMissiles extends GameSystem {
   board?(planeId: number): string;
   /** Per-part damage on a sky plane in energy units (E03 lightning, meteors, H05): = ctx.skyTraffic.damage. */
   damageSkyPlane?(id: number, part: string, energy: number): void;
+  // ── S09 live SAM sites (T7 for T5's base turrets) ──
+  /** A turret that launches real SAMs (X01 homing missiles: flares decoy them) at sky-traffic planes within 6 km and at
+   * you while `hostileWhen()` is true. Same id again = replaced. */
+  addSite?(site: SamSiteInput): void;
+  removeSite?(id: string): void;
+}
+
+/** S09: a live SAM site (missiles.addSite). */
+export interface SamSiteInput {
+  id: string;
+  /** ABSOLUTE launch point (top of the launcher). */
+  pos: { x: number; y: number; z: number };
+  kind: 'duo' | 'quad' | 'octo';
+  /** true = the base is alerted: you are a target too (asked at 2 Hz; also the sky planes are). */
+  hostileWhen?: () => boolean;
+  /** false = it can't fire now (wrecked, disabled); default always. */
+  armedWhen?: () => boolean;
+  /** Name in the launch warning ("SAM launch · <name>"). */
+  name?: string;
+  /** Called on every launch (recoil / smoke on your turret): LOCAL launch point, launch direction, target. */
+  onLaunch?: (pos: THREE.Vector3, dir: THREE.Vector3, target: 'player' | 'sky') => void;
 }
 
 /** Several independently animated people in one mesh (src/npc/AvatarGroup). Matrices are absolute world matrices. */

@@ -3,7 +3,7 @@ import './missiles.css';
 import { CONFIG } from '../config';
 import { clamp, len2, len3 } from '../core/math';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
-import type { GameContext, IMissiles, LauncherInfo, SkyPlaneInfo } from '../game/contracts';
+import type { GameContext, IMissiles, LauncherInfo, SamSiteInput, SkyPlaneInfo } from '../game/contracts';
 import { planeCfg } from '../plane/FlightModel';
 import { isJet, type JetTypeId, type PartDamageKind, type PlaneVisual, type TrackedPlane } from '../plane/types';
 import { AirTraffic, type SkyPlane } from './AirTraffic';
@@ -15,6 +15,7 @@ import { Intercept } from './Intercept';
 import { SkyFlights } from './SkyFlights';
 import { SkyImpostors } from './SkyImpostors';
 import { skyGround } from './ground';
+import { SamSites, setLiveSam } from './SamSites';
 
 interface Missile {
   obj: THREE.Group;
@@ -153,6 +154,18 @@ export class MissileSystem implements IMissiles {
     });
     this.impostors = new SkyImpostors(ctx, this.flights);
     ctx.skyTraffic = this.flights;
+    this.sam = new SamSites(ctx, this.traffic);
+    setLiveSam(this.sam);
+  }
+
+  /** S09: live SAM sites (T5's base turrets): real missiles at sky planes in range, and at you while hostile. */
+  readonly sam: SamSites;
+  addSite(site: SamSiteInput): void {
+    this.sam.add(site);
+  }
+
+  removeSite(id: string): void {
+    this.sam.remove(id);
   }
 
   init(): void {
@@ -1386,6 +1399,7 @@ export class MissileSystem implements IMissiles {
     this.flights.update(dt);
     this.traffic.update(dt, alpha);
     this.impostors.update(dt);
+    this.sam.update(dt);
     for (const m of this.missiles) {
       if (m.done) continue;
       m.obj.position.lerpVectors(m.prev, m.pos, alpha);
@@ -1663,6 +1677,8 @@ export class MissileSystem implements IMissiles {
   }
 
   dispose(): void {
+    this.sam.dispose();
+    setLiveSam(null);
     this.interceptor.dispose();
     this.exitControl();
     this.flights.dispose();

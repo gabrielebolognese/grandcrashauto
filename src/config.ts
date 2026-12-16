@@ -1139,6 +1139,16 @@ export const CONFIG = {
       forceR: 700, breakR: 120, lowAgl: 60, lowSlotAgl: 150, lowSlotY: 120, terrainS: 3, terrainClear: 100, weaveDeg: 35,
       weaveS: 8, yoursS: 14, killWindow: 10,
     },
+    // S09 live SAM sites (missiles.addSite, src/missiles/SamSites.ts): range m (sky planes / you when hostile), sites
+    // farther than activeR m from the focus sleep. Rounds = the kind's tubes, each reloads in reloadS (else the kind's)
+    // s. A site waits gapSky / gapPlayer s between shots; at most maxAtPlayer SAMs chase you, maxInFlight in total, a
+    // sky plane is engaged again only after reengageS s. Missile: speed m/s after boostS, life s, turnRate rad/s,
+    // seeker cone deg, fuse m, blast m; pop-up climb popS s then pitches over in turnS s. Launch warning toastS s apart.
+    sam: {
+      range: 6000, activeR: 9000, reloadS: 18, gapSky: 7, gapPlayer: 4, maxAtPlayer: 3, maxInFlight: 8, reengageS: 20,
+      speed: 640, boostS: 1.8, life: 16, turnRate: 1.05, coneDeg: 55, fuse: 10, blast: 13, popS: 0.35, turnS: 0.9,
+      toastS: 5,
+    },
   },
 
   // ───────────────────────────── on foot (owner: src/walk) ─────────────────────
