@@ -51,8 +51,13 @@ export interface VehicleDef {
   };
   seats: number; sound: 'small' | 'v6' | 'v8' | 'diesel' | 'electric' | 'kart' | 'jet';
   hitch?: THREE.Vector3; mounts?: Partial<Record<'roof' | 'hood' | 'rear' | 'front', THREE.Vector3>>;
-  explodes?: { radius: number; impulse: number }; special?: string; // special = V02/V03/V07 behaviour hook id
-  build?(lod: 0 | 1): THREE.BufferGeometry; // custom geometry in the same attribute layout (V06 bikes)
+  /** delay (V03): D01's random secondary-blast delay range in s (default [0.15, 0.6]; a tanker ruptures at once). */
+  explodes?: { radius: number; impulse: number; delay?: [number, number] }; special?: string; // special = V02/V03/V07 behaviour hook id
+  /** Custom geometry. A plain geometry is painted whole (V06 bikes); one that carries `aVeh` + `color` (VehGeoBuilder
+   *  output: paint / glass / lamps / part bits) is used as-is (V03 trucks, trailers). L1 must bake its wheels. */
+  build?(lod: 0 | 1): THREE.BufferGeometry;
+  /** V03: the chassis as boxes (model space, unscaled: centre + half extents) instead of one box over the body. */
+  colliders?: { x: number; y: number; z: number; hx: number; hy: number; hz: number }[];
 }
 
 export interface SpecialHook {

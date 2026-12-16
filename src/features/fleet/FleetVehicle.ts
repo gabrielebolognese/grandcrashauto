@@ -82,6 +82,17 @@ export class FleetVehicle implements FleetVehicleHandle {
   fireT = 0;
   /** No ground collider under it yet (spawned right after a teleport, terrain still streaming): held frozen. */
   awaitGround = false;
+  // ── V03 trucks: a trailer / AI rig part is owned by its rig ──
+  /** Never frozen, evicted or despawned by the fleet budget (a hitched trailer, a rig's tractor). */
+  pinned = false;
+  /** ≥ 0: brake impulse per wheel each step instead of the AI's (trailer brakes follow the tractor's pedal). */
+  brakeOverride = -1;
+  /** Called after every D01 hit (hitch damage, cargo spills). */
+  onHitCb: ((hit: DamageHit) => void) | null = null;
+  /** Called once when it is destroyed (tanker fire river). */
+  onDeathCb: (() => void) | null = null;
+  /** Chassis boxes after the first (def.colliders). */
+  extraColliders: RAPIER.Collider[] = [];
 
   constructor(
     private host: FleetHost,
@@ -116,22 +127,32 @@ export class FleetVehicle implements FleetVehicleHandle {
         .setAngularDamping(0.5)
         .setLinearDamping(0.04),
     );
-    const br = Math.min(0.12 * s, this.half.y * 0.4, this.half.x * 0.4);
-    const col = physics.world.createCollider(
-      RAPIER.ColliderDesc.roundCuboid(this.half.x - br, this.half.y - br, this.half.z - br, br)
-        .setTranslation(0, this.colY, 0)
-        .setDensity(0)
-        .setFriction(0.55)
-        .setRestitution(0.12)
-        .setCollisionGroups(groups(G.PARKED, G.ALL))
-        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
-        .setContactForceEventThreshold(this.mass * 160),
-      body,
-    );
-    physics.tag(col, { kind: 'parkedCar', material: 'metal', data: { fleet: this.id } });
+    // one round box over the body, or (V03) the def's boxes: tractor cab + rails, trailer body above its kingpin
+    const boxes = this.def.colliders?.length ? this.def.colliders : null;
+    this.extraColliders.length = 0;
+    let col: RAPIER.Collider | null = null;
+    for (let k = 0; k < (boxes ? boxes.length : 1); k++) {
+      const bx = boxes?.[k];
+      const hx = bx ? bx.hx * s : this.half.x, hy = bx ? bx.hy * s : this.half.y, hz = bx ? bx.hz * s : this.half.z;
+      const br = Math.min(0.12 * s, hy * 0.4, hx * 0.4, hz * 0.4);
+      const c = physics.world.createCollider(
+        RAPIER.ColliderDesc.roundCuboid(hx - br, hy - br, hz - br, br)
+          .setTranslation(bx ? bx.x * s : 0, bx ? bx.y * s : this.colY, bx ? bx.z * s : 0)
+          .setDensity(0)
+          .setFriction(0.55)
+          .setRestitution(0.12)
+          .setCollisionGroups(groups(G.PARKED, G.ALL))
+          .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+          .setContactForceEventThreshold(this.mass * 160),
+        body,
+      );
+      physics.tag(c, { kind: 'parkedCar', material: 'metal', data: { fleet: this.id } });
+      this.host.colliders.set(c.handle, this);
+      if (!col) col = c;
+      else this.extraColliders.push(c);
+    }
     this.body = body;
     this.collider = col;
-    this.host.colliders.set(col.handle, this);
     this.applyMass();
     // raycast wheels: one per axle side
     const c = physics.world.createVehicleController(body);
@@ -207,6 +228,22 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.interp.reset(b);
   }
 
+  /** V03: put the body at a pose now (a trailer behind its tractor): no interpolation streak. */
+  teleport(p: THREE.Vector3, q: THREE.Quaternion, vel?: THREE.Vector3): void {
+    const b = this.body;
+    if (!b) return;
+    b.setTranslation({ x: p.x, y: p.y, z: p.z }, true);
+    b.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+    b.setLinvel(vel ? { x: vel.x, y: vel.y, z: vel.z } : { x: 0, y: 0, z: 0 }, true);
+    b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.interp.reset(b);
+    this.position.copy(p);
+    this.quaternion.copy(q);
+    this.preVel.copy(vel ?? _v.set(0, 0, 0));
+    this.heading = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    this.still = 0;
+  }
+
   /** The ground streamed in under a vehicle that was waiting for it: simulate now. */
   groundReady(): void {
     if (!this.awaitGround) return;
@@ -256,6 +293,7 @@ export class FleetVehicle implements FleetVehicleHandle {
       err = Math.atan2(Math.sin(err), Math.cos(err));
       steer = THREE.MathUtils.clamp(err * 1.6, -this.def.handling.steerMax * 0.6, this.def.handling.steerMax * 0.6);
     }
+    if (this.brakeOverride >= 0) brake = this.brakeOverride;
     let driveShare = 0;
     for (const a of this.def.axles) driveShare += a.drive * 2;
     driveShare = Math.max(0.5, driveShare);
@@ -334,16 +372,16 @@ export class FleetVehicle implements FleetVehicleHandle {
     const t = b.translation();
     const ex = this.def.explodes ?? { radius: FLEET.explodeRadius, impulse: FLEET.explodeImpulse };
     this.destructible = dmg.register({
-      kind: 'vehicle',
+      kind: this.def.cls === 'trailer' ? 'trailer' : 'vehicle',
       material: 'metal',
       center: _v.set(t.x, t.y + this.colY, t.z),
       half: this.half.clone(),
       yaw: this.heading,
       hp: this.def.hp * Math.pow(s, 1.5),
-      explodes: { radius: ex.radius * Math.sqrt(s), impulse: ex.impulse * Math.sqrt(s) },
+      explodes: { radius: ex.radius * Math.sqrt(s), impulse: ex.impulse * Math.sqrt(s), delay: ex.delay },
       pushBody: b,
       owner: this,
-      colliders: this.collider ? [this.collider.handle] : undefined,
+      colliders: this.collider ? [this.collider.handle, ...this.extraColliders.map((c) => c.handle)] : undefined,
       onHit: (_h, hit) => this.onHit(hit),
       onDestroyed: (_h, hit) => this.onDestroyed(hit),
       onRestore: () => this.repair(),
@@ -384,6 +422,7 @@ export class FleetVehicle implements FleetVehicleHandle {
         }
       }
     }
+    this.onHitCb?.(hit);
   }
 
   dent(lp: THREE.Vector3, amount: number): void {
@@ -488,6 +527,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     }
     this.host.ignite(this);
     this.host.died?.(this);
+    this.onDeathCb?.();
   }
 
   /** D01 restore / fleet repair: like new. */
@@ -548,6 +588,10 @@ export class FleetVehicle implements FleetVehicleHandle {
       this.destructible = null;
     }
     if (this.collider) this.host.colliders.delete(this.collider.handle);
+    for (const c of this.extraColliders) this.host.colliders.delete(c.handle);
+    this.extraColliders.length = 0;
+    this.onHitCb = null;
+    this.onDeathCb = null;
     if (this.controller) physics.world.removeVehicleController(this.controller);
     physics.removeBody(this.body);
     this.controller = null;

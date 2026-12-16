@@ -1,0 +1,39 @@
+import { defineFeatureConfig } from '../../game/features';
+
+/** V03 · Trucks: live-tunable numbers (CONFIG.features.trucks, ?debug panel). Read at use time. */
+export const TRUCKS = defineFeatureConfig('trucks', {
+  /** Trailer brakes follow the tractor's pedal at this fraction (realistic jackknife risk). */
+  trailerBrake: 0.7,
+  /** Trailer linear damping while hitched (a free fleet car uses 0.04; lower = the rig reaches its top speed). */
+  hitchedDamping: 0.012,
+  /** Jackknife event above this hitch angle (deg), re-armed below jackRearm. */
+  jackDeg: 60,
+  jackRearm: 40,
+  /** Auto-unhitch: angle (deg) above this, faster than unhitchSpeed (m/s), for unhitchTime (s). */
+  unhitchDeg: 110,
+  unhitchSpeed: 10,
+  unhitchTime: 0.3,
+  /** D01 damage points landing within hitchRadius m of the kingpin that tear the trailer off. */
+  hitchDp: 80,
+  hitchRadius: 3,
+  /** G re-hitches a loose trailer whose kingpin is within this distance (m) and relative speed (m/s). */
+  rehitchDist: 2,
+  rehitchSpeed: 2,
+  /** HITCH button shows for a loose trailer within this distance (m) of the fifth wheel. */
+  hitchShowDist: 6,
+  /** Below this speed (m/s) an unhitch lowers the landing legs (a parked trailer); faster = the nose drops and drags. */
+  legsSpeed: 3,
+  /** Tanker: second-stage fireball delay (s), radius (m), impulse (Δv m/s). */
+  tankerDelay: 0.4,
+  tankerRadius: 45,
+  tankerImpulse: 30,
+  /** Fire river: burning patches, spacing (m), burn time (s), D01 fire dp/s and reach, patch interval (s). */
+  riverPatches: 6,
+  riverSpacing: 8,
+  riverTime: 40,
+  riverDps: 6,
+  riverReach: 6,
+  riverStagger: 0.3,
+  /** Sparks / scrape while a dropped trailer nose drags (m/s). */
+  dragSparkSpeed: 3,
+});

@@ -448,6 +448,11 @@ export interface CarDimensions {
   colliderOffset: THREE.Vector3;
   /** Approx mass in kg for this body style. */
   mass: number;
+  /**
+   * Part 4 (T6 · V03): the chassis as several boxes (local half extents + centre) instead of one halfExtents box,
+   * e.g. a semi tractor's cab + low chassis rails so a trailer nose swings over the fifth wheel. First = main.
+   */
+  colliders?: { half: THREE.Vector3; offset: THREE.Vector3 }[];
 }
 
 export interface WheelVisual {
@@ -546,6 +551,13 @@ export interface VehicleState {
   lampLevel?: number;
   /** Part 4 (T6 · V05 tyres): bit i = tyre i is flat (FL FR RL RR = bits 0..3). 0 or absent = all inflated. */
   flatTyres?: number;
+  /**
+   * Part 4 (T6 · V03): length / height (m) of what is driven when it is bigger than a car: a generated vehicle's body,
+   * a semi + its trailer (front bumper to the trailer's tail). Absent = measure the visual (hero cars). F03's chase
+   * camera pulls back / up over it.
+   */
+  rigLength?: number;
+  rigHeight?: number;
 }
 
 export interface IPlayerVehicle extends GameSystem {
@@ -587,6 +599,11 @@ export interface IPlayerVehicle extends GameSystem {
   readonly defId?: string | null;
   /** Part 4 (T6, V01): the registered playable that owns the current car (fleet.<id>), null = the core car. */
   readonly playable?: Playable | null;
+  /**
+   * Part 4 (T6 · V03): a trailer's kingpin rests on the car: `kg` of static load at local z (0 = none). The axles
+   * around it get stiffer springs (same ride height) and the drive axles the traction of a real hitch load.
+   */
+  setHitchLoad?(kg: number, z: number): void;
 }
 
 // ─────────────────────────────── camera (src/camera) ─────────────────────────────

@@ -100,6 +100,8 @@ export class ChaseCam {
   }
 
   private sizeK(f: CarFrame): number {
+    // T6 hook (V03): a bus / truck / semi + trailer (VehicleState.rigLength) pulls the chase cam back over the rig
+    if (f.rigLength > 5) return clamp(f.rigLength / 5, 1.15, 4.2) * CONFIG.camera.sizeScale;
     return clamp(f.length / 4.3, 0.85, 1.45) * CONFIG.camera.sizeScale;
   }
 
@@ -115,7 +117,8 @@ export class ChaseCam {
 
   private targetHeight(f: CarFrame): number {
     const c = CONFIG.camera;
-    let h = lerp(c.height, c.heightMax, f.speedN) * clamp(f.height / 1.35, 0.85, 1.5);
+    // T6 hook (V03): tall rigs (rigHeight) lift the chase cam over the trailer
+    let h = lerp(c.height, c.heightMax, f.speedN) * (f.rigHeight > 0 ? clamp(f.rigHeight / 1.5, 0.85, 2.8) : clamp(f.height / 1.35, 0.85, 1.5));
     if (f.exploded) h *= c.wreckHeight;
     h *= 1 - c.turboLower * f.turbo;
     h *= 1 - c.tunnelLower * f.tunnel;

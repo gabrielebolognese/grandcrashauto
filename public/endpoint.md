@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 171 · 2026-12-16
+Endpoint version: 172 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2212,6 +2212,37 @@ Scene (sprinkle bomb, 8 s): `day; fleet spawn icecream ahead 22; wait 3; slowmo 
 Scene (firefighting, 15 s): `become fleet.firetruck; fleet spawn sedan x3 ahead 28; wait 1; fleet explode all; wait 2; fleet spray 8`.
 Scene (police at night, 10 s): `night; become fleet.police; fleet spawn police x3 ahead 30 ai cruise speed 14; fleet siren on; gas 3`.
 
+### V03 · Trucks (trucks)
+
+Big rigs with real trailers on a real hitch. The **Ferro Hauler** cab-over semi (3 axles: a steered front axle and a
+driven tandem on twin tyres, 9 t, 125 km/h) drives with the full car physics on 6 raycast wheels; its trailer is a
+separate body on a spherical fifth-wheel joint, braking at 70 % of your pedal, so it swings out, **jackknifes** across
+the lanes, folds into the cab and **tears off** (past 110° at speed, 80 damage points at the kingpin, or when the
+tractor explodes). The **fuel tanker** (12.5 m, 32 t) dies in two stages: a 20 m rupture, 0.4 s later a 45 m huge
+fireball, then a **river of burning fuel** runs downhill along the road for 40 s (6 patches, 8 m apart, laid one after
+another) and cooks off every car it reaches (D01 fire, chain reactions). Camera: the chase cam pulls back over the
+whole rig. Car carrier, logs, container (V03-b), mixer, dump truck and road train (V03-c) follow.
+
+Controls: drive as a car (WASD / Space / Shift …). **G** (pad SPECIAL1, phone HITCH) unhitches; with no trailer,
+reverse the fifth wheel under a loose kingpin (≤ 2 m, < 2 m/s) and press G to couple. Unhitched slowly the landing
+legs come down; at speed the trailer rolls on alone and its nose drags in sparks. **V** (SPECIAL2) = the trailer's
+function (none on the tanker). **R** puts the rig back hitched and loaded behind the tractor (a burnt trailer stays
+where it burns). Become: Tab ▸ Become ▸ Trucks ▸ Fuel tanker rig (`trucks.tanker`); the bare tractor is
+`fleet.semi`, a loose tanker `spawn fleet.tanker`.
+
+Commands:
+- `truck tanker` — become the semi + tanker on the nearest road, along it.
+- `truck detach` — unhitch (slowly: legs down; at speed: it rolls on alone). `truck hitch` — couple the loose trailer.
+- `truck ignite` — blow the tanker now (rupture → fireball → fire river). `truck dump` — the trailer's function.
+- `truck stats` — `{kind, hitched, angleDeg, legsDown, trailer{def, alive, dp}, rigs, fireRiver, trailers, jackknifes, unhitches, tankers, spills, rivers}`.
+- `gca.json().features.trucks` — `{kind, hitched, angle, rigs, river, …stats}`.
+- Events: `trucks.jackknife {position, angle}`, `trucks.unhitch {position, why}`, `trucks.spill {kind, count}`; a
+  jackknife and the tanker fireball also announce `bigMoment` (the director / auto slow-mo film them).
+
+Filmable scene (jackknife, then the fire river):
+`teleport highway; truck tanker; gas 7; wait 6; steer left 1 0.8; brake 2; wait 4; damage blast ahead 5 r 6 power 20`
+(or end with `truck ignite`).
+
 ### V05 · Engine stall (lightning hits your car)
 
 **Engine stall.** When lightning strikes the player car (E03, first hit) the engine dies for ~3 s: the lamps blaze with
@@ -2592,6 +2623,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v172 · 2026-12-16:** Trucks (V03): Tab ▸ Become ▸ Trucks ▸ Fuel tanker rig (or `truck tanker`): a 3-axle Ferro Hauler semi pulling a 32 t tanker on a real hitch. Brake hard in a bend to jackknife it, G unhitches, `truck ignite` ruptures the tank: a 45 m fireball and a river of burning fuel running downhill.
 
 - **v171 · 2026-12-16:** Tab → Teleport has arrival chips on top (Auto · Ground · 500 m · 3 km · 10 km · ☄ Meteor · on foot; pad LT/RT): a one-second warp, then cars roll in at 60 km/h on a road, planes arrive level at cruise facing the place, cars dropped from altitude fall. ☄ rides a fireball down into the place and leaves a crater: try teleport city.downtown alt meteor (also: type 12000 -40000 in the search, Pick on map, Random place).
 

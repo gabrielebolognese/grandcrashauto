@@ -64,6 +64,9 @@ export class CarFrame {
   readonly center = new THREE.Vector3(0, 0.67, 0);
   length = 4.3;
   height = 1.35;
+  /** T6 hook (V03): VehicleState.rigLength / rigHeight (trucks + trailers, generated vehicles), 0 = none. */
+  rigLength = 0;
+  rigHeight = 0;
   /** Local hood camera eye + a local point it looks at. */
   readonly hoodEye = new THREE.Vector3(0, 1.05, 1.0);
   /** Local rear (look-back) camera eye. */
@@ -88,6 +91,10 @@ export class CarFrame {
     }
     this.active = true;
     const s = v.state;
+    // T6 hook (V03): a generated vehicle / truck rig reports its size (its proxy visual can't be measured)
+    this.rigLength = s.rigLength ?? 0;
+    this.rigHeight = s.rigHeight ?? 0;
+    if (this.rigHeight > 0) this.center.y = Math.max(0.67, this.rigHeight * 0.45);
     this.pos.copy(s.position);
     this.quat.copy(s.quaternion);
     this.fwd.set(0, 0, 1).applyQuaternion(this.quat);

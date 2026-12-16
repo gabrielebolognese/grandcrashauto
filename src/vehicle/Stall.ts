@@ -209,7 +209,7 @@ export class EngineStall {
       this.bodyPoint(_b, h, o).applyQuaternion(obj.quaternion).add(obj.position);
       this.arc(k, _a, _b, st.velocity);
       if (Math.random() < 0.3) {
-        const w = st.wheels[(Math.random() * 4) | 0];
+        const w = st.wheels[(Math.random() * st.wheels.length) | 0];
         if (w?.contact) this.ctx.fx.sparks(w.position, w.normal, 0.35);
       }
     }

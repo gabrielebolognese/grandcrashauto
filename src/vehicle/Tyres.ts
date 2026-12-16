@@ -32,6 +32,8 @@ interface AudioInternals {
 }
 
 export const WHEEL_IDS = ['fl', 'fr', 'rl', 'rr'] as const;
+/** V03: tyre slots (= PlayerVehicle MAX_WHEELS). */
+const TYRE_SLOTS = 12;
 const ZERO = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _evPos = new THREE.Vector3();
@@ -62,15 +64,16 @@ function noiseBuffer(ac: AudioContext): AudioBuffer {
  * Nothing here caches world positions (floating-origin safe).
  */
 export class Tyres {
+  // V03: sized for the most wheels a driven vehicle has (PlayerVehicle MAX_WHEELS = 12; trucks: 2 per axle)
   /** Rapier wheel radius multiplier per wheel (1 intact). */
-  readonly radius = [1, 1, 1, 1];
+  readonly radius: number[] = new Array(TYRE_SLOTS).fill(1);
   /** Friction multiplier per wheel (μ and side stiffness). */
-  readonly grip = [1, 1, 1, 1];
-  readonly flat = [false, false, false, false];
+  readonly grip: number[] = new Array(TYRE_SLOTS).fill(1);
+  readonly flat: boolean[] = new Array(TYRE_SLOTS).fill(false);
   /** Wheel rotation phase since the burst (one carcass thump per turn). */
-  readonly phase = [0, 0, 0, 0];
+  readonly phase: number[] = new Array(TYRE_SLOTS).fill(0);
   /** Seconds since each burst (the rubber shreds off: the rim sparks more). */
-  readonly age = [0, 0, 0, 0];
+  readonly age: number[] = new Array(TYRE_SLOTS).fill(0);
   /** Bit i = wheel i is flat. */
   mask = 0;
   count = 0;
@@ -80,7 +83,7 @@ export class Tyres {
   }
 
   reset(): void {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < TYRE_SLOTS; i++) {
       this.radius[i] = this.grip[i] = 1;
       this.flat[i] = false;
       this.phase[i] = this.age[i] = 0;
@@ -90,7 +93,7 @@ export class Tyres {
 
   tick(dt: number): void {
     if (!this.count) return;
-    for (let i = 0; i < 4; i++) if (this.flat[i]) this.age[i] += dt;
+    for (let i = 0; i < TYRE_SLOTS; i++) if (this.flat[i]) this.age[i] += dt;
   }
 
   /**
@@ -99,7 +102,7 @@ export class Tyres {
    * false when it is already flat.
    */
   burst(i: number, hub: THREE.Vector3, vel: THREE.Vector3, out: THREE.Vector3, cause: string, delay = 0): boolean {
-    if (i < 0 || i > 3 || this.flat[i]) return false;
+    if (i < 0 || i >= TYRE_SLOTS || this.flat[i]) return false;
     const C = CONFIG.vehicle.tyreBurst;
     this.flat[i] = true;
     this.radius[i] = C.radius;
@@ -217,28 +220,30 @@ let liveCtx: GameContext | null = null;
 const WRECK_DOC =
   'wreck tyre fl|fr|rl|rr|front|rear|left|right|all|random [n] — burst tyres of your car (bang, rubber shreds; the car pulls to that side, the rim sparks); wreck fix — re-inflate them; wreck stats (more wreck parts arrive with Damage 2.0). Alias: tyre …';
 
-/** Wheel indices named by `spec` (+ how many for random). */
-function wheelsFor(spec: string[], v: { state: { flatTyres?: number } }): number[] | null {
+/** Wheel indices named by `spec` (+ how many for random). V03: trucks have 2 wheels per axle (left = even). */
+function wheelsFor(spec: string[], v: { state: { flatTyres?: number; wheels?: unknown[] } }): number[] | null {
   const w = spec[0] ?? 'random';
+  const nW = Math.max(4, Math.min(TYRE_SLOTS, v.state.wheels?.length ?? 4));
+  const all = Array.from({ length: nW }, (_, i) => i);
   const idx = WHEEL_IDS.indexOf(w as (typeof WHEEL_IDS)[number]);
-  if (idx >= 0) return [idx];
+  if (idx >= 0) return [idx === 2 || idx === 3 ? nW - 4 + idx : idx];
   switch (w) {
     case 'front':
       return [0, 1];
     case 'rear':
     case 'back':
-      return [2, 3];
+      return all.slice(2);
     case 'left':
-      return [0, 2];
+      return all.filter((i) => i % 2 === 0);
     case 'right':
-      return [1, 3];
+      return all.filter((i) => i % 2 === 1);
     case 'all':
-      return [0, 1, 2, 3];
+      return all;
     case 'random':
     case 'any': {
-      const n = Math.max(1, Math.min(4, Math.round(Number(spec[1] ?? 1)) || 1));
+      const n = Math.max(1, Math.min(nW, Math.round(Number(spec[1] ?? 1)) || 1));
       const mask = v.state.flatTyres ?? 0;
-      const free = [0, 1, 2, 3].filter((i) => !(mask & (1 << i)));
+      const free = all.filter((i) => !(mask & (1 << i)));
       for (let i = free.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         const t = free[i];
@@ -253,7 +258,7 @@ function wheelsFor(spec: string[], v: { state: { flatTyres?: number } }): number
 
 function flatList(mask: number): string {
   const out: string[] = [];
-  for (let i = 0; i < 4; i++) if (mask & (1 << i)) out.push(WHEEL_IDS[i].toUpperCase());
+  for (let i = 0; i < TYRE_SLOTS; i++) if (mask & (1 << i)) out.push(i < 4 ? WHEEL_IDS[i].toUpperCase() : `W${i}`);
   return out.join(' ') || 'none';
 }
 

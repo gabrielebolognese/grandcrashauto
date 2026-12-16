@@ -81,9 +81,41 @@ function finish(b: VehGeoBuilder): BuiltGeo {
 }
 
 // ─────────────────────────────── L0 ───────────────────────────────
+/** V03: a custom build that already carries the aVeh layout (VehGeoBuilder output) is used as-is. */
+function passThrough(g: THREE.BufferGeometry): BuiltGeo | null {
+  const veh = g.getAttribute('aVeh') as THREE.BufferAttribute | undefined;
+  const pos = g.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!veh || !pos || !g.getAttribute('color') || !g.getAttribute('normal')) return null;
+  const mn = new Float32Array(16 * 3).fill(Infinity);
+  const mx = new Float32Array(16 * 3).fill(-Infinity);
+  for (let i = 0; i < pos.count; i++) {
+    const part = Math.max(0, Math.min(15, Math.round(veh.getY(i)))) * 3;
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (x < mn[part]) mn[part] = x;
+    if (y < mn[part + 1]) mn[part + 1] = y;
+    if (z < mn[part + 2]) mn[part + 2] = z;
+    if (x > mx[part]) mx[part] = x;
+    if (y > mx[part + 1]) mx[part + 1] = y;
+    if (z > mx[part + 2]) mx[part + 2] = z;
+  }
+  const partBox = new Float32Array(16 * 6).fill(NaN);
+  for (let i = 0; i < 16; i++) {
+    if (!(mx[i * 3] >= mn[i * 3])) continue;
+    for (let k = 0; k < 3; k++) {
+      partBox[i * 6 + k] = (mn[i * 3 + k] + mx[i * 3 + k]) / 2;
+      partBox[i * 6 + 3 + k] = Math.max(0.03, (mx[i * 3 + k] - mn[i * 3 + k]) / 2);
+    }
+  }
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  if (!g.boundingBox) g.computeBoundingBox();
+  return { geo: g, tris: Math.floor(pos.count / 3), partBox };
+}
+
 export function buildL0(def: VehicleDef): BuiltGeo {
   if (def.build) {
     const g = def.build(0);
+    const own = passThrough(g);
+    if (own) return own;
     const b = new VehGeoBuilder(0, 0);
     b.add(g, PAINT, { paint: 1, part: PART.mid });
     return finish(b);
@@ -491,8 +523,11 @@ function quirks(b: VehGeoBuilder, def: VehicleDef, p: Profile, _Wg: number): voi
 // ─────────────────────────────── L1 ───────────────────────────────
 export function buildL1(def: VehicleDef): BuiltGeo {
   if (def.build) {
+    const g = def.build(1);
+    const own = passThrough(g);
+    if (own) return own;
     const b = new VehGeoBuilder(0, 0);
-    b.add(def.build(1), PAINT, { paint: 1, part: PART.mid });
+    b.add(g, PAINT, { paint: 1, part: PART.mid });
     return finish(b);
   }
   if (def.cls === 'kart') return buildKart(def, 1);

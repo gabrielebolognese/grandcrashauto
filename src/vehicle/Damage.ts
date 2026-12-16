@@ -73,9 +73,10 @@ export class Damage {
     }
   }
 
-  /** Raw core `contact` event involving the chassis collider. */
-  onContact(otherHandle: number, otherTag: ColliderTag | null, force: number): void {
-    const { ctx, chassis: body, chassisCollider: col } = this.host;
+  /** Raw core `contact` event involving the chassis collider (V03: `own` = which box of a multi-box chassis). */
+  onContact(otherHandle: number, otherTag: ColliderTag | null, force: number, own?: RAPIER.Collider): void {
+    const { ctx, chassis: body } = this.host;
+    const col = own ?? this.host.chassisCollider;
     if (!body || !col) return;
     const world = ctx.physics.world;
     const other = world.getCollider(otherHandle);

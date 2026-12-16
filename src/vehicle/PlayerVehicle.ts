@@ -34,6 +34,9 @@ import { Tyres } from './Tyres';
  */
 
 const WHEEL_NAMES = ['FL', 'FR', 'RL', 'RR'];
+/** V03: most raycast wheels a driven vehicle can have (6 axles); per-wheel arrays are sized to it once. */
+export const MAX_WHEELS = 12;
+const perWheel = <T>(v: () => T): T[] => Array.from({ length: MAX_WHEELS }, v);
 const HARD_GROUND: ReadonlySet<SurfaceMaterial> = new Set<SurfaceMaterial>(['asphalt', 'concrete', 'metal', 'rock']);
 
 /** A recent huge / nuke blast (F01 `blast` event): where its pressure wave comes from (ABSOLUTE x/z). */
@@ -106,7 +109,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   private hub = new THREE.Vector3();
   private side = new THREE.Vector3();
   private qb = new THREE.Quaternion();
-  private wheelScore = [0, 0, 0, 0];
+  private wheelScore = perWheel(() => 0);
   private flipAnim: FlipAnim | null = null;
   private frozen: Freeze | null = null;
   private pristine = new Map<THREE.Object3D, PristinePart>();
@@ -149,19 +152,36 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
   private wild = 1;
   private liftAccel = 0;
 
-  // per wheel
-  private hardY = [0, 0, 0, 0];
-  private suspPrev = [0, 0, 0, 0];
-  private suspCurr = [0, 0, 0, 0];
-  private suspForce = [0, 0, 0, 0];
-  private contact = [false, false, false, false];
-  private wheelNormal = [0, 1, 2, 3].map(() => new THREE.Vector3(0, 1, 0));
-  private contactPoint = [0, 1, 2, 3].map(() => new THREE.Vector3());
-  private surfaceGrip = [1, 1, 1, 1];
-  private surfaceDrag = [0, 0, 0, 0];
-  private spinAngle = [0, 0, 0, 0];
-  private spinVel = [0, 0, 0, 0];
-  private absActive = [false, false, false, false];
+  // per wheel (V03: N wheels = 2 per axle, axle by axle front → rear, LEFT (+X) first; hero cars FL FR RL RR)
+  /** Raycast wheels of the vehicle driven now (dims.wheelPositions.length, ≤ MAX_WHEELS). */
+  private nW = 4;
+  private hardY = perWheel(() => 0);
+  private suspPrev = perWheel(() => 0);
+  private suspCurr = perWheel(() => 0);
+  private suspForce = perWheel(() => 0);
+  private contact = perWheel(() => false);
+  private wheelNormal = perWheel(() => new THREE.Vector3(0, 1, 0));
+  private contactPoint = perWheel(() => new THREE.Vector3());
+  private surfaceGrip = perWheel(() => 1);
+  private surfaceDrag = perWheel(() => 0);
+  private spinAngle = perWheel(() => 0);
+  private spinVel = perWheel(() => 0);
+  private absActive = perWheel(() => false);
+  // V03 wheel roles (setupWheels): hero cars = steer [1,1,0,0], front grip/brake bias on FL FR, handbrake on RL RR
+  /** Share of the steer angle (1 front, 0.6 second steer axle, −0.3 rear steer, 0 fixed). */
+  private steerK = perWheel(() => 0);
+  /** Front tyre: front grip / side stiffness / brake bias / aquaplaning; the rest use the rear grip states. */
+  private frontW = perWheel(() => false);
+  /** Locked by the handbrake (its drive is cut while held). */
+  private hbW = perWheel(() => false);
+  /** Wheel radius ÷ the first axle's (Rapier radius = params.wheelRadius × this). */
+  private radiusK = perWheel(() => 1);
+  /** > 2 axles: the axle's share of the drive torque (null = the front / rear split of params.driveFront). */
+  private axleDrive: number[] | null = null;
+  /** V03 hitch load: per-wheel suspension stiffness / max force multiplier (1 = only the vehicle's own weight). */
+  private loadK = perWheel(() => 1);
+  /** V03: extra chassis colliders (dims.colliders after the first box). */
+  private extraCols: RAPIER.Collider[] = [];
 
   // temps (no per-frame allocation)
   private rv = { x: 0, y: 0, z: 0 };
@@ -262,7 +282,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       stuck: this.stuckT,
       flipping: !!this.flipAnim,
       frozen: !!this.frozen,
-      suspension: this.suspCurr.slice(),
+      suspension: this.suspCurr.slice(0, this.nW),
+      wheels: this.nW,
       turboLevel: this.turbo.level,
       turboTopKmh: this.turboTop * 3.6,
       wild: this.wild,
@@ -279,6 +300,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       if (!this.active || !col) return;
       if (e.h1 === col.handle) this.damage.onContact(e.h2, e.tag2, e.force);
       else if (e.h2 === col.handle) this.damage.onContact(e.h1, e.tag1, e.force);
+      else {
+        // V03: the multi-box chassis of a truck (cab + chassis rails)
+        for (const c of this.extraCols) {
+          if (e.h1 === c.handle) this.damage.onContact(e.h2, e.tag2, e.force, c);
+          else if (e.h2 === c.handle) this.damage.onContact(e.h1, e.tag1, e.force, c);
+          else continue;
+          break;
+        }
+      }
     });
     this.ctx.events.on('originShift', ({ delta }) => this.onOriginShift(delta.x, delta.z));
     // F01: remember where big blasts flash, so their pressure wave (blastWave, d / 343 s later) bursts the facing tyres
@@ -371,26 +401,37 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     );
     this.chassis = body;
     this.frame.body = body;
-    const br = Math.min(V.chassis.borderRadius, d.halfExtents.y * 0.45, d.halfExtents.x * 0.45);
-    const colDesc = RAPIER.ColliderDesc.roundCuboid(d.halfExtents.x - br, d.halfExtents.y - br, d.halfExtents.z - br, br)
-      .setTranslation(d.colliderOffset.x, d.colliderOffset.y, d.colliderOffset.z)
-      .setDensity(0)
-      .setFriction(V.chassis.friction)
-      .setRestitution(V.chassis.restitution)
-      .setCollisionGroups(groups(G.PLAYER, G.WORLD | G.PROP | G.PARKED | G.DEBRIS))
-      .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS);
-    const col = physics.world.createCollider(colDesc, body);
-    physics.tag(col, { kind: 'player', material: 'metal' });
-    this.chassisCollider = col;
+    // one round box over the whole body, or (V03 trucks) one per dims.colliders box: the cab + low chassis rails, so
+    // a hitched trailer's nose swings over the fifth wheel with clearance (contacts between the two stay on)
+    const boxes = d.colliders?.length ? d.colliders : null;
+    const nBox = boxes ? boxes.length : 1;
+    this.extraCols.length = 0;
+    for (let k = 0; k < nBox; k++) {
+      const he = boxes ? boxes[k].half : d.halfExtents;
+      const off = boxes ? boxes[k].offset : d.colliderOffset;
+      const br = boxes ? Math.min(V.chassis.borderRadius, he.y * 0.45, he.x * 0.45, he.z * 0.45) : Math.min(V.chassis.borderRadius, he.y * 0.45, he.x * 0.45);
+      const colDesc = RAPIER.ColliderDesc.roundCuboid(he.x - br, he.y - br, he.z - br, br)
+        .setTranslation(off.x, off.y, off.z)
+        .setDensity(0)
+        .setFriction(V.chassis.friction)
+        .setRestitution(V.chassis.restitution)
+        .setCollisionGroups(groups(G.PLAYER, G.WORLD | G.PROP | G.PARKED | G.DEBRIS))
+        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS);
+      const col = physics.world.createCollider(colDesc, body);
+      physics.tag(col, { kind: 'player', material: 'metal' });
+      if (k === 0) this.chassisCollider = col;
+      else this.extraCols.push(col);
+    }
     this.massSig = '';
     this.applyMassProps(true);
 
+    this.setupWheels(d);
     const c = physics.world.createVehicleController(body);
     c.indexUpAxis = 1;
     c.setIndexForwardAxis = 2;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < this.nW; i++) {
       const wp = d.wheelPositions[i];
-      c.addWheel({ x: wp.x, y: wp.y + P.restLength, z: wp.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, P.restLength, P.wheelRadius);
+      c.addWheel({ x: wp.x, y: wp.y + P.restLength, z: wp.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, P.restLength, P.wheelRadius * this.radiusK[i]);
     }
     this.controller = c;
     this.active = true;
@@ -405,6 +446,9 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.turboTop = predictTopSpeed(P) * this.turbo.topFactorFor(build.perf.turbo ?? 0);
     this.headlights?.setColor(build.extras.headlightColor);
     this.state.exploded = false;
+    // V03: generated vehicles report their size (the chase camera can't measure their proxy visual); trucks add trailers
+    this.state.rigLength = this.gen ? d.halfExtents.z * 2 : undefined;
+    this.state.rigHeight = this.gen ? d.colliderOffset.y + d.halfExtents.y : undefined;
     this.charT = 1;
     this.placeAt(pose);
     this.lightsDirty = true;
@@ -436,6 +480,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.controller = null;
     this.chassis = null;
     this.chassisCollider = null;
+    this.extraCols.length = 0;
+    this.loadK.fill(1);
     this.visual = null;
     this.object = null;
     this.active = false;
@@ -472,7 +518,94 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
 
   private updateWheelbase(): void {
     const wp = this.visual?.dims.wheelPositions;
+    if (wp && wp.length > 4) {
+      // V03: front (steered) axles to the middle of the fixed ones (a tandem's virtual axle)
+      let zf = 0, nf = 0, zr = 0, nr = 0;
+      for (let i = 0; i < Math.min(MAX_WHEELS, wp.length); i++) {
+        if (this.frontW[i]) (zf += wp[i].z), nf++;
+        else (zr += wp[i].z), nr++;
+      }
+      this.wheelbase = nf && nr ? Math.max(1.5, zf / nf - zr / nr) : CONFIG.vehicle.assist.wheelbaseFallback;
+      return;
+    }
     this.wheelbase = wp && wp.length >= 4 ? Math.max(1.5, (wp[0].z + wp[1].z - wp[2].z - wp[3].z) * 0.5) : CONFIG.vehicle.assist.wheelbaseFallback;
+  }
+
+  /**
+   * V03 · wheel roles of what is driven now: hero cars (and any 4-wheel visual without a def) FL FR steer + front grip,
+   * RL RR handbrake; generated defs take steer share / handbrake / radius per axle (2 wheels per axle, left first),
+   * and > 2 axles split the drive by the axles' `drive` shares.
+   */
+  private setupWheels(d: { wheelPositions: THREE.Vector3[] }): void {
+    const n = Math.min(MAX_WHEELS, d.wheelPositions.length);
+    this.nW = n;
+    const axles = this.gen?.def.axles;
+    const fromDef = !!axles && axles.length >= 2 && n === axles.length * 2;
+    let total = 0;
+    if (fromDef) for (const a of axles!) total += a.drive;
+    this.axleDrive = fromDef && axles!.length > 2 ? [] : null;
+    const r0 = fromDef ? Math.max(0.05, axles![0].radius) : 1;
+    for (let i = 0; i < MAX_WHEELS; i++) {
+      this.loadK[i] = 1;
+      if (i >= n) {
+        this.steerK[i] = 0;
+        this.frontW[i] = this.hbW[i] = false;
+        this.radiusK[i] = 1;
+        continue;
+      }
+      if (fromDef) {
+        const a = axles![i >> 1];
+        const steer = a.steer ?? (i < 2 ? 1 : 0);
+        this.steerK[i] = steer;
+        this.frontW[i] = i < 2 || steer > 0;
+        this.hbW[i] = a.handbrake ?? !this.frontW[i];
+        this.radiusK[i] = a.radius / r0;
+        this.axleDrive?.push(total > 0 ? a.drive / total : i >= n - 2 ? 1 : 0);
+      } else {
+        const front = i < 2;
+        this.steerK[i] = front ? 1 : 0;
+        this.frontW[i] = front;
+        this.hbW[i] = !front;
+        this.radiusK[i] = 1;
+      }
+    }
+    const st = this.state.wheels;
+    while (st.length < n) st.push({ position: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), contact: false, slip: 0, surface: 'asphalt', rpm: 0 });
+    st.length = n;
+    this.updateWheelbase();
+  }
+
+  /** Drive share of wheel i (× driveForce × 0.5): the front / rear split, or (> 2 axles) its axle's share. */
+  private driveShare(i: number, P: { driveFront: number }): number {
+    const ad = this.axleDrive;
+    return ad ? ad[i] : this.frontW[i] ? P.driveFront : 1 - P.driveFront;
+  }
+
+  /**
+   * V03 · a trailer's kingpin rests on this vehicle: `kg` of static load at local z (0 = remove). The axles around it
+   * get stiffer springs (same sag) so the rig sits level and the drive axles get the traction a real hitch load gives.
+   */
+  setHitchLoad(kg: number, z: number): void {
+    const visual = this.visual;
+    this.loadK.fill(1);
+    if (!visual || !(kg > 0)) return;
+    const wp = visual.dims.wheelPositions;
+    const n = this.nW;
+    let zf = 0, nf = 0, zr = 0, nr = 0;
+    for (let i = 0; i < n; i++) {
+      if (this.frontW[i]) (zf += wp[i].z), nf++;
+      else (zr += wp[i].z), nr++;
+    }
+    if (!nf || !nr) return;
+    zf /= nf;
+    zr /= nr;
+    const span = Math.max(0.5, zf - zr);
+    const rearShare = clamp((zf - z) / span, 0, 1.2);
+    const own = Math.max(1, this.params.mass) / n;
+    for (let i = 0; i < n; i++) {
+      const extra = this.frontW[i] ? (kg * (1 - rearShare)) / nf : (kg * rearShare) / nr;
+      this.loadK[i] = Math.max(0.4, 1 + extra / own);
+    }
   }
 
   /** Mass, centre of mass and inertia on the body (collider has zero density). Re-applied when tuning changes. */
@@ -506,8 +639,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     if (!c || !visual) return;
     const P = this.params;
     const g = Math.abs(CONFIG.physics.gravity);
-    const sag = Math.min(P.travel * 0.9, g / (4 * Math.max(1, P.stiffness)));
-    for (let i = 0; i < 4; i++) {
+    const sag = Math.min(P.travel * 0.9, g / (this.nW * Math.max(1, P.stiffness)));
+    for (let i = 0; i < this.nW; i++) {
       const wp = visual.dims.wheelPositions[i];
       // Hard point chosen so the wheel sits exactly at the modelled position at static sag (stock ride height).
       const hy = wp.y + (P.restLength - P.rideOffset) - sag;
@@ -520,11 +653,13 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       }
       c.setWheelSuspensionRestLength(i, P.restLength);
       c.setWheelMaxSuspensionTravel(i, P.travel);
-      c.setWheelRadius(i, P.wheelRadius * this.tyres.radius[i]);
-      c.setWheelSuspensionStiffness(i, P.stiffness);
-      c.setWheelSuspensionCompression(i, P.compression);
-      c.setWheelSuspensionRelaxation(i, P.relaxation);
-      c.setWheelMaxSuspensionForce(i, P.maxSuspForce);
+      c.setWheelRadius(i, P.wheelRadius * this.radiusK[i] * this.tyres.radius[i]);
+      c.setWheelSuspensionStiffness(i, P.stiffness * this.loadK[i]);
+      // Rapier's spring / damper forces scale with the chassis mass: a hitch load (loadK) keeps the damping ratio
+      const dk = this.loadK[i] === 1 ? 1 : Math.sqrt(this.loadK[i]);
+      c.setWheelSuspensionCompression(i, P.compression * dk);
+      c.setWheelSuspensionRelaxation(i, P.relaxation * dk);
+      c.setWheelMaxSuspensionForce(i, P.maxSuspForce * this.loadK[i]);
     }
     this.applyMassProps();
   }
@@ -585,7 +720,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     // ── contacts from the previous controller update
     let nContact = 0;
     this.groundN.set(0, 0, 0);
-    for (let i = 0; i < 4; i++) {
+    const nW = this.nW;
+    for (let i = 0; i < nW; i++) {
       if (this.contact[i]) {
         nContact++;
         this.groundN.add(this.wheelNormal[i]);
@@ -600,8 +736,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const weather = this.ctx.env?.weather;
     const weatherGrip = clamp(weather?.grip ?? 1, 0.2, 1.2);
     let surfAvg = 0;
-    for (let i = 0; i < 4; i++) surfAvg += this.surfaceGrip[i];
-    surfAvg *= 0.25;
+    for (let i = 0; i < nW; i++) surfAvg += this.surfaceGrip[i];
+    surfAvg *= 1 / nW;
     this.wild = 1 + V.turbo.lowGripWild * Math.max(0, 1 - weatherGrip * surfAvg);
 
     // ── inputs (smoothed for keys / near-digital touch); in plane mode the car is parked
@@ -661,8 +797,6 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const clutchIn = hb && P.driveFront < 0.01;
     const driveForce = this.drivetrain.step(dt, P, drive, this.reverse, vF, nContact > 0, clutchIn);
     if (dead) this.drivetrain.rpm = this.engineStall.rpm; // spun down / chugging on the starter
-    const frontF = driveForce * P.driveFront * 0.5;
-    const rearF = hb ? 0 : driveForce * (1 - P.driveFront) * 0.5;
 
     // ── grip states: handbrake / power slide / lift-off kick / ESC
     const beta = absV > 2.5 && grounded ? Math.atan2(vL, absV) : 0;
@@ -728,12 +862,13 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     }
     const absMod = 1 - B.absPulse * (0.5 + 0.5 * Math.sin(this.time * B.absHz * Math.PI * 2));
     const hold = parked || (drive < 0.05 && brake < 0.05 && absV < B.parkHold && nContact >= 3 && !hb);
-    const nDriven = (P.driveFront > 0 ? 2 : 0) + (P.driveFront < 1 ? 2 : 0);
+    let nDriven = 0;
+    for (let i = 0; i < nW; i++) if (this.driveShare(i, P) > 0) nDriven++;
     const speedSide = lerp(1, T.highSpeedSide, clamp(absV / 55, 0, 1));
     const turboSide = Math.max(0.5, 1 - (1 - V.turbo.sideGrip) * tl * Math.min(2, this.wild));
-    const staticN = (P.mass * g) / 4;
-    for (let i = 0; i < 4; i++) {
-      const front = i < 2;
+    const staticN = (P.mass * g) / nW;
+    for (let i = 0; i < nW; i++) {
+      const front = this.frontW[i];
       const N = this.contact[i] ? Math.max(this.suspForce[i], staticN * 0.25) : staticN;
       const surf = this.surfaceGrip[i] * weatherGrip;
       let mu = (front ? P.gripFront : P.gripRear * rearGripMul) * surf;
@@ -747,17 +882,18 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       side *= tg;
       const limit = 2 * mu * N * dt; // forward impulse at which the tyre saturates (Rapier fwd factor 0.5)
       // ABS: each wheel may use up to absLimit of its real grip (μ·load), pulsing gently at the limit — no lock-up
-      const want = brakeTotal * (front ? B.frontBias : 1 - B.frontBias) * 0.5 * dt;
+      // > 2 axles: the brake force spreads evenly over the wheels (ABS caps each by its own load)
+      const want = brakeTotal * (this.axleDrive ? 2 / nW : front ? B.frontBias : 1 - B.frontBias) * 0.5 * dt;
       const absCap = B.absLimit * mu * N * dt;
       let bImp = want > absCap ? absCap * absMod : want;
       this.absActive[i] = want > absCap && absV > 3;
-      const driven = front ? P.driveFront > 0 : P.driveFront < 1;
-      if (driven && engineBrake > 0) bImp += (engineBrake * dt) / nDriven;
-      if (!front && hb) bImp = Math.max(bImp, B.handbrake * limit);
+      const share = this.driveShare(i, P);
+      if (share > 0 && engineBrake > 0) bImp += (engineBrake * dt) / nDriven;
+      if (this.hbW[i] && hb) bImp = Math.max(bImp, B.handbrake * limit);
       if (hold) bImp = Math.max(bImp, P.mass * g * 0.3 * dt);
       c.setWheelBrake(i, bImp);
-      c.setWheelEngineForce(i, parked ? 0 : front ? frontF : rearF);
-      c.setWheelSteering(i, front ? angle : 0);
+      c.setWheelEngineForce(i, parked || (hb && this.hbW[i]) ? 0 : driveForce * share * 0.5);
+      c.setWheelSteering(i, this.steerK[i] !== 0 ? angle * this.steerK[i] : 0);
       c.setWheelFrictionSlip(i, mu);
       c.setWheelSideFrictionStiffness(i, side);
     }
@@ -767,7 +903,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     // ── read wheel results
     nContact = 0;
     let dragSurf = 0;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < nW; i++) {
       const inContact = c.wheelIsInContact(i);
       this.contact[i] = inContact;
       this.suspForce[i] = c.wheelSuspensionForce(i) ?? 0;
@@ -887,12 +1023,12 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     // ── bump stops: fully compressed wheels push harder (hard landings don't slam the chassis)
     if (nContact > 0) {
       const minLen = P.restLength - P.travel + 0.01;
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < nW; i++) {
         if (!this.contact[i] || this.suspCurr[i] > minLen) continue;
         const wp = this.visual.dims.wheelPositions[i];
         const hp = this.v1.set(wp.x, this.hardY[i], wp.z).applyQuaternion(this.q).add(pos);
         const vUp = Math.max(0, -body.velocityAtPoint(hp, this.rv).y);
-        const mag = P.mass * 0.25 * (V.suspension.bumpStop * g + vUp * 6) * dt;
+        const mag = P.mass * (1 / nW) * this.loadK[i] * (V.suspension.bumpStop * g + vUp * 6) * dt;
         body.applyImpulseAtPoint(this.v2.copy(up).multiplyScalar(mag), hp, true);
       }
     }
@@ -1042,15 +1178,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const left = this.left.set(1, 0, 0).applyQuaternion(this.q);
     const hb = s.handbrake;
     const vF = s.speed;
-    for (let i = 0; i < 4; i++) {
-      const front = i < 2;
+    for (let i = 0; i < this.nW; i++) {
+      const front = this.frontW[i];
       const ws = s.wheels[i];
       ws.contact = this.contact[i];
-      const r0 = P.wheelRadius * this.tyres.radius[i];
-      const driven = front ? P.driveFront > 0 : P.driveFront < 1;
+      const r0 = P.wheelRadius * this.radiusK[i] * this.tyres.radius[i];
+      const driven = this.driveShare(i, P) > 0;
       let slip = 0;
       if (this.contact[i]) {
-        const a = front ? this.steerAngle : 0;
+        const a = this.steerK[i] !== 0 ? this.steerAngle * this.steerK[i] : 0;
         const ca = Math.cos(a), sa = Math.sin(a);
         const vp = body.velocityAtPoint(this.contactPoint[i], this.rv);
         const wfx = fwd.x * ca + left.x * sa, wfy = fwd.y * ca + left.y * sa, wfz = fwd.z * ca + left.z * sa;
@@ -1060,7 +1196,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
         slip = smoothstep(T.slipLatStart, T.slipLatFull, Math.abs(lat));
         if (this.absActive[i]) slip = Math.max(slip, 0.3); // ABS chatter at the grip limit
         let spin = lon / r0;
-        if (!front && hb && Math.abs(lon) > 1.2) {
+        if (this.hbW[i] && hb && Math.abs(lon) > 1.2) {
           slip = Math.max(slip, 0.85 * smoothstep(1.2, 7, Math.abs(lon)));
           spin = 0;
         } else if (driven && this.drivetrain.gear === 1 && this.drivePedal > 0.7 && vF >= -0.5 && vF < T.launchSlipSpeed) {
@@ -1070,7 +1206,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
         }
         this.spinVel[i] = spin;
       } else {
-        const target = driven && this.drivePedal > 0.1 && !(hb && !front) ? ((this.drivetrain.rpm / 60) * 2 * Math.PI) / Math.max(1, this.drivetrain.ratio(P) * P.finalDrive) * (this.reverse ? -1 : 1) : this.spinVel[i] * 0.985;
+        const target = driven && this.drivePedal > 0.1 && !(hb && this.hbW[i]) ? ((this.drivetrain.rpm / 60) * 2 * Math.PI) / Math.max(1, this.drivetrain.ratio(P) * P.finalDrive) * (this.reverse ? -1 : 1) : this.spinVel[i] * 0.985;
         this.spinVel[i] = damp(this.spinVel[i], target, 4, dt);
       }
       ws.slip = damp(ws.slip, slip, 20, dt);
@@ -1081,7 +1217,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const R = CONFIG.vehicle.recovery;
     const pressing = this.ctx.input.state.throttle > 0.3 || this.ctx.input.state.brake > 0.3;
     const slow = s.velocity.length() < R.stuckSpeed;
-    const candidate = carMode && slow && (upY < R.upDot || (this.nContact <= 1 && this.airTime > 0.3) || (pressing && this.nContact < 4 && upY < 0.75));
+    const candidate = carMode && slow && (upY < R.upDot || (this.nContact <= 1 && this.airTime > 0.3) || (pressing && this.nContact < Math.min(4, this.nW) && upY < 0.75));
     this.stuckT = candidate ? this.stuckT + dt : Math.max(0, this.stuckT - dt * 3);
     if (!this.promptShown && this.stuckT >= R.stuckTime) this.setPrompt(true);
     else if (this.promptShown && (this.stuckT <= 0 || !carMode)) this.setPrompt(false);
@@ -1114,14 +1250,14 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     // Wheels: suspension travel, steering, spin, camber; world contact points for fx
     const P = this.params;
     const camber = (clamp(this.build.stance?.camber ?? 0, 0, 1) * CONFIG.vehicle.wheelVisual.camberMaxDeg * Math.PI) / 180;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < this.nW; i++) {
       const wv = visual.wheels[i];
       const ws = s.wheels[i];
       const len = lerp(this.suspPrev[i], this.suspCurr[i], alpha);
       const wp = visual.dims.wheelPositions[i];
       if (wv) {
         wv.pivot.position.y = this.hardY[i] - len;
-        wv.pivot.rotation.y = i < 2 ? this.steerAngle : 0;
+        wv.pivot.rotation.y = this.steerK[i] !== 0 ? this.steerAngle * this.steerK[i] : 0;
         wv.pivot.rotation.z = wp.x > 0 ? camber : -camber; // left (+X) wheels: + tilts the top inward
         this.spinAngle[i] = (this.spinAngle[i] + this.spinVel[i] * dt) % (Math.PI * 2);
         wv.spin.rotation.x = this.spinAngle[i];
@@ -1129,7 +1265,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
         const sq = this.tyres.flat[i] ? CONFIG.vehicle.tyreBurst.squash : 1;
         if (wv.pivot.scale.y !== sq) wv.pivot.scale.set(sq === 1 ? 1 : CONFIG.vehicle.tyreBurst.widen, sq, 1);
       }
-      ws.position.set(wp.x, this.hardY[i] - len - P.wheelRadius * this.tyres.radius[i], wp.z).applyQuaternion(obj.quaternion).add(obj.position);
+      ws.position.set(wp.x, this.hardY[i] - len - P.wheelRadius * this.radiusK[i] * this.tyres.radius[i], wp.z).applyQuaternion(obj.quaternion).add(obj.position);
       if (this.contact[i]) ws.normal.copy(this.wheelNormal[i]);
       else ws.normal.set(0, 1, 0).applyQuaternion(obj.quaternion);
     }
@@ -1241,14 +1377,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       if (l > 1) (dx = d.x / l), (dz = d.z / l);
     }
     const score = this.wheelScore;
-    for (let i = 0; i < 4; i++) {
+    const nW = this.nW;
+    for (let i = 0; i < nW; i++) {
       const wp = visual.dims.wheelPositions[i];
       const l = Math.hypot(wp.x, wp.z) || 1;
       score[i] = this.tyres.flat[i] ? -9 : dx || dz ? (wp.x * dx + wp.z * dz) / l + Math.random() * 0.15 : Math.random();
     }
     for (let k = 0; k < n; k++) {
       let bi = -1;
-      for (let i = 0; i < 4; i++) if (score[i] > -9 && (bi < 0 || score[i] > score[bi])) bi = i;
+      for (let i = 0; i < nW; i++) if (score[i] > -9 && (bi < 0 || score[i] > score[bi])) bi = i;
       if (bi < 0) return;
       score[bi] = -9;
       this.burstTyre(bi, 'blast', k * 0.07);
@@ -1260,11 +1397,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const visual = this.visual;
     const body = this.chassis;
     const i = wheel | 0;
-    if (!this.active || !visual || !body || this.state.exploded || i < 0 || i > 3 || this.tyres.flat[i]) return false;
+    if (!this.active || !visual || !body || this.state.exploded || i < 0 || i >= this.nW || this.tyres.flat[i]) return false;
     const s = this.state;
     const wp = visual.dims.wheelPositions[i];
     const up = this.v2.set(0, 1, 0).applyQuaternion(s.quaternion);
-    const hub = this.hub.copy(s.wheels[i].position).addScaledVector(up, this.params.wheelRadius * this.tyres.radius[i]);
+    const hub = this.hub.copy(s.wheels[i].position).addScaledVector(up, this.params.wheelRadius * this.radiusK[i] * this.tyres.radius[i]);
     const lr = wp.x >= 0 ? 1 : -1; // +X = the car's left
     const out = this.side.set(lr, 0, 0).applyQuaternion(s.quaternion);
     if (!this.tyres.burst(i, hub, s.velocity, out, cause, delay)) return false;
@@ -1291,15 +1428,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     const C = CONFIG.vehicle.tyreBurst;
     const ty = this.tyres;
     const absV = Math.abs(vF);
-    const thump = C.thump * smoothstep(1.5, 8, absV) * (1 - 0.6 * smoothstep(18, 40, absV)) * mass * 0.25;
-    for (let i = 0; i < 4; i++) {
+    const thump = C.thump * smoothstep(1.5, 8, absV) * (1 - 0.6 * smoothstep(18, 40, absV)) * mass * (1 / this.nW);
+    for (let i = 0; i < this.nW; i++) {
       if (!ty.flat[i] || !this.contact[i]) continue;
       const cp = this.contactPoint[i];
       if (absV > 0.4) {
         const mag = Math.min(C.drag * Math.max(0, this.suspForce[i]) * dt, absV * mass * 0.02);
         body.applyImpulseAtPoint(this.v1.copy(fwd).multiplyScalar(-Math.sign(vF) * mag), cp, true);
       }
-      ty.phase[i] += (absV / Math.max(0.05, wheelRadius * ty.radius[i])) * dt;
+      ty.phase[i] += (absV / Math.max(0.05, wheelRadius * this.radiusK[i] * ty.radius[i])) * dt;
       if (ty.phase[i] >= Math.PI * 2) {
         ty.phase[i] %= Math.PI * 2;
         if (thump > 0) body.applyImpulseAtPoint(this.v1.copy(up).multiplyScalar(thump), cp, true);
@@ -1458,7 +1595,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
       this.ctx.engine.scene.add(clone);
       wv.pivot.visible = false;
       this.debris.spawn(clone, 'clone', 'plastic', outward(clone.position, new THREE.Vector3()), new THREE.Vector3(rnd(), rnd(), rnd()).multiplyScalar(X.debrisSpin), 18);
-      this.ctx.events.emit('partDetached', { part: 'wheel' + WHEEL_NAMES[i], position: clone.position });
+      this.ctx.events.emit('partDetached', { part: 'wheel' + (WHEEL_NAMES[i] ?? `W${i}`), position: clone.position });
     }
 
     // Throw the chassis up, tumbling. The controller is no longer updated: it's just a rigid body now.
@@ -1466,7 +1603,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     body.applyImpulse({ x: rnd() * X.sideSpeed * m, y: X.upSpeed * m, z: rnd() * X.sideSpeed * m }, true);
     const av = body.angvel(this.rv);
     body.setAngvel({ x: av.x + rnd() * X.spin, y: av.y + rnd() * X.spin * 0.6, z: av.z + rnd() * X.spin }, true);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < this.nW; i++) {
       this.controller?.setWheelEngineForce(i, 0);
       this.controller?.setWheelBrake(i, 0);
       this.contact[i] = false;
@@ -1570,8 +1707,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.stunts.reset();
     this.setPrompt(false);
     const g = Math.abs(CONFIG.physics.gravity);
-    const eq = P.restLength - Math.min(P.travel * 0.9, g / (4 * Math.max(1, P.stiffness)));
-    for (let i = 0; i < 4; i++) {
+    const eq = P.restLength - Math.min(P.travel * 0.9, g / (this.nW * Math.max(1, P.stiffness)));
+    for (let i = 0; i < this.nW; i++) {
       this.suspPrev[i] = this.suspCurr[i] = eq;
       this.contact[i] = false;
       this.suspForce[i] = 0;

@@ -1,0 +1,389 @@
+import * as THREE from 'three';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import type { FleetSystem } from '../fleet/FleetSystem';
+import type { FleetVehicle } from '../fleet/FleetVehicle';
+import type { SpecialHook } from '../fleet/types';
+import { TRUCKS } from './config';
+import { SEMI_ID, TRAILERS, TRUCK_DEFS, trailerFor, type RigKind, type TrailerSpec } from './defs';
+import { FireRiver } from './FireRiver';
+import { SEMI } from './geo';
+import { TrailerRig, type TowLink, type UnhitchWhy } from './TrailerRig';
+
+/**
+ * V03 · ctx.trucks: big rigs with real trailers. Owns every trailer rig (the player's and loose ones), the semi's
+ * specials (G hitch / unhitch, V cargo function through V01's shared fleet.special buttons), the tanker's two-stage
+ * death (D01 rupture r 20 → 0.4 s → F01 huge fireball r 45 + the fire river) and the rig on reset (R: hitched and
+ * loaded again behind the tractor; a wrecked trailer stays where it burns). Rigs drive as 'car' (the player's
+ * PlayerVehicle on its N-wheel path).
+ */
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** V03: a hitched trailer folded past 60° against its tractor (angle in degrees, signed). */
+    'trucks.jackknife': { position: THREE.Vector3; angle: number };
+    /** V03: a trailer came off its hitch (why: manual | jackknife | torn | blast | gone). */
+    'trucks.unhitch': { position: THREE.Vector3; why: string };
+    /** V03: cargo spilled (cars off a carrier, logs, rubble, boxes). */
+    'trucks.spill': { kind: string; count: number };
+  }
+}
+
+export interface ITrucks {
+  readonly rigs: readonly TrailerRig[];
+  /** The rig coupled to (or last coupled to) the player's tractor. */
+  readonly player: TrailerRig | null;
+  readonly kind: RigKind | null;
+  /** G: unhitch, or hitch the loose trailer behind. Returns a short report. */
+  toggleHitch(): string;
+  /** V: the trailer's cargo function (dump, ramps, stakes…). */
+  cargoFn(): string;
+  readonly stats: Record<string, number>;
+}
+
+declare module '../../game/contracts' {
+  interface GameContext {
+    /** V03 trucks (src/features/trucks). */
+    trucks?: ITrucks;
+  }
+}
+
+declare module '../../game/features' {
+  interface FeatureMap {
+    trucks: ITrucks;
+  }
+}
+
+interface PendingBlast {
+  rig: TrailerRig;
+  t: number;
+}
+
+const _p = new THREE.Vector3();
+const _v = new THREE.Vector3();
+const _u = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _rt = { x: 0, y: 0, z: 0 };
+const _rq = { x: 0, y: 0, z: 0, w: 1 };
+const UP = new THREE.Vector3(0, 1, 0);
+
+export class TruckSystem implements FeatureSystem, ITrucks {
+  readonly name = 'trucks';
+  readonly rigs: TrailerRig[] = [];
+  player: TrailerRig | null = null;
+  kind: RigKind | null = null;
+  readonly river: FireRiver;
+  readonly stats = { trailers: 0, jackknifes: 0, unhitches: 0, tankers: 0, spills: 0, rivers: 0 };
+  /** Next become snaps the rig onto the nearest road (the `truck <kind>` command). */
+  snapToRoad = false;
+  private readonly hitch = new THREE.Vector3(0, SEMI.hitch.y, SEMI.hitch.z);
+  private readonly link: TowLink;
+  private readonly hook: SpecialHook;
+  private blasts: PendingBlast[] = [];
+  private frame = 0;
+  /** A loose trailer whose kingpin is near the fifth wheel (HITCH button), refreshed every few frames. */
+  private near: TrailerRig | null = null;
+  private nearD = Infinity;
+  // the specials hook's answers, made once (FleetSystem reads them every frame)
+  private readonly doHitch = (): void => this.toast(this.toggleHitch());
+  private readonly doCargo = (): void => this.toast(this.cargoFn());
+  private readonly labels: [string, string] = ['DUMP', 'HITCH'];
+  private readonly icons: [string, string] = ['⤵️', '🔗'];
+
+  constructor(readonly ctx: GameContext) {
+    this.river = new FireRiver(ctx);
+    const v = ctx.vehicle;
+    this.link = {
+      body: () => (v.active && v.defId === SEMI_ID ? v.chassis : null),
+      hitch: this.hitch,
+      pedal: () => v.state.brake,
+      handbrake: () => v.state.handbrake,
+      dead: () => v.state.exploded,
+      setLoad: (kg, z) => v.setHitchLoad?.(kg, z),
+    };
+    const self = this;
+    // G (SPECIAL1, r4) hitch / unhitch: shown while hitched or near a loose kingpin; V (SPECIAL2, r5) the cargo function
+    this.hook = {
+      get onSpecial2() {
+        return self.player?.hitched || self.near ? self.doHitch : undefined;
+      },
+      get onSpecial() {
+        return self.player?.hitched && self.player.spec.fn ? self.doCargo : undefined;
+      },
+      get label(): [string, string] {
+        const l = self.labels;
+        l[0] = self.player?.spec.fn?.label ?? 'DUMP';
+        l[1] = self.player?.hitched ? 'UNHITCH' : 'HITCH';
+        return l;
+      },
+      get icon(): [string, string] {
+        self.icons[0] = self.player?.spec.fn?.icon ?? '⤵️';
+        return self.icons;
+      },
+    };
+    const fleet = ctx.fleet;
+    if (fleet) {
+      for (const d of TRUCK_DEFS) fleet.registerDef(d);
+      fleet.registerSpecial('trucks.rig', () => this.hook);
+    }
+  }
+
+  init(): void {
+    const ev = this.ctx.events;
+    ev.on('carReset', () => this.onReset());
+    ev.on('originShift', ({ delta }) => this.river.shift(delta.x, delta.z));
+    ev.on('trucks.jackknife', (e) => {
+      this.stats.jackknifes++;
+      this.ctx.events.emit('bigMoment', { position: e.position, score: 2, kind: 'jackknife', radius: 18 });
+    });
+    ev.on('trucks.unhitch', () => this.stats.unhitches++);
+    ev.on('trucks.spill', (e) => (this.stats.spills += e.count));
+  }
+
+  private get fleetSys(): FleetSystem | null {
+    return (this.ctx.fleet as unknown as FleetSystem | undefined) ?? null;
+  }
+
+  private toast(text: string): void {
+    if (text) this.ctx.events.emit('toast', { text, ms: 1400 });
+  }
+
+  /** Scale of the driven semi (fleet giant mode). */
+  private semiScale(): number {
+    return (this.ctx.vehicle.visual as { scale?: number } | null)?.scale ?? 1;
+  }
+
+  // ─────────────────────────────── rigs ───────────────────────────────
+  private adopt(fv: FleetVehicle, spec: TrailerSpec, link: TowLink | null): TrailerRig {
+    const rig = new TrailerRig(this.ctx, spec, fv, link);
+    rig.onDeath = (r) => this.onTrailerDeath(r);
+    this.rigs.push(rig);
+    this.stats.trailers++;
+    return rig;
+  }
+
+  /**
+   * Couple a new trailer of `kind` behind the player's semi (Become / R after a wreck). The previous player trailer
+   * is let go where it is. null = no semi driven / no such trailer.
+   */
+  attachNew(kind: RigKind): TrailerRig | null {
+    const spec = trailerFor(kind);
+    const v = this.ctx.vehicle;
+    const tb = this.link.body();
+    const fleet = this.fleetSys;
+    if (!spec || !tb || !fleet) return null;
+    const s = this.semiScale();
+    this.hitch.set(0, SEMI.hitch.y * s, SEMI.hitch.z * s);
+    if (this.player) this.player.release();
+    this.player = null;
+    const t = tb.translation();
+    const f = v.state.forward;
+    const yaw = Math.atan2(f.x, f.z);
+    const back = (SEMI.hitch.z - spec.kingpin.z) * s;
+    const h = fleet.spawn(spec.defId, { position: { x: t.x + Math.sin(yaw) * back, y: t.y, z: t.z + Math.cos(yaw) * back }, yaw }, { ai: 'none', scale: s, physics: true });
+    if (!h) return null;
+    const rig = this.adopt(h as FleetVehicle, spec, this.link);
+    this.player = rig;
+    this.kind = kind;
+    rig.want();
+    rig.rehitch();
+    this.setRigLength();
+    return rig;
+  }
+
+  /** Despawn the player's trailer (become another rig kind, `truck` cleanup). */
+  dropPlayer(): void {
+    const r = this.player;
+    this.player = null;
+    if (!r) return;
+    r.release();
+  }
+
+  toggleHitch(): string {
+    const r = this.player;
+    if (r?.hitched) {
+      r.detach('manual');
+      return r.legsDown ? 'Unhitched: landing legs down' : 'Unhitched at speed: it rolls on alone!';
+    }
+    this.findNear();
+    const n = this.near;
+    if (!n || !this.link.body()) return this.link.body() ? 'No trailer to hitch: reverse the fifth wheel under a kingpin' : '';
+    // within 2 m and < 2 m/s relative: couple
+    const tb = this.link.body()!;
+    const lv = tb.linvel();
+    const rv = n.fv.body?.linvel();
+    const rel = rv ? Math.hypot(lv.x - rv.x, lv.y - rv.y, lv.z - rv.z) : 0;
+    if (this.nearD > TRUCKS.rehitchDist * this.semiScale()) return `Back up closer (${this.nearD.toFixed(1)} m to the kingpin)`;
+    if (rel > TRUCKS.rehitchSpeed) return 'Too fast to hitch';
+    if (this.player && this.player !== n) this.player.release();
+    n.link = this.link;
+    this.player = n;
+    this.kind = n.spec.kind === 'dolly' || n.spec.kind === 'flatbed' ? this.kind : (n.spec.kind as RigKind);
+    n.want();
+    if (!n.attach()) return 'Could not hitch';
+    this.setRigLength();
+    this.ctx.events.emit('vibrate', { pattern: [30, 20, 60] });
+    return `Hitched: ${n.fv.def.name}`;
+  }
+
+  cargoFn(): string {
+    const r = this.player;
+    if (!r?.hitched) return 'No trailer';
+    if (!r.spec.fn) return `${r.fv.def.name}: no function`;
+    return `${r.spec.fn.label}: arrives with V03-b`;
+  }
+
+  /** R: the rig comes back hitched and loaded behind the tractor; a dead trailer stays as a wreck, a new one comes. */
+  private onReset(): void {
+    this.resetRig();
+  }
+
+  /** The player's rig hitched + loaded straight behind the semi again (reset, teleport). */
+  resetRig(): void {
+    const r = this.player;
+    if (!r || !this.link.body()) return;
+    this.river.clear();
+    if (!r.alive || r.fv.dead) {
+      const kind = this.kind;
+      r.release();
+      this.player = null;
+      if (kind) this.attachNew(kind);
+      return;
+    }
+    r.link = this.link;
+    r.want();
+    r.rehitch();
+    this.setRigLength();
+  }
+
+  /** VehicleState.rigLength / rigHeight: the chase camera frames the whole rig (F03 reads them). */
+  private setRigLength(): void {
+    const v = this.ctx.vehicle;
+    if (v.defId !== SEMI_ID) return;
+    const s = this.semiScale();
+    const st = v.state as { rigLength?: number; rigHeight?: number };
+    const r = this.player;
+    if (r?.hitched) {
+      const back = (r.fv.def.body.length / 2 - r.spec.kingpin.z) * s;
+      st.rigLength = (SEMI.L / 2 - SEMI.hitch.z) * s + back;
+      st.rigHeight = Math.max(SEMI.fairing, r.fv.def.body.height) * s;
+    } else {
+      st.rigLength = SEMI.L * s;
+      st.rigHeight = SEMI.fairing * s;
+    }
+  }
+
+  // ─────────────────────────────── tanker ───────────────────────────────
+  private onTrailerDeath(rig: TrailerRig): void {
+    if (rig.spec.kind !== 'tanker') return;
+    // stage 1 is D01's own blast (explodes r 20, impulse 14, at once); the fireball follows in 0.4 s
+    this.blasts.push({ rig, t: TRUCKS.tankerDelay });
+    this.tankCentre(rig.fv, _p);
+    this.ctx.events.emit('bigMoment', { position: _p.clone(), score: 3, kind: 'tanker', radius: TRUCKS.tankerRadius, predictedAt: TRUCKS.tankerDelay });
+  }
+
+  private tankCentre(fv: FleetVehicle, out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(UP).applyQuaternion(fv.quaternion).multiplyScalar(fv.colY).add(fv.position);
+  }
+
+  private tankerBoom(rig: TrailerRig): void {
+    const fv = rig.fv;
+    const pos = this.tankCentre(fv, new THREE.Vector3());
+    const vel = _v.copy(fv.preVel);
+    const fx = this.ctx.fx;
+    let ok = false;
+    try {
+      if (fx.blast) {
+        fx.blast({ position: pos, velocity: vel, radius: TRUCKS.tankerRadius, impulse: TRUCKS.tankerImpulse, tier: 'huge', source: 'trucks.tanker', sourceRef: fv });
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      this.ctx.damage?.apply({ position: pos, radius: TRUCKS.tankerRadius, impulse: TRUCKS.tankerImpulse, kind: 'explosion', source: 'trucks.tanker', sourceRef: fv, legacyEvent: true });
+      fx.explosionEx?.({ position: pos, velocity: vel, radius: 22, kind: 'secondary', light: true });
+    }
+    this.stats.tankers++;
+    // the fire river runs downhill from the rupture (else the way the tanker was moving)
+    _u.copy(vel);
+    if (_u.lengthSq() < 4) _u.set(0, 0, 1).applyQuaternion(fv.quaternion);
+    this.river.start(pos, _u);
+    this.stats.rivers = this.river.count;
+    this.ctx.events.emit('bigMoment', { position: pos, score: 3, kind: 'tanker', radius: TRUCKS.tankerRadius });
+    this.ctx.events.emit('vibrate', { pattern: [120, 40, 260] });
+  }
+
+  // ─────────────────────────────── loop ───────────────────────────────
+  fixedUpdate(dt: number): void {
+    for (const r of this.rigs) r.fixedUpdate(dt);
+  }
+
+  update(dt: number): void {
+    this.frame++;
+    if (this.frame % 30 === 0) this.scan();
+    if (this.frame % 6 === 0) this.findNear();
+    for (const r of this.rigs) r.update(dt);
+    for (let i = this.blasts.length - 1; i >= 0; i--) {
+      const b = this.blasts[i];
+      b.t -= dt;
+      if (b.t > 0) continue;
+      this.blasts.splice(i, 1);
+      if (b.rig.fv.alive) this.tankerBoom(b.rig);
+    }
+    this.river.update(dt);
+    if (this.frame % 20 === 0) this.setRigLength();
+  }
+
+  /** Adopt loose trailers spawned from the menu (legs down, G-hitchable); drop rigs whose trailer is gone. */
+  private scan(): void {
+    const fleet = this.fleetSys;
+    for (let i = this.rigs.length - 1; i >= 0; i--) {
+      const r = this.rigs[i];
+      if (r.fv.alive) continue;
+      r.dispose();
+      this.rigs.splice(i, 1);
+      if (this.player === r) this.player = null;
+    }
+    if (!fleet) return;
+    for (const fv of fleet.vehicles) {
+      if (!fv.alive || fv.def.cls !== 'trailer' || !fv.body || fv.onDeathCb) continue;
+      const spec = TRAILERS[fv.def.id] ?? Object.values(TRAILERS).find((t) => t.defId === fv.def.id);
+      if (spec) this.adopt(fv, spec, null);
+    }
+  }
+
+  /** The loose trailer nearest to the semi's fifth wheel (kingpin within hitchShowDist). */
+  private findNear(): void {
+    this.near = null;
+    this.nearD = Infinity;
+    if (this.player?.hitched || !this.link.body()) return;
+    const tb = this.link.body()!;
+    const t = tb.translation(_rt);
+    const r = tb.rotation(_rq);
+    _p.copy(this.hitch).applyQuaternion(_q.set(r.x, r.y, r.z, r.w)).add(_v.set(t.x, t.y, t.z));
+    const lim = TRUCKS.hitchShowDist * this.semiScale();
+    for (const rig of this.rigs) {
+      if (rig.hitched || !rig.alive || rig.fv.dead || (rig.link && rig.link !== this.link)) continue;
+      const d = rig.kingWorld(_u).distanceTo(_p);
+      if (d < lim && d < this.nearD) {
+        this.nearD = d;
+        this.near = rig;
+      }
+    }
+  }
+
+  detachPlayer(why: UnhitchWhy = 'manual'): string {
+    const r = this.player;
+    if (!r?.hitched) return 'error: no trailer hitched';
+    r.detach(why);
+    return r.legsDown ? 'unhitched (legs down)' : 'unhitched: the trailer rolls on alone';
+  }
+
+  dispose(): void {
+    for (const r of this.rigs) r.dispose();
+    this.rigs.length = 0;
+    this.player = null;
+    this.river.clear();
+  }
+}

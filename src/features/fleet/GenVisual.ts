@@ -56,7 +56,7 @@ export class GenVisual implements CarVisual {
   private extraLights = 0;
   private extraHide = 0;
   private disposed = false;
-  /** Visual wheel spot → controlling wheel (0 FL, 1 FR, 2 RL, 3 RR). */
+  /** Visual wheel spot → controlling wheel (V03: axle × 2 + right; 2 axles = 0 FL, 1 FR, 2 RL, 3 RR). */
   private wheelOf: number[] = [];
   /** Wheel clones thrown by an explosion (vehicle Debris moves them): drawn as loose wheels. */
   private loose: { obj: THREE.Object3D; lw: LooseWheel; corner: number }[] = [];
@@ -77,11 +77,11 @@ export class GenVisual implements CarVisual {
     anchor.scale.setScalar(0.01);
     this.root.add(anchor);
 
-    // wheels: FL, FR, RL, RR = first axle and last axle (4-wheel driving here; N wheels arrive in V03)
+    // wheels (V03 N-wheel driving): one pivot per axle side, axle by axle front → rear, LEFT (+X) first
     const ax = def.axles;
-    const front = ax[0], rear = ax[ax.length - 1];
+    const front = ax[0];
     const pos: THREE.Vector3[] = [];
-    for (const a of [front, rear]) {
+    for (const a of ax) {
       for (const sgn of [1, -1]) {
         const p = new THREE.Vector3(sgn * a.halfTrack * s, a.radius * s, a.z * s);
         pos.push(p);
@@ -105,11 +105,8 @@ export class GenVisual implements CarVisual {
         this.wheels.push({ pivot, spin });
       }
     }
-    for (const w of info.wheels) {
-      const axle = def.axles[w.axle];
-      const isFront = axle === front || (axle !== rear && axle.steer !== 0);
-      this.wheelOf.push((isFront ? 0 : 2) + (w.right ? 1 : 0));
-    }
+    for (const w of info.wheels) this.wheelOf.push(w.axle * 2 + (w.right ? 1 : 0)); // dual tyres follow their side
+
     const H = info.centerY * 2;
     const bottom = r.ground + 0.08;
     this.dims = {
@@ -119,6 +116,8 @@ export class GenVisual implements CarVisual {
       halfExtents: new THREE.Vector3((r.width / 2) * s, ((H - bottom) / 2) * s, (r.length / 2) * s),
       colliderOffset: new THREE.Vector3(0, ((H + bottom) / 2) * s, 0),
       mass: def.mass * s * s * s,
+      // V03: a multi-box chassis (semi tractor: cab + low rails under the fifth wheel)
+      colliders: def.colliders?.map((c) => ({ half: new THREE.Vector3(c.hx * s, c.hy * s, c.hz * s), offset: new THREE.Vector3(c.x * s, c.y * s, c.z * s) })),
     };
     // part proxies (debris bounds = an invisible box of the part's size)
     const pb = info.partBox;
@@ -288,7 +287,8 @@ export class GenVisual implements CarVisual {
       l.obj.updateMatrixWorld(true);
       l.obj.matrixWorld.decompose(_p, _q, _s);
       if (l.corner % 2 === 1) _q.multiply(FLIP);
-      const ax = this.info.def.axles[l.corner < 2 ? 0 : this.info.def.axles.length - 1];
+      const axl = this.info.def.axles;
+      const ax = axl[Math.min(axl.length - 1, l.corner >> 1)];
       _m.compose(_p, _q, _s.set(ax.width * s, ax.radius * s, ax.radius * s));
       l.lw.m.set(_m.elements);
     }

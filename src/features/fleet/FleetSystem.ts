@@ -283,7 +283,12 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     const R = rng(seed);
     const def = defId === 'random' ? this.randomDef(R) : this.def(defId);
     if (!def) return null;
-    while (this.vehicles.length >= FLEET.maxSpawned) this.vehicles.shift()?.despawn();
+    // over the cap: the oldest goes (V03: never a pinned rig part)
+    while (this.vehicles.length >= FLEET.maxSpawned) {
+      const i = this.vehicles.findIndex((x) => !x.pinned);
+      if (i < 0) break;
+      this.vehicles.splice(i, 1)[0].despawn();
+    }
     const info = this.info(def);
     const batch = this.batchOf(def);
     const s = THREE.MathUtils.clamp(o.scale ?? 1, 0.5, 4);
@@ -664,7 +669,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     if (active <= cap) return;
     const c = this.cand;
     c.length = 0;
-    for (const v of this.vehicles) if (v.active && v.settled && v.position.distanceToSquared(_p) > w2) c.push(v);
+    for (const v of this.vehicles) if (v.active && v.settled && !v.pinned && v.position.distanceToSquared(_p) > w2) c.push(v);
     c.sort((a, b) => b.position.distanceToSquared(_p) - a.position.distanceToSquared(_p));
     for (const v of c) {
       if (active <= cap) break;
@@ -683,7 +688,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
         this.vehicles.splice(i, 1);
         continue;
       }
-      if (v.position.distanceToSquared(_p) > d2 && now - v.batch.seen[v.slot] > FLEET.despawnUnseen) {
+      if (!v.pinned && v.position.distanceToSquared(_p) > d2 && now - v.batch.seen[v.slot] > FLEET.despawnUnseen) {
         v.despawn();
         this.vehicles.splice(i, 1);
       }
@@ -713,6 +718,15 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   }
 
   // ─────────────────────────────── specials of the driven def ───────────────────────────────
+  /** Last label 1, label 2, icon 1, icon 2 pushed to the buttons. */
+  private shown = ['', '', '', ''];
+
+  private showBtn(i: number, text: string, set: ((t: string) => void) | undefined): void {
+    if (this.shown[i] === text) return;
+    this.shown[i] = text;
+    set?.(text);
+  }
+
   private updateSpecials(dt: number): void {
     const id = (this.ctx.vehicle as { defId?: string | null }).defId ?? null;
     const drivenId = this.ctx.game.mode === 'car' ? id : null;
@@ -729,13 +743,15 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
           console.error('[fleet] special hook failed', err);
         }
       }
-      const lab = this.hook?.label;
-      this.btnLabels[0]?.(lab?.[0] ?? 'Special');
-      this.btnLabels[1]?.(lab?.[1] ?? 'Special 2');
-      const ic = this.hook?.icon;
-      this.btnIcons[0]?.(ic?.[0] ?? '✦');
-      this.btnIcons[1]?.(ic?.[1] ?? '✧');
+      this.shown[0] = this.shown[1] = this.shown[2] = this.shown[3] = '';
     }
+    // labels / icons may change while driving (V03: HITCH ↔ UNHITCH, the trailer's DUMP / RAMP / LOGS)
+    const lab = this.hook?.label;
+    const ic = this.hook?.icon;
+    this.showBtn(0, lab?.[0] ?? 'Special', this.btnLabels[0]);
+    this.showBtn(1, lab?.[1] ?? 'Special 2', this.btnLabels[1]);
+    this.showBtn(2, ic?.[0] ?? '✦', this.btnIcons[0]);
+    this.showBtn(3, ic?.[1] ?? '✧', this.btnIcons[1]);
     if (this.ctx.input.pressed('fleet.special')) this.hook?.onSpecial?.();
     if (this.ctx.input.pressed('fleet.special2')) this.hook?.onSpecial2?.();
     this.hook?.update?.(dt);
