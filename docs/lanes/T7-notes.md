@@ -48,8 +48,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Models: data in `models/designs.ts` (+ `JetDef` buried engine, `IntakeDef`, `CantedFinDef` twin fins, `vtail`,
     `JetExtras` seat / spine speed brake / hook / rails / bays, `cockpit.single`), pieces in `models/jetparts.ts`
     (nozzle can with petals / serrated lip, intake duct, spine panel surface, rail, hook surface, `buildStore`:
-    static pylons + aam / rocketPod / bomb shapes at the non-gun hardpoints, skipped for bay jets — P03 replaces them
-    when it draws / fires real stores), AB flame shader
+    static pylons + aam / rocketPod / bomb shapes at the non-gun hardpoints, skipped for bay jets; P03: each store
+    body is geometry variant 11 + slot (`VAR.store`), hidden by `visual.setStore(hardpoint, shown)`), AB flame shader
     `models/flame.ts` (1 additive cone per engine, child of engineN, warmed in PlaneFactory.warmup). New SurfRoles
     `ruddervator | speedbrake | hook` (visual.setControls `speedBrake`, `hook`). Canopy = its own part `canopy`
     (joint `cockpit|canopy`, loft option `glass: 'skip' | 'only'`), `visual.seat` / `hookPoint` / `hardpoints` (root).
@@ -232,8 +232,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `Hitscan.groundFor` natural height first (> 90 m above it = no exact query, also near the camera), `weapon` command
     resolves aliases / prefixes (`weapon cannon` = the jet's own gun). Starter `bomb` refined to the P03 500 kg bomb.
   - Cannons are BALLISTIC rounds (not hitscan): the spec's LCOS pip only makes sense with time of flight.
-  - Commands `jetweapons setup|info` (alias jw), `planedamage` (aliases hurt, pdamage; D01's `damage <part> <n>` routes
-    there through a marked T7 hook in src/features/damage/agent.ts).
+  - Commands `jetweapons setup|incoming|info` (alias jw), `planedamage` (aliases hurt, pdamage; D01's `damage <part> <n>`
+    routes there through a marked T7 hook in src/features/damage/agent.ts), `flares [wings]`, `bombcam [off]`.
+  - Slice B: X01 `WeaponTarget.refresh()` (live pos / vel, called every step by homing projectiles: sky, player, flare,
+    wreck targets set it — before, missiles chased the position at launch); `seek.heat` = heat-seeker: a target leaving
+    its cone is lost, re-acquire = max heat × cos (own team skips 'player' and 'flare:player:*'). `Flares.ts` (48-slot
+    additive InstancedMesh, targets 'flare:player:<i>' kind 'prop' = not lockable), `heat.ts` (burning breakup pieces at
+    body.worldCom). Actions `jet.flares` (KeyH, any plane) + `jet.flaresPad` (SPECIAL2, jets only), r2 FLARES (jets,
+    priority 5 over core WINGS). Divert = X01 pool homing projectiles with target key 'player' within 2 km, p 0.75 per
+    burst. MISSILE INBOUND caution (4 Hz pool scan). Events `flares`, `bombRelease` (src/features/jetweapons/events.ts).
+  - Slice C: `Bombs.ts` (CCIP = analytic linear-drag arc, 8 samples + 5 bisections on skySurface; cluster canister
+    opens at 300 m AGL / 2.5 s → 24 'bomblet' X01 thrown projectiles (bounce 0.3) on a 90 × 40 m ellipse; guided bomb
+    steering 0.25 rad/s + lift ≤ 0.85 g, terminal 200 m; store reloads aam 6 / emptied pod 10 / bombs 8 s via
+    visual.setStore; PlaneSystem cook-off counts only `storeShown` stores). `BombCam.ts` = F03 camera override (we
+    call `cameraRig.lateUpdate` while it rides). X01: `alt: 'cam'`, weaponFired `mount` + `team`, `lastSpawned/
+    lastSeq`, `isLive(i, seq)`, `removeProjectile(i, seq)`, `hit.merge` (fx merge ring: within r / 0.1 s or > 8 per
+    0.25 s (4 low) → D01 damage only).
+  - Store visuals cost 0 draw calls: `uStore` (vec4 × 2) in the shared plane shader; T5's static jet copies keep theirs.
 
 ## Gotchas
 - P04: sky planes used to fly with the GEAR DOWN (the visual's rest pose; AirTraffic never called setControls):
@@ -255,12 +270,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Mouse0/Mouse2 are claimed in every mode (`modes: 'all'`): U01 moves orbit-drag to the middle button.
 - Action ids follow the X01 spec (`weapon.fire`, `weapon.alt`, `weapon.next`, `weapon.prev`, `weapon.wheel`;
   HUD ids `weapon.fire/alt/weapon`), not `weapons.*`.
-- Sky-plane bullet damage accumulates per part (`skyPartHp` 90 dp) then breaks joints (`strike(…, 'small')`).
-- **`missiles.damageSkyPlane` is RESERVED for E03's energy hook `damageSkyPlane(id, part, energy)`.** E03 duck-types
-  it: as soon as ANY method of that name exists on ctx.missiles, E03 calls it with (id, part, charge×100) and skips
-  its own lightning failure table on sky planes. X01 once named its warhead hook that → lightning on sky planes ran
-  with garbage args (fixed: renamed to `strike`). P03/P04: add it with exactly that signature (→ damagePart, 1:1,
-  kind 'electric').
+- Sky-plane damage = P03 part HP (`skyPartHp` / `WCFG.skyPartHp` only matter on the no-P03 fallback paths).
+- **`missiles.damageSkyPlane(id, part, energy)` is E03's energy hook** (E03 duck-types it): it is P03's damagePart,
+  1:1, kind 'electric'. Never give another method that name.
+- P03 part damage ignores D01 applies whose source starts with `plane.` (the planes' own bridged blasts / crashes):
+  otherwise an engine blast would chew its own wing. A new weapon / hazard source must NOT start with "plane.".
 - Nothing on screen was verified by a smoke run (lead rule): HUD slot layout is U01's; crosshair/lock box are DOM.
 - **Never `backdrop-filter` (incl. `var(--glass-blur)`) in any T7 CSS**: over the WebGL canvas it forces a read-back
   every frame → smoke.mjs screenshots time out and EVERY lane's `--smoke` land fails (T2 ask, 2026-12-16:
@@ -290,8 +304,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   P03 gunsight lead pip (the breath beat uses its own 1.2° pipper test, 1 km/s rounds); F11 heartbeat cue (local
   synth now, TODO(F11) in Intercept.thump); F12 auto replay pass on `shootdown.kill`; never flown in a browser (build-don't-test): tune
   CONFIG.missiles.intercept if the slot keeping oscillates (kLat / kVel / kLead / kInt).
-- P01 open: P03 stores/`damagePart` on jets (hardpoints are ready: `visual.hardpoints[].store`),
-  P03 flares (r2), SH05 wires (`setHook`, `state.hook`, `visual.hookPoint`), C08 ejection (`canopy` part + joint,
+- P01 open: SH05 wires (`setHook`, `state.hook`, `visual.hookPoint`), C08 ejection (`canopy` part + joint,
   `visual.seat`), F15 vapour cone on `sonicBoom`, F11 jet sounds (CONFIG.audio.plane.viper/hammerhead/wraith exist).
 - G03 hand-over open (never seen in a browser): T2 may now drop its fresh-airframe path (its 30 m dedupe stays safe). A
   becomeNow swap to the SAME plane type is a no-op in planePlayable (no ghost). Hidden debris parts on a handed airframe
@@ -302,10 +315,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `airports.loaded {id, kind, data}` / `airports.unloaded {id}`, pure `airportsNear(ax, az, r)` in
   `src/features/airports/gen.ts` (sky traffic routes between real airports). T5's remote statics are boarded through
   our `startAt`; its TODO(P01) adapter below the hook is dead code now (T5 may delete it).
-- When D01 lands: its `apply` path is already wired (legacyEvent for blasts); drop the planeExplosion fallback only
-  if it double-reacts; P03 makes planes D01 destructibles → remove the sky-plane special case in `Weapons.damage`.
-- P03: `missiles.damageSkyPlane` exists (P04's per-part model in MissileSystem.damagePart): swap its body for
-  `breakup.damagePart` when P03 lands. E03 / meteors already call it.
+- P03 open (never seen in a browser, no smoke run): tune CONFIG.features.jetweapons (assistDeg, pipDeg, flares kick /
+  drag, killBeat) and the angel-wings kicks in JetWeapons.ejectPair if they look off. AAMs should lock ships only below
+  4 km (heat 0.3) once SH01 ships exist (X01 Lock has no per-kind range yet). P08 AI jets: fireFrom(host, 'aam',
+  { target }) + their own flares (Flares.eject is generic; keys 'flare:<owner>:<i>' for non-player flares). F11:
+  play `flares` / `bombRelease` / `lockTone`. The gun-kill beat + overkill echo may stack slow-mo: watch for it.
 - P04 open: never seen in a browser (build-don't-test; P04-b had no smoke run either) — if circuits look wrong tune
   CIRC_W / CIRC_UP / TURN / the pursuit lookahead (SkyFlights.stepVector), go-around drama GA_DECIDE; impostor strobe
   sizes (LIGHT_VERT px). Sky planes still don't collide with cars (their collider filter has no G.PLAYER; the car's has

@@ -108,6 +108,30 @@ export function registerWeaponCommands(w: Weapons): void {
       const list = w.targets(from, 30000, []);
       const t = list.find((x) => x.skyId === id);
       if (!t) return `error: no sky plane #${id} — see "traffic"`;
+      const partWord = args[1];
+      if (partWord) {
+        // P03: one part of it (aim #12 engine2): the shots (and the jet gunsight's lead) go to that part
+        const sp = missileSystem(ctx)?.traffic.byId(id);
+        const names = sp ? sp.visual.parts.map((p) => p.name) : [];
+        const pw = partWord.toLowerCase();
+        const name = names.find((n) => n.toLowerCase() === pw) ?? names.find((n) => n.toLowerCase().startsWith(pw));
+        const info = sp && name ? sp.visual.partByName[name] : null;
+        if (!sp || !info) return `error: no part "${partWord}" on #${id} — parts: ${names.join(', ')}`;
+        const pt: WeaponTarget = {
+          key: `sky:${id}:${info.name}`, kind: 'plane', label: `${t.label} · ${info.name}`, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+          radius: Math.max(1.5, Math.min(6, info.halfExtents.length())), heat: t.heat, stealth: t.stealth, skyId: id,
+          alive: () => t.alive() && !!info.object.parent,
+        };
+        pt.refresh = () => {
+          const par = info.object.parent;
+          if (par) pt.pos.copy(info.boxCenter).applyMatrix4(par.matrixWorld);
+          const q = missileSystem(ctx)?.traffic.byId(id);
+          if (q) pt.vel.copy(q.vel);
+        };
+        pt.refresh();
+        w.aimAt(pt);
+        return `aim: ${pt.label} #${id} (${f1(pt.pos.distanceTo(from) / 1000)} km)`;
+      }
       w.aimAt(t);
       return `aim: ${t.label} #${id} (${f1(t.pos.distanceTo(from) / 1000)} km)`;
     }
@@ -135,7 +159,7 @@ export function registerWeaponCommands(w: Weapons): void {
       return `aim: ground at (${nums[0]}, ${nums[1]}), ${f1(p.distanceTo(from))} m`;
     }
     return 'error: aim nearest plane|car|building · aim #<sky id> · aim X Y Z (absolute) · aim off';
-  }, 'aim nearest plane|car|building | #<sky id> | X Y Z | off — point every mount at a target (agent aim override)', { feature: 'weapons' });
+  }, 'aim nearest plane|car|building | #<sky id> [part] | X Y Z | off — point every mount at a target (agent aim override); a part of a sky plane (aim #12 engine2, wingL3, fin…): jet cannons lead it', { feature: 'weapons' });
 
   registerAgentCommand('loadout', (args) => {
     const host = (args[0] ?? '').toLowerCase() as HostKind;

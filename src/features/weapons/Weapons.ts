@@ -1610,7 +1610,8 @@ export class Weapons implements IWeapons {
       if ((ov as WeaponTarget).key !== undefined && !(ov as WeaponTarget).alive()) this.override = null;
       // a sky plane moves every frame: its target object only refreshes when someone collects targets
       const sid = (ov as WeaponTarget).skyId;
-      if (sid !== undefined) {
+      if ((ov as WeaponTarget).refresh) (ov as WeaponTarget).refresh!();
+      else if (sid !== undefined) {
         const sp = missileSystem(ctx)?.traffic.byId(sid);
         if (sp && !sp.gone) {
           tp.copy(sp.pos);

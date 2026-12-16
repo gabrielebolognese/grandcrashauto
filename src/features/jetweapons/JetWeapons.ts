@@ -302,6 +302,13 @@ export class JetWeapons implements FeatureSystem {
 
   /** Live position (and velocity) of a target: sky planes straight from the traffic (target objects refresh at ~7 Hz). */
   private livePos(t: WeaponTarget, pos: THREE.Vector3, vel: THREE.Vector3 | null): THREE.Vector3 {
+    if (t.refresh) {
+      // targets that track themselves (sky planes, a part of one: `aim #id engine2`, flares, wrecks)
+      t.refresh();
+      pos.copy(t.pos);
+      vel?.copy(t.vel);
+      return pos;
+    }
     if (t.skyId !== undefined) {
       const p = missileSystem(this.ctx)?.traffic.byId(t.skyId);
       if (p && !p.gone) {

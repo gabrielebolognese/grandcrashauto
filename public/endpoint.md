@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 220 · 2026-12-16
+Endpoint version: 221 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1990,9 +1990,11 @@ away after them.
 → the camera rides the canister, it bursts into 24 bomblets that spread into a 90 m carpet and pop down the ground in
 a rolling chain, slow motion at the first blasts.
 
-**Filmable scene — the gun kill:** `jetweapons setup hammerhead; wait 1; weapon cannon; aim #<the airliner's id>;
-trigger 3; wait 2; trigger 3` → golden-red tracers stream into the airliner, sparks and panels walk across the wing,
-an engine bursts into fire, then the wing folds away in slow motion and the airliner rolls into its death dive.
+**Filmable scene — the gun kill:** `jetweapons setup hammerhead` (its report names the airliner's id N); then
+`wait 1; weapon cannon; aim #N engine1; trigger 1.5; wait 1; aim #N wingL3; trigger 2.5` → red tracers stream into
+the airliner, sparks and panels walk across the wing, the left engine bursts into fire, then the wingtip folds away in
+slow motion ("✂ LEFT WINGTIP OFF") and the airliner rolls into its death dive. `aim #N <part>` puts the cannon (with
+its lead) on one part: engine1…4, wingL1…3 / wingR1…3, fin, tailplaneL/R, fuselageCenter, cockpit.
 
 ### P04 · The plane you leave keeps its damage (G03 hand-over)
 
@@ -3083,7 +3085,7 @@ speed of sound (fire a bomb from altitude and hear it a beat later).
 | `trigger alt 1.5` | hold ALT: zoom, lock-on (`homing`), detonate (`stickyBomb`) |
 | `trigger both 1.4` | FIRE + ALT held together for 1 s = **everything at once**: every weapon of the loadout fires one salvo |
 | `aim nearest car` · `aim nearest plane` · `aim nearest building` | every mount points at that target (prefers what is ahead) until `aim off` |
-| `aim #3` · `aim X Y Z` · `aim X Z` · `aim off` | a sky plane by id (see `traffic`) · an absolute point · the ground there · back to the player's aim |
+| `aim #3` · `aim #3 engine2` · `aim X Y Z` · `aim X Z` · `aim off` | a sky plane by id (see `traffic`) · one part of it (engine1…4, wingL3, fin, fuselageCenter…; jet cannons lead it) · an absolute point · the ground there · back to the player's aim |
 | `loadout car mg,rocket,homing` · `loadout car` | set / show the weapons of a host (`car`, `plane`, `foot`, `jet`, `heli`, `ship`, `hero`, `truck`) |
 
 `gca.json().features.weapons` = `{ host, current, live, ammo, mag, reloading, overheated, lock, aim, loadout, shots, hits }`.
@@ -3231,6 +3233,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v221 · 2026-12-16:** Video makers can put jet cannon fire on a single part of a sky plane: 'aim #12 engine2' (also wingL3, fin, fuselageCenter…) — the gunsight leads that part, so the engine bursts into fire and the wing folds away on cue.
 
 - **v220 · 2026-12-16:** Internal notes only: no gameplay change.
 
