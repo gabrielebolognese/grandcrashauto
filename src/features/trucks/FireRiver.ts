@@ -20,11 +20,6 @@ interface Patch {
   size: number;
 }
 
-/** D05's fire API (duck-typed until it lands). TODO(D05): replace with the typed ctx.fire. */
-interface FireLike {
-  ignite?(pos: THREE.Vector3, radius: number, intensity?: number): void;
-}
-
 const MAX = 48;
 const _d = new THREE.Vector3();
 
@@ -136,7 +131,7 @@ export class FireRiver {
     } catch {
       /* fx not ready */
     }
-    const fire = (this.ctx as unknown as { fire?: FireLike }).fire; // TODO(D05): typed ctx.fire
+    const fire = this.ctx.fire; // D05
     try {
       fire?.ignite?.(q.p, q.size * 0.8, 1);
     } catch {

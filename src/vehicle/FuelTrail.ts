@@ -45,11 +45,6 @@ interface Chain {
   widthK: number;
 }
 
-/** D05's fire API (duck-typed until it lands). TODO(D05): replace with the typed ctx.fire. */
-interface FireLike {
-  ignite?(p: THREE.Vector3, radius: number, intensity: number): unknown;
-}
-
 const byCtx = new WeakMap<GameContext, FuelTrail>();
 
 export class FuelTrail {
@@ -308,7 +303,7 @@ export class FuelTrail {
       this.nSrc = 0;
     } else if (this.checkT <= 0) this.checkT = 0.1;
     // segments catching fire now: fx flames on every 4th, D05 fire, a D01 heat hit
-    const fire = (this.ctx as unknown as { fire?: FireLike }).fire;
+    const fire = this.ctx.fire; // D05 (B03's forest stand-in has only ignite: keep the optional calls)
     const T = this.time;
     for (let i = 0; i < this.used; i++) {
       if (this.lit[i] || this.burnAt[i] > T) continue;
@@ -322,7 +317,7 @@ export class FuelTrail {
         /* fx not ready */
       }
       try {
-        if (fire?.ignite) fire.ignite(_p, 2, 1);
+        fire?.ignite?.(_p, 2, 1);
       } catch {
         /* D05 not ready */
       }

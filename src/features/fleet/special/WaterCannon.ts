@@ -33,11 +33,6 @@ const _hv = new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
-interface FireSpread {
-  extinguish?(pos: THREE.Vector3, radius: number): void;
-  at?(x: number, z: number): number;
-}
-
 export interface CannonHost {
   /** Put out fleet wreck fires within r of p; returns how many. */
   extinguishNear(p: THREE.Vector3, r: number): number;
@@ -353,7 +348,7 @@ export class WaterCannon {
     ctx.npcs.ragdollHit?.(p.x, p.y + 0.9, p.z, 2.4, kx, 2.5, kz);
     ctx.ragdolls?.throwAt(p, 2.4, kx * 0.6, 2.5, kz * 0.6);
     // fires out: D05 wildfire, fleet wrecks (steam where something was burning)
-    const fire = (ctx as unknown as { fire?: FireSpread }).fire;
+    const fire = ctx.fire; // D05 (B03's forest stand-in has only ignite: keep the optional calls)
     const burning = (fire?.at?.(p.x, p.z) ?? 0) > 0.05;
     fire?.extinguish?.(p, 6);
     const n = this.host.extinguishNear(p, 6);

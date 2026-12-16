@@ -951,7 +951,7 @@ export class CraterSystem implements FeatureSystem, ICraters {
       try {
         const fuel = ctx.terrain?.fieldFuel?.(cx, cz) ?? -1;
         const surf = ctx.world.surfaceAt(cx, cz);
-        const fire = (ctx as unknown as { fire?: { ignite?(p: THREE.Vector3, radius: number, intensity?: number): void } }).fire;
+        const fire = ctx.fire; // D05
         if (fire?.ignite && (fuel > 0.2 || surf === 'grass' || surf === 'foliage')) fire.ignite(_v.set(cx, r.y, cz), 1.2 * r.r, 0.8);
       } catch (err) {
         reportError('[craters] ignite failed', err);
