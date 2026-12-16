@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 537 · 2026-12-16
+Endpoint version: 538 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7181,6 +7181,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v538 · 2026-12-16:** Internal notes for the biome road styles (no gameplay change).
 
 - **v537 · 2026-12-16:** Each bay of a plank-and-chain bridge hangs from two chains you can shoot or blast: cut one for a warning, cut both and the deck between the towers drops. Try: god menu World → Roads → 'Chain bridge between the floating isles', stop on the deck, then fire at the chains.
 

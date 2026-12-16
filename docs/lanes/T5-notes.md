@@ -158,27 +158,41 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     World → Roads, Codex `R01c`, endpoint R01.md "Roads to the wonders", arrival card "🔭 Viewpoint · name"
     (RoadsSystem.update, within 40 m of the gate end, re-armed 400 m back).
 
-- **R02 slice 1 · neon light-trail roads (ASK-T4-mxpyd9yr)** (style data + render in `src/highway/style/`, player side
-  in feature `roads`: `src/features/roads/styles.ts`):
-  - `styles.ts` PURE: `RoadStyle` (every R02 spec field + verge/skirt/structure colours, `edges` 'district' | hex,
-    `pulseSpeed/pulseSpacing`), presets `asphalt` + `neon`, `roadStyle(id)` (memoized; merges the biome def's `road` ref
-    that names the id: numeric `surface` = pavement colour, edges, pulseSpeed…; aliases neontitan / neoncity → neon),
-    `isNeonStyle`, `styleWord`, aNeon code consts (kind 0 pave / 1 tube / 2 lamp, +4 minor, +8 fork).
-  - `neonMaterial.ts`: ONE MeshStandard (`mats.neon`, created at init, warmed via warmMaterials with an aNeon geometry):
-    glass pavement (uNGlass, rough 0.12), lines from the lateral coordinate in the shader (edge / inner / dashed seps /
-    country centre), comets running with each side's traffic (s × sign(l) − t·speed), lane trails, tubes, lamps.
-    `NeonRoadFx` (Highways owns it): 4 blast ripples (ABSOLUTE → LOCAL each frame; `explosion` 160 m/s, T4 `neon.drop`
-    300 m/s), beat throb on T4's `neon.sfx` kick, static pulses on low quality. Uses s (arc length): no uOrigin needed.
-  - chunkBuild: `out.neon` GeoBuf (ext attribute `aNeon` = s, l, a1, code; `GeoBuf.triX/quadX/setExt`), per-style
-    palette `Pal` (default = the C_ constants: identity comparisons in layby still work), `neonPavement` /
-    `neonCountryPavement` (ONE quad per side 0 → a2: the cross-section is planar), `neonTube` (median, rail tops,
-    parapets, deck edges), `neonBox` (lamp heads, guard-post caps, pier bands). Reflectors off on neon. Shoulders
-    UNCHANGED (T4's laser fences sit 3.5 m off them). Highways: neon mesh per chunk (country too, not grouped), far
-    ribbon dark + glowing edge bands (`farNeon`, same material).
-  - Commands `roadstyle`, `drive style neon [speed N]` (near ≤ 8 km: placeOn behind a fade; far: findBiome → sliced
-    ctx.tasks job: edgesNearRect around the site → nearest neon edge (roadStyleAt at the chord midpoint) → routeGen
-    sliced + storeRoute → `ctx.features.teleport.go(lane point, {alt:'ground', speed, yaw})`), god item World → Roads →
-    Neon run, Codex `R02`, feature ids ['R01', 'R02'], endpoint `public/endpoint/features/R02.md`.
+- **R02 Biome road styles** (style data + render in `src/highway/style/`, player side in feature `roads`:
+  `src/features/roads/styles.ts`; neon = slice 1, ASK-T4-mxpyd9yr):
+  - `styles.ts` PURE: `RoadStyle` (every spec field + verge/skirt/structure, `look` = pavement variant, `accent` = 2nd
+    pattern colour, `glow`, data-only `lanes`, `corrugation`), presets asphalt / neon / ice / crystal / candy / bone /
+    chain / timber, ALIAS biome keys (arctic→ice, crystals→crystal, bones→bone, isles→chain, titans→timber, neontitan /
+    neoncity→neon). `roadStyle(id)` memoized + `applyRef` (W03 `BiomeDef.road`: numeric surface/asphalt = pavement,
+    string surface/tyres = tyre surface, line/centre/edges, shoulder hex = verge, barrier|rails, bridge|bridges,
+    lamps|lights, lightColor…; unknown values ignored). `LOOK_VARIANT` (neon 0, candy 1, ice 2, crystal 3, plank 4, paint
+    −1), aNeon code = kind (0 pave, 1 tube, 2 lamp, 3 solid) + 4 minor + 8 fork + 16 × variant. `CHAIN_BRIDGE` /
+    `chainHeightAt` (shared with BridgeSystem).
+  - `neonMaterial.ts` = THE styled road material (still `mats.neon`, one program): variant 0 = neon (unchanged), 1..4 in
+    `styleSurf()` (candy stripes / banded canes, ice cells + cracks + frost, crystal facets + glowing seams + lines +
+    sparkles + fracture net `uSCrack`, plank boards). Periodic cell noise (`sCell(p, per)`): s wrapped at 1800 m, world
+    xz via `uSOrig` = origin offset mod 4096 → no jumps at origin shifts / wraps. Vertex sway for chain bridges (variant
+    4 + aNeon.z < 0 = sway weight, `uWind`). `uSParam` = sway (0 on low), anim, matte (low: crystal matte).
+    `crackRoads(ax, az, r, life)` module function (NeonRoadFx instance). NO non-ASCII in GLSL strings.
+  - chunkBuild: `palOf(style, key)` for every style (asphalt → PAL_DEFAULT identity), pattern looks go through
+    neonPavement / neonCountryPavement (`rowVar`, `rowCol`, `cv` colour override in `dist()`), painted pavement takes
+    per-row `rowPal(i)` (R02 transitions: 200 m smoothstep blend toward the style at each junction `r.styleA/styleB`,
+    route.ts; neon never blends). `deckVar`: plank/chain bridges → plank deck, ice → ice deck via `styledRow`.
+    Barriers `barrierSeg` (snowPoles, candyCane, crystal, chainRail, posts, flags, none; rib = rail + `rib()`), same
+    cuboid colliders as the guardrail. Country `countryMarker`. Lamps `styleLamp` (lollipop, crystalGlow, mushroom).
+    Bridges: `archRow` (crystal blocks in the styled mesh / bone in main, per bay from `bayOf` = run.supRow), `icicles`,
+    `chainDeckRow` (styled, swaying: underside, beams, handrail, hangers, main chains via `neonTube(…, hh fn, bottom, v)`)
+    + `chainTowers` (static, lanterns), timber trestle X-bracing in `pier()`. Helpers `sc/sBox/sPrism/sDisc`, `prism(…, gb)`.
+    Road collider tag material = style.surface. Chain-bridge rows skip median + streetlights (they'd float).
+  - Highways: styled mesh casts shadows unless neon; `roadSurfaceAt(x, z)` (IHighways optional) ← World.surfaceAt (ice →
+    snow, crystal → glass, chain → wood); far ribbon `farStyleCols`.
+  - BridgeSystem: `styleDebris` (crystal / bone / ice / wood / neon / candy debris + D03 debrisLook), crystal `shatter()`
+    in onFall (glassBreak shards + crystal debris + fracture flare + toast), `crystalBlast` on `explosion` (fracture net),
+    stand-ins collapse crystal arch blocks (code 51 / 55) so they burst instead of riding down; chain bridges: `addChains`
+    = 2 D01 targets per bay (CHAIN_HP 90) → `chainCut` (both sides → breakSegment the bay's deck pieces).
+  - Commands `roadstyle`, `drive style <id> [bridge] [speed N]` (bridge: 140 m before the longest span; far case routes
+    up to 10 candidate edges to find one with a bridge). God items World → Roads: "Drive a biome road style" (choice),
+    Neon run, Crystal-arch bridge, Chain bridge. Codex `R02` "Biome road styles". Endpoint `features/R02.md`.
 - **R04 crush (ASK-T8-mxq965n6)**: `TrafficApi.crush(colliderHandle, maxMassKg?)` = V05's FleetVehicle.crush look on
   traffic. `sim.crushed` (Uint8Array: the Uint16 flags word is full), `CRUSH` {sill 0.3, k 0.35, bulge 1.06} in kinds.ts
   (shader + collider read it). TrafficSystem.crushCar: dead (dmg ≥ 5 → no boom / leak; spill + onHeavyHit skip crushed),
@@ -637,9 +651,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   could ignite nodes (kind 'fire' hits already do, at 4 % hp). S07-b: when F10 lands, check its `fx.plume` signature
   against plumes.ts `PlumeFx` and drop the own columns + fire glows (keep beacons / flashes); remote fireworks could
   launch real shells from afar (Shells needs an ABSOLUTE launch point without a ChainNode).
-- R02 (queue task): the other presets (ice / crystal / candy / bone / chain / timber) as data in styles.ts + their
-  builders; 200 m style transitions (style is per edge today, from the midpoint biome); crystal-arch shatter. The neon
-  `shoulder: 'glow'` and `bridge` kinds are not drawn specially yet. Neon traffic could get coloured night beams.
+- R02 left: transitions are colour blends toward the junction style (the pattern / barrier switch AT the junction;
+  a road crossing a biome border mid-edge keeps its midpoint style); `lanes` override is data only (lattice lane counts
+  drive junction geometry, traffic, nav); `emissive` only scales neon; style `shoulder: 'glow'` not drawn; ice roads
+  don't get env wetness/snow patches (styled material); chain sway is visual (car rides the fixed physics deck); the
+  crystal arch bursts when D03 drops the span (no delayed crack-then-burst); D06 glass pool not used (glassBreak fx).
+  Neon traffic could get coloured night beams.
 - C05: murmurations could roost in trees at night (terrain scatter query); traffic (R04) cars don't hit animals yet;
   B07 `herdZonesInRect` / migration `path` columns are supported by addHerd but nobody calls them; quad ragdolls are
   local (TODO(C03)); F11 could take over voices.ts. Animals have no colliders (sweeps only). Asked T2 (2026-12-16) for
