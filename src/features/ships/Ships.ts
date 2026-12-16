@@ -78,6 +78,10 @@ export interface ShipRec extends RailSource {
   impDz: number;
   impOther: number;
   impCd: number;
+  /** AI: give-way timer (s): > 30 = turning away to starboard at half speed */
+  aiGiveT: number;
+  /** AI: rammed recently (s): kept on dynamics over the cap */
+  aiHitT: number;
 }
 
 const PP: PathPoint = { x: 0, z: 0, yaw: 0 };
@@ -370,7 +374,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       const f = rail.float;
       if (f && (f.under > 0 || f.floodFrac > 0.15)) return 'sinking';
       if (f && f.grounded > 0.15) return 'beached';
-      return 'driven';
+      return r.driver === 'player' ? 'driven' : 'near';
     }
     if (r.hold || rail?.mode === 'held') return 'held';
     if (rail?.mode === 'free') {
@@ -453,7 +457,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       rail: null, dist: Infinity, hornCd: 0, bowCd: 0, aground: false, checkT: 0, dead: false,
       helm: '', ramX: NaN, ramZ: NaN, ramT: 0, laneHome: '', hold: null, farT: 0, fxT: 0, gougeT: 0, gx: NaN, gz: NaN, wasWet: 1,
       beachedEv: false, sunkEv: false, sunkT: 0, bubT: 0, lineage: 1, fires: [],
-      dyn: null, wheel: null, driver: '', input: null, impF: 0, impDx: 0, impDy: 0, impDz: 0, impOther: -1, impCd: 0,
+      dyn: null, wheel: null, driver: '', input: null, impF: 0, impDx: 0, impDy: 0, impDz: 0, impOther: -1, impCd: 0, aiGiveT: 0, aiHitT: 0,
       info: { id, type, name: spec.name, ax, az, heading: 0, speedKn: 0, state: 'far', spawned: false, visual: null, body: null },
     };
     r.info.spawned = false;
@@ -871,6 +875,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       }
     }
     this.manageRams();
+    this.manageAI();
     this.manageFree(cax, caz);
     const reach = (phone ? SHIPS_CFG.radiusPhone : SHIPS_CFG.radius) + 3000;
     for (let i = this.recs.length - 1; i >= 0; i--) {
@@ -1774,6 +1779,152 @@ export class ShipsSystem implements FeatureSystem, IShips {
     r.kind = r.kind === 'wreck' ? 'wreck' : 'straight';
   }
 
+  /**
+   * 4 Hz, SH02 AI: while you drive a ship, the real traffic ships near you leave their rails and sail on the same
+   * dynamics (ShipDynamics + Helm), steered by a pure-pursuit autopilot along their lane loop (or straight on): a ram
+   * pushes, spins and holes them for real. Caps by quality (2 / 4 / 6, phones 2); out of reach they go back on the
+   * rails (rejoining the lane) unless they are hurt (then they stay free wrecks).
+   */
+  private manageAI(): void {
+    const me = this.player.rec;
+    const meR = me?.rail;
+    const phone = this.ctx.quality.isMobile;
+    const q = this.ctx.quality.level === 'low' || phone ? 0 : this.ctx.quality.level === 'high' ? 2 : 1;
+    const cap = SHIPS_CFG.aiCap[q] ?? 2;
+    const mp = meR ? meR.visual.root.position : null;
+    const mL = me ? SHIP_SPECS[me.type].L : 0;
+    let n = 0;
+    // keep / release the ones already driven
+    for (const r of this.recs) {
+      if (r.driver !== 'auto' || r.dead) continue;
+      const rail = r.rail;
+      const reach = this.aiReach(mL, SHIP_SPECS[r.type].L) * 1.3;
+      const near = !!mp && !!rail && (rail.visual.root.position.x - mp.x) ** 2 + (rail.visual.root.position.z - mp.z) ** 2 < reach * reach;
+      if (r.aiHitT > 0) r.aiHitT -= 0.25;
+      if (near && (n < cap || r.aiHitT > 0)) {
+        n++;
+        this.aiSteer(r, me);
+        continue;
+      }
+      this.aiRelease(r);
+    }
+    if (!me || !mp || n >= cap) return;
+    // take the nearest healthy rail ships within reach
+    const order = this.sortBuf.length ? this.sortBuf : this.sorted();
+    for (const r of order) {
+      if (n >= cap) break;
+      if (r === me || r.dead || r.driver || r.hold || r.helm || r.kind === 'wreck') continue;
+      const rail = r.rail;
+      if (!rail || rail.mode !== 'rail' || rail.piece) continue;
+      const reach = this.aiReach(mL, SHIP_SPECS[r.type].L);
+      const rp = rail.visual.root.position;
+      if ((rp.x - mp.x) ** 2 + (rp.z - mp.z) ** 2 > reach * reach) continue;
+      const laneHome = r.laneId || r.laneHome;
+      const anchored = r.kind === 'anchored';
+      if (!this.takeHelm(r, 'auto', rail.vel)) continue;
+      r.laneHome = laneHome;
+      if (anchored && r.dyn) {
+        // at anchor she stays at anchor (the chain holds her where she lay)
+        rail.toWorld(_v.copy(r.dyn.hawse), _w);
+        r.dyn.dropAnchor(_w, r.level);
+        r.vCruise = 0;
+      }
+      if (r.wheel) {
+        r.wheel.courseYaw = r.yaw;
+        r.wheel.speedHold = anchored ? 0 : r.v;
+      }
+      r.aiGiveT = 0;
+      n++;
+    }
+  }
+
+  /** AI reach: big ships see each other from further away. */
+  private aiReach(a: number, b: number): number {
+    return Math.max(SHIPS_CFG.aiReach, 2.5 * (a + b));
+  }
+
+  /** 4 Hz: an AI hull follows its lane loop (pure pursuit), keeps its cruise speed, gives way to your ship. */
+  private aiSteer(r: ShipRec, me: ShipRec | null): void {
+    const w = r.wheel;
+    const dyn = r.dyn;
+    if (!w || !dyn) return;
+    const spec = SHIP_SPECS[r.type];
+    let course = r.yaw;
+    let speed = r.vCruise * r.slow;
+    if (dyn.anchor !== 'up') speed = 0;
+    else if (r.loop && r.laneHome) {
+      // track the loop parameter locally (±150 m around the last one), aim a carrot ahead
+      r.s += Math.max(0, dyn.vl) * 0.25;
+      let bs = r.s;
+      let bd = Infinity;
+      for (let k = -6; k <= 6; k++) {
+        const sk = r.s + k * 25;
+        loopPos(r.loop, sk, PP);
+        const d = (PP.x - r.ax) ** 2 + (PP.z - r.az) ** 2;
+        if (d < bd) {
+          bd = d;
+          bs = sk;
+        }
+      }
+      r.s = bs;
+      loopPos(r.loop, r.s + Math.max(spec.L * 1.2, Math.abs(dyn.vl) * 25), PP);
+      course = Math.atan2(PP.x - r.ax, PP.z - r.az);
+    } else if (w.courseYaw !== null) course = w.courseYaw;
+    // give way: your ship within 3 L ahead and closing → hard to starboard, half speed, 5 short blasts
+    if (r.aiGiveT > 0) r.aiGiveT -= 0.25;
+    if (me && me !== r && speed > 0) {
+      const dx = me.ax - r.ax;
+      const dz = me.az - r.az;
+      const fx = Math.sin(r.yaw);
+      const fz = Math.cos(r.yaw);
+      const ahead = dx * fx + dz * fz;
+      const side = dx * fz - dz * fx;
+      const look = 3 * spec.L + SHIP_SPECS[me.type].L * 0.5;
+      if (ahead > 0 && ahead < look && Math.abs(side) < Math.max(spec.B * 2, ahead * 0.6)) {
+        if (r.aiGiveT <= 0) {
+          r.aiGiveT = 45;
+          this.blow(r, false, 5);
+        }
+      }
+      if (r.aiGiveT > 30) {
+        course = r.yaw - 0.6;
+        speed *= 0.5;
+      }
+    }
+    w.courseYaw = course;
+    w.speedHold = speed;
+  }
+
+  /** An AI hull out of reach: healthy → back on the rails (rejoins her lane); hurt → a free wreck (manageFree). */
+  private aiRelease(r: ShipRec): void {
+    const rail = r.rail;
+    const f = rail?.float;
+    const vc = r.vCruise;
+    this.releaseHelm(r);
+    r.vCruise = vc;
+    if (!rail || !f) return;
+    const healthy = f.holes === 0 && f.floodFrac < 0.02 && Math.abs(f.roll) < 0.25 && f.grounded === 0 && f.submerged > 0.4 && !rail.piece;
+    if (!healthy) {
+      r.kind = 'wreck';
+      return;
+    }
+    const v = Math.max(0, r.dyn?.vl ?? r.v);
+    const anchored = r.dyn ? r.dyn.anchor !== 'up' : false;
+    rail.toRail();
+    this.dropDrive(r);
+    r.v = v;
+    r.aground = false;
+    if (anchored) {
+      r.kind = 'anchored';
+      r.v = 0;
+    } else if (r.loop && r.laneHome) {
+      if (!(r.vCruise > 0)) r.vCruise = r.vTop * 0.7;
+      r.s = this.nearestOnLoop(r);
+      r.helm = 'rejoin';
+      r.ramT = 0;
+    } else r.kind = 'straight';
+  }
+
   /** The drive comes off a settled hull (back on the rails). */
   private dropDrive(r: ShipRec): void {
     if (r.rail?.float && r.rail.float.drive === r.dyn) r.rail.float.drive = null;
@@ -1871,6 +2022,20 @@ export class ShipsSystem implements FeatureSystem, IShips {
       r.impF = 0;
       if (F <= 0 || r.impCd > 0 || r.dead) continue;
       const rail = r.rail;
+      if (rail && rail.mode === 'rail' && !r.hold && r.kind !== 'wreck' && !rail.piece && this.player.rec) {
+        // a kinematic traffic ship shoved hard by a free hull leaves the rails now: the ram pushes her for real
+        const thr = SHIPS_CFG.impactG * Math.min(SHIP_SPECS[r.type].displacement, SHIPS_CFG.physMassCapT) * 1000 * 9.81 * 0.5;
+        if (F > thr) {
+          const course = r.yaw;
+          const v = r.v;
+          if (this.takeHelm(r, 'auto', rail.vel) && r.wheel) {
+            r.wheel.courseYaw = course;
+            r.wheel.speedHold = v;
+            r.aiHitT = 20;
+          }
+        }
+        continue;
+      }
       const f = rail?.float;
       if (!rail || !f || rail.mode !== 'free') continue;
       if (F < SHIPS_CFG.impactG * f.physMass * 9.81) continue;

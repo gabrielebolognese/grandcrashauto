@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 344 · 2026-12-16
+Endpoint version: 345 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3475,7 +3475,11 @@ in turns, planing boats **bank into** them, bow thrusters below 3 m/s. **OVERDRI
 god thrust ×4, ×1.25 top speed, black funnel smoke. Ram anything: hard contacts are `shipImpact` events (D01 impact
 damage at the bow, sparks, debris; big rams hole the plates). Beach it: the hull ploughs up the sand, heels as one side
 grounds, flattens trees (BEACHED on the HUD, R refloats). Drop the anchor at speed: the chain runs 2 s, then she swings
-round it (above 12 m/s the chain parts). HUD bottom-left (phones: beside the stick): telegraph with the live shaft
+round it (above 12 m/s the chain parts). While you drive, the real **traffic ships near you leave their rails** and sail on the same dynamics (2 / 4 / 6 by
+quality within ~1.5 km): an autopilot keeps them on their lane; when your ship is within 3 lengths ahead of one it gives
+**5 short blasts** and turns hard to starboard at half speed. Ram one and both hulls slew round for real (a rammed
+traffic ship leaves its rails on the spot); out of reach they rejoin their lane, hurt ones stay drifting wrecks.
+HUD bottom-left (phones: beside the stick): telegraph with the live shaft
 needle (or the throttle bar), knots + km/h, heading, rudder, tags.
 
 **Controls** — PC: F boards (within 12 m of a small boat's boarding point, 30 m of a big ship or her side; from the car the
@@ -4751,6 +4755,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v345 · 2026-12-16:** While you drive a ship, nearby traffic ships switch to real physics: they follow their lane, blow 5 short blasts and turn away when you head at them, and a ram shoves and spins both hulls. Try 'ship container at sea' then 'ship ram nearest'.
 
 - **v344 · 2026-12-16:** Raised volcanoes now wear dark basalt and ash. Fly a plane through an eruption cloud (Tab → Chaos → Volcano → Erupt nearest, then Fly to the nearest volcano): the violet lightning goes for you, ash chokes your engines one by one, lava bombs can hit you; pyroclastic flows now race down at 100+ m/s.
 
