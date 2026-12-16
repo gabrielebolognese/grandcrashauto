@@ -30,6 +30,7 @@ const DEFAULT_CONFIG = {
   permissionMode: 'auto', // or 'bypassPermissions'
   smokeSlots: 1,
   pushEveryMin: 30,
+  pushBranch: "part4", // GitHub branch landed work is pushed to. NOT main: Netlify deploys main (the live app)
   freezeAt: null, // ISO time: after it, no new features (P2/invent skipped), polish & fixes only
   healthEveryLands: 4,
   maxResumes: 2,

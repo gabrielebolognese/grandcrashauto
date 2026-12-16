@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 15 · 2026-12-15
+Endpoint version: 16 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -491,6 +491,8 @@ _Nothing yet._
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v16 · 2026-12-16:** no gameplay change yet. The plan for part 4 is in: 182 features (endless world from realistic to absurd, 27 biomes incl. the neon realm, volcano eruptions, storm lightning that tears planes apart, 8 drivable ships, fighter jets with SHOOT DOWN, fully destructible cities, an original ki hero, ragdolls, meteorites, the apocalypse button…). They will show up in section 13 as they land.
 
 - **v15 · 2026-12-15:** part 4 begins (god mode, endless world). No gameplay change in this update. From now on eight builder terminals add features in parallel, so the version will rise often: new features are listed in the new section 13, which is generated. Re-read it whenever the version goes up.
 

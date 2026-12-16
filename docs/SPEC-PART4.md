@@ -51,7 +51,7 @@ limit anymore). Feature specs: `docs/part4/<ID>.md`; index: `docs/part4/INDEX.md
 - Shared, add-only: `src/config.ts` (your section only, prefer per-feature config files), `src/game/contracts.ts`,
   `src/core/events.ts` (prefer module augmentation), `src/world/types.ts`, `src/plane/types.ts`.
 - Each terminal keeps `docs/lanes/<Tn>-notes.md` (its memory across sessions) and writes endpoint fragments
-  `docs/endpoint-features/<ID>.md` for its features.
+  `public/endpoint/features/<ID>.md` for its features.
 
 ## 4. Architecture for part 4 (T1 builds it first: Z00; specs refer to these names)
 - **Feature folders**: `src/features/<name>/index.ts` calls `registerFeature({ name, slot, create(ctx) })`.
@@ -109,3 +109,26 @@ T1 watches `C:/gca/control/perf/trend.jsonl` and `alerts.md` and fixes regressio
 Spec acceptance met and verified with its own smoke scenario (`scripts/scenarios/<id>.mjs`, screenshots looked at)
 · typecheck clean · controls on PC, pad and phone · Codex entry · video-maker command(s) + endpoint fragment ·
 within budget · floating-origin safe · nothing gated · cinematic, plus one surprise the user didn't ask for.
+
+## 8. Lead decisions (cross-terminal conflicts found while writing the specs; binding)
+- **Lightning**: every bolt goes through E03's `strike()` (T4 builds E03 first). B25 schedules strikes inside the storm
+  realm, E03 everywhere else; F05 adds strikes around the player in any weather, crowd/car/tree outcomes and ball
+  lightning on top of E03.
+- **Damage**: D01's `ctx.damage` is the single damage path. F01 and X01 call `apply()`; they never emit the legacy
+  `explosion` event themselves next to an `apply()` (D01 bridges it).
+- **Plane damage per part**: P03's `breakup.damagePart` and `missiles.damageSkyPlane` are the hooks for E03, H05 and
+  every weapon. P04 lands early in T7 (its `ctx.skyTraffic` is needed by H05).
+- **Shipping lanes**: O01's `shippingInRect` is the single source of lanes, harbours and anchorages; SH01 imports it.
+- **Collapse**: D03's `ctx.collapse` handles every fall (buildings, titan trees, megastructures, bridges); W04/S01/S08
+  keep fallbacks only.
+- **Sky**: W07 owns the `BiomeSky` type and the sky presets; G10's moods are W07 presets.
+- **Heat haze**: one API, `env.setHeatHaze?(strength, at)`. Whoever needs it first adds it in `src/world/env` as a
+  marked hook.
+- **Exhaustive records**: adding plane types (jets, bomber, heli…) to `PlaneTypeId` may need one-line additions in
+  other terminals' `Record<PlaneTypeId, …>` tables (Agent.ts, FlightHud.ts, CONFIG.audio.plane): allowed as marked hooks.
+- **World limits**: W01 (T3) may set `CONFIG.world.planeWarnOffshore/planeFailOffshore` and add `worldLimit` in
+  `CONFIG.world` (T5's section): approved.
+- **Endpoint**: fragments live in `public/endpoint/features/<ID>.md` (they are also served, so the video maker can fetch
+  one feature's doc). `scripts/lanes/land.mjs` stitches them; Z00 does not rebuild that.
+- **Registries before they exist**: code against the Z00 names; if Z00 hasn't landed yet, use a thin local adapter marked
+  `// TODO(Z00)`, never a second registry.

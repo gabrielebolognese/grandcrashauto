@@ -7,7 +7,7 @@ a loop that starts a **fresh Claude session per task** in the lane's own git wor
 C:\gca\control\              outside git: the control room
   queues\T1.md … T8.md       task queues: edit freely, order = priority; [ ] todo [~] running [x] done [!] blocked [-] skipped
   inbox.md                   "- [T3] text" → straight to T3 · "- text" → sorted by T1's runner
-  config.json                model, effort, permissionMode, smokeSlots, heavySlots, pushEveryMin, freezeAt, paused
+  config.json                model, effort, permissionMode, smokeSlots, heavySlots, pushEveryMin, pushBranch, freezeAt, paused
   state\Tn.json              current task, status, lands
   landed.log  alerts.md  perf\trend.jsonl  logs\Tn\*.jsonl  locks\
   STOP                       create this file to pause every runner between tasks
@@ -30,7 +30,7 @@ OneDrive\…\crashgame         main: NOBODY edits it; land.mjs fast-forwards it;
 ## Landing (`scripts/lanes/land.mjs`)
 Squash the lane branch → rebase on main → typecheck → smoke (build + headless run) → [machine-wide land lock] catch
 up if main moved → one commit with the endpoint bump (version + changelog + generated features section from
-`docs/endpoint-features/*.md`) → fast-forward main → push (throttled) → record. Exit 2 = rebase conflict (resolve in
+`public/endpoint/features/*.md`) → fast-forward main → push to GitHub branch `part4` (throttled; never origin main, which is the live Netlify app) → record. Exit 2 = rebase conflict (resolve in
 the worktree, `git rebase --continue`, land again), 3 = typecheck, 4 = build/smoke, 5 = main checkout dirty.
 
 ## Machine limits (one 15 GB laptop)

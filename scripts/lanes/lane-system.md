@@ -25,7 +25,7 @@ write the decision down in your lane notes, and keep going.
      z-fighting, no floating objects, nothing black or missing? Fix and re-run. At most ~5 smoke runs per task.
    - Check the JSON: no page errors, no debug-overlay errors, draw calls and triangles within budget.
 4. Land: `node scripts/lanes/land.mjs --title "Short user-facing title" --changelog "What changed, for players and the video maker"`.
-   - It squashes, rebases on main, typechecks, smokes, bumps the endpoint version, fast-forwards main and pushes.
+   - It squashes, rebases on main, typechecks, smokes, bumps the endpoint version, fast-forwards main and pushes it to the `part4` branch (not the live app).
    - Exit 2 = rebase conflict: resolve EVERY conflicted file keeping both sides' intent (other lanes' code must
      keep working), `git add`, `git rebase --continue`, land again. Exit 3/4 = fix the errors, land again.
 5. Finish: update `docs/lanes/<Tn>-notes.md` (short: what you built, where, gotchas, follow-ups; it lands with your
@@ -41,7 +41,7 @@ write the decision down in your lane notes, and keep going.
   Register keys with `ctx.input.registerAction` and phone buttons with `ctx.ui.addButton` once those exist (Z00).
 - A Codex entry (`registerCodex`: title, pitch, controls per device, TRY IT setup) once Z00/G11 exist.
 - Video-maker commands: `registerAgentCommand` (or `src/agent/Agent.ts` `run()` before Z00 lands) plus an endpoint
-  fragment `docs/endpoint-features/<ID>.md` (`### <ID> · Name`, what it is, the commands with examples, one filmable
+  fragment `public/endpoint/features/<ID>.md` (`### <ID> · Name`, what it is, the commands with examples, one filmable
   scene). land.mjs compiles the fragments into public/endpoint.md. **Never edit the "Endpoint version" line or the
   Changelog yourself**; you may edit other endpoint.md sections your feature changes.
 - Within the perf budgets, floating-origin safe (`originShift`), quality-tier aware, no per-frame allocations,

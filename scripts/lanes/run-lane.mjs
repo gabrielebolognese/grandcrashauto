@@ -239,7 +239,7 @@ function settingsJson(cfg) {
     hooks: { Stop: [{ hooks: [{ type: 'command', command: `node "${join(WT, 'scripts', 'lanes', 'stop-check.mjs').replace(/\\/g, '/')}"` }] }] },
     permissions: {
       allow: [
-        'Bash(npm run typecheck*)', 'Bash(npm run build*)', 'Bash(node scripts/*)', 'Bash(node --version)',
+        'Bash(npm run typecheck*)', 'Bash(npm run build*)', 'Bash(node scripts/lanes/land.mjs*)', 'Bash(node scripts/lanes/task.mjs*)', 'Bash(node scripts/smoke.mjs*)', 'Bash(node scripts/*)', 'Bash(node --version)',
         'Bash(git status*)', 'Bash(git diff*)', 'Bash(git log*)', 'Bash(git show*)', 'Bash(git add*)', 'Bash(git commit*)',
         'Bash(git rebase --continue*)', 'Bash(git rebase --abort*)', 'Bash(git revert*)', 'Bash(git stash*)', 'Bash(git restore*)',
         'Bash(git checkout -- *)', 'Bash(git rev-parse*)', 'Bash(git merge-base*)', 'Bash(git ls-files*)', 'Bash(git blame*)',

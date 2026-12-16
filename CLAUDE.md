@@ -168,9 +168,9 @@ REPLACES the old per-module table. Rules in short (full version: `scripts/lanes/
 - Shared files are add-only: `src/config.ts` (your section; prefer per-feature config), `src/game/contracts.ts`,
   `src/core/events.ts` (prefer module augmentation), `src/world/types.ts`, `src/plane/types.ts`.
 - Git: work and commit in your worktree on `lane/<Tn>`; land ONLY with `node scripts/lanes/land.mjs` (it squashes,
-  rebases, typechecks, smokes, bumps the endpoint, fast-forwards main and pushes). Never edit the main checkout, never
+  rebases, typechecks, smokes, bumps the endpoint, fast-forwards main and pushes it to the GitHub branch `part4`, never to the live app). Never edit the main checkout, never
   push, never force-push, never rewrite main's history. Never edit "Endpoint version" or the Changelog by hand: write
-  `docs/endpoint-features/<ID>.md` and pass `--changelog` to land.mjs.
+  `public/endpoint/features/<ID>.md` and pass `--changelog` to land.mjs.
 - In your worktree the WHOLE project must typecheck clean (nobody else edits your worktree).
 - One 15 GB laptop shared by 8 sessions: no subagents, no parallel smoke runs, dev server only on port 600N for
   terminal TN, never port 5999.

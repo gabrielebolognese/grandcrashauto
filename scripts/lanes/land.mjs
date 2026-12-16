@@ -11,8 +11,8 @@
  *   3. npm run typecheck (exit 3) → smoke test incl. build (exit 4; --no-smoke = build only)
  *   4. [land lock] if main moved meanwhile: rebase again + typecheck + build
  *   5. endpoint: raise "Endpoint version", add the Changelog line, regenerate the part-4 features section from
- *      docs/endpoint-features/*.md → commit → fast-forward main (exit 5 if the main checkout is dirty)
- *   6. push origin main (throttled by control/config.json pushEveryMin) → record in control/landed.log
+ *      public/endpoint/features/*.md → commit → fast-forward main (exit 5 if the main checkout is dirty)
+ *   6. push main → origin/<pushBranch> (part4, never origin main: that is the live Netlify app) (throttled by control/config.json pushEveryMin) → record in control/landed.log
  * Exit 0 = landed (or nothing to land).
  */
 import { spawnSync } from 'node:child_process';
@@ -170,7 +170,7 @@ try {
   const entry = `\n\n- **v${N} · ${date}:** ${changelog.replace(/^\s+/, '')}`;
   ep = ep.slice(0, at) + entry + ep.slice(at).replace(/^\n+/, '\n\n');
   // generated part-4 features section
-  const fragDir = join(cwd, 'docs', 'endpoint-features');
+  const fragDir = join(cwd, 'public', 'endpoint', 'features');
   if (existsSync(fragDir)) {
     const frags = readdirSync(fragDir).filter((f) => f.endsWith('.md')).sort()
       .map((f) => readFileSync(join(fragDir, f), 'utf8').trim()).filter(Boolean);
@@ -206,7 +206,8 @@ try {
   const every = cfg.pushEveryMin;
   let pushed = false;
   if (every === 0 || (every > 0 && Date.now() - lastPush.at > every * 60_000)) {
-    const p = git(['push', '-q', 'origin', 'main'], MAIN, { timeout: 180_000 });
+    const branch = cfg.pushBranch && cfg.pushBranch !== 'main' ? cfg.pushBranch : 'part4'; // never the live app
+    const p = git(['push', '-q', 'origin', `main:refs/heads/${branch}`], MAIN, { timeout: 180_000 });
     if (p.code === 0) {
       pushed = true;
       writeJson(join(CTRL, 'last-push.json'), { at: Date.now(), hash });
@@ -231,7 +232,7 @@ try {
   }
   release();
   releasedOk = true;
-  console.log(`\n[land] LANDED ${hash} on main as endpoint v${N}${pushed ? ' (pushed)' : ' (push batched)'}: ${title}`);
+  console.log(`\n[land] LANDED ${hash} on main as endpoint v${N}${pushed ? ` (pushed to origin/${cfg.pushBranch || 'part4'})` : ' (push batched)'}: ${title}`);
 } catch (e) {
   if (!releasedOk) release();
   fail(1, String(e?.stack || e));
